@@ -3,31 +3,69 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { computed, reactive } from 'vue';
+import { reactive } from 'vue';
 import * as Misskey from 'misskey-js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { miLocalStorage } from '@/local-storage.js';
 
-const providedMetaEl = window.document.getElementById('misskey_meta');
-
-let cachedMeta = miLocalStorage.getItem('instance') ? JSON.parse(miLocalStorage.getItem('instance')!) : null;
-let cachedAt = miLocalStorage.getItem('instanceCachedAt') ? parseInt(miLocalStorage.getItem('instanceCachedAt')!) : 0;
-const providedMeta = providedMetaEl && providedMetaEl.textContent ? JSON.parse(providedMetaEl.textContent) : null;
-const providedAt = providedMetaEl && providedMetaEl.dataset.generatedAt ? parseInt(providedMetaEl.dataset.generatedAt) : 0;
-if (providedAt > cachedAt) {
-	miLocalStorage.setItem('instance', JSON.stringify(providedMeta));
-	miLocalStorage.setItem('instanceCachedAt', providedAt.toString());
-	cachedMeta = providedMeta;
-	cachedAt = providedAt;
+function parseMetaObject(raw: string | null): Misskey.entities.MetaDetailed | null {
+	if (!raw) return null;
+	try {
+		const parsed = JSON.parse(raw);
+		if (parsed != null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+			return parsed as Misskey.entities.MetaDetailed;
+		}
+	} catch {
+	}
+	return null;
 }
 
-export const instance: Misskey.entities.MetaDetailed = reactive(cachedMeta ?? {});
+function parseTimestamp(raw: string | null | undefined): number {
+	if (!raw) return 0;
+	const parsed = Number.parseInt(raw, 10);
+	return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+const providedMetaEl = window.document.getElementById('misskey_meta');
+
+const rawCachedMeta = miLocalStorage.getItem('instance');
+let cachedMeta = parseMetaObject(rawCachedMeta);
+if (rawCachedMeta != null && cachedMeta == null) {
+	miLocalStorage.removeItem('instance');
+	miLocalStorage.removeItem('instanceCachedAt');
+	miLocalStorage.removeItem('instanceHtmlGeneratedAt');
+	miLocalStorage.removeItem('instanceApiFetchedAt');
+}
+
+const cachedHtmlGeneratedAt = parseTimestamp(miLocalStorage.getItem('instanceHtmlGeneratedAt'));
+const providedMeta = parseMetaObject(providedMetaEl?.textContent ?? null);
+const providedAt = parseTimestamp(providedMetaEl?.dataset.generatedAt);
+
+if (providedMeta != null) {
+	const shouldAdoptProvidedMeta =
+		cachedMeta == null ||
+		(cachedHtmlGeneratedAt === 0 && (providedAt > 0 || providedMeta.version !== cachedMeta.version)) ||
+		(providedAt > 0 && providedAt > cachedHtmlGeneratedAt);
+
+	if (shouldAdoptProvidedMeta) {
+		miLocalStorage.setItem('instance', JSON.stringify(providedMeta));
+		if (providedAt > 0) {
+			miLocalStorage.setItem('instanceHtmlGeneratedAt', providedAt.toString());
+		}
+		miLocalStorage.setItem('instanceApiFetchedAt', Date.now().toString());
+		miLocalStorage.removeItem('instanceCachedAt');
+		cachedMeta = providedMeta;
+	}
+}
+
+export const instance: Misskey.entities.MetaDetailed = reactive(cachedMeta ?? ({} as Misskey.entities.MetaDetailed));
 
 export async function fetchInstance(force = false): Promise<Misskey.entities.MetaDetailed> {
 	if (!force) {
-		const cachedAt = miLocalStorage.getItem('instanceCachedAt') ? parseInt(miLocalStorage.getItem('instanceCachedAt')!) : 0;
+		const apiFetchedAt = parseTimestamp(miLocalStorage.getItem('instanceApiFetchedAt'));
+		const now = Date.now();
 
-		if (Date.now() - cachedAt < 1000 * 60 * 60) {
+		if (apiFetchedAt > 0 && now >= apiFetchedAt && now - apiFetchedAt < 1000 * 60 * 60) {
 			return instance;
 		}
 	}
@@ -41,7 +79,8 @@ export async function fetchInstance(force = false): Promise<Misskey.entities.Met
 	}
 
 	miLocalStorage.setItem('instance', JSON.stringify(instance));
-	miLocalStorage.setItem('instanceCachedAt', Date.now().toString());
+	miLocalStorage.setItem('instanceApiFetchedAt', Date.now().toString());
+	miLocalStorage.removeItem('instanceCachedAt');
 
 	return instance;
 }

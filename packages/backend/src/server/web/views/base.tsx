@@ -48,9 +48,6 @@ export function Layout(props: PropsWithChildren<CommonProps<{
 					<link rel="apple-touch-icon" href={props.appleTouchIcon || '/apple-touch-icon.png'} />
 					<link rel="manifest" href="/manifest.json" />
 					<link rel="search" type="application/opensearchdescription+xml" title={props.title || 'Misskey'} href={`${props.config.url}/opensearch.xml`} />
-					{props.serverErrorImageUrl != null ? <link rel="prefetch" as="image" href={props.serverErrorImageUrl} /> : null}
-					{props.infoImageUrl != null ? <link rel="prefetch" as="image" href={props.infoImageUrl} /> : null}
-					{props.notFoundImageUrl != null ? <link rel="prefetch" as="image" href={props.notFoundImageUrl} /> : null}
 
 					{props.frontendViteFiles == null ? <script type="module" src="/vite/@vite/client"></script> : null}
 
@@ -80,6 +77,7 @@ export function Layout(props: PropsWithChildren<CommonProps<{
 					<script>
 						const VERSION = '{props.version}';
 						const CLIENT_ENTRY = {JSON.stringify(props.frontendViteFiles?.entryJs ?? null)};
+						const CLIENT_PRELOADS = {JSON.stringify(props.frontendViteFiles?.modulePreloads ?? [])};
 						const LANGS = {JSON.stringify(props.langs)};
 					</script>
 

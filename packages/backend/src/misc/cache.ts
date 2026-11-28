@@ -6,6 +6,69 @@
 import * as Redis from 'ioredis';
 import { bindThis } from '@/decorators.js';
 
+const CAS_SET_SCRIPT = `
+local cur = redis.call('GET', KEYS[1]) or '0'
+if cur ~= ARGV[1] then
+	return 0
+end
+if tonumber(ARGV[3]) > 0 then
+	redis.call('SET', KEYS[2], ARGV[2], 'EX', tonumber(ARGV[3]))
+else
+	redis.call('SET', KEYS[2], ARGV[2])
+end
+return 1
+`;
+
+const INVALIDATE_SCRIPT = `
+redis.call('INCR', KEYS[1])
+redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+redis.call('DEL', KEYS[2])
+return 1
+`;
+
+async function invalidateRedisVersionedKey(
+	redisClient: Redis.Redis,
+	versionKey: string,
+	dataKey: string,
+	versionTtlSec: number,
+): Promise<void> {
+	if (typeof redisClient.eval === 'function') {
+		await redisClient.eval(INVALIDATE_SCRIPT, 2, versionKey, dataKey, String(versionTtlSec));
+		return;
+	}
+	if (typeof redisClient.incr === 'function') {
+		await redisClient.incr(versionKey);
+	} else {
+		const cur = Number.parseInt((await redisClient.get(versionKey)) ?? '0', 10);
+		await redisClient.set(versionKey, String((Number.isFinite(cur) ? cur : 0) + 1));
+	}
+	await redisClient.del(dataKey);
+}
+
+async function casSetRedisVersionedKey(
+	redisClient: Redis.Redis,
+	versionKey: string,
+	dataKey: string,
+	expectedVersion: string,
+	serialized: string,
+	ttlSec: number,
+): Promise<boolean> {
+	if (typeof redisClient.eval === 'function') {
+		const res = await redisClient.eval(CAS_SET_SCRIPT, 2, versionKey, dataKey, expectedVersion, serialized, String(ttlSec));
+		return res === 1 || res === '1';
+	}
+	const cur = (await redisClient.get(versionKey)) ?? '0';
+	if (cur !== expectedVersion) {
+		return false;
+	}
+	if (ttlSec > 0) {
+		await redisClient.set(dataKey, serialized, 'EX', ttlSec);
+	} else {
+		await redisClient.set(dataKey, serialized);
+	}
+	return true;
+}
+
 export class RedisKVCache<T> {
 	private readonly lifetime: number;
 	private readonly memoryCache: MemoryKVCache<T>;
@@ -20,32 +83,51 @@ export class RedisKVCache<T> {
 		opts: {
 			lifetime: RedisKVCache<T>['lifetime'];
 			memoryCacheLifetime: number;
+			memoryCacheLimit?: number;
 			fetcher: RedisKVCache<T>['fetcher'];
 			toRedisConverter: RedisKVCache<T>['toRedisConverter'];
 			fromRedisConverter: RedisKVCache<T>['fromRedisConverter'];
 		},
 	) {
 		this.lifetime = opts.lifetime;
-		this.memoryCache = new MemoryKVCache(opts.memoryCacheLifetime);
+		this.memoryCache = new MemoryKVCache(opts.memoryCacheLifetime, opts.memoryCacheLimit);
 		this.fetcher = opts.fetcher;
 		this.toRedisConverter = opts.toRedisConverter;
 		this.fromRedisConverter = opts.fromRedisConverter;
+	}
+
+	private dataKey(key: string): string {
+		return `kvcache:${this.name}:${key}`;
+	}
+
+	private versionKey(key: string): string {
+		return `kvcache:v:${this.name}:${key}`;
+	}
+
+	private ttlSec(): number {
+		return this.lifetime === Infinity ? 0 : Math.max(1, Math.round(this.lifetime / 1000));
+	}
+
+	private versionTtlSec(): number {
+		const ttl = this.ttlSec();
+		return ttl > 0 ? Math.max(ttl * 2, 7200) : 7200;
 	}
 
 	@bindThis
 	public async set(key: string, value: T): Promise<void> {
 		this.pendingFetches.delete(key);
 		this.memoryCache.set(key, value);
-		if (this.lifetime === Infinity) {
+		const ttl = this.ttlSec();
+		if (ttl === 0) {
 			await this.redisClient.set(
-				`kvcache:${this.name}:${key}`,
+				this.dataKey(key),
 				this.toRedisConverter(value),
 			);
 		} else {
 			await this.redisClient.set(
-				`kvcache:${this.name}:${key}`,
+				this.dataKey(key),
 				this.toRedisConverter(value),
-				'EX', Math.round(this.lifetime / 1000),
+				'EX', ttl,
 			);
 		}
 	}
@@ -53,7 +135,7 @@ export class RedisKVCache<T> {
 	@bindThis
 	public async get(key: string): Promise<T | undefined> {
 		return this.memoryCache.fetchMaybe(key, async () => {
-			const cached = await this.redisClient.get(`kvcache:${this.name}:${key}`);
+			const cached = await this.redisClient.get(this.dataKey(key));
 			return cached == null ? undefined : this.fromRedisConverter(cached);
 		});
 	}
@@ -62,7 +144,7 @@ export class RedisKVCache<T> {
 	public async delete(key: string): Promise<void> {
 		this.pendingFetches.delete(key);
 		this.memoryCache.delete(key);
-		await this.redisClient.del(`kvcache:${this.name}:${key}`);
+		await invalidateRedisVersionedKey(this.redisClient, this.versionKey(key), this.dataKey(key), this.versionTtlSec());
 	}
 
 	@bindThis
@@ -84,9 +166,20 @@ export class RedisKVCache<T> {
 				if (cachedValue !== undefined) return cachedValue;
 			}
 
+			const startVersion = (await this.redisClient.get(this.versionKey(key))) ?? '0';
 			const value = await this.fetcher(key);
 			if (this.pendingFetches.get(key) === pendingFetch) {
-				await this.set(key, value);
+				const committed = await casSetRedisVersionedKey(
+					this.redisClient,
+					this.versionKey(key),
+					this.dataKey(key),
+					startVersion,
+					this.toRedisConverter(value),
+					this.ttlSec(),
+				);
+				if (committed && this.pendingFetches.get(key) === pendingFetch) {
+					this.memoryCache.set(key, value);
+				}
 			}
 			return value;
 		});
@@ -146,21 +239,39 @@ export class RedisSingleCache<T> {
 		this.fromRedisConverter = opts.fromRedisConverter;
 	}
 
+	private dataKey(): string {
+		return `singlecache:${this.name}`;
+	}
+
+	private versionKey(): string {
+		return `singlecache:v:${this.name}`;
+	}
+
+	private ttlSec(): number {
+		return this.lifetime === Infinity ? 0 : Math.max(1, Math.round(this.lifetime / 1000));
+	}
+
+	private versionTtlSec(): number {
+		const ttl = this.ttlSec();
+		return ttl > 0 ? Math.max(ttl * 2, 7200) : 7200;
+	}
+
 	@bindThis
 	public async set(value: T): Promise<void> {
 		this.version++;
 		this.pendingFetch = undefined;
 		this.memoryCache.set(value);
-		if (this.lifetime === Infinity) {
+		const ttl = this.ttlSec();
+		if (ttl === 0) {
 			await this.redisClient.set(
-				`singlecache:${this.name}`,
+				this.dataKey(),
 				this.toRedisConverter(value),
 			);
 		} else {
 			await this.redisClient.set(
-				`singlecache:${this.name}`,
+				this.dataKey(),
 				this.toRedisConverter(value),
-				'EX', Math.round(this.lifetime / 1000),
+				'EX', ttl,
 			);
 		}
 	}
@@ -171,7 +282,7 @@ export class RedisSingleCache<T> {
 		if (memoryCached !== undefined) return memoryCached;
 
 		const version = this.version;
-		const cached = await this.redisClient.get(`singlecache:${this.name}`);
+		const cached = await this.redisClient.get(this.dataKey());
 		if (cached == null) return undefined;
 
 		const value = this.fromRedisConverter(cached);
@@ -187,7 +298,7 @@ export class RedisSingleCache<T> {
 		this.version++;
 		this.pendingFetch = undefined;
 		this.memoryCache.delete();
-		await this.redisClient.del(`singlecache:${this.name}`);
+		await invalidateRedisVersionedKey(this.redisClient, this.versionKey(), this.dataKey(), this.versionTtlSec());
 	}
 
 	@bindThis
@@ -208,9 +319,20 @@ export class RedisSingleCache<T> {
 				return cachedValue;
 			}
 
+			const startVersion = (await this.redisClient.get(this.versionKey())) ?? '0';
 			const value = await this.fetcher();
 			if (this.version === version) {
-				await this.set(value);
+				const committed = await casSetRedisVersionedKey(
+					this.redisClient,
+					this.versionKey(),
+					this.dataKey(),
+					startVersion,
+					this.toRedisConverter(value),
+					this.ttlSec(),
+				);
+				if (committed && this.version === version) {
+					this.memoryCache.set(value);
+				}
 			}
 			return value;
 		})();
@@ -229,9 +351,20 @@ export class RedisSingleCache<T> {
 	public async refresh() {
 		const version = ++this.version;
 		this.pendingFetch = undefined;
+		const startVersion = (await this.redisClient.get(this.versionKey())) ?? '0';
 		const value = await this.fetcher();
 		if (this.version === version) {
-			await this.set(value);
+			const committed = await casSetRedisVersionedKey(
+				this.redisClient,
+				this.versionKey(),
+				this.dataKey(),
+				startVersion,
+				this.toRedisConverter(value),
+				this.ttlSec(),
+			);
+			if (committed && this.version === version) {
+				this.memoryCache.set(value);
+			}
 		}
 	}
 }
@@ -257,8 +390,6 @@ export class MemoryKVCache<T> {
 		this.pendingFetches.delete(key);
 
 		if (this.limit !== Infinity) {
-			this.gc();
-
 			this.cache.delete(key);
 
 			while (this.cache.size >= this.limit) {
@@ -381,6 +512,8 @@ export class MemoryKVCache<T> {
 export class MemorySingleCache<T> {
 	private cachedAt: number | null = null;
 	private value: T | undefined;
+	private pendingFetch: Promise<T | undefined> | undefined;
+	private version = 0;
 
 	constructor(
 		private lifetime: number,
@@ -388,6 +521,8 @@ export class MemorySingleCache<T> {
 
 	@bindThis
 	public set(value: T): void {
+		this.version++;
+		this.pendingFetch = undefined;
 		this.cachedAt = Date.now();
 		this.value = value;
 	}
@@ -405,6 +540,8 @@ export class MemorySingleCache<T> {
 
 	@bindThis
 	public delete() {
+		this.version++;
+		this.pendingFetch = undefined;
 		this.value = undefined;
 		this.cachedAt = null;
 	}
@@ -422,9 +559,13 @@ export class MemorySingleCache<T> {
 			}
 		}
 
-		const value = await fetcher();
-		this.set(value);
-		return value;
+		if (!validator && this.pendingFetch !== undefined) {
+			const value = await this.pendingFetch;
+			if (value !== undefined) return value;
+			return this.fetch(fetcher, validator);
+		}
+
+		return this.fetchAndCache(fetcher);
 	}
 
 	@bindThis
@@ -440,10 +581,30 @@ export class MemorySingleCache<T> {
 			}
 		}
 
-		const value = await fetcher();
-		if (value !== undefined) {
-			this.set(value);
+		if (!validator && this.pendingFetch !== undefined) {
+			return this.pendingFetch;
 		}
-		return value;
+
+		return this.fetchAndCache(fetcher);
+	}
+
+	@bindThis
+	private async fetchAndCache<V extends T | undefined>(fetcher: () => Promise<V>): Promise<V> {
+		const fetchVersion = this.version;
+		const pendingFetch = Promise.resolve().then(fetcher).then(value => {
+			if (value !== undefined && this.version === fetchVersion && this.pendingFetch === pendingFetch) {
+				this.set(value);
+			}
+			return value;
+		});
+		this.pendingFetch = pendingFetch;
+
+		try {
+			return await pendingFetch;
+		} finally {
+			if (this.pendingFetch === pendingFetch) {
+				this.pendingFetch = undefined;
+			}
+		}
 	}
 }

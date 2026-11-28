@@ -15,14 +15,16 @@ describe('CustomEmojiService intra-batch missingKeys', () => {
 			findOneBy: vi.fn().mockResolvedValue(null),
 		};
 
+		const redisForSub = { on: vi.fn(), off: vi.fn(), subscribe: vi.fn() };
 		const service = new CustomEmojiService(
 			{} as never,
+			redisForSub as never,
 			emojisRepository as never,
 			{ isSelfHost: () => false, toPunyNullable: (h: string | null) => h } as never,
 			{} as never,
 			{} as never,
 			{} as never,
-			{} as never,
+			{ publishInternalEvent: vi.fn(), publishBroadcastStream: vi.fn() } as never,
 		);
 
 		const missingKeys = await service.prefetchEmojis([

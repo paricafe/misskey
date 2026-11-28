@@ -280,6 +280,10 @@ export interface InternalEventTypes {
 	updateUserProfile: MiUserProfile;
 	mute: { muterId: MiUser['id']; muteeId: MiUser['id']; };
 	unmute: { muterId: MiUser['id']; muteeId: MiUser['id']; };
+	renoteMute: { muterId: MiUser['id']; muteeId: MiUser['id']; };
+	renoteUnmute: { muterId: MiUser['id']; muteeId: MiUser['id']; };
+	localEmojisUpdated: Record<string, never>;
+	adUpdated: Record<string, never>;
 	userListMemberAdded: { userListId: MiUserList['id']; memberId: MiUser['id']; };
 	userListMemberRemoved: { userListId: MiUserList['id']; memberId: MiUser['id']; };
 }

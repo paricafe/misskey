@@ -15,6 +15,7 @@ import * as os from '@/os.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { i18n } from '@/i18n.js';
 import { prefer } from '@/preferences.js';
+import { customEmojisReady } from '@/custom-emojis.js';
 
 export type Plugin = {
 	installId: string;
@@ -286,6 +287,7 @@ export function launchPlugins(): Promise<void> {
 
 	pluginsLaunchPromise = (async () => {
 		try {
+			await customEmojisReady;
 			await Promise.allSettled(prefer.s.plugins.filter(plugin => plugin.active).map(async plugin => {
 				try {
 					await launchPlugin(plugin.installId);

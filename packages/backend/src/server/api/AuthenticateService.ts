@@ -40,8 +40,8 @@ export class AuthenticateService implements OnApplicationShutdown {
 
 		private cacheService: CacheService,
 	) {
-		this.appCache = new MemoryKVCache<MiApp>(1000 * 60 * 60 * 24 * 7);
-		this.lastUsedAtCache = new MemoryKVCache<number>(LAST_USED_AT_UPDATE_INTERVAL_MS);
+		this.appCache = new MemoryKVCache<MiApp>(1000 * 60 * 60 * 24 * 7, 5_000);
+		this.lastUsedAtCache = new MemoryKVCache<number>(LAST_USED_AT_UPDATE_INTERVAL_MS, 20_000);
 	}
 
 	@bindThis

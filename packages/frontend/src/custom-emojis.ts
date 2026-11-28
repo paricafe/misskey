@@ -171,8 +171,10 @@ export async function fetchCustomEmojis(force = false) {
 
 	hasAuthoritativeCatalog = true;
 	customEmojis.value = nextEmojis;
-	set('emojis', nextEmojis);
-	set('lastEmojisFetchedAt', now);
+	await Promise.all([
+		set('emojis', nextEmojis),
+		set('lastEmojisFetchedAt', now),
+	]);
 }
 
 export async function fetchCustomEmojisForBoot(): Promise<void> {

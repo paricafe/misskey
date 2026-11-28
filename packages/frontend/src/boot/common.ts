@@ -21,12 +21,13 @@ import { store } from '@/store.js';
 import { fetchInstance, instance } from '@/instance.js';
 import { updateDeviceKind } from '@/utility/device-kind.js';
 import { reloadChannel } from '@/utility/unison-reload.js';
+import { suggestReload } from '@/utility/reload-suggest.js';
 import { getUrlWithoutLoginId } from '@/utility/login-id.js';
 import { getAccountFromId } from '@/utility/get-account-from-id.js';
 import '@/ui/deck/deck-store.js';
 import { analytics, initAnalytics } from '@/analytics.js';
 import { miLocalStorage } from '@/local-storage.js';
-import { customEmojisReady, fetchCustomEmojisForBoot } from '@/custom-emojis.js';
+import { fetchCustomEmojisForBoot } from '@/custom-emojis.js';
 import { loadFontStyle } from '@/utility/load-font.js';
 import { applyTextAutospacePreference } from '@/utility/text-autospace.js';
 import { prefer } from '@/preferences.js';
@@ -36,6 +37,55 @@ import { initTelemetry } from '@/telemetry.js';
 
 export async function common(createVue: () => Promise<App<Element>>) {
 	console.info(`Misskey v${version}`);
+
+	let isAppMounted = false;
+	let preloadRecoveryPending = false;
+	window.addEventListener('vite:preloadError', (event) => {
+		const mountedAtError = isAppMounted;
+		if (!mountedAtError) {
+			event.preventDefault();
+		}
+		if (preloadRecoveryPending) return;
+		preloadRecoveryPending = true;
+
+		void window.fetch('/api/meta', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: '{"detail":false}',
+			credentials: 'omit',
+			cache: 'no-store',
+		}).then(async (res) => {
+			if (!res.ok) return false;
+			const meta = await res.json();
+			if (typeof meta?.version !== 'string' || meta.version === version) return false;
+
+			if (!mountedAtError) {
+				const key = 'misskey_preload_reload_at';
+				const now = Date.now();
+				try {
+					const last = Number.parseInt(sessionStorage.getItem(key) || '0', 10);
+					if (!Number.isFinite(last) || last <= 0 || now - last >= 60000) {
+						sessionStorage.setItem(key, String(now));
+						window.location.reload();
+						return true;
+					}
+				} catch {
+				}
+			} else {
+				suggestReload();
+				return true;
+			}
+			return false;
+		}).catch(() => false).then((recovered) => {
+			preloadRecoveryPending = false;
+			if (!recovered && !mountedAtError) {
+				const payload = (event as Event & { payload?: unknown }).payload;
+				if (payload !== undefined) {
+					void Promise.reject(payload);
+				}
+			}
+		});
+	});
 
 	if (_DEV_) {
 		console.warn('Development mode!!!');
@@ -95,10 +145,7 @@ export async function common(createVue: () => Promise<App<Element>>) {
 
 	const fetchInstanceMetaPromise = fetchInstance();
 
-	await Promise.all([
-		initializeAccountStorage(),
-		customEmojisReady,
-	]);
+	await initializeAccountStorage();
 
 	fetchInstanceMetaPromise.then(() => {
 		miLocalStorage.setItem('v', instance.version);
@@ -257,6 +304,7 @@ export async function common(createVue: () => Promise<App<Element>>) {
 	})();
 
 	app.mount(rootEl);
+	isAppMounted = true;
 
 	window.onerror = null;
 	window.onunhandledrejection = null;

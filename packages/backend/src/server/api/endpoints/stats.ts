@@ -97,7 +97,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			] = await Promise.all([
 				this.noteReactionsRepository.count({ cache: 3600000 }),
 				this.instancesRepository.count({ cache: 3600000 }),
-				this.usersRepository.count({ where: { host: IsNull(), lastActiveDate: MoreThan(new Date(Date.now() - 2592000000)) }, cache: 3600000 }),
+				this.usersRepository.count({ where: { host: IsNull(), lastActiveDate: MoreThan(new Date(Date.now() - 2592000000)) }, cache: { id: 'stats_active_users_30d_v1', milliseconds: 3600000 } }),
 			]);
 
 			return {

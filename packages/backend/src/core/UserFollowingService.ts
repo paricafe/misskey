@@ -257,7 +257,7 @@ export class UserFollowingService implements OnModuleInit {
 			}
 		});
 
-		this.cacheService.userFollowingsCache.refresh(follower.id);
+		await this.cacheService.userFollowingsCache.delete(follower.id).catch(() => {});
 
 		const requestExist = await this.followRequestsRepository.exists({
 			where: {
@@ -365,7 +365,7 @@ export class UserFollowingService implements OnModuleInit {
 
 		await this.followingsRepository.delete(following.id);
 
-		this.cacheService.userFollowingsCache.refresh(follower.id);
+		await this.cacheService.userFollowingsCache.delete(follower.id).catch(() => {});
 
 		this.decrementFollowing(following.follower, following.followee);
 

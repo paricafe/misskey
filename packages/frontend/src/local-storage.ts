@@ -8,6 +8,8 @@ export type Keys = (
 	'lastVersion' |
 	'instance' |
 	'instanceCachedAt' |
+	'instanceHtmlGeneratedAt' |
+	'instanceApiFetchedAt' |
 	'account' |
 	'latestDonationInfoShownAt' |
 	'neverShowDonationInfo' |

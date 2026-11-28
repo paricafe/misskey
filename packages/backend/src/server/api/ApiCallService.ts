@@ -177,9 +177,23 @@ export class ApiCallService implements OnApplicationShutdown {
 		}
 	}
 
+	private isIfNoneMatchHit(ifNoneMatch: string | string[] | undefined, etag: string): boolean {
+		if (!ifNoneMatch) return false;
+		const normalize = (tag: string) => tag.trim().replace(/^W\//, '');
+		const target = normalize(etag);
+		const raw = Array.isArray(ifNoneMatch) ? ifNoneMatch.join(',') : ifNoneMatch;
+		for (const part of raw.split(',')) {
+			const trimmed = part.trim();
+			if (trimmed === '*' || normalize(trimmed) === target) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	@bindThis
 	public handleRequest(
-		endpoint: IEndpoint & { exec: any },
+		endpoint: IEndpoint & { exec: any; getEtag?: () => Promise<string | null> | string | null },
 		request: FastifyRequest<{ Body: Record<string, unknown> | undefined, Querystring: Record<string, unknown> }>,
 		reply: FastifyReply,
 	): Promise<void> {
@@ -195,7 +209,20 @@ export class ApiCallService implements OnApplicationShutdown {
 			return Promise.resolve();
 		}
 
-		return this.telemetryService.startSpan('API: ' + endpoint.name, () => this.authenticateService.authenticate(token).then(([user, app]) => {
+		return this.telemetryService.startSpan('API: ' + endpoint.name, () => this.authenticateService.authenticate(token).then(async ([user, app]) => {
+			if (request.method === 'GET' && endpoint.meta.cacheSec && !token && !user && endpoint.getEtag) {
+				const etag = await endpoint.getEtag();
+				if (etag) {
+					reply.header('ETag', etag);
+					reply.header('Cache-Control', `public, max-age=${endpoint.meta.cacheSec}`);
+					if (this.isIfNoneMatchHit(request.headers['if-none-match'], etag)) {
+						reply.code(304);
+						reply.send();
+						return;
+					}
+				}
+			}
+
 			const call = this.call(endpoint, user, app, body, null, request).then((res) => {
 				if (request.method === 'GET' && endpoint.meta.cacheSec && !token && !user) {
 					reply.header('Cache-Control', `public, max-age=${endpoint.meta.cacheSec}`);

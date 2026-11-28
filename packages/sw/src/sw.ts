@@ -82,7 +82,7 @@ globalThis.addEventListener('activate', ev => {
 		caches.keys()
 			.then(cacheNames => Promise.all(
 				cacheNames
-					.filter((v) => v !== swLang.cacheName)
+					.filter((v) => v.startsWith('mk-cache-') && v !== swLang.cacheName)
 					.map(name => caches.delete(name)),
 			))
 			.then(() => globalThis.clients.claim()),
@@ -240,8 +240,11 @@ globalThis.addEventListener('message', (ev: ServiceWorkerGlobalScopeEventMap['me
 			case 'clear':
 				await caches.keys()
 					.then(cacheNames => Promise.all(
-						cacheNames.map(name => caches.delete(name)),
+						cacheNames
+							.filter(name => name.startsWith('mk-cache-'))
+							.map(name => caches.delete(name)),
 					));
+				ev.ports?.[0]?.postMessage('cleared');
 				return;
 		}
 
@@ -250,7 +253,7 @@ globalThis.addEventListener('message', (ev: ServiceWorkerGlobalScopeEventMap['me
 
 			if (otype === 'object') {
 				if (ev.data.msg === 'initialize') {
-					swLang.setLang(ev.data.lang);
+					await swLang.setLang(ev.data.lang).catch(() => {});
 				}
 			}
 		}

@@ -168,7 +168,7 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 		private fanoutTimelineService: FanoutTimelineService,
 	) {
 		this.rolesCache = new MemorySingleCache<MiRole[]>(1000 * 60 * 60);
-		this.roleAssignmentByUserIdCache = new MemoryKVCache<MiRoleAssignment[]>(1000 * 60 * 5);
+		this.roleAssignmentByUserIdCache = new MemoryKVCache<MiRoleAssignment[]>(1000 * 60 * 5, 20_000);
 
 		this.unsubscribeInternal = subscribeInternalEvent(this.redisForSub, this.onInternalEvent);
 	}
@@ -181,55 +181,15 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 	private async onInternalEvent(event: GlobalEvents['internal']['payload']): Promise<void> {
 		const { type, body } = event;
 		switch (type) {
-			case 'roleCreated': {
-				const cached = this.rolesCache.get();
-				if (cached) {
-					cached.push({
-						...body,
-						updatedAt: new Date(body.updatedAt),
-						lastUsedAt: new Date(body.lastUsedAt),
-					});
-				}
-				break;
-			}
-			case 'roleUpdated': {
-				const cached = this.rolesCache.get();
-				if (cached) {
-					const i = cached.findIndex(x => x.id === body.id);
-					if (i > -1) {
-						cached[i] = {
-							...body,
-							updatedAt: new Date(body.updatedAt),
-							lastUsedAt: new Date(body.lastUsedAt),
-						};
-					}
-				}
-				break;
-			}
+			case 'roleCreated':
+			case 'roleUpdated':
 			case 'roleDeleted': {
-				const cached = this.rolesCache.get();
-				if (cached) {
-					this.rolesCache.set(cached.filter(x => x.id !== body.id));
-				}
+				this.rolesCache.delete();
 				break;
 			}
-			case 'userRoleAssigned': {
-				const cached = this.roleAssignmentByUserIdCache.get(body.userId);
-				if (cached) {
-					cached.push({
-						...body,
-						expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
-						user: null,
-						role: null,
-					});
-				}
-				break;
-			}
+			case 'userRoleAssigned':
 			case 'userRoleUnassigned': {
-				const cached = this.roleAssignmentByUserIdCache.get(body.userId);
-				if (cached) {
-					this.roleAssignmentByUserIdCache.set(body.userId, cached.filter(x => x.id !== body.id));
-				}
+				this.roleAssignmentByUserIdCache.delete(body.userId);
 				break;
 			}
 			default:

@@ -61,11 +61,15 @@ export class ApiServerService {
 		});
 
 		for (const endpoint of endpoints) {
+			const endpointInstance = this.moduleRef.get('ep:' + endpoint.name, { strict: false });
 			const ep = {
 				name: endpoint.name,
 				meta: endpoint.meta,
 				params: endpoint.params,
-				exec: this.moduleRef.get('ep:' + endpoint.name, { strict: false }).exec,
+				exec: endpointInstance.exec,
+				getEtag: typeof endpointInstance.getEtag === 'function'
+					? endpointInstance.getEtag.bind(endpointInstance)
+					: undefined,
 			};
 
 			if (endpoint.meta.requireFile) {
@@ -188,7 +192,7 @@ export class ApiServerService {
 			url: '/clear-browser-cache',
 			handler: (request, reply) => {
 				if (['GET', 'POST'].includes(request.method)) {
-					reply.header('Clear-Site-Data', '"cache", "prefetchCache", "prerenderCache", "executionContexts"');
+					reply.header('Clear-Site-Data', '"cache", "prefetchCache", "prerenderCache"');
 					reply.code(204);
 					reply.send();
 				} else {

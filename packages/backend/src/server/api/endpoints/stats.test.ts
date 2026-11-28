@@ -30,6 +30,6 @@ describe('stats', () => {
 			driveUsageRemote: 0,
 		});
 		expect(usersCount).toHaveBeenCalledTimes(1);
-		expect(usersCount.mock.calls[0][0]).toMatchObject({ cache: 3600000 });
+		expect(usersCount.mock.calls[0][0]).toMatchObject({ cache: { id: 'stats_active_users_30d_v1', milliseconds: 3600000 } });
 	});
 });

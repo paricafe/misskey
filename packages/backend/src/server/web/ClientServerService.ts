@@ -4,7 +4,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 import { Inject, Injectable } from '@nestjs/common';
 import ms from 'ms';
 import sharp from 'sharp';
@@ -76,6 +76,10 @@ export class ClientServerService {
 	private readonly frontendViteOut: string;
 	private readonly frontendEmbedViteOut: string;
 	private readonly tarball: string;
+	private readonly twemojiBadgeCache = new Map<string, Buffer>();
+	private readonly twemojiBadgePending = new Map<string, Promise<Buffer>>();
+	private twemojiBadgeCacheBytes = 0;
+	private static readonly TWEMOJI_BADGE_CACHE_MAX_BYTES = 4 * 1024 * 1024;
 
 	constructor(
 		@Inject(DI.config)
@@ -207,19 +211,31 @@ export class ClientServerService {
 
 		if (this.config.frontendEmbedManifestExists) {
 			this.clientLoggerService.logger.info(`[ClientServerService] Using built frontend vite assets. ${this.frontendViteOut}`);
+			const createViteSetHeaders = (rootDir: string) => (
+				reply: FastifyReply,
+				filePath: string,
+			) => {
+				const relPath = relative(rootDir, filePath).replaceAll('\\', '/');
+				const isUnhashed = relPath === 'manifest.json' || relPath.startsWith('loader/');
+				reply.header(
+					'Cache-Control',
+					isUnhashed ? 'public, no-cache' : 'public, max-age=31536000, immutable',
+				);
+			};
+
 			fastify.register((fastify, options, done) => {
 				fastify.register(fastifyStatic, {
 					root: this.frontendViteOut,
 					prefix: '/vite/',
-					maxAge: ms('30 days'),
-					immutable: true,
+					cacheControl: false,
+					setHeaders: createViteSetHeaders(this.frontendViteOut),
 					decorateReply: false,
 				});
 				fastify.register(fastifyStatic, {
 					root: this.frontendEmbedViteOut,
 					prefix: '/embed_vite/',
-					maxAge: ms('30 days'),
-					immutable: true,
+					cacheControl: false,
+					setHeaders: createViteSetHeaders(this.frontendEmbedViteOut),
 					decorateReply: false,
 				});
 				fastify.addHook('onRequest', handleRequestRedirectToOmitSearch);
@@ -280,11 +296,15 @@ export class ClientServerService {
 		});
 
 		fastify.get('/favicon.ico', async (request, reply) => {
-			return reply.sendFile('/favicon.ico', this.staticAssets);
+			return reply.sendFile('/favicon.ico', this.staticAssets, {
+				maxAge: ms('1 day'),
+			});
 		});
 
 		fastify.get('/apple-touch-icon.png', async (request, reply) => {
-			return reply.sendFile('/apple-touch-icon.png', this.staticAssets);
+			return reply.sendFile('/apple-touch-icon.png', this.staticAssets, {
+				maxAge: ms('1 day'),
+			});
 		});
 
 		fastify.get<{ Params: { path: string } }>('/fluent-emoji/:path(.*)', async (request, reply) => {
@@ -325,34 +345,71 @@ export class ClientServerService {
 				return;
 			}
 
-			const mask = await sharp(
-				`${this.twemojiDir}/${path.replace('.png', '')}.svg`,
-				{ density: 1000 },
-			)
-				.resize(488, 488)
-				.greyscale()
-				.normalise()
-				.linear(1.75, -(128 * 1.75) + 128)
-				.flatten({ background: '#000' })
-				.extend({
-					top: 12,
-					bottom: 12,
-					left: 12,
-					right: 12,
-					background: '#000',
-				})
-				.toColorspace('b-w')
-				.png()
-				.toBuffer();
+			let buffer = this.twemojiBadgeCache.get(path);
+			if (buffer != null) {
+				this.twemojiBadgeCache.delete(path);
+				this.twemojiBadgeCache.set(path, buffer);
+			} else {
+				let pending = this.twemojiBadgePending.get(path);
+				if (pending == null) {
+					pending = (async () => {
+						const mask = await sharp(
+							`${this.twemojiDir}/${path.replace('.png', '')}.svg`,
+							{ density: 1000 },
+						)
+							.resize(488, 488)
+							.greyscale()
+							.normalise()
+							.linear(1.75, -(128 * 1.75) + 128)
+							.flatten({ background: '#000' })
+							.extend({
+								top: 12,
+								bottom: 12,
+								left: 12,
+								right: 12,
+								background: '#000',
+							})
+							.toColorspace('b-w')
+							.png()
+							.toBuffer();
 
-			const buffer = await sharp({
-				create: { width: 512, height: 512, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
-			})
-				.pipelineColorspace('b-w')
-				.boolean(mask, 'eor')
-				.resize(96, 96)
-				.png()
-				.toBuffer();
+						const rendered = await sharp({
+							create: { width: 512, height: 512, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+						})
+							.pipelineColorspace('b-w')
+							.boolean(mask, 'eor')
+							.resize(96, 96)
+							.png()
+							.toBuffer();
+
+						if (rendered.byteLength <= ClientServerService.TWEMOJI_BADGE_CACHE_MAX_BYTES) {
+							const existing = this.twemojiBadgeCache.get(path);
+							if (existing != null) {
+								this.twemojiBadgeCacheBytes -= existing.byteLength;
+								this.twemojiBadgeCache.delete(path);
+							}
+							while (this.twemojiBadgeCacheBytes + rendered.byteLength > ClientServerService.TWEMOJI_BADGE_CACHE_MAX_BYTES) {
+								const oldestKey = this.twemojiBadgeCache.keys().next().value;
+								if (oldestKey == null) break;
+								const oldestVal = this.twemojiBadgeCache.get(oldestKey)!;
+								this.twemojiBadgeCache.delete(oldestKey);
+								this.twemojiBadgeCacheBytes -= oldestVal.byteLength;
+							}
+							this.twemojiBadgeCache.set(path, rendered);
+							this.twemojiBadgeCacheBytes += rendered.byteLength;
+						}
+
+						return rendered;
+					})();
+					this.twemojiBadgePending.set(path, pending);
+					pending.finally(() => {
+						if (this.twemojiBadgePending.get(path) === pending) {
+							this.twemojiBadgePending.delete(path);
+						}
+					}).catch(() => {});
+				}
+				buffer = await pending;
+			}
 
 			reply.header('Content-Security-Policy', 'default-src \'none\'; style-src \'unsafe-inline\'');
 			reply.header('Cache-Control', 'max-age=2592000');
@@ -361,8 +418,9 @@ export class ClientServerService {
 		});
 
 		fastify.get('/sw.js', async (request, reply) => {
+			reply.header('Cache-Control', 'no-cache');
 			return await reply.sendFile('/sw.js', this.swAssets, {
-				maxAge: ms('10 minutes'),
+				cacheControl: false,
 			});
 		});
 
@@ -421,7 +479,7 @@ export class ClientServerService {
 		});
 
 		const renderBase = async (reply: FastifyReply, data: Partial<Parameters<typeof BasePage>[0]> = {}) => {
-			reply.header('Cache-Control', 'public, max-age=30');
+			reply.header('Cache-Control', 'public, no-cache');
 			return await HtmlTemplateService.replyHtml(reply, BasePage({
 				img: this.meta.bannerUrl ?? undefined,
 				title: this.meta.name ?? 'Misskey',
@@ -511,7 +569,7 @@ export class ClientServerService {
 			) {
 				const profile = await this.userProfilesRepository.findOneByOrFail({ userId: user.id });
 
-				reply.header('Cache-Control', 'public, max-age=15');
+				reply.header('Cache-Control', 'public, no-cache');
 				if (profile.preventAiLearning) {
 					reply.header('X-Robots-Tag', 'noimageai');
 					reply.header('X-Robots-Tag', 'noai');
@@ -577,7 +635,7 @@ export class ClientServerService {
 			) {
 				const _note = await this.noteEntityService.pack(note);
 				const profile = await this.userProfilesRepository.findOneByOrFail({ userId: note.userId });
-				reply.header('Cache-Control', 'public, max-age=15');
+				reply.header('Cache-Control', 'public, no-cache');
 				if (profile.preventAiLearning) {
 					reply.header('X-Robots-Tag', 'noimageai');
 					reply.header('X-Robots-Tag', 'noai');
@@ -613,7 +671,7 @@ export class ClientServerService {
 				const _page = await this.pageEntityService.pack(page);
 				const profile = await this.userProfilesRepository.findOneByOrFail({ userId: page.userId });
 				if (['public'].includes(page.visibility)) {
-					reply.header('Cache-Control', 'public, max-age=15');
+					reply.header('Cache-Control', 'public, no-cache');
 				} else {
 					reply.header('Cache-Control', 'private, max-age=0, must-revalidate');
 				}
@@ -639,7 +697,7 @@ export class ClientServerService {
 			if (flash) {
 				const _flash = await this.flashEntityService.pack(flash);
 				const profile = await this.userProfilesRepository.findOneByOrFail({ userId: flash.userId });
-				reply.header('Cache-Control', 'public, max-age=15');
+				reply.header('Cache-Control', 'public, no-cache');
 				if (profile.preventAiLearning) {
 					reply.header('X-Robots-Tag', 'noimageai');
 					reply.header('X-Robots-Tag', 'noai');
@@ -662,7 +720,7 @@ export class ClientServerService {
 			if (clip && clip.isPublic) {
 				const _clip = await this.clipEntityService.pack(clip);
 				const profile = await this.userProfilesRepository.findOneByOrFail({ userId: clip.userId });
-				reply.header('Cache-Control', 'public, max-age=15');
+				reply.header('Cache-Control', 'public, no-cache');
 				if (profile.preventAiLearning) {
 					reply.header('X-Robots-Tag', 'noimageai');
 					reply.header('X-Robots-Tag', 'noai');
@@ -686,7 +744,7 @@ export class ClientServerService {
 			if (post) {
 				const _post = await this.galleryPostEntityService.pack(post);
 				const profile = await this.userProfilesRepository.findOneByOrFail({ userId: post.userId });
-				reply.header('Cache-Control', 'public, max-age=15');
+				reply.header('Cache-Control', 'public, no-cache');
 				if (profile.preventAiLearning) {
 					reply.header('X-Robots-Tag', 'noimageai');
 					reply.header('X-Robots-Tag', 'noai');
@@ -708,7 +766,7 @@ export class ClientServerService {
 
 			if (channel) {
 				const _channel = await this.channelEntityService.pack(channel);
-				reply.header('Cache-Control', 'public, max-age=15');
+				reply.header('Cache-Control', 'public, no-cache');
 				return await HtmlTemplateService.replyHtml(reply, ChannelPage({
 					channel: _channel,
 					...(await this.htmlTemplateService.getCommonData()),
@@ -725,7 +783,7 @@ export class ClientServerService {
 
 			if (game) {
 				const _game = await this.reversiGameEntityService.packDetail(game);
-				reply.header('Cache-Control', 'public, max-age=3600');
+				reply.header('Cache-Control', 'public, no-cache');
 				return await HtmlTemplateService.replyHtml(reply, ReversiGamePage({
 					reversiGame: _game,
 					...(await this.htmlTemplateService.getCommonData()),
@@ -743,7 +801,7 @@ export class ClientServerService {
 
 			if (announcement) {
 				const _announcement = await this.announcementEntityService.pack(announcement);
-				reply.header('Cache-Control', 'public, max-age=3600');
+				reply.header('Cache-Control', 'public, no-cache');
 				return await HtmlTemplateService.replyHtml(reply, AnnouncementPage({
 					announcement: _announcement,
 					...(await this.htmlTemplateService.getCommonData()),
@@ -773,7 +831,7 @@ export class ClientServerService {
 
 			const _user = await this.userEntityService.pack(user);
 
-			reply.header('Cache-Control', 'public, max-age=3600');
+			reply.header('Cache-Control', 'public, no-cache');
 			return await HtmlTemplateService.replyHtml(reply, BaseEmbed({
 				title: this.meta.name ?? 'Misskey',
 				...(await this.htmlTemplateService.getCommonData()),
@@ -803,7 +861,7 @@ export class ClientServerService {
 
 			const _note = await this.noteEntityService.pack(note, null, { detail: true });
 
-			reply.header('Cache-Control', 'public, max-age=3600');
+			reply.header('Cache-Control', 'public, no-cache');
 			return await HtmlTemplateService.replyHtml(reply, BaseEmbed({
 				title: this.meta.name ?? 'Misskey',
 				...(await this.htmlTemplateService.getCommonData()),
@@ -825,7 +883,7 @@ export class ClientServerService {
 
 			const _clip = await this.clipEntityService.pack(clip);
 
-			reply.header('Cache-Control', 'public, max-age=3600');
+			reply.header('Cache-Control', 'public, no-cache');
 			return await HtmlTemplateService.replyHtml(reply, BaseEmbed({
 				title: this.meta.name ?? 'Misskey',
 				...(await this.htmlTemplateService.getCommonData()),
@@ -838,7 +896,7 @@ export class ClientServerService {
 		fastify.get('/embed/*', async (request, reply) => {
 			reply.removeHeader('X-Frame-Options');
 
-			reply.header('Cache-Control', 'public, max-age=3600');
+			reply.header('Cache-Control', 'public, no-cache');
 			return await HtmlTemplateService.replyHtml(reply, BaseEmbed({
 				title: this.meta.name ?? 'Misskey',
 				...(await this.htmlTemplateService.getCommonData()),

@@ -3,12 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { IsNull } from 'typeorm';
-import { Inject, Injectable } from '@nestjs/common';
-import type { EmojisRepository } from '@/models/_.js';
+import { Injectable } from '@nestjs/common';
 import { Endpoint } from '@/server/api/endpoint-base.js';
-import { EmojiEntityService } from '@/core/entities/EmojiEntityService.js';
-import { DI } from '@/di-symbols.js';
+import { CustomEmojiService } from '@/core/CustomEmojiService.js';
 
 export const meta = {
 	tags: ['meta'],
@@ -44,20 +41,18 @@ export const paramDef = {
 @Injectable()
 export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
 	constructor(
-		@Inject(DI.emojisRepository)
-		private emojisRepository: EmojisRepository,
-
-		private emojiEntityService: EmojiEntityService,
+		private customEmojiService: CustomEmojiService,
 	) {
-		super(meta, paramDef, async (ps, me) => {
-			const emojis = await this.emojisRepository.createQueryBuilder('emoji')
-				.where('emoji.host IS NULL')
-				.orderBy('LOWER(emoji.category)', 'ASC')
-				.addOrderBy('LOWER(emoji.name)', 'ASC')
-				.getMany();
+		super(meta, paramDef, async () => {
+			const snapshot = await this.customEmojiService.getPublicLocalEmojisSnapshot();
 			return {
-				emojis: await this.emojiEntityService.packSimpleMany(emojis),
+				emojis: snapshot.emojis,
 			};
 		});
+	}
+
+	public async getEtag(): Promise<string> {
+		const snapshot = await this.customEmojiService.getPublicLocalEmojisSnapshot();
+		return snapshot.etag;
 	}
 }

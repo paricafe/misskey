@@ -33,7 +33,6 @@ import { preloadInteractiveComponents } from '@/utility/interactive-components.j
 
 export async function mainBoot() {
 	const { isClientUpdated, lastVersion } = await common(async () => {
-		const interactiveReady = $i ? preloadInteractiveComponents().catch(() => {}) : Promise.resolve();
 		let uiStyle = ui;
 		const searchParams = new URLSearchParams(window.location.search);
 
@@ -63,12 +62,20 @@ export async function mainBoot() {
 				break;
 		}
 
-		await Promise.all([interactiveReady, timelineReady]);
+		await timelineReady;
 		return createApp(rootComponent);
 	});
 
 	reactionPicker.init();
 	emojiPicker.init();
+
+	if ($i) {
+		const warmupInteractive = () => {
+			void preloadInteractiveComponents().catch(() => {});
+		};
+		if (window.requestIdleCallback) window.requestIdleCallback(warmupInteractive, { timeout: 2000 });
+		else window.setTimeout(warmupInteractive, 0);
+	}
 
 	if (isClientUpdated && $i) {
 		const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkUpdated.vue')), {}, {

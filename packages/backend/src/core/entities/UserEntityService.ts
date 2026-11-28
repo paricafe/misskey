@@ -200,30 +200,38 @@ export class UserEntityService implements OnModuleInit {
 					followeeId: me,
 				},
 			}),
-			this.blockingsRepository.exists({
-				where: {
-					blockerId: me,
-					blockeeId: target,
-				},
-			}),
-			this.blockingsRepository.exists({
-				where: {
-					blockerId: target,
-					blockeeId: me,
-				},
-			}),
-			this.mutingsRepository.exists({
-				where: {
-					muterId: me,
-					muteeId: target,
-				},
-			}),
-			this.renoteMutingsRepository.exists({
-				where: {
-					muterId: me,
-					muteeId: target,
-				},
-			}),
+			this.cacheService?.userBlockingCache
+				? this.cacheService.userBlockingCache.fetch(me).then(set => set.has(target))
+				: this.blockingsRepository.exists({
+					where: {
+						blockerId: me,
+						blockeeId: target,
+					},
+				}),
+			this.cacheService?.userBlockedCache
+				? this.cacheService.userBlockedCache.fetch(me).then(set => set.has(target))
+				: this.blockingsRepository.exists({
+					where: {
+						blockerId: target,
+						blockeeId: me,
+					},
+				}),
+			this.cacheService?.userMutingsCache
+				? this.cacheService.userMutingsCache.fetch(me).then(set => set.has(target))
+				: this.mutingsRepository.exists({
+					where: {
+						muterId: me,
+						muteeId: target,
+					},
+				}),
+			this.cacheService?.renoteMutingsCache
+				? this.cacheService.renoteMutingsCache.fetch(me).then(set => set.has(target))
+				: this.renoteMutingsRepository.exists({
+					where: {
+						muterId: me,
+						muteeId: target,
+					},
+				}),
 		]);
 
 		return {

@@ -554,7 +554,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 
 			const updatedProfile = await this.userProfilesRepository.findOneByOrFail({ userId: user.id });
 
-			this.cacheService.userProfileCache.set(user.id, updatedProfile);
+			await this.cacheService.userProfileCache.delete(user.id).catch(() => {});
+			this.globalEventService.publishInternalEvent('updateUserProfile', updatedProfile);
 
 			this.globalEventService.publishMainStream(user.id, 'meUpdated', iObj);
 

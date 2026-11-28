@@ -3,21 +3,38 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { createHash } from 'node:crypto';
 import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
 import * as Redis from 'ioredis';
 import { In, IsNull } from 'typeorm';
 import { EmojiEntityService } from '@/core/entities/EmojiEntityService.js';
-import { GlobalEventService } from '@/core/GlobalEventService.js';
+import { GlobalEventService, type GlobalEvents } from '@/core/GlobalEventService.js';
 import { IdService } from '@/core/IdService.js';
 import { ModerationLogService } from '@/core/ModerationLogService.js';
 import { UtilityService } from '@/core/UtilityService.js';
 import { bindThis } from '@/decorators.js';
 import { DI } from '@/di-symbols.js';
-import { MemoryKVCache, RedisSingleCache } from '@/misc/cache.js';
+import { MemoryKVCache, MemorySingleCache, RedisSingleCache } from '@/misc/cache.js';
+import type { Packed } from '@/misc/json-schema.js';
+import { subscribeInternalEvent } from '@/misc/redis-pubsub-bus.js';
 import { sqlLikeEscape } from '@/misc/sql-like-escape.js';
 import type { EmojisRepository, MiRole, MiUser } from '@/models/_.js';
 import type { MiEmoji } from '@/models/Emoji.js';
 import type { Serialized } from '@/types.js';
+
+function compareLowerNullsLast(a: string | null, b: string | null): number {
+	if (a == null && b == null) return 0;
+	if (a == null) return 1;
+	if (b == null) return -1;
+	const la = a.toLowerCase();
+	const lb = b.toLowerCase();
+	return la < lb ? -1 : la > lb ? 1 : 0;
+}
+
+export type PublicLocalEmojisSnapshot = {
+	emojis: Packed<'EmojiSimple'>[];
+	etag: string;
+};
 
 const parseEmojiStrRegexp = /^([-\w]+)(?:@([\w.-]+))?$/;
 
@@ -59,12 +76,17 @@ export type FetchEmojisSortKeys = typeof fetchEmojisSortKeys[number];
 
 @Injectable()
 export class CustomEmojiService implements OnApplicationShutdown {
-	private emojisCache: MemoryKVCache<MiEmoji | null>;
+	private emojisCache: MemoryKVCache<MiEmoji>;
+	private missingSingleEmojiCache: MemoryKVCache<true>;
+	private publicLocalEmojisSnapshotCache: MemorySingleCache<PublicLocalEmojisSnapshot>;
+	private unsubscribeInternal: (() => void) | undefined;
 	public localEmojisCache: RedisSingleCache<Map<string, MiEmoji>>;
 
 	constructor(
 		@Inject(DI.redis)
 		private redisClient: Redis.Redis,
+		@Inject(DI.redisForSub)
+		private redisForSub: Redis.Redis,
 		@Inject(DI.emojisRepository)
 		private emojisRepository: EmojisRepository,
 		private utilityService: UtilityService,
@@ -73,7 +95,9 @@ export class CustomEmojiService implements OnApplicationShutdown {
 		private moderationLogService: ModerationLogService,
 		private globalEventService: GlobalEventService,
 	) {
-		this.emojisCache = new MemoryKVCache<MiEmoji | null>(1000 * 60 * 60 * 12);
+		this.emojisCache = new MemoryKVCache<MiEmoji>(1000 * 60 * 60 * 12, 50_000);
+		this.missingSingleEmojiCache = new MemoryKVCache<true>(1000 * 60, 20_000);
+		this.publicLocalEmojisSnapshotCache = new MemorySingleCache<PublicLocalEmojisSnapshot>(1000 * 60 * 10);
 
 		this.localEmojisCache = new RedisSingleCache<Map<string, MiEmoji>>(this.redisClient, 'localEmojis', {
 			lifetime: 1000 * 60 * 30,
@@ -86,6 +110,39 @@ export class CustomEmojiService implements OnApplicationShutdown {
 					updatedAt: x.updatedAt ? new Date(x.updatedAt) : null,
 				}]));
 			},
+		});
+
+		this.unsubscribeInternal = subscribeInternalEvent(this.redisForSub, this.onInternalEvent);
+	}
+
+	@bindThis
+	private onInternalEvent(event: GlobalEvents['internal']['payload']): void {
+		if (event.type === 'localEmojisUpdated') {
+			this.publicLocalEmojisSnapshotCache.delete();
+			void this.localEmojisCache.delete().catch(() => {});
+		}
+	}
+
+	@bindThis
+	private async refreshLocalEmojis(): Promise<void> {
+		this.publicLocalEmojisSnapshotCache.delete();
+		await this.localEmojisCache.delete().catch(() => {});
+		this.globalEventService.publishInternalEvent('localEmojisUpdated', {});
+	}
+
+	@bindThis
+	public async getPublicLocalEmojisSnapshot(): Promise<PublicLocalEmojisSnapshot> {
+		return this.publicLocalEmojisSnapshotCache.fetch(async () => {
+			const localMap = await this.localEmojisCache.fetch();
+			const sorted = Array.from(localMap.values()).sort(
+				(a, b) => compareLowerNullsLast(a.category, b.category) || compareLowerNullsLast(a.name, b.name),
+			);
+			const emojis = await this.emojiEntityService.packSimpleMany(sorted);
+			const digest = createHash('sha256').update(JSON.stringify(emojis)).digest('base64url').slice(0, 24);
+			return {
+				emojis,
+				etag: `W/"${digest}"`,
+			};
 		});
 	}
 
@@ -120,7 +177,7 @@ export class CustomEmojiService implements OnApplicationShutdown {
 		});
 
 		if (data.host == null) {
-			this.localEmojisCache.refresh();
+			await this.refreshLocalEmojis();
 
 			this.globalEventService.publishBroadcastStream('emojiAdded', {
 				emoji: await this.emojiEntityService.packDetailed(emoji.id),
@@ -132,6 +189,10 @@ export class CustomEmojiService implements OnApplicationShutdown {
 					emoji: emoji,
 				});
 			}
+		} else {
+			const key = `${emoji.name} ${emoji.host}`;
+			this.missingSingleEmojiCache.delete(key);
+			this.emojisCache.set(key, emoji);
 		}
 
 		return emoji;
@@ -183,7 +244,7 @@ export class CustomEmojiService implements OnApplicationShutdown {
 			roleIdsThatCanBeUsedThisEmojiAsReaction: data.roleIdsThatCanBeUsedThisEmojiAsReaction ?? undefined,
 		});
 
-		this.localEmojisCache.refresh();
+		await this.refreshLocalEmojis();
 
 		const packed = await this.emojiEntityService.packDetailed(emoji.id);
 
@@ -225,7 +286,7 @@ export class CustomEmojiService implements OnApplicationShutdown {
 			});
 		}
 
-		this.localEmojisCache.refresh();
+		await this.refreshLocalEmojis();
 
 		this.globalEventService.publishBroadcastStream('emojiUpdated', {
 			emojis: await this.emojiEntityService.packDetailedMany(ids),
@@ -241,7 +302,7 @@ export class CustomEmojiService implements OnApplicationShutdown {
 			aliases: aliases,
 		});
 
-		this.localEmojisCache.refresh();
+		await this.refreshLocalEmojis();
 
 		this.globalEventService.publishBroadcastStream('emojiUpdated', {
 			emojis: await this.emojiEntityService.packDetailedMany(ids),
@@ -261,7 +322,7 @@ export class CustomEmojiService implements OnApplicationShutdown {
 			});
 		}
 
-		this.localEmojisCache.refresh();
+		await this.refreshLocalEmojis();
 
 		this.globalEventService.publishBroadcastStream('emojiUpdated', {
 			emojis: await this.emojiEntityService.packDetailedMany(ids),
@@ -277,7 +338,7 @@ export class CustomEmojiService implements OnApplicationShutdown {
 			category: category,
 		});
 
-		this.localEmojisCache.refresh();
+		await this.refreshLocalEmojis();
 
 		this.globalEventService.publishBroadcastStream('emojiUpdated', {
 			emojis: await this.emojiEntityService.packDetailedMany(ids),
@@ -293,7 +354,7 @@ export class CustomEmojiService implements OnApplicationShutdown {
 			license: license,
 		});
 
-		this.localEmojisCache.refresh();
+		await this.refreshLocalEmojis();
 
 		this.globalEventService.publishBroadcastStream('emojiUpdated', {
 			emojis: await this.emojiEntityService.packDetailedMany(ids),
@@ -306,7 +367,7 @@ export class CustomEmojiService implements OnApplicationShutdown {
 
 		await this.emojisRepository.delete(emoji.id);
 
-		this.localEmojisCache.refresh();
+		await this.refreshLocalEmojis();
 
 		this.globalEventService.publishBroadcastStream('emojiDeleted', {
 			emojis: [await this.emojiEntityService.packDetailed(emoji)],
@@ -337,7 +398,7 @@ export class CustomEmojiService implements OnApplicationShutdown {
 			}
 		}
 
-		this.localEmojisCache.refresh();
+		await this.refreshLocalEmojis();
 
 		this.globalEventService.publishBroadcastStream('emojiDeleted', {
 			emojis: await this.emojiEntityService.packDetailedMany(emojis),
@@ -376,17 +437,22 @@ export class CustomEmojiService implements OnApplicationShutdown {
 
 		const cacheKey = `${name} ${host}`;
 		if (missingKeys?.has(cacheKey)) return null;
+		if (this.missingSingleEmojiCache.get(cacheKey) !== undefined) return null;
 
-		const queryOrNull = async () => (await this.emojisRepository.findOneBy({
-			name,
-			host,
-		})) ?? null;
-
-		const emoji = await this.emojisCache.fetch(cacheKey, queryOrNull);
+		const emoji = await this.emojisCache.fetchMaybe(cacheKey, async () => {
+			const found = await this.emojisRepository.findOneBy({
+				name,
+				host,
+			});
+			if (found == null) {
+				this.missingSingleEmojiCache.set(cacheKey, true);
+				return undefined;
+			}
+			return found;
+		});
 
 		if (emoji == null) return null;
-		const url = emoji.publicUrl || emoji.originalUrl; // || emoji.originalUrl してるのは後方互換性のため（publicUrlはstringなので??はだめ）
-		// 過去に保存された相対URLなどはクライアントで自サーバーのパスとして解釈されてしまうため返さない
+		const url = emoji.publicUrl || emoji.originalUrl;
 		if (!/^https?:\/\//i.test(url)) return null;
 		return url;
 	}
@@ -411,7 +477,11 @@ export class CustomEmojiService implements OnApplicationShutdown {
 		for (const emoji of emojis) {
 			if (emoji.host == null) continue;
 			const key = `${emoji.name} ${emoji.host}`;
-			if (this.emojisCache.get(key) != null) continue;
+			if (this.emojisCache.get(key) !== undefined) continue;
+			if (this.missingSingleEmojiCache.get(key) !== undefined) {
+				queriedKeys.add(key);
+				continue;
+			}
 			queriedKeys.add(key);
 			let hostNames = namesByHost.get(emoji.host);
 			if (hostNames == null) {
@@ -435,6 +505,7 @@ export class CustomEmojiService implements OnApplicationShutdown {
 		}) : [];
 		for (const emoji of _emojis) {
 			const key = `${emoji.name} ${emoji.host}`;
+			this.missingSingleEmojiCache.delete(key);
 			this.emojisCache.set(key, emoji);
 			queriedKeys.delete(key);
 		}
@@ -593,7 +664,10 @@ export class CustomEmojiService implements OnApplicationShutdown {
 
 	@bindThis
 	public dispose(): void {
+		this.unsubscribeInternal?.();
+		this.unsubscribeInternal = undefined;
 		this.emojisCache.dispose();
+		this.missingSingleEmojiCache.dispose();
 	}
 
 	@bindThis

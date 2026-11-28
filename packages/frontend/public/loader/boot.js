@@ -41,18 +41,89 @@
 
 	localStorage.setItem('lang', lang);
 
-	const appEntryUrl = CLIENT_ENTRY ? `/vite/${CLIENT_ENTRY.replace('scripts', lang)}` : '/vite/src/_boot_.ts';
+	function toLocalizedViteUrl(file) {
+		if (typeof file !== 'string' || !file.startsWith('scripts/') || !file.endsWith('.js')) {
+			return null;
+		}
+		return `/vite/${lang}/${file.slice('scripts/'.length)}`;
+	}
+
+	const appEntryUrl = toLocalizedViteUrl(CLIENT_ENTRY) || (CLIENT_ENTRY ? `/vite/${CLIENT_ENTRY}` : '/vite/src/_boot_.ts');
 	if (CLIENT_ENTRY && document.head) {
-		const preload = document.createElement('link');
-		preload.rel = 'modulepreload';
-		preload.href = appEntryUrl;
-		document.head.appendChild(preload);
+		const preloadUrls = [appEntryUrl];
+		if (typeof CLIENT_PRELOADS !== 'undefined' && Array.isArray(CLIENT_PRELOADS)) {
+			for (const file of CLIENT_PRELOADS) {
+				const url = toLocalizedViteUrl(file);
+				if (url && !preloadUrls.includes(url)) {
+					preloadUrls.push(url);
+				}
+			}
+		}
+		for (const url of preloadUrls) {
+			const preload = document.createElement('link');
+			preload.rel = 'modulepreload';
+			preload.href = url;
+			document.head.appendChild(preload);
+		}
+	}
+
+	function parseStorageJson(key) {
+		const raw = localStorage.getItem(key);
+		if (!raw) return null;
+		try {
+			const parsed = JSON.parse(raw);
+			if (parsed != null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+				return parsed;
+			}
+		} catch {
+		}
+		try {
+			localStorage.removeItem(key);
+		} catch {
+		}
+		return null;
+	}
+
+	async function tryRecoverFromBuildMismatch() {
+		if (!CLIENT_ENTRY) return false;
+		const key = 'misskey_boot_reload_at';
+		const now = Date.now();
+		try {
+			const last = Number.parseInt(sessionStorage.getItem(key) || '0', 10);
+			if (Number.isFinite(last) && last > 0 && now - last < 60000) {
+				return false;
+			}
+		} catch {
+			return false;
+		}
+		try {
+			const res = await fetch('/api/meta', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: '{"detail":false}',
+				credentials: 'omit',
+				cache: 'no-store',
+			});
+			if (!res.ok) return false;
+			const meta = await res.json();
+			if (typeof meta?.version === 'string' && meta.version !== VERSION) {
+				try {
+					sessionStorage.setItem(key, String(now));
+				} catch {
+				}
+				window.location.reload();
+				return true;
+			}
+		} catch {
+		}
+		return false;
 	}
 
 	async function importAppScript() {
 		await import(appEntryUrl)
 			.catch(async e => {
 				console.error(e);
+				if (await tryRecoverFromBuildMismatch()) return;
 				renderError('APP_IMPORT', e);
 			});
 	}
@@ -77,9 +148,10 @@
 	}
 
 	if (!isSafeMode) {
-		const theme = localStorage.getItem('theme');
+		const theme = parseStorageJson('theme');
 		if (theme) {
-			for (const [k, v] of Object.entries(JSON.parse(theme))) {
+			for (const [k, v] of Object.entries(theme)) {
+				if (v == null) continue;
 				document.documentElement.style.setProperty(`--MI_THEME-${k}`, v.toString());
 
 				if (k === 'htmlThemeColor') {
@@ -134,15 +206,10 @@
 			await new Promise(resolve => window.addEventListener('DOMContentLoaded', resolve));
 		}
 
-		let messages = null;
-		const bootloaderLocales = localStorage.getItem('bootloaderLocales');
-		if (bootloaderLocales) {
-			messages = JSON.parse(bootloaderLocales);
-		}
+		let messages = parseStorageJson('bootloaderLocales');
 		if (!messages) {
-			const legacyLocale = localStorage.getItem('locale');
-			if (legacyLocale) {
-				const parsed = JSON.parse(legacyLocale);
+			const parsed = parseStorageJson('locale');
+			if (parsed) {
 				messages = {
 					...(parsed._bootErrors ?? {}),
 					reload: parsed.reload,

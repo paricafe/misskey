@@ -13,6 +13,7 @@ import type { MiUser } from '@/models/User.js';
 import { DI } from '@/di-symbols.js';
 import { bindThis } from '@/decorators.js';
 import { CacheService } from '@/core/CacheService.js';
+import { GlobalEventService } from '@/core/GlobalEventService.js';
 
 @Injectable()
 export class UserRenoteMutingService {
@@ -22,6 +23,7 @@ export class UserRenoteMutingService {
 
 		private idService: IdService,
 		private cacheService: CacheService,
+		private globalEventService: GlobalEventService,
 	) {
 	}
 
@@ -33,7 +35,8 @@ export class UserRenoteMutingService {
 			muteeId: target.id,
 		});
 
-		await this.cacheService.renoteMutingsCache.refresh(user.id);
+		await this.cacheService.renoteMutingsCache.delete(user.id).catch(() => {});
+		this.globalEventService.publishInternalEvent('renoteMute', { muterId: user.id, muteeId: target.id });
 	}
 
 	@bindThis
@@ -45,8 +48,9 @@ export class UserRenoteMutingService {
 		});
 
 		const muterIds = [...new Set(mutings.map(m => m.muterId))];
-		for (const muterId of muterIds) {
-			await this.cacheService.renoteMutingsCache.refresh(muterId);
+		await Promise.all(muterIds.map(muterId => this.cacheService.renoteMutingsCache.delete(muterId).catch(() => {})));
+		for (const muting of mutings) {
+			this.globalEventService.publishInternalEvent('renoteUnmute', { muterId: muting.muterId, muteeId: muting.muteeId });
 		}
 	}
 }

@@ -19,7 +19,8 @@ import type { CommonData, ViteFiles } from './views/_.js';
 
 @Injectable()
 export class HtmlTemplateService {
-	private frontendAssetsFetched = false;
+	private frontendAssetsLoaded = false;
+	private frontendAssetsPromise: Promise<void> | null = null;
 	private readonly frontendViteBuilt: string;
 	private readonly frontendEmbedViteBuilt: string;
 	public frontendViteFiles: ViteFiles | null = null;
@@ -60,24 +61,27 @@ export class HtmlTemplateService {
 		}
 
 		if (entryFile.imports != null && Array.isArray(entryFile.imports)) {
-			function collectImports(imports: string[], recursive = false) {
+			for (const importId of entryFile.imports) {
+				const directChunk = manifest[importId];
+				if (directChunk?.file) {
+					modulePreloads.add(directChunk.file);
+				}
+			}
+
+			function collectImports(imports: string[]) {
 				for (const importId of imports) {
 					if (seenChunkIds.has(importId)) continue;
 					seenChunkIds.add(importId);
 
 					const importedChunk = manifest[importId];
-					if (!importedChunk) return;
+					if (!importedChunk) continue;
 
 					if (importedChunk.css) {
 						importedChunk.css.forEach((css) => cssFiles.add(css));
 					}
 
 					if (importedChunk.imports != null && Array.isArray(importedChunk.imports)) {
-						collectImports(importedChunk.imports, true);
-					}
-
-					if (!recursive) {
-						modulePreloads.add(importedChunk.file);
+						collectImports(importedChunk.imports);
 					}
 				}
 			}
@@ -94,56 +98,98 @@ export class HtmlTemplateService {
 
 	@bindThis
 	private async prepareFrontendAssets() {
-		if (this.frontendAssetsFetched) return;
-		this.frontendAssetsFetched = true;
-
-		const [
-			bootJs,
-			bootCss,
-			embedBootJs,
-			embedBootCss,
-		] = await Promise.all([
-			fsp.readFile(resolve(this.frontendViteBuilt, 'loader/boot.js'), 'utf-8').catch(() => null),
-			fsp.readFile(resolve(this.frontendViteBuilt, 'loader/style.css'), 'utf-8').catch(() => null),
-			fsp.readFile(resolve(this.frontendEmbedViteBuilt, 'loader/boot.js'), 'utf-8').catch(() => null),
-			fsp.readFile(resolve(this.frontendEmbedViteBuilt, 'loader/style.css'), 'utf-8').catch(() => null),
-		]);
-
-		let feViteManifest: Manifest | null = null;
-		let embedFeViteManifest: Manifest | null = null;
-
-		if (this.config.frontendManifestExists) {
-			const manifestContent = await fsp.readFile(resolve(this.frontendViteBuilt, 'manifest.json'), 'utf-8').catch(() => null);
-			feViteManifest = manifestContent ? JSON.parse(manifestContent) : null;
+		if (this.frontendAssetsLoaded) return;
+		if (this.frontendAssetsPromise != null) {
+			return this.frontendAssetsPromise;
 		}
 
-		if (this.config.frontendEmbedManifestExists) {
-			const manifestContent = await fsp.readFile(resolve(this.frontendEmbedViteBuilt, 'manifest.json'), 'utf-8').catch(() => null);
-			embedFeViteManifest = manifestContent ? JSON.parse(manifestContent) : null;
-		}
+		const loading = (async () => {
+			const [
+				bootJs,
+				bootCss,
+				embedBootJs,
+				embedBootCss,
+				feManifestContent,
+				embedManifestContent,
+			] = await Promise.all([
+				fsp.readFile(resolve(this.frontendViteBuilt, 'loader/boot.js'), 'utf-8').catch(() => null),
+				fsp.readFile(resolve(this.frontendViteBuilt, 'loader/style.css'), 'utf-8').catch(() => null),
+				fsp.readFile(resolve(this.frontendEmbedViteBuilt, 'loader/boot.js'), 'utf-8').catch(() => null),
+				fsp.readFile(resolve(this.frontendEmbedViteBuilt, 'loader/style.css'), 'utf-8').catch(() => null),
+				this.config.frontendManifestExists
+					? fsp.readFile(resolve(this.frontendViteBuilt, 'manifest.json'), 'utf-8').catch(() => null)
+					: Promise.resolve(null),
+				this.config.frontendEmbedManifestExists
+					? fsp.readFile(resolve(this.frontendEmbedViteBuilt, 'manifest.json'), 'utf-8').catch(() => null)
+					: Promise.resolve(null),
+			]);
 
-		if (feViteManifest != null) {
-			this.frontendViteFiles = this.collectViteAssetFiles(feViteManifest);
-		}
+			let feViteManifest: Manifest | null = null;
+			let embedFeViteManifest: Manifest | null = null;
 
-		if (bootJs != null) {
-			this.frontendBootloaderJs = bootJs;
-		}
+			if (feManifestContent != null) {
+				try {
+					feViteManifest = JSON.parse(feManifestContent);
+				} catch {
+					feViteManifest = null;
+				}
+			}
 
-		if (bootCss != null) {
-			this.frontendBootloaderCss = bootCss;
-		}
+			if (embedManifestContent != null) {
+				try {
+					embedFeViteManifest = JSON.parse(embedManifestContent);
+				} catch {
+					embedFeViteManifest = null;
+				}
+			}
 
-		if (embedFeViteManifest != null) {
-			this.frontendEmbedViteFiles = this.collectViteAssetFiles(embedFeViteManifest);
-		}
+			if (feViteManifest != null) {
+				this.frontendViteFiles = this.collectViteAssetFiles(feViteManifest);
+			}
 
-		if (embedBootJs != null) {
-			this.frontendEmbedBootloaderJs = embedBootJs;
-		}
+			if (bootJs != null) {
+				this.frontendBootloaderJs = bootJs;
+			}
 
-		if (embedBootCss != null) {
-			this.frontendEmbedBootloaderCss = embedBootCss;
+			if (bootCss != null) {
+				this.frontendBootloaderCss = bootCss;
+			}
+
+			if (embedFeViteManifest != null) {
+				this.frontendEmbedViteFiles = this.collectViteAssetFiles(embedFeViteManifest);
+			}
+
+			if (embedBootJs != null) {
+				this.frontendEmbedBootloaderJs = embedBootJs;
+			}
+
+			if (embedBootCss != null) {
+				this.frontendEmbedBootloaderCss = embedBootCss;
+			}
+
+			const feReady = !this.config.frontendManifestExists || (
+				this.frontendViteFiles != null &&
+				this.frontendBootloaderJs != null &&
+				this.frontendBootloaderCss != null
+			);
+			const embedReady = !this.config.frontendEmbedManifestExists || (
+				this.frontendEmbedViteFiles != null &&
+				this.frontendEmbedBootloaderJs != null &&
+				this.frontendEmbedBootloaderCss != null
+			);
+
+			if (feReady && embedReady) {
+				this.frontendAssetsLoaded = true;
+			}
+		})();
+
+		this.frontendAssetsPromise = loading;
+		try {
+			await loading;
+		} finally {
+			if (this.frontendAssetsPromise === loading) {
+				this.frontendAssetsPromise = null;
+			}
 		}
 	}
 

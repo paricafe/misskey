@@ -3,21 +3,32 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Brackets } from 'typeorm';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
 import JSON5 from 'json5';
+import type * as Redis from 'ioredis';
 import type { Packed } from '@/misc/json-schema.js';
+import type { MiAd } from '@/models/Ad.js';
 import type { MiMeta } from '@/models/Meta.js';
 import type { AdsRepository } from '@/models/_.js';
 import { MAX_NOTE_TEXT_LENGTH } from '@/const.js';
 import { bindThis } from '@/decorators.js';
 import { SystemAccountService } from '@/core/SystemAccountService.js';
+import { MemorySingleCache } from '@/misc/cache.js';
+import { subscribeInternalEvent } from '@/misc/redis-pubsub-bus.js';
+import type { GlobalEvents } from '@/core/GlobalEventService.js';
 import type { Config } from '@/config.js';
 import { DI } from '@/di-symbols.js';
 import { DEFAULT_POLICIES } from '@/core/RoleService.js';
 
 @Injectable()
-export class MetaEntityService {
+export class MetaEntityService implements OnApplicationShutdown {
+	private readonly nonExpiredAdsCache = new MemorySingleCache<MiAd[]>(1000 * 60 * 5);
+	private unsubscribeInternal: (() => void) | undefined;
+	private lastLightThemeRaw: string | null | undefined;
+	private lastLightThemeParsed: string | null = null;
+	private lastDarkThemeRaw: string | null | undefined;
+	private lastDarkThemeParsed: string | null = null;
+
 	constructor(
 		@Inject(DI.config)
 		private config: Config,
@@ -28,8 +39,46 @@ export class MetaEntityService {
 		@Inject(DI.adsRepository)
 		private adsRepository: AdsRepository,
 
+		@Inject(DI.redisForSub)
+		private redisForSub: Redis.Redis,
+
 		private systemAccountService: SystemAccountService,
-	) { }
+	) {
+		this.unsubscribeInternal = subscribeInternalEvent(this.redisForSub, this.onInternalEvent);
+	}
+
+	@bindThis
+	private onInternalEvent(event: GlobalEvents['internal']['payload']): void {
+		if (event.type === 'adUpdated') {
+			this.nonExpiredAdsCache.delete();
+		}
+	}
+
+	private parseTheme(raw: string | null | undefined, slot: 'light' | 'dark'): string | null {
+		if (slot === 'light' && raw === this.lastLightThemeRaw) {
+			return this.lastLightThemeParsed;
+		}
+		if (slot === 'dark' && raw === this.lastDarkThemeRaw) {
+			return this.lastDarkThemeParsed;
+		}
+
+		let parsed: string | null = null;
+		if (raw) {
+			try {
+				parsed = JSON.stringify(JSON5.parse(raw));
+			} catch {
+			}
+		}
+
+		if (slot === 'light') {
+			this.lastLightThemeRaw = raw;
+			this.lastLightThemeParsed = parsed;
+		} else {
+			this.lastDarkThemeRaw = raw;
+			this.lastDarkThemeParsed = parsed;
+		}
+		return parsed;
+	}
 
 	@bindThis
 	public async pack(meta?: MiMeta): Promise<Packed<'MetaLite'>> {
@@ -39,29 +88,23 @@ export class MetaEntityService {
 			instance = this.meta;
 		}
 
-		const ads = await this.adsRepository.createQueryBuilder('ads')
-			.where('ads.expiresAt > :now', { now: new Date() })
-			.andWhere('ads.startsAt <= :now', { now: new Date() })
-			.andWhere(new Brackets(qb => {
-				qb.where('ads.dayOfWeek & :dayOfWeek > 0', { dayOfWeek: 1 << new Date().getDay() })
-					.orWhere('ads.dayOfWeek = 0');
-			}))
-			.getMany();
+		const now = new Date();
+		const nowMs = now.getTime();
+		const dayBit = 1 << now.getDay();
 
-		let defaultLightTheme = null;
-		let defaultDarkTheme = null;
-		if (instance.defaultLightTheme) {
-			try {
-				defaultLightTheme = JSON.stringify(JSON5.parse(instance.defaultLightTheme));
-			} catch (_) {
-			}
-		}
-		if (instance.defaultDarkTheme) {
-			try {
-				defaultDarkTheme = JSON.stringify(JSON5.parse(instance.defaultDarkTheme));
-			} catch (_) {
-			}
-		}
+		const nonExpiredAds = await this.nonExpiredAdsCache.fetch(() =>
+			this.adsRepository.createQueryBuilder('ads')
+				.where('ads.expiresAt > :now', { now: new Date() })
+				.getMany(),
+		);
+		const ads = nonExpiredAds.filter(ad =>
+			ad.expiresAt.getTime() > nowMs &&
+			ad.startsAt.getTime() <= nowMs &&
+			(ad.dayOfWeek === 0 || (ad.dayOfWeek & dayBit) > 0),
+		);
+
+		const defaultLightTheme = this.parseTheme(instance.defaultLightTheme, 'light');
+		const defaultDarkTheme = this.parseTheme(instance.defaultDarkTheme, 'dark');
 
 		const packed: Packed<'MetaLite'> = {
 			maintainerName: instance.maintainerName,
@@ -172,6 +215,17 @@ export class MetaEntityService {
 		};
 
 		return packDetailed;
+	}
+
+	@bindThis
+	public dispose(): void {
+		this.unsubscribeInternal?.();
+		this.unsubscribeInternal = undefined;
+	}
+
+	@bindThis
+	public onApplicationShutdown(): void {
+		this.dispose();
 	}
 }
 

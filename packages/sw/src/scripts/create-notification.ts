@@ -29,8 +29,17 @@ export async function createNotification<K extends keyof PushNotificationDataMap
 	}
 }
 
+async function getSwI18n() {
+	try {
+		return await (swLang.i18n ?? swLang.fetchLocale());
+	} catch {
+		return null;
+	}
+}
+
 async function composeNotification(data: PushNotificationDataMap[keyof PushNotificationDataMap]): Promise<[string, NotificationOptions] | null> {
-	const i18n = await (swLang.i18n ?? swLang.fetchLocale());
+	const i18n = await getSwI18n();
+	if (i18n == null) return null;
 	switch (data.type) {
 		case 'notification':
 			switch (data.body.type) {
@@ -271,7 +280,7 @@ async function composeNotification(data: PushNotificationDataMap[keyof PushNotif
 }
 
 export async function createEmptyNotification(): Promise<void> {
-	const i18n = await (swLang.i18n ?? swLang.fetchLocale());
+	const i18n = await getSwI18n();
 	await globalThis.registration.showNotification(
 		(new URL(origin)).host,
 		{
@@ -282,11 +291,11 @@ export async function createEmptyNotification(): Promise<void> {
 			actions: [
 				{
 					action: 'markAllAsRead',
-					title: i18n.ts.markAllAsRead,
+					title: i18n?.ts?.markAllAsRead ?? 'Mark all as read',
 				},
 				{
 					action: 'settings',
-					title: i18n.ts.notificationSettings,
+					title: i18n?.ts?.notificationSettings ?? 'Notification settings',
 				},
 			],
 			data: {},

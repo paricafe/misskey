@@ -73,14 +73,15 @@ export class CacheService implements OnApplicationShutdown {
 
 		private httpRequestService: HttpRequestService,
 	) {
-		this.userByIdCache = new MemoryKVCache<MiUser>(1000 * 60 * 5);
-		this.localUserByNativeTokenCache = new MemoryKVCache<MiLocalUser | null>(1000 * 60 * 5);
-		this.localUserByIdCache = new MemoryKVCache<MiLocalUser>(1000 * 60 * 5);
-		this.uriPersonCache = new MemoryKVCache<MiUser | null>(1000 * 60 * 5);
+		this.userByIdCache = new MemoryKVCache<MiUser>(1000 * 60 * 5, 20_000);
+		this.localUserByNativeTokenCache = new MemoryKVCache<MiLocalUser | null>(1000 * 60 * 5, 10_000);
+		this.localUserByIdCache = new MemoryKVCache<MiLocalUser>(1000 * 60 * 5, 10_000);
+		this.uriPersonCache = new MemoryKVCache<MiUser | null>(1000 * 60 * 5, 20_000);
 
 		this.userProfileCache = new RedisKVCache<MiUserProfile>(this.redisClient, 'userProfile', {
 			lifetime: 1000 * 60 * 30,
 			memoryCacheLifetime: 1000 * 60,
+			memoryCacheLimit: 10_000,
 			fetcher: (key) => this.userProfilesRepository.findOneByOrFail({ userId: key }),
 			toRedisConverter: (value) => JSON.stringify(value),
 			fromRedisConverter: (value) => JSON.parse(value),
@@ -89,6 +90,7 @@ export class CacheService implements OnApplicationShutdown {
 		this.userMutingsCache = new RedisKVCache<Set<string>>(this.redisClient, 'userMutings', {
 			lifetime: 1000 * 60 * 30,
 			memoryCacheLifetime: 1000 * 60,
+			memoryCacheLimit: 10_000,
 			fetcher: (key) => this.mutingsRepository.find({
 				where: { muterId: key },
 				select: { muteeId: true },
@@ -100,6 +102,7 @@ export class CacheService implements OnApplicationShutdown {
 		this.userBlockingCache = new RedisKVCache<Set<string>>(this.redisClient, 'userBlocking', {
 			lifetime: 1000 * 60 * 30,
 			memoryCacheLifetime: 1000 * 60,
+			memoryCacheLimit: 10_000,
 			fetcher: (key) => this.blockingsRepository.find({
 				where: { blockerId: key },
 				select: { blockeeId: true },
@@ -111,6 +114,7 @@ export class CacheService implements OnApplicationShutdown {
 		this.userBlockedCache = new RedisKVCache<Set<string>>(this.redisClient, 'userBlocked', {
 			lifetime: 1000 * 60 * 30,
 			memoryCacheLifetime: 1000 * 60,
+			memoryCacheLimit: 10_000,
 			fetcher: (key) => this.blockingsRepository.find({
 				where: { blockeeId: key },
 				select: { blockerId: true },
@@ -122,6 +126,7 @@ export class CacheService implements OnApplicationShutdown {
 		this.renoteMutingsCache = new RedisKVCache<Set<string>>(this.redisClient, 'renoteMutings', {
 			lifetime: 1000 * 60 * 30,
 			memoryCacheLifetime: 1000 * 60,
+			memoryCacheLimit: 10_000,
 			fetcher: (key) => this.renoteMutingsRepository.find({
 				where: { muterId: key },
 				select: { muteeId: true },
@@ -133,6 +138,7 @@ export class CacheService implements OnApplicationShutdown {
 		this.userFollowingsCache = new RedisKVCache<Record<string, Pick<MiFollowing, 'withReplies'> | undefined>>(this.redisClient, 'userFollowings', {
 			lifetime: 1000 * 60 * 30,
 			memoryCacheLifetime: 1000 * 60,
+			memoryCacheLimit: 10_000,
 			fetcher: (key) => this.followingsRepository.find({
 				where: { followerId: key },
 				select: { followeeId: true, withReplies: true },
@@ -150,6 +156,7 @@ export class CacheService implements OnApplicationShutdown {
 		this.pariRemoteUserDecorationsCache = new RedisKVCache<PariRemoteUserDecorationsCacheType>(this.redisClient, 'pariRemoteUserDecorationsCache', {
 			lifetime: 1000 * 60 * 30,
 			memoryCacheLifetime: 1000 * 60,
+			memoryCacheLimit: 10_000,
 			fetcher: (key) => this.usersRepository.findOneBy({ id: key }).then(user => {
 				if (user == null || user.host == null) return [];
 				if (!(this.config.avatarDecorationAllowedHosts?.includes(user.host))) return [];
@@ -201,22 +208,31 @@ export class CacheService implements OnApplicationShutdown {
 			case 'userChangeDeletedState':
 			case 'remoteUserUpdated':
 			case 'localUserUpdated': {
+				await this.userProfileCache.delete(body.id).catch(() => {});
 				const user = await this.usersRepository.findOneBy({ id: body.id });
 				if (user == null) {
 					this.userByIdCache.delete(body.id);
 					this.localUserByIdCache.delete(body.id);
 					this.deleteNativeTokenCacheByUserId(body.id);
+					const uriKeysToDelete: string[] = [];
 					for (const [k, v] of this.uriPersonCache.entries) {
 						if (v.value?.id === body.id) {
-							this.uriPersonCache.delete(k);
+							uriKeysToDelete.push(k);
 						}
+					}
+					for (const k of uriKeysToDelete) {
+						this.uriPersonCache.delete(k);
 					}
 				} else {
 					this.userByIdCache.set(user.id, user);
+					const uriKeysToUpdate: string[] = [];
 					for (const [k, v] of this.uriPersonCache.entries) {
 						if (v.value?.id === user.id) {
-							this.uriPersonCache.set(k, user);
+							uriKeysToUpdate.push(k);
 						}
+					}
+					for (const k of uriKeysToUpdate) {
+						this.uriPersonCache.set(k, user);
 					}
 					if (this.userEntityService.isLocalUser(user)) {
 						if (user.isDeleted) {
@@ -227,6 +243,20 @@ export class CacheService implements OnApplicationShutdown {
 						this.localUserByIdCache.set(user.id, user);
 					}
 				}
+				break;
+			}
+			case 'updateUserProfile': {
+				await this.userProfileCache.delete(body.userId).catch(() => {});
+				break;
+			}
+			case 'mute':
+			case 'unmute': {
+				await this.userMutingsCache.delete(body.muterId).catch(() => {});
+				break;
+			}
+			case 'renoteMute':
+			case 'renoteUnmute': {
+				await this.renoteMutingsCache.delete(body.muterId).catch(() => {});
 				break;
 			}
 			case 'userTokenRegenerated': {
@@ -242,7 +272,15 @@ export class CacheService implements OnApplicationShutdown {
 				if (follower) follower.followingCount++;
 				const followee = this.userByIdCache.get(body.followeeId);
 				if (followee) followee.followersCount++;
-				this.userFollowingsCache.delete(body.followerId);
+				await this.userFollowingsCache.delete(body.followerId).catch(() => {});
+				break;
+			}
+			case 'unfollow': {
+				const follower = this.userByIdCache.get(body.followerId);
+				if (follower && follower.followingCount > 0) follower.followingCount--;
+				const followee = this.userByIdCache.get(body.followeeId);
+				if (followee && followee.followersCount > 0) followee.followersCount--;
+				await this.userFollowingsCache.delete(body.followerId).catch(() => {});
 				break;
 			}
 			default:
@@ -251,10 +289,14 @@ export class CacheService implements OnApplicationShutdown {
 	}
 
 	private deleteNativeTokenCacheByUserId(userId: MiUser['id']): void {
+		const keysToDelete: string[] = [];
 		for (const [k, v] of this.localUserByNativeTokenCache.entries) {
 			if (v.value?.id === userId) {
-				this.localUserByNativeTokenCache.delete(k);
+				keysToDelete.push(k);
 			}
+		}
+		for (const k of keysToDelete) {
+			this.localUserByNativeTokenCache.delete(k);
 		}
 	}
 

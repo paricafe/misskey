@@ -13,40 +13,103 @@ import { miLocalStorage } from '@/local-storage.js';
 
 const PREFIX = 'idbfallback::';
 
-let idbAvailable = typeof window !== 'undefined' ? !!(window.indexedDB && typeof window.indexedDB.open === 'function') : true;
-let idbReadyPromise: Promise<boolean> | null = null;
+const hasIndexedDbApi = typeof window !== 'undefined' ? !!(window.indexedDB && typeof window.indexedDB.open === 'function') : true;
+let idbAvailable = hasIndexedDbApi;
+const writtenFallbackKeys = new Set<string>();
 
 if (!idbAvailable) {
 	console.error('indexedDB is unavailable. It will use localStorage.');
 }
 
-function ensureIdbReady(): Promise<boolean> {
-	if (!idbAvailable) return Promise.resolve(false);
-	return idbReadyPromise ??= iset('idb-test', 'test')
-		.then(() => true)
-		.catch(err => {
-			console.error('idb error', err);
-			console.error('indexedDB is unavailable. It will use localStorage.');
-			idbAvailable = false;
-			return false;
-		});
+function isQuotaError(err: unknown): boolean {
+	return typeof err === 'object' && err !== null && 'name' in err && (err as { name?: unknown }).name === 'QuotaExceededError';
+}
+
+function handleIdbError(err: unknown): void {
+	if (isQuotaError(err)) {
+		console.error('idb quota error', err);
+		return;
+	}
+	if (idbAvailable) {
+		console.error('idb error', err);
+		console.error('indexedDB is unavailable. It will use localStorage.');
+		idbAvailable = false;
+	}
 }
 
 export async function get(key: string) {
-	if (await ensureIdbReady()) return iget(key);
-	return miLocalStorage.getItemAsJson(`${PREFIX}${key}`);
+	const fallbackKey = `${PREFIX}${key}` as const;
+	if (miLocalStorage.getItem(fallbackKey) !== null) {
+		return miLocalStorage.getItemAsJson(fallbackKey);
+	}
+	if (idbAvailable) {
+		try {
+			return await iget(key);
+		} catch (err) {
+			handleIdbError(err);
+		}
+	}
+	return miLocalStorage.getItemAsJson(fallbackKey);
 }
 
 export async function set(key: string, val: any) {
-	if (await ensureIdbReady()) return iset(key, val);
-	return miLocalStorage.setItemAsJson(`${PREFIX}${key}`, val);
+	const fallbackKey = `${PREFIX}${key}` as const;
+	let shouldClearStaleIdb = false;
+	if (idbAvailable) {
+		try {
+			await iset(key, val);
+			writtenFallbackKeys.delete(fallbackKey);
+			miLocalStorage.removeItem(fallbackKey);
+			return;
+		} catch (err) {
+			handleIdbError(err);
+			shouldClearStaleIdb = hasIndexedDbApi && isQuotaError(err);
+		}
+	}
+	miLocalStorage.setItemAsJson(fallbackKey, val);
+	writtenFallbackKeys.add(fallbackKey);
+	if (shouldClearStaleIdb) {
+		try {
+			await idel(key);
+		} catch {
+		}
+	}
 }
 
 export async function del(key: string) {
-	if (await ensureIdbReady()) return idel(key);
-	return miLocalStorage.removeItem(`${PREFIX}${key}`);
+	if (hasIndexedDbApi) {
+		try {
+			await idel(key);
+		} catch (err) {
+			handleIdbError(err);
+		}
+	}
+	writtenFallbackKeys.delete(`${PREFIX}${key}`);
+	miLocalStorage.removeItem(`${PREFIX}${key}`);
 }
 
 export async function clear() {
-	if (await ensureIdbReady()) return iclear();
+	if (hasIndexedDbApi) {
+		try {
+			await iclear();
+		} catch (err) {
+			handleIdbError(err);
+		}
+	}
+	if (typeof window !== 'undefined') {
+		const fallbackKeys = new Set<string>(writtenFallbackKeys);
+		for (const k of Object.keys(window.localStorage)) {
+			if (k.startsWith(PREFIX)) fallbackKeys.add(k);
+		}
+		if (typeof window.localStorage.key === 'function') {
+			for (let i = 0; i < window.localStorage.length; i++) {
+				const k = window.localStorage.key(i);
+				if (k != null && k.startsWith(PREFIX)) fallbackKeys.add(k);
+			}
+		}
+		for (const k of fallbackKeys) {
+			window.localStorage.removeItem(k);
+		}
+		writtenFallbackKeys.clear();
+	}
 }
