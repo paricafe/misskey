@@ -404,7 +404,7 @@ export class ApiCallService implements OnApplicationShutdown {
 			}
 		}
 
-		if (user != null && token != null) {
+		if (user != null && token != null && ep.meta.allowWhenSuspended !== true) {
 			if (user.isSuspended) {
 				throw new ApiError({
 					message: 'Your account has been suspended.',

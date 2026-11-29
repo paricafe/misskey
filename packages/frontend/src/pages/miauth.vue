@@ -70,6 +70,17 @@ async function onAccept(token: string) {
 }
 
 function onDeny() {
+	if (props.callback && props.callback !== '') {
+		try {
+			const cbUrl = new URL(props.callback);
+			if (cbUrl.origin === window.location.origin && cbUrl.pathname === '/mastodon/oauth/callback') {
+				cbUrl.searchParams.set('session', props.session);
+				window.location.href = cbUrl.toString();
+				return;
+			}
+		} catch {
+		}
+	}
 	authRoot.value?.showUI('denied');
 }
 

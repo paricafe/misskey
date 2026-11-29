@@ -40,6 +40,7 @@ async function fixture(t: TestContext, options: { store?: CompatStore; handler?:
 		const handled = await options.handler?.(endpoint, body);
 		if (handled) return handled;
 		if (endpoint === 'ping') return response({ pong: 1 });
+		if (endpoint === 'i') return response(user('alice'));
 		if (endpoint === 'users/show') {
 			const author = (id: string) => user(id, { pinnedNotes: notes.filter(item => pinned.has(item.id) && item.userId === id) });
 			return response(Array.isArray(body.userIds) ? body.userIds.map(author) : author(body.userId ?? body.username));
@@ -893,4 +894,151 @@ test('POST /api/v1/reports returns native report ID and rejects oversized eviden
 	assert.equal(reports[0].userId, 'bob');
 	assert.match(reports[0].comment, /\[spam\]/u);
 	assert.match(reports[0].comment, /100/u);
+});
+
+test('account notes sync with native users/update-memo and preserve legacy KV fallback until written', async t => {
+	const memos = new Map<string, string | null>([['bob', 'From Misskey Web']]);
+	const f = await fixture(t, { handler: async (endpoint, body) => {
+		if (endpoint === 'users/show') {
+			const show = (id: string) => user(id, { memo: memos.get(id) ?? null });
+			return response(Array.isArray(body.userIds) ? body.userIds.map(show) : show(body.userId));
+		}
+		if (endpoint === 'users/update-memo') {
+			memos.set(body.userId, body.memo);
+			return response({}, 204);
+		}
+		return undefined;
+	} });
+	await f.store.put('account-note', 'alice', 'carol', 'Legacy Mastodon note');
+	const initial = await f.request('GET', '/api/v1/accounts/relationships?id=bob&id=carol');
+	assert.equal(initial.statusCode, 200, initial.body);
+	assert.deepEqual(initial.json().map((item: Json) => [item.id, item.note]), [['bob', 'From Misskey Web'], ['carol', 'Legacy Mastodon note']]);
+
+	const updated = await f.request('POST', '/api/v1/accounts/carol/note', { comment: 'Synced memo' });
+	assert.equal(updated.statusCode, 200, updated.body);
+	assert.equal(updated.json().note, 'Synced memo');
+	assert.equal(memos.get('carol'), 'Synced memo');
+	assert.equal(await f.store.get('account-note', 'alice', 'carol'), undefined);
+
+	const cleared = await f.request('POST', '/api/v1/accounts/carol/note', { comment: '' });
+	assert.equal(cleared.statusCode, 200, cleared.body);
+	assert.equal(cleared.json().note, '');
+	assert.equal(memos.get('carol'), null);
+});
+
+test('list membership POST ignores ALREADY_ADDED and DELETE accepts query account_ids', async t => {
+	const members = new Set<string>(['bob']);
+	const f = await fixture(t, { handler: async (endpoint, body) => {
+		if (endpoint === 'users/lists/push') {
+			if (members.has(body.userId)) return response({ error: { code: 'ALREADY_ADDED', message: 'Already added' } }, 400);
+			members.add(body.userId);
+			return response({}, 204);
+		}
+		if (endpoint === 'users/lists/pull') {
+			members.delete(body.userId);
+			return response({}, 204);
+		}
+		return undefined;
+	} });
+
+	const added = await f.request('POST', '/api/v1/lists/list-1/accounts', { account_ids: ['alice', 'bob', 'carol'] });
+	assert.equal(added.statusCode, 200, added.body);
+	assert.deepEqual([...members].sort(), ['alice', 'bob', 'carol']);
+
+	const removedByQuery = await f.request('DELETE', '/api/v1/lists/list-1/accounts?account_ids=bob&account_ids=carol');
+	assert.equal(removedByQuery.statusCode, 200, removedByQuery.body);
+	assert.deepEqual([...members], ['alice']);
+});
+
+test('favourite returns 409 when ALREADY_REACTED was caused by a concurrent non-heart reaction', async t => {
+	let currentReaction: string | null = null;
+	const f = await fixture(t, { handler: async (endpoint) => {
+		if (endpoint === 'notes/show') return response(note('100', { myReaction: currentReaction }));
+		if (endpoint === 'notes/reactions/create') {
+			currentReaction = '🎉';
+			return response({ error: { code: 'ALREADY_REACTED', message: 'Already reacted' } }, 400);
+		}
+		return undefined;
+	} });
+	const conflict = await f.request('POST', '/api/v1/statuses/100/favourite');
+	assert.equal(conflict.statusCode, 409, conflict.body);
+
+	currentReaction = null;
+	const heartRace = await fixture(t, { handler: async (endpoint) => {
+		if (endpoint === 'notes/show') return response(note('100', { myReaction: currentReaction }));
+		if (endpoint === 'notes/reactions/create') {
+			currentReaction = '❤';
+			return response({ error: { code: 'ALREADY_REACTED', message: 'Already reacted' } }, 400);
+		}
+		return undefined;
+	} });
+	const ok = await heartRace.request('POST', '/api/v1/statuses/100/favourite');
+	assert.equal(ok.statusCode, 200, ok.body);
+	assert.equal(ok.json().favourited, true);
+});
+
+test('reblogged_by excludes quote notes and scans across pages for pure boosts', async t => {
+	const bobUser = user('bob');
+	const carolUser = user('carol');
+	const renotes: Json[] = [
+		note('300', { userId: 'bob', user: bobUser, renoteId: '100', text: 'Quote comment' }),
+		note('200', { userId: 'carol', user: carolUser, renoteId: '100', text: null }),
+	];
+	const f = await fixture(t, { handler: async (endpoint, body) => {
+		if (endpoint === 'notes/renotes') {
+			const rows = renotes.filter(item => !body.untilId || compareIds(item.id, body.untilId) < 0).slice(0, body.limit);
+			return response(rows);
+		}
+		return undefined;
+	} });
+	f.notes.push(note('100'));
+	const res = await f.request('GET', '/api/v1/statuses/100/reblogged_by');
+	assert.equal(res.statusCode, 200, res.body);
+	assert.deepEqual(res.json().map((item: Json) => item.id), ['carol']);
+});
+
+test('verify_credentials and status creation use live native alwaysMarkNsfw and lang over stale KV', async t => {
+	const f = await fixture(t, { handler: async endpoint => {
+		if (endpoint === 'i') return response(user('alice', { alwaysMarkNsfw: false, lang: 'en', pendingReceivedFollowRequestsCount: 3 }));
+		return undefined;
+	} });
+	await f.store.put('account-source', 'alice', 'defaults', { privacy: 'private', sensitive: true, language: 'ja' });
+
+	const creds = await f.request('GET', '/api/v1/accounts/verify_credentials');
+	assert.equal(creds.statusCode, 200, creds.body);
+	assert.equal(creds.json().source.privacy, 'private');
+	assert.equal(creds.json().source.sensitive, false);
+	assert.equal(creds.json().source.language, 'en');
+	assert.equal(creds.json().source.follow_requests_count, 3);
+
+	const created = await f.request('POST', '/api/v1/statuses', { status: 'Uses live native defaults' });
+	assert.equal(created.statusCode, 200, created.body);
+	assert.equal(created.json().visibility, 'private');
+	assert.equal(created.json().sensitive, false);
+	assert.equal(created.json().language, 'en');
+});
+
+test('pre-upgrade write:accounts write:statuses tokens without native read:account can still post and reblog, and write:statuses-only keeps saved sensitive default', async t => {
+	const f = await fixture(t, { handler: async (endpoint) => {
+		if (endpoint === 'i' || endpoint === 'notes/state') {
+			return response({ error: { code: 'PERMISSION_DENIED', message: 'read:account' } }, 403);
+		}
+		return undefined;
+	} });
+	await f.store.put('account-source', 'alice', 'defaults', { privacy: 'private', sensitive: true, language: 'ja' });
+	const legacyWriteToken = await f.token(['write:accounts', 'write:statuses']);
+	const posted = await f.request('POST', '/api/v1/statuses', { status: 'Legacy token post' }, legacyWriteToken);
+	assert.equal(posted.statusCode, 200, posted.body);
+	assert.equal(posted.json().visibility, 'private');
+	assert.equal(posted.json().sensitive, true);
+	assert.equal(posted.json().language, 'ja');
+
+	const reblogged = await f.request('POST', `/api/v1/statuses/${posted.json().id}/reblog`, {}, legacyWriteToken);
+	assert.equal(reblogged.statusCode, 200, reblogged.body);
+
+	const writeStatusesOnly = await f.token(['write:statuses']);
+	const statusesOnlyPost = await f.request('POST', '/api/v1/statuses', { status: 'Write statuses only post' }, writeStatusesOnly);
+	assert.equal(statusesOnlyPost.statusCode, 200, statusesOnlyPost.body);
+	assert.equal(statusesOnlyPost.json().sensitive, true);
+	assert.equal(statusesOnlyPost.json().language, 'ja');
 });

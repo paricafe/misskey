@@ -91,17 +91,30 @@ export function registerMediaSearch(routes: Routes): void {
 	routes.add('PUT', '/api/v1/media/:id', 'write:media', async c => {
 		const { fields } = await input(c, []);
 		if (fields.thumbnail !== undefined) throw new HttpError(422, 'Custom thumbnails are unavailable');
-		const focus = focalPoint(fields.focus);
+		const clearFocus = fields.focus === null || fields.focus === '';
+		const focus = clearFocus ? undefined : focalPoint(fields.focus);
 		const comment = description(fields.description);
 		const existing = await ownedFile(c);
 		const file = comment === undefined ? existing : await c.call('drive/files/update', { fileId: existing.id, comment });
-		if (focus) await routes.deps.store.put('media', c.userId, file.id, { focus });
+		if (clearFocus) await routes.deps.store.delete('media', c.userId, file.id);
+		else if (focus) await routes.deps.store.put('media', c.userId, file.id, { focus });
 		return attachment(routes, c, file);
 	});
 	routes.add('PATCH', '/api/v1/accounts/update_credentials', 'write:accounts', c => updateProfile(routes, c));
 	for (const version of [1, 2]) routes.add('GET', `/api/v${version}/search`, 'read:search', c => search(routes, c, version), version === 2);
 	routes.add('GET', '/api/v1/statuses/:id/history', 'read:statuses', c => history(routes, c), true);
 	routes.add('POST', '/api/v1/statuses/:id/translate', 'read:statuses', c => translate(routes, c));
+}
+
+export function resolveAccountLanguage(user: Json, defaults?: Json): string | null {
+	const nativeLang = typeof user.lang === 'string' && user.lang ? user.lang : null;
+	if (defaults && typeof defaults.languageFallback === 'string' && defaults.languageFallback) {
+		const baseline = typeof defaults.languageFallbackNativeLang === 'string' && defaults.languageFallbackNativeLang
+			? defaults.languageFallbackNativeLang
+			: null;
+		if (nativeLang === baseline) return defaults.languageFallback;
+	}
+	return nativeLang;
 }
 
 function canonicalizeLanguageTag(value: string): string {
@@ -135,6 +148,7 @@ async function updateProfile(routes: Routes, c: RequestContext): Promise<Json> {
 		}).filter(item => item.name || item.value);
 	}
 	const sourcePatch: Json = {};
+	let requestedLanguage: string | null | undefined;
 	if (fields.source !== undefined) {
 		if (fields.source == null || typeof fields.source !== 'object' || Array.isArray(fields.source)) throw new HttpError(422, 'Invalid source preferences');
 		if (fields.source.privacy !== undefined) {
@@ -146,7 +160,8 @@ async function updateProfile(routes: Routes, c: RequestContext): Promise<Json> {
 		if (fields.source.language !== undefined) {
 			const rawLanguage = string(fields.source.language).trim();
 			if (rawLanguage && !/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/iu.test(rawLanguage)) throw new HttpError(422, 'Invalid language');
-			sourcePatch.language = rawLanguage || null;
+			requestedLanguage = rawLanguage || null;
+			sourcePatch.language = requestedLanguage;
 			body.lang = rawLanguage ? canonicalizeLanguageTag(rawLanguage) : null;
 		}
 	}
@@ -166,12 +181,14 @@ async function updateProfile(routes: Routes, c: RequestContext): Promise<Json> {
 		const file = files.get(field);
 		if (file) body[target] = (await upload(routes, c, file)).id;
 	}
+	let languageFallback = false;
 	let user: Json;
 	if (Object.keys(body).length) {
 		try {
 			user = await c.call('i/update', body);
 		} catch (error) {
 			if (body.lang != null && error instanceof NativeError && error.status === 400 && error.code === 'INVALID_PARAM') {
+				languageFallback = true;
 				const fallbackBody = { ...body };
 				delete fallbackBody.lang;
 				user = Object.keys(fallbackBody).length ? await c.call('i/update', fallbackBody) : await c.call('i');
@@ -180,15 +197,25 @@ async function updateProfile(routes: Routes, c: RequestContext): Promise<Json> {
 	} else {
 		user = await c.call('i');
 	}
-	const source = fields.source !== undefined
+	const defaults = fields.source !== undefined
 		? await routes.deps.store.transaction(async () => {
-			const merged = { ...await routes.deps.store.get<Json>('account-source', c.userId, 'defaults'), ...sourcePatch };
+			const merged: Json = { ...await routes.deps.store.get<Json>('account-source', c.userId, 'defaults'), ...sourcePatch };
+			if (requestedLanguage !== undefined) {
+				if (languageFallback) {
+					merged.languageFallback = requestedLanguage;
+					merged.languageFallbackNativeLang = typeof user.lang === 'string' && user.lang ? user.lang : null;
+				} else {
+					delete merged.languageFallback;
+					delete merged.languageFallbackNativeLang;
+				}
+			}
 			await routes.deps.store.put('account-source', c.userId, 'defaults', merged);
 			return merged;
 		})
 		: await routes.deps.store.get<Json>('account-source', c.userId, 'defaults') ?? {};
 	const result = routes.deps.entities.account(user, true);
-	Object.assign(result.source, source);
+	if (typeof defaults.privacy === 'string') result.source.privacy = defaults.privacy;
+	result.source.language = resolveAccountLanguage(user, defaults);
 	return result;
 }
 

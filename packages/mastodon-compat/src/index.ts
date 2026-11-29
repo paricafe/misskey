@@ -104,6 +104,7 @@ async function setup(app: FastifyInstance, options: GatewayOptions, deps: Return
 		reply.code(status).send({ error: status >= 500 ? 'The upstream service could not complete this request' : typed.message });
 	});
 	for (const [method, url] of [['POST', '/api/v1/apps'], ['GET', '/api/v1/apps/verify_credentials'], ['GET', '/mastodon/oauth/callback'], ['POST', '/oauth/revoke']] as const) app.route({ method, url, handler: (request, reply) => dispatchHandler(request, reply, deps) });
+	app.options('/oauth/revoke', async (_request, reply) => reply.code(204).header('Allow', 'POST, OPTIONS').send());
 	const routes = registerRoutes(app, deps);
 	registerMediaSearch(routes);
 	registerFeatures(routes);

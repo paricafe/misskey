@@ -249,3 +249,18 @@ test('conversation refresh replaces a removed latest note without losing its rea
 	assert.equal(conversation?.unread, false);
 	assert.deepEqual(await f.store.get('conversation', 'alice', '100'), { latestId: '200', readThrough: '200' });
 });
+
+test('preferences prefer live native sensitive and language over stale legacy account-source copies', async t => {
+	const f = await fixture(t);
+	await f.store.put('account-source', 'alice', 'defaults', { privacy: 'private', sensitive: false, language: 'fr' });
+	const preferences = (await f.request('GET', '/api/v1/preferences')).json();
+	assert.equal(preferences['posting:default:visibility'], 'private');
+	assert.equal(preferences['posting:default:sensitive'], true);
+	assert.equal(preferences['posting:default:language'], 'ja');
+
+	await f.store.put('account-source', 'alice', 'defaults', { privacy: 'private', languageFallback: 'xx-yy', languageFallbackNativeLang: 'ja' });
+	assert.equal((await f.request('GET', '/api/v1/preferences')).json()['posting:default:language'], 'xx-yy');
+
+	await f.store.put('account-source', 'alice', 'defaults', { privacy: 'private', languageFallback: 'xx-yy', languageFallbackNativeLang: 'en' });
+	assert.equal((await f.request('GET', '/api/v1/preferences')).json()['posting:default:language'], 'ja');
+});

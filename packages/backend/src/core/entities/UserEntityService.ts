@@ -368,10 +368,15 @@ export class UserEntityService implements OnModuleInit {
 	}
 
 	@bindThis
-	public async getHasPendingReceivedFollowRequest(userId: MiUser['id']): Promise<boolean> {
-		const count = await this.followRequestsRepository.countBy({
+	public async getPendingReceivedFollowRequestsCount(userId: MiUser['id']): Promise<number> {
+		return await this.followRequestsRepository.countBy({
 			followeeId: userId,
 		});
+	}
+
+	@bindThis
+	public async getHasPendingReceivedFollowRequest(userId: MiUser['id']): Promise<boolean> {
+		const count = await this.getPendingReceivedFollowRequestsCount(userId);
 
 		return count > 0;
 	}
@@ -499,6 +504,7 @@ export class UserEntityService implements OnModuleInit {
 			})) : null;
 
 		const notificationsInfo = isMe && isDetailed ? await this.getNotificationsInfo(user.id) : null;
+		const pendingReceivedFollowRequestsCountPromise = isMe && isDetailed ? this.getPendingReceivedFollowRequestsCount(user.id) : null;
 
 		const getLocalUserDecorations = () =>
 			user.avatarDecorations.length > 0
@@ -643,7 +649,8 @@ export class UserEntityService implements OnModuleInit {
 				hasUnreadAntenna: this.getHasUnreadAntenna(user.id),
 				hasUnreadChannel: false,
 				hasUnreadNotification: notificationsInfo?.hasUnread,
-				hasPendingReceivedFollowRequest: this.getHasPendingReceivedFollowRequest(user.id),
+				hasPendingReceivedFollowRequest: pendingReceivedFollowRequestsCountPromise!.then(count => count > 0),
+				pendingReceivedFollowRequestsCount: pendingReceivedFollowRequestsCountPromise!,
 				unreadNotificationsCount: notificationsInfo?.unreadCount,
 				mutedWords: profile!.mutedWords,
 				hardMutedWords: profile!.hardMutedWords,

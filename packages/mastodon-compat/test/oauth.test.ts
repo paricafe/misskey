@@ -305,3 +305,28 @@ test('apps verify_credentials rejects suspended or revoked user tokens while acc
 	assert.equal(revoked.statusCode, 401);
 	assert.equal(revoked.json().error, 'invalid_token');
 });
+
+test('revocation still deletes compatibility grant when native server reports suspended or deleted account', async t => {
+	const { NativeError } = await import('../src/native-client.js');
+	for (const code of ['YOUR_ACCOUNT_SUSPENDED', 'YOUR_ACCOUNT_DELETED'] as const) {
+		const f = await fixture(t);
+		const client = await f.app('read');
+		const { response } = await f.complete(client.client_id);
+		const authCode = new URL(String(response.headers.location)).searchParams.get('code')!;
+		const userToken = (await f.server.inject({
+			method: 'POST',
+			url: '/oauth/token',
+			payload: { grant_type: 'authorization_code', client_id: client.client_id, client_secret: client.client_secret, redirect_uri: 'testapp://callback', code: authCode },
+		})).json().access_token as string;
+		const server = Fastify();
+		const deps = {
+			store: f.store, publicUrl: 'https://social.example', nativeUrl: 'http://127.0.0.1:3000',
+			native: { async call<T>(): Promise<T> { throw new NativeError(403, code, code); } },
+		};
+		server.route({ method: 'POST', url: '/oauth/revoke', handler: (req, rep) => dispatchHandler(req, rep, deps) });
+		t.after(() => server.close());
+		const res = await server.inject({ method: 'POST', url: '/oauth/revoke', payload: { ...client, token: userToken } });
+		assert.equal(res.statusCode, 200, res.body);
+		assert.equal(await f.store.getGrant(userToken), undefined);
+	}
+});

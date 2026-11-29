@@ -39,6 +39,7 @@ type Delivery = { targets: Set<string>; nestedIds: Set<string>; conversation?: J
 
 const MAX_SUBSCRIPTIONS = 32;
 const MAX_TRACKED_NOTES = 1000;
+const MAX_NATIVE_NOTE_SUBSCRIPTIONS = 1536;
 const MAX_PENDING_EVENTS = 256;
 const MAX_BUFFERED_BYTES = 1024 * 1024;
 const HEARTBEAT_MS = 15_000;
@@ -467,7 +468,6 @@ class StreamingSession {
 
 	private matches(target: Subscription, note: Json): boolean {
 		if (target.stream === 'user:notification') return false;
-		if (target.stream === 'user') return note.visibility !== 'specified';
 		if (target.stream === 'direct') return note.visibility === 'specified';
 		if (target.stream.startsWith('public') || target.stream.startsWith('hashtag')) {
 			if (note.visibility !== 'public' || note.channelId != null) return false;
@@ -548,8 +548,10 @@ class StreamingSession {
 		let delivery = this.delivered.get(note.id);
 		if (!delivery) {
 			delivery = { targets: new Set(), nestedIds: new Set() };
-			this.delivered.set(note.id, delivery);
+		} else {
+			this.delivered.delete(note.id);
 		}
+		this.delivered.set(note.id, delivery);
 		delivery.targets.add(target.key);
 		if (conversation) delivery.conversation = conversation;
 		const ids = new Set<string>();
@@ -562,14 +564,20 @@ class StreamingSession {
 			if (!ids.has(id)) this.releaseNoteReference(id, note.id);
 		}
 		delivery.nestedIds = ids;
+		const pendingSubIds: string[] = [];
 		for (const id of ids) {
-			let targets = this.nativeNoteIds.get(id);
-			if (!targets) {
-				targets = new Set();
-				this.nativeNoteIds.set(id, targets);
-				this.nativeSend({ type: 'subNote', body: { id } });
-			}
-			targets.add(note.id);
+			const targets = this.nativeNoteIds.get(id);
+			if (targets) targets.add(note.id);
+			else pendingSubIds.push(id);
+		}
+		while (this.delivered.size > 1 && this.nativeNoteIds.size + pendingSubIds.length > MAX_NATIVE_NOTE_SUBSCRIPTIONS) {
+			const oldestId = this.delivered.keys().next().value!;
+			if (oldestId === note.id) break;
+			this.forget(oldestId);
+		}
+		for (const id of pendingSubIds) {
+			this.nativeNoteIds.set(id, new Set([note.id]));
+			this.nativeSend({ type: 'subNote', body: { id } });
 		}
 		while (this.delivered.size > MAX_TRACKED_NOTES) this.forget(this.delivered.keys().next().value!);
 	}

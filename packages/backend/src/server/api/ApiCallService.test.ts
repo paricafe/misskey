@@ -82,4 +82,27 @@ describe('ApiCallService access token account status enforcement', () => {
 		);
 		expect(second.state.statusCode).toBe(200);
 	});
+
+	test('allows suspended and deleted app tokens on endpoints marked allowWhenSuspended', async () => {
+		const revokeEndpoint = {
+			name: 'i/revoke-token',
+			meta: { allowWhenSuspended: true },
+			params: { type: 'object', properties: { token: { type: 'string' } }, required: ['token'] },
+			exec: vi.fn().mockResolvedValue(undefined),
+		};
+		for (const flags of [
+			{ isSuspended: true, isDeleted: false },
+			{ isSuspended: false, isDeleted: true },
+		] as const) {
+			const service = createService({ id: 'u1', ...flags }, { id: 'tok1', permission: [] });
+			const { reply, state } = createReply();
+			await service.handleRequest(
+				revokeEndpoint as never,
+				{ headers: { authorization: 'Bearer app-token' }, body: { token: 'app-token' }, query: {}, ip: '127.0.0.1' } as never,
+				reply as never,
+			);
+			expect(state.statusCode).toBe(204);
+		}
+		expect(revokeEndpoint.exec).toHaveBeenCalledTimes(2);
+	});
 });

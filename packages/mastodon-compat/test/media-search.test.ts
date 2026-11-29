@@ -344,3 +344,51 @@ test('profile update accepts unindexed multipart fields_attributes and falls bac
 		{ name: 'Repo', value: 'https://code.example' },
 	]);
 });
+
+test('media update clears stored focus on empty string or null and preserves it when omitted', async t => {
+	const f = await fixture(t, endpoint => { assert.equal(endpoint, 'drive/files/show'); return file({ comment: 'Caption' }); });
+	const set = await f.app.inject({ method: 'PUT', url: '/api/v1/media/opaque-file', headers: { authorization: f.authorization }, payload: { focus: '0.25,-0.5' } });
+	assert.equal(set.statusCode, 200, set.body);
+	assert.deepEqual(set.json().meta.focus, { x: 0.25, y: -0.5 });
+
+	const clearedEmpty = await f.app.inject({ method: 'PUT', url: '/api/v1/media/opaque-file', headers: { authorization: f.authorization }, payload: { focus: '' } });
+	assert.equal(clearedEmpty.statusCode, 200, clearedEmpty.body);
+	assert.equal(clearedEmpty.json().meta.focus, undefined);
+	assert.equal(await f.store.get('media', 'alice', 'opaque-file'), undefined);
+
+	await f.store.put('media', 'alice', 'opaque-file', { focus: { x: 0.1, y: 0.2 } });
+	const clearedNull = await f.app.inject({ method: 'PUT', url: '/api/v1/media/opaque-file', headers: { authorization: f.authorization }, payload: { focus: null } });
+	assert.equal(clearedNull.statusCode, 200, clearedNull.body);
+	assert.equal(clearedNull.json().meta.focus, undefined);
+});
+
+test('write:accounts grants read native account for source-only updates and fallback languages yield to native changes', async t => {
+	const { toNativePermissions } = await import('../src/scopes.js');
+	assert.ok(toNativePermissions(['write:accounts']).includes('read:account'));
+	let nativeLang: string | null = 'ja';
+	let nativeSensitive = false;
+	const f = await fixture(t, (endpoint, body) => {
+		if (endpoint === 'i') return { ...alice, lang: nativeLang, alwaysMarkNsfw: nativeSensitive };
+		if (endpoint === 'i/update') {
+			if (body.lang === 'xx-YY') throw new NativeError(400, 'INVALID_PARAM', 'Invalid lang');
+			if (body.lang !== undefined) nativeLang = body.lang;
+			if (typeof body.alwaysMarkNsfw === 'boolean') nativeSensitive = body.alwaysMarkNsfw;
+			return { ...alice, lang: nativeLang, alwaysMarkNsfw: nativeSensitive };
+		}
+		return alice;
+	}, ['write:accounts']);
+
+	const privacyOnly = await f.app.inject({ method: 'PATCH', url: '/api/v1/accounts/update_credentials', headers: { authorization: f.authorization }, payload: { source: { privacy: 'private' } } });
+	assert.equal(privacyOnly.statusCode, 200, privacyOnly.body);
+	assert.equal(privacyOnly.json().source.privacy, 'private');
+	assert.equal(privacyOnly.json().source.language, 'ja');
+
+	const fallback = await f.app.inject({ method: 'PATCH', url: '/api/v1/accounts/update_credentials', headers: { authorization: f.authorization }, payload: { source: { language: 'xx-yy' } } });
+	assert.equal(fallback.statusCode, 200, fallback.body);
+	assert.equal(fallback.json().source.language, 'xx-yy');
+
+	nativeLang = 'en';
+	const afterWebChange = await f.app.inject({ method: 'PATCH', url: '/api/v1/accounts/update_credentials', headers: { authorization: f.authorization }, payload: {} });
+	assert.equal(afterWebChange.statusCode, 200, afterWebChange.body);
+	assert.equal(afterWebChange.json().source.language, 'en');
+});

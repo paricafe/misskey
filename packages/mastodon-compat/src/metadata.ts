@@ -98,11 +98,17 @@ export async function hydrateStatus(store: Pick<CompatStore, 'get' | 'delete'>, 
 	const result = { ...status };
 	let nativeRenoteState: 'yes' | 'no' | 'unknown' = 'unknown';
 	if (userId && canReadAccount) {
-		const state = await call('notes/state', { noteId: status.id });
-		result.bookmarked = state.isFavorited === true;
-		result.muted = state.isMutedThread === true;
-		if (typeof state.myRenoteId === 'string' && state.myRenoteId) nativeRenoteState = 'yes';
-		else if (state.myRenoteId === null) nativeRenoteState = 'no';
+		try {
+			const state = await call('notes/state', { noteId: status.id });
+			result.bookmarked = state.isFavorited === true;
+			result.muted = state.isMutedThread === true;
+			if (typeof state.myRenoteId === 'string' && state.myRenoteId) nativeRenoteState = 'yes';
+			else if (state.myRenoteId === null) nativeRenoteState = 'no';
+		} catch (error) {
+			if (!(error instanceof NativeError && error.code === 'PERMISSION_DENIED')) throw error;
+			delete result.bookmarked;
+			delete result.muted;
+		}
 	} else {
 		delete result.bookmarked;
 		delete result.muted;

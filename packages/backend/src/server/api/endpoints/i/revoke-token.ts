@@ -14,6 +14,8 @@ import { ApiError } from '../../error.js';
 export const meta = {
 	description: 'Revoke an access token of the authenticated user. Requires credential. When called with an access token (third-party app), only the token currently in use can be revoked.',
 
+	allowWhenSuspended: true,
+
 	errors: {
 		credentialRequired: {
 			message: 'Credential required.',

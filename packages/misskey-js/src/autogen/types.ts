@@ -4211,6 +4211,7 @@ export type components = {
             hasUnreadChatMessages: boolean;
             hasUnreadNotification: boolean;
             hasPendingReceivedFollowRequest: boolean;
+            pendingReceivedFollowRequestsCount: number;
             unreadNotificationsCount: number;
             mutedWords: string[][];
             hardMutedWords: string[][];

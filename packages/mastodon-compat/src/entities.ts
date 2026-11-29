@@ -70,6 +70,8 @@ export class EntityConverter {
 		const avatar = this.safeUrl(user.avatarUrl) ?? new URL(`/avatar/@${encodeURIComponent(host == null ? username : `${username}@${host}`)}`, this.publicUrl).toString();
 		const header = this.safeUrl(user.bannerUrl) ?? new URL('/static-assets/user-unknown.png', this.publicUrl).toString();
 		const fields = Array.isArray(user.fields) ? user.fields.filter(object).map(field => ({ name: text(field.name), value: text(field.value) })) : [];
+		const verifiedLinks = Array.isArray(user.verifiedLinks) ? new Set(user.verifiedLinks.filter((value): value is string => typeof value === 'string')) : null;
+		const verifiedAt = date(user.updatedAt) ?? date(user.createdAt, epoch);
 		const result: Json = {
 			id: userId,
 			username,
@@ -98,7 +100,7 @@ export class EntityConverter {
 			noindex: user.noCrawle === true,
 			emojis: this.emojis(user.emojis),
 			roles: [],
-			fields: fields.map(field => ({ name: field.name, value: this.render(field.value, host), verified_at: null })),
+			fields: fields.map(field => ({ name: field.name, value: this.render(field.value, host), verified_at: verifiedLinks?.has(field.value) ? verifiedAt : null })),
 		};
 		if (user.isSuspended === true) result.suspended = true;
 		if (user.isDeleted === true) result.limited = true;

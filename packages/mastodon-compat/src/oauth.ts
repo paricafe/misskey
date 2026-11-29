@@ -261,7 +261,7 @@ async function revoke(request: FastifyRequest, body: Parameters, deps: OAuthDepe
 		try {
 			await deps.native.call('i/revoke-token', { token: grant.nativeToken }, grant.nativeToken);
 		} catch (error) {
-			if (!(error instanceof NativeError && (error.status === 401 || error.status === 404))) throw error;
+			if (!(error instanceof NativeError && (error.status === 401 || error.status === 404 || error.code === 'YOUR_ACCOUNT_SUSPENDED' || error.code === 'YOUR_ACCOUNT_DELETED'))) throw error;
 		}
 	}
 	await deps.store.revokeGrant(raw, client.id);

@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import * as mfm from 'mfm-js';
 import type { FastifyInstance, FastifyReply, FastifyRequest, HTTPMethods } from 'fastify';
-import { EntityConverter } from './entities.js';
+import { EntityConverter, isFavouriteReaction } from './entities.js';
 import { NativeClient, NativeError } from './native-client.js';
 import { getAuthorization } from './oauth.js';
 import { allowsScope, assertScope, toNativePermissions } from './scopes.js';
@@ -14,7 +14,7 @@ import { CompatStore, type Grant } from './store.js';
 import { array, boolean, compareIds, HttpError, integer, pageRows, pagination, string, strings } from './parameters.js';
 import type { Json } from './types.js';
 import { applyFilters, type FilterContext } from './features.js';
-import { description as mediaDescription, focalPoint as mediaFocalPoint } from './media-search.js';
+import { description as mediaDescription, focalPoint as mediaFocalPoint, resolveAccountLanguage } from './media-search.js';
 import { collectNoteUserIds, decorateStatus, hydrateStatus, liveReblog, preloadedStatusStore, statusStoreKeys, type StatusStore } from './metadata.js';
 
 export interface RouteDependencies { native: NativeClient; entities: EntityConverter; store: CompatStore; publicUrl: string; }
@@ -146,8 +146,12 @@ export class Routes {
 	}
 	async note(context: RequestContext, id = string(context.params.id)): Promise<Json> { return context.call('notes/show', { noteId: id }); }
 	async relationship(context: RequestContext, id = string(context.params.id)): Promise<Json> {
-		const user = await context.call('users/show', { userId: id });
-		return { ...this.deps.entities.relationship(user), note: await this.deps.store.get('account-note', context.userId, id) ?? '' };
+		const [user, legacyNote] = await Promise.all([
+			context.call('users/show', { userId: id }),
+			this.deps.store.get<string>('account-note', context.userId, id),
+		]);
+		const relation = this.deps.entities.relationship(user);
+		return { ...relation, note: relation.note || legacyNote || '' };
 	}
 }
 
@@ -174,8 +178,13 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 	add('GET', '/api/v1/trends/statuses', 'read:statuses', async c => routes.statuses(await c.call('notes/featured', { limit: integer(c.query.limit, 20, 1, 40) }), c), true);
 	for (const version of [1, 2] as const) add('GET', `/api/v${version}/suggestions`, 'read:accounts', async c => (await c.call<Json[]>('users/recommendation', { limit: integer(c.query.limit, 40, 1, 80), offset: 0 })).map(user => version === 1 ? account(user) : { source: 'global', sources: ['most_followed'], account: account(user) }));
 	add('GET', '/api/v1/accounts/verify_credentials', 'read:accounts', async c => {
-		const result = entities.account(await c.call('i'), true);
-		result.source = { ...result.source, ...await store.get<Json>('account-source', c.userId, 'defaults') };
+		const [user, defaults] = await Promise.all([
+			c.call('i'),
+			store.get<Json>('account-source', c.userId, 'defaults'),
+		]);
+		const result = entities.account(user, true);
+		if (typeof defaults?.privacy === 'string') result.source.privacy = defaults.privacy;
+		result.source.language = resolveAccountLanguage(user, defaults);
 		return result;
 	});
 	add('GET', '/api/v1/accounts/relationships', 'read:follows', async c => {
@@ -190,7 +199,9 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 		const userMap = new Map(users.map(user => [string(user.id), user]));
 		return ids.flatMap(id => {
 			const user = userMap.get(id);
-			return user ? [{ ...entities.relationship(user), note: noteMap.get(id) ?? '' }] : [];
+			if (!user) return [];
+			const relation = entities.relationship(user);
+			return [{ ...relation, note: relation.note || noteMap.get(id) || '' }];
 		});
 	});
 	add('GET', '/api/v1/accounts/search', 'read:accounts', async c => {
@@ -310,7 +321,12 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 		}
 		return routes.relationship(c);
 	});
-	add('POST', '/api/v1/accounts/:id/note', 'write:accounts', async c => { await c.call('users/show', { userId: c.params.id }); await store.put('account-note', c.userId, c.params.id, string(c.body.comment)); return routes.relationship(c); });
+	add('POST', '/api/v1/accounts/:id/note', 'write:accounts', async c => {
+		const comment = string(c.body.comment);
+		await c.call('users/update-memo', { userId: c.params.id, memo: comment || null });
+		await store.delete('account-note', c.userId, c.params.id);
+		return routes.relationship(c);
+	});
 	add('GET', '/api/v1/follow_requests', 'read:follows', async c => {
 		const rows = await routes.readPage(c, 'following/requests/list'); return routes.page(c, rows, rows.map(item => account(item.follower)));
 	});
@@ -390,10 +406,14 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 		if (action === 'reblog') {
 			let existing = await liveReblog(store, c.userId, note.id, c.call);
 			if (!existing && c.grant && toNativePermissions(c.grant.scopes).includes('read:account')) {
-				const state = await c.call('notes/state', { noteId: note.id });
-				if (typeof state.myRenoteId === 'string' && state.myRenoteId) {
-					existing = state.myRenoteId;
-					await store.put('reblog', c.userId, note.id, existing);
+				try {
+					const state = await c.call('notes/state', { noteId: note.id });
+					if (typeof state.myRenoteId === 'string' && state.myRenoteId) {
+						existing = state.myRenoteId;
+						await store.put('reblog', c.userId, note.id, existing);
+					}
+				} catch (error) {
+					if (!(error instanceof NativeError && error.code === 'PERMISSION_DENIED')) throw error;
 				}
 			}
 			let reblogNote: Json;
@@ -413,22 +433,60 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 	});
 	for (const action of ['favourite', 'unfavourite']) add('POST', `/api/v1/statuses/:id/${action}`, 'write:favourites', async c => {
 		const note = await routes.note(c);
+		let alreadyReacted = false;
 		if (action === 'favourite') {
-			if (note.myReaction && !['❤', '❤️'].includes(note.myReaction)) throw new HttpError(409, 'A different reaction is already present');
-			if (!note.myReaction) await c.call('notes/reactions/create', { noteId: note.id, reaction: '❤', replaceExisting: false }).catch(error => { if (!(error instanceof NativeError && error.code === 'ALREADY_REACTED')) throw error; });
-		} else if (['❤', '❤️'].includes(note.myReaction)) await c.call('notes/reactions/delete', { noteId: note.id, expectedReaction: note.myReaction }).catch(error => { if (!(error instanceof NativeError && error.code === 'NOT_REACTED')) throw error; });
-		return routes.status(await routes.note(c), c);
+			if (note.myReaction && !isFavouriteReaction(note.myReaction)) throw new HttpError(409, 'A different reaction is already present');
+			if (!note.myReaction) await c.call('notes/reactions/create', { noteId: note.id, reaction: '❤', replaceExisting: false }).catch(error => {
+				if (error instanceof NativeError && error.code === 'ALREADY_REACTED') alreadyReacted = true;
+				else throw error;
+			});
+		} else if (isFavouriteReaction(note.myReaction)) await c.call('notes/reactions/delete', { noteId: note.id, expectedReaction: note.myReaction }).catch(error => { if (!(error instanceof NativeError && error.code === 'NOT_REACTED')) throw error; });
+		const updated = await routes.note(c);
+		if (alreadyReacted && updated.myReaction && !isFavouriteReaction(updated.myReaction)) throw new HttpError(409, 'A different reaction is already present');
+		return routes.status(updated, c);
 	});
 	for (const [action, endpoint, field, scope] of [['bookmark', 'notes/favorites/create', 'bookmarked', 'bookmarks'], ['unbookmark', 'notes/favorites/delete', 'bookmarked', 'bookmarks'], ['pin', 'i/pin', 'pinned', 'accounts'], ['unpin', 'i/unpin', 'pinned', 'accounts'], ['mute', 'notes/thread-muting/create', 'muted', 'mutes'], ['unmute', 'notes/thread-muting/delete', 'muted', 'mutes']]) add('POST', `/api/v1/statuses/:id/${action}`, `write:${scope}`, async c => {
 		await routes.note(c);
 		await c.call(endpoint, { noteId: c.params.id }).catch(error => { if (!(error instanceof NativeError && ['ALREADY_FAVORITED', 'NOT_FAVORITED', 'ALREADY_PINNED', 'NOT_PINNED', 'ALREADY_MUTED', 'ALREADY_MUTING', 'NOT_MUTED'].includes(error.code))) throw error; });
 		return { ...await routes.status(await routes.note(c), c), [field]: !action.startsWith('un') };
 	});
+	const isPureRenote = (item: Json): boolean => item.replyId == null && item.text == null && item.cw == null && !item.poll && array(item.files).length === 0;
 	for (const [suffix, endpoint] of [['reblogged_by', 'notes/renotes'], ['favourited_by', 'notes/reactions']]) add('GET', `/api/v1/statuses/:id/${suffix}`, 'read:statuses', async c => {
 		await routes.note(c);
-		const rows = await routes.readPage(c, endpoint, { noteId: c.params.id, ...(suffix === 'favourited_by' ? { type: '❤' } : {}) });
-		const filtered = suffix === 'favourited_by' ? rows.filter(item => ['❤', '❤️'].includes(item.type)) : rows;
-		return routes.page(c, rows, filtered.map(item => account(item.user)));
+		if (suffix === 'favourited_by') {
+			const rows = await routes.readPage(c, endpoint, { noteId: c.params.id, type: '❤' });
+			const filtered = rows.filter(item => isFavouriteReaction(item.type));
+			return routes.page(c, rows, filtered.map(item => account(item.user)));
+		}
+		const targetLimit = integer(c.query.limit, 20, 1, 80);
+		const forwardOnly = Boolean(c.query.min_id);
+		let cursorQuery: Json = { ...c.query };
+		const scanned: Json[] = [];
+		const matched: Json[] = [];
+		const seenIds = new Set<string>();
+		for (let page = 0; page < 5 && matched.length < targetLimit; page++) {
+			const batchSize = Math.min(80, Math.max(targetLimit - matched.length, 40));
+			const rows = await c.call<Json[]>(endpoint, { ...pagination({ ...cursorQuery, limit: batchSize }, batchSize, 80), noteId: c.params.id });
+			if (!rows.length) break;
+			const ordered = pageRows(rows, { ...cursorQuery, limit: batchSize }, item => string(item.id), batchSize, 80);
+			if (!ordered.length) break;
+			const stream = forwardOnly ? [...ordered].reverse() : ordered;
+			for (const item of stream) {
+				const itemId = string(item.id);
+				if (seenIds.has(itemId)) continue;
+				seenIds.add(itemId);
+				scanned.push(item);
+				if (isPureRenote(item)) {
+					matched.push(item);
+					if (matched.length >= targetLimit) break;
+				}
+			}
+			if (matched.length >= targetLimit || rows.length < batchSize) break;
+			const boundary = string(stream.at(-1)!.id);
+			cursorQuery = forwardOnly ? { ...cursorQuery, min_id: boundary } : { ...cursorQuery, max_id: boundary };
+		}
+		matched.sort((a, b) => compareIds(string(b.id), string(a.id)));
+		return routes.page(c, scanned, matched.map(item => account(item.user)));
 	}, true);
 	add('GET', '/api/v1/bookmarks', 'read:bookmarks', async c => { const rows = await routes.readPage(c, 'i/favorites'); return routes.page(c, rows, (await routes.statuses(rows.map(item => item.note), c)).map(status => ({ ...status, bookmarked: true }))); });
 	add('GET', '/api/v1/favourites', 'read:favourites', async c => { const rows = await routes.readPage(c, 'users/reactions', { userId: c.userId, type: '❤' }); return routes.page(c, rows, await routes.statuses(rows.filter(row => ['❤', '❤️'].includes(row.type)).map(row => row.note), c)); });
@@ -496,7 +554,15 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 		});
 		return routes.page(c, pagedRows, accounts);
 	});
-	for (const method of ['POST', 'DELETE'] as const) add(method, '/api/v1/lists/:id/accounts', 'write:lists', async c => { for (const userId of strings(c.body.account_ids)) await c.call(`users/lists/${method === 'POST' ? 'push' : 'pull'}`, { listId: c.params.id, userId }); return {}; });
+	for (const method of ['POST', 'DELETE'] as const) add(method, '/api/v1/lists/:id/accounts', 'write:lists', async c => {
+		const rawIds = method === 'DELETE' ? (c.body.account_ids ?? c.query.account_ids) : c.body.account_ids;
+		for (const userId of [...new Set(strings(rawIds))]) {
+			await c.call(`users/lists/${method === 'POST' ? 'push' : 'pull'}`, { listId: c.params.id, userId }).catch(error => {
+				if (!(error instanceof NativeError && ((method === 'POST' && error.code === 'ALREADY_ADDED') || (method === 'DELETE' && error.code === 'NOT_ADDED')))) throw error;
+			});
+		}
+		return {};
+	});
 	add('GET', '/api/v1/accounts/:id/lists', 'read:lists', async c => (await c.call<Json[]>('users/lists/list')).filter(item => array(item.userIds).includes(c.params.id)).map(list));
 	registerMarkers(routes);
 	return routes;
@@ -614,7 +680,22 @@ async function quoteTarget(routes: Routes, context: RequestContext, id: string):
 
 async function createStatus(routes: Routes, c: RequestContext): Promise<Json> {
 	const { store } = routes.deps;
-	const prepared = prepareStatusInput(c.body, await store.get<Json>('account-source', c.userId, 'defaults'));
+	const storedDefaults = await store.get<Json>('account-source', c.userId, 'defaults');
+	const defaults: Json = storedDefaults ? { ...storedDefaults } : {};
+	if (typeof defaults.languageFallback === 'string' && defaults.languageFallback) {
+		defaults.language = defaults.languageFallback;
+	}
+	if ((c.body.sensitive === undefined || c.body.language === undefined) && c.grant && toNativePermissions(c.grant.scopes).includes('read:account')) {
+		try {
+			const me = await c.call('i');
+			if (typeof me.alwaysMarkNsfw === 'boolean') defaults.sensitive = me.alwaysMarkNsfw;
+			const resolvedLang = resolveAccountLanguage(me, storedDefaults);
+			if (resolvedLang !== null || me.lang === null) defaults.language = resolvedLang;
+		} catch (error) {
+			if (!(error instanceof NativeError && error.code === 'PERMISSION_DENIED')) throw error;
+		}
+	}
+	const prepared = prepareStatusInput(c.body, defaults);
 	validateQuoteApprovalPolicy(c.body.quote_approval_policy, prepared.native.visibility);
 	const key = c.request.headers['idempotency-key'];
 	if (Array.isArray(key) || (key !== undefined && (!key || key.length > 256))) throw new HttpError(422, 'Invalid idempotency key');

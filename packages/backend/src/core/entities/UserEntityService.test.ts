@@ -16,6 +16,7 @@ function createQuery(rows: Record<string, string>[] = []) {
 		where: vi.fn().mockReturnThis(),
 		andWhere: vi.fn().mockReturnThis(),
 		innerJoinAndSelect: vi.fn().mockReturnThis(),
+		orderBy: vi.fn().mockReturnThis(),
 		getRawMany: vi.fn().mockResolvedValue(rows),
 		getMany: vi.fn().mockResolvedValue([]),
 	};
@@ -275,5 +276,81 @@ describe(UserEntityService, () => {
 				expect(repository.createQueryBuilder).not.toHaveBeenCalled();
 			}
 		});
+	});
+
+	test('exposes pendingReceivedFollowRequestsCount and hasPendingReceivedFollowRequest from one count query', async () => {
+		const followRequests = { countBy: vi.fn().mockResolvedValue(4) };
+		const services: Record<string, unknown> = {
+			RoleService: {
+				isModerator: vi.fn().mockResolvedValue(false),
+				isAdministrator: vi.fn().mockResolvedValue(false),
+				getUserBadgeRoles: vi.fn().mockResolvedValue([]),
+				getUserPolicies: vi.fn().mockResolvedValue({ canPublicNote: true, chatAvailability: 'available' }),
+				getUserRoles: vi.fn().mockResolvedValue([]),
+			},
+			CustomEmojiService: { populateEmojis: vi.fn().mockResolvedValue({}), prefetchEmojis: vi.fn().mockResolvedValue(undefined) },
+			IdService: { parse: vi.fn().mockReturnValue({ date: new Date('2026-01-01T00:00:00Z') }) },
+			NoteEntityService: { packMany: vi.fn().mockResolvedValue([]) },
+			AnnouncementService: { getUnreadAnnouncements: vi.fn().mockResolvedValue([]) },
+			ChatService: { hasUnreadMessages: vi.fn().mockResolvedValue(false) },
+			AvatarDecorationService: { getAll: vi.fn().mockResolvedValue([]) },
+		};
+		const redis = { get: vi.fn().mockResolvedValue(null), xlen: vi.fn().mockResolvedValue(0) };
+		const service = new UserEntityService(
+			{ get: (name: string) => services[name] } as never,
+			{ url: 'https://example.com', host: 'example.com' } as never,
+			{} as never,
+			redis as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			followRequests as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{ createQueryBuilder: vi.fn().mockReturnValue(createQuery()) } as never,
+			{ findOneByOrFail: vi.fn().mockResolvedValue({
+				userId: user.id,
+				description: null,
+				location: null,
+				birthday: null,
+				lang: 'ja',
+				fields: [],
+				verifiedLinks: [],
+				pinnedPageId: null,
+				publicReactions: true,
+				followersVisibility: 'public',
+				followingVisibility: 'public',
+				twoFactorEnabled: false,
+				usePasswordLessLogin: false,
+				followedMessage: null,
+				injectFeaturedNote: false,
+				receiveAnnouncementEmail: false,
+				alwaysMarkNsfw: false,
+				autoSensitive: false,
+				carefulBot: false,
+				autoAcceptFollowed: false,
+				followApprovalLocalSeconds: null,
+				followApprovalRemoteSeconds: null,
+				noCrawle: false,
+				preventAiLearning: false,
+				mutedWords: [],
+				hardMutedWords: [],
+				mutedInstances: [],
+				notificationRecieveConfig: {},
+				emailNotificationTypes: [],
+				achievements: [],
+				loggedInDates: [],
+			}) } as never,
+			{ findOneBy: vi.fn().mockResolvedValue(null) } as never,
+			{ find: vi.fn().mockResolvedValue([]), createQueryBuilder: vi.fn().mockReturnValue(createQuery()) } as never,
+			{ countBy: vi.fn().mockResolvedValue(0) } as never,
+		);
+		service.onModuleInit();
+
+		const packed = await service.pack(user, { id: user.id }, { schema: 'MeDetailed' });
+		expect(packed.hasPendingReceivedFollowRequest).toBe(true);
+		expect(packed.pendingReceivedFollowRequestsCount).toBe(4);
+		expect(followRequests.countBy).toHaveBeenCalledExactlyOnceWith({ followeeId: user.id });
 	});
 });

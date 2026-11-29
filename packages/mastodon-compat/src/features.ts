@@ -4,6 +4,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { resolveAccountLanguage } from './media-search.js';
 import { decorateStatus } from './metadata.js';
 import { NativeError } from './native-client.js';
 import type { EntityConverter } from './entities.js';
@@ -427,8 +428,8 @@ export function registerFeatures(routes: Routes): void {
 		]);
 		return {
 			'posting:default:visibility': defaults?.privacy ?? ({ public: 'public', home: 'unlisted', followers: 'private', specified: 'direct' } as Json)[user.defaultNoteVisibility] ?? 'public',
-			'posting:default:sensitive': typeof defaults?.sensitive === 'boolean' ? defaults.sensitive : user.alwaysMarkNsfw === true,
-			'posting:default:language': defaults?.language !== undefined ? defaults.language : (user.lang ?? null),
+			'posting:default:sensitive': user.alwaysMarkNsfw === true,
+			'posting:default:language': resolveAccountLanguage(user, defaults),
 			'reading:expand:media': 'default',
 			'reading:expand:spoilers': false,
 		};

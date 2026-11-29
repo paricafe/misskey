@@ -54,6 +54,8 @@ interface IEndpointMetaBase {
 
 	readonly allowGet?: boolean;
 
+	readonly allowWhenSuspended?: boolean;
+
 	readonly cacheSec?: number;
 }
 

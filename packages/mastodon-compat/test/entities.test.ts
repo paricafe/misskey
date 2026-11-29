@@ -239,3 +239,20 @@ test('formats the instance version for standard clients and NeoDB', () => {
 		assert.equal(entities.instance({ version }, {}, 2, 'neodb').version, '4.3.0+misskey.unknown');
 	}
 });
+
+test('maps verifiedLinks to field verified_at and pendingReceivedFollowRequestsCount to source', () => {
+	const account = entities.account({
+		...user,
+		createdAt: '2026-01-01T00:00:00Z',
+		updatedAt: '2026-06-15T12:00:00Z',
+		fields: [
+			{ name: 'Site', value: 'https://verified.example' },
+			{ name: 'Other', value: 'https://unverified.example' },
+		],
+		verifiedLinks: ['https://verified.example'],
+		pendingReceivedFollowRequestsCount: 7,
+	}, true);
+	assert.equal(account.fields[0].verified_at, '2026-06-15T12:00:00.000Z');
+	assert.equal(account.fields[1].verified_at, null);
+	assert.equal(account.source.follow_requests_count, 7);
+});

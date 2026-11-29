@@ -221,3 +221,62 @@ test('gateway decodes unindexed media_attributes[][...] in both urlencoded and m
 		{ fileId: 'file-2', comment: 'Multi Two' },
 	]);
 });
+
+test('OPTIONS /oauth/revoke serves CORS preflight even when native /oauth wildcard plugin is registered', async t => {
+	const store = new CompatStore(':memory:');
+	const app = Fastify();
+	installGateway(app, {
+		publicUrl: 'https://social.example',
+		nativeUrl: 'https://native.example',
+		store,
+		transport: async () => ({ status: 200, body: '{}' }),
+	});
+	app.register(async scope => {
+		scope.all('/*', async (_request, reply) => reply.code(404).send({ error: 'UNKNOWN_OAUTH_ENDPOINT' }));
+	}, { prefix: '/oauth' });
+	t.after(() => app.close());
+
+	const preflight = await app.inject({
+		method: 'OPTIONS',
+		url: '/oauth/revoke',
+		headers: {
+			origin: 'https://client.example',
+			'access-control-request-method': 'POST',
+			'access-control-request-headers': 'authorization,content-type',
+		},
+	});
+	assert.equal(preflight.statusCode, 204, preflight.body);
+	assert.equal(preflight.headers['access-control-allow-origin'], '*');
+});
+
+test('gateway decodes bracket query account_ids[] on DELETE /api/v1/lists/:id/accounts', async t => {
+	const store = new CompatStore(':memory:');
+	const { client } = await store.createClient({ name: 'ListClient', redirectUris: ['app://cb'], scopes: ['write:lists'] });
+	const { token } = await store.createGrant({ clientId: client.id, kind: 'user', userId: 'alice', nativeToken: 'native-alice', scopes: ['write:lists'] });
+	const pulled: string[] = [];
+	const app = Fastify();
+	installGateway(app, {
+		publicUrl: 'https://social.example',
+		nativeUrl: 'https://native.example',
+		store,
+		transport: async request => {
+			const endpoint = new URL(request.url).pathname.slice(5);
+			const body = JSON.parse(String(request.body));
+			if (endpoint === 'ping') return { status: 200, body: '{"pong":1}' };
+			if (endpoint === 'users/lists/pull') {
+				pulled.push(String(body.userId));
+				return { status: 204, body: '' };
+			}
+			return { status: 404, body: '{}' };
+		},
+	});
+	t.after(() => app.close());
+
+	const removed = await app.inject({
+		method: 'DELETE',
+		url: '/api/v1/lists/list-1/accounts?account_ids[]=bob&account_ids[]=carol',
+		headers: { authorization: `Bearer ${token}` },
+	});
+	assert.equal(removed.statusCode, 200, removed.body);
+	assert.deepEqual(pulled, ['bob', 'carol']);
+});

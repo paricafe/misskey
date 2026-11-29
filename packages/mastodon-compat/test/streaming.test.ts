@@ -647,3 +647,55 @@ test('HTTP SSE streaming endpoints authenticate, emit events, and close on shutd
 	assert.equal(listAllowed.status, 200);
 	listAbort.abort();
 });
+
+test('user stream delivers visible direct notes from homeTimeline matching home REST', async t => {
+	const f = await fixture();
+	t.after(() => f.close());
+	const c = await f.connect({ stream: 'user' });
+	const home = await channel(c.native, 'homeTimeline');
+	f.notes.set('dm-home', note('dm-home', { visibility: 'specified', visibleUserIds: [alice.id], text: '@alice direct on home' }));
+	emit(c.native, home, 'note', { id: 'dm-home', visibility: 'specified' });
+	const received = await c.messages.take(message => message.event === 'update');
+	assert.deepEqual(received.stream, ['user']);
+	assert.equal(JSON.parse(received.payload).id, 'dm-home');
+});
+
+test('native note subscriptions never exceed Misskey 1536 cap when tracking boosted notes', async t => {
+	const f = await fixture();
+	t.after(() => f.close());
+	const c = await f.connect({ stream: 'public' });
+	const global = await channel(c.native, 'globalTimeline');
+	const active = new Set<string>();
+	let peak = 0;
+	let sentUnsubBeforeSubAtCap = true;
+	const origReceived = c.native.commands.received;
+	let processed = 0;
+	const checkFrames = () => {
+		for (; processed < origReceived.length; processed++) {
+			const msg = origReceived[processed];
+			if (msg.type === 'subNote' && msg.body?.id) {
+				active.add(msg.body.id);
+				if (active.size > peak) peak = active.size;
+				if (active.size > 1536) sentUnsubBeforeSubAtCap = false;
+			} else if (msg.type === 'unsubNote' && msg.body?.id) {
+				active.delete(msg.body.id);
+			}
+		}
+	};
+	for (let i = 0; i < 800; i++) {
+		const inner = note(`inner-${i}`);
+		const outer = note(`outer-${i}`, { text: null, renoteId: inner.id, renote: inner });
+		f.notes.set(inner.id, inner);
+		f.notes.set(outer.id, outer);
+		emit(c.native, global, 'note', { id: outer.id });
+		if ((i + 1) % 32 === 0 || i === 799) {
+			await c.messages.take(message => message.event === 'update' && JSON.parse(message.payload).id === `outer-${i}`, 10000);
+		}
+	}
+	await c.native.commands.take(message => message.type === 'subNote' && message.body?.id === 'inner-799', 5000);
+	checkFrames();
+	assert.ok(peak <= 1536, `Expected peak native note subscriptions <= 1536, got ${peak}`);
+	assert.equal(sentUnsubBeforeSubAtCap, true);
+	assert.ok(active.has('outer-799') && active.has('inner-799'));
+	assert.equal(active.has('outer-0'), false);
+});

@@ -17,7 +17,7 @@ const NATIVE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
 	'read:search': ['read:account'],
 	'read:statuses': ['read:account'],
 	'read:collections': [],
-	'write:accounts': ['write:account', 'write:drive'],
+	'write:accounts': ['write:account', 'read:account', 'write:drive'],
 	'write:blocks': ['write:blocks'],
 	'write:bookmarks': ['write:favorites'],
 	'write:conversations': ['write:account'],

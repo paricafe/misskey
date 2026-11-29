@@ -171,20 +171,25 @@ export class ApiServerService {
 			});
 
 			if (token && token.session != null && !token.fetched) {
-				this.accessTokensRepository.update(token.id, {
+				const updated = await this.accessTokensRepository.update({
+					id: token.id,
+					fetched: false,
+				}, {
 					fetched: true,
 				});
 
-				return {
-					ok: true,
-					token: token.token,
-					user: await this.userEntityService.pack(token.userId, null, { schema: 'UserDetailedNotMe' }),
-				};
-			} else {
-				return {
-					ok: false,
-				};
+				if (updated.affected === 1) {
+					return {
+						ok: true,
+						token: token.token,
+						user: await this.userEntityService.pack(token.userId, null, { schema: 'UserDetailedNotMe' }),
+					};
+				}
 			}
+
+			return {
+				ok: false,
+			};
 		});
 
 		fastify.route({
