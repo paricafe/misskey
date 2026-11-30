@@ -13,6 +13,7 @@ import { incNotesCount } from '@/i.js';
 import { claimAchievement } from '@/utility/achievements.js';
 import { i18n } from '@/i18n.js';
 import { miLocalStorage } from '@/local-storage.js';
+import { serializeEditorDom } from '@/utility/post-form-emoji-editor.js';
 
 const { me } = vi.hoisted(() => ({ me: { id: 'author', username: 'author', host: null, avatarUrl: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', policies: { scheduledNoteLimit: 10 }, isSilenced: false } }));
 vi.mock('@/i.js', () => ({ $i: me, ensureSignin: () => me, notesCount: 2, incNotesCount: vi.fn() }));
@@ -46,6 +47,22 @@ function note(extra: Partial<Misskey.entities.Note> = {}): Misskey.entities.Note
 	return { id: 'note', userId: me.id, user: me, text: 'Original text', cw: null, visibility: 'public', localOnly: false, files: [], ...extra } as Misskey.entities.Note;
 }
 
+function readPostFormText(el: HTMLElement): string {
+	if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+		return el.value;
+	}
+	return serializeEditorDom(el);
+}
+
+async function setPostFormText(el: HTMLElement, value: string): Promise<void> {
+	if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+		await fireEvent.update(el, value);
+		return;
+	}
+	el.textContent = value;
+	await fireEvent.input(el);
+}
+
 async function form(initialNote: Misskey.entities.Note, updateMode = true) {
 	const result = render(MkPostForm, {
 		props: { initialNote, updateMode, autofocus: false },
@@ -56,7 +73,7 @@ async function form(initialNote: Misskey.entities.Note, updateMode = true) {
 			directives: { clickAnime: {}, tooltip: {} },
 		},
 	});
-	await waitFor(() => expect(result.getByTestId<HTMLTextAreaElement>('post-form-text').value).toBe(initialNote.text ?? ''));
+	await waitFor(() => expect(readPostFormText(result.getByTestId('post-form-text'))).toBe(initialNote.text ?? ''));
 	return result;
 }
 
@@ -88,7 +105,7 @@ describe('post form editing', () => {
 	test('submits an explicit empty attachment list and only editable properties', async () => {
 		const result = await form(note({ files: [{ id: 'file' } as Misskey.entities.DriveFile] }));
 		await fireEvent.click(result.getByTestId('remove-file'));
-		await fireEvent.update(result.getByTestId('post-form-text'), 'Edited text');
+		await setPostFormText(result.getByTestId('post-form-text'), 'Edited text');
 		await fireEvent.click(result.getByTestId('post-form-submit'));
 		await waitFor(() => expect(misskeyApi).toHaveBeenCalledWith('notes/update', { noteId: 'note', text: 'Edited text', cw: null, fileIds: [] }, undefined));
 	});
@@ -107,7 +124,7 @@ describe('post form editing', () => {
 		for (const icon of ['ti-chart-arrows', 'ti-hash']) {
 			expect(result.container.querySelector(`.${icon}`)?.closest('button')?.disabled).toBe(true);
 		}
-		await fireEvent.update(result.getByTestId('post-form-text'), 'I love Misskey');
+		await setPostFormText(result.getByTestId('post-form-text'), 'I love Misskey');
 		await fireEvent.click(result.getByTestId('post-form-submit'));
 		await waitFor(() => expect(misskeyApi).toHaveBeenCalledWith('notes/update', { noteId: 'note', text: 'I love Misskey', cw: null, fileIds: [] }, undefined));
 		expect(incNotesCount).not.toHaveBeenCalled();
@@ -126,12 +143,12 @@ describe('post form editing', () => {
 			});
 			await nextTick();
 			await nextTick();
-			const textarea = result.getByTestId<HTMLTextAreaElement>('post-form-text');
+			const editor = result.getByTestId('post-form-text');
 			setItemSpy.mockClear();
 
-			await fireEvent.update(textarea, 'a');
-			await fireEvent.update(textarea, 'ab');
-			await fireEvent.update(textarea, 'abc');
+			await setPostFormText(editor, 'a');
+			await setPostFormText(editor, 'ab');
+			await setPostFormText(editor, 'abc');
 			expect(setItemSpy).not.toHaveBeenCalled();
 
 			await vi.advanceTimersByTimeAsync(300);
@@ -140,7 +157,7 @@ describe('post form editing', () => {
 			expect(JSON.parse(window.localStorage.getItem('drafts')!)['note:author'].data.text).toBe('abc');
 
 			setItemSpy.mockClear();
-			await fireEvent.update(textarea, 'abcd');
+			await setPostFormText(editor, 'abcd');
 			expect(setItemSpy).not.toHaveBeenCalled();
 			result.unmount();
 			expect(JSON.parse(window.localStorage.getItem('drafts')!)['note:author'].data.text).toBe('abcd');
@@ -151,8 +168,8 @@ describe('post form editing', () => {
 			});
 			await nextTick();
 			await nextTick();
-			const textarea2 = result2.getByTestId<HTMLTextAreaElement>('post-form-text');
-			await fireEvent.update(textarea2, 'to-be-posted');
+			const editor2 = result2.getByTestId('post-form-text');
+			await setPostFormText(editor2, 'to-be-posted');
 			await fireEvent.click(result2.getByTestId('post-form-submit'));
 			await nextTick();
 			await nextTick();

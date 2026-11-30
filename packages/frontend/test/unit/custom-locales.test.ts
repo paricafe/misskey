@@ -94,6 +94,8 @@ const customPaths = [
 	'disableReactionsViewer',
 	'collapsedUnexpectedLangs',
 	'emojiAutoSpacing',
+	'renderEmojiInPostForm',
+	'renderEmojiInPostFormDescription',
 	'autoSpacing',
 	'autoSpacingDescription',
 	'clickToShowInstanceTickerWindow',
@@ -107,8 +109,8 @@ const customPaths = [
 ];
 
 describe('Pari custom locales', () => {
-	test('retains the 123 custom source fields, including unused and historical keys', () => {
-		expect(customPaths).toHaveLength(123);
+	test('retains the 125 custom source fields, including unused and historical keys', () => {
+		expect(customPaths).toHaveLength(125);
 		expect(new Set(customPaths).size).toBe(customPaths.length);
 		for (const path of customPaths) {
 			expect(japaneseLeaves.get(path)?.trim(), path).toBeTruthy();

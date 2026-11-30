@@ -13,6 +13,21 @@ import { prefer } from '@/preferences.js';
 
 export type SuggestionType = 'user' | 'hashtag' | 'emoji' | 'mfmTag' | 'mfmParam';
 
+export type EditableAutocompleteTarget = {
+	readonly element: HTMLElement;
+	readonly value: string;
+	readonly selectionStart: number | null;
+	focus: () => void;
+	setSelectionRange: (start: number, end: number) => void;
+	getCaretClientRect?: () => { x: number; y: number } | null;
+};
+
+export type AutocompleteTarget = HTMLInputElement | HTMLTextAreaElement | EditableAutocompleteTarget;
+
+function isNativeTextInput(target: AutocompleteTarget): target is HTMLInputElement | HTMLTextAreaElement {
+	return 'tagName' in target;
+}
+
 type CompleteProps<T extends keyof CompleteInfo> = {
 	type: T;
 	value: CompleteInfo[T]['payload'];
@@ -29,7 +44,8 @@ export class Autocomplete {
 		q: Ref<unknown>;
 		close: () => void;
 	} | null;
-	private textarea: HTMLInputElement | HTMLTextAreaElement;
+	private textarea: AutocompleteTarget;
+	private readonly hostElement: HTMLElement;
 	private currentType: keyof CompleteInfo | undefined;
 	private textRef: Ref<string | number | null>;
 	private opening: boolean;
@@ -43,13 +59,14 @@ export class Autocomplete {
 		this.textRef.value = text;
 	}
 
-	constructor(textarea: HTMLInputElement | HTMLTextAreaElement, textRef: Ref<string | number | null>, onlyType?: SuggestionType[]) {
+	constructor(textarea: AutocompleteTarget, textRef: Ref<string | number | null>, onlyType?: SuggestionType[]) {
 		this.onInput = this.onInput.bind(this);
 		this.complete = this.complete.bind(this);
 		this.close = this.close.bind(this);
 
 		this.suggestion = null;
 		this.textarea = textarea;
+		this.hostElement = isNativeTextInput(textarea) ? textarea : textarea.element;
 		this.textRef = textRef;
 		this.opening = false;
 		this.onlyType = onlyType ?? ['user', 'hashtag', 'emoji', 'mfmTag', 'mfmParam'];
@@ -58,11 +75,11 @@ export class Autocomplete {
 	}
 
 	public attach() {
-		this.textarea.addEventListener('input', this.onInput);
+		this.hostElement.addEventListener('input', this.onInput);
 	}
 
 	public detach() {
-		this.textarea.removeEventListener('input', this.onInput);
+		this.hostElement.removeEventListener('input', this.onInput);
 		this.close();
 	}
 
@@ -175,12 +192,24 @@ export class Autocomplete {
 		this.opening = true;
 		this.currentType = type;
 
-		const caretPosition = getCaretCoordinates(this.textarea, this.textarea.selectionStart ?? 0);
-
-		const rect = this.textarea.getBoundingClientRect();
-
-		const x = rect.left + caretPosition.left - this.textarea.scrollLeft;
-		const y = rect.top + caretPosition.top - this.textarea.scrollTop;
+		let x: number;
+		let y: number;
+		if (isNativeTextInput(this.textarea)) {
+			const caretPosition = getCaretCoordinates(this.textarea, this.textarea.selectionStart ?? 0);
+			const rect = this.textarea.getBoundingClientRect();
+			x = rect.left + caretPosition.left - this.textarea.scrollLeft;
+			y = rect.top + caretPosition.top - this.textarea.scrollTop;
+		} else {
+			const caretRect = this.textarea.getCaretClientRect?.();
+			if (caretRect) {
+				x = caretRect.x;
+				y = caretRect.y;
+			} else {
+				const rect = this.hostElement.getBoundingClientRect();
+				x = rect.left;
+				y = rect.top;
+			}
+		}
 
 		if (this.suggestion) {
 			this.suggestion.x.value = x;
@@ -194,7 +223,7 @@ export class Autocomplete {
 			const _q = ref(q);
 
 			const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkAutocomplete.vue')), {
-				textarea: this.textarea,
+				textarea: this.hostElement,
 				close: this.close,
 				type: type,
 				//@ts-expect-error popupは今のところジェネリック型のコンポーネントに対応していない

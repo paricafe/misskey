@@ -3469,6 +3469,8 @@ collapseEverythingDescription: "有効にすると、すべてのノートを折
 disableReactionsViewer: "ノートの絵文字リアクションを非表示にする"
 collapsedUnexpectedLangs: "想定外の言語のノートを折りたたむ"
 emojiAutoSpacing: "絵文字の挿入時に自動で空白を追加する"
+renderEmojiInPostForm: "投稿フォームで絵文字をレンダリングする"
+renderEmojiInPostFormDescription: "投稿フォーム内でカスタム絵文字をショートコードではなく画像として直接表示します。"
 autoSpacing: "文字間隔の自動調整"
 autoSpacingDescription: "ブラウザの機能で、CJK文字と英数字の間に表示上の間隔を追加します。"
 clickToShowInstanceTickerWindow: "サーバーラベルをクリックしてサーバー情報を表示する"

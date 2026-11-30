@@ -56,6 +56,9 @@ export const preferState: Record<string, unknown> = {
 
 	mutingEmojis: [],
 	plugins: [],
+	disableShowingAnimatedImages: false,
+	emojiAutoSpacing: true,
+	renderEmojiInPostForm: true,
 };
 
 export const preferReactive: Record<string, Ref<unknown>> = {};

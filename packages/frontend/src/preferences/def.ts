@@ -569,6 +569,9 @@ export const PREF_DEF = definePreferences({
 	emojiAutoSpacing: {
 		default: true,
 	},
+	renderEmojiInPostForm: {
+		default: true,
+	},
 	clickToShowInstanceTickerWindow: {
 		default: true,
 	},

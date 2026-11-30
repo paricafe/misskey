@@ -156,7 +156,7 @@ export default {
 type PropsType<T extends keyof CompleteInfo> = {
 	type: T;
 	q: CompleteInfo[T]['query'];
-	textarea: (HTMLTextAreaElement | HTMLInputElement) & HTMLElement;
+	textarea: HTMLElement;
 	close: () => void;
 	x: number;
 	y: number;

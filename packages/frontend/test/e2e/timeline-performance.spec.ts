@@ -178,7 +178,13 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
 		const emoji = picker.locator('button[data-emoji]:visible').first();
 		const selectedEmoji = await emoji.getAttribute('data-emoji');
 		await emoji.click();
-		await expect.poll(async () => (await page.getByTestId('post-form-text').last().inputValue()).includes(selectedEmoji!)).toBe(true);
+		await expect.poll(async () => await page.getByTestId('post-form-text').last().evaluate((el, target) => {
+			if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+				return el.value.includes(target);
+			}
+			const imgs = Array.from(el.querySelectorAll('img[data-emoji]')).map(img => img.getAttribute('data-emoji') ?? '');
+			return (el.textContent ?? '').includes(target) || imgs.includes(target);
+		}, selectedEmoji!)).toBe(true);
 		await picker.locator('input[type="search"]').press('Escape');
 		await expect(picker).toHaveCount(0);
 		const image = await page.evaluate(() => {

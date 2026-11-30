@@ -77,7 +77,36 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 	<div :class="[$style.textOuter, { [$style.withCw]: useCw }]">
 		<div v-if="targetChannel" :class="$style.colorBar" :style="{ background: targetChannel.color }"></div>
-		<textarea ref="textareaEl" v-model="text" :class="[$style.text]" :disabled="posting || posted" :readonly="textAreaReadOnly" :placeholder="placeholder" data-testid="post-form-text" @keydown="onKeydown" @keyup="onKeyup" @paste="onPaste" @compositionupdate="onCompositionUpdate" @compositionend="onCompositionEnd"></textarea>
+		<MkPostFormEmojiEditor
+			v-if="renderEmojiInPostForm"
+			ref="emojiEditorEl"
+			v-model="text"
+			:class="[$style.text]"
+			:disabled="posting || posted"
+			:readonly="textAreaReadOnly"
+			:placeholder="placeholder"
+			data-testid="post-form-text"
+			@keydown="onKeydown"
+			@keyup="onKeyup"
+			@paste="onPaste"
+			@compositionupdate="onCompositionUpdate"
+			@compositionend="onCompositionEnd"
+		/>
+		<textarea
+			v-else
+			ref="textareaEl"
+			v-model="text"
+			:class="[$style.text]"
+			:disabled="posting || posted"
+			:readonly="textAreaReadOnly"
+			:placeholder="placeholder"
+			data-testid="post-form-text"
+			@keydown="onKeydown"
+			@keyup="onKeyup"
+			@paste="onPaste"
+			@compositionupdate="onCompositionUpdate"
+			@compositionend="onCompositionEnd"
+		></textarea>
 		<div v-if="maxTextLength - textLength < 100" :class="['_acrylic', $style.textCount, { [$style.textOver]: textLength > maxTextLength }]">{{ maxTextLength - textLength }}</div>
 	</div>
 	<input v-show="!updateMode && withHashtags" ref="hashtagsInputEl" v-model="hashtags" :class="$style.hashtags" :placeholder="i18n.ts.hashtags" list="hashtags">
@@ -131,6 +160,8 @@ import type { MenuItem } from '@/types/menu.js';
 import type { PollEditorModelValue } from '@/components/MkPollEditor.vue';
 import type { UploaderItem } from '@/composables/use-uploader.js';
 import MkNotePreview from '@/components/MkNotePreview.vue';
+import MkPostFormEmojiEditor from '@/components/MkPostFormEmojiEditor.vue';
+import type { PostFormEmojiEditorHandle } from '@/components/MkPostFormEmojiEditor.vue';
 import XPostFormAttaches from '@/components/MkPostFormAttaches.vue';
 import XTextCounter from '@/components/MkPostForm.TextCounter.vue';
 import MkPollEditor from '@/components/MkPollEditor.vue';
@@ -190,6 +221,7 @@ const emit = defineEmits<{
 }>();
 
 const textareaEl = useTemplateRef('textareaEl');
+const emojiEditorEl = useTemplateRef<PostFormEmojiEditorHandle>('emojiEditorEl');
 const cwInputEl = useTemplateRef('cwInputEl');
 const hashtagsInputEl = useTemplateRef('hashtagsInputEl');
 const visibilityButton = useTemplateRef('visibilityButton');
@@ -234,10 +266,84 @@ const postFormActions = computed(() => getPluginHandlers('post_form_action'));
 
 const enableMFMCheatsheet = ref(prefer.s.enableMFMCheatsheet);
 const enableUndoClearPostForm = ref(prefer.s.enableUndoClearPostForm);
+const renderEmojiInPostForm = prefer.r.renderEmojiInPostForm;
 
 let textAutocomplete: Autocomplete | null = null;
 let cwAutocomplete: Autocomplete | null = null;
 let hashtagAutocomplete: Autocomplete | null = null;
+let mounted = false;
+
+function getTextInputTarget() {
+	return renderEmojiInPostForm.value ? emojiEditorEl.value : textareaEl.value;
+}
+
+function getTextTourElement(): HTMLElement | null {
+	return renderEmojiInPostForm.value ? (emojiEditorEl.value?.element ?? null) : textareaEl.value;
+}
+
+function getTextSelection(): { start: number; end: number } {
+	if (renderEmojiInPostForm.value) {
+		return {
+			start: emojiEditorEl.value?.selectionStart ?? 0,
+			end: emojiEditorEl.value?.selectionEnd ?? text.value.length,
+		};
+	}
+	return {
+		start: textareaEl.value?.selectionStart ?? 0,
+		end: textareaEl.value?.selectionEnd ?? text.value.length,
+	};
+}
+
+function updateTextAutosize(): void {
+	if (!renderEmojiInPostForm.value && textareaEl.value) {
+		autosize.update(textareaEl.value);
+	}
+}
+
+function insertIntoTextEditor(inserted: string): void {
+	if (renderEmojiInPostForm.value) {
+		emojiEditorEl.value?.insertText(inserted);
+	} else if (textareaEl.value) {
+		insertTextAtCursor(textareaEl.value, inserted);
+	}
+}
+
+function focusTextEditor(start?: number, end?: number): void {
+	const target = getTextInputTarget();
+	if (!target) return;
+	target.focus();
+	if (start != null && end != null) {
+		target.setSelectionRange(start, end);
+	}
+}
+
+function attachTextEditorIntegrations(): void {
+	if (textAutocomplete) {
+		textAutocomplete.detach();
+		textAutocomplete = null;
+	}
+	if (renderEmojiInPostForm.value) {
+		const editor = emojiEditorEl.value;
+		const element = editor?.element;
+		if (editor && element) {
+			textAutocomplete = new Autocomplete({
+				element,
+				get value() {
+					return editor.value;
+				},
+				get selectionStart() {
+					return editor.selectionStart;
+				},
+				focus: () => editor.focus(),
+				setSelectionRange: (start: number, end: number) => editor.setSelectionRange(start, end),
+				getCaretClientRect: () => editor.getCaretClientRect(),
+			}, text);
+		}
+	} else if (textareaEl.value) {
+		textAutocomplete = new Autocomplete(textareaEl.value, text);
+		autosize(textareaEl.value);
+	}
+}
 
 const uploader = useUploader({
 	multiple: true,
@@ -357,7 +463,7 @@ function clearText() {
 	if (text.value !== '') {
 		saveToHistory();
 		text.value = '';
-		nextTick(() => textareaEl.value && autosize.update(textareaEl.value));
+		nextTick(() => updateTextAutosize());
 	}
 }
 
@@ -384,7 +490,7 @@ function undoTextChange() {
 	if (currentHistoryIndex.value >= 0) {
 		text.value = textHistory.value[currentHistoryIndex.value];
 		currentHistoryIndex.value--;
-		nextTick(() => textareaEl.value && autosize.update(textareaEl.value));
+		nextTick(() => updateTextAutosize());
 	}
 }
 
@@ -547,15 +653,12 @@ function togglePoll() {
 }
 
 function addTag(tag: string) {
-	if (textareaEl.value == null) return;
-	insertTextAtCursor(textareaEl.value, ` #${tag} `);
+	if (getTextInputTarget() == null) return;
+	insertIntoTextEditor(` #${tag} `);
 }
 
 function focus() {
-	if (textareaEl.value) {
-		textareaEl.value.focus();
-		textareaEl.value.setSelectionRange(textareaEl.value.value.length, textareaEl.value.value.length);
-	}
+	focusTextEditor(text.value.length, text.value.length);
 }
 
 function chooseFileFromPc(ev: PointerEvent) {
@@ -788,7 +891,7 @@ function clear() {
 
 	scheduledAt.value = null;
 
-	nextTick(() => textareaEl.value && autosize.update(textareaEl.value));
+	nextTick(() => updateTextAutosize());
 	uploader.reset();
 }
 
@@ -803,7 +906,7 @@ function onKeydown(ev: KeyboardEvent) {
 
 	if (ev.key === 'Escape' && !justEndedComposition.value && !ev.isComposing) emit('esc');
 
-	nextTick(() => textareaEl.value && autosize.update(textareaEl.value));
+	nextTick(() => updateTextAutosize());
 }
 
 function onKeyup(ev: KeyboardEvent) {
@@ -813,7 +916,7 @@ function onKeyup(ev: KeyboardEvent) {
 function onCompositionUpdate(ev: CompositionEvent) {
 	imeText.value = ev.data;
 
-	nextTick(() => textareaEl.value && autosize.update(textareaEl.value));
+	nextTick(() => updateTextAutosize());
 }
 
 function onCompositionEnd(ev: CompositionEvent) {
@@ -826,7 +929,7 @@ const pastedFileName = 'yyyy-MM-dd HH-mm-ss [{{number}}]';
 async function onPaste(ev: ClipboardEvent) {
 	if (props.mock) return;
 	if (ev.clipboardData == null) return;
-	if (textareaEl.value == null) return;
+	if (getTextInputTarget() == null) return;
 
 	let pastedFiles: File[] = [];
 	for (const { item, i } of Array.from(ev.clipboardData.items, (data, x) => ({ item: data, i: x }))) {
@@ -857,7 +960,7 @@ async function onPaste(ev: ClipboardEvent) {
 		});
 
 		if (canceled) {
-			insertTextAtCursor(textareaEl.value, paste);
+			insertIntoTextEditor(paste);
 			return;
 		}
 
@@ -873,7 +976,7 @@ async function onPaste(ev: ClipboardEvent) {
 		});
 
 		if (canceled) {
-			insertTextAtCursor(textareaEl.value, paste);
+			insertIntoTextEditor(paste);
 			return;
 		}
 
@@ -882,7 +985,7 @@ async function onPaste(ev: ClipboardEvent) {
 		uploader.addFiles([file]);
 	}
 
-	nextTick(() => textareaEl.value && autosize.update(textareaEl.value));
+	nextTick(() => updateTextAutosize());
 }
 
 function onDragover(ev: DragEvent) {
@@ -1295,8 +1398,8 @@ function cancel() {
 
 function insertMention() {
 	os.selectUser({ localOnly: localOnly.value, includeSelf: true }).then(user => {
-		if (textareaEl.value == null) return;
-		insertTextAtCursor(textareaEl.value, '@' + Misskey.acct.toString(user) + ' ');
+		if (getTextInputTarget() == null) return;
+		insertIntoTextEditor('@' + Misskey.acct.toString(user) + ' ');
 	});
 }
 
@@ -1308,8 +1411,7 @@ async function insertEmoji(ev: PointerEvent) {
 	const requestId = ++emojiPickerRequestId;
 	textAreaReadOnly.value = true;
 
-	let pos = textareaEl.value?.selectionStart ?? 0;
-	let posEnd = textareaEl.value?.selectionEnd ?? text.value.length;
+	let { start: pos, end: posEnd } = getTextSelection();
 
 	const addSpacing = (before: string, after: string, emoji: string) => {
 		let result = emoji;
@@ -1348,10 +1450,7 @@ async function insertEmoji(ev: PointerEvent) {
 			if (superseded) return;
 			nextTick(() => {
 				if (requestId !== emojiPickerRequestId) return;
-				if (textareaEl.value) {
-					textareaEl.value.focus();
-					textareaEl.value.setSelectionRange(pos, posEnd);
-				}
+				focusTextEditor(pos, posEnd);
 			});
 		},
 	)).catch(() => {
@@ -1361,9 +1460,8 @@ async function insertEmoji(ev: PointerEvent) {
 }
 
 async function insertMfmFunction(ev: PointerEvent) {
-	if (textareaEl.value == null) return;
-	let pos = textareaEl.value.selectionStart ?? 0;
-	let posEnd = textareaEl.value.selectionEnd ?? text.value.length;
+	if (getTextInputTarget() == null) return;
+	let { start: pos, end: posEnd } = getTextSelection();
 	mfmFunctionPicker(
 		ev.currentTarget ?? ev.target,
 		(tag) => {
@@ -1379,10 +1477,7 @@ async function insertMfmFunction(ev: PointerEvent) {
 		},
 		() => {
 			nextTick(() => {
-				if (textareaEl.value) {
-					textareaEl.value.focus();
-					textareaEl.value.setSelectionRange(pos, posEnd);
-				}
+				focusTextEditor(pos, posEnd);
 			});
 		},
 	);
@@ -1512,7 +1607,8 @@ function cancelSchedule() {
 }
 
 function showTour() {
-	if (textareaEl.value == null ||
+	const textTourEl = getTextTourElement();
+	if (textTourEl == null ||
 		footerEl.value == null ||
 		accountMenuEl.value == null ||
 		visibilityButton.value == null ||
@@ -1522,7 +1618,7 @@ function showTour() {
 	}
 
 	startTour([{
-		element: textareaEl.value,
+		element: textTourEl,
 		title: i18n.ts._postForm._howToUse.content_title,
 		description: i18n.ts._postForm._howToUse.content_description,
 	}, {
@@ -1550,7 +1646,15 @@ function showTour() {
 	});
 }
 
+watch(renderEmojiInPostForm, () => {
+	if (!mounted) return;
+	nextTick(() => {
+		attachTextEditorIntegrations();
+	});
+});
+
 onMounted(() => {
+	mounted = true;
 	if (props.autofocus) {
 		focus();
 
@@ -1559,7 +1663,7 @@ onMounted(() => {
 		});
 	}
 
-	if (textareaEl.value) textAutocomplete = new Autocomplete(textareaEl.value, text);
+	attachTextEditorIntegrations();
 	if (cwInputEl.value) cwAutocomplete = new Autocomplete(cwInputEl.value, cw);
 	if (hashtagsInputEl.value) hashtagAutocomplete = new Autocomplete(hashtagsInputEl.value, hashtags);
 
@@ -1613,13 +1717,14 @@ onMounted(() => {
 		}
 
 		nextTick(() => watchForDraft());
-		nextTick(() => textareaEl.value && autosize(textareaEl.value));
+		nextTick(() => updateTextAutosize());
 		nextTick(() => cwInputEl.value && autosize(cwInputEl.value));
 	});
 	window.addEventListener('pagehide', flushDraftSave);
 });
 
 onBeforeUnmount(() => {
+	mounted = false;
 	window.removeEventListener('pagehide', flushDraftSave);
 	flushDraftSave();
 	uploader.abortAll();

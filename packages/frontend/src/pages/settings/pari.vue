@@ -89,6 +89,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<MkPreferenceContainer k="emojiAutoSpacing">
 					<MkSwitch v-model="emojiAutoSpacing">{{ i18n.ts.emojiAutoSpacing }}</MkSwitch>
 				</MkPreferenceContainer>
+				<MkPreferenceContainer k="renderEmojiInPostForm">
+					<MkSwitch v-model="renderEmojiInPostForm">
+						<template #label>{{ i18n.ts.renderEmojiInPostForm }}</template>
+						<template #caption>{{ i18n.ts.renderEmojiInPostFormDescription }}</template>
+					</MkSwitch>
+				</MkPreferenceContainer>
 				<MkPreferenceContainer k="clickToShowInstanceTickerWindow">
 					<MkSwitch v-model="clickToShowInstanceTickerWindow">{{ i18n.ts.clickToShowInstanceTickerWindow }}</MkSwitch>
 				</MkPreferenceContainer>
@@ -146,6 +152,7 @@ const alwaysCollapseRenotes = prefer.model('alwaysCollapseRenotes');
 const collapseEverything = prefer.model('collapseEverything');
 const disableReactionsViewer = prefer.model('disableReactionsViewer');
 const emojiAutoSpacing = prefer.model('emojiAutoSpacing');
+const renderEmojiInPostForm = prefer.model('renderEmojiInPostForm');
 const clickToShowInstanceTickerWindow = prefer.model('clickToShowInstanceTickerWindow');
 
 definePage(() => ({

@@ -13020,6 +13020,14 @@ export interface Locale extends ILocale {
      */
     "emojiAutoSpacing": string;
     /**
+     * 投稿フォームで絵文字をレンダリングする
+     */
+    "renderEmojiInPostForm": string;
+    /**
+     * 投稿フォーム内でカスタム絵文字をショートコードではなく画像として直接表示します。
+     */
+    "renderEmojiInPostFormDescription": string;
+    /**
      * 文字間隔の自動調整
      */
     "autoSpacing": string;
