@@ -49,7 +49,7 @@ export type PostFormEmojiEditorHandle = {
 </script>
 
 <script lang="ts" setup>
-import { computed, onBeforeUnmount, onMounted, ref, useCssModule, useTemplateRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { isCustomEmojiImagePath } from '@@/js/emoji-name.js';
 import { customEmojis, customEmojisMap } from '@/custom-emojis.js';
 import { getProxiedImageUrl, getStaticImageUrl } from '@/utility/media-proxy.js';
@@ -84,7 +84,6 @@ const emit = defineEmits<{
 	(ev: 'compositionend', event: CompositionEvent): void;
 }>();
 
-const style = useCssModule();
 const editorEl = useTemplateRef<HTMLDivElement>('editorEl');
 
 const isComposing = ref(false);
@@ -242,7 +241,6 @@ function reconcileDom(restoreSelection: boolean, overrideSelection?: { start: nu
 		el.ownerDocument,
 		tokens,
 		resolveEmojiUrl,
-		style.emoji,
 		handleEmojiImageError,
 	);
 	el.replaceChildren(fragment);
@@ -616,17 +614,17 @@ defineExpose<PostFormEmojiEditorHandle>({
 		opacity: 0.5;
 		pointer-events: none;
 	}
-}
 
-.emoji {
-	display: inline-block;
-	height: 1.5em;
-	max-height: 1.5em;
-	width: auto;
-	max-width: 100%;
-	vertical-align: -0.3em;
-	margin: 0 0.05em;
-	object-fit: contain;
-	-webkit-user-drag: none;
+	img[data-emoji] {
+		display: inline-block;
+		height: 1.25em;
+		max-height: 1.25em;
+		width: auto;
+		max-width: 100%;
+		vertical-align: -0.25em;
+		margin: 0 0.05em;
+		object-fit: contain;
+		-webkit-user-drag: none;
+	}
 }
 </style>

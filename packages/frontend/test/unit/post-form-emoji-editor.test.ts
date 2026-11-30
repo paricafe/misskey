@@ -138,14 +138,14 @@ describe('post-form-emoji-editor utilities', () => {
 		const cases = ['', 'hello', 'a\nb', 'a\n', '\n', ':cat:', ':cat::dog:', 'hi :cat:\n:dog:\n'];
 		for (const sample of cases) {
 			const tokens = tokenizePostFormText(sample, hasEmoji);
-			const frag = buildEditorFragment(document, tokens, resolveUrl, 'emoji');
+			const frag = buildEditorFragment(document, tokens, resolveUrl);
 			root.replaceChildren(frag);
 			expect(serializeEditorDom(root)).toBe(sample);
 			expect(domMatchesTokens(root, tokens, resolveUrl)).toBe(true);
 		}
 
 		const trailingTokens = tokenizePostFormText('a\n', hasEmoji);
-		root.replaceChildren(buildEditorFragment(document, trailingTokens, resolveUrl, 'emoji'));
+		root.replaceChildren(buildEditorFragment(document, trailingTokens, resolveUrl));
 		expect(root.childNodes).toHaveLength(3);
 		expect((root.lastChild as HTMLElement).dataset.sentinel).toBe('true');
 		expect(resolveDomPositionFromOffset(root, 2)).toEqual({ node: root, offset: 2 });
@@ -162,7 +162,7 @@ describe('post-form-emoji-editor utilities', () => {
 		document.body.appendChild(root);
 		try {
 			const tokens = tokenizePostFormText('hi :cat:\nend', hasEmoji);
-			root.replaceChildren(buildEditorFragment(document, tokens, name => `/emoji/${name}.webp`, 'emoji'));
+			root.replaceChildren(buildEditorFragment(document, tokens, name => `/emoji/${name}.webp`));
 
 			const startPos = resolveDomPositionFromOffset(root, 3);
 			const endPos = resolveDomPositionFromOffset(root, 12);

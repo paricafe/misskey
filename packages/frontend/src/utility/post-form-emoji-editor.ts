@@ -242,7 +242,6 @@ export function buildEditorFragment(
 	doc: Document,
 	tokens: EditorToken[],
 	resolveEmojiUrl: (name: string) => string | null,
-	emojiClassName: string,
 	onImageError?: (name: string, url: string) => void,
 ): DocumentFragment {
 	const fragment = doc.createDocumentFragment();
@@ -259,7 +258,6 @@ export function buildEditorFragment(
 			fragment.appendChild(br);
 		} else {
 			const img = doc.createElement('img');
-			img.className = emojiClassName;
 			img.src = item.src;
 			img.alt = item.raw;
 			img.title = item.raw;
