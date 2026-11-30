@@ -1,0 +1,40 @@
+packages/frontend/src/components/MkPostFormEmojiEditor.vue
+  5cf94eae9b98c496 52,618-628
+packages/frontend/test/unit/post-form-emoji-editor.test.ts
+  5cf94eae9b98c496 141,148,165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "8ac7338edb95c7e8cc8ea6efb4621491832198cf",
+  "prompts": {
+    "5cf94eae9b98c496": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22ce2-9caa-7822-bb34-b254e9c93716",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 15,
+      "total_deletions": 19,
+      "accepted_lines": 15,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/test/unit/post-form-emoji-editor.test.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/components/MkPostFormEmojiEditor.vue": {
+          "additions": 12,
+          "deletions": 14,
+          "accepted_lines": 12
+        },
+        "packages/frontend/src/utility/post-form-emoji-editor.ts": {
+          "deletions": 2
+        }
+      }
+    }
+  }
+}
