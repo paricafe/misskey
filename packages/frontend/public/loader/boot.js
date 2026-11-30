@@ -182,7 +182,7 @@
 	}
 
 	const defaultFontFace = localStorage.getItem('defaultFontFace');
-	if (defaultFontFace) {
+	if (defaultFontFace && defaultFontFace !== 'default') {
 		document.documentElement.classList.add(`default-font-${defaultFontFace}`);
 	}
 

@@ -261,7 +261,7 @@ export async function common(createVue: () => Promise<App<Element>>) {
 
 	const def_arr = miLocalStorage.getItem('defaultFontFace')?.split('_');
 	const fontId = def_arr?.[0];
-	if (fontId) {
+	if (fontId && fontId !== 'default') {
 		loadFontStyle(fontId);
 	}
 

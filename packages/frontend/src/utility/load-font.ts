@@ -4,6 +4,7 @@
  */
 
 const defaultFontsList = [
+	'default',
 	'roboto',
 	'misskey-biz',
 	'arial',
