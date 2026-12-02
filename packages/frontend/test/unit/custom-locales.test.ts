@@ -49,8 +49,42 @@ const customPaths = [
 	'allowClickingNotifications',
 	'_role._options.canEditNote',
 	'_role._options.canImportNotes',
+	'_signup.emailSent',
 	'_signup.approvalPending',
 	'_signup.reasonInfo',
+	'_signup.backToRules',
+	'_signup.emailAddressOptionalInfo',
+	'_signup.completeRegistration',
+	'_signup.backToHome',
+	'_signup.trySignupAgain',
+	'_signup.noAccountYet',
+	'_signup.copyInviteLink',
+	'_signup.passwordGuidance',
+	'_signup.showPassword',
+	'_signup.hidePassword',
+	'_signup.reasonTooLong',
+	'_signup.captchaLoadFailed',
+	'_signup.homeTimelineEmptyHint',
+	'_signup.viewLocalTimeline',
+	'_signup._missing.invitationCode',
+	'_signup._missing.username',
+	'_signup._missing.email',
+	'_signup._missing.password',
+	'_signup._missing.passwordRetype',
+	'_signup._missing.reason',
+	'_signup._missing.reasonTooLong',
+	'_signup._missing.captcha',
+	'_signup._errors.captchaFailed',
+	'_signup._errors.invitationCodeInvalid',
+	'_signup._errors.invitationCodeUsed',
+	'_signup._errors.invitationCodeExpired',
+	'_signup._errors.invitationCodeLocked',
+	'_signup._errors.usernameUnavailable',
+	'_signup._errors.emailUnavailable',
+	'_signup._errors.emailSendFailed',
+	'_signup._errors.reasonTooLong',
+	'_signup._errors.linkExpired',
+	'_signup._errors.linkInvalid',
 	'_permissions.write:admin:approve-user',
 	'_permissions.write:admin:decline-user',
 	'_moderationLogTypes.approve',
@@ -109,8 +143,8 @@ const customPaths = [
 ];
 
 describe('Pari custom locales', () => {
-	test('retains the 125 custom source fields, including unused and historical keys', () => {
-		expect(customPaths).toHaveLength(125);
+	test('retains the 159 custom source fields, including unused and historical keys', () => {
+		expect(customPaths).toHaveLength(159);
 		expect(new Set(customPaths).size).toBe(customPaths.length);
 		for (const path of customPaths) {
 			expect(japaneseLeaves.get(path)?.trim(), path).toBeTruthy();

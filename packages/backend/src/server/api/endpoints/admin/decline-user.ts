@@ -112,9 +112,13 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			}
 
 			if (profile?.email) {
-				void Promise.resolve(this.emailService.sendEmail(profile.email, 'Account Declined',
-					'Your Account has been declined!',
-					'Your Account has been declined!')).catch(() => {});
+				void Promise.resolve(this.emailService.sendEmail(
+					profile.email,
+					'Account registration declined',
+					'Your account registration request was not approved.',
+					'Your account registration request was not approved.',
+					{ showEmailSettingFooter: false },
+				)).catch(() => {});
 			}
 
 			void Promise.resolve(this.moderationLogService.log(me, 'decline', {

@@ -15,15 +15,50 @@ import { SignupService } from '@/core/SignupService.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { EmailService } from '@/core/EmailService.js';
 import { MiLocalUser } from '@/models/User.js';
-import { FastifyReplyError } from '@/misc/fastify-reply-error.js';
 import { bindThis } from '@/decorators.js';
 import { L_CHARS, secureRndstr } from '@/misc/secure-rndstr.js';
 import { RoleService } from '@/core/RoleService.js';
+import { UtilityService } from '@/core/UtilityService.js';
 import { SigninService } from './SigninService.js';
 import type { FindOptionsWhere } from 'typeorm';
 import type { FastifyRequest, FastifyReply } from 'fastify';
 
 const invitationCodeMailTimeoutMs = 1000 * 60 * 30;
+
+export type SignupErrorCode =
+	| 'CAPTCHA_FAILED'
+	| 'INVALID_USERNAME'
+	| 'INVALID_PASSWORD'
+	| 'DUPLICATED_USERNAME'
+	| 'USED_USERNAME'
+	| 'DENIED_USERNAME'
+	| 'EMAIL_REQUIRED'
+	| 'INVALID_EMAIL'
+	| 'EMAIL_SEND_FAILED'
+	| 'REASON_REQUIRED'
+	| 'REASON_TOO_LONG'
+	| 'INVITATION_CODE_REQUIRED'
+	| 'INVITATION_CODE_INVALID'
+	| 'INVITATION_CODE_USED'
+	| 'INVITATION_CODE_EXPIRED'
+	| 'INVITATION_CODE_LOCKED'
+	| 'INVALID_CODE'
+	| 'EXPIRED'
+	| 'SIGNUP_FAILED';
+
+function replySignupError(reply: FastifyReply, status: number, code: SignupErrorCode, message?: string) {
+	reply.code(status);
+	return { error: { code, message: message ?? code } };
+}
+
+function mapSignupServiceError(err: unknown): SignupErrorCode {
+	const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+	if (raw === 'INVALID_USERNAME') return 'INVALID_USERNAME';
+	if (raw === 'INVALID_PASSWORD') return 'INVALID_PASSWORD';
+	if (raw === 'DUPLICATED_USERNAME' || raw.includes('already used')) return 'DUPLICATED_USERNAME';
+	if (raw === 'USED_USERNAME') return 'USED_USERNAME';
+	return 'SIGNUP_FAILED';
+}
 
 function escapeHtml(value: string): string {
 	return value
@@ -65,6 +100,7 @@ export class SignupApiService {
 		private signinService: SigninService,
 		private emailService: EmailService,
 		private roleService: RoleService,
+		private utilityService: UtilityService,
 	) {
 	}
 
@@ -90,120 +126,128 @@ export class SignupApiService {
 		const body = request.body;
 
 		if (process.env.NODE_ENV !== 'test') {
-			if (this.meta.enableHcaptcha && this.meta.hcaptchaSecretKey) {
-				await this.captchaService.verifyHcaptcha(this.meta.hcaptchaSecretKey, body['hcaptcha-response']).catch(err => {
-					throw new FastifyReplyError(400, err);
-				});
-			}
+			try {
+				if (this.meta.enableHcaptcha && this.meta.hcaptchaSecretKey) {
+					await this.captchaService.verifyHcaptcha(this.meta.hcaptchaSecretKey, body['hcaptcha-response']);
+				}
 
-			if (this.meta.enableMcaptcha && this.meta.mcaptchaSecretKey && this.meta.mcaptchaSitekey && this.meta.mcaptchaInstanceUrl) {
-				await this.captchaService.verifyMcaptcha(this.meta.mcaptchaSecretKey, this.meta.mcaptchaSitekey, this.meta.mcaptchaInstanceUrl, body['m-captcha-response']).catch(err => {
-					throw new FastifyReplyError(400, err);
-				});
-			}
+				if (this.meta.enableMcaptcha && this.meta.mcaptchaSecretKey && this.meta.mcaptchaSitekey && this.meta.mcaptchaInstanceUrl) {
+					await this.captchaService.verifyMcaptcha(this.meta.mcaptchaSecretKey, this.meta.mcaptchaSitekey, this.meta.mcaptchaInstanceUrl, body['m-captcha-response']);
+				}
 
-			if (this.meta.enableRecaptcha && this.meta.recaptchaSecretKey) {
-				await this.captchaService.verifyRecaptcha(this.meta.recaptchaSecretKey, body['g-recaptcha-response']).catch(err => {
-					throw new FastifyReplyError(400, err);
-				});
-			}
+				if (this.meta.enableRecaptcha && this.meta.recaptchaSecretKey) {
+					await this.captchaService.verifyRecaptcha(this.meta.recaptchaSecretKey, body['g-recaptcha-response']);
+				}
 
-			if (this.meta.enableTurnstile && this.meta.turnstileSecretKey) {
-				await this.captchaService.verifyTurnstile(this.meta.turnstileSecretKey, body['turnstile-response']).catch(err => {
-					throw new FastifyReplyError(400, err);
-				});
-			}
+				if (this.meta.enableTurnstile && this.meta.turnstileSecretKey) {
+					await this.captchaService.verifyTurnstile(this.meta.turnstileSecretKey, body['turnstile-response']);
+				}
 
-			if (this.meta.enableTestcaptcha) {
-				await this.captchaService.verifyTestcaptcha(body['testcaptcha-response']).catch(err => {
-					throw new FastifyReplyError(400, err);
-				});
+				if (this.meta.enableTestcaptcha) {
+					await this.captchaService.verifyTestcaptcha(body['testcaptcha-response']);
+				}
+			} catch {
+				return replySignupError(reply, 400, 'CAPTCHA_FAILED');
 			}
 		}
 
 		const username = body['username'];
 		const password = body['password'];
 		const host: string | null = process.env.NODE_ENV === 'test' ? (body['host'] ?? null) : null;
-		const invitationCode = body['invitationCode'];
+		const invitationCode = typeof body['invitationCode'] === 'string'
+			? body['invitationCode'].trim()
+			: undefined;
 		const reason = body['reason'];
 		const rawEmailAddress = body['emailAddress'];
-		const emailAddress = typeof rawEmailAddress === 'string' && rawEmailAddress.trim() === ''
-			? undefined
-			: rawEmailAddress;
+		const emailAddress = typeof rawEmailAddress === 'string' && rawEmailAddress.trim() !== ''
+			? rawEmailAddress.trim()
+			: undefined;
 
 		if (this.meta.emailRequiredForSignup) {
 			if (emailAddress == null || typeof emailAddress !== 'string') {
-				reply.code(400);
-				return;
+				return replySignupError(reply, 400, 'EMAIL_REQUIRED');
 			}
 
 			const res = await this.emailService.validateEmailForAccount(emailAddress);
 			if (!res.available) {
-				reply.code(400);
-				return;
+				return replySignupError(reply, 400, 'INVALID_EMAIL', res.reason ?? 'INVALID_EMAIL');
 			}
 		}
 
 		if (reason != null && (typeof reason !== 'string' || reason.length > 1000)) {
-			reply.code(400);
-			return;
+			return replySignupError(reply, 400, 'REASON_TOO_LONG');
 		}
 
 		if (this.meta.approvalRequiredForSignup && (reason == null || reason.trim() === '')) {
-			reply.code(400);
-			return;
+			return replySignupError(reply, 400, 'REASON_REQUIRED');
 		}
 
 		let ticket: MiRegistrationTicket | null = null;
 
 		if (process.env.NODE_ENV !== 'test' && this.meta.disableRegistration) {
-			if (invitationCode == null || typeof invitationCode !== 'string') {
-				reply.code(400);
-				return;
+			if (invitationCode == null || invitationCode === '') {
+				return replySignupError(reply, 400, 'INVITATION_CODE_REQUIRED');
 			}
 
 			ticket = await this.registrationTicketsRepository.findOneBy({
 				code: invitationCode,
 			});
 
-			if (ticket == null || ticket.usedById != null) {
-				reply.code(400);
-				return;
+			if (ticket == null) {
+				return replySignupError(reply, 400, 'INVITATION_CODE_INVALID');
+			}
+
+			if (ticket.usedById != null) {
+				return replySignupError(reply, 400, 'INVITATION_CODE_USED');
 			}
 
 			if (ticket.expiresAt && ticket.expiresAt < new Date()) {
-				reply.code(400);
-				return;
+				return replySignupError(reply, 400, 'INVITATION_CODE_EXPIRED');
 			}
 
 			if (this.meta.emailRequiredForSignup) {
 				if (ticket.usedBy) {
-					reply.code(400);
-					return;
+					return replySignupError(reply, 400, 'INVITATION_CODE_USED');
 				}
 
 				if (ticket.usedAt && ticket.usedAt.getTime() + invitationCodeMailTimeoutMs > Date.now()) {
-					reply.code(400);
-					return;
+					return replySignupError(reply, 400, 'INVITATION_CODE_LOCKED');
 				}
 			} else if (ticket.usedAt) {
-				reply.code(400);
-				return;
+				return replySignupError(reply, 400, 'INVITATION_CODE_USED');
 			}
 		}
 
+		const serverName = this.meta.name ?? this.config.host;
+
 		if (this.meta.emailRequiredForSignup) {
+			if (typeof username !== 'string' || !this.userEntityService.validateLocalUsername(username)) {
+				return replySignupError(reply, 400, 'INVALID_USERNAME');
+			}
+
+			if (typeof password !== 'string' || !this.userEntityService.validatePassword(password)) {
+				return replySignupError(reply, 400, 'INVALID_PASSWORD');
+			}
+
 			if (await this.usersRepository.exists({ where: { usernameLower: username.toLowerCase(), host: IsNull() } })) {
-				throw new FastifyReplyError(400, 'DUPLICATED_USERNAME');
+				return replySignupError(reply, 400, 'DUPLICATED_USERNAME');
 			}
 
 			if (await this.usedUsernamesRepository.exists({ where: { username: username.toLowerCase() } })) {
-				throw new FastifyReplyError(400, 'USED_USERNAME');
+				return replySignupError(reply, 400, 'USED_USERNAME');
 			}
 
 			const isPreserved = this.meta.preservedUsernames.map(x => x.toLowerCase()).includes(username.toLowerCase());
 			if (isPreserved) {
-				throw new FastifyReplyError(400, 'DENIED_USERNAME');
+				return replySignupError(reply, 400, 'DENIED_USERNAME');
+			}
+
+			const hasProhibitedWords = this.utilityService.isKeyWordIncluded(
+				username.toLowerCase(),
+				this.meta.prohibitedWordsForNameOfUser,
+			);
+			if (hasProhibitedWords) {
+				return replySignupError(reply, 400, 'DENIED_USERNAME');
 			}
 
 			const code = secureRndstr(16, { chars: L_CHARS });
@@ -212,10 +256,10 @@ export class SignupApiService {
 			const hash = await bcrypt.hash(password, salt);
 
 			if (ticket && !await this.claimRegistrationTicket(ticket)) {
-				reply.code(400);
-				return;
+				return replySignupError(reply, 400, 'INVITATION_CODE_LOCKED');
 			}
 
+			let pendingUserId: string | null = null;
 			try {
 				const pendingUser = await this.userPendingsRepository.insertOne({
 					id: this.idService.gen(),
@@ -225,12 +269,23 @@ export class SignupApiService {
 					password: hash,
 					reason: reason,
 				});
+				pendingUserId = pendingUser.id;
 
 				const link = `${this.config.url}/signup-complete/${code}`;
 
-				this.emailService.sendEmail(emailAddress!, 'Signup',
-					`To complete signup, please click this link:<br><a href="${link}">${link}</a>`,
-					`To complete signup, please click this link: ${link}`);
+				try {
+					await this.emailService.sendEmail(
+						emailAddress!,
+						`[${serverName}] Confirm your registration`,
+						`<p>To complete your registration on ${escapeHtml(serverName)}, please click this link within 30 minutes:</p><p><a href="${link}">${link}</a></p>`,
+						`To complete your registration on ${serverName}, please click this link within 30 minutes: ${link}`,
+						{ showEmailSettingFooter: false },
+					);
+				} catch {
+					await this.userPendingsRepository.delete({ id: pendingUser.id }).catch(() => {});
+					if (ticket) await this.releaseRegistrationTicket(ticket);
+					return replySignupError(reply, 500, 'EMAIL_SEND_FAILED');
+				}
 
 				if (ticket) {
 					await this.registrationTicketsRepository.update(ticket.id, {
@@ -238,6 +293,9 @@ export class SignupApiService {
 					});
 				}
 			} catch (err) {
+				if (pendingUserId) {
+					await this.userPendingsRepository.delete({ id: pendingUserId }).catch(() => {});
+				}
 				if (ticket) await this.releaseRegistrationTicket(ticket);
 				throw err;
 			}
@@ -245,27 +303,32 @@ export class SignupApiService {
 			reply.code(204);
 			return;
 		} else if (this.meta.approvalRequiredForSignup) {
+			if (rawEmailAddress != null && typeof rawEmailAddress !== 'string') {
+				return replySignupError(reply, 400, 'INVALID_EMAIL');
+			}
 			if (emailAddress != null) {
-				if (typeof emailAddress !== 'string') {
-					reply.code(400);
-					return;
-				}
 				const res = await this.emailService.validateEmailForAccount(emailAddress);
 				if (!res.available) {
-					reply.code(400);
-					return;
+					return replySignupError(reply, 400, 'INVALID_EMAIL', res.reason ?? 'INVALID_EMAIL');
 				}
 			}
 
 			if (ticket && !await this.claimRegistrationTicket(ticket)) {
-				reply.code(400);
-				return;
+				return replySignupError(reply, 400, 'INVITATION_CODE_USED');
 			}
 
 			try {
 				const { account } = await this.signupService.signup({
 					username, password, host, reason,
 				});
+
+				if (emailAddress && this.meta.enableEmail) {
+					await this.userProfilesRepository.update({ userId: account.id }, {
+						email: emailAddress,
+						emailVerified: false,
+						emailVerifyCode: null,
+					});
+				}
 
 				if (ticket) {
 					await this.registrationTicketsRepository.update(ticket.id, {
@@ -275,9 +338,13 @@ export class SignupApiService {
 				}
 
 				if (emailAddress) {
-					void Promise.resolve(this.emailService.sendEmail(emailAddress, 'Approval pending',
-						'Congratulations! Your account is now pending approval. You will get notified when you have been accepted.',
-						'Congratulations! Your account is now pending approval. You will get notified when you have been accepted.')).catch(() => {});
+					void Promise.resolve(this.emailService.sendEmail(
+						emailAddress,
+						`[${serverName}] Approval pending`,
+						`Your registration on ${escapeHtml(serverName)} has been received and is pending approval. You will be notified when an administrator reviews it.`,
+						`Your registration on ${serverName} has been received and is pending approval. You will be notified when an administrator reviews it.`,
+						{ showEmailSettingFooter: false },
+					)).catch(() => {});
 				}
 
 				const moderators = await this.roleService.getModerators({
@@ -302,12 +369,11 @@ export class SignupApiService {
 				return;
 			} catch (err) {
 				if (ticket) await this.releaseRegistrationTicket(ticket);
-				throw err;
+				return replySignupError(reply, 400, mapSignupServiceError(err));
 			}
 		} else {
 			if (ticket && !await this.claimRegistrationTicket(ticket)) {
-				reply.code(400);
-				return;
+				return replySignupError(reply, 400, 'INVITATION_CODE_USED');
 			}
 
 			try {
@@ -333,7 +399,7 @@ export class SignupApiService {
 				};
 			} catch (err) {
 				if (ticket) await this.releaseRegistrationTicket(ticket);
-				throw new FastifyReplyError(400, typeof err === 'string' ? err : (err as Error).toString());
+				return replySignupError(reply, 400, mapSignupServiceError(err));
 			}
 		}
 	}
@@ -401,16 +467,19 @@ export class SignupApiService {
 
 		const code = body['code'];
 
-		if (typeof code !== 'string') {
-			reply.code(400);
-			return;
+		if (typeof code !== 'string' || code.trim() === '') {
+			return replySignupError(reply, 400, 'INVALID_CODE');
 		}
 
 		try {
-			const pendingUser = await this.userPendingsRepository.findOneByOrFail({ code });
+			const pendingUser = await this.userPendingsRepository.findOneBy({ code });
+			if (pendingUser == null) {
+				return replySignupError(reply, 400, 'INVALID_CODE');
+			}
 
 			if (this.idService.parse(pendingUser.id).date.getTime() + invitationCodeMailTimeoutMs < Date.now()) {
-				throw new FastifyReplyError(400, 'EXPIRED');
+				await this.userPendingsRepository.delete({ id: pendingUser.id }).catch(() => {});
+				return replySignupError(reply, 400, 'EXPIRED');
 			}
 
 			const { account } = await this.signupService.signup({
@@ -419,7 +488,7 @@ export class SignupApiService {
 				reason: pendingUser.reason,
 			});
 
-			this.userPendingsRepository.delete({
+			await this.userPendingsRepository.delete({
 				id: pendingUser.id,
 			});
 
@@ -441,10 +510,15 @@ export class SignupApiService {
 			}
 
 			if (this.meta.approvalRequiredForSignup) {
+				const serverName = this.meta.name ?? this.config.host;
 				if (pendingUser.email) {
-					void Promise.resolve(this.emailService.sendEmail(pendingUser.email, 'Approval pending',
-						'Congratulations! Your account is now pending approval. You will get notified when you have been accepted.',
-						'Congratulations! Your account is now pending approval. You will get notified when you have been accepted.')).catch(() => {});
+					void Promise.resolve(this.emailService.sendEmail(
+						pendingUser.email,
+						`[${serverName}] Approval pending`,
+						`Your registration on ${escapeHtml(serverName)} has been received and is pending approval. You will be notified when an administrator reviews it.`,
+						`Your registration on ${serverName} has been received and is pending approval. You will be notified when an administrator reviews it.`,
+						{ showEmailSettingFooter: false },
+					)).catch(() => {});
 				}
 
 				const moderators = await this.roleService.getModerators({
@@ -468,9 +542,9 @@ export class SignupApiService {
 				return { pendingApproval: true };
 			}
 
-			return this.signinService.signin(request, reply, account as MiLocalUser);
+			return this.signinService.signin(request, reply, account as MiLocalUser, { skipLoginAlert: true });
 		} catch (err) {
-			throw new FastifyReplyError(400, typeof err === 'string' ? err : (err as Error).toString());
+			return replySignupError(reply, 400, mapSignupServiceError(err));
 		}
 	}
 }

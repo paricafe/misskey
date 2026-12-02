@@ -8877,6 +8877,142 @@ export interface Locale extends ILocale {
          * このサーバーに参加したい理由を入力してください。
          */
         "reasonInfo": string;
+        /**
+         * ルールに戻る
+         */
+        "backToRules": string;
+        /**
+         * 承認結果の通知を受け取るためのメールアドレスを入力できます（任意）。メールアドレスが公開されることはありません。
+         */
+        "emailAddressOptionalInfo": string;
+        /**
+         * アカウント作成を完了
+         */
+        "completeRegistration": string;
+        /**
+         * トップに戻る
+         */
+        "backToHome": string;
+        /**
+         * 新規登録をやり直す
+         */
+        "trySignupAgain": string;
+        /**
+         * アカウントをお持ちでないですか？
+         */
+        "noAccountYet": string;
+        /**
+         * 招待リンクをコピー
+         */
+        "copyInviteLink": string;
+        /**
+         * 英大文字・小文字・数字・記号を組み合わせ、長めのパスワードにするとより安全です。
+         */
+        "passwordGuidance": string;
+        /**
+         * パスワードを表示
+         */
+        "showPassword": string;
+        /**
+         * パスワードを隠す
+         */
+        "hidePassword": string;
+        /**
+         * 1000文字以内で入力してください
+         */
+        "reasonTooLong": string;
+        /**
+         * CAPTCHAの読み込みに失敗しました。ネットワーク環境や広告ブロッカーをご確認のうえ再試行してください。
+         */
+        "captchaLoadFailed": string;
+        /**
+         * まだフォローしているユーザーがいないか、タイムラインに表示するノートがありません。
+         */
+        "homeTimelineEmptyHint": string;
+        /**
+         * ローカルタイムラインを見る
+         */
+        "viewLocalTimeline": string;
+        "_missing": {
+            /**
+             * 招待コードを入力してください
+             */
+            "invitationCode": string;
+            /**
+             * 利用可能なユーザー名を入力してください
+             */
+            "username": string;
+            /**
+             * 利用可能なメールアドレスを入力してください
+             */
+            "email": string;
+            /**
+             * パスワードを入力してください
+             */
+            "password": string;
+            /**
+             * 確認用パスワードが一致していません
+             */
+            "passwordRetype": string;
+            /**
+             * 参加理由を入力してください
+             */
+            "reason": string;
+            /**
+             * 参加理由は1000文字以内で入力してください
+             */
+            "reasonTooLong": string;
+            /**
+             * CAPTCHA認証を完了してください
+             */
+            "captcha": string;
+        };
+        "_errors": {
+            /**
+             * CAPTCHAの検証に失敗しました。もう一度お試しください。
+             */
+            "captchaFailed": string;
+            /**
+             * 招待コードが正しくありません。
+             */
+            "invitationCodeInvalid": string;
+            /**
+             * この招待コードはすでに使用されています。
+             */
+            "invitationCodeUsed": string;
+            /**
+             * この招待コードは有効期限が切れています。
+             */
+            "invitationCodeExpired": string;
+            /**
+             * この招待コードは現在仮登録で使用中です。メールを確認するか、30分後に再度お試しください。
+             */
+            "invitationCodeLocked": string;
+            /**
+             * このユーザー名は使用できません。別のユーザー名をお試しください。
+             */
+            "usernameUnavailable": string;
+            /**
+             * このメールアドレスは使用できません。
+             */
+            "emailUnavailable": string;
+            /**
+             * 確認メールの送信に失敗しました。時間をおいて再度お試しください。
+             */
+            "emailSendFailed": string;
+            /**
+             * 参加理由は1000文字以内で入力してください。
+             */
+            "reasonTooLong": string;
+            /**
+             * 確認リンクの有効期限（30分）が切れています。もう一度新規登録を行ってください。
+             */
+            "linkExpired": string;
+            /**
+             * 確認リンクが無効か、すでに使用されています。
+             */
+            "linkInvalid": string;
+        };
     };
     "_accountDelete": {
         /**

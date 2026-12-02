@@ -20,9 +20,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:message="message"
 			:openOnRemote="openOnRemote"
 			:initialUsername="initialUsername"
+			:showSignupLink="showSignupLink"
 
 			@usernameSubmitted="onUsernameSubmitted"
 			@passkeyClick="onPasskeyLogin"
+			@signupClick="emit('signupClick')"
 		/>
 
 		<XPassword
@@ -80,6 +82,7 @@ import { login } from '@/accounts.js';
 
 const emit = defineEmits<{
 	(ev: 'login', v: Misskey.entities.SigninFlowResponse & { finished: true }): void;
+	(ev: 'signupClick'): void;
 }>();
 
 const props = withDefaults(defineProps<{
@@ -87,11 +90,13 @@ const props = withDefaults(defineProps<{
 	message?: string,
 	openOnRemote?: OpenOnRemoteOptions,
 	initialUsername?: string;
+	showSignupLink?: boolean;
 }>(), {
 	autoSet: false,
 	message: '',
 	openOnRemote: undefined,
 	initialUsername: undefined,
+	showSignupLink: false,
 });
 
 const page = ref<'input' | 'password' | 'totp' | 'passkey'>('input');

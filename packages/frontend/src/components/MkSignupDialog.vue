@@ -21,12 +21,19 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:enterFromClass="$style.transition_x_enterFrom"
 			:leaveToClass="$style.transition_x_leaveTo"
 		>
-			<template v-if="!isAcceptedServerRule">
-				<XServerRules @done="isAcceptedServerRule = true" @cancel="onClose"/>
-			</template>
-			<template v-else>
-				<XSignup :autoSet="autoSet" @signup="onSignup" @signupEmailPending="onSignupEmailPending" @approvalPending="onApprovalPending"/>
-			</template>
+			<KeepAlive>
+				<XServerRules v-if="!isAcceptedServerRule" @done="isAcceptedServerRule = true" @cancel="onClose"/>
+				<XSignup
+					v-else
+					:autoSet="autoSet"
+					:initialInvitationCode="initialInvitationCode"
+					:showBackToRules="true"
+					@back="isAcceptedServerRule = false"
+					@signup="onSignup"
+					@signupEmailPending="onSignupEmailPending"
+					@approvalPending="onApprovalPending"
+				/>
+			</KeepAlive>
 		</Transition>
 	</div>
 </MkModalWindow>
@@ -42,8 +49,10 @@ import { i18n } from '@/i18n.js';
 
 const props = withDefaults(defineProps<{
 	autoSet?: boolean;
+	initialInvitationCode?: string;
 }>(), {
 	autoSet: false,
+	initialInvitationCode: '',
 });
 
 const emit = defineEmits<{
@@ -67,10 +76,12 @@ function onSignup(res: Misskey.entities.SignupResponse) {
 }
 
 function onSignupEmailPending() {
+	emit('cancelled');
 	dialog.value?.close();
 }
 
 function onApprovalPending() {
+	emit('cancelled');
 	dialog.value?.close();
 }
 </script>

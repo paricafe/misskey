@@ -6,7 +6,7 @@
 import 'vite/modulepreload-polyfill';
 import '@/style.scss';
 
-const subBootPaths = ['/share', '/auth', '/miauth', '/oauth', '/signup-complete', '/verify-email', '/install-extensions'];
+const subBootPaths = ['/share', '/auth', '/miauth', '/oauth', '/signup', '/signup-complete', '/verify-email', '/install-extensions'];
 const boot = subBootPaths.some(path => window.location.pathname === path || window.location.pathname.startsWith(path + '/'))
 	? import('@/boot/sub-boot.js').then(module => module.subBoot)
 	: import('@/boot/main-boot.js').then(module => module.mainBoot);

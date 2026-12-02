@@ -40,9 +40,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<p :class="$style.orMsg">{{ i18n.ts.or }}</p>
 		</div>
 		<div>
-			<MkButton type="submit" style="margin: auto auto;" large rounded primary gradate @click="emit('passkeyClick', $event)">
+			<MkButton type="button" style="margin: auto auto;" large rounded primary gradate @click="emit('passkeyClick', $event)">
 				<i class="ti ti-device-usb" style="font-size: medium;"></i>{{ i18n.ts.signinWithPasskey }}
 			</MkButton>
+		</div>
+
+		<div v-if="showSignupLink && !initialUsername" :class="$style.signupLinkRow">
+			<span>{{ i18n.ts._signup.noAccountYet }}</span>
+			<button type="button" class="_textButton" :class="$style.signupLinkButton" @click="emit('signupClick')">{{ i18n.ts.createAccount }}</button>
 		</div>
 	</div>
 </div>
@@ -66,15 +71,18 @@ const props = withDefaults(defineProps<{
 	message?: string,
 	openOnRemote?: OpenOnRemoteOptions,
 	initialUsername?: string;
+	showSignupLink?: boolean;
 }>(), {
 	message: '',
 	openOnRemote: undefined,
 	initialUsername: undefined,
+	showSignupLink: false,
 });
 
 const emit = defineEmits<{
 	(ev: 'usernameSubmitted', v: string): void;
 	(ev: 'passkeyClick', v: PointerEvent): void;
+	(ev: 'signupClick'): void;
 }>();
 
 const host = toUnicode(configHost);
@@ -195,5 +203,20 @@ async function specifyHostAndOpenRemote(options: OpenOnRemoteOptions): Promise<v
 	margin: 0;
 	left: 50%;
 	transform: translateX(-50%);
+}
+
+.signupLinkRow {
+	display: flex;
+	justify-content: center;
+	align-items: center;
+	gap: 6px;
+	font-size: 0.9em;
+	color: var(--MI_THEME-fg);
+	opacity: 0.85;
+}
+
+.signupLinkButton {
+	color: var(--MI_THEME-accent);
+	font-weight: bold;
 }
 </style>

@@ -11,6 +11,7 @@ import type { UserProfilesRepository, UsersRepository } from '@/models/_.js';
 import { ModerationLogService } from '@/core/ModerationLogService.js';
 import { DI } from '@/di-symbols.js';
 import { EmailService } from '@/core/EmailService.js';
+import type { Config } from '@/config.js';
 
 export const meta = {
 	tags: ['admin'],
@@ -47,6 +48,9 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 
 		private moderationLogService: ModerationLogService,
 		private emailService: EmailService,
+
+		@Inject(DI.config)
+		private config?: Config,
 	) {
 			super(meta, paramDef, async (ps, me) => {
 			const user = await this.usersRepository.findOneBy({ id: ps.userId });
@@ -76,9 +80,20 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			const profile = await this.userProfilesRepository.findOneBy({ userId: ps.userId });
 
 			if (profile?.email) {
-				void Promise.resolve(this.emailService.sendEmail(profile.email, 'Account Approved',
-					'Your Account has been approved have fun socializing!',
-					'Your Account has been approved have fun socializing!')).catch(() => {});
+				const loginUrl = this.config?.url;
+				const htmlBody = loginUrl
+					? `Your account has been approved. You can now sign in at <a href="${loginUrl}">${loginUrl}</a>.`
+					: 'Your account has been approved. You can now sign in and enjoy socializing.';
+				const textBody = loginUrl
+					? `Your account has been approved. You can now sign in at ${loginUrl}.`
+					: 'Your account has been approved. You can now sign in and enjoy socializing.';
+				void Promise.resolve(this.emailService.sendEmail(
+					profile.email,
+					'Account Approved',
+					htmlBody,
+					textBody,
+					{ showEmailSettingFooter: false },
+				)).catch(() => {});
 			}
 
 			void Promise.resolve(this.moderationLogService.log(me, 'approve', {

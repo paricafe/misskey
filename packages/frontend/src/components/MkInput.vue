@@ -13,7 +13,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			v-model="v"
 			v-adaptive-border
 			:class="$style.inputCore"
-			:type="type"
+			:type="effectiveType"
 			:disabled="disabled"
 			:required="required"
 			:readonly="readonly"
@@ -27,6 +27,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:list="id"
 			:min="min"
 			:max="max"
+			:maxlength="maxlength"
 			@focus="focused = true"
 			@blur="focused = false"
 			@keydown="onKeydown($event)"
@@ -35,7 +36,19 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<datalist v-if="datalist" :id="id">
 			<option v-for="data in datalist" :key="data" :value="data"></option>
 		</datalist>
-		<div ref="suffixEl" :class="$style.suffix"><slot name="suffix"></slot></div>
+		<div ref="suffixEl" :class="$style.suffix">
+			<button
+				v-if="type === 'password' && withPasswordToggle"
+				type="button"
+				class="_button"
+				:class="$style.passwordToggle"
+				:aria-label="passwordVisible ? i18n.ts._signup.hidePassword : i18n.ts._signup.showPassword"
+				@click="passwordVisible = !passwordVisible"
+			>
+				<i :class="passwordVisible ? 'ti ti-eye-off' : 'ti ti-eye'"></i>
+			</button>
+			<slot name="suffix"></slot>
+		</div>
 	</div>
 	<div :class="$style.caption"><slot name="caption"></slot></div>
 
@@ -79,6 +92,8 @@ const props = defineProps<{
 	datalist?: string[];
 	min?: number;
 	max?: number;
+	maxlength?: number;
+	withPasswordToggle?: boolean;
 	inline?: boolean;
 	debounce?: boolean | number;
 	throttle?: boolean | number;
@@ -99,6 +114,12 @@ const { modelValue } = toRefs(props);
 const v = ref<ModelValueType<T> | null>(modelValue.value);
 const id = genId();
 const focused = ref(false);
+const passwordVisible = ref(false);
+const effectiveType = computed(() =>
+	props.type === 'password' && props.withPasswordToggle && passwordVisible.value
+		? 'text'
+		: props.type,
+);
 const changed = ref(false);
 const invalid = ref(false);
 const filled = computed(() => v.value !== '' && v.value != null);
@@ -310,5 +331,15 @@ defineExpose({
 }
 .save {
 	margin: 8px 0 0 0;
+}
+
+.passwordToggle {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0 4px;
+	height: 100%;
+	pointer-events: auto;
+	color: color(from var(--MI_THEME-fg) srgb r g b / 0.7);
 }
 </style>

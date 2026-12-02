@@ -7,7 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <div class="_gaps">
 	<MkInfo>{{ i18n.ts._initialAccountSetting.theseSettingsCanEditLater }}</MkInfo>
 
-	<MkFolder>
+	<MkFolder :defaultOpen="true">
 		<template #label>{{ i18n.ts.makeFollowManuallyApprove }}</template>
 		<template #icon><i class="ti ti-lock"></i></template>
 		<template #suffix>{{ isLocked ? i18n.ts.on : i18n.ts.off }}</template>
@@ -15,7 +15,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<MkSwitch v-model="isLocked">{{ i18n.ts.makeFollowManuallyApprove }}<template #caption>{{ i18n.ts.lockedAccountInfo }}</template></MkSwitch>
 	</MkFolder>
 
-	<MkFolder>
+	<MkFolder :defaultOpen="true">
 		<template #label>{{ i18n.ts.hideOnlineStatus }}</template>
 		<template #icon><i class="ti ti-eye-off"></i></template>
 		<template #suffix>{{ hideOnlineStatus ? i18n.ts.on : i18n.ts.off }}</template>
@@ -23,7 +23,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<MkSwitch v-model="hideOnlineStatus">{{ i18n.ts.hideOnlineStatus }}<template #caption>{{ i18n.ts.hideOnlineStatusDescription }}</template></MkSwitch>
 	</MkFolder>
 
-	<MkFolder>
+	<MkFolder :defaultOpen="true">
 		<template #label>{{ i18n.ts.noCrawle }}</template>
 		<template #icon><i class="ti ti-world-x"></i></template>
 		<template #suffix>{{ noCrawle ? i18n.ts.on : i18n.ts.off }}</template>
@@ -31,7 +31,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<MkSwitch v-model="noCrawle">{{ i18n.ts.noCrawle }}<template #caption>{{ i18n.ts.noCrawleDescription }}</template></MkSwitch>
 	</MkFolder>
 
-	<MkFolder>
+	<MkFolder :defaultOpen="true">
 		<template #label>{{ i18n.ts.preventAiLearning }}</template>
 		<template #icon><i class="ti ti-photo-shield"></i></template>
 		<template #suffix>{{ preventAiLearning ? i18n.ts.on : i18n.ts.off }}</template>
@@ -50,18 +50,26 @@ import MkSwitch from '@/components/MkSwitch.vue';
 import MkInfo from '@/components/MkInfo.vue';
 import MkFolder from '@/components/MkFolder.vue';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { $i } from '@/i.js';
+import { updateCurrentAccount } from '@/accounts.js';
 
-const isLocked = ref(false);
-const hideOnlineStatus = ref(false);
-const noCrawle = ref(false);
-const preventAiLearning = ref(true);
+const isLocked = ref($i?.isLocked ?? false);
+const hideOnlineStatus = ref($i?.hideOnlineStatus ?? false);
+const noCrawle = ref($i?.noCrawle ?? false);
+const preventAiLearning = ref($i?.preventAiLearning ?? true);
 
-watch([isLocked, hideOnlineStatus, noCrawle, preventAiLearning], () => {
-	misskeyApi('i/update', {
+watch([isLocked, hideOnlineStatus, noCrawle, preventAiLearning], async () => {
+	const updated = await misskeyApi('i/update', {
 		isLocked: !!isLocked.value,
 		hideOnlineStatus: !!hideOnlineStatus.value,
 		noCrawle: !!noCrawle.value,
 		preventAiLearning: !!preventAiLearning.value,
+	});
+	updateCurrentAccount({
+		isLocked: updated.isLocked,
+		hideOnlineStatus: updated.hideOnlineStatus,
+		noCrawle: updated.noCrawle,
+		preventAiLearning: updated.preventAiLearning,
 	});
 });
 </script>

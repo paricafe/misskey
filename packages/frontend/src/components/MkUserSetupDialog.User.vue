@@ -18,7 +18,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<span v-else style="opacity: 0.7;">{{ i18n.ts.noAccountDescription }}</span>
 	</div>
 	<div :class="$style.footer">
-		<MkButton v-if="!isFollowing" primary gradate rounded full @click="follow"><i class="ti ti-plus"></i> {{ i18n.ts.follow }}</MkButton>
+		<MkButton v-if="!isFollowing && !isPendingFollowRequest" primary gradate rounded full :disabled="submitting" @click="follow"><i class="ti ti-plus"></i> {{ i18n.ts.follow }}</MkButton>
+		<div v-else-if="isPendingFollowRequest" style="opacity: 0.7; text-align: center;">{{ i18n.ts.followRequestPending }}</div>
 		<div v-else style="opacity: 0.7; text-align: center;">{{ i18n.ts.youFollowing }} <i class="ti ti-check"></i></div>
 	</div>
 </div>
@@ -30,18 +31,39 @@ import { ref } from 'vue';
 import MkButton from '@/components/MkButton.vue';
 import { i18n } from '@/i18n.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import * as os from '@/os.js';
 
 const props = defineProps<{
 	user: Misskey.entities.UserDetailed;
 }>();
 
-const isFollowing = ref(false);
+const isFollowing = ref(props.user.isFollowing ?? false);
+const isPendingFollowRequest = ref(props.user.hasPendingFollowRequestFromYou ?? false);
+const submitting = ref(false);
 
 async function follow() {
-	isFollowing.value = true;
-	misskeyApi('following/create', {
-		userId: props.user.id,
-	});
+	if (submitting.value || isFollowing.value || isPendingFollowRequest.value) return;
+	submitting.value = true;
+	const wasLocked = props.user.isLocked;
+	if (wasLocked) {
+		isPendingFollowRequest.value = true;
+	} else {
+		isFollowing.value = true;
+	}
+	try {
+		await misskeyApi('following/create', {
+			userId: props.user.id,
+		});
+	} catch {
+		isFollowing.value = false;
+		isPendingFollowRequest.value = false;
+		os.alert({
+			type: 'error',
+			text: i18n.ts.somethingHappened,
+		});
+	} finally {
+		submitting.value = false;
+	}
 }
 </script>
 

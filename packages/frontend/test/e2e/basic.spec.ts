@@ -58,7 +58,6 @@ test.describe('After setup instance', () => {
 		test.expect(await page.getByTestId('signup-rules-continue').isDisabled()).toBeTruthy();
 
 		await locateMkSwitch(page, 'signup-rules-notes-agree').click();
-		await page.getByTestId('modal-dialog-ok').click();
 		await page.getByTestId('signup-rules-continue').click();
 
 		test.expect(await page.getByTestId('signup-submit').isDisabled()).toBeTruthy();
@@ -69,7 +68,7 @@ test.describe('After setup instance', () => {
 		await locateMkInput(page, 'signup-password-retype').fill('alice1234');
 		test.expect(await page.getByTestId('signup-submit').isDisabled()).toBeTruthy();
 		await locateMkInput(page, 'signup-invitation-code').fill('test-invitation-code');
-		test.expect(await page.getByTestId('signup-submit').isDisabled()).toBeFalsy();
+		await test.expect(page.getByTestId('signup-submit')).toBeEnabled();
 
 		const signupResponse = waitApiResponse(page, '/api/signup');
 		await page.getByTestId('signup-submit').click();
@@ -85,7 +84,6 @@ test.describe('After setup instance', () => {
 		test.expect(await page.getByTestId('signup-rules-continue').isDisabled()).toBeTruthy();
 
 		await locateMkSwitch(page, 'signup-rules-notes-agree').click();
-		await page.getByTestId('modal-dialog-ok').click();
 		test.expect(await page.getByTestId('signup-rules-continue').isDisabled()).toBeFalsy();
 		await page.getByTestId('signup-rules-continue').click();
 
@@ -93,6 +91,28 @@ test.describe('After setup instance', () => {
 		await locateMkInput(page, 'signup-password').fill('alice1234');
 		await locateMkInput(page, 'signup-password-retype').fill('alice1234');
 		test.expect(await page.getByTestId('signup-submit').isDisabled()).toBeTruthy();
+	});
+
+	test('signup page pre-fills invitation code, enforces password retype, and switches from signin dialog', async ({ page }) => {
+		await page.goto(`${BASE_URL}/signup?code=test-invitation-code`);
+		await page.getByTestId('signup-rules-continue').waitFor({ state: 'visible', timeout: 30_000 });
+		await locateMkSwitch(page, 'signup-rules-notes-agree').click();
+		await page.getByTestId('signup-rules-continue').click();
+
+		await test.expect(locateMkInput(page, 'signup-invitation-code')).toHaveValue('test-invitation-code');
+		await locateMkInput(page, 'signup-username').fill('alice2');
+		await locateMkInput(page, 'signup-password').fill('alice1234');
+		await locateMkInput(page, 'signup-password-retype').fill('wrongpass');
+		await test.expect(page.getByTestId('signup-submit')).toBeDisabled();
+
+		await locateMkInput(page, 'signup-password-retype').fill('alice1234');
+		await test.expect(page.getByTestId('signup-submit')).toBeEnabled();
+
+		await visitHome(page);
+		await page.getByTestId('signin').click();
+		await page.getByTestId('signin-page-input').waitFor({ state: 'visible', timeout: 10_000 });
+		await page.getByTestId('signin-page-input').getByRole('button', { name: 'Create account' }).click();
+		await page.getByTestId('signup-rules-continue').waitFor({ state: 'visible', timeout: 10_000 });
 	});
 });
 
@@ -164,7 +184,9 @@ test.describe('After user signed in', () => {
 
 		await locateMkInput(page, 'user-setup-user-name').fill('ありす');
 		await locateMkTextarea(page, 'user-setup-user-description').fill('ほげ');
+		const updateProfileResponse = waitApiResponse(page, '/api/i/update');
 		await page.getByTestId('user-setup-continue').click();
+		await updateProfileResponse;
 
 		await page.getByTestId('user-setup-continue').click();
 
@@ -172,7 +194,17 @@ test.describe('After user signed in', () => {
 
 		await page.getByTestId('user-setup-continue').click();
 
-		await page.getByTestId('user-setup-continue').click();
+		const me = await page.evaluate(async () => {
+			const account = JSON.parse(localStorage.getItem('account') ?? 'null');
+			const res = await fetch('/api/i', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ i: account.token }),
+			});
+			return await res.json();
+		});
+		test.expect(me.name).toBe('ありす');
+		test.expect(me.description).toBe('ほげ');
 	});
 });
 

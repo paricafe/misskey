@@ -11,12 +11,21 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<i class="ti ti-user-check"></i>
 			</div>
 			<div class="_gaps_m" style="padding: 32px;">
-				<div>{{ i18n.tsx.clickToFinishEmailVerification({ ok: i18n.ts.gotIt }) }}</div>
-				<div>
-					<MkButton gradate large rounded type="submit" :disabled="submitting" data-testid="admin-ok" style="margin: 0 auto;">
-						{{ submitting ? i18n.ts.processing : i18n.ts.gotIt }}<MkEllipsis v-if="submitting"/>
-					</MkButton>
-				</div>
+				<template v-if="errorMessage">
+					<div :class="$style.errorText">{{ errorMessage }}</div>
+					<div class="_buttonsCenter">
+						<MkButton rounded primary gradate link to="/signup" linkBehavior="browser">{{ i18n.ts._signup.trySignupAgain }}</MkButton>
+						<MkButton rounded link to="/" linkBehavior="browser">{{ i18n.ts._signup.backToHome }}</MkButton>
+					</div>
+				</template>
+				<template v-else>
+					<div>{{ i18n.tsx.clickToFinishEmailVerification({ ok: i18n.ts._signup.completeRegistration }) }}</div>
+					<div>
+						<MkButton gradate large rounded type="submit" :disabled="submitting" data-testid="admin-ok" style="margin: 0 auto;">
+							{{ submitting ? i18n.ts.processing : i18n.ts._signup.completeRegistration }}<MkEllipsis v-if="submitting"/>
+						</MkButton>
+					</div>
+				</template>
 			</div>
 		</form>
 	</div>
@@ -30,8 +39,10 @@ import { i18n } from '@/i18n.js';
 import * as os from '@/os.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { login } from '@/accounts.js';
+import { resolveSignupErrorText } from '@/utility/signup-helpers.js';
 
 const submitting = ref(false);
+const errorMessage = ref<string | null>(null);
 
 const props = defineProps<{
 	code: string;
@@ -40,6 +51,7 @@ const props = defineProps<{
 function submit() {
 	if (submitting.value) return;
 	submitting.value = true;
+	errorMessage.value = null;
 
 	misskeyApi('signup-pending', {
 		code: props.code,
@@ -55,14 +67,13 @@ function submit() {
 			return;
 		}
 		return login(res.i, '/');
-	}).catch(() => {
+	}).catch((err) => {
 		submitting.value = false;
-
-		os.alert({
-			type: 'error',
-			title: i18n.ts.somethingHappened,
-			text: i18n.ts.emailVerificationFailedError,
-		});
+		errorMessage.value = resolveSignupErrorText(
+			err?.code,
+			i18n.ts._signup._errors,
+			i18n.ts.emailVerificationFailedError,
+		);
 	});
 }
 </script>
@@ -91,5 +102,10 @@ function submit() {
 	font-size: 26px;
 	background-color: var(--MI_THEME-accentedBg);
 	color: var(--MI_THEME-accent);
+}
+
+.errorText {
+	text-align: center;
+	color: var(--MI_THEME-error);
 }
 </style>

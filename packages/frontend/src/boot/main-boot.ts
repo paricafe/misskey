@@ -108,21 +108,36 @@ export async function mainBoot() {
 	}
 
 	if ($i) {
-		store.loaded.then(async () => {
-			if (store.s.accountSetupWizard !== -1) {
-				const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkUserSetupDialog.vue')), {}, {
+		function showPostSetupPopups() {
+			if (!$i) return;
+			for (const announcement of ($i.unreadAnnouncements ?? []).filter(x => x.display === 'dialog')) {
+				const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkAnnouncementDialog.vue')), {
+					announcement,
+				}, {
 					closed: () => dispose(),
 				});
 			}
-		});
 
-		for (const announcement of ($i.unreadAnnouncements ?? []).filter(x => x.display === 'dialog')) {
-			const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkAnnouncementDialog.vue')), {
-				announcement,
-			}, {
-				closed: () => dispose(),
-			});
+			const modifiedVersionMustProminentlyOfferInAgplV3Section13Read = miLocalStorage.getItem('modifiedVersionMustProminentlyOfferInAgplV3Section13Read');
+			if (modifiedVersionMustProminentlyOfferInAgplV3Section13Read !== 'true' && instance.repositoryUrl !== 'https://github.com/misskey-dev/misskey') {
+				const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkSourceCodeAvailablePopup.vue')), {}, {
+					closed: () => dispose(),
+				});
+			}
 		}
+
+		store.loaded.then(async () => {
+			if (store.s.accountSetupWizard !== -1) {
+				const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkUserSetupDialog.vue')), {}, {
+					closed: () => {
+						dispose();
+						showPostSetupPopups();
+					},
+				});
+			} else {
+				showPostSetupPopups();
+			}
+		});
 
 		function onAnnouncementCreated(ev: { announcement: Misskey.entities.Announcement }) {
 			const announcement = ev.announcement;
@@ -268,13 +283,6 @@ export async function mainBoot() {
 			window.setTimeout(() => {
 				claimAchievement('client60min');
 			}, 1000 * 60 * 60);
-		}
-
-		const modifiedVersionMustProminentlyOfferInAgplV3Section13Read = miLocalStorage.getItem('modifiedVersionMustProminentlyOfferInAgplV3Section13Read');
-		if (modifiedVersionMustProminentlyOfferInAgplV3Section13Read !== 'true' && instance.repositoryUrl !== 'https://github.com/misskey-dev/misskey') {
-			const { dispose } = popup(defineAsyncComponent(() => import('@/components/MkSourceCodeAvailablePopup.vue')), {}, {
-				closed: () => dispose(),
-			});
 		}
 
 		if (store.s.realtimeMode) {

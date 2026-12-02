@@ -10,11 +10,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 	<div class="_spacer" style="--MI_SPACER-min: 20px; --MI_SPACER-max: 32px;">
 		<form class="_gaps_m" autocomplete="new-password" @submit.prevent="onSubmit">
-			<MkInput v-if="instance.disableRegistration" v-model="invitationCode" type="text" :spellcheck="false" required data-testid="signup-invitation-code">
+			<MkInput v-if="instance.disableRegistration" v-model="invitationCode" type="text" :spellcheck="false" autocapitalize="none" required data-testid="signup-invitation-code">
 				<template #label>{{ i18n.ts.invitationCode }}</template>
 				<template #prefix><i class="ti ti-key"></i></template>
 			</MkInput>
-			<MkInput v-model="username" type="text" pattern="^[a-zA-Z0-9_]{1,20}$" :spellcheck="false" autocomplete="username" required data-testid="signup-username" @update:modelValue="onChangeUsername">
+			<MkInput v-model="username" type="text" pattern="^[a-zA-Z0-9_]{1,20}$" :spellcheck="false" autocapitalize="none" autocomplete="username" required data-testid="signup-username" @update:modelValue="onChangeUsername">
 				<template #label>{{ i18n.ts.username }} <div v-tooltip:dialog="i18n.ts.usernameInfo" class="_button _help"><i class="ti ti-help-circle"></i></div></template>
 				<template #prefix>@</template>
 				<template #suffix>@{{ host }}</template>
@@ -29,8 +29,24 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<span v-else-if="usernameState === 'max-range'" style="color: var(--MI_THEME-error)"><i class="ti ti-alert-triangle ti-fw"></i> {{ i18n.ts.tooLong }}</span>
 				</template>
 			</MkInput>
-			<MkInput v-if="instance.emailRequiredForSignup" v-model="email" :debounce="true" type="email" :spellcheck="false" required data-testid="signup-email" @change="onInputEmail" @update:modelValue="onChangeEmail">
-				<template #label>{{ i18n.ts.emailAddress }} <div v-tooltip:dialog="i18n.ts._signup.emailAddressInfo" class="_button _help"><i class="ti ti-help-circle"></i></div></template>
+			<MkInput
+				v-if="showEmailInput"
+				v-model="email"
+				:debounce="true"
+				type="email"
+				:spellcheck="false"
+				autocapitalize="none"
+				autocomplete="email"
+				:required="instance.emailRequiredForSignup"
+				data-testid="signup-email"
+				@change="onInputEmail"
+				@update:modelValue="onChangeEmail"
+			>
+				<template #label>
+					{{ i18n.ts.emailAddress }}
+					<span v-if="!instance.emailRequiredForSignup" :class="$style.optionalLabel">({{ i18n.ts.optional }})</span>
+					<div v-tooltip:dialog="instance.emailRequiredForSignup ? i18n.ts._signup.emailAddressInfo : i18n.ts._signup.emailAddressOptionalInfo" class="_button _help"><i class="ti ti-help-circle"></i></div>
+				</template>
 				<template #prefix><i class="ti ti-mail"></i></template>
 				<template #caption>
 					<span v-if="emailState === 'wait'" style="color:#999"><MkLoading :em="true"/> {{ i18n.ts.checking }}</span>
@@ -45,16 +61,17 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<span v-else-if="emailState === 'error'" style="color: var(--MI_THEME-error)"><i class="ti ti-alert-triangle ti-fw"></i> {{ i18n.ts.error }}</span>
 				</template>
 			</MkInput>
-			<MkInput v-model="password" type="password" autocomplete="new-password" required data-testid="signup-password" @update:modelValue="onChangePassword">
+			<MkInput v-model="password" type="password" autocomplete="new-password" :withPasswordToggle="true" required data-testid="signup-password" @update:modelValue="onChangePassword">
 				<template #label>{{ i18n.ts.password }}</template>
 				<template #prefix><i class="ti ti-lock"></i></template>
 				<template #caption>
-					<span v-if="passwordStrength == 'low'" style="color: var(--MI_THEME-error)"><i class="ti ti-alert-triangle ti-fw"></i> {{ i18n.ts.weakPassword }}</span>
+					<div v-if="passwordStrength == 'low'" style="color: var(--MI_THEME-error)"><i class="ti ti-alert-triangle ti-fw"></i> {{ i18n.ts.weakPassword }}</div>
+					<div v-if="passwordStrength == 'low'" :class="$style.passwordGuidance">{{ i18n.ts._signup.passwordGuidance }}</div>
 					<span v-if="passwordStrength == 'medium'" style="color: var(--MI_THEME-warn)"><i class="ti ti-check ti-fw"></i> {{ i18n.ts.normalPassword }}</span>
 					<span v-if="passwordStrength == 'high'" style="color: var(--MI_THEME-success)"><i class="ti ti-check ti-fw"></i> {{ i18n.ts.strongPassword }}</span>
 				</template>
 			</MkInput>
-			<MkInput v-model="retypedPassword" type="password" autocomplete="new-password" required data-testid="signup-password-retype" @update:modelValue="onChangePasswordRetype">
+			<MkInput v-model="retypedPassword" type="password" autocomplete="new-password" :withPasswordToggle="true" required data-testid="signup-password-retype">
 				<template #label>{{ i18n.ts.password }} ({{ i18n.ts.retype }})</template>
 				<template #prefix><i class="ti ti-lock"></i></template>
 				<template #caption>
@@ -62,28 +79,42 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<span v-if="passwordRetypeState == 'not-match'" style="color: var(--MI_THEME-error)"><i class="ti ti-alert-triangle ti-fw"></i> {{ i18n.ts.passwordNotMatched }}</span>
 				</template>
 			</MkInput>
-			<MkTextarea v-if="instance.approvalRequiredForSignup" v-model="reason" type="text" :spellcheck="false" required data-cy-signup-reason>
+			<MkTextarea v-if="instance.approvalRequiredForSignup" v-model="reason" type="text" :maxlength="1000" :spellcheck="false" required data-cy-signup-reason>
 				<template #label>{{ i18n.ts.registerReason }} <div v-tooltip:dialog="i18n.ts._signup.reasonInfo" class="_button _help"><i class="ti ti-help-circle"></i></div></template>
 				<template #prefix><i class="ti ti-chalkboard"></i></template>
+				<template #caption>
+					<span :style="reason.length > 1000 ? 'color: var(--MI_THEME-error)' : undefined">
+						{{ reason.length }} / 1000
+						<template v-if="reason.length > 1000"> · {{ i18n.ts._signup.reasonTooLong }}</template>
+					</span>
+				</template>
 			</MkTextarea>
 			<MkCaptcha v-if="instance.enableHcaptcha" ref="hcaptcha" v-model="hCaptchaResponse" :class="$style.captcha" provider="hcaptcha" :sitekey="instance.hcaptchaSiteKey"/>
 			<MkCaptcha v-if="instance.enableMcaptcha" ref="mcaptcha" v-model="mCaptchaResponse" :class="$style.captcha" provider="mcaptcha" :sitekey="instance.mcaptchaSiteKey" :instanceUrl="instance.mcaptchaInstanceUrl"/>
 			<MkCaptcha v-if="instance.enableRecaptcha" ref="recaptcha" v-model="reCaptchaResponse" :class="$style.captcha" provider="recaptcha" :sitekey="instance.recaptchaSiteKey"/>
 			<MkCaptcha v-if="instance.enableTurnstile" ref="turnstile" v-model="turnstileResponse" :class="$style.captcha" provider="turnstile" :sitekey="instance.turnstileSiteKey"/>
 			<MkCaptcha v-if="instance.enableTestcaptcha" ref="testcaptcha" v-model="testcaptchaResponse" :class="$style.captcha" provider="testcaptcha" :sitekey="null"/>
-			<MkButton type="submit" :disabled="shouldDisableSubmitting" large gradate rounded data-testid="signup-submit" style="margin: 0 auto;">
-				<template v-if="submitting">
-					<MkLoading :em="true" :colored="false"/>
-				</template>
-				<template v-else>{{ i18n.ts.start }}</template>
-			</MkButton>
+			<div v-if="shouldDisableSubmitting && !submitting && submitBlockReason" :class="$style.blockHint">
+				<i class="ti ti-info-circle ti-fw"></i> {{ submitBlockReason }}
+			</div>
+			<div class="_buttonsCenter">
+				<MkButton v-if="showBackToRules" type="button" inline rounded @click="emit('back')">
+					<i class="ti ti-arrow-left"></i> {{ i18n.ts._signup.backToRules }}
+				</MkButton>
+				<MkButton type="submit" :disabled="shouldDisableSubmitting" large gradate rounded data-testid="signup-submit">
+					<template v-if="submitting">
+						<MkLoading :em="true" :colored="false"/>
+					</template>
+					<template v-else>{{ i18n.ts.start }}</template>
+				</MkButton>
+			</div>
 		</form>
 	</div>
 </div>
 </template>
 
 <script lang="ts" setup>
-import { ref, computed } from 'vue';
+import { ref, computed, watch, onBeforeUnmount } from 'vue';
 import { toUnicode } from 'punycode.js';
 import * as Misskey from 'misskey-js';
 import * as config from '@@/js/config.js';
@@ -97,17 +128,27 @@ import { misskeyApi } from '@/utility/misskey-api.js';
 import { instance } from '@/instance.js';
 import { i18n } from '@/i18n.js';
 import { login } from '@/accounts.js';
+import {
+	getFirstSignupMissingReason,
+	getPasswordRetypeState,
+	resolveSignupErrorText,
+} from '@/utility/signup-helpers.js';
 
 const props = withDefaults(defineProps<{
 	autoSet?: boolean;
+	initialInvitationCode?: string;
+	showBackToRules?: boolean;
 }>(), {
 	autoSet: false,
+	initialInvitationCode: '',
+	showBackToRules: false,
 });
 
 const emit = defineEmits<{
 	(ev: 'signup', user: Misskey.entities.SignupResponse): void;
 	(ev: 'signupEmailPending'): void;
 	(ev: 'approvalPending'): void;
+	(ev: 'back'): void;
 }>();
 
 const host = toUnicode(config.host);
@@ -122,12 +163,16 @@ const username = ref<string>('');
 const password = ref<string>('');
 const retypedPassword = ref<string>('');
 const invitationCode = ref<string>('');
+watch(() => props.initialInvitationCode, (val) => {
+	if (val && invitationCode.value === '') {
+		invitationCode.value = val;
+	}
+}, { immediate: true });
 const reason = ref<string>('');
 const email = ref('');
 const usernameState = ref<null | 'wait' | 'ok' | 'unavailable' | 'error' | 'invalid-format' | 'min-range' | 'max-range'>(null);
 const emailState = ref<null | 'wait' | 'ok' | 'unavailable:used' | 'unavailable:format' | 'unavailable:disposable' | 'unavailable:banned' | 'unavailable:mx' | 'unavailable:smtp' | 'unavailable' | 'error'>(null);
 const passwordStrength = ref<'' | 'low' | 'medium' | 'high'>('');
-const passwordRetypeState = ref<null | 'match' | 'not-match'>(null);
 const submitting = ref<boolean>(false);
 const hCaptchaResponse = ref<string | null>(null);
 const mCaptchaResponse = ref<string | null>(null);
@@ -135,21 +180,45 @@ const reCaptchaResponse = ref<string | null>(null);
 const turnstileResponse = ref<string | null>(null);
 const testcaptchaResponse = ref<string | null>(null);
 let usernameAbortController: AbortController | null = null;
+let usernameDebounceTimer: number | null = null;
 let emailAbortController: AbortController | null = null;
 
-const shouldDisableSubmitting = computed((): boolean => {
-	return submitting.value ||
-		instance.enableHcaptcha && !hCaptchaResponse.value ||
-		instance.enableMcaptcha && !mCaptchaResponse.value ||
-		instance.enableRecaptcha && !reCaptchaResponse.value ||
-		instance.enableTurnstile && !turnstileResponse.value ||
-		instance.enableTestcaptcha && !testcaptchaResponse.value ||
-		instance.emailRequiredForSignup && emailState.value !== 'ok' ||
-		instance.approvalRequiredForSignup && reason.value.trim() === '' ||
-		instance.disableRegistration && invitationCode.value === '' ||
-		usernameState.value !== 'ok' ||
-		passwordRetypeState.value !== 'match';
+const showEmailInput = computed(() =>
+	instance.emailRequiredForSignup || (instance.approvalRequiredForSignup && instance.enableEmail),
+);
+
+const passwordRetypeState = computed(() => getPasswordRetypeState(password.value, retypedPassword.value));
+
+const missingReasonKey = computed(() => getFirstSignupMissingReason({
+	disableRegistration: instance.disableRegistration,
+	invitationCode: invitationCode.value,
+	usernameState: usernameState.value,
+	showEmailInput: showEmailInput.value,
+	emailRequiredForSignup: instance.emailRequiredForSignup,
+	email: email.value,
+	emailState: emailState.value,
+	password: password.value,
+	retypedPassword: retypedPassword.value,
+	approvalRequiredForSignup: instance.approvalRequiredForSignup,
+	reason: reason.value,
+	enableHcaptcha: instance.enableHcaptcha,
+	hCaptchaResponse: hCaptchaResponse.value,
+	enableMcaptcha: instance.enableMcaptcha,
+	mCaptchaResponse: mCaptchaResponse.value,
+	enableRecaptcha: instance.enableRecaptcha,
+	reCaptchaResponse: reCaptchaResponse.value,
+	enableTurnstile: instance.enableTurnstile,
+	turnstileResponse: turnstileResponse.value,
+	enableTestcaptcha: instance.enableTestcaptcha,
+	testcaptchaResponse: testcaptchaResponse.value,
+}));
+
+const submitBlockReason = computed<string | null>(() => {
+	const key = missingReasonKey.value;
+	return key ? i18n.ts._signup._missing[key] : null;
 });
+
+const shouldDisableSubmitting = computed((): boolean => submitting.value || missingReasonKey.value !== null);
 
 function getPasswordStrength(source: string): number {
 	let strength = 0;
@@ -173,7 +242,10 @@ function getPasswordStrength(source: string): number {
 }
 
 function onChangeUsername(): void {
-	// 前の値の問い合わせの結果で状態を上書きしないよう中断する
+	if (usernameDebounceTimer != null) {
+		window.clearTimeout(usernameDebounceTimer);
+		usernameDebounceTimer = null;
+	}
 	usernameAbortController?.abort();
 	usernameAbortController = null;
 
@@ -182,53 +254,51 @@ function onChangeUsername(): void {
 		return;
 	}
 
-	{
-		const err =
-			!username.value.match(/^[a-zA-Z0-9_]+$/) ? 'invalid-format' :
-			username.value.length < 1 ? 'min-range' :
-			username.value.length > 20 ? 'max-range' :
-			null;
+	const err =
+		!username.value.match(/^[a-zA-Z0-9_]+$/) ? 'invalid-format' :
+		username.value.length < 1 ? 'min-range' :
+		username.value.length > 20 ? 'max-range' :
+		null;
 
-		if (err) {
-			usernameState.value = err;
-			return;
-		}
+	if (err) {
+		usernameState.value = err;
+		return;
 	}
 
 	usernameState.value = 'wait';
-	const abortController = new AbortController();
-	usernameAbortController = abortController;
+	const pendingUsername = username.value;
+	usernameDebounceTimer = window.setTimeout(() => {
+		usernameDebounceTimer = null;
+		const abortController = new AbortController();
+		usernameAbortController = abortController;
 
-	misskeyApi('username/available', {
-		username: username.value,
-	}, undefined, abortController.signal).then(result => {
-		if (abortController.signal.aborted) return;
-		usernameState.value = result.available ? 'ok' : 'unavailable';
-	}).catch((err) => {
-		if (abortController.signal.aborted) return;
-		if (err.name !== 'AbortError') {
-			usernameState.value = 'error';
-		}
-	});
+		misskeyApi('username/available', {
+			username: pendingUsername,
+		}, undefined, abortController.signal).then(result => {
+			if (abortController.signal.aborted) return;
+			usernameState.value = result.available ? 'ok' : 'unavailable';
+		}).catch((apiErr) => {
+			if (abortController.signal.aborted) return;
+			if (apiErr.name !== 'AbortError') {
+				usernameState.value = 'error';
+			}
+		});
+	}, 250);
 }
 
-// 入力欄は debounce されていて email が更新されるのは遅延後なので、
-// それまでの間に前のアドレスの確認結果で送信できてしまわないよう、打鍵の時点で状態をクリアする
 function onInputEmail(ev: Event): void {
-	// type="email" は前後の空白を取り除くので、打鍵しても値が変わらないことがある。
-	// その場合は update:modelValue が来ないので、状態を維持するか、クリア済みならここで確認し直す
-	if ((ev.target as HTMLInputElement).value === email.value) {
-		if (emailState.value === null) onChangeEmail();
+	const rawValue = (ev.target as HTMLInputElement).value;
+	if (rawValue === email.value) {
+		if (emailState.value === null && rawValue !== '') onChangeEmail();
 		return;
 	}
 
 	emailAbortController?.abort();
 	emailAbortController = null;
-	emailState.value = null;
+	emailState.value = rawValue.trim() === '' ? null : 'wait';
 }
 
 function onChangeEmail(): void {
-	// 前の値の問い合わせの結果で状態を上書きしないよう中断する
 	emailAbortController?.abort();
 	emailAbortController = null;
 
@@ -271,25 +341,20 @@ function onChangePassword(): void {
 	passwordStrength.value = strength > 0.7 ? 'high' : strength > 0.3 ? 'medium' : 'low';
 }
 
-function onChangePasswordRetype(): void {
-	if (retypedPassword.value === '') {
-		passwordRetypeState.value = null;
-		return;
-	}
-
-	passwordRetypeState.value = password.value === retypedPassword.value ? 'match' : 'not-match';
-}
-
 async function onSubmit(): Promise<void> {
 	if (submitting.value) return;
-	if (instance.emailRequiredForSignup && emailState.value !== 'ok') return;
+	if (shouldDisableSubmitting.value) return;
+	if (password.value === '' || password.value !== retypedPassword.value) return;
 	submitting.value = true;
+
+	const trimmedInvitationCode = invitationCode.value.trim();
+	const trimmedEmail = email.value.trim();
 
 	const signupPayload: Misskey.entities.SignupRequest = {
 		username: username.value,
 		password: password.value,
-		...(email.value.trim() !== '' ? { emailAddress: email.value.trim() } : {}),
-		invitationCode: invitationCode.value,
+		...(trimmedEmail !== '' ? { emailAddress: trimmedEmail } : {}),
+		invitationCode: trimmedInvitationCode,
 		reason: reason.value,
 		'hcaptcha-response': hCaptchaResponse.value,
 		'm-captcha-response': mCaptchaResponse.value,
@@ -318,7 +383,7 @@ async function onSubmit(): Promise<void> {
 			os.alert({
 				type: 'success',
 				title: i18n.ts._signup.almostThere,
-				text: i18n.tsx._signup.emailSent({ email: email.value }),
+				text: i18n.tsx._signup.emailSent({ email: trimmedEmail }),
 			});
 			emit('signupEmailPending');
 		} else {
@@ -332,13 +397,14 @@ async function onSubmit(): Promise<void> {
 			}
 		}
 	} else {
-		onSignupApiError();
+		const errBody = res ? await res.json().catch(() => null) : null;
+		onSignupApiError(errBody?.error?.code);
 	}
 
 	submitting.value = false;
 }
 
-function onSignupApiError() {
+function onSignupApiError(errorCode?: string) {
 	submitting.value = false;
 	hcaptcha.value?.reset?.();
 	mcaptcha.value?.reset?.();
@@ -348,9 +414,18 @@ function onSignupApiError() {
 
 	os.alert({
 		type: 'error',
-		text: i18n.ts.somethingHappened,
+		text: resolveSignupErrorText(errorCode, i18n.ts._signup._errors, i18n.ts.somethingHappened),
 	});
 }
+
+onBeforeUnmount(() => {
+	if (usernameDebounceTimer != null) {
+		window.clearTimeout(usernameDebounceTimer);
+		usernameDebounceTimer = null;
+	}
+	usernameAbortController?.abort();
+	emailAbortController?.abort();
+});
 </script>
 
 <style lang="scss" module>
@@ -360,6 +435,25 @@ function onSignupApiError() {
 	font-size: 26px;
 	background-color: var(--MI_THEME-accentedBg);
 	color: var(--MI_THEME-accent);
+}
+
+.optionalLabel {
+	margin-left: 4px;
+	opacity: 0.7;
+	font-size: 0.9em;
+}
+
+.passwordGuidance {
+	margin-top: 4px;
+	font-size: 0.9em;
+	opacity: 0.85;
+}
+
+.blockHint {
+	text-align: center;
+	font-size: 0.85em;
+	color: var(--MI_THEME-fg);
+	opacity: 0.75;
 }
 
 .captcha {

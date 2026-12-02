@@ -19,6 +19,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:pattern="pattern"
 			:autocomplete="autocomplete"
 			:spellcheck="spellcheck"
+			:maxlength="maxlength"
 			@focus="focused = true"
 			@blur="focused = false"
 			@keydown="onKeydown($event)"
@@ -55,6 +56,7 @@ const props = defineProps<{
 	mfmAutocomplete?: boolean | SuggestionType[],
 	mfmPreview?: boolean;
 	spellcheck?: boolean;
+	maxlength?: number;
 	debounce?: boolean;
 	manualSave?: boolean;
 	code?: boolean;

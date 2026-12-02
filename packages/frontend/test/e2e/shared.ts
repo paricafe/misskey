@@ -90,7 +90,6 @@ export async function signIn(page: Page, baseUrl: string, username: string, pass
 export async function acceptSignupRules(page: Page): Promise<void> {
 	await page.getByTestId('signup-rules-continue').waitFor({ state: 'visible' });
 	await locateMkSwitch(page, 'signup-rules-notes-agree').click();
-	await page.getByTestId('modal-dialog-ok').click();
 	await page.getByTestId('signup-rules-continue').click();
 }
 

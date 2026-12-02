@@ -39,7 +39,13 @@ export class EmailService {
 	}
 
 	@bindThis
-	public async sendEmail(to: string, subject: string, html: string, text: string) {
+	public async sendEmail(
+		to: string,
+		subject: string,
+		html: string,
+		text: string,
+		opts?: { showEmailSettingFooter?: boolean },
+	) {
 		if (!this.meta.enableEmail) return;
 
 		const iconUrl = `${this.config.url}/static-assets/mi-white.png`;
@@ -132,9 +138,9 @@ export class EmailService {
 				<h1>${ escapeHtml(subject) }</h1>
 				<div>${ sanitizedHtml }</div>
 			</article>
-			<footer>
+			${ opts?.showEmailSettingFooter !== false ? `<footer>
 				<a href="${ escapeHtml(emailSettingUrl) }">${ 'Email setting' }</a>
-			</footer>
+			</footer>` : '' }
 		</main>
 		<nav>
 			<a href="${ escapeHtml(this.config.url) }">${ escapeHtml(this.config.host) }</a>

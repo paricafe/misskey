@@ -5,8 +5,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <div>
-	<span v-if="!available">Loading<MkEllipsis/></span>
-	<div v-if="props.provider == 'mcaptcha'">
+	<div v-if="loadError" :class="$style.errorBox">
+		<div :class="$style.errorText">{{ i18n.ts._signup.captchaLoadFailed }}</div>
+		<MkButton type="button" inline rounded @click="retryLoad"><i class="ti ti-refresh"></i> {{ i18n.ts.retry }}</MkButton>
+	</div>
+	<span v-else-if="!available">{{ i18n.ts.loading }}<MkEllipsis/></span>
+	<div v-if="!loadError && props.provider == 'mcaptcha'">
 		<iframe
 			v-if="mCaptchaIframeUrl != null"
 			ref="mCaptchaIframe"
@@ -14,7 +18,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			style="border: none; max-width: 320px; width: 100%; height: 100%; max-height: 80px;"
 		></iframe>
 	</div>
-	<div v-if="props.provider == 'testcaptcha'" style="background: #eee; border: solid 1px #888; padding: 8px; color: #000; max-width: 320px; display: flex; gap: 10px; align-items: center; box-shadow: 2px 2px 6px #0004; border-radius: 4px;">
+	<div v-else-if="!loadError && props.provider == 'testcaptcha'" style="background: #eee; border: solid 1px #888; padding: 8px; color: #000; max-width: 320px; display: flex; gap: 10px; align-items: center; box-shadow: 2px 2px 6px #0004; border-radius: 4px;">
 		<img src="/client-assets/testcaptcha.png" style="width: 60px; height: 60px; "/>
 		<div v-if="testcaptchaPassed">
 			<div style="color: green;">Test captcha passed!</div>
@@ -25,7 +29,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<button type="button" data-testid="testcaptcha-submit" @click="testcaptchaSubmit">Submit</button>
 		</div>
 	</div>
-	<div v-else ref="captchaEl"></div>
+	<div v-else-if="!loadError" ref="captchaEl"></div>
 </div>
 </template>
 
@@ -33,6 +37,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { ref, useTemplateRef, computed, onMounted, onBeforeUnmount, watch, onUnmounted, nextTick } from 'vue';
 import type Reciever_typeReferenceOnly from '@mcaptcha/core-glue';
 import { store } from '@/store.js';
+import { i18n } from '@/i18n.js';
+import MkButton from '@/components/MkButton.vue';
 
 export type Captcha = {
 	render(container: string | Node, options: {
@@ -68,6 +74,81 @@ const emit = defineEmits<{
 }>();
 
 const available = ref(false);
+const loadError = ref(false);
+let loadTimer: number | null = null;
+let renderTimer: number | null = null;
+let activeScriptEl: HTMLScriptElement | null = null;
+
+function clearTimers() {
+	if (loadTimer != null) {
+		window.clearTimeout(loadTimer);
+		loadTimer = null;
+	}
+	if (renderTimer != null) {
+		window.clearTimeout(renderTimer);
+		renderTimer = null;
+	}
+}
+
+function onScriptLoad() {
+	clearTimers();
+	loadError.value = false;
+	available.value = true;
+}
+
+function onScriptError() {
+	clearTimers();
+	available.value = false;
+	loadError.value = true;
+}
+
+function detachScriptListeners() {
+	if (activeScriptEl) {
+		activeScriptEl.removeEventListener('load', onScriptLoad);
+		activeScriptEl.removeEventListener('error', onScriptError);
+		activeScriptEl = null;
+	}
+}
+
+function ensureScriptLoaded() {
+	if ((window as any)[variable.value] || props.provider === 'mcaptcha' || props.provider === 'testcaptcha') {
+		loadError.value = false;
+		available.value = true;
+		return;
+	}
+	if (src.value === null) return;
+
+	loadError.value = false;
+	available.value = false;
+	detachScriptListeners();
+	clearTimers();
+
+	let script = window.document.getElementById(scriptId.value) as HTMLScriptElement | null;
+	if (!script) {
+		script = Object.assign(window.document.createElement('script'), {
+			async: true,
+			id: scriptId.value,
+			src: src.value,
+		});
+		window.document.head.appendChild(script);
+	}
+	activeScriptEl = script;
+	script.addEventListener('load', onScriptLoad);
+	script.addEventListener('error', onScriptError);
+	loadTimer = window.setTimeout(() => {
+		if (!available.value) {
+			loadError.value = true;
+		}
+	}, 15000);
+}
+
+function retryLoad() {
+	const existing = window.document.getElementById(scriptId.value);
+	if (existing) {
+		existing.remove();
+	}
+	ensureScriptLoaded();
+}
 
 const captchaEl = useTemplateRef('captchaEl');
 const captchaWidgetId = ref<string | undefined>(undefined);
@@ -97,8 +178,6 @@ const variable = computed(() => {
 	}
 });
 
-const loaded = !!(window as any)[variable.value];
-
 const src = computed(() => {
 	switch (props.provider) {
 		case 'hcaptcha': return 'https://js.hcaptcha.com/1/api.js?render=explicit&recaptchacompat=off';
@@ -121,18 +200,11 @@ watch(() => [props.instanceUrl, props.sitekey, props.secretKey], async () => {
 	}
 });
 
-if (loaded || props.provider === 'mcaptcha' || props.provider === 'testcaptcha') {
-	available.value = true;
-} else if (src.value !== null) {
-	(window.document.getElementById(scriptId.value) ?? window.document.head.appendChild(Object.assign(window.document.createElement('script'), {
-		async: true,
-		id: scriptId.value,
-		src: src.value,
-	})))
-		.addEventListener('load', () => available.value = true);
-}
+ensureScriptLoaded();
 
 function reset() {
+	callback(undefined);
+
 	if (captcha.value.reset && captchaWidgetId.value !== undefined) {
 		try {
 			captcha.value.reset(captchaWidgetId.value);
@@ -147,6 +219,13 @@ function reset() {
 	if (mCaptchaReciever != null) {
 		mCaptchaReciever.destroy();
 		mCaptchaReciever = null;
+	}
+
+	if (props.provider === 'mcaptcha') {
+		mCaptchaRemoveState.value = true;
+		nextTick(() => {
+			requestRender();
+		});
 	}
 }
 
@@ -189,8 +268,8 @@ async function requestRender() {
 		});
 		mCaptchaReciever.listen();
 		mCaptchaRemoveState.value = false;
-	} else {
-		window.setTimeout(requestRender, 50);
+	} else if (!loadError.value) {
+		renderTimer = window.setTimeout(requestRender, 50);
 	}
 }
 
@@ -222,11 +301,13 @@ function testcaptchaSubmit() {
 }
 
 onMounted(() => {
+	window.addEventListener('message', onReceivedMessage);
 	if (available.value) {
-		window.addEventListener('message', onReceivedMessage);
 		requestRender();
 	} else {
-		watch(available, requestRender);
+		watch(available, (isAvailable) => {
+			if (isAvailable) requestRender();
+		});
 	}
 });
 
@@ -235,6 +316,8 @@ onUnmounted(() => {
 });
 
 onBeforeUnmount(() => {
+	clearTimers();
+	detachScriptListeners();
 	clearWidget();
 });
 
@@ -243,3 +326,21 @@ defineExpose({
 });
 
 </script>
+
+<style lang="scss" module>
+.errorBox {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	align-items: flex-start;
+	padding: 12px;
+	border-radius: var(--MI-radius);
+	background: var(--MI_THEME-infoWarnBg);
+	color: var(--MI_THEME-infoWarnFg);
+	font-size: 0.9em;
+}
+
+.errorText {
+	line-height: 1.4;
+}
+</style>

@@ -16,7 +16,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<button :class="$style.closeButton" class="_button" @click="onClose"><i class="ti ti-x"></i></button>
 		</div>
 		<div :class="$style.content">
-			<MkSignin :autoSet="autoSet" :message="message" :openOnRemote="openOnRemote" :initialUsername="initialUsername" @login="onLogin"/>
+			<MkSignin :autoSet="autoSet" :message="message" :openOnRemote="openOnRemote" :initialUsername="initialUsername" :showSignupLink="autoSet" @login="onLogin" @signupClick="onSignupClick"/>
 		</div>
 	</div>
 </MkModal>
@@ -29,8 +29,9 @@ import type { OpenOnRemoteOptions } from '@/utility/please-login.js';
 import MkSignin from '@/components/MkSignin.vue';
 import MkModal from '@/components/MkModal.vue';
 import { i18n } from '@/i18n.js';
+import * as os from '@/os.js';
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
 	autoSet?: boolean;
 	message?: string,
 	openOnRemote?: OpenOnRemoteOptions,
@@ -59,6 +60,16 @@ function onLogin(res: Misskey.entities.SigninFlowResponse & { finished: true }) 
 	emit('done', res);
 	if (modal.value) modal.value.close();
 }
+
+async function onSignupClick() {
+	emit('cancelled');
+	modal.value?.close();
+	const { dispose } = await os.popupAsyncWithDialog(import('@/components/MkSignupDialog.vue').then((x) => x.default), {
+		autoSet: props.autoSet,
+	}, {
+		closed: () => dispose(),
+	});
+}
 </script>
 
 <style lang="scss" module>
@@ -69,7 +80,7 @@ function onLogin(res: Misskey.entities.SigninFlowResponse & { finished: true }) 
 	width: 100%;
 	max-width: 400px;
 	height: 100%;
-	max-height: 450px;
+	max-height: 520px;
 	box-sizing: border-box;
 	background: var(--MI_THEME-panel);
 	border-radius: var(--MI-radius);

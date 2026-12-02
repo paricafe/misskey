@@ -205,6 +205,10 @@ export const ROUTE_DEF = [{
 	path: '/reset-password/:token?',
 	component: page(() => import('@/pages/reset-password.vue')),
 }, {
+	path: '/signup',
+	name: 'signup',
+	component: page(() => import('@/pages/signup.vue')),
+}, {
 	path: '/signup-complete/:code',
 	component: page(() => import('@/pages/signup-complete.vue')),
 }, {

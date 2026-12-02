@@ -21,7 +21,17 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:withSensitive="withSensitive"
 			:onlyFiles="onlyFiles"
 			:sound="true"
-		/>
+		>
+			<template v-if="$i && src === 'home'" #empty>
+				<div :class="$style.emptyHome">
+					<MkResult type="empty" :text="i18n.ts._signup.homeTimelineEmptyHint"/>
+					<div class="_buttonsCenter">
+						<MkButton v-if="isAvailableBasicTimeline('local')" rounded primary gradate @click="src = 'local'">{{ i18n.ts._signup.viewLocalTimeline }}</MkButton>
+						<MkButton rounded link to="/explore">{{ i18n.ts.explore }}</MkButton>
+					</div>
+				</div>
+			</template>
+		</MkStreamingNotesTimeline>
 	</div>
 </PageWithHeader>
 </template>
@@ -34,6 +44,7 @@ import type { BasicTimelineType } from '@/timelines.js';
 import type { PageHeaderItem } from '@/types/page-header.js';
 import MkStreamingNotesTimeline from '@/components/MkStreamingNotesTimeline.vue';
 import MkPostForm from '@/components/MkPostForm.vue';
+import MkButton from '@/components/MkButton.vue';
 import * as os from '@/os.js';
 import { store } from '@/store.js';
 import { i18n } from '@/i18n.js';
@@ -331,5 +342,9 @@ definePage(() => ({
 	background: var(--MI_THEME-bg);
 	border-radius: var(--MI-radius);
 	overflow: clip;
+}
+
+.emptyHome {
+	padding: 0 16px 24px 16px;
 }
 </style>
