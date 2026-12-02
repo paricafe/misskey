@@ -50,7 +50,13 @@ function toolsMenuItems(): MenuItem[] {
 	return items;
 }
 
-export function openInstanceMenu(ev: PointerEvent) {
+function resolveMenuAnchor(source: PointerEvent | HTMLElement | null): HTMLElement | EventTarget | null {
+	if (source == null) return null;
+	if (source instanceof HTMLElement) return source;
+	return source.currentTarget ?? source.target;
+}
+
+export function openInstanceMenu(ev: PointerEvent | HTMLElement | null) {
 	const menuItems: MenuItem[] = [];
 
 	menuItems.push({
@@ -170,13 +176,13 @@ export function openInstanceMenu(ev: PointerEvent) {
 		to: '/about-misskey',
 	});
 
-	os.popupMenu(menuItems, ev.currentTarget ?? ev.target, {
+	os.popupMenu(menuItems, resolveMenuAnchor(ev), {
 		align: 'left',
 	});
 }
 
-export function openToolsMenu(ev: PointerEvent) {
-	os.popupMenu(toolsMenuItems(), ev.currentTarget ?? ev.target, {
+export function openToolsMenu(ev: PointerEvent | HTMLElement | null) {
+	os.popupMenu(toolsMenuItems(), resolveMenuAnchor(ev), {
 		align: 'left',
 	});
 }

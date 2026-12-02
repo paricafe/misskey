@@ -1,0 +1,202 @@
+<!--
+SPDX-FileCopyrightText: syuilo and misskey-project
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
+<template>
+<div :class="$style.root">
+	<div ref="reactHostEl" :class="$style.host"></div>
+
+	<Teleport v-if="slots.banners && slots.banners.isConnected" :to="slots.banners">
+		<XReloadSuggestion v-if="shouldSuggestReload"/>
+		<XPreferenceRestore v-if="shouldSuggestRestoreBackup"/>
+		<XThemePreviewing v-if="isThemePreviewMode"/>
+		<XAnnouncements v-if="$i"/>
+		<XStatusBars :class="$style.statusbars"/>
+	</Teleport>
+
+	<Teleport v-if="slots.page && slots.page.isConnected" :to="slots.page">
+		<div :class="$style.pageHost" @contextmenu.stop="onContextmenu">
+			<StackingRouterView v-if="prefer.s['experimental.stackingRouterView']" :class="$style.content"/>
+			<RouterView v-else :class="$style.content"/>
+		</div>
+	</Teleport>
+
+	<Teleport v-if="slots.widgets && slots.widgets.isConnected" :to="slots.widgets">
+		<XWidgets/>
+	</Teleport>
+
+	<XCommon v-model:drawerMenuShowing="drawerMenuShowing" v-model:widgetsShowing="widgetsShowing"/>
+</div>
+</template>
+
+<script lang="ts" setup>
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, provide, ref, shallowRef, useTemplateRef } from 'vue';
+import { createRoot } from 'react-dom/client';
+import { instanceName } from '@@/js/config.js';
+import { isLink } from '@@/js/is-link.js';
+import XCommon from './_common_/common.vue';
+import type { Root } from 'react-dom/client';
+import type { PageMetadata } from '@/page.js';
+import type { PakkiSlotTargets } from '@/ui/pakki/types.js';
+import XPreferenceRestore from '@/ui/_common_/PreferenceRestore.vue';
+import XReloadSuggestion from '@/ui/_common_/ReloadSuggestion.vue';
+import XThemePreviewing from '@/ui/_common_/ThemePreviewing.vue';
+import { isPreviewMode as isThemePreviewMode } from '@/theme.js';
+import * as os from '@/os.js';
+import { i18n } from '@/i18n.js';
+import { $i } from '@/i.js';
+import { provideMetadataReceiver, provideReactiveMetadata } from '@/page.js';
+import { miLocalStorage } from '@/local-storage.js';
+import { mainRouter } from '@/router.js';
+import { prefer } from '@/preferences.js';
+import { shouldSuggestRestoreBackup } from '@/preferences/utility.js';
+import { DI } from '@/di.js';
+import { shouldSuggestReload } from '@/utility/reload-suggest.js';
+import { h } from '@/ui/pakki/h.js';
+import { PakkiApp } from '@/ui/pakki/PakkiApp.js';
+import { createPakkiBridge } from '@/ui/pakki/bridge.js';
+import '@/ui/pakki/pakki-theme.scss';
+
+const XWidgets = defineAsyncComponent(() => import('./_common_/widgets.vue'));
+const XStatusBars = defineAsyncComponent(() => import('@/ui/_common_/statusbars.vue'));
+const XAnnouncements = defineAsyncComponent(() => import('@/ui/_common_/announcements.vue'));
+
+const isRoot = computed(() => mainRouter.currentRoute.value.name === 'index');
+const pageMetadata = ref<null | PageMetadata>(null);
+const drawerMenuShowing = ref(false);
+const widgetsShowing = ref(false);
+const reactHostEl = useTemplateRef('reactHostEl');
+
+const slots = shallowRef<PakkiSlotTargets>({
+	page: null,
+	banners: null,
+	widgets: null,
+});
+
+provide(DI.router, mainRouter);
+provideMetadataReceiver((metadataGetter) => {
+	const info = metadataGetter();
+	pageMetadata.value = info;
+	if (isRoot.value && info.title === instanceName) {
+		window.document.title = info.title;
+	} else {
+		window.document.title = `${info.title} | ${instanceName}`;
+	}
+});
+provideReactiveMetadata(pageMetadata);
+
+if (window.innerWidth > 1024) {
+	const tempUI = miLocalStorage.getItem('ui_temp');
+	if (tempUI) {
+		miLocalStorage.setItem('ui', tempUI);
+		miLocalStorage.removeItem('ui_temp');
+		window.location.reload();
+	}
+}
+
+const bridge = createPakkiBridge({
+	pageMetadata,
+	onOpenWidgetsDrawer: () => {
+		widgetsShowing.value = true;
+	},
+});
+
+const handleRouteChange = () => {
+	drawerMenuShowing.value = false;
+};
+mainRouter.on('change', handleRouteChange);
+
+let reactRoot: Root | null = null;
+let stopDomSync: (() => void) | null = null;
+
+function handleSlotsReady(nextSlots: PakkiSlotTargets) {
+	slots.value = nextSlots;
+}
+
+onMounted(() => {
+	const htmlEl = window.document.documentElement;
+	const bodyEl = window.document.body;
+	htmlEl.dataset.ui = 'pakki';
+	bodyEl.dataset.ui = 'pakki';
+
+	const syncBodyDom = () => {
+		const snapshot = bridge.getSnapshot();
+		bodyEl.dataset.pakkiThemePreview = snapshot.themePreviewMode ? 'true' : 'false';
+		bodyEl.dataset.pakkiAnimate = snapshot.animation ? 'true' : 'false';
+		bodyEl.dataset.pakkiTimelineManaged = snapshot.isTimelineRoute ? 'true' : 'false';
+		bodyEl.style.setProperty(
+			'--MI-minBottomSpacing',
+			snapshot.viewport === 'mobile' ? 'var(--MI-minBottomSpacingMobile)' : '0px',
+		);
+	};
+	syncBodyDom();
+	stopDomSync = bridge.subscribe(syncBodyDom);
+
+	if (reactHostEl.value) {
+		reactRoot = createRoot(reactHostEl.value);
+		reactRoot.render(h(PakkiApp, {
+			bridge,
+			onSlotsReady: handleSlotsReady,
+		}));
+	}
+});
+
+onBeforeUnmount(() => {
+	mainRouter.off('change', handleRouteChange);
+	slots.value = { page: null, banners: null, widgets: null };
+	stopDomSync?.();
+	stopDomSync = null;
+	reactRoot?.unmount();
+	reactRoot = null;
+	bridge.dispose();
+	delete window.document.documentElement.dataset.ui;
+	delete window.document.body.dataset.ui;
+	delete window.document.body.dataset.pakkiThemePreview;
+	delete window.document.body.dataset.pakkiAnimate;
+	delete window.document.body.dataset.pakkiTimelineManaged;
+	window.document.body.style.removeProperty('--MI-minBottomSpacing');
+});
+
+function onContextmenu(ev: PointerEvent) {
+	if (isLink(ev.target as HTMLElement)) return;
+	if (['INPUT', 'TEXTAREA', 'IMG', 'VIDEO', 'CANVAS'].includes((ev.target as HTMLElement).tagName) || (ev.target as HTMLElement).attributes.getNamedItem('contenteditable') != null) return;
+	if (window.getSelection()?.toString() !== '') return;
+	const path = mainRouter.getCurrentFullPath();
+	os.contextMenu([{
+		type: 'label',
+		text: path,
+	}, {
+		icon: 'ti ti-window-maximize',
+		text: i18n.ts.openInWindow,
+		action: () => {
+			os.pageWindow(path);
+		},
+	}], ev);
+}
+</script>
+
+<style lang="scss" module>
+.root {
+	min-height: 100dvh;
+	background: var(--MI_THEME-bg);
+}
+
+.host {
+	min-height: 100dvh;
+}
+
+.pageHost {
+	min-width: 0;
+}
+
+.content {
+	min-width: 0;
+}
+
+.statusbars {
+	position: sticky;
+	top: 0;
+	left: 0;
+}
+</style>

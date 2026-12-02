@@ -1,0 +1,302 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+declare module 'react' {
+	export type Key = string | number | bigint;
+
+	export interface ReactElement<P = any, T = any> {
+		type: T;
+		props: P;
+		key: string | null;
+	}
+
+	export type ReactNode =
+		| ReactElement
+		| string
+		| number
+		| bigint
+		| boolean
+		| Iterable<ReactNode>
+		| null
+		| undefined;
+
+	export type RefCallback<T> = { bivarianceHack(instance: T | null): void }['bivarianceHack'];
+
+	export interface RefObject<T> {
+		current: T;
+	}
+
+	export interface MutableRefObject<T> {
+		current: T;
+	}
+
+	export type Ref<T> = RefCallback<T> | RefObject<T | null> | null;
+
+	export type FC<P = Record<string, never>> = (props: P) => ReactNode;
+	export type ComponentType<P = Record<string, never>> = FC<P>;
+
+	export type CSSProperties = Record<string, string | number | undefined>;
+
+	export interface SyntheticEvent<T = Element, E = Event> {
+		nativeEvent: E;
+		currentTarget: EventTarget & T;
+		target: EventTarget;
+		bubbles: boolean;
+		cancelable: boolean;
+		defaultPrevented: boolean;
+		eventPhase: number;
+		isTrusted: boolean;
+		timeStamp: number;
+		type: string;
+		preventDefault(): void;
+		isDefaultPrevented(): boolean;
+		stopPropagation(): void;
+		isPropagationStopped(): boolean;
+		persist(): void;
+	}
+
+	export interface MouseEvent<T = Element> extends SyntheticEvent<T, globalThis.MouseEvent> {
+		altKey: boolean;
+		button: number;
+		buttons: number;
+		clientX: number;
+		clientY: number;
+		ctrlKey: boolean;
+		metaKey: boolean;
+		pageX: number;
+		pageY: number;
+		shiftKey: boolean;
+	}
+
+	export interface KeyboardEvent<T = Element> extends SyntheticEvent<T, globalThis.KeyboardEvent> {
+		altKey: boolean;
+		code: string;
+		ctrlKey: boolean;
+		key: string;
+		metaKey: boolean;
+		repeat: boolean;
+		shiftKey: boolean;
+	}
+
+	export interface FocusEvent<T = Element> extends SyntheticEvent<T, globalThis.FocusEvent> {
+		relatedTarget: EventTarget | null;
+	}
+
+	export interface FormEvent<T = Element> extends SyntheticEvent<T, Event> {}
+
+	export interface ChangeEvent<T = Element> extends SyntheticEvent<T, Event> {
+		target: EventTarget & T;
+	}
+
+	export interface AriaAttributes {
+		role?: string;
+		'aria-activedescendant'?: string;
+		'aria-atomic'?: boolean;
+		'aria-busy'?: boolean;
+		'aria-checked'?: boolean | 'mixed';
+		'aria-controls'?: string;
+		'aria-current'?: boolean | 'page' | 'step' | 'location' | 'date' | 'time';
+		'aria-describedby'?: string;
+		'aria-disabled'?: boolean;
+		'aria-expanded'?: boolean;
+		'aria-haspopup'?: boolean | 'menu' | 'listbox' | 'tree' | 'grid' | 'dialog';
+		'aria-hidden'?: boolean;
+		'aria-invalid'?: boolean;
+		'aria-label'?: string;
+		'aria-labelledby'?: string;
+		'aria-live'?: 'off' | 'assertive' | 'polite';
+		'aria-modal'?: boolean;
+		'aria-pressed'?: boolean | 'mixed';
+		'aria-selected'?: boolean;
+	}
+
+	export interface DOMAttributes<T> extends AriaAttributes {
+		key?: Key | null;
+		ref?: Ref<T>;
+		children?: ReactNode;
+		className?: string;
+		style?: CSSProperties;
+		id?: string;
+		title?: string;
+		tabIndex?: number;
+		hidden?: boolean;
+		dir?: 'ltr' | 'rtl' | 'auto';
+		onClick?: (ev: MouseEvent<T>) => void;
+		onDoubleClick?: (ev: MouseEvent<T>) => void;
+		onMouseDown?: (ev: MouseEvent<T>) => void;
+		onMouseUp?: (ev: MouseEvent<T>) => void;
+		onMouseEnter?: (ev: MouseEvent<T>) => void;
+		onMouseLeave?: (ev: MouseEvent<T>) => void;
+		onContextMenu?: (ev: MouseEvent<T>) => void;
+		onKeyDown?: (ev: KeyboardEvent<T>) => void;
+		onKeyUp?: (ev: KeyboardEvent<T>) => void;
+		onFocus?: (ev: FocusEvent<T>) => void;
+		onBlur?: (ev: FocusEvent<T>) => void;
+		onInput?: (ev: FormEvent<T>) => void;
+		onChange?: (ev: ChangeEvent<T>) => void;
+		onSubmit?: (ev: FormEvent<T>) => void;
+		onScroll?: (ev: SyntheticEvent<T>) => void;
+		[dataAttr: `data-${string}`]: string | number | boolean | undefined;
+	}
+
+	export interface HTMLAttributes<T = HTMLElement> extends DOMAttributes<T> {}
+
+	export interface ButtonHTMLAttributes<T = HTMLButtonElement> extends HTMLAttributes<T> {
+		type?: 'button' | 'submit' | 'reset';
+		disabled?: boolean;
+		name?: string;
+		value?: string;
+	}
+
+	export interface InputHTMLAttributes<T = HTMLInputElement> extends HTMLAttributes<T> {
+		type?: string;
+		value?: string | number;
+		defaultValue?: string | number;
+		checked?: boolean;
+		placeholder?: string;
+		disabled?: boolean;
+		readOnly?: boolean;
+		autoFocus?: boolean;
+		autoComplete?: string;
+		spellCheck?: boolean;
+		maxLength?: number;
+		minLength?: number;
+		name?: string;
+	}
+
+	export interface TextareaHTMLAttributes<T = HTMLTextAreaElement> extends HTMLAttributes<T> {
+		value?: string;
+		defaultValue?: string;
+		placeholder?: string;
+		disabled?: boolean;
+		readOnly?: boolean;
+		rows?: number;
+		autoFocus?: boolean;
+		maxLength?: number;
+		name?: string;
+	}
+
+	export interface AnchorHTMLAttributes<T = HTMLAnchorElement> extends HTMLAttributes<T> {
+		href?: string;
+		target?: string;
+		rel?: string;
+	}
+
+	export interface ImgHTMLAttributes<T = HTMLImageElement> extends HTMLAttributes<T> {
+		src?: string;
+		alt?: string;
+		width?: number | string;
+		height?: number | string;
+		loading?: 'eager' | 'lazy';
+		decoding?: 'sync' | 'async' | 'auto';
+		draggable?: boolean;
+	}
+
+	export interface SVGAttributes<T = SVGElement> extends HTMLAttributes<T> {
+		viewBox?: string;
+		width?: number | string;
+		height?: number | string;
+		fill?: string;
+		stroke?: string;
+		strokeWidth?: number | string;
+		strokeLinecap?: 'butt' | 'round' | 'square' | 'inherit';
+		strokeLinejoin?: 'miter' | 'round' | 'bevel' | 'inherit';
+		strokeDasharray?: string | number;
+		strokeDashoffset?: string | number;
+		cx?: number | string;
+		cy?: number | string;
+		r?: number | string;
+		d?: string;
+		points?: string;
+		transform?: string;
+	}
+
+	export interface IntrinsicPropsMap {
+		a: AnchorHTMLAttributes<HTMLAnchorElement>;
+		article: HTMLAttributes<HTMLElement>;
+		aside: HTMLAttributes<HTMLElement>;
+		button: ButtonHTMLAttributes<HTMLButtonElement>;
+		circle: SVGAttributes<SVGCircleElement>;
+		code: HTMLAttributes<HTMLElement>;
+		div: HTMLAttributes<HTMLDivElement>;
+		em: HTMLAttributes<HTMLElement>;
+		footer: HTMLAttributes<HTMLElement>;
+		form: HTMLAttributes<HTMLFormElement>;
+		h1: HTMLAttributes<HTMLHeadingElement>;
+		h2: HTMLAttributes<HTMLHeadingElement>;
+		h3: HTMLAttributes<HTMLHeadingElement>;
+		h4: HTMLAttributes<HTMLHeadingElement>;
+		header: HTMLAttributes<HTMLElement>;
+		i: HTMLAttributes<HTMLElement>;
+		img: ImgHTMLAttributes<HTMLImageElement>;
+		input: InputHTMLAttributes<HTMLInputElement>;
+		kbd: HTMLAttributes<HTMLElement>;
+		label: HTMLAttributes<HTMLLabelElement>;
+		li: HTMLAttributes<HTMLLIElement>;
+		line: SVGAttributes<SVGLineElement>;
+		main: HTMLAttributes<HTMLElement>;
+		nav: HTMLAttributes<HTMLElement>;
+		ol: HTMLAttributes<HTMLOListElement>;
+		p: HTMLAttributes<HTMLParagraphElement>;
+		path: SVGAttributes<SVGPathElement>;
+		polyline: SVGAttributes<SVGPolylineElement>;
+		rect: SVGAttributes<SVGRectElement>;
+		section: HTMLAttributes<HTMLElement>;
+		span: HTMLAttributes<HTMLSpanElement>;
+		strong: HTMLAttributes<HTMLElement>;
+		svg: SVGAttributes<SVGSVGElement>;
+		textarea: TextareaHTMLAttributes<HTMLTextAreaElement>;
+		ul: HTMLAttributes<HTMLUListElement>;
+	}
+
+	export function createElement<K extends keyof IntrinsicPropsMap>(
+		type: K,
+		props?: IntrinsicPropsMap[K] | null,
+		...children: ReactNode[]
+	): ReactElement;
+	export function createElement<P extends object>(
+		type: ComponentType<P>,
+		props?: (P & { key?: Key }) | null,
+		...children: ReactNode[]
+	): ReactElement;
+
+	export const Fragment: ComponentType<{ children?: ReactNode }>;
+	export const StrictMode: ComponentType<{ children?: ReactNode }>;
+
+	export function act<T>(callback: () => Promise<T>): Promise<T>;
+	export function act<T>(callback: () => T): T;
+
+	export function memo<P extends object>(
+		Component: ComponentType<P>,
+		areEqual?: (prevProps: Readonly<P>, nextProps: Readonly<P>) => boolean,
+	): ComponentType<P>;
+
+	export function useState<S>(initialState: S | (() => S)): [S, (value: S | ((prev: S) => S)) => void];
+	export function useEffect(effect: () => void | (() => void), deps?: readonly unknown[]): void;
+	export function useLayoutEffect(effect: () => void | (() => void), deps?: readonly unknown[]): void;
+	export function useRef<T>(initialValue: T): RefObject<T>;
+	export function useRef<T = undefined>(): RefObject<T | undefined>;
+	export function useMemo<T>(factory: () => T, deps: readonly unknown[]): T;
+	export function useCallback<T extends (...args: any[]) => any>(callback: T, deps: readonly unknown[]): T;
+	export function useDeferredValue<T>(value: T, initialValue?: T): T;
+	export function useTransition(): [boolean, (callback: () => void) => void];
+	export function useId(): string;
+	export function useSyncExternalStore<Snapshot>(
+		subscribe: (onStoreChange: () => void) => () => void,
+		getSnapshot: () => Snapshot,
+		getServerSnapshot?: () => Snapshot,
+	): Snapshot;
+}
+
+declare module 'react-dom/client' {
+	import type { ReactNode } from 'react';
+
+	export interface Root {
+		render(children: ReactNode): void;
+		unmount(): void;
+	}
+
+	export function createRoot(container: Element | DocumentFragment): Root;
+}

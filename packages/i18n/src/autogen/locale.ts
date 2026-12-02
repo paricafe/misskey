@@ -2681,6 +2681,10 @@ export interface Locale extends ILocale {
      */
     "deck": string;
     /**
+     * Pakki
+     */
+    "pakki": string;
+    /**
      * デッキ解除
      */
     "undeck": string;
@@ -14120,5 +14124,31 @@ export interface Locale extends ILocale {
          * MFM
          */
         "mfm": string;
+    };
+    "_pakki": {
+        /**
+         * ページ・操作を検索...
+         */
+        "commandPalettePlaceholder": string;
+        /**
+         * 詳細エディターで開く
+         */
+        "openFullComposer": string;
+        /**
+         * クイック移動
+         */
+        "quickJump": string;
+        /**
+         * 一致する項目がありません
+         */
+        "noResults": string;
+        /**
+         * 配色を切り替え
+         */
+        "toggleTheme": string;
+        /**
+         * ワイド表示
+         */
+        "wideView": string;
     };
 }

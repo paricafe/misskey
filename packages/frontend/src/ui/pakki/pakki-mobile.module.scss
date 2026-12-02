@@ -1,0 +1,125 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.mobileBottomBar {
+	position: fixed;
+	bottom: 0;
+	left: 0;
+	right: 0;
+	z-index: 40;
+	display: grid;
+	grid-template-columns: repeat(5, 1fr);
+	height: calc(56px + env(safe-area-inset-bottom, 0px));
+	padding-bottom: env(safe-area-inset-bottom, 0px);
+	background: var(--pakki-glass);
+	backdrop-filter: blur(14px);
+	-webkit-backdrop-filter: blur(14px);
+	border-top: 1px solid var(--pakki-border);
+}
+
+.mobileBottomBtn {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border: none;
+	background: transparent;
+	color: var(--pakki-fg-muted);
+	font-size: 21px;
+	cursor: pointer;
+	transition: color 140ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-press);
+
+	&.mobileBottomBtnActive {
+		color: var(--MI_THEME-fg);
+	}
+
+	&:active {
+		transform: scale(0.92);
+	}
+}
+
+.mobileFab {
+	position: fixed;
+	right: 18px;
+	bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+	z-index: 42;
+	width: 54px;
+	height: 54px;
+	border: none;
+	border-radius: 999px;
+	background: var(--pakki-cta-bg);
+	color: var(--pakki-cta-fg);
+	box-shadow: 0 6px 20px var(--MI_THEME-shadow);
+	font-size: 21px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	transition: transform 140ms var(--pakki-ease-press), background-color 140ms var(--pakki-ease-out);
+
+	&:active {
+		transform: scale(0.93);
+	}
+}
+
+.drawerBackdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 70;
+	background: var(--MI_THEME-modalBg);
+	animation: pakkiFadeIn 180ms var(--pakki-ease-out);
+}
+
+.drawerPanel {
+	position: fixed;
+	top: 0;
+	left: 0;
+	bottom: 0;
+	z-index: 75;
+	width: min(300px, 84vw);
+	background: var(--MI_THEME-bg);
+	border-right: 1px solid var(--pakki-border);
+	display: flex;
+	flex-direction: column;
+	overflow-y: auto;
+	padding: 18px 14px calc(24px + env(safe-area-inset-bottom, 0px));
+	box-sizing: border-box;
+	animation: pakkiSlideRight 220ms var(--pakki-ease-out);
+}
+
+.drawerStats {
+	display: flex;
+	gap: 14px;
+	padding: 10px 6px 14px;
+	border-bottom: 1px solid var(--pakki-border);
+	margin-bottom: 8px;
+	font-size: 13px;
+}
+
+.drawerStatNum {
+	font-family: var(--pakki-font-mono);
+	font-weight: 700;
+	margin-right: 4px;
+}
+
+.drawerStatLabel {
+	color: var(--pakki-fg-muted);
+}
+
+@keyframes pakkiFadeIn {
+	from { opacity: 0; }
+	to { opacity: 1; }
+}
+
+@keyframes pakkiSlideRight {
+	from {
+		opacity: 0.4;
+		transform: translate3d(-100%, 0, 0);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0);
+	}
+}
