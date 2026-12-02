@@ -139,12 +139,19 @@ const customPaths = [
 	'_dataRequest.warn',
 	'_dataRequest.text',
 	'_dataRequest.button',
+	'pakki',
+	'_pakki.commandPalettePlaceholder',
+	'_pakki.openFullComposer',
+	'_pakki.quickJump',
+	'_pakki.noResults',
+	'_pakki.toggleTheme',
+	'_pakki.wideView',
 	...leafEntries(japanese._mfm as ILocale, '_mfm.').map(([path]) => path),
 ];
 
 describe('Pari custom locales', () => {
-	test('retains the 159 custom source fields, including unused and historical keys', () => {
-		expect(customPaths).toHaveLength(159);
+	test('retains the 166 custom source fields, including unused and historical keys', () => {
+		expect(customPaths).toHaveLength(166);
 		expect(new Set(customPaths).size).toBe(customPaths.length);
 		for (const path of customPaths) {
 			expect(japaneseLeaves.get(path)?.trim(), path).toBeTruthy();

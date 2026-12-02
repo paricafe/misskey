@@ -184,6 +184,15 @@ const customLocales: Record<string, ILocale> = {
 			text: 'When your data is ready to download, a notification will be sent to the email address registered to this account.',
 			button: 'Request export',
 		},
+		pakki: 'Pakki',
+		_pakki: {
+			commandPalettePlaceholder: 'Search pages or actions...',
+			openFullComposer: 'Open full editor',
+			quickJump: 'Quick jump',
+			noResults: 'No matching items',
+			toggleTheme: 'Toggle theme',
+			wideView: 'Wide view',
+		},
 	},
 	'zh-CN': {
 		mute: '隐藏',
@@ -364,6 +373,15 @@ const customLocales: Record<string, ILocale> = {
 			text: '数据准备好可供下载后，将通过此账户注册的电子邮件地址通知您。',
 			button: '请求导出',
 		},
+		pakki: 'Pakki',
+		_pakki: {
+			commandPalettePlaceholder: '搜索页面或操作...',
+			openFullComposer: '在完整编辑器中打开',
+			quickJump: '快速跳转',
+			noResults: '没有匹配的项目',
+			toggleTheme: '切换配色',
+			wideView: '宽屏显示',
+		},
 	},
 	'zh-TW': {
 		_mfm: {
@@ -542,6 +560,15 @@ const customLocales: Record<string, ILocale> = {
 			warn: '每 3 天只能申請匯出一次資料。',
 			text: '資料準備好可供下載後，將透過此帳號註冊的電子郵件地址通知您。',
 			button: '申請匯出',
+		},
+		pakki: 'Pakki',
+		_pakki: {
+			commandPalettePlaceholder: '搜尋頁面或操作...',
+			openFullComposer: '在完整編輯器中開啟',
+			quickJump: '快速跳轉',
+			noResults: '沒有相符的項目',
+			toggleTheme: '切換配色',
+			wideView: '寬螢幕顯示',
 		},
 	},
 };
