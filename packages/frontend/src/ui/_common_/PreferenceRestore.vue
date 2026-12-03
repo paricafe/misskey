@@ -66,7 +66,9 @@ function skip() {
 		box-sizing: border-box;
 		background: var(--pakki-surface);
 		color: var(--pakki-fg-muted);
-		border-bottom: 1px solid var(--pakki-border);
+		border-bottom: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
 	}
 
 	.icon {

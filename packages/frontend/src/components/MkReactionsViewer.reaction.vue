@@ -336,19 +336,20 @@ if (!mock) {
 
 :global(body[data-ui='pakki']) {
 	.root {
-		height: 34px;
+		height: 32px;
 		padding: 0 10px;
 		font-size: 1.05rem;
-		border-radius: 999px;
-		border: 1px solid var(--pakki-border);
-		transition: background-color 140ms var(--pakki-ease-out), border-color 140ms var(--pakki-ease-out);
+		border-radius: var(--pakki-radius-xs);
+		corner-shape: var(--pakki-corner);
+		border: none;
+		background: var(--pakki-surface-nested);
+		transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out);
 
 		&.canToggle {
-			background: var(--pakki-surface);
+			background: var(--pakki-surface-nested);
 
 			&:hover {
 				background: var(--pakki-surface-hover);
-				border-color: var(--pakki-border-strong);
 			}
 		}
 
@@ -374,13 +375,13 @@ if (!mock) {
 
 		&.reacted,
 		&.reacted:hover {
-			background: var(--MI_THEME-accentedBg);
-			color: var(--MI_THEME-fg);
-			border-color: var(--MI_THEME-fg);
+			background: var(--pakki-cta-bg);
+			color: var(--pakki-cta-fg);
+			border: none;
 			box-shadow: none;
 
 			> .count {
-				color: var(--MI_THEME-fg);
+				color: var(--pakki-cta-fg);
 				font-weight: 700;
 			}
 

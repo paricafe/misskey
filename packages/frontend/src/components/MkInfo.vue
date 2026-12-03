@@ -58,13 +58,13 @@ function close() {
 	.root {
 		background: var(--pakki-surface);
 		color: var(--pakki-fg-muted);
-		border: 1px solid var(--pakki-border);
-		border-radius: 12px;
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
 
 		&.warn {
 			background: var(--MI_THEME-infoWarnBg);
 			color: var(--MI_THEME-infoWarnFg);
-			border-color: color-mix(in srgb, var(--MI_THEME-warn) 35%, var(--pakki-border));
 		}
 	}
 }

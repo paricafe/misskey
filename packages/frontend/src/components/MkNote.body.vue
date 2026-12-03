@@ -881,6 +881,26 @@ const keymap = {
 }
 
 :global(body[data-ui='pakki']) {
+	.root {
+		border-bottom: none;
+		border-radius: var(--pakki-radius-lg);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface);
+		overflow: clip;
+		transition: background-color 140ms var(--pakki-ease-out);
+
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
+	}
+
+	.muted {
+		border-radius: var(--pakki-radius-lg);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface);
+		padding: 14px 18px;
+	}
+
 	.renote {
 		padding: 12px 16px 4px 16px;
 		color: var(--pakki-fg-muted);
@@ -919,10 +939,11 @@ const keymap = {
 	}
 
 	.quoteNote {
-		padding: 12px 14px;
-		border: 1px solid var(--pakki-border);
-		border-radius: 12px;
-		background: transparent;
+		padding: 14px 16px;
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-nested);
 	}
 
 	.footer {
@@ -943,11 +964,12 @@ const keymap = {
 	}
 
 	.footerButton {
-		border-radius: 999px;
+		border-radius: var(--pakki-radius-xs);
+		corner-shape: var(--pakki-corner);
 		color: var(--pakki-fg-muted);
 
 		&:hover {
-			background: var(--pakki-surface-hover);
+			background: var(--pakki-surface-nested);
 			color: var(--MI_THEME-fg);
 		}
 	}
@@ -955,8 +977,10 @@ const keymap = {
 	.deleted {
 		margin: 8px 16px;
 		padding: 20px;
-		border: 1px solid var(--pakki-border);
-		border-radius: 12px;
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-nested);
 	}
 
 	@container (max-width: 450px) {

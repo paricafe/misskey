@@ -211,7 +211,8 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 			className: styles.tabIndicator,
 			style: {
 				opacity: indicatorBox.w > 0 ? 1 : 0,
-				transform: `translate3d(${indicatorBox.x}px, 0, 0) scaleX(${indicatorBox.w / 100})`,
+				width: `${indicatorBox.w}px`,
+				transform: `translate3d(${indicatorBox.x}px, 0, 0)`,
 			},
 		}),
 		),

@@ -345,13 +345,19 @@ defineExpose({
 
 :global(body[data-ui='pakki']) {
 	.inputCore {
-		background: var(--MI_THEME-bg);
-		border: 1px solid var(--MI_THEME-inputBorder);
-		border-radius: 10px;
+		background: var(--pakki-surface);
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+
+		:global(._panel) & {
+			background: var(--pakki-surface-nested);
+		}
 	}
 
 	.input.focused > .inputCore {
-		border-color: var(--MI_THEME-fg) !important;
+		border-color: transparent !important;
+		box-shadow: 0 0 0 2px var(--MI_THEME-focus) !important;
 	}
 }
 </style>

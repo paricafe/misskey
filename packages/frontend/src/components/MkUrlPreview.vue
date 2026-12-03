@@ -479,21 +479,22 @@ onUnmounted(() => {
 :global(body[data-ui='pakki']) {
 	.linkNote {
 		padding: 12px 14px;
-		border: 1px solid var(--pakki-border);
-		border-radius: 14px;
-		background: var(--pakki-surface);
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-nested);
 	}
 
 	.link {
 		box-shadow: none;
-		border: 1px solid var(--pakki-border);
-		border-radius: 14px;
-		background: var(--MI_THEME-bg);
-		transition: border-color 140ms var(--pakki-ease-out), background-color 140ms var(--pakki-ease-out);
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-nested);
+		transition: background-color 140ms var(--pakki-ease-out);
 
 		&:hover {
-			background: var(--pakki-surface);
-			border-color: var(--pakki-border-strong);
+			background: var(--pakki-surface-hover);
 		}
 	}
 }

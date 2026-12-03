@@ -175,12 +175,17 @@ if (props.detail && props.note) {
 
 :global(body[data-ui='pakki']) {
 	.root {
-		padding: 14px 16px;
-		border-bottom: 1px solid var(--pakki-border);
+		padding: 14px 18px;
+		border-bottom: none;
+		border-radius: var(--pakki-radius-lg);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface);
+		margin-bottom: 10px;
 
 		&.children {
 			padding: 10px 0 0 12px;
-			border-bottom: none;
+			background: transparent;
+			margin-bottom: 0;
 		}
 	}
 
@@ -192,13 +197,15 @@ if (props.detail && props.note) {
 
 	.reply,
 	.more {
-		border-left: 1px solid var(--pakki-border);
+		border-left: none;
 	}
 
 	.muted,
 	.deleted {
-		border: 1px solid var(--pakki-border);
-		border-radius: 12px;
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-control);
 	}
 }
 </style>

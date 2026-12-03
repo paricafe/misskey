@@ -2155,18 +2155,19 @@ html[data-color-scheme=light] .preview {
 
 :global(body[data-ui='pakki']) {
 	.root {
-		background: var(--MI_THEME-panel);
+		background: var(--MI_THEME-popup);
 	}
 
 	.header {
-		border-bottom: 1px solid var(--pakki-border);
+		border-bottom: none;
 	}
 
 	.submit {
 		> .submitInner {
 			background: var(--pakki-cta-bg);
 			color: var(--pakki-cta-fg);
-			border-radius: 999px;
+			border-radius: var(--pakki-radius-md);
+			corner-shape: var(--pakki-corner);
 			font-weight: 700;
 		}
 
@@ -2184,7 +2185,8 @@ html[data-color-scheme=light] .preview {
 
 	.footerButton {
 		color: var(--pakki-fg-muted);
-		border-radius: 999px;
+		border-radius: var(--pakki-radius-sm);
+		corner-shape: var(--pakki-corner);
 
 		&:hover {
 			background: var(--pakki-surface-hover);

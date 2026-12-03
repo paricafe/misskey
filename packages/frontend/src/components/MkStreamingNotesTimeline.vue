@@ -553,17 +553,28 @@ defineExpose({
 
 :global(body[data-ui='pakki']) {
 	.notes {
-		background: var(--MI_THEME-bg);
+		background: transparent;
+	}
+
+	.notes :global([data-virtual-item]) {
+		padding-bottom: 12px !important;
 	}
 
 	.note:not(:empty) {
-		border-bottom: 1px solid var(--pakki-border);
+		border-bottom: none;
+		border-radius: var(--pakki-radius-lg);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface);
+		overflow: clip;
 	}
 
 	.newButton {
 		background: var(--pakki-cta-bg);
 		color: var(--pakki-cta-fg);
-		border: 1px solid var(--pakki-border-strong);
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+		box-shadow: var(--pakki-shadow-floating);
 		font-weight: 700;
 
 		&:hover,
@@ -573,14 +584,24 @@ defineExpose({
 	}
 
 	.date {
-		border-bottom: 1px solid var(--pakki-border);
+		border-bottom: none;
+		border-radius: var(--pakki-radius-sm);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-control);
+		width: fit-content;
+		margin: 2px auto 12px;
+		padding: 5px 14px;
 		color: var(--pakki-fg-muted);
 		font-size: 0.8rem;
 	}
 
 	.more {
-		background: var(--MI_THEME-bg);
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface);
 		color: var(--MI_THEME-fg);
+		margin-top: 2px;
 		transition: background-color 140ms var(--pakki-ease-out);
 
 		&:hover {

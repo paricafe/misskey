@@ -324,14 +324,25 @@ function onMousedown(evt: MouseEvent): void {
 
 :global(body[data-ui='pakki']) {
 	.root {
-		border-radius: 999px;
+		border-radius: var(--pakki-radius-md) !important;
+		corner-shape: var(--pakki-corner);
+		border: none;
 		font-weight: 600;
-		transition: background-color 140ms var(--pakki-ease-out), border-color 140ms var(--pakki-ease-out), opacity 140ms var(--pakki-ease-out);
+		transition: background-color 140ms var(--pakki-ease-out), opacity 140ms var(--pakki-ease-out);
+
+		&:not(.transparent):not(.primary):not(.gradate):not(.asLike):not(.active) {
+			background: var(--pakki-surface-control);
+
+			&:not(:disabled):hover,
+			&:not(:disabled):active {
+				background: var(--pakki-surface-control-hover);
+			}
+		}
 
 		&.primary {
 			background: var(--pakki-cta-bg);
 			color: var(--pakki-cta-fg);
-			border: 1px solid transparent;
+			border: none;
 
 			&:not(:disabled):hover,
 			&:not(:disabled):active {
@@ -342,7 +353,7 @@ function onMousedown(evt: MouseEvent): void {
 		&.gradate {
 			background: var(--pakki-cta-bg);
 			color: var(--pakki-cta-fg);
-			border: 1px solid transparent;
+			border: none;
 
 			&:not(:disabled):hover,
 			&:not(:disabled):active {
@@ -372,6 +383,10 @@ function onMousedown(evt: MouseEvent): void {
 			color: var(--MI_THEME-fg) !important;
 			background: var(--MI_THEME-accentedBg);
 		}
+	}
+
+	.ripples {
+		border-radius: inherit;
 	}
 }
 </style>

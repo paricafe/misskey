@@ -212,9 +212,10 @@ function onInputKeydown(evt: KeyboardEvent) {
 :global(body[data-ui='pakki']) {
 	.root {
 		background: var(--MI_THEME-popup);
-		border: 1px solid var(--pakki-border-strong);
-		border-radius: 16px;
-		box-shadow: 0 12px 36px var(--MI_THEME-shadow);
+		border: none;
+		border-radius: var(--pakki-radius-xl);
+		corner-shape: var(--pakki-corner);
+		box-shadow: var(--pakki-shadow-floating);
 	}
 }
 </style>

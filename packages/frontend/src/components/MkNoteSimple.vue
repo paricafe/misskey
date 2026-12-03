@@ -131,8 +131,10 @@ const showContent = ref(false);
 	}
 
 	.deleted {
-		border: 1px solid var(--pakki-border);
-		border-radius: 10px;
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-nested);
 	}
 }
 </style>

@@ -499,8 +499,8 @@ function getActualReactedUsersCount(notification: Misskey.entities.Notification)
 
 :global(body[data-ui='pakki']) {
 	.root {
-		padding: 14px 16px;
-		border-bottom: 1px solid var(--pakki-border);
+		padding: 14px 18px;
+		border-bottom: none;
 		--eventFollow: var(--pakki-cta-bg);
 		--eventRenote: var(--pakki-cta-bg);
 		--eventReply: var(--pakki-cta-bg);

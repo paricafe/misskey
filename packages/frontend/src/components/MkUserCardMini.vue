@@ -94,9 +94,10 @@ $bodyInfoHieght: 16px;
 :global(body[data-ui='pakki']) {
 	.root {
 		padding: 14px 16px;
-		background: var(--MI_THEME-bg);
-		border: 1px solid var(--pakki-border);
-		border-radius: 14px;
+		background: var(--pakki-surface);
+		border: none;
+		border-radius: var(--pakki-radius-lg);
+		corner-shape: var(--pakki-corner);
 	}
 
 	.sub {

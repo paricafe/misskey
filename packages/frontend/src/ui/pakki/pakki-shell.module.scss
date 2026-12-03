@@ -17,11 +17,18 @@
 	display: flex;
 	justify-content: center;
 	align-items: flex-start;
+	gap: 24px;
 	width: 100%;
-	max-width: 1180px;
+	max-width: 1200px;
 	min-height: 100dvh;
 	margin: 0 auto;
+	padding: 0 16px;
 	box-sizing: border-box;
+}
+
+@media (max-width: 720px) {
+	.layout { gap: 0; padding: 0; }
+	.bannersSlot { padding: 0 10px 6px; }
 }
 
 .layoutWide {
@@ -31,11 +38,11 @@
 .leftRail {
 	position: sticky;
 	top: 0;
-	flex: 0 0 216px;
-	width: 216px;
+	flex: 0 0 204px;
+	width: 204px;
 	height: 100dvh;
 	box-sizing: border-box;
-	padding: 16px 12px 20px;
+	padding: 12px 0 20px;
 	display: flex;
 	flex-direction: column;
 	justify-content: space-between;
@@ -74,7 +81,7 @@
 	align-items: center;
 	gap: 10px;
 	padding: 8px 10px;
-	border-radius: 999px;
+	border-radius: var(--pakki-radius-md);
 	border: none;
 	background: transparent;
 	color: var(--MI_THEME-fg);
@@ -82,7 +89,7 @@
 	transition: background-color 140ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-press);
 
 	&:hover {
-		background: var(--pakki-surface-hover);
+		background: var(--pakki-surface);
 	}
 
 	&:active {
@@ -93,7 +100,7 @@
 .brandIcon {
 	width: 28px;
 	height: 28px;
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-avatar);
 	object-fit: cover;
 	flex-shrink: 0;
 }
@@ -122,7 +129,7 @@
 	width: 100%;
 	padding: 10px 14px;
 	border: none;
-	border-radius: 999px;
+	border-radius: var(--pakki-radius-md);
 	background: transparent;
 	color: var(--pakki-fg-muted);
 	font-family: inherit;
@@ -135,7 +142,7 @@
 	transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-press);
 
 	&:hover {
-		background: var(--pakki-surface-hover);
+		background: var(--pakki-surface);
 		color: var(--MI_THEME-fg);
 	}
 
@@ -144,6 +151,7 @@
 	}
 
 	&.navItemActive {
+		background: var(--pakki-surface);
 		font-weight: 700;
 		color: var(--MI_THEME-fgHighlighted);
 	}
@@ -185,7 +193,7 @@
 	min-width: 16px;
 	height: 16px;
 	padding: 0 4px;
-	border-radius: 999px;
+	border-radius: var(--pakki-radius-xs);
 	background: var(--pakki-cta-bg);
 	color: var(--pakki-cta-fg);
 	font-family: var(--pakki-font-mono);
@@ -205,9 +213,9 @@
 .postCta {
 	margin-top: 16px;
 	width: 100%;
-	height: 42px;
+	height: 44px;
 	border: none;
-	border-radius: 999px;
+	border-radius: var(--pakki-radius-md);
 	background: var(--pakki-cta-bg);
 	color: var(--pakki-cta-fg);
 	font-family: inherit;
@@ -255,7 +263,7 @@
 .visitorBtnGhost {
 	width: 100%;
 	height: 40px;
-	border-radius: 999px;
+	border-radius: var(--pakki-radius-md);
 	font-family: inherit;
 	font-size: 14px;
 	font-weight: 700;
@@ -274,12 +282,12 @@
 }
 
 .visitorBtnGhost {
-	border: 1px solid var(--pakki-border-strong);
-	background: transparent;
+	border: none;
+	background: var(--pakki-surface-control);
 	color: var(--MI_THEME-fg);
 
 	&:hover {
-		background: var(--pakki-surface-hover);
+		background: var(--pakki-surface-control-hover);
 	}
 }
 
@@ -288,10 +296,10 @@
 	align-items: center;
 	gap: 10px;
 	width: 100%;
-	padding: 9px 10px;
+	padding: 10px 12px;
 	border: none;
-	border-radius: 999px;
-	background: transparent;
+	border-radius: var(--pakki-radius-lg);
+	background: var(--pakki-surface);
 	color: var(--MI_THEME-fg);
 	font-family: inherit;
 	text-align: left;
@@ -318,10 +326,9 @@
 .accountAvatar {
 	width: 38px;
 	height: 38px;
-	border-radius: 999px;
+	border-radius: var(--pakki-radius-avatar);
 	object-fit: cover;
 	flex-shrink: 0;
-	border: 1px solid var(--pakki-border);
 }
 
 .accountMeta {
@@ -355,15 +362,15 @@
 .morePopover {
 	position: fixed;
 	bottom: 78px;
-	left: max(16px, calc(50% - 574px));
+	left: max(16px, calc(50% - 584px));
 	width: min(320px, calc(100vw - 32px));
 	max-height: min(76dvh, 620px);
 	overflow-y: auto;
-	background: var(--MI_THEME-bg);
-	border: 1px solid var(--pakki-border-strong);
-	border-radius: 16px;
-	box-shadow: 0 12px 36px var(--MI_THEME-shadow);
-	padding: 8px;
+	background: var(--MI_THEME-popup);
+	border: none;
+	border-radius: var(--pakki-radius-lg);
+	box-shadow: var(--pakki-shadow-floating);
+	padding: 10px;
 	z-index: 60;
 	animation: pakkiPopIn 180ms var(--pakki-ease-out);
 
@@ -373,15 +380,15 @@
 }
 
 .popoverSection {
-	padding: 6px 4px;
+	padding: 4px;
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
 
 	& + & {
-		border-top: 1px solid var(--pakki-border);
-		margin-top: 4px;
-		padding-top: 8px;
+		border-top: none;
+		margin-top: 8px;
+		padding-top: 4px;
 	}
 }
 
@@ -401,7 +408,7 @@
 	width: 100%;
 	padding: 9px 10px;
 	border: none;
-	border-radius: 10px;
+	border-radius: var(--pakki-radius-sm);
 	background: transparent;
 	color: var(--MI_THEME-fg);
 	font-family: inherit;
@@ -421,51 +428,44 @@
 	flex-direction: column;
 	flex: 1 1 auto;
 	width: 100%;
-	max-width: 640px;
+	max-width: 648px;
 	min-width: 0;
 	min-height: 100dvh;
-	border-left: 1px solid var(--pakki-border);
-	border-right: 1px solid var(--pakki-border);
 	box-sizing: border-box;
 	background: var(--MI_THEME-bg);
 }
 
-.centerColumnWide {
-	max-width: 1120px;
-	border-right: 1px solid var(--pakki-border);
-}
+.centerColumnWide { max-width: 1120px; }
 
 .centerColumnMobile {
 	max-width: 100%;
-	border-left: none;
-	border-right: none;
-	padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+	padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px));
 }
 
 .bannersSlot {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
 	width: 100%;
+	padding-bottom: 6px;
+	box-sizing: border-box;
 }
 
-.pageSlot {
-	width: 100%;
-	min-width: 0;
-}
+.pageSlot { width: 100%; min-width: 0; }
 
 .rightRail {
 	position: sticky;
 	top: 0;
-	flex: 0 0 272px;
-	width: 272px;
+	flex: 0 0 268px;
+	width: 268px;
 	height: 100dvh;
 	overflow-y: auto;
 	overflow-x: hidden;
 	box-sizing: border-box;
-	padding: 14px 16px 32px 24px;
+	padding: 10px 0 32px;
 	scrollbar-width: none;
 
-	&::-webkit-scrollbar {
-		display: none;
-	}
+	&::-webkit-scrollbar { display: none; }
 }
 
 .rightRailHidden {
@@ -478,12 +478,11 @@
 }
 
 @keyframes pakkiPopIn {
-	from {
-		opacity: 0;
-		transform: translate3d(0, 6px, 0) scale(0.98);
-	}
-	to {
-		opacity: 1;
-		transform: translate3d(0, 0, 0) scale(1);
-	}
+	from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.98); }
+	to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+.brandButton, .brandIcon, .navItem, .navBadge, .postCta, .visitorBtnPrimary,
+.visitorBtnGhost, .accountPill, .accountAvatar, .morePopover, .popoverItem {
+	corner-shape: var(--pakki-corner);
 }

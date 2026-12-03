@@ -249,25 +249,24 @@ onBeforeUnmount(() => {
 
 :global(body[data-ui='pakki']) {
 	.root {
-		border: 1px solid var(--pakki-border-strong);
-		background: var(--MI_THEME-bg);
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-control);
 		color: var(--MI_THEME-fg);
-		transition: background-color 140ms var(--pakki-ease-out), border-color 140ms var(--pakki-ease-out);
+		transition: background-color 140ms var(--pakki-ease-out);
 
 		&:not(:disabled):hover {
-			background: var(--pakki-surface);
-			border-color: var(--MI_THEME-fg);
+			background: var(--pakki-surface-control-hover);
 		}
 
 		&.active {
 			color: var(--pakki-cta-fg);
 			background: var(--pakki-cta-bg);
-			border-color: transparent;
 
 			&:not(:disabled):hover,
 			&:not(:disabled):active {
 				background: var(--pakki-cta-hover);
-				border-color: transparent;
 			}
 		}
 	}

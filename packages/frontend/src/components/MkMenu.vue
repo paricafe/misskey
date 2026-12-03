@@ -853,7 +853,8 @@ function guardMouseMove(ev: MouseEvent) {
 
 :global(body[data-ui='pakki']) {
 	.item {
-		border-radius: 8px;
+		border-radius: var(--pakki-radius-sm);
+		corner-shape: var(--pakki-corner);
 
 		&:not(:disabled) {
 			&:hover,
@@ -884,7 +885,9 @@ function guardMouseMove(ev: MouseEvent) {
 	}
 
 	.divider {
-		border-top: 1px solid var(--pakki-border);
+		border-top: none;
+		height: 6px;
+		margin: 2px 0;
 	}
 
 	.radioIcon {

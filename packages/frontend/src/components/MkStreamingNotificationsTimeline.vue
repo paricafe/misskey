@@ -232,4 +232,46 @@ defineExpose({
 	background: var(--MI_THEME-panel);
 	border-top: solid 0.5px var(--MI_THEME-divider);
 }
+
+:global(body[data-ui='pakki']) {
+	.notifications {
+		background: transparent;
+		padding: 4px 0;
+	}
+
+	.notifications :global([data-virtual-item]) {
+		padding-bottom: 10px !important;
+	}
+
+	.item {
+		border-bottom: none;
+		border-radius: var(--pakki-radius-lg);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface);
+		overflow: clip;
+	}
+
+	.date {
+		border-bottom: none;
+		border-radius: var(--pakki-radius-sm);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-control);
+		width: fit-content;
+		margin: 2px auto 10px;
+		padding: 5px 14px;
+		color: var(--pakki-fg-muted);
+	}
+
+	.more {
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface);
+		color: var(--MI_THEME-fg);
+
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
+	}
+}
 </style>

@@ -351,4 +351,12 @@ watch(() => props.user.avatarBlurhash, () => {
 		filter: brightness(1);
 	}
 }
+
+:global(body[data-ui='pakki']) {
+	.root:not(.square),
+	.root:not(.square) > .inner {
+		border-radius: var(--pakki-radius-avatar);
+		corner-shape: var(--pakki-corner);
+	}
+}
 </style>

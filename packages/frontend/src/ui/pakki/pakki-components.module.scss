@@ -7,10 +7,15 @@
 	position: sticky;
 	top: 0;
 	z-index: 30;
+	padding: 10px 0 8px;
 	background: var(--pakki-glass);
-	backdrop-filter: blur(14px);
-	-webkit-backdrop-filter: blur(14px);
-	border-bottom: 1px solid var(--pakki-border);
+	backdrop-filter: saturate(180%) blur(20px);
+	-webkit-backdrop-filter: saturate(180%) blur(20px);
+	border-bottom: none;
+
+	&[data-pakki-mobile-topbar='true'] {
+		padding: 6px 10px 8px;
+	}
 }
 
 .topBarRow {
@@ -18,8 +23,8 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
-	min-height: 46px;
-	padding: 0 12px;
+	min-height: 44px;
+	padding: 0;
 }
 
 .mobileTopRow {
@@ -27,8 +32,14 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
-	height: 44px;
-	padding: 0 12px;
+	height: 40px;
+	padding: 0 2px;
+
+	.iconBtn {
+		width: 34px;
+		height: 34px;
+		border-radius: var(--pakki-radius-sm);
+	}
 }
 
 .mobileAvatarBtn {
@@ -39,7 +50,8 @@
 	height: 34px;
 	padding: 0;
 	border: none;
-	border-radius: 999px;
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
 	background: transparent;
 	color: var(--MI_THEME-fg);
 	font-size: 19px;
@@ -47,16 +59,16 @@
 	cursor: pointer;
 
 	&:hover {
-		background: var(--pakki-surface-hover);
+		background: var(--pakki-surface-control);
 	}
 }
 
 .mobileAvatarImg {
 	width: 32px;
 	height: 32px;
-	border-radius: 999px;
+	border-radius: var(--pakki-radius-avatar);
+	corner-shape: var(--pakki-corner);
 	object-fit: cover;
-	border: 1px solid var(--pakki-border);
 }
 
 .mobileBrandBtn {
@@ -68,7 +80,8 @@
 	min-width: 0;
 	padding: 4px 10px;
 	border: none;
-	border-radius: 999px;
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
 	background: transparent;
 	color: var(--MI_THEME-fg);
 	font-family: inherit;
@@ -93,12 +106,13 @@
 .mobileTabRow {
 	display: flex;
 	align-items: stretch;
-	height: 38px;
-	border-top: 1px solid var(--pakki-border);
+	height: auto;
+	border-top: none;
+	padding-top: 6px;
 
 	.tabButton {
-		height: 38px;
-		padding: 0 14px;
+		height: 32px;
+		padding: 0 10px;
 		font-size: 13px;
 	}
 }
@@ -119,19 +133,29 @@
 	position: relative;
 	display: inline-flex;
 	align-items: stretch;
+	width: 100%;
 	min-width: 100%;
+	padding: 4px;
+	gap: 2px;
+	border-radius: var(--pakki-radius-md);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-control);
+	box-sizing: border-box;
 }
 
 .tabButton {
 	position: relative;
+	z-index: 1;
 	flex: 1 0 auto;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	gap: 6px;
-	height: 46px;
-	padding: 0 16px;
+	height: 36px;
+	padding: 0 14px;
 	border: none;
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
 	background: transparent;
 	color: var(--pakki-fg-muted);
 	font-family: inherit;
@@ -139,10 +163,9 @@
 	font-weight: 500;
 	white-space: nowrap;
 	cursor: pointer;
-	transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out);
+	transition: color 140ms var(--pakki-ease-out);
 
 	&:hover {
-		background: var(--pakki-surface-hover);
 		color: var(--MI_THEME-fg);
 	}
 
@@ -154,14 +177,17 @@
 
 .tabIndicator {
 	position: absolute;
-	bottom: 0;
+	top: 4px;
+	bottom: 4px;
 	left: 0;
-	width: 100px;
-	height: 2px;
-	border-radius: 999px;
-	background: var(--MI_THEME-fgHighlighted);
-	transform-origin: left center;
-	transition: transform 220ms var(--pakki-ease-out), opacity 140ms var(--pakki-ease-out);
+	z-index: 0;
+	width: 0;
+	height: auto;
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-nested);
+	box-shadow: var(--pakki-shadow-segment);
+	transition: transform 240ms var(--pakki-ease-out), width 240ms var(--pakki-ease-out), opacity 140ms var(--pakki-ease-out);
 	pointer-events: none;
 }
 
@@ -169,7 +195,7 @@
 	position: relative;
 	display: inline-flex;
 	align-items: center;
-	gap: 2px;
+	gap: 6px;
 	flex-shrink: 0;
 }
 
@@ -177,40 +203,42 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 34px;
-	height: 34px;
+	width: 40px;
+	height: 40px;
 	border: none;
-	border-radius: 999px;
-	background: transparent;
+	border-radius: var(--pakki-radius-md);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-control);
 	color: var(--MI_THEME-fg);
 	font-size: 17px;
 	cursor: pointer;
 	transition: background-color 140ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-press);
 
 	&:hover {
-		background: var(--pakki-surface-hover);
+		background: var(--pakki-surface-control-hover);
 	}
 
 	&:active {
-		transform: scale(0.92);
+		transform: scale(0.94);
 	}
 
 	&.iconBtnActive {
-		color: var(--MI_THEME-link);
-		background: var(--pakki-surface);
+		color: var(--pakki-cta-fg);
+		background: var(--pakki-cta-bg);
 	}
 }
 
 .filterPopover {
 	position: absolute;
-	top: 44px;
+	top: 48px;
 	right: 0;
 	width: 268px;
-	background: var(--MI_THEME-bg);
-	border: 1px solid var(--pakki-border-strong);
-	border-radius: 14px;
-	box-shadow: 0 12px 32px var(--MI_THEME-shadow);
-	padding: 6px;
+	background: var(--MI_THEME-popup);
+	border: none;
+	border-radius: var(--pakki-radius-lg);
+	corner-shape: var(--pakki-corner);
+	box-shadow: var(--pakki-shadow-floating);
+	padding: 8px;
 	z-index: 60;
 	animation: pakkiPopDown 160ms var(--pakki-ease-out);
 }
@@ -223,7 +251,8 @@
 	width: 100%;
 	padding: 9px 10px;
 	border: none;
-	border-radius: 10px;
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
 	background: transparent;
 	color: var(--MI_THEME-fg);
 	font-family: inherit;
@@ -250,9 +279,9 @@
 }
 
 .popoverDivider {
-	height: 1px;
-	margin: 4px 6px;
-	background: var(--pakki-border);
+	height: 6px;
+	margin: 2px 0;
+	background: transparent;
 }
 
 .uiSegmented {
@@ -260,16 +289,18 @@
 	grid-template-columns: repeat(3, 1fr);
 	gap: 4px;
 	padding: 4px;
-	background: var(--pakki-surface);
-	border-radius: 12px;
-	border: 1px solid var(--pakki-border);
+	background: var(--pakki-surface-control);
+	border-radius: var(--pakki-radius-md);
+	corner-shape: var(--pakki-corner);
+	border: none;
 	margin: 4px 6px;
 }
 
 .uiSegButton {
 	padding: 6px 8px;
 	border: none;
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
 	background: transparent;
 	color: var(--pakki-fg-muted);
 	font-family: inherit;

@@ -339,27 +339,29 @@ onUnmounted(() => {
 		flex-shrink: 0;
 		width: 36px;
 		height: 36px;
-		margin-left: 8px;
-		border-radius: 999px;
+		margin-left: 4px;
+		border-radius: var(--pakki-radius-sm);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-control);
 		color: var(--MI_THEME-fg);
 		font-size: 1.1rem;
 		transition: background-color 140ms var(--pakki-ease-out);
 
 		&:hover {
-			background: var(--pakki-surface-hover);
+			background: var(--pakki-surface-control-hover);
 		}
 	}
 
 	.root {
 		background: var(--pakki-glass);
-		border-bottom: 1px solid var(--pakki-border);
-		-webkit-backdrop-filter: blur(12px);
-		backdrop-filter: blur(12px);
+		border-bottom: none;
+		-webkit-backdrop-filter: saturate(180%) blur(20px);
+		backdrop-filter: saturate(180%) blur(20px);
 		color: var(--MI_THEME-fg);
 	}
 
 	.upper {
-		--height: 52px;
+		--height: 54px;
 
 		&.slim {
 			--height: 48px;
@@ -367,15 +369,16 @@ onUnmounted(() => {
 	}
 
 	.lower {
-		border-top: 1px solid var(--pakki-border);
+		border-top: none;
+		padding: 0 12px 8px;
 	}
 
 	.titleContainer {
-		margin-left: 16px;
+		margin-left: 12px;
 	}
 
 	.pakkiBackButton + .titleContainer {
-		margin-left: 6px;
+		margin-left: 10px;
 	}
 
 	.title {
@@ -390,17 +393,22 @@ onUnmounted(() => {
 	}
 
 	.button {
-		border-radius: 999px;
+		width: 36px;
+		height: 36px;
+		margin-left: 4px;
+		border-radius: var(--pakki-radius-sm);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-control);
 		color: var(--pakki-fg-muted);
 
 		&:hover {
-			background: var(--pakki-surface-hover);
+			background: var(--pakki-surface-control-hover);
 			color: var(--MI_THEME-fg);
 		}
 
 		&.highlighted {
-			color: var(--MI_THEME-fg);
-			background: var(--MI_THEME-accentedBg);
+			color: var(--pakki-cta-fg);
+			background: var(--pakki-cta-bg);
 		}
 	}
 }

@@ -812,7 +812,11 @@ const keymap = {
 	}
 
 	.note {
-		padding: 16px;
+		margin-top: 6px;
+		padding: 20px 22px;
+		border-radius: var(--pakki-radius-xl);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface);
 		font-size: 1.06rem;
 	}
 
@@ -826,50 +830,75 @@ const keymap = {
 	}
 
 	.quoteNote {
-		padding: 12px 14px;
-		border: 1px solid var(--pakki-border);
-		border-radius: 14px;
-		background: var(--pakki-surface);
+		padding: 14px 16px;
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-nested);
 	}
 
 	.noteFooterButton {
-		border-radius: 999px;
+		border-radius: var(--pakki-radius-xs);
+		corner-shape: var(--pakki-corner);
 		color: var(--pakki-fg-muted);
 
 		&:hover {
-			background: var(--pakki-surface-hover);
+			background: var(--pakki-surface-nested);
 			color: var(--MI_THEME-fg);
 		}
 	}
 
+	.tabs {
+		border: none;
+		margin: 12px 0;
+		padding: 4px;
+		gap: 4px;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-control-hover);
+	}
+
 	.tab {
+		border: none;
+		border-radius: var(--pakki-radius-sm);
+		corner-shape: var(--pakki-corner);
+		padding: 8px 10px;
 		color: var(--pakki-fg-muted);
 	}
 
 	.tabActive {
-		color: var(--MI_THEME-fg);
+		border: none;
+		background: var(--pakki-surface-nested);
+		color: var(--MI_THEME-fgHighlighted);
 		font-weight: 700;
-		border-bottom: 2px solid var(--MI_THEME-fg);
+		box-shadow: var(--pakki-shadow-segment);
 	}
 
 	.reactionTab {
-		padding: 4px 10px;
-		border: 1px solid var(--pakki-border);
-		border-radius: 999px;
-		background: var(--pakki-surface);
+		padding: 5px 10px;
+		border: none;
+		border-radius: var(--pakki-radius-xs);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-control);
 	}
 
 	.reactionTabActive {
-		border-color: var(--MI_THEME-fg);
-		background: var(--MI_THEME-accentedBg);
+		background: var(--pakki-cta-bg);
+		color: var(--pakki-cta-fg);
 		font-weight: 700;
+	}
+
+	.reply:not(:first-child) {
+		border-top: none;
 	}
 
 	.deleted {
 		margin: 8px 16px;
 		padding: 20px;
-		border: 1px solid var(--pakki-border);
-		border-radius: 12px;
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-nested);
 	}
 }
 </style>

@@ -163,20 +163,23 @@ const vote = async (id: number) => {
 :global(body[data-ui='pakki']) {
 	.choice {
 		margin: 6px 0;
-		padding: 6px 10px;
-		background: var(--pakki-surface);
-		border: 1px solid var(--pakki-border);
-		border-radius: 10px;
-		transition: border-color 140ms var(--pakki-ease-out), background-color 140ms var(--pakki-ease-out);
+		padding: 9px 14px;
+		background: var(--pakki-surface-nested);
+		border: none;
+		border-radius: var(--pakki-radius-sm);
+		corner-shape: var(--pakki-corner);
+		transition: background-color 140ms var(--pakki-ease-out);
 
 		&:hover {
-			border-color: var(--pakki-border-strong);
+			background: var(--pakki-surface-hover);
 		}
 	}
 
 	.bg {
 		background: var(--MI_THEME-accentedBg);
-		border-right: 1px solid var(--pakki-border-strong);
+		border-right: none;
+		border-radius: var(--pakki-radius-sm);
+		corner-shape: var(--pakki-corner);
 	}
 
 	.fg {

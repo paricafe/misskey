@@ -786,8 +786,10 @@ onDeactivated(disposeBannerParallaxResizeObserver);
 
 :global(body[data-ui='pakki']) {
 	.tl {
-		border: 1px solid var(--pakki-border);
-		border-radius: 14px;
+		border: none;
+		border-radius: var(--pakki-radius-lg);
+		corner-shape: var(--pakki-corner);
+		background: transparent;
 	}
 }
 </style>

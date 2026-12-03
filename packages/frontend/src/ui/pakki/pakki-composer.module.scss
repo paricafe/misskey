@@ -6,14 +6,20 @@
 .composer {
 	display: flex;
 	gap: 12px;
-	padding: 16px 22px 14px;
-	border-bottom: 1px solid var(--pakki-border);
-	background: var(--MI_THEME-bg);
-	transition: padding 140ms var(--pakki-ease-out);
+	margin: 2px 0 12px;
+	padding: 14px 16px;
+	border: none;
+	border-radius: var(--pakki-radius-lg);
+	background: var(--pakki-surface);
+	transition: padding 140ms var(--pakki-ease-out), background-color 140ms var(--pakki-ease-out);
 
 	&.composerIdle {
 		align-items: center;
-		padding: 12px 22px;
+		padding: 10px 14px;
+
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
 
 		.composerAvatar {
 			width: 34px;
@@ -25,10 +31,9 @@
 .composerAvatar {
 	width: 40px;
 	height: 40px;
-	border-radius: 999px;
+	border-radius: var(--pakki-radius-avatar);
 	object-fit: cover;
 	flex-shrink: 0;
-	border: 1px solid var(--pakki-border);
 	transition: width 140ms var(--pakki-ease-out), height 140ms var(--pakki-ease-out);
 }
 
@@ -60,10 +65,10 @@
 
 .cwInput {
 	width: 100%;
-	padding: 8px 12px;
-	border: 1px solid var(--pakki-border-strong);
-	border-radius: 10px;
-	background: var(--pakki-surface);
+	padding: 9px 12px;
+	border: none;
+	border-radius: var(--pakki-radius-sm);
+	background: var(--pakki-surface-nested);
 	color: var(--MI_THEME-fg);
 	font-family: inherit;
 	font-size: 14px;
@@ -72,7 +77,7 @@
 
 	&:focus {
 		outline: none;
-		border-color: var(--MI_THEME-fg);
+		box-shadow: 0 0 0 2px var(--MI_THEME-focus);
 	}
 }
 
@@ -110,8 +115,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-	padding-top: 8px;
-	border-top: 1px solid var(--pakki-border);
+	padding-top: 4px;
 }
 
 .composerToolbar {
@@ -127,8 +131,7 @@
 	align-items: center;
 	flex-wrap: wrap;
 	gap: 6px;
-	padding-top: 6px;
-	border-top: 1px solid var(--pakki-border);
+	padding-top: 4px;
 }
 
 .composerTools {
@@ -146,24 +149,24 @@
 	gap: 5px;
 	height: 30px;
 	padding: 0 8px;
-	border: 1px solid transparent;
-	border-radius: 999px;
+	border: none;
+	border-radius: var(--pakki-radius-sm);
 	background: transparent;
 	color: var(--pakki-fg-muted);
 	font-family: inherit;
 	font-size: 12px;
 	font-weight: 600;
 	cursor: pointer;
-	transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out), border-color 140ms var(--pakki-ease-out);
+	transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out), box-shadow 140ms var(--pakki-ease-out);
 
 	&:hover {
-		background: var(--pakki-surface-hover);
+		background: var(--pakki-surface-nested);
 		color: var(--MI_THEME-fg);
 	}
 
 	&.pillToggleActive {
-		background: var(--pakki-surface);
-		border-color: var(--pakki-border-strong);
+		background: var(--pakki-surface-nested);
+		box-shadow: var(--pakki-shadow-segment);
 		color: var(--MI_THEME-fg);
 	}
 }
@@ -198,10 +201,10 @@
 }
 
 .postButton {
-	height: 34px;
+	height: 36px;
 	padding: 0 18px;
 	border: none;
-	border-radius: 999px;
+	border-radius: var(--pakki-radius-sm);
 	background: var(--pakki-cta-bg);
 	color: var(--pakki-cta-fg);
 	font-family: inherit;
@@ -263,10 +266,10 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
-	padding: 3px 8px;
-	border: 1px solid var(--pakki-border-strong);
-	border-radius: 999px;
-	background: var(--pakki-surface);
+	padding: 4px 10px;
+	border: none;
+	border-radius: var(--pakki-radius-xs);
+	background: var(--pakki-surface-nested);
 	color: var(--MI_THEME-fg);
 	font-size: 12px;
 	font-weight: 600;
@@ -308,10 +311,10 @@
 .attachmentCard,
 .uploadingCard {
 	position: relative;
-	border: 1px solid var(--pakki-border);
-	border-radius: 12px;
+	border: none;
+	border-radius: var(--pakki-radius-md);
 	overflow: hidden;
-	background: var(--pakki-surface);
+	background: var(--pakki-surface-nested);
 	height: 96px;
 }
 
@@ -373,9 +376,9 @@
 	min-width: 24px;
 	height: 22px;
 	padding: 0 5px;
-	border: 1px solid var(--pakki-border-strong);
-	border-radius: 999px;
-	background: var(--pakki-glass);
+	border: none;
+	border-radius: var(--pakki-radius-xs);
+	background: var(--pakki-surface-nested);
 	color: var(--MI_THEME-fg);
 	font-family: var(--pakki-font-mono);
 	font-size: 10px;
@@ -385,15 +388,14 @@
 	&.attachmentActionBtnActive {
 		background: var(--pakki-cta-bg);
 		color: var(--pakki-cta-fg);
-		border-color: transparent;
 	}
 }
 
 .pollEditor {
-	border: 1px solid var(--pakki-border);
-	border-radius: 12px;
-	padding: 10px;
-	background: var(--pakki-surface);
+	border: none;
+	border-radius: var(--pakki-radius-md);
+	padding: 12px;
+	background: var(--pakki-surface-nested);
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
@@ -431,9 +433,9 @@
 	min-width: 0;
 	height: 34px;
 	padding: 0 10px;
-	border: 1px solid var(--MI_THEME-inputBorder);
-	border-radius: 8px;
-	background: var(--MI_THEME-bg);
+	border: none;
+	border-radius: var(--pakki-radius-sm);
+	background: var(--pakki-surface-control);
 	color: var(--MI_THEME-fg);
 	font-family: inherit;
 	font-size: 13px;
@@ -441,7 +443,7 @@
 
 	&:focus {
 		outline: none;
-		border-color: var(--MI_THEME-fg);
+		box-shadow: 0 0 0 2px var(--MI_THEME-focus);
 	}
 }
 
@@ -464,10 +466,10 @@
 .compactSelect {
 	height: 30px;
 	max-width: 104px;
-	padding: 0 8px;
-	border: 1px solid var(--pakki-border);
-	border-radius: 999px;
-	background: var(--pakki-surface);
+	padding: 0 10px;
+	border: none;
+	border-radius: var(--pakki-radius-sm);
+	background: var(--pakki-surface-nested);
 	color: var(--pakki-fg-muted);
 	font-family: inherit;
 	font-size: 12px;
@@ -476,8 +478,12 @@
 	cursor: pointer;
 
 	&.compactSelectActive {
-		background: var(--MI_THEME-accentedBg);
-		border-color: var(--MI_THEME-fg);
-		color: var(--MI_THEME-fg);
+		background: var(--pakki-cta-bg);
+		color: var(--pakki-cta-fg);
 	}
+}
+
+.composer, .composerAvatar, .cwInput, .pillToggle, .postButton, .composerChip,
+.attachmentCard, .uploadingCard, .attachmentActionBtn, .pollEditor, .pollChoiceInput, .compactSelect {
+	corner-shape: var(--pakki-corner);
 }
