@@ -14,6 +14,7 @@ import type { MiNote } from '@/models/Note.js';
 import type { Packed } from '@/misc/json-schema.js';
 import { bindThis } from '@/decorators.js';
 import { FilterUnionByProperty, groupedNotificationTypes } from '@/types.js';
+import { getSpecifiedOtherRecipientIds, isFederatedDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { CacheService } from '@/core/CacheService.js';
 import { RoleEntityService } from './RoleEntityService.js';
 import { ChatEntityService } from './ChatEntityService.js';
@@ -80,7 +81,7 @@ export class NotificationEntityService implements OnModuleInit {
 		if (options.checkValidNotifier !== false && !(await this.#isValidNotifier(notification, meId))) return null;
 
 		const needsNote = NOTE_REQUIRED_NOTIFICATION_TYPES.has(notification.type) && 'noteId' in notification;
-		const noteIfNeed = needsNote ? (
+		const noteIfNeed = needsNote ? await (
 			hint?.packedNotes != null
 				? hint.packedNotes.get(notification.noteId)
 				: this.noteEntityService.pack(notification.noteId, { id: meId }, {
@@ -88,6 +89,7 @@ export class NotificationEntityService implements OnModuleInit {
 				})
 		) : undefined;
 		if (needsNote && !noteIfNeed) return null;
+		if (hint == null && noteIfNeed && await this.#isFederatedDirectMessagePackedNote(noteIfNeed)) return null;
 
 		const needsUser = 'notifierId' in notification;
 		const userIfNeed = needsUser ? (
@@ -209,7 +211,20 @@ export class NotificationEntityService implements OnModuleInit {
 				},
 			},
 		}) : [];
-		const packedNotesArray = await this.noteEntityService.packMany(notes, { id: meId }, {
+		const dmPeerIds = [...new Set(
+			notes.flatMap(note => note.visibility === 'specified' && note.userHost == null
+				? getSpecifiedOtherRecipientIds(note)
+				: []),
+		)].filter(id => !usersById.has(id));
+		if (dmPeerIds.length > 0) {
+			const dmPeers = await this.usersRepository.find({
+				where: { id: In(dmPeerIds) },
+			});
+			for (const peer of dmPeers) usersById.set(peer.id, peer);
+		}
+		const dmKnownUsers = Array.from(usersById.values());
+		const visibleNotes = notes.filter(note => !isFederatedDirectMessageNote(note, dmKnownUsers));
+		const packedNotesArray = await this.noteEntityService.packMany(visibleNotes, { id: meId }, {
 			detail: true,
 		});
 		const packedNotes = new Map(packedNotesArray.map(p => [p.id, p]));
@@ -346,5 +361,17 @@ export class NotificationEntityService implements OnModuleInit {
 		);
 
 		return { notifications: filteredNotifications, usersById };
+	}
+
+	async #isFederatedDirectMessagePackedNote(note: Packed<'Note'>): Promise<boolean> {
+		if (note.visibility !== 'specified') return false;
+		const others = getSpecifiedOtherRecipientIds(note);
+		if (others.length !== 1) return false;
+		if (note.user?.host != null) return true;
+		const peer = await this.usersRepository.findOne({
+			where: { id: others[0] },
+			select: { id: true, host: true },
+		});
+		return peer?.host != null;
 	}
 }

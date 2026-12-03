@@ -16,7 +16,7 @@ import { ChatEntityService } from '@/core/entities/ChatEntityService.js';
 import { ApRendererService } from '@/core/activitypub/ApRendererService.js';
 import { PushNotificationService } from '@/core/PushNotificationService.js';
 import { bindThis } from '@/decorators.js';
-import type { ChatApprovalsRepository, ChatMessagesRepository, ChatRoomInvitationsRepository, ChatRoomMembershipsRepository, ChatRoomsRepository, MiChatMessage, MiChatRoom, MiChatRoomMembership, MiDriveFile, MiUser, MutingsRepository, UsersRepository } from '@/models/_.js';
+import type { ChatApprovalsRepository, ChatMessagesRepository, ChatRoomInvitationsRepository, ChatRoomMembershipsRepository, ChatRoomsRepository, MiChatMessage, MiChatRoom, MiChatRoomMembership, MiDriveFile, MiNote, MiUser, MutingsRepository, UsersRepository } from '@/models/_.js';
 import { UserBlockingService } from '@/core/UserBlockingService.js';
 import { QueryService } from '@/core/QueryService.js';
 import { RoleService } from '@/core/RoleService.js';
@@ -330,6 +330,29 @@ export class ChatService {
 	): Promise<void> {
 		const redisPipeline = this.redisClient.pipeline();
 		redisPipeline.del(`newChatMessagesExists:${readerId}`);
+		await redisPipeline.exec();
+	}
+
+	@bindThis
+	public async markFederatedDirectMessageUnread(
+		recipientId: MiUser['id'],
+		senderId: MiUser['id'],
+		noteId: MiNote['id'],
+	): Promise<void> {
+		const redisPipeline = this.redisClient.pipeline();
+		redisPipeline.set(`newFederatedDmExists:${recipientId}:${senderId}`, noteId);
+		redisPipeline.sadd(`newChatMessagesExists:${recipientId}`, `fed:${senderId}`);
+		await redisPipeline.exec();
+	}
+
+	@bindThis
+	public async readFederatedDirectMessage(
+		readerId: MiUser['id'],
+		peerId: MiUser['id'],
+	): Promise<void> {
+		const redisPipeline = this.redisClient.pipeline();
+		redisPipeline.del(`newFederatedDmExists:${readerId}:${peerId}`);
+		redisPipeline.srem(`newChatMessagesExists:${readerId}`, `fed:${peerId}`);
 		await redisPipeline.exec();
 	}
 

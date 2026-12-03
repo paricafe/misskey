@@ -31,6 +31,7 @@ import { trackPromise } from '@/misc/promise-tracker.js';
 import { isQuote, isRenote } from '@/misc/is-renote.js';
 import { ReactionsBufferingService } from '@/core/ReactionsBufferingService.js';
 import { PER_NOTE_REACTION_USER_PAIR_CACHE_MAX } from '@/const.js';
+import { isFederatedDirectMessageNote } from '@/misc/is-direct-message-note.js';
 
 const FALLBACK = '\u2764';
 
@@ -294,7 +295,7 @@ export class ReactionService {
 			userId: user.id,
 		});
 
-		if (note.userHost === null) {
+		if (note.userHost === null && !isFederatedDirectMessageNote(note, [{ id: user.id, host: user.host }])) {
 			const isThreadMuted = await this.noteThreadMutingsRepository.exists({
 				where: {
 					userId: note.userId,

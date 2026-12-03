@@ -89,9 +89,18 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 		const handleToggleDrawer = () => {
 			setOverlay((prev) => prev.kind === 'drawer' ? { kind: 'none' } : { kind: 'drawer' });
 		};
+		const handleOpenDrawer = () => {
+			if (isMobile) {
+				setOverlay({ kind: 'drawer' });
+			}
+		};
 		window.addEventListener('pakki:toggle-drawer', handleToggleDrawer);
-		return () => window.removeEventListener('pakki:toggle-drawer', handleToggleDrawer);
-	}, []);
+		window.addEventListener('pakki:open-drawer', handleOpenDrawer);
+		return () => {
+			window.removeEventListener('pakki:toggle-drawer', handleToggleDrawer);
+			window.removeEventListener('pakki:open-drawer', handleOpenDrawer);
+		};
+	}, [isMobile]);
 
 	useEffect(() => {
 		const handleKeydown = (ev: globalThis.KeyboardEvent) => {

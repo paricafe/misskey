@@ -16,6 +16,7 @@ import { FanoutTimelineService } from '@/core/FanoutTimelineService.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { trackPromise } from '@/misc/promise-tracker.js';
 import { ChannelMutingService } from '@/core/ChannelMutingService.js';
+import { excludeFederatedDirectMessages } from '@/misc/is-direct-message-note.js';
 import { ApiError } from '../../error.js';
 
 export const meta = {
@@ -125,6 +126,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			}
 
 			this.queryService.generateVisibilityQuery(query, me);
+			excludeFederatedDirectMessages(query);
 			this.queryService.generateBaseNoteFilteringQuery(query, me);
 
 			const notes = await query.getMany();

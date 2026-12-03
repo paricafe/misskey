@@ -43,6 +43,8 @@ import { QueueService } from '@/core/QueueService.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { ApRendererService } from '@/core/activitypub/ApRendererService.js';
+import { ChatService } from '@/core/ChatService.js';
+import { isFederatedDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { ApDeliverManagerService } from '@/core/activitypub/ApDeliverManagerService.js';
 import { RemoteUserResolveService } from '@/core/RemoteUserResolveService.js';
 import { bindThis } from '@/decorators.js';
@@ -268,6 +270,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 		private userBlockingService: UserBlockingService,
 		private cacheService: CacheService,
 		private loggerService: LoggerService,
+		private chatService: ChatService,
 	) {
 		this.logger = this.loggerService.getLogger('note-create');
 		this.updateNotesCountQueue = new CollapsedQueue(process.env.NODE_ENV !== 'test' ? 60 * 1000 * 5 : 0, this.collapseNotesCount, this.performUpdateNotesCount);
@@ -789,14 +792,20 @@ export class NoteCreateService implements OnApplicationShutdown {
 			this.hashtagService.updateHashtags(user, tags);
 		}
 
+		const isFederatedDm = isFederatedDirectMessageNote(note, data.visibleUsers ?? mentionedUsers);
+
 		this.incNotesCountOfUser(user);
 
-		this.pushToTl(note, user);
+		if (!isFederatedDm) {
+			this.pushToTl(note, user);
+		}
 
-		const matchedAntennas = this.antennaService.addNoteToAntennas({
-			...note,
-			channel: data.channel ?? null,
-		}, user);
+		const matchedAntennas = isFederatedDm
+			? Promise.resolve([])
+			: this.antennaService.addNoteToAntennas({
+				...note,
+				channel: data.channel ?? null,
+			}, user);
 
 		const childTargets = new Map<MiNote['id'], MiNote>();
 
@@ -866,9 +875,11 @@ export class NoteCreateService implements OnApplicationShutdown {
 
 			const noteObj = await this.noteEntityService.pack(note, null, { skipHide: true, withReactionAndUserPairCache: true });
 
-			this.globalEventService.publishNotesStream(noteObj);
+			if (!isFederatedDm) {
+				this.globalEventService.publishNotesStream(noteObj);
 
-			this.roleService.addNoteToRoleTimeline(noteObj);
+				this.roleService.addNoteToRoleTimeline(noteObj);
+			}
 
 			matchedAntennas.then(antennas => {
 				for (const antenna of antennas) {
@@ -880,7 +891,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 
 			const nm = new NotificationManager(this.mutingsRepository, this.notificationService, this.followingsRepository, user, note);
 
-			await this.createMentionedEvents(mentionedUsers, note, nm);
+			await this.createMentionedEvents(mentionedUsers, note, nm, isFederatedDm);
 
 			if (data.reply) {
 				if (data.reply.userHost === null) {
@@ -891,7 +902,9 @@ export class NoteCreateService implements OnApplicationShutdown {
 						});
 
 					if (!muted) {
-						nm.push(data.reply.userId, 'reply');
+						if (!isFederatedDm) {
+							nm.push(data.reply.userId, 'reply');
+						}
 
 						const packedForReplyUser = await this.noteEntityService.pack(note, { id: data.reply.userId }, { detail: true });
 						if (!packedForReplyUser.isHidden) {
@@ -912,7 +925,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 							return null;
 						});
 
-					if (muted === false) {
+					if (muted === false && !isFederatedDm) {
 						nm.push(data.renote.userId, type);
 					}
 
@@ -926,7 +939,9 @@ export class NoteCreateService implements OnApplicationShutdown {
 				}
 			}
 
-			nm.notify();
+			if (!isFederatedDm) {
+				nm.notify();
+			}
 		}
 
 		if (data.channel) {
@@ -1058,7 +1073,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 	}
 
 	@bindThis
-	private async createMentionedEvents(mentionedUsers: MinimumUser[], note: MiNote, nm: NotificationManager) {
+	private async createMentionedEvents(mentionedUsers: MinimumUser[], note: MiNote, nm: NotificationManager, isFederatedDm = false) {
 		for (const u of mentionedUsers.filter(u => this.userEntityService.isLocalUser(u))) {
 			try {
 				if (await this.isMutedByRecipient(u.id, note.threadId ?? note.id, note)) {
@@ -1072,7 +1087,13 @@ export class NoteCreateService implements OnApplicationShutdown {
 				this.globalEventService.publishMainStream(u.id, 'mention', detailPackedNote);
 				this.webhookService.enqueueUserWebhook(u.id, 'mention', { note: detailPackedNote });
 
-				nm.push(u.id, 'mention');
+				if (isFederatedDm) {
+					if (u.id !== note.userId) {
+						await this.chatService?.markFederatedDirectMessageUnread(u.id, note.userId, note.id);
+					}
+				} else {
+					nm.push(u.id, 'mention');
+				}
 			} catch (error) {
 				this.logPostCreatedError(note, 'mentionNotification', error);
 			}

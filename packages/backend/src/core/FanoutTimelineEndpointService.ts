@@ -21,6 +21,7 @@ import { isReply } from '@/misc/is-reply.js';
 import { isInstanceMuted } from '@/misc/is-instance-muted.js';
 import { ChannelMutingService } from '@/core/ChannelMutingService.js';
 import { isChannelRelated } from '@/misc/is-channel-related.js';
+import { excludeFederatedDirectMessages } from '@/misc/is-direct-message-note.js';
 
 type NoteFilter = (note: MiNote) => boolean;
 
@@ -219,6 +220,8 @@ export class FanoutTimelineEndpointService {
 			.leftJoinAndSelect('reply.user', 'replyUser')
 			.leftJoinAndSelect('renote.user', 'renoteUser')
 			.leftJoinAndSelect('note.channel', 'channel');
+
+		excludeFederatedDirectMessages(query);
 
 		const notes = (await query.getMany()).filter(noteFilter);
 

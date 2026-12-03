@@ -9,6 +9,7 @@ import { onBeforeUnmount } from 'vue';
 
 type Events = {
 	clientNotification: (notification: Misskey.entities.Notification) => void;
+	openDrawerMenu: () => void;
 	notePosted: (note: Misskey.entities.Note) => void;
 	noteUpdated: (note: Misskey.entities.Note) => void;
 	noteDeleted: (noteId: Misskey.entities.Note['id']) => void;

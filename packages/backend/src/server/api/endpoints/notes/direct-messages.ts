@@ -13,6 +13,7 @@ import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { GetterService } from '@/server/api/GetterService.js';
 import { ApiError } from '@/server/api/error.js';
 import { sqlLikeEscape } from '@/misc/sql-like-escape.js';
+import { ChatService } from '@/core/ChatService.js';
 import { DI } from '@/di-symbols.js';
 
 export const meta = {
@@ -66,6 +67,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private noteEntityService: NoteEntityService,
 		private queryService: QueryService,
 		private getterService: GetterService,
+		private chatService: ChatService,
 	) {
 		super(meta, paramDef, async (ps, me) => {
 			if (ps.userId != null) {
@@ -167,6 +169,9 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		}
 
 		const notes = await query.limit(ps.limit).getMany();
+		if (other.host != null) {
+			await this.chatService?.readFederatedDirectMessage(me.id, other.id);
+		}
 		return await this.noteEntityService.packMany(notes, me);
 	}
 

@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<PageWithHeader v-model:tab="src" data-pakki-timeline-page :actions="headerActions" :tabs="$i ? headerTabs : headerTabsWhenNotLogin" :swipable="true" :displayMyAvatar="true" :canOmitTitle="true">
+<PageWithHeader v-model:tab="src" data-pakki-timeline-page :actions="headerActions" :tabs="$i ? headerTabs : headerTabsWhenNotLogin" :swipable="true" :allowOverswipeStart="true" :displayMyAvatar="true" :canOmitTitle="true" @overswipeStart="onOverswipeStart">
 	<div class="_spacer" data-pakki-timeline-spacer style="--MI_SPACER-w: 800px;">
 		<MkTip v-if="isBasicTimeline(src)" :k="`tl.${src}`" style="margin-bottom: var(--MI-margin);">
 			{{ i18n.ts._timelineDescription[src] }}
@@ -58,13 +58,21 @@ import { deepMerge } from '@/utility/merge.js';
 import { openAntennasMenu, openChannelsMenu, openListsMenu } from '@/ui/timeline-menus.js';
 import { availableBasicTimelines, hasWithReplies, isAvailableBasicTimeline, isBasicTimeline, basicTimelineIconClass } from '@/timelines.js';
 import { prefer } from '@/preferences.js';
-import { useGlobalEvent } from '@/events.js';
+import { globalEvents, useGlobalEvent } from '@/events.js';
 
 const tlComponent = useTemplateRef('tlComponent');
 
 useGlobalEvent('reloadTimeline', () => {
 	tlComponent.value?.reloadTimeline();
 });
+
+function onOverswipeStart(): void {
+	if (isPakkiUi) {
+		window.dispatchEvent(new CustomEvent('pakki:open-drawer'));
+	} else {
+		globalEvents.emit('openDrawerMenu');
+	}
+}
 
 type TimelinePageSrc = BasicTimelineType | `list:${string}` | `antenna:${string}`;
 
@@ -248,37 +256,61 @@ const headerActions = computed<PageHeaderItem[]>(() => {
 	return items;
 });
 
-const headerTabs = computed(() => [...(prefer.r.pinnedUserLists.value.map(l => ({
-	key: 'list:' + l.id,
-	title: l.name,
-	icon: 'ti ti-star',
-	iconOnly: true,
-}))), ...(prefer.r.pinnedAntennas.value.map(a => ({
-	key: 'antenna:' + a.id,
-	title: a.name,
-	icon: 'ti ti-antenna',
-	iconOnly: true,
-}))), ...availableBasicTimelines().filter(tl => !isPakkiUi || tl !== 'social').map(tl => ({
-	key: tl,
-	title: i18n.ts._timelines[tl],
-	icon: basicTimelineIconClass(tl),
-	iconOnly: true,
-})), {
-	icon: 'ti ti-list',
-	title: i18n.ts.lists,
-	iconOnly: true,
-	onClick: chooseList,
-}, {
-	icon: 'ti ti-antenna',
-	title: i18n.ts.antennas,
-	iconOnly: true,
-	onClick: chooseAntenna,
-}, ...(!isPakkiUi ? [{
-	icon: 'ti ti-device-tv',
-	title: i18n.ts.channel,
-	iconOnly: true,
-	onClick: chooseChannel,
-}] : [])] as Tab[]);
+const headerTabs = computed(() => {
+	if (isPakkiUi) {
+		return [
+			...availableBasicTimelines().filter(tl => tl !== 'social').map(tl => ({
+				key: tl,
+				title: i18n.ts._timelines[tl],
+				icon: basicTimelineIconClass(tl),
+				iconOnly: true,
+			})),
+			...prefer.r.pinnedUserLists.value.map(l => ({
+				key: 'list:' + l.id,
+				title: l.name,
+				icon: 'ti ti-star',
+				iconOnly: true,
+			})),
+			...prefer.r.pinnedAntennas.value.map(a => ({
+				key: 'antenna:' + a.id,
+				title: a.name,
+				icon: 'ti ti-antenna',
+				iconOnly: true,
+			})),
+		] as Tab[];
+	}
+	return [...(prefer.r.pinnedUserLists.value.map(l => ({
+		key: 'list:' + l.id,
+		title: l.name,
+		icon: 'ti ti-star',
+		iconOnly: true,
+	}))), ...(prefer.r.pinnedAntennas.value.map(a => ({
+		key: 'antenna:' + a.id,
+		title: a.name,
+		icon: 'ti ti-antenna',
+		iconOnly: true,
+	}))), ...availableBasicTimelines().map(tl => ({
+		key: tl,
+		title: i18n.ts._timelines[tl],
+		icon: basicTimelineIconClass(tl),
+		iconOnly: true,
+	})), {
+		icon: 'ti ti-list',
+		title: i18n.ts.lists,
+		iconOnly: true,
+		onClick: chooseList,
+	}, {
+		icon: 'ti ti-antenna',
+		title: i18n.ts.antennas,
+		iconOnly: true,
+		onClick: chooseAntenna,
+	}, {
+		icon: 'ti ti-device-tv',
+		title: i18n.ts.channel,
+		iconOnly: true,
+		onClick: chooseChannel,
+	}] as Tab[];
+});
 
 const headerTabsWhenNotLogin = computed(() => [...availableBasicTimelines().filter(tl => !isPakkiUi || tl !== 'social').map(tl => ({
 	key: tl,

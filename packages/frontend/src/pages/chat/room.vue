@@ -102,6 +102,7 @@ import { useStream } from '@/stream.js';
 import * as sound from '@/utility/sound.js';
 import { i18n } from '@/i18n.js';
 import { ensureSignin } from '@/i.js';
+import { refreshCurrentAccount } from '@/accounts.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { definePage } from '@/page.js';
 import MkButton from '@/components/MkButton.vue';
@@ -199,6 +200,10 @@ function appendFederatedMessage(message: UnifiedChatMessage, isIncomingFromPeer:
 function onFederatedMention(note: Misskey.entities.Note) {
 	if (!user.value || !isDirectMessageNoteWithPeer(note, $i.id, user.value.id)) return;
 	appendFederatedMessage(noteToUnifiedMessage(note, $i, user.value), note.userId !== $i.id);
+	if (note.userId !== $i.id && !window.document.hidden && isActivated) {
+		void misskeyApi('notes/direct-messages', { userId: user.value.id, limit: 1 })
+			.then(() => refreshCurrentAccount());
+	}
 }
 
 function onSentFederatedNote(note: Misskey.entities.Note) {
@@ -396,6 +401,10 @@ async function initialize() {
 
 	initialized.value = true;
 	initializing.value = false;
+
+	if ($i.hasUnreadChatMessages) {
+		void refreshCurrentAccount();
+	}
 }
 
 let isActivated = true;

@@ -24,12 +24,16 @@ describe('notes/direct-messages', () => {
 		vi.spyOn(query, 'leftJoinAndSelect').mockReturnValue(query);
 		vi.spyOn(query, 'getMany').mockResolvedValue([]);
 
+		const chatService = {
+			readFederatedDirectMessage: vi.fn().mockResolvedValue(undefined),
+		};
 		const queryService = createQueryServiceMock(query);
 		const endpoint = new DirectMessagesEndpoint(
 			{ createQueryBuilder: () => query } as never,
 			{ packMany: vi.fn().mockResolvedValue([]) } as never,
 			queryService as never,
-			{ getUser: vi.fn().mockResolvedValue({ id: '9x00000002' }) } as never,
+			{ getUser: vi.fn().mockResolvedValue({ id: '9x00000002', host: 'remote.example' }) } as never,
+			chatService as never,
 		);
 
 		await endpoint.exec({ userId: '9x00000002', query: '100%_test', limit: 20 }, { id: '9x00000001' } as never, null);
@@ -41,6 +45,7 @@ describe('notes/direct-messages', () => {
 		expect(params).toContainEqual(['9x00000001', '9x00000002']);
 		expect(params).toContain('%100\\%\\_test%');
 		expect(queryService.generateBaseNoteFilteringQuery).toHaveBeenCalledWith(query, { id: '9x00000001' }, { excludeUserFromMute: '9x00000002' });
+		expect(chatService.readFederatedDirectMessage).toHaveBeenCalledWith('9x00000001', '9x00000002');
 	});
 
 	test('maps unknown target user to noSuchUser ApiError', async () => {
@@ -49,6 +54,7 @@ describe('notes/direct-messages', () => {
 			{ packMany: vi.fn() } as never,
 			createQueryServiceMock(new DataSource({ type: 'postgres' }).createQueryBuilder()) as never,
 			{ getUser: vi.fn().mockRejectedValue({ id: '15348ddd-432d-49c2-8a5a-8069753becff' }) } as never,
+			{ readFederatedDirectMessage: vi.fn() } as never,
 		);
 
 		await expect(
@@ -81,6 +87,7 @@ describe('notes/direct-messages', () => {
 			{ packMany } as never,
 			createQueryServiceMock(latestQuery) as never,
 			{ getUser: vi.fn() } as never,
+			{ readFederatedDirectMessage: vi.fn() } as never,
 		);
 
 		const result = await endpoint.exec({ history: true, limit: 15 }, { id: 'me-1' } as never, null);
@@ -108,6 +115,7 @@ describe('notes/direct-messages', () => {
 			{ packMany: vi.fn().mockResolvedValue([]) } as never,
 			createQueryServiceMock(query) as never,
 			{ getUser: vi.fn() } as never,
+			{ readFederatedDirectMessage: vi.fn() } as never,
 		);
 
 		await endpoint.exec({ query: 'hello', limit: 10 }, { id: 'me-1' } as never, null);

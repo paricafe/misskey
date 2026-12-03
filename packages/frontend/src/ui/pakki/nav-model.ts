@@ -5,7 +5,7 @@
 
 import type { BasicTimelineType } from '@/timelines.js';
 import type { PakkiNavGroup, PakkiNavItem, PakkiTimelineSrc, PakkiTimelineTab } from './types.js';
-import { availableBasicTimelines, basicTimelineIconClass } from '@/timelines.js';
+import { basicTimelineIconClass } from '@/timelines.js';
 import { instance } from '@/instance.js';
 import { canAccessDirectMessages } from '@/utility/direct-message.js';
 import { $i } from '@/i.js';
@@ -220,8 +220,12 @@ export function buildNavItems(
 }
 
 export function buildTimelineTabs(currentUser: typeof $i = $i): PakkiTimelineTab[] {
-	const basicTabs: PakkiTimelineTab[] = availableBasicTimelines()
-		.filter((tl) => tl !== 'social')
+	const basicTabs: PakkiTimelineTab[] = (['home', 'local', 'global'] as const)
+		.filter((tl) => {
+			if (tl === 'home') return currentUser != null;
+			if (tl === 'local') return currentUser ? Boolean(currentUser.policies?.ltlAvailable) : Boolean(instance.policies?.ltlAvailable);
+			return currentUser ? Boolean(currentUser.policies?.gtlAvailable) : Boolean(instance.policies?.gtlAvailable);
+		})
 		.map((tl) => ({
 			key: tl,
 			label: getBasicTimelineLabel(tl),

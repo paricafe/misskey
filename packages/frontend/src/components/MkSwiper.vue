@@ -37,13 +37,15 @@ const tabModel = defineModel<string>('tab');
 
 const props = defineProps<{
 	tabs: Tab[];
+	allowOverswipeStart?: boolean;
 }>();
 
 const emit = defineEmits<{
 	(ev: 'swiped', newKey: string, direction: 'left' | 'right'): void;
+	(ev: 'overswipeStart'): void;
 }>();
 
-const shouldAnimate = computed(() => prefer.r.enableHorizontalSwipe.value || prefer.r.animation.value);
+const shouldAnimate = computed(() => prefer.r.enableHorizontalSwipe.value || Boolean(props.allowOverswipeStart) || prefer.r.animation.value);
 
 const MIN_SWIPE_DISTANCE = 20;
 
@@ -51,12 +53,18 @@ const SWIPE_DISTANCE_THRESHOLD = 70;
 
 const MAX_SWIPE_DISTANCE = 120;
 
+const OVERSWIPE_MAX_PULL = 72;
+
 const SWIPE_DIRECTION_ANGLE_THRESHOLD = 50;
 
 let startScreenX: number | null = null;
 let startScreenY: number | null = null;
 
 const currentTabIndex = computed(() => props.tabs.findIndex(tab => tab.key === tabModel.value));
+const canSwipeTabs = () => prefer.r.enableHorizontalSwipe.value && props.tabs.length > 1;
+const canTrackSwipe = () => canSwipeTabs() || Boolean(props.allowOverswipeStart);
+const isAtStartEdge = () => currentTabIndex.value <= 0 || Boolean(props.tabs[currentTabIndex.value - 1]?.onClick);
+const isAtEndEdge = () => currentTabIndex.value === -1 || currentTabIndex.value >= props.tabs.length - 1 || Boolean(props.tabs[currentTabIndex.value + 1]?.onClick);
 
 const pullDistance = ref(0);
 const isSwipingForClass = ref(false);
@@ -64,7 +72,7 @@ let swipeAborted = false;
 let swipeDirectionLocked: 'horizontal' | 'vertical' | null = null;
 
 function touchStart(event: TouchEvent) {
-	if (!prefer.r.enableHorizontalSwipe.value) return;
+	if (!canTrackSwipe()) return;
 
 	if (event.touches.length !== 1) return;
 
@@ -76,7 +84,7 @@ function touchStart(event: TouchEvent) {
 }
 
 function touchMove(event: TouchEvent) {
-	if (!prefer.r.enableHorizontalSwipe.value) return;
+	if (!canTrackSwipe()) return;
 
 	if (event.touches.length !== 1) return;
 
@@ -109,49 +117,72 @@ function touchMove(event: TouchEvent) {
 	}
 
 	if (Math.abs(distanceX) < MIN_SWIPE_DISTANCE) return;
-	if (Math.abs(distanceX) > MAX_SWIPE_DISTANCE) return;
 
-	if (currentTabIndex.value === 0 || props.tabs[currentTabIndex.value - 1].onClick) {
-		distanceX = Math.min(distanceX, 0);
-	}
-	if (currentTabIndex.value === props.tabs.length - 1 || props.tabs[currentTabIndex.value + 1].onClick) {
+	const tabsEnabled = canSwipeTabs();
+	const atStart = isAtStartEdge();
+	const atEnd = isAtEndEdge();
+
+	if (!tabsEnabled) {
+		if (!props.allowOverswipeStart) return;
 		distanceX = Math.max(distanceX, 0);
+	} else {
+		if (atStart && !props.allowOverswipeStart) {
+			distanceX = Math.min(distanceX, 0);
+		}
+		if (atEnd) {
+			distanceX = Math.max(distanceX, 0);
+		}
 	}
 	if (distanceX === 0) return;
+
+	const isStartOverswipe = distanceX > 0 && (!tabsEnabled || atStart) && Boolean(props.allowOverswipeStart);
+	const visualPull = isStartOverswipe
+		? Math.min(distanceX * 0.45, OVERSWIPE_MAX_PULL)
+		: Math.sign(distanceX) * Math.min(Math.abs(distanceX), MAX_SWIPE_DISTANCE);
 
 	isSwiping.value = true;
 	isSwipingForClass.value = true;
 	nextTick(() => {
-		if (Math.abs(distanceX - pullDistance.value) < 1.5) return;
-		pullDistance.value = distanceX;
+		if (Math.abs(visualPull - pullDistance.value) < 1.5) return;
+		pullDistance.value = visualPull;
 	});
 }
 
 function touchEnd(event: TouchEvent) {
 	if (swipeAborted) {
 		swipeAborted = false;
+		startScreenX = null;
+		startScreenY = null;
 		return;
 	}
 
-	if (!prefer.r.enableHorizontalSwipe.value) return;
+	if (!canTrackSwipe()) return;
 
 	if (event.touches.length !== 0) return;
 
 	if (startScreenX == null) return;
 
-	if (!isSwiping.value) return;
+	if (!isSwiping.value) {
+		startScreenX = null;
+		startScreenY = null;
+		return;
+	}
 
 	if (hasSomethingToDoWithXSwipe(event.target as HTMLElement)) return;
 
 	const distance = event.changedTouches[0].screenX - startScreenX;
+	const tabsEnabled = canSwipeTabs();
+	const atStart = isAtStartEdge();
 
 	if (Math.abs(distance) > SWIPE_DISTANCE_THRESHOLD) {
 		if (distance > 0) {
-			if (props.tabs[currentTabIndex.value - 1] && !props.tabs[currentTabIndex.value - 1].onClick) {
+			if (tabsEnabled && currentTabIndex.value > 0 && props.tabs[currentTabIndex.value - 1] && !props.tabs[currentTabIndex.value - 1].onClick) {
 				tabModel.value = props.tabs[currentTabIndex.value - 1].key;
 				emit('swiped', props.tabs[currentTabIndex.value - 1].key, 'right');
+			} else if (props.allowOverswipeStart && (!tabsEnabled || atStart)) {
+				emit('overswipeStart');
 			}
-		} else {
+		} else if (tabsEnabled) {
 			if (props.tabs[currentTabIndex.value + 1] && !props.tabs[currentTabIndex.value + 1].onClick) {
 				tabModel.value = props.tabs[currentTabIndex.value + 1].key;
 				emit('swiped', props.tabs[currentTabIndex.value + 1].key, 'left');
@@ -159,6 +190,8 @@ function touchEnd(event: TouchEvent) {
 		}
 	}
 
+	startScreenX = null;
+	startScreenY = null;
 	pullDistance.value = 0;
 	isSwiping.value = false;
 	window.setTimeout(() => {

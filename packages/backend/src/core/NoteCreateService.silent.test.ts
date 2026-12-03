@@ -173,3 +173,152 @@ describe('federation of created notes', () => {
 		}));
 	});
 });
+
+describe('federated direct message timeline and notification isolation', () => {
+	function createService() {
+		const pushToTl = vi.fn();
+		const addNoteToAntennas = vi.fn().mockResolvedValue([]);
+		const publishNotesStream = vi.fn();
+		const publishMainStream = vi.fn();
+		const addNoteToRoleTimeline = vi.fn();
+		const enqueueUserWebhook = vi.fn();
+		const createNotification = vi.fn();
+		const markFederatedDirectMessageUnread = vi.fn().mockResolvedValue(undefined);
+		const mutingsRepository = {
+			findBy: vi.fn().mockResolvedValue([]),
+		};
+		const followingsRepository = {
+			findBy: vi.fn().mockResolvedValue([]),
+		};
+		const cacheService = {
+			userMutingsCache: { fetch: vi.fn().mockResolvedValue(new Set()) },
+		};
+		const noteThreadMutingsRepository = {
+			exists: vi.fn().mockResolvedValue(false),
+		};
+		const service = Object.create(NoteCreateService.prototype) as NoteCreateService;
+		Object.assign(service, {
+			meta: { enableChartsForRemoteUser: false, enableStatsForFederatedInstances: false },
+			notesChart: { update: vi.fn() },
+			perUserNotesChart: { update: vi.fn() },
+			federatedInstanceService: { fetch: vi.fn() },
+			instanceChart: { updateNote: vi.fn() },
+			updateNotesCountQueue: { enqueue: vi.fn() },
+			hashtagService: { updateHashtags: vi.fn() },
+			antennaService: { addNoteToAntennas },
+			followingsRepository,
+			mutingsRepository,
+			noteThreadMutingsRepository,
+			notificationService: { createNotification },
+			userEntityService: {
+				isLocalUser: (user: { host: string | null }) => user.host == null,
+				isRemoteUser: (user: { host: string | null }) => user.host != null,
+			},
+			globalEventService: { publishNoteStream: vi.fn(), publishNotesStream, publishMainStream },
+			noteEntityService: { pack: vi.fn().mockResolvedValue({ id: 'dm-note', isHidden: false }) },
+			roleService: { addNoteToRoleTimeline },
+			webhookService: { enqueueUserWebhook },
+			activeUsersChart: { write: vi.fn() },
+			cacheService,
+			chatService: { markFederatedDirectMessageUnread },
+			logger: { error: vi.fn() },
+		});
+		for (const method of ['incNotesCountOfUser', 'index']) {
+			Object.defineProperty(service, method, { value: vi.fn() });
+		}
+		Object.defineProperty(service, 'pushToTl', { value: pushToTl });
+		Object.defineProperty(service, 'deliverNote', { value: vi.fn().mockResolvedValue(undefined) });
+		return {
+			service,
+			pushToTl,
+			addNoteToAntennas,
+			publishNotesStream,
+			publishMainStream,
+			addNoteToRoleTimeline,
+			createNotification,
+			markFederatedDirectMessageUnread,
+		};
+	}
+
+	test('excludes 1-on-1 federated DMs from timelines and notifications while marking chat unread', async () => {
+		const {
+			service,
+			pushToTl,
+			addNoteToAntennas,
+			publishNotesStream,
+			publishMainStream,
+			addNoteToRoleTimeline,
+			createNotification,
+			markFederatedDirectMessageUnread,
+		} = createService();
+
+		const note = {
+			id: 'dm-note',
+			userId: 'remote-carol',
+			userHost: 'remote.example',
+			visibility: 'specified',
+			visibleUserIds: ['local-alice'],
+		} as MiNote;
+
+		await service['postNoteCreated'](
+			note,
+			{ id: 'remote-carol', username: 'carol', host: 'remote.example', isBot: false },
+			{ text: '@alice hello', visibility: 'specified', visibleUsers: [{ id: 'local-alice', host: null }] as never },
+			false,
+			[],
+			[{ id: 'local-alice', username: 'alice', host: null, uri: null }],
+		);
+
+		expect(pushToTl).not.toHaveBeenCalled();
+		expect(addNoteToAntennas).not.toHaveBeenCalled();
+		expect(publishNotesStream).not.toHaveBeenCalled();
+		expect(addNoteToRoleTimeline).not.toHaveBeenCalled();
+		expect(createNotification).not.toHaveBeenCalled();
+		expect(publishMainStream).toHaveBeenCalledWith('local-alice', 'mention', expect.objectContaining({ id: 'dm-note' }));
+		expect(markFederatedDirectMessageUnread).toHaveBeenCalledWith('local-alice', 'remote-carol', 'dm-note');
+	});
+
+	test('keeps multi-user specified notes in timelines and notifications', async () => {
+		const {
+			service,
+			pushToTl,
+			addNoteToAntennas,
+			publishNotesStream,
+			createNotification,
+			markFederatedDirectMessageUnread,
+		} = createService();
+
+		const note = {
+			id: 'group-note',
+			userId: 'remote-carol',
+			userHost: 'remote.example',
+			visibility: 'specified',
+			visibleUserIds: ['local-alice', 'remote-dave'],
+		} as MiNote;
+
+		await service['postNoteCreated'](
+			note,
+			{ id: 'remote-carol', username: 'carol', host: 'remote.example', isBot: false },
+			{
+				text: '@alice @dave group',
+				visibility: 'specified',
+				visibleUsers: [
+					{ id: 'local-alice', host: null },
+					{ id: 'remote-dave', host: 'other.example' },
+				] as never,
+			},
+			false,
+			[],
+			[
+				{ id: 'local-alice', username: 'alice', host: null, uri: null },
+				{ id: 'remote-dave', username: 'dave', host: 'other.example', uri: null },
+			],
+		);
+
+		expect(pushToTl).toHaveBeenCalledOnce();
+		expect(addNoteToAntennas).toHaveBeenCalledOnce();
+		expect(publishNotesStream).toHaveBeenCalledOnce();
+		expect(markFederatedDirectMessageUnread).not.toHaveBeenCalled();
+		expect(createNotification).toHaveBeenCalledWith('local-alice', 'mention', { noteId: 'group-note' }, 'remote-carol');
+	});
+});

@@ -74,6 +74,7 @@ import { i18n } from '@/i18n.js';
 import { DI } from '@/di.js';
 import { useNoteViewStateCache } from '@/composables/use-note-view-cache.js';
 import { globalEvents, useGlobalEvent } from '@/events.js';
+import { getFederatedDirectMessagePeerId } from '@/utility/direct-message.js';
 import { isSeparatorNeeded, getSeparatorInfo } from '@/utility/timeline-date-separate.js';
 import { Paginator } from '@/utility/paginator.js';
 
@@ -263,6 +264,7 @@ if (!store.s.realtimeMode) {
 	});
 
 	useGlobalEvent('notePosted', (note) => {
+		if (isHiddenFederatedDirectMessage(note)) return;
 		paginator.fetchNewer({
 			toQueue: () => !isTop() || isPausingUpdate,
 			trim: true,
@@ -293,7 +295,16 @@ function releaseQueue() {
 	scrollToTop(rootEl.value!);
 }
 
+const HIDE_FEDERATED_DM_SRCS = new Set(['home', 'local', 'social', 'global', 'list', 'antenna']);
+
+function isHiddenFederatedDirectMessage(note: Misskey.entities.Note): boolean {
+	if (!HIDE_FEDERATED_DM_SRCS.has(props.src)) return false;
+	if (note.visibility !== 'specified' || note.user.host == null) return false;
+	return getFederatedDirectMessagePeerId(note, $i?.id ?? '') != null;
+}
+
 function prepend(note: Misskey.entities.Note & MisskeyEntity) {
+	if (isHiddenFederatedDirectMessage(note)) return;
 	adInsertionCounter++;
 
 	if (instance.notesPerOneAd > 0 && adInsertionCounter % instance.notesPerOneAd === 0) {

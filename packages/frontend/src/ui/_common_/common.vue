@@ -111,7 +111,8 @@ import { defineAsyncComponent, ref, TransitionGroup } from 'vue';
 import * as Misskey from 'misskey-js';
 import { swInject } from './sw-inject.js';
 import XNotification from './notification.vue';
-import { isSafeMode } from '@@/js/config.js';
+import { isSafeMode, ui } from '@@/js/config.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import { popups } from '@/os.js';
 import { unisonReload } from '@/utility/unison-reload.js';
 import { miLocalStorage } from '@/local-storage.js';
@@ -165,6 +166,14 @@ function exitSafeMode() {
 	const url = new URL(window.location.href);
 	url.searchParams.delete('safemode');
 	unisonReload(url.toString());
+}
+
+if (!isPakkiUiMode(ui)) {
+	globalEvents.on('openDrawerMenu', () => {
+		if (window.innerWidth <= 1100) {
+			drawerMenuShowing.value = true;
+		}
+	});
 }
 
 if ($i) {

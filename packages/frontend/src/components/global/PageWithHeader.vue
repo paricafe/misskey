@@ -11,7 +11,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<MkPageHeader v-else v-model:tab="tab" v-bind="pageHeaderProps"/>
 		</template>
 		<div :class="$style.body">
-			<MkSwiper v-if="prefer.s.enableHorizontalSwipe && swipable && (props.tabs?.length ?? 1) > 1" v-model:tab="tab" :class="$style.swiper" :tabs="props.tabs ?? []">
+			<MkSwiper
+				v-if="swipable && ((prefer.s.enableHorizontalSwipe && (props.tabs?.length ?? 1) > 1) || allowOverswipeStart)"
+				v-model:tab="tab"
+				:class="$style.swiper"
+				:tabs="props.tabs ?? []"
+				:allowOverswipeStart="allowOverswipeStart"
+				@overswipeStart="emit('overswipeStart')"
+			>
 				<slot></slot>
 			</MkSwiper>
 			<slot v-else></slot>
@@ -39,18 +46,24 @@ import MkTabs from '@/components/MkTabs.vue';
 const props = withDefaults(defineProps<PageHeaderProps & {
 	reversed?: boolean;
 	swipable?: boolean;
+	allowOverswipeStart?: boolean;
 }>(), {
 	reversed: false,
 	swipable: true,
+	allowOverswipeStart: false,
 });
 
+const emit = defineEmits<{
+	(ev: 'overswipeStart'): void;
+}>();
+
 const pageHeaderProps = computed(() => {
-	const { reversed, tab, ...rest } = props;
+	const { reversed, tab, allowOverswipeStart, ...rest } = props;
 	return rest;
 });
 
 const pageHeaderPropsWithoutTabs = computed(() => {
-	const { reversed, tabs, ...rest } = props;
+	const { reversed, tabs, allowOverswipeStart, ...rest } = props;
 	return rest;
 });
 

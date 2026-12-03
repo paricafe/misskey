@@ -166,4 +166,66 @@ describe('ReactionService conditional writes', () => {
 		expect(usersRepository.findOneBy).not.toHaveBeenCalled();
 		expect(addDirectRecipe).toHaveBeenCalledTimes(2);
 	});
+
+	test('skips reaction notification for 1-on-1 federated direct messages while delivering federated Like', async () => {
+		const { service, notification, renderer, manager } = createService();
+		const usersRepository = {
+			findBy: vi.fn().mockResolvedValue([{ id: 'remote-carol', host: 'remote.example' }]),
+			findOneBy: vi.fn(),
+		};
+		const addDirectRecipe = vi.fn();
+		Object.assign(manager, { addDirectRecipe });
+		Object.assign(service, {
+			usersRepository,
+			userEntityService: {
+				isLocalUser: (u: { host: string | null }) => u.host == null,
+				isRemoteUser: (u: { host: string | null }) => u.host != null,
+			},
+		});
+
+		await service.create(
+			{ id: 'remote-carol', host: 'remote.example', isBot: false },
+			{
+				...(note as Record<string, unknown>),
+				userId: 'local-alice',
+				userHost: null,
+				visibility: 'specified',
+				visibleUserIds: ['remote-carol'],
+			} as never,
+			'❤️',
+		);
+
+		expect(notification.createNotification).not.toHaveBeenCalled();
+		expect(renderer.renderLike).not.toHaveBeenCalled();
+		expect(manager.execute).not.toHaveBeenCalled();
+
+		const { service: localService, notification: localNotif, manager: localMgr } = createService();
+		const localAddDirect = vi.fn();
+		Object.assign(localMgr, { addDirectRecipe: localAddDirect });
+		Object.assign(localService, {
+			usersRepository: {
+				findBy: vi.fn().mockResolvedValue([{ id: 'remote-carol', host: 'remote.example' }]),
+				findOneBy: vi.fn(),
+			},
+			userEntityService: {
+				isLocalUser: (u: { host: string | null }) => u.host == null,
+				isRemoteUser: (u: { host: string | null }) => u.host != null,
+			},
+		});
+
+		await localService.create(
+			{ id: 'local-bob', host: null, isBot: false },
+			{
+				...(note as Record<string, unknown>),
+				userId: 'local-bob',
+				userHost: null,
+				visibility: 'specified',
+				visibleUserIds: ['remote-carol'],
+			} as never,
+			'❤️',
+		);
+
+		expect(localAddDirect).toHaveBeenCalledOnce();
+		expect(localMgr.execute).toHaveBeenCalledOnce();
+	});
 });

@@ -106,4 +106,52 @@ describe('NotificationEntityService followeeId filtering and notifier reuse', ()
 		expect(usersRepository.find).toHaveBeenCalledTimes(1);
 		expect(userEntityService.packMany).toHaveBeenCalledTimes(1);
 	});
+
+	test('filters historical 1-on-1 federated direct message notifications in packMany while keeping ordinary and group notifications', async () => {
+		const users = [
+			{ id: 'requester', isSuspended: false, host: null },
+			{ id: 'liker', isSuspended: false, host: null },
+			{ id: 'remote-carol', isSuspended: false, host: 'remote.example' },
+			{ id: 'remote-dave', isSuspended: false, host: 'other.example' },
+		];
+		const notes = [
+			{ id: 'note-public', visibility: 'public', userId: 'liker', userHost: null, visibleUserIds: [] },
+			{ id: 'note-remote-dm', visibility: 'specified', userId: 'remote-carol', userHost: 'remote.example', visibleUserIds: ['user-a'] },
+			{ id: 'note-local-dm', visibility: 'specified', userId: 'user-a', userHost: null, visibleUserIds: ['remote-carol'] },
+			{ id: 'note-group', visibility: 'specified', userId: 'remote-carol', userHost: 'remote.example', visibleUserIds: ['user-a', 'remote-dave'] },
+		];
+		const services: Record<string, unknown> = {
+			UserEntityService: {
+				packMany: vi.fn(async (list: Array<{ id: string }>) => list.map(u => ({ id: u.id, username: u.id }))),
+			},
+			NoteEntityService: {
+				packMany: vi.fn(async (list: Array<{ id: string }>) => list.map(n => ({ id: n.id }))),
+			},
+			RoleEntityService: {},
+			ChatEntityService: {},
+		};
+		const service = new NotificationEntityService(
+			{ get: (name: string) => services[name] } as never,
+			{ find: vi.fn().mockResolvedValue(notes) } as never,
+			{ find: vi.fn().mockResolvedValue(users) } as never,
+			{ find: vi.fn().mockResolvedValue([]) } as never,
+			{
+				userBlockedCache: { fetch: vi.fn().mockResolvedValue(new Set()) },
+				userBlockingCache: { fetch: vi.fn().mockResolvedValue(new Set()) },
+				userMutingsCache: { fetch: vi.fn().mockResolvedValue(new Set()) },
+				userProfileCache: { fetch: vi.fn().mockResolvedValue({ mutedInstances: [] }) },
+			} as never,
+		);
+		service.onModuleInit();
+
+		const notifications: MiNotification[] = [
+			{ id: 'n-public', createdAt: '2026-01-01T00:00:00.000Z', type: 'mention', notifierId: 'liker', noteId: 'note-public' },
+			{ id: 'n-remote-dm', createdAt: '2026-01-01T00:00:01.000Z', type: 'mention', notifierId: 'remote-carol', noteId: 'note-remote-dm' },
+			{ id: 'n-local-dm', createdAt: '2026-01-01T00:00:02.000Z', type: 'reaction', notifierId: 'remote-carol', noteId: 'note-local-dm', reaction: '❤️' },
+			{ id: 'n-group', createdAt: '2026-01-01T00:00:03.000Z', type: 'mention', notifierId: 'remote-carol', noteId: 'note-group' },
+		];
+
+		const packed = await service.packMany(notifications, 'user-a');
+		expect(packed.map(x => x.id)).toEqual(['n-public', 'n-group']);
+	});
 });

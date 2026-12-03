@@ -27,6 +27,7 @@ import { makeHotkey } from '@/utility/hotkey.js';
 import { addCustomEmoji, removeCustomEmojis, updateCustomEmojis } from '@/custom-emojis.js';
 import { prefer } from '@/preferences.js';
 import { updateCurrentAccount } from '@/accounts.js';
+import { getFederatedDirectMessagePeerId } from '@/utility/direct-message.js';
 import { unisonReload } from '@/utility/unison-reload.js';
 import { isBirthday } from '@/utility/is-birthday.js';
 import { preloadInteractiveComponents } from '@/utility/interactive-components.js';
@@ -346,6 +347,16 @@ export async function mainBoot() {
 			});
 
 			main.on('newChatMessage', () => {
+				updateCurrentAccount({ hasUnreadChatMessages: true });
+				sound.playMisskeySfx('chatMessage');
+			});
+
+			main.on('mention', (note) => {
+				if ($i == null || note.userId === $i.id || note.user.host == null) return;
+				const peerId = getFederatedDirectMessagePeerId(note, $i.id);
+				if (peerId == null) return;
+				const currentPath = mainRouter.currentRef.value._parsedRoute.fullPath.split('?')[0];
+				if (!window.document.hidden && currentPath === `/chat/user/${peerId}`) return;
 				updateCurrentAccount({ hasUnreadChatMessages: true });
 				sound.playMisskeySfx('chatMessage');
 			});

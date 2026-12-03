@@ -1249,4 +1249,49 @@ describe('pakki nav customization', () => {
 		});
 		expect(actions.removeNavPrimaryItem).toHaveBeenCalledWith('explore');
 	});
+
+	test('opens mobile drawer idempotently on pakki:open-drawer and ignores desktop', async () => {
+		const { container, updateSnapshot } = await mountPakkiApp(makeSnapshot({ viewport: 'desktop' }));
+		await act(async () => {
+			window.dispatchEvent(new CustomEvent('pakki:open-drawer'));
+		});
+		expect(container.querySelector('[data-pakki-drawer-open]')?.getAttribute('data-pakki-drawer-open')).toBe('false');
+
+		await act(async () => {
+			updateSnapshot({ viewport: 'mobile' });
+		});
+		await act(async () => {
+			window.dispatchEvent(new CustomEvent('pakki:open-drawer'));
+		});
+		expect(container.querySelector('[data-pakki-drawer-open]')?.getAttribute('data-pakki-drawer-open')).toBe('true');
+
+		await act(async () => {
+			window.dispatchEvent(new CustomEvent('pakki:open-drawer'));
+		});
+		expect(container.querySelector('[data-pakki-drawer-open]')?.getAttribute('data-pakki-drawer-open')).toBe('true');
+	});
+
+	test('orders basic timelines ahead of pinned lists and antennas in buildTimelineTabs', () => {
+		const targetInstance = instance as { policies?: { ltlAvailable: boolean; gtlAvailable: boolean } };
+		const prevPolicies = targetInstance.policies;
+		const preferMap = prefer.r as unknown as Record<string, unknown>;
+		const prevLists = preferMap.pinnedUserLists;
+		const prevAntennas = preferMap.pinnedAntennas;
+		targetInstance.policies = { ltlAvailable: true, gtlAvailable: true };
+		preferMap.pinnedUserLists = ref([{ id: 'list-1', name: 'List 1' }]);
+		preferMap.pinnedAntennas = ref([{ id: 'ant-1', name: 'Antenna 1' }]);
+		try {
+			const tabs = buildTimelineTabs({ username: 'alice', policies: { ltlAvailable: true, gtlAvailable: true } } as never);
+			expect(tabs[0]?.key).toBe('home');
+			const firstPinnedIdx = tabs.findIndex((t) => t.key === 'list:list-1');
+			expect(firstPinnedIdx).toBeGreaterThan(0);
+			expect(tabs.findIndex((t) => t.key === 'antenna:ant-1')).toBeGreaterThan(firstPinnedIdx);
+		} finally {
+			if (prevLists !== undefined) preferMap.pinnedUserLists = prevLists;
+			else delete preferMap.pinnedUserLists;
+			if (prevAntennas !== undefined) preferMap.pinnedAntennas = prevAntennas;
+			else delete preferMap.pinnedAntennas;
+			targetInstance.policies = prevPolicies;
+		}
+	});
 });
