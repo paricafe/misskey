@@ -24,7 +24,8 @@ export type PakkiStorageKey =
 	| 'pakkiWideOverride'
 	| 'federatedDmLastRead'
 	| 'chatMessageDrafts'
-	| 'pakkiComposerDraft';
+	| 'pakkiComposerDraft'
+	| 'pakkiRecentReactions';
 
 function resolveStorage(override?: Storage): Storage | null {
 	if (override) return override;

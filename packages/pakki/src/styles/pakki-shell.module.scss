@@ -134,8 +134,7 @@
 }
 
 .stageTopBar {
-	position: sticky;
-	top: 12px;
+	position: relative;
 	z-index: 20;
 	display: flex;
 	align-items: center;
@@ -189,6 +188,13 @@
 	font-size: 0.78rem;
 	color: var(--pakki-fg-muted);
 	white-space: nowrap;
+}
+
+.stageFeedCard {
+	border-radius: var(--pakki-radius-xl);
+	background: var(--pakki-bg);
+	border: 1px solid var(--pakki-border);
+	overflow: clip;
 }
 
 .stageCard {

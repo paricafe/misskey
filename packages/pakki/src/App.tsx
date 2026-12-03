@@ -6,6 +6,7 @@
 import { useEffect } from 'react';
 import { OverlayHost } from './components/OverlayHost.js';
 import { PakkiShell } from './components/PakkiShell.js';
+import { PakkiStoresProvider } from './core/context.js';
 import { createPakkiEmojiStore } from './core/emojis.js';
 import { createPakkiOverlayStore } from './core/overlay.js';
 import { createPakkiPreferencesStore } from './core/preferences.js';
@@ -77,7 +78,7 @@ export function App(props: {
 	}, [props.stores.router]);
 
 	return (
-		<>
+		<PakkiStoresProvider stores={props.stores}>
 			<PakkiShell
 				router={props.stores.router}
 				session={props.stores.session}
@@ -88,6 +89,6 @@ export function App(props: {
 				overlay={props.stores.overlay}
 				session={props.stores.session}
 			/>
-		</>
+		</PakkiStoresProvider>
 	);
 }

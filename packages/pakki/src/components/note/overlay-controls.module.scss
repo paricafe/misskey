@@ -1,0 +1,219 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.menuCard {
+	position: fixed;
+	z-index: 120;
+	min-width: 196px;
+	max-width: 280px;
+	padding: 6px;
+	border-radius: var(--pakki-radius-md);
+	background: var(--pakki-surface-glass);
+	backdrop-filter: blur(22px) saturate(1.4);
+	border: 1px solid var(--pakki-border-strong);
+	box-shadow: var(--pakki-shadow-floating);
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	transform-origin: top left;
+}
+
+.menuItem {
+	appearance: none;
+	border: none;
+	background: transparent;
+	color: var(--pakki-fg-strong);
+	padding: 8px 10px;
+	border-radius: var(--pakki-radius-sm);
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	font: inherit;
+	font-size: 0.88rem;
+	text-align: left;
+	cursor: pointer;
+
+	&:hover:not(:disabled) {
+		background: var(--pakki-surface-hover);
+	}
+
+	&:disabled {
+		opacity: 0.45;
+		cursor: not-allowed;
+	}
+}
+
+.menuItemDanger {
+	color: var(--pakki-error);
+}
+
+.pickerCard {
+	width: min(440px, 100%);
+	max-height: min(560px, 86dvh);
+	padding: 18px;
+	border-radius: var(--pakki-radius-lg);
+	background: var(--pakki-popup);
+	border: 1px solid var(--pakki-border-strong);
+	box-shadow: var(--pakki-shadow-floating);
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.pickerHeader {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.pickerTitle {
+	margin: 0;
+	font-size: 1rem;
+	font-weight: 700;
+	color: var(--pakki-fg-strong);
+}
+
+.pickerSearch {
+	width: 100%;
+	padding: 9px 12px;
+	border-radius: var(--pakki-radius-pill);
+	border: 1px solid var(--pakki-border-strong);
+	background: var(--pakki-surface);
+	color: var(--pakki-fg-strong);
+	font: inherit;
+	font-size: 0.9rem;
+}
+
+.pickerScroll {
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding-right: 2px;
+}
+
+.pickerSectionTitle {
+	font-size: 0.74rem;
+	font-weight: 700;
+	color: var(--pakki-fg-muted);
+	margin: 0 0 6px;
+}
+
+.pickerGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+	gap: 6px;
+}
+
+.pickerEmojiBtn {
+	appearance: none;
+	border: 1px solid transparent;
+	background: var(--pakki-surface);
+	border-radius: var(--pakki-radius-sm);
+	height: 40px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 1.25rem;
+	cursor: pointer;
+
+	&:hover {
+		background: var(--pakki-surface-hover);
+		border-color: var(--pakki-border-strong);
+	}
+}
+
+.lightboxRoot {
+	position: fixed;
+	inset: 0;
+	z-index: 140;
+	display: flex;
+	flex-direction: column;
+	background: rgba(10, 10, 14, 0.92);
+	backdrop-filter: blur(18px);
+	color: #f4f4f7;
+}
+
+.lightboxTop {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 12px 16px;
+	font-size: 0.86rem;
+}
+
+.lightboxActions {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.lightboxStage {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+	padding: 12px 52px;
+}
+
+.lightboxImg {
+	max-width: 100%;
+	max-height: 100%;
+	object-fit: contain;
+	user-select: none;
+	border-radius: 6px;
+	transition: transform 0.2s var(--pakki-ease-spring);
+}
+
+.lightboxVideo,
+.lightboxAudio {
+	max-width: 100%;
+	max-height: 100%;
+	border-radius: var(--pakki-radius-sm);
+}
+
+.lightboxIconBtn {
+	appearance: none;
+	border: none;
+	background: rgba(255, 255, 255, 0.14);
+	color: #ffffff;
+	width: 38px;
+	height: 38px;
+	border-radius: 999px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	text-decoration: none;
+	cursor: pointer;
+
+	&:hover {
+		background: rgba(255, 255, 255, 0.24);
+	}
+}
+
+.lightboxNavBtn {
+	position: absolute;
+	top: 50%;
+	transform: translateY(-50%);
+}
+
+.lightboxPrev {
+	left: 14px;
+}
+
+.lightboxNext {
+	right: 14px;
+}
+
+.lightboxCaption {
+	padding: 8px 20px 16px;
+	text-align: center;
+	font-size: 0.84rem;
+	color: rgba(244, 244, 247, 0.84);
+}

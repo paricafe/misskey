@@ -7,6 +7,7 @@ import { useState, useSyncExternalStore } from 'react';
 import { getCopy } from '../core/copy.js';
 import { switchPakkiRuntimeMode } from '../core/preferences.js';
 import styles from '../styles/pakki-shell.module.scss';
+import { TimelineView } from './timeline/TimelineView.js';
 import type { PakkiCopyKey } from '../core/copy.js';
 import type { PakkiOverlayStore } from '../core/overlay.js';
 import type { PakkiContrastLevel, PakkiFontPreset } from '../core/palette.js';
@@ -311,79 +312,85 @@ export function PakkiShell(props: {
 						</span>
 					</header>
 
-					<section className={styles.stageCard} data-pakki-route-stage="true" data-route-id={activeId ?? 'unknown'}>
-						<div className={styles.pillTagRow}>
-							<span className={styles.pillTag}>{getCopy('standaloneBadge')}</span>
-							<span className={styles.pillTag}>{getCopy('routeOwnershipNative')}</span>
-							{activeRoute.kind === 'pakki' ? (
-								<span className={styles.pillTag}>{activeRoute.id}</span>
-							) : null}
-						</div>
-
-						<h1 className={styles.stageHeadline}>{routeTitle}</h1>
-						<p className={styles.stageLead}>{getCopy('stageZeroReady')}</p>
-
-						{activeRoute.kind === 'pakki' && (activeRoute.id === 'pages-list' || activeRoute.id === 'page-view' || activeRoute.id === 'page-editor') ? (
-							<div className={styles.panel} data-pakki-native-page-view="true">
-								<p className={styles.stageLead}>{getCopy('pagesNativeNotice')}</p>
-								{activeRoute.id === 'page-view' ? (
-									<div className={styles.pillTagRow}>
-										<span className={styles.pillTag} data-pakki-page-username={activeRoute.params.username}>
-											@{activeRoute.params.username}
-										</span>
-										<span className={styles.pillTag} data-pakki-page-name={activeRoute.params.pageName}>
-											{activeRoute.params.pageName}
-										</span>
-									</div>
+					{activeId === 'timeline' ? (
+						<section className={styles.stageFeedCard} data-pakki-route-stage="true" data-route-id="timeline">
+							<TimelineView />
+						</section>
+					) : (
+						<section className={styles.stageCard} data-pakki-route-stage="true" data-route-id={activeId ?? 'unknown'}>
+							<div className={styles.pillTagRow}>
+								<span className={styles.pillTag}>{getCopy('standaloneBadge')}</span>
+								<span className={styles.pillTag}>{getCopy('routeOwnershipNative')}</span>
+								{activeRoute.kind === 'pakki' ? (
+									<span className={styles.pillTag}>{activeRoute.id}</span>
 								) : null}
+							</div>
+
+							<h1 className={styles.stageHeadline}>{routeTitle}</h1>
+							<p className={styles.stageLead}>{getCopy('stageZeroReady')}</p>
+
+							{activeRoute.kind === 'pakki' && (activeRoute.id === 'pages-list' || activeRoute.id === 'page-view' || activeRoute.id === 'page-editor') ? (
+								<div className={styles.panel} data-pakki-native-page-view="true">
+									<p className={styles.stageLead}>{getCopy('pagesNativeNotice')}</p>
+									{activeRoute.id === 'page-view' ? (
+										<div className={styles.pillTagRow}>
+											<span className={styles.pillTag} data-pakki-page-username={activeRoute.params.username}>
+												@{activeRoute.params.username}
+											</span>
+											<span className={styles.pillTag} data-pakki-page-name={activeRoute.params.pageName}>
+												{activeRoute.params.pageName}
+											</span>
+										</div>
+									) : null}
+									<div className={styles.actionRow}>
+										<a
+											href="/@alice/pages/demo"
+											className={styles.actionLinkBtn}
+											data-pakki-open-sample-page="true"
+											onClick={(ev) => {
+												ev.preventDefault();
+												handleNavigate('/@alice/pages/demo', 'push');
+											}}
+										>
+											<i className="ti ti-file-text" aria-hidden="true" />
+											<span>{getCopy('openSamplePage')}</span>
+										</a>
+										<a
+											href="/pages/new"
+											className={styles.actionLinkBtn}
+											data-pakki-open-page-editor="true"
+											onClick={(ev) => {
+												ev.preventDefault();
+												handleNavigate('/pages/new', 'push');
+											}}
+										>
+											<i className="ti ti-note" aria-hidden="true" />
+											<span>{getCopy('openPageEditor')}</span>
+										</a>
+									</div>
+								</div>
+							) : null}
+
+							<div className={styles.panel}>
+								<h2 className={styles.panelTitle}>{getCopy('fallbackSectionTitle')}</h2>
+								<p className={styles.stageLead}>{getCopy('fallbackSectionDesc')}</p>
 								<div className={styles.actionRow}>
 									<a
-										href="/@alice/pages/demo"
+										href="/admin"
 										className={styles.actionLinkBtn}
-										data-pakki-open-sample-page="true"
+										data-pakki-fallback-admin="true"
 										onClick={(ev) => {
 											ev.preventDefault();
-											handleNavigate('/@alice/pages/demo', 'push');
+											handleNavigate('/admin');
 										}}
 									>
-										<i className="ti ti-file-text" aria-hidden="true" />
-										<span>{getCopy('openSamplePage')}</span>
-									</a>
-									<a
-										href="/pages/new"
-										className={styles.actionLinkBtn}
-										data-pakki-open-page-editor="true"
-										onClick={(ev) => {
-											ev.preventDefault();
-											handleNavigate('/pages/new', 'push');
-										}}
-									>
-										<i className="ti ti-note" aria-hidden="true" />
-										<span>{getCopy('openPageEditor')}</span>
+										<i className="ti ti-external-link" aria-hidden="true" />
+										<span>{getCopy('openFallbackAdmin')}</span>
 									</a>
 								</div>
 							</div>
-						) : null}
-
-						<div className={styles.panel}>
-							<h2 className={styles.panelTitle}>{getCopy('fallbackSectionTitle')}</h2>
-							<p className={styles.stageLead}>{getCopy('fallbackSectionDesc')}</p>
-							<div className={styles.actionRow}>
-								<a
-									href="/admin"
-									className={styles.actionLinkBtn}
-									data-pakki-fallback-admin="true"
-									onClick={(ev) => {
-										ev.preventDefault();
-										handleNavigate('/admin');
-									}}
-								>
-									<i className="ti ti-external-link" aria-hidden="true" />
-									<span>{getCopy('openFallbackAdmin')}</span>
-								</a>
-							</div>
-						</div>
-					</section>
+						</section>
+					)}
 				</main>
 
 				<aside className={styles.rightRail}>

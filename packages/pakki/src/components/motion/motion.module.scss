@@ -1,0 +1,448 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.mentionRoot {
+	--mention-pill-bg: rgba(59, 130, 246, 0.08);
+	--mention-pill-bg-hover: rgba(59, 130, 246, 0.14);
+	--mention-pill-border: rgba(59, 130, 246, 0.22);
+	--mention-pill-at: #2b6cb0;
+
+	appearance: none;
+	-webkit-appearance: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	padding: 2px 6px 2px 5px;
+	margin: 0 1px;
+	border: 1px solid var(--mention-pill-border);
+	border-radius: 999px;
+	background: var(--mention-pill-bg);
+	color: var(--mention-pill-at);
+	font: inherit;
+	font-size: 0.92em;
+	line-height: 1.2;
+	vertical-align: middle;
+	cursor: pointer;
+	user-select: none;
+	transition: background-color 140ms ease, border-color 140ms ease;
+
+	&:hover {
+		background: var(--mention-pill-bg-hover);
+	}
+}
+
+.hiddenPlaceholder {
+	visibility: hidden;
+	pointer-events: none;
+}
+
+.mentionAt {
+	font-weight: 600;
+	line-height: 1;
+}
+
+.mentionAvatars {
+	display: inline-flex;
+	align-items: center;
+}
+
+.mentionAvatar {
+	width: 20px;
+	height: 20px;
+	border-radius: var(--pakki-radius-avatar, 26%);
+	corner-shape: var(--pakki-corner, round);
+	object-fit: cover;
+	flex-shrink: 0;
+	box-sizing: border-box;
+	border: 1.5px solid var(--pakki-surface);
+	background: var(--pakki-surface);
+}
+
+.mentionAvatarOverlap {
+	margin-left: -6px;
+}
+
+.mentionMoreCount {
+	margin-left: 2px;
+	font-size: 0.8em;
+	font-weight: 600;
+	line-height: 1;
+}
+
+.mentionPopover {
+	--mention-popover-bg: color-mix(in srgb, var(--pakki-surface) 72%, rgb(59 130 246) 10%);
+	--mention-popover-border: rgba(59, 130, 246, 0.24);
+	--mention-popover-at: #2b6cb0;
+
+	position: fixed;
+	box-sizing: border-box;
+	overflow: hidden;
+	transform-origin: 0 0;
+	border-radius: var(--pakki-radius-lg, 18px);
+	corner-shape: var(--pakki-corner, round);
+	background: var(--mention-popover-bg);
+	-webkit-backdrop-filter: saturate(165%) blur(18px);
+	backdrop-filter: saturate(165%) blur(18px);
+	border: 1px solid var(--mention-popover-border);
+	box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+	will-change: transform, opacity;
+}
+
+.mentionPopoverInner {
+	width: max-content;
+	min-width: 210px;
+	max-width: min(360px, calc(100vw - 24px));
+	max-height: min(320px, calc(100vh - 24px));
+	padding: 6px;
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	overflow: hidden;
+}
+
+.mentionPopoverInnerScroll {
+	overflow-y: auto;
+	width: 100%;
+	min-width: 0;
+	max-width: none;
+}
+
+.mentionMemberRow {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 10px;
+	border-radius: calc(var(--pakki-radius-lg, 18px) - 6px);
+	corner-shape: var(--pakki-corner, round);
+	color: var(--pakki-fg);
+	text-decoration: none;
+	font-size: 13.5px;
+	line-height: 1.3;
+	transition: background-color 120ms ease;
+
+	&:hover {
+		background: rgba(59, 130, 246, 0.10);
+	}
+}
+
+.mentionRowAt {
+	color: var(--mention-popover-at);
+	font-weight: 600;
+	flex-shrink: 0;
+}
+
+.mentionRowAvatar {
+	width: 22px;
+	height: 22px;
+	border-radius: var(--pakki-radius-avatar, 26%);
+	corner-shape: var(--pakki-corner, round);
+	object-fit: cover;
+	flex-shrink: 0;
+}
+
+.mentionRowHandle {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.acctRoot {
+	display: inline;
+	word-break: break-word;
+}
+
+.acctHost {
+	opacity: 0.5;
+}
+
+.instTrigger {
+	appearance: none;
+	-webkit-appearance: none;
+	background: transparent;
+	border: none;
+	padding: 0;
+	margin: 0;
+	font: inherit;
+	line-height: inherit;
+	letter-spacing: inherit;
+	color: inherit;
+	display: inline;
+	cursor: pointer;
+	vertical-align: baseline;
+
+	&:hover {
+		text-decoration: underline;
+	}
+}
+
+.instMuted {
+	opacity: 0.5;
+}
+
+.instPopover {
+	--inst-bg: color-mix(in srgb, var(--pakki-surface) 54%, rgb(var(--inst-rgb)) 24%);
+	--inst-border: rgb(var(--inst-rgb) / 0.34);
+	--inst-hero-bg: linear-gradient(135deg, rgb(var(--inst-rgb) / 0.24), rgb(var(--inst-rgb) / 0.1));
+	--inst-hover-bg: rgb(var(--inst-rgb) / 0.14);
+
+	position: fixed;
+	box-sizing: border-box;
+	overflow: hidden;
+	transform-origin: 0 0;
+	border-radius: var(--pakki-radius-lg, 18px);
+	corner-shape: var(--pakki-corner, round);
+	background: var(--inst-bg);
+	-webkit-backdrop-filter: saturate(170%) blur(20px);
+	backdrop-filter: saturate(170%) blur(20px);
+	border: 1px solid var(--inst-border);
+	box-shadow: 0 14px 36px rgba(15, 23, 42, 0.18);
+	will-change: transform, opacity;
+}
+
+.instPopoverDefaultTint {
+	--inst-bg: color-mix(in srgb, var(--pakki-surface) 60%, var(--pakki-accent) 18%);
+	--inst-border: color-mix(in srgb, var(--pakki-accent) 28%, transparent);
+	--inst-hero-bg: color-mix(in srgb, var(--pakki-accent) 14%, transparent);
+	--inst-hover-bg: color-mix(in srgb, var(--pakki-accent) 12%, transparent);
+}
+
+.instPopoverInner {
+	width: max-content;
+	min-width: 264px;
+	max-width: min(356px, calc(100vw - 24px));
+	padding: 10px;
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: row;
+	align-items: stretch;
+	gap: 12px;
+}
+
+.instHeroLink {
+	position: relative;
+	display: block;
+	flex: 0 0 auto;
+	align-self: stretch;
+	width: var(--inst-logo-size, 76px);
+	border-radius: calc(var(--pakki-radius-lg, 18px) - 7px);
+	corner-shape: var(--pakki-corner, round);
+	background: var(--inst-hero-bg);
+	overflow: hidden;
+	text-decoration: none;
+	color: var(--pakki-fg);
+}
+
+.instHeroAt {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 26px;
+	font-weight: 700;
+	line-height: 1;
+	color: inherit;
+	pointer-events: none;
+	transform-origin: center center;
+	will-change: transform, opacity;
+}
+
+.instHeroLogoWrap {
+	position: relative;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	height: 100%;
+	transform-origin: center center;
+	will-change: transform, opacity;
+}
+
+.instHeroAmbient {
+	position: absolute;
+	inset: -10px;
+	width: calc(100% + 20px);
+	height: calc(100% + 20px);
+	object-fit: cover;
+	filter: blur(16px) saturate(140%);
+	opacity: 0.24;
+	pointer-events: none;
+}
+
+.instHeroLogoImg {
+	position: relative;
+	z-index: 1;
+	width: 100%;
+	height: 100%;
+	padding: 6px;
+	box-sizing: border-box;
+	object-fit: contain;
+}
+
+.instHeroFallbackIcon {
+	position: relative;
+	z-index: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 28px;
+	opacity: 0.86;
+}
+
+.instBodyRows {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	gap: 4px;
+	will-change: transform, opacity;
+}
+
+.instNameLink {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 2px 6px;
+	margin: 0 -6px;
+	border-radius: var(--pakki-radius-sm, 10px);
+	corner-shape: var(--pakki-corner, round);
+	color: var(--pakki-fg-strong);
+	font-size: 14px;
+	font-weight: 700;
+	line-height: 1.25;
+	text-decoration: none;
+	transition: background-color 120ms ease;
+
+	&:hover {
+		background: var(--inst-hover-bg);
+	}
+}
+
+.instNameText {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.instExternalIcon {
+	font-size: 14px;
+	opacity: 0.65;
+	flex-shrink: 0;
+}
+
+.instSoftwareRow {
+	font-size: 12px;
+	line-height: 1.3;
+	color: var(--pakki-fg-muted);
+	opacity: 0.86;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.instInfoLink {
+	margin: 2px -6px 0;
+	padding: 5px 8px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	border-radius: calc(var(--pakki-radius-lg, 18px) - 8px);
+	corner-shape: var(--pakki-corner, round);
+	background: var(--inst-hover-bg);
+	color: var(--pakki-fg);
+	font-size: 12.5px;
+	font-weight: 600;
+	line-height: 1.25;
+	text-decoration: none;
+	transition: background-color 120ms ease;
+
+	&:hover {
+		background: rgb(var(--inst-rgb, 128 128 128) / 0.22);
+	}
+}
+
+.instInfoLeft {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.ptrRoot {
+	position: relative;
+}
+
+.ptrIsPulling {
+	user-select: none;
+}
+
+.ptrFrame {
+	width: 100%;
+	min-height: var(--frame-min-height, 0px);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+}
+
+.ptrContent {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	color: var(--pakki-fg-muted);
+	font-size: 1.15rem;
+}
+
+.ptrSpin {
+	animation: pakki-ptr-spin 0.85s linear infinite;
+}
+
+@keyframes pakki-ptr-spin {
+	from { transform: rotate(0deg); }
+	to { transform: rotate(360deg); }
+}
+
+:global(html[data-color-scheme='dark']) {
+	.mentionRoot {
+		--mention-pill-bg: rgba(96, 165, 250, 0.12);
+		--mention-pill-bg-hover: rgba(96, 165, 250, 0.20);
+		--mention-pill-border: rgba(96, 165, 250, 0.26);
+		--mention-pill-at: #93c5fd;
+	}
+
+	.mentionPopover {
+		--mention-popover-bg: color-mix(in srgb, var(--pakki-surface) 66%, rgb(96 165 250) 12%);
+		--mention-popover-border: rgba(96, 165, 250, 0.28);
+		--mention-popover-at: #93c5fd;
+		box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+	}
+
+	.mentionMemberRow:hover {
+		background: rgba(96, 165, 250, 0.14);
+	}
+
+	.instPopover {
+		--inst-bg: color-mix(in srgb, var(--pakki-surface) 50%, rgb(var(--inst-rgb)) 26%);
+		--inst-border: rgb(var(--inst-rgb) / 0.38);
+		--inst-hero-bg: linear-gradient(135deg, rgb(var(--inst-rgb) / 0.28), rgb(var(--inst-rgb) / 0.12));
+		--inst-hover-bg: rgb(var(--inst-rgb) / 0.18);
+		box-shadow: 0 16px 40px rgba(0, 0, 0, 0.44);
+	}
+
+	.instPopoverDefaultTint {
+		--inst-bg: color-mix(in srgb, var(--pakki-surface) 56%, var(--pakki-accent) 20%);
+		--inst-border: color-mix(in srgb, var(--pakki-accent) 32%, transparent);
+		--inst-hero-bg: color-mix(in srgb, var(--pakki-accent) 18%, transparent);
+		--inst-hover-bg: color-mix(in srgb, var(--pakki-accent) 16%, transparent);
+	}
+}
