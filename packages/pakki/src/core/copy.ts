@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { SHELL_COPY_TABLE } from './copy-shell.js';
 import { SOCIAL_COPY_TABLE } from './copy-social.js';
 import { readString } from './storage.js';
 import type { CopyEntry } from './copy-social.js';
@@ -84,6 +85,7 @@ const BASE_COPY_TABLE = {
 const COPY_TABLE = {
 	...BASE_COPY_TABLE,
 	...SOCIAL_COPY_TABLE,
+	...SHELL_COPY_TABLE,
 } as const;
 
 export type PakkiCopyKey = keyof typeof COPY_TABLE;

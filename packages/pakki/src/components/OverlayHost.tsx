@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import { getCopy } from '../core/copy.js';
 import { easeOutCubic, runPakkiTween } from '../core/motion.js';
 import styles from '../styles/pakki-shell.module.scss';
+import { ComposerModal } from './composer/ComposerModal.js';
 import { ContextMenu } from './note/ContextMenu.js';
 import { Lightbox } from './note/Lightbox.js';
 import { ReactionPicker } from './note/ReactionPicker.js';
@@ -188,6 +189,11 @@ export function OverlayHost(props: {
 						<ReactionPicker
 							title={topDialog.title}
 							onPick={topDialog.onPick}
+							onClose={() => props.overlay.dismissDialog(topDialog.id, false)}
+						/>
+					) : topDialog.kind === 'composer' ? (
+						<ComposerModal
+							options={topDialog.options}
 							onClose={() => props.overlay.dismissDialog(topDialog.id, false)}
 						/>
 					) : null}

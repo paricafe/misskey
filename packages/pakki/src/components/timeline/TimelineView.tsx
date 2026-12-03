@@ -9,6 +9,7 @@ import { usePakkiCopy, usePakkiOverlay, usePakkiPreferences, usePakkiSession } f
 import { isHiddenDirectMessage } from '../../core/direct-message.js';
 import { readJson, writeJson } from '../../core/storage.js';
 import { buildTimelineThreadEntries } from '../../core/timeline-thread.js';
+import { QuickComposer } from '../composer/QuickComposer.js';
 import { PullToRefresh } from '../motion/PullToRefresh.js';
 import { formatDayDividerLabel, getDayBucketKey } from '../note/note-format.js';
 import { NoteCard } from '../note/NoteCard.js';
@@ -349,6 +350,12 @@ export function TimelineView(props: {
 
 			<PullToRefresh onRefresh={reload}>
 				<div className={styles.feedList} data-pakki-timeline-feed="true">
+					<QuickComposer
+						onSubmitted={(created) => {
+							setNotes((prev) => mergeUniqueNotes(prev, [created], true));
+						}}
+					/>
+
 					{loading && entries.length === 0 ? (
 						<div className={styles.emptyState}>
 							<span>{t('loading')}</span>

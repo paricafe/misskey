@@ -1,0 +1,338 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.composerCard {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 14px 16px;
+	background: var(--pakki-bg);
+	border-bottom: 1px solid var(--pakki-divider);
+}
+
+.composerModal {
+	width: min(560px, 100%);
+	max-height: 90dvh;
+	overflow-y: auto;
+	padding: 18px;
+	border-radius: var(--pakki-radius-xl);
+	background: var(--pakki-popup);
+	border: 1px solid var(--pakki-border-strong);
+	box-shadow: var(--pakki-shadow-floating);
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.composerHeader {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.composerTitle {
+	margin: 0;
+	font-size: 0.96rem;
+	font-weight: 700;
+	color: var(--pakki-fg-strong);
+}
+
+.contextPreview {
+	padding: 8px 12px;
+	border-radius: var(--pakki-radius-md);
+	background: var(--pakki-surface);
+	border-left: 3px solid var(--pakki-accent);
+	font-size: 0.84rem;
+	color: var(--pakki-fg-muted);
+}
+
+.contextAuthor {
+	font-weight: 700;
+	color: var(--pakki-fg-strong);
+	margin-bottom: 2px;
+}
+
+.cwInput {
+	width: 100%;
+	padding: 8px 12px;
+	border-radius: var(--pakki-radius-sm);
+	border: 1px solid var(--pakki-border-strong);
+	background: var(--pakki-surface);
+	color: var(--pakki-fg-strong);
+	font: inherit;
+	font-size: 0.88rem;
+}
+
+.composerRow {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+}
+
+.composerAvatar {
+	width: 40px;
+	height: 40px;
+	border-radius: var(--pakki-radius-avatar);
+	object-fit: cover;
+	background: var(--pakki-surface);
+	flex-shrink: 0;
+}
+
+.textareaWrap {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.composerTextarea {
+	width: 100%;
+	min-height: 64px;
+	max-height: 280px;
+	resize: none;
+	border: none;
+	background: transparent;
+	color: var(--pakki-fg-strong);
+	font: inherit;
+	font-size: 0.96rem;
+	line-height: 1.55;
+	outline: none;
+}
+
+.quickCollapsedBtn {
+	appearance: none;
+	border: 1px solid var(--pakki-border);
+	background: var(--pakki-surface);
+	color: var(--pakki-fg-muted);
+	border-radius: var(--pakki-radius-pill);
+	padding: 10px 14px;
+	width: 100%;
+	text-align: left;
+	font: inherit;
+	font-size: 0.92rem;
+	cursor: text;
+
+	&:hover {
+		background: var(--pakki-surface-hover);
+	}
+}
+
+.attachmentsGrid {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.attachmentChip {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 8px;
+	border-radius: var(--pakki-radius-md);
+	background: var(--pakki-surface);
+	border: 1px solid var(--pakki-border);
+	max-width: 100%;
+}
+
+.attachmentThumb {
+	width: 44px;
+	height: 44px;
+	border-radius: var(--pakki-radius-xs);
+	object-fit: cover;
+	background: var(--pakki-surface-control);
+}
+
+.attachmentMeta {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.attachmentName {
+	font-size: 0.78rem;
+	font-weight: 600;
+	color: var(--pakki-fg-strong);
+	max-width: 140px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.attachmentActions {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.miniPillBtn {
+	appearance: none;
+	border: 1px solid var(--pakki-border-strong);
+	background: var(--pakki-bg);
+	color: var(--pakki-fg);
+	padding: 2px 7px;
+	border-radius: var(--pakki-radius-pill);
+	font: inherit;
+	font-size: 0.7rem;
+	font-weight: 600;
+	cursor: pointer;
+
+	&:hover {
+		background: var(--pakki-surface-hover);
+	}
+}
+
+.miniPillActive {
+	background: var(--pakki-error);
+	color: #ffffff;
+	border-color: transparent;
+}
+
+.uploadProgressTrack {
+	height: 4px;
+	width: 100%;
+	border-radius: 999px;
+	background: var(--pakki-surface-control);
+	overflow: hidden;
+}
+
+.uploadProgressFill {
+	height: 100%;
+	background: var(--pakki-accent);
+	transition: width 0.14s linear;
+}
+
+.pollCard {
+	padding: 10px 12px;
+	border-radius: var(--pakki-radius-md);
+	background: var(--pakki-surface);
+	border: 1px solid var(--pakki-border);
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.pollChoiceRow {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.pollInput {
+	flex: 1;
+	padding: 7px 10px;
+	border-radius: var(--pakki-radius-sm);
+	border: 1px solid var(--pakki-border-strong);
+	background: var(--pakki-bg);
+	color: var(--pakki-fg-strong);
+	font: inherit;
+	font-size: 0.86rem;
+}
+
+.pollFooter {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	font-size: 0.8rem;
+}
+
+.toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding-top: 6px;
+	border-top: 1px solid var(--pakki-divider);
+}
+
+.toolbarGroup {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	flex-wrap: wrap;
+}
+
+.toolBtn {
+	appearance: none;
+	border: none;
+	background: transparent;
+	color: var(--pakki-fg-muted);
+	height: 32px;
+	min-width: 32px;
+	padding: 0 8px;
+	border-radius: var(--pakki-radius-pill);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	font: inherit;
+	font-size: 0.82rem;
+	font-weight: 600;
+	cursor: pointer;
+
+	&:hover {
+		background: var(--pakki-surface-control);
+		color: var(--pakki-fg-strong);
+	}
+}
+
+.toolBtnActive {
+	background: var(--pakki-surface-control);
+	color: var(--pakki-accent);
+}
+
+.visSelect {
+	border: 1px solid var(--pakki-border-strong);
+	background: var(--pakki-surface);
+	color: var(--pakki-fg-strong);
+	border-radius: var(--pakki-radius-pill);
+	padding: 4px 10px;
+	font: inherit;
+	font-size: 0.78rem;
+	font-weight: 600;
+}
+
+.submitCluster {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.charRingWrap {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font-size: 0.76rem;
+	font-variant-numeric: tabular-nums;
+	color: var(--pakki-fg-muted);
+}
+
+.submitBtn {
+	appearance: none;
+	border: none;
+	background: var(--pakki-cta-bg);
+	color: var(--pakki-cta-fg);
+	padding: 8px 16px;
+	border-radius: var(--pakki-radius-pill);
+	font: inherit;
+	font-size: 0.86rem;
+	font-weight: 700;
+	cursor: pointer;
+
+	&:hover:not(:disabled) {
+		background: var(--pakki-cta-hover);
+	}
+
+	&:disabled {
+		opacity: 0.45;
+		cursor: not-allowed;
+	}
+}
