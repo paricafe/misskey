@@ -4,7 +4,20 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<PageWithHeader v-model:tab="src" data-pakki-timeline-page :actions="headerActions" :tabs="$i ? headerTabs : headerTabsWhenNotLogin" :swipable="true" :allowOverswipeStart="true" :displayMyAvatar="true" :canOmitTitle="true" @overswipeStart="onOverswipeStart">
+<PageWithHeader
+	v-model:tab="src"
+	data-pakki-timeline-page
+	:actions="headerActions"
+	:tabs="$i ? headerTabs : headerTabsWhenNotLogin"
+	:swipable="true"
+	:allowOverswipeStart="true"
+	:liveOverswipeStart="isPakkiUi"
+	:displayMyAvatar="true"
+	:canOmitTitle="true"
+	@overswipeStart="onOverswipeStart"
+	@overswipeMove="onOverswipeMove"
+	@overswipeEnd="onOverswipeEnd"
+>
 	<div class="_spacer" data-pakki-timeline-spacer style="--MI_SPACER-w: 800px;">
 		<MkTip v-if="isBasicTimeline(src)" :k="`tl.${src}`" style="margin-bottom: var(--MI-margin);">
 			{{ i18n.ts._timelineDescription[src] }}
@@ -72,6 +85,28 @@ function onOverswipeStart(): void {
 	} else {
 		globalEvents.emit('openDrawerMenu');
 	}
+}
+
+function onOverswipeMove(payload: { deltaX: number }): void {
+	if (!isPakkiUi) return;
+	window.dispatchEvent(new CustomEvent('pakki:drawer-drag', {
+		detail: {
+			phase: 'move',
+			deltaX: payload.deltaX,
+		},
+	}));
+}
+
+function onOverswipeEnd(payload: { deltaX: number; velocityX: number; canceled: boolean }): void {
+	if (!isPakkiUi) return;
+	window.dispatchEvent(new CustomEvent('pakki:drawer-drag', {
+		detail: {
+			phase: 'end',
+			deltaX: payload.deltaX,
+			velocityX: payload.velocityX,
+			canceled: payload.canceled,
+		},
+	}));
 }
 
 type TimelinePageSrc = BasicTimelineType | `list:${string}` | `antenna:${string}`;

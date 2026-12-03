@@ -375,13 +375,13 @@ if (!mock) {
 
 		&.reacted,
 		&.reacted:hover {
-			background: var(--pakki-cta-bg);
-			color: var(--pakki-cta-fg);
-			border: none;
+			background: var(--pakki-reaction-active-bg, var(--pakki-cta-bg));
+			color: var(--pakki-reaction-active-fg, var(--pakki-cta-fg));
+			border: 1px solid var(--pakki-reaction-active-border, transparent);
 			box-shadow: none;
 
 			> .count {
-				color: var(--pakki-cta-fg);
+				color: var(--pakki-reaction-active-fg, var(--pakki-cta-fg));
 				font-weight: 700;
 			}
 

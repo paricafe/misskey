@@ -5,55 +5,75 @@
 
 .mobileBottomBar {
 	position: absolute;
-	bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-	left: 12px;
-	right: 12px;
+	bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+	left: 8px;
+	right: 8px;
 	z-index: 40;
 	display: grid;
 	grid-template-columns: repeat(4, 1fr);
 	height: 56px;
 	padding: 4px;
-	gap: 2px;
+	gap: 0;
 	border: none;
-	border-radius: var(--pakki-radius-xl);
-	corner-shape: var(--pakki-corner);
-	background: var(--pakki-glass);
+	border-radius: 999px;
+	corner-shape: round;
+	background: var(--pakki-dock-glass, var(--pakki-glass));
 	backdrop-filter: saturate(180%) blur(22px);
 	-webkit-backdrop-filter: saturate(180%) blur(22px);
 	box-shadow: var(--pakki-shadow-floating);
 	box-sizing: border-box;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.mobileDockIndicator {
+	position: absolute;
+	top: 4px;
+	bottom: 4px;
+	left: 4px;
+	width: calc((100% - 8px) / 4);
+	z-index: 0;
+	border-radius: 999px;
+	corner-shape: round;
+	background: var(--pakki-surface-nested);
+	box-shadow: var(--pakki-shadow-segment);
+	pointer-events: none;
+	will-change: transform, opacity;
+	transition: transform 280ms var(--pakki-ease-out), opacity 160ms var(--pakki-ease-out);
+}
+
+.mobileDockIndicatorDragging {
+	transition: opacity 120ms var(--pakki-ease-out);
 }
 
 .mobileBottomBtn {
 	position: relative;
+	z-index: 1;
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	min-width: 44px;
 	min-height: 44px;
 	border: none;
-	border-radius: var(--pakki-radius-md);
-	corner-shape: var(--pakki-corner);
+	border-radius: 999px;
+	corner-shape: round;
 	background: transparent;
 	color: var(--pakki-fg-muted);
 	font-size: 21px;
 	cursor: pointer;
-	transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-press);
+	-webkit-tap-highlight-color: transparent;
+	transition: color 180ms var(--pakki-ease-out);
 
 	&.mobileBottomBtnActive {
-		background: var(--pakki-surface);
 		color: var(--MI_THEME-fgHighlighted);
-	}
-
-	&:active {
-		transform: scale(0.92);
 	}
 }
 
 .mobileFab {
 	position: absolute;
-	right: 16px;
-	bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+	right: 14px;
+	bottom: calc(76px + env(safe-area-inset-bottom, 0px));
 	z-index: 42;
 	width: 52px;
 	height: 52px;
@@ -81,6 +101,120 @@
 	&:hover {
 		background: var(--pakki-surface-hover);
 	}
+}
+
+.drawerAccountChevron {
+	transition: transform 220ms var(--pakki-ease-out);
+	color: var(--pakki-fg-muted);
+	font-size: 16px;
+	flex-shrink: 0;
+}
+
+.drawerAccountChevronOpen {
+	transform: rotate(180deg);
+}
+
+.accountAccordion {
+	display: grid;
+	grid-template-rows: 0fr;
+	opacity: 0;
+	margin-top: 0;
+	transition:
+		grid-template-rows 220ms var(--pakki-ease-out),
+		opacity 180ms var(--pakki-ease-out),
+		margin-top 220ms var(--pakki-ease-out);
+}
+
+.accountAccordionOpen {
+	grid-template-rows: 1fr;
+	opacity: 1;
+	margin-top: 6px;
+}
+
+.accountAccordionInner {
+	overflow: hidden;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 0 4px;
+	border-radius: var(--pakki-radius-md);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-nested);
+	transition: padding 220ms var(--pakki-ease-out);
+
+	.accountAccordionOpen & {
+		padding: 6px 4px;
+	}
+}
+
+.accountRow {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	padding: 7px 10px;
+	border: none;
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
+	background: transparent;
+	color: var(--MI_THEME-fg);
+	font-family: inherit;
+	font-size: 13px;
+	text-align: left;
+	cursor: pointer;
+	box-sizing: border-box;
+	transition: background-color 120ms var(--pakki-ease-out);
+
+	&:hover {
+		background: var(--pakki-surface-hover);
+	}
+}
+
+.accountRowAvatar {
+	width: 24px;
+	height: 24px;
+	border-radius: var(--pakki-radius-xs);
+	corner-shape: var(--pakki-corner);
+	object-fit: cover;
+	flex-shrink: 0;
+	background: var(--pakki-surface-control);
+}
+
+.accountRowMeta {
+	min-width: 0;
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	line-height: 1.2;
+}
+
+.accountRowName {
+	font-size: 13px;
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.accountRowHandle {
+	font-size: 11px;
+	color: var(--pakki-fg-muted);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.accountRowCurrentMark {
+	color: var(--MI_THEME-accent);
+	font-size: 15px;
+	flex-shrink: 0;
+}
+
+.accountAccordionDivider {
+	height: 1px;
+	margin: 4px 8px;
+	background: var(--pakki-border);
 }
 
 .drawerStats {

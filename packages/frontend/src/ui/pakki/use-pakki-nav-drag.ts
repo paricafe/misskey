@@ -101,6 +101,13 @@ export function usePakkiNavDrag({
 	const dropTargetRef = useRef<PakkiNavDropTarget>(null);
 	const pressTimerRef = useRef<number | null>(null);
 	const suppressClickUntilRef = useRef(0);
+	const swallowClickCleanupRef = useRef<(() => void) | null>(null);
+
+	const clearSwallowClick = useCallback(() => {
+		swallowClickCleanupRef.current?.();
+		swallowClickCleanupRef.current = null;
+		suppressClickUntilRef.current = 0;
+	}, []);
 	const clickCleanupTimerRef = useRef<number | null>(null);
 	const prevUserSelectRef = useRef<string | null>(null);
 
@@ -122,23 +129,26 @@ export function usePakkiNavDrag({
 	}, []);
 
 	const blockNextWindowClick = useCallback(() => {
+		clearSwallowClick();
 		suppressClickUntilRef.current = Date.now() + 80;
 		const swallowClick = (ev: MouseEvent) => {
 			ev.preventDefault();
 			ev.stopPropagation();
-			suppressClickUntilRef.current = 0;
-			window.removeEventListener('click', swallowClick, true);
+			clearSwallowClick();
 		};
 		window.addEventListener('click', swallowClick, true);
-		if (clickCleanupTimerRef.current != null) {
-			window.clearTimeout(clickCleanupTimerRef.current);
-		}
-		clickCleanupTimerRef.current = window.setTimeout(() => {
-			window.removeEventListener('click', swallowClick, true);
-			suppressClickUntilRef.current = 0;
-			clickCleanupTimerRef.current = null;
+		const timerId = window.setTimeout(() => {
+			clearSwallowClick();
 		}, 80);
-	}, []);
+		clickCleanupTimerRef.current = timerId;
+		swallowClickCleanupRef.current = () => {
+			window.removeEventListener('click', swallowClick, true);
+			window.clearTimeout(timerId);
+			if (clickCleanupTimerRef.current === timerId) {
+				clickCleanupTimerRef.current = null;
+			}
+		};
+	}, [clearSwallowClick]);
 
 	const cleanupWindowListenersRef = useRef<(() => void) | null>(null);
 
@@ -305,12 +315,9 @@ export function usePakkiNavDrag({
 	useEffect(() => {
 		return () => {
 			resetDrag(false);
-			if (clickCleanupTimerRef.current != null) {
-				window.clearTimeout(clickCleanupTimerRef.current);
-				clickCleanupTimerRef.current = null;
-			}
+			clearSwallowClick();
 		};
-	}, [resetDrag]);
+	}, [clearSwallowClick, resetDrag]);
 
 	return {
 		active,

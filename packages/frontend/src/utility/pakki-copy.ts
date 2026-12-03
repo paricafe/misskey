@@ -67,6 +67,54 @@ const COPY_TABLE = {
 		ja: 'メンション先',
 		en: 'Mentioned users',
 	},
+	pakkiFontSetting: {
+		zh: '字体设置',
+		zhTw: '字體設定',
+		ja: 'フォント設定',
+		en: 'Font',
+	},
+	pakkiFontSerif: {
+		zh: 'Pakki Serif 组合',
+		zhTw: 'Pakki Serif 組合',
+		ja: 'Pakki Serif セット',
+		en: 'Pakki Serif',
+	},
+	pakkiFontSans: {
+		zh: 'Pakki Sans 组合',
+		zhTw: 'Pakki Sans 組合',
+		ja: 'Pakki Sans セット',
+		en: 'Pakki Sans',
+	},
+	pakkiFontSystem: {
+		zh: '跟随系统默认',
+		zhTw: '跟隨系統預設',
+		ja: 'システム標準',
+		en: 'System default',
+	},
+	pakkiContrastSetting: {
+		zh: 'Pakki 对比度',
+		zhTw: 'Pakki 對比度',
+		ja: 'Pakki コントラスト',
+		en: 'Pakki contrast',
+	},
+	pakkiContrastHigh: {
+		zh: '高',
+		zhTw: '高',
+		ja: '高',
+		en: 'High',
+	},
+	pakkiContrastMedium: {
+		zh: '中',
+		zhTw: '中',
+		ja: '中',
+		en: 'Medium',
+	},
+	pakkiContrastLow: {
+		zh: '低',
+		zhTw: '低',
+		ja: '低',
+		en: 'Low',
+	},
 } satisfies Record<string, CopyEntry>;
 
 export type PakkiCopyKey = keyof typeof COPY_TABLE;

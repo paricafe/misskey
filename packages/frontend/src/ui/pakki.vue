@@ -53,6 +53,7 @@ import { PakkiApp } from '@/ui/pakki/PakkiApp.js';
 import { createPakkiBridge } from '@/ui/pakki/bridge.js';
 import { getPakkiTheme } from '@/ui/pakki/pakki-palette.js';
 import '@/ui/pakki/pakki-theme.scss';
+import '@/ui/pakki/pakki-contrast.scss';
 import '@/ui/pakki/pakki-surfaces.scss';
 
 const XAnnouncements = defineAsyncComponent(() => import('@/ui/_common_/announcements.vue'));
@@ -97,7 +98,8 @@ const bodyEl = window.document.body;
 htmlEl.dataset.ui = 'pakki';
 bodyEl.dataset.ui = 'pakki';
 let lastAppliedDarkMode: boolean | null = bridge.getSnapshot().darkMode;
-themeManager.setUiOverride(getPakkiTheme(lastAppliedDarkMode), false);
+let lastAppliedContrast = bridge.getSnapshot().pakkiContrast;
+themeManager.setUiOverride(getPakkiTheme(lastAppliedDarkMode, lastAppliedContrast), false);
 
 const handleRouteChange = () => {
 	drawerMenuShowing.value = false;
@@ -119,13 +121,18 @@ onMounted(() => {
 		bodyEl.dataset.pakkiAnimate = snapshot.animation ? 'true' : 'false';
 		bodyEl.dataset.pakkiTimelineManaged = snapshot.isTimelineRoute ? 'true' : 'false';
 		bodyEl.dataset.pakkiViewport = snapshot.viewport;
+		htmlEl.dataset.pakkiFont = snapshot.pakkiFont;
+		bodyEl.dataset.pakkiFont = snapshot.pakkiFont;
+		htmlEl.dataset.pakkiContrast = snapshot.pakkiContrast;
+		bodyEl.dataset.pakkiContrast = snapshot.pakkiContrast;
 		bodyEl.style.setProperty(
 			'--MI-minBottomSpacing',
 			snapshot.viewport === 'mobile' ? 'var(--MI-minBottomSpacingMobile)' : '0px',
 		);
-		if (lastAppliedDarkMode !== snapshot.darkMode) {
+		if (lastAppliedDarkMode !== snapshot.darkMode || lastAppliedContrast !== snapshot.pakkiContrast) {
 			lastAppliedDarkMode = snapshot.darkMode;
-			themeManager.setUiOverride(getPakkiTheme(snapshot.darkMode), false);
+			lastAppliedContrast = snapshot.pakkiContrast;
+			themeManager.setUiOverride(getPakkiTheme(snapshot.darkMode, snapshot.pakkiContrast), false);
 		}
 	};
 	syncBodyDom();
@@ -151,12 +158,16 @@ onBeforeUnmount(() => {
 	themeManager.setUiOverride(null, false);
 	delete window.document.documentElement.dataset.ui;
 	delete window.document.documentElement.dataset.pakkiThemePreview;
+	delete window.document.documentElement.dataset.pakkiFont;
+	delete window.document.documentElement.dataset.pakkiContrast;
 	delete window.document.body.dataset.ui;
 	delete window.document.body.dataset.pakkiThemePreview;
 	delete window.document.body.dataset.pakkiAnimate;
 	delete window.document.body.dataset.pakkiTimelineManaged;
 	delete window.document.body.dataset.pakkiViewport;
 	delete window.document.body.dataset.pakkiDrawerOpen;
+	delete window.document.body.dataset.pakkiFont;
+	delete window.document.body.dataset.pakkiContrast;
 	window.document.body.style.removeProperty('--MI-minBottomSpacing');
 });
 

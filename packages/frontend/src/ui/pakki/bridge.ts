@@ -4,7 +4,7 @@
  */
 
 import { watch, watchEffect } from 'vue';
-import { instanceName as configInstanceName, ui } from '@@/js/config.js';
+import { host as instanceHost, instanceName as configInstanceName, ui } from '@@/js/config.js';
 import { classifyViewport, isTimelinePath } from './layout-rules.js';
 import {
 	addItemToPrimaryNav,
@@ -44,7 +44,12 @@ import * as os from '@/os.js';
 import { misskeyApi, misskeyApiGet } from '@/utility/misskey-api.js';
 import { deepMerge } from '@/utility/merge.js';
 import { globalEvents } from '@/events.js';
-import { getAccountMenu } from '@/accounts.js';
+import {
+	getAccounts,
+	getAccountWithSigninDialog,
+	getAccountWithSignupDialog,
+	switchAccount,
+} from '@/accounts.js';
 import { chooseDriveFile, uploadFile } from '@/utility/drive.js';
 import { emojiPicker } from '@/utility/emoji-picker.js';
 import { openInstanceMenu } from '@/ui/_common_/common.js';
@@ -145,6 +150,8 @@ export function createPakkiBridge(options: {
 			hasSecondaryUnread: nav.hasSecondaryUnread,
 			themePreviewMode: isThemePreviewMode.value,
 			allowSignup: !instance.disableRegistration,
+			pakkiFont: prefer.s.pakkiFont,
+			pakkiContrast: prefer.s.pakkiContrast,
 		};
 	};
 
@@ -174,6 +181,8 @@ export function createPakkiBridge(options: {
 		void store.r.localOnly.value;
 		void prefer.r.animation.value;
 		void prefer.r.pakkiNavPrimaryIds.value;
+		void prefer.r.pakkiFont.value;
+		void prefer.r.pakkiContrast.value;
 		void prefer.r.pinnedUserLists.value;
 		void prefer.r.pinnedAntennas.value;
 		void prefer.r.rememberNoteVisibility.value;
@@ -404,9 +413,60 @@ export function createPakkiBridge(options: {
 		openAntennasMenu: async (anchorEl) => {
 			await openAntennasMenu(resolveConnectedAnchor(anchorEl));
 		},
-		openAccountMenu: async (anchorEl) => {
-			const menuItems = await getAccountMenu({ withExtraOperation: true });
-			await os.popupMenu(menuItems, resolveConnectedAnchor(anchorEl));
+		loadStoredAccounts: async () => {
+			const currentMe = $i;
+			const stored = await getAccounts();
+			const onHost = stored.filter((acc) => acc.host === instanceHost);
+			const mapped = onHost.map((acc) => ({
+				id: acc.id,
+				host: acc.host,
+				username: acc.username,
+				name: acc.user?.name ?? null,
+				avatarUrl: acc.user?.avatarUrl ?? null,
+				isCurrent: currentMe?.id === acc.id,
+				needsSignin: acc.token == null,
+			}));
+			if (currentMe && !mapped.some((acc) => acc.id === currentMe.id)) {
+				mapped.unshift({
+					id: currentMe.id,
+					host: instanceHost,
+					username: currentMe.username,
+					name: currentMe.name,
+					avatarUrl: currentMe.avatarUrl,
+					isCurrent: true,
+					needsSignin: false,
+				});
+			}
+			mapped.sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent));
+			return mapped;
+		},
+		switchStoredAccount: async (accountHost, id, needsSignin = false, username) => {
+			if ($i && accountHost === instanceHost && id === $i.id) return;
+			if (needsSignin) {
+				const { dispose } = await os.popupAsyncWithDialog(import('@/components/MkSigninDialog.vue').then((mod) => mod.default), {
+					initialUsername: username ?? '',
+				}, {
+					done: async (res: Misskey.entities.SigninFlowResponse & { finished: true }) => {
+						await store.set('accountTokens', { ...store.s.accountTokens, [accountHost + '/' + res.id]: res.i });
+						await switchAccount(accountHost, res.id);
+					},
+					closed: () => dispose(),
+				});
+				return;
+			}
+			await switchAccount(accountHost, id);
+		},
+		addExistingAccount: async () => {
+			const res = await getAccountWithSigninDialog();
+			if (res != null) {
+				os.success();
+			}
+		},
+		createAdditionalAccount: async () => {
+			const res = await getAccountWithSignupDialog();
+			if (res != null) {
+				await switchAccount(instanceHost, res.id);
+			}
 		},
 		openInstanceMenu: (anchorEl) => {
 			openInstanceMenu(resolveConnectedAnchor(anchorEl));

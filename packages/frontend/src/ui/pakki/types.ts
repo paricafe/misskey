@@ -11,6 +11,10 @@ export type PakkiTimelineSrc = BasicTimelineType | `list:${string}` | `antenna:$
 
 export type PakkiViewportMode = 'desktop' | 'compact' | 'mobile';
 
+export type PakkiFontPreset = 'serif' | 'sans' | 'system';
+
+export type PakkiContrastLevel = 'high' | 'medium' | 'low';
+
 export type PakkiOverlayState =
 	| { kind: 'none' }
 	| { kind: 'timelineFilter' }
@@ -101,6 +105,8 @@ export type PakkiSnapshot = {
 	hasSecondaryUnread: boolean;
 	themePreviewMode: boolean;
 	allowSignup: boolean;
+	pakkiFont: PakkiFontPreset;
+	pakkiContrast: PakkiContrastLevel;
 };
 
 export type PakkiAttachedFile = {
@@ -165,6 +171,16 @@ export type PakkiTimelineSources = {
 	antennas: PakkiTimelineSourceItem[];
 };
 
+export type PakkiStoredAccount = {
+	id: string;
+	host: string;
+	username: string;
+	name: string | null;
+	avatarUrl: string | null;
+	isCurrent: boolean;
+	needsSignin: boolean;
+};
+
 export type PakkiBridgeActions = {
 	navigate: (path: string) => void;
 	goBack: () => void;
@@ -186,7 +202,10 @@ export type PakkiBridgeActions = {
 	togglePinnedAntenna: (antennaId: string) => Promise<void>;
 	openListsMenu: (anchorEl: HTMLElement | null) => Promise<void>;
 	openAntennasMenu: (anchorEl: HTMLElement | null) => Promise<void>;
-	openAccountMenu: (anchorEl: HTMLElement | null) => Promise<void>;
+	loadStoredAccounts: () => Promise<PakkiStoredAccount[]>;
+	switchStoredAccount: (accountHost: string, id: string, needsSignin?: boolean, username?: string) => Promise<void>;
+	addExistingAccount: () => Promise<void>;
+	createAdditionalAccount: () => Promise<void>;
 	openInstanceMenu: (anchorEl: HTMLElement | null) => void;
 	clearCache: () => Promise<void>;
 	openSignin: () => Promise<void>;

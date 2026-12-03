@@ -471,4 +471,10 @@ onUnmounted(() => {
 		}
 	}
 }
+
+:global(body[data-ui='pakki'][data-pakki-viewport='mobile']) .root {
+	background: var(--MI_THEME-bg);
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
 </style>

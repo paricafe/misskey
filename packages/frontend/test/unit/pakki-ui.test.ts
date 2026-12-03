@@ -12,7 +12,12 @@ import { compile, themeProps, validateTheme } from '@@/js/theme.js';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 import type { Root } from 'react-dom/client';
 import type { PakkiBridge, PakkiBridgeActions, PakkiCommandItem, PakkiSlotTargets, PakkiSnapshot } from '@/ui/pakki/types.js';
-import { PAKKI_DARK_THEME, PAKKI_LIGHT_THEME } from '@/ui/pakki/pakki-palette.js';
+import { PAKKI_DARK_THEME, PAKKI_LIGHT_THEME, getPakkiTheme } from '@/ui/pakki/pakki-palette.js';
+import {
+	clampPakkiDrawerOffset,
+	resolvePakkiDrawerWidth,
+	shouldOpenPakkiDrawerOnRelease,
+} from '@/ui/pakki/drawer-gesture.js';
 import { i18n } from '@/i18n.js';
 import { h } from '@/ui/pakki/h.js';
 import { instance } from '@/instance.js';
@@ -128,6 +133,8 @@ function makeSnapshot(overrides: Partial<PakkiSnapshot> = {}): PakkiSnapshot {
 		hasSecondaryUnread: false,
 		themePreviewMode: false,
 		allowSignup: true,
+		pakkiFont: 'serif',
+		pakkiContrast: 'high',
 		...overrides,
 	};
 }
@@ -170,7 +177,29 @@ function createMockBridge(initial: PakkiSnapshot): {
 		togglePinnedAntenna: vi.fn().mockResolvedValue(undefined),
 		openListsMenu: vi.fn().mockResolvedValue(undefined),
 		openAntennasMenu: vi.fn().mockResolvedValue(undefined),
-		openAccountMenu: vi.fn().mockResolvedValue(undefined),
+		loadStoredAccounts: vi.fn().mockResolvedValue([
+			{
+				id: 'u-alice',
+				host: 'example.com',
+				username: 'alice',
+				name: 'Alice',
+				avatarUrl: 'https://example.com/avatar.png',
+				isCurrent: true,
+				needsSignin: false,
+			},
+			{
+				id: 'u-alt',
+				host: 'example.com',
+				username: 'alice_alt',
+				name: 'Alice Alt',
+				avatarUrl: 'https://example.com/alt.png',
+				isCurrent: false,
+				needsSignin: false,
+			},
+		]),
+		switchStoredAccount: vi.fn().mockResolvedValue(undefined),
+		addExistingAccount: vi.fn().mockResolvedValue(undefined),
+		createAdditionalAccount: vi.fn().mockResolvedValue(undefined),
 		openInstanceMenu: vi.fn(),
 		clearCache: vi.fn().mockResolvedValue(undefined),
 		openSignin: vi.fn().mockResolvedValue(undefined),
@@ -1311,6 +1340,147 @@ describe('pakki nav customization', () => {
 			if (prevAntennas !== undefined) preferMap.pinnedAntennas = prevAntennas;
 			else delete preferMap.pinnedAntennas;
 			targetInstance.policies = prevPolicies;
+		}
+	});
+
+	test('validates medium and low contrast tiers on light and dark Pakki themes', () => {
+		for (const darkMode of [false, true]) {
+			const high = getPakkiTheme(darkMode, 'high');
+			const medium = getPakkiTheme(darkMode, 'medium');
+			const low = getPakkiTheme(darkMode, 'low');
+
+			expect(validateTheme(medium)).toBe(true);
+			expect(validateTheme(low)).toBe(true);
+			expect(Object.keys(compile(medium)).length).toBeGreaterThan(0);
+			expect(Object.keys(compile(low)).length).toBeGreaterThan(0);
+			expect(medium.props.bg).not.toBe(high.props.bg);
+			expect(low.props.bg).not.toBe(medium.props.bg);
+			expect(medium.props.fg).not.toBe(high.props.fg);
+			expect(low.props.fg).not.toBe(medium.props.fg);
+		}
+	});
+
+	test('expands account switcher inline inside drawer and honors click priority', async () => {
+		const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
+		await act(async () => {
+			window.dispatchEvent(new CustomEvent('pakki:open-drawer'));
+		});
+
+		const drawer = container.querySelector('[data-pakki-drawer="true"]');
+		expect(drawer?.getAttribute('data-pakki-drawer-open')).toBe('true');
+		expect(drawer?.hasAttribute('inert')).toBe(false);
+		const accountBtn = drawer?.querySelector<HTMLButtonElement>('[data-pakki-account-switcher="true"] > button');
+		expect(accountBtn).not.toBeNull();
+
+		await act(async () => {
+			accountBtn?.click();
+		});
+		expect(accountBtn?.getAttribute('aria-expanded')).toBe('true');
+		expect(actions.loadStoredAccounts).toHaveBeenCalledTimes(1);
+		expect(container.querySelector('[data-pakki-drawer-open="true"]')).not.toBeNull();
+		expect(drawer?.querySelector('[data-pakki-account-accordion="open"]')).not.toBeNull();
+
+		const altAccountBtn = Array.from(drawer?.querySelectorAll<HTMLButtonElement>('[data-pakki-account-accordion="open"] button') ?? [])
+			.find((btn) => btn.textContent?.includes('@alice_alt'));
+		expect(altAccountBtn).not.toBeUndefined();
+		await act(async () => {
+			altAccountBtn?.click();
+		});
+		expect(actions.switchStoredAccount).toHaveBeenCalledWith('example.com', 'u-alt', false, 'alice_alt');
+
+		const themeBtn = Array.from(drawer?.querySelectorAll<HTMLButtonElement>('button') ?? [])
+			.find((btn) => btn.textContent?.includes(i18n.ts._pakki.toggleTheme));
+		expect(themeBtn).not.toBeUndefined();
+		await act(async () => {
+			themeBtn?.click();
+		});
+		expect(drawer?.querySelector('[data-pakki-account-accordion="closed"]')).not.toBeNull();
+		expect(container.querySelector('[data-pakki-drawer-open="true"]')).not.toBeNull();
+		expect(actions.toggleDarkMode).not.toHaveBeenCalled();
+
+		await act(async () => {
+			accountBtn?.click();
+		});
+		expect(drawer?.querySelector('[data-pakki-account-accordion="open"]')).not.toBeNull();
+
+		const dismissShield = container.querySelector<HTMLElement>('[data-pakki-stage-dismiss="true"]');
+		expect(dismissShield).not.toBeNull();
+		await act(async () => {
+			dismissShield?.click();
+		});
+		expect(container.querySelector('[data-pakki-drawer-open="false"]')).not.toBeNull();
+	});
+
+	test('slides and drags mobile bottom dock indicator smoothly across routes', async () => {
+		const { container, actions, updateSnapshot } = await mountPakkiApp(makeSnapshot({
+			viewport: 'mobile',
+			fullPath: '/',
+		}));
+
+		const dock = container.querySelector<HTMLElement>('[data-pakki-mobile-dock="true"]');
+		const indicator = container.querySelector<HTMLElement>('[data-pakki-dock-indicator="true"]');
+		expect(dock).not.toBeNull();
+		expect(indicator?.style.transform).toBe('translate3d(0%, 0, 0)');
+
+		await act(async () => {
+			updateSnapshot({ fullPath: '/explore' });
+		});
+		expect(indicator?.style.transform).toBe('translate3d(100%, 0, 0)');
+
+		mockRect(dock!, 700, 756, 8, 382);
+		await act(async () => {
+			dispatchPointerEvent(dock!, 'pointerdown', { clientX: 145, clientY: 728 });
+			dispatchPointerEvent(dock!, 'pointermove', { clientX: 330, clientY: 728 });
+		});
+		expect(indicator?.getAttribute('data-pakki-dock-dragging')).toBe('true');
+
+		await act(async () => {
+			dispatchPointerEvent(dock!, 'pointerup', { clientX: 330, clientY: 728 });
+		});
+		expect(indicator?.getAttribute('data-pakki-dock-dragging')).toBe('false');
+		expect(actions.navigate).toHaveBeenCalledWith('/chat');
+	});
+
+	test('tracks finger drag offset 1:1 on stage and resolves release snap', async () => {
+		expect(resolvePakkiDrawerWidth(390)).toBe(296);
+		expect(clampPakkiDrawerOffset(400, 296)).toBe(296);
+		expect(shouldOpenPakkiDrawerOnRelease({ offsetPx: 110, drawerWidth: 296, velocityX: 0, wasOpen: false })).toBe(true);
+		expect(shouldOpenPakkiDrawerOnRelease({ offsetPx: 30, drawerWidth: 296, velocityX: 0, wasOpen: false })).toBe(false);
+		expect(shouldOpenPakkiDrawerOnRelease({ offsetPx: 20, drawerWidth: 296, velocityX: 0.5, wasOpen: false })).toBe(true);
+		expect(shouldOpenPakkiDrawerOnRelease({ offsetPx: 180, drawerWidth: 296, velocityX: 0, wasOpen: true })).toBe(false);
+
+		const prevWidth = window.innerWidth;
+		Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
+		try {
+			const { container } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
+			const stage = container.querySelector<HTMLElement>('[data-pakki-stage="true"]');
+			expect(stage).not.toBeNull();
+
+			await act(async () => {
+				window.dispatchEvent(new CustomEvent('pakki:drawer-drag', {
+					detail: { phase: 'move', deltaX: 110 },
+				}));
+			});
+			expect(stage?.style.transform).toBe('translate3d(110px, 0, 0)');
+			expect(window.document.body.dataset.pakkiDrawerOpen).toBe('true');
+
+			await act(async () => {
+				window.dispatchEvent(new CustomEvent('pakki:drawer-drag', {
+					detail: { phase: 'end', deltaX: 110, velocityX: 0, canceled: false },
+				}));
+			});
+			expect(container.querySelector('[data-pakki-drawer-open="true"]')).not.toBeNull();
+			expect(stage?.style.transform).toBe('');
+
+			await act(async () => {
+				window.dispatchEvent(new CustomEvent('pakki:toggle-drawer'));
+				window.dispatchEvent(new CustomEvent('pakki:drawer-drag', {
+					detail: { phase: 'end', deltaX: 30, velocityX: 0, canceled: false },
+				}));
+			});
+			expect(container.querySelector('[data-pakki-drawer-open="false"]')).not.toBeNull();
+		} finally {
+			Object.defineProperty(window, 'innerWidth', { value: prevWidth, configurable: true });
 		}
 	});
 });

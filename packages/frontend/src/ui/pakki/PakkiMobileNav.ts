@@ -3,7 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
+import { syncPointerCapture } from './drawer-gesture.js';
 import { cx, Fragment, h } from './h.js';
 import { isRouteActive, shouldHideMobileFab } from './layout-rules.js';
 import shellStyles from './pakki-shell.module.scss';
@@ -18,12 +20,42 @@ type PakkiMobileNavProps = {
 	inert?: boolean;
 };
 
+type MobileDockTab = {
+	id: string;
+	route: string;
+	exact?: boolean;
+	icon: string;
+	label: string;
+	dot?: boolean;
+	scrollToTopOnActive?: boolean;
+};
+
+type DockDragState = {
+	pointerId: number;
+	startX: number;
+	startSlot: number;
+	trackLeft: number;
+	slotWidth: number;
+	anchorAtFinger: boolean;
+	dragging: boolean;
+	slotPos: number;
+};
+
+function clampSlot(slot: number, maxSlot: number): number {
+	return Math.max(0, Math.min(maxSlot, slot));
+}
+
 export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	snapshot,
 	actions,
 	onScrollToTop,
 	inert,
 }) => {
+	const dockRef = useRef<HTMLElement | null>(null);
+	const dragRef = useRef<DockDragState | null>(null);
+	const suppressClickRef = useRef(false);
+	const [dragSlotPos, setDragSlotPos] = useState<number | null>(null);
+
 	const thirdRoute = snapshot.user ? '/my/notifications' : '/announcements';
 	const thirdIcon = snapshot.user ? 'ti ti-bell' : 'ti ti-speakerphone';
 	const thirdLabel = snapshot.user ? i18n.ts.notifications : i18n.ts.announcements;
@@ -34,6 +66,130 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	const fourthIcon = snapshot.user?.chatAvailable ? 'ti ti-messages' : 'ti ti-search';
 	const fourthLabel = snapshot.user?.chatAvailable ? i18n.ts.directMessage_short : i18n.ts.search;
 	const fourthDot = Boolean(snapshot.user?.chatAvailable && snapshot.user.hasUnreadChatMessages);
+
+	const tabs: MobileDockTab[] = [
+		{
+			id: 'timeline',
+			route: '/',
+			exact: true,
+			icon: 'ti ti-home',
+			label: i18n.ts.timeline,
+			scrollToTopOnActive: true,
+		},
+		{
+			id: 'explore',
+			route: '/explore',
+			icon: 'ti ti-hash',
+			label: i18n.ts.explore,
+		},
+		{
+			id: 'third',
+			route: thirdRoute,
+			icon: thirdIcon,
+			label: thirdLabel,
+			dot: thirdDot,
+		},
+		{
+			id: 'fourth',
+			route: fourthRoute,
+			icon: fourthIcon,
+			label: fourthLabel,
+			dot: fourthDot,
+		},
+	];
+
+	const activeIndex = tabs.findIndex((tab) => isRouteActive(snapshot.fullPath, tab.route, tab.exact));
+	const highlightedIndex = dragSlotPos != null ? Math.round(dragSlotPos) : activeIndex;
+
+	useEffect(() => {
+		if (!inert) return;
+		dragRef.current = null;
+		setDragSlotPos(null);
+	}, [inert]);
+
+	const activateTab = useCallback((tab: MobileDockTab) => {
+		if (tab.scrollToTopOnActive && isRouteActive(snapshot.fullPath, tab.route, tab.exact)) {
+			onScrollToTop();
+			return;
+		}
+		if (!isRouteActive(snapshot.fullPath, tab.route, tab.exact)) {
+			actions.navigate(tab.route);
+		}
+	}, [actions, onScrollToTop, snapshot.fullPath]);
+
+	const handleDockPointerDown = useCallback((ev: ReactPointerEvent<HTMLElement>) => {
+		if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+		const dockEl = dockRef.current;
+		if (!dockEl) return;
+		const rect = dockEl.getBoundingClientRect();
+		const horizontalPad = 4;
+		const trackWidth = rect.width - horizontalPad * 2;
+		if (trackWidth <= 0) return;
+
+		const slotWidth = trackWidth / tabs.length;
+		const trackLeft = rect.left + horizontalPad;
+		const maxSlot = tabs.length - 1;
+		const pressedIndex = clampSlot(Math.floor((ev.clientX - trackLeft) / slotWidth), maxSlot);
+		const startSlot = activeIndex >= 0 ? activeIndex : pressedIndex;
+
+		suppressClickRef.current = false;
+		dragRef.current = {
+			pointerId: ev.pointerId,
+			startX: ev.clientX,
+			startSlot,
+			trackLeft,
+			slotWidth,
+			anchorAtFinger: activeIndex < 0 || pressedIndex !== activeIndex,
+			dragging: false,
+			slotPos: startSlot,
+		};
+	}, [activeIndex, tabs.length]);
+
+	const handleDockPointerMove = useCallback((ev: ReactPointerEvent<HTMLElement>) => {
+		const drag = dragRef.current;
+		if (!drag || drag.pointerId !== ev.pointerId) return;
+		const dx = ev.clientX - drag.startX;
+		const maxSlot = tabs.length - 1;
+
+		if (!drag.dragging) {
+			if (Math.abs(dx) < 6) return;
+			drag.dragging = true;
+			suppressClickRef.current = true;
+			syncPointerCapture(dockRef.current, ev.pointerId, true);
+		}
+
+		const nextSlot = drag.anchorAtFinger
+			? clampSlot((ev.clientX - drag.trackLeft) / drag.slotWidth - 0.5, maxSlot)
+			: clampSlot(drag.startSlot + dx / drag.slotWidth, maxSlot);
+		drag.slotPos = nextSlot;
+		setDragSlotPos(nextSlot);
+	}, [tabs.length]);
+
+	const finishDockDrag = useCallback((ev: ReactPointerEvent<HTMLElement>, canceled: boolean) => {
+		const drag = dragRef.current;
+		if (!drag || drag.pointerId !== ev.pointerId) return;
+		dragRef.current = null;
+		syncPointerCapture(dockRef.current, ev.pointerId, false);
+
+		if (drag.dragging) {
+			const targetIndex = Math.max(0, Math.min(tabs.length - 1, Math.round(drag.slotPos)));
+			setDragSlotPos(null);
+			if (!canceled && targetIndex !== activeIndex) {
+				const targetTab = tabs[targetIndex];
+				if (targetTab) {
+					actions.navigate(targetTab.route);
+				}
+			}
+			window.setTimeout(() => {
+				suppressClickRef.current = false;
+			}, 0);
+			return;
+		}
+		setDragSlotPos(null);
+	}, [actions, activeIndex, tabs]);
+
+	const indicatorSlot = dragSlotPos != null ? dragSlotPos : (activeIndex >= 0 ? activeIndex : 0);
+	const indicatorVisible = dragSlotPos != null || activeIndex >= 0;
 
 	return h(Fragment, null,
 		showFab && h('button', {
@@ -46,48 +202,51 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		}, h('i', { className: 'ti ti-feather' })),
 
 		h('nav', {
+			ref: dockRef,
 			className: styles.mobileBottomBar,
 			'data-pakki-mobile-dock': 'true',
 			'aria-label': i18n.ts.menu,
 			inert: inert ? true : undefined,
+			onPointerDown: handleDockPointerDown,
+			onPointerMove: handleDockPointerMove,
+			onPointerUp: (ev: ReactPointerEvent<HTMLElement>) => finishDockDrag(ev, false),
+			onPointerCancel: (ev: ReactPointerEvent<HTMLElement>) => finishDockDrag(ev, true),
 		},
-		h('button', {
-			type: 'button',
-			className: cx(styles.mobileBottomBtn, isRouteActive(snapshot.fullPath, '/', true) && styles.mobileBottomBtnActive),
-			'aria-label': i18n.ts.timeline,
-			onClick: () => {
-				if (isRouteActive(snapshot.fullPath, '/', true)) onScrollToTop();
-				else actions.navigate('/');
+		h('div', {
+			key: 'dock-indicator',
+			className: cx(
+				styles.mobileDockIndicator,
+				dragSlotPos != null && styles.mobileDockIndicatorDragging,
+			),
+			'data-pakki-dock-indicator': 'true',
+			'data-pakki-dock-dragging': dragSlotPos != null ? 'true' : 'false',
+			'aria-hidden': true,
+			style: {
+				opacity: indicatorVisible ? 1 : 0,
+				transform: `translate3d(${indicatorSlot * 100}%, 0, 0)`,
 			},
-		}, h('i', { className: 'ti ti-home' })),
-		h('button', {
-			type: 'button',
-			className: cx(styles.mobileBottomBtn, isRouteActive(snapshot.fullPath, '/explore') && styles.mobileBottomBtnActive),
-			'aria-label': i18n.ts.explore,
-			onClick: () => actions.navigate('/explore'),
-		}, h('i', { className: 'ti ti-hash' })),
-		h('button', {
-			type: 'button',
-			className: cx(styles.mobileBottomBtn, isRouteActive(snapshot.fullPath, thirdRoute) && styles.mobileBottomBtnActive),
-			'aria-label': thirdLabel,
-			onClick: () => actions.navigate(thirdRoute),
-		},
-		h('span', { className: shellStyles.navIconWrap },
-			h('i', { className: thirdIcon }),
-			thirdDot && h('span', { className: shellStyles.navDot }),
-		),
-		),
-		h('button', {
-			type: 'button',
-			className: cx(styles.mobileBottomBtn, isRouteActive(snapshot.fullPath, fourthRoute) && styles.mobileBottomBtnActive),
-			'aria-label': fourthLabel,
-			onClick: () => actions.navigate(fourthRoute),
-		},
-		h('span', { className: shellStyles.navIconWrap },
-			h('i', { className: fourthIcon }),
-			fourthDot && h('span', { className: shellStyles.navDot }),
-		),
-		),
+		}),
+		tabs.map((tab, index) => {
+			const isActive = highlightedIndex === index;
+			return h('button', {
+				key: tab.id,
+				type: 'button',
+				className: cx(styles.mobileBottomBtn, isActive && styles.mobileBottomBtnActive),
+				'aria-label': tab.label,
+				'aria-current': isRouteActive(snapshot.fullPath, tab.route, tab.exact) ? 'page' : undefined,
+				onClick: () => {
+					if (suppressClickRef.current) return;
+					activateTab(tab);
+				},
+			},
+			tab.dot
+				? h('span', { className: shellStyles.navIconWrap },
+					h('i', { className: tab.icon }),
+					h('span', { className: shellStyles.navDot }),
+				)
+				: h('i', { className: tab.icon }),
+			);
+		}),
 		),
 	);
 });

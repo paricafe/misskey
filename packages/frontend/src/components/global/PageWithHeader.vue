@@ -17,7 +17,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 				:class="$style.swiper"
 				:tabs="props.tabs ?? []"
 				:allowOverswipeStart="allowOverswipeStart"
+				:liveOverswipeStart="liveOverswipeStart"
 				@overswipeStart="emit('overswipeStart')"
+				@overswipeMove="(payload) => emit('overswipeMove', payload)"
+				@overswipeEnd="(payload) => emit('overswipeEnd', payload)"
 			>
 				<slot></slot>
 			</MkSwiper>
@@ -47,23 +50,27 @@ const props = withDefaults(defineProps<PageHeaderProps & {
 	reversed?: boolean;
 	swipable?: boolean;
 	allowOverswipeStart?: boolean;
+	liveOverswipeStart?: boolean;
 }>(), {
 	reversed: false,
 	swipable: true,
 	allowOverswipeStart: false,
+	liveOverswipeStart: false,
 });
 
 const emit = defineEmits<{
 	(ev: 'overswipeStart'): void;
+	(ev: 'overswipeMove', payload: { deltaX: number }): void;
+	(ev: 'overswipeEnd', payload: { deltaX: number; velocityX: number; canceled: boolean }): void;
 }>();
 
 const pageHeaderProps = computed(() => {
-	const { reversed, tab, allowOverswipeStart, ...rest } = props;
+	const { reversed, tab, allowOverswipeStart, liveOverswipeStart, ...rest } = props;
 	return rest;
 });
 
 const pageHeaderPropsWithoutTabs = computed(() => {
-	const { reversed, tabs, allowOverswipeStart, ...rest } = props;
+	const { reversed, tabs, allowOverswipeStart, liveOverswipeStart, ...rest } = props;
 	return rest;
 });
 

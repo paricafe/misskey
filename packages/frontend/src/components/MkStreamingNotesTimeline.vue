@@ -43,9 +43,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 			aria-hidden="true"
 			style="height: 1px"
 		></div>
-		<button v-show="paginator.canFetchOlder.value" key="_more_" :disabled="paginator.fetchingOlder.value" class="_button" :class="$style.more" @click="paginator.fetchOlder">
-			<div v-if="!paginator.fetchingOlder.value">{{ i18n.ts.loadMore }}</div>
-			<MkLoading v-else :inline="true"/>
+		<div v-if="paginator.fetchingOlder.value" key="_more_loading_" :class="$style.moreLoading">
+			<MkLoading :mini="true"/>
+		</div>
+		<button v-else-if="paginator.canFetchOlder.value" key="_more_" class="_button" :class="$style.more" @click="paginator.fetchOlder">
+			{{ i18n.ts.loadMore }}
 		</button>
 	</div>
 </component>
@@ -573,6 +575,15 @@ defineExpose({
 	background: var(--MI_THEME-panel);
 }
 
+.moreLoading {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	padding: 8px 0;
+	background: transparent;
+}
+
 :global(body[data-ui='pakki']) {
 	.notes {
 		background: transparent;
@@ -605,6 +616,11 @@ defineExpose({
 		}
 	}
 
+	.newBg1,
+	.newBg2 {
+		display: none;
+	}
+
 	.date {
 		border-bottom: none;
 		border-radius: var(--pakki-radius-sm);
@@ -621,13 +637,14 @@ defineExpose({
 		border: none;
 		border-radius: var(--pakki-radius-md);
 		corner-shape: var(--pakki-corner);
-		background: var(--pakki-surface);
-		color: var(--MI_THEME-fg);
+		background: transparent;
+		color: var(--pakki-fg-muted);
 		margin-top: 2px;
-		transition: background-color 140ms var(--pakki-ease-out);
+		transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out);
 
 		&:hover {
-			background: var(--pakki-surface-hover);
+			background: var(--pakki-surface-control);
+			color: var(--MI_THEME-fg);
 		}
 	}
 }

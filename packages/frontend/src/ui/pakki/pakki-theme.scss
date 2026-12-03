@@ -71,6 +71,54 @@
 	unicode-range: U+2E80-2FFF, U+3000-30FF, U+3100-318F, U+31F0-31FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7AF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2A6DF;
 }
 
+@font-face {
+	font-family: 'PakkiSansLatin';
+	font-style: normal;
+	font-weight: 100 900;
+	font-display: swap;
+	src: url('/static-assets/fonts/Lexend-VariableFont_wght.woff2') format('woff2');
+	unicode-range: U+0000-024F, U+1E00-1EFF, U+2000-206F, U+2070-209F, U+20A0-20CF, U+2100-214F;
+}
+
+@font-face {
+	font-family: 'PakkiSansCJKLocal';
+	font-style: normal;
+	font-weight: 400;
+	font-display: swap;
+	src:
+		local('Noto Sans CJK SC'),
+		local('Noto Sans CJK JP'),
+		local('Noto Sans CJK TC'),
+		local('Noto Sans CJK KR'),
+		local('Noto Sans CJK'),
+		local('Noto Sans SC'),
+		local('Noto Sans JP'),
+		local('Source Han Sans SC'),
+		local('Source Han Sans JP'),
+		local('PingFang SC'),
+		local('Hiragino Sans'),
+		local('Microsoft YaHei UI');
+	unicode-range: U+2E80-2FFF, U+3000-30FF, U+3100-318F, U+31F0-31FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7AF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2A6DF;
+}
+
+@font-face {
+	font-family: 'PakkiSansCJKLocal';
+	font-style: normal;
+	font-weight: 600 700;
+	font-display: swap;
+	src:
+		local('PingFangSC-Semibold'),
+		local('HiraginoSans-W6'),
+		local('Noto Sans CJK SC Bold'),
+		local('Noto Sans CJK JP Bold'),
+		local('Source Han Sans SC Bold'),
+		local('Microsoft YaHei UI Bold'),
+		local('Noto Sans CJK SC'),
+		local('PingFang SC'),
+		local('Hiragino Sans');
+	unicode-range: U+2E80-2FFF, U+3000-30FF, U+3100-318F, U+31F0-31FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7AF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2A6DF;
+}
+
 html[data-ui='pakki'] {
 	--pakki-font-body:
 		'PakkiCJKLocal',
@@ -111,6 +159,43 @@ html[data-ui='pakki'] {
 	text-rendering: optimizeLegibility;
 }
 
+html[data-ui='pakki'][data-pakki-font='sans'] {
+	--pakki-font-body:
+		'PakkiSansCJKLocal',
+		'PakkiSansLatin',
+		'PingFang SC',
+		'Hiragino Sans',
+		'Microsoft YaHei UI',
+		ui-sans-serif,
+		system-ui,
+		-apple-system,
+		sans-serif,
+		'Apple Color Emoji',
+		'Segoe UI Emoji',
+		'Segoe UI Symbol',
+		'Noto Color Emoji';
+}
+
+html[data-ui='pakki'][data-pakki-font='system'] {
+	--pakki-font-body:
+		system-ui,
+		-apple-system,
+		BlinkMacSystemFont,
+		'Segoe UI',
+		Roboto,
+		'Helvetica Neue',
+		Arial,
+		'PingFang SC',
+		'Hiragino Sans',
+		'Microsoft YaHei UI',
+		'Noto Sans CJK SC',
+		sans-serif,
+		'Apple Color Emoji',
+		'Segoe UI Emoji',
+		'Segoe UI Symbol',
+		'Noto Color Emoji';
+}
+
 @supports (corner-shape: squircle) {
 	html[data-ui='pakki'] {
 		--pakki-radius-xl: 28px;
@@ -124,13 +209,13 @@ html[data-ui='pakki'] {
 }
 
 html[data-ui='pakki'][data-color-scheme='light'] {
-	background-color: #ffffff;
-	color: #111113;
+	background-color: var(--MI_THEME-bg, #ffffff);
+	color: var(--MI_THEME-fg, #111113);
 }
 
 html[data-ui='pakki'][data-color-scheme='dark'] {
-	background-color: #000000;
-	color: #f4f4f6;
+	background-color: var(--MI_THEME-bg, #000000);
+	color: var(--MI_THEME-fg, #f4f4f6);
 }
 
 html[data-ui='pakki']:not([data-pakki-theme-preview='true']),
@@ -210,9 +295,13 @@ body[data-ui='pakki']:not([data-pakki-theme-preview='true']) {
 	--pakki-border: rgba(17, 17, 19, 0.06);
 	--pakki-border-strong: rgba(17, 17, 19, 0.14);
 	--pakki-glass: rgba(255, 255, 255, 0.82);
+	--pakki-dock-glass: rgba(255, 255, 255, 0.64);
 	--pakki-cta-bg: #111113;
 	--pakki-cta-fg: #ffffff;
 	--pakki-cta-hover: #2a2a2f;
+	--pakki-reaction-active-bg: var(--pakki-cta-bg);
+	--pakki-reaction-active-fg: var(--pakki-cta-fg);
+	--pakki-reaction-active-border: transparent;
 	--pakki-drawer-bg: #f5f5f7;
 	--pakki-shadow-stage: -14px 0 36px rgba(17, 17, 19, 0.16), -2px 0 8px rgba(17, 17, 19, 0.08);
 	--pakki-thread-line: rgba(17, 17, 19, 0.14);
@@ -295,9 +384,13 @@ html[data-color-scheme='dark'] body[data-ui='pakki']:not([data-pakki-theme-previ
 	--pakki-border: rgba(245, 245, 247, 0.07);
 	--pakki-border-strong: rgba(245, 245, 247, 0.16);
 	--pakki-glass: rgba(10, 10, 12, 0.78);
+	--pakki-dock-glass: rgba(14, 14, 18, 0.60);
 	--pakki-cta-bg: #f4f4f6;
 	--pakki-cta-fg: #000000;
 	--pakki-cta-hover: #dcdce2;
+	--pakki-reaction-active-bg: #a4a4b0;
+	--pakki-reaction-active-fg: #111114;
+	--pakki-reaction-active-border: rgba(255, 255, 255, 0.14);
 	--pakki-drawer-bg: #0f0f12;
 	--pakki-shadow-stage: -18px 0 44px rgba(0, 0, 0, 0.72), -1px 0 0 rgba(255, 255, 255, 0.08);
 	--pakki-thread-line: rgba(245, 245, 247, 0.18);
@@ -316,12 +409,23 @@ body[data-ui='pakki'][data-pakki-theme-preview='true'] {
 	--pakki-border: var(--MI_THEME-divider);
 	--pakki-border-strong: var(--MI_THEME-divider);
 	--pakki-glass: color-mix(in srgb, var(--MI_THEME-bg) 82%, transparent);
+	--pakki-dock-glass: color-mix(in srgb, var(--MI_THEME-bg) 62%, transparent);
 	--pakki-cta-bg: var(--MI_THEME-accent);
 	--pakki-cta-fg: var(--MI_THEME-fgOnAccent);
 	--pakki-cta-hover: var(--MI_THEME-accent);
+	--pakki-reaction-active-bg: var(--pakki-cta-bg);
+	--pakki-reaction-active-fg: var(--pakki-cta-fg);
+	--pakki-reaction-active-border: transparent;
 	--pakki-drawer-bg: var(--MI_THEME-panel);
 	--pakki-shadow-stage: -14px 0 36px var(--MI_THEME-shadow);
 	--pakki-thread-line: var(--MI_THEME-divider);
+}
+
+html[data-ui='pakki'][data-color-scheme='dark'][data-pakki-theme-preview='true'],
+html[data-color-scheme='dark'] body[data-ui='pakki'][data-pakki-theme-preview='true'] {
+	--pakki-reaction-active-bg: #a4a4b0;
+	--pakki-reaction-active-fg: #111114;
+	--pakki-reaction-active-border: rgba(255, 255, 255, 0.14);
 }
 
 body[data-ui='pakki'][data-pakki-animate='false'] *,

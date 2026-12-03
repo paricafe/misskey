@@ -26,12 +26,17 @@
 	background: var(--MI_THEME-bg);
 	transform: none;
 	box-shadow: none;
-	will-change: transform;
 	transition: transform 280ms var(--pakki-ease-out), box-shadow 280ms var(--pakki-ease-out);
 
 	&.stageDrawerOpen {
+		will-change: transform;
 		transform: translate3d(var(--pakki-drawer-w), 0, 0);
 		box-shadow: var(--pakki-shadow-stage);
+	}
+
+	&.stageDragging {
+		will-change: transform;
+		transition: none;
 	}
 }
 
@@ -465,7 +470,7 @@
 
 .centerColumnMobile {
 	max-width: 100%;
-	padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+	padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px));
 }
 
 .bannersSlot {
@@ -475,6 +480,10 @@
 	width: 100%;
 	padding-bottom: 6px;
 	box-sizing: border-box;
+
+	&:empty {
+		display: none;
+	}
 }
 
 .pageSlot { width: 100%; min-width: 0; }
