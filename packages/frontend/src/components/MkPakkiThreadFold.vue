@@ -36,7 +36,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:aria-expanded="expanded ? 'true' : 'false'"
 			@click.stop="toggle()"
 		>
-			<span>{{ expanded ? getPakkiCopy('collapseThread') : getPakkiCopy('expandThread') }}</span>
+			<span>{{ toggleLabel }}</span>
 		</button>
 	</div>
 
@@ -127,7 +127,7 @@ import MkLoading from '@/components/global/MkLoading.vue';
 import { prefer } from '@/preferences.js';
 import { mainRouter } from '@/router.js';
 import { getStaticImageUrl } from '@/utility/media-proxy.js';
-import { getPakkiCopy } from '@/utility/pakki-copy.js';
+import { formatPakkiCopy, getPakkiCopy } from '@/utility/pakki-copy.js';
 import { clamp, easeOutCubic, lerp, runPakkiTween, shouldAnimatePakki } from '@/utility/pakki-motion.js';
 import type { PakkiMotionHandle } from '@/utility/pakki-motion.js';
 import { fetchThreadConversation, getCachedThreadConversation } from '@/utility/thread-conversation-cache.js';
@@ -175,9 +175,10 @@ const COLLAPSE_DURATION_MS = 380;
 const MAX_MORPH_AVATARS = 3;
 
 const props = defineProps<{
-	fetchNoteId: string;
-	upperBoundId: string | null;
+	fetchNoteId?: string | null;
+	upperBoundId?: string | null;
 	lowerBoundId: string;
+	inlineNotes?: readonly Misskey.entities.Note[];
 	excludeIds?: readonly string[];
 	mock?: boolean;
 }>();
@@ -193,8 +194,16 @@ const dotsEl = ref<HTMLDivElement | null>(null);
 const middleWrapEl = ref<HTMLDivElement | null>(null);
 const middleInnerEl = ref<HTMLDivElement | null>(null);
 
+const hasInlineNotes = computed(() => (props.inlineNotes?.length ?? 0) > 0);
+const foldIdentityKey = computed(() => [
+	props.fetchNoteId ?? '',
+	props.upperBoundId ?? '',
+	props.lowerBoundId,
+	(props.inlineNotes ?? []).map((n) => n.id).join(','),
+].join('|'));
+
 const loadedConversation = ref<Misskey.entities.Note[] | null>(
-	getCachedThreadConversation(props.fetchNoteId),
+	props.fetchNoteId ? getCachedThreadConversation(props.fetchNoteId) : null,
 );
 const expanded = ref(false);
 const loading = ref(false);
@@ -208,10 +217,15 @@ const maskedAvatarIndices = ref<Set<number>>(new Set());
 const useAnimation = computed(() => shouldAnimatePakki());
 
 const displayNotes = computed<Misskey.entities.Note[]>(() => {
-	const raw = loadedConversation.value;
-	if (!raw || raw.length === 0) return [];
 	const exclude = new Set(props.excludeIds ?? []);
 	exclude.add(props.lowerBoundId);
+
+	if (hasInlineNotes.value) {
+		return (props.inlineNotes ?? []).filter((n) => !exclude.has(n.id));
+	}
+
+	const raw = loadedConversation.value;
+	if (!raw || raw.length === 0) return [];
 
 	let startIdx = 0;
 	if (props.upperBoundId) {
@@ -229,6 +243,16 @@ const displayNotes = computed<Misskey.entities.Note[]>(() => {
 	}
 
 	return raw.slice(startIdx, endIdx).filter((n) => !exclude.has(n.id));
+});
+
+const toggleLabel = computed(() => {
+	if (hasInlineNotes.value) {
+		const count = displayNotes.value.length || (props.inlineNotes?.length ?? 0);
+		return expanded.value
+			? formatPakkiCopy('collapseCollapsedNotes', count)
+			: formatPakkiCopy('expandCollapsedNotes', count);
+	}
+	return expanded.value ? getPakkiCopy('collapseThread') : getPakkiCopy('expandThread');
 });
 
 const showIdleDots = computed(() => !expanded.value && !animating.value);
@@ -281,7 +305,9 @@ function settleImmediate(nextExpanded: boolean): void {
 
 function resetAll(): void {
 	loading.value = false;
-	loadedConversation.value = getCachedThreadConversation(props.fetchNoteId);
+	loadedConversation.value = props.fetchNoteId
+		? getCachedThreadConversation(props.fetchNoteId)
+		: null;
 	settleImmediate(false);
 }
 
@@ -507,18 +533,22 @@ async function toggle(): Promise<void> {
 		return;
 	}
 
-	const targetId = props.fetchNoteId;
-	if (loadedConversation.value == null && !props.mock) {
-		loading.value = true;
-		try {
-			const res = await fetchThreadConversation(targetId);
-			if (props.fetchNoteId !== targetId) return;
-			loadedConversation.value = res;
-		} catch {
+	const startIdentity = foldIdentityKey.value;
+	if (!hasInlineNotes.value) {
+		const targetId = props.fetchNoteId;
+		if (!targetId) return;
+		if (loadedConversation.value == null && !props.mock) {
+			loading.value = true;
+			try {
+				const res = await fetchThreadConversation(targetId);
+				if (foldIdentityKey.value !== startIdentity) return;
+				loadedConversation.value = res;
+			} catch {
+				loading.value = false;
+				return;
+			}
 			loading.value = false;
-			return;
 		}
-		loading.value = false;
 	}
 
 	if (displayNotes.value.length === 0) {
@@ -528,7 +558,7 @@ async function toggle(): Promise<void> {
 
 	notesMounted.value = true;
 	await nextTick();
-	if (props.fetchNoteId !== targetId) return;
+	if (foldIdentityKey.value !== startIdentity) return;
 
 	if (!useAnimation.value) {
 		settleImmediate(true);
@@ -539,7 +569,7 @@ async function toggle(): Promise<void> {
 	runTransition(true);
 }
 
-watch(() => [props.fetchNoteId, props.upperBoundId, props.lowerBoundId] as const, () => {
+watch(foldIdentityKey, () => {
 	resetAll();
 });
 

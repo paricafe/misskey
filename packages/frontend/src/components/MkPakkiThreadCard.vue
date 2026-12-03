@@ -9,18 +9,22 @@ SPDX-License-Identifier: AGPL-3.0-only
 	data-pakki-thread-card="true"
 	:data-pakki-thread-root-id="tree.note.id"
 >
-	<MkPakkiThreadBranch :node="tree" :isRoot="true" :mock="mock"/>
+	<MkPakkiThreadBranch :node="compactedTree" :isRoot="true" :mock="mock"/>
 </div>
 </template>
 
 <script lang="ts" setup>
+import { computed } from 'vue';
 import MkPakkiThreadBranch from '@/components/MkPakkiThreadBranch.vue';
+import { compactPakkiThreadTree } from '@/utility/pakki-thread-budget.js';
 import type { PakkiThreadNode } from '@/utility/timeline-thread.js';
 
-defineProps<{
+const props = defineProps<{
 	tree: PakkiThreadNode;
 	mock?: boolean;
 }>();
+
+const compactedTree = computed(() => compactPakkiThreadTree(props.tree));
 </script>
 
 <style lang="scss" module>

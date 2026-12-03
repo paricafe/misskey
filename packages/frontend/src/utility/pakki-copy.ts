@@ -12,6 +12,12 @@ type CopyEntry = {
 	en: string;
 };
 
+type CountCopyEntry = CopyEntry & {
+	enOne?: string;
+};
+
+type PakkiLangBucket = 'zh' | 'zhTw' | 'ja' | 'en';
+
 const COPY_TABLE = {
 	expandThread: {
 		zh: '展开线程',
@@ -117,19 +123,78 @@ const COPY_TABLE = {
 	},
 } satisfies Record<string, CopyEntry>;
 
+const COUNT_COPY_TABLE = {
+	expandCollapsedNotes: {
+		zh: '展开 {n} 条回复',
+		zhTw: '展開 {n} 則回覆',
+		ja: '{n} 件の返信を展開',
+		en: 'Show {n} replies',
+		enOne: 'Show 1 reply',
+	},
+	collapseCollapsedNotes: {
+		zh: '收起回复',
+		zhTw: '收起回覆',
+		ja: '返信を閉じる',
+		en: 'Hide replies',
+	},
+	expandMoreBranches: {
+		zh: '展开其他 {n} 条回复分支',
+		zhTw: '展開其他 {n} 條回覆分支',
+		ja: 'ほか {n} 件の返信スレッドを展開',
+		en: 'Show {n} more branches',
+		enOne: 'Show 1 more branch',
+	},
+	collapseMoreBranches: {
+		zh: '收起其他 {n} 条回复分支',
+		zhTw: '收起其他 {n} 條回覆分支',
+		ja: 'ほか {n} 件の返信スレッドを閉じる',
+		en: 'Hide {n} branches',
+		enOne: 'Hide 1 branch',
+	},
+	viewFullDiscussion: {
+		zh: '查看完整讨论（共 {n} 条）',
+		zhTw: '檢視完整討論（共 {n} 則）',
+		ja: 'すべての議論を見る（全 {n} 件）',
+		en: 'View full thread ({n} notes)',
+		enOne: 'View full thread (1 note)',
+	},
+} satisfies Record<string, CountCopyEntry>;
+
 export type PakkiCopyKey = keyof typeof COPY_TABLE;
+export type PakkiCountCopyKey = keyof typeof COUNT_COPY_TABLE;
+
+function resolveLangBucket(): PakkiLangBucket {
+	const code = (lang ?? 'en-US').toLowerCase();
+	if (code.startsWith('zh-tw') || code.startsWith('zh-hk') || code.startsWith('zh-hant')) {
+		return 'zhTw';
+	}
+	if (code.startsWith('zh')) {
+		return 'zh';
+	}
+	if (code.startsWith('ja')) {
+		return 'ja';
+	}
+	return 'en';
+}
 
 export function getPakkiCopy(key: PakkiCopyKey): string {
 	const entry = COPY_TABLE[key];
-	const code = (lang ?? 'en-US').toLowerCase();
-	if (code.startsWith('zh-tw') || code.startsWith('zh-hk') || code.startsWith('zh-hant')) {
-		return entry.zhTw ?? entry.zh;
+	const bucket = resolveLangBucket();
+	if (bucket === 'zhTw') return entry.zhTw ?? entry.zh;
+	return entry[bucket];
+}
+
+export function formatPakkiCopy(key: PakkiCountCopyKey, count: number): string {
+	const normalized = Math.max(0, Math.floor(count));
+	const entry: CountCopyEntry = COUNT_COPY_TABLE[key];
+	const bucket = resolveLangBucket();
+	let template: string;
+	if (bucket === 'zhTw') {
+		template = entry.zhTw ?? entry.zh;
+	} else if (bucket === 'en' && normalized === 1 && entry.enOne) {
+		template = entry.enOne;
+	} else {
+		template = entry[bucket];
 	}
-	if (code.startsWith('zh')) {
-		return entry.zh;
-	}
-	if (code.startsWith('ja')) {
-		return entry.ja;
-	}
-	return entry.en;
+	return template.replaceAll('{n}', String(normalized));
 }
