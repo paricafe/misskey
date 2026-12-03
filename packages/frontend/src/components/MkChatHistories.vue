@@ -24,7 +24,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<MkAcct :class="$style.messageHeaderUsername" :user="item.other!"/>
 				<MkTime :time="item.message.createdAt" :class="$style.messageHeaderTime"/>
 			</header>
-			<div :class="$style.messageBodyText"><span v-if="item.isMe" :class="$style.youSaid">{{ i18n.ts.you }}:</span>{{ item.message.text }}</div>
+			<div :class="$style.messageBodyText"><span v-if="item.isMe" :class="$style.youSaid">{{ i18n.ts.you }}:</span>{{ item.message.text ?? (item.message.file ? item.message.file.name : '') }}</div>
 		</div>
 	</MkA>
 </div>
@@ -39,13 +39,16 @@ import { useInterval } from '@@/js/use-interval.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { i18n } from '@/i18n.js';
 import { ensureSignin } from '@/i.js';
+import { instance } from '@/instance.js';
+import { getFederatedDirectMessagePeerId, normalizeChatMessage, noteToUnifiedMessage } from '@/utility/direct-message.js';
+import type { UnifiedChatMessage } from '@/utility/direct-message.js';
 
 const $i = ensureSignin();
 
 const history = ref<{
 	id: string;
-	message: Misskey.entities.ChatMessage;
-	other: Misskey.entities.ChatMessage['fromUser'] | Misskey.entities.ChatMessage['toUser'] | null;
+	message: UnifiedChatMessage;
+	other: Misskey.entities.UserLite | null;
 	isMe: boolean;
 }[]>([]);
 
@@ -57,19 +60,64 @@ async function fetchHistory() {
 
 	fetching.value = true;
 
-	const [userMessages, roomMessages] = await Promise.all([
-		misskeyApi('chat/history', { room: false }),
-		misskeyApi('chat/history', { room: true }),
+	const canLocalChat = $i.policies.chatAvailability !== 'unavailable';
+	const canFederatedDm = instance.federation !== 'none';
+
+	const [userMessages, roomMessages, federatedNotes] = await Promise.all([
+		canLocalChat ? misskeyApi('chat/history', { room: false }) : Promise.resolve([] as Misskey.entities.ChatMessage[]),
+		canLocalChat ? misskeyApi('chat/history', { room: true }) : Promise.resolve([] as Misskey.entities.ChatMessage[]),
+		canFederatedDm ? misskeyApi('notes/direct-messages', { history: true, limit: 20 }) : Promise.resolve([] as Misskey.entities.Note[]),
 	]);
 
-	history.value = [...userMessages, ...roomMessages]
-		.toSorted((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-		.map(m => ({
+	const missingPeerIds = [...new Set(
+		federatedNotes
+			.filter((n) => n.userId === $i.id)
+			.map((n) => getFederatedDirectMessagePeerId(n, $i.id))
+			.filter((id): id is string => id != null),
+	)];
+
+	const peerMap = new Map<string, Misskey.entities.UserLite>();
+	for (const note of federatedNotes) {
+		if (note.userId !== $i.id) {
+			peerMap.set(note.userId, note.user);
+		}
+	}
+	if (missingPeerIds.length > 0) {
+		const resolved = await misskeyApi('users/show', { userIds: missingPeerIds }).catch(() => []);
+		for (const u of resolved) {
+			peerMap.set(u.id, u);
+		}
+	}
+
+	const localEntries = [...userMessages, ...roomMessages].map(m => {
+		const other = m.toRoom == null ? (m.fromUserId === $i.id ? (m.toUser ?? null) : (m.fromUser ?? null)) : null;
+		return {
 			id: m.id,
-			message: m,
-			other: (!('room' in m) || m.room == null) ? (m.fromUserId === $i.id ? m.toUser : m.fromUser) : null,
+			message: {
+				...normalizeChatMessage(m, $i, other),
+				toRoom: m.toRoom ?? null,
+				toUser: m.toUser ?? null,
+				isRead: m.isRead,
+			},
+			other,
 			isMe: m.fromUserId === $i.id,
-		}));
+		};
+	});
+
+	const federatedEntries = federatedNotes.flatMap(note => {
+		const peerId = getFederatedDirectMessagePeerId(note, $i.id);
+		const other = peerId ? (peerMap.get(peerId) ?? (note.userId !== $i.id ? note.user : null)) : null;
+		if (!other) return [];
+		return [{
+			id: `note:${note.id}`,
+			message: noteToUnifiedMessage(note, $i, other),
+			other,
+			isMe: note.userId === $i.id,
+		}];
+	});
+
+	history.value = [...localEntries, ...federatedEntries]
+		.toSorted((a, b) => new Date(b.message.createdAt).getTime() - new Date(a.message.createdAt).getTime());
 
 	fetching.value = false;
 	initializing.value = false;

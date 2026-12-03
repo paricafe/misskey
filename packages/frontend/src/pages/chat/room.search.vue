@@ -35,20 +35,38 @@ import * as Misskey from 'misskey-js';
 import XMessage from './XMessage.vue';
 import MkButton from '@/components/MkButton.vue';
 import { i18n } from '@/i18n.js';
+import { ensureSignin } from '@/i.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import MkInput from '@/components/MkInput.vue';
 import MkFoldableSection from '@/components/MkFoldableSection.vue';
+import { noteToUnifiedMessage } from '@/utility/direct-message.js';
+import type { UnifiedChatMessage } from '@/utility/direct-message.js';
+
+const $i = ensureSignin();
 
 const props = defineProps<{
 	userId?: string;
 	roomId?: string;
+	isFederated?: boolean;
+	peer?: Misskey.entities.UserLite | null;
 }>();
 
 const searchQuery = ref('');
 const searched = ref(false);
-const searchResults = ref<Misskey.entities.ChatMessage[]>([]);
+const searchResults = ref<(UnifiedChatMessage | Misskey.entities.ChatMessage)[]>([]);
 
 async function search() {
+	if (props.isFederated && props.userId && props.peer) {
+		const notes = await misskeyApi('notes/direct-messages', {
+			query: searchQuery.value,
+			userId: props.userId,
+			limit: 20,
+		});
+		searchResults.value = notes.map((note) => noteToUnifiedMessage(note, $i, props.peer!));
+		searched.value = true;
+		return;
+	}
+
 	const res = await misskeyApi('chat/messages/search', {
 		query: searchQuery.value,
 		roomId: props.roomId,

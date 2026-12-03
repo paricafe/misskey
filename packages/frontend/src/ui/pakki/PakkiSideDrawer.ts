@@ -163,17 +163,6 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 		h('i', { className: snapshot.darkMode ? 'ti ti-sun' : 'ti ti-moon' }),
 		h('span', null, `${i18n.ts._pakki.toggleTheme} (${snapshot.darkMode ? i18n.ts.light : i18n.ts.dark})`),
 		),
-		h('button', {
-			type: 'button',
-			className: mobileStyles.popoverItem,
-			onClick: () => {
-				onDismiss();
-				actions.toggleRealtimeMode();
-			},
-		},
-		h('i', { className: snapshot.realtimeMode ? 'ti ti-bolt' : 'ti ti-bolt-off' }),
-		h('span', null, i18n.ts.realtimeMode),
-		),
 		snapshot.viewport !== 'mobile' && h('button', {
 			type: 'button',
 			className: mobileStyles.popoverItem,

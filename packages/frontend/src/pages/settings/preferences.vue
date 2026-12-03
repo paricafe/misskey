@@ -30,7 +30,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 							</MkSelect>
 						</SearchMarker>
 
-						<SearchMarker :keywords="['device', 'type', 'kind', 'smartphone', 'tablet', 'desktop']">
+						<SearchMarker v-if="!isPakkiUi" :keywords="['device', 'type', 'kind', 'smartphone', 'tablet', 'desktop']">
 							<MkRadios
 								v-model="overridedDeviceKind"
 								:options="[
@@ -44,27 +44,29 @@ SPDX-License-Identifier: AGPL-3.0-only
 							</MkRadios>
 						</SearchMarker>
 
-						<SearchMarker :keywords="['realtimemode']">
-							<MkSwitch v-model="realtimeMode">
-								<template #label><i class="ti ti-bolt"></i> <SearchLabel>{{ i18n.ts.realtimeMode }}</SearchLabel></template>
-								<template #caption><SearchText>{{ i18n.ts._settings.realtimeMode_description }}</SearchText></template>
-							</MkSwitch>
-						</SearchMarker>
-
-						<MkDisableSection :disabled="realtimeMode">
-							<SearchMarker :keywords="['polling', 'interval']">
-								<MkPreferenceContainer k="pollingInterval">
-									<MkRange v-model="pollingInterval" :min="1" :max="3" :step="1" easing :showTicks="true" :textConverter="(v) => v === 1 ? i18n.ts.low : v === 2 ? i18n.ts.middle : v === 3 ? i18n.ts.high : ''">
-										<template #label><SearchLabel>{{ i18n.ts._settings.contentsUpdateFrequency }}</SearchLabel></template>
-										<template #caption><SearchText>{{ i18n.ts._settings.contentsUpdateFrequency_description }}</SearchText><br><SearchText>{{ i18n.ts._settings.contentsUpdateFrequency_description2 }}</SearchText></template>
-										<template #prefix><i class="ti ti-player-play"></i></template>
-										<template #suffix><i class="ti ti-player-track-next"></i></template>
-									</MkRange>
-								</MkPreferenceContainer>
+						<template v-if="!isPakkiUi">
+							<SearchMarker :keywords="['realtimemode']">
+								<MkSwitch v-model="realtimeMode">
+									<template #label><i class="ti ti-bolt"></i> <SearchLabel>{{ i18n.ts.realtimeMode }}</SearchLabel></template>
+									<template #caption><SearchText>{{ i18n.ts._settings.realtimeMode_description }}</SearchText></template>
+								</MkSwitch>
 							</SearchMarker>
-						</MkDisableSection>
 
-						<div class="_gaps_s">
+							<MkDisableSection :disabled="realtimeMode">
+								<SearchMarker :keywords="['polling', 'interval']">
+									<MkPreferenceContainer k="pollingInterval">
+										<MkRange v-model="pollingInterval" :min="1" :max="3" :step="1" easing :showTicks="true" :textConverter="(v) => v === 1 ? i18n.ts.low : v === 2 ? i18n.ts.middle : v === 3 ? i18n.ts.high : ''">
+											<template #label><SearchLabel>{{ i18n.ts._settings.contentsUpdateFrequency }}</SearchLabel></template>
+											<template #caption><SearchText>{{ i18n.ts._settings.contentsUpdateFrequency_description }}</SearchText><br><SearchText>{{ i18n.ts._settings.contentsUpdateFrequency_description2 }}</SearchText></template>
+											<template #prefix><i class="ti ti-player-play"></i></template>
+											<template #suffix><i class="ti ti-player-track-next"></i></template>
+										</MkRange>
+									</MkPreferenceContainer>
+								</SearchMarker>
+							</MkDisableSection>
+						</template>
+
+						<div v-if="!isPakkiUi" class="_gaps_s">
 							<SearchMarker :keywords="['titlebar', 'show']">
 								<MkPreferenceContainer k="showTitlebar">
 									<MkSwitch v-model="showTitlebar">
@@ -150,30 +152,32 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 					<div class="_gaps_m">
 						<div class="_gaps_s">
-							<SearchMarker :keywords="['post', 'form', 'timeline']">
-								<MkPreferenceContainer k="showFixedPostForm">
-									<MkSwitch v-model="showFixedPostForm">
-										<template #label><SearchLabel>{{ i18n.ts.showFixedPostForm }}</SearchLabel></template>
-									</MkSwitch>
-								</MkPreferenceContainer>
-							</SearchMarker>
+							<template v-if="!isPakkiUi">
+								<SearchMarker :keywords="['post', 'form', 'timeline']">
+									<MkPreferenceContainer k="showFixedPostForm">
+										<MkSwitch v-model="showFixedPostForm">
+											<template #label><SearchLabel>{{ i18n.ts.showFixedPostForm }}</SearchLabel></template>
+										</MkSwitch>
+									</MkPreferenceContainer>
+								</SearchMarker>
 
-							<SearchMarker :keywords="['post', 'form', 'timeline', 'channel']">
-								<MkPreferenceContainer k="showFixedPostFormInChannel">
-									<MkSwitch v-model="showFixedPostFormInChannel">
-										<template #label><SearchLabel>{{ i18n.ts.showFixedPostFormInChannel }}</SearchLabel></template>
-									</MkSwitch>
-								</MkPreferenceContainer>
-							</SearchMarker>
+								<SearchMarker :keywords="['post', 'form', 'timeline', 'channel']">
+									<MkPreferenceContainer k="showFixedPostFormInChannel">
+										<MkSwitch v-model="showFixedPostFormInChannel">
+											<template #label><SearchLabel>{{ i18n.ts.showFixedPostFormInChannel }}</SearchLabel></template>
+										</MkSwitch>
+									</MkPreferenceContainer>
+								</SearchMarker>
 
-							<SearchMarker :keywords="['renote']">
-								<MkPreferenceContainer k="collapseRenotes">
-									<MkSwitch v-model="collapseRenotes">
-										<template #label><SearchLabel>{{ i18n.ts.collapseRenotes }}</SearchLabel></template>
-										<template #caption><SearchText>{{ i18n.ts.collapseRenotesDescription }}</SearchText></template>
-									</MkSwitch>
-								</MkPreferenceContainer>
-							</SearchMarker>
+								<SearchMarker :keywords="['renote']">
+									<MkPreferenceContainer k="collapseRenotes">
+										<MkSwitch v-model="collapseRenotes">
+											<template #label><SearchLabel>{{ i18n.ts.collapseRenotes }}</SearchLabel></template>
+											<template #caption><SearchText>{{ i18n.ts.collapseRenotesDescription }}</SearchText></template>
+										</MkSwitch>
+									</MkPreferenceContainer>
+								</SearchMarker>
+							</template>
 
 							<SearchMarker :keywords="['pinned', 'list']">
 								<MkFolder>
@@ -188,7 +192,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 						<div class="_gaps_m">
 							<div class="_gaps_s">
-								<SearchMarker :keywords="['hover', 'show', 'footer', 'action']">
+								<SearchMarker v-if="!isPakkiUi" :keywords="['hover', 'show', 'footer', 'action']">
 									<MkPreferenceContainer k="showNoteActionsOnlyHover">
 										<MkSwitch v-model="showNoteActionsOnlyHover">
 											<template #label><SearchLabel>{{ i18n.ts.showNoteActionsOnlyHover }}</SearchLabel></template>
@@ -212,37 +216,39 @@ SPDX-License-Identifier: AGPL-3.0-only
 									</MkPreferenceContainer>
 								</SearchMarker>
 
-								<SearchMarker :keywords="['reaction', 'confirm']">
-									<MkPreferenceContainer k="confirmOnReact">
-										<MkSwitch v-model="confirmOnReact">
-											<template #label><SearchLabel>{{ i18n.ts.confirmOnReact }}</SearchLabel></template>
-										</MkSwitch>
-									</MkPreferenceContainer>
-								</SearchMarker>
+								<template v-if="!isPakkiUi">
+									<SearchMarker :keywords="['reaction', 'confirm']">
+										<MkPreferenceContainer k="confirmOnReact">
+											<MkSwitch v-model="confirmOnReact">
+												<template #label><SearchLabel>{{ i18n.ts.confirmOnReact }}</SearchLabel></template>
+											</MkSwitch>
+										</MkPreferenceContainer>
+									</SearchMarker>
 
-								<SearchMarker :keywords="['image', 'photo', 'picture', 'media', 'thumbnail', 'quality', 'raw', 'attachment']">
-									<MkPreferenceContainer k="loadRawImages">
-										<MkSwitch v-model="loadRawImages">
-											<template #label><SearchLabel>{{ i18n.ts.loadRawImages }}</SearchLabel></template>
-										</MkSwitch>
-									</MkPreferenceContainer>
-								</SearchMarker>
+									<SearchMarker :keywords="['image', 'photo', 'picture', 'media', 'thumbnail', 'quality', 'raw', 'attachment']">
+										<MkPreferenceContainer k="loadRawImages">
+											<MkSwitch v-model="loadRawImages">
+												<template #label><SearchLabel>{{ i18n.ts.loadRawImages }}</SearchLabel></template>
+											</MkSwitch>
+										</MkPreferenceContainer>
+									</SearchMarker>
 
-								<SearchMarker :keywords="['reaction', 'picker', 'contextmenu', 'open']">
-									<MkPreferenceContainer k="useReactionPickerForContextMenu">
-										<MkSwitch v-model="useReactionPickerForContextMenu">
-											<template #label><SearchLabel>{{ i18n.ts.useReactionPickerForContextMenu }}</SearchLabel></template>
-										</MkSwitch>
-									</MkPreferenceContainer>
-								</SearchMarker>
+									<SearchMarker :keywords="['reaction', 'picker', 'contextmenu', 'open']">
+										<MkPreferenceContainer k="useReactionPickerForContextMenu">
+											<MkSwitch v-model="useReactionPickerForContextMenu">
+												<template #label><SearchLabel>{{ i18n.ts.useReactionPickerForContextMenu }}</SearchLabel></template>
+											</MkSwitch>
+										</MkPreferenceContainer>
+									</SearchMarker>
 
-								<SearchMarker :keywords="['reaction', 'order']">
-									<MkPreferenceContainer k="showAvailableReactionsFirstInNote">
-										<MkSwitch v-model="showAvailableReactionsFirstInNote">
-											<template #label><SearchLabel>{{ i18n.ts._settings.showAvailableReactionsFirstInNote }}</SearchLabel></template>
-										</MkSwitch>
-									</MkPreferenceContainer>
-								</SearchMarker>
+									<SearchMarker :keywords="['reaction', 'order']">
+										<MkPreferenceContainer k="showAvailableReactionsFirstInNote">
+											<MkSwitch v-model="showAvailableReactionsFirstInNote">
+												<template #label><SearchLabel>{{ i18n.ts._settings.showAvailableReactionsFirstInNote }}</SearchLabel></template>
+											</MkSwitch>
+										</MkPreferenceContainer>
+									</SearchMarker>
+								</template>
 							</div>
 
 							<SearchMarker :keywords="['reaction', 'size', 'scale', 'display']">
@@ -292,7 +298,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 								</MkPreferenceContainer>
 							</SearchMarker>
 
-							<template v-if="instance.federation !== 'none'">
+							<template v-if="!isPakkiUi && instance.federation !== 'none'">
 								<SearchMarker :keywords="['ticker', 'information', 'label', 'instance', 'server', 'host', 'federation']">
 									<MkPreferenceContainer k="instanceTicker">
 										<MkSelect
@@ -351,7 +357,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 								</MkPreferenceContainer>
 							</SearchMarker>
 
-							<SearchMarker :keywords="['mfm', 'enable', 'show', 'advanced', 'picker', 'form', 'function', 'fn']">
+							<SearchMarker v-if="!isPakkiUi" :keywords="['mfm', 'enable', 'show', 'advanced', 'picker', 'form', 'function', 'fn']">
 								<MkPreferenceContainer k="enableQuickAddMfmFunction">
 									<MkSwitch v-model="enableQuickAddMfmFunction">
 										<template #label><SearchLabel>{{ i18n.ts.enableQuickAddMfmFunction }}</SearchLabel></template>
@@ -408,43 +414,45 @@ SPDX-License-Identifier: AGPL-3.0-only
 							</MkPreferenceContainer>
 						</SearchMarker>
 
-						<SearchMarker :keywords="['position']">
-							<MkPreferenceContainer k="notificationPosition">
-								<MkRadios
-									v-model="notificationPosition"
-									:options="[
-										{ value: 'leftTop', label: i18n.ts.leftTop, icon: 'ti ti-align-box-left-top' },
-										{ value: 'rightTop', label: i18n.ts.rightTop, icon: 'ti ti-align-box-right-top' },
-										{ value: 'leftBottom', label: i18n.ts.leftBottom, icon: 'ti ti-align-box-left-bottom' },
-										{ value: 'rightBottom', label: i18n.ts.rightBottom, icon: 'ti ti-align-box-right-bottom' },
-										{ value: 'close', label: i18n.ts.close, icon: 'ti ti-x' },
-									]"
-								>
-									<template #label><SearchLabel>{{ i18n.ts.position }}</SearchLabel></template>
-								</MkRadios>
-							</MkPreferenceContainer>
-						</SearchMarker>
+						<template v-if="!isPakkiUi">
+							<SearchMarker :keywords="['position']">
+								<MkPreferenceContainer k="notificationPosition">
+									<MkRadios
+										v-model="notificationPosition"
+										:options="[
+											{ value: 'leftTop', label: i18n.ts.leftTop, icon: 'ti ti-align-box-left-top' },
+											{ value: 'rightTop', label: i18n.ts.rightTop, icon: 'ti ti-align-box-right-top' },
+											{ value: 'leftBottom', label: i18n.ts.leftBottom, icon: 'ti ti-align-box-left-bottom' },
+											{ value: 'rightBottom', label: i18n.ts.rightBottom, icon: 'ti ti-align-box-right-bottom' },
+											{ value: 'close', label: i18n.ts.close, icon: 'ti ti-x' },
+										]"
+									>
+										<template #label><SearchLabel>{{ i18n.ts.position }}</SearchLabel></template>
+									</MkRadios>
+								</MkPreferenceContainer>
+							</SearchMarker>
 
-						<SearchMarker :keywords="['stack', 'axis', 'direction']">
-							<MkPreferenceContainer k="notificationStackAxis">
-								<MkRadios
-									v-model="notificationStackAxis"
-									:options="[
-										{ value: 'vertical', label: i18n.ts.vertical, icon: 'ti ti-carousel-vertical' },
-										{ value: 'horizontal', label: i18n.ts.horizontal, icon: 'ti ti-carousel-horizontal' },
-									]"
-								>
-									<template #label><SearchLabel>{{ i18n.ts.stackAxis }}</SearchLabel></template>
-								</MkRadios>
-							</MkPreferenceContainer>
-						</SearchMarker>
+							<SearchMarker :keywords="['stack', 'axis', 'direction']">
+								<MkPreferenceContainer k="notificationStackAxis">
+									<MkRadios
+										v-model="notificationStackAxis"
+										:options="[
+											{ value: 'vertical', label: i18n.ts.vertical, icon: 'ti ti-carousel-vertical' },
+											{ value: 'horizontal', label: i18n.ts.horizontal, icon: 'ti ti-carousel-horizontal' },
+										]"
+									>
+										<template #label><SearchLabel>{{ i18n.ts.stackAxis }}</SearchLabel></template>
+									</MkRadios>
+								</MkPreferenceContainer>
+							</SearchMarker>
 
-						<MkButton @click="testNotification">{{ i18n.ts._notification.checkNotificationBehavior }}</MkButton>
+							<MkButton @click="testNotification">{{ i18n.ts._notification.checkNotificationBehavior }}</MkButton>
+						</template>
 					</div>
 				</MkFolder>
 			</SearchMarker>
 
-			<template v-if="$i.policies.chatAvailability !== 'unavailable'">
+			<template v-if="canAccessDirectMessages($i, instance.federation)">
 				<SearchMarker v-slot="slotProps" :keywords="['chat', 'messaging']">
 					<MkFolder :defaultOpen="slotProps.isParentOfTarget">
 						<template #label><SearchLabel>{{ i18n.ts.directMessage }}</SearchLabel></template>
@@ -496,7 +504,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						</MkFeatureBanner>
 
 						<div class="_gaps_s">
-							<SearchMarker :keywords="['animation', 'motion', 'reduce']">
+							<SearchMarker v-if="!isPakkiUi" :keywords="['animation', 'motion', 'reduce']">
 								<MkPreferenceContainer k="animation">
 									<MkSwitch v-model="reduceAnimation">
 										<template #label><SearchLabel>{{ i18n.ts.reduceUiAnimation }}</SearchLabel></template>
@@ -602,25 +610,27 @@ SPDX-License-Identifier: AGPL-3.0-only
 							</MkPreferenceContainer>
 						</SearchMarker>
 
-						<SearchMarker :keywords="['font', 'size']">
-							<MkRadios
-								v-model="fontSize"
-								:options="[
-									{ value: null, label: 'Aa', labelStyle: 'font-size: 14px;' },
-									{ value: '1', label: 'Aa', labelStyle: 'font-size: 15px;' },
-									{ value: '2', label: 'Aa', labelStyle: 'font-size: 16px;' },
-									{ value: '3', label: 'Aa', labelStyle: 'font-size: 17px;' },
-								]"
-							>
-								<template #label><SearchLabel>{{ i18n.ts.fontSize }}</SearchLabel></template>
-							</MkRadios>
-						</SearchMarker>
+						<template v-if="!isPakkiUi">
+							<SearchMarker :keywords="['font', 'size']">
+								<MkRadios
+									v-model="fontSize"
+									:options="[
+										{ value: null, label: 'Aa', labelStyle: 'font-size: 14px;' },
+										{ value: '1', label: 'Aa', labelStyle: 'font-size: 15px;' },
+										{ value: '2', label: 'Aa', labelStyle: 'font-size: 16px;' },
+										{ value: '3', label: 'Aa', labelStyle: 'font-size: 17px;' },
+									]"
+								>
+									<template #label><SearchLabel>{{ i18n.ts.fontSize }}</SearchLabel></template>
+								</MkRadios>
+							</SearchMarker>
 
-						<SearchMarker :keywords="['font', 'system', 'native']">
-							<MkSwitch v-model="useSystemFont">
-								<template #label><SearchLabel>{{ i18n.ts.useSystemFont }}</SearchLabel></template>
-							</MkSwitch>
-						</SearchMarker>
+							<SearchMarker :keywords="['font', 'system', 'native']">
+								<MkSwitch v-model="useSystemFont">
+									<template #label><SearchLabel>{{ i18n.ts.useSystemFont }}</SearchLabel></template>
+								</MkSwitch>
+							</SearchMarker>
+						</template>
 					</div>
 				</MkFolder>
 			</SearchMarker>
@@ -631,7 +641,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<template #icon><SearchIcon><i class="ti ti-battery-vertical-eco"></i></SearchIcon></template>
 
 					<div class="_gaps_s">
-						<SearchMarker :keywords="['animation', 'motion', 'reduce']">
+						<SearchMarker v-if="!isPakkiUi" :keywords="['animation', 'motion', 'reduce']">
 							<MkPreferenceContainer k="animation">
 								<MkSwitch :modelValue="!reduceAnimation" @update:modelValue="v => reduceAnimation = !v">
 									<template #label><SearchLabel>{{ i18n.ts._settings.uiAnimations }}</SearchLabel></template>
@@ -754,7 +764,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 					<div class="_gaps_m">
 						<div class="_gaps_s">
-							<SearchMarker :keywords="['avatar', 'icon', 'square']">
+							<SearchMarker v-if="!isPakkiUi" :keywords="['avatar', 'icon', 'square']">
 								<MkPreferenceContainer k="squareAvatars">
 									<MkSwitch v-model="squareAvatars">
 										<template #label><SearchLabel>{{ i18n.ts.squareAvatars }}</SearchLabel></template>
@@ -794,7 +804,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 								</MkPreferenceContainer>
 							</SearchMarker>
 
-							<SearchMarker :keywords="['follow', 'replies']">
+							<SearchMarker v-if="!isPakkiUi" :keywords="['follow', 'replies']">
 								<MkPreferenceContainer k="defaultFollowWithReplies">
 									<MkSwitch v-model="defaultFollowWithReplies">
 										<template #label><SearchLabel>{{ i18n.ts.withRepliesByDefaultForNewlyFollowed }}</SearchLabel></template>
@@ -803,7 +813,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 							</SearchMarker>
 						</div>
 
-						<SearchMarker :keywords="['server', 'disconnect', 'reconnect', 'reload', 'streaming']">
+						<SearchMarker v-if="!isPakkiUi" :keywords="['server', 'disconnect', 'reconnect', 'reload', 'streaming']">
 							<MkPreferenceContainer k="serverDisconnectedBehavior">
 								<MkSelect
 									v-model="serverDisconnectedBehavior"
@@ -828,7 +838,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 							</MkPreferenceContainer>
 						</SearchMarker>
 
-						<SearchMarker :keywords="['ad', 'show']">
+						<SearchMarker v-if="!isPakkiUi" :keywords="['ad', 'show']">
 							<MkPreferenceContainer k="forceShowAds">
 								<MkSwitch v-model="forceShowAds">
 									<template #label><SearchLabel>{{ i18n.ts.forceShowAds }}</SearchLabel></template>
@@ -871,8 +881,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 		<div class="_gaps_s">
 			<FormLink to="/settings/navbar"><template #icon><i class="ti ti-list"></i></template>{{ i18n.ts.navbar }}</FormLink>
-			<FormLink to="/settings/statusbar"><template #icon><i class="ti ti-list"></i></template>{{ i18n.ts.statusbar }}</FormLink>
-			<FormLink to="/settings/deck"><template #icon><i class="ti ti-columns"></i></template>{{ i18n.ts.deck }}</FormLink>
+			<FormLink v-if="!isPakkiUi" to="/settings/statusbar"><template #icon><i class="ti ti-list"></i></template>{{ i18n.ts.statusbar }}</FormLink>
+			<FormLink v-if="!isPakkiUi" to="/settings/deck"><template #icon><i class="ti ti-columns"></i></template>{{ i18n.ts.deck }}</FormLink>
 			<FormLink to="/settings/custom-css"><template #icon><i class="ti ti-code"></i></template>{{ i18n.ts.customCss }}</FormLink>
 		</div>
 	</div>
@@ -881,8 +891,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { computed, ref, watch } from 'vue';
-import { langs } from '@@/js/config.js';
+import { langs, ui } from '@@/js/config.js';
 import * as Misskey from 'misskey-js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
+import { canAccessDirectMessages } from '@/utility/direct-message.js';
 import MkSwitch from '@/components/MkSwitch.vue';
 import MkSelect from '@/components/MkSelect.vue';
 import MkRadios from '@/components/MkRadios.vue';
@@ -910,6 +922,7 @@ import { genId } from '@/utility/id.js';
 import { suggestReload } from '@/utility/reload-suggest.js';
 
 const $i = ensureSignin();
+const isPakkiUi = isPakkiUiMode(ui);
 
 const lang = ref(miLocalStorage.getItem('lang'));
 const dataSaver = ref(prefer.s.dataSaver);

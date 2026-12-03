@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <div class="_gaps_m">
-	<MkInfo>
+	<MkInfo v-if="!isPakkiUi">
 		{{ i18n.ts.pariPlusInfo }}
 	</MkInfo>
 	<FormSection>
@@ -95,7 +95,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<template #caption>{{ i18n.ts.renderEmojiInPostFormDescription }}</template>
 					</MkSwitch>
 				</MkPreferenceContainer>
-				<MkPreferenceContainer k="clickToShowInstanceTickerWindow">
+				<MkPreferenceContainer v-if="!isPakkiUi" k="clickToShowInstanceTickerWindow">
 					<MkSwitch v-model="clickToShowInstanceTickerWindow">{{ i18n.ts.clickToShowInstanceTickerWindow }}</MkSwitch>
 				</MkPreferenceContainer>
 				<MkPreferenceContainer k="autoSpacing">
@@ -112,6 +112,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { computed, ref } from 'vue';
+import { ui } from '@@/js/config.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import { i18n } from '@/i18n.js';
 import { definePage } from '@/page.js';
 import { prefer } from '@/preferences.js';
@@ -126,6 +128,7 @@ import MkButton from '@/components/MkButton.vue';
 import FormSection from '@/components/form/section.vue';
 import MkPreferenceContainer from '@/components/MkPreferenceContainer.vue';
 
+const isPakkiUi = isPakkiUiMode(ui);
 const defaultFont = getDefaultFontSettings();
 
 const fontSizeNumber = ref(Number(miLocalStorage.getItem('fontSize') ?? 1));

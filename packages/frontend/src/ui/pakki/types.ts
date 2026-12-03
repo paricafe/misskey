@@ -81,7 +81,6 @@ export type PakkiSnapshot = {
 	isTimelineRoute: boolean;
 	pageNeedWideArea: boolean;
 	darkMode: boolean;
-	realtimeMode: boolean;
 	animation: boolean;
 	viewport: PakkiViewportMode;
 	uiMode: UiMode;
@@ -179,7 +178,6 @@ export type PakkiBridgeActions = {
 	pickUser: () => Promise<PakkiUserLite | null>;
 	switchUi: (target: UiMode) => void;
 	toggleDarkMode: () => Promise<void>;
-	toggleRealtimeMode: () => void;
 	toggleTimelineFilter: (key: keyof PakkiTimelineFilter) => void;
 	setTimelineSrc: (src: PakkiTimelineSrc) => void;
 	reloadTimeline: () => void;

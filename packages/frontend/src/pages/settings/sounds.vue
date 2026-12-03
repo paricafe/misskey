@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <SearchMarker path="/settings/sounds" :label="i18n.ts.sounds" :keywords="['sounds']" icon="ti ti-music">
-	<div class="_gaps_m">
+	<div v-if="!isPakkiUi" class="_gaps_m">
 		<MkFeatureBanner icon="/fluent-emoji/1f50a.png" color="#ff006f">
 			<SearchText>{{ i18n.ts._settings.soundsBanner }}</SearchText>
 		</MkFeatureBanner>
@@ -59,6 +59,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { computed, ref } from 'vue';
+import { ui } from '@@/js/config.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
+import { useRouter } from '@/router.js';
 import XSound from './sounds.sound.vue';
 import type { Ref } from 'vue';
 import type { SoundType, OperationType } from '@/utility/sound.js';
@@ -76,6 +79,11 @@ import MkPreferenceContainer from '@/components/MkPreferenceContainer.vue';
 import { PREF_DEF } from '@/preferences/def.js';
 import MkFeatureBanner from '@/components/MkFeatureBanner.vue';
 import { getInitialPrefValue } from '@/preferences/manager.js';
+
+const isPakkiUi = isPakkiUiMode(ui);
+if (isPakkiUi) {
+	useRouter().replace('/settings/preferences');
+}
 
 const notUseSound = prefer.model('sound.notUseSound');
 const useSoundOnlyWhenActive = prefer.model('sound.useSoundOnlyWhenActive');

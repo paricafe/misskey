@@ -5,9 +5,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <div class="_gaps">
-	<MkButton v-if="$i.policies.chatAvailability === 'available'" primary gradate rounded :class="$style.start" @click="start"><i class="ti ti-plus"></i> {{ i18n.ts.startChat }}</MkButton>
+	<MkButton v-if="canStartChat" primary gradate rounded :class="$style.start" @click="start"><i class="ti ti-plus"></i> {{ i18n.ts.startChat }}</MkButton>
 
-	<MkInfo v-else>{{ $i.policies.chatAvailability === 'readonly' ? i18n.ts._chat.chatIsReadOnlyForThisAccountOrServer : i18n.ts._chat.chatNotAvailableForThisAccountOrServer }}</MkInfo>
+	<MkInfo v-else-if="$i.policies.chatAvailability !== 'available'">{{ $i.policies.chatAvailability === 'readonly' ? i18n.ts._chat.chatIsReadOnlyForThisAccountOrServer : i18n.ts._chat.chatNotAvailableForThisAccountOrServer }}</MkInfo>
 
 	<MkAd :preferForms="['horizontal', 'horizontal-big']"/>
 
@@ -40,7 +40,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { onActivated, onDeactivated, onMounted, ref } from 'vue';
+import { computed, onActivated, onDeactivated, onMounted, ref } from 'vue';
 import * as Misskey from 'misskey-js';
 import { useInterval } from '@@/js/use-interval.js';
 import XMessage from './XMessage.vue';
@@ -51,6 +51,9 @@ import { ensureSignin } from '@/i.js';
 import { useRouter } from '@/router.js';
 import * as os from '@/os.js';
 import { updateCurrentAccount } from '@/accounts.js';
+import { instance } from '@/instance.js';
+import { getFederatedDirectMessagePeerId, noteToUnifiedMessage } from '@/utility/direct-message.js';
+import type { UnifiedChatMessage } from '@/utility/direct-message.js';
 import MkInput from '@/components/MkInput.vue';
 import MkFoldableSection from '@/components/MkFoldableSection.vue';
 import MkInfo from '@/components/MkInfo.vue';
@@ -60,11 +63,18 @@ const $i = ensureSignin();
 
 const router = useRouter();
 
+const canStartChat = computed(() => $i.policies.chatAvailability === 'available' || instance.federation !== 'none');
+
 const searchQuery = ref('');
 const searched = ref(false);
-const searchResults = ref<Misskey.entities.ChatMessage[]>([]);
+const searchResults = ref<(UnifiedChatMessage | Misskey.entities.ChatMessage)[]>([]);
 
 function start(ev: PointerEvent) {
+	if ($i.policies.chatAvailability !== 'available') {
+		void startUser();
+		return;
+	}
+
 	os.popupMenu([{
 		text: i18n.ts._chat.individualChat,
 		caption: i18n.ts._chat.individualChat_description,
@@ -84,7 +94,7 @@ function start(ev: PointerEvent) {
 }
 
 async function startUser() {
-	os.selectUser({ localOnly: true }).then(user => {
+	os.selectUser({ includeSelf: false, localOnly: instance.federation === 'none' }).then(user => {
 		router.push('/chat/user/:userId', {
 			params: {
 				userId: user.id,
@@ -112,11 +122,37 @@ async function createRoom() {
 }
 
 async function search() {
-	const res = await misskeyApi('chat/messages/search', {
-		query: searchQuery.value,
+	const canLocalChat = $i.policies.chatAvailability !== 'unavailable';
+	const canFederatedDm = instance.federation !== 'none';
+
+	const [localMessages, federatedNotes] = await Promise.all([
+		canLocalChat ? misskeyApi('chat/messages/search', { query: searchQuery.value }) : Promise.resolve([] as Misskey.entities.ChatMessage[]),
+		canFederatedDm ? misskeyApi('notes/direct-messages', { query: searchQuery.value, limit: 20 }) : Promise.resolve([] as Misskey.entities.Note[]),
+	]);
+
+	const outgoingPeerIds = [...new Set(
+		federatedNotes
+			.filter((n) => n.userId === $i.id)
+			.map((n) => getFederatedDirectMessagePeerId(n, $i.id))
+			.filter((id): id is string => id != null),
+	)];
+	const peerMap = new Map<string, Misskey.entities.UserLite>();
+	for (const note of federatedNotes) {
+		if (note.userId !== $i.id) peerMap.set(note.userId, note.user);
+	}
+	if (outgoingPeerIds.length > 0) {
+		const resolved = await misskeyApi('users/show', { userIds: outgoingPeerIds }).catch(() => []);
+		for (const u of resolved) peerMap.set(u.id, u);
+	}
+
+	const convertedFederated = federatedNotes.flatMap((note) => {
+		const peerId = getFederatedDirectMessagePeerId(note, $i.id);
+		const peer = peerId ? peerMap.get(peerId) : (note.userId !== $i.id ? note.user : null);
+		return peer ? [noteToUnifiedMessage(note, $i, peer)] : [];
 	});
 
-	searchResults.value = res;
+	searchResults.value = [...localMessages, ...convertedFederated]
+		.toSorted((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 	searched.value = true;
 }
 

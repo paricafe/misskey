@@ -136,6 +136,12 @@ const dev = _DEV_;
 const notifications = ref<Misskey.entities.Notification[]>([]);
 
 function onNotification(notification: Misskey.entities.Notification, isClient = false) {
+	sound.playMisskeySfx('notification');
+
+	if (prefer.s.notificationPosition === 'close') {
+		return;
+	}
+
 	if (window.document.visibilityState === 'visible') {
 		if (!isClient && notification.type !== 'test') {
 			if (store.s.realtimeMode) {
@@ -152,8 +158,6 @@ function onNotification(notification: Misskey.entities.Notification, isClient = 
 			notifications.value = notifications.value.filter(x => x.id !== notification.id);
 		}, 6000);
 	}
-
-	sound.playMisskeySfx('notification');
 }
 
 function exitSafeMode() {

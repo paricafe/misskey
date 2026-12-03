@@ -4,11 +4,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<PageWithHeader :tabs="headerTabs" :actions="headerActions">
+<PageWithHeader :tabs="headerTabs" :actions="headerActions" :hideTitle="isPakkiUi">
 	<div class="_spacer" style="--MI_SPACER-w: 900px; --MI_SPACER-min: 20px; --MI_SPACER-max: 32px;">
 		<div ref="el" class="vvcocwet" :class="{ wide: !narrow }">
 			<div class="body">
 				<div v-if="!narrow || currentPage?.route.name == null" class="nav">
+					<header v-if="isPakkiUi && narrow && currentPage?.route.name == null" class="pakkiSettingsHeader" data-pakki-settings-header="true">
+						<h1 class="pakkiSettingsTitle">{{ i18n.ts.settings }}</h1>
+					</header>
 					<div class="_gaps_s">
 						<MkInfo v-if="emailNotConfigured" warn class="info">{{ i18n.ts.emailNotConfiguredWarning }} <MkA to="/settings/email" class="_link">{{ i18n.ts.configure }}</MkA></MkInfo>
 						<MkInfo v-if="storagePersistenceSupported && !storagePersisted && store.r.showStoragePersistenceSuggestion.value" class="info">
@@ -24,6 +27,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 					</div>
 				</div>
 				<div v-if="!(narrow && currentPage?.route.name == null)" class="main">
+					<header v-if="isPakkiUi" class="pakkiSettingsHeader" data-pakki-settings-header="true">
+						<button v-if="narrow" type="button" class="_button pakkiSettingsBack" :aria-label="i18n.ts.goBack" @click="router.push('/settings')">
+							<i class="ti ti-arrow-left"></i>
+						</button>
+						<h1 class="pakkiSettingsTitle">{{ childInfo?.title || i18n.ts.settings }}</h1>
+					</header>
 					<div style="container-type: inline-size;">
 						<NestedRouterView/>
 					</div>
@@ -36,8 +45,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script setup lang="ts">
 import { computed, onActivated, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
+import { ui } from '@@/js/config.js';
 import type { PageMetadata } from '@/page.js';
 import type { SuperMenuDef } from '@/components/MkSuperMenu.vue';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
+import { filterSettingsSearchIndexForPakki } from '@/preferences/pakki-locks.js';
 import { i18n } from '@/i18n.js';
 import MkInfo from '@/components/MkInfo.vue';
 import MkSuperMenu from '@/components/MkSuperMenu.vue';
@@ -53,7 +65,11 @@ import { signout } from '@/signout.js';
 import { genSearchIndexes } from '@/utility/inapp-search.js';
 import { enableStoragePersistence, getStoragePersistenceStatusRef, storagePersistenceSupported, skipStoragePersistence } from '@/utility/storage.js';
 
-const searchIndex = await import('search-index:settings').then(({ searchIndexes }) => genSearchIndexes(searchIndexes));
+const isPakkiUi = isPakkiUiMode(ui);
+const searchIndex = await import('search-index:settings').then(({ searchIndexes }) => {
+	const indexed = genSearchIndexes(searchIndexes);
+	return isPakkiUi ? filterSettingsSearchIndexForPakki(indexed) : indexed;
+});
 
 const storagePersisted = await getStoragePersistenceStatusRef();
 
@@ -130,12 +146,12 @@ const menuDef = computed<SuperMenuDef[]>(() => [{
 		text: i18n.ts.emojiPalette,
 		to: '/settings/emoji-palette',
 		active: currentPage.value?.route.name === 'emoji-palette',
-	}, {
+	}, ...(isPakkiUi ? [] : [{
 		icon: 'ti ti-music',
 		text: i18n.ts.sounds,
 		to: '/settings/sounds',
 		active: currentPage.value?.route.name === 'sounds',
-	}, {
+	}]), {
 		icon: 'ti ti-plug',
 		text: i18n.ts.plugins,
 		to: '/settings/plugin',
@@ -271,5 +287,38 @@ definePage(() => INFO.value);
 			}
 		}
 	}
+}
+
+.pakkiSettingsHeader {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 4px 0 14px;
+	margin-bottom: 18px;
+	border-bottom: 1px solid var(--MI_THEME-divider);
+}
+
+.pakkiSettingsBack {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 34px;
+	height: 34px;
+	border-radius: 10px;
+	color: var(--MI_THEME-fg);
+
+	&:hover {
+		background: var(--MI_THEME-buttonHoverBg);
+	}
+}
+
+.pakkiSettingsTitle {
+	margin: 0;
+	font-size: 1.75rem;
+	line-height: 1.25;
+	font-weight: 700;
+	text-align: left;
+	letter-spacing: -0.02em;
+	color: var(--MI_THEME-fg);
 }
 </style>

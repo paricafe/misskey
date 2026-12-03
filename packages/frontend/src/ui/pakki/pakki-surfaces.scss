@@ -226,8 +226,34 @@ body[data-ui='pakki'] {
 				--bannerHeight: 190px;
 
 				> .actions {
+					display: inline-flex;
+					align-items: center;
+					gap: 6px;
 					border-radius: var(--pakki-radius-md);
 					corner-shape: var(--pakki-corner);
+
+					> .dm {
+						display: inline-flex;
+						align-items: center;
+						justify-content: center;
+						width: 31px;
+						height: 31px;
+						border-radius: var(--pakki-radius-sm);
+						corner-shape: var(--pakki-corner);
+						background: var(--pakki-surface-control);
+						color: var(--MI_THEME-fg);
+						font-size: 16px;
+						text-decoration: none;
+						transition: background-color 140ms var(--pakki-ease-out);
+
+						&:hover {
+							background: var(--pakki-surface-control-hover);
+						}
+					}
+
+					> .koudoku {
+						margin-left: 0;
+					}
 				}
 
 				> .title {

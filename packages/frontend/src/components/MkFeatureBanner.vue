@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div v-panel :class="$style.root">
+<div v-if="!isPakkiUi" v-panel :class="$style.root">
 	<img :class="$style.img" :src="icon"/>
 	<div :class="$style.text">
 		<slot></slot>
@@ -13,11 +13,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup lang="ts">
+import { ui } from '@@/js/config.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
+
 withDefaults(defineProps<{
 	icon: string;
 	color: string;
 }>(), {
 });
+
+const isPakkiUi = isPakkiUiMode(ui);
 </script>
 
 <style module lang="scss">

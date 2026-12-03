@@ -6,6 +6,8 @@
 import type { BasicTimelineType } from '@/timelines.js';
 import type { PakkiNavGroup, PakkiNavItem, PakkiTimelineSrc, PakkiTimelineTab } from './types.js';
 import { availableBasicTimelines, basicTimelineIconClass } from '@/timelines.js';
+import { instance } from '@/instance.js';
+import { canAccessDirectMessages } from '@/utility/direct-message.js';
 import { $i } from '@/i.js';
 import { i18n } from '@/i18n.js';
 import { prefer } from '@/preferences.js';
@@ -31,11 +33,6 @@ function getBasicTimelineLabel(tl: BasicTimelineType): string {
 	}
 }
 
-function formatBadgeCount(count: number): string {
-	if (count <= 0) return '';
-	return count > 99 ? '99+' : String(count);
-}
-
 export function buildNavItems(currentUser: typeof $i = $i): {
 	primary: PakkiNavItem[];
 	secondary: PakkiNavItem[];
@@ -56,9 +53,8 @@ export function buildNavItems(currentUser: typeof $i = $i): {
 		};
 	}
 
-	const chatAvailable = currentUser.policies.chatAvailability !== 'unavailable';
+	const chatAvailable = canAccessDirectMessages(currentUser, instance.federation);
 	const isMod = Boolean(currentUser.isAdmin || currentUser.isModerator);
-	const notifBadge = formatBadgeCount(currentUser.unreadNotificationsCount);
 
 	const primary: PakkiNavItem[] = [
 		{ id: 'timeline', label: i18n.ts.timeline, icon: 'ti ti-home', to: '/', exact: true },
@@ -68,8 +64,7 @@ export function buildNavItems(currentUser: typeof $i = $i): {
 			label: i18n.ts.notifications,
 			icon: 'ti ti-bell',
 			to: '/my/notifications',
-			indicated: Boolean(currentUser.hasUnreadNotification),
-			badge: notifBadge || undefined,
+			indicated: Boolean(currentUser.hasUnreadNotification || (currentUser.unreadNotificationsCount ?? 0) > 0),
 		},
 		...(chatAvailable ? [{
 			id: 'chat',

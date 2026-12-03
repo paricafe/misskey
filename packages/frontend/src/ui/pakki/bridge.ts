@@ -43,6 +43,7 @@ import { chooseDriveFile, uploadFile } from '@/utility/drive.js';
 import { emojiPicker } from '@/utility/emoji-picker.js';
 import { openInstanceMenu } from '@/ui/_common_/common.js';
 import { openAntennasMenu, openListsMenu } from '@/ui/timeline-menus.js';
+import { canAccessDirectMessages } from '@/utility/direct-message.js';
 import { antennasCache, userListsCache } from '@/cache.js';
 import { clearCache } from '@/utility/clear-cache.js';
 import { deviceKind } from '@/utility/device-kind.js';
@@ -101,7 +102,6 @@ export function createPakkiBridge(options: {
 			isTimelineRoute,
 			pageNeedWideArea: Boolean(metadata?.needWideArea),
 			darkMode: store.r.darkMode.value,
-			realtimeMode: store.r.realtimeMode.value,
 			animation: prefer.r.animation.value,
 			viewport: viewportState,
 			uiMode: getCurrentUiMode(ui),
@@ -112,7 +112,7 @@ export function createPakkiBridge(options: {
 					avatarUrl: $i.avatarUrl,
 					followingCount: $i.followingCount,
 					followersCount: $i.followersCount,
-					chatAvailable: $i.policies.chatAvailability !== 'unavailable',
+					chatAvailable: canAccessDirectMessages($i, instance.federation),
 					hasUnreadNotification: Boolean($i.hasUnreadNotification),
 					unreadNotificationsCount: $i.unreadNotificationsCount,
 					hasUnreadChatMessages: Boolean($i.hasUnreadChatMessages),
@@ -163,7 +163,6 @@ export function createPakkiBridge(options: {
 		void mainRouter.currentRoute.value;
 		void options.pageMetadata.value;
 		void store.r.darkMode.value;
-		void store.r.realtimeMode.value;
 		void store.r.tl.value;
 		void store.r.visibility.value;
 		void store.r.localOnly.value;
@@ -178,6 +177,7 @@ export function createPakkiBridge(options: {
 		void instance.iconUrl;
 		void instance.maxNoteTextLength;
 		void instance.disableRegistration;
+		void instance.federation;
 		void instance.policies.ltlAvailable;
 		void instance.policies.gtlAvailable;
 		if ($i) {
@@ -345,10 +345,6 @@ export function createPakkiBridge(options: {
 				prefer.commit('syncDeviceDarkMode', false);
 			}
 			store.set('darkMode', nextValue);
-		},
-		toggleRealtimeMode: () => {
-			store.set('realtimeMode', !store.s.realtimeMode);
-			window.location.reload();
 		},
 		setTimelineSrc: (src: PakkiTimelineSrc) => {
 			const safeSrc = resolvePakkiTimelineSrc(src);

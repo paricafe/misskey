@@ -25,9 +25,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	const thirdRoute = snapshot.user ? '/my/notifications' : '/announcements';
 	const thirdIcon = snapshot.user ? 'ti ti-bell' : 'ti ti-speakerphone';
 	const thirdLabel = snapshot.user ? i18n.ts.notifications : i18n.ts.announcements;
-	const thirdUnreadCount = snapshot.user?.unreadNotificationsCount ?? 0;
-	const thirdBadge = thirdUnreadCount > 0 ? (thirdUnreadCount > 99 ? '99+' : String(thirdUnreadCount)) : '';
-	const thirdDot = Boolean(snapshot.user?.hasUnreadNotification && !thirdBadge);
+	const thirdDot = Boolean(snapshot.user && (snapshot.user.hasUnreadNotification || (snapshot.user.unreadNotificationsCount ?? 0) > 0));
 	const showFab = Boolean(snapshot.user && !shouldHideMobileFab(snapshot.fullPath));
 
 	const fourthRoute = snapshot.user?.chatAvailable ? '/chat' : '/search';
@@ -72,9 +70,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		},
 		h('span', { className: shellStyles.navIconWrap },
 			h('i', { className: thirdIcon }),
-			thirdBadge
-				? h('span', { className: shellStyles.navBadge }, thirdBadge)
-				: thirdDot && h('span', { className: shellStyles.navDot }),
+			thirdDot && h('span', { className: shellStyles.navDot }),
 		),
 		),
 		h('button', {

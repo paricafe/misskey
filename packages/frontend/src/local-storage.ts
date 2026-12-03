@@ -31,9 +31,11 @@ export type Keys = (
 	'themeCachedVersion' |
 	'customCss' |
 	'chatMessageDrafts' |
+	'federatedDmLastRead' |
 	'scratchpad' |
 	'debug' |
 	'preferences' |
+	'preferences:pakki' |
 	'latestPreferencesUpdate' |
 	'hidePreferencesRestoreSuggestion' |
 	'isSafeMode' |

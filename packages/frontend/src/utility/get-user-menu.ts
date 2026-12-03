@@ -20,6 +20,8 @@ import { mainRouter } from '@/router.js';
 import { genEmbedCode } from '@/utility/get-embed-code.js';
 import { prefer } from '@/preferences.js';
 import { getPluginHandlers } from '@/plugin.js';
+import { instance } from '@/instance.js';
+import { canDirectMessageUser } from '@/utility/direct-message.js';
 
 export function getUserMenu(user: Misskey.entities.UserDetailed, router: Router = mainRouter) {
 	const meId = $i ? $i.id : null;
@@ -377,17 +379,8 @@ export function getUserMenu(user: Misskey.entities.UserDetailed, router: Router 
 			});
 		});
 
-		menuItems.push({ type: 'divider' }, {
-			icon: 'ti ti-pencil-heart',
-			text: i18n.ts.createUserSpecifiedNote,
-			action: () => {
-				const canonical = user.host === null ? `@${user.username}` : `@${user.username}@${user.host}`;
-				os.post({ specified: user, initialText: `${canonical} ` });
-			},
-		});
-
-		if ($i.policies.chatAvailability === 'available' && user.canChat && user.host == null) {
-			menuItems.push({
+		if (canDirectMessageUser(user, $i, instance.federation)) {
+			menuItems.push({ type: 'divider' }, {
 				type: 'link',
 				icon: 'ti ti-messages',
 				text: i18n.ts._chat.chatWithThisUser,

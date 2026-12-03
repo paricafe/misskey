@@ -12,7 +12,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<XPreferenceRestore v-if="shouldSuggestRestoreBackup"/>
 		<XThemePreviewing v-if="isThemePreviewMode"/>
 		<XAnnouncements v-if="$i"/>
-		<XStatusBars :class="$style.statusbars"/>
 	</Teleport>
 
 	<Teleport v-if="slots.page && slots.page.isConnected" :to="slots.page">
@@ -56,7 +55,6 @@ import { getPakkiTheme } from '@/ui/pakki/pakki-palette.js';
 import '@/ui/pakki/pakki-theme.scss';
 import '@/ui/pakki/pakki-surfaces.scss';
 
-const XStatusBars = defineAsyncComponent(() => import('@/ui/_common_/statusbars.vue'));
 const XAnnouncements = defineAsyncComponent(() => import('@/ui/_common_/announcements.vue'));
 
 const isRoot = computed(() => mainRouter.currentRoute.value.name === 'index');
@@ -196,11 +194,5 @@ function onContextmenu(ev: PointerEvent) {
 
 .content {
 	min-width: 0;
-}
-
-.statusbars {
-	position: sticky;
-	top: 0;
-	left: 0;
 }
 </style>

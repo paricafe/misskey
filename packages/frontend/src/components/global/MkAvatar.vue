@@ -356,8 +356,8 @@ watch(() => props.user.avatarBlurhash, () => {
 }
 
 :global(body[data-ui='pakki']) {
-	.root:not(.square),
-	.root:not(.square) > .inner {
+	.root,
+	.root > .inner {
 		border-radius: var(--pakki-radius-avatar);
 		corner-shape: var(--pakki-corner);
 	}

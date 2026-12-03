@@ -22,30 +22,39 @@ import XInvitations from './home.invitations.vue';
 import XJoiningRooms from './home.joiningRooms.vue';
 import XOwnedRooms from './home.ownedRooms.vue';
 import { i18n } from '@/i18n.js';
+import { ensureSignin } from '@/i.js';
 import { definePage } from '@/page.js';
 import MkPolkadots from '@/components/MkPolkadots.vue';
+
+const $i = ensureSignin();
 
 const tab = ref('home');
 
 const headerActions = computed(() => []);
 
-const headerTabs = computed(() => [{
-	key: 'home',
-	title: i18n.ts._chat.home,
-	icon: 'ti ti-home',
-}, {
-	key: 'invitations',
-	title: i18n.ts._chat.invitations,
-	icon: 'ti ti-ticket',
-}, {
-	key: 'joiningRooms',
-	title: i18n.ts._chat.joiningRooms,
-	icon: 'ti ti-users-group',
-}, {
-	key: 'ownedRooms',
-	title: i18n.ts._chat.yourRooms,
-	icon: 'ti ti-settings',
-}]);
+const headerTabs = computed(() => {
+	const base = [{
+		key: 'home',
+		title: i18n.ts._chat.home,
+		icon: 'ti ti-home',
+	}];
+	if ($i.policies.chatAvailability !== 'unavailable') {
+		base.push({
+			key: 'invitations',
+			title: i18n.ts._chat.invitations,
+			icon: 'ti ti-ticket',
+		}, {
+			key: 'joiningRooms',
+			title: i18n.ts._chat.joiningRooms,
+			icon: 'ti ti-users-group',
+		}, {
+			key: 'ownedRooms',
+			title: i18n.ts._chat.yourRooms,
+			icon: 'ti ti-settings',
+		});
+	}
+	return base;
+});
 
 definePage(() => ({
 	title: i18n.ts.directMessage,

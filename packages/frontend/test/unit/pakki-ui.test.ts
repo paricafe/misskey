@@ -66,7 +66,6 @@ function makeSnapshot(overrides: Partial<PakkiSnapshot> = {}): PakkiSnapshot {
 		isTimelineRoute: true,
 		pageNeedWideArea: false,
 		darkMode: false,
-		realtimeMode: true,
 		animation: true,
 		viewport: 'desktop',
 		uiMode: 'pakki',
@@ -110,7 +109,6 @@ function makeSnapshot(overrides: Partial<PakkiSnapshot> = {}): PakkiSnapshot {
 				icon: 'ti ti-bell',
 				to: '/my/notifications',
 				indicated: true,
-				badge: '3',
 			},
 			{ id: 'settings', label: i18n.ts.settings, icon: 'ti ti-settings', to: '/settings' },
 		],
@@ -152,7 +150,6 @@ function createMockBridge(initial: PakkiSnapshot): {
 		}),
 		switchUi: vi.fn(),
 		toggleDarkMode: vi.fn().mockResolvedValue(undefined),
-		toggleRealtimeMode: vi.fn(),
 		setTimelineSrc: vi.fn(),
 		toggleTimelineFilter: vi.fn(),
 		reloadTimeline: vi.fn(),
@@ -312,7 +309,7 @@ describe('layout-rules', () => {
 			isAdmin: false,
 			isModerator: false,
 			hasUnreadNotification: false,
-			unreadNotificationsCount: 0,
+			unreadNotificationsCount: 4,
 			hasUnreadChatMessages: false,
 			hasPendingReceivedFollowRequest: false,
 			hasUnreadAnnouncement: false,
@@ -323,19 +320,45 @@ describe('layout-rules', () => {
 			},
 		} as never;
 		const nav = buildNavItems(signedInUser);
+		const notifItem = nav.primary.find((item) => item.id === 'notifications');
+		expect(notifItem?.indicated).toBe(true);
+		expect(notifItem?.badge).toBeUndefined();
 		const allIds = [...nav.primary, ...nav.secondary].map((item) => item.id);
 		for (const banned of ['channels', 'pages', 'gallery', 'play', 'games', 'achievements', 'tools', 'lookup', 'launchPad', 'widgets', 'qr']) {
 			expect(allIds).not.toContain(banned);
 		}
-		const targetInstance = instance as { policies?: { ltlAvailable: boolean; gtlAvailable: boolean } };
+		const targetInstance = instance as { federation?: string; policies?: { ltlAvailable: boolean; gtlAvailable: boolean } };
+		const prevFederation = targetInstance.federation;
 		const prevPolicies = targetInstance.policies;
 		const preferMap = prefer.r as unknown as Record<string, unknown>;
 		const prevLists = preferMap.pinnedUserLists;
 		const prevAntennas = preferMap.pinnedAntennas;
+		targetInstance.federation = 'all';
 		targetInstance.policies = { ltlAvailable: true, gtlAvailable: true };
 		preferMap.pinnedUserLists = ref([{ id: 'l1', name: 'Artists' }]);
 		preferMap.pinnedAntennas = ref([{ id: 'a1', name: 'Rust News' }]);
 		try {
+			const chatFallbackNav = buildNavItems({
+				...(signedInUser as Record<string, unknown>),
+				policies: {
+					chatAvailability: 'unavailable',
+					ltlAvailable: true,
+					gtlAvailable: true,
+				},
+			} as never);
+			expect(chatFallbackNav.primary.some((item) => item.id === 'chat')).toBe(true);
+			targetInstance.federation = 'none';
+			const chatDisabledNav = buildNavItems({
+				...(signedInUser as Record<string, unknown>),
+				policies: {
+					chatAvailability: 'unavailable',
+					ltlAvailable: true,
+					gtlAvailable: true,
+				},
+			} as never);
+			expect(chatDisabledNav.primary.some((item) => item.id === 'chat')).toBe(false);
+			targetInstance.federation = 'all';
+
 			const tabs = buildTimelineTabs(signedInUser).map((tab) => tab.key);
 			expect(tabs).toContain('local');
 			expect(tabs).toContain('global');
@@ -347,6 +370,7 @@ describe('layout-rules', () => {
 			else delete preferMap.pinnedUserLists;
 			if (prevAntennas !== undefined) preferMap.pinnedAntennas = prevAntennas;
 			else delete preferMap.pinnedAntennas;
+			targetInstance.federation = prevFederation;
 			targetInstance.policies = prevPolicies;
 		}
 	});
@@ -520,6 +544,8 @@ describe('PakkiApp React 19 shell', () => {
 		const drawerEl = container.querySelector('[data-pakki-drawer="true"]');
 		expect(drawerEl?.getAttribute('data-pakki-drawer-open')).toBe('true');
 		expect(drawerEl?.querySelector('.ti-qrcode')).toBeNull();
+		expect(drawerEl?.textContent).not.toContain(i18n.ts.realtimeMode);
+		expect(drawerEl?.querySelector('.ti-bolt')).toBeNull();
 		const deckBtn = Array.from(drawerEl?.querySelectorAll<HTMLButtonElement>('[role="group"] button') ?? [])
 			.find((btn) => btn.textContent === i18n.ts.deck);
 		expect(deckBtn).not.toBeNull();
@@ -578,6 +604,9 @@ describe('PakkiApp React 19 shell', () => {
 		expect(rootEl?.getAttribute('data-pakki-drawer-open')).toBe('true');
 		expect(drawerEl?.textContent).toContain('88');
 		expect(drawerEl?.textContent).toContain('15');
+		const notifMobileBtn = container.querySelector<HTMLButtonElement>(`[data-pakki-mobile-dock="true"] button[aria-label="${i18n.ts.notifications}"]`);
+		expect(notifMobileBtn?.textContent).toBe('');
+		expect(notifMobileBtn?.querySelectorAll('span')).toHaveLength(2);
 	});
 
 	test('navigates right-rail search submissions directly without lookup and shows announcements button on visitor mobile dock', async () => {

@@ -6,9 +6,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
 <div :class="[$style.root, { [$style.isMe]: isMe }]">
 	<MkAvatar :class="[$style.avatar, prefer.s.useStickyIcons ? $style.useSticky : null]" :user="message.fromUser!" :link="!isMe" :preview="false"/>
-	<div :class="[$style.body, message.file != null ? $style.fullWidth : null]" @contextmenu.stop="onContextmenu">
+	<div :class="[$style.body, mediaFiles.length > 0 ? $style.fullWidth : null]" @contextmenu.stop="onContextmenu">
 		<div :class="$style.header"><MkUserName v-if="!isMe && prefer.s['chat.showSenderName'] && message.fromUser != null" :user="message.fromUser"/></div>
-		<MkFukidashi :class="$style.fukidashi" :tail="isMe ? 'right' : 'left'" :fullWidth="message.file != null" :accented="isMe">
+		<MkFukidashi :class="$style.fukidashi" :tail="isMe ? 'right' : 'left'" :fullWidth="mediaFiles.length > 0" :accented="isMe">
 			<Mfm
 				v-if="message.text"
 				ref="text"
@@ -20,7 +20,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				:enableEmojiMenu="true"
 				:enableEmojiMenuReaction="true"
 			/>
-			<MkMediaList v-if="message.file" :mediaList="[message.file]" :user="message.fromUser"/>
+			<MkMediaList v-if="mediaFiles.length > 0" :mediaList="mediaFiles" :user="message.fromUser"/>
 		</MkFukidashi>
 		<MkUrlPreview v-for="url in urls" :key="url" :url="url" style="margin: 8px 0;"/>
 		<div :class="$style.footer">
@@ -42,6 +42,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<MkReactionIcon
 					:withTooltip="true"
 					:reaction="record.reaction.replace(/^:(\w+):$/, ':$1@.:')"
+					:emojiUrl="'reactionEmojis' in message && message.reactionEmojis ? message.reactionEmojis[record.reaction.replace(/^:|:$/g, '')] : undefined"
 					:noStyle="true"
 					:class="$style.reactionIcon"
 				/>
@@ -58,7 +59,7 @@ import * as Misskey from 'misskey-js';
 import { url } from '@@/js/config.js';
 import { isLink } from '@@/js/is-link.js';
 import type { MenuItem } from '@/types/menu.js';
-import type { NormalizedChatMessage } from './room.vue';
+import type { UnifiedChatMessage } from '@/utility/direct-message.js';
 import { extractUrlFromMfm } from '@/utility/extract-url-from-mfm.js';
 import MkUrlPreview from '@/components/MkUrlPreview.vue';
 import { ensureSignin } from '@/i.js';
@@ -78,54 +79,86 @@ import { getHTMLElementOrNull } from '@/utility/get-dom-node-or-null.js';
 const $i = ensureSignin();
 
 const props = defineProps<{
-	message: NormalizedChatMessage | Misskey.entities.ChatMessage;
+	message: UnifiedChatMessage | Misskey.entities.ChatMessage;
 	isSearchResult?: boolean;
 }>();
 
+const emit = defineEmits<{
+	(ev: 'deleted', messageId: string): void;
+	(ev: 'reacted', payload: { messageId: string; reaction: string }): void;
+	(ev: 'unreacted', payload: { messageId: string; reaction: string }): void;
+}>();
+
 const isMe = computed(() => props.message.fromUserId === $i.id);
+const isFederated = computed(() => 'transport' in props.message && props.message.transport === 'federated');
+const canReact = computed(() => isFederated.value || $i.policies.chatAvailability === 'available');
+const canDelete = computed(() => isMe.value && (isFederated.value || $i.policies.chatAvailability === 'available'));
+const mediaFiles = computed<Misskey.entities.DriveFile[]>(() => {
+	if ('noteFiles' in props.message && props.message.noteFiles && props.message.noteFiles.length > 0) {
+		return props.message.noteFiles;
+	}
+	return props.message.file ? [props.message.file] : [];
+});
 const parsed = computed(() => props.message.text ? mfm.parse(props.message.text) : null);
 const urls = computed(() => parsed.value ? extractUrlFromMfm(parsed.value) : []);
 
-provide(DI.mfmEmojiReactCallback, (reaction) => {
-	if ($i.policies.chatAvailability !== 'available') return;
-
+function sendReaction(reaction: string) {
+	if (!canReact.value) return;
 	sound.playMisskeySfx('reaction');
+	if (isFederated.value) {
+		misskeyApi('notes/reactions/create', {
+			noteId: props.message.id,
+			reaction,
+		}).then(() => {
+			emit('reacted', { messageId: props.message.id, reaction });
+		});
+		return;
+	}
 	misskeyApi('chat/messages/react', {
 		messageId: props.message.id,
-		reaction: reaction,
+		reaction,
 	});
+}
+
+function removeReaction(reaction: string) {
+	if (!canReact.value) return;
+	if (isFederated.value) {
+		misskeyApi('notes/reactions/delete', {
+			noteId: props.message.id,
+		}).then(() => {
+			emit('unreacted', { messageId: props.message.id, reaction });
+		});
+		return;
+	}
+	misskeyApi('chat/messages/unreact', {
+		messageId: props.message.id,
+		reaction,
+	});
+}
+
+provide(DI.mfmEmojiReactCallback, (reaction) => {
+	sendReaction(reaction);
 });
 
 function react(ev: PointerEvent) {
-	if ($i.policies.chatAvailability !== 'available') return;
+	if (!canReact.value) return;
 
 	const targetEl = getHTMLElementOrNull(ev.currentTarget ?? ev.target);
 	if (!targetEl) return;
 
 	reactionPicker.show(targetEl, null, async (reaction) => {
-		sound.playMisskeySfx('reaction');
-		misskeyApi('chat/messages/react', {
-			messageId: props.message.id,
-			reaction: reaction,
-		});
+		sendReaction(reaction);
 	});
 }
 
 function onReactionClick(record: Misskey.entities.ChatMessage['reactions'][0]) {
-	if ($i.policies.chatAvailability !== 'available') return;
+	if (!canReact.value) return;
 
 	if (record.user.id === $i.id) {
-		misskeyApi('chat/messages/unreact', {
-			messageId: props.message.id,
-			reaction: record.reaction,
-		});
+		removeReaction(record.reaction);
 	} else {
 		if (!props.message.reactions.some(r => r.user.id === $i.id && r.reaction === record.reaction)) {
-			sound.playMisskeySfx('reaction');
-			misskeyApi('chat/messages/react', {
-				messageId: props.message.id,
-				reaction: record.reaction,
-			});
+			sendReaction(record.reaction);
 		}
 	}
 }
@@ -140,7 +173,7 @@ function onContextmenu(ev: PointerEvent) {
 function showMenu(ev: PointerEvent, contextmenu = false) {
 	const menu: MenuItem[] = [];
 
-	if (!isMe.value && $i.policies.chatAvailability === 'available') {
+	if (!isMe.value && canReact.value) {
 		menu.push({
 			text: i18n.ts.reaction,
 			icon: 'ti ti-mood-plus',
@@ -166,15 +199,23 @@ function showMenu(ev: PointerEvent, contextmenu = false) {
 		type: 'divider',
 	});
 
-	if (isMe.value && $i.policies.chatAvailability === 'available') {
+	if (canDelete.value) {
 		menu.push({
 			text: i18n.ts.delete,
 			icon: 'ti ti-trash',
 			danger: true,
 			action: () => {
-				misskeyApi('chat/messages/delete', {
-					messageId: props.message.id,
-				});
+				if (isFederated.value) {
+					misskeyApi('notes/delete', {
+						noteId: props.message.id,
+					}).then(() => {
+						emit('deleted', props.message.id);
+					});
+				} else {
+					misskeyApi('chat/messages/delete', {
+						messageId: props.message.id,
+					});
+				}
 			},
 		});
 	}
@@ -184,7 +225,9 @@ function showMenu(ev: PointerEvent, contextmenu = false) {
 			text: i18n.ts.reportAbuse,
 			icon: 'ti ti-exclamation-circle',
 			action: async () => {
-				const localUrl = `${url}/chat/messages/${props.message.id}`;
+				const localUrl = isFederated.value
+					? `${url}/notes/${props.message.id}`
+					: `${url}/chat/messages/${props.message.id}`;
 				const { dispose } = await os.popupAsyncWithDialog(import('@/components/MkAbuseReportWindow.vue').then(x => x.default), {
 					user: props.message.fromUser!,
 					initialComment: `${localUrl}\n-----\n`,

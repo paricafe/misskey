@@ -32,6 +32,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 							<span v-if="$i && $i.id != user.id && user.isFollowed" class="followed">{{ i18n.ts.followsYou }}</span>
 							<div class="actions">
 								<button class="menu _button" @click="menu"><i class="ti ti-dots"></i></button>
+								<MkA
+									v-if="showPakkiDirectMessageButton"
+									:to="`/chat/user/${user.id}`"
+									class="dm _button"
+									data-pakki-user-dm-button="true"
+									:aria-label="i18n.ts._chat.chatWithThisUser"
+									:title="i18n.ts._chat.chatWithThisUser"
+								><i class="ti ti-messages"></i></MkA>
 								<MkFollowButton v-if="$i?.id != user.id" v-model:user="user" :inline="true" :transparent="false" :full="true" class="koudoku"/>
 							</div>
 						</div>
@@ -158,6 +166,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { defineAsyncComponent, computed, onMounted, onUnmounted, onActivated, onDeactivated, nextTick, watch, ref, useTemplateRef } from 'vue';
 import * as Misskey from 'misskey-js';
+import { ui } from '@@/js/config.js';
 import { getScrollContainer } from '@@/js/scroll.js';
 import MkNote from '@/components/MkNote.vue';
 import MkFollowButton from '@/components/MkFollowButton.vue';
@@ -184,6 +193,9 @@ import MkSparkle from '@/components/MkSparkle.vue';
 import { prefer } from '@/preferences.js';
 import MkPullToRefresh from '@/components/MkPullToRefresh.vue';
 import { isBirthday } from '@/utility/is-birthday.js';
+import { instance } from '@/instance.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
+import { canDirectMessageUser } from '@/utility/direct-message.js';
 import type XTimeline_TypeReferenceOnly from './index.timeline.vue';
 
 function calcAge(birthdate: string): number {
@@ -237,6 +249,9 @@ watch(moderationNote, async (newValue) => {
 	await misskeyApi('admin/update-user-note', { userId: user.value.id, text: newValue });
 	user.value = { ...user.value, moderationNote: newValue };
 });
+
+const isPakkiUi = isPakkiUiMode(ui);
+const showPakkiDirectMessageButton = computed(() => isPakkiUi && canDirectMessageUser(user.value, $i, instance.federation));
 
 const style = computed(() => {
 	if (props.user.bannerUrl == null) return {};
