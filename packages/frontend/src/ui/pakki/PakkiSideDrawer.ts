@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback } from 'react';
+import { memo, useCallback, useState } from 'react';
+import type { DragEvent, MouseEvent } from 'react';
 import { cx, Fragment, h } from './h.js';
 import { runPakkiNavAction } from './layout-rules.js';
-import { groupSecondaryNavItems } from './nav-model.js';
+import { decodePakkiNavDragPayload, encodePakkiNavDragPayload, groupSecondaryNavItems, hasPakkiNavDragPayload } from './nav-model.js';
 import { PakkiUiSwitcher } from './PakkiUiSwitcher.js';
 import shellStyles from './pakki-shell.module.scss';
 import mobileStyles from './pakki-mobile.module.scss';
@@ -47,9 +48,15 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 	}, [actions, onDismiss]);
 
 	const currentUser = snapshot.user;
+	const canEditNav = isOpen && Boolean(currentUser) && snapshot.viewport !== 'mobile';
+	const [dragOverRemove, setDragOverRemove] = useState(false);
 
 	return h('aside', {
-		className: cx(mobileStyles.sideDrawer, !isOpen && mobileStyles.sideDrawerClosed),
+		className: cx(
+			mobileStyles.sideDrawer,
+			!isOpen && mobileStyles.sideDrawerClosed,
+			canEditNav && dragOverRemove && mobileStyles.sideDrawerDropTarget,
+		),
 		role: isOpen ? 'dialog' : undefined,
 		'aria-modal': isOpen || undefined,
 		'aria-hidden': !isOpen || undefined,
@@ -57,6 +64,27 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 		'data-pakki-drawer': 'true',
 		'data-pakki-drawer-open': isOpen ? 'true' : 'false',
 		inert: !isOpen ? true : undefined,
+		onDragOver: (ev: DragEvent<HTMLElement>) => {
+			if (!canEditNav || !hasPakkiNavDragPayload(ev.dataTransfer)) return;
+			ev.preventDefault();
+			if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+			if (!dragOverRemove) setDragOverRemove(true);
+		},
+		onDragLeave: (ev: DragEvent<HTMLElement>) => {
+			if (!canEditNav) return;
+			if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) {
+				setDragOverRemove(false);
+			}
+		},
+		onDrop: (ev: DragEvent<HTMLElement>) => {
+			if (!canEditNav) return;
+			ev.preventDefault();
+			setDragOverRemove(false);
+			const payload = decodePakkiNavDragPayload(ev.dataTransfer);
+			if (payload?.source === 'primary' && payload.id !== 'timeline') {
+				actions.removeNavPrimaryItem(payload.id);
+			}
+		},
 	},
 	currentUser
 		? h(Fragment, null,
@@ -134,16 +162,45 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 		key: `drawer-sec-${groupIdx}`,
 		className: mobileStyles.popoverSection,
 	},
-	groupItems.map((item) => h('button', {
-		key: item.id,
-		type: 'button',
-		className: mobileStyles.popoverItem,
-		onClick: (ev) => handleItemClick(item, ev.currentTarget),
-	},
-	h('i', { className: item.icon }),
-	h('span', { className: shellStyles.navLabel }, item.label),
-	item.indicated && h('span', { className: shellStyles.navDot, style: { position: 'static', marginLeft: 'auto' } }),
-	)),
+	groupItems.map((item) => {
+		const navButton = h('button', {
+			...(!canEditNav ? { key: item.id } : {}),
+			type: 'button',
+			className: cx(mobileStyles.popoverItem, canEditNav && mobileStyles.popoverItemInRow),
+			onClick: (ev: MouseEvent<HTMLButtonElement>) => handleItemClick(item, ev.currentTarget),
+		},
+		h('i', { className: item.icon }),
+		h('span', { className: shellStyles.navLabel }, item.label),
+		item.indicated && h('span', { className: shellStyles.navDot, style: { position: 'static', marginLeft: 'auto' } }),
+		);
+
+		if (!canEditNav) {
+			return navButton;
+		}
+
+		return h('div', {
+			key: item.id,
+			className: mobileStyles.drawerNavRow,
+			draggable: true,
+			'data-pakki-drawer-nav-id': item.id,
+			onDragStart: (ev: DragEvent<HTMLDivElement>) => {
+				encodePakkiNavDragPayload(ev.dataTransfer, { source: 'secondary', id: item.id });
+			},
+		},
+		navButton,
+		h('button', {
+			type: 'button',
+			className: mobileStyles.drawerPinBtn,
+			'data-pakki-nav-add': item.id,
+			'aria-label': `${i18n.ts.add}: ${item.label}`,
+			title: i18n.ts.add,
+			onClick: (ev: MouseEvent<HTMLButtonElement>) => {
+				ev.stopPropagation();
+				actions.addNavPrimaryItem(item.id);
+			},
+		}, h('i', { className: 'ti ti-plus' })),
+		);
+	}),
 	)),
 
 	h('div', { className: mobileStyles.popoverSection },

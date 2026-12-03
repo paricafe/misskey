@@ -278,6 +278,10 @@ useGlobalEvent('noteDeleted', (noteId) => {
 	paginator.removeItem(noteId);
 });
 
+useGlobalEvent('noteUnrenoted', ({ noteId, userId }) => {
+	paginator.removeItemsBy((item) => item.userId === userId && item.renoteId === noteId && Misskey.note.isPureRenote(item));
+});
+
 useGlobalEvent('noteRemovedFromAntenna', (antennaId, noteId) => {
 	if (props.src === 'antenna' && props.antenna === antennaId) {
 		paginator.removeItem(noteId);

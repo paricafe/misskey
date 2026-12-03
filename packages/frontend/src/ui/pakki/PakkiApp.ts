@@ -182,7 +182,6 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 	h('div', {
 		ref: shellElRef,
 		className: cx(shellStyles.shell, drawerOpen && shellStyles.shellLocked),
-		inert: drawerOpen ? true : undefined,
 		onClick: (ev) => {
 			if (overlay.kind === 'timelineFilter' || overlay.kind === 'timelineCustomize') {
 				const target = ev.target;
@@ -209,6 +208,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 			wideLayout && !isMobile && shellStyles.centerColumnWide,
 			isMobile && shellStyles.centerColumnMobile,
 		),
+		inert: drawerOpen ? true : undefined,
 	},
 	h(PakkiTopBar, {
 		snapshot,
@@ -242,21 +242,23 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 		hidden: hideRightRail,
 		searchInputRef: setSearchInputRef,
 		onSetOverlay: setOverlay,
+		inert: drawerOpen ? true : undefined,
 	}),
 	),
-	),
-
-	isMobile && h(PakkiMobileNav, {
-		snapshot,
-		actions: bridge.actions,
-		onScrollToTop: scrollToTop,
-	}),
 
 	drawerOpen && h('div', {
 		ref: dismissShieldRef,
 		className: shellStyles.stageDismissShield,
 		'data-pakki-stage-dismiss': 'true',
 		onClick: dismissOverlay,
+	}),
+	),
+
+	isMobile && h(PakkiMobileNav, {
+		snapshot,
+		actions: bridge.actions,
+		onScrollToTop: scrollToTop,
+		inert: drawerOpen ? true : undefined,
 	}),
 	),
 

@@ -176,13 +176,19 @@
 		document.documentElement.classList.add('f-' + fontSize);
 	}
 
+	const searchParams = new URLSearchParams(window.location.search);
+	const paramUi = searchParams.get('ui');
+	const activeUi = (paramUi === 'default' || paramUi === 'deck' || paramUi === 'pakki')
+		? paramUi
+		: localStorage.getItem('ui');
+
 	const useSystemFont = localStorage.getItem('useSystemFont');
-	if (useSystemFont) {
+	if (useSystemFont && activeUi !== 'pakki') {
 		document.documentElement.classList.add('useSystemFont');
 	}
 
 	const defaultFontFace = localStorage.getItem('defaultFontFace');
-	if (defaultFontFace && defaultFontFace !== 'default') {
+	if (defaultFontFace && defaultFontFace !== 'default' && activeUi !== 'pakki') {
 		document.documentElement.classList.add(`default-font-${defaultFontFace}`);
 	}
 

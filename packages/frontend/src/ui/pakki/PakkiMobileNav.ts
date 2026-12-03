@@ -15,12 +15,14 @@ type PakkiMobileNavProps = {
 	snapshot: PakkiSnapshot;
 	actions: PakkiBridgeActions;
 	onScrollToTop: () => void;
+	inert?: boolean;
 };
 
 export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	snapshot,
 	actions,
 	onScrollToTop,
+	inert,
 }) => {
 	const thirdRoute = snapshot.user ? '/my/notifications' : '/announcements';
 	const thirdIcon = snapshot.user ? 'ti ti-bell' : 'ti ti-speakerphone';
@@ -39,6 +41,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			className: styles.mobileFab,
 			'aria-label': i18n.ts.note,
 			'data-testid': 'open-post-form',
+			inert: inert ? true : undefined,
 			onClick: () => void actions.openCompose(),
 		}, h('i', { className: 'ti ti-feather' })),
 
@@ -46,6 +49,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			className: styles.mobileBottomBar,
 			'data-pakki-mobile-dock': 'true',
 			'aria-label': i18n.ts.menu,
+			inert: inert ? true : undefined,
 		},
 		h('button', {
 			type: 'button',

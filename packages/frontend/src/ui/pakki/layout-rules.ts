@@ -8,7 +8,6 @@ import type { PakkiBridgeActions, PakkiCommandItem, PakkiNavActionId, PakkiPollD
 export const WIDE_ROUTE_PREFIXES = [
 	'/settings',
 	'/admin',
-	'/chat',
 	'/my/drive',
 	'/theme-editor',
 	'/api-console',

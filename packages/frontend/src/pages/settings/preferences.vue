@@ -698,7 +698,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 							</MkPreferenceContainer>
 						</SearchMarker>
 
-						<MkInfo>
+						<MkInfo v-if="!isPakkiUi">
 							<div class="_gaps_s">
 								<div>{{ i18n.ts._clientPerformanceIssueTip.title }}:</div>
 								<div>
@@ -725,7 +725,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<template #icon><SearchIcon><i class="ti ti-antenna-bars-3"></i></SearchIcon></template>
 
 					<div class="_gaps_m">
-						<MkInfo>{{ i18n.ts.reloadRequiredToApplySettings }}</MkInfo>
+						<MkInfo v-if="!isPakkiUi">{{ i18n.ts.reloadRequiredToApplySettings }}</MkInfo>
 
 						<div class="_buttons">
 							<MkButton inline @click="enableAllDataSaver">{{ i18n.ts.enableAll }}</MkButton>

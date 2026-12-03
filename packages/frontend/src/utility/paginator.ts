@@ -77,6 +77,7 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 	enqueue(item: _T): void;
 	releaseQueue(): void;
 	removeItem(id: string): void;
+	removeItemsBy(predicate: (item: _T) => boolean): void;
 	updateItem(id: string, updater: (item: _T) => _T): void;
 }
 
@@ -420,10 +421,23 @@ export class Paginator<
 	}
 
 	public removeItem(id: string): void {
-		const index = this.items.value.findIndex(x => x.id === id);
-		if (index !== -1) {
-			this.items.value.splice(index, 1);
-			if (this.useShallowRef) triggerRef(this.items);
+		this.removeItemsBy(x => x.id === id);
+	}
+
+	public removeItemsBy(predicate: (item: T) => boolean): void {
+		let changed = false;
+		for (let i = this.items.value.length - 1; i >= 0; i--) {
+			if (predicate(this.items.value[i]!)) {
+				this.items.value.splice(i, 1);
+				changed = true;
+			}
+		}
+		if (changed && this.useShallowRef) triggerRef(this.items);
+
+		const nextQueue = this.aheadQueue.filter(item => !predicate(item));
+		if (nextQueue.length !== this.aheadQueue.length) {
+			this.aheadQueue = nextQueue;
+			this.queuedAheadItemsCount.value = this.aheadQueue.length;
 		}
 	}
 

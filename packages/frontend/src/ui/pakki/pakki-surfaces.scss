@@ -394,3 +394,7 @@ body[data-ui='pakki'][data-pakki-timeline-managed='true'] {
 		display: none !important;
 	}
 }
+
+body[data-ui='pakki'] [data-pakki-settings='true'] [data-pakki-caption='true']:not(:has([data-pakki-keep-caption='true'])) {
+	display: none !important;
+}

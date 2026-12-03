@@ -6,7 +6,13 @@
 import { watch, watchEffect } from 'vue';
 import { instanceName as configInstanceName, ui } from '@@/js/config.js';
 import { classifyViewport, isTimelinePath } from './layout-rules.js';
-import { buildNavItems, buildTimelineTabs } from './nav-model.js';
+import {
+	addItemToPrimaryNav,
+	buildNavItems,
+	buildTimelineTabs,
+	removeItemFromPrimaryNav,
+	reorderPrimaryNav,
+} from './nav-model.js';
 import {
 	loadPakkiTimelineSources,
 	resolvePakkiTimelineSrc,
@@ -167,6 +173,7 @@ export function createPakkiBridge(options: {
 		void store.r.visibility.value;
 		void store.r.localOnly.value;
 		void prefer.r.animation.value;
+		void prefer.r.pakkiNavPrimaryIds.value;
 		void prefer.r.pinnedUserLists.value;
 		void prefer.r.pinnedAntennas.value;
 		void prefer.r.rememberNoteVisibility.value;
@@ -406,6 +413,21 @@ export function createPakkiBridge(options: {
 		},
 		clearCache: async () => {
 			await clearCache();
+		},
+		reorderNavPrimary: (sourceId: string, targetId: string, position: 'before' | 'after') => {
+			if (!$i) return;
+			const currentIds = buildNavItems($i).primary.map((item) => item.id);
+			prefer.commit('pakkiNavPrimaryIds', reorderPrimaryNav(currentIds, sourceId, targetId, position));
+		},
+		addNavPrimaryItem: (itemId: string, targetId: string | null = null, position: 'before' | 'after' = 'after') => {
+			if (!$i) return;
+			const currentIds = buildNavItems($i).primary.map((item) => item.id);
+			prefer.commit('pakkiNavPrimaryIds', addItemToPrimaryNav(currentIds, itemId, targetId, position));
+		},
+		removeNavPrimaryItem: (itemId: string) => {
+			if (!$i) return;
+			const currentIds = buildNavItems($i).primary.map((item) => item.id);
+			prefer.commit('pakkiNavPrimaryIds', removeItemFromPrimaryNav(currentIds, itemId));
 		},
 		openSignin: async () => {
 			const { dispose } = await os.popupAsyncWithDialog(import('@/components/MkSigninDialog.vue').then((mod) => mod.default), {

@@ -6,7 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
 <PageWithHeader :tabs="headerTabs" :actions="headerActions" :hideTitle="isPakkiUi">
 	<div class="_spacer" style="--MI_SPACER-w: 900px; --MI_SPACER-min: 20px; --MI_SPACER-max: 32px;">
-		<div ref="el" class="vvcocwet" :class="{ wide: !narrow }">
+		<div ref="el" class="vvcocwet" :class="{ wide: !narrow }" :data-pakki-settings="isPakkiUi ? 'true' : undefined">
 			<div class="body">
 				<div v-if="!narrow || currentPage?.route.name == null" class="nav">
 					<header v-if="isPakkiUi && narrow && currentPage?.route.name == null" class="pakkiSettingsHeader" data-pakki-settings-header="true">
@@ -151,12 +151,12 @@ const menuDef = computed<SuperMenuDef[]>(() => [{
 		text: i18n.ts.sounds,
 		to: '/settings/sounds',
 		active: currentPage.value?.route.name === 'sounds',
-	}]), {
+	}, {
 		icon: 'ti ti-plug',
 		text: i18n.ts.plugins,
 		to: '/settings/plugin',
 		active: currentPage.value?.route.name === 'plugin',
-	}],
+	}])],
 }, {
 	items: [{
 		icon: 'ti ti-cloud',

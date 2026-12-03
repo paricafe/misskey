@@ -34,6 +34,7 @@ import { prefer } from '@/preferences.js';
 import { $i } from '@/i.js';
 import { launchPlugins } from '@/plugin.js';
 import { initTelemetry } from '@/telemetry.js';
+import { isPakkiModeActive } from '@/ui/ui-mode-detect.js';
 
 export async function common(createVue: () => Promise<App<Element>>) {
 	console.info(`Misskey v${version}`);
@@ -259,10 +260,18 @@ export async function common(createVue: () => Promise<App<Element>>) {
 		refreshCurrentAccount();
 	}
 
-	const def_arr = miLocalStorage.getItem('defaultFontFace')?.split('_');
-	const fontId = def_arr?.[0];
-	if (fontId && fontId !== 'default') {
-		loadFontStyle(fontId);
+	if (isPakkiModeActive()) {
+		for (const klass of [...window.document.documentElement.classList.values()]) {
+			if (klass.startsWith('default-font-') || klass === 'useSystemFont') {
+				window.document.documentElement.classList.remove(klass);
+			}
+		}
+	} else {
+		const def_arr = miLocalStorage.getItem('defaultFontFace')?.split('_');
+		const fontId = def_arr?.[0];
+		if (fontId && fontId !== 'default') {
+			loadFontStyle(fontId);
+		}
 	}
 
 	fetchInstanceMetaPromise.then(async () => {
@@ -314,7 +323,9 @@ export async function common(createVue: () => Promise<App<Element>>) {
 	const initializeExtras = () => {
 		void fetchCustomEmojisForBoot();
 		void initTelemetry(instance, app).catch(error => console.error('Failed to initialize telemetry:', error));
-		void launchPlugins();
+		if (!isPakkiModeActive()) {
+			void launchPlugins();
+		}
 	};
 	if (window.requestIdleCallback) window.requestIdleCallback(initializeExtras, { timeout: 1000 });
 	else window.setTimeout(initializeExtras, 0);

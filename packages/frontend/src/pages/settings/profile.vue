@@ -73,7 +73,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					</template>
 
 					<div :class="$style.metadataRoot" class="_gaps_s">
-						<MkInfo>{{ i18n.ts._profile.verifiedLinkDescription }}</MkInfo>
+						<MkInfo v-if="!isPakkiUi">{{ i18n.ts._profile.verifiedLinkDescription }}</MkInfo>
 
 						<MkDraggable
 							v-model="fields"

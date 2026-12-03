@@ -199,17 +199,80 @@ describe('pakki preferences profile & locks', () => {
 			{ id: 'sounds-root', path: '/settings/sounds', label: 'Sounds', keywords: ['sounds'], texts: [] },
 			{ id: 'sounds-mute', parentId: 'sounds-root', label: 'Mute', keywords: ['mute'], texts: [] },
 			{ id: 'deck-root', path: '/settings/deck', label: 'Deck', keywords: ['deck'], texts: [] },
+			{ id: 'plugin-root', path: '/settings/plugin', label: 'Plugin', keywords: ['plugin'], texts: [] },
+			{ id: 'emoji-root', path: '/settings/emoji-palette', label: 'Emoji palette', keywords: ['emoji', 'palette'], texts: [] },
+			{ id: 'emoji-default-like', parentId: 'emoji-root', path: undefined, label: 'Default like', keywords: ['emoji', 'picker', 'default'], texts: [] },
+			{ id: 'theme-root', path: '/settings/theme', label: 'Theme', keywords: ['theme'], texts: [] },
+			{ id: 'theme-sync-device', parentId: 'theme-root', path: undefined, label: 'Sync dark mode', keywords: ['sync', 'device', 'dark', 'light', 'mode'], texts: [] },
+			{ id: 'theme-light-list', parentId: 'theme-root', path: undefined, label: 'Light themes', keywords: ['light', 'theme'], texts: [] },
+			{ id: 'theme-sync-devices', parentId: 'theme-root', path: undefined, label: 'Sync themes', keywords: ['sync', 'themes', 'devices'], texts: [] },
 			{ id: 'pari-root', path: '/settings/pari', label: 'Pari Plus!', keywords: ['font'], texts: [] },
 		];
 		const filtered = filterSettingsSearchIndexForPakki(items).map((item) => item.id);
 		expect(filtered).toContain('pref-root');
 		expect(filtered).toContain('pref-general');
 		expect(filtered).toContain('pref-emoji');
+		expect(filtered).toContain('emoji-root');
 		expect(filtered).toContain('pari-root');
+		expect(filtered).toContain('theme-root');
+		expect(filtered).toContain('theme-sync-device');
 		expect(filtered).not.toContain('pref-realtime');
 		expect(filtered).not.toContain('pref-fontsize');
 		expect(filtered).not.toContain('sounds-root');
 		expect(filtered).not.toContain('sounds-mute');
 		expect(filtered).not.toContain('deck-root');
+		expect(filtered).not.toContain('plugin-root');
+		expect(filtered).not.toContain('emoji-default-like');
+		expect(filtered).not.toContain('theme-light-list');
+		expect(filtered).not.toContain('theme-sync-devices');
+	});
+
+	test('locks v7 preferences including hover time, click-to-open, spacing, and default heart reaction', async () => {
+		const { createPakkiLockPolicy, applyPakkiLocksToProfile } = await import('@/preferences/pakki-locks.js');
+		const policy = createPakkiLockPolicy();
+		expect(policy.showDetailTimeWhenHover?.()).toBe(true);
+		expect(policy.noteClickToOpen?.()).toBe(true);
+		expect(policy.enableFallbackReactButton?.()).toBe(true);
+		expect(policy.enableMFMCheatsheet?.()).toBe(false);
+		expect(policy.enableUndoClearPostForm?.()).toBe(false);
+		expect(policy.collapseNotesRepliedTo?.()).toBe(false);
+		expect(policy.collapseEverything?.()).toBe(false);
+		expect(policy.emojiAutoSpacing?.()).toBe(true);
+		expect(policy.renderEmojiInPostForm?.()).toBe(true);
+		expect(policy.autoSpacing?.()).toBe(true);
+		expect(policy.defaultLike?.()).toBe('❤️');
+
+		const applied = applyPakkiLocksToProfile({
+			id: 'imp-v7',
+			version: '2026.11.1',
+			type: 'main',
+			modifiedAt: 600,
+			name: 'Imported V7',
+			preferences: {
+				showDetailTimeWhenHover: [[{}, false, { sync: true }]],
+				noteClickToOpen: [[{}, false, { sync: true }]],
+				enableFallbackReactButton: [[{}, false, { sync: true }]],
+				enableMFMCheatsheet: [[{}, true, { sync: true }]],
+				enableUndoClearPostForm: [[{}, true, { sync: true }]],
+				collapseNotesRepliedTo: [[{}, true, { sync: true }]],
+				collapseEverything: [[{}, true, { sync: true }]],
+				emojiAutoSpacing: [[{}, false, { sync: true }]],
+				renderEmojiInPostForm: [[{}, false, { sync: true }]],
+				autoSpacing: [[{}, false, { sync: true }]],
+				defaultLike: [[{}, '👍', { sync: true }]],
+			},
+		});
+		expect(applied.preferences.showDetailTimeWhenHover[0][1]).toBe(true);
+		expect(applied.preferences.noteClickToOpen[0][1]).toBe(true);
+		expect(applied.preferences.enableFallbackReactButton[0][1]).toBe(true);
+		expect(applied.preferences.enableMFMCheatsheet[0][1]).toBe(false);
+		expect(applied.preferences.enableUndoClearPostForm[0][1]).toBe(false);
+		expect(applied.preferences.collapseNotesRepliedTo[0][1]).toBe(false);
+		expect(applied.preferences.collapseEverything[0][1]).toBe(false);
+		expect(applied.preferences.emojiAutoSpacing[0][1]).toBe(true);
+		expect(applied.preferences.renderEmojiInPostForm[0][1]).toBe(true);
+		expect(applied.preferences.autoSpacing[0][1]).toBe(true);
+		expect(applied.preferences.defaultLike[0][1]).toBe('❤️');
+		expect(applied.preferences.defaultLike[0][2].sync).toBeUndefined();
 	});
 });

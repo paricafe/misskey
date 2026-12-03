@@ -9,6 +9,7 @@ import type * as Misskey from 'misskey-js';
 type Visibility = (typeof Misskey.noteVisibilities)[number];
 
 const myRenotedMap = reactive<Record<string, boolean>>({});
+const myRenoteIdMap = reactive<Record<string, string | undefined>>({});
 
 export function getPakkiMyRenoted(noteId: string): boolean | undefined {
 	return myRenotedMap[noteId];
@@ -18,9 +19,24 @@ export function setPakkiMyRenoted(noteId: string, value: boolean): void {
 	myRenotedMap[noteId] = value;
 }
 
+export function getPakkiMyRenoteId(noteId: string): string | undefined {
+	return myRenoteIdMap[noteId];
+}
+
+export function setPakkiMyRenoteId(noteId: string, renoteId: string | null | undefined): void {
+	if (renoteId == null) {
+		delete myRenoteIdMap[noteId];
+	} else {
+		myRenoteIdMap[noteId] = renoteId;
+	}
+}
+
 export function resetPakkiRenoteTracker(): void {
 	for (const key of Object.keys(myRenotedMap)) {
 		delete myRenotedMap[key];
+	}
+	for (const key of Object.keys(myRenoteIdMap)) {
+		delete myRenoteIdMap[key];
 	}
 }
 

@@ -200,6 +200,9 @@ export const PREF_DEF = definePreferences({
 			'ui',
 		],
 	},
+	pakkiNavPrimaryIds: {
+		default: null as string[] | null,
+	},
 	statusbars: {
 		default: [] as StatusbarStore[],
 	},

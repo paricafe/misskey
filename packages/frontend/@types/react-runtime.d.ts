@@ -67,6 +67,7 @@ declare module 'react' {
 		metaKey: boolean;
 		pageX: number;
 		pageY: number;
+		relatedTarget: EventTarget | null;
 		shiftKey: boolean;
 	}
 
@@ -131,6 +132,7 @@ declare module 'react' {
 		tabIndex?: number;
 		hidden?: boolean;
 		inert?: boolean;
+		draggable?: boolean | 'true' | 'false';
 		dir?: 'ltr' | 'rtl' | 'auto';
 		onClick?: (ev: MouseEvent<T>) => void;
 		onDoubleClick?: (ev: MouseEvent<T>) => void;
@@ -148,6 +150,8 @@ declare module 'react' {
 		onSubmit?: (ev: FormEvent<T>) => void;
 		onScroll?: (ev: SyntheticEvent<T>) => void;
 		onPaste?: (ev: ClipboardEvent<T>) => void;
+		onDragStart?: (ev: DragEvent<T>) => void;
+		onDragEnd?: (ev: DragEvent<T>) => void;
 		onDragEnter?: (ev: DragEvent<T>) => void;
 		onDragOver?: (ev: DragEvent<T>) => void;
 		onDragLeave?: (ev: DragEvent<T>) => void;

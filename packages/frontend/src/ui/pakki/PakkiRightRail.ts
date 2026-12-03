@@ -16,6 +16,7 @@ type PakkiRightRailProps = {
 	snapshot: PakkiSnapshot;
 	actions: PakkiBridgeActions;
 	hidden: boolean;
+	inert?: boolean;
 	searchInputRef: (node: HTMLInputElement | null) => void;
 	onSetOverlay: (next: PakkiOverlayState) => void;
 };
@@ -24,6 +25,7 @@ export const PakkiRightRail = memo<PakkiRightRailProps>(({
 	snapshot,
 	actions,
 	hidden,
+	inert,
 	searchInputRef,
 	onSetOverlay,
 }) => {
@@ -74,7 +76,7 @@ export const PakkiRightRail = memo<PakkiRightRailProps>(({
 	return h('aside', {
 		className: cx(shellStyles.rightRail, hidden && shellStyles.rightRailHidden),
 		'aria-hidden': hidden || undefined,
-		inert: hidden ? true : undefined,
+		inert: (hidden || inert) ? true : undefined,
 	},
 	h('div', { className: styles.rightRailStack },
 		h('form', {

@@ -12,7 +12,7 @@ import { isLink } from '@@/js/is-link.js';
 import { customEmojisMap } from '@/custom-emojis.js';
 import { shouldCollapsed } from '@@/js/collapsed.js';
 import { host, ui } from '@@/js/config.js';
-import { setPakkiMyRenoted, smallerRenoteVisibility } from '@/composables/use-pakki-renote.js';
+import { getPakkiMyRenoteId, setPakkiMyRenoteId, setPakkiMyRenoted, smallerRenoteVisibility } from '@/composables/use-pakki-renote.js';
 import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import { pleaseLogin } from '@/utility/please-login.js';
 import type { OpenOnRemoteOptions } from '@/utility/please-login.js';
@@ -396,6 +396,38 @@ export function useNote(
 		});
 	}
 
+	function withRenoteCountFallback(noteId: string, delta: 1 | -1) {
+		if (!store.s.realtimeMode) {
+			return {
+				confirm: () => {
+					noteEvents.emit(`renoteCountChanged:${noteId}`, { delta });
+				},
+				cancel: () => {},
+			};
+		}
+		let receivedFromStream = false;
+		const handler = () => {
+			receivedFromStream = true;
+		};
+		noteEvents.once(`renoteCountChanged:${noteId}`, handler);
+		let timer: number | undefined;
+		return {
+			confirm: () => {
+				if (receivedFromStream) return;
+				timer = window.setTimeout(() => {
+					noteEvents.off(`renoteCountChanged:${noteId}`, handler);
+					if (!receivedFromStream) {
+						noteEvents.emit(`renoteCountChanged:${noteId}`, { delta });
+					}
+				}, 350);
+			},
+			cancel: () => {
+				noteEvents.off(`renoteCountChanged:${noteId}`, handler);
+				if (timer !== undefined) window.clearTimeout(timer);
+			},
+		};
+	}
+
 	async function createDirectRenote(): Promise<boolean> {
 		if (props.mock) return false;
 		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
@@ -412,19 +444,21 @@ export function useNote(
 			visibility = smallerRenoteVisibility(visibility, 'home');
 		}
 
+		const countFallback = withRenoteCountFallback(appearNote.id, 1);
+
 		try {
 			const res = await misskeyApi('notes/create', {
 				localOnly,
 				visibility,
 				renoteId: appearNote.id,
 			});
-			if (!store.s.realtimeMode) {
-				noteEvents.emit(`renoteCountChanged:${appearNote.id}`, { delta: 1 });
-			}
+			setPakkiMyRenoteId(appearNote.id, res.createdNote.id);
+			countFallback.confirm();
 			os.toast(i18n.ts.renoted);
 			globalEvents.emit('notePosted', res.createdNote);
 			return true;
 		} catch (err) {
+			countFallback.cancel();
 			os.alert({
 				type: 'error',
 				text: err instanceof Error ? err.message : i18n.ts.somethingHappened,
@@ -439,12 +473,23 @@ export function useNote(
 		if (!isLoggedIn) return false;
 		subscribeManuallyToNoteCapture();
 
+		const countFallback = withRenoteCountFallback(appearNote.id, -1);
+
 		try {
 			await misskeyApi('notes/unrenote', {
 				noteId: appearNote.id,
 			});
-			if (!store.s.realtimeMode) {
-				noteEvents.emit(`renoteCountChanged:${appearNote.id}`, { delta: -1 });
+			countFallback.confirm();
+			if ($i) {
+				globalEvents.emit('noteUnrenoted', {
+					noteId: appearNote.id,
+					userId: $i.id,
+				});
+			}
+			const trackedRenoteId = getPakkiMyRenoteId(appearNote.id);
+			if (trackedRenoteId) {
+				setPakkiMyRenoteId(appearNote.id, null);
+				globalEvents.emit('noteDeleted', trackedRenoteId);
 			}
 			if (isRenote && isMyRenote) {
 				globalEvents.emit('noteDeleted', rawNote.id);
@@ -452,6 +497,7 @@ export function useNote(
 			os.toast(i18n.ts.unrenote);
 			return true;
 		} catch (err) {
+			countFallback.cancel();
 			os.alert({
 				type: 'error',
 				text: err instanceof Error ? err.message : i18n.ts.somethingHappened,
@@ -678,6 +724,13 @@ export function useNote(
 				misskeyApi('notes/delete', { noteId: rawNote.id }).then(() => {
 					if (isRenote && isMyRenote) {
 						setPakkiMyRenoted(appearNote.id, false);
+						setPakkiMyRenoteId(appearNote.id, null);
+						if ($i) {
+							globalEvents.emit('noteUnrenoted', {
+								noteId: appearNote.id,
+								userId: $i.id,
+							});
+						}
 					}
 					globalEvents.emit('noteDeleted', rawNote.id);
 				});

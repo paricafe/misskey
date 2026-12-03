@@ -51,6 +51,17 @@ export function createPakkiLockPolicy(): PreferencesLockPolicy {
 		serverDisconnectedBehavior: () => 'ignore',
 		'sound.notUseSound': () => true,
 		'sound.masterVolume': () => 0,
+		showDetailTimeWhenHover: () => true,
+		noteClickToOpen: () => true,
+		enableFallbackReactButton: () => true,
+		enableMFMCheatsheet: () => false,
+		enableUndoClearPostForm: () => false,
+		collapseNotesRepliedTo: () => false,
+		collapseEverything: () => false,
+		emojiAutoSpacing: () => true,
+		renderEmojiInPostForm: () => true,
+		autoSpacing: () => true,
+		defaultLike: () => '❤️',
 	};
 }
 
@@ -118,6 +129,17 @@ const REMOVED_SETTINGS_PATHS = new Set([
 	'/settings/sounds',
 	'/settings/statusbar',
 	'/settings/deck',
+	'/settings/plugin',
+]);
+
+const REMOVED_EMOJI_PALETTE_SIGNATURES = new Set([
+	'emoji,picker,default',
+]);
+
+const REMOVED_THEME_SIGNATURES = new Set([
+	'light,theme',
+	'dark,theme',
+	'sync,themes,devices',
 ]);
 
 const REMOVED_PREF_KEYWORD_SIGNATURES = new Set([
@@ -172,6 +194,16 @@ export function filterSettingsSearchIndexForPakki(items: readonly SearchIndexIte
 		if (effectivePath === '/settings/preferences' && item.parentId != null) {
 			const signature = item.keywords.join(',');
 			if (REMOVED_PREF_KEYWORD_SIGNATURES.has(signature)) {
+				return false;
+			}
+		}
+		if (effectivePath === '/settings/emoji-palette' && item.parentId != null) {
+			if (REMOVED_EMOJI_PALETTE_SIGNATURES.has(item.keywords.join(','))) {
+				return false;
+			}
+		}
+		if (effectivePath === '/settings/theme' && item.parentId != null) {
+			if (REMOVED_THEME_SIGNATURES.has(item.keywords.join(','))) {
 				return false;
 			}
 		}

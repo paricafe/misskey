@@ -68,6 +68,10 @@ useGlobalEvent('noteDeleted', (noteId) => {
 	props.paginator.removeItem(noteId);
 });
 
+useGlobalEvent('noteUnrenoted', ({ noteId, userId }) => {
+	props.paginator.removeItemsBy((item) => item.userId === userId && item.renoteId === noteId && Misskey.note.isPureRenote(item));
+});
+
 function reload() {
 	return props.paginator.reload();
 }

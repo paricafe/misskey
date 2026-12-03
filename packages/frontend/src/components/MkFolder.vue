@@ -13,7 +13,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<div :class="$style.headerTextMain">
 						<MkCondensedLine :minScale="2 / 3"><slot name="label"></slot></MkCondensedLine>
 					</div>
-					<div :class="$style.headerTextSub">
+					<div :class="$style.headerTextSub" data-pakki-caption="true">
 						<slot name="caption"></slot>
 					</div>
 				</div>

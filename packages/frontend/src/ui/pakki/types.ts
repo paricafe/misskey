@@ -192,6 +192,9 @@ export type PakkiBridgeActions = {
 	openSignin: () => Promise<void>;
 	openSignup: () => Promise<void>;
 	loadTrends: () => Promise<PakkiTrendItem[]>;
+	reorderNavPrimary: (sourceId: string, targetId: string, position: 'before' | 'after') => void;
+	addNavPrimaryItem: (itemId: string, targetId?: string | null, position?: 'before' | 'after') => void;
+	removeNavPrimaryItem: (itemId: string) => void;
 };
 
 export type PakkiBridge = {

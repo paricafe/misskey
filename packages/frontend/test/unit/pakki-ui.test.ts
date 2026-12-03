@@ -17,7 +17,16 @@ import { i18n } from '@/i18n.js';
 import { h } from '@/ui/pakki/h.js';
 import { instance } from '@/instance.js';
 import { prefer } from '@/preferences.js';
-import { buildNavItems, buildTimelineTabs, groupSecondaryNavItems } from '@/ui/pakki/nav-model.js';
+import {
+	addItemToPrimaryNav,
+	buildNavItems,
+	buildTimelineTabs,
+	decodePakkiNavDragPayload,
+	encodePakkiNavDragPayload,
+	groupSecondaryNavItems,
+	removeItemFromPrimaryNav,
+	reorderPrimaryNav,
+} from '@/ui/pakki/nav-model.js';
 import { PakkiApp } from '@/ui/pakki/PakkiApp.js';
 import {
 	PAKKI_DEFAULT_REACTION,
@@ -169,6 +178,9 @@ function createMockBridge(initial: PakkiSnapshot): {
 		loadTrends: vi.fn().mockResolvedValue([
 			{ tag: 'misskey', chart: [1, 3, 2, 5], usersCount: 12 },
 		]),
+		reorderNavPrimary: vi.fn(),
+		addNavPrimaryItem: vi.fn(),
+		removeNavPrimaryItem: vi.fn(),
 	};
 
 	const bridge: PakkiBridge = {
@@ -263,7 +275,8 @@ describe('layout-rules', () => {
 		expect(shouldUseWideLayout('/', false, false)).toBe(false);
 		expect(shouldUseWideLayout('/settings/profile', false, false)).toBe(true);
 		expect(shouldUseWideLayout('/admin/users', false, false)).toBe(true);
-		expect(shouldUseWideLayout('/chat/room/1', false, false)).toBe(true);
+		expect(shouldUseWideLayout('/chat', false, false)).toBe(false);
+		expect(shouldUseWideLayout('/chat/room/1', false, false)).toBe(false);
 		expect(shouldUseWideLayout('/@alice', true, false)).toBe(true);
 		expect(shouldUseWideLayout('/@alice', false, true)).toBe(true);
 
@@ -1066,5 +1079,174 @@ describe('usePakkiReactButton', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+});
+
+function createMemoryDataTransfer(): DataTransfer {
+	const store = new Map<string, string>();
+	return {
+		dropEffect: 'none',
+		effectAllowed: 'all',
+		files: [] as unknown as FileList,
+		items: [] as unknown as DataTransferItemList,
+		get types() {
+			return Array.from(store.keys());
+		},
+		clearData(format?: string) {
+			if (format) store.delete(format);
+			else store.clear();
+		},
+		getData(format: string) {
+			return store.get(format) ?? '';
+		},
+		setData(format: string, data: string) {
+			store.set(format, data);
+		},
+		setDragImage() {},
+	} as unknown as DataTransfer;
+}
+
+function dispatchDragEvent(target: Element, type: string, dataTransfer: DataTransfer, init: Partial<MouseEventInit> = {}): void {
+	const ev = new Event(type, { bubbles: true, cancelable: true }) as Event & {
+		dataTransfer: DataTransfer;
+		clientX: number;
+		clientY: number;
+	};
+	ev.dataTransfer = dataTransfer;
+	ev.clientX = init.clientX ?? 0;
+	ev.clientY = init.clientY ?? 0;
+	target.dispatchEvent(ev);
+}
+
+describe('pakki nav customization', () => {
+	test('reorders, pins, unpins while keeping timeline protected in buildNavItems', () => {
+		expect(reorderPrimaryNav(['timeline', 'explore', 'notifications', 'chat', 'profile'], 'chat', 'explore', 'before')).toEqual([
+			'timeline', 'chat', 'explore', 'notifications', 'profile',
+		]);
+		expect(reorderPrimaryNav(['timeline', 'explore', 'notifications'], 'timeline', 'notifications', 'after')).toEqual([
+			'explore', 'notifications', 'timeline',
+		]);
+
+		expect(addItemToPrimaryNav(['timeline', 'explore', 'notifications'], 'lists', 'explore', 'after')).toEqual([
+			'timeline', 'explore', 'lists', 'notifications',
+		]);
+		expect(addItemToPrimaryNav(['timeline', 'explore'], 'lists')).toEqual(['timeline', 'explore', 'lists']);
+
+		expect(removeItemFromPrimaryNav(['timeline', 'explore', 'notifications'], 'timeline')).toEqual([
+			'timeline', 'explore', 'notifications',
+		]);
+		expect(removeItemFromPrimaryNav(['timeline', 'explore', 'notifications'], 'explore')).toEqual([
+			'timeline', 'notifications',
+		]);
+
+		const oldChatAvailable = instance.federation;
+		instance.federation = 'all';
+		try {
+			const built = buildNavItems(
+				{
+					username: 'alice',
+					isAdmin: false,
+					isModerator: false,
+					hasUnreadNotification: false,
+					unreadNotificationsCount: 0,
+					hasUnreadChatMessages: false,
+					hasPendingReceivedFollowRequest: false,
+					hasUnreadAnnouncement: false,
+					policies: { chatAvailability: 'available' },
+				} as never,
+				['lists', 'explore'],
+			);
+			expect(built.primary.map((item) => item.id)).toEqual(['timeline', 'lists', 'explore']);
+			expect(built.secondary.some((item) => item.id === 'lists')).toBe(false);
+			expect(built.secondary.some((item) => item.id === 'chat')).toBe(true);
+		} finally {
+			instance.federation = oldChatAvailable;
+		}
+	});
+
+	test('encodes and decodes drag payloads safely', () => {
+		const dt = createMemoryDataTransfer();
+		encodePakkiNavDragPayload(dt, { source: 'secondary', id: 'lists' });
+		expect(decodePakkiNavDragPayload(dt)).toEqual({ source: 'secondary', id: 'lists' });
+		dt.clearData();
+		dt.setData('text/plain', 'not-json');
+		expect(decodePakkiNavDragPayload(dt)).toBeNull();
+	});
+
+	test('enables left rail editing, pin/unpin buttons, and drag-and-drop when drawer is open', async () => {
+		const { container, actions } = await mountPakkiApp(makeSnapshot());
+		const trigger = container.querySelector<HTMLButtonElement>('[data-pakki-drawer-trigger="true"]');
+		expect(trigger).not.toBeNull();
+
+		await act(async () => {
+			trigger?.click();
+		});
+
+		const navList = container.querySelector('[data-pakki-nav-list="true"]');
+		expect(navList?.getAttribute('data-pakki-nav-editing')).toBe('true');
+		expect(container.querySelector('[data-pakki-nav-remove="timeline"]')).toBeNull();
+
+		const addListsBtn = container.querySelector<HTMLButtonElement>('[data-pakki-nav-add="lists"]');
+		expect(addListsBtn).not.toBeNull();
+		await act(async () => {
+			addListsBtn?.click();
+		});
+		expect(actions.addNavPrimaryItem).toHaveBeenCalledWith('lists');
+		expect(container.querySelector('[data-pakki-drawer="true"]')?.getAttribute('data-pakki-drawer-open')).toBe('true');
+
+		const removeExploreBtn = container.querySelector<HTMLButtonElement>('[data-pakki-nav-remove="explore"]');
+		expect(removeExploreBtn).not.toBeNull();
+		await act(async () => {
+			removeExploreBtn?.click();
+		});
+		expect(actions.removeNavPrimaryItem).toHaveBeenCalledWith('explore');
+
+		const exploreRow = container.querySelector('[data-pakki-nav-id="explore"]')!;
+		const settingsRow = container.querySelector('[data-pakki-nav-id="settings"]')!;
+		const listsRow = container.querySelector('[data-pakki-drawer-nav-id="lists"]')!;
+		const drawerEl = container.querySelector('[data-pakki-drawer="true"]')!;
+
+		vi.spyOn(exploreRow, 'getBoundingClientRect').mockReturnValue({
+			top: 100,
+			bottom: 140,
+			height: 40,
+			left: 0,
+			right: 200,
+			width: 200,
+			x: 0,
+			y: 100,
+			toJSON: () => ({}),
+		} as DOMRect);
+
+		const reorderDt = createMemoryDataTransfer();
+		await act(async () => {
+			dispatchDragEvent(settingsRow, 'dragstart', reorderDt);
+			dispatchDragEvent(exploreRow, 'dragover', reorderDt, { clientY: 110 });
+			dispatchDragEvent(exploreRow, 'drop', reorderDt, { clientY: 110 });
+		});
+		expect(actions.reorderNavPrimary).toHaveBeenCalledWith('settings', 'explore', 'before');
+
+		await act(async () => {
+			dispatchDragEvent(settingsRow, 'dragstart', reorderDt);
+			dispatchDragEvent(exploreRow, 'dragover', reorderDt, { clientY: 130 });
+			dispatchDragEvent(exploreRow, 'drop', reorderDt, { clientY: 130 });
+		});
+		expect(actions.reorderNavPrimary).toHaveBeenCalledWith('settings', 'explore', 'after');
+
+		const pinDt = createMemoryDataTransfer();
+		await act(async () => {
+			dispatchDragEvent(listsRow, 'dragstart', pinDt);
+			dispatchDragEvent(navList!, 'dragover', pinDt);
+			dispatchDragEvent(navList!, 'drop', pinDt);
+		});
+		expect(actions.addNavPrimaryItem).toHaveBeenCalledWith('lists', null, 'after');
+
+		const removeDt = createMemoryDataTransfer();
+		await act(async () => {
+			dispatchDragEvent(exploreRow, 'dragstart', removeDt);
+			dispatchDragEvent(drawerEl, 'dragover', removeDt);
+			dispatchDragEvent(drawerEl, 'drop', removeDt);
+		});
+		expect(actions.removeNavPrimaryItem).toHaveBeenCalledWith('explore');
 	});
 });
