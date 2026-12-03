@@ -26,13 +26,4 @@ defineProps<{
 	overflow: clip;
 	contain: content;
 }
-
-:global(body[data-ui='pakki']) {
-	.root {
-		border: 1px solid var(--pakki-border-strong);
-		border-radius: 14px;
-		background: var(--MI_THEME-popup);
-		box-shadow: 0 10px 28px var(--MI_THEME-shadow);
-	}
-}
 </style>

@@ -230,8 +230,11 @@ export function ChatRoomView(props: {
 				await client.request('chat/messages/react', { messageId: msg.id, reaction });
 			}
 			void loadConversation();
-		} catch {
-			// Ignore duplicate reaction error cleanly
+		} catch (err) {
+			const code = (err && typeof err === 'object' && 'code' in err) ? String((err as { code: unknown }).code) : '';
+			if (code !== 'ALREADY_REACTED') {
+				overlay.toast(err instanceof Error ? err.message : 'Reaction failed', 'error');
+			}
 		}
 	};
 
@@ -300,13 +303,15 @@ export function ChatRoomView(props: {
 								{msg.reactions.map((r, idx) => (
 									<span key={`${msg.id}-r-${idx}`}>{renderMsgReaction(r.reaction, msg.reactionEmojis)}</span>
 								))}
-								<button
-									type="button"
-									className={styles.msgReactionBtn}
-									onClick={() => overlay.openReactionPicker((emoji) => void handleReact(msg, emoji))}
-								>
-									+
-								</button>
+								{!(isMine && msg.transport === 'chat') ? (
+									<button
+										type="button"
+										className={styles.msgReactionBtn}
+										onClick={() => overlay.openReactionPicker((emoji) => void handleReact(msg, emoji))}
+									>
+										+
+									</button>
+								) : null}
 								{isMine ? (
 									<button
 										type="button"

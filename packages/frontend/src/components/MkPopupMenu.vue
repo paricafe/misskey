@@ -98,9 +98,4 @@ function close() {
 	border-bottom-right-radius: 0;
 	border-bottom-left-radius: 0;
 }
-
-:global(body[data-ui='pakki']) .drawer {
-	border-radius: var(--pakki-radius-sheet) var(--pakki-radius-sheet) 0 0;
-	corner-shape: var(--pakki-corner);
-}
 </style>

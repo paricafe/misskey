@@ -144,16 +144,19 @@ export function ComposerForm(props: {
 	};
 
 	const toggleSensitive = async (file: entities.DriveFile) => {
-		const next = !file.isSensitive;
+		const prevSensitive = file.isSensitive;
+		const next = !prevSensitive;
 		setFiles((prev) => prev.map((f) => (f.id === file.id ? { ...f, isSensitive: next } : f)));
 		try {
 			await updateDriveFileMeta(session.getClient(), file.id, { isSensitive: next });
-		} catch {
-			// Optimistic toggle kept locally if metadata API denied
+		} catch (err) {
+			setFiles((prev) => prev.map((f) => (f.id === file.id ? { ...f, isSensitive: prevSensitive } : f)));
+			overlay.toast(err instanceof Error ? err.message : t('composerUploadFailed'), 'error');
 		}
 	};
 
 	const editAltText = async (file: entities.DriveFile) => {
+		const prevComment = file.comment;
 		const next = await overlay.prompt({
 			title: t('fileAltPrompt'),
 			initialValue: file.comment ?? '',
@@ -163,8 +166,9 @@ export function ComposerForm(props: {
 		setFiles((prev) => prev.map((f) => (f.id === file.id ? { ...f, comment: trimmed } : f)));
 		try {
 			await updateDriveFileMeta(session.getClient(), file.id, { comment: trimmed });
-		} catch {
-			// Local comment reflects on note update if supported
+		} catch (err) {
+			setFiles((prev) => prev.map((f) => (f.id === file.id ? { ...f, comment: prevComment } : f)));
+			overlay.toast(err instanceof Error ? err.message : t('composerUploadFailed'), 'error');
 		}
 	};
 
@@ -183,6 +187,7 @@ export function ComposerForm(props: {
 					text: text || null,
 					cw: cw != null ? cw : null,
 					fileIds: files.map((f) => f.id),
+					fileComments: files.map((f) => ({ fileId: f.id, comment: f.comment ?? null })),
 				});
 				overlay.toast(t('composerUpdated'), 'success');
 				props.options?.onSubmitted?.(res.updatedNote);

@@ -496,41 +496,4 @@ function getActualReactedUsersCount(notification: Misskey.entities.Notification)
 		font-size: 0.85em;
 	}
 }
-
-:global(body[data-ui='pakki']) {
-	.root {
-		padding: 14px 18px;
-		border-bottom: none;
-		--eventFollow: var(--pakki-cta-bg);
-		--eventRenote: var(--pakki-cta-bg);
-		--eventReply: var(--pakki-cta-bg);
-		--eventReactionHeart: var(--MI_THEME-love);
-		--eventReaction: var(--pakki-cta-bg);
-		--eventAchievement: var(--MI_THEME-warn);
-		--eventLogin: var(--pakki-cta-bg);
-		--eventOther: var(--pakki-fg-muted);
-	}
-
-	.icon_reactionGroup,
-	.icon_reactionGroupHeart,
-	.icon_renoteGroup,
-	.t_follow,
-	.t_followRequestAccepted,
-	.t_receiveFollowRequest,
-	.t_renote,
-	.t_quote,
-	.t_reply,
-	.t_login,
-	.t_achievementEarned,
-	.t_mention,
-	.t_pollEnded,
-	.t_scheduledNotePosted,
-	.t_scheduledNotePostFailed,
-	.t_exportCompleted,
-	.t_roleAssigned,
-	.t_createToken,
-	.t_chatRoomInvitationReceived {
-		color: var(--pakki-cta-fg);
-	}
-}
 </style>

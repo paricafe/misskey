@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div v-if="!isPakkiUi" class="_gaps_m">
+<div class="_gaps_m">
 	<FormInfo warn>{{ i18n.ts._plugin.installWarn }}</FormInfo>
 
 	<MkCodeEditor v-model="code" lang="is">
@@ -19,8 +19,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { nextTick, ref, computed } from 'vue';
-import { ui } from '@@/js/config.js';
-import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import MkCodeEditor from '@/components/MkCodeEditor.vue';
 import MkButton from '@/components/MkButton.vue';
 import FormInfo from '@/components/MkInfo.vue';
@@ -31,10 +29,6 @@ import { installPlugin } from '@/plugin.js';
 import { useRouter } from '@/router.js';
 
 const router = useRouter();
-const isPakkiUi = isPakkiUiMode(ui);
-if (isPakkiUi) {
-	router.replace('/settings/preferences');
-}
 const code = ref<string | null>(null);
 
 async function install() {

@@ -5,7 +5,7 @@
 
 import { useRef, useState } from 'react';
 import { fetchThreadConversationCached } from '../../core/caches.js';
-import { usePakkiCopy, usePakkiPreferences, usePakkiSession } from '../../core/context.js';
+import { usePakkiCopy, usePakkiOverlay, usePakkiPreferences, usePakkiSession } from '../../core/context.js';
 import { appendStaticFlag } from '../../core/emojis.js';
 import { easeOutCubic, easeOutQuart, lerp, remapProgress, runPakkiTween, shouldAnimatePakki } from '../../core/motion.js';
 import { NoteCard } from '../note/NoteCard.js';
@@ -22,6 +22,7 @@ export function ThreadFold(props: {
 }) {
 	const { store: session } = usePakkiSession();
 	const { state: prefs } = usePakkiPreferences();
+	const { store: overlay } = usePakkiOverlay();
 	const { t, format } = usePakkiCopy();
 
 	const [expanded, setExpanded] = useState(false);
@@ -73,6 +74,7 @@ export function ThreadFold(props: {
 
 		if (props.hasCollapsedGapAbove && props.gapFetchNoteId && fetchedNotes.length === 0) {
 			setLoading(true);
+			let fetchFailed = false;
 			try {
 				const raw = await fetchThreadConversationCached(session.getClient(), props.gapFetchNoteId);
 				const filtered: entities.Note[] = [];
@@ -87,10 +89,14 @@ export function ThreadFold(props: {
 				}
 				const combined = [...props.inlineNotes, ...filtered.filter((n) => !props.inlineNotes.some((i) => i.id === n.id))];
 				setFetchedNotes(combined);
-			} catch {
-				// Keep inline notes only if conversation fetch fails
+			} catch (err) {
+				fetchFailed = true;
+				overlay.toast(err instanceof Error ? err.message : 'Failed to load thread', 'error');
 			} finally {
 				setLoading(false);
+			}
+			if (fetchFailed && props.inlineNotes.length === 0) {
+				return;
 			}
 		}
 

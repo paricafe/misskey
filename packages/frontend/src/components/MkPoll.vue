@@ -159,40 +159,4 @@ const vote = async (id: number) => {
 		cursor: initial;
 	}
 }
-
-:global(body[data-ui='pakki']) {
-	.choice {
-		margin: 6px 0;
-		padding: 9px 14px;
-		background: var(--pakki-surface-nested);
-		border: none;
-		border-radius: var(--pakki-radius-sm);
-		corner-shape: var(--pakki-corner);
-		transition: background-color 140ms var(--pakki-ease-out);
-
-		&:hover {
-			background: var(--pakki-surface-hover);
-		}
-	}
-
-	.bg {
-		background: var(--MI_THEME-accentedBg);
-		border-right: none;
-		border-radius: var(--pakki-radius-sm);
-		corner-shape: var(--pakki-corner);
-	}
-
-	.fg {
-		padding: 2px 4px;
-		background: transparent;
-		color: var(--MI_THEME-fg);
-		font-weight: 600;
-	}
-
-	.info {
-		color: var(--pakki-fg-muted);
-		font-size: 0.85em;
-		margin-top: 6px;
-	}
-}
 </style>

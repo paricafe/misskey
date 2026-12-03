@@ -63,16 +63,14 @@
 		? paramUi
 		: localStorage.getItem('ui');
 	const paramPakki = searchParams.get('pakki');
-	const storedPakkiRuntime = localStorage.getItem('pakkiRuntime');
 	const explicitLegacyUi = paramUi === 'default' || paramUi === 'deck' || paramUi === 'universal' || searchParams.has('zen');
 	const pakkiEntry = (typeof PAKKI_ENTRY !== 'undefined' && typeof PAKKI_ENTRY === 'string' && PAKKI_ENTRY.length > 0) ? PAKKI_ENTRY : null;
 	const pakkiPreloads = (typeof PAKKI_PRELOADS !== 'undefined' && Array.isArray(PAKKI_PRELOADS)) ? PAKKI_PRELOADS : [];
 	const pakkiCss = (typeof PAKKI_CSS !== 'undefined' && Array.isArray(PAKKI_CSS)) ? PAKKI_CSS : [];
 	const pakkiAvailable = pakkiEntry != null || !CLIENT_ENTRY;
-	const pakkiRequested = paramPakki === 'standalone'
-		|| (paramPakki !== 'legacy' && activeUi === 'pakki' && storedPakkiRuntime === 'standalone');
+	const pakkiRequested = activeUi === 'pakki' || paramPakki === 'standalone';
 	const isPakkiStandaloneBoot = !isSafeMode && !isSubBootPath && !explicitLegacyUi && pakkiAvailable && pakkiRequested;
-	const isPakkiBoot = !isSafeMode && !explicitLegacyUi && (activeUi === 'pakki' || isPakkiStandaloneBoot);
+	const isPakkiBoot = isPakkiStandaloneBoot;
 
 	let appEntryUrl;
 	if (isPakkiStandaloneBoot) {

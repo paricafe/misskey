@@ -13,9 +13,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 	@ok="submit()"
 	@closed="emit('closed')"
 >
-	<template #header>{{ copy.startConversation }}</template>
+	<template #header>{{ i18n.ts._chat.startConversation }}</template>
 	<div :class="$style.root">
-		<div :class="$style.hint">{{ copy.selectParticipantsHint }}</div>
+		<div :class="$style.hint">{{ i18n.ts._chat.selectParticipantsHint }}</div>
 
 		<div v-if="selectedUsers.length > 0" :class="$style.selectedList">
 			<button
@@ -34,7 +34,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<MkInput
 			v-if="showRoomNameInput"
 			v-model="roomName"
-			:placeholder="copy.groupNameOptional"
+			:placeholder="i18n.ts._chat.groupNameOptional"
 			style="margin-bottom: 10px;"
 		>
 			<template #label>{{ i18n.ts.name }}</template>
@@ -88,7 +88,6 @@ import { misskeyApi } from '@/utility/misskey-api.js';
 import { i18n } from '@/i18n.js';
 import { $i } from '@/i.js';
 import { instance } from '@/instance.js';
-import { getPakkiCopy } from '@/utility/pakki-copy.js';
 import * as os from '@/os.js';
 
 export type DirectMessageStartResult =
@@ -101,12 +100,6 @@ const emit = defineEmits<{
 	(ev: 'cancel'): void;
 	(ev: 'closed'): void;
 }>();
-
-const copy = {
-	startConversation: getPakkiCopy('startConversation'),
-	selectParticipantsHint: getPakkiCopy('selectParticipantsHint'),
-	groupNameOptional: getPakkiCopy('groupNameOptional'),
-};
 
 const dialogEl = useTemplateRef('dialogEl');
 const query = ref('');
@@ -256,7 +249,8 @@ function cancel() {
 
 .hint {
 	font-size: 0.85em;
-	color: var(--MI_THEME-fgTransparentWeak);
+	color: var(--MI_THEME-fg);
+	opacity: 0.72;
 	margin-bottom: 10px;
 }
 
@@ -310,11 +304,11 @@ function cancel() {
 	gap: 10px;
 	width: 100%;
 	padding: 8px 10px;
-	border-radius: 10px;
+	border-radius: calc(var(--MI-radius) - 2px);
 	text-align: left;
 
 	&:hover {
-		background: var(--MI_THEME-X5);
+		background: var(--MI_THEME-panelHighlight);
 	}
 
 	&.userSelected {

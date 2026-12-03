@@ -369,11 +369,13 @@ export function useNoteActions(
 								void session.getClient().request('clips/add-note', {
 									clipId: clip.id,
 									noteId: target.id,
-								}).then(() => overlay.toast(clip.name, 'success'));
+								})
+									.then(() => overlay.toast(clip.name, 'success'))
+									.catch((err) => overlay.toast(err instanceof Error ? err.message : 'Action failed', 'error'));
 							},
 						})));
-					} catch {
-						// Ignore error cleanly
+					} catch (err) {
+						overlay.toast(err instanceof Error ? err.message : 'Action failed', 'error');
 					}
 				},
 			});

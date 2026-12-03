@@ -179,20 +179,14 @@ export function createPakkiPreferencesStore(): PakkiPreferencesStore {
 	};
 }
 
-export function switchPakkiRuntimeMode(target: 'legacy-pakki' | 'universal'): void {
+export function switchPakkiRuntimeMode(target: 'universal' = 'universal'): void {
 	if (typeof window === 'undefined') return;
+	if (target !== 'universal') return;
 	const url = new URL(window.location.href);
 	url.searchParams.delete('pakki');
 	url.searchParams.delete('ui');
-
-	if (target === 'legacy-pakki') {
-		writeString('ui', 'pakki');
-		writeString('pakkiRuntime', 'legacy');
-		url.searchParams.set('pakki', 'legacy');
-	} else {
-		writeString('ui', 'default');
-		removeKey('pakkiBootTheme');
-		removeKey('pakkiRuntime');
-	}
+	writeString('ui', 'default');
+	removeKey('pakkiBootTheme');
+	removeKey('pakkiRuntime');
 	window.location.assign(`${url.pathname}${url.search}${url.hash}`);
 }

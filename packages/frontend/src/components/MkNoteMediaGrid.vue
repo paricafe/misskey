@@ -122,13 +122,4 @@ async function reveal(file: Misskey.entities.DriveFile) {
 	backdrop-filter: blur(5px);
 	cursor: pointer;
 }
-
-:global(body[data-ui='pakki']) {
-	.filePreview,
-	.file,
-	.sensitive {
-		border-radius: var(--pakki-radius-md);
-		corner-shape: var(--pakki-corner);
-	}
-}
 </style>

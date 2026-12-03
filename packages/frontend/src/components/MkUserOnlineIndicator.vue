@@ -51,20 +51,4 @@ const text = computed(() => {
 		background: #ea5353;
 	}
 }
-
-:global(body[data-ui='pakki']) {
-	.root {
-		&.status_online {
-			background: var(--MI_THEME-success);
-		}
-
-		&.status_active {
-			background: var(--MI_THEME-warn);
-		}
-
-		&.status_offline {
-			background: var(--pakki-fg-muted);
-		}
-	}
-}
 </style>

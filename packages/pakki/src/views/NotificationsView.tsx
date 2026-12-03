@@ -8,7 +8,7 @@ import { CustomEmoji } from '../components/mfm/CustomEmoji.js';
 import { MfmRenderer } from '../components/mfm/MfmRenderer.js';
 import { UnicodeEmoji } from '../components/mfm/UnicodeEmoji.js';
 import { formatRelativeTime } from '../components/note/note-format.js';
-import { usePakkiCopy, usePakkiRouter, usePakkiSession } from '../core/context.js';
+import { usePakkiCopy, usePakkiOverlay, usePakkiRouter, usePakkiSession } from '../core/context.js';
 import styles from './views.module.scss';
 import type { entities } from 'misskey-js';
 
@@ -17,6 +17,7 @@ type NotifFilter = 'all' | 'mention' | 'reply' | 'reaction' | 'follow';
 export function NotificationsView() {
 	const { store: session, state: sessionState } = usePakkiSession();
 	const { store: router } = usePakkiRouter();
+	const { store: overlay } = usePakkiOverlay();
 	const { t } = usePakkiCopy();
 
 	const [filter, setFilter] = useState<NotifFilter>('all');
@@ -33,12 +34,12 @@ export function NotificationsView() {
 		try {
 			const res = await session.getClient().request('i/notifications', { limit: 40 });
 			setItems(res);
-		} catch {
-			// Ignore transient load error cleanly
+		} catch (err) {
+			overlay.toast(err instanceof Error ? err.message : 'Failed to load notifications', 'error');
 		} finally {
 			setLoading(false);
 		}
-	}, [session, sessionState.account]);
+	}, [overlay, session, sessionState.account]);
 
 	useEffect(() => {
 		void reload();

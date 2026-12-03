@@ -5936,6 +5936,30 @@ export interface Locale extends ILocale {
          */
         "messages": string;
         /**
+         * 会話を作成
+         */
+        "startConversation": string;
+        /**
+         * 1人以上のユーザーを選択（リモート連携対応）
+         */
+        "selectParticipantsHint": string;
+        /**
+         * グループ名（ローカル複数人の場合）
+         */
+        "groupNameOptional": string;
+        /**
+         * 外部サーバーのユーザーをローカルグループに招待することはできないため、現在のメンバーとこのユーザーで新しいクロスサーバー複数人メッセージを作成しますか？（過去のローカル履歴は引き継がれません）
+         */
+        "createGroupConfirmRemote": string;
+        /**
+         * 参加メンバー
+         */
+        "groupMembers": string;
+        /**
+         * 保留中の招待
+         */
+        "pendingInvitations": string;
+        /**
          * まだメッセージはありません
          */
         "noMessagesYet": string;
@@ -14124,31 +14148,5 @@ export interface Locale extends ILocale {
          * MFM
          */
         "mfm": string;
-    };
-    "_pakki": {
-        /**
-         * ページ・操作を検索...
-         */
-        "commandPalettePlaceholder": string;
-        /**
-         * 詳細エディターで開く
-         */
-        "openFullComposer": string;
-        /**
-         * クイック移動
-         */
-        "quickJump": string;
-        /**
-         * 一致する項目がありません
-         */
-        "noResults": string;
-        /**
-         * 配色を切り替え
-         */
-        "toggleTheme": string;
-        /**
-         * ワイド表示
-         */
-        "wideView": string;
     };
 }

@@ -105,8 +105,8 @@ export function ChatHomeView() {
 			try {
 				const fetched = await client.request('users/show', { userIds: Array.from(unknownPeerIds) });
 				for (const u of fetched) peerUsersById.set(u.id, u);
-			} catch {
-				// Best-effort profile lookup for federated DM participants
+			} catch (err) {
+				overlay.toast(err instanceof Error ? err.message : 'Failed to resolve participant', 'error');
 			}
 		}
 

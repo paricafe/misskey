@@ -246,29 +246,4 @@ onBeforeUnmount(() => {
 .text {
 	margin-right: 6px;
 }
-
-:global(body[data-ui='pakki']) {
-	.root {
-		border: none;
-		border-radius: var(--pakki-radius-md);
-		corner-shape: var(--pakki-corner);
-		background: var(--pakki-surface-control);
-		color: var(--MI_THEME-fg);
-		transition: background-color 140ms var(--pakki-ease-out);
-
-		&:not(:disabled):hover {
-			background: var(--pakki-surface-control-hover);
-		}
-
-		&.active {
-			color: var(--pakki-cta-fg);
-			background: var(--pakki-cta-bg);
-
-			&:not(:disabled):hover,
-			&:not(:disabled):active {
-				background: var(--pakki-cta-hover);
-			}
-		}
-	}
-}
 </style>

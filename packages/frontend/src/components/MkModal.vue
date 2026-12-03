@@ -505,41 +505,4 @@ defineExpose({
 		backdrop-filter: none;
 	}
 }
-
-:global(body[data-ui='pakki']) {
-	.bg:not(.bgTransparent) {
-		background: var(--MI_THEME-modalBg);
-		-webkit-backdrop-filter: blur(4px);
-		backdrop-filter: blur(4px);
-	}
-
-	.transition_modal_enterActive,
-	.transition_modal_leaveActive {
-		> .bg {
-			transition: opacity 180ms var(--pakki-ease-out, ease) !important;
-		}
-
-		> .content {
-			transition: opacity 180ms var(--pakki-ease-out, ease), transform 200ms var(--pakki-ease-spring, cubic-bezier(0.2, 0.9, 0.25, 1)) !important;
-		}
-	}
-
-	.transition_modalDrawer_enterActive,
-	.transition_modalDrawer_leaveActive {
-		> .bg {
-			transition: opacity 180ms var(--pakki-ease-out, ease) !important;
-		}
-
-		> .content {
-			transition: transform 200ms var(--pakki-ease-spring, cubic-bezier(0.2, 0.9, 0.25, 1)) !important;
-		}
-	}
-
-	@media (max-width: 719.98px) {
-		.bg:not(.bgTransparent) {
-			-webkit-backdrop-filter: none;
-			backdrop-filter: none;
-		}
-	}
-}
 </style>
