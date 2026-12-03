@@ -7,13 +7,14 @@ import type { UiMode } from '@/ui/ui-modes.js';
 import type { PostFormProps } from '@/types/post-form.js';
 import type { BasicTimelineType } from '@/timelines.js';
 
-export type PakkiTimelineSrc = BasicTimelineType | `list:${string}`;
+export type PakkiTimelineSrc = BasicTimelineType | `list:${string}` | `antenna:${string}`;
 
 export type PakkiViewportMode = 'desktop' | 'compact' | 'mobile';
 
 export type PakkiOverlayState =
 	| { kind: 'none' }
 	| { kind: 'timelineFilter' }
+	| { kind: 'timelineCustomize' }
 	| { kind: 'drawer' }
 	| { kind: 'commandPalette' };
 
@@ -90,6 +91,8 @@ export type PakkiSnapshot = {
 	maxNoteTextLength: number;
 	timelineSrc: PakkiTimelineSrc;
 	timelineTabs: PakkiTimelineTab[];
+	pinnedListIds: string[];
+	pinnedAntennaIds: string[];
 	timelineFilter: PakkiTimelineFilter;
 	canFilterReplies: boolean;
 	defaultVisibility: PakkiNoteVisibility;
@@ -153,6 +156,16 @@ export type PakkiTrendItem = {
 	usersCount: number;
 };
 
+export type PakkiTimelineSourceItem = {
+	id: string;
+	name: string;
+};
+
+export type PakkiTimelineSources = {
+	lists: PakkiTimelineSourceItem[];
+	antennas: PakkiTimelineSourceItem[];
+};
+
 export type PakkiBridgeActions = {
 	navigate: (path: string) => void;
 	goBack: () => void;
@@ -170,6 +183,9 @@ export type PakkiBridgeActions = {
 	toggleTimelineFilter: (key: keyof PakkiTimelineFilter) => void;
 	setTimelineSrc: (src: PakkiTimelineSrc) => void;
 	reloadTimeline: () => void;
+	loadTimelineSources: () => Promise<PakkiTimelineSources>;
+	togglePinnedList: (listId: string) => Promise<void>;
+	togglePinnedAntenna: (antennaId: string) => Promise<void>;
 	openListsMenu: (anchorEl: HTMLElement | null) => Promise<void>;
 	openAntennasMenu: (anchorEl: HTMLElement | null) => Promise<void>;
 	openAccountMenu: (anchorEl: HTMLElement | null) => Promise<void>;

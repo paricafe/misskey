@@ -63,6 +63,10 @@ export const PREF_DEF = definePreferences({
 		accountDependent: true,
 		default: [] as Misskey.entities.UserList[],
 	},
+	pinnedAntennas: {
+		accountDependent: true,
+		default: [] as Misskey.entities.Antenna[],
+	},
 	uploadFolder: {
 		accountDependent: true,
 		default: null as string | null,

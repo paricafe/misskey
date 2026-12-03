@@ -14,8 +14,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 			ref="tlComponent"
 			:key="src + withRenotes + withReplies + onlyFiles + withSensitive"
 			:class="$style.tl"
-			:src="(src.split(':')[0] as (BasicTimelineType | 'list'))"
-			:list="src.split(':')[1]"
+			:src="timelineSrcKind"
+			:list="timelineListId"
+			:antenna="timelineAntennaId"
 			:withRenotes="withRenotes"
 			:withReplies="withReplies"
 			:withSensitive="withSensitive"
@@ -65,7 +66,7 @@ useGlobalEvent('reloadTimeline', () => {
 	tlComponent.value?.reloadTimeline();
 });
 
-type TimelinePageSrc = BasicTimelineType | `list:${string}`;
+type TimelinePageSrc = BasicTimelineType | `list:${string}` | `antenna:${string}`;
 
 const isPakkiUi = isPakkiUiMode(ui);
 const srcWhenNotSignin = ref<'local' | 'global'>(isAvailableBasicTimeline('local') ? 'local' : 'global');
@@ -79,6 +80,11 @@ const src = computed<TimelinePageSrc>({
 	},
 	set: (x) => saveSrc(x),
 });
+const timelineSrcKind = computed(() => src.value.split(':')[0] as (BasicTimelineType | 'list' | 'antenna'));
+const timelineListId = computed(() => src.value.startsWith('list:') ? src.value.slice('list:'.length) : undefined);
+const timelineAntennaId = computed(() => src.value.startsWith('antenna:') ? src.value.slice('antenna:'.length) : undefined);
+const currentAntenna = computed(() => timelineAntennaId.value ? (prefer.r.pinnedAntennas.value.find(a => a.id === timelineAntennaId.value) ?? null) : null);
+provide('currentAntenna', currentAntenna);
 const withRenotes = computed<boolean>({
 	get: () => store.r.tl.value.filter.withRenotes,
 	set: (x) => saveTlFilter('withRenotes', x),
@@ -247,6 +253,11 @@ const headerTabs = computed(() => [...(prefer.r.pinnedUserLists.value.map(l => (
 	title: l.name,
 	icon: 'ti ti-star',
 	iconOnly: true,
+}))), ...(prefer.r.pinnedAntennas.value.map(a => ({
+	key: 'antenna:' + a.id,
+	title: a.name,
+	icon: 'ti ti-antenna',
+	iconOnly: true,
 }))), ...availableBasicTimelines().filter(tl => !isPakkiUi || tl !== 'social').map(tl => ({
 	key: tl,
 	title: i18n.ts._timelines[tl],
@@ -278,7 +289,7 @@ const headerTabsWhenNotLogin = computed(() => [...availableBasicTimelines().filt
 
 definePage(() => ({
 	title: i18n.ts.timeline,
-	icon: isBasicTimeline(src.value) ? basicTimelineIconClass(src.value) : 'ti ti-home',
+	icon: isBasicTimeline(src.value) ? basicTimelineIconClass(src.value) : src.value.startsWith('antenna:') ? 'ti ti-antenna' : 'ti ti-list',
 }));
 </script>
 

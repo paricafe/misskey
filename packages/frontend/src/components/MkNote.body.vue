@@ -15,7 +15,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<MkAvatar :class="$style.collapsedInReplyToAvatar" :user="appearNote.reply.user" link preview/>
 		<Mfm :text="getNoteSummary(appearNote.reply)" :plain="true" :nowrap="true" :author="appearNote.reply.user" :nyaize="'respect'" :class="[$style.collapsedInReplyToText, '_textAutoSpacing']" @click.stop="inReplyToCollapsed = false"/>
 	</div>
-	<MkNoteSub v-if="appearNote.replyId && !renoteCollapsed && !inReplyToCollapsed" :note="appearNote?.reply ?? null" :class="$style.replyTo"/>
+	<MkNoteSub
+		v-if="appearNote.replyId && !renoteCollapsed && !inReplyToCollapsed"
+		:note="appearNote?.reply ?? null"
+		:class="$style.replyTo"
+		:threadContinue="isPakkiUi && !isRenote && !pinned"
+	/>
 	<div v-if="pinned" :class="$style.tip"><i class="ti ti-pin"></i> {{ i18n.ts.pinnedNote }}</div>
 	<div v-if="isRenote" :class="$style.renote">
 		<div v-if="note.channel" :class="$style.colorBar" :style="{ background: note.channel.color }"></div>
@@ -49,7 +54,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<MkAvatar :class="$style.collapsedRenoteTargetAvatar" :user="appearNote.user" link preview/>
 		<Mfm :text="getNoteSummary(appearNote)" :plain="true" :nowrap="true" :author="appearNote.user" :nyaize="'respect'" :class="[$style.collapsedRenoteTargetText, '_textAutoSpacing']" @click.stop="renoteCollapsed = false; inReplyToCollapsed = false"/>
 	</div>
-	<article v-else :class="$style.article" @contextmenu.stop="onContextmenu">
+	<article v-else :class="[$style.article, { [$style.articleInThread]: isPakkiUi && Boolean(appearNote.replyId) && !renoteCollapsed && !inReplyToCollapsed && !isRenote && !pinned }]" @contextmenu.stop="onContextmenu">
 		<div v-if="appearNote.channel" :class="$style.colorBar" :style="{ background: appearNote.channel.color }"></div>
 		<MkAvatar :class="[$style.avatar, prefer.s.useStickyIcons ? $style.useSticky : null]" :user="appearNote.user" :link="!mock" :preview="!mock"/>
 		<div :class="$style.main">
@@ -71,7 +76,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<div v-if="appearNote.cw == null || showContent" :class="[{ [$style.contentCollapsed]: isLong && collapsed }]">
 						<div :class="$style.text">
 							<span v-if="appearNote.isHidden" style="opacity: 0.5">({{ i18n.ts.private }})</span>
-							<MkA v-if="appearNote.replyId" :class="$style.replyIcon" :to="`/notes/${appearNote.replyId}`"><i class="ti ti-arrow-back-up"></i></MkA>
+							<MkA v-if="appearNote.replyId && !(isPakkiUi && !renoteCollapsed && !inReplyToCollapsed && !isRenote && !pinned)" :class="$style.replyIcon" :to="`/notes/${appearNote.replyId}`"><i class="ti ti-arrow-back-up"></i></MkA>
 							<Mfm
 								v-if="appearNote.text"
 								:parsedNodes="parsed"
@@ -141,19 +146,53 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<i class="ti ti-arrow-back-up"></i>
 					<p v-if="$appearNote.repliesCount > 0" :class="$style.footerButtonCount">{{ number($appearNote.repliesCount) }}</p>
 				</button>
-				<button
-					v-if="canRenote"
-					ref="renoteButton"
-					:class="$style.footerButton"
-					class="_button"
-					@mousedown.prevent="renote()"
-				>
-					<i class="ti ti-repeat"></i>
-					<p v-if="$appearNote.renoteCount > 0" :class="$style.footerButtonCount">{{ number($appearNote.renoteCount) }}</p>
-				</button>
-				<button v-else :class="$style.footerButton" class="_button" disabled>
-					<i class="ti ti-ban"></i>
-				</button>
+				<template v-if="isPakkiUi">
+					<button
+						v-if="canPakkiRenote"
+						ref="renoteButton"
+						data-pakki-renote-button="true"
+						:data-pakki-renote-active="pakkiRenote.isRenoted.value ? 'true' : 'false'"
+						:aria-label="pakkiRenote.isRenoted.value ? i18n.ts.unrenote : i18n.ts.renote"
+						:aria-pressed="pakkiRenote.isRenoted.value"
+						:title="pakkiRenote.isRenoted.value ? i18n.ts.unrenote : i18n.ts.renote"
+						:disabled="pakkiRenote.busy.value"
+						:class="[$style.footerButton, { [$style.pakkiRenoteActive]: pakkiRenote.isRenoted.value }]"
+						class="_button"
+						@click.stop="pakkiRenote.toggle()"
+					>
+						<i class="ti ti-repeat"></i>
+						<p v-if="$appearNote.renoteCount > 0" :class="$style.footerButtonCount">{{ number($appearNote.renoteCount) }}</p>
+					</button>
+					<button v-else :class="$style.footerButton" class="_button" disabled>
+						<i class="ti ti-ban"></i>
+					</button>
+					<button
+						data-pakki-quote-button="true"
+						:aria-label="i18n.ts.quote"
+						:title="i18n.ts.quote"
+						:disabled="!canPakkiRenote"
+						:class="$style.footerButton"
+						class="_button"
+						@click.stop="quote()"
+					>
+						<i class="ti ti-quote"></i>
+					</button>
+				</template>
+				<template v-else>
+					<button
+						v-if="canRenote"
+						ref="renoteButton"
+						:class="$style.footerButton"
+						class="_button"
+						@mousedown.prevent="renote()"
+					>
+						<i class="ti ti-repeat"></i>
+						<p v-if="$appearNote.renoteCount > 0" :class="$style.footerButtonCount">{{ number($appearNote.renoteCount) }}</p>
+					</button>
+					<button v-else :class="$style.footerButton" class="_button" disabled>
+						<i class="ti ti-ban"></i>
+					</button>
+				</template>
 				<button
 					v-if="isPakkiUi"
 					ref="reactButton"
@@ -237,6 +276,7 @@ import type { Ref } from 'vue';
 import type { Keymap } from '@/utility/hotkey.js';
 import { useNote } from '@/composables/use-note.js';
 import { PAKKI_DEFAULT_REACTION, isPakkiHeartReaction, usePakkiReactButton } from '@/composables/use-pakki-react-button.js';
+import { usePakkiRenote } from '@/composables/use-pakki-renote.js';
 import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import { prefer } from '@/preferences.js';
 import { i18n } from '@/i18n.js';
@@ -310,8 +350,13 @@ const {
 	isLong,
 	canRenote,
 	canTranslate,
+	isMyRenote,
 
 	renote,
+	quote,
+	checkMyRenoteState,
+	createDirectRenote,
+	deleteDirectRenote,
 	reply,
 	react,
 	reactViaMfmEmoji,
@@ -346,6 +391,29 @@ const isPakkiUi = isPakkiUiMode(ui);
 const showSoftWordMutedWord = computed(() => prefer.s.showSoftWordMutedWord);
 const disableReactionsViewer = ref(prefer.s.disableReactionsViewer);
 const enableTranslateButton = ref(prefer.s.enableTranslateButton);
+const canPakkiRenote = computed(() => canRenote && (!appearNote.channel || appearNote.channel.allowRenoteToExternal));
+
+const pakkiRenote = usePakkiRenote({
+	getNoteId: () => appearNote.id,
+	getRenoteCount: () => $appearNote.renoteCount,
+	canRenote: () => canPakkiRenote.value,
+	initialIsMyPureRenote: isPakkiUi && isRenote && isMyRenote,
+	checkServerRenoteState: () => props.mock ? Promise.resolve(false) : checkMyRenoteState(),
+	onCreateRenote: async () => {
+		if (props.mock) {
+			$appearNote.renoteCount++;
+			return true;
+		}
+		return await createDirectRenote();
+	},
+	onDeleteRenote: async () => {
+		if (props.mock) {
+			$appearNote.renoteCount = Math.max(0, $appearNote.renoteCount - 1);
+			return true;
+		}
+		return await deleteDirectRenote();
+	},
+});
 
 const pakkiReactState = computed(() => {
 	const reaction = $appearNote.myReaction;
@@ -449,7 +517,11 @@ const keymap = {
 	},
 	'q': () => {
 		if (renoteCollapsed.value) return;
-		renote();
+		if (isPakkiUi) {
+			if (canPakkiRenote.value) quote();
+		} else {
+			renote();
+		}
 	},
 	'm': () => {
 		if (renoteCollapsed.value) return;
@@ -1015,6 +1087,18 @@ const keymap = {
 		padding: 18px 22px;
 	}
 
+	.root .replyTo {
+		opacity: 1;
+		margin-bottom: 0;
+		border-radius: 0;
+		background: transparent;
+		padding: 18px 22px 0 22px;
+	}
+
+	.articleInThread {
+		padding-top: 4px;
+	}
+
 	.avatar {
 		width: 40px;
 		height: 40px;
@@ -1036,11 +1120,26 @@ const keymap = {
 	}
 
 	.footer {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		width: 100%;
+		max-width: none !important;
 		margin-top: 8px;
+		margin-bottom: -6px;
+		gap: 0;
 		opacity: 1;
 	}
 
 	.footerButton {
+		flex: 1 1 0;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 0;
+		height: 34px;
+		margin-right: 0 !important;
+		padding: 6px 4px;
 		border-radius: var(--pakki-radius-xs);
 		corner-shape: var(--pakki-corner);
 		color: var(--pakki-fg-muted);
@@ -1048,6 +1147,29 @@ const keymap = {
 		&:hover {
 			background: var(--pakki-surface-nested);
 			color: var(--MI_THEME-fg);
+		}
+
+		&:disabled {
+			opacity: 0.36;
+			cursor: default;
+
+			&:hover {
+				background: transparent;
+				color: var(--pakki-fg-muted);
+			}
+		}
+	}
+
+	.footerButtonCount {
+		margin: 0 0 0 5px;
+		font-size: 0.86em;
+	}
+
+	.pakkiRenoteActive {
+		color: var(--MI_THEME-success) !important;
+
+		&:hover {
+			color: var(--MI_THEME-success) !important;
 		}
 	}
 
@@ -1091,8 +1213,16 @@ const keymap = {
 	}
 
 	@container (max-width: 450px) {
+		.root .replyTo {
+			padding: 14px 16px 0 16px;
+		}
+
 		.article {
 			padding: 14px 16px;
+		}
+
+		.articleInThread {
+			padding-top: 4px;
 		}
 
 		.avatar {

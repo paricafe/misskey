@@ -5,6 +5,7 @@
 
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { cx, h } from './h.js';
+import { PakkiTimelineCustomizer } from './PakkiTimelineCustomizer.js';
 import styles from './pakki-components.module.scss';
 import type { PakkiBridgeActions, PakkiOverlayState, PakkiSnapshot } from './types.js';
 import { i18n } from '@/i18n.js';
@@ -29,6 +30,7 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	const filterButtonRef = useRef<HTMLButtonElement | null>(null);
 	const [indicatorBox, setIndicatorBox] = useState<{ x: number; w: number }>({ x: 0, w: 0 });
 	const filterOpen = overlay.kind === 'timelineFilter';
+	const customizeOpen = overlay.kind === 'timelineCustomize';
 	const isMobile = snapshot.viewport === 'mobile';
 
 	const measureIndicator = useCallback(() => {
@@ -36,6 +38,9 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		if (!activeEl) {
 			setIndicatorBox({ x: 0, w: 0 });
 			return;
+		}
+		if (typeof activeEl.scrollIntoView === 'function') {
+			activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 		}
 		setIndicatorBox({
 			x: activeEl.offsetLeft,
@@ -204,6 +209,28 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		),
 	);
 
+	const tabBarEl = h('div', { className: styles.tabBarRow },
+		tabListEl,
+		snapshot.user && h('div', { className: styles.tabAddWrap },
+			h('button', {
+				type: 'button',
+				className: cx(styles.iconBtn, styles.tabAddBtn, customizeOpen && styles.iconBtnActive),
+				'aria-label': i18n.ts.add,
+				'aria-expanded': customizeOpen,
+				'aria-haspopup': 'menu',
+				'data-pakki-timeline-add': 'true',
+				title: i18n.ts.add,
+				onClick: () => onSetOverlay(customizeOpen ? { kind: 'none' } : { kind: 'timelineCustomize' }),
+			}, h('i', { className: 'ti ti-plus' })),
+			h(PakkiTimelineCustomizer, {
+				isOpen: customizeOpen,
+				snapshot,
+				actions,
+				onDismiss: () => onSetOverlay({ kind: 'none' }),
+			}),
+		),
+	);
+
 	if (isMobile) {
 		const drawerOpen = overlay.kind === 'drawer';
 		return h('header', { className: styles.topBar, 'data-pakki-mobile-topbar': 'true' },
@@ -252,13 +279,13 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 					filterPopoverEl,
 				),
 			),
-			h('div', { className: styles.mobileTabRow }, tabListEl),
+			h('div', { className: styles.mobileTabRow }, tabBarEl),
 		);
 	}
 
 	return h('header', { className: styles.topBar },
 		h('div', { className: styles.topBarRow },
-			tabListEl,
+			tabBarEl,
 
 			h('div', { className: styles.topBarActions },
 				snapshot.viewport === 'compact' && h('button', {

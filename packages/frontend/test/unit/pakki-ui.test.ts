@@ -4,6 +4,7 @@
  */
 
 import { act } from 'react';
+import { ref } from 'vue';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { compile, themeProps, validateTheme } from '@@/js/theme.js';
@@ -15,6 +16,7 @@ import { PAKKI_DARK_THEME, PAKKI_LIGHT_THEME } from '@/ui/pakki/pakki-palette.js
 import { i18n } from '@/i18n.js';
 import { h } from '@/ui/pakki/h.js';
 import { instance } from '@/instance.js';
+import { prefer } from '@/preferences.js';
 import { buildNavItems, buildTimelineTabs, groupSecondaryNavItems } from '@/ui/pakki/nav-model.js';
 import { PakkiApp } from '@/ui/pakki/PakkiApp.js';
 import {
@@ -24,6 +26,11 @@ import {
 	isPakkiHeartReaction,
 	usePakkiReactButton,
 } from '@/composables/use-pakki-react-button.js';
+import {
+	resetPakkiRenoteTracker,
+	smallerRenoteVisibility,
+	usePakkiRenote,
+} from '@/composables/use-pakki-renote.js';
 import {
 	canPublishQuickNote,
 	classifyViewport,
@@ -83,6 +90,8 @@ function makeSnapshot(overrides: Partial<PakkiSnapshot> = {}): PakkiSnapshot {
 			{ key: 'local', label: i18n.ts._timelines.local, icon: 'ti ti-planet' },
 			{ key: 'global', label: i18n.ts._timelines.global, icon: 'ti ti-whirl' },
 		],
+		pinnedListIds: [],
+		pinnedAntennaIds: [],
 		timelineFilter: {
 			withRenotes: true,
 			withReplies: true,
@@ -147,6 +156,12 @@ function createMockBridge(initial: PakkiSnapshot): {
 		setTimelineSrc: vi.fn(),
 		toggleTimelineFilter: vi.fn(),
 		reloadTimeline: vi.fn(),
+		loadTimelineSources: vi.fn().mockResolvedValue({
+			lists: [{ id: 'l1', name: 'Artists' }],
+			antennas: [{ id: 'a1', name: 'Rust News' }],
+		}),
+		togglePinnedList: vi.fn().mockResolvedValue(undefined),
+		togglePinnedAntenna: vi.fn().mockResolvedValue(undefined),
 		openListsMenu: vi.fn().mockResolvedValue(undefined),
 		openAntennasMenu: vi.fn().mockResolvedValue(undefined),
 		openAccountMenu: vi.fn().mockResolvedValue(undefined),
@@ -292,20 +307,46 @@ describe('layout-rules', () => {
 			['about'],
 		]);
 
-		const nav = buildNavItems();
+		const signedInUser = {
+			username: 'alice',
+			isAdmin: false,
+			isModerator: false,
+			hasUnreadNotification: false,
+			unreadNotificationsCount: 0,
+			hasUnreadChatMessages: false,
+			hasPendingReceivedFollowRequest: false,
+			hasUnreadAnnouncement: false,
+			policies: {
+				chatAvailability: 'available',
+				ltlAvailable: true,
+				gtlAvailable: true,
+			},
+		} as never;
+		const nav = buildNavItems(signedInUser);
 		const allIds = [...nav.primary, ...nav.secondary].map((item) => item.id);
-		for (const banned of ['channels', 'pages', 'gallery', 'play', 'games', 'achievements', 'tools', 'lookup', 'launchPad', 'widgets']) {
+		for (const banned of ['channels', 'pages', 'gallery', 'play', 'games', 'achievements', 'tools', 'lookup', 'launchPad', 'widgets', 'qr']) {
 			expect(allIds).not.toContain(banned);
 		}
 		const targetInstance = instance as { policies?: { ltlAvailable: boolean; gtlAvailable: boolean } };
 		const prevPolicies = targetInstance.policies;
+		const preferMap = prefer.r as unknown as Record<string, unknown>;
+		const prevLists = preferMap.pinnedUserLists;
+		const prevAntennas = preferMap.pinnedAntennas;
 		targetInstance.policies = { ltlAvailable: true, gtlAvailable: true };
+		preferMap.pinnedUserLists = ref([{ id: 'l1', name: 'Artists' }]);
+		preferMap.pinnedAntennas = ref([{ id: 'a1', name: 'Rust News' }]);
 		try {
-			const tabs = buildTimelineTabs().map((tab) => tab.key);
+			const tabs = buildTimelineTabs(signedInUser).map((tab) => tab.key);
 			expect(tabs).toContain('local');
 			expect(tabs).toContain('global');
 			expect(tabs).not.toContain('social');
+			expect(tabs).toContain('list:l1');
+			expect(tabs).toContain('antenna:a1');
 		} finally {
+			if (prevLists !== undefined) preferMap.pinnedUserLists = prevLists;
+			else delete preferMap.pinnedUserLists;
+			if (prevAntennas !== undefined) preferMap.pinnedAntennas = prevAntennas;
+			else delete preferMap.pinnedAntennas;
 			targetInstance.policies = prevPolicies;
 		}
 	});
@@ -471,12 +512,14 @@ describe('PakkiApp React 19 shell', () => {
 
 		const accountBtn = container.querySelector<HTMLButtonElement>('aside button[data-pakki-drawer-trigger="true"]');
 		expect(accountBtn).not.toBeNull();
+		expect(accountBtn?.querySelector('.ti-chevron-right')).toBeNull();
 		await act(async () => {
 			accountBtn?.click();
 		});
 		expect(rootEl?.getAttribute('data-pakki-drawer-open')).toBe('true');
 		const drawerEl = container.querySelector('[data-pakki-drawer="true"]');
 		expect(drawerEl?.getAttribute('data-pakki-drawer-open')).toBe('true');
+		expect(drawerEl?.querySelector('.ti-qrcode')).toBeNull();
 		const deckBtn = Array.from(drawerEl?.querySelectorAll<HTMLButtonElement>('[role="group"] button') ?? [])
 			.find((btn) => btn.textContent === i18n.ts.deck);
 		expect(deckBtn).not.toBeNull();
@@ -800,6 +843,143 @@ describe('PakkiApp React 19 shell', () => {
 		} finally {
 			window.document.removeEventListener('keydown', docBubbleSpy);
 		}
+	});
+
+	test('supports top-bar + customizer to toggle lists and antennas on desktop and mobile', async () => {
+		const { container, actions, updateSnapshot } = await mountPakkiApp(makeSnapshot());
+		const addBtn = container.querySelector<HTMLButtonElement>('button[data-pakki-timeline-add="true"]');
+		expect(addBtn).not.toBeNull();
+
+		await act(async () => {
+			addBtn?.click();
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(actions.loadTimelineSources).toHaveBeenCalledTimes(1);
+		const customizer = container.querySelector('[data-pakki-timeline-customizer="true"]');
+		expect(customizer).not.toBeNull();
+
+		const listItem = Array.from(customizer?.querySelectorAll<HTMLButtonElement>('button[role="menuitemcheckbox"]') ?? [])
+			.find((btn) => btn.textContent?.includes('Artists'));
+		expect(listItem?.getAttribute('aria-checked')).toBe('false');
+		await act(async () => {
+			listItem?.click();
+		});
+		expect(actions.togglePinnedList).toHaveBeenCalledWith('l1');
+
+		const antennaItem = Array.from(customizer?.querySelectorAll<HTMLButtonElement>('button[role="menuitemcheckbox"]') ?? [])
+			.find((btn) => btn.textContent?.includes('Rust News'));
+		expect(antennaItem?.getAttribute('aria-checked')).toBe('false');
+		await act(async () => {
+			antennaItem?.click();
+		});
+		expect(actions.togglePinnedAntenna).toHaveBeenCalledWith('a1');
+
+		await act(async () => {
+			updateSnapshot({
+				pinnedListIds: ['l1'],
+				pinnedAntennaIds: ['a1'],
+				timelineTabs: [
+					...makeSnapshot().timelineTabs,
+					{ key: 'list:l1', label: 'Artists', icon: 'ti ti-list' },
+					{ key: 'antenna:a1', label: 'Rust News', icon: 'ti ti-antenna' },
+				],
+			});
+		});
+		expect(container.querySelector('[role="tablist"]')?.textContent).toContain('Artists');
+		expect(container.querySelector('[role="tablist"]')?.textContent).toContain('Rust News');
+
+		await act(async () => {
+			updateSnapshot({ viewport: 'mobile' });
+		});
+		expect(container.querySelector('[data-pakki-mobile-topbar="true"] button[data-pakki-timeline-add="true"]')).not.toBeNull();
+
+		await act(async () => {
+			updateSnapshot({ user: null, isTimelineRoute: true });
+		});
+		expect(container.querySelector('button[data-pakki-timeline-add="true"]')).toBeNull();
+	});
+});
+
+describe('usePakkiRenote', () => {
+	test('toggles renote state directly, hydrates server state, and guards failed calls', async () => {
+		resetPakkiRenoteTracker();
+		let count = 0;
+		const checkServer = vi.fn().mockResolvedValue(false);
+		const onCreate = vi.fn(async () => {
+			count++;
+			return true;
+		});
+		const onDelete = vi.fn(async () => {
+			count = Math.max(0, count - 1);
+			return true;
+		});
+
+		const state = usePakkiRenote({
+			getNoteId: () => 'n1',
+			getRenoteCount: () => count,
+			canRenote: () => true,
+			checkServerRenoteState: checkServer,
+			onCreateRenote: onCreate,
+			onDeleteRenote: onDelete,
+		});
+
+		expect(state.isRenoted.value).toBe(false);
+		await state.toggle();
+		expect(checkServer).not.toHaveBeenCalled();
+		expect(onCreate).toHaveBeenCalledTimes(1);
+		expect(state.isRenoted.value).toBe(true);
+
+		await state.toggle();
+		expect(onDelete).toHaveBeenCalledTimes(1);
+		expect(state.isRenoted.value).toBe(false);
+
+		resetPakkiRenoteTracker();
+		count = 2;
+		checkServer.mockResolvedValueOnce(true);
+		const existingState = usePakkiRenote({
+			getNoteId: () => 'n2',
+			getRenoteCount: () => count,
+			canRenote: () => true,
+			checkServerRenoteState: checkServer,
+			onCreateRenote: onCreate,
+			onDeleteRenote: onDelete,
+		});
+		await existingState.toggle();
+		expect(checkServer).toHaveBeenCalledTimes(1);
+		expect(onDelete).toHaveBeenCalledTimes(2);
+		expect(existingState.isRenoted.value).toBe(false);
+
+		resetPakkiRenoteTracker();
+		const pureOwn = usePakkiRenote({
+			getNoteId: () => 'n3',
+			getRenoteCount: () => 1,
+			canRenote: () => true,
+			initialIsMyPureRenote: true,
+			checkServerRenoteState: checkServer,
+			onCreateRenote: onCreate,
+			onDeleteRenote: onDelete,
+		});
+		expect(pureOwn.isRenoted.value).toBe(true);
+		await pureOwn.toggle();
+		expect(onDelete).toHaveBeenCalledTimes(3);
+		expect(pureOwn.isRenoted.value).toBe(false);
+
+		const abortedCreate = vi.fn(async () => false);
+		const abortedState = usePakkiRenote({
+			getNoteId: () => 'n4',
+			getRenoteCount: () => 0,
+			canRenote: () => true,
+			checkServerRenoteState: checkServer,
+			onCreateRenote: abortedCreate,
+			onDeleteRenote: onDelete,
+		});
+		await abortedState.toggle();
+		expect(abortedState.isRenoted.value).toBe(false);
+
+		expect(smallerRenoteVisibility('public', 'home')).toBe('home');
+		expect(smallerRenoteVisibility('home', 'followers')).toBe('followers');
+		expect(smallerRenoteVisibility('followers', 'specified')).toBe('specified');
 	});
 });
 

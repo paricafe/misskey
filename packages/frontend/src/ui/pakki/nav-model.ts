@@ -36,12 +36,12 @@ function formatBadgeCount(count: number): string {
 	return count > 99 ? '99+' : String(count);
 }
 
-export function buildNavItems(): {
+export function buildNavItems(currentUser: typeof $i = $i): {
 	primary: PakkiNavItem[];
 	secondary: PakkiNavItem[];
 	hasSecondaryUnread: boolean;
 } {
-	if (!$i) {
+	if (!currentUser) {
 		return {
 			primary: [
 				{ id: 'timeline', label: i18n.ts.timeline, icon: 'ti ti-home', to: '/', exact: true },
@@ -56,9 +56,9 @@ export function buildNavItems(): {
 		};
 	}
 
-	const chatAvailable = $i.policies.chatAvailability !== 'unavailable';
-	const isMod = Boolean($i.isAdmin || $i.isModerator);
-	const notifBadge = formatBadgeCount($i.unreadNotificationsCount);
+	const chatAvailable = currentUser.policies.chatAvailability !== 'unavailable';
+	const isMod = Boolean(currentUser.isAdmin || currentUser.isModerator);
+	const notifBadge = formatBadgeCount(currentUser.unreadNotificationsCount);
 
 	const primary: PakkiNavItem[] = [
 		{ id: 'timeline', label: i18n.ts.timeline, icon: 'ti ti-home', to: '/', exact: true },
@@ -68,7 +68,7 @@ export function buildNavItems(): {
 			label: i18n.ts.notifications,
 			icon: 'ti ti-bell',
 			to: '/my/notifications',
-			indicated: Boolean($i.hasUnreadNotification),
+			indicated: Boolean(currentUser.hasUnreadNotification),
 			badge: notifBadge || undefined,
 		},
 		...(chatAvailable ? [{
@@ -76,13 +76,13 @@ export function buildNavItems(): {
 			label: i18n.ts.directMessage_short,
 			icon: 'ti ti-messages',
 			to: '/chat',
-			indicated: Boolean($i.hasUnreadChatMessages),
+			indicated: Boolean(currentUser.hasUnreadChatMessages),
 		}] : []),
-		{ id: 'profile', label: i18n.ts.profile, icon: 'ti ti-user', to: `/@${$i.username}` },
+		{ id: 'profile', label: i18n.ts.profile, icon: 'ti ti-user', to: `/@${currentUser.username}` },
 	];
 
-	const hasFollowReq = Boolean($i.hasPendingReceivedFollowRequest);
-	const hasAnnouncement = Boolean($i.hasUnreadAnnouncement);
+	const hasFollowReq = Boolean(currentUser.hasPendingReceivedFollowRequest);
+	const hasAnnouncement = Boolean(currentUser.hasUnreadAnnouncement);
 
 	const secondary: PakkiNavItem[] = [
 		{ id: 'lists', label: i18n.ts.lists, icon: 'ti ti-list', to: '/my/lists', group: 'feeds' },
@@ -109,7 +109,6 @@ export function buildNavItems(): {
 			indicated: hasAnnouncement,
 			group: 'more',
 		},
-		{ id: 'qr', label: i18n.ts.qr, icon: 'ti ti-qrcode', to: '/qr', group: 'more' },
 		{ id: 'about', label: i18n.ts.instanceInfo, icon: 'ti ti-info-circle', to: '/about', group: 'more' },
 		{ id: 'clearCache', label: i18n.ts.clearCache, icon: 'ti ti-trash', actionId: 'clearCache', group: 'more' },
 	];
@@ -121,15 +120,7 @@ export function buildNavItems(): {
 	};
 }
 
-export function buildTimelineTabs(): PakkiTimelineTab[] {
-	const pinnedTabs: PakkiTimelineTab[] = $i
-		? prefer.r.pinnedUserLists.value.map((list) => ({
-			key: `list:${list.id}` as PakkiTimelineSrc,
-			label: list.name,
-			icon: 'ti ti-star',
-		}))
-		: [];
-
+export function buildTimelineTabs(currentUser: typeof $i = $i): PakkiTimelineTab[] {
 	const basicTabs: PakkiTimelineTab[] = availableBasicTimelines()
 		.filter((tl) => tl !== 'social')
 		.map((tl) => ({
@@ -138,5 +129,21 @@ export function buildTimelineTabs(): PakkiTimelineTab[] {
 			icon: basicTimelineIconClass(tl),
 		}));
 
-	return [...pinnedTabs, ...basicTabs];
+	if (!currentUser) {
+		return basicTabs;
+	}
+
+	const pinnedListTabs: PakkiTimelineTab[] = prefer.r.pinnedUserLists.value.map((list) => ({
+		key: `list:${list.id}` as PakkiTimelineSrc,
+		label: list.name,
+		icon: 'ti ti-list',
+	}));
+
+	const pinnedAntennaTabs: PakkiTimelineTab[] = prefer.r.pinnedAntennas.value.map((antenna) => ({
+		key: `antenna:${antenna.id}` as PakkiTimelineSrc,
+		label: antenna.name,
+		icon: 'ti ti-antenna',
+	}));
+
+	return [...basicTabs, ...pinnedListTabs, ...pinnedAntennaTabs];
 }

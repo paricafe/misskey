@@ -7,6 +7,11 @@ import { watch, watchEffect } from 'vue';
 import { instanceName as configInstanceName, ui } from '@@/js/config.js';
 import { classifyViewport, isTimelinePath } from './layout-rules.js';
 import { buildNavItems, buildTimelineTabs } from './nav-model.js';
+import {
+	loadPakkiTimelineSources,
+	resolvePakkiTimelineSrc,
+	togglePakkiPinnedSource,
+} from './timeline-sources.js';
 import type * as Misskey from 'misskey-js';
 import type { Ref } from 'vue';
 import type { PageMetadata } from '@/page.js';
@@ -22,7 +27,7 @@ import type {
 	PakkiUserLite,
 	PakkiViewportMode,
 } from './types.js';
-import { availableBasicTimelines, hasWithReplies, isBasicTimeline } from '@/timelines.js';
+import { hasWithReplies, isBasicTimeline } from '@/timelines.js';
 import { $i, incNotesCount } from '@/i.js';
 import { instance } from '@/instance.js';
 import { i18n } from '@/i18n.js';
@@ -38,6 +43,7 @@ import { chooseDriveFile, uploadFile } from '@/utility/drive.js';
 import { emojiPicker } from '@/utility/emoji-picker.js';
 import { openInstanceMenu } from '@/ui/_common_/common.js';
 import { openAntennasMenu, openListsMenu } from '@/ui/timeline-menus.js';
+import { antennasCache, userListsCache } from '@/cache.js';
 import { clearCache } from '@/utility/clear-cache.js';
 import { deviceKind } from '@/utility/device-kind.js';
 import { isPreviewMode as isThemePreviewMode } from '@/theme.js';
@@ -45,12 +51,6 @@ import { getCurrentUiMode, switchUiMode } from '@/ui/ui-modes.js';
 
 function resolveConnectedAnchor(anchorEl: HTMLElement | null): HTMLElement | null {
 	return anchorEl && anchorEl.isConnected ? anchorEl : null;
-}
-
-function resolvePakkiTimelineSrc(rawSrc: PakkiTimelineSrc): PakkiTimelineSrc {
-	if (rawSrc !== 'social') return rawSrc;
-	const fallback = availableBasicTimelines().find((tl) => tl !== 'social');
-	return fallback ?? 'home';
 }
 
 function mapDriveFile(file: Misskey.entities.DriveFile): PakkiAttachedFile {
@@ -123,6 +123,8 @@ export function createPakkiBridge(options: {
 			maxNoteTextLength: instance.maxNoteTextLength,
 			timelineSrc,
 			timelineTabs: buildTimelineTabs(),
+			pinnedListIds: $i ? prefer.r.pinnedUserLists.value.map((list) => list.id) : [],
+			pinnedAntennaIds: $i ? prefer.r.pinnedAntennas.value.map((antenna) => antenna.id) : [],
 			timelineFilter: {
 				withRenotes: tlFilter.withRenotes,
 				withReplies: tlFilter.withReplies,
@@ -167,6 +169,7 @@ export function createPakkiBridge(options: {
 		void store.r.localOnly.value;
 		void prefer.r.animation.value;
 		void prefer.r.pinnedUserLists.value;
+		void prefer.r.pinnedAntennas.value;
 		void prefer.r.rememberNoteVisibility.value;
 		void prefer.r.defaultNoteVisibility.value;
 		void prefer.r.defaultNoteLocalOnly.value;
@@ -370,6 +373,27 @@ export function createPakkiBridge(options: {
 		},
 		reloadTimeline: () => {
 			globalEvents.emit('reloadTimeline');
+		},
+		loadTimelineSources: () => loadPakkiTimelineSources(actions.setTimelineSrc),
+		togglePinnedList: async (listId: string) => {
+			await togglePakkiPinnedSource({
+				current: prefer.s.pinnedUserLists,
+				prefix: 'list',
+				targetId: listId,
+				fetchAll: () => userListsCache.fetch(),
+				commit: (next) => prefer.commit('pinnedUserLists', next),
+				setTimelineSrc: actions.setTimelineSrc,
+			});
+		},
+		togglePinnedAntenna: async (antennaId: string) => {
+			await togglePakkiPinnedSource({
+				current: prefer.s.pinnedAntennas,
+				prefix: 'antenna',
+				targetId: antennaId,
+				fetchAll: () => antennasCache.fetch(),
+				commit: (next) => prefer.commit('pinnedAntennas', next),
+				setTimelineSrc: actions.setTimelineSrc,
+			});
 		},
 		openListsMenu: async (anchorEl) => {
 			await openListsMenu(resolveConnectedAnchor(anchorEl));

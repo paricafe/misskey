@@ -115,6 +115,32 @@
 		padding: 0 10px;
 		font-size: 13px;
 	}
+
+	.tabAddBtn {
+		width: 40px;
+		height: 40px;
+		border-radius: var(--pakki-radius-md);
+		font-size: 16px;
+	}
+}
+
+.tabBarRow {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex: 1;
+	min-width: 0;
+}
+
+.tabAddWrap {
+	position: relative;
+	flex-shrink: 0;
+}
+
+.tabAddBtn {
+	width: 40px;
+	height: 40px;
 }
 
 .tabListWrap {
@@ -133,7 +159,7 @@
 	position: relative;
 	display: inline-flex;
 	align-items: stretch;
-	width: 100%;
+	width: max-content;
 	min-width: 100%;
 	padding: 4px;
 	gap: 2px;
@@ -282,6 +308,52 @@
 	height: 6px;
 	margin: 2px 0;
 	background: transparent;
+}
+
+.customizePopover {
+	position: absolute;
+	top: 46px;
+	right: 0;
+	width: min(296px, calc(100vw - 24px));
+	max-height: min(65dvh, 420px);
+	overflow-y: auto;
+	background: var(--MI_THEME-popup);
+	border: none;
+	border-radius: var(--pakki-radius-lg);
+	corner-shape: var(--pakki-corner);
+	box-shadow: var(--pakki-shadow-floating);
+	padding: 8px;
+	z-index: 60;
+	box-sizing: border-box;
+	animation: pakkiPopDown 160ms var(--pakki-ease-out);
+}
+
+.customizeHeading {
+	padding: 4px 10px;
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	color: var(--pakki-fg-muted);
+}
+
+.customizeEmpty {
+	padding: 6px 10px;
+	font-size: 12px;
+	color: var(--pakki-fg-muted);
+}
+
+.customizeItemLabel {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.customizeRowActive {
+	font-weight: 600;
+}
+
+.customizeManageRow {
+	color: var(--pakki-fg-muted);
 }
 
 .uiSegmented {

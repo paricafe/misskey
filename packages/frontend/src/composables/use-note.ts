@@ -11,7 +11,9 @@ import { getEmojiNameFromReaction, isLocalCustomEmojiReaction } from '@@/js/emoj
 import { isLink } from '@@/js/is-link.js';
 import { customEmojisMap } from '@/custom-emojis.js';
 import { shouldCollapsed } from '@@/js/collapsed.js';
-import { host } from '@@/js/config.js';
+import { host, ui } from '@@/js/config.js';
+import { setPakkiMyRenoted, smallerRenoteVisibility } from '@/composables/use-pakki-renote.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import { pleaseLogin } from '@/utility/please-login.js';
 import type { OpenOnRemoteOptions } from '@/utility/please-login.js';
 import { checkWordMute } from '@/utility/check-word-mute.js';
@@ -28,6 +30,7 @@ import { claimAchievement } from '@/utility/achievements.js';
 import { showMovedDialog } from '@/utility/show-moved-dialog.js';
 import { getAppearNote } from '@/utility/get-appear-note.js';
 import { prefer } from '@/preferences.js';
+import { store } from '@/store.js';
 import { getPluginHandlers } from '@/plugin.js';
 import { $i } from '@/i.js';
 import { instance } from '@/instance.js';
@@ -235,6 +238,7 @@ export function useNote(
 	};
 	if (syncedEditedFromProps) reapplyContentGuards();
 
+	const isPakkiUi = isPakkiUiMode(ui);
 	const isMyRenote = $i != null && ($i.id === rawNote.userId);
 	const parsed = computed(() => appearNote.text ? mfm.parse(appearNote.text) : null);
 	const urls = computed(() => parsed.value ? extractUrlFromMfm(parsed.value).filter((url) => appearNote.renote?.url !== url && appearNote.renote?.uri !== url) : null);
@@ -357,6 +361,105 @@ export function useNote(
 		subscribeManuallyToNoteCapture();
 	}
 
+	async function quote(): Promise<void> {
+		if (props.mock) return;
+		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
+		if (!isLoggedIn) return;
+		showMovedDialog();
+		os.post({
+			renote: appearNote,
+		}).then(() => {
+			focus();
+		});
+	}
+
+	async function checkMyRenoteState(): Promise<boolean> {
+		if (props.mock || $i == null) return false;
+		try {
+			const state = await misskeyApi('notes/state', {
+				noteId: appearNote.id,
+			});
+			return state.myRenoteId != null;
+		} catch {
+			return false;
+		}
+	}
+
+	function emitRipple(target: HTMLElement | null | undefined): void {
+		if (!target || !prefer.s.animation) return;
+		const rect = target.getBoundingClientRect();
+		const { dispose } = os.popup(MkRippleEffect, {
+			x: rect.left + (target.offsetWidth / 2),
+			y: rect.top + (target.offsetHeight / 2),
+		}, {
+			end: () => dispose(),
+		});
+	}
+
+	async function createDirectRenote(): Promise<boolean> {
+		if (props.mock) return false;
+		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
+		if (!isLoggedIn) return false;
+		showMovedDialog();
+		subscribeManuallyToNoteCapture();
+		emitRipple(els.renoteButton?.value);
+
+		const configuredVisibility = prefer.s.rememberNoteVisibility ? store.s.visibility : prefer.s.defaultNoteVisibility;
+		const localOnly = prefer.s.rememberNoteVisibility ? store.s.localOnly : prefer.s.defaultNoteLocalOnly;
+
+		let visibility = smallerRenoteVisibility(appearNote.visibility, configuredVisibility);
+		if (appearNote.channel?.isSensitive) {
+			visibility = smallerRenoteVisibility(visibility, 'home');
+		}
+
+		try {
+			const res = await misskeyApi('notes/create', {
+				localOnly,
+				visibility,
+				renoteId: appearNote.id,
+			});
+			if (!store.s.realtimeMode) {
+				noteEvents.emit(`renoteCountChanged:${appearNote.id}`, { delta: 1 });
+			}
+			os.toast(i18n.ts.renoted);
+			globalEvents.emit('notePosted', res.createdNote);
+			return true;
+		} catch (err) {
+			os.alert({
+				type: 'error',
+				text: err instanceof Error ? err.message : i18n.ts.somethingHappened,
+			});
+			return false;
+		}
+	}
+
+	async function deleteDirectRenote(): Promise<boolean> {
+		if (props.mock) return false;
+		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
+		if (!isLoggedIn) return false;
+		subscribeManuallyToNoteCapture();
+
+		try {
+			await misskeyApi('notes/unrenote', {
+				noteId: appearNote.id,
+			});
+			if (!store.s.realtimeMode) {
+				noteEvents.emit(`renoteCountChanged:${appearNote.id}`, { delta: -1 });
+			}
+			if (isRenote && isMyRenote) {
+				globalEvents.emit('noteDeleted', rawNote.id);
+			}
+			os.toast(i18n.ts.unrenote);
+			return true;
+		} catch (err) {
+			os.alert({
+				type: 'error',
+				text: err instanceof Error ? err.message : i18n.ts.somethingHappened,
+			});
+			return false;
+		}
+	}
+
 	async function reply() {
 		if (props.mock) return;
 		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
@@ -391,16 +494,7 @@ export function useNote(
 			}).then(() => {
 				noteEvents.emit(`reacted:${appearNote.id}`, { userId: $i!.id, reaction: emoji });
 			}).catch(() => {});
-			const rippleTarget = els.likeButton?.value ?? els.reactButton?.value;
-			if (rippleTarget != null && prefer.s.animation) {
-				const rect = rippleTarget.getBoundingClientRect();
-				const { dispose } = os.popup(MkRippleEffect, {
-					x: rect.left + (rippleTarget.offsetWidth / 2),
-					y: rect.top + (rippleTarget.offsetHeight / 2),
-				}, {
-					end: () => dispose(),
-				});
-			}
+			emitRipple(els.likeButton?.value ?? els.reactButton?.value);
 			return;
 		}
 
@@ -413,15 +507,7 @@ export function useNote(
 			}).then(() => {
 				noteEvents.emit(`reacted:${appearNote.id}`, { userId: $i!.id, reaction: '❤️' });
 			});
-			if (els.reactButton != null && els.reactButton.value != null && prefer.s.animation) {
-				const rect = els.reactButton.value.getBoundingClientRect();
-				const { dispose } = os.popup(MkRippleEffect, {
-					x: rect.left + (els.reactButton.value.offsetWidth / 2),
-					y: rect.top + (els.reactButton.value.offsetHeight / 2),
-				}, {
-					end: () => dispose(),
-				});
-			}
+			emitRipple(els.reactButton?.value);
 		} else {
 			blur();
 			reactionPicker.show(els.reactButton?.value ?? null, rawNote, async (reaction) => {
@@ -589,7 +675,12 @@ export function useNote(
 			icon: 'ti ti-trash',
 			danger: true,
 			action: () => {
-				misskeyApi('notes/delete', { noteId: rawNote.id }).then(() => { globalEvents.emit('noteDeleted', rawNote.id); });
+				misskeyApi('notes/delete', { noteId: rawNote.id }).then(() => {
+					if (isRenote && isMyRenote) {
+						setPakkiMyRenoted(appearNote.id, false);
+					}
+					globalEvents.emit('noteDeleted', rawNote.id);
+				});
 			},
 		});
 
@@ -600,7 +691,7 @@ export function useNote(
 			to: notePage(rawNote),
 		}];
 
-		if (props.note.channelId != null && (inChannel == null || props.note.channelId !== inChannel.value)) {
+		if (!isPakkiUi && props.note.channelId != null && (inChannel == null || props.note.channelId !== inChannel.value)) {
 			menuItems.push({
 				type: 'link',
 				text: i18n.ts.viewRenotedChannel,
@@ -678,6 +769,10 @@ export function useNote(
 		canTranslate,
 
 		renote,
+		quote,
+		checkMyRenoteState,
+		createDirectRenote,
+		deleteDirectRenote,
 		reply,
 		react,
 		reactViaMfmEmoji,

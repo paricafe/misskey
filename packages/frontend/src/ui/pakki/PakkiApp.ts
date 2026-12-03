@@ -184,7 +184,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 		className: cx(shellStyles.shell, drawerOpen && shellStyles.shellLocked),
 		inert: drawerOpen ? true : undefined,
 		onClick: (ev) => {
-			if (overlay.kind === 'timelineFilter') {
+			if (overlay.kind === 'timelineFilter' || overlay.kind === 'timelineCustomize') {
 				const target = ev.target;
 				if (target instanceof Element && !target.closest('[aria-haspopup="menu"], [aria-haspopup="dialog"], [role="dialog"], [role="menu"]')) {
 					setOverlay({ kind: 'none' });

@@ -129,7 +129,6 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 				h('span', { className: styles.accountName }, snapshot.user.name && snapshot.user.name !== '' ? snapshot.user.name : snapshot.user.username),
 				h('span', { className: styles.accountHandle }, `@${snapshot.user.username}`),
 			),
-			!compact && h('i', { className: 'ti ti-chevron-right' }),
 			)
 			: h('div', { className: styles.visitorAuthActions },
 				h('button', {
