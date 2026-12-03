@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { Suspense, lazy, useRef, useState, useSyncExternalStore } from 'react';
 import { getCopy } from '../core/copy.js';
 import styles from '../styles/pakki-shell.module.scss';
 import { CommandPalette } from './shell/CommandPalette.js';
@@ -22,19 +22,67 @@ import { useNavDrag } from './shell/useNavDrag.js';
 import { TimelineView } from './timeline/TimelineView.js';
 import type { PakkiOverlayStore } from '../core/overlay.js';
 import type { PakkiPreferencesStore } from '../core/preferences.js';
-import type { PakkiNativeRouteId } from '../core/route-registry.js';
+import type { PakkiNativeRouteId, ResolvedPakkiRoute } from '../core/route-registry.js';
 import type { PakkiRouter } from '../core/router.js';
 import type { PakkiSessionStore } from '../core/session.js';
 import type { PakkiNavItemSpec } from './shell/nav-config.js';
+
+const NoteDetailView = lazy(() => import('../views/NoteDetailView.js').then((m) => ({ default: m.NoteDetailView })));
+const ProfileView = lazy(() => import('../views/ProfileView.js').then((m) => ({ default: m.ProfileView })));
+const ExploreView = lazy(() => import('../views/ExploreView.js').then((m) => ({ default: m.ExploreView })));
+const SearchView = lazy(() => import('../views/SearchView.js').then((m) => ({ default: m.SearchView })));
+const TagView = lazy(() => import('../views/TagView.js').then((m) => ({ default: m.TagView })));
+const NotificationsView = lazy(() => import('../views/NotificationsView.js').then((m) => ({ default: m.NotificationsView })));
+
+const FEED_STAGE_IDS = new Set<PakkiNativeRouteId>([
+	'timeline',
+	'note',
+	'user',
+	'explore',
+	'search',
+	'tags',
+	'user-tags',
+	'notifications',
+]);
+
+function renderFeedStageRoute(route: ResolvedPakkiRoute) {
+	if (route.kind !== 'pakki') return null;
+	switch (route.id) {
+		case 'timeline':
+			return <TimelineView />;
+		case 'note':
+			return <NoteDetailView noteId={route.params.noteId} tab={route.params.tab} />;
+		case 'user':
+			return <ProfileView acct={route.params.acct} tab={route.params.tab} />;
+		case 'explore':
+			return <ExploreView tab={route.params.tab} />;
+		case 'search':
+			return <SearchView />;
+		case 'tags':
+		case 'user-tags':
+			return <TagView tag={route.params.tag} kind={route.id} />;
+		case 'notifications':
+			return <NotificationsView />;
+		default:
+			return null;
+	}
+}
 
 function resolveRouteTitle(routeId: PakkiNativeRouteId | null): string {
 	switch (routeId) {
 		case 'timeline':
 			return getCopy('navTimeline');
+		case 'note':
+			return getCopy('noteDetailTitle');
+		case 'user':
+			return getCopy('profileNotes');
 		case 'explore':
 			return getCopy('navExplore');
 		case 'search':
 			return getCopy('navSearch');
+		case 'tags':
+		case 'user-tags':
+			return getCopy('navTags');
 		case 'notifications':
 			return getCopy('navNotifications');
 		case 'chat':
@@ -207,9 +255,11 @@ export function PakkiShell(props: {
 							</span>
 						</header>
 
-						{activeId === 'timeline' ? (
-							<section className={styles.stageFeedCard} data-pakki-route-stage="true" data-route-id="timeline">
-								<TimelineView />
+						{activeId && FEED_STAGE_IDS.has(activeId) ? (
+							<section className={styles.stageFeedCard} data-pakki-route-stage="true" data-route-id={activeId}>
+								<Suspense fallback={<div style={{ padding: '24px', textAlign: 'center', color: 'var(--pakki-fg-muted)' }}>{getCopy('loading')}</div>}>
+									{renderFeedStageRoute(activeRoute)}
+								</Suspense>
 							</section>
 						) : (
 							<section className={styles.stageCard} data-pakki-route-stage="true" data-route-id={activeId ?? 'unknown'}>
