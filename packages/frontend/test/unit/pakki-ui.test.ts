@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { act } from 'react';
 import { ref } from 'vue';
 import { createRoot } from 'react-dom/client';
@@ -1745,6 +1747,41 @@ describe('pakki nav customization', () => {
 		} finally {
 			delete window.document.documentElement.dataset.ui;
 			popupSpy.mockRestore();
+		}
+	});
+
+	test('splits Pakki Serif CJK font into CJK-only chunks under /static-assets/fonts/GenRyuMin/chunks/', () => {
+		const frontendRoot = fs.existsSync(path.resolve(process.cwd(), 'src/ui/pakki/pakki-theme.scss'))
+			? process.cwd()
+			: path.resolve(process.cwd(), 'packages/frontend');
+		const themeScss = fs.readFileSync(
+			path.resolve(frontendRoot, 'src/ui/pakki/pakki-theme.scss'),
+			'utf8',
+		);
+		expect(themeScss).not.toContain('GenRyuMin2TC-R.woff2');
+
+		const cjkCss = fs.readFileSync(
+			path.resolve(frontendRoot, 'src/ui/pakki/pakki-cjk-font.css'),
+			'utf8',
+		);
+		const faceMatches = Array.from(cjkCss.matchAll(/@font-face\s*\{([\s\S]*?)\}/g));
+		expect(faceMatches.length).toBeGreaterThan(50);
+
+		const chunksDir = path.resolve(frontendRoot, '../backend/assets/fonts/GenRyuMin/chunks');
+		for (const [, body] of faceMatches) {
+			expect(body).toContain("font-family:'PakkiCJK'");
+			const urlMatch = body.match(/url\('\/static-assets\/fonts\/GenRyuMin\/chunks\/([^']+)'\)/);
+			expect(urlMatch).not.toBeNull();
+			const chunkPath = path.resolve(chunksDir, urlMatch![1]);
+			expect(fs.existsSync(chunkPath)).toBe(true);
+
+			const rangeMatch = body.match(/unicode-range:([^;]+);/);
+			expect(rangeMatch).not.toBeNull();
+			for (const token of rangeMatch![1].split(',')) {
+				const hex = token.trim().replace(/^U\+/i, '').split('-')[0];
+				const cp = Number.parseInt(hex, 16);
+				expect(cp).toBeGreaterThanOrEqual(0x2E80);
+			}
 		}
 	});
 });

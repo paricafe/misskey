@@ -90,6 +90,14 @@ if (window.innerWidth > 1024) {
 	}
 }
 
+let pakkiSerifFontLoaded = false;
+
+function ensurePakkiSerifFontLoaded(): void {
+	if (pakkiSerifFontLoaded) return;
+	pakkiSerifFontLoaded = true;
+	void import('@/ui/pakki/pakki-cjk-font.css');
+}
+
 const bridge = createPakkiBridge({
 	pageMetadata,
 });
@@ -98,6 +106,9 @@ const htmlEl = window.document.documentElement;
 const bodyEl = window.document.body;
 htmlEl.dataset.ui = 'pakki';
 bodyEl.dataset.ui = 'pakki';
+if (bridge.getSnapshot().pakkiFont === 'serif') {
+	ensurePakkiSerifFontLoaded();
+}
 let lastAppliedDarkMode: boolean | null = bridge.getSnapshot().darkMode;
 let lastAppliedContrast = bridge.getSnapshot().pakkiContrast;
 syncPakkiBootCache(lastAppliedDarkMode, lastAppliedContrast);
@@ -126,6 +137,9 @@ onMounted(() => {
 		bodyEl.dataset.pakkiViewport = snapshot.viewport;
 		htmlEl.dataset.pakkiFont = snapshot.pakkiFont;
 		bodyEl.dataset.pakkiFont = snapshot.pakkiFont;
+		if (snapshot.pakkiFont === 'serif') {
+			ensurePakkiSerifFontLoaded();
+		}
 		htmlEl.dataset.pakkiContrast = snapshot.pakkiContrast;
 		bodyEl.dataset.pakkiContrast = snapshot.pakkiContrast;
 		bodyEl.style.setProperty(
