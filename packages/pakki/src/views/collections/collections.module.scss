@@ -1,0 +1,206 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.collectionRoot {
+	display: flex;
+	flex-direction: column;
+	min-height: 55dvh;
+}
+
+.sectionBody {
+	padding: 14px 16px 24px;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.itemCard {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 12px 14px;
+	border-radius: var(--pakki-radius-md);
+	border: 1px solid var(--pakki-border);
+	background: var(--pakki-surface);
+	transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.itemCardClickable {
+	cursor: pointer;
+
+	&:hover {
+		border-color: var(--pakki-border-strong);
+		background: var(--pakki-surface-control);
+	}
+}
+
+.itemMain {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	min-width: 0;
+	flex: 1;
+}
+
+.itemTitle {
+	font-size: 0.96rem;
+	font-weight: 700;
+	color: var(--pakki-fg-strong);
+}
+
+.itemMeta {
+	font-size: 0.8rem;
+	color: var(--pakki-fg-muted);
+}
+
+.rowActions {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	flex-shrink: 0;
+}
+
+.formPanel {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 14px;
+	border-radius: var(--pakki-radius-md);
+	border: 1px solid var(--pakki-border-strong);
+	background: var(--pakki-surface);
+}
+
+.fieldLabel {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	font-size: 0.82rem;
+	font-weight: 600;
+	color: var(--pakki-fg-muted);
+}
+
+.textInput,
+.textArea,
+.selectInput {
+	width: 100%;
+	box-sizing: border-box;
+	padding: 8px 12px;
+	border-radius: var(--pakki-radius-sm);
+	border: 1px solid var(--pakki-border-strong);
+	background: var(--pakki-bg);
+	color: var(--pakki-fg-strong);
+	font: inherit;
+	font-size: 0.9rem;
+}
+
+.textArea {
+	min-height: 76px;
+	resize: vertical;
+}
+
+.checkRow {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	align-items: center;
+}
+
+.checkLabel {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 0.84rem;
+	color: var(--pakki-fg-strong);
+	cursor: pointer;
+}
+
+.breadcrumbs {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	padding: 10px 16px;
+	border-bottom: 1px solid var(--pakki-divider);
+	font-size: 0.84rem;
+}
+
+.breadcrumbBtn {
+	appearance: none;
+	border: none;
+	background: transparent;
+	color: var(--pakki-accent);
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+	padding: 2px 4px;
+}
+
+.driveGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+	gap: 10px;
+}
+
+.driveTile {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 8px;
+	border-radius: var(--pakki-radius-md);
+	border: 1px solid var(--pakki-border);
+	background: var(--pakki-surface);
+	min-width: 0;
+	cursor: pointer;
+}
+
+.driveTileSelected {
+	border-color: var(--pakki-accent);
+	box-shadow: 0 0 0 2px color-mix(in srgb, var(--pakki-accent) 28%, transparent);
+}
+
+.driveThumb {
+	width: 100%;
+	aspect-ratio: 4 / 3;
+	border-radius: var(--pakki-radius-sm);
+	object-fit: cover;
+	background: var(--pakki-surface-control);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--pakki-fg-muted);
+	font-size: 1.5rem;
+}
+
+.driveName {
+	font-size: 0.8rem;
+	font-weight: 600;
+	color: var(--pakki-fg-strong);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.statGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+	gap: 10px;
+}
+
+.statCard {
+	padding: 12px;
+	border-radius: var(--pakki-radius-md);
+	border: 1px solid var(--pakki-border);
+	background: var(--pakki-surface);
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.statValue {
+	font-size: 1.24rem;
+	font-weight: 800;
+	color: var(--pakki-fg-strong);
+}

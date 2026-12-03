@@ -3,19 +3,21 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { getCopy } from '../core/copy.js';
 import { easeOutCubic, runPakkiTween } from '../core/motion.js';
 import styles from '../styles/pakki-shell.module.scss';
+import { DirectMessageStartDialog } from '../views/chat/DirectMessageStartDialog.js';
 import { ComposerModal } from './composer/ComposerModal.js';
 import { ContextMenu } from './note/ContextMenu.js';
 import { Lightbox } from './note/Lightbox.js';
 import { ReactionPicker } from './note/ReactionPicker.js';
 import { SignInDialog } from './SignInDialog.js';
-import { DirectMessageStartDialog } from '../views/chat/DirectMessageStartDialog.js';
 import type { PakkiOverlayDialog, PakkiOverlayStore } from '../core/overlay.js';
 import type { PakkiSessionStore } from '../core/session.js';
+
+const DrivePickerModal = lazy(() => import('../views/collections/DrivePickerModal.js').then((m) => ({ default: m.DrivePickerModal })));
 
 function PromptDialog(props: {
 	dialog: Extract<PakkiOverlayDialog, { kind: 'prompt' }>;
@@ -202,6 +204,15 @@ export function OverlayHost(props: {
 							onStarted={topDialog.onStarted}
 							onClose={() => props.overlay.dismissDialog(topDialog.id, false)}
 						/>
+					) : topDialog.kind === 'drive-picker' ? (
+						<Suspense fallback={<div style={{ padding: '24px', textAlign: 'center', color: 'var(--pakki-fg-muted)' }}>{getCopy('loading')}</div>}>
+							<DrivePickerModal
+								multiple={topDialog.multiple}
+								initialSelected={topDialog.initialSelected}
+								onConfirm={(files) => props.overlay.dismissDialog(topDialog.id, files)}
+								onClose={() => props.overlay.dismissDialog(topDialog.id, null)}
+							/>
+						</Suspense>
 					) : null}
 				</div>
 			</div>

@@ -4,6 +4,7 @@
  */
 
 import { CHAT_PAGES_COPY_TABLE } from './copy-chat-pages.js';
+import { COLLECTIONS_SETTINGS_COPY_TABLE } from './copy-collections-settings.js';
 import { SHELL_COPY_TABLE } from './copy-shell.js';
 import { SOCIAL_COPY_TABLE } from './copy-social.js';
 import { VIEWS_COPY_TABLE } from './copy-views.js';
@@ -90,6 +91,7 @@ const COPY_TABLE = {
 	...SHELL_COPY_TABLE,
 	...VIEWS_COPY_TABLE,
 	...CHAT_PAGES_COPY_TABLE,
+	...COLLECTIONS_SETTINGS_COPY_TABLE,
 } as const;
 
 export type PakkiCopyKey = keyof typeof COPY_TABLE;

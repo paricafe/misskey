@@ -38,6 +38,15 @@ const ChatRoomView = lazy(() => import('../views/chat/ChatRoomView.js').then((m)
 const PagesListView = lazy(() => import('../views/pages/PagesListView.js').then((m) => ({ default: m.PagesListView })));
 const PageDetailView = lazy(() => import('../views/pages/PageDetailView.js').then((m) => ({ default: m.PageDetailView })));
 const PageEditorView = lazy(() => import('../views/pages/PageEditorView.js').then((m) => ({ default: m.PageEditorView })));
+const ListsView = lazy(() => import('../views/collections/ListsView.js').then((m) => ({ default: m.ListsView })));
+const AntennasView = lazy(() => import('../views/collections/AntennasView.js').then((m) => ({ default: m.AntennasView })));
+const ClipsView = lazy(() => import('../views/collections/ClipsView.js').then((m) => ({ default: m.ClipsView })));
+const FavoritesView = lazy(() => import('../views/collections/FavoritesView.js').then((m) => ({ default: m.FavoritesView })));
+const FollowRequestsView = lazy(() => import('../views/collections/FollowRequestsView.js').then((m) => ({ default: m.FollowRequestsView })));
+const DriveView = lazy(() => import('../views/collections/DriveView.js').then((m) => ({ default: m.DriveView })));
+const AnnouncementsView = lazy(() => import('../views/collections/AnnouncementsView.js').then((m) => ({ default: m.AnnouncementsView })));
+const InstanceInfoView = lazy(() => import('../views/collections/InstanceInfoView.js').then((m) => ({ default: m.InstanceInfoView })));
+const SettingsView = lazy(() => import('../views/settings/SettingsView.js').then((m) => ({ default: m.SettingsView })));
 
 const FEED_STAGE_IDS = new Set<PakkiNativeRouteId>([
 	'timeline',
@@ -52,6 +61,16 @@ const FEED_STAGE_IDS = new Set<PakkiNativeRouteId>([
 	'pages-list',
 	'page-view',
 	'page-editor',
+	'lists',
+	'antennas',
+	'clips',
+	'favorites',
+	'follow-requests',
+	'drive',
+	'announcements',
+	'instance-info',
+	'about',
+	'settings',
 ]);
 
 function renderFeedStageRoute(route: ResolvedPakkiRoute) {
@@ -86,6 +105,26 @@ function renderFeedStageRoute(route: ResolvedPakkiRoute) {
 			return <PageDetailView username={route.params.username} pageName={route.params.pageName} />;
 		case 'page-editor':
 			return <PageEditorView pageId={route.params.pageId} />;
+		case 'lists':
+			return <ListsView listId={route.params.listId} />;
+		case 'antennas':
+			return <AntennasView antennaId={route.params.antennaId} />;
+		case 'clips':
+			return <ClipsView clipId={route.params.clipId} />;
+		case 'favorites':
+			return <FavoritesView />;
+		case 'follow-requests':
+			return <FollowRequestsView />;
+		case 'drive':
+			return <DriveView folderId={route.params.folderId} fileId={route.params.fileId} />;
+		case 'announcements':
+			return <AnnouncementsView announcementId={route.params.announcementId} />;
+		case 'instance-info':
+			return <InstanceInfoView host={route.params.host} />;
+		case 'about':
+			return <InstanceInfoView />;
+		case 'settings':
+			return <SettingsView section={route.params.section} />;
 		default:
 			return null;
 	}
@@ -122,10 +161,15 @@ function resolveRouteTitle(routeId: PakkiNativeRouteId | null): string {
 			return getCopy('navClips');
 		case 'favorites':
 			return getCopy('navFavorites');
+		case 'follow-requests':
+			return getCopy('navFollowRequests');
 		case 'drive':
 			return getCopy('navDrive');
 		case 'announcements':
 			return getCopy('navAnnouncements');
+		case 'instance-info':
+		case 'about':
+			return getCopy('instanceStatsTitle');
 		case 'settings':
 			return getCopy('navSettings');
 		default:
@@ -284,39 +328,7 @@ export function PakkiShell(props: {
 									{renderFeedStageRoute(activeRoute)}
 								</Suspense>
 							</section>
-						) : (
-							<section className={styles.stageCard} data-pakki-route-stage="true" data-route-id={activeId ?? 'unknown'}>
-								<div className={styles.pillTagRow}>
-									<span className={styles.pillTag}>{getCopy('standaloneBadge')}</span>
-									<span className={styles.pillTag}>{getCopy('routeOwnershipNative')}</span>
-									{activeRoute.kind === 'pakki' ? (
-										<span className={styles.pillTag}>{activeRoute.id}</span>
-									) : null}
-								</div>
-
-								<h1 className={styles.stageHeadline}>{routeTitle}</h1>
-								<p className={styles.stageLead}>{getCopy('stageZeroReady')}</p>
-
-								<div className={styles.panel}>
-									<h2 className={styles.panelTitle}>{getCopy('fallbackSectionTitle')}</h2>
-									<p className={styles.stageLead}>{getCopy('fallbackSectionDesc')}</p>
-									<div className={styles.actionRow}>
-										<a
-											href="/admin"
-											className={styles.actionLinkBtn}
-											data-pakki-fallback-admin="true"
-											onClick={(ev) => {
-												ev.preventDefault();
-												handleNavigate('/admin');
-											}}
-										>
-											<i className="ti ti-external-link" aria-hidden="true" />
-											<span>{getCopy('openFallbackAdmin')}</span>
-										</a>
-									</div>
-								</div>
-							</section>
-						)}
+						) : null}
 					</main>
 
 					<aside className={styles.rightRail}>
