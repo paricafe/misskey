@@ -931,6 +931,11 @@ definePage(computed(() => {
 	border-radius: 16px;
 }
 
+:global(body[data-ui='pakki']) .newButton {
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
+}
+
 .newIcon {
 	display: inline-block;
 	margin-right: 8px;

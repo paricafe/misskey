@@ -51,6 +51,7 @@ import { shouldSuggestReload } from '@/utility/reload-suggest.js';
 import { h } from '@/ui/pakki/h.js';
 import { PakkiApp } from '@/ui/pakki/PakkiApp.js';
 import { createPakkiBridge } from '@/ui/pakki/bridge.js';
+import { syncPakkiBootCache } from '@/ui/pakki/pakki-boot-cache.js';
 import { getPakkiTheme } from '@/ui/pakki/pakki-palette.js';
 import '@/ui/pakki/pakki-theme.scss';
 import '@/ui/pakki/pakki-contrast.scss';
@@ -99,10 +100,12 @@ htmlEl.dataset.ui = 'pakki';
 bodyEl.dataset.ui = 'pakki';
 let lastAppliedDarkMode: boolean | null = bridge.getSnapshot().darkMode;
 let lastAppliedContrast = bridge.getSnapshot().pakkiContrast;
+syncPakkiBootCache(lastAppliedDarkMode, lastAppliedContrast);
 themeManager.setUiOverride(getPakkiTheme(lastAppliedDarkMode, lastAppliedContrast), false);
 
 const handleRouteChange = () => {
 	drawerMenuShowing.value = false;
+	pageMetadata.value = null;
 };
 mainRouter.on('change', handleRouteChange);
 
@@ -132,6 +135,7 @@ onMounted(() => {
 		if (lastAppliedDarkMode !== snapshot.darkMode || lastAppliedContrast !== snapshot.pakkiContrast) {
 			lastAppliedDarkMode = snapshot.darkMode;
 			lastAppliedContrast = snapshot.pakkiContrast;
+			syncPakkiBootCache(snapshot.darkMode, snapshot.pakkiContrast);
 			themeManager.setUiOverride(getPakkiTheme(snapshot.darkMode, snapshot.pakkiContrast), false);
 		}
 	};

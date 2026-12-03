@@ -18,8 +18,8 @@
 	border-radius: 999px;
 	corner-shape: round;
 	background: var(--pakki-dock-glass, var(--pakki-glass));
-	backdrop-filter: saturate(180%) blur(22px);
 	-webkit-backdrop-filter: saturate(180%) blur(22px);
+	backdrop-filter: saturate(180%) blur(22px);
 	box-shadow: var(--pakki-shadow-floating);
 	box-sizing: border-box;
 	touch-action: none;
@@ -45,6 +45,13 @@
 
 .mobileDockIndicatorDragging {
 	transition: opacity 120ms var(--pakki-ease-out);
+}
+
+:global([data-pakki-stage-dragging='true']) .mobileBottomBar,
+:global([data-pakki-drawer-open='true']) .mobileBottomBar {
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+	background: var(--pakki-surface-nested);
 }
 
 .mobileBottomBtn {
@@ -78,7 +85,7 @@
 	width: 52px;
 	height: 52px;
 	border: none;
-	border-radius: var(--pakki-radius-md);
+	border-radius: var(--pakki-radius-lg);
 	corner-shape: var(--pakki-corner);
 	background: var(--pakki-cta-bg);
 	color: var(--pakki-cta-fg);
@@ -144,7 +151,7 @@
 	transition: padding 220ms var(--pakki-ease-out);
 
 	.accountAccordionOpen & {
-		padding: 6px 4px;
+		padding: 4px;
 	}
 }
 
@@ -155,7 +162,7 @@
 	width: 100%;
 	padding: 7px 10px;
 	border: none;
-	border-radius: var(--pakki-radius-sm);
+	border-radius: calc(var(--pakki-radius-md) - 4px);
 	corner-shape: var(--pakki-corner);
 	background: transparent;
 	color: var(--MI_THEME-fg);
@@ -174,7 +181,7 @@
 .accountRowAvatar {
 	width: 24px;
 	height: 24px;
-	border-radius: var(--pakki-radius-xs);
+	border-radius: var(--pakki-radius-avatar);
 	corner-shape: var(--pakki-corner);
 	object-fit: cover;
 	flex-shrink: 0;
@@ -266,6 +273,9 @@
 	box-sizing: border-box;
 	overflow-y: auto;
 	overflow-x: hidden;
+	visibility: visible;
+	contain: layout style paint;
+	transition: visibility 0s linear 0s;
 	padding: 16px 12px calc(24px + env(safe-area-inset-bottom, 0px));
 	background: var(--pakki-drawer-bg);
 	color: var(--MI_THEME-fg);
@@ -277,6 +287,8 @@
 
 	&.sideDrawerClosed {
 		pointer-events: none;
+		visibility: hidden;
+		transition: visibility 0s linear 280ms;
 	}
 }
 
@@ -340,7 +352,7 @@
 	}
 }
 
-@media (max-width: 720px) {
+@media (max-width: 719.98px) {
 	.sideDrawer {
 		padding: 12px 10px calc(20px + env(safe-area-inset-bottom, 0px));
 	}
@@ -355,5 +367,12 @@
 }
 
 .drawerStatLabel {
+	color: var(--pakki-fg-muted);
+}
+
+.drawerContrastLabel {
+	padding: 6px 10px 2px;
+	font-size: 11px;
+	font-weight: 600;
 	color: var(--pakki-fg-muted);
 }

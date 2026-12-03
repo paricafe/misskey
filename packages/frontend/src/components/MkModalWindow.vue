@@ -152,4 +152,16 @@ defineExpose({
 	background: var(--MI_THEME-bg);
 	border-top: 1px solid var(--MI_THEME-divider);
 }
+
+:global(body[data-ui='pakki']) {
+	.root {
+		border-radius: var(--pakki-radius-xl);
+		corner-shape: var(--pakki-corner);
+
+		&.asDrawer {
+			border-radius: var(--pakki-radius-sheet) var(--pakki-radius-sheet) 0 0;
+			corner-shape: var(--pakki-corner);
+		}
+	}
+}
 </style>

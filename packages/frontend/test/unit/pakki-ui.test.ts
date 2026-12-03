@@ -49,6 +49,7 @@ import {
 	canPublishQuickNote,
 	classifyViewport,
 	filterCommandItems,
+	isPakkiPeerRoute,
 	isRouteActive,
 	isTimelinePath,
 	isValidPollDraft,
@@ -56,6 +57,10 @@ import {
 	shouldHideMobileFab,
 	shouldUseWideLayout,
 } from '@/ui/pakki/layout-rules.js';
+import { getPakkiBootThemeCache } from '@/ui/pakki/pakki-palette.js';
+import { openInstanceMenu } from '@/ui/_common_/common.js';
+import * as os from '@/os.js';
+import { mainRouter, getInAppHistoryDepth, navigatePeerRoot, goBackInApp } from '@/router.js';
 
 const uiModeSpies = vi.hoisted(() => ({
 	setItem: vi.fn(),
@@ -140,7 +145,7 @@ function makeSnapshot(overrides: Partial<PakkiSnapshot> = {}): PakkiSnapshot {
 		themePreviewMode: false,
 		allowSignup: true,
 		pakkiFont: 'serif',
-		pakkiContrast: 'high',
+		pakkiContrast: 'medium',
 		...overrides,
 	};
 }
@@ -172,6 +177,7 @@ function createMockBridge(initial: PakkiSnapshot): {
 		}),
 		switchUi: vi.fn(),
 		toggleDarkMode: vi.fn().mockResolvedValue(undefined),
+		setPakkiContrast: vi.fn(),
 		setTimelineSrc: vi.fn(),
 		toggleTimelineFilter: vi.fn(),
 		reloadTimeline: vi.fn(),
@@ -309,7 +315,8 @@ describe('layout-rules', () => {
 		expect(isTimelinePath('/explore')).toBe(false);
 
 		expect(shouldUseWideLayout('/', false, false)).toBe(false);
-		expect(shouldUseWideLayout('/settings/profile', false, false)).toBe(true);
+		expect(shouldUseWideLayout('/settings/profile', false, false)).toBe(false);
+		expect(shouldUseWideLayout('/my/drive', false, false)).toBe(false);
 		expect(shouldUseWideLayout('/admin/users', false, false)).toBe(true);
 		expect(shouldUseWideLayout('/chat', false, false)).toBe(false);
 		expect(shouldUseWideLayout('/chat/room/1', false, false)).toBe(false);
@@ -494,7 +501,7 @@ describe('PakkiApp React 19 shell', () => {
 		await act(async () => {
 			exploreBtn?.click();
 		});
-		expect(actions.navigate).toHaveBeenCalledWith('/explore');
+		expect(actions.navigate).toHaveBeenCalledWith('/explore', { mode: 'peer' });
 
 		const localTab = Array.from(container.querySelectorAll<HTMLButtonElement>('button[role="tab"]'))
 			.find((btn) => btn.textContent?.includes(i18n.ts._timelines.local));
@@ -682,7 +689,7 @@ describe('PakkiApp React 19 shell', () => {
 		await act(async () => {
 			annBtn?.click();
 		});
-		expect(actions.navigate).toHaveBeenCalledWith('/announcements');
+		expect(actions.navigate).toHaveBeenCalledWith('/announcements', { mode: 'peer' });
 	});
 
 	test('defines all 62 themeProps in monochrome Pakki palettes without forbidden accent colors', () => {
@@ -1445,7 +1452,7 @@ describe('pakki nav customization', () => {
 			dispatchPointerEvent(dock!, 'pointerup', { clientX: 330, clientY: 728 });
 		});
 		expect(indicator?.getAttribute('data-pakki-dock-dragging')).toBe('false');
-		expect(actions.navigate).toHaveBeenCalledWith('/chat');
+		expect(actions.navigate).toHaveBeenCalledWith('/chat', { mode: 'peer' });
 	});
 
 	test('tracks finger drag offset 1:1 on stage and resolves release snap', async () => {
@@ -1467,9 +1474,11 @@ describe('pakki nav customization', () => {
 				window.dispatchEvent(new CustomEvent('pakki:drawer-drag', {
 					detail: { phase: 'move', deltaX: 110 },
 				}));
+				await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
 			});
 			expect(stage?.style.transform).toBe('translate3d(110px, 0, 0)');
-			expect(window.document.body.dataset.pakkiDrawerOpen).toBe('true');
+			expect(stage?.getAttribute('data-pakki-stage-dragging')).toBe('true');
+			expect(container.querySelector('[data-pakki-drawer="true"]')?.hasAttribute('aria-hidden')).toBe(false);
 
 			await act(async () => {
 				window.dispatchEvent(new CustomEvent('pakki:drawer-drag', {
@@ -1477,6 +1486,7 @@ describe('pakki nav customization', () => {
 				}));
 			});
 			expect(container.querySelector('[data-pakki-drawer-open="true"]')).not.toBeNull();
+			expect(window.document.body.dataset.pakkiDrawerOpen).toBe('true');
 			expect(stage?.style.transform).toBe('');
 
 			await act(async () => {
@@ -1579,5 +1589,92 @@ describe('pakki nav customization', () => {
 			paletteInput?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
 		});
 		expect(actions.navigate).toHaveBeenCalledWith('/search?q=pakki%20search');
+	});
+
+	test('defaults contrast to medium, provides hex boot caches, and switches contrast inside side drawer below theme toggle', async () => {
+		const lightMed = getPakkiBootThemeCache(false);
+		const darkLow = getPakkiBootThemeCache(true, 'low');
+		expect(lightMed).toEqual({
+			bg: '#f8f8fa',
+			fg: '#26262c',
+			accent: '#2b2b33',
+			htmlThemeColor: '#f8f8fa',
+			colorScheme: 'light',
+			contrast: 'medium',
+		});
+		expect(darkLow.htmlThemeColor).toBe('#16161a');
+		expect(getPakkiTheme(false).id).toBe('pakki-light-medium');
+
+		const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile', pakkiContrast: 'medium' }));
+		await act(async () => {
+			window.dispatchEvent(new CustomEvent('pakki:open-drawer'));
+		});
+
+		const drawer = container.querySelector<HTMLElement>('[data-pakki-drawer="true"]');
+		const themeBtn = Array.from(drawer?.querySelectorAll('button') ?? [])
+			.find((b) => Boolean(b.querySelector('.ti-moon, .ti-sun')));
+		const contrastGroup = drawer?.querySelector<HTMLElement>('[data-pakki-drawer-contrast="true"]');
+		expect(themeBtn).toBeDefined();
+		expect(contrastGroup).not.toBeNull();
+		expect(Boolean((themeBtn!.compareDocumentPosition(contrastGroup!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+
+		const lowBtn = contrastGroup?.querySelector<HTMLButtonElement>('[data-pakki-contrast-option="low"]');
+		expect(contrastGroup?.querySelector('[data-pakki-contrast-option="medium"]')?.getAttribute('aria-pressed')).toBe('true');
+		await act(async () => {
+			lowBtn?.click();
+		});
+		expect(actions.setPakkiContrast).toHaveBeenCalledWith('low');
+		expect(container.querySelector('[data-pakki-drawer-open="true"]')).not.toBeNull();
+	});
+
+	test('separates peer tab navigation from hierarchical pushes and unwinds depth cleanly', async () => {
+		expect(isPakkiPeerRoute('/', true, true)).toBe(true);
+		expect(isPakkiPeerRoute('/explore', true, true)).toBe(true);
+		expect(isPakkiPeerRoute('/my/notifications', true, true)).toBe(true);
+		expect(isPakkiPeerRoute('/chat', true, true)).toBe(true);
+		expect(isPakkiPeerRoute('/announcements', true, true)).toBe(false);
+		expect(isPakkiPeerRoute('/settings', true, true)).toBe(false);
+		expect(isPakkiPeerRoute('/announcements', false, false)).toBe(true);
+
+		const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'desktop' }));
+		const settingsNavBtn = container.querySelector<HTMLButtonElement>('[data-pakki-nav-id="settings"]');
+		await act(async () => {
+			settingsNavBtn?.click();
+		});
+		expect(actions.navigate).toHaveBeenCalledWith('/settings', { mode: 'push' });
+
+		window.history.replaceState({ __mkDepth: 0 }, '', '/');
+		mainRouter.replaceByPath('/');
+		expect(getInAppHistoryDepth()).toBe(0);
+		navigatePeerRoot('/explore');
+		expect(getInAppHistoryDepth()).toBe(0);
+		expect(mainRouter.getCurrentFullPath()).toBe('/explore');
+
+		mainRouter.pushByPath('/notes/test-1');
+		expect(getInAppHistoryDepth()).toBe(1);
+		goBackInApp('/fallback');
+		vi.useFakeTimers();
+		try {
+			navigatePeerRoot('/explore');
+			vi.advanceTimersByTime(220);
+			expect(getInAppHistoryDepth()).toBe(0);
+			expect(mainRouter.getCurrentFullPath()).toBe('/explore');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	test('omits ads entries from instance menu when Pakki UI is active', () => {
+		const popupSpy = vi.spyOn(os, 'popupMenu').mockImplementation(() => ({ dispose: vi.fn() }) as never);
+		window.document.documentElement.dataset.ui = 'pakki';
+		try {
+			openInstanceMenu(null);
+			expect(popupSpy).toHaveBeenCalledOnce();
+			const menuItems = popupSpy.mock.calls[0]?.[0] ?? [];
+			expect(menuItems.some((item) => item && 'to' in item && item.to === '/ads')).toBe(false);
+		} finally {
+			delete window.document.documentElement.dataset.ui;
+			popupSpy.mockRestore();
+		}
 	});
 });

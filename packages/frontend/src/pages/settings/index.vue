@@ -10,6 +10,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<div class="body">
 				<div v-if="!narrow || currentPage?.route.name == null" class="nav">
 					<header v-if="isPakkiUi && narrow && currentPage?.route.name == null" class="pakkiSettingsHeader" data-pakki-settings-header="true">
+						<button type="button" class="_button pakkiSettingsBack" :aria-label="i18n.ts.goBack" data-pakki-settings-root-back="true" @click="goBackInApp('/')">
+							<i class="ti ti-arrow-left"></i>
+						</button>
 						<h1 class="pakkiSettingsTitle">{{ i18n.ts.settings }}</h1>
 					</header>
 					<div class="_gaps_s">
@@ -28,7 +31,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</div>
 				<div v-if="!(narrow && currentPage?.route.name == null)" class="main">
 					<header v-if="isPakkiUi" class="pakkiSettingsHeader" data-pakki-settings-header="true">
-						<button v-if="narrow" type="button" class="_button pakkiSettingsBack" :aria-label="i18n.ts.goBack" @click="router.push('/settings')">
+						<button v-if="narrow" type="button" class="_button pakkiSettingsBack" :aria-label="i18n.ts.goBack" @click="goBackInApp('/settings')">
 							<i class="ti ti-arrow-left"></i>
 						</button>
 						<h1 class="pakkiSettingsTitle">{{ childInfo?.title || i18n.ts.settings }}</h1>
@@ -58,7 +61,7 @@ import { clearCache } from '@/utility/clear-cache.js';
 import { instance } from '@/instance.js';
 import { definePage, provideMetadataReceiver, provideReactiveMetadata } from '@/page.js';
 import * as os from '@/os.js';
-import { useRouter } from '@/router.js';
+import { goBackInApp, useRouter } from '@/router.js';
 import { enableAutoBackup, getPreferencesProfileMenu } from '@/preferences/utility.js';
 import { store } from '@/store.js';
 import { signout } from '@/signout.js';
@@ -84,7 +87,7 @@ const childInfo = ref<null | PageMetadata>(null);
 
 const router = useRouter();
 
-const narrow = ref(false);
+const narrow = ref(isPakkiUi && typeof window !== 'undefined' && window.innerWidth < 720);
 const NARROW_THRESHOLD = 600;
 
 const currentPage = computed(() => router.currentRef.value.child);
@@ -289,6 +292,11 @@ definePage(() => INFO.value);
 	}
 }
 
+.vvcocwet[data-pakki-settings='true'].wide > .body > .nav {
+	width: 32%;
+	padding-right: 20px;
+}
+
 .pakkiSettingsHeader {
 	display: flex;
 	align-items: center;
@@ -304,7 +312,8 @@ definePage(() => INFO.value);
 	justify-content: center;
 	width: 34px;
 	height: 34px;
-	border-radius: 10px;
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
 	color: var(--MI_THEME-fg);
 
 	&:hover {

@@ -52,9 +52,12 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	inert,
 }) => {
 	const dockRef = useRef<HTMLElement | null>(null);
+	const indicatorRef = useRef<HTMLDivElement | null>(null);
+	const indicatorRafRef = useRef<number | null>(null);
 	const dragRef = useRef<DockDragState | null>(null);
 	const suppressClickRef = useRef(false);
-	const [dragSlotPos, setDragSlotPos] = useState<number | null>(null);
+	const [isDockDragging, setIsDockDragging] = useState(false);
+	const [dragHighlightIndex, setDragHighlightIndex] = useState<number | null>(null);
 
 	const thirdRoute = snapshot.user ? '/my/notifications' : '/announcements';
 	const thirdIcon = snapshot.user ? 'ti ti-bell' : 'ti ti-speakerphone';
@@ -99,13 +102,25 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	];
 
 	const activeIndex = tabs.findIndex((tab) => isRouteActive(snapshot.fullPath, tab.route, tab.exact));
-	const highlightedIndex = dragSlotPos != null ? Math.round(dragSlotPos) : activeIndex;
+	const highlightedIndex = dragHighlightIndex != null ? dragHighlightIndex : activeIndex;
 
 	useEffect(() => {
 		if (!inert) return;
+		if (indicatorRafRef.current != null) {
+			window.cancelAnimationFrame(indicatorRafRef.current);
+			indicatorRafRef.current = null;
+		}
 		dragRef.current = null;
-		setDragSlotPos(null);
+		setIsDockDragging(false);
+		setDragHighlightIndex(null);
 	}, [inert]);
+
+	useEffect(() => () => {
+		if (indicatorRafRef.current != null) {
+			window.cancelAnimationFrame(indicatorRafRef.current);
+			indicatorRafRef.current = null;
+		}
+	}, []);
 
 	const activateTab = useCallback((tab: MobileDockTab) => {
 		if (tab.scrollToTopOnActive && isRouteActive(snapshot.fullPath, tab.route, tab.exact)) {
@@ -113,7 +128,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			return;
 		}
 		if (!isRouteActive(snapshot.fullPath, tab.route, tab.exact)) {
-			actions.navigate(tab.route);
+			actions.navigate(tab.route, { mode: 'peer' });
 		}
 	}, [actions, onScrollToTop, snapshot.fullPath]);
 
@@ -156,13 +171,22 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			drag.dragging = true;
 			suppressClickRef.current = true;
 			syncPointerCapture(dockRef.current, ev.pointerId, true);
+			setIsDockDragging(true);
 		}
 
 		const nextSlot = drag.anchorAtFinger
 			? clampSlot((ev.clientX - drag.trackLeft) / drag.slotWidth - 0.5, maxSlot)
 			: clampSlot(drag.startSlot + dx / drag.slotWidth, maxSlot);
 		drag.slotPos = nextSlot;
-		setDragSlotPos(nextSlot);
+		if (indicatorRafRef.current == null) {
+			indicatorRafRef.current = window.requestAnimationFrame(() => {
+				indicatorRafRef.current = null;
+				if (!dragRef.current || !indicatorRef.current) return;
+				indicatorRef.current.style.transform = `translate3d(${(dragRef.current.slotPos * 100).toFixed(2)}%, 0, 0)`;
+			});
+		}
+		const rounded = Math.round(nextSlot);
+		setDragHighlightIndex((prev) => (prev === rounded ? prev : rounded));
 	}, [tabs.length]);
 
 	const finishDockDrag = useCallback((ev: ReactPointerEvent<HTMLElement>, canceled: boolean) => {
@@ -170,14 +194,22 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		if (!drag || drag.pointerId !== ev.pointerId) return;
 		dragRef.current = null;
 		syncPointerCapture(dockRef.current, ev.pointerId, false);
+		if (indicatorRafRef.current != null) {
+			window.cancelAnimationFrame(indicatorRafRef.current);
+			indicatorRafRef.current = null;
+		}
+		setIsDockDragging(false);
+		setDragHighlightIndex(null);
 
 		if (drag.dragging) {
 			const targetIndex = Math.max(0, Math.min(tabs.length - 1, Math.round(drag.slotPos)));
-			setDragSlotPos(null);
+			if (indicatorRef.current) {
+				indicatorRef.current.style.transform = `translate3d(${targetIndex * 100}%, 0, 0)`;
+			}
 			if (!canceled && targetIndex !== activeIndex) {
 				const targetTab = tabs[targetIndex];
 				if (targetTab) {
-					actions.navigate(targetTab.route);
+					actions.navigate(targetTab.route, { mode: 'peer' });
 				}
 			}
 			window.setTimeout(() => {
@@ -185,11 +217,10 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			}, 0);
 			return;
 		}
-		setDragSlotPos(null);
 	}, [actions, activeIndex, tabs]);
 
-	const indicatorSlot = dragSlotPos != null ? dragSlotPos : (activeIndex >= 0 ? activeIndex : 0);
-	const indicatorVisible = dragSlotPos != null || activeIndex >= 0;
+	const indicatorSlot = activeIndex >= 0 ? activeIndex : 0;
+	const indicatorVisible = isDockDragging || activeIndex >= 0;
 
 	return h(Fragment, null,
 		showFab && h('button', {
@@ -214,12 +245,13 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		},
 		h('div', {
 			key: 'dock-indicator',
+			ref: indicatorRef,
 			className: cx(
 				styles.mobileDockIndicator,
-				dragSlotPos != null && styles.mobileDockIndicatorDragging,
+				isDockDragging && styles.mobileDockIndicatorDragging,
 			),
 			'data-pakki-dock-indicator': 'true',
-			'data-pakki-dock-dragging': dragSlotPos != null ? 'true' : 'false',
+			'data-pakki-dock-dragging': isDockDragging ? 'true' : 'false',
 			'aria-hidden': true,
 			style: {
 				opacity: indicatorVisible ? 1 : 0,

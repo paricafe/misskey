@@ -17,6 +17,15 @@ import { i18n } from '@/i18n.js';
 import * as os from '@/os.js';
 import { prefer } from '@/preferences.js';
 
+function toHexColorString(value: string): string {
+	const trimmed = value.trim();
+	if (/^#[0-9a-f]{3,8}$/i.test(trimmed)) return trimmed;
+	const rgbMatch = trimmed.match(/^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/i);
+	if (!rgbMatch) return value;
+	const toHex = (n: string) => Math.max(0, Math.min(255, Number.parseInt(n, 10))).toString(16).padStart(2, '0');
+	return `#${toHex(rgbMatch[1])}${toHex(rgbMatch[2])}${toHex(rgbMatch[3])}`;
+}
+
 type ThemeManagerEvents = {
 	'themeChanging': () => void;
 	'themeChanged': () => void;
@@ -38,6 +47,10 @@ class ThemeManager extends EventEmitter<ThemeManagerEvents> {
 
 	private _uiOverrideTheme: Theme | null = null;
 	private _uiOverrideCompiledTheme: CompiledTheme | null = null;
+
+	public get hasUiOverride(): boolean {
+		return this._uiOverrideTheme != null;
+	}
 
 	private _isPreviewMode = false;
 	get isPreviewMode() { return this._isPreviewMode; }
@@ -182,7 +195,7 @@ class ThemeManager extends EventEmitter<ThemeManagerEvents> {
 
 		for (const tag of window.document.head.children) {
 			if (tag.tagName === 'META' && tag.getAttribute('name') === 'theme-color') {
-				tag.setAttribute('content', this.currentCompiledTheme['htmlThemeColor']);
+				tag.setAttribute('content', toHexColorString(this.currentCompiledTheme['htmlThemeColor']));
 				break;
 			}
 		}

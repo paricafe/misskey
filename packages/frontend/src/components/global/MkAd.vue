@@ -103,11 +103,12 @@ const choseAd = (): Ad | null => {
 	return null;
 };
 
-const chosen = ref(choseAd());
+const isPakkiUi = isPakkiUiMode(ui);
+const chosen = ref(isPakkiUi ? null : choseAd());
 
 const self = computed(() => chosen.value?.url.startsWith(local));
 
-const shouldHide = ref(isPakkiUiMode(ui) ? props.specify == null : (!prefer.s.forceShowAds && $i && $i.policies.canHideAds && (props.specify == null)));
+const shouldHide = ref(isPakkiUi ? true : (!prefer.s.forceShowAds && $i && $i.policies.canHideAds && (props.specify == null)));
 
 function reduceFrequency(): void {
 	if (chosen.value == null) return;

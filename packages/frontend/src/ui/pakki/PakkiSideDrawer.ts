@@ -11,8 +11,10 @@ import { groupSecondaryNavItems } from './nav-model.js';
 import type { PakkiNavDragController } from './use-pakki-nav-drag.js';
 import { PakkiUiSwitcher } from './PakkiUiSwitcher.js';
 import shellStyles from './pakki-shell.module.scss';
+import componentStyles from './pakki-components.module.scss';
 import mobileStyles from './pakki-mobile.module.scss';
-import type { PakkiBridgeActions, PakkiNavItem, PakkiSnapshot, PakkiStoredAccount } from './types.js';
+import type { PakkiBridgeActions, PakkiContrastLevel, PakkiNavItem, PakkiSnapshot, PakkiStoredAccount } from './types.js';
+import { getPakkiCopy } from '@/utility/pakki-copy.js';
 import { i18n } from '@/i18n.js';
 
 type PakkiSideDrawerProps = {
@@ -39,7 +41,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 	const handleItemClick = useCallback((item: PakkiNavItem, anchorEl: HTMLElement | null) => {
 		onDismiss();
 		if (item.to) {
-			actions.navigate(item.to);
+			actions.navigate(item.to, { mode: 'push' });
 			return;
 		}
 		if (item.actionId) {
@@ -49,7 +51,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 
 	const navigatePath = useCallback((path: string) => {
 		onDismiss();
-		actions.navigate(path);
+		actions.navigate(path, { mode: 'push' });
 	}, [actions, onDismiss]);
 
 	const currentUser = snapshot.user;
@@ -326,6 +328,24 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 		h('i', { className: snapshot.darkMode ? 'ti ti-sun' : 'ti ti-moon' }),
 		h('span', null, `${i18n.ts._pakki.toggleTheme} (${snapshot.darkMode ? i18n.ts.light : i18n.ts.dark})`),
 		),
+		h('div', { className: mobileStyles.drawerContrastLabel }, getPakkiCopy('pakkiContrastSetting')),
+		h('div', {
+			className: componentStyles.uiSegmented,
+			role: 'group',
+			'aria-label': getPakkiCopy('pakkiContrastSetting'),
+			'data-pakki-drawer-contrast': 'true',
+		}, ([
+			{ value: 'high', label: getPakkiCopy('pakkiContrastHigh') },
+			{ value: 'medium', label: getPakkiCopy('pakkiContrastMedium') },
+			{ value: 'low', label: getPakkiCopy('pakkiContrastLow') },
+		] as const satisfies ReadonlyArray<{ value: PakkiContrastLevel; label: string }>).map((option) => h('button', {
+			key: option.value,
+			type: 'button',
+			className: cx(componentStyles.uiSegButton, snapshot.pakkiContrast === option.value && componentStyles.uiSegActive),
+			'aria-pressed': snapshot.pakkiContrast === option.value,
+			'data-pakki-contrast-option': option.value,
+			onClick: () => actions.setPakkiContrast(option.value),
+		}, option.label))),
 		snapshot.viewport !== 'mobile' && h('button', {
 			type: 'button',
 			className: mobileStyles.popoverItem,

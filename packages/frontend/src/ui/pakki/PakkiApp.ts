@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
 	clampPakkiDrawerOffset,
 	resolvePakkiDrawerWidth,
@@ -39,8 +39,13 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 	const snapshot = useSyncExternalStore(bridge.subscribe, bridge.getSnapshot, bridge.getSnapshot);
 	const [overlay, setOverlay] = useState<PakkiOverlayState>({ kind: 'none' });
 	const [wideOverride, setWideOverride] = useState(false);
-	const [drawerDragX, setDrawerDragX] = useState<number | null>(null);
+	const [isDrawerDragging, setIsDrawerDragging] = useState(false);
+	const [drawerLiveRevealed, setDrawerLiveRevealed] = useState(false);
 
+	const stageElRef = useRef<HTMLDivElement | null>(null);
+	const drawerDragXRef = useRef<number | null>(null);
+	const drawerWidthRef = useRef<number>(300);
+	const drawerDragRafRef = useRef<number | null>(null);
 	const shellElRef = useRef<HTMLDivElement | null>(null);
 	const searchInputElRef = useRef<HTMLInputElement | null>(null);
 	const dismissShieldRef = useRef<HTMLDivElement | null>(null);
@@ -97,7 +102,62 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 	const drawerOpen = overlay.kind === 'drawer';
 	const drawerOpenRef = useRef(drawerOpen);
 	drawerOpenRef.current = drawerOpen;
-	const drawerRevealed = drawerOpen || drawerDragX != null;
+	const drawerRevealed = drawerOpen || drawerLiveRevealed;
+
+	const clearStageInlineStyles = useCallback(() => {
+		const stage = stageElRef.current;
+		if (!stage) return;
+		stage.style.transform = '';
+		stage.style.removeProperty('--pakki-stage-shadow-opacity');
+	}, []);
+
+	const applyStageDragOffset = useCallback((rawOffsetPx: number) => {
+		if (drawerDragXRef.current == null) {
+			drawerWidthRef.current = resolvePakkiDrawerWidth(window.innerWidth);
+			setIsDrawerDragging(true);
+			setDrawerLiveRevealed(true);
+		}
+		const width = drawerWidthRef.current;
+		const clamped = clampPakkiDrawerOffset(rawOffsetPx, width);
+		drawerDragXRef.current = clamped;
+		if (drawerDragRafRef.current == null) {
+			drawerDragRafRef.current = window.requestAnimationFrame(() => {
+				drawerDragRafRef.current = null;
+				const stage = stageElRef.current;
+				const offset = drawerDragXRef.current;
+				if (!stage || offset == null) return;
+				stage.style.transform = `translate3d(${Number.isInteger(offset) ? offset : offset.toFixed(2)}px, 0, 0)`;
+				const ratio = drawerWidthRef.current > 0 ? Math.max(0, Math.min(1, offset / drawerWidthRef.current)) : 0;
+				stage.style.setProperty('--pakki-stage-shadow-opacity', ratio.toFixed(3));
+			});
+		}
+	}, []);
+
+	const finishStageDrag = useCallback((nextOverlay?: PakkiOverlayState) => {
+		if (drawerDragRafRef.current != null) {
+			window.cancelAnimationFrame(drawerDragRafRef.current);
+			drawerDragRafRef.current = null;
+		}
+		drawerDragXRef.current = null;
+		setIsDrawerDragging(false);
+		setDrawerLiveRevealed(false);
+		if (nextOverlay) {
+			setOverlay(nextOverlay);
+		}
+	}, []);
+
+	useLayoutEffect(() => {
+		if (!isDrawerDragging) {
+			clearStageInlineStyles();
+		}
+	}, [clearStageInlineStyles, drawerOpen, isDrawerDragging]);
+
+	useEffect(() => () => {
+		if (drawerDragRafRef.current != null) {
+			window.cancelAnimationFrame(drawerDragRafRef.current);
+			drawerDragRafRef.current = null;
+		}
+	}, []);
 	const navDrag = usePakkiNavDrag({
 		enabled: Boolean(snapshot.user) && (!isMobile || drawerOpen),
 		drawerOpen,
@@ -107,24 +167,25 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 
 	useEffect(() => {
 		const handleToggleDrawer = () => {
-			setDrawerDragX(null);
+			finishStageDrag();
 			setOverlay((prev) => prev.kind === 'drawer' ? { kind: 'none' } : { kind: 'drawer' });
 		};
 		const handleOpenDrawer = () => {
 			if (isMobile) {
-				setDrawerDragX(null);
-				setOverlay({ kind: 'drawer' });
+				finishStageDrag({ kind: 'drawer' });
 			}
 		};
 		const handleDrawerDrag = (ev: Event) => {
 			if (!isMobile) return;
 			const detail = (ev as CustomEvent<PakkiDrawerDragEventDetail>).detail;
 			if (!detail) return;
-			const drawerWidth = resolvePakkiDrawerWidth(window.innerWidth);
 			if (detail.phase === 'move') {
-				setDrawerDragX(clampPakkiDrawerOffset(detail.deltaX, drawerWidth));
+				applyStageDragOffset(detail.deltaX);
 				return;
 			}
+			const drawerWidth = drawerDragXRef.current != null
+				? drawerWidthRef.current
+				: resolvePakkiDrawerWidth(window.innerWidth);
 			const offsetPx = clampPakkiDrawerOffset(detail.deltaX, drawerWidth);
 			const shouldOpen = shouldOpenPakkiDrawerOnRelease({
 				offsetPx,
@@ -133,8 +194,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 				wasOpen: drawerOpenRef.current,
 				canceled: detail.canceled,
 			});
-			setDrawerDragX(null);
-			setOverlay(shouldOpen ? { kind: 'drawer' } : { kind: 'none' });
+			finishStageDrag(shouldOpen ? { kind: 'drawer' } : { kind: 'none' });
 		};
 		window.addEventListener('pakki:toggle-drawer', handleToggleDrawer);
 		window.addEventListener('pakki:open-drawer', handleOpenDrawer);
@@ -144,7 +204,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 			window.removeEventListener('pakki:open-drawer', handleOpenDrawer);
 			window.removeEventListener('pakki:drawer-drag', handleDrawerDrag);
 		};
-	}, [isMobile]);
+	}, [applyStageDragOffset, finishStageDrag, isMobile]);
 
 	useEffect(() => {
 		const handleKeydown = (ev: globalThis.KeyboardEvent) => {
@@ -183,11 +243,11 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 	}, [bridge.actions, hideRightRail, snapshot.user]);
 
 	useEffect(() => {
-		window.document.body.dataset.pakkiDrawerOpen = drawerRevealed ? 'true' : 'false';
+		window.document.body.dataset.pakkiDrawerOpen = drawerOpen ? 'true' : 'false';
 		return () => {
 			delete window.document.body.dataset.pakkiDrawerOpen;
 		};
-	}, [drawerRevealed]);
+	}, [drawerOpen]);
 
 	useEffect(() => {
 		const el = dismissShieldRef.current;
@@ -227,6 +287,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 				if (Math.abs(dx) < 6 || Math.abs(dy) > Math.abs(dx) * 1.2) return;
 				dragging = true;
 				dismissDragSuppressClickRef.current = true;
+				drawerWidthRef.current = resolvePakkiDrawerWidth(window.innerWidth);
 				syncPointerCapture(el, ev.pointerId, true);
 			}
 			const now = Date.now();
@@ -236,15 +297,14 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 			}
 			lastX = ev.clientX;
 			lastTime = now;
-			const drawerWidth = resolvePakkiDrawerWidth(window.innerWidth);
-			setDrawerDragX(clampPakkiDrawerOffset(drawerWidth + dx, drawerWidth));
+			applyStageDragOffset(drawerWidthRef.current + dx);
 		};
 
 		const onPointerFinish = (ev: PointerEvent, canceled: boolean) => {
 			if (pointerId !== ev.pointerId || startX == null) return;
 			syncPointerCapture(el, ev.pointerId, false);
 			if (dragging) {
-				const drawerWidth = resolvePakkiDrawerWidth(window.innerWidth);
+				const drawerWidth = drawerWidthRef.current;
 				const offsetPx = clampPakkiDrawerOffset(drawerWidth + (ev.clientX - startX), drawerWidth);
 				const recentVelocity = Date.now() - lastTime > 120 ? 0 : velocityX;
 				const shouldOpen = shouldOpenPakkiDrawerOnRelease({
@@ -254,8 +314,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 					wasOpen: true,
 					canceled,
 				});
-				setDrawerDragX(null);
-				setOverlay(shouldOpen ? { kind: 'drawer' } : { kind: 'none' });
+				finishStageDrag(shouldOpen ? { kind: 'drawer' } : { kind: 'none' });
 				window.setTimeout(() => {
 					dismissDragSuppressClickRef.current = false;
 				}, 0);
@@ -265,29 +324,35 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 
 		const onPointerUp = (ev: PointerEvent) => onPointerFinish(ev, false);
 		const onPointerCancel = (ev: PointerEvent) => onPointerFinish(ev, true);
+		const onShieldWheelOrTouch = (ev: Event) => {
+			ev.preventDefault();
+		};
 
 		el.addEventListener('pointerdown', onPointerDown, { passive: true });
 		el.addEventListener('pointermove', onPointerMove, { passive: true });
 		el.addEventListener('pointerup', onPointerUp, { passive: true });
 		el.addEventListener('pointercancel', onPointerCancel, { passive: true });
+		el.addEventListener('wheel', onShieldWheelOrTouch, { passive: false });
+		el.addEventListener('touchmove', onShieldWheelOrTouch, { passive: false });
 		return () => {
 			el.removeEventListener('pointerdown', onPointerDown);
 			el.removeEventListener('pointermove', onPointerMove);
 			el.removeEventListener('pointerup', onPointerUp);
 			el.removeEventListener('pointercancel', onPointerCancel);
+			el.removeEventListener('wheel', onShieldWheelOrTouch);
+			el.removeEventListener('touchmove', onShieldWheelOrTouch);
 			resetShieldDrag();
 		};
-	}, [drawerOpen]);
+	}, [applyStageDragOffset, drawerOpen, finishStageDrag]);
 
 	useEffect(() => {
 		if (prevPathRef.current === snapshot.fullPath) return;
 		prevPathRef.current = snapshot.fullPath;
-		setOverlay((prev) => prev.kind === 'none' ? prev : { kind: 'none' });
-		setDrawerDragX(null);
+		finishStageDrag({ kind: 'none' });
 		if (isMobile) {
 			shellElRef.current?.scrollTo({ top: 0, behavior: 'instant' });
 		}
-	}, [isMobile, snapshot.fullPath]);
+	}, [finishStageDrag, isMobile, snapshot.fullPath]);
 
 	return h('div', {
 		className: shellStyles.viewportRoot,
@@ -306,18 +371,14 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 	}),
 
 	h('div', {
+		ref: stageElRef,
 		className: cx(
 			shellStyles.stage,
-			drawerOpen && drawerDragX == null && shellStyles.stageDrawerOpen,
-			drawerDragX != null && shellStyles.stageDragging,
+			drawerOpen && !isDrawerDragging && shellStyles.stageDrawerOpen,
+			isDrawerDragging && shellStyles.stageDragging,
 		),
 		'data-pakki-stage': 'true',
-		style: drawerDragX != null
-			? {
-				transform: `translate3d(${Math.round(drawerDragX)}px, 0, 0)`,
-				boxShadow: drawerDragX > 0 ? 'var(--pakki-shadow-stage)' : 'none',
-			}
-			: undefined,
+		'data-pakki-stage-dragging': isDrawerDragging ? 'true' : 'false',
 	},
 	h('div', {
 		ref: shellElRef,
@@ -416,6 +477,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 	}),
 
 	navDrag.active && h('div', {
+		ref: navDrag.setGhostRef,
 		className: cx(
 			shellStyles.navDragGhost,
 			snapshot.viewport === 'compact' && navDrag.active.source === 'primary' && shellStyles.navItemCompact,

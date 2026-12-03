@@ -41,14 +41,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 							<template #label>{{ getPakkiCopy('pakkiFontSetting') }}</template>
 						</MkRadios>
 					</MkPreferenceContainer>
-					<MkPreferenceContainer k="pakkiContrast">
-						<MkRadios
-							v-model="pakkiContrast"
-							:options="pakkiContrastOptions"
-						>
-							<template #label>{{ getPakkiCopy('pakkiContrastSetting') }}</template>
-						</MkRadios>
-					</MkPreferenceContainer>
 				</template>
 				<MkSelect v-if="!isPakkiUi" v-model="defaultFont.fontFace" :items="defaultFont.fontList.map(x => ({label: x.name, value: x.id}))">
 					<template #label>{{ i18n.ts.pariPlusFontPicker }}</template>
@@ -168,16 +160,10 @@ function saveFontSize() {
 
 const enableTranslateButton = prefer.model('enableTranslateButton');
 const pakkiFont = prefer.model('pakkiFont');
-const pakkiContrast = prefer.model('pakkiContrast');
 const pakkiFontOptions = computed(() => [
 	{ value: 'serif', label: getPakkiCopy('pakkiFontSerif') },
 	{ value: 'sans', label: getPakkiCopy('pakkiFontSans') },
 	{ value: 'system', label: getPakkiCopy('pakkiFontSystem') },
-]);
-const pakkiContrastOptions = computed(() => [
-	{ value: 'high', label: getPakkiCopy('pakkiContrastHigh') },
-	{ value: 'medium', label: getPakkiCopy('pakkiContrastMedium') },
-	{ value: 'low', label: getPakkiCopy('pakkiContrastLow') },
 ]);
 const showDetailTimeWhenHover = prefer.model('showDetailTimeWhenHover');
 const noteClickToOpen = prefer.model('noteClickToOpen');

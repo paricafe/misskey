@@ -32,7 +32,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<div
 			v-if="isOpen"
 			ref="popoverEl"
-			:class="[$style.popover, { [$style.popoverAnimated]: useAnimation }]"
+			:class="[$style.popover, { [$style.popoverAnimated]: useAnimation && (phase === 'open' || phase === 'closing') }]"
 			data-mention-group-popover="true"
 			:data-morph-state="phase"
 			role="dialog"
@@ -114,11 +114,12 @@ const boxStyle = ref<Record<string, string>>({
 	top: '0px',
 	width: '0px',
 	height: '0px',
-	borderRadius: '999px',
+	transform: 'translate3d(0px, 0px, 0px) scale(1, 1)',
+	opacity: '0',
 });
 
+let targetBounds: { left: number; top: number; width: number; height: number } | null = null;
 let raf1: number | null = null;
-let raf2: number | null = null;
 let closeTimer: number | null = null;
 let listenersAttached = false;
 
@@ -163,10 +164,6 @@ function clearTimers(): void {
 		cancelAnimationFrame(raf1);
 		raf1 = null;
 	}
-	if (raf2 != null) {
-		cancelAnimationFrame(raf2);
-		raf2 = null;
-	}
 	if (closeTimer != null) {
 		window.clearTimeout(closeTimer);
 		closeTimer = null;
@@ -194,6 +191,7 @@ function detachListeners(): void {
 function finishClose(): void {
 	clearTimers();
 	detachListeners();
+	targetBounds = null;
 	isOpen.value = false;
 	phase.value = 'closed';
 }
@@ -202,13 +200,21 @@ function closeImmediate(): void {
 	finishClose();
 }
 
+function buildFlipTransform(fromRect: DOMRect, toRect: { left: number; top: number; width: number; height: number }): string {
+	const dx = fromRect.left - toRect.left;
+	const dy = fromRect.top - toRect.top;
+	const sx = toRect.width > 0 ? fromRect.width / toRect.width : 1;
+	const sy = toRect.height > 0 ? fromRect.height / toRect.height : 1;
+	return `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0px) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+}
+
 function collapse(): void {
 	if (!isOpen.value || phase.value === 'closing') return;
 	clearTimers();
 	detachListeners();
 
 	const anchor = anchorEl.value;
-	if (!useAnimation.value || !anchor) {
+	if (!useAnimation.value || !anchor || !targetBounds) {
 		finishClose();
 		return;
 	}
@@ -221,11 +227,12 @@ function collapse(): void {
 
 	phase.value = 'closing';
 	boxStyle.value = {
-		left: `${endRect.left}px`,
-		top: `${endRect.top}px`,
-		width: `${endRect.width}px`,
-		height: `${endRect.height}px`,
-		borderRadius: '999px',
+		left: `${targetBounds.left}px`,
+		top: `${targetBounds.top}px`,
+		width: `${targetBounds.width}px`,
+		height: `${targetBounds.height}px`,
+		transform: buildFlipTransform(endRect, targetBounds),
+		opacity: '0',
 	};
 	closeTimer = window.setTimeout(finishClose, CLOSE_FALLBACK_MS);
 }
@@ -253,7 +260,7 @@ function onKeydown(ev: KeyboardEvent): void {
 
 function onPopoverTransitionEnd(ev: TransitionEvent): void {
 	if (ev.target !== popoverEl.value) return;
-	if (phase.value === 'closing' && (ev.propertyName === 'width' || ev.propertyName === 'height' || ev.propertyName === 'border-radius')) {
+	if (phase.value === 'closing' && ev.propertyName === 'transform') {
 		finishClose();
 	}
 }
@@ -270,11 +277,12 @@ async function open(): Promise<void> {
 	const startRect = anchor.getBoundingClientRect();
 	zIndex.value = claimZIndex('middle');
 	boxStyle.value = {
-		left: `${startRect.left}px`,
-		top: `${startRect.top}px`,
-		width: `${startRect.width}px`,
-		height: `${startRect.height}px`,
-		borderRadius: '999px',
+		left: '0px',
+		top: '0px',
+		width: 'max-content',
+		height: 'auto',
+		transform: 'translate3d(0px, 0px, 0px) scale(1, 1)',
+		opacity: '0',
 	};
 	phase.value = 'measuring';
 	isOpen.value = true;
@@ -301,15 +309,23 @@ async function open(): Promise<void> {
 		: startRect.bottom - targetHeight;
 	const clampedTop = Math.max(VIEWPORT_PADDING, Math.min(rawTop, vh - targetHeight - VIEWPORT_PADDING));
 
+	targetBounds = {
+		left: clampedLeft,
+		top: clampedTop,
+		width: targetWidth,
+		height: targetHeight,
+	};
+
 	const applyOpenFrame = () => {
-		if (!isOpen.value || phase.value !== 'measuring') return;
+		if (!isOpen.value || !targetBounds) return;
 		phase.value = 'open';
 		boxStyle.value = {
-			left: `${clampedLeft}px`,
-			top: `${clampedTop}px`,
-			width: `${targetWidth}px`,
-			height: `${targetHeight}px`,
-			borderRadius: '16px',
+			left: `${targetBounds.left}px`,
+			top: `${targetBounds.top}px`,
+			width: `${targetBounds.width}px`,
+			height: `${targetBounds.height}px`,
+			transform: 'translate3d(0px, 0px, 0px) scale(1, 1)',
+			opacity: '1',
 		};
 	};
 
@@ -318,12 +334,21 @@ async function open(): Promise<void> {
 		return;
 	}
 
+	boxStyle.value = {
+		left: `${clampedLeft}px`,
+		top: `${clampedTop}px`,
+		width: `${targetWidth}px`,
+		height: `${targetHeight}px`,
+		transform: buildFlipTransform(startRect, targetBounds),
+		opacity: '0.92',
+	};
+	await nextTick();
+	if (!isOpen.value || phase.value !== 'measuring') return;
+	void popoverEl.value?.getBoundingClientRect();
+
 	raf1 = requestAnimationFrame(() => {
 		raf1 = null;
-		raf2 = requestAnimationFrame(() => {
-			raf2 = null;
-			applyOpenFrame();
-		});
+		applyOpenFrame();
 	});
 }
 
@@ -382,7 +407,8 @@ onBeforeUnmount(() => {
 .avatar {
 	width: 20px;
 	height: 20px;
-	border-radius: 999px;
+	border-radius: var(--pakki-radius-avatar, 26%);
+	corner-shape: var(--pakki-corner, round);
 	object-fit: cover;
 	flex-shrink: 0;
 	box-sizing: border-box;
@@ -410,28 +436,23 @@ onBeforeUnmount(() => {
 	position: fixed;
 	box-sizing: border-box;
 	overflow: hidden;
-	background: var(--mention-popover-bg);
+	transform-origin: 0 0;
+	border-radius: var(--pakki-radius-lg, 16px);
+	corner-shape: var(--pakki-corner, round);
+	background: var(--mention-popover-open-bg);
 	border: 1px solid var(--mention-popover-border);
 	box-shadow: none;
-	-webkit-backdrop-filter: blur(12px);
-	backdrop-filter: blur(12px);
-	will-change: left, top, width, height, border-radius;
+	will-change: transform, opacity;
 
 	&[data-morph-state='open'] {
-		background: var(--mention-popover-open-bg);
 		box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
 	}
 }
 
 .popoverAnimated {
 	transition:
-		left 220ms cubic-bezier(0.22, 1, 0.36, 1),
-		top 220ms cubic-bezier(0.22, 1, 0.36, 1),
-		width 220ms cubic-bezier(0.22, 1, 0.36, 1),
-		height 220ms cubic-bezier(0.22, 1, 0.36, 1),
-		border-radius 220ms cubic-bezier(0.22, 1, 0.36, 1),
-		background-color 180ms ease,
-		box-shadow 180ms ease;
+		transform 200ms var(--pakki-ease-spring, cubic-bezier(0.2, 0.9, 0.25, 1)),
+		opacity 160ms var(--pakki-ease-out, ease);
 }
 
 .popoverInner {
@@ -465,7 +486,8 @@ onBeforeUnmount(() => {
 	align-items: center;
 	gap: 8px;
 	padding: 6px 10px;
-	border-radius: 10px;
+	border-radius: calc(var(--pakki-radius-lg, 16px) - 6px);
+	corner-shape: var(--pakki-corner, round);
 	color: var(--MI_THEME-fg);
 	text-decoration: none;
 	font-size: 13.5px;
@@ -486,7 +508,8 @@ onBeforeUnmount(() => {
 .rowAvatar {
 	width: 22px;
 	height: 22px;
-	border-radius: 999px;
+	border-radius: var(--pakki-radius-avatar, 26%);
+	corner-shape: var(--pakki-corner, round);
 	object-fit: cover;
 	flex-shrink: 0;
 }

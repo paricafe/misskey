@@ -47,7 +47,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<div class="title">
 							<MkUserName :user="user" :nowrap="false" class="name"/>
 							<div class="bottom">
-								<span class="username"><MkAcct :user="user" :detail="true"/></span>
+								<span class="username"><MkAcct :user="user" :detail="true" :interactiveHost="true"/></span>
 								<span v-if="user.isLocked"><i class="ti ti-lock"></i></span>
 								<span v-if="user.isBot"><i class="ti ti-robot"></i></span>
 							</div>
@@ -484,6 +484,11 @@ onDeactivated(disposeBannerParallaxResizeObserver);
 							display: inline-block;
 							margin-right: 8px;
 							opacity: 0.8;
+
+							&.username {
+								font-weight: bold;
+								opacity: 1;
+							}
 						}
 					}
 				}

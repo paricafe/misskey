@@ -69,7 +69,7 @@
 	border: none;
 	border-radius: var(--pakki-radius-lg);
 	corner-shape: var(--pakki-corner);
-	padding: 14px;
+	padding: 12px;
 }
 
 .railSectionHeader {
@@ -95,7 +95,7 @@
 	width: 100%;
 	padding: 8px 10px;
 	border: none;
-	border-radius: var(--pakki-radius-sm);
+	border-radius: calc(var(--pakki-radius-lg) - 10px);
 	corner-shape: var(--pakki-corner);
 	background: transparent;
 	color: var(--MI_THEME-fg);
@@ -215,7 +215,7 @@
 
 .paletteList {
 	overflow-y: auto;
-	padding: 6px;
+	padding: 8px;
 }
 
 .paletteItem {
@@ -225,7 +225,7 @@
 	width: 100%;
 	padding: 10px 12px;
 	border: none;
-	border-radius: var(--pakki-radius-sm);
+	border-radius: calc(var(--pakki-radius-xl) - 8px);
 	corner-shape: var(--pakki-corner);
 	background: transparent;
 	color: var(--MI_THEME-fg);

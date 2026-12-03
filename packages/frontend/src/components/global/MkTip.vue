@@ -70,7 +70,8 @@ function showMenu(ev: PointerEvent) {
 		background: var(--pakki-surface);
 		color: var(--pakki-fg-muted);
 		border: 1px solid var(--pakki-border);
-		border-radius: 12px;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
 	}
 }
 

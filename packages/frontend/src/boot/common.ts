@@ -35,6 +35,8 @@ import { $i } from '@/i.js';
 import { launchPlugins } from '@/plugin.js';
 import { initTelemetry } from '@/telemetry.js';
 import { isPakkiModeActive } from '@/ui/ui-mode-detect.js';
+import { getPakkiTheme } from '@/ui/pakki/pakki-palette.js';
+import { resolveBootUiMode, syncPakkiBootCache } from '@/ui/pakki/pakki-boot-cache.js';
 
 export async function common(createVue: () => Promise<App<Element>>) {
 	console.info(`Misskey v${version}`);
@@ -183,7 +185,23 @@ export async function common(createVue: () => Promise<App<Element>>) {
 		if (prefer.s.darkTheme == null && instance.defaultDarkTheme != null) prefer.commit('darkTheme', JSON.parse(instance.defaultDarkTheme));
 	}
 
+	const isInitialPakki = !isSafeMode && resolveBootUiMode($i != null) === 'pakki';
+	if (isInitialPakki) {
+		html.dataset.ui = 'pakki';
+		html.dataset.pakkiContrast = prefer.s.pakkiContrast;
+		syncPakkiBootCache(store.s.darkMode, prefer.s.pakkiContrast);
+		themeManager.setUiOverride(getPakkiTheme(store.s.darkMode, prefer.s.pakkiContrast), false);
+	} else if (html.dataset.ui === 'pakki') {
+		delete html.dataset.ui;
+		delete html.dataset.pakkiContrast;
+	}
+
 	watch(store.r.darkMode, (darkMode) => {
+		if (themeManager.hasUiOverride || (!isSafeMode && resolveBootUiMode($i != null) === 'pakki')) {
+			const contrast = prefer.s.pakkiContrast;
+			syncPakkiBootCache(darkMode, contrast);
+			themeManager.setUiOverride(getPakkiTheme(darkMode, contrast), false);
+		}
 		const theme = (() => {
 			if (darkMode) {
 				return isSafeMode ? defaultDarkTheme : (prefer.s.darkTheme ?? defaultDarkTheme);

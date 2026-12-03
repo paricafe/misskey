@@ -76,6 +76,7 @@ const isAtEndEdge = () => currentTabIndex.value === -1 || currentTabIndex.value 
 const pullDistance = ref(0);
 const isSwipingForClass = ref(false);
 let swipeAborted = false;
+let blockedByInnerScroll = false;
 let overswipeEngaged = false;
 let swipeDirectionLocked: 'horizontal' | 'vertical' | null = null;
 
@@ -84,7 +85,8 @@ function touchStart(event: TouchEvent) {
 
 	if (event.touches.length !== 1) return;
 
-	if (hasSomethingToDoWithXSwipe(event.target as HTMLElement)) return;
+	blockedByInnerScroll = hasSomethingToDoWithXSwipe(event.target as HTMLElement);
+	if (blockedByInnerScroll) return;
 
 	startScreenX = event.touches[0].screenX;
 	startScreenY = event.touches[0].screenY;
@@ -102,9 +104,7 @@ function touchMove(event: TouchEvent) {
 
 	if (startScreenX == null || startScreenY == null) return;
 
-	if (swipeAborted) return;
-
-	if (!overswipeEngaged && hasSomethingToDoWithXSwipe(event.target as HTMLElement)) return;
+	if (swipeAborted || blockedByInnerScroll) return;
 
 	const currentScreenX = event.touches[0].screenX;
 	let distanceX = currentScreenX - startScreenX;
@@ -192,6 +192,7 @@ function resetTouchState() {
 	lastMoveTime = 0;
 	lastVelocityX = 0;
 	overswipeEngaged = false;
+	blockedByInnerScroll = false;
 	pullDistance.value = 0;
 	isSwiping.value = false;
 	window.setTimeout(() => {
@@ -239,7 +240,7 @@ function touchEnd(event: TouchEvent) {
 		return;
 	}
 
-	if (hasSomethingToDoWithXSwipe(event.target as HTMLElement)) {
+	if (blockedByInnerScroll) {
 		resetTouchState();
 		return;
 	}
@@ -318,7 +319,7 @@ watch(tabModel, (newTab, oldTab) => {
 .enableAnimation .transitionChildren {
 	&.swipeAnimation_enterActive,
 	&.swipeAnimation_leaveActive {
-		transition: transform .3s cubic-bezier(0.65, 0.05, 0.36, 1);
+		transition: transform .26s var(--pakki-ease-spring, cubic-bezier(0.2, 0.9, 0.25, 1));
 	}
 
 	&.swipeAnimationRight_leaveTo,
@@ -333,6 +334,6 @@ watch(tabModel, (newTab, oldTab) => {
 }
 
 .swiping {
-	transition: transform .2s ease-out;
+	transition: none;
 }
 </style>

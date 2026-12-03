@@ -88,10 +88,13 @@ import XTabs from './MkPageHeader.tabs.vue';
 import { getAccountMenu } from '@/accounts.js';
 import { deviceKind } from '@/utility/device-kind.js';
 import { getCurrentUiMode, isPakkiUiMode } from '@/ui/ui-modes.js';
+import { isPakkiPeerRoute } from '@/ui/pakki/layout-rules.js';
+import { canAccessDirectMessages } from '@/utility/direct-message.js';
+import { instance } from '@/instance.js';
 import { $i } from '@/i.js';
 import { DI } from '@/di.js';
 import { i18n } from '@/i18n.js';
-import { mainRouter } from '@/router.js';
+import { goBackInApp, mainRouter } from '@/router.js';
 import * as os from '@/os.js';
 
 const props = withDefaults(defineProps<PageHeaderProps>(), {
@@ -106,13 +109,14 @@ const injectedPageMetadata = inject(DI.pageMetadata, ref(null));
 const pageMetadata = computed(() => props.overridePageMetadata ?? injectedPageMetadata.value);
 const router = inject(DI.router, null) ?? mainRouter;
 const isPakkiUi = computed(() => isPakkiUiMode(ui) || getCurrentUiMode(ui) === 'pakki');
-const PAKKI_MOBILE_ROOT_PATHS = new Set(['/explore', '/my/notifications', '/chat', '/announcements', '/search']);
 const el = useTemplateRef('el');
-const narrow = ref(false);
+const narrow = ref(isPakkiUi.value && (deviceKind === 'smartphone' || (typeof window !== 'undefined' && window.innerWidth < 720)));
 const showPakkiMobileDrawerTrigger = computed(() => {
 	if (!isPakkiUi.value || thin_ || !(narrow.value || deviceKind === 'smartphone')) return false;
 	const fullPath = router.currentRoute.value.path;
-	return PAKKI_MOBILE_ROOT_PATHS.has(fullPath);
+	if (fullPath === '/' || fullPath === '' || fullPath === '/timeline') return false;
+	const chatAvailable = $i != null && canAccessDirectMessages($i, instance.federation);
+	return isPakkiPeerRoute(fullPath, $i != null, chatAvailable);
 });
 const showPakkiBack = computed(() => {
 	if (!isPakkiUi.value || thin_) return false;
@@ -126,13 +130,7 @@ function togglePakkiDrawer(): void {
 }
 
 function goBack(): void {
-	const hasSameOriginHistory = window.history.length > 1
-		&& (window.history.state != null || window.document.referrer.startsWith(window.location.origin));
-	if (hasSameOriginHistory) {
-		window.history.back();
-	} else {
-		router.push('/');
-	}
+	goBackInApp('/');
 }
 
 const hideTitle = computed(() => inject('shouldOmitHeaderTitle', false) || props.hideTitle || (props.canOmitTitle && props.tabs.length > 0));

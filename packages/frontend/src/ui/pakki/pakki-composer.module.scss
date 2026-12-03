@@ -305,7 +305,7 @@
 .uploadingCard {
 	position: relative;
 	border: none;
-	border-radius: var(--pakki-radius-md);
+	border-radius: var(--pakki-radius-sm);
 	overflow: hidden;
 	background: var(--pakki-surface-nested);
 	height: 96px;
@@ -386,7 +386,7 @@
 
 .pollEditor {
 	border: none;
-	border-radius: var(--pakki-radius-md);
+	border-radius: var(--pakki-radius-sm);
 	padding: 12px;
 	background: var(--pakki-surface-nested);
 	display: flex;
@@ -427,7 +427,7 @@
 	height: 34px;
 	padding: 0 10px;
 	border: none;
-	border-radius: var(--pakki-radius-sm);
+	border-radius: var(--pakki-radius-xs);
 	background: var(--pakki-surface-control);
 	color: var(--MI_THEME-fg);
 	font-family: inherit;

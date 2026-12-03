@@ -242,4 +242,12 @@ onMounted(() => {
 	border: solid 1px var(--MI_THEME-divider);
 	border-radius: 12px;
 }
+
+:global(body[data-ui='pakki']) {
+	.invitationsCard,
+	.searchResultItem {
+		border-radius: var(--pakki-radius-lg);
+		corner-shape: var(--pakki-corner);
+	}
+}
 </style>

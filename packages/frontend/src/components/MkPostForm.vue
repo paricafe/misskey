@@ -2181,6 +2181,18 @@ html[data-color-scheme=light] .preview {
 		}
 	}
 
+	.headerRightItem,
+	.cwTextCount,
+	.textCount {
+		border-radius: var(--pakki-radius-xs);
+		corner-shape: var(--pakki-corner);
+	}
+
+	.visibleUser {
+		border-radius: var(--pakki-radius-sm);
+		corner-shape: var(--pakki-corner);
+	}
+
 	.headerRightItem.danger,
 	.cwTextCount.cwTextOver,
 	.textCount.textOver {

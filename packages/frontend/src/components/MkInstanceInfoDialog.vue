@@ -26,40 +26,40 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 		</div>
 
-		<div v-if="loading && !loadedInstance" :class="$style.loading">
+		<div v-if="loading && !summary" :class="$style.loading">
 			<MkLoading mini/>
 		</div>
 
-		<template v-else-if="loadedInstance">
-			<p v-if="loadedInstance.description" :class="$style.description">{{ loadedInstance.description }}</p>
+		<template v-else-if="summary">
+			<p v-if="summary.description" :class="$style.description">{{ summary.description }}</p>
 
 			<div :class="$style.statsGrid">
 				<div :class="$style.statItem">
 					<span :class="$style.statLabel">{{ i18n.ts.users }}</span>
-					<strong :class="$style.statValue">{{ number(loadedInstance.usersCount) }}</strong>
+					<strong :class="$style.statValue">{{ number(summary.usersCount) }}</strong>
 				</div>
 				<div :class="$style.statItem">
 					<span :class="$style.statLabel">{{ i18n.ts.notes }}</span>
-					<strong :class="$style.statValue">{{ number(loadedInstance.notesCount) }}</strong>
+					<strong :class="$style.statValue">{{ number(summary.notesCount) }}</strong>
 				</div>
-				<div :class="$style.statItem">
+				<div v-if="summary.followingCount != null" :class="$style.statItem">
 					<span :class="$style.statLabel">{{ i18n.ts.following }}</span>
-					<strong :class="$style.statValue">{{ number(loadedInstance.followingCount) }}</strong>
+					<strong :class="$style.statValue">{{ number(summary.followingCount) }}</strong>
 				</div>
-				<div :class="$style.statItem">
+				<div v-if="summary.followersCount != null" :class="$style.statItem">
 					<span :class="$style.statLabel">{{ i18n.ts.followers }}</span>
-					<strong :class="$style.statValue">{{ number(loadedInstance.followersCount) }}</strong>
+					<strong :class="$style.statValue">{{ number(summary.followersCount) }}</strong>
 				</div>
 			</div>
 
-			<dl v-if="loadedInstance.maintainerName || loadedInstance.maintainerEmail" :class="$style.metaList">
-				<div v-if="loadedInstance.maintainerName" :class="$style.metaRow">
+			<dl v-if="summary.maintainerName || summary.maintainerEmail" :class="$style.metaList">
+				<div v-if="summary.maintainerName" :class="$style.metaRow">
 					<dt>{{ i18n.ts.administrator }}</dt>
-					<dd>{{ loadedInstance.maintainerName }}</dd>
+					<dd>{{ summary.maintainerName }}</dd>
 				</div>
-				<div v-if="loadedInstance.maintainerEmail" :class="$style.metaRow">
+				<div v-if="summary.maintainerEmail" :class="$style.metaRow">
 					<dt>{{ i18n.ts.emailAddress }}</dt>
-					<dd>{{ loadedInstance.maintainerEmail }}</dd>
+					<dd>{{ summary.maintainerEmail }}</dd>
 				</div>
 			</dl>
 		</template>
@@ -68,7 +68,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<a :href="`https://${host}`" target="_blank" rel="noopener noreferrer" :class="$style.actionLink">
 				<i class="ti ti-external-link"></i> https://{{ unicodeHost }}
 			</a>
-			<MkA :to="`/instance-info/${host}`" :class="$style.actionLink" @click="close()">
+			<MkA :to="isLocal ? '/about' : `/instance-info/${host}`" :class="$style.actionLink" @click="close()">
 				<i class="ti ti-info-circle"></i> {{ i18n.ts.instanceInfo }}
 			</MkA>
 		</div>
@@ -82,12 +82,14 @@ import { toUnicode } from 'punycode.js';
 import * as Misskey from 'misskey-js';
 import MkModalWindow from '@/components/MkModalWindow.vue';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { instance } from '@/instance.js';
 import { i18n } from '@/i18n.js';
 import number from '@/filters/number.js';
 
 const props = defineProps<{
 	host: string;
 	initialInstance?: Misskey.entities.UserLite['instance'];
+	isLocal?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -96,17 +98,58 @@ const emit = defineEmits<{
 
 const dialogEl = useTemplateRef('dialogEl');
 const loadedInstance = ref<Misskey.entities.FederationInstance | null>(null);
+const localStats = ref<{ usersCount: number; notesCount: number } | null>(null);
 const loading = ref(true);
 
 const unicodeHost = computed(() => toUnicode(props.host));
-const themeColor = computed(() => loadedInstance.value?.themeColor ?? props.initialInstance?.themeColor ?? null);
-const iconUrl = computed(() => loadedInstance.value?.iconUrl ?? loadedInstance.value?.faviconUrl ?? props.initialInstance?.iconUrl ?? props.initialInstance?.faviconUrl ?? null);
-const displayName = computed(() => loadedInstance.value?.name ?? props.initialInstance?.name ?? unicodeHost.value);
+const themeColor = computed(() => (
+	props.isLocal
+		? (instance.themeColor ?? null)
+		: (loadedInstance.value?.themeColor ?? props.initialInstance?.themeColor ?? null)
+));
+const iconUrl = computed(() => (
+	props.isLocal
+		? (instance.iconUrl ?? null)
+		: (loadedInstance.value?.iconUrl ?? loadedInstance.value?.faviconUrl ?? props.initialInstance?.iconUrl ?? props.initialInstance?.faviconUrl ?? null)
+));
+const displayName = computed(() => (
+	props.isLocal
+		? (instance.name ?? unicodeHost.value)
+		: (loadedInstance.value?.name ?? props.initialInstance?.name ?? unicodeHost.value)
+));
 const softwareLabel = computed(() => {
+	if (props.isLocal) {
+		return instance.version ? `Misskey ${instance.version}` : 'Misskey';
+	}
 	const name = loadedInstance.value?.softwareName ?? props.initialInstance?.softwareName;
 	const ver = loadedInstance.value?.softwareVersion ?? props.initialInstance?.softwareVersion;
 	if (!name && !ver) return '';
 	return [name, ver].filter(Boolean).join(' ');
+});
+
+const summary = computed(() => {
+	if (props.isLocal) {
+		if (!localStats.value) return null;
+		return {
+			description: instance.description ?? null,
+			usersCount: localStats.value.usersCount,
+			notesCount: localStats.value.notesCount,
+			followingCount: null as number | null,
+			followersCount: null as number | null,
+			maintainerName: instance.maintainerName ?? null,
+			maintainerEmail: instance.maintainerEmail ?? null,
+		};
+	}
+	if (!loadedInstance.value) return null;
+	return {
+		description: loadedInstance.value.description,
+		usersCount: loadedInstance.value.usersCount,
+		notesCount: loadedInstance.value.notesCount,
+		followingCount: loadedInstance.value.followingCount,
+		followersCount: loadedInstance.value.followersCount,
+		maintainerName: loadedInstance.value.maintainerName,
+		maintainerEmail: loadedInstance.value.maintainerEmail,
+	};
 });
 
 function close() {
@@ -115,7 +158,17 @@ function close() {
 
 onMounted(async () => {
 	loading.value = true;
-	loadedInstance.value = await misskeyApi('federation/show-instance', { host: props.host }).catch(() => null);
+	if (props.isLocal) {
+		const stats = await misskeyApi('stats', {}).catch(() => null);
+		if (stats) {
+			localStats.value = {
+				usersCount: stats.usersCount,
+				notesCount: stats.notesCount,
+			};
+		}
+	} else {
+		loadedInstance.value = await misskeyApi('federation/show-instance', { host: props.host }).catch(() => null);
+	}
 	loading.value = false;
 });
 </script>
@@ -142,7 +195,8 @@ onMounted(async () => {
 .iconFallback {
 	width: 48px;
 	height: 48px;
-	border-radius: 12px;
+	border-radius: var(--pakki-radius-avatar, 12px);
+	corner-shape: var(--pakki-corner, round);
 	object-fit: cover;
 	flex-shrink: 0;
 }
@@ -208,7 +262,8 @@ onMounted(async () => {
 	flex-direction: column;
 	gap: 2px;
 	padding: 10px 12px;
-	border-radius: 12px;
+	border-radius: var(--pakki-radius-md, 12px);
+	corner-shape: var(--pakki-corner, round);
 	background: var(--MI_THEME-X5);
 }
 
@@ -224,7 +279,8 @@ onMounted(async () => {
 .metaList {
 	margin: 0 0 14px;
 	padding: 10px 12px;
-	border-radius: 12px;
+	border-radius: var(--pakki-radius-md, 12px);
+	corner-shape: var(--pakki-corner, round);
 	background: var(--MI_THEME-X5);
 	display: flex;
 	flex-direction: column;
@@ -260,7 +316,8 @@ onMounted(async () => {
 	align-items: center;
 	gap: 6px;
 	padding: 8px 12px;
-	border-radius: 10px;
+	border-radius: var(--pakki-radius-sm, 10px);
+	corner-shape: var(--pakki-corner, round);
 	background: var(--MI_THEME-X5);
 	font-size: 0.86em;
 	text-decoration: none;

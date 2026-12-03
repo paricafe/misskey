@@ -353,7 +353,31 @@ const PAKKI_CONTRAST_OVERRIDES: Record<'light' | 'dark', Partial<Record<Exclude<
 	},
 };
 
-export function getPakkiTheme(darkMode: boolean, contrast: PakkiContrastLevel = 'high'): Theme {
+export type PakkiBootThemeCache = {
+	bg: string;
+	fg: string;
+	accent: string;
+	htmlThemeColor: string;
+	colorScheme: 'light' | 'dark';
+	contrast: PakkiContrastLevel;
+};
+
+export function getPakkiBootThemeCache(
+	darkMode: boolean,
+	contrast: PakkiContrastLevel = 'medium',
+): PakkiBootThemeCache {
+	const theme = getPakkiTheme(darkMode, contrast);
+	return {
+		bg: theme.props.bg,
+		fg: theme.props.fg,
+		accent: theme.props.accent,
+		htmlThemeColor: theme.props.htmlThemeColor,
+		colorScheme: darkMode ? 'dark' : 'light',
+		contrast,
+	};
+}
+
+export function getPakkiTheme(darkMode: boolean, contrast: PakkiContrastLevel = 'medium'): Theme {
 	const base = darkMode ? PAKKI_DARK_THEME : PAKKI_LIGHT_THEME;
 	if (contrast === 'high') {
 		return base;

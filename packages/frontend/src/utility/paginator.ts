@@ -6,7 +6,9 @@
 import { ref, shallowRef, triggerRef } from 'vue';
 import * as Misskey from 'misskey-js';
 import type { ComputedRef, Ref, ShallowRef, UnwrapRef } from 'vue';
+import { ui } from '@@/js/config.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
 
 const MAX_ITEMS = 30;
 const MAX_QUEUE_ITEMS = 100;
@@ -233,9 +235,11 @@ export class Paginator<
 			apiRes.reverse();
 		}
 
-		for (let i = 0; i < apiRes.length; i++) {
-			const item = apiRes[i];
-			if (i === 3) item._shouldInsertAd_ = true;
+		if (!isPakkiUiMode(ui)) {
+			for (let i = 0; i < apiRes.length; i++) {
+				const item = apiRes[i];
+				if (i === 3) item._shouldInsertAd_ = true;
+			}
 		}
 
 		this.pushItems(apiRes);
@@ -291,9 +295,11 @@ export class Paginator<
 			return;
 		}
 
-		for (let i = 0; i < apiRes.length; i++) {
-			const item = apiRes[i];
-			if (i === 10) item._shouldInsertAd_ = true;
+		if (!isPakkiUiMode(ui)) {
+			for (let i = 0; i < apiRes.length; i++) {
+				const item = apiRes[i];
+				if (i === 10) item._shouldInsertAd_ = true;
+			}
 		}
 
 		if (this.order.value === 'oldest') {

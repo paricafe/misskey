@@ -28,7 +28,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					</div>
 					<MkNote :class="$style.note" :note="note" :withHardMute="true"/>
 				</div>
-				<div v-else-if="note._shouldInsertAd_" :data-scroll-anchor="note.id">
+				<div v-else-if="!isPakkiUi && note._shouldInsertAd_" :data-scroll-anchor="note.id">
 					<MkNote :class="$style.note" :note="note" :withHardMute="true"/>
 					<div :class="$style.ad">
 						<MkAd :preferForms="['horizontal', 'horizontal-big']"/>
@@ -314,10 +314,12 @@ function releaseQueue() {
 
 function prepend(note: Misskey.entities.Note & MisskeyEntity) {
 	if (isHiddenDirectMessage(note)) return;
-	adInsertionCounter++;
+	if (!isPakkiUi) {
+		adInsertionCounter++;
 
-	if (instance.notesPerOneAd > 0 && adInsertionCounter % instance.notesPerOneAd === 0) {
-		note._shouldInsertAd_ = true;
+		if (instance.notesPerOneAd > 0 && adInsertionCounter % instance.notesPerOneAd === 0) {
+			note._shouldInsertAd_ = true;
+		}
 	}
 
 	if (isTop() && !isPausingUpdate) {

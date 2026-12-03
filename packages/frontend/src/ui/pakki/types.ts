@@ -182,8 +182,10 @@ export type PakkiStoredAccount = {
 	needsSignin: boolean;
 };
 
+export type PakkiNavigationMode = 'peer' | 'push' | 'replace';
+
 export type PakkiBridgeActions = {
-	navigate: (path: string) => void;
+	navigate: (path: string, options?: { mode?: PakkiNavigationMode }) => void;
 	goBack: () => void;
 	openCompose: (opts?: PostFormProps) => Promise<void>;
 	publishQuickNote: (payload: PakkiQuickNotePayload) => Promise<boolean>;
@@ -195,6 +197,7 @@ export type PakkiBridgeActions = {
 	pickUser: () => Promise<PakkiUserLite | null>;
 	switchUi: (target: UiMode) => void;
 	toggleDarkMode: () => Promise<void>;
+	setPakkiContrast: (level: PakkiContrastLevel) => void;
 	toggleTimelineFilter: (key: keyof PakkiTimelineFilter) => void;
 	setTimelineSrc: (src: PakkiTimelineSrc) => void;
 	reloadTimeline: () => void;

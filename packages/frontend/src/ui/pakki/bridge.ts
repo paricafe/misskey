@@ -39,7 +39,7 @@ import { instance } from '@/instance.js';
 import { i18n } from '@/i18n.js';
 import { store } from '@/store.js';
 import { prefer } from '@/preferences.js';
-import { mainRouter } from '@/router.js';
+import { goBackInApp, mainRouter, navigatePeerRoot } from '@/router.js';
 import * as os from '@/os.js';
 import { misskeyApi, misskeyApiGet } from '@/utility/misskey-api.js';
 import { deepMerge } from '@/utility/merge.js';
@@ -230,17 +230,17 @@ export function createPakkiBridge(options: {
 	window.addEventListener('resize', handleResize, { passive: true });
 
 	const actions: PakkiBridgeActions = {
-		navigate: (path: string) => {
-			mainRouter.pushByPath(path);
+		navigate: (path: string, navOptions) => {
+			if (navOptions?.mode === 'peer') {
+				navigatePeerRoot(path);
+			} else if (navOptions?.mode === 'replace') {
+				mainRouter.replaceByPath(path);
+			} else {
+				mainRouter.pushByPath(path);
+			}
 		},
 		goBack: () => {
-			const hasSameOriginHistory = window.history.length > 1
-				&& (window.history.state != null || window.document.referrer.startsWith(window.location.origin));
-			if (hasSameOriginHistory) {
-				window.history.back();
-			} else {
-				mainRouter.pushByPath('/');
-			}
+			goBackInApp('/');
 		},
 		openCompose: async (opts?: PostFormProps) => {
 			await os.post(opts);
@@ -495,6 +495,9 @@ export function createPakkiBridge(options: {
 			if (!$i) return;
 			const currentIds = buildNavItems($i).mobileDrawer.map((item) => item.id);
 			prefer.commit('pakkiMobileDrawerIds', reorderPrimaryNav(currentIds, sourceId, targetId, position));
+		},
+		setPakkiContrast: (level) => {
+			prefer.commit('pakkiContrast', level);
 		},
 		openSignin: async () => {
 			const { dispose } = await os.popupAsyncWithDialog(import('@/components/MkSigninDialog.vue').then((mod) => mod.default), {

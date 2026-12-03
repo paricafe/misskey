@@ -4,12 +4,13 @@
  */
 
 import { defineAsyncComponent } from 'vue';
-import { host } from '@@/js/config.js';
+import { host, ui } from '@@/js/config.js';
 import type { MenuItem } from '@/types/menu.js';
 import * as os from '@/os.js';
 import { instance } from '@/instance.js';
 import { i18n } from '@/i18n.js';
 import { $i } from '@/i.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
 
 function toolsMenuItems(): MenuItem[] {
 	const items: MenuItem[] = [{
@@ -88,12 +89,16 @@ export function openInstanceMenu(ev: PointerEvent | HTMLElement | null) {
 		text: i18n.ts.charts,
 		icon: 'ti ti-chart-line',
 		to: '/about#charts',
-	}, { type: 'divider' }, {
-		type: 'link',
-		text: i18n.ts.ads,
-		icon: 'ti ti-ad',
-		to: '/ads',
-	});
+	}, { type: 'divider' });
+
+	if (!isPakkiUiMode(ui)) {
+		menuItems.push({
+			type: 'link',
+			text: i18n.ts.ads,
+			icon: 'ti ti-ad',
+			to: '/ads',
+		});
+	}
 
 	if ($i && ($i.isAdmin || $i.policies.canInvite) && instance.disableRegistration) {
 		menuItems.push({

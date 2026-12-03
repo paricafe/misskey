@@ -210,7 +210,7 @@ export const PREF_DEF = definePreferences({
 		default: 'serif' as 'serif' | 'sans' | 'system',
 	},
 	pakkiContrast: {
-		default: 'high' as 'high' | 'medium' | 'low',
+		default: 'medium' as 'high' | 'medium' | 'low',
 	},
 	statusbars: {
 		default: [] as StatusbarStore[],

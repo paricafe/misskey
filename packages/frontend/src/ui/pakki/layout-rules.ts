@@ -6,9 +6,7 @@
 import type { PakkiBridgeActions, PakkiCommandItem, PakkiNavActionId, PakkiPollDraft, PakkiViewportMode } from './types.js';
 
 export const WIDE_ROUTE_PREFIXES = [
-	'/settings',
 	'/admin',
-	'/my/drive',
 	'/theme-editor',
 	'/api-console',
 	'/scratchpad',
@@ -87,6 +85,19 @@ export function isRouteActive(currentFullPath: string, targetPath: string, exact
 		return current === target;
 	}
 	return current === target || current.startsWith(`${target}/`);
+}
+
+export function getPakkiPeerRoutes(isSignedIn: boolean, chatAvailable: boolean): readonly string[] {
+	if (!isSignedIn) {
+		return ['/', '/explore', '/announcements', '/search'];
+	}
+	return ['/', '/explore', '/my/notifications', chatAvailable ? '/chat' : '/search'];
+}
+
+export function isPakkiPeerRoute(fullPath: string, isSignedIn: boolean, chatAvailable: boolean): boolean {
+	const rawPath = stripQueryAndHash(fullPath);
+	const normalizedPath = rawPath === '/timeline' ? '/' : rawPath;
+	return getPakkiPeerRoutes(isSignedIn, chatAvailable).includes(normalizedPath);
 }
 
 function subsequenceScore(haystack: string, needle: string): number {

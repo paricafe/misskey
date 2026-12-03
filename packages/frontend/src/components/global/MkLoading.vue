@@ -40,21 +40,6 @@ const props = withDefaults(defineProps<{
 	}
 }
 
-@keyframes pakkiSpinnerDash {
-	0% {
-		stroke-dasharray: 8 58;
-		stroke-dashoffset: 0;
-	}
-	50% {
-		stroke-dasharray: 38 58;
-		stroke-dashoffset: -14;
-	}
-	100% {
-		stroke-dasharray: 8 58;
-		stroke-dashoffset: -58.12;
-	}
-}
-
 .root {
 	padding: 28px;
 	text-align: center;
@@ -109,15 +94,15 @@ const props = withDefaults(defineProps<{
 	width: var(--size);
 	height: var(--size);
 	transform-origin: 50% 50%;
-	animation: pakkiSpinnerRotate 1.25s linear infinite;
+	will-change: transform;
+	animation: pakkiSpinnerRotate 0.85s linear infinite;
 
 	&.static {
 		animation-play-state: paused;
 
 		.arc {
-			animation-play-state: paused;
 			stroke-dasharray: 28 58;
-			stroke-dashoffset: -6;
+			stroke-dashoffset: -4;
 		}
 	}
 }
@@ -132,8 +117,7 @@ const props = withDefaults(defineProps<{
 	stroke: currentColor;
 	stroke-width: var(--stroke);
 	stroke-linecap: round;
-	stroke-dasharray: 24 58;
-	stroke-dashoffset: 0;
-	animation: pakkiSpinnerDash 1.5s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+	stroke-dasharray: 28 58;
+	stroke-dashoffset: -4;
 }
 </style>

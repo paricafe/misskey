@@ -19,6 +19,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 		:class="{ [$style.mutedHost]: hostStyle == null }"
 		:style="hostStyle ?? undefined"
 	>@{{ unicodeHost }}</span>
+	<button
+		v-else-if="interactiveHost && detail"
+		type="button"
+		:class="[$style.hostButton, $style.mutedHost]"
+		:data-instance-host="hostRaw"
+		@click.stop.prevent="openInstanceInfo"
+	>@{{ host }}</button>
 	<span v-else-if="detail" :class="$style.mutedHost">@{{ host }}</span>
 </span>
 </template>
@@ -44,11 +51,14 @@ const hostStyle = computed(() => (
 ));
 
 function openInstanceInfo() {
-	if (!props.user.host) return;
+	if (!props.user.host && !props.detail) return;
 	const dialog = defineAsyncComponent(() => import('@/components/MkInstanceInfoDialog.vue'));
-	const { dispose } = os.popup(dialog, {
+	const { dispose } = os.popup(dialog, props.user.host ? {
 		host: props.user.host,
 		initialInstance: props.user.instance,
+	} : {
+		host: hostRaw,
+		isLocal: true,
 	}, {
 		closed: () => dispose(),
 	});

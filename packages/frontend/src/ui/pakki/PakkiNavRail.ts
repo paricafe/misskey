@@ -6,7 +6,7 @@
 import { memo, useCallback } from 'react';
 import type { MouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { cx, h } from './h.js';
-import { isRouteActive, runPakkiNavAction } from './layout-rules.js';
+import { isPakkiPeerRoute, isRouteActive, runPakkiNavAction } from './layout-rules.js';
 import type { PakkiNavDragController } from './use-pakki-nav-drag.js';
 import styles from './pakki-shell.module.scss';
 import type { PakkiBridgeActions, PakkiNavItem, PakkiOverlayState, PakkiSnapshot } from './types.js';
@@ -41,14 +41,19 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 			if (isRouteActive(snapshot.fullPath, item.to, item.exact)) {
 				onScrollToTop();
 			} else {
-				actions.navigate(item.to);
+				const isPeer = isPakkiPeerRoute(
+					item.to,
+					Boolean(snapshot.user),
+					Boolean(snapshot.user?.chatAvailable),
+				);
+				actions.navigate(item.to, { mode: isPeer ? 'peer' : 'push' });
 			}
 			return;
 		}
 		if (item.actionId) {
 			runPakkiNavAction(item.actionId, actions, anchorEl);
 		}
-	}, [actions, onScrollToTop, onSetOverlay, snapshot.fullPath]);
+	}, [actions, onScrollToTop, onSetOverlay, snapshot.fullPath, snapshot.user]);
 
 	return h('aside', {
 		className: cx(styles.leftRail, compact && styles.leftRailCompact, editElevated && styles.leftRailEditing),

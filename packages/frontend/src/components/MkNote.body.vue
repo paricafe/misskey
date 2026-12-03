@@ -1282,7 +1282,7 @@ const keymap = {
 		gap: 6px;
 		margin: 0;
 		padding: 3px 12px;
-		border-radius: 10px;
+		border-radius: var(--pakki-radius-sm);
 		corner-shape: var(--pakki-corner);
 		border: 1px solid color-mix(in srgb, var(--pakki-fg-muted) 16%, transparent);
 		background: var(--pakki-surface-control);

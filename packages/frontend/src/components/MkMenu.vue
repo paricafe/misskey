@@ -852,9 +852,24 @@ function guardMouseMove(ev: MouseEvent) {
 }
 
 :global(body[data-ui='pakki']) {
-	.item {
-		border-radius: var(--pakki-radius-sm);
+	.root.asDrawer > .menu {
+		border-radius: var(--pakki-radius-sheet) var(--pakki-radius-sheet) 0 0;
 		corner-shape: var(--pakki-corner);
+
+		> .item::before {
+			border-radius: calc(var(--pakki-radius-sheet) - 12px);
+			corner-shape: var(--pakki-corner);
+		}
+	}
+
+	.item {
+		border-radius: calc(var(--pakki-radius-lg) - 8px);
+		corner-shape: var(--pakki-corner);
+
+		&::before {
+			border-radius: calc(var(--pakki-radius-lg) - 8px);
+			corner-shape: var(--pakki-corner);
+		}
 
 		&:not(:disabled) {
 			&:hover,

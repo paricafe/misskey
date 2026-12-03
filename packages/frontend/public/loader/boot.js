@@ -147,40 +147,73 @@
 		}
 	}
 
-	if (!isSafeMode) {
-		const theme = parseStorageJson('theme');
-		if (theme) {
-			for (const [k, v] of Object.entries(theme)) {
-				if (v == null) continue;
-				document.documentElement.style.setProperty(`--MI_THEME-${k}`, v.toString());
+	const searchParams = new URLSearchParams(window.location.search);
+	const paramUi = searchParams.get('ui');
+	const activeUi = (paramUi === 'default' || paramUi === 'deck' || paramUi === 'pakki')
+		? paramUi
+		: localStorage.getItem('ui');
+	const isPakkiBoot = !isSafeMode && !searchParams.has('zen') && activeUi === 'pakki';
 
-				if (k === 'htmlThemeColor') {
-					for (const tag of document.head.children) {
-						if (tag.tagName === 'META' && tag.getAttribute('name') === 'theme-color') {
-							tag.setAttribute('content', v);
-							break;
+	if (isPakkiBoot) {
+		const cachedPakki = parseStorageJson('pakkiBootTheme');
+		const storedScheme = localStorage.getItem('colorScheme');
+		const storedDark = localStorage.getItem('darkMode');
+		const prefersDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+		const fallbackDark = storedScheme === 'dark'
+			|| storedDark === 'true'
+			|| (storedScheme !== 'light' && storedDark !== 'false' && prefersDark);
+		const validScheme = cachedPakki && (cachedPakki.colorScheme === 'dark' || cachedPakki.colorScheme === 'light');
+		const validContrast = cachedPakki && (cachedPakki.contrast === 'high' || cachedPakki.contrast === 'medium' || cachedPakki.contrast === 'low');
+		const bootPalette = (validScheme && validContrast && cachedPakki.bg && cachedPakki.fg && cachedPakki.accent && cachedPakki.htmlThemeColor)
+			? cachedPakki
+			: (fallbackDark
+				? { bg: '#0c0c0e', fg: '#dcdce2', accent: '#d4d4dc', htmlThemeColor: '#0c0c0e', colorScheme: 'dark', contrast: 'medium' }
+				: { bg: '#f8f8fa', fg: '#26262c', accent: '#2b2b33', htmlThemeColor: '#f8f8fa', colorScheme: 'light', contrast: 'medium' });
+
+		document.documentElement.dataset.ui = 'pakki';
+		document.documentElement.dataset.colorScheme = bootPalette.colorScheme;
+		document.documentElement.dataset.pakkiContrast = bootPalette.contrast;
+		document.documentElement.style.setProperty('color-scheme', bootPalette.colorScheme);
+		document.documentElement.style.setProperty('--MI_THEME-bg', String(bootPalette.bg));
+		document.documentElement.style.setProperty('--MI_THEME-fg', String(bootPalette.fg));
+		document.documentElement.style.setProperty('--MI_THEME-accent', String(bootPalette.accent));
+		document.documentElement.style.setProperty('--MI_THEME-htmlThemeColor', String(bootPalette.htmlThemeColor));
+		for (const tag of document.head.children) {
+			if (tag.tagName === 'META' && tag.getAttribute('name') === 'theme-color') {
+				tag.setAttribute('content', String(bootPalette.htmlThemeColor));
+				break;
+			}
+		}
+	} else {
+		if (!isSafeMode) {
+			const theme = parseStorageJson('theme');
+			if (theme) {
+				for (const [k, v] of Object.entries(theme)) {
+					if (v == null) continue;
+					document.documentElement.style.setProperty(`--MI_THEME-${k}`, v.toString());
+
+					if (k === 'htmlThemeColor') {
+						for (const tag of document.head.children) {
+							if (tag.tagName === 'META' && tag.getAttribute('name') === 'theme-color') {
+								tag.setAttribute('content', v);
+								break;
+							}
 						}
 					}
 				}
 			}
 		}
-	}
 
-	const colorScheme = localStorage.getItem('colorScheme');
-	if (colorScheme) {
-		document.documentElement.style.setProperty('color-scheme', colorScheme);
+		const colorScheme = localStorage.getItem('colorScheme');
+		if (colorScheme) {
+			document.documentElement.style.setProperty('color-scheme', colorScheme);
+		}
 	}
 
 	const fontSize = localStorage.getItem('fontSize') || 1;
 	if (fontSize) {
 		document.documentElement.classList.add('f-' + fontSize);
 	}
-
-	const searchParams = new URLSearchParams(window.location.search);
-	const paramUi = searchParams.get('ui');
-	const activeUi = (paramUi === 'default' || paramUi === 'deck' || paramUi === 'pakki')
-		? paramUi
-		: localStorage.getItem('ui');
 
 	const useSystemFont = localStorage.getItem('useSystemFont');
 	if (useSystemFont && activeUi !== 'pakki') {
@@ -192,7 +225,7 @@
 		document.documentElement.classList.add(`default-font-${defaultFontFace}`);
 	}
 
-	if (!isSafeMode) {
+	if (!isSafeMode && !isPakkiBoot) {
 		const customCss = localStorage.getItem('customCss');
 		if (customCss && customCss.length > 0) {
 			const style = document.createElement('style');

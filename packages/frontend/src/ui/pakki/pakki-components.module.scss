@@ -96,7 +96,8 @@
 .mobileBrandIcon {
 	width: 18px;
 	height: 18px;
-	border-radius: 4px;
+	border-radius: var(--pakki-radius-icon);
+	corner-shape: var(--pakki-corner);
 	flex-shrink: 0;
 }
 
@@ -210,13 +211,15 @@
 	bottom: 4px;
 	left: 0;
 	z-index: 0;
-	width: 0;
+	width: 100px;
 	height: auto;
+	transform-origin: left center;
+	will-change: transform, opacity;
 	border-radius: var(--pakki-radius-sm);
 	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface-nested);
 	box-shadow: var(--pakki-shadow-segment);
-	transition: transform 240ms var(--pakki-ease-out), width 240ms var(--pakki-ease-out), opacity 140ms var(--pakki-ease-out);
+	transition: transform 240ms var(--pakki-ease-spring, var(--pakki-ease-out)), opacity 140ms var(--pakki-ease-out);
 	pointer-events: none;
 }
 
@@ -280,7 +283,7 @@
 	width: 100%;
 	padding: 9px 10px;
 	border: none;
-	border-radius: var(--pakki-radius-sm);
+	border-radius: calc(var(--pakki-radius-lg) - 8px);
 	corner-shape: var(--pakki-corner);
 	background: transparent;
 	color: var(--MI_THEME-fg);

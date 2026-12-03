@@ -29,6 +29,7 @@ export type Keys = (
 	'theme' |
 	'themeId' |
 	'themeCachedVersion' |
+	'pakkiBootTheme' |
 	'customCss' |
 	'chatMessageDrafts' |
 	'federatedDmLastRead' |
