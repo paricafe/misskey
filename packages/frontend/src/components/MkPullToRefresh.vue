@@ -30,13 +30,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { computed, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
-import { prefersReducedMotion } from '@@/js/config.js';
 import { getScrollContainer } from '@@/js/scroll.js';
 import { i18n } from '@/i18n.js';
-import { prefer } from '@/preferences.js';
 import { mainRouter } from '@/router.js';
 import { isHorizontalSwipeSwiping } from '@/utility/touch.js';
 import { haptic } from '@/utility/haptic.js';
+import { easeOutCubic, runPakkiTween, shouldAnimatePakki } from '@/utility/pakki-motion.js';
+import type { PakkiMotionHandle } from '@/utility/pakki-motion.js';
 
 const SCROLL_STOP = 10;
 const MAX_PULL_DISTANCE = Infinity;
@@ -51,8 +51,8 @@ const isRefreshing = ref(false);
 const pullDistance = ref(0);
 
 let startScreenY: number | null = null;
-let animRafId: number | null = null;
-let animGeneration = 0;
+let activePullMotion: PakkiMotionHandle | null = null;
+let pendingResolve: (() => void) | null = null;
 let activeGestureCleanup: (() => void) | null = null;
 
 const rootEl = useTemplateRef('rootEl');
@@ -111,10 +111,14 @@ function unlockDownScroll() {
 }
 
 function cancelAnimation() {
-	animGeneration++;
-	if (animRafId != null) {
-		window.cancelAnimationFrame(animRafId);
-		animRafId = null;
+	if (activePullMotion) {
+		activePullMotion.cancel();
+		activePullMotion = null;
+	}
+	if (pendingResolve) {
+		const done = pendingResolve;
+		pendingResolve = null;
+		done();
 	}
 }
 
@@ -188,32 +192,29 @@ function moveStartByTouch(event: TouchEvent) {
 function moveBySystem(to: number): Promise<void> {
 	cancelAnimation();
 	const startHeight = pullDistance.value;
-	const overHeight = startHeight - to;
-	if (overHeight < 1 || !prefer.s.animation || prefersReducedMotion) {
+	if (startHeight - to < 1 || !shouldAnimatePakki()) {
 		pullDistance.value = to;
 		return Promise.resolve();
 	}
-	const token = ++animGeneration;
 	return new Promise((resolve) => {
-		const startTime = performance.now();
-		const step = (now: number) => {
-			if (token !== animGeneration) {
-				resolve();
-				return;
-			}
-			const elapsed = now - startTime;
-			const t = Math.min(1, elapsed / RELEASE_TRANSITION_DURATION);
-			const eased = 1 - (1 - t) ** 3;
-			pullDistance.value = startHeight - overHeight * eased;
-			if (t >= 1) {
-				animRafId = null;
+		pendingResolve = resolve;
+		activePullMotion = runPakkiTween({
+			durationMs: RELEASE_TRANSITION_DURATION,
+			from: startHeight,
+			to,
+			easing: easeOutCubic,
+			onUpdate: (nextDist) => {
+				pullDistance.value = nextDist;
+			},
+			onComplete: () => {
+				activePullMotion = null;
 				pullDistance.value = to;
+				if (pendingResolve === resolve) {
+					pendingResolve = null;
+				}
 				resolve();
-				return;
-			}
-			animRafId = window.requestAnimationFrame(step);
-		};
-		animRafId = window.requestAnimationFrame(step);
+			},
+		});
 	});
 }
 

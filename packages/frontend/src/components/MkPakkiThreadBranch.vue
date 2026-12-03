@@ -52,6 +52,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:key="child.note.id"
 			:class="$style.parallelBranchItem"
 			data-pakki-thread-branch-item="true"
+			:data-pakki-has-fold="child.hasCollapsedGapAbove && child.gapFetchNoteId ? 'true' : undefined"
 		>
 			<MkPakkiThreadBranch
 				:node="child"
@@ -147,13 +148,50 @@ function onSelfGapLine(payload: { connected: boolean; scale: number }): void {
 	flex-direction: column;
 	gap: 8px;
 	margin-left: calc(var(--pakki-thread-px, 22px) + var(--pakki-thread-avatar-col, 40px) / 2 - 1px);
-	padding: 4px 0 8px 16px;
-	border-left: 2px solid var(--pakki-thread-line);
+	padding: 4px 0 8px 0;
 }
 
 .parallelBranchItem {
+	position: relative;
 	min-width: 0;
+	padding-left: 16px;
 	--pakki-thread-px: 0px;
+
+	&:not(:last-child)::before {
+		content: '';
+		position: absolute;
+		left: 0;
+		top: 0;
+		bottom: -8px;
+		width: 2px;
+		background: var(--pakki-thread-line);
+		pointer-events: none;
+	}
+
+	&:first-child:not(:last-child)::before {
+		top: -4px;
+	}
+
+	&:last-child::before {
+		content: '';
+		position: absolute;
+		left: 0;
+		top: 0;
+		height: calc(4px + var(--pakki-thread-avatar-col, 40px) / 2);
+		width: 2px;
+		border-radius: 0 0 999px 999px;
+		background: var(--pakki-thread-line);
+		pointer-events: none;
+	}
+
+	&:first-child:last-child::before {
+		top: -4px;
+		height: calc(8px + var(--pakki-thread-avatar-col, 40px) / 2);
+	}
+
+	&[data-pakki-has-fold='true']:last-child::before {
+		height: calc(32px + var(--pakki-thread-avatar-col, 40px) / 2);
+	}
 }
 
 @container (max-width: 450px) {
@@ -167,11 +205,24 @@ function onSelfGapLine(payload: { connected: boolean; scale: number }): void {
 
 	.parallelBranches {
 		margin-left: calc(var(--pakki-thread-px, 16px) + var(--pakki-thread-avatar-col, 36px) / 2 - 1px);
-		padding: 4px 0 8px 12px;
+		padding: 4px 0 8px 0;
 	}
 
 	.parallelBranchItem {
+		padding-left: 12px;
 		--pakki-thread-px: 0px;
+
+		&:last-child::before {
+			height: calc(4px + var(--pakki-thread-avatar-col, 36px) / 2);
+		}
+
+		&:first-child:last-child::before {
+			height: calc(8px + var(--pakki-thread-avatar-col, 36px) / 2);
+		}
+
+		&[data-pakki-has-fold='true']:last-child::before {
+			height: calc(32px + var(--pakki-thread-avatar-col, 36px) / 2);
+		}
 	}
 }
 </style>

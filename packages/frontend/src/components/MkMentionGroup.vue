@@ -75,6 +75,7 @@ import { useMorphPopover } from '@/composables/use-morph-popover.js';
 import { prefer } from '@/preferences.js';
 import { getStaticImageUrl } from '@/utility/media-proxy.js';
 import { getPakkiCopy } from '@/utility/pakki-copy.js';
+import { remapProgress } from '@/utility/pakki-motion.js';
 
 export type MentionGroupMember = {
 	username: string;
@@ -152,6 +153,11 @@ const {
 	maxWidth: 360,
 	maxHeight: 320,
 	viewportPadding: 8,
+	onFrame: ({ progress }) => {
+		if (innerEl.value) {
+			innerEl.value.style.opacity = remapProgress(progress, 0.08, 0.82).toFixed(3);
+		}
+	},
 });
 </script>
 
@@ -240,13 +246,8 @@ const {
 	-webkit-backdrop-filter: saturate(165%) blur(18px);
 	backdrop-filter: saturate(165%) blur(18px);
 	border: 1px solid var(--mention-popover-border);
-	box-shadow: none;
+	box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
 	will-change: transform, opacity;
-	transition: box-shadow 180ms ease;
-
-	&[data-morph-state='open'] {
-		box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
-	}
 }
 
 .popoverInner {
@@ -259,7 +260,6 @@ const {
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
-	opacity: var(--morph-progress, 1);
 	overflow: hidden;
 }
 
@@ -323,10 +323,7 @@ const {
 		--mention-popover-open-bg: color-mix(in srgb, var(--MI_THEME-panel) 66%, rgb(96 165 250) 12%);
 		--mention-popover-border: rgba(96, 165, 250, 0.28);
 		--mention-popover-at: #93c5fd;
-
-		&[data-morph-state='open'] {
-			box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
-		}
+		box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
 	}
 
 	.memberRow:hover {

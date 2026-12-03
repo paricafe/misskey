@@ -122,13 +122,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type * as Misskey from 'misskey-js';
-import { prefersReducedMotion } from '@@/js/config.js';
 import MkNoteSub from '@/components/MkNoteSub.vue';
 import MkLoading from '@/components/global/MkLoading.vue';
 import { prefer } from '@/preferences.js';
 import { mainRouter } from '@/router.js';
 import { getStaticImageUrl } from '@/utility/media-proxy.js';
 import { getPakkiCopy } from '@/utility/pakki-copy.js';
+import { clamp, easeOutCubic, lerp, runPakkiTween, shouldAnimatePakki } from '@/utility/pakki-motion.js';
+import type { PakkiMotionHandle } from '@/utility/pakki-motion.js';
 import { fetchThreadConversation, getCachedThreadConversation } from '@/utility/thread-conversation-cache.js';
 
 type MorphAvatarItem = {
@@ -204,7 +205,7 @@ const spineScale = ref(0);
 const morphItems = ref<MorphItem[]>([]);
 const maskedAvatarIndices = ref<Set<number>>(new Set());
 
-const useAnimation = computed(() => Boolean(prefer.s.animation) && !prefersReducedMotion);
+const useAnimation = computed(() => shouldAnimatePakki());
 
 const displayNotes = computed<Misskey.entities.Note[]>(() => {
 	const raw = loadedConversation.value;
@@ -233,23 +234,10 @@ const displayNotes = computed<Misskey.entities.Note[]>(() => {
 const showIdleDots = computed(() => !expanded.value && !animating.value);
 const showSpine = computed(() => expanded.value || animating.value);
 
-let rafId: number | null = null;
+let activeMotion: PakkiMotionHandle | null = null;
 let runToken = 0;
 let currentHeightPx = 0;
 let lastPlan: MeasuredDotsPlan | null = null;
-
-function clamp(v: number, min: number, max: number): number {
-	return Math.max(min, Math.min(max, v));
-}
-
-function lerp(a: number, b: number, t: number): number {
-	return a + (b - a) * t;
-}
-
-function easeOutCubic(t: number): number {
-	const inv = 1 - t;
-	return 1 - inv * inv * inv;
-}
 
 function middleRowStyle(index: number): Record<string, string> | undefined {
 	if (!animating.value) return undefined;
@@ -260,10 +248,10 @@ function middleRowStyle(index: number): Record<string, string> | undefined {
 	};
 }
 
-function cancelRaf(): void {
-	if (rafId != null) {
-		window.cancelAnimationFrame(rafId);
-		rafId = null;
+function cancelMotion(): void {
+	if (activeMotion) {
+		activeMotion.cancel();
+		activeMotion = null;
 	}
 }
 
@@ -275,7 +263,7 @@ function clearInlineHeight(): void {
 
 function settleImmediate(nextExpanded: boolean): void {
 	runToken++;
-	cancelRaf();
+	cancelMotion();
 	animating.value = false;
 	morphItems.value = [];
 	maskedAvatarIndices.value = new Set();
@@ -452,7 +440,7 @@ function runTransition(expanding: boolean): void {
 	lastPlan = plan;
 
 	const token = ++runToken;
-	cancelRaf();
+	cancelMotion();
 
 	const fromP = animating.value ? animProgress.value : (expanding ? 0 : 1);
 	const toP = expanding ? 1 : 0;
@@ -466,39 +454,40 @@ function runTransition(expanding: boolean): void {
 	maskedAvatarIndices.value = new Set(plan.targets.map((_, idx) => idx));
 	wrapEl.style.height = `${fromH.toFixed(1)}px`;
 
-	const startTime = window.performance.now();
-	const step = (now: number) => {
-		if (token !== runToken || !stageWrapEl.value?.isConnected) {
-			return;
-		}
-		const rawT = clamp((now - startTime) / duration, 0, 1);
-		const easedT = easeOutCubic(rawT);
-		const curP = lerp(fromP, toP, easedT);
-		const curH = lerp(fromH, toH, easedT);
+	activeMotion = runPakkiTween({
+		durationMs: duration,
+		from: 0,
+		to: 1,
+		easing: easeOutCubic,
+		onUpdate: (easedT) => {
+			if (token !== runToken || !stageWrapEl.value?.isConnected) {
+				cancelMotion();
+				return;
+			}
+			const curP = lerp(fromP, toP, easedT);
+			const curH = lerp(fromH, toH, easedT);
 
-		animProgress.value = curP;
-		currentHeightPx = curH;
-		if (middleWrapEl.value) {
-			middleWrapEl.value.style.height = `${curH.toFixed(1)}px`;
-		}
+			animProgress.value = curP;
+			currentHeightPx = curH;
+			if (middleWrapEl.value) {
+				middleWrapEl.value.style.height = `${curH.toFixed(1)}px`;
+			}
 
-		const rootLineScale = clamp(curP / 0.45, 0, 1);
-		const curSpine = clamp((curP - 0.14) / 0.56, 0, 1);
-		spineScale.value = curSpine;
-		emit('lineProgress', {
-			connected: curP > 0.001,
-			scale: rootLineScale,
-		});
-		morphItems.value = buildMorphFrame(plan, curP, curH);
-
-		if (rawT >= 1) {
-			settleImmediate(expanding);
-			return;
-		}
-		rafId = window.requestAnimationFrame(step);
-	};
-
-	rafId = window.requestAnimationFrame(step);
+			const rootLineScale = clamp(curP / 0.45, 0, 1);
+			const curSpine = clamp((curP - 0.14) / 0.56, 0, 1);
+			spineScale.value = curSpine;
+			emit('lineProgress', {
+				connected: curP > 0.001,
+				scale: rootLineScale,
+			});
+			morphItems.value = buildMorphFrame(plan, curP, curH);
+		},
+		onComplete: () => {
+			if (token === runToken) {
+				settleImmediate(expanding);
+			}
+		},
+	});
 }
 
 async function toggle(): Promise<void> {
@@ -564,7 +553,7 @@ mainRouter.on('change', handleRouteChange);
 
 onBeforeUnmount(() => {
 	mainRouter.off('change', handleRouteChange);
-	cancelRaf();
+	cancelMotion();
 });
 </script>
 

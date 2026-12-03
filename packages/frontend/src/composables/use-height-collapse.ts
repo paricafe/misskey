@@ -5,10 +5,10 @@
 
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { Ref } from 'vue';
-import { prefersReducedMotion } from '@@/js/config.js';
 import { getScrollContainer } from '@@/js/scroll.js';
-import { prefer } from '@/preferences.js';
 import { mainRouter } from '@/router.js';
+import { easeOutQuart, runPakkiTween, shouldAnimatePakki } from '@/utility/pakki-motion.js';
+import type { PakkiMotionHandle } from '@/utility/pakki-motion.js';
 
 export type UseHeightCollapseOptions = {
 	el: Ref<HTMLElement | null>;
@@ -18,20 +18,15 @@ export type UseHeightCollapseOptions = {
 	collapseDurationMs?: number;
 };
 
-function easeOutCubic(t: number): number {
-	const inv = 1 - t;
-	return 1 - inv * inv * inv;
-}
-
 export function useHeightCollapse(options: UseHeightCollapseOptions) {
 	const collapsedEm = options.collapsedEm ?? 9;
 	const expandDuration = options.expandDurationMs ?? 340;
 	const collapseDuration = options.collapseDurationMs ?? 300;
 
 	const isAnimating = ref(false);
-	const useAnimation = computed(() => Boolean(prefer.s.animation) && !prefersReducedMotion);
+	const useAnimation = computed(() => shouldAnimatePakki());
 
-	let rafId: number | null = null;
+	let activeMotion: PakkiMotionHandle | null = null;
 	let runGeneration = 0;
 	let currentVisualHeight: number | null = null;
 
@@ -42,12 +37,16 @@ export function useHeightCollapse(options: UseHeightCollapseOptions) {
 		el.style.overflow = '';
 	}
 
+	function cancelMotion(): void {
+		if (activeMotion) {
+			activeMotion.cancel();
+			activeMotion = null;
+		}
+	}
+
 	function cancelImmediately(): void {
 		runGeneration++;
-		if (rafId != null) {
-			window.cancelAnimationFrame(rafId);
-			rafId = null;
-		}
+		cancelMotion();
 		currentVisualHeight = null;
 		isAnimating.value = false;
 		clearInlineStyles(options.el.value);
@@ -67,10 +66,7 @@ export function useHeightCollapse(options: UseHeightCollapseOptions) {
 		}
 
 		const token = ++runGeneration;
-		if (rafId != null) {
-			window.cancelAnimationFrame(rafId);
-			rafId = null;
-		}
+		cancelMotion();
 
 		const startRect = el.getBoundingClientRect();
 		const fromHeight = currentVisualHeight ?? startRect.height;
@@ -88,24 +84,25 @@ export function useHeightCollapse(options: UseHeightCollapseOptions) {
 				return;
 			}
 			el.style.height = `${fromHeight.toFixed(1)}px`;
-			const startTime = window.performance.now();
-			const step = (now: number) => {
-				if (token !== runGeneration || !options.el.value?.isConnected) {
-					cancelImmediately();
-					return;
-				}
-				const t = Math.min(1, (now - startTime) / expandDuration);
-				const eased = easeOutCubic(t);
-				const nextH = fromHeight + (targetHeight - fromHeight) * eased;
-				currentVisualHeight = nextH;
-				options.el.value.style.height = `${nextH.toFixed(1)}px`;
-				if (t >= 1) {
-					cancelImmediately();
-					return;
-				}
-				rafId = window.requestAnimationFrame(step);
-			};
-			rafId = window.requestAnimationFrame(step);
+			activeMotion = runPakkiTween({
+				durationMs: expandDuration,
+				from: fromHeight,
+				to: targetHeight,
+				easing: easeOutQuart,
+				onUpdate: (nextH) => {
+					if (token !== runGeneration || !options.el.value?.isConnected) {
+						cancelImmediately();
+						return;
+					}
+					currentVisualHeight = nextH;
+					options.el.value.style.height = `${nextH.toFixed(1)}px`;
+				},
+				onComplete: () => {
+					if (token === runGeneration) {
+						cancelImmediately();
+					}
+				},
+			});
 			return;
 		}
 
@@ -124,31 +121,32 @@ export function useHeightCollapse(options: UseHeightCollapseOptions) {
 		el.style.height = `${fromHeight.toFixed(1)}px`;
 
 		let prevH = fromHeight;
-		const startTime = window.performance.now();
-		const step = (now: number) => {
-			if (token !== runGeneration || !options.el.value?.isConnected) {
-				cancelImmediately();
-				return;
-			}
-			const t = Math.min(1, (now - startTime) / collapseDuration);
-			const eased = easeOutCubic(t);
-			const nextH = fromHeight + (targetHeight - fromHeight) * eased;
-			if (scrollOffset > 0 && scroller) {
-				const dH = prevH - nextH;
-				if (dH > 0) {
-					scroller.scrollTop = Math.max(0, scroller.scrollTop - dH);
+		activeMotion = runPakkiTween({
+			durationMs: collapseDuration,
+			from: fromHeight,
+			to: targetHeight,
+			easing: easeOutQuart,
+			onUpdate: (nextH) => {
+				if (token !== runGeneration || !options.el.value?.isConnected) {
+					cancelImmediately();
+					return;
 				}
-			}
-			prevH = nextH;
-			currentVisualHeight = nextH;
-			options.el.value.style.height = `${nextH.toFixed(1)}px`;
-			if (t >= 1) {
-				cancelImmediately();
-				return;
-			}
-			rafId = window.requestAnimationFrame(step);
-		};
-		rafId = window.requestAnimationFrame(step);
+				if (scrollOffset > 0 && scroller) {
+					const dH = prevH - nextH;
+					if (dH > 0) {
+						scroller.scrollTop = Math.max(0, scroller.scrollTop - dH);
+					}
+				}
+				prevH = nextH;
+				currentVisualHeight = nextH;
+				options.el.value.style.height = `${nextH.toFixed(1)}px`;
+			},
+			onComplete: () => {
+				if (token === runGeneration) {
+					cancelImmediately();
+				}
+			},
+		});
 	}
 
 	watch(options.collapsed, (nextVal, prevVal) => {

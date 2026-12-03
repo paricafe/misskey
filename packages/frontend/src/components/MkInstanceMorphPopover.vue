@@ -36,8 +36,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 				data-instance-morph-logo-link="true"
 				@click="closeImmediate"
 			>
-				<span :class="$style.heroAt" aria-hidden="true">@</span>
-				<span :class="$style.heroLogoWrap">
+				<span ref="heroAtEl" :class="$style.heroAt" aria-hidden="true">@</span>
+				<span ref="heroLogoWrapEl" :class="$style.heroLogoWrap">
 					<img v-if="summary.iconUrl" :src="summary.iconUrl" alt="" :class="$style.heroAmbient" aria-hidden="true">
 					<img v-if="summary.iconUrl" :src="summary.iconUrl" :alt="summary.name" :class="$style.heroLogoImg">
 					<span v-else :class="$style.heroFallbackIcon"><i class="ti ti-server"></i></span>
@@ -52,15 +52,15 @@ SPDX-License-Identifier: AGPL-3.0-only
 				data-instance-morph-logo-link="true"
 				@click="closeImmediate"
 			>
-				<span :class="$style.heroAt" aria-hidden="true">@</span>
-				<span :class="$style.heroLogoWrap">
+				<span ref="heroAtEl" :class="$style.heroAt" aria-hidden="true">@</span>
+				<span ref="heroLogoWrapEl" :class="$style.heroLogoWrap">
 					<img v-if="summary.iconUrl" :src="summary.iconUrl" alt="" :class="$style.heroAmbient" aria-hidden="true">
 					<img v-if="summary.iconUrl" :src="summary.iconUrl" :alt="summary.name" :class="$style.heroLogoImg">
 					<span v-else :class="$style.heroFallbackIcon"><i class="ti ti-server"></i></span>
 				</span>
 			</a>
 
-			<div :class="$style.bodyRows">
+			<div ref="bodyRowsEl" :class="$style.bodyRows" data-instance-morph-rows="true">
 				<MkA
 					v-if="isLocal"
 					:to="summary.instanceHref"
@@ -114,6 +114,7 @@ import { useMorphPopover } from '@/composables/use-morph-popover.js';
 import { i18n } from '@/i18n.js';
 import { fetchRemoteInstanceCached, getCachedRemoteInstance, resolveInstanceSummary } from '@/utility/instance-info-cache.js';
 import { parseCssColorRgb } from '@/utility/instance-theme-color.js';
+import { lerp, remapProgress } from '@/utility/pakki-motion.js';
 
 const props = defineProps<{
 	host: string;
@@ -126,6 +127,9 @@ const props = defineProps<{
 const anchorEl = ref<HTMLButtonElement | null>(null);
 const popoverEl = ref<HTMLDivElement | null>(null);
 const innerEl = ref<HTMLDivElement | null>(null);
+const heroAtEl = ref<HTMLSpanElement | null>(null);
+const heroLogoWrapEl = ref<HTMLSpanElement | null>(null);
+const bodyRowsEl = ref<HTMLDivElement | null>(null);
 const loadedInstance = ref<Misskey.entities.FederationInstance | null>(
 	props.isLocal ? null : getCachedRemoteInstance(props.host),
 );
@@ -151,6 +155,37 @@ const softwareLineText = computed(() => {
 
 const rgbChannels = computed(() => parseCssColorRgb(summary.value.themeColor));
 
+function syncLogoSize(): void {
+	const inner = innerEl.value;
+	const rows = bodyRowsEl.value;
+	if (!inner || !rows) return;
+	const rowsHeight = Math.round(rows.offsetHeight);
+	if (rowsHeight > 0) {
+		inner.style.setProperty('--inst-logo-size', `${rowsHeight}px`);
+	}
+}
+
+function applyMorphFrame(progress: number): void {
+	if (heroAtEl.value) {
+		const atOut = 1 - remapProgress(progress, 0, 0.42);
+		const atScale = lerp(0.7, 1, atOut);
+		heroAtEl.value.style.opacity = atOut.toFixed(3);
+		heroAtEl.value.style.transform = `scale(${atScale.toFixed(4)})`;
+	}
+	if (heroLogoWrapEl.value) {
+		const logoIn = remapProgress(progress, 0.08, 0.92);
+		const logoScale = lerp(0.32, 1, logoIn);
+		heroLogoWrapEl.value.style.opacity = remapProgress(progress, 0.1, 0.72).toFixed(3);
+		heroLogoWrapEl.value.style.transform = `scale(${logoScale.toFixed(4)})`;
+	}
+	if (bodyRowsEl.value) {
+		const rowsIn = remapProgress(progress, 0.14, 0.92);
+		const shiftX = lerp(-6, 0, rowsIn);
+		bodyRowsEl.value.style.opacity = rowsIn.toFixed(3);
+		bodyRowsEl.value.style.transform = `translate3d(${shiftX.toFixed(2)}px, 0, 0)`;
+	}
+}
+
 const {
 	isOpen,
 	phase,
@@ -163,10 +198,12 @@ const {
 	anchorEl,
 	popoverEl,
 	innerEl,
-	minWidth: 236,
-	maxWidth: 320,
-	maxHeight: 280,
+	minWidth: 264,
+	maxWidth: 356,
+	maxHeight: 220,
 	viewportPadding: 8,
+	onBeforeMeasure: syncLogoSize,
+	onFrame: ({ progress }) => applyMorphFrame(progress),
 });
 
 const popoverInlineStyle = computed<Record<string, string | number>>(() => ({
@@ -188,6 +225,7 @@ async function handleTriggerClick(): Promise<void> {
 		if (hostSnapshot === props.host && res) {
 			loadedInstance.value = res;
 			await recomputeSize();
+			syncLogoSize();
 		}
 	}
 }
@@ -243,13 +281,8 @@ async function handleTriggerClick(): Promise<void> {
 	-webkit-backdrop-filter: saturate(170%) blur(20px);
 	backdrop-filter: saturate(170%) blur(20px);
 	border: 1px solid var(--inst-border);
-	box-shadow: none;
+	box-shadow: 0 14px 36px rgba(15, 23, 42, 0.18);
 	will-change: transform, opacity;
-	transition: box-shadow 180ms ease;
-
-	&[data-morph-state='open'] {
-		box-shadow: 0 14px 36px rgba(15, 23, 42, 0.18);
-	}
 }
 
 .popoverDefaultTint {
@@ -261,21 +294,23 @@ async function handleTriggerClick(): Promise<void> {
 
 .popoverInner {
 	width: max-content;
-	min-width: 236px;
-	max-width: min(320px, calc(100vw - 24px));
-	padding: 8px;
+	min-width: 264px;
+	max-width: min(356px, calc(100vw - 24px));
+	padding: 10px;
 	box-sizing: border-box;
 	display: flex;
-	flex-direction: column;
-	gap: 8px;
+	flex-direction: row;
+	align-items: stretch;
+	gap: 12px;
 }
 
 .heroLink {
 	position: relative;
 	display: block;
-	width: 100%;
-	height: 70px;
-	border-radius: calc(var(--pakki-radius-lg, 18px) - 8px);
+	flex: 0 0 auto;
+	align-self: stretch;
+	width: var(--inst-logo-size, 76px);
+	border-radius: calc(var(--pakki-radius-lg, 18px) - 7px);
 	corner-shape: var(--pakki-corner, round);
 	background: var(--inst-hero-bg);
 	overflow: hidden;
@@ -289,17 +324,18 @@ async function handleTriggerClick(): Promise<void> {
 
 .heroAt {
 	position: absolute;
-	top: 10px;
-	left: 12px;
+	inset: 0;
 	z-index: 2;
-	font-size: 16px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 26px;
 	font-weight: 700;
 	line-height: 1;
 	color: inherit;
 	pointer-events: none;
-	transform-origin: left center;
-	opacity: clamp(0, calc(1 - var(--morph-progress, 1) * 2.4), 1);
-	transform: translate3d(calc(var(--morph-progress, 1) * -6px), 0, 0) scale(calc(1 - 0.35 * var(--morph-progress, 1)));
+	transform-origin: center center;
+	will-change: transform, opacity;
 }
 
 .heroLogoWrap {
@@ -310,18 +346,17 @@ async function handleTriggerClick(): Promise<void> {
 	justify-content: center;
 	width: 100%;
 	height: 100%;
-	transform-origin: left center;
-	opacity: clamp(0, calc(var(--morph-progress, 1) * 1.15), 1);
-	transform: scaleX(calc(0.22 + 0.78 * var(--morph-progress, 1)));
+	transform-origin: center center;
+	will-change: transform, opacity;
 }
 
 .heroAmbient {
 	position: absolute;
-	inset: -12px;
-	width: calc(100% + 24px);
-	height: calc(100% + 24px);
+	inset: -10px;
+	width: calc(100% + 20px);
+	height: calc(100% + 20px);
 	object-fit: cover;
-	filter: blur(18px) saturate(140%);
+	filter: blur(16px) saturate(140%);
 	opacity: 0.24;
 	pointer-events: none;
 }
@@ -331,7 +366,7 @@ async function handleTriggerClick(): Promise<void> {
 	z-index: 1;
 	width: 100%;
 	height: 100%;
-	padding: 8px 14px;
+	padding: 6px;
 	box-sizing: border-box;
 	object-fit: contain;
 }
@@ -347,11 +382,13 @@ async function handleTriggerClick(): Promise<void> {
 }
 
 .bodyRows {
+	flex: 1 1 auto;
+	min-width: 0;
 	display: flex;
 	flex-direction: column;
+	justify-content: space-between;
 	gap: 4px;
-	padding: 0 4px 2px;
-	opacity: clamp(0, calc((var(--morph-progress, 1) - 0.12) / 0.88), 1);
+	will-change: transform, opacity;
 }
 
 .nameLink {
@@ -359,14 +396,14 @@ async function handleTriggerClick(): Promise<void> {
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
-	padding: 4px 6px;
+	padding: 2px 6px;
 	margin: 0 -6px;
 	border-radius: var(--pakki-radius-sm, 10px);
 	corner-shape: var(--pakki-corner, round);
 	color: var(--MI_THEME-fgHighlighted, var(--MI_THEME-fg));
-	font-size: 14.5px;
+	font-size: 14px;
 	font-weight: 700;
-	line-height: 1.3;
+	line-height: 1.25;
 	text-decoration: none;
 	transition: background-color 120ms ease;
 
@@ -389,9 +426,8 @@ async function handleTriggerClick(): Promise<void> {
 }
 
 .softwareRow {
-	padding: 0 2px;
-	font-size: 12.5px;
-	line-height: 1.35;
+	font-size: 12px;
+	line-height: 1.3;
 	color: var(--pakki-fg-muted, var(--MI_THEME-fg));
 	opacity: 0.86;
 	white-space: nowrap;
@@ -400,8 +436,8 @@ async function handleTriggerClick(): Promise<void> {
 }
 
 .infoLink {
-	margin: 4px -6px 0;
-	padding: 7px 8px;
+	margin: 2px -6px 0;
+	padding: 5px 8px;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -410,8 +446,9 @@ async function handleTriggerClick(): Promise<void> {
 	corner-shape: var(--pakki-corner, round);
 	background: var(--inst-hover-bg);
 	color: var(--MI_THEME-fg);
-	font-size: 13px;
+	font-size: 12.5px;
 	font-weight: 600;
+	line-height: 1.25;
 	text-decoration: none;
 	transition: background-color 120ms ease;
 
@@ -437,10 +474,7 @@ async function handleTriggerClick(): Promise<void> {
 		--inst-border: rgb(var(--inst-rgb) / 0.38);
 		--inst-hero-bg: linear-gradient(135deg, rgb(var(--inst-rgb) / 0.28), rgb(var(--inst-rgb) / 0.12));
 		--inst-hover-bg: rgb(var(--inst-rgb) / 0.18);
-
-		&[data-morph-state='open'] {
-			box-shadow: 0 16px 40px rgba(0, 0, 0, 0.44);
-		}
+		box-shadow: 0 16px 40px rgba(0, 0, 0, 0.44);
 	}
 
 	.popoverDefaultTint {
