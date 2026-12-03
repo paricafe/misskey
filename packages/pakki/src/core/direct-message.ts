@@ -232,7 +232,7 @@ export function normalizeChatMessage(
 		...message,
 		transport: 'chat',
 		fromUser: fallbackUser,
-		reactions: message.reactions.map((record) => ({
+		reactions: (message.reactions ?? []).map((record) => ({
 			...record,
 			user: (record as { user?: entities.UserLite }).user ?? (message.fromUserId === me.id ? peer ?? me : me),
 		})),

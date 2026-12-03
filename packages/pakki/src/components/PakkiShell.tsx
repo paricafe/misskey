@@ -33,6 +33,11 @@ const ExploreView = lazy(() => import('../views/ExploreView.js').then((m) => ({ 
 const SearchView = lazy(() => import('../views/SearchView.js').then((m) => ({ default: m.SearchView })));
 const TagView = lazy(() => import('../views/TagView.js').then((m) => ({ default: m.TagView })));
 const NotificationsView = lazy(() => import('../views/NotificationsView.js').then((m) => ({ default: m.NotificationsView })));
+const ChatHomeView = lazy(() => import('../views/chat/ChatHomeView.js').then((m) => ({ default: m.ChatHomeView })));
+const ChatRoomView = lazy(() => import('../views/chat/ChatRoomView.js').then((m) => ({ default: m.ChatRoomView })));
+const PagesListView = lazy(() => import('../views/pages/PagesListView.js').then((m) => ({ default: m.PagesListView })));
+const PageDetailView = lazy(() => import('../views/pages/PageDetailView.js').then((m) => ({ default: m.PageDetailView })));
+const PageEditorView = lazy(() => import('../views/pages/PageEditorView.js').then((m) => ({ default: m.PageEditorView })));
 
 const FEED_STAGE_IDS = new Set<PakkiNativeRouteId>([
 	'timeline',
@@ -43,6 +48,10 @@ const FEED_STAGE_IDS = new Set<PakkiNativeRouteId>([
 	'tags',
 	'user-tags',
 	'notifications',
+	'chat',
+	'pages-list',
+	'page-view',
+	'page-editor',
 ]);
 
 function renderFeedStageRoute(route: ResolvedPakkiRoute) {
@@ -63,6 +72,20 @@ function renderFeedStageRoute(route: ResolvedPakkiRoute) {
 			return <TagView tag={route.params.tag} kind={route.id} />;
 		case 'notifications':
 			return <NotificationsView />;
+		case 'chat':
+			return route.params.kind === 'user'
+				? <ChatRoomView kind="user" targetId={route.params.userId} />
+				: route.params.kind === 'room'
+					? <ChatRoomView kind="room" targetId={route.params.roomId} />
+					: route.params.kind === 'direct'
+						? <ChatRoomView kind="direct" targetId={route.params.participants} />
+						: <ChatHomeView />;
+		case 'pages-list':
+			return <PagesListView initialTab={route.params.tab} />;
+		case 'page-view':
+			return <PageDetailView username={route.params.username} pageName={route.params.pageName} />;
+		case 'page-editor':
+			return <PageEditorView pageId={route.params.pageId} />;
 		default:
 			return null;
 	}
@@ -273,48 +296,6 @@ export function PakkiShell(props: {
 
 								<h1 className={styles.stageHeadline}>{routeTitle}</h1>
 								<p className={styles.stageLead}>{getCopy('stageZeroReady')}</p>
-
-								{activeRoute.kind === 'pakki' && (activeRoute.id === 'pages-list' || activeRoute.id === 'page-view' || activeRoute.id === 'page-editor') ? (
-									<div className={styles.panel} data-pakki-native-page-view="true">
-										<p className={styles.stageLead}>{getCopy('pagesNativeNotice')}</p>
-										{activeRoute.id === 'page-view' ? (
-											<div className={styles.pillTagRow}>
-												<span className={styles.pillTag} data-pakki-page-username={activeRoute.params.username}>
-													@{activeRoute.params.username}
-												</span>
-												<span className={styles.pillTag} data-pakki-page-name={activeRoute.params.pageName}>
-													{activeRoute.params.pageName}
-												</span>
-											</div>
-										) : null}
-										<div className={styles.actionRow}>
-											<a
-												href="/@alice/pages/demo"
-												className={styles.actionLinkBtn}
-												data-pakki-open-sample-page="true"
-												onClick={(ev) => {
-													ev.preventDefault();
-													handleNavigate('/@alice/pages/demo', 'push');
-												}}
-											>
-												<i className="ti ti-file-text" aria-hidden="true" />
-												<span>{getCopy('openSamplePage')}</span>
-											</a>
-											<a
-												href="/pages/new"
-												className={styles.actionLinkBtn}
-												data-pakki-open-page-editor="true"
-												onClick={(ev) => {
-													ev.preventDefault();
-													handleNavigate('/pages/new', 'push');
-												}}
-											>
-												<i className="ti ti-note" aria-hidden="true" />
-												<span>{getCopy('openPageEditor')}</span>
-											</a>
-										</div>
-									</div>
-								) : null}
 
 								<div className={styles.panel}>
 									<h2 className={styles.panelTitle}>{getCopy('fallbackSectionTitle')}</h2>

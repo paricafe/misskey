@@ -13,6 +13,7 @@ import { ContextMenu } from './note/ContextMenu.js';
 import { Lightbox } from './note/Lightbox.js';
 import { ReactionPicker } from './note/ReactionPicker.js';
 import { SignInDialog } from './SignInDialog.js';
+import { DirectMessageStartDialog } from '../views/chat/DirectMessageStartDialog.js';
 import type { PakkiOverlayDialog, PakkiOverlayStore } from '../core/overlay.js';
 import type { PakkiSessionStore } from '../core/session.js';
 
@@ -194,6 +195,11 @@ export function OverlayHost(props: {
 					) : topDialog.kind === 'composer' ? (
 						<ComposerModal
 							options={topDialog.options}
+							onClose={() => props.overlay.dismissDialog(topDialog.id, false)}
+						/>
+					) : topDialog.kind === 'dm-start' ? (
+						<DirectMessageStartDialog
+							onStarted={topDialog.onStarted}
 							onClose={() => props.overlay.dismissDialog(topDialog.id, false)}
 						/>
 					) : null}

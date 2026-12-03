@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { App, createPakkiAppStores } from '../src/App.js';
 
 function collectSourceFiles(dir: string): string[] {
@@ -26,7 +26,14 @@ function collectSourceFiles(dir: string): string[] {
 afterEach(() => {
 	window.localStorage.clear();
 	window.document.body.innerHTML = '';
+	vi.restoreAllMocks();
 });
+
+async function flushAsync() {
+	await act(async () => {
+		await new Promise((r) => window.setTimeout(r, 20));
+	});
+}
 
 describe('pakki standalone pure React app', () => {
 	test('packages/pakki/src has zero imports from vue or packages/frontend', () => {
@@ -44,6 +51,46 @@ describe('pakki standalone pure React app', () => {
 
 	test('renders pure React shell, navigates Pages natively, toggles theme, and opens Portal dialog', async () => {
 		(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+		vi.spyOn(window, 'fetch').mockImplementation(async (input) => {
+			const url = typeof input === 'string' ? input : input instanceof Request ? input.url : input.toString();
+			const respond = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
+			if (url.endsWith('/api/pages/show')) {
+				return respond({
+					id: 'page-demo',
+					createdAt: '2026-12-03T10:00:00.000Z',
+					updatedAt: '2026-12-03T10:00:00.000Z',
+					userId: 'u-alice',
+					user: {
+						id: 'u-alice',
+						name: 'Alice',
+						username: 'alice',
+						host: null,
+						avatarUrl: '/avatar/alice',
+						avatarBlurhash: null,
+						avatarDecorations: [],
+						isBot: false,
+						isCat: false,
+						emojis: {},
+						onlineStatus: 'online',
+					},
+					content: [{ id: 'b1', type: 'text', text: 'Demo page body' }],
+					variables: [],
+					script: '',
+					title: 'Demo Page',
+					name: 'demo',
+					summary: null,
+					hideTitleWhenPinned: false,
+					alignCenter: false,
+					font: 'sans-serif',
+					eyeCatchingImageId: null,
+					eyeCatchingImage: null,
+					attachedFiles: [],
+					likedCount: 1,
+					isLiked: false,
+				});
+			}
+			return respond([]);
+		});
 
 		const fallbacks: string[] = [];
 		const container = window.document.createElement('div');
@@ -67,16 +114,17 @@ describe('pakki standalone pure React app', () => {
 		await act(async () => {
 			pagesLink!.click();
 		});
+		await flushAsync();
 		expect(stores.router.getSnapshot().fullPath).toBe('/pages');
+		expect(container.querySelector('[data-route-id="pages-list"]')).not.toBeNull();
 
-		const samplePageLink = container.querySelector<HTMLAnchorElement>('[data-pakki-open-sample-page="true"]');
-		expect(samplePageLink).not.toBeNull();
 		await act(async () => {
-			samplePageLink!.click();
+			stores.router.navigate('/@alice/pages/demo', 'push');
 		});
+		await flushAsync();
 		expect(stores.router.getSnapshot().fullPath).toBe('/@alice/pages/demo');
-		expect(container.querySelector('[data-pakki-page-username="alice"]')).not.toBeNull();
-		expect(container.querySelector('[data-pakki-page-name="demo"]')).not.toBeNull();
+		expect(container.querySelector('[data-route-id="page-view"]')).not.toBeNull();
+		expect(fallbacks).toEqual([]);
 
 		const themeBtn = container.querySelector<HTMLButtonElement>('[data-pakki-theme-toggle="true"]');
 		expect(themeBtn).not.toBeNull();
@@ -92,10 +140,8 @@ describe('pakki standalone pure React app', () => {
 		});
 		expect(window.document.body.querySelector('[data-pakki-signin-dialog="true"]')).not.toBeNull();
 
-		const adminLink = container.querySelector<HTMLAnchorElement>('[data-pakki-fallback-admin="true"]');
-		expect(adminLink).not.toBeNull();
 		await act(async () => {
-			adminLink!.click();
+			stores.router.navigate('/admin');
 		});
 		expect(fallbacks).toEqual(['/admin?ui=default']);
 

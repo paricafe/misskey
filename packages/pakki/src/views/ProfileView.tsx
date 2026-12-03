@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { MfmRenderer } from '../components/mfm/MfmRenderer.js';
 import { Acct } from '../components/motion/Acct.js';
 import { NoteCard } from '../components/note/NoteCard.js';
+import { PagePreviewCard } from './pages/PagePreviewCard.js';
 import { usePakkiCopy, usePakkiOverlay, usePakkiPreferences, usePakkiRouter, usePakkiSession } from '../core/context.js';
 import { canDirectMessageUser } from '../core/direct-message.js';
 import { appendStaticFlag } from '../core/emojis.js';
@@ -417,17 +418,8 @@ export function ProfileView(props: { acct: string; tab?: string }) {
 					<div className={styles.emptyMsg}>{t('searchNoResults')}</div>
 				) : (
 					pages.map((page) => (
-						<div
-							key={page.id}
-							className={styles.userRowCard}
-							data-pakki-profile-page-item={page.name}
-							onClick={() => router.navigate(`${userBasePath}/pages/${encodeURIComponent(page.name)}`, 'push')}
-						>
-							<div>
-								<strong>{page.title}</strong>
-								{page.summary ? <div style={{ fontSize: '0.82rem', color: 'var(--pakki-fg-muted)' }}>{page.summary}</div> : null}
-							</div>
-							<span className={styles.subtleBadge}>{page.likedCount} ♥</span>
+						<div key={page.id} data-pakki-profile-page-item={page.name}>
+							<PagePreviewCard page={page} fallbackUser={user} />
 						</div>
 					))
 				)
