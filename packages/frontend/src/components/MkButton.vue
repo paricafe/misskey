@@ -321,4 +321,57 @@ function onMousedown(evt: MouseEvent): void {
 	z-index: 1;
 	pointer-events: none;
 }
+
+:global(body[data-ui='pakki']) {
+	.root {
+		border-radius: 999px;
+		font-weight: 600;
+		transition: background-color 140ms var(--pakki-ease-out), border-color 140ms var(--pakki-ease-out), opacity 140ms var(--pakki-ease-out);
+
+		&.primary {
+			background: var(--pakki-cta-bg);
+			color: var(--pakki-cta-fg);
+			border: 1px solid transparent;
+
+			&:not(:disabled):hover,
+			&:not(:disabled):active {
+				background: var(--pakki-cta-hover);
+			}
+		}
+
+		&.gradate {
+			background: var(--pakki-cta-bg);
+			color: var(--pakki-cta-fg);
+			border: 1px solid transparent;
+
+			&:not(:disabled):hover,
+			&:not(:disabled):active {
+				background: var(--pakki-cta-hover);
+			}
+		}
+
+		&.asLike {
+			color: var(--MI_THEME-love);
+
+			&:not(.primary):not(:disabled):hover {
+				background: color-mix(in srgb, var(--MI_THEME-love) 10%, transparent);
+			}
+
+			&.primary {
+				background: var(--MI_THEME-love);
+				color: #ffffff !important;
+
+				&:not(:disabled):hover,
+				&:not(:disabled):active {
+					background: color-mix(in srgb, var(--MI_THEME-love) 88%, var(--MI_THEME-bg));
+				}
+			}
+		}
+
+		&.active {
+			color: var(--MI_THEME-fg) !important;
+			background: var(--MI_THEME-accentedBg);
+		}
+	}
+}
 </style>

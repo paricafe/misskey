@@ -84,10 +84,18 @@ declare module 'react' {
 		relatedTarget: EventTarget | null;
 	}
 
-	export interface FormEvent<T = Element> extends SyntheticEvent<T, Event> {}
+	export type FormEvent<T = Element> = SyntheticEvent<T, Event>;
 
 	export interface ChangeEvent<T = Element> extends SyntheticEvent<T, Event> {
 		target: EventTarget & T;
+	}
+
+	export interface ClipboardEvent<T = Element> extends SyntheticEvent<T, globalThis.ClipboardEvent> {
+		clipboardData: DataTransfer | null;
+	}
+
+	export interface DragEvent<T = Element> extends MouseEvent<T> {
+		dataTransfer: DataTransfer | null;
 	}
 
 	export interface AriaAttributes {
@@ -122,6 +130,7 @@ declare module 'react' {
 		title?: string;
 		tabIndex?: number;
 		hidden?: boolean;
+		inert?: boolean;
 		dir?: 'ltr' | 'rtl' | 'auto';
 		onClick?: (ev: MouseEvent<T>) => void;
 		onDoubleClick?: (ev: MouseEvent<T>) => void;
@@ -138,10 +147,15 @@ declare module 'react' {
 		onChange?: (ev: ChangeEvent<T>) => void;
 		onSubmit?: (ev: FormEvent<T>) => void;
 		onScroll?: (ev: SyntheticEvent<T>) => void;
+		onPaste?: (ev: ClipboardEvent<T>) => void;
+		onDragEnter?: (ev: DragEvent<T>) => void;
+		onDragOver?: (ev: DragEvent<T>) => void;
+		onDragLeave?: (ev: DragEvent<T>) => void;
+		onDrop?: (ev: DragEvent<T>) => void;
 		[dataAttr: `data-${string}`]: string | number | boolean | undefined;
 	}
 
-	export interface HTMLAttributes<T = HTMLElement> extends DOMAttributes<T> {}
+	export type HTMLAttributes<T = HTMLElement> = DOMAttributes<T>;
 
 	export interface ButtonHTMLAttributes<T = HTMLButtonElement> extends HTMLAttributes<T> {
 		type?: 'button' | 'submit' | 'reset';
@@ -163,7 +177,25 @@ declare module 'react' {
 		spellCheck?: boolean;
 		maxLength?: number;
 		minLength?: number;
+		min?: number | string;
+		max?: number | string;
+		accept?: string;
+		multiple?: boolean;
 		name?: string;
+	}
+
+	export interface SelectHTMLAttributes<T = HTMLSelectElement> extends HTMLAttributes<T> {
+		value?: string | number | readonly string[];
+		defaultValue?: string | number | readonly string[];
+		disabled?: boolean;
+		multiple?: boolean;
+		name?: string;
+	}
+
+	export interface OptionHTMLAttributes<T = HTMLOptionElement> extends HTMLAttributes<T> {
+		value?: string | number;
+		disabled?: boolean;
+		label?: string;
 	}
 
 	export interface TextareaHTMLAttributes<T = HTMLTextAreaElement> extends HTMLAttributes<T> {
@@ -239,11 +271,13 @@ declare module 'react' {
 		main: HTMLAttributes<HTMLElement>;
 		nav: HTMLAttributes<HTMLElement>;
 		ol: HTMLAttributes<HTMLOListElement>;
+		option: OptionHTMLAttributes<HTMLOptionElement>;
 		p: HTMLAttributes<HTMLParagraphElement>;
 		path: SVGAttributes<SVGPathElement>;
 		polyline: SVGAttributes<SVGPolylineElement>;
 		rect: SVGAttributes<SVGRectElement>;
 		section: HTMLAttributes<HTMLElement>;
+		select: SelectHTMLAttributes<HTMLSelectElement>;
 		span: HTMLAttributes<HTMLSpanElement>;
 		strong: HTMLAttributes<HTMLElement>;
 		svg: SVGAttributes<SVGSVGElement>;

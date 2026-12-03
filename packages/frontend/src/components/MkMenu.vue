@@ -850,4 +850,53 @@ function guardMouseMove(ev: MouseEvent) {
 		}
 	}
 }
+
+:global(body[data-ui='pakki']) {
+	.item {
+		border-radius: 8px;
+
+		&:not(:disabled) {
+			&:hover,
+			&:focus-visible:active,
+			&:focus-visible.active {
+				color: var(--menuHoverFg, var(--MI_THEME-fg));
+
+				&::before {
+					background-color: var(--menuHoverBg, var(--pakki-surface-hover));
+				}
+			}
+
+			&:not(:focus-visible):active,
+			&:not(:focus-visible).active {
+				color: var(--menuActiveFg, var(--pakki-cta-fg));
+
+				&::before {
+					background-color: var(--menuActiveBg, var(--pakki-cta-bg));
+				}
+			}
+		}
+
+		&.radio,
+		&.parent {
+			--menuActiveFg: var(--MI_THEME-fg);
+			--menuActiveBg: var(--MI_THEME-accentedBg);
+		}
+	}
+
+	.divider {
+		border-top: 1px solid var(--pakki-border);
+	}
+
+	.radioIcon {
+		border-color: var(--pakki-border-strong);
+
+		&.radioChecked {
+			border-color: var(--MI_THEME-fg);
+
+			&::after {
+				background-color: var(--MI_THEME-fg);
+			}
+		}
+	}
+}
 </style>

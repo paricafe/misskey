@@ -6,6 +6,7 @@
 import { memo, useCallback, useRef } from 'react';
 import { cx, h } from './h.js';
 import { isRouteActive, runPakkiNavAction } from './layout-rules.js';
+import { groupSecondaryNavItems } from './nav-model.js';
 import { PakkiUiSwitcher } from './PakkiUiSwitcher.js';
 import styles from './pakki-shell.module.scss';
 import type { PakkiBridgeActions, PakkiNavItem, PakkiOverlayState, PakkiSnapshot } from './types.js';
@@ -114,7 +115,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 					),
 					'aria-label': i18n.ts.more,
 					'aria-expanded': moreOpen,
-					'aria-haspopup': 'menu',
+					'aria-haspopup': 'dialog',
 					title: compact ? i18n.ts.more : undefined,
 					onClick: toggleMore,
 				},
@@ -126,22 +127,25 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 				),
 
 				moreOpen && h('div', {
-					className: styles.morePopover,
+					className: cx(styles.morePopover, compact && styles.morePopoverCompact),
 					role: 'dialog',
 					'aria-label': i18n.ts.more,
 				},
-				h('div', { className: styles.popoverSection },
-					snapshot.navSecondary.map((item) => h('button', {
-						key: item.id,
-						type: 'button',
-						className: styles.popoverItem,
-						onClick: () => handleItemClick(item, moreButtonRef.current),
-					},
-					h('i', { className: item.icon }),
-					h('span', { className: styles.navLabel }, item.label),
-					item.indicated ? h('span', { className: styles.navDot, style: { position: 'static', marginLeft: 'auto' } }) : null,
-					)),
-				),
+				groupSecondaryNavItems(snapshot.navSecondary).map((groupItems, groupIdx) => h('div', {
+					key: `sec-${groupIdx}`,
+					className: styles.popoverSection,
+				},
+				groupItems.map((item) => h('button', {
+					key: item.id,
+					type: 'button',
+					className: styles.popoverItem,
+					onClick: () => handleItemClick(item, moreButtonRef.current),
+				},
+				h('i', { className: item.icon }),
+				h('span', { className: styles.navLabel }, item.label),
+				item.indicated ? h('span', { className: styles.navDot, style: { position: 'static', marginLeft: 'auto' } }) : null,
+				)),
+				)),
 
 				h('div', { className: styles.popoverSection },
 					h('div', { className: styles.popoverHeading }, i18n.ts.switchUi),
@@ -179,7 +183,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 							onSetOverlay({ kind: 'none' });
 						},
 					},
-					h('i', { className: wideOverride ? 'ti ti-layout-columns' : 'ti ti-arrows-maximize' }),
+					h('i', { className: wideOverride ? 'ti ti-columns' : 'ti ti-arrows-horizontal' }),
 					h('span', null, i18n.ts._pakki.wideView),
 					),
 					h('button', {
@@ -198,7 +202,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 						className: styles.popoverItem,
 						onClick: () => onSetOverlay({ kind: 'commandPalette' }),
 					},
-					h('i', { className: 'ti ti-command' }),
+					h('i', { className: 'ti ti-terminal-2' }),
 					h('span', null, i18n.ts._pakki.quickJump),
 					),
 				),
@@ -243,7 +247,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 					type: 'button',
 					className: styles.visitorBtnPrimary,
 					onClick: () => void actions.openSignin(),
-				}, compact ? h('i', { className: 'ti ti-login' }) : i18n.ts.login),
+				}, compact ? h('i', { className: 'ti ti-login-2' }) : i18n.ts.login),
 				snapshot.allowSignup && !compact && h('button', {
 					type: 'button',
 					className: styles.visitorBtnGhost,

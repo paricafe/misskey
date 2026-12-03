@@ -7,16 +7,20 @@ import { watchEffect } from 'vue';
 import { instanceName as configInstanceName, ui } from '@@/js/config.js';
 import { classifyViewport, isTimelinePath } from './layout-rules.js';
 import { buildNavItems, buildTimelineTabs } from './nav-model.js';
+import type * as Misskey from 'misskey-js';
 import type { Ref } from 'vue';
 import type { PageMetadata } from '@/page.js';
 import type { PostFormProps } from '@/types/post-form.js';
 import type {
+	PakkiAttachedFile,
 	PakkiBridge,
 	PakkiBridgeActions,
+	PakkiChannelSummary,
 	PakkiNoteVisibility,
 	PakkiSnapshot,
 	PakkiTimelineFilter,
 	PakkiTimelineSrc,
+	PakkiUserLite,
 	PakkiViewportMode,
 } from './types.js';
 import { hasWithReplies, isBasicTimeline } from '@/timelines.js';
@@ -31,6 +35,9 @@ import { misskeyApi, misskeyApiGet } from '@/utility/misskey-api.js';
 import { deepMerge } from '@/utility/merge.js';
 import { globalEvents } from '@/events.js';
 import { getAccountMenu } from '@/accounts.js';
+import { favoritedChannelsCache } from '@/cache.js';
+import { chooseDriveFile, uploadFile } from '@/utility/drive.js';
+import { emojiPicker } from '@/utility/emoji-picker.js';
 import { openInstanceMenu, openToolsMenu } from '@/ui/_common_/common.js';
 import { openAntennasMenu, openChannelsMenu, openListsMenu } from '@/ui/timeline-menus.js';
 import { lookup, lookupByQuery } from '@/utility/lookup.js';
@@ -41,6 +48,28 @@ import { getCurrentUiMode, switchUiMode } from '@/ui/ui-modes.js';
 
 function resolveConnectedAnchor(anchorEl: HTMLElement | null): HTMLElement | null {
 	return anchorEl && anchorEl.isConnected ? anchorEl : null;
+}
+
+function mapDriveFile(file: Misskey.entities.DriveFile): PakkiAttachedFile {
+	return {
+		id: file.id,
+		name: file.name,
+		type: file.type,
+		url: file.url,
+		thumbnailUrl: file.thumbnailUrl,
+		isSensitive: file.isSensitive,
+		comment: file.comment,
+	};
+}
+
+function mapUserLite(user: Misskey.entities.UserLite): PakkiUserLite {
+	return {
+		id: user.id,
+		username: user.username,
+		host: user.host,
+		name: user.name,
+		avatarUrl: user.avatarUrl,
+	};
 }
 
 export function createPakkiBridge(options: {
@@ -83,6 +112,7 @@ export function createPakkiBridge(options: {
 					followersCount: $i.followersCount,
 					chatAvailable: $i.policies.chatAvailability !== 'unavailable',
 					hasUnreadNotification: Boolean($i.hasUnreadNotification),
+					unreadNotificationsCount: $i.unreadNotificationsCount,
 					hasUnreadChatMessages: Boolean($i.hasUnreadChatMessages),
 				}
 				: null,
@@ -173,6 +203,15 @@ export function createPakkiBridge(options: {
 		navigate: (path: string) => {
 			mainRouter.pushByPath(path);
 		},
+		goBack: () => {
+			const hasSameOriginHistory = window.history.length > 1
+				&& (window.history.state != null || window.document.referrer.startsWith(window.location.origin));
+			if (hasSameOriginHistory) {
+				window.history.back();
+			} else {
+				mainRouter.pushByPath('/');
+			}
+		},
 		openCompose: async (opts?: PostFormProps) => {
 			await os.post(opts);
 		},
@@ -183,10 +222,15 @@ export function createPakkiBridge(options: {
 			}
 			try {
 				const res = await misskeyApi('notes/create', {
-					text: payload.text,
+					text: payload.text.trim().length > 0 ? payload.text : null,
 					cw: payload.cw,
 					visibility: payload.visibility,
-					localOnly: payload.localOnly,
+					localOnly: payload.visibility === 'specified' ? false : payload.localOnly,
+					fileIds: payload.fileIds && payload.fileIds.length > 0 ? payload.fileIds : undefined,
+					poll: payload.poll,
+					visibleUserIds: payload.visibility === 'specified' ? payload.visibleUserIds : undefined,
+					channelId: payload.channelId,
+					reactionAcceptance: payload.reactionAcceptance,
 				});
 				incNotesCount();
 				globalEvents.emit('notePosted', res.createdNote);
@@ -197,6 +241,102 @@ export function createPakkiBridge(options: {
 					text: err instanceof Error ? err.message : i18n.ts.somethingHappened,
 				});
 				return false;
+			}
+		},
+		uploadFiles: async (files) => {
+			if (!$i) {
+				await os.alert({ type: 'info', text: i18n.ts.signinRequired });
+				return [];
+			}
+			const uploaded: PakkiAttachedFile[] = [];
+			for (const file of files) {
+				try {
+					const created = await uploadFile(file).filePromise;
+					uploaded.push(mapDriveFile(created));
+				} catch (err) {
+					await os.alert({
+						type: 'error',
+						text: err instanceof Error ? err.message : i18n.ts.somethingHappened,
+					});
+				}
+			}
+			return uploaded;
+		},
+		pickDriveFiles: async () => {
+			if (!$i) {
+				await os.alert({ type: 'info', text: i18n.ts.signinRequired });
+				return [];
+			}
+			try {
+				const files = await chooseDriveFile({ multiple: true });
+				return files.map(mapDriveFile);
+			} catch {
+				return [];
+			}
+		},
+		toggleFileSensitive: async (fileId, isSensitive) => {
+			try {
+				await misskeyApi('drive/files/update', { fileId, isSensitive });
+				return true;
+			} catch (err) {
+				await os.alert({
+					type: 'error',
+					text: err instanceof Error ? err.message : i18n.ts.somethingHappened,
+				});
+				return false;
+			}
+		},
+		editFileCaption: async (fileId, currentCaption) => {
+			const dialogResult = await os.inputText({
+				title: i18n.ts.describeFile,
+				text: i18n.ts.enterFileDescription,
+				default: currentCaption ?? '',
+			});
+			if (dialogResult.canceled) return undefined;
+			const trimmed = dialogResult.result.trim();
+			const comment = trimmed.length > 0 ? trimmed : null;
+			try {
+				await misskeyApi('drive/files/update', { fileId, comment });
+				return comment;
+			} catch (err) {
+				await os.alert({
+					type: 'error',
+					text: err instanceof Error ? err.message : i18n.ts.somethingHappened,
+				});
+				return undefined;
+			}
+		},
+		pickEmoji: (anchorEl, onChosen) => {
+			const target = resolveConnectedAnchor(anchorEl);
+			if (!target) return;
+			emojiPicker.show(target, onChosen);
+		},
+		pickUser: async () => {
+			if (!$i) return null;
+			try {
+				const user = await os.selectUser({ includeSelf: false });
+				return mapUserLite(user);
+			} catch {
+				return null;
+			}
+		},
+		loadMyChannels: async () => {
+			if (!$i) return [];
+			try {
+				const [favorites, followed] = await Promise.all([
+					favoritedChannelsCache.fetch(),
+					misskeyApi('channels/followed', { limit: 30 }),
+				]);
+				const seen = new Set<string>();
+				const combined: PakkiChannelSummary[] = [];
+				for (const ch of [...favorites, ...followed]) {
+					if (seen.has(ch.id)) continue;
+					seen.add(ch.id);
+					combined.push({ id: ch.id, name: ch.name, color: ch.color });
+				}
+				return combined;
+			} catch {
+				return [];
 			}
 		},
 		switchUi: (target) => {

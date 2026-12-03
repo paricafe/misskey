@@ -5,7 +5,8 @@
 
 import { memo, useCallback, useRef } from 'react';
 import { cx, Fragment, h } from './h.js';
-import { isRouteActive, runPakkiNavAction } from './layout-rules.js';
+import { isRouteActive, runPakkiNavAction, shouldHideMobileFab } from './layout-rules.js';
+import { groupSecondaryNavItems } from './nav-model.js';
 import { PakkiUiSwitcher } from './PakkiUiSwitcher.js';
 import shellStyles from './pakki-shell.module.scss';
 import styles from './pakki-mobile.module.scss';
@@ -45,7 +46,10 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	const thirdRoute = snapshot.user ? '/my/notifications' : '/announcements';
 	const thirdIcon = snapshot.user ? 'ti ti-bell' : 'ti ti-speakerphone';
 	const thirdLabel = snapshot.user ? i18n.ts.notifications : i18n.ts.announcements;
-	const thirdDot = Boolean(snapshot.user?.hasUnreadNotification);
+	const thirdUnreadCount = snapshot.user?.unreadNotificationsCount ?? 0;
+	const thirdBadge = thirdUnreadCount > 0 ? (thirdUnreadCount > 99 ? '99+' : String(thirdUnreadCount)) : '';
+	const thirdDot = Boolean(snapshot.user?.hasUnreadNotification && !thirdBadge);
+	const showFab = Boolean(snapshot.user && !shouldHideMobileFab(snapshot.fullPath));
 
 	const fourthRoute = snapshot.user?.chatAvailable ? '/chat' : '/search';
 	const fourthIcon = snapshot.user?.chatAvailable ? 'ti ti-messages' : 'ti ti-search';
@@ -53,7 +57,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	const fourthDot = Boolean(snapshot.user?.chatAvailable && snapshot.user.hasUnreadChatMessages);
 
 	return h(Fragment, null,
-		snapshot.user && h('button', {
+		showFab && h('button', {
 			type: 'button',
 			className: styles.mobileFab,
 			'aria-label': i18n.ts.note,
@@ -88,7 +92,9 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		},
 		h('span', { className: shellStyles.navIconWrap },
 			h('i', { className: thirdIcon }),
-			thirdDot && h('span', { className: shellStyles.navDot }),
+			thirdBadge
+				? h('span', { className: shellStyles.navBadge }, thirdBadge)
+				: thirdDot && h('span', { className: shellStyles.navDot }),
 		),
 		),
 		h('button', {
@@ -179,7 +185,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 				),
 
 			h('div', { className: shellStyles.popoverSection },
-				[...snapshot.navPrimary, ...snapshot.navSecondary].map((item) => h('button', {
+				snapshot.navPrimary.map((item) => h('button', {
 					key: item.id,
 					type: 'button',
 					className: shellStyles.popoverItem,
@@ -190,6 +196,22 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 				item.badge && h('span', { className: shellStyles.navBadge, style: { position: 'static', marginLeft: 'auto' } }, item.badge),
 				)),
 			),
+
+			groupSecondaryNavItems(snapshot.navSecondary).map((groupItems, groupIdx) => h('div', {
+				key: `drawer-sec-${groupIdx}`,
+				className: shellStyles.popoverSection,
+			},
+			groupItems.map((item) => h('button', {
+				key: item.id,
+				type: 'button',
+				className: shellStyles.popoverItem,
+				onClick: () => navigateFromDrawer(item, menuButtonRef.current),
+			},
+			h('i', { className: item.icon }),
+			h('span', null, item.label),
+			item.indicated && h('span', { className: shellStyles.navDot, style: { position: 'static', marginLeft: 'auto' } }),
+			)),
+			)),
 
 			h('div', { className: shellStyles.popoverSection },
 				h('div', { className: shellStyles.popoverHeading }, i18n.ts.switchUi),

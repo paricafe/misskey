@@ -342,4 +342,16 @@ defineExpose({
 	pointer-events: auto;
 	color: color(from var(--MI_THEME-fg) srgb r g b / 0.7);
 }
+
+:global(body[data-ui='pakki']) {
+	.inputCore {
+		background: var(--MI_THEME-bg);
+		border: 1px solid var(--MI_THEME-inputBorder);
+		border-radius: 10px;
+	}
+
+	.input.focused > .inputCore {
+		border-color: var(--MI_THEME-fg) !important;
+	}
+}
 </style>

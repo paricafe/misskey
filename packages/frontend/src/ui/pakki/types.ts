@@ -35,6 +35,8 @@ export type PakkiTimelineTab = {
 
 export type PakkiNavActionId = 'lookup' | 'tools' | 'clearCache' | 'launchPad';
 
+export type PakkiNavGroup = 'feeds' | 'personal' | 'more';
+
 export type PakkiNavItem = {
 	id: string;
 	label: string;
@@ -44,6 +46,7 @@ export type PakkiNavItem = {
 	indicated?: boolean;
 	badge?: string;
 	exact?: boolean;
+	group?: PakkiNavGroup;
 };
 
 export type PakkiCommandItem = {
@@ -70,6 +73,7 @@ export type PakkiUserSummary = {
 	followersCount: number;
 	chatAvailable: boolean;
 	hasUnreadNotification: boolean;
+	unreadNotificationsCount: number;
 	hasUnreadChatMessages: boolean;
 };
 
@@ -99,11 +103,57 @@ export type PakkiSnapshot = {
 	allowSignup: boolean;
 };
 
+export type PakkiAttachedFile = {
+	id: string;
+	name: string;
+	type: string;
+	url: string;
+	thumbnailUrl: string | null;
+	isSensitive: boolean;
+	comment: string | null;
+};
+
+export type PakkiPollDraft = {
+	choices: string[];
+	multiple: boolean;
+	expiredAfter: number | null;
+};
+
+export type PakkiReactionAcceptance =
+	| null
+	| 'likeOnly'
+	| 'likeOnlyForRemote'
+	| 'nonSensitiveOnly'
+	| 'nonSensitiveOnlyForLocalLikeOnlyForRemote';
+
+export type PakkiChannelSummary = {
+	id: string;
+	name: string;
+	color: string;
+};
+
+export type PakkiUserLite = {
+	id: string;
+	username: string;
+	host: string | null;
+	name: string | null;
+	avatarUrl: string;
+};
+
 export type PakkiQuickNotePayload = {
 	text: string;
 	cw: string | null;
 	visibility: PakkiNoteVisibility;
 	localOnly: boolean;
+	fileIds?: string[];
+	poll?: {
+		choices: string[];
+		multiple: boolean;
+		expiredAfter?: number;
+	};
+	visibleUserIds?: string[];
+	channelId?: string;
+	reactionAcceptance?: PakkiReactionAcceptance;
 };
 
 export type PakkiTrendItem = {
@@ -114,8 +164,16 @@ export type PakkiTrendItem = {
 
 export type PakkiBridgeActions = {
 	navigate: (path: string) => void;
+	goBack: () => void;
 	openCompose: (opts?: PostFormProps) => Promise<void>;
 	publishQuickNote: (payload: PakkiQuickNotePayload) => Promise<boolean>;
+	uploadFiles: (files: File[]) => Promise<PakkiAttachedFile[]>;
+	pickDriveFiles: () => Promise<PakkiAttachedFile[]>;
+	toggleFileSensitive: (fileId: string, isSensitive: boolean) => Promise<boolean>;
+	editFileCaption: (fileId: string, currentCaption: string | null) => Promise<string | null | undefined>;
+	pickEmoji: (anchorEl: HTMLElement | null, onChosen: (emoji: string) => void) => void;
+	pickUser: () => Promise<PakkiUserLite | null>;
+	loadMyChannels: () => Promise<PakkiChannelSummary[]>;
 	switchUi: (target: UiMode) => void;
 	toggleDarkMode: () => Promise<void>;
 	toggleRealtimeMode: () => void;

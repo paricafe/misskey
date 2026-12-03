@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { PakkiBridgeActions, PakkiCommandItem, PakkiNavActionId, PakkiViewportMode } from './types.js';
+import type { PakkiBridgeActions, PakkiCommandItem, PakkiNavActionId, PakkiPollDraft, PakkiViewportMode } from './types.js';
 
 export const WIDE_ROUTE_PREFIXES = [
 	'/settings',
@@ -19,6 +19,17 @@ export const WIDE_ROUTE_PREFIXES = [
 	'/gallery/new',
 	'/api-console',
 	'/scratchpad',
+] as const;
+
+export const HIDE_FAB_ROUTE_PREFIXES = [
+	'/chat',
+	'/settings',
+	'/admin',
+	'/play',
+	'/pages/new',
+	'/pages/edit',
+	'/notes/create',
+	'/my/drive',
 ] as const;
 
 export function stripQueryAndHash(fullPath: string): string {
@@ -44,6 +55,33 @@ export function shouldUseWideLayout(
 	if (needWideArea || userWideOverride) return true;
 	const path = stripQueryAndHash(fullPath);
 	return WIDE_ROUTE_PREFIXES.some(prefix => path === prefix || path.startsWith(`${prefix}/`));
+}
+
+export function shouldHideMobileFab(fullPath: string): boolean {
+	const path = stripQueryAndHash(fullPath);
+	return HIDE_FAB_ROUTE_PREFIXES.some(prefix => path === prefix || path.startsWith(`${prefix}/`));
+}
+
+export function isValidPollDraft(poll: PakkiPollDraft | null): boolean {
+	if (!poll) return false;
+	const trimmed = poll.choices.map((choice) => choice.trim());
+	if (trimmed.length < 2 || trimmed.length > 10) return false;
+	if (trimmed.some((choice) => choice.length === 0)) return false;
+	return new Set(trimmed).size === trimmed.length;
+}
+
+export function canPublishQuickNote(opts: {
+	text: string;
+	maxLength: number;
+	filesCount: number;
+	poll: PakkiPollDraft | null;
+	submitting: boolean;
+	uploading: boolean;
+}): boolean {
+	if (opts.submitting || opts.uploading) return false;
+	if (opts.text.length > opts.maxLength) return false;
+	if (opts.poll != null && !isValidPollDraft(opts.poll)) return false;
+	return opts.text.trim().length > 0 || opts.filesCount > 0 || opts.poll != null;
 }
 
 export function classifyViewport(width: number, isSmartphoneDevice: boolean): PakkiViewportMode {

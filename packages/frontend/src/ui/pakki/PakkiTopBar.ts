@@ -26,8 +26,10 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 }) => {
 	const tabListRef = useRef<HTMLDivElement | null>(null);
 	const tabElsRef = useRef<Record<string, HTMLButtonElement | null>>({});
+	const filterButtonRef = useRef<HTMLButtonElement | null>(null);
 	const [indicatorBox, setIndicatorBox] = useState<{ x: number; w: number }>({ x: 0, w: 0 });
 	const filterOpen = overlay.kind === 'timelineFilter';
+	const isMobile = snapshot.viewport === 'mobile';
 
 	const measureIndicator = useCallback(() => {
 		const activeEl = tabElsRef.current[snapshot.timelineSrc];
@@ -48,7 +50,7 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		const observer = new ResizeObserver(() => measureIndicator());
 		observer.observe(listEl);
 		return () => observer.disconnect();
-	}, [measureIndicator, snapshot.isTimelineRoute, snapshot.timelineTabs]);
+	}, [measureIndicator, snapshot.isTimelineRoute, snapshot.timelineTabs, isMobile]);
 
 	if (!snapshot.isTimelineRoute) {
 		return null;
@@ -57,71 +59,227 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	const filter = snapshot.timelineFilter;
 	const hasActiveFilter = !filter.withRenotes || !filter.withSensitive || filter.onlyFiles || (snapshot.canFilterReplies && !filter.withReplies);
 
-	return h('header', { className: styles.topBar },
-		h('div', { className: styles.topBarRow },
-			h('div', { className: styles.tabListWrap },
-				h('div', {
-					ref: tabListRef,
-					className: styles.tabList,
-					role: 'tablist',
-					'aria-label': i18n.ts.timeline,
+	const filterPopoverEl = filterOpen && h('div', {
+		className: styles.filterPopover,
+		role: 'menu',
+		'aria-label': i18n.ts.filter,
+	},
+	h('button', {
+		type: 'button',
+		role: 'menuitemcheckbox',
+		'aria-checked': filter.withRenotes,
+		className: styles.filterRow,
+		onClick: () => actions.toggleTimelineFilter('withRenotes'),
+	},
+	h('span', { className: styles.filterRowLeft },
+		h('i', { className: 'ti ti-repeat' }),
+		h('span', null, i18n.ts.showRenotes),
+	),
+	filter.withRenotes && h('i', { className: 'ti ti-check' }),
+	),
+	snapshot.canFilterReplies && h('button', {
+		type: 'button',
+		role: 'menuitemcheckbox',
+		'aria-checked': filter.withReplies,
+		disabled: filter.onlyFiles,
+		className: styles.filterRow,
+		onClick: () => actions.toggleTimelineFilter('withReplies'),
+	},
+	h('span', { className: styles.filterRowLeft },
+		h('i', { className: 'ti ti-messages' }),
+		h('span', null, i18n.ts.showRepliesToOthersInTimeline),
+	),
+	filter.withReplies && h('i', { className: 'ti ti-check' }),
+	),
+	h('button', {
+		type: 'button',
+		role: 'menuitemcheckbox',
+		'aria-checked': filter.withSensitive,
+		className: styles.filterRow,
+		onClick: () => actions.toggleTimelineFilter('withSensitive'),
+	},
+	h('span', { className: styles.filterRowLeft },
+		h('i', { className: 'ti ti-eye-exclamation' }),
+		h('span', null, i18n.ts.withSensitive),
+	),
+	filter.withSensitive && h('i', { className: 'ti ti-check' }),
+	),
+	h('button', {
+		type: 'button',
+		role: 'menuitemcheckbox',
+		'aria-checked': filter.onlyFiles,
+		disabled: snapshot.canFilterReplies && filter.withReplies,
+		className: styles.filterRow,
+		onClick: () => actions.toggleTimelineFilter('onlyFiles'),
+	},
+	h('span', { className: styles.filterRowLeft },
+		h('i', { className: 'ti ti-photo' }),
+		h('span', null, i18n.ts.fileAttachedOnly),
+	),
+	filter.onlyFiles && h('i', { className: 'ti ti-check' }),
+	),
+	snapshot.user && h('div', { className: styles.popoverDivider }),
+	snapshot.user && h('button', {
+		type: 'button',
+		role: 'menuitem',
+		className: styles.filterRow,
+		onClick: () => {
+			onSetOverlay({ kind: 'none' });
+			void actions.openListsMenu(filterButtonRef.current);
+		},
+	},
+	h('span', { className: styles.filterRowLeft },
+		h('i', { className: 'ti ti-list' }),
+		h('span', null, i18n.ts.lists),
+	),
+	),
+	snapshot.user && h('button', {
+		type: 'button',
+		role: 'menuitem',
+		className: styles.filterRow,
+		onClick: () => {
+			onSetOverlay({ kind: 'none' });
+			void actions.openAntennasMenu(filterButtonRef.current);
+		},
+	},
+	h('span', { className: styles.filterRowLeft },
+		h('i', { className: 'ti ti-antenna' }),
+		h('span', null, i18n.ts.antennas),
+	),
+	),
+	snapshot.user && h('button', {
+		type: 'button',
+		role: 'menuitem',
+		className: styles.filterRow,
+		onClick: () => {
+			onSetOverlay({ kind: 'none' });
+			void actions.openChannelsMenu(filterButtonRef.current);
+		},
+	},
+	h('span', { className: styles.filterRowLeft },
+		h('i', { className: 'ti ti-device-tv' }),
+		h('span', null, i18n.ts.channel),
+	),
+	),
+	h('div', { className: styles.popoverDivider }),
+	h('button', {
+		type: 'button',
+		role: 'menuitem',
+		className: styles.filterRow,
+		onClick: () => {
+			onSetOverlay({ kind: 'none' });
+			actions.reloadTimeline();
+		},
+	},
+	h('span', { className: styles.filterRowLeft },
+		h('i', { className: 'ti ti-refresh' }),
+		h('span', null, i18n.ts.reload),
+	),
+	),
+	);
+
+	const tabListEl = h('div', { className: styles.tabListWrap },
+		h('div', {
+			ref: tabListRef,
+			className: styles.tabList,
+			role: 'tablist',
+			'aria-label': i18n.ts.timeline,
+		},
+		snapshot.timelineTabs.map((tab) => {
+			const active = tab.key === snapshot.timelineSrc;
+			return h('button', {
+				key: tab.key,
+				ref: (node: HTMLButtonElement | null) => {
+					tabElsRef.current[tab.key] = node;
 				},
-				snapshot.timelineTabs.map((tab) => {
-					const active = tab.key === snapshot.timelineSrc;
-					return h('button', {
-						key: tab.key,
-						ref: (node: HTMLButtonElement | null) => {
-							tabElsRef.current[tab.key] = node;
-						},
+				type: 'button',
+				role: 'tab',
+				'aria-selected': active,
+				className: cx(styles.tabButton, active && styles.tabButtonActive),
+				onClick: () => {
+					if (active) {
+						onScrollToTop();
+					} else {
+						actions.setTimelineSrc(tab.key);
+					}
+				},
+			},
+			h('span', null, tab.label),
+			);
+		}),
+		h('div', {
+			className: styles.tabIndicator,
+			style: {
+				opacity: indicatorBox.w > 0 ? 1 : 0,
+				transform: `translate3d(${indicatorBox.x}px, 0, 0) scaleX(${indicatorBox.w / 100})`,
+			},
+		}),
+		),
+	);
+
+	if (isMobile) {
+		return h('header', { className: styles.topBar, 'data-pakki-mobile-topbar': 'true' },
+			h('div', { className: styles.mobileTopRow },
+				h('button', {
+					type: 'button',
+					className: styles.mobileAvatarBtn,
+					'aria-label': i18n.ts.menu,
+					onClick: () => onSetOverlay({ kind: 'mobileDrawer' }),
+				},
+				snapshot.user
+					? h('img', {
+						src: snapshot.user.avatarUrl,
+						alt: snapshot.user.name ?? snapshot.user.username,
+						className: styles.mobileAvatarImg,
+					})
+					: h('i', { className: 'ti ti-menu-2' }),
+				),
+				h('button', {
+					type: 'button',
+					className: styles.mobileBrandBtn,
+					onClick: onScrollToTop,
+				},
+				h('span', { className: styles.mobileBrandName }, snapshot.instanceName),
+				),
+				h('div', { className: styles.topBarActions },
+					h('button', {
 						type: 'button',
-						role: 'tab',
-						'aria-selected': active,
-						className: cx(styles.tabButton, active && styles.tabButtonActive),
-						onClick: () => {
-							if (active) {
-								onScrollToTop();
-							} else {
-								actions.setTimelineSrc(tab.key);
-							}
-						},
-					},
-					h('i', { className: tab.icon }),
-					h('span', null, tab.label),
-					);
-				}),
-				h('div', {
-					className: styles.tabIndicator,
-					style: {
-						opacity: indicatorBox.w > 0 ? 1 : 0,
-						transform: `translate3d(${indicatorBox.x}px, 0, 0) scaleX(${indicatorBox.w / 100})`,
-					},
-				}),
+						className: styles.iconBtn,
+						'aria-label': i18n.ts._pakki.quickJump,
+						title: i18n.ts._pakki.quickJump,
+						onClick: () => onSetOverlay({ kind: 'commandPalette' }),
+					}, h('i', { className: 'ti ti-search' })),
+					h('button', {
+						ref: filterButtonRef,
+						type: 'button',
+						className: cx(styles.iconBtn, (filterOpen || hasActiveFilter) && styles.iconBtnActive),
+						'aria-label': i18n.ts.filter,
+						'aria-expanded': filterOpen,
+						'aria-haspopup': 'menu',
+						title: i18n.ts.filter,
+						onClick: () => onSetOverlay(filterOpen ? { kind: 'none' } : { kind: 'timelineFilter' }),
+					}, h('i', { className: 'ti ti-adjustments' })),
+					filterPopoverEl,
 				),
 			),
+			h('div', { className: styles.mobileTabRow }, tabListEl),
+		);
+	}
+
+	return h('header', { className: styles.topBar },
+		h('div', { className: styles.topBarRow },
+			tabListEl,
 
 			h('div', { className: styles.topBarActions },
-				snapshot.user && h('button', {
+				snapshot.viewport === 'compact' && h('button', {
 					type: 'button',
 					className: styles.iconBtn,
-					'aria-label': i18n.ts.lists,
-					title: i18n.ts.lists,
-					onClick: (ev) => void actions.openListsMenu(ev.currentTarget),
-				}, h('i', { className: 'ti ti-list' })),
-				snapshot.user && h('button', {
-					type: 'button',
-					className: styles.iconBtn,
-					'aria-label': i18n.ts.antennas,
-					title: i18n.ts.antennas,
-					onClick: (ev) => void actions.openAntennasMenu(ev.currentTarget),
-				}, h('i', { className: 'ti ti-antenna' })),
-				snapshot.user && h('button', {
-					type: 'button',
-					className: styles.iconBtn,
-					'aria-label': i18n.ts.channel,
-					title: i18n.ts.channel,
-					onClick: (ev) => void actions.openChannelsMenu(ev.currentTarget),
-				}, h('i', { className: 'ti ti-device-tv' })),
+					'aria-label': i18n.ts._pakki.quickJump,
+					title: i18n.ts._pakki.quickJump,
+					onClick: () => onSetOverlay({ kind: 'commandPalette' }),
+				}, h('i', { className: 'ti ti-search' })),
 				h('button', {
+					ref: filterButtonRef,
 					type: 'button',
 					className: cx(styles.iconBtn, (filterOpen || hasActiveFilter) && styles.iconBtnActive),
 					'aria-label': i18n.ts.filter,
@@ -129,82 +287,8 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 					'aria-haspopup': 'menu',
 					title: i18n.ts.filter,
 					onClick: () => onSetOverlay(filterOpen ? { kind: 'none' } : { kind: 'timelineFilter' }),
-				}, h('i', { className: 'ti ti-adjustments-horizontal' })),
-				h('button', {
-					type: 'button',
-					className: styles.iconBtn,
-					'aria-label': i18n.ts.reload,
-					title: i18n.ts.reload,
-					onClick: actions.reloadTimeline,
-				}, h('i', { className: 'ti ti-refresh' })),
-				snapshot.viewport !== 'desktop' && h('button', {
-					type: 'button',
-					className: styles.iconBtn,
-					'aria-label': i18n.ts._pakki.quickJump,
-					title: i18n.ts._pakki.quickJump,
-					onClick: () => onSetOverlay({ kind: 'commandPalette' }),
-				}, h('i', { className: 'ti ti-search' })),
-
-				filterOpen && h('div', {
-					className: styles.filterPopover,
-					role: 'menu',
-					'aria-label': i18n.ts.filter,
-				},
-				h('button', {
-					type: 'button',
-					role: 'menuitemcheckbox',
-					'aria-checked': filter.withRenotes,
-					className: styles.filterRow,
-					onClick: () => actions.toggleTimelineFilter('withRenotes'),
-				},
-				h('span', { className: styles.filterRowLeft },
-					h('i', { className: 'ti ti-repeat' }),
-					h('span', null, i18n.ts.showRenotes),
-				),
-				filter.withRenotes && h('i', { className: 'ti ti-check' }),
-				),
-				snapshot.canFilterReplies && h('button', {
-					type: 'button',
-					role: 'menuitemcheckbox',
-					'aria-checked': filter.withReplies,
-					disabled: filter.onlyFiles,
-					className: styles.filterRow,
-					onClick: () => actions.toggleTimelineFilter('withReplies'),
-				},
-				h('span', { className: styles.filterRowLeft },
-					h('i', { className: 'ti ti-messages' }),
-					h('span', null, i18n.ts.showRepliesToOthersInTimeline),
-				),
-				filter.withReplies && h('i', { className: 'ti ti-check' }),
-				),
-				h('button', {
-					type: 'button',
-					role: 'menuitemcheckbox',
-					'aria-checked': filter.withSensitive,
-					className: styles.filterRow,
-					onClick: () => actions.toggleTimelineFilter('withSensitive'),
-				},
-				h('span', { className: styles.filterRowLeft },
-					h('i', { className: 'ti ti-eye-exclamation' }),
-					h('span', null, i18n.ts.withSensitive),
-				),
-				filter.withSensitive && h('i', { className: 'ti ti-check' }),
-				),
-				h('button', {
-					type: 'button',
-					role: 'menuitemcheckbox',
-					'aria-checked': filter.onlyFiles,
-					disabled: snapshot.canFilterReplies && filter.withReplies,
-					className: styles.filterRow,
-					onClick: () => actions.toggleTimelineFilter('onlyFiles'),
-				},
-				h('span', { className: styles.filterRowLeft },
-					h('i', { className: 'ti ti-photo' }),
-					h('span', null, i18n.ts.fileAttachedOnly),
-				),
-				filter.onlyFiles && h('i', { className: 'ti ti-check' }),
-				),
-				),
+				}, h('i', { className: 'ti ti-adjustments' })),
+				filterPopoverEl,
 			),
 		),
 	);

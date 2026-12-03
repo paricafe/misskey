@@ -2152,4 +2152,53 @@ html[data-color-scheme=light] .preview {
 	}
 
 }
+
+:global(body[data-ui='pakki']) {
+	.root {
+		background: var(--MI_THEME-panel);
+	}
+
+	.header {
+		border-bottom: 1px solid var(--pakki-border);
+	}
+
+	.submit {
+		> .submitInner {
+			background: var(--pakki-cta-bg);
+			color: var(--pakki-cta-fg);
+			border-radius: 999px;
+			font-weight: 700;
+		}
+
+		&:not(:disabled):hover > .submitInner,
+		&:not(:disabled):active > .submitInner {
+			background: var(--pakki-cta-hover);
+		}
+	}
+
+	.headerRightItem.danger,
+	.cwTextCount.cwTextOver,
+	.textCount.textOver {
+		color: var(--MI_THEME-error);
+	}
+
+	.footerButton {
+		color: var(--pakki-fg-muted);
+		border-radius: 999px;
+
+		&:hover {
+			background: var(--pakki-surface-hover);
+			color: var(--MI_THEME-fg);
+		}
+
+		&.footerButtonActive {
+			color: var(--MI_THEME-fg);
+			background: var(--MI_THEME-accentedBg);
+		}
+	}
+
+	.previewButtonActive {
+		color: var(--MI_THEME-fg);
+	}
+}
 </style>

@@ -76,4 +76,11 @@ defineExpose<WidgetComponentExpose>({
 .text {
 	color: color(from var(--MI_THEME-fg) srgb r g b / 0.75);
 }
+
+:global(body[data-ui='pakki']) {
+	.text b {
+		color: var(--MI_THEME-fg) !important;
+		font-weight: 700;
+	}
+}
 </style>

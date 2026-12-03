@@ -208,4 +208,13 @@ function onInputKeydown(evt: KeyboardEvent) {
 	flex-wrap: wrap;
 	justify-content: center;
 }
+
+:global(body[data-ui='pakki']) {
+	.root {
+		background: var(--MI_THEME-popup);
+		border: 1px solid var(--pakki-border-strong);
+		border-radius: 16px;
+		box-shadow: 0 12px 36px var(--MI_THEME-shadow);
+	}
+}
 </style>

@@ -107,12 +107,30 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 				} else {
 					setOverlay({ kind: 'commandPalette' });
 				}
+				return;
+			}
+			if (ev.key.toLowerCase() === 'n' && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !isEditableElement(ev.target) && snapshot.user) {
+				ev.preventDefault();
+				ev.stopPropagation();
+				const quickInput = window.document.querySelector<HTMLTextAreaElement>('[data-pakki-quick-composer-input="true"]');
+				if (quickInput) {
+					quickInput.focus();
+				} else {
+					void bridge.actions.openCompose();
+				}
 			}
 		};
 
-		window.addEventListener('keydown', handleKeydown);
-		return () => window.removeEventListener('keydown', handleKeydown);
-	}, [hideRightRail]);
+		window.addEventListener('keydown', handleKeydown, true);
+		return () => window.removeEventListener('keydown', handleKeydown, true);
+	}, [bridge.actions, hideRightRail, snapshot.user]);
+
+	useEffect(() => {
+		window.document.body.dataset.pakkiDrawerOpen = overlay.kind === 'mobileDrawer' ? 'true' : 'false';
+		return () => {
+			delete window.document.body.dataset.pakkiDrawerOpen;
+		};
+	}, [overlay.kind]);
 
 	useEffect(() => {
 		setOverlay((prev) => prev.kind === 'none' ? prev : { kind: 'none' });
@@ -125,7 +143,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 		onClick: (ev) => {
 			if (overlay.kind === 'moreMenu' || overlay.kind === 'timelineFilter') {
 				const target = ev.target;
-				if (target instanceof Element && !target.closest('[aria-haspopup="menu"], [role="dialog"], [role="menu"]')) {
+				if (target instanceof Element && !target.closest('[aria-haspopup="menu"], [aria-haspopup="dialog"], [role="dialog"], [role="menu"]')) {
 					setOverlay({ kind: 'none' });
 				}
 			}

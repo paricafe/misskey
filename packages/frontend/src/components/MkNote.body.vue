@@ -879,4 +879,96 @@ const keymap = {
 	background-image: repeating-linear-gradient(135deg, transparent, transparent 10px, var(--color) 4px, var(--color) 14px);
 	border-radius: 8px;
 }
+
+:global(body[data-ui='pakki']) {
+	.renote {
+		padding: 12px 16px 4px 16px;
+		color: var(--pakki-fg-muted);
+		font-size: 0.88em;
+		line-height: 22px;
+	}
+
+	.renoteAvatar {
+		width: 22px;
+		height: 22px;
+	}
+
+	.collapsedRenoteTarget,
+	.collapsedInReplyTo {
+		padding: 0 16px 10px;
+	}
+
+	.collapsedInReplyTo {
+		padding: 12px 16px 0;
+	}
+
+	.article {
+		padding: 18px 22px;
+	}
+
+	.avatar {
+		width: 40px;
+		height: 40px;
+		margin-right: 14px;
+	}
+
+	.text {
+		font-size: 15.5px;
+		line-height: 1.65;
+		margin-top: 4px;
+	}
+
+	.quoteNote {
+		padding: 12px 14px;
+		border: 1px solid var(--pakki-border);
+		border-radius: 12px;
+		background: transparent;
+	}
+
+	.footer {
+		margin-top: 8px;
+		opacity: 0.5;
+		transition: opacity 150ms var(--pakki-ease-out);
+	}
+
+	.article:hover .footer,
+	.article:focus-within .footer {
+		opacity: 1;
+	}
+
+	@media (hover: none) {
+		.footer {
+			opacity: 0.72;
+		}
+	}
+
+	.footerButton {
+		border-radius: 999px;
+		color: var(--pakki-fg-muted);
+
+		&:hover {
+			background: var(--pakki-surface-hover);
+			color: var(--MI_THEME-fg);
+		}
+	}
+
+	.deleted {
+		margin: 8px 16px;
+		padding: 20px;
+		border: 1px solid var(--pakki-border);
+		border-radius: 12px;
+	}
+
+	@container (max-width: 450px) {
+		.article {
+			padding: 14px 16px;
+		}
+
+		.avatar {
+			width: 36px;
+			height: 36px;
+			margin-right: 10px;
+		}
+	}
+}
 </style>

@@ -335,4 +335,16 @@ function show() {
 .chevronOpening {
 	transform: rotateX(180deg);
 }
+
+:global(body[data-ui='pakki']) {
+	.inputCore {
+		background: var(--MI_THEME-bg);
+		border: 1px solid var(--MI_THEME-inputBorder);
+		border-radius: 10px;
+	}
+
+	.focused > .inputCore {
+		border-color: var(--MI_THEME-fg) !important;
+	}
+}
 </style>

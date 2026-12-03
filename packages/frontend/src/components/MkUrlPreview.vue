@@ -475,4 +475,26 @@ onUnmounted(() => {
 		height: 12px;
 	}
 }
+
+:global(body[data-ui='pakki']) {
+	.linkNote {
+		padding: 12px 14px;
+		border: 1px solid var(--pakki-border);
+		border-radius: 14px;
+		background: var(--pakki-surface);
+	}
+
+	.link {
+		box-shadow: none;
+		border: 1px solid var(--pakki-border);
+		border-radius: 14px;
+		background: var(--MI_THEME-bg);
+		transition: border-color 140ms var(--pakki-ease-out), background-color 140ms var(--pakki-ease-out);
+
+		&:hover {
+			background: var(--pakki-surface);
+			border-color: var(--pakki-border-strong);
+		}
+	}
+}
 </style>

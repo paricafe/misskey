@@ -270,4 +270,35 @@ onUnmounted(() => {
 		width: anchor-size(var(--tabAnchorName) width);
 	}
 }
+
+:global(body[data-ui='pakki']) {
+	.tabs {
+		--height: 44px;
+		font-size: 0.9rem;
+		border-bottom: 1px solid var(--pakki-border);
+	}
+
+	.tab {
+		padding: 0 16px;
+		color: var(--pakki-fg-muted);
+		opacity: 1;
+		transition: color 140ms var(--pakki-ease-out), background-color 140ms var(--pakki-ease-out);
+
+		&:hover {
+			background: var(--pakki-surface-hover);
+			color: var(--MI_THEME-fg);
+		}
+
+		&.active {
+			color: var(--MI_THEME-fg);
+			font-weight: 700;
+		}
+	}
+
+	.tabHighlight {
+		height: 2px;
+		border-radius: 0;
+		background: var(--MI_THEME-fg);
+	}
+}
 </style>

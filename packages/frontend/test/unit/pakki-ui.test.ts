@@ -6,19 +6,25 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { compile, themeProps, validateTheme } from '@@/js/theme.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 import type { Root } from 'react-dom/client';
 import type { PakkiBridge, PakkiBridgeActions, PakkiCommandItem, PakkiSlotTargets, PakkiSnapshot } from '@/ui/pakki/types.js';
+import { PAKKI_DARK_THEME, PAKKI_LIGHT_THEME } from '@/ui/pakki/pakki-palette.js';
 import { i18n } from '@/i18n.js';
 import { h } from '@/ui/pakki/h.js';
+import { groupSecondaryNavItems } from '@/ui/pakki/nav-model.js';
 import { PakkiApp } from '@/ui/pakki/PakkiApp.js';
 import {
+	canPublishQuickNote,
 	classifyViewport,
 	filterCommandItems,
 	isRouteActive,
 	isTimelinePath,
+	isValidPollDraft,
 	resolveSearchTarget,
+	shouldHideMobileFab,
 	shouldUseWideLayout,
 } from '@/ui/pakki/layout-rules.js';
 
@@ -57,6 +63,7 @@ function makeSnapshot(overrides: Partial<PakkiSnapshot> = {}): PakkiSnapshot {
 			followersCount: 88,
 			chatAvailable: true,
 			hasUnreadNotification: true,
+			unreadNotificationsCount: 3,
 			hasUnreadChatMessages: false,
 		},
 		instanceName: 'Misskey',
@@ -111,8 +118,24 @@ function createMockBridge(initial: PakkiSnapshot): {
 
 	const actions: PakkiBridgeActions = {
 		navigate: vi.fn(),
+		goBack: vi.fn(),
 		openCompose: vi.fn().mockResolvedValue(undefined),
 		publishQuickNote: vi.fn().mockResolvedValue(true),
+		uploadFiles: vi.fn().mockResolvedValue([]),
+		pickDriveFiles: vi.fn().mockResolvedValue([]),
+		toggleFileSensitive: vi.fn().mockResolvedValue(true),
+		editFileCaption: vi.fn().mockResolvedValue('updated alt'),
+		pickEmoji: vi.fn((_anchor, onChosen) => onChosen(':blobcat:')),
+		pickUser: vi.fn().mockResolvedValue({
+			id: 'u-bob',
+			username: 'bob',
+			host: null,
+			name: 'Bob',
+			avatarUrl: 'https://example.com/bob.png',
+		}),
+		loadMyChannels: vi.fn().mockResolvedValue([
+			{ id: 'ch-1', name: 'Tech Lounge', color: '#111113' },
+		]),
 		switchUi: vi.fn(),
 		toggleDarkMode: vi.fn().mockResolvedValue(undefined),
 		toggleRealtimeMode: vi.fn(),
@@ -256,6 +279,20 @@ describe('layout-rules', () => {
 		expect(filterCommandItems(items, 'trnd').map((i) => i.id)).toEqual(['2']);
 		expect(filterCommandItems(items, '').map((i) => i.id)).toEqual(['1', '2']);
 	});
+
+	test('groups secondary nav items across feeds, personal, and more buckets', () => {
+		const grouped = groupSecondaryNavItems([
+			{ id: 'about', label: 'About', icon: 'ti ti-info-circle', to: '/about' },
+			{ id: 'lists', label: 'Lists', icon: 'ti ti-list', to: '/my/lists', group: 'feeds' },
+			{ id: 'drive', label: 'Drive', icon: 'ti ti-cloud', to: '/my/drive', group: 'personal' },
+			{ id: 'channels', label: 'Channels', icon: 'ti ti-device-tv', to: '/channels', group: 'feeds' },
+		]);
+		expect(grouped.map((bucket) => bucket.map((item) => item.id))).toEqual([
+			['lists', 'channels'],
+			['drive'],
+			['about'],
+		]);
+	});
 });
 
 describe('PakkiApp React 19 shell', () => {
@@ -309,12 +346,22 @@ describe('PakkiApp React 19 shell', () => {
 			});
 		});
 		expect(shellEl?.getAttribute('data-pakki-viewport')).toBe('mobile');
+		expect(container.querySelector('textarea[data-pakki-quick-composer-input="true"]')).toBeNull();
 		expect(container.querySelector('button[data-testid="open-post-form"]')).not.toBeNull();
 		expect(container.querySelector(`button[aria-label="${i18n.ts.menu}"][aria-expanded]`)).not.toBeNull();
 	});
 
-	test('dispatches navigation, timeline tabs, filters, and quick composer submission', async () => {
+	test('dispatches navigation, timeline tabs, unified filter menu, and progressive composer submission', async () => {
 		const { container, actions } = await mountPakkiApp(makeSnapshot());
+
+		expect(container.querySelectorAll('aside nav > button').length).toBeLessThanOrEqual(5);
+		const widgetsSlot = container.querySelector<HTMLDivElement>('#pakki-widgets-slot');
+		expect(widgetsSlot?.style.display).toBe('none');
+		const widgetsToggle = container.querySelector<HTMLButtonElement>(`aside section button[aria-label="${i18n.ts.widgets}"]`);
+		await act(async () => {
+			widgetsToggle?.click();
+		});
+		expect(widgetsSlot?.style.display).toBe('');
 
 		const exploreBtn = container.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.ts.explore}"]`);
 		expect(exploreBtn).not.toBeNull();
@@ -341,10 +388,27 @@ describe('PakkiApp React 19 shell', () => {
 			renotesToggle?.click();
 		});
 		expect(actions.toggleTimelineFilter).toHaveBeenCalledWith('withRenotes');
+		const listsMenuItem = Array.from(container.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
+			.find((btn) => btn.textContent?.includes(i18n.ts.lists));
+		expect(listsMenuItem).not.toBeNull();
+		await act(async () => {
+			listsMenuItem?.click();
+		});
+		expect(actions.openListsMenu).toHaveBeenCalledOnce();
+
+		const composerSection = container.querySelector('[data-pakki-composer-expanded]');
+		expect(composerSection?.getAttribute('data-pakki-composer-expanded')).toBe('false');
+		expect(composerSection?.querySelectorAll('select').length).toBe(0);
+		expect(composerSection?.querySelectorAll('button').length).toBe(0);
 
 		const textarea = container.querySelector<HTMLTextAreaElement>('textarea[data-pakki-quick-composer-input="true"]');
-		const submitBtn = container.querySelector<HTMLButtonElement>('button[data-pakki-quick-submit="true"]');
 		expect(textarea).not.toBeNull();
+		await act(async () => {
+			textarea?.focus();
+		});
+		expect(composerSection?.getAttribute('data-pakki-composer-expanded')).toBe('true');
+
+		const submitBtn = container.querySelector<HTMLButtonElement>('button[data-pakki-quick-submit="true"]');
 		expect(submitBtn?.disabled).toBe(true);
 
 		const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
@@ -364,7 +428,16 @@ describe('PakkiApp React 19 shell', () => {
 			localOnly: false,
 		});
 		expect(textarea?.value).toBe('');
+		expect(composerSection?.getAttribute('data-pakki-composer-expanded')).toBe('false');
 
+		await act(async () => {
+			textarea?.click();
+		});
+		expect(composerSection?.getAttribute('data-pakki-composer-expanded')).toBe('true');
+		const moreBtn = container.querySelector<HTMLButtonElement>('button[data-pakki-composer-more="true"]');
+		await act(async () => {
+			moreBtn?.click();
+		});
 		const expandBtn = container.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.ts._pakki.openFullComposer}"]`);
 		await act(async () => {
 			expandBtn?.click();
@@ -461,5 +534,274 @@ describe('PakkiApp React 19 shell', () => {
 			annBtn?.click();
 		});
 		expect(actions.navigate).toHaveBeenCalledWith('/announcements');
+	});
+
+	test('defines all 62 themeProps in monochrome Pakki palettes without forbidden accent colors', () => {
+		const forbidden = [
+			'#86b300',
+			'#b4e900',
+			'#44a4c1',
+			'#ff9156',
+			'#229e82',
+			'#ecb637',
+			'#dd2e44',
+			'#1d9bf0',
+			'#00ba7c',
+			'#f91880',
+			'#ff002f',
+			'#ff2a2a',
+		];
+
+		for (const theme of [PAKKI_LIGHT_THEME, PAKKI_DARK_THEME]) {
+			expect(validateTheme(theme)).toBe(true);
+			for (const prop of themeProps) {
+				expect(theme.props[prop], `${theme.id} missing ${prop}`).toBeDefined();
+			}
+			const compiled = compile(theme);
+			expect(Object.keys(compiled).length).toBe(themeProps.length);
+			const serialized = JSON.stringify({ theme, compiled }).toLowerCase();
+			for (const hex of forbidden) {
+				expect(serialized).not.toContain(hex);
+			}
+		}
+	});
+
+	test('validates poll drafts, quick publish gate, and mobile FAB suppression routes', () => {
+		expect(shouldHideMobileFab('/')).toBe(false);
+		expect(shouldHideMobileFab('/explore')).toBe(false);
+		expect(shouldHideMobileFab('/chat')).toBe(true);
+		expect(shouldHideMobileFab('/chat/user/u2?foo=1')).toBe(true);
+		expect(shouldHideMobileFab('/settings/preferences')).toBe(true);
+		expect(shouldHideMobileFab('/admin/users')).toBe(true);
+
+		expect(isValidPollDraft(null)).toBe(false);
+		expect(isValidPollDraft({ choices: ['A', ''], multiple: false, expiredAfter: null })).toBe(false);
+		expect(isValidPollDraft({ choices: ['A', 'A'], multiple: false, expiredAfter: null })).toBe(false);
+		expect(isValidPollDraft({ choices: ['One', 'Two'], multiple: true, expiredAfter: 3600000 })).toBe(true);
+
+		expect(canPublishQuickNote({
+			text: '',
+			maxLength: 3000,
+			filesCount: 0,
+			poll: null,
+			submitting: false,
+			uploading: false,
+		})).toBe(false);
+		expect(canPublishQuickNote({
+			text: '',
+			maxLength: 3000,
+			filesCount: 1,
+			poll: null,
+			submitting: false,
+			uploading: false,
+		})).toBe(true);
+		expect(canPublishQuickNote({
+			text: '',
+			maxLength: 3000,
+			filesCount: 0,
+			poll: { choices: ['Yes', 'No'], multiple: false, expiredAfter: null },
+			submitting: false,
+			uploading: true,
+		})).toBe(false);
+	});
+
+	test('supports full inline composer attachments, NSFW/ALT, polls, mentions, emoji, channels, and reaction acceptance', async () => {
+		const mockFile = {
+			id: 'file-1',
+			name: 'photo.png',
+			type: 'image/png',
+			url: 'https://example.com/photo.png',
+			thumbnailUrl: 'https://example.com/photo.png',
+			isSensitive: false,
+			comment: null,
+		};
+		const { container, actions } = await mountPakkiApp(makeSnapshot());
+		const textarea = container.querySelector<HTMLTextAreaElement>('textarea[data-pakki-quick-composer-input="true"]');
+		await act(async () => {
+			textarea?.focus();
+		});
+		const moreBtn = container.querySelector<HTMLButtonElement>('button[data-pakki-composer-more="true"]');
+		await act(async () => {
+			moreBtn?.click();
+		});
+		vi.mocked(actions.pickDriveFiles).mockResolvedValueOnce([mockFile]);
+
+		const driveBtn = container.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.ts.attachFile} (${i18n.ts.fromDrive})"]`);
+		await act(async () => {
+			driveBtn?.click();
+		});
+		expect(container.querySelector('[data-pakki-attachments="true"]')).not.toBeNull();
+
+		const nsfwBtn = container.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.ts.markAsSensitive}"]`);
+		await act(async () => {
+			nsfwBtn?.click();
+		});
+		expect(actions.toggleFileSensitive).toHaveBeenCalledWith('file-1', true);
+
+		const altBtn = container.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.ts.describeFile}"]`);
+		await act(async () => {
+			altBtn?.click();
+		});
+		expect(actions.editFileCaption).toHaveBeenCalledWith('file-1', null);
+
+		const pollBtn = container.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.ts.poll}"]`);
+		await act(async () => {
+			pollBtn?.click();
+		});
+		const pollInputs = container.querySelectorAll<HTMLInputElement>('[data-pakki-poll-editor="true"] input[type="text"]');
+		expect(pollInputs.length).toBe(2);
+		const inputSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+		await act(async () => {
+			inputSetter?.call(pollInputs[0], 'Coffee');
+			pollInputs[0].dispatchEvent(new Event('input', { bubbles: true }));
+			inputSetter?.call(pollInputs[1], 'Tea');
+			pollInputs[1].dispatchEvent(new Event('input', { bubbles: true }));
+		});
+
+		const emojiBtn = container.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.ts.emoji}"]`);
+		const mentionBtn = container.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.ts.mention}"]`);
+		await act(async () => {
+			emojiBtn?.click();
+		});
+		await act(async () => {
+			mentionBtn?.click();
+			await Promise.resolve();
+		});
+
+		const channelSelect = container.querySelector<HTMLSelectElement>(`select[aria-label="${i18n.ts.channel}"]`);
+		await act(async () => {
+			channelSelect?.click();
+			await Promise.resolve();
+		});
+		const selectSetter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+		if (channelSelect) {
+			await act(async () => {
+				selectSetter?.call(channelSelect, 'ch-1');
+				channelSelect.dispatchEvent(new Event('change', { bubbles: true }));
+			});
+		}
+
+		const reactionSelect = container.querySelector<HTMLSelectElement>(`select[aria-label="${i18n.ts.reactionAcceptance}"]`);
+		if (reactionSelect) {
+			await act(async () => {
+				selectSetter?.call(reactionSelect, 'likeOnly');
+				reactionSelect.dispatchEvent(new Event('change', { bubbles: true }));
+			});
+		}
+
+		const submitBtn = container.querySelector<HTMLButtonElement>('button[data-pakki-quick-submit="true"]');
+		expect(submitBtn?.disabled).toBe(false);
+		await act(async () => {
+			submitBtn?.click();
+		});
+
+		expect(actions.publishQuickNote).toHaveBeenCalledWith({
+			text: ':blobcat:@bob ',
+			cw: null,
+			visibility: 'public',
+			localOnly: false,
+			fileIds: ['file-1'],
+			poll: {
+				choices: ['Coffee', 'Tea'],
+				multiple: false,
+			},
+			channelId: 'ch-1',
+			reactionAcceptance: 'likeOnly',
+		});
+	});
+
+	test('renders two-tier mobile header and hides mobile FAB on chat and settings routes', async () => {
+		const { container, updateSnapshot } = await mountPakkiApp(makeSnapshot({
+			viewport: 'mobile',
+			fullPath: '/',
+			isTimelineRoute: true,
+		}));
+
+		expect(container.querySelector('[data-pakki-mobile-topbar="true"]')).not.toBeNull();
+		expect(container.querySelector('button[data-testid="open-post-form"]')).not.toBeNull();
+
+		await act(async () => {
+			updateSnapshot({ fullPath: '/chat/user/u2', isTimelineRoute: false });
+		});
+		expect(container.querySelector('button[data-testid="open-post-form"]')).toBeNull();
+
+		await act(async () => {
+			updateSnapshot({ fullPath: '/settings/preferences', isTimelineRoute: false });
+		});
+		expect(container.querySelector('button[data-testid="open-post-form"]')).toBeNull();
+	});
+
+	test('overrides visibility/localOnly and hides recipient controls when a channel is selected', async () => {
+		const { container, actions } = await mountPakkiApp(makeSnapshot({
+			defaultVisibility: 'specified',
+			defaultLocalOnly: true,
+		}));
+
+		const initialTextarea = container.querySelector<HTMLTextAreaElement>('textarea[data-pakki-quick-composer-input="true"]');
+		await act(async () => {
+			initialTextarea?.focus();
+		});
+
+		const addRecipientBtn = container.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.ts.recipient}: ${i18n.ts.add}"]`);
+		expect(addRecipientBtn).not.toBeNull();
+		await act(async () => {
+			addRecipientBtn?.click();
+			await Promise.resolve();
+		});
+		expect(container.textContent).toContain('@bob');
+
+		const channelSelect = container.querySelector<HTMLSelectElement>(`select[aria-label="${i18n.ts.channel}"]`);
+		await act(async () => {
+			channelSelect?.click();
+			await Promise.resolve();
+		});
+		const selectSetter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+		await act(async () => {
+			if (channelSelect) {
+				selectSetter?.call(channelSelect, 'ch-1');
+				channelSelect.dispatchEvent(new Event('change', { bubbles: true }));
+			}
+		});
+
+		expect(container.querySelector(`button[aria-label="${i18n.ts.recipient}: ${i18n.ts.add}"]`)).toBeNull();
+		expect(container.querySelector(`button[aria-label="${i18n.ts._visibility.disableFederation}"]`)).toBeNull();
+
+		const textarea = container.querySelector<HTMLTextAreaElement>('textarea[data-pakki-quick-composer-input="true"]');
+		const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+		await act(async () => {
+			setter?.call(textarea, 'Channel note');
+			textarea?.dispatchEvent(new Event('input', { bubbles: true }));
+		});
+		const submitBtn = container.querySelector<HTMLButtonElement>('button[data-pakki-quick-submit="true"]');
+		await act(async () => {
+			submitBtn?.click();
+		});
+
+		expect(actions.publishQuickNote).toHaveBeenCalledWith({
+			text: 'Channel note',
+			cw: null,
+			visibility: 'public',
+			localOnly: false,
+			channelId: 'ch-1',
+		});
+	});
+
+	test('focuses quick composer on capture-phase "n" hotkey and stops propagation before document listeners', async () => {
+		const { container, actions } = await mountPakkiApp(makeSnapshot());
+		const docBubbleSpy = vi.fn();
+		window.document.addEventListener('keydown', docBubbleSpy);
+
+		try {
+			await act(async () => {
+				window.document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true, cancelable: true }));
+			});
+			const quickInput = container.querySelector<HTMLTextAreaElement>('textarea[data-pakki-quick-composer-input="true"]');
+			expect(window.document.activeElement).toBe(quickInput);
+			expect(container.querySelector('[data-pakki-composer-expanded]')?.getAttribute('data-pakki-composer-expanded')).toBe('true');
+			expect(actions.openCompose).not.toHaveBeenCalled();
+			expect(docBubbleSpy).not.toHaveBeenCalled();
+		} finally {
+			window.document.removeEventListener('keydown', docBubbleSpy);
+		}
 	});
 });

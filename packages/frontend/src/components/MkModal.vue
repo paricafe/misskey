@@ -505,4 +505,12 @@ defineExpose({
 		backdrop-filter: none;
 	}
 }
+
+:global(body[data-ui='pakki']) {
+	.bg:not(.bgTransparent) {
+		background: var(--MI_THEME-modalBg);
+		-webkit-backdrop-filter: blur(4px);
+		backdrop-filter: blur(4px);
+	}
+}
 </style>

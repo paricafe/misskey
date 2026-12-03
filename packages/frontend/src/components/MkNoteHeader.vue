@@ -164,4 +164,36 @@ const mock = inject(DI.mock, false);
 		margin-left: 0.2em;
 	}
 }
+
+:global(body[data-ui='pakki']) {
+	.section:first-child {
+		flex-direction: row;
+		align-items: baseline;
+		gap: 6px;
+
+		> div:first-child {
+			min-width: 0;
+			max-width: 65%;
+			align-items: baseline;
+		}
+	}
+
+	.name {
+		min-width: 0;
+		margin: 0;
+	}
+
+	.username {
+		flex: 1 1 0;
+		min-width: 0;
+		color: var(--pakki-fg-muted);
+		opacity: 1;
+		font-size: 0.86em;
+	}
+
+	.info {
+		color: var(--pakki-fg-muted);
+		font-size: 0.84em;
+	}
+}
 </style>

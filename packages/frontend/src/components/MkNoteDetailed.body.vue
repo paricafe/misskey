@@ -803,4 +803,73 @@ const keymap = {
 	background-image: repeating-linear-gradient(135deg, transparent, transparent 10px, var(--color) 4px, var(--color) 14px);
 	border-radius: 8px;
 }
+
+:global(body[data-ui='pakki']) {
+	.renote {
+		padding: 12px 16px 0 16px;
+		color: var(--pakki-fg-muted);
+		font-size: 0.9em;
+	}
+
+	.note {
+		padding: 16px;
+		font-size: 1.06rem;
+	}
+
+	.noteHeaderAvatar {
+		width: 44px;
+		height: 44px;
+	}
+
+	.noteHeaderBody {
+		padding-left: 12px;
+	}
+
+	.quoteNote {
+		padding: 12px 14px;
+		border: 1px solid var(--pakki-border);
+		border-radius: 14px;
+		background: var(--pakki-surface);
+	}
+
+	.noteFooterButton {
+		border-radius: 999px;
+		color: var(--pakki-fg-muted);
+
+		&:hover {
+			background: var(--pakki-surface-hover);
+			color: var(--MI_THEME-fg);
+		}
+	}
+
+	.tab {
+		color: var(--pakki-fg-muted);
+	}
+
+	.tabActive {
+		color: var(--MI_THEME-fg);
+		font-weight: 700;
+		border-bottom: 2px solid var(--MI_THEME-fg);
+	}
+
+	.reactionTab {
+		padding: 4px 10px;
+		border: 1px solid var(--pakki-border);
+		border-radius: 999px;
+		background: var(--pakki-surface);
+	}
+
+	.reactionTabActive {
+		border-color: var(--MI_THEME-fg);
+		background: var(--MI_THEME-accentedBg);
+		font-weight: 700;
+	}
+
+	.deleted {
+		margin: 8px 16px;
+		padding: 20px;
+		border: 1px solid var(--pakki-border);
+		border-radius: 12px;
+	}
+}
 </style>

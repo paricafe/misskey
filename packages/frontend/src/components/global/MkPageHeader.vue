@@ -6,10 +6,21 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
 <div v-if="show" ref="el" :class="[$style.root]">
 	<div :class="[$style.upper, { [$style.slim]: narrow, [$style.thin]: thin_ }]">
+		<button
+			v-if="showPakkiBack"
+			type="button"
+			class="_button"
+			:class="$style.pakkiBackButton"
+			:aria-label="i18n.ts.goBack"
+			:title="i18n.ts.goBack"
+			@click="goBack"
+		>
+			<i class="ti ti-arrow-left"></i>
+		</button>
 		<div v-if="!thin_ && (narrow || deviceKind === 'smartphone') && props.displayMyAvatar && $i" class="_button" @click="openAccountMenu">
 			<MkAvatar :class="$style.avatar" :user="$i"/>
 		</div>
-		<div v-else-if="!thin_ && narrow && !hideTitle" :class="$style.buttons"></div>
+		<div v-else-if="!showPakkiBack && !thin_ && narrow && !hideTitle" :class="$style.buttons"></div>
 
 		<template v-if="pageMetadata">
 			<div v-if="!hideTitle" :class="$style.titleContainer" @click="top">
@@ -59,12 +70,16 @@ export type PageHeaderProps = {
 
 <script lang="ts" setup>
 import { onMounted, onUnmounted, ref, inject, useTemplateRef, computed } from 'vue';
+import { ui } from '@@/js/config.js';
 import { scrollToTop } from '@@/js/scroll.js';
 import XTabs from './MkPageHeader.tabs.vue';
 import { getAccountMenu } from '@/accounts.js';
 import { deviceKind } from '@/utility/device-kind.js';
+import { getCurrentUiMode } from '@/ui/ui-modes.js';
 import { $i } from '@/i.js';
 import { DI } from '@/di.js';
+import { i18n } from '@/i18n.js';
+import { mainRouter } from '@/router.js';
 import * as os from '@/os.js';
 
 const props = withDefaults(defineProps<PageHeaderProps>(), {
@@ -77,6 +92,23 @@ const emit = defineEmits<{
 
 const injectedPageMetadata = inject(DI.pageMetadata, ref(null));
 const pageMetadata = computed(() => props.overridePageMetadata ?? injectedPageMetadata.value);
+const router = inject(DI.router, null) ?? mainRouter;
+const isPakkiUi = computed(() => getCurrentUiMode(ui) === 'pakki' || window.document.documentElement.dataset.ui === 'pakki' || window.document.body.dataset.ui === 'pakki');
+const showPakkiBack = computed(() => {
+	if (!isPakkiUi.value || thin_) return false;
+	const fullPath = router.currentRoute.value.path;
+	return fullPath !== '/' && fullPath !== '';
+});
+
+function goBack(): void {
+	const hasSameOriginHistory = window.history.length > 1
+		&& (window.history.state != null || window.document.referrer.startsWith(window.location.origin));
+	if (hasSameOriginHistory) {
+		window.history.back();
+	} else {
+		router.push('/');
+	}
+}
 
 const hideTitle = computed(() => inject('shouldOmitHeaderTitle', false) || props.hideTitle || (props.canOmitTitle && props.tabs.length > 0));
 const thin_ = props.thin || inject('shouldHeaderThin', false);
@@ -295,6 +327,80 @@ onUnmounted(() => {
 		> .chevron {
 			display: inline-block;
 			margin-left: 6px;
+		}
+	}
+}
+
+:global(body[data-ui='pakki']) {
+	.pakkiBackButton {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		width: 36px;
+		height: 36px;
+		margin-left: 8px;
+		border-radius: 999px;
+		color: var(--MI_THEME-fg);
+		font-size: 1.1rem;
+		transition: background-color 140ms var(--pakki-ease-out);
+
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
+	}
+
+	.root {
+		background: var(--pakki-glass);
+		border-bottom: 1px solid var(--pakki-border);
+		-webkit-backdrop-filter: blur(12px);
+		backdrop-filter: blur(12px);
+		color: var(--MI_THEME-fg);
+	}
+
+	.upper {
+		--height: 52px;
+
+		&.slim {
+			--height: 48px;
+		}
+	}
+
+	.lower {
+		border-top: 1px solid var(--pakki-border);
+	}
+
+	.titleContainer {
+		margin-left: 16px;
+	}
+
+	.pakkiBackButton + .titleContainer {
+		margin-left: 6px;
+	}
+
+	.title {
+		font-size: 1.02rem;
+		font-weight: 700;
+		letter-spacing: -0.01em;
+	}
+
+	.subtitle {
+		color: var(--pakki-fg-muted);
+		opacity: 1;
+	}
+
+	.button {
+		border-radius: 999px;
+		color: var(--pakki-fg-muted);
+
+		&:hover {
+			background: var(--pakki-surface-hover);
+			color: var(--MI_THEME-fg);
+		}
+
+		&.highlighted {
+			color: var(--MI_THEME-fg);
+			background: var(--MI_THEME-accentedBg);
 		}
 	}
 }

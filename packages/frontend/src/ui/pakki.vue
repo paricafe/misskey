@@ -42,7 +42,7 @@ import type { PakkiSlotTargets } from '@/ui/pakki/types.js';
 import XPreferenceRestore from '@/ui/_common_/PreferenceRestore.vue';
 import XReloadSuggestion from '@/ui/_common_/ReloadSuggestion.vue';
 import XThemePreviewing from '@/ui/_common_/ThemePreviewing.vue';
-import { isPreviewMode as isThemePreviewMode } from '@/theme.js';
+import { isPreviewMode as isThemePreviewMode, themeManager } from '@/theme.js';
 import * as os from '@/os.js';
 import { i18n } from '@/i18n.js';
 import { $i } from '@/i.js';
@@ -56,7 +56,9 @@ import { shouldSuggestReload } from '@/utility/reload-suggest.js';
 import { h } from '@/ui/pakki/h.js';
 import { PakkiApp } from '@/ui/pakki/PakkiApp.js';
 import { createPakkiBridge } from '@/ui/pakki/bridge.js';
+import { getPakkiTheme } from '@/ui/pakki/pakki-palette.js';
 import '@/ui/pakki/pakki-theme.scss';
+import '@/ui/pakki/pakki-surfaces.scss';
 
 const XWidgets = defineAsyncComponent(() => import('./_common_/widgets.vue'));
 const XStatusBars = defineAsyncComponent(() => import('@/ui/_common_/statusbars.vue'));
@@ -102,6 +104,13 @@ const bridge = createPakkiBridge({
 	},
 });
 
+const htmlEl = window.document.documentElement;
+const bodyEl = window.document.body;
+htmlEl.dataset.ui = 'pakki';
+bodyEl.dataset.ui = 'pakki';
+let lastAppliedDarkMode: boolean | null = bridge.getSnapshot().darkMode;
+themeManager.setUiOverride(getPakkiTheme(lastAppliedDarkMode), false);
+
 const handleRouteChange = () => {
 	drawerMenuShowing.value = false;
 };
@@ -115,20 +124,21 @@ function handleSlotsReady(nextSlots: PakkiSlotTargets) {
 }
 
 onMounted(() => {
-	const htmlEl = window.document.documentElement;
-	const bodyEl = window.document.body;
-	htmlEl.dataset.ui = 'pakki';
-	bodyEl.dataset.ui = 'pakki';
-
 	const syncBodyDom = () => {
 		const snapshot = bridge.getSnapshot();
+		htmlEl.dataset.pakkiThemePreview = snapshot.themePreviewMode ? 'true' : 'false';
 		bodyEl.dataset.pakkiThemePreview = snapshot.themePreviewMode ? 'true' : 'false';
 		bodyEl.dataset.pakkiAnimate = snapshot.animation ? 'true' : 'false';
 		bodyEl.dataset.pakkiTimelineManaged = snapshot.isTimelineRoute ? 'true' : 'false';
+		bodyEl.dataset.pakkiViewport = snapshot.viewport;
 		bodyEl.style.setProperty(
 			'--MI-minBottomSpacing',
 			snapshot.viewport === 'mobile' ? 'var(--MI-minBottomSpacingMobile)' : '0px',
 		);
+		if (lastAppliedDarkMode !== snapshot.darkMode) {
+			lastAppliedDarkMode = snapshot.darkMode;
+			themeManager.setUiOverride(getPakkiTheme(snapshot.darkMode), false);
+		}
 	};
 	syncBodyDom();
 	stopDomSync = bridge.subscribe(syncBodyDom);
@@ -150,11 +160,15 @@ onBeforeUnmount(() => {
 	reactRoot?.unmount();
 	reactRoot = null;
 	bridge.dispose();
+	themeManager.setUiOverride(null, false);
 	delete window.document.documentElement.dataset.ui;
+	delete window.document.documentElement.dataset.pakkiThemePreview;
 	delete window.document.body.dataset.ui;
 	delete window.document.body.dataset.pakkiThemePreview;
 	delete window.document.body.dataset.pakkiAnimate;
 	delete window.document.body.dataset.pakkiTimelineManaged;
+	delete window.document.body.dataset.pakkiViewport;
+	delete window.document.body.dataset.pakkiDrawerOpen;
 	window.document.body.style.removeProperty('--MI-minBottomSpacing');
 });
 

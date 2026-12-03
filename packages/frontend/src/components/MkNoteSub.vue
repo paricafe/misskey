@@ -172,4 +172,33 @@ if (props.detail && props.note) {
 	background-image: repeating-linear-gradient(135deg, transparent, transparent 10px, var(--color) 4px, var(--color) 14px);
 	border-radius: 8px;
 }
+
+:global(body[data-ui='pakki']) {
+	.root {
+		padding: 14px 16px;
+		border-bottom: 1px solid var(--pakki-border);
+
+		&.children {
+			padding: 10px 0 0 12px;
+			border-bottom: none;
+		}
+	}
+
+	.avatar {
+		width: 38px;
+		height: 38px;
+		margin-right: 10px;
+	}
+
+	.reply,
+	.more {
+		border-left: 1px solid var(--pakki-border);
+	}
+
+	.muted,
+	.deleted {
+		border: 1px solid var(--pakki-border);
+		border-radius: 12px;
+	}
+}
 </style>

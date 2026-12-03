@@ -333,4 +333,66 @@ if (!mock) {
 	line-height: 42px;
 	margin: 0 0 0 4px;
 }
+
+:global(body[data-ui='pakki']) {
+	.root {
+		height: 34px;
+		padding: 0 10px;
+		font-size: 1.05rem;
+		border-radius: 999px;
+		border: 1px solid var(--pakki-border);
+		transition: background-color 140ms var(--pakki-ease-out), border-color 140ms var(--pakki-ease-out);
+
+		&.canToggle {
+			background: var(--pakki-surface);
+
+			&:hover {
+				background: var(--pakki-surface-hover);
+				border-color: var(--pakki-border-strong);
+			}
+		}
+
+		&.small {
+			height: 28px;
+			padding: 0 8px;
+			font-size: 0.92rem;
+
+			> .count {
+				line-height: 1;
+			}
+		}
+
+		&.large {
+			height: 40px;
+			padding: 0 12px;
+			font-size: 1.25rem;
+
+			> .count {
+				line-height: 1;
+			}
+		}
+
+		&.reacted,
+		&.reacted:hover {
+			background: var(--MI_THEME-accentedBg);
+			color: var(--MI_THEME-fg);
+			border-color: var(--MI_THEME-fg);
+			box-shadow: none;
+
+			> .count {
+				color: var(--MI_THEME-fg);
+				font-weight: 700;
+			}
+
+			> .icon {
+				filter: none;
+			}
+		}
+	}
+
+	.count {
+		font-size: 0.78em;
+		line-height: 1;
+	}
+}
 </style>

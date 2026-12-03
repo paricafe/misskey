@@ -783,4 +783,11 @@ onDeactivated(disposeBannerParallaxResizeObserver);
 	margin-left: 4px;
 	color: var(--MI_THEME-success);
 }
+
+:global(body[data-ui='pakki']) {
+	.tl {
+		border: 1px solid var(--pakki-border);
+		border-radius: 14px;
+	}
+}
 </style>

@@ -550,4 +550,42 @@ defineExpose({
 	padding: 16px;
 	background: var(--MI_THEME-panel);
 }
+
+:global(body[data-ui='pakki']) {
+	.notes {
+		background: var(--MI_THEME-bg);
+	}
+
+	.note:not(:empty) {
+		border-bottom: 1px solid var(--pakki-border);
+	}
+
+	.newButton {
+		background: var(--pakki-cta-bg);
+		color: var(--pakki-cta-fg);
+		border: 1px solid var(--pakki-border-strong);
+		font-weight: 700;
+
+		&:hover,
+		&:active {
+			background: var(--pakki-cta-hover);
+		}
+	}
+
+	.date {
+		border-bottom: 1px solid var(--pakki-border);
+		color: var(--pakki-fg-muted);
+		font-size: 0.8rem;
+	}
+
+	.more {
+		background: var(--MI_THEME-bg);
+		color: var(--MI_THEME-fg);
+		transition: background-color 140ms var(--pakki-ease-out);
+
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
+	}
+}
 </style>

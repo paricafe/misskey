@@ -32,14 +32,24 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 	const deferredQuery = useDeferredValue(query);
 	const [activeIndex, setActiveIndex] = useState(0);
 	const inputRef = useRef<HTMLInputElement | null>(null);
+	const previousFocusRef = useRef<HTMLElement | null>(null);
 
 	useEffect(() => {
 		if (!isOpen) {
 			setQuery('');
 			setActiveIndex(0);
+			const prev = previousFocusRef.current;
+			previousFocusRef.current = null;
+			if (prev && prev.isConnected) {
+				prev.focus();
+			}
 			return;
 		}
-		window.setTimeout(() => inputRef.current?.focus(), 0);
+		if (window.document.activeElement instanceof HTMLElement) {
+			previousFocusRef.current = window.document.activeElement;
+		}
+		const timerId = window.setTimeout(() => inputRef.current?.focus(), 0);
+		return () => window.clearTimeout(timerId);
 	}, [isOpen]);
 
 	const baseItems = useMemo<PakkiCommandItem[]>(() => {
@@ -78,7 +88,7 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 			{
 				id: 'act-wide',
 				label: `${i18n.ts._pakki.wideView} (${wideOverride ? 'ON' : 'OFF'})`,
-				icon: 'ti ti-arrows-maximize',
+				icon: 'ti ti-arrows-horizontal',
 				keywords: ['wide', 'layout', 'width'],
 				group: 'action',
 				run: onToggleWide,
@@ -161,7 +171,7 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 		'aria-label': i18n.ts._pakki.quickJump,
 	},
 	h('div', { className: styles.paletteInputRow },
-		h('i', { className: 'ti ti-command' }),
+		h('i', { className: 'ti ti-terminal-2' }),
 		h('input', {
 			ref: inputRef,
 			type: 'text',

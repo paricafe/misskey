@@ -243,4 +243,16 @@ onUnmounted(() => {
   min-height: 130px;
 	pointer-events: none;
 }
+
+:global(body[data-ui='pakki']) {
+	.textarea {
+		background: var(--MI_THEME-bg);
+		border: 1px solid var(--MI_THEME-inputBorder);
+		border-radius: 10px;
+	}
+
+	.focused > .textarea {
+		border-color: var(--MI_THEME-fg) !important;
+	}
+}
 </style>
