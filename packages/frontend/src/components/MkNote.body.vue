@@ -8,76 +8,39 @@ SPDX-License-Identifier: AGPL-3.0-only
 	v-if="!hardMuted && !hideByPlugin && muted === false"
 	ref="rootEl"
 	v-hotkey="keymap"
-	:class="[$style.root, { [$style.showActionsOnlyHover]: prefer.s.showNoteActionsOnlyHover, [$style.skipRender]: prefer.s.skipNoteRender }]"
+	:class="[
+		$style.root,
+		{
+			[$style.embeddedRoot]: embeddedInThread,
+			[$style.showActionsOnlyHover]: prefer.s.showNoteActionsOnlyHover,
+			[$style.skipRender]: prefer.s.skipNoteRender,
+		},
+	]"
 	tabindex="0"
 >
-	<div v-if="appearNote.reply && inReplyToCollapsed && !isRenote" :class="$style.collapsedInReplyTo">
+	<div v-if="!embeddedInThread && appearNote.reply && inReplyToCollapsed && !isRenote" :class="$style.collapsedInReplyTo">
 		<MkAvatar :class="$style.collapsedInReplyToAvatar" :user="appearNote.reply.user" link preview/>
 		<Mfm :text="getNoteSummary(appearNote.reply)" :plain="true" :nowrap="true" :author="appearNote.reply.user" :nyaize="'respect'" :class="[$style.collapsedInReplyToText, '_textAutoSpacing']" @click.stop="inReplyToCollapsed = false"/>
 	</div>
-	<template v-if="isPakkiThreadMode">
+	<template v-if="!embeddedInThread && isPakkiThreadMode">
 		<MkNoteSub
 			v-if="hasAncestorAboveParent && rootNote"
 			:note="rootNote"
 			:class="$style.replyTo"
-			:threadContinue="!hasCollapsedMiddle"
+			:threadContinue="!hasCollapsedMiddle || standaloneRootLine.connected"
+			:threadLineScale="hasCollapsedMiddle ? standaloneRootLine.scale : 1"
 			:hideReplyIcon="true"
 			data-pakki-thread-root="true"
 		/>
-		<div
-			v-if="hasCollapsedMiddle"
-			:class="$style.threadFoldRow"
-			data-pakki-thread-fold="true"
-		>
-			<div
-				v-if="!threadExpanded"
-				:class="$style.threadDots"
-				data-pakki-thread-dots="true"
-				aria-hidden="true"
-			>
-				<span></span>
-				<span></span>
-				<span></span>
-			</div>
-			<div v-if="threadLoading" :class="$style.threadLoadingWrap" data-pakki-thread-loading="true">
-				<MkLoading :inline="true"/>
-			</div>
-			<button
-				v-else
-				type="button"
-				:class="$style.threadExpandBtn"
-				data-pakki-thread-toggle="true"
-				:aria-expanded="threadExpanded ? 'true' : 'false'"
-				@click.stop="toggleThreadExpand()"
-			>
-				<span>{{ threadExpanded ? getPakkiCopy('collapseThread') : getPakkiCopy('expandThread') }}</span>
-			</button>
-		</div>
-		<div
-			v-if="hasCollapsedMiddle"
-			data-pakki-thread-middle="true"
-			:data-expanded="threadExpanded ? 'true' : 'false'"
-			:inert="!threadExpanded ? true : undefined"
-			:class="[
-				$style.threadMiddleWrap,
-				{
-					[$style.threadMiddleExpanded]: threadExpanded,
-					[$style.threadMiddleInstant]: !prefer.s.animation || prefersReducedMotion,
-				},
-			]"
-		>
-			<div :class="$style.threadMiddleInner">
-				<MkNoteSub
-					v-for="mid in middleNotes"
-					:key="mid.id"
-					:note="mid"
-					:class="[$style.replyTo, $style.replyToNested]"
-					:threadContinue="true"
-					:hideReplyIcon="true"
-					data-pakki-thread-middle-note="true"
-				/>
-			</div>
-		</div>
+		<MkPakkiThreadFold
+			v-if="hasCollapsedMiddle && parentNote"
+			:fetchNoteId="appearNote.id"
+			:upperBoundId="rootNote?.id ?? null"
+			:lowerBoundId="parentNote.id"
+			:excludeIds="[appearNote.id]"
+			:mock="mock"
+			@lineProgress="onStandaloneFoldLine"
+		/>
 		<MkNoteSub
 			:note="parentNote"
 			:class="[$style.replyTo, { [$style.replyToNested]: hasAncestorAboveParent }]"
@@ -87,7 +50,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		/>
 	</template>
 	<MkNoteSub
-		v-else-if="appearNote.replyId && !renoteCollapsed && !inReplyToCollapsed"
+		v-else-if="!embeddedInThread && appearNote.replyId && !renoteCollapsed && !inReplyToCollapsed"
 		:note="appearNote?.reply ?? null"
 		:class="$style.replyTo"
 		:threadContinue="isPakkiUi && !isRenote && !pinned"
@@ -125,9 +88,33 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<MkAvatar :class="$style.collapsedRenoteTargetAvatar" :user="appearNote.user" link preview/>
 		<Mfm :text="getNoteSummary(appearNote)" :plain="true" :nowrap="true" :author="appearNote.user" :nyaize="'respect'" :class="[$style.collapsedRenoteTargetText, '_textAutoSpacing']" @click.stop="renoteCollapsed = false; inReplyToCollapsed = false"/>
 	</div>
-	<article v-else :class="[$style.article, { [$style.articleInThread]: isPakkiUi && Boolean(appearNote.replyId) && !renoteCollapsed && !inReplyToCollapsed && !isRenote && !pinned }]" @contextmenu.stop="onContextmenu">
+	<article
+		v-else
+		:class="[
+			$style.article,
+			{
+				[$style.embeddedArticle]: embeddedInThread,
+				[$style.articleInThread]: !embeddedInThread && isPakkiUi && Boolean(appearNote.replyId) && !renoteCollapsed && !inReplyToCollapsed && !isRenote && !pinned,
+			},
+		]"
+		@contextmenu.stop="onContextmenu"
+	>
 		<div v-if="appearNote.channel" :class="$style.colorBar" :style="{ background: appearNote.channel.color }"></div>
-		<MkAvatar :class="[$style.avatar, prefer.s.useStickyIcons ? $style.useSticky : null]" :user="appearNote.user" :link="!mock" :preview="!mock"/>
+		<div v-if="embeddedInThread" :class="$style.embeddedAvatarCol">
+			<MkAvatar
+				:class="[$style.avatar, $style.embeddedAvatar, prefer.s.useStickyIcons ? $style.useSticky : null]"
+				:user="appearNote.user"
+				:link="!mock"
+				:preview="!mock"
+			/>
+			<div
+				v-if="threadContinue"
+				data-pakki-thread-line="true"
+				:class="$style.embeddedThreadLine"
+				:style="embeddedThreadLineStyle"
+			></div>
+		</div>
+		<MkAvatar v-else :class="[$style.avatar, prefer.s.useStickyIcons ? $style.useSticky : null]" :user="appearNote.user" :link="!mock" :preview="!mock"/>
 		<div :class="$style.main">
 			<MkNoteHeader :note="appearNote" :mini="true"/>
 			<div :class="[{ [$style.noteClickToOpen]: !props.mock && prefer.s.noteClickToOpen }]" @click.stop="prefer.s.noteClickToOpen ? noteClickToOpen(appearNote.id, $event) : undefined">
@@ -144,7 +131,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 						/>
 						<MkCwButton v-model="showContent" :text="appearNote.text" :renote="appearNote.renote" :files="appearNote.files" :poll="appearNote.poll" style="margin: 4px 0;" @click.stop/>
 					</p>
-					<div v-if="appearNote.cw == null || showContent" :class="[{ [$style.contentCollapsed]: isLong && collapsed }]">
+					<div
+						v-if="appearNote.cw == null || showContent"
+						ref="longContentEl"
+						data-pakki-long-note-wrap="true"
+						:class="[{ [$style.contentCollapsed]: isLong && (collapsed || longCollapseAnimating) }]"
+					>
 						<div :class="$style.text">
 							<span v-if="appearNote.isHidden" style="opacity: 0.5">({{ i18n.ts.private }})</span>
 							<MkA v-if="appearNote.replyId && !(isPakkiUi && !renoteCollapsed && !inReplyToCollapsed && !isRenote && !pinned)" :class="$style.replyIcon" :to="`/notes/${appearNote.replyId}`"><i class="ti ti-arrow-back-up"></i></MkA>
@@ -188,10 +180,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 							<MkUrlPreview v-for="url in urls" :key="url" :url="url" :compact="true" :detail="false" :class="$style.urlPreview"/>
 						</div>
 						<div v-if="appearNote.renoteId" :class="$style.quote"><MkNoteSimple :note="appearNote?.renote ?? null" :class="$style.quoteNote"/></div>
-						<button v-if="isLong && collapsed" :class="$style.collapsed" class="_button" @click.stop="collapsed = false">
+						<button v-if="isLong && collapsed" type="button" :class="$style.collapsed" class="_button" data-pakki-long-toggle="more" @click.stop="collapsed = false">
 							<span :class="$style.collapsedLabel">{{ i18n.ts.showMore }}</span>
 						</button>
-						<button v-else-if="isLong && !collapsed" :class="$style.showLess" class="_button" @click.stop="collapsed = true">
+						<button v-else-if="isLong && !collapsed" type="button" :class="$style.showLess" class="_button" data-pakki-long-toggle="less" @click.stop="collapsed = true">
 							<span :class="$style.showLessLabel">{{ i18n.ts.showLess }}</span>
 						</button>
 					</div>
@@ -339,13 +331,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { inject, nextTick, ref, useTemplateRef, provide, computed, watch } from 'vue';
+import { inject, ref, useTemplateRef, provide, computed, watch } from 'vue';
 import * as Misskey from 'misskey-js';
-import { prefersReducedMotion, ui } from '@@/js/config.js';
+import { ui } from '@@/js/config.js';
 import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
 import type { Ref } from 'vue';
 import type { Keymap } from '@/utility/hotkey.js';
 import { useNote } from '@/composables/use-note.js';
+import { useHeightCollapse } from '@/composables/use-height-collapse.js';
 import { PAKKI_DEFAULT_REACTION, isPakkiHeartReaction, usePakkiReactButton } from '@/composables/use-pakki-react-button.js';
 import { usePakkiRenote } from '@/composables/use-pakki-renote.js';
 import { isPakkiUiMode } from '@/ui/ui-modes.js';
@@ -354,14 +347,13 @@ import { i18n } from '@/i18n.js';
 import { userPage } from '@@/js/user.js';
 import { getNoteSummary } from '@/utility/get-note-summary.js';
 import { isEnabledUrlPreview } from '@/utility/url-preview.js';
-import { getPakkiCopy } from '@/utility/pakki-copy.js';
-import { fetchThreadConversation } from '@/utility/thread-conversation-cache.js';
 import { focusPrev, focusNext } from '@/utility/focus.js';
 import number from '@/filters/number.js';
 import { DI } from '@/di.js';
 import { useRouter } from '@/router';
 
 import MkNoteSub from '@/components/MkNoteSub.vue';
+import MkPakkiThreadFold from '@/components/MkPakkiThreadFold.vue';
 import MkNoteHeader from '@/components/MkNoteHeader.vue';
 import MkNoteSimple from '@/components/MkNoteSimple.vue';
 import MkReactionsViewer from '@/components/MkReactionsViewer.vue';
@@ -376,8 +368,14 @@ const props = withDefaults(defineProps<{
 	pinned?: boolean;
 	mock?: boolean;
 	withHardMute?: boolean;
+	embeddedInThread?: boolean;
+	threadContinue?: boolean;
+	threadLineScale?: number;
 }>(), {
 	mock: false,
+	embeddedInThread: false,
+	threadContinue: false,
+	threadLineScale: 1,
 });
 
 const emit = defineEmits<{
@@ -403,6 +401,7 @@ const reactButton = useTemplateRef('reactButton');
 const clipButton = useTemplateRef('clipButton');
 const likeButton = useTemplateRef('likeButton');
 const galleryEl = useTemplateRef('galleryEl');
+const longContentEl = useTemplateRef<HTMLElement>('longContentEl');
 
 const {
 	note,
@@ -460,22 +459,30 @@ const {
 
 provide(DI.mfmEmojiReactCallback, reactViaMfmEmoji);
 
+const { isAnimating: longCollapseAnimating, cancelImmediately: cancelLongCollapseAnim } = useHeightCollapse({
+	el: longContentEl,
+	collapsed,
+});
+
+watch(() => appearNote.id, () => {
+	cancelLongCollapseAnim();
+});
+
 const isPakkiUi = isPakkiUiMode(ui);
 const isPakkiThreadMode = computed(() => (
-	isPakkiUi && Boolean(appearNote.replyId) && !renoteCollapsed.value && !inReplyToCollapsed.value && !isRenote && !props.pinned
+	!props.embeddedInThread && isPakkiUi && Boolean(appearNote.replyId) && !renoteCollapsed.value && !inReplyToCollapsed.value && !isRenote && !props.pinned
 ));
 const parentNote = computed(() => appearNote.reply ?? null);
 const hasAncestorAboveParent = computed(() => (
 	isPakkiThreadMode.value && Boolean(parentNote.value?.replyId)
 ));
-const loadedConversation = ref<Misskey.entities.Note[] | null>(null);
-const threadExpanded = ref(false);
-const threadLoading = ref(false);
+const standaloneRootLine = ref<{ connected: boolean; scale: number }>({
+	connected: false,
+	scale: 0,
+});
 
 watch(() => appearNote.id, () => {
-	loadedConversation.value = null;
-	threadExpanded.value = false;
-	threadLoading.value = false;
+	standaloneRootLine.value = { connected: false, scale: 0 };
 });
 
 const rootNote = computed<Misskey.entities.Note | null>(() => {
@@ -484,10 +491,6 @@ const rootNote = computed<Misskey.entities.Note | null>(() => {
 	if (backendRoot && backendRoot.id !== parentNote.value?.id && backendRoot.id !== appearNote.id) {
 		return backendRoot;
 	}
-	const oldest = loadedConversation.value?.[0] ?? null;
-	if (oldest && oldest.id !== parentNote.value?.id && oldest.id !== appearNote.id) {
-		return oldest;
-	}
 	return null;
 });
 
@@ -495,42 +498,13 @@ const hasCollapsedMiddle = computed(() => (
 	hasAncestorAboveParent.value && (!rootNote.value || parentNote.value?.replyId !== rootNote.value.id)
 ));
 
-const middleNotes = computed<Misskey.entities.Note[]>(() => {
-	if (!loadedConversation.value || !parentNote.value) return [];
-	const rootId = rootNote.value?.id;
-	const parentId = parentNote.value.id;
-	return loadedConversation.value.filter((item) => item.id !== rootId && item.id !== parentId && item.id !== appearNote.id);
+const embeddedThreadLineStyle = computed(() => {
+	const s = Math.max(0, Math.min(1, props.threadLineScale ?? 1));
+	return s < 0.999 ? { transform: `scaleY(${s.toFixed(4)})` } : undefined;
 });
 
-async function toggleThreadExpand(): Promise<void> {
-	if (threadExpanded.value) {
-		threadExpanded.value = false;
-		return;
-	}
-	const targetNoteId = appearNote.id;
-	if (loadedConversation.value == null && !props.mock) {
-		threadLoading.value = true;
-		try {
-			const result = await fetchThreadConversation(targetNoteId);
-			if (appearNote.id !== targetNoteId) return;
-			loadedConversation.value = result;
-		} catch {
-			return;
-		} finally {
-			threadLoading.value = false;
-		}
-		await nextTick();
-		if (appearNote.id !== targetNoteId) return;
-		if (prefer.s.animation && !prefersReducedMotion) {
-			requestAnimationFrame(() => {
-				if (appearNote.id === targetNoteId) {
-					threadExpanded.value = true;
-				}
-			});
-			return;
-		}
-	}
-	threadExpanded.value = true;
+function onStandaloneFoldLine(payload: { connected: boolean; scale: number }): void {
+	standaloneRootLine.value = payload;
 }
 
 const showSoftWordMutedWord = computed(() => prefer.s.showSoftWordMutedWord);
@@ -959,6 +933,7 @@ const keymap = {
 	z-index: 2;
 	width: 100%;
 	height: 64px;
+	pointer-events: none;
 	background: linear-gradient(0deg, var(--MI_THEME-panel), color(from var(--MI_THEME-panel) srgb r g b / 0));
 
 	&:hover > .collapsedLabel {
@@ -968,6 +943,7 @@ const keymap = {
 
 .collapsedLabel {
 	display: inline-block;
+	pointer-events: auto;
 	background: var(--MI_THEME-panel);
 	padding: 6px 10px;
 	font-size: 0.8em;
@@ -1200,6 +1176,16 @@ const keymap = {
 		}
 	}
 
+	.embeddedRoot {
+		border-radius: 0;
+		background: transparent;
+		overflow: visible;
+
+		&:hover {
+			background: transparent;
+		}
+	}
+
 	.muted {
 		border-radius: var(--pakki-radius-lg);
 		corner-shape: var(--pakki-corner);
@@ -1232,6 +1218,37 @@ const keymap = {
 		padding: 18px 22px;
 	}
 
+	.embeddedArticle {
+		padding: 4px var(--pakki-thread-edge-px, 22px) 14px var(--pakki-thread-px, 22px);
+	}
+
+	.embeddedAvatarCol {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		flex-shrink: 0;
+		width: var(--pakki-thread-avatar-col, 40px);
+		margin-right: var(--pakki-thread-avatar-gap, 14px);
+	}
+
+	.embeddedAvatar {
+		width: var(--pakki-thread-avatar-col, 40px) !important;
+		height: var(--pakki-thread-avatar-col, 40px) !important;
+		margin: 0 !important;
+	}
+
+	.embeddedThreadLine {
+		width: 2px;
+		flex: 1 1 auto;
+		min-height: 14px;
+		margin-top: 6px;
+		margin-bottom: -14px;
+		border-radius: 999px;
+		background: var(--pakki-thread-line);
+		transform-origin: top center;
+		will-change: transform;
+	}
+
 	.root .replyTo {
 		opacity: 1;
 		margin-bottom: 0;
@@ -1242,94 +1259,6 @@ const keymap = {
 
 	.root .replyToNested {
 		padding-top: 2px;
-	}
-
-	.threadFoldRow {
-		position: relative;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		min-height: 24px;
-		padding: 2px 22px;
-	}
-
-	.threadDots {
-		position: absolute;
-		left: 22px;
-		width: var(--pakki-thread-avatar-col, 40px);
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		gap: 3px;
-		pointer-events: none;
-
-		> span {
-			width: 3px;
-			height: 3px;
-			border-radius: 999px;
-			background: var(--pakki-fg-muted);
-			opacity: 0.72;
-		}
-	}
-
-	.threadExpandBtn {
-		appearance: none;
-		-webkit-appearance: none;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		gap: 6px;
-		margin: 0;
-		padding: 3px 12px;
-		border-radius: var(--pakki-radius-sm);
-		corner-shape: var(--pakki-corner);
-		border: 1px solid color-mix(in srgb, var(--pakki-fg-muted) 16%, transparent);
-		background: var(--pakki-surface-control);
-		color: var(--MI_THEME-accent);
-		font: inherit;
-		font-size: 0.82em;
-		font-weight: 600;
-		line-height: 1.3;
-		cursor: pointer;
-		transition: background-color 140ms var(--pakki-ease-out);
-
-		&:hover {
-			background: var(--pakki-surface-hover);
-		}
-	}
-
-	.threadLoadingWrap {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-height: 24px;
-		padding: 0;
-		border: none;
-		background: transparent;
-	}
-
-	.threadMiddleWrap {
-		display: grid;
-		grid-template-rows: 0fr;
-		opacity: 0;
-		pointer-events: none;
-		transition: grid-template-rows 240ms var(--pakki-ease-out), opacity 180ms var(--pakki-ease-out);
-	}
-
-	.threadMiddleExpanded {
-		grid-template-rows: 1fr;
-		opacity: 1;
-		pointer-events: auto;
-	}
-
-	.threadMiddleInstant {
-		transition: none;
-	}
-
-	.threadMiddleInner {
-		overflow: hidden;
-		min-height: 0;
 	}
 
 	.articleInThread {
@@ -1349,11 +1278,29 @@ const keymap = {
 	}
 
 	.quoteNote {
+		--pakki-fade-bg: var(--pakki-surface-nested);
 		padding: 14px 16px;
 		border: none;
 		border-radius: var(--pakki-radius-md);
 		corner-shape: var(--pakki-corner);
 		background: var(--pakki-surface-nested);
+	}
+
+	.collapsed {
+		background: linear-gradient(0deg, var(--pakki-surface), color(from var(--pakki-surface) srgb r g b / 0));
+
+		&:hover > .collapsedLabel {
+			background: var(--pakki-surface-control-hover);
+		}
+	}
+
+	.collapsedLabel,
+	.showLessLabel {
+		background: var(--pakki-surface-control);
+		color: var(--MI_THEME-fgHighlighted, var(--MI_THEME-fg));
+		box-shadow: var(--pakki-shadow-floating);
+		border-radius: var(--pakki-radius-pill, 999px);
+		corner-shape: var(--pakki-corner, round);
 	}
 
 	.footer {
@@ -1458,17 +1405,12 @@ const keymap = {
 			padding-top: 2px;
 		}
 
-		.threadFoldRow {
-			padding: 2px 16px;
-		}
-
-		.threadDots {
-			left: 16px;
-			width: var(--pakki-thread-avatar-col, 36px);
-		}
-
 		.article {
 			padding: 14px 16px;
+		}
+
+		.embeddedArticle {
+			padding: 4px var(--pakki-thread-edge-px, 16px) 14px var(--pakki-thread-px, 16px);
 		}
 
 		.articleInThread {

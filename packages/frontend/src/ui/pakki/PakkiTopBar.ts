@@ -25,13 +25,16 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	onSetOverlay,
 	onScrollToTop,
 }) => {
+	const tabListWrapRef = useRef<HTMLDivElement | null>(null);
 	const tabListRef = useRef<HTMLDivElement | null>(null);
 	const tabElsRef = useRef<Record<string, HTMLButtonElement | null>>({});
 	const filterButtonRef = useRef<HTMLButtonElement | null>(null);
 	const [indicatorBox, setIndicatorBox] = useState<{ x: number; w: number }>({ x: 0, w: 0 });
 	const filterOpen = overlay.kind === 'timelineFilter';
 	const customizeOpen = overlay.kind === 'timelineCustomize';
+	const drawerOpen = overlay.kind === 'drawer';
 	const isMobile = snapshot.viewport === 'mobile';
+	const tabsSignature = snapshot.timelineTabs.map((tab) => `${tab.key}:${tab.label}`).join('|');
 
 	const measureIndicator = useCallback(() => {
 		const activeEl = tabElsRef.current[snapshot.timelineSrc];
@@ -39,14 +42,23 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 			setIndicatorBox({ x: 0, w: 0 });
 			return;
 		}
-		if (typeof activeEl.scrollIntoView === 'function') {
-			activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+		const wrapEl = tabListWrapRef.current;
+		if (wrapEl && !drawerOpen) {
+			const left = activeEl.offsetLeft;
+			const right = left + activeEl.offsetWidth;
+			const viewLeft = wrapEl.scrollLeft;
+			const viewRight = viewLeft + wrapEl.clientWidth;
+			if (left < viewLeft) {
+				wrapEl.scrollLeft = left;
+			} else if (right > viewRight) {
+				wrapEl.scrollLeft = right - wrapEl.clientWidth;
+			}
 		}
 		setIndicatorBox({
 			x: activeEl.offsetLeft,
 			w: activeEl.offsetWidth,
 		});
-	}, [snapshot.timelineSrc]);
+	}, [drawerOpen, snapshot.timelineSrc]);
 
 	useLayoutEffect(() => {
 		measureIndicator();
@@ -55,7 +67,7 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		const observer = new ResizeObserver(() => measureIndicator());
 		observer.observe(listEl);
 		return () => observer.disconnect();
-	}, [measureIndicator, snapshot.isTimelineRoute, snapshot.timelineTabs, isMobile]);
+	}, [measureIndicator, snapshot.isTimelineRoute, tabsSignature, isMobile]);
 
 	if (!snapshot.isTimelineRoute) {
 		return null;
@@ -169,7 +181,7 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	),
 	);
 
-	const tabListEl = h('div', { className: styles.tabListWrap },
+	const tabListEl = h('div', { ref: tabListWrapRef, className: styles.tabListWrap },
 		h('div', {
 			ref: tabListRef,
 			className: styles.tabList,
@@ -231,7 +243,6 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	);
 
 	if (isMobile) {
-		const drawerOpen = overlay.kind === 'drawer';
 		return h('header', { className: styles.topBar, 'data-pakki-mobile-topbar': 'true' },
 			h('div', { className: styles.mobileTopRow },
 				h('button', {

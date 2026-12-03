@@ -109,9 +109,6 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 		const isMobileItem = source === 'mobileDrawer';
 		const canDrag = isMobileItem ? canEditMobileNav : canEditNav;
 		const isDraggedSource = navDrag.active?.source === source && navDrag.active.item.id === item.id;
-		const isDropTarget = isMobileItem && navDrag.dropTarget?.kind === 'mobileDrawer' && navDrag.dropTarget.id === item.id;
-		const isBefore = isDropTarget && navDrag.dropTarget?.kind === 'mobileDrawer' && navDrag.dropTarget.position === 'before';
-		const isAfter = isDropTarget && navDrag.dropTarget?.kind === 'mobileDrawer' && navDrag.dropTarget.position === 'after';
 
 		return h('button', {
 			key: item.id,
@@ -121,8 +118,6 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 				mobileStyles.popoverItem,
 				canDrag && mobileStyles.popoverItemDraggable,
 				isDraggedSource && mobileStyles.popoverItemDragging,
-				isBefore && shellStyles.navDropBefore,
-				isAfter && shellStyles.navDropAfter,
 			),
 			onPointerDown: canDrag
 				? (ev: ReactPointerEvent<HTMLButtonElement>) => navDrag.startPress(source, item, ev)
@@ -305,7 +300,18 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 		? snapshot.navMobileDrawer.length > 0 && h('div', {
 			className: mobileStyles.popoverSection,
 			'data-pakki-mobile-drawer-list': 'true',
-		}, snapshot.navMobileDrawer.map((item) => renderDrawerNavButton(item, 'mobileDrawer')))
+		},
+		snapshot.navMobileDrawer.map((item) => renderDrawerNavButton(item, 'mobileDrawer')),
+		navDrag.dropTarget?.kind === 'mobileDrawer' && h('div', {
+			key: 'mobile-drawer-drop-line',
+			className: shellStyles.navDropLine,
+			'data-pakki-drop-line': 'true',
+			'aria-hidden': true,
+			style: {
+				transform: `translate3d(0, ${Math.round(navDrag.dropTarget.indicatorY)}px, 0)`,
+			},
+		}),
+		)
 		: groupSecondaryNavItems(snapshot.navSecondary).map((groupItems, groupIdx) => h('div', {
 			key: `drawer-sec-${groupIdx}`,
 			className: mobileStyles.popoverSection,

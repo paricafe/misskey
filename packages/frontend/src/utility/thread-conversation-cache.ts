@@ -52,6 +52,19 @@ export async function fetchThreadConversation(noteId: string): Promise<Misskey.e
 	return req;
 }
 
+export function getCachedThreadConversation(noteId: string): Misskey.entities.Note[] | null {
+	return conversationCache.get(noteId) ?? null;
+}
+
+export function invalidateThreadConversationNote(noteId: string): void {
+	conversationCache.delete(noteId);
+	for (const [key, notes] of conversationCache.entries()) {
+		if (notes.some((item) => item.id === noteId)) {
+			conversationCache.delete(key);
+		}
+	}
+}
+
 export function clearThreadConversationCache(): void {
 	conversationCache.clear();
 	inflightRequests.clear();

@@ -24,7 +24,7 @@ export type PakkiDrawerReleaseInput = {
 };
 
 export function resolvePakkiDrawerWidth(viewportWidth: number): number {
-	if (viewportWidth <= 720) {
+	if (viewportWidth < 720) {
 		return Math.min(296, Math.round(viewportWidth * 0.8));
 	}
 	return 300;

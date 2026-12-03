@@ -85,9 +85,6 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 		snapshot.navPrimary.map((item) => {
 			const active = item.to ? isRouteActive(snapshot.fullPath, item.to, item.exact) : false;
 			const isDraggedSource = navDrag.active?.source === 'primary' && navDrag.active.item.id === item.id;
-			const isDropTarget = navDrag.dropTarget?.kind === 'primary' && navDrag.dropTarget.id === item.id;
-			const isBefore = isDropTarget && navDrag.dropTarget?.kind === 'primary' && navDrag.dropTarget.position === 'before';
-			const isAfter = isDropTarget && navDrag.dropTarget?.kind === 'primary' && navDrag.dropTarget.position === 'after';
 
 			return h('button', {
 				key: item.id,
@@ -99,8 +96,6 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 					active && styles.navItemActive,
 					canReorder && styles.navItemDraggable,
 					isDraggedSource && styles.navItemDragging,
-					isBefore && styles.navDropBefore,
-					isAfter && styles.navDropAfter,
 				),
 				'aria-label': item.label,
 				'aria-current': active ? 'page' : undefined,
@@ -126,6 +121,15 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 			),
 			!compact && h('span', { className: styles.navLabel }, item.label),
 			);
+		}),
+		navDrag.dropTarget?.kind === 'primary' && h('div', {
+			key: 'primary-drop-line',
+			className: styles.navDropLine,
+			'data-pakki-drop-line': 'true',
+			'aria-hidden': true,
+			style: {
+				transform: `translate3d(0, ${Math.round(navDrag.dropTarget.indicatorY)}px, 0)`,
+			},
 		}),
 		),
 

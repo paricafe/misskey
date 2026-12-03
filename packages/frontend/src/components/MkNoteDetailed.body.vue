@@ -1016,6 +1016,7 @@ const keymap = {
 	}
 
 	.quoteNote {
+		--pakki-fade-bg: var(--pakki-surface-nested);
 		padding: 14px 16px;
 		border: none;
 		border-radius: var(--pakki-radius-md);

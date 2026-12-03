@@ -9,11 +9,17 @@ import type { PakkiBridgeActions, PakkiNavItem } from './types.js';
 
 export const PAKKI_NAV_LONG_PRESS_MS = 280;
 export const PAKKI_NAV_CANCEL_MOVE_PX = 8;
+export const PAKKI_NAV_SLOT_HYSTERESIS_PX = 4;
+
+export type DragSlotRectEntry = {
+	id: string;
+	rect: Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right' | 'width' | 'height'>;
+};
 
 export type PakkiNavDropTarget =
-	| { kind: 'primary'; id: string | null; position: 'before' | 'after' }
+	| { kind: 'primary'; id: string; position: 'before' | 'after'; slotIndex: number; indicatorY: number }
 	| { kind: 'drawer' }
-	| { kind: 'mobileDrawer'; id: string; position: 'before' | 'after' }
+	| { kind: 'mobileDrawer'; id: string; position: 'before' | 'after'; slotIndex: number; indicatorY: number }
 	| null;
 
 export type PakkiNavActiveDrag = {
@@ -37,6 +43,8 @@ export type PakkiNavDragController = {
 type UsePakkiNavDragOptions = {
 	enabled: boolean;
 	drawerOpen: boolean;
+	routeKey?: string;
+	viewport?: string;
 	navPrimary: readonly PakkiNavItem[];
 	actions: PakkiBridgeActions;
 };
@@ -52,16 +60,12 @@ type PendingPress = {
 	width: number;
 };
 
-type CachedRectEntry = {
-	id: string;
-	rect: DOMRect;
-};
-
 type CachedDragRects = {
 	drawerRect: DOMRect | null;
 	navListRect: DOMRect | null;
-	primaryItems: CachedRectEntry[];
-	mobileDrawerItems: CachedRectEntry[];
+	mobileDrawerListRect: DOMRect | null;
+	primaryItems: DragSlotRectEntry[];
+	mobileDrawerItems: DragSlotRectEntry[];
 };
 
 function pointInRect(x: number, y: number, rect: DOMRect): boolean {
@@ -71,6 +75,7 @@ function pointInRect(x: number, y: number, rect: DOMRect): boolean {
 function captureDragRects(): CachedDragRects {
 	const drawerEl = window.document.querySelector<HTMLElement>('[data-pakki-drawer="true"][data-pakki-drawer-open="true"]');
 	const navListEl = window.document.querySelector<HTMLElement>('[data-pakki-nav-list="true"]');
+	const mobileDrawerListEl = drawerEl?.querySelector<HTMLElement>('[data-pakki-mobile-drawer-list="true"]') ?? null;
 	const primaryItems = Array.from(window.document.querySelectorAll<HTMLElement>('[data-pakki-nav-id]'))
 		.map((el) => ({ id: el.getAttribute('data-pakki-nav-id') ?? '', rect: el.getBoundingClientRect() }))
 		.filter((entry) => entry.id.length > 0);
@@ -82,6 +87,7 @@ function captureDragRects(): CachedDragRects {
 	return {
 		drawerRect: drawerEl ? drawerEl.getBoundingClientRect() : null,
 		navListRect: navListEl ? navListEl.getBoundingClientRect() : null,
+		mobileDrawerListRect: mobileDrawerListEl ? mobileDrawerListEl.getBoundingClientRect() : null,
 		primaryItems,
 		mobileDrawerItems,
 	};
@@ -91,33 +97,74 @@ function isSameDropTarget(a: PakkiNavDropTarget, b: PakkiNavDropTarget): boolean
 	if (a === b) return true;
 	if (!a || !b || a.kind !== b.kind) return false;
 	if (a.kind === 'drawer') return true;
-	if (a.kind === 'primary' && b.kind === 'primary') {
-		return a.id === b.id && a.position === b.position;
-	}
-	if (a.kind === 'mobileDrawer' && b.kind === 'mobileDrawer') {
-		return a.id === b.id && a.position === b.position;
+	if ((a.kind === 'primary' && b.kind === 'primary') || (a.kind === 'mobileDrawer' && b.kind === 'mobileDrawer')) {
+		return a.id === b.id && a.position === b.position && a.slotIndex === b.slotIndex && Math.abs(a.indicatorY - b.indicatorY) < 0.5;
 	}
 	return false;
 }
 
-function resolveMobileDrawerDropTarget(clientX: number, clientY: number, rects: CachedDragRects): PakkiNavDropTarget {
-	if (!rects.drawerRect || !pointInRect(clientX, clientY, rects.drawerRect) || rects.mobileDrawerItems.length === 0) {
-		return null;
-	}
+export function resolveGapFreeSlotTarget<Kind extends 'primary' | 'mobileDrawer'>(opts: {
+	kind: Kind;
+	clientY: number;
+	items: readonly DragSlotRectEntry[];
+	listTop: number;
+	dragSource: 'primary' | 'secondary' | 'mobileDrawer';
+	dragItemId: string;
+	prevSlotIndex: number | null;
+}): { kind: Kind; id: string; position: 'before' | 'after'; slotIndex: number; indicatorY: number } | null {
+	const { kind, clientY, items, listTop, dragSource, dragItemId, prevSlotIndex } = opts;
+	const n = items.length;
+	if (n === 0) return null;
 
-	for (const entry of rects.mobileDrawerItems) {
-		if (clientY >= entry.rect.top && clientY <= entry.rect.bottom) {
-			const position: 'before' | 'after' = clientY < entry.rect.top + entry.rect.height / 2 ? 'before' : 'after';
-			return { kind: 'mobileDrawer', id: entry.id, position };
+	const midpoints = items.map((entry) => entry.rect.top + entry.rect.height / 2);
+	let slot = n;
+	for (let i = 0; i < n; i++) {
+		if (clientY < midpoints[i]) {
+			slot = i;
+			break;
 		}
 	}
 
-	const first = rects.mobileDrawerItems[0];
-	if (clientY < first.rect.top) {
-		return { kind: 'mobileDrawer', id: first.id, position: 'before' };
+	if (prevSlotIndex != null && prevSlotIndex >= 0 && prevSlotIndex <= n) {
+		slot = prevSlotIndex;
+		while (slot > 0 && clientY < midpoints[slot - 1] - PAKKI_NAV_SLOT_HYSTERESIS_PX) {
+			slot--;
+		}
+		while (slot < n && clientY > midpoints[slot] + PAKKI_NAV_SLOT_HYSTERESIS_PX) {
+			slot++;
+		}
 	}
-	const last = rects.mobileDrawerItems[rects.mobileDrawerItems.length - 1];
-	return { kind: 'mobileDrawer', id: last.id, position: 'after' };
+
+	if (dragSource === kind) {
+		const dragIdx = items.findIndex((entry) => entry.id === dragItemId);
+		if (dragIdx >= 0 && (slot === dragIdx || slot === dragIdx + 1)) {
+			return null;
+		}
+	}
+
+	const indicatorY = slot === 0
+		? items[0].rect.top - listTop - 1
+		: slot < n
+			? (items[slot - 1].rect.bottom + items[slot].rect.top) / 2 - listTop - 1
+			: items[n - 1].rect.bottom - listTop + 1;
+
+	if (slot < n) {
+		return {
+			kind,
+			id: items[slot].id,
+			position: 'before',
+			slotIndex: slot,
+			indicatorY,
+		};
+	}
+
+	return {
+		kind,
+		id: items[n - 1].id,
+		position: 'after',
+		slotIndex: n,
+		indicatorY,
+	};
 }
 
 function resolveDropTarget(
@@ -126,20 +173,43 @@ function resolveDropTarget(
 	drag: Pick<PakkiNavActiveDrag, 'source' | 'item'>,
 	drawerOpen: boolean,
 	rects: CachedDragRects,
+	prevTarget: PakkiNavDropTarget,
 ): PakkiNavDropTarget {
 	if (drag.source === 'mobileDrawer') {
-		return drawerOpen ? resolveMobileDrawerDropTarget(clientX, clientY, rects) : null;
-	}
-
-	for (const entry of rects.primaryItems) {
-		if (pointInRect(clientX, clientY, entry.rect)) {
-			const position: 'before' | 'after' = clientY < entry.rect.top + entry.rect.height / 2 ? 'before' : 'after';
-			return { kind: 'primary', id: entry.id, position };
+		if (!drawerOpen || !rects.drawerRect || !pointInRect(clientX, clientY, rects.drawerRect)) {
+			return null;
 		}
+		const listTop = rects.mobileDrawerListRect?.top ?? rects.mobileDrawerItems[0]?.rect.top ?? 0;
+		const prevSlot = prevTarget?.kind === 'mobileDrawer' ? prevTarget.slotIndex : null;
+		return resolveGapFreeSlotTarget({
+			kind: 'mobileDrawer',
+			clientY,
+			items: rects.mobileDrawerItems,
+			listTop,
+			dragSource: drag.source,
+			dragItemId: drag.item.id,
+			prevSlotIndex: prevSlot,
+		});
 	}
 
-	if (rects.navListRect && pointInRect(clientX, clientY, rects.navListRect)) {
-		return { kind: 'primary', id: null, position: 'after' };
+	const primaryRect = rects.navListRect;
+	if (
+		primaryRect
+		&& clientX >= primaryRect.left
+		&& clientX <= primaryRect.right
+		&& clientY >= primaryRect.top - 12
+		&& clientY <= primaryRect.bottom + 16
+	) {
+		const prevSlot = prevTarget?.kind === 'primary' ? prevTarget.slotIndex : null;
+		return resolveGapFreeSlotTarget({
+			kind: 'primary',
+			clientY,
+			items: rects.primaryItems,
+			listTop: primaryRect.top,
+			dragSource: drag.source,
+			dragItemId: drag.item.id,
+			prevSlotIndex: prevSlot,
+		});
 	}
 
 	if (drawerOpen && drag.source === 'primary' && drag.item.id !== 'timeline') {
@@ -154,6 +224,8 @@ function resolveDropTarget(
 export function usePakkiNavDrag({
 	enabled,
 	drawerOpen,
+	routeKey,
+	viewport,
 	navPrimary,
 	actions,
 }: UsePakkiNavDragOptions): PakkiNavDragController {
@@ -342,11 +414,35 @@ export function usePakkiNavDrag({
 				activeRef.current,
 				latestRef.current.drawerOpen,
 				rects,
+				dropTargetRef.current,
 			);
 			if (!isSameDropTarget(dropTargetRef.current, nextTarget)) {
 				dropTargetRef.current = nextTarget;
 				setDropTarget(nextTarget);
 			}
+		};
+
+		const onContainerScroll = () => {
+			const cur = activeRef.current;
+			if (!cur) return;
+			const nextRects = captureDragRects();
+			cachedRectsRef.current = nextRects;
+			const nextTarget = resolveDropTarget(
+				cur.pointerX,
+				cur.pointerY,
+				cur,
+				latestRef.current.drawerOpen,
+				nextRects,
+				dropTargetRef.current,
+			);
+			if (!isSameDropTarget(dropTargetRef.current, nextTarget)) {
+				dropTargetRef.current = nextTarget;
+				setDropTarget(nextTarget);
+			}
+		};
+
+		const onWindowBlur = () => {
+			resetDrag(false);
 		};
 
 		const onPointerUp = (upEv: PointerEvent) => {
@@ -359,16 +455,25 @@ export function usePakkiNavDrag({
 			resetDrag(false);
 		};
 
+		const drawerScrollEl = window.document.querySelector<HTMLElement>('[data-pakki-drawer="true"]');
+		const navScrollEl = window.document.querySelector<HTMLElement>('[data-pakki-nav-list="true"]')?.parentElement ?? null;
+
 		window.addEventListener('pointermove', onPointerMove);
 		window.addEventListener('pointerup', onPointerUp);
 		window.addEventListener('pointercancel', onPointerCancel);
 		window.addEventListener('contextmenu', preventContextMenu, true);
+		window.addEventListener('blur', onWindowBlur);
+		drawerScrollEl?.addEventListener('scroll', onContainerScroll, { passive: true });
+		navScrollEl?.addEventListener('scroll', onContainerScroll, { passive: true });
 
 		cleanupWindowListenersRef.current = () => {
 			window.removeEventListener('pointermove', onPointerMove);
 			window.removeEventListener('pointerup', onPointerUp);
 			window.removeEventListener('pointercancel', onPointerCancel);
 			window.removeEventListener('contextmenu', preventContextMenu, true);
+			window.removeEventListener('blur', onWindowBlur);
+			drawerScrollEl?.removeEventListener('scroll', onContainerScroll);
+			navScrollEl?.removeEventListener('scroll', onContainerScroll);
 		};
 
 		pressTimerRef.current = window.setTimeout(() => {
@@ -419,6 +524,7 @@ export function usePakkiNavDrag({
 				initialActive,
 				latestRef.current.drawerOpen,
 				rects,
+				null,
 			);
 			dropTargetRef.current = initialTarget;
 			setDropTarget(initialTarget);
@@ -434,6 +540,10 @@ export function usePakkiNavDrag({
 			resetDrag(false);
 		}
 	}, [enabled, resetDrag]);
+
+	useEffect(() => {
+		resetDrag(false);
+	}, [resetDrag, routeKey, viewport]);
 
 	useEffect(() => {
 		return () => {

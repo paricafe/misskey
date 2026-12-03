@@ -7,7 +7,7 @@
 	position: relative;
 	width: 100%;
 	height: 100dvh;
-	overflow: hidden;
+	overflow: clip;
 	background: var(--pakki-drawer-bg);
 	--pakki-drawer-w: 300px;
 }
@@ -199,6 +199,7 @@
 }
 
 .navList {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
@@ -229,7 +230,7 @@
 		color: var(--MI_THEME-fg);
 	}
 
-	&:active {
+	&:active:not(.navItemDragging) {
 		transform: scale(0.98);
 	}
 
@@ -386,7 +387,7 @@
 	cursor: pointer;
 	transition: background-color 140ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-press);
 
-	&:active {
+	&:active:not(.navItemDragging) {
 		transform: scale(0.98);
 	}
 }
@@ -427,7 +428,7 @@
 		background: var(--pakki-surface-hover);
 	}
 
-	&:active {
+	&:active:not(.navItemDragging) {
 		transform: scale(0.98);
 	}
 
@@ -539,12 +540,19 @@
 	pointer-events: none;
 }
 
-.navDropBefore {
-	box-shadow: inset 0 2px 0 0 var(--MI_THEME-accent);
-}
-
-.navDropAfter {
-	box-shadow: inset 0 -2px 0 0 var(--MI_THEME-accent);
+.navDropLine {
+	position: absolute;
+	top: 0;
+	left: 8px;
+	right: 8px;
+	height: 2px;
+	border-radius: 999px;
+	background: var(--MI_THEME-accent);
+	box-shadow: none;
+	pointer-events: none;
+	z-index: 30;
+	will-change: transform, opacity;
+	transition: transform 140ms var(--pakki-ease-out), opacity 110ms var(--pakki-ease-out);
 }
 
 .brandButton, .brandIcon, .navItem, .navBadge, .postCta, .visitorBtnPrimary,

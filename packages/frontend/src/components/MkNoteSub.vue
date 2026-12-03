@@ -11,8 +11,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<div :class="$style.main">
 		<div v-if="note.channel" :class="$style.colorBar" :style="{ background: note.channel.color }"></div>
 		<div :class="$style.avatarCol">
-			<MkAvatar :class="$style.avatar" :user="note.user" link preview/>
-			<div v-if="showThreadLine" data-pakki-thread-line="true" :class="$style.threadLine"></div>
+			<MkAvatar
+				:class="[$style.avatar, { [$style.avatarMasked]: hideAvatar }]"
+				:data-pakki-thread-avatar="isPakkiUi ? 'true' : undefined"
+				:user="note.user"
+				link
+				preview
+			/>
+			<div v-if="showThreadLine" data-pakki-thread-line="true" :class="$style.threadLine" :style="threadLineStyle"></div>
 		</div>
 		<div :class="[$style.body, { [$style.bodyWithThread]: showThreadLine }]">
 			<MkNoteHeader :class="$style.header" :note="note" :mini="true"/>
@@ -68,11 +74,15 @@ const props = withDefaults(defineProps<{
 
 	depth?: number;
 	threadContinue?: boolean;
+	threadLineScale?: number;
 	hideReplyIcon?: boolean;
+	hideAvatar?: boolean;
 }>(), {
 	depth: 1,
 	threadContinue: false,
+	threadLineScale: 1,
 	hideReplyIcon: false,
+	hideAvatar: false,
 });
 
 const isPakkiUi = isPakkiUiMode(ui);
@@ -81,6 +91,10 @@ const muted = ref(props.note && $i ? checkWordMute(props.note, $i, $i.mutedWords
 const showContent = ref(false);
 const replies = ref<Misskey.entities.Note[]>([]);
 const showThreadLine = computed(() => isPakkiUi && (props.threadContinue || (props.detail && (replies.value.length > 0 || props.depth >= 5))));
+const threadLineStyle = computed(() => {
+	const s = Math.max(0, Math.min(1, props.threadLineScale ?? 1));
+	return s < 0.999 ? { transform: `scaleY(${s.toFixed(4)})` } : undefined;
+});
 
 if (props.detail && props.note) {
 	misskeyApi('notes/children', {
@@ -241,6 +255,12 @@ if (props.detail && props.note) {
 		margin-bottom: 0;
 		border-radius: 999px;
 		background: var(--pakki-thread-line);
+		transform-origin: top center;
+		will-change: transform;
+	}
+
+	.avatarMasked {
+		opacity: 0;
 	}
 
 	.bodyWithThread {

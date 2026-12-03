@@ -104,8 +104,11 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	const activeIndex = tabs.findIndex((tab) => isRouteActive(snapshot.fullPath, tab.route, tab.exact));
 	const highlightedIndex = dragHighlightIndex != null ? dragHighlightIndex : activeIndex;
 
-	useEffect(() => {
-		if (!inert) return;
+	const cancelDockDrag = useCallback(() => {
+		const drag = dragRef.current;
+		if (drag) {
+			syncPointerCapture(dockRef.current, drag.pointerId, false);
+		}
 		if (indicatorRafRef.current != null) {
 			window.cancelAnimationFrame(indicatorRafRef.current);
 			indicatorRafRef.current = null;
@@ -113,14 +116,25 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		dragRef.current = null;
 		setIsDockDragging(false);
 		setDragHighlightIndex(null);
-	}, [inert]);
-
-	useEffect(() => () => {
-		if (indicatorRafRef.current != null) {
-			window.cancelAnimationFrame(indicatorRafRef.current);
-			indicatorRafRef.current = null;
-		}
 	}, []);
+
+	useEffect(() => {
+		if (!inert) return;
+		cancelDockDrag();
+	}, [cancelDockDrag, inert]);
+
+	useEffect(() => {
+		cancelDockDrag();
+	}, [cancelDockDrag, snapshot.fullPath, snapshot.viewport]);
+
+	useEffect(() => {
+		const onBlur = () => cancelDockDrag();
+		window.addEventListener('blur', onBlur);
+		return () => {
+			window.removeEventListener('blur', onBlur);
+			cancelDockDrag();
+		};
+	}, [cancelDockDrag]);
 
 	const activateTab = useCallback((tab: MobileDockTab) => {
 		if (tab.scrollToTopOnActive && isRouteActive(snapshot.fullPath, tab.route, tab.exact)) {

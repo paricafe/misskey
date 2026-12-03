@@ -161,6 +161,8 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 	const navDrag = usePakkiNavDrag({
 		enabled: Boolean(snapshot.user) && (!isMobile || drawerOpen),
 		drawerOpen,
+		routeKey: snapshot.fullPath,
+		viewport: snapshot.viewport,
 		navPrimary: snapshot.navPrimary,
 		actions: bridge.actions,
 	});
@@ -196,13 +198,20 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 			});
 			finishStageDrag(shouldOpen ? { kind: 'drawer' } : { kind: 'none' });
 		};
+		const handleWindowBlur = () => {
+			if (drawerDragXRef.current != null) {
+				finishStageDrag({ kind: drawerOpenRef.current ? 'drawer' : 'none' });
+			}
+		};
 		window.addEventListener('pakki:toggle-drawer', handleToggleDrawer);
 		window.addEventListener('pakki:open-drawer', handleOpenDrawer);
 		window.addEventListener('pakki:drawer-drag', handleDrawerDrag);
+		window.addEventListener('blur', handleWindowBlur);
 		return () => {
 			window.removeEventListener('pakki:toggle-drawer', handleToggleDrawer);
 			window.removeEventListener('pakki:open-drawer', handleOpenDrawer);
 			window.removeEventListener('pakki:drawer-drag', handleDrawerDrag);
+			window.removeEventListener('blur', handleWindowBlur);
 		};
 	}, [applyStageDragOffset, finishStageDrag, isMobile]);
 
@@ -344,6 +353,12 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 			resetShieldDrag();
 		};
 	}, [applyStageDragOffset, drawerOpen, finishStageDrag]);
+
+	useEffect(() => {
+		if (!isMobile) {
+			finishStageDrag();
+		}
+	}, [finishStageDrag, isMobile, snapshot.viewport]);
 
 	useEffect(() => {
 		if (prevPathRef.current === snapshot.fullPath) return;

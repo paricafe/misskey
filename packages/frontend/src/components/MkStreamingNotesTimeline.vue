@@ -19,22 +19,24 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<div :class="$style.newBg2"></div>
 			<button class="_button" :class="$style.newButton" @click="releaseQueue()"><i class="ti ti-circle-arrow-up"></i> {{ i18n.ts.newNote }}</button>
 		</div>
-		<MkVirtualList v-slot="{ item: note, index: i }" :items="virtualItems" :animate="prefer.s.animation" :class="$style.notes">
-				<div v-if="i > 0 && isSeparatorNeeded(virtualItems[i - 1].createdAt, note.createdAt)" :data-scroll-anchor="note.id">
+		<MkVirtualList v-slot="{ item: entry, index: i }" :items="virtualItems" :animate="prefer.s.animation" :class="$style.notes">
+				<div v-if="i > 0 && isSeparatorNeeded(virtualItems[i - 1].note.createdAt, entry.note.createdAt)" :data-scroll-anchor="entry.id">
 					<div :class="$style.date">
-						<span><i class="ti ti-chevron-up"></i> {{ getSeparatorInfo(virtualItems[i - 1].createdAt, note.createdAt)?.prevText }}</span>
+						<span><i class="ti ti-chevron-up"></i> {{ getSeparatorInfo(virtualItems[i - 1].note.createdAt, entry.note.createdAt)?.prevText }}</span>
 						<span style="height: 1em; width: 1px; background: var(--MI_THEME-divider);"></span>
-						<span>{{ getSeparatorInfo(virtualItems[i - 1].createdAt, note.createdAt)?.nextText }} <i class="ti ti-chevron-down"></i></span>
+						<span>{{ getSeparatorInfo(virtualItems[i - 1].note.createdAt, entry.note.createdAt)?.nextText }} <i class="ti ti-chevron-down"></i></span>
 					</div>
-					<MkNote :class="$style.note" :note="note" :withHardMute="true"/>
+					<MkPakkiThreadCard v-if="isPakkiUi && entry.threadTree" :tree="entry.threadTree"/>
+					<MkNote v-else :class="$style.note" :note="entry.note" :withHardMute="true"/>
 				</div>
-				<div v-else-if="!isPakkiUi && note._shouldInsertAd_" :data-scroll-anchor="note.id">
-					<MkNote :class="$style.note" :note="note" :withHardMute="true"/>
+				<div v-else-if="!isPakkiUi && entry.note._shouldInsertAd_" :data-scroll-anchor="entry.id">
+					<MkNote :class="$style.note" :note="entry.note" :withHardMute="true"/>
 					<div :class="$style.ad">
 						<MkAd :preferForms="['horizontal', 'horizontal-big']"/>
 					</div>
 				</div>
-				<MkNote v-else :class="$style.note" :note="note" :withHardMute="true" :data-scroll-anchor="note.id"/>
+				<MkPakkiThreadCard v-else-if="isPakkiUi && entry.threadTree" :tree="entry.threadTree" :data-scroll-anchor="entry.id"/>
+				<MkNote v-else :class="$style.note" :note="entry.note" :withHardMute="true" :data-scroll-anchor="entry.id"/>
 		</MkVirtualList>
 		<div
 			v-if="prefer.s.enableInfiniteScroll && paginator.canFetchOlder.value"
@@ -70,6 +72,7 @@ import { instance } from '@/instance.js';
 import { prefer } from '@/preferences.js';
 import { store } from '@/store.js';
 import MkNote from '@/components/MkNote.vue';
+import MkPakkiThreadCard from '@/components/MkPakkiThreadCard.vue';
 import MkVirtualList from '@/components/MkVirtualList.vue';
 import MkButton from '@/components/MkButton.vue';
 import { i18n } from '@/i18n.js';
@@ -80,7 +83,9 @@ import { ui } from '@@/js/config.js';
 import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import { getDirectMessageOtherIds } from '@/utility/direct-message.js';
 import { isSeparatorNeeded, getSeparatorInfo } from '@/utility/timeline-date-separate.js';
-import { deduplicateTimelineReplyParents } from '@/utility/timeline-thread.js';
+import { invalidateThreadConversationNote } from '@/utility/thread-conversation-cache.js';
+import { buildTimelineThreadEntries } from '@/utility/timeline-thread.js';
+import type { PakkiTimelineEntry } from '@/utility/timeline-thread.js';
 import { Paginator } from '@/utility/paginator.js';
 
 const props = withDefaults(defineProps<{
@@ -198,9 +203,14 @@ function isHiddenDirectMessage(note: Misskey.entities.Note): boolean {
 	return getDirectMessageOtherIds(note, $i?.id ?? '').length >= 1;
 }
 
-const virtualItems = computed(() => {
+type TimelineRenderEntry = PakkiTimelineEntry<Misskey.entities.Note & MisskeyEntity>;
+
+const virtualItems = computed<TimelineRenderEntry[]>(() => {
 	const visible = paginator.items.value.filter((note) => !isHiddenDirectMessage(note));
-	return isPakkiUi ? deduplicateTimelineReplyParents(visible) : visible;
+	if (isPakkiUi) {
+		return buildTimelineThreadEntries(visible);
+	}
+	return visible.map((note) => ({ id: note.id, note, threadTree: null }));
 });
 provide(DI.noteViewStateCache, useNoteViewStateCache(paginator.items));
 
@@ -294,6 +304,7 @@ useGlobalEvent('noteUpdated', (note) => {
 });
 
 useGlobalEvent('noteDeleted', (noteId) => {
+	invalidateThreadConversationNote(noteId);
 	paginator.removeItem(noteId);
 });
 

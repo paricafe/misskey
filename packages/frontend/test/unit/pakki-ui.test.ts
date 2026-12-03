@@ -31,7 +31,7 @@ import {
 	removeItemFromPrimaryNav,
 	reorderPrimaryNav,
 } from '@/ui/pakki/nav-model.js';
-import { PAKKI_NAV_LONG_PRESS_MS } from '@/ui/pakki/use-pakki-nav-drag.js';
+import { PAKKI_NAV_LONG_PRESS_MS, PAKKI_NAV_SLOT_HYSTERESIS_PX, resolveGapFreeSlotTarget } from '@/ui/pakki/use-pakki-nav-drag.js';
 import { PakkiApp } from '@/ui/pakki/PakkiApp.js';
 import {
 	PAKKI_DEFAULT_REACTION,
@@ -1290,7 +1290,7 @@ describe('pakki nav customization', () => {
 				dispatchPointerEvent(window, 'pointermove', { clientX: 360, clientY: 150 });
 				dispatchPointerEvent(window, 'pointerup', { clientX: 360, clientY: 150 });
 			});
-			expect(actions.addNavPrimaryItem).toHaveBeenCalledWith('lists', 'explore', 'after');
+			expect(actions.addNavPrimaryItem).toHaveBeenCalledWith('lists', 'settings', 'before');
 
 			await act(async () => {
 				dispatchPointerEvent(exploreBtn, 'pointerdown', { clientX: 360, clientY: 140 });
@@ -1565,8 +1565,78 @@ describe('pakki nav customization', () => {
 				dispatchPointerEvent(window, 'pointerup', { clientX: 80, clientY: 226 });
 			});
 			expect(actions.reorderMobileDrawerNav).toHaveBeenCalledWith('settings', 'announcements', 'before');
+			expect(container.querySelectorAll('[data-pakki-drop-line="true"]').length).toBeLessThanOrEqual(1);
 		} finally {
 			vi.useRealTimers();
+		}
+	});
+
+	test('resolveGapFreeSlotTarget avoids bottom jumps across 2px gaps and honors hysteresis', () => {
+		const slotItems = [
+			{ id: 'a', rect: { top: 100, bottom: 136, left: 10, right: 280, width: 270, height: 36 } },
+			{ id: 'b', rect: { top: 138, bottom: 174, left: 10, right: 280, width: 270, height: 36 } },
+			{ id: 'c', rect: { top: 176, bottom: 212, left: 10, right: 280, width: 270, height: 36 } },
+		];
+		const inGap = resolveGapFreeSlotTarget({
+			kind: 'mobileDrawer',
+			clientY: 137,
+			items: slotItems,
+			listTop: 100,
+			dragSource: 'mobileDrawer',
+			dragItemId: 'c',
+			prevSlotIndex: null,
+		});
+		expect(inGap?.slotIndex).toBe(1);
+		expect(inGap?.id).toBe('b');
+		expect(inGap?.position).toBe('before');
+		expect(inGap?.indicatorY).toBe(36);
+
+		const nearSelf = resolveGapFreeSlotTarget({
+			kind: 'mobileDrawer',
+			clientY: 194,
+			items: slotItems,
+			listTop: 100,
+			dragSource: 'mobileDrawer',
+			dragItemId: 'c',
+			prevSlotIndex: 1,
+		});
+		expect(nearSelf).toBeNull();
+
+		const jitterWithinHysteresis = resolveGapFreeSlotTarget({
+			kind: 'mobileDrawer',
+			clientY: 118 + PAKKI_NAV_SLOT_HYSTERESIS_PX - 1,
+			items: slotItems,
+			listTop: 100,
+			dragSource: 'mobileDrawer',
+			dragItemId: 'c',
+			prevSlotIndex: 0,
+		});
+		expect(jitterWithinHysteresis?.slotIndex).toBe(0);
+	});
+
+	test('PakkiTopBar never invokes ancestor scrollIntoView during drawer open or tab updates', async () => {
+		const scrollIntoViewMock = vi.fn();
+		const proto = HTMLElement.prototype as { scrollIntoView?: typeof HTMLElement.prototype.scrollIntoView };
+		const prevScrollIntoView = proto.scrollIntoView;
+		proto.scrollIntoView = scrollIntoViewMock;
+		try {
+			const { container } = await mountPakkiApp(makeSnapshot({
+				viewport: 'mobile',
+				timelineSrc: 'local',
+			}));
+			expect(scrollIntoViewMock).not.toHaveBeenCalled();
+
+			await act(async () => {
+				window.dispatchEvent(new CustomEvent('pakki:open-drawer'));
+			});
+			expect(container.querySelector('[data-pakki-drawer-open="true"]')).not.toBeNull();
+			expect(scrollIntoViewMock).not.toHaveBeenCalled();
+		} finally {
+			if (prevScrollIntoView) {
+				proto.scrollIntoView = prevScrollIntoView;
+			} else {
+				delete proto.scrollIntoView;
+			}
 		}
 	});
 
