@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { watchEffect } from 'vue';
+import { watch, watchEffect } from 'vue';
 import { instanceName as configInstanceName, ui } from '@@/js/config.js';
 import { classifyViewport, isTimelinePath } from './layout-rules.js';
 import { buildNavItems, buildTimelineTabs } from './nav-model.js';
@@ -15,7 +15,6 @@ import type {
 	PakkiAttachedFile,
 	PakkiBridge,
 	PakkiBridgeActions,
-	PakkiChannelSummary,
 	PakkiNoteVisibility,
 	PakkiSnapshot,
 	PakkiTimelineFilter,
@@ -23,7 +22,7 @@ import type {
 	PakkiUserLite,
 	PakkiViewportMode,
 } from './types.js';
-import { hasWithReplies, isBasicTimeline } from '@/timelines.js';
+import { availableBasicTimelines, hasWithReplies, isBasicTimeline } from '@/timelines.js';
 import { $i, incNotesCount } from '@/i.js';
 import { instance } from '@/instance.js';
 import { i18n } from '@/i18n.js';
@@ -35,12 +34,10 @@ import { misskeyApi, misskeyApiGet } from '@/utility/misskey-api.js';
 import { deepMerge } from '@/utility/merge.js';
 import { globalEvents } from '@/events.js';
 import { getAccountMenu } from '@/accounts.js';
-import { favoritedChannelsCache } from '@/cache.js';
 import { chooseDriveFile, uploadFile } from '@/utility/drive.js';
 import { emojiPicker } from '@/utility/emoji-picker.js';
-import { openInstanceMenu, openToolsMenu } from '@/ui/_common_/common.js';
-import { openAntennasMenu, openChannelsMenu, openListsMenu } from '@/ui/timeline-menus.js';
-import { lookup, lookupByQuery } from '@/utility/lookup.js';
+import { openInstanceMenu } from '@/ui/_common_/common.js';
+import { openAntennasMenu, openListsMenu } from '@/ui/timeline-menus.js';
 import { clearCache } from '@/utility/clear-cache.js';
 import { deviceKind } from '@/utility/device-kind.js';
 import { isPreviewMode as isThemePreviewMode } from '@/theme.js';
@@ -48,6 +45,12 @@ import { getCurrentUiMode, switchUiMode } from '@/ui/ui-modes.js';
 
 function resolveConnectedAnchor(anchorEl: HTMLElement | null): HTMLElement | null {
 	return anchorEl && anchorEl.isConnected ? anchorEl : null;
+}
+
+function resolvePakkiTimelineSrc(rawSrc: PakkiTimelineSrc): PakkiTimelineSrc {
+	if (rawSrc !== 'social') return rawSrc;
+	const fallback = availableBasicTimelines().find((tl) => tl !== 'social');
+	return fallback ?? 'home';
 }
 
 function mapDriveFile(file: Misskey.entities.DriveFile): PakkiAttachedFile {
@@ -74,7 +77,6 @@ function mapUserLite(user: Misskey.entities.UserLite): PakkiUserLite {
 
 export function createPakkiBridge(options: {
 	pageMetadata: Ref<PageMetadata | null>;
-	onOpenWidgetsDrawer: () => void;
 }): PakkiBridge {
 	const listeners = new Set<() => void>();
 	const currentViewport = (): PakkiViewportMode => classifyViewport(window.innerWidth, deviceKind === 'smartphone');
@@ -82,7 +84,7 @@ export function createPakkiBridge(options: {
 
 	const createSnapshot = (): PakkiSnapshot => {
 		const fullPath = mainRouter.getCurrentFullPath();
-		const timelineSrc = store.r.tl.value.src;
+		const timelineSrc = resolvePakkiTimelineSrc(store.r.tl.value.src);
 		const tlFilter = store.r.tl.value.filter;
 		const isTimelineRoute = $i != null && isTimelinePath(fullPath);
 		const nav = buildNavItems();
@@ -139,6 +141,13 @@ export function createPakkiBridge(options: {
 	};
 
 	let snapshot = createSnapshot();
+
+	const stopSocialGuard = watch(() => store.r.tl.value.src, (rawSrc) => {
+		if (rawSrc === 'social') {
+			const fallback = resolvePakkiTimelineSrc(rawSrc);
+			store.set('tl', deepMerge({ src: fallback }, store.s.tl));
+		}
+	}, { immediate: true });
 
 	const emitUpdate = () => {
 		snapshot = createSnapshot();
@@ -229,7 +238,6 @@ export function createPakkiBridge(options: {
 					fileIds: payload.fileIds && payload.fileIds.length > 0 ? payload.fileIds : undefined,
 					poll: payload.poll,
 					visibleUserIds: payload.visibility === 'specified' ? payload.visibleUserIds : undefined,
-					channelId: payload.channelId,
 					reactionAcceptance: payload.reactionAcceptance,
 				});
 				incNotesCount();
@@ -320,25 +328,6 @@ export function createPakkiBridge(options: {
 				return null;
 			}
 		},
-		loadMyChannels: async () => {
-			if (!$i) return [];
-			try {
-				const [favorites, followed] = await Promise.all([
-					favoritedChannelsCache.fetch(),
-					misskeyApi('channels/followed', { limit: 30 }),
-				]);
-				const seen = new Set<string>();
-				const combined: PakkiChannelSummary[] = [];
-				for (const ch of [...favorites, ...followed]) {
-					if (seen.has(ch.id)) continue;
-					seen.add(ch.id);
-					combined.push({ id: ch.id, name: ch.name, color: ch.color });
-				}
-				return combined;
-			} catch {
-				return [];
-			}
-		},
 		switchUi: (target) => {
 			switchUiMode(target);
 		},
@@ -359,9 +348,10 @@ export function createPakkiBridge(options: {
 			window.location.reload();
 		},
 		setTimelineSrc: (src: PakkiTimelineSrc) => {
-			const nextTl = deepMerge({ src }, store.s.tl);
-			if (src.startsWith('list:')) {
-				const listId = src.slice('list:'.length);
+			const safeSrc = resolvePakkiTimelineSrc(src);
+			const nextTl = deepMerge({ src: safeSrc }, store.s.tl);
+			if (safeSrc.startsWith('list:')) {
+				const listId = safeSrc.slice('list:'.length);
 				nextTl.userList = prefer.r.pinnedUserLists.value.find((item) => item.id === listId) ?? null;
 			}
 			store.set('tl', nextTl);
@@ -372,7 +362,7 @@ export function createPakkiBridge(options: {
 			const nextValue = !current;
 			const patch: Partial<PakkiTimelineFilter> = { [key]: nextValue };
 			const src = store.s.tl.src;
-			if (nextValue && (src === 'local' || src === 'social')) {
+			if (nextValue && src === 'local') {
 				if (key === 'withReplies') patch.onlyFiles = false;
 				if (key === 'onlyFiles') patch.withReplies = false;
 			}
@@ -387,9 +377,6 @@ export function createPakkiBridge(options: {
 		openAntennasMenu: async (anchorEl) => {
 			await openAntennasMenu(resolveConnectedAnchor(anchorEl));
 		},
-		openChannelsMenu: async (anchorEl) => {
-			await openChannelsMenu(resolveConnectedAnchor(anchorEl));
-		},
 		openAccountMenu: async (anchorEl) => {
 			const menuItems = await getAccountMenu({ withExtraOperation: true });
 			await os.popupMenu(menuItems, resolveConnectedAnchor(anchorEl));
@@ -397,30 +384,8 @@ export function createPakkiBridge(options: {
 		openInstanceMenu: (anchorEl) => {
 			openInstanceMenu(resolveConnectedAnchor(anchorEl));
 		},
-		openLaunchPad: async (anchorEl) => {
-			const target = resolveConnectedAnchor(anchorEl);
-			if (!target) return;
-			const { dispose } = await os.popupAsyncWithDialog(import('@/components/MkLaunchPad.vue').then((mod) => mod.default), {
-				anchorElement: target,
-			}, {
-				closed: () => dispose(),
-			});
-		},
-		openLookup: async (query?: string) => {
-			if (query && query.trim().length > 0) {
-				await lookupByQuery(query);
-			} else {
-				await lookup();
-			}
-		},
-		openToolsMenu: (anchorEl) => {
-			openToolsMenu(resolveConnectedAnchor(anchorEl));
-		},
 		clearCache: async () => {
 			await clearCache();
-		},
-		openWidgetsDrawer: () => {
-			options.onOpenWidgetsDrawer();
 		},
 		openSignin: async () => {
 			const { dispose } = await os.popupAsyncWithDialog(import('@/components/MkSigninDialog.vue').then((mod) => mod.default), {
@@ -451,6 +416,7 @@ export function createPakkiBridge(options: {
 		getSnapshot: () => snapshot,
 		actions,
 		dispose: () => {
+			stopSocialGuard();
 			stopWatch();
 			mainRouter.removeListener('change', handleRouteUpdate);
 			mainRouter.removeListener('replace', handleRouteUpdate);

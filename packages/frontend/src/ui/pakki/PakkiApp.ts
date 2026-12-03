@@ -7,6 +7,7 @@ import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } 
 import { cx, h } from './h.js';
 import { shouldUseWideLayout } from './layout-rules.js';
 import { PakkiNavRail } from './PakkiNavRail.js';
+import { PakkiSideDrawer } from './PakkiSideDrawer.js';
 import { PakkiTopBar } from './PakkiTopBar.js';
 import { PakkiQuickComposer } from './PakkiQuickComposer.js';
 import { PakkiRightRail } from './PakkiRightRail.js';
@@ -33,21 +34,20 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 
 	const shellElRef = useRef<HTMLDivElement | null>(null);
 	const searchInputElRef = useRef<HTMLInputElement | null>(null);
+	const dismissShieldRef = useRef<HTMLDivElement | null>(null);
 	const slotsRef = useRef<PakkiSlotTargets>({
 		page: null,
 		banners: null,
-		widgets: null,
 	});
 	const lastEmittedRef = useRef<PakkiSlotTargets>({
 		page: null,
 		banners: null,
-		widgets: null,
 	});
 
 	const notifySlotsIfChanged = useCallback(() => {
 		const next = slotsRef.current;
 		const prev = lastEmittedRef.current;
-		if (next.page === prev.page && next.banners === prev.banners && next.widgets === prev.widgets) {
+		if (next.page === prev.page && next.banners === prev.banners) {
 			return;
 		}
 		lastEmittedRef.current = { ...next };
@@ -61,11 +61,6 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 
 	const setPageSlotRef = useCallback((node: HTMLDivElement | null) => {
 		slotsRef.current.page = node;
-		notifySlotsIfChanged();
-	}, [notifySlotsIfChanged]);
-
-	const setWidgetsSlotRef = useCallback((node: HTMLDivElement | null) => {
-		slotsRef.current.widgets = node;
 		notifySlotsIfChanged();
 	}, [notifySlotsIfChanged]);
 
@@ -88,6 +83,15 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 	const wideLayout = shouldUseWideLayout(snapshot.fullPath, snapshot.pageNeedWideArea, wideOverride);
 	const isMobile = snapshot.viewport === 'mobile';
 	const hideRightRail = isMobile || snapshot.viewport !== 'desktop' || wideLayout;
+	const drawerOpen = overlay.kind === 'drawer';
+
+	useEffect(() => {
+		const handleToggleDrawer = () => {
+			setOverlay((prev) => prev.kind === 'drawer' ? { kind: 'none' } : { kind: 'drawer' });
+		};
+		window.addEventListener('pakki:toggle-drawer', handleToggleDrawer);
+		return () => window.removeEventListener('pakki:toggle-drawer', handleToggleDrawer);
+	}, []);
 
 	useEffect(() => {
 		const handleKeydown = (ev: globalThis.KeyboardEvent) => {
@@ -126,22 +130,61 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 	}, [bridge.actions, hideRightRail, snapshot.user]);
 
 	useEffect(() => {
-		window.document.body.dataset.pakkiDrawerOpen = overlay.kind === 'mobileDrawer' ? 'true' : 'false';
+		window.document.body.dataset.pakkiDrawerOpen = drawerOpen ? 'true' : 'false';
 		return () => {
 			delete window.document.body.dataset.pakkiDrawerOpen;
 		};
-	}, [overlay.kind]);
+	}, [drawerOpen]);
+
+	useEffect(() => {
+		const el = dismissShieldRef.current;
+		if (!drawerOpen || !el) return;
+		let startX: number | null = null;
+		const onPointerDown = (ev: PointerEvent) => {
+			startX = ev.clientX;
+		};
+		const onPointerUp = (ev: PointerEvent) => {
+			if (startX != null && startX - ev.clientX > 40) {
+				dismissOverlay();
+			}
+			startX = null;
+		};
+		el.addEventListener('pointerdown', onPointerDown, { passive: true });
+		el.addEventListener('pointerup', onPointerUp, { passive: true });
+		return () => {
+			el.removeEventListener('pointerdown', onPointerDown);
+			el.removeEventListener('pointerup', onPointerUp);
+		};
+	}, [dismissOverlay, drawerOpen]);
 
 	useEffect(() => {
 		setOverlay((prev) => prev.kind === 'none' ? prev : { kind: 'none' });
 	}, [snapshot.fullPath]);
 
 	return h('div', {
-		ref: shellElRef,
-		className: shellStyles.shell,
+		className: shellStyles.viewportRoot,
 		'data-pakki-viewport': snapshot.viewport,
+		'data-pakki-drawer-open': drawerOpen ? 'true' : 'false',
+	},
+	h(PakkiSideDrawer, {
+		isOpen: drawerOpen,
+		snapshot,
+		actions: bridge.actions,
+		wideOverride,
+		onToggleWide: toggleWide,
+		onDismiss: dismissOverlay,
+	}),
+
+	h('div', {
+		className: cx(shellStyles.stage, drawerOpen && shellStyles.stageDrawerOpen),
+		'data-pakki-stage': 'true',
+	},
+	h('div', {
+		ref: shellElRef,
+		className: cx(shellStyles.shell, drawerOpen && shellStyles.shellLocked),
+		inert: drawerOpen ? true : undefined,
 		onClick: (ev) => {
-			if (overlay.kind === 'moreMenu' || overlay.kind === 'timelineFilter') {
+			if (overlay.kind === 'timelineFilter') {
 				const target = ev.target;
 				if (target instanceof Element && !target.closest('[aria-haspopup="menu"], [aria-haspopup="dialog"], [role="dialog"], [role="menu"]')) {
 					setOverlay({ kind: 'none' });
@@ -156,9 +199,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 		snapshot,
 		actions: bridge.actions,
 		overlay,
-		wideOverride,
 		onSetOverlay: setOverlay,
-		onToggleWide: toggleWide,
 		onScrollToTop: scrollToTop,
 	}),
 
@@ -199,19 +240,25 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 		snapshot,
 		actions: bridge.actions,
 		hidden: hideRightRail,
-		widgetsSlotRef: setWidgetsSlotRef,
 		searchInputRef: setSearchInputRef,
 		onSetOverlay: setOverlay,
 	}),
+	),
 	),
 
 	isMobile && h(PakkiMobileNav, {
 		snapshot,
 		actions: bridge.actions,
-		overlay,
-		onSetOverlay: setOverlay,
 		onScrollToTop: scrollToTop,
 	}),
+
+	drawerOpen && h('div', {
+		ref: dismissShieldRef,
+		className: shellStyles.stageDismissShield,
+		'data-pakki-stage-dismiss': 'true',
+		onClick: dismissOverlay,
+	}),
+	),
 
 	h(PakkiCommandPalette, {
 		isOpen: overlay.kind === 'commandPalette',

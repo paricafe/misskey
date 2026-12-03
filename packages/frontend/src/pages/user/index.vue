@@ -27,12 +27,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { defineAsyncComponent, computed, watch, ref } from 'vue';
 import * as Misskey from 'misskey-js';
+import { ui } from '@@/js/config.js';
 import { acct as getAcct } from '@@/js/user.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { definePage } from '@/page.js';
 import { i18n } from '@/i18n.js';
 import { $i } from '@/i.js';
 import { serverContext, assertServerContext } from '@/server-context.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
 
 const XHome = defineAsyncComponent(() => import('./home.vue'));
 const XNotes = defineAsyncComponent(() => import('./notes.vue'));
@@ -49,6 +51,9 @@ const XRaw = defineAsyncComponent(() => import('./raw.vue'));
 
 const CTX_USER = !$i && assertServerContext(serverContext, 'user') ? serverContext.user : null;
 
+const isPakkiUi = isPakkiUiMode(ui);
+const PAKKI_EXCLUDED_USER_TABS = new Set(['achievements', 'pages', 'flashs', 'gallery']);
+
 const props = withDefaults(defineProps<{
 	acct: string;
 	page?: string;
@@ -56,7 +61,11 @@ const props = withDefaults(defineProps<{
 	page: 'home',
 });
 
-const tab = ref(props.page);
+const tab = ref(isPakkiUi && PAKKI_EXCLUDED_USER_TABS.has(props.page) ? 'home' : props.page);
+
+watch(() => props.page, (nextPage) => {
+	tab.value = isPakkiUi && PAKKI_EXCLUDED_USER_TABS.has(nextPage) ? 'home' : nextPage;
+});
 
 const user = ref<null | Misskey.entities.UserDetailed>(CTX_USER);
 const error = ref<any>(null);
@@ -109,7 +118,7 @@ const headerTabs = computed(() => user.value ? [{
 	key: 'activity',
 	title: i18n.ts.activity,
 	icon: 'ti ti-chart-line',
-}, ...(user.value.host == null ? [{
+}, ...(user.value.host == null && !isPakkiUi ? [{
 	key: 'achievements',
 	title: i18n.ts.achievements,
 	icon: 'ti ti-medal',
@@ -125,7 +134,7 @@ const headerTabs = computed(() => user.value ? [{
 	key: 'lists',
 	title: i18n.ts.lists,
 	icon: 'ti ti-list',
-}, {
+}, ...(!isPakkiUi ? [{
 	key: 'pages',
 	title: i18n.ts.pages,
 	icon: 'ti ti-news',
@@ -137,7 +146,7 @@ const headerTabs = computed(() => user.value ? [{
 	key: 'gallery',
 	title: i18n.ts.gallery,
 	icon: 'ti ti-icons',
-}, {
+}] : []), {
 	key: 'raw',
 	title: 'Raw',
 	icon: 'ti ti-code',

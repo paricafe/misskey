@@ -12,7 +12,6 @@ import composerStyles from './pakki-composer.module.scss';
 import type {
 	PakkiAttachedFile,
 	PakkiBridgeActions,
-	PakkiChannelSummary,
 	PakkiNoteVisibility,
 	PakkiPollDraft,
 	PakkiQuickNotePayload,
@@ -42,8 +41,6 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 	const [uploadingCount, setUploadingCount] = useState(0);
 	const [poll, setPoll] = useState<PakkiPollDraft | null>(null);
 	const [visibleUsers, setVisibleUsers] = useState<PakkiUserLite[]>([]);
-	const [channels, setChannels] = useState<PakkiChannelSummary[]>([]);
-	const [selectedChannel, setSelectedChannel] = useState<PakkiChannelSummary | null>(null);
 	const [reactionAcceptance, setReactionAcceptance] = useState<PakkiReactionAcceptance>(null);
 	const [dragOver, setDragOver] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
@@ -51,7 +48,6 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 	const sectionRef = useRef<HTMLElement | null>(null);
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
-	const channelsLoadedRef = useRef(false);
 	const holdingOpenRef = useRef(false);
 
 	useEffect(() => {
@@ -61,23 +57,6 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 	useEffect(() => {
 		setLocalOnly(snapshot.defaultLocalOnly);
 	}, [snapshot.defaultLocalOnly]);
-
-	useEffect(() => {
-		if (!snapshot.isTimelineRoute || !user?.username || channelsLoadedRef.current) return;
-		let cancelled = false;
-		channelsLoadedRef.current = true;
-		void actions.loadMyChannels().then((loaded) => {
-			if (!cancelled) {
-				setChannels(loaded);
-			}
-		}).catch(() => {
-			if (!cancelled) channelsLoadedRef.current = false;
-		});
-		return () => {
-			cancelled = true;
-			channelsLoadedRef.current = false;
-		};
-	}, [actions, snapshot.isTimelineRoute, user?.username]);
 
 	useEffect(() => {
 		const el = textareaRef.current;
@@ -157,18 +136,6 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 		setVisibleUsers((prev) => prev.some((u) => u.id === picked.id) ? prev : [...prev, picked]);
 	}, [actions]);
 
-	const handleMentionUser = useCallback(async () => {
-		holdingOpenRef.current = true;
-		try {
-			const picked = await actions.pickUser();
-			if (!picked) return;
-			const handle = picked.host ? `@${picked.username}@${picked.host} ` : `@${picked.username} `;
-			insertAtCursor(handle);
-		} finally {
-			holdingOpenRef.current = false;
-		}
-	}, [actions, insertAtCursor]);
-
 	const handlePickEmoji = useCallback((anchorEl: HTMLElement | null) => {
 		holdingOpenRef.current = true;
 		actions.pickEmoji(anchorEl, (emoji) => {
@@ -180,15 +147,8 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 		}, 350);
 	}, [actions, insertAtCursor]);
 
-	const handleFocusChannels = useCallback(async () => {
-		if (channelsLoadedRef.current && channels.length > 0) return;
-		channelsLoadedRef.current = true;
-		const loaded = await actions.loadMyChannels();
-		setChannels(loaded);
-	}, [actions, channels.length]);
-
-	const effectiveVisibility: PakkiNoteVisibility = selectedChannel ? 'public' : visibility;
-	const effectiveLocalOnly = selectedChannel || effectiveVisibility === 'specified' ? false : localOnly;
+	const effectiveVisibility = visibility;
+	const effectiveLocalOnly = effectiveVisibility === 'specified' ? false : localOnly;
 
 	const openFullEditor = useCallback(() => {
 		void actions.openCompose({
@@ -233,11 +193,8 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 				...(poll.expiredAfter ? { expiredAfter: poll.expiredAfter } : {}),
 			};
 		}
-		if (!selectedChannel && effectiveVisibility === 'specified' && visibleUsers.length > 0) {
+		if (effectiveVisibility === 'specified' && visibleUsers.length > 0) {
 			payload.visibleUserIds = visibleUsers.map((u) => u.id);
-		}
-		if (selectedChannel) {
-			payload.channelId = selectedChannel.id;
 		}
 		if (reactionAcceptance !== null) {
 			payload.reactionAcceptance = reactionAcceptance;
@@ -252,7 +209,6 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 			setAttachedFiles([]);
 			setPoll(null);
 			setVisibleUsers([]);
-			setSelectedChannel(null);
 			setReactionAcceptance(null);
 			setMoreToolsOpen(false);
 			setExpanded(false);
@@ -267,7 +223,6 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 		effectiveVisibility,
 		poll,
 		reactionAcceptance,
-		selectedChannel,
 		text,
 		visibleUsers,
 	]);
@@ -280,13 +235,11 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 		|| attachedFiles.length > 0
 		|| poll != null
 		|| cwOpen
-		|| selectedChannel != null
 		|| reactionAcceptance != null
 		|| uploadingCount > 0;
 	const isExpanded = expanded || hasDraftContent;
 	const showAdvancedTools = moreToolsOpen
 		|| cwOpen
-		|| selectedChannel != null
 		|| reactionAcceptance != null
 		|| effectiveLocalOnly
 		|| effectiveVisibility === 'specified';
@@ -380,7 +333,6 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 			poll,
 			visibility: effectiveVisibility,
 			visibleUsers,
-			selectedChannel,
 			submitting,
 			onToggleSensitive: (fileId) => void handleToggleSensitive(fileId),
 			onEditCaption: (fileId) => void handleEditCaption(fileId),
@@ -388,7 +340,6 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 			onChangePoll: setPoll,
 			onAddRecipient: () => void handleAddRecipient(),
 			onRemoveRecipient: (userId) => setVisibleUsers((prev) => prev.filter((u) => u.id !== userId)),
-			onClearChannel: () => setSelectedChannel(null),
 		}),
 
 		h('input', {
@@ -412,8 +363,6 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 			showAdvancedTools,
 			visibility: effectiveVisibility,
 			localOnly: effectiveLocalOnly,
-			selectedChannel,
-			channels,
 			reactionAcceptance,
 			maxLength: snapshot.maxNoteTextLength,
 			textLength: text.length,
@@ -428,13 +377,10 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 			onPickDrive: () => void handlePickDrive(),
 			onTogglePoll: () => setPoll((prev) => prev ? null : { choices: ['', ''], multiple: false, expiredAfter: null }),
 			onPickEmoji: handlePickEmoji,
-			onMentionUser: () => void handleMentionUser(),
 			onToggleCw: () => setCwOpen((prev) => !prev),
 			onToggleAdvancedTools: () => setMoreToolsOpen((prev) => !prev),
 			onCycleVisibility: handleCycleVisibility,
 			onToggleLocalOnly: () => setLocalOnly((prev) => !prev),
-			onFocusChannels: () => void handleFocusChannels(),
-			onSelectChannel: (channelId) => setSelectedChannel(channels.find((ch) => ch.id === channelId) ?? null),
 			onChangeReactionAcceptance: setReactionAcceptance,
 			onOpenFullEditor: openFullEditor,
 			onSubmit: () => void submitNote(),

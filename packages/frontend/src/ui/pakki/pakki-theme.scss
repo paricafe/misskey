@@ -31,40 +31,57 @@
 }
 
 @font-face {
-	font-family: 'PakkiCJK';
+	font-family: 'PakkiCJKLocal';
 	font-style: normal;
-	font-weight: 400 700;
+	font-weight: 400;
 	font-display: swap;
 	src:
-		local('Noto Serif CJK'),
 		local('Noto Serif CJK SC'),
 		local('Noto Serif CJK JP'),
 		local('Noto Serif CJK TC'),
 		local('Noto Serif CJK KR'),
+		local('Noto Serif CJK'),
 		local('Noto Serif SC'),
 		local('Noto Serif JP'),
 		local('Source Han Serif SC'),
-		local('Source Han Serif JP'),
-		url('/static-assets/fonts/GenRyuMin/GenRyuMin2TC-R.woff2') format('woff2');
-	unicode-range: U+2E80-2FFF, U+3000-30FF, U+31F0-31FF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2A6DF;
+		local('Source Han Serif JP');
+	unicode-range: U+2E80-2FFF, U+3000-30FF, U+3100-318F, U+31F0-31FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7AF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2A6DF;
+}
+
+@font-face {
+	font-family: 'PakkiCJK';
+	font-style: normal;
+	font-weight: 400;
+	font-display: swap;
+	src: url('/static-assets/fonts/GenRyuMin/GenRyuMin2TC-R.woff2') format('woff2');
+	unicode-range: U+2E80-2FFF, U+3000-30FF, U+3100-318F, U+31F0-31FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7AF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2A6DF;
+}
+
+@font-face {
+	font-family: 'PakkiCJKFallback';
+	font-style: normal;
+	font-weight: 400;
+	font-display: swap;
+	src:
+		local('Songti SC'),
+		local('STSong'),
+		local('Songti TC'),
+		local('Hiragino Mincho ProN'),
+		local('YuMincho');
+	unicode-range: U+2E80-2FFF, U+3000-30FF, U+3100-318F, U+31F0-31FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7AF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2A6DF;
 }
 
 html[data-ui='pakki'] {
 	--pakki-font-body:
+		'PakkiCJKLocal',
+		'PakkiCJK',
+		'PakkiCJKFallback',
 		'PakkiLatin',
 		'New York',
 		ui-serif,
-		'PakkiCJK',
-		'Noto Serif CJK',
-		'Noto Serif CJK SC',
-		'Noto Serif CJK JP',
-		'Noto Serif CJK TC',
-		'Noto Serif CJK KR',
-		'Noto Serif SC',
-		'Noto Serif JP',
-		'Source Han Serif SC',
-		'Source Han Serif JP',
 		Georgia,
+		'Songti SC',
+		'Hiragino Mincho ProN',
 		serif,
 		'Apple Color Emoji',
 		'Segoe UI Emoji',
@@ -88,7 +105,8 @@ html[data-ui='pakki'] {
 	--pakki-radius-xs: 8px;
 	--pakki-radius-avatar: 24%;
 	--pakki-corner: round;
-	font-family: var(--pakki-font-body);
+	font-family: var(--pakki-font-body) !important;
+	font-synthesis-weight: auto;
 	-webkit-font-smoothing: antialiased;
 	text-rendering: optimizeLegibility;
 }
@@ -120,7 +138,7 @@ body[data-ui='pakki']:not([data-pakki-theme-preview='true']) {
 	--MI-radius: var(--pakki-radius-lg);
 	--MI_THEME-accent: #111113;
 	--MI_THEME-accentedBg: rgba(17, 17, 19, 0.06);
-	--MI_THEME-love: #9e2a2b;
+	--MI_THEME-love: #d63342;
 	--MI_THEME-focus: rgba(17, 17, 19, 0.24);
 	--MI_THEME-bg: #ffffff;
 	--MI_THEME-fg: #111113;
@@ -195,6 +213,8 @@ body[data-ui='pakki']:not([data-pakki-theme-preview='true']) {
 	--pakki-cta-bg: #111113;
 	--pakki-cta-fg: #ffffff;
 	--pakki-cta-hover: #2a2a2f;
+	--pakki-drawer-bg: #f5f5f7;
+	--pakki-shadow-stage: -14px 0 36px rgba(17, 17, 19, 0.16), -2px 0 8px rgba(17, 17, 19, 0.08);
 }
 
 html[data-ui='pakki'][data-color-scheme='dark']:not([data-pakki-theme-preview='true']),
@@ -202,7 +222,7 @@ html[data-color-scheme='dark'] body[data-ui='pakki']:not([data-pakki-theme-previ
 	--MI-radius: var(--pakki-radius-lg);
 	--MI_THEME-accent: #f4f4f6;
 	--MI_THEME-accentedBg: rgba(244, 244, 246, 0.10);
-	--MI_THEME-love: #d97375;
+	--MI_THEME-love: #ef5b67;
 	--MI_THEME-focus: rgba(244, 244, 246, 0.28);
 	--MI_THEME-bg: #000000;
 	--MI_THEME-fg: #f4f4f6;
@@ -277,6 +297,8 @@ html[data-color-scheme='dark'] body[data-ui='pakki']:not([data-pakki-theme-previ
 	--pakki-cta-bg: #f4f4f6;
 	--pakki-cta-fg: #000000;
 	--pakki-cta-hover: #dcdce2;
+	--pakki-drawer-bg: #0f0f12;
+	--pakki-shadow-stage: -18px 0 44px rgba(0, 0, 0, 0.72), -1px 0 0 rgba(255, 255, 255, 0.08);
 }
 
 html[data-ui='pakki'][data-pakki-theme-preview='true'],
@@ -295,6 +317,8 @@ body[data-ui='pakki'][data-pakki-theme-preview='true'] {
 	--pakki-cta-bg: var(--MI_THEME-accent);
 	--pakki-cta-fg: var(--MI_THEME-fgOnAccent);
 	--pakki-cta-hover: var(--MI_THEME-accent);
+	--pakki-drawer-bg: var(--MI_THEME-panel);
+	--pakki-shadow-stage: -14px 0 36px var(--MI_THEME-shadow);
 }
 
 body[data-ui='pakki'][data-pakki-animate='false'] *,

@@ -22,11 +22,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</div>
 	</Teleport>
 
-	<Teleport v-if="slots.widgets && slots.widgets.isConnected" :to="slots.widgets">
-		<XWidgets/>
-	</Teleport>
-
-	<XCommon v-model:drawerMenuShowing="drawerMenuShowing" v-model:widgetsShowing="widgetsShowing"/>
+	<XCommon v-model:drawerMenuShowing="drawerMenuShowing"/>
 </div>
 </template>
 
@@ -60,20 +56,17 @@ import { getPakkiTheme } from '@/ui/pakki/pakki-palette.js';
 import '@/ui/pakki/pakki-theme.scss';
 import '@/ui/pakki/pakki-surfaces.scss';
 
-const XWidgets = defineAsyncComponent(() => import('./_common_/widgets.vue'));
 const XStatusBars = defineAsyncComponent(() => import('@/ui/_common_/statusbars.vue'));
 const XAnnouncements = defineAsyncComponent(() => import('@/ui/_common_/announcements.vue'));
 
 const isRoot = computed(() => mainRouter.currentRoute.value.name === 'index');
 const pageMetadata = ref<null | PageMetadata>(null);
 const drawerMenuShowing = ref(false);
-const widgetsShowing = ref(false);
 const reactHostEl = useTemplateRef('reactHostEl');
 
 const slots = shallowRef<PakkiSlotTargets>({
 	page: null,
 	banners: null,
-	widgets: null,
 });
 
 provide(DI.router, mainRouter);
@@ -99,9 +92,6 @@ if (window.innerWidth > 1024) {
 
 const bridge = createPakkiBridge({
 	pageMetadata,
-	onOpenWidgetsDrawer: () => {
-		widgetsShowing.value = true;
-	},
 });
 
 const htmlEl = window.document.documentElement;
@@ -154,7 +144,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
 	mainRouter.off('change', handleRouteChange);
-	slots.value = { page: null, banners: null, widgets: null };
+	slots.value = { page: null, banners: null };
 	stopDomSync?.();
 	stopDomSync = null;
 	reactRoot?.unmount();

@@ -207,5 +207,9 @@ if (props.detail && props.note) {
 		corner-shape: var(--pakki-corner);
 		background: var(--pakki-surface-control);
 	}
+
+	.colorBar {
+		display: none !important;
+	}
 }
 </style>

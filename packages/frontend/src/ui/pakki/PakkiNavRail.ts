@@ -3,11 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useRef } from 'react';
+import { memo, useCallback } from 'react';
 import { cx, h } from './h.js';
 import { isRouteActive, runPakkiNavAction } from './layout-rules.js';
-import { groupSecondaryNavItems } from './nav-model.js';
-import { PakkiUiSwitcher } from './PakkiUiSwitcher.js';
 import styles from './pakki-shell.module.scss';
 import type { PakkiBridgeActions, PakkiNavItem, PakkiOverlayState, PakkiSnapshot } from './types.js';
 import { i18n } from '@/i18n.js';
@@ -16,9 +14,7 @@ type PakkiNavRailProps = {
 	snapshot: PakkiSnapshot;
 	actions: PakkiBridgeActions;
 	overlay: PakkiOverlayState;
-	wideOverride: boolean;
 	onSetOverlay: (next: PakkiOverlayState) => void;
-	onToggleWide: () => void;
 	onScrollToTop: () => void;
 };
 
@@ -26,14 +22,11 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 	snapshot,
 	actions,
 	overlay,
-	wideOverride,
 	onSetOverlay,
-	onToggleWide,
 	onScrollToTop,
 }) => {
 	const compact = snapshot.viewport === 'compact';
-	const moreOpen = overlay.kind === 'moreMenu';
-	const moreButtonRef = useRef<HTMLButtonElement | null>(null);
+	const drawerOpen = overlay.kind === 'drawer';
 
 	const handleItemClick = useCallback((item: PakkiNavItem, anchorEl: HTMLElement | null) => {
 		onSetOverlay({ kind: 'none' });
@@ -49,10 +42,6 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 			runPakkiNavAction(item.actionId, actions, anchorEl);
 		}
 	}, [actions, onScrollToTop, onSetOverlay, snapshot.fullPath]);
-
-	const toggleMore = useCallback(() => {
-		onSetOverlay(moreOpen ? { kind: 'none' } : { kind: 'moreMenu' });
-	}, [moreOpen, onSetOverlay]);
 
 	return h('aside', {
 		className: cx(styles.leftRail, compact && styles.leftRailCompact),
@@ -103,111 +92,6 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 				!compact && h('span', { className: styles.navLabel }, item.label),
 				);
 			}),
-
-			h('div', { className: styles.popoverAnchor },
-				h('button', {
-					ref: moreButtonRef,
-					type: 'button',
-					className: cx(
-						styles.navItem,
-						compact && styles.navItemCompact,
-						moreOpen && styles.navItemActive,
-					),
-					'aria-label': i18n.ts.more,
-					'aria-expanded': moreOpen,
-					'aria-haspopup': 'dialog',
-					title: compact ? i18n.ts.more : undefined,
-					onClick: toggleMore,
-				},
-				h('span', { className: styles.navIconWrap },
-					h('i', { className: 'ti ti-dots-circle-horizontal' }),
-					snapshot.hasSecondaryUnread ? h('span', { className: styles.navDot }) : null,
-				),
-				!compact && h('span', { className: styles.navLabel }, i18n.ts.more),
-				),
-
-				moreOpen && h('div', {
-					className: cx(styles.morePopover, compact && styles.morePopoverCompact),
-					role: 'dialog',
-					'aria-label': i18n.ts.more,
-				},
-				groupSecondaryNavItems(snapshot.navSecondary).map((groupItems, groupIdx) => h('div', {
-					key: `sec-${groupIdx}`,
-					className: styles.popoverSection,
-				},
-				groupItems.map((item) => h('button', {
-					key: item.id,
-					type: 'button',
-					className: styles.popoverItem,
-					onClick: () => handleItemClick(item, moreButtonRef.current),
-				},
-				h('i', { className: item.icon }),
-				h('span', { className: styles.navLabel }, item.label),
-				item.indicated ? h('span', { className: styles.navDot, style: { position: 'static', marginLeft: 'auto' } }) : null,
-				)),
-				)),
-
-				h('div', { className: styles.popoverSection },
-					h('div', { className: styles.popoverHeading }, i18n.ts.switchUi),
-					h(PakkiUiSwitcher, {
-						currentMode: snapshot.uiMode,
-						onSelect: actions.switchUi,
-					}),
-					h('button', {
-						type: 'button',
-						className: styles.popoverItem,
-						onClick: () => {
-							onSetOverlay({ kind: 'none' });
-							void actions.toggleDarkMode();
-						},
-					},
-					h('i', { className: snapshot.darkMode ? 'ti ti-sun' : 'ti ti-moon' }),
-					h('span', null, `${i18n.ts._pakki.toggleTheme} (${snapshot.darkMode ? i18n.ts.light : i18n.ts.dark})`),
-					),
-					h('button', {
-						type: 'button',
-						className: styles.popoverItem,
-						onClick: () => {
-							onSetOverlay({ kind: 'none' });
-							actions.toggleRealtimeMode();
-						},
-					},
-					h('i', { className: snapshot.realtimeMode ? 'ti ti-bolt' : 'ti ti-bolt-off' }),
-					h('span', null, i18n.ts.realtimeMode),
-					),
-					h('button', {
-						type: 'button',
-						className: styles.popoverItem,
-						onClick: () => {
-							onToggleWide();
-							onSetOverlay({ kind: 'none' });
-						},
-					},
-					h('i', { className: wideOverride ? 'ti ti-columns' : 'ti ti-arrows-horizontal' }),
-					h('span', null, i18n.ts._pakki.wideView),
-					),
-					h('button', {
-						type: 'button',
-						className: styles.popoverItem,
-						onClick: () => {
-							onSetOverlay({ kind: 'none' });
-							actions.openWidgetsDrawer();
-						},
-					},
-					h('i', { className: 'ti ti-apps' }),
-					h('span', null, i18n.ts.widgets),
-					),
-					h('button', {
-						type: 'button',
-						className: styles.popoverItem,
-						onClick: () => onSetOverlay({ kind: 'commandPalette' }),
-					},
-					h('i', { className: 'ti ti-terminal-2' }),
-					h('span', null, i18n.ts._pakki.quickJump),
-					),
-				),
-				),
-			),
 		),
 
 		snapshot.user && h('button', {
@@ -227,20 +111,25 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 		snapshot.user
 			? h('button', {
 				type: 'button',
-				className: cx(styles.accountPill, compact && styles.accountPillCompact),
+				className: cx(styles.accountPill, compact && styles.accountPillCompact, drawerOpen && styles.accountPillActive),
 				'aria-label': `${i18n.ts.account}: @${snapshot.user.username}`,
-				onClick: (ev) => void actions.openAccountMenu(ev.currentTarget),
+				'aria-expanded': drawerOpen,
+				'data-pakki-drawer-trigger': 'true',
+				onClick: () => onSetOverlay(drawerOpen ? { kind: 'none' } : { kind: 'drawer' }),
 			},
-			h('img', {
-				src: snapshot.user.avatarUrl,
-				alt: snapshot.user.name ?? snapshot.user.username,
-				className: styles.accountAvatar,
-			}),
+			h('span', { className: styles.accountAvatarWrap },
+				h('img', {
+					src: snapshot.user.avatarUrl,
+					alt: snapshot.user.name ?? snapshot.user.username,
+					className: styles.accountAvatar,
+				}),
+				snapshot.hasSecondaryUnread && h('span', { className: styles.navDot }),
+			),
 			!compact && h('div', { className: styles.accountMeta },
 				h('span', { className: styles.accountName }, snapshot.user.name && snapshot.user.name !== '' ? snapshot.user.name : snapshot.user.username),
 				h('span', { className: styles.accountHandle }, `@${snapshot.user.username}`),
 			),
-			!compact && h('i', { className: 'ti ti-dots' }),
+			!compact && h('i', { className: 'ti ti-chevron-right' }),
 			)
 			: h('div', { className: styles.visitorAuthActions },
 				h('button', {

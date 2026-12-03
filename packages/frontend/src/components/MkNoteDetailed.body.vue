@@ -73,7 +73,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 							<img v-for="(role, i) in appearNote.user.badgeRoles" :key="i" v-tooltip="role.name" :class="$style.noteHeaderBadgeRole" :src="role.iconUrl!"/>
 						</div>
 					</div>
-					<MkInstanceTicker v-if="showTicker" :host="appearNote.user.host" :instance="appearNote.user.instance"/>
+					<MkInstanceTicker v-if="showTicker && !isPakkiUi" :host="appearNote.user.host" :instance="appearNote.user.instance"/>
 				</div>
 			</header>
 			<div :class="$style.noteContent">
@@ -133,7 +133,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					</div>
 					<div v-if="appearNote.renoteId" :class="$style.quote"><MkNoteSimple :note="appearNote?.renote ?? null" :class="$style.quoteNote"/></div>
 				</div>
-				<MkA v-if="appearNote.channel && !inChannel" :class="$style.channel" :to="`/channels/${appearNote.channel.id}`"><i class="ti ti-device-tv"></i> {{ appearNote.channel.name }}</MkA>
+				<MkA v-if="appearNote.channel && !inChannel && !isPakkiUi" :class="$style.channel" :to="`/channels/${appearNote.channel.id}`"><i class="ti ti-device-tv"></i> {{ appearNote.channel.name }}</MkA>
 			</div>
 			<footer :class="$style.noteFooter">
 				<div :class="$style.noteFooterInfo">
@@ -176,16 +176,40 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<button v-else class="_button" :class="$style.noteFooterButton" disabled>
 						<i class="ti ti-ban"></i>
 					</button>
-					<button v-if="prefer.s.enableFallbackReactButton && $appearNote.myReaction == null && appearNote.reactionAcceptance !== 'likeOnly' && !disableReactionsViewer" ref="likeButton" :class="$style.noteFooterButton" class="_button" @click="like()">
-						<i class="ti ti-heart"></i>
-					</button>
-					<button ref="reactButton" :class="$style.noteFooterButton" class="_button" @click="toggleReact()">
-						<i v-if="(appearNote.reactionAcceptance === 'likeOnly' || disableReactionsViewer) && $appearNote.myReaction != null" class="ti ti-heart-filled" style="color: var(--MI_THEME-love);"></i>
-						<i v-else-if="$appearNote.myReaction != null" class="ti ti-minus" style="color: var(--MI_THEME-accent);"></i>
-						<i v-else-if="appearNote.reactionAcceptance === 'likeOnly' || disableReactionsViewer" class="ti ti-heart"></i>
-						<i v-else class="ti ti-plus"></i>
+					<button
+						v-if="isPakkiUi"
+						ref="reactButton"
+						data-pakki-react-button="true"
+						:data-pakki-react-state="pakkiReactState"
+						class="_button"
+						:class="[$style.noteFooterButton, $style.pakkiReactButton, { [$style.pakkiReactButtonActive]: $appearNote.myReaction != null }]"
+						@pointerdown="pakkiReactBtn.onPointerDown"
+						@pointermove="pakkiReactBtn.onPointerMove"
+						@pointerup="pakkiReactBtn.onPointerEnd"
+						@pointercancel="pakkiReactBtn.onPointerEnd"
+						@pointerleave="pakkiReactBtn.onPointerEnd"
+						@contextmenu="pakkiReactBtn.onContextMenu"
+						@click="pakkiReactBtn.onClick"
+					>
+						<i v-if="$appearNote.myReaction == null" class="ti ti-heart"></i>
+						<i v-else-if="isPakkiHeartReaction($appearNote.myReaction)" class="ti ti-heart-filled" :class="$style.pakkiHeartFilled"></i>
+						<span v-else :class="$style.pakkiCustomReactionWrap">
+							<MkReactionIcon :reaction="$appearNote.myReaction" :emojiUrl="pakkiMyReactionEmojiUrl"/>
+						</span>
 						<p v-if="(appearNote.reactionAcceptance === 'likeOnly' || prefer.s.showReactionsCount || disableReactionsViewer) && $appearNote.reactionCount > 0" :class="$style.noteFooterButtonCount">{{ number($appearNote.reactionCount) }}</p>
 					</button>
+					<template v-else>
+						<button v-if="prefer.s.enableFallbackReactButton && $appearNote.myReaction == null && appearNote.reactionAcceptance !== 'likeOnly' && !disableReactionsViewer" ref="likeButton" :class="$style.noteFooterButton" class="_button" @click="like()">
+							<i class="ti ti-heart"></i>
+						</button>
+						<button ref="reactButton" :class="$style.noteFooterButton" class="_button" @click="toggleReact()">
+							<i v-if="(appearNote.reactionAcceptance === 'likeOnly' || disableReactionsViewer) && $appearNote.myReaction != null" class="ti ti-heart-filled" style="color: var(--MI_THEME-love);"></i>
+							<i v-else-if="$appearNote.myReaction != null" class="ti ti-minus" style="color: var(--MI_THEME-accent);"></i>
+							<i v-else-if="appearNote.reactionAcceptance === 'likeOnly' || disableReactionsViewer" class="ti ti-heart"></i>
+							<i v-else class="ti ti-plus"></i>
+							<p v-if="(appearNote.reactionAcceptance === 'likeOnly' || prefer.s.showReactionsCount || disableReactionsViewer) && $appearNote.reactionCount > 0" :class="$style.noteFooterButtonCount">{{ number($appearNote.reactionCount) }}</p>
+						</button>
+					</template>
 					<button v-if="prefer.s.showClipButtonInNoteFooter" ref="clipButton" class="_button" :class="$style.noteFooterButton" @mousedown.prevent="clip()">
 						<i class="ti ti-paperclip"></i>
 				</button>
@@ -252,7 +276,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { inject, provide, ref, useTemplateRef, markRaw, computed, onMounted, onUnmounted, watch } from 'vue';
 import * as Misskey from 'misskey-js';
+import { ui } from '@@/js/config.js';
+import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
 import { useNote } from '@/composables/use-note.js';
+import { PAKKI_DEFAULT_REACTION, isPakkiHeartReaction, usePakkiReactButton } from '@/composables/use-pakki-react-button.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import { createRepliesRefreshScheduler } from '@/composables/use-replies-refresh.js';
 import type { NoteChildrenChange } from '@/composables/use-replies-refresh.js';
 import { prefer } from '@/preferences.js';
@@ -319,6 +347,8 @@ const {
 	reply,
 	react,
 	reactViaMfmEmoji,
+	reactWithPicker,
+	undoReact,
 	toggleReact,
 	onContextmenu,
 	showMenu,
@@ -342,8 +372,35 @@ const {
 
 provide(DI.mfmEmojiReactCallback, reactViaMfmEmoji);
 
+const isPakkiUi = isPakkiUiMode(ui);
 const disableReactionsViewer = ref(prefer.s.disableReactionsViewer);
 const enableTranslateButton = ref(prefer.s.enableTranslateButton);
+
+const pakkiReactState = computed(() => {
+	const reaction = $appearNote.myReaction;
+	if (reaction == null) return 'idle';
+	return isPakkiHeartReaction(reaction) ? 'heart' : 'custom';
+});
+
+const pakkiMyReactionEmojiUrl = computed(() => {
+	const reaction = $appearNote.myReaction;
+	if (reaction == null || isPakkiHeartReaction(reaction)) return undefined;
+	return $appearNote.reactionEmojis[getEmojiNameFromReaction(reaction)];
+});
+
+const pakkiReactBtn = usePakkiReactButton({
+	getMyReaction: () => $appearNote.myReaction,
+	canPickCustom: () => appearNote.reactionAcceptance !== 'likeOnly' && !disableReactionsViewer.value,
+	onQuickHeart: () => {
+		react(PAKKI_DEFAULT_REACTION);
+	},
+	onUndo: () => {
+		undoReact();
+	},
+	onOpenPicker: () => {
+		void reactWithPicker();
+	},
+});
 
 function like() {
 	react(prefer.s.defaultLike);
@@ -829,6 +886,16 @@ const keymap = {
 		padding-left: 12px;
 	}
 
+	.noteHeaderUsername {
+		color: var(--pakki-fg-muted);
+		opacity: 1;
+		font-size: 0.84em;
+	}
+
+	.channel {
+		display: none !important;
+	}
+
 	.quoteNote {
 		padding: 14px 16px;
 		border: none;
@@ -838,6 +905,7 @@ const keymap = {
 	}
 
 	.noteFooterButton {
+		opacity: 1;
 		border-radius: var(--pakki-radius-xs);
 		corner-shape: var(--pakki-corner);
 		color: var(--pakki-fg-muted);
@@ -845,6 +913,31 @@ const keymap = {
 		&:hover {
 			background: var(--pakki-surface-nested);
 			color: var(--MI_THEME-fg);
+		}
+	}
+
+	.pakkiReactButton {
+		-webkit-touch-callout: none;
+		user-select: none;
+	}
+
+	.pakkiHeartFilled {
+		color: var(--MI_THEME-love);
+	}
+
+	.pakkiCustomReactionWrap {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		font-size: 1.05em;
+		line-height: 1;
+		pointer-events: none;
+
+		img {
+			height: 1.15em;
+			max-width: 1.4em;
+			object-fit: contain;
+			vertical-align: middle;
 		}
 	}
 

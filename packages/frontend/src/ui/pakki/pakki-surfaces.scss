@@ -4,9 +4,16 @@
  */
 
 body[data-ui='pakki'] {
-	font-family: var(--pakki-font-body);
+	font-family: var(--pakki-font-body) !important;
 	overflow: clip;
 	height: 100dvh;
+
+	button,
+	input,
+	textarea,
+	select {
+		font-family: inherit;
+	}
 
 	#misskey_app {
 		height: 100dvh;

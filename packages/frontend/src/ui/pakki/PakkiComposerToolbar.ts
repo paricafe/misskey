@@ -7,7 +7,6 @@ import { memo } from 'react';
 import { cx, h } from './h.js';
 import composerStyles from './pakki-composer.module.scss';
 import type {
-	PakkiChannelSummary,
 	PakkiNoteVisibility,
 	PakkiReactionAcceptance,
 } from './types.js';
@@ -36,8 +35,6 @@ type PakkiComposerToolbarProps = {
 	showAdvancedTools: boolean;
 	visibility: PakkiNoteVisibility;
 	localOnly: boolean;
-	selectedChannel: PakkiChannelSummary | null;
-	channels: PakkiChannelSummary[];
 	reactionAcceptance: PakkiReactionAcceptance;
 	maxLength: number;
 	textLength: number;
@@ -46,13 +43,10 @@ type PakkiComposerToolbarProps = {
 	onPickDrive: () => void;
 	onTogglePoll: () => void;
 	onPickEmoji: (anchorEl: HTMLElement | null) => void;
-	onMentionUser: () => void;
 	onToggleCw: () => void;
 	onToggleAdvancedTools: () => void;
 	onCycleVisibility: () => void;
 	onToggleLocalOnly: () => void;
-	onFocusChannels: () => void;
-	onSelectChannel: (channelId: string) => void;
 	onChangeReactionAcceptance: (value: PakkiReactionAcceptance) => void;
 	onOpenFullEditor: () => void;
 	onSubmit: () => void;
@@ -65,8 +59,6 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 	showAdvancedTools,
 	visibility,
 	localOnly,
-	selectedChannel,
-	channels,
 	reactionAcceptance,
 	maxLength,
 	textLength,
@@ -75,13 +67,10 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 	onPickDrive,
 	onTogglePoll,
 	onPickEmoji,
-	onMentionUser,
 	onToggleCw,
 	onToggleAdvancedTools,
 	onCycleVisibility,
 	onToggleLocalOnly,
-	onFocusChannels,
-	onSelectChannel,
 	onChangeReactionAcceptance,
 	onOpenFullEditor,
 	onSubmit,
@@ -124,7 +113,7 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 					'aria-label': i18n.ts.emoji,
 					onClick: (ev) => onPickEmoji(ev.currentTarget),
 				}, h('i', { className: 'ti ti-mood-smile' })),
-				!selectedChannel && h('button', {
+				h('button', {
 					type: 'button',
 					disabled: submitting,
 					className: cx(composerStyles.pillToggle, composerStyles.pillToggleActive),
@@ -140,8 +129,8 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 					disabled: submitting,
 					className: cx(composerStyles.pillToggle, showAdvancedTools && composerStyles.pillToggleActive),
 					'aria-expanded': showAdvancedTools,
-					'aria-label': i18n.ts.more,
-					title: i18n.ts.more,
+					'aria-label': i18n.ts.options,
+					title: i18n.ts.options,
 					'data-pakki-composer-more': 'true',
 					onClick: onToggleAdvancedTools,
 				}, h('i', { className: 'ti ti-dots' })),
@@ -206,21 +195,13 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 			h('button', {
 				type: 'button',
 				disabled: submitting,
-				className: composerStyles.pillToggle,
-				title: i18n.ts.mention,
-				'aria-label': i18n.ts.mention,
-				onClick: onMentionUser,
-			}, h('i', { className: 'ti ti-at' })),
-			h('button', {
-				type: 'button',
-				disabled: submitting,
 				className: cx(composerStyles.pillToggle, cwOpen && composerStyles.pillToggleActive),
 				'aria-pressed': cwOpen,
 				title: i18n.ts.useCw,
 				'aria-label': i18n.ts.useCw,
 				onClick: onToggleCw,
 			}, h('i', { className: 'ti ti-eye-off' })),
-			!selectedChannel && visibility !== 'specified' && h('button', {
+			visibility !== 'specified' && h('button', {
 				type: 'button',
 				disabled: submitting,
 				className: cx(composerStyles.pillToggle, localOnly && composerStyles.pillToggleActive),
@@ -229,19 +210,6 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 				'aria-label': i18n.ts._visibility.disableFederation,
 				onClick: onToggleLocalOnly,
 			}, h('i', { className: localOnly ? 'ti ti-rocket-off' : 'ti ti-rocket' })),
-			h('select', {
-				value: selectedChannel?.id ?? '',
-				disabled: submitting,
-				className: cx(composerStyles.compactSelect, Boolean(selectedChannel) && composerStyles.compactSelectActive),
-				'aria-label': i18n.ts.channel,
-				title: i18n.ts.channel,
-				onFocus: onFocusChannels,
-				onClick: onFocusChannels,
-				onChange: (ev) => onSelectChannel(ev.target.value),
-			},
-			h('option', { value: '' }, i18n.ts.channel),
-			channels.map((ch) => h('option', { key: ch.id, value: ch.id }, ch.name)),
-			),
 			h('select', {
 				value: reactionAcceptance ?? '',
 				disabled: submitting,

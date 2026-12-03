@@ -7,7 +7,9 @@ import { ref, computed, shallowReactive, inject, provide, onBeforeUnmount, watch
 import type { Ref } from 'vue';
 import * as mfm from 'mfm-js';
 import * as Misskey from 'misskey-js';
+import { getEmojiNameFromReaction, isLocalCustomEmojiReaction } from '@@/js/emoji-name.js';
 import { isLink } from '@@/js/is-link.js';
+import { customEmojisMap } from '@/custom-emojis.js';
 import { shouldCollapsed } from '@@/js/collapsed.js';
 import { host } from '@@/js/config.js';
 import { pleaseLogin } from '@/utility/please-login.js';
@@ -389,12 +391,12 @@ export function useNote(
 			}).then(() => {
 				noteEvents.emit(`reacted:${appearNote.id}`, { userId: $i!.id, reaction: emoji });
 			}).catch(() => {});
-			const rippleTarget = els.likeButton ?? els.reactButton;
-			if (rippleTarget != null && rippleTarget.value != null && prefer.s.animation) {
-				const rect = rippleTarget.value.getBoundingClientRect();
+			const rippleTarget = els.likeButton?.value ?? els.reactButton?.value;
+			if (rippleTarget != null && prefer.s.animation) {
+				const rect = rippleTarget.getBoundingClientRect();
 				const { dispose } = os.popup(MkRippleEffect, {
-					x: rect.left + (rippleTarget.value.offsetWidth / 2),
-					y: rect.top + (rippleTarget.value.offsetHeight / 2),
+					x: rect.left + (rippleTarget.offsetWidth / 2),
+					y: rect.top + (rippleTarget.offsetHeight / 2),
 				}, {
 					end: () => dispose(),
 				});
@@ -463,6 +465,53 @@ export function useNote(
 				reaction: reaction,
 			});
 		});
+	}
+
+	async function reactWithPicker(customMockCallback?: (reaction: string) => void): Promise<void> {
+		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
+		if (!isLoggedIn) return;
+		showMovedDialog();
+		if (appearNote.reactionAcceptance === 'likeOnly' || prefer.s.disableReactionsViewer) {
+			return react('❤️');
+		}
+		blur();
+		reactionPicker.show(els.reactButton?.value ?? null, rawNote, async (reaction) => {
+			if (props.mock) {
+				customMockCallback?.(reaction);
+				return;
+			}
+			const normalizeCmp = (val: string) => {
+				const base = val.replace(/@\./g, '');
+				return base.match('\u200d') ? base : base.replace(/\ufe0f/g, '');
+			};
+			const oldReaction = $appearNote.myReaction;
+			if (oldReaction != null && normalizeCmp(oldReaction) === normalizeCmp(reaction)) {
+				return;
+			}
+			if (prefer.s.confirmOnReact) {
+				const confirm = await os.confirm({
+					type: 'question',
+					text: i18n.tsx.reactAreYouSure({ emoji: reaction.replace('@.', '') }),
+				});
+				if (confirm.canceled) return;
+			}
+			sound.playMisskeySfx('reaction');
+			const emoji = isLocalCustomEmojiReaction(reaction)
+				? customEmojisMap.get(getEmojiNameFromReaction(reaction))
+				: undefined;
+			if (oldReaction != null) {
+				await misskeyApi('notes/reactions/delete', { noteId: appearNote.id });
+				noteEvents.emit(`unreacted:${appearNote.id}`, { userId: $i!.id, reaction: oldReaction });
+			}
+			await misskeyApi('notes/reactions/create', {
+				noteId: appearNote.id,
+				reaction,
+			});
+			noteEvents.emit(`reacted:${appearNote.id}`, { userId: $i!.id, reaction, emoji });
+			if (appearNote.text && appearNote.text.length > 100 && (Date.now() - new Date(appearNote.createdAt).getTime() < 1000 * 3)) {
+				claimAchievement('reactWithoutRead');
+			}
+		}, () => { focus(); });
 	}
 
 	function undoReact(): void {
@@ -632,6 +681,8 @@ export function useNote(
 		reply,
 		react,
 		reactViaMfmEmoji,
+		reactWithPicker,
+		undoReact,
 		toggleReact,
 		onContextmenu,
 		showMenu,

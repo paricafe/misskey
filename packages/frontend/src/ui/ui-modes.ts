@@ -18,6 +18,15 @@ export function getCurrentUiMode(rawUi: string | null | undefined = null): UiMod
 	return 'default';
 }
 
+export function isPakkiUiMode(rawUi: string | null | undefined = null): boolean {
+	if (getCurrentUiMode(rawUi) === 'pakki') return true;
+	if (typeof window !== 'undefined' && typeof window.document !== 'undefined') {
+		return window.document.documentElement.dataset.ui === 'pakki'
+			|| window.document.body?.dataset.ui === 'pakki';
+	}
+	return false;
+}
+
 export function switchUiMode(target: UiMode): void {
 	miLocalStorage.setItem('ui', target);
 	unisonReload();

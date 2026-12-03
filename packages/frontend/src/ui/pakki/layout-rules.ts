@@ -11,12 +11,6 @@ export const WIDE_ROUTE_PREFIXES = [
 	'/chat',
 	'/my/drive',
 	'/theme-editor',
-	'/play',
-	'/reversi',
-	'/bubble-game',
-	'/pages/new',
-	'/pages/edit',
-	'/gallery/new',
 	'/api-console',
 	'/scratchpad',
 ] as const;
@@ -25,9 +19,6 @@ export const HIDE_FAB_ROUTE_PREFIXES = [
 	'/chat',
 	'/settings',
 	'/admin',
-	'/play',
-	'/pages/new',
-	'/pages/edit',
 	'/notes/create',
 	'/my/drive',
 ] as const;
@@ -149,11 +140,8 @@ export function filterCommandItems(
 
 export function resolveSearchTarget(
 	rawInput: string,
-): { kind: 'route'; path: string } | { kind: 'lookup'; query: string } {
+): { kind: 'route'; path: string } {
 	const trimmed = rawInput.trim();
-	if (/^https?:\/\//i.test(trimmed)) {
-		return { kind: 'lookup', query: trimmed };
-	}
 	if (trimmed.startsWith('@') && trimmed.length > 1 && !/\s/.test(trimmed)) {
 		return { kind: 'route', path: `/${trimmed}` };
 	}
@@ -165,22 +153,9 @@ export function resolveSearchTarget(
 }
 
 export function runPakkiNavAction(
-	actionId: PakkiNavActionId,
+	_actionId: PakkiNavActionId,
 	actions: PakkiBridgeActions,
-	anchorEl: HTMLElement | null,
+	_anchorEl: HTMLElement | null,
 ): void {
-	switch (actionId) {
-		case 'lookup':
-			void actions.openLookup();
-			break;
-		case 'tools':
-			actions.openToolsMenu(anchorEl);
-			break;
-		case 'clearCache':
-			void actions.clearCache();
-			break;
-		case 'launchPad':
-			void actions.openLaunchPad(anchorEl);
-			break;
-	}
+	void actions.clearCache();
 }

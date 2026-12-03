@@ -147,20 +147,6 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		h('span', null, i18n.ts.antennas),
 	),
 	),
-	snapshot.user && h('button', {
-		type: 'button',
-		role: 'menuitem',
-		className: styles.filterRow,
-		onClick: () => {
-			onSetOverlay({ kind: 'none' });
-			void actions.openChannelsMenu(filterButtonRef.current);
-		},
-	},
-	h('span', { className: styles.filterRowLeft },
-		h('i', { className: 'ti ti-device-tv' }),
-		h('span', null, i18n.ts.channel),
-	),
-	),
 	h('div', { className: styles.popoverDivider }),
 	h('button', {
 		type: 'button',
@@ -219,13 +205,16 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	);
 
 	if (isMobile) {
+		const drawerOpen = overlay.kind === 'drawer';
 		return h('header', { className: styles.topBar, 'data-pakki-mobile-topbar': 'true' },
 			h('div', { className: styles.mobileTopRow },
 				h('button', {
 					type: 'button',
 					className: styles.mobileAvatarBtn,
 					'aria-label': i18n.ts.menu,
-					onClick: () => onSetOverlay({ kind: 'mobileDrawer' }),
+					'aria-expanded': drawerOpen,
+					'data-pakki-drawer-trigger': 'true',
+					onClick: () => onSetOverlay(drawerOpen ? { kind: 'none' } : { kind: 'drawer' }),
 				},
 				snapshot.user
 					? h('img', {

@@ -15,7 +15,7 @@ export const PAKKI_LIGHT_THEME: Theme = {
 	props: {
 		accent: '#111113',
 		accentedBg: 'rgba(17, 17, 19, 0.06)',
-		love: '#9e2a2b',
+		love: '#d63342',
 		focus: 'rgba(17, 17, 19, 0.24)',
 		bg: '#ffffff',
 		fg: '#111113',
@@ -91,7 +91,7 @@ export const PAKKI_DARK_THEME: Theme = {
 	props: {
 		accent: '#f4f4f6',
 		accentedBg: 'rgba(244, 244, 246, 0.10)',
-		love: '#d97375',
+		love: '#ef5b67',
 		focus: 'rgba(244, 244, 246, 0.28)',
 		bg: '#000000',
 		fg: '#f4f4f6',

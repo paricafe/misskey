@@ -4,13 +4,13 @@
  */
 
 .mobileBottomBar {
-	position: fixed;
+	position: absolute;
 	bottom: calc(10px + env(safe-area-inset-bottom, 0px));
 	left: 12px;
 	right: 12px;
 	z-index: 40;
 	display: grid;
-	grid-template-columns: repeat(5, 1fr);
+	grid-template-columns: repeat(4, 1fr);
 	height: 56px;
 	padding: 4px;
 	gap: 2px;
@@ -51,7 +51,7 @@
 }
 
 .mobileFab {
-	position: fixed;
+	position: absolute;
 	right: 16px;
 	bottom: calc(78px + env(safe-area-inset-bottom, 0px));
 	z-index: 42;
@@ -75,44 +75,45 @@
 	}
 }
 
-.drawerBackdrop {
-	position: fixed;
-	inset: 0;
-	z-index: 70;
-	background: var(--MI_THEME-modalBg);
-	animation: pakkiFadeIn 180ms var(--pakki-ease-out);
-}
+.drawerAccountPill {
+	background: var(--pakki-surface-nested);
 
-.drawerPanel {
-	position: fixed;
-	top: 10px;
-	left: 10px;
-	bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-	z-index: 75;
-	width: min(300px, 84vw);
-	background: var(--MI_THEME-popup);
-	border: none;
-	border-radius: var(--pakki-radius-xl);
-	corner-shape: var(--pakki-corner);
-	box-shadow: var(--pakki-shadow-floating);
-	display: flex;
-	flex-direction: column;
-	overflow-y: auto;
-	padding: 18px 14px 20px;
-	box-sizing: border-box;
-	animation: pakkiSlideRight 220ms var(--pakki-ease-out);
+	&:hover {
+		background: var(--pakki-surface-hover);
+	}
 }
 
 .drawerStats {
 	display: flex;
-	gap: 14px;
-	padding: 12px 14px;
+	gap: 8px;
+	padding: 8px 10px;
 	border-bottom: none;
 	border-radius: var(--pakki-radius-md);
 	corner-shape: var(--pakki-corner);
-	background: var(--pakki-surface);
-	margin-bottom: 10px;
+	background: var(--pakki-surface-nested);
+	margin: 8px 0 8px;
 	font-size: 13px;
+}
+
+.drawerStatBtn {
+	flex: 1;
+	display: inline-flex;
+	align-items: baseline;
+	justify-content: center;
+	padding: 4px 6px;
+	border: none;
+	border-radius: var(--pakki-radius-xs);
+	corner-shape: var(--pakki-corner);
+	background: transparent;
+	color: var(--MI_THEME-fg);
+	font-family: inherit;
+	font-size: 13px;
+	cursor: pointer;
+	transition: background-color 120ms var(--pakki-ease-out);
+
+	&:hover {
+		background: var(--pakki-surface-hover);
+	}
 }
 
 .drawerStatNum {
@@ -121,29 +122,89 @@
 	margin-right: 4px;
 }
 
-.drawerStatLabel {
+.sideDrawer {
+	position: absolute;
+	top: 0;
+	left: 0;
+	bottom: 0;
+	z-index: 10;
+	width: var(--pakki-drawer-w);
+	box-sizing: border-box;
+	overflow-y: auto;
+	overflow-x: hidden;
+	padding: 16px 12px calc(24px + env(safe-area-inset-bottom, 0px));
+	background: var(--pakki-drawer-bg);
+	color: var(--MI_THEME-fg);
+	scrollbar-width: none;
+
+	&::-webkit-scrollbar {
+		display: none;
+	}
+
+	&.sideDrawerClosed {
+		pointer-events: none;
+	}
+}
+
+.popoverSection {
+	padding: 4px;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+
+	& + & {
+		border-top: none;
+		margin-top: 8px;
+		padding-top: 4px;
+	}
+}
+
+.popoverHeading {
+	padding: 4px 10px;
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
 	color: var(--pakki-fg-muted);
 }
 
-@media (max-width: 390px) {
-	.drawerPanel {
-		width: min(304px, calc(100vw - 44px));
-		padding: 12px 10px 24px;
+.popoverItem {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	width: 100%;
+	padding: 9px 10px;
+	border: none;
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
+	background: transparent;
+	color: var(--MI_THEME-fg);
+	font-family: inherit;
+	font-size: 14px;
+	text-align: left;
+	cursor: pointer;
+	box-sizing: border-box;
+	transition: background-color 120ms var(--pakki-ease-out);
+
+	&:hover {
+		background: var(--pakki-surface-hover);
 	}
 }
 
-@keyframes pakkiFadeIn {
-	from { opacity: 0; }
-	to { opacity: 1; }
+@media (max-width: 720px) {
+	.sideDrawer {
+		padding: 12px 10px calc(20px + env(safe-area-inset-bottom, 0px));
+	}
+
+	.popoverSection + .popoverSection {
+		margin-top: 4px;
+	}
+
+	.popoverItem {
+		padding: 7px 10px;
+	}
 }
 
-@keyframes pakkiSlideRight {
-	from {
-		opacity: 0.4;
-		transform: translate3d(-100%, 0, 0);
-	}
-	to {
-		opacity: 1;
-		transform: translate3d(0, 0, 0);
-	}
+.drawerStatLabel {
+	color: var(--pakki-fg-muted);
 }

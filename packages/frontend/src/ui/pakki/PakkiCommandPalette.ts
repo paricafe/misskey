@@ -94,14 +94,6 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 				run: onToggleWide,
 			},
 			{
-				id: 'act-lookup',
-				label: i18n.ts.lookup,
-				icon: 'ti ti-world-search',
-				keywords: ['lookup', 'url', 'ap'],
-				group: 'action',
-				run: () => void actions.openLookup(),
-			},
-			{
 				id: 'ui-default',
 				label: `${i18n.ts.switchUi}: ${i18n.ts.default}`,
 				icon: 'ti ti-devices',
@@ -135,13 +127,7 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 				icon: 'ti ti-search',
 				keywords: [trimmed],
 				group: 'action' as const,
-				run: () => {
-					if (resolved.kind === 'lookup') {
-						void actions.openLookup(resolved.query);
-					} else {
-						actions.navigate(resolved.path);
-					}
-				},
+				run: () => actions.navigate(resolved.path),
 			},
 		];
 	}, [actions, baseItems, deferredQuery]);

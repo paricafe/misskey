@@ -8,7 +8,6 @@ import { cx, Fragment, h } from './h.js';
 import composerStyles from './pakki-composer.module.scss';
 import type {
 	PakkiAttachedFile,
-	PakkiChannelSummary,
 	PakkiNoteVisibility,
 	PakkiPollDraft,
 	PakkiUserLite,
@@ -21,7 +20,6 @@ type PakkiComposerExtrasProps = {
 	poll: PakkiPollDraft | null;
 	visibility: PakkiNoteVisibility;
 	visibleUsers: PakkiUserLite[];
-	selectedChannel: PakkiChannelSummary | null;
 	submitting: boolean;
 	onToggleSensitive: (fileId: string) => void;
 	onEditCaption: (fileId: string) => void;
@@ -29,7 +27,6 @@ type PakkiComposerExtrasProps = {
 	onChangePoll: (next: PakkiPollDraft | null) => void;
 	onAddRecipient: () => void;
 	onRemoveRecipient: (userId: string) => void;
-	onClearChannel: () => void;
 };
 
 const POLL_EXPIRY_OPTIONS: ReadonlyArray<{ value: string; label: () => string }> = [
@@ -47,7 +44,6 @@ export const PakkiComposerExtras = memo<PakkiComposerExtrasProps>(({
 	poll,
 	visibility,
 	visibleUsers,
-	selectedChannel,
 	submitting,
 	onToggleSensitive,
 	onEditCaption,
@@ -55,36 +51,15 @@ export const PakkiComposerExtras = memo<PakkiComposerExtrasProps>(({
 	onChangePoll,
 	onAddRecipient,
 	onRemoveRecipient,
-	onClearChannel,
 }) => {
-	const hasContent = selectedChannel != null
-		|| visibility === 'specified'
+	const hasContent = visibility === 'specified'
 		|| attachedFiles.length > 0
 		|| uploadingCount > 0
 		|| poll != null;
 	if (!hasContent) return null;
 
 	return h(Fragment, null,
-		selectedChannel && h('div', { className: composerStyles.composerMetaRow },
-			h('span', { className: composerStyles.composerChip },
-				h('span', {
-					className: composerStyles.channelSwatch,
-					style: { backgroundColor: selectedChannel.color !== '' ? selectedChannel.color : 'var(--MI_THEME-fg)' },
-				}),
-				h('i', { className: 'ti ti-device-tv' }),
-				h('span', null, selectedChannel.name),
-				h('button', {
-					type: 'button',
-					disabled: submitting,
-					className: composerStyles.chipRemoveBtn,
-					'aria-label': i18n.ts.remove,
-					title: i18n.ts.remove,
-					onClick: onClearChannel,
-				}, h('i', { className: 'ti ti-x' })),
-			),
-		),
-
-		!selectedChannel && visibility === 'specified' && h('div', { className: composerStyles.composerMetaRow },
+		visibility === 'specified' && h('div', { className: composerStyles.composerMetaRow },
 			h('span', { className: composerStyles.metaLabel }, `${i18n.ts.recipient}:`),
 			visibleUsers.map((u) => h('span', { key: u.id, className: composerStyles.composerChip },
 				h('span', null, u.host ? `@${u.username}@${u.host}` : `@${u.username}`),

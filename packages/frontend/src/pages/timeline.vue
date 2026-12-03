@@ -38,10 +38,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { computed, watch, provide, useTemplateRef, ref, onMounted, onActivated } from 'vue';
+import { ui } from '@@/js/config.js';
 import type { Tab } from '@/components/global/MkPageHeader.tabs.vue';
 import type { MenuItem } from '@/types/menu.js';
 import type { BasicTimelineType } from '@/timelines.js';
 import type { PageHeaderItem } from '@/types/page-header.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import MkStreamingNotesTimeline from '@/components/MkStreamingNotesTimeline.vue';
 import MkPostForm from '@/components/MkPostForm.vue';
 import MkButton from '@/components/MkButton.vue';
@@ -65,9 +67,16 @@ useGlobalEvent('reloadTimeline', () => {
 
 type TimelinePageSrc = BasicTimelineType | `list:${string}`;
 
+const isPakkiUi = isPakkiUiMode(ui);
 const srcWhenNotSignin = ref<'local' | 'global'>(isAvailableBasicTimeline('local') ? 'local' : 'global');
 const src = computed<TimelinePageSrc>({
-	get: () => ($i ? store.r.tl.value.src : srcWhenNotSignin.value),
+	get: () => {
+		const raw = $i ? store.r.tl.value.src : srcWhenNotSignin.value;
+		if (isPakkiUi && raw === 'social') {
+			return (availableBasicTimelines().find((tl) => tl !== 'social') ?? 'home') as TimelinePageSrc;
+		}
+		return raw;
+	},
 	set: (x) => saveSrc(x),
 });
 const withRenotes = computed<boolean>({
@@ -154,8 +163,15 @@ function saveTlFilter(key: keyof typeof store.s.tl.filter, newValue: boolean) {
 }
 
 function switchTlIfNeeded() {
+	if (isPakkiUi && store.r.tl.value.src === 'social') {
+		saveSrc((availableBasicTimelines().find((tl) => tl !== 'social') ?? 'home') as TimelinePageSrc);
+		return;
+	}
 	if (isBasicTimeline(src.value) && !isAvailableBasicTimeline(src.value)) {
-		src.value = availableBasicTimelines()[0];
+		const fallback = isPakkiUi
+			? (availableBasicTimelines().find((tl) => tl !== 'social') ?? 'home')
+			: availableBasicTimelines()[0];
+		src.value = fallback as TimelinePageSrc;
 	}
 }
 
@@ -231,7 +247,7 @@ const headerTabs = computed(() => [...(prefer.r.pinnedUserLists.value.map(l => (
 	title: l.name,
 	icon: 'ti ti-star',
 	iconOnly: true,
-}))), ...availableBasicTimelines().map(tl => ({
+}))), ...availableBasicTimelines().filter(tl => !isPakkiUi || tl !== 'social').map(tl => ({
 	key: tl,
 	title: i18n.ts._timelines[tl],
 	icon: basicTimelineIconClass(tl),
@@ -246,14 +262,14 @@ const headerTabs = computed(() => [...(prefer.r.pinnedUserLists.value.map(l => (
 	title: i18n.ts.antennas,
 	iconOnly: true,
 	onClick: chooseAntenna,
-}, {
+}, ...(!isPakkiUi ? [{
 	icon: 'ti ti-device-tv',
 	title: i18n.ts.channel,
 	iconOnly: true,
 	onClick: chooseChannel,
-}] as Tab[]);
+}] : [])] as Tab[]);
 
-const headerTabsWhenNotLogin = computed(() => [...availableBasicTimelines().map(tl => ({
+const headerTabsWhenNotLogin = computed(() => [...availableBasicTimelines().filter(tl => !isPakkiUi || tl !== 'social').map(tl => ({
 	key: tl,
 	title: i18n.ts._timelines[tl],
 	icon: basicTimelineIconClass(tl),

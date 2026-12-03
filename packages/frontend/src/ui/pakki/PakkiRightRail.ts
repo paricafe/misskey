@@ -16,7 +16,6 @@ type PakkiRightRailProps = {
 	snapshot: PakkiSnapshot;
 	actions: PakkiBridgeActions;
 	hidden: boolean;
-	widgetsSlotRef: (node: HTMLDivElement | null) => void;
 	searchInputRef: (node: HTMLInputElement | null) => void;
 	onSetOverlay: (next: PakkiOverlayState) => void;
 };
@@ -25,13 +24,11 @@ export const PakkiRightRail = memo<PakkiRightRailProps>(({
 	snapshot,
 	actions,
 	hidden,
-	widgetsSlotRef,
 	searchInputRef,
 	onSetOverlay,
 }) => {
 	const [query, setQuery] = useState('');
 	const [trends, setTrends] = useState<PakkiTrendItem[]>([]);
-	const [widgetsOpen, setWidgetsOpen] = useState(false);
 	const mountedRef = useRef(true);
 
 	const refreshTrends = useCallback(async () => {
@@ -71,11 +68,7 @@ export const PakkiRightRail = memo<PakkiRightRailProps>(({
 			return;
 		}
 		const resolved = resolveSearchTarget(query);
-		if (resolved.kind === 'lookup') {
-			void actions.openLookup(resolved.query);
-		} else {
-			actions.navigate(resolved.path);
-		}
+		actions.navigate(resolved.path);
 	}, [actions, query]);
 
 	return h('aside', {
@@ -127,28 +120,6 @@ export const PakkiRightRail = memo<PakkiRightRailProps>(({
 			h('span', { className: styles.trendCount }, i18n.tsx.nUsersMentioned({ n: item.usersCount })),
 		),
 		)),
-		),
-
-		h('section', {
-			className: styles.railSection,
-			'aria-label': i18n.ts.widgets,
-		},
-		h('div', { className: styles.railSectionHeader },
-			h('h2', { className: styles.railSectionTitle }, i18n.ts.widgets),
-			h('button', {
-				type: 'button',
-				className: componentStyles.iconBtn,
-				'aria-label': i18n.ts.widgets,
-				'aria-expanded': widgetsOpen,
-				onClick: () => setWidgetsOpen((prev) => !prev),
-			}, h('i', { className: widgetsOpen ? 'ti ti-chevron-up' : 'ti ti-chevron-down' })),
-		),
-		h('div', {
-			id: 'pakki-widgets-slot',
-			ref: widgetsSlotRef,
-			className: styles.widgetsBody,
-			style: widgetsOpen ? undefined : { display: 'none' },
-		}),
 		),
 
 		h('div', { className: styles.utilityFooter },

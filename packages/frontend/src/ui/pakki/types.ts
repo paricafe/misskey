@@ -13,9 +13,8 @@ export type PakkiViewportMode = 'desktop' | 'compact' | 'mobile';
 
 export type PakkiOverlayState =
 	| { kind: 'none' }
-	| { kind: 'moreMenu' }
 	| { kind: 'timelineFilter' }
-	| { kind: 'mobileDrawer' }
+	| { kind: 'drawer' }
 	| { kind: 'commandPalette' };
 
 export type PakkiNoteVisibility = 'public' | 'home' | 'followers' | 'specified';
@@ -33,7 +32,7 @@ export type PakkiTimelineTab = {
 	icon: string;
 };
 
-export type PakkiNavActionId = 'lookup' | 'tools' | 'clearCache' | 'launchPad';
+export type PakkiNavActionId = 'clearCache';
 
 export type PakkiNavGroup = 'feeds' | 'personal' | 'more';
 
@@ -62,7 +61,6 @@ export type PakkiCommandItem = {
 export type PakkiSlotTargets = {
 	page: HTMLDivElement | null;
 	banners: HTMLDivElement | null;
-	widgets: HTMLDivElement | null;
 };
 
 export type PakkiUserSummary = {
@@ -126,12 +124,6 @@ export type PakkiReactionAcceptance =
 	| 'nonSensitiveOnly'
 	| 'nonSensitiveOnlyForLocalLikeOnlyForRemote';
 
-export type PakkiChannelSummary = {
-	id: string;
-	name: string;
-	color: string;
-};
-
 export type PakkiUserLite = {
 	id: string;
 	username: string;
@@ -152,7 +144,6 @@ export type PakkiQuickNotePayload = {
 		expiredAfter?: number;
 	};
 	visibleUserIds?: string[];
-	channelId?: string;
 	reactionAcceptance?: PakkiReactionAcceptance;
 };
 
@@ -173,7 +164,6 @@ export type PakkiBridgeActions = {
 	editFileCaption: (fileId: string, currentCaption: string | null) => Promise<string | null | undefined>;
 	pickEmoji: (anchorEl: HTMLElement | null, onChosen: (emoji: string) => void) => void;
 	pickUser: () => Promise<PakkiUserLite | null>;
-	loadMyChannels: () => Promise<PakkiChannelSummary[]>;
 	switchUi: (target: UiMode) => void;
 	toggleDarkMode: () => Promise<void>;
 	toggleRealtimeMode: () => void;
@@ -182,14 +172,9 @@ export type PakkiBridgeActions = {
 	reloadTimeline: () => void;
 	openListsMenu: (anchorEl: HTMLElement | null) => Promise<void>;
 	openAntennasMenu: (anchorEl: HTMLElement | null) => Promise<void>;
-	openChannelsMenu: (anchorEl: HTMLElement | null) => Promise<void>;
 	openAccountMenu: (anchorEl: HTMLElement | null) => Promise<void>;
 	openInstanceMenu: (anchorEl: HTMLElement | null) => void;
-	openLaunchPad: (anchorEl: HTMLElement | null) => Promise<void>;
-	openLookup: (query?: string) => Promise<void>;
-	openToolsMenu: (anchorEl: HTMLElement | null) => void;
 	clearCache: () => Promise<void>;
-	openWidgetsDrawer: () => void;
 	openSignin: () => Promise<void>;
 	openSignup: () => Promise<void>;
 	loadTrends: () => Promise<PakkiTrendItem[]>;
