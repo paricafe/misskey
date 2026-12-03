@@ -446,6 +446,7 @@ export class NoteEntityService implements OnModuleInit {
 				myVotes?: Map<MiNote['id'], MiPollVote[]>;
 				channels?: Map<MiChannel['id'], MiChannel | null>;
 				missingEmojiKeys?: ReadonlySet<string>;
+				threadRoots?: Map<MiNote['id'], MiNote | null>;
 			};
 		},
 	): Promise<Packed<'Note'>> {
@@ -488,6 +489,11 @@ export class NoteEntityService implements OnModuleInit {
 		const packedUsers = options?._hint_?.packedUsers;
 		const missingEmojiKeys = options?._hint_?.missingEmojiKeys;
 
+		const threadRootId = (opts.detail && note.replyId != null && note.threadId != null && note.threadId !== note.replyId)
+			? note.threadId
+			: null;
+		const threadRootHintMap = options?._hint_?.threadRoots;
+
 		const packed: Packed<'Note'> = await awaitAll({
 			id: note.id,
 			createdAt: this.idService.parse(note.id).date.toISOString(),
@@ -521,6 +527,7 @@ export class NoteEntityService implements OnModuleInit {
 			files: packedFiles != null ? this.packAttachedFiles(note.fileIds, packedFiles) : this.driveFileEntityService.packManyByIds(note.fileIds),
 			replyId: note.replyId,
 			renoteId: note.renoteId,
+			threadId: note.threadId ?? undefined,
 			channelId: note.channelId ?? undefined,
 			channel: channel ? {
 				id: channel.id,
@@ -544,6 +551,17 @@ export class NoteEntityService implements OnModuleInit {
 					withReactionAndUserPairCache: opts.withReactionAndUserPairCache,
 					_hint_: options?._hint_,
 				})) : undefined,
+
+				threadRoot: threadRootId
+					? ((threadRootHintMap?.has(threadRootId) && threadRootHintMap.get(threadRootId) == null)
+						? null
+						: nullIfEntityNotFound(this.pack(threadRootHintMap?.get(threadRootId) ?? threadRootId, me, {
+							detail: false,
+							skipHide: opts.skipHide,
+							withReactionAndUserPairCache: opts.withReactionAndUserPairCache,
+							_hint_: options?._hint_,
+						})))
+					: undefined,
 
 				renote: (note.renoteId && note.renote === null) ? null : note.renoteId ? nullIfEntityNotFound(this.pack(note.renote ?? note.renoteId, me, {
 					detail: true,
@@ -695,8 +713,38 @@ export class NoteEntityService implements OnModuleInit {
 			}
 		};
 		const includeNested = options?.detail !== false;
+		const threadRoots = new Map<MiNote['id'], MiNote | null>();
+		if (includeNested) {
+			const threadRootIds = new Set<MiNote['id']>();
+			const visitedThread = new Set<MiNote['id']>();
+			for (const root of notes) {
+				let cur: MiNote | null = root;
+				while (cur != null && !visitedThread.has(cur.id)) {
+					visitedThread.add(cur.id);
+					if (cur.replyId != null && cur.threadId != null && cur.threadId !== cur.replyId) {
+						threadRootIds.add(cur.threadId);
+					}
+					cur = cur.renote;
+				}
+			}
+			if (threadRootIds.size > 0) {
+				for (const id of threadRootIds) threadRoots.set(id, null);
+				const fetchedRoots = await this.notesRepository.findBy({
+					id: In([...threadRootIds]),
+				});
+				for (const rootNote of fetchedRoots) {
+					threadRoots.set(rootNote.id, rootNote);
+				}
+			}
+		}
+
 		for (const note of notes) {
 			collectNoteMeta(note, includeNested);
+		}
+		for (const threadRoot of threadRoots.values()) {
+			if (threadRoot != null) {
+				collectNoteMeta(threadRoot, false);
+			}
 		}
 
 		const channels = new Map<MiChannel['id'], MiChannel | null>();
@@ -708,10 +756,14 @@ export class NoteEntityService implements OnModuleInit {
 			for (const channel of fetchedChannels) channels.set(channel.id, channel);
 		}
 
+		const threadRootList = [...threadRoots.values()].filter((n): n is MiNote => n != null);
 		const missingEmojiKeys = await this.customEmojiService.prefetchEmojis(
-			this.aggregateNoteEmojis(notes, bufferedReactions, includeNested),
+			this.aggregateNoteEmojis([...notes, ...threadRootList], bufferedReactions, includeNested),
 		);
-		const fileIds = notes.map(n => [n.fileIds, n.renote?.fileIds, n.reply?.fileIds]).flat(2).filter(x => x != null);
+		const fileIds = [
+			...notes.map(n => [n.fileIds, n.renote?.fileIds, n.reply?.fileIds]),
+			...threadRootList.map(r => [r.fileIds]),
+		].flat(2).filter(x => x != null);
 		const packedFiles = fileIds.length > 0 ? await this.driveFileEntityService.packManyByIdsMap(fileIds) : new Map();
 		const users = [...usersById.values()];
 		const packedUsers = await this.userEntityService.packMany(users, me)
@@ -728,6 +780,7 @@ export class NoteEntityService implements OnModuleInit {
 				myVotes,
 				channels,
 				missingEmojiKeys: missingEmojiKeys ?? undefined,
+				threadRoots,
 			},
 		})));
 	}

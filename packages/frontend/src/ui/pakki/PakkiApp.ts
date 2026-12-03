@@ -13,6 +13,7 @@ import { PakkiQuickComposer } from './PakkiQuickComposer.js';
 import { PakkiRightRail } from './PakkiRightRail.js';
 import { PakkiCommandPalette } from './PakkiCommandPalette.js';
 import { PakkiMobileNav } from './PakkiMobileNav.js';
+import { usePakkiNavDrag } from './use-pakki-nav-drag.js';
 import shellStyles from './pakki-shell.module.scss';
 import type { PakkiBridge, PakkiOverlayState, PakkiSlotTargets } from './types.js';
 
@@ -84,6 +85,12 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 	const isMobile = snapshot.viewport === 'mobile';
 	const hideRightRail = isMobile || snapshot.viewport !== 'desktop' || wideLayout;
 	const drawerOpen = overlay.kind === 'drawer';
+	const navDrag = usePakkiNavDrag({
+		enabled: Boolean(snapshot.user) && !isMobile,
+		drawerOpen,
+		navPrimary: snapshot.navPrimary,
+		actions: bridge.actions,
+	});
 
 	useEffect(() => {
 		const handleToggleDrawer = () => {
@@ -180,6 +187,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 		snapshot,
 		actions: bridge.actions,
 		wideOverride,
+		navDrag,
 		onToggleWide: toggleWide,
 		onDismiss: dismissOverlay,
 	}),
@@ -207,6 +215,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 		snapshot,
 		actions: bridge.actions,
 		overlay,
+		navDrag,
 		onSetOverlay: setOverlay,
 		onScrollToTop: scrollToTop,
 	}),
@@ -259,7 +268,10 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 		ref: dismissShieldRef,
 		className: shellStyles.stageDismissShield,
 		'data-pakki-stage-dismiss': 'true',
-		onClick: dismissOverlay,
+		onClick: () => {
+			if (navDrag.shouldSuppressClick()) return;
+			dismissOverlay();
+		},
 	}),
 	),
 
@@ -279,5 +291,22 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 		onToggleWide: toggleWide,
 		onDismiss: dismissOverlay,
 	}),
+
+	navDrag.active && h('div', {
+		className: cx(
+			shellStyles.navDragGhost,
+			snapshot.viewport === 'compact' && navDrag.active.source === 'primary' && shellStyles.navItemCompact,
+		),
+		'data-pakki-nav-ghost': navDrag.active.item.id,
+		style: {
+			width: `${navDrag.active.width}px`,
+			transform: `translate3d(${Math.round(navDrag.active.pointerX - navDrag.active.offsetX)}px, ${Math.round(navDrag.active.pointerY - navDrag.active.offsetY)}px, 0)`,
+		},
+	},
+	h('span', { className: shellStyles.navIconWrap },
+		h('i', { className: navDrag.active.item.icon }),
+	),
+	!(snapshot.viewport === 'compact' && navDrag.active.source === 'primary') && h('span', { className: shellStyles.navLabel }, navDrag.active.item.label),
+	),
 	);
 });

@@ -44,7 +44,7 @@ import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { ApRendererService } from '@/core/activitypub/ApRendererService.js';
 import { ChatService } from '@/core/ChatService.js';
-import { isFederatedDirectMessageNote } from '@/misc/is-direct-message-note.js';
+import { getDirectMessageConversationKey, isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { ApDeliverManagerService } from '@/core/activitypub/ApDeliverManagerService.js';
 import { RemoteUserResolveService } from '@/core/RemoteUserResolveService.js';
 import { bindThis } from '@/decorators.js';
@@ -792,15 +792,15 @@ export class NoteCreateService implements OnApplicationShutdown {
 			this.hashtagService.updateHashtags(user, tags);
 		}
 
-		const isFederatedDm = isFederatedDirectMessageNote(note, data.visibleUsers ?? mentionedUsers);
+		const isDirectMessage = isDirectMessageNote(note);
 
 		this.incNotesCountOfUser(user);
 
-		if (!isFederatedDm) {
+		if (!isDirectMessage) {
 			this.pushToTl(note, user);
 		}
 
-		const matchedAntennas = isFederatedDm
+		const matchedAntennas = isDirectMessage
 			? Promise.resolve([])
 			: this.antennaService.addNoteToAntennas({
 				...note,
@@ -875,7 +875,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 
 			const noteObj = await this.noteEntityService.pack(note, null, { skipHide: true, withReactionAndUserPairCache: true });
 
-			if (!isFederatedDm) {
+			if (!isDirectMessage) {
 				this.globalEventService.publishNotesStream(noteObj);
 
 				this.roleService.addNoteToRoleTimeline(noteObj);
@@ -891,7 +891,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 
 			const nm = new NotificationManager(this.mutingsRepository, this.notificationService, this.followingsRepository, user, note);
 
-			await this.createMentionedEvents(mentionedUsers, note, nm, isFederatedDm);
+			await this.createMentionedEvents(mentionedUsers, note, nm, isDirectMessage);
 
 			if (data.reply) {
 				if (data.reply.userHost === null) {
@@ -902,7 +902,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 						});
 
 					if (!muted) {
-						if (!isFederatedDm) {
+						if (!isDirectMessage) {
 							nm.push(data.reply.userId, 'reply');
 						}
 
@@ -925,7 +925,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 							return null;
 						});
 
-					if (muted === false && !isFederatedDm) {
+					if (muted === false && !isDirectMessage) {
 						nm.push(data.renote.userId, type);
 					}
 
@@ -939,7 +939,7 @@ export class NoteCreateService implements OnApplicationShutdown {
 				}
 			}
 
-			if (!isFederatedDm) {
+			if (!isDirectMessage) {
 				nm.notify();
 			}
 		}
@@ -1073,9 +1073,12 @@ export class NoteCreateService implements OnApplicationShutdown {
 	}
 
 	@bindThis
-	private async createMentionedEvents(mentionedUsers: MinimumUser[], note: MiNote, nm: NotificationManager, isFederatedDm = false) {
+	private async createMentionedEvents(mentionedUsers: MinimumUser[], note: MiNote, nm: NotificationManager, isDirectMessage = false) {
 		for (const u of mentionedUsers.filter(u => this.userEntityService.isLocalUser(u))) {
 			try {
+				if (isDirectMessage && u.id !== note.userId && !(note.visibleUserIds ?? []).includes(u.id)) {
+					continue;
+				}
 				if (await this.isMutedByRecipient(u.id, note.threadId ?? note.id, note)) {
 					continue;
 				}
@@ -1087,9 +1090,12 @@ export class NoteCreateService implements OnApplicationShutdown {
 				this.globalEventService.publishMainStream(u.id, 'mention', detailPackedNote);
 				this.webhookService.enqueueUserWebhook(u.id, 'mention', { note: detailPackedNote });
 
-				if (isFederatedDm) {
+				if (isDirectMessage) {
 					if (u.id !== note.userId) {
-						await this.chatService?.markFederatedDirectMessageUnread(u.id, note.userId, note.id);
+						const conversationKey = getDirectMessageConversationKey(note, u.id);
+						if (conversationKey) {
+							await this.chatService?.markDirectMessageUnread(u.id, conversationKey, note.id);
+						}
 					}
 				} else {
 					nm.push(u.id, 'mention');

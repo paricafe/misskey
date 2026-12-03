@@ -174,7 +174,7 @@ describe('federation of created notes', () => {
 	});
 });
 
-describe('federated direct message timeline and notification isolation', () => {
+describe('direct message timeline and notification isolation', () => {
 	function createService() {
 		const pushToTl = vi.fn();
 		const addNoteToAntennas = vi.fn().mockResolvedValue([]);
@@ -183,7 +183,7 @@ describe('federated direct message timeline and notification isolation', () => {
 		const addNoteToRoleTimeline = vi.fn();
 		const enqueueUserWebhook = vi.fn();
 		const createNotification = vi.fn();
-		const markFederatedDirectMessageUnread = vi.fn().mockResolvedValue(undefined);
+		const markDirectMessageUnread = vi.fn().mockResolvedValue(undefined);
 		const mutingsRepository = {
 			findBy: vi.fn().mockResolvedValue([]),
 		};
@@ -220,7 +220,7 @@ describe('federated direct message timeline and notification isolation', () => {
 			webhookService: { enqueueUserWebhook },
 			activeUsersChart: { write: vi.fn() },
 			cacheService,
-			chatService: { markFederatedDirectMessageUnread },
+			chatService: { markDirectMessageUnread },
 			logger: { error: vi.fn() },
 		});
 		for (const method of ['incNotesCountOfUser', 'index']) {
@@ -236,7 +236,7 @@ describe('federated direct message timeline and notification isolation', () => {
 			publishMainStream,
 			addNoteToRoleTimeline,
 			createNotification,
-			markFederatedDirectMessageUnread,
+			markDirectMessageUnread,
 		};
 	}
 
@@ -249,7 +249,7 @@ describe('federated direct message timeline and notification isolation', () => {
 			publishMainStream,
 			addNoteToRoleTimeline,
 			createNotification,
-			markFederatedDirectMessageUnread,
+			markDirectMessageUnread,
 		} = createService();
 
 		const note = {
@@ -275,50 +275,55 @@ describe('federated direct message timeline and notification isolation', () => {
 		expect(addNoteToRoleTimeline).not.toHaveBeenCalled();
 		expect(createNotification).not.toHaveBeenCalled();
 		expect(publishMainStream).toHaveBeenCalledWith('local-alice', 'mention', expect.objectContaining({ id: 'dm-note' }));
-		expect(markFederatedDirectMessageUnread).toHaveBeenCalledWith('local-alice', 'remote-carol', 'dm-note');
+		expect(markDirectMessageUnread).toHaveBeenCalledWith('local-alice', 'fed:remote-carol', 'dm-note');
 	});
 
-	test('keeps multi-user specified notes in timelines and notifications', async () => {
+	test('isolates local and mixed multi-user specified DMs from timelines/notifications and skips uninvited mentions', async () => {
 		const {
 			service,
 			pushToTl,
 			addNoteToAntennas,
 			publishNotesStream,
+			publishMainStream,
 			createNotification,
-			markFederatedDirectMessageUnread,
+			markDirectMessageUnread,
 		} = createService();
 
 		const note = {
 			id: 'group-note',
-			userId: 'remote-carol',
-			userHost: 'remote.example',
+			userId: 'local-bob',
+			userHost: null,
 			visibility: 'specified',
-			visibleUserIds: ['local-alice', 'remote-dave'],
+			visibleUserIds: ['local-alice', 'remote-carol'],
 		} as MiNote;
 
 		await service['postNoteCreated'](
 			note,
-			{ id: 'remote-carol', username: 'carol', host: 'remote.example', isBot: false },
+			{ id: 'local-bob', username: 'bob', host: null, isBot: false },
 			{
-				text: '@alice @dave group',
+				text: '@alice @carol @outsider group',
 				visibility: 'specified',
 				visibleUsers: [
 					{ id: 'local-alice', host: null },
-					{ id: 'remote-dave', host: 'other.example' },
+					{ id: 'remote-carol', host: 'remote.example' },
 				] as never,
 			},
 			false,
 			[],
 			[
 				{ id: 'local-alice', username: 'alice', host: null, uri: null },
-				{ id: 'remote-dave', username: 'dave', host: 'other.example', uri: null },
+				{ id: 'remote-carol', username: 'carol', host: 'remote.example', uri: null },
+				{ id: 'local-outsider', username: 'outsider', host: null, uri: null },
 			],
 		);
 
-		expect(pushToTl).toHaveBeenCalledOnce();
-		expect(addNoteToAntennas).toHaveBeenCalledOnce();
-		expect(publishNotesStream).toHaveBeenCalledOnce();
-		expect(markFederatedDirectMessageUnread).not.toHaveBeenCalled();
-		expect(createNotification).toHaveBeenCalledWith('local-alice', 'mention', { noteId: 'group-note' }, 'remote-carol');
+		expect(pushToTl).not.toHaveBeenCalled();
+		expect(addNoteToAntennas).not.toHaveBeenCalled();
+		expect(publishNotesStream).not.toHaveBeenCalled();
+		expect(createNotification).not.toHaveBeenCalled();
+		expect(publishMainStream).toHaveBeenCalledWith('local-alice', 'mention', expect.objectContaining({ id: 'dm-note' }));
+		expect(publishMainStream).not.toHaveBeenCalledWith('local-outsider', 'mention', expect.anything());
+		expect(markDirectMessageUnread).toHaveBeenCalledWith('local-alice', 'fedGroup:local-alice,local-bob,remote-carol', 'group-note');
+		expect(markDirectMessageUnread).toHaveBeenCalledTimes(1);
 	});
 });

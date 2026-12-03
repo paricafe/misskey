@@ -174,12 +174,22 @@ export const packedNoteSchema = {
 			format: 'id',
 			example: 'xxxxxxxxxx',
 		},
+		threadId: {
+			type: 'string',
+			optional: true, nullable: true,
+			format: 'id',
+		},
 		reply: {
 			type: 'object',
 			optional: true, nullable: true,
 			ref: 'Note',
 		},
 		renote: {
+			type: 'object',
+			optional: true, nullable: true,
+			ref: 'Note',
+		},
+		threadRoot: {
 			type: 'object',
 			optional: true, nullable: true,
 			ref: 'Note',

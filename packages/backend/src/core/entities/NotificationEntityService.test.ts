@@ -107,7 +107,7 @@ describe('NotificationEntityService followeeId filtering and notifier reuse', ()
 		expect(userEntityService.packMany).toHaveBeenCalledTimes(1);
 	});
 
-	test('filters historical 1-on-1 federated direct message notifications in packMany while keeping ordinary and group notifications', async () => {
+	test('filters direct message notifications (1v1 and group) in packMany while keeping ordinary notifications', async () => {
 		const users = [
 			{ id: 'requester', isSuspended: false, host: null },
 			{ id: 'liker', isSuspended: false, host: null },
@@ -117,7 +117,7 @@ describe('NotificationEntityService followeeId filtering and notifier reuse', ()
 		const notes = [
 			{ id: 'note-public', visibility: 'public', userId: 'liker', userHost: null, visibleUserIds: [] },
 			{ id: 'note-remote-dm', visibility: 'specified', userId: 'remote-carol', userHost: 'remote.example', visibleUserIds: ['user-a'] },
-			{ id: 'note-local-dm', visibility: 'specified', userId: 'user-a', userHost: null, visibleUserIds: ['remote-carol'] },
+			{ id: 'note-local-dm', visibility: 'specified', userId: 'user-a', userHost: null, visibleUserIds: ['local-bob'] },
 			{ id: 'note-group', visibility: 'specified', userId: 'remote-carol', userHost: 'remote.example', visibleUserIds: ['user-a', 'remote-dave'] },
 		];
 		const services: Record<string, unknown> = {
@@ -152,6 +152,6 @@ describe('NotificationEntityService followeeId filtering and notifier reuse', ()
 		];
 
 		const packed = await service.packMany(notifications, 'user-a');
-		expect(packed.map(x => x.id)).toEqual(['n-public', 'n-group']);
+		expect(packed.map(x => x.id)).toEqual(['n-public']);
 	});
 });

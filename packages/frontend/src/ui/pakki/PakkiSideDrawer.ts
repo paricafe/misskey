@@ -3,11 +3,12 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useState } from 'react';
-import type { DragEvent, MouseEvent } from 'react';
+import { memo, useCallback } from 'react';
+import type { MouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { cx, Fragment, h } from './h.js';
 import { runPakkiNavAction } from './layout-rules.js';
-import { decodePakkiNavDragPayload, encodePakkiNavDragPayload, groupSecondaryNavItems, hasPakkiNavDragPayload } from './nav-model.js';
+import { groupSecondaryNavItems } from './nav-model.js';
+import type { PakkiNavDragController } from './use-pakki-nav-drag.js';
 import { PakkiUiSwitcher } from './PakkiUiSwitcher.js';
 import shellStyles from './pakki-shell.module.scss';
 import mobileStyles from './pakki-mobile.module.scss';
@@ -19,6 +20,7 @@ type PakkiSideDrawerProps = {
 	snapshot: PakkiSnapshot;
 	actions: PakkiBridgeActions;
 	wideOverride: boolean;
+	navDrag: PakkiNavDragController;
 	onToggleWide: () => void;
 	onDismiss: () => void;
 };
@@ -28,6 +30,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 	snapshot,
 	actions,
 	wideOverride,
+	navDrag,
 	onToggleWide,
 	onDismiss,
 }) => {
@@ -49,13 +52,13 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 
 	const currentUser = snapshot.user;
 	const canEditNav = isOpen && Boolean(currentUser) && snapshot.viewport !== 'mobile';
-	const [dragOverRemove, setDragOverRemove] = useState(false);
+	const dragOverRemove = canEditNav && navDrag.dropTarget?.kind === 'drawer';
 
 	return h('aside', {
 		className: cx(
 			mobileStyles.sideDrawer,
 			!isOpen && mobileStyles.sideDrawerClosed,
-			canEditNav && dragOverRemove && mobileStyles.sideDrawerDropTarget,
+			dragOverRemove && mobileStyles.sideDrawerDropTarget,
 		),
 		role: isOpen ? 'dialog' : undefined,
 		'aria-modal': isOpen || undefined,
@@ -64,27 +67,6 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 		'data-pakki-drawer': 'true',
 		'data-pakki-drawer-open': isOpen ? 'true' : 'false',
 		inert: !isOpen ? true : undefined,
-		onDragOver: (ev: DragEvent<HTMLElement>) => {
-			if (!canEditNav || !hasPakkiNavDragPayload(ev.dataTransfer)) return;
-			ev.preventDefault();
-			if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
-			if (!dragOverRemove) setDragOverRemove(true);
-		},
-		onDragLeave: (ev: DragEvent<HTMLElement>) => {
-			if (!canEditNav) return;
-			if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) {
-				setDragOverRemove(false);
-			}
-		},
-		onDrop: (ev: DragEvent<HTMLElement>) => {
-			if (!canEditNav) return;
-			ev.preventDefault();
-			setDragOverRemove(false);
-			const payload = decodePakkiNavDragPayload(ev.dataTransfer);
-			if (payload?.source === 'primary' && payload.id !== 'timeline') {
-				actions.removeNavPrimaryItem(payload.id);
-			}
-		},
 	},
 	currentUser
 		? h(Fragment, null,
@@ -163,42 +145,30 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 		className: mobileStyles.popoverSection,
 	},
 	groupItems.map((item) => {
-		const navButton = h('button', {
-			...(!canEditNav ? { key: item.id } : {}),
+		const isDraggedSource = navDrag.active?.source === 'secondary' && navDrag.active.item.id === item.id;
+		return h('button', {
+			key: item.id,
 			type: 'button',
-			className: cx(mobileStyles.popoverItem, canEditNav && mobileStyles.popoverItemInRow),
-			onClick: (ev: MouseEvent<HTMLButtonElement>) => handleItemClick(item, ev.currentTarget),
+			...(canEditNav ? { 'data-pakki-drawer-nav-id': item.id } : {}),
+			className: cx(
+				mobileStyles.popoverItem,
+				canEditNav && mobileStyles.popoverItemDraggable,
+				isDraggedSource && mobileStyles.popoverItemDragging,
+			),
+			onPointerDown: canEditNav
+				? (ev: ReactPointerEvent<HTMLButtonElement>) => navDrag.startPress('secondary', item, ev)
+				: undefined,
+			onClick: (ev: MouseEvent<HTMLButtonElement>) => {
+				if (navDrag.shouldSuppressClick()) {
+					ev.preventDefault();
+					return;
+				}
+				handleItemClick(item, ev.currentTarget);
+			},
 		},
 		h('i', { className: item.icon }),
 		h('span', { className: shellStyles.navLabel }, item.label),
 		item.indicated && h('span', { className: shellStyles.navDot, style: { position: 'static', marginLeft: 'auto' } }),
-		);
-
-		if (!canEditNav) {
-			return navButton;
-		}
-
-		return h('div', {
-			key: item.id,
-			className: mobileStyles.drawerNavRow,
-			draggable: true,
-			'data-pakki-drawer-nav-id': item.id,
-			onDragStart: (ev: DragEvent<HTMLDivElement>) => {
-				encodePakkiNavDragPayload(ev.dataTransfer, { source: 'secondary', id: item.id });
-			},
-		},
-		navButton,
-		h('button', {
-			type: 'button',
-			className: mobileStyles.drawerPinBtn,
-			'data-pakki-nav-add': item.id,
-			'aria-label': `${i18n.ts.add}: ${item.label}`,
-			title: i18n.ts.add,
-			onClick: (ev: MouseEvent<HTMLButtonElement>) => {
-				ev.stopPropagation();
-				actions.addNavPrimaryItem(item.id);
-			},
-		}, h('i', { className: 'ti ti-plus' })),
 		);
 	}),
 	)),

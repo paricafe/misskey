@@ -58,6 +58,7 @@ function makeNote(overrides: Partial<MiNote> = {}): MiNote {
 
 function createService(overrides: {
 	usersRepository?: Record<string, unknown>;
+	notesRepository?: Record<string, unknown>;
 	followingsRepository?: Record<string, unknown>;
 	noteReactionsRepository?: Record<string, unknown>;
 	channelsRepository?: Record<string, unknown>;
@@ -97,7 +98,7 @@ function createService(overrides: {
 		moduleRef as never,
 		{ enableReactionsBuffering: false } as never,
 		(overrides.usersRepository ?? { findOneByOrFail: vi.fn().mockResolvedValue({ id: 'viewer' }) }) as never,
-		{} as never,
+		(overrides.notesRepository ?? {}) as never,
 		(overrides.followingsRepository ?? { exists: vi.fn().mockResolvedValue(true), count: vi.fn() }) as never,
 		{ findBy: vi.fn().mockResolvedValue([]) } as never,
 		{ findBy: vi.fn().mockResolvedValue([]) } as never,
@@ -211,5 +212,48 @@ describe('NoteEntityService batching and visibility optimizations', () => {
 		expect(userBlockingCache.fetch).not.toHaveBeenCalled();
 		expect(followingsRepository.exists).toHaveBeenCalledTimes(1);
 		expect(followingsRepository.count).not.toHaveBeenCalled();
+	});
+
+	test('batch-fetches threadRoot once in packMany when threadId differs from replyId', async () => {
+		const rootUser = { id: 'u-root' } as MiUser;
+		const midUser = { id: 'u-mid' } as MiUser;
+		const childUser = { id: 'u-child' } as MiUser;
+		const rootNote = makeNote({ id: 'root-1', userId: 'u-root', user: rootUser });
+		const directParent = makeNote({ id: 'mid-1', userId: 'u-mid', user: midUser, replyId: 'root-1', threadId: 'root-1' });
+		const deepReply = makeNote({
+			id: 'child-1',
+			userId: 'u-child',
+			user: childUser,
+			replyId: 'mid-1',
+			reply: directParent,
+			threadId: 'root-1',
+		});
+		const shallowReply = makeNote({
+			id: 'child-direct',
+			userId: 'u-child',
+			user: childUser,
+			replyId: 'root-1',
+			reply: rootNote,
+			threadId: 'root-1',
+		});
+		const notesRepository = {
+			findBy: vi.fn().mockResolvedValue([rootNote]),
+		};
+		const userEntityService = {
+			packMany: vi.fn().mockResolvedValue([
+				{ id: 'u-child' },
+				{ id: 'u-mid' },
+				{ id: 'u-root' },
+			]),
+		};
+		const service = createService({ notesRepository, userEntityService });
+		const packSpy = vi.fn().mockResolvedValue({ id: 'packed' });
+		Object.defineProperty(service, 'pack', { value: packSpy });
+
+		await service.packMany([deepReply, shallowReply], { id: 'viewer' });
+
+		expect(notesRepository.findBy).toHaveBeenCalledTimes(1);
+		const hint = packSpy.mock.calls[0][2]._hint_;
+		expect(hint.threadRoots.get('root-1')).toBe(rootNote);
 	});
 });

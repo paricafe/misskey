@@ -31,7 +31,7 @@ import { trackPromise } from '@/misc/promise-tracker.js';
 import { isQuote, isRenote } from '@/misc/is-renote.js';
 import { ReactionsBufferingService } from '@/core/ReactionsBufferingService.js';
 import { PER_NOTE_REACTION_USER_PAIR_CACHE_MAX } from '@/const.js';
-import { isFederatedDirectMessageNote } from '@/misc/is-direct-message-note.js';
+import { isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 
 const FALLBACK = '\u2764';
 
@@ -295,7 +295,7 @@ export class ReactionService {
 			userId: user.id,
 		});
 
-		if (note.userHost === null && !isFederatedDirectMessageNote(note, [{ id: user.id, host: user.host }])) {
+		if (note.userHost === null && !isDirectMessageNote(note)) {
 			const isThreadMuted = await this.noteThreadMutingsRepository.exists({
 				where: {
 					userId: note.userId,
@@ -313,27 +313,7 @@ export class ReactionService {
 
 		if (this.userEntityService.isLocalUser(user) && !note.localOnly) {
 			const content = this.apRendererService.addContext(await this.apRendererService.renderLike(record, note));
-			const dm = this.apDeliverManagerService.createDeliverManager(user, content);
-			if (note.userHost !== null) {
-				const reactee = await this.usersRepository.findOneBy({ id: note.userId });
-				dm.addDirectRecipe(reactee as MiRemoteUser);
-			}
-
-			if (['public', 'home', 'followers'].includes(note.visibility)) {
-				dm.addFollowersRecipe();
-			} else if (note.visibility === 'specified') {
-				const visibleUserIds = [...new Set(note.visibleUserIds)];
-				if (visibleUserIds.length > 0) {
-					const visibleUsers = await this.usersRepository.findBy({ id: In(visibleUserIds) });
-					for (const u of visibleUsers) {
-						if (this.userEntityService.isRemoteUser(u)) {
-							dm.addDirectRecipe(u as MiRemoteUser);
-						}
-					}
-				}
-			}
-
-			trackPromise(dm.execute());
+			await this.deliverReactionActivity(user, note, content);
 		}
 	}
 
@@ -358,13 +338,7 @@ export class ReactionService {
 
 		if (this.userEntityService.isLocalUser(user) && !note.localOnly) {
 			const content = this.apRendererService.addContext(this.apRendererService.renderUndo(await this.apRendererService.renderLike(exist, note), user));
-			const dm = this.apDeliverManagerService.createDeliverManager(user, content);
-			if (note.userHost !== null) {
-				const reactee = await this.usersRepository.findOneBy({ id: note.userId });
-				dm.addDirectRecipe(reactee as MiRemoteUser);
-			}
-			dm.addFollowersRecipe();
-			trackPromise(dm.execute());
+			await this.deliverReactionActivity(user, note, content);
 		}
 	}
 
@@ -393,14 +367,36 @@ export class ReactionService {
 
 		if (this.userEntityService.isLocalUser(user) && !note.localOnly) {
 			const content = this.apRendererService.addContext(this.apRendererService.renderUndo(await this.apRendererService.renderLike(exist, note), user));
-			const dm = this.apDeliverManagerService.createDeliverManager(user, content);
-			if (note.userHost !== null) {
-				const reactee = await this.usersRepository.findOneBy({ id: note.userId });
-				dm.addDirectRecipe(reactee as MiRemoteUser);
-			}
-			dm.addFollowersRecipe();
-			trackPromise(dm.execute());
+			await this.deliverReactionActivity(user, note, content);
 		}
+	}
+
+	private async deliverReactionActivity(
+		user: { id: MiUser['id']; host: MiUser['host']; isBot: MiUser['isBot']; },
+		note: MiNote,
+		content: Record<string, any>,
+	): Promise<void> {
+		const dm = this.apDeliverManagerService.createDeliverManager(user, content);
+		if (note.userHost !== null) {
+			const reactee = await this.usersRepository.findOneBy({ id: note.userId });
+			dm.addDirectRecipe(reactee as MiRemoteUser);
+		}
+
+		if (['public', 'home', 'followers'].includes(note.visibility)) {
+			dm.addFollowersRecipe();
+		} else if (note.visibility === 'specified') {
+			const visibleUserIds = [...new Set(note.visibleUserIds)];
+			if (visibleUserIds.length > 0) {
+				const visibleUsers = await this.usersRepository.findBy({ id: In(visibleUserIds) });
+				for (const u of visibleUsers) {
+					if (this.userEntityService.isRemoteUser(u)) {
+						dm.addDirectRecipe(u as MiRemoteUser);
+					}
+				}
+			}
+		}
+
+		trackPromise(dm.execute());
 	}
 
 	@bindThis

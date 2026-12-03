@@ -25,14 +25,14 @@ describe('notes/direct-messages', () => {
 		vi.spyOn(query, 'getMany').mockResolvedValue([]);
 
 		const chatService = {
-			readFederatedDirectMessage: vi.fn().mockResolvedValue(undefined),
+			readDirectMessage: vi.fn().mockResolvedValue(undefined),
 		};
 		const queryService = createQueryServiceMock(query);
 		const endpoint = new DirectMessagesEndpoint(
 			{ createQueryBuilder: () => query } as never,
 			{ packMany: vi.fn().mockResolvedValue([]) } as never,
 			queryService as never,
-			{ getUser: vi.fn().mockResolvedValue({ id: '9x00000002', host: 'remote.example' }) } as never,
+			{ getUser: vi.fn().mockResolvedValue({ id: '9x00000002', host: null }) } as never,
 			chatService as never,
 		);
 
@@ -45,7 +45,33 @@ describe('notes/direct-messages', () => {
 		expect(params).toContainEqual(['9x00000001', '9x00000002']);
 		expect(params).toContain('%100\\%\\_test%');
 		expect(queryService.generateBaseNoteFilteringQuery).toHaveBeenCalledWith(query, { id: '9x00000001' }, { excludeUserFromMute: '9x00000002' });
-		expect(chatService.readFederatedDirectMessage).toHaveBeenCalledWith('9x00000001', '9x00000002');
+		expect(chatService.readDirectMessage).toHaveBeenCalledWith('9x00000001', 'fed:9x00000002');
+	});
+
+	test('fetches exact canonical participant set conversation for multi-user DMs and marks fedGroup read', async () => {
+		const query = new DataSource({ type: 'postgres' }).createQueryBuilder().select('note.*').from('note', 'note');
+		vi.spyOn(query, 'innerJoinAndSelect').mockReturnValue(query);
+		vi.spyOn(query, 'leftJoinAndSelect').mockReturnValue(query);
+		vi.spyOn(query, 'getMany').mockResolvedValue([]);
+
+		const chatService = {
+			readDirectMessage: vi.fn().mockResolvedValue(undefined),
+		};
+		const endpoint = new DirectMessagesEndpoint(
+			{ createQueryBuilder: () => query } as never,
+			{ packMany: vi.fn().mockResolvedValue([]) } as never,
+			createQueryServiceMock(query) as never,
+			{ getUser: vi.fn() } as never,
+			chatService as never,
+		);
+
+		await endpoint.exec({ participantIds: ['u3', 'u2'], limit: 20 }, { id: 'u1' } as never, null);
+
+		const [sql, params] = query.getQueryAndParameters();
+		expect(sql).toContain("note.visibility = 'specified'");
+		expect(sql).toContain('unnest(array_append');
+		expect(params).toContainEqual(['u1', 'u2', 'u3']);
+		expect(chatService.readDirectMessage).toHaveBeenCalledWith('u1', 'fedGroup:u1,u2,u3');
 	});
 
 	test('maps unknown target user to noSuchUser ApiError', async () => {
@@ -54,7 +80,7 @@ describe('notes/direct-messages', () => {
 			{ packMany: vi.fn() } as never,
 			createQueryServiceMock(new DataSource({ type: 'postgres' }).createQueryBuilder()) as never,
 			{ getUser: vi.fn().mockRejectedValue({ id: '15348ddd-432d-49c2-8a5a-8069753becff' }) } as never,
-			{ readFederatedDirectMessage: vi.fn() } as never,
+			{ readDirectMessage: vi.fn() } as never,
 		);
 
 		await expect(
@@ -64,7 +90,7 @@ describe('notes/direct-messages', () => {
 		});
 	});
 
-	test('groups latest remote peer direct messages when history is true', async () => {
+	test('groups latest direct messages across canonical participant sets when history is true', async () => {
 		const ds = new DataSource({ type: 'postgres' });
 		const latestQuery = ds.createQueryBuilder().from('note', 'note');
 		vi.spyOn(latestQuery, 'innerJoin').mockReturnValue(latestQuery);
@@ -87,7 +113,7 @@ describe('notes/direct-messages', () => {
 			{ packMany } as never,
 			createQueryServiceMock(latestQuery) as never,
 			{ getUser: vi.fn() } as never,
-			{ readFederatedDirectMessage: vi.fn() } as never,
+			{ readDirectMessage: vi.fn() } as never,
 		);
 
 		const result = await endpoint.exec({ history: true, limit: 15 }, { id: 'me-1' } as never, null);
@@ -95,8 +121,8 @@ describe('notes/direct-messages', () => {
 		const [fetchSql, fetchParams] = fetchQuery.getQueryAndParameters();
 
 		expect(latestSql).toContain('MAX(note.id)');
-		expect(latestSql).toContain('GROUP BY');
-		expect(latestSql).toContain('note.userHost IS NOT NULL');
+		expect(latestSql).toContain('GROUP BY ARRAY(SELECT DISTINCT pid::text');
+		expect(latestSql).toContain('cardinality(array_remove(note.visibleUserIds, note.userId)) >= 1');
 		expect(fetchSql).toContain('note.id IN');
 		expect(fetchParams).toContain('n2');
 		expect(fetchParams).toContain('n1');
@@ -104,7 +130,7 @@ describe('notes/direct-messages', () => {
 		expect(result).toEqual(packedRows);
 	});
 
-	test('filters 1-on-1 federated direct messages for global search when userId is omitted', async () => {
+	test('searches across all local, federated, and group direct messages when userId is omitted', async () => {
 		const query = new DataSource({ type: 'postgres' }).createQueryBuilder().select('note.*').from('note', 'note');
 		vi.spyOn(query, 'innerJoinAndSelect').mockReturnValue(query);
 		vi.spyOn(query, 'leftJoinAndSelect').mockReturnValue(query);
@@ -115,14 +141,14 @@ describe('notes/direct-messages', () => {
 			{ packMany: vi.fn().mockResolvedValue([]) } as never,
 			createQueryServiceMock(query) as never,
 			{ getUser: vi.fn() } as never,
-			{ readFederatedDirectMessage: vi.fn() } as never,
+			{ readDirectMessage: vi.fn() } as never,
 		);
 
 		await endpoint.exec({ query: 'hello', limit: 10 }, { id: 'me-1' } as never, null);
 		const [sql, params] = query.getQueryAndParameters();
 
 		expect(sql).toContain("note.visibility = 'specified'");
-		expect(sql).toContain('note.userHost IS NOT NULL');
+		expect(sql).toContain('cardinality(array_remove(note.visibleUserIds, note.userId)) >= 1');
 		expect(sql).toContain('note.text ILIKE');
 		expect(params).toContain('%hello%');
 	});

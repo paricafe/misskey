@@ -19,34 +19,48 @@ export function getSpecifiedOtherRecipientIds(note: {
 	return result;
 }
 
-export function isFederatedDirectMessageNote(
+export function getDirectMessageParticipantIds(note: {
+	userId: string;
+	visibleUserIds?: readonly string[] | null;
+}): string[] {
+	const seen = new Set<string>([note.userId]);
+	for (const id of note.visibleUserIds ?? []) {
+		seen.add(id);
+	}
+	return [...seen].sort();
+}
+
+export function getDirectMessageConversationKey(
 	note: {
 		visibility: string;
 		userId: string;
-		userHost?: string | null;
 		visibleUserIds?: readonly string[] | null;
 	},
-	knownUsers?: readonly { id: string; host: string | null }[] | null,
-): boolean {
-	if (note.visibility !== 'specified') return false;
-	const others = getSpecifiedOtherRecipientIds(note);
-	if (others.length !== 1) return false;
-	if (note.userHost != null) return true;
-	if (knownUsers != null) {
-		return knownUsers.some(u => u.id === others[0] && u.host != null);
+	viewerId: string,
+): string | null {
+	if (note.visibility !== 'specified') return null;
+	const participants = getDirectMessageParticipantIds(note);
+	if (participants.length < 2 || !participants.includes(viewerId)) return null;
+	if (participants.length === 2) {
+		const peerId = participants.find(id => id !== viewerId);
+		return peerId ? `fed:${peerId}` : null;
 	}
-	return false;
+	return `fedGroup:${participants.join(',')}`;
 }
 
-export function excludeFederatedDirectMessages(query: SelectQueryBuilder<any>, alias = 'note'): void {
+export function isDirectMessageNote(note: {
+	visibility: string;
+	userId: string;
+	visibleUserIds?: readonly string[] | null;
+}): boolean {
+	if (note.visibility !== 'specified') return false;
+	return getSpecifiedOtherRecipientIds(note).length >= 1;
+}
+
+export function excludeDirectMessages(query: SelectQueryBuilder<any>, alias = 'note'): void {
 	query.andWhere(new Brackets(qb => {
 		qb
 			.where(`${alias}.visibility != 'specified'`)
-			.orWhere(`cardinality(array_remove(${alias}.visibleUserIds, ${alias}.userId)) != 1`)
-			.orWhere(new Brackets(localQb => {
-				localQb
-					.where(`${alias}.userHost IS NULL`)
-					.andWhere(`NOT EXISTS (SELECT 1 FROM "user" "dm_peer" WHERE "dm_peer"."id" = (array_remove(${alias}.visibleUserIds, ${alias}.userId))[1] AND "dm_peer"."host" IS NOT NULL)`);
-			}));
+			.orWhere(`cardinality(array_remove(${alias}.visibleUserIds, ${alias}.userId)) = 0`);
 	}));
 }

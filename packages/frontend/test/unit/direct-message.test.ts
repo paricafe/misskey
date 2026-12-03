@@ -9,13 +9,21 @@ import {
 	canAccessDirectMessages,
 	canDirectMessageUser,
 	formatFederatedDirectMessageText,
+	formatGroupDirectMessageText,
+	getDirectMessageConversationKey,
+	getDirectMessageOtherIds,
 	getDirectMessageTransport,
 	getFederatedDirectMessagePeerId,
+	getReadStateKeyForOtherIds,
+	isDirectMessageNoteWithParticipants,
 	isDirectMessageNoteWithPeer,
 	isFederatedDmRead,
+	makeDirectConversationPath,
 	markFederatedDmRead,
 	noteToUnifiedMessage,
+	parseDirectParticipantsParam,
 	stripLeadingDirectMention,
+	stripLeadingDirectMentions,
 } from '@/utility/direct-message.js';
 
 const mockStorage = new Map<string, string>();
@@ -161,5 +169,44 @@ describe('direct-message utility', () => {
 		expect(isFederatedDmRead('remote-3', '2026-01-01T00:06:00.000Z')).toBe(false);
 		markFederatedDmRead('remote-3', '2026-01-01T00:01:00.000Z');
 		expect(isFederatedDmRead('remote-3', '2026-01-01T00:04:00.000Z')).toBe(true);
+	});
+
+	test('supports multi-user participant helpers, canonical routes, and multi-recipient mentions', () => {
+		const groupNote = {
+			id: 'g-1',
+			createdAt: '2026-01-02T00:00:00.000Z',
+			userId: 'remote-3',
+			user: remoteCarol,
+			text: '@alice @bob@example.com hello everyone',
+			visibility: 'specified',
+			visibleUserIds: ['me-1', 'local-2'],
+			files: [],
+			reactions: {},
+			reactionEmojis: {},
+		} as never;
+
+		expect(getDirectMessageOtherIds(groupNote, 'me-1')).toEqual(['local-2', 'remote-3']);
+		expect(getDirectMessageConversationKey(groupNote, 'me-1')).toBe('fedGroup:local-2,me-1,remote-3');
+		expect(isDirectMessageNoteWithParticipants(groupNote, 'me-1', ['remote-3', 'local-2'])).toBe(true);
+		expect(makeDirectConversationPath(['remote-3', 'local-2'])).toBe('/chat/direct/local-2,remote-3');
+		expect(makeDirectConversationPath(['remote-3'])).toBe('/chat/user/remote-3');
+		expect(parseDirectParticipantsParam('remote-3,me-1,local-2,remote-3', 'me-1')).toEqual(['local-2', 'remote-3']);
+		expect(getReadStateKeyForOtherIds(['remote-3', 'local-2'])).toBe('group:local-2,remote-3');
+
+		expect(formatGroupDirectMessageText('hi all', [localBob, remoteCarol])).toBe('@bob @carol@remote.example hi all');
+		expect(formatGroupDirectMessageText('@bob hi all', [localBob, remoteCarol])).toBe('@carol@remote.example @bob hi all');
+		expect(stripLeadingDirectMentions('@alice @bob@local hi all', [me, localBob])).toBe('hi all');
+
+		const peersById = new Map<string, any>([
+			['local-2', localBob],
+			['remote-3', remoteCarol],
+		]);
+		const unified = noteToUnifiedMessage(groupNote, me, peersById);
+		expect(unified.text).toBe('hello everyone');
+		expect(unified.toUser).toBeNull();
+		expect(unified.isRead).toBe(false);
+
+		markFederatedDmRead(getReadStateKeyForOtherIds(['local-2', 'remote-3']), '2026-01-02T00:00:00.000Z');
+		expect(noteToUnifiedMessage(groupNote, me, peersById).isRead).toBe(true);
 	});
 });

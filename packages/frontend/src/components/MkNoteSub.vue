@@ -22,7 +22,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<MkCwButton v-model="showContent" :text="note.text" :files="note.files" :poll="note.poll"/>
 				</p>
 				<div v-if="note.cw == null || showContent">
-					<MkSubNoteContent :class="$style.text" :note="note"/>
+					<MkSubNoteContent :class="$style.text" :note="note" :hideReplyIcon="hideReplyIcon"/>
 				</div>
 			</div>
 		</div>
@@ -68,9 +68,11 @@ const props = withDefaults(defineProps<{
 
 	depth?: number;
 	threadContinue?: boolean;
+	hideReplyIcon?: boolean;
 }>(), {
 	depth: 1,
 	threadContinue: false,
+	hideReplyIcon: false,
 });
 
 const isPakkiUi = isPakkiUiMode(ui);
@@ -195,6 +197,7 @@ if (props.detail && props.note) {
 :global(body[data-ui='pakki']) {
 	.root {
 		padding: 16px 20px;
+		font-size: 1em;
 		border-bottom: none;
 		border-radius: var(--pakki-radius-lg);
 		corner-shape: var(--pakki-corner);
@@ -207,6 +210,12 @@ if (props.detail && props.note) {
 			border-radius: 0;
 			margin-bottom: 0;
 		}
+	}
+
+	.text {
+		font-size: 15.5px;
+		line-height: 1.65;
+		margin-top: 4px;
 	}
 
 	.avatarCol {

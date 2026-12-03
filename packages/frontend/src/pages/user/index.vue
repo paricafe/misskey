@@ -6,10 +6,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
 <PageWithHeader v-model:tab="tab" :tabs="headerTabs" :actions="headerActions" :swipable="true">
 	<div v-if="user">
-		<XHome v-if="tab === 'home'" :user="user" :refreshUser="refreshUser" @showMoreFiles="() => { tab = 'files'; }"/>
+		<XHome v-if="tab === 'home'" :user="user" :refreshUser="refreshUser"/>
 		<XNotes v-else-if="tab === 'notes'" :user="user"/>
-		<XFiles v-else-if="tab === 'files'" :user="user"/>
-		<XActivity v-else-if="tab === 'activity'" :user="user"/>
 		<XAchievements v-else-if="tab === 'achievements'" :user="user"/>
 		<XReactions v-else-if="tab === 'reactions'" :user="user"/>
 		<XClips v-else-if="tab === 'clips'" :user="user"/>
@@ -38,8 +36,6 @@ import { isPakkiUiMode } from '@/ui/ui-modes.js';
 
 const XHome = defineAsyncComponent(() => import('./home.vue'));
 const XNotes = defineAsyncComponent(() => import('./notes.vue'));
-const XFiles = defineAsyncComponent(() => import('./files.vue'));
-const XActivity = defineAsyncComponent(() => import('./activity.vue'));
 const XAchievements = defineAsyncComponent(() => import('./achievements.vue'));
 const XReactions = defineAsyncComponent(() => import('./reactions.vue'));
 const XClips = defineAsyncComponent(() => import('./clips.vue'));
@@ -53,6 +49,13 @@ const CTX_USER = !$i && assertServerContext(serverContext, 'user') ? serverConte
 
 const isPakkiUi = isPakkiUiMode(ui);
 const PAKKI_EXCLUDED_USER_TABS = new Set(['achievements', 'pages', 'flashs', 'gallery']);
+const REMOVED_USER_TABS = new Set(['files', 'activity']);
+
+function resolveUserTab(page: string): string {
+	if (REMOVED_USER_TABS.has(page)) return 'home';
+	if (isPakkiUi && PAKKI_EXCLUDED_USER_TABS.has(page)) return 'home';
+	return page;
+}
 
 const props = withDefaults(defineProps<{
 	acct: string;
@@ -61,10 +64,10 @@ const props = withDefaults(defineProps<{
 	page: 'home',
 });
 
-const tab = ref(isPakkiUi && PAKKI_EXCLUDED_USER_TABS.has(props.page) ? 'home' : props.page);
+const tab = ref(resolveUserTab(props.page));
 
 watch(() => props.page, (nextPage) => {
-	tab.value = isPakkiUi && PAKKI_EXCLUDED_USER_TABS.has(nextPage) ? 'home' : nextPage;
+	tab.value = resolveUserTab(nextPage);
 });
 
 const user = ref<null | Misskey.entities.UserDetailed>(CTX_USER);
@@ -110,14 +113,6 @@ const headerTabs = computed(() => user.value ? [{
 	key: 'notes',
 	title: i18n.ts.notes,
 	icon: 'ti ti-pencil',
-}, {
-	key: 'files',
-	title: i18n.ts.files,
-	icon: 'ti ti-photo',
-}, {
-	key: 'activity',
-	title: i18n.ts.activity,
-	icon: 'ti ti-chart-line',
 }, ...(user.value.host == null && !isPakkiUi ? [{
 	key: 'achievements',
 	title: i18n.ts.achievements,

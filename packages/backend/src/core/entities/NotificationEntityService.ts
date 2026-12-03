@@ -14,7 +14,7 @@ import type { MiNote } from '@/models/Note.js';
 import type { Packed } from '@/misc/json-schema.js';
 import { bindThis } from '@/decorators.js';
 import { FilterUnionByProperty, groupedNotificationTypes } from '@/types.js';
-import { getSpecifiedOtherRecipientIds, isFederatedDirectMessageNote } from '@/misc/is-direct-message-note.js';
+import { isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { CacheService } from '@/core/CacheService.js';
 import { RoleEntityService } from './RoleEntityService.js';
 import { ChatEntityService } from './ChatEntityService.js';
@@ -89,7 +89,7 @@ export class NotificationEntityService implements OnModuleInit {
 				})
 		) : undefined;
 		if (needsNote && !noteIfNeed) return null;
-		if (hint == null && noteIfNeed && await this.#isFederatedDirectMessagePackedNote(noteIfNeed)) return null;
+		if (hint == null && noteIfNeed && isDirectMessageNote(noteIfNeed)) return null;
 
 		const needsUser = 'notifierId' in notification;
 		const userIfNeed = needsUser ? (
@@ -211,19 +211,7 @@ export class NotificationEntityService implements OnModuleInit {
 				},
 			},
 		}) : [];
-		const dmPeerIds = [...new Set(
-			notes.flatMap(note => note.visibility === 'specified' && note.userHost == null
-				? getSpecifiedOtherRecipientIds(note)
-				: []),
-		)].filter(id => !usersById.has(id));
-		if (dmPeerIds.length > 0) {
-			const dmPeers = await this.usersRepository.find({
-				where: { id: In(dmPeerIds) },
-			});
-			for (const peer of dmPeers) usersById.set(peer.id, peer);
-		}
-		const dmKnownUsers = Array.from(usersById.values());
-		const visibleNotes = notes.filter(note => !isFederatedDirectMessageNote(note, dmKnownUsers));
+		const visibleNotes = notes.filter(note => !isDirectMessageNote(note));
 		const packedNotesArray = await this.noteEntityService.packMany(visibleNotes, { id: meId }, {
 			detail: true,
 		});
@@ -361,17 +349,5 @@ export class NotificationEntityService implements OnModuleInit {
 		);
 
 		return { notifications: filteredNotifications, usersById };
-	}
-
-	async #isFederatedDirectMessagePackedNote(note: Packed<'Note'>): Promise<boolean> {
-		if (note.visibility !== 'specified') return false;
-		const others = getSpecifiedOtherRecipientIds(note);
-		if (others.length !== 1) return false;
-		if (note.user?.host != null) return true;
-		const peer = await this.usersRepository.findOne({
-			where: { id: others[0] },
-			select: { id: true, host: true },
-		});
-		return peer?.host != null;
 	}
 }

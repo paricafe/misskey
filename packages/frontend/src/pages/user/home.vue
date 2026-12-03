@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <component :is="prefer.s.enablePullToRefresh ? MkPullToRefresh : 'div'" :refresher="() => reload()">
-	<div class="_spacer" :style="{ '--MI_SPACER-w': narrow ? '800px' : '1100px' }">
+	<div class="_spacer" style="--MI_SPACER-w: 800px;">
 		<div ref="rootEl" class="ftskorzw" :class="{ wide: !narrow }" style="container-type: inline-size;">
 			<div class="main _gaps">
 
@@ -21,7 +21,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 							<div class="title">
 								<MkUserName class="name" :user="user" :nowrap="true"/>
 								<div class="bottom">
-									<span class="username"><MkAcct :user="user" :detail="true"/></span>
+									<span class="username"><MkAcct :user="user" :detail="true" :interactiveHost="true"/></span>
 									<span v-if="user.isLocked"><i class="ti ti-lock"></i></span>
 									<span v-if="user.isBot"><i class="ti ti-robot"></i></span>
 									<button v-if="$i && !isEditingMemo && !memoDraft" class="_button add-note-button" @click="showMemoTextarea">
@@ -86,10 +86,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 								@input="adjustMemoTextarea"
 							></textarea>
 						</div>
-						<div class="description">
+						<div v-if="user.description" class="description">
 							<MkOmit>
-								<Mfm v-if="user.description" :text="user.description" :isNote="false" :author="user" class="_selectable"/>
-								<p v-else class="empty">{{ i18n.ts.noAccountDescription }}</p>
+								<Mfm :text="user.description" :isNote="false" :author="user" class="_selectable"/>
 							</MkOmit>
 						</div>
 						<div class="fields system">
@@ -138,25 +137,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<div v-if="user.pinnedNotes.length > 0" class="_gaps">
 						<MkNote v-for="note in user.pinnedNotes" :key="note.id" class="note _panel" :note="note" :pinned="true"/>
 					</div>
-					<MkInfo v-else-if="$i && $i.id === user.id">{{ i18n.ts.userPagePinTip }}</MkInfo>
-					<template v-if="narrow">
-						<MkLazy>
-							<XFiles :key="user.id" :user="user" @showMore="emit('showMoreFiles')"/>
-						</MkLazy>
-						<MkLazy>
-							<XActivity :key="user.id" :user="user"/>
-						</MkLazy>
-					</template>
 					<div v-if="!disableNotes">
 						<MkLazy>
 							<XTimeline ref="timelineEl" :user="user"/>
 						</MkLazy>
 					</div>
 				</div>
-			</div>
-			<div v-if="!narrow" class="sub _gaps" style="container-type: inline-size;">
-				<XFiles :key="user.id" :user="user" @showMore="emit('showMoreFiles')"/>
-				<XActivity :key="user.id" :user="user"/>
 			</div>
 		</div>
 	</div>
@@ -213,8 +199,6 @@ function calcAge(birthdate: string): number {
 	return yearDiff;
 }
 
-const XFiles = defineAsyncComponent(() => import('./index.files.vue'));
-const XActivity = defineAsyncComponent(() => import('./index.activity.vue'));
 const XTimeline = defineAsyncComponent(() => import('./index.timeline.vue'));
 
 const props = withDefaults(defineProps<{
@@ -225,10 +209,6 @@ const props = withDefaults(defineProps<{
 	refreshUser: undefined,
 	disableNotes: false,
 });
-
-const emit = defineEmits<{
-	(ev: 'showMoreFiles'): void;
-}>();
 
 const router = useRouter();
 
@@ -475,6 +455,7 @@ onDeactivated(disposeBannerParallaxResizeObserver);
 
 								&.username {
 									font-weight: bold;
+									opacity: 1;
 								}
 							}
 

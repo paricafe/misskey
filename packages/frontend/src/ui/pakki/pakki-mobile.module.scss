@@ -173,45 +173,14 @@
 	outline-offset: -8px;
 }
 
-.drawerNavRow {
-	display: flex;
-	align-items: center;
-	gap: 4px;
-	width: 100%;
-	border-radius: var(--pakki-radius-sm);
-	corner-shape: var(--pakki-corner);
-	cursor: grab;
-
-	&:active {
-		cursor: grabbing;
-	}
+.popoverItemDraggable {
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
 }
 
-.popoverItemInRow {
-	flex: 1;
-	min-width: 0;
-}
-
-.drawerPinBtn {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	flex: 0 0 auto;
-	width: 28px;
-	height: 28px;
-	border: none;
-	border-radius: var(--pakki-radius-xs);
-	corner-shape: var(--pakki-corner);
-	background: transparent;
-	color: var(--pakki-fg-muted);
-	cursor: pointer;
-	font-size: 14px;
-	transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out);
-
-	&:hover {
-		background: var(--pakki-surface-hover);
-		color: var(--MI_THEME-accent);
-	}
+.popoverItemDragging {
+	opacity: 0.42;
 }
 
 .popoverItem {

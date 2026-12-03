@@ -64,19 +64,43 @@ export function canDirectMessageUser(
 	return federation !== 'none';
 }
 
+export function getDirectMessageParticipantIds(
+	note: Pick<Misskey.entities.Note, 'userId' | 'visibleUserIds'>,
+): string[] {
+	const seen = new Set<string>([note.userId]);
+	for (const id of note.visibleUserIds ?? []) {
+		seen.add(id);
+	}
+	return [...seen].sort();
+}
+
+export function getDirectMessageOtherIds(
+	note: Pick<Misskey.entities.Note, 'visibility' | 'userId' | 'visibleUserIds'>,
+	myUserId: string,
+): string[] {
+	if (note.visibility !== 'specified') return [];
+	const participants = getDirectMessageParticipantIds(note);
+	if (participants.length < 2 || !participants.includes(myUserId)) return [];
+	return participants.filter((id) => id !== myUserId);
+}
+
+export function getDirectMessageConversationKey(
+	note: Pick<Misskey.entities.Note, 'visibility' | 'userId' | 'visibleUserIds'>,
+	myUserId: string,
+): string | null {
+	const otherIds = getDirectMessageOtherIds(note, myUserId);
+	if (otherIds.length === 0) return null;
+	if (otherIds.length === 1) return `fed:${otherIds[0]}`;
+	const allIds = getDirectMessageParticipantIds(note);
+	return `fedGroup:${allIds.join(',')}`;
+}
+
 export function getFederatedDirectMessagePeerId(
 	note: Pick<Misskey.entities.Note, 'visibility' | 'userId' | 'visibleUserIds'>,
 	myUserId: string,
 ): string | null {
-	if (note.visibility !== 'specified') return null;
-	const visible = note.visibleUserIds ?? [];
-	if (note.userId === myUserId) {
-		const recipients = [...new Set(visible.filter((id) => id !== myUserId))];
-		return recipients.length === 1 ? recipients[0] : null;
-	}
-	if (!visible.includes(myUserId)) return null;
-	const others = visible.filter((id) => id !== myUserId && id !== note.userId);
-	return others.length === 0 ? note.userId : null;
+	const otherIds = getDirectMessageOtherIds(note, myUserId);
+	return otherIds.length === 1 ? otherIds[0] : null;
 }
 
 export function isDirectMessageNoteWithPeer(
@@ -87,6 +111,45 @@ export function isDirectMessageNoteWithPeer(
 	return getFederatedDirectMessagePeerId(note, myUserId) === peerId;
 }
 
+export function isDirectMessageNoteWithParticipants(
+	note: Pick<Misskey.entities.Note, 'visibility' | 'userId' | 'visibleUserIds'>,
+	myUserId: string,
+	peerIds: readonly string[],
+): boolean {
+	const expected = [...new Set(peerIds.filter((id) => id && id !== myUserId))].sort();
+	if (expected.length === 0) return false;
+	const actual = getDirectMessageOtherIds(note, myUserId);
+	if (actual.length !== expected.length) return false;
+	return actual.every((id, index) => id === expected[index]);
+}
+
+export function serializeDirectParticipantsParam(peerIds: readonly string[]): string {
+	return [...new Set(peerIds.filter(Boolean))].sort().join(',');
+}
+
+export function makeDirectConversationPath(peerIds: readonly string[]): string {
+	const serialized = serializeDirectParticipantsParam(peerIds);
+	if (!serialized.includes(',') && serialized !== '') {
+		return `/chat/user/${serialized}`;
+	}
+	return `/chat/direct/${serialized}`;
+}
+
+export function parseDirectParticipantsParam(
+	param: string | null | undefined,
+	myUserId: string,
+): string[] {
+	if (!param) return [];
+	const decoded = decodeURIComponent(param);
+	return [...new Set(decoded.split(',').map((s) => s.trim()).filter((id) => id !== '' && id !== myUserId))].sort();
+}
+
+export function getReadStateKeyForOtherIds(otherIds: readonly string[]): string {
+	const sorted = [...new Set(otherIds.filter(Boolean))].sort();
+	if (sorted.length === 1) return sorted[0];
+	return `group:${sorted.join(',')}`;
+}
+
 export function formatCanonicalMention(recipient: Pick<Misskey.entities.UserLite, 'username' | 'host'>): string {
 	return recipient.host == null ? `@${recipient.username}` : `@${recipient.username}@${recipient.host}`;
 }
@@ -95,22 +158,65 @@ export function formatFederatedDirectMessageText(
 	text: string,
 	recipient: Pick<Misskey.entities.UserLite, 'username' | 'host'>,
 ): string {
-	const canonical = formatCanonicalMention(recipient);
+	return formatGroupDirectMessageText(text, [recipient]);
+}
+
+export function formatGroupDirectMessageText(
+	text: string,
+	recipients: readonly Pick<Misskey.entities.UserLite, 'username' | 'host'>[],
+): string {
 	const trimmed = text.trim();
-	if (!trimmed) return canonical;
-	const startsWithMention = new RegExp(`^${escapeRegExp(canonical)}(?:\\s|$)`, 'i');
-	if (startsWithMention.test(trimmed)) return trimmed;
-	return `${canonical} ${trimmed}`;
+	const prefixMentions: string[] = [];
+	const seen = new Set<string>();
+
+	for (const recipient of recipients) {
+		const canonical = formatCanonicalMention(recipient);
+		const normalizedKey = canonical.toLowerCase();
+		if (seen.has(normalizedKey)) continue;
+		seen.add(normalizedKey);
+		const hasMention = trimmed !== '' && new RegExp(`(?:^|\\s)${escapeRegExp(canonical)}(?:\\s|$)`, 'i').test(trimmed);
+		if (!hasMention) {
+			prefixMentions.push(canonical);
+		}
+	}
+
+	if (prefixMentions.length === 0) return trimmed;
+	if (!trimmed) return prefixMentions.join(' ');
+	return `${prefixMentions.join(' ')} ${trimmed}`;
 }
 
 export function stripLeadingDirectMention(
 	text: string | null | undefined,
 	recipient: Pick<Misskey.entities.UserLite, 'username' | 'host'> | null | undefined,
 ): string {
+	return recipient ? stripLeadingDirectMentions(text, [recipient]) : (text ?? '');
+}
+
+export function stripLeadingDirectMentions(
+	text: string | null | undefined,
+	recipients: readonly Pick<Misskey.entities.UserLite, 'username' | 'host'>[],
+): string {
 	if (!text) return '';
-	if (!recipient) return text;
-	const pattern = new RegExp(`^@${escapeRegExp(recipient.username)}(?:@[^\\s]+)?(?:\\s+|$)`, 'i');
-	return text.replace(pattern, '');
+	if (recipients.length === 0) return text;
+
+	let remaining = text;
+	const patterns = recipients.map(
+		(recipient) => new RegExp(`^@${escapeRegExp(recipient.username)}(?:@[^\\s]+)?(?:\\s+|$)`, 'i'),
+	);
+
+	let changed = true;
+	while (changed && remaining.length > 0) {
+		changed = false;
+		for (const pattern of patterns) {
+			const next = remaining.replace(pattern, '');
+			if (next !== remaining) {
+				remaining = next;
+				changed = true;
+			}
+		}
+	}
+
+	return remaining;
 }
 
 export function normalizeChatMessage(
@@ -133,14 +239,25 @@ export function normalizeChatMessage(
 export function noteToUnifiedMessage(
 	note: Misskey.entities.Note,
 	me: Misskey.entities.UserLite,
-	peer: Misskey.entities.UserLite,
+	peerOrMap: Misskey.entities.UserLite | ReadonlyMap<string, Misskey.entities.UserLite>,
 ): UnifiedChatMessage {
+	const peersById: ReadonlyMap<string, Misskey.entities.UserLite> = peerOrMap instanceof Map
+		? peerOrMap
+		: ('get' in peerOrMap ? peerOrMap : new Map<string, Misskey.entities.UserLite>([[peerOrMap.id, peerOrMap]]));
+	const otherIds = getDirectMessageOtherIds(note, me.id);
+	const isSinglePeer = otherIds.length === 1;
+	const singlePeer = isSinglePeer ? (peersById.get(otherIds[0]) ?? (note.userId !== me.id ? note.user : null)) : null;
 	const isMe = note.userId === me.id;
-	const mentionTarget = isMe ? peer : me;
+
+	const mentionTargets: Pick<Misskey.entities.UserLite, 'username' | 'host'>[] = isMe
+		? otherIds.map((id) => peersById.get(id)).filter((u): u is Misskey.entities.UserLite => u != null)
+		: [me, ...otherIds.filter((id) => id !== note.userId).map((id) => peersById.get(id)).filter((u): u is Misskey.entities.UserLite => u != null)];
+
 	const normalizedMyReaction = normalizeReactionKey(note.myReaction);
 	const reactions: DirectMessageReaction[] = [];
 	let matchedMyReaction = false;
 
+	const fallbackReactionUser = isMe ? (singlePeer ?? note.user) : note.user;
 	for (const [reaction, rawCount] of Object.entries(note.reactions ?? {})) {
 		if (rawCount <= 0) continue;
 		const normalizedKey = normalizeReactionKey(reaction);
@@ -151,30 +268,33 @@ export function noteToUnifiedMessage(
 		}
 		const remaining = isMine ? rawCount - 1 : rawCount;
 		if (remaining > 0) {
-			reactions.push({ reaction, user: isMe ? peer : note.user });
+			reactions.push({ reaction, user: fallbackReactionUser });
 		}
 	}
 
 	const files = note.files ?? [];
-	const toUser = isMe ? peer : me;
+	const toUser = isSinglePeer ? (isMe ? singlePeer : me) : null;
+	const readKey = otherIds.length > 0
+		? getReadStateKeyForOtherIds(otherIds)
+		: (singlePeer?.id ?? note.userId);
 
 	return {
 		id: note.id,
 		createdAt: note.createdAt,
 		fromUserId: note.userId,
 		fromUser: note.user,
-		toUserId: toUser.id,
+		toUserId: toUser?.id ?? null,
 		toUser,
 		toRoomId: null,
 		toRoom: null,
-		text: stripLeadingDirectMention(note.text, mentionTarget) || null,
+		text: stripLeadingDirectMentions(note.text, mentionTargets) || null,
 		fileId: files[0]?.id ?? null,
 		file: files[0] ?? null,
 		noteFiles: files,
 		reactions,
 		reactionEmojis: note.reactionEmojis,
 		transport: 'federated',
-		isRead: isMe || isFederatedDmRead(peer.id, note.createdAt),
+		isRead: isMe || isFederatedDmRead(readKey, note.createdAt),
 	};
 }
 
@@ -215,19 +335,19 @@ function readLastReadMap(): Record<string, number> {
 	return {};
 }
 
-export function markFederatedDmRead(peerId: string, createdAt: string | number): void {
+export function markFederatedDmRead(conversationKey: string, createdAt: string | number): void {
 	const ms = typeof createdAt === 'number' ? createdAt : new Date(createdAt).getTime();
 	if (!Number.isFinite(ms)) return;
 	const map = readLastReadMap();
-	const nextMs = Math.max(map[peerId] ?? 0, ms);
-	if (map[peerId] === nextMs) return;
-	map[peerId] = nextMs;
+	const nextMs = Math.max(map[conversationKey] ?? 0, ms);
+	if (map[conversationKey] === nextMs) return;
+	map[conversationKey] = nextMs;
 	miLocalStorage.setItem('federatedDmLastRead', JSON.stringify(map));
 }
 
-export function isFederatedDmRead(peerId: string, createdAt: string | number): boolean {
+export function isFederatedDmRead(conversationKey: string, createdAt: string | number): boolean {
 	const ms = typeof createdAt === 'number' ? createdAt : new Date(createdAt).getTime();
 	if (!Number.isFinite(ms)) return true;
 	const map = readLastReadMap();
-	return (map[peerId] ?? 0) >= ms;
+	return (map[conversationKey] ?? 0) >= ms;
 }

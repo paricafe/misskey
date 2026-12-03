@@ -62,6 +62,10 @@ export const ROUTE_DEF = [{
 	component: page(() => import('@/pages/chat/room.vue')),
 	loginRequired: true,
 }, {
+	path: '/chat/direct/:participants',
+	component: page(() => import('@/pages/chat/room.vue')),
+	loginRequired: true,
+}, {
 	path: '/chat/room/:roomId',
 	component: chatPage(() => import('@/pages/chat/room.vue')),
 	loginRequired: true,

@@ -99,6 +99,11 @@ declare module 'react' {
 		dataTransfer: DataTransfer | null;
 	}
 
+	export interface PointerEvent<T = Element> extends MouseEvent<T> {
+		pointerId: number;
+		pointerType: string;
+	}
+
 	export interface AriaAttributes {
 		role?: string;
 		'aria-activedescendant'?: string;
@@ -156,6 +161,10 @@ declare module 'react' {
 		onDragOver?: (ev: DragEvent<T>) => void;
 		onDragLeave?: (ev: DragEvent<T>) => void;
 		onDrop?: (ev: DragEvent<T>) => void;
+		onPointerDown?: (ev: PointerEvent<T>) => void;
+		onPointerMove?: (ev: PointerEvent<T>) => void;
+		onPointerUp?: (ev: PointerEvent<T>) => void;
+		onPointerCancel?: (ev: PointerEvent<T>) => void;
 		[dataAttr: `data-${string}`]: string | number | boolean | undefined;
 	}
 

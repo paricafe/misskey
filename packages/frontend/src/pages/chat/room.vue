@@ -16,7 +16,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<div v-else-if="messages.length === 0">
 				<div class="_gaps" style="text-align: center;">
 					<div>{{ i18n.ts._chat.noMessagesYet }}</div>
-					<template v-if="user && !isFederated">
+					<template v-if="user && !isFederated && $i.policies.chatAvailability === 'available'">
 						<div v-if="user.chatScope === 'followers'">{{ i18n.ts._chat.thisUserAllowsChatOnlyFromFollowers }}</div>
 						<div v-else-if="user.chatScope === 'following'">{{ i18n.ts._chat.thisUserAllowsChatOnlyFromFollowing }}</div>
 						<div v-else-if="user.chatScope === 'mutual'">{{ i18n.ts._chat.thisUserAllowsChatOnlyFromMutualFollowing }}</div>
@@ -45,24 +45,32 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</MkVirtualList>
 			</div>
 
-			<div v-if="user && !isFederated && !user.canChat">
+			<div v-if="hasFederatedParticipant && instance.federation === 'none'">
 				<MkInfo warn>{{ i18n.ts._chat.chatNotAvailableInOtherAccount }}</MkInfo>
 			</div>
 
-			<div v-else-if="user && isFederated && instance.federation === 'none'">
-				<MkInfo warn>{{ i18n.ts._chat.chatNotAvailableInOtherAccount }}</MkInfo>
-			</div>
-
-			<MkInfo v-if="(!user || !isFederated) && $i.policies.chatAvailability !== 'available'" warn>{{ $i.policies.chatAvailability === 'readonly' ? i18n.ts._chat.chatIsReadOnlyForThisAccountOrServer : i18n.ts._chat.chatNotAvailableForThisAccountOrServer }}</MkInfo>
+			<MkInfo v-if="room && $i.policies.chatAvailability !== 'available'" warn>{{ $i.policies.chatAvailability === 'readonly' ? i18n.ts._chat.chatIsReadOnlyForThisAccountOrServer : i18n.ts._chat.chatNotAvailableForThisAccountOrServer }}</MkInfo>
 		</div>
 	</div>
 
 	<div v-else-if="tab === 'search'" class="_spacer" style="--MI_SPACER-w: 700px;">
-		<XSearch :userId="userId" :roomId="roomId" :isFederated="isFederated" :peer="user"/>
+		<XSearch
+			:userId="resolvedSingleUserId"
+			:roomId="roomId"
+			:isFederated="isFederated"
+			:peer="user"
+			:participantIds="isDirectGroup ? directPeerIds : undefined"
+			:peersMap="directPeersMap"
+		/>
 	</div>
 
 	<div v-else-if="tab === 'members'" class="_spacer" style="--MI_SPACER-w: 700px;">
 		<XMembers v-if="room != null" :room="room" @inviteUser="inviteUser"/>
+		<div v-else-if="isDirectGroup" class="_gaps_s">
+			<MkA v-for="member in allDirectParticipants" :key="member.id" :to="userPage(member)">
+				<MkUserCardMini :user="member"/>
+			</MkA>
+		</div>
 	</div>
 
 	<div v-else-if="tab === 'info'" class="_spacer" style="--MI_SPACER-w: 700px;">
@@ -79,7 +87,15 @@ SPDX-License-Identifier: AGPL-3.0-only
 						</button>
 					</div>
 				</Transition>
-				<XForm v-if="initialized && (!isFederated || instance.federation !== 'none')" :user="user" :room="room" :class="$style.form" @sentFederatedNote="onSentFederatedNote"/>
+				<XForm
+					v-if="initialized && (!hasFederatedParticipant || instance.federation !== 'none')"
+					:user="user"
+					:room="room"
+					:participants="isDirectGroup ? directPeers : undefined"
+					:replyToId="latestDirectNoteId"
+					:class="$style.form"
+					@sentFederatedNote="onSentDirectNote"
+				/>
 			</div>
 		</div>
 	</template>
@@ -87,14 +103,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { ref, shallowRef, nextTick, useTemplateRef, computed, onMounted, onBeforeUnmount, onDeactivated, onActivated } from 'vue';
+import { ref, shallowRef, nextTick, useTemplateRef, computed, watch, onMounted, onBeforeUnmount, onDeactivated, onActivated } from 'vue';
 import * as Misskey from 'misskey-js';
 import { getScrollContainer } from '@@/js/scroll.js';
+import { userPage } from '@@/js/user.js';
 import XMessage from './XMessage.vue';
 import XForm from './room.form.vue';
 import XSearch from './room.search.vue';
 import XMembers from './room.members.vue';
 import XInfo from './room.info.vue';
+import MkUserCardMini from '@/components/MkUserCardMini.vue';
 import type { MenuItem } from '@/types/menu.js';
 import type { PageHeaderItem } from '@/types/page-header.js';
 import * as os from '@/os.js';
@@ -112,14 +130,19 @@ import MkInfo from '@/components/MkInfo.vue';
 import { isSeparatorNeeded, getSeparatorInfo } from '@/utility/timeline-date-separate.js';
 import { instance } from '@/instance.js';
 import { store } from '@/store.js';
+import { getPakkiCopy } from '@/utility/pakki-copy.js';
 import type { NoteUpdatedEvent } from 'misskey-js/streaming.types.js';
 import {
 	applyFederatedReactionUpdate,
 	getDirectMessageTransport,
+	getReadStateKeyForOtherIds,
+	isDirectMessageNoteWithParticipants,
 	isDirectMessageNoteWithPeer,
 	markFederatedDmRead,
 	normalizeChatMessage,
 	noteToUnifiedMessage,
+	parseDirectParticipantsParam,
+	serializeDirectParticipantsParam,
 } from '@/utility/direct-message.js';
 import type { UnifiedChatMessage } from '@/utility/direct-message.js';
 
@@ -128,6 +151,7 @@ const router = useRouter();
 
 const props = defineProps<{
 	userId?: string;
+	participants?: string;
 	roomId?: string;
 }>();
 
@@ -140,14 +164,39 @@ const moreFetching = ref(false);
 const messages = shallowRef<UnifiedChatMessage[]>([]);
 const canFetchMore = ref(false);
 const user = ref<Misskey.entities.UserDetailed | null>(null);
+const directPeers = ref<Misskey.entities.UserLite[]>([]);
 const room = ref<Misskey.entities.ChatRoom | null>(null);
 const isFederated = computed(() => user.value != null && getDirectMessageTransport(user.value) === 'federated');
+const parsedParticipantIds = computed(() => parseDirectParticipantsParam(props.participants, $i.id));
+const directPeerIds = computed(() => directPeers.value.map((u) => u.id).sort());
+const isDirectGroup = computed(() => directPeers.value.length >= 2);
+const resolvedSingleUserId = computed(() => props.userId ?? (parsedParticipantIds.value.length === 1 ? parsedParticipantIds.value[0] : undefined));
+const hasFederatedParticipant = computed(() =>
+	Boolean(user.value && user.value.host != null)
+	|| directPeers.value.some((u) => u.host != null),
+);
+const directPeersMap = computed(() => {
+	const map = new Map<string, Misskey.entities.UserLite>();
+	if (user.value) map.set(user.value.id, user.value);
+	for (const peer of directPeers.value) map.set(peer.id, peer);
+	return map;
+});
+const allDirectParticipants = computed<Misskey.entities.UserLite[]>(() => [$i, ...directPeers.value]);
+const latestDirectNoteId = computed(() => {
+	for (let i = messages.value.length - 1; i >= 0; i--) {
+		if (messages.value[i].transport === 'federated') {
+			return messages.value[i].id;
+		}
+	}
+	return null;
+});
+
 const connection = ref<
 	| Misskey.IChannelConnection<Misskey.Channels['chatUser']>
 	| Misskey.IChannelConnection<Misskey.Channels['chatRoom']>
-	| Misskey.IChannelConnection<Misskey.Channels['main']>
 	| null
 >(null);
+let mainChannelConn: Misskey.IChannelConnection<Misskey.Channels['main']> | null = null;
 const capturedNoteIds = new Set<string>();
 let streamNoteUpdatedBound = false;
 const showIndicator = ref(false);
@@ -166,13 +215,21 @@ function scrollToBottomIfNearHead() {
 	}
 }
 
-function captureFederatedNote(noteId: string) {
+function captureDirectNote(noteId: string) {
 	if (!store.s.realtimeMode || capturedNoteIds.has(noteId)) return;
 	capturedNoteIds.add(noteId);
 	useStream().send('sr', { id: noteId });
 }
 
-function appendFederatedMessage(message: UnifiedChatMessage, isIncomingFromPeer: boolean) {
+function mergeMessagesAscending(list: UnifiedChatMessage[]): UnifiedChatMessage[] {
+	const byId = new Map<string, UnifiedChatMessage>();
+	for (const item of list) {
+		byId.set(item.id, item);
+	}
+	return [...byId.values()].toSorted((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+}
+
+function appendDirectMessage(message: UnifiedChatMessage, isIncomingFromPeer: boolean) {
 	if (messages.value.some((m) => m.id === message.id)) return;
 	if (isIncomingFromPeer) {
 		sound.playMisskeySfx('chatMessage');
@@ -184,9 +241,11 @@ function appendFederatedMessage(message: UnifiedChatMessage, isIncomingFromPeer:
 		return scrollContainer != null && -scrollContainer.scrollTop < SCROLL_HEAD_THRESHOLD;
 	})();
 
-	messages.value = [...messages.value, message];
-	captureFederatedNote(message.id);
-	if (user.value) {
+	messages.value = mergeMessagesAscending([...messages.value, message]);
+	captureDirectNote(message.id);
+	if (isDirectGroup.value) {
+		markFederatedDmRead(getReadStateKeyForOtherIds(directPeerIds.value), message.createdAt);
+	} else if (user.value) {
 		markFederatedDmRead(user.value.id, message.createdAt);
 	}
 
@@ -197,22 +256,40 @@ function appendFederatedMessage(message: UnifiedChatMessage, isIncomingFromPeer:
 	}
 }
 
-function onFederatedMention(note: Misskey.entities.Note) {
+function onDirectMention(note: Misskey.entities.Note) {
+	if (isDirectGroup.value) {
+		if (!isDirectMessageNoteWithParticipants(note, $i.id, directPeerIds.value)) return;
+		appendDirectMessage(noteToUnifiedMessage(note, $i, directPeersMap.value), note.userId !== $i.id);
+		if (note.userId !== $i.id && !window.document.hidden && isActivated) {
+			void misskeyApi('notes/direct-messages', { participantIds: directPeerIds.value, limit: 1 })
+				.then(() => refreshCurrentAccount());
+		}
+		return;
+	}
 	if (!user.value || !isDirectMessageNoteWithPeer(note, $i.id, user.value.id)) return;
-	appendFederatedMessage(noteToUnifiedMessage(note, $i, user.value), note.userId !== $i.id);
+	appendDirectMessage(noteToUnifiedMessage(note, $i, user.value), note.userId !== $i.id);
 	if (note.userId !== $i.id && !window.document.hidden && isActivated) {
 		void misskeyApi('notes/direct-messages', { userId: user.value.id, limit: 1 })
 			.then(() => refreshCurrentAccount());
 	}
 }
 
-function onSentFederatedNote(note: Misskey.entities.Note) {
+function onSentDirectNote(note: Misskey.entities.Note) {
+	if (isDirectGroup.value) {
+		appendDirectMessage(noteToUnifiedMessage(note, $i, directPeersMap.value), false);
+		return;
+	}
 	if (!user.value) return;
-	appendFederatedMessage(noteToUnifiedMessage(note, $i, user.value), false);
+	appendDirectMessage(noteToUnifiedMessage(note, $i, user.value), false);
+}
+
+function resolveActorForNoteReaction(userId: string): Misskey.entities.UserLite {
+	if (userId === $i.id) return $i;
+	return directPeersMap.value.get(userId) ?? user.value ?? $i;
 }
 
 function onNoteUpdated(event: NoteUpdatedEvent) {
-	if (!isFederated.value || !user.value) return;
+	if (!user.value && !isDirectGroup.value) return;
 	const index = messages.value.findIndex((m) => m.id === event.id);
 	if (index === -1) return;
 
@@ -221,13 +298,13 @@ function onNoteUpdated(event: NoteUpdatedEvent) {
 		return;
 	}
 	if (event.type === 'reacted') {
-		const actor = event.body.userId === $i.id ? $i : user.value;
+		const actor = resolveActorForNoteReaction(event.body.userId);
 		const updated = applyFederatedReactionUpdate(messages.value[index], actor, event.body.reaction, true);
 		messages.value = messages.value.with(index, updated);
 		return;
 	}
 	if (event.type === 'unreacted') {
-		const actor = event.body.userId === $i.id ? $i : user.value;
+		const actor = resolveActorForNoteReaction(event.body.userId);
 		const updated = applyFederatedReactionUpdate(messages.value[index], actor, event.body.reaction, false);
 		messages.value = messages.value.with(index, updated);
 	}
@@ -239,7 +316,32 @@ function onStreamReconnect() {
 	}
 }
 
-function cleanupFederatedStream() {
+function bindDirectStreams(initialNotes: UnifiedChatMessage[]) {
+	if (!store.s.realtimeMode) return;
+	const stream = useStream();
+	if (!streamNoteUpdatedBound) {
+		stream.on('noteUpdated', onNoteUpdated);
+		stream.on('_connected_', onStreamReconnect);
+		streamNoteUpdatedBound = true;
+	}
+	for (const msg of initialNotes) {
+		if (msg.transport === 'federated') {
+			captureDirectNote(msg.id);
+		}
+	}
+	if (!mainChannelConn) {
+		mainChannelConn = stream.useChannel('main');
+		mainChannelConn.on('mention', onDirectMention);
+	}
+}
+
+function cleanupStreams() {
+	connection.value?.dispose();
+	connection.value = null;
+	if (mainChannelConn) {
+		mainChannelConn.dispose();
+		mainChannelConn = null;
+	}
 	const stream = useStream();
 	if (streamNoteUpdatedBound) {
 		stream.off('noteUpdated', onNoteUpdated);
@@ -262,12 +364,52 @@ async function initialize() {
 
 	if (initializing.value) return;
 
+	cleanupStreams();
+	user.value = null;
+	directPeers.value = [];
+	room.value = null;
+	messages.value = [];
+	canFetchMore.value = false;
 	initializing.value = true;
 	initialized.value = false;
 	fetchError.value = null;
 
-	if (props.userId) {
-		const targetUser = await misskeyApi('users/show', { userId: props.userId }).catch(err => {
+	const groupIds = parsedParticipantIds.value;
+	if (groupIds.length >= 2) {
+		const resolvedUsers = await misskeyApi('users/show', { userIds: groupIds }).catch(err => {
+			fetchError.value = toFetchError(err);
+			return null;
+		});
+
+		if (resolvedUsers == null || resolvedUsers.length === 0) {
+			fetchError.value = fetchError.value ?? 'notFound';
+			initializing.value = false;
+			return;
+		}
+
+		directPeers.value = resolvedUsers.filter((u) => u.id !== $i.id);
+		const notes = await misskeyApi('notes/direct-messages', {
+			participantIds: directPeerIds.value,
+			limit: LIMIT,
+		}).catch(err => {
+			fetchError.value = toFetchError(err);
+			return null;
+		});
+
+		if (notes == null) {
+			initializing.value = false;
+			return;
+		}
+
+		const ordered = notes.map((note) => noteToUnifiedMessage(note, $i, directPeersMap.value)).reverse();
+		messages.value = ordered;
+		canFetchMore.value = notes.length === LIMIT;
+		if (ordered.length > 0) {
+			markFederatedDmRead(getReadStateKeyForOtherIds(directPeerIds.value), ordered[ordered.length - 1].createdAt);
+		}
+		bindDirectStreams(ordered);
+	} else if (resolvedSingleUserId.value) {
+		const targetUser = await misskeyApi('users/show', { userId: resolvedSingleUserId.value }).catch(err => {
 			fetchError.value = toFetchError(err);
 			return null;
 		});
@@ -299,46 +441,51 @@ async function initialize() {
 			if (ordered.length > 0) {
 				markFederatedDmRead(targetUser.id, ordered[ordered.length - 1].createdAt);
 			}
-
-			if (store.s.realtimeMode) {
-				const stream = useStream();
-				if (!streamNoteUpdatedBound) {
-					stream.on('noteUpdated', onNoteUpdated);
-					stream.on('_connected_', onStreamReconnect);
-					streamNoteUpdatedBound = true;
-				}
-				for (const msg of ordered) {
-					captureFederatedNote(msg.id);
-				}
-				const mainConn = stream.useChannel('main');
-				mainConn.on('mention', onFederatedMention);
-				connection.value = mainConn;
-			}
+			bindDirectStreams(ordered);
 		} else {
-			const m = await misskeyApi('chat/messages/user-timeline', {
-				userId: targetUser.id,
-				limit: LIMIT,
-			}).catch(err => {
-				fetchError.value = toFetchError(err);
-				return null;
-			});
+			const canLocalChat = $i.policies.chatAvailability !== 'unavailable';
+			const [chatMessagesRes, directNotesRes] = await Promise.allSettled([
+				canLocalChat
+					? misskeyApi('chat/messages/user-timeline', { userId: targetUser.id, limit: LIMIT })
+					: Promise.resolve([] as Misskey.entities.ChatMessageLite[]),
+				misskeyApi('notes/direct-messages', { userId: targetUser.id, limit: LIMIT }),
+			]);
 
-			if (m == null) {
+			if (chatMessagesRes.status === 'rejected' && directNotesRes.status === 'rejected') {
+				fetchError.value = toFetchError(chatMessagesRes.reason);
 				initializing.value = false;
 				return;
 			}
 
-			messages.value = m.map(x => normalizeChatMessage(x, $i, targetUser)).reverse();
-			canFetchMore.value = messages.value.length === LIMIT;
+			const chatList = chatMessagesRes.status === 'fulfilled'
+				? chatMessagesRes.value.map((x) => normalizeChatMessage(x, $i, targetUser))
+				: [];
+			const directList = directNotesRes.status === 'fulfilled'
+				? directNotesRes.value.map((note) => noteToUnifiedMessage(note, $i, targetUser))
+				: [];
 
-			const userConn = useStream().useChannel('chatUser', {
-				otherId: targetUser.id,
-			});
-			userConn.on('message', onMessage);
-			userConn.on('deleted', onDeleted);
-			userConn.on('react', onReact);
-			userConn.on('unreact', onUnreact);
-			connection.value = userConn;
+			const merged = mergeMessagesAscending([...chatList, ...directList]);
+			messages.value = merged;
+			canFetchMore.value = (chatMessagesRes.status === 'fulfilled' && chatMessagesRes.value.length === LIMIT)
+				|| (directNotesRes.status === 'fulfilled' && directNotesRes.value.length === LIMIT);
+			if (directList.length > 0) {
+				const latestDirect = directList.reduce((latest, cur) =>
+					new Date(cur.createdAt).getTime() > new Date(latest.createdAt).getTime() ? cur : latest,
+				);
+				markFederatedDmRead(targetUser.id, latestDirect.createdAt);
+			}
+
+			if (canLocalChat) {
+				const userConn = useStream().useChannel('chatUser', {
+					otherId: targetUser.id,
+				});
+				userConn.on('message', onMessage);
+				userConn.on('deleted', onDeleted);
+				userConn.on('react', onReact);
+				userConn.on('unreact', onUnreact);
+				connection.value = userConn;
+			}
+			bindDirectStreams(directList);
 		}
 	} else if (props.roomId) {
 		const [rResult, mResult] = await Promise.allSettled([
@@ -417,12 +564,32 @@ onDeactivated(() => {
 	isActivated = false;
 });
 
+watch(() => [props.userId, props.participants, props.roomId], () => {
+	if (initialized.value || fetchError.value != null) {
+		void initialize();
+	}
+});
+
 async function fetchMore() {
 	const LIMIT = 30;
 	const oldest = messages.value[0];
 	if (oldest == null) return;
 
 	moreFetching.value = true;
+
+	if (isDirectGroup.value) {
+		const notes = await misskeyApi('notes/direct-messages', {
+			participantIds: directPeerIds.value,
+			limit: LIMIT,
+			untilId: oldest.id,
+		});
+		const olderMessages = notes.map((note) => noteToUnifiedMessage(note, $i, directPeersMap.value)).reverse();
+		for (const msg of olderMessages) captureDirectNote(msg.id);
+		messages.value = mergeMessagesAscending([...olderMessages, ...messages.value]);
+		canFetchMore.value = notes.length === LIMIT;
+		moreFetching.value = false;
+		return;
+	}
 
 	if (isFederated.value && user.value) {
 		const notes = await misskeyApi('notes/direct-messages', {
@@ -432,25 +599,45 @@ async function fetchMore() {
 		});
 		const olderMessages = notes.map((note) => noteToUnifiedMessage(note, $i, user.value!)).reverse();
 		for (const msg of olderMessages) {
-			captureFederatedNote(msg.id);
+			captureDirectNote(msg.id);
 		}
-		messages.value = [...olderMessages, ...messages.value];
+		messages.value = mergeMessagesAscending([...olderMessages, ...messages.value]);
 		canFetchMore.value = notes.length === LIMIT;
 		moreFetching.value = false;
 		return;
 	}
 
-	const newMessages = props.userId ? await misskeyApi('chat/messages/user-timeline', {
-		userId: user.value!.id,
-		limit: LIMIT,
-		untilId: oldest.id,
-	}) : await misskeyApi('chat/messages/room-timeline', {
+	if (user.value) {
+		const [chatRes, directRes] = await Promise.all([
+			$i.policies.chatAvailability !== 'unavailable'
+				? misskeyApi('chat/messages/user-timeline', {
+					userId: user.value.id,
+					limit: LIMIT,
+					untilId: oldest.id,
+				})
+				: Promise.resolve([] as Misskey.entities.ChatMessageLite[]),
+			misskeyApi('notes/direct-messages', {
+				userId: user.value.id,
+				limit: LIMIT,
+				untilId: oldest.id,
+			}),
+		]);
+		const olderChat = chatRes.map((x) => normalizeChatMessage(x, $i, user.value!));
+		const olderDirect = directRes.map((note) => noteToUnifiedMessage(note, $i, user.value!));
+		for (const msg of olderDirect) captureDirectNote(msg.id);
+		messages.value = mergeMessagesAscending([...olderChat, ...olderDirect, ...messages.value]);
+		canFetchMore.value = chatRes.length === LIMIT || directRes.length === LIMIT;
+		moreFetching.value = false;
+		return;
+	}
+
+	const newMessages = await misskeyApi('chat/messages/room-timeline', {
 		roomId: room.value!.id,
 		limit: LIMIT,
 		untilId: oldest.id,
 	});
 
-	messages.value = [...newMessages.map(x => normalizeChatMessage(x, $i, user.value)).reverse(), ...messages.value];
+	messages.value = [...newMessages.map(x => normalizeChatMessage(x, $i, null)).reverse(), ...messages.value];
 
 	canFetchMore.value = newMessages.length === LIMIT;
 	moreFetching.value = false;
@@ -465,18 +652,14 @@ function onMessage(message: Misskey.entities.ChatMessageLite) {
 		return scrollContainer != null && -scrollContainer.scrollTop < SCROLL_HEAD_THRESHOLD;
 	})();
 
-	messages.value = [...messages.value, normalizeChatMessage(message, $i, user.value)];
+	messages.value = mergeMessagesAscending([...messages.value, normalizeChatMessage(message, $i, user.value)]);
 
 	if (shouldStickToBottom) {
 		nextTick(() => {
 			scrollToBottomIfNearHead();
 		});
-	}
-
-	if (message.fromUserId !== $i.id && !window.document.hidden && isActivated) {
-		(connection.value as Misskey.IChannelConnection<Misskey.Channels['chatUser']> | null)?.send('read', {
-			id: message.id,
-		});
+	} else {
+		notifyNewMessage();
 	}
 }
 
@@ -547,22 +730,51 @@ onMounted(() => {
 onActivated(() => {
 	if (!initialized.value) {
 		initialize();
-	} else if (isFederated.value && user.value && messages.value.length > 0) {
+	} else if (isDirectGroup.value && messages.value.length > 0) {
+		markFederatedDmRead(getReadStateKeyForOtherIds(directPeerIds.value), messages.value[messages.value.length - 1].createdAt);
+	} else if (user.value && messages.value.length > 0) {
 		markFederatedDmRead(user.value.id, messages.value[messages.value.length - 1].createdAt);
 	}
 });
 
 onBeforeUnmount(() => {
-	connection.value?.dispose();
-	cleanupFederatedStream();
+	cleanupStreams();
 	window.document.removeEventListener('visibilitychange', onVisibilitychange);
 });
 
 async function inviteUser() {
 	if (room.value == null) return;
 
-	const invitee = await os.selectUser({ includeSelf: false, localOnly: true });
-	os.apiWithDialog('chat/rooms/invitations/create', {
+	const invitee = await os.selectUser({ includeSelf: false, localOnly: instance.federation === 'none' });
+	if (invitee.host != null) {
+		const { canceled } = await os.confirm({
+			type: 'question',
+			text: getPakkiCopy('createGroupConfirmRemote'),
+		});
+		if (canceled) return;
+
+		const memberships = await misskeyApi('chat/rooms/members', {
+			roomId: room.value.id,
+			limit: 50,
+		});
+		const nextPeerIds = [...new Set([
+			room.value.ownerId,
+			...memberships.map((m) => m.userId),
+			invitee.id,
+		])].filter((id) => id !== $i.id);
+		if (nextPeerIds.length === 1) {
+			router.push('/chat/user/:userId', {
+				params: { userId: nextPeerIds[0] },
+			});
+		} else if (nextPeerIds.length > 1) {
+			router.push('/chat/direct/:participants', {
+				params: { participants: serializeDirectParticipantsParam(nextPeerIds) },
+			});
+		}
+		return;
+	}
+
+	await os.apiWithDialog('chat/rooms/invitations/create', {
 		roomId: room.value.id,
 		userId: invitee.id,
 	});
@@ -627,6 +839,18 @@ const headerTabs = computed(() => room.value ? [{
 	key: 'info',
 	title: i18n.ts.info,
 	icon: 'ti ti-info-circle',
+}] : isDirectGroup.value ? [{
+	key: 'chat',
+	title: i18n.ts._chat.messages,
+	icon: 'ti ti-messages',
+}, {
+	key: 'members',
+	title: getPakkiCopy('groupMembers'),
+	icon: 'ti ti-users-group',
+}, {
+	key: 'search',
+	title: i18n.ts.search,
+	icon: 'ti ti-search',
 }] : [{
 	key: 'chat',
 	title: i18n.ts._chat.messages,
@@ -637,14 +861,21 @@ const headerTabs = computed(() => room.value ? [{
 	icon: 'ti ti-search',
 }]);
 
-const headerActions = computed<PageHeaderItem[]>(() => [{
+const headerActions = computed<PageHeaderItem[]>(() => room.value ? [{
 	icon: 'ti ti-dots',
 	handler: showMenu,
-}]);
+}] : []);
 
 definePage(computed(() => {
 	if (initialized.value) {
-		if (user.value) {
+		if (isDirectGroup.value) {
+			const names = directPeers.value.slice(0, 3).map((u) => u.name || `@${u.username}`);
+			const suffix = directPeers.value.length > 3 ? ` (+${directPeers.value.length - 3})` : '';
+			return {
+				title: `${names.join(', ')}${suffix}`,
+				icon: 'ti ti-users-group',
+			};
+		} else if (user.value) {
 			return {
 				userName: user.value,
 				title: user.value.name ?? user.value.username,
@@ -703,10 +934,6 @@ definePage(computed(() => {
 .newIcon {
 	display: inline-block;
 	margin-right: 8px;
-}
-
-.footer {
-
 }
 
 .form {

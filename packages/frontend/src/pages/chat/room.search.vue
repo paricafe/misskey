@@ -49,6 +49,8 @@ const props = defineProps<{
 	roomId?: string;
 	isFederated?: boolean;
 	peer?: Misskey.entities.UserLite | null;
+	participantIds?: string[];
+	peersMap?: ReadonlyMap<string, Misskey.entities.UserLite>;
 }>();
 
 const searchQuery = ref('');
@@ -56,6 +58,18 @@ const searched = ref(false);
 const searchResults = ref<(UnifiedChatMessage | Misskey.entities.ChatMessage)[]>([]);
 
 async function search() {
+	if (props.participantIds && props.participantIds.length >= 2) {
+		const notes = await misskeyApi('notes/direct-messages', {
+			query: searchQuery.value,
+			participantIds: props.participantIds,
+			limit: 20,
+		});
+		const map = props.peersMap ?? new Map<string, Misskey.entities.UserLite>();
+		searchResults.value = notes.map((note) => noteToUnifiedMessage(note, $i, map));
+		searched.value = true;
+		return;
+	}
+
 	if (props.isFederated && props.userId && props.peer) {
 		const notes = await misskeyApi('notes/direct-messages', {
 			query: searchQuery.value,
@@ -67,13 +81,26 @@ async function search() {
 		return;
 	}
 
-	const res = await misskeyApi('chat/messages/search', {
-		query: searchQuery.value,
-		roomId: props.roomId,
-		userId: props.userId,
-	});
+	const [chatRes, directNotes] = await Promise.all([
+		$i.policies.chatAvailability !== 'unavailable'
+			? misskeyApi('chat/messages/search', {
+				query: searchQuery.value,
+				roomId: props.roomId,
+				userId: props.userId,
+			})
+			: Promise.resolve([] as Misskey.entities.ChatMessage[]),
+		props.userId && props.peer
+			? misskeyApi('notes/direct-messages', {
+				query: searchQuery.value,
+				userId: props.userId,
+				limit: 20,
+			})
+			: Promise.resolve([] as Misskey.entities.Note[]),
+	]);
 
-	searchResults.value = res;
+	const mergedDirect = props.peer ? directNotes.map((note) => noteToUnifiedMessage(note, $i, props.peer!)) : [];
+	searchResults.value = [...chatRes, ...mergedDirect]
+		.toSorted((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 	searched.value = true;
 }
 </script>

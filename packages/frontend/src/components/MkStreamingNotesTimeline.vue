@@ -9,7 +9,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 	<MkError v-else-if="paginator.error.value" @retry="paginator.init()"/>
 
-	<div v-else-if="paginator.items.value.length === 0" key="_empty_">
+	<div v-else-if="virtualItems.length === 0" key="_empty_">
 		<slot name="empty"><MkResult type="empty" :text="i18n.ts.noNotes"/></slot>
 	</div>
 
@@ -20,11 +20,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<button class="_button" :class="$style.newButton" @click="releaseQueue()"><i class="ti ti-circle-arrow-up"></i> {{ i18n.ts.newNote }}</button>
 		</div>
 		<MkVirtualList v-slot="{ item: note, index: i }" :items="virtualItems" :animate="prefer.s.animation" :class="$style.notes">
-				<div v-if="i > 0 && isSeparatorNeeded(paginator.items.value[i -1].createdAt, note.createdAt)" :data-scroll-anchor="note.id">
+				<div v-if="i > 0 && isSeparatorNeeded(virtualItems[i - 1].createdAt, note.createdAt)" :data-scroll-anchor="note.id">
 					<div :class="$style.date">
-						<span><i class="ti ti-chevron-up"></i> {{ getSeparatorInfo(paginator.items.value[i -1].createdAt, note.createdAt)?.prevText }}</span>
+						<span><i class="ti ti-chevron-up"></i> {{ getSeparatorInfo(virtualItems[i - 1].createdAt, note.createdAt)?.prevText }}</span>
 						<span style="height: 1em; width: 1px; background: var(--MI_THEME-divider);"></span>
-						<span>{{ getSeparatorInfo(paginator.items.value[i -1].createdAt, note.createdAt)?.nextText }} <i class="ti ti-chevron-down"></i></span>
+						<span>{{ getSeparatorInfo(virtualItems[i - 1].createdAt, note.createdAt)?.nextText }} <i class="ti ti-chevron-down"></i></span>
 					</div>
 					<MkNote :class="$style.note" :note="note" :withHardMute="true"/>
 				</div>
@@ -74,8 +74,11 @@ import { i18n } from '@/i18n.js';
 import { DI } from '@/di.js';
 import { useNoteViewStateCache } from '@/composables/use-note-view-cache.js';
 import { globalEvents, useGlobalEvent } from '@/events.js';
-import { getFederatedDirectMessagePeerId } from '@/utility/direct-message.js';
+import { ui } from '@@/js/config.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
+import { getDirectMessageOtherIds } from '@/utility/direct-message.js';
 import { isSeparatorNeeded, getSeparatorInfo } from '@/utility/timeline-date-separate.js';
+import { deduplicateTimelineReplyParents } from '@/utility/timeline-thread.js';
 import { Paginator } from '@/utility/paginator.js';
 
 const props = withDefaults(defineProps<{
@@ -184,7 +187,19 @@ if (props.src === 'antenna') {
 	throw new Error('Unrecognized timeline type: ' + props.src);
 }
 
-const virtualItems = computed(() => [...paginator.items.value]);
+const isPakkiUi = isPakkiUiMode(ui);
+const HIDE_DM_SRCS = new Set(['home', 'local', 'social', 'global', 'list', 'antenna', 'mentions']);
+
+function isHiddenDirectMessage(note: Misskey.entities.Note): boolean {
+	if (!HIDE_DM_SRCS.has(props.src)) return false;
+	if (note.visibility !== 'specified') return false;
+	return getDirectMessageOtherIds(note, $i?.id ?? '').length >= 1;
+}
+
+const virtualItems = computed(() => {
+	const visible = paginator.items.value.filter((note) => !isHiddenDirectMessage(note));
+	return isPakkiUi ? deduplicateTimelineReplyParents(visible) : visible;
+});
 provide(DI.noteViewStateCache, useNoteViewStateCache(paginator.items));
 
 onMounted(() => {
@@ -264,7 +279,7 @@ if (!store.s.realtimeMode) {
 	});
 
 	useGlobalEvent('notePosted', (note) => {
-		if (isHiddenFederatedDirectMessage(note)) return;
+		if (isHiddenDirectMessage(note)) return;
 		paginator.fetchNewer({
 			toQueue: () => !isTop() || isPausingUpdate,
 			trim: true,
@@ -295,16 +310,8 @@ function releaseQueue() {
 	scrollToTop(rootEl.value!);
 }
 
-const HIDE_FEDERATED_DM_SRCS = new Set(['home', 'local', 'social', 'global', 'list', 'antenna']);
-
-function isHiddenFederatedDirectMessage(note: Misskey.entities.Note): boolean {
-	if (!HIDE_FEDERATED_DM_SRCS.has(props.src)) return false;
-	if (note.visibility !== 'specified' || note.user.host == null) return false;
-	return getFederatedDirectMessagePeerId(note, $i?.id ?? '') != null;
-}
-
 function prepend(note: Misskey.entities.Note & MisskeyEntity) {
-	if (isHiddenFederatedDirectMessage(note)) return;
+	if (isHiddenDirectMessage(note)) return;
 	adInsertionCounter++;
 
 	if (instance.notesPerOneAd > 0 && adInsertionCounter % instance.notesPerOneAd === 0) {

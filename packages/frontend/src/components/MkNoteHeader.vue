@@ -18,7 +18,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<img v-for="(role, i) in note.user.badgeRoles" :key="i" v-tooltip="role.name" :class="$style.badgeRole" :src="role.iconUrl!"/>
 			</div>
 		</div>
-		<div :class="$style.username"><MkAcct :user="note.user"/></div>
+		<div :class="[$style.username, { [$style.usernameFullAlpha]: Boolean(note.user.host && note.user.instance?.themeColor) }]"><MkAcct :user="note.user" :interactiveHost="true"/></div>
 	</div>
 	<div :class="$style.section">
 		<div :class="$style.info">
@@ -139,6 +139,10 @@ const mock = inject(DI.mock, false);
 	}
 }
 
+.usernameFullAlpha {
+	opacity: 1 !important;
+}
+
 .info {
 	display: flex;
 	align-items: center;
@@ -209,7 +213,11 @@ const mock = inject(DI.mock, false);
 		padding-top: 2px;
 	}
 
-	.info {
+	.usernameFullAlpha {
+	opacity: 1 !important;
+}
+
+.info {
 		color: var(--pakki-fg-muted);
 		font-size: 0.84em;
 	}

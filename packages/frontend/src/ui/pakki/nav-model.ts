@@ -12,47 +12,16 @@ import { $i } from '@/i.js';
 import { i18n } from '@/i18n.js';
 import { prefer } from '@/preferences.js';
 
-export const DEFAULT_PAKKI_PRIMARY_NAV_IDS = ['timeline', 'explore', 'notifications', 'chat', 'profile'] as const;
-
-export const PAKKI_NAV_DND_MIME = 'application/x-pakki-nav-item';
-
-export type PakkiNavDragPayload = {
-	source: 'primary' | 'secondary';
-	id: string;
-};
-
-export function hasPakkiNavDragPayload(dataTransfer: DataTransfer | null | undefined): boolean {
-	if (!dataTransfer) return false;
-	const types = Array.from(dataTransfer.types ?? []);
-	return types.includes(PAKKI_NAV_DND_MIME) || types.includes('text/plain');
-}
-
-export function encodePakkiNavDragPayload(
-	dataTransfer: DataTransfer | null | undefined,
-	payload: PakkiNavDragPayload,
-): void {
-	if (!dataTransfer) return;
-	const serialized = JSON.stringify(payload);
-	dataTransfer.effectAllowed = 'move';
-	dataTransfer.setData(PAKKI_NAV_DND_MIME, serialized);
-	dataTransfer.setData('text/plain', serialized);
-}
-
-export function decodePakkiNavDragPayload(
-	dataTransfer: DataTransfer | null | undefined,
-): PakkiNavDragPayload | null {
-	if (!dataTransfer) return null;
-	const raw = dataTransfer.getData(PAKKI_NAV_DND_MIME) || dataTransfer.getData('text/plain');
-	if (!raw) return null;
-	try {
-		const parsed = JSON.parse(raw) as Partial<PakkiNavDragPayload>;
-		if ((parsed.source === 'primary' || parsed.source === 'secondary') && typeof parsed.id === 'string' && parsed.id.length > 0) {
-			return { source: parsed.source, id: parsed.id };
-		}
-	} catch {
-	}
-	return null;
-}
+export const DEFAULT_PAKKI_PRIMARY_NAV_IDS = [
+	'timeline',
+	'explore',
+	'announcements',
+	'notifications',
+	'chat',
+	'followRequests',
+	'profile',
+	'settings',
+] as const;
 
 export function reorderPrimaryNav(
 	currentIds: readonly string[],

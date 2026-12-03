@@ -3,11 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useState } from 'react';
-import type { DragEvent, MouseEvent } from 'react';
+import { memo, useCallback } from 'react';
+import type { MouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { cx, h } from './h.js';
 import { isRouteActive, runPakkiNavAction } from './layout-rules.js';
-import { decodePakkiNavDragPayload, encodePakkiNavDragPayload, hasPakkiNavDragPayload } from './nav-model.js';
+import type { PakkiNavDragController } from './use-pakki-nav-drag.js';
 import styles from './pakki-shell.module.scss';
 import type { PakkiBridgeActions, PakkiNavItem, PakkiOverlayState, PakkiSnapshot } from './types.js';
 import { i18n } from '@/i18n.js';
@@ -16,6 +16,7 @@ type PakkiNavRailProps = {
 	snapshot: PakkiSnapshot;
 	actions: PakkiBridgeActions;
 	overlay: PakkiOverlayState;
+	navDrag: PakkiNavDragController;
 	onSetOverlay: (next: PakkiOverlayState) => void;
 	onScrollToTop: () => void;
 };
@@ -24,19 +25,15 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 	snapshot,
 	actions,
 	overlay,
+	navDrag,
 	onSetOverlay,
 	onScrollToTop,
 }) => {
 	const compact = snapshot.viewport === 'compact';
 	const drawerOpen = overlay.kind === 'drawer';
-	const editMode = drawerOpen && Boolean(snapshot.user) && snapshot.viewport !== 'mobile';
-	const [dropTarget, setDropTarget] = useState<{ id: string | null; position: 'before' | 'after' } | null>(null);
-
-	const resolveDropPosition = useCallback((ev: DragEvent<HTMLElement>): 'before' | 'after' => {
-		const rect = ev.currentTarget.getBoundingClientRect();
-		if (rect.height <= 0) return 'after';
-		return ev.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-	}, []);
+	const canReorder = Boolean(snapshot.user) && snapshot.viewport !== 'mobile';
+	const isDragging = navDrag.active != null;
+	const editElevated = (drawerOpen || isDragging) && canReorder;
 
 	const handleItemClick = useCallback((item: PakkiNavItem, anchorEl: HTMLElement | null) => {
 		onSetOverlay({ kind: 'none' });
@@ -54,7 +51,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 	}, [actions, onScrollToTop, onSetOverlay, snapshot.fullPath]);
 
 	return h('aside', {
-		className: cx(styles.leftRail, compact && styles.leftRailCompact, editMode && styles.leftRailEditing),
+		className: cx(styles.leftRail, compact && styles.leftRailCompact, editElevated && styles.leftRailEditing),
 		'aria-label': i18n.ts.menu,
 	},
 	h('div', { className: styles.railTop },
@@ -76,55 +73,43 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 		),
 
 		h('nav', {
-			className: cx(styles.navList, editMode && styles.navListEditing),
+			className: styles.navList,
 			'aria-label': i18n.ts.menu,
 			'data-pakki-nav-list': 'true',
-			'data-pakki-nav-editing': editMode ? 'true' : undefined,
-			onDragOver: (ev: DragEvent<HTMLElement>) => {
-				if (!editMode || !hasPakkiNavDragPayload(ev.dataTransfer)) return;
-				ev.preventDefault();
-				if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
-				if (ev.target === ev.currentTarget) {
-					setDropTarget((prev) => (prev?.id === null ? prev : { id: null, position: 'after' }));
-				}
-			},
-			onDragLeave: (ev: DragEvent<HTMLElement>) => {
-				if (!editMode) return;
-				if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) {
-					setDropTarget(null);
-				}
-			},
-			onDrop: (ev: DragEvent<HTMLElement>) => {
-				if (!editMode) return;
-				ev.preventDefault();
-				setDropTarget(null);
-				const payload = decodePakkiNavDragPayload(ev.dataTransfer);
-				if (!payload) return;
-				if (payload.source === 'secondary') {
-					actions.addNavPrimaryItem(payload.id, null, 'after');
-				} else if (payload.source === 'primary') {
-					const lastItem = snapshot.navPrimary[snapshot.navPrimary.length - 1];
-					if (lastItem && lastItem.id !== payload.id) {
-						actions.reorderNavPrimary(payload.id, lastItem.id, 'after');
-					}
-				}
-			},
 		},
 		snapshot.navPrimary.map((item) => {
 			const active = item.to ? isRouteActive(snapshot.fullPath, item.to, item.exact) : false;
-			const navButton = h('button', {
-				...(!editMode ? { key: item.id } : {}),
+			const isDraggedSource = navDrag.active?.source === 'primary' && navDrag.active.item.id === item.id;
+			const isDropTarget = navDrag.dropTarget?.kind === 'primary' && navDrag.dropTarget.id === item.id;
+			const isBefore = isDropTarget && navDrag.dropTarget?.kind === 'primary' && navDrag.dropTarget.position === 'before';
+			const isAfter = isDropTarget && navDrag.dropTarget?.kind === 'primary' && navDrag.dropTarget.position === 'after';
+
+			return h('button', {
+				key: item.id,
 				type: 'button',
+				'data-pakki-nav-id': item.id,
 				className: cx(
 					styles.navItem,
 					compact && styles.navItemCompact,
 					active && styles.navItemActive,
-					editMode && styles.navItemInEdit,
+					canReorder && styles.navItemDraggable,
+					isDraggedSource && styles.navItemDragging,
+					isBefore && styles.navDropBefore,
+					isAfter && styles.navDropAfter,
 				),
 				'aria-label': item.label,
 				'aria-current': active ? 'page' : undefined,
 				title: compact ? item.label : undefined,
-				onClick: (ev: MouseEvent<HTMLButtonElement>) => handleItemClick(item, ev.currentTarget),
+				onPointerDown: canReorder
+					? (ev: ReactPointerEvent<HTMLButtonElement>) => navDrag.startPress('primary', item, ev)
+					: undefined,
+				onClick: (ev: MouseEvent<HTMLButtonElement>) => {
+					if (navDrag.shouldSuppressClick()) {
+						ev.preventDefault();
+						return;
+					}
+					handleItemClick(item, ev.currentTarget);
+				},
 			},
 			h('span', { className: styles.navIconWrap },
 				h('i', { className: item.icon }),
@@ -135,69 +120,6 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 						: null,
 			),
 			!compact && h('span', { className: styles.navLabel }, item.label),
-			);
-
-			if (!editMode) {
-				return navButton;
-			}
-
-			const isBefore = dropTarget?.id === item.id && dropTarget.position === 'before';
-			const isAfter = dropTarget?.id === item.id && dropTarget.position === 'after';
-
-			return h('div', {
-				key: item.id,
-				className: cx(
-					styles.navEditRow,
-					compact && styles.navEditRowCompact,
-					isBefore && styles.navDropBefore,
-					isAfter && styles.navDropAfter,
-				),
-				draggable: true,
-				'data-pakki-nav-id': item.id,
-				onDragStart: (ev: DragEvent<HTMLDivElement>) => {
-					encodePakkiNavDragPayload(ev.dataTransfer, { source: 'primary', id: item.id });
-				},
-				onDragEnd: () => {
-					setDropTarget(null);
-				},
-				onDragOver: (ev: DragEvent<HTMLDivElement>) => {
-					if (!hasPakkiNavDragPayload(ev.dataTransfer)) return;
-					ev.preventDefault();
-					if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
-					const position = resolveDropPosition(ev);
-					setDropTarget((prev) => (prev?.id === item.id && prev.position === position ? prev : { id: item.id, position }));
-				},
-				onDrop: (ev: DragEvent<HTMLDivElement>) => {
-					ev.preventDefault();
-					ev.stopPropagation();
-					setDropTarget(null);
-					const payload = decodePakkiNavDragPayload(ev.dataTransfer);
-					if (!payload) return;
-					const position = resolveDropPosition(ev);
-					if (payload.source === 'primary') {
-						if (payload.id !== item.id) {
-							actions.reorderNavPrimary(payload.id, item.id, position);
-						}
-					} else {
-						actions.addNavPrimaryItem(payload.id, item.id, position);
-					}
-				},
-			},
-			!compact && h('span', { className: styles.navDragHandle, 'aria-hidden': true },
-				h('i', { className: 'ti ti-grip-vertical' }),
-			),
-			navButton,
-			item.id !== 'timeline' && h('button', {
-				type: 'button',
-				className: styles.navRemoveBtn,
-				'data-pakki-nav-remove': item.id,
-				'aria-label': `${i18n.ts.remove}: ${item.label}`,
-				title: i18n.ts.remove,
-				onClick: (ev: MouseEvent<HTMLButtonElement>) => {
-					ev.stopPropagation();
-					actions.removeNavPrimaryItem(item.id);
-				},
-			}, h('i', { className: 'ti ti-minus' })),
 			);
 		}),
 		),

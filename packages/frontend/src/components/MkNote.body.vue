@@ -15,8 +15,80 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<MkAvatar :class="$style.collapsedInReplyToAvatar" :user="appearNote.reply.user" link preview/>
 		<Mfm :text="getNoteSummary(appearNote.reply)" :plain="true" :nowrap="true" :author="appearNote.reply.user" :nyaize="'respect'" :class="[$style.collapsedInReplyToText, '_textAutoSpacing']" @click.stop="inReplyToCollapsed = false"/>
 	</div>
+	<template v-if="isPakkiThreadMode">
+		<MkNoteSub
+			v-if="hasAncestorAboveParent && rootNote"
+			:note="rootNote"
+			:class="$style.replyTo"
+			:threadContinue="threadExpanded || !hasCollapsedMiddle"
+			:hideReplyIcon="true"
+			data-pakki-thread-root="true"
+		/>
+		<div
+			v-if="hasCollapsedMiddle"
+			:class="$style.threadFoldRow"
+			data-pakki-thread-fold="true"
+		>
+			<div :class="$style.threadFoldRail">
+				<div
+					v-if="!threadExpanded"
+					:class="$style.threadDots"
+					data-pakki-thread-dots="true"
+					aria-hidden="true"
+				>
+					<span></span>
+					<span></span>
+					<span></span>
+				</div>
+				<div v-else :class="$style.threadFoldSolidLine" aria-hidden="true"></div>
+			</div>
+			<button
+				type="button"
+				:class="$style.threadExpandBtn"
+				data-pakki-thread-toggle="true"
+				:aria-expanded="threadExpanded ? 'true' : 'false'"
+				:disabled="threadLoading"
+				@click.stop="toggleThreadExpand()"
+			>
+				<MkLoading v-if="threadLoading" :inline="true"/>
+				<span v-else>{{ threadExpanded ? getPakkiCopy('collapseThread') : getPakkiCopy('expandThread') }}</span>
+			</button>
+		</div>
+		<div
+			v-if="hasCollapsedMiddle"
+			data-pakki-thread-middle="true"
+			:data-expanded="threadExpanded ? 'true' : 'false'"
+			:inert="!threadExpanded ? true : undefined"
+			:class="[
+				$style.threadMiddleWrap,
+				{
+					[$style.threadMiddleExpanded]: threadExpanded,
+					[$style.threadMiddleInstant]: !prefer.s.animation || prefersReducedMotion,
+				},
+			]"
+		>
+			<div :class="$style.threadMiddleInner">
+				<MkNoteSub
+					v-for="mid in middleNotes"
+					:key="mid.id"
+					:note="mid"
+					:class="[$style.replyTo, $style.replyToNested]"
+					:threadContinue="true"
+					:hideReplyIcon="true"
+					data-pakki-thread-middle-note="true"
+				/>
+			</div>
+		</div>
+		<MkNoteSub
+			:note="parentNote"
+			:class="[$style.replyTo, { [$style.replyToNested]: hasAncestorAboveParent }]"
+			:threadContinue="true"
+			:hideReplyIcon="hasAncestorAboveParent"
+			data-pakki-thread-parent="true"
+		/>
+	</template>
 	<MkNoteSub
-		v-if="appearNote.replyId && !renoteCollapsed && !inReplyToCollapsed"
+		v-else-if="appearNote.replyId && !renoteCollapsed && !inReplyToCollapsed"
 		:note="appearNote?.reply ?? null"
 		:class="$style.replyTo"
 		:threadContinue="isPakkiUi && !isRenote && !pinned"
@@ -268,9 +340,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { inject, ref, useTemplateRef, provide, computed } from 'vue';
+import { inject, nextTick, ref, useTemplateRef, provide, computed, watch } from 'vue';
 import * as Misskey from 'misskey-js';
-import { ui } from '@@/js/config.js';
+import { prefersReducedMotion, ui } from '@@/js/config.js';
 import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
 import type { Ref } from 'vue';
 import type { Keymap } from '@/utility/hotkey.js';
@@ -283,6 +355,8 @@ import { i18n } from '@/i18n.js';
 import { userPage } from '@@/js/user.js';
 import { getNoteSummary } from '@/utility/get-note-summary.js';
 import { isEnabledUrlPreview } from '@/utility/url-preview.js';
+import { getPakkiCopy } from '@/utility/pakki-copy.js';
+import { fetchThreadConversation } from '@/utility/thread-conversation-cache.js';
 import { focusPrev, focusNext } from '@/utility/focus.js';
 import number from '@/filters/number.js';
 import { DI } from '@/di.js';
@@ -388,6 +462,78 @@ const {
 provide(DI.mfmEmojiReactCallback, reactViaMfmEmoji);
 
 const isPakkiUi = isPakkiUiMode(ui);
+const isPakkiThreadMode = computed(() => (
+	isPakkiUi && Boolean(appearNote.replyId) && !renoteCollapsed.value && !inReplyToCollapsed.value && !isRenote && !props.pinned
+));
+const parentNote = computed(() => appearNote.reply ?? null);
+const hasAncestorAboveParent = computed(() => (
+	isPakkiThreadMode.value && Boolean(parentNote.value?.replyId)
+));
+const loadedConversation = ref<Misskey.entities.Note[] | null>(null);
+const threadExpanded = ref(false);
+const threadLoading = ref(false);
+
+watch(() => appearNote.id, () => {
+	loadedConversation.value = null;
+	threadExpanded.value = false;
+	threadLoading.value = false;
+});
+
+const rootNote = computed<Misskey.entities.Note | null>(() => {
+	if (!hasAncestorAboveParent.value) return null;
+	const backendRoot = appearNote.threadRoot ?? null;
+	if (backendRoot && backendRoot.id !== parentNote.value?.id && backendRoot.id !== appearNote.id) {
+		return backendRoot;
+	}
+	const oldest = loadedConversation.value?.[0] ?? null;
+	if (oldest && oldest.id !== parentNote.value?.id && oldest.id !== appearNote.id) {
+		return oldest;
+	}
+	return null;
+});
+
+const hasCollapsedMiddle = computed(() => (
+	hasAncestorAboveParent.value && (!rootNote.value || parentNote.value?.replyId !== rootNote.value.id)
+));
+
+const middleNotes = computed<Misskey.entities.Note[]>(() => {
+	if (!loadedConversation.value || !parentNote.value) return [];
+	const rootId = rootNote.value?.id;
+	const parentId = parentNote.value.id;
+	return loadedConversation.value.filter((item) => item.id !== rootId && item.id !== parentId && item.id !== appearNote.id);
+});
+
+async function toggleThreadExpand(): Promise<void> {
+	if (threadExpanded.value) {
+		threadExpanded.value = false;
+		return;
+	}
+	const targetNoteId = appearNote.id;
+	if (loadedConversation.value == null && !props.mock) {
+		threadLoading.value = true;
+		try {
+			const result = await fetchThreadConversation(targetNoteId);
+			if (appearNote.id !== targetNoteId) return;
+			loadedConversation.value = result;
+		} catch {
+			return;
+		} finally {
+			threadLoading.value = false;
+		}
+		await nextTick();
+		if (appearNote.id !== targetNoteId) return;
+		if (prefer.s.animation && !prefersReducedMotion) {
+			requestAnimationFrame(() => {
+				if (appearNote.id === targetNoteId) {
+					threadExpanded.value = true;
+				}
+			});
+			return;
+		}
+	}
+	threadExpanded.value = true;
+}
+
 const showSoftWordMutedWord = computed(() => prefer.s.showSoftWordMutedWord);
 const disableReactionsViewer = ref(prefer.s.disableReactionsViewer);
 const enableTranslateButton = ref(prefer.s.enableTranslateButton);
@@ -1095,6 +1241,104 @@ const keymap = {
 		padding: 18px 22px 0 22px;
 	}
 
+	.root .replyToNested {
+		padding-top: 2px;
+	}
+
+	.threadFoldRow {
+		display: flex;
+		align-items: center;
+		padding: 4px 22px 2px 22px;
+	}
+
+	.threadFoldRail {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		align-self: stretch;
+		flex-shrink: 0;
+		width: var(--pakki-thread-avatar-col, 40px);
+		margin-right: var(--pakki-thread-avatar-gap, 14px);
+	}
+
+	.threadDots {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 4px;
+		padding: 2px 0;
+
+		> span {
+			width: 3px;
+			height: 3px;
+			border-radius: 999px;
+			background: var(--pakki-fg-muted);
+			opacity: 0.72;
+		}
+	}
+
+	.threadFoldSolidLine {
+		width: 2px;
+		height: 100%;
+		min-height: 24px;
+		border-radius: 999px;
+		background: var(--pakki-thread-line);
+	}
+
+	.threadExpandBtn {
+		appearance: none;
+		-webkit-appearance: none;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		margin: 2px 0;
+		padding: 4px 12px;
+		border-radius: 10px;
+		corner-shape: var(--pakki-corner);
+		border: 1px solid color-mix(in srgb, var(--pakki-fg-muted) 16%, transparent);
+		background: var(--pakki-surface-control);
+		color: var(--MI_THEME-accent);
+		font: inherit;
+		font-size: 0.84em;
+		font-weight: 600;
+		line-height: 1.3;
+		cursor: pointer;
+		transition: background-color 140ms var(--pakki-ease-out);
+
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
+
+		&:disabled {
+			opacity: 0.65;
+			cursor: wait;
+		}
+	}
+
+	.threadMiddleWrap {
+		display: grid;
+		grid-template-rows: 0fr;
+		opacity: 0;
+		pointer-events: none;
+		transition: grid-template-rows 240ms var(--pakki-ease-out), opacity 180ms var(--pakki-ease-out);
+	}
+
+	.threadMiddleExpanded {
+		grid-template-rows: 1fr;
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	.threadMiddleInstant {
+		transition: none;
+	}
+
+	.threadMiddleInner {
+		overflow: hidden;
+		min-height: 0;
+	}
+
 	.articleInThread {
 		padding-top: 4px;
 	}
@@ -1215,6 +1459,19 @@ const keymap = {
 	@container (max-width: 450px) {
 		.root .replyTo {
 			padding: 14px 16px 0 16px;
+		}
+
+		.root .replyToNested {
+			padding-top: 2px;
+		}
+
+		.threadFoldRow {
+			padding: 4px 16px 2px 16px;
+		}
+
+		.threadFoldRail {
+			width: var(--pakki-thread-avatar-col, 36px);
+			margin-right: var(--pakki-thread-avatar-gap, 10px);
 		}
 
 		.article {

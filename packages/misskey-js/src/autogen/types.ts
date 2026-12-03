@@ -4556,8 +4556,11 @@ export type components = {
              * @example xxxxxxxxxx
              */
             renoteId?: string | null;
+            /** Format: id */
+            threadId?: string | null;
             reply?: components['schemas']['Note'] | null;
             renote?: components['schemas']['Note'] | null;
+            threadRoot?: components['schemas']['Note'] | null;
             isHidden?: boolean;
             /** @enum {string} */
             visibility: 'public' | 'home' | 'followers' | 'specified';
@@ -30136,6 +30139,7 @@ export interface operations {
                 'application/json': {
                     /** Format: misskey:id */
                     userId?: string;
+                    participantIds?: string[];
                     /** @default false */
                     history?: boolean;
                     query?: string;

@@ -18,15 +18,15 @@ import { h } from '@/ui/pakki/h.js';
 import { instance } from '@/instance.js';
 import { prefer } from '@/preferences.js';
 import {
+	DEFAULT_PAKKI_PRIMARY_NAV_IDS,
 	addItemToPrimaryNav,
 	buildNavItems,
 	buildTimelineTabs,
-	decodePakkiNavDragPayload,
-	encodePakkiNavDragPayload,
 	groupSecondaryNavItems,
 	removeItemFromPrimaryNav,
 	reorderPrimaryNav,
 } from '@/ui/pakki/nav-model.js';
+import { PAKKI_NAV_LONG_PRESS_MS } from '@/ui/pakki/use-pakki-nav-drag.js';
 import { PakkiApp } from '@/ui/pakki/PakkiApp.js';
 import {
 	PAKKI_DEFAULT_REACTION,
@@ -1082,44 +1082,51 @@ describe('usePakkiReactButton', () => {
 	});
 });
 
-function createMemoryDataTransfer(): DataTransfer {
-	const store = new Map<string, string>();
-	return {
-		dropEffect: 'none',
-		effectAllowed: 'all',
-		files: [] as unknown as FileList,
-		items: [] as unknown as DataTransferItemList,
-		get types() {
-			return Array.from(store.keys());
-		},
-		clearData(format?: string) {
-			if (format) store.delete(format);
-			else store.clear();
-		},
-		getData(format: string) {
-			return store.get(format) ?? '';
-		},
-		setData(format: string, data: string) {
-			store.set(format, data);
-		},
-		setDragImage() {},
-	} as unknown as DataTransfer;
-}
-
-function dispatchDragEvent(target: Element, type: string, dataTransfer: DataTransfer, init: Partial<MouseEventInit> = {}): void {
-	const ev = new Event(type, { bubbles: true, cancelable: true }) as Event & {
-		dataTransfer: DataTransfer;
-		clientX: number;
-		clientY: number;
-	};
-	ev.dataTransfer = dataTransfer;
-	ev.clientX = init.clientX ?? 0;
-	ev.clientY = init.clientY ?? 0;
+function dispatchPointerEvent(
+	target: EventTarget,
+	type: string,
+	init: { pointerId?: number; pointerType?: string; button?: number; clientX?: number; clientY?: number } = {},
+): void {
+	const Ctor = (window.PointerEvent ?? window.MouseEvent) as typeof MouseEvent;
+	const ev = new Ctor(type, {
+		bubbles: true,
+		cancelable: true,
+		button: init.button ?? 0,
+		clientX: init.clientX ?? 0,
+		clientY: init.clientY ?? 0,
+	}) as MouseEvent & { pointerId: number; pointerType: string };
+	Object.defineProperty(ev, 'pointerId', { value: init.pointerId ?? 1, configurable: true });
+	Object.defineProperty(ev, 'pointerType', { value: init.pointerType ?? 'mouse', configurable: true });
 	target.dispatchEvent(ev);
 }
 
+function mockRect(el: Element, top: number, bottom: number, left = 0, right = 200): void {
+	vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({
+		top,
+		bottom,
+		height: bottom - top,
+		left,
+		right,
+		width: right - left,
+		x: left,
+		y: top,
+		toJSON: () => ({}),
+	} as DOMRect);
+}
+
 describe('pakki nav customization', () => {
-	test('reorders, pins, unpins while keeping timeline protected in buildNavItems', () => {
+	test('uses requested 8 default nav items and keeps primary and secondary disjoint', () => {
+		expect(DEFAULT_PAKKI_PRIMARY_NAV_IDS).toEqual([
+			'timeline',
+			'explore',
+			'announcements',
+			'notifications',
+			'chat',
+			'followRequests',
+			'profile',
+			'settings',
+		]);
+
 		expect(reorderPrimaryNav(['timeline', 'explore', 'notifications', 'chat', 'profile'], 'chat', 'explore', 'before')).toEqual([
 			'timeline', 'chat', 'explore', 'notifications', 'profile',
 		]);
@@ -1142,6 +1149,24 @@ describe('pakki nav customization', () => {
 		const oldChatAvailable = instance.federation;
 		instance.federation = 'all';
 		try {
+			const defaultBuilt = buildNavItems(
+				{
+					username: 'alice',
+					isAdmin: false,
+					isModerator: false,
+					hasUnreadNotification: false,
+					unreadNotificationsCount: 0,
+					hasUnreadChatMessages: false,
+					hasPendingReceivedFollowRequest: false,
+					hasUnreadAnnouncement: false,
+					policies: { chatAvailability: 'available' },
+				} as never,
+				null,
+			);
+			expect(defaultBuilt.primary.map((item) => item.id)).toEqual(Array.from(DEFAULT_PAKKI_PRIMARY_NAV_IDS));
+			const primarySet = new Set(defaultBuilt.primary.map((item) => item.id));
+			expect(defaultBuilt.secondary.some((item) => primarySet.has(item.id))).toBe(false);
+
 			const built = buildNavItems(
 				{
 					username: 'alice',
@@ -1164,90 +1189,84 @@ describe('pakki nav customization', () => {
 		}
 	});
 
-	test('encodes and decodes drag payloads safely', () => {
-		const dt = createMemoryDataTransfer();
-		encodePakkiNavDragPayload(dt, { source: 'secondary', id: 'lists' });
-		expect(decodePakkiNavDragPayload(dt)).toEqual({ source: 'secondary', id: 'lists' });
-		dt.clearData();
-		dt.setData('text/plain', 'not-json');
-		expect(decodePakkiNavDragPayload(dt)).toBeNull();
-	});
+	test('renders no +/-/grip icons and supports long-press pointer drag between rail and drawer', async () => {
+		vi.useFakeTimers();
+		try {
+			const { container, actions } = await mountPakkiApp(makeSnapshot());
+			const trigger = container.querySelector<HTMLButtonElement>('[data-pakki-drawer-trigger="true"]');
+			expect(trigger).not.toBeNull();
 
-	test('enables left rail editing, pin/unpin buttons, and drag-and-drop when drawer is open', async () => {
-		const { container, actions } = await mountPakkiApp(makeSnapshot());
-		const trigger = container.querySelector<HTMLButtonElement>('[data-pakki-drawer-trigger="true"]');
-		expect(trigger).not.toBeNull();
+			await act(async () => {
+				trigger?.click();
+			});
 
-		await act(async () => {
-			trigger?.click();
-		});
+			expect(container.querySelector('[data-pakki-nav-add]')).toBeNull();
+			expect(container.querySelector('[data-pakki-nav-remove]')).toBeNull();
+			expect(container.querySelector('.ti-grip-vertical')).toBeNull();
+			expect(container.querySelector('[draggable="true"]')).toBeNull();
 
-		const navList = container.querySelector('[data-pakki-nav-list="true"]');
-		expect(navList?.getAttribute('data-pakki-nav-editing')).toBe('true');
-		expect(container.querySelector('[data-pakki-nav-remove="timeline"]')).toBeNull();
+			const navList = container.querySelector('[data-pakki-nav-list="true"]')!;
+			const timelineBtn = container.querySelector('[data-pakki-nav-id="timeline"]')!;
+			const exploreBtn = container.querySelector('[data-pakki-nav-id="explore"]')!;
+			const settingsBtn = container.querySelector('[data-pakki-nav-id="settings"]')!;
+			const listsBtn = container.querySelector('[data-pakki-drawer-nav-id="lists"]')!;
+			const drawerEl = container.querySelector('[data-pakki-drawer="true"]')!;
 
-		const addListsBtn = container.querySelector<HTMLButtonElement>('[data-pakki-nav-add="lists"]');
-		expect(addListsBtn).not.toBeNull();
-		await act(async () => {
-			addListsBtn?.click();
-		});
-		expect(actions.addNavPrimaryItem).toHaveBeenCalledWith('lists');
-		expect(container.querySelector('[data-pakki-drawer="true"]')?.getAttribute('data-pakki-drawer-open')).toBe('true');
+			mockRect(navList, 80, 420, 320, 520);
+			mockRect(timelineBtn, 80, 120, 320, 520);
+			mockRect(exploreBtn, 120, 160, 320, 520);
+			mockRect(settingsBtn, 200, 240, 320, 520);
+			mockRect(listsBtn, 140, 180, 12, 280);
+			mockRect(drawerEl, 0, 720, 0, 300);
 
-		const removeExploreBtn = container.querySelector<HTMLButtonElement>('[data-pakki-nav-remove="explore"]');
-		expect(removeExploreBtn).not.toBeNull();
-		await act(async () => {
-			removeExploreBtn?.click();
-		});
-		expect(actions.removeNavPrimaryItem).toHaveBeenCalledWith('explore');
+			await act(async () => {
+				dispatchPointerEvent(settingsBtn, 'pointerdown', { clientX: 350, clientY: 220 });
+				dispatchPointerEvent(window, 'pointermove', { clientX: 370, clientY: 220 });
+				vi.advanceTimersByTime(PAKKI_NAV_LONG_PRESS_MS + 20);
+				dispatchPointerEvent(window, 'pointerup', { clientX: 370, clientY: 220 });
+			});
+			expect(container.querySelector('[data-pakki-nav-ghost]')).toBeNull();
+			expect(actions.reorderNavPrimary).not.toHaveBeenCalled();
 
-		const exploreRow = container.querySelector('[data-pakki-nav-id="explore"]')!;
-		const settingsRow = container.querySelector('[data-pakki-nav-id="settings"]')!;
-		const listsRow = container.querySelector('[data-pakki-drawer-nav-id="lists"]')!;
-		const drawerEl = container.querySelector('[data-pakki-drawer="true"]')!;
+			await act(async () => {
+				dispatchPointerEvent(settingsBtn, 'pointerdown', { clientX: 360, clientY: 220 });
+				vi.advanceTimersByTime(PAKKI_NAV_LONG_PRESS_MS + 20);
+			});
+			expect(container.querySelector('[data-pakki-nav-ghost="settings"]')).not.toBeNull();
 
-		vi.spyOn(exploreRow, 'getBoundingClientRect').mockReturnValue({
-			top: 100,
-			bottom: 140,
-			height: 40,
-			left: 0,
-			right: 200,
-			width: 200,
-			x: 0,
-			y: 100,
-			toJSON: () => ({}),
-		} as DOMRect);
+			await act(async () => {
+				dispatchPointerEvent(window, 'pointermove', { clientX: 360, clientY: 130 });
+				dispatchPointerEvent(window, 'pointerup', { clientX: 360, clientY: 130 });
+			});
+			expect(actions.reorderNavPrimary).toHaveBeenCalledWith('settings', 'explore', 'before');
+			expect(container.querySelector('[data-pakki-nav-ghost]')).toBeNull();
 
-		const reorderDt = createMemoryDataTransfer();
-		await act(async () => {
-			dispatchDragEvent(settingsRow, 'dragstart', reorderDt);
-			dispatchDragEvent(exploreRow, 'dragover', reorderDt, { clientY: 110 });
-			dispatchDragEvent(exploreRow, 'drop', reorderDt, { clientY: 110 });
-		});
-		expect(actions.reorderNavPrimary).toHaveBeenCalledWith('settings', 'explore', 'before');
+			await act(async () => {
+				dispatchPointerEvent(listsBtn, 'pointerdown', { clientX: 60, clientY: 160 });
+				vi.advanceTimersByTime(PAKKI_NAV_LONG_PRESS_MS + 20);
+				dispatchPointerEvent(window, 'pointermove', { clientX: 360, clientY: 150 });
+				dispatchPointerEvent(window, 'pointerup', { clientX: 360, clientY: 150 });
+			});
+			expect(actions.addNavPrimaryItem).toHaveBeenCalledWith('lists', 'explore', 'after');
 
-		await act(async () => {
-			dispatchDragEvent(settingsRow, 'dragstart', reorderDt);
-			dispatchDragEvent(exploreRow, 'dragover', reorderDt, { clientY: 130 });
-			dispatchDragEvent(exploreRow, 'drop', reorderDt, { clientY: 130 });
-		});
-		expect(actions.reorderNavPrimary).toHaveBeenCalledWith('settings', 'explore', 'after');
+			await act(async () => {
+				dispatchPointerEvent(exploreBtn, 'pointerdown', { clientX: 360, clientY: 140 });
+				vi.advanceTimersByTime(PAKKI_NAV_LONG_PRESS_MS + 20);
+				dispatchPointerEvent(window, 'pointermove', { clientX: 120, clientY: 300 });
+				dispatchPointerEvent(window, 'pointerup', { clientX: 120, clientY: 300 });
+			});
+			expect(actions.removeNavPrimaryItem).toHaveBeenCalledWith('explore');
 
-		const pinDt = createMemoryDataTransfer();
-		await act(async () => {
-			dispatchDragEvent(listsRow, 'dragstart', pinDt);
-			dispatchDragEvent(navList!, 'dragover', pinDt);
-			dispatchDragEvent(navList!, 'drop', pinDt);
-		});
-		expect(actions.addNavPrimaryItem).toHaveBeenCalledWith('lists', null, 'after');
-
-		const removeDt = createMemoryDataTransfer();
-		await act(async () => {
-			dispatchDragEvent(exploreRow, 'dragstart', removeDt);
-			dispatchDragEvent(drawerEl, 'dragover', removeDt);
-			dispatchDragEvent(drawerEl, 'drop', removeDt);
-		});
-		expect(actions.removeNavPrimaryItem).toHaveBeenCalledWith('explore');
+			await act(async () => {
+				dispatchPointerEvent(timelineBtn, 'pointerdown', { clientX: 360, clientY: 100 });
+				vi.advanceTimersByTime(PAKKI_NAV_LONG_PRESS_MS + 20);
+				dispatchPointerEvent(window, 'pointermove', { clientX: 120, clientY: 300 });
+				dispatchPointerEvent(window, 'pointerup', { clientX: 120, clientY: 300 });
+			});
+			expect(actions.removeNavPrimaryItem).toHaveBeenCalledTimes(1);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	test('opens mobile drawer idempotently on pakki:open-drawer and ignores desktop', async () => {

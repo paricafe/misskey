@@ -6,68 +6,87 @@
 import { DataSource } from 'typeorm';
 import { describe, expect, test } from 'vitest';
 import {
-	excludeFederatedDirectMessages,
+	excludeDirectMessages,
+	getDirectMessageConversationKey,
+	getDirectMessageParticipantIds,
 	getSpecifiedOtherRecipientIds,
-	isFederatedDirectMessageNote,
+	isDirectMessageNote,
 } from './is-direct-message-note.js';
 
 describe('is-direct-message-note', () => {
-	test('extracts unique recipient IDs excluding the note author', () => {
-		expect(getSpecifiedOtherRecipientIds({
+	test('extracts unique recipient IDs and canonical participant IDs', () => {
+		const note = {
 			userId: 'u-author',
 			visibleUserIds: ['u-author', 'u-peer', 'u-peer', 'u-third'],
-		})).toEqual(['u-peer', 'u-third']);
+		};
+		expect(getSpecifiedOtherRecipientIds(note)).toEqual(['u-peer', 'u-third']);
+		expect(getDirectMessageParticipantIds(note)).toEqual(['u-author', 'u-peer', 'u-third']);
 	});
 
-	test('detects strictly 1-on-1 federated direct message notes and spares multi-user or local notes', () => {
-		expect(isFederatedDirectMessageNote({
+	test('computes deterministic 1-on-1 and multi-user conversation keys', () => {
+		expect(getDirectMessageConversationKey({
+			visibility: 'specified',
+			userId: 'u-bob',
+			visibleUserIds: ['u-alice'],
+		}, 'u-alice')).toBe('fed:u-bob');
+
+		expect(getDirectMessageConversationKey({
+			visibility: 'specified',
+			userId: 'u-carol',
+			visibleUserIds: ['u-alice', 'u-bob'],
+		}, 'u-alice')).toBe('fedGroup:u-alice,u-bob,u-carol');
+
+		expect(getDirectMessageConversationKey({
+			visibility: 'specified',
+			userId: 'u-bob',
+			visibleUserIds: ['u-carol'],
+		}, 'u-alice')).toBeNull();
+
+		expect(getDirectMessageConversationKey({
+			visibility: 'public',
+			userId: 'u-bob',
+			visibleUserIds: ['u-alice'],
+		}, 'u-alice')).toBeNull();
+	});
+
+	test('detects all 1-on-1 and multi-user specified DM notes while sparing self-only notes', () => {
+		expect(isDirectMessageNote({
 			visibility: 'specified',
 			userId: 'remote-carol',
-			userHost: 'remote.example',
 			visibleUserIds: ['local-alice'],
 		})).toBe(true);
 
-		expect(isFederatedDirectMessageNote({
+		expect(isDirectMessageNote({
 			visibility: 'specified',
 			userId: 'local-alice',
-			userHost: null,
-			visibleUserIds: ['remote-carol'],
-		}, [
-			{ id: 'remote-carol', host: 'remote.example' },
-		])).toBe(true);
-
-		expect(isFederatedDirectMessageNote({
-			visibility: 'specified',
-			userId: 'local-alice',
-			userHost: null,
 			visibleUserIds: ['local-bob'],
-		}, [
-			{ id: 'local-bob', host: null },
-		])).toBe(false);
+		})).toBe(true);
 
-		expect(isFederatedDirectMessageNote({
+		expect(isDirectMessageNote({
 			visibility: 'specified',
-			userId: 'remote-carol',
-			userHost: 'remote.example',
-			visibleUserIds: ['local-alice', 'remote-dave'],
+			userId: 'local-alice',
+			visibleUserIds: ['local-bob', 'remote-carol'],
+		})).toBe(true);
+
+		expect(isDirectMessageNote({
+			visibility: 'specified',
+			userId: 'local-alice',
+			visibleUserIds: [],
 		})).toBe(false);
 
-		expect(isFederatedDirectMessageNote({
+		expect(isDirectMessageNote({
 			visibility: 'public',
 			userId: 'remote-carol',
-			userHost: 'remote.example',
 			visibleUserIds: ['local-alice'],
 		})).toBe(false);
 	});
 
-	test('appends SQL filter excluding 1-on-1 federated direct messages while preserving other visibility notes', () => {
+	test('appends SQL filter excluding direct message notes while preserving self-only and non-specified notes', () => {
 		const query = new DataSource({ type: 'postgres' }).createQueryBuilder().select('note.*').from('note', 'note');
-		excludeFederatedDirectMessages(query);
+		excludeDirectMessages(query);
 		const [sql] = query.getQueryAndParameters();
 
 		expect(sql).toContain("note.visibility != 'specified'");
-		expect(sql).toContain('cardinality(array_remove(note.visibleUserIds, note.userId)) != 1');
-		expect(sql).toContain('note.userHost IS NULL');
-		expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "user" "dm_peer"');
+		expect(sql).toContain('cardinality(array_remove(note.visibleUserIds, note.userId)) = 0');
 	});
 });

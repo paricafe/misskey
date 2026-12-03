@@ -228,4 +228,51 @@ describe('ReactionService conditional writes', () => {
 		expect(localAddDirect).toHaveBeenCalledOnce();
 		expect(localMgr.execute).toHaveBeenCalledOnce();
 	});
+
+	test('skips reaction notification for local multi-user DMs and never sends followers Undo on specified notes', async () => {
+		const { service, repository, notification, renderer, manager } = createService();
+		const usersRepository = {
+			findBy: vi.fn().mockResolvedValue([{ id: 'remote-carol', host: 'remote.example' }]),
+			findOneBy: vi.fn().mockResolvedValue({ id: 'remote-carol', host: 'remote.example' }),
+		};
+		const addDirectRecipe = vi.fn();
+		const addFollowersRecipe = vi.fn();
+		Object.assign(manager, { addDirectRecipe, addFollowersRecipe });
+		repository.findOneBy.mockResolvedValue({ id: 'rx-1', userId: 'local-alice', noteId: 'note-1', reaction: '❤️' });
+		Object.assign(service, {
+			usersRepository,
+			userEntityService: {
+				isLocalUser: (u: { host: string | null }) => u.host == null,
+				isRemoteUser: (u: { host: string | null }) => u.host != null,
+			},
+		});
+
+		await service.create(
+			{ id: 'local-bob', host: null, isBot: false },
+			{
+				...(note as Record<string, unknown>),
+				userId: 'local-alice',
+				userHost: null,
+				visibility: 'specified',
+				visibleUserIds: ['local-bob', 'remote-carol'],
+			} as never,
+			'❤️',
+		);
+		expect(notification.createNotification).not.toHaveBeenCalled();
+
+		await service.delete(
+			{ id: 'local-alice', host: null, isBot: false },
+			{
+				...(note as Record<string, unknown>),
+				userId: 'remote-carol',
+				userHost: 'remote.example',
+				visibility: 'specified',
+				visibleUserIds: ['local-alice'],
+			} as never,
+		);
+
+		expect(renderer.renderUndo).toHaveBeenCalledOnce();
+		expect(addFollowersRecipe).not.toHaveBeenCalled();
+		expect(addDirectRecipe).toHaveBeenCalled();
+	});
 });

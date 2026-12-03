@@ -26,7 +26,6 @@ import { Packed } from '@/misc/json-schema.js';
 import { sqlLikeEscape } from '@/misc/sql-like-escape.js';
 import { CustomEmojiService } from '@/core/CustomEmojiService.js';
 import { emojiRegex } from '@/misc/emoji-regex.js';
-import { NotificationService } from '@/core/NotificationService.js';
 import { ModerationLogService } from '@/core/ModerationLogService.js';
 
 export class ChatMessageAccessError extends Error {}
@@ -83,7 +82,6 @@ export class ChatService {
 		private apRendererService: ApRendererService,
 		private queueService: QueueService,
 		private pushNotificationService: PushNotificationService,
-		private notificationService: NotificationService,
 		private userBlockingService: UserBlockingService,
 		private queryService: QueryService,
 		private roleService: RoleService,
@@ -334,25 +332,25 @@ export class ChatService {
 	}
 
 	@bindThis
-	public async markFederatedDirectMessageUnread(
+	public async markDirectMessageUnread(
 		recipientId: MiUser['id'],
-		senderId: MiUser['id'],
+		conversationKey: string,
 		noteId: MiNote['id'],
 	): Promise<void> {
 		const redisPipeline = this.redisClient.pipeline();
-		redisPipeline.set(`newFederatedDmExists:${recipientId}:${senderId}`, noteId);
-		redisPipeline.sadd(`newChatMessagesExists:${recipientId}`, `fed:${senderId}`);
+		redisPipeline.set(`newDirectMessageExists:${recipientId}:${conversationKey}`, noteId);
+		redisPipeline.sadd(`newChatMessagesExists:${recipientId}`, conversationKey);
 		await redisPipeline.exec();
 	}
 
 	@bindThis
-	public async readFederatedDirectMessage(
+	public async readDirectMessage(
 		readerId: MiUser['id'],
-		peerId: MiUser['id'],
+		conversationKey: string,
 	): Promise<void> {
 		const redisPipeline = this.redisClient.pipeline();
-		redisPipeline.del(`newFederatedDmExists:${readerId}:${peerId}`);
-		redisPipeline.srem(`newChatMessagesExists:${readerId}`, `fed:${peerId}`);
+		redisPipeline.del(`newDirectMessageExists:${readerId}:${conversationKey}`);
+		redisPipeline.srem(`newChatMessagesExists:${readerId}`, conversationKey);
 		await redisPipeline.exec();
 	}
 
@@ -626,11 +624,16 @@ export class ChatService {
 		})).concat({
 			userId: room.ownerId,
 		});
+		const invitations = await this.chatRoomInvitationsRepository.findBy({ roomId: room.id });
 
 		const redisPipeline = this.redisClient.pipeline();
 		for (const membership of memberships) {
 			redisPipeline.del(`newRoomChatMessageExists:${membership.userId}:${room.id}`);
 			redisPipeline.srem(`newChatMessagesExists:${membership.userId}`, `room:${room.id}`);
+		}
+		for (const invitation of invitations) {
+			redisPipeline.del(`newChatRoomInvitationExists:${invitation.userId}:${room.id}`);
+			redisPipeline.srem(`newChatMessagesExists:${invitation.userId}`, `invite:${room.id}`);
 		}
 		await redisPipeline.exec();
 
@@ -709,9 +712,13 @@ export class ChatService {
 
 		const created = await this.chatRoomInvitationsRepository.insertOne(invitation);
 
-		this.notificationService.createNotification(inviteeId, 'chatRoomInvitationReceived', {
-			invitationId: invitation.id,
-		}, inviterId);
+		const redisPipeline = this.redisClient.pipeline();
+		redisPipeline.set(`newChatRoomInvitationExists:${inviteeId}:${room.id}`, created.id);
+		redisPipeline.sadd(`newChatMessagesExists:${inviteeId}`, `invite:${room.id}`);
+		await redisPipeline.exec();
+
+		const packedInvitation = await this.chatEntityService.packRoomInvitation(created, { id: inviteeId });
+		this.globalEventService.publishMainStream(inviteeId, 'chatRoomInvitationReceived', packedInvitation);
 
 		return created;
 	}
@@ -764,12 +771,22 @@ export class ChatService {
 
 		await this.chatRoomMembershipsRepository.insertOne(membership);
 		await this.chatRoomInvitationsRepository.delete(invitation.id);
+
+		const redisPipeline = this.redisClient.pipeline();
+		redisPipeline.del(`newChatRoomInvitationExists:${userId}:${roomId}`);
+		redisPipeline.srem(`newChatMessagesExists:${userId}`, `invite:${roomId}`);
+		await redisPipeline.exec();
 	}
 
 	@bindThis
 	public async ignoreRoomInvitation(userId: MiUser['id'], roomId: MiChatRoom['id']) {
 		const invitation = await this.chatRoomInvitationsRepository.findOneByOrFail({ roomId, userId });
 		await this.chatRoomInvitationsRepository.update(invitation.id, { ignored: true });
+
+		const redisPipeline = this.redisClient.pipeline();
+		redisPipeline.del(`newChatRoomInvitationExists:${userId}:${roomId}`);
+		redisPipeline.srem(`newChatMessagesExists:${userId}`, `invite:${roomId}`);
+		await redisPipeline.exec();
 	}
 
 	@bindThis

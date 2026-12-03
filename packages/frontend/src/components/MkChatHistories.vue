@@ -10,13 +10,27 @@ SPDX-License-Identifier: AGPL-3.0-only
 		:key="item.id"
 		:class="[$style.message, { [$style.isMe]: item.isMe, [$style.isRead]: item.message.isRead }]"
 		class="_panel"
-		:to="item.message.toRoomId ? `/chat/room/${item.message.toRoomId}` : `/chat/user/${item.other!.id}`"
+		:to="item.to"
 	>
 		<MkAvatar v-if="item.message.toRoomId" :class="$style.messageAvatar" :user="item.message.fromUser" indicator :preview="false"/>
+		<div v-else-if="item.groupPeers.length >= 2" :class="$style.groupAvatarGrid">
+			<MkAvatar
+				v-for="peer in item.groupPeers.slice(0, 4)"
+				:key="peer.id"
+				:class="$style.groupMiniAvatar"
+				:user="peer"
+				:link="false"
+				:preview="false"
+			/>
+		</div>
 		<MkAvatar v-else-if="item.other" :class="$style.messageAvatar" :user="item.other" indicator :preview="false"/>
 		<div :class="$style.messageBody">
 			<header v-if="item.message.toRoom" :class="$style.messageHeader">
 				<span :class="$style.messageHeaderName"><i class="ti ti-users"></i> {{ item.message.toRoom.name }}</span>
+				<MkTime :time="item.message.createdAt" :class="$style.messageHeaderTime"/>
+			</header>
+			<header v-else-if="item.groupPeers.length >= 2" :class="$style.messageHeader">
+				<span :class="$style.messageHeaderName"><i class="ti ti-users-group"></i> {{ item.groupTitle }}</span>
 				<MkTime :time="item.message.createdAt" :class="$style.messageHeaderTime"/>
 			</header>
 			<header v-else :class="$style.messageHeader">
@@ -39,18 +53,27 @@ import { useInterval } from '@@/js/use-interval.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { i18n } from '@/i18n.js';
 import { ensureSignin } from '@/i.js';
-import { instance } from '@/instance.js';
-import { getFederatedDirectMessagePeerId, normalizeChatMessage, noteToUnifiedMessage } from '@/utility/direct-message.js';
+import {
+	getDirectMessageOtherIds,
+	makeDirectConversationPath,
+	normalizeChatMessage,
+	noteToUnifiedMessage,
+} from '@/utility/direct-message.js';
 import type { UnifiedChatMessage } from '@/utility/direct-message.js';
 
 const $i = ensureSignin();
 
-const history = ref<{
+type HistoryEntry = {
 	id: string;
+	to: string;
 	message: UnifiedChatMessage;
 	other: Misskey.entities.UserLite | null;
+	groupPeers: Misskey.entities.UserLite[];
+	groupTitle: string;
 	isMe: boolean;
-}[]>([]);
+};
+
+const history = ref<HistoryEntry[]>([]);
 
 const initializing = ref(true);
 const fetching = ref(false);
@@ -61,38 +84,38 @@ async function fetchHistory() {
 	fetching.value = true;
 
 	const canLocalChat = $i.policies.chatAvailability !== 'unavailable';
-	const canFederatedDm = instance.federation !== 'none';
 
-	const [userMessages, roomMessages, federatedNotes] = await Promise.all([
+	const [userMessages, roomMessages, directNotes] = await Promise.all([
 		canLocalChat ? misskeyApi('chat/history', { room: false }) : Promise.resolve([] as Misskey.entities.ChatMessage[]),
 		canLocalChat ? misskeyApi('chat/history', { room: true }) : Promise.resolve([] as Misskey.entities.ChatMessage[]),
-		canFederatedDm ? misskeyApi('notes/direct-messages', { history: true, limit: 20 }) : Promise.resolve([] as Misskey.entities.Note[]),
+		misskeyApi('notes/direct-messages', { history: true, limit: 30 }),
 	]);
 
-	const missingPeerIds = [...new Set(
-		federatedNotes
-			.filter((n) => n.userId === $i.id)
-			.map((n) => getFederatedDirectMessagePeerId(n, $i.id))
-			.filter((id): id is string => id != null),
-	)];
-
 	const peerMap = new Map<string, Misskey.entities.UserLite>();
-	for (const note of federatedNotes) {
-		if (note.userId !== $i.id) {
-			peerMap.set(note.userId, note.user);
+	const missingUserIds = new Set<string>();
+	for (const note of directNotes) {
+		peerMap.set(note.userId, note.user);
+	}
+	for (const note of directNotes) {
+		for (const id of getDirectMessageOtherIds(note, $i.id)) {
+			if (!peerMap.has(id)) missingUserIds.add(id);
 		}
 	}
-	if (missingPeerIds.length > 0) {
-		const resolved = await misskeyApi('users/show', { userIds: missingPeerIds }).catch(() => []);
+	if (missingUserIds.size > 0) {
+		const resolved = await misskeyApi('users/show', { userIds: [...missingUserIds] }).catch(() => []);
 		for (const u of resolved) {
 			peerMap.set(u.id, u);
 		}
 	}
 
-	const localEntries = [...userMessages, ...roomMessages].map(m => {
+	const localByPair = new Map<string, HistoryEntry>();
+	const roomEntries: HistoryEntry[] = [];
+
+	for (const m of [...userMessages, ...roomMessages]) {
 		const other = m.toRoom == null ? (m.fromUserId === $i.id ? (m.toUser ?? null) : (m.fromUser ?? null)) : null;
-		return {
+		const entry: HistoryEntry = {
 			id: m.id,
+			to: m.toRoomId ? `/chat/room/${m.toRoomId}` : `/chat/user/${other!.id}`,
 			message: {
 				...normalizeChatMessage(m, $i, other),
 				toRoom: m.toRoom ?? null,
@@ -100,23 +123,56 @@ async function fetchHistory() {
 				isRead: m.isRead,
 			},
 			other,
+			groupPeers: [],
+			groupTitle: '',
 			isMe: m.fromUserId === $i.id,
 		};
-	});
+		if (m.toRoomId != null) {
+			roomEntries.push(entry);
+		} else if (other != null) {
+			localByPair.set(other.id, entry);
+		}
+	}
 
-	const federatedEntries = federatedNotes.flatMap(note => {
-		const peerId = getFederatedDirectMessagePeerId(note, $i.id);
-		const other = peerId ? (peerMap.get(peerId) ?? (note.userId !== $i.id ? note.user : null)) : null;
-		if (!other) return [];
-		return [{
-			id: `note:${note.id}`,
-			message: noteToUnifiedMessage(note, $i, other),
-			other,
-			isMe: note.userId === $i.id,
-		}];
-	});
+	const directGroupEntries: HistoryEntry[] = [];
+	for (const note of directNotes) {
+		const otherIds = getDirectMessageOtherIds(note, $i.id);
+		if (otherIds.length === 0) continue;
+		const peers = otherIds.map((id) => peerMap.get(id)).filter((u): u is Misskey.entities.UserLite => u != null);
+		if (peers.length === 0) continue;
+		const message = noteToUnifiedMessage(note, $i, peerMap);
 
-	history.value = [...localEntries, ...federatedEntries]
+		if (otherIds.length === 1) {
+			const peer = peers[0];
+			const existing = localByPair.get(peer.id);
+			if (existing && new Date(existing.message.createdAt).getTime() >= new Date(message.createdAt).getTime()) {
+				continue;
+			}
+			localByPair.set(peer.id, {
+				id: `note:${note.id}`,
+				to: makeDirectConversationPath(otherIds),
+				message,
+				other: peer,
+				groupPeers: [],
+				groupTitle: '',
+				isMe: note.userId === $i.id,
+			});
+		} else {
+			const visibleNames = peers.slice(0, 3).map((u) => u.name || `@${u.username}`);
+			const suffix = peers.length > 3 ? ` (+${peers.length - 3})` : '';
+			directGroupEntries.push({
+				id: `group:${otherIds.join(',')}`,
+				to: makeDirectConversationPath(otherIds),
+				message,
+				other: peers[0],
+				groupPeers: peers,
+				groupTitle: `${visibleNames.join(', ')}${suffix}`,
+				isMe: note.userId === $i.id,
+			});
+		}
+	}
+
+	history.value = [...localByPair.values(), ...roomEntries, ...directGroupEntries]
 		.toSorted((a, b) => new Date(b.message.createdAt).getTime() - new Date(a.message.createdAt).getTime());
 
 	fetching.value = false;
@@ -196,15 +252,34 @@ onMounted(() => {
 	margin: 0 16px 0 0;
 }
 
+.groupAvatarGrid {
+	display: grid;
+	grid-template-columns: repeat(2, 1fr);
+	gap: 2px;
+	width: 50px;
+	height: 50px;
+	margin: 0 16px 0 0;
+	border-radius: 10px;
+	overflow: hidden;
+	flex-shrink: 0;
+}
+
+.groupMiniAvatar {
+	width: 100%;
+	height: 100%;
+}
+
 @container (max-width: 500px) {
-	.messageAvatar {
+	.messageAvatar,
+	.groupAvatarGrid {
 		width: 45px;
 		height: 45px;
 	}
 }
 
 @container (max-width: 450px) {
-	.messageAvatar {
+	.messageAvatar,
+	.groupAvatarGrid {
 		width: 40px;
 		height: 40px;
 	}
