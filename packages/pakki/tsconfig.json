@@ -1,0 +1,42 @@
+{
+	"compilerOptions": {
+		"allowJs": false,
+		"strict": true,
+		"strictNullChecks": true,
+		"noImplicitAny": true,
+		"noImplicitReturns": true,
+		"noUnusedParameters": false,
+		"noUnusedLocals": false,
+		"noFallthroughCasesInSwitch": true,
+		"target": "ES2022",
+		"module": "esnext",
+		"moduleResolution": "Bundler",
+		"isolatedModules": true,
+		"verbatimModuleSyntax": true,
+		"resolveJsonModule": true,
+		"allowSyntheticDefaultImports": true,
+		"useDefineForClassFields": true,
+		"skipLibCheck": true,
+		"jsx": "react-jsx",
+		"paths": {
+			"@/*": ["./src/*"]
+		},
+		"types": [
+			"vite/client",
+			"node"
+		],
+		"lib": [
+			"esnext",
+			"dom",
+			"dom.iterable"
+		]
+	},
+	"compileOnSave": false,
+	"include": [
+		"./src/**/*.ts",
+		"./src/**/*.tsx",
+		"./test/**/*.ts",
+		"./test/**/*.tsx",
+		"./@types/**/*.d.ts"
+	]
+}
