@@ -203,6 +203,9 @@ export const PREF_DEF = definePreferences({
 	pakkiNavPrimaryIds: {
 		default: null as string[] | null,
 	},
+	pakkiMobileDrawerIds: {
+		default: null as string[] | null,
+	},
 	pakkiFont: {
 		default: 'serif' as 'serif' | 'sans' | 'system',
 	},

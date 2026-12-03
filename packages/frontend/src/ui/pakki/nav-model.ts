@@ -88,25 +88,65 @@ function getBasicTimelineLabel(tl: BasicTimelineType): string {
 	}
 }
 
+export function getMobileDockNavIds(currentUser: typeof $i = $i): Set<string> {
+	if (!currentUser) {
+		return new Set(['timeline', 'explore', 'announcements', 'search']);
+	}
+	const chatAvailable = canAccessDirectMessages(currentUser, instance.federation);
+	return new Set(['timeline', 'explore', 'notifications', chatAvailable ? 'chat' : 'search']);
+}
+
+function resolveOrderedNavList(
+	defaults: readonly PakkiNavItem[],
+	customIds: readonly string[] | null | undefined,
+): PakkiNavItem[] {
+	if (!Array.isArray(customIds)) {
+		return [...defaults];
+	}
+	const byId = new Map(defaults.map((item) => [item.id, item]));
+	const ordered: PakkiNavItem[] = [];
+	const seen = new Set<string>();
+	for (const id of customIds) {
+		if (seen.has(id)) continue;
+		const item = byId.get(id);
+		if (item) {
+			seen.add(id);
+			ordered.push(item);
+		}
+	}
+	for (const item of defaults) {
+		if (!seen.has(item.id)) {
+			ordered.push(item);
+		}
+	}
+	return ordered;
+}
+
 export function buildNavItems(
 	currentUser: typeof $i = $i,
 	customPrimaryIds: readonly string[] | null | undefined = prefer.r.pakkiNavPrimaryIds?.value,
+	customMobileDrawerIds: readonly string[] | null | undefined = prefer.r.pakkiMobileDrawerIds?.value,
 ): {
 	primary: PakkiNavItem[];
 	secondary: PakkiNavItem[];
+	mobileDrawer: PakkiNavItem[];
 	hasSecondaryUnread: boolean;
 } {
 	if (!currentUser) {
+		const primary: PakkiNavItem[] = [
+			{ id: 'timeline', label: i18n.ts.timeline, icon: 'ti ti-home', to: '/', exact: true },
+			{ id: 'explore', label: i18n.ts.explore, icon: 'ti ti-hash', to: '/explore' },
+			{ id: 'search', label: i18n.ts.search, icon: 'ti ti-search', to: '/search' },
+			{ id: 'announcements', label: i18n.ts.announcements, icon: 'ti ti-speakerphone', to: '/announcements' },
+		];
+		const secondary: PakkiNavItem[] = [
+			{ id: 'about', label: i18n.ts.instanceInfo, icon: 'ti ti-info-circle', to: '/about', group: 'more' },
+		];
+		const dockIds = getMobileDockNavIds(null);
 		return {
-			primary: [
-				{ id: 'timeline', label: i18n.ts.timeline, icon: 'ti ti-home', to: '/', exact: true },
-				{ id: 'explore', label: i18n.ts.explore, icon: 'ti ti-hash', to: '/explore' },
-				{ id: 'search', label: i18n.ts.search, icon: 'ti ti-search', to: '/search' },
-				{ id: 'announcements', label: i18n.ts.announcements, icon: 'ti ti-speakerphone', to: '/announcements' },
-			],
-			secondary: [
-				{ id: 'about', label: i18n.ts.instanceInfo, icon: 'ti ti-info-circle', to: '/about', group: 'more' },
-			],
+			primary,
+			secondary,
+			mobileDrawer: [...primary, ...secondary].filter((item) => !dockIds.has(item.id)),
 			hasSecondaryUnread: false,
 		};
 	}
@@ -179,11 +219,15 @@ export function buildNavItems(
 
 	const primary = primaryIds.map((id) => byId.get(id)!);
 	const secondary = catalog.filter((item) => !seen.has(item.id));
+	const dockIds = getMobileDockNavIds(currentUser);
+	const defaultMobileDrawer = [...primary, ...secondary].filter((item) => !dockIds.has(item.id));
+	const mobileDrawer = resolveOrderedNavList(defaultMobileDrawer, customMobileDrawerIds);
 	const hasSecondaryUnread = secondary.some((item) => Boolean(item.indicated));
 
 	return {
 		primary,
 		secondary,
+		mobileDrawer,
 		hasSecondaryUnread,
 	};
 }

@@ -20,7 +20,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			v-if="hasAncestorAboveParent && rootNote"
 			:note="rootNote"
 			:class="$style.replyTo"
-			:threadContinue="threadExpanded || !hasCollapsedMiddle"
+			:threadContinue="!hasCollapsedMiddle"
 			:hideReplyIcon="true"
 			data-pakki-thread-root="true"
 		/>
@@ -29,29 +29,28 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:class="$style.threadFoldRow"
 			data-pakki-thread-fold="true"
 		>
-			<div :class="$style.threadFoldRail">
-				<div
-					v-if="!threadExpanded"
-					:class="$style.threadDots"
-					data-pakki-thread-dots="true"
-					aria-hidden="true"
-				>
-					<span></span>
-					<span></span>
-					<span></span>
-				</div>
-				<div v-else :class="$style.threadFoldSolidLine" aria-hidden="true"></div>
+			<div
+				v-if="!threadExpanded"
+				:class="$style.threadDots"
+				data-pakki-thread-dots="true"
+				aria-hidden="true"
+			>
+				<span></span>
+				<span></span>
+				<span></span>
+			</div>
+			<div v-if="threadLoading" :class="$style.threadLoadingWrap" data-pakki-thread-loading="true">
+				<MkLoading :inline="true"/>
 			</div>
 			<button
+				v-else
 				type="button"
 				:class="$style.threadExpandBtn"
 				data-pakki-thread-toggle="true"
 				:aria-expanded="threadExpanded ? 'true' : 'false'"
-				:disabled="threadLoading"
 				@click.stop="toggleThreadExpand()"
 			>
-				<MkLoading v-if="threadLoading" :inline="true"/>
-				<span v-else>{{ threadExpanded ? getPakkiCopy('collapseThread') : getPakkiCopy('expandThread') }}</span>
+				<span>{{ threadExpanded ? getPakkiCopy('collapseThread') : getPakkiCopy('expandThread') }}</span>
 			</button>
 		</div>
 		<div
@@ -1246,28 +1245,24 @@ const keymap = {
 	}
 
 	.threadFoldRow {
-		display: flex;
-		align-items: center;
-		padding: 4px 22px 2px 22px;
-	}
-
-	.threadFoldRail {
+		position: relative;
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		align-self: stretch;
-		flex-shrink: 0;
-		width: var(--pakki-thread-avatar-col, 40px);
-		margin-right: var(--pakki-thread-avatar-gap, 14px);
+		min-height: 24px;
+		padding: 2px 22px;
 	}
 
 	.threadDots {
+		position: absolute;
+		left: 22px;
+		width: var(--pakki-thread-avatar-col, 40px);
 		display: flex;
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
-		gap: 4px;
-		padding: 2px 0;
+		gap: 3px;
+		pointer-events: none;
 
 		> span {
 			width: 3px;
@@ -1278,29 +1273,22 @@ const keymap = {
 		}
 	}
 
-	.threadFoldSolidLine {
-		width: 2px;
-		height: 100%;
-		min-height: 24px;
-		border-radius: 999px;
-		background: var(--pakki-thread-line);
-	}
-
 	.threadExpandBtn {
 		appearance: none;
 		-webkit-appearance: none;
 		display: inline-flex;
 		align-items: center;
+		justify-content: center;
 		gap: 6px;
-		margin: 2px 0;
-		padding: 4px 12px;
+		margin: 0;
+		padding: 3px 12px;
 		border-radius: 10px;
 		corner-shape: var(--pakki-corner);
 		border: 1px solid color-mix(in srgb, var(--pakki-fg-muted) 16%, transparent);
 		background: var(--pakki-surface-control);
 		color: var(--MI_THEME-accent);
 		font: inherit;
-		font-size: 0.84em;
+		font-size: 0.82em;
 		font-weight: 600;
 		line-height: 1.3;
 		cursor: pointer;
@@ -1309,11 +1297,16 @@ const keymap = {
 		&:hover {
 			background: var(--pakki-surface-hover);
 		}
+	}
 
-		&:disabled {
-			opacity: 0.65;
-			cursor: wait;
-		}
+	.threadLoadingWrap {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-height: 24px;
+		padding: 0;
+		border: none;
+		background: transparent;
 	}
 
 	.threadMiddleWrap {
@@ -1466,12 +1459,12 @@ const keymap = {
 		}
 
 		.threadFoldRow {
-			padding: 4px 16px 2px 16px;
+			padding: 2px 16px;
 		}
 
-		.threadFoldRail {
+		.threadDots {
+			left: 16px;
 			width: var(--pakki-thread-avatar-col, 36px);
-			margin-right: var(--pakki-thread-avatar-gap, 10px);
 		}
 
 		.article {

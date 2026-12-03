@@ -99,7 +99,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 	drawerOpenRef.current = drawerOpen;
 	const drawerRevealed = drawerOpen || drawerDragX != null;
 	const navDrag = usePakkiNavDrag({
-		enabled: Boolean(snapshot.user) && !isMobile,
+		enabled: Boolean(snapshot.user) && (!isMobile || drawerOpen),
 		drawerOpen,
 		navPrimary: snapshot.navPrimary,
 		actions: bridge.actions,

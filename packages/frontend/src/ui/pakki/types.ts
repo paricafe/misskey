@@ -102,6 +102,7 @@ export type PakkiSnapshot = {
 	defaultLocalOnly: boolean;
 	navPrimary: PakkiNavItem[];
 	navSecondary: PakkiNavItem[];
+	navMobileDrawer: PakkiNavItem[];
 	hasSecondaryUnread: boolean;
 	themePreviewMode: boolean;
 	allowSignup: boolean;
@@ -214,6 +215,7 @@ export type PakkiBridgeActions = {
 	reorderNavPrimary: (sourceId: string, targetId: string, position: 'before' | 'after') => void;
 	addNavPrimaryItem: (itemId: string, targetId?: string | null, position?: 'before' | 'after') => void;
 	removeNavPrimaryItem: (itemId: string) => void;
+	reorderMobileDrawerNav: (sourceId: string, targetId: string, position: 'before' | 'after') => void;
 };
 
 export type PakkiBridge = {

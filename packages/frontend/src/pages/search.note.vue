@@ -15,7 +15,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		>
 			<template #prefix><i class="ti ti-search"></i></template>
 		</MkInput>
-		<MkFoldableSection expanded>
+		<MkFoldableSection :expanded="props.query.trim().length === 0">
 			<template #header>{{ i18n.ts.options }}</template>
 
 			<div class="_gaps_m">
@@ -118,7 +118,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, markRaw, ref, shallowRef, toRef } from 'vue';
+import { computed, markRaw, ref, shallowRef, toRef, watch } from 'vue';
 import { host as localHost } from '@@/js/config.js';
 import type * as Misskey from 'misskey-js';
 import { $i } from '@/i.js';
@@ -289,6 +289,19 @@ function removeUser() {
 	user.value = null;
 }
 
+function executeSearch() {
+	if (searchParams.value == null) return;
+
+	paginator.value = markRaw(new Paginator('notes/search', {
+		limit: 10,
+		params: {
+			...searchParams.value,
+		},
+	}));
+
+	key.value++;
+}
+
 async function search() {
 	if (searchParams.value == null) return;
 
@@ -351,15 +364,15 @@ async function search() {
 		}
 	}
 
-	paginator.value = markRaw(new Paginator('notes/search', {
-		limit: 10,
-		params: {
-			...searchParams.value,
-		},
-	}));
-
-	key.value++;
+	executeSearch();
 }
+
+watch(() => props.query, (nextQuery) => {
+	searchQuery.value = nextQuery;
+	if (nextQuery.trim().length > 0 && searchParams.value != null) {
+		executeSearch();
+	}
+}, { immediate: true });
 </script>
 <style lang="scss" module>
 .subOptionRoot {

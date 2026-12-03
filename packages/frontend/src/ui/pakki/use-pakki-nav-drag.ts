@@ -13,10 +13,11 @@ export const PAKKI_NAV_CANCEL_MOVE_PX = 8;
 export type PakkiNavDropTarget =
 	| { kind: 'primary'; id: string | null; position: 'before' | 'after' }
 	| { kind: 'drawer' }
+	| { kind: 'mobileDrawer'; id: string; position: 'before' | 'after' }
 	| null;
 
 export type PakkiNavActiveDrag = {
-	source: 'primary' | 'secondary';
+	source: 'primary' | 'secondary' | 'mobileDrawer';
 	item: PakkiNavItem;
 	pointerX: number;
 	pointerY: number;
@@ -28,7 +29,7 @@ export type PakkiNavActiveDrag = {
 export type PakkiNavDragController = {
 	active: PakkiNavActiveDrag | null;
 	dropTarget: PakkiNavDropTarget;
-	startPress: (source: 'primary' | 'secondary', item: PakkiNavItem, ev: ReactPointerEvent<HTMLElement>) => void;
+	startPress: (source: 'primary' | 'secondary' | 'mobileDrawer', item: PakkiNavItem, ev: ReactPointerEvent<HTMLElement>) => void;
 	shouldSuppressClick: () => boolean;
 };
 
@@ -41,7 +42,7 @@ type UsePakkiNavDragOptions = {
 
 type PendingPress = {
 	pointerId: number;
-	source: 'primary' | 'secondary';
+	source: 'primary' | 'secondary' | 'mobileDrawer';
 	item: PakkiNavItem;
 	startX: number;
 	startY: number;
@@ -54,12 +55,46 @@ function pointInRect(x: number, y: number, rect: DOMRect): boolean {
 	return rect.width > 0 && rect.height > 0 && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
 }
 
+function resolveMobileDrawerDropTarget(clientX: number, clientY: number): PakkiNavDropTarget {
+	const drawerEl = window.document.querySelector<HTMLElement>('[data-pakki-drawer="true"][data-pakki-drawer-open="true"]');
+	if (!drawerEl || !pointInRect(clientX, clientY, drawerEl.getBoundingClientRect())) {
+		return null;
+	}
+	const items = Array.from(drawerEl.querySelectorAll<HTMLElement>('[data-pakki-mobile-drawer-nav-id]'));
+	if (items.length === 0) return null;
+
+	for (const el of items) {
+		const rect = el.getBoundingClientRect();
+		if (clientY >= rect.top && clientY <= rect.bottom) {
+			const id = el.getAttribute('data-pakki-mobile-drawer-nav-id');
+			if (id) {
+				const position: 'before' | 'after' = clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+				return { kind: 'mobileDrawer', id, position };
+			}
+		}
+	}
+
+	const first = items[0];
+	const firstRect = first.getBoundingClientRect();
+	if (clientY < firstRect.top) {
+		const firstId = first.getAttribute('data-pakki-mobile-drawer-nav-id');
+		return firstId ? { kind: 'mobileDrawer', id: firstId, position: 'before' } : null;
+	}
+	const last = items[items.length - 1];
+	const lastId = last.getAttribute('data-pakki-mobile-drawer-nav-id');
+	return lastId ? { kind: 'mobileDrawer', id: lastId, position: 'after' } : null;
+}
+
 function resolveDropTarget(
 	clientX: number,
 	clientY: number,
 	drag: Pick<PakkiNavActiveDrag, 'source' | 'item'>,
 	drawerOpen: boolean,
 ): PakkiNavDropTarget {
+	if (drag.source === 'mobileDrawer') {
+		return drawerOpen ? resolveMobileDrawerDropTarget(clientX, clientY) : null;
+	}
+
 	const navButtons = Array.from(window.document.querySelectorAll<HTMLElement>('[data-pakki-nav-id]'));
 	for (const el of navButtons) {
 		const rect = el.getBoundingClientRect();
@@ -110,6 +145,8 @@ export function usePakkiNavDrag({
 	}, []);
 	const clickCleanupTimerRef = useRef<number | null>(null);
 	const prevUserSelectRef = useRef<string | null>(null);
+	const drawerScrollLockRef = useRef<{ el: HTMLElement; prevOverflowY: string } | null>(null);
+	const touchPreventRef = useRef<(() => void) | null>(null);
 
 	const latestRef = useRef({ enabled, drawerOpen, navPrimary, actions });
 	latestRef.current = { enabled, drawerOpen, navPrimary, actions };
@@ -126,6 +163,12 @@ export function usePakkiNavDrag({
 			window.document.body.style.userSelect = prevUserSelectRef.current;
 			prevUserSelectRef.current = null;
 		}
+		if (drawerScrollLockRef.current) {
+			drawerScrollLockRef.current.el.style.overflowY = drawerScrollLockRef.current.prevOverflowY;
+			drawerScrollLockRef.current = null;
+		}
+		touchPreventRef.current?.();
+		touchPreventRef.current = null;
 	}, []);
 
 	const blockNextWindowClick = useCallback(() => {
@@ -190,12 +233,19 @@ export function usePakkiNavDrag({
 			return;
 		}
 
+		if (currentTarget.kind === 'mobileDrawer') {
+			if (currentActive.source === 'mobileDrawer' && currentTarget.id !== currentActive.item.id) {
+				currentActions.reorderMobileDrawerNav(currentActive.item.id, currentTarget.id, currentTarget.position);
+			}
+			return;
+		}
+
 		if (currentActive.source === 'primary' && currentActive.item.id !== 'timeline') {
 			currentActions.removeNavPrimaryItem(currentActive.item.id);
 		}
 	}, [blockNextWindowClick, clearTimer, restoreUserSelect]);
 
-	const startPress = useCallback((source: 'primary' | 'secondary', item: PakkiNavItem, ev: ReactPointerEvent<HTMLElement>) => {
+	const startPress = useCallback((source: 'primary' | 'secondary' | 'mobileDrawer', item: PakkiNavItem, ev: ReactPointerEvent<HTMLElement>) => {
 		if (!latestRef.current.enabled) return;
 		if (ev.pointerType === 'mouse' && ev.button !== 0) return;
 
@@ -278,6 +328,26 @@ export function usePakkiNavDrag({
 
 			prevUserSelectRef.current = window.document.body.style.userSelect;
 			window.document.body.style.userSelect = 'none';
+
+			if (currentPending.source === 'mobileDrawer') {
+				const drawerEl = window.document.querySelector<HTMLElement>('[data-pakki-drawer="true"]');
+				if (drawerEl) {
+					drawerScrollLockRef.current = {
+						el: drawerEl,
+						prevOverflowY: drawerEl.style.overflowY,
+					};
+					drawerEl.style.overflowY = 'hidden';
+				}
+				const preventTouchScroll = (touchEv: TouchEvent) => {
+					if (activeRef.current) {
+						touchEv.preventDefault();
+					}
+				};
+				window.addEventListener('touchmove', preventTouchScroll, { passive: false });
+				touchPreventRef.current = () => {
+					window.removeEventListener('touchmove', preventTouchScroll);
+				};
+			}
 
 			const initialActive: PakkiNavActiveDrag = {
 				source: currentPending.source,

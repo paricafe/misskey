@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { cx, h } from './h.js';
 import { filterCommandItems, resolveSearchTarget } from './layout-rules.js';
 import componentStyles from './pakki-components.module.scss';
@@ -29,7 +29,6 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 	onDismiss,
 }) => {
 	const [query, setQuery] = useState('');
-	const deferredQuery = useDeferredValue(query);
 	const [activeIndex, setActiveIndex] = useState(0);
 	const inputRef = useRef<HTMLInputElement | null>(null);
 	const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -115,8 +114,8 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 	}, [actions, onToggleWide, snapshot.darkMode, snapshot.navPrimary, snapshot.navSecondary, snapshot.user, wideOverride]);
 
 	const results = useMemo(() => {
-		const filtered = filterCommandItems(baseItems, deferredQuery);
-		const trimmed = deferredQuery.trim();
+		const filtered = filterCommandItems(baseItems, query);
+		const trimmed = query.trim();
 		if (trimmed.length === 0) return filtered;
 		const resolved = resolveSearchTarget(trimmed);
 		return [
@@ -130,7 +129,7 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 				run: () => actions.navigate(resolved.path),
 			},
 		];
-	}, [actions, baseItems, deferredQuery]);
+	}, [actions, baseItems, query]);
 
 	useEffect(() => {
 		setActiveIndex(0);

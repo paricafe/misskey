@@ -130,6 +130,12 @@ function makeSnapshot(overrides: Partial<PakkiSnapshot> = {}): PakkiSnapshot {
 			{ id: 'lists', label: i18n.ts.lists, icon: 'ti ti-list', to: '/my/lists', group: 'feeds' },
 			{ id: 'about', label: i18n.ts.instanceInfo, icon: 'ti ti-info-circle', to: '/about', group: 'more' },
 		],
+		navMobileDrawer: [
+			{ id: 'announcements', label: i18n.ts.announcements, icon: 'ti ti-speakerphone', to: '/announcements' },
+			{ id: 'profile', label: i18n.ts.profile, icon: 'ti ti-user', to: '/@alice' },
+			{ id: 'settings', label: i18n.ts.settings, icon: 'ti ti-settings', to: '/settings' },
+			{ id: 'lists', label: i18n.ts.lists, icon: 'ti ti-list', to: '/my/lists' },
+		],
 		hasSecondaryUnread: false,
 		themePreviewMode: false,
 		allowSignup: true,
@@ -210,6 +216,7 @@ function createMockBridge(initial: PakkiSnapshot): {
 		reorderNavPrimary: vi.fn(),
 		addNavPrimaryItem: vi.fn(),
 		removeNavPrimaryItem: vi.fn(),
+		reorderMobileDrawerNav: vi.fn(),
 	};
 
 	const bridge: PakkiBridge = {
@@ -1482,5 +1489,95 @@ describe('pakki nav customization', () => {
 		} finally {
 			Object.defineProperty(window, 'innerWidth', { value: prevWidth, configurable: true });
 		}
+	});
+
+	test('includes non-dock items in buildNavItems().mobileDrawer and reorders mobile drawer via long-press drag', async () => {
+		const prevFed = instance.federation;
+		instance.federation = 'all';
+		try {
+			const built = buildNavItems(
+				{
+					username: 'alice',
+					isAdmin: false,
+					isModerator: false,
+					hasUnreadNotification: false,
+					unreadNotificationsCount: 0,
+					hasUnreadChatMessages: false,
+					hasPendingReceivedFollowRequest: false,
+					hasUnreadAnnouncement: false,
+					policies: { chatAvailability: 'available' },
+				} as never,
+				null,
+				['settings', 'announcements'],
+			);
+			const drawerIds = built.mobileDrawer.map((item) => item.id);
+			expect(drawerIds[0]).toBe('settings');
+			expect(drawerIds[1]).toBe('announcements');
+			expect(drawerIds).toContain('followRequests');
+			expect(drawerIds).toContain('profile');
+			expect(drawerIds).toContain('lists');
+			expect(drawerIds).toContain('drive');
+			expect(drawerIds).not.toContain('timeline');
+			expect(drawerIds).not.toContain('explore');
+			expect(drawerIds).not.toContain('notifications');
+			expect(drawerIds).not.toContain('chat');
+		} finally {
+			instance.federation = prevFed;
+		}
+
+		vi.useFakeTimers();
+		try {
+			const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
+			await act(async () => {
+				window.dispatchEvent(new CustomEvent('pakki:open-drawer'));
+			});
+
+			const drawerEl = container.querySelector('[data-pakki-drawer="true"]')!;
+			const announcementsBtn = container.querySelector('[data-pakki-mobile-drawer-nav-id="announcements"]')!;
+			const profileBtn = container.querySelector('[data-pakki-mobile-drawer-nav-id="profile"]')!;
+			const settingsBtn = container.querySelector('[data-pakki-mobile-drawer-nav-id="settings"]')!;
+			expect(announcementsBtn).not.toBeNull();
+			expect(settingsBtn).not.toBeNull();
+
+			mockRect(drawerEl, 0, 844, 0, 296);
+			mockRect(announcementsBtn, 220, 256, 10, 286);
+			mockRect(profileBtn, 258, 294, 10, 286);
+			mockRect(settingsBtn, 296, 332, 10, 286);
+
+			await act(async () => {
+				dispatchPointerEvent(settingsBtn, 'pointerdown', { clientX: 80, clientY: 310 });
+				vi.advanceTimersByTime(PAKKI_NAV_LONG_PRESS_MS + 20);
+			});
+			expect(container.querySelector('[data-pakki-nav-ghost="settings"]')).not.toBeNull();
+
+			await act(async () => {
+				dispatchPointerEvent(window, 'pointermove', { clientX: 80, clientY: 226 });
+				dispatchPointerEvent(window, 'pointerup', { clientX: 80, clientY: 226 });
+			});
+			expect(actions.reorderMobileDrawerNav).toHaveBeenCalledWith('settings', 'announcements', 'before');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	test('immediately submits command palette query search on rapid typing and Enter', async () => {
+		const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
+		const searchBtn = container.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.ts._pakki.quickJump}"]`);
+		expect(searchBtn).not.toBeNull();
+		await act(async () => {
+			searchBtn?.click();
+		});
+
+		const paletteInput = container.querySelector<HTMLInputElement>(`input[placeholder="${i18n.ts._pakki.commandPalettePlaceholder}"]`);
+		expect(paletteInput).not.toBeNull();
+		const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+		await act(async () => {
+			setter?.call(paletteInput, 'pakki search');
+			paletteInput?.dispatchEvent(new Event('input', { bubbles: true }));
+		});
+		await act(async () => {
+			paletteInput?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+		});
+		expect(actions.navigate).toHaveBeenCalledWith('/search?q=pakki%20search');
 	});
 });

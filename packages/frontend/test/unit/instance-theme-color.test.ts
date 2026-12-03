@@ -15,18 +15,18 @@ describe('instance-theme-color', () => {
 		expect(parseCssColorRgb('not-a-color')).toBeNull();
 	});
 
-	test('picks dark edge stroke/shadow for bright colors and light edge for dark colors', () => {
+	test('uses thin contrast edge without text shadow for bright and dark instance colors', () => {
 		expect(getInstanceDomainStyle(null)).toBeNull();
 
 		const bright = getInstanceDomainStyle('#f5f7a0')!;
 		expect(bright.color).toBe('#f5f7a0');
-		expect(String(bright.WebkitTextStroke)).toContain('0, 0, 0');
-		expect(String(bright.textShadow)).toContain('0, 0, 0');
+		expect(bright.WebkitTextStroke).toBe('0.4px rgba(0, 0, 0, 0.55)');
+		expect(bright.textShadow).toBeUndefined();
 
 		const dark = getInstanceDomainStyle('#123456')!;
 		expect(dark.color).toBe('#123456');
-		expect(String(dark.WebkitTextStroke)).toContain('255, 255, 255');
-		expect(String(dark.textShadow)).toContain('255, 255, 255');
+		expect(dark.WebkitTextStroke).toBe('0.4px rgba(255, 255, 255, 0.55)');
+		expect(dark.textShadow).toBeUndefined();
 		expect(getRelativeLuminance([18, 52, 86])).toBeLessThan(0.55);
 	});
 });

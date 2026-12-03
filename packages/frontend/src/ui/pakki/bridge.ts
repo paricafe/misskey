@@ -147,6 +147,7 @@ export function createPakkiBridge(options: {
 			defaultLocalOnly,
 			navPrimary: nav.primary,
 			navSecondary: nav.secondary,
+			navMobileDrawer: nav.mobileDrawer,
 			hasSecondaryUnread: nav.hasSecondaryUnread,
 			themePreviewMode: isThemePreviewMode.value,
 			allowSignup: !instance.disableRegistration,
@@ -181,6 +182,7 @@ export function createPakkiBridge(options: {
 		void store.r.localOnly.value;
 		void prefer.r.animation.value;
 		void prefer.r.pakkiNavPrimaryIds.value;
+		void prefer.r.pakkiMobileDrawerIds.value;
 		void prefer.r.pakkiFont.value;
 		void prefer.r.pakkiContrast.value;
 		void prefer.r.pinnedUserLists.value;
@@ -488,6 +490,11 @@ export function createPakkiBridge(options: {
 			if (!$i) return;
 			const currentIds = buildNavItems($i).primary.map((item) => item.id);
 			prefer.commit('pakkiNavPrimaryIds', removeItemFromPrimaryNav(currentIds, itemId));
+		},
+		reorderMobileDrawerNav: (sourceId: string, targetId: string, position: 'before' | 'after') => {
+			if (!$i) return;
+			const currentIds = buildNavItems($i).mobileDrawer.map((item) => item.id);
+			prefer.commit('pakkiMobileDrawerIds', reorderPrimaryNav(currentIds, sourceId, targetId, position));
 		},
 		openSignin: async () => {
 			const { dispose } = await os.popupAsyncWithDialog(import('@/components/MkSigninDialog.vue').then((mod) => mod.default), {

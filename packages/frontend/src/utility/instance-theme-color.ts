@@ -50,12 +50,10 @@ export function getInstanceDomainStyle(themeColor: string | null | undefined): C
 	if (!rgb) return null;
 	const luminance = getRelativeLuminance(rgb);
 	const isLightColor = luminance > 0.55;
-	const edgeColor = isLightColor ? 'rgba(0, 0, 0, 0.78)' : 'rgba(255, 255, 255, 0.78)';
-	const haloColor = isLightColor ? 'rgba(0, 0, 0, 0.4)' : 'rgba(255, 255, 255, 0.32)';
+	const edgeColor = isLightColor ? 'rgba(0, 0, 0, 0.55)' : 'rgba(255, 255, 255, 0.55)';
 	return {
 		color: themeColor!.trim(),
-		WebkitTextStroke: `0.45px ${edgeColor}`,
-		textShadow: `0 0 1.5px ${edgeColor}, 0 0 3px ${haloColor}`,
+		WebkitTextStroke: `0.4px ${edgeColor}`,
 		paintOrder: 'stroke fill',
 		opacity: 1,
 	};

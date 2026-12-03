@@ -491,13 +491,13 @@
 .rightRail {
 	position: sticky;
 	top: 0;
-	flex: 0 0 268px;
-	width: 268px;
+	flex: 0 0 276px;
+	width: 276px;
 	height: 100dvh;
 	overflow-y: auto;
 	overflow-x: hidden;
 	box-sizing: border-box;
-	padding: 10px 0 32px;
+	padding: 10px 4px 32px;
 	scrollbar-width: none;
 
 	&::-webkit-scrollbar { display: none; }

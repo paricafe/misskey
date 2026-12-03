@@ -100,7 +100,44 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 	}, [accountSwitcherOpen, navDrag]);
 
 	const canEditNav = isOpen && Boolean(currentUser) && snapshot.viewport !== 'mobile';
+	const canEditMobileNav = isOpen && Boolean(currentUser) && snapshot.viewport === 'mobile';
 	const dragOverRemove = canEditNav && navDrag.dropTarget?.kind === 'drawer';
+
+	const renderDrawerNavButton = (item: PakkiNavItem, source: 'secondary' | 'mobileDrawer') => {
+		const isMobileItem = source === 'mobileDrawer';
+		const canDrag = isMobileItem ? canEditMobileNav : canEditNav;
+		const isDraggedSource = navDrag.active?.source === source && navDrag.active.item.id === item.id;
+		const isDropTarget = isMobileItem && navDrag.dropTarget?.kind === 'mobileDrawer' && navDrag.dropTarget.id === item.id;
+		const isBefore = isDropTarget && navDrag.dropTarget?.kind === 'mobileDrawer' && navDrag.dropTarget.position === 'before';
+		const isAfter = isDropTarget && navDrag.dropTarget?.kind === 'mobileDrawer' && navDrag.dropTarget.position === 'after';
+
+		return h('button', {
+			key: item.id,
+			type: 'button',
+			...(canDrag ? { [isMobileItem ? 'data-pakki-mobile-drawer-nav-id' : 'data-pakki-drawer-nav-id']: item.id } : {}),
+			className: cx(
+				mobileStyles.popoverItem,
+				canDrag && mobileStyles.popoverItemDraggable,
+				isDraggedSource && mobileStyles.popoverItemDragging,
+				isBefore && shellStyles.navDropBefore,
+				isAfter && shellStyles.navDropAfter,
+			),
+			onPointerDown: canDrag
+				? (ev: ReactPointerEvent<HTMLButtonElement>) => navDrag.startPress(source, item, ev)
+				: undefined,
+			onClick: (ev: MouseEvent<HTMLButtonElement>) => {
+				if (navDrag.shouldSuppressClick()) {
+					ev.preventDefault();
+					return;
+				}
+				handleItemClick(item, ev.currentTarget);
+			},
+		},
+		h('i', { className: item.icon }),
+		h('span', { className: shellStyles.navLabel }, item.label),
+		item.indicated && h('span', { className: shellStyles.navDot, style: { position: 'static', marginLeft: 'auto' } }),
+		);
+	};
 
 	const visibleAccounts: PakkiStoredAccount[] = currentUser
 		? (storedAccounts.length > 0
@@ -262,49 +299,15 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 			}, i18n.ts.signup),
 		),
 
-	currentUser && snapshot.viewport === 'mobile' && h('div', { className: mobileStyles.popoverSection },
-		h('button', {
-			type: 'button',
-			className: mobileStyles.popoverItem,
-			onClick: () => navigatePath(`/@${currentUser.username}`),
-		},
-		h('i', { className: 'ti ti-user' }),
-		h('span', null, i18n.ts.profile),
-		),
-	),
-
-	groupSecondaryNavItems(snapshot.navSecondary).map((groupItems, groupIdx) => h('div', {
-		key: `drawer-sec-${groupIdx}`,
-		className: mobileStyles.popoverSection,
-	},
-	groupItems.map((item) => {
-		const isDraggedSource = navDrag.active?.source === 'secondary' && navDrag.active.item.id === item.id;
-		return h('button', {
-			key: item.id,
-			type: 'button',
-			...(canEditNav ? { 'data-pakki-drawer-nav-id': item.id } : {}),
-			className: cx(
-				mobileStyles.popoverItem,
-				canEditNav && mobileStyles.popoverItemDraggable,
-				isDraggedSource && mobileStyles.popoverItemDragging,
-			),
-			onPointerDown: canEditNav
-				? (ev: ReactPointerEvent<HTMLButtonElement>) => navDrag.startPress('secondary', item, ev)
-				: undefined,
-			onClick: (ev: MouseEvent<HTMLButtonElement>) => {
-				if (navDrag.shouldSuppressClick()) {
-					ev.preventDefault();
-					return;
-				}
-				handleItemClick(item, ev.currentTarget);
-			},
-		},
-		h('i', { className: item.icon }),
-		h('span', { className: shellStyles.navLabel }, item.label),
-		item.indicated && h('span', { className: shellStyles.navDot, style: { position: 'static', marginLeft: 'auto' } }),
-		);
-	}),
-	)),
+	snapshot.viewport === 'mobile'
+		? snapshot.navMobileDrawer.length > 0 && h('div', {
+			className: mobileStyles.popoverSection,
+			'data-pakki-mobile-drawer-list': 'true',
+		}, snapshot.navMobileDrawer.map((item) => renderDrawerNavButton(item, 'mobileDrawer')))
+		: groupSecondaryNavItems(snapshot.navSecondary).map((groupItems, groupIdx) => h('div', {
+			key: `drawer-sec-${groupIdx}`,
+			className: mobileStyles.popoverSection,
+		}, groupItems.map((item) => renderDrawerNavButton(item, 'secondary')))),
 
 	h('div', { className: mobileStyles.popoverSection },
 		h('div', { className: mobileStyles.popoverHeading }, i18n.ts.switchUi),
