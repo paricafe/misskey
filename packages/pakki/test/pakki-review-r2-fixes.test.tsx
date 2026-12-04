@@ -9,18 +9,30 @@ import { act } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type * as Misskey from 'misskey-js';
 import { host } from '@@/js/config.js';
-import { resolveBootLoginIdIfPresent, signoutPakki } from '@/core/account-ops.js';
+import {
+	initSwOrderListener,
+	resetSwOrderListenerForTests,
+	resolveBootLoginIdIfPresent,
+	signoutPakki,
+} from '@/core/account-ops.js';
 import { connectStreamChannel, disposeStream } from '@/core/api.js';
 import {
 	normalizeChatMessage,
 	noteToUnifiedMessage,
 	type UnifiedChatMessage,
 } from '@/core/direct-message.js';
-import { computeChatDraftKey, readChatDraft, writeChatDraft } from '@/core/drafts.js';
+import {
+	computeChatDraftKey,
+	computePostDraftKey,
+	readChatDraft,
+	writeChatDraft,
+	writePostDraft,
+} from '@/core/drafts.js';
 import {
 	bindReloadBroadcastChannel,
 	idbGet,
 	idbSet,
+	isSigningOut,
 	resetSigningOutForTests,
 } from '@/core/idb.js';
 import { resetLegacyDeviceSyncForTests } from '@/core/legacy-device-sync.js';
@@ -33,10 +45,17 @@ import {
 	setRememberedPublishState,
 	setStoreVal,
 } from '@/core/preferences.js';
+import { getRouteMatch, navigateTo } from '@/core/router.js';
 import { getAccount, refreshCurrentAccount, setAccount, switchStoredAccount } from '@/core/session.js';
 import { PostFormModal } from '@/modals/PostFormModal.js';
 import { NoteActions } from '@/note/NoteActions.js';
-import { fetchOlderDualStreamPage, runScopedConversationSearch, type DualStreamState } from '@/views/chat-room-helpers.js';
+import { canPublishQuickNote } from '@/shell/layout-rules.js';
+import {
+	fetchOlderDualStreamPage,
+	loadInitialChatConversation,
+	runScopedConversationSearch,
+	type DualStreamState,
+} from '@/views/chat-room-helpers.js';
 import { ChatView } from '@/views/ChatView.js';
 import { useChatRoom } from '@/views/use-chat-room.js';
 
@@ -204,11 +223,13 @@ describe('pakki Round 2 review fixes', () => {
 	const originalBroadcastChannel = window.BroadcastChannel;
 	const originalIndexedDb = window.indexedDB;
 	const originalWebSocket = window.WebSocket;
+	const originalServiceWorker = window.navigator.serviceWorker;
 
 	afterEach(() => {
 		closePostForm();
 		disposeStream();
 		resetSigningOutForTests();
+		resetSwOrderListenerForTests();
 		resetLegacyDeviceSyncForTests();
 		setAccount(null);
 		window.localStorage.clear();
@@ -218,6 +239,7 @@ describe('pakki Round 2 review fixes', () => {
 		Object.defineProperty(window, 'BroadcastChannel', { configurable: true, value: originalBroadcastChannel });
 		Object.defineProperty(window, 'indexedDB', { configurable: true, value: originalIndexedDb });
 		Object.defineProperty(window, 'WebSocket', { configurable: true, value: originalWebSocket });
+		Object.defineProperty(window.navigator, 'serviceWorker', { configurable: true, value: originalServiceWorker });
 		vi.restoreAllMocks();
 	});
 
@@ -687,5 +709,271 @@ describe('pakki Round 2 review fixes', () => {
 		chatHost.remove();
 		act(() => root.unmount());
 		hostEl.remove();
+	});
+
+	test('Round 3 hardening: tx commit/abort fallback, cross-tab signout, message permalink, removed/missing recipients, account draft isolation, send race, scheduledAt, local group DM, SW order, empty CW', async () => {
+		makeBroadcastChannelBus();
+		const reloadSpy = vi.fn();
+		Object.defineProperty(window, 'location', {
+			configurable: true,
+			value: {
+				...originalLocation,
+				origin: 'https://example.com',
+				host,
+				href: 'https://example.com/',
+				pathname: '/',
+				search: '',
+				hash: '',
+				reload: reloadSpy,
+				replace: vi.fn(),
+			},
+		});
+
+		const meA = makeMe('ua');
+		const meB = makeMe('ub');
+		setAccount({ ...meA, token: 'tok-a' });
+		writeChatDraft(computeChatDraftKey('user', 'p1', 'ua'), 'draft-for-a', null);
+		setAccount({ ...meB, token: 'tok-b' });
+		expect(readChatDraft(computeChatDraftKey('user', 'p1', 'ub'))).toBeNull();
+		const repKeyA = computePostDraftKey({ reply: { id: 'rep9' } as Misskey.entities.Note }, 'ua');
+		const repKeyB = computePostDraftKey({ reply: { id: 'rep9' } as Misskey.entities.Note }, 'ub');
+		expect(repKeyA).not.toBe(repKeyB);
+
+		window.localStorage.setItem('idbfallback::tx-abort-key', JSON.stringify({ v: 'keep' }));
+		const abortListeners: Record<string, Array<() => void>> = {};
+		const reqObj: Record<string, unknown> = {};
+		const txObj = {
+			addEventListener: (ev: string, fn: () => void) => {
+				abortListeners[ev] = abortListeners[ev] ?? [];
+				abortListeners[ev].push(fn);
+			},
+			objectStore: () => ({
+				put: () => {
+					queueMicrotask(() => {
+						(reqObj.onsuccess as (() => void) | undefined)?.();
+						queueMicrotask(() => {
+							for (const fn of abortListeners.abort ?? []) fn();
+						});
+					});
+					return reqObj;
+				},
+			}),
+		};
+		Object.defineProperty(window, 'indexedDB', {
+			configurable: true,
+			value: {
+				open: () => {
+					const openReq: Record<string, unknown> = {
+						result: {
+							objectStoreNames: { contains: () => true },
+							transaction: () => txObj,
+							close: () => {},
+						},
+					};
+					queueMicrotask(() => {
+						(openReq.onsuccess as (() => void) | undefined)?.();
+					});
+					return openReq;
+				},
+			},
+		});
+		await idbSet('tx-abort-key', { v: 'new-fallback' });
+		expect(JSON.parse(window.localStorage.getItem('idbfallback::tx-abort-key') ?? 'null')).toEqual({ v: 'new-fallback' });
+		Object.defineProperty(window, 'indexedDB', { configurable: true, value: undefined });
+
+		bindReloadBroadcastChannel();
+		window.localStorage.removeItem('account');
+		const ch = new window.BroadcastChannel('native:reload');
+		ch.postMessage('/');
+		expect(isSigningOut()).toBe(true);
+		writeChatDraft('ua:user:p1', 'must-not-resurrect', null);
+		expect(window.localStorage.getItem('chatMessageDrafts')).not.toContain('must-not-resurrect');
+		resetSigningOutForTests();
+
+		setAccount({ ...meA, token: 'tok-a', policies: { ...meA.policies, chatAvailability: 'readonly' } });
+		const peerLocal = makeMe('p-local', { host: null });
+		const peerLocal2 = makeMe('p-local-2', { host: null });
+		const createCalls: Array<{ ep: string; body: Record<string, unknown> }> = [];
+		window.fetch = vi.fn(async (input, init) => {
+			const ep = String(input).replace(/^.*\/api\//, '');
+			const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+			createCalls.push({ ep, body });
+			if (ep === 'chat/messages/show') {
+				return new Response(JSON.stringify({ id: 'msg1', fromUserId: 'p-local', toUserId: 'ua', createdAt: '2026-01-01T00:00:00Z', text: 'hi' }), { status: 200 });
+			}
+			if (ep === 'users/show') {
+				const ids = body.userIds as string[] | undefined;
+				if (ids?.includes('missing-u')) return new Response(JSON.stringify([]), { status: 200 });
+				return new Response(JSON.stringify(ids ? [peerLocal, peerLocal2] : peerLocal), { status: 200 });
+			}
+			if (ep === 'chat/messages/user-timeline') {
+				return new Response(JSON.stringify([{ id: 'msg1', fromUserId: 'p-local', toUserId: 'ua', createdAt: '2026-01-01T00:00:00Z', text: 'hi', reactions: [] }]), { status: 200 });
+			}
+			if (ep === 'notes/direct-messages') return new Response(JSON.stringify([]), { status: 200 });
+			if (ep === 'notes/create') {
+				return new Response(JSON.stringify({ createdNote: { id: 'dm-note', userId: 'ua', user: meA, createdAt: '2026-01-01T00:00:00Z', visibility: 'specified', visibleUserIds: ['p-local', 'p-local-2'], text: '@p-local hi', reactions: {} } }), { status: 200 });
+			}
+			return new Response(JSON.stringify({}), { status: 200 });
+		});
+
+		const loadedMsg = await loadInitialChatConversation({ kind: 'message', target: 'msg1', me: meA });
+		expect(loadedMsg.dualState.active).toBe(true);
+		expect(loadedMsg.messages).toHaveLength(1);
+
+		let resolveSend!: (r: Response) => void;
+		let hookChat: ReturnType<typeof useChatRoom> | null = null;
+		const chatRefObj: { current: ReturnType<typeof useChatRoom> | null } = { current: null };
+
+		function GroupChatHarness() {
+			hookChat = useChatRoom('direct', 'p-local,p-local-2');
+			chatRefObj.current = hookChat;
+			return null;
+		}
+
+		const cHost = window.document.createElement('div');
+		window.document.body.appendChild(cHost);
+		const cRoot = createRoot(cHost);
+		await act(async () => {
+			cRoot.render(<GroupChatHarness />);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		window.fetch = vi.fn(async (input, init) => {
+			const ep = String(input).replace(/^.*\/api\//, '');
+			const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+			createCalls.push({ ep, body });
+			return new Promise<Response>((res) => {
+				resolveSend = res;
+			});
+		});
+		await act(async () => {
+			chatRefObj.current?.setText('first group msg');
+		});
+		let pendingSend!: Promise<void>;
+		await act(async () => {
+			pendingSend = chatRefObj.current?.sendMessage() ?? Promise.resolve();
+		});
+		await act(async () => {
+			chatRefObj.current?.setText('second typed mid-flight');
+		});
+		await act(async () => {
+			resolveSend(new Response(JSON.stringify({ createdNote: { id: 'gn1', userId: 'ua', user: meA, createdAt: '2026-01-01T00:00:00Z', visibility: 'specified', visibleUserIds: ['p-local', 'p-local-2'], text: '@p-local first group msg', reactions: {} } }), { status: 200 }));
+			await pendingSend;
+		});
+		const groupSendCall = createCalls.find((c) => c.ep === 'notes/create');
+		expect(groupSendCall?.body.localOnly).toBe(true);
+		expect(chatRefObj.current?.text).toBe('second typed mid-flight');
+		act(() => cRoot.unmount());
+		cHost.remove();
+
+		expect(canPublishQuickNote({ text: 'ok', maxLength: 100, filesCount: 0, poll: null, submitting: false, uploading: false, cwOpen: true, cw: '   ' })).toBe(false);
+		expect(canPublishQuickNote({ text: 'ok', maxLength: 100, filesCount: 0, poll: null, submitting: false, uploading: false, cwOpen: true, cw: 'cw here' })).toBe(true);
+
+		const scheduledCalls: Array<{ ep: string; body: Record<string, unknown> }> = [];
+		window.fetch = vi.fn(async (input, init) => {
+			const ep = String(input).replace(/^.*\/api\//, '');
+			const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+			scheduledCalls.push({ ep, body });
+			if (ep === 'users/show') {
+				const ids = body.userIds as string[];
+				if (ids.includes('missing-u')) return new Response(JSON.stringify([makeMe('b')]), { status: 200 });
+				return new Response(JSON.stringify([makeMe('b')]), { status: 200 });
+			}
+			return new Response(JSON.stringify({ id: 'sched-1' }), { status: 200 });
+		});
+
+		const mHost = window.document.createElement('div');
+		window.document.body.appendChild(mHost);
+		const mRoot = createRoot(mHost);
+		await act(async () => {
+			openPostForm({
+				reply: {
+					id: 'rep-missing',
+					userId: 'b',
+					user: makeMe('b'),
+					visibility: 'specified',
+					visibleUserIds: ['ua', 'b', 'missing-u'],
+				} as unknown as Misskey.entities.Note,
+				initialText: 'secret',
+			});
+			mRoot.render(<PostFormModal />);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect((window.document.body.querySelector('button[data-pakki-quick-submit="true"]') as HTMLButtonElement | null)?.disabled).toBe(true);
+		act(() => closePostForm());
+
+		const repKey = computePostDraftKey({ reply: { id: 'rep-removed-c' } as Misskey.entities.Note }, 'ua');
+		writePostDraft(repKey, {
+			text: 'only for b',
+			useCw: false,
+			cw: null,
+			visibility: 'specified',
+			localOnly: false,
+			files: [],
+			poll: null,
+			visibleUserIds: ['b'],
+			reactionAcceptance: null,
+		});
+		await act(async () => {
+			openPostForm({
+				reply: {
+					id: 'rep-removed-c',
+					userId: 'b',
+					user: makeMe('b'),
+					visibility: 'specified',
+					visibleUserIds: ['ua', 'b', 'c'],
+				} as unknown as Misskey.entities.Note,
+			});
+			mRoot.render(<PostFormModal />);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(window.document.body.textContent).not.toContain('@c');
+		act(() => closePostForm());
+
+		writePostDraft('note:ua', {
+			text: 'future note',
+			useCw: false,
+			cw: null,
+			visibility: 'public',
+			localOnly: false,
+			files: [],
+			poll: null,
+			reactionAcceptance: null,
+			scheduledAt: 1999999999000,
+		});
+		await act(async () => {
+			openPostForm({});
+			mRoot.render(<PostFormModal />);
+		});
+		await act(async () => {
+			(window.document.body.querySelector('button[data-pakki-quick-submit="true"]') as HTMLButtonElement | null)?.click();
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		const draftCreate = scheduledCalls.find((c) => c.ep === 'notes/drafts/create');
+		expect(draftCreate?.body.scheduledAt).toBe(1999999999000);
+		expect(draftCreate?.body.isActuallyScheduled).toBe(true);
+
+		const swListeners: Array<(ev: MessageEvent) => void> = [];
+		Object.defineProperty(window.navigator, 'serviceWorker', {
+			configurable: true,
+			value: {
+				addEventListener: (_type: string, fn: (ev: MessageEvent) => void) => swListeners.push(fn),
+			},
+		});
+		initSwOrderListener();
+		navigateTo('/');
+		await act(async () => {
+			for (const fn of swListeners) {
+				fn({ data: { type: 'order', order: 'push', url: '/notes/note-sw-1', loginId: 'ua' } } as MessageEvent);
+			}
+			await Promise.resolve();
+		});
+		expect(getRouteMatch().fullPath).toBe('/notes/note-sw-1');
+
+		act(() => mRoot.unmount());
+		mHost.remove();
 	});
 });

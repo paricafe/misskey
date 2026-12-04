@@ -16,8 +16,17 @@ import {
 } from '@/core/drafts.js';
 import { i18n } from '@/core/i18n.js';
 import { alertDialog } from '@/core/overlay.js';
-import { getPref, getStoreVal } from '@/core/preferences.js';
-import type { PakkiAttachedFile, PakkiNoteVisibility, PakkiUserLite, PostFormProps } from '@/core/types.js';
+import { getPref, getStoreVal, setRememberedPublishState } from '@/core/preferences.js';
+import { getAccount, patchAccount } from '@/core/session.js';
+import type {
+	PakkiAttachedFile,
+	PakkiNoteVisibility,
+	PakkiPollDraft,
+	PakkiReactionAcceptance,
+	PakkiUserLite,
+	PostFormProps,
+} from '@/core/types.js';
+import { isValidPollDraft } from '@/shell/layout-rules.js';
 import { smallerRenoteVisibility } from '@/note/note-helpers.js';
 import { computeInitialPostFormState } from '@/shell/layout-rules.js';
 
@@ -53,16 +62,19 @@ export function computePostFormLookupIds(
 	initialUserIds: ReadonlySet<string>,
 ): string[] {
 	const ids = new Set<string>();
+	if (initialDraft && Array.isArray(initialDraft.visibleUserIds)) {
+		if (effectiveVisibility === 'specified') {
+			for (const uid of initialDraft.visibleUserIds) {
+				if (uid && uid !== accountId && !initialUserIds.has(uid)) {
+					ids.add(uid);
+				}
+			}
+		}
+		return [...ids];
+	}
 	if (effectiveVisibility === 'specified' && formProps.reply?.visibleUserIds) {
 		for (const uid of formProps.reply.visibleUserIds) {
 			if (uid && uid !== accountId && uid !== formProps.reply.userId && !initialUserIds.has(uid)) {
-				ids.add(uid);
-			}
-		}
-	}
-	if (initialDraft?.visibleUserIds) {
-		for (const uid of initialDraft.visibleUserIds) {
-			if (uid && uid !== accountId && !initialUserIds.has(uid)) {
 				ids.add(uid);
 			}
 		}
@@ -99,16 +111,23 @@ export function usePostFormLifecycle(opts: {
 		let cancelled = false;
 		setResolvingRecipients(true);
 		setRecipientResolveFailed(false);
-		void pakkiApi<Misskey.entities.UserDetailed[]>('users/show', { userIds: lookupIds }).then((fetched) => {
+		void pakkiApi<Misskey.entities.UserDetailed[]>('users/show', { userIds: lookupIds }).then(async (fetched) => {
 			if (cancelled) return;
-			if (Array.isArray(fetched) && fetched.length > 0) {
+			const validList = Array.isArray(fetched) ? fetched : [];
+			const returnedIds = new Set(validList.map((u) => u.id));
+			const hasMissing = lookupIds.some((id) => !returnedIds.has(id));
+			if (validList.length > 0) {
 				setVisibleUsers((prev) => {
 					const seen = new Set(prev.map((u) => u.id));
-					const added = fetched.filter((u) => !seen.has(u.id)).map(toPakkiUserLite);
+					const added = validList.filter((u) => !seen.has(u.id)).map(toPakkiUserLite);
 					return added.length > 0 ? [...prev, ...added] : prev;
 				});
 			}
 			setResolvingRecipients(false);
+			if (hasMissing) {
+				setRecipientResolveFailed(true);
+				await alertDialog(i18n.ts.somethingHappened, 'error');
+			}
 		}).catch(async (err) => {
 			if (cancelled) return;
 			setResolvingRecipients(false);
@@ -220,11 +239,12 @@ export function buildPostFormInitialState(formProps: PostFormProps, account: { i
 	if (formProps.channel && formProps.initialLocalOnly == null) loc = false;
 	if (vis === 'specified') loc = false;
 
+	const hasDraftRecipients = Boolean(draft && Array.isArray(draft.visibleUserIds));
 	const seedUsers = [...(formProps.initialVisibleUsers ?? [])];
 	if (formProps.specified && !seedUsers.some((u) => u.id === formProps.specified?.id)) {
 		seedUsers.push(formProps.specified);
 	}
-	if (vis === 'specified' && formProps.reply && formProps.reply.userId !== account?.id) {
+	if (!hasDraftRecipients && vis === 'specified' && formProps.reply && formProps.reply.userId !== account?.id) {
 		if (!seedUsers.some((u) => u.id === formProps.reply?.userId)) {
 			seedUsers.push(formProps.reply.user);
 		}
@@ -245,6 +265,85 @@ export function buildPostFormInitialState(formProps: PostFormProps, account: { i
 		poll: draft?.poll ?? null,
 		visibleUsers,
 		reactionAcceptance: draft?.reactionAcceptance ?? null,
+		scheduledAt: draft?.scheduledAt ?? null,
 		lookupIds,
 	};
+}
+
+export async function publishPostFormNote(opts: {
+	formProps: PostFormProps;
+	account: NonNullable<ReturnType<typeof getAccount>>;
+	text: string;
+	cwOpen: boolean;
+	cw: string;
+	visibility: PakkiNoteVisibility;
+	effectiveLocalOnly: boolean;
+	attachedFiles: PakkiAttachedFile[];
+	poll: PakkiPollDraft | null;
+	visibleUsers: PakkiUserLite[];
+	reactionAcceptance: PakkiReactionAcceptance;
+	scheduledAt: number | null;
+}): Promise<void> {
+	const {
+		formProps,
+		account,
+		text,
+		cwOpen,
+		cw,
+		visibility,
+		effectiveLocalOnly,
+		attachedFiles,
+		poll,
+		visibleUsers,
+		reactionAcceptance,
+		scheduledAt,
+	} = opts;
+	const normalizedPoll = poll && isValidPollDraft(poll)
+		? {
+			choices: poll.choices.map((c) => c.trim()),
+			multiple: poll.multiple,
+			...(poll.expiredAfter ? { expiredAfter: poll.expiredAfter } : {}),
+		}
+		: undefined;
+	if (scheduledAt != null) {
+		await pakkiApi('notes/drafts/create', {
+			text: text.trim().length > 0 ? text : null,
+			cw: cwOpen && cw.trim().length > 0 ? cw : null,
+			visibility,
+			localOnly: effectiveLocalOnly,
+			fileIds: attachedFiles.map((f) => f.id),
+			poll: normalizedPoll ?? null,
+			visibleUserIds: visibility === 'specified' ? visibleUsers.map((u) => u.id) : [],
+			renoteId: formProps.renote?.id ?? null,
+			replyId: formProps.reply?.id ?? null,
+			channelId: formProps.channel?.id ?? null,
+			reactionAcceptance,
+			scheduledAt,
+			isActuallyScheduled: true,
+		});
+		return;
+	}
+	const res = await pakkiApi<{ createdNote: Misskey.entities.Note }>('notes/create', {
+		text: text.trim().length > 0 ? text : null,
+		cw: cwOpen && cw.trim().length > 0 ? cw : null,
+		visibility,
+		localOnly: effectiveLocalOnly,
+		replyId: formProps.reply?.id,
+		renoteId: formProps.renote?.id,
+		channelId: formProps.channel?.id,
+		fileIds: attachedFiles.length > 0 ? attachedFiles.map((f) => f.id) : undefined,
+		poll: normalizedPoll,
+		visibleUserIds: visibility === 'specified' && visibleUsers.length > 0
+			? visibleUsers.map((u) => u.id)
+			: undefined,
+		reactionAcceptance: reactionAcceptance ?? undefined,
+	});
+	patchAccount({ notesCount: (account.notesCount ?? 0) + 1 });
+	if (getPref('rememberNoteVisibility') && !formProps.reply && !formProps.channel && !formProps.specified) {
+		setRememberedPublishState(
+			visibility,
+			visibility !== 'specified' ? effectiveLocalOnly : undefined,
+		);
+	}
+	window.dispatchEvent(new CustomEvent('pakki:note-posted', { detail: res.createdNote }));
 }

@@ -19,8 +19,8 @@ import {
 	promptDialog,
 	useOverlaySnapshot,
 } from '@/core/overlay.js';
-import { getPref, setRememberedPublishState } from '@/core/preferences.js';
-import { getAccount, getInstance, patchAccount } from '@/core/session.js';
+import { getPref } from '@/core/preferences.js';
+import { getAccount, getInstance } from '@/core/session.js';
 import type {
 	PakkiAttachedFile,
 	PakkiNoteVisibility,
@@ -31,13 +31,14 @@ import type {
 import styles from '@/modals/modals.module.scss';
 import {
 	buildPostFormInitialState,
+	publishPostFormNote,
 	toAttachedFile,
 	toPakkiUserLite,
 	usePostFormLifecycle,
 } from '@/modals/use-post-form-drafts.js';
 import { NoteSimple } from '@/note/NoteSimple.js';
 import { cx } from '@/shell/h.js';
-import { canPublishQuickNote, isValidPollDraft } from '@/shell/layout-rules.js';
+import { canPublishQuickNote, isValidCwState } from '@/shell/layout-rules.js';
 import { PakkiComposerExtras } from '@/shell/PakkiComposerExtras.js';
 import { PakkiComposerToolbar } from '@/shell/PakkiComposerToolbar.js';
 import composerStyles from '@/shell/pakki-composer.module.scss';
@@ -61,6 +62,7 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 	const [poll, setPoll] = useState<PakkiPollDraft | null>(initialState.poll);
 	const [visibleUsers, setVisibleUsers] = useState(initialState.visibleUsers);
 	const [reactionAcceptance, setReactionAcceptance] = useState<PakkiReactionAcceptance>(initialState.reactionAcceptance);
+	const scheduledAt = initialState.scheduledAt;
 	const [moreToolsOpen, setMoreToolsOpen] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
 
@@ -78,7 +80,8 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 		poll,
 		visibleUserIds: visibleUsers.map((u) => u.id),
 		reactionAcceptance,
-	}), [attachedFiles, cw, cwOpen, localOnly, poll, reactionAcceptance, text, visibility, visibleUsers]);
+		scheduledAt,
+	}), [attachedFiles, cw, cwOpen, localOnly, poll, reactionAcceptance, scheduledAt, text, visibility, visibleUsers]);
 
 	const {
 		draftEligible,
@@ -241,6 +244,7 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 
 	const effectiveLocalOnly = visibility === 'specified' ? false : localOnly;
 	const recipientsBlocked = resolvingRecipients || (visibility === 'specified' && recipientResolveFailed);
+	const cwValid = isValidCwState(cwOpen, cw);
 	const hasContent = canPublishQuickNote({
 		text,
 		maxLength: maxNoteTextLength,
@@ -248,8 +252,10 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 		poll,
 		submitting,
 		uploading: uploadingCount > 0,
+		cwOpen,
+		cw,
 	});
-	const canSubmit = !recipientsBlocked && (
+	const canSubmit = !recipientsBlocked && cwValid && (
 		hasContent || (Boolean(formProps.renote) && !submitting && uploadingCount === 0 && text.length <= maxNoteTextLength)
 	);
 
@@ -261,36 +267,21 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 		}
 		setSubmitting(true);
 		try {
-			const res = await pakkiApi<{ createdNote: Misskey.entities.Note }>('notes/create', {
-				text: text.trim().length > 0 ? text : null,
-				cw: cwOpen && cw.trim().length > 0 ? cw : null,
+			await publishPostFormNote({
+				formProps,
+				account,
+				text,
+				cwOpen,
+				cw,
 				visibility,
-				localOnly: effectiveLocalOnly,
-				replyId: formProps.reply?.id,
-				renoteId: formProps.renote?.id,
-				channelId: formProps.channel?.id,
-				fileIds: attachedFiles.length > 0 ? attachedFiles.map((f) => f.id) : undefined,
-				poll: poll && isValidPollDraft(poll)
-					? {
-						choices: poll.choices.map((c) => c.trim()),
-						multiple: poll.multiple,
-						...(poll.expiredAfter ? { expiredAfter: poll.expiredAfter } : {}),
-					}
-					: undefined,
-				visibleUserIds: visibility === 'specified' && visibleUsers.length > 0
-					? visibleUsers.map((u) => u.id)
-					: undefined,
-				reactionAcceptance: reactionAcceptance ?? undefined,
+				effectiveLocalOnly,
+				attachedFiles,
+				poll,
+				visibleUsers,
+				reactionAcceptance,
+				scheduledAt,
 			});
-			patchAccount({ notesCount: (account.notesCount ?? 0) + 1 });
-			if (getPref('rememberNoteVisibility') && !formProps.reply && !formProps.channel && !formProps.specified) {
-				setRememberedPublishState(
-					visibility,
-					visibility !== 'specified' ? effectiveLocalOnly : undefined,
-				);
-			}
 			markSubmitted();
-			window.dispatchEvent(new CustomEvent('pakki:note-posted', { detail: res.createdNote }));
 			closePostForm();
 		} catch (err) {
 			await alertDialog(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
@@ -304,13 +295,11 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 		cw,
 		cwOpen,
 		effectiveLocalOnly,
-		formProps.channel?.id,
-		formProps.renote?.id,
-		formProps.reply?.id,
-		formProps.specified,
+		formProps,
 		markSubmitted,
 		poll,
 		reactionAcceptance,
+		scheduledAt,
 		text,
 		visibility,
 		visibleUsers,

@@ -21,6 +21,8 @@ import {
 } from '@/core/direct-message.js';
 import { computeChatDraftKey, deleteChatDraft, readChatDraft, writeChatDraft } from '@/core/drafts.js';
 import { subscribeNoteEvents, type PakkiNoteUpdatedEvent } from '@/core/entity-store.js';
+import { i18n } from '@/core/i18n.js';
+import { alertDialog } from '@/core/overlay.js';
 import { usePref, useStoreVal } from '@/core/preferences.js';
 import { getAccount } from '@/core/session.js';
 import {
@@ -340,60 +342,76 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 
 	const canSend = Boolean(
 		me && !loading && !sending && (text.trim().length > 0 || attachedFile != null)
-		&& (room != null || peer != null || (kind === 'direct' && members.length > 0)),
+		&& ((room != null && me.policies.chatAvailability === 'available') || peer != null || (kind === 'direct' && members.length > 0)),
 	);
 
 	const sendMessage = useCallback(async () => {
 		if (!canSend || !me) return;
 		const gen = reqGenRef.current;
+		const sentText = text;
+		const sentFile = attachedFile;
+		const sentFileId = sentFile?.id ?? null;
 		setSending(true);
 		try {
-			const isFederated = kind === 'direct' || (peer != null && getDirectMessageTransport(peer) === 'federated');
-			if (isFederated) {
+			const sendAsFederatedNote = kind === 'direct'
+				|| (peer != null && (getDirectMessageTransport(peer) === 'federated' || me.policies.chatAvailability !== 'available'));
+			if (sendAsFederatedNote) {
 				const recipients = kind === 'direct' ? members : (peer ? [peer] : []);
 				if (recipients.length === 0) return;
+				const isLocalOnly = recipients.every((r) => r.host == null);
 				const formatted = recipients.length > 1
-					? formatGroupDirectMessageText(text, recipients)
+					? formatGroupDirectMessageText(sentText, recipients)
 					: peer
-						? formatFederatedDirectMessageText(text, peer)
-						: text.trim();
+						? formatFederatedDirectMessageText(sentText, peer)
+						: sentText.trim();
 				const res = await pakkiApi<{ createdNote: Misskey.entities.Note }>('notes/create', {
 					visibility: 'specified',
 					visibleUserIds: recipients.map((r) => r.id),
+					localOnly: isLocalOnly,
 					text: formatted,
-					...(attachedFile ? { fileIds: [attachedFile.id] } : {}),
+					...(sentFileId ? { fileIds: [sentFileId] } : {}),
 				});
 				if (reqGenRef.current !== gen) return;
 				const nextMsg = noteToUnifiedMessage(res.createdNote, me, new Map(recipients.map((r) => [r.id, r])));
 				captureDirectNotes([nextMsg]);
 				appendConversationMessage(nextMsg);
 			} else if (room) {
+				if (me.policies.chatAvailability !== 'available') return;
 				const created = await pakkiApi<Misskey.entities.ChatMessage>('chat/messages/create-to-room', {
 					toRoomId: room.id,
-					text: text.trim() || undefined,
-					fileId: attachedFile?.id,
+					text: sentText.trim() || undefined,
+					fileId: sentFileId ?? undefined,
 				});
 				if (reqGenRef.current !== gen) return;
 				appendConversationMessage(normalizeChatMessage(created, me, null));
 			} else if (peer) {
 				const created = await pakkiApi<Misskey.entities.ChatMessage>('chat/messages/create-to-user', {
 					toUserId: peer.id,
-					text: text.trim() || undefined,
-					fileId: attachedFile?.id,
+					text: sentText.trim() || undefined,
+					fileId: sentFileId ?? undefined,
 				});
 				if (reqGenRef.current !== gen) return;
 				appendConversationMessage(normalizeChatMessage(created, me, peer));
 			}
 			if (reqGenRef.current === gen) {
-				draftEditedRef.current = false;
-				deleteChatDraft(draftKey);
-				setTextState('');
-				setAttachedFileState(null);
+				const cur = latestDraftRef.current;
+				const textUnchanged = cur.text === sentText;
+				const fileUnchanged = (cur.attachedFile?.id ?? null) === sentFileId;
+				if (textUnchanged && fileUnchanged) {
+					draftEditedRef.current = false;
+					deleteChatDraft(cur.draftKey);
+				}
+				if (textUnchanged) setTextState('');
+				if (fileUnchanged) setAttachedFileState(null);
+			}
+		} catch (err) {
+			if (reqGenRef.current === gen) {
+				await alertDialog(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
 			}
 		} finally {
 			if (reqGenRef.current === gen) setSending(false);
 		}
-	}, [appendConversationMessage, attachedFile, canSend, captureDirectNotes, draftKey, kind, me, members, peer, room, text]);
+	}, [appendConversationMessage, attachedFile, canSend, captureDirectNotes, kind, me, members, peer, room, text]);
 
 	const reactToMessage = useCallback(async (msg: UnifiedChatMessage, reaction: string) => {
 		if (!me) return;

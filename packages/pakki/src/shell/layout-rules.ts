@@ -65,6 +65,13 @@ export function isValidPollDraft(poll: PakkiPollDraft | null): boolean {
 	return new Set(trimmed).size === trimmed.length;
 }
 
+export const MAX_CW_TEXT_LENGTH = 100;
+
+export function isValidCwState(cwOpen?: boolean, cw?: string | null, maxCwLength = MAX_CW_TEXT_LENGTH): boolean {
+	if (!cwOpen) return true;
+	return cw != null && cw.trim().length > 0 && cw.length <= maxCwLength;
+}
+
 export function canPublishQuickNote(opts: {
 	text: string;
 	maxLength: number;
@@ -72,9 +79,13 @@ export function canPublishQuickNote(opts: {
 	poll: PakkiPollDraft | null;
 	submitting: boolean;
 	uploading: boolean;
+	cwOpen?: boolean;
+	cw?: string | null;
+	maxCwLength?: number;
 }): boolean {
 	if (opts.submitting || opts.uploading) return false;
 	if (opts.text.length > opts.maxLength) return false;
+	if (!isValidCwState(opts.cwOpen, opts.cw, opts.maxCwLength)) return false;
 	if (opts.poll != null && !isValidPollDraft(opts.poll)) return false;
 	return opts.text.trim().length > 0 || opts.filesCount > 0 || opts.poll != null;
 }

@@ -249,7 +249,16 @@ export async function refreshCurrentAccount(): Promise<AccountWithToken | null> 
 		});
 		if (!res.ok) return currentAccount;
 		const fresh = (await res.json()) as Misskey.entities.MeDetailed;
-		if (isSigningOut() || !currentAccount || currentAccount.id !== expectedId || currentAccount.token !== expectedToken) {
+		const storedNow = readInitialAccount();
+		if (
+			isSigningOut()
+			|| !currentAccount
+			|| currentAccount.id !== expectedId
+			|| currentAccount.token !== expectedToken
+			|| !storedNow
+			|| storedNow.id !== expectedId
+			|| storedNow.token !== expectedToken
+		) {
 			return null;
 		}
 		const merged: AccountWithToken = { ...fresh, token: expectedToken };

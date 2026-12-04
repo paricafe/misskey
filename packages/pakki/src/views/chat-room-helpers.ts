@@ -204,105 +204,53 @@ export type InitialChatLoadResult = {
 	readMark?: { key: string; timestamp: string };
 };
 
-export async function loadInitialChatConversation(opts: {
-	kind: 'user' | 'room' | 'direct' | 'message';
-	target: string;
-	me: Misskey.entities.MeDetailed;
-}): Promise<InitialChatLoadResult> {
-	const { kind, target, me } = opts;
+async function loadRoomConversation(
+	roomId: string,
+	me: Misskey.entities.MeDetailed,
+	ensureMessageId?: string,
+): Promise<InitialChatLoadResult> {
 	const dual = createEmptyDualStreamState();
-
-	if (kind === 'message') {
-		const msg = await pakkiApi<Misskey.entities.ChatMessage>('chat/messages/show', { messageId: target });
-		if (msg.toRoomId) {
-			const rm = await pakkiApi<Misskey.entities.ChatRoom>('chat/rooms/show', { roomId: msg.toRoomId });
-			const list = await pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/room-timeline', { roomId: rm.id, limit: 30 });
-			return {
-				peer: null,
-				room: rm,
-				members: [],
-				messages: list.map((m) => normalizeChatMessage(m, me, null)).reverse(),
-				canMore: list.length === 30,
-				singleCursorId: list.length > 0 ? list[list.length - 1].id : null,
-				dualState: dual,
-				directNotesToCapture: [],
-			};
-		}
-		const uid = msg.fromUserId === me.id ? msg.toUserId : msg.fromUserId;
-		if (uid) {
-			const u = await pakkiApi<Misskey.entities.UserDetailed>('users/show', { userId: uid });
-			const list = await pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/user-timeline', { userId: uid, limit: 30 });
-			return {
-				peer: u,
-				room: null,
-				members: [],
-				messages: list.map((m) => normalizeChatMessage(m, me, u)).reverse(),
-				canMore: list.length === 30,
-				singleCursorId: list.length > 0 ? list[list.length - 1].id : null,
-				dualState: dual,
-				directNotesToCapture: [],
-			};
-		}
-		return {
-			peer: null,
-			room: null,
-			members: [],
-			messages: [],
-			canMore: false,
-			singleCursorId: null,
-			dualState: dual,
-			directNotesToCapture: [],
-		};
+	const [rm, initialList, mems] = await Promise.all([
+		pakkiApi<Misskey.entities.ChatRoom>('chat/rooms/show', { roomId }),
+		pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/room-timeline', { roomId, limit: 30 }),
+		pakkiApi<Array<{ user: Misskey.entities.UserDetailed }>>('chat/rooms/members', { roomId, limit: 30 }).catch(() => []),
+	]);
+	const allRaw = [...initialList];
+	let lastBatch = initialList;
+	let guard = 0;
+	while (ensureMessageId && !allRaw.some((m) => m.id === ensureMessageId) && lastBatch.length === 30 && guard < 4) {
+		guard += 1;
+		const cursor = lastBatch[lastBatch.length - 1].id;
+		lastBatch = await pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/room-timeline', {
+			roomId,
+			limit: 30,
+			untilId: cursor,
+		});
+		if (lastBatch.length === 0) break;
+		allRaw.push(...lastBatch);
 	}
+	const deduped = new Map<string, Misskey.entities.ChatMessage>();
+	for (const m of allRaw) deduped.set(m.id, m);
+	return {
+		peer: null,
+		room: rm,
+		members: mems.map((m) => m.user),
+		messages: mergeMessagesAscending([...deduped.values()].map((m) => normalizeChatMessage(m, me, null))),
+		canMore: lastBatch.length === 30,
+		singleCursorId: lastBatch.length > 0 ? lastBatch[lastBatch.length - 1].id : null,
+		dualState: dual,
+		directNotesToCapture: [],
+	};
+}
 
-	if (kind === 'room') {
-		const [rm, list, mems] = await Promise.all([
-			pakkiApi<Misskey.entities.ChatRoom>('chat/rooms/show', { roomId: target }),
-			pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/room-timeline', { roomId: target, limit: 30 }),
-			pakkiApi<Array<{ user: Misskey.entities.UserDetailed }>>('chat/rooms/members', { roomId: target, limit: 30 }).catch(() => []),
-		]);
-		return {
-			peer: null,
-			room: rm,
-			members: mems.map((m) => m.user),
-			messages: list.map((m) => normalizeChatMessage(m, me, null)).reverse(),
-			canMore: list.length === 30,
-			singleCursorId: list.length > 0 ? list[list.length - 1].id : null,
-			dualState: dual,
-			directNotesToCapture: [],
-		};
-	}
-
-	if (kind === 'direct') {
-		const limit = 20;
-		const peerIds = parseDirectParticipantsParam(target, me.id);
-		const peers = peerIds.length > 0
-			? await pakkiApi<Misskey.entities.UserDetailed[]>('users/show', { userIds: peerIds })
-			: [];
-		const notes = await pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', { participantIds: peerIds, limit });
-		const onlyOthers = peers.filter((u) => u.id !== me.id);
-		const peerMap = new Map(onlyOthers.map((u) => [u.id, u]));
-		const ordered = notes
-			.filter((n) => isDirectMessageNoteWithParticipants(n, me.id, peerIds))
-			.map((n) => noteToUnifiedMessage(n, me, peerMap))
-			.reverse();
-		return {
-			peer: onlyOthers.length === 1 ? onlyOthers[0] : null,
-			room: null,
-			members: onlyOthers,
-			messages: ordered,
-			canMore: notes.length === limit,
-			singleCursorId: notes.length > 0 ? notes[notes.length - 1].id : null,
-			dualState: dual,
-			directNotesToCapture: ordered,
-			readMark: ordered.length > 0
-				? { key: getReadStateKeyForOtherIds(peerIds), timestamp: ordered[ordered.length - 1].createdAt }
-				: undefined,
-		};
-	}
-
+async function loadUserConversation(
+	userId: string,
+	me: Misskey.entities.MeDetailed,
+	ensureMessageId?: string,
+): Promise<InitialChatLoadResult> {
+	const dual = createEmptyDualStreamState();
 	const limit = 20;
-	const u = await pakkiApi<Misskey.entities.UserDetailed>('users/show', { userId: target });
+	const u = await pakkiApi<Misskey.entities.UserDetailed>('users/show', { userId });
 	if (getDirectMessageTransport(u) === 'federated') {
 		const notes = await pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', { userId: u.id, limit });
 		const ordered = notes
@@ -345,10 +293,28 @@ export async function loadInitialChatConversation(opts: {
 	for (const item of [...chatList, ...directList]) {
 		dual.buffer.set(item.id, item);
 	}
-	const viewState = computeDualVisibleState(dual);
-	const latest = directList.length > 0
-		? directList.reduce((a, b) => (new Date(a.createdAt) > new Date(b.createdAt) ? a : b))
-		: null;
+	let guard = 0;
+	let viewState = computeDualVisibleState(dual);
+	while (
+		ensureMessageId
+		&& !viewState.messages.some((m) => m.id === ensureMessageId)
+		&& (dual.chatHasMore || dual.directHasMore)
+		&& guard < 4
+	) {
+		guard += 1;
+		viewState = await fetchOlderDualStreamPage({
+			dual,
+			peer: u,
+			me,
+			limit: 30,
+			captureDirectNotes: () => {},
+		});
+	}
+	const latest = [...dual.buffer.values()]
+		.filter((m) => m.transport === 'federated')
+		.reduce<UnifiedChatMessage | null>((best, cur) => (
+			!best || new Date(cur.createdAt) > new Date(best.createdAt) ? cur : best
+		), null);
 	return {
 		peer: u,
 		room: null,
@@ -357,9 +323,73 @@ export async function loadInitialChatConversation(opts: {
 		canMore: viewState.canMore,
 		singleCursorId: null,
 		dualState: dual,
-		directNotesToCapture: directList,
+		directNotesToCapture: [...dual.buffer.values()].filter((m) => m.transport === 'federated'),
 		readMark: latest ? { key: u.id, timestamp: latest.createdAt } : undefined,
 	};
+}
+
+export async function loadInitialChatConversation(opts: {
+	kind: 'user' | 'room' | 'direct' | 'message';
+	target: string;
+	me: Misskey.entities.MeDetailed;
+}): Promise<InitialChatLoadResult> {
+	const { kind, target, me } = opts;
+	const dual = createEmptyDualStreamState();
+
+	if (kind === 'message') {
+		const msg = await pakkiApi<Misskey.entities.ChatMessage>('chat/messages/show', { messageId: target });
+		if (msg.toRoomId) {
+			return loadRoomConversation(msg.toRoomId, me, msg.id);
+		}
+		const uid = msg.fromUserId === me.id ? msg.toUserId : msg.fromUserId;
+		if (uid) {
+			return loadUserConversation(uid, me, msg.id);
+		}
+		return {
+			peer: null,
+			room: null,
+			members: [],
+			messages: [],
+			canMore: false,
+			singleCursorId: null,
+			dualState: dual,
+			directNotesToCapture: [],
+		};
+	}
+
+	if (kind === 'room') {
+		return loadRoomConversation(target, me);
+	}
+
+	if (kind === 'direct') {
+		const limit = 20;
+		const peerIds = parseDirectParticipantsParam(target, me.id);
+		const peers = peerIds.length > 0
+			? await pakkiApi<Misskey.entities.UserDetailed[]>('users/show', { userIds: peerIds })
+			: [];
+		const notes = await pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', { participantIds: peerIds, limit });
+		const onlyOthers = peers.filter((u) => u.id !== me.id);
+		const peerMap = new Map(onlyOthers.map((u) => [u.id, u]));
+		const ordered = notes
+			.filter((n) => isDirectMessageNoteWithParticipants(n, me.id, peerIds))
+			.map((n) => noteToUnifiedMessage(n, me, peerMap))
+			.reverse();
+		return {
+			peer: onlyOthers.length === 1 ? onlyOthers[0] : null,
+			room: null,
+			members: onlyOthers,
+			messages: ordered,
+			canMore: notes.length === limit,
+			singleCursorId: notes.length > 0 ? notes[notes.length - 1].id : null,
+			dualState: dual,
+			directNotesToCapture: ordered,
+			readMark: ordered.length > 0
+				? { key: getReadStateKeyForOtherIds(peerIds), timestamp: ordered[ordered.length - 1].createdAt }
+				: undefined,
+		};
+	}
+
+	return loadUserConversation(target, me);
 }
 
 export async function fetchOlderSingleStreamPage(opts: {
@@ -391,6 +421,18 @@ export async function fetchOlderSingleStreamPage(opts: {
 			canMore: notes.length === limit,
 		};
 	}
+	if (room) {
+		const older = await pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/room-timeline', {
+			roomId: room.id,
+			limit,
+			untilId: oldestId,
+		});
+		return {
+			olderMessages: older.map((m) => normalizeChatMessage(m, me, null)).reverse(),
+			nextCursorId: older.length > 0 ? older[older.length - 1].id : null,
+			canMore: older.length === limit,
+		};
+	}
 	if (peer) {
 		const notes = await pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', {
 			userId: peer.id,
@@ -406,18 +448,6 @@ export async function fetchOlderSingleStreamPage(opts: {
 			olderMessages: mapped,
 			nextCursorId: notes.length > 0 ? notes[notes.length - 1].id : null,
 			canMore: notes.length === limit,
-		};
-	}
-	if (room) {
-		const older = await pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/room-timeline', {
-			roomId: room.id,
-			limit,
-			untilId: oldestId,
-		});
-		return {
-			olderMessages: older.map((m) => normalizeChatMessage(m, me, null)).reverse(),
-			nextCursorId: older.length > 0 ? older[older.length - 1].id : null,
-			canMore: older.length === limit,
 		};
 	}
 	return { olderMessages: [], nextCursorId: null, canMore: false };

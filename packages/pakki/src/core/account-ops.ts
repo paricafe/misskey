@@ -6,13 +6,91 @@
 import type * as Misskey from 'misskey-js';
 import { apiUrl, host } from '@@/js/config.js';
 import { readStoredAccounts } from '@@/js/stored-accounts.js';
-import { disposeStream } from '@/core/api.js';
+import { disposeStream, pakkiApi } from '@/core/api.js';
 import { idbClearKeyval, idbGet, isSigningOut, postReloadSignal } from '@/core/idb.js';
+import { openPostForm } from '@/core/overlay.js';
 import { hydrateLegacyAccountDeviceStore, reloadPreferencesFromStorage } from '@/core/preferences.js';
+import { getRouteMatch, navigateTo } from '@/core/router.js';
 import { beginSignoutState, getAccount, setAccount } from '@/core/session.js';
+import type { PostFormProps } from '@/core/types.js';
+
+let swOrderBound = false;
 
 function encodePushKey(buffer: ArrayBuffer | null): string {
 	return window.btoa(String.fromCharCode(...(buffer != null ? new Uint8Array(buffer) : [])));
+}
+
+export function resetSwOrderListenerForTests(): void {
+	swOrderBound = false;
+}
+
+export function initSwOrderListener(): void {
+	if (typeof window === 'undefined' || swOrderBound || !window.navigator?.serviceWorker) return;
+	if (typeof window.navigator.serviceWorker.addEventListener !== 'function') return;
+	swOrderBound = true;
+	window.navigator.serviceWorker.addEventListener('message', (ev: MessageEvent<any>) => {
+		const data = ev.data;
+		if (!data || typeof data !== 'object' || data.type !== 'order') return;
+		void handleSwOrderMessage(data);
+	});
+}
+
+async function handleSwOrderMessage(data: {
+	order?: string;
+	url?: string;
+	loginId?: string;
+	options?: { initialText?: string; reply?: { id?: string }; renote?: { id?: string } };
+}): Promise<void> {
+	if (isSigningOut()) return;
+	const current = getAccount();
+	if (typeof data.loginId === 'string' && data.loginId.length > 0 && data.loginId !== current?.id) {
+		const stored = await readStoredAccounts(idbGet, host);
+		const matched = stored.find((entry) => entry.id === data.loginId);
+		if (!matched?.token || isSigningOut()) return;
+		try {
+			const res = await window.fetch(`${apiUrl}/i`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ i: matched.token }),
+			});
+			if (!res.ok || isSigningOut()) return;
+			const me = (await res.json()) as Misskey.entities.MeDetailed;
+			setAccount({ ...me, token: matched.token });
+			reloadPreferencesFromStorage();
+			await hydrateLegacyAccountDeviceStore(me.id);
+			postReloadSignal(null);
+			window.location.href = typeof data.url === 'string' && data.url.length > 0 ? data.url : '/';
+		} catch {
+		}
+		return;
+	}
+
+	if (data.order === 'post') {
+		const opts = data.options ?? {};
+		const props: PostFormProps = {
+			...(opts.initialText != null ? { initialText: opts.initialText } : {}),
+		};
+		try {
+			if (opts.reply?.id) {
+				props.reply = await pakkiApi<Misskey.entities.Note>('notes/show', { noteId: opts.reply.id });
+			}
+			if (opts.renote?.id) {
+				props.renote = await pakkiApi<Misskey.entities.Note>('notes/show', { noteId: opts.renote.id });
+			}
+		} catch {
+			return;
+		}
+		openPostForm(props);
+		return;
+	}
+
+	if (data.order === 'push' && typeof data.url === 'string' && data.url.length > 0) {
+		if (getRouteMatch().fullPath === data.url) {
+			window.scrollTo({ top: 0, behavior: 'smooth' });
+		} else {
+			navigateTo(data.url);
+		}
+	}
 }
 
 export async function resolveBootLoginIdIfPresent(): Promise<boolean> {

@@ -11,7 +11,7 @@ import '@/styles/pakki-theme.scss';
 import '@/styles/pakki-contrast.scss';
 import '@/styles/pakki-surfaces.scss';
 import { createRoot, type Root } from 'react-dom/client';
-import { resolveBootLoginIdIfPresent } from '@/core/account-ops.js';
+import { initSwOrderListener, resolveBootLoginIdIfPresent } from '@/core/account-ops.js';
 import { connectStreamChannel, disposeStream, ensureStreamConnected } from '@/core/api.js';
 import { initI18n, resolveActiveLang } from '@/core/i18n.js';
 import { bindReloadBroadcastChannel } from '@/core/idb.js';
@@ -48,14 +48,15 @@ function getOrCreateMountRoot(): HTMLElement {
 
 async function bootPakki(): Promise<void> {
 	if (restoreDesktopUiTempIfNeeded()) return;
+	bindReloadBroadcastChannel();
+	initLegacyDeviceLiveSync();
+	initSwOrderListener();
 	if (await resolveBootLoginIdIfPresent()) return;
 
 	const html = window.document.documentElement;
 	html.setAttribute('lang', resolveActiveLang());
 
 	await Promise.all([initI18n(), hydrateLegacyAccountDeviceStore()]);
-	bindReloadBroadcastChannel();
-	initLegacyDeviceLiveSync();
 
 	initRouter();
 	const getTimeline = () => isTimelineRouteMatch(getRouteMatch());

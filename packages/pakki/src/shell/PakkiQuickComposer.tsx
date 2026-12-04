@@ -178,6 +178,8 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 		poll,
 		submitting,
 		uploading: uploadingCount > 0,
+		cwOpen,
+		cw,
 	});
 
 	const submitNote = useCallback(async () => {

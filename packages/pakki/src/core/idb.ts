@@ -60,6 +60,15 @@ export function bindReloadBroadcastChannel(): void {
 	reloadListenerBound = true;
 	try {
 		ch.addEventListener('message', (ev: MessageEvent<unknown>) => {
+			let hasStoredAccount = false;
+			try {
+				hasStoredAccount = window.localStorage.getItem('account') !== null;
+			} catch {
+				hasStoredAccount = false;
+			}
+			if (!hasStoredAccount && (ev.data === '/' || window.location.pathname !== '/')) {
+				signingOutFlag = true;
+			}
 			if (ev.data !== null && typeof ev.data === 'string' && ev.data.length > 0) {
 				window.location.href = ev.data;
 			} else {
@@ -89,7 +98,12 @@ function writeFallbackJson(fallbackKey: string, value: unknown): void {
 	}
 }
 
-function openKeyvalStore(mode: IDBTransactionMode): Promise<IDBObjectStore | null> {
+type OpenedKeyval = {
+	store: IDBObjectStore;
+	tx: IDBTransaction;
+};
+
+function openKeyvalStore(mode: IDBTransactionMode): Promise<OpenedKeyval | null> {
 	if (typeof window === 'undefined' || !window.indexedDB || typeof window.indexedDB.open !== 'function') {
 		return Promise.resolve(null);
 	}
@@ -110,16 +124,15 @@ function openKeyvalStore(mode: IDBTransactionMode): Promise<IDBObjectStore | nul
 						return;
 					}
 					const tx = db.transaction(IDB_STORE, mode);
-					tx.oncomplete = () => {
+					const closeDb = () => {
 						try { db.close(); } catch {}
 					};
-					tx.onabort = () => {
-						try { db.close(); } catch {}
-					};
-					tx.onerror = () => {
-						try { db.close(); } catch {}
-					};
-					resolve(tx.objectStore(IDB_STORE));
+					if (typeof tx.addEventListener === 'function') {
+						tx.addEventListener('complete', closeDb, { once: true });
+						tx.addEventListener('abort', closeDb, { once: true });
+						tx.addEventListener('error', closeDb, { once: true });
+					}
+					resolve({ store: tx.objectStore(IDB_STORE), tx });
 				} catch {
 					resolve(null);
 				}
@@ -141,11 +154,11 @@ export async function idbGet(key: IDBValidKey): Promise<any> {
 		} catch {
 		}
 	}
-	const store = await openKeyvalStore('readonly');
-	if (!store) return readFallbackJson(fallbackKey);
+	const opened = await openKeyvalStore('readonly');
+	if (!opened) return readFallbackJson(fallbackKey);
 	return new Promise((resolve) => {
 		try {
-			const req = store.get(key);
+			const req = opened.store.get(key);
 			req.onsuccess = () => resolve(req.result);
 			req.onerror = () => resolve(readFallbackJson(fallbackKey));
 		} catch {
@@ -157,30 +170,45 @@ export async function idbGet(key: IDBValidKey): Promise<any> {
 export async function idbSet(key: IDBValidKey, value: unknown): Promise<void> {
 	if (signingOutFlag) return;
 	const fallbackKey = `${FALLBACK_PREFIX}${String(key)}`;
-	const store = await openKeyvalStore('readwrite');
-	if (!store) {
+	const opened = await openKeyvalStore('readwrite');
+	if (!opened) {
 		writeFallbackJson(fallbackKey, value);
 		return;
 	}
+	const { store, tx } = opened;
+	const hasTxEvents = typeof tx.addEventListener === 'function';
 	return new Promise((resolve) => {
+		let settled = false;
+		const finishSuccess = () => {
+			if (settled) return;
+			settled = true;
+			if (!signingOutFlag && typeof window !== 'undefined') {
+				try {
+					window.localStorage.removeItem(fallbackKey);
+				} catch {
+				}
+			}
+			resolve();
+		};
+		const finishFallback = () => {
+			if (settled) return;
+			settled = true;
+			writeFallbackJson(fallbackKey, value);
+			resolve();
+		};
+		if (hasTxEvents) {
+			tx.addEventListener('complete', finishSuccess, { once: true });
+			tx.addEventListener('abort', finishFallback, { once: true });
+			tx.addEventListener('error', finishFallback, { once: true });
+		}
 		try {
 			const req = store.put(value, key);
 			req.onsuccess = () => {
-				if (typeof window !== 'undefined') {
-					try {
-						window.localStorage.removeItem(fallbackKey);
-					} catch {
-					}
-				}
-				resolve();
+				if (!hasTxEvents) finishSuccess();
 			};
-			req.onerror = () => {
-				writeFallbackJson(fallbackKey, value);
-				resolve();
-			};
+			req.onerror = finishFallback;
 		} catch {
-			writeFallbackJson(fallbackKey, value);
-			resolve();
+			finishFallback();
 		}
 	});
 }
@@ -197,15 +225,30 @@ export async function idbClearKeyval(): Promise<void> {
 		} catch {
 		}
 	}
-	const store = await openKeyvalStore('readwrite');
-	if (!store) return;
+	const opened = await openKeyvalStore('readwrite');
+	if (!opened) return;
+	const { store, tx } = opened;
+	const hasTxEvents = typeof tx.addEventListener === 'function';
 	return new Promise((resolve) => {
+		let settled = false;
+		const finish = () => {
+			if (settled) return;
+			settled = true;
+			resolve();
+		};
+		if (hasTxEvents) {
+			tx.addEventListener('complete', finish, { once: true });
+			tx.addEventListener('abort', finish, { once: true });
+			tx.addEventListener('error', finish, { once: true });
+		}
 		try {
 			const req = store.clear();
-			req.onsuccess = () => resolve();
-			req.onerror = () => resolve();
+			req.onsuccess = () => {
+				if (!hasTxEvents) finish();
+			};
+			req.onerror = finish;
 		} catch {
-			resolve();
+			finish();
 		}
 	});
 }

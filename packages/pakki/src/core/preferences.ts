@@ -146,8 +146,10 @@ function readDeviceStoreInitial(): PakkiDeviceStoreState {
 let deviceStore: PakkiDeviceStoreState = readDeviceStoreInitial();
 const storeListeners = new Map<keyof PakkiDeviceStoreState, Set<() => void>>();
 const anyStoreListeners = new Set<() => void>();
+const remoteSyncedDeviceFields = new Set<string>();
 
 export function reloadPreferencesFromStorage(): void {
+	remoteSyncedDeviceFields.clear();
 	cachedProfile = readProfile();
 	deviceStore = readDeviceStoreInitial();
 	for (const fn of anyPrefListeners) fn();
@@ -314,6 +316,7 @@ export function useStoreVal<K extends keyof PakkiDeviceStoreState>(key: K): Pakk
 function applyRemoteDeviceAccountField(key: 'visibility' | 'localOnly', value: unknown): void {
 	if (isSigningOut()) return;
 	const accountId = getCurrentAccountId();
+	if (accountId) remoteSyncedDeviceFields.add(`${accountId}:${key}`);
 	if (key === 'visibility' && isValidVisibility(value)) {
 		if (accountId) pakkiStorage.setItem(visibilityStorageKey(accountId), value);
 		if (deviceStore.visibility === value) return;
@@ -347,14 +350,14 @@ export async function hydrateLegacyAccountDeviceStore(accountIdOverride?: string
 	const locKey = localOnlyStorageKey(accountId);
 	let changed = false;
 	const patch: Partial<PakkiDeviceStoreState> = {};
-	if (isValidVisibility(raw.visibility)) {
+	if (!remoteSyncedDeviceFields.has(`${accountId}:visibility`) && isValidVisibility(raw.visibility)) {
 		pakkiStorage.setItem(visKey, raw.visibility);
 		if (deviceStore.visibility !== raw.visibility) {
 			patch.visibility = raw.visibility;
 			changed = true;
 		}
 	}
-	if (typeof raw.localOnly === 'boolean') {
+	if (!remoteSyncedDeviceFields.has(`${accountId}:localOnly`) && typeof raw.localOnly === 'boolean') {
 		pakkiStorage.setItem(locKey, String(raw.localOnly));
 		if (deviceStore.localOnly !== raw.localOnly) {
 			patch.localOnly = raw.localOnly;
