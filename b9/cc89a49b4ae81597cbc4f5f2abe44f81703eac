@@ -1,0 +1,64 @@
+packages/pakki/src/modals/MediaLightbox.tsx
+  5e714eaa42205c91 272
+packages/pakki/src/views/admin/AdminSystemTabs.tsx
+  5e714eaa42205c91 204-206
+packages/pakki/src/core/i18n.ts
+  5e714eaa42205c91 14-26
+packages/pakki/src/motion/gestures.tsx
+  5e714eaa42205c91 237
+packages/pakki/vite.config.ts
+  5e714eaa42205c91 174-191,212
+packages/pakki/src/views/tools/DevToolsViews.tsx
+  5e714eaa42205c91 278-282,298-303
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "b9cc89a49b4ae81597cbc4f5f2abe44f81703eac",
+  "prompts": {
+    "5e714eaa42205c91": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2406f-ddd1-7631-896b-b6b41bb206ad",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 48,
+      "total_deletions": 11,
+      "accepted_lines": 48,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/src/core/i18n.ts": {
+          "additions": 13,
+          "deletions": 1,
+          "accepted_lines": 13
+        },
+        "packages/pakki/src/views/tools/DevToolsViews.tsx": {
+          "additions": 11,
+          "deletions": 5,
+          "accepted_lines": 11
+        },
+        "packages/pakki/vite.config.ts": {
+          "additions": 19,
+          "deletions": 1,
+          "accepted_lines": 19
+        },
+        "packages/pakki/src/motion/gestures.tsx": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/views/admin/AdminSystemTabs.tsx": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/modals/MediaLightbox.tsx": {
+          "additions": 1,
+          "accepted_lines": 1
+        }
+      }
+    }
+  }
+}
