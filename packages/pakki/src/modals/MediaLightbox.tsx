@@ -269,6 +269,7 @@ const LightboxLayer = memo(({
 			<div
 				ref={stageRef}
 				className={styles.lightboxStage}
+				data-pakki-lightbox-stage="true"
 				onClick={(ev) => ev.stopPropagation()}
 				onWheel={(ev) => {
 					if (isVideo || isAudio) return;

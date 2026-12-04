@@ -4,10 +4,12 @@
  */
 
 import { useEffect, useState, type ReactElement } from 'react';
+import { buildRoleCreatePayload, buildRoleUpdatePayload, type RoleEntity } from './admin-role-helpers.js';
 import s from './admin.module.scss';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
 import { confirmDialog, showToast } from '@/core/overlay.js';
+import { useSession } from '@/core/session.js';
 import { Avatar } from '@/note/Primitives.js';
 import { Button, Input, Modal, SectionCard, Select, Spinner, Switch, Textarea } from '@/ui/index.js';
 
@@ -17,22 +19,6 @@ type AdminUserSummary = Misskey.entities.UserDetailed & {
 	isAdmin?: boolean;
 	isModerator?: boolean;
 	approved?: boolean;
-};
-
-type RoleEntity = {
-	id: string;
-	name: string;
-	description: string;
-	color: string | null;
-	target: 'manual' | 'conditional';
-	isPublic: boolean;
-	isModerator: boolean;
-	isAdministrator: boolean;
-	isExplorable: boolean;
-	asBadge: boolean;
-	canEditMembersByModerator: boolean;
-	usersCount: number;
-	policies: Record<string, { value: unknown; priority?: number; useDefault?: boolean }>;
 };
 
 export function UsersTab(): ReactElement {
@@ -79,10 +65,21 @@ export function UsersTab(): ReactElement {
 		void loadUsers();
 	}, [stateFilter, originFilter]);
 
-	async function inspectUser(userId: string): Promise<void> {
+	async function inspectUser(userId: string, baseUser?: AdminUserSummary): Promise<void> {
 		try {
-			const detail = await pakkiApi<AdminUserSummary & { moderationNote?: string }>('admin/show-user', { userId });
-			setSelectedUser(detail);
+			const detail = await pakkiApi<Partial<AdminUserSummary> & { moderationNote?: string }>('admin/show-user', { userId });
+			setSelectedUser((prev) => {
+				const fallback = baseUser ?? prev ?? ({ id: userId } as AdminUserSummary);
+				return {
+					...fallback,
+					...detail,
+					id: userId,
+					username: detail.username ?? fallback.username,
+					host: detail.host !== undefined ? detail.host : fallback.host,
+					name: detail.name !== undefined ? detail.name : fallback.name,
+					avatarUrl: detail.avatarUrl ?? fallback.avatarUrl,
+				};
+			});
 			setUserModNote(detail.moderationNote ?? '');
 		} catch (err) {
 			showToast(err instanceof Error ? err.message : 'Failed to load user.', 'error');
@@ -90,44 +87,67 @@ export function UsersTab(): ReactElement {
 	}
 
 	async function toggleSuspend(u: AdminUserSummary): Promise<void> {
+		const userId = u.id;
 		const ep = u.isSuspended ? 'admin/unsuspend-user' : 'admin/suspend-user';
 		const ok = await confirmDialog(`${u.isSuspended ? 'Unsuspend' : 'Suspend'} @${u.username}?`);
 		if (!ok) return;
-		await pakkiApi(ep, { userId: u.id });
+		await pakkiApi(ep, { userId });
 		showToast(u.isSuspended ? 'User unsuspended.' : 'User suspended.', 'success');
-		await inspectUser(u.id);
+		await inspectUser(userId, u);
 		await loadUsers();
 	}
 
 	async function toggleSilenceRole(u: AdminUserSummary): Promise<void> {
+		const userId = u.id;
 		const silenceRole = roles.find((r) => r.policies?.canPublicNote?.value === false && !r.policies?.canPublicNote?.useDefault);
 		if (!silenceRole) {
 			showToast('No role with "canPublicNote: false" policy found. Create one in Roles tab first.', 'info');
 			return;
 		}
 		if (u.isSilenced) {
-			await pakkiApi('admin/roles/unassign', { roleId: silenceRole.id, userId: u.id });
+			await pakkiApi('admin/roles/unassign', { roleId: silenceRole.id, userId });
 			showToast('Unsilenced user.', 'success');
 		} else {
-			await pakkiApi('admin/roles/assign', { roleId: silenceRole.id, userId: u.id, expiresAt: null });
+			await pakkiApi('admin/roles/assign', { roleId: silenceRole.id, userId, expiresAt: null });
 			showToast(`Assigned silence role "${silenceRole.name}".`, 'success');
 		}
-		await inspectUser(u.id);
+		await inspectUser(userId, u);
 		await loadUsers();
 	}
 
 	async function resetPassword(u: AdminUserSummary): Promise<void> {
+		const userId = u.id;
 		const ok = await confirmDialog(`Generate a temporary password reset for @${u.username}?`);
 		if (!ok) return;
-		const res = await pakkiApi<{ password?: string }>('admin/reset-password', { userId: u.id });
+		const res = await pakkiApi<{ password?: string }>('admin/reset-password', { userId });
 		showToast(res.password ? `Temporary password: ${res.password}` : 'Password reset complete.', 'info');
 	}
 
 	async function deleteAllFiles(u: AdminUserSummary): Promise<void> {
+		const userId = u.id;
 		const ok = await confirmDialog(`Permanently delete ALL Drive files of @${u.username}?`);
 		if (!ok) return;
-		await pakkiApi('admin/delete-all-files-of-a-user', { userId: u.id });
+		await pakkiApi('admin/delete-all-files-of-a-user', { userId });
 		showToast('User files scheduled for deletion.', 'success');
+	}
+
+	async function assignRoleToUser(u: AdminUserSummary): Promise<void> {
+		const userId = u.id;
+		await pakkiApi('admin/roles/assign', {
+			roleId: assignRoleId,
+			userId,
+			expiresAt: null,
+		});
+		showToast('Role assigned.', 'success');
+		await inspectUser(userId, u);
+	}
+
+	async function saveModNote(userId: string): Promise<void> {
+		await pakkiApi('admin/update-user-note', {
+			userId,
+			text: userModNote,
+		});
+		showToast('Note saved.', 'success');
 	}
 
 	async function createLocalAccount(): Promise<void> {
@@ -231,7 +251,7 @@ export function UsersTab(): ReactElement {
 									<td>{u.notesCount}</td>
 									<td>{new Date(u.createdAt).toLocaleDateString()}</td>
 									<td>
-										<Button size="sm" variant="tonal" pill onClick={() => { void inspectUser(u.id); }}>
+										<Button size="sm" variant="tonal" pill onClick={() => { void inspectUser(u.id, u); }}>
 											Inspect
 										</Button>
 									</td>
@@ -284,16 +304,7 @@ export function UsersTab(): ReactElement {
 									size="sm"
 									variant="primary"
 									pill
-									onClick={() => {
-										void pakkiApi('admin/roles/assign', {
-											roleId: assignRoleId,
-											userId: selectedUser.id,
-											expiresAt: null,
-										}).then(() => {
-											showToast('Role assigned.', 'success');
-											return inspectUser(selectedUser.id);
-										});
-									}}
+									onClick={() => { void assignRoleToUser(selectedUser); }}
 								>
 									Assign
 								</Button>
@@ -305,12 +316,7 @@ export function UsersTab(): ReactElement {
 							value={userModNote}
 							onChange={setUserModNote}
 							manualSave
-							onSave={() => {
-								void pakkiApi('admin/update-user-note', {
-									userId: selectedUser.id,
-									text: userModNote,
-								}).then(() => showToast('Note saved.', 'success'));
-							}}
+							onSave={() => { void saveModNote(selectedUser.id); }}
 						/>
 					</div>
 				) : null}
@@ -330,6 +336,8 @@ export function UsersTab(): ReactElement {
 }
 
 export function RolesTab(): ReactElement {
+	const { account } = useSession();
+	const canManageRoles = Boolean(account?.isAdmin);
 	const [roles, setRoles] = useState<RoleEntity[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [modalOpen, setModalOpen] = useState(false);
@@ -357,6 +365,7 @@ export function RolesTab(): ReactElement {
 	}, []);
 
 	function openForm(role?: RoleEntity): void {
+		if (!canManageRoles) return;
 		setEditing(role ?? null);
 		setName(role?.name ?? '');
 		setDescription(role?.description ?? '');
@@ -369,26 +378,21 @@ export function RolesTab(): ReactElement {
 	}
 
 	async function saveRole(): Promise<void> {
-		if (!name.trim()) return;
-		const payload = {
-			name: name.trim(),
+		if (!canManageRoles || !name.trim()) return;
+		const form = {
+			name,
 			description,
-			target: 'manual',
-			condFormula: {},
 			isPublic,
 			isModerator,
 			isAdministrator: isAdmin,
 			isExplorable,
 			asBadge,
-			canEditMembersByModerator: true,
-			displayOrder: editing ? undefined : 0,
-			policies: editing?.policies ?? {},
 		};
 		if (editing) {
-			await pakkiApi('admin/roles/update', { roleId: editing.id, ...payload });
+			await pakkiApi('admin/roles/update', buildRoleUpdatePayload(editing, form));
 			showToast('Role updated.', 'success');
 		} else {
-			await pakkiApi('admin/roles/create', payload);
+			await pakkiApi('admin/roles/create', buildRoleCreatePayload(form));
 			showToast('Role created.', 'success');
 		}
 		setModalOpen(false);
@@ -396,6 +400,7 @@ export function RolesTab(): ReactElement {
 	}
 
 	async function deleteRole(role: RoleEntity): Promise<void> {
+		if (!canManageRoles) return;
 		const ok = await confirmDialog(`Delete role "${role.name}"?`);
 		if (!ok) return;
 		await pakkiApi('admin/roles/delete', { roleId: role.id });
@@ -405,11 +410,13 @@ export function RolesTab(): ReactElement {
 
 	return (
 		<div className={s.stack}>
-			<div className={s.row}>
-				<Button variant="primary" pill icon="plus" onClick={() => openForm()}>
-					Create Role
-				</Button>
-			</div>
+			{canManageRoles ? (
+				<div className={s.row}>
+					<Button variant="primary" pill icon="plus" onClick={() => openForm()}>
+						Create Role
+					</Button>
+				</div>
+			) : null}
 
 			{loading ? (
 				<Spinner />
@@ -425,14 +432,16 @@ export function RolesTab(): ReactElement {
 									{r.isModerator ? <span className={s.badge}>Mod</span> : null}
 									{r.asBadge ? <span className={s.badge}>Badge</span> : null}
 								</div>
-								<div className={s.row}>
-									<Button size="sm" variant="tonal" pill icon="edit" onClick={() => openForm(r)}>
-										Edit
-									</Button>
-									<Button size="sm" variant="danger" pill icon="trash" onClick={() => { void deleteRole(r); }}>
-										Delete
-									</Button>
-								</div>
+								{canManageRoles ? (
+									<div className={s.row}>
+										<Button size="sm" variant="tonal" pill icon="edit" onClick={() => openForm(r)}>
+											Edit
+										</Button>
+										<Button size="sm" variant="danger" pill icon="trash" onClick={() => { void deleteRole(r); }}>
+											Delete
+										</Button>
+									</div>
+								) : null}
 							</div>
 						</SectionCard>
 					))}

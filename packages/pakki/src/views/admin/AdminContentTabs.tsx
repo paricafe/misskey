@@ -77,11 +77,13 @@ export function AnnouncementsAdsTab(): ReactElement {
 	}, []);
 
 	async function saveAnnouncement(): Promise<void> {
+		const imageUrl = editAnn ? (editAnn.imageUrl ?? null) : null;
 		if (editAnn) {
 			await pakkiApi('admin/announcements/update', {
 				id: editAnn.id,
 				title: annTitle,
 				text: annText,
+				imageUrl,
 				icon: annIcon,
 				display: annDisplay,
 				isActive: annActive,
@@ -90,6 +92,7 @@ export function AnnouncementsAdsTab(): ReactElement {
 			await pakkiApi('admin/announcements/create', {
 				title: annTitle,
 				text: annText,
+				imageUrl,
 				icon: annIcon,
 				display: annDisplay,
 			});

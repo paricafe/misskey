@@ -20,22 +20,30 @@ function readMetaContent(name: string): string | null {
 	return el?.getAttribute('content') ?? null;
 }
 
+function consumeOAuthMeta(): {
+	transactionId: string;
+	appName: string;
+	appLogo: string | null;
+	scopes: string[];
+} {
+	const txEl = window.document.querySelector('meta[name="misskey:oauth:transaction-id"]');
+	const transactionId = txEl?.getAttribute('content')?.trim() ?? '';
+	txEl?.remove();
+	const appName = readMetaContent('misskey:oauth:client-name')?.trim() || 'External Application';
+	const appLogo = readMetaContent('misskey:oauth:client-logo')?.trim() ?? null;
+	const scopeStr = readMetaContent('misskey:oauth:scope') ?? '';
+	return {
+		transactionId,
+		appName,
+		appLogo,
+		scopes: scopeStr.split(/[\s,]+/).filter(Boolean),
+	};
+}
+
 export function OAuthAuthorizeView(): ReactElement {
 	const { account } = useSession();
-	const params = getSearchParams();
-	const transactionId = readMetaContent('misskey:oauth:transaction-id') ?? params.get('transaction_id') ?? '';
-	const clientId = params.get('client_id') ?? '';
-	const redirectUri = params.get('redirect_uri') ?? '';
-	const stateParam = params.get('state') ?? '';
-	const codeChallenge = params.get('code_challenge') ?? '';
-	const responseType = params.get('response_type') ?? 'code';
-	const appName = readMetaContent('misskey:oauth:client-name') ?? params.get('client_name') ?? (clientId || 'External Application');
-	const appLogo = readMetaContent('misskey:oauth:client-logo');
-	const scopeStr = readMetaContent('misskey:oauth:scope') ?? params.get('scope') ?? '';
-	const scopes = scopeStr.split(/[\s,]+/).filter(Boolean);
-
+	const [{ transactionId, appName, appLogo, scopes }] = useState(() => consumeOAuthMeta());
 	const [busy, setBusy] = useState(false);
-	const [resultCode, setResultCode] = useState<string | null>(null);
 	const [denied, setDenied] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
@@ -48,6 +56,7 @@ export function OAuthAuthorizeView(): ReactElement {
 		const form = window.document.createElement('form');
 		form.method = 'POST';
 		form.action = '/oauth/decision';
+		form.acceptCharset = 'utf-8';
 		const fields: Record<string, string> = {
 			login_token: account.token,
 			transaction_id: transactionId,
@@ -64,79 +73,40 @@ export function OAuthAuthorizeView(): ReactElement {
 		form.submit();
 	}
 
-	async function handleAccept(): Promise<void> {
+	function handleAccept(): void {
 		if (!account) {
 			navigateTo('/signin');
 			return;
 		}
-		if (transactionId) {
-			setBusy(true);
-			submitOAuthForm(false);
+		if (!transactionId) {
+			setError('Server OAuth authorization metadata is missing.');
 			return;
 		}
 		setBusy(true);
-		setError(null);
-		try {
-			const res = await pakkiApi<{ redirectTo?: string; code?: string }>('oauth-authorize', {
-				clientId,
-				redirectUri,
-				scope: scopeStr,
-				state: stateParam,
-				codeChallenge,
-				responseType,
-				decision: 'allow',
-			});
-			if (res.redirectTo && isSafeExternalUrl(res.redirectTo)) {
-				window.location.assign(res.redirectTo);
-				return;
-			}
-			if (redirectUri && isSafeExternalUrl(redirectUri) && res.code) {
-				const cb = new URL(redirectUri);
-				cb.searchParams.set('code', res.code);
-				if (stateParam) cb.searchParams.set('state', stateParam);
-				window.location.assign(cb.toString());
-				return;
-			}
-			if (res.code) {
-				setResultCode(res.code);
-				return;
-			}
-			showToast('Authorization granted.', 'success');
-		} catch (err) {
-			setError(err instanceof Error ? err.message : 'Authorization failed.');
-		} finally {
-			setBusy(false);
-		}
+		submitOAuthForm(false);
 	}
 
-	async function handleDeny(): Promise<void> {
+	function handleDeny(): void {
 		if (transactionId && account?.token) {
+			setBusy(true);
 			submitOAuthForm(true);
 			return;
 		}
 		setDenied(true);
-		if (redirectUri && isSafeExternalUrl(redirectUri)) {
-			const cb = new URL(redirectUri);
-			cb.searchParams.set('error', 'access_denied');
-			if (stateParam) cb.searchParams.set('state', stateParam);
-			window.location.assign(cb.toString());
-		}
 	}
 
 	return (
 		<div className={s.narrowPage}>
 			<div className={s.card}>
 				<div className={s.appHeader}>
-					{appLogo ? (
+					{appLogo && isSafeExternalUrl(appLogo) ? (
 						<img className={s.appIcon} src={appLogo} alt={appName} />
 					) : (
 						<div className={s.appIcon} />
 					)}
 					<div>
 						<h1 className={s.cardTitle}>{appName}</h1>
-						<p className={s.cardSubtitle}>
-							{redirectUri ? `Redirect: ${redirectUri}` : 'OAuth 2.0 Authorization Request'}
-						</p>
+						<p className={s.cardSubtitle}>OAuth 2.0 Authorization Request</p>
 					</div>
 				</div>
 
@@ -160,22 +130,18 @@ export function OAuthAuthorizeView(): ReactElement {
 						<p className={s.cardSubtitle}>Authorization was cancelled.</p>
 						<Button variant="primary" pill onClick={() => navigateTo('/')}>{tKey('home', 'Home')}</Button>
 					</div>
-				) : resultCode ? (
+				) : !transactionId ? (
 					<div className={s.statusCenter}>
-						<SystemIcon kind="success" size={44} />
-						<p className={s.cardSubtitle}>Authorization code generated:</p>
-						<code>{resultCode}</code>
-						<Button
-							variant="tonal"
-							pill
-							icon="copy"
-							onClick={() => {
-								void window.navigator.clipboard?.writeText(resultCode);
-								showToast('Copied!', 'success');
-							}}
-						>
-							{tKey('copy', 'Copy Code')}
-						</Button>
+						<SystemIcon kind="error" size={44} />
+						<p className={s.cardSubtitle}>
+							Server OAuth authorization metadata is missing. Reload the authorization page to continue.
+						</p>
+						<div className={s.ctaRow}>
+							<Button variant="primary" pill icon="refresh" onClick={() => window.location.reload()}>
+								Reload Authorization Page
+							</Button>
+							<Button variant="default" pill onClick={() => navigateTo('/')}>{tKey('home', 'Home')}</Button>
+						</div>
 					</div>
 				) : (
 					<>
@@ -199,11 +165,11 @@ export function OAuthAuthorizeView(): ReactElement {
 									{tKey('login', 'Sign in to Authorize')}
 								</Button>
 							) : (
-								<Button variant="primary" pill loading={busy} icon="check" onClick={() => { void handleAccept(); }}>
+								<Button variant="primary" pill loading={busy} icon="check" onClick={handleAccept}>
 									{tKey('accept', 'Authorize')}
 								</Button>
 							)}
-							<Button variant="default" pill disabled={busy} icon="x" onClick={() => { void handleDeny(); }}>
+							<Button variant="default" pill disabled={busy} icon="x" onClick={handleDeny}>
 								{tKey('deny', 'Deny')}
 							</Button>
 						</div>
@@ -434,7 +400,7 @@ export function LegacyAuthView({ token: propToken }: { token?: string }): ReactE
 				) : sessionInfo ? (
 					<>
 						<div className={s.appHeader}>
-							{sessionInfo.app.iconUrl ? (
+							{sessionInfo.app.iconUrl && isSafeExternalUrl(sessionInfo.app.iconUrl) ? (
 								<img className={s.appIcon} src={sessionInfo.app.iconUrl} alt={sessionInfo.app.name} />
 							) : (
 								<div className={s.appIcon} />

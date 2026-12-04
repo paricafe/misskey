@@ -275,10 +275,11 @@ export function RegistryView(): ReactElement {
 		setLoading(true);
 		try {
 			const res = await pakkiApi<DomainScopes[]>('i/registry/scopes-with-domain', {});
-			setScopesList(res);
-			if (res[0]?.scopes[0]) {
-				setSelectedDomain(res[0].domain);
-				setSelectedScope(res[0].scopes[0]);
+			const normalized = Array.isArray(res) ? res : [];
+			setScopesList(normalized);
+			if (normalized[0]?.scopes[0]) {
+				setSelectedDomain(normalized[0].domain ?? null);
+				setSelectedScope(normalized[0].scopes[0]);
 			}
 		} catch (err) {
 			showToast(err instanceof Error ? err.message : 'Failed to load registry.', 'error');
@@ -294,7 +295,12 @@ export function RegistryView(): ReactElement {
 
 	async function loadKeys(scope: string[], domain: string | null): Promise<void> {
 		if (scope.length === 0) return;
-		const rows = await pakkiApi<KeyTypeEntry[]>('i/registry/keys-with-type', { scope, domain }).catch(() => []);
+		const raw = await pakkiApi<Record<string, string> | KeyTypeEntry[]>('i/registry/keys-with-type', { scope, domain }).catch(() => ({}));
+		const rows: KeyTypeEntry[] = Array.isArray(raw)
+			? raw
+			: raw && typeof raw === 'object'
+				? Object.entries(raw).map(([key, type]) => ({ key, type: String(type) }))
+				: [];
 		setKeys(rows);
 		setSelectedKey(null);
 		setValueJson('');

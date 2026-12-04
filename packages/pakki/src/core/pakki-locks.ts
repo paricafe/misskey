@@ -119,6 +119,10 @@ export function applyPakkiLocksToProfile<T extends PakkiPreferencesProfile>(
 	profile: T,
 	policy: PakkiLockPolicy = createPakkiLockPolicy(),
 ): T {
+	delete (profile as unknown as Record<string, unknown>).accounts;
+	if (!profile.preferences || typeof profile.preferences !== 'object' || Array.isArray(profile.preferences)) {
+		profile.preferences = {};
+	}
 	for (const key of Object.keys(policy)) {
 		const getter = policy[key];
 		if (typeof getter !== 'function') continue;
@@ -157,6 +161,10 @@ export function createPakkiProfileFromExisting(
 			name: '',
 			preferences: {},
 		};
+	delete (cloned as unknown as Record<string, unknown>).accounts;
+	if (!cloned.preferences || typeof cloned.preferences !== 'object' || Array.isArray(cloned.preferences)) {
+		cloned.preferences = {};
+	}
 	cloned.id = createPrefId();
 	cloned.version = version;
 	cloned.type = 'main';

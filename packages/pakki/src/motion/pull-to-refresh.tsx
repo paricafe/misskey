@@ -47,6 +47,7 @@ export const PullToRefresh = memo(({
 		if (!active || !root) return;
 
 		const spring = new Spring1D(0);
+		let disposed = false;
 		let tracking = false;
 		let activeTouchId: number | null = null;
 		let startY = 0;
@@ -85,11 +86,13 @@ export const PullToRefresh = memo(({
 			} finally {
 				refreshing = false;
 				crossedThreshold = false;
-				spring.animateTo({
-					to: 0,
-					config: SPRING_PRESETS.rebound,
-					onWrite: (v) => writePullFrame(v, false),
-				});
+				if (!disposed) {
+					spring.animateTo({
+						to: 0,
+						config: SPRING_PRESETS.rebound,
+						onWrite: (v) => writePullFrame(v, false),
+					});
+				}
 			}
 		};
 
@@ -156,16 +159,29 @@ export const PullToRefresh = memo(({
 			}
 		};
 
+		const onTouchCancel = () => {
+			if (!tracking) return;
+			tracking = false;
+			activeTouchId = null;
+			crossedThreshold = false;
+			spring.animateTo({
+				to: 0,
+				config: SPRING_PRESETS.rebound,
+				onWrite: (v) => writePullFrame(v, false),
+			});
+		};
+
 		root.addEventListener('touchstart', onTouchStart, { passive: true });
 		root.addEventListener('touchmove', onTouchMove, { passive: true });
 		root.addEventListener('touchend', onTouchEnd, { passive: true });
-		root.addEventListener('touchcancel', onTouchEnd, { passive: true });
+		root.addEventListener('touchcancel', onTouchCancel, { passive: true });
 		return () => {
+			disposed = true;
 			spring.stop();
 			root.removeEventListener('touchstart', onTouchStart);
 			root.removeEventListener('touchmove', onTouchMove);
 			root.removeEventListener('touchend', onTouchEnd);
-			root.removeEventListener('touchcancel', onTouchEnd);
+			root.removeEventListener('touchcancel', onTouchCancel);
 		};
 	}, [active]);
 

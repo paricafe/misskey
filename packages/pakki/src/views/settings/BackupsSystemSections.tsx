@@ -33,6 +33,11 @@ type CloudBackupDetail = {
 	value: PakkiPreferencesProfile;
 };
 
+function sanitizePreferencesProfile(profile: PakkiPreferencesProfile): PakkiPreferencesProfile {
+	const { accounts: _omit, ...cleanProfile } = profile as PakkiPreferencesProfile & { accounts?: unknown };
+	return cleanProfile;
+}
+
 export const PreferencesBackupsSection = memo(() => {
 	const { account: me } = useSession();
 	const autoBackup = useStoreVal('enablePreferencesAutoCloudBackup');
@@ -76,7 +81,7 @@ export const PreferencesBackupsSection = memo(() => {
 		renamePakkiPreferencesProfile(name);
 		setBusy(true);
 		try {
-			const snapshot = getPakkiPreferencesProfile();
+			const snapshot = sanitizePreferencesProfile(getPakkiPreferencesProfile());
 			await pakkiApi('i/registry/set', {
 				scope: [...BACKUP_SCOPE],
 				key: name,
@@ -98,12 +103,13 @@ export const PreferencesBackupsSection = memo(() => {
 				scope: [...BACKUP_SCOPE],
 				key,
 			});
+			const cleanValue = sanitizePreferencesProfile(detail.value);
 			if (applyImmediately) {
-				const applied = importPakkiPreferencesProfile(detail.value);
+				const applied = importPakkiPreferencesProfile(cleanValue);
 				setProfileName(applied.name || key);
 				showToast(`Restored profile "${key}"`, 'success');
 			} else {
-				setSelectedDetail({ key, updatedAt: detail.updatedAt, value: detail.value });
+				setSelectedDetail({ key, updatedAt: detail.updatedAt, value: cleanValue });
 			}
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
@@ -129,7 +135,7 @@ export const PreferencesBackupsSection = memo(() => {
 	};
 
 	const exportLocal = () => {
-		const current = getPakkiPreferencesProfile();
+		const current = sanitizePreferencesProfile(getPakkiPreferencesProfile());
 		const slug = (current.name || 'pakki-preferences').replace(/[^a-zA-Z0-9_-]+/g, '-');
 		downloadTextFile(`${slug}.misskeypreferences`, JSON.stringify(current, null, 2));
 		showToast('Exported preferences JSON', 'success');
@@ -141,7 +147,7 @@ export const PreferencesBackupsSection = memo(() => {
 		if (!file) return;
 		try {
 			const parsed = JSON.parse(await file.text()) as PakkiPreferencesProfile;
-			const applied = importPakkiPreferencesProfile(parsed);
+			const applied = importPakkiPreferencesProfile(sanitizePreferencesProfile(parsed));
 			setProfileName(applied.name || 'Imported');
 			showToast('Imported local preferences profile', 'success');
 		} catch (err) {

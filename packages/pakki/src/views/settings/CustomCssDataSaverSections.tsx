@@ -12,8 +12,17 @@ import { Button, CodeEditor, SectionCard, Switch } from '@/ui/index.js';
 import { InfoBanner, downloadTextFile, prefLockCaption } from '@/views/settings/helpers.js';
 import styles from '@/views/settings/settings.module.scss';
 
-const CUSTOM_CSS_KEY = 'customCss';
+const CUSTOM_CSS_KEY = 'pakkiCustomCss';
 const CUSTOM_CSS_STYLE_ID = 'pakki-custom-css';
+
+function readSavedCustomCss(): string {
+	if (typeof window === 'undefined') return '';
+	try {
+		return window.localStorage.getItem(CUSTOM_CSS_KEY) ?? '';
+	} catch {
+		return '';
+	}
+}
 
 function syncCustomCssElement(css: string): void {
 	if (typeof window === 'undefined') return;
@@ -32,15 +41,12 @@ function syncCustomCssElement(css: string): void {
 	window.document.head.appendChild(styleEl);
 }
 
+export function initPakkiCustomCss(): void {
+	syncCustomCssElement(readSavedCustomCss());
+}
+
 export const CustomCssSection = memo(() => {
-	const [css, setCss] = useState(() => {
-		if (typeof window === 'undefined') return '';
-		try {
-			return window.localStorage.getItem(CUSTOM_CSS_KEY) ?? '';
-		} catch {
-			return '';
-		}
-	});
+	const [css, setCss] = useState(readSavedCustomCss);
 
 	const applyCustomCss = () => {
 		try {

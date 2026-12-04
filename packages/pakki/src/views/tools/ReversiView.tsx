@@ -8,13 +8,15 @@ import * as Reversi from 'misskey-reversi';
 import { chooseBotMove, getMapPresets } from './reversi-helpers.js';
 import s from './tools.module.scss';
 import type * as Misskey from 'misskey-js';
-import { connectStreamChannel, pakkiApi } from '@/core/api.js';
+import { connectStreamChannel, pakkiApi, sendStreamChannelMessage } from '@/core/api.js';
 import { confirmDialog, showToast } from '@/core/overlay.js';
 import { navigateTo, updateDocumentTitle } from '@/core/router.js';
 import { useSession } from '@/core/session.js';
 import { Avatar } from '@/note/Primitives.js';
 import { Button, SectionCard, Select, Spinner, Switch } from '@/ui/index.js';
 import { PageWithHeader } from '@/views/PageWithHeader.js';
+
+type ReversiLogItem = Reversi.Serializer.SerializedLog | { color?: boolean; player?: boolean; pos: number };
 
 type ReversiGameRecord = {
 	id: string;
@@ -34,15 +36,33 @@ type ReversiGameRecord = {
 	canPutEverywhere: boolean;
 	loopedBoard: boolean;
 	map: string[];
-	logs: Array<{ color: boolean; pos: number }>;
+	logs: ReversiLogItem[];
 };
+
+function restoreReversiEngine(g: ReversiGameRecord): Reversi.Game {
+	const engine = new Reversi.Game(g.map, {
+		isLlotheo: g.isLlotheo,
+		canPutEverywhere: g.canPutEverywhere,
+		loopedBoard: g.loopedBoard,
+	});
+	for (const entry of g.logs ?? []) {
+		if (Array.isArray(entry)) {
+			if (entry[2] === 0 && typeof entry[3] === 'number') {
+				engine.putStone(entry[3]);
+			}
+		} else if (entry && typeof entry.pos === 'number') {
+			engine.putStone(entry.pos);
+		}
+	}
+	return engine;
+}
 
 export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 	const { account } = useSession();
 	const presets = useMemo(() => getMapPresets(), []);
 
 	const [games, setGames] = useState<ReversiGameRecord[]>([]);
-	const [invitations, setInvitations] = useState<ReversiGameRecord[]>([]);
+	const [invitations, setInvitations] = useState<Misskey.entities.UserLite[]>([]);
 	const [lobbyLoading, setLobbyLoading] = useState(!gameId);
 	const [matching, setMatching] = useState(false);
 
@@ -54,6 +74,7 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 
 	const [onlineGame, setOnlineGame] = useState<ReversiGameRecord | null>(null);
 	const engineRef = useRef<Reversi.Game | null>(null);
+	const appliedOpIdsRef = useRef<Set<string>>(new Set());
 	const [, setBoardTick] = useState(0);
 
 	async function loadLobby(): Promise<void> {
@@ -61,7 +82,7 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 		try {
 			const [gList, iList] = await Promise.all([
 				pakkiApi<ReversiGameRecord[]>('reversi/games', { limit: 20 }, null).catch(() => []),
-				account ? pakkiApi<ReversiGameRecord[]>('reversi/invitations', {}).catch(() => []) : Promise.resolve([]),
+				account ? pakkiApi<Misskey.entities.UserLite[]>('reversi/invitations', {}).catch(() => []) : Promise.resolve([]),
 			]);
 			setGames(gList);
 			setInvitations(iList);
@@ -84,39 +105,66 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 
 	useEffect(() => {
 		updateDocumentTitle(gameId ? 'Reversi Match' : 'Reversi Lobby');
+		appliedOpIdsRef.current.clear();
 		if (!gameId) {
 			void loadLobby();
 			return;
 		}
 		setBotActive(false);
 		let cancelled = false;
-		pakkiApi<ReversiGameRecord>('reversi/show-game', { gameId }, null)
+		const syncGame = (rebuildEngine: boolean) => pakkiApi<ReversiGameRecord>('reversi/show-game', { gameId }, null)
 			.then((g) => {
 				if (cancelled) return;
 				setOnlineGame(g);
-				const engine = new Reversi.Game(g.map, {
-					isLlotheo: g.isLlotheo,
-					canPutEverywhere: g.canPutEverywhere,
-					loopedBoard: g.loopedBoard,
-				});
-				for (const log of g.logs ?? []) {
-					engine.putStone(log.pos);
+				if (rebuildEngine) {
+					engineRef.current = restoreReversiEngine(g);
+					setBoardTick((t) => t + 1);
 				}
-				engineRef.current = engine;
-				setBoardTick((t) => t + 1);
-			})
-			.catch((err) => {
-				if (!cancelled) showToast(err instanceof Error ? err.message : 'Game not found.', 'error');
 			});
+
+		void syncGame(true).catch((err) => {
+			if (!cancelled) showToast(err instanceof Error ? err.message : 'Game not found.', 'error');
+		});
 
 		const disconnect = connectStreamChannel('reversiGame', { gameId }, (type, body) => {
 			if (type === 'log' && body && typeof body.pos === 'number') {
-				engineRef.current?.putStone(body.pos as number);
+				if (typeof body.id === 'string' && appliedOpIdsRef.current.has(body.id)) {
+					return;
+				}
+				const engine = engineRef.current;
+				const moveColor = typeof body.player === 'boolean'
+					? body.player
+					: typeof body.color === 'boolean'
+						? body.color
+						: null;
+				if (!engine || (moveColor !== null && moveColor !== engine.turn) || (engine.turn !== null && !engine.canPut(engine.turn, body.pos))) {
+					void syncGame(true).catch(() => {});
+					return;
+				}
+				engine.putStone(body.pos);
 				setBoardTick((t) => t + 1);
-			} else if (type === 'started' || type === 'ended' || type === 'updateReadyStates') {
-				void pakkiApi<ReversiGameRecord>('reversi/show-game', { gameId }, null).then((g) => {
-					setOnlineGame(g);
-				});
+			} else if (type === 'started' || type === 'ended') {
+				const streamedGame = body && typeof body.game === 'object' && body.game ? (body.game as ReversiGameRecord) : null;
+				if (streamedGame) {
+					setOnlineGame(streamedGame);
+					if (type === 'started') {
+						engineRef.current = restoreReversiEngine(streamedGame);
+						setBoardTick((t) => t + 1);
+					}
+				} else {
+					void syncGame(type === 'started').catch(() => {});
+				}
+			} else if (type === 'changeReadyStates' || type === 'updateReadyStates') {
+				if (body && typeof body.user1 === 'boolean' && typeof body.user2 === 'boolean') {
+					setOnlineGame((prev) => (prev ? { ...prev, user1Ready: body.user1, user2Ready: body.user2 } : prev));
+				} else {
+					void syncGame(false).catch(() => {});
+				}
+			} else if (type === 'updateSettings') {
+				void syncGame(true).catch(() => {});
+			} else if (type === 'canceled' && body?.userId !== account?.id) {
+				showToast('Match was canceled.', 'info');
+				navigateTo('/reversi');
 			}
 		});
 		return () => {
@@ -159,7 +207,27 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 		}
 	}
 
-	async function handleCellClick(pos: number): Promise<void> {
+	async function acceptInvitation(userId: string): Promise<void> {
+		if (!account) {
+			navigateTo('/signin');
+			return;
+		}
+		setMatching(true);
+		try {
+			const g = await pakkiApi<ReversiGameRecord | null>('reversi/match', { userId });
+			if (g?.id) {
+				navigateTo(`/reversi/g/${g.id}`);
+			} else {
+				await loadLobby();
+			}
+		} catch (err) {
+			showToast(err instanceof Error ? err.message : 'Failed to accept invitation.', 'error');
+		} finally {
+			setMatching(false);
+		}
+	}
+
+	function handleCellClick(pos: number): void {
 		const engine = engineRef.current;
 		if (!engine) return;
 		if (botActive) {
@@ -171,21 +239,40 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 		if (!onlineGame || !account || !onlineGame.isStarted || onlineGame.isEnded) return;
 		const myIsBlack = (onlineGame.black === 1 && onlineGame.user1Id === account.id) || (onlineGame.black === 2 && onlineGame.user2Id === account.id);
 		if (engine.turn !== myIsBlack || !engine.canPut(myIsBlack, pos)) return;
+		const opId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+		const sent = sendStreamChannelMessage('reversiGame', { gameId: onlineGame.id }, 'putStone', { pos, id: opId });
+		if (!sent) {
+			showToast('Move failed: stream is not connected.', 'error');
+			void pakkiApi<ReversiGameRecord>('reversi/show-game', { gameId: onlineGame.id }, null)
+				.then((g) => {
+					setOnlineGame(g);
+					engineRef.current = restoreReversiEngine(g);
+					setBoardTick((t) => t + 1);
+				})
+				.catch(() => {});
+			return;
+		}
+		appliedOpIdsRef.current.add(opId);
 		engine.putStone(pos);
 		setBoardTick((t) => t + 1);
-		try {
-			await pakkiApi('reversi/put-stone', { gameId: onlineGame.id, pos });
-		} catch (err) {
-			showToast(err instanceof Error ? err.message : 'Move failed.', 'error');
-		}
 	}
 
-	async function toggleOnlineReady(): Promise<void> {
+	function toggleOnlineReady(): void {
 		if (!onlineGame || !account) return;
-		const currentReady = onlineGame.user1Id === account.id ? onlineGame.user1Ready : onlineGame.user2Ready;
-		await pakkiApi('reversi/ready', { gameId: onlineGame.id, ready: !currentReady });
-		const fresh = await pakkiApi<ReversiGameRecord>('reversi/show-game', { gameId: onlineGame.id }, null);
-		setOnlineGame(fresh);
+		const isUser1 = onlineGame.user1Id === account.id;
+		const isUser2 = onlineGame.user2Id === account.id;
+		if (!isUser1 && !isUser2) return;
+		const currentReady = isUser1 ? onlineGame.user1Ready : onlineGame.user2Ready;
+		const nextReady = !currentReady;
+		const sent = sendStreamChannelMessage('reversiGame', { gameId: onlineGame.id }, 'ready', nextReady);
+		if (!sent) {
+			showToast('Failed to update ready state: stream is not connected.', 'error');
+			return;
+		}
+		setOnlineGame((prev) => {
+			if (!prev) return prev;
+			return isUser1 ? { ...prev, user1Ready: nextReady } : { ...prev, user2Ready: nextReady };
+		});
 	}
 
 	async function surrenderMatch(): Promise<void> {
@@ -234,9 +321,15 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 									<div className={s.stack}>
 										<strong>Pending Invitations</strong>
 										{invitations.map((inv) => (
-											<Button key={inv.id} size="sm" variant="primary" pill onClick={() => navigateTo(`/reversi/g/${inv.id}`)}>
-												Accept @{inv.user1.username} vs @{inv.user2.username}
-											</Button>
+											<div key={inv.id} className={s.row} style={{ justifyContent: 'space-between' }}>
+												<div className={s.row}>
+													<Avatar user={inv} className={s.miniAvatar} />
+													<span>@{inv.username}</span>
+												</div>
+												<Button size="sm" variant="primary" pill disabled={matching} onClick={() => { void acceptInvitation(inv.id); }}>
+													Accept
+												</Button>
+											</div>
 										))}
 									</div>
 								) : null}
@@ -293,11 +386,11 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 								Restart
 							</Button>
 						</>
-					) : onlineGame && !onlineGame.isStarted ? (
-						<Button variant="primary" pill icon="check" onClick={() => { void toggleOnlineReady(); }}>
+					) : onlineGame && !onlineGame.isStarted && account && (onlineGame.user1Id === account.id || onlineGame.user2Id === account.id) ? (
+						<Button variant="primary" pill icon="check" onClick={toggleOnlineReady}>
 							Toggle Ready
 						</Button>
-					) : onlineGame && !onlineGame.isEnded ? (
+					) : onlineGame && !onlineGame.isEnded && account && (onlineGame.user1Id === account.id || onlineGame.user2Id === account.id) ? (
 						<Button variant="danger" pill icon="flag" onClick={() => { void surrenderMatch(); }}>
 							Surrender
 						</Button>
@@ -332,7 +425,7 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 										key={idx}
 										type="button"
 										className={`${s.reversiCell} ${isLast ? s.reversiCellLast : ''}`}
-										onClick={() => { void handleCellClick(idx); }}
+										onClick={() => { handleCellClick(idx); }}
 									>
 										{cell === true ? (
 											<span className={`${s.reversiDisc} ${s.discBlack}`} />

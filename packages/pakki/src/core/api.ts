@@ -337,6 +337,24 @@ export function connectStreamChannel(
 	};
 }
 
+export function sendStreamChannelMessage(
+	channel: string,
+	params: Record<string, unknown> | undefined,
+	type: string,
+	body: unknown,
+): boolean {
+	const entry = channelsByKey.get(getStreamChannelKey(channel, params));
+	if (!entry) return false;
+	const raw = JSON.stringify({ type: 'ch', body: { id: entry.id, type, body } });
+	if (ws && ws.readyState === WebSocket.OPEN) {
+		ws.send(raw);
+	} else {
+		pendingQueue.push(raw);
+		ensureStreamConnected();
+	}
+	return true;
+}
+
 export function subscribeNoteUpdates(noteId: string): () => void {
 	const prev = subscribedNotes.get(noteId) ?? 0;
 	subscribedNotes.set(noteId, prev + 1);

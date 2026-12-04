@@ -9,8 +9,7 @@ import { pakkiStorage } from '@/core/storage.js';
 import type { PakkiContrastLevel, PakkiFontPreset, PakkiThemeData, PakkiViewportMode } from '@/core/types.js';
 
 let previewTheme: PakkiThemeData | null = null;
-let lastAppliedScheme: boolean | null = null;
-let lastAppliedContrast: PakkiContrastLevel | null = null;
+let lastAppliedThemeKey: string | null = null;
 let stopListeners: (() => void) | null = null;
 const themeListeners = new Set<() => void>();
 
@@ -85,21 +84,31 @@ export function applyPakkiDocumentState(opts: {
 
 	if (isPreview && previewTheme) {
 		applyThemeCssVars(previewTheme);
-	} else if (lastAppliedScheme !== darkMode || lastAppliedContrast !== contrast) {
-		lastAppliedScheme = darkMode;
-		lastAppliedContrast = contrast;
-		const bootCache = getPakkiBootThemeCache(darkMode, contrast);
-		pakkiStorage.setItemAsJson('pakkiBootTheme', bootCache);
-		pakkiStorage.setItem('colorScheme', bootCache.colorScheme);
-		pakkiStorage.setItem('darkMode' as never, darkMode ? 'true' : 'false');
-		applyThemeCssVars(getPakkiTheme(darkMode, contrast));
+	} else {
+		const selectedId = darkMode ? getPref('pakkiDarkThemeId') : getPref('pakkiLightThemeId');
+		const custom = selectedId ? getPref('pakkiThemes').find((t) => t.id === selectedId) : undefined;
+		const resolvedTheme = custom ?? getPakkiTheme(darkMode, contrast);
+		const themeKey = `${darkMode}:${contrast}:${custom?.id ?? 'builtin'}`;
+		if (lastAppliedThemeKey !== themeKey) {
+			lastAppliedThemeKey = themeKey;
+			const baseBoot = getPakkiBootThemeCache(darkMode, contrast);
+			const bootCache = {
+				...baseBoot,
+				bg: resolvedTheme.props.bg ?? baseBoot.bg,
+				fg: resolvedTheme.props.fg ?? baseBoot.fg,
+				accent: resolvedTheme.props.accent ?? baseBoot.accent,
+			};
+			pakkiStorage.setItemAsJson('pakkiBootTheme', bootCache);
+			pakkiStorage.setItem('colorScheme', bootCache.colorScheme);
+			pakkiStorage.setItem('darkMode' as never, darkMode ? 'true' : 'false');
+			applyThemeCssVars(resolvedTheme);
+		}
 	}
 }
 
 export function initThemeRuntime(getTimelineRoute: () => boolean): () => void {
 	stopListeners?.();
-	lastAppliedScheme = null;
-	lastAppliedContrast = null;
+	lastAppliedThemeKey = null;
 	applyPakkiDocumentState({ isTimelineRoute: getTimelineRoute() });
 
 	const mql = typeof window.matchMedia === 'function'
@@ -145,7 +154,7 @@ export function setPakkiFontPreset(preset: PakkiFontPreset): void {
 
 export function setPreviewTheme(theme: PakkiThemeData | null): void {
 	previewTheme = theme;
-	lastAppliedScheme = null;
+	lastAppliedThemeKey = null;
 	applyPakkiDocumentState({ isTimelineRoute: window.document.body.dataset.pakkiTimelineManaged === 'true' });
 	for (const fn of themeListeners) fn();
 }

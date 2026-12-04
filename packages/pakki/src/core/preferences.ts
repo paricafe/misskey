@@ -152,7 +152,7 @@ function readDeviceStoreInitial(): PakkiDeviceStoreState {
 		keepScreenOn: false,
 		realtimeMode: true,
 		showStoragePersistenceSuggestion: pakkiStorage.getItem('miux:pakki:hideStoragePersist' as never) !== 'true',
-		enablePreferencesAutoCloudBackup: false,
+		enablePreferencesAutoCloudBackup: pakkiStorage.getItem('pakki:autoCloudBackup' as never) === 'true',
 		showPreferencesAutoCloudBackupSuggestion: pakkiStorage.getItem('miux:pakki:hideAutoBackup' as never) !== 'true',
 	};
 }
@@ -268,6 +268,8 @@ export function setStoreVal<K extends keyof PakkiDeviceStoreState>(key: K, value
 		const isDark = Boolean(value);
 		pakkiStorage.setItem('darkMode' as never, isDark ? 'true' : 'false');
 		pakkiStorage.setItem('colorScheme', isDark ? 'dark' : 'light');
+	} else if (key === 'enablePreferencesAutoCloudBackup') {
+		pakkiStorage.setItem('pakki:autoCloudBackup' as never, value ? 'true' : 'false');
 	}
 	const set = storeListeners.get(key);
 	if (set) {
@@ -391,11 +393,14 @@ export async function hydrateLegacyAccountDeviceStore(accountIdOverride?: string
 }
 
 export function getPakkiPreferencesProfile(): PakkiPreferencesProfile {
+	let cloned: PakkiPreferencesProfile;
 	try {
-		return globalThis.structuredClone(cachedProfile);
+		cloned = globalThis.structuredClone(cachedProfile);
 	} catch {
-		return JSON.parse(JSON.stringify(cachedProfile)) as PakkiPreferencesProfile;
+		cloned = JSON.parse(JSON.stringify(cachedProfile)) as PakkiPreferencesProfile;
 	}
+	delete (cloned as unknown as Record<string, unknown>).accounts;
+	return cloned;
 }
 
 export function importPakkiPreferencesProfile(incoming: PakkiPreferencesProfile): PakkiPreferencesProfile {

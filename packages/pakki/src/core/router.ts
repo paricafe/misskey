@@ -355,7 +355,12 @@ export function initRouter(): () => void {
 export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = {}): void {
 	if (typeof window === 'undefined') return;
 	const url = new URL(path, window.location.origin);
+	const pathname = url.pathname.replace(/\/+$/, '') || '/';
 	const normalized = `${url.pathname}${url.search}${url.hash}`;
+	if (pathname === '/oauth/authorize' && url.origin === window.location.origin) {
+		window.location.assign(`${pathname}${url.search}${url.hash}`);
+		return;
+	}
 	const parsed = parsePakkiRoute(normalized);
 	const mode = opts.mode ?? 'push';
 	if (mode === 'push') saveCurrentScroll();

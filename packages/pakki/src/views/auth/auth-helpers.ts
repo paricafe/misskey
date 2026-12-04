@@ -4,13 +4,12 @@
  */
 
 import type * as Misskey from 'misskey-js';
-import { pakkiApi } from '@/core/api.js';
+import { disposeStream, ensureStreamConnected, pakkiApi } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
-import { idbGet, idbSet } from '@/core/idb.js';
+import { idbGet, idbSet, postReloadSignal } from '@/core/idb.js';
 import { queueLegacyAccountDevicePatch } from '@/core/legacy-device-sync.js';
-import { reloadPreferencesFromStorage } from '@/core/preferences.js';
+import { hydrateLegacyAccountDeviceStore, reloadPreferencesFromStorage } from '@/core/preferences.js';
 import { setAccount, type AccountWithToken } from '@/core/session.js';
-import { pakkiStorage } from '@/core/storage.js';
 
 export type SigninFlowResponse = {
 	finished: true;
@@ -70,19 +69,13 @@ export async function commitAuthenticatedSession(token: string): Promise<Account
 		accountInfos: nextInfos,
 	});
 
-	const prefs = pakkiStorage.getItemAsJson<Record<string, unknown>>('preferences') ?? {};
-	const storedAccounts = Array.isArray(prefs.accounts)
-		? (prefs.accounts as Array<{ id: string; token: string }>)
-		: [];
-	const filtered = storedAccounts.filter((item) => item.id !== me.id);
-	pakkiStorage.setItemAsJson('preferences', {
-		...prefs,
-		accounts: [...filtered, { id: me.id, token }],
-	});
-
+	disposeStream();
 	setAccount(accountWithToken);
 	reloadPreferencesFromStorage();
-	queueLegacyAccountDevicePatch(me.id, {});
+	await hydrateLegacyAccountDeviceStore(me.id);
+	void queueLegacyAccountDevicePatch(me.id, {});
+	postReloadSignal(null);
+	ensureStreamConnected();
 	return accountWithToken;
 }
 

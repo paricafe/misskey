@@ -198,12 +198,23 @@ export const DriveExplorerView = memo(({ folderId: initialFolderId, fileId: init
 		if (selectedIds.size === 0) return;
 		const ok = await confirmDialog(`${i18n.ts.delete} (${selectedIds.size})`);
 		if (!ok) return;
-		for (const id of selectedIds) {
-			await pakkiApi('drive/files/delete', { fileId: id }).catch(() => null);
+		const deleted = new Set<string>();
+		let failed = 0;
+		for (const id of [...selectedIds]) {
+			try {
+				await pakkiApi('drive/files/delete', { fileId: id });
+				deleted.add(id);
+			} catch {
+				failed += 1;
+			}
 		}
-		setFiles((prev) => prev.filter((f) => !selectedIds.has(f.id)));
-		setSelectedIds(new Set());
-		showToast(i18n.ts.done);
+		setFiles((prev) => prev.filter((f) => !deleted.has(f.id)));
+		setSelectedIds((prev) => new Set([...prev].filter((id) => !deleted.has(id))));
+		if (failed > 0) {
+			showToast(`Failed to delete ${failed} file(s)`, 'error');
+		} else {
+			showToast(i18n.ts.done);
+		}
 	};
 
 	const bulkMoveToFolder = async (targetFolderId: string | null) => {

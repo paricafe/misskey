@@ -11,7 +11,19 @@ import type { Locale } from 'i18n';
 const listeners = new Set<() => void>();
 let localeVersion = 0;
 
-export const i18n = new I18n<Locale>({} as Locale, _DEV_);
+function createFallbackLocaleProxy(): Locale {
+	const makeProxy = (): unknown => new Proxy({} as Record<string, unknown>, {
+		get(_target, prop) {
+			if (typeof prop === 'symbol') return undefined;
+			if (prop === 'toJSON') return () => ({});
+			if (prop.startsWith('_')) return makeProxy();
+			return prop;
+		},
+	});
+	return makeProxy() as Locale;
+}
+
+export const i18n = new I18n<Locale>(createFallbackLocaleProxy(), _DEV_);
 
 export function tr(val: unknown, fallback: string): string {
 	return typeof val === 'string' && val.length > 0 ? val : fallback;

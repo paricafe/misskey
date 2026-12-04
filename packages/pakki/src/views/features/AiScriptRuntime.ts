@@ -353,7 +353,7 @@ function createMkEnv(storageKey: string) {
 			if (ep.value.includes('://') || ep.value.includes('..')) {
 				throw new errors.AiScriptRuntimeError('invalid endpoint');
 			}
-			let tokenStr: string | null | undefined;
+			let tokenStr: string | null = null;
 			if (token != null && !utils.isNull(token)) {
 				utils.assertString(token);
 				tokenStr = token.value;

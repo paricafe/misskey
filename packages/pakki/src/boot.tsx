@@ -12,10 +12,17 @@ import '@/styles/pakki-contrast.scss';
 import '@/styles/pakki-surfaces.scss';
 import { createRoot, type Root } from 'react-dom/client';
 import { initSwOrderListener, resolveBootLoginIdIfPresent } from '@/core/account-ops.js';
-import { connectStreamChannel, disposeStream, ensureStreamConnected } from '@/core/api.js';
+import { connectStreamChannel, disposeStream, ensureStreamConnected, pakkiApi } from '@/core/api.js';
 import { initI18n, resolveActiveLang } from '@/core/i18n.js';
 import { bindReloadBroadcastChannel } from '@/core/idb.js';
-import { hydrateLegacyAccountDeviceStore, initLegacyDeviceLiveSync } from '@/core/preferences.js';
+import {
+	getPakkiPreferencesProfile,
+	getStoreVal,
+	hydrateLegacyAccountDeviceStore,
+	initLegacyDeviceLiveSync,
+	subscribeAnyPref,
+	subscribeStoreKey,
+} from '@/core/preferences.js';
 import { initRouter, isTimelineRouteMatch, getRouteMatch } from '@/core/router.js';
 import {
 	fetchCustomEmojisIfNeeded,
@@ -25,6 +32,7 @@ import {
 	restoreDesktopUiTempIfNeeded,
 } from '@/core/session.js';
 import { initThemeRuntime } from '@/core/theme.js';
+import { initPakkiCustomCss } from '@/views/settings/CustomCssDataSaverSections.js';
 import { App } from '@/App.js';
 
 function removeSplash(): void {
@@ -61,6 +69,31 @@ async function bootPakki(): Promise<void> {
 	initRouter();
 	const getTimeline = () => isTimelineRouteMatch(getRouteMatch());
 	initThemeRuntime(getTimeline);
+	initPakkiCustomCss();
+
+	let autoBackupTimer: number | null = null;
+	const clearAutoBackupTimer = () => {
+		if (autoBackupTimer != null) {
+			window.clearTimeout(autoBackupTimer);
+			autoBackupTimer = null;
+		}
+	};
+	const scheduleAutoCloudBackup = () => {
+		clearAutoBackupTimer();
+		if (!getStoreVal('enablePreferencesAutoCloudBackup') || !getAccount()) return;
+		autoBackupTimer = window.setTimeout(() => {
+			autoBackupTimer = null;
+			if (!getStoreVal('enablePreferencesAutoCloudBackup') || !getAccount()) return;
+			const profile = getPakkiPreferencesProfile();
+			void pakkiApi('i/registry/set', {
+				scope: ['clientPreferencesProfiles'],
+				key: profile.name || 'Pakki Default',
+				value: profile,
+			}).catch(() => {});
+		}, 2500);
+	};
+	const unsubAutoBackupPref = subscribeAnyPref(scheduleAutoCloudBackup);
+	const unsubAutoBackupToggle = subscribeStoreKey('enablePreferencesAutoCloudBackup', scheduleAutoCloudBackup);
 
 	const mountEl = getOrCreateMountRoot();
 	const reactRoot: Root = createRoot(mountEl);
@@ -83,6 +116,9 @@ async function bootPakki(): Promise<void> {
 
 	window.addEventListener('beforeunload', () => {
 		window.clearTimeout(warmupTimer);
+		clearAutoBackupTimer();
+		unsubAutoBackupPref();
+		unsubAutoBackupToggle();
 		disposeStream();
 	}, { once: true });
 }

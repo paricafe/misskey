@@ -19,7 +19,7 @@ function fontFamilyFor(font?: string): string | undefined {
 	return undefined;
 }
 
-const AsSwitchNode = memo(({ comp }: { comp: Extract<AsUiComponent, { type: 'switch' }> }) => {
+const AsSwitchNode = memo(({ comp, rev: _rev }: { comp: Extract<AsUiComponent, { type: 'switch' }>; rev?: number }) => {
 	const [checked, setChecked] = useState(Boolean(comp.default));
 	useEffect(() => {
 		setChecked(Boolean(comp.default));
@@ -38,7 +38,7 @@ const AsSwitchNode = memo(({ comp }: { comp: Extract<AsUiComponent, { type: 'swi
 	);
 });
 
-const AsTextInputNode = memo(({ comp }: { comp: Extract<AsUiComponent, { type: 'textInput' | 'textarea' }> }) => {
+const AsTextInputNode = memo(({ comp, rev: _rev }: { comp: Extract<AsUiComponent, { type: 'textInput' | 'textarea' }>; rev?: number }) => {
 	const [val, setVal] = useState(comp.default ?? '');
 	useEffect(() => {
 		setVal(comp.default ?? '');
@@ -70,7 +70,7 @@ const AsTextInputNode = memo(({ comp }: { comp: Extract<AsUiComponent, { type: '
 	);
 });
 
-const AsNumberInputNode = memo(({ comp }: { comp: Extract<AsUiComponent, { type: 'numberInput' }> }) => {
+const AsNumberInputNode = memo(({ comp, rev: _rev }: { comp: Extract<AsUiComponent, { type: 'numberInput' }>; rev?: number }) => {
 	const [raw, setRaw] = useState(comp.default != null ? String(comp.default) : '0');
 	useEffect(() => {
 		setRaw(comp.default != null ? String(comp.default) : '0');
@@ -93,7 +93,7 @@ const AsNumberInputNode = memo(({ comp }: { comp: Extract<AsUiComponent, { type:
 	);
 });
 
-const AsSelectNode = memo(({ comp }: { comp: Extract<AsUiComponent, { type: 'select' }> }) => {
+const AsSelectNode = memo(({ comp, rev: _rev }: { comp: Extract<AsUiComponent, { type: 'select' }>; rev?: number }) => {
 	const [val, setVal] = useState(comp.default ?? comp.items?.[0]?.value ?? '');
 	useEffect(() => {
 		setVal(comp.default ?? comp.items?.[0]?.value ?? '');
@@ -113,7 +113,7 @@ const AsSelectNode = memo(({ comp }: { comp: Extract<AsUiComponent, { type: 'sel
 	);
 });
 
-const AsPostFormNode = memo(({ comp }: { comp: Extract<AsUiComponent, { type: 'postForm' }> }) => {
+const AsPostFormNode = memo(({ comp, rev: _rev }: { comp: Extract<AsUiComponent, { type: 'postForm' }>; rev?: number }) => {
 	const [text, setText] = useState(comp.form?.text ?? '');
 	const [posting, setPosting] = useState(false);
 
@@ -162,14 +162,14 @@ const AsPostFormNode = memo(({ comp }: { comp: Extract<AsUiComponent, { type: 'p
 	);
 });
 
-const AsNodeView = memo(({ comp }: { comp: AsUiComponent }) => {
+const AsNodeView = memo(({ comp, rev }: { comp: AsUiComponent; rev?: number }) => {
 	if (comp.hidden) return null;
 
 	switch (comp.type) {
 		case 'root':
 			return (
 				<div className={styles.asContainer}>
-					{(comp.children ?? []).map((c) => <AsNodeView key={c.id} comp={c} />)}
+					{(comp.children ?? []).map((c) => <AsNodeView key={c.id} comp={c} rev={rev} />)}
 				</div>
 			);
 		case 'container': {
@@ -187,7 +187,7 @@ const AsNodeView = memo(({ comp }: { comp: AsUiComponent }) => {
 			};
 			return (
 				<div className={styles.asContainer} style={containerStyle}>
-					{(comp.children ?? []).map((c) => <AsNodeView key={c.id} comp={c} />)}
+					{(comp.children ?? []).map((c) => <AsNodeView key={c.id} comp={c} rev={rev} />)}
 				</div>
 			);
 		}
@@ -195,7 +195,7 @@ const AsNodeView = memo(({ comp }: { comp: AsUiComponent }) => {
 			return (
 				<Folder title={comp.title ?? ''} defaultOpen={Boolean(comp.opened)}>
 					<div className={styles.asContainer}>
-						{(comp.children ?? []).map((c) => <AsNodeView key={c.id} comp={c} />)}
+						{(comp.children ?? []).map((c) => <AsNodeView key={c.id} comp={c} rev={rev} />)}
 					</div>
 				</Folder>
 			);
@@ -254,14 +254,14 @@ const AsNodeView = memo(({ comp }: { comp: AsUiComponent }) => {
 				</div>
 			);
 		case 'switch':
-			return <AsSwitchNode comp={comp} />;
+			return <AsSwitchNode comp={comp} rev={rev} />;
 		case 'textInput':
 		case 'textarea':
-			return <AsTextInputNode comp={comp} />;
+			return <AsTextInputNode comp={comp} rev={rev} />;
 		case 'numberInput':
-			return <AsNumberInputNode comp={comp} />;
+			return <AsNumberInputNode comp={comp} rev={rev} />;
 		case 'select':
-			return <AsSelectNode comp={comp} />;
+			return <AsSelectNode comp={comp} rev={rev} />;
 		case 'postFormButton':
 			return (
 				<Button
@@ -280,10 +280,10 @@ const AsNodeView = memo(({ comp }: { comp: AsUiComponent }) => {
 				</Button>
 			);
 		case 'postForm':
-			return <AsPostFormNode comp={comp} />;
+			return <AsPostFormNode comp={comp} rev={rev} />;
 	}
 });
 
-export const AiScriptUiRenderer = memo(({ root }: { root: AsUiRoot; revision: number }) => (
-	<AsNodeView comp={root} />
+export const AiScriptUiRenderer = memo(({ root, revision }: { root: AsUiRoot; revision: number }) => (
+	<AsNodeView comp={root} rev={revision} />
 ));

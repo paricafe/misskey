@@ -27,7 +27,7 @@ export const DrivePickerModal = memo(() => {
 	const [folderTrail, setFolderTrail] = useState<FolderCrumb[]>([]);
 	const [loading, setLoading] = useState(false);
 	const [uploading, setUploading] = useState(false);
-	const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+	const [selectedFilesMap, setSelectedFilesMap] = useState<Map<string, Misskey.entities.DriveFile>>(() => new Map());
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 
 	const currentFolderId = folderTrail.length > 0 ? folderTrail[folderTrail.length - 1].id : null;
@@ -50,8 +50,11 @@ export const DrivePickerModal = memo(() => {
 	}, []);
 
 	useEffect(() => {
-		if (!picker) return;
-		setSelectedIds(new Set());
+		if (!picker) {
+			setSelectedFilesMap(new Map());
+			return;
+		}
+		setSelectedFilesMap(new Map());
 		setFolderTrail([]);
 		void loadFolder(null);
 	}, [loadFolder, picker]);
@@ -62,10 +65,10 @@ export const DrivePickerModal = memo(() => {
 			resolveDrivePicker([toAttachedFile(file)]);
 			return;
 		}
-		setSelectedIds((prev) => {
-			const next = new Set(prev);
+		setSelectedFilesMap((prev) => {
+			const next = new Map(prev);
 			if (next.has(file.id)) next.delete(file.id);
-			else next.add(file.id);
+			else next.set(file.id, file);
 			return next;
 		});
 	};
@@ -86,9 +89,9 @@ export const DrivePickerModal = memo(() => {
 			if (!picker.multiple && uploaded[0]) {
 				resolveDrivePicker([toAttachedFile(uploaded[0])]);
 			} else {
-				setSelectedIds((prev) => {
-					const next = new Set(prev);
-					for (const u of uploaded) next.add(u.id);
+				setSelectedFilesMap((prev) => {
+					const next = new Map(prev);
+					for (const u of uploaded) next.set(u.id, u);
 					return next;
 				});
 			}
@@ -111,10 +114,10 @@ export const DrivePickerModal = memo(() => {
 					{picker.multiple && (
 						<Button
 							variant="primary"
-							disabled={selectedIds.size === 0}
-							onClick={() => resolveDrivePicker(files.filter((f) => selectedIds.has(f.id)).map(toAttachedFile))}
+							disabled={selectedFilesMap.size === 0}
+							onClick={() => resolveDrivePicker(Array.from(selectedFilesMap.values()).map(toAttachedFile))}
 						>
-							{i18n.ts.ok} ({selectedIds.size})
+							{i18n.ts.ok} ({selectedFilesMap.size})
 						</Button>
 					)}
 				</>
@@ -203,7 +206,7 @@ export const DrivePickerModal = memo(() => {
 								</button>
 							))}
 							{files.map((file) => {
-								const selected = selectedIds.has(file.id);
+								const selected = selectedFilesMap.has(file.id);
 								const thumb = file.thumbnailUrl ?? file.url;
 								return (
 									<button

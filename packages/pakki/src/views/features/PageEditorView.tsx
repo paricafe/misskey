@@ -21,7 +21,8 @@ export type EditablePageBlock =
 	| { id: string; type: 'text'; text: string }
 	| { id: string; type: 'section'; title: string; children: EditablePageBlock[] }
 	| { id: string; type: 'image'; fileId: string | null }
-	| { id: string; type: 'note'; detailed: boolean; note: string | null };
+	| { id: string; type: 'note'; detailed: boolean; note: string | null }
+	| { id: string; type: 'raw'; originalType: string; rawBlock: Record<string, unknown> };
 
 function genBlockId(): string {
 	return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -30,37 +31,25 @@ function genBlockId(): string {
 function normalizeBlocks(raw: unknown): EditablePageBlock[] {
 	if (!Array.isArray(raw)) return [];
 	return raw.map((b): EditablePageBlock => {
-		const item = (b ?? {}) as Record<string, unknown>;
+		const item = (b != null && typeof b === 'object' ? b : {}) as Record<string, unknown>;
 		const id = typeof item.id === 'string' ? item.id : genBlockId();
-		if (item.type === 'section') {
-			return {
-				id,
-				type: 'section',
-				title: typeof item.title === 'string' ? item.title : '',
-				children: normalizeBlocks(item.children),
-			};
-		}
-		if (item.type === 'image') {
-			return {
-				id,
-				type: 'image',
-				fileId: typeof item.fileId === 'string' ? item.fileId : null,
-			};
-		}
-		if (item.type === 'note') {
-			return {
-				id,
-				type: 'note',
-				detailed: Boolean(item.detailed),
-				note: typeof item.note === 'string' ? item.note : null,
-			};
-		}
+		if (item.type === 'text') return { id, type: 'text', text: typeof item.text === 'string' ? item.text : '' };
+		if (item.type === 'section') return { id, type: 'section', title: typeof item.title === 'string' ? item.title : '', children: normalizeBlocks(item.children) };
+		if (item.type === 'image') return { id, type: 'image', fileId: typeof item.fileId === 'string' ? item.fileId : null };
+		if (item.type === 'note') return { id, type: 'note', detailed: Boolean(item.detailed), note: typeof item.note === 'string' ? item.note : null };
 		return {
 			id,
-			type: 'text',
-			text: typeof item.text === 'string' ? item.text : '',
+			type: 'raw',
+			originalType: typeof item.type === 'string' && item.type ? item.type : 'unknown',
+			rawBlock: { ...item },
 		};
 	});
+}
+
+function serializeBlock(block: EditablePageBlock): Record<string, unknown> {
+	if (block.type === 'raw') return block.rawBlock;
+	if (block.type === 'section') return { ...block, children: block.children.map(serializeBlock) };
+	return block;
 }
 
 function moveItem<T>(list: readonly T[], index: number, delta: -1 | 1): T[] {
@@ -121,7 +110,9 @@ const BlockEditorItem = memo(({
 			? 'Section'
 			: block.type === 'image'
 				? i18n.ts.image
-				: i18n.ts.note;
+				: block.type === 'note'
+					? i18n.ts.note
+					: block.originalType;
 
 	return (
 		<div className={styles.blockCard}>
@@ -182,6 +173,12 @@ const BlockEditorItem = memo(({
 				</div>
 			)}
 
+			{block.type === 'raw' && (
+				<div className={styles.row}>
+					<span className={styles.badgePill}>{`Unsupported block "${block.originalType}" preserved`}</span>
+				</div>
+			)}
+
 			{block.type === 'section' && (
 				<div className={styles.stackSm}>
 					<Input
@@ -235,6 +232,7 @@ export const PageEditorView = memo(({
 }) => {
 	const me = getAccount();
 	const [loading, setLoading] = useState(Boolean(pageId));
+	const [loadError, setLoadError] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [title, setTitle] = useState('New Page');
 	const [name, setName] = useState(() => `page-${Date.now().toString(36)}`);
@@ -245,6 +243,8 @@ export const PageEditorView = memo(({
 	const [eyeCatchId, setEyeCatchId] = useState<string | null>(null);
 	const [eyeCatchUrl, setEyeCatchUrl] = useState<string | null>(null);
 	const [blocks, setBlocks] = useState<EditablePageBlock[]>(() => [{ id: genBlockId(), type: 'text', text: '' }]);
+	const [variables, setVariables] = useState<unknown[]>([]);
+	const [script, setScript] = useState('');
 	const [fileMap, setFileMap] = useState<Map<string, Misskey.entities.DriveFile>>(() => new Map());
 
 	const registerFile = useCallback((file: Misskey.entities.DriveFile) => {
@@ -258,10 +258,14 @@ export const PageEditorView = memo(({
 	useEffect(() => {
 		if (!pageId) {
 			setLoading(false);
+			setLoadError(false);
+			setVariables([]);
+			setScript('');
 			return;
 		}
 		let cancelled = false;
 		setLoading(true);
+		setLoadError(false);
 		void pakkiApi<Misskey.entities.Page>('pages/show', { pageId })
 			.then((res) => {
 				if (cancelled) return;
@@ -274,12 +278,18 @@ export const PageEditorView = memo(({
 				setEyeCatchId(res.eyeCatchingImageId ?? null);
 				setEyeCatchUrl(res.eyeCatchingImage?.url ?? null);
 				setBlocks(normalizeBlocks(res.content));
+				setVariables(Array.isArray(res.variables) ? res.variables : []);
+				setScript(typeof res.script === 'string' ? res.script : '');
 				const map = new Map<string, Misskey.entities.DriveFile>();
 				for (const f of res.attachedFiles ?? []) map.set(f.id, f);
 				if (res.eyeCatchingImage) map.set(res.eyeCatchingImage.id, res.eyeCatchingImage);
 				setFileMap(map);
 			})
-			.catch(() => {})
+			.catch((err) => {
+				if (cancelled) return;
+				setLoadError(true);
+				showToast(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
+			})
 			.finally(() => { if (!cancelled) setLoading(false); });
 		return () => { cancelled = true; };
 	}, [pageId]);
@@ -292,17 +302,19 @@ export const PageEditorView = memo(({
 		setEyeCatchUrl(file.url);
 	};
 
+	const saveBlocked = Boolean(pageId) && (loading || loadError);
+
 	const save = async () => {
-		if (!title.trim() || !name.trim() || saving) return;
+		if (!title.trim() || !name.trim() || saving || saveBlocked) return;
 		setSaving(true);
 		try {
 			const payload = {
 				title: title.trim(),
 				name: name.trim(),
 				summary: summary.trim() || null,
-				content: blocks as unknown as Array<Record<string, unknown>>,
-				variables: [],
-				script: '',
+				content: blocks.map(serializeBlock),
+				variables: variables as Array<Record<string, unknown>>,
+				script,
 				eyeCatchingImageId: eyeCatchId,
 				font,
 				alignCenter,
@@ -336,7 +348,7 @@ export const PageEditorView = memo(({
 		else navigateTo('/pages');
 	};
 
-	const addRootBlock = (type: EditablePageBlock['type']) => {
+	const addRootBlock = (type: 'text' | 'section' | 'image' | 'note') => {
 		const block: EditablePageBlock = type === 'section'
 			? { id: genBlockId(), type: 'section', title: '', children: [] }
 			: type === 'image'
@@ -357,6 +369,11 @@ export const PageEditorView = memo(({
 					<div className={styles.centerBox}><Spinner size="md" inline /></div>
 				) : (
 					<div className={styles.stack}>
+						{loadError && (
+							<div className={styles.card} style={{ color: 'var(--MI_THEME-error)' }}>
+								{i18n.ts.somethingHappened}
+							</div>
+						)}
 						<Input value={title} onChange={setTitle} label={tr(i18n.ts._pages?.title, i18n.ts.title)} />
 						<Input value={name} onChange={setName} label={tr(i18n.ts._pages?.url, 'Slug')} />
 						<Textarea value={summary} onChange={setSummary} label={tr(i18n.ts._pages?.summary, 'Summary')} />
@@ -432,7 +449,7 @@ export const PageEditorView = memo(({
 							</div>
 							<div className={styles.row}>
 								{onCancel && <Button onClick={onCancel}>{i18n.ts.cancel}</Button>}
-								<Button variant="primary" icon="check" loading={saving} disabled={!title.trim() || !name.trim()} onClick={() => void save()}>
+								<Button variant="primary" icon="check" loading={saving} disabled={!title.trim() || !name.trim() || saveBlocked} onClick={() => void save()}>
 									{i18n.ts.save}
 								</Button>
 							</div>

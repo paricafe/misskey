@@ -186,17 +186,24 @@ export function useHorizontalTabSwipe<T extends string>({
 			}
 		};
 
+		const onPointerCancel = (ev: PointerEvent) => {
+			if (!tracking || ev.pointerId !== pointerId) return;
+			tracking = false;
+			lockedAxis = null;
+			reset(0);
+		};
+
 		el.addEventListener('pointerdown', onPointerDown);
 		window.addEventListener('pointermove', onPointerMove, { passive: true });
 		window.addEventListener('pointerup', onPointerUp);
-		window.addEventListener('pointercancel', onPointerUp);
+		window.addEventListener('pointercancel', onPointerCancel);
 		return () => {
 			spring.stop();
 			releaseHorizontalFlag();
 			el.removeEventListener('pointerdown', onPointerDown);
 			window.removeEventListener('pointermove', onPointerMove);
 			window.removeEventListener('pointerup', onPointerUp);
-			window.removeEventListener('pointercancel', onPointerUp);
+			window.removeEventListener('pointercancel', onPointerCancel);
 		};
 	}, [containerRef, enabled, trackRef]);
 }
@@ -227,7 +234,7 @@ export function SwipeableView<T extends string>({
 		trackRef,
 	});
 	return (
-		<div ref={rootRef} className={cx(styles.swipeStage, className)}>
+		<div ref={rootRef} className={cx(styles.swipeStage, className)} data-pakki-swipe-stage="true">
 			<div ref={trackRef} className={styles.swipeTrack}>
 				{children}
 			</div>
@@ -319,10 +326,21 @@ export function useEdgeSwipe({
 			cbRef.current.onMove(Math.max(0, dx), velocityX);
 		};
 
+		const cancelGesture = (ev: PointerEvent) => {
+			if (!tracking || ev.pointerId !== pointerId) return;
+			const wasLocked = locked;
+			tracking = false;
+			locked = false;
+			if (wasLocked) {
+				activeHorizontalGestureCount = Math.max(0, activeHorizontalGestureCount - 1);
+			}
+			cbRef.current.onCancel(0);
+		};
+
 		window.addEventListener('pointerdown', onPointerDown, true);
 		window.addEventListener('pointermove', onPointerMove, { passive: true });
 		window.addEventListener('pointerup', finish);
-		window.addEventListener('pointercancel', finish);
+		window.addEventListener('pointercancel', cancelGesture);
 		return () => {
 			if (locked) {
 				activeHorizontalGestureCount = Math.max(0, activeHorizontalGestureCount - 1);
@@ -330,7 +348,7 @@ export function useEdgeSwipe({
 			window.removeEventListener('pointerdown', onPointerDown, true);
 			window.removeEventListener('pointermove', onPointerMove);
 			window.removeEventListener('pointerup', finish);
-			window.removeEventListener('pointercancel', finish);
+			window.removeEventListener('pointercancel', cancelGesture);
 		};
 	}, [edgeWidth, enabled]);
 }
@@ -411,17 +429,25 @@ export function useSwipeToReply({
 			if (fire) onReplyRef.current();
 		};
 
+		const onCancel = (ev: PointerEvent) => {
+			if (!tracking || ev.pointerId !== pointerId) return;
+			tracking = false;
+			locked = false;
+			crossed = false;
+			reset();
+		};
+
 		el.addEventListener('pointerdown', onDown);
 		window.addEventListener('pointermove', onMove, { passive: true });
 		window.addEventListener('pointerup', onUp);
-		window.addEventListener('pointercancel', onUp);
+		window.addEventListener('pointercancel', onCancel);
 		return () => {
 			spring.stop();
 			el.style.transform = '';
 			el.removeEventListener('pointerdown', onDown);
 			window.removeEventListener('pointermove', onMove);
 			window.removeEventListener('pointerup', onUp);
-			window.removeEventListener('pointercancel', onUp);
+			window.removeEventListener('pointercancel', onCancel);
 		};
 	}, [elementRef, enabled]);
 }

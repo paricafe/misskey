@@ -12,7 +12,7 @@ import { Button, CodeEditor, Input, SectionCard, Switch } from '@/ui/index.js';
 import { InfoBanner, StatusBadge, normalizeApiError } from '@/views/settings/helpers.js';
 import styles from '@/views/settings/settings.module.scss';
 
-async function parseAiScriptPlugin(code: string): Promise<PakkiPluginEntry> {
+export async function parseAiScriptPlugin(code: string): Promise<PakkiPluginEntry> {
 	const trimmed = code.trim();
 	if (!trimmed) throw new Error('Plugin source code is required');
 

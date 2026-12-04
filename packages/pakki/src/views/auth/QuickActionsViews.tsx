@@ -4,32 +4,49 @@
  */
 
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
-import { Interpreter, Parser } from '@syuilo/aiscript';
-import JSON5 from 'json5';
-import { getSearchParams, isSafeExternalUrl, tKey } from './auth-helpers.js';
-import s from './auth.module.scss';
 import type * as Misskey from 'misskey-js';
-import type { PakkiThemeData } from '@/core/types.js';
 import { pakkiApi } from '@/core/api.js';
 import { showToast } from '@/core/overlay.js';
+import { commitPref, getPref, getStoreVal, type PakkiPluginEntry } from '@/core/preferences.js';
 import { navigateTo, updateDocumentTitle } from '@/core/router.js';
 import { useSession } from '@/core/session.js';
-import { pakkiStorage } from '@/core/storage.js';
 import { setPreviewTheme } from '@/core/theme.js';
+import type { PakkiThemeData } from '@/core/types.js';
 import { Button, CodeEditor, Icon, Input, Select, Switch, SystemIcon, Textarea } from '@/ui/index.js';
+import { parseAiScriptPlugin } from '@/views/settings/PluginsSection.js';
+import { parseThemeJson5 } from '@/views/settings/ThemeSection.js';
+import { getSearchParams, isSafeExternalUrl, tKey } from './auth-helpers.js';
+import s from './auth.module.scss';
 
 type Visibility = 'public' | 'home' | 'followers' | 'specified';
+
+const ALLOWED_VISIBILITIES = ['public', 'home', 'followers', 'specified'] as const;
+
+function parseVisibilityParam(raw: string | null): Visibility | null {
+	if (raw != null && (ALLOWED_VISIBILITIES as readonly string[]).includes(raw)) {
+		return raw as Visibility;
+	}
+	return null;
+}
 
 export function ShareView(): ReactElement {
 	const { account } = useSession();
 	const params = getSearchParams();
 	const initialParts = [params.get('title'), params.get('text'), params.get('url')].filter((v): v is string => Boolean(v?.trim()));
+	const paramVisibility = parseVisibilityParam(params.get('visibility'));
+	const rememberVis = getPref('rememberNoteVisibility');
+	const rawVis = rememberVis ? getStoreVal('visibility') : getPref('defaultNoteVisibility');
+	const defaultVisibility: Visibility = account?.isSilenced && rawVis === 'public' ? 'home' : rawVis;
+	const initialVisibility: Visibility = paramVisibility ?? defaultVisibility;
+	const localOnlyParam = params.get('localOnly');
+	const initialLocalOnly = localOnlyParam != null
+		? localOnlyParam === '1' || localOnlyParam === 'true'
+		: Boolean(rememberVis ? getStoreVal('localOnly') : getPref('defaultNoteLocalOnly'));
+	const visibleUserIds = params.get('visibleUserIds')?.split(',').map((v) => v.trim()).filter(Boolean) ?? [];
 	const [text, setText] = useState(initialParts.join('\n'));
 	const [cw, setCw] = useState('');
-	const [visibility, setVisibility] = useState<Visibility>(
-		(params.get('visibility') as Visibility | null) ?? 'public',
-	);
-	const [localOnly, setLocalOnly] = useState(params.get('localOnly') === '1' || params.get('localOnly') === 'true');
+	const [visibility, setVisibility] = useState<Visibility>(initialVisibility);
+	const [localOnly, setLocalOnly] = useState(initialLocalOnly);
 	const [busy, setBusy] = useState(false);
 	const [postedNote, setPostedNote] = useState<Misskey.entities.Note | null>(null);
 	const [error, setError] = useState<string | null>(null);
@@ -57,6 +74,9 @@ export function ShareView(): ReactElement {
 				localOnly,
 			};
 			if (cw.trim()) payload.cw = cw.trim();
+			if (visibility === 'specified' && visibleUserIds.length > 0) {
+				payload.visibleUserIds = visibleUserIds;
+			}
 			const replyId = params.get('replyId');
 			const renoteId = params.get('renoteId');
 			if (replyId) payload.replyId = replyId;
@@ -141,6 +161,12 @@ export function ShareView(): ReactElement {
 							]}
 						/>
 						<Switch checked={localOnly} onChange={setLocalOnly} label={tKey('localOnly', 'Local only')} />
+						{visibleUserIds.length > 0 ? (
+							<div className={s.bannerInfo} data-testid="share-visible-users">
+								<Icon name="users" size={16} />
+								<span>Direct recipients ({visibleUserIds.length}): {visibleUserIds.join(', ')}</span>
+							</div>
+						) : null}
 						<div className={s.ctaRow}>
 							<Button type="submit" variant="primary" pill loading={busy} icon="send">
 								{tKey('note', 'Publish Note')}
@@ -248,43 +274,7 @@ export function LookupView({ uri: propUri }: { uri?: string }): ReactElement {
 
 type ParsedExtension =
 	| { kind: 'theme'; id: string; name: string; author: string; theme: PakkiThemeData; raw: string }
-	| { kind: 'plugin'; id: string; name: string; version: string; author: string; description: string; permissions: string[]; raw: string };
-
-function parseExtensionSource(rawText: string): ParsedExtension {
-	const trimmed = rawText.trim();
-	if (trimmed.startsWith('{')) {
-		const parsed = JSON5.parse(trimmed) as PakkiThemeData & { id?: string; name?: string; author?: string };
-		const id = typeof parsed.id === 'string' && parsed.id ? parsed.id : `theme-${Date.now()}`;
-		const name = typeof parsed.name === 'string' && parsed.name ? parsed.name : 'Custom Theme';
-		return {
-			kind: 'theme',
-			id,
-			name,
-			author: typeof parsed.author === 'string' ? parsed.author : 'Unknown',
-			theme: { ...parsed, id, name },
-			raw: trimmed,
-		};
-	}
-	const parser = new Parser();
-	const ast = parser.parse(trimmed);
-	const metaMap = Interpreter.collectMetadata(ast) as Map<string, unknown> | undefined;
-	const metaObj = metaMap?.get('__default') as Record<string, unknown> | undefined;
-	const name = typeof metaObj?.name === 'string' ? metaObj.name : 'AiScript Plugin';
-	const version = typeof metaObj?.version === 'string' ? metaObj.version : '1.0.0';
-	const author = typeof metaObj?.author === 'string' ? metaObj.author : 'Unknown';
-	const description = typeof metaObj?.description === 'string' ? metaObj.description : '';
-	const permissions = Array.isArray(metaObj?.permissions) ? metaObj.permissions.map(String) : [];
-	return {
-		kind: 'plugin',
-		id: `plugin-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`,
-		name,
-		version,
-		author,
-		description,
-		permissions,
-		raw: trimmed,
-	};
-}
+	| { kind: 'plugin'; id: string; name: string; version: string; author: string; description: string; permissions: string[]; plugin: PakkiPluginEntry; raw: string };
 
 export function InstallExtensionsView(): ReactElement {
 	const params = getSearchParams();
@@ -294,6 +284,7 @@ export function InstallExtensionsView(): ReactElement {
 	const [raw, setRaw] = useState(sourceParam);
 	const [parsed, setParsed] = useState<ParsedExtension | null>(null);
 	const [loading, setLoading] = useState(Boolean(remoteUrl));
+	const [installing, setInstalling] = useState(false);
 	const [installed, setInstalled] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
@@ -315,7 +306,6 @@ export function InstallExtensionsView(): ReactElement {
 				if (cancelled) return;
 				const text = typeof res === 'string' ? res : typeof res.data === 'string' ? res.data : JSON.stringify(res, null, 2);
 				setRaw(text);
-				setParsed(parseExtensionSource(text));
 			})
 			.catch((err) => {
 				if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to fetch extension.');
@@ -329,57 +319,83 @@ export function InstallExtensionsView(): ReactElement {
 	}, [remoteUrl, remoteHash]);
 
 	useEffect(() => {
-		if (!raw.trim()) {
+		const trimmed = raw.trim();
+		if (!trimmed) {
 			setParsed(null);
+			setError(null);
 			return;
 		}
-		try {
-			setParsed(parseExtensionSource(raw));
-			setError(null);
-		} catch (err) {
-			setParsed(null);
-			setError(err instanceof Error ? err.message : 'Invalid JSON5 theme or AiScript plugin.');
+		if (trimmed.startsWith('{')) {
+			try {
+				const theme = parseThemeJson5(trimmed);
+				setParsed({
+					kind: 'theme',
+					id: theme.id,
+					name: theme.name,
+					author: theme.author,
+					theme,
+					raw: trimmed,
+				});
+				setError(null);
+			} catch (err) {
+				setParsed(null);
+				setError(err instanceof Error ? err.message : 'Invalid JSON5 theme.');
+			}
+			return;
 		}
+		let cancelled = false;
+		void parseAiScriptPlugin(trimmed)
+			.then((plugin) => {
+				if (cancelled) return;
+				setParsed({
+					kind: 'plugin',
+					id: plugin.installId,
+					name: plugin.name,
+					version: plugin.version,
+					author: plugin.author,
+					description: plugin.description ?? '',
+					permissions: plugin.permissions ?? [],
+					plugin,
+					raw: trimmed,
+				});
+				setError(null);
+			})
+			.catch((err) => {
+				if (cancelled) return;
+				setParsed(null);
+				setError(err instanceof Error ? err.message : 'Invalid AiScript plugin.');
+			});
+		return () => {
+			cancelled = true;
+		};
 	}, [raw]);
 
-	function handleInstall(): void {
-		if (!parsed) return;
-		if (parsed.kind === 'theme') {
-			pakkiStorage.setItemAsJson(`themes:${parsed.id}`, parsed.theme);
-			const prefs = pakkiStorage.getItemAsJson<Record<string, unknown>>('preferences') ?? {};
-			const existing = Array.isArray(prefs.themes) ? (prefs.themes as PakkiThemeData[]) : [];
-			pakkiStorage.setItemAsJson('preferences', {
-				...prefs,
-				themes: [...existing.filter((t) => t.id !== parsed.id), parsed.theme],
-			});
-			setPreviewTheme(parsed.theme);
-		} else {
-			const prefsRaw = window.localStorage.getItem('preferences');
-			let prefs: Record<string, unknown> = {};
-			try {
-				prefs = prefsRaw ? JSON.parse(prefsRaw) as Record<string, unknown> : {};
-			} catch {
-				prefs = {};
+	async function handleInstall(): Promise<void> {
+		const trimmed = raw.trim();
+		if (!trimmed) return;
+		setInstalling(true);
+		setError(null);
+		try {
+			if (trimmed.startsWith('{')) {
+				const theme = parseThemeJson5(trimmed);
+				const existing = getPref('pakkiThemes');
+				commitPref('pakkiThemes', [...existing.filter((t) => t.id !== theme.id), theme]);
+				setPreviewTheme(theme);
+				setInstalled(true);
+				showToast(`${theme.name} installed!`, 'success');
+			} else {
+				const plugin = await parseAiScriptPlugin(trimmed);
+				const existing = getPref('pakkiPlugins');
+				commitPref('pakkiPlugins', [...existing.filter((p) => p.name !== plugin.name), plugin]);
+				setInstalled(true);
+				showToast(`${plugin.name} installed!`, 'success');
 			}
-			const plugins = Array.isArray(prefs.plugins) ? prefs.plugins as Array<Record<string, unknown>> : [];
-			const nextPlugins = [
-				...plugins.filter((p) => p.name !== parsed.name),
-				{
-					id: parsed.id,
-					name: parsed.name,
-					version: parsed.version,
-					author: parsed.author,
-					description: parsed.description,
-					permissions: parsed.permissions,
-					src: parsed.raw,
-					active: true,
-					config: {},
-				},
-			];
-			window.localStorage.setItem('preferences', JSON.stringify({ ...prefs, plugins: nextPlugins }));
+		} catch (err) {
+			setInstalled(false);
+			setError(err instanceof Error ? err.message : 'Failed to install extension.');
+		} finally {
+			setInstalling(false);
 		}
-		setInstalled(true);
-		showToast(`${parsed.name} installed!`, 'success');
 	}
 
 	return (
@@ -412,7 +428,10 @@ export function InstallExtensionsView(): ReactElement {
 				{loading ? null : (
 					<CodeEditor
 						value={raw}
-						onChange={setRaw}
+						onChange={(next) => {
+							setRaw(next);
+							setInstalled(false);
+						}}
 						language={parsed?.kind === 'theme' ? 'json5' : 'aiscript'}
 						minHeight={220}
 						placeholder="Paste JSON5 theme or AiScript plugin code..."
@@ -420,7 +439,14 @@ export function InstallExtensionsView(): ReactElement {
 				)}
 
 				<div className={s.ctaRow}>
-					<Button variant="primary" pill icon="download" disabled={!parsed || loading} onClick={handleInstall}>
+					<Button
+						variant="primary"
+						pill
+						icon="download"
+						loading={installing}
+						disabled={!parsed || loading || installing}
+						onClick={() => { void handleInstall(); }}
+					>
 						{installed ? 'Installed' : 'Install Extension'}
 					</Button>
 					{parsed?.kind === 'theme' ? (

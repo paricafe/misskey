@@ -11,6 +11,7 @@ import {
 	postSigninFlow,
 	tKey,
 } from './auth-helpers.js';
+import { CaptchaBox, resolveActiveCaptcha } from './CaptchaBox.js';
 import s from './auth.module.scss';
 import { pakkiApi } from '@/core/api.js';
 import { showToast } from '@/core/overlay.js';
@@ -22,10 +23,14 @@ export { ResetPasswordView, SignupCompleteView, VerifyEmailView } from './AuthRe
 
 export function SigninView({ mode = 'signin' }: { mode?: 'signin' | 'add' }): ReactElement {
 	const { instance } = useSession();
+	const activeCaptcha = resolveActiveCaptcha(instance);
 	const [username, setUsername] = useState('');
 	const [password, setPassword] = useState('');
 	const [totp, setTotp] = useState('');
 	const [needsTotp, setNeedsTotp] = useState(false);
+	const [needsCaptcha, setNeedsCaptcha] = useState(false);
+	const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+	const [captchaRevision, setCaptchaRevision] = useState(0);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
@@ -45,6 +50,10 @@ export function SigninView({ mode = 'signin' }: { mode?: 'signin' | 'add' }): Re
 			setError('Please enter your username.');
 			return;
 		}
+		if (needsCaptcha && activeCaptcha && !captchaToken) {
+			setError('Please complete the captcha verification.');
+			return;
+		}
 		setBusy(true);
 		setError(null);
 		try {
@@ -55,6 +64,9 @@ export function SigninView({ mode = 'signin' }: { mode?: 'signin' | 'add' }): Re
 			if (needsTotp && totp.trim()) {
 				payload.token = totp.trim();
 			}
+			if (needsCaptcha && activeCaptcha && captchaToken) {
+				payload[activeCaptcha.field] = captchaToken;
+			}
 			const res = await postSigninFlow(payload);
 			if (res.finished) {
 				await completeWithToken(res.i);
@@ -64,14 +76,45 @@ export function SigninView({ mode = 'signin' }: { mode?: 'signin' | 'add' }): Re
 				setNeedsTotp(true);
 				setError(null);
 			} else if (res.next === 'passkey') {
-				await handlePasskeySignin();
+				if (res.authRequest) {
+					const credential = await startAuthentication({
+						optionsJSON: res.authRequest as Parameters<typeof startAuthentication>[0]['optionsJSON'],
+					});
+					const nextRes = await postSigninFlow({ ...payload, credential });
+					if (nextRes.finished) {
+						await completeWithToken(nextRes.i);
+						return;
+					}
+					if (nextRes.next === 'totp') {
+						setNeedsTotp(true);
+						setError(null);
+					} else if (nextRes.next === 'captcha') {
+						setNeedsCaptcha(true);
+						setCaptchaToken(null);
+						setError(null);
+					} else {
+						setError(`Additional step required: ${nextRes.next}`);
+					}
+				} else {
+					setError('Passkey authentication options were not provided.');
+				}
 			} else if (res.next === 'captcha') {
-				setError('Captcha verification is required by this server. Please complete login on the classic web endpoint.');
+				setNeedsCaptcha(true);
+				setCaptchaToken(null);
+				setError(null);
 			} else {
 				setError(`Additional step required: ${res.next}`);
 			}
 		} catch (err) {
-			setError(err instanceof Error ? err.message : 'Sign in failed.');
+			const msg = err instanceof Error ? err.message : 'Sign in failed.';
+			if (!needsCaptcha && activeCaptcha && /captcha/i.test(msg)) {
+				setNeedsCaptcha(true);
+				setCaptchaToken(null);
+			} else if (needsCaptcha) {
+				setCaptchaToken(null);
+				setCaptchaRevision((n) => n + 1);
+			}
+			setError(msg);
 		} finally {
 			setBusy(false);
 		}
@@ -169,6 +212,9 @@ export function SigninView({ mode = 'signin' }: { mode?: 'signin' | 'add' }): Re
 							autoFocus
 						/>
 					) : null}
+					{needsCaptcha && activeCaptcha ? (
+						<CaptchaBox key={captchaRevision} config={activeCaptcha} onToken={setCaptchaToken} />
+					) : null}
 					<Button type="submit" variant="primary" pill full loading={busy} icon="login">
 						{needsTotp ? tKey('verify', 'Verify & Sign in') : tKey('login', 'Sign in')}
 					</Button>
@@ -199,6 +245,7 @@ export function SigninView({ mode = 'signin' }: { mode?: 'signin' | 'add' }): Re
 
 export function SignupView({ inviteCode: propInviteCode }: { inviteCode?: string }): ReactElement {
 	const { instance } = useSession();
+	const activeCaptcha = resolveActiveCaptcha(instance);
 	const params = getSearchParams();
 	const [username, setUsername] = useState('');
 	const [availability, setAvailability] = useState<'idle' | 'checking' | 'available' | 'taken'>('idle');
@@ -208,6 +255,8 @@ export function SignupView({ inviteCode: propInviteCode }: { inviteCode?: string
 	const [inviteCode, setInviteCode] = useState(propInviteCode ?? params.get('code') ?? params.get('invite') ?? '');
 	const [reason, setReason] = useState('');
 	const [acceptTos, setAcceptTos] = useState(false);
+	const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+	const [captchaRevision, setCaptchaRevision] = useState(0);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
@@ -260,6 +309,10 @@ export function SignupView({ inviteCode: propInviteCode }: { inviteCode?: string
 			setError('Please agree to the Terms of Service.');
 			return;
 		}
+		if (activeCaptcha && !captchaToken) {
+			setError('Please complete the captcha verification.');
+			return;
+		}
 		setBusy(true);
 		setError(null);
 		try {
@@ -270,6 +323,9 @@ export function SignupView({ inviteCode: propInviteCode }: { inviteCode?: string
 			if (email.trim()) payload.emailAddress = email.trim();
 			if (inviteCode.trim()) payload.invitationCode = inviteCode.trim();
 			if (reason.trim()) payload.reason = reason.trim();
+			if (activeCaptcha && captchaToken) {
+				payload[activeCaptcha.field] = captchaToken;
+			}
 
 			const res = await window.fetch('/api/signup', {
 				method: 'POST',
@@ -298,6 +354,10 @@ export function SignupView({ inviteCode: propInviteCode }: { inviteCode?: string
 				mode: 'replace',
 			});
 		} catch (err) {
+			if (activeCaptcha) {
+				setCaptchaToken(null);
+				setCaptchaRevision((n) => n + 1);
+			}
 			setError(err instanceof Error ? err.message : 'Signup failed.');
 		} finally {
 			setBusy(false);
@@ -402,6 +462,10 @@ export function SignupView({ inviteCode: propInviteCode }: { inviteCode?: string
 						onChange={setAcceptTos}
 						label={tKey('agreeTo', 'I agree to the Terms of Service & Server Rules')}
 					/>
+
+					{activeCaptcha ? (
+						<CaptchaBox key={captchaRevision} config={activeCaptcha} onToken={setCaptchaToken} />
+					) : null}
 
 					<Button type="submit" variant="primary" pill full loading={busy} icon="check">
 						{tKey('createAccount', 'Create account')}

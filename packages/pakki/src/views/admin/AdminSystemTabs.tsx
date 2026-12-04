@@ -201,9 +201,9 @@ export function SystemTab(): ReactElement {
 			pakkiApi<Array<[string, number]>>('admin/queue/deliver-delayed', {}).catch(() => []),
 			pakkiApi<Array<[string, number]>>('admin/queue/inbox-delayed', {}).catch(() => []),
 		]);
-		setQueueStats(qs);
-		setDeliverDelayed(del);
-		setInboxDelayed(inb);
+		setQueueStats(qs && typeof qs === 'object' ? qs : null);
+		setDeliverDelayed(Array.isArray(del) ? del : []);
+		setInboxDelayed(Array.isArray(inb) ? inb : []);
 	}
 
 	useEffect(() => {

@@ -17,7 +17,7 @@ import { InfoBanner, copyTextWithToast, downloadTextFile, normalizeApiError } fr
 import styles from '@/views/settings/settings.module.scss';
 import widgetStyles from '@/views/settings/settings-widgets.module.scss';
 
-function parseThemeJson5(raw: string): PakkiThemeData {
+export function parseThemeJson5(raw: string): PakkiThemeData {
 	const parsed = JSON5.parse(raw) as Partial<PakkiThemeData>;
 	if (!parsed || typeof parsed !== 'object') {
 		throw new Error('Invalid theme object');
@@ -76,8 +76,8 @@ export const ThemeSection = memo(({ subParam }: { subParam?: string }) => {
 			commitPref('syncDeviceDarkMode', false);
 			setStoreVal('darkMode', true);
 		}
-		setPreviewTheme(theme.id === PAKKI_LIGHT_THEME.id || theme.id === PAKKI_DARK_THEME.id ? null : theme);
-		setPreviewActive(!(theme.id === PAKKI_LIGHT_THEME.id || theme.id === PAKKI_DARK_THEME.id));
+		setPreviewTheme(null);
+		setPreviewActive(false);
 		showToast(`Applied "${theme.name}"`, 'success');
 	};
 
