@@ -2,6 +2,758 @@
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.2.8-ntes.10",
-  "base_commit_sha": "47e4b922e6417a952079f60ec4e5ce7f28884381",
-  "prompts": {}
+  "base_commit_sha": "b432ccff9c38c66a9b8c35d7fdb366aaa6cb9bb7",
+  "prompts": {
+    "01eb58b871fa0622": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22cc7-e01f-70a0-a7f1-7e4574128e2c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 221,
+      "total_deletions": 38,
+      "accepted_lines": 216,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/utility/autocomplete.ts": {
+          "additions": 2,
+          "deletions": 4,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/components/MkPostFormEmojiEditor.vue": {
+          "additions": 59,
+          "deletions": 12,
+          "accepted_lines": 59
+        },
+        "packages/frontend/test/unit/post-form-emoji-editor.test.ts": {
+          "additions": 110,
+          "deletions": 11,
+          "accepted_lines": 110
+        },
+        "packages/frontend/src/components/MkPostForm.vue": {
+          "additions": 4,
+          "deletions": 5,
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/utility/post-form-emoji-editor.ts": {
+          "additions": 46,
+          "deletions": 6,
+          "accepted_lines": 41
+        }
+      }
+    },
+    "0ea5e3598ba37a63": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a240b8-ce88-7981-9c3c-3f87e42f76d6",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1388,
+      "total_deletions": 385,
+      "accepted_lines": 1327,
+      "overriden_lines": 24,
+      "per_file_stats": {
+        "packages/pakki/src/mfm/MentionGroupPopover.tsx": {
+          "additions": 233,
+          "deletions": 13,
+          "accepted_lines": 233,
+          "overriden_lines": 2
+        },
+        "packages/pakki/src/mfm/instance-morph-popover.module.scss": {
+          "additions": 70,
+          "deletions": 32,
+          "accepted_lines": 70
+        },
+        "packages/pakki/src/note/thread-branch.module.scss": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/styles/pakki-theme.scss": {
+          "additions": 2,
+          "deletions": 108,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/boot.tsx": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/note/thread-card.module.scss": {
+          "additions": 1,
+          "deletions": 5,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/mfm/InstanceMorphPopover.tsx": {
+          "additions": 222,
+          "deletions": 29,
+          "accepted_lines": 222
+        },
+        "packages/pakki/test/pakki-morph-polish.test.ts": {
+          "additions": 198,
+          "accepted_lines": 198
+        },
+        "packages/pakki/src/note/note-sub.module.scss": {
+          "additions": 8,
+          "accepted_lines": 8
+        },
+        "packages/pakki/src/note/ThreadBranch.tsx": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/note/thread-fold-morph.ts": {
+          "additions": 59,
+          "deletions": 2,
+          "accepted_lines": 59
+        },
+        "packages/pakki/src/mfm/mention-group.module.scss": {
+          "additions": 49,
+          "deletions": 8,
+          "accepted_lines": 49
+        },
+        "packages/pakki/src/note/note-card.module.scss": {
+          "additions": 13,
+          "deletions": 7,
+          "accepted_lines": 13
+        },
+        "packages/pakki/src/mfm/morph-popover-geometry.ts": {
+          "additions": 159,
+          "deletions": 4,
+          "accepted_lines": 159
+        },
+        "packages/pakki/src/timeline/VirtualizedFeed.tsx": {
+          "additions": 20,
+          "deletions": 5,
+          "accepted_lines": 15,
+          "overriden_lines": 6
+        },
+        "packages/pakki/src/mfm/use-morph-popover.ts": {
+          "additions": 119,
+          "deletions": 93,
+          "accepted_lines": 71,
+          "overriden_lines": 14
+        },
+        "packages/pakki/src/note/ThreadFold.tsx": {
+          "additions": 50,
+          "deletions": 73,
+          "accepted_lines": 50
+        },
+        "packages/pakki/src/styles/pakki-fonts.scss": {
+          "additions": 166,
+          "accepted_lines": 158,
+          "overriden_lines": 2
+        },
+        "packages/pakki/src/note/thread-fold.module.scss": {
+          "additions": 15,
+          "deletions": 3,
+          "accepted_lines": 15
+        }
+      }
+    },
+    "55dd7711b9828b00": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a223cf-8dfb-76e1-be02-3756231c93f0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1960,
+      "total_deletions": 347,
+      "accepted_lines": 1905,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/src/core/RoleService.cache.test.ts": {
+          "additions": 77,
+          "accepted_lines": 77
+        },
+        "packages/frontend/src/plugin.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "additions": 53,
+          "deletions": 5,
+          "accepted_lines": 53
+        },
+        "packages/frontend/vite.config.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/CustomEmojiService.catalog.test.ts": {
+          "additions": 141,
+          "accepted_lines": 140
+        },
+        "packages/frontend-embed/vite.config.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/ApiServerService.ts": {
+          "additions": 6,
+          "deletions": 2,
+          "accepted_lines": 6
+        },
+        "packages/backend/src/core/UserMutingService.ts": {
+          "additions": 7,
+          "deletions": 3,
+          "accepted_lines": 5
+        },
+        "packages/backend/src/core/CustomEmojiService.prefetch.test.ts": {
+          "additions": 3,
+          "deletions": 1,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/server/api/endpoints/admin/ad/create.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/core/RoleService.ts": {
+          "additions": 6,
+          "deletions": 46,
+          "accepted_lines": 6
+        },
+        "packages/sw/src/sw.ts": {
+          "additions": 6,
+          "deletions": 3,
+          "accepted_lines": 6
+        },
+        "packages/frontend/src/utility/clear-cache.ts": {
+          "additions": 24,
+          "accepted_lines": 24
+        },
+        "packages/backend/src/server/web/HtmlTemplateService.test.ts": {
+          "additions": 159,
+          "accepted_lines": 159
+        },
+        "packages/frontend/src/local-storage.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/CustomEmojiService.ts": {
+          "additions": 97,
+          "deletions": 23,
+          "accepted_lines": 95
+        },
+        "packages/backend/src/core/UserFollowingService.ts": {
+          "additions": 2,
+          "deletions": 2
+        },
+        "packages/frontend/src/utility/idb-proxy.ts": {
+          "additions": 34,
+          "deletions": 15,
+          "accepted_lines": 24
+        },
+        "packages/backend/src/core/entities/MetaEntityService.ts": {
+          "additions": 81,
+          "deletions": 27,
+          "accepted_lines": 81
+        },
+        "packages/frontend/src/boot/main-boot.ts": {
+          "additions": 9,
+          "deletions": 2,
+          "accepted_lines": 9
+        },
+        "packages/backend/src/server/api/ApiCallService.etag.test.ts": {
+          "additions": 90,
+          "accepted_lines": 90
+        },
+        "packages/frontend/test/unit/instance.test.ts": {
+          "additions": 81,
+          "accepted_lines": 81
+        },
+        "packages/frontend/test/unit/clear-cache.test.ts": {
+          "additions": 79,
+          "accepted_lines": 79
+        },
+        "packages/backend/src/server/api/endpoints/admin/ad/delete.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/server/api/AuthenticateService.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/server/web/ClientServerService.ts": {
+          "additions": 108,
+          "deletions": 50,
+          "accepted_lines": 108
+        },
+        "packages/backend/src/server/web/HtmlTemplateService.ts": {
+          "additions": 96,
+          "deletions": 50,
+          "accepted_lines": 96
+        },
+        "packages/frontend/src/instance.ts": {
+          "additions": 53,
+          "deletions": 14,
+          "accepted_lines": 53
+        },
+        "packages/backend/src/core/CacheService.invalidation.test.ts": {
+          "additions": 87,
+          "accepted_lines": 73
+        },
+        "packages/sw/src/scripts/create-notification.ts": {
+          "additions": 13,
+          "deletions": 4,
+          "accepted_lines": 13
+        },
+        "packages/backend/src/misc/cache.test.ts": {
+          "additions": 67,
+          "accepted_lines": 66
+        },
+        "packages/backend/src/server/api/ApiCallService.ts": {
+          "additions": 29,
+          "deletions": 2,
+          "accepted_lines": 29
+        },
+        "packages/backend/src/core/CacheService.ts": {
+          "additions": 35,
+          "deletions": 5,
+          "accepted_lines": 29
+        },
+        "packages/sw/src/scripts/lang.ts": {
+          "additions": 15,
+          "deletions": 5,
+          "accepted_lines": 15
+        },
+        "packages/frontend/src/custom-emojis.ts": {
+          "additions": 4,
+          "deletions": 2,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/server/api/endpoints/admin/ad/update.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/frontend-embed/public/loader/boot.js": {
+          "additions": 83,
+          "deletions": 9,
+          "accepted_lines": 83
+        },
+        "packages/backend/src/core/UserRenoteMutingService.ts": {
+          "additions": 6,
+          "deletions": 2,
+          "accepted_lines": 5
+        },
+        "packages/backend/src/core/entities/UserEntityService.ts": {
+          "additions": 32,
+          "deletions": 24,
+          "accepted_lines": 32
+        },
+        "packages/backend/src/server/web/views/base-embed.tsx": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/endpoints/emojis.ts": {
+          "additions": 11,
+          "deletions": 16,
+          "accepted_lines": 11
+        },
+        "packages/backend/src/core/GlobalEventService.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/core/entities/MetaEntityService.test.ts": {
+          "additions": 141,
+          "accepted_lines": 141
+        },
+        "packages/backend/src/server/api/endpoints/stats.test.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/endpoints/stats.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/endpoints/i/update.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/idb-proxy.test.ts": {
+          "additions": 62,
+          "accepted_lines": 60
+        },
+        "packages/frontend/public/loader/boot.js": {
+          "additions": 82,
+          "deletions": 15,
+          "accepted_lines": 82
+        },
+        "packages/backend/src/server/web/views/base.tsx": {
+          "additions": 1,
+          "deletions": 3,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/misc/cache.ts": {
+          "additions": 52,
+          "deletions": 10,
+          "accepted_lines": 39
+        }
+      }
+    },
+    "a98097cae5c78d9d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1d8ff-2f59-7090-b1bb-0db4713ea2aa",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 19,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/src/core/ReversiService.ts": {
+          "accepted_lines": 2
+        },
+        "packages/misskey-reversi/src/game.ts": {
+          "accepted_lines": 17
+        }
+      }
+    },
+    "a9881cb2263f7e3b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1d92c-ea12-7fa2-a8c3-ea3031e978fa",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 20,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/src/server/oauth/OAuth2ProviderService.ts": {
+          "accepted_lines": 11
+        },
+        "packages/backend/test/e2e/endpoints.ts": {
+          "accepted_lines": 6
+        },
+        "packages/backend/src/core/activitypub/models/ApNoteService.ts": {
+          "accepted_lines": 3
+        }
+      }
+    },
+    "b3ca9d3e5815456d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22cc0-4d04-75d3-890f-02e774621245",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1812,
+      "total_deletions": 60,
+      "accepted_lines": 1781,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/test/unit/custom-locales.test.ts": {
+          "additions": 4,
+          "deletions": 2,
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/pages/settings/pari.vue": {
+          "additions": 7,
+          "accepted_lines": 7
+        },
+        "packages/frontend/test/e2e/timeline-performance.spec.ts": {
+          "additions": 7,
+          "deletions": 1,
+          "accepted_lines": 7
+        },
+        "packages/frontend/src/utility/autocomplete.ts": {
+          "additions": 42,
+          "deletions": 11,
+          "accepted_lines": 40
+        },
+        "packages/frontend/src/components/MkPostFormEmojiEditor.vue": {
+          "additions": 585,
+          "accepted_lines": 573
+        },
+        "locales/ja-JP.yml": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/components/MkAutocomplete.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/post-form-emoji-editor.test.ts": {
+          "additions": 464,
+          "accepted_lines": 453
+        },
+        "packages/frontend/test/unit/post-form-edit.test.ts": {
+          "additions": 27,
+          "deletions": 10,
+          "accepted_lines": 27
+        },
+        "packages/frontend/test/setup.unit.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/preferences/def.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/components/MkPostForm.vue": {
+          "additions": 141,
+          "deletions": 35,
+          "accepted_lines": 136
+        },
+        "packages/i18n/src/autogen/locale.ts": {
+          "additions": 8,
+          "accepted_lines": 8
+        },
+        "packages/frontend/src/utility/post-form-emoji-editor.ts": {
+          "additions": 512,
+          "accepted_lines": 511
+        },
+        "packages/i18n/src/custom-locales.ts": {
+          "additions": 6,
+          "accepted_lines": 6
+        }
+      }
+    },
+    "da744f8f8636117f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2414c-f03a-7083-962c-43d3e0b0fce7",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1255,
+      "total_deletions": 337,
+      "accepted_lines": 1235,
+      "overriden_lines": 1,
+      "per_file_stats": {
+        "packages/pakki/src/note/ThreadFold.tsx": {
+          "additions": 4,
+          "deletions": 2,
+          "accepted_lines": 4
+        },
+        "packages/pakki/src/views/page-header.module.scss": {
+          "additions": 10,
+          "deletions": 6,
+          "accepted_lines": 10
+        },
+        "packages/pakki/src/modals/modals.module.scss": {
+          "additions": 26,
+          "deletions": 6,
+          "accepted_lines": 26
+        },
+        "packages/pakki/src/modals/PostFormModal.tsx": {
+          "additions": 71,
+          "deletions": 17,
+          "accepted_lines": 65
+        },
+        "packages/pakki/src/ui/ui.module.scss": {
+          "additions": 20,
+          "deletions": 10,
+          "accepted_lines": 20
+        },
+        "packages/pakki/src/views/SettingsView.tsx": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/note/note-card.module.scss": {
+          "additions": 18,
+          "deletions": 6,
+          "accepted_lines": 18
+        },
+        "packages/pakki/src/ui/Select.tsx": {
+          "additions": 23,
+          "deletions": 7,
+          "accepted_lines": 23
+        },
+        "packages/pakki/src/ui/focus-trap.ts": {
+          "additions": 93,
+          "accepted_lines": 88,
+          "overriden_lines": 1
+        },
+        "packages/pakki/src/shell/pakki-shell.module.scss": {
+          "additions": 3,
+          "deletions": 1,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/shell/PakkiApp.tsx": {
+          "additions": 31,
+          "deletions": 16,
+          "accepted_lines": 29
+        },
+        "packages/pakki/src/views/PageWithHeader.tsx": {
+          "additions": 15,
+          "deletions": 2,
+          "accepted_lines": 15
+        },
+        "packages/pakki/src/motion/motion.module.scss": {
+          "deletions": 1
+        },
+        "packages/pakki/src/note/NoteActions.tsx": {
+          "additions": 28,
+          "deletions": 4,
+          "accepted_lines": 28
+        },
+        "packages/pakki/src/motion/route-transition.tsx": {
+          "additions": 16,
+          "deletions": 1,
+          "accepted_lines": 16
+        },
+        "packages/pakki/src/core/palette.ts": {
+          "additions": 10,
+          "deletions": 10,
+          "accepted_lines": 10
+        },
+        "packages/pakki/src/modals/OverlayPortals.tsx": {
+          "additions": 5,
+          "deletions": 3,
+          "accepted_lines": 5
+        },
+        "packages/pakki/src/motion/gestures.tsx": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/views/ChatRoomView.tsx": {
+          "additions": 40,
+          "deletions": 15,
+          "accepted_lines": 40
+        },
+        "packages/pakki/src/shell/PakkiTopBar.tsx": {
+          "additions": 5,
+          "deletions": 4,
+          "accepted_lines": 5
+        },
+        "packages/pakki/test/pakki-qa-regressions.test.tsx": {
+          "additions": 440,
+          "accepted_lines": 440
+        },
+        "packages/pakki/src/ui/index.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/views/NoteDetailView.tsx": {
+          "additions": 14,
+          "deletions": 2,
+          "accepted_lines": 14
+        },
+        "packages/pakki/src/styles/pakki-surfaces.scss": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/shell/pakki-discovery.module.scss": {
+          "additions": 17,
+          "deletions": 3,
+          "accepted_lines": 17
+        },
+        "packages/pakki/src/shell/pakki-mobile.module.scss": {
+          "additions": 6,
+          "deletions": 2,
+          "accepted_lines": 6
+        },
+        "packages/pakki/src/shell/PakkiNavRail.tsx": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/shell/pakki-components.module.scss": {
+          "additions": 27,
+          "deletions": 18,
+          "accepted_lines": 27
+        },
+        "packages/pakki/src/App.tsx": {
+          "additions": 88,
+          "deletions": 27,
+          "accepted_lines": 87
+        },
+        "packages/pakki/src/ui/Modal.tsx": {
+          "additions": 23,
+          "deletions": 77,
+          "accepted_lines": 23
+        },
+        "packages/pakki/src/shell/PakkiSideDrawer.tsx": {
+          "additions": 7,
+          "deletions": 1,
+          "accepted_lines": 7
+        },
+        "packages/pakki/src/mfm/mention-group.module.scss": {
+          "additions": 6,
+          "deletions": 4,
+          "accepted_lines": 6
+        },
+        "packages/pakki/src/modals/ReactionPickerPopover.tsx": {
+          "additions": 12,
+          "deletions": 2,
+          "accepted_lines": 12
+        },
+        "packages/pakki/src/modals/DrivePickerModal.tsx": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/shell/PakkiCommandPalette.tsx": {
+          "additions": 36,
+          "deletions": 23,
+          "accepted_lines": 36
+        },
+        "packages/pakki/src/shell/PakkiTimelineCustomizer.tsx": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/note/NoteMediaGrid.tsx": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/styles/pakki-contrast.scss": {
+          "additions": 14,
+          "deletions": 14,
+          "accepted_lines": 14
+        },
+        "packages/pakki/src/shell/PakkiQuickComposer.tsx": {
+          "additions": 9,
+          "deletions": 3,
+          "accepted_lines": 9
+        },
+        "packages/pakki/src/core/router.ts": {
+          "additions": 25,
+          "deletions": 8,
+          "accepted_lines": 20
+        },
+        "packages/pakki/src/motion/presence.tsx": {
+          "additions": 11,
+          "deletions": 8,
+          "accepted_lines": 11
+        },
+        "packages/pakki/src/views/settings/settings.module.scss": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/core/overlay.ts": {
+          "additions": 25,
+          "deletions": 5,
+          "accepted_lines": 25
+        },
+        "packages/pakki/src/modals/MediaLightbox.tsx": {
+          "additions": 60,
+          "deletions": 20,
+          "accepted_lines": 59
+        }
+      }
+    }
+  }
 }
