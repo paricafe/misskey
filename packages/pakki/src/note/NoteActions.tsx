@@ -14,6 +14,7 @@ import { Icon } from '@/ui/index.js';
 import {
 	alertDialog,
 	confirmDialog,
+	getOverlaySnapshot,
 	openContextMenu,
 	openPostForm,
 	openReactionPicker,
@@ -321,13 +322,17 @@ export const NoteActions = memo(({
 		};
 
 		const cachedFav = favoritedNoteState.get(appearNote.id);
-		openContextMenu(buildItems(cachedFav ?? false), rect.left, rect.bottom + 4);
+		const initialItems = buildItems(cachedFav ?? false);
+		openContextMenu(initialItems, rect.left, rect.bottom + 4);
 		if (me && cachedFav === undefined && !mock) {
 			void pakkiApi<{ isFavorited?: boolean }>('notes/state', { noteId: appearNote.id })
 				.then((state) => {
 					const isFav = Boolean(state?.isFavorited);
 					favoritedNoteState.set(appearNote.id, isFav);
-					if (isFav) openContextMenu(buildItems(isFav), rect.left, rect.bottom + 4);
+					const curMenu = getOverlaySnapshot().modals.contextMenu;
+					if (isFav && curMenu && curMenu.items === initialItems) {
+						openContextMenu(buildItems(isFav), rect.left, rect.bottom + 4);
+					}
 				})
 				.catch(() => {});
 		}
@@ -345,6 +350,8 @@ export const NoteActions = memo(({
 		<footer className={detailFooter ? styles.detailFooter : styles.footer}>
 			<button
 				type="button"
+				aria-label={i18n.ts.reply}
+				title={i18n.ts.reply}
 				className={cx('_button', footerButtonClass)}
 				onClick={(ev) => {
 					ev.stopPropagation();
@@ -379,7 +386,12 @@ export const NoteActions = memo(({
 					)}
 				</button>
 			) : (
-				<button type="button" className={cx('_button', footerButtonClass)} disabled>
+				<button
+					type="button"
+					aria-label={i18n.ts.renote}
+					className={cx('_button', footerButtonClass)}
+					disabled
+				>
 					<Icon name="ban" />
 				</button>
 			)}
@@ -405,6 +417,9 @@ export const NoteActions = memo(({
 				type="button"
 				data-pakki-react-button="true"
 				data-pakki-react-state={reactState}
+				aria-label={i18n.ts.reaction}
+				aria-pressed={myReaction != null}
+				title={i18n.ts.reaction}
 				className={cx('_button', footerButtonClass, styles.pakkiReactButton, myReaction != null && styles.pakkiReactButtonActive)}
 				onPointerDown={(ev) => {
 					if (ev.pointerType === 'mouse' && ev.button !== 0) return;
@@ -463,6 +478,8 @@ export const NoteActions = memo(({
 			{showClipButton && (
 				<button
 					type="button"
+					aria-label={i18n.ts.clip}
+					title={i18n.ts.clip}
 					className={cx('_button', footerButtonClass)}
 					onClick={(ev) => {
 						ev.stopPropagation();
@@ -474,7 +491,14 @@ export const NoteActions = memo(({
 				</button>
 			)}
 
-			<button type="button" className={cx('_button', footerButtonClass)} onClick={showMenu}>
+			<button
+				type="button"
+				aria-label={i18n.ts.more}
+				aria-haspopup="menu"
+				title={i18n.ts.more}
+				className={cx('_button', footerButtonClass)}
+				onClick={showMenu}
+			>
 				<Icon name="dots" />
 			</button>
 		</footer>

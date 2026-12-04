@@ -10,7 +10,7 @@ import type { PakkiBridgeActions, PakkiContrastLevel, PakkiNavItem, PakkiSnapsho
 import { cx } from '@/shell/h.js';
 import { runPakkiNavAction } from '@/shell/layout-rules.js';
 import { groupSecondaryNavItems } from '@/shell/nav-model.js';
-import { Icon } from '@/ui/index.js';
+import { Icon, useDialogFocusTrap } from '@/ui/index.js';
 import accountStyles from '@/shell/pakki-account-pill.module.scss';
 import componentStyles from '@/shell/pakki-components.module.scss';
 import mobileStyles from '@/shell/pakki-mobile.module.scss';
@@ -59,6 +59,12 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 	const drawerRef = useRef<HTMLElement | null>(null);
 	const [accountSwitcherOpen, setAccountSwitcherOpen] = useState(false);
 	const [storedAccounts, setStoredAccounts] = useState<PakkiStoredAccount[]>([]);
+
+	useDialogFocusTrap({
+		active: isOpen,
+		containerRef: drawerRef,
+		zIndex: 0,
+	});
 
 	const refreshAccounts = useCallback(async () => {
 		try {
@@ -170,6 +176,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 			aria-label={i18n.ts.menu}
 			data-pakki-drawer="true"
 			data-pakki-drawer-open={isOpen ? 'true' : 'false'}
+			tabIndex={isOpen ? -1 : undefined}
 			inert={!isOpen ? true : undefined}
 		>
 			{currentUser

@@ -3,25 +3,16 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { claimZIndex, getTopDismissableLayerZIndex, registerDismissableLayer } from '@/motion/layers.js';
+import { i18n, tr } from '@/core/i18n.js';
+import { claimZIndex, registerDismissableLayer } from '@/motion/layers.js';
 import { Presence } from '@/motion/presence.js';
 import { Spring1D, SPRING_PRESETS, hapticTick } from '@/motion/spring.js';
 import { cx } from '@/shell/h.js';
+import { useDialogFocusTrap } from '@/ui/focus-trap.js';
 import { Icon } from '@/ui/Icon.js';
 import styles from '@/ui/ui-modals.module.scss';
-
-const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
-
-function getFocusableElements(container: HTMLElement): HTMLElement[] {
-	return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => {
-		if (el.hasAttribute('disabled') || el.getAttribute('aria-hidden') === 'true') return false;
-		if (el.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
-		const cs = window.getComputedStyle(el);
-		return cs.display !== 'none' && cs.visibility !== 'hidden';
-	});
-}
 
 export const Modal = memo(({
 	open,
@@ -44,9 +35,8 @@ export const Modal = memo(({
 	footer?: ReactNode;
 	children: ReactNode;
 }) => {
+	const titleId = useId();
 	const cardRef = useRef<HTMLDivElement | null>(null);
-	const prevFocusRef = useRef<HTMLElement | null>(null);
-	const clickedInsideRef = useRef(false);
 	const onCloseRef = useRef(onClose);
 	onCloseRef.current = onClose;
 	const activeZ = useMemo(() => (open ? claimZIndex(tier) : 0), [open, tier]);
@@ -67,57 +57,14 @@ export const Modal = memo(({
 
 	useEffect(() => {
 		if (!open) return;
-		const active = window.document.activeElement as HTMLElement | null;
-		if (active && !cardRef.current?.contains(active)) {
-			prevFocusRef.current = active;
-		}
-		const unreg = registerDismissableLayer(claimedZ, () => onCloseRef.current());
-		const focusRaf = window.requestAnimationFrame(() => {
-			const card = cardRef.current;
-			if (!card) return;
-			const cur = window.document.activeElement;
-			if (cur instanceof HTMLElement && card.contains(cur)) return;
-			const focusables = getFocusableElements(card);
-			(focusables[0] ?? card).focus();
-		});
-		const onKeyDown = (ev: KeyboardEvent) => {
-			if (ev.key !== 'Tab' || claimedZ !== getTopDismissableLayerZIndex()) return;
-			const card = cardRef.current;
-			if (!card) return;
-			const focusables = getFocusableElements(card);
-			if (focusables.length === 0) {
-				ev.preventDefault();
-				card.focus();
-				return;
-			}
-			const first = focusables[0];
-			const last = focusables[focusables.length - 1];
-			const cur = window.document.activeElement as HTMLElement | null;
-			if (!cur || !card.contains(cur) || cur === card) {
-				ev.preventDefault();
-				(ev.shiftKey ? last : first).focus();
-				return;
-			}
-			if (ev.shiftKey && cur === first) {
-				ev.preventDefault();
-				last.focus();
-			} else if (!ev.shiftKey && cur === last) {
-				ev.preventDefault();
-				first.focus();
-			}
-		};
-		window.addEventListener('keydown', onKeyDown);
-		return () => {
-			window.cancelAnimationFrame(focusRaf);
-			window.removeEventListener('keydown', onKeyDown);
-			unreg();
-			const prev = prevFocusRef.current;
-			prevFocusRef.current = null;
-			if (prev && prev.isConnected) {
-				prev.focus();
-			}
-		};
+		return registerDismissableLayer(claimedZ, () => onCloseRef.current());
 	}, [claimedZ, open]);
+
+	useDialogFocusTrap({
+		active: open,
+		containerRef: cardRef,
+		zIndex: claimedZ,
+	});
 
 	useEffect(() => {
 		const card = cardRef.current;
@@ -164,7 +111,7 @@ export const Modal = memo(({
 				hapticTick('tap');
 				card.style.transition = '';
 				card.style.transform = '';
-				onClose();
+				onCloseRef.current();
 			} else {
 				spring.animateTo({
 					to: 0,
@@ -187,12 +134,14 @@ export const Modal = memo(({
 		handle.addEventListener('pointercancel', onUp);
 		return () => {
 			spring.stop();
+			card.style.transition = '';
+			card.style.transform = '';
 			handle.removeEventListener('pointerdown', onDown);
 			handle.removeEventListener('pointermove', onMove);
 			handle.removeEventListener('pointerup', onUp);
 			handle.removeEventListener('pointercancel', onUp);
 		};
-	}, [isSheet, onClose, open]);
+	}, [isSheet, open]);
 
 	return (
 		<Presence present={open} exitDurationMs={220}>
@@ -202,26 +151,23 @@ export const Modal = memo(({
 					data-pakki-layer-z={claimedZ}
 					style={{ zIndex: claimedZ }}
 					className={cx(styles.backdrop, isSheet && styles.backdropSheet, stage === 'entered' && styles.backdropEntered)}
-					onMouseDown={() => {
-						if (!clickedInsideRef.current) onClose();
-						clickedInsideRef.current = false;
+					onMouseDown={(ev) => {
+						if (ev.target === ev.currentTarget) onCloseRef.current();
 					}}
 				>
 					<div
 						ref={cardRef}
 						role="dialog"
 						aria-modal="true"
+						aria-labelledby={title != null ? titleId : undefined}
+						aria-label={title == null ? tr(i18n.ts.confirm, 'Dialog') : undefined}
 						tabIndex={-1}
 						style={!isSheet ? { maxWidth: `${width}px` } : undefined}
 						className={cx(
 							isSheet ? styles.sheetCard : styles.dialogCard,
 							stage === 'entered' && (isSheet ? styles.sheetCardEntered : styles.dialogCardEntered),
 						)}
-						onMouseDown={(ev) => {
-							clickedInsideRef.current = true;
-							ev.stopPropagation();
-							window.setTimeout(() => { clickedInsideRef.current = false; }, 120);
-						}}
+						onMouseDown={(ev) => ev.stopPropagation()}
 						onClick={(ev) => ev.stopPropagation()}
 					>
 						{isSheet && <div data-pakki-sheet-handle="true" className={styles.sheetHandleBar} />}
@@ -229,11 +175,11 @@ export const Modal = memo(({
 							<div className={styles.modalHeader}>
 								<div className={styles.modalTitleWrap}>
 									{icon && <Icon name={icon} size={18} />}
-									<h2 className={styles.modalTitle}>{title}</h2>
+									<h2 id={titleId} className={styles.modalTitle}>{title}</h2>
 								</div>
 								<button
 									type="button"
-									aria-label="Close"
+									aria-label={tr(i18n.ts.close, 'Close')}
 									onClick={onClose}
 									style={{
 										appearance: 'none',

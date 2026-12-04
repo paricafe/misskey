@@ -106,7 +106,7 @@ export function useHorizontalTabSwipe<T extends string>({
 		};
 
 		const onPointerDown = (ev: PointerEvent) => {
-			if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+			if (ev.pointerType === 'mouse') return;
 			if (!ev.isPrimary || getTopDismissableLayerZIndex() > 0) return;
 			if (hasConflictingScrollAncestor(ev.target, el, 'x')) return;
 			if (ev.clientX <= 26) return;
@@ -200,6 +200,7 @@ export function useHorizontalTabSwipe<T extends string>({
 		return () => {
 			spring.stop();
 			releaseHorizontalFlag();
+			if (trackRef?.current) trackRef.current.style.transform = '';
 			el.removeEventListener('pointerdown', onPointerDown);
 			window.removeEventListener('pointermove', onPointerMove);
 			window.removeEventListener('pointerup', onPointerUp);

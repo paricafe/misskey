@@ -67,16 +67,16 @@ export const PakkiTimelineCustomizer = memo<PakkiTimelineCustomizerProps>(({
 	useEffect(() => {
 		if (!isOpen) return;
 		const unreg = registerDismissableLayer(zIndex, onDismiss);
-		const onMouseDown = (ev: MouseEvent) => {
+		const onPointerDown = (ev: PointerEvent) => {
 			const target = ev.target;
 			if (!(target instanceof Node)) return;
 			if (panelRef.current?.contains(target) || anchorRef?.current?.contains(target)) return;
 			onDismiss();
 		};
-		window.document.addEventListener('mousedown', onMouseDown, true);
+		window.document.addEventListener('pointerdown', onPointerDown, true);
 		return () => {
 			unreg();
-			window.document.removeEventListener('mousedown', onMouseDown, true);
+			window.document.removeEventListener('pointerdown', onPointerDown, true);
 		};
 	}, [anchorRef, isOpen, onDismiss, zIndex]);
 

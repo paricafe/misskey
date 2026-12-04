@@ -113,11 +113,13 @@ const ContextMenuLayer = memo(({
 	y,
 	items,
 	entered,
+	open,
 }: {
 	x: number;
 	y: number;
 	items: ContextMenuItem[];
 	entered: boolean;
+	open: boolean;
 }) => {
 	const menuRef = useRef<HTMLDivElement | null>(null);
 	const subRef = useRef<HTMLDivElement | null>(null);
@@ -132,7 +134,10 @@ const ContextMenuLayer = memo(({
 			.filter((idx) => idx >= 0)
 	), [items]);
 
-	useEffect(() => registerDismissableLayer(zIndex, closeContextMenu), [zIndex]);
+	useEffect(() => {
+		if (!open) return;
+		return registerDismissableLayer(zIndex, closeContextMenu);
+	}, [open, zIndex]);
 
 	useLayoutEffect(() => {
 		const el = menuRef.current;
@@ -179,6 +184,7 @@ const ContextMenuLayer = memo(({
 	}, [submenu]);
 
 	useEffect(() => {
+		if (!open) return;
 		const onKeyDown = (ev: KeyboardEvent) => {
 			if (interactiveIndices.length === 0) return;
 			if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
@@ -221,14 +227,16 @@ const ContextMenuLayer = memo(({
 		};
 		window.addEventListener('keydown', onKeyDown);
 		return () => window.removeEventListener('keydown', onKeyDown);
-	}, [focusedIndex, interactiveIndices, items, openSubmenu, submenu]);
+	}, [focusedIndex, interactiveIndices, items, open, openSubmenu, submenu]);
 
 	return (
 		<div
 			className={styles.menuBackdrop}
 			data-pakki-layer-z={zIndex}
-			style={{ zIndex }}
-			onMouseDown={closeContextMenu}
+			style={{ zIndex, pointerEvents: open ? undefined : 'none' }}
+			onPointerDown={(ev) => {
+				if (ev.target === ev.currentTarget) closeContextMenu();
+			}}
 			onContextMenu={(ev) => {
 				ev.preventDefault();
 				closeContextMenu();
@@ -239,7 +247,7 @@ const ContextMenuLayer = memo(({
 				className={cx(styles.menu, entered && styles.menuEntered)}
 				role="menu"
 				style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
-				onMouseDown={(ev) => ev.stopPropagation()}
+				onPointerDown={(ev) => ev.stopPropagation()}
 				onClick={(ev) => ev.stopPropagation()}
 			>
 				<MenuItemsPanel
@@ -264,7 +272,7 @@ const ContextMenuLayer = memo(({
 					className={polish.menuSubPanel}
 					role="menu"
 					style={{ left: `${submenu.left}px`, top: `${submenu.top}px`, zIndex: zIndex + 2 }}
-					onMouseDown={(ev) => ev.stopPropagation()}
+					onPointerDown={(ev) => ev.stopPropagation()}
 					onClick={(ev) => ev.stopPropagation()}
 				>
 					<MenuItemsPanel
@@ -360,6 +368,7 @@ export const OverlayPortals = memo(() => {
 						y={menuSnapshot.y}
 						items={menuSnapshot.items}
 						entered={stage === 'entered'}
+						open={Boolean(contextMenu)}
 					/>,
 					window.document.body,
 				)}

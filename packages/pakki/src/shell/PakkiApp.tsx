@@ -3,8 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { bindShellScrollElement } from '@/core/router.js';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useOverlaySnapshot } from '@/core/overlay.js';
+import { bindShellScrollElement, clearPendingScrollTarget, getPendingScrollTarget } from '@/core/router.js';
 import type { PakkiBridge, PakkiOverlayState, PakkiSlotTargets } from '@/core/types.js';
 import { getTopDismissableLayerZIndex } from '@/motion/layers.js';
 import { cx } from '@/shell/h.js';
@@ -36,12 +37,15 @@ function isEditableElement(target: EventTarget | null): boolean {
 
 export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, banners, children }) => {
 	const snapshot = useSyncExternalStore(bridge.subscribe, bridge.getSnapshot, bridge.getSnapshot);
+	const { modals } = useOverlaySnapshot();
 	const [overlay, setOverlay] = useState<PakkiOverlayState>({ kind: 'none' });
 	const [wideOverride, setWideOverride] = useState(false);
 
 	const shellElRef = useRef<HTMLDivElement | null>(null);
 	const searchInputElRef = useRef<HTMLInputElement | null>(null);
 	const prevPathRef = useRef(snapshot.fullPath);
+	const overlayKindRef = useRef(overlay.kind);
+	overlayKindRef.current = overlay.kind;
 	const slotsRef = useRef<PakkiSlotTargets>({ page: null, banners: null });
 	const lastEmittedRef = useRef<PakkiSlotTargets>({ page: null, banners: null });
 
@@ -89,6 +93,9 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, banners, ch
 	const isMobile = snapshot.viewport === 'mobile';
 	const hideRightRail = isMobile || snapshot.viewport !== 'desktop' || wideLayout;
 	const drawerOpen = overlay.kind === 'drawer';
+	const hasBlockingOverlay = drawerOpen
+		|| overlay.kind === 'commandPalette'
+		|| Boolean(modals.postForm || modals.lightbox || modals.dialog || modals.drivePicker || modals.userPicker);
 
 	const stageDrag = useDrawerStageDrag({
 		drawerOpen,
@@ -110,6 +117,9 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, banners, ch
 	useEffect(() => {
 		const handleKeydown = (ev: globalThis.KeyboardEvent) => {
 			if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
+				if (overlayKindRef.current !== 'commandPalette' && isEditableElement(ev.target)) {
+					return;
+				}
 				ev.preventDefault();
 				setOverlay((prev) => prev.kind === 'commandPalette' ? { kind: 'none' } : { kind: 'commandPalette' });
 				return;
@@ -151,12 +161,20 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, banners, ch
 		};
 	}, [drawerOpen]);
 
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (prevPathRef.current === snapshot.fullPath) return;
 		prevPathRef.current = snapshot.fullPath;
 		stageDrag.finishStageDrag({ kind: 'none' });
-		if (isMobile) {
-			shellElRef.current?.scrollTo({ top: 0, behavior: 'instant' });
+		const shell = shellElRef.current;
+		if (!shell) return;
+		const targetY = getPendingScrollTarget();
+		if (targetY != null) {
+			shell.scrollTop = targetY;
+			if (targetY === 0 || shell.scrollTop >= targetY - 2) {
+				clearPendingScrollTarget();
+			}
+		} else if (isMobile) {
+			shell.scrollTop = 0;
 		}
 	}, [isMobile, snapshot.fullPath, stageDrag]);
 
@@ -189,7 +207,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, banners, ch
 			>
 				<div
 					ref={setShellRef}
-					className={cx(shellStyles.shell, drawerOpen && shellStyles.shellLocked)}
+					className={cx(shellStyles.shell, hasBlockingOverlay && shellStyles.shellLocked)}
 					onClick={(ev) => {
 						if (overlay.kind === 'timelineFilter' || overlay.kind === 'timelineCustomize') {
 							const target = ev.target;
@@ -219,21 +237,21 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, banners, ch
 							)}
 							inert={drawerOpen ? true : undefined}
 						>
-							<PakkiTopBar
-								snapshot={snapshot}
-								actions={bridge.actions}
-								overlay={overlay}
-								onSetOverlay={setOverlay}
-								onScrollToTop={scrollToTop}
-							/>
-
 							<div id="pakki-banners-slot" ref={setBannersSlotRef} className={shellStyles.bannersSlot}>
 								{banners}
 							</div>
 
-							<PakkiQuickComposer snapshot={snapshot} actions={bridge.actions} />
-
 							<div id="pakki-page-slot" ref={setPageSlotRef} className={shellStyles.pageSlot}>
+								<PakkiTopBar
+									snapshot={snapshot}
+									actions={bridge.actions}
+									overlay={overlay}
+									onSetOverlay={setOverlay}
+									onScrollToTop={scrollToTop}
+								/>
+
+								<PakkiQuickComposer snapshot={snapshot} actions={bridge.actions} />
+
 								{children}
 							</div>
 						</main>

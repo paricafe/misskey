@@ -29,28 +29,37 @@ export const DrivePickerModal = memo(() => {
 	const [uploading, setUploading] = useState(false);
 	const [selectedFilesMap, setSelectedFilesMap] = useState<Map<string, Misskey.entities.DriveFile>>(() => new Map());
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
+	const loadSeqRef = useRef(0);
+	const sessionSeqRef = useRef(0);
 
 	const currentFolderId = folderTrail.length > 0 ? folderTrail[folderTrail.length - 1].id : null;
 
 	const loadFolder = useCallback(async (folderId: string | null) => {
+		const seq = ++loadSeqRef.current;
 		setLoading(true);
 		try {
 			const [subFolders, folderFiles] = await Promise.all([
 				pakkiApi('drive/folders', { folderId, limit: 30 }),
 				pakkiApi('drive/files', { folderId, limit: 40 }),
 			]);
-			setFolders(subFolders);
-			setFiles(folderFiles);
+			if (seq !== loadSeqRef.current) return;
+			setFolders(Array.isArray(subFolders) ? subFolders : []);
+			setFiles(Array.isArray(folderFiles) ? folderFiles : []);
 		} catch {
+			if (seq !== loadSeqRef.current) return;
 			setFolders([]);
 			setFiles([]);
 		} finally {
-			setLoading(false);
+			if (seq === loadSeqRef.current) {
+				setLoading(false);
+			}
 		}
 	}, []);
 
 	useEffect(() => {
+		sessionSeqRef.current += 1;
 		if (!picker) {
+			loadSeqRef.current += 1;
 			setSelectedFilesMap(new Map());
 			return;
 		}
@@ -75,6 +84,7 @@ export const DrivePickerModal = memo(() => {
 
 	const onUploadChange = async (fileList: FileList | null) => {
 		if (!fileList || fileList.length === 0 || !picker) return;
+		const session = sessionSeqRef.current;
 		setUploading(true);
 		try {
 			const uploaded: Misskey.entities.DriveFile[] = [];
@@ -83,8 +93,10 @@ export const DrivePickerModal = memo(() => {
 					folderId: currentFolderId ?? getPref('uploadFolder') ?? null,
 					isSensitive: Boolean(getAccount()?.alwaysMarkNsfw),
 				});
+				if (session !== sessionSeqRef.current) return;
 				uploaded.push(created);
 			}
+			if (session !== sessionSeqRef.current) return;
 			setFiles((prev) => [...uploaded, ...prev]);
 			if (!picker.multiple && uploaded[0]) {
 				resolveDrivePicker([toAttachedFile(uploaded[0])]);
@@ -96,7 +108,9 @@ export const DrivePickerModal = memo(() => {
 				});
 			}
 		} finally {
-			setUploading(false);
+			if (session === sessionSeqRef.current) {
+				setUploading(false);
+			}
 		}
 	};
 

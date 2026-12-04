@@ -254,12 +254,13 @@
 }
 
 .lightboxStage {
+	position: relative;
+	z-index: 1;
 	width: 100%;
 	height: 100%;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	will-change: transform, opacity;
 }
 
 .lightboxMedia {
@@ -269,13 +270,13 @@
 	border-radius: 8px;
 	user-select: none;
 	-webkit-user-drag: none;
-	will-change: transform;
 }
 
 .lightboxClose {
 	position: fixed;
-	top: 16px;
-	right: 16px;
+	z-index: 3;
+	top: calc(16px + env(safe-area-inset-top, 0px));
+	right: calc(16px + env(safe-area-inset-right, 0px));
 	width: 40px;
 	height: 40px;
 	border-radius: 999px;
@@ -286,10 +287,18 @@
 	align-items: center;
 	justify-content: center;
 	cursor: pointer;
+	transition: background-color 140ms ease;
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: rgba(255, 255, 255, 0.28);
+		}
+	}
 }
 
 .lightboxNav {
 	position: fixed;
+	z-index: 3;
 	top: 50%;
 	transform: translateY(-50%);
 	width: 44px;
@@ -302,14 +311,25 @@
 	align-items: center;
 	justify-content: center;
 	cursor: pointer;
+	transition: background-color 140ms ease;
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: rgba(255, 255, 255, 0.28);
+		}
+	}
 }
 
 .lightboxDots {
 	position: fixed;
-	bottom: 18px;
+	z-index: 3;
+	bottom: calc(18px + env(safe-area-inset-bottom, 0px));
 	left: 50%;
 	transform: translateX(-50%);
-	padding: 4px 10px;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 10px;
 	border-radius: 999px;
 	background: rgba(0, 0, 0, 0.52);
 	color: rgba(255, 255, 255, 0.88);

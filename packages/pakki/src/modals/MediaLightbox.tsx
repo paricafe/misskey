@@ -6,6 +6,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type * as Misskey from 'misskey-js';
+import { i18n, tr } from '@/core/i18n.js';
 import { closeLightbox, useOverlaySnapshot } from '@/core/overlay.js';
 import styles from '@/modals/modals.module.scss';
 import polish from '@/modals/overlay-polish.module.scss';
@@ -13,23 +14,31 @@ import { claimZIndex, registerDismissableLayer } from '@/motion/layers.js';
 import { Presence } from '@/motion/presence.js';
 import { Spring1D, SPRING_PRESETS, hapticTick } from '@/motion/spring.js';
 import { cx } from '@/shell/h.js';
-import { Icon } from '@/ui/index.js';
+import { Icon, useDialogFocusTrap } from '@/ui/index.js';
 
 const LightboxLayer = memo(({
 	files,
 	initialIndex,
 	entered,
+	open,
 }: {
 	files: Misskey.entities.DriveFile[];
 	initialIndex: number;
 	entered: boolean;
+	open: boolean;
 }) => {
 	const [idx, setIdx] = useState(initialIndex);
 	const [scale, setScale] = useState(1);
 	const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 	const [dismissOffsetY, setDismissOffsetY] = useState(0);
 	const [swipeOffsetX, setSwipeOffsetX] = useState(0);
+	const rootRef = useRef<HTMLDivElement | null>(null);
+	const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 	const stageRef = useRef<HTMLDivElement | null>(null);
+	const scaleRef = useRef(scale);
+	const panRef = useRef(pan);
+	scaleRef.current = scale;
+	panRef.current = pan;
 	const zIndex = useMemo(() => claimZIndex('lightbox'), []);
 	const total = files.length;
 
@@ -41,11 +50,22 @@ const LightboxLayer = memo(({
 	}, []);
 
 	useEffect(() => {
+		if (!open) return;
 		setIdx(initialIndex);
 		resetTransform();
-	}, [files, initialIndex, resetTransform]);
+	}, [files, initialIndex, open, resetTransform]);
 
-	useEffect(() => registerDismissableLayer(zIndex, closeLightbox), [zIndex]);
+	useEffect(() => {
+		if (!open) return;
+		return registerDismissableLayer(zIndex, closeLightbox);
+	}, [open, zIndex]);
+
+	useDialogFocusTrap({
+		active: open,
+		containerRef: rootRef,
+		zIndex,
+		initialFocusRef: closeBtnRef,
+	});
 
 	const stepSlide = useCallback((delta: number) => {
 		if (total <= 1) return;
@@ -56,6 +76,7 @@ const LightboxLayer = memo(({
 	}, [total]);
 
 	useEffect(() => {
+		if (!open) return;
 		const onKey = (ev: KeyboardEvent) => {
 			if (ev.key === 'ArrowLeft') stepSlide(-1);
 			if (ev.key === 'ArrowRight') stepSlide(1);
@@ -71,11 +92,11 @@ const LightboxLayer = memo(({
 		};
 		window.addEventListener('keydown', onKey);
 		return () => window.removeEventListener('keydown', onKey);
-	}, [resetTransform, stepSlide]);
+	}, [open, resetTransform, stepSlide]);
 
 	useEffect(() => {
 		const stage = stageRef.current;
-		if (!stage) return;
+		if (!open || !stage) return;
 		const springX = new Spring1D(0);
 		const springY = new Spring1D(0);
 		let dragging = false;
@@ -97,13 +118,13 @@ const LightboxLayer = memo(({
 			springY.stop();
 			dragging = true;
 			pointerId = ev.pointerId;
-			mode = scale > 1.05 ? 'pan' : 'undecided';
+			mode = scaleRef.current > 1.05 ? 'pan' : 'undecided';
 			startX = ev.clientX;
 			startY = ev.clientY;
 			lastX = startX;
 			lastY = startY;
-			startPanX = pan.x;
-			startPanY = pan.y;
+			startPanX = panRef.current.x;
+			startPanY = panRef.current.y;
 			lastT = window.performance.now();
 			velX = 0;
 			velY = 0;
@@ -183,23 +204,48 @@ const LightboxLayer = memo(({
 			window.removeEventListener('pointerup', onUp);
 			window.removeEventListener('pointercancel', onUp);
 		};
-	}, [pan.x, pan.y, scale, stepSlide, total]);
+	}, [open, stepSlide, total]);
 
 	const safeIdx = Math.max(0, Math.min(idx, total - 1));
 	const file = files[safeIdx];
+	const isVideo = Boolean(file?.type?.startsWith('video/'));
+	const isAudio = Boolean(file?.type?.startsWith('audio/'));
+
+	useEffect(() => {
+		const stage = stageRef.current;
+		if (!stage || isVideo || isAudio) return;
+		const onWheel = (ev: WheelEvent) => {
+			ev.preventDefault();
+			const delta = ev.deltaY < 0 ? 0.22 : -0.22;
+			setScale((s) => {
+				const next = Math.max(1, Math.min(4, Number((s + delta).toFixed(2))));
+				if (next <= 1.02) setPan({ x: 0, y: 0 });
+				return next;
+			});
+		};
+		stage.addEventListener('wheel', onWheel, { passive: false });
+		return () => stage.removeEventListener('wheel', onWheel);
+	}, [isAudio, isVideo]);
+
 	if (!file) return null;
 
-	const isVideo = file.type?.startsWith('video/');
-	const isAudio = file.type?.startsWith('audio/');
 	const dismissOpacity = Math.max(0.28, 1 - Math.abs(dismissOffsetY) / 360);
+	const dialogLabel = file.comment || file.name || tr(i18n.ts.image, 'Media');
 
 	return (
 		<div
+			ref={rootRef}
+			tabIndex={-1}
 			className={cx(styles.lightboxRoot, entered && styles.lightboxRootEntered)}
 			data-pakki-layer-z={zIndex}
-			style={{ zIndex, background: `rgba(8, 8, 12, ${(0.92 * dismissOpacity).toFixed(3)})` }}
+			style={{
+				zIndex,
+				background: `rgba(8, 8, 12, ${(0.92 * dismissOpacity).toFixed(3)})`,
+				pointerEvents: open ? undefined : 'none',
+			}}
 			role="dialog"
 			aria-modal="true"
+			aria-label={dialogLabel}
 			onClick={closeLightbox}
 		>
 			<div className={polish.lightboxControls} onClick={(ev) => ev.stopPropagation()}>
@@ -241,13 +287,22 @@ const LightboxLayer = memo(({
 					rel="noopener noreferrer"
 					className={polish.lightboxChip}
 					style={{ textDecoration: 'none' }}
-					aria-label="Open original"
+					aria-label={tr(i18n.ts.openInNewTab, 'Open original')}
 				>
 					<Icon name="external-link" size={16} />
 				</a>
 			</div>
 
-			<button type="button" className={styles.lightboxClose} onClick={closeLightbox} aria-label="Close">
+			<button
+				ref={closeBtnRef}
+				type="button"
+				className={styles.lightboxClose}
+				onClick={(ev) => {
+					ev.stopPropagation();
+					closeLightbox();
+				}}
+				aria-label={tr(i18n.ts.close, 'Close')}
+			>
 				<Icon name="x" size={18} />
 			</button>
 
@@ -271,16 +326,6 @@ const LightboxLayer = memo(({
 				className={styles.lightboxStage}
 				data-pakki-lightbox-stage="true"
 				onClick={(ev) => ev.stopPropagation()}
-				onWheel={(ev) => {
-					if (isVideo || isAudio) return;
-					ev.preventDefault();
-					const delta = ev.deltaY < 0 ? 0.22 : -0.22;
-					setScale((s) => {
-						const next = Math.max(1, Math.min(4, Number((s + delta).toFixed(2))));
-						if (next <= 1.02) setPan({ x: 0, y: 0 });
-						return next;
-					});
-				}}
 				onDoubleClick={() => {
 					if (isVideo || isAudio) return;
 					if (scale > 1.05) {
@@ -364,6 +409,7 @@ export const MediaLightbox = memo(() => {
 					files={active.files}
 					initialIndex={active.index}
 					entered={stage === 'entered'}
+					open={Boolean(lightbox)}
 				/>,
 				window.document.body,
 			)}

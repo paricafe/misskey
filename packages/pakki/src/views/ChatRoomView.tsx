@@ -169,32 +169,51 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 							}}
 						/>
 						{attachedFile && (
-							<div className={styles.attachedFileChip} onClick={() => setAttachedFile(null)}>
+							<button
+								type="button"
+								className={cx('_button', styles.attachedFileChip)}
+								aria-label={`${i18n.ts.remove}: ${attachedFile.name}`}
+								onClick={() => setAttachedFile(null)}
+							>
 								<span>{attachedFile.name}</span>
 								<Icon name="x" />
-							</div>
+							</button>
 						)}
 						<div className={styles.composerBar}>
-							<button type="button" className={cx('_button', styles.composerBtn)} onClick={() => fileInputRef.current?.click()} onContextMenu={(ev) => {
-								ev.preventDefault();
-								void openDrivePicker(false).then(async (picked) => {
-									const f = picked[0];
-									if (!f) return;
-									const full = await pakkiApi<Misskey.entities.DriveFile>('drive/files/show', { fileId: f.id }).catch(() => null);
-									if (full) setAttachedFile(full);
-								});
-							}}>
+							<button
+								type="button"
+								className={cx('_button', styles.composerBtn)}
+								aria-label={i18n.ts.attachFile}
+								title={i18n.ts.attachFile}
+								onClick={() => fileInputRef.current?.click()}
+								onContextMenu={(ev) => {
+									ev.preventDefault();
+									void openDrivePicker(false).then(async (picked) => {
+										const f = picked[0];
+										if (!f) return;
+										const full = await pakkiApi<Misskey.entities.DriveFile>('drive/files/show', { fileId: f.id }).catch(() => null);
+										if (full) setAttachedFile(full);
+									});
+								}}
+							>
 								<Icon name="photo-plus" />
 							</button>
-							<button type="button" className={cx('_button', styles.composerBtn)} onClick={(ev) => {
-								openReactionPicker(ev.currentTarget, (emoji) => setText((prev) => `${prev}${emoji}`));
-							}}>
+							<button
+								type="button"
+								className={cx('_button', styles.composerBtn)}
+								aria-label={i18n.ts.reaction}
+								title={i18n.ts.reaction}
+								onClick={(ev) => {
+									openReactionPicker(ev.currentTarget, (emoji) => setText((prev) => `${prev}${emoji}`));
+								}}
+							>
 								<Icon name="mood-happy" />
 							</button>
 							<button
 								type="button"
 								disabled={!canSend}
 								className={cx('_button', styles.composerBtn, styles.composerSend)}
+								aria-label={i18n.ts.send}
 								title={i18n.ts.send}
 								onClick={() => void sendMessage()}
 							>
@@ -254,7 +273,13 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 													{files.length > 0 && <NoteMediaGrid mediaList={files} />}
 												</FukidashiBubble>
 												<div className={cx(styles.msgFooter, isMe && styles.msgFooterMe)}>
-													<button type="button" className="_textButton" style={{ color: 'currentColor' }} onClick={(ev) => openMsgMenu(ev, msg)}>
+													<button
+														type="button"
+														className="_textButton"
+														style={{ color: 'currentColor' }}
+														aria-label={i18n.ts.more}
+														onClick={(ev) => openMsgMenu(ev, msg)}
+													>
 														<Icon name="dots-circle-horizontal" />
 													</button>
 													<TimeText time={msg.createdAt} />

@@ -155,6 +155,8 @@ const MediaTile = memo(({
 					</div>
 					<button
 						type="button"
+						aria-label={i18n.ts.more}
+						aria-haspopup="menu"
 						className={cx('_button', styles.menu, styles.menuBottom)}
 						onClick={(ev) => {
 							ev.stopPropagation();
@@ -166,6 +168,7 @@ const MediaTile = memo(({
 					</button>
 					<button
 						type="button"
+						aria-label={i18n.ts.hide}
 						className={cx('_button', styles.menu, styles.menuTop)}
 						onClick={(ev) => {
 							ev.stopPropagation();

@@ -174,7 +174,13 @@ export const NoteDetailView = memo(({ noteId }: { noteId: string }) => {
 					<div style={{ margin: 'var(--MI-margin, 16px) 0' }}>
 						<div className={styles.loadBtnRow}>
 							{!showNext ? (
-								<button type="button" className={cx('_button', styles.loadIconBtn)} onClick={() => void loadNextByUser()}>
+								<button
+									type="button"
+									aria-label={i18n.ts.loadMore}
+									title={i18n.ts.loadMore}
+									className={cx('_button', styles.loadIconBtn)}
+									onClick={() => void loadNextByUser()}
+								>
 									<Icon name="chevron-up" />
 									<Icon name="user" />
 								</button>
@@ -302,7 +308,13 @@ export const NoteDetailView = memo(({ noteId }: { noteId: string }) => {
 
 						<div className={styles.loadBtnRow} style={{ marginTop: 'var(--MI-margin, 16px)' }}>
 							{prevNotes.length === 0 ? (
-								<button type="button" className={cx('_button', styles.loadIconBtn)} onClick={() => void loadPrevByUser()}>
+								<button
+									type="button"
+									aria-label={i18n.ts.loadMore}
+									title={i18n.ts.loadMore}
+									className={cx('_button', styles.loadIconBtn)}
+									onClick={() => void loadPrevByUser()}
+								>
 									<Icon name="chevron-down" />
 									<Icon name="user" />
 								</button>

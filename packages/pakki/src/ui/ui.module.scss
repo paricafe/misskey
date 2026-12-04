@@ -64,8 +64,10 @@
 		transform 120ms var(--pakki-ease-press, ease-out),
 		opacity 140ms ease;
 
-	&:hover:not(:disabled) {
-		background: var(--pakki-surface-control-hover, var(--MI_THEME-buttonHoverBg));
+	@media (hover: hover) and (pointer: fine) {
+		&:hover:not(:disabled) {
+			background: var(--pakki-surface-control-hover, var(--MI_THEME-buttonHoverBg));
+		}
 	}
 
 	&:active:not(:disabled) {
@@ -123,8 +125,10 @@
 	background: var(--pakki-cta-bg, var(--MI_THEME-accent));
 	color: var(--pakki-cta-fg, var(--MI_THEME-fgOnAccent));
 
-	&:hover:not(:disabled) {
-		background: var(--pakki-cta-hover, var(--MI_THEME-accentLighten));
+	@media (hover: hover) and (pointer: fine) {
+		&:hover:not(:disabled) {
+			background: var(--pakki-cta-hover, var(--MI_THEME-accentLighten));
+		}
 	}
 }
 
@@ -132,16 +136,20 @@
 	background: var(--MI_THEME-accentedBg);
 	color: var(--MI_THEME-accent);
 
-	&:hover:not(:disabled) {
-		background: color-mix(in srgb, var(--MI_THEME-accent) 20%, transparent);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover:not(:disabled) {
+			background: color-mix(in srgb, var(--MI_THEME-accent) 20%, transparent);
+		}
 	}
 }
 
 .btnGhost {
 	background: transparent;
 
-	&:hover:not(:disabled) {
-		background: var(--pakki-surface-control);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover:not(:disabled) {
+			background: var(--pakki-surface-control);
+		}
 	}
 }
 
@@ -149,8 +157,10 @@
 	background: color-mix(in srgb, var(--MI_THEME-error) 14%, transparent);
 	color: var(--MI_THEME-error);
 
-	&:hover:not(:disabled) {
-		background: color-mix(in srgb, var(--MI_THEME-error) 22%, transparent);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover:not(:disabled) {
+			background: color-mix(in srgb, var(--MI_THEME-error) 22%, transparent);
+		}
 	}
 }
 

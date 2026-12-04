@@ -7,11 +7,12 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { i18n } from '@/core/i18n.js';
 import type { PakkiBridgeActions, PakkiCommandItem, PakkiSnapshot } from '@/core/types.js';
 import { claimZIndex, registerDismissableLayer } from '@/motion/layers.js';
+import { Presence } from '@/motion/presence.js';
 import { cx } from '@/shell/h.js';
 import { filterCommandItems, resolveSearchTarget } from '@/shell/layout-rules.js';
 import componentStyles from '@/shell/pakki-components.module.scss';
 import styles from '@/shell/pakki-discovery.module.scss';
-import { Icon } from '@/ui/index.js';
+import { Icon, useDialogFocusTrap } from '@/ui/index.js';
 
 type PakkiCommandPaletteProps = {
 	isOpen: boolean;
@@ -32,31 +33,31 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 }) => {
 	const [query, setQuery] = useState('');
 	const [activeIndex, setActiveIndex] = useState(0);
+	const panelRef = useRef<HTMLDivElement | null>(null);
 	const inputRef = useRef<HTMLInputElement | null>(null);
-	const previousFocusRef = useRef<HTMLElement | null>(null);
-	const zIndex = useMemo(() => (isOpen ? claimZIndex('dialog') : 0), [isOpen]);
+	const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+	const activeZ = useMemo(() => (isOpen ? claimZIndex('dialog') : 0), [isOpen]);
+	const zRef = useRef(activeZ);
+	if (activeZ > 0) zRef.current = activeZ;
+	const zIndex = isOpen ? activeZ : zRef.current;
 
 	useEffect(() => {
 		if (!isOpen) return;
 		return registerDismissableLayer(zIndex, onDismiss);
 	}, [isOpen, onDismiss, zIndex]);
 
+	useDialogFocusTrap({
+		active: isOpen,
+		containerRef: panelRef,
+		zIndex,
+		initialFocusRef: inputRef,
+	});
+
 	useEffect(() => {
 		if (!isOpen) {
 			setQuery('');
 			setActiveIndex(0);
-			const prev = previousFocusRef.current;
-			previousFocusRef.current = null;
-			if (prev && prev.isConnected) {
-				prev.focus();
-			}
-			return;
 		}
-		if (window.document.activeElement instanceof HTMLElement) {
-			previousFocusRef.current = window.document.activeElement;
-		}
-		const timerId = window.setTimeout(() => inputRef.current?.focus(), 0);
-		return () => window.clearTimeout(timerId);
 	}, [isOpen]);
 
 	const baseItems = useMemo<PakkiCommandItem[]>(() => {
@@ -143,25 +144,34 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 		setActiveIndex(0);
 	}, [results.length]);
 
-	if (!isOpen) return null;
+	useEffect(() => {
+		if (!isOpen) return;
+		const activeBtn = itemRefs.current[activeIndex];
+		if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+			activeBtn.scrollIntoView({ block: 'nearest' });
+		}
+	}, [activeIndex, isOpen]);
 
 	const runItem = (item: PakkiCommandItem) => {
+		if (!isOpen) return;
 		onDismiss();
 		item.run();
 	};
 
-	return (
+	const renderPalette = (entered: boolean) => (
 		<div
-			className={styles.paletteBackdrop}
+			className={cx(styles.paletteBackdrop, entered && styles.paletteBackdropEntered)}
 			data-pakki-layer-z={zIndex}
-			style={{ zIndex }}
+			style={{ zIndex, pointerEvents: isOpen ? undefined : 'none' }}
 			role="presentation"
-			onClick={(ev) => {
+			onMouseDown={(ev) => {
 				if (ev.target === ev.currentTarget) onDismiss();
 			}}
 		>
 			<div
-				className={styles.palettePanel}
+				ref={panelRef}
+				tabIndex={-1}
+				className={cx(styles.palettePanel, entered && styles.palettePanelEntered)}
 				role="dialog"
 				aria-modal={true}
 				aria-label={i18n.ts._pakki.quickJump}
@@ -177,10 +187,7 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 						aria-label={i18n.ts._pakki.commandPalettePlaceholder}
 						onChange={(ev) => setQuery(ev.target.value)}
 						onKeyDown={(ev) => {
-							if (ev.key === 'Escape') {
-								ev.preventDefault();
-								onDismiss();
-							} else if (ev.key === 'ArrowDown') {
+							if (ev.key === 'ArrowDown') {
 								ev.preventDefault();
 								setActiveIndex((idx) => results.length === 0 ? 0 : (idx + 1) % results.length);
 							} else if (ev.key === 'ArrowUp') {
@@ -211,6 +218,7 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 						: results.map((item, idx) => (
 							<button
 								key={item.id}
+								ref={(node) => { itemRefs.current[idx] = node; }}
 								type="button"
 								role="option"
 								aria-selected={idx === activeIndex}
@@ -230,5 +238,11 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 				</div>
 			</div>
 		</div>
+	);
+
+	return (
+		<Presence present={isOpen} exitDurationMs={160}>
+			{(stage) => renderPalette(stage === 'entered')}
+		</Presence>
 	);
 });

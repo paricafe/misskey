@@ -226,7 +226,14 @@ export function closeDialog(confirmedOrValue: boolean | string | null): void {
 	}
 }
 
+const toastTimers = new Map<string, number>();
+
 export function dismissToast(id: string): void {
+	const timer = toastTimers.get(id);
+	if (timer != null) {
+		window.clearTimeout(timer);
+		toastTimers.delete(id);
+	}
 	updateState((prev) => ({
 		...prev,
 		toasts: prev.toasts.filter((t) => t.id !== id),
@@ -235,9 +242,22 @@ export function dismissToast(id: string): void {
 
 export function showToast(text: string, type: ToastItem['type'] = 'success'): void {
 	const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-	updateState((prev) => ({
-		...prev,
-		toasts: [...prev.toasts, { id, text, type }],
-	}));
-	window.setTimeout(() => dismissToast(id), 2800);
+	updateState((prev) => {
+		const trimmed = prev.toasts.length >= 4 ? prev.toasts.slice(-3) : prev.toasts;
+		if (prev.toasts.length >= 4) {
+			for (const dropped of prev.toasts.slice(0, prev.toasts.length - 3)) {
+				const t = toastTimers.get(dropped.id);
+				if (t != null) {
+					window.clearTimeout(t);
+					toastTimers.delete(dropped.id);
+				}
+			}
+		}
+		return {
+			...prev,
+			toasts: [...trimmed, { id, text, type }],
+		};
+	});
+	const timer = window.setTimeout(() => dismissToast(id), 2800);
+	toastTimers.set(id, timer);
 }

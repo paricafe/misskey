@@ -116,7 +116,7 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 				onClick={(ev) => {
 					if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) {
 						ev.preventDefault();
-						navigateTo(path, { mode: 'replace' });
+						navigateTo(path, { mode: narrow ? 'push' : 'replace' });
 					}
 				}}
 			>

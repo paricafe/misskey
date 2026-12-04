@@ -5,7 +5,7 @@
 
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { claimZIndex, registerDismissableLayer } from '@/motion/layers.js';
+import { claimZIndex, measureSafeContentBounds, registerDismissableLayer } from '@/motion/layers.js';
 import { Presence } from '@/motion/presence.js';
 import { cx } from '@/shell/h.js';
 import { Icon } from '@/ui/Icon.js';
@@ -62,13 +62,15 @@ export function Select<T extends string = string>({
 		const trigger = triggerRef.current;
 		if (!trigger) return;
 		const r = trigger.getBoundingClientRect();
-		const width = Math.max(180, Math.min(r.width, window.innerWidth - 16));
-		const estH = Math.min(320, filtered.length * 36 + (allowSearch ? 52 : 16));
-		const spaceBelow = window.innerHeight - r.bottom - 8;
-		const spaceAbove = r.top - 8;
+		const bounds = measureSafeContentBounds(trigger, 8);
+		const width = Math.max(180, Math.min(r.width, bounds.right - bounds.left));
+		const measuredH = menuRef.current?.offsetHeight;
+		const estH = measuredH && measuredH > 0 ? measuredH : Math.min(320, filtered.length * 36 + (allowSearch ? 52 : 16));
+		const spaceBelow = bounds.bottom - r.bottom;
+		const spaceAbove = r.top - bounds.top;
 		const flipUp = spaceBelow < estH && spaceAbove > spaceBelow;
-		const top = flipUp ? Math.max(8, r.top - estH - 6) : Math.min(window.innerHeight - estH - 8, r.bottom + 6);
-		const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
+		const top = flipUp ? Math.max(bounds.top, r.top - estH - 6) : Math.max(bounds.top, Math.min(bounds.bottom - estH, r.bottom + 6));
+		const left = Math.max(bounds.left, Math.min(r.left, bounds.right - width));
 		setCoords({
 			left,
 			top,
@@ -105,10 +107,12 @@ export function Select<T extends string = string>({
 		};
 		window.document.addEventListener('pointerdown', onOutsideDown, true);
 		window.addEventListener('resize', reposition);
+		window.addEventListener('scroll', reposition, true);
 		return () => {
 			unreg();
 			window.document.removeEventListener('pointerdown', onOutsideDown, true);
 			window.removeEventListener('resize', reposition);
+			window.removeEventListener('scroll', reposition, true);
 		};
 	}, [open, reposition, zIndex]);
 
@@ -184,6 +188,18 @@ export function Select<T extends string = string>({
 									onChange={(ev) => {
 										setQuery(ev.target.value);
 										setActiveIndex(0);
+									}}
+									onKeyDown={(ev) => {
+										if (ev.key === 'ArrowDown') {
+											ev.preventDefault();
+											setActiveIndex((i) => Math.min(filtered.length - 1, i + 1));
+										} else if (ev.key === 'ArrowUp') {
+											ev.preventDefault();
+											setActiveIndex((i) => Math.max(0, i - 1));
+										} else if (ev.key === 'Enter' && filtered[activeIndex]) {
+											ev.preventDefault();
+											pick(filtered[activeIndex]);
+										}
 									}}
 								/>
 							</div>

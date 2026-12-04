@@ -43,11 +43,20 @@ import { PakkiComposerExtras } from '@/shell/PakkiComposerExtras.js';
 import { PakkiComposerToolbar } from '@/shell/PakkiComposerToolbar.js';
 import composerStyles from '@/shell/pakki-composer.module.scss';
 import { claimZIndex, registerDismissableLayer } from '@/motion/layers.js';
-import { Icon } from '@/ui/index.js';
+import { Presence } from '@/motion/presence.js';
+import { Icon, useDialogFocusTrap } from '@/ui/index.js';
 
 const VISIBILITY_CYCLE: readonly PakkiNoteVisibility[] = ['public', 'home', 'followers', 'specified'];
 
-const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) => {
+const PostFormDialogBody = memo(({
+	formProps,
+	open,
+	entered,
+}: {
+	formProps: PostFormProps;
+	open: boolean;
+	entered: boolean;
+}) => {
 	const account = getAccount();
 	const instance = getInstance();
 	const maxNoteTextLength = instance.maxNoteTextLength ?? 3000;
@@ -68,9 +77,11 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 	const [moreToolsOpen, setMoreToolsOpen] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
 
+	const dialogRef = useRef<HTMLDivElement | null>(null);
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 	const closingRef = useRef(false);
+	const pointerStartedInsideRef = useRef(false);
 
 	const draftPayload = useMemo<PostDraftPayload>(() => ({
 		text,
@@ -139,17 +150,23 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 		uploadingCount,
 	]);
 
-	useEffect(() => {
-		textareaRef.current?.focus();
-	}, []);
-
 	const zIndex = useMemo(() => claimZIndex('modal'), []);
 
-	useEffect(() => registerDismissableLayer(zIndex, () => {
-		if (!submitting) {
-			void requestClose(false);
-		}
-	}), [requestClose, submitting, zIndex]);
+	useEffect(() => {
+		if (!open) return;
+		return registerDismissableLayer(zIndex, () => {
+			if (!submitting) {
+				void requestClose(false);
+			}
+		});
+	}, [open, requestClose, submitting, zIndex]);
+
+	useDialogFocusTrap({
+		active: open,
+		containerRef: dialogRef,
+		zIndex,
+		initialFocusRef: textareaRef,
+	});
 
 	const insertAtCursor = useCallback((snippet: string) => {
 		markDraftDirty();
@@ -255,12 +272,12 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 		cwOpen,
 		cw,
 	});
-	const canSubmit = !recipientsBlocked && cwValid && (
+	const canSubmit = open && !recipientsBlocked && cwValid && (
 		hasContent || (Boolean(formProps.renote) && !submitting && uploadingCount === 0 && text.length <= maxNoteTextLength)
 	);
 
 	const submit = useCallback(async () => {
-		if (!canSubmit) return;
+		if (!open || !canSubmit) return;
 		if (!account) {
 			await alertDialog(i18n.ts.signinRequired, 'info');
 			return;
@@ -297,6 +314,7 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 		effectiveLocalOnly,
 		formProps,
 		markSubmitted,
+		open,
 		poll,
 		reactionAcceptance,
 		scheduledAt,
@@ -309,9 +327,25 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 	const showAdvancedTools = moreToolsOpen || cwOpen || reactionAcceptance != null || effectiveLocalOnly || visibility === 'specified';
 
 	return (
-		<div className={cx(styles.backdrop, styles.backdropEntered)} data-pakki-layer-z={zIndex} style={{ zIndex }} onClick={() => void requestClose(true)}>
+		<div
+			className={cx(styles.backdrop, entered && styles.backdropEntered)}
+			data-pakki-layer-z={zIndex}
+			style={{ zIndex, pointerEvents: open ? undefined : 'none' }}
+			onPointerDown={(ev) => {
+				pointerStartedInsideRef.current = ev.target !== ev.currentTarget;
+			}}
+			onClick={(ev) => {
+				const startedInside = pointerStartedInsideRef.current;
+				pointerStartedInsideRef.current = false;
+				if (!startedInside && ev.target === ev.currentTarget) {
+					void requestClose(true);
+				}
+			}}
+		>
 			<div
-				className={cx(styles.dialogBox, styles.dialogBoxEntered, styles.postBox)}
+				ref={dialogRef}
+				tabIndex={-1}
+				className={cx(styles.dialogBox, entered && styles.dialogBoxEntered, styles.postBox)}
 				role="dialog"
 				aria-modal="true"
 				aria-label={title}
@@ -459,8 +493,27 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 export const PostFormModal = memo(() => {
 	const { modals } = useOverlaySnapshot();
 	const postForm = modals.postForm;
-	if (!postForm) return null;
-	const p = postForm.props;
-	const formKey = `${p.reply?.id ?? ''}:${p.renote?.id ?? ''}:${p.channel?.id ?? ''}:${p.specified?.id ?? ''}:${p.initialText ?? ''}`;
-	return createPortal(<PostFormDialogBody key={formKey} formProps={p} />, window.document.body);
+	const prevPostFormRef = useRef<typeof postForm>(null);
+	const seqRef = useRef(0);
+	const lastRef = useRef<{ props: PostFormProps; seq: number } | null>(null);
+	if (postForm && postForm !== prevPostFormRef.current) {
+		seqRef.current += 1;
+		lastRef.current = { props: postForm.props, seq: seqRef.current };
+	}
+	prevPostFormRef.current = postForm;
+	const active = lastRef.current;
+
+	return (
+		<Presence present={Boolean(postForm)} exitDurationMs={190}>
+			{(stage) => active && createPortal(
+				<PostFormDialogBody
+					key={active.seq}
+					formProps={active.props}
+					open={Boolean(postForm)}
+					entered={stage === 'entered'}
+				/>,
+				window.document.body,
+			)}
+		</Presence>
+	);
 });

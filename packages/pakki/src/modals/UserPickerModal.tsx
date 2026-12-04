@@ -21,8 +21,14 @@ export const UserPickerModal = memo(() => {
 	const [loading, setLoading] = useState(false);
 
 	useEffect(() => {
-		if (!picker) return;
+		if (!picker) {
+			setUsers([]);
+			setLoading(false);
+			return;
+		}
 		setQuery('');
+		setUsers([]);
+		setLoading(true);
 	}, [picker]);
 
 	useEffect(() => {
@@ -35,7 +41,7 @@ export const UserPickerModal = memo(() => {
 				: pakkiApi('users', { limit: 20, origin: 'local' });
 			void req
 				.then((list) => {
-					if (alive) setUsers(list as Misskey.entities.UserLite[]);
+					if (alive) setUsers(Array.isArray(list) ? (list as Misskey.entities.UserLite[]) : []);
 				})
 				.catch(() => {
 					if (alive) setUsers([]);

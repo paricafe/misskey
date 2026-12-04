@@ -351,19 +351,31 @@
 	border-radius: var(--pakki-radius-xs);
 	corner-shape: var(--pakki-corner);
 	color: var(--pakki-fg-muted);
+	transition:
+		background-color 140ms var(--pakki-ease-out),
+		color 140ms var(--pakki-ease-out),
+		transform 120ms var(--pakki-ease-press);
 
-	&:hover {
-		background: var(--pakki-surface-nested);
-		color: var(--MI_THEME-fg);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-nested);
+			color: var(--MI_THEME-fg);
+		}
+	}
+
+	&:active:not(:disabled) {
+		transform: scale(0.94);
 	}
 
 	&:disabled {
 		opacity: 0.36;
 		cursor: default;
 
-		&:hover {
-			background: transparent;
-			color: var(--pakki-fg-muted);
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				background: transparent;
+				color: var(--pakki-fg-muted);
+			}
 		}
 	}
 }

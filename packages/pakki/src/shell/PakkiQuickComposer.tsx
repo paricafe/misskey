@@ -137,9 +137,14 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 	}, [actions, attachedFiles]);
 
 	const handleAddRecipient = useCallback(async () => {
-		const picked = await actions.pickUser();
-		if (!picked) return;
-		setVisibleUsers((prev) => prev.some((u) => u.id === picked.id) ? prev : [...prev, picked]);
+		holdingOpenRef.current = true;
+		try {
+			const picked = await actions.pickUser();
+			if (!picked) return;
+			setVisibleUsers((prev) => prev.some((u) => u.id === picked.id) ? prev : [...prev, picked]);
+		} finally {
+			holdingOpenRef.current = false;
+		}
 	}, [actions]);
 
 	const handlePickEmoji = useCallback((anchorEl: HTMLElement | null) => {
@@ -243,6 +248,7 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 		|| attachedFiles.length > 0
 		|| poll != null
 		|| cwOpen
+		|| visibleUsers.length > 0
 		|| reactionAcceptance != null
 		|| uploadingCount > 0;
 	const isExpanded = expanded || hasDraftContent;

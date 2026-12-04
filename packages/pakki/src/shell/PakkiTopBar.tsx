@@ -79,16 +79,16 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	useEffect(() => {
 		if (!filterOpen) return;
 		const unreg = registerDismissableLayer(filterZIndex, () => onSetOverlay({ kind: 'none' }));
-		const onMouseDown = (ev: MouseEvent) => {
+		const onPointerDown = (ev: PointerEvent) => {
 			const target = ev.target;
 			if (!(target instanceof Node)) return;
 			if (filterPopoverRef.current?.contains(target) || filterButtonRef.current?.contains(target)) return;
 			onSetOverlay({ kind: 'none' });
 		};
-		window.document.addEventListener('mousedown', onMouseDown, true);
+		window.document.addEventListener('pointerdown', onPointerDown, true);
 		return () => {
 			unreg();
-			window.document.removeEventListener('mousedown', onMouseDown, true);
+			window.document.removeEventListener('pointerdown', onPointerDown, true);
 		};
 	}, [filterOpen, filterZIndex, onSetOverlay]);
 
@@ -282,7 +282,8 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 					className={styles.tabIndicator}
 					style={{
 						opacity: indicatorBox.w > 0 ? 1 : 0,
-						transform: `translate3d(${indicatorBox.x}px, 0, 0) scaleX(${(indicatorBox.w / 100).toFixed(4)})`,
+						width: `${indicatorBox.w}px`,
+						transform: `translate3d(${indicatorBox.x}px, 0, 0)`,
 					}}
 				/>
 			</div>

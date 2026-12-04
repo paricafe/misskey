@@ -37,11 +37,22 @@ export function RouteTransitionStage({
 		if (prevSeqRef.current === navSeq) return;
 		prevSeqRef.current = navSeq;
 		const el = innerRef.current;
-		if (!el || !motionEnabled() || direction === 'replace') return;
+		const clearStyle = () => {
+			if (!el) return;
+			el.style.transform = '';
+			el.style.opacity = '';
+			el.style.willChange = '';
+		};
+		if (!el || !motionEnabled() || direction === 'replace') {
+			springRef.current?.stop();
+			clearStyle();
+			return;
+		}
 
 		if (!springRef.current) springRef.current = new Spring1D(0);
 		const spring = springRef.current;
 		spring.stop();
+		el.style.willChange = 'transform, opacity';
 
 		if (direction === 'push') {
 			spring.setImmediate(20);
@@ -55,6 +66,7 @@ export function RouteTransitionStage({
 					el.style.transform = x === 0 ? '' : `translate3d(${x.toFixed(2)}px, 0, 0)`;
 					el.style.opacity = x === 0 ? '' : (0.72 + p * 0.28).toFixed(3);
 				},
+				onComplete: clearStyle,
 			});
 		} else if (direction === 'pop') {
 			spring.setImmediate(-16);
@@ -68,6 +80,7 @@ export function RouteTransitionStage({
 					el.style.transform = x === 0 ? '' : `translate3d(${x.toFixed(2)}px, 0, 0)`;
 					el.style.opacity = x === 0 ? '' : (0.78 + p * 0.22).toFixed(3);
 				},
+				onComplete: clearStyle,
 			});
 		} else {
 			spring.setImmediate(8);
@@ -81,11 +94,13 @@ export function RouteTransitionStage({
 					el.style.transform = y === 0 ? '' : `translate3d(0, ${y.toFixed(2)}px, 0)`;
 					el.style.opacity = y === 0 ? '' : (0.84 + p * 0.16).toFixed(3);
 				},
+				onComplete: clearStyle,
 			});
 		}
 
 		return () => {
 			spring.stop();
+			clearStyle();
 		};
 	}, [direction, navSeq, routeKey]);
 

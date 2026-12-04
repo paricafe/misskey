@@ -3,11 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useEffect, type CSSProperties, type ReactNode } from 'react';
+import { memo, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import type * as Misskey from 'misskey-js';
+import { i18n, tr } from '@/core/i18n.js';
 import { goBack, scrollShellToTop, updateDocumentTitle } from '@/core/router.js';
 import { canAccessDirectMessages } from '@/core/direct-message.js';
 import { getAccount, getInstance, useSession } from '@/core/session.js';
+import { resolveViewportMode } from '@/core/theme.js';
 import { Avatar } from '@/note/Primitives.js';
 import { cx } from '@/shell/h.js';
 import { isPakkiPeerRoute } from '@/shell/layout-rules.js';
@@ -60,12 +62,21 @@ export const PageWithHeader = memo(({
 }) => {
 	const { account } = useSession();
 	const me = account ?? getAccount();
+	const [isMobileViewport, setIsMobileViewport] = useState(() => (
+		typeof window !== 'undefined' ? resolveViewportMode() === 'mobile' : false
+	));
+
+	useEffect(() => {
+		const onResize = () => setIsMobileViewport(resolveViewportMode() === 'mobile');
+		window.addEventListener('resize', onResize);
+		return () => window.removeEventListener('resize', onResize);
+	}, []);
+
 	const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
 	const cleanPath = pathname.replace(/\/+$/, '') || '/';
 	const isTimelinePath = cleanPath === '/' || cleanPath === '/timeline';
 	const chatAvailable = canAccessDirectMessages(me, getInstance().federation);
 	const peerRoute = isPakkiPeerRoute(pathname, Boolean(me), chatAvailable);
-	const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 720;
 	const showDrawerBtn = !slim && isMobileViewport && !isTimelinePath && peerRoute;
 	const showBackBtn = !slim && cleanPath !== '/' && !showDrawerBtn;
 	const hasNarrowTabs = isMobileViewport && !hideTitle && tabs.length > 0;
@@ -119,6 +130,7 @@ export const PageWithHeader = memo(({
 								{showDrawerBtn && (
 									<button
 										type="button"
+										aria-label={tr(i18n.ts.menu, 'Menu')}
 										className={cx('_button', styles.pakkiMobileAvatarBtn)}
 										data-pakki-drawer-trigger="true"
 										onClick={() => window.dispatchEvent(new CustomEvent('pakki:toggle-drawer'))}
@@ -132,6 +144,7 @@ export const PageWithHeader = memo(({
 								{showBackBtn && (
 									<button
 										type="button"
+										aria-label={tr(i18n.ts.goBack, 'Back')}
 										className={cx('_button', styles.pakkiBackButton)}
 										onClick={() => goBack()}
 									>

@@ -84,8 +84,10 @@ export const ThreadFold = memo(({
 	const pendingOpenStartRef = useRef(false);
 	const expandedRef = useRef(expanded);
 	const animatingRef = useRef(animating);
+	const foldIdentityRef = useRef(foldIdentityKey);
 	expandedRef.current = expanded;
 	animatingRef.current = animating;
+	foldIdentityRef.current = foldIdentityKey;
 
 	const displayNotes = useMemo<Misskey.entities.Note[]>(() => {
 		const exclude = new Set(excludeIds ?? []);
@@ -348,24 +350,28 @@ export const ThreadFold = memo(({
 		}
 
 		const startIdentity = foldIdentityKey;
+		let nextConversation = loadedConversation;
 		if (!hasInlineNotes) {
 			const targetId = fetchNoteId;
 			if (!targetId) return;
-			if (loadedConversation == null && !mock) {
+			if (nextConversation == null && !mock) {
 				setLoading(true);
 				try {
 					const res = await fetchThreadConversation(targetId);
-					if (foldIdentityKey !== startIdentity) return;
+					if (foldIdentityRef.current !== startIdentity) return;
+					nextConversation = res;
 					setLoadedConversation(res);
 				} catch {
-					setLoading(false);
+					if (foldIdentityRef.current === startIdentity) {
+						setLoading(false);
+					}
 					return;
 				}
 				setLoading(false);
 			}
 		}
 
-		if (displayNotes.length === 0 && !hasInlineNotes && loadedConversation == null) {
+		if (displayNotes.length === 0 && !hasInlineNotes && (!nextConversation || nextConversation.length === 0)) {
 			return;
 		}
 		pendingOpenStartRef.current = true;

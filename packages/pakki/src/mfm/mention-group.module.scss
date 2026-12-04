@@ -7,7 +7,7 @@
 	--mention-pill-bg: rgba(59, 130, 246, 0.08);
 	--mention-pill-bg-hover: rgba(59, 130, 246, 0.14);
 	--mention-pill-border: rgba(59, 130, 246, 0.22);
-	--mention-pill-at: #2b6cb0;
+	--mention-pill-at: #1d5594;
 
 	appearance: none;
 	-webkit-appearance: none;
@@ -28,8 +28,10 @@
 	user-select: none;
 	transition: background-color 140ms ease, border-color 140ms ease;
 
-	&:hover {
-		background: var(--mention-pill-bg-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--mention-pill-bg-hover);
+		}
 	}
 }
 
@@ -70,7 +72,7 @@
 	--mention-popover-bg: rgba(59, 130, 246, 0.08);
 	--mention-popover-open-bg: color-mix(in srgb, var(--MI_THEME-panel) 72%, rgb(59 130 246) 10%);
 	--mention-popover-border: rgba(59, 130, 246, 0.24);
-	--mention-popover-at: #2b6cb0;
+	--mention-popover-at: #1d5594;
 	--morph-surface: 0;
 
 	position: fixed;

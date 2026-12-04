@@ -109,7 +109,8 @@ body[data-ui='pakki'] {
 		flex-direction: column;
 		overflow: hidden;
 
-		> div {
+		> div,
+		> div > div {
 			flex: 1 1 0;
 			min-height: 0;
 			display: flex;

@@ -6,6 +6,7 @@
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from '@/ui/Button.js';
 export { CodeEditor } from '@/ui/CodeEditor.js';
 export { Folder, SectionCard } from '@/ui/Folder.js';
+export { getFocusableElements, useDialogFocusTrap } from '@/ui/focus-trap.js';
 export { Icon, normalizeIconSlug, type IconProps, type PakkiIconMotion } from '@/ui/Icon.js';
 export { ImageCropModalHost, openImageCropper } from '@/ui/ImageCropModal.js';
 export { Input, type InputProps } from '@/ui/Input.js';

@@ -8,6 +8,8 @@
 	bottom: calc(8px + env(safe-area-inset-bottom, 0px));
 	left: 8px;
 	right: 8px;
+	max-width: 440px;
+	margin-inline: auto;
 	z-index: 40;
 	display: grid;
 	grid-template-columns: repeat(4, 1fr);
@@ -105,8 +107,10 @@
 .drawerAccountPill.drawerAccountPill {
 	background: var(--pakki-surface-nested);
 
-	&:hover {
-		background: var(--pakki-surface-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
 	}
 }
 

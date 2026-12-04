@@ -271,6 +271,7 @@ export function isWideAreaRouteMatch(match: PakkiRouteMatch): boolean {
 }
 
 const scrollCache = new Map<string, number>();
+let pendingScrollTarget: number | null = null;
 let shellElement: HTMLElement | null = null;
 let currentRoute: PakkiRouteMatch = parsePakkiRoute(
 	typeof window !== 'undefined'
@@ -296,6 +297,14 @@ export function bindShellScrollElement(el: HTMLElement | null): void {
 
 export function getShellScrollElement(): HTMLElement | null {
 	return shellElement;
+}
+
+export function getPendingScrollTarget(): number | null {
+	return pendingScrollTarget;
+}
+
+export function clearPendingScrollTarget(): void {
+	pendingScrollTarget = null;
 }
 
 export function scrollShellToTop(behavior: ScrollBehavior = 'auto'): void {
@@ -330,14 +339,22 @@ function syncFromWindow(restoreScroll: boolean): void {
 	const direction: RouteTransitionDirection = targetIdx < currentHistoryIdx ? 'pop' : targetIdx > currentHistoryIdx ? 'push' : 'pop';
 	currentHistoryIdx = targetIdx;
 	routeTransitionState = { direction, navSeq: routeTransitionState.navSeq + 1 };
+	pendingScrollTarget = restoreScroll ? (scrollCache.get(getHistoryKey()) ?? 0) : null;
 	currentRoute = next;
 	updateDocumentTitle();
 	for (const fn of routeListeners) fn();
-	if (restoreScroll && shellElement) {
-		const y = scrollCache.get(getHistoryKey()) ?? 0;
-		window.requestAnimationFrame(() => {
-			if (shellElement) shellElement.scrollTop = y;
-		});
+	if (restoreScroll && shellElement && pendingScrollTarget != null) {
+		const y = pendingScrollTarget;
+		const tryRestore = (attemptsLeft: number) => {
+			if (!shellElement || pendingScrollTarget !== y) return;
+			shellElement.scrollTop = y;
+			if (y === 0 || shellElement.scrollTop >= y - 2 || attemptsLeft <= 0) {
+				pendingScrollTarget = null;
+				return;
+			}
+			window.setTimeout(() => tryRestore(attemptsLeft - 1), 60);
+		};
+		window.requestAnimationFrame(() => tryRestore(12));
 	}
 }
 
@@ -363,11 +380,12 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 	}
 	const parsed = parsePakkiRoute(normalized);
 	const mode = opts.mode ?? 'push';
-	if (mode === 'push') saveCurrentScroll();
+	if (mode === 'push' || mode === 'peer') saveCurrentScroll();
 
 	const nextIdx = mode === 'replace' ? currentHistoryIdx : currentHistoryIdx + 1;
 	currentHistoryIdx = nextIdx;
 	routeTransitionState = { direction: mode, navSeq: routeTransitionState.navSeq + 1 };
+	pendingScrollTarget = mode === 'replace' ? null : 0;
 
 	const state = { pakkiKey: `${normalized}#${Date.now()}`, pakkiNavIdx: nextIdx };
 	if (mode === 'replace') {
@@ -379,17 +397,22 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 	currentRoute = parsed;
 	updateDocumentTitle();
 	for (const fn of routeListeners) fn();
-	window.requestAnimationFrame(() => {
-		if (shellElement) shellElement.scrollTop = 0;
-	});
+	if (mode !== 'replace') {
+		window.requestAnimationFrame(() => {
+			if (shellElement && pendingScrollTarget === 0) {
+				pendingScrollTarget = null;
+				shellElement.scrollTop = 0;
+			}
+		});
+	}
 }
 
 export function goBack(): void {
 	if (typeof window === 'undefined') return;
-	if (window.history.length > 1) {
+	if (currentHistoryIdx > 0 && window.history.length > 1) {
 		window.history.back();
 	} else {
-		navigateTo('/', { mode: 'peer' });
+		navigateTo('/', { mode: 'replace' });
 	}
 }
 

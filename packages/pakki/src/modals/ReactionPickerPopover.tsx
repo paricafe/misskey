@@ -23,10 +23,12 @@ const ReactionPickerLayer = memo(({
 	anchorEl,
 	onChosen,
 	entered,
+	open,
 }: {
 	anchorEl: HTMLElement | null;
 	onChosen: (emoji: string) => void;
 	entered: boolean;
+	open: boolean;
 }) => {
 	const [query, setQuery] = useState('');
 	const [viewportWidth, setViewportWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1280));
@@ -50,11 +52,18 @@ const ReactionPickerLayer = memo(({
 		return () => window.removeEventListener('resize', onResize);
 	}, []);
 
-	useEffect(() => registerDismissableLayer(zIndex, closeReactionPicker), [zIndex]);
+	useEffect(() => {
+		if (!open) return;
+		return registerDismissableLayer(zIndex, closeReactionPicker);
+	}, [open, zIndex]);
 
 	useLayoutEffect(() => {
 		if (isNarrow || !anchorEl) return;
 		const updatePosition = () => {
+			if (!anchorEl.isConnected) {
+				closeReactionPicker();
+				return;
+			}
 			const rect = anchorEl.getBoundingClientRect();
 			const bounds = measureSafeContentBounds(anchorEl, 8);
 			const el = cardRef.current;
@@ -118,6 +127,8 @@ const ReactionPickerLayer = memo(({
 			const dy = Math.max(0, ev.clientY - startY);
 			if (dy > 96 || velY > 480) {
 				hapticTick('tap');
+				sheet.style.transition = '';
+				sheet.style.transform = '';
 				closeReactionPicker();
 			} else {
 				spring.animateTo({
@@ -141,6 +152,8 @@ const ReactionPickerLayer = memo(({
 		handle.addEventListener('pointercancel', onUp);
 		return () => {
 			spring.stop();
+			sheet.style.transition = '';
+			sheet.style.transform = '';
 			handle.removeEventListener('pointerdown', onDown);
 			handle.removeEventListener('pointermove', onMove);
 			handle.removeEventListener('pointerup', onUp);
@@ -207,7 +220,7 @@ const ReactionPickerLayer = memo(({
 			<div
 				className={cx(polish.reactionOverlay, entered && polish.reactionOverlayEntered)}
 				data-pakki-layer-z={zIndex}
-				style={{ zIndex }}
+				style={{ zIndex, pointerEvents: open ? undefined : 'none' }}
 				onClick={closeReactionPicker}
 			>
 				<div
@@ -229,8 +242,10 @@ const ReactionPickerLayer = memo(({
 		<div
 			className={styles.menuBackdrop}
 			data-pakki-layer-z={zIndex}
-			style={{ zIndex }}
-			onMouseDown={closeReactionPicker}
+			style={{ zIndex, pointerEvents: open ? undefined : 'none' }}
+			onPointerDown={(ev) => {
+				if (ev.target === ev.currentTarget) closeReactionPicker();
+			}}
 		>
 			<div
 				ref={cardRef}
@@ -242,7 +257,7 @@ const ReactionPickerLayer = memo(({
 					top: `${coords.top}px`,
 					transformOrigin: coords.flipUp ? 'bottom left' : 'top left',
 				}}
-				onMouseDown={(ev) => ev.stopPropagation()}
+				onPointerDown={(ev) => ev.stopPropagation()}
 				onClick={(ev) => ev.stopPropagation()}
 			>
 				{body}
@@ -258,6 +273,14 @@ export const ReactionPickerPopover = memo(() => {
 	if (picker) lastRef.current = picker;
 	const active = picker ?? lastRef.current;
 
+	useEffect(() => {
+		if (picker) return;
+		const timer = window.setTimeout(() => {
+			lastRef.current = null;
+		}, 220);
+		return () => window.clearTimeout(timer);
+	}, [picker]);
+
 	return (
 		<Presence present={Boolean(picker)} exitDurationMs={180}>
 			{(stage) => active && createPortal(
@@ -265,6 +288,7 @@ export const ReactionPickerPopover = memo(() => {
 					anchorEl={active.anchorEl}
 					onChosen={active.onChosen}
 					entered={stage === 'entered'}
+					open={Boolean(picker)}
 				/>,
 				window.document.body,
 			)}

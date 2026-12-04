@@ -37,7 +37,7 @@
 
 .stickySubHeader {
 	position: sticky;
-	top: 0;
+	top: var(--MI-stickyTop, 54px);
 	z-index: 12;
 	display: flex;
 	align-items: center;

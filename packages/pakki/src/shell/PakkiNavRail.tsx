@@ -179,6 +179,8 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 						<div className={styles.visitorAuthActions}>
 							<button
 								type="button"
+								aria-label={i18n.ts.login}
+								title={compact ? i18n.ts.login : undefined}
 								className={styles.visitorBtnPrimary}
 								onClick={() => void actions.openSignin()}
 							>
