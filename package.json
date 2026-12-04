@@ -1,6 +1,6 @@
 {
 	"name": "misskey",
-	"version": "2026.11.1-pari.23",
+	"version": "2026.11.1-pari.22",
 	"codename": "nasubi",
 	"repository": {
 		"type": "git",
@@ -14,7 +14,6 @@
 		"packages/frontend",
 		"packages/frontend-builder",
 		"packages/frontend-embed",
-		"packages/pakki",
 		"packages/i18n",
 		"packages/icons-subsetter",
 		"packages/sw",

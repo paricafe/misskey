@@ -185,13 +185,13 @@ const customLocales: Record<string, ILocale> = {
 			button: 'Request export',
 		},
 		pakki: 'Pakki',
-		_chat: {
-			startConversation: 'Start conversation',
-			selectParticipantsHint: 'Select one or more users (local or federated)',
-			groupNameOptional: 'Group name (for local rooms)',
-			createGroupConfirmRemote: 'Remote users cannot join local rooms or view past room history. Create a new cross-instance group DM with the current members instead?',
-			groupMembers: 'Members',
-			pendingInvitations: 'Pending room invitations',
+		_pakki: {
+			commandPalettePlaceholder: 'Search pages or actions...',
+			openFullComposer: 'Open full editor',
+			quickJump: 'Quick jump',
+			noResults: 'No matching items',
+			toggleTheme: 'Toggle theme',
+			wideView: 'Wide view',
 		},
 	},
 	'zh-CN': {
@@ -374,13 +374,13 @@ const customLocales: Record<string, ILocale> = {
 			button: '请求导出',
 		},
 		pakki: 'Pakki',
-		_chat: {
-			startConversation: '发起私信',
-			selectParticipantsHint: '搜索并选择 1 位或多位成员（支持跨站组合）',
-			groupNameOptional: '群聊名称（纯本站多人时生效）',
-			createGroupConfirmRemote: '远端用户无法加入纯本站聊天室，也无法查看此前的站内历史。是否改为用当前成员与对方新建跨站多人私信？',
-			groupMembers: '对话成员',
-			pendingInvitations: '待处理群聊邀请',
+		_pakki: {
+			commandPalettePlaceholder: '搜索页面或操作...',
+			openFullComposer: '在完整编辑器中打开',
+			quickJump: '快速跳转',
+			noResults: '没有匹配的项目',
+			toggleTheme: '切换配色',
+			wideView: '宽屏显示',
 		},
 	},
 	'zh-TW': {
@@ -562,13 +562,13 @@ const customLocales: Record<string, ILocale> = {
 			button: '申請匯出',
 		},
 		pakki: 'Pakki',
-		_chat: {
-			startConversation: '發起私訊',
-			selectParticipantsHint: '搜尋並選擇 1 位或多位成員（支援跨站組合）',
-			groupNameOptional: '群組名稱（純本站多人時生效）',
-			createGroupConfirmRemote: '遠端使用者無法加入純本站聊天室，也無法查看此前的站內歷史。是否改為用目前成員與對方建立跨站多人私訊？',
-			groupMembers: '對話成員',
-			pendingInvitations: '待處理群組邀請',
+		_pakki: {
+			commandPalettePlaceholder: '搜尋頁面或操作...',
+			openFullComposer: '在完整編輯器中開啟',
+			quickJump: '快速跳轉',
+			noResults: '沒有相符的項目',
+			toggleTheme: '切換配色',
+			wideView: '寬螢幕顯示',
 		},
 	},
 };

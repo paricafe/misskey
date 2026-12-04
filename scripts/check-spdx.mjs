@@ -28,8 +28,6 @@ const TARGET_DIRECTORIES = [
 	'packages/frontend/test',
 	'packages/frontend-embed/@types',
 	'packages/frontend-embed/src',
-	'packages/pakki/src',
-	'packages/pakki/test',
 	'packages/icons-subsetter/src',
 	'packages/misskey-bubble-game/src',
 	'packages/misskey-reversi/src',
@@ -37,7 +35,7 @@ const TARGET_DIRECTORIES = [
 	'scripts',
 ];
 
-const TARGET_EXTENSIONS = new Set(['.cjs', '.html', '.js', '.mjs', '.scss', '.ts', '.tsx', '.vue']);
+const TARGET_EXTENSIONS = new Set(['.cjs', '.html', '.js', '.mjs', '.scss', '.ts', '.vue']);
 const EXCLUDED_CONFIG_EXTENSIONS = new Set(['.cjs', '.js', '.mjs', '.ts']);
 const EXCLUDED_FILES = new Set([
 	'packages/frontend/public/mockServiceWorker.js',

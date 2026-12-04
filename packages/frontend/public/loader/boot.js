@@ -48,87 +48,22 @@
 		return `/vite/${lang}/${file.slice('scripts/'.length)}`;
 	}
 
-	let isSafeMode = (localStorage.getItem('isSafeMode') === 'true');
-	const searchParams = new URLSearchParams(window.location.search);
-	if (!isSafeMode && searchParams.has('safemode') && searchParams.get('safemode') === 'true') {
-		localStorage.setItem('isSafeMode', 'true');
-		isSafeMode = true;
-	}
-
-	const SUB_BOOT_PATHS = ['/share', '/auth', '/miauth', '/oauth', '/signup', '/signup-complete', '/verify-email', '/install-extensions'];
-	const pathname = window.location.pathname;
-	const isSubBootPath = SUB_BOOT_PATHS.some(path => pathname === path || pathname.startsWith(path + '/'));
-	const paramUi = searchParams.get('ui');
-	const activeUi = (paramUi === 'default' || paramUi === 'deck' || paramUi === 'pakki')
-		? paramUi
-		: localStorage.getItem('ui');
-	const paramPakki = searchParams.get('pakki');
-	const explicitLegacyUi = paramUi === 'default' || paramUi === 'deck' || paramUi === 'universal' || searchParams.has('zen');
-	const pakkiEntry = (typeof PAKKI_ENTRY !== 'undefined' && typeof PAKKI_ENTRY === 'string' && PAKKI_ENTRY.length > 0) ? PAKKI_ENTRY : null;
-	const pakkiPreloads = (typeof PAKKI_PRELOADS !== 'undefined' && Array.isArray(PAKKI_PRELOADS)) ? PAKKI_PRELOADS : [];
-	const pakkiCss = (typeof PAKKI_CSS !== 'undefined' && Array.isArray(PAKKI_CSS)) ? PAKKI_CSS : [];
-	const pakkiAvailable = pakkiEntry != null || !CLIENT_ENTRY;
-	const pakkiRequested = activeUi === 'pakki' || paramPakki === 'standalone';
-	const isPakkiStandaloneBoot = !isSafeMode && !isSubBootPath && !explicitLegacyUi && pakkiAvailable && pakkiRequested;
-	const isPakkiBoot = isPakkiStandaloneBoot;
-
-	let appEntryUrl;
-	if (isPakkiStandaloneBoot) {
-		appEntryUrl = pakkiEntry ? `/pakki_vite/${pakkiEntry}` : '/pakki_vite/src/boot.tsx';
-		if (document.head) {
-			for (const el of Array.from(document.head.querySelectorAll('link[rel="stylesheet"]'))) {
-				const href = el.getAttribute('href') || '';
-				if (href.startsWith('/vite/')) {
-					el.disabled = true;
-					el.remove();
+	const appEntryUrl = toLocalizedViteUrl(CLIENT_ENTRY) || (CLIENT_ENTRY ? `/vite/${CLIENT_ENTRY}` : '/vite/src/_boot_.ts');
+	if (CLIENT_ENTRY && document.head) {
+		const preloadUrls = [appEntryUrl];
+		if (typeof CLIENT_PRELOADS !== 'undefined' && Array.isArray(CLIENT_PRELOADS)) {
+			for (const file of CLIENT_PRELOADS) {
+				const url = toLocalizedViteUrl(file);
+				if (url && !preloadUrls.includes(url)) {
+					preloadUrls.push(url);
 				}
-			}
-			for (const cssHref of pakkiCss) {
-				if (typeof cssHref !== 'string' || cssHref.length === 0) continue;
-				const link = document.createElement('link');
-				link.rel = 'stylesheet';
-				link.href = `/pakki_vite/${cssHref}`;
-				document.head.appendChild(link);
-			}
-			if (pakkiEntry == null) {
-				const viteClient = document.createElement('script');
-				viteClient.type = 'module';
-				viteClient.src = '/pakki_vite/@vite/client';
-				document.head.appendChild(viteClient);
-			}
-			const pakkiPreloadUrls = [appEntryUrl];
-			for (const file of pakkiPreloads) {
-				if (typeof file !== 'string' || file.length === 0) continue;
-				const url = `/pakki_vite/${file}`;
-				if (!pakkiPreloadUrls.includes(url)) {
-					pakkiPreloadUrls.push(url);
-				}
-			}
-			for (const url of pakkiPreloadUrls) {
-				const preload = document.createElement('link');
-				preload.rel = 'modulepreload';
-				preload.href = url;
-				document.head.appendChild(preload);
 			}
 		}
-	} else {
-		appEntryUrl = toLocalizedViteUrl(CLIENT_ENTRY) || (CLIENT_ENTRY ? `/vite/${CLIENT_ENTRY}` : '/vite/src/_boot_.ts');
-		if (CLIENT_ENTRY && document.head) {
-			const preloadUrls = [appEntryUrl];
-			if (typeof CLIENT_PRELOADS !== 'undefined' && Array.isArray(CLIENT_PRELOADS)) {
-				for (const file of CLIENT_PRELOADS) {
-					const url = toLocalizedViteUrl(file);
-					if (url && !preloadUrls.includes(url)) {
-						preloadUrls.push(url);
-					}
-				}
-			}
-			for (const url of preloadUrls) {
-				const preload = document.createElement('link');
-				preload.rel = 'modulepreload';
-				preload.href = url;
-				document.head.appendChild(preload);
-			}
+		for (const url of preloadUrls) {
+			const preload = document.createElement('link');
+			preload.rel = 'modulepreload';
+			preload.href = url;
+			document.head.appendChild(preload);
 		}
 	}
 
@@ -150,7 +85,7 @@
 	}
 
 	async function tryRecoverFromBuildMismatch() {
-		if (!(isPakkiStandaloneBoot ? pakkiEntry : CLIENT_ENTRY)) return false;
+		if (!CLIENT_ENTRY) return false;
 		const key = 'misskey_boot_reload_at';
 		const now = Date.now();
 		try {
@@ -200,6 +135,24 @@
 			importAppScript();
 		});
 	}
+
+	let isSafeMode = (localStorage.getItem('isSafeMode') === 'true');
+
+	if (!isSafeMode) {
+		const urlParams = new URLSearchParams(window.location.search);
+
+		if (urlParams.has('safemode') && urlParams.get('safemode') === 'true') {
+			localStorage.setItem('isSafeMode', 'true');
+			isSafeMode = true;
+		}
+	}
+
+	const searchParams = new URLSearchParams(window.location.search);
+	const paramUi = searchParams.get('ui');
+	const activeUi = (paramUi === 'default' || paramUi === 'deck' || paramUi === 'pakki')
+		? paramUi
+		: localStorage.getItem('ui');
+	const isPakkiBoot = !isSafeMode && !searchParams.has('zen') && activeUi === 'pakki';
 
 	if (isPakkiBoot) {
 		const cachedPakki = parseStorageJson('pakkiBootTheme');

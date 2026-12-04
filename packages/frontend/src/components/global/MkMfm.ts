@@ -10,6 +10,7 @@ import MkUrl from '@/components/global/MkUrl.vue';
 import MkTime from '@/components/global/MkTime.vue';
 import MkLink from '@/components/MkLink.vue';
 import MkMention from '@/components/MkMention.vue';
+import MkMentionGroup from '@/components/MkMentionGroup.vue';
 import MkEmoji from '@/components/global/MkEmoji.vue';
 import MkCustomEmoji from '@/components/global/MkCustomEmoji.vue';
 import MkCode from '@/components/MkCode.vue';
@@ -32,6 +33,7 @@ export default createMfmRenderer<MfmProps>({
 		Url: MkUrl,
 		Link: MkLink,
 		Mention: MkMention,
+		MentionGroup: MkMentionGroup,
 		A: MkA,
 		Time: MkTime,
 		Emoji: MkEmoji,

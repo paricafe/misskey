@@ -140,12 +140,12 @@ const customPaths = [
 	'_dataRequest.text',
 	'_dataRequest.button',
 	'pakki',
-	'_chat.startConversation',
-	'_chat.selectParticipantsHint',
-	'_chat.groupNameOptional',
-	'_chat.createGroupConfirmRemote',
-	'_chat.groupMembers',
-	'_chat.pendingInvitations',
+	'_pakki.commandPalettePlaceholder',
+	'_pakki.openFullComposer',
+	'_pakki.quickJump',
+	'_pakki.noResults',
+	'_pakki.toggleTheme',
+	'_pakki.wideView',
 	...leafEntries(japanese._mfm as ILocale, '_mfm.').map(([path]) => path),
 ];
 

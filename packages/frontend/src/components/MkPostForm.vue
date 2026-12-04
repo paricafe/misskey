@@ -109,7 +109,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		></textarea>
 		<div v-if="maxTextLength - textLength < 100" :class="['_acrylic', $style.textCount, { [$style.textOver]: textLength > maxTextLength }]">{{ maxTextLength - textLength }}</div>
 	</div>
-	<input v-show="!updateMode && withHashtags" ref="hashtagsInputEl" v-model="hashtags" :class="$style.hashtags" :placeholder="i18n.ts.hashtags" list="hashtags">
+	<input v-if="!isPakkiUi" v-show="!updateMode && withHashtags" ref="hashtagsInputEl" v-model="hashtags" :class="$style.hashtags" :placeholder="i18n.ts.hashtags" list="hashtags">
 	<XPostFormAttaches v-model="files" @detach="detachFile" @changeSensitive="updateFileSensitive" @changeName="updateFileName"/>
 	<div v-if="uploader.items.value.length > 0" style="padding: 12px;">
 		<MkTip k="postFormUploader">
@@ -127,11 +127,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<button v-tooltip="i18n.ts.attachFile + ' (' + i18n.ts.fromDrive + ')'" class="_button" :class="$style.footerButton" @click="chooseFileFromDrive"><i class="ti ti-cloud-download"></i></button>
 			<button v-tooltip="i18n.ts.poll" class="_button" :class="[$style.footerButton, { [$style.footerButtonActive]: poll }]" :disabled="updateMode" @click="togglePoll"><i class="ti ti-chart-arrows"></i></button>
 			<button v-tooltip="i18n.ts.useCw" class="_button" :class="[$style.footerButton, { [$style.footerButtonActive]: useCw }]" @click="useCw = !useCw"><i class="ti ti-eye-off"></i></button>
-			<button v-tooltip="i18n.ts.hashtags" class="_button" :class="[$style.footerButton, { [$style.footerButtonActive]: withHashtags }]" :disabled="updateMode" @click="withHashtags = !withHashtags"><i class="ti ti-hash"></i></button>
-			<button v-tooltip="i18n.ts.mention" class="_button" :class="$style.footerButton" @click="insertMention"><i class="ti ti-at"></i></button>
+			<button v-if="!isPakkiUi" v-tooltip="i18n.ts.hashtags" class="_button" :class="[$style.footerButton, { [$style.footerButtonActive]: withHashtags }]" :disabled="updateMode" @click="withHashtags = !withHashtags"><i class="ti ti-hash"></i></button>
+			<button v-if="!isPakkiUi" v-tooltip="i18n.ts.mention" class="_button" :class="$style.footerButton" @click="insertMention"><i class="ti ti-at"></i></button>
 			<button v-tooltip="i18n.ts.emoji" :class="['_button', $style.footerButton]" @click="insertEmoji"><i class="ti ti-mood-happy"></i></button>
-			<button v-if="showAddMfmFunction" v-tooltip="i18n.ts.addMfmFunction" :class="['_button', $style.footerButton]" @click="insertMfmFunction"><i class="ti ti-palette"></i></button>
-			<button v-if="enableMFMCheatsheet" v-tooltip="'MFM Cheatsheet'" class="_button" :class="$style.footerButton" @click="MFMWindow"><i class="ti ti-note"></i></button>
+			<button v-if="!isPakkiUi && showAddMfmFunction" v-tooltip="i18n.ts.addMfmFunction" :class="['_button', $style.footerButton]" @click="insertMfmFunction"><i class="ti ti-palette"></i></button>
+			<button v-if="!isPakkiUi && enableMFMCheatsheet" v-tooltip="'MFM Cheatsheet'" class="_button" :class="$style.footerButton" @click="MFMWindow"><i class="ti ti-note"></i></button>
 			<button v-if="postFormActions.length > 0" v-tooltip="i18n.ts.plugins" class="_button" :class="$style.footerButton" @click="showActions"><i class="ti ti-plug"></i></button>
 		</div>
 		<div :class="$style.footerRight">
@@ -139,7 +139,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<button v-if="showTextManageButton && enableUndoClearPostForm" v-tooltip="currentHistoryIndex >= 0 ? i18n.ts.undoPostForm : i18n.ts.clearPostForm" class="_button" :class="$style.footerButton" @click="handleTextManageClick"><i :class="textManageButtonIcon"></i></button>
 		</div>
 	</footer>
-	<datalist id="hashtags">
+	<datalist v-if="!isPakkiUi" id="hashtags">
 		<option v-for="hashtag in recentHashtags" :key="hashtag" :value="hashtag"></option>
 	</datalist>
 </div>
@@ -152,7 +152,8 @@ import * as Misskey from 'misskey-js';
 import insertTextAtCursor from 'insert-text-at-cursor';
 import { toASCII } from 'punycode.js';
 import autosize from 'autosize';
-import { host, url } from '@@/js/config.js';
+import { host, url, ui } from '@@/js/config.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import MkUploaderItems from './MkUploaderItems.vue';
 import type { ShallowRef } from 'vue';
 import type { PostFormProps } from '@/types/post-form.js';
@@ -196,6 +197,7 @@ import { startTour } from '@/utility/tour.js';
 import { closeTip } from '@/tips.js';
 
 const $i = ensureSignin();
+const isPakkiUi = isPakkiUiMode(ui);
 
 const props = withDefaults(defineProps<PostFormProps & {
 	fixed?: boolean;
@@ -1240,7 +1242,7 @@ async function post(ev?: PointerEvent) {
 		noteId: props.updateMode ? props.initialNote?.id : undefined,
 	};
 
-	if (!props.updateMode && withHashtags.value && hashtags.value && hashtags.value.trim() !== '') {
+	if (!isPakkiUi && !props.updateMode && withHashtags.value && hashtags.value && hashtags.value.trim() !== '') {
 		const hashtags_ = hashtags.value.trim().split(' ').map(x => x.startsWith('#') ? x : '#' + x).join(' ');
 		if (!postData.text) {
 			postData.text = hashtags_;
@@ -1515,8 +1517,10 @@ async function openAccountMenu(ev: PointerEvent) {
 				visibility.value = draft.visibility;
 				localOnly.value = draft.localOnly ?? false;
 				files.value = draft.files ?? [];
-				hashtags.value = draft.hashtag ?? '';
-				if (draft.hashtag) withHashtags.value = true;
+				if (!isPakkiUi) {
+					hashtags.value = draft.hashtag ?? '';
+					if (draft.hashtag) withHashtags.value = true;
+				}
 				if (draft.poll) {
 					poll.value = null;
 					nextTick(() => {
@@ -2151,5 +2155,68 @@ html[data-color-scheme=light] .preview {
 		gap: 0;
 	}
 
+}
+
+:global(body[data-ui='pakki']) {
+	.root {
+		background: var(--MI_THEME-popup);
+	}
+
+	.header {
+		border-bottom: none;
+	}
+
+	.submit {
+		> .submitInner {
+			background: var(--pakki-cta-bg);
+			color: var(--pakki-cta-fg);
+			border-radius: var(--pakki-radius-md);
+			corner-shape: var(--pakki-corner);
+			font-weight: 700;
+		}
+
+		&:not(:disabled):hover > .submitInner,
+		&:not(:disabled):active > .submitInner {
+			background: var(--pakki-cta-hover);
+		}
+	}
+
+	.headerRightItem,
+	.cwTextCount,
+	.textCount {
+		border-radius: var(--pakki-radius-xs);
+		corner-shape: var(--pakki-corner);
+	}
+
+	.visibleUser {
+		border-radius: var(--pakki-radius-sm);
+		corner-shape: var(--pakki-corner);
+	}
+
+	.headerRightItem.danger,
+	.cwTextCount.cwTextOver,
+	.textCount.textOver {
+		color: var(--MI_THEME-error);
+	}
+
+	.footerButton {
+		color: var(--pakki-fg-muted);
+		border-radius: var(--pakki-radius-sm);
+		corner-shape: var(--pakki-corner);
+
+		&:hover {
+			background: var(--pakki-surface-hover);
+			color: var(--MI_THEME-fg);
+		}
+
+		&.footerButtonActive {
+			color: var(--MI_THEME-fg);
+			background: var(--MI_THEME-accentedBg);
+		}
+	}
+
+	.previewButtonActive {
+		color: var(--MI_THEME-fg);
+	}
 }
 </style>

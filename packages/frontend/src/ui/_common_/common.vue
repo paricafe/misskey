@@ -111,7 +111,8 @@ import { defineAsyncComponent, ref, TransitionGroup } from 'vue';
 import * as Misskey from 'misskey-js';
 import { swInject } from './sw-inject.js';
 import XNotification from './notification.vue';
-import { isSafeMode } from '@@/js/config.js';
+import { isSafeMode, ui } from '@@/js/config.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import { popups } from '@/os.js';
 import { unisonReload } from '@/utility/unison-reload.js';
 import { miLocalStorage } from '@/local-storage.js';
@@ -136,6 +137,12 @@ const dev = _DEV_;
 const notifications = ref<Misskey.entities.Notification[]>([]);
 
 function onNotification(notification: Misskey.entities.Notification, isClient = false) {
+	sound.playMisskeySfx('notification');
+
+	if (prefer.s.notificationPosition === 'close') {
+		return;
+	}
+
 	if (window.document.visibilityState === 'visible') {
 		if (!isClient && notification.type !== 'test') {
 			if (store.s.realtimeMode) {
@@ -152,8 +159,6 @@ function onNotification(notification: Misskey.entities.Notification, isClient = 
 			notifications.value = notifications.value.filter(x => x.id !== notification.id);
 		}, 6000);
 	}
-
-	sound.playMisskeySfx('notification');
 }
 
 function exitSafeMode() {
@@ -161,6 +166,14 @@ function exitSafeMode() {
 	const url = new URL(window.location.href);
 	url.searchParams.delete('safemode');
 	unisonReload(url.toString());
+}
+
+if (!isPakkiUiMode(ui)) {
+	globalEvents.on('openDrawerMenu', () => {
+		if (window.innerWidth <= 1100) {
+			drawerMenuShowing.value = true;
+		}
+	});
 }
 
 if ($i) {

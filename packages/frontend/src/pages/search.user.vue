@@ -31,7 +31,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { markRaw, ref, shallowRef, toRef } from 'vue';
+import { markRaw, ref, shallowRef, toRef, watch } from 'vue';
 import type { Endpoints } from 'misskey-js';
 import MkUserList from '@/components/MkUserList.vue';
 import MkInput from '@/components/MkInput.vue';
@@ -60,6 +60,19 @@ const paginator = shallowRef<Paginator<'users/search'> | null>(null);
 
 const searchQuery = ref(toRef(props, 'query').value);
 const searchOrigin = ref(toRef(props, 'origin').value);
+
+function executeSearch(query: string) {
+	paginator.value = markRaw(new Paginator('users/search', {
+		limit: 10,
+		offsetMode: true,
+		params: {
+			query,
+			origin: instance.federation === 'none' ? 'local' : searchOrigin.value,
+		},
+	}));
+
+	key.value++;
+}
 
 async function search() {
 	const query = searchQuery.value.toString().trim();
@@ -132,15 +145,14 @@ async function search() {
 		}
 	}
 
-	paginator.value = markRaw(new Paginator('users/search', {
-		limit: 10,
-		offsetMode: true,
-		params: {
-			query: query,
-			origin: instance.federation === 'none' ? 'local' : searchOrigin.value,
-		},
-	}));
-
-	key.value++;
+	executeSearch(query);
 }
+
+watch(() => props.query, (nextQuery) => {
+	searchQuery.value = nextQuery;
+	const trimmed = nextQuery.toString().trim();
+	if (trimmed.length > 0) {
+		executeSearch(trimmed);
+	}
+}, { immediate: true });
 </script>

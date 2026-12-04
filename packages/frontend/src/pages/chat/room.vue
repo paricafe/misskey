@@ -130,6 +130,7 @@ import MkInfo from '@/components/MkInfo.vue';
 import { isSeparatorNeeded, getSeparatorInfo } from '@/utility/timeline-date-separate.js';
 import { instance } from '@/instance.js';
 import { store } from '@/store.js';
+import { getPakkiCopy } from '@/utility/pakki-copy.js';
 import type { NoteUpdatedEvent } from 'misskey-js/streaming.types.js';
 import {
 	applyFederatedReactionUpdate,
@@ -748,7 +749,7 @@ async function inviteUser() {
 	if (invitee.host != null) {
 		const { canceled } = await os.confirm({
 			type: 'question',
-			text: i18n.ts._chat.createGroupConfirmRemote,
+			text: getPakkiCopy('createGroupConfirmRemote'),
 		});
 		if (canceled) return;
 
@@ -844,7 +845,7 @@ const headerTabs = computed(() => room.value ? [{
 	icon: 'ti ti-messages',
 }, {
 	key: 'members',
-	title: i18n.ts._chat.groupMembers,
+	title: getPakkiCopy('groupMembers'),
 	icon: 'ti ti-users-group',
 }, {
 	key: 'search',
@@ -928,6 +929,11 @@ definePage(computed(() => {
 	line-height: 32px;
 	font-size: 12px;
 	border-radius: 16px;
+}
+
+:global(body[data-ui='pakki']) .newButton {
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
 }
 
 .newIcon {

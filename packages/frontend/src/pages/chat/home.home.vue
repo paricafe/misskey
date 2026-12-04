@@ -12,7 +12,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<div v-if="invitations.length > 0" :class="$style.invitationsCard">
 		<div :class="$style.invitationsHeader">
 			<i class="ti ti-mail-opened"></i>
-			<span>{{ i18n.ts._chat.pendingInvitations }} ({{ invitations.length }})</span>
+			<span>{{ copy.pendingInvitations }} ({{ invitations.length }})</span>
 		</div>
 		<div class="_gaps_s">
 			<div v-for="invitation in invitations" :key="invitation.id" :class="$style.invitationRow">
@@ -73,6 +73,7 @@ import * as os from '@/os.js';
 import { getDirectMessageOtherIds, noteToUnifiedMessage, serializeDirectParticipantsParam } from '@/utility/direct-message.js';
 import type { UnifiedChatMessage } from '@/utility/direct-message.js';
 import type { DirectMessageStartResult } from '@/components/MkDirectMessageStartDialog.vue';
+import { getPakkiCopy } from '@/utility/pakki-copy.js';
 import MkInput from '@/components/MkInput.vue';
 import MkFoldableSection from '@/components/MkFoldableSection.vue';
 import MkInfo from '@/components/MkInfo.vue';
@@ -81,6 +82,10 @@ import MkChatHistories from '@/components/MkChatHistories.vue';
 const $i = ensureSignin();
 
 const router = useRouter();
+
+const copy = {
+	pendingInvitations: getPakkiCopy('pendingInvitations'),
+};
 
 const canStartChat = computed(() => true);
 
@@ -184,7 +189,7 @@ onMounted(() => {
 
 .invitationsCard {
 	padding: 12px 14px;
-	border-radius: var(--MI-radius);
+	border-radius: 12px;
 	background: var(--MI_THEME-panel);
 }
 
@@ -236,5 +241,13 @@ onMounted(() => {
 	padding: 12px;
 	border: solid 1px var(--MI_THEME-divider);
 	border-radius: 12px;
+}
+
+:global(body[data-ui='pakki']) {
+	.invitationsCard,
+	.searchResultItem {
+		border-radius: var(--pakki-radius-lg);
+		corner-shape: var(--pakki-corner);
+	}
 }
 </style>

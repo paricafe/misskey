@@ -13,21 +13,35 @@ import { $i } from '@/i.js';
 import { TypedBroadcastChannel as BroadcastChannel } from '@/utility/typed-broadcast-channel.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { TAB_ID } from '@/tab-id.js';
+import { isPakkiModeActive } from '@/ui/ui-mode-detect.js';
+import {
+	createPakkiLockPolicy,
+	createPakkiProfileFromExisting,
+	getPreferencesStorageKey,
+	getPreferencesSyncGroup,
+} from '@/preferences/pakki-locks.js';
 
-const syncGroup = 'default';
+const isPakki = isPakkiModeActive();
+const storageKey = getPreferencesStorageKey(isPakki);
+const syncGroup = getPreferencesSyncGroup(isPakki);
 
 const io: StorageProvider = {
 	load: () => {
-		const savedProfileRaw = miLocalStorage.getItem('preferences');
+		const savedProfileRaw = miLocalStorage.getItem(storageKey);
 		if (savedProfileRaw == null) {
-			return null;
+			if (!isPakki) return null;
+			const baseRaw = miLocalStorage.getItem('preferences');
+			const existing = baseRaw ? JSON.parse(baseRaw) : null;
+			const pakkiProfile = createPakkiProfileFromExisting(existing);
+			miLocalStorage.setItem(storageKey, JSON.stringify(pakkiProfile));
+			return pakkiProfile;
 		} else {
 			return JSON.parse(savedProfileRaw);
 		}
 	},
 
 	save: (ctx) => {
-		miLocalStorage.setItem('preferences', JSON.stringify(ctx.profile));
+		miLocalStorage.setItem(storageKey, JSON.stringify(ctx.profile));
 	},
 
 	cloudGet: async (ctx) => {
@@ -95,7 +109,13 @@ const io: StorageProvider = {
 	},
 };
 
-export const prefer = new PreferencesManager(io, $i);
+export const prefer = new PreferencesManager(io, $i, isPakki ? createPakkiLockPolicy() : undefined);
+
+if (isPakki && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+	window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => {
+		prefer.refreshDynamicLocks();
+	});
+}
 
 let latestPreferencesUpdate: {
 	tabId: string;
@@ -106,7 +126,7 @@ const preferencesChannel = new BroadcastChannel<{
 	type: 'preferencesUpdate';
 	tabId: string;
 	timestamp: number;
-}>('preferences');
+}>(storageKey);
 
 prefer.on('committed', () => {
 	latestPreferencesUpdate = {

@@ -23,14 +23,12 @@ export class HtmlTemplateService {
 	private frontendAssetsPromise: Promise<void> | null = null;
 	private readonly frontendViteBuilt: string;
 	private readonly frontendEmbedViteBuilt: string;
-	private readonly pakkiViteBuilt: string;
 	public frontendViteFiles: ViteFiles | null = null;
 	public frontendBootloaderJs: string | null = null;
 	public frontendBootloaderCss: string | null = null;
 	public frontendEmbedViteFiles: ViteFiles | null = null;
 	public frontendEmbedBootloaderJs: string | null = null;
 	public frontendEmbedBootloaderCss: string | null = null;
-	public pakkiViteFiles: ViteFiles | null = null;
 
 	constructor(
 		@Inject(DI.config)
@@ -43,7 +41,6 @@ export class HtmlTemplateService {
 	) {
 		this.frontendViteBuilt = resolve(this.config.rootDir, 'built/_frontend_vite_');
 		this.frontendEmbedViteBuilt = resolve(this.config.rootDir, 'built/_frontend_embed_vite_');
-		this.pakkiViteBuilt = resolve(this.config.rootDir, 'built/_pakki_vite_');
 	}
 
 	@bindThis
@@ -107,7 +104,6 @@ export class HtmlTemplateService {
 		}
 
 		const loading = (async () => {
-			const pakkiManifestExists = Boolean(this.config.pakkiManifestExists);
 			const [
 				bootJs,
 				bootCss,
@@ -115,7 +111,6 @@ export class HtmlTemplateService {
 				embedBootCss,
 				feManifestContent,
 				embedManifestContent,
-				pakkiManifestContent,
 			] = await Promise.all([
 				fsp.readFile(resolve(this.frontendViteBuilt, 'loader/boot.js'), 'utf-8').catch(() => null),
 				fsp.readFile(resolve(this.frontendViteBuilt, 'loader/style.css'), 'utf-8').catch(() => null),
@@ -127,14 +122,10 @@ export class HtmlTemplateService {
 				this.config.frontendEmbedManifestExists
 					? fsp.readFile(resolve(this.frontendEmbedViteBuilt, 'manifest.json'), 'utf-8').catch(() => null)
 					: Promise.resolve(null),
-				pakkiManifestExists
-					? fsp.readFile(resolve(this.pakkiViteBuilt, 'manifest.json'), 'utf-8').catch(() => null)
-					: Promise.resolve(null),
 			]);
 
 			let feViteManifest: Manifest | null = null;
 			let embedFeViteManifest: Manifest | null = null;
-			let pakkiViteManifest: Manifest | null = null;
 
 			if (feManifestContent != null) {
 				try {
@@ -149,14 +140,6 @@ export class HtmlTemplateService {
 					embedFeViteManifest = JSON.parse(embedManifestContent);
 				} catch {
 					embedFeViteManifest = null;
-				}
-			}
-
-			if (pakkiManifestContent != null) {
-				try {
-					pakkiViteManifest = JSON.parse(pakkiManifestContent);
-				} catch {
-					pakkiViteManifest = null;
 				}
 			}
 
@@ -184,10 +167,6 @@ export class HtmlTemplateService {
 				this.frontendEmbedBootloaderCss = embedBootCss;
 			}
 
-			if (pakkiViteManifest != null) {
-				this.pakkiViteFiles = this.collectViteAssetFiles(pakkiViteManifest);
-			}
-
 			const feReady = !this.config.frontendManifestExists || (
 				this.frontendViteFiles != null &&
 				this.frontendBootloaderJs != null &&
@@ -198,9 +177,8 @@ export class HtmlTemplateService {
 				this.frontendEmbedBootloaderJs != null &&
 				this.frontendEmbedBootloaderCss != null
 			);
-			const pakkiReady = !pakkiManifestExists || this.pakkiViteFiles != null;
 
-			if (feReady && embedReady && pakkiReady) {
+			if (feReady && embedReady) {
 				this.frontendAssetsLoaded = true;
 			}
 		})();
@@ -240,7 +218,6 @@ export class HtmlTemplateService {
 			frontendEmbedViteFiles: this.frontendEmbedViteFiles,
 			frontendEmbedBootloaderJs: this.frontendEmbedBootloaderJs,
 			frontendEmbedBootloaderCss: this.frontendEmbedBootloaderCss,
-			pakkiViteFiles: this.pakkiViteFiles,
 		};
 	}
 

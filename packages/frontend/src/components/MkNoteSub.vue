@@ -7,11 +7,20 @@ SPDX-License-Identifier: AGPL-3.0-only
 <div v-if="note == null" :class="$style.deleted">
 	{{ i18n.ts.deletedNote }}
 </div>
-<div v-else-if="!muted" :class="[$style.root, { [$style.children]: depth > 1 }]">
+<div v-else-if="!muted" :class="[$style.root, { [$style.children]: depth > 1 }]" :data-pakki-thread-node="isPakkiUi ? 'true' : undefined">
 	<div :class="$style.main">
 		<div v-if="note.channel" :class="$style.colorBar" :style="{ background: note.channel.color }"></div>
-		<MkAvatar :class="$style.avatar" :user="note.user" link preview/>
-		<div :class="$style.body">
+		<div :class="$style.avatarCol">
+			<MkAvatar
+				:class="[$style.avatar, { [$style.avatarMasked]: hideAvatar }]"
+				:data-pakki-thread-avatar="isPakkiUi ? 'true' : undefined"
+				:user="note.user"
+				link
+				preview
+			/>
+			<div v-if="showThreadLine" data-pakki-thread-line="true" :class="$style.threadLine" :style="threadLineStyle"></div>
+		</div>
+		<div :class="[$style.body, { [$style.bodyWithThread]: showThreadLine }]">
 			<MkNoteHeader :class="$style.header" :note="note" :mini="true"/>
 			<div>
 				<p v-if="note.cw != null" :class="$style.cw">
@@ -19,13 +28,15 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<MkCwButton v-model="showContent" :text="note.text" :files="note.files" :poll="note.poll"/>
 				</p>
 				<div v-if="note.cw == null || showContent">
-					<MkSubNoteContent :class="$style.text" :note="note"/>
+					<MkSubNoteContent :class="$style.text" :note="note" :hideReplyIcon="hideReplyIcon"/>
 				</div>
 			</div>
 		</div>
 	</div>
 	<template v-if="depth < 5">
-		<MkNoteSub v-for="reply in replies" :key="reply.id" :note="reply" :class="$style.reply" :detail="true" :depth="depth + 1"/>
+		<div v-if="replies.length > 0" :class="[$style.repliesWrap, { [$style.repliesBranch]: isPakkiUi && replies.length > 1 }]">
+			<MkNoteSub v-for="reply in replies" :key="reply.id" :note="reply" :class="$style.reply" :detail="true" :depth="depth + 1"/>
+		</div>
 	</template>
 	<div v-else :class="$style.more">
 		<MkA class="_link" :to="notePage(note)">{{ i18n.ts.continueThread }} <i class="ti ti-chevron-double-right"></i></MkA>
@@ -43,8 +54,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import * as Misskey from 'misskey-js';
+import { ui } from '@@/js/config.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import MkNoteHeader from '@/components/MkNoteHeader.vue';
 import MkSubNoteContent from '@/components/MkSubNoteContent.vue';
 import MkCwButton from '@/components/MkCwButton.vue';
@@ -60,14 +73,28 @@ const props = withDefaults(defineProps<{
 	detail?: boolean;
 
 	depth?: number;
+	threadContinue?: boolean;
+	threadLineScale?: number;
+	hideReplyIcon?: boolean;
+	hideAvatar?: boolean;
 }>(), {
 	depth: 1,
+	threadContinue: false,
+	threadLineScale: 1,
+	hideReplyIcon: false,
+	hideAvatar: false,
 });
 
+const isPakkiUi = isPakkiUiMode(ui);
 const muted = ref(props.note && $i ? checkWordMute(props.note, $i, $i.mutedWords) : false);
 
 const showContent = ref(false);
 const replies = ref<Misskey.entities.Note[]>([]);
+const showThreadLine = computed(() => isPakkiUi && (props.threadContinue || (props.detail && (replies.value.length > 0 || props.depth >= 5))));
+const threadLineStyle = computed(() => {
+	const s = Math.max(0, Math.min(1, props.threadLineScale ?? 1));
+	return s < 0.999 ? { transform: `scaleY(${s.toFixed(4)})` } : undefined;
+});
 
 if (props.detail && props.note) {
 	misskeyApi('notes/children', {
@@ -105,6 +132,10 @@ if (props.detail && props.note) {
 	pointer-events: none;
 }
 
+.avatarCol {
+	display: contents;
+}
+
 .avatar {
 	flex-shrink: 0;
 	display: block;
@@ -134,6 +165,10 @@ if (props.detail && props.note) {
 .text {
 	margin: 0;
 	padding: 0;
+}
+
+.repliesWrap {
+	display: contents;
 }
 
 .reply, .more {
@@ -171,5 +206,131 @@ if (props.detail && props.note) {
 	background-size: auto auto;
 	background-image: repeating-linear-gradient(135deg, transparent, transparent 10px, var(--color) 4px, var(--color) 14px);
 	border-radius: 8px;
+}
+
+:global(body[data-ui='pakki']) {
+	.root {
+		padding: 16px 20px;
+		font-size: 1em;
+		border-bottom: none;
+		border-radius: var(--pakki-radius-lg);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface);
+		margin-bottom: 12px;
+
+		&.children {
+			padding: 0;
+			background: transparent;
+			border-radius: 0;
+			margin-bottom: 0;
+		}
+	}
+
+	.text {
+		font-size: 15.5px;
+		line-height: 1.65;
+		margin-top: 4px;
+	}
+
+	.avatarCol {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		flex-shrink: 0;
+		width: var(--pakki-thread-avatar-col, 40px);
+		margin-right: var(--pakki-thread-avatar-gap, 14px);
+	}
+
+	.avatar {
+		width: var(--pakki-thread-avatar-col, 40px);
+		height: var(--pakki-thread-avatar-col, 40px);
+		margin: 0;
+	}
+
+	.threadLine {
+		width: 2px;
+		flex: 1 1 auto;
+		min-height: 14px;
+		margin-top: 6px;
+		margin-bottom: 0;
+		border-radius: 999px;
+		background: var(--pakki-thread-line);
+		transform-origin: top center;
+		will-change: transform;
+	}
+
+	.avatarMasked {
+		opacity: 0;
+	}
+
+	.bodyWithThread {
+		padding-bottom: 14px;
+	}
+
+	.repliesWrap {
+		display: flex;
+		flex-direction: column;
+		margin-top: 4px;
+	}
+
+	.repliesBranch {
+		margin-left: calc(var(--pakki-thread-avatar-col, 40px) / 2 - 1px);
+		padding-left: 16px;
+		border-left: 2px solid var(--pakki-thread-line);
+		gap: 12px;
+		padding-top: 4px;
+	}
+
+	.reply,
+	.more {
+		border-left: none;
+		margin-top: 0;
+	}
+
+	.more {
+		padding: 6px 0 0 calc(var(--pakki-thread-avatar-col, 40px) + var(--pakki-thread-avatar-gap, 14px));
+		font-size: 0.9em;
+	}
+
+	@container (max-width: 450px) {
+		.root {
+			padding: 14px 16px;
+
+			&.children {
+				padding: 0;
+			}
+		}
+
+		.avatarCol {
+			width: var(--pakki-thread-avatar-col, 36px);
+			margin-right: var(--pakki-thread-avatar-gap, 10px);
+		}
+
+		.avatar {
+			width: var(--pakki-thread-avatar-col, 36px);
+			height: var(--pakki-thread-avatar-col, 36px);
+		}
+
+		.repliesBranch {
+			margin-left: calc(var(--pakki-thread-avatar-col, 36px) / 2 - 1px);
+			padding-left: 12px;
+		}
+
+		.more {
+			padding-left: calc(var(--pakki-thread-avatar-col, 36px) + var(--pakki-thread-avatar-gap, 10px));
+		}
+	}
+
+	.muted,
+	.deleted {
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-control);
+	}
+
+	.colorBar {
+		display: none !important;
+	}
 }
 </style>

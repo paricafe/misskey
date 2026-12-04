@@ -34,14 +34,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<slot v-if="option.slotId != null" :name="`option-${option.slotId as SlotNames}`"></slot>
 					<template v-else>
 						<div :style="option.labelStyle">{{ option.label ?? option.value }}</div>
-						<div v-if="option.caption" :class="$style.optionCaption">{{ option.caption }}</div>
+						<div v-if="option.caption" :class="$style.optionCaption" data-pakki-caption="true">{{ option.caption }}</div>
 					</template>
 				</div>
 			</div>
 		</div>
 	</div>
 
-	<div :class="$style.caption">
+	<div :class="$style.caption" data-pakki-caption="true">
 		<slot name="caption"></slot>
 	</div>
 </div>
