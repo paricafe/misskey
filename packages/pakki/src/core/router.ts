@@ -1,0 +1,256 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { useSyncExternalStore } from 'react';
+import { getAccount, getInstance, openInDefaultUi } from '@/core/session.js';
+import type { PakkiNavigationMode } from '@/core/types.js';
+
+export type PakkiRouteMatch =
+	| { name: 'timeline'; fullPath: string }
+	| { name: 'note'; fullPath: string; noteId: string }
+	| { name: 'explore'; fullPath: string }
+	| { name: 'search'; fullPath: string; query: string }
+	| { name: 'tag'; fullPath: string; tag: string }
+	| { name: 'notifications'; fullPath: string }
+	| { name: 'chat'; fullPath: string; kind: 'home' | 'user' | 'room' | 'direct'; target?: string }
+	| { name: 'pages'; fullPath: string; acct?: string; pageName?: string }
+	| { name: 'lists'; fullPath: string; listId?: string }
+	| { name: 'antennas'; fullPath: string; antennaId?: string }
+	| { name: 'clips'; fullPath: string; clipId?: string }
+	| { name: 'favorites'; fullPath: string }
+	| { name: 'followRequests'; fullPath: string }
+	| { name: 'drive'; fullPath: string }
+	| { name: 'announcements'; fullPath: string }
+	| { name: 'instanceInfo'; fullPath: string }
+	| { name: 'settings'; fullPath: string; section?: string }
+	| { name: 'profile'; fullPath: string; acct: string; tab?: string }
+	| { name: 'fallback'; fullPath: string };
+
+export function parsePakkiRoute(rawPath: string): PakkiRouteMatch {
+	const url = new URL(rawPath, 'http://local');
+	const pathname = url.pathname.replace(/\/+$/, '') || '/';
+	const fullPath = `${pathname}${url.search}${url.hash}`;
+
+	if (pathname === '/' || pathname === '/timeline') {
+		return { name: 'timeline', fullPath };
+	}
+	if (pathname.startsWith('/notes/')) {
+		const noteId = decodeURIComponent(pathname.slice('/notes/'.length).split('/')[0] ?? '');
+		if (noteId) return { name: 'note', fullPath, noteId };
+	}
+	if (pathname === '/explore' || pathname.startsWith('/explore/')) {
+		return { name: 'explore', fullPath };
+	}
+	if (pathname === '/search') {
+		return { name: 'search', fullPath, query: url.searchParams.get('q') ?? '' };
+	}
+	if (pathname.startsWith('/tags/')) {
+		const tag = decodeURIComponent(pathname.slice('/tags/'.length).split('/')[0] ?? '');
+		return { name: 'tag', fullPath, tag };
+	}
+	if (pathname === '/my/notifications') {
+		return { name: 'notifications', fullPath };
+	}
+	if (pathname === '/chat') {
+		return { name: 'chat', fullPath, kind: 'home' };
+	}
+	if (pathname.startsWith('/chat/user/')) {
+		return { name: 'chat', fullPath, kind: 'user', target: decodeURIComponent(pathname.slice('/chat/user/'.length)) };
+	}
+	if (pathname.startsWith('/chat/room/')) {
+		return { name: 'chat', fullPath, kind: 'room', target: decodeURIComponent(pathname.slice('/chat/room/'.length)) };
+	}
+	if (pathname.startsWith('/chat/direct/')) {
+		return { name: 'chat', fullPath, kind: 'direct', target: decodeURIComponent(pathname.slice('/chat/direct/'.length)) };
+	}
+	if (pathname === '/pages') {
+		return { name: 'pages', fullPath };
+	}
+	if (pathname === '/my/lists') {
+		return { name: 'lists', fullPath };
+	}
+	if (pathname.startsWith('/lists/')) {
+		return { name: 'lists', fullPath, listId: decodeURIComponent(pathname.slice('/lists/'.length).split('/')[0] ?? '') };
+	}
+	if (pathname === '/my/antennas') {
+		return { name: 'antennas', fullPath };
+	}
+	if (pathname.startsWith('/antennas/')) {
+		return { name: 'antennas', fullPath, antennaId: decodeURIComponent(pathname.slice('/antennas/'.length).split('/')[0] ?? '') };
+	}
+	if (pathname === '/my/clips') {
+		return { name: 'clips', fullPath };
+	}
+	if (pathname.startsWith('/clips/')) {
+		return { name: 'clips', fullPath, clipId: decodeURIComponent(pathname.slice('/clips/'.length).split('/')[0] ?? '') };
+	}
+	if (pathname === '/my/favorites') {
+		return { name: 'favorites', fullPath };
+	}
+	if (pathname === '/my/follow-requests') {
+		return { name: 'followRequests', fullPath };
+	}
+	if (pathname === '/my/drive') {
+		return { name: 'drive', fullPath };
+	}
+	if (pathname === '/announcements') {
+		return { name: 'announcements', fullPath };
+	}
+	if (pathname === '/about' || pathname === '/instance-info') {
+		return { name: 'instanceInfo', fullPath };
+	}
+	if (pathname === '/settings' || pathname.startsWith('/settings/')) {
+		const sub = pathname === '/settings' ? undefined : pathname.slice('/settings/'.length);
+		return { name: 'settings', fullPath, section: sub };
+	}
+	if (pathname.startsWith('/@')) {
+		const rest = pathname.slice(2);
+		const parts = rest.split('/');
+		const acct = decodeURIComponent(parts[0] ?? '');
+		if (parts[1] === 'pages' && parts[2]) {
+			return { name: 'pages', fullPath, acct, pageName: decodeURIComponent(parts[2]) };
+		}
+		if (acct) {
+			return { name: 'profile', fullPath, acct, tab: parts[1] };
+		}
+	}
+	return { name: 'fallback', fullPath };
+}
+
+export function isTimelineRouteMatch(match: PakkiRouteMatch): boolean {
+	if (match.name === 'timeline') return true;
+	return match.name === 'explore' && getAccount() == null;
+}
+
+export function isWideAreaRouteMatch(match: PakkiRouteMatch): boolean {
+	return match.name === 'drive';
+}
+
+const scrollCache = new Map<string, number>();
+let shellElement: HTMLElement | null = null;
+let currentRoute: PakkiRouteMatch = parsePakkiRoute(
+	typeof window !== 'undefined'
+		? `${window.location.pathname}${window.location.search}${window.location.hash}`
+		: '/',
+);
+const routeListeners = new Set<() => void>();
+
+function getHistoryKey(): string {
+	if (typeof window === 'undefined') return '/';
+	const st = window.history.state as { pakkiKey?: string } | null;
+	if (st?.pakkiKey) return st.pakkiKey;
+	return `${window.location.pathname}${window.location.search}`;
+}
+
+function saveCurrentScroll(): void {
+	if (shellElement) {
+		scrollCache.set(getHistoryKey(), shellElement.scrollTop);
+	}
+}
+
+export function bindShellScrollElement(el: HTMLElement | null): void {
+	shellElement = el;
+}
+
+export function scrollShellToTop(behavior: ScrollBehavior = 'auto'): void {
+	if (shellElement) {
+		shellElement.scrollTo({ top: 0, behavior });
+	}
+}
+
+export function updateDocumentTitle(pageTitle?: string | null): void {
+	if (typeof window === 'undefined') return;
+	const instanceName = getInstance().name || getInstance().shortName || 'Misskey';
+	if (!pageTitle || pageTitle === instanceName || currentRoute.name === 'timeline') {
+		window.document.title = instanceName;
+	} else {
+		window.document.title = `${pageTitle} | ${instanceName}`;
+	}
+}
+
+function syncFromWindow(restoreScroll: boolean): void {
+	const next = parsePakkiRoute(`${window.location.pathname}${window.location.search}${window.location.hash}`);
+	if (next.name === 'fallback') {
+		openInDefaultUi(next.fullPath);
+		return;
+	}
+	currentRoute = next;
+	updateDocumentTitle();
+	for (const fn of routeListeners) fn();
+	if (restoreScroll && shellElement) {
+		const y = scrollCache.get(getHistoryKey()) ?? 0;
+		window.requestAnimationFrame(() => {
+			if (shellElement) shellElement.scrollTop = y;
+		});
+	}
+}
+
+let popstateBound = false;
+
+export function initRouter(): () => void {
+	if (typeof window !== 'undefined' && !popstateBound) {
+		popstateBound = true;
+		window.addEventListener('popstate', () => {
+			syncFromWindow(true);
+		});
+	}
+	if (currentRoute.name === 'fallback') {
+		openInDefaultUi(currentRoute.fullPath);
+	}
+	updateDocumentTitle();
+	return () => {};
+}
+
+export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = {}): void {
+	if (typeof window === 'undefined') return;
+	const url = new URL(path, window.location.origin);
+	const normalized = `${url.pathname}${url.search}${url.hash}`;
+	const parsed = parsePakkiRoute(normalized);
+	if (parsed.name === 'fallback') {
+		openInDefaultUi(normalized);
+		return;
+	}
+
+	const mode = opts.mode ?? 'push';
+	if (mode === 'push') {
+		saveCurrentScroll();
+	}
+
+	const state = { pakkiKey: `${normalized}#${Date.now()}` };
+	if (mode === 'replace') {
+		window.history.replaceState(state, '', normalized);
+	} else {
+		window.history.pushState(state, '', normalized);
+	}
+
+	currentRoute = parsed;
+	updateDocumentTitle();
+	for (const fn of routeListeners) fn();
+	window.requestAnimationFrame(() => {
+		if (shellElement) shellElement.scrollTop = 0;
+	});
+}
+
+export function goBack(): void {
+	if (typeof window === 'undefined') return;
+	if (window.history.length > 1) {
+		window.history.back();
+	} else {
+		navigateTo('/', { mode: 'peer' });
+	}
+}
+
+export function getRouteMatch(): PakkiRouteMatch {
+	return currentRoute;
+}
+
+export function subscribeRoute(listener: () => void): () => void {
+	routeListeners.add(listener);
+	return () => routeListeners.delete(listener);
+}
+
+export function useRouteMatch(): PakkiRouteMatch {
+	return useSyncExternalStore(subscribeRoute, getRouteMatch, getRouteMatch);
+}

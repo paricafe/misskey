@@ -10,6 +10,7 @@ import { generateSubsettedFont } from './subsetter.js';
 const filesToScan = {
 	frontend: 'packages/frontend/src/**/*.{ts,vue}',
 	frontendEmbed: 'packages/frontend-embed/src/**/*.{ts,vue}',
+	pakki: 'packages/pakki/src/**/*.{ts,tsx}',
 };
 
 async function main() {

@@ -24,8 +24,10 @@ describe('HtmlTemplateService', () => {
 
 		const feDir = path.join(rootDir, 'built/_frontend_vite_');
 		const embedDir = path.join(rootDir, 'built/_frontend_embed_vite_');
+		const pakkiDir = path.join(rootDir, 'built/_pakki_vite_');
 		await fs.mkdir(path.join(feDir, 'loader'), { recursive: true });
 		await fs.mkdir(path.join(embedDir, 'loader'), { recursive: true });
+		await fs.mkdir(pakkiDir, { recursive: true });
 
 		await fs.writeFile(path.join(feDir, 'loader/boot.js'), 'console.log("fe");');
 		await fs.writeFile(path.join(feDir, 'loader/style.css'), 'body{}');
@@ -69,7 +71,19 @@ describe('HtmlTemplateService', () => {
 			},
 		}));
 
-		return { rootDir, feDir, embedDir };
+		await fs.writeFile(path.join(pakkiDir, 'manifest.json'), JSON.stringify({
+			'src/boot.tsx': {
+				file: 'scripts/pakki-entry.js',
+				isEntry: true,
+				css: ['assets/pakki.css'],
+				imports: ['_p1.js'],
+			},
+			'_p1.js': {
+				file: 'scripts/pakki-chunk.js',
+			},
+		}));
+
+		return { rootDir, feDir, embedDir, pakkiDir };
 	}
 
 	test('concurrent cold-start getCommonData calls wait for manifest loading and preserve all direct modulePreloads', async () => {
@@ -155,5 +169,33 @@ describe('HtmlTemplateService', () => {
 
 		const embedHtml = String(await BaseEmbed({ ...common }));
 		expect(embedHtml).toContain('const CLIENT_PRELOADS = ["scripts/e1.js","scripts/e2.js","scripts/e3.js"];');
+	});
+
+	test('loads pakkiViteFiles and injects PAKKI_ENTRY, PAKKI_PRELOADS, and PAKKI_CSS when pakkiManifestExists is true', async () => {
+		const { rootDir } = await createFixture();
+		const service = new HtmlTemplateService(
+			{
+				rootDir,
+				version: '2026.11.1',
+				url: 'https://example.com',
+				frontendManifestExists: true,
+				frontendEmbedManifestExists: true,
+				pakkiManifestExists: true,
+			} as never,
+			{ name: 'Test', federation: 'all' } as never,
+			{ packDetailed: vi.fn().mockResolvedValue({ version: '2026.11.1' }) } as never,
+		);
+		const common = await service.getCommonData();
+
+		expect(common.pakkiViteFiles).toEqual({
+			entryJs: 'scripts/pakki-entry.js',
+			css: ['assets/pakki.css'],
+			modulePreloads: ['scripts/pakki-chunk.js'],
+		});
+
+		const baseHtml = String(await BasePage({ ...common }));
+		expect(baseHtml).toContain('const PAKKI_ENTRY = "scripts/pakki-entry.js";');
+		expect(baseHtml).toContain('const PAKKI_PRELOADS = ["scripts/pakki-chunk.js"];');
+		expect(baseHtml).toContain('const PAKKI_CSS = ["assets/pakki.css"];');
 	});
 });
