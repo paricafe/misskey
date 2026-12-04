@@ -6,7 +6,7 @@
 import { memo, useMemo } from 'react';
 import { i18n, resolveActiveLang, tr } from '@/core/i18n.js';
 import { langmap } from '@/core/langmap.js';
-import { getPakkiCopy } from '@/core/pakki-copy.js';
+import { getPakkiCopy, pk } from '@/core/pakki-copy.js';
 import { isPakkiLockedPrefKey } from '@/core/pakki-locks.js';
 import { commitPref, usePref } from '@/core/preferences.js';
 import { pakkiStorage } from '@/core/storage.js';
@@ -93,7 +93,7 @@ export const GeneralSection = memo(() => {
 			<SectionCard title={tr(i18n.ts.appearance, 'Behavior & Motion')} icon="adjustments">
 				<div className={styles.stackSm}>
 					<Switch
-						label="UI Animations"
+						label={i18n.ts._settings.uiAnimations}
 						caption={prefLockCaption('animation')}
 						disabled={isPakkiLockedPrefKey('animation')}
 						checked={animation}
@@ -117,7 +117,7 @@ export const GeneralSection = memo(() => {
 						onChange={(next) => commitPref('enableInfiniteScroll', next)}
 					/>
 					<Switch
-						label={tr(i18n.ts.noteClickToOpen, 'Click note body to open detail')}
+						label={pk('点击帖文内容打开详情', 'Click note body to open detail', 'ノート本文をクリックして詳細を開く')}
 						caption={prefLockCaption('noteClickToOpen')}
 						disabled={isPakkiLockedPrefKey('noteClickToOpen')}
 						checked={noteClickToOpen}
@@ -129,19 +129,19 @@ export const GeneralSection = memo(() => {
 						onChange={(next) => commitPref('useStickyIcons', next)}
 					/>
 					<Switch
-						label={tr(i18n.ts.showDetailTimeWhenHover, 'Show full timestamp on hover')}
+						label={pk('悬停时显示完整时间', 'Show full timestamp on hover', 'ホバー時に詳細な日時を表示')}
 						caption={prefLockCaption('showDetailTimeWhenHover')}
 						disabled={isPakkiLockedPrefKey('showDetailTimeWhenHover')}
 						checked={showDetailTimeWhenHover}
 						onChange={(next) => commitPref('showDetailTimeWhenHover', next)}
 					/>
 					<Switch
-						label={tr(i18n.ts.alwaysCollapseRenotes, 'Always collapse renotes')}
+						label={pk('始终折叠转帖', 'Always collapse renotes', 'リノートを常に折りたたむ')}
 						checked={alwaysCollapseRenotes}
 						onChange={(next) => commitPref('alwaysCollapseRenotes', next)}
 					/>
 					<Switch
-						label={tr(i18n.ts.collapseNotesRepliedTo, 'Collapse parent notes in replies')}
+						label={pk('折叠回复中的原帖', 'Collapse parent notes in replies', '返信先のノートを折りたたむ')}
 						caption={prefLockCaption('collapseNotesRepliedTo')}
 						disabled={isPakkiLockedPrefKey('collapseNotesRepliedTo')}
 						checked={collapseNotesRepliedTo}
@@ -155,17 +155,17 @@ export const GeneralSection = memo(() => {
 				</div>
 			</SectionCard>
 
-			<SectionCard title={tr(i18n.ts.media, 'Media & Emoji')} icon="photo">
+			<SectionCard title={pk('媒体与表情符号', 'Media & Emoji', 'メディアと絵文字')} icon="photo">
 				<div className={styles.stack}>
 					<div className={styles.splitGrid}>
 						<Select
-							label={tr(i18n.ts.nsfw, 'Sensitive Media (NSFW)')}
+							label={i18n.ts.displayOfSensitiveMedia}
 							value={nsfw}
 							onChange={(next) => commitPref('nsfw', next)}
 							options={[
-								{ value: 'respect', label: 'Hide with warning (Respect)' },
-								{ value: 'force', label: 'Always blur / hide' },
-								{ value: 'ignore', label: 'Always show' },
+								{ value: 'respect', label: i18n.ts._displayOfSensitiveMedia.respect },
+								{ value: 'force', label: i18n.ts._displayOfSensitiveMedia.force },
+								{ value: 'ignore', label: i18n.ts._displayOfSensitiveMedia.ignore },
 							]}
 						/>
 						<Select
@@ -173,10 +173,10 @@ export const GeneralSection = memo(() => {
 							value={oneImageAppearance}
 							onChange={(next) => commitPref('mediaListWithOneImageAppearance', next)}
 							options={[
-								{ value: 'expand', label: 'Expand (Natural ratio)' },
+								{ value: 'expand', label: pk('展开（原始比例）', 'Expand (Natural ratio)', '展開（元の比率）') },
 								{ value: '16_9', label: '16:9' },
-								{ value: '1_1', label: '1:1 Square' },
-								{ value: '2_3', label: '2:3 Portrait' },
+								{ value: '1_1', label: pk('1:1 正方形', '1:1 Square', '1:1 正方形') },
+								{ value: '2_3', label: pk('2:3 竖图', '2:3 Portrait', '2:3 縦長') },
 							]}
 						/>
 						<Select
@@ -184,9 +184,9 @@ export const GeneralSection = memo(() => {
 							value={emojiStyle}
 							onChange={(next) => commitPref('emojiStyle', next)}
 							options={[
-								{ value: 'twemoji', label: 'Twemoji' },
-								{ value: 'fluentEmoji', label: 'Fluent Emoji' },
-								{ value: 'native', label: 'Native System Emoji' },
+								{ value: 'twemoji', label: pk('Twemoji', 'Twemoji', 'Twemoji') },
+								{ value: 'fluentEmoji', label: pk('Fluent Emoji', 'Fluent Emoji', 'Fluent Emoji') },
+								{ value: 'native', label: i18n.ts.native },
 							]}
 						/>
 					</div>
@@ -196,14 +196,14 @@ export const GeneralSection = memo(() => {
 						onChange={(next) => commitPref('showMediaListByGridInWideArea', next)}
 					/>
 					<Switch
-						label={tr(i18n.ts.emojiAutoSpacing, 'Insert spacing around emojis')}
+						label={pk('在表情符号周围自动插入空格', 'Insert spacing around emojis', '絵文字の前後に自動でスペースを挿入')}
 						caption={prefLockCaption('emojiAutoSpacing')}
 						disabled={isPakkiLockedPrefKey('emojiAutoSpacing')}
 						checked={emojiAutoSpacing}
 						onChange={(next) => commitPref('emojiAutoSpacing', next)}
 					/>
 					<Switch
-						label={tr(i18n.ts.renderEmojiInPostForm, 'Preview custom emojis inside post composer')}
+						label={pk('在发帖框中实时预览自定义表情', 'Preview custom emojis inside post composer', '投稿フォーム内でカスタム絵文字をプレビュー')}
 						caption={prefLockCaption('renderEmojiInPostForm')}
 						disabled={isPakkiLockedPrefKey('renderEmojiInPostForm')}
 						checked={renderEmojiInPostForm}

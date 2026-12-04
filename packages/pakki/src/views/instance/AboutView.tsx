@@ -7,7 +7,8 @@ import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { reverseSeries, SvgChart, type ChartSpan } from './SvgChart.js';
 import s from './instance.module.scss';
 import { pakkiApi } from '@/core/api.js';
-import { i18n, tr } from '@/core/i18n.js';
+import { i18n } from '@/core/i18n.js';
+import { pk } from '@/core/pakki-copy.js';
 import { navigateTo, updateDocumentTitle } from '@/core/router.js';
 import { PAKKI_VERSION, useSession } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
@@ -46,10 +47,6 @@ type ChartsBundle = {
 	drive?: { local?: { incCount?: number[] }; remote?: { incCount?: number[] } };
 };
 
-function lt(key: string, fallback: string): string {
-	return tr((i18n.ts as Record<string, unknown>)[key], fallback);
-}
-
 export function AboutView({ initialTab = 'overview' }: { initialTab?: AboutTab }): ReactElement {
 	const { instance } = useSession();
 	const [tab, setTab] = useState<AboutTab>(initialTab);
@@ -69,7 +66,7 @@ export function AboutView({ initialTab = 'overview' }: { initialTab?: AboutTab }
 	}, [initialTab]);
 
 	useEffect(() => {
-		updateDocumentTitle(lt('about', 'About Server'));
+		updateDocumentTitle(i18n.ts.instanceInfo);
 	}, []);
 
 	useEffect(() => {
@@ -135,11 +132,11 @@ export function AboutView({ initialTab = 'overview' }: { initialTab?: AboutTab }
 
 	const tabItems = useMemo(
 		() => [
-			{ key: 'overview' as AboutTab, label: lt('overview', 'Overview'), icon: 'info-circle' },
+			{ key: 'overview' as AboutTab, label: i18n.ts.overview, icon: 'info-circle' },
 			{ key: 'misskey' as AboutTab, label: 'Misskey', icon: 'sparkles' },
-			{ key: 'contact' as AboutTab, label: lt('contact', 'Contact'), icon: 'mail' },
-			{ key: 'federation' as AboutTab, label: lt('federation', 'Federation'), icon: 'world' },
-			{ key: 'charts' as AboutTab, label: lt('charts', 'Charts'), icon: 'chart-line' },
+			{ key: 'contact' as AboutTab, label: i18n.ts.contact, icon: 'mail' },
+			{ key: 'federation' as AboutTab, label: i18n.ts.federation, icon: 'world' },
+			{ key: 'charts' as AboutTab, label: i18n.ts.charts, icon: 'chart-line' },
 		],
 		[],
 	);
@@ -147,9 +144,9 @@ export function AboutView({ initialTab = 'overview' }: { initialTab?: AboutTab }
 	const serverName = instance.name || window.location.host;
 
 	return (
-		<PageWithHeader title={lt('about', 'About')} subtitle={serverName}>
+		<PageWithHeader title={i18n.ts.about} subtitle={serverName}>
 			<div className={s.page}>
-				<Tabs<AboutTab> value={tab} onChange={setTab} items={tabItems} ariaLabel="About sections" />
+				<Tabs<AboutTab> value={tab} onChange={setTab} items={tabItems} ariaLabel={pk('关于页面分区', 'About sections', '情報セクション')} />
 
 				{tab === 'overview' ? (
 					<div className={s.stack}>
@@ -168,24 +165,24 @@ export function AboutView({ initialTab = 'overview' }: { initialTab?: AboutTab }
 						<div className={s.kpiGrid}>
 							<div className={s.kpiCard}>
 								<div className={s.kpiVal}>{stats ? stats.originalUsersCount.toLocaleString() : '—'}</div>
-								<div className={s.kpiLbl}>Local Users</div>
+								<div className={s.kpiLbl}>{pk('本地用户', 'Local Users', 'ローカルユーザー')}</div>
 							</div>
 							<div className={s.kpiCard}>
 								<div className={s.kpiVal}>{stats ? stats.originalNotesCount.toLocaleString() : '—'}</div>
-								<div className={s.kpiLbl}>Local Notes</div>
+								<div className={s.kpiLbl}>{pk('本地帖子', 'Local Notes', 'ローカルノート')}</div>
 							</div>
 							<div className={s.kpiCard}>
 								<div className={s.kpiVal}>{stats ? stats.instances.toLocaleString() : '—'}</div>
-								<div className={s.kpiLbl}>Known Instances</div>
+								<div className={s.kpiLbl}>{pk('已知服务器', 'Known Instances', '認識しているサーバー')}</div>
 							</div>
 							<div className={s.kpiCard}>
-								<div className={s.kpiVal}>{instance.disableRegistration ? 'Invite Only' : 'Open'}</div>
-								<div className={s.kpiLbl}>Registration</div>
+								<div className={s.kpiVal}>{instance.disableRegistration ? pk('仅限邀请', 'Invite Only', '招待制') : pk('开放注册', 'Open', 'オープン')}</div>
+								<div className={s.kpiLbl}>{pk('注册状态', 'Registration', '新規登録')}</div>
 							</div>
 						</div>
 
 						{Array.isArray(instance.serverRules) && instance.serverRules.length > 0 ? (
-							<SectionCard title={lt('serverRules', 'Server Rules')} icon="shield-check">
+							<SectionCard title={i18n.ts.serverRules} icon="shield-check">
 								<ol className={s.rulesList}>
 									{instance.serverRules.map((rule, idx) => (
 										<li key={`${idx}-${rule.slice(0, 12)}`}>{rule}</li>
@@ -194,21 +191,21 @@ export function AboutView({ initialTab = 'overview' }: { initialTab?: AboutTab }
 							</SectionCard>
 						) : null}
 
-						<SectionCard title="Policies & Links" icon="link">
+						<SectionCard title={pk('政策与链接', 'Policies & Links', '規約とリンク')} icon="link">
 							<div className={s.toolbar}>
 								{instance.tosUrl ? (
 									<Button variant="default" pill icon="external-link" onClick={() => window.open(instance.tosUrl!, '_blank', 'noopener,noreferrer')}>
-										Terms of Service
+										{i18n.ts.termsOfService}
 									</Button>
 								) : null}
 								{instance.privacyPolicyUrl ? (
 									<Button variant="default" pill icon="external-link" onClick={() => window.open(instance.privacyPolicyUrl!, '_blank', 'noopener,noreferrer')}>
-										Privacy Policy
+										{i18n.ts.privacyPolicy}
 									</Button>
 								) : null}
 								{instance.repositoryUrl ? (
 									<Button variant="default" pill icon="code" onClick={() => window.open(instance.repositoryUrl!, '_blank', 'noopener,noreferrer')}>
-										Source Repository
+										{i18n.ts.sourceCode}
 									</Button>
 								) : null}
 							</div>
@@ -218,30 +215,34 @@ export function AboutView({ initialTab = 'overview' }: { initialTab?: AboutTab }
 
 				{tab === 'misskey' ? (
 					<div className={s.stack}>
-						<SectionCard title="About Misskey & Pakki" icon="sparkles">
+						<SectionCard title={pk('关于 Misskey 与 Pakki', 'About Misskey & Pakki', 'Misskey と Pakki について')} icon="sparkles">
 							<p>
-								Misskey is an open-source decentralized microblogging platform supporting ActivityPub federation, rich MFM formatting, custom emojis, and modular clients.
+								{pk(
+									'Misskey 是一款开源的去中心化微博客平台，支持 ActivityPub 联邦互通、丰富的 MFM 格式、自定义表情和模块化客户端。',
+									'Misskey is an open-source decentralized microblogging platform supporting ActivityPub federation, rich MFM formatting, custom emojis, and modular clients.',
+									'Misskey は ActivityPub による連合、豊かな MFM 表現、カスタム絵文字、モジュラーなクライアントを備えたオープンソースの分散型マイクロブログプラットフォームです。',
+								)}
 							</p>
 							<div className={s.kpiGrid}>
 								<div className={s.kpiCard}>
 									<div className={s.kpiVal}>{instance.version}</div>
-									<div className={s.kpiLbl}>Backend Version</div>
+									<div className={s.kpiLbl}>{pk('后端版本', 'Backend Version', 'バックエンドのバージョン')}</div>
 								</div>
 								<div className={s.kpiCard}>
 									<div className={s.kpiVal}>{PAKKI_VERSION}</div>
-									<div className={s.kpiLbl}>Pakki Client</div>
+									<div className={s.kpiLbl}>{pk('Pakki 客户端', 'Pakki Client', 'Pakki クライアント')}</div>
 								</div>
 								<div className={s.kpiCard}>
 									<div className={s.kpiVal}>AGPL-3.0</div>
-									<div className={s.kpiLbl}>License</div>
+									<div className={s.kpiLbl}>{i18n.ts.license}</div>
 								</div>
 							</div>
 							<div className={s.toolbar}>
 								<Button variant="primary" pill icon="external-link" onClick={() => window.open('https://misskey-hub.net', '_blank', 'noopener,noreferrer')}>
-									Misskey Hub
+									{pk('Misskey Hub', 'Misskey Hub', 'Misskey Hub')}
 								</Button>
 								<Button variant="tonal" pill icon="code" onClick={() => window.open('https://github.com/misskey-dev/misskey', '_blank', 'noopener,noreferrer')}>
-									GitHub Repository
+									{pk('GitHub 仓库', 'GitHub Repository', 'GitHub リポジトリ')}
 								</Button>
 							</div>
 						</SectionCard>
@@ -249,23 +250,23 @@ export function AboutView({ initialTab = 'overview' }: { initialTab?: AboutTab }
 				) : null}
 
 				{tab === 'contact' ? (
-					<SectionCard title={lt('contact', 'Server Contact')} icon="mail">
+					<SectionCard title={i18n.ts.contact} icon="mail">
 						<div className={s.stack}>
 							<div>
-								<strong>Administrator / Maintainer:</strong> {instance.maintainerName || 'Not specified'}
+								<strong>{i18n.ts.administrator}:</strong> {instance.maintainerName || pk('未设置', 'Not specified', '未設定')}
 							</div>
 							<div>
-								<strong>Contact Email:</strong>{' '}
+								<strong>{i18n.ts.maintainerEmail}:</strong>{' '}
 								{instance.maintainerEmail ? (
 									<a href={`mailto:${instance.maintainerEmail}`}>{instance.maintainerEmail}</a>
 								) : (
-									<span className={s.muted}>Not configured</span>
+									<span className={s.muted}>{pk('未配置', 'Not configured', '未設定')}</span>
 								)}
 							</div>
 							{instance.inquiryUrl ? (
 								<div>
 									<Button variant="primary" pill icon="external-link" onClick={() => window.open(instance.inquiryUrl!, '_blank', 'noopener,noreferrer')}>
-										Open Inquiry Form
+										{pk('打开联系表单', 'Open Inquiry Form', 'お問い合わせフォームを開く')}
 									</Button>
 								</div>
 							) : null}
@@ -280,7 +281,7 @@ export function AboutView({ initialTab = 'overview' }: { initialTab?: AboutTab }
 								<Input
 									value={fedHost}
 									onChange={(v) => { setFedOffset(0); setFedHost(v); }}
-									placeholder="Filter by hostname..."
+									placeholder={pk('按主机名筛选…', 'Filter by hostname...', 'ホスト名で絞り込み…')}
 									icon="search"
 									clearable
 								/>
@@ -289,19 +290,19 @@ export function AboutView({ initialTab = 'overview' }: { initialTab?: AboutTab }
 								value={fedState}
 								onChange={(v) => { setFedOffset(0); setFedState(v); }}
 								options={[
-									{ value: 'notSuspended', label: 'Active' },
-									{ value: 'suspended', label: 'Suspended' },
-									{ value: 'all', label: 'All' },
+									{ value: 'notSuspended', label: i18n.ts.active },
+									{ value: 'suspended', label: i18n.ts.suspended },
+									{ value: 'all', label: i18n.ts.all },
 								]}
 							/>
 							<Select<string>
 								value={fedSort}
 								onChange={(v) => { setFedOffset(0); setFedSort(v); }}
 								options={[
-									{ value: '-latestRequestReceivedAt', label: 'Recent Activity' },
-									{ value: '+users', label: 'Most Users' },
-									{ value: '+notes', label: 'Most Notes' },
-									{ value: '+followers', label: 'Most Followers' },
+									{ value: '-latestRequestReceivedAt', label: pk('最近活跃', 'Recent Activity', '最近のアクティビティ') },
+									{ value: '+users', label: pk('用户最多', 'Most Users', 'ユーザー数が多い順') },
+									{ value: '+notes', label: pk('帖子最多', 'Most Notes', 'ノート数が多い順') },
+									{ value: '+followers', label: pk('关注者最多', 'Most Followers', 'フォロワー数が多い順') },
 								]}
 							/>
 						</div>
@@ -313,11 +314,11 @@ export function AboutView({ initialTab = 'overview' }: { initialTab?: AboutTab }
 								<table className={s.table}>
 									<thead>
 										<tr>
-											<th>Host</th>
-											<th>Software</th>
-											<th>Users</th>
-											<th>Notes</th>
-											<th>Status</th>
+											<th>{i18n.ts.host}</th>
+											<th>{i18n.ts.software}</th>
+											<th>{i18n.ts.users}</th>
+											<th>{i18n.ts.notes}</th>
+											<th>{i18n.ts.state}</th>
 										</tr>
 									</thead>
 									<tbody>
@@ -333,11 +334,11 @@ export function AboutView({ initialTab = 'overview' }: { initialTab?: AboutTab }
 												<td>{inst.notesCount.toLocaleString()}</td>
 												<td>
 													{inst.isSuspended ? (
-														<span className={`${s.badge} ${s.badgeDanger}`}>Suspended</span>
+														<span className={`${s.badge} ${s.badgeDanger}`}>{i18n.ts.suspended}</span>
 													) : inst.isNotResponding ? (
-														<span className={`${s.badge} ${s.badgeWarn}`}>Unreachable</span>
+														<span className={`${s.badge} ${s.badgeWarn}`}>{i18n.ts.notResponding}</span>
 													) : (
-														<span className={s.badge}>Federating</span>
+														<span className={s.badge}>{i18n.ts.federating}</span>
 													)}
 												</td>
 											</tr>
@@ -349,10 +350,10 @@ export function AboutView({ initialTab = 'overview' }: { initialTab?: AboutTab }
 
 						<div className={s.toolbar}>
 							<Button variant="default" pill disabled={fedOffset === 0} onClick={() => setFedOffset((o) => Math.max(0, o - 30))}>
-								Previous
+								{pk('上一页', 'Previous', '前へ')}
 							</Button>
 							<Button variant="default" pill disabled={fedInstances.length < 30} onClick={() => setFedOffset((o) => o + 30)}>
-								Next
+								{pk('下一页', 'Next', '次へ')}
 							</Button>
 						</div>
 					</div>
@@ -361,53 +362,53 @@ export function AboutView({ initialTab = 'overview' }: { initialTab?: AboutTab }
 				{tab === 'charts' ? (
 					<div className={s.stack}>
 						<SvgChart
-							title="Active Users"
+							title={i18n.ts._charts.activeUsers}
 							span={span}
 							onChangeSpan={setSpan}
 							loading={chartsLoading}
 							series={[
-								{ id: 'rw', label: 'Read & Write', color: '#86b300', values: reverseSeries(charts.activeUsers?.readWrite) },
-								{ id: 'r', label: 'Read', color: '#3b82f6', values: reverseSeries(charts.activeUsers?.read) },
-								{ id: 'w', label: 'Write', color: '#f59e0b', values: reverseSeries(charts.activeUsers?.write) },
+								{ id: 'rw', label: pk('读写活跃', 'Read & Write', '読み書き'), color: '#86b300', values: reverseSeries(charts.activeUsers?.readWrite) },
+								{ id: 'r', label: pk('仅阅读', 'Read', '閲覧のみ'), color: '#3b82f6', values: reverseSeries(charts.activeUsers?.read) },
+								{ id: 'w', label: pk('仅发帖', 'Write', '投稿のみ'), color: '#f59e0b', values: reverseSeries(charts.activeUsers?.write) },
 							]}
 						/>
 						<SvgChart
-							title="Notes Activity"
+							title={pk('帖子动态', 'Notes Activity', 'ノートの推移')}
 							span={span}
 							loading={chartsLoading}
 							series={[
-								{ id: 'linc', label: 'Local Created', color: '#86b300', values: reverseSeries(charts.notes?.local?.inc) },
-								{ id: 'rinc', label: 'Remote Received', color: '#6366f1', values: reverseSeries(charts.notes?.remote?.inc) },
-								{ id: 'ldec', label: 'Local Deleted', color: '#ef4444', values: reverseSeries(charts.notes?.local?.dec) },
+								{ id: 'linc', label: pk('本地发布', 'Local Created', 'ローカル投稿'), color: '#86b300', values: reverseSeries(charts.notes?.local?.inc) },
+								{ id: 'rinc', label: pk('远程接收', 'Remote Received', 'リモート受信'), color: '#6366f1', values: reverseSeries(charts.notes?.remote?.inc) },
+								{ id: 'ldec', label: pk('本地删除', 'Local Deleted', 'ローカル削除'), color: '#ef4444', values: reverseSeries(charts.notes?.local?.dec) },
 							]}
 						/>
 						<SvgChart
-							title="Users Growth"
+							title={pk('用户增长', 'Users Growth', 'ユーザー数の推移')}
 							span={span}
 							loading={chartsLoading}
 							series={[
-								{ id: 'ltot', label: 'Local Total', color: '#86b300', values: reverseSeries(charts.users?.local?.total) },
-								{ id: 'lnew', label: 'Local Joined', color: '#10b981', values: reverseSeries(charts.users?.local?.inc) },
-								{ id: 'rnew', label: 'Remote Discovered', color: '#8b5cf6', values: reverseSeries(charts.users?.remote?.inc) },
+								{ id: 'ltot', label: pk('本地总计', 'Local Total', 'ローカル合計'), color: '#86b300', values: reverseSeries(charts.users?.local?.total) },
+								{ id: 'lnew', label: pk('本地新增', 'Local Joined', 'ローカル新規'), color: '#10b981', values: reverseSeries(charts.users?.local?.inc) },
+								{ id: 'rnew', label: pk('远程发现', 'Remote Discovered', 'リモート発見'), color: '#8b5cf6', values: reverseSeries(charts.users?.remote?.inc) },
 							]}
 						/>
 						<SvgChart
-							title="Federation Delivery"
+							title={pk('联邦投递', 'Federation Delivery', '連合の配信状況')}
 							span={span}
 							loading={chartsLoading}
 							series={[
-								{ id: 'del', label: 'Delivered', color: '#86b300', values: reverseSeries(charts.federation?.deliveredInstances) },
-								{ id: 'inb', label: 'Inbox Received', color: '#06b6d4', values: reverseSeries(charts.federation?.inboxInstances) },
-								{ id: 'stl', label: 'Stalled', color: '#ef4444', values: reverseSeries(charts.federation?.stalled) },
+								{ id: 'del', label: pk('已投递', 'Delivered', '配信済み'), color: '#86b300', values: reverseSeries(charts.federation?.deliveredInstances) },
+								{ id: 'inb', label: pk('收件箱接收', 'Inbox Received', 'Inbox 受信'), color: '#06b6d4', values: reverseSeries(charts.federation?.inboxInstances) },
+								{ id: 'stl', label: pk('停滞中', 'Stalled', '停滞中'), color: '#ef4444', values: reverseSeries(charts.federation?.stalled) },
 							]}
 						/>
 						<SvgChart
-							title="Drive Files"
+							title={pk('网盘文件', 'Drive Files', 'ドライブファイル')}
 							span={span}
 							loading={chartsLoading}
 							series={[
-								{ id: 'dl', label: 'Local Files Added', color: '#86b300', values: reverseSeries(charts.drive?.local?.incCount) },
-								{ id: 'dr', label: 'Remote Files Cached', color: '#f59e0b', values: reverseSeries(charts.drive?.remote?.incCount) },
+								{ id: 'dl', label: pk('本地新增文件', 'Local Files Added', 'ローカル追加ファイル'), color: '#86b300', values: reverseSeries(charts.drive?.local?.incCount) },
+								{ id: 'dr', label: pk('远程缓存文件', 'Remote Files Cached', 'リモートキャッシュファイル'), color: '#f59e0b', values: reverseSeries(charts.drive?.remote?.incCount) },
 							]}
 						/>
 					</div>

@@ -5,31 +5,36 @@
 
 import { memo, useRef } from 'react';
 import { i18n, tr } from '@/core/i18n.js';
+import { pk } from '@/core/pakki-copy.js';
 import type { PakkiSoundEventKey, PakkiSoundPreset } from '@/core/pref-defaults.js';
 import { commitPref, usePref } from '@/core/preferences.js';
 import { Button, SectionCard, Select, Slider, Switch } from '@/ui/index.js';
 import { InfoBanner } from '@/views/settings/helpers.js';
 import styles from '@/views/settings/settings.module.scss';
 
-const SOUND_EVENTS: { key: PakkiSoundEventKey; label: string }[] = [
-	{ key: 'note', label: 'New timeline note' },
-	{ key: 'myNote', label: 'Note posted' },
-	{ key: 'reply', label: 'New reply' },
-	{ key: 'renote', label: 'New renote' },
-	{ key: 'reaction', label: 'New reaction' },
-	{ key: 'chat', label: 'Chat message' },
-	{ key: 'notification', label: 'Notification' },
-];
+function getSoundEvents(): { key: PakkiSoundEventKey; label: string }[] {
+	return [
+		{ key: 'note', label: i18n.ts._sfx.note },
+		{ key: 'myNote', label: i18n.ts._sfx.noteMy },
+		{ key: 'reply', label: pk('新回复', 'New reply', '新しい返信') },
+		{ key: 'renote', label: pk('新转帖', 'New renote', '新しいリノート') },
+		{ key: 'reaction', label: pk('新回应', 'New reaction', '新しいリアクション') },
+		{ key: 'chat', label: i18n.ts._sfx.chatMessage },
+		{ key: 'notification', label: i18n.ts._sfx.notification },
+	];
+}
 
-const SOUND_PRESET_OPTIONS: { value: PakkiSoundPreset; label: string }[] = [
-	{ value: 'none', label: 'Silent (None)' },
-	{ value: 'blip', label: 'Soft Blip' },
-	{ value: 'pop', label: 'Crisp Pop' },
-	{ value: 'chime', label: 'Warm Chime' },
-	{ value: 'bell', label: 'Glass Bell' },
-	{ value: 'soft', label: 'Gentle Tone' },
-	{ value: 'ping', label: 'Bright Ping' },
-];
+function getSoundPresetOptions(): { value: PakkiSoundPreset; label: string }[] {
+	return [
+		{ value: 'none', label: pk('静音（无）', 'Silent (None)', 'ミュート（なし）') },
+		{ value: 'blip', label: pk('柔和滴声', 'Soft Blip', 'ソフトブリップ') },
+		{ value: 'pop', label: pk('清脆气泡', 'Crisp Pop', 'クリスプポップ') },
+		{ value: 'chime', label: pk('温暖风铃', 'Warm Chime', 'ウォームチャイム') },
+		{ value: 'bell', label: pk('清透铃声', 'Glass Bell', 'グラスベル') },
+		{ value: 'soft', label: pk('轻柔提示音', 'Gentle Tone', 'ジェントルトーン') },
+		{ value: 'ping', label: pk('明亮叮声', 'Bright Ping', 'ブライトピング') },
+	];
+}
 
 const TONE_PROFILES: Record<Exclude<PakkiSoundPreset, 'none'>, { freq: number; endFreq: number; type: OscillatorType; dur: number }> = {
 	blip: { freq: 620, endFreq: 780, type: 'sine', dur: 0.11 },
@@ -70,16 +75,19 @@ export const SoundsSection = memo(() => {
 		osc.stop(now + profile.dur + 0.02);
 	};
 
+	const soundEventList = getSoundEvents();
+	const soundPresetOptions = getSoundPresetOptions();
+
 	return (
 		<div className={styles.stack}>
 			<InfoBanner icon="volume">
-				Pakki synthesizes lightweight WebAudio cues directly in your browser without external audio fetches.
+				{pk('Pakki 直接在浏览器中使用 WebAudio 合成轻量提示音，无需额外请求外部音频文件。', 'Pakki synthesizes lightweight WebAudio cues directly in your browser without external audio fetches.', 'Pakki は外部音声ファイルを読み込まず、ブラウザ内の WebAudio で軽量な効果音を直接生成します。')}
 			</InfoBanner>
 
 			<SectionCard title={tr(i18n.ts.sounds, 'Master Audio')} icon="volume">
 				<div className={styles.stack}>
 					<Switch
-						label="Enable Pakki Sound Effects"
+						label={pk('启用 Pakki 提示音效', 'Enable Pakki Sound Effects', 'Pakki の効果音を有効にする')}
 						checked={soundEnabled}
 						onChange={(next) => commitPref('pakkiSoundEnabled', next)}
 					/>
@@ -96,9 +104,9 @@ export const SoundsSection = memo(() => {
 				</div>
 			</SectionCard>
 
-			<SectionCard title="Event Cues" icon="music">
+			<SectionCard title={pk('事件提示音', 'Event Cues', 'イベント効果音')} icon="music">
 				<div className={styles.stack}>
-					{SOUND_EVENTS.map((ev) => {
+					{soundEventList.map((ev) => {
 						const preset = soundEvents[ev.key] ?? 'none';
 						return (
 							<div key={ev.key} className={styles.listRow}>
@@ -107,7 +115,7 @@ export const SoundsSection = memo(() => {
 										label={ev.label}
 										value={preset}
 										disabled={!soundEnabled}
-										options={SOUND_PRESET_OPTIONS}
+										options={soundPresetOptions}
 										onChange={(next) => commitPref('pakkiSoundEvents', { ...soundEvents, [ev.key]: next })}
 									/>
 								</div>

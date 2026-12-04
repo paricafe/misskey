@@ -3,16 +3,18 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { AnnouncementsAdsTab, EmojisDecorationsTab } from './AdminContentTabs.js';
 import { ModerationTab, OverviewTab, SettingsTab } from './AdminModerationTabs.js';
 import { FederationTab, SystemTab } from './AdminSystemTabs.js';
 import { RolesTab, UsersTab } from './AdminUsersRolesTabs.js';
 import s from './admin.module.scss';
-import { PageWithHeader } from '@/views/PageWithHeader.js';
-import { Button, SectionCard, SystemIcon, Tabs } from '@/ui/index.js';
-import { useSession } from '@/core/session.js';
+import { getI18nVersion, i18n, subscribeI18n } from '@/core/i18n.js';
+import { pk } from '@/core/pakki-copy.js';
 import { navigateTo, updateDocumentTitle } from '@/core/router.js';
+import { useSession } from '@/core/session.js';
+import { Button, SectionCard, SystemIcon, Tabs } from '@/ui/index.js';
+import { PageWithHeader } from '@/views/PageWithHeader.js';
 
 export type AdminSection =
 	| 'overview'
@@ -40,6 +42,7 @@ function normalizeSection(raw?: string): AdminSection {
 
 export function AdminView({ section }: { section?: string }): ReactElement {
 	const { account } = useSession();
+	const i18nVersion = useSyncExternalStore(subscribeI18n, getI18nVersion, getI18nVersion);
 	const [activeTab, setActiveTab] = useState<AdminSection>(() => normalizeSection(section));
 
 	useEffect(() => {
@@ -47,20 +50,22 @@ export function AdminView({ section }: { section?: string }): ReactElement {
 	}, [section]);
 
 	useEffect(() => {
-		updateDocumentTitle('Control Panel');
-	}, []);
+		updateDocumentTitle(i18n.ts.controlPanel);
+	}, [i18nVersion]);
 
 	if (!account || (!account.isModerator && !account.isAdmin)) {
 		return (
-			<PageWithHeader title="Control Panel">
+			<PageWithHeader title={i18n.ts.controlPanel}>
 				<div className={s.page}>
-					<SectionCard title="Moderator Access Required" icon="shield">
+					<SectionCard title={pk('需要管理权限', 'Moderator Access Required', 'モデレーター権限が必要です')} icon="shield">
 						<div className={s.stack}>
 							<SystemIcon kind="error" size={44} />
-							<div className={s.muted}>You must be signed in as a moderator or administrator to access this area.</div>
+							<div className={s.muted}>
+								{pk('请使用管理员或监察员账号登录以访问此页面。', 'You must be signed in as a moderator or administrator to access this area.', 'このページにアクセスするには、モデレーターまたは管理者アカウントでログインする必要があります。')}
+							</div>
 							<div>
 								<Button variant="primary" pill icon="home" onClick={() => navigateTo('/')}>
-									Return Home
+									{i18n.ts._signup.backToHome}
 								</Button>
 							</div>
 						</div>
@@ -71,25 +76,25 @@ export function AdminView({ section }: { section?: string }): ReactElement {
 	}
 
 	const items = [
-		{ key: 'overview' as AdminSection, label: 'Overview', icon: 'chart-line' },
-		{ key: 'settings' as AdminSection, label: 'Settings', icon: 'settings' },
-		{ key: 'moderation' as AdminSection, label: 'Moderation', icon: 'flag' },
-		{ key: 'users' as AdminSection, label: 'Users', icon: 'users' },
-		{ key: 'roles' as AdminSection, label: 'Roles', icon: 'shield' },
-		{ key: 'federation' as AdminSection, label: 'Federation', icon: 'world' },
-		{ key: 'emojis' as AdminSection, label: 'Emojis & Deco', icon: 'mood-smile' },
-		{ key: 'announcements' as AdminSection, label: 'Notices & Ads', icon: 'bell' },
-		{ key: 'system' as AdminSection, label: 'System', icon: 'server' },
+		{ key: 'overview' as AdminSection, label: i18n.ts.overview, icon: 'chart-line' },
+		{ key: 'settings' as AdminSection, label: i18n.ts.settings, icon: 'settings' },
+		{ key: 'moderation' as AdminSection, label: i18n.ts.moderation, icon: 'flag' },
+		{ key: 'users' as AdminSection, label: i18n.ts.users, icon: 'users' },
+		{ key: 'roles' as AdminSection, label: i18n.ts.roles, icon: 'shield' },
+		{ key: 'federation' as AdminSection, label: i18n.ts.federation, icon: 'world' },
+		{ key: 'emojis' as AdminSection, label: pk('表情与挂件', 'Emojis & Deco', '絵文字・デコ'), icon: 'mood-smile' },
+		{ key: 'announcements' as AdminSection, label: pk('公告与广告', 'Notices & Ads', 'お知らせ・広告'), icon: 'bell' },
+		{ key: 'system' as AdminSection, label: i18n.ts.system, icon: 'server' },
 	];
 
 	return (
-		<PageWithHeader title="Control Panel" subtitle={account.isAdmin ? 'Administrator' : 'Moderator'}>
+		<PageWithHeader title={i18n.ts.controlPanel} subtitle={account.isAdmin ? i18n.ts.administrator : i18n.ts.moderator}>
 			<div className={s.page}>
 				<Tabs<AdminSection>
 					value={activeTab}
 					onChange={setActiveTab}
 					items={items}
-					ariaLabel="Admin sections"
+					ariaLabel={pk('管理分区', 'Admin sections', '管理セクション')}
 				/>
 
 				{activeTab === 'overview' ? <OverviewTab /> : null}

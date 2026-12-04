@@ -18,11 +18,18 @@
 	font-size: 14px;
 	font-weight: 700;
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-control-hover);
 		}
+	}
+
+	&:active:not(:disabled) {
+		background: var(--pakki-surface-control-hover);
+		transform: scale(0.96);
 	}
 }
 
@@ -34,6 +41,11 @@
 		&:hover {
 			background: var(--pakki-cta-hover);
 		}
+	}
+
+	&:active:not(:disabled) {
+		background: var(--pakki-cta-hover);
+		transform: scale(0.96);
 	}
 }
 
@@ -56,11 +68,18 @@
 	border-radius: var(--pakki-radius-lg);
 	corner-shape: var(--pakki-corner);
 	color: var(--MI_THEME-fg);
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-hover);
 		}
+	}
+
+	&:active {
+		background: var(--pakki-surface-hover);
+		transform: scale(0.985);
 	}
 }
 
@@ -154,6 +173,13 @@
 
 .userInfoStatusItem {
 	flex: 1;
+	-webkit-tap-highlight-color: transparent;
+	transition: opacity 110ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
+
+	&:active {
+		opacity: 0.72;
+		transform: scale(0.97);
+	}
 }
 
 .userInfoStatusLabel {
@@ -178,6 +204,13 @@
 	padding: 16px 20px;
 	border-left: solid 6px var(--role-color, var(--MI_THEME-accent));
 	display: block;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
+
+	&:active {
+		background: var(--pakki-surface-hover);
+		transform: scale(0.985);
+	}
 }
 
 .roleTitle {
@@ -202,6 +235,13 @@
 .clipCard {
 	display: block;
 	padding: 16px;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
+
+	&:active {
+		background: var(--pakki-surface-hover);
+		transform: scale(0.985);
+	}
 }
 
 .clipDesc {
@@ -215,12 +255,19 @@
 .pageCardRoot {
 	display: block;
 	position: relative;
+	-webkit-tap-highlight-color: transparent;
+	transition: color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			text-decoration: none;
 			color: var(--MI_THEME-accent);
 		}
+	}
+
+	&:active {
+		color: var(--MI_THEME-accent);
+		transform: scale(0.985);
 	}
 }
 

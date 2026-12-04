@@ -54,12 +54,20 @@
 .actions .actionMenuBtn {
 	width: 31px;
 	height: 31px;
+	border-radius: 999px;
 	color: #fff;
 	text-shadow: 0 0 8px #000;
 	font-size: 16px;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
+
+	&:active {
+		background: rgba(255, 255, 255, 0.16);
+		transform: scale(0.92);
+	}
 }
 
 .editProfileBtn {
@@ -75,12 +83,18 @@
 	align-items: center;
 	gap: 6px;
 	text-decoration: none;
-	transition: background-color 140ms var(--pakki-ease-out);
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-cta-hover);
 		}
+	}
+
+	&:active {
+		background: var(--pakki-cta-hover);
+		transform: scale(0.96);
 	}
 }
 
@@ -143,12 +157,18 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
-	transition: background-color 140ms var(--pakki-ease-out);
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-control-hover);
 		}
+	}
+
+	&:active {
+		background: var(--pakki-surface-control-hover);
+		transform: scale(0.96);
 	}
 }
 
@@ -177,6 +197,13 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
+
+	&:active {
+		background: rgba(0, 0, 0, 0.36);
+		transform: scale(0.96);
+	}
 }
 
 .verifiedLink {
@@ -281,6 +308,13 @@
 	flex: 1;
 	text-align: center;
 	color: var(--MI_THEME-fg);
+	-webkit-tap-highlight-color: transparent;
+	transition: opacity 110ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
+
+	&:active {
+		opacity: 0.72;
+		transform: scale(0.97);
+	}
 }
 
 .statusActive {

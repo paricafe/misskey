@@ -52,30 +52,41 @@ export const ChatView = memo(() => {
 		return () => window.removeEventListener('resize', onResize);
 	}, []);
 
-	const loadData = useCallback(async () => {
+	const loadData = useCallback(async (opts?: { silent?: boolean }) => {
 		if (!me) {
 			setLoading(false);
 			return;
 		}
-		setLoading(true);
-		const data = await loadChatHomeData(me);
-		setInvitations(data.invitations);
-		setHistories(data.histories);
-		setLoading(false);
+		if (!opts?.silent) {
+			setLoading(true);
+		}
+		try {
+			const data = await loadChatHomeData(me);
+			setInvitations(data.invitations);
+			setHistories(data.histories);
+		} finally {
+			setLoading(false);
+		}
 	}, [me]);
 
 	useEffect(() => {
 		void loadData();
 	}, [loadData]);
 
-	const loadRooms = useCallback(async () => {
+	const loadRooms = useCallback(async (opts?: { silent?: boolean }) => {
 		if (!me || (tab !== 'joiningRooms' && tab !== 'ownedRooms')) return;
-		setLoadingRooms(true);
-		setRooms([]);
+		if (!opts?.silent) {
+			setLoadingRooms(true);
+			setRooms([]);
+		}
 		const ep = tab === 'joiningRooms' ? 'chat/rooms/joining' : 'chat/rooms/owned';
 		try {
-			const res = await pakkiApi<Misskey.entities.ChatRoom[]>(ep, { limit: 30 }).catch(() => []);
+			const res = await pakkiApi<Misskey.entities.ChatRoom[]>(ep, { limit: 30 });
 			setRooms(Array.isArray(res) ? res : []);
+		} catch {
+			if (!opts?.silent) {
+				setRooms([]);
+			}
 		} finally {
 			setLoadingRooms(false);
 		}
@@ -164,7 +175,7 @@ export const ChatView = memo(() => {
 
 					<SwipeableView tabs={tabKeys} activeTab={tab} onChangeTab={setTab} overswipeStart={isMobileViewport}>
 						{tab === 'home' ? (
-							<PullToRefresh onRefresh={loadData}>
+							<PullToRefresh onRefresh={() => loadData({ silent: true })}>
 								<div className="_gaps">
 									<div className={styles.startRow} style={{ gap: '8px', flexWrap: 'wrap' }}>
 										<Button variant="primary" icon="plus" onClick={() => void handleStartChat()}>
@@ -339,7 +350,7 @@ export const ChatView = memo(() => {
 								))}
 							</div>
 						) : (
-							<PullToRefresh onRefresh={loadRooms}>
+							<PullToRefresh onRefresh={() => loadRooms({ silent: true })}>
 								<div className="_gaps">
 									{tab === 'ownedRooms' && canLocalChat && (
 										<div style={{ display: 'flex', justifyContent: 'flex-end' }}>

@@ -4,7 +4,9 @@
  */
 
 import { memo, useRef, type KeyboardEvent } from 'react';
+import { i18n } from '@/core/i18n.js';
 import { showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { cx } from '@/shell/h.js';
 import { Button } from '@/ui/Button.js';
 import styles from '@/ui/ui-modals.module.scss';
@@ -51,7 +53,7 @@ export const CodeEditor = memo(({
 	const copyAll = async () => {
 		try {
 			await window.navigator.clipboard.writeText(value);
-			showToast('Copied', 'success');
+			showToast(i18n.ts.copiedToClipboard, 'success');
 		} catch {
 		}
 	};
@@ -60,7 +62,7 @@ export const CodeEditor = memo(({
 		<div className={cx(styles.codeEditorWrap, className)}>
 			<div className={styles.codeEditorHead}>
 				<span style={{ opacity: 0.72, fontWeight: 600 }}>
-					{language.toUpperCase()} ({lineCount} lines)
+					{language.toUpperCase()} ({pk(`${lineCount} 行`, lineCount === 1 ? '1 line' : `${lineCount} lines`, `${lineCount} 行`)})
 				</span>
 				<span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
 					{statusText && (
@@ -69,7 +71,7 @@ export const CodeEditor = memo(({
 						</span>
 					)}
 					<Button size="sm" variant="ghost" icon="copy" onClick={() => void copyAll()}>
-						Copy
+						{i18n.ts.copy}
 					</Button>
 				</span>
 			</div>

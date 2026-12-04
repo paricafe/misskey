@@ -4,6 +4,8 @@
  */
 
 import { memo, useId, useRef, useState, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
+import { i18n } from '@/core/i18n.js';
+import { pk } from '@/core/pakki-copy.js';
 import { cx } from '@/shell/h.js';
 import { Button } from '@/ui/Button.js';
 import { Icon } from '@/ui/Icon.js';
@@ -33,7 +35,7 @@ export const Input = memo(({
 	onEnter,
 	onSave,
 	manualSave = false,
-	saveLabel = 'Save',
+	saveLabel = i18n.ts.save,
 	label,
 	caption,
 	error,
@@ -105,7 +107,7 @@ export const Input = memo(({
 					<button
 						type="button"
 						className={styles.inputIconBtn}
-						aria-label="Clear"
+						aria-label={pk('清除', 'Clear', 'クリア')}
 						onClick={() => onChange('')}
 					>
 						<Icon name="x" size={14} />
@@ -115,7 +117,7 @@ export const Input = memo(({
 					<button
 						type="button"
 						className={styles.inputIconBtn}
-						aria-label={showPassword ? 'Hide password' : 'Show password'}
+						aria-label={showPassword ? pk('隐藏密码', 'Hide password', 'パスワードを隠す') : pk('显示密码', 'Show password', 'パスワードを表示')}
 						onClick={() => setShowPassword((prev) => !prev)}
 					>
 						<Icon name={showPassword ? 'eye-off' : 'eye'} size={15} />

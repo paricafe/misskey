@@ -139,7 +139,14 @@ bdi.block { display: block }
 	filter: blur(6px);
 	transition: filter 0.3s;
 
-	&:hover {
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			filter: blur(0px);
+		}
+	}
+
+	&:active,
+	&:focus {
 		filter: blur(0px);
 	}
 }

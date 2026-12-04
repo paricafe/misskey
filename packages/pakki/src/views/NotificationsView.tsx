@@ -264,9 +264,11 @@ export const NotificationsView = memo(() => {
 		[activeIncludeTypes],
 	);
 
-	const loadInitial = useCallback(async () => {
+	const loadInitial = useCallback(async (opts?: { silent?: boolean }) => {
 		const seq = ++loadSeqRef.current;
-		setLoading(true);
+		if (!opts?.silent) {
+			setLoading(true);
+		}
 		try {
 			const res = await pakkiApi<AnyNotification[]>(endpoint, { limit: 20, ...(excludeTypes ? { excludeTypes } : {}) });
 			if (seq !== loadSeqRef.current) return;
@@ -276,8 +278,10 @@ export const NotificationsView = memo(() => {
 			setCanMore(res.length > 0);
 		} catch {
 			if (seq !== loadSeqRef.current) return;
-			setItems([]);
-			setCanMore(false);
+			if (!opts?.silent) {
+				setItems([]);
+				setCanMore(false);
+			}
 		} finally {
 			if (seq === loadSeqRef.current) {
 				setLoading(false);
@@ -360,7 +364,7 @@ export const NotificationsView = memo(() => {
 			actions={actions}
 		>
 			<div className="_spacer" style={{ '--MI_SPACER-w': '800px' } as CSSProperties}>
-				<PullToRefresh onRefresh={loadInitial}>
+				<PullToRefresh onRefresh={() => loadInitial({ silent: true })}>
 					<div style={{ marginBottom: '12px' }}>
 						<Tabs
 							value={filterTab}

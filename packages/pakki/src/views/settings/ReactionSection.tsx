@@ -6,6 +6,7 @@
 import { memo, useMemo, useState } from 'react';
 import { i18n, tr } from '@/core/i18n.js';
 import { openReactionPicker, promptDialog, showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { isPakkiLockedPrefKey } from '@/core/pakki-locks.js';
 import { commitPref, usePref } from '@/core/preferences.js';
 import { getCustomEmojis } from '@/core/session.js';
@@ -48,7 +49,7 @@ export const ReactionSection = memo(() => {
 		const id = `pal_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 		commitPref('emojiPalettes', [...emojiPalettes, { id, name, emojis: [] }]);
 		setNewPaletteName('');
-		showToast('Palette created', 'success');
+		showToast(pk('已创建表情托盘', 'Palette created', 'パレットを作成しました'), 'success');
 	};
 
 	const updatePalette = (id: string, fn: (p: { id: string; name: string; emojis: string[] }) => { id: string; name: string; emojis: string[] }) => {
@@ -94,20 +95,20 @@ export const ReactionSection = memo(() => {
 			<SectionCard title={tr(i18n.ts.reaction, 'Reaction Display')} icon="mood-happy">
 				<div className={styles.stack}>
 					<div className={styles.stackSm}>
-						<span className={styles.mutedText}>{tr(i18n.ts.reactionsSize, 'Reaction chip size')}</span>
+						<span className={styles.mutedText}>{i18n.ts.reactionsDisplaySize}</span>
 						<SegmentedControl<'small' | 'medium' | 'large'>
 							full
 							value={displaySize}
 							onChange={(next) => commitPref('reactionsDisplaySize', next)}
 							items={[
-								{ value: 'small', label: 'Small' },
-								{ value: 'medium', label: 'Medium' },
-								{ value: 'large', label: 'Large' },
+								{ value: 'small', label: i18n.ts.small },
+								{ value: 'medium', label: i18n.ts.medium },
+								{ value: 'large', label: i18n.ts.large },
 							]}
 						/>
 					</div>
 					<Input
-						label="Default like reaction"
+						label={pk('默认点赞回应', 'Default like reaction', '「いいね」で使用する既定のリアクション')}
 						caption={prefLockCaption('defaultLike')}
 						disabled={isPakkiLockedPrefKey('defaultLike')}
 						value={defaultLike}
@@ -137,13 +138,13 @@ export const ReactionSection = memo(() => {
 				<div className={styles.stack}>
 					<div className={styles.splitGrid}>
 						<Select
-							label="Reaction Picker Palette"
+							label={i18n.ts._emojiPalette.paletteForReaction}
 							value={paletteForReaction ?? NONE_PALETTE}
 							options={paletteOptions}
 							onChange={(next) => commitPref('emojiPaletteForReaction', next === NONE_PALETTE ? null : next)}
 						/>
 						<Select
-							label="Composer Palette"
+							label={i18n.ts._emojiPalette.paletteForMain}
 							value={paletteForMain ?? NONE_PALETTE}
 							options={paletteOptions}
 							onChange={(next) => commitPref('emojiPaletteForMain', next === NONE_PALETTE ? null : next)}
@@ -155,7 +156,7 @@ export const ReactionSection = memo(() => {
 							<Input
 								value={newPaletteName}
 								onChange={setNewPaletteName}
-								placeholder="New palette name..."
+								placeholder={pk('新托盘名称...', 'New palette name...', '新しいパレット名...')}
 								onEnter={createPalette}
 							/>
 						</div>
@@ -165,7 +166,7 @@ export const ReactionSection = memo(() => {
 					</div>
 
 					{emojiPalettes.length === 0 ? (
-						<span className={styles.mutedText}>Create custom emoji palettes for quick reactions and note composing.</span>
+						<span className={styles.mutedText}>{i18n.ts._settings.emojiPaletteBanner}</span>
 					) : (
 						emojiPalettes.map((palette, idx) => (
 							<div key={palette.id} className={styles.listCard}>
@@ -194,7 +195,7 @@ export const ReactionSection = memo(() => {
 											{renderEmojiToken(emoji)}
 											<button
 												type="button"
-												aria-label="Remove emoji"
+												aria-label={pk('移除表情符号', 'Remove emoji', '絵文字を削除')}
 												className={widgetStyles.chipRemove}
 												onClick={() => updatePalette(palette.id, (p) => ({ ...p, emojis: p.emojis.filter((e) => e !== emoji) }))}
 											>
@@ -211,14 +212,14 @@ export const ReactionSection = memo(() => {
 										icon="mood-happy"
 										onClick={(ev) => openReactionPicker(ev.currentTarget, (chosen) => addEmojiToPalette(palette.id, chosen))}
 									>
-										Pick Emoji
+										{pk('选择表情', 'Pick Emoji', '絵文字を選択')}
 									</Button>
 									<div style={{ flex: 1, minWidth: 160 }}>
 										<Input
 											size="sm"
 											value={manualEmojiMap[palette.id] ?? ''}
 											onChange={(next) => setManualEmojiMap((prev) => ({ ...prev, [palette.id]: next }))}
-											placeholder="Or paste :custom_emoji:"
+											placeholder={pk('或粘贴 :custom_emoji:', 'Or paste :custom_emoji:', 'または :custom_emoji: を貼り付け')}
 											onEnter={() => {
 												addEmojiToPalette(palette.id, manualEmojiMap[palette.id] ?? '');
 												setManualEmojiMap((prev) => ({ ...prev, [palette.id]: '' }));

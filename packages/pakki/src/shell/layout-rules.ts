@@ -123,7 +123,11 @@ export function getPakkiPeerRoutes(isSignedIn: boolean, chatAvailable: boolean):
 
 export function isPakkiPeerRoute(fullPath: string, isSignedIn: boolean, chatAvailable: boolean): boolean {
 	const rawPath = stripQueryAndHash(fullPath);
-	const normalizedPath = rawPath === '/timeline' ? '/' : rawPath;
+	const normalizedPath = rawPath === '/timeline'
+		? '/'
+		: rawPath.startsWith('/explore/')
+			? '/explore'
+			: rawPath;
 	return getPakkiPeerRoutes(isSignedIn, chatAvailable).includes(normalizedPath);
 }
 

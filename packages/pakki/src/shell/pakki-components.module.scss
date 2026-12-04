@@ -66,6 +66,11 @@
 			background: var(--pakki-surface-control);
 		}
 	}
+
+	&:active {
+		background: var(--pakki-surface-control);
+		transform: scale(0.94);
+	}
 }
 
 .mobileAvatarImg {
@@ -196,12 +201,17 @@
 	font-weight: 500;
 	white-space: nowrap;
 	cursor: pointer;
-	transition: color 140ms var(--pakki-ease-out);
+	transition: color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press), background-color 110ms var(--pakki-ease-out);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			color: var(--MI_THEME-fg);
 		}
+	}
+
+	&:active {
+		transform: scale(0.97);
+		color: var(--MI_THEME-fg);
 	}
 
 	&.tabButtonActive {
@@ -306,6 +316,10 @@
 		&:hover {
 			background: var(--pakki-surface-hover);
 		}
+	}
+
+	&:active:not(:disabled) {
+		background: var(--pakki-surface-hover);
 	}
 
 	&:disabled {

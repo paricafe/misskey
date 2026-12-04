@@ -9,7 +9,9 @@ import { chooseBotMove, getMapPresets } from './reversi-helpers.js';
 import s from './tools.module.scss';
 import type * as Misskey from 'misskey-js';
 import { connectStreamChannel, pakkiApi, sendStreamChannelMessage } from '@/core/api.js';
+import { i18n } from '@/core/i18n.js';
 import { confirmDialog, showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { navigateTo, updateDocumentTitle } from '@/core/router.js';
 import { useSession } from '@/core/session.js';
 import { Avatar } from '@/note/Primitives.js';
@@ -104,7 +106,7 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 	}
 
 	useEffect(() => {
-		updateDocumentTitle(gameId ? 'Reversi Match' : 'Reversi Lobby');
+		updateDocumentTitle(gameId ? pk('黑白棋对局', 'Reversi Match', 'リバーシ対局') : i18n.ts._reversi.reversi);
 		appliedOpIdsRef.current.clear();
 		if (!gameId) {
 			void loadLobby();
@@ -123,7 +125,7 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 			});
 
 		void syncGame(true).catch((err) => {
-			if (!cancelled) showToast(err instanceof Error ? err.message : 'Game not found.', 'error');
+			if (!cancelled) showToast(err instanceof Error ? err.message : pk('未找到该对局。', 'Game not found.', '対局が見つかりません。'), 'error');
 		});
 
 		const disconnect = connectStreamChannel('reversiGame', { gameId }, (type, body) => {
@@ -163,7 +165,7 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 			} else if (type === 'updateSettings') {
 				void syncGame(true).catch(() => {});
 			} else if (type === 'canceled' && body?.userId !== account?.id) {
-				showToast('Match was canceled.', 'info');
+				showToast(i18n.ts._reversi.gameCanceled, 'info');
 				navigateTo('/reversi');
 			}
 		});
@@ -198,10 +200,10 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 			if (g?.id) {
 				navigateTo(`/reversi/g/${g.id}`);
 			} else {
-				showToast('Waiting for another player to match...', 'info');
+				showToast(i18n.ts._reversi.lookingForPlayer, 'info');
 			}
 		} catch (err) {
-			showToast(err instanceof Error ? err.message : 'Matchmaking failed.', 'error');
+			showToast(err instanceof Error ? err.message : pk('匹配失败。', 'Matchmaking failed.', 'マッチングに失敗しました。'), 'error');
 		} finally {
 			setMatching(false);
 		}
@@ -221,7 +223,7 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 				await loadLobby();
 			}
 		} catch (err) {
-			showToast(err instanceof Error ? err.message : 'Failed to accept invitation.', 'error');
+			showToast(err instanceof Error ? err.message : pk('接受邀请失败。', 'Failed to accept invitation.', '招待の承諾に失敗しました。'), 'error');
 		} finally {
 			setMatching(false);
 		}
@@ -242,7 +244,7 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 		const opId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 		const sent = sendStreamChannelMessage('reversiGame', { gameId: onlineGame.id }, 'putStone', { pos, id: opId });
 		if (!sent) {
-			showToast('Move failed: stream is not connected.', 'error');
+			showToast(pk('落子失败：流连接未建立。', 'Move failed: stream is not connected.', '着手に失敗しました：ストリームに接続されていません。'), 'error');
 			void pakkiApi<ReversiGameRecord>('reversi/show-game', { gameId: onlineGame.id }, null)
 				.then((g) => {
 					setOnlineGame(g);
@@ -266,7 +268,7 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 		const nextReady = !currentReady;
 		const sent = sendStreamChannelMessage('reversiGame', { gameId: onlineGame.id }, 'ready', nextReady);
 		if (!sent) {
-			showToast('Failed to update ready state: stream is not connected.', 'error');
+			showToast(pk('更新准备状态失败：流连接未建立。', 'Failed to update ready state: stream is not connected.', '準備状態の更新に失敗しました：ストリームに接続されていません。'), 'error');
 			return;
 		}
 		setOnlineGame((prev) => {
@@ -277,7 +279,7 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 
 	async function surrenderMatch(): Promise<void> {
 		if (!onlineGame) return;
-		const ok = await confirmDialog('Surrender this Reversi match?');
+		const ok = await confirmDialog(pk('确定在这局黑白棋中认输吗？', 'Surrender this Reversi match?', 'このリバーシ対局を投了しますか？'));
 		if (!ok) return;
 		await pakkiApi('reversi/surrender', { gameId: onlineGame.id });
 		const fresh = await pakkiApi<ReversiGameRecord>('reversi/show-game', { gameId: onlineGame.id }, null);
@@ -286,40 +288,40 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 
 	if (!gameId && !botActive) {
 		return (
-			<PageWithHeader title="Reversi" subtitle="Tactical board game lobby">
+			<PageWithHeader title={i18n.ts._reversi.reversi} subtitle={pk('策略棋盘对局大厅', 'Tactical board game lobby', '戦略ボードゲームロビー')}>
 				<div className={s.page}>
 					<div className={s.split}>
-						<SectionCard title="Play Local vs Bot" icon="cpu">
+						<SectionCard title={pk('本地人机对战', 'Play Local vs Bot', 'ローカル CPU 対戦')} icon="cpu">
 							<div className={s.stack}>
 								<Select<string>
-									label="Board Map"
+									label={i18n.ts._reversi.chooseBoard}
 									value={selectedMapId}
 									onChange={setSelectedMapId}
 									options={presets.map((p) => ({ value: p.id, label: p.name }))}
 								/>
-								<Switch checked={llotheo} onChange={setLlotheo} label="Llotheo (Fewer stones wins)" />
-								<Switch checked={canPutEverywhere} onChange={setCanPutEverywhere} label="Allow placing anywhere" />
-								<Switch checked={loopedBoard} onChange={setLoopedBoard} label="Looped edges" />
+								<Switch checked={llotheo} onChange={setLlotheo} label={i18n.ts._reversi.isLlotheo} />
+								<Switch checked={canPutEverywhere} onChange={setCanPutEverywhere} label={i18n.ts._reversi.canPutEverywhere} />
+								<Switch checked={loopedBoard} onChange={setLoopedBoard} label={i18n.ts._reversi.loopedMap} />
 								<Button variant="primary" pill icon="player-play" onClick={initBotMatch}>
-									Start Bot Match
+									{pk('开始人机对局', 'Start Bot Match', 'CPU 対戦を開始')}
 								</Button>
 							</div>
 						</SectionCard>
 
-						<SectionCard title="Online Matchmaking" icon="world">
+						<SectionCard title={pk('在线匹配', 'Online Matchmaking', 'オンラインマッチ')} icon="world">
 							<div className={s.stack}>
-								<p className={s.muted}>Match with an online player on this server.</p>
+								<p className={s.muted}>{pk('与本服务器上的在线玩家进行匹配对局。', 'Match with an online player on this server.', 'このサーバーのオンラインプレイヤーと対戦します。')}</p>
 								<div className={s.row}>
 									<Button variant="tonal" pill loading={matching} icon="search" onClick={() => { void startRandomMatch(); }}>
-										Find Online Match
+										{i18n.ts._reversi.freeMatch}
 									</Button>
 									<Button variant="default" pill icon="refresh" onClick={() => { void loadLobby(); }}>
-										Refresh
+										{i18n.ts.reload}
 									</Button>
 								</div>
 								{invitations.length > 0 ? (
 									<div className={s.stack}>
-										<strong>Pending Invitations</strong>
+										<strong>{i18n.ts.invitations}</strong>
 										{invitations.map((inv) => (
 											<div key={inv.id} className={s.row} style={{ justifyContent: 'space-between' }}>
 												<div className={s.row}>
@@ -327,7 +329,7 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 													<span>@{inv.username}</span>
 												</div>
 												<Button size="sm" variant="primary" pill disabled={matching} onClick={() => { void acceptInvitation(inv.id); }}>
-													Accept
+													{i18n.ts.accept}
 												</Button>
 											</div>
 										))}
@@ -337,11 +339,11 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 						</SectionCard>
 					</div>
 
-					<SectionCard title="Recent Server Matches" icon="list">
+					<SectionCard title={pk('近期服务器对局', 'Recent Server Matches', '最近のサーバー対局')} icon="list">
 						{lobbyLoading ? (
 							<Spinner />
 						) : games.length === 0 ? (
-							<div className={s.muted}>No active games right now. Start one against the Bot!</div>
+							<div className={s.muted}>{pk('当前没有进行中的对局。来一局人机对战吧！', 'No active games right now. Start one against the Bot!', '現在進行中の対局はありません。CPU 対戦を始めてみましょう！')}</div>
 						) : (
 							<div className={s.stack}>
 								{games.map((g) => (
@@ -352,10 +354,12 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 											<span className={s.muted}>vs</span>
 											<Avatar user={g.user2} className={s.miniAvatar} />
 											<span>@{g.user2.username}</span>
-											<span className={s.badge}>{g.isEnded ? 'Finished' : g.isStarted ? 'In Progress' : 'Waiting'}</span>
+											<span className={s.badge}>
+												{g.isEnded ? i18n.ts._reversi.ended : g.isStarted ? i18n.ts._reversi.playing : pk('等待中', 'Waiting', '待機中')}
+											</span>
 										</div>
 										<Button size="sm" variant="tonal" pill onClick={() => navigateTo(`/reversi/g/${g.id}`)}>
-											Open
+											{pk('打开', 'Open', '開く')}
 										</Button>
 									</div>
 								))}
@@ -371,28 +375,28 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 	const puttable = engine && engine.turn !== null ? new Set(engine.getPuttablePlaces(engine.turn)) : new Set<number>();
 
 	return (
-		<PageWithHeader title={botActive ? 'Reversi vs Bot' : 'Reversi Match'}>
+		<PageWithHeader title={botActive ? pk('黑白棋 · 人机对战', 'Reversi vs Bot', 'リバーシ vs CPU') : pk('黑白棋对局', 'Reversi Match', 'リバーシ対局')}>
 			<div className={s.page}>
 				<div className={s.row}>
 					<Button variant="default" pill icon="arrow-left" onClick={() => { setBotActive(false); navigateTo('/reversi'); }}>
-						Back to Lobby
+						{pk('返回大厅', 'Back to Lobby', 'ロビーに戻る')}
 					</Button>
 					{botActive ? (
 						<>
 							<Button variant="tonal" pill icon="arrow-back-up" onClick={() => { engine?.undo(); engine?.undo(); setBoardTick((t) => t + 1); }}>
-								Undo Turn
+								{pk('悔棋', 'Undo Turn', '待った')}
 							</Button>
 							<Button variant="ghost" pill icon="refresh" onClick={initBotMatch}>
-								Restart
+								{pk('重新开始', 'Restart', 'やり直す')}
 							</Button>
 						</>
 					) : onlineGame && !onlineGame.isStarted && account && (onlineGame.user1Id === account.id || onlineGame.user2Id === account.id) ? (
 						<Button variant="primary" pill icon="check" onClick={toggleOnlineReady}>
-							Toggle Ready
+							{pk('切换准备状态', 'Toggle Ready', '準備状態を切り替え')}
 						</Button>
 					) : onlineGame && !onlineGame.isEnded && account && (onlineGame.user1Id === account.id || onlineGame.user2Id === account.id) ? (
 						<Button variant="danger" pill icon="flag" onClick={() => { void surrenderMatch(); }}>
-							Surrender
+							{i18n.ts._reversi.surrender}
 						</Button>
 					) : null}
 				</div>
@@ -400,12 +404,16 @@ export function ReversiView({ gameId }: { gameId?: string }): ReactElement {
 				{engine ? (
 					<div className={s.stack}>
 						<div className={s.row} style={{ justifyContent: 'center' }}>
-							<span className={s.badge}>Black: {engine.blackCount}</span>
-							<span className={s.badge}>White: {engine.whiteCount}</span>
+							<span className={s.badge}>{i18n.ts._reversi.black}: {engine.blackCount}</span>
+							<span className={s.badge}>{i18n.ts._reversi.white}: {engine.whiteCount}</span>
 							<span className={s.badge}>
 								{engine.turn === null
-									? (engine.blackCount === engine.whiteCount ? 'Draw' : engine.blackCount > engine.whiteCount ? 'Black Wins' : 'White Wins')
-									: (engine.turn ? 'Black Turn' : 'White Turn')}
+									? (engine.blackCount === engine.whiteCount
+										? i18n.ts._reversi.drawn
+										: engine.blackCount > engine.whiteCount
+											? i18n.tsx._reversi.won({ name: i18n.ts._reversi.black })
+											: i18n.tsx._reversi.won({ name: i18n.ts._reversi.white }))
+									: (engine.turn ? pk('黑方回合', 'Black Turn', '黒のターン') : pk('白方回合', 'White Turn', '白のターン'))}
 							</span>
 						</div>
 

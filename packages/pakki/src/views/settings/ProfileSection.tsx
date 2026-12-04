@@ -9,6 +9,7 @@ import { pakkiApi, pakkiUploadFile } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { langmap } from '@/core/langmap.js';
 import { openDrivePicker, showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { navigateTo } from '@/core/router.js';
 import { getInstance, patchAccount, useSession } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
@@ -267,18 +268,20 @@ export const ProfileSection = memo(() => {
 			>
 				<div className={styles.stack}>
 					{fields.length === 0 ? (
-						<span className={styles.mutedText}>Add up to 16 custom profile metadata fields (links, pronouns, timezone).</span>
+						<span className={styles.mutedText}>
+							{pk('最多可添加 16 条自定义资料字段（链接、代词、时区等）。', 'Add up to 16 custom profile metadata fields (links, pronouns, timezone).', '最大16件のカスタムプロフィール項目（リンク、代名詞、タイムゾーンなど）を追加できます。')}
+						</span>
 					) : (
 						fields.map((field, idx) => (
 							<div key={idx} className={widgetStyles.fieldPair}>
 								<Input
-									label={idx === 0 ? tr(i18n.ts.label, 'Label') : undefined}
+									label={idx === 0 ? i18n.ts._profile.metadataLabel : undefined}
 									value={field.name}
 									onChange={(next) => setFields((prev) => prev.map((it, i) => (i === idx ? { ...it, name: next } : it)))}
 									maxLength={256}
 								/>
 								<Input
-									label={idx === 0 ? tr(i18n.ts.content, 'Content') : undefined}
+									label={idx === 0 ? i18n.ts._profile.metadataContent : undefined}
 									value={field.value}
 									onChange={(next) => setFields((prev) => prev.map((it, i) => (i === idx ? { ...it, value: next } : it)))}
 									maxLength={1024}

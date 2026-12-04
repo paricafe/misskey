@@ -7,6 +7,7 @@ import { memo } from 'react';
 import type * as Misskey from 'misskey-js';
 import { i18n } from '@/core/i18n.js';
 import { openContextMenu } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { cx } from '@/shell/h.js';
 import { Icon } from '@/ui/index.js';
 import styles from '@/views/collections/collections.module.scss';
@@ -75,7 +76,7 @@ export const DriveFileItem = memo(({
 			>
 				<button
 					type="button"
-					aria-label="Select"
+					aria-label={pk('选择', 'Select', '選択')}
 					className={cx(styles.fileSelectBox, selected && styles.fileSelectBoxOn)}
 					style={{ position: 'static', flexShrink: 0 }}
 					onClick={(ev) => {
@@ -117,7 +118,7 @@ export const DriveFileItem = memo(({
 				{file.isSensitive && <span className={styles.fileBadge}>NSFW</span>}
 				<button
 					type="button"
-					aria-label="Select"
+					aria-label={pk('选择', 'Select', '選択')}
 					className={cx(styles.fileSelectBox, selected && styles.fileSelectBoxOn)}
 					onClick={(ev) => {
 						ev.stopPropagation();

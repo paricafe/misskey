@@ -9,6 +9,7 @@ import { startRegistration } from '@simplewebauthn/browser';
 import { pakkiApi } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { confirmDialog, promptDialog, showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { getInstance, patchAccount, refreshCurrentAccount, useSession } from '@/core/session.js';
 import { TimeText } from '@/note/Primitives.js';
 import { Button, Input, SectionCard, Switch, requestAuthChallenge } from '@/ui/index.js';
@@ -55,7 +56,7 @@ export const TwoFactorSection = memo(() => {
 		}
 		const auth = await requestAuthChallenge({
 			title: tr(i18n.ts.setupOf2fa, 'Setup Two-Factor Authentication'),
-			message: 'Enter your current password to generate a new TOTP secret.',
+			message: pk('请输入当前密码以生成新的 TOTP 密钥。', 'Enter your current password to generate a new TOTP secret.', '新しい TOTP シークレットを生成するため、現在のパスワードを入力してください。'),
 		});
 		if (auth.canceled) return;
 		setBusy(true);
@@ -77,7 +78,7 @@ export const TwoFactorSection = memo(() => {
 	const completeTotpSetup = async () => {
 		const cleaned = otpToken.replace(/\s+/g, '');
 		if (!cleaned) {
-			showToast('Enter the 6-digit verification code', 'info');
+			showToast(pk('请输入 6 位验证码', 'Enter the 6-digit verification code', '6桁の確認コードを入力してください'), 'info');
 			return;
 		}
 		setBusy(true);
@@ -97,7 +98,7 @@ export const TwoFactorSection = memo(() => {
 
 	const disableTotp = async () => {
 		const confirmed = await confirmDialog(
-			'Disabling two-factor authentication removes TOTP protection and registered security keys requirement.',
+			pk('关闭两步验证将移除 TOTP 保护，并取消已注册安全密钥的验证要求。', 'Disabling two-factor authentication removes TOTP protection and registered security keys requirement.', '二要素認証を無効にすると、TOTP 保護と登録済みセキュリティキーによる認証が解除されます。'),
 			tr(i18n.ts.unregister, 'Disable 2FA'),
 		);
 		if (!confirmed) return;
@@ -115,7 +116,7 @@ export const TwoFactorSection = memo(() => {
 			setTotpSetup(null);
 			setBackupCodes(null);
 			await refreshCurrentAccount();
-			showToast('Two-factor authentication disabled', 'success');
+			showToast(pk('已关闭两步验证', 'Two-factor authentication disabled', '二要素認証を無効にしました'), 'success');
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
 		} finally {
@@ -125,7 +126,7 @@ export const TwoFactorSection = memo(() => {
 
 	const registerPasskey = async () => {
 		if (!me.twoFactorEnabled) {
-			showToast('Enable TOTP two-factor authentication first before adding Passkeys.', 'info');
+			showToast(i18n.ts._2fa.registerTOTPBeforeKey, 'info');
 			return;
 		}
 		const auth = await requestAuthChallenge({
@@ -154,8 +155,8 @@ export const TwoFactorSection = memo(() => {
 				});
 			} catch {
 				const retryAuth = await requestAuthChallenge({
-					title: 'Confirm Security Key Registration',
-					message: 'Re-enter your password and fresh TOTP code to save this key.',
+					title: pk('确认注册安全密钥', 'Confirm Security Key Registration', 'セキュリティキーの登録を確認'),
+					message: pk('请重新输入密码和最新 TOTP 验证码以保存此密钥。', 'Re-enter your password and fresh TOTP code to save this key.', 'このキーを保存するため、パスワードと最新の確認コードを再入力してください。'),
 				});
 				if (retryAuth.canceled) return;
 				await pakkiApi('i/2fa/key-done', {
@@ -166,7 +167,7 @@ export const TwoFactorSection = memo(() => {
 				});
 			}
 			await refreshCurrentAccount();
-			showToast('Passkey registered', 'success');
+			showToast(pk('Passkey 已注册', 'Passkey registered', 'パスキーを登録しました'), 'success');
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
 		} finally {
@@ -196,7 +197,7 @@ export const TwoFactorSection = memo(() => {
 	};
 
 	const removePasskey = async (keyId: string, name: string) => {
-		const ok = await confirmDialog(`Remove security key "${name}"?`, tr(i18n.ts._2fa.removeKey, 'Remove Key'));
+		const ok = await confirmDialog(i18n.tsx._2fa.removeKeyConfirm({ name }), tr(i18n.ts._2fa.removeKey, 'Remove Key'));
 		if (!ok) return;
 		const auth = await requestAuthChallenge({ title: tr(i18n.ts._2fa.removeKey, 'Remove Security Key') });
 		if (auth.canceled) return;
@@ -208,7 +209,7 @@ export const TwoFactorSection = memo(() => {
 				credentialId: keyId,
 			});
 			await refreshCurrentAccount();
-			showToast('Security key removed', 'success');
+			showToast(pk('已移除安全密钥', 'Security key removed', 'セキュリティキーを削除しました'), 'success');
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
 		} finally {
@@ -236,7 +237,7 @@ export const TwoFactorSection = memo(() => {
 				icon="shield-lock"
 				actions={(
 					<StatusBadge tone={me.twoFactorEnabled ? 'success' : 'warn'}>
-						{me.twoFactorEnabled ? tr(i18n.ts.enabled, 'Enabled') : 'Disabled'}
+						{me.twoFactorEnabled ? i18n.ts.enabled : i18n.ts.disabled}
 					</StatusBadge>
 				)}
 			>
@@ -264,13 +265,13 @@ export const TwoFactorSection = memo(() => {
 								{tr(i18n.ts._2fa.step2, 'Scan this QR code in your authenticator app, then enter the 6-digit code below.')}
 							</span>
 							{qrSvg && <div className={widgetStyles.qrWrap} dangerouslySetInnerHTML={{ __html: qrSvg }} />}
-							<KeyValueRow label="Secret" value={totpSetup.secret} monospace />
+							<KeyValueRow label={pk('密钥', 'Secret', 'シークレット')} value={totpSetup.secret} monospace />
 							<div className={styles.row}>
-								<Button size="sm" icon="copy" onClick={() => copyTextWithToast(totpSetup.secret, 'Secret copied')}>
-									Copy Secret
+								<Button size="sm" icon="copy" onClick={() => copyTextWithToast(totpSetup.secret, pk('已复制密钥', 'Secret copied', 'シークレットをコピーしました'))}>
+									{pk('复制密钥', 'Copy Secret', 'シークレットをコピー')}
 								</Button>
-								<Button size="sm" icon="copy" onClick={() => copyTextWithToast(totpSetup.url, 'URI copied')}>
-									Copy otpauth URI
+								<Button size="sm" icon="copy" onClick={() => copyTextWithToast(totpSetup.url, pk('已复制 URI', 'URI copied', 'URI をコピーしました'))}>
+									{pk('复制 otpauth URI', 'Copy otpauth URI', 'otpauth URI をコピー')}
 								</Button>
 							</div>
 							<Input
@@ -301,8 +302,8 @@ export const TwoFactorSection = memo(() => {
 								))}
 							</div>
 							<div className={styles.row}>
-								<Button size="sm" icon="copy" onClick={() => copyTextWithToast(backupCodes.join('\n'), 'Backup codes copied')}>
-									Copy All
+								<Button size="sm" icon="copy" onClick={() => copyTextWithToast(backupCodes.join('\n'), pk('已复制备用代码', 'Backup codes copied', 'バックアップコードをコピーしました'))}>
+									{pk('全部复制', 'Copy All', 'すべてコピー')}
 								</Button>
 								<Button
 									size="sm"
@@ -319,7 +320,7 @@ export const TwoFactorSection = memo(() => {
 			</SectionCard>
 
 			<SectionCard
-				title="Passkeys & Security Keys"
+				title={i18n.ts.securityKeyAndPasskey}
 				icon="key"
 				actions={(
 					<Button size="sm" variant="primary" icon="plus" loading={busy} onClick={() => void registerPasskey()}>
@@ -330,17 +331,19 @@ export const TwoFactorSection = memo(() => {
 				<div className={styles.stack}>
 					{!me.twoFactorEnabled && (
 						<InfoBanner tone="default">
-							Enable Authenticator 2FA above before adding hardware security keys or passkeys.
+							{i18n.ts._2fa.registerTOTPBeforeKey}
 						</InfoBanner>
 					)}
 					<Switch
-						label="Allow passwordless sign-in with Passkey"
+						label={i18n.ts.passwordLessLoginDescription}
 						checked={Boolean(me.usePasswordLessLogin)}
 						disabled={busy || (!me.usePasswordLessLogin && keys.length === 0)}
 						onChange={(next) => void togglePasswordless(next)}
 					/>
 					{keys.length === 0 ? (
-						<span className={styles.mutedText}>No security keys or passkeys registered yet.</span>
+						<span className={styles.mutedText}>
+							{pk('尚未注册任何安全密钥或 Passkey。', 'No security keys or passkeys registered yet.', 'セキュリティキーやパスキーはまだ登録されていません。')}
+						</span>
 					) : (
 						keys.map((key) => (
 							<div key={key.id} className={styles.listCard}>
@@ -348,7 +351,7 @@ export const TwoFactorSection = memo(() => {
 									<div className={styles.listRowMeta}>
 										<span className={styles.listRowTitle}>{key.name}</span>
 										<span className={styles.listRowSub}>
-											Last used: <TimeText time={key.lastUsed} mode="detail" />
+											{i18n.ts.lastUsedDate}: <TimeText time={key.lastUsed} mode="detail" />
 										</span>
 									</div>
 									<div className={styles.row}>

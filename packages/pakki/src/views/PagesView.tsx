@@ -130,28 +130,42 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 	const me = getAccount();
 	const instance = getInstance();
 
-	const loadPage = useCallback(async () => {
-		setLoading(true);
-		setError(false);
+	const loadPage = useCallback(async (opts?: { silent?: boolean }) => {
+		if (!opts?.silent) {
+			setLoading(true);
+			setError(false);
+		}
 		try {
 			if (acct && pageName) {
 				const res = await pakkiApi<Misskey.entities.Page>('pages/show', { username: acct, name: pageName });
+				setError(false);
 				setPage(res);
 				const others = await pakkiApi<Misskey.entities.Page[]>('users/pages', { userId: res.user.id, limit: 6 }).catch(() => []);
 				setRecentPages(others);
 			} else if (hubTab === 'my' && me) {
-				const mine = await pakkiApi<Misskey.entities.Page[]>('i/pages', { limit: 24 }).catch(() => []);
-				setHubPages(Array.isArray(mine) ? mine : []);
+				const mine = await pakkiApi<Misskey.entities.Page[]>('i/pages', { limit: 24 }).catch(() => null);
+				if (mine !== null || !opts?.silent) {
+					setError(false);
+					setHubPages(Array.isArray(mine) ? mine : []);
+				}
 			} else if (hubTab === 'liked' && me) {
-				const likes = await pakkiApi<Array<{ id: string; page: Misskey.entities.Page }>>('i/page-likes', { limit: 24 }).catch(() => []);
-				setHubPages(Array.isArray(likes) ? likes.map((l) => l.page) : []);
+				const likes = await pakkiApi<Array<{ id: string; page: Misskey.entities.Page }>>('i/page-likes', { limit: 24 }).catch(() => null);
+				if (likes !== null || !opts?.silent) {
+					setError(false);
+					setHubPages(Array.isArray(likes) ? likes.map((l) => l.page) : []);
+				}
 			} else {
-				const featured = await pakkiApi<Misskey.entities.Page[]>('pages/featured', {}).catch(() => []);
-				setHubPages(Array.isArray(featured) ? featured : []);
+				const featured = await pakkiApi<Misskey.entities.Page[]>('pages/featured', {}).catch(() => null);
+				if (featured !== null || !opts?.silent) {
+					setError(false);
+					setHubPages(Array.isArray(featured) ? featured : []);
+				}
 			}
 		} catch {
-			setPage(null);
-			setError(true);
+			if (!opts?.silent) {
+				setPage(null);
+				setError(true);
+			}
 		} finally {
 			setLoading(false);
 		}
@@ -183,7 +197,7 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 				icon="news"
 				actions={me ? [{ icon: 'plus', text: tr(i18n.ts._pages?.newPage, i18n.ts.create), handler: () => setEditorState({ open: true }) }] : []}
 			>
-				<PullToRefresh onRefresh={loadPage}>
+				<PullToRefresh onRefresh={() => loadPage({ silent: true })}>
 					<div className="_spacer" style={{ '--MI_SPACER-w': '900px' } as CSSProperties}>
 						<div className="_gaps">
 							<Tabs

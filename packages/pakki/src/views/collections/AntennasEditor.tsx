@@ -189,15 +189,21 @@ export const AntennasEditor = memo(({ antennaId }: { antennaId?: string }) => {
 	const [createOpen, setCreateOpen] = useState(false);
 	const [saving, setSaving] = useState(false);
 
-	const load = useCallback(async () => {
-		const listRes = await pakkiApi<Misskey.entities.UserList[]>('users/lists/list', {}).catch(() => []);
-		setLists(Array.isArray(listRes) ? listRes : []);
+	const load = useCallback(async (opts?: { silent?: boolean }) => {
+		const listRes = await pakkiApi<Misskey.entities.UserList[]>('users/lists/list', {}).catch(() => null);
+		if (listRes !== null || !opts?.silent) {
+			setLists(Array.isArray(listRes) ? listRes : []);
+		}
 		if (antennaId) {
 			const res = await pakkiApi<Misskey.entities.Antenna>('antennas/show', { antennaId }).catch(() => null);
-			setActive(res);
+			if (res !== null || !opts?.silent) {
+				setActive(res);
+			}
 		} else {
-			const res = await pakkiApi<Misskey.entities.Antenna[]>('antennas/list', {}).catch(() => []);
-			setAntennas(Array.isArray(res) ? res : []);
+			const res = await pakkiApi<Misskey.entities.Antenna[]>('antennas/list', {}).catch(() => null);
+			if (res !== null || !opts?.silent) {
+				setAntennas(Array.isArray(res) ? res : []);
+			}
 		}
 	}, [antennaId]);
 
@@ -287,7 +293,7 @@ export const AntennasEditor = memo(({ antennaId }: { antennaId?: string }) => {
 
 	return (
 		<PageWithHeader title={active ? active.name : i18n.ts.antennas} icon="antenna" actions={actions}>
-			<PullToRefresh onRefresh={load}>
+			<PullToRefresh onRefresh={() => load({ silent: true })}>
 				<div className="_spacer" style={{ '--MI_SPACER-w': '800px' } as CSSProperties}>
 					{antennaId ? (
 						<div className={styles.stack}>

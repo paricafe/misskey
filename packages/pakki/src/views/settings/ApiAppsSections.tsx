@@ -8,6 +8,7 @@ import * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { confirmDialog, showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { navigateTo } from '@/core/router.js';
 import { useSession } from '@/core/session.js';
 import { TimeText } from '@/note/Primitives.js';
@@ -70,7 +71,7 @@ export const ApiSection = memo(() => {
 	};
 
 	const generateToken = async () => {
-		const name = tokenName.trim() || 'Pakki Personal Token';
+		const name = tokenName.trim() || pk('Pakki 个人令牌', 'Pakki Personal Token', 'Pakki 個人トークン');
 		setGenerating(true);
 		try {
 			const res = await pakkiApi<{ token: string }>('miauth/gen-token', {
@@ -81,7 +82,7 @@ export const ApiSection = memo(() => {
 			setGeneratedToken(res.token);
 			setTokenName('');
 			setAppCount((c) => (c == null ? null : c + 1));
-			showToast('Access token generated', 'success');
+			showToast(pk('已生成访问令牌', 'Access token generated', 'アクセストークンを発行しました'), 'success');
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
 		} finally {
@@ -98,7 +99,7 @@ export const ApiSection = memo(() => {
 				token: legacySessionToken.trim(),
 			});
 			setExchangedToken(res.accessToken);
-			showToast('Session exchanged for access token', 'success');
+			showToast(pk('已将会话兑换为访问令牌', 'Session exchanged for access token', 'セッションをアクセストークンに交換しました'), 'success');
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
 		} finally {
@@ -114,33 +115,33 @@ export const ApiSection = memo(() => {
 				actions={(
 					<div className={styles.row}>
 						<Button size="sm" variant="tonal" icon="terminal-2" onClick={() => navigateTo('/api-console')}>
-							API Console
+							{pk('API 控制台', 'API Console', 'API コンソール')}
 						</Button>
 						<Button size="sm" icon="apps" onClick={() => navigateTo('/settings/apps')}>
-							Manage Apps{appCount != null ? ` (${appCount})` : ''}
+							{i18n.ts.manageAccessTokens}{appCount != null ? ` (${appCount})` : ''}
 						</Button>
 					</div>
 				)}
 			>
 				<div className={styles.stack}>
 					<Input
-						label="Token Label"
+						label={pk('令牌名称', 'Token Label', 'トークン名')}
 						value={tokenName}
 						onChange={setTokenName}
-						placeholder="e.g. CLI Script, Backup Bot"
+						placeholder={pk('例如：CLI 脚本、备份机器人', 'e.g. CLI Script, Backup Bot', '例: CLI スクリプト、バックアップ Bot')}
 					/>
 					<div className={styles.row}>
 						<Button size="sm" onClick={() => setSelectedPerms(allPerms.filter((p) => p.startsWith('read:')))}>
-							Read-only
+							{pk('仅只读', 'Read-only', '読み取り専用')}
 						</Button>
 						<Button size="sm" onClick={() => setSelectedPerms(allPerms)}>
-							Select All ({allPerms.length})
+							{pk(`全选 (${allPerms.length})`, `Select All (${allPerms.length})`, `すべて選択 (${allPerms.length})`)}
 						</Button>
 						<Button size="sm" onClick={() => setSelectedPerms([])}>
-							Clear
+							{pk('清空', 'Clear', 'クリア')}
 						</Button>
 					</div>
-					<Folder title={`Permissions (${selectedPerms.length} selected)`} icon="shield-lock">
+					<Folder title={pk(`权限（已选 ${selectedPerms.length} 项）`, `Permissions (${selectedPerms.length} selected)`, `権限（${selectedPerms.length}件選択中）`)} icon="shield-lock">
 						<div className={styles.splitGrid}>
 							{allPerms.map((perm) => (
 								<Checkbox
@@ -168,13 +169,13 @@ export const ApiSection = memo(() => {
 						<InfoBanner
 							tone="success"
 							actions={(
-								<Button size="sm" icon="copy" onClick={() => copyTextWithToast(generatedToken, 'Token copied')}>
+								<Button size="sm" icon="copy" onClick={() => copyTextWithToast(generatedToken, i18n.ts.copiedToClipboard)}>
 									{tr(i18n.ts.copy, 'Copy Token')}
 								</Button>
 							)}
 						>
 							<div className={styles.stackSm}>
-								<strong>Copy this token now — it will not be shown again:</strong>
+								<strong>{pk('请立即复制此令牌——关闭后将不再显示：', 'Copy this token now — it will not be shown again:', 'このトークンは再表示されないため、今すぐコピーしてください:')}</strong>
 								<code className="_monospace">{generatedToken}</code>
 							</div>
 						</InfoBanner>
@@ -182,10 +183,10 @@ export const ApiSection = memo(() => {
 				</div>
 			</SectionCard>
 
-			<Folder title="Legacy Auth Session Exchange (auth/session/userkey)" icon="plug">
+			<Folder title={pk('旧版认证会话兑换 (auth/session/userkey)', 'Legacy Auth Session Exchange (auth/session/userkey)', '旧認証セッション交換 (auth/session/userkey)')} icon="plug">
 				<div className={styles.stack}>
-					<Input label="App Secret" value={legacyAppSecret} onChange={setLegacyAppSecret} />
-					<Input label="Session Token" value={legacySessionToken} onChange={setLegacySessionToken} />
+					<Input label={pk('应用密钥 (App Secret)', 'App Secret', 'アプリシークレット')} value={legacyAppSecret} onChange={setLegacyAppSecret} />
+					<Input label={pk('会话令牌 (Session Token)', 'Session Token', 'セッショントークン')} value={legacySessionToken} onChange={setLegacySessionToken} />
 					<div className={styles.row}>
 						<Button
 							variant="tonal"
@@ -193,11 +194,11 @@ export const ApiSection = memo(() => {
 							disabled={!legacyAppSecret.trim() || !legacySessionToken.trim()}
 							onClick={() => void exchangeUserkey()}
 						>
-							Exchange Userkey
+							{pk('兑换 Userkey', 'Exchange Userkey', 'Userkey を交換')}
 						</Button>
 					</div>
 					{exchangedToken && (
-						<KeyValueRow label="Access Token" value={exchangedToken} monospace />
+						<KeyValueRow label={i18n.ts.accessToken} value={exchangedToken} monospace />
 					)}
 				</div>
 			</Folder>
@@ -237,13 +238,20 @@ export const AppsSection = memo(() => {
 	if (!me) return null;
 
 	const revokeToken = async (item: IssuedTokenApp) => {
-		const ok = await confirmDialog(`Revoke token "${item.name || item.id}"? Applications using it will stop working.`, 'Revoke Token');
+		const ok = await confirmDialog(
+			pk(
+				`确定撤销令牌“${item.name || item.id}”吗？使用它的应用将停止工作。`,
+				`Revoke token "${item.name || item.id}"? Applications using it will stop working.`,
+				`トークン「${item.name || item.id}」を無効化しますか？使用中のアプリは動作しなくなります。`,
+			),
+			pk('撤销令牌', 'Revoke Token', 'トークンを無効化'),
+		);
 		if (!ok) return;
 		setBusyId(item.id);
 		try {
 			await pakkiApi('i/revoke-token', { tokenId: item.id });
 			setTokens((prev) => prev.filter((t) => t.id !== item.id));
-			showToast('Token revoked', 'success');
+			showToast(pk('已撤销令牌', 'Token revoked', 'トークンを無効化しました'), 'success');
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
 		} finally {
@@ -258,12 +266,12 @@ export const AppsSection = memo(() => {
 				onChange={setTab}
 				items={[
 					{ key: 'tokens', label: tr(i18n.ts.installedApps, 'Access Tokens'), icon: 'key', badge: tokens.length },
-					{ key: 'oauth', label: 'Authorized Apps', icon: 'apps', badge: oauthApps.length },
+					{ key: 'oauth', label: pk('已授权应用', 'Authorized Apps', '認可済みアプリ'), icon: 'apps', badge: oauthApps.length },
 				]}
 			/>
 
 			<SectionCard
-				title={tab === 'tokens' ? tr(i18n.ts.installedApps, 'Access Tokens') : 'Authorized OAuth Apps'}
+				title={tab === 'tokens' ? tr(i18n.ts.installedApps, 'Access Tokens') : pk('已授权 OAuth 应用', 'Authorized OAuth Apps', '認可済み OAuth アプリ')}
 				icon={tab === 'tokens' ? 'key' : 'apps'}
 				actions={(
 					<div className={styles.row}>
@@ -271,7 +279,7 @@ export const AppsSection = memo(() => {
 							{tr(i18n.ts.reload, 'Refresh')}
 						</Button>
 						<Button size="sm" variant="tonal" icon="plus" onClick={() => navigateTo('/settings/api')}>
-							New Token
+							{pk('新建令牌', 'New Token', '新規トークン')}
 						</Button>
 					</div>
 				)}
@@ -280,15 +288,17 @@ export const AppsSection = memo(() => {
 					<CenterLoading />
 				) : tab === 'tokens' ? (
 					tokens.length === 0 ? (
-						<span className={styles.mutedText}>{tr(i18n.ts.noData, 'No issued access tokens.')}</span>
+						<span className={styles.mutedText}>
+							{pk('尚未颁发任何访问令牌。', 'No issued access tokens.', '発行済みのアクセストークンはありません。')}
+						</span>
 					) : (
 						<div className={styles.stack}>
 							{tokens.map((item) => (
 								<div key={item.id} className={styles.listCard}>
 									<div className={styles.rowBetween}>
 										<div className={styles.row}>
-											<strong>{item.name || 'Unnamed Token'}</strong>
-											<StatusBadge>{item.permission.length} scopes</StatusBadge>
+											<strong>{item.name || pk('未命名令牌', 'Unnamed Token', '名称未設定トークン')}</strong>
+											<StatusBadge>{pk(`${item.permission.length} 项权限`, `${item.permission.length} scopes`, `${item.permission.length} 件の権限`)}</StatusBadge>
 										</div>
 										<Button
 											size="sm"
@@ -297,7 +307,7 @@ export const AppsSection = memo(() => {
 											loading={busyId === item.id}
 											onClick={() => void revokeToken(item)}
 										>
-											Revoke
+											{pk('撤销', 'Revoke', '無効化')}
 										</Button>
 									</div>
 									{item.description && <span className={styles.mutedText}>{item.description}</span>}
@@ -306,14 +316,16 @@ export const AppsSection = memo(() => {
 										<KeyValueRow label={tr(i18n.ts.lastUsedDate, 'Last used')} value={<TimeText time={item.lastUsedAt} mode="detail" />} />
 									)}
 									<Folder title={tr(i18n.ts.permission, 'Permissions')} summary={`${item.permission.length}`}>
-										<span className={styles.mutedText}>{item.permission.join(', ') || 'None'}</span>
+										<span className={styles.mutedText}>{item.permission.join(', ') || i18n.ts.none}</span>
 									</Folder>
 								</div>
 							))}
 						</div>
 					)
 				) : oauthApps.length === 0 ? (
-					<span className={styles.mutedText}>{tr(i18n.ts.noData, 'No authorized OAuth apps found.')}</span>
+					<span className={styles.mutedText}>
+						{pk('未找到已授权的 OAuth 应用。', 'No authorized OAuth apps found.', '認可済みの OAuth アプリはありません。')}
+					</span>
 				) : (
 					<div className={styles.stack}>
 						{oauthApps.map((app) => (
@@ -321,12 +333,12 @@ export const AppsSection = memo(() => {
 								<div className={styles.rowBetween}>
 									<strong>{app.name}</strong>
 									<StatusBadge tone={app.isAuthorized !== false ? 'success' : 'neutral'}>
-										{app.isAuthorized !== false ? 'Authorized' : 'Pending'}
+										{app.isAuthorized !== false ? pk('已授权', 'Authorized', '認可済み') : pk('待处理', 'Pending', '保留中')}
 									</StatusBadge>
 								</div>
-								{app.callbackUrl && <KeyValueRow label="Callback URL" value={app.callbackUrl} monospace />}
+								{app.callbackUrl && <KeyValueRow label={pk('回调 URL', 'Callback URL', 'コールバック URL')} value={app.callbackUrl} monospace />}
 								<Folder title={tr(i18n.ts.permission, 'Scopes')} summary={`${app.permission.length}`}>
-									<span className={styles.mutedText}>{app.permission.join(', ') || 'None'}</span>
+									<span className={styles.mutedText}>{app.permission.join(', ') || i18n.ts.none}</span>
 								</Folder>
 							</div>
 						))}

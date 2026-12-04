@@ -11,13 +11,16 @@ import { getStoreVal, setStoreVal } from '@/core/preferences.js';
 import { getHistoryDepth, getRouteMatch, initRouter, navigateTo, parsePakkiRoute } from '@/core/router.js';
 import { setAccount, type AccountWithToken } from '@/core/session.js';
 import {
+	buildCustomEmojiFolderTree,
 	emojilist,
-	groupCustomEmojisByCategory,
 	recordRecentlyUsedEmoji,
 	searchEmojiCatalog,
 	unicodeEmojiCategories,
 	type CustomEmojiEntry,
 } from '@/modals/emoji-catalog.js';
+import { pakkiFrameLoop } from '@/motion/frame-loop.js';
+import { SwipeableView } from '@/motion/gestures.js';
+import { Spring1D } from '@/motion/spring.js';
 import { NoteReactions } from '@/note/NoteReactions.js';
 import { PakkiComposerToolbar } from '@/shell/PakkiComposerToolbar.js';
 import { buildTimelineTabs } from '@/shell/nav-model.js';
@@ -54,9 +57,9 @@ describe('pakki pari.29 UX regressions', () => {
 			aliases: i === 42 ? ['nyan_special'] : [],
 		}));
 
-		const groups = groupCustomEmojisByCategory(manyCustom, 'Other');
-		expect(groups.map((g) => g.category)).toEqual(['Cats', 'Memes', 'Other']);
-		expect(groups.reduce((sum, g) => sum + g.emojis.length, 0)).toBe(100);
+		const groups = buildCustomEmojiFolderTree(manyCustom, 'Other');
+		expect(groups.map((g) => g.label)).toEqual(['Cats', 'Memes', 'Other']);
+		expect(groups.reduce((sum, g) => sum + g.totalCount, 0)).toBe(100);
 
 		const hitAlias = searchEmojiCatalog('nyan_special', manyCustom);
 		expect(hitAlias.custom[0]?.name).toBe('custom_42');
@@ -174,7 +177,24 @@ describe('pakki pari.29 UX regressions', () => {
 		expect(pushSpy).toHaveBeenCalledWith(expect.objectContaining({ pakkiNavIdx: 1 }), '', '/notes/n2');
 	});
 
-	test('NoteReactions hides add-reaction button when canAddReaction is false (likeOnly)', () => {
+	test('buildCustomEmojiFolderTree nests slash categories with recursive counts and preview icons', () => {
+		const emojis: CustomEmojiEntry[] = [
+			{ name: 'cat_1', category: 'Anime/Cats', url: '/e/1.png', aliases: [] },
+			{ name: 'cat_2', category: 'Anime/Cats', url: '/e/2.png', aliases: [] },
+			{ name: 'face_1', category: 'Anime/Faces', url: '/e/3.png', aliases: [] },
+			{ name: 'burger', category: 'Food', url: '/e/4.png', aliases: [] },
+			{ name: 'misc', category: null, url: '/e/5.png', aliases: [] },
+		];
+		const tree = buildCustomEmojiFolderTree(emojis, 'Other');
+		expect(tree.map((n) => n.label)).toEqual(['Anime', 'Food', 'Other']);
+		expect(tree[0].totalCount).toBe(3);
+		expect(tree[0].preview?.name).toBe('cat_1');
+		expect(tree[0].children.map((c) => c.label)).toEqual(['Cats', 'Faces']);
+		expect(tree[0].children[0].totalCount).toBe(2);
+		expect(tree[2].totalCount).toBe(1);
+	});
+
+	test('NoteReactions does not render unauthorized + add-reaction button', () => {
 		const fakeUser = {
 			id: 'u1',
 			username: 'alice',
@@ -189,28 +209,170 @@ describe('pakki pari.29 UX regressions', () => {
 					noteId="n1"
 					reactions={{ '👍': 2 }}
 					myReaction={null}
-					canAddReaction={false}
 				/>,
 			);
 		});
 		expect(container.querySelector('[data-pakki-add-reaction="true"]')).toBeNull();
 
 		act(() => {
+			root.unmount();
+		});
+		setAccount(null);
+	});
+
+	test('pakkiFrameLoop caps newly added task first frame dt to prevent post-commit teleport', () => {
+		const dts: number[] = [];
+		const rafQueue: FrameRequestCallback[] = [];
+		vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+			rafQueue.push(cb);
+			return rafQueue.length;
+		});
+		vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+		const stop = pakkiFrameLoop.add({
+			step: (dtSec) => {
+				dts.push(dtSec);
+				return dts.length < 2;
+			},
+		});
+
+		// Simulate 60ms React commit stall before first RAF arrives
+		const cb1 = rafQueue.shift();
+		cb1?.(1060);
+		const cb2 = rafQueue.shift();
+		cb2?.(1076);
+		stop();
+
+		expect(dts[0]).toBeLessThanOrEqual(1 / 120 + 1e-6);
+		expect(dts[1]).toBeCloseTo(0.016, 2);
+	});
+
+	test('pakkiFrameLoop prevents double rAF and preserves lastNow on reentrant add during tick', () => {
+		const rafQueue: FrameRequestCallback[] = [];
+		const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+			rafQueue.push(cb);
+			return rafQueue.length;
+		});
+		vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+		const firstDts: number[] = [];
+		let spawned = false;
+		const stops: (() => void)[] = [];
+		stops.push(pakkiFrameLoop.add({
+			step: (dtSec) => {
+				firstDts.push(dtSec);
+				return firstDts.length < 3;
+			},
+			write: () => {
+				if (!spawned) {
+					spawned = true;
+					stops.push(pakkiFrameLoop.add({
+						step: () => false,
+					}));
+				}
+			},
+		}));
+
+		expect(rafSpy).toHaveBeenCalledTimes(1);
+		rafQueue.shift()?.(1000);
+		// Only one follow-up rAF should be scheduled despite reentrant add() inside write()
+		expect(rafQueue.length).toBe(1);
+		rafQueue.shift()?.(1016);
+		expect(firstDts[1]).toBeCloseTo(0.016, 3);
+		for (const fn of stops) fn();
+	});
+
+	test('Spring1D.stop() inside onWrite prevents duplicate onComplete on the same frame', () => {
+		const rafQueue: FrameRequestCallback[] = [];
+		vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+			rafQueue.push(cb);
+			return rafQueue.length;
+		});
+		vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+		const sp = new Spring1D(0);
+		let writes = 0;
+		let completes = 0;
+		sp.animateTo({
+			to: 1,
+			config: { stiffness: 600, damping: 40, precision: 0.5 },
+			onWrite: () => {
+				writes++;
+				sp.stop();
+			},
+			onComplete: () => {
+				completes++;
+			},
+		});
+
+		let now = 1000;
+		for (let i = 0; i < 6 && rafQueue.length > 0; i++) {
+			now += 16;
+			rafQueue.shift()?.(now);
+		}
+		expect(writes).toBe(1);
+		expect(completes).toBe(0);
+	});
+
+	test('SwipeableView animates track directionally on programmatic tab switch (top-bar click)', () => {
+		const { container, root } = mountNode();
+		const tabs = ['home', 'local', 'global'] as const;
+
+		act(() => {
 			root.render(
-				<NoteReactions
-					noteId="n1"
-					reactions={{ '👍': 2 }}
-					myReaction={null}
-					canAddReaction
-				/>,
+				<SwipeableView tabs={tabs} activeTab="home" onChangeTab={() => {}}>
+					<div>content</div>
+				</SwipeableView>,
 			);
 		});
-		expect(container.querySelector('[data-pakki-add-reaction="true"]')).not.toBeNull();
+		const track = container.querySelector<HTMLElement>('[data-pakki-swipe-track="true"]');
+		expect(track).not.toBeNull();
+		expect(track?.style.transform).toBe('');
+
+		act(() => {
+			root.render(
+				<SwipeableView tabs={tabs} activeTab="local" onChangeTab={() => {}}>
+					<div>content</div>
+				</SwipeableView>,
+			);
+		});
+		expect(track?.style.transform).toContain('translate3d(42.00px');
+
+		act(() => {
+			root.render(
+				<SwipeableView tabs={tabs} activeTab="home" onChangeTab={() => {}}>
+					<div>content</div>
+				</SwipeableView>,
+			);
+		});
+		expect(track?.style.transform).toContain('translate3d(-42.00px');
+
+		// Tapping the pane mid-transition must not stop the spring and strand opacity/transform
+		const rootEl = container.firstElementChild as HTMLElement;
+		rootEl.dispatchEvent(new PointerEvent('pointerdown', {
+			bubbles: true,
+			pointerId: 1,
+			pointerType: 'touch',
+			isPrimary: true,
+			clientX: 120,
+			clientY: 200,
+		}));
+		window.dispatchEvent(new PointerEvent('pointerup', {
+			bubbles: true,
+			pointerId: 1,
+			pointerType: 'touch',
+			isPrimary: true,
+			clientX: 120,
+			clientY: 200,
+		}));
+		expect(pakkiFrameLoop.activeCount()).toBeGreaterThan(0);
 
 		act(() => {
 			root.unmount();
 		});
-		setAccount(null);
+		expect(pakkiFrameLoop.activeCount()).toBe(0);
+		expect(track?.style.opacity).toBe('');
+		expect(track?.style.transform).toBe('');
 	});
 
 	test('timeline tabs exclude social and resolvePakkiTimelineSrc aligns fallback cleanly', () => {

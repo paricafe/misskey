@@ -56,9 +56,11 @@ export const PaginatedNoteFeed = memo(({
 	const itemsRef = useRef(items);
 	itemsRef.current = items;
 
-	const loadInitial = useCallback(async () => {
-		setLoading(true);
-		setError(false);
+	const loadInitial = useCallback(async (opts?: { silent?: boolean }) => {
+		if (!opts?.silent) {
+			setLoading(true);
+			setError(false);
+		}
 		try {
 			const baseBody: Record<string, unknown> = { ...params, limit };
 			if (initialId) {
@@ -71,10 +73,13 @@ export const PaginatedNoteFeed = memo(({
 			const res = await pakkiApi<Misskey.entities.Note[]>(endpoint, baseBody);
 			const list = Array.isArray(res) ? res : [];
 			ingestNotes(list);
+			setError(false);
 			setItems(list);
 			setCanLoadMore(list.length > 0);
 		} catch {
-			setError(true);
+			if (!opts?.silent) {
+				setError(true);
+			}
 		} finally {
 			setLoading(false);
 		}
@@ -148,7 +153,7 @@ export const PaginatedNoteFeed = memo(({
 	);
 
 	return (
-		<PullToRefresh onRefresh={loadInitial}>
+		<PullToRefresh onRefresh={() => loadInitial({ silent: true })}>
 			<div>
 				{withControl && (
 					<div className={styles.controlRoot}>
@@ -296,17 +301,22 @@ export const UserReactionsFeed = memo(({ user }: { user: Misskey.entities.UserDe
 	const itemsRef = useRef(items);
 	itemsRef.current = items;
 
-	const loadInitial = useCallback(async () => {
-		setLoading(true);
-		setError(false);
+	const loadInitial = useCallback(async (opts?: { silent?: boolean }) => {
+		if (!opts?.silent) {
+			setLoading(true);
+			setError(false);
+		}
 		try {
 			const res = await pakkiApi<UserReactionRecord[]>('users/reactions', { userId: user.id, limit: 20 });
 			const valid = Array.isArray(res) ? res.filter((r) => r != null && r.note != null) : [];
 			ingestNotes(valid.map((r) => r.note!));
+			setError(false);
 			setItems(valid);
 			setCanLoadMore(Array.isArray(res) && res.length >= 20);
 		} catch {
-			setError(true);
+			if (!opts?.silent) {
+				setError(true);
+			}
 		} finally {
 			setLoading(false);
 		}
@@ -362,7 +372,7 @@ export const UserReactionsFeed = memo(({ user }: { user: Misskey.entities.UserDe
 	}
 
 	return (
-		<PullToRefresh onRefresh={loadInitial}>
+		<PullToRefresh onRefresh={() => loadInitial({ silent: true })}>
 			<div className={styles.feedGaps}>
 				{items.map((item) => (
 					<div key={item.id} className="_panel">

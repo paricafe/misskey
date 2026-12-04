@@ -36,15 +36,17 @@ export const FavoritesView = memo(() => {
 	const [loadingMore, setLoadingMore] = useState(false);
 	const [hasMore, setHasMore] = useState(false);
 
-	const loadInitial = useCallback(async () => {
+	const loadInitial = useCallback(async (opts?: { silent?: boolean }) => {
 		try {
 			const res = await pakkiApi<FavoriteRecord[]>('i/favorites', { limit: 20 });
 			const list = Array.isArray(res) ? res : [];
 			setRecords(list);
 			setHasMore(list.length >= 20);
 		} catch {
-			setRecords([]);
-			setHasMore(false);
+			if (!opts?.silent) {
+				setRecords([]);
+				setHasMore(false);
+			}
 		}
 	}, []);
 
@@ -80,7 +82,7 @@ export const FavoritesView = memo(() => {
 
 	return (
 		<PageWithHeader title={i18n.ts.favorites} icon="bookmarks">
-			<PullToRefresh onRefresh={loadInitial}>
+			<PullToRefresh onRefresh={() => loadInitial({ silent: true })}>
 				<div className="_spacer" style={{ '--MI_SPACER-w': '800px' } as CSSProperties}>
 					{records == null ? (
 						<div className={styles.centerBox}><Spinner size="md" inline /></div>
@@ -125,13 +127,17 @@ export const FollowRequestsView = memo(() => {
 	const [sent, setSent] = useState<FollowRequestRecord[] | null>(null);
 	const [busyId, setBusyId] = useState<string | null>(null);
 
-	const load = useCallback(async () => {
+	const load = useCallback(async (opts?: { silent?: boolean }) => {
 		const [recRes, sentRes] = await Promise.all([
-			pakkiApi<FollowRequestRecord[]>('following/requests/list', { limit: 30 }).catch(() => []),
-			pakkiApi<FollowRequestRecord[]>('following/requests/sent', { limit: 30 }).catch(() => []),
+			pakkiApi<FollowRequestRecord[]>('following/requests/list', { limit: 30 }).catch(() => null),
+			pakkiApi<FollowRequestRecord[]>('following/requests/sent', { limit: 30 }).catch(() => null),
 		]);
-		setReceived(Array.isArray(recRes) ? recRes : []);
-		setSent(Array.isArray(sentRes) ? sentRes : []);
+		if (recRes !== null || !opts?.silent) {
+			setReceived(Array.isArray(recRes) ? recRes : []);
+		}
+		if (sentRes !== null || !opts?.silent) {
+			setSent(Array.isArray(sentRes) ? sentRes : []);
+		}
 	}, []);
 
 	useEffect(() => {
@@ -155,7 +161,7 @@ export const FollowRequestsView = memo(() => {
 
 	return (
 		<PageWithHeader title={i18n.ts.followRequests} icon="user-plus">
-			<PullToRefresh onRefresh={load}>
+			<PullToRefresh onRefresh={() => load({ silent: true })}>
 				<div className="_spacer" style={{ '--MI_SPACER-w': '700px' } as CSSProperties}>
 					<div className={styles.stack}>
 						<Tabs

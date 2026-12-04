@@ -83,10 +83,12 @@ export const GalleryView = memo(({
 		})));
 	}, []);
 
-	const loadHub = useCallback(async () => {
+	const loadHub = useCallback(async (opts?: { silent?: boolean }) => {
 		if (tab === 'liked') {
-			const res = await pakkiApi<Array<{ id: string; post: Misskey.entities.GalleryPost }>>('i/gallery/likes', { limit: 24 }).catch(() => []);
-			setPosts(Array.isArray(res) ? res.map((x) => x.post) : []);
+			const res = await pakkiApi<Array<{ id: string; post: Misskey.entities.GalleryPost }>>('i/gallery/likes', { limit: 24 }).catch(() => null);
+			if (res !== null || !opts?.silent) {
+				setPosts(Array.isArray(res) ? res.map((x) => x.post) : []);
+			}
 			return;
 		}
 		const ep = tab === 'popular'
@@ -96,22 +98,33 @@ export const GalleryView = memo(({
 				: tab === 'mine'
 					? 'i/gallery/posts'
 					: 'gallery/featured';
-		const res = await pakkiApi<Misskey.entities.GalleryPost[]>(ep, ep === 'gallery/popular' ? {} : { limit: 24 }).catch(() => []);
-		setPosts(Array.isArray(res) ? res : []);
+		const res = await pakkiApi<Misskey.entities.GalleryPost[]>(ep, ep === 'gallery/popular' ? {} : { limit: 24 }).catch(() => null);
+		if (res !== null || !opts?.silent) {
+			setPosts(Array.isArray(res) ? res : []);
+		}
 	}, [tab]);
 
-	const loadDetail = useCallback(async () => {
+	const loadDetail = useCallback(async (opts?: { silent?: boolean }) => {
 		if (!activeId) return;
-		setDetailLoading(true);
-		setDetailError(false);
+		if (!opts?.silent) {
+			setDetailLoading(true);
+			setDetailError(false);
+		}
 		try {
 			const res = await pakkiApi<Misskey.entities.GalleryPost>('gallery/posts/show', { postId: activeId });
+			setDetailError(false);
 			setDetail(res);
-			setSlideIdx(0);
+			if (!opts?.silent) {
+				setSlideIdx(0);
+			} else {
+				setSlideIdx((prev) => (res.files && prev >= res.files.length ? 0 : prev));
+			}
 			if (mode === 'edit') syncForm(res);
 		} catch {
-			setDetail(null);
-			setDetailError(true);
+			if (!opts?.silent) {
+				setDetail(null);
+				setDetailError(true);
+			}
 		} finally {
 			setDetailLoading(false);
 		}
@@ -215,7 +228,7 @@ export const GalleryView = memo(({
 			icon="photo"
 			actions={actions}
 		>
-			<PullToRefresh onRefresh={mode === 'hub' ? loadHub : loadDetail}>
+			<PullToRefresh onRefresh={() => (mode === 'hub' ? loadHub({ silent: true }) : loadDetail({ silent: true }))}>
 				<div className="_spacer" style={{ '--MI_SPACER-w': '940px' } as CSSProperties}>
 					{mode === 'new' || mode === 'edit' ? (
 						<div className={styles.stack}>

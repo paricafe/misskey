@@ -7,7 +7,7 @@ import { memo, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { signoutPakki } from '@/core/account-ops.js';
 import { getI18nVersion, i18n, subscribeI18n, tr } from '@/core/i18n.js';
 import { confirmDialog, showToast } from '@/core/overlay.js';
-import { getPakkiCopy } from '@/core/pakki-copy.js';
+import { getPakkiCopy, pk } from '@/core/pakki-copy.js';
 import { setStoreVal, useStoreVal } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
 import { clearClientCache, switchUiMode, useSession } from '@/core/session.js';
@@ -168,7 +168,7 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 											</Button>
 										)}
 									>
-										{tr(i18n.ts.emailNotConfigured, 'Email address is missing or unverified.')}
+										{i18n.ts.emailNotConfiguredWarning}
 									</InfoBanner>
 								)}
 
@@ -216,10 +216,12 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 
 								{filteredEntries ? (
 									<div className={styles.navGroup}>
-										<div className={styles.navGroupLabel}>Matches ({filteredEntries.length})</div>
+										<div className={styles.navGroupLabel}>
+											{pk(`匹配项 (${filteredEntries.length})`, `Matches (${filteredEntries.length})`, `一致 (${filteredEntries.length})`)}
+										</div>
 										{filteredEntries.length === 0 ? (
 											<span className={styles.mutedText} style={{ padding: '6px 10px' }}>
-												{tr(i18n.ts.noData, 'No matching settings found.')}
+												{pk('未找到匹配的设置项。', 'No matching settings found.', '一致する設定項目が見つかりません。')}
 											</span>
 										) : (
 											filteredEntries.map(renderNavButton)

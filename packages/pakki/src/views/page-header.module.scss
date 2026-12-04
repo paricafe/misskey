@@ -52,7 +52,7 @@
 	.tabs {
 		flex: 1 1 auto;
 		display: flex;
-		justify-content: center;
+		justify-content: flex-start;
 		min-width: 0;
 		padding: 4px 4px;
 	}
@@ -76,12 +76,17 @@
 	color: var(--MI_THEME-fg);
 	cursor: pointer;
 	-webkit-tap-highlight-color: transparent;
-	transition: background-color 140ms var(--pakki-ease-out);
+	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-control-hover);
 		}
+	}
+
+	&:active {
+		background: var(--pakki-surface-control-hover);
+		transform: scale(0.94);
 	}
 }
 
@@ -116,6 +121,11 @@
 		&:hover {
 			background: var(--pakki-surface-hover);
 		}
+	}
+
+	&:active {
+		background: var(--pakki-surface-hover);
+		transform: scale(0.94);
 	}
 }
 
@@ -206,6 +216,8 @@
 	align-items: center;
 	gap: 3px;
 	padding: 4px;
+	margin-inline: auto;
+	flex-shrink: 0;
 	border-radius: var(--pakki-radius-md);
 	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface-control);
@@ -220,12 +232,17 @@
 	corner-shape: var(--pakki-corner);
 	color: var(--pakki-fg-muted);
 	white-space: nowrap;
-	transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out);
+	transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			color: var(--MI_THEME-fg);
 		}
+	}
+
+	&:active {
+		transform: scale(0.96);
+		color: var(--MI_THEME-fg);
 	}
 
 	&.tabActive {
@@ -249,6 +266,8 @@
 	justify-content: center;
 
 	.tabs {
+		display: flex;
+		justify-content: flex-start;
 		width: 100%;
 		padding: 2px 0;
 		overflow-x: auto;
@@ -310,11 +329,17 @@
 	font-weight: 600;
 	font-size: 95%;
 	cursor: pointer;
+	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-control-hover);
 		}
+	}
+
+	&:active {
+		background: var(--pakki-surface-control-hover);
+		transform: scale(0.97);
 	}
 }
 

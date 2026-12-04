@@ -6,7 +6,9 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import s from './admin.module.scss';
 import { pakkiApi } from '@/core/api.js';
+import { i18n } from '@/core/i18n.js';
 import { confirmDialog, openDrivePicker, showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { Button, Input, Modal, Spinner, Switch, Tabs, Textarea } from '@/ui/index.js';
 
 type EmojiRow = {
@@ -81,7 +83,10 @@ export function EmojisDecorationsTab(): ReactElement {
 			});
 		} else {
 			if (!emFileId) {
-				showToast('Select a Drive image first.', 'error');
+				showToast(
+					pk('请先从网盘选择一张图片。', 'Select a Drive image first.', '先にドライブから画像を選択してください。'),
+					'error',
+				);
 				return;
 			}
 			await pakkiApi('admin/emoji/add', {
@@ -93,7 +98,7 @@ export function EmojisDecorationsTab(): ReactElement {
 			});
 		}
 		setEmojiModal(false);
-		showToast('Emoji saved.', 'success');
+		showToast(pk('表情符号已保存。', 'Emoji saved.', '絵文字を保存しました。'), 'success');
 		await loadAll();
 	}
 
@@ -111,7 +116,7 @@ export function EmojisDecorationsTab(): ReactElement {
 			await pakkiApi('admin/avatar-decorations/create', payload);
 		}
 		setDecoModal(false);
-		showToast('Decoration saved.', 'success');
+		showToast(pk('头像挂件已保存。', 'Decoration saved.', 'デコレーションを保存しました。'), 'success');
 		await loadAll();
 	}
 
@@ -121,8 +126,8 @@ export function EmojisDecorationsTab(): ReactElement {
 				value={subTab}
 				onChange={setSubTab}
 				items={[
-					{ key: 'emojis', label: `Custom Emojis (${emojis.length})`, icon: 'mood-smile' },
-					{ key: 'decorations', label: `Avatar Decorations (${decos.length})`, icon: 'sparkles' },
+					{ key: 'emojis', label: `${i18n.ts.customEmojis} (${emojis.length})`, icon: 'mood-smile' },
+					{ key: 'decorations', label: `${i18n.ts.avatarDecorations} (${decos.length})`, icon: 'sparkles' },
 				]}
 			/>
 
@@ -130,9 +135,15 @@ export function EmojisDecorationsTab(): ReactElement {
 				<div className={s.stack}>
 					<div className={s.row}>
 						<div className={s.grow}>
-							<Input value={query} onChange={setQuery} onEnter={() => { void loadAll(); }} placeholder="Search emoji..." icon="search" />
+							<Input
+								value={query}
+								onChange={setQuery}
+								onEnter={() => { void loadAll(); }}
+								placeholder={pk('搜索表情符号...', 'Search emoji...', '絵文字を検索...')}
+								icon="search"
+							/>
 						</div>
-						<Button variant="tonal" pill icon="search" onClick={() => { void loadAll(); }}>Filter</Button>
+						<Button variant="tonal" pill icon="search" onClick={() => { void loadAll(); }}>{i18n.ts.filter}</Button>
 						<Button
 							variant="primary"
 							pill
@@ -147,7 +158,7 @@ export function EmojisDecorationsTab(): ReactElement {
 								setEmojiModal(true);
 							}}
 						>
-							Add Emoji
+							{i18n.ts.addEmoji}
 						</Button>
 					</div>
 
@@ -156,10 +167,10 @@ export function EmojisDecorationsTab(): ReactElement {
 							<table className={s.table}>
 								<thead>
 									<tr>
-										<th>Preview</th>
-										<th>Shortcode</th>
-										<th>Category</th>
-										<th>Actions</th>
+										<th>{i18n.ts.preview}</th>
+										<th>{pk('简码', 'Shortcode', 'ショートコード')}</th>
+										<th>{i18n.ts.category}</th>
+										<th>{pk('操作', 'Actions', '操作')}</th>
 									</tr>
 								</thead>
 								<tbody>
@@ -184,20 +195,20 @@ export function EmojisDecorationsTab(): ReactElement {
 															setEmojiModal(true);
 														}}
 													>
-														Edit
+														{i18n.ts.edit}
 													</Button>
 													<Button
 														size="sm"
 														variant="danger"
 														pill
 														onClick={() => {
-															void confirmDialog(`Delete :${em.name}:?`).then((ok) => {
+															void confirmDialog(i18n.tsx.deleteAreYouSure({ x: `:${em.name}:` })).then((ok) => {
 																if (!ok) return;
 																return pakkiApi('admin/emoji/delete', { id: em.id }).then(() => loadAll());
 															});
 														}}
 													>
-														Delete
+														{i18n.ts.delete}
 													</Button>
 												</div>
 											</td>
@@ -224,7 +235,7 @@ export function EmojisDecorationsTab(): ReactElement {
 								setDecoModal(true);
 							}}
 						>
-							Add Decoration
+							{pk('添加挂件', 'Add Decoration', 'デコレーションを追加')}
 						</Button>
 					</div>
 					<div className={s.grid2}>
@@ -234,7 +245,7 @@ export function EmojisDecorationsTab(): ReactElement {
 									<img className={s.thumb} src={d.url} alt={d.name} />
 									<div>
 										<strong>{d.name}</strong>
-										<div className={s.muted}>{d.category || 'General'}</div>
+										<div className={s.muted}>{d.category || pk('常规', 'General', '一般')}</div>
 									</div>
 								</div>
 								<div className={s.row}>
@@ -251,20 +262,20 @@ export function EmojisDecorationsTab(): ReactElement {
 											setDecoModal(true);
 										}}
 									>
-										Edit
+										{i18n.ts.edit}
 									</Button>
 									<Button
 										size="sm"
 										variant="danger"
 										pill
 										onClick={() => {
-											void confirmDialog(`Delete "${d.name}"?`).then((ok) => {
+											void confirmDialog(i18n.tsx.deleteAreYouSure({ x: d.name })).then((ok) => {
 												if (!ok) return;
 												return pakkiApi('admin/avatar-decorations/delete', { id: d.id }).then(() => loadAll());
 											});
 										}}
 									>
-										Delete
+										{i18n.ts.delete}
 									</Button>
 								</div>
 							</div>
@@ -273,28 +284,38 @@ export function EmojisDecorationsTab(): ReactElement {
 				</div>
 			)}
 
-			<Modal open={emojiModal} onClose={() => setEmojiModal(false)} title={editEmoji ? `Edit :${editEmoji.name}:` : 'Add Emoji'} icon="mood-smile">
+			<Modal
+				open={emojiModal}
+				onClose={() => setEmojiModal(false)}
+				title={editEmoji ? `${i18n.ts.edit} :${editEmoji.name}:` : i18n.ts.addEmoji}
+				icon="mood-smile"
+			>
 				<div className={s.stack}>
-					<Input label="Name" value={emName} onChange={setEmName} />
-					<Input label="Category" value={emCat} onChange={setEmCat} />
-					<Input label="Aliases (comma separated)" value={emAliases} onChange={setEmAliases} />
-					<Switch checked={emSensitive} onChange={setEmSensitive} label="Sensitive" />
+					<Input label={i18n.ts.name} value={emName} onChange={setEmName} />
+					<Input label={i18n.ts.category} value={emCat} onChange={setEmCat} />
+					<Input label={pk('别名（逗号分隔）', 'Aliases (comma separated)', 'エイリアス（カンマ区切り）')} value={emAliases} onChange={setEmAliases} />
+					<Switch checked={emSensitive} onChange={setEmSensitive} label={i18n.ts.sensitive} />
 					<div className={s.row}>
 						<Button variant="default" pill icon="photo" onClick={() => { void openDrivePicker(false).then((f) => { if (f[0]) setEmFileId(f[0].id); }); }}>
-							{emFileId ? 'Image Picked' : 'Pick Drive File'}
+							{emFileId ? pk('已选择图片', 'Image Picked', '画像を選択済み') : pk('从网盘选择文件', 'Pick Drive File', 'ドライブから選択')}
 						</Button>
-						<Button variant="primary" pill icon="check" onClick={() => { void saveEmoji(); }}>Save</Button>
+						<Button variant="primary" pill icon="check" onClick={() => { void saveEmoji(); }}>{i18n.ts.save}</Button>
 					</div>
 				</div>
 			</Modal>
 
-			<Modal open={decoModal} onClose={() => setDecoModal(false)} title={editDeco ? 'Edit Decoration' : 'Create Decoration'} icon="sparkles">
+			<Modal
+				open={decoModal}
+				onClose={() => setDecoModal(false)}
+				title={editDeco ? pk('编辑挂件', 'Edit Decoration', 'デコレーションを編集') : pk('新建挂件', 'Create Decoration', 'デコレーションを作成')}
+				icon="sparkles"
+			>
 				<div className={s.stack}>
-					<Input label="Name" value={dcName} onChange={setDcName} />
-					<Input label="Image URL" value={dcUrl} onChange={setDcUrl} />
-					<Input label="Category" value={dcCat} onChange={setDcCat} />
-					<Textarea label="Description" value={dcDesc} onChange={setDcDesc} />
-					<Button variant="primary" pill icon="check" onClick={() => { void saveDecoration(); }}>Save</Button>
+					<Input label={i18n.ts.name} value={dcName} onChange={setDcName} />
+					<Input label={i18n.ts.imageUrl} value={dcUrl} onChange={setDcUrl} />
+					<Input label={i18n.ts.category} value={dcCat} onChange={setDcCat} />
+					<Textarea label={i18n.ts.description} value={dcDesc} onChange={setDcDesc} />
+					<Button variant="primary" pill icon="check" onClick={() => { void saveDecoration(); }}>{i18n.ts.save}</Button>
 				</div>
 			</Modal>
 		</div>

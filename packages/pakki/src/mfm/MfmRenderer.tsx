@@ -312,7 +312,7 @@ export const MfmRenderer = memo(({
 				break;
 			}
 			case 'blur':
-				return <span key={nodePath} className="_mfm_blur_">{renderNodes(token.children, scale, false, nodePath, inLink)}</span>;
+				return <span key={nodePath} className="_mfm_blur_" tabIndex={0}>{renderNodes(token.children, scale, false, nodePath, inLink)}</span>;
 			case 'rainbow': {
 				if (!useAnim) return <span key={nodePath} className="_mfm_rainbow_fallback_">{renderNodes(token.children, scale, false, nodePath, inLink)}</span>;
 				cssStyle = { animation: `mfm-rainbow ${validTime(args.speed) ?? '1s'} linear infinite`, animationDelay: validTime(args.delay) ?? '0s' };

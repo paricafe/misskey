@@ -81,22 +81,22 @@ const COPY_TABLE = {
 		en: 'Font',
 	},
 	pakkiFontSerif: {
-		zh: 'Pakki Serif 组合',
-		zhTw: 'Pakki Serif 組合',
-		ja: 'Pakki Serif セット',
+		zh: 'Pakki Serif',
+		zhTw: 'Pakki Serif',
+		ja: 'Pakki Serif',
 		en: 'Pakki Serif',
 	},
 	pakkiFontSans: {
-		zh: 'Pakki Sans 组合',
-		zhTw: 'Pakki Sans 組合',
-		ja: 'Pakki Sans セット',
+		zh: 'Pakki Sans',
+		zhTw: 'Pakki Sans',
+		ja: 'Pakki Sans',
 		en: 'Pakki Sans',
 	},
 	pakkiFontSystem: {
-		zh: '跟随系统默认',
-		zhTw: '跟隨系統預設',
+		zh: '系统默认',
+		zhTw: '系統預設',
 		ja: 'システム標準',
-		en: 'System default',
+		en: 'System',
 	},
 	pakkiContrastSetting: {
 		zh: 'Pakki 对比度',
@@ -346,6 +346,14 @@ export function getPakkiCopy(key: PakkiCopyKey): string {
 	const bucket = resolveLangBucket();
 	if (bucket === 'zhTw') return entry.zhTw ?? entry.zh;
 	return entry[bucket];
+}
+
+export function pk(zh: string, en: string, ja?: string, zhTw?: string): string {
+	const bucket = resolveLangBucket();
+	if (bucket === 'zhTw') return zhTw ?? zh;
+	if (bucket === 'zh') return zh;
+	if (bucket === 'ja') return ja ?? en;
+	return en;
 }
 
 export function formatPakkiCopy(key: PakkiCountCopyKey, count: number): string {

@@ -58,11 +58,18 @@
 	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface);
 	color: var(--MI_THEME-fg);
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-hover);
 		}
+	}
+
+	&:active {
+		background: var(--pakki-surface-hover);
+		transform: scale(0.985);
 	}
 }
 
@@ -199,6 +206,14 @@
 	border-radius: 999px;
 	padding: 8px;
 	background: transparent;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
+
+	&:active {
+		background: var(--pakki-surface-hover);
+		transform: scale(0.95);
+	}
 }
 
 .msgReactionMine {
@@ -277,12 +292,18 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
-	transition: background-color 130ms ease;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 130ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-control-hover, var(--pakki-surface-hover));
 		}
+	}
+
+	&:active {
+		background: var(--pakki-surface-control-hover, var(--pakki-surface-hover));
+		transform: scale(0.97);
 	}
 }
 
@@ -311,13 +332,20 @@
 	align-items: center;
 	justify-content: center;
 	color: var(--pakki-fg-muted);
-	transition: background-color 130ms ease, color 130ms ease, opacity 130ms ease;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 130ms var(--pakki-ease-out), color 130ms var(--pakki-ease-out), opacity 130ms ease, transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover:not(:disabled) {
 			background: var(--pakki-surface-control-hover, var(--pakki-surface-hover));
 			color: var(--MI_THEME-fg);
 		}
+	}
+
+	&:active:not(:disabled) {
+		background: var(--pakki-surface-control-hover, var(--pakki-surface-hover));
+		color: var(--MI_THEME-fg);
+		transform: scale(0.94);
 	}
 
 	&:disabled {
@@ -336,6 +364,12 @@
 			background: var(--pakki-cta-hover, var(--MI_THEME-accentLighten));
 			color: var(--pakki-cta-fg, var(--MI_THEME-fgOnAccent));
 		}
+	}
+
+	&:active:not(:disabled) {
+		background: var(--pakki-cta-hover, var(--MI_THEME-accentLighten));
+		color: var(--pakki-cta-fg, var(--MI_THEME-fgOnAccent));
+		transform: scale(0.94);
 	}
 }
 

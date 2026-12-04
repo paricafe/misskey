@@ -41,24 +41,32 @@ export const ClipsManager = memo(({ clipId }: { clipId?: string }) => {
 	const [formPublic, setFormPublic] = useState(false);
 	const [saving, setSaving] = useState(false);
 
-	const load = useCallback(async () => {
+	const load = useCallback(async (opts?: { silent?: boolean }) => {
 		if (clipId) {
 			const [clipRes, notesRes] = await Promise.all([
 				pakkiApi<Misskey.entities.Clip>('clips/show', { clipId }).catch(() => null),
-				pakkiApi<Misskey.entities.Note[]>('clips/notes', { clipId, limit: 20 }).catch(() => []),
+				pakkiApi<Misskey.entities.Note[]>('clips/notes', { clipId, limit: 20 }).catch(() => null),
 			]);
-			setClip(clipRes);
-			const list = Array.isArray(notesRes) ? notesRes : [];
-			ingestNotes(list);
-			setNotes(list);
-			setHasMore(list.length >= 20);
+			if (clipRes !== null || !opts?.silent) {
+				setClip(clipRes);
+			}
+			if (notesRes !== null || !opts?.silent) {
+				const list = Array.isArray(notesRes) ? notesRes : [];
+				ingestNotes(list);
+				setNotes(list);
+				setHasMore(list.length >= 20);
+			}
 		} else {
 			const [myRes, favRes] = await Promise.all([
-				pakkiApi<Misskey.entities.Clip[]>('clips/list', {}).catch(() => []),
-				pakkiApi<Misskey.entities.Clip[]>('clips/my-favorites', {}).catch(() => []),
+				pakkiApi<Misskey.entities.Clip[]>('clips/list', {}).catch(() => null),
+				pakkiApi<Misskey.entities.Clip[]>('clips/my-favorites', {}).catch(() => null),
 			]);
-			setClips(Array.isArray(myRes) ? myRes : []);
-			setFavClips(Array.isArray(favRes) ? favRes : []);
+			if (myRes !== null || !opts?.silent) {
+				setClips(Array.isArray(myRes) ? myRes : []);
+			}
+			if (favRes !== null || !opts?.silent) {
+				setFavClips(Array.isArray(favRes) ? favRes : []);
+			}
 		}
 	}, [clipId]);
 
@@ -181,7 +189,7 @@ export const ClipsManager = memo(({ clipId }: { clipId?: string }) => {
 
 	return (
 		<PageWithHeader title={clip ? clip.name : i18n.ts.clips} icon="paperclip" actions={actions}>
-			<PullToRefresh onRefresh={load}>
+			<PullToRefresh onRefresh={() => load({ silent: true })}>
 				<div className="_spacer" style={{ '--MI_SPACER-w': '800px' } as CSSProperties}>
 					{clipId ? (
 						<div className={styles.stack}>

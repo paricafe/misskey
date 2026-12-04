@@ -116,22 +116,28 @@ export const TimelineView = memo(() => {
 		[activeSrc, antennaId, listId, tlState.filter],
 	);
 
-	const loadInitial = useCallback(async () => {
+	const loadInitial = useCallback(async (opts?: { silent?: boolean }) => {
 		const seq = ++loadSeqRef.current;
+		const isPullRefresh = Boolean(opts?.silent);
 		loadingOlderRef.current = false;
 		setLoadingOlder(false);
-		setLoading(true);
-		setError(null);
+		if (!isPullRefresh) {
+			setLoading(true);
+			setError(null);
+		}
 		setQueuedAhead([]);
 		try {
 			const res = await pakkiApi<Misskey.entities.Note[]>(endpoint, { ...body, limit: FIRST_FETCH_LIMIT });
 			if (seq !== loadSeqRef.current) return;
 			ingestNotes(res);
 			setItems(res);
+			setError(null);
 			setHasMore(res.length >= FIRST_FETCH_LIMIT);
 		} catch (err) {
 			if (seq !== loadSeqRef.current) return;
-			setError(err instanceof Error ? err.message : i18n.ts.somethingHappened);
+			if (!isPullRefresh || itemsRef.current.length === 0) {
+				setError(err instanceof Error ? err.message : i18n.ts.somethingHappened);
+			}
 		} finally {
 			if (seq === loadSeqRef.current) {
 				setLoading(false);
@@ -257,7 +263,7 @@ export const TimelineView = memo(() => {
 	return (
 		<div data-pakki-timeline-page="true">
 			<div className={styles.spacer} data-pakki-timeline-spacer="true">
-				<PullToRefresh onRefresh={loadInitial}>
+				<PullToRefresh onRefresh={() => loadInitial({ silent: true })}>
 					<SwipeableView
 						tabs={swipeTabs}
 						activeTab={activeSrc}

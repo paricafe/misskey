@@ -7,7 +7,9 @@ import { useEffect, useState, type ReactElement } from 'react';
 import { DatabaseSubTab, DriveFilesSubTab, InvitesSubTab, WebhooksSubTab } from './AdminSystemExtraTabs.js';
 import s from './admin.module.scss';
 import { pakkiApi } from '@/core/api.js';
+import { i18n } from '@/core/i18n.js';
 import { confirmDialog, showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { navigateTo } from '@/core/router.js';
 import { Button, Input, SectionCard, Spinner, Tabs } from '@/ui/index.js';
 
@@ -66,7 +68,12 @@ export function FederationTab(): ReactElement {
 	async function toggleSuspend(inst: FedInstanceRow): Promise<void> {
 		const next = !inst.isSuspended;
 		await pakkiApi('admin/federation/update-instance', { host: inst.host, isSuspended: next });
-		showToast(next ? `Suspended ${inst.host}.` : `Unsuspended ${inst.host}.`, 'success');
+		showToast(
+			next
+				? pk(`已停止向 ${inst.host} 投递。`, `Suspended ${inst.host}.`, `${inst.host} への配信を停止しました。`)
+				: pk(`已恢复向 ${inst.host} 投递。`, `Unsuspended ${inst.host}.`, `${inst.host} への配信を再開しました。`),
+			'success',
+		);
 		await loadAll();
 	}
 
@@ -74,9 +81,16 @@ export function FederationTab(): ReactElement {
 		if (!relayInbox.trim()) return;
 		await pakkiApi('admin/relays/add', { inbox: relayInbox.trim() });
 		setRelayInbox('');
-		showToast('Relay added.', 'success');
+		showToast(pk('已添加中继。', 'Relay added.', 'リレーを追加しました。'), 'success');
 		await loadAll();
 	}
+
+	const relayStatusLabel = (status: string): string => {
+		if (status === 'accepted') return i18n.ts._relayStatus.accepted;
+		if (status === 'rejected') return i18n.ts._relayStatus.rejected;
+		if (status === 'requesting') return i18n.ts._relayStatus.requesting;
+		return status;
+	};
 
 	return (
 		<div className={s.stack}>
@@ -84,8 +98,8 @@ export function FederationTab(): ReactElement {
 				value={subTab}
 				onChange={setSubTab}
 				items={[
-					{ key: 'instances', label: `Instances (${instances.length})`, icon: 'world' },
-					{ key: 'relays', label: `Relays (${relays.length})`, icon: 'plug' },
+					{ key: 'instances', label: `${i18n.ts.instances} (${instances.length})`, icon: 'world' },
+					{ key: 'relays', label: `${i18n.ts.relays} (${relays.length})`, icon: 'plug' },
 				]}
 			/>
 
@@ -93,18 +107,24 @@ export function FederationTab(): ReactElement {
 				<div className={s.stack}>
 					<div className={s.row}>
 						<div className={s.grow}>
-							<Input value={hostFilter} onChange={setHostFilter} onEnter={() => { void loadAll(); }} placeholder="Search host..." icon="search" />
+							<Input
+								value={hostFilter}
+								onChange={setHostFilter}
+								onEnter={() => { void loadAll(); }}
+								placeholder={pk('搜索主机名...', 'Search host...', 'ホストを検索...')}
+								icon="search"
+							/>
 						</div>
-						<Button variant="tonal" pill icon="search" onClick={() => { void loadAll(); }}>Filter</Button>
+						<Button variant="tonal" pill icon="search" onClick={() => { void loadAll(); }}>{i18n.ts.filter}</Button>
 					</div>
 					<div className={s.tableWrap}>
 						<table className={s.table}>
 							<thead>
 								<tr>
-									<th>Host</th>
-									<th>Software</th>
-									<th>Status</th>
-									<th>Actions</th>
+									<th>{i18n.ts.host}</th>
+									<th>{i18n.ts.software}</th>
+									<th>{i18n.ts.state}</th>
+									<th>{pk('操作', 'Actions', '操作')}</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -118,7 +138,7 @@ export function FederationTab(): ReactElement {
 										<td>{inst.softwareName ? `${inst.softwareName} ${inst.softwareVersion ?? ''}` : '—'}</td>
 										<td>
 											<span className={`${s.badge} ${inst.isSuspended ? s.badgeDanger : ''}`}>
-												{inst.isSuspended ? 'Suspended' : 'Active'}
+												{inst.isSuspended ? i18n.ts.suspended : i18n.ts._delivery._type.none}
 											</span>
 										</td>
 										<td>
@@ -129,7 +149,7 @@ export function FederationTab(): ReactElement {
 													pill
 													onClick={() => { void toggleSuspend(inst); }}
 												>
-													{inst.isSuspended ? 'Unsuspend' : 'Suspend'}
+													{inst.isSuspended ? i18n.ts._delivery.resume : i18n.ts._delivery.stop}
 												</Button>
 												<Button
 													size="sm"
@@ -137,10 +157,10 @@ export function FederationTab(): ReactElement {
 													pill
 													onClick={() => {
 														void pakkiApi('admin/federation/refresh-remote-instance-metadata', { host: inst.host })
-															.then(() => showToast('Metadata refresh queued.', 'success'));
+															.then(() => showToast(pk('已加入元数据刷新队列。', 'Metadata refresh queued.', 'メタデータの更新をキューに追加しました。'), 'success'));
 													}}
 												>
-													Refresh
+													{i18n.ts.reload}
 												</Button>
 											</div>
 										</td>
@@ -157,14 +177,14 @@ export function FederationTab(): ReactElement {
 							<Input value={relayInbox} onChange={setRelayInbox} placeholder="https://relay.example.com/inbox" icon="link" />
 						</div>
 						<Button variant="primary" pill icon="plus" onClick={() => { void addRelay(); }}>
-							Add Relay
+							{i18n.ts.addRelay}
 						</Button>
 					</div>
 					{relays.map((r) => (
 						<div key={r.id} className={s.card}>
 							<div className={s.row} style={{ justifyContent: 'space-between' }}>
 								<strong>{r.inbox}</strong>
-								<span className={s.badge}>{r.status}</span>
+								<span className={s.badge}>{relayStatusLabel(r.status)}</span>
 							</div>
 							<div>
 								<Button
@@ -172,13 +192,13 @@ export function FederationTab(): ReactElement {
 									variant="danger"
 									pill
 									onClick={() => {
-										void confirmDialog(`Remove relay ${r.inbox}?`).then((ok) => {
+										void confirmDialog(i18n.tsx.removeAreYouSure({ x: r.inbox })).then((ok) => {
 											if (!ok) return;
 											return pakkiApi('admin/relays/remove', { inbox: r.inbox }).then(() => loadAll());
 										});
 									}}
 								>
-									Remove
+									{i18n.ts.remove}
 								</Button>
 							</div>
 						</div>
@@ -218,11 +238,11 @@ export function SystemTab(): ReactElement {
 				value={subTab}
 				onChange={setSubTab}
 				items={[
-					{ key: 'queues', label: 'Job Queues', icon: 'activity' },
-					{ key: 'webhooks', label: 'System Webhooks', icon: 'plug' },
-					{ key: 'invites', label: 'Invites', icon: 'ticket' },
-					{ key: 'drive', label: 'Drive Files', icon: 'folder' },
-					{ key: 'database', label: 'Database', icon: 'database' },
+					{ key: 'queues', label: i18n.ts.jobQueue, icon: 'activity' },
+					{ key: 'webhooks', label: pk('系统 Webhook', 'System Webhooks', 'システム Webhook'), icon: 'plug' },
+					{ key: 'invites', label: i18n.ts.invites, icon: 'ticket' },
+					{ key: 'drive', label: i18n.ts.files, icon: 'folder' },
+					{ key: 'database', label: i18n.ts.database, icon: 'database' },
 				]}
 			/>
 
@@ -230,7 +250,7 @@ export function SystemTab(): ReactElement {
 				<div className={s.stack}>
 					<div className={s.row}>
 						<Button size="sm" variant="default" pill icon="refresh" onClick={() => { void loadQueues(); }}>
-							Refresh Queues
+							{pk('刷新队列', 'Refresh Queues', 'キューを更新')}
 						</Button>
 					</div>
 					{queueStats ? (
@@ -239,10 +259,10 @@ export function SystemTab(): ReactElement {
 								<SectionCard key={qName} title={qName} icon="activity">
 									<div className={s.stack}>
 										<div className={s.row}>
-											<span className={s.badge}>Wait: {counts.wait}</span>
-											<span className={s.badge}>Active: {counts.active}</span>
-											<span className={s.badge}>Delayed: {counts.delayed}</span>
-											<span className={`${s.badge} ${counts.failed > 0 ? s.badgeDanger : ''}`}>Failed: {counts.failed}</span>
+											<span className={s.badge}>{pk('等待', 'Wait', '待機')}: {counts.wait}</span>
+											<span className={s.badge}>{pk('运行中', 'Active', '実行中')}: {counts.active}</span>
+											<span className={s.badge}>{i18n.ts.delayed}: {counts.delayed}</span>
+											<span className={`${s.badge} ${counts.failed > 0 ? s.badgeDanger : ''}`}>{pk('失败', 'Failed', '失敗')}: {counts.failed}</span>
 										</div>
 										<div className={s.row}>
 											<Button
@@ -250,26 +270,30 @@ export function SystemTab(): ReactElement {
 												variant="danger"
 												pill
 												onClick={() => {
-													void confirmDialog(`Clear failed jobs in "${qName}"?`).then((ok) => {
+													void confirmDialog(
+														pk(`确定要清空队列“${qName}”中的失败任务吗？`, `Clear failed jobs in "${qName}"?`, `キュー「${qName}」の失敗したジョブをクリアしますか？`),
+													).then((ok) => {
 														if (!ok) return;
 														return pakkiApi('admin/queue/clear', { queue: qName, state: 'failed' }).then(() => loadQueues());
 													});
 												}}
 											>
-												Clear Failed
+												{pk('清除失败任务', 'Clear Failed', '失敗ジョブをクリア')}
 											</Button>
 											<Button
 												size="sm"
 												variant="tonal"
 												pill
 												onClick={() => {
-													void confirmDialog(`Clear delayed jobs in "${qName}"?`).then((ok) => {
+													void confirmDialog(
+														pk(`确定要清空队列“${qName}”中的延迟任务吗？`, `Clear delayed jobs in "${qName}"?`, `キュー「${qName}」の遅延ジョブをクリアしますか？`),
+													).then((ok) => {
 														if (!ok) return;
 														return pakkiApi('admin/queue/clear', { queue: qName, state: 'delayed' }).then(() => loadQueues());
 													});
 												}}
 											>
-												Clear Delayed
+												{pk('清除延迟任务', 'Clear Delayed', '遅延ジョブをクリア')}
 											</Button>
 										</div>
 									</div>
@@ -281,7 +305,7 @@ export function SystemTab(): ReactElement {
 					)}
 
 					<div className={s.grid2}>
-						<SectionCard title={`Delayed Deliver (${deliverDelayed.length})`} icon="send">
+						<SectionCard title={pk(`延迟投递 (${deliverDelayed.length})`, `Delayed Deliver (${deliverDelayed.length})`, `遅延配信 (${deliverDelayed.length})`)} icon="send">
 							{deliverDelayed.slice(0, 15).map(([host, cnt]) => (
 								<div key={host} className={s.row} style={{ justifyContent: 'space-between' }}>
 									<span>{host}</span>
@@ -289,7 +313,7 @@ export function SystemTab(): ReactElement {
 								</div>
 							))}
 						</SectionCard>
-						<SectionCard title={`Delayed Inbox (${inboxDelayed.length})`} icon="mail">
+						<SectionCard title={pk(`延迟接收 (${inboxDelayed.length})`, `Delayed Inbox (${inboxDelayed.length})`, `遅延受信 (${inboxDelayed.length})`)} icon="mail">
 							{inboxDelayed.slice(0, 15).map(([host, cnt]) => (
 								<div key={host} className={s.row} style={{ justifyContent: 'space-between' }}>
 									<span>{host}</span>

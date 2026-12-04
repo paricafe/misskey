@@ -42,6 +42,7 @@ export const PageWithHeader = memo(({
 	actions = [],
 	reversed = false,
 	hideTitle = false,
+	hideTitleOnDesktop = false,
 	slim = false,
 	footer,
 	children,
@@ -56,6 +57,7 @@ export const PageWithHeader = memo(({
 	actions?: readonly PakkiPageHeaderAction[];
 	reversed?: boolean;
 	hideTitle?: boolean;
+	hideTitleOnDesktop?: boolean;
 	slim?: boolean;
 	footer?: ReactNode;
 	children: ReactNode;
@@ -79,9 +81,10 @@ export const PageWithHeader = memo(({
 	const peerRoute = isPakkiPeerRoute(pathname, Boolean(me), chatAvailable);
 	const showDrawerBtn = !slim && isMobileViewport && !isTimelinePath && peerRoute;
 	const showBackBtn = !slim && cleanPath !== '/' && !showDrawerBtn && !peerRoute;
-	const hasNarrowTabs = isMobileViewport && !hideTitle && tabs.length > 0;
-	const hasUpperTabs = tabs.length > 0 && (!hasNarrowTabs || hideTitle);
-	const showHeader = !hideTitle || tabs.length > 0 || actions.length > 0;
+	const effectiveHideTitle = hideTitle || (!isMobileViewport && hideTitleOnDesktop);
+	const hasNarrowTabs = isMobileViewport && !effectiveHideTitle && tabs.length > 0;
+	const hasUpperTabs = tabs.length > 0 && (!hasNarrowTabs || effectiveHideTitle);
+	const showHeader = !effectiveHideTitle || tabs.length > 0 || actions.length > 0;
 
 	useEffect(() => {
 		if (title) {
@@ -90,7 +93,7 @@ export const PageWithHeader = memo(({
 	}, [title]);
 
 	const renderTabs = () => (
-		<div className={styles.tabs}>
+		<div className={styles.tabs} data-pakki-header-tabs="true">
 			{tabs.length > 0 && (
 				<div className={styles.tabsInner}>
 					{tabs.map((tab) => {
@@ -153,16 +156,17 @@ export const PageWithHeader = memo(({
 									</button>
 								)}
 
-								{!hideTitle && (
+								{!effectiveHideTitle && (
 									<div
 										className={cx(
 											styles.titleContainer,
 											hasUpperTabs && styles.titleContainerWithTabs,
 										)}
+										data-pakki-header-title="true"
 										onClick={() => scrollShellToTop('smooth')}
 									>
 										{avatar ? (
-											<div className={styles.titleAvatarContainer}>
+											<div className={styles.titleAvatarContainer} data-pakki-header-avatar="true">
 												<Avatar user={avatar} indicator className={styles.titleAvatar} />
 											</div>
 										) : icon ? (

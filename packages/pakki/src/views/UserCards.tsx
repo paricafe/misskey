@@ -196,7 +196,7 @@ export const RolePreviewCard = memo(({ role }: { role: Misskey.entities.Role }) 
 					<Icon name="user" style={{ marginRight: '8px' }} />
 				)}
 				<span>{role.name}</span>
-				<span className={styles.roleUsers}>{role.usersCount} users</span>
+				<span className={styles.roleUsers}>{i18n.tsx.nUsers({ n: role.usersCount })}</span>
 			</div>
 			{role.description && <div className={styles.roleDesc}>{role.description}</div>}
 		</a>

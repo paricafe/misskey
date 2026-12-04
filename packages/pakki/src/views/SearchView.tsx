@@ -48,13 +48,15 @@ export const SearchView = memo(({ initialQuery = '' }: { initialQuery?: string }
 		return () => window.clearTimeout(timer);
 	}, [hostFilter]);
 
-	const fetchUsers = useCallback(async () => {
+	const fetchUsers = useCallback(async (opts?: { silent?: boolean }) => {
 		if (!submittedQuery.trim()) {
 			setUsers([]);
 			setUsersSearched(false);
 			return;
 		}
-		setLoadingUsers(true);
+		if (!opts?.silent) {
+			setLoadingUsers(true);
+		}
 		try {
 			const res = await pakkiApi<Misskey.entities.UserDetailed[]>('users/search', {
 				query: submittedQuery.trim(),
@@ -63,7 +65,9 @@ export const SearchView = memo(({ initialQuery = '' }: { initialQuery?: string }
 			});
 			setUsers(res);
 		} catch {
-			setUsers([]);
+			if (!opts?.silent) {
+				setUsers([]);
+			}
 		} finally {
 			setUsersSearched(true);
 			setLoadingUsers(false);
@@ -205,7 +209,7 @@ export const SearchView = memo(({ initialQuery = '' }: { initialQuery?: string }
 						)}
 
 						{tab === 'users' && (
-							<PullToRefresh onRefresh={fetchUsers}>
+							<PullToRefresh onRefresh={() => fetchUsers({ silent: true })}>
 								<div className="_gaps_s">
 									<div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
 										{(['combined', 'local', 'remote'] as const).map((orig) => (

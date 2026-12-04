@@ -6,6 +6,7 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { i18n, tr } from '@/core/i18n.js';
+import { pk } from '@/core/pakki-copy.js';
 import {
 	closeContextMenu,
 	closeDialog,
@@ -492,7 +493,7 @@ export const OverlayPortals = memo(() => {
 				tier="dialog"
 				width={420}
 				preferSheet={false}
-				title={dialog?.title ?? (dialog?.kind === 'confirm' ? tr(i18n.ts.confirm, 'Confirm') : undefined)}
+				title={dialog?.title ?? (dialog?.kind === 'confirm' ? pk('确认', 'Confirm', '確認') : undefined)}
 				onClose={() => {
 					if (!dialog) return;
 					closeDialog(dialog.kind === 'prompt' ? null : dialog.kind === 'confirm' ? false : true);

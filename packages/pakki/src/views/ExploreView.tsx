@@ -45,35 +45,41 @@ export const ExploreView = memo(({ initialTab = 'featured' }: { initialTab?: str
 		return () => window.removeEventListener('resize', onResize);
 	}, []);
 
-	const loadUsers = useCallback(async () => {
+	const loadUsers = useCallback(async (opts?: { silent?: boolean }) => {
 		try {
 			const [pinned, users] = await Promise.all([
-				pakkiApi<Misskey.entities.UserDetailed[]>('pinned-users', {}).catch(() => []),
-				pakkiApi<Misskey.entities.UserDetailed[]>('users', { limit: 12, sort: '+updatedAt', state: 'alive', origin: 'local' }).catch(() => []),
+				pakkiApi<Misskey.entities.UserDetailed[]>('pinned-users', {}).catch(() => null),
+				pakkiApi<Misskey.entities.UserDetailed[]>('users', { limit: 12, sort: '+updatedAt', state: 'alive', origin: 'local' }).catch(() => null),
 			]);
-			setPinnedUsers(pinned);
-			setExploreUsers(users);
+			if (pinned !== null || !opts?.silent) setPinnedUsers(pinned ?? []);
+			if (users !== null || !opts?.silent) setExploreUsers(users ?? []);
 		} catch {
-			setPinnedUsers([]);
-			setExploreUsers([]);
+			if (!opts?.silent) {
+				setPinnedUsers([]);
+				setExploreUsers([]);
+			}
 		}
 	}, []);
 
-	const loadRoles = useCallback(async () => {
+	const loadRoles = useCallback(async (opts?: { silent?: boolean }) => {
 		try {
 			const res = await pakkiApi<Misskey.entities.Role[]>('roles/list', {});
 			setRoles(res.filter((r) => r.target === 'manual'));
 		} catch {
-			setRoles([]);
+			if (!opts?.silent) {
+				setRoles([]);
+			}
 		}
 	}, []);
 
-	const loadTags = useCallback(async () => {
+	const loadTags = useCallback(async (opts?: { silent?: boolean }) => {
 		try {
 			const res = await pakkiApi<TrendTag[]>('hashtags/trend', {});
 			setTags(Array.isArray(res) ? res : []);
 		} catch {
-			setTags([]);
+			if (!opts?.silent) {
+				setTags([]);
+			}
 		}
 	}, []);
 
@@ -121,7 +127,7 @@ export const ExploreView = memo(({ initialTab = 'featured' }: { initialTab?: str
 						)}
 
 						{tab === 'users' && (
-							<PullToRefresh onRefresh={loadUsers}>
+							<PullToRefresh onRefresh={() => loadUsers({ silent: true })}>
 								{pinnedUsers == null || exploreUsers == null ? (
 									<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
 								) : pinnedUsers.length === 0 && exploreUsers.length === 0 ? (
@@ -156,7 +162,7 @@ export const ExploreView = memo(({ initialTab = 'featured' }: { initialTab?: str
 						)}
 
 						{tab === 'roles' && (
-							<PullToRefresh onRefresh={loadRoles}>
+							<PullToRefresh onRefresh={() => loadRoles({ silent: true })}>
 								{roles == null ? (
 									<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
 								) : roles.length === 0 ? (
@@ -170,7 +176,7 @@ export const ExploreView = memo(({ initialTab = 'featured' }: { initialTab?: str
 						)}
 
 						{tab === 'tags' && (
-							<PullToRefresh onRefresh={loadTags}>
+							<PullToRefresh onRefresh={() => loadTags({ silent: true })}>
 								{tags == null ? (
 									<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
 								) : tags.length === 0 ? (

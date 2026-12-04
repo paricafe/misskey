@@ -5,7 +5,8 @@
 
 import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { i18n, tr } from '@/core/i18n.js';
+import { i18n } from '@/core/i18n.js';
+import { pk } from '@/core/pakki-copy.js';
 import { claimZIndex, registerDismissableLayer } from '@/motion/layers.js';
 import { Presence } from '@/motion/presence.js';
 import { Spring1D, SPRING_PRESETS, hapticTick } from '@/motion/spring.js';
@@ -160,7 +161,7 @@ export const Modal = memo(({
 						role="dialog"
 						aria-modal="true"
 						aria-labelledby={title != null ? titleId : undefined}
-						aria-label={title == null ? tr(i18n.ts.confirm, 'Dialog') : undefined}
+						aria-label={title == null ? pk('对话框', 'Dialog', 'ダイアログ') : undefined}
 						tabIndex={-1}
 						style={!isSheet ? { maxWidth: `${width}px` } : undefined}
 						className={cx(
@@ -179,7 +180,7 @@ export const Modal = memo(({
 								</div>
 								<button
 									type="button"
-									aria-label={tr(i18n.ts.close, 'Close')}
+									aria-label={i18n.ts.close}
 									onClick={onClose}
 									style={{
 										appearance: 'none',

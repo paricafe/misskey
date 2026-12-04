@@ -288,6 +288,7 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 			title={user ? (user.name || `@${user.username}`) : i18n.ts.user}
 			subtitle={user ? `@${formatAcct(user)}` : undefined}
 			avatar={user}
+			hideTitleOnDesktop
 			tabs={tabs}
 			activeTab={tab}
 			onChangeTab={switchProfileTab}

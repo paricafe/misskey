@@ -40,11 +40,18 @@
 
 .panelCardClickable {
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-hover);
 		}
+	}
+
+	&:active {
+		background: var(--pakki-surface-hover);
+		transform: scale(0.985);
 	}
 }
 
@@ -120,12 +127,20 @@
 	align-items: center;
 	gap: 5px;
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 120ms var(--pakki-ease-out), color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-hover);
 			color: var(--MI_THEME-fg);
 		}
+	}
+
+	&:active:not(:disabled) {
+		background: var(--pakki-surface-hover);
+		color: var(--MI_THEME-fg);
+		transform: scale(0.96);
 	}
 }
 
@@ -156,12 +171,18 @@
 	background: var(--pakki-surface);
 	color: var(--MI_THEME-fg);
 	cursor: pointer;
-	transition: background-color 140ms var(--pakki-ease-out);
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-hover);
 		}
+	}
+
+	&:active {
+		background: var(--pakki-surface-hover);
+		transform: scale(0.98);
 	}
 }
 
@@ -175,12 +196,18 @@
 	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface);
 	cursor: pointer;
-	transition: background-color 140ms var(--pakki-ease-out), box-shadow 140ms var(--pakki-ease-out);
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out), box-shadow 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-hover);
 		}
+	}
+
+	&:active {
+		background: var(--pakki-surface-hover);
+		transform: scale(0.98);
 	}
 }
 
@@ -237,6 +264,12 @@
 	align-items: center;
 	justify-content: center;
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+	transition: transform 110ms var(--pakki-ease-press);
+
+	&:active {
+		transform: scale(0.9);
+	}
 }
 
 .fileSelectBoxOn {
@@ -270,12 +303,18 @@
 	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface);
 	cursor: pointer;
-	transition: background-color 140ms var(--pakki-ease-out);
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-hover);
 		}
+	}
+
+	&:active {
+		background: var(--pakki-surface-hover);
+		transform: scale(0.985);
 	}
 }
 
@@ -302,12 +341,18 @@
 	font: inherit;
 	text-align: left;
 	cursor: pointer;
-	transition: background-color 140ms var(--pakki-ease-out);
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-hover);
 		}
+	}
+
+	&:active:not(:disabled) {
+		background: var(--pakki-surface-hover);
+		transform: scale(0.985);
 	}
 }
 

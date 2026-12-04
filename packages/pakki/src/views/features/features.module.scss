@@ -57,11 +57,18 @@
 
 .cardClickable {
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-hover);
 		}
+	}
+
+	&:active {
+		background: var(--pakki-surface-hover);
+		transform: scale(0.985);
 	}
 }
 
@@ -111,12 +118,18 @@
 	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface);
 	cursor: pointer;
-	transition: background-color 140ms var(--pakki-ease-out);
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-hover);
 		}
+	}
+
+	&:active {
+		background: var(--pakki-surface-hover);
+		transform: scale(0.98);
 	}
 }
 
@@ -171,6 +184,13 @@
 	align-items: center;
 	justify-content: center;
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 130ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
+
+	&:active {
+		background: rgba(0, 0, 0, 0.74);
+		transform: translateY(-50%) scale(0.94);
+	}
 }
 
 .carouselPrev {

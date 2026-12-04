@@ -9,7 +9,9 @@ import { renderBubbleWorld } from './bubble-renderer.js';
 import s from './tools.module.scss';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi, pakkiApiGet } from '@/core/api.js';
+import { i18n } from '@/core/i18n.js';
 import { showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { updateDocumentTitle } from '@/core/router.js';
 import { useSession } from '@/core/session.js';
 import { Avatar } from '@/note/Primitives.js';
@@ -78,7 +80,7 @@ export function BubbleGameView(): ReactElement {
 	}
 
 	useEffect(() => {
-		updateDocumentTitle('Bubble Game');
+		updateDocumentTitle(i18n.ts.bubbleGame);
 		startNewGame(gameMode);
 		void loadRanking(gameMode);
 		return () => {
@@ -125,36 +127,36 @@ export function BubbleGameView(): ReactElement {
 				logs: DropAndFusionGame.serializeLogs(game.getLogs()),
 			});
 			setSubmittedScore(true);
-			showToast('Score submitted to leaderboard!', 'success');
+			showToast(pk('分数已提交到排行榜！', 'Score submitted to leaderboard!', 'スコアをランキングに送信しました！'), 'success');
 			await loadRanking(gameMode);
 		} catch (err) {
-			showToast(err instanceof Error ? err.message : 'Score submit failed.', 'error');
+			showToast(err instanceof Error ? err.message : pk('分数提交失败。', 'Score submit failed.', 'スコアの送信に失敗しました。'), 'error');
 		}
 	}
 
 	return (
-		<PageWithHeader title="Bubble Game" subtitle={`Score: ${score.toLocaleString()}`}>
+		<PageWithHeader title={i18n.ts.bubbleGame} subtitle={`${i18n.ts._bubbleGame._score.score}: ${score.toLocaleString()}`}>
 			<div className={s.page}>
 				<div className={s.row}>
 					<Select<BubbleGameMode>
 						value={gameMode}
 						onChange={setGameMode}
 						options={[
-							{ value: 'normal', label: 'Normal' },
-							{ value: 'square', label: 'Square' },
-							{ value: 'yen', label: 'Yen' },
-							{ value: 'sweets', label: 'Sweets' },
-							{ value: 'space', label: 'Space' },
+							{ value: 'normal', label: i18n.ts.normal },
+							{ value: 'square', label: pk('方形', 'Square', 'スクエア') },
+							{ value: 'yen', label: pk('日元硬币', 'Yen', '硬貨') },
+							{ value: 'sweets', label: pk('甜点', 'Sweets', 'スイーツ') },
+							{ value: 'space', label: pk('宇宙', 'Space', '宇宙') },
 						]}
 					/>
 					<Button variant="tonal" pill icon="arrows-exchange" onClick={() => gameRef.current?.hold()}>
-						Hold
+						{i18n.ts._bubbleGame.hold}
 					</Button>
 					<Button variant="default" pill icon="refresh" onClick={() => startNewGame(gameMode)}>
-						Restart
+						{pk('重新开始', 'Restart', 'リスタート')}
 					</Button>
-					<span className={s.badge}>Score: {score.toLocaleString()}</span>
-					{combo > 1 ? <span className={s.badge}>Combo x{combo}</span> : null}
+					<span className={s.badge}>{i18n.ts._bubbleGame._score.score}: {score.toLocaleString()}</span>
+					{combo > 1 ? <span className={s.badge}>{pk(`${combo} 连击`, `Combo x${combo}`, `${combo} コンボ`)}</span> : null}
 				</div>
 
 				<div className={s.split}>
@@ -174,14 +176,20 @@ export function BubbleGameView(): ReactElement {
 						</div>
 						{isGameOver ? (
 							<div className={s.card}>
-								<strong>Game Over! Final Score: {score.toLocaleString()}</strong>
+								<strong>
+									{pk(
+										`游戏结束！最终得分：${score.toLocaleString()}`,
+										`Game Over! Final Score: ${score.toLocaleString()}`,
+										`ゲームオーバー！最終スコア: ${score.toLocaleString()}`,
+									)}
+								</strong>
 								<div className={s.row}>
 									<Button variant="primary" pill icon="refresh" onClick={() => startNewGame(gameMode)}>
-										Play Again
+										{pk('再来一局', 'Play Again', 'もう一度遊ぶ')}
 									</Button>
 									{account && !submittedScore ? (
 										<Button variant="tonal" pill icon="upload" onClick={() => { void registerScore(); }}>
-											Submit Score
+											{pk('提交分数', 'Submit Score', 'スコアを送信')}
 										</Button>
 									) : null}
 								</div>
@@ -189,11 +197,11 @@ export function BubbleGameView(): ReactElement {
 						) : null}
 					</div>
 
-					<SectionCard title="Leaderboard" icon="trophy">
+					<SectionCard title={i18n.ts.ranking} icon="trophy">
 						{loadingRank ? (
 							<Spinner />
 						) : ranking.length === 0 ? (
-							<div className={s.muted}>No leaderboard scores recorded yet.</div>
+							<div className={s.muted}>{pk('暂无排行榜记录。', 'No leaderboard scores recorded yet.', 'ランキングの記録はまだありません。')}</div>
 						) : (
 							<div className={s.stack}>
 								{ranking.slice(0, 20).map((entry, idx) => (

@@ -7,7 +7,9 @@ import { useEffect, useState, type ReactElement } from 'react';
 import s from './admin.module.scss';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
+import { i18n } from '@/core/i18n.js';
 import { confirmDialog, showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { Button, Input, Modal, Select, Spinner, Switch } from '@/ui/index.js';
 
 type SystemWebhookRow = {
@@ -78,7 +80,10 @@ export function WebhooksSubTab(): ReactElement {
 
 	async function saveHook(): Promise<void> {
 		if (!name.trim() || !url.trim() || onEvents.length === 0) {
-			showToast('Name, URL, and at least one event are required.', 'error');
+			showToast(
+				pk('请填写名称、URL 并至少选择一个事件。', 'Name, URL, and at least one event are required.', '名前、URL、および1つ以上のイベントが必要です。'),
+				'error',
+			);
 			return;
 		}
 		if (editing) {
@@ -100,7 +105,7 @@ export function WebhooksSubTab(): ReactElement {
 			});
 		}
 		setModalOpen(false);
-		showToast('System webhook saved.', 'success');
+		showToast(pk('系统 Webhook 已保存。', 'System webhook saved.', 'システム Webhook を保存しました。'), 'success');
 		await loadHooks();
 	}
 
@@ -110,11 +115,13 @@ export function WebhooksSubTab(): ReactElement {
 				webhookId: hook.id,
 				type: hook.on[0] || 'abuseReport',
 			});
-			showToast('Test webhook dispatched.', 'success');
+			showToast(pk('测试 Webhook 已发送。', 'Test webhook dispatched.', 'テスト Webhook を送信しました。'), 'success');
 		} catch (err) {
-			showToast(err instanceof Error ? err.message : 'Test failed.', 'error');
+			showToast(err instanceof Error ? err.message : pk('测试失败。', 'Test failed.', 'テストに失敗しました。'), 'error');
 		}
 	}
+
+	const systemEventLabels = new Map<string, string>(Object.entries(i18n.ts._webhookSettings._systemEvents));
 
 	return (
 		<div className={s.stack}>
@@ -133,23 +140,25 @@ export function WebhooksSubTab(): ReactElement {
 						setModalOpen(true);
 					}}
 				>
-					Add Webhook
+					{i18n.ts._webhookSettings.createWebhook}
 				</Button>
 			</div>
 
 			{loading ? <Spinner /> : hooks.length === 0 ? (
-				<div className={s.muted}>No system webhooks configured.</div>
+				<div className={s.muted}>{pk('尚未配置系统 Webhook。', 'No system webhooks configured.', 'システム Webhook は設定されていません。')}</div>
 			) : (
 				hooks.map((h) => (
 					<div key={h.id} className={s.card}>
 						<div className={s.row} style={{ justifyContent: 'space-between' }}>
 							<strong>{h.name}</strong>
-							<span className={s.badge}>{h.isActive ? 'Active' : 'Disabled'}</span>
+							<span className={s.badge}>{h.isActive ? i18n.ts.enabled : pk('已禁用', 'Disabled', '無効')}</span>
 						</div>
-						<div className={s.muted}>{h.url} · Events: {h.on.join(', ')}</div>
+						<div className={s.muted}>
+							{h.url} · {pk('事件', 'Events', 'イベント')}: {h.on.map((ev) => systemEventLabels.get(ev) ?? ev).join(', ')}
+						</div>
 						<div className={s.row}>
 							<Button size="sm" variant="tonal" pill icon="player-play" onClick={() => { void testHook(h); }}>
-								Test
+								{pk('测试', 'Test', 'テスト')}
 							</Button>
 							<Button
 								size="sm"
@@ -165,44 +174,49 @@ export function WebhooksSubTab(): ReactElement {
 									setModalOpen(true);
 								}}
 							>
-								Edit
+								{i18n.ts.edit}
 							</Button>
 							<Button
 								size="sm"
 								variant="danger"
 								pill
 								onClick={() => {
-									void confirmDialog(`Delete webhook "${h.name}"?`).then((ok) => {
+									void confirmDialog(i18n.tsx.deleteAreYouSure({ x: h.name })).then((ok) => {
 										if (!ok) return;
 										return pakkiApi('admin/system-webhook/delete', { id: h.id }).then(() => loadHooks());
 									});
 								}}
 							>
-								Delete
+								{i18n.ts.delete}
 							</Button>
 						</div>
 					</div>
 				))
 			)}
 
-			<Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? 'Edit System Webhook' : 'Create System Webhook'} icon="plug">
+			<Modal
+				open={modalOpen}
+				onClose={() => setModalOpen(false)}
+				title={editing ? i18n.ts._webhookSettings.modifyWebhook : i18n.ts._webhookSettings.createWebhook}
+				icon="plug"
+			>
 				<div className={s.stack}>
-					<Input label="Name" value={name} onChange={setName} />
-					<Input label="Webhook URL" value={url} onChange={setUrl} />
-					<Input label="Secret" value={secret} onChange={setSecret} />
-					<Switch checked={isActive} onChange={setIsActive} label="Active" />
+					<Input label={i18n.ts._webhookSettings.name} value={name} onChange={setName} />
+					<Input label={pk('Webhook 地址', 'Webhook URL', 'Webhook URL')} value={url} onChange={setUrl} />
+					<Input label={i18n.ts._webhookSettings.secret} value={secret} onChange={setSecret} />
+					<Switch checked={isActive} onChange={setIsActive} label={i18n.ts._webhookSettings.active} />
 					<div className={s.stack}>
-						<strong>Events</strong>
+						<strong>{pk('触发事件', 'Events', 'イベント')}</strong>
 						{WEBHOOK_EVENTS.map((evName) => (
 							<Switch
 								key={evName}
 								checked={onEvents.includes(evName)}
 								onChange={() => toggleEvent(evName)}
-								label={evName}
+								label={i18n.ts._webhookSettings._systemEvents[evName]}
 							/>
 						))}
 					</div>
-					<Button variant="primary" pill icon="check" onClick={() => { void saveHook(); }}>Save</Button>
+					<Button variant="primary" pill icon="check" onClick={() => { void saveHook(); }}>{i18n.ts.save}</Button>
 				</div>
 			</Modal>
 		</div>
@@ -232,7 +246,10 @@ export function InvitesSubTab(): ReactElement {
 	async function generateCodes(): Promise<void> {
 		const n = Math.max(1, Math.min(100, Number.parseInt(count, 10) || 1));
 		await pakkiApi('admin/invite/create', { count: n });
-		showToast(`Generated ${n} invite code(s).`, 'success');
+		showToast(
+			pk(`已生成 ${n} 个邀请码。`, `Generated ${n} invite code(s).`, `招待コードを ${n} 件作成しました。`),
+			'success',
+		);
 		await loadInvites(typeFilter);
 	}
 
@@ -243,15 +260,15 @@ export function InvitesSubTab(): ReactElement {
 					value={typeFilter}
 					onChange={setTypeFilter}
 					options={[
-						{ value: 'all', label: 'All Codes' },
-						{ value: 'unused', label: 'Unused' },
-						{ value: 'used', label: 'Used' },
-						{ value: 'expired', label: 'Expired' },
+						{ value: 'all', label: i18n.ts.all },
+						{ value: 'unused', label: i18n.ts.unused },
+						{ value: 'used', label: i18n.ts.used },
+						{ value: 'expired', label: i18n.ts.expired },
 					]}
 				/>
-				<Input value={count} onChange={setCount} placeholder="Count" />
+				<Input value={count} onChange={setCount} placeholder={i18n.ts.createCount} />
 				<Button variant="primary" pill icon="plus" onClick={() => { void generateCodes(); }}>
-					Generate Codes
+					{i18n.ts.createInviteCode}
 				</Button>
 			</div>
 
@@ -260,17 +277,21 @@ export function InvitesSubTab(): ReactElement {
 					<table className={s.table}>
 						<thead>
 							<tr>
-								<th>Code</th>
-								<th>Status</th>
-								<th>Created</th>
-								<th>Copy</th>
+								<th>{pk('邀请码', 'Code', '招待コード')}</th>
+								<th>{i18n.ts.state}</th>
+								<th>{i18n.ts.createdAt}</th>
+								<th>{i18n.ts.copy}</th>
 							</tr>
 						</thead>
 						<tbody>
 							{invites.map((inv) => (
 								<tr key={inv.id}>
 									<td><code>{inv.code}</code></td>
-									<td>{inv.usedBy ? `Used by @${inv.usedBy.username}` : 'Unused'}</td>
+									<td>
+										{inv.usedBy
+											? pk(`已由 @${inv.usedBy.username} 使用`, `Used by @${inv.usedBy.username}`, `@${inv.usedBy.username} が使用済み`)
+											: i18n.ts.unused}
+									</td>
 									<td>{new Date(inv.createdAt).toLocaleDateString()}</td>
 									<td>
 										<Button
@@ -280,10 +301,10 @@ export function InvitesSubTab(): ReactElement {
 											icon="copy"
 											onClick={() => {
 												void window.navigator.clipboard?.writeText(inv.code);
-												showToast('Copied!', 'success');
+												showToast(i18n.ts.copiedToClipboard, 'success');
 											}}
 										>
-											Copy
+											{i18n.ts.copy}
 										</Button>
 									</td>
 								</tr>
@@ -322,13 +343,13 @@ export function DriveFilesSubTab(): ReactElement {
 					value={origin}
 					onChange={setOrigin}
 					options={[
-						{ value: 'local', label: 'Local Files' },
-						{ value: 'remote', label: 'Remote Cached' },
-						{ value: 'combined', label: 'All Files' },
+						{ value: 'local', label: pk('本地文件', 'Local Files', 'ローカルファイル') },
+						{ value: 'remote', label: pk('远程缓存', 'Remote Cached', 'リモートキャッシュ') },
+						{ value: 'combined', label: pk('全部文件', 'All Files', 'すべてのファイル') },
 					]}
 				/>
 				<Button size="sm" variant="default" pill icon="refresh" onClick={() => { void loadFiles(origin); }}>
-					Refresh
+					{i18n.ts.reload}
 				</Button>
 			</div>
 
@@ -337,11 +358,11 @@ export function DriveFilesSubTab(): ReactElement {
 					<table className={s.table}>
 						<thead>
 							<tr>
-								<th>File</th>
-								<th>Type</th>
-								<th>Size</th>
-								<th>Uploader</th>
-								<th>Action</th>
+								<th>{i18n.ts.file}</th>
+								<th>{i18n.ts.type}</th>
+								<th>{i18n.ts.size}</th>
+								<th>{pk('上传者', 'Uploader', 'アップロード元')}</th>
+								<th>{pk('操作', 'Action', '操作')}</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -362,13 +383,13 @@ export function DriveFilesSubTab(): ReactElement {
 											variant="danger"
 											pill
 											onClick={() => {
-												void confirmDialog(`Delete "${f.name}"?`).then((ok) => {
+												void confirmDialog(i18n.tsx.deleteAreYouSure({ x: f.name })).then((ok) => {
 													if (!ok) return;
 													return pakkiApi('drive/files/delete', { fileId: f.id }).then(() => loadFiles(origin));
 												});
 											}}
 										>
-											Delete
+											{i18n.ts.delete}
 										</Button>
 									</td>
 								</tr>
@@ -404,9 +425,9 @@ export function DatabaseSubTab(): ReactElement {
 			<table className={s.table}>
 				<thead>
 					<tr>
-						<th>Table</th>
-						<th>Rows</th>
-						<th>Size</th>
+						<th>{pk('数据表', 'Table', 'テーブル')}</th>
+						<th>{pk('行数', 'Rows', '行数')}</th>
+						<th>{i18n.ts.size}</th>
 					</tr>
 				</thead>
 				<tbody>

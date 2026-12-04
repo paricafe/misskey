@@ -23,8 +23,11 @@ export const TagView = memo(({ tag, isUserTag = false }: { tag: string; isUserTa
 	const [users, setUsers] = useState<Misskey.entities.UserDetailed[] | null>(null);
 	const [tab, setTab] = useState<TagTab>('all');
 
-	const loadUsers = useCallback(async () => {
+	const loadUsers = useCallback(async (opts?: { silent?: boolean }) => {
 		if (!isUserTag) return;
+		if (!opts?.silent) {
+			setUsers(null);
+		}
 		try {
 			const res = await pakkiApi<Misskey.entities.UserDetailed[]>('hashtags/users', {
 				tag,
@@ -34,13 +37,14 @@ export const TagView = memo(({ tag, isUserTag = false }: { tag: string; isUserTa
 			});
 			setUsers(Array.isArray(res) ? res : []);
 		} catch {
-			setUsers([]);
+			if (!opts?.silent) {
+				setUsers([]);
+			}
 		}
 	}, [isUserTag, tag]);
 
 	useEffect(() => {
 		if (!isUserTag) return;
-		setUsers(null);
 		void loadUsers();
 	}, [isUserTag, loadUsers]);
 
@@ -69,7 +73,7 @@ export const TagView = memo(({ tag, isUserTag = false }: { tag: string; isUserTa
 						</SwipeableView>
 					</div>
 				) : (
-					<PullToRefresh onRefresh={loadUsers}>
+					<PullToRefresh onRefresh={() => loadUsers({ silent: true })}>
 						{users == null ? (
 							<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
 						) : users.length === 0 ? (

@@ -8,6 +8,7 @@ import { url as localUrl } from '@@/js/config.js';
 import { versatileLang } from '@@/js/intl-const.js';
 import { maybeMakeRelative } from '@@/js/url.js';
 import { i18n } from '@/core/i18n.js';
+import { pk } from '@/core/pakki-copy.js';
 import { usePref } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
 import styles from '@/note/url-preview.module.scss';
@@ -132,7 +133,7 @@ export const UrlPreviewCard = memo(({
 							src={player.url}
 						/>
 					) : (
-						<span>invalid url</span>
+						<span>{pk('无效的链接', 'Invalid URL', '無効なURL')}</span>
 					)}
 				</div>
 				<div className={styles.action}>

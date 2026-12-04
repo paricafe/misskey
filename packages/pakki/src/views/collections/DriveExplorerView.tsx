@@ -8,7 +8,7 @@ import type * as Misskey from 'misskey-js';
 import { pakkiApi, pakkiUploadFile } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { confirmDialog, openContextMenu, promptDialog, showToast } from '@/core/overlay.js';
-import { getPakkiCopy } from '@/core/pakki-copy.js';
+import { getPakkiCopy, pk } from '@/core/pakki-copy.js';
 import { PullToRefresh } from '@/motion/pull-to-refresh.js';
 import { cx } from '@/shell/h.js';
 import { Button, Icon, Modal, Select, Spinner } from '@/ui/index.js';
@@ -71,25 +71,31 @@ export const DriveExplorerView = memo(({ folderId: initialFolderId, fileId: init
 		setTrail(chain);
 	}, []);
 
-	const loadData = useCallback(async () => {
-		setLoading(true);
-		setSelectedIds(new Set());
+	const loadData = useCallback(async (opts?: { silent?: boolean }) => {
+		if (!opts?.silent) {
+			setLoading(true);
+			setSelectedIds(new Set());
+		}
 		try {
 			const typeParam = typeFilter === 'all' ? undefined : typeFilter;
 			const [quotaRes, folderRes, fileRes] = await Promise.all([
 				pakkiApi<DriveQuota>('drive', {}).catch(() => null),
 				streamMode
 					? Promise.resolve([] as Misskey.entities.DriveFolder[])
-					: pakkiApi<Misskey.entities.DriveFolder[]>('drive/folders', { folderId: currentFolderId, limit: 40 }).catch(() => []),
+					: pakkiApi<Misskey.entities.DriveFolder[]>('drive/folders', { folderId: currentFolderId, limit: 40 }).catch(() => null),
 				streamMode
-					? pakkiApi<Misskey.entities.DriveFile[]>('drive/stream', { limit: 40, type: typeParam }).catch(() => [])
-					: pakkiApi<Misskey.entities.DriveFile[]>('drive/files', { folderId: currentFolderId, limit: 40, type: typeParam, sort }).catch(() => []),
+					? pakkiApi<Misskey.entities.DriveFile[]>('drive/stream', { limit: 40, type: typeParam }).catch(() => null)
+					: pakkiApi<Misskey.entities.DriveFile[]>('drive/files', { folderId: currentFolderId, limit: 40, type: typeParam, sort }).catch(() => null),
 			]);
 			if (quotaRes) setQuota(quotaRes);
-			setFolders(Array.isArray(folderRes) ? folderRes : []);
-			const list = Array.isArray(fileRes) ? fileRes : [];
-			setFiles(list);
-			setHasMore(list.length >= 40);
+			if (folderRes !== null || !opts?.silent) {
+				setFolders(Array.isArray(folderRes) ? folderRes : []);
+			}
+			if (fileRes !== null || !opts?.silent) {
+				const list = Array.isArray(fileRes) ? fileRes : [];
+				setFiles(list);
+				setHasMore(list.length >= 40);
+			}
 		} finally {
 			setLoading(false);
 		}
@@ -243,7 +249,7 @@ export const DriveExplorerView = memo(({ folderId: initialFolderId, fileId: init
 		setFiles((prev) => prev.filter((f) => !deleted.has(f.id)));
 		setSelectedIds((prev) => new Set([...prev].filter((id) => !deleted.has(id))));
 		if (failed > 0) {
-			showToast(`Failed to delete ${failed} file(s)`, 'error');
+			showToast(pk(`有 ${failed} 个文件删除失败`, `Failed to delete ${failed} file(s)`, `${failed} 件のファイルを削除できませんでした`), 'error');
 		} else {
 			showToast(i18n.ts.done);
 		}
@@ -283,7 +289,7 @@ export const DriveExplorerView = memo(({ folderId: initialFolderId, fileId: init
 
 	return (
 		<PageWithHeader title={i18n.ts.drive} icon="cloud" actions={actions}>
-			<PullToRefresh onRefresh={loadData}>
+			<PullToRefresh onRefresh={() => loadData({ silent: true })}>
 				<div
 					className={cx('_spacer', styles.dropZone, dragOver && styles.dropZoneActive)}
 					style={{ '--MI_SPACER-w': '1060px' } as CSSProperties}
@@ -407,7 +413,7 @@ export const DriveExplorerView = memo(({ folderId: initialFolderId, fileId: init
 
 						{selectedIds.size > 0 && (
 							<div className={cx(styles.panelCard, styles.rowBetween)}>
-								<span style={{ fontWeight: 600 }}>{selectedIds.size} selected</span>
+								<span style={{ fontWeight: 600 }}>{pk(`已选 ${selectedIds.size} 项`, `${selectedIds.size} selected`, `${selectedIds.size} 件選択中`)}</span>
 								<div className={styles.row}>
 									{currentFolderId != null && (
 										<Button size="sm" icon="folder" onClick={() => void bulkMoveToFolder(null)}>

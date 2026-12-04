@@ -8,7 +8,9 @@ import { buildRoleCreatePayload, buildRoleUpdatePayload, type RoleEntity } from 
 import s from './admin.module.scss';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
+import { i18n } from '@/core/i18n.js';
 import { confirmDialog, showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { useSession } from '@/core/session.js';
 import { Avatar } from '@/note/Primitives.js';
 import { Button, Input, Modal, SectionCard, Select, Spinner, Switch, Textarea } from '@/ui/index.js';
@@ -55,7 +57,7 @@ export function UsersTab(): ReactElement {
 			setRoles(roleRows);
 			if (roleRows[0] && !assignRoleId) setAssignRoleId(roleRows[0].id);
 		} catch (err) {
-			showToast(err instanceof Error ? err.message : 'Failed to load users.', 'error');
+			showToast(err instanceof Error ? err.message : pk('加载用户列表失败。', 'Failed to load users.', 'ユーザーの読み込みに失敗しました。'), 'error');
 		} finally {
 			setLoading(false);
 		}
@@ -82,17 +84,26 @@ export function UsersTab(): ReactElement {
 			});
 			setUserModNote(detail.moderationNote ?? '');
 		} catch (err) {
-			showToast(err instanceof Error ? err.message : 'Failed to load user.', 'error');
+			showToast(err instanceof Error ? err.message : pk('加载用户信息失败。', 'Failed to load user.', 'ユーザー情報の読み込みに失敗しました。'), 'error');
 		}
 	}
 
 	async function toggleSuspend(u: AdminUserSummary): Promise<void> {
 		const userId = u.id;
 		const ep = u.isSuspended ? 'admin/unsuspend-user' : 'admin/suspend-user';
-		const ok = await confirmDialog(`${u.isSuspended ? 'Unsuspend' : 'Suspend'} @${u.username}?`);
+		const ok = await confirmDialog(
+			u.isSuspended
+				? pk(`确定要解除冻结 @${u.username} 吗？`, `Unsuspend @${u.username}?`, `@${u.username} の凍結を解除しますか？`)
+				: pk(`确定要冻结 @${u.username} 吗？`, `Suspend @${u.username}?`, `@${u.username} を凍結しますか？`),
+		);
 		if (!ok) return;
 		await pakkiApi(ep, { userId });
-		showToast(u.isSuspended ? 'User unsuspended.' : 'User suspended.', 'success');
+		showToast(
+			u.isSuspended
+				? pk('已解除冻结该用户。', 'User unsuspended.', 'ユーザーの凍結を解除しました。')
+				: pk('已冻结该用户。', 'User suspended.', 'ユーザーを凍結しました。'),
+			'success',
+		);
 		await inspectUser(userId, u);
 		await loadUsers();
 	}
@@ -101,15 +112,25 @@ export function UsersTab(): ReactElement {
 		const userId = u.id;
 		const silenceRole = roles.find((r) => r.policies?.canPublicNote?.value === false && !r.policies?.canPublicNote?.useDefault);
 		if (!silenceRole) {
-			showToast('No role with "canPublicNote: false" policy found. Create one in Roles tab first.', 'info');
+			showToast(
+				pk(
+					'未找到禁用“公开发帖（canPublicNote）”策略的角色，请先在角色页创建。',
+					'No role with "canPublicNote: false" policy found. Create one in Roles tab first.',
+					'「公開ノート作成（canPublicNote）」が無効のロールが見つかりません。先にロールタブで作成してください。',
+				),
+				'info',
+			);
 			return;
 		}
 		if (u.isSilenced) {
 			await pakkiApi('admin/roles/unassign', { roleId: silenceRole.id, userId });
-			showToast('Unsilenced user.', 'success');
+			showToast(pk('已解除该用户的禁言。', 'Unsilenced user.', 'ユーザーのサイレンスを解除しました。'), 'success');
 		} else {
 			await pakkiApi('admin/roles/assign', { roleId: silenceRole.id, userId, expiresAt: null });
-			showToast(`Assigned silence role "${silenceRole.name}".`, 'success');
+			showToast(
+				pk(`已分配禁言角色“${silenceRole.name}”。`, `Assigned silence role "${silenceRole.name}".`, `サイレンス用ロール「${silenceRole.name}」を割り当てました。`),
+				'success',
+			);
 		}
 		await inspectUser(userId, u);
 		await loadUsers();
@@ -117,18 +138,27 @@ export function UsersTab(): ReactElement {
 
 	async function resetPassword(u: AdminUserSummary): Promise<void> {
 		const userId = u.id;
-		const ok = await confirmDialog(`Generate a temporary password reset for @${u.username}?`);
+		const ok = await confirmDialog(
+			pk(`确定要为 @${u.username} 生成临时重置密码吗？`, `Generate a temporary password reset for @${u.username}?`, `@${u.username} の仮パスワードを発行してリセットしますか？`),
+		);
 		if (!ok) return;
 		const res = await pakkiApi<{ password?: string }>('admin/reset-password', { userId });
-		showToast(res.password ? `Temporary password: ${res.password}` : 'Password reset complete.', 'info');
+		showToast(
+			res.password
+				? i18n.tsx.newPasswordIs({ password: res.password })
+				: pk('密码已重置。', 'Password reset complete.', 'パスワードをリセットしました。'),
+			'info',
+		);
 	}
 
 	async function deleteAllFiles(u: AdminUserSummary): Promise<void> {
 		const userId = u.id;
-		const ok = await confirmDialog(`Permanently delete ALL Drive files of @${u.username}?`);
+		const ok = await confirmDialog(
+			pk(`确定要永久删除 @${u.username} 的所有网盘文件吗？`, `Permanently delete ALL Drive files of @${u.username}?`, `@${u.username} のドライブファイルをすべて完全に削除しますか？`),
+		);
 		if (!ok) return;
 		await pakkiApi('admin/delete-all-files-of-a-user', { userId });
-		showToast('User files scheduled for deletion.', 'success');
+		showToast(pk('已安排删除该用户的全部文件。', 'User files scheduled for deletion.', 'ユーザーのファイル削除を予約しました。'), 'success');
 	}
 
 	async function assignRoleToUser(u: AdminUserSummary): Promise<void> {
@@ -138,7 +168,7 @@ export function UsersTab(): ReactElement {
 			userId,
 			expiresAt: null,
 		});
-		showToast('Role assigned.', 'success');
+		showToast(pk('角色已分配。', 'Role assigned.', 'ロールを割り当てました。'), 'success');
 		await inspectUser(userId, u);
 	}
 
@@ -147,7 +177,7 @@ export function UsersTab(): ReactElement {
 			userId,
 			text: userModNote,
 		});
-		showToast('Note saved.', 'success');
+		showToast(pk('管理笔记已保存。', 'Note saved.', 'モデレーションノートを保存しました。'), 'success');
 	}
 
 	async function createLocalAccount(): Promise<void> {
@@ -160,10 +190,10 @@ export function UsersTab(): ReactElement {
 			setCreateOpen(false);
 			setNewUsername('');
 			setNewPassword('');
-			showToast('Account created.', 'success');
+			showToast(pk('账号已创建。', 'Account created.', 'アカウントを作成しました。'), 'success');
 			await loadUsers();
 		} catch (err) {
-			showToast(err instanceof Error ? err.message : 'Creation failed.', 'error');
+			showToast(err instanceof Error ? err.message : pk('创建失败。', 'Creation failed.', '作成に失敗しました。'), 'error');
 		}
 	}
 
@@ -175,7 +205,7 @@ export function UsersTab(): ReactElement {
 						value={searchUsername}
 						onChange={setSearchUsername}
 						onEnter={() => { void loadUsers(); }}
-						placeholder="Username..."
+						placeholder={i18n.ts.username}
 						icon="search"
 					/>
 				</div>
@@ -183,34 +213,34 @@ export function UsersTab(): ReactElement {
 					value={searchHost}
 					onChange={setSearchHost}
 					onEnter={() => { void loadUsers(); }}
-					placeholder="Host (optional)"
+					placeholder={pk('主机名（可选）', 'Host (optional)', 'ホスト（任意）')}
 				/>
 				<Select<'combined' | 'local' | 'remote'>
 					value={originFilter}
 					onChange={setOriginFilter}
 					options={[
-						{ value: 'local', label: 'Local' },
-						{ value: 'remote', label: 'Remote' },
-						{ value: 'combined', label: 'Combined' },
+						{ value: 'local', label: i18n.ts.local },
+						{ value: 'remote', label: i18n.ts.remote },
+						{ value: 'combined', label: i18n.ts.all },
 					]}
 				/>
 				<Select<'all' | 'available' | 'admin' | 'moderator' | 'silenced' | 'suspended'>
 					value={stateFilter}
 					onChange={setStateFilter}
 					options={[
-						{ value: 'all', label: 'All' },
-						{ value: 'available', label: 'Available' },
-						{ value: 'admin', label: 'Admins' },
-						{ value: 'moderator', label: 'Moderators' },
-						{ value: 'silenced', label: 'Silenced' },
-						{ value: 'suspended', label: 'Suspended' },
+						{ value: 'all', label: i18n.ts.all },
+						{ value: 'available', label: pk('正常', 'Available', '有効') },
+						{ value: 'admin', label: i18n.ts.administrator },
+						{ value: 'moderator', label: i18n.ts.moderator },
+						{ value: 'silenced', label: pk('已禁言', 'Silenced', 'サイレンス中') },
+						{ value: 'suspended', label: pk('已冻结', 'Suspended', '凍結中') },
 					]}
 				/>
 				<Button variant="tonal" pill icon="search" onClick={() => { void loadUsers(); }}>
-					Search
+					{i18n.ts.search}
 				</Button>
 				<Button variant="primary" pill icon="user-plus" onClick={() => setCreateOpen(true)}>
-					Create User
+					{i18n.ts.addUser}
 				</Button>
 			</div>
 
@@ -221,11 +251,11 @@ export function UsersTab(): ReactElement {
 					<table className={s.table}>
 						<thead>
 							<tr>
-								<th>User</th>
-								<th>Status</th>
-								<th>Notes</th>
-								<th>Joined</th>
-								<th>Manage</th>
+								<th>{i18n.ts.user}</th>
+								<th>{i18n.ts.state}</th>
+								<th>{i18n.ts.notes}</th>
+								<th>{i18n.ts.registeredDate}</th>
+								<th>{i18n.ts.manage}</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -242,17 +272,17 @@ export function UsersTab(): ReactElement {
 									</td>
 									<td>
 										<div className={s.row}>
-											{u.isAdmin ? <span className={s.badge}>Admin</span> : null}
-											{u.isModerator ? <span className={s.badge}>Mod</span> : null}
-											{u.isSilenced ? <span className={`${s.badge} ${s.badgeWarn}`}>Silenced</span> : null}
-											{u.isSuspended ? <span className={`${s.badge} ${s.badgeDanger}`}>Suspended</span> : null}
+											{u.isAdmin ? <span className={s.badge}>{i18n.ts.administrator}</span> : null}
+											{u.isModerator ? <span className={s.badge}>{i18n.ts.moderator}</span> : null}
+											{u.isSilenced ? <span className={`${s.badge} ${s.badgeWarn}`}>{pk('已禁言', 'Silenced', 'サイレンス')}</span> : null}
+											{u.isSuspended ? <span className={`${s.badge} ${s.badgeDanger}`}>{pk('已冻结', 'Suspended', '凍結')}</span> : null}
 										</div>
 									</td>
 									<td>{u.notesCount}</td>
 									<td>{new Date(u.createdAt).toLocaleDateString()}</td>
 									<td>
 										<Button size="sm" variant="tonal" pill onClick={() => { void inspectUser(u.id, u); }}>
-											Inspect
+											{i18n.ts.details}
 										</Button>
 									</td>
 								</tr>
@@ -265,7 +295,7 @@ export function UsersTab(): ReactElement {
 			<Modal
 				open={Boolean(selectedUser)}
 				onClose={() => setSelectedUser(null)}
-				title={selectedUser ? `@${selectedUser.username}${selectedUser.host ? `@${selectedUser.host}` : ''}` : 'User'}
+				title={selectedUser ? `@${selectedUser.username}${selectedUser.host ? `@${selectedUser.host}` : ''}` : i18n.ts.user}
 				icon="user"
 			>
 				{selectedUser ? (
@@ -277,25 +307,25 @@ export function UsersTab(): ReactElement {
 								pill
 								onClick={() => { void toggleSuspend(selectedUser); }}
 							>
-								{selectedUser.isSuspended ? 'Unsuspend' : 'Suspend'}
+								{selectedUser.isSuspended ? i18n.ts.unsuspend : i18n.ts.suspend}
 							</Button>
 							<Button size="sm" variant="tonal" pill onClick={() => { void toggleSilenceRole(selectedUser); }}>
-								{selectedUser.isSilenced ? 'Unsilence' : 'Silence'}
+								{selectedUser.isSilenced ? i18n.ts.unsilence : i18n.ts.silence}
 							</Button>
 							{!selectedUser.host ? (
 								<Button size="sm" variant="default" pill onClick={() => { void resetPassword(selectedUser); }}>
-									Reset Password
+									{i18n.ts.resetPassword}
 								</Button>
 							) : null}
 							<Button size="sm" variant="danger" pill onClick={() => { void deleteAllFiles(selectedUser); }}>
-								Delete Drive Files
+								{pk('删除网盘文件', 'Delete Drive Files', 'ドライブファイルを削除')}
 							</Button>
 						</div>
 
 						{roles.length > 0 ? (
 							<div className={s.row}>
 								<Select<string>
-									label="Assign Role"
+									label={i18n.ts._role.chooseRoleToAssign}
 									value={assignRoleId}
 									onChange={setAssignRoleId}
 									options={roles.map((r) => ({ value: r.id, label: r.name }))}
@@ -306,13 +336,13 @@ export function UsersTab(): ReactElement {
 									pill
 									onClick={() => { void assignRoleToUser(selectedUser); }}
 								>
-									Assign
+									{i18n.ts.assign}
 								</Button>
 							</div>
 						) : null}
 
 						<Textarea
-							label="Moderation Note"
+							label={i18n.ts.moderationNote}
 							value={userModNote}
 							onChange={setUserModNote}
 							manualSave
@@ -322,12 +352,12 @@ export function UsersTab(): ReactElement {
 				) : null}
 			</Modal>
 
-			<Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Create Local User" icon="user-plus">
+			<Modal open={createOpen} onClose={() => setCreateOpen(false)} title={pk('创建本地用户', 'Create Local User', 'ローカルユーザーを作成')} icon="user-plus">
 				<div className={s.stack}>
-					<Input label="Username" value={newUsername} onChange={setNewUsername} />
-					<Input label="Password" type="password" value={newPassword} onChange={setNewPassword} />
+					<Input label={i18n.ts.username} value={newUsername} onChange={setNewUsername} />
+					<Input label={i18n.ts.password} type="password" value={newPassword} onChange={setNewPassword} />
 					<Button variant="primary" pill icon="check" onClick={() => { void createLocalAccount(); }}>
-						Create Account
+						{pk('创建账号', 'Create Account', 'アカウントを作成')}
 					</Button>
 				</div>
 			</Modal>
@@ -390,10 +420,10 @@ export function RolesTab(): ReactElement {
 		};
 		if (editing) {
 			await pakkiApi('admin/roles/update', buildRoleUpdatePayload(editing, form));
-			showToast('Role updated.', 'success');
+			showToast(pk('角色已更新。', 'Role updated.', 'ロールを更新しました。'), 'success');
 		} else {
 			await pakkiApi('admin/roles/create', buildRoleCreatePayload(form));
-			showToast('Role created.', 'success');
+			showToast(pk('角色已创建。', 'Role created.', 'ロールを作成しました。'), 'success');
 		}
 		setModalOpen(false);
 		await loadRoles();
@@ -401,10 +431,10 @@ export function RolesTab(): ReactElement {
 
 	async function deleteRole(role: RoleEntity): Promise<void> {
 		if (!canManageRoles) return;
-		const ok = await confirmDialog(`Delete role "${role.name}"?`);
+		const ok = await confirmDialog(i18n.tsx.deleteAreYouSure({ x: role.name }));
 		if (!ok) return;
 		await pakkiApi('admin/roles/delete', { roleId: role.id });
-		showToast('Role deleted.', 'success');
+		showToast(pk('角色已删除。', 'Role deleted.', 'ロールを削除しました。'), 'success');
 		await loadRoles();
 	}
 
@@ -413,7 +443,7 @@ export function RolesTab(): ReactElement {
 			{canManageRoles ? (
 				<div className={s.row}>
 					<Button variant="primary" pill icon="plus" onClick={() => openForm()}>
-						Create Role
+						{i18n.ts._role.new}
 					</Button>
 				</div>
 			) : null}
@@ -425,20 +455,20 @@ export function RolesTab(): ReactElement {
 					{roles.map((r) => (
 						<SectionCard key={r.id} title={r.name} icon="shield">
 							<div className={s.stack}>
-								<div className={s.muted}>{r.description || 'No description'}</div>
+								<div className={s.muted}>{r.description || i18n.ts.noDescription}</div>
 								<div className={s.row}>
-									<span className={s.badge}>Members: {r.usersCount}</span>
-									{r.isAdministrator ? <span className={s.badge}>Admin</span> : null}
-									{r.isModerator ? <span className={s.badge}>Mod</span> : null}
-									{r.asBadge ? <span className={s.badge}>Badge</span> : null}
+									<span className={s.badge}>{i18n.ts.members}: {r.usersCount}</span>
+									{r.isAdministrator ? <span className={s.badge}>{i18n.ts.administrator}</span> : null}
+									{r.isModerator ? <span className={s.badge}>{i18n.ts.moderator}</span> : null}
+									{r.asBadge ? <span className={s.badge}>{pk('徽章', 'Badge', 'バッジ')}</span> : null}
 								</div>
 								{canManageRoles ? (
 									<div className={s.row}>
 										<Button size="sm" variant="tonal" pill icon="edit" onClick={() => openForm(r)}>
-											Edit
+											{i18n.ts.edit}
 										</Button>
 										<Button size="sm" variant="danger" pill icon="trash" onClick={() => { void deleteRole(r); }}>
-											Delete
+											{i18n.ts.delete}
 										</Button>
 									</div>
 								) : null}
@@ -448,17 +478,17 @@ export function RolesTab(): ReactElement {
 				</div>
 			)}
 
-			<Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? `Edit Role: ${editing.name}` : 'Create Role'} icon="shield">
+			<Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? `${i18n.ts._role.edit}: ${editing.name}` : i18n.ts._role.new} icon="shield">
 				<div className={s.stack}>
-					<Input label="Role Name" value={name} onChange={setName} />
-					<Textarea label="Description" value={description} onChange={setDescription} />
-					<Switch checked={isPublic} onChange={setIsPublic} label="Publicly visible" />
-					<Switch checked={isExplorable} onChange={setIsExplorable} label="Show in Explore Roles" />
-					<Switch checked={asBadge} onChange={setAsBadge} label="Display as profile badge" />
-					<Switch checked={isModerator} onChange={setIsModerator} label="Moderator privileges" />
-					<Switch checked={isAdmin} onChange={setIsAdmin} label="Administrator privileges" />
+					<Input label={i18n.ts._role.name} value={name} onChange={setName} />
+					<Textarea label={i18n.ts._role.description} value={description} onChange={setDescription} />
+					<Switch checked={isPublic} onChange={setIsPublic} label={i18n.ts._role.isPublic} />
+					<Switch checked={isExplorable} onChange={setIsExplorable} label={i18n.ts._role.isExplorable} />
+					<Switch checked={asBadge} onChange={setAsBadge} label={i18n.ts._role.asBadge} />
+					<Switch checked={isModerator} onChange={setIsModerator} label={pk('监察员权限', 'Moderator privileges', 'モデレーター権限')} />
+					<Switch checked={isAdmin} onChange={setIsAdmin} label={i18n.ts.adminPermission} />
 					<Button variant="primary" pill icon="check" onClick={() => { void saveRole(); }}>
-						Save Role
+						{i18n.ts.save}
 					</Button>
 				</div>
 			</Modal>

@@ -117,7 +117,7 @@ export const PrivacySection = memo(() => {
 						onChange={(next) => void updatePrivacy({ hideOnlineStatus: next })}
 					/>
 					<Switch
-						label={tr(i18n.ts.publicReactions, 'Make reactions public')}
+						label={i18n.ts.makeReactionsPublic}
 						checked={Boolean(me.publicReactions)}
 						disabled={saving}
 						onChange={(next) => void updatePrivacy({ publicReactions: next })}
@@ -175,13 +175,13 @@ export const PrivacySection = memo(() => {
 					/>
 					<div className={styles.splitGrid}>
 						<Input
-							label="Make notes followers-only before"
+							label={i18n.ts._accountSettings.makeNotesFollowersOnlyBefore}
 							type="date"
 							value={followersBefore}
 							onChange={setFollowersBefore}
 						/>
 						<Input
-							label="Hide notes from others before"
+							label={i18n.ts._accountSettings.makeNotesHiddenBefore}
 							type="date"
 							value={hiddenBefore}
 							onChange={setHiddenBefore}

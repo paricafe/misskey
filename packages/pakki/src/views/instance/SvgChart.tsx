@@ -5,6 +5,8 @@
 
 import { useMemo, useState, type ReactElement } from 'react';
 import s from './instance.module.scss';
+import { i18n } from '@/core/i18n.js';
+import { pk } from '@/core/pakki-copy.js';
 import { Button, Spinner } from '@/ui/index.js';
 
 export type ChartSeries = {
@@ -106,10 +108,10 @@ export function SvgChart({ title, series, span, onChangeSpan, loading }: SvgChar
 				{onChangeSpan ? (
 					<div className={s.toolbar}>
 						<Button size="sm" variant={span === 'day' ? 'primary' : 'default'} pill onClick={() => onChangeSpan('day')}>
-							Day
+							{i18n.ts.perDay}
 						</Button>
 						<Button size="sm" variant={span === 'hour' ? 'primary' : 'default'} pill onClick={() => onChangeSpan('hour')}>
-							Hour
+							{i18n.ts.perHour}
 						</Button>
 					</div>
 				) : null}
@@ -118,7 +120,7 @@ export function SvgChart({ title, series, span, onChangeSpan, loading }: SvgChar
 			{loading ? (
 				<Spinner />
 			) : pointCount === 0 ? (
-				<div className={s.muted}>No chart data available.</div>
+				<div className={s.muted}>{pk('暂无图表数据。', 'No chart data available.', 'チャートデータがありません。')}</div>
 			) : (
 				<div className={s.chartCanvasWrap}>
 					<svg

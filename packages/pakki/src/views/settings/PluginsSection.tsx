@@ -6,6 +6,7 @@
 import { memo, useState } from 'react';
 import { i18n, tr } from '@/core/i18n.js';
 import { confirmDialog, showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import type { PakkiPluginConfigField, PakkiPluginEntry } from '@/core/pref-defaults.js';
 import { commitPref, usePref } from '@/core/preferences.js';
 import { Button, CodeEditor, Input, SectionCard, Switch } from '@/ui/index.js';
@@ -14,23 +15,23 @@ import styles from '@/views/settings/settings.module.scss';
 
 export async function parseAiScriptPlugin(code: string): Promise<PakkiPluginEntry> {
 	const trimmed = code.trim();
-	if (!trimmed) throw new Error('Plugin source code is required');
+	if (!trimmed) throw new Error(pk('请输入插件源代码', 'Plugin source code is required', 'プラグインのソースコードを入力してください'));
 
 	const { Parser, Interpreter, utils } = await import('@syuilo/aiscript');
 	const langVersion = utils.getLangVersion(trimmed);
 	if (!langVersion) {
-		throw new Error('Missing AiScript language version header (e.g. /// @ 0.16.0)');
+		throw new Error(pk('缺少 AiScript 语言版本声明头（例如 /// @ 0.16.0）', 'Missing AiScript language version header (e.g. /// @ 0.16.0)', 'AiScript のバージョン指定ヘッダーがありません（例: /// @ 0.16.0）'));
 	}
 	const parser = new Parser();
 	const ast = parser.parse(trimmed);
 	const metaMap = Interpreter.collectMetadata(ast);
 	const meta = metaMap?.get(null);
 	if (!meta || typeof meta !== 'object' || Array.isArray(meta)) {
-		throw new Error('Plugin ### { ... } metadata block not found');
+		throw new Error(pk('未找到插件的 ### { ... } 元数据块', 'Plugin ### { ... } metadata block not found', 'プラグインの ### { ... } メタデータブロックが見つかりません'));
 	}
 	const record = meta as Record<string, unknown>;
 	if (typeof record.name !== 'string' || typeof record.version !== 'string' || typeof record.author !== 'string') {
-		throw new Error('Metadata must include string name, version, and author');
+		throw new Error(pk('元数据必须包含字符串类型的 name、version 和 author 字段', 'Metadata must include string name, version, and author', 'メタデータには文字列型の name、version、author が必要です'));
 	}
 	const config = record.config && typeof record.config === 'object' && !Array.isArray(record.config)
 		? (record.config as Record<string, PakkiPluginConfigField>)
@@ -68,7 +69,7 @@ export const PluginsSection = memo(({ subParam }: { subParam?: string }) => {
 			setParseError(null);
 			commitPref('pakkiPlugins', [entry, ...plugins]);
 			setCode('');
-			showToast(`Installed plugin "${entry.name}"`, 'success');
+			showToast(pk(`已安装插件“${entry.name}”`, `Installed plugin "${entry.name}"`, `プラグイン「${entry.name}」をインストールしました`), 'success');
 		} catch (err) {
 			setParseError(normalizeApiError(err));
 		} finally {
@@ -81,10 +82,13 @@ export const PluginsSection = memo(({ subParam }: { subParam?: string }) => {
 	};
 
 	const removePlugin = async (plugin: PakkiPluginEntry) => {
-		const ok = await confirmDialog(`Remove plugin "${plugin.name}"?`, tr(i18n.ts.uninstall, 'Uninstall Plugin'));
+		const ok = await confirmDialog(
+			pk(`确定移除插件“${plugin.name}”吗？`, `Remove plugin "${plugin.name}"?`, `プラグイン「${plugin.name}」を削除しますか？`),
+			tr(i18n.ts.uninstall, 'Uninstall Plugin'),
+		);
 		if (!ok) return;
 		commitPref('pakkiPlugins', plugins.filter((p) => p.installId !== plugin.installId));
-		showToast('Plugin removed', 'info');
+		showToast(pk('已移除插件', 'Plugin removed', 'プラグインを削除しました'), 'info');
 	};
 
 	const installCard = (
@@ -120,7 +124,9 @@ export const PluginsSection = memo(({ subParam }: { subParam?: string }) => {
 	const listCard = (
 		<SectionCard title={`${tr(i18n.ts.plugins, 'Installed Plugins')} (${plugins.length})`} icon="plug">
 			{plugins.length === 0 ? (
-				<span className={styles.mutedText}>No AiScript plugins installed in Pakki yet.</span>
+				<span className={styles.mutedText}>
+					{pk('Pakki 中尚未安装任何 AiScript 插件。', 'No AiScript plugins installed in Pakki yet.', 'Pakki にインストールされている AiScript プラグインはまだありません。')}
+				</span>
 			) : (
 				<div className={styles.stack}>
 					{plugins.map((plugin) => (
@@ -141,11 +147,11 @@ export const PluginsSection = memo(({ subParam }: { subParam?: string }) => {
 								</div>
 							</div>
 							<span className={styles.mutedText}>
-								By {plugin.author}{plugin.description ? ` · ${plugin.description}` : ''}
+								{pk(`作者：${plugin.author}`, `By ${plugin.author}`, `作者: ${plugin.author}`)}{plugin.description ? ` · ${plugin.description}` : ''}
 							</span>
 							{plugin.permissions && plugin.permissions.length > 0 && (
 								<span className={styles.listRowSub}>
-									Permissions: {plugin.permissions.join(', ')}
+									{i18n.ts.permission}: {plugin.permissions.join(', ')}
 								</span>
 							)}
 							{plugin.config && Object.keys(plugin.config).length > 0 && (

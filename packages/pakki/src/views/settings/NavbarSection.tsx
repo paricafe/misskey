@@ -6,7 +6,7 @@
 import { memo, useMemo } from 'react';
 import { i18n, tr } from '@/core/i18n.js';
 import { confirmDialog, showToast } from '@/core/overlay.js';
-import { getPakkiCopy } from '@/core/pakki-copy.js';
+import { getPakkiCopy, pk } from '@/core/pakki-copy.js';
 import { commitPref, usePref } from '@/core/preferences.js';
 import { useSession } from '@/core/session.js';
 import {
@@ -64,11 +64,14 @@ export const NavbarSection = memo(() => {
 	};
 
 	const resetDefaults = async () => {
-		const ok = await confirmDialog('Restore default navigation bar and mobile drawer layout?', tr(i18n.ts.reset, 'Reset Navigation'));
+		const ok = await confirmDialog(
+			pk('确定恢复默认的导航栏和移动端抽屉布局吗？', 'Restore default navigation bar and mobile drawer layout?', 'ナビゲーションバーとモバイルドロワーのレイアウトを初期状態に戻しますか？'),
+			tr(i18n.ts.reset, 'Reset Navigation'),
+		);
 		if (!ok) return;
 		commitPref('pakkiNavPrimaryIds', null);
 		commitPref('pakkiMobileDrawerIds', null);
-		showToast('Navigation bar reset to defaults', 'success');
+		showToast(pk('已恢复默认导航栏设置', 'Navigation bar reset to defaults', 'ナビゲーションバーを初期設定に戻しました'), 'success');
 	};
 
 	return (
@@ -84,14 +87,14 @@ export const NavbarSection = memo(() => {
 			>
 				<div className={styles.stackSm}>
 					<Switch
-						label={tr(i18n.ts.showNavbarSubButtons, 'Show utility shortcut buttons in navigation rail')}
+						label={i18n.ts._settings.showNavbarSubButtons}
 						checked={showSubButtons}
 						onChange={(next) => commitPref('showNavbarSubButtons', next)}
 					/>
 				</div>
 			</SectionCard>
 
-			<SectionCard title={`Pinned Sidebar Items (${nav.primary.length})`} icon="pin">
+			<SectionCard title={pk(`已固定的侧边栏项目 (${nav.primary.length})`, `Pinned Sidebar Items (${nav.primary.length})`, `固定済みのサイドバー項目 (${nav.primary.length})`)} icon="pin">
 				<div className={styles.stackSm}>
 					{nav.primary.map((item, idx) => (
 						<div key={item.id} className={styles.listCard}>
@@ -135,7 +138,7 @@ export const NavbarSection = memo(() => {
 			</SectionCard>
 
 			{nav.secondary.length > 0 && (
-				<SectionCard title={`Available Secondary Items (${nav.secondary.length})`} icon="plus">
+				<SectionCard title={pk(`可添加的次要项目 (${nav.secondary.length})`, `Available Secondary Items (${nav.secondary.length})`, `追加可能なその他の項目 (${nav.secondary.length})`)} icon="plus">
 					<div className={styles.stackSm}>
 						{nav.secondary.map((item) => (
 							<div key={item.id} className={styles.listCard}>
@@ -159,7 +162,7 @@ export const NavbarSection = memo(() => {
 				</SectionCard>
 			)}
 
-			<SectionCard title={`Mobile Drawer Order (${nav.mobileDrawer.length})`} icon="device-mobile">
+			<SectionCard title={pk(`移动端抽屉排序 (${nav.mobileDrawer.length})`, `Mobile Drawer Order (${nav.mobileDrawer.length})`, `モバイルドロワーの並び順 (${nav.mobileDrawer.length})`)} icon="device-mobile">
 				<div className={styles.stackSm}>
 					{nav.mobileDrawer.map((item, idx) => (
 						<div key={item.id} className={styles.listCard}>

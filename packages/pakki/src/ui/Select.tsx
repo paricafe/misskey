@@ -5,6 +5,7 @@
 
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { i18n } from '@/core/i18n.js';
 import { claimZIndex, measureSafeContentBounds, registerDismissableLayer } from '@/motion/layers.js';
 import { Presence } from '@/motion/presence.js';
 import { cx } from '@/shell/h.js';
@@ -24,7 +25,7 @@ export function Select<T extends string = string>({
 	value,
 	onChange,
 	options,
-	placeholder = 'Select…',
+	placeholder = i18n.ts.pleaseSelect,
 	label,
 	caption,
 	searchable,
@@ -183,7 +184,7 @@ export function Select<T extends string = string>({
 								<input
 									className={styles.inputCore}
 									value={query}
-									placeholder="Filter…"
+									placeholder={i18n.ts.filter}
 									autoFocus
 									onChange={(ev) => {
 										setQuery(ev.target.value);

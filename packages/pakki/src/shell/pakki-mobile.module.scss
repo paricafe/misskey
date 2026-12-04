@@ -72,7 +72,12 @@
 	font-size: 21px;
 	cursor: pointer;
 	-webkit-tap-highlight-color: transparent;
-	transition: color 180ms var(--pakki-ease-out);
+	transition: color 180ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press), background-color 110ms var(--pakki-ease-out);
+
+	&:active {
+		transform: scale(0.92);
+		background: var(--pakki-surface-hover);
+	}
 
 	&.mobileBottomBtnActive {
 		color: var(--MI_THEME-fgHighlighted);
@@ -106,11 +111,17 @@
 
 .drawerAccountPill.drawerAccountPill {
 	background: var(--pakki-surface-nested);
+	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-hover);
 		}
+	}
+
+	&:active {
+		background: var(--pakki-surface-hover);
+		transform: scale(0.985);
 	}
 }
 
@@ -176,12 +187,17 @@
 	cursor: pointer;
 	box-sizing: border-box;
 	-webkit-tap-highlight-color: transparent;
-	transition: background-color 120ms var(--pakki-ease-out);
+	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-hover);
 		}
+	}
+
+	&:active {
+		background: var(--pakki-surface-hover);
+		transform: scale(0.985);
 	}
 }
 
@@ -258,12 +274,17 @@
 	font-size: 13px;
 	cursor: pointer;
 	-webkit-tap-highlight-color: transparent;
-	transition: background-color 120ms var(--pakki-ease-out);
+	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-hover);
 		}
+	}
+
+	&:active {
+		background: var(--pakki-surface-hover);
+		transform: scale(0.97);
 	}
 }
 
@@ -359,12 +380,17 @@
 	cursor: pointer;
 	box-sizing: border-box;
 	-webkit-tap-highlight-color: transparent;
-	transition: background-color 120ms var(--pakki-ease-out);
+	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-hover);
 		}
+	}
+
+	&:active:not(.popoverItemDragging) {
+		background: var(--pakki-surface-hover);
+		transform: scale(0.985);
 	}
 }
 

@@ -8,6 +8,7 @@ import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { commitPref, usePref } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
 import { patchAccount, useSession } from '@/core/session.js';
@@ -114,12 +115,20 @@ export const DriveSection = memo(({ subParam }: { subParam?: string }) => {
 						<div className={widgetStyles.quotaFill} style={{ width: `${pct}%` }} />
 					</div>
 					<div className={widgetStyles.quotaMeta}>
-						<span>{formatBytes(usage)} used ({pct}%)</span>
-						<span>{capacity > 0 ? `${formatBytes(Math.max(0, capacity - usage))} free of ${formatBytes(capacity)}` : 'Unlimited'}</span>
+						<span>{pk(`已使用 ${formatBytes(usage)} (${pct}%)`, `${formatBytes(usage)} used (${pct}%)`, `${formatBytes(usage)} 使用済み (${pct}%)`)}</span>
+						<span>
+							{capacity > 0
+								? pk(
+									`剩余 ${formatBytes(Math.max(0, capacity - usage))} / 共 ${formatBytes(capacity)}`,
+									`${formatBytes(Math.max(0, capacity - usage))} free of ${formatBytes(capacity)}`,
+									`空き ${formatBytes(Math.max(0, capacity - usage))} / 合計 ${formatBytes(capacity)}`,
+								)
+								: pk('无限制', 'Unlimited', '無制限')}
+						</span>
 					</div>
 					{subParam === 'cleaner' && (
 						<span className={styles.mutedText}>
-							Manage large or unused uploads directly inside Drive.
+							{pk('直接在网盘中管理大文件或未使用的上传文件。', 'Manage large or unused uploads directly inside Drive.', 'サイズが大きいファイルや未使用のファイルはドライブ内で直接管理できます。')}
 						</span>
 					)}
 				</div>
@@ -142,7 +151,7 @@ export const DriveSection = memo(({ subParam }: { subParam?: string }) => {
 						onChange={(next) => commitPref('keepOriginalFilename', next)}
 					/>
 					<Switch
-						label={tr(i18n.ts.alwaysMarkNsfw, 'Always mark newly uploaded media as sensitive (NSFW)')}
+						label={i18n.ts.alwaysMarkSensitive}
 						checked={Boolean(me.alwaysMarkNsfw)}
 						disabled={saving}
 						onChange={(next) => void updateAccountDriveFlag({ alwaysMarkNsfw: next })}

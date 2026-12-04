@@ -6,8 +6,9 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type * as Misskey from 'misskey-js';
-import { i18n, tr } from '@/core/i18n.js';
+import { i18n } from '@/core/i18n.js';
 import { closeLightbox, useOverlaySnapshot } from '@/core/overlay.js';
+import { getPakkiCopy, pk } from '@/core/pakki-copy.js';
 import styles from '@/modals/modals.module.scss';
 import polish from '@/modals/overlay-polish.module.scss';
 import { claimZIndex, registerDismissableLayer } from '@/motion/layers.js';
@@ -240,7 +241,7 @@ const LightboxLayer = memo(({
 	if (!file) return null;
 
 	const dismissOpacity = Math.max(0.28, 1 - Math.abs(dismissOffsetY) / 360);
-	const dialogLabel = file.comment || file.name || tr(i18n.ts.image, 'Media');
+	const dialogLabel = file.comment || file.name || i18n.ts.image;
 
 	return (
 		<div
@@ -265,7 +266,7 @@ const LightboxLayer = memo(({
 						<button
 							type="button"
 							className={polish.lightboxChip}
-							aria-label="Zoom out"
+							aria-label={pk('缩小', 'Zoom out', '縮小')}
 							onClick={() => setScale((s) => {
 								const next = Math.max(1, Number((s - 0.5).toFixed(2)));
 								if (next <= 1.02) setPan({ x: 0, y: 0 });
@@ -284,7 +285,7 @@ const LightboxLayer = memo(({
 						<button
 							type="button"
 							className={polish.lightboxChip}
-							aria-label="Zoom in"
+							aria-label={pk('放大', 'Zoom in', '拡大')}
 							onClick={() => setScale((s) => Math.min(4, Number((s + 0.5).toFixed(2))))}
 						>
 							<Icon name="zoom-in" size={16} />
@@ -297,7 +298,7 @@ const LightboxLayer = memo(({
 					rel="noopener noreferrer"
 					className={polish.lightboxChip}
 					style={{ textDecoration: 'none' }}
-					aria-label={tr(i18n.ts.openInNewTab, 'Open original')}
+					aria-label={i18n.ts.openInNewTab}
 				>
 					<Icon name="external-link" size={16} />
 				</a>
@@ -311,7 +312,7 @@ const LightboxLayer = memo(({
 					ev.stopPropagation();
 					closeLightbox();
 				}}
-				aria-label={tr(i18n.ts.close, 'Close')}
+				aria-label={i18n.ts.close}
 			>
 				<Icon name="x" size={18} />
 			</button>
@@ -321,7 +322,7 @@ const LightboxLayer = memo(({
 					type="button"
 					className={styles.lightboxNav}
 					style={{ left: '16px' }}
-					aria-label="Previous"
+					aria-label={getPakkiCopy('previousItem')}
 					onClick={(ev) => {
 						ev.stopPropagation();
 						stepSlide(-1);
@@ -396,7 +397,7 @@ const LightboxLayer = memo(({
 					type="button"
 					className={styles.lightboxNav}
 					style={{ right: '16px' }}
-					aria-label="Next"
+					aria-label={getPakkiCopy('nextItem')}
 					onClick={(ev) => {
 						ev.stopPropagation();
 						stepSlide(1);

@@ -140,7 +140,6 @@ export function App() {
 		<>
 			<PakkiApp bridge={bridge} banners={<PakkiBanners />}>
 				<RouteTransitionStage
-					key={isDirectTimeline ? 'timeline' : 'page'}
 					routeKey={route.fullPath}
 					direction={transition.direction}
 					navSeq={transition.navSeq}

@@ -18,11 +18,12 @@ import { pakkiStorage } from '@/core/storage.js';
 export type CustomEmojiEntry = ReturnType<typeof getCustomEmojis>[number];
 
 export type UnicodeCategoryKey = typeof unicodeEmojiCategories[number];
-export type EmojiPickerTabKey = 'quick' | 'custom' | UnicodeCategoryKey;
+export type EmojiPickerMode = 'index' | 'custom' | 'unicode';
 
 export type EmojiCategoryMeta = {
 	key: UnicodeCategoryKey;
 	icon: string;
+	preview: string;
 	labels: { zh: string; zhTw: string; ja: string; en: string };
 	keywords: string[];
 };
@@ -31,54 +32,63 @@ export const UNICODE_CATEGORY_META: readonly EmojiCategoryMeta[] = [
 	{
 		key: 'face',
 		icon: 'mood-happy',
+		preview: '😀',
 		labels: { zh: '表情与情感', zhTw: '表情與情感', ja: '顔文字と感情', en: 'Smileys & Emotion' },
 		keywords: ['face', 'smile', 'emotion', '表情', '笑', '脸', '顔'],
 	},
 	{
 		key: 'people',
 		icon: 'users',
+		preview: '👋',
 		labels: { zh: '人物与手势', zhTw: '人物與手勢', ja: '人とジェスチャー', en: 'People & Body' },
 		keywords: ['people', 'hand', 'person', '人物', '手势', '人'],
 	},
 	{
 		key: 'animals_and_nature',
 		icon: 'leaf',
+		preview: '🐱',
 		labels: { zh: '动物与自然', zhTw: '動物與自然', ja: '動物と自然', en: 'Animals & Nature' },
 		keywords: ['animal', 'nature', 'plant', 'cat', 'dog', '动物', '自然', '植物', '猫', '動物'],
 	},
 	{
 		key: 'food_and_drink',
 		icon: 'coffee',
+		preview: '🍔',
 		labels: { zh: '美食与饮品', zhTw: '美食與飲品', ja: '食べ物と飲み物', en: 'Food & Drink' },
 		keywords: ['food', 'drink', 'eat', '美食', '食物', '饮品', '食'],
 	},
 	{
 		key: 'activity',
 		icon: 'trophy',
+		preview: '⚽',
 		labels: { zh: '活动与运动', zhTw: '活動與運動', ja: 'アクティビティ', en: 'Activities' },
 		keywords: ['activity', 'sport', 'game', '活动', '运动', '游戏'],
 	},
 	{
 		key: 'travel_and_places',
 		icon: 'map-pin',
+		preview: '✈️',
 		labels: { zh: '旅行与地点', zhTw: '旅行與地點', ja: '旅行と場所', en: 'Travel & Places' },
 		keywords: ['travel', 'place', 'car', '旅行', '地点', '交通'],
 	},
 	{
 		key: 'objects',
 		icon: 'bulb',
+		preview: '💡',
 		labels: { zh: '物品', zhTw: '物品', ja: 'オブジェクト', en: 'Objects' },
 		keywords: ['object', 'tool', 'tech', '物品', '工具'],
 	},
 	{
 		key: 'symbols',
 		icon: 'sparkles',
+		preview: '✨',
 		labels: { zh: '符号', zhTw: '符號', ja: '記号', en: 'Symbols' },
 		keywords: ['symbol', 'heart', 'sign', '符号', '爱心', '記号'],
 	},
 	{
 		key: 'flags',
 		icon: 'flag',
+		preview: '🚩',
 		labels: { zh: '旗帜', zhTw: '旗幟', ja: '旗', en: 'Flags' },
 		keywords: ['flag', 'country', '旗帜', '国旗', '旗'],
 	},
@@ -108,35 +118,82 @@ export function getUnicodeCategoryChars(key: UnicodeCategoryKey): readonly strin
 
 export const FALLBACK_PINNED_EMOJIS: readonly string[] = DEFAULT_EMOJIS;
 
-export type CustomEmojiGroup = {
-	category: string;
+export type CustomEmojiFolderNode = {
+	id: string;
+	label: string;
 	emojis: CustomEmojiEntry[];
+	children: CustomEmojiFolderNode[];
+	totalCount: number;
+	preview: CustomEmojiEntry | null;
 };
 
-export function groupCustomEmojisByCategory(
+export function buildCustomEmojiFolderTree(
 	customEmojis: readonly CustomEmojiEntry[],
 	otherLabel: string,
-): CustomEmojiGroup[] {
-	const buckets = new Map<string, CustomEmojiEntry[]>();
-	const order: string[] = [];
+): CustomEmojiFolderNode[] {
+	const rootChildren: CustomEmojiFolderNode[] = [];
+	const uncategorized: CustomEmojiEntry[] = [];
+
+	const findOrCreate = (siblings: CustomEmojiFolderNode[], id: string, label: string): CustomEmojiFolderNode => {
+		let node = siblings.find((item) => item.id === id);
+		if (!node) {
+			node = { id, label, emojis: [], children: [], totalCount: 0, preview: null };
+			siblings.push(node);
+		}
+		return node;
+	};
+
 	for (const emoji of customEmojis) {
 		const rawCat = emoji.category?.trim();
-		const cat = !rawCat || rawCat === 'null' ? '' : rawCat;
-		if (!buckets.has(cat)) {
-			buckets.set(cat, []);
-			order.push(cat);
+		if (!rawCat || rawCat === 'null') {
+			uncategorized.push(emoji);
+			continue;
 		}
-		buckets.get(cat)!.push(emoji);
+		const parts = rawCat.split('/').map((p) => p.trim()).filter(Boolean);
+		if (parts.length === 0) {
+			uncategorized.push(emoji);
+			continue;
+		}
+		let siblings = rootChildren;
+		let target: CustomEmojiFolderNode | null = null;
+		let prefix = '';
+		for (const part of parts) {
+			prefix = prefix ? `${prefix}/${part}` : part;
+			target = findOrCreate(siblings, prefix, part);
+			siblings = target.children;
+		}
+		target?.emojis.push(emoji);
 	}
-	order.sort((a, b) => {
-		if (a === '' && b !== '') return 1;
-		if (a !== '' && b === '') return -1;
-		return a.localeCompare(b);
-	});
-	return order.map((cat) => ({
-		category: cat === '' ? otherLabel : cat,
-		emojis: buckets.get(cat)!,
-	}));
+
+	const finalize = (nodes: CustomEmojiFolderNode[]): void => {
+		nodes.sort((a, b) => a.label.localeCompare(b.label));
+		for (const node of nodes) {
+			finalize(node.children);
+			let total = node.emojis.length;
+			let preview: CustomEmojiEntry | null = node.emojis[0] ?? null;
+			for (const child of node.children) {
+				total += child.totalCount;
+				if (!preview && child.preview) {
+					preview = child.preview;
+				}
+			}
+			node.totalCount = total;
+			node.preview = preview;
+		}
+	};
+
+	finalize(rootChildren);
+	if (uncategorized.length > 0) {
+		rootChildren.push({
+			id: '__other__',
+			label: otherLabel,
+			emojis: uncategorized,
+			children: [],
+			totalCount: uncategorized.length,
+			preview: uncategorized[0] ?? null,
+		});
+	}
+	return rootChildren;
 }
 
 export function recordRecentlyUsedEmoji(emoji: string, pinnedList: readonly string[]): void {

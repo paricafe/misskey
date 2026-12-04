@@ -4,10 +4,12 @@
  */
 
 import { useEffect, useState, type ReactElement } from 'react';
-import { getSearchParams, isSafeExternalUrl, tKey } from './auth-helpers.js';
+import { getSearchParams, isSafeExternalUrl } from './auth-helpers.js';
 import s from './auth.module.scss';
 import { pakkiApi } from '@/core/api.js';
+import { i18n } from '@/core/i18n.js';
 import { showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { navigateTo, updateDocumentTitle } from '@/core/router.js';
 import { useSession } from '@/core/session.js';
 import { Avatar } from '@/note/Primitives.js';
@@ -29,7 +31,7 @@ function consumeOAuthMeta(): {
 	const txEl = window.document.querySelector('meta[name="misskey:oauth:transaction-id"]');
 	const transactionId = txEl?.getAttribute('content')?.trim() ?? '';
 	txEl?.remove();
-	const appName = readMetaContent('misskey:oauth:client-name')?.trim() || 'External Application';
+	const appName = readMetaContent('misskey:oauth:client-name')?.trim() || pk('外部应用', 'External Application', '外部アプリケーション');
 	const appLogo = readMetaContent('misskey:oauth:client-logo')?.trim() ?? null;
 	const scopeStr = readMetaContent('misskey:oauth:scope') ?? '';
 	return {
@@ -48,7 +50,7 @@ export function OAuthAuthorizeView(): ReactElement {
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
-		updateDocumentTitle(`Authorize ${appName}`);
+		updateDocumentTitle(pk(`授权 ${appName}`, `Authorize ${appName}`, `${appName} を認証`));
 	}, [appName]);
 
 	function submitOAuthForm(cancel: boolean): void {
@@ -79,7 +81,7 @@ export function OAuthAuthorizeView(): ReactElement {
 			return;
 		}
 		if (!transactionId) {
-			setError('Server OAuth authorization metadata is missing.');
+			setError(pk('缺少服务端 OAuth 授权元数据。', 'Server OAuth authorization metadata is missing.', 'サーバーの OAuth 認証メタデータが不足しています。'));
 			return;
 		}
 		setBusy(true);
@@ -106,14 +108,14 @@ export function OAuthAuthorizeView(): ReactElement {
 					)}
 					<div>
 						<h1 className={s.cardTitle}>{appName}</h1>
-						<p className={s.cardSubtitle}>OAuth 2.0 Authorization Request</p>
+						<p className={s.cardSubtitle}>{pk('OAuth 2.0 授权请求', 'OAuth 2.0 Authorization Request', 'OAuth 2.0 認証リクエスト')}</p>
 					</div>
 				</div>
 
 				{account ? (
 					<div className={s.inlineRow}>
 						<Avatar user={account} className={s.miniAvatar} />
-						<span>Signing in as <strong>@{account.username}</strong></span>
+						<span>{pk('当前登录账户：', 'Signing in as ', 'ログイン中のアカウント：')}<strong>@{account.username}</strong></span>
 					</div>
 				) : null}
 
@@ -127,27 +129,27 @@ export function OAuthAuthorizeView(): ReactElement {
 				{denied ? (
 					<div className={s.statusCenter}>
 						<SystemIcon kind="info" size={44} />
-						<p className={s.cardSubtitle}>Authorization was cancelled.</p>
-						<Button variant="primary" pill onClick={() => navigateTo('/')}>{tKey('home', 'Home')}</Button>
+						<p className={s.cardSubtitle}>{pk('已取消授权。', 'Authorization was cancelled.', '認証はキャンセルされました。')}</p>
+						<Button variant="primary" pill onClick={() => navigateTo('/')}>{i18n.ts.home}</Button>
 					</div>
 				) : !transactionId ? (
 					<div className={s.statusCenter}>
 						<SystemIcon kind="error" size={44} />
 						<p className={s.cardSubtitle}>
-							Server OAuth authorization metadata is missing. Reload the authorization page to continue.
+							{pk('缺少服务端 OAuth 授权元数据，请刷新授权页面后继续。', 'Server OAuth authorization metadata is missing. Reload the authorization page to continue.', 'サーバーの OAuth 認証メタデータが不足しています。続行するには認証ページを再読み込みしてください。')}
 						</p>
 						<div className={s.ctaRow}>
 							<Button variant="primary" pill icon="refresh" onClick={() => window.location.reload()}>
-								Reload Authorization Page
+								{pk('刷新授权页面', 'Reload Authorization Page', '認証ページを再読み込み')}
 							</Button>
-							<Button variant="default" pill onClick={() => navigateTo('/')}>{tKey('home', 'Home')}</Button>
+							<Button variant="default" pill onClick={() => navigateTo('/')}>{i18n.ts.home}</Button>
 						</div>
 					</div>
 				) : (
 					<>
 						{scopes.length > 0 ? (
 							<div>
-								<p className={s.cardSubtitle}>Requested permissions:</p>
+								<p className={s.cardSubtitle}>{i18n.ts._auth.permissionAsk}</p>
 								<ul className={s.scopeList}>
 									{scopes.map((sc) => (
 										<li key={sc} className={s.scopeChip}>
@@ -162,15 +164,15 @@ export function OAuthAuthorizeView(): ReactElement {
 						<div className={s.ctaRow}>
 							{!account ? (
 								<Button variant="primary" pill icon="login" onClick={() => navigateTo('/signin')}>
-									{tKey('login', 'Sign in to Authorize')}
+									{i18n.ts.login}
 								</Button>
 							) : (
 								<Button variant="primary" pill loading={busy} icon="check" onClick={handleAccept}>
-									{tKey('accept', 'Authorize')}
+									{i18n.ts.accept}
 								</Button>
 							)}
 							<Button variant="default" pill disabled={busy} icon="x" onClick={handleDeny}>
-								{tKey('deny', 'Deny')}
+								{i18n.ts.reject}
 							</Button>
 						</div>
 					</>
@@ -184,7 +186,7 @@ export function MiAuthView({ session: propSession }: { session?: string }): Reac
 	const { account } = useSession();
 	const params = getSearchParams();
 	const sessionId = propSession ?? params.get('session') ?? '';
-	const appName = params.get('name') ?? 'Application';
+	const appName = params.get('name') ?? pk('应用程序', 'Application', 'アプリケーション');
 	const appIcon = params.get('icon');
 	const callback = params.get('callback');
 	const permissionStr = params.get('permission') ?? '';
@@ -205,7 +207,7 @@ export function MiAuthView({ session: propSession }: { session?: string }): Reac
 			return;
 		}
 		if (!sessionId) {
-			setError('Missing MiAuth session ID.');
+			setError(pk('缺少 MiAuth 会话 ID。', 'Missing MiAuth session ID.', 'MiAuth セッション ID がありません。'));
 			return;
 		}
 		setBusy(true);
@@ -224,9 +226,9 @@ export function MiAuthView({ session: propSession }: { session?: string }): Reac
 				return;
 			}
 			setApprovedToken(res.token);
-			showToast('Application authorized!', 'success');
+			showToast(i18n.ts._auth.accepted, 'success');
 		} catch (err) {
-			setError(err instanceof Error ? err.message : 'MiAuth approval failed.');
+			setError(err instanceof Error ? err.message : pk('MiAuth 授权失败。', 'MiAuth approval failed.', 'MiAuth の認証に失敗しました。'));
 		} finally {
 			setBusy(false);
 		}
@@ -243,14 +245,14 @@ export function MiAuthView({ session: propSession }: { session?: string }): Reac
 					)}
 					<div>
 						<h1 className={s.cardTitle}>{appName}</h1>
-						<p className={s.cardSubtitle}>MiAuth Access Request</p>
+						<p className={s.cardSubtitle}>{pk('MiAuth 访问请求', 'MiAuth Access Request', 'MiAuth アクセスリクエスト')}</p>
 					</div>
 				</div>
 
 				{account ? (
 					<div className={s.inlineRow}>
 						<Avatar user={account} className={s.miniAvatar} />
-						<span>Account: <strong>@{account.username}</strong></span>
+						<span>{i18n.ts.account}: <strong>@{account.username}</strong></span>
 					</div>
 				) : null}
 
@@ -264,15 +266,15 @@ export function MiAuthView({ session: propSession }: { session?: string }): Reac
 				{denied ? (
 					<div className={s.statusCenter}>
 						<SystemIcon kind="info" size={44} />
-						<p className={s.cardSubtitle}>Access request denied.</p>
-						<Button variant="primary" pill onClick={() => navigateTo('/')}>{tKey('home', 'Home')}</Button>
+						<p className={s.cardSubtitle}>{i18n.ts._auth.denied}</p>
+						<Button variant="primary" pill onClick={() => navigateTo('/')}>{i18n.ts.home}</Button>
 					</div>
 				) : approvedToken ? (
 					<div className={s.statusCenter}>
 						<SystemIcon kind="success" size={44} />
-						<h2 className={s.cardTitle}>Access Granted</h2>
-						<p className={s.cardSubtitle}>You may return to {appName}.</p>
-						<Button variant="primary" pill onClick={() => navigateTo('/')}>{tKey('home', 'Home')}</Button>
+						<h2 className={s.cardTitle}>{i18n.ts._auth.accepted}</h2>
+						<p className={s.cardSubtitle}>{pk(`您现在可以返回 ${appName}。`, `You may return to ${appName}.`, `${appName} に戻ることができます。`)}</p>
+						<Button variant="primary" pill onClick={() => navigateTo('/')}>{i18n.ts.home}</Button>
 					</div>
 				) : (
 					<>
@@ -286,20 +288,20 @@ export function MiAuthView({ session: propSession }: { session?: string }): Reac
 								))}
 							</ul>
 						) : (
-							<p className={s.cardSubtitle}>This app only requests basic identity verification.</p>
+							<p className={s.cardSubtitle}>{pk('此应用仅请求基础身份验证。', 'This app only requests basic identity verification.', 'このアプリは基本的な本人確認のみを要求しています。')}</p>
 						)}
 						<div className={s.ctaRow}>
 							{!account ? (
 								<Button variant="primary" pill icon="login" onClick={() => navigateTo('/signin')}>
-									{tKey('login', 'Sign in')}
+									{i18n.ts.login}
 								</Button>
 							) : (
 								<Button variant="primary" pill loading={busy} icon="check" onClick={() => { void handleApprove(); }}>
-									{tKey('accept', 'Allow Access')}
+									{i18n.ts.accept}
 								</Button>
 							)}
 							<Button variant="default" pill disabled={busy} icon="x" onClick={() => setDenied(true)}>
-								{tKey('deny', 'Deny')}
+								{i18n.ts.reject}
 							</Button>
 						</div>
 					</>
@@ -331,7 +333,7 @@ export function LegacyAuthView({ token: propToken }: { token?: string }): ReactE
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
-		updateDocumentTitle('Authorize Application');
+		updateDocumentTitle(i18n.ts._auth.shareAccessTitle);
 	}, []);
 
 	useEffect(() => {
@@ -345,7 +347,7 @@ export function LegacyAuthView({ token: propToken }: { token?: string }): ReactE
 				if (!cancelled) setSessionInfo(res);
 			})
 			.catch((err) => {
-				if (!cancelled) setError(err instanceof Error ? err.message : 'Invalid session token.');
+				if (!cancelled) setError(err instanceof Error ? err.message : pk('无效的会话令牌。', 'Invalid session token.', '無効なセッショントークンです。'));
 			})
 			.finally(() => {
 				if (!cancelled) setLoading(false);
@@ -373,7 +375,7 @@ export function LegacyAuthView({ token: propToken }: { token?: string }): ReactE
 			}
 			setState('accepted');
 		} catch (err) {
-			setError(err instanceof Error ? err.message : 'Failed to authorize.');
+			setError(err instanceof Error ? err.message : pk('授权失败。', 'Failed to authorize.', '認証に失敗しました。'));
 		} finally {
 			setBusy(false);
 		}
@@ -387,15 +389,15 @@ export function LegacyAuthView({ token: propToken }: { token?: string }): ReactE
 				) : state === 'accepted' ? (
 					<div className={s.statusCenter}>
 						<SystemIcon kind="success" size={44} />
-						<h1 className={s.cardTitle}>Authorized</h1>
-						<p className={s.cardSubtitle}>Return to the application to continue.</p>
-						<Button variant="primary" pill onClick={() => navigateTo('/')}>{tKey('home', 'Home')}</Button>
+						<h1 className={s.cardTitle}>{i18n.ts._auth.accepted}</h1>
+						<p className={s.cardSubtitle}>{i18n.ts._auth.pleaseGoBack}</p>
+						<Button variant="primary" pill onClick={() => navigateTo('/')}>{i18n.ts.home}</Button>
 					</div>
 				) : state === 'denied' ? (
 					<div className={s.statusCenter}>
 						<SystemIcon kind="info" size={44} />
-						<h1 className={s.cardTitle}>Cancelled</h1>
-						<Button variant="primary" pill onClick={() => navigateTo('/')}>{tKey('home', 'Home')}</Button>
+						<h1 className={s.cardTitle}>{i18n.ts._auth.denied}</h1>
+						<Button variant="primary" pill onClick={() => navigateTo('/')}>{i18n.ts.home}</Button>
 					</div>
 				) : sessionInfo ? (
 					<>
@@ -427,23 +429,23 @@ export function LegacyAuthView({ token: propToken }: { token?: string }): ReactE
 						<div className={s.ctaRow}>
 							{!account ? (
 								<Button variant="primary" pill icon="login" onClick={() => navigateTo('/signin')}>
-									{tKey('login', 'Sign in')}
+									{i18n.ts.login}
 								</Button>
 							) : (
 								<Button variant="primary" pill loading={busy} icon="check" onClick={() => { void handleAccept(); }}>
-									{tKey('accept', 'Authorize')}
+									{i18n.ts.accept}
 								</Button>
 							)}
 							<Button variant="default" pill disabled={busy} icon="x" onClick={() => setState('denied')}>
-								{tKey('deny', 'Deny')}
+								{i18n.ts.reject}
 							</Button>
 						</div>
 					</>
 				) : (
 					<div className={s.statusCenter}>
 						<SystemIcon kind="error" size={44} />
-						<p className={s.cardSubtitle}>{error ?? 'Missing authorization token.'}</p>
-						<Button variant="primary" pill onClick={() => navigateTo('/')}>{tKey('home', 'Home')}</Button>
+						<p className={s.cardSubtitle}>{error ?? pk('缺少授权令牌。', 'Missing authorization token.', '認証トークンがありません。')}</p>
+						<Button variant="primary" pill onClick={() => navigateTo('/')}>{i18n.ts.home}</Button>
 					</div>
 				)}
 			</div>

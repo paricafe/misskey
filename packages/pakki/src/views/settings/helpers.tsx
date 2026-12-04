@@ -4,7 +4,8 @@
  */
 
 import { memo, type ReactNode } from 'react';
-import { copyToClipboard } from '@/core/pakki-copy.js';
+import { i18n } from '@/core/i18n.js';
+import { copyToClipboard, pk } from '@/core/pakki-copy.js';
 import { showToast } from '@/core/overlay.js';
 import { isPakkiLockedPrefKey } from '@/core/pakki-locks.js';
 import { cx } from '@/shell/h.js';
@@ -22,12 +23,12 @@ export function formatBytes(raw: number): string {
 export function normalizeApiError(err: unknown): string {
 	if (err instanceof Error && err.message) return err.message;
 	if (typeof err === 'string' && err) return err;
-	return 'Operation failed';
+	return i18n.ts.somethingHappened;
 }
 
-export function copyTextWithToast(text: string, message = 'Copied'): void {
+export function copyTextWithToast(text: string, message?: string): void {
 	copyToClipboard(text);
-	showToast(message, 'success');
+	showToast(message ?? i18n.ts.copiedToClipboard, 'success');
 }
 
 export function downloadTextFile(filename: string, content: string, mime = 'application/json'): void {
@@ -126,7 +127,8 @@ export const CenterLoading = memo(() => (
 
 export function prefLockCaption(prefKey: string, fallbackCaption?: string): string | undefined {
 	if (isPakkiLockedPrefKey(prefKey)) {
-		return fallbackCaption ? `${fallbackCaption} (Pakki managed)` : 'Pakki managed';
+		const managed = pk('由 Pakki 托管', 'Pakki managed', 'Pakki 管理');
+		return fallbackCaption ? `${fallbackCaption} (${managed})` : managed;
 	}
 	return fallbackCaption;
 }

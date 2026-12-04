@@ -7,7 +7,9 @@ import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { qrcode } from 'etiket/qr';
 import QrScanner from 'qr-scanner';
 import s from './tools.module.scss';
+import { i18n } from '@/core/i18n.js';
 import { showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { navigateTo, updateDocumentTitle } from '@/core/router.js';
 import { useSession } from '@/core/session.js';
 import { Button, Icon, Input, SectionCard, Select, Tabs, Textarea } from '@/ui/index.js';
@@ -34,7 +36,7 @@ export function QrView({ initialText }: { initialText?: string }): ReactElement 
 	const [scanError, setScanError] = useState<string | null>(null);
 
 	useEffect(() => {
-		updateDocumentTitle('QR Code Tools');
+		updateDocumentTitle(i18n.ts.qr);
 	}, []);
 
 	const svgString = useMemo(() => {
@@ -96,7 +98,7 @@ export function QrView({ initialText }: { initialText?: string }): ReactElement 
 			if (list[0]) setSelectedCamera(list[0].id);
 			setHasFlash(await scanner.hasFlash().catch(() => false));
 		} catch (err) {
-			setScanError(err instanceof Error ? err.message : 'Unable to access camera.');
+			setScanError(err instanceof Error ? err.message : pk('无法访问摄像头。', 'Unable to access camera.', 'カメラにアクセスできません。'));
 			stopScanner();
 		}
 	}
@@ -113,9 +115,9 @@ export function QrView({ initialText }: { initialText?: string }): ReactElement 
 		try {
 			const res = await QrScanner.scanImage(file, { returnDetailedScanResult: true });
 			setScannedResult(res.data);
-			showToast('QR code decoded!', 'success');
+			showToast(pk('已识别二维码！', 'QR code decoded!', 'QR コードを読み取りました！'), 'success');
 		} catch (err) {
-			setScanError(err instanceof Error ? err.message : 'No QR code detected in image.');
+			setScanError(err instanceof Error ? err.message : i18n.ts._qr.noQrCodeFound);
 		}
 	}
 
@@ -145,22 +147,22 @@ export function QrView({ initialText }: { initialText?: string }): ReactElement 
 	}
 
 	return (
-		<PageWithHeader title="QR Code Tools">
+		<PageWithHeader title={i18n.ts.qr}>
 			<div className={s.page}>
 				<Tabs<QrTab>
 					value={tab}
 					onChange={setTab}
 					items={[
-						{ key: 'generate', label: 'Generate QR', icon: 'qrcode' },
-						{ key: 'scan', label: 'Scan QR', icon: 'camera' },
+						{ key: 'generate', label: i18n.ts._qr.showTabTitle, icon: 'qrcode' },
+						{ key: 'scan', label: i18n.ts._qr.readTabTitle, icon: 'camera' },
 					]}
 				/>
 
 				{tab === 'generate' ? (
 					<div className={s.split}>
-						<SectionCard title="QR Content & Presets" icon="qrcode">
+						<SectionCard title={pk('二维码内容与预设', 'QR Content & Presets', 'QR コードの内容とプリセット')} icon="qrcode">
 							<div className={s.stack}>
-								<Textarea label="Text or URL" value={text} onChange={setText} />
+								<Textarea label={pk('文本或链接', 'Text or URL', 'テキストまたは URL')} value={text} onChange={setText} />
 								<div className={s.row}>
 									{account ? (
 										<button
@@ -168,7 +170,7 @@ export function QrView({ initialText }: { initialText?: string }): ReactElement 
 											className={s.chipBtn}
 											onClick={() => setText(`${window.location.origin}/@${account.username}`)}
 										>
-											My Profile
+											{pk('我的个人主页', 'My Profile', '自分のプロフィール')}
 										</button>
 									) : null}
 									<button
@@ -176,7 +178,7 @@ export function QrView({ initialText }: { initialText?: string }): ReactElement 
 										className={s.chipBtn}
 										onClick={() => setText(window.location.origin)}
 									>
-										Server URL
+										{pk('服务器地址', 'Server URL', 'サーバー URL')}
 									</button>
 								</div>
 								<div className={s.colorGrid}>
@@ -187,7 +189,7 @@ export function QrView({ initialText }: { initialText?: string }): ReactElement 
 											value={fgColor}
 											onChange={(ev) => setFgColor(ev.target.value)}
 										/>
-										<span>Foreground</span>
+										<span>{pk('前景色', 'Foreground', '前景色')}</span>
 									</label>
 									<label className={s.colorField}>
 										<input
@@ -196,20 +198,20 @@ export function QrView({ initialText }: { initialText?: string }): ReactElement 
 											value={bgColor}
 											onChange={(ev) => setBgColor(ev.target.value)}
 										/>
-										<span>Background</span>
+										<span>{pk('背景色', 'Background', '背景色')}</span>
 									</label>
 								</div>
 							</div>
 						</SectionCard>
 
-						<SectionCard title="Preview & Export" icon="download">
+						<SectionCard title={pk('预览与导出', 'Preview & Export', 'プレビューとエクスポート')} icon="download">
 							<div className={s.stack}>
 								<div className={s.qrFrame} style={{ background: bgColor }}>
-									{svgDataUri ? <img className={s.qrImg} src={svgDataUri} alt="QR Code" /> : null}
+									{svgDataUri ? <img className={s.qrImg} src={svgDataUri} alt={i18n.ts.qr} /> : null}
 								</div>
 								<div className={s.row}>
 									<Button variant="primary" pill icon="download" disabled={!svgDataUri} onClick={downloadSvg}>
-										Download SVG
+										{pk('下载 SVG', 'Download SVG', 'SVG をダウンロード')}
 									</Button>
 									<Button
 										variant="tonal"
@@ -218,10 +220,10 @@ export function QrView({ initialText }: { initialText?: string }): ReactElement 
 										disabled={!svgString}
 										onClick={() => {
 											void window.navigator.clipboard?.writeText(svgString);
-											showToast('SVG copied to clipboard.', 'success');
+											showToast(i18n.ts.copiedToClipboard, 'success');
 										}}
 									>
-										Copy SVG
+										{pk('复制 SVG', 'Copy SVG', 'SVG をコピー')}
 									</Button>
 								</div>
 							</div>
@@ -229,23 +231,23 @@ export function QrView({ initialText }: { initialText?: string }): ReactElement 
 					</div>
 				) : (
 					<div className={s.stack}>
-						<SectionCard title="Scan via Camera or Image File" icon="camera">
+						<SectionCard title={pk('通过摄像头或图片扫描', 'Scan via Camera or Image File', 'カメラまたは画像ファイルからスキャン')} icon="camera">
 							<div className={s.row}>
 								{!cameraActive ? (
 									<Button variant="primary" pill icon="camera" onClick={() => { void startCamera(); }}>
-										Start Camera
+										{pk('开启摄像头', 'Start Camera', 'カメラを開始')}
 									</Button>
 								) : (
 									<Button variant="danger" pill icon="player-stop" onClick={stopScanner}>
-										Stop Camera
+										{pk('关闭摄像头', 'Stop Camera', 'カメラを停止')}
 									</Button>
 								)}
 								<Button variant="tonal" pill icon="upload" onClick={() => fileInputRef.current?.click()}>
-									Upload Image
+									{i18n.ts._qr.scanFile}
 								</Button>
 								{cameraActive && hasFlash ? (
 									<Button variant="default" pill icon="bolt" onClick={() => { void scannerRef.current?.toggleFlash(); }}>
-										Flash
+										{pk('闪光灯', 'Flash', 'ライト')}
 									</Button>
 								) : null}
 								<input
@@ -262,7 +264,7 @@ export function QrView({ initialText }: { initialText?: string }): ReactElement 
 
 							{cameraActive && cameras.length > 1 ? (
 								<Select<string>
-									label="Camera"
+									label={i18n.ts._qr.chooseCamera}
 									value={selectedCamera}
 									onChange={(id) => { void switchCamera(id); }}
 									options={cameras.map((c) => ({ value: c.id, label: c.label || c.id }))}
@@ -281,11 +283,11 @@ export function QrView({ initialText }: { initialText?: string }): ReactElement 
 						</SectionCard>
 
 						{scannedResult !== null ? (
-							<SectionCard title="Decoded Result" icon="check">
+							<SectionCard title={pk('识别结果', 'Decoded Result', '読み取り結果')} icon="check">
 								<Input value={scannedResult} onChange={() => {}} />
 								<div className={s.row}>
 									<Button variant="primary" pill icon="external-link" onClick={() => openScannedTarget(scannedResult)}>
-										Open in Pakki
+										{pk('在 Pakki 中打开', 'Open in Pakki', 'Pakki で開く')}
 									</Button>
 									<Button
 										variant="tonal"
@@ -293,10 +295,10 @@ export function QrView({ initialText }: { initialText?: string }): ReactElement 
 										icon="copy"
 										onClick={() => {
 											void window.navigator.clipboard?.writeText(scannedResult);
-											showToast('Copied scanned text.', 'success');
+											showToast(i18n.ts.copiedToClipboard, 'success');
 										}}
 									>
-										Copy
+										{i18n.ts.copy}
 									</Button>
 								</div>
 							</SectionCard>

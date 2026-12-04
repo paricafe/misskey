@@ -8,6 +8,7 @@ import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { commitPref, usePref } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
 import { getInstance, patchAccount, useSession } from '@/core/session.js';
@@ -34,31 +35,35 @@ type ConfigurableNotifyKey =
 	| 'login'
 	| 'createToken';
 
-const NOTIFY_KEYS: { key: ConfigurableNotifyKey; label: string; binaryOnly?: boolean }[] = [
-	{ key: 'follow', label: 'New followers' },
-	{ key: 'mention', label: 'Mentions' },
-	{ key: 'reply', label: 'Replies' },
-	{ key: 'renote', label: 'Renotes' },
-	{ key: 'quote', label: 'Quotes' },
-	{ key: 'reaction', label: 'Reactions' },
-	{ key: 'pollEnded', label: 'Poll results' },
-	{ key: 'receiveFollowRequest', label: 'Follow requests' },
-	{ key: 'chatRoomInvitationReceived', label: 'Chat room invitations' },
-	{ key: 'scheduledNotePosted', label: 'Scheduled note posted', binaryOnly: true },
-	{ key: 'scheduledNotePostFailed', label: 'Scheduled note failed', binaryOnly: true },
-	{ key: 'achievementEarned', label: 'Achievements earned', binaryOnly: true },
-	{ key: 'app', label: 'App notifications', binaryOnly: true },
-	{ key: 'login', label: 'Sign-in alerts', binaryOnly: true },
-	{ key: 'createToken', label: 'Token creation alerts', binaryOnly: true },
-];
+function getNotifyKeys(): { key: ConfigurableNotifyKey; label: string; binaryOnly?: boolean }[] {
+	return [
+		{ key: 'follow', label: i18n.ts._notification._types.follow },
+		{ key: 'mention', label: i18n.ts._notification._types.mention },
+		{ key: 'reply', label: i18n.ts._notification._types.reply },
+		{ key: 'renote', label: i18n.ts._notification._types.renote },
+		{ key: 'quote', label: i18n.ts._notification._types.quote },
+		{ key: 'reaction', label: i18n.ts._notification._types.reaction },
+		{ key: 'pollEnded', label: i18n.ts._notification._types.pollEnded },
+		{ key: 'receiveFollowRequest', label: i18n.ts._notification._types.receiveFollowRequest },
+		{ key: 'chatRoomInvitationReceived', label: i18n.ts._notification._types.chatRoomInvitationReceived },
+		{ key: 'scheduledNotePosted', label: i18n.ts._notification._types.scheduledNotePosted, binaryOnly: true },
+		{ key: 'scheduledNotePostFailed', label: i18n.ts._notification._types.scheduledNotePostFailed, binaryOnly: true },
+		{ key: 'achievementEarned', label: i18n.ts._notification._types.achievementEarned, binaryOnly: true },
+		{ key: 'app', label: i18n.ts._notification._types.app, binaryOnly: true },
+		{ key: 'login', label: i18n.ts._notification._types.login, binaryOnly: true },
+		{ key: 'createToken', label: i18n.ts._notification._types.createToken, binaryOnly: true },
+	];
+}
 
-const EMAIL_NOTIFY_OPTIONS = [
-	{ key: 'mention', label: 'Mentions' },
-	{ key: 'reply', label: 'Replies' },
-	{ key: 'quote', label: 'Quotes' },
-	{ key: 'follow', label: 'New followers' },
-	{ key: 'receiveFollowRequest', label: 'Follow requests' },
-];
+function getEmailNotifyOptions(): { key: string; label: string }[] {
+	return [
+		{ key: 'mention', label: i18n.ts._notification._types.mention },
+		{ key: 'reply', label: i18n.ts._notification._types.reply },
+		{ key: 'quote', label: i18n.ts._notification._types.quote },
+		{ key: 'follow', label: i18n.ts._notification._types.follow },
+		{ key: 'receiveFollowRequest', label: i18n.ts._notification._types.receiveFollowRequest },
+	];
+}
 
 export const NotificationsSection = memo(() => {
 	const { account: me } = useSession();
@@ -85,7 +90,7 @@ export const NotificationsSection = memo(() => {
 			{ value: 'never', label: tr(i18n.ts.none, 'Off') },
 		];
 		for (const list of lists) {
-			base.push({ value: `list:${list.id}`, label: `List: ${list.name}` });
+			base.push({ value: `list:${list.id}`, label: pk(`列表：${list.name}`, `List: ${list.name}`, `リスト: ${list.name}`) });
 		}
 		return base;
 	}, [lists]);
@@ -147,13 +152,13 @@ export const NotificationsSection = memo(() => {
 						onChange={(next) => commitPref('useGroupedNotifications', next)}
 					/>
 					<div className={styles.row}>
-						<Button size="sm" icon="checks" disabled={busy} onClick={() => void runAction('notifications/mark-all-as-read', 'Marked all as read')}>
+						<Button size="sm" icon="checks" disabled={busy} onClick={() => void runAction('notifications/mark-all-as-read', pk('已全部标为已读', 'Marked all as read', 'すべて既読にしました'))}>
 							{tr(i18n.ts.markAsReadAllNotifications, 'Mark all read')}
 						</Button>
-						<Button size="sm" icon="bell" disabled={busy} onClick={() => void runAction('notifications/test-notification', 'Test notification sent')}>
+						<Button size="sm" icon="bell" disabled={busy} onClick={() => void runAction('notifications/test-notification', pk('已发送测试通知', 'Test notification sent', 'テスト通知を送信しました'))}>
 							{tr(i18n.ts._notification.sendTestNotification, 'Send test')}
 						</Button>
-						<Button size="sm" variant="danger" icon="trash" disabled={busy} onClick={() => void runAction('notifications/flush', 'Notifications flushed')}>
+						<Button size="sm" variant="danger" icon="trash" disabled={busy} onClick={() => void runAction('notifications/flush', pk('已清空通知历史', 'Notifications flushed', '通知履歴をリセットしました'))}>
 							{tr(i18n.ts._notification.flushNotification, 'Flush all')}
 						</Button>
 						<Button size="sm" variant="tonal" icon="volume" onClick={() => navigateTo('/settings/sounds')}>
@@ -165,7 +170,7 @@ export const NotificationsSection = memo(() => {
 
 			<SectionCard title={tr(i18n.ts.notificationRecieveConfig, 'Receive Rules by Type')} icon="adjustments">
 				<div className={styles.splitGrid}>
-					{NOTIFY_KEYS.map((item) => (
+					{getNotifyKeys().map((item) => (
 						<Select
 							key={item.key}
 							label={item.label}
@@ -199,7 +204,7 @@ export const EmailSection = memo(() => {
 	const submitEmail = async (targetEmail: string) => {
 		const auth = await requestAuthChallenge({
 			title: tr(i18n.ts.email, 'Update Email'),
-			message: 'Confirm your password and 2FA code (if enabled) to update your email address.',
+			message: pk('请确认密码及两步验证码（如已开启）以更新邮箱地址。', 'Confirm your password and 2FA code (if enabled) to update your email address.', 'メールアドレスを更新するため、パスワードと二要素認証コード（有効な場合）を入力してください。'),
 		});
 		if (auth.canceled) return;
 		setBusy(true);
@@ -265,8 +270,8 @@ export const EmailSection = memo(() => {
 				actions={(
 					<StatusBadge tone={me.email && me.emailVerified ? 'success' : me.email ? 'warn' : 'neutral'}>
 						{me.email
-							? (me.emailVerified ? tr(i18n.ts.emailVerified, 'Verified') : 'Pending Verification')
-							: 'Not Set'}
+							? (me.emailVerified ? tr(i18n.ts.emailVerified, 'Verified') : pk('待验证', 'Pending Verification', '確認待ち'))
+							: i18n.ts.notSet}
 					</StatusBadge>
 				)}
 			>
@@ -285,7 +290,7 @@ export const EmailSection = memo(() => {
 						</Button>
 						{me.email && !me.emailVerified && (
 							<Button icon="mail" disabled={!emailEnabled} loading={busy} onClick={() => void submitEmail(me.email ?? '')}>
-								Resend Verification
+								{pk('重发验证邮件', 'Resend Verification', '確認メールを再送')}
 							</Button>
 						)}
 					</div>
@@ -300,7 +305,7 @@ export const EmailSection = memo(() => {
 						disabled={!emailEnabled || busy}
 						onChange={(next) => void updateAnnouncementEmail(next)}
 					/>
-					{EMAIL_NOTIFY_OPTIONS.map((item) => (
+					{getEmailNotifyOptions().map((item) => (
 						<Switch
 							key={item.key}
 							label={item.label}

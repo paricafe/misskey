@@ -38,19 +38,25 @@ export const ListsEditor = memo(({ listId }: { listId?: string }) => {
 	const [editPublic, setEditPublic] = useState(false);
 	const [saving, setSaving] = useState(false);
 
-	const load = useCallback(async () => {
+	const load = useCallback(async (opts?: { silent?: boolean }) => {
 		if (listId) {
 			const [listRes, memRes] = await Promise.all([
 				pakkiApi<Misskey.entities.UserList>('users/lists/show', { listId }).catch(() => null),
-				pakkiApi<ListMembership[]>('users/lists/get-memberships', { listId, limit: 60 }).catch(() => []),
+				pakkiApi<ListMembership[]>('users/lists/get-memberships', { listId, limit: 60 }).catch(() => null),
 			]);
-			setActiveList(listRes);
-			setEditName(listRes?.name ?? '');
-			setEditPublic(Boolean(listRes?.isPublic));
-			setMembers(Array.isArray(memRes) ? memRes : []);
+			if (listRes !== null || !opts?.silent) {
+				setActiveList(listRes);
+				setEditName(listRes?.name ?? '');
+				setEditPublic(Boolean(listRes?.isPublic));
+			}
+			if (memRes !== null || !opts?.silent) {
+				setMembers(Array.isArray(memRes) ? memRes : []);
+			}
 		} else {
-			const res = await pakkiApi<Misskey.entities.UserList[]>('users/lists/list', {}).catch(() => []);
-			setLists(Array.isArray(res) ? res : []);
+			const res = await pakkiApi<Misskey.entities.UserList[]>('users/lists/list', {}).catch(() => null);
+			if (res !== null || !opts?.silent) {
+				setLists(Array.isArray(res) ? res : []);
+			}
 		}
 	}, [listId]);
 
@@ -161,7 +167,7 @@ export const ListsEditor = memo(({ listId }: { listId?: string }) => {
 
 	return (
 		<PageWithHeader title={activeList ? activeList.name : i18n.ts.lists} icon="list" actions={actions}>
-			<PullToRefresh onRefresh={load}>
+			<PullToRefresh onRefresh={() => load({ silent: true })}>
 				<div className="_spacer" style={{ '--MI_SPACER-w': '800px' } as CSSProperties}>
 					{listId ? (
 						<div className={styles.stack}>

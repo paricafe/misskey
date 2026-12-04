@@ -8,6 +8,8 @@ import { Interpreter, Parser, values } from '@syuilo/aiscript';
 import JSON5 from 'json5';
 import s from './tools.module.scss';
 import { pakkiApi } from '@/core/api.js';
+import { i18n } from '@/core/i18n.js';
+import { pk } from '@/core/pakki-copy.js';
 import { updateDocumentTitle } from '@/core/router.js';
 import { pakkiStorage } from '@/core/storage.js';
 import { useSession } from '@/core/session.js';
@@ -40,7 +42,7 @@ export function ApiConsoleView(): ReactElement {
 	const [hasError, setHasError] = useState(false);
 
 	useEffect(() => {
-		updateDocumentTitle('API Console');
+		updateDocumentTitle(pk('API 控制台', 'API Console', 'API コンソール'));
 		pakkiApi<string[]>('endpoints', {}, null)
 			.then((list) => setEndpoints(list))
 			.catch(() => {});
@@ -72,14 +74,17 @@ export function ApiConsoleView(): ReactElement {
 	const suggestions = endpoints.filter((ep) => ep.includes(endpoint.trim())).slice(0, 12);
 
 	return (
-		<PageWithHeader title="API Console" subtitle="Inspect and run Misskey API endpoints">
+		<PageWithHeader
+			title={pk('API 控制台', 'API Console', 'API コンソール')}
+			subtitle={pk('调试并调用 Misskey API 接口', 'Inspect and run Misskey API endpoints', 'Misskey API エンドポイントの確認と実行')}
+		>
 			<div className={s.page}>
 				<div className={s.card}>
 					<div className={s.row}>
 						<div className={s.grow}>
-							<Input label="Endpoint" value={endpoint} onChange={setEndpoint} placeholder="notes/local-timeline" icon="terminal" />
+							<Input label={pk('接口端点', 'Endpoint', 'エンドポイント')} value={endpoint} onChange={setEndpoint} placeholder="notes/local-timeline" icon="terminal" />
 						</div>
-						<Switch checked={withCredential} onChange={setWithCredential} label="Include Auth Token" />
+						<Switch checked={withCredential} onChange={setWithCredential} label={pk('附带认证令牌', 'Include Auth Token', '認証トークンを含める')} />
 					</div>
 					{suggestions.length > 0 ? (
 						<div className={s.row}>
@@ -99,7 +104,7 @@ export function ApiConsoleView(): ReactElement {
 					/>
 					<div className={s.row}>
 						<Button variant="primary" pill loading={running} icon="player-play" onClick={() => { void sendRequest(); }}>
-							Send Request
+							{pk('发送请求', 'Send Request', 'リクエストを送信')}
 						</Button>
 						{elapsedMs !== null ? (
 							<span className={s.badge} style={hasError ? { color: 'var(--MI_THEME-error, #ff6b6b)' } : undefined}>
@@ -110,7 +115,7 @@ export function ApiConsoleView(): ReactElement {
 				</div>
 
 				{responseText ? (
-					<SectionCard title="Response" icon="code">
+					<SectionCard title={pk('响应结果', 'Response', 'レスポンス')} icon="code">
 						<CodeEditor value={responseText} readOnly language="json" minHeight={220} />
 					</SectionCard>
 				) : null}
@@ -128,7 +133,7 @@ export function ScratchpadView(): ReactElement {
 	const [durationMs, setDurationMs] = useState<number | null>(null);
 
 	useEffect(() => {
-		updateDocumentTitle('AiScript Scratchpad');
+		updateDocumentTitle(i18n.ts.scratchpad);
 	}, []);
 
 	function saveCode(next: string): void {
@@ -169,7 +174,7 @@ export function ScratchpadView(): ReactElement {
 			);
 			await interpreter.exec(ast);
 		} catch (err) {
-			output.push(`Syntax/Runtime Error: ${err instanceof Error ? err.message : String(err)}`);
+			output.push(`${pk('语法/运行错误', 'Syntax/Runtime Error', '構文/実行時エラー')}: ${err instanceof Error ? err.message : String(err)}`);
 		} finally {
 			setDurationMs(Math.round(window.performance.now() - started));
 			setLogs(output);
@@ -178,22 +183,25 @@ export function ScratchpadView(): ReactElement {
 	}
 
 	return (
-		<PageWithHeader title="AiScript Scratchpad" subtitle="Run local AiScript snippets">
+		<PageWithHeader
+			title={i18n.ts.scratchpad}
+			subtitle={pk('运行本地 AiScript 代码片段', 'Run local AiScript snippets', 'ローカルの AiScript スニペットを実行')}
+		>
 			<div className={s.page}>
 				<div className={s.card}>
 					<CodeEditor value={code} onChange={saveCode} language="aiscript" minHeight={220} />
 					<div className={s.row}>
 						<Button variant="primary" pill loading={running} icon="player-play" onClick={() => { void runScript(); }}>
-							Run Script
+							{pk('运行脚本', 'Run Script', 'スクリプトを実行')}
 						</Button>
 						<Button variant="ghost" pill icon="trash" onClick={() => setLogs([])}>
-							Clear Output
+							{pk('清空输出', 'Clear Output', '出力をクリア')}
 						</Button>
 						{durationMs !== null ? <span className={s.badge}>{durationMs} ms</span> : null}
 					</div>
 				</div>
-				<SectionCard title="Output Console" icon="terminal">
-					<pre className={s.consoleLog}>{logs.length > 0 ? logs.join('\n') : '(No output yet)'}</pre>
+				<SectionCard title={i18n.ts.output} icon="terminal">
+					<pre className={s.consoleLog}>{logs.length > 0 ? logs.join('\n') : pk('（暂无输出）', '(No output yet)', '（まだ出力はありません）')}</pre>
 				</SectionCard>
 			</div>
 		</PageWithHeader>
@@ -233,7 +241,7 @@ export function DebugView(): ReactElement {
 	}
 
 	useEffect(() => {
-		updateDocumentTitle('Debug Diagnostics');
+		updateDocumentTitle(pk('调试诊断', 'Debug Diagnostics', 'デバッグ診断'));
 		inspectEnvironment();
 		let frames = 0;
 		let lastSample = window.performance.now();
@@ -256,22 +264,38 @@ export function DebugView(): ReactElement {
 	const totalBytes = storageEntries.reduce((acc, item) => acc + item.bytes, 0);
 
 	return (
-		<PageWithHeader title="Pakki Debug" subtitle="Frame loop, theme tokens, session & storage">
+		<PageWithHeader
+			title={pk('Pakki 调试面板', 'Pakki Debug', 'Pakki デバッグ')}
+			subtitle={pk('帧循环、主题令牌、会话与本地存储', 'Frame loop, theme tokens, session & storage', 'フレームループ・テーマトークン・セッション・ストレージ')}
+		>
 			<div className={s.page}>
 				<div className={s.row}>
-					<Button variant="tonal" pill icon="refresh" onClick={inspectEnvironment}>Refresh Snapshot</Button>
+					<Button variant="tonal" pill icon="refresh" onClick={inspectEnvironment}>
+						{pk('刷新快照', 'Refresh Snapshot', 'スナップショットを更新')}
+					</Button>
 				</div>
 				<div className={s.split}>
-					<SectionCard title="Runtime & Frame Loop" icon="cpu">
+					<SectionCard title={pk('运行时与帧循环', 'Runtime & Frame Loop', 'ランタイムとフレームループ')} icon="cpu">
 						<div className={s.stack}>
-							<div>Frame Loop Rate: <strong>{fps} FPS</strong> ({activeCallbacks} active listeners)</div>
-							<div>Viewport: <strong>{viewport.w} x {viewport.h}</strong> @ {viewport.dpr}x DPR</div>
-							<div>Session: <strong>{account ? `@${account.username} (${account.id})` : 'Signed out'}</strong></div>
-							<div>Instance: <strong>{instance.name || window.location.host}</strong> ({instance.version})</div>
+							<div>
+								{pk('帧循环速率：', 'Frame Loop Rate: ', 'フレームループ速度: ')}
+								<strong>{fps} FPS</strong> ({pk(`${activeCallbacks} 个活跃监听`, `${activeCallbacks} active listeners`, `${activeCallbacks} 件のアクティブリスナー`)})
+							</div>
+							<div>
+								{pk('视口尺寸：', 'Viewport: ', 'ビューポート: ')}
+								<strong>{viewport.w} × {viewport.h}</strong> {pk(`(${viewport.dpr}x 像素比)`, `@ ${viewport.dpr}x DPR`, `@ ${viewport.dpr}x DPR`)}
+							</div>
+							<div>
+								{pk('会话：', 'Session: ', 'セッション: ')}
+								<strong>{account ? `@${account.username} (${account.id})` : pk('未登录', 'Signed out', '未ログイン')}</strong>
+							</div>
+							<div>
+								{i18n.ts.instance}: <strong>{instance.name || window.location.host}</strong> ({instance.version})
+							</div>
 						</div>
 					</SectionCard>
 
-					<SectionCard title="Active Theme Variables" icon="palette">
+					<SectionCard title={pk('当前主题变量', 'Active Theme Variables', '有効なテーマ変数')} icon="palette">
 						<div className={s.stack}>
 							{themeVars.map(([k, v]) => (
 								<div key={k} className={s.row}>
@@ -293,13 +317,20 @@ export function DebugView(): ReactElement {
 					</SectionCard>
 				</div>
 
-				<SectionCard title={`Local Storage (${(totalBytes / 1024).toFixed(1)} KB)`} icon="database">
+				<SectionCard
+					title={pk(
+						`本地存储 (${(totalBytes / 1024).toFixed(1)} KB)`,
+						`Local Storage (${(totalBytes / 1024).toFixed(1)} KB)`,
+						`ローカルストレージ (${(totalBytes / 1024).toFixed(1)} KB)`,
+					)}
+					icon="database"
+				>
 					<div className={s.tableWrap}>
 						<table className={s.table}>
 							<thead>
 								<tr>
-									<th>Key</th>
-									<th>Size</th>
+									<th>{i18n.ts._registry.key}</th>
+									<th>{i18n.ts.size}</th>
 								</tr>
 							</thead>
 							<tbody>

@@ -8,6 +8,7 @@ import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { confirmDialog, openDrivePicker, showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { navigateTo } from '@/core/router.js';
 import { getAccount } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
@@ -130,7 +131,7 @@ const BlockEditorItem = memo(({
 					<Textarea
 						value={block.text}
 						onChange={(v) => onChange({ ...block, text: v })}
-						placeholder="MFM..."
+						placeholder={pk('输入 MFM 文本…', 'MFM...', 'MFMを入力…')}
 					/>
 					<div className={styles.row}>
 						<Button size="sm" icon="eye" onClick={() => setPreviewMfm((v) => !v)}>
@@ -166,8 +167,8 @@ const BlockEditorItem = memo(({
 					<Input
 						value={block.note ?? ''}
 						onChange={(v) => onChange({ ...block, note: v || null })}
-						label="Note ID"
-						placeholder="Note ID"
+						label={pk('帖子 ID', 'Note ID', 'ノートID')}
+						placeholder={pk('输入帖子 ID', 'Note ID', 'ノートID')}
 					/>
 					{previewNote && <NoteCard note={previewNote} />}
 				</div>
@@ -175,7 +176,7 @@ const BlockEditorItem = memo(({
 
 			{block.type === 'raw' && (
 				<div className={styles.row}>
-					<span className={styles.badgePill}>{`Unsupported block "${block.originalType}" preserved`}</span>
+					<span className={styles.badgePill}>{pk(`已保留不支持的区块「${block.originalType}」`, `Unsupported block "${block.originalType}" preserved`, `未対応ブロック「${block.originalType}」を保持`)}</span>
 				</div>
 			)}
 
@@ -205,7 +206,7 @@ const BlockEditorItem = memo(({
 						))}
 						<div className={styles.row}>
 							<Button size="sm" icon="file-text" onClick={() => onChange({ ...block, children: [...block.children, { id: genBlockId(), type: 'text', text: '' }] })}>
-								+ Text
+								+ {i18n.ts.text}
 							</Button>
 							<Button size="sm" icon="photo" onClick={() => onChange({ ...block, children: [...block.children, { id: genBlockId(), type: 'image', fileId: null }] })}>
 								+ {i18n.ts.image}
@@ -433,8 +434,8 @@ export const PageEditorView = memo(({
 						</div>
 
 						<div className={styles.row}>
-							<Button size="sm" icon="file-text" onClick={() => addRootBlock('text')}>+ Text</Button>
-							<Button size="sm" icon="folder" onClick={() => addRootBlock('section')}>+ Section</Button>
+							<Button size="sm" icon="file-text" onClick={() => addRootBlock('text')}>+ {i18n.ts.text}</Button>
+							<Button size="sm" icon="folder" onClick={() => addRootBlock('section')}>+ {pk('分组', 'Section', 'セクション')}</Button>
 							<Button size="sm" icon="photo" onClick={() => addRootBlock('image')}>+ {i18n.ts.image}</Button>
 							<Button size="sm" icon="note" onClick={() => addRootBlock('note')}>+ {i18n.ts.note}</Button>
 						</div>

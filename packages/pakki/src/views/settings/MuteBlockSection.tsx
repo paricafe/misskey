@@ -8,6 +8,7 @@ import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { openUserPicker, showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { useSession } from '@/core/session.js';
 import { Avatar, TimeText, UserNameText } from '@/note/Primitives.js';
 import { Button, SectionCard, Tabs } from '@/ui/index.js';
@@ -53,7 +54,12 @@ export const MuteBlockSection = memo(() => {
 		setBusy(true);
 		try {
 			await pakkiApi(tab === 'muting' ? 'mute/create' : 'blocking/create', { userId: picked.id });
-			showToast(tab === 'muting' ? 'User muted' : 'User blocked', 'success');
+			showToast(
+				tab === 'muting'
+					? pk('已隐藏该用户', 'User muted', 'ユーザーをミュートしました')
+					: pk('已屏蔽该用户', 'User blocked', 'ユーザーをブロックしました'),
+				'success',
+			);
 			await loadLists();
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
@@ -71,7 +77,7 @@ export const MuteBlockSection = memo(() => {
 			} else {
 				setBlocks((prev) => prev.filter((item) => item.blockeeId !== userId));
 			}
-			showToast('Removed', 'info');
+			showToast(pk('已移除', 'Removed', '解除しました'), 'info');
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
 		} finally {
@@ -108,7 +114,9 @@ export const MuteBlockSection = memo(() => {
 					<CenterLoading />
 				) : tab === 'muting' ? (
 					mutes.length === 0 ? (
-						<span className={styles.mutedText}>{tr(i18n.ts.noData, 'No muted users.')}</span>
+						<span className={styles.mutedText}>
+							{pk('没有已隐藏的用户。', 'No muted users.', 'ミュート中のユーザーはいません。')}
+						</span>
 					) : (
 						<div className={styles.stackSm}>
 							{mutes.map((item) => (
@@ -121,7 +129,7 @@ export const MuteBlockSection = memo(() => {
 											</span>
 											<span className={styles.listRowSub}>
 												@{item.mutee.username}{item.mutee.host ? `@${item.mutee.host}` : ''}
-												{item.expiresAt ? <> · Expires <TimeText time={item.expiresAt} mode="relative" /></> : ''}
+												{item.expiresAt ? <> · {pk('到期时间', 'Expires', '期限')} <TimeText time={item.expiresAt} mode="relative" /></> : ''}
 											</span>
 										</div>
 										<Button
@@ -139,7 +147,9 @@ export const MuteBlockSection = memo(() => {
 						</div>
 					)
 				) : blocks.length === 0 ? (
-					<span className={styles.mutedText}>{tr(i18n.ts.noData, 'No blocked users.')}</span>
+					<span className={styles.mutedText}>
+						{pk('没有已屏蔽的用户。', 'No blocked users.', 'ブロック中のユーザーはいません。')}
+					</span>
 				) : (
 					<div className={styles.stackSm}>
 						{blocks.map((item) => (
@@ -204,7 +214,7 @@ export const RenoteMuteSection = memo(() => {
 		setBusy(true);
 		try {
 			await pakkiApi('renote-mute/create', { userId: picked.id });
-			showToast('Renotes muted for user', 'success');
+			showToast(pk('已隐藏该用户的转帖', 'Renotes muted for user', 'このユーザーのリノートをミュートしました'), 'success');
 			await loadList();
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
@@ -218,7 +228,7 @@ export const RenoteMuteSection = memo(() => {
 		try {
 			await pakkiApi('renote-mute/delete', { userId });
 			setItems((prev) => prev.filter((item) => item.muteeId !== userId));
-			showToast('Renotes unmuted', 'info');
+			showToast(pk('已取消隐藏转帖', 'Renotes unmuted', 'リノートのミュートを解除しました'), 'info');
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
 		} finally {
@@ -228,7 +238,7 @@ export const RenoteMuteSection = memo(() => {
 
 	return (
 		<SectionCard
-			title={`${tr(i18n.ts.renote, 'Renote')} Mutes (${items.length})`}
+			title={`${i18n.ts.renoteMute} (${items.length})`}
 			icon="repeat-off"
 			actions={(
 				<div className={styles.row}>
@@ -236,7 +246,7 @@ export const RenoteMuteSection = memo(() => {
 						{tr(i18n.ts.reload, 'Refresh')}
 					</Button>
 					<Button size="sm" variant="primary" icon="user-plus" disabled={busy} onClick={() => void addRenoteMute()}>
-						Add User
+						{i18n.ts.addUser}
 					</Button>
 				</div>
 			)}
@@ -244,7 +254,9 @@ export const RenoteMuteSection = memo(() => {
 			{loading ? (
 				<CenterLoading />
 			) : items.length === 0 ? (
-				<span className={styles.mutedText}>{tr(i18n.ts.noData, 'No renote-muted users.')}</span>
+				<span className={styles.mutedText}>
+					{pk('没有已隐藏转帖的用户。', 'No renote-muted users.', 'リノートをミュート中のユーザーはいません。')}
+				</span>
 			) : (
 				<div className={styles.stackSm}>
 					{items.map((item) => (

@@ -143,6 +143,12 @@
 	white-space: nowrap;
 	overflow: hidden;
 	min-width: 0;
+	-webkit-tap-highlight-color: transparent;
+	transition: opacity 110ms var(--pakki-ease-out);
+
+	&:active {
+		opacity: 0.72;
+	}
 }
 
 .headerTime {
@@ -154,6 +160,15 @@
 	display: flex;
 	width: 100%;
 	overflow: clip;
+}
+
+a.snippet {
+	-webkit-tap-highlight-color: transparent;
+	transition: opacity 110ms var(--pakki-ease-out);
+
+	&:active {
+		opacity: 0.72;
+	}
 }
 
 .quote {
@@ -208,11 +223,19 @@
 	corner-shape: var(--pakki-corner);
 	background: transparent;
 	color: var(--pakki-fg-muted);
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 120ms var(--pakki-ease-out), color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-control);
 			color: var(--MI_THEME-fg);
 		}
+	}
+
+	&:active:not(:disabled) {
+		background: var(--pakki-surface-control);
+		color: var(--MI_THEME-fg);
+		transform: scale(0.985);
 	}
 }

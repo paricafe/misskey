@@ -55,44 +55,44 @@ export function RouteTransitionStage({
 		el.style.willChange = 'transform, opacity';
 
 		if (direction === 'push') {
-			spring.setImmediate(20);
-			el.style.opacity = '0.72';
-			el.style.transform = 'translate3d(20px, 0, 0)';
+			spring.setImmediate(32);
+			el.style.opacity = '0.64';
+			el.style.transform = 'translate3d(32px, 0, 0)';
 			spring.animateTo({
 				to: 0,
 				config: SPRING_PRESETS.page,
 				onWrite: (x) => {
-					const p = Math.max(0, Math.min(1, 1 - Math.abs(x) / 20));
-					el.style.transform = x === 0 ? '' : `translate3d(${x.toFixed(2)}px, 0, 0)`;
-					el.style.opacity = x === 0 ? '' : (0.72 + p * 0.28).toFixed(3);
+					const p = Math.max(0, Math.min(1, 1 - Math.abs(x) / 32));
+					el.style.transform = Math.abs(x) < 0.05 ? '' : `translate3d(${x.toFixed(2)}px, 0, 0)`;
+					el.style.opacity = Math.abs(x) < 0.05 ? '' : (0.64 + p * 0.36).toFixed(3);
 				},
 				onComplete: clearStyle,
 			});
 		} else if (direction === 'pop') {
-			spring.setImmediate(-16);
-			el.style.opacity = '0.78';
-			el.style.transform = 'translate3d(-16px, 0, 0)';
+			spring.setImmediate(-28);
+			el.style.opacity = '0.70';
+			el.style.transform = 'translate3d(-28px, 0, 0)';
 			spring.animateTo({
 				to: 0,
 				config: SPRING_PRESETS.page,
 				onWrite: (x) => {
-					const p = Math.max(0, Math.min(1, 1 - Math.abs(x) / 16));
-					el.style.transform = x === 0 ? '' : `translate3d(${x.toFixed(2)}px, 0, 0)`;
-					el.style.opacity = x === 0 ? '' : (0.78 + p * 0.22).toFixed(3);
+					const p = Math.max(0, Math.min(1, 1 - Math.abs(x) / 28));
+					el.style.transform = Math.abs(x) < 0.05 ? '' : `translate3d(${x.toFixed(2)}px, 0, 0)`;
+					el.style.opacity = Math.abs(x) < 0.05 ? '' : (0.70 + p * 0.30).toFixed(3);
 				},
 				onComplete: clearStyle,
 			});
 		} else {
-			spring.setImmediate(8);
-			el.style.opacity = '0.84';
-			el.style.transform = 'translate3d(0, 8px, 0)';
+			spring.setImmediate(14);
+			el.style.opacity = '0.76';
+			el.style.transform = 'translate3d(0, 14px, 0)';
 			spring.animateTo({
 				to: 0,
-				config: SPRING_PRESETS.pill,
+				config: SPRING_PRESETS.tabSlide,
 				onWrite: (y) => {
-					const p = Math.max(0, Math.min(1, 1 - Math.abs(y) / 8));
-					el.style.transform = y === 0 ? '' : `translate3d(0, ${y.toFixed(2)}px, 0)`;
-					el.style.opacity = y === 0 ? '' : (0.84 + p * 0.16).toFixed(3);
+					const p = Math.max(0, Math.min(1, 1 - Math.abs(y) / 14));
+					el.style.transform = Math.abs(y) < 0.05 ? '' : `translate3d(0, ${y.toFixed(2)}px, 0)`;
+					el.style.opacity = Math.abs(y) < 0.05 ? '' : (0.76 + p * 0.24).toFixed(3);
 				},
 				onComplete: clearStyle,
 			});
@@ -106,11 +106,11 @@ export function RouteTransitionStage({
 
 	return (
 		<div className={styles.routeStage} data-pakki-route-key={routeKey}>
-			<Suspense fallback={<RouteLoadingIndicator />}>
-				<div ref={innerRef} className={styles.routeInner}>
+			<div ref={innerRef} className={styles.routeInner} data-pakki-route-inner="true">
+				<Suspense fallback={<RouteLoadingIndicator />}>
 					{children}
-				</div>
-			</Suspense>
+				</Suspense>
+			</div>
 		</div>
 	);
 }

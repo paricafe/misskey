@@ -6,12 +6,21 @@
 import { memo, useState } from 'react';
 import { i18n, tr } from '@/core/i18n.js';
 import { showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import type { PakkiStatusBarItem } from '@/core/pref-defaults.js';
 import { commitPref, usePref } from '@/core/preferences.js';
 import { getInstance, getNotesCount } from '@/core/session.js';
 import { Button, Input, SectionCard, Select, Switch } from '@/ui/index.js';
 import { InfoBanner, StatusBadge } from '@/views/settings/helpers.js';
 import styles from '@/views/settings/settings.module.scss';
+
+function getStatusbarTypeLabel(type: PakkiStatusBarItem['type']): string {
+	switch (type) {
+		case 'ticker': return pk('站点信息条', 'Instance Ticker', 'インスタンスティッカー');
+		case 'rss': return pk('RSS 订阅条', 'RSS Feed Ticker', 'RSS フィードティッカー');
+		case 'noteCount': return pk('实时帖文计数', 'Live Note Count', 'リアルタイムノート数');
+	}
+}
 
 export const StatusbarSection = memo(() => {
 	const items = usePref('pakkiStatusBars');
@@ -23,11 +32,9 @@ export const StatusbarSection = memo(() => {
 	const [newUrl, setNewUrl] = useState('');
 
 	const addBar = () => {
-		const trimmedName = newName.trim() || (
-			newType === 'ticker' ? 'Instance Ticker' : newType === 'rss' ? 'RSS Ticker' : 'Note Counter'
-		);
+		const trimmedName = newName.trim() || getStatusbarTypeLabel(newType);
 		if (newType === 'rss' && !newUrl.trim()) {
-			showToast('Enter an RSS feed URL', 'info');
+			showToast(pk('请输入 RSS 订阅地址', 'Enter an RSS feed URL', 'RSS フィードのURLを入力してください'), 'info');
 			return;
 		}
 		const item: PakkiStatusBarItem = {
@@ -42,7 +49,7 @@ export const StatusbarSection = memo(() => {
 		commitPref('pakkiStatusBars', [...items, item]);
 		setNewName('');
 		setNewUrl('');
-		showToast('Status bar added', 'success');
+		showToast(pk('已添加状态栏', 'Status bar added', 'ステータスバーを追加しました'), 'success');
 	};
 
 	const updateBar = (id: string, patch: Partial<PakkiStatusBarItem>) => {
@@ -59,21 +66,21 @@ export const StatusbarSection = memo(() => {
 
 	const renderPreviewText = (item: PakkiStatusBarItem) => {
 		if (item.type === 'ticker') {
-			return `${instance.name ?? 'Misskey'} · Online`;
+			return pk(`${instance.name ?? 'Misskey'} · 在线`, `${instance.name ?? 'Misskey'} · Online`, `${instance.name ?? 'Misskey'} · オンライン`);
 		}
 		if (item.type === 'noteCount') {
-			return `Session Notes: ${notesCount}`;
+			return pk(`本次会话帖文数：${notesCount}`, `Session Notes: ${notesCount}`, `セッションノート数: ${notesCount}`);
 		}
-		return item.url ? `RSS: ${item.url}` : 'RSS Feed';
+		return item.url ? `RSS: ${item.url}` : pk('RSS 订阅源', 'RSS Feed', 'RSS フィード');
 	};
 
 	return (
 		<div className={styles.stack}>
 			<InfoBanner icon="layout-bottombar">
-				Configure floating or compact status bars for live instance tickers, RSS headlines, or session note counters.
+				{pk('配置悬浮或紧凑状态栏，用于显示站点动态、RSS 标题或会话帖文计数。', 'Configure floating or compact status bars for live instance tickers, RSS headlines, or session note counters.', 'インスタンス情報、RSS見出し、セッションノート数を表示するステータスバーを設定します。')}
 			</InfoBanner>
 
-			<SectionCard title="Add Status Bar" icon="plus">
+			<SectionCard title={pk('添加状态栏', 'Add Status Bar', 'ステータスバーを追加')} icon="plus">
 				<div className={styles.stack}>
 					<div className={styles.splitGrid}>
 						<Select<PakkiStatusBarItem['type']>
@@ -81,21 +88,21 @@ export const StatusbarSection = memo(() => {
 							value={newType}
 							onChange={setNewType}
 							options={[
-								{ value: 'ticker', label: 'Instance Ticker' },
-								{ value: 'rss', label: 'RSS Feed Ticker' },
-								{ value: 'noteCount', label: 'Live Note Count' },
+								{ value: 'ticker', label: getStatusbarTypeLabel('ticker') },
+								{ value: 'rss', label: getStatusbarTypeLabel('rss') },
+								{ value: 'noteCount', label: getStatusbarTypeLabel('noteCount') },
 							]}
 						/>
 						<Input
 							label={tr(i18n.ts.name, 'Label')}
 							value={newName}
 							onChange={setNewName}
-							placeholder="Optional display title..."
+							placeholder={pk('可选显示标题...', 'Optional display title...', '表示タイトル（任意）...')}
 						/>
 					</div>
 					{newType === 'rss' && (
 						<Input
-							label="Feed URL"
+							label={pk('订阅地址', 'Feed URL', 'フィードURL')}
 							type="url"
 							value={newUrl}
 							onChange={setNewUrl}
@@ -112,7 +119,9 @@ export const StatusbarSection = memo(() => {
 
 			<SectionCard title={`${tr(i18n.ts.statusbar, 'Configured Status Bars')} (${items.length})`} icon="list">
 				{items.length === 0 ? (
-					<span className={styles.mutedText}>No status bars configured yet.</span>
+					<span className={styles.mutedText}>
+						{pk('尚未配置任何状态栏。', 'No status bars configured yet.', 'ステータスバーはまだ設定されていません。')}
+					</span>
 				) : (
 					<div className={styles.stack}>
 						{items.map((item, idx) => (
@@ -120,7 +129,7 @@ export const StatusbarSection = memo(() => {
 								<div className={styles.rowBetween}>
 									<div className={styles.row}>
 										<strong>{item.name}</strong>
-										<StatusBadge tone={item.enabled ? 'success' : 'neutral'}>{item.type}</StatusBadge>
+										<StatusBadge tone={item.enabled ? 'success' : 'neutral'}>{getStatusbarTypeLabel(item.type)}</StatusBadge>
 									</div>
 									<div className={styles.row}>
 										<Button size="sm" icon="arrow-up" iconOnly disabled={idx === 0} onClick={() => moveBar(idx, -1)} />
@@ -137,18 +146,18 @@ export const StatusbarSection = memo(() => {
 								<span className={styles.mutedText}>{renderPreviewText(item)}</span>
 								<div className={styles.splitGrid}>
 									<Select<'small' | 'medium' | 'large'>
-										label="Size"
+										label={i18n.ts.size}
 										value={item.size ?? 'medium'}
 										onChange={(next) => updateBar(item.id, { size: next })}
 										options={[
-											{ value: 'small', label: 'Small' },
-											{ value: 'medium', label: 'Medium' },
-											{ value: 'large', label: 'Large' },
+											{ value: 'small', label: i18n.ts.small },
+											{ value: 'medium', label: i18n.ts.medium },
+											{ value: 'large', label: i18n.ts.large },
 										]}
 									/>
 									{item.type === 'rss' && (
 										<Input
-											label="RSS URL"
+											label={pk('RSS 地址', 'RSS URL', 'RSS URL')}
 											value={item.url ?? ''}
 											onChange={(next) => updateBar(item.id, { url: next })}
 										/>

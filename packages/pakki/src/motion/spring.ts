@@ -16,14 +16,15 @@ export type SpringPresetConfig = {
 };
 
 export const SPRING_PRESETS = {
-	micro: { stiffness: 460, damping: 32, mass: 1, precision: 0.001 },
-	pill: { stiffness: 380, damping: 29, mass: 1, precision: 0.001 },
-	sheet: { stiffness: 290, damping: 28, mass: 1, precision: 0.0015 },
-	page: { stiffness: 320, damping: 32, mass: 1, precision: 0.0015 },
+	micro: { stiffness: 420, damping: 32, mass: 1, precision: 0.001 },
+	pill: { stiffness: 320, damping: 28, mass: 1, precision: 0.001 },
+	tabSlide: { stiffness: 260, damping: 28, mass: 1, precision: 0.0015 },
+	sheet: { stiffness: 320, damping: 34, mass: 1, precision: 0.002 },
+	page: { stiffness: 240, damping: 27, mass: 1, precision: 0.0015 },
 	morphOpen: { stiffness: 220, damping: 26, mass: 1, precision: 0.0025 },
 	morphClose: { stiffness: 190, damping: 25, mass: 1, precision: 0.003 },
 	expand: { stiffness: 235, damping: 27, mass: 1, precision: 0.002 },
-	rebound: { stiffness: 340, damping: 28, mass: 1, precision: 0.001 },
+	rebound: { stiffness: 280, damping: 26, mass: 1, precision: 0.001 },
 } as const satisfies Record<string, SpringPresetConfig>;
 
 const SUBSTEP_SEC = 1 / 240;
@@ -75,9 +76,8 @@ export class Spring1D {
 		onWrite: (value: number, velocity: number) => void;
 		onComplete?: () => void;
 	}): void {
-		this.runGen++;
-		const token = this.runGen;
 		this.stop();
+		const token = ++this.runGen;
 		this.target = opts.to;
 		if (opts.velocity != null) {
 			this.velocity = opts.velocity;
@@ -87,7 +87,8 @@ export class Spring1D {
 		const stiffness = cfg.stiffness;
 		const damping = cfg.damping;
 		const mass = Math.max(0.01, cfg.mass ?? 1);
-		const precision = Math.max(1e-5, cfg.precision ?? 0.001);
+		const travelScale = Math.max(1, Math.min(200, Math.abs(this.target - this.value)));
+		const precision = Math.max(1e-5, (cfg.precision ?? 0.001) * travelScale);
 		const velPrecision = precision * 25;
 
 		if (
@@ -99,7 +100,9 @@ export class Spring1D {
 			this.velocity = 0;
 			opts.measure?.();
 			opts.onWrite(this.value, 0);
-			opts.onComplete?.();
+			if (token === this.runGen) {
+				opts.onComplete?.();
+			}
 			return;
 		}
 
@@ -127,7 +130,7 @@ export class Spring1D {
 			write: () => {
 				if (token !== this.runGen) return;
 				opts.onWrite(this.value, this.velocity);
-				if (settled) {
+				if (settled && token === this.runGen) {
 					this.stopLoop = null;
 					opts.onComplete?.();
 				}
@@ -136,6 +139,7 @@ export class Spring1D {
 	}
 
 	public stop(): void {
+		this.runGen++;
 		this.stopLoop?.();
 		this.stopLoop = null;
 	}

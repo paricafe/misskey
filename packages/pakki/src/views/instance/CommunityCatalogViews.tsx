@@ -6,8 +6,9 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import s from './instance.module.scss';
 import { pakkiApi } from '@/core/api.js';
-import { i18n, tr } from '@/core/i18n.js';
+import { i18n } from '@/core/i18n.js';
 import { confirmDialog, openDrivePicker, showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { updateDocumentTitle } from '@/core/router.js';
 import { patchAccount, useSession } from '@/core/session.js';
 import { Avatar } from '@/note/Primitives.js';
@@ -65,7 +66,7 @@ export function AchievementsView({ userId }: { userId?: string }): ReactElement 
 	const [loading, setLoading] = useState(Boolean(targetId));
 
 	useEffect(() => {
-		updateDocumentTitle('Achievements');
+		updateDocumentTitle(i18n.ts.achievements);
 		if (!targetId) {
 			setLoading(false);
 			return;
@@ -114,22 +115,22 @@ export function AchievementsView({ userId }: { userId?: string }): ReactElement 
 	const pct = Math.round((earnedMap.size / ACHIEVEMENT_NAMES.length) * 100);
 
 	return (
-		<PageWithHeader title={tr((i18n.ts as Record<string, unknown>).achievements, 'Achievements')} subtitle={`${earnedMap.size} / ${ACHIEVEMENT_NAMES.length} (${pct}%)`}>
+		<PageWithHeader title={i18n.ts.achievements} subtitle={`${earnedMap.size} / ${ACHIEVEMENT_NAMES.length} (${pct}%)`}>
 			<div className={s.page}>
 				<div className={s.progressTrack}>
 					<div className={s.progressFill} style={{ width: `${pct}%` }} />
 				</div>
 				<div className={s.toolbar}>
 					<div className={s.grow}>
-						<Input value={search} onChange={setSearch} placeholder="Filter achievements..." icon="search" clearable />
+						<Input value={search} onChange={setSearch} placeholder={pk('筛选成就…', 'Filter achievements...', '実績を絞り込み…')} icon="search" clearable />
 					</div>
 					<Select<'all' | 'earned' | 'locked'>
 						value={filter}
 						onChange={setFilter}
 						options={[
-							{ value: 'all', label: `All (${ACHIEVEMENT_NAMES.length})` },
-							{ value: 'earned', label: `Unlocked (${earnedMap.size})` },
-							{ value: 'locked', label: `Locked (${ACHIEVEMENT_NAMES.length - earnedMap.size})` },
+							{ value: 'all', label: `${i18n.ts.all} (${ACHIEVEMENT_NAMES.length})` },
+							{ value: 'earned', label: `${pk('已解锁', 'Unlocked', '獲得済み')} (${earnedMap.size})` },
+							{ value: 'locked', label: `${pk('未解锁', 'Locked', '未獲得')} (${ACHIEVEMENT_NAMES.length - earnedMap.size})` },
 						]}
 					/>
 				</div>
@@ -148,7 +149,7 @@ export function AchievementsView({ userId }: { userId?: string }): ReactElement 
 									</div>
 									{info?.description ? <div className={s.muted}>{info.description}</div> : null}
 									<div className={s.muted}>
-										{unlockedAt ? `${tr(i18n.ts._achievements?.earnedAt, 'Unlocked')}: ${new Date(unlockedAt).toLocaleDateString()}` : 'Locked'}
+										{unlockedAt ? `${i18n.ts._achievements.earnedAt}: ${new Date(unlockedAt).toLocaleDateString()}` : pk('未解锁', 'Locked', '未獲得')}
 									</div>
 								</div>
 							);
@@ -197,14 +198,14 @@ export function CustomEmojisManagerView(): ReactElement {
 	}
 
 	useEffect(() => {
-		updateDocumentTitle('Custom Emojis');
+		updateDocumentTitle(i18n.ts.customEmojis);
 		void loadEmojis();
 	}, [canManage]);
 
 	const categories = useMemo(() => {
 		const set = new Set<string>();
 		for (const em of emojis) {
-			set.add(em.category || 'Uncategorized');
+			set.add(em.category || '__UNCATEGORIZED__');
 		}
 		return ['ALL', ...Array.from(set).sort()];
 	}, [emojis]);
@@ -212,7 +213,7 @@ export function CustomEmojisManagerView(): ReactElement {
 	const filtered = useMemo(() => {
 		const q = search.trim().toLowerCase();
 		return emojis.filter((em) => {
-			const cat = em.category || 'Uncategorized';
+			const cat = em.category || '__UNCATEGORIZED__';
 			if (category !== 'ALL' && cat !== category) return false;
 			if (!q) return true;
 			return em.name.toLowerCase().includes(q) || em.aliases.some((a) => a.toLowerCase().includes(q));
@@ -250,7 +251,7 @@ export function CustomEmojisManagerView(): ReactElement {
 
 	async function handleSaveEmoji(): Promise<void> {
 		if (!formName.trim()) {
-			showToast('Emoji name is required.', 'error');
+			showToast(pk('请输入表情名称。', 'Emoji name is required.', '絵文字名を入力してください。'), 'error');
 			return;
 		}
 		setSaving(true);
@@ -267,10 +268,10 @@ export function CustomEmojisManagerView(): ReactElement {
 					localOnly: formLocalOnly,
 					fileId: formFileId || undefined,
 				});
-				showToast('Emoji updated.', 'success');
+				showToast(pk('表情已更新。', 'Emoji updated.', '絵文字を更新しました。'), 'success');
 			} else {
 				if (!formFileId) {
-					showToast('Select an image file from Drive.', 'error');
+					showToast(pk('请从网盘选择一张图片。', 'Select an image file from Drive.', 'ドライブから画像ファイルを選択してください。'), 'error');
 					setSaving(false);
 					return;
 				}
@@ -283,44 +284,51 @@ export function CustomEmojisManagerView(): ReactElement {
 					isSensitive: formSensitive,
 					localOnly: formLocalOnly,
 				});
-				showToast('Emoji added.', 'success');
+				showToast(pk('表情已添加。', 'Emoji added.', '絵文字を追加しました。'), 'success');
 			}
 			setModalOpen(false);
 			await loadEmojis();
 		} catch (err) {
-			showToast(err instanceof Error ? err.message : 'Save failed.', 'error');
+			showToast(err instanceof Error ? err.message : pk('保存失败。', 'Save failed.', '保存に失敗しました。'), 'error');
 		} finally {
 			setSaving(false);
 		}
 	}
 
 	async function handleDeleteEmoji(item: EmojiItem): Promise<void> {
-		const ok = await confirmDialog(`Delete custom emoji :${item.name}:?`);
+		const ok = await confirmDialog(i18n.tsx.deleteAreYouSure({ x: `:${item.name}:` }));
 		if (!ok) return;
 		try {
 			await pakkiApi('admin/emoji/delete', { id: item.id });
-			showToast('Emoji deleted.', 'success');
+			showToast(pk('表情已删除。', 'Emoji deleted.', '絵文字を削除しました。'), 'success');
 			await loadEmojis();
 		} catch (err) {
-			showToast(err instanceof Error ? err.message : 'Delete failed.', 'error');
+			showToast(err instanceof Error ? err.message : pk('删除失败。', 'Delete failed.', '削除に失敗しました。'), 'error');
 		}
 	}
 
 	return (
-		<PageWithHeader title="Custom Emojis" subtitle={`${filtered.length} emojis`}>
+		<PageWithHeader title={i18n.ts.customEmojis} subtitle={pk(`${filtered.length} 个表情`, `${filtered.length} emojis`, `${filtered.length} 個の絵文字`)}>
 			<div className={s.page}>
 				<div className={s.toolbar}>
 					<div className={s.grow}>
-						<Input value={search} onChange={setSearch} placeholder="Search emojis..." icon="search" clearable />
+						<Input value={search} onChange={setSearch} placeholder={pk('搜索表情…', 'Search emojis...', '絵文字を検索…')} icon="search" clearable />
 					</div>
 					<Select<string>
 						value={category}
 						onChange={setCategory}
-						options={categories.map((c) => ({ value: c, label: c === 'ALL' ? 'All Categories' : c }))}
+						options={categories.map((c) => ({
+							value: c,
+							label: c === 'ALL'
+								? pk('全部分类', 'All Categories', 'すべてのカテゴリ')
+								: c === '__UNCATEGORIZED__'
+									? pk('未分类', 'Uncategorized', '未分類')
+									: c,
+						}))}
 					/>
 					{canManage ? (
 						<Button variant="primary" pill icon="plus" onClick={openAdd}>
-							Add Emoji
+							{i18n.ts.addEmoji}
 						</Button>
 					) : null}
 				</div>
@@ -335,7 +343,7 @@ export function CustomEmojisManagerView(): ReactElement {
 									<img className={s.emojiThumb} src={em.url} alt={em.name} />
 									<div>
 										<strong>:{em.name}:</strong>
-										<div className={s.muted}>{em.category || 'Uncategorized'}</div>
+										<div className={s.muted}>{em.category || pk('未分类', 'Uncategorized', '未分類')}</div>
 									</div>
 								</div>
 								<div className={s.toolbar}>
@@ -346,18 +354,18 @@ export function CustomEmojisManagerView(): ReactElement {
 										icon="copy"
 										onClick={() => {
 											void window.navigator.clipboard?.writeText(`:${em.name}:`);
-											showToast(`Copied :${em.name}:`, 'success');
+											showToast(pk(`已复制 :${em.name}:`, `Copied :${em.name}:`, `:${em.name}: をコピーしました`), 'success');
 										}}
 									>
-										Copy
+										{i18n.ts.copy}
 									</Button>
 									{canManage && em.id ? (
 										<>
 											<Button size="sm" variant="default" pill icon="edit" onClick={() => openEdit(em)}>
-												Edit
+												{i18n.ts.edit}
 											</Button>
 											<Button size="sm" variant="danger" pill icon="trash" onClick={() => { void handleDeleteEmoji(em); }}>
-												Delete
+												{i18n.ts.delete}
 											</Button>
 										</>
 									) : null}
@@ -367,20 +375,22 @@ export function CustomEmojisManagerView(): ReactElement {
 					</div>
 				)}
 
-				<Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? `Edit :${editing.name}:` : 'Add Custom Emoji'} icon="mood-smile">
+				<Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? `${i18n.ts.edit} :${editing.name}:` : i18n.ts.addEmoji} icon="mood-smile">
 					<div className={s.stack}>
-						<Input label="Shortcode (alphanumeric & _)" value={formName} onChange={setFormName} />
-						<Input label="Category" value={formCat} onChange={setFormCat} />
-						<Input label="Aliases (comma separated)" value={formAliases} onChange={setFormAliases} />
-						<Input label="License" value={formLicense} onChange={setFormLicense} />
-						<Switch checked={formSensitive} onChange={setFormSensitive} label="Mark as sensitive" />
-						<Switch checked={formLocalOnly} onChange={setFormLocalOnly} label="Local only" />
+						<Input label={pk('短代码（字母、数字和下划线）', 'Shortcode (alphanumeric & _)', 'ショートコード（英数字と _）')} value={formName} onChange={setFormName} />
+						<Input label={i18n.ts.category} value={formCat} onChange={setFormCat} />
+						<Input label={pk('别名（用逗号分隔）', 'Aliases (comma separated)', 'エイリアス（カンマ区切り）')} value={formAliases} onChange={setFormAliases} />
+						<Input label={i18n.ts.license} value={formLicense} onChange={setFormLicense} />
+						<Switch checked={formSensitive} onChange={setFormSensitive} label={i18n.ts.markAsSensitive} />
+						<Switch checked={formLocalOnly} onChange={setFormLocalOnly} label={i18n.ts.localOnly} />
 						<div className={s.toolbar}>
 							<Button variant="default" pill icon="photo" onClick={() => { void pickEmojiFile(); }}>
-								{formFileId ? `File Selected (${formFileId.slice(0, 8)}...)` : 'Choose Drive Image'}
+								{formFileId
+									? pk(`已选文件 (${formFileId.slice(0, 8)}...)`, `File Selected (${formFileId.slice(0, 8)}...)`, `ファイル選択済み (${formFileId.slice(0, 8)}...)`)
+									: pk('选择网盘图片', 'Choose Drive Image', 'ドライブから画像を選択')}
 							</Button>
 							<Button variant="primary" pill loading={saving} icon="check" onClick={() => { void handleSaveEmoji(); }}>
-								Save
+								{i18n.ts.save}
 							</Button>
 						</div>
 					</div>
@@ -397,7 +407,7 @@ export function AvatarDecorationsView(): ReactElement {
 	const [busyId, setBusyId] = useState<string | null>(null);
 
 	useEffect(() => {
-		updateDocumentTitle('Avatar Decorations');
+		updateDocumentTitle(i18n.ts.avatarDecorations);
 		let cancelled = false;
 		pakkiApi<DecorationItem[]>('get-avatar-decorations', {}, null)
 			.then((rows) => {
@@ -416,7 +426,7 @@ export function AvatarDecorationsView(): ReactElement {
 
 	async function toggleDecoration(item: DecorationItem): Promise<void> {
 		if (!account) {
-			showToast('Sign in to equip decorations.', 'info');
+			showToast(pk('请先登录后再佩戴挂件。', 'Sign in to equip decorations.', 'デコレーションを装着するにはログインしてください。'), 'info');
 			return;
 		}
 		setBusyId(item.id);
@@ -434,16 +444,21 @@ export function AvatarDecorationsView(): ReactElement {
 			}));
 			const updated = await pakkiApi<Record<string, unknown>>('i/update', { avatarDecorations: payload });
 			patchAccount(updated);
-			showToast(equippedIds.has(item.id) ? 'Decoration removed.' : 'Decoration equipped!', 'success');
+			showToast(
+				equippedIds.has(item.id)
+					? pk('已卸下挂件。', 'Decoration removed.', 'デコレーションを外しました。')
+					: pk('已佩戴挂件！', 'Decoration equipped!', 'デコレーションを装着しました！'),
+				'success',
+			);
 		} catch (err) {
-			showToast(err instanceof Error ? err.message : 'Failed to update.', 'error');
+			showToast(err instanceof Error ? err.message : pk('更新失败。', 'Failed to update.', '更新に失敗しました。'), 'error');
 		} finally {
 			setBusyId(null);
 		}
 	}
 
 	return (
-		<PageWithHeader title="Avatar Decorations" subtitle={`${decorations.length} decorations available`}>
+		<PageWithHeader title={i18n.ts.avatarDecorations} subtitle={pk(`${decorations.length} 款可用挂件`, `${decorations.length} decorations available`, `${decorations.length} 件のデコレーション`)}>
 			<div className={s.page}>
 				{loading ? (
 					<Spinner />
@@ -458,7 +473,7 @@ export function AvatarDecorationsView(): ReactElement {
 										<img className={s.decoOverlay} src={dec.url} alt={dec.name} />
 									</div>
 									<strong>{dec.name}</strong>
-									<div className={s.muted}>{dec.category || 'General'}</div>
+									<div className={s.muted}>{dec.category || i18n.ts.general}</div>
 									{dec.description ? <div className={s.muted}>{dec.description}</div> : null}
 									<Button
 										size="sm"
@@ -467,7 +482,7 @@ export function AvatarDecorationsView(): ReactElement {
 										loading={busyId === dec.id}
 										onClick={() => { void toggleDecoration(dec); }}
 									>
-										{active ? 'Unequip' : 'Equip'}
+										{active ? pk('卸下', 'Unequip', '外す') : pk('佩戴', 'Equip', '装着する')}
 									</Button>
 								</div>
 							);

@@ -9,6 +9,7 @@ import { signoutPakki } from '@/core/account-ops.js';
 import { pakkiApi } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { confirmDialog, showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { useSession } from '@/core/session.js';
 import { TimeText } from '@/note/Primitives.js';
 import { Button, Input, SectionCard, requestAuthChallenge } from '@/ui/index.js';
@@ -46,7 +47,7 @@ export const SecuritySection = memo(() => {
 
 	const changePassword = async () => {
 		if (!newPassword) {
-			showToast('Enter a new password', 'info');
+			showToast(pk('请输入新密码', 'Enter a new password', '新しいパスワードを入力してください'), 'info');
 			return;
 		}
 		if (newPassword !== confirmPassword) {
@@ -55,7 +56,7 @@ export const SecuritySection = memo(() => {
 		}
 		const auth = await requestAuthChallenge({
 			title: tr(i18n.ts.changePassword, 'Change Password'),
-			message: 'Enter your current password to confirm the change.',
+			message: pk('请输入当前密码以确认修改。', 'Enter your current password to confirm the change.', '変更を確定するため現在のパスワードを入力してください。'),
 		});
 		if (auth.canceled) return;
 		setSavingPassword(true);
@@ -67,7 +68,7 @@ export const SecuritySection = memo(() => {
 			});
 			setNewPassword('');
 			setConfirmPassword('');
-			showToast(tr(i18n.ts.passwordChanged, 'Password updated'), 'success');
+			showToast(pk('密码已更新', 'Password updated', 'パスワードを更新しました'), 'success');
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
 		} finally {
@@ -77,7 +78,7 @@ export const SecuritySection = memo(() => {
 
 	const regenerateToken = async () => {
 		const ok = await confirmDialog(
-			'Regenerating your account token invalidates all existing Web sessions and signs you out immediately.',
+			i18n.ts.regenerateLoginTokenDescription,
 			tr(i18n.ts.regenerateLoginToken, 'Regenerate Session Token'),
 		);
 		if (!ok) return;
@@ -107,7 +108,7 @@ export const SecuritySection = memo(() => {
 							onChange={setNewPassword}
 						/>
 						<Input
-							label={tr(i18n.ts.retypePassword, 'Confirm Password')}
+							label={i18n.ts.newPasswordRetype}
 							type="password"
 							value={confirmPassword}
 							onChange={setConfirmPassword}
@@ -136,7 +137,9 @@ export const SecuritySection = memo(() => {
 				{loadingHistory ? (
 					<CenterLoading />
 				) : history.length === 0 ? (
-					<span className={styles.mutedText}>{tr(i18n.ts.noData, 'No recent sign-ins recorded.')}</span>
+					<span className={styles.mutedText}>
+						{pk('暂无近期登录记录。', 'No recent sign-ins recorded.', '最近のログイン履歴はありません。')}
+					</span>
 				) : (
 					<div className={styles.stackSm}>
 						{history.map((item) => {
@@ -145,14 +148,14 @@ export const SecuritySection = memo(() => {
 								<div key={item.id} className={styles.listCard}>
 									<div className={styles.rowBetween}>
 										<StatusBadge tone={item.success ? 'success' : 'error'}>
-											{item.success ? 'Succeeded' : 'Failed'}
+											{item.success ? pk('成功', 'Succeeded', '成功') : pk('失败', 'Failed', '失敗')}
 										</StatusBadge>
 										<span className={styles.mutedText}>
 											<TimeText time={item.createdAt} mode="detail" />
 										</span>
 									</div>
 									<div className={styles.listRowMeta}>
-										<span className={styles.listRowTitle}>{item.ip || 'Unknown IP'}</span>
+										<span className={styles.listRowTitle}>{item.ip || pk('未知 IP', 'Unknown IP', '不明な IP')}</span>
 										{ua && <span className={styles.listRowSub}>{ua}</span>}
 									</div>
 								</div>
@@ -165,7 +168,7 @@ export const SecuritySection = memo(() => {
 			<SectionCard title={tr(i18n.ts.regenerateLoginToken, 'Session Token')} icon="key">
 				<div className={styles.stack}>
 					<InfoBanner tone="warn">
-						Regenerating your account token signs out all active browser sessions on this account.
+						{i18n.ts.regenerateLoginTokenDescription}
 					</InfoBanner>
 					<div className={styles.row}>
 						<Button variant="danger" icon="refresh" loading={regenerating} onClick={() => void regenerateToken()}>

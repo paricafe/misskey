@@ -6,7 +6,9 @@
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
+import { i18n } from '@/core/i18n.js';
 import { showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { commitPref, getPref, getStoreVal, type PakkiPluginEntry } from '@/core/preferences.js';
 import { navigateTo, updateDocumentTitle } from '@/core/router.js';
 import { useSession } from '@/core/session.js';
@@ -15,7 +17,7 @@ import type { PakkiThemeData } from '@/core/types.js';
 import { Button, CodeEditor, Icon, Input, Select, Switch, SystemIcon, Textarea } from '@/ui/index.js';
 import { parseAiScriptPlugin } from '@/views/settings/PluginsSection.js';
 import { parseThemeJson5 } from '@/views/settings/ThemeSection.js';
-import { getSearchParams, isSafeExternalUrl, tKey } from './auth-helpers.js';
+import { getSearchParams, isSafeExternalUrl } from './auth-helpers.js';
 import s from './auth.module.scss';
 
 type Visibility = 'public' | 'home' | 'followers' | 'specified';
@@ -52,7 +54,7 @@ export function ShareView(): ReactElement {
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
-		updateDocumentTitle(tKey('share', 'Share Note'));
+		updateDocumentTitle(i18n.ts.shareWithNote);
 	}, []);
 
 	async function handlePost(ev: FormEvent): Promise<void> {
@@ -62,7 +64,7 @@ export function ShareView(): ReactElement {
 			return;
 		}
 		if (!text.trim()) {
-			setError('Note text cannot be empty.');
+			setError(pk('帖子内容不能为空。', 'Note text cannot be empty.', 'ノート本文を入力してください。'));
 			return;
 		}
 		setBusy(true);
@@ -83,9 +85,9 @@ export function ShareView(): ReactElement {
 			if (renoteId) payload.renoteId = renoteId;
 			const res = await pakkiApi<{ createdNote: Misskey.entities.Note }>('notes/create', payload);
 			setPostedNote(res.createdNote);
-			showToast(tKey('posted', 'Note published!'), 'success');
+			showToast(pk('帖子已发布！', 'Note published!', 'ノートを投稿しました！'), 'success');
 		} catch (err) {
-			setError(err instanceof Error ? err.message : 'Failed to post note.');
+			setError(err instanceof Error ? err.message : pk('发帖失败。', 'Failed to post note.', 'ノートの投稿に失敗しました。'));
 		} finally {
 			setBusy(false);
 		}
@@ -97,10 +99,10 @@ export function ShareView(): ReactElement {
 				<div className={s.card}>
 					<div className={s.statusCenter}>
 						<SystemIcon kind="warn" size={44} />
-						<h1 className={s.cardTitle}>{tKey('loginRequired', 'Sign in required')}</h1>
-						<p className={s.cardSubtitle}>Sign in to share content to your account.</p>
+						<h1 className={s.cardTitle}>{pk('需要登录', 'Sign in required', 'ログインが必要です')}</h1>
+						<p className={s.cardSubtitle}>{pk('登录后即可将内容分享到您的账户。', 'Sign in to share content to your account.', 'アカウントにコンテンツを共有するにはログインしてください。')}</p>
 						<Button variant="primary" pill icon="login" onClick={() => navigateTo('/signin')}>
-							{tKey('login', 'Sign in')}
+							{i18n.ts.login}
 						</Button>
 					</div>
 				</div>
@@ -114,7 +116,7 @@ export function ShareView(): ReactElement {
 				<div className={s.cardHeader}>
 					<Icon name="share" size={24} />
 					<div>
-						<h1 className={s.cardTitle}>{tKey('share', 'Share')}</h1>
+						<h1 className={s.cardTitle}>{i18n.ts.share}</h1>
 						<p className={s.cardSubtitle}>@{account.username}</p>
 					</div>
 				</div>
@@ -129,50 +131,56 @@ export function ShareView(): ReactElement {
 				{postedNote ? (
 					<div className={s.statusCenter}>
 						<SystemIcon kind="success" size={48} />
-						<h2 className={s.cardTitle}>{tKey('notePosted', 'Note published')}</h2>
+						<h2 className={s.cardTitle}>{pk('帖子已发布', 'Note published', 'ノートを投稿しました')}</h2>
 						<div className={s.ctaRow}>
 							<Button variant="primary" pill icon="external-link" onClick={() => navigateTo(`/notes/${postedNote.id}`)}>
-								{tKey('viewNote', 'View Note')}
+								{pk('查看帖子', 'View Note', 'ノートを表示')}
 							</Button>
 							<Button variant="tonal" pill icon="edit" onClick={() => { setPostedNote(null); setText(''); }}>
-								{tKey('postAnother', 'Post Another')}
+								{pk('再发一条', 'Post Another', 'もう一つ投稿')}
 							</Button>
 							<Button variant="default" pill icon="home" onClick={() => navigateTo('/')}>
-								{tKey('home', 'Home')}
+								{i18n.ts.home}
 							</Button>
 							<Button variant="ghost" pill icon="x" onClick={() => window.close()}>
-								{tKey('close', 'Close')}
+								{i18n.ts.close}
 							</Button>
 						</div>
 					</div>
 				) : (
 					<form className={s.form} onSubmit={(ev) => { void handlePost(ev); }}>
-						<Input label={tKey('cw', 'Content Warning (optional)')} value={cw} onChange={setCw} />
-						<Textarea label={tKey('note', 'Note Content')} value={text} onChange={setText} tall />
+						<Input label={pk('内容警告（可选）', 'Content Warning (optional)', '注釈 / CW（任意）')} value={cw} onChange={setCw} />
+						<Textarea label={i18n.ts.note} value={text} onChange={setText} tall />
 						<Select<Visibility>
-							label={tKey('visibility', 'Visibility')}
+							label={i18n.ts.visibility}
 							value={visibility}
 							onChange={setVisibility}
 							options={[
-								{ value: 'public', label: 'Public' },
-								{ value: 'home', label: 'Home' },
-								{ value: 'followers', label: 'Followers' },
-								{ value: 'specified', label: 'Direct' },
+								{ value: 'public', label: i18n.ts._visibility.public },
+								{ value: 'home', label: i18n.ts._visibility.home },
+								{ value: 'followers', label: i18n.ts._visibility.followers },
+								{ value: 'specified', label: i18n.ts._visibility.specified },
 							]}
 						/>
-						<Switch checked={localOnly} onChange={setLocalOnly} label={tKey('localOnly', 'Local only')} />
+						<Switch checked={localOnly} onChange={setLocalOnly} label={i18n.ts.localOnly} />
 						{visibleUserIds.length > 0 ? (
 							<div className={s.bannerInfo} data-testid="share-visible-users">
 								<Icon name="users" size={16} />
-								<span>Direct recipients ({visibleUserIds.length}): {visibleUserIds.join(', ')}</span>
+								<span>
+									{pk(
+										`指定收件人 (${visibleUserIds.length})：${visibleUserIds.join(', ')}`,
+										`Direct recipients (${visibleUserIds.length}): ${visibleUserIds.join(', ')}`,
+										`指定した宛先 (${visibleUserIds.length})：${visibleUserIds.join(', ')}`,
+									)}
+								</span>
 							</div>
 						) : null}
 						<div className={s.ctaRow}>
 							<Button type="submit" variant="primary" pill loading={busy} icon="send">
-								{tKey('note', 'Publish Note')}
+								{i18n.ts.note}
 							</Button>
 							<Button variant="ghost" pill onClick={() => navigateTo('/')}>
-								{tKey('cancel', 'Cancel')}
+								{i18n.ts.cancel}
 							</Button>
 						</div>
 					</form>
@@ -190,7 +198,7 @@ export function LookupView({ uri: propUri }: { uri?: string }): ReactElement {
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
-		updateDocumentTitle(tKey('lookup', 'Lookup ActivityPub / Account'));
+		updateDocumentTitle(i18n.ts.lookup);
 	}, []);
 
 	async function runLookup(targetRaw: string): Promise<void> {
@@ -220,7 +228,7 @@ export function LookupView({ uri: propUri }: { uri?: string }): ReactElement {
 			const acct = user.host ? `@${user.username}@${user.host}` : `@${user.username}`;
 			navigateTo(`/${acct}`, { mode: 'replace' });
 		} catch (err) {
-			setError(err instanceof Error ? err.message : 'Object or user not found.');
+			setError(err instanceof Error ? err.message : pk('未找到对应的对象或用户。', 'Object or user not found.', '対象のオブジェクトまたはユーザーが見つかりませんでした。'));
 		} finally {
 			setBusy(false);
 		}
@@ -238,8 +246,8 @@ export function LookupView({ uri: propUri }: { uri?: string }): ReactElement {
 				<div className={s.cardHeader}>
 					<Icon name="search" size={24} />
 					<div>
-						<h1 className={s.cardTitle}>{tKey('lookup', 'ActivityPub Lookup')}</h1>
-						<p className={s.cardSubtitle}>Resolve a fediverse URL or @user@host handle directly in Pakki.</p>
+						<h1 className={s.cardTitle}>{i18n.ts.lookup}</h1>
+						<p className={s.cardSubtitle}>{pk('在 Pakki 中直接解析联邦宇宙链接或 @user@host 账号。', 'Resolve a fediverse URL or @user@host handle directly in Pakki.', 'Fediverse の URL または @user@host を Pakki で直接照会します。')}</p>
 					</div>
 				</div>
 				{error ? (
@@ -256,15 +264,15 @@ export function LookupView({ uri: propUri }: { uri?: string }): ReactElement {
 					}}
 				>
 					<Input
-						label="URI or Handle"
+						label={pk('URI 或账号标识', 'URI or Handle', 'URI またはハンドル')}
 						value={query}
 						onChange={setQuery}
-						placeholder="https://example.social/notes/123 or @alice@example.social"
+						placeholder={pk('https://example.social/notes/123 或 @alice@example.social', 'https://example.social/notes/123 or @alice@example.social', 'https://example.social/notes/123 または @alice@example.social')}
 						icon="link"
 						disabled={busy}
 					/>
 					<Button type="submit" variant="primary" pill full loading={busy} icon="search">
-						{tKey('lookup', 'Resolve & Open')}
+						{i18n.ts.lookup}
 					</Button>
 				</form>
 			</div>
@@ -289,7 +297,7 @@ export function InstallExtensionsView(): ReactElement {
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
-		updateDocumentTitle(tKey('installExtension', 'Install Extension'));
+		updateDocumentTitle(i18n.ts._externalResourceInstaller.title);
 	}, []);
 
 	useEffect(() => {
@@ -308,7 +316,7 @@ export function InstallExtensionsView(): ReactElement {
 				setRaw(text);
 			})
 			.catch((err) => {
-				if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to fetch extension.');
+				if (!cancelled) setError(err instanceof Error ? err.message : i18n.ts._externalResourceInstaller._errors._failedToFetch.title);
 			})
 			.finally(() => {
 				if (!cancelled) setLoading(false);
@@ -339,7 +347,7 @@ export function InstallExtensionsView(): ReactElement {
 				setError(null);
 			} catch (err) {
 				setParsed(null);
-				setError(err instanceof Error ? err.message : 'Invalid JSON5 theme.');
+				setError(err instanceof Error ? err.message : i18n.ts._externalResourceInstaller._errors._themeParseFailed.title);
 			}
 			return;
 		}
@@ -363,7 +371,7 @@ export function InstallExtensionsView(): ReactElement {
 			.catch((err) => {
 				if (cancelled) return;
 				setParsed(null);
-				setError(err instanceof Error ? err.message : 'Invalid AiScript plugin.');
+				setError(err instanceof Error ? err.message : i18n.ts._externalResourceInstaller._errors._pluginParseFailed.title);
 			});
 		return () => {
 			cancelled = true;
@@ -382,17 +390,17 @@ export function InstallExtensionsView(): ReactElement {
 				commitPref('pakkiThemes', [...existing.filter((t) => t.id !== theme.id), theme]);
 				setPreviewTheme(theme);
 				setInstalled(true);
-				showToast(`${theme.name} installed!`, 'success');
+				showToast(pk(`已安装 ${theme.name}！`, `${theme.name} installed!`, `${theme.name} をインストールしました！`), 'success');
 			} else {
 				const plugin = await parseAiScriptPlugin(trimmed);
 				const existing = getPref('pakkiPlugins');
 				commitPref('pakkiPlugins', [...existing.filter((p) => p.name !== plugin.name), plugin]);
 				setInstalled(true);
-				showToast(`${plugin.name} installed!`, 'success');
+				showToast(pk(`已安装 ${plugin.name}！`, `${plugin.name} installed!`, `${plugin.name} をインストールしました！`), 'success');
 			}
 		} catch (err) {
 			setInstalled(false);
-			setError(err instanceof Error ? err.message : 'Failed to install extension.');
+			setError(err instanceof Error ? err.message : pk('安装扩展失败。', 'Failed to install extension.', '拡張機能のインストールに失敗しました。'));
 		} finally {
 			setInstalling(false);
 		}
@@ -404,8 +412,8 @@ export function InstallExtensionsView(): ReactElement {
 				<div className={s.cardHeader}>
 					<Icon name="puzzle" size={24} />
 					<div>
-						<h1 className={s.cardTitle}>{tKey('installExtension', 'Install Extension')}</h1>
-						<p className={s.cardSubtitle}>Preview theme JSON5 or AiScript plugin source before saving locally.</p>
+						<h1 className={s.cardTitle}>{i18n.ts._externalResourceInstaller.title}</h1>
+						<p className={s.cardSubtitle}>{pk('在保存到本地前预览 JSON5 主题或 AiScript 插件源码。', 'Preview theme JSON5 or AiScript plugin source before saving locally.', 'ローカルに保存する前にテーマ（JSON5）や AiScript プラグインのソースを確認できます。')}</p>
 					</div>
 				</div>
 
@@ -420,7 +428,10 @@ export function InstallExtensionsView(): ReactElement {
 					<div className={s.bannerInfo}>
 						<Icon name={parsed.kind === 'theme' ? 'palette' : 'plug'} size={18} />
 						<span>
-							{parsed.kind === 'theme' ? 'Theme' : `Plugin v${parsed.version}`} · <strong>{parsed.name}</strong> by {parsed.author}
+							{parsed.kind === 'theme' ? i18n.ts.theme : pk(`插件 v${parsed.version}`, `Plugin v${parsed.version}`, `プラグイン v${parsed.version}`)}
+							{' · '}
+							<strong>{parsed.name}</strong>
+							{pk(` · 作者：${parsed.author}`, ` by ${parsed.author}`, ` · 作者：${parsed.author}`)}
 						</span>
 					</div>
 				) : null}
@@ -434,7 +445,7 @@ export function InstallExtensionsView(): ReactElement {
 						}}
 						language={parsed?.kind === 'theme' ? 'json5' : 'aiscript'}
 						minHeight={220}
-						placeholder="Paste JSON5 theme or AiScript plugin code..."
+						placeholder={pk('粘贴 JSON5 主题或 AiScript 插件代码…', 'Paste JSON5 theme or AiScript plugin code...', 'JSON5 テーマまたは AiScript プラグインのコードを貼り付け…')}
 					/>
 				)}
 
@@ -447,15 +458,15 @@ export function InstallExtensionsView(): ReactElement {
 						disabled={!parsed || loading || installing}
 						onClick={() => { void handleInstall(); }}
 					>
-						{installed ? 'Installed' : 'Install Extension'}
+						{installed ? i18n.ts.installed : i18n.ts.install}
 					</Button>
 					{parsed?.kind === 'theme' ? (
 						<Button variant="tonal" pill icon="eye" onClick={() => setPreviewTheme(parsed.theme)}>
-							Preview Theme
+							{pk('预览主题', 'Preview Theme', 'テーマをプレビュー')}
 						</Button>
 					) : null}
 					<Button variant="ghost" pill onClick={() => { setPreviewTheme(null); navigateTo('/'); }}>
-						{tKey('close', 'Done')}
+						{i18n.ts.close}
 					</Button>
 				</div>
 			</div>

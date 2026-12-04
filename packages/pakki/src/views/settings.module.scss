@@ -102,11 +102,18 @@
 	border-radius: var(--pakki-radius-sm);
 	corner-shape: var(--pakki-corner);
 	color: var(--MI_THEME-fg);
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--MI_THEME-buttonHoverBg);
 		}
+	}
+
+	&:active {
+		background: var(--MI_THEME-buttonHoverBg);
+		transform: scale(0.94);
 	}
 }
 

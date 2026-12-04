@@ -9,7 +9,7 @@ import { url as serverUrl } from '@@/js/config.js';
 import { pakkiApi } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { confirmDialog, openPostForm, showToast } from '@/core/overlay.js';
-import { copyToClipboard } from '@/core/pakki-copy.js';
+import { copyToClipboard, pk } from '@/core/pakki-copy.js';
 import { navigateTo } from '@/core/router.js';
 import { getAccount } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
@@ -106,39 +106,50 @@ export const PlayView = memo(({
 		setScript(f?.script ?? PLAY_PRESET_DEFAULT);
 	}, []);
 
-	const loadHub = useCallback(async (queryOverride?: string) => {
+	const loadHub = useCallback(async (queryOverride?: string, opts?: { silent?: boolean }) => {
 		if (tab === 'search') {
 			const q = (queryOverride ?? debouncedQuery).trim();
 			if (!q) {
 				setItems([]);
 				return;
 			}
-			const res = await pakkiApi<Misskey.entities.Flash[]>('flash/search', { query: q, limit: 20 }).catch(() => []);
-			setItems(Array.isArray(res) ? res : []);
+			const res = await pakkiApi<Misskey.entities.Flash[]>('flash/search', { query: q, limit: 20 }).catch(() => null);
+			if (res !== null || !opts?.silent) {
+				setItems(Array.isArray(res) ? res : []);
+			}
 			return;
 		}
 		if (tab === 'liked') {
-			const res = await pakkiApi<Array<{ id: string; flash: Misskey.entities.Flash }>>('flash/my-likes', { limit: 20 }).catch(() => []);
-			setItems(Array.isArray(res) ? res.map((x) => x.flash) : []);
+			const res = await pakkiApi<Array<{ id: string; flash: Misskey.entities.Flash }>>('flash/my-likes', { limit: 20 }).catch(() => null);
+			if (res !== null || !opts?.silent) {
+				setItems(Array.isArray(res) ? res.map((x) => x.flash) : []);
+			}
 			return;
 		}
 		const ep = tab === 'my' ? 'flash/my' : 'flash/featured';
-		const res = await pakkiApi<Misskey.entities.Flash[]>(ep, { limit: 20 }).catch(() => []);
-		setItems(Array.isArray(res) ? res : []);
+		const res = await pakkiApi<Misskey.entities.Flash[]>(ep, { limit: 20 }).catch(() => null);
+		if (res !== null || !opts?.silent) {
+			setItems(Array.isArray(res) ? res : []);
+		}
 	}, [debouncedQuery, tab]);
 
-	const loadDetail = useCallback(async () => {
+	const loadDetail = useCallback(async (opts?: { silent?: boolean }) => {
 		if (!activeId) return;
-		stopRuntime();
-		setDetailLoading(true);
-		setDetailError(false);
+		if (!opts?.silent) {
+			stopRuntime();
+			setDetailLoading(true);
+			setDetailError(false);
+		}
 		try {
 			const res = await pakkiApi<Misskey.entities.Flash>('flash/show', { flashId: activeId });
+			setDetailError(false);
 			setFlash(res);
 			if (mode === 'edit') syncEditor(res);
 		} catch {
-			setFlash(null);
-			setDetailError(true);
+			if (!opts?.silent) {
+				setFlash(null);
+				setDetailError(true);
+			}
 		} finally {
 			setDetailLoading(false);
 		}
@@ -249,7 +260,7 @@ export const PlayView = memo(({
 			icon="player-play"
 			actions={actions}
 		>
-			<PullToRefresh onRefresh={mode === 'hub' ? loadHub : loadDetail}>
+			<PullToRefresh onRefresh={() => (mode === 'hub' ? loadHub(undefined, { silent: true }) : loadDetail({ silent: true }))}>
 				<div className="_spacer" style={{ '--MI_SPACER-w': '820px' } as CSSProperties}>
 					{mode === 'new' || mode === 'edit' ? (
 						<div className={styles.stack}>
@@ -265,15 +276,15 @@ export const PlayView = memo(({
 							/>
 							<Textarea value={summary} onChange={setSummary} label={tr(i18n.ts._play?.summary, 'Summary')} />
 							<div className={styles.row}>
-								<Button size="sm" onClick={() => setScript(PLAY_PRESET_DEFAULT)}>Hello Preset</Button>
-								<Button size="sm" onClick={() => setScript(PLAY_PRESET_COUNTER)}>Counter Preset</Button>
+								<Button size="sm" onClick={() => setScript(PLAY_PRESET_DEFAULT)}>{pk('示例模板', 'Hello Preset', 'サンプル')}</Button>
+								<Button size="sm" onClick={() => setScript(PLAY_PRESET_COUNTER)}>{pk('计数器模板', 'Counter Preset', 'カウンター')}</Button>
 							</div>
 							<CodeEditor
 								value={script}
 								onChange={setScript}
 								language="aiscript"
 								minHeight={280}
-								statusText={syntaxErr ? syntaxErr : 'Syntax OK'}
+								statusText={syntaxErr ? syntaxErr : pk('语法正常', 'Syntax OK', '構文OK')}
 								statusValid={!syntaxErr}
 							/>
 							<div className={styles.rowBetween}>
@@ -302,7 +313,7 @@ export const PlayView = memo(({
 								<div className={styles.row}>
 									<Button size="sm" icon="refresh" onClick={() => void loadDetail()}>{i18n.ts.retry}</Button>
 									<Button size="sm" variant="tonal" icon="arrow-left" onClick={() => navigateTo('/play')}>
-										Play
+										{pk('返回 Play', 'Play', 'Play に戻る')}
 									</Button>
 								</div>
 							</div>
@@ -310,7 +321,7 @@ export const PlayView = memo(({
 							<div className={styles.stack}>
 								<div className={styles.rowBetween}>
 									<Button size="sm" icon="arrow-left" onClick={() => { stopRuntime(); navigateTo('/play'); }}>
-										Play
+										{pk('返回 Play', 'Play', 'Play に戻る')}
 									</Button>
 									<div className={styles.row}>
 										{started && (
@@ -356,7 +367,7 @@ export const PlayView = memo(({
 											<h2 style={{ margin: 0 }}>{flash.title}</h2>
 											{flash.summary && <MfmRenderer text={flash.summary} />}
 											<Button variant="primary" size="lg" pill icon="player-play" onClick={() => startRuntime(flash)}>
-												Play
+												{pk('运行', 'Play', '実行')}
 											</Button>
 										</div>
 									) : (

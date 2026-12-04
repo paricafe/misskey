@@ -7,6 +7,7 @@ import { memo, useCallback, useEffect, useState } from 'react';
 import { pakkiApi } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { confirmDialog, showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { navigateTo } from '@/core/router.js';
 import { useSession } from '@/core/session.js';
 import { TimeText } from '@/note/Primitives.js';
@@ -35,6 +36,19 @@ const WEBHOOK_EVENTS = [
 	'reply',
 	'renote',
 ] as const;
+
+function getWebhookEventLabel(ev: string): string {
+	switch (ev) {
+		case 'mention': return i18n.ts._webhookSettings._events.mention;
+		case 'follow': return i18n.ts._webhookSettings._events.follow;
+		case 'followed': return i18n.ts._webhookSettings._events.followed;
+		case 'note': return i18n.ts._webhookSettings._events.note;
+		case 'reply': return i18n.ts._webhookSettings._events.reply;
+		case 'renote': return i18n.ts._webhookSettings._events.renote;
+		case 'unfollow': return pk('取消关注时', 'When unfollowing a user', 'フォローを解除したとき');
+		default: return ev;
+	}
+}
 
 export const WebhookSection = memo(({ subParam }: { subParam?: string }) => {
 	const { account: me } = useSession();
@@ -115,7 +129,7 @@ export const WebhookSection = memo(({ subParam }: { subParam?: string }) => {
 
 	const saveWebhook = async () => {
 		if (!name.trim() || !url.trim()) {
-			showToast('Name and URL are required', 'info');
+			showToast(pk('请填写名称和 URL', 'Name and URL are required', '名前とURLは必須です'), 'info');
 			return;
 		}
 		setSaving(true);
@@ -127,7 +141,7 @@ export const WebhookSection = memo(({ subParam }: { subParam?: string }) => {
 					secret: secret.trim(),
 					on: events,
 				});
-				showToast('Webhook created', 'success');
+				showToast(pk('Webhook 已创建', 'Webhook created', 'Webhookを作成しました'), 'success');
 			} else if (editingId) {
 				await pakkiApi('i/webhooks/update', {
 					webhookId: editingId,
@@ -137,7 +151,7 @@ export const WebhookSection = memo(({ subParam }: { subParam?: string }) => {
 					on: events,
 					active,
 				});
-				showToast('Webhook updated', 'success');
+				showToast(pk('Webhook 已更新', 'Webhook updated', 'Webhookを更新しました'), 'success');
 			}
 			setEditingId(null);
 			if (subParam) navigateTo('/settings/webhook');
@@ -157,7 +171,7 @@ export const WebhookSection = memo(({ subParam }: { subParam?: string }) => {
 				webhookId: webhook.id,
 				type: evType,
 			});
-			showToast(`Test event (${evType}) sent`, 'success');
+			showToast(pk(`已发送测试事件 (${evType})`, `Test event (${evType}) sent`, `テストイベント (${evType}) を送信しました`), 'success');
 			await loadWebhooks();
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
@@ -167,14 +181,17 @@ export const WebhookSection = memo(({ subParam }: { subParam?: string }) => {
 	};
 
 	const deleteWebhook = async (webhook: UserWebhook) => {
-		const ok = await confirmDialog(`Delete webhook "${webhook.name}"?`, tr(i18n.ts.delete, 'Delete Webhook'));
+		const ok = await confirmDialog(
+			pk(`确定删除 Webhook “${webhook.name}”吗？`, `Delete webhook "${webhook.name}"?`, `Webhook「${webhook.name}」を削除しますか？`),
+			tr(i18n.ts.delete, 'Delete Webhook'),
+		);
 		if (!ok) return;
 		setSaving(true);
 		try {
 			await pakkiApi('i/webhooks/delete', { webhookId: webhook.id });
 			setWebhooks((prev) => prev.filter((w) => w.id !== webhook.id));
 			if (editingId === webhook.id) setEditingId(null);
-			showToast('Webhook deleted', 'info');
+			showToast(pk('Webhook 已删除', 'Webhook deleted', 'Webhookを削除しました'), 'info');
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
 		} finally {
@@ -186,7 +203,7 @@ export const WebhookSection = memo(({ subParam }: { subParam?: string }) => {
 		<div className={styles.stack}>
 			{editingId != null && (
 				<SectionCard
-					title={editingId === 'new' ? tr(i18n.ts._webhookSettings.createWebhook, 'Create Webhook') : 'Edit Webhook'}
+					title={editingId === 'new' ? i18n.ts._webhookSettings.createWebhook : i18n.ts._webhookSettings.modifyWebhook}
 					icon="webhook"
 					actions={(
 						<Button size="sm" icon="x" onClick={() => setEditingId(null)}>
@@ -196,18 +213,18 @@ export const WebhookSection = memo(({ subParam }: { subParam?: string }) => {
 				>
 					<div className={styles.stack}>
 						<Input label={tr(i18n.ts.name, 'Name')} value={name} onChange={setName} maxLength={100} />
-						<Input label="Endpoint URL" type="url" value={url} onChange={setUrl} placeholder="https://example.com/hook" maxLength={1024} />
-						<Input label="Secret" type="password" value={secret} onChange={setSecret} maxLength={1024} />
+						<Input label={pk('目标 URL', 'Endpoint URL', 'エンドポイントURL')} type="url" value={url} onChange={setUrl} placeholder="https://example.com/hook" maxLength={1024} />
+						<Input label={i18n.ts._webhookSettings.secret} type="password" value={secret} onChange={setSecret} maxLength={1024} />
 						{editingId !== 'new' && (
-							<Switch label="Active" checked={active} onChange={setActive} />
+							<Switch label={i18n.ts._webhookSettings.active} checked={active} onChange={setActive} />
 						)}
 						<div className={styles.stackSm}>
-							<span className={styles.mutedText}>Trigger Events</span>
+							<span className={styles.mutedText}>{i18n.ts._webhookSettings.trigger}</span>
 							<div className={styles.splitGrid}>
 								{WEBHOOK_EVENTS.map((ev) => (
 									<Checkbox
 										key={ev}
-										label={ev}
+										label={getWebhookEventLabel(ev)}
 										checked={events.includes(ev)}
 										onChange={(checked) => toggleEvent(ev, checked)}
 									/>
@@ -240,7 +257,9 @@ export const WebhookSection = memo(({ subParam }: { subParam?: string }) => {
 				{loading ? (
 					<CenterLoading />
 				) : webhooks.length === 0 ? (
-					<span className={styles.mutedText}>{tr(i18n.ts.noData, 'No webhooks configured.')}</span>
+					<span className={styles.mutedText}>
+						{pk('尚未配置任何 Webhook。', 'No webhooks configured.', '設定済みの Webhook はありません。')}
+					</span>
 				) : (
 					<div className={styles.stack}>
 						{webhooks.map((hook) => {
@@ -252,9 +271,9 @@ export const WebhookSection = memo(({ subParam }: { subParam?: string }) => {
 										? 'success'
 										: 'error';
 							const statusLabel = !hook.active
-								? 'Paused'
+								? pk('已暂停', 'Paused', '一時停止')
 								: hook.latestStatus == null
-									? 'Idle'
+									? pk('空闲', 'Idle', '待機中')
 									: `HTTP ${hook.latestStatus}`;
 							return (
 								<div key={hook.id} className={styles.listCard}>
@@ -265,7 +284,7 @@ export const WebhookSection = memo(({ subParam }: { subParam?: string }) => {
 										</div>
 										<div className={styles.row}>
 											<Button size="sm" icon="player-play" disabled={saving} onClick={() => void testWebhook(hook)}>
-												Test
+												{pk('测试', 'Test', 'テスト')}
 											</Button>
 											<Button size="sm" icon="pencil" onClick={() => openEditor(hook)}>
 												{tr(i18n.ts.edit, 'Edit')}
@@ -274,9 +293,9 @@ export const WebhookSection = memo(({ subParam }: { subParam?: string }) => {
 										</div>
 									</div>
 									<KeyValueRow label="URL" value={hook.url} monospace />
-									<KeyValueRow label="Events" value={hook.on.join(', ') || 'None'} />
+									<KeyValueRow label={i18n.ts._webhookSettings.trigger} value={hook.on.map(getWebhookEventLabel).join(', ') || i18n.ts.none} />
 									{hook.latestSentAt && (
-										<KeyValueRow label="Last delivery" value={<TimeText time={hook.latestSentAt} mode="detail" />} />
+										<KeyValueRow label={pk('最近投递', 'Last delivery', '最終配信')} value={<TimeText time={hook.latestSentAt} mode="detail" />} />
 									)}
 								</div>
 							);

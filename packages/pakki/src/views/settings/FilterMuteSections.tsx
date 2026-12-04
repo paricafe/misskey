@@ -8,6 +8,7 @@ import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { commitPref, usePref } from '@/core/preferences.js';
 import { patchAccount, useSession } from '@/core/session.js';
 import { Button, Icon, Input, SectionCard, Switch, Textarea } from '@/ui/index.js';
@@ -95,7 +96,9 @@ export const InstanceMuteSection = memo(() => {
 					</div>
 
 					{instances.length === 0 ? (
-						<span className={styles.mutedText}>No federated domains muted.</span>
+						<span className={styles.mutedText}>
+							{pk('尚未隐藏任何联邦域名。', 'No federated domains muted.', 'ミュート中の外部ドメインはありません。')}
+						</span>
 					) : (
 						<div className={widgetStyles.chipList}>
 							{instances.map((host) => (
@@ -117,10 +120,10 @@ export const InstanceMuteSection = memo(() => {
 				</div>
 			</SectionCard>
 
-			<SectionCard title="Bulk Host Editor" icon="list">
+			<SectionCard title={pk('批量域名编辑', 'Bulk Host Editor', 'ドメイン一括編集')} icon="list">
 				<div className={styles.stack}>
 					<Textarea
-						label="One hostname per line"
+						label={i18n.ts._instanceMute.instanceMuteDescription2}
 						code
 						tall
 						value={bulkText}
@@ -165,7 +168,7 @@ export const WordMuteSection = memo(() => {
 			parsedSoft = textToMuteWords(softText);
 			parsedHard = textToMuteWords(hardText);
 		} catch (err) {
-			showToast(`Invalid RegExp: ${normalizeApiError(err)}`, 'error');
+			showToast(pk(`无效的正则表达式：${normalizeApiError(err)}`, `Invalid RegExp: ${normalizeApiError(err)}`, `無効な正規表現: ${normalizeApiError(err)}`), 'error');
 			return;
 		}
 		setSaving(true);
@@ -186,27 +189,27 @@ export const WordMuteSection = memo(() => {
 	return (
 		<div className={styles.stack}>
 			<InfoBanner icon="message-off">
-				Enter one rule per line. Separate words with spaces to require all words in one note, or wrap a rule in /regex/i.
+				{i18n.ts._wordMute.muteWordsDescription} {i18n.ts._wordMute.muteWordsDescription2}
 			</InfoBanner>
 
 			<SectionCard title={tr(i18n.ts.wordMute, 'Muted Words')} icon="message-off">
 				<div className={styles.stack}>
 					<Textarea
-						label="Soft mute words (collapsible placeholder)"
+						label={i18n.ts.wordMute}
 						code
 						tall
 						value={softText}
 						onChange={setSoftText}
 					/>
 					<Textarea
-						label="Hard mute words (hidden completely)"
+						label={i18n.ts.hardWordMute}
 						code
 						tall
 						value={hardText}
 						onChange={setHardText}
 					/>
 					<Switch
-						label="Reveal matched soft-muted word in warning"
+						label={i18n.ts.showMutedWord}
 						checked={showSoftWordMutedWord}
 						onChange={(next) => commitPref('showSoftWordMutedWord', next)}
 					/>

@@ -8,6 +8,7 @@ import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { openDrivePicker, openPostForm, showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { navigateTo } from '@/core/router.js';
 import { getAccount } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
@@ -88,7 +89,7 @@ export const ChannelsView = memo(({
 		setIsArchived(Boolean(ch?.isArchived));
 	}, []);
 
-	const loadHub = useCallback(async (queryOverride?: string) => {
+	const loadHub = useCallback(async (queryOverride?: string, opts?: { silent?: boolean }) => {
 		if (tab === 'search') {
 			const q = (queryOverride ?? debouncedQuery).trim();
 			if (!q) {
@@ -99,8 +100,10 @@ export const ChannelsView = memo(({
 				query: q,
 				type: searchType,
 				limit: 20,
-			}).catch(() => []);
-			setChannels(Array.isArray(res) ? res : []);
+			}).catch(() => null);
+			if (res !== null || !opts?.silent) {
+				setChannels(Array.isArray(res) ? res : []);
+			}
 			return;
 		}
 		const ep = tab === 'followed'
@@ -110,21 +113,28 @@ export const ChannelsView = memo(({
 				: tab === 'owned'
 					? 'channels/owned'
 					: 'channels/featured';
-		const res = await pakkiApi<Misskey.entities.Channel[]>(ep, ep === 'channels/featured' || ep === 'channels/my-favorites' ? {} : { limit: 20 }).catch(() => []);
-		setChannels(Array.isArray(res) ? res : []);
+		const res = await pakkiApi<Misskey.entities.Channel[]>(ep, ep === 'channels/featured' || ep === 'channels/my-favorites' ? {} : { limit: 20 }).catch(() => null);
+		if (res !== null || !opts?.silent) {
+			setChannels(Array.isArray(res) ? res : []);
+		}
 	}, [debouncedQuery, searchType, tab]);
 
-	const loadDetail = useCallback(async () => {
+	const loadDetail = useCallback(async (opts?: { silent?: boolean }) => {
 		if (!activeId) return;
-		setDetailLoading(true);
-		setDetailError(false);
+		if (!opts?.silent) {
+			setDetailLoading(true);
+			setDetailError(false);
+		}
 		try {
 			const ch = await pakkiApi<Misskey.entities.Channel>('channels/show', { channelId: activeId });
+			setDetailError(false);
 			setDetail(ch);
 			if (mode === 'edit') syncFormFromChannel(ch);
 		} catch {
-			setDetail(null);
-			setDetailError(true);
+			if (!opts?.silent) {
+				setDetail(null);
+				setDetailError(true);
+			}
 		} finally {
 			setDetailLoading(false);
 		}
@@ -236,7 +246,7 @@ export const ChannelsView = memo(({
 
 	return (
 		<PageWithHeader title={title} icon="device-tv" actions={actions}>
-			<PullToRefresh onRefresh={mode === 'hub' ? loadHub : loadDetail}>
+			<PullToRefresh onRefresh={() => (mode === 'hub' ? loadHub(undefined, { silent: true }) : loadDetail({ silent: true }))}>
 				<div className="_spacer" style={{ '--MI_SPACER-w': '860px' } as CSSProperties}>
 					{mode === 'new' || mode === 'edit' ? (
 						<div className={styles.stack}>
@@ -264,7 +274,7 @@ export const ChannelsView = memo(({
 									onChange={setAllowExternal}
 									label={tr(i18n.ts._channel?.allowRenoteToExternal, 'Allow external renotes')}
 								/>
-								{mode === 'edit' && <Switch checked={isArchived} onChange={setIsArchived} label="Archived" />}
+								{mode === 'edit' && <Switch checked={isArchived} onChange={setIsArchived} label={pk('已归档', 'Archived', 'アーカイブ済み')} />}
 							</div>
 							<div className={styles.rowBetween}>
 								<Button onClick={() => navigateTo(activeId ? `/channels/${activeId}` : '/channels')}>{i18n.ts.cancel}</Button>

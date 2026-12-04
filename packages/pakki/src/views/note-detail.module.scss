@@ -19,11 +19,18 @@
 	font-weight: 600;
 	font-size: 95%;
 	text-align: center;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-control-hover);
 		}
+	}
+
+	&:active:not(:disabled) {
+		background: var(--pakki-surface-control-hover);
+		transform: scale(0.97);
 	}
 }
 
@@ -144,12 +151,18 @@
 	font-size: 1em;
 	text-align: center;
 	cursor: pointer;
-	transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out);
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			color: var(--MI_THEME-fg);
 		}
+	}
+
+	&:active {
+		color: var(--MI_THEME-fg);
+		transform: scale(0.97);
 	}
 }
 
@@ -180,12 +193,23 @@
 	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface-control);
 	font-size: 0.88em;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
+
+	&:active {
+		background: var(--pakki-surface-control-hover);
+		transform: scale(0.95);
+	}
 }
 
 .reactionTabActive {
 	background: var(--pakki-cta-bg);
 	color: var(--pakki-cta-fg);
 	font-weight: 700;
+
+	&:active {
+		background: var(--pakki-cta-hover);
+	}
 }
 
 .reactionRow {
@@ -196,6 +220,13 @@
 	border-radius: var(--pakki-radius-md);
 	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface);
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
+
+	&:active {
+		background: var(--pakki-surface-hover);
+		transform: scale(0.985);
+	}
 }
 
 .reactionAvatar {

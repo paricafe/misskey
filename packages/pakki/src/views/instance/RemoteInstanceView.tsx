@@ -8,7 +8,9 @@ import { reverseSeries, SvgChart, type ChartSpan } from './SvgChart.js';
 import s from './instance.module.scss';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
+import { i18n } from '@/core/i18n.js';
 import { confirmDialog, showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { updateDocumentTitle } from '@/core/router.js';
 import { useSession } from '@/core/session.js';
 import { Button, SectionCard, Spinner, Textarea } from '@/ui/index.js';
@@ -87,7 +89,11 @@ export function RemoteInstanceView({ host }: { host: string }): ReactElement {
 	async function toggleSuspend(): Promise<void> {
 		if (!info) return;
 		const next = !info.isSuspended;
-		const ok = await confirmDialog(`${next ? 'Suspend' : 'Unsuspend'} federation with ${host}?`);
+		const ok = await confirmDialog(
+			next
+				? pk(`确定暂停与 ${host} 的联邦通信吗？`, `Suspend federation with ${host}?`, `${host} との連合を停止しますか？`)
+				: pk(`确定恢复与 ${host} 的联邦通信吗？`, `Unsuspend federation with ${host}?`, `${host} との連合を再開しますか？`),
+		);
 		if (!ok) return;
 		setBusy(true);
 		try {
@@ -96,10 +102,15 @@ export function RemoteInstanceView({ host }: { host: string }): ReactElement {
 				isSuspended: next,
 				moderationNote: modNote,
 			});
-			showToast(next ? 'Instance suspended.' : 'Instance unsuspended.', 'success');
+			showToast(
+				next
+					? pk('已暂停该服务器联邦通信。', 'Instance suspended.', 'サーバーの配信を停止しました。')
+					: pk('已恢复该服务器联邦通信。', 'Instance unsuspended.', 'サーバーの配信を再開しました。'),
+				'success',
+			);
 			await loadAll(span);
 		} catch (err) {
-			showToast(err instanceof Error ? err.message : 'Action failed.', 'error');
+			showToast(err instanceof Error ? err.message : pk('操作失败。', 'Action failed.', '操作に失敗しました。'), 'error');
 		} finally {
 			setBusy(false);
 		}
@@ -112,9 +123,9 @@ export function RemoteInstanceView({ host }: { host: string }): ReactElement {
 				host,
 				moderationNote: modNote,
 			});
-			showToast('Moderation note saved.', 'success');
+			showToast(pk('管理笔记已保存。', 'Moderation note saved.', 'モデレーションノートを保存しました。'), 'success');
 		} catch (err) {
-			showToast(err instanceof Error ? err.message : 'Failed to save.', 'error');
+			showToast(err instanceof Error ? err.message : pk('保存失败。', 'Failed to save.', '保存に失敗しました。'), 'error');
 		} finally {
 			setBusy(false);
 		}
@@ -124,10 +135,10 @@ export function RemoteInstanceView({ host }: { host: string }): ReactElement {
 		setBusy(true);
 		try {
 			await pakkiApi('admin/federation/refresh-remote-instance-metadata', { host });
-			showToast('Metadata refresh queued.', 'success');
+			showToast(pk('已将元数据刷新加入队列。', 'Metadata refresh queued.', 'メタデータの更新をキューに追加しました。'), 'success');
 			await loadAll(span);
 		} catch (err) {
-			showToast(err instanceof Error ? err.message : 'Refresh failed.', 'error');
+			showToast(err instanceof Error ? err.message : pk('刷新失败。', 'Refresh failed.', '更新に失敗しました。'), 'error');
 		} finally {
 			setBusy(false);
 		}
@@ -141,9 +152,14 @@ export function RemoteInstanceView({ host }: { host: string }): ReactElement {
 			const nextList = mediaSilenced ? list.filter((h) => h !== host) : [...new Set([...list, host])];
 			await pakkiApi('admin/update-meta', { mediaSilencedHosts: nextList });
 			setMediaSilenced(!mediaSilenced);
-			showToast(!mediaSilenced ? 'NSFW / Media silence enabled.' : 'Media silence disabled.', 'success');
+			showToast(
+				!mediaSilenced
+					? pk('已开启敏感 / 媒体静音。', 'NSFW / Media silence enabled.', 'メディアサイレンスを有効にしました。')
+					: pk('已关闭媒体静音。', 'Media silence disabled.', 'メディアサイレンスを無効にしました。'),
+				'success',
+			);
 		} catch (err) {
-			showToast(err instanceof Error ? err.message : 'Update failed.', 'error');
+			showToast(err instanceof Error ? err.message : pk('更新失败。', 'Update failed.', '更新に失敗しました。'), 'error');
 		} finally {
 			setBusy(false);
 		}
@@ -156,7 +172,7 @@ export function RemoteInstanceView({ host }: { host: string }): ReactElement {
 					<Spinner />
 				) : !info ? (
 					<SectionCard title={host} icon="world">
-						<div className={s.muted}>Instance information could not be loaded.</div>
+						<div className={s.muted}>{pk('无法加载服务器信息。', 'Instance information could not be loaded.', 'サーバー情報を読み込めませんでした。')}</div>
 					</SectionCard>
 				) : (
 					<div className={s.stack}>
@@ -168,11 +184,11 @@ export function RemoteInstanceView({ host }: { host: string }): ReactElement {
 								<div>
 									<h2 className={s.title}>{info.name || host}</h2>
 									<div className={s.muted}>
-										{info.softwareName ? `${info.softwareName} ${info.softwareVersion ?? ''}` : 'Unknown software'}
+										{info.softwareName ? `${info.softwareName} ${info.softwareVersion ?? ''}` : pk('未知软件', 'Unknown software', '不明なソフトウェア')}
 									</div>
 								</div>
-								{info.isSuspended ? <span className={`${s.badge} ${s.badgeDanger}`}>Suspended</span> : null}
-								{info.isNotResponding ? <span className={`${s.badge} ${s.badgeWarn}`}>Unreachable</span> : null}
+								{info.isSuspended ? <span className={`${s.badge} ${s.badgeDanger}`}>{i18n.ts.suspended}</span> : null}
+								{info.isNotResponding ? <span className={`${s.badge} ${s.badgeWarn}`}>{i18n.ts.notResponding}</span> : null}
 							</div>
 							{info.description ? <p>{info.description}</p> : null}
 						</SectionCard>
@@ -180,53 +196,53 @@ export function RemoteInstanceView({ host }: { host: string }): ReactElement {
 						<div className={s.kpiGrid}>
 							<div className={s.kpiCard}>
 								<div className={s.kpiVal}>{info.usersCount.toLocaleString()}</div>
-								<div className={s.kpiLbl}>Users</div>
+								<div className={s.kpiLbl}>{i18n.ts.users}</div>
 							</div>
 							<div className={s.kpiCard}>
 								<div className={s.kpiVal}>{info.notesCount.toLocaleString()}</div>
-								<div className={s.kpiLbl}>Notes</div>
+								<div className={s.kpiLbl}>{i18n.ts.notes}</div>
 							</div>
 							<div className={s.kpiCard}>
 								<div className={s.kpiVal}>{info.followingCount.toLocaleString()}</div>
-								<div className={s.kpiLbl}>Following</div>
+								<div className={s.kpiLbl}>{i18n.ts.following}</div>
 							</div>
 							<div className={s.kpiCard}>
 								<div className={s.kpiVal}>{info.followersCount.toLocaleString()}</div>
-								<div className={s.kpiLbl}>Followers</div>
+								<div className={s.kpiLbl}>{i18n.ts.followers}</div>
 							</div>
 						</div>
 
 						{chart ? (
 							<SvgChart
-								title={`Instance Traffic (${host})`}
+								title={pk(`服务器流量 (${host})`, `Instance Traffic (${host})`, `サーバートラフィック (${host})`)}
 								span={span}
 								onChangeSpan={setSpan}
 								series={[
-									{ id: 'ok', label: 'Delivered OK', color: '#86b300', values: reverseSeries(chart.requests?.succeeded) },
-									{ id: 'recv', label: 'Inbox Received', color: '#3b82f6', values: reverseSeries(chart.requests?.received) },
-									{ id: 'fail', label: 'Failed', color: '#ef4444', values: reverseSeries(chart.requests?.failed) },
+									{ id: 'ok', label: pk('投递成功', 'Delivered OK', '配信成功'), color: '#86b300', values: reverseSeries(chart.requests?.succeeded) },
+									{ id: 'recv', label: pk('收件箱接收', 'Inbox Received', 'Inbox 受信'), color: '#3b82f6', values: reverseSeries(chart.requests?.received) },
+									{ id: 'fail', label: pk('失败', 'Failed', '失敗'), color: '#ef4444', values: reverseSeries(chart.requests?.failed) },
 								]}
 							/>
 						) : null}
 
 						{isMod ? (
-							<SectionCard title="Moderation" icon="shield">
+							<SectionCard title={i18n.ts.moderation} icon="shield">
 								<div className={s.stack}>
 									<div className={s.toolbar}>
 										<Button variant={info.isSuspended ? 'primary' : 'danger'} pill loading={busy} icon="ban" onClick={() => { void toggleSuspend(); }}>
-											{info.isSuspended ? 'Unsuspend Instance' : 'Suspend Instance'}
+											{info.isSuspended ? pk('恢复服务器联邦', 'Unsuspend Instance', 'サーバーの配信を再開') : pk('暂停服务器联邦', 'Suspend Instance', 'サーバーの配信を停止')}
 										</Button>
 										<Button variant="tonal" pill loading={busy} icon="refresh" onClick={() => { void refreshMeta(); }}>
-											Refresh Metadata
+											{pk('刷新元数据', 'Refresh Metadata', 'メタデータを更新')}
 										</Button>
 										{isAdmin ? (
 											<Button variant="default" pill loading={busy} icon="eye-off" onClick={() => { void toggleMediaSilence(); }}>
-												{mediaSilenced ? 'Unmark NSFW / Media Silence' : 'Mark NSFW / Media Silence'}
+												{mediaSilenced ? pk('取消敏感 / 媒体静音', 'Unmark NSFW / Media Silence', 'メディアサイレンスを解除') : i18n.ts.mediaSilenceThisInstance}
 											</Button>
 										) : null}
 									</div>
 									<Textarea
-										label="Internal Moderation Note"
+										label={i18n.ts.moderationNote}
 										value={modNote}
 										onChange={setModNote}
 										onSave={() => { void saveModNote(); }}
@@ -236,9 +252,9 @@ export function RemoteInstanceView({ host }: { host: string }): ReactElement {
 							</SectionCard>
 						) : null}
 
-						<SectionCard title="Known Users" icon="users">
+						<SectionCard title={pk('已知用户', 'Known Users', '既知のユーザー')} icon="users">
 							{users.length === 0 ? (
-								<div className={s.muted}>No cached remote users found.</div>
+								<div className={s.muted}>{pk('未找到已缓存的远程用户。', 'No cached remote users found.', 'キャッシュされたリモートユーザーは見つかりませんでした。')}</div>
 							) : (
 								<div className={s.gridCards}>
 									{users.map((u) => (

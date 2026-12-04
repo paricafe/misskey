@@ -5,6 +5,7 @@
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type * as Misskey from 'misskey-js';
+import { pk } from '@/core/pakki-copy.js';
 import { getStoreVal } from '@/core/preferences.js';
 import { Button } from '@/ui/index.js';
 import s from './auth.module.scss';
@@ -154,7 +155,7 @@ export function CaptchaBox({ config, onToken }: { config: ActiveCaptchaConfig; o
 				<input
 					type="text"
 					value={testInput}
-					placeholder="Enter captcha token"
+					placeholder={pk('输入验证码令牌', 'Enter captcha token', 'CAPTCHAトークンを入力')}
 					data-testid="testcaptcha-input"
 					onChange={(ev) => {
 						setTestInput(ev.target.value);
@@ -172,7 +173,7 @@ export function CaptchaBox({ config, onToken }: { config: ActiveCaptchaConfig; o
 						setTestSubmitted(val.length > 0);
 					}}
 				>
-					Verify
+					{pk('验证', 'Verify', '認証')}
 				</Button>
 			</div>
 		);
@@ -184,11 +185,11 @@ export function CaptchaBox({ config, onToken }: { config: ActiveCaptchaConfig; o
 			<div data-testid="captcha-box" data-provider="mcaptcha">
 				<iframe title="mCaptcha" src={iframeUrl} style={{ border: 'none', width: '100%', maxWidth: '320px', height: '80px' }} />
 			</div>
-		) : <div className={s.bannerError}>mCaptcha configuration is missing.</div>;
+		) : <div className={s.bannerError}>{pk('缺少 mCaptcha 配置。', 'mCaptcha configuration is missing.', 'mCaptcha の設定がありません。')}</div>;
 	}
 
 	if (loadError) {
-		return <div className={s.bannerError} data-testid="captcha-box" data-provider={config.provider}>Failed to load captcha widget.</div>;
+		return <div className={s.bannerError} data-testid="captcha-box" data-provider={config.provider}>{pk('验证码组件加载失败。', 'Failed to load captcha widget.', 'CAPTCHAウィジェットの読み込みに失敗しました。')}</div>;
 	}
 
 	return <div ref={containerRef} data-testid="captcha-box" data-provider={config.provider} />;

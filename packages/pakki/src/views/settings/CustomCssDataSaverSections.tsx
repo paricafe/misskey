@@ -6,6 +6,7 @@
 import { memo, useState } from 'react';
 import { i18n, tr } from '@/core/i18n.js';
 import { confirmDialog, showToast } from '@/core/overlay.js';
+import { pk } from '@/core/pakki-copy.js';
 import { isPakkiLockedPrefKey } from '@/core/pakki-locks.js';
 import { commitPref, usePref } from '@/core/preferences.js';
 import { Button, CodeEditor, SectionCard, Switch } from '@/ui/index.js';
@@ -54,12 +55,15 @@ export const CustomCssSection = memo(() => {
 			syncCustomCssElement(css);
 			showToast(tr(i18n.ts.saved, 'Custom CSS applied'), 'success');
 		} catch (err) {
-			showToast(err instanceof Error ? err.message : 'Failed to save Custom CSS', 'error');
+			showToast(err instanceof Error ? err.message : pk('保存自定义 CSS 失败', 'Failed to save Custom CSS', 'カスタムCSSの保存に失敗しました'), 'error');
 		}
 	};
 
 	const resetCustomCss = async () => {
-		const ok = await confirmDialog('Clear all custom CSS rules?', tr(i18n.ts.reset, 'Reset Custom CSS'));
+		const ok = await confirmDialog(
+			pk('确定清除所有自定义 CSS 规则吗？', 'Clear all custom CSS rules?', 'すべてのカスタムCSSルールを消去しますか？'),
+			tr(i18n.ts.reset, 'Reset Custom CSS'),
+		);
 		if (!ok) return;
 		setCss('');
 		try {
@@ -67,13 +71,13 @@ export const CustomCssSection = memo(() => {
 		} catch {
 		}
 		syncCustomCssElement('');
-		showToast('Custom CSS cleared', 'info');
+		showToast(pk('已清除自定义 CSS', 'Custom CSS cleared', 'カスタムCSSを消去しました'), 'info');
 	};
 
 	return (
 		<div className={styles.stack}>
 			<InfoBanner tone="warn" icon="code">
-				Custom CSS runs directly on the UI. Invalid or aggressive selectors can hide controls.
+				{pk('自定义 CSS 会直接作用于界面。无效或范围过大的选择器可能会隐藏操作控件。', 'Custom CSS runs directly on the UI. Invalid or aggressive selectors can hide controls.', 'カスタムCSSはUIに直接適用されます。無効または範囲の広いセレクタは操作ボタンを隠してしまう場合があります。')}
 			</InfoBanner>
 
 			<SectionCard
@@ -132,13 +136,18 @@ export const DataSaverSection = memo(() => {
 			disableUrlPreview: enabled,
 			code: enabled,
 		});
-		showToast(enabled ? 'Data Saver enabled for all media' : 'Data Saver disabled', 'info');
+		showToast(
+			enabled
+				? pk('已为所有媒体启用省流量模式', 'Data Saver enabled for all media', 'すべてのメディアでデータセーバーを有効にしました')
+				: pk('已关闭省流量模式', 'Data Saver disabled', 'データセーバーを無効にしました'),
+			'info',
+		);
 	};
 
 	return (
 		<div className={styles.stack}>
 			<InfoBanner icon="antenna-bars-3">
-				Reduce mobile bandwidth and CPU usage by deferring heavy images, animated avatars, and link preview fetches.
+				{pk('通过延迟加载大尺寸图片、动态头像与链接预览，减少移动端流量与 CPU 占用。', 'Reduce mobile bandwidth and CPU usage by deferring heavy images, animated avatars, and link preview fetches.', '重い画像、アニメーションアイコン、リンクプレビューの読み込みを抑制し、通信量とCPU負荷を削減します。')}
 			</InfoBanner>
 
 			<SectionCard
@@ -147,43 +156,43 @@ export const DataSaverSection = memo(() => {
 				actions={(
 					<div className={styles.row}>
 						<Button size="sm" variant="tonal" onClick={() => setAll(true)}>
-							Enable All
+							{i18n.ts.enableAll}
 						</Button>
 						<Button size="sm" onClick={() => setAll(false)}>
-							Disable All
+							{i18n.ts.disableAll}
 						</Button>
 					</div>
 				)}
 			>
 				<div className={styles.stackSm}>
 					<Switch
-						label="Compress / hold note media attachments"
-						caption="Show click-to-load placeholders or lightweight thumbnails for note media."
+						label={i18n.ts._dataSaver._media.title}
+						caption={i18n.ts._dataSaver._media.description}
 						checked={Boolean(dataSaver.media)}
 						onChange={(next) => updateField('media', next)}
 					/>
 					<Switch
-						label="Avoid loading animated avatars"
+						label={i18n.ts._dataSaver._avatar.title}
 						checked={Boolean(dataSaver.avatar)}
 						onChange={(next) => updateField('avatar', next)}
 					/>
 					<Switch
-						label="Hide URL preview thumbnails"
+						label={i18n.ts._dataSaver._urlPreviewThumbnail.title}
 						checked={Boolean(dataSaver.urlPreviewThumbnail)}
 						onChange={(next) => updateField('urlPreviewThumbnail', next)}
 					/>
 					<Switch
-						label="Disable URL preview cards completely"
+						label={i18n.ts._dataSaver._disableUrlPreview.title}
 						checked={Boolean(dataSaver.disableUrlPreview)}
 						onChange={(next) => updateField('disableUrlPreview', next)}
 					/>
 					<Switch
-						label="Defer syntax-highlighted code blocks"
+						label={i18n.ts._dataSaver._code.title}
 						checked={Boolean(dataSaver.code)}
 						onChange={(next) => updateField('code', next)}
 					/>
 					<Switch
-						label="Disable animated GIF / APNG / WebP playback"
+						label={i18n.ts.disableShowingAnimatedImages}
 						checked={disableAnimatedImages}
 						onChange={(next) => commitPref('disableShowingAnimatedImages', next)}
 					/>

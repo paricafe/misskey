@@ -9,17 +9,19 @@ import { colorizeEmoji } from '@@/js/emojilist.js';
 import { i18n } from '@/core/i18n.js';
 import { closeReactionPicker, useOverlaySnapshot } from '@/core/overlay.js';
 import { usePref, useStoreVal } from '@/core/preferences.js';
-import { getCustomEmojis } from '@/core/session.js';
+import { getCustomEmojis, useSession } from '@/core/session.js';
 import {
 	FALLBACK_PINNED_EMOJIS,
 	UNICODE_CATEGORY_META,
+	buildCustomEmojiFolderTree,
 	getUnicodeCategoryChars,
 	getUnicodeCategoryLabel,
-	groupCustomEmojisByCategory,
 	recordRecentlyUsedEmoji,
 	searchEmojiCatalog,
 	type CustomEmojiEntry,
-	type EmojiPickerTabKey,
+	type CustomEmojiFolderNode,
+	type EmojiPickerMode,
+	type UnicodeCategoryKey,
 } from '@/modals/emoji-catalog.js';
 import styles from '@/modals/reaction-picker.module.scss';
 import { claimZIndex, measureSafeContentBounds, registerDismissableLayer } from '@/motion/layers.js';
@@ -27,6 +29,85 @@ import { Presence } from '@/motion/presence.js';
 import { Spring1D, SPRING_PRESETS, hapticTick } from '@/motion/spring.js';
 import { cx } from '@/shell/h.js';
 import { Button, Icon, Input } from '@/ui/index.js';
+
+const FolderAccordion = memo(({
+	node,
+	depth,
+	expandedSet,
+	onToggle,
+	renderEmojiButton,
+}: {
+	node: CustomEmojiFolderNode;
+	depth: number;
+	expandedSet: ReadonlySet<string>;
+	onToggle: (id: string) => void;
+	renderEmojiButton: (value: string, label?: string, customEntry?: CustomEmojiEntry) => React.ReactNode;
+}) => {
+	const folderKey = `custom:${node.id}`;
+	const expanded = expandedSet.has(folderKey);
+	const hasChildren = node.children.length > 0;
+	return (
+		<section className={cx(styles.folderCard, depth > 0 && styles.folderCardNested)}>
+			<button
+				type="button"
+				className={styles.folderHead}
+				aria-expanded={expanded}
+				data-pakki-emoji-folder={folderKey}
+				onClick={() => onToggle(folderKey)}
+			>
+				<Icon
+					name={expanded ? 'chevron-down' : 'chevron-right'}
+					size={15}
+					className={styles.folderChevron}
+				/>
+				{node.preview ? (
+					<img
+						src={node.preview.url}
+						alt=""
+						className={styles.folderPreviewImg}
+						loading="lazy"
+						decoding="async"
+					/>
+				) : (
+					<Icon name="folder" size={16} className={styles.folderIconFallback} />
+				)}
+				<span className={styles.folderLabel}>{node.label}</span>
+				<span className={styles.folderMeta}>
+					{hasChildren && (
+						<span className={styles.folderSubCount}>
+							<Icon name="folder" size={12} />
+							{node.children.length}
+						</span>
+					)}
+					<span className={styles.sectionCount}>{node.totalCount}</span>
+				</span>
+			</button>
+			{expanded && (
+				<div className={styles.folderBody}>
+					{hasChildren && (
+						<div className={styles.folderChildren}>
+							{node.children.map((child) => (
+								<FolderAccordion
+									key={child.id}
+									node={child}
+									depth={depth + 1}
+									expandedSet={expandedSet}
+									onToggle={onToggle}
+									renderEmojiButton={renderEmojiButton}
+								/>
+							))}
+						</div>
+					)}
+					{node.emojis.length > 0 && (
+						<div className={styles.grid}>
+							{node.emojis.map((entry) => renderEmojiButton(`:${entry.name}:`, `:${entry.name}:`, entry))}
+						</div>
+					)}
+				</div>
+			)}
+		</section>
+	);
+});
 
 const ReactionPickerLayer = memo(({
 	anchorEl,
@@ -42,17 +123,20 @@ const ReactionPickerLayer = memo(({
 	open: boolean;
 }) => {
 	const [query, setQuery] = useState('');
-	const [activeTab, setActiveTab] = useState<EmojiPickerTabKey>('quick');
+	const [pickerMode, setPickerMode] = useState<EmojiPickerMode>('index');
+	const [expandedFolders, setExpandedFolders] = useState<ReadonlySet<string>>(() => new Set());
 	const [viewportWidth, setViewportWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1280));
 	const cardRef = useRef<HTMLDivElement | null>(null);
 	const handleRef = useRef<HTMLDivElement | null>(null);
 	const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+	const unicodeSectionRefs = useRef<Partial<Record<UnicodeCategoryKey, HTMLElement | null>>>({});
 
 	const emojiPalettes = usePref('emojiPalettes');
 	const reactionPaletteId = usePref('emojiPaletteForReaction');
 	const mainPaletteId = usePref('emojiPaletteForMain');
 	const recentlyUsedEmojis = useStoreVal('recentlyUsedEmojis');
-	const customEmojis = getCustomEmojis();
+	const { emojiVersion } = useSession();
+	const customEmojis = useMemo(() => getCustomEmojis(), [emojiVersion]);
 
 	const zIndex = useMemo(() => claimZIndex('popover', anchorEl), [anchorEl]);
 	const [coords, setCoords] = useState<{ left: number; top: number; flipUp: boolean }>(() => ({
@@ -202,8 +286,8 @@ const ReactionPickerLayer = memo(({
 		return m;
 	}, [customEmojis]);
 
-	const customGroups = useMemo(
-		() => groupCustomEmojisByCategory(customEmojis, i18n.ts.other),
+	const customFolderTree = useMemo(
+		() => buildCustomEmojiFolderTree(customEmojis, i18n.ts.other),
 		[customEmojis],
 	);
 
@@ -224,14 +308,39 @@ const ReactionPickerLayer = memo(({
 		closeReactionPicker();
 	}, [onChosen, pinnedEmojis]);
 
-	const switchTab = useCallback((next: EmojiPickerTabKey) => {
-		setActiveTab(next);
+	const toggleFolder = useCallback((key: string) => {
+		setExpandedFolders((prev) => {
+			const next = new Set(prev);
+			if (next.has(key)) next.delete(key);
+			else next.add(key);
+			return next;
+		});
+	}, []);
+
+	const switchMode = useCallback((next: EmojiPickerMode) => {
+		setPickerMode(next);
 		if (scrollBodyRef.current) {
 			scrollBodyRef.current.scrollTop = 0;
 		}
 	}, []);
 
-	const renderEmojiButton = (value: string, label?: string, customEntry?: CustomEmojiEntry) => {
+	const jumpToUnicodeCategory = useCallback((key: UnicodeCategoryKey) => {
+		const folderKey = `unicode:${key}`;
+		setExpandedFolders((prev) => {
+			const next = new Set(prev);
+			next.add(folderKey);
+			return next;
+		});
+		window.requestAnimationFrame(() => {
+			const body = scrollBodyRef.current;
+			const target = unicodeSectionRefs.current[key];
+			if (!body || !target) return;
+			const top = body.scrollTop + (target.getBoundingClientRect().top - body.getBoundingClientRect().top);
+			body.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+		});
+	}, []);
+
+	const renderEmojiButton = useCallback((value: string, label?: string, customEntry?: CustomEmojiEntry) => {
 		const entry = customEntry ?? (value[0] === ':' ? customMap.get(value) : undefined);
 		const title = label ?? (entry ? `:${entry.name}:` : value);
 		return (
@@ -247,7 +356,51 @@ const ReactionPickerLayer = memo(({
 				{entry ? <img src={entry.url} alt={title} loading="lazy" decoding="async" /> : colorizeEmoji(value)}
 			</button>
 		);
-	};
+	}, [chooseEmoji, customMap]);
+
+	const renderUnicodeCollapsibleList = () => (
+		<div className={styles.folderList}>
+			{UNICODE_CATEGORY_META.map((cat) => {
+				const folderKey = `unicode:${cat.key}`;
+				const expanded = expandedFolders.has(folderKey);
+				const chars = getUnicodeCategoryChars(cat.key);
+				const label = getUnicodeCategoryLabel(cat.key);
+				return (
+					<section
+						key={cat.key}
+						ref={(el) => { unicodeSectionRefs.current[cat.key] = el; }}
+						className={styles.folderCard}
+					>
+						<button
+							type="button"
+							className={styles.folderHead}
+							aria-expanded={expanded}
+							data-pakki-emoji-folder={folderKey}
+							onClick={() => toggleFolder(folderKey)}
+						>
+							<Icon
+								name={expanded ? 'chevron-down' : 'chevron-right'}
+								size={15}
+								className={styles.folderChevron}
+							/>
+							<span className={styles.folderPreviewEmoji} aria-hidden="true">{colorizeEmoji(cat.preview)}</span>
+							<span className={styles.folderLabel}>{label}</span>
+							<span className={styles.folderMeta}>
+								<span className={styles.sectionCount}>{chars.length}</span>
+							</span>
+						</button>
+						{expanded && (
+							<div className={styles.folderBody}>
+								<div className={styles.grid}>
+									{chars.map((ch) => renderEmojiButton(ch))}
+								</div>
+							</div>
+						)}
+					</section>
+				);
+			})}
+		</div>
+	);
 
 	const titleText = mode === 'emoji' ? i18n.ts.emoji : i18n.ts.reaction;
 
@@ -282,7 +435,7 @@ const ReactionPickerLayer = memo(({
 
 			{!searchResults && (
 				<div
-					className={styles.categoryBar}
+					className={styles.modeBar}
 					role="tablist"
 					aria-label={i18n.ts.emojiPicker}
 					data-pakki-no-swipe="true"
@@ -291,43 +444,55 @@ const ReactionPickerLayer = memo(({
 					<button
 						type="button"
 						role="tab"
-						aria-selected={activeTab === 'quick'}
-						className={cx(styles.categoryBtn, activeTab === 'quick' && styles.categoryBtnActive)}
-						title={i18n.ts.recentUsed}
-						aria-label={i18n.ts.recentUsed}
-						data-pakki-emoji-tab="quick"
-						onClick={() => switchTab('quick')}
+						aria-selected={pickerMode === 'index'}
+						className={cx(styles.modeTab, pickerMode === 'index' && styles.modeTabActive)}
+						data-pakki-emoji-mode="index"
+						onClick={() => switchMode('index')}
 					>
-						<Icon name="clock" size={17} />
+						<Icon name="clock" size={15} />
+						<span>{i18n.ts.recentUsed}</span>
 					</button>
 					{customEmojis.length > 0 && (
 						<button
 							type="button"
 							role="tab"
-							aria-selected={activeTab === 'custom'}
-							className={cx(styles.categoryBtn, activeTab === 'custom' && styles.categoryBtnActive)}
-							title={i18n.ts.customEmojis}
-							aria-label={i18n.ts.customEmojis}
-							data-pakki-emoji-tab="custom"
-							onClick={() => switchTab('custom')}
+							aria-selected={pickerMode === 'custom'}
+							className={cx(styles.modeTab, pickerMode === 'custom' && styles.modeTabActive)}
+							data-pakki-emoji-mode="custom"
+							onClick={() => switchMode('custom')}
 						>
-							<Icon name="star" size={17} />
+							<Icon name="star" size={15} />
+							<span>{i18n.ts.customEmojis}</span>
 						</button>
 					)}
+					<button
+						type="button"
+						role="tab"
+						aria-selected={pickerMode === 'unicode'}
+						className={cx(styles.modeTab, pickerMode === 'unicode' && styles.modeTabActive)}
+						data-pakki-emoji-mode="unicode"
+						onClick={() => switchMode('unicode')}
+					>
+						<Icon name="mood-happy" size={15} />
+						<span>{i18n.ts.emoji}</span>
+					</button>
+				</div>
+			)}
+
+			{!searchResults && pickerMode === 'unicode' && (
+				<div className={styles.categoryBar} data-pakki-no-swipe="true">
 					{UNICODE_CATEGORY_META.map((cat) => {
 						const label = getUnicodeCategoryLabel(cat.key);
-						const isActive = activeTab === cat.key;
+						const isExpanded = expandedFolders.has(`unicode:${cat.key}`);
 						return (
 							<button
 								key={cat.key}
 								type="button"
-								role="tab"
-								aria-selected={isActive}
-								className={cx(styles.categoryBtn, isActive && styles.categoryBtnActive)}
+								className={cx(styles.categoryBtn, isExpanded && styles.categoryBtnActive)}
 								title={label}
 								aria-label={label}
 								data-pakki-emoji-tab={cat.key}
-								onClick={() => switchTab(cat.key)}
+								onClick={() => jumpToUnicodeCategory(cat.key)}
 							>
 								<Icon name={cat.icon} size={17} />
 							</button>
@@ -369,7 +534,7 @@ const ReactionPickerLayer = memo(({
 							)}
 						</>
 					)
-				) : activeTab === 'quick' ? (
+				) : pickerMode === 'index' ? (
 					<>
 						{pinnedEmojis.length > 0 && (
 							<section className={styles.section}>
@@ -393,55 +558,55 @@ const ReactionPickerLayer = memo(({
 								</div>
 							</section>
 						)}
-						{customGroups.map((group) => (
-							<section key={group.category} className={styles.section}>
+						{customFolderTree.length > 0 && (
+							<section className={styles.section}>
 								<header className={styles.sectionHead}>
-									<span>{group.category}</span>
-									<span className={styles.sectionCount}>{group.emojis.length}</span>
+									<span>{i18n.ts.customEmojis}</span>
+									<span className={styles.sectionCount}>{customEmojis.length}</span>
 								</header>
-								<div className={styles.grid}>
-									{group.emojis.map((entry) => renderEmojiButton(`:${entry.name}:`, `:${entry.name}:`, entry))}
+								<div className={styles.folderList}>
+									{customFolderTree.map((node) => (
+										<FolderAccordion
+											key={node.id}
+											node={node}
+											depth={0}
+											expandedSet={expandedFolders}
+											onToggle={toggleFolder}
+											renderEmojiButton={renderEmojiButton}
+										/>
+									))}
 								</div>
 							</section>
-						))}
+						)}
 						<section className={styles.section}>
 							<header className={styles.sectionHead}>
-								<span>{getUnicodeCategoryLabel('face')}</span>
-								<span className={styles.sectionCount}>{getUnicodeCategoryChars('face').length}</span>
+								<span>{i18n.ts.emoji}</span>
+								<span className={styles.sectionCount}>{UNICODE_CATEGORY_META.length}</span>
 							</header>
-							<div className={styles.grid}>
-								{getUnicodeCategoryChars('face').map((ch) => renderEmojiButton(ch))}
-							</div>
+							{renderUnicodeCollapsibleList()}
 						</section>
 					</>
-				) : activeTab === 'custom' ? (
-					customGroups.length === 0 ? (
+				) : pickerMode === 'custom' ? (
+					customFolderTree.length === 0 ? (
 						<div className={styles.emptyState}>
 							<span>{i18n.ts.nothing}</span>
 						</div>
 					) : (
-						customGroups.map((group) => (
-							<section key={group.category} className={styles.section}>
-								<header className={styles.sectionHead}>
-									<span>{group.category}</span>
-									<span className={styles.sectionCount}>{group.emojis.length}</span>
-								</header>
-								<div className={styles.grid}>
-									{group.emojis.map((entry) => renderEmojiButton(`:${entry.name}:`, `:${entry.name}:`, entry))}
-								</div>
-							</section>
-						))
+						<div className={styles.folderList}>
+							{customFolderTree.map((node) => (
+								<FolderAccordion
+									key={node.id}
+									node={node}
+									depth={0}
+									expandedSet={expandedFolders}
+									onToggle={toggleFolder}
+									renderEmojiButton={renderEmojiButton}
+								/>
+							))}
+						</div>
 					)
 				) : (
-					<section className={styles.section}>
-						<header className={styles.sectionHead}>
-							<span>{getUnicodeCategoryLabel(activeTab)}</span>
-							<span className={styles.sectionCount}>{getUnicodeCategoryChars(activeTab).length}</span>
-						</header>
-						<div className={styles.grid}>
-							{getUnicodeCategoryChars(activeTab).map((ch) => renderEmojiButton(ch))}
-						</div>
-					</section>
+					renderUnicodeCollapsibleList()
 				)}
 			</div>
 		</>
