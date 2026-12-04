@@ -6,13 +6,13 @@
 import { memo, useEffect, useState } from 'react';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
-import { i18n, tr } from '@/core/i18n.js';
+import { i18n } from '@/core/i18n.js';
 import { showToast } from '@/core/overlay.js';
 import { pk } from '@/core/pakki-copy.js';
 import { commitPref, usePref } from '@/core/preferences.js';
 import { patchAccount, useSession } from '@/core/session.js';
 import { Button, Icon, Input, SectionCard, Switch, Textarea } from '@/ui/index.js';
-import { InfoBanner, normalizeApiError } from '@/views/settings/helpers.js';
+import { normalizeApiError } from '@/views/settings/helpers.js';
 import styles from '@/views/settings/settings.module.scss';
 import widgetStyles from '@/views/settings/settings-widgets.module.scss';
 
@@ -62,7 +62,7 @@ export const InstanceMuteSection = memo(() => {
 			const updated = await pakkiApi<Misskey.entities.MeDetailed>('i/update', { mutedInstances: normalized });
 			patchAccount(updated);
 			setBulkText(normalized.join('\n'));
-			showToast(tr(i18n.ts.saved, 'Saved'), 'success');
+			showToast(i18n.ts.saved, 'success');
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
 		} finally {
@@ -79,7 +79,7 @@ export const InstanceMuteSection = memo(() => {
 
 	return (
 		<div className={styles.stack}>
-			<SectionCard title={tr(i18n.ts.instanceMute, 'Muted Instances')} icon="planet-off">
+			<SectionCard title={i18n.ts.instanceMute} icon="planet-off">
 				<div className={styles.stack}>
 					<div className={styles.row}>
 						<div style={{ flex: 1, minWidth: 200 }}>
@@ -91,7 +91,7 @@ export const InstanceMuteSection = memo(() => {
 							/>
 						</div>
 						<Button variant="primary" icon="plus" loading={saving} disabled={!hostInput.trim()} onClick={addHost}>
-							{tr(i18n.ts.add, 'Mute Host')}
+							{i18n.ts.add}
 						</Button>
 					</div>
 
@@ -107,7 +107,7 @@ export const InstanceMuteSection = memo(() => {
 									<button
 										type="button"
 										className={widgetStyles.chipRemove}
-										aria-label={`${tr(i18n.ts.remove, 'Remove')}: ${host}`}
+										aria-label={`${i18n.ts.remove}: ${host}`}
 										disabled={saving}
 										onClick={() => void saveInstances(instances.filter((h) => h !== host))}
 									>
@@ -136,7 +136,7 @@ export const InstanceMuteSection = memo(() => {
 							loading={saving}
 							onClick={() => void saveInstances(bulkText.split('\n'))}
 						>
-							{tr(i18n.ts.save, 'Save List')}
+							{i18n.ts.save}
 						</Button>
 					</div>
 				</div>
@@ -178,7 +178,7 @@ export const WordMuteSection = memo(() => {
 				hardMutedWords: parsedHard,
 			});
 			patchAccount(updated);
-			showToast(tr(i18n.ts.saved, 'Saved'), 'success');
+			showToast(i18n.ts.saved, 'success');
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
 		} finally {
@@ -188,11 +188,7 @@ export const WordMuteSection = memo(() => {
 
 	return (
 		<div className={styles.stack}>
-			<InfoBanner icon="message-off">
-				{i18n.ts._wordMute.muteWordsDescription} {i18n.ts._wordMute.muteWordsDescription2}
-			</InfoBanner>
-
-			<SectionCard title={tr(i18n.ts.wordMute, 'Muted Words')} icon="message-off">
+			<SectionCard title={i18n.ts.wordMute} icon="message-off">
 				<div className={styles.stack}>
 					<Textarea
 						label={i18n.ts.wordMute}
@@ -215,7 +211,7 @@ export const WordMuteSection = memo(() => {
 					/>
 					<div className={styles.row}>
 						<Button variant="primary" icon="check" loading={saving} onClick={() => void saveWords()}>
-							{tr(i18n.ts.save, 'Save Word Filters')}
+							{i18n.ts.save}
 						</Button>
 					</div>
 				</div>

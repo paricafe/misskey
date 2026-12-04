@@ -3,13 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { signoutPakki } from '@/core/account-ops.js';
-import { getI18nVersion, i18n, subscribeI18n, tr } from '@/core/i18n.js';
+import { getI18nVersion, i18n, subscribeI18n } from '@/core/i18n.js';
 import { confirmDialog, showToast } from '@/core/overlay.js';
 import { getPakkiCopy, pk } from '@/core/pakki-copy.js';
 import { setStoreVal, useStoreVal } from '@/core/preferences.js';
-import { navigateTo } from '@/core/router.js';
+import { goBack, navigateTo } from '@/core/router.js';
 import { clearClientCache, switchUiMode, useSession } from '@/core/session.js';
 import { Avatar } from '@/note/Primitives.js';
 import { cx } from '@/shell/h.js';
@@ -21,6 +21,7 @@ import {
 	SETTINGS_REGISTRY,
 	getCategoryLabel,
 	getSettingsEntry,
+	isRemovedSettingsRoute,
 	resolveSettingsRoute,
 	type SettingsSectionId,
 } from '@/views/settings/registry.js';
@@ -51,6 +52,12 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 		}
 	}, []);
 
+	useEffect(() => {
+		if (section && isRemovedSettingsRoute(section)) {
+			navigateTo('/settings', { mode: 'replace' });
+		}
+	}, [section]);
+
 	const narrow = viewportWidth < 720;
 	const resolvedRoute = useMemo(() => resolveSettingsRoute(section), [section]);
 	const activeSectionId: SettingsSectionId | null = resolvedRoute?.canonical ?? (narrow ? null : 'profile');
@@ -78,8 +85,8 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 
 	const handleSignout = async () => {
 		const ok = await confirmDialog(
-			tr(i18n.ts.logoutWillClearClientData, 'Sign out of this account on this browser?'),
-			tr(i18n.ts.logoutConfirm, 'Sign out'),
+			i18n.ts.logoutWillClearClientData,
+			i18n.ts.logoutConfirm,
 		);
 		if (!ok) return;
 		await signoutPakki();
@@ -96,6 +103,13 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 		);
 	};
 
+	const enteredFromRootRef = useRef(false);
+	useEffect(() => {
+		if (!activeSectionId) {
+			enteredFromRootRef.current = false;
+		}
+	}, [activeSectionId]);
+
 	const renderNavButton = (entry: (typeof SETTINGS_REGISTRY)[number]) => {
 		const active = activeSectionId === entry.id;
 		const path = `/settings/${entry.id}`;
@@ -107,6 +121,7 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 				onClick={(ev) => {
 					if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) {
 						ev.preventDefault();
+						if (narrow) enteredFromRootRef.current = true;
 						navigateTo(path, { mode: narrow ? 'push' : 'replace' });
 					}
 				}}
@@ -125,14 +140,28 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 
 	return (
 		<PageWithHeader
-			title={narrow && activeEntry ? activeEntry.getLabel() : tr(i18n.ts.settings, 'Settings')}
-			icon={narrow && activeEntry ? activeEntry.icon : 'settings'}
+			title={narrow && activeEntry ? activeEntry.getLabel() : i18n.ts.settings}
+			hideTitle
 		>
 			<div className="_spacer" style={{ '--MI_SPACER-min': '16px', '--MI_SPACER-max': '24px' } as React.CSSProperties}>
 				<div className="_content">
-					<div className={cx(styles.shell, !narrow && styles.shellWide)}>
+					<div className={cx(styles.shell, !narrow && styles.shellWide)} data-pakki-settings="true">
 						{showRail && (
 							<aside className={cx(styles.rail, !narrow && styles.railWide)}>
+								{narrow && !activeSectionId && (
+									<header className={styles.settingsHeader} data-pakki-settings-header="true">
+										<button
+											type="button"
+											className={cx('_button', styles.settingsBackBtn)}
+											aria-label={i18n.ts.goBack}
+											data-pakki-settings-root-back="true"
+											onClick={() => goBack()}
+										>
+											<Icon name="arrow-left" size={20} />
+										</button>
+										<h1 className={styles.settingsHeaderTitle}>{i18n.ts.settings}</h1>
+									</header>
+								)}
 								{me && (
 									<div className={styles.quickCard}>
 										<div className={styles.quickProfileRow}>
@@ -150,10 +179,10 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 												{getPakkiCopy('deckUi')}
 											</Button>
 											<Button size="sm" icon="trash" onClick={() => void handleClearCache()}>
-												{tr(i18n.ts.clearCache, 'Clear Cache')}
+												{i18n.ts.clearCache}
 											</Button>
 											<Button size="sm" variant="danger" icon="power" onClick={() => void handleSignout()}>
-												{tr(i18n.ts.logout, 'Sign out')}
+												{i18n.ts.logout}
 											</Button>
 										</div>
 									</div>
@@ -164,7 +193,7 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 										tone="warn"
 										actions={(
 											<Button size="sm" variant="tonal" onClick={() => navigateTo('/settings/email')}>
-												{tr(i18n.ts.email, 'Configure Email')}
+												{i18n.ts.configure}
 											</Button>
 										)}
 									>
@@ -194,7 +223,7 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 										actions={(
 											<>
 												<Button size="sm" variant="tonal" onClick={() => navigateTo('/settings/preferences-backups')}>
-													{tr(i18n.ts.preferencesBackups, getPakkiCopy('cloudBackupAction'))}
+													{getPakkiCopy('cloudBackupAction')}
 												</Button>
 												<Button size="sm" onClick={() => setStoreVal('showPreferencesAutoCloudBackupSuggestion', false)}>
 													{getPakkiCopy('dismiss')}
@@ -211,7 +240,7 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 									clearable
 									value={searchQuery}
 									onChange={setSearchQuery}
-									placeholder={tr(i18n.ts.search, 'Search settings...')}
+									placeholder={i18n.ts.search}
 								/>
 
 								{filteredEntries ? (
@@ -243,14 +272,26 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 
 						{showMain && activeSectionId && activeEntry && (
 							<div className={styles.main}>
-								{!narrow && (
-									<header className={styles.stickySubHeader} data-pakki-settings-header="true">
-										<span className={styles.subHeaderIcon}>
-											<Icon name={activeEntry.icon} size={20} />
-										</span>
-										<h1 className={styles.subHeaderTitle}>{activeEntry.getLabel()}</h1>
-									</header>
-								)}
+								<header className={styles.settingsHeader} data-pakki-settings-header="true">
+									{narrow && (
+										<button
+											type="button"
+											className={cx('_button', styles.settingsBackBtn)}
+											aria-label={i18n.ts.goBack}
+											onClick={() => {
+												if (enteredFromRootRef.current) {
+													enteredFromRootRef.current = false;
+													goBack();
+												} else {
+													navigateTo('/settings', { mode: 'replace' });
+												}
+											}}
+										>
+											<Icon name="arrow-left" size={20} />
+										</button>
+									)}
+									<h1 className={styles.settingsHeaderTitle}>{activeEntry.getLabel()}</h1>
+								</header>
 								<SectionRouter sectionId={activeSectionId} subParam={resolvedRoute?.subParam} />
 							</div>
 						)}

@@ -4,12 +4,13 @@
  */
 
 import { compileTheme, getPakkiBootThemeCache, getPakkiTheme, toHexColorString } from '@/core/palette.js';
-import { commitPref, getPref, getStoreVal, setStoreVal, subscribeAnyPref, subscribeStoreKey } from '@/core/preferences.js';
+import { commitPref, getPref, getStoreVal, notifyLockedPrefChange, setStoreVal, subscribeAnyPref, subscribeStoreKey } from '@/core/preferences.js';
 import { pakkiStorage } from '@/core/storage.js';
 import type { PakkiContrastLevel, PakkiFontPreset, PakkiThemeData, PakkiViewportMode } from '@/core/types.js';
 
 let previewTheme: PakkiThemeData | null = null;
 let lastAppliedThemeKey: string | null = null;
+let lastAppliedBootKey: string | null = null;
 let stopListeners: (() => void) | null = null;
 const themeListeners = new Set<() => void>();
 
@@ -77,6 +78,7 @@ export function applyPakkiDocumentState(opts: {
 	body.dataset.pakkiFont = font;
 	html.dataset.pakkiContrast = contrast;
 	body.dataset.pakkiContrast = contrast;
+	html.style.setProperty('--MI-textAutospace', getPref('autoSpacing') ? 'normal' : 'no-autospace');
 	body.style.setProperty(
 		'--MI-minBottomSpacing',
 		viewport === 'mobile' ? 'var(--MI-minBottomSpacingMobile)' : '0px',
@@ -85,22 +87,22 @@ export function applyPakkiDocumentState(opts: {
 	if (isPreview && previewTheme) {
 		applyThemeCssVars(previewTheme);
 	} else {
-		const selectedId = darkMode ? getPref('pakkiDarkThemeId') : getPref('pakkiLightThemeId');
-		const custom = selectedId ? getPref('pakkiThemes').find((t) => t.id === selectedId) : undefined;
-		const resolvedTheme = custom ?? getPakkiTheme(darkMode, contrast);
-		const themeKey = `${darkMode}:${contrast}:${custom?.id ?? 'builtin'}`;
-		if (lastAppliedThemeKey !== themeKey) {
-			lastAppliedThemeKey = themeKey;
+		const resolvedTheme = getPakkiTheme(darkMode, contrast);
+		const themeKey = `${darkMode}:${contrast}`;
+		const bootKey = `${themeKey}:${font}`;
+		if (lastAppliedBootKey !== bootKey) {
+			lastAppliedBootKey = bootKey;
 			const baseBoot = getPakkiBootThemeCache(darkMode, contrast);
 			const bootCache = {
 				...baseBoot,
-				bg: resolvedTheme.props.bg ?? baseBoot.bg,
-				fg: resolvedTheme.props.fg ?? baseBoot.fg,
-				accent: resolvedTheme.props.accent ?? baseBoot.accent,
+				font,
 			};
 			pakkiStorage.setItemAsJson('pakkiBootTheme', bootCache);
 			pakkiStorage.setItem('colorScheme', bootCache.colorScheme);
 			pakkiStorage.setItem('darkMode' as never, darkMode ? 'true' : 'false');
+		}
+		if (lastAppliedThemeKey !== themeKey) {
+			lastAppliedThemeKey = themeKey;
 			applyThemeCssVars(resolvedTheme);
 		}
 	}
@@ -109,6 +111,7 @@ export function applyPakkiDocumentState(opts: {
 export function initThemeRuntime(getTimelineRoute: () => boolean): () => void {
 	stopListeners?.();
 	lastAppliedThemeKey = null;
+	lastAppliedBootKey = null;
 	applyPakkiDocumentState({ isTimelineRoute: getTimelineRoute() });
 
 	const mql = typeof window.matchMedia === 'function'
@@ -121,12 +124,22 @@ export function initThemeRuntime(getTimelineRoute: () => boolean): () => void {
 	};
 	mql?.addEventListener('change', onSystemDarkChange);
 
+	const reducedMotionMql = typeof window.matchMedia === 'function'
+		? window.matchMedia('(prefers-reduced-motion: reduce)')
+		: null;
+	const onReducedMotionChange = () => {
+		notifyLockedPrefChange('animation');
+		for (const fn of themeListeners) fn();
+	};
+	reducedMotionMql?.addEventListener('change', onReducedMotionChange);
+
 	const onSync = () => applyPakkiDocumentState({ isTimelineRoute: getTimelineRoute() });
 	const unsubDark = subscribeStoreKey('darkMode', onSync);
 	const unsubPrefs = subscribeAnyPref(onSync);
 
 	stopListeners = () => {
 		mql?.removeEventListener('change', onSystemDarkChange);
+		reducedMotionMql?.removeEventListener('change', onReducedMotionChange);
 		unsubDark();
 		unsubPrefs();
 	};
@@ -155,6 +168,7 @@ export function setPakkiFontPreset(preset: PakkiFontPreset): void {
 export function setPreviewTheme(theme: PakkiThemeData | null): void {
 	previewTheme = theme;
 	lastAppliedThemeKey = null;
+	lastAppliedBootKey = null;
 	applyPakkiDocumentState({ isTimelineRoute: window.document.body.dataset.pakkiTimelineManaged === 'true' });
 	for (const fn of themeListeners) fn();
 }

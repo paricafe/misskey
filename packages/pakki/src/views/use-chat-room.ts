@@ -24,7 +24,7 @@ import { subscribeNoteEvents, type PakkiNoteUpdatedEvent } from '@/core/entity-s
 import { i18n } from '@/core/i18n.js';
 import { alertDialog } from '@/core/overlay.js';
 import { usePref, useStoreVal } from '@/core/preferences.js';
-import { getAccount } from '@/core/session.js';
+import { getAccount, refreshCurrentAccount } from '@/core/session.js';
 import {
 	createEmptyDualStreamState,
 	fetchOlderDualStreamPage,
@@ -46,7 +46,7 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 	const [loading, setLoading] = useState(true);
 	const [peer, setPeer] = useState<Misskey.entities.UserDetailed | null>(null);
 	const [room, setRoom] = useState<Misskey.entities.ChatRoom | null>(null);
-	const [members, setMembers] = useState<Misskey.entities.UserDetailed[]>([]);
+	const [members, setMembers] = useState<Misskey.entities.UserLite[]>([]);
 	const [messages, setMessages] = useState<UnifiedChatMessage[]>([]);
 	const [canMore, setCanMore] = useState(false);
 	const [loadingMore, setLoadingMore] = useState(false);
@@ -187,6 +187,9 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 				if (loaded.readMark) {
 					markFederatedDmRead(loaded.readMark.key, loaded.readMark.timestamp);
 				}
+				if (getAccount()?.hasUnreadChatMessages) {
+					void refreshCurrentAccount();
+				}
 			} catch {
 			} finally {
 				if (isCurrent()) setLoading(false);
@@ -210,9 +213,34 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 		if (!me || !realtimeMode) return;
 		const disposers: Array<() => void> = [];
 
+		const markActiveConversationRead = () => {
+			if (typeof window !== 'undefined' && window.document.hidden) return;
+			const req = room
+				? pakkiApi('chat/messages/room-timeline', { roomId: room.id, limit: 1 })
+				: kind === 'direct' && directPeerIds.length > 0
+					? pakkiApi('notes/direct-messages', { participantIds: directPeerIds, limit: 1 })
+					: peer
+						? getDirectMessageTransport(peer) === 'federated'
+							? pakkiApi('notes/direct-messages', { userId: peer.id, limit: 1 })
+							: Promise.all([
+								me.policies.chatAvailability !== 'unavailable'
+									? pakkiApi('chat/messages/user-timeline', { userId: peer.id, limit: 1 }).catch(() => [])
+									: Promise.resolve([]),
+								pakkiApi('notes/direct-messages', { userId: peer.id, limit: 1 }).catch(() => []),
+							])
+						: null;
+			if (req) {
+				void Promise.resolve(req).then(() => refreshCurrentAccount()).catch(() => {});
+			}
+		};
+
 		const handleChatEvent = (evType: string, payload: any) => {
 			if (evType === 'message' && payload) {
-				appendConversationMessage(normalizeChatMessage(payload as Misskey.entities.ChatMessageLite, me, peer));
+				const incoming = normalizeChatMessage(payload as Misskey.entities.ChatMessageLite, me, peer);
+				appendConversationMessage(incoming);
+				if (incoming.fromUserId !== me.id) {
+					markActiveConversationRead();
+				}
 			} else if (evType === 'deleted' && payload) {
 				const delId = typeof payload === 'string' ? payload : String(payload.id ?? '');
 				removeConversationMessage(delId);
@@ -246,10 +274,15 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 				const msg = noteToUnifiedMessage(note, me, kind === 'direct' || !peer ? memberMap : peer);
 				appendConversationMessage(msg);
 				captureDirectNotes([msg]);
-				if (kind === 'direct') {
-					markFederatedDmRead(getReadStateKeyForOtherIds(directPeerIds), msg.createdAt);
-				} else if (peer) {
-					markFederatedDmRead(peer.id, msg.createdAt);
+				if (typeof window === 'undefined' || !window.document.hidden) {
+					if (kind === 'direct') {
+						markFederatedDmRead(getReadStateKeyForOtherIds(directPeerIds), msg.createdAt);
+					} else if (peer) {
+						markFederatedDmRead(peer.id, msg.createdAt);
+					}
+					if (note.userId !== me.id) {
+						markActiveConversationRead();
+					}
 				}
 			}));
 
@@ -270,6 +303,25 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 					));
 				}
 			}));
+		}
+
+		const onVisibilityChange = () => {
+			if (typeof window === 'undefined' || window.document.hidden) return;
+			const latest = messagesRef.current.at(-1);
+			if (latest && (kind === 'direct' || peer != null)) {
+				if (kind === 'direct') {
+					markFederatedDmRead(getReadStateKeyForOtherIds(directPeerIds), latest.createdAt);
+				} else if (peer) {
+					markFederatedDmRead(peer.id, latest.createdAt);
+				}
+			}
+			if (getAccount()?.hasUnreadChatMessages) {
+				markActiveConversationRead();
+			}
+		};
+		if (typeof window !== 'undefined') {
+			window.document.addEventListener('visibilitychange', onVisibilityChange);
+			disposers.push(() => window.document.removeEventListener('visibilitychange', onVisibilityChange));
 		}
 
 		return () => {
@@ -356,7 +408,7 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 			const sendAsFederatedNote = kind === 'direct'
 				|| (peer != null && (getDirectMessageTransport(peer) === 'federated' || me.policies.chatAvailability !== 'available'));
 			if (sendAsFederatedNote) {
-				const recipients = kind === 'direct' ? members : (peer ? [peer] : []);
+				const recipients = kind === 'direct' ? members.filter((m) => m.id !== me.id) : (peer ? [peer] : []);
 				if (recipients.length === 0) return;
 				const isLocalOnly = recipients.every((r) => r.host == null);
 				const formatted = recipients.length > 1
@@ -364,9 +416,17 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 					: peer
 						? formatFederatedDirectMessageText(sentText, peer)
 						: sentText.trim();
+				let latestDirectNoteId: string | undefined;
+				for (let i = messagesRef.current.length - 1; i >= 0; i--) {
+					if (messagesRef.current[i].transport === 'federated') {
+						latestDirectNoteId = messagesRef.current[i].id;
+						break;
+					}
+				}
 				const res = await pakkiApi<{ createdNote: Misskey.entities.Note }>('notes/create', {
 					visibility: 'specified',
 					visibleUserIds: recipients.map((r) => r.id),
+					...(latestDirectNoteId ? { replyId: latestDirectNoteId } : {}),
 					localOnly: isLocalOnly,
 					text: formatted,
 					...(sentFileId ? { fileIds: [sentFileId] } : {}),

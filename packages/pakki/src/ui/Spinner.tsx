@@ -4,6 +4,7 @@
  */
 
 import { memo, type CSSProperties } from 'react';
+import { i18n } from '@/core/i18n.js';
 import { cx } from '@/shell/h.js';
 import styles from '@/ui/icon.module.scss';
 
@@ -12,10 +13,21 @@ export type SpinnerSize = 'xs' | 'sm' | 'md' | 'lg' | 'em';
 const SIZE_MAP: Record<SpinnerSize, string> = {
 	xs: '16px',
 	sm: '22px',
-	md: '34px',
-	lg: '48px',
+	md: '26px',
+	lg: '40px',
 	em: '1em',
 };
+
+function resolveSpinnerStroke(size: SpinnerSize | number, inline: boolean): string {
+	if (size === 'xs' || size === 'em') return '1.65';
+	if (size === 'sm') return '1.5';
+	if (typeof size === 'number') {
+		if (size <= 18) return '1.65';
+		if (size <= 24) return '1.5';
+		return '1.35';
+	}
+	return inline ? '1.5' : '1.35';
+}
 
 export const Spinner = memo(({
 	size = 'md',
@@ -31,39 +43,29 @@ export const Spinner = memo(({
 	className?: string;
 }) => {
 	const resolved = typeof size === 'number' ? `${size}px` : SIZE_MAP[size];
+	const resolvedStroke = resolveSpinnerStroke(size, inline);
 	return (
 		<span
 			className={cx(styles.spinner, inline && styles.spinnerInline, className)}
-			style={{ '--pakki-spinner-size': resolved } as CSSProperties}
+			style={{
+				'--pakki-spinner-size': resolved,
+				'--pakki-spinner-stroke': resolvedStroke,
+			} as CSSProperties}
 			data-pakki-spinner="true"
 			role="status"
-			aria-label={label ?? 'Loading'}
+			aria-live="polite"
+			aria-label={label ?? i18n.ts.loading}
 		>
 			<span className={styles.spinnerWrap}>
-				<svg className={styles.spinnerSvg} viewBox="0 0 168 168" aria-hidden="true">
-					<circle
-						cx="84"
-						cy="84"
-						r="68"
-						fill="none"
-						stroke="currentColor"
-						strokeOpacity="0.24"
-						strokeWidth="20"
-					/>
-				</svg>
 				<svg
-					className={cx(styles.spinnerSvg, styles.spinnerArc, isStatic && styles.spinnerStatic)}
-					viewBox="0 0 168 168"
+					className={cx(styles.spinnerSvg, isStatic && styles.spinnerStatic)}
+					viewBox="0 0 24 24"
+					fill="none"
 					data-pakki-spinner-arc="true"
 					aria-hidden="true"
 				>
-					<path
-						d="M 84 16 A 68 68 0 0 1 152 84"
-						fill="none"
-						stroke="currentColor"
-						strokeWidth="20"
-						strokeLinecap="round"
-					/>
+					<circle className={styles.spinnerTrack} cx="12" cy="12" r="9.25" />
+					<circle className={styles.spinnerArc} cx="12" cy="12" r="9.25" />
 				</svg>
 			</span>
 		</span>

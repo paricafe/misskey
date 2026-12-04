@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useMemo, useState, type MouseEvent } from 'react';
+import { memo, useMemo, useRef, useState, type MouseEvent } from 'react';
 import type * as Misskey from 'misskey-js';
 import { shouldCollapsed } from '@@/js/collapsed.js';
 import { i18n } from '@/core/i18n.js';
@@ -14,6 +14,7 @@ import { Icon } from '@/ui/index.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
 import { NoteMediaGrid } from '@/note/NoteMediaGrid.js';
 import { NotePoll } from '@/note/NotePoll.js';
+import { useHeightCollapse } from '@/note/use-height-collapse.js';
 import styles from '@/note/sub-note.module.scss';
 import { cx } from '@/shell/h.js';
 
@@ -28,9 +29,24 @@ export const SubNoteContent = memo(({
 }) => {
 	const clickToOpen = usePref('noteClickToOpen');
 	const isLong = useMemo(() => shouldCollapsed(note, []), [note]);
+	const [trackedNoteId, setTrackedNoteId] = useState(note.id);
 	const [collapsed, setCollapsed] = useState(isLong);
 	const [filesExpanded, setFilesExpanded] = useState(false);
+	if (trackedNoteId !== note.id) {
+		setTrackedNoteId(note.id);
+		setCollapsed(isLong);
+		setFilesExpanded(false);
+	}
+	const rootRef = useRef<HTMLDivElement | null>(null);
 	const useAnimation = shouldAnimatePakki();
+	const {
+		isAnimating: collapseAnimating,
+		prepareTransition: prepareCollapseTransition,
+	} = useHeightCollapse({
+		elRef: rootRef,
+		collapsed,
+		resetKey: note.id,
+	});
 
 	const handleNoteClick = (ev: MouseEvent<HTMLDivElement>) => {
 		if (!clickToOpen) return;
@@ -44,7 +60,7 @@ export const SubNoteContent = memo(({
 	};
 
 	return (
-		<div className={cx(styles.root, isLong && collapsed && styles.collapsed, className)}>
+		<div ref={rootRef} className={cx(styles.root, isLong && (collapsed || collapseAnimating) && styles.collapsed, className)}>
 			<div className={cx(clickToOpen && styles.noteClickToOpen)} onClick={handleNoteClick}>
 				{note.isHidden && <span style={{ opacity: 0.5 }}>({i18n.ts.private})</span>}
 				{'deletedAt' in note && note.deletedAt && <span style={{ opacity: 0.5 }}>({i18n.ts.deletedNote})</span>}
@@ -117,7 +133,9 @@ export const SubNoteContent = memo(({
 						inert={!filesExpanded ? true : undefined}
 					>
 						<div className={styles.filesCollapseInner}>
-							<NoteMediaGrid mediaList={note.files} />
+							<div className={styles.filesMediaList}>
+								<NoteMediaGrid mediaList={note.files} />
+							</div>
 						</div>
 					</div>
 				</div>
@@ -151,6 +169,7 @@ export const SubNoteContent = memo(({
 					data-pakki-long-toggle="more"
 					onClick={(ev) => {
 						ev.stopPropagation();
+						prepareCollapseTransition();
 						setCollapsed(false);
 					}}
 				>
@@ -165,6 +184,7 @@ export const SubNoteContent = memo(({
 					data-pakki-long-toggle="less"
 					onClick={(ev) => {
 						ev.stopPropagation();
+						prepareCollapseTransition();
 						setCollapsed(true);
 					}}
 				>

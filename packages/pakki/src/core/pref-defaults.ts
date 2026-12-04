@@ -94,6 +94,8 @@ export type PakkiPrefMap = {
 	disableReactionsViewer: boolean;
 	emojiAutoSpacing: boolean;
 	renderEmojiInPostForm: boolean;
+	autoSpacing: boolean;
+	defaultFollowWithReplies: boolean;
 	'chat.showSenderName': boolean;
 	'chat.sendOnEnter': boolean;
 	dataSaver: {
@@ -142,7 +144,6 @@ export type PakkiDeviceStoreState = {
 	reactionAcceptance: PakkiReactionAcceptance;
 	recentlyUsedEmojis: string[];
 	recentlyUsedUsers: string[];
-	mutedAds: string[];
 	postFormWithHashtags: boolean;
 	postFormHashtags: string;
 	keepScreenOn: boolean;
@@ -199,6 +200,8 @@ export const DEFAULT_PREFS: PakkiPrefMap = {
 	disableReactionsViewer: false,
 	emojiAutoSpacing: true,
 	renderEmojiInPostForm: true,
+	autoSpacing: true,
+	defaultFollowWithReplies: true,
 	'chat.showSenderName': false,
 	'chat.sendOnEnter': false,
 	dataSaver: {
@@ -225,8 +228,8 @@ export const DEFAULT_PREFS: PakkiPrefMap = {
 	pakkiLightThemeId: null,
 	pakkiDarkThemeId: null,
 	pakkiStatusBars: [],
-	pakkiSoundEnabled: true,
-	pakkiSoundMasterVolume: 0.6,
+	pakkiSoundEnabled: false,
+	pakkiSoundMasterVolume: 0,
 	pakkiSoundEvents: {
 		note: 'blip',
 		myNote: 'pop',

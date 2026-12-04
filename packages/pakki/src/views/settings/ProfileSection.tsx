@@ -6,11 +6,10 @@
 import { memo, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi, pakkiUploadFile } from '@/core/api.js';
-import { i18n, tr } from '@/core/i18n.js';
+import { i18n } from '@/core/i18n.js';
 import { langmap } from '@/core/langmap.js';
 import { openDrivePicker, showToast } from '@/core/overlay.js';
 import { pk } from '@/core/pakki-copy.js';
-import { navigateTo } from '@/core/router.js';
 import { getInstance, patchAccount, useSession } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
 import { Avatar } from '@/note/Primitives.js';
@@ -35,9 +34,7 @@ export const ProfileSection = memo(() => {
 	const [birthday, setBirthday] = useState(me?.birthday ?? '');
 	const [lang, setLang] = useState(me?.lang ?? NONE_SENTINEL);
 	const [followedMessage, setFollowedMessage] = useState(me?.followedMessage ?? '');
-	const [pinnedPageId, setPinnedPageId] = useState(me?.pinnedPageId ?? NONE_SENTINEL);
 	const [fields, setFields] = useState<ProfileField[]>(() => (me?.fields ?? []).map((f) => ({ name: f.name, value: f.value })));
-	const [pages, setPages] = useState<Misskey.entities.Page[]>([]);
 	const [saving, setSaving] = useState(false);
 	const [uploadingTarget, setUploadingTarget] = useState<'avatar' | 'banner' | null>(null);
 
@@ -49,31 +46,16 @@ export const ProfileSection = memo(() => {
 		setBirthday(me.birthday ?? '');
 		setLang(me.lang ?? NONE_SENTINEL);
 		setFollowedMessage(me.followedMessage ?? '');
-		setPinnedPageId(me.pinnedPageId ?? NONE_SENTINEL);
 		setFields((me.fields ?? []).map((f) => ({ name: f.name, value: f.value })));
 	}, [me?.id]);
 
-	useEffect(() => {
-		if (!me) return;
-		let alive = true;
-		void pakkiApi<Misskey.entities.Page[]>('i/pages', { limit: 100 })
-			.then((res) => { if (alive && Array.isArray(res)) setPages(res); })
-			.catch(() => {});
-		return () => { alive = false; };
-	}, [me?.id]);
-
 	const langOptions = useMemo(() => [
-		{ value: NONE_SENTINEL, label: tr(i18n.ts.none, 'Not specified') },
+		{ value: NONE_SENTINEL, label: i18n.ts.none },
 		...Object.entries(langmap).map(([code, meta]) => ({
 			value: code,
 			label: `${meta.nativeName} (${code})`,
 		})),
 	], []);
-
-	const pageOptions = useMemo(() => [
-		{ value: NONE_SENTINEL, label: tr(i18n.ts.none, 'None') },
-		...pages.map((p) => ({ value: p.id, label: p.title || p.name })),
-	], [pages]);
 
 	if (!me) return null;
 
@@ -82,7 +64,7 @@ export const ProfileSection = memo(() => {
 		try {
 			const updated = await pakkiApi<Misskey.entities.MeDetailed>('i/update', payload);
 			patchAccount(updated);
-			showToast(successMsg ?? tr(i18n.ts.saved, 'Saved'), 'success');
+			showToast(successMsg ?? i18n.ts.saved, 'success');
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
 		} finally {
@@ -103,7 +85,7 @@ export const ProfileSection = memo(() => {
 		if (!file) return;
 		const cropped = await openImageCropper(file, {
 			aspectRatio: target === 'avatar' ? 1 : 16 / 6,
-			title: target === 'avatar' ? tr(i18n.ts.avatar, 'Avatar') : tr(i18n.ts.banner, 'Banner'),
+			title: target === 'avatar' ? i18n.ts.avatar : i18n.ts.banner,
 		});
 		if (!cropped) return;
 		setUploadingTarget(target);
@@ -124,7 +106,6 @@ export const ProfileSection = memo(() => {
 		birthday: birthday.trim() || null,
 		lang: lang === NONE_SENTINEL ? null : lang,
 		followedMessage: followedMessage.trim() || null,
-		pinnedPageId: pinnedPageId === NONE_SENTINEL ? null : pinnedPageId,
 	});
 
 	const saveFields = () => updateProfile({
@@ -155,7 +136,7 @@ export const ProfileSection = memo(() => {
 				>
 					<div className={widgetStyles.profileBannerActions}>
 						<Button size="sm" icon="photo" onClick={() => void pickMediaFromDrive('banner')}>
-							{tr(i18n.ts.selectFile, 'Drive')}
+							{i18n.ts.selectFile}
 						</Button>
 						<Button
 							size="sm"
@@ -163,7 +144,7 @@ export const ProfileSection = memo(() => {
 							loading={uploadingTarget === 'banner'}
 							onClick={() => bannerInputRef.current?.click()}
 						>
-							{tr(i18n.ts.upload, 'Upload')}
+							{i18n.ts.upload}
 						</Button>
 						{me.bannerId && (
 							<Button
@@ -171,7 +152,7 @@ export const ProfileSection = memo(() => {
 								variant="danger"
 								icon="trash"
 								iconOnly
-								aria-label={tr(i18n.ts.remove, 'Remove')}
+								aria-label={i18n.ts.remove}
 								onClick={() => void updateProfile({ bannerId: null })}
 							/>
 						)}
@@ -181,7 +162,7 @@ export const ProfileSection = memo(() => {
 					<Avatar user={me} className={widgetStyles.profileAvatar} />
 					<div className={styles.row}>
 						<Button size="sm" icon="photo" onClick={() => void pickMediaFromDrive('avatar')}>
-							{tr(i18n.ts.selectFile, 'Avatar from Drive')}
+							{i18n.ts.selectFile}
 						</Button>
 						<Button
 							size="sm"
@@ -189,25 +170,22 @@ export const ProfileSection = memo(() => {
 							loading={uploadingTarget === 'avatar'}
 							onClick={() => avatarInputRef.current?.click()}
 						>
-							{tr(i18n.ts.upload, 'Upload Avatar')}
-						</Button>
-						<Button size="sm" variant="tonal" icon="sparkles" onClick={() => navigateTo('/settings/avatar-decoration')}>
-							{tr(i18n.ts.avatarDecorations, 'Decorations')}
+							{i18n.ts.upload}
 						</Button>
 						{me.avatarId && (
 							<Button size="sm" variant="danger" icon="trash" onClick={() => void updateProfile({ avatarId: null })}>
-								{tr(i18n.ts.remove, 'Remove')}
+								{i18n.ts.remove}
 							</Button>
 						)}
 					</div>
 				</div>
 			</div>
 
-			<SectionCard title={tr(i18n.ts.profile, 'Basic Profile')} icon="user">
+			<SectionCard title={i18n.ts.profile} icon="user">
 				<div className={styles.stack}>
-					<Input label={tr(i18n.ts._profile.name, 'Display Name')} value={name} onChange={setName} maxLength={50} />
+					<Input label={i18n.ts._profile.name} value={name} onChange={setName} maxLength={50} />
 					<Textarea
-						label={tr(i18n.ts._profile.description, 'Bio')}
+						label={i18n.ts._profile.description}
 						value={description}
 						onChange={setDescription}
 						maxLength={500}
@@ -215,45 +193,37 @@ export const ProfileSection = memo(() => {
 					/>
 					{description.trim() && (
 						<div className={styles.listCard}>
-							<span className={styles.mutedText}>{tr(i18n.ts.preview, 'MFM Preview')}</span>
+							<span className={styles.mutedText}>{i18n.ts.preview}</span>
 							<MfmRenderer text={description} author={me} />
 						</div>
 					)}
 					<div className={styles.splitGrid}>
-						<Input label={tr(i18n.ts.location, 'Location')} value={location} onChange={setLocation} maxLength={100} />
-						<Input label={tr(i18n.ts.birthday, 'Birthday')} type="date" value={birthday} onChange={setBirthday} />
+						<Input label={i18n.ts.location} value={location} onChange={setLocation} maxLength={100} />
+						<Input label={i18n.ts.birthday} type="date" value={birthday} onChange={setBirthday} />
 					</div>
-					<div className={styles.splitGrid}>
-						<Select
-							label={tr(i18n.ts.language, 'Language')}
-							value={lang}
-							onChange={setLang}
-							options={langOptions}
-							searchable
-						/>
-						<Select
-							label={tr(i18n.ts.pin, 'Pinned Page')}
-							value={pinnedPageId}
-							onChange={setPinnedPageId}
-							options={pageOptions}
-						/>
-					</div>
+					<Select
+						label={i18n.ts.language}
+						value={lang}
+						onChange={setLang}
+						options={langOptions}
+						searchable
+					/>
 					<Input
-						label={tr(i18n.ts._profile.followedMessage, 'Message shown to new followers')}
+						label={i18n.ts._profile.followedMessage}
 						value={followedMessage}
 						onChange={setFollowedMessage}
 						maxLength={100}
 					/>
 					<div className={styles.row}>
 						<Button variant="primary" icon="check" loading={saving} onClick={() => void saveProfileDetails()}>
-							{tr(i18n.ts.save, 'Save Profile')}
+							{i18n.ts.save}
 						</Button>
 					</div>
 				</div>
 			</SectionCard>
 
 			<SectionCard
-				title={tr(i18n.ts._profile.metadata, 'Profile Fields')}
+				title={i18n.ts._profile.metadata}
 				icon="list"
 				actions={(
 					<Button
@@ -262,7 +232,7 @@ export const ProfileSection = memo(() => {
 						disabled={fields.length >= 16}
 						onClick={() => setFields((prev) => [...prev, { name: '', value: '' }])}
 					>
-						{tr(i18n.ts.add, 'Add')}
+						{i18n.ts.add}
 					</Button>
 				)}
 			>
@@ -311,37 +281,37 @@ export const ProfileSection = memo(() => {
 					)}
 					<div className={styles.row}>
 						<Button variant="tonal" icon="check" loading={saving} onClick={() => void saveFields()}>
-							{tr(i18n.ts.save, 'Save Fields')}
+							{i18n.ts.save}
 						</Button>
 					</div>
 				</div>
 			</SectionCard>
 
-			<SectionCard title={tr(i18n.ts.account, 'Account Flags')} icon="toggle-right">
+			<SectionCard title={i18n.ts.account} icon="toggle-right">
 				<div className={styles.stackSm}>
 					<Switch
-						label={tr(i18n.ts.flagAsCat, 'I am a cat')}
+						label={i18n.ts.flagAsCat}
 						checked={Boolean(me.isCat)}
 						onChange={(next) => void updateProfile({ isCat: next })}
 					/>
 					<Switch
-						label={tr(i18n.ts.flagAsBot, 'Automated bot account')}
+						label={i18n.ts.flagAsBot}
 						checked={Boolean(me.isBot)}
 						onChange={(next) => void updateProfile({ isBot: next })}
 					/>
 					<Switch
-						label={tr(i18n.ts.makeExplorable, 'Show account in Explore directory')}
+						label={i18n.ts.makeExplorable}
 						checked={Boolean(me.isExplorable)}
 						onChange={(next) => void updateProfile({ isExplorable: next })}
 					/>
 					<Switch
-						label={tr(i18n.ts.showFeaturedNotesInTimeline, 'Show featured notes in timeline')}
+						label={i18n.ts.showFeaturedNotesInTimeline}
 						checked={Boolean(me.injectFeaturedNote)}
 						onChange={(next) => void updateProfile({ injectFeaturedNote: next })}
 					/>
 					{instance.enableEmail && (
 						<Switch
-							label={tr(i18n.ts.receiveAnnouncementFromInstance, 'Receive announcement emails')}
+							label={i18n.ts.receiveAnnouncementFromInstance}
 							checked={Boolean(me.receiveAnnouncementEmail)}
 							onChange={(next) => void updateProfile({ receiveAnnouncementEmail: next })}
 						/>

@@ -11,7 +11,7 @@ import { pakkiApi } from '@/core/api.js';
 import { applyNoteUpdatedEvent } from '@/core/entity-store.js';
 import { i18n } from '@/core/i18n.js';
 import { confirmDialog } from '@/core/overlay.js';
-import { usePref } from '@/core/preferences.js';
+import { getPref, usePref } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
 import { getAccount, getCustomEmoji } from '@/core/session.js';
 import { getProxiedImageUrl, getStaticImageUrl } from '@/note/media-proxy.js';
@@ -98,13 +98,12 @@ const ReactionPill = memo(({
 }) => {
 	const size = usePref('reactionsDisplaySize');
 	const limitWidth = usePref('limitWidthOfReaction');
-	const confirmOnReact = usePref('confirmOnReact');
 	const canToggle = canReactWithEmoji(reaction);
 	const isReacted = myReaction != null && myReaction.replace(/@\./g, '') === reaction.replace(/@\./g, '');
 
 	const onClick = useCallback(async (ev: React.MouseEvent<HTMLButtonElement>) => {
 		ev.stopPropagation();
-		if (!canToggle) return;
+		if (!canToggle && !isReacted) return;
 		const me = getAccount();
 		if (!me) return;
 
@@ -115,8 +114,11 @@ const ReactionPill = memo(({
 
 		if (myReaction) {
 			const same = myReaction.replace(/@\./g, '') === reaction.replace(/@\./g, '');
-			const ok = await confirmDialog(same ? i18n.ts.cancelReactionConfirm : i18n.ts.changeReactionConfirm);
-			if (!ok) return;
+			if (!same && !canToggle) return;
+			if (getPref('confirmOnReact')) {
+				const ok = await confirmDialog(same ? i18n.ts.cancelReactionConfirm : i18n.ts.changeReactionConfirm);
+				if (!ok) return;
+			}
 			await pakkiApi('notes/reactions/delete', { noteId });
 			applyNoteUpdatedEvent({ id: noteId, type: 'unreacted', body: { reaction: myReaction, userId: me.id } }, me.id);
 			if (!same) {
@@ -131,7 +133,7 @@ const ReactionPill = memo(({
 			return;
 		}
 
-		if (confirmOnReact) {
+		if (getPref('confirmOnReact')) {
 			const ok = await confirmDialog(i18n.tsx.reactAreYouSure({ emoji: reaction.replace('@.', '') }));
 			if (!ok) return;
 		}
@@ -144,7 +146,7 @@ const ReactionPill = memo(({
 				body: { reaction, emoji: localEmoji ? { name: localEmoji.name, url: localEmoji.url } : undefined, userId: me.id },
 			}, me.id);
 		}
-	}, [canToggle, confirmOnReact, mock, myReaction, noteId, onMockToggle, reaction]);
+	}, [canToggle, isReacted, mock, myReaction, noteId, onMockToggle, reaction]);
 
 	return (
 		<button
@@ -153,7 +155,7 @@ const ReactionPill = memo(({
 				'_button',
 				styles.reactionBtn,
 				isReacted && styles.reacted,
-				canToggle && styles.canToggle,
+				(canToggle || isReacted) && styles.canToggle,
 				size === 'small' && styles.small,
 				size === 'large' && styles.large,
 			)}

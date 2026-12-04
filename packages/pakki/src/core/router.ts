@@ -28,11 +28,7 @@ export type PakkiRouteMatch =
 	| { name: 'tag'; fullPath: string; tag: string; isUserTag?: boolean }
 	| { name: 'notifications'; fullPath: string }
 	| { name: 'chat'; fullPath: string; kind: 'home' | 'user' | 'room' | 'direct' | 'message'; target?: string }
-	| { name: 'pages'; fullPath: string; acct?: string; pageName?: string }
-	| { name: 'pageEditor'; fullPath: string; pageId?: string }
-	| { name: 'channels'; fullPath: string; mode: 'hub' | 'new' | 'detail' | 'edit'; channelId?: string }
-	| { name: 'gallery'; fullPath: string; mode: 'hub' | 'new' | 'detail' | 'edit'; postId?: string }
-	| { name: 'play'; fullPath: string; mode: 'hub' | 'new' | 'detail' | 'edit'; flashId?: string }
+	| { name: 'pages'; fullPath: string; acct: string; pageName: string }
 	| { name: 'lists'; fullPath: string; listId?: string }
 	| { name: 'antennas'; fullPath: string; antennaId?: string }
 	| { name: 'clips'; fullPath: string; clipId?: string }
@@ -44,21 +40,12 @@ export type PakkiRouteMatch =
 	| { name: 'remoteInstance'; fullPath: string; host: string }
 	| { name: 'roleDetail'; fullPath: string; roleId: string }
 	| { name: 'invite'; fullPath: string }
-	| { name: 'ads'; fullPath: string }
-	| { name: 'achievements'; fullPath: string }
 	| { name: 'customEmojisManager'; fullPath: string }
-	| { name: 'avatarDecorations'; fullPath: string }
-	| { name: 'qr'; fullPath: string; initialText?: string }
-	| { name: 'themeEditor'; fullPath: string }
 	| { name: 'preview'; fullPath: string }
 	| { name: 'registry'; fullPath: string }
 	| { name: 'apiConsole'; fullPath: string }
 	| { name: 'scratchpad'; fullPath: string }
 	| { name: 'debug'; fullPath: string }
-	| { name: 'games'; fullPath: string }
-	| { name: 'clicker'; fullPath: string }
-	| { name: 'reversi'; fullPath: string; gameId?: string }
-	| { name: 'bubbleGame'; fullPath: string }
 	| { name: 'admin'; fullPath: string; section?: string }
 	| { name: 'settings'; fullPath: string; section?: string }
 	| { name: 'profile'; fullPath: string; acct: string; tab?: string }
@@ -136,39 +123,6 @@ export function parsePakkiRoute(rawPath: string): PakkiRouteMatch {
 	if (pathname.startsWith('/chat/messages/')) {
 		return { name: 'chat', fullPath, kind: 'message', target: safeURIDecode(pathname.slice('/chat/messages/'.length)) };
 	}
-	if (pathname === '/pages/new') return { name: 'pageEditor', fullPath };
-	if (pathname.startsWith('/pages/edit/')) {
-		const pageId = safeURIDecode(pathname.slice('/pages/edit/'.length).split('/')[0] ?? '');
-		if (pageId) return { name: 'pageEditor', fullPath, pageId };
-	}
-	if (pathname === '/pages') return { name: 'pages', fullPath };
-	if (pathname === '/channels') return { name: 'channels', fullPath, mode: 'hub' };
-	if (pathname === '/channels/new') return { name: 'channels', fullPath, mode: 'new' };
-	if (pathname.startsWith('/channels/')) {
-		const parts = pathname.slice('/channels/'.length).split('/').filter(Boolean);
-		const channelId = safeURIDecode(parts[0] ?? '');
-		if (channelId) {
-			return { name: 'channels', fullPath, mode: parts[1] === 'edit' ? 'edit' : 'detail', channelId };
-		}
-	}
-	if (pathname === '/gallery') return { name: 'gallery', fullPath, mode: 'hub' };
-	if (pathname === '/gallery/new') return { name: 'gallery', fullPath, mode: 'new' };
-	if (pathname.startsWith('/gallery/')) {
-		const parts = pathname.slice('/gallery/'.length).split('/').filter(Boolean);
-		const postId = safeURIDecode(parts[0] ?? '');
-		if (postId) {
-			return { name: 'gallery', fullPath, mode: parts[1] === 'edit' ? 'edit' : 'detail', postId };
-		}
-	}
-	if (pathname === '/play') return { name: 'play', fullPath, mode: 'hub' };
-	if (pathname === '/play/new') return { name: 'play', fullPath, mode: 'new' };
-	if (pathname.startsWith('/play/')) {
-		const parts = pathname.slice('/play/'.length).split('/').filter(Boolean);
-		const flashId = safeURIDecode(parts[0] ?? '');
-		if (flashId) {
-			return { name: 'play', fullPath, mode: parts[1] === 'edit' ? 'edit' : 'detail', flashId };
-		}
-	}
 	if (pathname === '/my/lists') return { name: 'lists', fullPath };
 	if (pathname.startsWith('/lists/') || pathname.startsWith('/list/') || pathname.startsWith('/timeline/list/') || pathname.startsWith('/my/lists/')) {
 		return { name: 'lists', fullPath, listId: safeURIDecode(pathname.split('/').filter(Boolean).at(-1) ?? '') };
@@ -183,7 +137,6 @@ export function parsePakkiRoute(rawPath: string): PakkiRouteMatch {
 	}
 	if (pathname === '/my/favorites') return { name: 'favorites', fullPath };
 	if (pathname === '/my/follow-requests') return { name: 'followRequests', fullPath };
-	if (pathname === '/my/achievements') return { name: 'achievements', fullPath };
 	if (pathname === '/my/drive') return { name: 'drive', fullPath };
 	if (pathname.startsWith('/my/drive/folder/')) {
 		return { name: 'drive', fullPath, folderId: safeURIDecode(pathname.slice('/my/drive/folder/'.length).split('/')[0] ?? '') };
@@ -206,24 +159,12 @@ export function parsePakkiRoute(rawPath: string): PakkiRouteMatch {
 		if (roleId) return { name: 'roleDetail', fullPath, roleId };
 	}
 	if (pathname === '/invite') return { name: 'invite', fullPath };
-	if (pathname === '/ads') return { name: 'ads', fullPath };
 	if (pathname === '/custom-emojis-manager') return { name: 'customEmojisManager', fullPath };
-	if (pathname === '/avatar-decorations') return { name: 'avatarDecorations', fullPath };
-	if (pathname === '/qr') return { name: 'qr', fullPath, initialText: url.searchParams.get('text') ?? undefined };
-	if (pathname === '/theme-editor') return { name: 'themeEditor', fullPath };
 	if (pathname === '/preview') return { name: 'preview', fullPath };
 	if (pathname === '/registry' || pathname.startsWith('/registry/')) return { name: 'registry', fullPath };
 	if (pathname === '/api-console') return { name: 'apiConsole', fullPath };
 	if (pathname === '/scratchpad') return { name: 'scratchpad', fullPath };
 	if (pathname === '/debug') return { name: 'debug', fullPath };
-	if (pathname === '/games') return { name: 'games', fullPath };
-	if (pathname === '/clicker') return { name: 'clicker', fullPath };
-	if (pathname === '/reversi') return { name: 'reversi', fullPath };
-	if (pathname.startsWith('/reversi/g/')) {
-		const gameId = safeURIDecode(pathname.slice('/reversi/g/'.length).split('/')[0] ?? '');
-		if (gameId) return { name: 'reversi', fullPath, gameId };
-	}
-	if (pathname === '/bubble-game') return { name: 'bubbleGame', fullPath };
 	if (pathname === '/admin' || pathname.startsWith('/admin/')) {
 		const raw = pathname === '/admin' ? '' : pathname.slice('/admin/'.length);
 		const parts = raw.split('/').filter(Boolean);
@@ -258,14 +199,8 @@ export function isTimelineRouteMatch(match: PakkiRouteMatch): boolean {
 const WIDE_MATCH_NAMES = new Set<PakkiRouteMatch['name']>([
 	'drive',
 	'admin',
-	'gallery',
-	'pageEditor',
-	'play',
-	'reversi',
-	'bubbleGame',
 	'apiConsole',
 	'scratchpad',
-	'themeEditor',
 	'registry',
 	'about',
 	'remoteInstance',

@@ -125,42 +125,52 @@
 	width: 100%;
 	padding: 28px 0;
 	box-sizing: border-box;
-	color: var(--MI_THEME-accent, currentColor);
+	color: var(--pakki-fg-muted, var(--MI_THEME-accent, currentColor));
+	cursor: wait;
 	flex-shrink: 0;
 }
 
 .spinnerInline {
 	display: inline-flex;
-	width: var(--pakki-spinner-size, 36px);
-	height: var(--pakki-spinner-size, 36px);
+	width: auto;
 	padding: 0;
+	color: currentColor;
 	vertical-align: middle;
 }
 
 .spinnerWrap {
 	position: relative;
-	width: var(--pakki-spinner-size, 36px);
-	height: var(--pakki-spinner-size, 36px);
+	width: var(--pakki-spinner-size, 26px);
+	height: var(--pakki-spinner-size, 26px);
 	display: block;
 	flex-shrink: 0;
 }
 
 .spinnerSvg {
-	position: absolute;
-	inset: 0;
+	display: block;
 	width: 100%;
 	height: 100%;
-	display: block;
-}
-
-.spinnerArc {
 	transform-origin: 50% 50%;
-	animation: pakkiSpin 0.56s linear infinite;
+	animation: pakkiSpin 0.85s linear infinite;
 	will-change: transform;
 }
 
 .spinnerStatic {
 	animation-play-state: paused;
+}
+
+.spinnerTrack {
+	stroke: currentColor;
+	stroke-width: var(--pakki-spinner-stroke, 1.35);
+	opacity: 0.14;
+}
+
+.spinnerArc {
+	stroke: currentColor;
+	stroke-width: var(--pakki-spinner-stroke, 1.35);
+	stroke-linecap: round;
+	stroke-dasharray: 28 58;
+	stroke-dashoffset: -4;
 }
 
 .systemIcon {

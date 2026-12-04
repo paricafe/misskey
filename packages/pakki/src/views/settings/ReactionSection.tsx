@@ -4,14 +4,12 @@
  */
 
 import { memo, useMemo, useState } from 'react';
-import { i18n, tr } from '@/core/i18n.js';
+import { i18n } from '@/core/i18n.js';
 import { openReactionPicker, promptDialog, showToast } from '@/core/overlay.js';
 import { pk } from '@/core/pakki-copy.js';
-import { isPakkiLockedPrefKey } from '@/core/pakki-locks.js';
 import { commitPref, usePref } from '@/core/preferences.js';
 import { getCustomEmojis } from '@/core/session.js';
 import { Button, Icon, Input, SectionCard, SegmentedControl, Select, Switch } from '@/ui/index.js';
-import { prefLockCaption } from '@/views/settings/helpers.js';
 import styles from '@/views/settings/settings.module.scss';
 import widgetStyles from '@/views/settings/settings-widgets.module.scss';
 
@@ -21,11 +19,9 @@ export const ReactionSection = memo(() => {
 	const emojiPalettes = usePref('emojiPalettes');
 	const paletteForReaction = usePref('emojiPaletteForReaction');
 	const paletteForMain = usePref('emojiPaletteForMain');
-	const defaultLike = usePref('defaultLike');
 	const displaySize = usePref('reactionsDisplaySize');
 	const limitWidth = usePref('limitWidthOfReaction');
 	const showCount = usePref('showReactionsCount');
-	const confirmOnReact = usePref('confirmOnReact');
 
 	const [newPaletteName, setNewPaletteName] = useState('');
 	const [manualEmojiMap, setManualEmojiMap] = useState<Record<string, string>>({});
@@ -39,7 +35,7 @@ export const ReactionSection = memo(() => {
 	}, []);
 
 	const paletteOptions = useMemo(() => [
-		{ value: NONE_PALETTE, label: tr(i18n.ts.default, 'Default') },
+		{ value: NONE_PALETTE, label: i18n.ts.default },
 		...emojiPalettes.map((p) => ({ value: p.id, label: p.name })),
 	], [emojiPalettes]);
 
@@ -58,7 +54,7 @@ export const ReactionSection = memo(() => {
 
 	const renamePalette = async (id: string, currentName: string) => {
 		const next = await promptDialog({
-			title: tr(i18n.ts.rename, 'Rename Palette'),
+			title: i18n.ts.rename,
 			defaultValue: currentName,
 		});
 		if (!next || !next.trim()) return;
@@ -92,7 +88,7 @@ export const ReactionSection = memo(() => {
 
 	return (
 		<div className={styles.stack}>
-			<SectionCard title={tr(i18n.ts.reaction, 'Reaction Display')} icon="mood-happy">
+			<SectionCard title={i18n.ts.reaction} icon="mood-happy">
 				<div className={styles.stack}>
 					<div className={styles.stackSm}>
 						<span className={styles.mutedText}>{i18n.ts.reactionsDisplaySize}</span>
@@ -107,34 +103,20 @@ export const ReactionSection = memo(() => {
 							]}
 						/>
 					</div>
-					<Input
-						label={pk('默认点赞回应', 'Default like reaction', '「いいね」で使用する既定のリアクション')}
-						caption={prefLockCaption('defaultLike')}
-						disabled={isPakkiLockedPrefKey('defaultLike')}
-						value={defaultLike}
-						onChange={(next) => commitPref('defaultLike', next)}
-					/>
 					<Switch
-						label={tr(i18n.ts.limitWidthOfReaction, 'Limit custom reaction width')}
+						label={i18n.ts.limitWidthOfReaction}
 						checked={limitWidth}
 						onChange={(next) => commitPref('limitWidthOfReaction', next)}
 					/>
 					<Switch
-						label={tr(i18n.ts.showReactionsCount, 'Show reaction counts')}
+						label={i18n.ts.showReactionsCount}
 						checked={showCount}
 						onChange={(next) => commitPref('showReactionsCount', next)}
-					/>
-					<Switch
-						label={tr(i18n.ts.confirmOnReact, 'Confirm before adding reaction')}
-						caption={prefLockCaption('confirmOnReact')}
-						disabled={isPakkiLockedPrefKey('confirmOnReact')}
-						checked={confirmOnReact}
-						onChange={(next) => commitPref('confirmOnReact', next)}
 					/>
 				</div>
 			</SectionCard>
 
-			<SectionCard title={tr(i18n.ts.emojiPalette, 'Emoji Palettes')} icon="sparkles">
+			<SectionCard title={i18n.ts.emojiPalette} icon="sparkles">
 				<div className={styles.stack}>
 					<div className={styles.splitGrid}>
 						<Select
@@ -161,7 +143,7 @@ export const ReactionSection = memo(() => {
 							/>
 						</div>
 						<Button variant="primary" icon="plus" disabled={!newPaletteName.trim()} onClick={createPalette}>
-							{tr(i18n.ts.add, 'Create Palette')}
+							{i18n.ts.add}
 						</Button>
 					</div>
 

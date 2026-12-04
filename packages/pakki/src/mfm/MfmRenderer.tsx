@@ -11,7 +11,7 @@ import { dateTimeFormat } from '@@/js/intl-const.js';
 import { maybeMakeRelative } from '@@/js/url.js';
 import { i18n } from '@/core/i18n.js';
 import { copyToClipboard } from '@/core/pakki-copy.js';
-import { usePref } from '@/core/preferences.js';
+import { getPref, usePref } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
 import { getCustomEmoji } from '@/core/session.js';
 import {
@@ -52,6 +52,10 @@ const QUOTE_STYLE: CSSProperties = {
 	opacity: 0.7,
 };
 
+const EMOJI_AUTO_SPACING_STYLE: CSSProperties = {
+	marginInline: '0.12em',
+};
+
 export const MfmRenderer = memo(({
 	text,
 	plain = false,
@@ -66,6 +70,7 @@ export const MfmRenderer = memo(({
 }: MfmRendererProps) => {
 	const advancedMfm = usePref('advancedMfm');
 	const animatedMfm = usePref('animatedMfm');
+	const emojiAutoSpacing = getPref('emojiAutoSpacing');
 	const useAnim = advancedMfm && animatedMfm;
 	const shouldNyaize = nyaize === 'respect' ? Boolean(author?.isCat) : Boolean(nyaize);
 
@@ -216,21 +221,33 @@ export const MfmRenderer = memo(({
 			case 'search':
 				return <MfmSearchBox key={nodePath} query={token.props.query} />;
 			case 'unicodeEmoji':
-				return <MfmEmojiNode key={nodePath} emoji={token.props.emoji} />;
+				return emojiAutoSpacing ? (
+					<span key={nodePath} style={EMOJI_AUTO_SPACING_STYLE}>
+						<MfmEmojiNode emoji={token.props.emoji} />
+					</span>
+				) : (
+					<MfmEmojiNode key={nodePath} emoji={token.props.emoji} />
+				);
 			case 'emojiCode': {
 				const isLocalOrKnown = author?.host == null || getCustomEmoji(token.props.name) != null;
 				if (!isLocalOrKnown && emojiUrls && emojiUrls[token.props.name] == null) {
 					return <span key={nodePath}>:{token.props.name}:</span>;
 				}
-				return (
+				const customEmoji = (
 					<MfmCustomEmojiNode
-						key={nodePath}
 						name={token.props.name}
 						host={isLocalOrKnown ? null : author?.host}
 						url={isLocalOrKnown ? undefined : emojiUrls?.[token.props.name]}
 						normal={plain}
 						useOriginalSize={scale >= 2.5}
 					/>
+				);
+				return emojiAutoSpacing ? (
+					<span key={nodePath} style={EMOJI_AUTO_SPACING_STYLE}>
+						{customEmoji}
+					</span>
+				) : (
+					<Fragment key={nodePath}>{customEmoji}</Fragment>
 				);
 			}
 			case 'fn':

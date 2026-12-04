@@ -7,7 +7,15 @@ import '@/../test/setup-i18n.js';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { getStoreVal, setStoreVal } from '@/core/preferences.js';
+import {
+	adjustNoteRenoteCount,
+	applyNoteUpdatedEvent,
+	getNoteEntity,
+	ingestNote,
+	markNoteUnrenoted,
+	subscribeNoteUnrenoted,
+} from '@/core/entity-store.js';
+import { getPref, getStoreVal, setStoreVal } from '@/core/preferences.js';
 import { getHistoryDepth, getRouteMatch, initRouter, navigateTo, parsePakkiRoute } from '@/core/router.js';
 import { setAccount, type AccountWithToken } from '@/core/session.js';
 import {
@@ -388,5 +396,51 @@ describe('pakki pari.29 UX regressions', () => {
 		expect(resolvePakkiTimelineSrc('social')).toBe('home');
 		expect(resolvePakkiTimelineSrc('local')).toBe('local');
 		setAccount(null);
+	});
+
+	test('pari.31 parity: reactionCount and renoteCount stay in sync, unrenote notifies feeds, realtime/sounds/plugins stay locked', () => {
+		const sampleNote = {
+			id: 'note-pari31-1',
+			createdAt: '2026-12-01T00:00:00.000Z',
+			userId: 'u-alice',
+			user: { id: 'u-alice', username: 'alice', host: null, name: 'Alice', avatarUrl: null, avatarBlurhash: null },
+			text: 'hello',
+			cw: null,
+			visibility: 'public',
+			localOnly: false,
+			renoteCount: 1,
+			repliesCount: 0,
+			reactionCount: 2,
+			reactions: { '❤️': 2 },
+			reactionEmojis: {},
+			fileIds: [],
+			files: [],
+			replyId: null,
+			renoteId: null,
+		} as unknown as NonNullable<Parameters<typeof ingestNote>[0]>;
+		ingestNote(sampleNote);
+
+		applyNoteUpdatedEvent({ id: 'note-pari31-1', type: 'reacted', body: { reaction: '🔥', emoji: null, userId: 'u-bob' } });
+		expect(getNoteEntity('note-pari31-1')?.reactionCount).toBe(3);
+
+		applyNoteUpdatedEvent({ id: 'note-pari31-1', type: 'unreacted', body: { reaction: '🔥', userId: 'u-bob' } });
+		expect(getNoteEntity('note-pari31-1')?.reactionCount).toBe(2);
+
+		adjustNoteRenoteCount('note-pari31-1', 1);
+		expect(getNoteEntity('note-pari31-1')?.renoteCount).toBe(2);
+		adjustNoteRenoteCount('note-pari31-1', -1);
+		expect(getNoteEntity('note-pari31-1')?.renoteCount).toBe(1);
+
+		const unrenotedEvents: Array<[string, string]> = [];
+		const unsub = subscribeNoteUnrenoted((targetId, uid) => unrenotedEvents.push([targetId, uid]));
+		markNoteUnrenoted('note-pari31-1', 'u-me');
+		unsub();
+		expect(unrenotedEvents).toEqual([['note-pari31-1', 'u-me']]);
+
+		setStoreVal('realtimeMode', false);
+		expect(getStoreVal('realtimeMode')).toBe(true);
+		expect(getPref('pakkiSoundEnabled')).toBe(false);
+		expect(getPref('pakkiSoundMasterVolume')).toBe(0);
+		expect(getPref('pakkiPlugins')).toEqual([]);
 	});
 });

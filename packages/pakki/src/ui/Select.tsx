@@ -161,7 +161,7 @@ export function Select<T extends string = string>({
 				</span>
 				<Icon name="chevron-down" size={16} className={cx(styles.selectChevron, open && styles.selectChevronOpen)} />
 			</button>
-			{caption != null && <div className={styles.fieldCaption}>{caption}</div>}
+			{caption != null && <div className={styles.fieldCaption} data-pakki-caption="true">{caption}</div>}
 
 			<Presence present={open} exitDurationMs={160}>
 				{(stage) => createPortal(

@@ -3,13 +3,15 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
-import { i18n, tr } from '@/core/i18n.js';
-import { confirmDialog, openUserPicker, showToast } from '@/core/overlay.js';
+import { makeDirectConversationPath } from '@/core/direct-message.js';
+import { i18n } from '@/core/i18n.js';
+import { alertDialog, confirmDialog, openUserPicker, showToast } from '@/core/overlay.js';
+import { getPakkiCopy } from '@/core/pakki-copy.js';
 import { navigateTo } from '@/core/router.js';
-import type { AccountWithToken } from '@/core/session.js';
+import { getInstance, type AccountWithToken } from '@/core/session.js';
 import { Avatar, TimeText, UserNameText } from '@/note/Primitives.js';
 import { cx } from '@/shell/h.js';
 import { Button, Input, Spinner, Switch, Textarea } from '@/ui/index.js';
@@ -30,6 +32,24 @@ export const ChatRoomMembersPanel = memo(({
 	const [inviting, setInviting] = useState(false);
 
 	const isOwner = Boolean(room && me && room.ownerId === me.id);
+
+	const displayMembers = useMemo(() => {
+		const out: Misskey.entities.UserLite[] = [];
+		const seen = new Set<string>();
+		const push = (user: Misskey.entities.UserLite | null | undefined) => {
+			if (!user || seen.has(user.id)) return;
+			seen.add(user.id);
+			out.push(user);
+		};
+		if (room) {
+			push(room.owner);
+			for (const member of members) push(member);
+		} else {
+			push(me);
+			for (const member of members) push(member);
+		}
+		return out;
+	}, [me, members, room]);
 
 	const loadOutbox = useCallback(async () => {
 		if (!room || !isOwner) return;
@@ -54,7 +74,34 @@ export const ChatRoomMembersPanel = memo(({
 	const inviteMember = async () => {
 		if (!room || !isOwner || inviting) return;
 		const picked = await openUserPicker();
-		if (!picked) return;
+		if (!picked || (me && picked.id === me.id)) return;
+		if (picked.host != null) {
+			if (getInstance().federation === 'none') {
+				await alertDialog(i18n.ts._chat.chatNotAvailableInOtherAccount, 'warning');
+				return;
+			}
+			const ok = await confirmDialog(getPakkiCopy('createGroupConfirmRemote'));
+			if (!ok) return;
+			setInviting(true);
+			try {
+				const memberships = await pakkiApi<Array<{ userId?: string; user?: Misskey.entities.UserLite }>>('chat/rooms/members', {
+					roomId: room.id,
+					limit: 50,
+				}).catch(() => []);
+				const nextPeerIds = [...new Set([
+					room.ownerId,
+					...members.map((m) => m.id),
+					...memberships.map((m) => m.userId ?? m.user?.id).filter((id): id is string => Boolean(id)),
+					picked.id,
+				])].filter((id) => !me || id !== me.id);
+				if (nextPeerIds.length > 0) {
+					navigateTo(makeDirectConversationPath(nextPeerIds));
+				}
+			} finally {
+				setInviting(false);
+			}
+			return;
+		}
 		setInviting(true);
 		try {
 			await pakkiApi('chat/rooms/invitations/create', { roomId: room.id, userId: picked.id });
@@ -76,7 +123,7 @@ export const ChatRoomMembersPanel = memo(({
 			)}
 
 			<div className="_gaps_s">
-				{members.map((m) => <UserCardMini key={m.id} user={m} />)}
+				{displayMembers.map((m) => <UserCardMini key={m.id} user={m} />)}
 			</div>
 
 			{isOwner && (
@@ -155,7 +202,7 @@ export const ChatRoomInfoPanel = memo(({
 	};
 
 	const leaveRoom = async () => {
-		const ok = await confirmDialog(tr(i18n.ts._chat.leave, 'Leave room?'));
+		const ok = await confirmDialog(i18n.ts.areYouSure, i18n.ts._chat.leave);
 		if (!ok) return;
 		await pakkiApi('chat/rooms/leave', { roomId: room.id });
 		showToast(i18n.ts.done);

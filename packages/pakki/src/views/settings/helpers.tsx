@@ -5,9 +5,8 @@
 
 import { memo, type ReactNode } from 'react';
 import { i18n } from '@/core/i18n.js';
-import { copyToClipboard, pk } from '@/core/pakki-copy.js';
+import { copyToClipboard } from '@/core/pakki-copy.js';
 import { showToast } from '@/core/overlay.js';
-import { isPakkiLockedPrefKey } from '@/core/pakki-locks.js';
 import { cx } from '@/shell/h.js';
 import { Icon, Spinner } from '@/ui/index.js';
 import styles from '@/views/settings/settings.module.scss';
@@ -124,11 +123,3 @@ export const CenterLoading = memo(() => (
 		<Spinner size="md" />
 	</div>
 ));
-
-export function prefLockCaption(prefKey: string, fallbackCaption?: string): string | undefined {
-	if (isPakkiLockedPrefKey(prefKey)) {
-		const managed = pk('由 Pakki 托管', 'Pakki managed', 'Pakki 管理');
-		return fallbackCaption ? `${fallbackCaption} (${managed})` : managed;
-	}
-	return fallbackCaption;
-}

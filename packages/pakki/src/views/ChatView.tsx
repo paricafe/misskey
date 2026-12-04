@@ -8,14 +8,16 @@ import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
 import { makeDirectConversationPath } from '@/core/direct-message.js';
 import { i18n } from '@/core/i18n.js';
-import { openUserPicker, showToast } from '@/core/overlay.js';
+import { showToast } from '@/core/overlay.js';
 import { getPakkiCopy } from '@/core/pakki-copy.js';
 import { navigateTo } from '@/core/router.js';
-import { getAccount } from '@/core/session.js';
+import { getAccount, refreshCurrentAccount } from '@/core/session.js';
 import { resolveViewportMode } from '@/core/theme.js';
+import { DirectMessageStartModal, type DirectMessageStartResult } from '@/modals/DirectMessageStartModal.js';
 import { SwipeableView } from '@/motion/gestures.js';
 import { PullToRefresh } from '@/motion/pull-to-refresh.js';
 import { Avatar, TimeText, UserNameText } from '@/note/Primitives.js';
+import { cx } from '@/shell/h.js';
 import { Button, Icon, Input, Modal, Spinner, Tabs, Textarea } from '@/ui/index.js';
 import styles from '@/views/chat.module.scss';
 import {
@@ -41,6 +43,7 @@ export const ChatView = memo(() => {
 	const [isMobileViewport, setIsMobileViewport] = useState(() => (
 		typeof window !== 'undefined' ? resolveViewportMode() === 'mobile' : false
 	));
+	const [startOpen, setStartOpen] = useState(false);
 	const [createOpen, setCreateOpen] = useState(false);
 	const [newRoomName, setNewRoomName] = useState('');
 	const [newRoomDesc, setNewRoomDesc] = useState('');
@@ -64,6 +67,9 @@ export const ChatView = memo(() => {
 			const data = await loadChatHomeData(me);
 			setInvitations(data.invitations);
 			setHistories(data.histories);
+			if (getAccount()?.hasUnreadChatMessages) {
+				void refreshCurrentAccount();
+			}
 		} finally {
 			setLoading(false);
 		}
@@ -105,11 +111,15 @@ export const ChatView = memo(() => {
 		return () => { cancelled = true; };
 	}, [me, tab]);
 
-	const handleStartChat = async () => {
-		const target = await openUserPicker();
-		if (!target) return;
-		navigateTo(makeDirectConversationPath([target.id]));
-	};
+	const handleDirectMessageStarted = useCallback((result: DirectMessageStartResult) => {
+		if (result.kind === 'user') {
+			navigateTo(makeDirectConversationPath([result.userId]));
+		} else if (result.kind === 'room') {
+			navigateTo(`/chat/room/${result.roomId}`);
+		} else {
+			navigateTo(makeDirectConversationPath(result.participantIds));
+		}
+	}, []);
 
 	const runSearch = async () => {
 		const q = searchQuery.trim();
@@ -130,9 +140,17 @@ export const ChatView = memo(() => {
 		? ['home', 'invitations', 'joiningRooms', 'ownedRooms']
 		: ['home'];
 
+	const acceptInvitation = async (roomId: string) => {
+		await pakkiApi('chat/rooms/join', { roomId });
+		setInvitations((prev) => prev.filter((inv) => inv.room.id !== roomId));
+		void refreshCurrentAccount();
+		navigateTo(`/chat/room/${roomId}`);
+	};
+
 	const ignoreInvitation = async (roomId: string) => {
 		await pakkiApi('chat/rooms/invitations/ignore', { roomId });
 		setInvitations((prev) => prev.filter((inv) => inv.room.id !== roomId));
+		void refreshCurrentAccount();
 		showToast(i18n.ts.done);
 	};
 
@@ -178,7 +196,7 @@ export const ChatView = memo(() => {
 							<PullToRefresh onRefresh={() => loadData({ silent: true })}>
 								<div className="_gaps">
 									<div className={styles.startRow} style={{ gap: '8px', flexWrap: 'wrap' }}>
-										<Button variant="primary" icon="plus" onClick={() => void handleStartChat()}>
+										<Button variant="primary" icon="plus" onClick={() => setStartOpen(true)}>
 											{i18n.ts.startChat}
 										</Button>
 										{canLocalChat && (
@@ -208,10 +226,7 @@ export const ChatView = memo(() => {
 														<Button
 															size="sm"
 															variant="primary"
-															onClick={async () => {
-																await pakkiApi('chat/rooms/join', { roomId: inv.room.id });
-																navigateTo(`/chat/room/${inv.room.id}`);
-															}}
+															onClick={() => void acceptInvitation(inv.room.id)}
 														>
 															{i18n.ts._chat.join}
 														</Button>
@@ -295,28 +310,62 @@ export const ChatView = memo(() => {
 											<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts._chat.noMessagesYet}</div>
 										) : (
 											<div className={styles.historyList}>
-												{histories.map((item) => (
-													<a
-														key={item.key}
-														href={item.path}
-														className={styles.historyItem}
-														onClick={(ev) => {
-															if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) {
-																ev.preventDefault();
-																navigateTo(item.path);
-															}
-														}}
-													>
-														<Avatar user={item.avatarUser} className={styles.historyAvatar} />
-														<div className={styles.historyMain}>
-															<div className={styles.historyHeader}>
-																<span className={styles.historyTitle}>{item.title}</span>
-																<span className={styles.historyTime}><TimeText time={item.createdAt} /></span>
+												{histories.map((item) => {
+													const isUnread = !item.isMe && !item.isRead;
+													const collagePeers = item.groupPeers.length >= 2 ? item.groupPeers.slice(0, 3) : null;
+													return (
+														<a
+															key={item.key}
+															href={item.path}
+															className={cx(styles.historyItem, isUnread && styles.historyItemUnread)}
+															onClick={(ev) => {
+																if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) {
+																	ev.preventDefault();
+																	navigateTo(item.path);
+																}
+															}}
+														>
+															{collagePeers ? (
+																<div className={styles.historyAvatarCollage}>
+																	{collagePeers.length === 2 ? (
+																		<>
+																			<Avatar user={collagePeers[0]} className={cx(styles.historyCollageItem, styles.historyCollageTwo0)} />
+																			<Avatar user={collagePeers[1]} className={cx(styles.historyCollageItem, styles.historyCollageTwo1)} />
+																		</>
+																	) : (
+																		<>
+																			<Avatar user={collagePeers[0]} className={cx(styles.historyCollageItem, styles.historyCollageTri0)} />
+																			<Avatar user={collagePeers[1]} className={cx(styles.historyCollageItem, styles.historyCollageTri1)} />
+																			<Avatar user={collagePeers[2]} className={cx(styles.historyCollageItem, styles.historyCollageTri2)} />
+																		</>
+																	)}
+																</div>
+															) : (
+																<Avatar user={item.avatarUser} className={styles.historyAvatar} />
+															)}
+															<div className={styles.historyMain}>
+																<div className={styles.historyHeader}>
+																	<span className={styles.historyTitle}>
+																		{item.isRoom ? (
+																			<Icon name="users" size={14} />
+																		) : collagePeers ? (
+																			<Icon name="users-group" size={14} />
+																		) : null}
+																		<span className={styles.historyTitleText}>{item.title}</span>
+																	</span>
+																	<span className={styles.historyHeaderMeta}>
+																		<span className={styles.historyTime}><TimeText time={item.createdAt} /></span>
+																		{isUnread && <span className={styles.historyUnreadDot} aria-hidden="true" />}
+																	</span>
+																</div>
+																<div className={styles.historyPreview}>
+																	{item.isMe && <span className={styles.historyYouSaid}>{i18n.ts.you}:</span>}
+																	{item.preview}
+																</div>
 															</div>
-															<div className={styles.historyPreview}>{item.preview}</div>
-														</div>
-													</a>
-												))}
+														</a>
+													);
+												})}
 											</div>
 										)}
 									</div>
@@ -339,10 +388,7 @@ export const ChatView = memo(() => {
 										<Button
 											size="sm"
 											variant="primary"
-											onClick={async () => {
-												await pakkiApi('chat/rooms/join', { roomId: inv.room.id });
-												navigateTo(`/chat/room/${inv.room.id}`);
-											}}
+											onClick={() => void acceptInvitation(inv.room.id)}
 										>
 											{i18n.ts._chat.join}
 										</Button>
@@ -390,6 +436,12 @@ export const ChatView = memo(() => {
 					</SwipeableView>
 				</div>
 			</div>
+
+			<DirectMessageStartModal
+				open={startOpen}
+				onClose={() => setStartOpen(false)}
+				onStarted={handleDirectMessageStarted}
+			/>
 
 			<Modal open={createOpen} onClose={() => setCreateOpen(false)} title={i18n.ts._chat.createRoom} width={440}>
 				<div className="_gaps">

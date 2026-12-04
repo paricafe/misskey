@@ -195,7 +195,7 @@ export async function fetchOlderDualStreamPage(opts: {
 export type InitialChatLoadResult = {
 	peer: Misskey.entities.UserDetailed | null;
 	room: Misskey.entities.ChatRoom | null;
-	members: Misskey.entities.UserDetailed[];
+	members: Misskey.entities.UserLite[];
 	messages: UnifiedChatMessage[];
 	canMore: boolean;
 	singleCursorId: string | null;
@@ -231,10 +231,22 @@ async function loadRoomConversation(
 	}
 	const deduped = new Map<string, Misskey.entities.ChatMessage>();
 	for (const m of allRaw) deduped.set(m.id, m);
+	const memberList: Misskey.entities.UserLite[] = [];
+	const seenMemberIds = new Set<string>();
+	if (rm.owner) {
+		seenMemberIds.add(rm.owner.id);
+		memberList.push(rm.owner);
+	}
+	for (const entry of mems) {
+		if (entry.user && !seenMemberIds.has(entry.user.id)) {
+			seenMemberIds.add(entry.user.id);
+			memberList.push(entry.user);
+		}
+	}
 	return {
 		peer: null,
 		room: rm,
-		members: mems.map((m) => m.user),
+		members: memberList,
 		messages: mergeMessagesAscending([...deduped.values()].map((m) => normalizeChatMessage(m, me, null))),
 		canMore: lastBatch.length === 30,
 		singleCursorId: lastBatch.length > 0 ? lastBatch[lastBatch.length - 1].id : null,

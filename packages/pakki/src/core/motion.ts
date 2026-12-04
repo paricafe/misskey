@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { prefersReducedMotion } from '@@/js/config.js';
+import { isSystemPrefersReducedMotion } from '@/core/pakki-locks.js';
 import { getPref } from '@/core/preferences.js';
 
 export type PakkiSpringConfig = {
@@ -69,7 +69,7 @@ export function easeOutQuint(t: number): number {
 }
 
 export function shouldAnimatePakki(): boolean {
-	return Boolean(getPref('animation')) && !prefersReducedMotion;
+	return Boolean(getPref('animation')) && !isSystemPrefersReducedMotion();
 }
 
 export function runPakkiSpring(opts: {

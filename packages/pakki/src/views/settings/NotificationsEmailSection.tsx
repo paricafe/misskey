@@ -6,11 +6,10 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
-import { i18n, tr } from '@/core/i18n.js';
+import { i18n } from '@/core/i18n.js';
 import { showToast } from '@/core/overlay.js';
 import { pk } from '@/core/pakki-copy.js';
 import { commitPref, usePref } from '@/core/preferences.js';
-import { navigateTo } from '@/core/router.js';
 import { getInstance, patchAccount, useSession } from '@/core/session.js';
 import { Button, Input, SectionCard, Select, Switch, requestAuthChallenge } from '@/ui/index.js';
 import { InfoBanner, StatusBadge, normalizeApiError } from '@/views/settings/helpers.js';
@@ -30,7 +29,6 @@ type ConfigurableNotifyKey =
 	| 'scheduledNotePostFailed'
 	| 'receiveFollowRequest'
 	| 'chatRoomInvitationReceived'
-	| 'achievementEarned'
 	| 'app'
 	| 'login'
 	| 'createToken';
@@ -48,7 +46,6 @@ function getNotifyKeys(): { key: ConfigurableNotifyKey; label: string; binaryOnl
 		{ key: 'chatRoomInvitationReceived', label: i18n.ts._notification._types.chatRoomInvitationReceived },
 		{ key: 'scheduledNotePosted', label: i18n.ts._notification._types.scheduledNotePosted, binaryOnly: true },
 		{ key: 'scheduledNotePostFailed', label: i18n.ts._notification._types.scheduledNotePostFailed, binaryOnly: true },
-		{ key: 'achievementEarned', label: i18n.ts._notification._types.achievementEarned, binaryOnly: true },
 		{ key: 'app', label: i18n.ts._notification._types.app, binaryOnly: true },
 		{ key: 'login', label: i18n.ts._notification._types.login, binaryOnly: true },
 		{ key: 'createToken', label: i18n.ts._notification._types.createToken, binaryOnly: true },
@@ -82,12 +79,12 @@ export const NotificationsSection = memo(() => {
 
 	const fullOptions = useMemo(() => {
 		const base: { value: string; label: string }[] = [
-			{ value: 'all', label: tr(i18n.ts.all, 'Everyone') },
-			{ value: 'following', label: tr(i18n.ts.following, 'Following') },
-			{ value: 'follower', label: tr(i18n.ts.followers, 'Followers') },
-			{ value: 'mutualFollow', label: tr(i18n.ts.mutualFollow, 'Mutual followers') },
-			{ value: 'followingOrFollower', label: tr(i18n.ts.followingOrFollower, 'Following or Followers') },
-			{ value: 'never', label: tr(i18n.ts.none, 'Off') },
+			{ value: 'all', label: i18n.ts.all },
+			{ value: 'following', label: i18n.ts.following },
+			{ value: 'follower', label: i18n.ts.followers },
+			{ value: 'mutualFollow', label: i18n.ts.mutualFollow },
+			{ value: 'followingOrFollower', label: i18n.ts.followingOrFollower },
+			{ value: 'never', label: i18n.ts.none },
 		];
 		for (const list of lists) {
 			base.push({ value: `list:${list.id}`, label: pk(`列表：${list.name}`, `List: ${list.name}`, `リスト: ${list.name}`) });
@@ -96,8 +93,8 @@ export const NotificationsSection = memo(() => {
 	}, [lists]);
 
 	const binaryOptions = useMemo(() => [
-		{ value: 'all', label: tr(i18n.ts.enable, 'Enabled') },
-		{ value: 'never', label: tr(i18n.ts.none, 'Off') },
+		{ value: 'all', label: i18n.ts.enable },
+		{ value: 'never', label: i18n.ts.none },
 	], []);
 
 	if (!me) return null;
@@ -122,7 +119,7 @@ export const NotificationsSection = memo(() => {
 				},
 			});
 			patchAccount(updated);
-			showToast(tr(i18n.ts.saved, 'Saved'), 'success');
+			showToast(i18n.ts.saved, 'success');
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
 		} finally {
@@ -144,31 +141,28 @@ export const NotificationsSection = memo(() => {
 
 	return (
 		<div className={styles.stack}>
-			<SectionCard title={tr(i18n.ts.notifications, 'Notification Preferences')} icon="bell">
+			<SectionCard title={i18n.ts.notifications} icon="bell">
 				<div className={styles.stack}>
 					<Switch
-						label={tr(i18n.ts.useGroupedNotifications, 'Group repeated notifications')}
+						label={i18n.ts.useGroupedNotifications}
 						checked={groupedNotifications}
 						onChange={(next) => commitPref('useGroupedNotifications', next)}
 					/>
 					<div className={styles.row}>
 						<Button size="sm" icon="checks" disabled={busy} onClick={() => void runAction('notifications/mark-all-as-read', pk('已全部标为已读', 'Marked all as read', 'すべて既読にしました'))}>
-							{tr(i18n.ts.markAsReadAllNotifications, 'Mark all read')}
+							{i18n.ts.markAsReadAllNotifications}
 						</Button>
 						<Button size="sm" icon="bell" disabled={busy} onClick={() => void runAction('notifications/test-notification', pk('已发送测试通知', 'Test notification sent', 'テスト通知を送信しました'))}>
-							{tr(i18n.ts._notification.sendTestNotification, 'Send test')}
+							{i18n.ts._notification.sendTestNotification}
 						</Button>
 						<Button size="sm" variant="danger" icon="trash" disabled={busy} onClick={() => void runAction('notifications/flush', pk('已清空通知历史', 'Notifications flushed', '通知履歴をリセットしました'))}>
-							{tr(i18n.ts._notification.flushNotification, 'Flush all')}
-						</Button>
-						<Button size="sm" variant="tonal" icon="volume" onClick={() => navigateTo('/settings/sounds')}>
-							{tr(i18n.ts.sounds, 'Sound settings')}
+							{i18n.ts._notification.flushNotification}
 						</Button>
 					</div>
 				</div>
 			</SectionCard>
 
-			<SectionCard title={tr(i18n.ts.notificationRecieveConfig, 'Receive Rules by Type')} icon="adjustments">
+			<SectionCard title={i18n.ts.notificationRecieveConfig} icon="adjustments">
 				<div className={styles.splitGrid}>
 					{getNotifyKeys().map((item) => (
 						<Select
@@ -203,7 +197,7 @@ export const EmailSection = memo(() => {
 
 	const submitEmail = async (targetEmail: string) => {
 		const auth = await requestAuthChallenge({
-			title: tr(i18n.ts.email, 'Update Email'),
+			title: i18n.ts.email,
 			message: pk('请确认密码及两步验证码（如已开启）以更新邮箱地址。', 'Confirm your password and 2FA code (if enabled) to update your email address.', 'メールアドレスを更新するため、パスワードと二要素認証コード（有効な場合）を入力してください。'),
 		});
 		if (auth.canceled) return;
@@ -215,7 +209,7 @@ export const EmailSection = memo(() => {
 				token: auth.result.token,
 			});
 			patchAccount(updated);
-			showToast(tr(i18n.ts.verificationEmailSent, 'Email updated / verification sent'), 'success');
+			showToast(i18n.ts.verificationEmailSent, 'success');
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
 		} finally {
@@ -233,7 +227,7 @@ export const EmailSection = memo(() => {
 				emailNotificationTypes: next,
 			});
 			patchAccount(updated);
-			showToast(tr(i18n.ts.saved, 'Saved'), 'success');
+			showToast(i18n.ts.saved, 'success');
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
 		} finally {
@@ -248,7 +242,7 @@ export const EmailSection = memo(() => {
 				receiveAnnouncementEmail: next,
 			});
 			patchAccount(updated);
-			showToast(tr(i18n.ts.saved, 'Saved'), 'success');
+			showToast(i18n.ts.saved, 'success');
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
 		} finally {
@@ -260,24 +254,24 @@ export const EmailSection = memo(() => {
 		<div className={styles.stack}>
 			{!emailEnabled && (
 				<InfoBanner tone="warn">
-					{tr(i18n.ts.emailNotSupported, 'Email delivery is disabled on this server.')}
+					{i18n.ts.emailNotSupported}
 				</InfoBanner>
 			)}
 
 			<SectionCard
-				title={tr(i18n.ts.emailAddress, 'Email Address')}
+				title={i18n.ts.emailAddress}
 				icon="mail"
 				actions={(
 					<StatusBadge tone={me.email && me.emailVerified ? 'success' : me.email ? 'warn' : 'neutral'}>
 						{me.email
-							? (me.emailVerified ? tr(i18n.ts.emailVerified, 'Verified') : pk('待验证', 'Pending Verification', '確認待ち'))
+							? (me.emailVerified ? i18n.ts.emailVerified : pk('待验证', 'Pending Verification', '確認待ち'))
 							: i18n.ts.notSet}
 					</StatusBadge>
 				)}
 			>
 				<div className={styles.stack}>
 					<Input
-						label={tr(i18n.ts.emailAddress, 'Email')}
+						label={i18n.ts.emailAddress}
 						type="email"
 						icon="mail"
 						disabled={!emailEnabled || busy}
@@ -286,7 +280,7 @@ export const EmailSection = memo(() => {
 					/>
 					<div className={styles.row}>
 						<Button variant="primary" icon="check" disabled={!emailEnabled} loading={busy} onClick={() => void submitEmail(email)}>
-							{tr(i18n.ts.save, 'Update Email')}
+							{i18n.ts.save}
 						</Button>
 						{me.email && !me.emailVerified && (
 							<Button icon="mail" disabled={!emailEnabled} loading={busy} onClick={() => void submitEmail(me.email ?? '')}>
@@ -297,10 +291,10 @@ export const EmailSection = memo(() => {
 				</div>
 			</SectionCard>
 
-			<SectionCard title={tr(i18n.ts.emailNotification, 'Email Notifications')} icon="bell">
+			<SectionCard title={i18n.ts.emailNotification} icon="bell">
 				<div className={styles.stackSm}>
 					<Switch
-						label={tr(i18n.ts.receiveAnnouncementFromInstance, 'Receive announcement emails')}
+						label={i18n.ts.receiveAnnouncementFromInstance}
 						checked={Boolean(me.receiveAnnouncementEmail)}
 						disabled={!emailEnabled || busy}
 						onChange={(next) => void updateAnnouncementEmail(next)}

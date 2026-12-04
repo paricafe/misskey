@@ -7,7 +7,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Misskey from 'misskey-js';
 import { connectStreamChannel, pakkiApi } from '@/core/api.js';
 import { getDirectMessageOtherIds } from '@/core/direct-message.js';
-import { applyNoteUpdatedEvent, ingestNote, ingestNotes, subscribeNoteDeleted, type PakkiNoteUpdatedEvent } from '@/core/entity-store.js';
+import { applyNoteUpdatedEvent, ingestNote, ingestNotes, subscribeNoteDeleted, subscribeNoteUnrenoted, type PakkiNoteUpdatedEvent } from '@/core/entity-store.js';
 import { i18n } from '@/core/i18n.js';
 import { getPref, getStoreVal, setStoreVal, usePref, useStoreVal } from '@/core/preferences.js';
 import { navigateTo, scrollShellToTop } from '@/core/router.js';
@@ -29,6 +29,10 @@ import { Icon, Spinner } from '@/ui/index.js';
 
 const FIRST_FETCH_LIMIT = 15;
 const SECOND_FETCH_LIMIT = 30;
+
+function isPureRenoteOf(n: Misskey.entities.Note, targetNoteId: string, userId: string): boolean {
+	return n.userId === userId && n.renoteId === targetNoteId && n.replyId == null && n.cw == null && !n.text && !(n.files?.length) && !n.poll;
+}
 
 function resolveEndpoint(
 	src: string,
@@ -212,7 +216,24 @@ export const TimelineView = memo(() => {
 		};
 		const unsubDeleted = subscribeNoteDeleted((noteId) => {
 			invalidateThreadConversationNote(noteId);
-			setItems((prev) => prev.filter((n) => n.id !== noteId));
+			setItems((prev) => {
+				const next = prev.filter((n) => n.id !== noteId);
+				return next.length === prev.length ? prev : next;
+			});
+			setQueuedAhead((prev) => {
+				const next = prev.filter((n) => n.id !== noteId);
+				return next.length === prev.length ? prev : next;
+			});
+		});
+		const unsubUnrenoted = subscribeNoteUnrenoted((targetNoteId, userId) => {
+			setItems((prev) => {
+				const next = prev.filter((n) => !isPureRenoteOf(n, targetNoteId, userId));
+				return next.length === prev.length ? prev : next;
+			});
+			setQueuedAhead((prev) => {
+				const next = prev.filter((n) => !isPureRenoteOf(n, targetNoteId, userId));
+				return next.length === prev.length ? prev : next;
+			});
 		});
 
 		window.addEventListener('pakki:note-posted', onNotePosted);
@@ -220,6 +241,7 @@ export const TimelineView = memo(() => {
 		return () => {
 			unsubChannel();
 			unsubDeleted();
+			unsubUnrenoted();
 			window.removeEventListener('pakki:note-posted', onNotePosted);
 			window.removeEventListener('pakki:timeline-reload', onReload);
 		};

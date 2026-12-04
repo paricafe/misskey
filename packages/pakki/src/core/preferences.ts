@@ -69,7 +69,11 @@ function readProfile(): PakkiPreferencesProfile {
 		return applyPakkiLocksToProfile(pakkiRaw);
 	}
 	const baseRaw = pakkiStorage.getItemAsJson<PakkiPreferencesProfile>('preferences') ?? null;
-	return createPakkiProfileFromExisting(baseRaw);
+	const created = createPakkiProfileFromExisting(baseRaw);
+	if (!isSigningOut()) {
+		pakkiStorage.setItemAsJson('preferences:pakki', created);
+	}
+	return created;
 }
 
 function resolveRecordValue<T>(
@@ -146,7 +150,6 @@ function readDeviceStoreInitial(): PakkiDeviceStoreState {
 		reactionAcceptance: 'nonSensitiveOnly',
 		recentlyUsedEmojis: Array.isArray(storedEmojis) ? storedEmojis : [],
 		recentlyUsedUsers: [],
-		mutedAds: [],
 		postFormWithHashtags: false,
 		postFormHashtags: '',
 		keepScreenOn: false,
@@ -217,6 +220,16 @@ export function commitPref<K extends keyof PakkiPrefMap>(key: K, value: PakkiPre
 	for (const fn of anyPrefListeners) fn();
 }
 
+export function notifyLockedPrefChange(key: keyof PakkiPrefMap): void {
+	if (!isPakkiLockedPrefKey(key)) return;
+	applyPakkiLocksToProfile(cachedProfile, lockPolicy);
+	const set = prefListeners.get(key);
+	if (set) {
+		for (const fn of set) fn();
+	}
+	for (const fn of anyPrefListeners) fn();
+}
+
 export function subscribePref(key: keyof PakkiPrefMap, listener: () => void): () => void {
 	let set = prefListeners.get(key);
 	if (!set) {
@@ -247,7 +260,7 @@ export function getStoreVal<K extends keyof PakkiDeviceStoreState>(key: K): Pakk
 }
 
 export function setStoreVal<K extends keyof PakkiDeviceStoreState>(key: K, value: PakkiDeviceStoreState[K]): void {
-	if (isSigningOut()) return;
+	if (isSigningOut() || key === 'realtimeMode') return;
 	deviceStore = {
 		...deviceStore,
 		[key]: value,

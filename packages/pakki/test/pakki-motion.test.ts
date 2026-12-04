@@ -10,13 +10,11 @@ const motionPrefState = vi.hoisted(() => ({
 	reducedMotion: false,
 }));
 
-vi.mock('@@/js/config.js', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('@@/js/config.js')>();
+vi.mock('@/core/pakki-locks.js', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@/core/pakki-locks.js')>();
 	return {
 		...actual,
-		get prefersReducedMotion() {
-			return motionPrefState.reducedMotion;
-		},
+		isSystemPrefersReducedMotion: () => motionPrefState.reducedMotion,
 	};
 });
 

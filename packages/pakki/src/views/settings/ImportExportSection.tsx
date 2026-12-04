@@ -5,12 +5,12 @@
 
 import { memo, useRef, useState, type ChangeEvent } from 'react';
 import { pakkiApi, pakkiUploadFile } from '@/core/api.js';
-import { i18n, tr } from '@/core/i18n.js';
+import { i18n } from '@/core/i18n.js';
 import { confirmDialog, openDrivePicker, showToast } from '@/core/overlay.js';
 import { pk } from '@/core/pakki-copy.js';
 import { useSession } from '@/core/session.js';
 import { Button, SectionCard } from '@/ui/index.js';
-import { InfoBanner, normalizeApiError } from '@/views/settings/helpers.js';
+import { normalizeApiError } from '@/views/settings/helpers.js';
 import styles from '@/views/settings/settings.module.scss';
 
 type ExportItem = {
@@ -200,11 +200,7 @@ export const ImportExportSection = memo(() => {
 				onChange={(ev) => void handleUploadImport(ev)}
 			/>
 
-			<InfoBanner icon="package">
-				{pk('导出任务会在服务器后台异步运行，完成后会将可下载文件保存到你的网盘。', 'Exports run asynchronously on the server and save downloadable files to your Drive.', 'エクスポートはサーバー上で非同期実行され、完了後にダウンロード可能なファイルがドライブに保存されます。')}
-			</InfoBanner>
-
-			<SectionCard title={tr(i18n.ts.export, 'Export Account Data')} icon="file-export">
+			<SectionCard title={i18n.ts.export} icon="file-export">
 				<div className={styles.stackSm}>
 					{exportItems.map((item) => (
 						<div key={item.endpoint} className={styles.listCard}>
@@ -220,7 +216,7 @@ export const ImportExportSection = memo(() => {
 									disabled={busyEndpoint != null}
 									onClick={() => void runExport(item)}
 								>
-									{tr(i18n.ts.export, 'Export')}
+									{i18n.ts.export}
 								</Button>
 							</div>
 						</div>
@@ -228,7 +224,7 @@ export const ImportExportSection = memo(() => {
 				</div>
 			</SectionCard>
 
-			<SectionCard title={tr(i18n.ts.import, 'Import Data')} icon="file-import">
+			<SectionCard title={i18n.ts.import} icon="file-import">
 				<div className={styles.stackSm}>
 					{importItems.map((item) => (
 						<div key={item.endpoint} className={styles.listCard}>
@@ -255,7 +251,7 @@ export const ImportExportSection = memo(() => {
 										disabled={busyEndpoint != null}
 										onClick={() => triggerUploadImport(item)}
 									>
-										{tr(i18n.ts.upload, 'Upload')}
+										{i18n.ts.upload}
 									</Button>
 								</div>
 							</div>

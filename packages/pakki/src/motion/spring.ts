@@ -4,7 +4,7 @@
  */
 
 import { haptic, supportsHaptics } from 'ios-haptics';
-import { prefersReducedMotion } from '@@/js/config.js';
+import { isSystemPrefersReducedMotion } from '@/core/pakki-locks.js';
 import { getPref } from '@/core/preferences.js';
 import { pakkiFrameLoop } from '@/motion/frame-loop.js';
 
@@ -30,7 +30,7 @@ export const SPRING_PRESETS = {
 const SUBSTEP_SEC = 1 / 240;
 
 export function motionEnabled(): boolean {
-	return Boolean(getPref('animation')) && !prefersReducedMotion;
+	return Boolean(getPref('animation')) && !isSystemPrefersReducedMotion();
 }
 
 export function hapticTick(kind: 'tap' | 'confirm' | 'error' = 'tap'): void {

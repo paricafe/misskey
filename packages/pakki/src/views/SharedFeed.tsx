@@ -6,7 +6,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
-import { ingestNotes } from '@/core/entity-store.js';
+import { ingestNotes, subscribeNoteDeleted, subscribeNoteUnrenoted } from '@/core/entity-store.js';
 import { i18n } from '@/core/i18n.js';
 import { usePref } from '@/core/preferences.js';
 import { getShellScrollElement } from '@/core/router.js';
@@ -21,6 +21,10 @@ import { buildTimelineThreadEntries } from '@/timeline/timeline-thread.js';
 import { Icon, Select, Spinner } from '@/ui/index.js';
 import headerStyles from '@/views/page-header.module.scss';
 import styles from '@/views/shared-feed.module.scss';
+
+function isPureRenoteOf(n: Misskey.entities.Note, targetNoteId: string, userId: string): boolean {
+	return n.userId === userId && n.renoteId === targetNoteId && n.replyId == null && n.cw == null && !n.text && !(n.files?.length) && !n.poll;
+}
 
 export const PaginatedNoteFeed = memo(({
 	endpoint,
@@ -88,6 +92,25 @@ export const PaginatedNoteFeed = memo(({
 	useEffect(() => {
 		void loadInitial();
 	}, [loadInitial]);
+
+	useEffect(() => {
+		const unsubDeleted = subscribeNoteDeleted((noteId) => {
+			setItems((prev) => {
+				const next = prev.filter((n) => n.id !== noteId);
+				return next.length === prev.length ? prev : next;
+			});
+		});
+		const unsubUnrenoted = subscribeNoteUnrenoted((targetNoteId, userId) => {
+			setItems((prev) => {
+				const next = prev.filter((n) => !isPureRenoteOf(n, targetNoteId, userId));
+				return next.length === prev.length ? prev : next;
+			});
+		});
+		return () => {
+			unsubDeleted();
+			unsubUnrenoted();
+		};
+	}, []);
 
 	const loadMore = useCallback(async () => {
 		if (loadingMore || !canLoadMore || itemsRef.current.length === 0) return;
@@ -325,6 +348,25 @@ export const UserReactionsFeed = memo(({ user }: { user: Misskey.entities.UserDe
 	useEffect(() => {
 		void loadInitial();
 	}, [loadInitial]);
+
+	useEffect(() => {
+		const unsubDeleted = subscribeNoteDeleted((noteId) => {
+			setItems((prev) => {
+				const next = prev.filter((r) => r.note?.id !== noteId);
+				return next.length === prev.length ? prev : next;
+			});
+		});
+		const unsubUnrenoted = subscribeNoteUnrenoted((targetNoteId, userId) => {
+			setItems((prev) => {
+				const next = prev.filter((r) => !r.note || !isPureRenoteOf(r.note, targetNoteId, userId));
+				return next.length === prev.length ? prev : next;
+			});
+		});
+		return () => {
+			unsubDeleted();
+			unsubUnrenoted();
+		};
+	}, []);
 
 	const loadMore = useCallback(async () => {
 		if (loadingMore || !canLoadMore || itemsRef.current.length === 0) return;

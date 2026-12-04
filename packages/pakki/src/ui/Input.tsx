@@ -131,7 +131,7 @@ export const Input = memo(({
 				)}
 			</div>
 			{error != null && <div className={styles.fieldError}>{error}</div>}
-			{caption != null && <div className={styles.fieldCaption}>{caption}</div>}
+			{caption != null && <div className={styles.fieldCaption} data-pakki-caption="true">{caption}</div>}
 		</div>
 	);
 });

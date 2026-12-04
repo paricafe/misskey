@@ -190,13 +190,13 @@ export const PullToRefresh = memo(({
 			{active && (
 				<div ref={indicatorRef} className={styles.pullIndicator} data-state="idle" aria-hidden="true">
 					<svg className={styles.pullArcSvg} viewBox="0 0 24 24">
-						<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeOpacity="0.2" strokeWidth="2.4" />
+						<circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" strokeOpacity="0.14" strokeWidth="1.6" />
 						<path
 							ref={arcRef}
-							d="M12 3 A9 9 0 1 1 3 12"
+							d="M12 2.75 A9.25 9.25 0 1 1 2.75 12"
 							fill="none"
 							stroke="currentColor"
-							strokeWidth="2.4"
+							strokeWidth="1.6"
 							strokeLinecap="round"
 							pathLength={1}
 							strokeDasharray="1"

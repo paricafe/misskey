@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useMemo, useRef, useState, type MouseEvent, type Ref } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type Ref } from 'react';
 import * as Misskey from 'misskey-js';
 import { shouldCollapsed } from '@@/js/collapsed.js';
 import { lang } from '@@/js/config.js';
@@ -29,6 +29,7 @@ import { NoteSub } from '@/note/NoteSub.js';
 import { Avatar, CwButton, LoadingSpinner, TimeText } from '@/note/Primitives.js';
 import { ThreadFold } from '@/note/ThreadFold.js';
 import { UrlPreviewCard } from '@/note/UrlPreviewCard.js';
+import { useHeightCollapse } from '@/note/use-height-collapse.js';
 import { cx } from '@/shell/h.js';
 import { Icon } from '@/ui/index.js';
 
@@ -118,7 +119,22 @@ export const NoteCard = memo(({
 		() => shouldCollapsed(liveAppearNote, urls ?? []),
 		[liveAppearNote, urls],
 	);
+	const [trackedAppearId, setTrackedAppearId] = useState(liveAppearNote.id);
 	const [longCollapsed, setLongCollapsed] = useState(() => liveAppearNote.cw == null && isLong);
+	if (trackedAppearId !== liveAppearNote.id) {
+		setTrackedAppearId(liveAppearNote.id);
+		setLongCollapsed(liveAppearNote.cw == null && isLong);
+	}
+	const longContentRef = useRef<HTMLDivElement | null>(null);
+	const {
+		isAnimating: longCollapseAnimating,
+		prepareTransition: prepareLongCollapseTransition,
+		cancelImmediately: cancelLongCollapseAnim,
+	} = useHeightCollapse({
+		elRef: longContentRef,
+		collapsed: longCollapsed,
+		resetKey: liveAppearNote.id,
+	});
 
 	const showUrlPreview = inst.enableUrlPreview && !disableUrlPreview && urls != null && urls.length > 0;
 	const canTranslate = me != null && me.policies?.canUseTranslator && inst.translatorAvailable;
@@ -362,7 +378,10 @@ export const NoteCard = memo(({
 										<span style={{ display: 'inline-block', margin: '4px 0' }}>
 											<CwButton
 												shown={showContent}
-												onToggle={() => setShowContent((v) => !v)}
+												onToggle={() => {
+													if (showContent) cancelLongCollapseAnim();
+													setShowContent((v) => !v);
+												}}
 												text={liveAppearNote.text}
 												renote={liveAppearNote.renote}
 												files={liveAppearNote.files}
@@ -374,8 +393,9 @@ export const NoteCard = memo(({
 
 								{(liveAppearNote.cw == null || showContent) && (
 									<div
+										ref={longContentRef}
 										data-pakki-long-note-wrap="true"
-										className={cx(isLong && longCollapsed && styles.contentCollapsed)}
+										className={cx(isLong && (longCollapsed || longCollapseAnimating) && styles.contentCollapsed)}
 									>
 										<div className={styles.text}>
 											{liveAppearNote.isHidden && <span style={{ opacity: 0.5 }}>({i18n.ts.private})</span>}
@@ -463,7 +483,11 @@ export const NoteCard = memo(({
 												type="button"
 												className={cx('_button', styles.collapsed)}
 												data-pakki-long-toggle="more"
-												onClick={(ev) => { ev.stopPropagation(); setLongCollapsed(false); }}
+												onClick={(ev) => {
+													ev.stopPropagation();
+													prepareLongCollapseTransition();
+													setLongCollapsed(false);
+												}}
 											>
 												<span className={styles.collapsedLabel}>{i18n.ts.showMore}</span>
 											</button>
@@ -474,7 +498,11 @@ export const NoteCard = memo(({
 												type="button"
 												className={cx('_button', styles.showLess)}
 												data-pakki-long-toggle="less"
-												onClick={(ev) => { ev.stopPropagation(); setLongCollapsed(true); }}
+												onClick={(ev) => {
+													ev.stopPropagation();
+													prepareLongCollapseTransition();
+													setLongCollapsed(true);
+												}}
 											>
 												<span className={styles.showLessLabel}>{i18n.ts.showLess}</span>
 											</button>

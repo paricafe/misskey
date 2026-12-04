@@ -8,7 +8,7 @@ import type * as Misskey from 'misskey-js';
 import { url as localUrl } from '@@/js/config.js';
 import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
 import { pakkiApi } from '@/core/api.js';
-import { applyNoteUpdatedEvent, markNoteDeleted } from '@/core/entity-store.js';
+import { adjustNoteRenoteCount, applyNoteUpdatedEvent, markNoteDeleted, markNoteUnrenoted } from '@/core/entity-store.js';
 import { i18n } from '@/core/i18n.js';
 import { Icon } from '@/ui/index.js';
 import {
@@ -76,10 +76,13 @@ export const NoteActions = memo(({
 	const [renoteBusy, setRenoteBusy] = useState(false);
 
 	useEffect(() => {
-		if (initialIsMyPureRenote && getPakkiMyRenoted(appearNote.id) === undefined) {
-			setPakkiMyRenoted(appearNote.id, true);
+		if (initialIsMyPureRenote && getPakkiMyRenoted(appearNote.id) !== false) {
+			if (getPakkiMyRenoted(appearNote.id) === undefined) {
+				setPakkiMyRenoted(appearNote.id, true);
+			}
+			setPakkiMyRenoteId(appearNote.id, rawNote.id);
 		}
-	}, [appearNote.id, initialIsMyPureRenote]);
+	}, [appearNote.id, initialIsMyPureRenote, rawNote.id]);
 
 	const isRenoted = useSyncExternalStore(
 		useCallback((cb) => subscribePakkiRenote(appearNote.id, cb), [appearNote.id]),
@@ -160,9 +163,11 @@ export const NoteActions = memo(({
 				} else {
 					const st = await pakkiApi<{ myRenoteId?: string | null }>('notes/state', { noteId: appearNote.id }).catch(() => null);
 					known = st?.myRenoteId != null;
+					setPakkiMyRenoteId(appearNote.id, st?.myRenoteId ?? null);
 				}
 				setPakkiMyRenoted(appearNote.id, known);
 			}
+			const countsRenote = mock || (me != null && appearNote.userId !== me.id && !me.isBot);
 			if (known) {
 				if (!mock) {
 					await pakkiApi('notes/unrenote', { noteId: appearNote.id });
@@ -171,6 +176,16 @@ export const NoteActions = memo(({
 						setPakkiMyRenoteId(appearNote.id, null);
 						markNoteDeleted(tracked);
 					}
+					const isMyRenoteCard = rawNote.id !== appearNote.id && me != null && rawNote.userId === me.id;
+					if (isMyRenoteCard && rawNote.id !== tracked) {
+						markNoteDeleted(rawNote.id);
+					}
+					if (me) {
+						markNoteUnrenoted(appearNote.id, me.id);
+					}
+				}
+				if (countsRenote) {
+					adjustNoteRenoteCount(appearNote.id, -1);
 				}
 				setPakkiMyRenoted(appearNote.id, false);
 				showToast(i18n.ts.unrenote);
@@ -191,7 +206,19 @@ export const NoteActions = memo(({
 						renoteId: appearNote.id,
 					});
 					setPakkiMyRenoteId(appearNote.id, res.createdNote.id);
-					window.dispatchEvent(new CustomEvent('pakki:note-posted', { detail: res.createdNote }));
+					const updatedAppear = countsRenote ? adjustNoteRenoteCount(appearNote.id, 1) : null;
+					const dispatched = updatedAppear && res.createdNote.renote?.id === appearNote.id
+						? {
+							...res.createdNote,
+							renote: {
+								...res.createdNote.renote,
+								renoteCount: updatedAppear.renoteCount,
+							},
+						}
+						: res.createdNote;
+					window.dispatchEvent(new CustomEvent('pakki:note-posted', { detail: dispatched }));
+				} else if (countsRenote) {
+					adjustNoteRenoteCount(appearNote.id, 1);
 				}
 				setPakkiMyRenoted(appearNote.id, true);
 				showToast(i18n.ts.renoted);
@@ -205,12 +232,15 @@ export const NoteActions = memo(({
 		appearNote.channel?.isSensitive,
 		appearNote.id,
 		appearNote.renoteCount,
+		appearNote.userId,
 		appearNote.visibility,
 		canRenote,
 		defaultLocalOnly,
 		defaultNoteVis,
 		me,
 		mock,
+		rawNote.id,
+		rawNote.userId,
 		rememberVis,
 		renoteBusy,
 		storedLocalOnly,

@@ -50,6 +50,7 @@
 }
 
 .historyItem {
+	position: relative;
 	display: flex;
 	align-items: center;
 	gap: 12px;
@@ -58,18 +59,28 @@
 	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface);
 	color: var(--MI_THEME-fg);
+	--history-ring-bg: var(--pakki-surface);
 	-webkit-tap-highlight-color: transparent;
 	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-surface-hover);
+			--history-ring-bg: var(--pakki-surface-hover);
 		}
 	}
 
 	&:active {
 		background: var(--pakki-surface-hover);
+		--history-ring-bg: var(--pakki-surface-hover);
 		transform: scale(0.985);
+	}
+}
+
+.historyItemUnread {
+	.historyPreview {
+		color: var(--MI_THEME-fg);
+		font-weight: 500;
 	}
 }
 
@@ -79,6 +90,60 @@
 	flex-shrink: 0;
 }
 
+.historyAvatarCollage {
+	position: relative;
+	width: 44px;
+	height: 44px;
+	flex-shrink: 0;
+}
+
+.historyCollageItem {
+	position: absolute;
+	border-radius: 999px;
+	box-shadow: 0 0 0 2px var(--history-ring-bg, var(--pakki-surface));
+	transition: box-shadow 120ms var(--pakki-ease-out);
+}
+
+.historyCollageTwo0 {
+	width: 28px;
+	height: 28px;
+	top: 0;
+	left: 0;
+	z-index: 1;
+}
+
+.historyCollageTwo1 {
+	width: 28px;
+	height: 28px;
+	bottom: 0;
+	right: 0;
+	z-index: 2;
+}
+
+.historyCollageTri0 {
+	width: 24px;
+	height: 24px;
+	top: 0;
+	left: 10px;
+	z-index: 3;
+}
+
+.historyCollageTri1 {
+	width: 24px;
+	height: 24px;
+	bottom: 0;
+	left: 0;
+	z-index: 2;
+}
+
+.historyCollageTri2 {
+	width: 24px;
+	height: 24px;
+	bottom: 0;
+	right: 0;
+	z-index: 1;
+}
+
 .historyMain {
 	flex: 1;
 	min-width: 0;
@@ -86,16 +151,41 @@
 
 .historyHeader {
 	display: flex;
-	align-items: baseline;
+	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
 }
 
 .historyTitle {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	min-width: 0;
 	font-weight: 700;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+.historyTitleText {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.historyHeaderMeta {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	flex-shrink: 0;
+}
+
+.historyUnreadDot {
+	width: 8px;
+	height: 8px;
+	border-radius: 999px;
+	background: var(--MI_THEME-accent);
+	flex-shrink: 0;
 }
 
 .historyTime {
@@ -111,6 +201,163 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+.historyYouSaid {
+	font-weight: 600;
+	color: var(--MI_THEME-fg);
+	margin-right: 4px;
+}
+
+.dmModalStack {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.dmHint {
+	font-size: 0.86rem;
+	color: var(--pakki-fg-muted);
+	line-height: 1.45;
+}
+
+.dmSelectedList {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.dmSelectedChip {
+	appearance: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 10px 4px 4px;
+	border: none;
+	border-radius: 999px;
+	background: var(--MI_THEME-accentedBg);
+	color: var(--MI_THEME-accent);
+	font: inherit;
+	font-size: 0.85rem;
+	font-weight: 600;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+	transition: opacity 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			opacity: 0.86;
+		}
+	}
+
+	&:active {
+		opacity: 0.78;
+		transform: scale(0.96);
+	}
+}
+
+.dmChipAvatar {
+	width: 20px;
+	height: 20px;
+	flex-shrink: 0;
+}
+
+.dmChipName {
+	max-width: 160px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.dmUserList {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	max-height: 280px;
+	overflow-y: auto;
+}
+
+.dmUserRow {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	padding: 8px 10px;
+	border-radius: var(--pakki-radius-sm, 10px);
+	corner-shape: var(--pakki-corner);
+	border: 1px solid transparent;
+	background: transparent;
+	color: var(--MI_THEME-fg);
+	text-align: left;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 120ms var(--pakki-ease-out), border-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
+	}
+
+	&:active:not(:disabled) {
+		background: var(--pakki-surface-hover);
+		transform: scale(0.985);
+	}
+}
+
+.dmUserRowSelected {
+	background: var(--MI_THEME-accentedBg);
+	border-color: color-mix(in srgb, var(--MI_THEME-accent) 32%, transparent);
+}
+
+.dmUserAvatar {
+	width: 36px;
+	height: 36px;
+	flex-shrink: 0;
+}
+
+.dmUserBody {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+
+.dmUserName {
+	font-weight: 700;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.dmUserAcct {
+	font-size: 0.84rem;
+	color: var(--pakki-fg-muted);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.dmCheckIcon {
+	color: var(--MI_THEME-accent);
+	flex-shrink: 0;
+}
+
+.dmState {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	padding: 24px 12px;
+	color: var(--pakki-fg-muted);
+	font-size: 0.9rem;
+}
+
+.dmFooter {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
 }
 
 .timeline {

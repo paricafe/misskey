@@ -11,23 +11,19 @@ import { pakkiApi } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { openContextMenu, openLightbox, openPostForm, showToast } from '@/core/overlay.js';
 import { copyToClipboard } from '@/core/pakki-copy.js';
-import { navigateTo } from '@/core/router.js';
+import { goBack, navigateTo } from '@/core/router.js';
 import { getAccount, getInstance } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
-import { SwipeableView } from '@/motion/gestures.js';
-import { PullToRefresh } from '@/motion/pull-to-refresh.js';
 import { NoteCard } from '@/note/NoteCard.js';
 import { NoteMediaGrid } from '@/note/NoteMediaGrid.js';
 import { Avatar, TimeText, UserNameText } from '@/note/Primitives.js';
 import { drawBlurhashToCanvas } from '@/note/blurhash.js';
 import { cx } from '@/shell/h.js';
-import { Button, Icon, Spinner, Tabs } from '@/ui/index.js';
-import { PageEditorView } from '@/views/features/PageEditorView.js';
+import { Button, Icon, Spinner } from '@/ui/index.js';
 import headerStyles from '@/views/page-header.module.scss';
 import { PageWithHeader } from '@/views/PageWithHeader.js';
 import styles from '@/views/pages.module.scss';
 import { FollowButton, PagePreviewCard } from '@/views/UserCards.js';
-import cardStyles from '@/views/user-cards.module.scss';
 
 type AnyPageBlock = {
 	id: string;
@@ -98,19 +94,14 @@ const BlurhashCanvas = memo(({ hash, className }: { hash?: string | null; classN
 	return <canvas ref={canvasRef} width={64} height={64} className={className} />;
 });
 
-const HUB_TABS = ['featured', 'my', 'liked'] as const;
-
-export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: string }) => {
+export const PagesView = memo(({ acct, pageName }: { acct: string; pageName: string }) => {
 	const [page, setPage] = useState<Misskey.entities.Page | null>(null);
 	const [recentPages, setRecentPages] = useState<Misskey.entities.Page[]>([]);
-	const [hubTab, setHubTab] = useState<'featured' | 'my' | 'liked'>('featured');
-	const [hubPages, setHubPages] = useState<Misskey.entities.Page[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState(false);
 	const [recentOpen, setRecentOpen] = useState(true);
 	const [recentExpanded, setRecentExpanded] = useState(false);
 	const [recentOverflow, setRecentOverflow] = useState(false);
-	const [editorState, setEditorState] = useState<{ open: boolean; pageId?: string }>({ open: false });
 	const recentContentRef = useRef<HTMLDivElement | null>(null);
 
 	useLayoutEffect(() => {
@@ -136,31 +127,11 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 			setError(false);
 		}
 		try {
-			if (acct && pageName) {
-				const res = await pakkiApi<Misskey.entities.Page>('pages/show', { username: acct, name: pageName });
-				setError(false);
-				setPage(res);
-				const others = await pakkiApi<Misskey.entities.Page[]>('users/pages', { userId: res.user.id, limit: 6 }).catch(() => []);
-				setRecentPages(others);
-			} else if (hubTab === 'my' && me) {
-				const mine = await pakkiApi<Misskey.entities.Page[]>('i/pages', { limit: 24 }).catch(() => null);
-				if (mine !== null || !opts?.silent) {
-					setError(false);
-					setHubPages(Array.isArray(mine) ? mine : []);
-				}
-			} else if (hubTab === 'liked' && me) {
-				const likes = await pakkiApi<Array<{ id: string; page: Misskey.entities.Page }>>('i/page-likes', { limit: 24 }).catch(() => null);
-				if (likes !== null || !opts?.silent) {
-					setError(false);
-					setHubPages(Array.isArray(likes) ? likes.map((l) => l.page) : []);
-				}
-			} else {
-				const featured = await pakkiApi<Misskey.entities.Page[]>('pages/featured', {}).catch(() => null);
-				if (featured !== null || !opts?.silent) {
-					setError(false);
-					setHubPages(Array.isArray(featured) ? featured : []);
-				}
-			}
+			const res = await pakkiApi<Misskey.entities.Page>('pages/show', { username: acct, name: pageName });
+			setError(false);
+			setPage(res);
+			const others = await pakkiApi<Misskey.entities.Page[]>('users/pages', { userId: res.user.id, limit: 6 }).catch(() => []);
+			setRecentPages(others);
 		} catch {
 			if (!opts?.silent) {
 				setPage(null);
@@ -169,65 +140,11 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 		} finally {
 			setLoading(false);
 		}
-	}, [acct, hubTab, me, pageName]);
+	}, [acct, pageName]);
 
 	useEffect(() => {
-		setEditorState({ open: false });
 		void loadPage();
 	}, [loadPage]);
-
-	if (editorState.open) {
-		return (
-			<PageEditorView
-				pageId={editorState.pageId}
-				onCancel={() => setEditorState({ open: false })}
-				onSaved={(saved) => {
-					setEditorState({ open: false });
-					setPage(saved);
-					navigateTo(`/@${saved.user.username}/pages/${saved.name}`);
-				}}
-			/>
-		);
-	}
-
-	if (!acct || !pageName) {
-		return (
-			<PageWithHeader
-				title={i18n.ts.pages}
-				icon="news"
-				actions={me ? [{ icon: 'plus', text: tr(i18n.ts._pages?.newPage, i18n.ts.create), handler: () => setEditorState({ open: true }) }] : []}
-			>
-				<PullToRefresh onRefresh={() => loadPage({ silent: true })}>
-					<div className="_spacer" style={{ '--MI_SPACER-w': '900px' } as CSSProperties}>
-						<div className="_gaps">
-							<Tabs
-								value={hubTab}
-								onChange={setHubTab}
-								items={[
-									{ key: 'featured', label: tr(i18n.ts._pages?.featured, i18n.ts.featured), icon: 'sparkles' },
-									...(me ? [
-										{ key: 'my' as const, label: tr(i18n.ts._pages?.my, 'My pages'), icon: 'user' },
-										{ key: 'liked' as const, label: tr(i18n.ts._pages?.liked, 'Liked'), icon: 'heart' },
-									] : []),
-								]}
-							/>
-							<SwipeableView tabs={me ? HUB_TABS : (['featured'] as const)} activeTab={hubTab} onChangeTab={setHubTab}>
-								{loading ? (
-									<div className={headerStyles.moreCenter}><Spinner size="md" inline /></div>
-								) : hubPages.length === 0 ? (
-									<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts.nothing}</div>
-								) : (
-									<div className={cardStyles.userGrid}>
-										{hubPages.map((p) => <PagePreviewCard key={p.id} page={p} />)}
-									</div>
-								)}
-							</SwipeableView>
-						</div>
-					</div>
-				</PullToRefresh>
-			</PageWithHeader>
-		);
-	}
 
 	const toggleLike = async () => {
 		if (!page || !me) return;
@@ -253,10 +170,10 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 				) : error || !page ? (
 					<div className={headerStyles.moreCenter} style={{ flexDirection: 'column', gap: '12px' }}>
 						<Icon name="alert-circle" size={28} />
-						<span>{tr(i18n.ts.notFound, 'Not found')}</span>
+						<span>{i18n.ts.notFound}</span>
 						<div style={{ display: 'flex', gap: '8px' }}>
 							<Button size="sm" icon="refresh" onClick={() => void loadPage()}>{i18n.ts.retry}</Button>
-							<Button size="sm" variant="tonal" icon="arrow-left" onClick={() => navigateTo('/pages')}>{i18n.ts.pages}</Button>
+							<Button size="sm" variant="tonal" icon="arrow-left" onClick={() => goBack()}>{i18n.ts.goBack}</Button>
 						</div>
 					</div>
 				) : (
@@ -292,11 +209,6 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 											</a>
 										</div>
 										<div className={styles.bannerActions}>
-											{me?.id === page.userId && (
-												<button type="button" className={cx('_button', styles.actionIconBtn)} onClick={() => setEditorState({ open: true, pageId: page.id })}>
-													<Icon name="pencil" size={16} />
-												</button>
-											)}
 											<button type="button" className={cx('_button', styles.actionIconBtn)} onClick={() => openPostForm({ initialText: `${page.title || page.name} ${urlStr}` })}>
 												<Icon name="share" size={16} />
 											</button>
@@ -326,11 +238,6 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 									{page.likedCount > 0 ? page.likedCount : tr(i18n.ts._pages?.like, i18n.ts.like)}
 								</Button>
 								<div className={styles.pageActionsRight}>
-									{me?.id === page.userId && (
-										<button type="button" className={cx('_button', styles.actionIconBtn)} onClick={() => setEditorState({ open: true, pageId: page.id })}>
-											<Icon name="pencil" size={16} />
-										</button>
-									)}
 									<button type="button" className={cx('_button', styles.actionIconBtn)} onClick={() => { copyToClipboard(urlStr); showToast(i18n.ts.copiedToClipboard); }}>
 										<Icon name="link" size={16} />
 									</button>

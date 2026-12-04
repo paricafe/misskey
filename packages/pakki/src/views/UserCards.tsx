@@ -8,6 +8,7 @@ import type * as Misskey from 'misskey-js';
 import { acct as formatAcct, userPage } from '@@/js/user.js';
 import { pakkiApi } from '@/core/api.js';
 import { i18n } from '@/core/i18n.js';
+import { getPref } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
 import { getAccount } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
@@ -50,7 +51,10 @@ export const FollowButton = memo(({
 				setPending(false);
 				onUpdated?.({ ...user, hasPendingFollowRequestFromYou: false });
 			} else {
-				const res = await pakkiApi<Misskey.entities.UserDetailed>('following/create', { userId: user.id });
+				const res = await pakkiApi<Misskey.entities.UserDetailed>('following/create', {
+					userId: user.id,
+					withReplies: getPref('defaultFollowWithReplies'),
+				});
 				setFollowing(Boolean(res?.isFollowing ?? !user.isLocked));
 				setPending(Boolean(res?.hasPendingFollowRequestFromYou ?? user.isLocked));
 				if (res) onUpdated?.(res);

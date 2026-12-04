@@ -9,12 +9,12 @@ import { url as localUrl } from '@@/js/config.js';
 import { dateTimeFormat } from '@@/js/intl-const.js';
 import { acct as formatAcct, userPage } from '@@/js/user.js';
 import { pakkiApi } from '@/core/api.js';
-import { makeDirectConversationPath } from '@/core/direct-message.js';
-import { i18n, tr } from '@/core/i18n.js';
+import { canDirectMessageUser, makeDirectConversationPath } from '@/core/direct-message.js';
+import { i18n } from '@/core/i18n.js';
 import { openContextMenu, openPostForm, showToast } from '@/core/overlay.js';
 import { copyToClipboard } from '@/core/pakki-copy.js';
 import { navigateTo } from '@/core/router.js';
-import { getAccount } from '@/core/session.js';
+import { getAccount, getInstance } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
 import { NoteCard } from '@/note/NoteCard.js';
 import { formatNumberCount } from '@/note/note-helpers.js';
@@ -23,10 +23,7 @@ import { cx } from '@/shell/h.js';
 import { Button, Icon, Spinner } from '@/ui/index.js';
 import { useAutosizeTextarea } from '@/ui/use-autosize-textarea.js';
 import {
-	ProfileAchievementsTab,
 	ProfileFollowTab,
-	ProfileGalleryTab,
-	ProfilePagesTab,
 	openAddToListModal,
 } from '@/views/features/ProfileExtras.js';
 import { openReportAbuseModal } from '@/views/features/ReportAbuseModal.js';
@@ -36,11 +33,18 @@ import styles from '@/views/profile.module.scss';
 import { PaginatedNoteFeed, UserReactionsFeed } from '@/views/SharedFeed.js';
 import { ClipPreviewCard, FollowButton } from '@/views/UserCards.js';
 
+const EXCLUDED_PROFILE_TABS = new Set(['files', 'activity', 'media', 'pages', 'gallery', 'achievements', 'flashs']);
+
+function normalizeProfileTab(rawTab?: string): string {
+	if (!rawTab || EXCLUDED_PROFILE_TABS.has(rawTab)) return 'home';
+	return rawTab;
+}
+
 export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTab?: string }) => {
 	const [user, setUser] = useState<Misskey.entities.UserDetailed | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState(false);
-	const [tab, setTab] = useState(initialTab ?? 'home');
+	const [tab, setTab] = useState(() => normalizeProfileTab(initialTab));
 	const [noteSubTab, setNoteSubTab] = useState<'featured' | 'notes' | 'all' | 'files'>('all');
 	const [clips, setClips] = useState<Misskey.entities.Clip[] | null>(null);
 	const [lists, setLists] = useState<Misskey.entities.UserList[] | null>(null);
@@ -54,7 +58,7 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 	const modNoteRef = useRef<HTMLTextAreaElement | null>(null);
 
 	useEffect(() => {
-		setTab(initialTab ?? 'home');
+		setTab(normalizeProfileTab(initialTab));
 	}, [initialTab]);
 
 	useEffect(() => {
@@ -104,6 +108,7 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 	const me = getAccount();
 	const isMe = Boolean(me && user && me.id === user.id);
 	const isModerator = Boolean(me && (me.isAdmin || me.isModerator));
+	const canDirectMessage = Boolean(user && canDirectMessageUser(user, me, getInstance().federation));
 
 	useAutosizeTextarea(memoRef, memoText, {
 		enabled: Boolean(me && (editingMemo || memoText)),
@@ -169,8 +174,13 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 				icon: 'ti ti-at',
 				action: () => { openPostForm({ mentionUsers: [user] }); },
 			},
+			...(canDirectMessageUser(user, me, getInstance().federation) ? [{
+				text: i18n.ts._chat.chatWithThisUser,
+				icon: 'ti ti-messages',
+				action: () => { navigateTo(makeDirectConversationPath([user.id])); },
+			}] : []),
 			{
-				text: tr(i18n.ts.copyUsername, 'Copy @username'),
+				text: i18n.ts.copyUsername,
 				icon: 'ti ti-copy',
 				action: () => {
 					copyToClipboard(fullAcct);
@@ -248,15 +258,11 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 		{ key: 'home', title: i18n.ts.overview, icon: 'ti ti-home' },
 		{ key: 'notes', title: i18n.ts.notes, icon: 'ti ti-pencil' },
 		{ key: 'replies', title: i18n.ts.replies, icon: 'ti ti-arrow-back-up' },
-		{ key: 'media', title: i18n.ts.withFiles, icon: 'ti ti-photo' },
 		...((user && ((isMe || isModerator) || user.publicReactions)) ? [{ key: 'reactions', title: i18n.ts.reaction, icon: 'ti ti-mood-happy' }] : []),
 		{ key: 'clips', title: i18n.ts.clips, icon: 'ti ti-paperclip' },
-		{ key: 'pages', title: i18n.ts.pages, icon: 'ti ti-file-text' },
-		{ key: 'gallery', title: i18n.ts.gallery, icon: 'ti ti-icons' },
 		{ key: 'lists', title: i18n.ts.lists, icon: 'ti ti-list' },
 		{ key: 'following', title: i18n.ts.following, icon: 'ti ti-users' },
 		{ key: 'followers', title: i18n.ts.followers, icon: 'ti ti-users-group' },
-		{ key: 'achievements', title: i18n.ts.achievements, icon: 'ti ti-medal' },
 		{ key: 'raw', title: 'Raw', icon: 'ti ti-code' },
 	];
 
@@ -271,7 +277,7 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 			withChannelNotes: effectiveNoteSubTab === 'all',
 			withFiles: effectiveNoteSubTab === 'files',
 		};
-	const spacerWidth = tab === 'following' || tab === 'followers' || tab === 'pages' || tab === 'gallery' ? '1000px' : '800px';
+	const spacerWidth = tab === 'following' || tab === 'followers' ? '1000px' : '800px';
 	const memoDirty = memoText !== (user?.memo ?? '');
 	const modNoteDirty = modNote !== (user?.moderationNote ?? '');
 
@@ -332,12 +338,12 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 													}}
 												>
 													<Icon name="edit" size={15} />
-													<span>{tr(i18n.ts.editProfile, 'Edit profile')}</span>
+													<span>{i18n.ts.editProfile}</span>
 												</a>
 											)}
-											{me && me.id !== user.id && (
+											{canDirectMessage && (
 												<a
-													href={`/chat/user/${user.id}`}
+													href={makeDirectConversationPath([user.id])}
 													className="dm _button"
 													data-pakki-user-dm-button="true"
 													title={i18n.ts._chat.chatWithThisUser}
@@ -357,8 +363,8 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 											<span className={cx('name', styles.titleName)}><UserNameText user={user} /></span>
 											<div className={cx('bottom', styles.titleBottom)}>
 												<span className="username"><AcctText user={user} detail interactiveHost /></span>
-												{user.isLocked && <span title={tr(i18n.ts.makeFollowManuallyApprove, 'Locked')}><Icon name="lock" /></span>}
-												{user.isBot && <span title={tr(i18n.ts.flagAsBot, 'Bot')}><Icon name="robot" /></span>}
+												{user.isLocked && <span title={i18n.ts.makeFollowManuallyApprove}><Icon name="lock" /></span>}
+												{user.isBot && <span title={i18n.ts.flagAsBot}><Icon name="robot" /></span>}
 												{me && !editingMemo && !memoText && (
 													<button type="button" className={cx('_button', 'add-note-button', styles.addNoteButton)} onClick={() => setEditingMemo(true)}>
 														<Icon name="edit" /> {i18n.ts.addMemo}
@@ -372,8 +378,8 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 										<UserNameText user={user} />
 										<div className={styles.mobileMeta}>
 											<AcctText user={user} detail interactiveHost />
-											{user.isLocked && <span title={tr(i18n.ts.makeFollowManuallyApprove, 'Locked')}><Icon name="lock" size={14} /></span>}
-											{user.isBot && <span title={tr(i18n.ts.flagAsBot, 'Bot')}><Icon name="robot" size={14} /></span>}
+											{user.isLocked && <span title={i18n.ts.makeFollowManuallyApprove}><Icon name="lock" size={14} /></span>}
+											{user.isBot && <span title={i18n.ts.flagAsBot}><Icon name="robot" size={14} /></span>}
 											{me && !editingMemo && !memoText && (
 												<button type="button" className={cx('_button', 'add-note-button', styles.mobileAddNoteButton)} onClick={() => setEditingMemo(true)}>
 													<Icon name="edit" size={13} /> {i18n.ts.addMemo}
@@ -559,16 +565,8 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 					</div>
 				) : tab === 'replies' ? (
 					<PaginatedNoteFeed endpoint="users/notes" params={{ userId: user.id, withReplies: true, withRenotes: false }} withControl={false} limit={10} />
-				) : tab === 'media' ? (
-					<PaginatedNoteFeed endpoint="users/notes" params={{ userId: user.id, withFiles: true }} withControl={false} limit={10} />
 				) : tab === 'following' || tab === 'followers' ? (
 					<ProfileFollowTab userId={user.id} kind={tab} />
-				) : tab === 'pages' ? (
-					<ProfilePagesTab userId={user.id} />
-				) : tab === 'gallery' ? (
-					<ProfileGalleryTab userId={user.id} />
-				) : tab === 'achievements' ? (
-					<ProfileAchievementsTab userId={user.id} />
 				) : tab === 'clips' ? (
 					clips == null ? (
 						<div className={headerStyles.moreCenter}><Spinner size="md" /></div>

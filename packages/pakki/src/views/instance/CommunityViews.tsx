@@ -14,11 +14,11 @@ import { goBack, navigateTo, updateDocumentTitle } from '@/core/router.js';
 import { useSession } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
 import { NoteCard } from '@/note/NoteCard.js';
-import { Button, SectionCard, Select, Spinner, SystemIcon, Tabs } from '@/ui/index.js';
+import { Button, SectionCard, Spinner, SystemIcon, Tabs } from '@/ui/index.js';
 import { PageWithHeader } from '@/views/PageWithHeader.js';
 import { UserInfoCard } from '@/views/UserCards.js';
 
-export { AchievementsView, AvatarDecorationsView, CustomEmojisManagerView } from './CommunityCatalogViews.js';
+export { CustomEmojisManagerView } from './CommunityCatalogViews.js';
 
 type AnnouncementItem = {
 	id: string;
@@ -300,63 +300,6 @@ export function InviteView(): ReactElement {
 								))}
 							</tbody>
 						</table>
-					</div>
-				)}
-			</div>
-		</PageWithHeader>
-	);
-}
-
-function formatAdPlace(place: string): string {
-	if (place === 'square') return pk('方形', 'Square', '正方形');
-	if (place === 'horizontal') return i18n.ts.horizontal;
-	if (place === 'horizontal-big') return pk('大横幅', 'Horizontal Large', '横長（大）');
-	return place;
-}
-
-export function AdsView(): ReactElement {
-	const { instance } = useSession();
-	const [placeFilter, setPlaceFilter] = useState<'all' | 'square' | 'horizontal' | 'horizontal-big'>('all');
-
-	useEffect(() => {
-		updateDocumentTitle(i18n.ts.ads);
-	}, []);
-
-	const ads = (instance.ads ?? []).filter((ad) => placeFilter === 'all' || ad.place === placeFilter);
-
-	return (
-		<PageWithHeader title={i18n.ts.ads} subtitle={pk(`${ads.length} 个生效中的广告位`, `${ads.length} active placements`, `${ads.length} 件の有効な広告`)}>
-			<div className={s.page}>
-				<div className={s.toolbar}>
-					<Select<'all' | 'square' | 'horizontal' | 'horizontal-big'>
-						value={placeFilter}
-						onChange={setPlaceFilter}
-						options={[
-							{ value: 'all', label: pk('全部广告位', 'All Placements', 'すべての配置') },
-							{ value: 'square', label: pk('方形', 'Square', '正方形') },
-							{ value: 'horizontal', label: i18n.ts.horizontal },
-							{ value: 'horizontal-big', label: pk('大横幅', 'Horizontal Large', '横長（大）') },
-						]}
-					/>
-				</div>
-				{ads.length === 0 ? (
-					<SectionCard title={pk('暂无广告', 'No Advertisements', '広告はありません')} icon="speakerphone">
-						<div className={s.muted}>{pk('当前筛选条件下没有生效中的广告。', 'No active advertisements match this filter.', 'この条件に一致する有効な広告はありません。')}</div>
-					</SectionCard>
-				) : (
-					<div className={s.gridCards}>
-						{ads.map((ad) => (
-							<div key={ad.id} className={s.catalogCard}>
-								{ad.imageUrl ? <img className={s.adImage} src={ad.imageUrl} alt={formatAdPlace(ad.place)} /> : null}
-								<div className={s.toolbar}>
-									<span className={s.badge}>{formatAdPlace(ad.place)}</span>
-									<span className={s.badge}>{i18n.ts.ratio}: {ad.ratio}</span>
-								</div>
-								<Button variant="tonal" pill icon="external-link" onClick={() => window.open(ad.url, '_blank', 'noopener,noreferrer')}>
-									{pk('访问链接', 'Visit Link', 'リンクを開く')}
-								</Button>
-							</div>
-						))}
 					</div>
 				)}
 			</div>

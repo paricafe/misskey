@@ -93,6 +93,9 @@ export function createPakkiLockPolicy(): PakkiLockPolicy {
 		serverDisconnectedBehavior: () => 'ignore',
 		'sound.notUseSound': () => true,
 		'sound.masterVolume': () => 0,
+		pakkiSoundEnabled: () => false,
+		pakkiSoundMasterVolume: () => 0,
+		pakkiPlugins: () => [],
 		showDetailTimeWhenHover: () => true,
 		noteClickToOpen: () => true,
 		enableFallbackReactButton: () => true,
@@ -178,6 +181,11 @@ const REMOVED_SETTINGS_PATHS = new Set([
 	'/settings/statusbar',
 	'/settings/deck',
 	'/settings/plugin',
+	'/settings/plugins',
+	'/settings/avatar-decoration',
+	'/settings/navbar',
+	'/settings/theme/install',
+	'/settings/theme/manage',
 ]);
 
 const REMOVED_EMOJI_PALETTE_SIGNATURES = new Set([

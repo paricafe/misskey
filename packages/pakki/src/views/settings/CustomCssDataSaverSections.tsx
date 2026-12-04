@@ -4,13 +4,12 @@
  */
 
 import { memo, useState } from 'react';
-import { i18n, tr } from '@/core/i18n.js';
+import { i18n } from '@/core/i18n.js';
 import { confirmDialog, showToast } from '@/core/overlay.js';
 import { pk } from '@/core/pakki-copy.js';
-import { isPakkiLockedPrefKey } from '@/core/pakki-locks.js';
 import { commitPref, usePref } from '@/core/preferences.js';
 import { Button, CodeEditor, SectionCard, Switch } from '@/ui/index.js';
-import { InfoBanner, downloadTextFile, prefLockCaption } from '@/views/settings/helpers.js';
+import { InfoBanner, downloadTextFile } from '@/views/settings/helpers.js';
 import styles from '@/views/settings/settings.module.scss';
 
 const CUSTOM_CSS_KEY = 'pakkiCustomCss';
@@ -53,7 +52,7 @@ export const CustomCssSection = memo(() => {
 		try {
 			window.localStorage.setItem(CUSTOM_CSS_KEY, css);
 			syncCustomCssElement(css);
-			showToast(tr(i18n.ts.saved, 'Custom CSS applied'), 'success');
+			showToast(i18n.ts.saved, 'success');
 		} catch (err) {
 			showToast(err instanceof Error ? err.message : pk('保存自定义 CSS 失败', 'Failed to save Custom CSS', 'カスタムCSSの保存に失敗しました'), 'error');
 		}
@@ -62,7 +61,7 @@ export const CustomCssSection = memo(() => {
 	const resetCustomCss = async () => {
 		const ok = await confirmDialog(
 			pk('确定清除所有自定义 CSS 规则吗？', 'Clear all custom CSS rules?', 'すべてのカスタムCSSルールを消去しますか？'),
-			tr(i18n.ts.reset, 'Reset Custom CSS'),
+			i18n.ts.reset,
 		);
 		if (!ok) return;
 		setCss('');
@@ -77,11 +76,11 @@ export const CustomCssSection = memo(() => {
 	return (
 		<div className={styles.stack}>
 			<InfoBanner tone="warn" icon="code">
-				{pk('自定义 CSS 会直接作用于界面。无效或范围过大的选择器可能会隐藏操作控件。', 'Custom CSS runs directly on the UI. Invalid or aggressive selectors can hide controls.', 'カスタムCSSはUIに直接適用されます。無効または範囲の広いセレクタは操作ボタンを隠してしまう場合があります。')}
+				{i18n.ts.customCssWarn}
 			</InfoBanner>
 
 			<SectionCard
-				title={tr(i18n.ts.customCss, 'Custom CSS')}
+				title={i18n.ts.customCss}
 				icon="code"
 				actions={(
 					<Button
@@ -90,7 +89,7 @@ export const CustomCssSection = memo(() => {
 						disabled={!css.trim()}
 						onClick={() => downloadTextFile('pakki-custom.css', css, 'text/css')}
 					>
-						{tr(i18n.ts.export, 'Export CSS')}
+						{i18n.ts.export}
 					</Button>
 				)}
 			>
@@ -104,10 +103,10 @@ export const CustomCssSection = memo(() => {
 					/>
 					<div className={styles.row}>
 						<Button variant="primary" icon="check" onClick={applyCustomCss}>
-							{tr(i18n.ts.apply, 'Apply & Save')}
+							{i18n.ts.apply}
 						</Button>
 						<Button variant="danger" icon="trash" onClick={() => void resetCustomCss()}>
-							{tr(i18n.ts.reset, 'Reset')}
+							{i18n.ts.reset}
 						</Button>
 					</div>
 				</div>
@@ -118,7 +117,6 @@ export const CustomCssSection = memo(() => {
 
 export const DataSaverSection = memo(() => {
 	const dataSaver = usePref('dataSaver');
-	const loadRawImages = usePref('loadRawImages');
 	const disableAnimatedImages = usePref('disableShowingAnimatedImages');
 
 	const updateField = (key: keyof typeof dataSaver, value: boolean) => {
@@ -146,12 +144,8 @@ export const DataSaverSection = memo(() => {
 
 	return (
 		<div className={styles.stack}>
-			<InfoBanner icon="antenna-bars-3">
-				{pk('通过延迟加载大尺寸图片、动态头像与链接预览，减少移动端流量与 CPU 占用。', 'Reduce mobile bandwidth and CPU usage by deferring heavy images, animated avatars, and link preview fetches.', '重い画像、アニメーションアイコン、リンクプレビューの読み込みを抑制し、通信量とCPU負荷を削減します。')}
-			</InfoBanner>
-
 			<SectionCard
-				title={tr(i18n.ts.dataSaver, 'Data Saver Controls')}
+				title={i18n.ts.dataSaver}
 				icon="antenna-bars-3"
 				actions={(
 					<div className={styles.row}>
@@ -167,7 +161,6 @@ export const DataSaverSection = memo(() => {
 				<div className={styles.stackSm}>
 					<Switch
 						label={i18n.ts._dataSaver._media.title}
-						caption={i18n.ts._dataSaver._media.description}
 						checked={Boolean(dataSaver.media)}
 						onChange={(next) => updateField('media', next)}
 					/>
@@ -195,13 +188,6 @@ export const DataSaverSection = memo(() => {
 						label={i18n.ts.disableShowingAnimatedImages}
 						checked={disableAnimatedImages}
 						onChange={(next) => commitPref('disableShowingAnimatedImages', next)}
-					/>
-					<Switch
-						label={tr(i18n.ts.loadRawImages, 'Always load original uncompressed images')}
-						caption={prefLockCaption('loadRawImages')}
-						disabled={isPakkiLockedPrefKey('loadRawImages')}
-						checked={loadRawImages}
-						onChange={(next) => commitPref('loadRawImages', next)}
 					/>
 				</div>
 			</SectionCard>

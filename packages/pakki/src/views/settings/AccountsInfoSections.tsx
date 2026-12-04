@@ -7,7 +7,7 @@ import { memo, useCallback, useEffect, useState } from 'react';
 import type * as Misskey from 'misskey-js';
 import { signoutPakki } from '@/core/account-ops.js';
 import { pakkiApi } from '@/core/api.js';
-import { i18n, tr } from '@/core/i18n.js';
+import { i18n } from '@/core/i18n.js';
 import { confirmDialog, showToast } from '@/core/overlay.js';
 import { pk } from '@/core/pakki-copy.js';
 import { commitPref, usePref } from '@/core/preferences.js';
@@ -56,7 +56,7 @@ export const AccountsSection = memo(() => {
 		if (acc.isCurrent) return;
 		const ok = await confirmDialog(
 			pk(`确定从快捷切换列表中移除已保存账号 @${acc.username} 吗？`, `Remove saved account @${acc.username} from quick switch list?`, `保存済みアカウント @${acc.username} をクイック切替リストから削除しますか？`),
-			tr(i18n.ts.remove, 'Remove Account'),
+			i18n.ts.remove,
 		);
 		if (!ok) return;
 		commitPref(
@@ -69,7 +69,7 @@ export const AccountsSection = memo(() => {
 	return (
 		<div className={styles.stack}>
 			<SectionCard
-				title={tr(i18n.ts.accounts, 'Saved Accounts')}
+				title={i18n.ts.accounts}
 				icon="users"
 				actions={(
 					<div className={styles.row}>
@@ -115,7 +115,7 @@ export const AccountsSection = memo(() => {
 													loading={busyId === acc.id}
 													onClick={() => void handleSwitch(acc)}
 												>
-													{acc.needsSignin ? i18n.ts.login : tr(i18n.ts.switch, 'Switch')}
+													{acc.needsSignin ? i18n.ts.login : i18n.ts.switch}
 												</Button>
 												<Button
 													size="sm"
@@ -152,7 +152,7 @@ export const AccountInfoSection = memo(() => {
 		try {
 			const updated = await pakkiApi<Misskey.entities.MeDetailed>('i/update', { alsoKnownAs: next });
 			patchAccount(updated);
-			showToast(tr(i18n.ts.saved, 'Saved'), 'success');
+			showToast(i18n.ts.saved, 'success');
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
 		} finally {
@@ -176,7 +176,7 @@ export const AccountInfoSection = memo(() => {
 		if (!target) return;
 		const ok = await confirmDialog(
 			i18n.tsx._accountMigration.migrationConfirm({ account: target }),
-			tr(i18n.ts._accountMigration.moveTo, 'Migrate Account'),
+			i18n.ts._accountMigration.moveTo,
 		);
 		if (!ok) return;
 		setBusy(true);
@@ -194,11 +194,11 @@ export const AccountInfoSection = memo(() => {
 	const deleteAccount = async () => {
 		const ok = await confirmDialog(
 			i18n.ts.deleteAccountConfirm,
-			tr(i18n.ts._accountDelete.accountDelete, 'Delete Account'),
+			i18n.ts._accountDelete.accountDelete,
 		);
 		if (!ok) return;
 		const auth = await requestAuthChallenge({
-			title: tr(i18n.ts._accountDelete.accountDelete, 'Confirm Account Deletion'),
+			title: i18n.ts._accountDelete.accountDelete,
 			message: pk('请输入密码和两步验证码以确认永久删除账号。', 'Enter your password and 2FA code to schedule permanent deletion.', 'アカウントの完全削除を実行するため、パスワードと二要素認証コードを入力してください。'),
 		});
 		if (auth.canceled) return;
@@ -217,11 +217,11 @@ export const AccountInfoSection = memo(() => {
 
 	return (
 		<div className={styles.stack}>
-			<SectionCard title={tr(i18n.ts.accountInfo, 'Account Overview')} icon="id">
+			<SectionCard title={i18n.ts.accountInfo} icon="id">
 				<div className={styles.stack}>
 					<KeyValueRow label={pk('用户 ID', 'User ID', 'ユーザーID')} value={me.id} monospace />
 					<KeyValueRow label={i18n.ts.username} value={`@${me.username}`} monospace />
-					<KeyValueRow label={tr(i18n.ts.registeredDate, 'Created')} value={<TimeText time={me.createdAt} mode="detail" />} />
+					<KeyValueRow label={i18n.ts.registeredDate} value={<TimeText time={me.createdAt} mode="detail" />} />
 					<KeyValueRow label={`${i18n.ts.notes} / ${i18n.ts.following} / ${i18n.ts.followers}`} value={`${me.notesCount} / ${me.followingCount} / ${me.followersCount}`} />
 					<KeyValueRow label={i18n.ts.roles} value={me.roles.map((r) => r.name).join(', ') || i18n.ts.default} />
 					<Folder title={pk('原始账号 JSON', 'Raw Account JSON', 'アカウント JSON（生データ）')} icon="code">
@@ -230,11 +230,8 @@ export const AccountInfoSection = memo(() => {
 				</div>
 			</SectionCard>
 
-			<SectionCard title={tr(i18n.ts._accountMigration.moveFrom, 'Account Aliases (alsoKnownAs)')} icon="switch-horizontal">
+			<SectionCard title={i18n.ts._accountMigration.moveFrom} icon="switch-horizontal">
 				<div className={styles.stack}>
-					<InfoBanner icon="info-circle">
-						{i18n.ts._accountMigration.moveFromDescription}
-					</InfoBanner>
 					<div className={styles.row}>
 						<div style={{ flex: 1, minWidth: 220 }}>
 							<Input
@@ -245,7 +242,7 @@ export const AccountInfoSection = memo(() => {
 							/>
 						</div>
 						<Button variant="primary" icon="plus" disabled={busy || !aliasInput.trim()} onClick={addAlias}>
-							{tr(i18n.ts.add, 'Add Alias')}
+							{i18n.ts.add}
 						</Button>
 					</div>
 					{aliases.length > 0 && (
@@ -269,10 +266,10 @@ export const AccountInfoSection = memo(() => {
 				</div>
 			</SectionCard>
 
-			<SectionCard title={tr(i18n.ts._accountMigration.moveTo, 'Move to Another Account')} icon="arrow-up-right">
+			<SectionCard title={i18n.ts._accountMigration.moveTo} icon="arrow-up-right">
 				<div className={styles.stack}>
 					<Input
-						label={tr(i18n.ts._accountMigration.moveToLabel, 'Destination handle (@user@host)')}
+						label={i18n.ts._accountMigration.moveToLabel}
 						value={moveTarget}
 						onChange={setMoveTarget}
 						placeholder="@newname@new.instance"
@@ -285,14 +282,14 @@ export const AccountInfoSection = memo(() => {
 				</div>
 			</SectionCard>
 
-			<SectionCard title={tr(i18n.ts._accountDelete.accountDelete, 'Danger Zone')} icon="alert-triangle">
+			<SectionCard title={i18n.ts._accountDelete.accountDelete} icon="alert-triangle">
 				<div className={styles.stack}>
 					<InfoBanner tone="error">
 						{pk('删除账号将安排永久清除你的账号、帖文和网盘文件。', 'Account deletion schedules permanent removal of your account, notes, and Drive files.', 'アカウントを削除すると、アカウント・ノート・ドライブファイルが完全に削除されます。')}
 					</InfoBanner>
 					<div className={styles.row}>
 						<Button variant="danger" icon="trash" loading={busy} onClick={() => void deleteAccount()}>
-							{tr(i18n.ts._accountDelete.accountDelete, 'Delete Account Permanently')}
+							{i18n.ts._accountDelete.accountDelete}
 						</Button>
 					</div>
 				</div>

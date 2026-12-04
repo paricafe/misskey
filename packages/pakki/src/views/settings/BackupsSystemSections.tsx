@@ -5,10 +5,10 @@
 
 import { memo, useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { pakkiApi } from '@/core/api.js';
-import { i18n, tr } from '@/core/i18n.js';
+import { i18n } from '@/core/i18n.js';
 import { confirmDialog, showToast } from '@/core/overlay.js';
 import { getPakkiCopy, pk } from '@/core/pakki-copy.js';
-import { isPakkiLockedPrefKey, type PakkiPreferencesProfile } from '@/core/pakki-locks.js';
+import type { PakkiPreferencesProfile } from '@/core/pakki-locks.js';
 import {
 	commitPref,
 	getPakkiPreferencesProfile,
@@ -19,11 +19,10 @@ import {
 	usePref,
 	useStoreVal,
 } from '@/core/preferences.js';
-import { navigateTo } from '@/core/router.js';
 import { PAKKI_VERSION, clearClientCache, getInstance, useSession } from '@/core/session.js';
 import { TimeText } from '@/note/Primitives.js';
 import { Button, Input, SectionCard, Select, Switch } from '@/ui/index.js';
-import { CenterLoading, InfoBanner, KeyValueRow, StatusBadge, downloadTextFile, normalizeApiError, prefLockCaption } from '@/views/settings/helpers.js';
+import { CenterLoading, InfoBanner, KeyValueRow, StatusBadge, downloadTextFile, normalizeApiError } from '@/views/settings/helpers.js';
 import styles from '@/views/settings/settings.module.scss';
 
 const BACKUP_SCOPE = ['clientPreferencesProfiles'] as const;
@@ -120,7 +119,7 @@ export const PreferencesBackupsSection = memo(() => {
 	};
 
 	const deleteCloudProfile = async (key: string) => {
-		const ok = await confirmDialog(i18n.tsx._preferencesBackups.deleteConfirm({ name: key }), tr(i18n.ts.delete, 'Delete Backup'));
+		const ok = await confirmDialog(i18n.tsx._preferencesBackups.deleteConfirm({ name: key }), i18n.ts.delete);
 		if (!ok) return;
 		setBusy(true);
 		try {
@@ -159,7 +158,7 @@ export const PreferencesBackupsSection = memo(() => {
 	const resetLocal = async () => {
 		const ok = await confirmDialog(
 			pk('确定将所有客户端偏好设置重置为默认值吗？', 'Reset all client preferences to defaults?', 'すべてのクライアント設定を初期値にリセットしますか？'),
-			tr(i18n.ts.reset, 'Reset Preferences'),
+			i18n.ts.reset,
 		);
 		if (!ok) return;
 		const fresh = resetPakkiPreferencesProfile();
@@ -177,7 +176,7 @@ export const PreferencesBackupsSection = memo(() => {
 				onChange={(ev) => void handleImportLocal(ev)}
 			/>
 
-			<SectionCard title={tr(i18n.ts.preferencesProfile, 'Active Profile')} icon="cloud-cog">
+			<SectionCard title={i18n.ts.preferencesProfile} icon="cloud-cog">
 				<div className={styles.stack}>
 					<div className={styles.row}>
 						<div style={{ flex: 1, minWidth: 200 }}>
@@ -189,28 +188,28 @@ export const PreferencesBackupsSection = memo(() => {
 							/>
 						</div>
 						<Button size="sm" icon="check" onClick={saveProfileName}>
-							{tr(i18n.ts.rename, 'Save Name')}
+							{i18n.ts.rename}
 						</Button>
 					</div>
 					<Switch
-						label={tr(i18n.ts._preferencesBackup.autoBackup, 'Auto backup profile to server')}
+						label={i18n.ts._preferencesBackup.autoBackup}
 						checked={autoBackup}
 						onChange={(next) => setStoreVal('enablePreferencesAutoCloudBackup', next)}
 					/>
 					<div className={styles.row}>
 						{me && (
 							<Button variant="primary" icon="cloud-upload" loading={busy} onClick={() => void saveToCloud()}>
-								{tr(i18n.ts._preferencesBackup.forceBackup, 'Save to Cloud')}
+								{i18n.ts._preferencesBackup.forceBackup}
 							</Button>
 						)}
 						<Button icon="download" onClick={exportLocal}>
-							{tr(i18n.ts.export, 'Export JSON')}
+							{i18n.ts.export}
 						</Button>
 						<Button icon="upload" onClick={() => fileInputRef.current?.click()}>
-							{tr(i18n.ts.import, 'Import JSON')}
+							{i18n.ts.import}
 						</Button>
 						<Button variant="danger" icon="rotate-clockwise" onClick={() => void resetLocal()}>
-							{tr(i18n.ts.reset, 'Reset Defaults')}
+							{i18n.ts.reset}
 						</Button>
 					</div>
 				</div>
@@ -222,7 +221,7 @@ export const PreferencesBackupsSection = memo(() => {
 					icon="cloud"
 					actions={(
 						<Button size="sm" icon="refresh" onClick={() => void loadCloudKeys()}>
-							{tr(i18n.ts.reload, 'Refresh')}
+							{i18n.ts.reload}
 						</Button>
 					)}
 				>
@@ -243,7 +242,7 @@ export const PreferencesBackupsSection = memo(() => {
 												{i18n.ts.details}
 											</Button>
 											<Button size="sm" variant="primary" icon="download" disabled={busy} onClick={() => void inspectOrRestoreCloud(key, true)}>
-												{tr(i18n.ts._preferencesBackup.restoreFromBackup, 'Apply')}
+												{i18n.ts._preferencesBackup.restoreFromBackup}
 											</Button>
 											<Button size="sm" variant="danger" icon="trash" iconOnly disabled={busy} onClick={() => void deleteCloudProfile(key)} />
 										</div>
@@ -305,7 +304,7 @@ export const UpdateSection = memo(() => {
 
 	return (
 		<div className={styles.stack}>
-			<SectionCard title={tr(i18n.ts.version, 'Client & Server Versions')} icon="refresh">
+			<SectionCard title={i18n.ts.version} icon="refresh">
 				<div className={styles.stack}>
 					<KeyValueRow label={pk('Pakki 界面版本', 'Pakki UI Version', 'Pakki UI バージョン')} value={PAKKI_VERSION} monospace />
 					<KeyValueRow label={pk('服务器软件版本', 'Server Software Version', 'サーバーソフトウェアバージョン')} value={instance.version || i18n.ts.unknown} monospace />
@@ -318,7 +317,7 @@ export const UpdateSection = memo(() => {
 							{pk('重新加载应用', 'Reload App', 'アプリを再読み込み')}
 						</Button>
 						<Button variant="danger" icon="trash" loading={clearing} onClick={() => void clearCache()}>
-							{tr(i18n.ts.clearCache, 'Clear Cache')}
+							{i18n.ts.clearCache}
 						</Button>
 					</div>
 				</div>
@@ -354,16 +353,6 @@ export const OtherSection = memo(() => {
 
 	return (
 		<div className={styles.stack}>
-			<SectionCard title={pk('开发者与账号工具', 'Developer & Account Tools', '開発者・アカウントツール')} icon="compass">
-				<div className={styles.row}>
-					<Button size="sm" icon="database" onClick={() => navigateTo('/registry')}>{i18n.ts.registry}</Button>
-					<Button size="sm" icon="terminal-2" onClick={() => navigateTo('/debug')}>{pk('调试视图', 'Debug View', 'デバッグビュー')}</Button>
-					<Button size="sm" icon="code" onClick={() => navigateTo('/scratchpad')}>{i18n.ts.scratchpad}</Button>
-					<Button size="sm" icon="eye" onClick={() => navigateTo('/preview')}>{pk('MFM 预览', 'MFM Preview', 'MFM プレビュー')}</Button>
-					<Button size="sm" icon="trophy" onClick={() => navigateTo('/my/achievements')}>{i18n.ts.achievements}</Button>
-				</div>
-			</SectionCard>
-
 			<SectionCard title={pk('存储与诊断', 'Storage & Diagnostics', 'ストレージと診断')} icon="database">
 				<div className={styles.stack}>
 					<div className={styles.rowBetween}>
@@ -386,7 +375,7 @@ export const OtherSection = memo(() => {
 				</div>
 			</SectionCard>
 
-			<SectionCard title={tr(i18n.ts.experimental, 'Experimental & Advanced')} icon="adjustments">
+			<SectionCard title={i18n.ts.experimental} icon="adjustments">
 				<div className={styles.stack}>
 					<Select<'app' | 'appWithShift' | 'native'>
 						label={i18n.ts._contextMenu.title}
@@ -399,7 +388,7 @@ export const OtherSection = memo(() => {
 						]}
 					/>
 					<Switch
-						label={tr(i18n.ts.useBlurEffectForModal, 'Backdrop blur on modals')}
+						label={i18n.ts.useBlurEffectForModal}
 						checked={blurModal}
 						onChange={(next) => commitPref('useBlurEffectForModal', next)}
 					/>
@@ -409,7 +398,7 @@ export const OtherSection = memo(() => {
 						onChange={(next) => commitPref('enableHighQualityImagePlaceholders', next)}
 					/>
 					<Switch
-						label={tr(i18n.ts.showClipButtonInNoteFooter, 'Show Clip action on note footer')}
+						label={i18n.ts.showClipButtonInNoteFooter}
 						checked={showClipFooter}
 						onChange={(next) => commitPref('showClipButtonInNoteFooter', next)}
 					/>
@@ -430,15 +419,13 @@ export const OtherSection = memo(() => {
 					/>
 					<Switch
 						label={pk('跳过高开销帖文渲染', 'Skip heavy note rendering', '高負荷なノート描画をスキップ')}
-						caption={prefLockCaption('skipNoteRender')}
-						disabled={isPakkiLockedPrefKey('skipNoteRender')}
 						checked={skipNoteRender}
 						onChange={(next) => commitPref('skipNoteRender', next)}
 					/>
 				</div>
 			</SectionCard>
 
-			<SectionCard title={tr(i18n.ts.reset, 'Reset')} icon="alert-triangle">
+			<SectionCard title={i18n.ts.reset} icon="alert-triangle">
 				<div className={styles.stack}>
 					<InfoBanner tone="warn">
 						{pk('重置会将所有 Pakki 客户端偏好恢复为出厂默认值，不会影响你的服务器账号数据。', 'Reset restores all Pakki client preferences to factory defaults without altering your server account.', 'リセットすると、サーバー上のアカウントデータには影響せず、すべての Pakki クライアント設定が初期状態に戻ります。')}
@@ -450,7 +437,7 @@ export const OtherSection = memo(() => {
 							onClick={async () => {
 								const ok = await confirmDialog(
 									pk('确定将所有客户端偏好设置重置为默认值吗？', 'Reset all client preferences to defaults?', 'すべてのクライアント設定を初期値にリセットしますか？'),
-									tr(i18n.ts.reset, 'Reset Preferences'),
+									i18n.ts.reset,
 								);
 								if (!ok) return;
 								resetPakkiPreferencesProfile();

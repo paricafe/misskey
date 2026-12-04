@@ -9,8 +9,9 @@ import type * as Misskey from 'misskey-js';
 import { notePage } from '@@/js/note.js';
 import { userPage } from '@@/js/user.js';
 import { pakkiApi, connectStreamChannel } from '@/core/api.js';
+import { getDirectMessageParticipantIds } from '@/core/direct-message.js';
 import { ingestNotes } from '@/core/entity-store.js';
-import { i18n, tr } from '@/core/i18n.js';
+import { i18n } from '@/core/i18n.js';
 import { openContextMenu, showToast } from '@/core/overlay.js';
 import { usePref } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
@@ -37,15 +38,19 @@ type AnyNotification = Misskey.entities.Notification & {
 	reactions?: Array<{ user: Misskey.entities.UserDetailed; reaction: string }>;
 	users?: Misskey.entities.UserDetailed[];
 	role?: { name: string; iconUrl: string | null };
-	achievement?: string;
 	header?: string;
 	body?: string;
 };
 
-function resolveAchievementTitle(key?: string): string {
-	if (!key) return '';
-	const types = (i18n.ts as unknown as { _achievements?: { _types?: Record<string, { title?: string }> } })._achievements?._types;
-	return types?.[`_${key}`]?.title ?? types?.[key]?.title ?? key;
+const VISIBLE_NOTIFICATION_TYPES = notificationTypes.filter((t) => t !== 'achievementEarned');
+
+function isDirectMessageNote(note: Misskey.entities.Note | null | undefined): boolean {
+	if (!note || note.visibility !== 'specified') return false;
+	return getDirectMessageParticipantIds(note).length >= 2;
+}
+
+function shouldHideNotification(n: AnyNotification): boolean {
+	return n.type === 'achievementEarned' || isDirectMessageNote(n.note);
 }
 
 const NotificationRow = memo(({ n, onRefresh }: { n: AnyNotification; onRefresh: () => void }) => {
@@ -54,7 +59,6 @@ const NotificationRow = memo(({ n, onRefresh }: { n: AnyNotification; onRefresh:
 		: n.type === 'receiveFollowRequest' ? { cls: styles.badgeFollow, icon: 'clock' }
 		: n.type === 'followRequestAccepted' ? { cls: styles.badgeFollow, icon: 'check' }
 		: n.type === 'renote' ? { cls: styles.badgeRenote, icon: 'repeat' }
-		: n.type === 'achievementEarned' ? { cls: styles.badgeAchievement, icon: 'medal' }
 		: n.type === 'login' ? { cls: styles.badgeReply, icon: 'login-2' }
 		: n.type === 'pollEnded' ? { cls: styles.badgeOther, icon: 'chart-arrows' }
 		: { cls: styles.badgeOther, icon: 'bell' };
@@ -66,7 +70,6 @@ const NotificationRow = memo(({ n, onRefresh }: { n: AnyNotification; onRefresh:
 	const headerNode = (() => {
 		if (n.type === 'pollEnded') return <span>{i18n.ts._notification.pollEnded}</span>;
 		if (n.type === 'login') return <span>{i18n.ts._notification.login}</span>;
-		if (n.type === 'achievementEarned') return <span>{i18n.ts._notification.achievementEarned}</span>;
 		if (n.type === 'roleAssigned') return <span>{i18n.ts._notification.roleAssigned}</span>;
 		if (n.type === 'app') return <span>{n.header}</span>;
 		if (n.type === 'reaction:grouped' && targetNote) {
@@ -171,9 +174,6 @@ const NotificationRow = memo(({ n, onRefresh }: { n: AnyNotification; onRefresh:
 					{n.type === 'roleAssigned' && n.role?.name && (
 						<span className={styles.snippet} style={{ opacity: 0.78 }}>{n.role.name}</span>
 					)}
-					{n.type === 'achievementEarned' && n.achievement && (
-						<span className={styles.snippet} style={{ opacity: 0.78 }}>{resolveAchievementTitle(n.achievement)}</span>
-					)}
 					{n.type === 'app' && n.body && (
 						<span className={styles.snippet} style={{ opacity: 0.78 }}>{n.body}</span>
 					)}
@@ -249,6 +249,7 @@ export const NotificationsView = memo(() => {
 		typeof window !== 'undefined' ? resolveViewportMode() === 'mobile' : false
 	));
 	const loadSeqRef = useRef(0);
+	const rawCursorIdRef = useRef<string | null>(null);
 
 	useEffect(() => {
 		const onResize = () => setIsMobileViewport(resolveViewportMode() === 'mobile');
@@ -260,7 +261,9 @@ export const NotificationsView = memo(() => {
 	const endpoint = useGrouped ? 'i/notifications-grouped' : 'i/notifications';
 	const activeIncludeTypes = useMemo(() => includeTypes ?? typesForFilterTab(filterTab), [filterTab, includeTypes]);
 	const excludeTypes = useMemo(
-		() => (activeIncludeTypes ? notificationTypes.filter((t) => !activeIncludeTypes.includes(t)) : undefined),
+		() => (activeIncludeTypes
+			? notificationTypes.filter((t) => t === 'achievementEarned' || !activeIncludeTypes.includes(t))
+			: ['achievementEarned']),
 		[activeIncludeTypes],
 	);
 
@@ -270,11 +273,13 @@ export const NotificationsView = memo(() => {
 			setLoading(true);
 		}
 		try {
-			const res = await pakkiApi<AnyNotification[]>(endpoint, { limit: 20, ...(excludeTypes ? { excludeTypes } : {}) });
+			const res = await pakkiApi<AnyNotification[]>(endpoint, { limit: 20, excludeTypes });
 			if (seq !== loadSeqRef.current) return;
-			const notes = res.flatMap((n) => (n.note ? [n.note] : []));
+			const filtered = res.filter((n) => !shouldHideNotification(n));
+			const notes = filtered.flatMap((n) => (n.note ? [n.note] : []));
 			if (notes.length > 0) ingestNotes(notes);
-			setItems(res);
+			rawCursorIdRef.current = res.at(-1)?.id ?? null;
+			setItems(filtered);
 			setCanMore(res.length > 0);
 		} catch {
 			if (seq !== loadSeqRef.current) return;
@@ -297,6 +302,7 @@ export const NotificationsView = memo(() => {
 		return connectStreamChannel('main', undefined, (type, payload) => {
 			if (type !== 'notification' || !payload || typeof payload !== 'object') return;
 			const incoming = payload as AnyNotification;
+			if (shouldHideNotification(incoming)) return;
 			if (incoming.note) ingestNotes([incoming.note]);
 			if (activeIncludeTypes && !activeIncludeTypes.includes(incoming.type)) return;
 			setItems((prev) => [incoming, ...prev.filter((item) => item.id !== incoming.id)]);
@@ -304,22 +310,24 @@ export const NotificationsView = memo(() => {
 	}, [activeIncludeTypes]);
 
 	const loadMore = async () => {
-		const last = items.at(-1);
-		if (!last) return;
+		const cursorId = rawCursorIdRef.current ?? items.at(-1)?.id;
+		if (!cursorId) return;
 		const seq = loadSeqRef.current;
 		const res = await pakkiApi<AnyNotification[]>(endpoint, {
 			limit: 20,
-			untilId: last.id,
-			...(excludeTypes ? { excludeTypes } : {}),
+			untilId: cursorId,
+			excludeTypes,
 		}).catch(() => []);
 		if (seq !== loadSeqRef.current) return;
 		if (res.length === 0) {
 			setCanMore(false);
 			return;
 		}
-		const notes = res.flatMap((n) => (n.note ? [n.note] : []));
+		rawCursorIdRef.current = res.at(-1)?.id ?? rawCursorIdRef.current;
+		const filtered = res.filter((n) => !shouldHideNotification(n));
+		const notes = filtered.flatMap((n) => (n.note ? [n.note] : []));
 		if (notes.length > 0) ingestNotes(notes);
-		setItems((prev) => [...prev, ...res]);
+		setItems((prev) => [...prev, ...filtered]);
 	};
 
 	const actions: PakkiPageHeaderAction[] = [
@@ -329,7 +337,7 @@ export const NotificationsView = memo(() => {
 			highlighted: includeTypes != null,
 			handler: (ev) => {
 				const rect = ev.currentTarget.getBoundingClientRect();
-				const types = notificationTypes.map((t) => ({
+				const types = VISIBLE_NOTIFICATION_TYPES.map((t) => ({
 					text: i18n.ts._notification._types[t as keyof typeof i18n.ts._notification._types],
 					action: () => {
 						setFilterTab('all');
@@ -378,7 +386,7 @@ export const NotificationsView = memo(() => {
 								{ key: 'reactions', label: i18n.ts.reactions, icon: 'mood-happy' },
 								{ key: 'follows', label: i18n.ts._notification._types.follow, icon: 'user-plus' },
 								{ key: 'quotes', label: i18n.ts._notification._types.quote, icon: 'quote' },
-								{ key: 'polls', label: tr(i18n.ts.poll, 'Polls'), icon: 'chart-bar' },
+								{ key: 'polls', label: i18n.ts.poll, icon: 'chart-bar' },
 							]}
 						/>
 					</div>

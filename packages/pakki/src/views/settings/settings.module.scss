@@ -12,7 +12,7 @@
 .shellWide {
 	flex-direction: row;
 	align-items: flex-start;
-	gap: 24px;
+	gap: 18px;
 }
 
 .rail {
@@ -23,7 +23,9 @@
 }
 
 .railWide {
-	width: 288px;
+	width: 32%;
+	min-width: 190px;
+	max-width: 215px;
 	flex-shrink: 0;
 }
 
@@ -35,34 +37,54 @@
 	gap: 16px;
 }
 
-.stickySubHeader {
-	position: sticky;
-	top: var(--MI-stickyTop, 54px);
-	z-index: 12;
+.settingsHeader {
 	display: flex;
 	align-items: center;
 	gap: 10px;
-	padding: 10px 0 12px;
-	border-bottom: 1px solid var(--pakki-border, var(--MI_THEME-divider));
-	background: var(--MI_THEME-bg);
+	padding: 4px 0 14px;
+	margin-bottom: 4px;
+	border-bottom: 1px solid var(--MI_THEME-divider);
 }
 
-.subHeaderIcon {
+.settingsBackBtn {
+	appearance: none;
+	border: none;
+	background: transparent;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	color: var(--pakki-fg-muted);
+	width: 34px;
+	height: 34px;
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
+	color: var(--MI_THEME-fg);
+	cursor: pointer;
 	flex-shrink: 0;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--MI_THEME-buttonHoverBg);
+		}
+	}
+
+	&:active {
+		background: var(--MI_THEME-buttonHoverBg);
+		transform: scale(0.94);
+	}
 }
 
-.subHeaderTitle {
+.settingsHeaderTitle {
 	margin: 0;
 	flex: 1;
 	min-width: 0;
-	font-size: 1.35rem;
+	font-size: 1.75rem;
 	line-height: 1.25;
 	font-weight: 700;
+	text-align: left;
 	letter-spacing: -0.02em;
+	color: var(--MI_THEME-fg);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;

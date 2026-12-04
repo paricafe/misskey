@@ -19,6 +19,7 @@ const deletedNoteIds = new Set<string>();
 const noteListeners = new Map<string, Set<() => void>>();
 const userListeners = new Map<string, Set<() => void>>();
 const deleteListeners = new Set<(noteId: string) => void>();
+const unrenoteListeners = new Set<(targetNoteId: string, userId: string) => void>();
 
 function notifyNote(noteId: string): void {
 	const set = noteListeners.get(noteId);
@@ -75,6 +76,17 @@ export function markNoteDeleted(noteId: string): void {
 	applyNoteUpdatedEvent({ id: noteId, type: 'deleted', body: {} });
 }
 
+export function markNoteUnrenoted(targetNoteId: string, userId: string): void {
+	for (const fn of unrenoteListeners) fn(targetNoteId, userId);
+}
+
+export function adjustNoteRenoteCount(noteId: string, delta: number): Misskey.entities.Note | null {
+	return updateNoteEntity(noteId, (prev) => ({
+		...prev,
+		renoteCount: Math.max(0, (prev.renoteCount ?? 0) + delta),
+	}));
+}
+
 export function updateNoteEntity(
 	noteId: string,
 	updater: (prev: Misskey.entities.Note) => Misskey.entities.Note,
@@ -111,6 +123,9 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 		const { reaction, emoji, userId } = event.body;
 		const nextReactions = { ...(prev.reactions ?? {}) };
 		nextReactions[reaction] = (nextReactions[reaction] ?? 0) + 1;
+		const prevReactionCount = typeof prev.reactionCount === 'number'
+			? prev.reactionCount
+			: Object.values(prev.reactions ?? {}).reduce((sum, count) => sum + count, 0);
 		let nextEmojis = prev.reactionEmojis;
 		if (emoji?.name && emoji?.url) {
 			nextEmojis = { ...(prev.reactionEmojis ?? {}), [emoji.name]: emoji.url };
@@ -118,6 +133,7 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 		notesById.set(event.id, {
 			...prev,
 			reactions: nextReactions,
+			reactionCount: prevReactionCount + 1,
 			reactionEmojis: nextEmojis,
 			myReaction: myUserId && userId === myUserId ? reaction : prev.myReaction,
 		});
@@ -134,9 +150,13 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 		} else {
 			delete nextReactions[reaction];
 		}
+		const prevReactionCount = typeof prev.reactionCount === 'number'
+			? prev.reactionCount
+			: Object.values(prev.reactions ?? {}).reduce((sum, count) => sum + count, 0);
 		notesById.set(event.id, {
 			...prev,
 			reactions: nextReactions,
+			reactionCount: Math.max(0, prevReactionCount - 1),
 			myReaction: myUserId && userId === myUserId && prev.myReaction === reaction ? null : prev.myReaction,
 		});
 		notifyNote(event.id);
@@ -193,6 +213,11 @@ export function subscribeUserEntity(userId: string, listener: () => void): () =>
 export function subscribeNoteDeleted(listener: (noteId: string) => void): () => void {
 	deleteListeners.add(listener);
 	return () => deleteListeners.delete(listener);
+}
+
+export function subscribeNoteUnrenoted(listener: (targetNoteId: string, userId: string) => void): () => void {
+	unrenoteListeners.add(listener);
+	return () => unrenoteListeners.delete(listener);
 }
 
 export function useNoteEntity(noteId: string | null | undefined, fallback?: Misskey.entities.Note): Misskey.entities.Note | undefined {

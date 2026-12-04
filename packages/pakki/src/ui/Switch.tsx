@@ -57,7 +57,7 @@ export const Switch = memo(({
 		>
 			<div className={styles.switchCopy}>
 				{label != null && <span className={styles.switchLabel}>{label}</span>}
-				{caption != null && <span className={styles.switchCaption}>{caption}</span>}
+				{caption != null && <span className={styles.switchCaption} data-pakki-caption="true">{caption}</span>}
 			</div>
 			{trackEl}
 		</div>

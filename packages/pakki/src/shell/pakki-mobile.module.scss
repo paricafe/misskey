@@ -72,12 +72,7 @@
 	font-size: 21px;
 	cursor: pointer;
 	-webkit-tap-highlight-color: transparent;
-	transition: color 180ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press), background-color 110ms var(--pakki-ease-out);
-
-	&:active {
-		transform: scale(0.92);
-		background: var(--pakki-surface-hover);
-	}
+	transition: color 180ms var(--pakki-ease-out);
 
 	&.mobileBottomBtnActive {
 		color: var(--MI_THEME-fgHighlighted);

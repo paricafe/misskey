@@ -6,7 +6,7 @@
 import { memo, useState } from 'react';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
-import { i18n, tr } from '@/core/i18n.js';
+import { i18n } from '@/core/i18n.js';
 import { showToast } from '@/core/overlay.js';
 import { commitPref, usePref } from '@/core/preferences.js';
 import { patchAccount, useSession } from '@/core/session.js';
@@ -46,7 +46,7 @@ export const PrivacySection = memo(() => {
 		try {
 			const updated = await pakkiApi<Misskey.entities.MeDetailed>('i/update', payload);
 			patchAccount(updated);
-			showToast(tr(i18n.ts.saved, 'Saved'), 'success');
+			showToast(i18n.ts.saved, 'success');
 		} catch (err) {
 			showToast(normalizeApiError(err), 'error');
 		} finally {
@@ -55,63 +55,62 @@ export const PrivacySection = memo(() => {
 	};
 
 	const visibilityOptions = [
-		{ value: 'public' as const, label: tr(i18n.ts.public, 'Public') },
-		{ value: 'followers' as const, label: tr(i18n.ts.followers, 'Followers') },
-		{ value: 'private' as const, label: tr(i18n.ts.private, 'Private') },
+		{ value: 'public' as const, label: i18n.ts.public },
+		{ value: 'followers' as const, label: i18n.ts.followers },
+		{ value: 'private' as const, label: i18n.ts.private },
 	];
 
 	const chatScopeOptions = [
-		{ value: 'everyone' as const, label: tr(i18n.ts.all, 'Everyone') },
-		{ value: 'following' as const, label: tr(i18n.ts.following, 'Following') },
-		{ value: 'followers' as const, label: tr(i18n.ts.followers, 'Followers') },
-		{ value: 'mutual' as const, label: tr(i18n.ts.mutualFollow, 'Mutual followers') },
-		{ value: 'none' as const, label: tr(i18n.ts.none, 'Nobody') },
+		{ value: 'everyone' as const, label: i18n.ts.all },
+		{ value: 'following' as const, label: i18n.ts.following },
+		{ value: 'followers' as const, label: i18n.ts.followers },
+		{ value: 'mutual' as const, label: i18n.ts.mutualFollow },
+		{ value: 'none' as const, label: i18n.ts.none },
 	];
 
 	const defaultNoteVisOptions: { value: PakkiNoteVisibility; label: string }[] = [
-		{ value: 'public', label: tr(i18n.ts._visibility.public, 'Public') },
-		{ value: 'home', label: tr(i18n.ts._visibility.home, 'Home') },
-		{ value: 'followers', label: tr(i18n.ts._visibility.followers, 'Followers') },
-		{ value: 'specified', label: tr(i18n.ts._visibility.specified, 'Direct') },
+		{ value: 'public', label: i18n.ts._visibility.public },
+		{ value: 'home', label: i18n.ts._visibility.home },
+		{ value: 'followers', label: i18n.ts._visibility.followers },
+		{ value: 'specified', label: i18n.ts._visibility.specified },
 	];
 
 	return (
 		<div className={styles.stack}>
-			<SectionCard title={tr(i18n.ts.privacy, 'Follow & Discovery')} icon="lock-open">
+			<SectionCard title={i18n.ts.privacy} icon="lock-open">
 				<div className={styles.stackSm}>
 					<Switch
-						label={tr(i18n.ts.makeFollowManuallyApprove, 'Manually approve followers')}
+						label={i18n.ts.makeFollowManuallyApprove}
 						checked={Boolean(me.isLocked)}
 						disabled={saving}
 						onChange={(next) => void updatePrivacy({ isLocked: next })}
 					/>
 					<Switch
-						label={tr(i18n.ts.autoAcceptFollowed, 'Auto-accept follow requests from users you follow')}
+						label={i18n.ts.autoAcceptFollowed}
 						checked={Boolean(me.autoAcceptFollowed)}
 						disabled={saving}
 						onChange={(next) => void updatePrivacy({ autoAcceptFollowed: next })}
 					/>
 					<Switch
-						label={tr(i18n.ts.noCrawle, 'Reject search engine indexing')}
-						caption={tr(i18n.ts.noCrawleDescription, 'Requests search engines not to index your profile and notes.')}
+						label={i18n.ts.noCrawle}
 						checked={Boolean(me.noCrawle)}
 						disabled={saving}
 						onChange={(next) => void updatePrivacy({ noCrawle: next })}
 					/>
 					<Switch
-						label={tr(i18n.ts.preventAiLearning, 'Opt out of AI dataset scraping')}
+						label={i18n.ts.preventAiLearning}
 						checked={Boolean(me.preventAiLearning)}
 						disabled={saving}
 						onChange={(next) => void updatePrivacy({ preventAiLearning: next })}
 					/>
 					<Switch
-						label={tr(i18n.ts.makeExplorable, 'List account in Explore')}
+						label={i18n.ts.makeExplorable}
 						checked={Boolean(me.isExplorable)}
 						disabled={saving}
 						onChange={(next) => void updatePrivacy({ isExplorable: next })}
 					/>
 					<Switch
-						label={tr(i18n.ts.hideOnlineStatus, 'Hide online status')}
+						label={i18n.ts.hideOnlineStatus}
 						checked={Boolean(me.hideOnlineStatus)}
 						disabled={saving}
 						onChange={(next) => void updatePrivacy({ hideOnlineStatus: next })}
@@ -125,18 +124,18 @@ export const PrivacySection = memo(() => {
 				</div>
 			</SectionCard>
 
-			<SectionCard title={tr(i18n.ts.visibility, 'Visibility & Chat')} icon="eye">
+			<SectionCard title={i18n.ts.visibility} icon="eye">
 				<div className={styles.stack}>
 					<div className={styles.splitGrid}>
 						<Select
-							label={tr(i18n.ts.following, 'Following list visibility')}
+							label={i18n.ts.following}
 							value={me.followingVisibility}
 							disabled={saving}
 							options={visibilityOptions}
 							onChange={(next) => void updatePrivacy({ followingVisibility: next })}
 						/>
 						<Select
-							label={tr(i18n.ts.followers, 'Followers list visibility')}
+							label={i18n.ts.followers}
 							value={me.followersVisibility}
 							disabled={saving}
 							options={visibilityOptions}
@@ -144,7 +143,7 @@ export const PrivacySection = memo(() => {
 						/>
 					</div>
 					<Select
-						label={tr(i18n.ts.chat, 'Who can chat with you')}
+						label={i18n.ts.chat}
 						value={me.chatScope}
 						disabled={saving}
 						options={chatScopeOptions}
@@ -153,23 +152,23 @@ export const PrivacySection = memo(() => {
 				</div>
 			</SectionCard>
 
-			<SectionCard title={tr(i18n.ts.note, 'Default Compose & Note Cutoff')} icon="pencil">
+			<SectionCard title={i18n.ts.note} icon="pencil">
 				<div className={styles.stack}>
 					<div className={styles.splitGrid}>
 						<Select
-							label={tr(i18n.ts.defaultNoteVisibility, 'Default note visibility')}
+							label={i18n.ts.defaultNoteVisibility}
 							value={defaultVis}
 							options={defaultNoteVisOptions}
 							onChange={(next) => commitPref('defaultNoteVisibility', next)}
 						/>
 					</div>
 					<Switch
-						label={tr(i18n.ts.rememberNoteVisibility, 'Remember last note visibility')}
+						label={i18n.ts.rememberNoteVisibility}
 						checked={rememberVis}
 						onChange={(next) => commitPref('rememberNoteVisibility', next)}
 					/>
 					<Switch
-						label={tr(i18n.ts._visibility.disableFederation, 'Local only by default')}
+						label={i18n.ts._visibility.disableFederation}
 						checked={defaultLocalOnly}
 						onChange={(next) => commitPref('defaultNoteLocalOnly', next)}
 					/>
@@ -197,7 +196,7 @@ export const PrivacySection = memo(() => {
 								makeNotesHiddenBefore: dateInputToUnixSeconds(hiddenBefore),
 							})}
 						>
-							{tr(i18n.ts.save, 'Save Cutoff Dates')}
+							{i18n.ts.save}
 						</Button>
 						{(followersBefore || hiddenBefore) && (
 							<Button
@@ -209,7 +208,7 @@ export const PrivacySection = memo(() => {
 									void updatePrivacy({ makeNotesFollowersOnlyBefore: null, makeNotesHiddenBefore: null });
 								}}
 							>
-								{tr(i18n.ts.clear, 'Clear Cutoffs')}
+								{i18n.ts.clear}
 							</Button>
 						)}
 					</div>

@@ -20,6 +20,10 @@ export type ChatHistoryEntry = {
 	key: string;
 	path: string;
 	avatarUser: Misskey.entities.UserLite;
+	groupPeers: Misskey.entities.UserLite[];
+	isRoom: boolean;
+	isMe: boolean;
+	isRead: boolean;
 	title: string;
 	preview: string;
 	createdAt: string;
@@ -55,6 +59,9 @@ export async function loadChatHomeData(me: AccountWithToken): Promise<{
 
 	const entryMap = new Map<string, ChatHistoryEntry>();
 	for (const msg of [...userMessages, ...roomMessages]) {
+		const isMe = msg.fromUserId === me.id;
+		const isRead = isMe || Boolean(msg.isRead);
+		const preview = msg.text ?? (msg.file ? msg.file.name : '');
 		if (msg.toRoomId && msg.toRoom) {
 			const k = `room:${msg.toRoomId}`;
 			const prev = entryMap.get(k);
@@ -62,14 +69,18 @@ export async function loadChatHomeData(me: AccountWithToken): Promise<{
 				entryMap.set(k, {
 					key: k,
 					path: `/chat/room/${msg.toRoomId}`,
-					avatarUser: msg.toRoom.owner,
+					avatarUser: msg.fromUser ?? msg.toRoom.owner,
+					groupPeers: [],
+					isRoom: true,
+					isMe,
+					isRead,
 					title: msg.toRoom.name,
-					preview: msg.text ?? '',
+					preview,
 					createdAt: msg.createdAt,
 				});
 			}
 		} else {
-			const peer = msg.fromUserId === me.id ? msg.toUser : msg.fromUser;
+			const peer = isMe ? msg.toUser : msg.fromUser;
 			if (!peer) continue;
 			const k = `user:${peer.id}`;
 			const prev = entryMap.get(k);
@@ -78,8 +89,12 @@ export async function loadChatHomeData(me: AccountWithToken): Promise<{
 					key: k,
 					path: `/chat/user/${peer.id}`,
 					avatarUser: peer,
+					groupPeers: [],
+					isRoom: false,
+					isMe,
+					isRead,
 					title: peer.name || formatCanonicalMention(peer),
-					preview: msg.text ?? '',
+					preview,
 					createdAt: msg.createdAt,
 				});
 			}
@@ -107,6 +122,9 @@ export async function loadChatHomeData(me: AccountWithToken): Promise<{
 			.filter((u): u is Misskey.entities.UserLite => u != null);
 		if (peers.length === 0) continue;
 		const unified = noteToUnifiedMessage(n, me, peerMap);
+		const isMe = n.userId === me.id;
+		const isRead = isMe || Boolean(unified.isRead);
+		const preview = unified.text ?? (unified.file ? unified.file.name : '');
 		if (otherIds.length === 1) {
 			const firstPeer = peers[0];
 			const k = `user:${firstPeer.id}`;
@@ -116,8 +134,12 @@ export async function loadChatHomeData(me: AccountWithToken): Promise<{
 					key: k,
 					path: makeDirectConversationPath(otherIds),
 					avatarUser: firstPeer,
+					groupPeers: [],
+					isRoom: false,
+					isMe,
+					isRead,
 					title: firstPeer.name || formatCanonicalMention(firstPeer),
-					preview: unified.text ?? '',
+					preview,
 					createdAt: n.createdAt,
 				});
 			}
@@ -132,8 +154,12 @@ export async function loadChatHomeData(me: AccountWithToken): Promise<{
 					key: convKey,
 					path: makeDirectConversationPath(otherIds),
 					avatarUser: peers[0],
+					groupPeers: peers,
+					isRoom: false,
+					isMe,
+					isRead,
 					title: `${visibleNames.join(', ')}${suffix}`,
-					preview: unified.text ?? '',
+					preview,
 					createdAt: n.createdAt,
 				});
 			}
