@@ -15,7 +15,8 @@ const remoteInstanceInflight = new Map<string, Promise<Misskey.entities.Federati
 
 export function toUnicodeHost(host: string): string {
 	try {
-		return parseUrlForDisplay(`https://${host}`).hostname;
+		const parsed = parseUrlForDisplay(`https://${host}`);
+		return parsed.port ? `${parsed.hostname}:${parsed.port}` : parsed.hostname;
 	} catch {
 		return host;
 	}

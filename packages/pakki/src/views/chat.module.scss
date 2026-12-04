@@ -1,0 +1,286 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.startBtn {
+	margin: 0 auto;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.startRow {
+	display: flex;
+	justify-content: center;
+}
+
+.invitationsCard {
+	padding: 12px 14px;
+	border-radius: var(--pakki-radius-lg);
+	corner-shape: var(--pakki-corner);
+	background: var(--MI_THEME-panel);
+}
+
+.invitationsHeader {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-weight: 600;
+	font-size: 0.9em;
+	margin-bottom: 10px;
+}
+
+.invitationRow {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.invitationAvatar {
+	width: 34px;
+	height: 34px;
+	flex-shrink: 0;
+}
+
+.historyList {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.historyItem {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 12px 14px;
+	border-radius: var(--pakki-radius-lg);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface);
+	color: var(--MI_THEME-fg);
+
+	&:hover {
+		background: var(--pakki-surface-hover);
+	}
+}
+
+.historyAvatar {
+	width: 44px;
+	height: 44px;
+	flex-shrink: 0;
+}
+
+.historyMain {
+	flex: 1;
+	min-width: 0;
+}
+
+.historyHeader {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.historyTitle {
+	font-weight: 700;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.historyTime {
+	font-size: 0.8em;
+	color: var(--pakki-fg-muted);
+	flex-shrink: 0;
+}
+
+.historyPreview {
+	margin-top: 3px;
+	font-size: 0.88em;
+	color: var(--pakki-fg-muted);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.timeline {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.dateDivider {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: fit-content;
+	margin: 0 auto 12px;
+	padding: 5px 14px;
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-control);
+	color: var(--pakki-fg-muted);
+	font-size: 0.82em;
+}
+
+.dateHairline {
+	height: 1em;
+	width: 1px;
+	background: var(--MI_THEME-divider);
+}
+
+.msgRoot {
+	position: relative;
+	display: flex;
+	align-items: flex-start;
+}
+
+.msgMe {
+	flex-direction: row-reverse;
+	text-align: right;
+}
+
+.msgAvatar {
+	width: 50px;
+	height: 50px;
+	flex-shrink: 0;
+}
+
+.msgBody {
+	margin: 0 12px;
+	min-width: 0;
+	max-width: min(520px, calc(100% - 74px));
+}
+
+.msgBodyFull {
+	width: 100%;
+}
+
+.msgSender {
+	min-height: 4px;
+	font-size: 80%;
+	color: var(--pakki-fg-muted);
+	margin-bottom: 0;
+}
+
+.msgBubble {
+	text-align: left;
+}
+
+.msgFooter {
+	display: flex;
+	align-items: center;
+	gap: 0.5em;
+	margin-top: 4px;
+	font-size: 75%;
+	color: var(--pakki-fg-muted);
+}
+
+.msgFooterMe {
+	flex-direction: row-reverse;
+}
+
+.msgReactions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-top: 8px;
+}
+
+.msgReactionChip {
+	display: flex;
+	align-items: center;
+	gap: 0;
+	border: solid 1px var(--MI_THEME-divider);
+	border-radius: 999px;
+	padding: 8px;
+	background: transparent;
+}
+
+.msgReactionMine {
+	border-color: var(--MI_THEME-accent);
+}
+
+.msgReactionAvatar {
+	width: 24px;
+	height: 24px;
+	margin-right: 8px;
+	flex-shrink: 0;
+}
+
+.composerFooter {
+	padding: 8px 0 0;
+	width: 100%;
+	max-width: 700px;
+	margin: 0 auto;
+}
+
+.composerCard {
+	position: relative;
+	border-radius: var(--pakki-radius-md) var(--pakki-radius-md) 0 0;
+	corner-shape: var(--pakki-corner);
+	overflow: clip;
+}
+
+.composerTextarea {
+	display: block;
+	width: 100%;
+	min-height: 80px;
+	margin: 0;
+	padding: 16px 16px 0 16px;
+	resize: none;
+	border: none;
+	outline: none;
+	box-sizing: border-box;
+	background: transparent;
+	color: var(--MI_THEME-fg);
+	font: inherit;
+}
+
+.composerBar {
+	display: flex;
+	align-items: center;
+	background: var(--MI_THEME-panel);
+}
+
+.composerBtn {
+	height: 50px;
+	width: 50px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--MI_THEME-fg);
+
+	&:hover {
+		color: var(--MI_THEME-accent);
+	}
+}
+
+.composerSend {
+	margin-left: auto;
+	color: var(--MI_THEME-accent);
+}
+
+.attachedFileChip {
+	margin: 0 16px 6px;
+	padding: 4px 10px;
+	border-radius: var(--pakki-radius-xs);
+	background: var(--pakki-surface-control);
+	font-size: 0.85em;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+@container (max-width: 450px) {
+	.msgMe .msgAvatar {
+		display: none;
+	}
+
+	.msgAvatar {
+		width: 42px;
+		height: 42px;
+	}
+}

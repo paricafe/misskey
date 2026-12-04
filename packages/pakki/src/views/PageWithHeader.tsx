@@ -1,0 +1,234 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { memo, useEffect, type CSSProperties, type ReactNode } from 'react';
+import type * as Misskey from 'misskey-js';
+import { goBack, scrollShellToTop, updateDocumentTitle } from '@/core/router.js';
+import { canAccessDirectMessages } from '@/core/direct-message.js';
+import { getAccount, getInstance, useSession } from '@/core/session.js';
+import { Avatar } from '@/note/Primitives.js';
+import { cx } from '@/shell/h.js';
+import { isPakkiPeerRoute } from '@/shell/layout-rules.js';
+import styles from '@/views/page-header.module.scss';
+
+export type PakkiPageHeaderTab = {
+	key: string;
+	title?: string;
+	icon?: string;
+	iconOnly?: boolean;
+	onClick?: () => void;
+};
+
+export type PakkiPageHeaderAction = {
+	icon: string;
+	text: string;
+	highlighted?: boolean;
+	handler: (ev: React.MouseEvent<HTMLButtonElement>) => void;
+};
+
+export const PageWithHeader = memo(({
+	title,
+	subtitle,
+	icon,
+	avatar,
+	tabs = [],
+	activeTab,
+	onChangeTab,
+	actions = [],
+	reversed = false,
+	hideTitle = false,
+	slim = false,
+	footer,
+	children,
+}: {
+	title?: string;
+	subtitle?: string;
+	icon?: string | null;
+	avatar?: Misskey.entities.UserLite | null;
+	tabs?: readonly PakkiPageHeaderTab[];
+	activeTab?: string;
+	onChangeTab?: (key: string) => void;
+	actions?: readonly PakkiPageHeaderAction[];
+	reversed?: boolean;
+	hideTitle?: boolean;
+	slim?: boolean;
+	footer?: ReactNode;
+	children: ReactNode;
+}) => {
+	const { account } = useSession();
+	const me = account ?? getAccount();
+	const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+	const cleanPath = pathname.replace(/\/+$/, '') || '/';
+	const isTimelinePath = cleanPath === '/' || cleanPath === '/timeline';
+	const chatAvailable = canAccessDirectMessages(me, getInstance().federation);
+	const peerRoute = isPakkiPeerRoute(pathname, Boolean(me), chatAvailable);
+	const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 720;
+	const showDrawerBtn = !slim && isMobileViewport && !isTimelinePath && peerRoute;
+	const showBackBtn = !slim && cleanPath !== '/' && !showDrawerBtn;
+	const hasNarrowTabs = isMobileViewport && !hideTitle && tabs.length > 0;
+	const showHeader = !hideTitle || tabs.length > 0 || actions.length > 0;
+
+	useEffect(() => {
+		if (title) {
+			updateDocumentTitle(title);
+		}
+	}, [title]);
+
+	const renderTabs = () => (
+		<div className={styles.tabs}>
+			{tabs.length > 0 && (
+				<div className={styles.tabsInner}>
+					{tabs.map((tab) => {
+						const active = tab.key === activeTab;
+						return (
+							<button
+								key={tab.key}
+								type="button"
+								className={cx('_button', styles.tab, active && styles.tabActive)}
+								onClick={() => {
+									onChangeTab?.(tab.key);
+									tab.onClick?.();
+									scrollShellToTop('smooth');
+								}}
+							>
+								{tab.icon && <i className={cx(tab.icon, tab.title && !tab.iconOnly && styles.tabIcon)} />}
+								{(!tab.iconOnly || !tab.icon) && tab.title && <span>{tab.title}</span>}
+							</button>
+						);
+					})}
+				</div>
+			)}
+		</div>
+	);
+
+	const stickyVars = {
+		'--MI-stickyTop': !showHeader ? '0px' : (hasNarrowTabs ? '94px' : '54px'),
+		'--MI-stickyBottom': footer ? '138px' : '0px',
+	} as CSSProperties;
+
+	const inner = (
+		<div className={reversed ? '_pageScrollableReversed' : '_pageScrollable'}>
+			<div>
+				{showHeader && (
+					<div className={styles.stickyHeader} data-sticky-container-header="true">
+						<header className={styles.headerRoot}>
+							<div className={cx(styles.upper, slim && styles.slim)}>
+								{showDrawerBtn && (
+									<button
+										type="button"
+										className={cx('_button', styles.pakkiMobileAvatarBtn)}
+										data-pakki-drawer-trigger="true"
+										onClick={() => window.dispatchEvent(new CustomEvent('pakki:toggle-drawer'))}
+									>
+										{me?.avatarUrl
+											? <img src={me.avatarUrl} alt="" className={styles.pakkiMobileAvatarImg} />
+											: <i className="ti ti-menu-2" />}
+									</button>
+								)}
+
+								{showBackBtn && (
+									<button
+										type="button"
+										className={cx('_button', styles.pakkiBackButton)}
+										onClick={() => goBack()}
+									>
+										<i className="ti ti-arrow-left" />
+									</button>
+								)}
+
+								{!hideTitle && (
+									<div
+										className={cx(styles.titleContainer, (showDrawerBtn || showBackBtn) && styles.titleContainerAfterBtn)}
+										onClick={() => scrollShellToTop('smooth')}
+									>
+										{avatar ? (
+											<div className={styles.titleAvatarContainer}>
+												<Avatar user={avatar} indicator className={styles.titleAvatar} />
+											</div>
+										) : icon ? (
+											<i className={cx(icon, styles.titleIcon)} />
+										) : null}
+										<div className={cx('_nowrap', styles.title)}>
+											{title && <div className="_nowrap">{title}</div>}
+											{subtitle && <div className={styles.subtitle}>{subtitle}</div>}
+										</div>
+									</div>
+								)}
+
+								{(!hasNarrowTabs || hideTitle) && renderTabs()}
+
+								{actions.length > 0 && (
+									<div className={styles.buttons}>
+										{actions.map((act, idx) => (
+											<button
+												key={idx}
+												type="button"
+												className={cx('_button', styles.actionButton, act.highlighted && styles.actionHighlighted)}
+												aria-label={act.text}
+												title={act.text}
+												onClick={act.handler}
+											>
+												<i className={act.icon} />
+											</button>
+										))}
+									</div>
+								)}
+							</div>
+
+							{hasNarrowTabs && (
+								<div className={cx(styles.lower, slim && styles.slim)}>
+									{renderTabs()}
+								</div>
+							)}
+						</header>
+					</div>
+				)}
+
+				<div className={cx(styles.stickyBody, reversed && styles.stickyBodyReversed)} style={stickyVars}>
+					{children}
+				</div>
+
+				{footer && (
+					<div className={styles.stickyFooter} data-sticky-container-footer="true">
+						{footer}
+					</div>
+				)}
+			</div>
+		</div>
+	);
+
+	return reversed ? (
+		<div className="_pageContainer">
+			{inner}
+		</div>
+	) : inner;
+});
+
+export const PillTabs = memo(({
+	items,
+	activeKey,
+	onChange,
+}: {
+	items: ReadonlyArray<{ key: string; title: string; icon?: string }>;
+	activeKey: string;
+	onChange: (key: string) => void;
+}) => (
+	<div className={styles.mkTabsRoot}>
+		{items.map((item) => {
+			const active = item.key === activeKey;
+			return (
+				<button
+					key={item.key}
+					type="button"
+					className={cx('_button', styles.mkTabBtn, active && styles.mkTabBtnActive)}
+					onClick={() => onChange(item.key)}
+				>
+					{item.icon && <i className={cx(item.icon)} style={{ marginRight: '6px' }} />}
+					{item.title}
+				</button>
+			);
+		})}
+	</div>
+));

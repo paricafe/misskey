@@ -12,12 +12,12 @@ import { defineConfig, type UserConfig } from 'vite';
 
 const __dirname = import.meta.dirname;
 
-export async function getPakkiViteConfig(): Promise<UserConfig> {
+export async function getPakkiViteConfig(isProduction = process.env.NODE_ENV === 'production'): Promise<UserConfig> {
 	const metaRaw = await fsp.readFile(path.resolve(__dirname, '../../package.json'), 'utf-8');
 	const meta = JSON.parse(metaRaw) as { version: string };
 
 	let host: string | undefined;
-	if (process.env.NODE_ENV === 'development') {
+	if (!isProduction) {
 		try {
 			const yamlRaw = await fsp.readFile(path.resolve(__dirname, '../../.config/default.yml'), 'utf-8');
 			const parsed = loadYaml(yamlRaw) as { url?: unknown } | null;
@@ -48,7 +48,7 @@ export async function getPakkiViteConfig(): Promise<UserConfig> {
 			alias: {
 				'@/': path.resolve(__dirname, 'src') + '/',
 				'@@/': path.resolve(__dirname, '../frontend-shared') + '/',
-				'@pakki-icons': process.env.NODE_ENV !== 'production'
+				'@pakki-icons': !isProduction
 					? '@tabler/icons-webfont/dist/tabler-icons.scss'
 					: path.resolve(__dirname, '../icons-subsetter/built/tabler-icons-pakki.css'),
 			},
@@ -61,7 +61,7 @@ export async function getPakkiViteConfig(): Promise<UserConfig> {
 		define: {
 			_VERSION_: JSON.stringify(meta.version),
 			_LANGS_: JSON.stringify(Object.entries(locales).map(([k, v]) => [k, v._lang_])),
-			_DEV_: process.env.NODE_ENV !== 'production',
+			_DEV_: !isProduction,
 		},
 		build: {
 			target: [
@@ -105,4 +105,6 @@ export async function getPakkiViteConfig(): Promise<UserConfig> {
 	};
 }
 
-export default defineConfig(() => getPakkiViteConfig());
+export default defineConfig(({ command, mode }) => getPakkiViteConfig(
+	command === 'build' || mode === 'production' || process.env.NODE_ENV === 'production',
+));

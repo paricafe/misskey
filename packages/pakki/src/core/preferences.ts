@@ -114,6 +114,9 @@ export type PakkiDeviceStoreState = {
 	postFormHashtags: string;
 	keepScreenOn: boolean;
 	realtimeMode: boolean;
+	showStoragePersistenceSuggestion: boolean;
+	enablePreferencesAutoCloudBackup: boolean;
+	showPreferencesAutoCloudBackupSuggestion: boolean;
 };
 
 const DEFAULT_PREFS: PakkiPrefMap = {
@@ -267,6 +270,9 @@ function readDeviceStoreInitial(): PakkiDeviceStoreState {
 		postFormHashtags: '',
 		keepScreenOn: false,
 		realtimeMode: true,
+		showStoragePersistenceSuggestion: pakkiStorage.getItem('miux:pakki:hideStoragePersist' as never) !== 'true',
+		enablePreferencesAutoCloudBackup: false,
+		showPreferencesAutoCloudBackupSuggestion: pakkiStorage.getItem('miux:pakki:hideAutoBackup' as never) !== 'true',
 	};
 }
 

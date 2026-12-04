@@ -44,12 +44,14 @@ export const NoteActions = memo(({
 	appearNote,
 	initialIsMyPureRenote,
 	mock = false,
+	detailFooter = false,
 	onMockUpdateReaction,
 }: {
 	rawNote: Misskey.entities.Note;
 	appearNote: Misskey.entities.Note;
 	initialIsMyPureRenote: boolean;
 	mock?: boolean;
+	detailFooter?: boolean;
 	onMockUpdateReaction?: (reaction: string | null) => void;
 }) => {
 	const showReactionsCount = usePref('showReactionsCount');
@@ -236,11 +238,13 @@ export const NoteActions = memo(({
 		? appearNote.reactionEmojis?.[getEmojiNameFromReaction(myReaction)]
 		: undefined;
 
+	const footerButtonClass = detailFooter ? styles.detailFooterButton : styles.footerButton;
+
 	return (
-		<footer className={styles.footer}>
+		<footer className={detailFooter ? styles.detailFooter : styles.footer}>
 			<button
 				type="button"
-				className={cx('_button', styles.footerButton)}
+				className={cx('_button', footerButtonClass)}
 				onClick={(ev) => {
 					ev.stopPropagation();
 					if (mock) return;
@@ -262,7 +266,7 @@ export const NoteActions = memo(({
 					aria-pressed={isRenoted}
 					title={isRenoted ? i18n.ts.unrenote : i18n.ts.renote}
 					disabled={renoteBusy}
-					className={cx('_button', styles.footerButton, isRenoted && styles.pakkiRenoteActive)}
+					className={cx('_button', footerButtonClass, isRenoted && styles.pakkiRenoteActive)}
 					onClick={(ev) => {
 						ev.stopPropagation();
 						void toggleRenote();
@@ -274,7 +278,7 @@ export const NoteActions = memo(({
 					)}
 				</button>
 			) : (
-				<button type="button" className={cx('_button', styles.footerButton)} disabled>
+				<button type="button" className={cx('_button', footerButtonClass)} disabled>
 					<i className="ti ti-ban" />
 				</button>
 			)}
@@ -285,7 +289,7 @@ export const NoteActions = memo(({
 				aria-label={i18n.ts.quote}
 				title={i18n.ts.quote}
 				disabled={!canRenote}
-				className={cx('_button', styles.footerButton)}
+				className={cx('_button', footerButtonClass)}
 				onClick={(ev) => {
 					ev.stopPropagation();
 					if (mock) return;
@@ -300,7 +304,7 @@ export const NoteActions = memo(({
 				type="button"
 				data-pakki-react-button="true"
 				data-pakki-react-state={reactState}
-				className={cx('_button', styles.footerButton, styles.pakkiReactButton, myReaction != null && styles.pakkiReactButtonActive)}
+				className={cx('_button', footerButtonClass, styles.pakkiReactButton, myReaction != null && styles.pakkiReactButtonActive)}
 				onPointerDown={(ev) => {
 					if (ev.pointerType === 'mouse' && ev.button !== 0) return;
 					clearLongPress();
@@ -358,7 +362,7 @@ export const NoteActions = memo(({
 			{showClipButton && (
 				<button
 					type="button"
-					className={cx('_button', styles.footerButton)}
+					className={cx('_button', footerButtonClass)}
 					onClick={(ev) => {
 						ev.stopPropagation();
 						void alertDialog(i18n.ts.clip, 'info');
@@ -368,7 +372,7 @@ export const NoteActions = memo(({
 				</button>
 			)}
 
-			<button type="button" className={cx('_button', styles.footerButton)} onClick={showMenu}>
+			<button type="button" className={cx('_button', footerButtonClass)} onClick={showMenu}>
 				<i className="ti ti-dots" />
 			</button>
 		</footer>

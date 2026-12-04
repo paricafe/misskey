@@ -153,7 +153,7 @@ export const NoteSub = memo(({
 			{depth < 5 && replies.length > 0 && (
 				<div className={cx(styles.repliesWrap, replies.length > 1 && styles.repliesBranch)}>
 					{replies.map((r) => (
-						<NoteSub key={r.id} note={r} detail depth={depth + 1} embedded nested mock={mock} />
+						<NoteSub key={r.id} note={r} detail depth={depth + 1} nested mock={mock} />
 					))}
 				</div>
 			)}

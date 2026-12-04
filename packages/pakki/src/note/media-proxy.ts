@@ -10,9 +10,8 @@ import { getInstance } from '@/core/session.js';
 let cachedProxy: MediaProxy | null = null;
 let cachedMediaProxyOrigin: string | undefined;
 
-function getProxy(): MediaProxy | null {
+function getProxy(): MediaProxy {
 	const inst = getInstance();
-	if (!inst.mediaProxy) return null;
 	if (!cachedProxy || cachedMediaProxyOrigin !== inst.mediaProxy) {
 		cachedMediaProxyOrigin = inst.mediaProxy;
 		cachedProxy = new MediaProxy(inst, localUrl);
@@ -26,9 +25,7 @@ export function getProxiedImageUrl(
 	mustOrigin = false,
 	noFallback = false,
 ): string {
-	const proxy = getProxy();
-	if (!proxy) return imageUrl;
-	return proxy.getProxiedImageUrl(imageUrl, type, mustOrigin, noFallback);
+	return getProxy().getProxiedImageUrl(imageUrl, type, mustOrigin, noFallback);
 }
 
 export function getProxiedImageUrlNullable(imageUrl: string | null | undefined, type?: 'preview'): string | null {
@@ -37,7 +34,5 @@ export function getProxiedImageUrlNullable(imageUrl: string | null | undefined, 
 }
 
 export function getStaticImageUrl(baseUrl: string): string {
-	const proxy = getProxy();
-	if (!proxy) return baseUrl;
-	return proxy.getStaticImageUrl(baseUrl);
+	return getProxy().getStaticImageUrl(baseUrl);
 }

@@ -22,27 +22,40 @@ export const ReactionIcon = memo(({
 	reaction,
 	emojiUrl,
 	limitWidth = false,
+	noStyle = false,
 }: {
 	reaction: string;
 	emojiUrl?: string;
 	limitWidth?: boolean;
+	noStyle?: boolean;
 }) => {
 	const emojiStyle = usePref('emojiStyle');
 	const disableAnim = usePref('disableShowingAnimatedImages');
 	const [errored, setErrored] = useState(false);
+	const rawImgStyle = noStyle
+		? { width: '100%', height: '100%', objectFit: 'contain' as const, pointerEvents: 'none' as const }
+		: undefined;
 
 	if (reaction[0] === ':') {
 		const emojiName = getEmojiNameFromReaction(reaction);
 		const isLocal = isLocalCustomEmojiReaction(reaction);
 		const rawUrl = emojiUrl ?? (isLocal ? getCustomEmoji(emojiName)?.url : getCustomEmojiImagePath(emojiName, null));
 		if (errored || !rawUrl) {
-			return <img className={cx(styles.icon, limitWidth && styles.limitWidth)} src="/client-assets/dummy.png" alt={`:${emojiName}:`} />;
+			return (
+				<img
+					className={noStyle ? undefined : cx(styles.icon, limitWidth && styles.limitWidth)}
+					style={rawImgStyle}
+					src="/client-assets/dummy.png"
+					alt={`:${emojiName}:`}
+				/>
+			);
 		}
 		const proxied = isCustomEmojiImagePath(rawUrl) ? rawUrl : getProxiedImageUrl(rawUrl, 'emoji', false, true);
 		const finalUrl = disableAnim ? getStaticImageUrl(proxied) : proxied;
 		return (
 			<img
-				className={cx(styles.icon, limitWidth && styles.limitWidth)}
+				className={noStyle ? undefined : cx(styles.icon, limitWidth && styles.limitWidth)}
+				style={rawImgStyle}
 				src={finalUrl}
 				alt={`:${emojiName}:`}
 				decoding="async"
@@ -56,7 +69,7 @@ export const ReactionIcon = memo(({
 		return <span style={{ pointerEvents: 'none' }}>{colorizeEmoji(reaction)}</span>;
 	}
 	const src = emojiStyle === 'twemoji' ? char2twemojiFilePath(reaction) : char2fluentEmojiFilePath(reaction);
-	return <img className={styles.icon} src={src} alt={reaction} decoding="async" draggable={false} />;
+	return <img className={noStyle ? undefined : styles.icon} style={rawImgStyle} src={src} alt={reaction} decoding="async" draggable={false} />;
 });
 
 function canReactWithEmoji(reaction: string): boolean {

@@ -26,10 +26,12 @@ function shouldHideByDefault(file: Misskey.entities.DriveFile, nsfwPref: string)
 const MediaTile = memo(({
 	file,
 	raw,
+	fillCover = false,
 	onOpen,
 }: {
 	file: Misskey.entities.DriveFile;
 	raw?: boolean;
+	fillCover?: boolean;
 	onOpen: (id: string) => void;
 }) => {
 	const nsfwMode = usePref('nsfw');
@@ -94,7 +96,12 @@ const MediaTile = memo(({
 
 	return (
 		<div
-			className={cx(styles.media, hide ? styles.hidden : styles.visible, file.isSensitive && highlightSensitive && styles.sensitive)}
+			className={cx(
+				styles.media,
+				fillCover && styles.fillCoverMedia,
+				hide ? styles.hidden : styles.visible,
+				file.isSensitive && highlightSensitive && styles.sensitive,
+			)}
 			onClick={(ev) => {
 				ev.stopPropagation();
 				if (hide) {
@@ -175,9 +182,11 @@ const MediaTile = memo(({
 export const NoteMediaGrid = memo(({
 	mediaList,
 	raw = false,
+	fillCover = false,
 }: {
 	mediaList: Misskey.entities.DriveFile[];
 	raw?: boolean;
+	fillCover?: boolean;
 }) => {
 	const gridInWideArea = usePref('showMediaListByGridInWideArea');
 	const oneAppearance = usePref('mediaListWithOneImageAppearance');
@@ -218,7 +227,7 @@ export const NoteMediaGrid = memo(({
 	}, [imageNewTab, previewable]);
 
 	return (
-		<div className={styles.root} onClick={(ev) => ev.stopPropagation()}>
+		<div className={cx(styles.root, fillCover && styles.fillCoverRoot)} onClick={(ev) => ev.stopPropagation()}>
 			{nonPreviewable.map((media) => (
 				<a key={media.id} href={media.url} target="_blank" rel="noopener noreferrer" className={styles.banner}>
 					<i className="ti ti-file" />
@@ -231,6 +240,7 @@ export const NoteMediaGrid = memo(({
 						style={galleryStyle}
 						className={cx(
 							styles.medias,
+							fillCover && styles.fillCoverMedias,
 							gridInWideArea && styles.gridInWideArea,
 							count === 1 ? cx(
 								styles.n1,
@@ -241,7 +251,7 @@ export const NoteMediaGrid = memo(({
 						)}
 					>
 						{previewable.map((file) => (
-							<MediaTile key={file.id} file={file} raw={raw} onOpen={onOpen} />
+							<MediaTile key={file.id} file={file} raw={raw} fillCover={fillCover} onOpen={onOpen} />
 						))}
 					</div>
 				</div>

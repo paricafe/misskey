@@ -12,9 +12,9 @@ export type PakkiRouteMatch =
 	| { name: 'note'; fullPath: string; noteId: string }
 	| { name: 'explore'; fullPath: string }
 	| { name: 'search'; fullPath: string; query: string }
-	| { name: 'tag'; fullPath: string; tag: string }
+	| { name: 'tag'; fullPath: string; tag: string; isUserTag?: boolean }
 	| { name: 'notifications'; fullPath: string }
-	| { name: 'chat'; fullPath: string; kind: 'home' | 'user' | 'room' | 'direct'; target?: string }
+	| { name: 'chat'; fullPath: string; kind: 'home' | 'user' | 'room' | 'direct' | 'message'; target?: string }
 	| { name: 'pages'; fullPath: string; acct?: string; pageName?: string }
 	| { name: 'lists'; fullPath: string; listId?: string }
 	| { name: 'antennas'; fullPath: string; antennaId?: string }
@@ -22,8 +22,8 @@ export type PakkiRouteMatch =
 	| { name: 'favorites'; fullPath: string }
 	| { name: 'followRequests'; fullPath: string }
 	| { name: 'drive'; fullPath: string }
-	| { name: 'announcements'; fullPath: string }
-	| { name: 'instanceInfo'; fullPath: string }
+	| { name: 'announcements'; fullPath: string; announcementId?: string }
+	| { name: 'instanceInfo'; fullPath: string; host?: string }
 	| { name: 'settings'; fullPath: string; section?: string }
 	| { name: 'profile'; fullPath: string; acct: string; tab?: string }
 	| { name: 'fallback'; fullPath: string };
@@ -50,6 +50,10 @@ export function parsePakkiRoute(rawPath: string): PakkiRouteMatch {
 		const tag = decodeURIComponent(pathname.slice('/tags/'.length).split('/')[0] ?? '');
 		return { name: 'tag', fullPath, tag };
 	}
+	if (pathname.startsWith('/user-tags/')) {
+		const tag = decodeURIComponent(pathname.slice('/user-tags/'.length).split('/')[0] ?? '');
+		return { name: 'tag', fullPath, tag, isUserTag: true };
+	}
 	if (pathname === '/my/notifications') {
 		return { name: 'notifications', fullPath };
 	}
@@ -65,20 +69,27 @@ export function parsePakkiRoute(rawPath: string): PakkiRouteMatch {
 	if (pathname.startsWith('/chat/direct/')) {
 		return { name: 'chat', fullPath, kind: 'direct', target: decodeURIComponent(pathname.slice('/chat/direct/'.length)) };
 	}
+	if (pathname.startsWith('/chat/messages/')) {
+		return { name: 'chat', fullPath, kind: 'message', target: decodeURIComponent(pathname.slice('/chat/messages/'.length)) };
+	}
 	if (pathname === '/pages') {
 		return { name: 'pages', fullPath };
 	}
 	if (pathname === '/my/lists') {
 		return { name: 'lists', fullPath };
 	}
-	if (pathname.startsWith('/lists/')) {
-		return { name: 'lists', fullPath, listId: decodeURIComponent(pathname.slice('/lists/'.length).split('/')[0] ?? '') };
+	if (pathname.startsWith('/lists/') || pathname.startsWith('/list/') || pathname.startsWith('/timeline/list/') || pathname.startsWith('/my/lists/')) {
+		const segments = pathname.split('/').filter(Boolean);
+		const listId = decodeURIComponent(segments.at(-1) ?? '');
+		return { name: 'lists', fullPath, listId };
 	}
 	if (pathname === '/my/antennas') {
 		return { name: 'antennas', fullPath };
 	}
-	if (pathname.startsWith('/antennas/')) {
-		return { name: 'antennas', fullPath, antennaId: decodeURIComponent(pathname.slice('/antennas/'.length).split('/')[0] ?? '') };
+	if (pathname.startsWith('/antennas/') || pathname.startsWith('/timeline/antenna/') || pathname.startsWith('/my/antennas/')) {
+		const segments = pathname.split('/').filter(Boolean);
+		const antennaId = decodeURIComponent(segments.at(-1) ?? '');
+		return { name: 'antennas', fullPath, antennaId };
 	}
 	if (pathname === '/my/clips') {
 		return { name: 'clips', fullPath };
@@ -98,8 +109,14 @@ export function parsePakkiRoute(rawPath: string): PakkiRouteMatch {
 	if (pathname === '/announcements') {
 		return { name: 'announcements', fullPath };
 	}
+	if (pathname.startsWith('/announcements/')) {
+		return { name: 'announcements', fullPath, announcementId: decodeURIComponent(pathname.slice('/announcements/'.length).split('/')[0] ?? '') };
+	}
 	if (pathname === '/about' || pathname === '/instance-info') {
 		return { name: 'instanceInfo', fullPath };
+	}
+	if (pathname.startsWith('/instance-info/')) {
+		return { name: 'instanceInfo', fullPath, host: decodeURIComponent(pathname.slice('/instance-info/'.length).split('/')[0] ?? '') };
 	}
 	if (pathname === '/settings' || pathname.startsWith('/settings/')) {
 		const sub = pathname === '/settings' ? undefined : pathname.slice('/settings/'.length);

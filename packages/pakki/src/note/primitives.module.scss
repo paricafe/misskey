@@ -9,8 +9,30 @@
 	flex-shrink: 0;
 	border-radius: var(--pakki-radius-avatar, 26%);
 	corner-shape: var(--pakki-corner, round);
-	overflow: clip;
 	vertical-align: bottom;
+}
+
+.avatarIndicator {
+	position: absolute;
+	z-index: 2;
+	bottom: 0;
+	left: 0;
+	width: 20%;
+	height: 20%;
+	border-radius: 120%;
+	box-shadow: 0 0 0 3px var(--MI_THEME-panel);
+}
+
+.statusOnline {
+	background: var(--MI_THEME-success);
+}
+
+.statusActive {
+	background: var(--MI_THEME-warn);
+}
+
+.statusOffline {
+	background: var(--pakki-fg-muted);
 }
 
 .avatarInner {

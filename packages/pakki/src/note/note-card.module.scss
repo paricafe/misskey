@@ -61,10 +61,6 @@
 	font-size: 90%;
 	white-space: pre;
 	color: #d28a3f;
-
-	& + .article {
-		padding-top: 8px;
-	}
 }
 
 .replyTo {
@@ -330,7 +326,21 @@
 	opacity: 1;
 }
 
-.footerButton {
+.detailFooter {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	position: relative;
+	z-index: 1;
+	width: 100%;
+	max-width: none !important;
+	margin: 0;
+	gap: 0;
+	opacity: 1;
+}
+
+.footerButton,
+.detailFooterButton {
 	flex: 1 1 0;
 	display: inline-flex;
 	align-items: center;
@@ -357,6 +367,10 @@
 			color: var(--pakki-fg-muted);
 		}
 	}
+}
+
+.detailFooterButton {
+	height: 36px;
 }
 
 .footerButtonCount {

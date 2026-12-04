@@ -1,0 +1,260 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type * as Misskey from 'misskey-js';
+import { pakkiApi } from '@/core/api.js';
+import { ingestNotes } from '@/core/entity-store.js';
+import { i18n } from '@/core/i18n.js';
+import { usePref } from '@/core/preferences.js';
+import { NoteCard } from '@/note/NoteCard.js';
+import { LoadingSpinner } from '@/note/Primitives.js';
+import { ThreadCard } from '@/note/ThreadCard.js';
+import { cx } from '@/shell/h.js';
+import { getSeparatorInfo, isSeparatorNeeded } from '@/timeline/date-separator.js';
+import { buildTimelineThreadEntries } from '@/timeline/timeline-thread.js';
+import headerStyles from '@/views/page-header.module.scss';
+import styles from '@/views/shared-feed.module.scss';
+
+export const PaginatedNoteFeed = memo(({
+	endpoint,
+	params = {},
+	limit = 10,
+	offsetMode = false,
+	withControl = false,
+	direction = 'down',
+	initialId,
+	initialDirection,
+	emptyText,
+}: {
+	endpoint: string;
+	params?: Record<string, unknown>;
+	limit?: number;
+	offsetMode?: boolean;
+	withControl?: boolean;
+	direction?: 'up' | 'down';
+	initialId?: string;
+	initialDirection?: 'newer' | 'older';
+	emptyText?: string;
+}) => {
+	const [order, setOrder] = useState<'newest' | 'oldest'>(initialDirection === 'newer' ? 'oldest' : 'newest');
+	const [dateOpen, setDateOpen] = useState(false);
+	const [dateTs, setDateTs] = useState<number | null>(null);
+	const [items, setItems] = useState<Misskey.entities.Note[]>([]);
+	const [loading, setLoading] = useState(true);
+	const [loadingMore, setLoadingMore] = useState(false);
+	const [canLoadMore, setCanLoadMore] = useState(false);
+	const [error, setError] = useState(false);
+
+	const paramsKey = JSON.stringify(params);
+	const itemsRef = useRef(items);
+	itemsRef.current = items;
+
+	const loadInitial = useCallback(async () => {
+		setLoading(true);
+		setError(false);
+		try {
+			const baseBody: Record<string, unknown> = { ...params, limit };
+			if (initialId) {
+				if (order === 'oldest') baseBody.sinceId = initialId;
+				else baseBody.untilId = initialId;
+			} else if (dateTs != null) {
+				if (order === 'oldest') baseBody.sinceDate = dateTs;
+				else baseBody.untilDate = dateTs;
+			}
+			const res = await pakkiApi<Misskey.entities.Note[]>(endpoint, baseBody);
+			const list = Array.isArray(res) ? res : [];
+			ingestNotes(list);
+			setItems(list);
+			setCanLoadMore(list.length > 0);
+		} catch {
+			setError(true);
+		} finally {
+			setLoading(false);
+		}
+	}, [dateTs, endpoint, initialId, limit, order, paramsKey]);
+
+	useEffect(() => {
+		void loadInitial();
+	}, [loadInitial]);
+
+	const loadMore = useCallback(async () => {
+		if (loadingMore || !canLoadMore || itemsRef.current.length === 0) return;
+		setLoadingMore(true);
+		try {
+			const last = itemsRef.current[itemsRef.current.length - 1];
+			const body: Record<string, unknown> = { ...params, limit };
+			if (offsetMode) {
+				body.offset = itemsRef.current.length;
+			} else if (order === 'oldest') {
+				body.sinceId = last.id;
+			} else {
+				body.untilId = last.id;
+			}
+			const res = await pakkiApi<Misskey.entities.Note[]>(endpoint, body);
+			const list = Array.isArray(res) ? res : [];
+			if (list.length === 0) {
+				setCanLoadMore(false);
+				return;
+			}
+			ingestNotes(list);
+			setItems((prev) => {
+				const seen = new Set(prev.map((n) => n.id));
+				const next = [...prev, ...list.filter((n) => !seen.has(n.id))];
+				if (next.length === prev.length) setCanLoadMore(false);
+				return next;
+			});
+		} finally {
+			setLoadingMore(false);
+		}
+	}, [canLoadMore, endpoint, limit, loadingMore, offsetMode, order, paramsKey]);
+
+	const entries = useMemo(() => buildTimelineThreadEntries(items), [items]);
+	const infiniteScroll = usePref('enableInfiniteScroll');
+	void infiniteScroll;
+
+	const renderMoreButton = () => (
+		loadingMore ? (
+			<div className={headerStyles.moreCenter}><LoadingSpinner /></div>
+		) : canLoadMore ? (
+			<div className={headerStyles.moreCenter}>
+				<button type="button" className={cx('_button', headerStyles.moreLoadBtn)} onClick={() => void loadMore()}>
+					{i18n.ts.loadMore}
+				</button>
+			</div>
+		) : null
+	);
+
+	return (
+		<div>
+			{withControl && (
+				<div className={styles.controlRoot}>
+					<div className={styles.controlRow}>
+						<div className={styles.orderWrap}>
+							<i className={cx('ti ti-arrows-sort', styles.orderPrefix)} />
+							<select
+								value={order}
+								className={styles.orderSelect}
+								onChange={(ev) => setOrder(ev.target.value as 'newest' | 'oldest')}
+							>
+								<option value="newest">{i18n.ts._order.newest}</option>
+								<option value="oldest">{i18n.ts._order.oldest}</option>
+							</select>
+							<i className={cx('ti ti-chevron-down', styles.orderSuffix)} />
+						</div>
+						<button
+							type="button"
+							className={cx('_button', styles.iconBtn, dateOpen && styles.iconBtnActive)}
+							aria-label={i18n.ts.dateAndTime}
+							onClick={() => {
+								setDateOpen((v) => !v);
+								if (dateOpen) setDateTs(null);
+							}}
+						>
+							<i className="ti ti-calendar-clock" />
+						</button>
+						<button
+							type="button"
+							className={cx('_button', styles.iconBtn)}
+							aria-label={i18n.ts.reload}
+							onClick={() => void loadInitial()}
+						>
+							<i className="ti ti-refresh" />
+						</button>
+					</div>
+					{dateOpen && (
+						<input
+							type="date"
+							className={headerStyles.pakkiInput}
+							onChange={(ev) => setDateTs(ev.target.value ? new Date(ev.target.value).getTime() : null)}
+						/>
+					)}
+				</div>
+			)}
+
+			{loading ? (
+				<div className={headerStyles.moreCenter}><LoadingSpinner /></div>
+			) : error ? (
+				<div className={headerStyles.moreCenter}>
+					<button type="button" className={cx('_button', headerStyles.pakkiBtn)} onClick={() => void loadInitial()}>
+						{i18n.ts.retry}
+					</button>
+				</div>
+			) : entries.length === 0 ? (
+				<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>
+					{emptyText ?? i18n.ts.noNotes}
+				</div>
+			) : (
+				<div className={styles.feedGaps}>
+					{direction === 'up' && renderMoreButton()}
+					{entries.map((entry, idx) => {
+						const prevEntry = idx > 0 ? entries[idx - 1] : null;
+						const sep = prevEntry && isSeparatorNeeded(prevEntry.note.createdAt, entry.note.createdAt)
+							? getSeparatorInfo(prevEntry.note.createdAt, entry.note.createdAt)
+							: null;
+						const card = entry.threadTree
+							? <ThreadCard key={entry.id} tree={entry.threadTree} />
+							: <NoteCard key={entry.id} note={entry.note} withHardMute />;
+						if (!sep) return card;
+						return (
+							<div key={entry.id} className={styles.feedGaps}>
+								<div className={styles.dateDivider}>
+									<span><i className="ti ti-chevron-up" /> {sep.prevText}</span>
+									<span className={styles.dateHairline} />
+									<span>{sep.nextText} <i className="ti ti-chevron-down" /></span>
+								</div>
+								{card}
+							</div>
+						);
+					})}
+					{direction === 'down' && renderMoreButton()}
+				</div>
+			)}
+		</div>
+	);
+});
+
+export const FukidashiBubble = memo(({
+	tail = 'right',
+	negativeMargin = false,
+	accented = false,
+	fullWidth = false,
+	className,
+	children,
+}: {
+	tail?: 'left' | 'right' | 'none';
+	negativeMargin?: boolean;
+	accented?: boolean;
+	fullWidth?: boolean;
+	className?: string;
+	children: ReactNode;
+}) => (
+	<div
+		className={cx(
+			styles.fukidashiRoot,
+			tail === 'left' ? styles.fukidashiLeft : tail === 'right' ? styles.fukidashiRight : undefined,
+			negativeMargin && styles.fukidashiNegativeMargin,
+			accented && styles.fukidashiAccented,
+			fullWidth && styles.fukidashiFull,
+			className,
+		)}
+	>
+		<div className={styles.fukidashiBg}>
+			{tail !== 'none' && (
+				<svg className={styles.fukidashiTail} viewBox="0 0 14.597 14.58">
+					<g transform="translate(-173.71 -87.184)">
+						<path
+							d="m188.19 87.657c-1.469 2.3218-3.9315 3.8312-6.667 4.0865-2.2309-1.7379-4.9781-2.6816-7.8061-2.6815h-5.1e-4v12.702h12.702v-5.1e-4c2e-5 -1.9998-0.47213-3.9713-1.378-5.754 2.0709-1.6834 3.2732-4.2102 3.273-6.8791-6e-5 -0.49375-0.0413-0.98662-0.1235-1.4735z"
+							fillRule="evenodd"
+						/>
+					</g>
+				</svg>
+			)}
+			<div className={styles.fukidashiContent}>
+				{children}
+			</div>
+		</div>
+	</div>
+));

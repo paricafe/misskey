@@ -57,11 +57,13 @@ export function useLowresTime(): number {
 export const Avatar = memo(({
 	user,
 	link = false,
+	indicator = false,
 	className,
 	dataAvatarAttr,
 }: {
 	user: Misskey.entities.UserLite;
 	link?: boolean;
+	indicator?: boolean;
 	className?: string;
 	dataAvatarAttr?: boolean;
 }) => {
@@ -81,15 +83,22 @@ export const Avatar = memo(({
 	const style: CSSProperties | undefined = avgColor ? { color: avgColor } : undefined;
 	const title = formatAcct(user);
 	const href = link ? userPage(user) : undefined;
+	const onlineStatus = (user as { onlineStatus?: string }).onlineStatus;
+	const indicatorClass = indicator && (onlineStatus === 'online' || onlineStatus === 'active' || onlineStatus === 'offline')
+		? (onlineStatus === 'online' ? styles.statusOnline : onlineStatus === 'active' ? styles.statusActive : styles.statusOffline)
+		: null;
 	const inner = (
-		<img
-			className={styles.avatarInner}
-			src={url || '/client-assets/dummy.png'}
-			alt=""
-			decoding="async"
-			draggable={false}
-			style={avgColor ? { backgroundColor: avgColor } : undefined}
-		/>
+		<>
+			<img
+				className={styles.avatarInner}
+				src={url || '/client-assets/dummy.png'}
+				alt=""
+				decoding="async"
+				draggable={false}
+				style={avgColor ? { backgroundColor: avgColor } : undefined}
+			/>
+			{indicatorClass && <div className={cx(styles.avatarIndicator, indicatorClass)} />}
+		</>
 	);
 
 	if (link && href) {
