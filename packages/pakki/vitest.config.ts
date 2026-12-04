@@ -3,17 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import path from 'node:path';
 import { defineConfig } from 'vitest/config';
-
-const __dirname = import.meta.dirname;
+import { getPakkiOfflineAliases, pakkiIconsPlugin } from './vite.config.js';
 
 export default defineConfig({
+	plugins: [pakkiIconsPlugin()],
 	resolve: {
-		alias: {
-			'@/': path.resolve(__dirname, 'src') + '/',
-			'@@/': path.resolve(__dirname, '../frontend-shared') + '/',
-		},
+		alias: getPakkiOfflineAliases(),
 	},
 	define: {
 		_VERSION_: JSON.stringify('test'),
