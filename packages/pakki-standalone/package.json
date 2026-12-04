@@ -1,5 +1,5 @@
 {
-	"name": "pakki",
+	"name": "pakki-standalone",
 	"private": true,
 	"type": "module",
 	"scripts": {
