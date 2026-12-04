@@ -35,7 +35,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</div>
 		<div ref="suffixEl" :class="$style.suffix"><i class="ti ti-chevron-down" :class="[$style.chevron, { [$style.chevronOpening]: opening }]"></i></div>
 	</div>
-	<div :class="$style.caption"><slot name="caption"></slot></div>
+	<div :class="$style.caption" data-pakki-caption="true"><slot name="caption"></slot></div>
 </div>
 </template>
 
@@ -334,5 +334,23 @@ function show() {
 
 .chevronOpening {
 	transform: rotateX(180deg);
+}
+
+:global(body[data-ui='pakki']) {
+	.inputCore {
+		background: var(--pakki-surface);
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+
+		:global(._panel) & {
+			background: var(--pakki-surface-nested);
+		}
+	}
+
+	.focused > .inputCore {
+		border-color: transparent !important;
+		box-shadow: 0 0 0 2px var(--MI_THEME-focus) !important;
+	}
 }
 </style>

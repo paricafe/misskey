@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div class="_gaps_m">
+<div v-if="!isPakkiUi" class="_gaps_m">
 	<MkSelect v-model="selectedThemeId" :items="selectedThemeIdDef">
 		<template #label>{{ i18n.ts.theme }}</template>
 	</MkSelect>
@@ -27,7 +27,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { computed, ref } from 'vue';
 import JSON5 from 'json5';
+import { ui } from '@@/js/config.js';
 import type { Theme } from '@@/js/theme.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
+import { useRouter } from '@/router.js';
 import MkTextarea from '@/components/MkTextarea.vue';
 import MkSelect from '@/components/MkSelect.vue';
 import MkInput from '@/components/MkInput.vue';
@@ -41,6 +44,11 @@ import { definePage } from '@/page.js';
 import { useMkSelect } from '@/composables/use-mkselect.js';
 import type { MkSelectItem } from '@/components/MkSelect.vue';
 import { prefer } from '@/preferences';
+
+const isPakkiUi = isPakkiUiMode(ui);
+if (isPakkiUi) {
+	useRouter().replace('/settings/theme');
+}
 
 const installedThemes = prefer.r.themes;
 const builtinThemes = ref<Theme[]>([]);

@@ -5,7 +5,6 @@ packages:
   - packages/frontend
   - packages/frontend-builder
   - packages/frontend-embed
-  - packages/pakki
   - packages/i18n
   - packages/icons-subsetter
   - packages/sw

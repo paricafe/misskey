@@ -56,7 +56,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 		</FormSection>
 
-		<SearchMarker :keywords="['emoji', 'picker', 'default']">
+		<SearchMarker v-if="!isPakkiUi" :keywords="['emoji', 'picker', 'default']">
 			<FormSection>
 				<template #label><SearchLabel>{{ i18n.ts.defaultLike }}</SearchLabel></template>
 				<MkPreferenceContainer k="defaultLike">
@@ -141,6 +141,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { computed, ref, watch } from 'vue';
+import { ui } from '@@/js/config.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import XPalette from './emoji-palette.palette.vue';
 import type { MkSelectItem } from '@/components/MkSelect.vue';
 import type { MkRadiosOption } from '@/components/MkRadios.vue';
@@ -157,6 +159,8 @@ import { prefer } from '@/preferences.js';
 import MkPreferenceContainer from '@/components/MkPreferenceContainer.vue';
 import MkSwitch from '@/components/MkSwitch.vue';
 import { emojiPicker } from '@/utility/emoji-picker.js';
+
+const isPakkiUi = isPakkiUiMode(ui);
 
 const emojiPaletteForReaction = prefer.model('emojiPaletteForReaction');
 const emojiPaletteForReactionDef = computed<MkSelectItem[]>(() => [

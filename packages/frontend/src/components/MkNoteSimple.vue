@@ -118,4 +118,23 @@ const showContent = ref(false);
 	background-image: repeating-linear-gradient(135deg, transparent, transparent 10px, var(--color) 4px, var(--color) 14px);
 	border-radius: 8px;
 }
+
+:global(body[data-ui='pakki']) {
+	.root {
+		font-size: 0.94em;
+	}
+
+	.avatar {
+		width: 36px;
+		height: 36px;
+		margin-right: 10px;
+	}
+
+	.deleted {
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-nested);
+	}
+}
 </style>

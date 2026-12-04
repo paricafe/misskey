@@ -7,9 +7,13 @@ import { ref, computed, shallowReactive, inject, provide, onBeforeUnmount, watch
 import type { Ref } from 'vue';
 import * as mfm from 'mfm-js';
 import * as Misskey from 'misskey-js';
+import { getEmojiNameFromReaction, isLocalCustomEmojiReaction } from '@@/js/emoji-name.js';
 import { isLink } from '@@/js/is-link.js';
+import { customEmojisMap } from '@/custom-emojis.js';
 import { shouldCollapsed } from '@@/js/collapsed.js';
-import { host } from '@@/js/config.js';
+import { host, ui } from '@@/js/config.js';
+import { getPakkiMyRenoteId, setPakkiMyRenoteId, setPakkiMyRenoted, smallerRenoteVisibility } from '@/composables/use-pakki-renote.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import { pleaseLogin } from '@/utility/please-login.js';
 import type { OpenOnRemoteOptions } from '@/utility/please-login.js';
 import { checkWordMute } from '@/utility/check-word-mute.js';
@@ -26,6 +30,7 @@ import { claimAchievement } from '@/utility/achievements.js';
 import { showMovedDialog } from '@/utility/show-moved-dialog.js';
 import { getAppearNote } from '@/utility/get-appear-note.js';
 import { prefer } from '@/preferences.js';
+import { store } from '@/store.js';
 import { getPluginHandlers } from '@/plugin.js';
 import { $i } from '@/i.js';
 import { instance } from '@/instance.js';
@@ -233,6 +238,7 @@ export function useNote(
 	};
 	if (syncedEditedFromProps) reapplyContentGuards();
 
+	const isPakkiUi = isPakkiUiMode(ui);
 	const isMyRenote = $i != null && ($i.id === rawNote.userId);
 	const parsed = computed(() => appearNote.text ? mfm.parse(appearNote.text) : null);
 	const urls = computed(() => parsed.value ? extractUrlFromMfm(parsed.value).filter((url) => appearNote.renote?.url !== url && appearNote.renote?.uri !== url) : null);
@@ -355,6 +361,151 @@ export function useNote(
 		subscribeManuallyToNoteCapture();
 	}
 
+	async function quote(): Promise<void> {
+		if (props.mock) return;
+		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
+		if (!isLoggedIn) return;
+		showMovedDialog();
+		os.post({
+			renote: appearNote,
+		}).then(() => {
+			focus();
+		});
+	}
+
+	async function checkMyRenoteState(): Promise<boolean> {
+		if (props.mock || $i == null) return false;
+		try {
+			const state = await misskeyApi('notes/state', {
+				noteId: appearNote.id,
+			});
+			return state.myRenoteId != null;
+		} catch {
+			return false;
+		}
+	}
+
+	function emitRipple(target: HTMLElement | null | undefined): void {
+		if (!target || !prefer.s.animation) return;
+		const rect = target.getBoundingClientRect();
+		const { dispose } = os.popup(MkRippleEffect, {
+			x: rect.left + (target.offsetWidth / 2),
+			y: rect.top + (target.offsetHeight / 2),
+		}, {
+			end: () => dispose(),
+		});
+	}
+
+	function withRenoteCountFallback(noteId: string, delta: 1 | -1) {
+		if (!store.s.realtimeMode) {
+			return {
+				confirm: () => {
+					noteEvents.emit(`renoteCountChanged:${noteId}`, { delta });
+				},
+				cancel: () => {},
+			};
+		}
+		let receivedFromStream = false;
+		const handler = () => {
+			receivedFromStream = true;
+		};
+		noteEvents.once(`renoteCountChanged:${noteId}`, handler);
+		let timer: number | undefined;
+		return {
+			confirm: () => {
+				if (receivedFromStream) return;
+				timer = window.setTimeout(() => {
+					noteEvents.off(`renoteCountChanged:${noteId}`, handler);
+					if (!receivedFromStream) {
+						noteEvents.emit(`renoteCountChanged:${noteId}`, { delta });
+					}
+				}, 350);
+			},
+			cancel: () => {
+				noteEvents.off(`renoteCountChanged:${noteId}`, handler);
+				if (timer !== undefined) window.clearTimeout(timer);
+			},
+		};
+	}
+
+	async function createDirectRenote(): Promise<boolean> {
+		if (props.mock) return false;
+		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
+		if (!isLoggedIn) return false;
+		showMovedDialog();
+		subscribeManuallyToNoteCapture();
+		emitRipple(els.renoteButton?.value);
+
+		const configuredVisibility = prefer.s.rememberNoteVisibility ? store.s.visibility : prefer.s.defaultNoteVisibility;
+		const localOnly = prefer.s.rememberNoteVisibility ? store.s.localOnly : prefer.s.defaultNoteLocalOnly;
+
+		let visibility = smallerRenoteVisibility(appearNote.visibility, configuredVisibility);
+		if (appearNote.channel?.isSensitive) {
+			visibility = smallerRenoteVisibility(visibility, 'home');
+		}
+
+		const countFallback = withRenoteCountFallback(appearNote.id, 1);
+
+		try {
+			const res = await misskeyApi('notes/create', {
+				localOnly,
+				visibility,
+				renoteId: appearNote.id,
+			});
+			setPakkiMyRenoteId(appearNote.id, res.createdNote.id);
+			countFallback.confirm();
+			os.toast(i18n.ts.renoted);
+			globalEvents.emit('notePosted', res.createdNote);
+			return true;
+		} catch (err) {
+			countFallback.cancel();
+			os.alert({
+				type: 'error',
+				text: err instanceof Error ? err.message : i18n.ts.somethingHappened,
+			});
+			return false;
+		}
+	}
+
+	async function deleteDirectRenote(): Promise<boolean> {
+		if (props.mock) return false;
+		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
+		if (!isLoggedIn) return false;
+		subscribeManuallyToNoteCapture();
+
+		const countFallback = withRenoteCountFallback(appearNote.id, -1);
+
+		try {
+			await misskeyApi('notes/unrenote', {
+				noteId: appearNote.id,
+			});
+			countFallback.confirm();
+			if ($i) {
+				globalEvents.emit('noteUnrenoted', {
+					noteId: appearNote.id,
+					userId: $i.id,
+				});
+			}
+			const trackedRenoteId = getPakkiMyRenoteId(appearNote.id);
+			if (trackedRenoteId) {
+				setPakkiMyRenoteId(appearNote.id, null);
+				globalEvents.emit('noteDeleted', trackedRenoteId);
+			}
+			if (isRenote && isMyRenote) {
+				globalEvents.emit('noteDeleted', rawNote.id);
+			}
+			os.toast(i18n.ts.unrenote);
+			return true;
+		} catch (err) {
+			countFallback.cancel();
+			os.alert({
+				type: 'error',
+				text: err instanceof Error ? err.message : i18n.ts.somethingHappened,
+			});
+			return false;
+		}
+	}
+
 	async function reply() {
 		if (props.mock) return;
 		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
@@ -389,16 +540,7 @@ export function useNote(
 			}).then(() => {
 				noteEvents.emit(`reacted:${appearNote.id}`, { userId: $i!.id, reaction: emoji });
 			}).catch(() => {});
-			const rippleTarget = els.likeButton ?? els.reactButton;
-			if (rippleTarget != null && rippleTarget.value != null && prefer.s.animation) {
-				const rect = rippleTarget.value.getBoundingClientRect();
-				const { dispose } = os.popup(MkRippleEffect, {
-					x: rect.left + (rippleTarget.value.offsetWidth / 2),
-					y: rect.top + (rippleTarget.value.offsetHeight / 2),
-				}, {
-					end: () => dispose(),
-				});
-			}
+			emitRipple(els.likeButton?.value ?? els.reactButton?.value);
 			return;
 		}
 
@@ -411,15 +553,7 @@ export function useNote(
 			}).then(() => {
 				noteEvents.emit(`reacted:${appearNote.id}`, { userId: $i!.id, reaction: '❤️' });
 			});
-			if (els.reactButton != null && els.reactButton.value != null && prefer.s.animation) {
-				const rect = els.reactButton.value.getBoundingClientRect();
-				const { dispose } = os.popup(MkRippleEffect, {
-					x: rect.left + (els.reactButton.value.offsetWidth / 2),
-					y: rect.top + (els.reactButton.value.offsetHeight / 2),
-				}, {
-					end: () => dispose(),
-				});
-			}
+			emitRipple(els.reactButton?.value);
 		} else {
 			blur();
 			reactionPicker.show(els.reactButton?.value ?? null, rawNote, async (reaction) => {
@@ -463,6 +597,53 @@ export function useNote(
 				reaction: reaction,
 			});
 		});
+	}
+
+	async function reactWithPicker(customMockCallback?: (reaction: string) => void): Promise<void> {
+		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
+		if (!isLoggedIn) return;
+		showMovedDialog();
+		if (appearNote.reactionAcceptance === 'likeOnly' || prefer.s.disableReactionsViewer) {
+			return react('❤️');
+		}
+		blur();
+		reactionPicker.show(els.reactButton?.value ?? null, rawNote, async (reaction) => {
+			if (props.mock) {
+				customMockCallback?.(reaction);
+				return;
+			}
+			const normalizeCmp = (val: string) => {
+				const base = val.replace(/@\./g, '');
+				return base.match('\u200d') ? base : base.replace(/\ufe0f/g, '');
+			};
+			const oldReaction = $appearNote.myReaction;
+			if (oldReaction != null && normalizeCmp(oldReaction) === normalizeCmp(reaction)) {
+				return;
+			}
+			if (prefer.s.confirmOnReact) {
+				const confirm = await os.confirm({
+					type: 'question',
+					text: i18n.tsx.reactAreYouSure({ emoji: reaction.replace('@.', '') }),
+				});
+				if (confirm.canceled) return;
+			}
+			sound.playMisskeySfx('reaction');
+			const emoji = isLocalCustomEmojiReaction(reaction)
+				? customEmojisMap.get(getEmojiNameFromReaction(reaction))
+				: undefined;
+			if (oldReaction != null) {
+				await misskeyApi('notes/reactions/delete', { noteId: appearNote.id });
+				noteEvents.emit(`unreacted:${appearNote.id}`, { userId: $i!.id, reaction: oldReaction });
+			}
+			await misskeyApi('notes/reactions/create', {
+				noteId: appearNote.id,
+				reaction,
+			});
+			noteEvents.emit(`reacted:${appearNote.id}`, { userId: $i!.id, reaction, emoji });
+			if (appearNote.text && appearNote.text.length > 100 && (Date.now() - new Date(appearNote.createdAt).getTime() < 1000 * 3)) {
+				claimAchievement('reactWithoutRead');
+			}
+		}, () => { focus(); });
 	}
 
 	function undoReact(): void {
@@ -540,7 +721,19 @@ export function useNote(
 			icon: 'ti ti-trash',
 			danger: true,
 			action: () => {
-				misskeyApi('notes/delete', { noteId: rawNote.id }).then(() => { globalEvents.emit('noteDeleted', rawNote.id); });
+				misskeyApi('notes/delete', { noteId: rawNote.id }).then(() => {
+					if (isRenote && isMyRenote) {
+						setPakkiMyRenoted(appearNote.id, false);
+						setPakkiMyRenoteId(appearNote.id, null);
+						if ($i) {
+							globalEvents.emit('noteUnrenoted', {
+								noteId: appearNote.id,
+								userId: $i.id,
+							});
+						}
+					}
+					globalEvents.emit('noteDeleted', rawNote.id);
+				});
 			},
 		});
 
@@ -551,7 +744,7 @@ export function useNote(
 			to: notePage(rawNote),
 		}];
 
-		if (props.note.channelId != null && (inChannel == null || props.note.channelId !== inChannel.value)) {
+		if (!isPakkiUi && props.note.channelId != null && (inChannel == null || props.note.channelId !== inChannel.value)) {
 			menuItems.push({
 				type: 'link',
 				text: i18n.ts.viewRenotedChannel,
@@ -629,9 +822,15 @@ export function useNote(
 		canTranslate,
 
 		renote,
+		quote,
+		checkMyRenoteState,
+		createDirectRenote,
+		deleteDirectRenote,
 		reply,
 		react,
 		reactViaMfmEmoji,
+		reactWithPicker,
+		undoReact,
 		toggleReact,
 		onContextmenu,
 		showMenu,

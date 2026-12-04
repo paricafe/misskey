@@ -98,4 +98,10 @@ function showInstanceTickerWindow() {
 		max-width: 50px;
 	}
 }
+
+:global(body[data-ui='pakki']) {
+	.root {
+		display: none !important;
+	}
+}
 </style>

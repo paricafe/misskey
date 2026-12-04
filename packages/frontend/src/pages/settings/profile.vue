@@ -20,7 +20,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<SearchMarker :keywords="['avatar', 'icon', 'change']">
 						<MkButton primary rounded @click="changeAvatar"><SearchLabel>{{ i18n.ts._profile.changeAvatar }}</SearchLabel></MkButton>
 					</SearchMarker>
-					<MkButton primary rounded type="routerLink" to="/settings/avatar-decoration">{{ i18n.ts.decorate }} <i class="ti ti-sparkles"></i></MkButton>
+					<MkButton v-if="!isPakkiUi" primary rounded type="routerLink" to="/settings/avatar-decoration">{{ i18n.ts.decorate }} <i class="ti ti-sparkles"></i></MkButton>
 				</div>
 			</div>
 		</div>
@@ -73,7 +73,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					</template>
 
 					<div :class="$style.metadataRoot" class="_gaps_s">
-						<MkInfo>{{ i18n.ts._profile.verifiedLinkDescription }}</MkInfo>
+						<MkInfo v-if="!isPakkiUi">{{ i18n.ts._profile.verifiedLinkDescription }}</MkInfo>
 
 						<MkDraggable
 							v-model="fields"
@@ -164,6 +164,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { computed, reactive, ref, watch } from 'vue';
 import * as Misskey from 'misskey-js';
+import { ui } from '@@/js/config.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import MkButton from '@/components/MkButton.vue';
 import MkInput from '@/components/MkInput.vue';
 import MkSwitch from '@/components/MkSwitch.vue';
@@ -187,6 +189,7 @@ import { genId } from '@/utility/id.js';
 import { replaceCurrentAccountData, updateCurrentAccount } from '@/accounts.js';
 
 const $i = ensureSignin();
+const isPakkiUi = isPakkiUiMode(ui);
 
 const reactionAcceptance = store.model('reactionAcceptance');
 

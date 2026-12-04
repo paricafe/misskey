@@ -90,4 +90,19 @@ $bodyInfoHieght: 16px;
 .chart {
 	height: 30px;
 }
+
+:global(body[data-ui='pakki']) {
+	.root {
+		padding: 14px 16px;
+		background: var(--pakki-surface);
+		border: none;
+		border-radius: var(--pakki-radius-lg);
+		corner-shape: var(--pakki-corner);
+	}
+
+	.sub {
+		color: var(--pakki-fg-muted);
+		opacity: 1;
+	}
+}
 </style>

@@ -45,6 +45,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { watch, ref, computed } from 'vue';
 import * as Misskey from 'misskey-js';
+import { ui } from '@@/js/config.js';
 import { extractAvgColorFromBlurhash } from '@@/js/extract-avg-color-from-blurhash.js';
 import MkImgWithBlurhash from '../MkImgWithBlurhash.vue';
 import MkA from './MkA.vue';
@@ -52,6 +53,7 @@ import { getStaticImageUrl } from '@/utility/media-proxy.js';
 import { acct, userPage } from '@@/js/user.js';
 import MkUserOnlineIndicator from '@/components/MkUserOnlineIndicator.vue';
 import { prefer } from '@/preferences.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
 
 const animation = ref(prefer.s.animation);
 const squareAvatars = ref(prefer.s.squareAvatars);
@@ -80,7 +82,8 @@ const emit = defineEmits<{
 	(ev: 'click', v: PointerEvent): void;
 }>();
 
-const showDecoration = props.forceShowDecoration || prefer.s.showAvatarDecorations;
+const isPakkiUi = isPakkiUiMode(ui);
+const showDecoration = !isPakkiUi && (props.forceShowDecoration || prefer.s.showAvatarDecorations);
 
 const bound = computed(() => props.link
 	? { to: userPage(props.user), target: props.target }
@@ -349,6 +352,18 @@ watch(() => props.user.avatarBlurhash, () => {
 	}
 	50% {
 		filter: brightness(1);
+	}
+}
+
+:global(body[data-ui='pakki']) {
+	.root,
+	.root > .inner {
+		border-radius: var(--pakki-radius-avatar);
+		corner-shape: var(--pakki-corner);
+	}
+
+	.decoration {
+		display: none !important;
 	}
 }
 </style>

@@ -218,7 +218,6 @@ export type Config = {
 	userAgent: string;
 	frontendManifestExists: boolean;
 	frontendEmbedManifestExists: boolean;
-	pakkiManifestExists: boolean;
 	rootDir: string;
 	mediaProxy: string;
 	externalMediaProxyEnabled: boolean;
@@ -274,7 +273,6 @@ export function loadConfig(): Config {
 
 	const frontendManifestExists = fs.existsSync(resolve(projectBuiltDir, '_frontend_vite_/manifest.json'));
 	const frontendEmbedManifestExists = fs.existsSync(resolve(projectBuiltDir, '_frontend_embed_vite_/manifest.json'));
-	const pakkiManifestExists = fs.existsSync(resolve(projectBuiltDir, '_pakki_vite_/manifest.json'));
 
 	const config = loadYaml(fs.readFileSync(path, 'utf-8')) as Source;
 
@@ -361,7 +359,6 @@ export function loadConfig(): Config {
 		userAgent: `Misskey/${version} (${config.url})`,
 		frontendManifestExists: frontendManifestExists,
 		frontendEmbedManifestExists: frontendEmbedManifestExists,
-		pakkiManifestExists: pakkiManifestExists,
 		rootDir,
 		perChannelMaxNoteCacheCount: config.perChannelMaxNoteCacheCount ?? 1000,
 		perUserNotificationsMaxCount: config.perUserNotificationsMaxCount ?? 500,

@@ -35,7 +35,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</div>
 		<slot name="suffix"></slot>
 	</div>
-	<div class="caption">
+	<div class="caption" data-pakki-caption="true">
 		<slot name="caption"></slot>
 	</div>
 </div>
