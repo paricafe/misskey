@@ -6,10 +6,12 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { i18n } from '@/core/i18n.js';
 import type { PakkiBridgeActions, PakkiCommandItem, PakkiSnapshot } from '@/core/types.js';
+import { claimZIndex, registerDismissableLayer } from '@/motion/layers.js';
 import { cx } from '@/shell/h.js';
 import { filterCommandItems, resolveSearchTarget } from '@/shell/layout-rules.js';
 import componentStyles from '@/shell/pakki-components.module.scss';
 import styles from '@/shell/pakki-discovery.module.scss';
+import { Icon } from '@/ui/index.js';
 
 type PakkiCommandPaletteProps = {
 	isOpen: boolean;
@@ -32,6 +34,12 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 	const [activeIndex, setActiveIndex] = useState(0);
 	const inputRef = useRef<HTMLInputElement | null>(null);
 	const previousFocusRef = useRef<HTMLElement | null>(null);
+	const zIndex = useMemo(() => (isOpen ? claimZIndex('dialog') : 0), [isOpen]);
+
+	useEffect(() => {
+		if (!isOpen) return;
+		return registerDismissableLayer(zIndex, onDismiss);
+	}, [isOpen, onDismiss, zIndex]);
 
 	useEffect(() => {
 		if (!isOpen) {
@@ -145,6 +153,8 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 	return (
 		<div
 			className={styles.paletteBackdrop}
+			data-pakki-layer-z={zIndex}
+			style={{ zIndex }}
 			role="presentation"
 			onClick={(ev) => {
 				if (ev.target === ev.currentTarget) onDismiss();
@@ -157,7 +167,7 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 				aria-label={i18n.ts._pakki.quickJump}
 			>
 				<div className={styles.paletteInputRow}>
-					<i className="ti ti-terminal-2" />
+					<Icon name="terminal-2" />
 					<input
 						ref={inputRef}
 						type="text"
@@ -191,7 +201,7 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 						aria-label={i18n.ts.close}
 						onClick={onDismiss}
 					>
-						<i className="ti ti-x" />
+						<Icon name="x" />
 					</button>
 				</div>
 
@@ -208,7 +218,7 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 								onMouseEnter={() => setActiveIndex(idx)}
 								onClick={() => runItem(item)}
 							>
-								<i className={item.icon} />
+								<Icon name={item.icon} />
 								<span>{item.label}</span>
 								{item.subtitle && (
 									<span className={styles.kbdHint} style={{ marginLeft: 'auto' }}>

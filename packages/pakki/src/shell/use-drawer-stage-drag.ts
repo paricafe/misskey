@@ -5,6 +5,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PakkiOverlayState } from '@/core/types.js';
+import { useEdgeSwipe } from '@/motion/gestures.js';
+import { Spring1D, SPRING_PRESETS, hapticTick, motionEnabled } from '@/motion/spring.js';
 import {
 	clampPakkiDrawerOffset,
 	resolvePakkiDrawerWidth,
@@ -17,9 +19,10 @@ export function useDrawerStageDrag(opts: {
 	drawerOpen: boolean;
 	isMobile: boolean;
 	viewport: string;
+	canEdgeOpen?: boolean;
 	onSetOverlay: (next: PakkiOverlayState) => void;
 }) {
-	const { drawerOpen, isMobile, viewport, onSetOverlay } = opts;
+	const { drawerOpen, isMobile, viewport, canEdgeOpen = true, onSetOverlay } = opts;
 	const [isDrawerDragging, setIsDrawerDragging] = useState(false);
 	const [drawerLiveRevealed, setDrawerLiveRevealed] = useState(false);
 
@@ -29,6 +32,7 @@ export function useDrawerStageDrag(opts: {
 	const drawerDragXRef = useRef<number | null>(null);
 	const drawerWidthRef = useRef<number>(300);
 	const drawerDragRafRef = useRef<number | null>(null);
+	const settleSpringRef = useRef<Spring1D | null>(null);
 	const drawerOpenRef = useRef(drawerOpen);
 	drawerOpenRef.current = drawerOpen;
 
@@ -39,7 +43,20 @@ export function useDrawerStageDrag(opts: {
 		stage.style.removeProperty('--pakki-stage-shadow-opacity');
 	}, []);
 
+	const applyStageOffsetImmediate = useCallback((offset: number) => {
+		const stage = stageElRef.current;
+		if (!stage) return;
+		stage.style.transform = offset === 0 ? '' : `translate3d(${Number.isInteger(offset) ? offset : offset.toFixed(2)}px, 0, 0)`;
+		const ratio = drawerWidthRef.current > 0 ? Math.max(0, Math.min(1, offset / drawerWidthRef.current)) : 0;
+		if (offset <= 0) {
+			stage.style.removeProperty('--pakki-stage-shadow-opacity');
+		} else {
+			stage.style.setProperty('--pakki-stage-shadow-opacity', ratio.toFixed(3));
+		}
+	}, []);
+
 	const applyStageDragOffset = useCallback((rawOffsetPx: number) => {
+		settleSpringRef.current?.stop();
 		if (drawerDragXRef.current == null) {
 			drawerWidthRef.current = resolvePakkiDrawerWidth(window.innerWidth);
 			setIsDrawerDragging(true);
@@ -51,17 +68,14 @@ export function useDrawerStageDrag(opts: {
 		if (drawerDragRafRef.current == null) {
 			drawerDragRafRef.current = window.requestAnimationFrame(() => {
 				drawerDragRafRef.current = null;
-				const stage = stageElRef.current;
 				const offset = drawerDragXRef.current;
-				if (!stage || offset == null) return;
-				stage.style.transform = `translate3d(${Number.isInteger(offset) ? offset : offset.toFixed(2)}px, 0, 0)`;
-				const ratio = drawerWidthRef.current > 0 ? Math.max(0, Math.min(1, offset / drawerWidthRef.current)) : 0;
-				stage.style.setProperty('--pakki-stage-shadow-opacity', ratio.toFixed(3));
+				if (offset != null) applyStageOffsetImmediate(offset);
 			});
 		}
-	}, []);
+	}, [applyStageOffsetImmediate]);
 
 	const finishStageDrag = useCallback((nextOverlay?: PakkiOverlayState) => {
+		settleSpringRef.current?.stop();
 		if (drawerDragRafRef.current != null) {
 			window.cancelAnimationFrame(drawerDragRafRef.current);
 			drawerDragRafRef.current = null;
@@ -74,6 +88,60 @@ export function useDrawerStageDrag(opts: {
 		}
 	}, [onSetOverlay]);
 
+	const settleWithVelocity = useCallback((targetOpen: boolean, velocityPxPerSec: number) => {
+		if (!motionEnabled() || drawerDragXRef.current == null) {
+			finishStageDrag(targetOpen ? { kind: 'drawer' } : { kind: 'none' });
+			return;
+		}
+		if (targetOpen) {
+			hapticTick('tap');
+			finishStageDrag({ kind: 'drawer' });
+			return;
+		}
+		const from = drawerDragXRef.current;
+		if (from <= 2) {
+			finishStageDrag({ kind: 'none' });
+			return;
+		}
+		if (!settleSpringRef.current) settleSpringRef.current = new Spring1D(from);
+		const sp = settleSpringRef.current;
+		sp.stop();
+		sp.setImmediate(from);
+		sp.animateTo({
+			to: 0,
+			velocity: velocityPxPerSec,
+			config: SPRING_PRESETS.sheet,
+			onWrite: (v) => applyStageOffsetImmediate(Math.max(0, v)),
+			onComplete: () => finishStageDrag({ kind: 'none' }),
+		});
+	}, [applyStageOffsetImmediate, finishStageDrag]);
+
+	useEdgeSwipe({
+		enabled: isMobile && !drawerOpen && canEdgeOpen,
+		edgeWidth: 28,
+		triggerPx: 72,
+		velocityPx: 350,
+		onMove: (dx) => applyStageDragOffset(dx),
+		onCommit: (vx) => {
+			hapticTick('tap');
+			finishStageDrag({ kind: 'drawer' });
+			void vx;
+		},
+		onCancel: (vx) => {
+			const drawerWidth = drawerDragXRef.current != null
+				? drawerWidthRef.current
+				: resolvePakkiDrawerWidth(window.innerWidth);
+			const offsetPx = drawerDragXRef.current ?? 0;
+			const open = shouldOpenPakkiDrawerOnRelease({
+				offsetPx,
+				drawerWidth,
+				velocityX: vx / 1000,
+				wasOpen: false,
+			});
+			settleWithVelocity(open, vx);
+		},
+	});
+
 	useLayoutEffect(() => {
 		if (!isDrawerDragging) {
 			clearStageInlineStyles();
@@ -81,6 +149,7 @@ export function useDrawerStageDrag(opts: {
 	}, [clearStageInlineStyles, drawerOpen, isDrawerDragging]);
 
 	useEffect(() => () => {
+		settleSpringRef.current?.stop();
 		if (drawerDragRafRef.current != null) {
 			window.cancelAnimationFrame(drawerDragRafRef.current);
 			drawerDragRafRef.current = null;
@@ -138,13 +207,14 @@ export function useDrawerStageDrag(opts: {
 	useEffect(() => {
 		const el = dismissShieldRef.current;
 		if (!drawerOpen || !el) return;
+
 		let pointerId: number | null = null;
 		let startX: number | null = null;
 		let startY: number | null = null;
 		let lastX = 0;
 		let lastTime = 0;
-		let velocityX = 0;
 		let dragging = false;
+		let velocityX = 0;
 
 		const resetShieldDrag = () => {
 			pointerId = null;

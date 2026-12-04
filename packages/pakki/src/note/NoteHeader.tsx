@@ -10,6 +10,7 @@ import { userPage } from '@@/js/user.js';
 import { i18n } from '@/core/i18n.js';
 import { usePref } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
+import { Icon } from '@/ui/index.js';
 import styles from '@/note/note-header.module.scss';
 import { AcctText, TimeText, UserNameText } from '@/note/Primitives.js';
 import { cx } from '@/shell/h.js';
@@ -73,7 +74,7 @@ export const NoteHeader = memo(({
 				<div className={styles.info}>
 					{note.updatedAt && (
 						<span style={{ marginRight: '0.5em' }} title={i18n.ts.edited}>
-							<i className="ti ti-pencil" />
+							<Icon name="pencil" />
 						</span>
 					)}
 					{mock ? (
@@ -102,14 +103,14 @@ export const NoteHeader = memo(({
 					)}
 					{note.visibility !== 'public' && (
 						<span className={styles.metaIcon} title={i18n.ts._visibility[note.visibility]}>
-							{note.visibility === 'home' && <i className="ti ti-home" />}
-							{note.visibility === 'followers' && <i className="ti ti-lock" />}
-							{note.visibility === 'specified' && <i className="ti ti-mail" />}
+							{note.visibility === 'home' && <Icon name="home" />}
+							{note.visibility === 'followers' && <Icon name="lock" />}
+							{note.visibility === 'specified' && <Icon name="mail" />}
 						</span>
 					)}
 					{note.localOnly && (
 						<span className={styles.metaIcon} title={i18n.ts._visibility.disableFederation}>
-							<i className="ti ti-rocket-off" />
+							<Icon name="rocket-off" />
 						</span>
 					)}
 				</div>

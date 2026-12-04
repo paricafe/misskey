@@ -12,6 +12,7 @@ import { usePref } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
 import styles from '@/note/url-preview.module.scss';
 import { cx } from '@/shell/h.js';
+import { Icon } from '@/ui/index.js';
 
 type SummalyInfo = {
 	title?: string | null;
@@ -136,7 +137,7 @@ export const UrlPreviewCard = memo(({
 				</div>
 				<div className={styles.action}>
 					<button type="button" className={styles.actionBtn} onClick={() => setPlayerEnabled(false)}>
-						<i className="ti ti-x" /> {i18n.ts.disablePlayer}
+						<Icon name="x" /> {i18n.ts.disablePlayer}
 					</button>
 				</div>
 			</div>
@@ -190,7 +191,7 @@ export const UrlPreviewCard = memo(({
 			{showActions && !playerEnabled && player?.url && (
 				<div className={styles.action}>
 					<button type="button" className={styles.actionBtn} onClick={() => setPlayerEnabled(true)}>
-						<i className="ti ti-player-play" /> {i18n.ts.enablePlayer}
+						<Icon name="player-play" /> {i18n.ts.enablePlayer}
 					</button>
 				</div>
 			)}

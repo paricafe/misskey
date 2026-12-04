@@ -16,7 +16,7 @@ import {
 	usePref,
 	useStoreVal,
 } from '@/core/preferences.js';
-import { getAccount, openInDefaultUi, patchAccount, switchUiMode } from '@/core/session.js';
+import { getAccount, patchAccount, switchUiMode } from '@/core/session.js';
 import { pakkiStorage } from '@/core/storage.js';
 import { setPakkiContrastLevel, setPakkiFontPreset, togglePakkiDarkMode } from '@/core/theme.js';
 import type { PakkiContrastLevel, PakkiFontPreset } from '@/core/types.js';
@@ -270,11 +270,7 @@ export const SettingsSectionBody = memo(({ section }: { section: string }) => {
 	return (
 		<div className={styles.sectionCard}>
 			<div className={styles.sectionTitle}>{section}</div>
-			<div>
-				<button type="button" className={cx('_button', headerStyles.pakkiBtn, headerStyles.pakkiBtnPrimary)} onClick={() => openInDefaultUi(`/settings/${section}`)}>
-					{i18n.ts.openInNewTab}
-				</button>
-			</div>
+			<div>{section}</div>
 		</div>
 	);
 });

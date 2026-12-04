@@ -10,13 +10,18 @@ import type { PakkiAttachedFile, PakkiOverlayState, PostFormProps } from '@/core
 export type ContextMenuItem =
 	| { type: 'divider' }
 	| { type: 'label'; text: string }
-	| { type?: 'button'; text: string; icon?: string; danger?: boolean; action: () => void | Promise<void> };
+	| { type: 'switch'; text: string; icon?: string; checked: boolean; action: (next: boolean) => void | Promise<void> }
+	| { type?: 'button'; text: string; icon?: string; danger?: boolean; action?: () => void | Promise<void>; children?: ContextMenuItem[] };
 
 export type ToastItem = {
 	id: string;
 	text: string;
 	type: 'success' | 'info' | 'error';
 };
+
+export type DialogEntry =
+	| { kind: 'confirm' | 'alert'; title?: string; text: string; type?: 'info' | 'warning' | 'error'; resolve: (ok: boolean) => void }
+	| { kind: 'prompt'; title?: string; text?: string; defaultValue?: string; resolve: (value: string | null) => void };
 
 export type ActiveModalState = {
 	postForm: { props: PostFormProps } | null;
@@ -25,10 +30,7 @@ export type ActiveModalState = {
 	drivePicker: { multiple: boolean; resolve: (files: PakkiAttachedFile[]) => void } | null;
 	userPicker: { resolve: (user: Misskey.entities.UserLite | null) => void } | null;
 	contextMenu: { x: number; y: number; items: ContextMenuItem[] } | null;
-	dialog:
-		| null
-		| { kind: 'confirm' | 'alert'; title?: string; text: string; type?: 'info' | 'warning' | 'error'; resolve: (ok: boolean) => void }
-		| { kind: 'prompt'; title?: string; text?: string; defaultValue?: string; resolve: (value: string | null) => void };
+	dialog: DialogEntry | null;
 };
 
 type OverlaySnapshot = {
@@ -53,6 +55,7 @@ let state: OverlaySnapshot = {
 	toasts: [],
 };
 
+const dialogQueue: DialogEntry[] = [];
 const listeners = new Set<() => void>();
 
 function updateState(updater: (prev: OverlaySnapshot) => OverlaySnapshot): void {
@@ -125,6 +128,9 @@ export function closeReactionPicker(): void {
 
 export function openDrivePicker(multiple = true): Promise<PakkiAttachedFile[]> {
 	return new Promise((resolve) => {
+		if (state.modals.drivePicker) {
+			state.modals.drivePicker.resolve([]);
+		}
 		updateState((prev) => ({
 			...prev,
 			modals: { ...prev.modals, drivePicker: { multiple, resolve } },
@@ -143,6 +149,9 @@ export function resolveDrivePicker(files: PakkiAttachedFile[]): void {
 
 export function openUserPicker(): Promise<Misskey.entities.UserLite | null> {
 	return new Promise((resolve) => {
+		if (state.modals.userPicker) {
+			state.modals.userPicker.resolve(null);
+		}
 		updateState((prev) => ({
 			...prev,
 			modals: { ...prev.modals, userPicker: { resolve } },
@@ -173,47 +182,41 @@ export function closeContextMenu(): void {
 	}));
 }
 
-export function confirmDialog(text: string, title?: string): Promise<boolean> {
-	return new Promise((resolve) => {
+function enqueueDialog(entry: DialogEntry): void {
+	if (state.modals.dialog == null) {
 		updateState((prev) => ({
 			...prev,
-			modals: {
-				...prev.modals,
-				dialog: { kind: 'confirm', text, title, resolve },
-			},
+			modals: { ...prev.modals, dialog: entry },
 		}));
+	} else {
+		dialogQueue.push(entry);
+	}
+}
+
+export function confirmDialog(text: string, title?: string): Promise<boolean> {
+	return new Promise((resolve) => {
+		enqueueDialog({ kind: 'confirm', text, title, resolve });
 	});
 }
 
 export function alertDialog(text: string, type: 'info' | 'warning' | 'error' = 'info', title?: string): Promise<void> {
 	return new Promise((resolve) => {
-		updateState((prev) => ({
-			...prev,
-			modals: {
-				...prev.modals,
-				dialog: { kind: 'alert', text, type, title, resolve: () => resolve() },
-			},
-		}));
+		enqueueDialog({ kind: 'alert', text, type, title, resolve: () => resolve() });
 	});
 }
 
 export function promptDialog(opts: { title?: string; text?: string; defaultValue?: string }): Promise<string | null> {
 	return new Promise((resolve) => {
-		updateState((prev) => ({
-			...prev,
-			modals: {
-				...prev.modals,
-				dialog: { kind: 'prompt', title: opts.title, text: opts.text, defaultValue: opts.defaultValue, resolve },
-			},
-		}));
+		enqueueDialog({ kind: 'prompt', title: opts.title, text: opts.text, defaultValue: opts.defaultValue, resolve });
 	});
 }
 
 export function closeDialog(confirmedOrValue: boolean | string | null): void {
 	const dlg = state.modals.dialog;
+	const nextDialog = dialogQueue.shift() ?? null;
 	updateState((prev) => ({
 		...prev,
-		modals: { ...prev.modals, dialog: null },
+		modals: { ...prev.modals, dialog: nextDialog },
 	}));
 	if (!dlg) return;
 	if (dlg.kind === 'prompt') {
@@ -223,16 +226,18 @@ export function closeDialog(confirmedOrValue: boolean | string | null): void {
 	}
 }
 
+export function dismissToast(id: string): void {
+	updateState((prev) => ({
+		...prev,
+		toasts: prev.toasts.filter((t) => t.id !== id),
+	}));
+}
+
 export function showToast(text: string, type: ToastItem['type'] = 'success'): void {
 	const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 	updateState((prev) => ({
 		...prev,
 		toasts: [...prev.toasts, { id, text, type }],
 	}));
-	window.setTimeout(() => {
-		updateState((prev) => ({
-			...prev,
-			toasts: prev.toasts.filter((t) => t.id !== id),
-		}));
-	}, 2600);
+	window.setTimeout(() => dismissToast(id), 2800);
 }

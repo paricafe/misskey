@@ -3,14 +3,18 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Fragment, memo, useEffect, useState } from 'react';
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { i18n } from '@/core/i18n.js';
 import type { PakkiBridgeActions, PakkiSnapshot, PakkiTimelineSourceItem, PakkiTimelineSources } from '@/core/types.js';
+import { claimZIndex, measureSafeContentBounds, registerDismissableLayer } from '@/motion/layers.js';
 import { cx } from '@/shell/h.js';
 import styles from '@/shell/pakki-components.module.scss';
+import { Icon } from '@/ui/index.js';
 
 type PakkiTimelineCustomizerProps = {
 	isOpen: boolean;
+	anchorRef?: RefObject<HTMLButtonElement | null>;
 	snapshot: PakkiSnapshot;
 	actions: PakkiBridgeActions;
 	onDismiss: () => void;
@@ -29,6 +33,7 @@ type SourceSectionConfig = {
 
 export const PakkiTimelineCustomizer = memo<PakkiTimelineCustomizerProps>(({
 	isOpen,
+	anchorRef,
 	snapshot,
 	actions,
 	onDismiss,
@@ -36,6 +41,9 @@ export const PakkiTimelineCustomizer = memo<PakkiTimelineCustomizerProps>(({
 	const [sources, setSources] = useState<PakkiTimelineSources | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState(false);
+	const panelRef = useRef<HTMLDivElement | null>(null);
+	const zIndex = useMemo(() => (isOpen ? claimZIndex('menu', anchorRef?.current) : 0), [anchorRef, isOpen]);
+	const [coords, setCoords] = useState<{ left: number; top: number }>({ left: 16, top: 64 });
 
 	useEffect(() => {
 		if (!isOpen) return;
@@ -56,13 +64,58 @@ export const PakkiTimelineCustomizer = memo<PakkiTimelineCustomizerProps>(({
 		};
 	}, [actions, isOpen]);
 
+	useEffect(() => {
+		if (!isOpen) return;
+		const unreg = registerDismissableLayer(zIndex, onDismiss);
+		const onMouseDown = (ev: MouseEvent) => {
+			const target = ev.target;
+			if (!(target instanceof Node)) return;
+			if (panelRef.current?.contains(target) || anchorRef?.current?.contains(target)) return;
+			onDismiss();
+		};
+		window.document.addEventListener('mousedown', onMouseDown, true);
+		return () => {
+			unreg();
+			window.document.removeEventListener('mousedown', onMouseDown, true);
+		};
+	}, [anchorRef, isOpen, onDismiss, zIndex]);
+
+	useLayoutEffect(() => {
+		if (!isOpen) return;
+		const updatePos = () => {
+			const anchor = anchorRef?.current;
+			const panel = panelRef.current;
+			const bounds = measureSafeContentBounds(anchor, 8);
+			const w = panel?.offsetWidth || 268;
+			const h = panel?.offsetHeight || 280;
+			if (!anchor) {
+				setCoords({
+					left: Math.max(bounds.left, bounds.right - w - 16),
+					top: bounds.top,
+				});
+				return;
+			}
+			const r = anchor.getBoundingClientRect();
+			const left = Math.max(bounds.left, Math.min(bounds.right - w, r.right - w));
+			const top = Math.max(bounds.top, Math.min(bounds.bottom - h, r.bottom + 8));
+			setCoords({ left, top });
+		};
+		updatePos();
+		window.addEventListener('resize', updatePos);
+		window.addEventListener('scroll', updatePos, true);
+		return () => {
+			window.removeEventListener('resize', updatePos);
+			window.removeEventListener('scroll', updatePos, true);
+		};
+	}, [anchorRef, isOpen, sources]);
+
 	if (!isOpen) return null;
 
 	const sections: SourceSectionConfig[] = [
 		{
 			id: 'lists',
 			title: i18n.ts.lists,
-			icon: 'ti ti-list',
+			icon: 'list',
 			items: sources?.lists ?? [],
 			pinnedIds: snapshot.pinnedListIds,
 			manageLabel: i18n.ts.manageLists,
@@ -72,7 +125,7 @@ export const PakkiTimelineCustomizer = memo<PakkiTimelineCustomizerProps>(({
 		{
 			id: 'antennas',
 			title: i18n.ts.antennas,
-			icon: 'ti ti-antenna',
+			icon: 'antenna',
 			items: sources?.antennas ?? [],
 			pinnedIds: snapshot.pinnedAntennaIds,
 			manageLabel: i18n.ts.manageAntennas,
@@ -81,12 +134,21 @@ export const PakkiTimelineCustomizer = memo<PakkiTimelineCustomizerProps>(({
 		},
 	];
 
-	return (
+	const panel = (
 		<div
+			ref={panelRef}
 			className={styles.customizePopover}
 			role="menu"
 			aria-label={i18n.ts.add}
 			data-pakki-timeline-customizer="true"
+			data-pakki-layer-z={zIndex}
+			style={{
+				position: 'fixed',
+				left: `${coords.left}px`,
+				top: `${coords.top}px`,
+				right: 'auto',
+				zIndex,
+			}}
 		>
 			{loading && sources == null
 				? <div className={styles.customizeEmpty}>{i18n.ts.loading}</div>
@@ -110,10 +172,10 @@ export const PakkiTimelineCustomizer = memo<PakkiTimelineCustomizerProps>(({
 											onClick={() => section.onToggle(item.id)}
 										>
 											<span className={styles.filterRowLeft}>
-												<i className={section.icon} />
+												<Icon name={section.icon} />
 												<span className={styles.customizeItemLabel}>{item.name}</span>
 											</span>
-											{pinned && <i className="ti ti-check" />}
+											{pinned && <Icon name="check" />}
 										</button>
 									);
 								})}
@@ -127,7 +189,7 @@ export const PakkiTimelineCustomizer = memo<PakkiTimelineCustomizerProps>(({
 								}}
 							>
 								<span className={styles.filterRowLeft}>
-									<i className="ti ti-plus" />
+									<Icon name="plus" />
 									<span>{section.manageLabel}</span>
 								</span>
 							</button>
@@ -135,4 +197,6 @@ export const PakkiTimelineCustomizer = memo<PakkiTimelineCustomizerProps>(({
 					))}
 		</div>
 	);
+
+	return typeof window !== 'undefined' ? createPortal(panel, window.document.body) : panel;
 });

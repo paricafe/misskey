@@ -8,6 +8,7 @@ import { i18n } from '@/core/i18n.js';
 import type { PakkiAttachedFile, PakkiNoteVisibility, PakkiPollDraft, PakkiUserLite } from '@/core/types.js';
 import { cx } from '@/shell/h.js';
 import composerStyles from '@/shell/pakki-composer.module.scss';
+import { Icon, Spinner } from '@/ui/index.js';
 
 type PakkiComposerExtrasProps = {
 	attachedFiles: PakkiAttachedFile[];
@@ -69,7 +70,7 @@ export const PakkiComposerExtras = memo<PakkiComposerExtrasProps>(({
 								title={i18n.ts.remove}
 								onClick={() => onRemoveRecipient(u.id)}
 							>
-								<i className="ti ti-x" />
+								<Icon name="x" />
 							</button>
 						</span>
 					))}
@@ -80,7 +81,7 @@ export const PakkiComposerExtras = memo<PakkiComposerExtrasProps>(({
 						aria-label={`${i18n.ts.recipient}: ${i18n.ts.add}`}
 						onClick={onAddRecipient}
 					>
-						<i className="ti ti-plus" />
+						<Icon name="plus" />
 						<span>{i18n.ts.add}</span>
 					</button>
 				</div>
@@ -100,7 +101,7 @@ export const PakkiComposerExtras = memo<PakkiComposerExtrasProps>(({
 								)
 								: (
 									<div className={composerStyles.attachmentFileTile}>
-										<i className={file.type.startsWith('video/') ? 'ti ti-video' : file.type.startsWith('audio/') ? 'ti ti-music' : 'ti ti-file'} />
+										<Icon name={file.type.startsWith('video/') ? 'video' : file.type.startsWith('audio/') ? 'music' : 'file'} />
 										<span className={composerStyles.attachmentFileName}>{file.name}</span>
 									</div>
 								)}
@@ -114,7 +115,7 @@ export const PakkiComposerExtras = memo<PakkiComposerExtrasProps>(({
 									title={file.isSensitive ? i18n.ts.unmarkAsSensitive : i18n.ts.markAsSensitive}
 									onClick={() => onToggleSensitive(file.id)}
 								>
-									<i className={file.isSensitive ? 'ti ti-eye-off' : 'ti ti-eye'} />
+									<Icon name={file.isSensitive ? 'eye-off' : 'eye'} />
 								</button>
 								<button
 									type="button"
@@ -134,14 +135,14 @@ export const PakkiComposerExtras = memo<PakkiComposerExtrasProps>(({
 									title={i18n.ts.remove}
 									onClick={() => onRemoveFile(file.id)}
 								>
-									<i className="ti ti-x" />
+									<Icon name="x" />
 								</button>
 							</div>
 						</div>
 					))}
 					{uploadingCount > 0 && (
 						<div className={composerStyles.uploadingCard}>
-							<i className="ti ti-refresh" />
+							<Spinner size="xs" inline />
 							<span>{`${i18n.ts.upload} (${uploadingCount})`}</span>
 						</div>
 					)}
@@ -152,7 +153,7 @@ export const PakkiComposerExtras = memo<PakkiComposerExtrasProps>(({
 				<div className={composerStyles.pollEditor} data-pakki-poll-editor="true">
 					<div className={composerStyles.pollEditorHeader}>
 						<span className={composerStyles.pollEditorTitle}>
-							<i className="ti ti-chart-arrows" />
+							<Icon name="chart-arrows" />
 							<span>{i18n.ts.poll}</span>
 						</span>
 						<button
@@ -163,7 +164,7 @@ export const PakkiComposerExtras = memo<PakkiComposerExtrasProps>(({
 							title={i18n.ts.remove}
 							onClick={() => onChangePoll(null)}
 						>
-							<i className="ti ti-x" />
+							<Icon name="x" />
 						</button>
 					</div>
 					<div className={composerStyles.pollChoicesList}>
@@ -193,7 +194,7 @@ export const PakkiComposerExtras = memo<PakkiComposerExtrasProps>(({
 											choices: poll.choices.filter((_, i) => i !== idx),
 										})}
 									>
-										<i className="ti ti-x" />
+										<Icon name="x" />
 									</button>
 								)}
 							</div>
@@ -207,7 +208,7 @@ export const PakkiComposerExtras = memo<PakkiComposerExtrasProps>(({
 								className={composerStyles.pillToggle}
 								onClick={() => onChangePoll({ ...poll, choices: [...poll.choices, ''] })}
 							>
-								<i className="ti ti-plus" />
+								<Icon name="plus" />
 								<span>{i18n.ts.add}</span>
 							</button>
 						)}

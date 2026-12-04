@@ -132,8 +132,9 @@ export function VirtualizedFeed<T extends { id: string }>({
 	useEffect(() => {
 		const obs = new ResizeObserver((entries) => {
 			for (const entry of entries) {
-				const id = (entry.target as HTMLElement).dataset.virtualItem;
-				if (!id) continue;
+				const target = entry.target as HTMLElement;
+				const id = target.dataset.virtualItem;
+				if (!id || target.dataset.pakkiAnimating === 'true') continue;
 				const h = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
 				scheduleMeasure(id, h);
 			}
@@ -142,9 +143,19 @@ export function VirtualizedFeed<T extends { id: string }>({
 		for (const el of rowElsRef.current.values()) {
 			obs.observe(el);
 		}
+		const rootEl = rootRef.current;
+		const onRemeasure = (ev: Event) => {
+			const target = (ev.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-virtual-item]');
+			const id = target?.dataset.virtualItem;
+			if (!target || !id) return;
+			const h = target.getBoundingClientRect().height;
+			if (h > 0) scheduleMeasure(id, h);
+		};
+		rootEl?.addEventListener('pakki:virtual-remeasure', onRemeasure);
 		return () => {
 			obs.disconnect();
 			observerRef.current = null;
+			rootEl?.removeEventListener('pakki:virtual-remeasure', onRemeasure);
 			if (measureRafRef.current != null) {
 				window.cancelAnimationFrame(measureRafRef.current);
 				measureRafRef.current = null;

@@ -28,6 +28,7 @@ import { MentionGroupPopover } from '@/mfm/MentionGroupPopover.js';
 import { parseMfmCached } from '@/mfm/mfm-cache.js';
 import styles from '@/mfm/mfm.module.scss';
 import { cx } from '@/shell/h.js';
+import { Icon } from '@/ui/index.js';
 
 export type MfmRendererProps = {
 	text: string;
@@ -171,7 +172,7 @@ export const MfmRenderer = memo(({
 						}}
 					>
 						{renderNodes(token.children, scale, true, nodePath, true)}
-						{!self && <i className={cx('ti ti-external-link', styles.externalIcon)} />}
+						{!self && <Icon name="external-link" className={styles.externalIcon} />}
 					</a>
 				);
 			}
@@ -204,7 +205,7 @@ export const MfmRenderer = memo(({
 				return (
 					<div key={nodePath} className={styles.codeBlockRoot}>
 						<button type="button" className={cx('_button', styles.codeBlockCopy)} onClick={(ev) => { ev.stopPropagation(); copyToClipboard(token.props.code); }}>
-							<i className="ti ti-copy" />
+							<Icon name="copy" />
 						</button>
 						<pre className={cx('_selectable', styles.codeBlockPre)}><code>{token.props.code}</code></pre>
 					</div>
@@ -373,7 +374,7 @@ export const MfmRenderer = memo(({
 				const ux = Number.parseInt(child?.type === 'text' ? child.props.text : '', 10);
 				return (
 					<span key={nodePath} style={{ display: 'inline-block', fontSize: '90%', border: 'solid 1px var(--MI_THEME-divider)', borderRadius: '999px', padding: '4px 10px 4px 6px' }}>
-						<i className="ti ti-clock" style={{ marginRight: '0.25em' }} />
+						<Icon name="clock" style={{ marginRight: '0.25em' }} />
 						<span>{Number.isFinite(ux) ? dateTimeFormat.format(new Date(ux * 1000)) : i18n.ts._ago.invalid}</span>
 					</span>
 				);

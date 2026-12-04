@@ -3,15 +3,18 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Suspense, lazy, useEffect, useMemo } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { createStandalonePakkiBridge } from '@/core/bridge.js';
 import { useOverlaySnapshot } from '@/core/overlay.js';
-import { isTimelineRouteMatch, useRouteMatch } from '@/core/router.js';
+import { goBack, isTimelineRouteMatch, useRouteMatch, useRouteTransitionState } from '@/core/router.js';
 import { useSession } from '@/core/session.js';
 import { applyPakkiDocumentState } from '@/core/theme.js';
 import { OverlayPortals } from '@/modals/OverlayPortals.js';
+import { useEdgeSwipe } from '@/motion/gestures.js';
+import { RouteTransitionStage } from '@/motion/route-transition.js';
 import { PakkiApp } from '@/shell/PakkiApp.js';
 import { PakkiBanners } from '@/shell/PakkiBanners.js';
+import { isPakkiPeerRoute } from '@/shell/layout-rules.js';
 import { TimelineView } from '@/timeline/TimelineView.js';
 
 const MediaLightbox = lazy(() => import('@/modals/MediaLightbox.js').then((m) => ({ default: m.MediaLightbox })));
@@ -41,9 +44,27 @@ const InstanceInfoView = lazy(() => import('@/views/SimpleViews.js').then((m) =>
 
 export function App() {
 	const route = useRouteMatch();
+	const transition = useRouteTransitionState();
 	const { account } = useSession();
 	const { modals } = useOverlaySnapshot();
 	const bridge = useMemo(() => createStandalonePakkiBridge(), []);
+	const [isNarrow, setIsNarrow] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 720 : false));
+
+	useEffect(() => {
+		const onResize = () => setIsNarrow(window.innerWidth < 720);
+		window.addEventListener('resize', onResize);
+		return () => window.removeEventListener('resize', onResize);
+	}, []);
+
+	useEdgeSwipe({
+		enabled: isNarrow && !isPakkiPeerRoute(route.fullPath, Boolean(account), false),
+		edgeWidth: 24,
+		triggerPx: 76,
+		velocityPx: 380,
+		onMove: () => {},
+		onCommit: () => goBack(),
+		onCancel: () => {},
+	});
 
 	useEffect(() => {
 		return () => bridge.dispose();
@@ -82,7 +103,17 @@ export function App() {
 	return (
 		<>
 			<PakkiApp bridge={bridge} banners={<PakkiBanners />}>
-				{isDirectTimeline ? <TimelineView /> : <Suspense fallback={null}>{pageContent}</Suspense>}
+				{isDirectTimeline ? (
+					<TimelineView />
+				) : (
+					<RouteTransitionStage
+						routeKey={route.fullPath}
+						direction={transition.direction}
+						navSeq={transition.navSeq}
+					>
+						{pageContent}
+					</RouteTransitionStage>
+				)}
 			</PakkiApp>
 			<OverlayPortals />
 			{(modals.lightbox || modals.reactionPicker || modals.postForm || modals.drivePicker || modals.userPicker) && (

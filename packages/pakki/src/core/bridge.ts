@@ -41,7 +41,6 @@ import {
 	getAccount,
 	getInstance,
 	loadStoredAccounts,
-	openInDefaultUi,
 	patchAccount,
 	subscribeSession,
 	switchStoredAccount,
@@ -381,8 +380,8 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		},
 		loadStoredAccounts: () => loadStoredAccounts(),
 		switchStoredAccount: (accHost, id, needsSignin, username) => switchStoredAccount(accHost, id, needsSignin, username),
-		addExistingAccount: async () => openInDefaultUi('/signin'),
-		createAdditionalAccount: async () => openInDefaultUi('/signup'),
+		addExistingAccount: async () => navigateTo('/signin?add=1'),
+		createAdditionalAccount: async () => navigateTo('/signup'),
 		openInstanceMenu: (anchorEl) => {
 			const pos = anchorPosition(anchorEl);
 			const inst = getInstance();
@@ -394,8 +393,8 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			openContextMenu(menuItems, pos.x, pos.y);
 		},
 		clearCache: () => clearClientCache(),
-		openSignin: async () => openInDefaultUi('/signin'),
-		openSignup: async () => openInDefaultUi('/signup'),
+		openSignin: async () => navigateTo('/signin'),
+		openSignup: async () => navigateTo('/signup'),
 		loadTrends: async () => pakkiApiGet('hashtags/trend'),
 		reorderNavPrimary: (sourceId, targetId, position) => {
 			const acc = getAccount();

@@ -106,9 +106,7 @@
 
 .popoverInnerScroll {
 	overflow-y: auto;
-	width: 100%;
-	min-width: 0;
-	max-width: none;
+	overflow-x: hidden;
 }
 
 .memberRow {

@@ -6,8 +6,9 @@
 import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { bindShellScrollElement } from '@/core/router.js';
 import type { PakkiBridge, PakkiOverlayState, PakkiSlotTargets } from '@/core/types.js';
+import { getTopDismissableLayerZIndex } from '@/motion/layers.js';
 import { cx } from '@/shell/h.js';
-import { shouldUseWideLayout } from '@/shell/layout-rules.js';
+import { isPakkiPeerRoute, shouldUseWideLayout } from '@/shell/layout-rules.js';
 import shellStyles from '@/shell/pakki-shell.module.scss';
 import { PakkiCommandPalette } from '@/shell/PakkiCommandPalette.js';
 import { PakkiMobileNav } from '@/shell/PakkiMobileNav.js';
@@ -18,6 +19,7 @@ import { PakkiSideDrawer } from '@/shell/PakkiSideDrawer.js';
 import { PakkiTopBar } from '@/shell/PakkiTopBar.js';
 import { useDrawerStageDrag } from '@/shell/use-drawer-stage-drag.js';
 import { usePakkiNavDrag } from '@/shell/use-pakki-nav-drag.js';
+import { Icon } from '@/ui/index.js';
 
 type PakkiAppProps = {
 	bridge: PakkiBridge;
@@ -92,6 +94,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, banners, ch
 		drawerOpen,
 		isMobile,
 		viewport: snapshot.viewport,
+		canEdgeOpen: isPakkiPeerRoute(snapshot.fullPath, Boolean(snapshot.user), Boolean(snapshot.user?.chatAvailable)),
 		onSetOverlay: setOverlay,
 	});
 
@@ -112,6 +115,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, banners, ch
 				return;
 			}
 			if (ev.key === 'Escape') {
+				if (getTopDismissableLayerZIndex() > 0) return;
 				setOverlay((prev) => prev.kind === 'none' ? prev : { kind: 'none' });
 				return;
 			}
@@ -290,7 +294,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, banners, ch
 					}}
 				>
 					<span className={shellStyles.navIconWrap}>
-						<i className={navDrag.active.item.icon} />
+						<Icon name={navDrag.active.item.icon} />
 					</span>
 					{!(snapshot.viewport === 'compact' && navDrag.active.source === 'primary') && (
 						<span className={shellStyles.navLabel}>{navDrag.active.item.label}</span>

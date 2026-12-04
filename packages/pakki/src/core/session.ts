@@ -203,20 +203,6 @@ export function switchUiMode(target: UiMode): void {
 	window.location.reload();
 }
 
-export function openInDefaultUi(path?: string): void {
-	if (typeof window === 'undefined') return;
-	const target = path ?? `${window.location.pathname}${window.location.search}${window.location.hash}`;
-	const url = new URL(target, window.location.origin);
-	url.searchParams.set('ui', 'default');
-	if (hasPendingLegacyDeviceSync()) {
-		void flushLegacyDeviceSync().finally(() => {
-			window.location.href = url.toString();
-		});
-		return;
-	}
-	window.location.href = url.toString();
-}
-
 export async function refreshInstanceIfStale(force = false): Promise<Misskey.entities.MetaDetailed> {
 	const fetchedAt = Number.parseInt(pakkiStorage.getItem('instanceApiFetchedAt') ?? '0', 10) || 0;
 	if (!force && fetchedAt > 0 && Date.now() - fetchedAt < 1000 * 60 * 60 && currentInstance.version) {
@@ -357,14 +343,14 @@ export async function switchStoredAccount(
 	username?: string,
 ): Promise<void> {
 	if (needsSignin || accountHost !== host) {
-		openInDefaultUi(username ? `/signin?username=${encodeURIComponent(username)}` : '/signin');
+		window.location.href = username ? `/signin?username=${encodeURIComponent(username)}` : '/signin';
 		return;
 	}
 	const state = (await idbGet(ACCOUNT_DEVICE_STATE_KEY)) as { accountTokens?: Record<string, string> } | undefined;
 	const legacy = await readLegacyStoredAccounts(idbGet, host);
 	const token = state?.accountTokens?.[`${accountHost}/${id}`] ?? legacy.find((a) => a.id === id)?.token;
 	if (!token) {
-		openInDefaultUi('/signin');
+		window.location.href = '/signin';
 		return;
 	}
 	const res = await window.fetch(`${apiUrl}/i`, {
@@ -373,7 +359,7 @@ export async function switchStoredAccount(
 		body: JSON.stringify({ i: token }),
 	});
 	if (!res.ok) {
-		openInDefaultUi('/signin');
+		window.location.href = '/signin';
 		return;
 	}
 	const me = (await res.json()) as Misskey.entities.MeDetailed;

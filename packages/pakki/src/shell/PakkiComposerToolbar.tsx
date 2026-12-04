@@ -8,6 +8,7 @@ import { i18n } from '@/core/i18n.js';
 import type { PakkiNoteVisibility, PakkiReactionAcceptance } from '@/core/types.js';
 import { cx } from '@/shell/h.js';
 import composerStyles from '@/shell/pakki-composer.module.scss';
+import { Icon } from '@/ui/index.js';
 
 const RING_RADIUS = 10;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
@@ -92,7 +93,7 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 						aria-label={`${i18n.ts.attachFile} (${i18n.ts.upload})`}
 						onClick={onClickUpload}
 					>
-						<i className="ti ti-upload" />
+						<Icon name="upload" />
 					</button>
 					<button
 						type="button"
@@ -103,7 +104,7 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 						aria-label={i18n.ts.poll}
 						onClick={onTogglePoll}
 					>
-						<i className="ti ti-chart-arrows" />
+						<Icon name="chart-arrows" />
 					</button>
 					<button
 						type="button"
@@ -113,7 +114,7 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 						aria-label={i18n.ts.emoji}
 						onClick={(ev) => onPickEmoji(ev.currentTarget)}
 					>
-						<i className="ti ti-mood-smile" />
+						<Icon name="mood-smile" />
 					</button>
 					<button
 						type="button"
@@ -123,7 +124,7 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 						title={i18n.ts.visibility}
 						onClick={onCycleVisibility}
 					>
-						<i className={visInfo.icon} />
+						<Icon name={visInfo.icon} />
 						<span>{visInfo.label}</span>
 					</button>
 					<button
@@ -136,7 +137,7 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 						data-pakki-composer-more="true"
 						onClick={onToggleAdvancedTools}
 					>
-						<i className="ti ti-dots" />
+						<Icon name="dots" />
 					</button>
 				</div>
 
@@ -200,7 +201,7 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 						aria-label={`${i18n.ts.attachFile} (${i18n.ts.fromDrive})`}
 						onClick={onPickDrive}
 					>
-						<i className="ti ti-cloud" />
+						<Icon name="cloud" />
 					</button>
 					<button
 						type="button"
@@ -211,7 +212,7 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 						aria-label={i18n.ts.useCw}
 						onClick={onToggleCw}
 					>
-						<i className="ti ti-eye-off" />
+						<Icon name="eye-off" />
 					</button>
 					{visibility !== 'specified' && (
 						<button
@@ -223,7 +224,7 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 							aria-label={i18n.ts._visibility.disableFederation}
 							onClick={onToggleLocalOnly}
 						>
-							<i className={localOnly ? 'ti ti-rocket-off' : 'ti ti-rocket'} />
+							<Icon name={localOnly ? 'rocket-off' : 'rocket'} />
 						</button>
 					)}
 					<select
@@ -253,7 +254,7 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 							aria-label={i18n.ts._pakki.openFullComposer}
 							onClick={onOpenFullEditor}
 						>
-							<i className="ti ti-maximize" />
+							<Icon name="maximize" />
 						</button>
 					)}
 				</div>

@@ -10,6 +10,7 @@ import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
 import { pakkiApi } from '@/core/api.js';
 import { applyNoteUpdatedEvent, markNoteDeleted } from '@/core/entity-store.js';
 import { i18n } from '@/core/i18n.js';
+import { Icon } from '@/ui/index.js';
 import {
 	alertDialog,
 	confirmDialog,
@@ -277,7 +278,7 @@ export const NoteActions = memo(({
 					openPostForm({ reply: appearNote, channel: appearNote.channel });
 				}}
 			>
-				<i className="ti ti-arrow-back-up" />
+				<Icon name="arrow-back-up" />
 				{appearNote.repliesCount > 0 && (
 					<p className={styles.footerButtonCount}>{formatNumberCount(appearNote.repliesCount)}</p>
 				)}
@@ -298,14 +299,14 @@ export const NoteActions = memo(({
 						void toggleRenote();
 					}}
 				>
-					<i className="ti ti-repeat" />
+					<Icon name="repeat" motion="pop" />
 					{appearNote.renoteCount > 0 && (
 						<p className={styles.footerButtonCount}>{formatNumberCount(appearNote.renoteCount)}</p>
 					)}
 				</button>
 			) : (
 				<button type="button" className={cx('_button', footerButtonClass)} disabled>
-					<i className="ti ti-ban" />
+					<Icon name="ban" />
 				</button>
 			)}
 
@@ -322,7 +323,7 @@ export const NoteActions = memo(({
 					openPostForm({ renote: appearNote });
 				}}
 			>
-				<i className="ti ti-quote" />
+				<Icon name="quote" />
 			</button>
 
 			<button
@@ -372,9 +373,9 @@ export const NoteActions = memo(({
 				}}
 			>
 				{myReaction == null ? (
-					<i className="ti ti-heart" />
+					<Icon name="heart" />
 				) : isPakkiHeartReaction(myReaction) ? (
-					<i className={cx('ti ti-heart-filled', styles.pakkiHeartFilled)} />
+					<Icon name="heart" filled motion="pop" className={styles.pakkiHeartFilled} />
 				) : (
 					<span className={styles.pakkiCustomReactionWrap}>
 						<ReactionIcon reaction={myReaction} emojiUrl={customEmojiUrl} />
@@ -394,12 +395,12 @@ export const NoteActions = memo(({
 						void alertDialog(i18n.ts.clip, 'info');
 					}}
 				>
-					<i className="ti ti-paperclip" />
+					<Icon name="paperclip" />
 				</button>
 			)}
 
 			<button type="button" className={cx('_button', footerButtonClass)} onClick={showMenu}>
-				<i className="ti ti-dots" />
+				<Icon name="dots" />
 			</button>
 		</footer>
 	);

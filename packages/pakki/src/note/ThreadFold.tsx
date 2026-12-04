@@ -5,25 +5,27 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type * as Misskey from 'misskey-js';
-import { clamp, easeOutCubic, lerp, runPakkiTween, shouldAnimatePakki, type PakkiMotionHandle } from '@/core/motion.js';
+import { clamp, easeOutCubic, lerp, shouldAnimatePakki } from '@/core/motion.js';
 import { formatPakkiCopy, getPakkiCopy } from '@/core/pakki-copy.js';
 import { usePref } from '@/core/preferences.js';
-import { subscribeRoute } from '@/core/router.js';
+import { getShellScrollElement, subscribeRoute } from '@/core/router.js';
+import { motionEnabled, runLoopTween } from '@/motion/spring.js';
 import { getStaticImageUrl } from '@/note/media-proxy.js';
 import { NoteSub } from '@/note/NoteSub.js';
 import { LoadingSpinner } from '@/note/Primitives.js';
 import {
+	MAX_MORPH_AVATARS,
 	buildMorphFrame,
 	measureDotsPlanFromDom,
 	type MeasuredDotsPlan,
-	type MorphItem,
 } from '@/note/thread-fold-morph.js';
 import styles from '@/note/thread-fold.module.scss';
 import { cx } from '@/shell/h.js';
 import { fetchThreadConversation, getCachedThreadConversation } from '@/timeline/thread-conversation-cache.js';
 
-const EXPAND_DURATION_MS = 480;
-const COLLAPSE_DURATION_MS = 380;
+const EXPAND_DURATION_MS = 440;
+const COLLAPSE_DURATION_MS = 340;
+const MORPH_SLOTS = [0, 1, 2] as const;
 
 export const ThreadFold = memo(({
 	fetchNoteId,
@@ -51,6 +53,12 @@ export const ThreadFold = memo(({
 	const dotsEl = useRef<HTMLDivElement | null>(null);
 	const middleWrapEl = useRef<HTMLDivElement | null>(null);
 	const middleInnerEl = useRef<HTMLDivElement | null>(null);
+	const morphLayerEl = useRef<HTMLDivElement | null>(null);
+	const morphAvRefs = useRef<(HTMLDivElement | null)[]>([]);
+	const morphDotRefs = useRef<(HTMLSpanElement | null)[]>([]);
+	const morphImgRefs = useRef<(HTMLImageElement | null)[]>([]);
+	const morphLnRefs = useRef<(HTMLDivElement | null)[]>([]);
+	const rowWrapRefs = useRef<(HTMLDivElement | null)[]>([]);
 
 	const hasInlineNotes = (inlineNotes?.length ?? 0) > 0;
 	const foldIdentityKey = useMemo(() => [
@@ -67,14 +75,11 @@ export const ThreadFold = memo(({
 	const [loading, setLoading] = useState(false);
 	const [animating, setAnimating] = useState(false);
 	const [notesMounted, setNotesMounted] = useState(false);
-	const [animProgress, setAnimProgress] = useState(0);
-	const [spineScale, setSpineScale] = useState(0);
-	const [morphItems, setMorphItems] = useState<MorphItem[]>([]);
-	const [maskedAvatarIndices, setMaskedAvatarIndices] = useState<Set<number>>(() => new Set());
 
-	const motionRef = useRef<PakkiMotionHandle | null>(null);
+	const stopTweenRef = useRef<(() => void) | null>(null);
 	const runTokenRef = useRef(0);
 	const currentHeightRef = useRef(0);
+	const progressRef = useRef(0);
 	const lastPlanRef = useRef<MeasuredDotsPlan | null>(null);
 	const pendingOpenStartRef = useRef(false);
 	const expandedRef = useRef(expanded);
@@ -121,11 +126,30 @@ export const ThreadFold = memo(({
 		return expanded ? getPakkiCopy('collapseThread') : getPakkiCopy('expandThread');
 	}, [displayNotes.length, expanded, hasInlineNotes, inlineNotes]);
 
-	const cancelMotion = useCallback(() => {
-		if (motionRef.current) {
-			motionRef.current.cancel();
-			motionRef.current = null;
+	const toggleVirtualAnimatingMark = useCallback((active: boolean) => {
+		const vItem = stageWrapEl.current?.closest<HTMLElement>('[data-virtual-item]');
+		if (!vItem) return;
+		if (active) {
+			vItem.dataset.pakkiAnimating = 'true';
+		} else {
+			delete vItem.dataset.pakkiAnimating;
+			vItem.dispatchEvent(new CustomEvent('pakki:virtual-remeasure', { bubbles: true }));
 		}
+	}, []);
+
+	const hideAllMorphSlots = useCallback(() => {
+		if (morphLayerEl.current) morphLayerEl.current.style.display = 'none';
+		for (const i of MORPH_SLOTS) {
+			const av = morphAvRefs.current[i];
+			const ln = morphLnRefs.current[i];
+			if (av) av.style.display = 'none';
+			if (ln) ln.style.display = 'none';
+		}
+	}, []);
+
+	const cancelMotion = useCallback(() => {
+		stopTweenRef.current?.();
+		stopTweenRef.current = null;
 	}, []);
 
 	const settleImmediate = useCallback((nextExpanded: boolean) => {
@@ -134,19 +158,27 @@ export const ThreadFold = memo(({
 		cancelMotion();
 		animatingRef.current = false;
 		expandedRef.current = nextExpanded;
+		progressRef.current = nextExpanded ? 1 : 0;
+		hideAllMorphSlots();
 		setAnimating(false);
-		setMorphItems([]);
-		setMaskedAvatarIndices(new Set());
 		setExpanded(nextExpanded);
 		setNotesMounted(nextExpanded);
-		setAnimProgress(nextExpanded ? 1 : 0);
-		setSpineScale(nextExpanded ? 1 : 0);
+		if (spineEl.current) {
+			spineEl.current.style.transform = `scaleY(${nextExpanded ? 1 : 0})`;
+		}
 		currentHeightRef.current = nextExpanded && middleInnerEl.current ? middleInnerEl.current.scrollHeight : 0;
 		if (middleWrapEl.current) {
 			middleWrapEl.current.style.height = '';
 		}
+		for (const row of rowWrapRefs.current) {
+			if (row) {
+				row.style.opacity = '';
+				row.style.transform = '';
+			}
+		}
+		toggleVirtualAnimatingMark(false);
 		onLineProgress?.({ connected: nextExpanded, scale: nextExpanded ? 1 : 0 });
-	}, [cancelMotion, onLineProgress]);
+	}, [cancelMotion, hideAllMorphSlots, onLineProgress, toggleVirtualAnimatingMark]);
 
 	useEffect(() => {
 		setLoading(false);
@@ -184,10 +216,57 @@ export const ThreadFold = memo(({
 		})
 	), [displayNotes, resolveMorphAvatarUrl]);
 
+	const writeMorphSlots = useCallback((plan: MeasuredDotsPlan, curP: number, curH: number) => {
+		const frames = buildMorphFrame(plan, curP, curH);
+		if (morphLayerEl.current) morphLayerEl.current.style.display = 'block';
+		for (const i of MORPH_SLOTS) {
+			const av = morphAvRefs.current[i];
+			const ln = morphLnRefs.current[i];
+			if (av) av.style.display = 'none';
+			if (ln) ln.style.display = 'none';
+		}
+		for (const item of frames) {
+			if (item.kind === 'avatar') {
+				const av = morphAvRefs.current[item.index];
+				const dot = morphDotRefs.current[item.index];
+				const img = morphImgRefs.current[item.index];
+				if (!av) continue;
+				av.style.display = 'block';
+				av.style.width = `${item.targetSize}px`;
+				av.style.height = `${item.targetSize}px`;
+				av.style.left = `${item.centerX - item.targetSize / 2}px`;
+				av.style.borderRadius = item.borderRadius;
+				av.style.transform = `translate3d(0, ${(item.currentCenterY - item.targetSize / 2).toFixed(2)}px, 0) scale(${item.scale.toFixed(4)})`;
+				if (dot) dot.style.opacity = item.dotOpacity.toFixed(3);
+				if (img) {
+					if (item.avatarUrl) {
+						if (img.getAttribute('src') !== item.avatarUrl) {
+							img.src = item.avatarUrl;
+						}
+						img.style.display = 'block';
+						img.style.opacity = item.imgOpacity.toFixed(3);
+						img.style.borderRadius = item.borderRadius;
+					} else {
+						img.style.display = 'none';
+					}
+				}
+			} else {
+				const ln = morphLnRefs.current[item.index];
+				if (!ln) continue;
+				ln.style.display = 'block';
+				ln.style.left = `${item.centerX - 1.75}px`;
+				ln.style.width = `${item.width.toFixed(2)}px`;
+				ln.style.height = `${item.height.toFixed(2)}px`;
+				ln.style.transform = `translate3d(${((3.5 - item.width) / 2).toFixed(2)}px, ${item.top.toFixed(2)}px, 0)`;
+				ln.style.opacity = item.opacity.toFixed(3);
+			}
+		}
+	}, []);
+
 	const runTransition = useCallback((expanding: boolean, planOverride?: MeasuredDotsPlan | null) => {
 		const wrapEl = middleWrapEl.current;
 		const innerEl = middleInnerEl.current;
-		if (!wrapEl || !innerEl || !shouldAnimatePakki()) {
+		if (!wrapEl || !innerEl || !shouldAnimatePakki() || !motionEnabled()) {
 			settleImmediate(expanding);
 			return;
 		}
@@ -200,45 +279,63 @@ export const ThreadFold = memo(({
 
 		const token = ++runTokenRef.current;
 		cancelMotion();
+		toggleVirtualAnimatingMark(true);
 
-		const fromP = animatingRef.current ? animProgress : (expanding ? 0 : 1);
+		const fromP = animatingRef.current ? progressRef.current : (expanding ? 0 : 1);
 		const toP = expanding ? 1 : 0;
 		const fromH = animatingRef.current
 			? currentHeightRef.current
-			: (expanding ? 0 : wrapEl.getBoundingClientRect().height || plan.totalHeight);
+			: (expanding ? 0 : (wrapEl.getBoundingClientRect().height || plan.totalHeight));
 		const toH = expanding ? plan.totalHeight : 0;
+
+		const stageTopAtStart = stageWrapEl.current?.getBoundingClientRect().top ?? 999;
+		const scroller = !expanding && stageTopAtStart < 16 ? getShellScrollElement() : null;
 
 		animatingRef.current = true;
 		expandedRef.current = expanding;
 		setAnimating(true);
 		setExpanded(expanding);
 		setNotesMounted(true);
-		setMaskedAvatarIndices(new Set(plan.targets.map((_, idx) => idx)));
 		wrapEl.style.height = `${fromH.toFixed(1)}px`;
+		if (expanding) {
+			onLineProgress?.({ connected: true, scale: 1 });
+		}
 
-		motionRef.current = runPakkiTween({
+		let prevH = fromH;
+		stopTweenRef.current = runLoopTween({
 			durationMs: expanding ? EXPAND_DURATION_MS : COLLAPSE_DURATION_MS,
 			from: 0,
 			to: 1,
 			easing: easeOutCubic,
-			onUpdate: (easedT) => {
+			onWrite: (easedT) => {
 				if (token !== runTokenRef.current || !stageWrapEl.current?.isConnected) {
 					cancelMotion();
 					return;
 				}
 				const curP = lerp(fromP, toP, easedT);
 				const curH = lerp(fromH, toH, easedT);
+				const dH = prevH - curH;
+				prevH = curH;
 				currentHeightRef.current = curH;
-				setAnimProgress(curP);
+				progressRef.current = curP;
+
 				if (middleWrapEl.current) {
 					middleWrapEl.current.style.height = `${curH.toFixed(1)}px`;
 				}
-				setSpineScale(clamp((curP - 0.14) / 0.56, 0, 1));
-				onLineProgress?.({
-					connected: curP > 0.001,
-					scale: clamp(curP / 0.45, 0, 1),
-				});
-				setMorphItems(buildMorphFrame(plan, curP, curH));
+				if (spineEl.current) {
+					spineEl.current.style.transform = `scaleY(${clamp((curP - 0.14) / 0.56, 0, 1).toFixed(4)})`;
+				}
+				for (let idx = 0; idx < rowWrapRefs.current.length; idx++) {
+					const row = rowWrapRefs.current[idx];
+					if (!row) continue;
+					const p = clamp((curP - idx * 0.05) / 0.85, 0, 1);
+					row.style.opacity = p.toFixed(3);
+					row.style.transform = `translate3d(0, ${((1 - p) * -6).toFixed(2)}px, 0)`;
+				}
+				writeMorphSlots(plan, curP, curH);
+				if (scroller && dH > 0) {
+					scroller.scrollTop = Math.max(0, scroller.scrollTop - dH);
+				}
 			},
 			onComplete: () => {
 				if (token === runTokenRef.current) {
@@ -246,7 +343,7 @@ export const ThreadFold = memo(({
 				}
 			},
 		});
-	}, [animProgress, cancelMotion, measureExpansionPlan, onLineProgress, settleImmediate]);
+	}, [cancelMotion, measureExpansionPlan, onLineProgress, settleImmediate, toggleVirtualAnimatingMark, writeMorphSlots]);
 
 	useLayoutEffect(() => {
 		if (!notesMounted || !pendingOpenStartRef.current) return;
@@ -315,7 +412,7 @@ export const ThreadFold = memo(({
 					<div
 						ref={spineEl}
 						className={styles.threadFoldSpine}
-						style={{ transform: `scaleY(${spineScale.toFixed(4)})` }}
+						style={{ transform: `scaleY(${expanded && !animating ? 1 : 0})` }}
 						data-pakki-thread-fold-spine="true"
 						aria-hidden="true"
 					/>
@@ -340,49 +437,29 @@ export const ThreadFold = memo(({
 				)}
 			</div>
 
-			{morphItems.length > 0 && (
-				<div className={styles.morphLayer} data-pakki-thread-morph="true" aria-hidden="true">
-					{morphItems.map((item) => (
-						item.kind === 'avatar' ? (
-							<div
-								key={`av-${item.index}`}
-								data-pakki-thread-morph-avatar="true"
-								className={styles.morphAvatarItem}
-								style={{
-									width: `${item.targetSize}px`,
-									height: `${item.targetSize}px`,
-									left: `${item.centerX - item.targetSize / 2}px`,
-									transform: `translate3d(0, ${(item.currentCenterY - item.targetSize / 2).toFixed(2)}px, 0) scale(${item.scale.toFixed(4)})`,
-									borderRadius: item.borderRadius,
-								}}
-							>
-								<span className={styles.morphDotCore} style={{ opacity: item.dotOpacity.toFixed(3) }} />
-								{item.avatarUrl && (
-									<img
-										src={item.avatarUrl}
-										alt=""
-										className={styles.morphAvatarImg}
-										style={{ opacity: item.imgOpacity.toFixed(3), borderRadius: item.borderRadius }}
-									/>
-								)}
-							</div>
-						) : (
-							<div
-								key={`ln-${item.index}`}
-								data-pakki-thread-morph-line="true"
-								className={styles.morphLineItem}
-								style={{
-									left: `${item.centerX - 1.75}px`,
-									width: `${item.width.toFixed(2)}px`,
-									height: `${item.height.toFixed(2)}px`,
-									transform: `translate3d(${((3.5 - item.width) / 2).toFixed(2)}px, ${item.top.toFixed(2)}px, 0)`,
-									opacity: item.opacity.toFixed(3),
-								}}
-							/>
-						)
-					))}
-				</div>
-			)}
+			<div ref={morphLayerEl} className={styles.morphLayer} data-pakki-thread-morph="true" style={{ display: 'none' }} aria-hidden="true">
+				{MORPH_SLOTS.map((slotIdx) => (
+					<div
+						key={`slot-av-${slotIdx}`}
+						ref={(el) => { morphAvRefs.current[slotIdx] = el; }}
+						data-pakki-thread-morph-avatar="true"
+						className={styles.morphAvatarItem}
+						style={{ display: 'none' }}
+					>
+						<span ref={(el) => { morphDotRefs.current[slotIdx] = el; }} className={styles.morphDotCore} />
+						<img ref={(el) => { morphImgRefs.current[slotIdx] = el; }} alt="" className={styles.morphAvatarImg} style={{ display: 'none' }} />
+					</div>
+				))}
+				{MORPH_SLOTS.map((slotIdx) => (
+					<div
+						key={`slot-ln-${slotIdx}`}
+						ref={(el) => { morphLnRefs.current[slotIdx] = el; }}
+						data-pakki-thread-morph-line="true"
+						className={styles.morphLineItem}
+						style={{ display: 'none' }}
+					/>
+				))}
+			</div>
 
 			<div
 				ref={middleWrapEl}
@@ -397,25 +474,19 @@ export const ThreadFold = memo(({
 			>
 				{notesMounted && (
 					<div ref={middleInnerEl} className={styles.threadMiddleInner}>
-						{displayNotes.map((mid, idx) => {
-							const p = animating ? clamp((animProgress - idx * 0.05) / 0.85, 0, 1) : 1;
-							const rowStyle = animating
-								? { opacity: p.toFixed(3), transform: `translate3d(0, ${((1 - p) * -6).toFixed(2)}px, 0)` }
-								: undefined;
-							return (
-								<div key={mid.id} style={rowStyle}>
-									<NoteSub
-										note={mid}
-										embedded
-										nested
-										threadContinue
-										hideReplyIcon
-										hideAvatar={maskedAvatarIndices.has(idx)}
-										data-pakki-thread-middle-note="true"
-									/>
-								</div>
-							);
-						})}
+						{displayNotes.map((mid, idx) => (
+							<div key={mid.id} ref={(el) => { rowWrapRefs.current[idx] = el; }}>
+								<NoteSub
+									note={mid}
+									embedded
+									nested
+									threadContinue
+									hideReplyIcon
+									hideAvatar={animating && idx < MAX_MORPH_AVATARS}
+									data-pakki-thread-middle-note="true"
+								/>
+							</div>
+						))}
 					</div>
 				)}
 			</div>

@@ -22,6 +22,7 @@ import { toUnicodeHost } from '@/mfm/instance-info.js';
 import styles from '@/mfm/mfm.module.scss';
 import { getProxiedImageUrl, getStaticImageUrl } from '@/note/media-proxy.js';
 import { cx } from '@/shell/h.js';
+import { Icon } from '@/ui/index.js';
 
 export function safeParseFloat(str: unknown): number | null {
 	if (typeof str !== 'string' || str === '') return null;
@@ -78,7 +79,7 @@ export const MfmUrlNode = memo(({ url }: { url: string }) => {
 			)}
 			<span className={styles.urlQuery}>{parsed.query}</span>
 			<span className={styles.urlHash}>{parsed.hash}</span>
-			{!self && <i className={cx('ti ti-external-link', styles.externalIcon)} />}
+			{!self && <Icon name="external-link" className={styles.externalIcon} />}
 		</a>
 	);
 });
@@ -183,7 +184,7 @@ export const MfmSearchBox = memo(({ query }: { query: string }) => {
 					window.open(`https://www.google.com/search?${sp.toString()}`, '_blank', 'noopener');
 				}}
 			>
-				<i className="ti ti-search" /> {i18n.ts.searchByGoogle}
+				<Icon name="search" /> {i18n.ts.searchByGoogle}
 			</button>
 		</div>
 	);

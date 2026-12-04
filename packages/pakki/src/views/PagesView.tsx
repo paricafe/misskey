@@ -12,7 +12,7 @@ import { i18n } from '@/core/i18n.js';
 import { openContextMenu, openLightbox, openPostForm, showToast } from '@/core/overlay.js';
 import { copyToClipboard } from '@/core/pakki-copy.js';
 import { navigateTo } from '@/core/router.js';
-import { getAccount, getInstance, openInDefaultUi } from '@/core/session.js';
+import { getAccount, getInstance } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
 import { NoteCard } from '@/note/NoteCard.js';
 import { NoteMediaGrid } from '@/note/NoteMediaGrid.js';
@@ -212,7 +212,7 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 										</div>
 										<div className={styles.bannerActions}>
 											{me?.id === page.userId && (
-												<button type="button" className={cx('_button', styles.actionIconBtn)} onClick={() => openInDefaultUi(`/pages/edit/${page.id}`)}>
+												<button type="button" className={cx('_button', styles.actionIconBtn)} onClick={() => navigateTo(`/pages/edit/${page.id}`)}>
 													<i className="ti ti-pencil ti-fw" />
 												</button>
 											)}
@@ -247,7 +247,7 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 								</button>
 								<div className={styles.pageActionsRight}>
 									{me?.id === page.userId && (
-										<button type="button" className={cx('_button', styles.actionIconBtn)} onClick={() => openInDefaultUi(`/pages/edit/${page.id}`)}>
+										<button type="button" className={cx('_button', styles.actionIconBtn)} onClick={() => navigateTo(`/pages/edit/${page.id}`)}>
 											<i className="ti ti-pencil ti-fw" />
 										</button>
 									)}

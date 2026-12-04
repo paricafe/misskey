@@ -4,112 +4,108 @@
  */
 
 import { memo, useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 import type * as Misskey from 'misskey-js';
 import { acct } from '@@/js/user.js';
 import { pakkiApi } from '@/core/api.js';
 import { i18n } from '@/core/i18n.js';
 import { resolveUserPicker, useOverlaySnapshot } from '@/core/overlay.js';
 import styles from '@/modals/modals.module.scss';
-import { cx } from '@/shell/h.js';
+import polish from '@/modals/overlay-polish.module.scss';
+import { Button, Icon, Input, Modal, Spinner } from '@/ui/index.js';
 
 export const UserPickerModal = memo(() => {
 	const { modals } = useOverlaySnapshot();
 	const picker = modals.userPicker;
 	const [query, setQuery] = useState('');
-	const [users, setUsers] = useState<Misskey.entities.UserDetailed[]>([]);
+	const [users, setUsers] = useState<Misskey.entities.UserLite[]>([]);
 	const [loading, setLoading] = useState(false);
 
 	useEffect(() => {
 		if (!picker) return;
 		setQuery('');
-		const onKey = (ev: KeyboardEvent) => {
-			if (ev.key === 'Escape') resolveUserPicker(null);
-		};
-		window.addEventListener('keydown', onKey);
-		return () => window.removeEventListener('keydown', onKey);
 	}, [picker]);
 
 	useEffect(() => {
 		if (!picker) return;
-		let cancelled = false;
-		const timer = window.setTimeout(async () => {
+		let alive = true;
+		const timer = window.setTimeout(() => {
 			setLoading(true);
-			try {
-				const res = await pakkiApi<Misskey.entities.UserDetailed[]>('users/search', {
-					query: query.trim() || ' ',
-					limit: 20,
+			const req = query.trim()
+				? pakkiApi('users/search-by-username-and-host', { username: query.trim(), limit: 20 })
+				: pakkiApi('users', { limit: 20, origin: 'local' });
+			void req
+				.then((list) => {
+					if (alive) setUsers(list as Misskey.entities.UserLite[]);
+				})
+				.catch(() => {
+					if (alive) setUsers([]);
+				})
+				.finally(() => {
+					if (alive) setLoading(false);
 				});
-				if (!cancelled) setUsers(Array.isArray(res) ? res : []);
-			} catch {
-				if (!cancelled) setUsers([]);
-			} finally {
-				if (!cancelled) setLoading(false);
-			}
 		}, 160);
 		return () => {
-			cancelled = true;
+			alive = false;
 			window.clearTimeout(timer);
 		};
 	}, [picker, query]);
 
-	if (!picker) return null;
-
-	return createPortal(
-		<div className={styles.backdrop} onClick={() => resolveUserPicker(null)}>
-			<div
-				className={styles.dialogBox}
-				role="dialog"
-				aria-modal="true"
-				aria-label={i18n.ts.selectUser}
-				onClick={(ev) => ev.stopPropagation()}
-			>
-				<h3 className={styles.dialogTitle}>{i18n.ts.selectUser}</h3>
-				<input
-					type="search"
-					value={query}
-					className={styles.dialogInput}
-					placeholder={i18n.ts.search}
-					autoFocus
-					onChange={(ev) => setQuery(ev.target.value)}
-				/>
-				<div className={styles.listGrid}>
+	return (
+		<Modal
+			open={Boolean(picker)}
+			tier="modal"
+			width={460}
+			title={i18n.ts.selectUser}
+			icon="users"
+			onClose={() => resolveUserPicker(null)}
+			footer={<Button onClick={() => resolveUserPicker(null)}>{i18n.ts.cancel}</Button>}
+		>
+			{picker && (
+				<div className={polish.pickerBodyStack}>
+					<Input
+						autoFocus
+						value={query}
+						onChange={setQuery}
+						placeholder={i18n.ts.search}
+						icon="search"
+						clearable
+					/>
 					{loading ? (
-						<div className={styles.dialogBody}>{i18n.ts.loading}</div>
+						<div className={polish.centerSpinner}>
+							<Spinner size="md" inline />
+							<span>{i18n.ts.loading}</span>
+						</div>
 					) : users.length === 0 ? (
-						<div className={styles.dialogBody}>{i18n.ts.noUsers}</div>
+						<div className={polish.centerSpinner}>
+							<Icon name="user-off" size={20} />
+							<span>{i18n.ts.noUsers}</span>
+						</div>
 					) : (
-						users.map((user) => (
-							<button
-								key={user.id}
-								type="button"
-								className={styles.listRow}
-								onClick={() => resolveUserPicker(user)}
-							>
-								<img
-									src={user.avatarUrl}
-									alt=""
-									style={{ width: '32px', height: '32px', borderRadius: 'var(--pakki-radius-avatar, 26%)', objectFit: 'cover', flexShrink: 0 }}
-								/>
-								<span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-									<strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-										{user.name || user.username}
-									</strong>
-									<small style={{ color: 'var(--pakki-fg-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-										@{acct(user)}
-									</small>
-								</span>
-							</button>
-						))
+						<div className={styles.listGrid}>
+							{users.map((user) => (
+								<button
+									key={user.id}
+									type="button"
+									className={styles.listRow}
+									onClick={() => resolveUserPicker(user)}
+								>
+									<img
+										src={user.avatarUrl ?? ''}
+										alt=""
+										style={{ width: '34px', height: '34px', borderRadius: '999px', objectFit: 'cover' }}
+									/>
+									<div style={{ minWidth: 0, flex: '1 1 auto' }}>
+										<div style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+											{user.name ?? user.username}
+										</div>
+										<div style={{ fontSize: '0.8rem', opacity: 0.7 }}>@{acct(user)}</div>
+									</div>
+								</button>
+							))}
+						</div>
 					)}
 				</div>
-				<div className={styles.dialogActions}>
-					<button type="button" className={styles.btn} onClick={() => resolveUserPicker(null)}>
-						{i18n.ts.cancel}
-					</button>
-				</div>
-			</div>
-		</div>,
-		window.document.body,
+			)}
+		</Modal>
 	);
 });

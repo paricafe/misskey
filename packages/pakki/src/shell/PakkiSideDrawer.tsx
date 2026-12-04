@@ -10,6 +10,7 @@ import type { PakkiBridgeActions, PakkiContrastLevel, PakkiNavItem, PakkiSnapsho
 import { cx } from '@/shell/h.js';
 import { runPakkiNavAction } from '@/shell/layout-rules.js';
 import { groupSecondaryNavItems } from '@/shell/nav-model.js';
+import { Icon } from '@/ui/index.js';
 import accountStyles from '@/shell/pakki-account-pill.module.scss';
 import componentStyles from '@/shell/pakki-components.module.scss';
 import mobileStyles from '@/shell/pakki-mobile.module.scss';
@@ -134,7 +135,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 					handleItemClick(item, ev.currentTarget);
 				}}
 			>
-				<i className={item.icon} />
+				<Icon name={item.icon} />
 				<span className={shellStyles.navLabel}>{item.label}</span>
 				{item.indicated && <span className={shellStyles.navDot} style={{ position: 'static', marginLeft: 'auto' }} />}
 			</button>
@@ -193,9 +194,9 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 									</span>
 									<span className={accountStyles.accountHandle}>{`@${currentUser.username}`}</span>
 								</div>
-								<i
+								<Icon
+									name="chevron-down"
 									className={cx(
-										'ti ti-chevron-down',
 										mobileStyles.drawerAccountChevron,
 										accountSwitcherOpen && mobileStyles.drawerAccountChevronOpen,
 									)}
@@ -234,7 +235,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 												</span>
 												<span className={mobileStyles.accountRowHandle}>{`@${acc.username}`}</span>
 											</div>
-											{acc.isCurrent && <i className={cx('ti ti-check', mobileStyles.accountRowCurrentMark)} />}
+											{acc.isCurrent && <Icon name="check" className={mobileStyles.accountRowCurrentMark} />}
 										</button>
 									))}
 									<div className={mobileStyles.accountAccordionDivider} />
@@ -246,7 +247,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 											await refreshAccounts();
 										}}
 									>
-										<i className="ti ti-user-plus" />
+										<Icon name="user-plus" />
 										<span>{`${i18n.ts.addAccount} (${i18n.ts.existingAccount})`}</span>
 									</button>
 									{snapshot.allowSignup && (
@@ -258,7 +259,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 												await refreshAccounts();
 											}}
 										>
-											<i className="ti ti-plus" />
+											<Icon name="plus" />
 											<span>{i18n.ts.createAccount}</span>
 										</button>
 									)}
@@ -267,7 +268,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 										className={mobileStyles.accountRow}
 										onClick={() => navigatePath('/settings/accounts')}
 									>
-										<i className="ti ti-users" />
+										<Icon name="users" />
 										<span>{i18n.ts.manageAccounts}</span>
 									</button>
 								</div>
@@ -354,7 +355,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 						void actions.toggleDarkMode();
 					}}
 				>
-					<i className={snapshot.darkMode ? 'ti ti-sun' : 'ti ti-moon'} />
+					<Icon name={snapshot.darkMode ? 'sun' : 'moon'} />
 					<span>{`${i18n.ts._pakki.toggleTheme} (${snapshot.darkMode ? i18n.ts.light : i18n.ts.dark})`}</span>
 				</button>
 				<div className={mobileStyles.drawerContrastLabel}>{getPakkiCopy('pakkiContrastSetting')}</div>
@@ -390,7 +391,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 							onDismiss();
 						}}
 					>
-						<i className={wideOverride ? 'ti ti-columns' : 'ti ti-arrows-horizontal'} />
+						<Icon name={wideOverride ? 'columns' : 'arrows-horizontal'} />
 						<span>{i18n.ts._pakki.wideView}</span>
 					</button>
 				)}

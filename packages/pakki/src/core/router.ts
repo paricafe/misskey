@@ -5,8 +5,9 @@
 
 import { useSyncExternalStore } from 'react';
 import { safeURIDecode } from '@@/js/url.js';
-import { getAccount, getInstance, openInDefaultUi } from '@/core/session.js';
+import { getAccount, getInstance } from '@/core/session.js';
 import type { PakkiNavigationMode } from '@/core/types.js';
+import type { RouteTransitionDirection } from '@/motion/route-transition.js';
 
 export type PakkiRouteMatch =
 	| { name: 'timeline'; fullPath: string }
@@ -191,12 +192,24 @@ export function updateDocumentTitle(pageTitle?: string | null): void {
 	}
 }
 
+let currentHistoryIdx = (() => {
+	if (typeof window === 'undefined') return 0;
+	const raw = (window.history.state as { pakkiNavIdx?: unknown } | null)?.pakkiNavIdx;
+	return typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
+})();
+
+let routeTransitionState: { direction: RouteTransitionDirection; navSeq: number } = {
+	direction: 'replace',
+	navSeq: 0,
+};
+
 function syncFromWindow(restoreScroll: boolean): void {
 	const next = parsePakkiRoute(`${window.location.pathname}${window.location.search}${window.location.hash}`);
-	if (next.name === 'fallback') {
-		openInDefaultUi(next.fullPath);
-		return;
-	}
+	const rawIdx = (window.history.state as { pakkiNavIdx?: unknown } | null)?.pakkiNavIdx;
+	const targetIdx = typeof rawIdx === 'number' && Number.isFinite(rawIdx) ? rawIdx : 0;
+	const direction: RouteTransitionDirection = targetIdx < currentHistoryIdx ? 'pop' : targetIdx > currentHistoryIdx ? 'push' : 'pop';
+	currentHistoryIdx = targetIdx;
+	routeTransitionState = { direction, navSeq: routeTransitionState.navSeq + 1 };
 	currentRoute = next;
 	updateDocumentTitle();
 	for (const fn of routeListeners) fn();
@@ -217,9 +230,6 @@ export function initRouter(): () => void {
 			syncFromWindow(true);
 		});
 	}
-	if (currentRoute.name === 'fallback') {
-		openInDefaultUi(currentRoute.fullPath);
-	}
 	updateDocumentTitle();
 	return () => {};
 }
@@ -229,17 +239,17 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 	const url = new URL(path, window.location.origin);
 	const normalized = `${url.pathname}${url.search}${url.hash}`;
 	const parsed = parsePakkiRoute(normalized);
-	if (parsed.name === 'fallback') {
-		openInDefaultUi(normalized);
-		return;
-	}
 
 	const mode = opts.mode ?? 'push';
 	if (mode === 'push') {
 		saveCurrentScroll();
 	}
 
-	const state = { pakkiKey: `${normalized}#${Date.now()}` };
+	const nextIdx = mode === 'replace' ? currentHistoryIdx : currentHistoryIdx + 1;
+	currentHistoryIdx = nextIdx;
+	routeTransitionState = { direction: mode, navSeq: routeTransitionState.navSeq + 1 };
+
+	const state = { pakkiKey: `${normalized}#${Date.now()}`, pakkiNavIdx: nextIdx };
 	if (mode === 'replace') {
 		window.history.replaceState(state, '', normalized);
 	} else {
@@ -274,4 +284,12 @@ export function subscribeRoute(listener: () => void): () => void {
 
 export function useRouteMatch(): PakkiRouteMatch {
 	return useSyncExternalStore(subscribeRoute, getRouteMatch, getRouteMatch);
+}
+
+export function getRouteTransitionState(): { direction: RouteTransitionDirection; navSeq: number } {
+	return routeTransitionState;
+}
+
+export function useRouteTransitionState(): { direction: RouteTransitionDirection; navSeq: number } {
+	return useSyncExternalStore(subscribeRoute, getRouteTransitionState, getRouteTransitionState);
 }

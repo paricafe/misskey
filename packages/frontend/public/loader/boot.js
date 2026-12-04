@@ -55,22 +55,20 @@
 		isSafeMode = true;
 	}
 
-	const SUB_BOOT_PATHS = ['/share', '/auth', '/miauth', '/oauth', '/signup', '/signup-complete', '/verify-email', '/install-extensions'];
-	const pathname = window.location.pathname;
-	const isSubBootPath = SUB_BOOT_PATHS.some(path => pathname === path || pathname.startsWith(path + '/'));
 	const hasAccount = localStorage.getItem('account') != null;
 	const paramUi = searchParams.get('ui');
 	const paramPakki = searchParams.get('pakki');
+	const storedUi = localStorage.getItem('ui');
 	const activeUi = (paramUi === 'default' || paramUi === 'deck' || paramUi === 'pakki')
 		? paramUi
-		: (hasAccount ? localStorage.getItem('ui') : null);
+		: ((hasAccount || storedUi === 'pakki') ? storedUi : null);
 	const explicitLegacyUi = paramUi === 'default' || paramUi === 'deck' || paramUi === 'universal' || searchParams.has('zen');
 	const pakkiEntry = (typeof PAKKI_ENTRY !== 'undefined' && typeof PAKKI_ENTRY === 'string' && PAKKI_ENTRY.length > 0) ? PAKKI_ENTRY : null;
 	const pakkiPreloads = (typeof PAKKI_PRELOADS !== 'undefined' && Array.isArray(PAKKI_PRELOADS)) ? PAKKI_PRELOADS : [];
 	const pakkiCss = (typeof PAKKI_CSS !== 'undefined' && Array.isArray(PAKKI_CSS)) ? PAKKI_CSS : [];
 	const pakkiAvailable = pakkiEntry != null || !CLIENT_ENTRY;
 	const pakkiRequested = activeUi === 'pakki' || paramPakki === 'standalone';
-	const isPakkiStandaloneBoot = !isSafeMode && !isSubBootPath && !explicitLegacyUi && pakkiAvailable && pakkiRequested;
+	const isPakkiStandaloneBoot = !isSafeMode && !explicitLegacyUi && pakkiAvailable && pakkiRequested;
 	const isPakkiBoot = isPakkiStandaloneBoot;
 
 	let appEntryUrl;

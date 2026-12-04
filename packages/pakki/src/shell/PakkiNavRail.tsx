@@ -10,6 +10,7 @@ import { cx } from '@/shell/h.js';
 import { isPakkiPeerRoute, isRouteActive, runPakkiNavAction } from '@/shell/layout-rules.js';
 import accountStyles from '@/shell/pakki-account-pill.module.scss';
 import styles from '@/shell/pakki-shell.module.scss';
+import { Icon } from '@/ui/index.js';
 import type { PakkiNavDragController } from '@/shell/use-pakki-nav-drag.js';
 
 type PakkiNavRailProps = {
@@ -106,7 +107,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 								}}
 							>
 								<span className={styles.navIconWrap}>
-									<i className={item.icon} />
+									<Icon name={item.icon} />
 									{item.badge
 										? <span className={styles.navBadge}>{item.badge}</span>
 										: item.indicated
@@ -139,7 +140,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 						title={compact ? i18n.ts.note : undefined}
 						onClick={() => void actions.openCompose()}
 					>
-						<i className="ti ti-feather" />
+						<Icon name="feather" />
 						{!compact && <span>{i18n.ts.note}</span>}
 					</button>
 				)}
@@ -181,7 +182,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 								className={styles.visitorBtnPrimary}
 								onClick={() => void actions.openSignin()}
 							>
-								{compact ? <i className="ti ti-login-2" /> : i18n.ts.login}
+								{compact ? <Icon name="login-2" /> : i18n.ts.login}
 							</button>
 							{snapshot.allowSignup && !compact && (
 								<button

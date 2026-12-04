@@ -137,6 +137,7 @@ export const MentionGroupPopover = memo(({ members }: { members: readonly Mentio
 					className={styles.popover}
 					data-mention-group-popover="true"
 					data-morph-state={phase}
+					data-pakki-layer-z={zIndex}
 					role="dialog"
 					aria-label={popoverAriaLabel}
 					style={{ ...boxStyle, zIndex }}

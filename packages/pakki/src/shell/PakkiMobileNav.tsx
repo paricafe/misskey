@@ -11,6 +11,7 @@ import { cx } from '@/shell/h.js';
 import { isRouteActive, shouldHideMobileFab } from '@/shell/layout-rules.js';
 import styles from '@/shell/pakki-mobile.module.scss';
 import shellStyles from '@/shell/pakki-shell.module.scss';
+import { Icon } from '@/ui/index.js';
 
 type PakkiMobileNavProps = {
 	snapshot: PakkiSnapshot;
@@ -221,7 +222,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 					inert={inert ? true : undefined}
 					onClick={() => void actions.openCompose()}
 				>
-					<i className="ti ti-feather" />
+					<Icon name="feather" />
 				</button>
 			)}
 
@@ -268,11 +269,11 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 							{tab.dot
 								? (
 									<span className={shellStyles.navIconWrap}>
-										<i className={tab.icon} />
+										<Icon name={tab.icon} />
 										<span className={shellStyles.navDot} />
 									</span>
 								)
-								: <i className={tab.icon} />}
+								: <Icon name={tab.icon} />}
 						</button>
 					);
 				})}

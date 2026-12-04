@@ -10,6 +10,7 @@ import { updateNoteEntity } from '@/core/entity-store.js';
 import { i18n } from '@/core/i18n.js';
 import { confirmDialog } from '@/core/overlay.js';
 import { getAccount } from '@/core/session.js';
+import { Icon } from '@/ui/index.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
 import styles from '@/note/note-poll.module.scss';
 import { useLowresTime } from '@/note/Primitives.js';
@@ -97,7 +98,7 @@ export const NotePoll = memo(({
 						/>
 						<span className={styles.fg}>
 							{choice.isVoted && (
-								<i className="ti ti-check" style={{ marginRight: '4px', color: 'var(--MI_THEME-accent)' }} />
+								<Icon name="check" style={{ marginRight: '4px', color: 'var(--MI_THEME-accent)' }} />
 							)}
 							<MfmRenderer text={choice.text} plain author={author} emojiUrls={emojiUrls} />
 							{showResult && (

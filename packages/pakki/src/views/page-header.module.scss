@@ -15,13 +15,13 @@
 .stickyHeader {
 	position: sticky;
 	top: var(--MI-stickyTop, 0px);
-	z-index: 10;
+	z-index: 24;
 }
 
 .stickyFooter {
 	position: sticky;
 	bottom: var(--MI-stickyBottom, 0px);
-	z-index: 10;
+	z-index: 24;
 }
 
 .headerRoot {

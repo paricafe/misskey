@@ -10,6 +10,7 @@ import { i18n } from '@/core/i18n.js';
 import { usePref } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
 import { shouldAnimatePakki } from '@/core/motion.js';
+import { Icon } from '@/ui/index.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
 import { NoteMediaGrid } from '@/note/NoteMediaGrid.js';
 import { NotePoll } from '@/note/NotePoll.js';
@@ -58,7 +59,7 @@ export const SubNoteContent = memo(({
 							navigateTo(`/notes/${note.replyId}`);
 						}}
 					>
-						<i className="ti ti-arrow-back-up" />
+						<Icon name="arrow-back-up" />
 					</a>
 				)}
 				{note.text && (
@@ -98,11 +99,11 @@ export const SubNoteContent = memo(({
 							setFilesExpanded((v) => !v);
 						}}
 					>
-						<i className={cx('ti ti-photo', styles.filesToggleIcon)} aria-hidden="true" />
+						<Icon name="photo" className={styles.filesToggleIcon} />
 						<span>{i18n.tsx.withNFiles({ n: note.files.length })}</span>
-						<i
-							className={cx('ti ti-chevron-down', styles.filesToggleChevron, filesExpanded && styles.filesToggleChevronOpen)}
-							aria-hidden="true"
+						<Icon
+							name="chevron-down"
+							className={cx(styles.filesToggleChevron, filesExpanded && styles.filesToggleChevronOpen)}
 						/>
 					</button>
 					<div

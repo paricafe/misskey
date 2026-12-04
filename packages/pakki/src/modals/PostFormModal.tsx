@@ -42,6 +42,8 @@ import { canPublishQuickNote, isValidCwState } from '@/shell/layout-rules.js';
 import { PakkiComposerExtras } from '@/shell/PakkiComposerExtras.js';
 import { PakkiComposerToolbar } from '@/shell/PakkiComposerToolbar.js';
 import composerStyles from '@/shell/pakki-composer.module.scss';
+import { claimZIndex, registerDismissableLayer } from '@/motion/layers.js';
+import { Icon } from '@/ui/index.js';
 
 const VISIBILITY_CYCLE: readonly PakkiNoteVisibility[] = ['public', 'home', 'followers', 'specified'];
 
@@ -141,15 +143,13 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 		textareaRef.current?.focus();
 	}, []);
 
-	useEffect(() => {
-		const onKey = (ev: KeyboardEvent) => {
-			if (ev.key === 'Escape' && !submitting) {
-				void requestClose(false);
-			}
-		};
-		window.addEventListener('keydown', onKey);
-		return () => window.removeEventListener('keydown', onKey);
-	}, [requestClose, submitting]);
+	const zIndex = useMemo(() => claimZIndex('modal'), []);
+
+	useEffect(() => registerDismissableLayer(zIndex, () => {
+		if (!submitting) {
+			void requestClose(false);
+		}
+	}), [requestClose, submitting, zIndex]);
 
 	const insertAtCursor = useCallback((snippet: string) => {
 		markDraftDirty();
@@ -309,9 +309,9 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 	const showAdvancedTools = moreToolsOpen || cwOpen || reactionAcceptance != null || effectiveLocalOnly || visibility === 'specified';
 
 	return (
-		<div className={styles.backdrop} onClick={() => void requestClose(true)}>
+		<div className={cx(styles.backdrop, styles.backdropEntered)} data-pakki-layer-z={zIndex} style={{ zIndex }} onClick={() => void requestClose(true)}>
 			<div
-				className={cx(styles.dialogBox, styles.postBox)}
+				className={cx(styles.dialogBox, styles.dialogBoxEntered, styles.postBox)}
 				role="dialog"
 				aria-modal="true"
 				aria-label={title}
@@ -320,7 +320,7 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 				<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
 					<h3 className={styles.dialogTitle}>{title}</h3>
 					<button type="button" className={styles.btn} onClick={() => void requestClose(false)} aria-label={i18n.ts.close}>
-						<i className="ti ti-x" />
+						<Icon name="x" size={16} />
 					</button>
 				</div>
 

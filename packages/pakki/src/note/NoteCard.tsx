@@ -28,6 +28,7 @@ import { Avatar, CwButton, LoadingSpinner, TimeText } from '@/note/Primitives.js
 import { ThreadFold } from '@/note/ThreadFold.js';
 import { UrlPreviewCard } from '@/note/UrlPreviewCard.js';
 import { cx } from '@/shell/h.js';
+import { Icon } from '@/ui/index.js';
 
 export const NoteCard = memo(({
 	note: initialNote,
@@ -242,14 +243,14 @@ export const NoteCard = memo(({
 
 			{pinned && (
 				<div className={styles.tip}>
-					<i className="ti ti-pin" /> {i18n.ts.pinnedNote}
+					<Icon name="pin" /> {i18n.ts.pinnedNote}
 				</div>
 			)}
 
 			{isPureRenote && (
 				<div className={styles.renote}>
 					<Avatar user={liveRawNote.user} link={!mock} className={styles.renoteAvatar} />
-					<i className="ti ti-repeat" style={{ marginRight: '4px' }} />
+					<Icon name="repeat" style={{ marginRight: '4px' }} />
 					<span className={styles.renoteText}>
 						<a
 							href={userPage(liveRawNote.user)}
@@ -367,7 +368,7 @@ export const NoteCard = memo(({
 														navigateTo(`/notes/${liveAppearNote.replyId}`);
 													}}
 												>
-													<i className="ti ti-arrow-back-up" />
+													<Icon name="arrow-back-up" />
 												</a>
 											)}
 											{liveAppearNote.text && (
@@ -384,7 +385,7 @@ export const NoteCard = memo(({
 												<div style={{ paddingTop: '5px', color: 'var(--MI_THEME-accent)' }}>
 													{!(translating || translation) ? (
 														<button type="button" className="_button" onClick={(ev) => { ev.stopPropagation(); void handleTranslate(); }}>
-															<i className="ti ti-language-hiragana" />{i18n.ts.translate}
+															<Icon name="language-hiragana" />{i18n.ts.translate}
 														</button>
 													) : (
 														<button type="button" className="_button" onClick={(ev) => { ev.stopPropagation(); setTranslation(null); }}>

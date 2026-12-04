@@ -4,43 +4,45 @@
  */
 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi, pakkiUploadFile } from '@/core/api.js';
 import { i18n } from '@/core/i18n.js';
 import { resolveDrivePicker, useOverlaySnapshot } from '@/core/overlay.js';
 import { getPref } from '@/core/preferences.js';
+import { getAccount } from '@/core/session.js';
 import type { PakkiAttachedFile } from '@/core/types.js';
 import styles from '@/modals/modals.module.scss';
+import polish from '@/modals/overlay-polish.module.scss';
+import { toAttachedFile } from '@/modals/use-post-form-drafts.js';
 import { cx } from '@/shell/h.js';
+import { Button, Icon, Modal, Spinner } from '@/ui/index.js';
 
-function mapDriveFile(file: Misskey.entities.DriveFile): PakkiAttachedFile {
-	return {
-		id: file.id,
-		name: file.name,
-		type: file.type,
-		url: file.url,
-		thumbnailUrl: file.thumbnailUrl,
-		isSensitive: file.isSensitive,
-		comment: file.comment,
-	};
-}
+type FolderCrumb = { id: string | null; name: string };
 
 export const DrivePickerModal = memo(() => {
 	const { modals } = useOverlaySnapshot();
 	const picker = modals.drivePicker;
+	const [folders, setFolders] = useState<Misskey.entities.DriveFolder[]>([]);
 	const [files, setFiles] = useState<Misskey.entities.DriveFile[]>([]);
-	const [selectedIds, setSelectedIds] = useState<string[]>([]);
+	const [folderTrail, setFolderTrail] = useState<FolderCrumb[]>([]);
 	const [loading, setLoading] = useState(false);
 	const [uploading, setUploading] = useState(false);
+	const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-	const loadFiles = useCallback(async () => {
+	const currentFolderId = folderTrail.length > 0 ? folderTrail[folderTrail.length - 1].id : null;
+
+	const loadFolder = useCallback(async (folderId: string | null) => {
 		setLoading(true);
 		try {
-			const res = await pakkiApi<Misskey.entities.DriveFile[]>('drive/files', { limit: 30 });
-			setFiles(Array.isArray(res) ? res : []);
+			const [subFolders, folderFiles] = await Promise.all([
+				pakkiApi('drive/folders', { folderId, limit: 30 }),
+				pakkiApi('drive/files', { folderId, limit: 40 }),
+			]);
+			setFolders(subFolders);
+			setFiles(folderFiles);
 		} catch {
+			setFolders([]);
 			setFiles([]);
 		} finally {
 			setLoading(false);
@@ -49,134 +51,190 @@ export const DrivePickerModal = memo(() => {
 
 	useEffect(() => {
 		if (!picker) return;
-		setSelectedIds([]);
-		void loadFiles();
-		const onKey = (ev: KeyboardEvent) => {
-			if (ev.key === 'Escape') resolveDrivePicker([]);
-		};
-		window.addEventListener('keydown', onKey);
-		return () => window.removeEventListener('keydown', onKey);
-	}, [loadFiles, picker]);
+		setSelectedIds(new Set());
+		setFolderTrail([]);
+		void loadFolder(null);
+	}, [loadFolder, picker]);
 
-	if (!picker) return null;
-
-	const toggleSelection = (id: string) => {
+	const toggleFile = (file: Misskey.entities.DriveFile) => {
+		if (!picker) return;
 		if (!picker.multiple) {
-			setSelectedIds((prev) => (prev[0] === id ? [] : [id]));
+			resolveDrivePicker([toAttachedFile(file)]);
 			return;
 		}
-		setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+		setSelectedIds((prev) => {
+			const next = new Set(prev);
+			if (next.has(file.id)) next.delete(file.id);
+			else next.add(file.id);
+			return next;
+		});
 	};
 
-	const handleUpload = async (chosen: File[]) => {
-		if (chosen.length === 0) return;
+	const onUploadChange = async (fileList: FileList | null) => {
+		if (!fileList || fileList.length === 0 || !picker) return;
 		setUploading(true);
-		const folderId = getPref('uploadFolder');
 		try {
-			const createdList: Misskey.entities.DriveFile[] = [];
-			for (const file of chosen) {
-				try {
-					const created = await pakkiUploadFile(file, { folderId });
-					createdList.push(created);
-				} catch {
-				}
+			const uploaded: Misskey.entities.DriveFile[] = [];
+			for (const raw of Array.from(fileList)) {
+				const created = await pakkiUploadFile(raw, {
+					folderId: currentFolderId ?? getPref('uploadFolder') ?? null,
+					isSensitive: Boolean(getAccount()?.alwaysMarkNsfw),
+				});
+				uploaded.push(created);
 			}
-			if (createdList.length > 0) {
-				setFiles((prev) => [...createdList, ...prev.filter((f) => !createdList.some((c) => c.id === f.id))]);
-				const createdIds = createdList.map((f) => f.id);
-				setSelectedIds((prev) => (picker.multiple ? [...prev, ...createdIds] : [createdIds[0]]));
+			setFiles((prev) => [...uploaded, ...prev]);
+			if (!picker.multiple && uploaded[0]) {
+				resolveDrivePicker([toAttachedFile(uploaded[0])]);
+			} else {
+				setSelectedIds((prev) => {
+					const next = new Set(prev);
+					for (const u of uploaded) next.add(u.id);
+					return next;
+				});
 			}
 		} finally {
 			setUploading(false);
 		}
 	};
 
-	const confirmSelection = () => {
-		const idSet = new Set(selectedIds);
-		resolveDrivePicker(files.filter((f) => idSet.has(f.id)).map(mapDriveFile));
-	};
-
-	return createPortal(
-		<div className={styles.backdrop} onClick={() => resolveDrivePicker([])}>
-			<div
-				className={cx(styles.dialogBox, styles.postBox)}
-				role="dialog"
-				aria-modal="true"
-				aria-label={i18n.ts.selectFile}
-				onClick={(ev) => ev.stopPropagation()}
-			>
-				<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-					<h3 className={styles.dialogTitle}>{i18n.ts.selectFile}</h3>
-					<button
-						type="button"
-						className={styles.btn}
-						disabled={uploading}
-						onClick={() => fileInputRef.current?.click()}
-					>
-						<i className="ti ti-upload" /> {i18n.ts.upload}
-					</button>
-					<input
-						ref={fileInputRef}
-						type="file"
-						multiple={picker.multiple}
-						style={{ display: 'none' }}
-						onChange={(ev) => {
-							const chosen = ev.target.files ? Array.from(ev.target.files) : [];
-							ev.target.value = '';
-							void handleUpload(chosen);
-						}}
-					/>
-				</div>
-
-				<div className={styles.listGrid}>
-					{loading ? (
-						<div className={styles.dialogBody}>{i18n.ts.loading}</div>
-					) : files.length === 0 ? (
-						<div className={styles.dialogBody}>{i18n.ts.nothing}</div>
-					) : (
-						files.map((file) => {
-							const selected = selectedIds.includes(file.id);
-							return (
+	return (
+		<Modal
+			open={Boolean(picker)}
+			tier="modal"
+			width={560}
+			title={i18n.ts.selectFile}
+			icon="cloud"
+			onClose={() => resolveDrivePicker([])}
+			footer={picker && (
+				<>
+					<Button onClick={() => resolveDrivePicker([])}>{i18n.ts.cancel}</Button>
+					{picker.multiple && (
+						<Button
+							variant="primary"
+							disabled={selectedIds.size === 0}
+							onClick={() => resolveDrivePicker(files.filter((f) => selectedIds.has(f.id)).map(toAttachedFile))}
+						>
+							{i18n.ts.ok} ({selectedIds.size})
+						</Button>
+					)}
+				</>
+			)}
+		>
+			{picker && (
+				<div className={polish.pickerBodyStack}>
+					<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+						<div className={polish.pickerBreadcrumbs}>
+							<button
+								type="button"
+								className={cx(polish.pickerCrumb, folderTrail.length === 0 && polish.pickerCrumbActive)}
+								onClick={() => {
+									setFolderTrail([]);
+									void loadFolder(null);
+								}}
+							>
+								<Icon name="folder" size={14} />
+								<span>{i18n.ts.drive}</span>
+							</button>
+							{folderTrail.map((crumb, idx) => (
 								<button
-									key={file.id}
+									key={crumb.id ?? 'root'}
 									type="button"
-									className={cx(styles.listRow, selected && styles.listRowSelected)}
-									onClick={() => toggleSelection(file.id)}
+									className={cx(polish.pickerCrumb, idx === folderTrail.length - 1 && polish.pickerCrumbActive)}
+									onClick={() => {
+										const nextTrail = folderTrail.slice(0, idx + 1);
+										setFolderTrail(nextTrail);
+										void loadFolder(crumb.id);
+									}}
 								>
-									{file.type.startsWith('image/') && (file.thumbnailUrl ?? file.url) ? (
-										<img
-											src={file.thumbnailUrl ?? file.url}
-											alt=""
-											style={{ width: '40px', height: '40px', objectFit: 'cover', borderRadius: '6px', flexShrink: 0 }}
-										/>
-									) : (
-										<i className="ti ti-file" style={{ fontSize: '20px', flexShrink: 0 }} />
-									)}
-									<span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-										{file.name}
-									</span>
-									{selected && <i className="ti ti-check" />}
+									<Icon name="chevron-right" size={12} />
+									<span>{crumb.name}</span>
 								</button>
-							);
-						})
+							))}
+						</div>
+						<Button
+							size="sm"
+							icon="upload"
+							loading={uploading}
+							onClick={() => fileInputRef.current?.click()}
+						>
+							{i18n.ts.upload}
+						</Button>
+						<input
+							ref={fileInputRef}
+							type="file"
+							multiple={picker.multiple}
+							style={{ display: 'none' }}
+							onChange={(ev) => {
+								void onUploadChange(ev.target.files);
+								ev.target.value = '';
+							}}
+						/>
+					</div>
+
+					{loading ? (
+						<div className={polish.centerSpinner}>
+							<Spinner size="md" inline />
+							<span>{i18n.ts.loading}</span>
+						</div>
+					) : folders.length === 0 && files.length === 0 ? (
+						<div className={polish.centerSpinner}>
+							<Icon name="folder-off" size={20} />
+							<span>{i18n.ts.nothing}</span>
+						</div>
+					) : (
+						<div className={styles.listGrid}>
+							{folders.map((folder) => (
+								<button
+									key={`folder-${folder.id}`}
+									type="button"
+									className={styles.listRow}
+									onClick={() => {
+										setFolderTrail((prev) => [...prev, { id: folder.id, name: folder.name }]);
+										void loadFolder(folder.id);
+									}}
+								>
+									<Icon name="folder" size={22} />
+									<div style={{ minWidth: 0, flex: '1 1 auto' }}>
+										<div style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+											{folder.name}
+										</div>
+									</div>
+									<Icon name="chevron-right" size={16} />
+								</button>
+							))}
+							{files.map((file) => {
+								const selected = selectedIds.has(file.id);
+								const thumb = file.thumbnailUrl ?? file.url;
+								return (
+									<button
+										key={file.id}
+										type="button"
+										className={cx(styles.listRow, selected && styles.listRowSelected)}
+										onClick={() => toggleFile(file)}
+									>
+										{file.type?.startsWith('image/') ? (
+											<img
+												src={thumb}
+												alt={file.name}
+												style={{ width: '36px', height: '36px', objectFit: 'cover', borderRadius: '8px' }}
+											/>
+										) : (
+											<Icon name="file" size={22} />
+										)}
+										<div style={{ minWidth: 0, flex: '1 1 auto' }}>
+											<div style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+												{file.name}
+											</div>
+											<div style={{ fontSize: '0.78rem', opacity: 0.7 }}>{file.type}</div>
+										</div>
+										{selected && <Icon name="check" size={18} />}
+									</button>
+								);
+							})}
+						</div>
 					)}
 				</div>
-
-				<div className={styles.dialogActions}>
-					<button type="button" className={styles.btn} onClick={() => resolveDrivePicker([])}>
-						{i18n.ts.cancel}
-					</button>
-					<button
-						type="button"
-						className={cx(styles.btn, styles.btnPrimary)}
-						disabled={selectedIds.length === 0}
-						onClick={confirmSelection}
-					>
-						{i18n.ts.ok}
-					</button>
-				</div>
-			</div>
-		</div>,
-		window.document.body,
+			)}
+		</Modal>
 	);
 });

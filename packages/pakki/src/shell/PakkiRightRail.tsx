@@ -10,6 +10,7 @@ import { cx } from '@/shell/h.js';
 import { resolveSearchTarget } from '@/shell/layout-rules.js';
 import componentStyles from '@/shell/pakki-components.module.scss';
 import styles from '@/shell/pakki-discovery.module.scss';
+import { Icon } from '@/ui/index.js';
 import shellStyles from '@/shell/pakki-shell.module.scss';
 
 type PakkiRightRailProps = {
@@ -82,7 +83,7 @@ export const PakkiRightRail = memo<PakkiRightRailProps>(({
 			<div className={styles.rightRailStack}>
 				<form className={styles.searchForm} onSubmit={handleSearchSubmit}>
 					<div className={styles.searchBox}>
-						<i className="ti ti-search" />
+						<Icon name="search" />
 						<input
 							ref={searchInputRef}
 							type="search"
@@ -106,7 +107,7 @@ export const PakkiRightRail = memo<PakkiRightRailProps>(({
 								aria-label={i18n.ts.explore}
 								onClick={() => actions.navigate('/explore')}
 							>
-								<i className="ti ti-arrow-up-right" />
+								<Icon name="arrow-up-right" />
 							</button>
 						</div>
 						{trends.map((item) => (
@@ -133,7 +134,7 @@ export const PakkiRightRail = memo<PakkiRightRailProps>(({
 						title={i18n.ts._pakki.toggleTheme}
 						onClick={() => void actions.toggleDarkMode()}
 					>
-						<i className={snapshot.darkMode ? 'ti ti-sun' : 'ti ti-moon'} />
+						<Icon name={snapshot.darkMode ? 'sun' : 'moon'} />
 						<span>{snapshot.darkMode ? i18n.ts.light : i18n.ts.dark}</span>
 					</button>
 					<button
@@ -143,7 +144,7 @@ export const PakkiRightRail = memo<PakkiRightRailProps>(({
 						title={i18n.ts._pakki.quickJump}
 						onClick={() => onSetOverlay({ kind: 'commandPalette' })}
 					>
-						<i className="ti ti-terminal-2" />
+						<Icon name="terminal-2" />
 						<span>{i18n.ts._pakki.quickJump}</span>
 					</button>
 				</div>

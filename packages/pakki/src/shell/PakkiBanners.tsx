@@ -9,6 +9,7 @@ import { navigateTo } from '@/core/router.js';
 import { useSession } from '@/core/session.js';
 import { isThemePreviewMode, setPreviewTheme } from '@/core/theme.js';
 import styles from '@/shell/pakki-banners.module.scss';
+import { Icon } from '@/ui/index.js';
 
 export const PakkiBanners = memo(() => {
 	const session = useSession();
@@ -48,15 +49,15 @@ export const PakkiBanners = memo(() => {
 							}}
 						>
 							<span className={styles.icon}>
-								{announcement.icon === 'info' && <i className="ti ti-info-circle" />}
+								{announcement.icon === 'info' && <Icon name="info-circle" />}
 								{announcement.icon === 'warning' && (
-									<i className="ti ti-alert-triangle" style={{ color: 'var(--MI_THEME-warn)' }} />
+									<Icon name="alert-triangle" style={{ color: 'var(--MI_THEME-warn)' }} />
 								)}
 								{announcement.icon === 'error' && (
-									<i className="ti ti-circle-x" style={{ color: 'var(--MI_THEME-error)' }} />
+									<Icon name="circle-x" style={{ color: 'var(--MI_THEME-error)' }} />
 								)}
 								{announcement.icon === 'success' && (
-									<i className="ti ti-check" style={{ color: 'var(--MI_THEME-success)' }} />
+									<Icon name="check" style={{ color: 'var(--MI_THEME-success)' }} />
 								)}
 							</span>
 							<span className={styles.title}>{announcement.title}</span>

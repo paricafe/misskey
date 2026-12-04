@@ -5,15 +5,17 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { notePage } from '@@/js/note.js';
-import { easeOutQuart, lerp, runPakkiTween, shouldAnimatePakki, type PakkiMotionHandle } from '@/core/motion.js';
+import { easeOutQuart, lerp, shouldAnimatePakki } from '@/core/motion.js';
 import { formatPakkiCopy } from '@/core/pakki-copy.js';
 import { navigateTo, subscribeRoute } from '@/core/router.js';
+import { runLoopTween } from '@/motion/spring.js';
 import { NoteCard } from '@/note/NoteCard.js';
 import { NoteSub } from '@/note/NoteSub.js';
 import styles from '@/note/thread-branch.module.scss';
 import { ThreadFold } from '@/note/ThreadFold.js';
 import { cx } from '@/shell/h.js';
 import type { PakkiThreadDisplayNode } from '@/timeline/pakki-thread-budget.js';
+import { Icon } from '@/ui/Icon.js';
 
 const SIBLINGS_EXPAND_MS = 340;
 const SIBLINGS_COLLAPSE_MS = 280;
@@ -40,7 +42,7 @@ export const ThreadBranch = memo(({
 
 	const collapsedWrapEl = useRef<HTMLDivElement | null>(null);
 	const collapsedInnerEl = useRef<HTMLDivElement | null>(null);
-	const siblingsMotionRef = useRef<PakkiMotionHandle | null>(null);
+	const stopSiblingsTweenRef = useRef<(() => void) | null>(null);
 	const siblingsTokenRef = useRef(0);
 	const currentSiblingsHeightRef = useRef(0);
 	const lastMeasuredHeightRef = useRef(0);
@@ -78,10 +80,8 @@ export const ThreadBranch = memo(({
 	const lineScaleBelow = singleChild && hasNodeFoldAbove(singleChild) ? leadingChildLine.scale : 1;
 
 	const cancelSiblingsMotion = useCallback(() => {
-		if (siblingsMotionRef.current) {
-			siblingsMotionRef.current.cancel();
-			siblingsMotionRef.current = null;
-		}
+		stopSiblingsTweenRef.current?.();
+		stopSiblingsTweenRef.current = null;
 	}, []);
 
 	const settleSiblingsImmediate = useCallback((nextExpanded: boolean) => {
@@ -99,6 +99,11 @@ export const ThreadBranch = memo(({
 		if (collapsedWrapEl.current) {
 			collapsedWrapEl.current.style.height = '';
 			collapsedWrapEl.current.style.opacity = '';
+			const vItem = collapsedWrapEl.current.closest<HTMLElement>('[data-virtual-item]');
+			if (vItem) {
+				delete vItem.dataset.pakkiAnimating;
+				vItem.dispatchEvent(new CustomEvent('pakki:virtual-remeasure', { bubbles: true }));
+			}
 		}
 	}, [cancelSiblingsMotion]);
 
@@ -118,6 +123,8 @@ export const ThreadBranch = memo(({
 
 		const token = ++siblingsTokenRef.current;
 		cancelSiblingsMotion();
+		const vItem = wrapEl.closest<HTMLElement>('[data-virtual-item]');
+		if (vItem) vItem.dataset.pakkiAnimating = 'true';
 
 		const fromH = animatingRef.current
 			? currentSiblingsHeightRef.current
@@ -135,12 +142,12 @@ export const ThreadBranch = memo(({
 		wrapEl.style.height = `${fromH.toFixed(1)}px`;
 		wrapEl.style.opacity = startOp.toFixed(3);
 
-		siblingsMotionRef.current = runPakkiTween({
+		stopSiblingsTweenRef.current = runLoopTween({
 			durationMs: expanding ? SIBLINGS_EXPAND_MS : SIBLINGS_COLLAPSE_MS,
 			from: 0,
 			to: 1,
 			easing: easeOutQuart,
-			onUpdate: (eased) => {
+			onWrite: (eased) => {
 				if (token !== siblingsTokenRef.current || !collapsedWrapEl.current?.isConnected) {
 					cancelSiblingsMotion();
 					return;
@@ -273,7 +280,7 @@ export const ThreadBranch = memo(({
 										toggleCollapsedSiblings();
 									}}
 								>
-									<i className={cx('ti', siblingsExpanded ? 'ti-chevron-up' : 'ti-chevron-down')} aria-hidden="true" />
+									<Icon name={siblingsExpanded ? 'chevron-up' : 'chevron-down'} size={14} />
 									<span>{siblingsToggleLabel}</span>
 								</button>
 							</div>
@@ -322,7 +329,7 @@ export const ThreadBranch = memo(({
 						}}
 					>
 						<span>{fullDiscussionLabel}</span>
-						<i className="ti ti-chevron-right" aria-hidden="true" />
+						<Icon name="chevron-right" size={14} />
 					</a>
 				</div>
 			) : null}

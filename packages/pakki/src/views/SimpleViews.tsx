@@ -8,7 +8,7 @@ import type * as Misskey from 'misskey-js';
 import { pakkiApi, pakkiUploadFile } from '@/core/api.js';
 import { i18n } from '@/core/i18n.js';
 import { openLightbox, showToast } from '@/core/overlay.js';
-import { getAccount, getInstance, openInDefaultUi } from '@/core/session.js';
+import { getAccount, getInstance } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
 import { NoteCard } from '@/note/NoteCard.js';
 import { Avatar, LoadingSpinner, TimeText, UserNameText } from '@/note/Primitives.js';
@@ -209,11 +209,6 @@ export const InstanceInfoView = memo(({ host }: { host?: string }) => {
 		<PageWithHeader
 			title={host || local.name || local.shortName || i18n.ts.instanceInfo}
 			icon="ti ti-server"
-			actions={[{
-				icon: 'ti ti-external-link',
-				text: i18n.ts.openInNewTab,
-				handler: () => openInDefaultUi(),
-			}]}
 		>
 			<div className="_spacer" style={{ '--MI_SPACER-w': '800px' } as CSSProperties}>
 				<div className="_panel" style={{ padding: '20px' }}>

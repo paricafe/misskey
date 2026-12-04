@@ -18,6 +18,7 @@ import {
 import styles from '@/mfm/instance-morph-popover.module.scss';
 import { useMorphPopover, type MorphFramePayload } from '@/mfm/use-morph-popover.js';
 import { cx } from '@/shell/h.js';
+import { Icon } from '@/ui/Icon.js';
 
 type InstanceMorphPopoverProps = {
 	host: string;
@@ -174,6 +175,7 @@ export const InstanceMorphPopover = memo(({
 					className={cx(styles.popover, rgbChannels == null && styles.popoverDefaultTint)}
 					data-instance-morph-popover="true"
 					data-morph-state={phase}
+					data-pakki-layer-z={zIndex}
 					role="dialog"
 					aria-label={summary.name}
 					style={popoverInlineStyle}
@@ -203,7 +205,7 @@ export const InstanceMorphPopover = memo(({
 									</>
 								)}
 								{!summary.iconUrl && (
-									<span className={styles.heroFallbackIcon}><i className="ti ti-server" /></span>
+									<span className={styles.heroFallbackIcon}><Icon name="server" size={26} /></span>
 								)}
 							</span>
 						</a>
@@ -224,7 +226,7 @@ export const InstanceMorphPopover = memo(({
 								}}
 							>
 								<span className={styles.nameText}>{summary.name}</span>
-								<i className={cx('ti ti-arrow-up-right', styles.externalIcon)} />
+								<Icon name="arrow-up-right" size={14} className={styles.externalIcon} />
 							</a>
 
 							<div className={styles.softwareRow} data-instance-morph-software="true">
@@ -238,10 +240,10 @@ export const InstanceMorphPopover = memo(({
 								onClick={(ev) => onInternalNavigate(summary.serverInfoRoute, ev)}
 							>
 								<span className={styles.infoLinkLeft}>
-									<i className="ti ti-info-circle" />
+									<Icon name="info-circle" size={14} />
 									<span>{i18n.ts.instanceInfo}</span>
 								</span>
-								<i className={cx('ti ti-chevron-right', styles.infoChevron)} />
+								<Icon name="chevron-right" size={14} className={styles.infoChevron} />
 							</a>
 						</div>
 					</div>

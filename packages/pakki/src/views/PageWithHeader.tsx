@@ -11,6 +11,7 @@ import { getAccount, getInstance, useSession } from '@/core/session.js';
 import { Avatar } from '@/note/Primitives.js';
 import { cx } from '@/shell/h.js';
 import { isPakkiPeerRoute } from '@/shell/layout-rules.js';
+import { Icon } from '@/ui/Icon.js';
 import styles from '@/views/page-header.module.scss';
 
 export type PakkiPageHeaderTab = {
@@ -93,7 +94,7 @@ export const PageWithHeader = memo(({
 									scrollShellToTop('smooth');
 								}}
 							>
-								{tab.icon && <i className={cx(tab.icon, tab.title && !tab.iconOnly && styles.tabIcon)} />}
+								{tab.icon && <Icon name={tab.icon} size={16} className={cx(tab.title && !tab.iconOnly && styles.tabIcon)} />}
 								{(!tab.iconOnly || !tab.icon) && tab.title && <span>{tab.title}</span>}
 							</button>
 						);
@@ -112,7 +113,7 @@ export const PageWithHeader = memo(({
 		<div className={reversed ? '_pageScrollableReversed' : '_pageScrollable'}>
 			<div>
 				{showHeader && (
-					<div className={styles.stickyHeader} data-sticky-container-header="true">
+					<div className={styles.stickyHeader} data-sticky-container-header="true" data-pakki-sticky-header="true">
 						<header className={styles.headerRoot}>
 							<div className={cx(styles.upper, slim && styles.slim)}>
 								{showDrawerBtn && (
@@ -124,7 +125,7 @@ export const PageWithHeader = memo(({
 									>
 										{me?.avatarUrl
 											? <img src={me.avatarUrl} alt="" className={styles.pakkiMobileAvatarImg} />
-											: <i className="ti ti-menu-2" />}
+											: <Icon name="menu-2" size={18} />}
 									</button>
 								)}
 
@@ -134,7 +135,7 @@ export const PageWithHeader = memo(({
 										className={cx('_button', styles.pakkiBackButton)}
 										onClick={() => goBack()}
 									>
-										<i className="ti ti-arrow-left" />
+										<Icon name="arrow-left" size={18} />
 									</button>
 								)}
 
@@ -148,7 +149,7 @@ export const PageWithHeader = memo(({
 												<Avatar user={avatar} indicator className={styles.titleAvatar} />
 											</div>
 										) : icon ? (
-											<i className={cx(icon, styles.titleIcon)} />
+											<Icon name={icon} size={17} className={styles.titleIcon} />
 										) : null}
 										<div className={cx('_nowrap', styles.title)}>
 											{title && <div className="_nowrap">{title}</div>}
@@ -170,7 +171,7 @@ export const PageWithHeader = memo(({
 												title={act.text}
 												onClick={act.handler}
 											>
-												<i className={act.icon} />
+												<Icon name={act.icon} size={18} />
 											</button>
 										))}
 									</div>
@@ -191,7 +192,7 @@ export const PageWithHeader = memo(({
 				</div>
 
 				{footer && (
-					<div className={styles.stickyFooter} data-sticky-container-footer="true">
+					<div className={styles.stickyFooter} data-sticky-container-footer="true" data-pakki-sticky-footer="true">
 						{footer}
 					</div>
 				)}
@@ -225,7 +226,7 @@ export const PillTabs = memo(({
 					className={cx('_button', styles.mkTabBtn, active && styles.mkTabBtnActive)}
 					onClick={() => onChange(item.key)}
 				>
-					{item.icon && <i className={cx(item.icon)} style={{ marginRight: '6px' }} />}
+					{item.icon && <Icon name={item.icon} size={15} style={{ marginRight: '6px' }} />}
 					{item.title}
 				</button>
 			);

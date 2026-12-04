@@ -10,6 +10,7 @@ import { openContextMenu, openLightbox } from '@/core/overlay.js';
 import { copyToClipboard } from '@/core/pakki-copy.js';
 import { usePref } from '@/core/preferences.js';
 import { getStaticImageUrl } from '@/note/media-proxy.js';
+import { Icon } from '@/ui/index.js';
 import styles from '@/note/note-media.module.scss';
 import { cx } from '@/shell/h.js';
 
@@ -135,7 +136,7 @@ const MediaTile = memo(({
 				<div className={styles.hiddenText}>
 					<div className={styles.hiddenTextWrapper}>
 						<b style={{ display: 'block' }}>
-							<i className={file.isSensitive ? 'ti ti-eye-exclamation' : 'ti ti-photo'} />{' '}
+							<Icon name={file.isSensitive ? 'eye-exclamation' : 'photo'} />{' '}
 							{file.isSensitive ? i18n.ts.sensitive : i18n.ts.image}
 						</b>
 						<span style={{ display: 'block' }}>{i18n.ts.clickToShow}</span>
@@ -148,7 +149,7 @@ const MediaTile = memo(({
 						{file.comment && <div className={styles.indicator}>ALT</div>}
 						{file.isSensitive && (
 							<div className={styles.indicator} style={{ color: 'var(--MI_THEME-warn)' }} title={i18n.ts.sensitive}>
-								<i className="ti ti-eye-exclamation" />
+								<Icon name="eye-exclamation" />
 							</div>
 						)}
 					</div>
@@ -161,7 +162,7 @@ const MediaTile = memo(({
 							openMenu(r.left, r.bottom);
 						}}
 					>
-						<i className="ti ti-dots" style={{ verticalAlign: 'middle' }} aria-hidden="true" />
+						<Icon name="dots" style={{ verticalAlign: 'middle' }} />
 					</button>
 					<button
 						type="button"
@@ -171,7 +172,7 @@ const MediaTile = memo(({
 							setHide(true);
 						}}
 					>
-						<i className="ti ti-eye-off" style={{ verticalAlign: 'middle' }} aria-hidden="true" />
+						<Icon name="eye-off" style={{ verticalAlign: 'middle' }} />
 					</button>
 				</>
 			)}
@@ -230,7 +231,7 @@ export const NoteMediaGrid = memo(({
 		<div className={cx(styles.root, fillCover && styles.fillCoverRoot)} onClick={(ev) => ev.stopPropagation()}>
 			{nonPreviewable.map((media) => (
 				<a key={media.id} href={media.url} target="_blank" rel="noopener noreferrer" className={styles.banner}>
-					<i className="ti ti-file" />
+					<Icon name="file" />
 					<span>{media.name}</span>
 				</a>
 			))}
