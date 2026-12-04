@@ -17,6 +17,7 @@ import { getInstanceDomainStyle, toUnicodeHost } from '@/mfm/instance-info.js';
 import { InstanceMorphPopover } from '@/mfm/InstanceMorphPopover.js';
 import { getStaticImageUrl } from '@/note/media-proxy.js';
 import styles from '@/note/primitives.module.scss';
+import { Spinner } from '@/ui/Spinner.js';
 import { cx } from '@/shell/h.js';
 
 let clockNow = typeof window !== 'undefined' ? window.Date.now() : Date.now();
@@ -257,7 +258,5 @@ export const CwButton = memo(({
 });
 
 export const LoadingSpinner = memo(({ inline = false }: { inline?: boolean }) => (
-	<span className={cx(styles.spinner, inline && styles.spinnerInline)}>
-		<i className="ti ti-loader-2" />
-	</span>
+	<Spinner inline={inline} size={inline ? 'sm' : 'md'} />
 ));

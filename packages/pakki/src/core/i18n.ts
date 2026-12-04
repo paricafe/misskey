@@ -13,6 +13,10 @@ let localeVersion = 0;
 
 export const i18n = new I18n<Locale>({} as Locale, _DEV_);
 
+export function tr(val: unknown, fallback: string): string {
+	return typeof val === 'string' && val.length > 0 ? val : fallback;
+}
+
 export function resolveActiveLang(): string {
 	return pakkiStorage.getItem('lang') ?? lang ?? 'en-US';
 }

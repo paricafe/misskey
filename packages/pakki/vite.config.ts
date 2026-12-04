@@ -109,13 +109,8 @@ export function pakkiIconsPlugin(): Plugin {
 			for (const m of content.matchAll(/<Icon\b[^>]*?\bname=\s*\{?\s*['"]([a-z0-9-]+)['"]/g)) {
 				addIfKnown(m[1]);
 			}
-			for (const m of content.matchAll(/\b(?:icon|activeIcon|inactiveIcon|emptyIcon|leadingIcon|trailingIcon|iconName)\s*[:=]\s*['"]([a-z0-9-\s]+)['"]/g)) {
+			for (const m of content.matchAll(/['"]([a-z][a-z0-9-]{1,36})['"]/g)) {
 				addIfKnown(m[1]);
-			}
-			for (const m of content.matchAll(/:\s*['"]([a-z0-9-]+)['"]\s*[,}\]]/g)) {
-				if (file.endsWith('nav-model.ts') || file.endsWith('registry.ts') || file.endsWith('icon-map.ts')) {
-					addIfKnown(m[1]);
-				}
 			}
 		}
 		return used;
