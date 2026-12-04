@@ -4,7 +4,7 @@
  */
 
 import { ref, watch } from 'vue';
-import type { PossiblyNonNormalizedPreferencesProfile, PreferencesProfile } from './manager.js';
+import type { PreferencesProfile } from './manager.js';
 import type { MenuItem } from '@/types/menu.js';
 import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
 import { i18n } from '@/i18n.js';
@@ -15,8 +15,6 @@ import { store } from '@/store.js';
 import { $i } from '@/i.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { unisonReload } from '@/utility/unison-reload.js';
-import { isPakkiModeActive } from '@/ui/ui-mode-detect.js';
-import { applyPakkiLocksToProfile, getPreferencesStorageKey } from '@/preferences/pakki-locks.js';
 
 function canAutoBackup() {
 	return prefer.profile.name != null && prefer.profile.name.trim() !== '';
@@ -130,11 +128,9 @@ function importProfile() {
 
 		const file = input.files[0];
 		const txt = await file.text();
-		const parsed = JSON.parse(txt) as PreferencesProfile;
-		const isPakki = isPakkiModeActive();
-		const profile = isPakki ? applyPakkiLocksToProfile(parsed) : parsed;
+		const profile = JSON.parse(txt) as PreferencesProfile;
 
-		miLocalStorage.setItem(getPreferencesStorageKey(isPakki), JSON.stringify(profile));
+		miLocalStorage.setItem('preferences', JSON.stringify(profile));
 		miLocalStorage.setItem('hidePreferencesRestoreSuggestion', 'true');
 		shouldSuggestRestoreBackup.value = false;
 		unisonReload();
@@ -198,17 +194,14 @@ export async function restoreFromCloudBackup() {
 	if (select.canceled) return;
 	if (select.result == null) return;
 
-	const fetched = await misskeyApi('i/registry/get', {
+	const profile = await misskeyApi('i/registry/get', {
 		scope: ['client', 'preferences', 'backups'],
 		key: select.result,
-	}) as unknown as PossiblyNonNormalizedPreferencesProfile;
+	});
 
-	if (_DEV_) console.log(fetched);
+	if (_DEV_) console.log(profile);
 
-	const isPakki = isPakkiModeActive();
-	const profile = isPakki ? applyPakkiLocksToProfile(fetched) : fetched;
-
-	miLocalStorage.setItem(getPreferencesStorageKey(isPakki), JSON.stringify(profile));
+	miLocalStorage.setItem('preferences', JSON.stringify(profile));
 	miLocalStorage.setItem('hidePreferencesRestoreSuggestion', 'true');
 	store.set('enablePreferencesAutoCloudBackup', true);
 	shouldSuggestRestoreBackup.value = false;

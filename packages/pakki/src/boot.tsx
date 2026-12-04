@@ -21,7 +21,7 @@ import {
 	refreshInstanceIfStale,
 	restoreDesktopUiTempIfNeeded,
 } from '@/core/session.js';
-import { applyPakkiDocumentState, initThemeRuntime } from '@/core/theme.js';
+import { initThemeRuntime } from '@/core/theme.js';
 import { App } from '@/App.js';
 
 function removeSplash(): void {
@@ -53,7 +53,6 @@ async function bootPakki(): Promise<void> {
 
 	initRouter();
 	const getTimeline = () => isTimelineRouteMatch(getRouteMatch());
-	applyPakkiDocumentState({ isTimelineRoute: getTimeline() });
 	initThemeRuntime(getTimeline);
 
 	const mountEl = getOrCreateMountRoot();
@@ -65,23 +64,18 @@ async function bootPakki(): Promise<void> {
 	removeSplash();
 
 	const account = getAccount();
-	if (account) {
-		ensureStreamConnected();
-		connectStreamChannel('main', undefined, () => {});
-	}
-
-	const warmup = () => {
+	const warmupTimer = window.setTimeout(() => {
+		if (account) {
+			ensureStreamConnected();
+			connectStreamChannel('main', undefined, () => {});
+		}
 		void refreshInstanceIfStale();
 		void fetchCustomEmojisIfNeeded();
 		if (account) void refreshCurrentAccount();
-	};
-	if (typeof window.requestIdleCallback === 'function') {
-		window.requestIdleCallback(warmup, { timeout: 1000 });
-	} else {
-		window.setTimeout(warmup, 0);
-	}
+	}, 200);
 
 	window.addEventListener('beforeunload', () => {
+		window.clearTimeout(warmupTimer);
 		disposeStream();
 	}, { once: true });
 }

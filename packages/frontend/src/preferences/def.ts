@@ -63,10 +63,6 @@ export const PREF_DEF = definePreferences({
 		accountDependent: true,
 		default: [] as Misskey.entities.UserList[],
 	},
-	pinnedAntennas: {
-		accountDependent: true,
-		default: [] as Misskey.entities.Antenna[],
-	},
 	uploadFolder: {
 		accountDependent: true,
 		default: null as string | null,
@@ -199,18 +195,6 @@ export const PREF_DEF = definePreferences({
 			'-',
 			'ui',
 		],
-	},
-	pakkiNavPrimaryIds: {
-		default: null as string[] | null,
-	},
-	pakkiMobileDrawerIds: {
-		default: null as string[] | null,
-	},
-	pakkiFont: {
-		default: 'serif' as 'serif' | 'sans' | 'system',
-	},
-	pakkiContrast: {
-		default: 'medium' as 'high' | 'medium' | 'low',
 	},
 	statusbars: {
 		default: [] as StatusbarStore[],

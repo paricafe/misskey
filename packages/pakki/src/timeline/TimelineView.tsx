@@ -23,7 +23,8 @@ import styles from '@/timeline/timeline.module.scss';
 import { buildTimelineThreadEntries, type PakkiTimelineEntry } from '@/timeline/timeline-thread.js';
 import { VirtualizedFeed } from '@/timeline/VirtualizedFeed.js';
 
-const PAGE_SIZE = 20;
+const FIRST_FETCH_LIMIT = 15;
+const SECOND_FETCH_LIMIT = 30;
 
 function resolveEndpoint(
 	src: string,
@@ -106,10 +107,10 @@ export const TimelineView = memo(() => {
 		setError(null);
 		setQueuedAhead([]);
 		try {
-			const res = await pakkiApi<Misskey.entities.Note[]>(endpoint, { ...body, limit: PAGE_SIZE });
+			const res = await pakkiApi<Misskey.entities.Note[]>(endpoint, { ...body, limit: FIRST_FETCH_LIMIT });
 			ingestNotes(res);
 			setItems(res);
-			setHasMore(res.length >= PAGE_SIZE);
+			setHasMore(res.length >= FIRST_FETCH_LIMIT);
 		} catch (err) {
 			setError(err instanceof Error ? err.message : i18n.ts.somethingHappened);
 		} finally {
@@ -126,7 +127,7 @@ export const TimelineView = memo(() => {
 		try {
 			const res = await pakkiApi<Misskey.entities.Note[]>(endpoint, {
 				...body,
-				limit: PAGE_SIZE,
+				limit: SECOND_FETCH_LIMIT,
 				untilId: tail.id,
 			});
 			ingestNotes(res);
@@ -135,7 +136,7 @@ export const TimelineView = memo(() => {
 				const next = res.filter((n) => !seen.has(n.id));
 				return next.length > 0 ? [...prev, ...next] : prev;
 			});
-			setHasMore(res.length >= PAGE_SIZE);
+			setHasMore(res.length >= SECOND_FETCH_LIMIT);
 		} finally {
 			loadingOlderRef.current = false;
 			setLoadingOlder(false);

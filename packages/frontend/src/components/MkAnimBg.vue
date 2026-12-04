@@ -27,8 +27,6 @@ const props = withDefaults(defineProps<{
 let handle: ReturnType<typeof window['requestAnimationFrame']> | null = null;
 
 onMounted(() => {
-	if (window.document.documentElement.dataset.ui === 'pakki') return;
-
 	const canvas = canvasEl.value!;
 	let width = canvas.offsetWidth;
 	let height = canvas.offsetHeight;

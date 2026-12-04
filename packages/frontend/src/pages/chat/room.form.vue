@@ -353,11 +353,6 @@ onBeforeUnmount(() => {
 	overflow: clip;
 }
 
-:global(body[data-ui='pakki']) .root {
-	border-radius: var(--pakki-radius-md) var(--pakki-radius-md) 0 0;
-	corner-shape: var(--pakki-corner);
-}
-
 .textarea {
 	cursor: auto;
 	display: block;

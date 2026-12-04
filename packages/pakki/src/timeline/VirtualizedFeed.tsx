@@ -25,7 +25,7 @@ function findScrollAncestor(start: HTMLElement | null): HTMLElement | null {
 
 export function VirtualizedFeed<T extends { id: string }>({
 	items,
-	estimatedHeight = 200,
+	estimatedHeight = 132,
 	overscan = 600,
 	canLoadMore = false,
 	onLoadMore,
@@ -65,6 +65,7 @@ export function VirtualizedFeed<T extends { id: string }>({
 	const pendingMeasuresRef = useRef(new Map<string, number>());
 	const measureRafRef = useRef<number | null>(null);
 	const viewportRafRef = useRef<number | null>(null);
+	const lastLoadMoreAtRef = useRef(0);
 
 	const onLoadMoreRef = useRef(onLoadMore);
 	const canLoadMoreRef = useRef(canLoadMore);
@@ -90,12 +91,6 @@ export function VirtualizedFeed<T extends { id: string }>({
 		onAtTopChangeRef.current?.(atTop);
 		if (atTop) {
 			onAtTopRef.current?.();
-		}
-		if (scroller && canLoadMoreRef.current) {
-			const remaining = scroller.scrollHeight - (scroller.scrollTop + scroller.clientHeight);
-			if (remaining < 700) {
-				onLoadMoreRef.current?.();
-			}
 		}
 	}, []);
 
@@ -188,13 +183,17 @@ export function VirtualizedFeed<T extends { id: string }>({
 		const sentinel = sentinelRef.current;
 		if (!sentinel || !canLoadMore) return;
 		const io = new IntersectionObserver((entries) => {
-			if (entries.some((e) => e.isIntersecting) && canLoadMoreRef.current) {
+			const scroller = scrollerRef.current;
+			const nearBottom = !scroller || (scroller.scrollHeight - (scroller.scrollTop + scroller.clientHeight) <= 240);
+			const now = window.performance.now();
+			if (entries.some((e) => e.isIntersecting) && canLoadMoreRef.current && nearBottom && now - lastLoadMoreAtRef.current >= 120) {
+				lastLoadMoreAtRef.current = now;
 				onLoadMoreRef.current?.();
 			}
-		}, { root: scrollerRef.current, rootMargin: '500px 0px' });
+		}, { root: scrollerRef.current, rootMargin: '0px' });
 		io.observe(sentinel);
 		return () => io.disconnect();
-	}, [canLoadMore, items.length]);
+	}, [canLoadMore]);
 
 	const setRowRef = useCallback((id: string, el: HTMLDivElement | null) => {
 		const map = rowElsRef.current;
@@ -249,7 +248,8 @@ export function VirtualizedFeed<T extends { id: string }>({
 					{renderItem(item, index)}
 				</RowSlot>
 			))}
-			<div ref={sentinelRef} aria-hidden="true" style={{ height: `${Math.max(1, visibleSlice.bottom)}px` }} />
+			{visibleSlice.bottom > 0 && <div aria-hidden="true" style={{ height: `${visibleSlice.bottom}px` }} />}
+			{canLoadMore && <div ref={sentinelRef} aria-hidden="true" style={{ height: '1px' }} />}
 		</div>
 	);
 }

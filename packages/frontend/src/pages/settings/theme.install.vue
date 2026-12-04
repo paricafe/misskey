@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div v-if="!isPakkiUi" class="_gaps_m">
+<div class="_gaps_m">
 	<MkCodeEditor v-model="installThemeCode" lang="json5">
 		<template #label>{{ i18n.ts._theme.code }}</template>
 	</MkCodeEditor>
@@ -18,8 +18,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { ref, computed } from 'vue';
-import { ui } from '@@/js/config.js';
-import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import MkCodeEditor from '@/components/MkCodeEditor.vue';
 import MkButton from '@/components/MkButton.vue';
 import { themeManager, installTheme, handleThemeInstallError } from '@/theme.js';
@@ -30,10 +28,6 @@ import { definePage } from '@/page.js';
 import { useRouter } from '@/router.js';
 
 const router = useRouter();
-const isPakkiUi = isPakkiUiMode(ui);
-if (isPakkiUi) {
-	router.replace('/settings/theme');
-}
 const installThemeCode = ref<string | null>(null);
 
 function previewTheme(code: string): void {

@@ -3,36 +3,46 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useEffect, useMemo } from 'react';
+import { Suspense, lazy, useEffect, useMemo } from 'react';
 import { createStandalonePakkiBridge } from '@/core/bridge.js';
+import { useOverlaySnapshot } from '@/core/overlay.js';
 import { isTimelineRouteMatch, useRouteMatch } from '@/core/router.js';
 import { useSession } from '@/core/session.js';
 import { applyPakkiDocumentState } from '@/core/theme.js';
-import { DrivePickerModal } from '@/modals/DrivePickerModal.js';
-import { MediaLightbox } from '@/modals/MediaLightbox.js';
 import { OverlayPortals } from '@/modals/OverlayPortals.js';
-import { PostFormModal } from '@/modals/PostFormModal.js';
-import { ReactionPickerPopover } from '@/modals/ReactionPickerPopover.js';
-import { UserPickerModal } from '@/modals/UserPickerModal.js';
 import { PakkiApp } from '@/shell/PakkiApp.js';
 import { PakkiBanners } from '@/shell/PakkiBanners.js';
 import { TimelineView } from '@/timeline/TimelineView.js';
-import { ChatRoomView } from '@/views/ChatRoomView.js';
-import { ChatView } from '@/views/ChatView.js';
-import { AntennasView, ClipsView, ListsView } from '@/views/CollectionsView.js';
-import { ExploreView } from '@/views/ExploreView.js';
-import { NoteDetailView } from '@/views/NoteDetailView.js';
-import { NotificationsView } from '@/views/NotificationsView.js';
-import { PagesView } from '@/views/PagesView.js';
-import { ProfileView } from '@/views/ProfileView.js';
-import { SearchView } from '@/views/SearchView.js';
-import { SettingsView } from '@/views/SettingsView.js';
-import { AnnouncementsView, DriveView, FavoritesView, FollowRequestsView, InstanceInfoView } from '@/views/SimpleViews.js';
-import { TagView } from '@/views/TagView.js';
+
+const MediaLightbox = lazy(() => import('@/modals/MediaLightbox.js').then((m) => ({ default: m.MediaLightbox })));
+const ReactionPickerPopover = lazy(() => import('@/modals/ReactionPickerPopover.js').then((m) => ({ default: m.ReactionPickerPopover })));
+const PostFormModal = lazy(() => import('@/modals/PostFormModal.js').then((m) => ({ default: m.PostFormModal })));
+const DrivePickerModal = lazy(() => import('@/modals/DrivePickerModal.js').then((m) => ({ default: m.DrivePickerModal })));
+const UserPickerModal = lazy(() => import('@/modals/UserPickerModal.js').then((m) => ({ default: m.UserPickerModal })));
+
+const ExploreView = lazy(() => import('@/views/ExploreView.js').then((m) => ({ default: m.ExploreView })));
+const NoteDetailView = lazy(() => import('@/views/NoteDetailView.js').then((m) => ({ default: m.NoteDetailView })));
+const ProfileView = lazy(() => import('@/views/ProfileView.js').then((m) => ({ default: m.ProfileView })));
+const NotificationsView = lazy(() => import('@/views/NotificationsView.js').then((m) => ({ default: m.NotificationsView })));
+const ChatView = lazy(() => import('@/views/ChatView.js').then((m) => ({ default: m.ChatView })));
+const ChatRoomView = lazy(() => import('@/views/ChatRoomView.js').then((m) => ({ default: m.ChatRoomView })));
+const PagesView = lazy(() => import('@/views/PagesView.js').then((m) => ({ default: m.PagesView })));
+const SettingsView = lazy(() => import('@/views/SettingsView.js').then((m) => ({ default: m.SettingsView })));
+const SearchView = lazy(() => import('@/views/SearchView.js').then((m) => ({ default: m.SearchView })));
+const TagView = lazy(() => import('@/views/TagView.js').then((m) => ({ default: m.TagView })));
+const ListsView = lazy(() => import('@/views/CollectionsView.js').then((m) => ({ default: m.ListsView })));
+const AntennasView = lazy(() => import('@/views/CollectionsView.js').then((m) => ({ default: m.AntennasView })));
+const ClipsView = lazy(() => import('@/views/CollectionsView.js').then((m) => ({ default: m.ClipsView })));
+const FavoritesView = lazy(() => import('@/views/SimpleViews.js').then((m) => ({ default: m.FavoritesView })));
+const FollowRequestsView = lazy(() => import('@/views/SimpleViews.js').then((m) => ({ default: m.FollowRequestsView })));
+const DriveView = lazy(() => import('@/views/SimpleViews.js').then((m) => ({ default: m.DriveView })));
+const AnnouncementsView = lazy(() => import('@/views/SimpleViews.js').then((m) => ({ default: m.AnnouncementsView })));
+const InstanceInfoView = lazy(() => import('@/views/SimpleViews.js').then((m) => ({ default: m.InstanceInfoView })));
 
 export function App() {
 	const route = useRouteMatch();
 	const { account } = useSession();
+	const { modals } = useOverlaySnapshot();
 	const bridge = useMemo(() => createStandalonePakkiBridge(), []);
 
 	useEffect(() => {
@@ -43,9 +53,11 @@ export function App() {
 		applyPakkiDocumentState({ isTimelineRoute: isTimelineRouteMatch(route) });
 	}, [route]);
 
+	const isDirectTimeline = route.name === 'timeline' && account != null;
+
 	const pageContent = (() => {
 		switch (route.name) {
-			case 'timeline': return account ? <TimelineView /> : <ExploreView />;
+			case 'timeline': return <ExploreView />;
 			case 'explore': return <ExploreView />;
 			case 'note': return <NoteDetailView noteId={route.noteId} />;
 			case 'profile': return <ProfileView acct={route.acct} initialTab={route.tab} />;
@@ -70,14 +82,18 @@ export function App() {
 	return (
 		<>
 			<PakkiApp bridge={bridge} banners={<PakkiBanners />}>
-				{pageContent}
+				{isDirectTimeline ? <TimelineView /> : <Suspense fallback={null}>{pageContent}</Suspense>}
 			</PakkiApp>
 			<OverlayPortals />
-			<MediaLightbox />
-			<ReactionPickerPopover />
-			<PostFormModal />
-			<DrivePickerModal />
-			<UserPickerModal />
+			{(modals.lightbox || modals.reactionPicker || modals.postForm || modals.drivePicker || modals.userPicker) && (
+				<Suspense fallback={null}>
+					{modals.lightbox && <MediaLightbox />}
+					{modals.reactionPicker && <ReactionPickerPopover />}
+					{modals.postForm && <PostFormModal />}
+					{modals.drivePicker && <DrivePickerModal />}
+					{modals.userPicker && <UserPickerModal />}
+				</Suspense>
+			)}
 		</>
 	);
 }

@@ -11,7 +11,6 @@ import type { DeviceKind } from '@/utility/device-kind.js';
 import type { TIPS } from '@/tips.js';
 import { Pizzax } from '@/lib/pizzax.js';
 import { DEFAULT_DEVICE_KIND } from '@/utility/device-kind.js';
-import { isPakkiModeActive } from '@/ui/ui-mode-detect.js';
 
 export const store = markRaw(new Pizzax('base', {
 	accountSetupWizard: {
@@ -53,7 +52,7 @@ export const store = markRaw(new Pizzax('base', {
 	tl: {
 		where: 'deviceAccount',
 		default: {
-			src: 'home' as 'home' | 'local' | 'social' | 'global' | `list:${string}` | `antenna:${string}`,
+			src: 'home' as 'home' | 'local' | 'social' | 'global' | `list:${string}`,
 			userList: null as Misskey.entities.UserList | null,
 			filter: {
 				withReplies: true,
@@ -124,9 +123,7 @@ export const store = markRaw(new Pizzax('base', {
 		where: 'device',
 		default: true,
 	},
-}, isPakkiModeActive() ? {
-	realtimeMode: () => true,
-} : undefined));
+}));
 
 const PREFIX = 'miux:' as const;
 
