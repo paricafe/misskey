@@ -1,0 +1,113 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+@keyframes pakkiRouteBar {
+	0% {
+		transform: translate3d(-40%, 0, 0) scaleX(0.35);
+	}
+	50% {
+		transform: translate3d(25%, 0, 0) scaleX(0.65);
+	}
+	100% {
+		transform: translate3d(110%, 0, 0) scaleX(0.35);
+	}
+}
+
+.routeStage {
+	position: relative;
+	width: 100%;
+	min-width: 0;
+}
+
+.routeInner {
+	width: 100%;
+	min-width: 0;
+}
+
+.routeProgressBar {
+	position: fixed;
+	top: 0;
+	left: 0;
+	right: 0;
+	height: 2px;
+	z-index: 3600000;
+	pointer-events: none;
+	overflow: hidden;
+}
+
+.routeProgressRunner {
+	width: 60%;
+	height: 100%;
+	background: var(--MI_THEME-accent);
+	transform-origin: 0 50%;
+	animation: pakkiRouteBar 1s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.swipeStage {
+	width: 100%;
+	min-width: 0;
+	min-height: max(55dvh, 320px);
+	overflow-x: clip;
+	touch-action: pan-y pinch-zoom;
+}
+
+.swipeTrack {
+	width: 100%;
+	min-width: 0;
+	will-change: transform;
+}
+
+.pullRoot {
+	position: relative;
+	width: 100%;
+	min-width: 0;
+}
+
+.pullIndicator {
+	position: absolute;
+	top: 0;
+	left: 50%;
+	z-index: 15;
+	width: 36px;
+	height: 36px;
+	border-radius: 999px;
+	background: var(--MI_THEME-panel);
+	border: 1px solid var(--pakki-border-strong, var(--MI_THEME-divider));
+	box-shadow: var(--pakki-shadow-segment);
+	color: var(--MI_THEME-accent);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	opacity: 0;
+	transform: translate3d(-50%, -36px, 0) scale(0.75);
+	pointer-events: none;
+	will-change: transform, opacity;
+}
+
+.pullArcSvg {
+	width: 20px;
+	height: 20px;
+	display: block;
+}
+
+.pullSpinnerWrap {
+	display: none;
+	align-items: center;
+	justify-content: center;
+}
+
+.pullIndicator[data-state='refreshing'] .pullArcSvg {
+	display: none;
+}
+
+.pullIndicator[data-state='refreshing'] .pullSpinnerWrap {
+	display: inline-flex;
+}
+
+.pullContent {
+	width: 100%;
+	min-width: 0;
+	will-change: transform;
+}

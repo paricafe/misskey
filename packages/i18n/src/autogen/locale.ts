@@ -2641,6 +2641,14 @@ export interface Locale extends ILocale {
      */
     "expandTweet": string;
     /**
+     * スレッドを展開
+     */
+    "expandThread": string;
+    /**
+     * スレッドを閉じる
+     */
+    "collapseThread": string;
+    /**
      * テーマエディター
      */
     "themeEditor": string;
@@ -2684,6 +2692,10 @@ export interface Locale extends ILocale {
      * Pakki
      */
     "pakki": string;
+    /**
+     * Pakki (独立版)
+     */
+    "pakkiStandalone": string;
     /**
      * デッキ解除
      */
@@ -5935,6 +5947,22 @@ export interface Locale extends ILocale {
          * メッセージ
          */
         "messages": string;
+        /**
+         * 会話を作成
+         */
+        "startConversation": string;
+        /**
+         * 外部サーバーのユーザーをローカルグループに招待することはできないため、現在のメンバーとこのユーザーで新しいクロスサーバー複数人メッセージを作成しますか？（過去のローカル履歴は引き継がれません）
+         */
+        "createGroupConfirmRemote": string;
+        /**
+         * 参加メンバー
+         */
+        "groupMembers": string;
+        /**
+         * 保留中の招待
+         */
+        "pendingInvitations": string;
         /**
          * まだメッセージはありません
          */

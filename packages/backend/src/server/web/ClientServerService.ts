@@ -75,6 +75,7 @@ export class ClientServerService {
 	private readonly twemojiDir: string;
 	private readonly frontendViteOut: string;
 	private readonly frontendEmbedViteOut: string;
+	private readonly pakkiViteOut: string;
 	private readonly tarball: string;
 	private readonly twemojiBadgeCache = new Map<string, Buffer>();
 	private readonly twemojiBadgePending = new Map<string, Promise<Buffer>>();
@@ -142,6 +143,7 @@ export class ClientServerService {
 		this.twemojiDir = resolve(backendRootdir, 'node_modules/@misskey-dev/emoji-assets/built/twemoji');
 		this.frontendViteOut = resolve(this.config.rootDir, 'built/_frontend_vite_');
 		this.frontendEmbedViteOut = resolve(this.config.rootDir, 'built/_frontend_embed_vite_');
+		this.pakkiViteOut = resolve(this.config.rootDir, 'built/_pakki_vite_');
 		this.tarball = resolve(this.config.rootDir, 'built/tarball');
 	}
 
@@ -209,19 +211,20 @@ export class ClientServerService {
 			done();
 		});
 
+		const createViteSetHeaders = (rootDir: string) => (
+			reply: FastifyReply,
+			filePath: string,
+		) => {
+			const relPath = relative(rootDir, filePath).replaceAll('\\', '/');
+			const isUnhashed = relPath === 'manifest.json' || relPath.startsWith('loader/');
+			reply.header(
+				'Cache-Control',
+				isUnhashed ? 'public, no-cache' : 'public, max-age=31536000, immutable',
+			);
+		};
+
 		if (this.config.frontendEmbedManifestExists) {
 			this.clientLoggerService.logger.info(`[ClientServerService] Using built frontend vite assets. ${this.frontendViteOut}`);
-			const createViteSetHeaders = (rootDir: string) => (
-				reply: FastifyReply,
-				filePath: string,
-			) => {
-				const relPath = relative(rootDir, filePath).replaceAll('\\', '/');
-				const isUnhashed = relPath === 'manifest.json' || relPath.startsWith('loader/');
-				reply.header(
-					'Cache-Control',
-					isUnhashed ? 'public, no-cache' : 'public, max-age=31536000, immutable',
-				);
-			};
 
 			fastify.register((fastify, options, done) => {
 				fastify.register(fastifyStatic, {
@@ -259,6 +262,31 @@ export class ClientServerService {
 				upstream: urlOriginWithoutPort + ':' + embedPort,
 				prefix: '/embed_vite',
 				rewritePrefix: '/embed_vite',
+			});
+		}
+
+		if (this.config.pakkiManifestExists) {
+			this.clientLoggerService.logger.info(`[ClientServerService] Using built pakki vite assets. ${this.pakkiViteOut}`);
+			fastify.register((fastify, options, done) => {
+				fastify.register(fastifyStatic, {
+					root: this.pakkiViteOut,
+					prefix: '/pakki_vite/',
+					cacheControl: false,
+					setHeaders: createViteSetHeaders(this.pakkiViteOut),
+					decorateReply: false,
+				});
+				fastify.addHook('onRequest', handleRequestRedirectToOmitSearch);
+				done();
+			});
+		} else {
+			this.clientLoggerService.logger.info('[ClientServerService] Proxying to Pakki Vite dev server.');
+			const fastifyProxy = import('@fastify/http-proxy');
+			const urlOriginWithoutPort = configUrl.origin.replace(/:\d+$/, '');
+			const pakkiPort = (process.env.PAKKI_VITE_PORT ?? '5175');
+			fastify.register(fastifyProxy, {
+				upstream: urlOriginWithoutPort + ':' + pakkiPort,
+				prefix: '/pakki_vite',
+				rewritePrefix: '/pakki_vite',
 			});
 		}
 

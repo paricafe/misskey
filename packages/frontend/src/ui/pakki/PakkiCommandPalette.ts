@@ -108,6 +108,14 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 				group: 'ui',
 				run: () => actions.switchUi('deck'),
 			},
+			{
+				id: 'ui-pakki-standalone',
+				label: `${i18n.ts.switchUi}: ${i18n.ts.pakkiStandalone}`,
+				icon: 'ti ti-sparkles',
+				keywords: ['ui', 'pakki', 'standalone', 'react'],
+				group: 'ui',
+				run: () => actions.switchUi('pakki-standalone'),
+			},
 		];
 
 		return [...actionItems, ...navItems];

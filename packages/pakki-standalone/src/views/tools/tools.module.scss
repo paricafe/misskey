@@ -1,0 +1,300 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.page {
+	width: 100%;
+	max-width: 1080px;
+	margin: 0 auto;
+	padding: 16px 16px 48px;
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.stack {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.grow {
+	flex: 1;
+	min-width: 200px;
+}
+
+.split {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+	gap: 16px;
+	align-items: start;
+}
+
+.card {
+	padding: 16px;
+	border-radius: 14px;
+	background: var(--MI_THEME-panel, rgba(255, 255, 255, 0.04));
+	border: 1px solid var(--MI_THEME-divider, rgba(128, 128, 128, 0.2));
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.qrFrame {
+	width: 240px;
+	height: 240px;
+	margin: 0 auto;
+	padding: 12px;
+	border-radius: 14px;
+	background: #ffffff;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.qrImg {
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+}
+
+.scannerVideoWrap {
+	position: relative;
+	width: 100%;
+	max-width: 460px;
+	margin: 0 auto;
+	border-radius: 14px;
+	overflow: hidden;
+	background: #0d0d0d;
+	border: 1px solid var(--MI_THEME-divider, rgba(128, 128, 128, 0.24));
+}
+
+.scannerVideo {
+	width: 100%;
+	display: block;
+	aspect-ratio: 4 / 3;
+	object-fit: cover;
+}
+
+.muted {
+	font-size: 0.86rem;
+	opacity: 0.74;
+}
+
+.colorGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+	gap: 10px;
+}
+
+.colorField {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 10px;
+	border-radius: 10px;
+	border: 1px solid var(--MI_THEME-divider, rgba(128, 128, 128, 0.2));
+	background: var(--MI_THEME-bg, rgba(0, 0, 0, 0.1));
+}
+
+.colorPicker {
+	width: 32px;
+	height: 32px;
+	border: none;
+	padding: 0;
+	background: transparent;
+	cursor: pointer;
+}
+
+.consoleLog {
+	padding: 12px;
+	border-radius: 10px;
+	background: rgba(0, 0, 0, 0.25);
+	border: 1px solid var(--MI_THEME-divider, rgba(128, 128, 128, 0.2));
+	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+	font-size: 0.84rem;
+	white-space: pre-wrap;
+	word-break: break-word;
+	min-height: 100px;
+	max-height: 280px;
+	overflow-y: auto;
+}
+
+.gamesGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+	gap: 14px;
+}
+
+.gameCard {
+	padding: 18px;
+	border-radius: 16px;
+	background: var(--MI_THEME-panel, rgba(255, 255, 255, 0.04));
+	border: 1px solid var(--MI_THEME-divider, rgba(128, 128, 128, 0.2));
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.clickerStage {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 12px;
+	padding: 20px;
+	border-radius: 16px;
+	background: var(--MI_THEME-panel, rgba(255, 255, 255, 0.04));
+	border: 1px solid var(--MI_THEME-divider, rgba(128, 128, 128, 0.2));
+}
+
+.clickerBigBtn {
+	width: 148px;
+	height: 148px;
+	border-radius: 999px;
+	border: 3px solid var(--MI_THEME-accent, #86b300);
+	background: var(--MI_THEME-accentedBg, rgba(134, 179, 0, 0.2));
+	color: inherit;
+	font-size: 3rem;
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	transition: transform 0.08s ease, background-color 0.16s ease;
+}
+
+.clickerBigBtn:active {
+	transform: scale(0.94);
+}
+
+.reversiBoard {
+	display: grid;
+	gap: 3px;
+	padding: 10px;
+	border-radius: 14px;
+	background: #1d5e3a;
+	border: 2px solid #133f27;
+	margin: 0 auto;
+	max-width: 460px;
+	width: 100%;
+}
+
+.reversiCell {
+	aspect-ratio: 1;
+	border-radius: 6px;
+	border: none;
+	padding: 0;
+	background: #24784a;
+	position: relative;
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	transition: background-color 0.14s ease;
+}
+
+.reversiCellEmpty {
+	background: transparent;
+	cursor: default;
+}
+
+.reversiCellLast {
+	box-shadow: inset 0 0 0 2px #facc15;
+}
+
+.reversiDisc {
+	width: 78%;
+	height: 78%;
+	border-radius: 999px;
+	box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+	transition: transform 0.2s ease, background-color 0.2s ease;
+}
+
+.discBlack {
+	background: radial-gradient(circle at 32% 32%, #444444, #0f0f0f);
+}
+
+.discWhite {
+	background: radial-gradient(circle at 32% 32%, #ffffff, #d9d9d9);
+}
+
+.reversiHint {
+	width: 26%;
+	height: 26%;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.45);
+}
+
+.bubbleCanvasWrap {
+	position: relative;
+	width: 100%;
+	max-width: 400px;
+	margin: 0 auto;
+	border-radius: 14px;
+	overflow: hidden;
+	border: 1px solid var(--MI_THEME-divider, rgba(128, 128, 128, 0.25));
+	background: #14171d;
+}
+
+.bubbleCanvas {
+	width: 100%;
+	height: auto;
+	display: block;
+	touch-action: none;
+}
+
+.badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 3px 9px;
+	border-radius: 999px;
+	font-size: 0.78rem;
+	font-weight: 600;
+	background: var(--MI_THEME-accentedBg, rgba(134, 179, 0, 0.16));
+}
+
+.tableWrap {
+	width: 100%;
+	overflow-x: auto;
+	border-radius: 12px;
+	border: 1px solid var(--MI_THEME-divider, rgba(128, 128, 128, 0.2));
+}
+
+.table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 0.86rem;
+}
+
+.table th,
+.table td {
+	padding: 8px 10px;
+	text-align: left;
+	border-bottom: 1px solid var(--MI_THEME-divider, rgba(128, 128, 128, 0.14));
+}
+
+.chipBtn {
+	padding: 5px 11px;
+	border-radius: 999px;
+	border: 1px solid var(--MI_THEME-divider, rgba(128, 128, 128, 0.24));
+	background: var(--MI_THEME-panel, rgba(255, 255, 255, 0.04));
+	color: inherit;
+	font-size: 0.8rem;
+	cursor: pointer;
+}
+
+.miniAvatar {
+	width: 24px !important;
+	height: 24px !important;
+	flex-shrink: 0;
+}
+

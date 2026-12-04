@@ -423,6 +423,10 @@
 	margin: 4px 6px;
 }
 
+.uiSegmentedFour {
+	grid-template-columns: repeat(2, 1fr);
+}
+
 .uiSegButton {
 	padding: 6px 8px;
 	border: none;

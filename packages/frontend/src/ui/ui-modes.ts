@@ -15,6 +15,20 @@ export { UI_MODES, getCurrentUiMode, isPakkiUiMode, isPakkiModeActive };
 
 export function switchUiMode(target: UiMode): void {
 	miLocalStorage.setItem('ui', target);
+	if (target === 'default' || target === 'deck') {
+		miLocalStorage.removeItem('pakkiBootTheme');
+	}
+	if (typeof window !== 'undefined') {
+		try {
+			const url = new URL(window.location.href);
+			if (url.searchParams.has('ui') || url.searchParams.has('pakki')) {
+				url.searchParams.delete('ui');
+				url.searchParams.delete('pakki');
+				window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+			}
+		} catch {
+		}
+	}
 	unisonReload();
 }
 
@@ -33,5 +47,9 @@ export function createSwitchUiMenuItems(rawUi: string | null | undefined = null)
 		text: i18n.ts.pakki,
 		active: current === 'pakki',
 		action: () => switchUiMode('pakki'),
+	}, {
+		text: i18n.ts.pakkiStandalone,
+		active: current === 'pakki-standalone',
+		action: () => switchUiMode('pakki-standalone'),
 	}];
 }

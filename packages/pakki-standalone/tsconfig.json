@@ -1,0 +1,52 @@
+{
+	"compilerOptions": {
+		"allowJs": false,
+		"strict": true,
+		"strictNullChecks": true,
+		"noImplicitAny": true,
+		"noImplicitReturns": true,
+		"noUnusedParameters": false,
+		"noUnusedLocals": false,
+		"noFallthroughCasesInSwitch": true,
+		"target": "ES2022",
+		"module": "esnext",
+		"moduleResolution": "Bundler",
+		"isolatedModules": true,
+		"verbatimModuleSyntax": true,
+		"resolveJsonModule": true,
+		"allowSyntheticDefaultImports": true,
+		"useDefineForClassFields": true,
+		"skipLibCheck": true,
+		"jsx": "react-jsx",
+		"paths": {
+			"@/*": ["./src/*"],
+			"@@/*": ["../frontend-shared/*"],
+			"@simplewebauthn/browser": ["../frontend/node_modules/@simplewebauthn/browser/esm/index.d.ts"],
+			"@syuilo/aiscript": ["../frontend/node_modules/@syuilo/aiscript/built/dts/index.d.ts"],
+			"etiket": ["../frontend/node_modules/etiket/dist/index.d.mts"],
+			"etiket/qr": ["../frontend/node_modules/etiket/dist/qr.d.mts"],
+			"ios-haptics": ["../frontend/node_modules/ios-haptics/dist/index.d.ts"],
+			"json5": ["../frontend/node_modules/json5/lib/index.d.ts"],
+			"qr-scanner": ["../frontend/node_modules/qr-scanner/types/qr-scanner.d.ts"],
+			"misskey-reversi": ["../misskey-reversi/built/index.d.ts"],
+			"misskey-bubble-game": ["../misskey-bubble-game/built/index.d.ts"]
+		},
+		"types": [
+			"vite/client",
+			"node"
+		],
+		"lib": [
+			"esnext",
+			"dom",
+			"dom.iterable"
+		]
+	},
+	"compileOnSave": false,
+	"include": [
+		"./src/**/*.ts",
+		"./src/**/*.tsx",
+		"./test/**/*.ts",
+		"./test/**/*.tsx",
+		"./@types/**/*.d.ts"
+	]
+}

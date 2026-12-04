@@ -299,10 +299,14 @@ describe('ui-modes', () => {
 		expect(getCurrentUiMode('default')).toBe('default');
 		expect(getCurrentUiMode('deck')).toBe('deck');
 		expect(getCurrentUiMode('pakki')).toBe('pakki');
+		expect(getCurrentUiMode('pakki-standalone')).toBe('pakki-standalone');
 
 		const items = createSwitchUiMenuItems('pakki');
-		expect(items).toHaveLength(3);
-		expect(items.map((item) => 'active' in item ? item.active : false)).toEqual([false, false, true]);
+		expect(items).toHaveLength(4);
+		expect(items.map((item) => 'active' in item ? item.active : false)).toEqual([false, false, true, false]);
+
+		const standaloneItems = createSwitchUiMenuItems('pakki-standalone');
+		expect(standaloneItems.map((item) => 'active' in item ? item.active : false)).toEqual([false, false, false, true]);
 
 		switchUiMode('pakki');
 		expect(uiModeSpies.setItem).toHaveBeenCalledWith('ui', 'pakki');

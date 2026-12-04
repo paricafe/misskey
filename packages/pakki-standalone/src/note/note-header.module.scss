@@ -1,0 +1,123 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.root {
+	display: flex;
+	align-items: flex-start;
+	white-space: nowrap;
+	gap: 8px;
+}
+
+.sectionLeft {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 1px;
+	overflow: hidden;
+	min-width: 0;
+	white-space: nowrap;
+}
+
+.nameRow {
+	display: flex;
+	max-width: 100%;
+	min-width: 0;
+	align-items: center;
+	gap: 5px;
+}
+
+.name {
+	flex-shrink: 1;
+	display: block;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	overflow: hidden;
+	font-size: 1em;
+	font-weight: 700;
+	line-height: 1.28;
+	text-decoration: none;
+	text-overflow: ellipsis;
+	color: inherit;
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			text-decoration: none;
+			opacity: 0.8;
+		}
+	}
+}
+
+.isBot {
+	flex-shrink: 0;
+	align-self: center;
+	margin: 0;
+	padding: 1px 6px;
+	font-size: 80%;
+	border: solid 0.5px var(--MI_THEME-divider);
+	border-radius: 3px;
+}
+
+.badgeRoles {
+	display: inline-flex;
+	align-items: center;
+	margin: 0;
+}
+
+.badgeRole {
+	height: 1.3em;
+	vertical-align: -20%;
+
+	& + .badgeRole {
+		margin-left: 0.2em;
+	}
+}
+
+.username {
+	flex: none;
+	max-width: 100%;
+	min-width: 0;
+	margin: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--pakki-fg-muted);
+	opacity: 1;
+	font-size: 0.82em;
+	line-height: 1.25;
+}
+
+.usernameFullAlpha {
+	opacity: 1 !important;
+}
+
+.sectionRight {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	align-self: flex-start;
+	margin-left: auto;
+	padding-top: 2px;
+	overflow: visible;
+	white-space: nowrap;
+}
+
+.info {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	color: var(--pakki-fg-muted);
+	font-size: 0.84em;
+}
+
+.timeLink {
+	color: inherit;
+	text-decoration: none;
+	user-select: none;
+}
+
+.metaIcon {
+	margin-left: 0.5em;
+}

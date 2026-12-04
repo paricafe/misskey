@@ -185,6 +185,7 @@ const customLocales: Record<string, ILocale> = {
 			button: 'Request export',
 		},
 		pakki: 'Pakki',
+		pakkiStandalone: 'Pakki (Standalone)',
 		_pakki: {
 			commandPalettePlaceholder: 'Search pages or actions...',
 			openFullComposer: 'Open full editor',
@@ -374,6 +375,7 @@ const customLocales: Record<string, ILocale> = {
 			button: '请求导出',
 		},
 		pakki: 'Pakki',
+		pakkiStandalone: 'Pakki（独立版）',
 		_pakki: {
 			commandPalettePlaceholder: '搜索页面或操作...',
 			openFullComposer: '在完整编辑器中打开',
@@ -562,6 +564,7 @@ const customLocales: Record<string, ILocale> = {
 			button: '申請匯出',
 		},
 		pakki: 'Pakki',
+		pakkiStandalone: 'Pakki（獨立版）',
 		_pakki: {
 			commandPalettePlaceholder: '搜尋頁面或操作...',
 			openFullComposer: '在完整編輯器中開啟',

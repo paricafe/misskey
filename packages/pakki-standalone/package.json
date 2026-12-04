@@ -1,0 +1,42 @@
+{
+	"name": "pakki-standalone",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"watch": "vite",
+		"build": "vite build",
+		"typecheck": "tsc --noEmit",
+		"eslint": "eslint --quiet \"src/**/*.{ts,tsx}\" \"test/**/*.{ts,tsx}\"",
+		"lint": "pnpm typecheck && pnpm eslint",
+		"test": "vitest --run --config vitest.config.ts"
+	},
+	"dependencies": {
+		"frontend-shared": "workspace:*",
+		"i18n": "workspace:*",
+		"icons-subsetter": "workspace:*",
+		"mfm-js": "0.28.0",
+		"misskey-js": "workspace:*",
+		"react": "19.3.1",
+		"react-dom": "19.3.1",
+		"tinycolor2": "1.6.0"
+	},
+	"devDependencies": {
+		"@misskey-dev/eslint-plugin": "2.1.0",
+		"@tabler/icons-webfont": "3.35.0",
+		"@types/node": "26.6.6",
+		"@types/react": "19.3.0",
+		"@types/tinycolor2": "1.4.6",
+		"@typescript-eslint/eslint-plugin": "8.72.2",
+		"@typescript-eslint/parser": "8.72.2",
+		"eslint": "9.39.5",
+		"globals": "17.14.0",
+		"js-yaml": "5.5.0",
+		"lightningcss": "1.33.0",
+		"sass-embedded": "1.108.2",
+		"tsx": "4.23.15",
+		"typescript": "6.0.3",
+		"vite": "8.3.8",
+		"vitest": "5.1.0",
+		"happy-dom": "21.0.4"
+	}
+}

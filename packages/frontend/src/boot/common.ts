@@ -185,7 +185,8 @@ export async function common(createVue: () => Promise<App<Element>>) {
 		if (prefer.s.darkTheme == null && instance.defaultDarkTheme != null) prefer.commit('darkTheme', JSON.parse(instance.defaultDarkTheme));
 	}
 
-	const isInitialPakki = !isSafeMode && resolveBootUiMode($i != null) === 'pakki';
+	const bootUiMode = resolveBootUiMode($i != null);
+	const isInitialPakki = !isSafeMode && (bootUiMode === 'pakki' || bootUiMode === 'pakki-standalone');
 	if (isInitialPakki) {
 		html.dataset.ui = 'pakki';
 		html.dataset.pakkiContrast = prefer.s.pakkiContrast;
