@@ -2,6 +2,419 @@
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.2.8-ntes.10",
-  "base_commit_sha": "47e4b922e6417a952079f60ec4e5ce7f28884381",
-  "prompts": {}
+  "base_commit_sha": "7e1a81f81c1cd973bee0145a8938e8334119bd3d",
+  "prompts": {
+    "01eb58b871fa0622": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22cc7-e01f-70a0-a7f1-7e4574128e2c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 221,
+      "total_deletions": 38,
+      "accepted_lines": 216,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/utility/post-form-emoji-editor.ts": {
+          "additions": 46,
+          "deletions": 6,
+          "accepted_lines": 41
+        },
+        "packages/frontend/src/components/MkPostForm.vue": {
+          "additions": 4,
+          "deletions": 5,
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/components/MkPostFormEmojiEditor.vue": {
+          "additions": 59,
+          "deletions": 12,
+          "accepted_lines": 59
+        },
+        "packages/frontend/src/utility/autocomplete.ts": {
+          "additions": 2,
+          "deletions": 4,
+          "accepted_lines": 2
+        },
+        "packages/frontend/test/unit/post-form-emoji-editor.test.ts": {
+          "additions": 110,
+          "deletions": 11,
+          "accepted_lines": 110
+        }
+      }
+    },
+    "55dd7711b9828b00": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a223cf-8dfb-76e1-be02-3756231c93f0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1960,
+      "total_deletions": 347,
+      "accepted_lines": 1905,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/src/server/api/endpoints/admin/ad/delete.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/server/web/ClientServerService.ts": {
+          "additions": 108,
+          "deletions": 50,
+          "accepted_lines": 108
+        },
+        "packages/backend/src/server/api/endpoints/stats.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/UserMutingService.ts": {
+          "additions": 7,
+          "deletions": 3,
+          "accepted_lines": 5
+        },
+        "packages/backend/src/server/api/endpoints/emojis.ts": {
+          "additions": 11,
+          "deletions": 16,
+          "accepted_lines": 11
+        },
+        "packages/backend/src/server/web/views/base-embed.tsx": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/boot/common.ts": {
+          "additions": 53,
+          "deletions": 5,
+          "accepted_lines": 53
+        },
+        "packages/backend/src/core/CustomEmojiService.catalog.test.ts": {
+          "additions": 141,
+          "accepted_lines": 140
+        },
+        "packages/backend/src/core/entities/MetaEntityService.ts": {
+          "additions": 81,
+          "deletions": 27,
+          "accepted_lines": 81
+        },
+        "packages/backend/src/server/api/ApiCallService.ts": {
+          "additions": 29,
+          "deletions": 2,
+          "accepted_lines": 29
+        },
+        "packages/sw/src/scripts/lang.ts": {
+          "additions": 15,
+          "deletions": 5,
+          "accepted_lines": 15
+        },
+        "packages/backend/src/core/CacheService.ts": {
+          "additions": 35,
+          "deletions": 5,
+          "accepted_lines": 29
+        },
+        "packages/backend/src/server/api/endpoints/admin/ad/update.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/core/RoleService.cache.test.ts": {
+          "additions": 77,
+          "accepted_lines": 77
+        },
+        "packages/backend/src/server/api/ApiServerService.ts": {
+          "additions": 6,
+          "deletions": 2,
+          "accepted_lines": 6
+        },
+        "packages/backend/src/core/RoleService.ts": {
+          "additions": 6,
+          "deletions": 46,
+          "accepted_lines": 6
+        },
+        "packages/backend/src/server/web/HtmlTemplateService.test.ts": {
+          "additions": 159,
+          "accepted_lines": 159
+        },
+        "packages/frontend/test/unit/instance.test.ts": {
+          "additions": 81,
+          "accepted_lines": 81
+        },
+        "packages/sw/src/sw.ts": {
+          "additions": 6,
+          "deletions": 3,
+          "accepted_lines": 6
+        },
+        "packages/frontend/src/utility/idb-proxy.ts": {
+          "additions": 34,
+          "deletions": 15,
+          "accepted_lines": 24
+        },
+        "packages/backend/src/core/CacheService.invalidation.test.ts": {
+          "additions": 87,
+          "accepted_lines": 73
+        },
+        "packages/frontend-embed/public/loader/boot.js": {
+          "additions": 83,
+          "deletions": 9,
+          "accepted_lines": 83
+        },
+        "packages/backend/src/core/entities/UserEntityService.ts": {
+          "additions": 32,
+          "deletions": 24,
+          "accepted_lines": 32
+        },
+        "packages/backend/src/core/UserFollowingService.ts": {
+          "additions": 2,
+          "deletions": 2
+        },
+        "packages/backend/src/server/api/endpoints/i/update.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/clear-cache.test.ts": {
+          "additions": 79,
+          "accepted_lines": 79
+        },
+        "packages/frontend/src/local-storage.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/sw/src/scripts/create-notification.ts": {
+          "additions": 13,
+          "deletions": 4,
+          "accepted_lines": 13
+        },
+        "packages/frontend/src/instance.ts": {
+          "additions": 53,
+          "deletions": 14,
+          "accepted_lines": 53
+        },
+        "packages/backend/src/server/api/endpoints/stats.test.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/public/loader/boot.js": {
+          "additions": 82,
+          "deletions": 15,
+          "accepted_lines": 82
+        },
+        "packages/frontend-embed/vite.config.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/server/api/endpoints/admin/ad/create.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/frontend/src/utility/clear-cache.ts": {
+          "additions": 24,
+          "accepted_lines": 24
+        },
+        "packages/backend/src/server/api/AuthenticateService.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/misc/cache.ts": {
+          "additions": 52,
+          "deletions": 10,
+          "accepted_lines": 39
+        },
+        "packages/backend/src/core/UserRenoteMutingService.ts": {
+          "additions": 6,
+          "deletions": 2,
+          "accepted_lines": 5
+        },
+        "packages/backend/src/misc/cache.test.ts": {
+          "additions": 67,
+          "accepted_lines": 66
+        },
+        "packages/frontend/test/unit/idb-proxy.test.ts": {
+          "additions": 62,
+          "accepted_lines": 60
+        },
+        "packages/backend/src/server/web/views/base.tsx": {
+          "additions": 1,
+          "deletions": 3,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/CustomEmojiService.prefetch.test.ts": {
+          "additions": 3,
+          "deletions": 1,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/core/CustomEmojiService.ts": {
+          "additions": 97,
+          "deletions": 23,
+          "accepted_lines": 95
+        },
+        "packages/backend/src/server/api/ApiCallService.etag.test.ts": {
+          "additions": 90,
+          "accepted_lines": 90
+        },
+        "packages/frontend/src/custom-emojis.ts": {
+          "additions": 4,
+          "deletions": 2,
+          "accepted_lines": 4
+        },
+        "packages/frontend/vite.config.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/GlobalEventService.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/backend/src/server/web/HtmlTemplateService.ts": {
+          "additions": 96,
+          "deletions": 50,
+          "accepted_lines": 96
+        },
+        "packages/frontend/src/plugin.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/backend/src/core/entities/MetaEntityService.test.ts": {
+          "additions": 141,
+          "accepted_lines": 141
+        },
+        "packages/frontend/src/boot/main-boot.ts": {
+          "additions": 9,
+          "deletions": 2,
+          "accepted_lines": 9
+        }
+      }
+    },
+    "a98097cae5c78d9d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1d8ff-2f59-7090-b1bb-0db4713ea2aa",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 19,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/misskey-reversi/src/game.ts": {
+          "accepted_lines": 17
+        },
+        "packages/backend/src/core/ReversiService.ts": {
+          "accepted_lines": 2
+        }
+      }
+    },
+    "a9881cb2263f7e3b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1d92c-ea12-7fa2-a8c3-ea3031e978fa",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 20,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/backend/test/e2e/endpoints.ts": {
+          "accepted_lines": 6
+        },
+        "packages/backend/src/server/oauth/OAuth2ProviderService.ts": {
+          "accepted_lines": 11
+        },
+        "packages/backend/src/core/activitypub/models/ApNoteService.ts": {
+          "accepted_lines": 3
+        }
+      }
+    },
+    "b3ca9d3e5815456d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22cc0-4d04-75d3-890f-02e774621245",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1812,
+      "total_deletions": 60,
+      "accepted_lines": 1781,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/test/unit/post-form-emoji-editor.test.ts": {
+          "additions": 464,
+          "accepted_lines": 453
+        },
+        "packages/frontend/src/pages/settings/pari.vue": {
+          "additions": 7,
+          "accepted_lines": 7
+        },
+        "packages/frontend/src/components/MkPostForm.vue": {
+          "additions": 141,
+          "deletions": 35,
+          "accepted_lines": 136
+        },
+        "packages/i18n/src/autogen/locale.ts": {
+          "additions": 8,
+          "accepted_lines": 8
+        },
+        "packages/frontend/src/components/MkPostFormEmojiEditor.vue": {
+          "additions": 585,
+          "accepted_lines": 573
+        },
+        "locales/ja-JP.yml": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/frontend/src/utility/autocomplete.ts": {
+          "additions": 42,
+          "deletions": 11,
+          "accepted_lines": 40
+        },
+        "packages/frontend/test/unit/post-form-edit.test.ts": {
+          "additions": 27,
+          "deletions": 10,
+          "accepted_lines": 27
+        },
+        "packages/frontend/src/preferences/def.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/frontend/src/utility/post-form-emoji-editor.ts": {
+          "additions": 512,
+          "accepted_lines": 511
+        },
+        "packages/frontend/src/components/MkAutocomplete.vue": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/test/unit/custom-locales.test.ts": {
+          "additions": 4,
+          "deletions": 2,
+          "accepted_lines": 4
+        },
+        "packages/frontend/test/e2e/timeline-performance.spec.ts": {
+          "additions": 7,
+          "deletions": 1,
+          "accepted_lines": 7
+        },
+        "packages/frontend/test/setup.unit.ts": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/i18n/src/custom-locales.ts": {
+          "additions": 6,
+          "accepted_lines": 6
+        }
+      }
+    }
+  }
 }
