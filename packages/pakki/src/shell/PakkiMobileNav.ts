@@ -10,8 +10,8 @@ import { cx, Fragment, h } from './h.js';
 import { isRouteActive, shouldHideMobileFab } from './layout-rules.js';
 import shellStyles from './pakki-shell.module.scss';
 import styles from './pakki-mobile.module.scss';
-import type { PakkiBridgeActions, PakkiSnapshot } from './types.js';
-import { i18n } from '@/i18n.js';
+import type { PakkiBridgeActions, PakkiSnapshot } from '../core/types.js';
+import { i18n } from '../core/runtime.js';
 
 type PakkiMobileNavProps = {
 	snapshot: PakkiSnapshot;

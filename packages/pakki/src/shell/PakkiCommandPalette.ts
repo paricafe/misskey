@@ -8,8 +8,8 @@ import { cx, h } from './h.js';
 import { filterCommandItems, resolveSearchTarget } from './layout-rules.js';
 import componentStyles from './pakki-components.module.scss';
 import styles from './pakki-discovery.module.scss';
-import type { PakkiBridgeActions, PakkiCommandItem, PakkiSnapshot } from './types.js';
-import { i18n } from '@/i18n.js';
+import type { PakkiBridgeActions, PakkiCommandItem, PakkiSnapshot } from '../core/types.js';
+import { i18n } from '../core/runtime.js';
 
 type PakkiCommandPaletteProps = {
 	isOpen: boolean;

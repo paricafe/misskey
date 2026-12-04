@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { PakkiBridgeActions, PakkiCommandItem, PakkiNavActionId, PakkiPollDraft, PakkiViewportMode } from './types.js';
+import type { PakkiBridgeActions, PakkiCommandItem, PakkiNavActionId, PakkiNavGroup, PakkiNavItem, PakkiPollDraft, PakkiViewportMode } from '../core/types.js';
 
 export const WIDE_ROUTE_PREFIXES = [
 	'/admin',
@@ -160,6 +160,14 @@ export function resolveSearchTarget(
 		return { kind: 'route', path: `/tags/${encodeURIComponent(tag)}` };
 	}
 	return { kind: 'route', path: `/search?q=${encodeURIComponent(trimmed)}` };
+}
+
+const NAV_GROUP_ORDER: readonly PakkiNavGroup[] = ['feeds', 'personal', 'more'];
+
+export function groupSecondaryNavItems(items: readonly PakkiNavItem[]): PakkiNavItem[][] {
+	return NAV_GROUP_ORDER
+		.map((group) => items.filter((item) => (item.group ?? 'more') === group))
+		.filter((bucket) => bucket.length > 0);
 }
 
 export function runPakkiNavAction(

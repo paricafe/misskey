@@ -4,7 +4,7 @@
  */
 
 import type * as Misskey from 'misskey-js';
-import type { PakkiTimelineSources, PakkiTimelineSrc } from './types.js';
+import type { PakkiTimelineSources, PakkiTimelineSrc } from '@pakki/core/types.js';
 import { availableBasicTimelines } from '@/timelines.js';
 import { antennasCache, userListsCache } from '@/cache.js';
 import { prefer } from '@/preferences.js';

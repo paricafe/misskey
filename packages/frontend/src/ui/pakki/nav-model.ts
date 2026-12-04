@@ -4,7 +4,8 @@
  */
 
 import type { BasicTimelineType } from '@/timelines.js';
-import type { PakkiNavGroup, PakkiNavItem, PakkiTimelineSrc, PakkiTimelineTab } from './types.js';
+import type { PakkiNavItem, PakkiTimelineSrc, PakkiTimelineTab } from '@pakki/core/types.js';
+export { groupSecondaryNavItems } from '@pakki/shell/layout-rules.js';
 import { basicTimelineIconClass } from '@/timelines.js';
 import { instance } from '@/instance.js';
 import { canAccessDirectMessages } from '@/utility/direct-message.js';
@@ -65,14 +66,6 @@ export function removeItemFromPrimaryNav(
 ): string[] {
 	if (itemId === 'timeline') return [...currentIds];
 	return currentIds.filter((id) => id !== itemId);
-}
-
-const NAV_GROUP_ORDER: readonly PakkiNavGroup[] = ['feeds', 'personal', 'more'];
-
-export function groupSecondaryNavItems(items: readonly PakkiNavItem[]): PakkiNavItem[][] {
-	return NAV_GROUP_ORDER
-		.map((group) => items.filter((item) => (item.group ?? 'more') === group))
-		.filter((bucket) => bucket.length > 0);
 }
 
 function getBasicTimelineLabel(tl: BasicTimelineType): string {

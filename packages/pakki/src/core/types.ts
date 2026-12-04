@@ -4,9 +4,10 @@
  */
 
 import type * as Misskey from 'misskey-js';
-import type { UiMode } from '@/ui/ui-modes.js';
-import type { PostFormProps } from '@/types/post-form.js';
-import type { BasicTimelineType } from '@/timelines.js';
+
+export type UiMode = 'default' | 'deck' | 'pakki' | 'pakki-standalone';
+
+export type BasicTimelineType = 'home' | 'local' | 'social' | 'global';
 
 export type PakkiTimelineSrc = BasicTimelineType | `list:${string}` | `antenna:${string}`;
 
@@ -183,12 +184,36 @@ export type PakkiStoredAccount = {
 	needsSignin: boolean;
 };
 
+export type PakkiPostFormOptions = {
+	reply?: Misskey.entities.Note | null;
+	renote?: Misskey.entities.Note | null;
+	channel?: {
+		id: string;
+		name: string;
+		color: string;
+		isSensitive: boolean;
+		allowRenoteToExternal: boolean;
+		userId: string | null;
+	} | null;
+	mention?: Misskey.entities.User;
+	specified?: Misskey.entities.UserLite;
+	initialText?: string;
+	initialCw?: string;
+	initialVisibility?: PakkiNoteVisibility;
+	initialFiles?: Misskey.entities.DriveFile[];
+	initialLocalOnly?: boolean;
+	initialVisibleUsers?: Misskey.entities.UserLite[];
+	initialNote?: Misskey.entities.Note;
+	instant?: boolean;
+	updateMode?: boolean;
+};
+
 export type PakkiNavigationMode = 'peer' | 'push' | 'replace';
 
 export type PakkiBridgeActions = {
 	navigate: (path: string, options?: { mode?: PakkiNavigationMode }) => void;
 	goBack: () => void;
-	openCompose: (opts?: PostFormProps) => Promise<void>;
+	openCompose: (opts?: PakkiPostFormOptions) => Promise<void>;
 	publishQuickNote: (payload: PakkiQuickNotePayload) => Promise<boolean>;
 	uploadFiles: (files: File[]) => Promise<PakkiAttachedFile[]>;
 	pickDriveFiles: () => Promise<PakkiAttachedFile[]>;

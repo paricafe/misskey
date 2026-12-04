@@ -7,8 +7,8 @@ import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { cx, h } from './h.js';
 import { PakkiTimelineCustomizer } from './PakkiTimelineCustomizer.js';
 import styles from './pakki-components.module.scss';
-import type { PakkiBridgeActions, PakkiOverlayState, PakkiSnapshot } from './types.js';
-import { i18n } from '@/i18n.js';
+import type { PakkiBridgeActions, PakkiOverlayState, PakkiSnapshot } from '../core/types.js';
+import { i18n } from '../core/runtime.js';
 
 type PakkiTopBarProps = {
 	snapshot: PakkiSnapshot;

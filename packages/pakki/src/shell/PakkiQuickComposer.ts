@@ -18,8 +18,8 @@ import type {
 	PakkiReactionAcceptance,
 	PakkiSnapshot,
 	PakkiUserLite,
-} from './types.js';
-import { i18n } from '@/i18n.js';
+} from '../core/types.js';
+import { i18n } from '../core/runtime.js';
 
 type PakkiQuickComposerProps = {
 	snapshot: PakkiSnapshot;

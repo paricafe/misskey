@@ -33,7 +33,7 @@ import { isLink } from '@@/js/is-link.js';
 import XCommon from './_common_/common.vue';
 import type { Root } from 'react-dom/client';
 import type { PageMetadata } from '@/page.js';
-import type { PakkiSlotTargets } from '@/ui/pakki/types.js';
+import type { PakkiSlotTargets } from '@pakki/core/types.js';
 import XPreferenceRestore from '@/ui/_common_/PreferenceRestore.vue';
 import XReloadSuggestion from '@/ui/_common_/ReloadSuggestion.vue';
 import XThemePreviewing from '@/ui/_common_/ThemePreviewing.vue';
@@ -48,14 +48,16 @@ import { prefer } from '@/preferences.js';
 import { shouldSuggestRestoreBackup } from '@/preferences/utility.js';
 import { DI } from '@/di.js';
 import { shouldSuggestReload } from '@/utility/reload-suggest.js';
-import { h } from '@/ui/pakki/h.js';
-import { PakkiApp } from '@/ui/pakki/PakkiApp.js';
-import { createPakkiBridge } from '@/ui/pakki/bridge.js';
+import { getCachedThreadConversation } from '@/utility/thread-conversation-cache.js';
+import { setPakkiI18n, setPakkiThreadConversationLookup } from '@pakki/core/runtime.js';
+import { h } from '@pakki/shell/h.js';
+import { PakkiApp } from '@pakki/shell/PakkiApp.js';
+import { createFrontendPakkiI18n, createPakkiBridge } from '@/ui/pakki/bridge.js';
 import { syncPakkiBootCache } from '@/ui/pakki/pakki-boot-cache.js';
-import { getPakkiTheme } from '@/ui/pakki/pakki-palette.js';
-import '@/ui/pakki/pakki-theme.scss';
-import '@/ui/pakki/pakki-contrast.scss';
-import '@/ui/pakki/pakki-surfaces.scss';
+import { getPakkiTheme } from '@pakki/core/pakki-palette.js';
+import '@pakki/styles/pakki-theme.scss';
+import '@pakki/styles/pakki-contrast.scss';
+import '@pakki/styles/pakki-surfaces.scss';
 
 const XAnnouncements = defineAsyncComponent(() => import('@/ui/_common_/announcements.vue'));
 
@@ -95,8 +97,11 @@ let pakkiSerifFontLoaded = false;
 function ensurePakkiSerifFontLoaded(): void {
 	if (pakkiSerifFontLoaded) return;
 	pakkiSerifFontLoaded = true;
-	void import('@/ui/pakki/pakki-cjk-font.css');
+	void import('@pakki/styles/pakki-cjk-font.css');
 }
+
+setPakkiI18n(createFrontendPakkiI18n());
+setPakkiThreadConversationLookup(getCachedThreadConversation);
 
 const bridge = createPakkiBridge({
 	pageMetadata,

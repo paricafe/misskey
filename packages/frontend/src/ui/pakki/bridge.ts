@@ -5,7 +5,7 @@
 
 import { defineAsyncComponent, watch, watchEffect } from 'vue';
 import { host as instanceHost, instanceName as configInstanceName, ui } from '@@/js/config.js';
-import { classifyViewport, isTimelinePath } from './layout-rules.js';
+import { classifyViewport, isTimelinePath } from '@pakki/shell/layout-rules.js';
 import {
 	addItemToPrimaryNav,
 	buildNavItems,
@@ -22,6 +22,7 @@ import type * as Misskey from 'misskey-js';
 import type { Ref } from 'vue';
 import type { PageMetadata } from '@/page.js';
 import type { PostFormProps } from '@/types/post-form.js';
+import type { PakkiI18nProvider } from '@pakki/core/runtime.js';
 import type {
 	PakkiAttachedFile,
 	PakkiBridge,
@@ -32,7 +33,7 @@ import type {
 	PakkiTimelineSrc,
 	PakkiUserLite,
 	PakkiViewportMode,
-} from './types.js';
+} from '@pakki/core/types.js';
 import { hasWithReplies, isBasicTimeline } from '@/timelines.js';
 import { $i, incNotesCount } from '@/i.js';
 import { instance } from '@/instance.js';
@@ -63,6 +64,109 @@ import { getCurrentUiMode, switchUiMode } from '@/ui/ui-modes.js';
 
 function resolveConnectedAnchor(anchorEl: HTMLElement | null): HTMLElement | null {
 	return anchorEl && anchorEl.isConnected ? anchorEl : null;
+}
+
+export function createFrontendPakkiI18n(): PakkiI18nProvider {
+	return {
+		ts: {
+			_pakki: {
+				commandPalettePlaceholder: i18n.ts._pakki.commandPalettePlaceholder,
+				noResults: i18n.ts._pakki.noResults,
+				openFullComposer: i18n.ts._pakki.openFullComposer,
+				quickJump: i18n.ts._pakki.quickJump,
+				toggleTheme: i18n.ts._pakki.toggleTheme,
+				wideView: i18n.ts._pakki.wideView,
+			},
+			_poll: {
+				canMultipleVote: i18n.ts._poll.canMultipleVote,
+				expiration: i18n.ts._poll.expiration,
+				infinite: i18n.ts._poll.infinite,
+			},
+			_postForm: {
+				_placeholders: {
+					a: i18n.ts._postForm._placeholders.a,
+				},
+			},
+			_time: {
+				day: i18n.ts._time.day,
+				hour: i18n.ts._time.hour,
+			},
+			_visibility: {
+				disableFederation: i18n.ts._visibility.disableFederation,
+				followers: i18n.ts._visibility.followers,
+				home: i18n.ts._visibility.home,
+				public: i18n.ts._visibility.public,
+				specified: i18n.ts._visibility.specified,
+			},
+			_widgets: {
+				trends: i18n.ts._widgets.trends,
+			},
+			account: i18n.ts.account,
+			add: i18n.ts.add,
+			addAccount: i18n.ts.addAccount,
+			annotation: i18n.ts.annotation,
+			announcements: i18n.ts.announcements,
+			antennas: i18n.ts.antennas,
+			attachFile: i18n.ts.attachFile,
+			close: i18n.ts.close,
+			createAccount: i18n.ts.createAccount,
+			dark: i18n.ts.dark,
+			deck: i18n.ts.deck,
+			default: i18n.ts.default,
+			describeFile: i18n.ts.describeFile,
+			directMessage_short: i18n.ts.directMessage_short,
+			emoji: i18n.ts.emoji,
+			existingAccount: i18n.ts.existingAccount,
+			explore: i18n.ts.explore,
+			fileAttachedOnly: i18n.ts.fileAttachedOnly,
+			filter: i18n.ts.filter,
+			followersCount: i18n.ts.followersCount,
+			followingCount: i18n.ts.followingCount,
+			fromDrive: i18n.ts.fromDrive,
+			light: i18n.ts.light,
+			likeOnly: i18n.ts.likeOnly,
+			likeOnlyForRemote: i18n.ts.likeOnlyForRemote,
+			lists: i18n.ts.lists,
+			loading: i18n.ts.loading,
+			login: i18n.ts.login,
+			manageAccounts: i18n.ts.manageAccounts,
+			manageAntennas: i18n.ts.manageAntennas,
+			manageLists: i18n.ts.manageLists,
+			markAsSensitive: i18n.ts.markAsSensitive,
+			menu: i18n.ts.menu,
+			nonSensitiveOnly: i18n.ts.nonSensitiveOnly,
+			nonSensitiveOnlyForLocalLikeOnlyForRemote: i18n.ts.nonSensitiveOnlyForLocalLikeOnlyForRemote,
+			note: i18n.ts.note,
+			nothing: i18n.ts.nothing,
+			notifications: i18n.ts.notifications,
+			options: i18n.ts.options,
+			pakki: i18n.ts.pakki,
+			pakkiStandalone: i18n.ts.pakkiStandalone,
+			poll: i18n.ts.poll,
+			reactionAcceptance: i18n.ts.reactionAcceptance,
+			recipient: i18n.ts.recipient,
+			reload: i18n.ts.reload,
+			remove: i18n.ts.remove,
+			search: i18n.ts.search,
+			showRenotes: i18n.ts.showRenotes,
+			showRepliesToOthersInTimeline: i18n.ts.showRepliesToOthersInTimeline,
+			signup: i18n.ts.signup,
+			somethingHappened: i18n.ts.somethingHappened,
+			switchUi: i18n.ts.switchUi,
+			timeline: i18n.ts.timeline,
+			unmarkAsSensitive: i18n.ts.unmarkAsSensitive,
+			upload: i18n.ts.upload,
+			useCw: i18n.ts.useCw,
+			visibility: i18n.ts.visibility,
+			withSensitive: i18n.ts.withSensitive,
+		},
+		tsx: {
+			_poll: {
+				choiceN: i18n.tsx._poll.choiceN,
+			},
+			nUsersMentioned: i18n.tsx.nUsersMentioned,
+		},
+	};
 }
 
 function mapDriveFile(file: Misskey.entities.DriveFile): PakkiAttachedFile {

@@ -9,8 +9,8 @@ import { resolveSearchTarget } from './layout-rules.js';
 import shellStyles from './pakki-shell.module.scss';
 import componentStyles from './pakki-components.module.scss';
 import styles from './pakki-discovery.module.scss';
-import type { PakkiBridgeActions, PakkiOverlayState, PakkiSnapshot, PakkiTrendItem } from './types.js';
-import { i18n } from '@/i18n.js';
+import type { PakkiBridgeActions, PakkiOverlayState, PakkiSnapshot, PakkiTrendItem } from '../core/types.js';
+import { i18n } from '../core/runtime.js';
 
 type PakkiRightRailProps = {
 	snapshot: PakkiSnapshot;

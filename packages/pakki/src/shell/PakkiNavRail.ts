@@ -9,8 +9,8 @@ import { cx, h } from './h.js';
 import { isPakkiPeerRoute, isRouteActive, runPakkiNavAction } from './layout-rules.js';
 import type { PakkiNavDragController } from './use-pakki-nav-drag.js';
 import styles from './pakki-shell.module.scss';
-import type { PakkiBridgeActions, PakkiNavItem, PakkiOverlayState, PakkiSnapshot } from './types.js';
-import { i18n } from '@/i18n.js';
+import type { PakkiBridgeActions, PakkiNavItem, PakkiOverlayState, PakkiSnapshot } from '../core/types.js';
+import { i18n } from '../core/runtime.js';
 
 type PakkiNavRailProps = {
 	snapshot: PakkiSnapshot;

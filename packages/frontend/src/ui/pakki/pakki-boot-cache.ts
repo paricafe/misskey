@@ -4,8 +4,8 @@
  */
 
 import { ui } from '@@/js/config.js';
-import { getPakkiBootThemeCache } from './pakki-palette.js';
-import type { PakkiContrastLevel } from './types.js';
+import { getPakkiBootThemeCache } from '@pakki/core/pakki-palette.js';
+import type { PakkiContrastLevel } from '@pakki/core/types.js';
 import { miLocalStorage } from '@/local-storage.js';
 
 export function resolveBootUiMode(isSignedIn: boolean, baseUi: string | null = ui): string | null {

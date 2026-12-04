@@ -6,8 +6,8 @@
 import { memo } from 'react';
 import { cx, h } from './h.js';
 import styles from './pakki-components.module.scss';
-import type { UiMode } from '@/ui/ui-modes.js';
-import { i18n } from '@/i18n.js';
+import type { UiMode } from '../core/types.js';
+import { i18n } from '../core/runtime.js';
 
 type PakkiUiSwitcherProps = {
 	currentMode: UiMode;

@@ -6,16 +6,15 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import type { MouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { cx, Fragment, h } from './h.js';
-import { runPakkiNavAction } from './layout-rules.js';
-import { groupSecondaryNavItems } from './nav-model.js';
+import { groupSecondaryNavItems, runPakkiNavAction } from './layout-rules.js';
 import type { PakkiNavDragController } from './use-pakki-nav-drag.js';
 import { PakkiUiSwitcher } from './PakkiUiSwitcher.js';
 import shellStyles from './pakki-shell.module.scss';
 import componentStyles from './pakki-components.module.scss';
 import mobileStyles from './pakki-mobile.module.scss';
-import type { PakkiBridgeActions, PakkiContrastLevel, PakkiNavItem, PakkiSnapshot, PakkiStoredAccount } from './types.js';
-import { getPakkiCopy } from '@/utility/pakki-copy.js';
-import { i18n } from '@/i18n.js';
+import type { PakkiBridgeActions, PakkiContrastLevel, PakkiNavItem, PakkiSnapshot, PakkiStoredAccount } from '../core/types.js';
+import { getPakkiCopy } from '../core/pakki-copy.js';
+import { i18n } from '../core/runtime.js';
 
 type PakkiSideDrawerProps = {
 	isOpen: boolean;

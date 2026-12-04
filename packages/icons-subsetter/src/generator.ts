@@ -7,10 +7,10 @@ import { promises as fsp, existsSync } from 'node:fs';
 import path from 'node:path';
 import { generateSubsettedFont } from './subsetter.js';
 
-const filesToScan = {
-	frontend: 'packages/frontend/src/**/*.{ts,vue}',
+const filesToScan: Record<string, string | readonly string[]> = {
+	frontend: ['packages/frontend/src/**/*.{ts,vue}', 'packages/pakki/src/**/*.{ts,tsx}'],
 	frontendEmbed: 'packages/frontend-embed/src/**/*.{ts,vue}',
-	pakki: 'packages/pakki-standalone/src/**/*.{ts,tsx}',
+	pakki: ['packages/pakki-standalone/src/**/*.{ts,tsx}', 'packages/pakki/src/**/*.{ts,tsx}'],
 };
 
 async function main() {

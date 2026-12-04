@@ -35,7 +35,7 @@ import { $i } from '@/i.js';
 import { launchPlugins } from '@/plugin.js';
 import { initTelemetry } from '@/telemetry.js';
 import { isPakkiModeActive } from '@/ui/ui-mode-detect.js';
-import { getPakkiTheme } from '@/ui/pakki/pakki-palette.js';
+import { getPakkiTheme } from '@pakki/core/pakki-palette.js';
 import { resolveBootUiMode, syncPakkiBootCache } from '@/ui/pakki/pakki-boot-cache.js';
 
 export async function common(createVue: () => Promise<App<Element>>) {

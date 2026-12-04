@@ -89,7 +89,7 @@ import XTabs from './MkPageHeader.tabs.vue';
 import { getAccountMenu } from '@/accounts.js';
 import { deviceKind } from '@/utility/device-kind.js';
 import { getCurrentUiMode, isPakkiUiMode } from '@/ui/ui-modes.js';
-import { isPakkiPeerRoute } from '@/ui/pakki/layout-rules.js';
+import { isPakkiPeerRoute } from '@pakki/shell/layout-rules.js';
 import { canAccessDirectMessages } from '@/utility/direct-message.js';
 import { instance } from '@/instance.js';
 import { $i } from '@/i.js';

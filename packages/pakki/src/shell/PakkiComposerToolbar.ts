@@ -4,13 +4,14 @@
  */
 
 import { memo } from 'react';
+import type { ChangeEvent } from 'react';
 import { cx, h } from './h.js';
 import composerStyles from './pakki-composer.module.scss';
 import type {
 	PakkiNoteVisibility,
 	PakkiReactionAcceptance,
-} from './types.js';
-import { i18n } from '@/i18n.js';
+} from '../core/types.js';
+import { i18n } from '../core/runtime.js';
 
 const RING_RADIUS = 10;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
@@ -217,7 +218,7 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 				className: cx(composerStyles.compactSelect, reactionAcceptance != null && composerStyles.compactSelectActive),
 				'aria-label': i18n.ts.reactionAcceptance,
 				title: i18n.ts.reactionAcceptance,
-				onChange: (ev) => {
+				onChange: (ev: ChangeEvent<HTMLSelectElement>) => {
 					const val = ev.target.value;
 					onChangeReactionAcceptance(val === '' ? null : (val as Exclude<PakkiReactionAcceptance, null>));
 				},

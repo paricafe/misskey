@@ -4,6 +4,7 @@
  */
 
 import { memo } from 'react';
+import type { ChangeEvent } from 'react';
 import { cx, Fragment, h } from './h.js';
 import composerStyles from './pakki-composer.module.scss';
 import type {
@@ -11,8 +12,8 @@ import type {
 	PakkiNoteVisibility,
 	PakkiPollDraft,
 	PakkiUserLite,
-} from './types.js';
-import { i18n } from '@/i18n.js';
+} from '../core/types.js';
+import { i18n } from '../core/runtime.js';
 
 type PakkiComposerExtrasProps = {
 	attachedFiles: PakkiAttachedFile[];
@@ -202,7 +203,7 @@ export const PakkiComposerExtras = memo<PakkiComposerExtrasProps>(({
 					disabled: submitting,
 					className: composerStyles.compactSelect,
 					'aria-label': i18n.ts._poll.expiration,
-					onChange: (ev) => {
+					onChange: (ev: ChangeEvent<HTMLSelectElement>) => {
 						const ms = Number(ev.target.value);
 						onChangePoll({ ...poll, expiredAfter: ms > 0 ? ms : null });
 					},

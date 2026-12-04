@@ -14,6 +14,7 @@
 		"packages/frontend",
 		"packages/frontend-builder",
 		"packages/frontend-embed",
+		"packages/pakki",
 		"packages/pakki-standalone",
 		"packages/i18n",
 		"packages/icons-subsetter",

@@ -13,15 +13,16 @@ import { compile, themeProps, validateTheme } from '@@/js/theme.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 import type { Root } from 'react-dom/client';
-import type { PakkiBridge, PakkiBridgeActions, PakkiCommandItem, PakkiSlotTargets, PakkiSnapshot } from '@/ui/pakki/types.js';
-import { PAKKI_DARK_THEME, PAKKI_LIGHT_THEME, getPakkiTheme } from '@/ui/pakki/pakki-palette.js';
+import type { PakkiBridge, PakkiBridgeActions, PakkiCommandItem, PakkiSlotTargets, PakkiSnapshot } from '@pakki/core/types.js';
+import { PAKKI_DARK_THEME, PAKKI_LIGHT_THEME, getPakkiBootThemeCache, getPakkiTheme } from '@pakki/core/pakki-palette.js';
+import { setPakkiI18n } from '@pakki/core/runtime.js';
 import {
 	clampPakkiDrawerOffset,
 	resolvePakkiDrawerWidth,
 	shouldOpenPakkiDrawerOnRelease,
-} from '@/ui/pakki/drawer-gesture.js';
+} from '@pakki/shell/drawer-gesture.js';
 import { i18n } from '@/i18n.js';
-import { h } from '@/ui/pakki/h.js';
+import { h } from '@pakki/shell/h.js';
 import { instance } from '@/instance.js';
 import { prefer } from '@/preferences.js';
 import {
@@ -33,8 +34,8 @@ import {
 	removeItemFromPrimaryNav,
 	reorderPrimaryNav,
 } from '@/ui/pakki/nav-model.js';
-import { PAKKI_NAV_LONG_PRESS_MS, PAKKI_NAV_SLOT_HYSTERESIS_PX, resolveGapFreeSlotTarget } from '@/ui/pakki/use-pakki-nav-drag.js';
-import { PakkiApp } from '@/ui/pakki/PakkiApp.js';
+import { PAKKI_NAV_LONG_PRESS_MS, PAKKI_NAV_SLOT_HYSTERESIS_PX, resolveGapFreeSlotTarget } from '@pakki/shell/use-pakki-nav-drag.js';
+import { PakkiApp } from '@pakki/shell/PakkiApp.js';
 import {
 	PAKKI_DEFAULT_REACTION,
 	PAKKI_LONG_PRESS_MS,
@@ -58,11 +59,12 @@ import {
 	resolveSearchTarget,
 	shouldHideMobileFab,
 	shouldUseWideLayout,
-} from '@/ui/pakki/layout-rules.js';
-import { getPakkiBootThemeCache } from '@/ui/pakki/pakki-palette.js';
+} from '@pakki/shell/layout-rules.js';
 import { openInstanceMenu } from '@/ui/_common_/common.js';
 import * as os from '@/os.js';
 import { mainRouter, getInAppHistoryDepth, navigatePeerRoot, goBackInApp } from '@/router.js';
+
+setPakkiI18n(i18n);
 
 const uiModeSpies = vi.hoisted(() => ({
 	setItem: vi.fn(),
@@ -1755,17 +1757,18 @@ describe('pakki nav customization', () => {
 	});
 
 	test('splits Pakki Serif CJK font into CJK-only chunks under /static-assets/fonts/GenRyuMin/chunks/', () => {
-		const frontendRoot = fs.existsSync(path.resolve(process.cwd(), 'src/ui/pakki/pakki-theme.scss'))
+		const frontendRoot = fs.existsSync(path.resolve(process.cwd(), '../pakki/src/styles/pakki-theme.scss'))
 			? process.cwd()
 			: path.resolve(process.cwd(), 'packages/frontend');
+		const pakkiStylesRoot = path.resolve(frontendRoot, '../pakki/src/styles');
 		const themeScss = fs.readFileSync(
-			path.resolve(frontendRoot, 'src/ui/pakki/pakki-theme.scss'),
+			path.resolve(pakkiStylesRoot, 'pakki-theme.scss'),
 			'utf8',
 		);
 		expect(themeScss).not.toContain('GenRyuMin2TC-R.woff2');
 
 		const cjkCss = fs.readFileSync(
-			path.resolve(frontendRoot, 'src/ui/pakki/pakki-cjk-font.css'),
+			path.resolve(pakkiStylesRoot, 'pakki-cjk-font.css'),
 			'utf8',
 		);
 		const faceMatches = Array.from(cjkCss.matchAll(/@font-face\s*\{([\s\S]*?)\}/g));

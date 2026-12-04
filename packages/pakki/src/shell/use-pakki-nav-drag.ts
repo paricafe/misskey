@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import type { PakkiBridgeActions, PakkiNavItem } from './types.js';
+import type { PakkiBridgeActions, PakkiNavItem } from '../core/types.js';
 
 export const PAKKI_NAV_LONG_PRESS_MS = 280;
 export const PAKKI_NAV_CANCEL_MOVE_PX = 8;

@@ -22,7 +22,7 @@ import { PakkiCommandPalette } from './PakkiCommandPalette.js';
 import { PakkiMobileNav } from './PakkiMobileNav.js';
 import { usePakkiNavDrag } from './use-pakki-nav-drag.js';
 import shellStyles from './pakki-shell.module.scss';
-import type { PakkiBridge, PakkiOverlayState, PakkiSlotTargets } from './types.js';
+import type { PakkiBridge, PakkiOverlayState, PakkiSlotTargets } from '../core/types.js';
 
 type PakkiAppProps = {
 	bridge: PakkiBridge;
