@@ -83,6 +83,9 @@
 	position: fixed;
 	min-width: 190px;
 	max-width: min(290px, calc(100vw - 16px));
+	max-height: min(65dvh, calc(100dvh - 24px));
+	overflow-y: auto;
+	box-sizing: border-box;
 	padding: 6px;
 	border-radius: 14px;
 	background: var(--MI_THEME-popup);
@@ -90,6 +93,18 @@
 	box-shadow: 0 14px 36px rgba(0, 0, 0, 0.3);
 	backdrop-filter: blur(18px);
 	-webkit-backdrop-filter: blur(18px);
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.menuInlineSub {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin: 2px 0 4px 12px;
+	padding-left: 8px;
+	border-left: 2px solid var(--pakki-border-hairline);
 }
 
 .toastItem {
@@ -120,16 +135,48 @@
 	max-height: 88vh;
 	touch-action: none;
 	user-select: none;
+
+	video,
+	audio {
+		touch-action: auto;
+	}
 }
 
 .lightboxControls {
 	position: fixed;
-	top: 16px;
-	left: 16px;
+	top: calc(16px + env(safe-area-inset-top, 0px));
+	left: calc(16px + env(safe-area-inset-left, 0px));
 	display: inline-flex;
 	align-items: center;
 	gap: 8px;
-	z-index: 2;
+	z-index: 3;
+}
+
+.lightboxCaption {
+	position: fixed;
+	z-index: 3;
+	left: 50%;
+	bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+	transform: translateX(-50%);
+	max-width: min(680px, calc(100vw - 32px));
+	max-height: 22dvh;
+	overflow-y: auto;
+	box-sizing: border-box;
+	padding: 8px 14px;
+	border-radius: 14px;
+	border: 1px solid rgba(255, 255, 255, 0.14);
+	background: rgba(16, 16, 22, 0.78);
+	color: rgba(255, 255, 255, 0.94);
+	font-size: 0.86rem;
+	line-height: 1.45;
+	white-space: pre-wrap;
+	word-break: break-word;
+	backdrop-filter: blur(12px);
+	-webkit-backdrop-filter: blur(12px);
+}
+
+.lightboxCaptionAboveDots {
+	bottom: calc(56px + env(safe-area-inset-bottom, 0px));
 }
 
 .lightboxChip {
@@ -151,8 +198,10 @@
 	-webkit-backdrop-filter: blur(12px);
 }
 
-.lightboxChip:hover {
-	background: rgba(255, 255, 255, 0.18);
+@media (hover: hover) and (pointer: fine) {
+	.lightboxChip:hover {
+		background: rgba(255, 255, 255, 0.18);
+	}
 }
 
 .reactionOverlay {
@@ -174,6 +223,7 @@
 	width: 100%;
 	max-width: 560px;
 	max-height: min(72vh, 520px);
+	box-sizing: border-box;
 	border-radius: 22px 22px 0 0;
 	background: var(--MI_THEME-panel);
 	border-top: 1px solid var(--pakki-border-hairline);
@@ -191,11 +241,23 @@
 }
 
 .reactionHandle {
-	width: 40px;
-	height: 4px;
-	border-radius: 999px;
-	background: var(--pakki-border-hairline);
-	margin: 0 auto 4px;
+	width: 100%;
+	height: 28px;
+	margin: -8px 0 -4px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	cursor: grab;
+	touch-action: none;
+
+	&::before {
+		content: '';
+		width: 40px;
+		height: 4px;
+		border-radius: 999px;
+		background: var(--pakki-border-hairline);
+	}
 }
 
 .reactionHeadRow {

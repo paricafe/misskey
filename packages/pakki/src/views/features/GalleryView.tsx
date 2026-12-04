@@ -3,13 +3,14 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type * as Misskey from 'misskey-js';
 import { url as localUrl } from '@@/js/config.js';
 import { pakkiApi } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { confirmDialog, openDrivePicker, openLightbox, openPostForm, showToast } from '@/core/overlay.js';
-import { copyToClipboard } from '@/core/pakki-copy.js';
+import { copyToClipboard, getPakkiCopy } from '@/core/pakki-copy.js';
+import { navigateTo } from '@/core/router.js';
 import { getAccount } from '@/core/session.js';
 import type { PakkiAttachedFile } from '@/core/types.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
@@ -41,7 +42,20 @@ export const GalleryView = memo(({
 	const [tab, setTab] = useState<GalleryTab>('featured');
 	const [posts, setPosts] = useState<Misskey.entities.GalleryPost[] | null>(null);
 	const [detail, setDetail] = useState<Misskey.entities.GalleryPost | null>(null);
+	const [detailLoading, setDetailLoading] = useState(() => Boolean(propPostId && (propMode ?? 'detail') !== 'hub'));
+	const [detailError, setDetailError] = useState(false);
 	const [slideIdx, setSlideIdx] = useState(0);
+
+	const visibleTabs = useMemo<readonly GalleryTab[]>(
+		() => (me ? GALLERY_TABS : (['featured', 'popular', 'recent'] as const)),
+		[me],
+	);
+
+	useEffect(() => {
+		if (!visibleTabs.includes(tab)) {
+			setTab('featured');
+		}
+	}, [tab, visibleTabs]);
 
 	const [title, setTitle] = useState('');
 	const [desc, setDesc] = useState('');
@@ -88,10 +102,19 @@ export const GalleryView = memo(({
 
 	const loadDetail = useCallback(async () => {
 		if (!activeId) return;
-		const res = await pakkiApi<Misskey.entities.GalleryPost>('gallery/posts/show', { postId: activeId }).catch(() => null);
-		setDetail(res);
-		setSlideIdx(0);
-		if (mode === 'edit') syncForm(res);
+		setDetailLoading(true);
+		setDetailError(false);
+		try {
+			const res = await pakkiApi<Misskey.entities.GalleryPost>('gallery/posts/show', { postId: activeId });
+			setDetail(res);
+			setSlideIdx(0);
+			if (mode === 'edit') syncForm(res);
+		} catch {
+			setDetail(null);
+			setDetailError(true);
+		} finally {
+			setDetailLoading(false);
+		}
 	}, [activeId, mode, syncForm]);
 
 	useEffect(() => {
@@ -129,6 +152,7 @@ export const GalleryView = memo(({
 				});
 				setDetail(updated);
 				setMode('detail');
+				navigateTo(`/gallery/${updated.id}`, { mode: 'replace' });
 			} else {
 				const created = await pakkiApi<Misskey.entities.GalleryPost>('gallery/posts/create', {
 					title: title.trim(),
@@ -139,6 +163,7 @@ export const GalleryView = memo(({
 				setDetail(created);
 				setActiveId(created.id);
 				setMode('detail');
+				navigateTo(`/gallery/${created.id}`, { mode: 'replace' });
 			}
 			showToast(i18n.ts.saved);
 		} catch (err) {
@@ -157,6 +182,7 @@ export const GalleryView = memo(({
 		setDetail(null);
 		setActiveId(undefined);
 		setMode('hub');
+		navigateTo('/gallery', { mode: 'replace' });
 	};
 
 	const toggleLike = async () => {
@@ -171,15 +197,12 @@ export const GalleryView = memo(({
 	};
 
 	const actions: PakkiPageHeaderAction[] = mode === 'hub' && me
-		? [{ icon: 'plus', text: tr(i18n.ts.postToGallery, 'New post'), handler: () => setMode('new') }]
+		? [{ icon: 'plus', text: tr(i18n.ts.postToGallery, 'New post'), handler: () => navigateTo('/gallery/new') }]
 		: mode === 'detail' && detail && me?.id === detail.userId
 			? [{
 				icon: 'edit',
 				text: i18n.ts.edit,
-				handler: () => {
-					syncForm(detail);
-					setMode('edit');
-				},
+				handler: () => navigateTo(`/gallery/${detail.id}/edit`),
 			}]
 			: [];
 
@@ -210,7 +233,18 @@ export const GalleryView = memo(({
 									{attached.map((f, idx) => (
 										<div key={f.id} className={styles.galleryCard}>
 											<div className={styles.galleryThumbWrap}>
-												<img src={f.thumbnailUrl ?? f.url} alt={f.name} className={styles.galleryThumbImg} />
+												{f.type.startsWith('video/') ? (
+													<video src={f.url} poster={f.thumbnailUrl ?? undefined} controls preload="metadata" className={styles.galleryThumbImg} />
+												) : f.type.startsWith('audio/') ? (
+													<div className={styles.centerBox} style={{ height: '100%', padding: '12px' }}>
+														<Icon name="music" size={24} />
+														<audio src={f.url} controls style={{ width: '100%' }} />
+													</div>
+												) : f.type.startsWith('image/') ? (
+													<img src={f.thumbnailUrl ?? f.url} alt={f.name} className={styles.galleryThumbImg} />
+												) : (
+													<div className={styles.centerBox}><Icon name="file" size={24} /></div>
+												)}
 											</div>
 											<div className={styles.rowBetween}>
 												<span className="_nowrap" style={{ flex: 1, fontSize: '0.82rem' }}>{f.name}</span>
@@ -218,6 +252,7 @@ export const GalleryView = memo(({
 													size="sm"
 													variant="ghost"
 													icon="x"
+													aria-label={tr(i18n.ts.remove, 'Remove')}
 													onClick={() => setAttached((prev) => prev.filter((_, i) => i !== idx))}
 												/>
 											</div>
@@ -226,7 +261,7 @@ export const GalleryView = memo(({
 								</div>
 							)}
 							<div className={styles.rowBetween}>
-								<Button onClick={() => setMode(activeId ? 'detail' : 'hub')}>{i18n.ts.cancel}</Button>
+								<Button onClick={() => navigateTo(activeId ? `/gallery/${activeId}` : '/gallery')}>{i18n.ts.cancel}</Button>
 								<Button
 									variant="primary"
 									icon="check"
@@ -239,12 +274,23 @@ export const GalleryView = memo(({
 							</div>
 						</div>
 					) : mode === 'detail' ? (
-						!detail ? (
+						detailLoading ? (
 							<div className={styles.centerBox}><Spinner size="md" inline /></div>
+						) : detailError || !detail ? (
+							<div className={styles.centerBox}>
+								<Icon name="alert-circle" size={28} />
+								<span>{tr(i18n.ts.notFound, 'Not found')}</span>
+								<div className={styles.row}>
+									<Button size="sm" icon="refresh" onClick={() => void loadDetail()}>{i18n.ts.retry}</Button>
+									<Button size="sm" variant="tonal" icon="arrow-left" onClick={() => navigateTo('/gallery')}>
+										{i18n.ts.gallery}
+									</Button>
+								</div>
+							</div>
 						) : (
 							<div className={styles.stack}>
 								<div className={styles.rowBetween}>
-									<Button size="sm" icon="arrow-left" onClick={() => { setActiveId(undefined); setMode('hub'); }}>
+									<Button size="sm" icon="arrow-left" onClick={() => navigateTo('/gallery')}>
 										{i18n.ts.gallery}
 									</Button>
 									<div className={styles.row}>
@@ -283,16 +329,41 @@ export const GalleryView = memo(({
 
 								{currentFile && (
 									<div className={styles.carouselWrap}>
-										<img
-											src={currentFile.url}
-											alt={currentFile.name}
-											className={styles.carouselImg}
-											onClick={() => openLightbox(files, slideIdx)}
-										/>
+										{currentFile.type.startsWith('video/') ? (
+											<video
+												key={currentFile.id}
+												src={currentFile.url}
+												poster={currentFile.thumbnailUrl ?? undefined}
+												controls
+												preload="metadata"
+												className={styles.carouselImg}
+												style={{ cursor: 'default' }}
+											/>
+										) : currentFile.type.startsWith('audio/') ? (
+											<div className={styles.centerBox} style={{ padding: '48px 24px' }}>
+												<Icon name="music" size={36} />
+												<div style={{ fontWeight: 600 }}>{currentFile.name}</div>
+												<audio key={currentFile.id} src={currentFile.url} controls style={{ width: '100%', maxWidth: '420px' }} />
+											</div>
+										) : currentFile.type.startsWith('image/') ? (
+											<img
+												src={currentFile.url}
+												alt={currentFile.name}
+												className={styles.carouselImg}
+												onClick={() => openLightbox(files, slideIdx)}
+											/>
+										) : (
+											<div className={styles.centerBox} style={{ padding: '48px 24px' }}>
+												<Icon name="file" size={36} />
+												<a href={currentFile.url} target="_blank" rel="noopener noreferrer">{currentFile.name}</a>
+											</div>
+										)}
 										{files.length > 1 && (
 											<>
 												<button
 													type="button"
+													aria-label={getPakkiCopy('previousItem')}
+													title={getPakkiCopy('previousItem')}
 													className={cx(styles.carouselNav, styles.carouselPrev)}
 													onClick={() => setSlideIdx((i) => (i - 1 + files.length) % files.length)}
 												>
@@ -300,11 +371,29 @@ export const GalleryView = memo(({
 												</button>
 												<button
 													type="button"
+													aria-label={getPakkiCopy('nextItem')}
+													title={getPakkiCopy('nextItem')}
 													className={cx(styles.carouselNav, styles.carouselNext)}
 													onClick={() => setSlideIdx((i) => (i + 1) % files.length)}
 												>
 													<Icon name="chevron-right" size={18} />
 												</button>
+												<span
+													style={{
+														position: 'absolute',
+														right: '12px',
+														bottom: '12px',
+														padding: '3px 10px',
+														borderRadius: '999px',
+														background: 'rgba(0, 0, 0, 0.62)',
+														color: '#ffffff',
+														fontSize: '0.8rem',
+														fontWeight: 600,
+														pointerEvents: 'none',
+													}}
+												>
+													{slideIdx + 1} / {files.length}
+												</span>
 											</>
 										)}
 									</div>
@@ -344,7 +433,7 @@ export const GalleryView = memo(({
 								]}
 							/>
 
-							<SwipeableView tabs={GALLERY_TABS} activeTab={tab} onChangeTab={setTab}>
+							<SwipeableView tabs={visibleTabs} activeTab={tab} onChangeTab={setTab}>
 								{posts == null ? (
 									<div className={styles.centerBox}><Spinner size="md" inline /></div>
 								) : posts.length === 0 ? (
@@ -360,20 +449,33 @@ export const GalleryView = memo(({
 												<div
 													key={post.id}
 													className={styles.galleryCard}
-													onClick={() => {
-														setDetail(post);
-														setActiveId(post.id);
-														setSlideIdx(0);
-														setMode('detail');
-													}}
+													onClick={() => navigateTo(`/gallery/${post.id}`)}
 												>
 													<div className={styles.galleryThumbWrap}>
 														{thumb ? (
-															<img
-																src={thumb.thumbnailUrl ?? thumb.url}
-																alt={post.title}
-																className={cx(styles.galleryThumbImg, post.isSensitive && styles.galleryBlur)}
-															/>
+															thumb.type.startsWith('video/') ? (
+																<video
+																	src={thumb.url}
+																	poster={thumb.thumbnailUrl ?? undefined}
+																	controls
+																	preload="metadata"
+																	className={cx(styles.galleryThumbImg, post.isSensitive && styles.galleryBlur)}
+																	onClick={(ev) => ev.stopPropagation()}
+																/>
+															) : thumb.type.startsWith('audio/') ? (
+																<div className={styles.centerBox} style={{ height: '100%', padding: '12px' }} onClick={(ev) => ev.stopPropagation()}>
+																	<Icon name="music" size={24} />
+																	<audio src={thumb.url} controls style={{ width: '100%' }} />
+																</div>
+															) : thumb.type.startsWith('image/') ? (
+																<img
+																	src={thumb.thumbnailUrl ?? thumb.url}
+																	alt={post.title}
+																	className={cx(styles.galleryThumbImg, post.isSensitive && styles.galleryBlur)}
+																/>
+															) : (
+																<div className={styles.centerBox}><Icon name="file" size={24} /></div>
+															)
 														) : (
 															<div className={styles.centerBox}><Icon name="photo" size={24} /></div>
 														)}

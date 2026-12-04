@@ -8,7 +8,7 @@ import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
 import { updateNoteEntity } from '@/core/entity-store.js';
 import { i18n } from '@/core/i18n.js';
-import { confirmDialog } from '@/core/overlay.js';
+import { alertDialog, confirmDialog } from '@/core/overlay.js';
 import { getAccount } from '@/core/session.js';
 import { Icon } from '@/ui/index.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
@@ -61,54 +61,65 @@ export const NotePoll = memo(({
 		if (readOnly || closed || isVoted) return;
 		if (!getAccount()) return;
 		const choice = poll.choices[choiceIdx];
-		if (!choice) return;
+		if (!choice || choice.isVoted) return;
 		const ok = await confirmDialog(i18n.tsx.voteConfirm({ choice: choice.text }));
 		if (!ok) return;
-		await pakkiApi('notes/polls/vote', { noteId, choice: choiceIdx });
-		updateNoteEntity(noteId, (cur) => {
-			if (!cur.poll) return cur;
-			return {
-				...cur,
-				poll: {
-					...cur.poll,
-					choices: cur.poll.choices.map((c, idx) => (
-						idx === choiceIdx ? { ...c, votes: c.votes + 1, isVoted: true } : c
-					)),
-				},
-			};
-		});
-		if (!poll.multiple) setManualShowResult(true);
+		try {
+			await pakkiApi('notes/polls/vote', { noteId, choice: choiceIdx });
+			updateNoteEntity(noteId, (cur) => {
+				if (!cur.poll) return cur;
+				return {
+					...cur,
+					poll: {
+						...cur.poll,
+						choices: cur.poll.choices.map((c, idx) => (
+							idx === choiceIdx ? { ...c, votes: c.votes + 1, isVoted: true } : c
+						)),
+					},
+				};
+			});
+			if (!poll.multiple) setManualShowResult(true);
+		} catch (err) {
+			await alertDialog(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
+		}
 	}, [closed, isVoted, noteId, poll.choices, poll.multiple, readOnly]);
 
 	return (
 		<div className={cx((closed || isVoted) && styles.done, className)}>
 			<ul className={styles.choices}>
-				{poll.choices.map((choice, idx) => (
-					<li
-						key={`${idx}-${choice.text}`}
-						className={styles.choice}
-						onClick={(ev) => {
-							ev.stopPropagation();
-							void vote(idx);
-						}}
-					>
-						<div
-							className={styles.bg}
-							style={{ width: `${showResult && total > 0 ? (choice.votes / total) * 100 : 0}%` }}
-						/>
-						<span className={styles.fg}>
-							{choice.isVoted && (
-								<Icon name="check" style={{ marginRight: '4px', color: 'var(--MI_THEME-accent)' }} />
-							)}
-							<MfmRenderer text={choice.text} plain author={author} emojiUrls={emojiUrls} />
-							{showResult && (
-								<span style={{ marginLeft: '4px', opacity: 0.7 }}>
-									({i18n.tsx._poll.votesCount({ n: choice.votes })})
+				{poll.choices.map((choice, idx) => {
+					const disabled = readOnly || closed || isVoted || choice.isVoted;
+					return (
+						<li key={`${idx}-${choice.text}`} style={{ margin: 0, padding: 0 }}>
+							<button
+								type="button"
+								disabled={disabled}
+								className={styles.choice}
+								style={{ width: '100%', textAlign: 'left', font: 'inherit', color: 'inherit' }}
+								onClick={(ev) => {
+									ev.stopPropagation();
+									void vote(idx);
+								}}
+							>
+								<div
+									className={styles.bg}
+									style={{ width: `${showResult && total > 0 ? (choice.votes / total) * 100 : 0}%` }}
+								/>
+								<span className={styles.fg}>
+									{choice.isVoted && (
+										<Icon name="check" style={{ marginRight: '4px', color: 'var(--MI_THEME-accent)' }} />
+									)}
+									<MfmRenderer text={choice.text} plain author={author} emojiUrls={emojiUrls} />
+									{showResult && (
+										<span style={{ marginLeft: '4px', opacity: 0.7 }}>
+											({i18n.tsx._poll.votesCount({ n: choice.votes })})
+										</span>
+									)}
 								</span>
-							)}
-						</span>
-					</li>
-				))}
+							</button>
+						</li>
+					);
+				})}
 			</ul>
 			{!readOnly && (
 				<p className={styles.info}>

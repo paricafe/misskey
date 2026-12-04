@@ -165,7 +165,14 @@ export const ProfileSection = memo(() => {
 							{tr(i18n.ts.upload, 'Upload')}
 						</Button>
 						{me.bannerId && (
-							<Button size="sm" variant="danger" icon="trash" iconOnly onClick={() => void updateProfile({ bannerId: null })} />
+							<Button
+								size="sm"
+								variant="danger"
+								icon="trash"
+								iconOnly
+								aria-label={tr(i18n.ts.remove, 'Remove')}
+								onClick={() => void updateProfile({ bannerId: null })}
+							/>
 						)}
 					</div>
 				</div>
@@ -325,7 +332,7 @@ export const ProfileSection = memo(() => {
 						onChange={(next) => void updateProfile({ isExplorable: next })}
 					/>
 					<Switch
-						label={tr(i18n.ts.showTimelineReplies, 'Inject featured notes into home timeline')}
+						label={tr(i18n.ts.showFeaturedNotesInTimeline, 'Show featured notes in timeline')}
 						checked={Boolean(me.injectFeaturedNote)}
 						onChange={(next) => void updateProfile({ injectFeaturedNote: next })}
 					/>

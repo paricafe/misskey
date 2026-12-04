@@ -8,9 +8,10 @@ import type * as Misskey from 'misskey-js';
 import { pakkiApi, pakkiUploadFile } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { confirmDialog, openContextMenu, promptDialog, showToast } from '@/core/overlay.js';
+import { getPakkiCopy } from '@/core/pakki-copy.js';
 import { PullToRefresh } from '@/motion/pull-to-refresh.js';
 import { cx } from '@/shell/h.js';
-import { Button, Icon, Select, Spinner } from '@/ui/index.js';
+import { Button, Icon, Modal, Select, Spinner } from '@/ui/index.js';
 import styles from '@/views/collections/collections.module.scss';
 import { DriveFileItem, DriveFolderRow } from '@/views/collections/DriveExplorerItems.js';
 import { DriveFileModal, formatDriveBytes } from '@/views/collections/DriveFileModal.js';
@@ -38,6 +39,10 @@ export const DriveExplorerView = memo(({ folderId: initialFolderId, fileId: init
 	const [sort, setSort] = useState<DriveSort>('-createdAt');
 	const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 	const [activeFileId, setActiveFileId] = useState<string | null>(initialFileId ?? null);
+	const [movingFolder, setMovingFolder] = useState<Misskey.entities.DriveFolder | null>(null);
+	const [moveTargets, setMoveTargets] = useState<Array<{ id: string | null; name: string; icon: string }>>([]);
+	const [loadingMoveTargets, setLoadingMoveTargets] = useState(false);
+	const [movingFolderBusy, setMovingFolderBusy] = useState(false);
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 
 	useEffect(() => {
@@ -166,20 +171,47 @@ export const DriveExplorerView = memo(({ folderId: initialFolderId, fileId: init
 		setFolders((prev) => prev.map((f) => (f.id === folder.id ? updated : f)));
 	};
 
-	const moveFolderToParent = async (folder: Misskey.entities.DriveFolder) => {
-		if (!currentFolderId && folders.length <= 1) return;
-		const parentCrumb = trail.length >= 2 ? trail[trail.length - 2] : null;
-		const targetOptions = folders.filter((f) => f.id !== folder.id);
-		const target = targetOptions[0];
-		const destId = await promptDialog({
-			title: i18n.ts.move,
-			text: parentCrumb ? `Target folder ID (empty = root, parent = ${parentCrumb.id})` : 'Target folder ID (empty = root)',
-			defaultValue: target?.id ?? '',
-		});
-		if (destId === null) return;
-		await pakkiApi('drive/folders/update', { folderId: folder.id, parentId: destId.trim() || null });
-		setFolders((prev) => prev.filter((f) => f.id !== folder.id));
-		showToast(i18n.ts.done);
+	const openMoveFolderPicker = async (folder: Misskey.entities.DriveFolder) => {
+		setMovingFolder(folder);
+		setLoadingMoveTargets(true);
+		try {
+			const rootFolders = await pakkiApi<Misskey.entities.DriveFolder[]>('drive/folders', { folderId: null, limit: 60 }).catch(() => []);
+			const targets: Array<{ id: string | null; name: string; icon: string }> = [];
+			const seen = new Set<string | null>([folder.id, currentFolderId]);
+
+			if (currentFolderId != null) {
+				targets.push({ id: null, name: getPakkiCopy('driveRootFolder'), icon: 'cloud' });
+				seen.add(null);
+			}
+			const parentCrumb = trail.length >= 2 ? trail[trail.length - 2] : null;
+			if (parentCrumb && !seen.has(parentCrumb.id)) {
+				targets.push({ id: parentCrumb.id, name: `${getPakkiCopy('driveMoveToParent')} (${parentCrumb.name})`, icon: 'folder-up' });
+				seen.add(parentCrumb.id);
+			}
+			for (const candidate of [...folders, ...(Array.isArray(rootFolders) ? rootFolders : [])]) {
+				if (seen.has(candidate.id)) continue;
+				seen.add(candidate.id);
+				targets.push({ id: candidate.id, name: candidate.name, icon: 'folder' });
+			}
+			setMoveTargets(targets);
+		} finally {
+			setLoadingMoveTargets(false);
+		}
+	};
+
+	const commitMoveFolder = async (destId: string | null) => {
+		if (!movingFolder || movingFolderBusy) return;
+		setMovingFolderBusy(true);
+		try {
+			await pakkiApi('drive/folders/update', { folderId: movingFolder.id, parentId: destId });
+			setFolders((prev) => prev.filter((f) => f.id !== movingFolder.id));
+			setMovingFolder(null);
+			showToast(i18n.ts.done);
+		} catch (err) {
+			showToast(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
+		} finally {
+			setMovingFolderBusy(false);
+		}
 	};
 
 	const deleteFolder = async (folder: Misskey.entities.DriveFolder) => {
@@ -318,14 +350,14 @@ export const DriveExplorerView = memo(({ folderId: initialFolderId, fileId: init
 									icon="activity"
 									onClick={() => setStreamMode((v) => !v)}
 								>
-									Stream
+									{getPakkiCopy('driveStream')}
 								</Button>
 								<Button
 									size="sm"
 									icon={viewMode === 'grid' ? 'layout-list' : 'layout-grid'}
 									onClick={() => setViewMode((m) => (m === 'grid' ? 'list' : 'grid'))}
 								>
-									{viewMode === 'grid' ? 'List' : 'Grid'}
+									{viewMode === 'grid' ? getPakkiCopy('driveListView') : getPakkiCopy('driveGridView')}
 								</Button>
 								<Button size="sm" icon="upload" loading={uploading} onClick={() => fileInputRef.current?.click()}>
 									{i18n.ts.upload}
@@ -335,33 +367,39 @@ export const DriveExplorerView = memo(({ folderId: initialFolderId, fileId: init
 
 						<div className={styles.row}>
 							<Select
+								label={getPakkiCopy('driveFilterType')}
+								placeholder={getPakkiCopy('driveFilterType')}
 								value={typeFilter}
 								onChange={setTypeFilter}
 								options={[
 									{ value: 'all', label: i18n.ts.all },
-									{ value: 'image/*', label: 'Images' },
-									{ value: 'video/*', label: 'Videos' },
-									{ value: 'audio/*', label: 'Audio' },
+									{ value: 'image/*', label: tr(i18n.ts.image, 'Images') },
+									{ value: 'video/*', label: tr(i18n.ts.video, 'Videos') },
+									{ value: 'audio/*', label: tr(i18n.ts.audio, 'Audio') },
 								]}
 							/>
 							<Select
+								label={getPakkiCopy('driveFilterSafety')}
+								placeholder={getPakkiCopy('driveFilterSafety')}
 								value={nsfwFilter}
 								onChange={(v) => setNsfwFilter(v as typeof nsfwFilter)}
 								options={[
 									{ value: 'all', label: i18n.ts.all },
-									{ value: 'safe', label: 'SFW' },
+									{ value: 'safe', label: getPakkiCopy('driveFilterSfw') },
 									{ value: 'sensitive', label: i18n.ts.sensitive },
 								]}
 							/>
 							{!streamMode && (
 								<Select
+									label={getPakkiCopy('driveSortOrder')}
+									placeholder={getPakkiCopy('driveSortOrder')}
 									value={sort}
 									onChange={(v) => setSort(v as DriveSort)}
 									options={[
 										{ value: '-createdAt', label: i18n.ts._order.newest },
 										{ value: '+createdAt', label: i18n.ts._order.oldest },
 										{ value: '+name', label: i18n.ts.name },
-										{ value: '-size', label: 'Size' },
+										{ value: '-size', label: tr(i18n.ts.size, 'Size') },
 									]}
 								/>
 							)}
@@ -373,7 +411,7 @@ export const DriveExplorerView = memo(({ folderId: initialFolderId, fileId: init
 								<div className={styles.row}>
 									{currentFolderId != null && (
 										<Button size="sm" icon="folder" onClick={() => void bulkMoveToFolder(null)}>
-											Move to Root
+											{getPakkiCopy('driveMoveToRoot')}
 										</Button>
 									)}
 									{folders.length > 0 && (
@@ -419,7 +457,7 @@ export const DriveExplorerView = memo(({ folderId: initialFolderId, fileId: init
 												folder={folder}
 												onOpen={setCurrentFolderId}
 												onRename={(f) => { void renameFolder(f); }}
-												onMove={(f) => { void moveFolderToParent(f); }}
+												onMove={(f) => { void openMoveFolderPicker(f); }}
 												onDelete={(f) => { void deleteFolder(f); }}
 											/>
 										))}
@@ -466,6 +504,45 @@ export const DriveExplorerView = memo(({ folderId: initialFolderId, fileId: init
 							setFiles((prev) => prev.filter((f) => f.id !== deletedId));
 						}}
 					/>
+
+					<Modal
+						open={Boolean(movingFolder)}
+						onClose={() => { if (!movingFolderBusy) setMovingFolder(null); }}
+						title={movingFolder ? `${i18n.ts.move}: ${movingFolder.name}` : getPakkiCopy('driveMoveTargetTitle')}
+						icon="folder"
+						width={420}
+					>
+						<div className={styles.stack}>
+							{loadingMoveTargets ? (
+								<div className={styles.centerBox}><Spinner size="md" inline /></div>
+							) : moveTargets.length === 0 ? (
+								<div className={styles.centerBox}>
+									<Icon name="folder" size={24} />
+									<span>{i18n.ts.nothing}</span>
+								</div>
+							) : (
+								<div className={styles.stackSm}>
+									{moveTargets.map((target) => (
+										<Button
+											key={target.id ?? '__root__'}
+											full
+											icon={target.icon}
+											disabled={movingFolderBusy}
+											onClick={() => void commitMoveFolder(target.id)}
+										>
+											{target.name}
+										</Button>
+									))}
+								</div>
+							)}
+							<div className={styles.rowBetween}>
+								<span />
+								<Button disabled={movingFolderBusy} onClick={() => setMovingFolder(null)}>
+									{i18n.ts.cancel}
+								</Button>
+							</div>
+						</div>
+					</Modal>
 				</div>
 			</PullToRefresh>
 		</PageWithHeader>

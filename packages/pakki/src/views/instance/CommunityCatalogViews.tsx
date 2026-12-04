@@ -91,16 +91,25 @@ export function AchievementsView({ userId }: { userId?: string }): ReactElement 
 		return map;
 	}, [earned]);
 
+	const typesMap = (i18n.ts._achievements?._types ?? {}) as Record<string, { title?: string; description?: string }>;
+
 	const list = useMemo(() => {
 		const q = search.trim().toLowerCase();
 		return ACHIEVEMENT_NAMES.filter((name) => {
 			const has = earnedMap.has(name);
 			if (filter === 'earned' && !has) return false;
 			if (filter === 'locked' && has) return false;
-			if (q && !name.toLowerCase().includes(q)) return false;
+			if (q) {
+				const info = typesMap[`_${name}`];
+				const title = (info?.title ?? '').toLowerCase();
+				const desc = (info?.description ?? '').toLowerCase();
+				if (!name.toLowerCase().includes(q) && !title.includes(q) && !desc.includes(q)) {
+					return false;
+				}
+			}
 			return true;
 		});
-	}, [earnedMap, filter, search]);
+	}, [earnedMap, filter, search, typesMap]);
 
 	const pct = Math.round((earnedMap.size / ACHIEVEMENT_NAMES.length) * 100);
 
@@ -130,14 +139,16 @@ export function AchievementsView({ userId }: { userId?: string }): ReactElement 
 					<div className={s.gridCards}>
 						{list.map((name) => {
 							const unlockedAt = earnedMap.get(name);
+							const info = typesMap[`_${name}`];
 							return (
 								<div key={name} className={s.catalogCard} style={{ opacity: unlockedAt ? 1 : 0.58 }}>
 									<div className={s.headerRow}>
 										<Icon name={unlockedAt ? 'trophy' : 'lock'} size={22} />
-										<strong>{name}</strong>
+										<strong>{info?.title ?? name}</strong>
 									</div>
+									{info?.description ? <div className={s.muted}>{info.description}</div> : null}
 									<div className={s.muted}>
-										{unlockedAt ? `Unlocked ${new Date(unlockedAt).toLocaleDateString()}` : 'Locked'}
+										{unlockedAt ? `${tr(i18n.ts._achievements?.earnedAt, 'Unlocked')}: ${new Date(unlockedAt).toLocaleDateString()}` : 'Locked'}
 									</div>
 								</div>
 							);

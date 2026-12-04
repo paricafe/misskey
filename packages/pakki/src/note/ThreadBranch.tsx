@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { notePage } from '@@/js/note.js';
 import { easeOutQuart, lerp, shouldAnimatePakki } from '@/core/motion.js';
 import { formatPakkiCopy } from '@/core/pakki-copy.js';
@@ -28,14 +28,19 @@ export const ThreadBranch = memo(({
 	node,
 	isRoot = false,
 	mock = false,
+	sensitiveAllowed = true,
+	leadingLineTargetRef,
 	onLeadingGapLine,
 }: {
 	node: PakkiThreadDisplayNode;
 	isRoot?: boolean;
 	mock?: boolean;
+	sensitiveAllowed?: boolean;
+	leadingLineTargetRef?: RefObject<HTMLDivElement | null>;
 	onLeadingGapLine?: (payload: { connected: boolean; scale: number }) => void;
 }) => {
 	const [leadingChildLine, setLeadingChildLine] = useState({ connected: false, scale: 0 });
+	const leadingLineElRef = useRef<HTMLDivElement | null>(null);
 	const [siblingsExpanded, setSiblingsExpanded] = useState(false);
 	const [siblingsMounted, setSiblingsMounted] = useState(false);
 	const [siblingsAnimating, setSiblingsAnimating] = useState(false);
@@ -72,12 +77,13 @@ export const ThreadBranch = memo(({
 	);
 	const fullDiscussionLabel = formatPakkiCopy('viewFullDiscussion', node.fullThreadNoteCount);
 
+	const singleChildHasFold = Boolean(singleChild && hasNodeFoldAbove(singleChild));
 	const showLineBelow = showParallelBlock
 		? true
 		: singleChild
-			? (hasNodeFoldAbove(singleChild) ? leadingChildLine.connected : true)
+			? (singleChildHasFold ? leadingChildLine.connected : true)
 			: false;
-	const lineScaleBelow = singleChild && hasNodeFoldAbove(singleChild) ? leadingChildLine.scale : 1;
+	const lineScaleBelow = singleChildHasFold ? leadingChildLine.scale : 1;
 
 	const cancelSiblingsMotion = useCallback(() => {
 		stopSiblingsTweenRef.current?.();
@@ -222,6 +228,7 @@ export const ThreadBranch = memo(({
 					inlineNotes={node.inlineCollapsedAbove}
 					excludeIds={excludeForSelfFold}
 					mock={mock}
+					lineTargetRef={leadingLineTargetRef}
 					onLineProgress={onLeadingGapLine}
 				/>
 			)}
@@ -232,7 +239,10 @@ export const ThreadBranch = memo(({
 					embeddedInThread
 					threadContinue={showLineBelow}
 					threadLineScale={lineScaleBelow}
+					hasFoldBelow={singleChildHasFold}
+					threadLineRef={singleChildHasFold ? leadingLineElRef : undefined}
 					withHardMute
+					sensitiveAllowed={sensitiveAllowed}
 					mock={mock}
 				/>
 			) : (
@@ -241,6 +251,8 @@ export const ThreadBranch = memo(({
 					className={cx(styles.subNode, (!isRoot || hasSelfFoldAbove) && styles.subNodeNested)}
 					threadContinue={showLineBelow}
 					threadLineScale={lineScaleBelow}
+					hasFoldBelow={singleChildHasFold}
+					threadLineRef={singleChildHasFold ? leadingLineElRef : undefined}
 					hideReplyIcon
 					embedded
 					mock={mock}
@@ -253,6 +265,8 @@ export const ThreadBranch = memo(({
 					node={singleChild}
 					isRoot={false}
 					mock={mock}
+					sensitiveAllowed={sensitiveAllowed}
+					leadingLineTargetRef={singleChildHasFold ? leadingLineElRef : undefined}
 					onLeadingGapLine={setLeadingChildLine}
 				/>
 			) : showParallelBlock ? (
@@ -264,7 +278,7 @@ export const ThreadBranch = memo(({
 							data-pakki-thread-branch-item="true"
 							data-pakki-has-fold={hasNodeFoldAbove(child) ? 'true' : undefined}
 						>
-							<ThreadBranch node={child} isRoot={false} mock={mock} />
+							<ThreadBranch node={child} isRoot={false} mock={mock} sensitiveAllowed={sensitiveAllowed} />
 						</div>
 					))}
 					{node.collapsedSiblings.length > 0 && (
@@ -301,7 +315,7 @@ export const ThreadBranch = memo(({
 												data-pakki-thread-collapsed-sibling-item="true"
 												data-pakki-has-fold={hasNodeFoldAbove(sibling) ? 'true' : undefined}
 											>
-												<ThreadBranch node={sibling} isRoot={false} mock={mock} />
+												<ThreadBranch node={sibling} isRoot={false} mock={mock} sensitiveAllowed={sensitiveAllowed} />
 											</div>
 										))}
 									</div>

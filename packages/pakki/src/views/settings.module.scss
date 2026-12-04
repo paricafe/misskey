@@ -103,8 +103,10 @@
 	corner-shape: var(--pakki-corner);
 	color: var(--MI_THEME-fg);
 
-	&:hover {
-		background: var(--MI_THEME-buttonHoverBg);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--MI_THEME-buttonHoverBg);
+		}
 	}
 }
 

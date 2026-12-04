@@ -109,9 +109,11 @@
 	cursor: pointer;
 	border-radius: 4px;
 
-	&:hover {
-		color: var(--MI_THEME-error);
-		background: var(--pakki-surface-control);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			color: var(--MI_THEME-error);
+			background: var(--pakki-surface-control);
+		}
 	}
 }
 
@@ -198,8 +200,10 @@
 	cursor: pointer;
 	transition: background-color 140ms ease, border-color 140ms ease;
 
-	&:hover {
-		background: var(--pakki-surface-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
 	}
 }
 

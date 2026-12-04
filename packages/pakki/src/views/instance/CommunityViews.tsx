@@ -98,7 +98,7 @@ export function AnnouncementsView({ announcementId }: { announcementId?: string 
 									<SystemIcon kind={item.icon === 'warning' ? 'warn' : item.icon} size={22} />
 									<strong>{item.title}</strong>
 									<span className={s.muted}>{new Date(item.createdAt).toLocaleDateString()}</span>
-									{item.isRead ? <span className={s.badge}>Read</span> : <span className={`${s.badge} ${s.badgeWarn}`}>Unread</span>}
+									{account ? (item.isRead ? <span className={s.badge}>Read</span> : <span className={`${s.badge} ${s.badgeWarn}`}>Unread</span>) : null}
 								</div>
 								<MfmRenderer text={item.text} />
 								{item.imageUrl ? <img className={s.adImage} src={item.imageUrl} alt={item.title} /> : null}

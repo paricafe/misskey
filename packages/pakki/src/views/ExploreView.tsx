@@ -8,6 +8,7 @@ import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { navigateTo } from '@/core/router.js';
+import { resolveViewportMode } from '@/core/theme.js';
 import { SwipeableView } from '@/motion/gestures.js';
 import { PullToRefresh } from '@/motion/pull-to-refresh.js';
 import { cx } from '@/shell/h.js';
@@ -30,6 +31,19 @@ export const ExploreView = memo(({ initialTab = 'featured' }: { initialTab?: str
 	const [exploreUsers, setExploreUsers] = useState<Misskey.entities.UserDetailed[] | null>(null);
 	const [roles, setRoles] = useState<Misskey.entities.Role[] | null>(null);
 	const [tags, setTags] = useState<TrendTag[] | null>(null);
+	const [isMobileViewport, setIsMobileViewport] = useState(() => (
+		typeof window !== 'undefined' ? resolveViewportMode() === 'mobile' : false
+	));
+
+	useEffect(() => {
+		setTab(safeInitial);
+	}, [safeInitial]);
+
+	useEffect(() => {
+		const onResize = () => setIsMobileViewport(resolveViewportMode() === 'mobile');
+		window.addEventListener('resize', onResize);
+		return () => window.removeEventListener('resize', onResize);
+	}, []);
 
 	const loadUsers = useCallback(async () => {
 		try {
@@ -87,7 +101,7 @@ export const ExploreView = memo(({ initialTab = 'featured' }: { initialTab?: str
 						]}
 					/>
 
-					<SwipeableView tabs={EXPLORE_TABS} activeTab={tab} onChangeTab={setTab}>
+					<SwipeableView tabs={EXPLORE_TABS} activeTab={tab} onChangeTab={setTab} overswipeStart={isMobileViewport}>
 						{tab === 'featured' && (
 							<div className="_gaps">
 								<PillTabs
@@ -110,6 +124,8 @@ export const ExploreView = memo(({ initialTab = 'featured' }: { initialTab?: str
 							<PullToRefresh onRefresh={loadUsers}>
 								{pinnedUsers == null || exploreUsers == null ? (
 									<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
+								) : pinnedUsers.length === 0 && exploreUsers.length === 0 ? (
+									<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts.noUsers}</div>
 								) : (
 									<div className="_gaps">
 										{pinnedUsers.length > 0 && (
@@ -123,15 +139,17 @@ export const ExploreView = memo(({ initialTab = 'featured' }: { initialTab?: str
 												</div>
 											</div>
 										)}
-										<div>
-											<div className={headerStyles.foldHeader}>
-												<span className={headerStyles.foldTitle}>{i18n.ts.popularUsers}</span>
-												<span className={headerStyles.foldDivider} />
+										{exploreUsers.length > 0 && (
+											<div>
+												<div className={headerStyles.foldHeader}>
+													<span className={headerStyles.foldTitle}>{i18n.ts.popularUsers}</span>
+													<span className={headerStyles.foldDivider} />
+												</div>
+												<div className={cardStyles.userGrid}>
+													{exploreUsers.map((u) => <UserInfoCard key={u.id} user={u} />)}
+												</div>
 											</div>
-											<div className={cardStyles.userGrid}>
-												{exploreUsers.map((u) => <UserInfoCard key={u.id} user={u} />)}
-											</div>
-										</div>
+										)}
 									</div>
 								)}
 							</PullToRefresh>

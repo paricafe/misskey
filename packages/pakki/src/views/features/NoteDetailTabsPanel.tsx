@@ -22,24 +22,33 @@ import { ClipPreviewCard } from '@/views/UserCards.js';
 
 type ReactionRecord = { id: string; createdAt: string; user: Misskey.entities.UserDetailed; type: string };
 type DetailTab = 'replies' | 'renotes' | 'reactions' | 'clips';
+const DETAIL_TABS: readonly DetailTab[] = ['replies', 'renotes', 'reactions', 'clips'];
+
+function resolveDetailTab(raw?: string): DetailTab {
+	return raw && DETAIL_TABS.includes(raw as DetailTab) ? (raw as DetailTab) : 'replies';
+}
 
 export const NoteDetailTabsPanel = memo(({
 	appearNote,
 	initialReplies,
 	initialRepliesHasMore,
+	initialTab,
 }: {
 	appearNote: Misskey.entities.Note;
 	initialReplies: Misskey.entities.Note[];
 	initialRepliesHasMore: boolean;
+	initialTab?: string;
 }) => {
-	const [tab, setTab] = useState<DetailTab>('replies');
+	const [tab, setTab] = useState<DetailTab>(() => resolveDetailTab(initialTab));
 	const [replies, setReplies] = useState<Misskey.entities.Note[]>(initialReplies);
 	const [repliesHasMore, setRepliesHasMore] = useState(initialRepliesHasMore);
 	const [loadingMoreReplies, setLoadingMoreReplies] = useState(false);
 	const [renotes, setRenotes] = useState<Misskey.entities.Note[]>([]);
+	const [loadingRenotes, setLoadingRenotes] = useState(false);
 	const [renotesHasMore, setRenotesHasMore] = useState(false);
 	const [loadingMoreRenotes, setLoadingMoreRenotes] = useState(false);
 	const [reactions, setReactions] = useState<ReactionRecord[]>([]);
+	const [loadingReactions, setLoadingReactions] = useState(false);
 	const [reactionsHasMore, setReactionsHasMore] = useState(false);
 	const [loadingMoreReactions, setLoadingMoreReactions] = useState(false);
 	const [reactionType, setReactionType] = useState<string | null>(null);
@@ -47,33 +56,61 @@ export const NoteDetailTabsPanel = memo(({
 	const [loadingClips, setLoadingClips] = useState(false);
 
 	useEffect(() => {
+		setTab(resolveDetailTab(initialTab));
+	}, [initialTab]);
+
+	useEffect(() => {
 		setReplies(initialReplies);
 		setRepliesHasMore(initialRepliesHasMore);
 	}, [appearNote.id, initialReplies, initialRepliesHasMore]);
 
 	useEffect(() => {
+		let cancelled = false;
 		if (tab === 'renotes') {
+			setLoadingRenotes(true);
 			void pakkiApi<Misskey.entities.Note[]>('notes/renotes', { noteId: appearNote.id, limit: 20 })
 				.then((list) => {
-					ingestNotes(list);
-					setRenotes(list);
-					setRenotesHasMore(list.length >= 20);
+					if (cancelled) return;
+					const arr = Array.isArray(list) ? list : [];
+					ingestNotes(arr);
+					setRenotes(arr);
+					setRenotesHasMore(arr.length >= 20);
 				})
-				.catch(() => {});
+				.catch(() => {
+					if (!cancelled) {
+						setRenotes([]);
+						setRenotesHasMore(false);
+					}
+				})
+				.finally(() => {
+					if (!cancelled) setLoadingRenotes(false);
+				});
 		} else if (tab === 'reactions') {
+			setLoadingReactions(true);
 			void pakkiApi<ReactionRecord[]>('notes/reactions', { noteId: appearNote.id, type: reactionType, limit: 30 })
 				.then((list) => {
-					setReactions(list);
-					setReactionsHasMore(list.length >= 30);
+					if (cancelled) return;
+					const arr = Array.isArray(list) ? list : [];
+					setReactions(arr);
+					setReactionsHasMore(arr.length >= 30);
 				})
-				.catch(() => {});
+				.catch(() => {
+					if (!cancelled) {
+						setReactions([]);
+						setReactionsHasMore(false);
+					}
+				})
+				.finally(() => {
+					if (!cancelled) setLoadingReactions(false);
+				});
 		} else if (tab === 'clips') {
 			setLoadingClips(true);
 			void pakkiApi<Misskey.entities.Clip[]>('notes/clips', { noteId: appearNote.id })
-				.then((list) => setClips(Array.isArray(list) ? list : []))
-				.catch(() => setClips([]))
-				.finally(() => setLoadingClips(false));
+				.then((list) => { if (!cancelled) setClips(Array.isArray(list) ? list : []); })
+				.catch(() => { if (!cancelled) setClips([]); })
+				.finally(() => { if (!cancelled) setLoadingClips(false); });
 		}
+		return () => { cancelled = true; };
 	}, [appearNote.id, reactionType, tab]);
 
 	const loadMoreReplies = async () => {
@@ -154,9 +191,13 @@ export const NoteDetailTabsPanel = memo(({
 
 			{tab === 'replies' && (
 				<div className={styles.replies}>
-					{replies.map((r) => (
-						<NoteSub key={r.id} note={r} detail />
-					))}
+					{replies.length === 0 ? (
+						<div className={styles.mutedMsg}>{i18n.ts.noNotes}</div>
+					) : (
+						replies.map((r) => (
+							<NoteSub key={r.id} note={r} detail />
+						))
+					)}
 					{repliesHasMore && (
 						<div className={headerStyles.moreCenter}>
 							<Button size="sm" variant="ghost" loading={loadingMoreReplies} onClick={() => void loadMoreReplies()}>
@@ -169,19 +210,25 @@ export const NoteDetailTabsPanel = memo(({
 
 			{tab === 'renotes' && (
 				<div className={styles.replies}>
-					{renotes.map((rn) => (
-						rn.text || (rn.files && rn.files.length > 0) ? (
-							<NoteCard key={rn.id} note={rn} />
-						) : (
-							<div key={rn.id} className={styles.renoteRow}>
-								<a href={userPage(rn.user)} className={styles.renoteUser} onClick={(ev) => { ev.preventDefault(); navigateTo(userPage(rn.user)); }}>
-									<Avatar user={rn.user} className={styles.reactionAvatar} />
-									<UserNameText user={rn.user} />
-								</a>
-								<TimeText time={rn.createdAt} colored />
-							</div>
-						)
-					))}
+					{loadingRenotes ? (
+						<div className={headerStyles.moreCenter}><Spinner size="sm" /></div>
+					) : renotes.length === 0 ? (
+						<div className={styles.mutedMsg}>{i18n.ts.nothing}</div>
+					) : (
+						renotes.map((rn) => (
+							rn.text || (rn.files && rn.files.length > 0) ? (
+								<NoteCard key={rn.id} note={rn} />
+							) : (
+								<div key={rn.id} className={styles.renoteRow}>
+									<a href={userPage(rn.user)} className={styles.renoteUser} onClick={(ev) => { ev.preventDefault(); navigateTo(userPage(rn.user)); }}>
+										<Avatar user={rn.user} className={styles.reactionAvatar} />
+										<UserNameText user={rn.user} />
+									</a>
+									<TimeText time={rn.createdAt} colored />
+								</div>
+							)
+						))
+					)}
 					{renotesHasMore && (
 						<div className={headerStyles.moreCenter}>
 							<Button size="sm" variant="ghost" loading={loadingMoreRenotes} onClick={() => void loadMoreRenotes()}>
@@ -215,13 +262,29 @@ export const NoteDetailTabsPanel = memo(({
 						))}
 					</div>
 					<div className={styles.replies}>
-						{reactions.map((rec) => (
-							<div key={rec.id} className={styles.reactionRow}>
-								<ReactionIcon reaction={rec.type} emojiUrl={appearNote.reactionEmojis?.[rec.type.replace(/^:|:$/g, '')]} />
-								<Avatar user={rec.user} link className={styles.reactionAvatar} />
-								<UserNameText user={rec.user} />
-							</div>
-						))}
+						{loadingReactions ? (
+							<div className={headerStyles.moreCenter}><Spinner size="sm" /></div>
+						) : reactions.length === 0 ? (
+							<div className={styles.mutedMsg}>{i18n.ts.nothing}</div>
+						) : (
+							reactions.map((rec) => (
+								<a
+									key={rec.id}
+									href={userPage(rec.user)}
+									className={styles.reactionRow}
+									onClick={(ev) => {
+										if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) {
+											ev.preventDefault();
+											navigateTo(userPage(rec.user));
+										}
+									}}
+								>
+									<ReactionIcon reaction={rec.type} emojiUrl={appearNote.reactionEmojis?.[rec.type.replace(/^:|:$/g, '')]} />
+									<Avatar user={rec.user} className={styles.reactionAvatar} />
+									<UserNameText user={rec.user} />
+								</a>
+							))
+						)}
 						{reactionsHasMore && (
 							<div className={headerStyles.moreCenter}>
 								<Button size="sm" variant="ghost" loading={loadingMoreReactions} onClick={() => void loadMoreReactions()}>

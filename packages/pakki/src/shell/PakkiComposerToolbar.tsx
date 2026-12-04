@@ -3,12 +3,15 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { i18n } from '@/core/i18n.js';
 import type { PakkiNoteVisibility, PakkiReactionAcceptance } from '@/core/types.js';
 import { cx } from '@/shell/h.js';
+import { PakkiVisibilityPopover } from '@/shell/PakkiVisibilityPopover.js';
 import composerStyles from '@/shell/pakki-composer.module.scss';
-import { Icon } from '@/ui/index.js';
+import { Icon, Select, type SelectOption } from '@/ui/index.js';
+
+type ReactionAcceptanceValue = '' | Exclude<PakkiReactionAcceptance, null>;
 
 const RING_RADIUS = 10;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
@@ -39,7 +42,9 @@ type PakkiComposerToolbarProps = {
 	onPickEmoji: (anchorEl: HTMLElement | null) => void;
 	onToggleCw: () => void;
 	onToggleAdvancedTools: () => void;
-	onCycleVisibility: () => void;
+	onChangeVisibility: (next: PakkiNoteVisibility) => void;
+	disablePublic?: boolean;
+	lockSpecified?: boolean;
 	onToggleLocalOnly: () => void;
 	onChangeReactionAcceptance: (value: PakkiReactionAcceptance) => void;
 	onOpenFullEditor?: () => void;
@@ -64,13 +69,31 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 	onPickEmoji,
 	onToggleCw,
 	onToggleAdvancedTools,
-	onCycleVisibility,
+	onChangeVisibility,
+	disablePublic = false,
+	lockSpecified = false,
 	onToggleLocalOnly,
 	onChangeReactionAcceptance,
 	onOpenFullEditor,
 	submitLabel,
 	onSubmit,
 }) => {
+	const [visOpen, setVisOpen] = useState(false);
+	const visBtnRef = useRef<HTMLButtonElement | null>(null);
+
+	useEffect(() => {
+		if (submitting) setVisOpen(false);
+	}, [submitting]);
+
+	const reactionOptions: SelectOption<ReactionAcceptanceValue>[] = [
+		{ value: '', label: i18n.ts.reactionAcceptance },
+		{ value: 'likeOnlyForRemote', label: i18n.ts.likeOnlyForRemote },
+		{ value: 'nonSensitiveOnly', label: i18n.ts.nonSensitiveOnly },
+		{ value: 'nonSensitiveOnlyForLocalLikeOnlyForRemote', label: i18n.ts.nonSensitiveOnlyForLocalLikeOnlyForRemote },
+		{ value: 'likeOnly', label: i18n.ts.likeOnly },
+	];
+
+	const effectiveLocalOnly = visibility === 'specified' ? false : localOnly;
 	const remaining = maxLength - textLength;
 	const ratio = Math.min(1, textLength / Math.max(1, maxLength));
 	const dashOffset = RING_CIRCUMFERENCE * (1 - ratio);
@@ -117,16 +140,45 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 						<Icon name="mood-smile" />
 					</button>
 					<button
+						ref={visBtnRef}
 						type="button"
 						disabled={submitting}
-						className={cx(composerStyles.pillToggle, composerStyles.pillToggleActive)}
-						aria-label={`${i18n.ts.visibility}: ${visInfo.label}`}
-						title={i18n.ts.visibility}
-						onClick={onCycleVisibility}
+						className={cx(composerStyles.pillToggle, composerStyles.pillToggleActive, composerStyles.visTriggerBtn)}
+						aria-haspopup="menu"
+						aria-expanded={visOpen}
+						aria-label={effectiveLocalOnly
+							? `${i18n.ts.visibility}: ${visInfo.label} (${i18n.ts._visibility.disableFederation})`
+							: `${i18n.ts.visibility}: ${visInfo.label}`}
+						title={effectiveLocalOnly
+							? `${i18n.ts.visibility}: ${visInfo.label} (${i18n.ts._visibility.disableFederation})`
+							: i18n.ts.visibility}
+						data-pakki-visibility-trigger="true"
+						onClick={() => setVisOpen((prev) => !prev)}
+						onKeyDown={(ev) => {
+							if (!visOpen && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {
+								ev.preventDefault();
+								setVisOpen(true);
+							}
+						}}
 					>
 						<Icon name={visInfo.icon} />
 						<span>{visInfo.label}</span>
+						{effectiveLocalOnly && (
+							<Icon name="rocket-off" size={13} className={composerStyles.localOnlyBadgeIcon} />
+						)}
+						<Icon name="chevron-down" size={13} className={cx(composerStyles.visChevron, visOpen && composerStyles.visChevronOpen)} />
 					</button>
+					<PakkiVisibilityPopover
+						open={visOpen}
+						anchorEl={visBtnRef.current}
+						visibility={visibility}
+						localOnly={effectiveLocalOnly}
+						disablePublic={disablePublic}
+						lockSpecified={lockSpecified}
+						onSelectVisibility={onChangeVisibility}
+						onToggleLocalOnly={onToggleLocalOnly}
+						onClose={() => setVisOpen(false)}
+					/>
 					<button
 						type="button"
 						disabled={submitting}
@@ -214,38 +266,16 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 					>
 						<Icon name="eye-off" />
 					</button>
-					{visibility !== 'specified' && (
-						<button
-							type="button"
-							disabled={submitting}
-							className={cx(composerStyles.pillToggle, localOnly && composerStyles.pillToggleActive)}
-							aria-pressed={localOnly}
-							title={i18n.ts._visibility.disableFederation}
-							aria-label={i18n.ts._visibility.disableFederation}
-							onClick={onToggleLocalOnly}
-						>
-							<Icon name={localOnly ? 'rocket-off' : 'rocket'} />
-						</button>
-					)}
-					<select
+					<Select<ReactionAcceptanceValue>
 						value={reactionAcceptance ?? ''}
 						disabled={submitting}
-						className={cx(composerStyles.compactSelect, reactionAcceptance != null && composerStyles.compactSelectActive)}
-						aria-label={i18n.ts.reactionAcceptance}
-						title={i18n.ts.reactionAcceptance}
-						onChange={(ev) => {
-							const val = ev.target.value;
-							onChangeReactionAcceptance(val === '' ? null : (val as Exclude<PakkiReactionAcceptance, null>));
+						searchable={false}
+						className={cx(composerStyles.composerSelect, reactionAcceptance != null && composerStyles.composerSelectActive)}
+						options={reactionOptions}
+						onChange={(val) => {
+							onChangeReactionAcceptance(val === '' ? null : val);
 						}}
-					>
-						<option value="">{i18n.ts.reactionAcceptance}</option>
-						<option value="likeOnlyForRemote">{i18n.ts.likeOnlyForRemote}</option>
-						<option value="nonSensitiveOnly">{i18n.ts.nonSensitiveOnly}</option>
-						<option value="nonSensitiveOnlyForLocalLikeOnlyForRemote">
-							{i18n.ts.nonSensitiveOnlyForLocalLikeOnlyForRemote}
-						</option>
-						<option value="likeOnly">{i18n.ts.likeOnly}</option>
-					</select>
+					/>
 					{onOpenFullEditor && (
 						<button
 							type="button"

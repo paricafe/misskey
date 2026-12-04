@@ -18,7 +18,7 @@ import { ThreadCard } from '@/note/ThreadCard.js';
 import { cx } from '@/shell/h.js';
 import { getSeparatorInfo, isSeparatorNeeded } from '@/timeline/date-separator.js';
 import { buildTimelineThreadEntries } from '@/timeline/timeline-thread.js';
-import { Icon, Spinner } from '@/ui/index.js';
+import { Icon, Select, Spinner } from '@/ui/index.js';
 import headerStyles from '@/views/page-header.module.scss';
 import styles from '@/views/shared-feed.module.scss';
 
@@ -154,16 +154,14 @@ export const PaginatedNoteFeed = memo(({
 					<div className={styles.controlRoot}>
 						<div className={styles.controlRow}>
 							<div className={styles.orderWrap}>
-								<Icon name="arrows-sort" className={styles.orderPrefix} />
-								<select
+								<Select<'newest' | 'oldest'>
 									value={order}
-									className={styles.orderSelect}
-									onChange={(ev) => setOrder(ev.target.value as 'newest' | 'oldest')}
-								>
-									<option value="newest">{i18n.ts._order.newest}</option>
-									<option value="oldest">{i18n.ts._order.oldest}</option>
-								</select>
-								<Icon name="chevron-down" className={styles.orderSuffix} />
+									onChange={setOrder}
+									options={[
+										{ value: 'newest', label: i18n.ts._order.newest, icon: 'arrows-sort' },
+										{ value: 'oldest', label: i18n.ts._order.oldest, icon: 'arrows-sort' },
+									]}
+								/>
 							</div>
 							<button
 								type="button"
@@ -371,7 +369,7 @@ export const UserReactionsFeed = memo(({ user }: { user: Misskey.entities.UserDe
 						<div className={styles.reactionHeader}>
 							<Avatar user={user} className={styles.reactionAvatar} />
 							<span className={styles.reactionGlyph}>
-								<ReactionIcon reaction={item.type.replace(/^:(\w+):$/, ':$1@.:')} noStyle />
+								<ReactionIcon reaction={item.type.replace(/^:([\w-]+):$/, ':$1@.:')} noStyle />
 							</span>
 							<span className={styles.reactionCreatedAt}><TimeText time={item.createdAt} /></span>
 						</div>

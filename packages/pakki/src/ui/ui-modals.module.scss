@@ -53,8 +53,10 @@
 	cursor: pointer;
 	transition: color 140ms ease;
 
-	&:hover {
-		color: var(--MI_THEME-fg);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			color: var(--MI_THEME-fg);
+		}
 	}
 }
 
@@ -95,8 +97,10 @@
 	cursor: pointer;
 	transition: color 140ms ease;
 
-	&:hover {
-		color: var(--MI_THEME-fg);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			color: var(--MI_THEME-fg);
+		}
 	}
 }
 
@@ -165,8 +169,10 @@
 	transform: translate(-50%, -50%);
 	transition: transform 110ms ease;
 
-	&:hover {
-		transform: translate(-50%, -50%) scale(1.12);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			transform: translate(-50%, -50%) scale(1.12);
+		}
 	}
 }
 
@@ -214,8 +220,10 @@
 	font: inherit;
 	transition: background-color 140ms ease, border-color 140ms ease;
 
-	&:hover:not(:disabled) {
-		background: var(--pakki-surface-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover:not(:disabled) {
+			background: var(--pakki-surface-hover);
+		}
 	}
 }
 
@@ -304,8 +312,10 @@
 	text-align: left;
 	transition: background-color 140ms ease;
 
-	&:hover {
-		background: var(--pakki-surface-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
 	}
 }
 

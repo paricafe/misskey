@@ -275,8 +275,10 @@
 	box-sizing: border-box;
 	transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
 
-	&:hover {
-		border-color: var(--MI_THEME-inputBorderHover, var(--pakki-border-strong));
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			border-color: var(--MI_THEME-inputBorderHover, var(--pakki-border-strong));
+		}
 	}
 
 	&:focus-within {
@@ -330,9 +332,11 @@
 	color: var(--pakki-fg-muted);
 	cursor: pointer;
 
-	&:hover {
-		background: var(--pakki-surface-control);
-		color: var(--MI_THEME-fg);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-control);
+			color: var(--MI_THEME-fg);
+		}
 	}
 }
 
@@ -368,6 +372,11 @@
 	min-height: 200px;
 }
 
+.textareaAutosize {
+	resize: none;
+	overflow-y: hidden;
+}
+
 .textareaBar {
 	display: flex;
 	align-items: center;
@@ -396,9 +405,11 @@
 	text-align: left;
 	transition: border-color 140ms ease, background-color 140ms ease;
 
-	&:hover:not(:disabled) {
-		border-color: var(--MI_THEME-inputBorderHover, var(--pakki-border-strong));
-		background: var(--pakki-surface-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover:not(:disabled) {
+			border-color: var(--MI_THEME-inputBorderHover, var(--pakki-border-strong));
+			background: var(--pakki-surface-hover);
+		}
 	}
 
 	&:focus-visible {
@@ -472,9 +483,14 @@
 	cursor: pointer;
 	transition: background-color 110ms ease;
 
-	&:hover,
 	&.selectOptionActive {
 		background: var(--pakki-surface-control-hover);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-control-hover);
+		}
 	}
 
 	&.selectOptionSelected {

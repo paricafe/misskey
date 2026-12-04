@@ -8,10 +8,11 @@ import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { openUserPicker } from '@/core/overlay.js';
+import { getPakkiCopy } from '@/core/pakki-copy.js';
 import { navigateTo } from '@/core/router.js';
 import { SwipeableView } from '@/motion/gestures.js';
 import { PullToRefresh } from '@/motion/pull-to-refresh.js';
-import { Button, Input, Spinner, Tabs } from '@/ui/index.js';
+import { Button, Icon, Input, Spinner, Tabs } from '@/ui/index.js';
 import headerStyles from '@/views/page-header.module.scss';
 import { PageWithHeader } from '@/views/PageWithHeader.js';
 import { PaginatedNoteFeed } from '@/views/SharedFeed.js';
@@ -28,6 +29,7 @@ export const SearchView = memo(({ initialQuery = '' }: { initialQuery?: string }
 	const [tab, setTab] = useState<SearchTab>('notes');
 	const [noteScope, setNoteScope] = useState<NoteScope>('all');
 	const [hostFilter, setHostFilter] = useState('');
+	const [debouncedHostFilter, setDebouncedHostFilter] = useState('');
 	const [filterUser, setFilterUser] = useState<Misskey.entities.UserLite | null>(null);
 	const [userOrigin, setUserOrigin] = useState<'combined' | 'local' | 'remote'>('combined');
 	const [users, setUsers] = useState<Misskey.entities.UserDetailed[]>([]);
@@ -39,8 +41,19 @@ export const SearchView = memo(({ initialQuery = '' }: { initialQuery?: string }
 		setSubmittedQuery(initialQuery);
 	}, [initialQuery]);
 
+	useEffect(() => {
+		const timer = window.setTimeout(() => {
+			setDebouncedHostFilter(hostFilter.trim());
+		}, 350);
+		return () => window.clearTimeout(timer);
+	}, [hostFilter]);
+
 	const fetchUsers = useCallback(async () => {
-		if (!submittedQuery.trim()) return;
+		if (!submittedQuery.trim()) {
+			setUsers([]);
+			setUsersSearched(false);
+			return;
+		}
 		setLoadingUsers(true);
 		try {
 			const res = await pakkiApi<Misskey.entities.UserDetailed[]>('users/search', {
@@ -58,22 +71,22 @@ export const SearchView = memo(({ initialQuery = '' }: { initialQuery?: string }
 	}, [submittedQuery, userOrigin]);
 
 	useEffect(() => {
-		if (tab === 'users' && submittedQuery.trim()) {
+		if (tab === 'users') {
 			void fetchUsers();
 		}
-	}, [fetchUsers, submittedQuery, tab]);
+	}, [fetchUsers, tab]);
 
 	const noteSearchParams = useMemo(() => {
 		const params: Record<string, unknown> = { query: submittedQuery.trim() };
 		if (noteScope === 'local') {
 			params.host = '.';
-		} else if (noteScope === 'host' && hostFilter.trim()) {
-			params.host = hostFilter.trim();
+		} else if (noteScope === 'host' && debouncedHostFilter) {
+			params.host = debouncedHostFilter;
 		} else if (noteScope === 'user' && filterUser) {
 			params.userId = filterUser.id;
 		}
 		return params;
-	}, [filterUser, hostFilter, noteScope, submittedQuery]);
+	}, [debouncedHostFilter, filterUser, noteScope, submittedQuery]);
 
 	const pickUserFilter = async () => {
 		const picked = await openUserPicker();
@@ -104,8 +117,16 @@ export const SearchView = memo(({ initialQuery = '' }: { initialQuery?: string }
 							<Input
 								value={query}
 								type="search"
+								clearable
 								placeholder={i18n.ts.search}
-								onChange={setQuery}
+								onChange={(next) => {
+									setQuery(next);
+									if (!next.trim()) {
+										setSubmittedQuery('');
+										setUsers([]);
+										setUsersSearched(false);
+									}
+								}}
 							/>
 						</div>
 						<Button type="submit" variant="primary" icon="search">
@@ -160,12 +181,13 @@ export const SearchView = memo(({ initialQuery = '' }: { initialQuery?: string }
 								{noteScope === 'host' && (
 									<Input
 										value={hostFilter}
+										clearable
 										onChange={setHostFilter}
 										placeholder="example.com"
 									/>
 								)}
 
-								{submittedQuery.trim() !== '' && (
+								{submittedQuery.trim() !== '' ? (
 									<PaginatedNoteFeed
 										endpoint="notes/search"
 										params={noteSearchParams}
@@ -173,6 +195,11 @@ export const SearchView = memo(({ initialQuery = '' }: { initialQuery?: string }
 										offsetMode
 										emptyText={i18n.ts.nothing}
 									/>
+								) : (
+									<div className={headerStyles.moreCenter} style={{ opacity: 0.7, gap: '8px' }}>
+										<Icon name="search" size={18} />
+										<span>{getPakkiCopy('searchEmptyHint')}</span>
+									</div>
 								)}
 							</div>
 						)}
@@ -192,7 +219,12 @@ export const SearchView = memo(({ initialQuery = '' }: { initialQuery?: string }
 											</Button>
 										))}
 									</div>
-									{loadingUsers ? (
+									{!submittedQuery.trim() ? (
+										<div className={headerStyles.moreCenter} style={{ opacity: 0.7, gap: '8px' }}>
+											<Icon name="search" size={18} />
+											<span>{getPakkiCopy('searchEmptyHint')}</span>
+										</div>
+									) : loadingUsers ? (
 										<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
 									) : usersSearched && users.length === 0 ? (
 										<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts.nothing}</div>

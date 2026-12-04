@@ -7,6 +7,7 @@ import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { getTopDismissableLayerZIndex } from '@/motion/layers.js';
 import styles from '@/motion/motion.module.scss';
 import { Spring1D, SPRING_PRESETS, hapticTick, motionEnabled } from '@/motion/spring.js';
+import type { PakkiDrawerDragEventDetail } from '@/shell/drawer-gesture.js';
 import { cx } from '@/shell/h.js';
 
 let activeHorizontalGestureCount = 0;
@@ -42,11 +43,31 @@ export function hasConflictingScrollAncestor(
 	return false;
 }
 
+function clampVelocity(v: number, maxAbs = 1200): number {
+	return Math.max(-maxAbs, Math.min(maxAbs, v));
+}
+
+function suppressNextClick(durationMs = 140): () => void {
+	const swallow = (ev: MouseEvent) => {
+		ev.preventDefault();
+		ev.stopPropagation();
+		cleanup();
+	};
+	const timer = window.setTimeout(() => cleanup(), durationMs);
+	const cleanup = () => {
+		window.clearTimeout(timer);
+		window.removeEventListener('click', swallow, true);
+	};
+	window.addEventListener('click', swallow, true);
+	return cleanup;
+}
+
 export function useHorizontalTabSwipe<T extends string>({
 	enabled = true,
 	tabs,
 	activeTab,
 	onChangeTab,
+	overswipeStart = false,
 	containerRef,
 	trackRef,
 	onProgress,
@@ -55,12 +76,13 @@ export function useHorizontalTabSwipe<T extends string>({
 	tabs: readonly T[];
 	activeTab: T;
 	onChangeTab: (next: T) => void;
+	overswipeStart?: boolean;
 	containerRef: RefObject<HTMLElement | null>;
 	trackRef?: RefObject<HTMLElement | null>;
 	onProgress?: (offsetRatio: number) => void;
 }): void {
-	const stateRef = useRef({ tabs, activeTab, onChangeTab, onProgress });
-	stateRef.current = { tabs, activeTab, onChangeTab, onProgress };
+	const stateRef = useRef({ tabs, activeTab, onChangeTab, onProgress, overswipeStart });
+	stateRef.current = { tabs, activeTab, onChangeTab, onProgress, overswipeStart };
 
 	useEffect(() => {
 		const el = containerRef.current;
@@ -70,14 +92,27 @@ export function useHorizontalTabSwipe<T extends string>({
 		let tracking = false;
 		let pointerId = -1;
 		let lockedAxis: 'x' | 'y' | null = null;
+		let overswipingDrawer = false;
 		let startX = 0;
 		let startY = 0;
 		let lastX = 0;
 		let lastT = 0;
 		let velocityX = 0;
 		let activeHeld = false;
+		let cleanupClickGuard: (() => void) | null = null;
+
+		const preventLockedTouchScroll = (ev: TouchEvent) => {
+			if (lockedAxis === 'x' && ev.cancelable) {
+				ev.preventDefault();
+			}
+		};
+
+		const detachTouchLock = () => {
+			window.removeEventListener('touchmove', preventLockedTouchScroll);
+		};
 
 		const releaseHorizontalFlag = () => {
+			detachTouchLock();
 			if (activeHeld) {
 				activeHeld = false;
 				activeHorizontalGestureCount = Math.max(0, activeHorizontalGestureCount - 1);
@@ -95,7 +130,7 @@ export function useHorizontalTabSwipe<T extends string>({
 			releaseHorizontalFlag();
 			spring.animateTo({
 				to: 0,
-				velocity: vel,
+				velocity: clampVelocity(vel),
 				config: SPRING_PRESETS.rebound,
 				onWrite: (v) => applyOffset(v),
 				onComplete: () => {
@@ -105,15 +140,23 @@ export function useHorizontalTabSwipe<T extends string>({
 			});
 		};
 
+		const emitDrawerDrag = (detail: PakkiDrawerDragEventDetail) => {
+			window.dispatchEvent(new CustomEvent<PakkiDrawerDragEventDetail>('pakki:drawer-drag', { detail }));
+		};
+
 		const onPointerDown = (ev: PointerEvent) => {
 			if (ev.pointerType === 'mouse') return;
 			if (!ev.isPrimary || getTopDismissableLayerZIndex() > 0) return;
+			if (window.document.body.dataset.pakkiDrawerOpen === 'true') return;
+			if (isHorizontalGestureActive()) return;
 			if (hasConflictingScrollAncestor(ev.target, el, 'x')) return;
-			if (ev.clientX <= 26) return;
+			// Leave the left 24px edge clear for native iOS Safari back swipe.
+			if (ev.clientX <= 24) return;
 			spring.stop();
 			tracking = true;
 			pointerId = ev.pointerId;
 			lockedAxis = null;
+			overswipingDrawer = false;
 			startX = ev.clientX;
 			startY = ev.clientY;
 			lastX = startX;
@@ -131,7 +174,7 @@ export function useHorizontalTabSwipe<T extends string>({
 			if (!lockedAxis) {
 				if (absX < 10 && absY < 10) return;
 				const angleDeg = (Math.atan2(absY, absX) * 180) / Math.PI;
-				if (angleDeg > 34) {
+				if (angleDeg > 32) {
 					tracking = false;
 					lockedAxis = 'y';
 					return;
@@ -141,16 +184,34 @@ export function useHorizontalTabSwipe<T extends string>({
 					activeHeld = true;
 					activeHorizontalGestureCount++;
 				}
+				window.addEventListener('touchmove', preventLockedTouchScroll, { passive: false });
 			}
 
 			const now = window.performance.now();
-			const dt = Math.max(0.004, (now - lastT) / 1000);
-			velocityX = (ev.clientX - lastX) / dt;
-			lastX = ev.clientX;
-			lastT = now;
+			const rawDt = (now - lastT) / 1000;
+			const delta = ev.clientX - lastX;
+			if (rawDt >= 0.006 && delta !== 0) {
+				const inst = clampVelocity(delta / rawDt, 2400);
+				velocityX = velocityX === 0 ? inst : velocityX * 0.35 + inst * 0.65;
+				lastX = ev.clientX;
+				lastT = now;
+			}
 
-			const { tabs: list, activeTab: cur } = stateRef.current;
+			const { tabs: list, activeTab: cur, overswipeStart: canOverswipe } = stateRef.current;
 			const idx = list.indexOf(cur);
+
+			if (canOverswipe && idx <= 0 && (overswipingDrawer || dx > 0)) {
+				overswipingDrawer = true;
+				applyOffset(0);
+				emitDrawerDrag({
+					phase: 'move',
+					deltaX: Math.max(0, dx),
+				});
+				return;
+			}
+
+			if (list.length <= 1) return;
+
 			const atStartEdge = idx <= 0 && dx > 0;
 			const atEndEdge = idx >= list.length - 1 && dx < 0;
 			const damped = (atStartEdge || atEndEdge) ? dx * 0.24 : dx * 0.55;
@@ -159,39 +220,68 @@ export function useHorizontalTabSwipe<T extends string>({
 			applyOffset(capped);
 		};
 
-		const onPointerUp = (ev: PointerEvent) => {
+		const finishGesture = (ev: PointerEvent, canceled: boolean) => {
 			if (!tracking || ev.pointerId !== pointerId) return;
 			const dx = ev.clientX - startX;
+			const wasLockedX = lockedAxis === 'x';
+			const wasDrawerDrag = overswipingDrawer;
 			tracking = false;
-			if (lockedAxis !== 'x') {
+			lockedAxis = null;
+			overswipingDrawer = false;
+
+			if (!wasLockedX) {
 				releaseHorizontalFlag();
 				return;
 			}
+
+			cleanupClickGuard?.();
+			cleanupClickGuard = suppressNextClick(140);
+
+			const stale = window.performance.now() - lastT > 100;
+			const effVel = stale ? 0 : velocityX;
+
+			if (wasDrawerDrag) {
+				releaseHorizontalFlag();
+				emitDrawerDrag({
+					phase: 'end',
+					deltaX: Math.max(0, dx),
+					velocityX: effVel / 1000,
+					canceled,
+				});
+				return;
+			}
+
+			if (canceled) {
+				reset(0);
+				return;
+			}
+
 			const { tabs: list, activeTab: cur, onChangeTab: commit } = stateRef.current;
 			const idx = list.indexOf(cur);
-			const triggerPrev = (dx > 64 || (dx > 24 && velocityX > 380)) && idx > 0;
-			const triggerNext = (dx < -64 || (dx < -24 && velocityX < -380)) && idx < list.length - 1;
+			if (idx < 0 || list.length <= 1) {
+				reset(effVel * 0.25);
+				return;
+			}
+
+			const triggerPrev = idx > 0 && (dx > 60 || (dx > 22 && effVel > 340));
+			const triggerNext = idx < list.length - 1 && (dx < -60 || (dx < -22 && effVel < -340));
 			if (triggerPrev) {
 				hapticTick('tap');
 				commit(list[idx - 1]);
 				spring.setImmediate(-24);
-				reset(velocityX * 0.25);
+				reset(clampVelocity(effVel * 0.2, 600));
 			} else if (triggerNext) {
 				hapticTick('tap');
 				commit(list[idx + 1]);
 				spring.setImmediate(24);
-				reset(velocityX * 0.25);
+				reset(clampVelocity(effVel * 0.2, 600));
 			} else {
-				reset(velocityX * 0.3);
+				reset(clampVelocity(effVel * 0.25, 600));
 			}
 		};
 
-		const onPointerCancel = (ev: PointerEvent) => {
-			if (!tracking || ev.pointerId !== pointerId) return;
-			tracking = false;
-			lockedAxis = null;
-			reset(0);
-		};
+		const onPointerUp = (ev: PointerEvent) => finishGesture(ev, false);
+		const onPointerCancel = (ev: PointerEvent) => finishGesture(ev, true);
 
 		el.addEventListener('pointerdown', onPointerDown);
 		window.addEventListener('pointermove', onPointerMove, { passive: true });
@@ -199,6 +289,7 @@ export function useHorizontalTabSwipe<T extends string>({
 		window.addEventListener('pointercancel', onPointerCancel);
 		return () => {
 			spring.stop();
+			cleanupClickGuard?.();
 			releaseHorizontalFlag();
 			if (trackRef?.current) trackRef.current.style.transform = '';
 			el.removeEventListener('pointerdown', onPointerDown);
@@ -213,6 +304,7 @@ export function SwipeableView<T extends string>({
 	tabs,
 	activeTab,
 	onChangeTab,
+	overswipeStart = false,
 	enabled = true,
 	className,
 	children,
@@ -220,6 +312,7 @@ export function SwipeableView<T extends string>({
 	tabs: readonly T[];
 	activeTab: T;
 	onChangeTab: (next: T) => void;
+	overswipeStart?: boolean;
 	enabled?: boolean;
 	className?: string;
 	children: ReactNode;
@@ -227,10 +320,11 @@ export function SwipeableView<T extends string>({
 	const rootRef = useRef<HTMLDivElement | null>(null);
 	const trackRef = useRef<HTMLDivElement | null>(null);
 	useHorizontalTabSwipe({
-		enabled: enabled && tabs.length > 1,
+		enabled: enabled && (tabs.length > 1 || overswipeStart),
 		tabs,
 		activeTab,
 		onChangeTab,
+		overswipeStart,
 		containerRef: rootRef,
 		trackRef,
 	});
@@ -284,11 +378,12 @@ export function useEdgeSwipe({
 			locked = false;
 			activeHorizontalGestureCount = Math.max(0, activeHorizontalGestureCount - (wasLocked ? 1 : 0));
 			if (!wasLocked) return;
+			const effVel = window.performance.now() - lastT > 100 ? 0 : velocityX;
 			const { triggerPx: threshold, velocityPx: vMin, onCommit: commit, onCancel: cancel } = cbRef.current;
-			if (dx >= threshold || (dx > 24 && velocityX >= vMin)) {
-				commit(velocityX);
+			if (dx >= threshold || (dx > 24 && effVel >= vMin)) {
+				commit(effVel);
 			} else {
-				cancel(velocityX);
+				cancel(effVel);
 			}
 		};
 
@@ -320,10 +415,14 @@ export function useEdgeSwipe({
 				activeHorizontalGestureCount++;
 			}
 			const now = window.performance.now();
-			const dt = Math.max(0.004, (now - lastT) / 1000);
-			velocityX = (ev.clientX - lastX) / dt;
-			lastX = ev.clientX;
-			lastT = now;
+			const rawDt = (now - lastT) / 1000;
+			const delta = ev.clientX - lastX;
+			if (rawDt >= 0.006 && delta !== 0) {
+				const inst = clampVelocity(delta / rawDt, 2400);
+				velocityX = velocityX === 0 ? inst : velocityX * 0.35 + inst * 0.65;
+				lastX = ev.clientX;
+				lastT = now;
+			}
 			cbRef.current.onMove(Math.max(0, dx), velocityX);
 		};
 
@@ -334,8 +433,8 @@ export function useEdgeSwipe({
 			locked = false;
 			if (wasLocked) {
 				activeHorizontalGestureCount = Math.max(0, activeHorizontalGestureCount - 1);
+				cbRef.current.onCancel(0);
 			}
-			cbRef.current.onCancel(0);
 		};
 
 		window.addEventListener('pointerdown', onPointerDown, true);

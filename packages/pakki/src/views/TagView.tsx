@@ -26,8 +26,13 @@ export const TagView = memo(({ tag, isUserTag = false }: { tag: string; isUserTa
 	const loadUsers = useCallback(async () => {
 		if (!isUserTag) return;
 		try {
-			const res = await pakkiApi<Misskey.entities.UserDetailed[]>('users/search-by-username-and-host', { username: tag, limit: 30 });
-			setUsers(res);
+			const res = await pakkiApi<Misskey.entities.UserDetailed[]>('hashtags/users', {
+				tag,
+				origin: 'combined',
+				sort: '+follower',
+				limit: 30,
+			});
+			setUsers(Array.isArray(res) ? res : []);
 		} catch {
 			setUsers([]);
 		}

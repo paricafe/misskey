@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type * as Misskey from 'misskey-js';
 import { clamp, easeOutCubic, lerp, shouldAnimatePakki } from '@/core/motion.js';
 import { formatPakkiCopy, getPakkiCopy } from '@/core/pakki-copy.js';
@@ -27,6 +27,42 @@ const EXPAND_DURATION_MS = 440;
 const COLLAPSE_DURATION_MS = 340;
 const MORPH_SLOTS = [0, 1, 2] as const;
 
+function filterConversationNotes(opts: {
+	raw: readonly Misskey.entities.Note[] | null;
+	hasInlineNotes: boolean;
+	inlineNotes?: readonly Misskey.entities.Note[];
+	excludeIds?: readonly string[];
+	upperBoundId?: string | null;
+	lowerBoundId: string;
+}): Misskey.entities.Note[] {
+	const exclude = new Set(opts.excludeIds ?? []);
+	exclude.add(opts.lowerBoundId);
+
+	if (opts.hasInlineNotes) {
+		return (opts.inlineNotes ?? []).filter((n) => !exclude.has(n.id));
+	}
+
+	const raw = opts.raw;
+	if (!raw || raw.length === 0) return [];
+
+	let startIdx = 0;
+	if (opts.upperBoundId) {
+		const upperIdx = raw.findIndex((n) => n.id === opts.upperBoundId);
+		if (upperIdx >= 0) {
+			startIdx = upperIdx + 1;
+			exclude.add(opts.upperBoundId);
+		}
+	}
+
+	let endIdx = raw.length;
+	const lowerIdx = raw.findIndex((n) => n.id === opts.lowerBoundId);
+	if (lowerIdx >= 0) {
+		endIdx = lowerIdx;
+	}
+
+	return raw.slice(startIdx, endIdx).filter((n) => !exclude.has(n.id));
+}
+
 export const ThreadFold = memo(({
 	fetchNoteId,
 	upperBoundId,
@@ -34,6 +70,7 @@ export const ThreadFold = memo(({
 	inlineNotes,
 	excludeIds,
 	mock = false,
+	lineTargetRef,
 	onLineProgress,
 }: {
 	fetchNoteId?: string | null;
@@ -42,6 +79,7 @@ export const ThreadFold = memo(({
 	inlineNotes?: readonly Misskey.entities.Note[];
 	excludeIds?: readonly string[];
 	mock?: boolean;
+	lineTargetRef?: RefObject<HTMLDivElement | null>;
 	onLineProgress?: (payload: { connected: boolean; scale: number }) => void;
 }) => {
 	const disableAnimImg = usePref('disableShowingAnimatedImages');
@@ -89,34 +127,14 @@ export const ThreadFold = memo(({
 	animatingRef.current = animating;
 	foldIdentityRef.current = foldIdentityKey;
 
-	const displayNotes = useMemo<Misskey.entities.Note[]>(() => {
-		const exclude = new Set(excludeIds ?? []);
-		exclude.add(lowerBoundId);
-
-		if (hasInlineNotes) {
-			return (inlineNotes ?? []).filter((n) => !exclude.has(n.id));
-		}
-
-		const raw = loadedConversation;
-		if (!raw || raw.length === 0) return [];
-
-		let startIdx = 0;
-		if (upperBoundId) {
-			const upperIdx = raw.findIndex((n) => n.id === upperBoundId);
-			if (upperIdx >= 0) {
-				startIdx = upperIdx + 1;
-				exclude.add(upperBoundId);
-			}
-		}
-
-		let endIdx = raw.length;
-		const lowerIdx = raw.findIndex((n) => n.id === lowerBoundId);
-		if (lowerIdx >= 0) {
-			endIdx = lowerIdx;
-		}
-
-		return raw.slice(startIdx, endIdx).filter((n) => !exclude.has(n.id));
-	}, [excludeIds, hasInlineNotes, inlineNotes, loadedConversation, lowerBoundId, upperBoundId]);
+	const displayNotes = useMemo<Misskey.entities.Note[]>(() => filterConversationNotes({
+		raw: loadedConversation,
+		hasInlineNotes,
+		inlineNotes,
+		excludeIds,
+		upperBoundId,
+		lowerBoundId,
+	}), [excludeIds, hasInlineNotes, inlineNotes, loadedConversation, lowerBoundId, upperBoundId]);
 
 	const toggleLabel = useMemo(() => {
 		if (hasInlineNotes) {
@@ -154,6 +172,18 @@ export const ThreadFold = memo(({
 		stopTweenRef.current = null;
 	}, []);
 
+	const writeRootLineScale = useCallback((scale: number, notifyState = false) => {
+		const clamped = clamp(scale, 0, 1);
+		const target = lineTargetRef?.current;
+		if (target) {
+			target.style.transform = clamped >= 0.999 ? 'scaleY(1)' : `scaleY(${clamped.toFixed(4)})`;
+			target.style.opacity = clamped <= 0.005 ? '0' : '1';
+		}
+		if (notifyState || !target) {
+			onLineProgress?.({ connected: clamped > 0.005, scale: clamped });
+		}
+	}, [lineTargetRef, onLineProgress]);
+
 	const settleImmediate = useCallback((nextExpanded: boolean) => {
 		runTokenRef.current++;
 		pendingOpenStartRef.current = false;
@@ -183,8 +213,8 @@ export const ThreadFold = memo(({
 		setExpanded(nextExpanded);
 		setNotesMounted(nextExpanded);
 		toggleVirtualAnimatingMark(false);
-		onLineProgress?.({ connected: nextExpanded, scale: nextExpanded ? 1 : 0 });
-	}, [cancelMotion, hideAllMorphSlots, onLineProgress, toggleVirtualAnimatingMark]);
+		writeRootLineScale(nextExpanded ? 1 : 0, true);
+	}, [cancelMotion, hideAllMorphSlots, toggleVirtualAnimatingMark, writeRootLineScale]);
 
 	useEffect(() => {
 		setLoading(false);
@@ -268,6 +298,8 @@ export const ThreadFold = memo(({
 				middleWrapEl.current.style.height = `${curH.toFixed(1)}px`;
 				middleWrapEl.current.style.opacity = '1';
 			}
+			// Root connector leads expansion (0 -> 0.42) and finishes retraction last on collapse (0.42 -> 0).
+			writeRootLineScale(clamp(curP / 0.42, 0, 1));
 			if (spineEl.current) {
 				spineEl.current.style.transform = `scaleY(${clamp((curP - 0.14) / 0.56, 0, 1).toFixed(4)})`;
 			}
@@ -289,9 +321,6 @@ export const ThreadFold = memo(({
 		setAnimating(true);
 		setExpanded(expanding);
 		setNotesMounted(true);
-		if (expanding) {
-			onLineProgress?.({ connected: true, scale: 1 });
-		}
 
 		let prevH = fromH;
 		stopTweenRef.current = runLoopTween({
@@ -322,7 +351,7 @@ export const ThreadFold = memo(({
 				}
 			},
 		});
-	}, [cancelMotion, measureExpansionPlan, onLineProgress, settleImmediate, toggleVirtualAnimatingMark, writeMorphSlots]);
+	}, [cancelMotion, measureExpansionPlan, settleImmediate, toggleVirtualAnimatingMark, writeMorphSlots, writeRootLineScale]);
 
 	useLayoutEffect(() => {
 		if (!notesMounted || !pendingOpenStartRef.current) return;
@@ -371,12 +400,20 @@ export const ThreadFold = memo(({
 			}
 		}
 
-		if (displayNotes.length === 0 && !hasInlineNotes && (!nextConversation || nextConversation.length === 0)) {
+		const nextFiltered = filterConversationNotes({
+			raw: nextConversation,
+			hasInlineNotes,
+			inlineNotes,
+			excludeIds,
+			upperBoundId,
+			lowerBoundId,
+		});
+		if (nextFiltered.length === 0) {
 			return;
 		}
 		pendingOpenStartRef.current = true;
 		setNotesMounted(true);
-	}, [displayNotes.length, fetchNoteId, foldIdentityKey, hasInlineNotes, loadedConversation, loading, measureExpansionPlan, mock, notesMounted, runTransition]);
+	}, [excludeIds, fetchNoteId, foldIdentityKey, hasInlineNotes, inlineNotes, loadedConversation, loading, lowerBoundId, measureExpansionPlan, mock, notesMounted, runTransition, upperBoundId]);
 
 	const showIdleDots = !expanded && !animating;
 	const showSpine = expanded || animating;

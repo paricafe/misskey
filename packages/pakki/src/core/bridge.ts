@@ -293,7 +293,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			}
 		},
 		pickEmoji: (anchorEl, onChosen) => {
-			openReactionPicker(anchorEl, onChosen);
+			openReactionPicker(anchorEl, onChosen, { mode: 'emoji' });
 		},
 		pickUser: async () => {
 			if (!getAccount()) return null;

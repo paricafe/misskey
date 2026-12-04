@@ -19,8 +19,10 @@
 	font-weight: 700;
 	cursor: pointer;
 
-	&:hover {
-		background: var(--pakki-surface-control-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-control-hover);
+		}
 	}
 }
 
@@ -28,8 +30,10 @@
 	background: var(--pakki-cta-bg);
 	color: var(--pakki-cta-fg);
 
-	&:hover {
-		background: var(--pakki-cta-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-cta-hover);
+		}
 	}
 }
 
@@ -53,8 +57,10 @@
 	corner-shape: var(--pakki-corner);
 	color: var(--MI_THEME-fg);
 
-	&:hover {
-		background: var(--pakki-surface-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
 	}
 }
 
@@ -210,9 +216,11 @@
 	display: block;
 	position: relative;
 
-	&:hover {
-		text-decoration: none;
-		color: var(--MI_THEME-accent);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			text-decoration: none;
+			color: var(--MI_THEME-accent);
+		}
 	}
 }
 

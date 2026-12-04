@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { i18n, tr } from '@/core/i18n.js';
 import {
@@ -21,17 +21,49 @@ import { hapticTick } from '@/motion/spring.js';
 import { cx } from '@/shell/h.js';
 import { AuthDialogHost, Button, Icon, ImageCropModalHost, Input, Modal, SystemIcon, normalizeIconSlug } from '@/ui/index.js';
 
+type SwitchMenuItem = Extract<ContextMenuItem, { type: 'switch' }>;
+
+type ActiveSubmenu = {
+	parentIndex: number;
+	items: ContextMenuItem[];
+	left: number;
+	top: number;
+};
+
+function getInteractiveIndices(list: ContextMenuItem[]): number[] {
+	const out: number[] = [];
+	for (let i = 0; i < list.length; i++) {
+		const it = list[i];
+		if (it.type !== 'divider' && it.type !== 'label') out.push(i);
+	}
+	return out;
+}
+
 function MenuItemsPanel({
 	items,
+	keyPrefix,
 	focusedIndex,
+	expandedSubIndex = -1,
+	inlineSubFocusedIndex = -1,
+	isNarrow = false,
+	switchOverrides,
+	onToggleSwitch,
 	onHoverIndex,
-	onOpenSubmenu,
+	onClickParentSubmenu,
+	onHoverInlineSubIndex,
 	onCloseAll,
 }: {
 	items: ContextMenuItem[];
+	keyPrefix: string;
 	focusedIndex: number;
+	expandedSubIndex?: number;
+	inlineSubFocusedIndex?: number;
+	isNarrow?: boolean;
+	switchOverrides: Record<string, boolean>;
+	onToggleSwitch: (switchKey: string, item: SwitchMenuItem) => void;
 	onHoverIndex?: (idx: number, el: HTMLElement | null) => void;
-	onOpenSubmenu?: (subItems: ContextMenuItem[], anchorEl: HTMLElement) => void;
+	onClickParentSubmenu?: (idx: number, subItems: ContextMenuItem[], el: HTMLElement) => void;
+	onHoverInlineSubIndex?: (idx: number) => void;
 	onCloseAll: () => void;
 }) {
 	return (
@@ -44,19 +76,18 @@ function MenuItemsPanel({
 					return <div key={`l-${idx}`} className={styles.menuLabel}>{item.text}</div>;
 				}
 				if (item.type === 'switch') {
-					const isOn = item.checked;
+					const switchKey = `${keyPrefix}-${idx}`;
+					const isOn = switchKey in switchOverrides ? switchOverrides[switchKey] : item.checked;
 					return (
 						<button
 							key={`s-${idx}-${item.text}`}
 							type="button"
 							role="menuitemcheckbox"
 							aria-checked={isOn}
+							data-pakki-menu-idx={idx}
 							className={cx(styles.menuItem, focusedIndex === idx && polish.menuItemFocused)}
 							onMouseEnter={(ev) => onHoverIndex?.(idx, ev.currentTarget)}
-							onClick={() => {
-								hapticTick('tap');
-								void Promise.resolve(item.action(!isOn));
-							}}
+							onClick={() => onToggleSwitch(switchKey, item)}
 						>
 							<span className={polish.menuItemRow}>
 								<span className={polish.menuItemMain}>
@@ -71,37 +102,53 @@ function MenuItemsPanel({
 					);
 				}
 				const hasSub = Boolean(item.children && item.children.length > 0);
+				const isSubExpanded = hasSub && expandedSubIndex === idx;
 				return (
-					<button
-						key={`b-${idx}-${item.text}`}
-						type="button"
-						role="menuitem"
-						aria-haspopup={hasSub ? 'menu' : undefined}
-						className={cx(
-							styles.menuItem,
-							item.danger && styles.menuItemDanger,
-							focusedIndex === idx && polish.menuItemFocused,
-						)}
-						onMouseEnter={(ev) => {
-							onHoverIndex?.(idx, ev.currentTarget);
-							if (hasSub && item.children) {
-								onOpenSubmenu?.(item.children, ev.currentTarget);
-							}
-						}}
-						onClick={() => {
-							if (hasSub && item.children) return;
-							onCloseAll();
-							void Promise.resolve(item.action?.());
-						}}
-					>
-						<span className={polish.menuItemRow}>
-							<span className={polish.menuItemMain}>
-								{item.icon && <Icon name={normalizeIconSlug(item.icon)} size={16} />}
-								<span>{item.text}</span>
+					<Fragment key={`b-${idx}-${item.text}`}>
+						<button
+							type="button"
+							role="menuitem"
+							aria-haspopup={hasSub ? 'menu' : undefined}
+							aria-expanded={hasSub ? isSubExpanded : undefined}
+							data-pakki-menu-idx={idx}
+							className={cx(
+								styles.menuItem,
+								item.danger && styles.menuItemDanger,
+								isSubExpanded && styles.menuItemActive,
+								focusedIndex === idx && polish.menuItemFocused,
+							)}
+							onMouseEnter={(ev) => onHoverIndex?.(idx, ev.currentTarget)}
+							onClick={(ev) => {
+								if (hasSub && item.children) {
+									onClickParentSubmenu?.(idx, item.children, ev.currentTarget);
+									return;
+								}
+								onCloseAll();
+								void Promise.resolve(item.action?.());
+							}}
+						>
+							<span className={polish.menuItemRow}>
+								<span className={polish.menuItemMain}>
+									{item.icon && <Icon name={normalizeIconSlug(item.icon)} size={16} />}
+									<span>{item.text}</span>
+								</span>
+								{hasSub && <Icon name={isNarrow && isSubExpanded ? 'chevron-down' : 'chevron-right'} size={14} />}
 							</span>
-							{hasSub && <Icon name="chevron-right" size={14} />}
-						</span>
-					</button>
+						</button>
+						{isNarrow && isSubExpanded && item.children && (
+							<div className={polish.menuInlineSub} role="menu" data-pakki-menu-sub="inline">
+								<MenuItemsPanel
+									items={item.children}
+									keyPrefix={`sub-${idx}`}
+									focusedIndex={inlineSubFocusedIndex}
+									switchOverrides={switchOverrides}
+									onToggleSwitch={onToggleSwitch}
+									onHoverIndex={(subIdx) => onHoverInlineSubIndex?.(subIdx)}
+									onCloseAll={onCloseAll}
+								/>
+							</div>
+						)}
+					</Fragment>
 				);
 			})}
 		</>
@@ -123,16 +170,37 @@ const ContextMenuLayer = memo(({
 }) => {
 	const menuRef = useRef<HTMLDivElement | null>(null);
 	const subRef = useRef<HTMLDivElement | null>(null);
+	const lastPointerTypeRef = useRef<string>('');
+	const openedByHoverRef = useRef<number | null>(null);
 	const zIndex = useMemo(() => claimZIndex('menu'), []);
 	const [pos, setPos] = useState<{ left: number; top: number }>({ left: x, top: y });
 	const [focusedIndex, setFocusedIndex] = useState(-1);
-	const [submenu, setSubmenu] = useState<{ items: ContextMenuItem[]; left: number; top: number } | null>(null);
+	const [submenu, setSubmenu] = useState<ActiveSubmenu | null>(null);
+	const [subFocusedIndex, setSubFocusedIndex] = useState(-1);
+	const [switchOverrides, setSwitchOverrides] = useState<Record<string, boolean>>({});
+	const switchOverridesRef = useRef(switchOverrides);
+	switchOverridesRef.current = switchOverrides;
+	const [isNarrow, setIsNarrow] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 640 : false));
 
-	const interactiveIndices = useMemo(() => (
-		items
-			.map((it, idx) => (it.type === 'divider' || it.type === 'label' ? -1 : idx))
-			.filter((idx) => idx >= 0)
-	), [items]);
+	useEffect(() => {
+		const onResize = () => setIsNarrow(window.innerWidth < 640);
+		window.addEventListener('resize', onResize);
+		return () => window.removeEventListener('resize', onResize);
+	}, []);
+
+	useEffect(() => {
+		setFocusedIndex(-1);
+		setSubmenu(null);
+		setSubFocusedIndex(-1);
+		setSwitchOverrides({});
+		openedByHoverRef.current = null;
+	}, [items, open]);
+
+	const interactiveIndices = useMemo(() => getInteractiveIndices(items), [items]);
+	const subInteractiveIndices = useMemo(
+		() => (submenu ? getInteractiveIndices(submenu.items) : []),
+		[submenu],
+	);
 
 	useEffect(() => {
 		if (!open) return;
@@ -155,7 +223,11 @@ const ContextMenuLayer = memo(({
 		setPos({ left: nextLeft, top: nextTop });
 	}, [items, x, y]);
 
-	const openSubmenu = useCallback((subItems: ContextMenuItem[], anchorEl: HTMLElement) => {
+	const openSubmenu = useCallback((parentIndex: number, subItems: ContextMenuItem[], anchorEl: HTMLElement | null) => {
+		if (!anchorEl) {
+			setSubmenu({ parentIndex, items: subItems, left: pos.left + 16, top: pos.top + 16 });
+			return;
+		}
 		const anchorRect = anchorEl.getBoundingClientRect();
 		const bounds = measureSafeContentBounds(null, 8);
 		const estW = 210;
@@ -164,70 +236,120 @@ const ContextMenuLayer = memo(({
 			? anchorRect.right + 4
 			: Math.max(bounds.left, anchorRect.left - estW - 4);
 		const top = Math.max(bounds.top, Math.min(bounds.bottom - estH, anchorRect.top));
-		setSubmenu({ items: subItems, left, top });
+		setSubmenu({ parentIndex, items: subItems, left, top });
+	}, [pos.left, pos.top]);
+
+	const toggleSwitchItem = useCallback((switchKey: string, item: SwitchMenuItem) => {
+		const curMap = switchOverridesRef.current;
+		const current = switchKey in curMap ? curMap[switchKey] : item.checked;
+		const next = !current;
+		setSwitchOverrides((prev) => ({ ...prev, [switchKey]: next }));
+		hapticTick('tap');
+		try {
+			void Promise.resolve(item.action(next)).catch(() => {
+				setSwitchOverrides((prev) => ({ ...prev, [switchKey]: current }));
+			});
+		} catch {
+			setSwitchOverrides((prev) => ({ ...prev, [switchKey]: current }));
+		}
+	}, []);
+
+	const findRootButton = useCallback((idx: number): HTMLElement | null => {
+		if (!menuRef.current) return null;
+		return menuRef.current.querySelector<HTMLElement>(`:scope > button[data-pakki-menu-idx="${idx}"]`);
 	}, []);
 
 	useLayoutEffect(() => {
-		if (!submenu || !subRef.current) return;
+		if (isNarrow || !submenu || !subRef.current) return;
 		const rect = subRef.current.getBoundingClientRect();
 		const bounds = measureSafeContentBounds(null, 8);
-		if (rect.bottom > bounds.bottom || rect.right > bounds.right) {
+		const clampedLeft = Math.max(bounds.left, Math.min(bounds.right - rect.width, submenu.left));
+		const clampedTop = Math.max(bounds.top, Math.min(bounds.bottom - rect.height, submenu.top));
+		if (Math.abs(clampedLeft - submenu.left) > 1 || Math.abs(clampedTop - submenu.top) > 1) {
 			setSubmenu((prev) => {
-				if (!prev) return null;
-				return {
-					...prev,
-					left: Math.max(bounds.left, Math.min(bounds.right - rect.width, prev.left)),
-					top: Math.max(bounds.top, Math.min(bounds.bottom - rect.height, prev.top)),
-				};
+				if (!prev || prev.parentIndex !== submenu.parentIndex) return prev;
+				return { ...prev, left: clampedLeft, top: clampedTop };
 			});
 		}
-	}, [submenu]);
+	}, [isNarrow, submenu]);
 
 	useEffect(() => {
 		if (!open) return;
 		const onKeyDown = (ev: KeyboardEvent) => {
 			if (interactiveIndices.length === 0) return;
+			const inSubmenu = Boolean(submenu && subFocusedIndex >= 0);
+
 			if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
 				ev.preventDefault();
-				const curPos = interactiveIndices.indexOf(focusedIndex);
 				const step = ev.key === 'ArrowDown' ? 1 : -1;
-				const nextPos = curPos < 0
-					? (step > 0 ? 0 : interactiveIndices.length - 1)
-					: (curPos + step + interactiveIndices.length) % interactiveIndices.length;
-				setFocusedIndex(interactiveIndices[nextPos]);
-				setSubmenu(null);
+				if (inSubmenu && subInteractiveIndices.length > 0) {
+					const curPos = subInteractiveIndices.indexOf(subFocusedIndex);
+					const nextPos = curPos < 0
+						? (step > 0 ? 0 : subInteractiveIndices.length - 1)
+						: (curPos + step + subInteractiveIndices.length) % subInteractiveIndices.length;
+					setSubFocusedIndex(subInteractiveIndices[nextPos]);
+				} else {
+					const curPos = interactiveIndices.indexOf(focusedIndex);
+					const nextPos = curPos < 0
+						? (step > 0 ? 0 : interactiveIndices.length - 1)
+						: (curPos + step + interactiveIndices.length) % interactiveIndices.length;
+					setFocusedIndex(interactiveIndices[nextPos]);
+					setSubmenu(null);
+					setSubFocusedIndex(-1);
+					openedByHoverRef.current = null;
+				}
+			} else if (ev.key === 'ArrowRight') {
+				if (inSubmenu) return;
+				const target = items[focusedIndex];
+				if (target && (target.type == null || target.type === 'button') && target.children && target.children.length > 0) {
+					ev.preventDefault();
+					const subIndices = getInteractiveIndices(target.children);
+					if (!submenu || submenu.parentIndex !== focusedIndex) {
+						openSubmenu(focusedIndex, target.children, findRootButton(focusedIndex));
+					}
+					openedByHoverRef.current = null;
+					setSubFocusedIndex(subIndices[0] ?? -1);
+				}
+			} else if (ev.key === 'ArrowLeft') {
+				if (submenu) {
+					ev.preventDefault();
+					setFocusedIndex(submenu.parentIndex);
+					setSubFocusedIndex(-1);
+					setSubmenu(null);
+					openedByHoverRef.current = null;
+				}
 			} else if (ev.key === 'Enter' || ev.key === ' ') {
+				if (inSubmenu && submenu) {
+					const target = submenu.items[subFocusedIndex];
+					if (!target || target.type === 'divider' || target.type === 'label') return;
+					ev.preventDefault();
+					if (target.type === 'switch') {
+						toggleSwitchItem(`sub-${submenu.parentIndex}-${subFocusedIndex}`, target);
+					} else {
+						closeContextMenu();
+						void Promise.resolve(target.action?.());
+					}
+					return;
+				}
 				const target = items[focusedIndex];
 				if (!target || target.type === 'divider' || target.type === 'label') return;
 				ev.preventDefault();
 				if (target.type === 'switch') {
-					void Promise.resolve(target.action(!target.checked));
-				} else if (target.children && target.children.length > 0 && menuRef.current) {
-					const btns = menuRef.current.querySelectorAll('button');
-					const btnEl = btns[interactiveIndices.indexOf(focusedIndex)] as HTMLElement | undefined;
-					if (btnEl) openSubmenu(target.children, btnEl);
+					toggleSwitchItem(`root-${focusedIndex}`, target);
+				} else if (target.children && target.children.length > 0) {
+					const subIndices = getInteractiveIndices(target.children);
+					openSubmenu(focusedIndex, target.children, findRootButton(focusedIndex));
+					openedByHoverRef.current = null;
+					setSubFocusedIndex(subIndices[0] ?? -1);
 				} else {
 					closeContextMenu();
 					void Promise.resolve(target.action?.());
 				}
-			} else if (ev.key === 'ArrowRight') {
-				const target = items[focusedIndex];
-				if (target && (target.type == null || target.type === 'button') && target.children && target.children.length > 0 && menuRef.current) {
-					const btns = menuRef.current.querySelectorAll('button');
-					const btnEl = btns[interactiveIndices.indexOf(focusedIndex)] as HTMLElement | undefined;
-					if (btnEl) {
-						ev.preventDefault();
-						openSubmenu(target.children, btnEl);
-					}
-				}
-			} else if (ev.key === 'ArrowLeft' && submenu) {
-				ev.preventDefault();
-				setSubmenu(null);
 			}
 		};
 		window.addEventListener('keydown', onKeyDown);
 		return () => window.removeEventListener('keydown', onKeyDown);
-	}, [focusedIndex, interactiveIndices, items, open, openSubmenu, submenu]);
+	}, [findRootButton, focusedIndex, interactiveIndices, items, open, openSubmenu, subFocusedIndex, subInteractiveIndices, submenu, toggleSwitchItem]);
 
 	return (
 		<div
@@ -247,37 +369,85 @@ const ContextMenuLayer = memo(({
 				className={cx(styles.menu, entered && styles.menuEntered)}
 				role="menu"
 				style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
-				onPointerDown={(ev) => ev.stopPropagation()}
+				onPointerOverCapture={(ev) => {
+					if (ev.pointerType) lastPointerTypeRef.current = ev.pointerType;
+				}}
+				onPointerDown={(ev) => {
+					if (ev.pointerType) lastPointerTypeRef.current = ev.pointerType;
+					ev.stopPropagation();
+				}}
 				onClick={(ev) => ev.stopPropagation()}
 			>
 				<MenuItemsPanel
 					items={items}
+					keyPrefix="root"
 					focusedIndex={focusedIndex}
+					expandedSubIndex={submenu?.parentIndex ?? -1}
+					inlineSubFocusedIndex={subFocusedIndex}
+					isNarrow={isNarrow}
+					switchOverrides={switchOverrides}
+					onToggleSwitch={toggleSwitchItem}
 					onHoverIndex={(idx, el) => {
+						if (isNarrow || lastPointerTypeRef.current === 'touch') return;
 						setFocusedIndex(idx);
+						setSubFocusedIndex(-1);
 						const hovered = items[idx];
 						if (!hovered || !('children' in hovered) || !hovered.children || hovered.children.length === 0) {
 							setSubmenu(null);
+							openedByHoverRef.current = null;
 						} else if (el) {
-							openSubmenu(hovered.children, el);
+							openedByHoverRef.current = idx;
+							openSubmenu(idx, hovered.children, el);
 						}
 					}}
-					onOpenSubmenu={openSubmenu}
+					onClickParentSubmenu={(idx, subItems, el) => {
+						hapticTick('tap');
+						setFocusedIndex(idx);
+						setSubFocusedIndex(-1);
+						if (submenu?.parentIndex === idx) {
+							if (openedByHoverRef.current === idx) {
+								openedByHoverRef.current = null;
+								return;
+							}
+							setSubmenu(null);
+						} else {
+							openedByHoverRef.current = null;
+							openSubmenu(idx, subItems, el);
+						}
+					}}
+					onHoverInlineSubIndex={(subIdx) => {
+						if (lastPointerTypeRef.current === 'touch') return;
+						setSubFocusedIndex(subIdx);
+					}}
 					onCloseAll={closeContextMenu}
 				/>
 			</div>
-			{submenu && (
+			{!isNarrow && submenu && (
 				<div
 					ref={subRef}
 					className={polish.menuSubPanel}
 					role="menu"
+					data-pakki-menu-sub="floating"
 					style={{ left: `${submenu.left}px`, top: `${submenu.top}px`, zIndex: zIndex + 2 }}
-					onPointerDown={(ev) => ev.stopPropagation()}
+					onPointerOverCapture={(ev) => {
+						if (ev.pointerType) lastPointerTypeRef.current = ev.pointerType;
+					}}
+					onPointerDown={(ev) => {
+						if (ev.pointerType) lastPointerTypeRef.current = ev.pointerType;
+						ev.stopPropagation();
+					}}
 					onClick={(ev) => ev.stopPropagation()}
 				>
 					<MenuItemsPanel
 						items={submenu.items}
-						focusedIndex={-1}
+						keyPrefix={`sub-${submenu.parentIndex}`}
+						focusedIndex={subFocusedIndex}
+						switchOverrides={switchOverrides}
+						onToggleSwitch={toggleSwitchItem}
+						onHoverIndex={(subIdx) => {
+							if (lastPointerTypeRef.current === 'touch') return;
+							setSubFocusedIndex(subIdx);
+						}}
 						onCloseAll={closeContextMenu}
 					/>
 				</div>

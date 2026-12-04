@@ -45,8 +45,7 @@ import composerStyles from '@/shell/pakki-composer.module.scss';
 import { claimZIndex, registerDismissableLayer } from '@/motion/layers.js';
 import { Presence } from '@/motion/presence.js';
 import { Icon, useDialogFocusTrap } from '@/ui/index.js';
-
-const VISIBILITY_CYCLE: readonly PakkiNoteVisibility[] = ['public', 'home', 'followers', 'specified'];
+import { useAutosizeTextarea } from '@/ui/use-autosize-textarea.js';
 
 const PostFormDialogBody = memo(({
 	formProps,
@@ -75,6 +74,7 @@ const PostFormDialogBody = memo(({
 	const [reactionAcceptance, setReactionAcceptance] = useState<PakkiReactionAcceptance>(initialState.reactionAcceptance);
 	const scheduledAt = initialState.scheduledAt;
 	const [moreToolsOpen, setMoreToolsOpen] = useState(false);
+	const [dragOver, setDragOver] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
 
 	const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -166,6 +166,12 @@ const PostFormDialogBody = memo(({
 		containerRef: dialogRef,
 		zIndex,
 		initialFocusRef: textareaRef,
+	});
+
+	useAutosizeTextarea(textareaRef, text, {
+		enabled: open,
+		minHeight: 108,
+		maxHeight: 340,
 	});
 
 	const insertAtCursor = useCallback((snippet: string) => {
@@ -324,7 +330,7 @@ const PostFormDialogBody = memo(({
 	]);
 
 	const title = formProps.reply ? i18n.ts.reply : formProps.renote ? i18n.ts.quote : i18n.ts.note;
-	const showAdvancedTools = moreToolsOpen || cwOpen || reactionAcceptance != null || effectiveLocalOnly || visibility === 'specified';
+	const showAdvancedTools = moreToolsOpen || cwOpen || reactionAcceptance != null;
 
 	return (
 		<div
@@ -345,11 +351,36 @@ const PostFormDialogBody = memo(({
 			<div
 				ref={dialogRef}
 				tabIndex={-1}
-				className={cx(styles.dialogBox, entered && styles.dialogBoxEntered, styles.postBox)}
+				className={cx(
+					styles.dialogBox,
+					entered && styles.dialogBoxEntered,
+					styles.postBox,
+					dragOver && composerStyles.composerDragOver,
+				)}
 				role="dialog"
 				aria-modal="true"
 				aria-label={title}
 				onClick={(ev) => ev.stopPropagation()}
+				onDragOver={(ev) => {
+					if (!submitting && ev.dataTransfer?.types.includes('Files')) {
+						ev.preventDefault();
+						setDragOver(true);
+					}
+				}}
+				onDragLeave={(ev) => {
+					if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) {
+						setDragOver(false);
+					}
+				}}
+				onDrop={(ev) => {
+					const hasFiles = Boolean(ev.dataTransfer?.files?.length || ev.dataTransfer?.types.includes('Files'));
+					if (!hasFiles) return;
+					ev.preventDefault();
+					setDragOver(false);
+					if (submitting) return;
+					const files = ev.dataTransfer?.files ? Array.from(ev.dataTransfer.files) : [];
+					if (files.length > 0) void handleUploadFiles(files);
+				}}
 			>
 				<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
 					<h3 className={styles.dialogTitle}>{title}</h3>
@@ -464,17 +495,18 @@ const PostFormDialogBody = memo(({
 						markDraftDirty();
 						setPoll((prev) => (prev ? null : { choices: ['', ''], multiple: false, expiredAfter: null }));
 					}}
-					onPickEmoji={(anchorEl) => openReactionPicker(anchorEl, insertAtCursor)}
+					onPickEmoji={(anchorEl) => openReactionPicker(anchorEl, insertAtCursor, { mode: 'emoji' })}
 					onToggleCw={() => {
 						markDraftDirty();
 						setCwOpen((prev) => !prev);
 					}}
 					onToggleAdvancedTools={() => setMoreToolsOpen((prev) => !prev)}
-					onCycleVisibility={() => {
+					onChangeVisibility={(next) => {
 						markDraftDirty();
-						const idx = VISIBILITY_CYCLE.indexOf(visibility);
-						setVisibility(VISIBILITY_CYCLE[(idx + 1) % VISIBILITY_CYCLE.length]);
+						setVisibility(next);
 					}}
+					disablePublic={Boolean(account?.isSilenced)}
+					lockSpecified={formProps.reply?.visibility === 'specified'}
 					onToggleLocalOnly={() => {
 						markDraftDirty();
 						setLocalOnly((prev) => !prev);

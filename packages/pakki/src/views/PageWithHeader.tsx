@@ -78,8 +78,9 @@ export const PageWithHeader = memo(({
 	const chatAvailable = canAccessDirectMessages(me, getInstance().federation);
 	const peerRoute = isPakkiPeerRoute(pathname, Boolean(me), chatAvailable);
 	const showDrawerBtn = !slim && isMobileViewport && !isTimelinePath && peerRoute;
-	const showBackBtn = !slim && cleanPath !== '/' && !showDrawerBtn;
+	const showBackBtn = !slim && cleanPath !== '/' && !showDrawerBtn && !peerRoute;
 	const hasNarrowTabs = isMobileViewport && !hideTitle && tabs.length > 0;
+	const hasUpperTabs = tabs.length > 0 && (!hasNarrowTabs || hideTitle);
 	const showHeader = !hideTitle || tabs.length > 0 || actions.length > 0;
 
 	useEffect(() => {
@@ -116,7 +117,7 @@ export const PageWithHeader = memo(({
 	);
 
 	const stickyVars = {
-		'--MI-stickyTop': !showHeader ? '0px' : (hasNarrowTabs ? '94px' : '54px'),
+		'--MI-stickyTop': !showHeader ? '0px' : (slim ? '48px' : (hasNarrowTabs ? '98px' : '54px')),
 		'--MI-stickyBottom': footer ? '138px' : '0px',
 	} as CSSProperties;
 
@@ -154,7 +155,10 @@ export const PageWithHeader = memo(({
 
 								{!hideTitle && (
 									<div
-										className={cx(styles.titleContainer, (showDrawerBtn || showBackBtn) && styles.titleContainerAfterBtn)}
+										className={cx(
+											styles.titleContainer,
+											hasUpperTabs && styles.titleContainerWithTabs,
+										)}
 										onClick={() => scrollShellToTop('smooth')}
 									>
 										{avatar ? (
@@ -171,7 +175,7 @@ export const PageWithHeader = memo(({
 									</div>
 								)}
 
-								{(!hasNarrowTabs || hideTitle) && renderTabs()}
+								{hasUpperTabs && renderTabs()}
 
 								{actions.length > 0 && (
 									<div className={styles.buttons}>

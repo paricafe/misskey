@@ -48,6 +48,7 @@
 .swipeStage {
 	width: 100%;
 	min-width: 0;
+	min-height: max(55dvh, 320px);
 	overflow-x: clip;
 	touch-action: pan-y pinch-zoom;
 }

@@ -13,6 +13,24 @@ import styles from '@/modals/modals.module.scss';
 import polish from '@/modals/overlay-polish.module.scss';
 import { Button, Icon, Input, Modal, Spinner } from '@/ui/index.js';
 
+function parseUserSearchQuery(raw: string): { username?: string; host?: string } | null {
+	const trimmed = raw.trim();
+	if (!trimmed) return null;
+	const withoutLeadingAt = trimmed.startsWith('@') ? trimmed.slice(1) : trimmed;
+	const atIndex = withoutLeadingAt.indexOf('@');
+	if (atIndex === -1) {
+		const username = withoutLeadingAt.trim();
+		return username ? { username } : null;
+	}
+	const username = withoutLeadingAt.slice(0, atIndex).trim();
+	const host = withoutLeadingAt.slice(atIndex + 1).trim();
+	if (!username && !host) return null;
+	const parsed: { username?: string; host?: string } = {};
+	if (username) parsed.username = username;
+	if (host) parsed.host = host;
+	return parsed;
+}
+
 export const UserPickerModal = memo(() => {
 	const { modals } = useOverlaySnapshot();
 	const picker = modals.userPicker;
@@ -36,8 +54,9 @@ export const UserPickerModal = memo(() => {
 		let alive = true;
 		const timer = window.setTimeout(() => {
 			setLoading(true);
-			const req = query.trim()
-				? pakkiApi('users/search-by-username-and-host', { username: query.trim(), limit: 20 })
+			const parsed = parseUserSearchQuery(query);
+			const req = parsed
+				? pakkiApi('users/search-by-username-and-host', { ...parsed, limit: 20 })
 				: pakkiApi('users', { limit: 20, origin: 'local' });
 			void req
 				.then((list) => {

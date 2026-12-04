@@ -32,8 +32,10 @@
 .canToggle {
 	cursor: pointer;
 
-	&:hover {
-		background: var(--pakki-surface-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
 	}
 }
 
@@ -49,8 +51,7 @@
 	font-size: 1.25rem;
 }
 
-.reacted,
-.reacted:hover {
+.reacted {
 	background: var(--pakki-reaction-active-bg, var(--pakki-cta-bg));
 	color: var(--pakki-reaction-active-fg, var(--pakki-cta-fg));
 	border: 1px solid var(--pakki-reaction-active-border, transparent);
@@ -59,6 +60,36 @@
 	> .count {
 		color: var(--pakki-reaction-active-fg, var(--pakki-cta-fg));
 		font-weight: 700;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-reaction-active-bg, var(--pakki-cta-bg));
+		}
+	}
+}
+
+.addReactionBtn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border: none;
+	border-radius: var(--pakki-radius-xs);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-nested);
+	color: var(--pakki-fg-muted);
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out);
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+			color: var(--MI_THEME-fg);
+		}
 	}
 }
 

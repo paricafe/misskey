@@ -105,8 +105,10 @@
 	box-sizing: border-box;
 	transition: background-color 120ms var(--pakki-ease-out);
 
-	&:hover {
-		background: var(--pakki-surface-nested);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-nested);
+		}
 	}
 }
 
@@ -160,9 +162,11 @@
 	opacity: 1;
 	transition: color 140ms var(--pakki-ease-out), background-color 140ms var(--pakki-ease-out);
 
-	&:hover {
-		color: var(--MI_THEME-fg);
-		background: var(--pakki-surface-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			color: var(--MI_THEME-fg);
+			background: var(--pakki-surface-hover);
+		}
 	}
 }
 

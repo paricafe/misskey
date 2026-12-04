@@ -112,6 +112,10 @@
 	cursor: zoom-in;
 }
 
+.mediaInteractive {
+	cursor: default;
+}
+
 .visible {
 	position: relative;
 	background: var(--MI_THEME-bg);
@@ -189,22 +193,169 @@
 
 .indicators {
 	display: inline-flex;
+	align-items: center;
 	position: absolute;
 	top: 10px;
 	left: 10px;
+	z-index: 2;
 	pointer-events: none;
-	opacity: .5;
 	gap: 6px;
 }
 
 .indicator {
-	background-color: black;
+	background-color: rgba(0, 0, 0, 0.65);
 	border-radius: 6px;
 	color: hsl(from var(--MI_THEME-accent) h s calc(l + 10));
-	display: inline-block;
+	display: inline-flex;
+	align-items: center;
 	font-weight: bold;
 	font-size: 0.8em;
-	padding: 2px 5px;
+	padding: 2px 6px;
+}
+
+.indicatorButton {
+	appearance: none;
+	border: 1px solid rgba(255, 255, 255, 0.2);
+	background-color: rgba(0, 0, 0, 0.78);
+	color: #fff;
+	font-family: inherit;
+	pointer-events: auto;
+	cursor: pointer;
+	line-height: 1.2;
+	padding: 3px 7px;
+	backdrop-filter: blur(8px);
+	-webkit-backdrop-filter: blur(8px);
+	transition: background-color 120ms ease;
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background-color: rgba(0, 0, 0, 0.92);
+		}
+	}
+}
+
+.videoActions {
+	position: absolute;
+	top: 8px;
+	right: 8px;
+	z-index: 2;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.videoActionBtn {
+	appearance: none;
+	border: 1px solid rgba(255, 255, 255, 0.18);
+	border-radius: 8px;
+	background-color: rgba(0, 0, 0, 0.56);
+	-webkit-backdrop-filter: var(--MI-blur, blur(12px));
+	backdrop-filter: var(--MI-blur, blur(12px));
+	color: #fff;
+	width: 28px;
+	height: 28px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	transition: background-color 120ms ease;
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background-color: rgba(0, 0, 0, 0.78);
+		}
+	}
+}
+
+.audioTile {
+	padding: 8px;
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.audioRow {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+}
+
+.audioPlayer {
+	flex: 1 1 auto;
+	min-width: 0;
+	width: 100%;
+}
+
+.audioActions {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	flex-shrink: 0;
+}
+
+.audioAltBox {
+	font-size: 0.82rem;
+	line-height: 1.45;
+	color: var(--MI_THEME-fg);
+	background: var(--pakki-surface-nested);
+	border-radius: var(--pakki-radius-xs, 8px);
+	padding: 8px 10px;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+.altSheet {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 3;
+	max-height: 80%;
+	overflow-y: auto;
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 10px 12px;
+	box-sizing: border-box;
+	background: rgba(12, 12, 16, 0.88);
+	color: #fff;
+	backdrop-filter: blur(12px);
+	-webkit-backdrop-filter: blur(12px);
+	cursor: default;
+}
+
+.altSheetBody {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-size: 0.82rem;
+	line-height: 1.45;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+.altSheetClose {
+	position: sticky;
+	top: 0;
+	appearance: none;
+	border: none;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.16);
+	color: #fff;
+	width: 24px;
+	height: 24px;
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: rgba(255, 255, 255, 0.28);
+		}
+	}
 }
 
 .menu {

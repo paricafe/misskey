@@ -302,8 +302,10 @@
 	cursor: pointer;
 	transition: background-color 120ms var(--pakki-ease-out);
 
-	&:hover {
-		background: var(--pakki-surface-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
 	}
 
 	&:disabled {

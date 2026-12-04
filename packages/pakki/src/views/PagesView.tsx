@@ -106,6 +106,7 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 	const [hubTab, setHubTab] = useState<'featured' | 'my' | 'liked'>('featured');
 	const [hubPages, setHubPages] = useState<Misskey.entities.Page[]>([]);
 	const [loading, setLoading] = useState(true);
+	const [error, setError] = useState(false);
 	const [recentOpen, setRecentOpen] = useState(true);
 	const [recentExpanded, setRecentExpanded] = useState(false);
 	const [recentOverflow, setRecentOverflow] = useState(false);
@@ -131,6 +132,7 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 
 	const loadPage = useCallback(async () => {
 		setLoading(true);
+		setError(false);
 		try {
 			if (acct && pageName) {
 				const res = await pakkiApi<Misskey.entities.Page>('pages/show', { username: acct, name: pageName });
@@ -147,6 +149,9 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 				const featured = await pakkiApi<Misskey.entities.Page[]>('pages/featured', {}).catch(() => []);
 				setHubPages(Array.isArray(featured) ? featured : []);
 			}
+		} catch {
+			setPage(null);
+			setError(true);
 		} finally {
 			setLoading(false);
 		}
@@ -229,8 +234,17 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 			avatar={page?.user ?? null}
 		>
 			<div className="_spacer" style={{ '--MI_SPACER-w': '800px' } as CSSProperties}>
-				{loading || !page ? (
+				{loading ? (
 					<div className={headerStyles.moreCenter}><Spinner size="md" inline /></div>
+				) : error || !page ? (
+					<div className={headerStyles.moreCenter} style={{ flexDirection: 'column', gap: '12px' }}>
+						<Icon name="alert-circle" size={28} />
+						<span>{tr(i18n.ts.notFound, 'Not found')}</span>
+						<div style={{ display: 'flex', gap: '8px' }}>
+							<Button size="sm" icon="refresh" onClick={() => void loadPage()}>{i18n.ts.retry}</Button>
+							<Button size="sm" variant="tonal" icon="arrow-left" onClick={() => navigateTo('/pages')}>{i18n.ts.pages}</Button>
+						</div>
+					</div>
 				) : (
 					<div className="_gaps">
 						<div className={styles.pageMain}>

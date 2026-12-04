@@ -117,6 +117,8 @@ const AddToListBody = memo(({ user, onClose }: { user: Misskey.entities.UserLite
 			setLists((prev) => [{ ...created, userIds: [user.id] }, ...prev]);
 			setNewName('');
 			showToast(i18n.ts.saved);
+		} catch (err) {
+			showToast(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
 		} finally {
 			setCreating(false);
 		}
@@ -247,11 +249,29 @@ export const ProfileGalleryTab = memo(({ userId }: { userId: string }) => {
 					>
 						<div className={styles.galleryThumbWrap}>
 							{first ? (
-								<img
-									src={first.thumbnailUrl ?? first.url}
-									alt={post.title}
-									className={cx(styles.galleryThumbImg, post.isSensitive && styles.galleryBlur)}
-								/>
+								first.type.startsWith('video/') ? (
+									<video
+										src={first.url}
+										poster={first.thumbnailUrl ?? undefined}
+										controls
+										preload="metadata"
+										className={cx(styles.galleryThumbImg, post.isSensitive && styles.galleryBlur)}
+										onClick={(ev) => ev.stopPropagation()}
+									/>
+								) : first.type.startsWith('audio/') ? (
+									<div className={styles.centerBox} style={{ height: '100%', padding: '12px' }} onClick={(ev) => ev.stopPropagation()}>
+										<Icon name="music" size={24} />
+										<audio src={first.url} controls style={{ width: '100%' }} />
+									</div>
+								) : first.type.startsWith('image/') ? (
+									<img
+										src={first.thumbnailUrl ?? first.url}
+										alt={post.title}
+										className={cx(styles.galleryThumbImg, post.isSensitive && styles.galleryBlur)}
+									/>
+								) : (
+									<div className={styles.centerBox}><Icon name="file" size={24} /></div>
+								)
 							) : (
 								<div className={styles.centerBox}><Icon name="photo" size={24} /></div>
 							)}

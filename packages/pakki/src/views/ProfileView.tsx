@@ -3,22 +3,25 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import * as Misskey from 'misskey-js';
+import { url as localUrl } from '@@/js/config.js';
 import { dateTimeFormat } from '@@/js/intl-const.js';
 import { acct as formatAcct, userPage } from '@@/js/user.js';
 import { pakkiApi } from '@/core/api.js';
 import { makeDirectConversationPath } from '@/core/direct-message.js';
-import { i18n } from '@/core/i18n.js';
+import { i18n, tr } from '@/core/i18n.js';
 import { openContextMenu, openPostForm, showToast } from '@/core/overlay.js';
+import { copyToClipboard } from '@/core/pakki-copy.js';
 import { navigateTo } from '@/core/router.js';
-import { getAccount, getInstance } from '@/core/session.js';
+import { getAccount } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
 import { NoteCard } from '@/note/NoteCard.js';
 import { formatNumberCount } from '@/note/note-helpers.js';
 import { AcctText, Avatar, TimeText, UserNameText } from '@/note/Primitives.js';
 import { cx } from '@/shell/h.js';
-import { Icon, Spinner } from '@/ui/index.js';
+import { Button, Icon, Spinner } from '@/ui/index.js';
+import { useAutosizeTextarea } from '@/ui/use-autosize-textarea.js';
 import {
 	ProfileAchievementsTab,
 	ProfileFollowTab,
@@ -39,16 +42,26 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 	const [error, setError] = useState(false);
 	const [tab, setTab] = useState(initialTab ?? 'home');
 	const [noteSubTab, setNoteSubTab] = useState<'featured' | 'notes' | 'all' | 'files'>('all');
-	const [clips, setClips] = useState<Misskey.entities.Clip[]>([]);
-	const [lists, setLists] = useState<Misskey.entities.UserList[]>([]);
+	const [clips, setClips] = useState<Misskey.entities.Clip[] | null>(null);
+	const [lists, setLists] = useState<Misskey.entities.UserList[] | null>(null);
 	const [memoText, setMemoText] = useState('');
 	const [editingMemo, setEditingMemo] = useState(false);
+	const [savingMemo, setSavingMemo] = useState(false);
 	const [modNote, setModNote] = useState('');
 	const [editingModNote, setEditingModNote] = useState(false);
+	const [savingModNote, setSavingModNote] = useState(false);
+	const memoRef = useRef<HTMLTextAreaElement | null>(null);
+	const modNoteRef = useRef<HTMLTextAreaElement | null>(null);
 
 	useEffect(() => {
 		setTab(initialTab ?? 'home');
 	}, [initialTab]);
+
+	useEffect(() => {
+		if (tab === 'notes' && noteSubTab === 'featured') {
+			setNoteSubTab('notes');
+		}
+	}, [noteSubTab, tab]);
 
 	const fetchUser = useCallback(async () => {
 		setLoading(true);
@@ -73,44 +86,104 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 
 	useEffect(() => {
 		if (!user) return;
+		let cancelled = false;
 		if (tab === 'clips') {
+			setClips(null);
 			void pakkiApi<Misskey.entities.Clip[]>('users/clips', { userId: user.id, limit: 30 })
-				.then(setClips)
-				.catch(() => setClips([]));
+				.then((res) => { if (!cancelled) setClips(Array.isArray(res) ? res : []); })
+				.catch(() => { if (!cancelled) setClips([]); });
 		} else if (tab === 'lists') {
+			setLists(null);
 			void pakkiApi<Misskey.entities.UserList[]>('users/lists/list', { userId: user.id })
-				.then(setLists)
-				.catch(() => setLists([]));
+				.then((res) => { if (!cancelled) setLists(Array.isArray(res) ? res : []); })
+				.catch(() => { if (!cancelled) setLists([]); });
 		}
+		return () => { cancelled = true; };
 	}, [tab, user]);
 
 	const me = getAccount();
-	const instance = getInstance();
 	const isMe = Boolean(me && user && me.id === user.id);
 	const isModerator = Boolean(me && (me.isAdmin || me.isModerator));
 
+	useAutosizeTextarea(memoRef, memoText, {
+		enabled: Boolean(me && (editingMemo || memoText)),
+		minHeight: 34,
+		maxHeight: 240,
+	});
+	useAutosizeTextarea(modNoteRef, modNote, {
+		enabled: Boolean(isModerator && (editingModNote || modNote !== '')),
+		minHeight: 44,
+		maxHeight: 280,
+	});
+
 	const saveMemo = async () => {
+		if (!user || !me || savingMemo) return;
+		setSavingMemo(true);
+		try {
+			const nextVal = memoText.trim() || null;
+			await pakkiApi('users/update-memo', { userId: user.id, memo: nextVal });
+			setUser((prev) => (prev ? { ...prev, memo: nextVal } : prev));
+			setMemoText(nextVal ?? '');
+			setEditingMemo(false);
+			showToast(i18n.ts.saved, 'success');
+		} catch (err) {
+			showToast(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
+		} finally {
+			setSavingMemo(false);
+		}
+	};
+
+	const cancelMemo = () => {
+		setMemoText(user?.memo ?? '');
 		setEditingMemo(false);
-		if (!user || !me) return;
-		await pakkiApi('users/update-memo', { userId: user.id, memo: memoText || null });
-		showToast(i18n.ts.saved);
 	};
 
 	const saveModNote = async () => {
+		if (!user || !isModerator || savingModNote) return;
+		setSavingModNote(true);
+		try {
+			await pakkiApi('admin/update-user-note', { userId: user.id, text: modNote });
+			setUser((prev) => (prev ? { ...prev, moderationNote: modNote } : prev));
+			setEditingModNote(false);
+			showToast(i18n.ts.saved, 'success');
+		} catch (err) {
+			showToast(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
+		} finally {
+			setSavingModNote(false);
+		}
+	};
+
+	const cancelModNote = () => {
+		setModNote(user?.moderationNote ?? '');
 		setEditingModNote(false);
-		if (!user || !isModerator) return;
-		await pakkiApi('admin/update-user-note', { userId: user.id, text: modNote });
-		showToast(i18n.ts.saved);
 	};
 
 	const openUserMenu = (ev: React.MouseEvent<HTMLButtonElement>) => {
 		if (!user) return;
 		const rect = ev.currentTarget.getBoundingClientRect();
+		const fullAcct = `@${formatAcct(user)}`;
+		const profileUrl = `${localUrl}${userPage(user)}`;
 		openContextMenu([
 			{
 				text: i18n.ts.mention,
 				icon: 'ti ti-at',
 				action: () => { openPostForm({ mentionUsers: [user] }); },
+			},
+			{
+				text: tr(i18n.ts.copyUsername, 'Copy @username'),
+				icon: 'ti ti-copy',
+				action: () => {
+					copyToClipboard(fullAcct);
+					showToast(i18n.ts.copiedToClipboard);
+				},
+			},
+			{
+				text: i18n.ts.copyLink,
+				icon: 'ti ti-link',
+				action: () => {
+					copyToClipboard(profileUrl);
+					showToast(i18n.ts.copiedToClipboard);
+				},
 			},
 			...(me ? [{
 				text: i18n.ts.memo,
@@ -127,16 +200,24 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 					text: user.isMuted ? i18n.ts.unmute : i18n.ts.mute,
 					icon: 'ti ti-eye-off',
 					action: async () => {
-						await pakkiApi(user.isMuted ? 'mute/delete' : 'mute/create', { userId: user.id });
-						await fetchUser();
+						try {
+							await pakkiApi(user.isMuted ? 'mute/delete' : 'mute/create', { userId: user.id });
+							await fetchUser();
+						} catch (err) {
+							showToast(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
+						}
 					},
 				},
 				{
 					text: user.isRenoteMuted ? `${i18n.ts.renoteMute}: ${i18n.ts.clear}` : i18n.ts.renoteMute,
 					icon: 'ti ti-repeat-off',
 					action: async () => {
-						await pakkiApi(user.isRenoteMuted ? 'renote-mute/delete' : 'renote-mute/create', { userId: user.id });
-						await fetchUser();
+						try {
+							await pakkiApi(user.isRenoteMuted ? 'renote-mute/delete' : 'renote-mute/create', { userId: user.id });
+							await fetchUser();
+						} catch (err) {
+							showToast(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
+						}
 					},
 				},
 				{
@@ -144,8 +225,12 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 					icon: 'ti ti-ban',
 					danger: !user.isBlocking,
 					action: async () => {
-						await pakkiApi(user.isBlocking ? 'blocking/delete' : 'blocking/create', { userId: user.id });
-						await fetchUser();
+						try {
+							await pakkiApi(user.isBlocking ? 'blocking/delete' : 'blocking/create', { userId: user.id });
+							await fetchUser();
+						} catch (err) {
+							showToast(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
+						}
 					},
 				},
 				{ type: 'divider' as const },
@@ -175,17 +260,28 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 		{ key: 'raw', title: 'Raw', icon: 'ti ti-code' },
 	];
 
-	const feedEndpoint = noteSubTab === 'featured' ? 'users/featured-notes' : 'users/notes';
-	const feedParams = noteSubTab === 'featured'
+	const effectiveNoteSubTab = tab === 'notes' && noteSubTab === 'featured' ? 'notes' : noteSubTab;
+	const feedEndpoint = effectiveNoteSubTab === 'featured' ? 'users/featured-notes' : 'users/notes';
+	const feedParams = effectiveNoteSubTab === 'featured'
 		? { userId: user?.id }
 		: {
 			userId: user?.id,
-			withRenotes: noteSubTab === 'all',
-			withReplies: noteSubTab === 'all',
-			withChannelNotes: noteSubTab === 'all',
-			withFiles: noteSubTab === 'files',
+			withRenotes: effectiveNoteSubTab === 'all',
+			withReplies: effectiveNoteSubTab === 'all',
+			withChannelNotes: effectiveNoteSubTab === 'all',
+			withFiles: effectiveNoteSubTab === 'files',
 		};
 	const spacerWidth = tab === 'following' || tab === 'followers' || tab === 'pages' || tab === 'gallery' ? '1000px' : '800px';
+	const memoDirty = memoText !== (user?.memo ?? '');
+	const modNoteDirty = modNote !== (user?.moderationNote ?? '');
+
+	const switchProfileTab = (nextTab: string) => {
+		if (nextTab === 'notes' && noteSubTab === 'featured') {
+			setNoteSubTab('notes');
+		}
+		setTab(nextTab);
+		navigateTo(userPage(user ?? Misskey.acct.parse(acct), nextTab === 'home' ? undefined : nextTab), { mode: 'replace' });
+	};
 
 	return (
 		<PageWithHeader
@@ -194,10 +290,7 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 			avatar={user}
 			tabs={tabs}
 			activeTab={tab}
-			onChangeTab={(nextTab) => {
-				setTab(nextTab);
-				navigateTo(userPage(user ?? Misskey.acct.parse(acct), nextTab === 'home' ? undefined : nextTab), { mode: 'replace' });
-			}}
+			onChangeTab={switchProfileTab}
 		>
 			<div className="_spacer" style={{ '--MI_SPACER-w': spacerWidth } as CSSProperties}>
 				{loading ? (
@@ -218,9 +311,29 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 											<div className={cx('followed', styles.followed)}>{i18n.ts.followsYou}</div>
 										)}
 										<div className={cx('actions', styles.actions)}>
-											<button type="button" className={cx('menu _button', styles.actionMenuBtn)} onClick={openUserMenu}>
+											<button
+												type="button"
+												aria-label={i18n.ts.menu}
+												className={cx('menu _button', styles.actionMenuBtn)}
+												onClick={openUserMenu}
+											>
 												<Icon name="dots" />
 											</button>
+											{isMe && (
+												<a
+													href="/settings/profile"
+													className={cx('_button', styles.editProfileBtn)}
+													onClick={(ev) => {
+														if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) {
+															ev.preventDefault();
+															navigateTo('/settings/profile');
+														}
+													}}
+												>
+													<Icon name="edit" size={15} />
+													<span>{tr(i18n.ts.editProfile, 'Edit profile')}</span>
+												</a>
+											)}
 											{me && me.id !== user.id && (
 												<a
 													href={`/chat/user/${user.id}`}
@@ -243,8 +356,8 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 											<span className={cx('name', styles.titleName)}><UserNameText user={user} /></span>
 											<div className={cx('bottom', styles.titleBottom)}>
 												<span className="username"><AcctText user={user} detail interactiveHost /></span>
-												{user.isLocked && <span><Icon name="lock" /></span>}
-												{user.isBot && <span><Icon name="robot" /></span>}
+												{user.isLocked && <span title={tr(i18n.ts.makeFollowManuallyApprove, 'Locked')}><Icon name="lock" /></span>}
+												{user.isBot && <span title={tr(i18n.ts.flagAsBot, 'Bot')}><Icon name="robot" /></span>}
 												{me && !editingMemo && !memoText && (
 													<button type="button" className={cx('_button', 'add-note-button', styles.addNoteButton)} onClick={() => setEditingMemo(true)}>
 														<Icon name="edit" /> {i18n.ts.addMemo}
@@ -256,7 +369,16 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 
 									<div className={cx('title', styles.mobileTitle)}>
 										<UserNameText user={user} />
-										<div style={{ fontSize: '0.85em', opacity: 0.75 }}><AcctText user={user} detail interactiveHost /></div>
+										<div className={styles.mobileMeta}>
+											<AcctText user={user} detail interactiveHost />
+											{user.isLocked && <span title={tr(i18n.ts.makeFollowManuallyApprove, 'Locked')}><Icon name="lock" size={14} /></span>}
+											{user.isBot && <span title={tr(i18n.ts.flagAsBot, 'Bot')}><Icon name="robot" size={14} /></span>}
+											{me && !editingMemo && !memoText && (
+												<button type="button" className={cx('_button', 'add-note-button', styles.mobileAddNoteButton)} onClick={() => setEditingMemo(true)}>
+													<Icon name="edit" size={13} /> {i18n.ts.addMemo}
+												</button>
+											)}
+										</div>
 									</div>
 
 									<Avatar user={user} indicator className={cx('avatar', styles.avatar)} />
@@ -278,12 +400,24 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 												<div className={styles.memoBox} style={{ margin: 0 }}>
 													<div className={styles.memoHeading}>{i18n.ts.moderationNote}</div>
 													<textarea
+														ref={modNoteRef}
 														className={styles.memoInput}
 														rows={2}
 														value={modNote}
+														autoFocus={editingModNote}
+														onFocus={() => setEditingModNote(true)}
 														onChange={(ev) => setModNote(ev.target.value)}
-														onBlur={() => { void saveModNote(); }}
 													/>
+													{(editingModNote || modNoteDirty) && (
+														<div className={styles.memoActions}>
+															<Button size="sm" variant="ghost" disabled={savingModNote} onClick={cancelModNote}>
+																{i18n.ts.cancel}
+															</Button>
+															<Button size="sm" variant="primary" icon="check" loading={savingModNote} onClick={() => void saveModNote()}>
+																{i18n.ts.save}
+															</Button>
+														</div>
+													)}
 												</div>
 											) : (
 												<button type="button" className={cx('_button', headerStyles.pakkiBtn, headerStyles.pakkiBtnSmall)} onClick={() => setEditingModNote(true)}>
@@ -297,14 +431,25 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 										<div className={cx('memo', styles.memoBox)}>
 											<div className={styles.memoHeading}>{i18n.ts.memo}</div>
 											<textarea
+												ref={memoRef}
 												className={styles.memoInput}
 												rows={1}
 												value={memoText}
 												autoFocus={editingMemo}
 												placeholder={i18n.ts.memo}
+												onFocus={() => setEditingMemo(true)}
 												onChange={(ev) => setMemoText(ev.target.value)}
-												onBlur={() => { void saveMemo(); }}
 											/>
+											{(editingMemo || memoDirty) && (
+												<div className={styles.memoActions}>
+													<Button size="sm" variant="ghost" disabled={savingMemo} onClick={cancelMemo}>
+														{i18n.ts.cancel}
+													</Button>
+													<Button size="sm" variant="primary" icon="check" loading={savingMemo} onClick={() => void saveMemo()}>
+														{i18n.ts.save}
+													</Button>
+												</div>
+											)}
 										</div>
 									)}
 
@@ -350,15 +495,15 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 									)}
 
 									<div className={cx('status', styles.status)}>
-										<a href={userPage(user, 'notes')} className={styles.statusItem} onClick={(ev) => { ev.preventDefault(); setTab('notes'); }}>
+										<a href={userPage(user, 'notes')} className={styles.statusItem} onClick={(ev) => { ev.preventDefault(); switchProfileTab('notes'); }}>
 											<b className={styles.statusNum}>{formatNumberCount(user.notesCount)}</b>
 											<span className={styles.statusLabel}>{i18n.ts.notes}</span>
 										</a>
-										<a href={userPage(user, 'following')} className={styles.statusItem} onClick={(ev) => { ev.preventDefault(); setTab('following'); }}>
+										<a href={userPage(user, 'following')} className={styles.statusItem} onClick={(ev) => { ev.preventDefault(); switchProfileTab('following'); }}>
 											<b className={styles.statusNum}>{formatNumberCount(user.followingCount)}</b>
 											<span className={styles.statusLabel}>{i18n.ts.following}</span>
 										</a>
-										<a href={userPage(user, 'followers')} className={styles.statusItem} onClick={(ev) => { ev.preventDefault(); setTab('followers'); }}>
+										<a href={userPage(user, 'followers')} className={styles.statusItem} onClick={(ev) => { ev.preventDefault(); switchProfileTab('followers'); }}>
 											<b className={styles.statusNum}>{formatNumberCount(user.followersCount)}</b>
 											<span className={styles.statusLabel}>{i18n.ts.followers}</span>
 										</a>
@@ -424,31 +569,41 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 				) : tab === 'achievements' ? (
 					<ProfileAchievementsTab userId={user.id} />
 				) : tab === 'clips' ? (
-					<div className="_gaps">
-						{clips.map((c) => <ClipPreviewCard key={c.id} clip={c} />)}
-					</div>
+					clips == null ? (
+						<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
+					) : clips.length === 0 ? (
+						<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts.nothing}</div>
+					) : (
+						<div className="_gaps">
+							{clips.map((c) => <ClipPreviewCard key={c.id} clip={c} />)}
+						</div>
+					)
 				) : tab === 'lists' ? (
-					<div className="_gaps_s">
-						{lists.length === 0 ? (
-							<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts.nothing}</div>
-						) : lists.map((list) => (
-							<a
-								key={list.id}
-								href={`/my/lists/${list.id}`}
-								className={cx('_panel')}
-								style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '14px 16px' }}
-								onClick={(ev) => {
-									if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) {
-										ev.preventDefault();
-										navigateTo(`/my/lists/${list.id}`);
-									}
-								}}
-							>
-								<Icon name="list" />
-								<span>{list.name}</span>
-							</a>
-						))}
-					</div>
+					lists == null ? (
+						<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
+					) : (
+						<div className="_gaps_s">
+							{lists.length === 0 ? (
+								<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts.nothing}</div>
+							) : lists.map((list) => (
+								<a
+									key={list.id}
+									href={`/my/lists/${list.id}`}
+									className={cx('_panel')}
+									style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '14px 16px' }}
+									onClick={(ev) => {
+										if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) {
+											ev.preventDefault();
+											navigateTo(`/my/lists/${list.id}`);
+										}
+									}}
+								>
+									<Icon name="list" />
+									<span>{list.name}</span>
+								</a>
+							))}
+						</div>
+					)
 				) : tab === 'reactions' ? (
 					<UserReactionsFeed user={user} />
 				) : (

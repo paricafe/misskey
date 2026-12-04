@@ -11,9 +11,11 @@ import { userPage } from '@@/js/user.js';
 import { pakkiApi } from '@/core/api.js';
 import { ingestNotes, useNoteEntity } from '@/core/entity-store.js';
 import { i18n, resolveActiveLang } from '@/core/i18n.js';
+import { showToast } from '@/core/overlay.js';
+import { getPakkiCopy } from '@/core/pakki-copy.js';
 import { usePref } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
-import { getAccount } from '@/core/session.js';
+import { getAccount, getInstance } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
 import { parseMfmCached } from '@/mfm/mfm-cache.js';
 import { NoteActions } from '@/note/NoteActions.js';
@@ -33,7 +35,7 @@ import styles from '@/views/note-detail.module.scss';
 import headerStyles from '@/views/page-header.module.scss';
 import { PageWithHeader } from '@/views/PageWithHeader.js';
 
-export const NoteDetailView = memo(({ noteId }: { noteId: string }) => {
+export const NoteDetailView = memo(({ noteId, initialTab }: { noteId: string; initialTab?: string }) => {
 	const [fetchedNote, setFetchedNote] = useState<Misskey.entities.Note | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState(false);
@@ -116,11 +118,15 @@ export const NoteDetailView = memo(({ noteId }: { noteId: string }) => {
 		}
 		setTranslating(true);
 		try {
+			const instNow = getInstance();
+			const targetLang = resolveActiveLang() || instNow.langs?.[0] || 'en-US';
 			const res = await pakkiApi<{ sourceLang: string; text: string }>('notes/translate', {
 				noteId: appearNote.id,
-				targetLang: resolveActiveLang(),
+				targetLang,
 			});
 			if (res?.text) setTranslation(res);
+		} catch (err) {
+			showToast(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
 		} finally {
 			setTranslating(false);
 		}
@@ -153,6 +159,8 @@ export const NoteDetailView = memo(({ noteId }: { noteId: string }) => {
 	const urls = useMemo(() => (parsed ? extractUrlFromMfm(parsed) : []), [parsed]);
 	const hasParent = ancestors.length > 0;
 	const me = getAccount();
+	const inst = getInstance();
+	const canTranslate = Boolean(me?.policies?.canUseTranslator && inst.translatorAvailable);
 	const subtitle = appearNote ? dateTimeFormat.format(new Date(appearNote.createdAt)) : undefined;
 
 	return (
@@ -176,8 +184,8 @@ export const NoteDetailView = memo(({ noteId }: { noteId: string }) => {
 							{!showNext ? (
 								<button
 									type="button"
-									aria-label={i18n.ts.loadMore}
-									title={i18n.ts.loadMore}
+									aria-label={getPakkiCopy('newerNoteByUser')}
+									title={getPakkiCopy('newerNoteByUser')}
 									className={cx('_button', styles.loadIconBtn)}
 									onClick={() => void loadNextByUser()}
 								>
@@ -272,7 +280,7 @@ export const NoteDetailView = memo(({ noteId }: { noteId: string }) => {
 											<Icon name={appearNote.visibility === 'public' ? 'world' : appearNote.visibility === 'home' ? 'home' : appearNote.visibility === 'followers' ? 'lock' : 'mail'} />
 											<span style={{ marginLeft: '0.3em' }}>{i18n.ts._visibility[appearNote.visibility]}</span>
 										</span>
-										{appearNote.text && (
+										{appearNote.text && canTranslate && (
 											<span style={{ marginLeft: '0.75em' }}>
 												<Button size="sm" variant="ghost" icon="language" loading={translating} onClick={() => void translateNote()}>
 													{i18n.ts.translate}
@@ -304,14 +312,15 @@ export const NoteDetailView = memo(({ noteId }: { noteId: string }) => {
 							appearNote={appearNote}
 							initialReplies={replies}
 							initialRepliesHasMore={repliesHasMore}
+							initialTab={initialTab}
 						/>
 
 						<div className={styles.loadBtnRow} style={{ marginTop: 'var(--MI-margin, 16px)' }}>
 							{prevNotes.length === 0 ? (
 								<button
 									type="button"
-									aria-label={i18n.ts.loadMore}
-									title={i18n.ts.loadMore}
+									aria-label={getPakkiCopy('olderNoteByUser')}
+									title={getPakkiCopy('olderNoteByUser')}
 									className={cx('_button', styles.loadIconBtn)}
 									onClick={() => void loadPrevByUser()}
 								>

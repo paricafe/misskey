@@ -15,8 +15,10 @@
 	-webkit-user-drag: none;
 	transition: transform 0.2s ease;
 
-	&:hover {
-		transform: scale(1.2);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			transform: scale(1.2);
+		}
 	}
 }
 
@@ -24,8 +26,10 @@
 	height: 1.25em;
 	vertical-align: -0.25em;
 
-	&:hover {
-		transform: none;
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			transform: none;
+		}
 	}
 }
 
@@ -59,8 +63,10 @@
 	right: 8px;
 	opacity: 0.5;
 
-	&:hover {
-		opacity: 0.85;
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			opacity: 0.85;
+		}
 	}
 }
 

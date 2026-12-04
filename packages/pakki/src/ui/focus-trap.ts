@@ -8,6 +8,29 @@ import { getTopDismissableLayerZIndex } from '@/motion/layers.js';
 
 const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), audio[controls], video[controls], [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
 
+let lastInputModality: 'keyboard' | 'pointer' = 'pointer';
+let modalityBound = false;
+
+function ensureModalityTracking(): void {
+	if (modalityBound || typeof window === 'undefined') return;
+	modalityBound = true;
+	window.addEventListener('keydown', (ev) => {
+		if (ev.key === 'Tab' || ev.key === 'Enter' || ev.key === ' ' || ev.key.startsWith('Arrow') || ev.key === 'Escape') {
+			lastInputModality = 'keyboard';
+		}
+	}, true);
+	const markPointer = () => {
+		lastInputModality = 'pointer';
+	};
+	window.addEventListener('pointerdown', markPointer, true);
+	window.addEventListener('touchstart', markPointer, { capture: true, passive: true });
+}
+
+export function getLastInputModality(): 'keyboard' | 'pointer' {
+	ensureModalityTracking();
+	return lastInputModality;
+}
+
 export function getFocusableElements(container: HTMLElement): HTMLElement[] {
 	return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => {
 		if (el.hasAttribute('disabled') || el.getAttribute('aria-hidden') === 'true') return false;
@@ -28,6 +51,8 @@ export function useDialogFocusTrap(opts: {
 	const prevFocusRef = useRef<HTMLElement | null>(null);
 	const wasActiveRef = useRef(false);
 
+	ensureModalityTracking();
+
 	if (active && !wasActiveRef.current && typeof window !== 'undefined') {
 		const currentActive = window.document.activeElement;
 		if (currentActive instanceof HTMLElement && !containerRef.current?.contains(currentActive)) {
@@ -46,6 +71,8 @@ export function useDialogFocusTrap(opts: {
 			}
 		}
 
+		const openedViaKeyboard = lastInputModality === 'keyboard';
+
 		const focusInside = () => {
 			const container = containerRef.current;
 			if (!container || !autoFocus) return;
@@ -56,8 +83,12 @@ export function useDialogFocusTrap(opts: {
 				preferred.focus();
 				return;
 			}
-			const focusables = getFocusableElements(container);
-			(focusables[0] ?? container).focus();
+			if (openedViaKeyboard) {
+				const focusables = getFocusableElements(container);
+				(focusables[0] ?? container).focus();
+			} else {
+				container.focus({ preventScroll: true });
+			}
 		};
 
 		const focusRaf = window.requestAnimationFrame(focusInside);
@@ -96,8 +127,10 @@ export function useDialogFocusTrap(opts: {
 			window.removeEventListener('keydown', onKeyDown, true);
 			const prev = prevFocusRef.current;
 			prevFocusRef.current = null;
-			if (prev && prev.isConnected) {
+			if (lastInputModality === 'keyboard' && prev && prev.isConnected) {
 				prev.focus();
+			} else if (window.document.activeElement instanceof HTMLElement && containerRef.current?.contains(window.document.activeElement)) {
+				window.document.activeElement.blur();
 			}
 		};
 	}, [active, autoFocus, containerRef, initialFocusRef, zIndex]);

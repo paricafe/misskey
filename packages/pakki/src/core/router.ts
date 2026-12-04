@@ -22,8 +22,8 @@ export type PakkiRouteMatch =
 	| { name: 'share'; fullPath: string }
 	| { name: 'lookup'; fullPath: string; uri?: string }
 	| { name: 'installExtensions'; fullPath: string }
-	| { name: 'note'; fullPath: string; noteId: string }
-	| { name: 'explore'; fullPath: string }
+	| { name: 'note'; fullPath: string; noteId: string; tab?: string }
+	| { name: 'explore'; fullPath: string; tab?: string }
 	| { name: 'search'; fullPath: string; query: string }
 	| { name: 'tag'; fullPath: string; tag: string; isUserTag?: boolean }
 	| { name: 'notifications'; fullPath: string }
@@ -106,10 +106,15 @@ export function parsePakkiRoute(rawPath: string): PakkiRouteMatch {
 		return { name: 'installExtensions', fullPath };
 	}
 	if (pathname.startsWith('/notes/')) {
-		const noteId = safeURIDecode(pathname.slice('/notes/'.length).split('/')[0] ?? '');
-		if (noteId) return { name: 'note', fullPath, noteId };
+		const parts = pathname.slice('/notes/'.length).split('/').filter(Boolean);
+		const noteId = safeURIDecode(parts[0] ?? '');
+		const tab = parts[1] ? safeURIDecode(parts[1]) : undefined;
+		if (noteId) return { name: 'note', fullPath, noteId, tab };
 	}
-	if (pathname === '/explore' || pathname.startsWith('/explore/')) return { name: 'explore', fullPath };
+	if (pathname === '/explore' || pathname.startsWith('/explore/')) {
+		const tab = pathname === '/explore' ? undefined : safeURIDecode(pathname.slice('/explore/'.length).split('/')[0] ?? '') || undefined;
+		return { name: 'explore', fullPath, tab };
+	}
 	if (pathname === '/search') return { name: 'search', fullPath, query: url.searchParams.get('q') ?? '' };
 	if (pathname.startsWith('/tags/')) {
 		return { name: 'tag', fullPath, tag: safeURIDecode(pathname.slice('/tags/'.length).split('/')[0] ?? '') };
@@ -332,7 +337,38 @@ let routeTransitionState: { direction: RouteTransitionDirection; navSeq: number 
 	navSeq: 0,
 };
 
+let pendingPeerUnwind: { target: string; queuedPushes: string[]; timer: number } | null = null;
+
+function clearPendingPeerUnwind(): void {
+	if (!pendingPeerUnwind) return;
+	if (typeof window !== 'undefined') {
+		window.clearTimeout(pendingPeerUnwind.timer);
+	}
+	pendingPeerUnwind = null;
+}
+
+function finalizePeerUnwind(): void {
+	if (typeof window === 'undefined' || !pendingPeerUnwind) return;
+	const { target, queuedPushes } = pendingPeerUnwind;
+	clearPendingPeerUnwind();
+	const now = Date.now();
+	window.history.replaceState({ pakkiKey: `${target}#${now}`, pakkiNavIdx: 0 }, '', target);
+	for (let i = 0; i < queuedPushes.length; i += 1) {
+		const nextPath = queuedPushes[i];
+		window.history.pushState({ pakkiKey: `${nextPath}#${now + i + 1}`, pakkiNavIdx: i + 1 }, '', nextPath);
+	}
+	currentHistoryIdx = queuedPushes.length;
+}
+
+export function getHistoryDepth(): number {
+	return currentHistoryIdx;
+}
+
 function syncFromWindow(restoreScroll: boolean): void {
+	if (pendingPeerUnwind) {
+		finalizePeerUnwind();
+		return;
+	}
 	const next = parsePakkiRoute(`${window.location.pathname}${window.location.search}${window.location.hash}`);
 	const rawIdx = (window.history.state as { pakkiNavIdx?: unknown } | null)?.pakkiNavIdx;
 	const targetIdx = typeof rawIdx === 'number' && Number.isFinite(rawIdx) ? rawIdx : 0;
@@ -363,6 +399,16 @@ let popstateBound = false;
 export function initRouter(): () => void {
 	if (typeof window !== 'undefined' && !popstateBound) {
 		popstateBound = true;
+		const existing = window.history.state as Record<string, unknown> | null;
+		if (typeof existing?.pakkiNavIdx !== 'number') {
+			const normalized = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+			window.history.replaceState(
+				{ ...(existing && typeof existing === 'object' ? existing : {}), pakkiKey: `${normalized}#0`, pakkiNavIdx: 0 },
+				'',
+				normalized,
+			);
+			currentHistoryIdx = 0;
+		}
 		window.addEventListener('popstate', () => syncFromWindow(true));
 	}
 	updateDocumentTitle();
@@ -382,16 +428,58 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 	const mode = opts.mode ?? 'push';
 	if (mode === 'push' || mode === 'peer') saveCurrentScroll();
 
-	const nextIdx = mode === 'replace' ? currentHistoryIdx : currentHistoryIdx + 1;
-	currentHistoryIdx = nextIdx;
-	routeTransitionState = { direction: mode, navSeq: routeTransitionState.navSeq + 1 };
-	pendingScrollTarget = mode === 'replace' ? null : 0;
+	if (pendingPeerUnwind) {
+		if (mode === 'peer') {
+			pendingPeerUnwind.target = normalized;
+			pendingPeerUnwind.queuedPushes = [];
+			currentHistoryIdx = 0;
+			routeTransitionState = { direction: 'peer', navSeq: routeTransitionState.navSeq + 1 };
+			pendingScrollTarget = 0;
+		} else if (mode === 'replace') {
+			if (pendingPeerUnwind.queuedPushes.length > 0) {
+				pendingPeerUnwind.queuedPushes[pendingPeerUnwind.queuedPushes.length - 1] = normalized;
+			} else {
+				pendingPeerUnwind.target = normalized;
+			}
+			routeTransitionState = { direction: 'replace', navSeq: routeTransitionState.navSeq + 1 };
+			pendingScrollTarget = null;
+		} else {
+			pendingPeerUnwind.queuedPushes.push(normalized);
+			currentHistoryIdx = pendingPeerUnwind.queuedPushes.length;
+			routeTransitionState = { direction: 'push', navSeq: routeTransitionState.navSeq + 1 };
+			pendingScrollTarget = 0;
+		}
+		window.clearTimeout(pendingPeerUnwind.timer);
+		pendingPeerUnwind.timer = window.setTimeout(() => {
+			finalizePeerUnwind();
+		}, 220);
+	} else if (mode === 'peer') {
+		const unwindSteps = currentHistoryIdx;
+		currentHistoryIdx = 0;
+		routeTransitionState = { direction: 'peer', navSeq: routeTransitionState.navSeq + 1 };
+		pendingScrollTarget = 0;
 
-	const state = { pakkiKey: `${normalized}#${Date.now()}`, pakkiNavIdx: nextIdx };
-	if (mode === 'replace') {
-		window.history.replaceState(state, '', normalized);
+		if (unwindSteps > 0) {
+			const timer = window.setTimeout(() => {
+				finalizePeerUnwind();
+			}, 220);
+			pendingPeerUnwind = { target: normalized, queuedPushes: [], timer };
+			window.history.go(-unwindSteps);
+		} else {
+			window.history.replaceState({ pakkiKey: `${normalized}#${Date.now()}`, pakkiNavIdx: 0 }, '', normalized);
+		}
 	} else {
-		window.history.pushState(state, '', normalized);
+		const nextIdx = mode === 'replace' ? currentHistoryIdx : currentHistoryIdx + 1;
+		currentHistoryIdx = nextIdx;
+		routeTransitionState = { direction: mode, navSeq: routeTransitionState.navSeq + 1 };
+		pendingScrollTarget = mode === 'replace' ? null : 0;
+
+		const state = { pakkiKey: `${normalized}#${Date.now()}`, pakkiNavIdx: nextIdx };
+		if (mode === 'replace') {
+			window.history.replaceState(state, '', normalized);
+		} else {
+			window.history.pushState(state, '', normalized);
+		}
 	}
 
 	currentRoute = parsed;
@@ -409,6 +497,21 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 
 export function goBack(): void {
 	if (typeof window === 'undefined') return;
+	if (pendingPeerUnwind) {
+		if (pendingPeerUnwind.queuedPushes.length > 0) {
+			pendingPeerUnwind.queuedPushes.pop();
+			const backPath = pendingPeerUnwind.queuedPushes.at(-1) ?? pendingPeerUnwind.target;
+			currentHistoryIdx = pendingPeerUnwind.queuedPushes.length;
+			routeTransitionState = { direction: 'pop', navSeq: routeTransitionState.navSeq + 1 };
+			pendingScrollTarget = null;
+			currentRoute = parsePakkiRoute(backPath);
+			updateDocumentTitle();
+			for (const fn of routeListeners) fn();
+		} else {
+			navigateTo('/', { mode: 'replace' });
+		}
+		return;
+	}
 	if (currentHistoryIdx > 0 && window.history.length > 1) {
 		window.history.back();
 	} else {

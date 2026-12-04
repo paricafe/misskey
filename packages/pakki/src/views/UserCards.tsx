@@ -13,7 +13,6 @@ import { getAccount } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
 import { formatNumberCount } from '@/note/note-helpers.js';
 import { Avatar, UserNameText } from '@/note/Primitives.js';
-import { NoteMediaGrid } from '@/note/NoteMediaGrid.js';
 import { cx } from '@/shell/h.js';
 import { Icon } from '@/ui/index.js';
 import styles from '@/views/user-cards.module.scss';
@@ -176,20 +175,33 @@ export const UserInfoCard = memo(({ user }: { user: Misskey.entities.UserDetaile
 	);
 });
 
-export const RolePreviewCard = memo(({ role }: { role: Misskey.entities.Role }) => (
-	<div className={cx('_panel', styles.roleCard)} style={{ '--role-color': role.color ?? 'var(--MI_THEME-accent)' } as CSSProperties}>
-		<div className={styles.roleTitle}>
-			{role.iconUrl ? (
-				<img src={role.iconUrl} alt="" style={{ height: '1.3em', marginRight: '8px' }} />
-			) : (
-				<Icon name="user" style={{ marginRight: '8px' }} />
-			)}
-			<span>{role.name}</span>
-			<span className={styles.roleUsers}>{role.usersCount} users</span>
-		</div>
-		{role.description && <div className={styles.roleDesc}>{role.description}</div>}
-	</div>
-));
+export const RolePreviewCard = memo(({ role }: { role: Misskey.entities.Role }) => {
+	const href = `/roles/${role.id}`;
+	return (
+		<a
+			href={href}
+			className={cx('_panel', styles.roleCard)}
+			style={{ '--role-color': role.color ?? 'var(--MI_THEME-accent)' } as CSSProperties}
+			onClick={(ev) => {
+				if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) {
+					ev.preventDefault();
+					navigateTo(href);
+				}
+			}}
+		>
+			<div className={styles.roleTitle}>
+				{role.iconUrl ? (
+					<img src={role.iconUrl} alt="" style={{ height: '1.3em', marginRight: '8px' }} />
+				) : (
+					<Icon name="user" style={{ marginRight: '8px' }} />
+				)}
+				<span>{role.name}</span>
+				<span className={styles.roleUsers}>{role.usersCount} users</span>
+			</div>
+			{role.description && <div className={styles.roleDesc}>{role.description}</div>}
+		</a>
+	);
+});
 
 export const ClipPreviewCard = memo(({ clip }: { clip: Misskey.entities.Clip }) => {
 	const href = `/clips/${clip.id}`;
@@ -225,7 +237,13 @@ export const PagePreviewCard = memo(({ page }: { page: Misskey.entities.Page }) 
 		>
 			{page.eyeCatchingImage && (
 				<div className={styles.pageCardThumb}>
-					<NoteMediaGrid mediaList={[page.eyeCatchingImage]} raw fillCover />
+					<img
+						src={page.eyeCatchingImage.thumbnailUrl ?? page.eyeCatchingImage.url}
+						alt={page.eyeCatchingImage.comment || page.title || page.name}
+						style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+						loading="lazy"
+						decoding="async"
+					/>
 				</div>
 			)}
 			<article className={cx(styles.pageCardBody, page.eyeCatchingImage && styles.pageCardBodyWithThumb)}>

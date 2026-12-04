@@ -4,7 +4,10 @@
  */
 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import type * as Misskey from 'misskey-js';
 import { i18n } from '@/core/i18n.js';
+import { getOverlaySnapshot } from '@/core/overlay.js';
+import { getAccount } from '@/core/session.js';
 import type {
 	PakkiAttachedFile,
 	PakkiBridgeActions,
@@ -15,18 +18,18 @@ import type {
 	PakkiSnapshot,
 	PakkiUserLite,
 } from '@/core/types.js';
+import { getTopDismissableLayerZIndex } from '@/motion/layers.js';
 import { cx } from '@/shell/h.js';
 import { canPublishQuickNote, isValidPollDraft } from '@/shell/layout-rules.js';
 import { PakkiComposerExtras } from '@/shell/PakkiComposerExtras.js';
 import { PakkiComposerToolbar } from '@/shell/PakkiComposerToolbar.js';
 import composerStyles from '@/shell/pakki-composer.module.scss';
+import { useAutosizeTextarea } from '@/ui/use-autosize-textarea.js';
 
 type PakkiQuickComposerProps = {
 	snapshot: PakkiSnapshot;
 	actions: PakkiBridgeActions;
 };
-
-const VISIBILITY_CYCLE: readonly PakkiNoteVisibility[] = ['public', 'home', 'followers', 'specified'];
 
 export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, actions }) => {
 	const user = snapshot.user;
@@ -50,6 +53,14 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 	const holdingOpenRef = useRef(false);
 
+	const hasDraftContent = text.length > 0
+		|| attachedFiles.length > 0
+		|| poll != null
+		|| cwOpen
+		|| visibleUsers.length > 0
+		|| reactionAcceptance != null
+		|| uploadingCount > 0;
+	const isExpanded = expanded || hasDraftContent;
 	const canAutoSyncDefaults = !expanded && text === '' && attachedFiles.length === 0 && poll == null;
 
 	useEffect(() => {
@@ -64,12 +75,11 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 		}
 	}, [canAutoSyncDefaults, snapshot.defaultLocalOnly]);
 
-	useEffect(() => {
-		const el = textareaRef.current;
-		if (!el) return;
-		el.style.height = 'auto';
-		el.style.height = `${Math.min(el.scrollHeight, 280)}px`;
-	}, [text]);
+	useAutosizeTextarea(textareaRef, text, {
+		enabled: isExpanded,
+		minHeight: 54,
+		maxHeight: 280,
+	});
 
 	const insertAtCursor = useCallback((snippet: string) => {
 		const el = textareaRef.current;
@@ -153,9 +163,15 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 			holdingOpenRef.current = false;
 			insertAtCursor(emoji);
 		});
-		window.setTimeout(() => {
-			holdingOpenRef.current = false;
-		}, 350);
+		window.requestAnimationFrame(() => {
+			if (getTopDismissableLayerZIndex() > 0) {
+				holdingOpenRef.current = false;
+			} else {
+				window.setTimeout(() => {
+					holdingOpenRef.current = false;
+				}, 0);
+			}
+		});
 	}, [actions, insertAtCursor]);
 
 	const effectiveVisibility = visibility;
@@ -164,17 +180,16 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 	const openFullEditor = useCallback(() => {
 		void actions.openCompose({
 			initialText: text || undefined,
-			initialCw: cwOpen && cw ? cw : undefined,
+			initialCw: cwOpen ? cw : undefined,
 			initialVisibility: effectiveVisibility,
 			initialLocalOnly: effectiveLocalOnly,
+			// PostFormProps types full entities, while buildPostFormInitialState only maps PakkiAttachedFile / PakkiUserLite fields.
+			...(attachedFiles.length > 0 ? { initialFiles: attachedFiles as unknown as Misskey.entities.DriveFile[] } : {}),
+			...(effectiveVisibility === 'specified' && visibleUsers.length > 0
+				? { initialVisibleUsers: visibleUsers as unknown as Misskey.entities.User[] }
+				: {}),
 		});
-	}, [actions, cw, cwOpen, effectiveLocalOnly, effectiveVisibility, text]);
-
-	const handleCycleVisibility = useCallback(() => {
-		const idx = VISIBILITY_CYCLE.indexOf(visibility);
-		const next = VISIBILITY_CYCLE[(idx + 1) % VISIBILITY_CYCLE.length];
-		setVisibility(next);
-	}, [visibility]);
+	}, [actions, attachedFiles, cw, cwOpen, effectiveLocalOnly, effectiveVisibility, text, visibleUsers]);
 
 	const canSubmit = canPublishQuickNote({
 		text,
@@ -244,19 +259,7 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 		return null;
 	}
 
-	const hasDraftContent = text.length > 0
-		|| attachedFiles.length > 0
-		|| poll != null
-		|| cwOpen
-		|| visibleUsers.length > 0
-		|| reactionAcceptance != null
-		|| uploadingCount > 0;
-	const isExpanded = expanded || hasDraftContent;
-	const showAdvancedTools = moreToolsOpen
-		|| cwOpen
-		|| reactionAcceptance != null
-		|| effectiveLocalOnly
-		|| effectiveVisibility === 'specified';
+	const showAdvancedTools = moreToolsOpen || cwOpen || reactionAcceptance != null;
 
 	return (
 		<section
@@ -275,7 +278,11 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 					setExpanded(true);
 				}
 			}}
-			onDragLeave={() => setDragOver(false)}
+			onDragLeave={(ev) => {
+				if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) {
+					setDragOver(false);
+				}
+			}}
 			onDrop={(ev) => {
 				ev.preventDefault();
 				setDragOver(false);
@@ -284,7 +291,12 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 				if (files.length > 0) void handleUploadFiles(files);
 			}}
 			onBlur={(ev) => {
-				if (hasDraftContent || holdingOpenRef.current) return;
+				if (
+					hasDraftContent
+					|| holdingOpenRef.current
+					|| getTopDismissableLayerZIndex() > 0
+					|| getOverlaySnapshot().modals.reactionPicker != null
+				) return;
 				const nextTarget = ev.relatedTarget;
 				if (nextTarget instanceof Node && sectionRef.current?.contains(nextTarget)) return;
 				setExpanded(false);
@@ -395,7 +407,8 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 						onPickEmoji={handlePickEmoji}
 						onToggleCw={() => setCwOpen((prev) => !prev)}
 						onToggleAdvancedTools={() => setMoreToolsOpen((prev) => !prev)}
-						onCycleVisibility={handleCycleVisibility}
+						onChangeVisibility={setVisibility}
+						disablePublic={Boolean(getAccount()?.isSilenced)}
 						onToggleLocalOnly={() => setLocalOnly((prev) => !prev)}
 						onChangeReactionAcceptance={setReactionAcceptance}
 						onOpenFullEditor={openFullEditor}

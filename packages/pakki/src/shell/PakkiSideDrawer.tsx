@@ -66,6 +66,30 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 		zIndex: 0,
 	});
 
+	useEffect(() => {
+		const el = drawerRef.current;
+		if (!el || !isOpen) return;
+		const blurTouchButton = () => {
+			const activeEl = window.document.activeElement;
+			if (activeEl instanceof HTMLButtonElement && el.contains(activeEl)) {
+				activeEl.blur();
+			}
+		};
+		const onTouchPointerEnd = (ev: PointerEvent) => {
+			if (ev.pointerType !== 'mouse') {
+				window.requestAnimationFrame(blurTouchButton);
+			}
+		};
+		el.addEventListener('pointerup', onTouchPointerEnd, { passive: true });
+		el.addEventListener('pointercancel', onTouchPointerEnd, { passive: true });
+		el.addEventListener('scroll', blurTouchButton, { passive: true });
+		return () => {
+			el.removeEventListener('pointerup', onTouchPointerEnd);
+			el.removeEventListener('pointercancel', onTouchPointerEnd);
+			el.removeEventListener('scroll', blurTouchButton);
+		};
+	}, [isOpen]);
+
 	const refreshAccounts = useCallback(async () => {
 		try {
 			const next = await actions.loadStoredAccounts();

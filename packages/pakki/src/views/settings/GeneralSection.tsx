@@ -6,6 +6,7 @@
 import { memo, useMemo } from 'react';
 import { i18n, resolveActiveLang, tr } from '@/core/i18n.js';
 import { langmap } from '@/core/langmap.js';
+import { getPakkiCopy } from '@/core/pakki-copy.js';
 import { isPakkiLockedPrefKey } from '@/core/pakki-locks.js';
 import { commitPref, usePref } from '@/core/preferences.js';
 import { pakkiStorage } from '@/core/storage.js';
@@ -17,8 +18,6 @@ import styles from '@/views/settings/settings.module.scss';
 
 export const GeneralSection = memo(() => {
 	const pakkiFont = usePref('pakkiFont');
-	const pakkiFontFamily = usePref('pakkiFontFamily');
-	const pakkiSerifPreset = usePref('pakkiSerifPreset');
 	const pakkiContrast = usePref('pakkiContrast');
 
 	const animation = usePref('animation');
@@ -62,52 +61,29 @@ export const GeneralSection = memo(() => {
 					/>
 
 					<div className={styles.stackSm}>
-						<span className={styles.mutedText}>Pakki Font Mode</span>
+						<span className={styles.mutedText}>{getPakkiCopy('pakkiFontSetting')}</span>
 						<SegmentedControl<PakkiFontPreset>
 							full
 							value={pakkiFont}
 							onChange={(next) => setPakkiFontPreset(next)}
 							items={[
-								{ value: 'serif', label: 'Serif' },
-								{ value: 'sans', label: 'Sans' },
-								{ value: 'system', label: 'System' },
-							]}
-						/>
-					</div>
-
-					<div className={styles.splitGrid}>
-						<Select
-							label="Font Family Preference"
-							value={pakkiFontFamily}
-							onChange={(next) => commitPref('pakkiFontFamily', next)}
-							options={[
-								{ value: 'sans', label: 'Sans-serif' },
-								{ value: 'serif', label: 'Serif' },
-								{ value: 'mono', label: 'Monospace' },
-							]}
-						/>
-						<Select
-							label="Serif Style Preset"
-							value={pakkiSerifPreset}
-							onChange={(next) => commitPref('pakkiSerifPreset', next)}
-							options={[
-								{ value: 'classic', label: 'Classic Editorial' },
-								{ value: 'editorial', label: 'Modern Book' },
-								{ value: 'system', label: 'System Serif' },
+								{ value: 'serif', label: getPakkiCopy('pakkiFontSerif') },
+								{ value: 'sans', label: getPakkiCopy('pakkiFontSans') },
+								{ value: 'system', label: getPakkiCopy('pakkiFontSystem') },
 							]}
 						/>
 					</div>
 
 					<div className={styles.stackSm}>
-						<span className={styles.mutedText}>Surface Contrast</span>
+						<span className={styles.mutedText}>{getPakkiCopy('pakkiContrastSetting')}</span>
 						<SegmentedControl<PakkiContrastLevel>
 							full
 							value={pakkiContrast}
 							onChange={(next) => setPakkiContrastLevel(next)}
 							items={[
-								{ value: 'low', label: 'Low' },
-								{ value: 'medium', label: 'Medium' },
-								{ value: 'high', label: 'High' },
+								{ value: 'low', label: getPakkiCopy('pakkiContrastLow') },
+								{ value: 'medium', label: getPakkiCopy('pakkiContrastMedium') },
+								{ value: 'high', label: getPakkiCopy('pakkiContrastHigh') },
 							]}
 						/>
 					</div>

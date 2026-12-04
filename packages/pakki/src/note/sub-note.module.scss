@@ -35,8 +35,10 @@
 				box-shadow: var(--pakki-shadow-floating);
 			}
 
-			&:hover > .fadeLabel {
-				background: var(--pakki-surface-control-hover);
+			@media (hover: hover) and (pointer: fine) {
+				&:hover > .fadeLabel {
+					background: var(--pakki-surface-control-hover);
+				}
 			}
 		}
 	}
@@ -65,8 +67,10 @@
 	cursor: pointer;
 	transition: background-color 140ms ease, border-color 140ms ease;
 
-	&:hover {
-		background: var(--pakki-surface-control-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-control-hover);
+		}
 	}
 }
 

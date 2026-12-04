@@ -162,14 +162,30 @@
 	opacity: 0.5;
 }
 
+.groupedUsers {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin: 4px 0 6px;
+}
+
+.groupedChip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.groupedAvatar {
+	width: 24px;
+	height: 24px;
+	display: inline-block;
+}
+
 .quoteStart {
 	margin-right: 4px;
-	position: relative;
-
-	&::before {
-		position: absolute;
-		transform: rotate(180deg);
-	}
+	display: inline-flex;
+	transform: rotate(180deg);
 }
 
 .quoteEnd {
@@ -193,8 +209,10 @@
 	background: transparent;
 	color: var(--pakki-fg-muted);
 
-	&:hover {
-		background: var(--pakki-surface-control);
-		color: var(--MI_THEME-fg);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-control);
+			color: var(--MI_THEME-fg);
+		}
 	}
 }

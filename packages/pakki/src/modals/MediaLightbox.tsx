@@ -35,6 +35,7 @@ const LightboxLayer = memo(({
 	const rootRef = useRef<HTMLDivElement | null>(null);
 	const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 	const stageRef = useRef<HTMLDivElement | null>(null);
+	const didDragRef = useRef(false);
 	const scaleRef = useRef(scale);
 	const panRef = useRef(pan);
 	scaleRef.current = scale;
@@ -114,6 +115,11 @@ const LightboxLayer = memo(({
 
 		const onDown = (ev: PointerEvent) => {
 			if (ev.button !== 0 || !ev.isPrimary) return;
+			const targetEl = ev.target instanceof Element
+				? ev.target
+				: (ev.target instanceof Node ? ev.target.parentElement : null);
+			if (targetEl?.closest('video, audio, button, input, a')) return;
+			didDragRef.current = false;
 			springX.stop();
 			springY.stop();
 			dragging = true;
@@ -143,11 +149,15 @@ const LightboxLayer = memo(({
 			lastT = now;
 
 			if (mode === 'pan') {
+				if (Math.abs(dx) >= 4 || Math.abs(dy) >= 4) {
+					didDragRef.current = true;
+				}
 				setPan({ x: startPanX + dx, y: startPanY + dy });
 				return;
 			}
 			if (mode === 'undecided') {
 				if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+				didDragRef.current = true;
 				mode = Math.abs(dx) > Math.abs(dy) * 1.15 ? 'swipeX' : 'dismissY';
 			}
 			if (mode === 'swipeX') {
@@ -325,9 +335,16 @@ const LightboxLayer = memo(({
 				ref={stageRef}
 				className={styles.lightboxStage}
 				data-pakki-lightbox-stage="true"
-				onClick={(ev) => ev.stopPropagation()}
-				onDoubleClick={() => {
-					if (isVideo || isAudio) return;
+				onClick={(ev) => {
+					ev.stopPropagation();
+					const dragged = didDragRef.current;
+					didDragRef.current = false;
+					if (!dragged && ev.target === ev.currentTarget) {
+						closeLightbox();
+					}
+				}}
+				onDoubleClick={(ev) => {
+					if (isVideo || isAudio || ev.target === ev.currentTarget) return;
 					if (scale > 1.05) {
 						resetTransform();
 					} else {
@@ -343,14 +360,36 @@ const LightboxLayer = memo(({
 					}}
 				>
 					{isVideo ? (
-						<video src={file.url} controls autoPlay className={styles.lightboxMedia} />
+						<video
+							src={file.url}
+							controls
+							autoPlay
+							className={styles.lightboxMedia}
+							style={file.comment ? { maxHeight: '74dvh' } : undefined}
+						/>
 					) : isAudio ? (
 						<audio src={file.url} controls autoPlay />
 					) : (
-						<img src={file.url} alt={file.comment ?? file.name} className={styles.lightboxMedia} draggable={false} />
+						<img
+							src={file.url}
+							alt={file.comment ?? file.name}
+							className={styles.lightboxMedia}
+							style={file.comment ? { maxHeight: '74dvh' } : undefined}
+							draggable={false}
+						/>
 					)}
 				</div>
 			</div>
+
+			{file.comment && (
+				<div
+					className={cx(polish.lightboxCaption, total > 1 && polish.lightboxCaptionAboveDots)}
+					data-pakki-lightbox-caption="true"
+					onClick={(ev) => ev.stopPropagation()}
+				>
+					{file.comment}
+				</div>
+			)}
 
 			{total > 1 && (
 				<button

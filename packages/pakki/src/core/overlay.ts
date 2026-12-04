@@ -26,7 +26,7 @@ export type DialogEntry =
 export type ActiveModalState = {
 	postForm: { props: PostFormProps } | null;
 	lightbox: { files: Misskey.entities.DriveFile[]; index: number } | null;
-	reactionPicker: { anchorEl: HTMLElement | null; onChosen: (emoji: string) => void } | null;
+	reactionPicker: { anchorEl: HTMLElement | null; onChosen: (emoji: string) => void; mode?: 'reaction' | 'emoji' } | null;
 	drivePicker: { multiple: boolean; resolve: (files: PakkiAttachedFile[]) => void } | null;
 	userPicker: { resolve: (user: Misskey.entities.UserLite | null) => void } | null;
 	contextMenu: { x: number; y: number; items: ContextMenuItem[] } | null;
@@ -112,10 +112,14 @@ export function closeLightbox(): void {
 	}));
 }
 
-export function openReactionPicker(anchorEl: HTMLElement | null, onChosen: (emoji: string) => void): void {
+export function openReactionPicker(
+	anchorEl: HTMLElement | null,
+	onChosen: (emoji: string) => void,
+	opts?: { mode?: 'reaction' | 'emoji' },
+): void {
 	updateState((prev) => ({
 		...prev,
-		modals: { ...prev.modals, reactionPicker: { anchorEl, onChosen } },
+		modals: { ...prev.modals, reactionPicker: { anchorEl, onChosen, mode: opts?.mode ?? 'reaction' } },
 	}));
 }
 

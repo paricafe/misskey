@@ -112,26 +112,35 @@ export const ImageCropModalHost = memo(() => {
 		}
 	}, [offset.x, offset.y, zoom]);
 
+	const drawRef = useRef(draw);
+	drawRef.current = draw;
+
 	useEffect(() => {
-		if (!req) return;
+		if (!req) {
+			imgRef.current = null;
+			return;
+		}
+		let cancelled = false;
 		setZoom(1);
 		setOffset({ x: 0, y: 0 });
 		const url = window.URL.createObjectURL(req.file);
 		const img = new window.Image();
 		img.onload = () => {
+			if (cancelled) return;
 			imgRef.current = img;
-			draw();
+			drawRef.current();
 		};
 		img.src = url;
 		return () => {
+			cancelled = true;
 			imgRef.current = null;
 			window.URL.revokeObjectURL(url);
 		};
-	}, [draw, req]);
+	}, [req]);
 
 	useEffect(() => {
 		draw();
-	}, [draw]);
+	}, [draw, viewH, viewW]);
 
 	const commitCrop = () => {
 		const img = imgRef.current;
@@ -199,6 +208,7 @@ export const ImageCropModalHost = memo(() => {
 						});
 					}}
 					onPointerUp={() => { dragRef.current.active = false; }}
+					onPointerCancel={() => { dragRef.current.active = false; }}
 					onWheel={(ev) => {
 						ev.preventDefault();
 						setZoom((z) => Math.max(1, Math.min(4, Number((z - ev.deltaY * 0.002).toFixed(2)))));

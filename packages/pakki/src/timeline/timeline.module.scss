@@ -70,8 +70,10 @@
 	align-items: center;
 	gap: 6px;
 
-	&:hover {
-		background: var(--pakki-cta-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-cta-hover);
+		}
 	}
 }
 
@@ -97,9 +99,11 @@
 	cursor: pointer;
 	transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out);
 
-	&:hover {
-		background: var(--pakki-surface-control);
-		color: var(--MI_THEME-fg);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-control);
+			color: var(--MI_THEME-fg);
+		}
 	}
 }
 
@@ -131,8 +135,10 @@
 	font-weight: 700;
 	cursor: pointer;
 
-	&:hover {
-		background: var(--pakki-cta-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-cta-hover);
+		}
 	}
 }
 

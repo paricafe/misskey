@@ -116,9 +116,11 @@
 	background: transparent;
 	color: var(--MI_THEME-fg);
 
-	&:hover {
-		background: var(--MI_THEME-accentedBg);
-		color: var(--MI_THEME-accent);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--MI_THEME-accentedBg);
+			color: var(--MI_THEME-accent);
+		}
 	}
 }
 

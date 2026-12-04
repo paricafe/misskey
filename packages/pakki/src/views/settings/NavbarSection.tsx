@@ -6,6 +6,7 @@
 import { memo, useMemo } from 'react';
 import { i18n, tr } from '@/core/i18n.js';
 import { confirmDialog, showToast } from '@/core/overlay.js';
+import { getPakkiCopy } from '@/core/pakki-copy.js';
 import { commitPref, usePref } from '@/core/preferences.js';
 import { useSession } from '@/core/session.js';
 import {
@@ -105,6 +106,7 @@ export const NavbarSection = memo(() => {
 										size="sm"
 										icon="arrow-up"
 										iconOnly
+										aria-label={`${getPakkiCopy('moveUp')}: ${item.label}`}
 										disabled={idx === 0}
 										onClick={() => movePrimary(item.id, -1)}
 									/>
@@ -112,6 +114,7 @@ export const NavbarSection = memo(() => {
 										size="sm"
 										icon="arrow-down"
 										iconOnly
+										aria-label={`${getPakkiCopy('moveDown')}: ${item.label}`}
 										disabled={idx === nav.primary.length - 1}
 										onClick={() => movePrimary(item.id, 1)}
 									/>
@@ -120,6 +123,7 @@ export const NavbarSection = memo(() => {
 										variant="danger"
 										icon="x"
 										iconOnly
+										aria-label={`${tr(i18n.ts.remove, 'Remove')}: ${item.label}`}
 										disabled={item.id === 'timeline'}
 										onClick={() => commitPref('pakkiNavPrimaryIds', removeItemFromPrimaryNav(currentPrimaryIds, item.id))}
 									/>
@@ -169,6 +173,7 @@ export const NavbarSection = memo(() => {
 										size="sm"
 										icon="arrow-up"
 										iconOnly
+										aria-label={`${getPakkiCopy('moveUp')}: ${item.label}`}
 										disabled={idx === 0}
 										onClick={() => moveDrawer(item.id, -1)}
 									/>
@@ -176,6 +181,7 @@ export const NavbarSection = memo(() => {
 										size="sm"
 										icon="arrow-down"
 										iconOnly
+										aria-label={`${getPakkiCopy('moveDown')}: ${item.label}`}
 										disabled={idx === nav.mobileDrawer.length - 1}
 										onClick={() => moveDrawer(item.id, 1)}
 									/>

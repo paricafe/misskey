@@ -8,7 +8,7 @@ import { i18n } from '@/core/i18n.js';
 import type { PakkiAttachedFile, PakkiNoteVisibility, PakkiPollDraft, PakkiUserLite } from '@/core/types.js';
 import { cx } from '@/shell/h.js';
 import composerStyles from '@/shell/pakki-composer.module.scss';
-import { Icon, Spinner } from '@/ui/index.js';
+import { Icon, Select, Spinner, type SelectOption } from '@/ui/index.js';
 
 type PakkiComposerExtrasProps = {
 	attachedFiles: PakkiAttachedFile[];
@@ -48,6 +48,11 @@ export const PakkiComposerExtras = memo<PakkiComposerExtrasProps>(({
 	onAddRecipient,
 	onRemoveRecipient,
 }) => {
+	const pollExpiryOptions: SelectOption<string>[] = POLL_EXPIRY_OPTIONS.map((opt) => ({
+		value: opt.value,
+		label: opt.label(),
+	}));
+
 	const hasContent = visibility === 'specified'
 		|| attachedFiles.length > 0
 		|| uploadingCount > 0
@@ -221,20 +226,17 @@ export const PakkiComposerExtras = memo<PakkiComposerExtrasProps>(({
 							/>
 							<span>{i18n.ts._poll.canMultipleVote}</span>
 						</label>
-						<select
+						<Select<string>
 							value={String(poll.expiredAfter ?? 0)}
 							disabled={submitting}
-							className={composerStyles.compactSelect}
-							aria-label={i18n.ts._poll.expiration}
-							onChange={(ev) => {
-								const ms = Number(ev.target.value);
+							searchable={false}
+							className={composerStyles.pollExpirySelect}
+							options={pollExpiryOptions}
+							onChange={(val) => {
+								const ms = Number(val);
 								onChangePoll({ ...poll, expiredAfter: ms > 0 ? ms : null });
 							}}
-						>
-							{POLL_EXPIRY_OPTIONS.map((opt) => (
-								<option key={opt.value} value={opt.value}>{opt.label()}</option>
-							))}
-						</select>
+						/>
 					</div>
 				</div>
 			)}

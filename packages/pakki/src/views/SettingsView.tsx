@@ -7,13 +7,14 @@ import { memo, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { signoutPakki } from '@/core/account-ops.js';
 import { getI18nVersion, i18n, subscribeI18n, tr } from '@/core/i18n.js';
 import { confirmDialog, showToast } from '@/core/overlay.js';
+import { getPakkiCopy } from '@/core/pakki-copy.js';
 import { setStoreVal, useStoreVal } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
 import { clearClientCache, switchUiMode, useSession } from '@/core/session.js';
 import { Avatar } from '@/note/Primitives.js';
 import { cx } from '@/shell/h.js';
 import { Button, Icon, Input } from '@/ui/index.js';
-import { PageWithHeader, type PakkiPageHeaderAction } from '@/views/PageWithHeader.js';
+import { PageWithHeader } from '@/views/PageWithHeader.js';
 import { InfoBanner } from '@/views/settings/helpers.js';
 import {
 	SETTINGS_CATEGORIES,
@@ -71,19 +72,6 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 	const emailNotConfigured = Boolean(me && inst.enableEmail && (me.email == null || !me.emailVerified));
 	const storagePersistenceSupported = typeof window !== 'undefined' && window.isSecureContext && 'storage' in window.navigator;
 
-	const headerActions = useMemo<PakkiPageHeaderAction[]>(() => [
-		{
-			icon: 'switch-horizontal',
-			text: `${tr(i18n.ts.switchUi, 'UI')}: ${tr(i18n.ts.default, 'Default')}`,
-			handler: () => switchUiMode('default'),
-		},
-		{
-			icon: 'layout-grid',
-			text: 'Deck',
-			handler: () => switchUiMode('deck'),
-		},
-	], []);
-
 	const handleClearCache = async () => {
 		await clearClientCache();
 	};
@@ -102,7 +90,10 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 		const granted = await window.navigator.storage.persist().catch(() => false);
 		setStoragePersisted(granted);
 		setStoreVal('showStoragePersistenceSuggestion', false);
-		showToast(granted ? 'Persistent storage granted' : 'Browser declined persistent storage', granted ? 'success' : 'info');
+		showToast(
+			getPakkiCopy(granted ? 'persistStorageGranted' : 'persistStorageDeclined'),
+			granted ? 'success' : 'info',
+		);
 	};
 
 	const renderNavButton = (entry: (typeof SETTINGS_REGISTRY)[number]) => {
@@ -134,9 +125,8 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 
 	return (
 		<PageWithHeader
-			title={activeEntry ? activeEntry.getLabel() : tr(i18n.ts.settings, 'Settings')}
-			icon={activeEntry ? activeEntry.icon : 'settings'}
-			actions={headerActions}
+			title={narrow && activeEntry ? activeEntry.getLabel() : tr(i18n.ts.settings, 'Settings')}
+			icon={narrow && activeEntry ? activeEntry.icon : 'settings'}
 		>
 			<div className="_spacer" style={{ '--MI_SPACER-min': '16px', '--MI_SPACER-max': '24px' } as React.CSSProperties}>
 				<div className="_content">
@@ -154,10 +144,10 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 										</div>
 										<div className={styles.quickActions}>
 											<Button size="sm" icon="switch-horizontal" onClick={() => switchUiMode('default')}>
-												Default UI
+												{getPakkiCopy('defaultUi')}
 											</Button>
 											<Button size="sm" icon="layout-grid" onClick={() => switchUiMode('deck')}>
-												Deck UI
+												{getPakkiCopy('deckUi')}
 											</Button>
 											<Button size="sm" icon="trash" onClick={() => void handleClearCache()}>
 												{tr(i18n.ts.clearCache, 'Clear Cache')}
@@ -187,15 +177,15 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 										actions={(
 											<>
 												<Button size="sm" variant="tonal" onClick={() => void handleRequestPersistence()}>
-													Persist Storage
+													{getPakkiCopy('persistStorageAction')}
 												</Button>
 												<Button size="sm" onClick={() => setStoreVal('showStoragePersistenceSuggestion', false)}>
-													Dismiss
+													{getPakkiCopy('dismiss')}
 												</Button>
 											</>
 										)}
 									>
-										Enable persistent browser storage to protect local preferences and cache.
+										{getPakkiCopy('persistStorageHint')}
 									</InfoBanner>
 								)}
 
@@ -204,15 +194,15 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 										actions={(
 											<>
 												<Button size="sm" variant="tonal" onClick={() => navigateTo('/settings/preferences-backups')}>
-													Backups
+													{tr(i18n.ts.preferencesBackups, getPakkiCopy('cloudBackupAction'))}
 												</Button>
 												<Button size="sm" onClick={() => setStoreVal('showPreferencesAutoCloudBackupSuggestion', false)}>
-													Dismiss
+													{getPakkiCopy('dismiss')}
 												</Button>
 											</>
 										)}
 									>
-										Save a cloud backup of your Pakki preferences profile.
+										{getPakkiCopy('cloudBackupHint')}
 									</InfoBanner>
 								)}
 
@@ -251,22 +241,14 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 
 						{showMain && activeSectionId && activeEntry && (
 							<div className={styles.main}>
-								<header className={styles.stickySubHeader} data-pakki-settings-header="true">
-									{narrow && (
-										<Button
-											size="sm"
-											variant="ghost"
-											icon="arrow-left"
-											iconOnly
-											aria-label={tr(i18n.ts.goBack, 'Back')}
-											onClick={() => navigateTo('/settings', { mode: 'replace' })}
-										/>
-									)}
-									<span className={styles.subHeaderIcon}>
-										<Icon name={activeEntry.icon} size={20} />
-									</span>
-									<h1 className={styles.subHeaderTitle}>{activeEntry.getLabel()}</h1>
-								</header>
+								{!narrow && (
+									<header className={styles.stickySubHeader} data-pakki-settings-header="true">
+										<span className={styles.subHeaderIcon}>
+											<Icon name={activeEntry.icon} size={20} />
+										</span>
+										<h1 className={styles.subHeaderTitle}>{activeEntry.getLabel()}</h1>
+									</header>
+								)}
 								<SectionRouter sectionId={activeSectionId} subParam={resolvedRoute?.subParam} />
 							</div>
 						)}

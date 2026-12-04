@@ -20,8 +20,10 @@
 	font-size: 95%;
 	text-align: center;
 
-	&:hover {
-		background: var(--pakki-surface-control-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-control-hover);
+		}
 	}
 }
 
@@ -144,8 +146,10 @@
 	cursor: pointer;
 	transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out);
 
-	&:hover {
-		color: var(--MI_THEME-fg);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			color: var(--MI_THEME-fg);
+		}
 	}
 }
 

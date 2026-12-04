@@ -156,8 +156,10 @@
 	opacity: 0.7;
 	cursor: pointer;
 
-	&:hover {
-		text-decoration: underline;
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			text-decoration: underline;
+		}
 	}
 }
 
@@ -257,8 +259,10 @@
 	pointer-events: none;
 	background: linear-gradient(0deg, var(--pakki-surface), color(from var(--pakki-surface) srgb r g b / 0));
 
-	&:hover > .collapsedLabel {
-		background: var(--pakki-surface-control-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover > .collapsedLabel {
+			background: var(--pakki-surface-control-hover);
+		}
 	}
 }
 
@@ -393,8 +397,10 @@
 .pakkiRenoteActive {
 	color: var(--MI_THEME-success) !important;
 
-	&:hover {
-		color: var(--MI_THEME-success) !important;
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			color: var(--MI_THEME-success) !important;
+		}
 	}
 }
 

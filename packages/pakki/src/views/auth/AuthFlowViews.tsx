@@ -419,17 +419,17 @@ export function SignupView({ inviteCode: propInviteCode }: { inviteCode?: string
 						disabled={busy}
 					/>
 
-					{(instance.emailRequiredForSignup || email.length > 0) ? (
-						<Input
-							label={tKey('email', 'Email Address')}
-							type="email"
-							value={email}
-							onChange={setEmail}
-							placeholder="you@example.com"
-							icon="mail"
-							disabled={busy}
-						/>
-					) : null}
+					<Input
+						label={instance.emailRequiredForSignup
+							? tKey('emailAddress', 'Email Address')
+							: `${tKey('emailAddress', 'Email Address')} (${tKey('optional', 'optional')})`}
+						type="email"
+						value={email}
+						onChange={setEmail}
+						placeholder="you@example.com"
+						icon="mail"
+						disabled={busy}
+					/>
 
 					<Input
 						label={tKey('password', 'Password')}

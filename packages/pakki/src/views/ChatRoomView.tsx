@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
 import type { UnifiedChatMessage } from '@/core/direct-message.js';
@@ -18,6 +18,7 @@ import { Avatar, TimeText, UserNameText } from '@/note/Primitives.js';
 import { cx } from '@/shell/h.js';
 import { getSeparatorInfo, isSeparatorNeeded } from '@/timeline/date-separator.js';
 import { Button, Icon, Input, Spinner } from '@/ui/index.js';
+import { useAutosizeTextarea } from '@/ui/use-autosize-textarea.js';
 import styles from '@/views/chat.module.scss';
 import { ChatRoomInfoPanel, ChatRoomMembersPanel } from '@/views/features/ChatRoomPanels.js';
 import headerStyles from '@/views/page-header.module.scss';
@@ -30,10 +31,13 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 	const sendOnEnter = usePref('chat.sendOnEnter');
 	const [tab, setTab] = useState<'chat' | 'search' | 'members' | 'info'>('chat');
 	const [searchQuery, setSearchQuery] = useState('');
+	const [submittedQuery, setSubmittedQuery] = useState('');
+	const [searching, setSearching] = useState(false);
 	const [roomOverride, setRoomOverride] = useState<Misskey.entities.ChatRoom | null>(null);
 	const [reactionOverrides, setReactionOverrides] = useState<Record<string, Record<string, boolean>>>({});
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 	const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
+	const searchSeqRef = useRef(0);
 
 	const {
 		me,
@@ -60,6 +64,62 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 	useEffect(() => {
 		setRoomOverride(room);
 	}, [room]);
+
+	useEffect(() => {
+		searchSeqRef.current += 1;
+		setSearchQuery('');
+		setSubmittedQuery('');
+		setSearching(false);
+	}, [kind, target]);
+
+	useAutosizeTextarea(textAreaRef, text, {
+		enabled: tab === 'chat',
+		minHeight: 40,
+		maxHeight: 160,
+	});
+
+	const insertEmojiAtCursor = useCallback((snippet: string) => {
+		const el = textAreaRef.current;
+		if (!el) {
+			setText((prev) => `${prev}${snippet}`);
+			return;
+		}
+		const start = el.selectionStart ?? el.value.length;
+		const end = el.selectionEnd ?? start;
+		setText((prev) => {
+			const safeStart = Math.max(0, Math.min(start, prev.length));
+			const safeEnd = Math.max(safeStart, Math.min(end, prev.length));
+			return `${prev.slice(0, safeStart)}${snippet}${prev.slice(safeEnd)}`;
+		});
+		window.requestAnimationFrame(() => {
+			el.focus();
+			const caret = start + snippet.length;
+			el.setSelectionRange(caret, caret);
+		});
+	}, [setText]);
+
+	const handlePickDriveFile = useCallback(async () => {
+		const picked = await openDrivePicker(false);
+		const f = picked[0];
+		if (!f) return;
+		const full = await pakkiApi<Misskey.entities.DriveFile>('drive/files/show', { fileId: f.id }).catch(() => null);
+		if (full) setAttachedFile(full);
+	}, [setAttachedFile]);
+
+	const handleSearch = useCallback(async () => {
+		const q = searchQuery.trim();
+		if (!q) return;
+		const seq = ++searchSeqRef.current;
+		setSubmittedQuery(q);
+		setSearching(true);
+		try {
+			await searchConversation(q);
+		} finally {
+			if (searchSeqRef.current === seq) {
+				setSearching(false);
+			}
+		}
+	}, [searchConversation, searchQuery]);
 
 	const activeRoom = roomOverride ?? room;
 
@@ -157,11 +217,14 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 					<div className={styles.composerCard}>
 						<textarea
 							ref={textAreaRef}
-							className={cx('_acrylic', styles.composerTextarea)}
+							rows={1}
+							className={styles.composerTextarea}
 							value={text}
 							placeholder={i18n.ts.inputMessageHere}
+							aria-label={i18n.ts.inputMessageHere}
 							onChange={(ev) => setText(ev.target.value)}
 							onKeyDown={(ev) => {
+								if (ev.nativeEvent.isComposing || ev.key === 'Process' || ev.keyCode === 229) return;
 								if (ev.key === 'Enter' && ((sendOnEnter && !ev.shiftKey) || (!sendOnEnter && (ev.ctrlKey || ev.metaKey)))) {
 									ev.preventDefault();
 									void sendMessage();
@@ -169,42 +232,45 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 							}}
 						/>
 						{attachedFile && (
-							<button
-								type="button"
-								className={cx('_button', styles.attachedFileChip)}
-								aria-label={`${i18n.ts.remove}: ${attachedFile.name}`}
-								onClick={() => setAttachedFile(null)}
-							>
-								<span>{attachedFile.name}</span>
-								<Icon name="x" />
-							</button>
+							<div className={styles.attachedRow}>
+								<button
+									type="button"
+									className={cx('_button', styles.attachedFileChip)}
+									aria-label={`${i18n.ts.remove}: ${attachedFile.name}`}
+									onClick={() => setAttachedFile(null)}
+								>
+									<Icon name="paperclip" size={14} />
+									<span className={styles.attachedFileName}>{attachedFile.name}</span>
+									<Icon name="x" size={14} />
+								</button>
+							</div>
 						)}
 						<div className={styles.composerBar}>
 							<button
 								type="button"
 								className={cx('_button', styles.composerBtn)}
-								aria-label={i18n.ts.attachFile}
-								title={i18n.ts.attachFile}
+								aria-label={`${i18n.ts.attachFile} (${i18n.ts.upload})`}
+								title={`${i18n.ts.attachFile} (${i18n.ts.upload})`}
 								onClick={() => fileInputRef.current?.click()}
-								onContextMenu={(ev) => {
-									ev.preventDefault();
-									void openDrivePicker(false).then(async (picked) => {
-										const f = picked[0];
-										if (!f) return;
-										const full = await pakkiApi<Misskey.entities.DriveFile>('drive/files/show', { fileId: f.id }).catch(() => null);
-										if (full) setAttachedFile(full);
-									});
-								}}
 							>
 								<Icon name="photo-plus" />
 							</button>
 							<button
 								type="button"
 								className={cx('_button', styles.composerBtn)}
-								aria-label={i18n.ts.reaction}
-								title={i18n.ts.reaction}
+								aria-label={`${i18n.ts.attachFile} (${i18n.ts.fromDrive})`}
+								title={`${i18n.ts.attachFile} (${i18n.ts.fromDrive})`}
+								onClick={() => void handlePickDriveFile()}
+							>
+								<Icon name="cloud" />
+							</button>
+							<button
+								type="button"
+								className={cx('_button', styles.composerBtn)}
+								aria-label={i18n.ts.emoji}
+								title={i18n.ts.emoji}
 								onClick={(ev) => {
-									openReactionPicker(ev.currentTarget, (emoji) => setText((prev) => `${prev}${emoji}`));
+									openReactionPicker(ev.currentTarget, insertEmojiAtCursor, { mode: 'emoji' });
 								}}
 							>
 								<Icon name="mood-happy" />
@@ -311,26 +377,69 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 				) : tab === 'search' ? (
 					<div className="_gaps">
 						<form
-							style={{ display: 'flex', gap: '8px', alignItems: 'center' }}
+							className={styles.searchForm}
 							onSubmit={(ev) => {
 								ev.preventDefault();
-								void searchConversation(searchQuery);
+								void handleSearch();
 							}}
 						>
-							<div style={{ flex: 1 }}>
-								<Input type="search" value={searchQuery} placeholder={i18n.ts._chat.searchMessages} onChange={setSearchQuery} />
+							<div className={styles.searchInputWrap}>
+								<Input
+									type="search"
+									value={searchQuery}
+									placeholder={i18n.ts._chat.searchMessages}
+									onChange={setSearchQuery}
+								/>
 							</div>
-							<Button type="submit" variant="primary" icon="search">{i18n.ts.search}</Button>
+							<Button
+								type="submit"
+								variant="primary"
+								icon="search"
+								loading={searching}
+								disabled={searching || !searchQuery.trim()}
+							>
+								{i18n.ts.search}
+							</Button>
 						</form>
-						{searchHits.map((m) => (
-							<div key={m.id} className={styles.historyItem}>
-								<Avatar user={m.fromUser} className={styles.historyAvatar} />
-								<div className={styles.historyMain}>
-									<div className={styles.historyTitle}><UserNameText user={m.fromUser} /></div>
-									<div className={styles.historyPreview}>{m.text}</div>
-								</div>
+						{searching ? (
+							<div className={styles.searchState}>
+								<Spinner size="md" />
 							</div>
-						))}
+						) : submittedQuery && searchHits.length === 0 ? (
+							<div className={styles.searchState}>
+								<Icon name="search" size={24} className={styles.searchStateIcon} />
+								<div className={styles.searchStateText}>{i18n.ts._pakki.noResults}</div>
+							</div>
+						) : !submittedQuery && searchHits.length === 0 ? (
+							<div className={styles.searchState}>
+								<Icon name="search" size={22} className={styles.searchStateIcon} />
+								<div className={styles.searchStateText}>{i18n.ts._chat.searchMessages}</div>
+							</div>
+						) : (
+							<div className={styles.searchResultsList}>
+								{searchHits.map((m) => {
+									const hitFiles = m.noteFiles ?? (m.file ? [m.file] : []);
+									return (
+										<div key={m.id} className={styles.searchHitItem}>
+											<Avatar user={m.fromUser} className={styles.searchHitAvatar} />
+											<div className={styles.searchHitMain}>
+												<div className={styles.searchHitHeader}>
+													<div className={styles.historyTitle}><UserNameText user={m.fromUser} /></div>
+													<div className={styles.historyTime}><TimeText time={m.createdAt} /></div>
+												</div>
+												{m.text && <div className={styles.searchHitBody}>{m.text}</div>}
+												{hitFiles.length > 0 && (
+													<div className={styles.searchHitAttachment}>
+														<Icon name="paperclip" size={13} />
+														<span>{hitFiles.map((f) => f.name).join(', ')}</span>
+													</div>
+												)}
+											</div>
+										</div>
+									);
+								})}
+							</div>
+						)}
 					</div>
 				) : tab === 'members' ? (
 					<ChatRoomMembersPanel room={activeRoom} members={members} me={me} />

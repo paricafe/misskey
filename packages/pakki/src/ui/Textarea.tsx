@@ -6,6 +6,7 @@
 import { memo, useId, useRef, useState, type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { cx } from '@/shell/h.js';
 import { Button } from '@/ui/Button.js';
+import { useAutosizeTextarea } from '@/ui/use-autosize-textarea.js';
 import styles from '@/ui/ui.module.scss';
 
 export type TextareaProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange'> & {
@@ -16,6 +17,8 @@ export type TextareaProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'o
 	saveLabel?: string;
 	code?: boolean;
 	tall?: boolean;
+	autosize?: boolean;
+	maxHeight?: number;
 	label?: ReactNode;
 	caption?: ReactNode;
 	error?: ReactNode;
@@ -31,6 +34,8 @@ export const Textarea = memo(({
 	saveLabel = 'Save',
 	code = false,
 	tall = false,
+	autosize = true,
+	maxHeight = 320,
 	label,
 	caption,
 	error,
@@ -42,6 +47,12 @@ export const Textarea = memo(({
 	const [saving, setSaving] = useState(false);
 	const composingRef = useRef(false);
 	const areaRef = useRef<HTMLTextAreaElement | null>(null);
+
+	useAutosizeTextarea(areaRef, value, {
+		enabled: autosize,
+		minHeight: tall ? 200 : 92,
+		maxHeight,
+	});
 
 	const triggerSave = async () => {
 		if (!onSave || saving) return;
@@ -92,7 +103,12 @@ export const Textarea = memo(({
 					ref={areaRef}
 					id={id}
 					value={value}
-					className={cx(styles.textareaCore, code && styles.textareaCode, tall && styles.textareaTall)}
+					className={cx(
+						styles.textareaCore,
+						code && styles.textareaCode,
+						tall && styles.textareaTall,
+						autosize && styles.textareaAutosize,
+					)}
 					onCompositionStart={() => { composingRef.current = true; }}
 					onCompositionEnd={() => { composingRef.current = false; }}
 					onChange={(ev) => onChange(ev.target.value)}

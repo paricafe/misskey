@@ -3,11 +3,12 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { openDrivePicker, openPostForm, showToast } from '@/core/overlay.js';
+import { navigateTo } from '@/core/router.js';
 import { getAccount } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
 import { SwipeableView } from '@/motion/gestures.js';
@@ -37,8 +38,29 @@ export const ChannelsView = memo(({
 	const [tab, setTab] = useState<HubTab>('featured');
 	const [channels, setChannels] = useState<Misskey.entities.Channel[] | null>(null);
 	const [searchQuery, setSearchQuery] = useState('');
+	const [debouncedQuery, setDebouncedQuery] = useState('');
 	const [searchType, setSearchType] = useState<'nameAndDescription' | 'nameOnly'>('nameAndDescription');
 	const [detail, setDetail] = useState<Misskey.entities.Channel | null>(null);
+	const [detailLoading, setDetailLoading] = useState(() => Boolean(propChannelId && (propMode ?? 'detail') !== 'hub'));
+	const [detailError, setDetailError] = useState(false);
+
+	const visibleTabs = useMemo<readonly HubTab[]>(
+		() => (me ? HUB_TABS : (['featured', 'search'] as const)),
+		[me],
+	);
+
+	useEffect(() => {
+		if (!visibleTabs.includes(tab)) {
+			setTab('featured');
+		}
+	}, [tab, visibleTabs]);
+
+	useEffect(() => {
+		const timer = window.setTimeout(() => {
+			setDebouncedQuery(searchQuery.trim());
+		}, 350);
+		return () => window.clearTimeout(timer);
+	}, [searchQuery]);
 
 	const [name, setName] = useState('');
 	const [desc, setDesc] = useState('');
@@ -66,14 +88,15 @@ export const ChannelsView = memo(({
 		setIsArchived(Boolean(ch?.isArchived));
 	}, []);
 
-	const loadHub = useCallback(async () => {
+	const loadHub = useCallback(async (queryOverride?: string) => {
 		if (tab === 'search') {
-			if (!searchQuery.trim()) {
+			const q = (queryOverride ?? debouncedQuery).trim();
+			if (!q) {
 				setChannels([]);
 				return;
 			}
 			const res = await pakkiApi<Misskey.entities.Channel[]>('channels/search', {
-				query: searchQuery.trim(),
+				query: q,
 				type: searchType,
 				limit: 20,
 			}).catch(() => []);
@@ -89,13 +112,22 @@ export const ChannelsView = memo(({
 					: 'channels/featured';
 		const res = await pakkiApi<Misskey.entities.Channel[]>(ep, ep === 'channels/featured' || ep === 'channels/my-favorites' ? {} : { limit: 20 }).catch(() => []);
 		setChannels(Array.isArray(res) ? res : []);
-	}, [searchQuery, searchType, tab]);
+	}, [debouncedQuery, searchType, tab]);
 
 	const loadDetail = useCallback(async () => {
 		if (!activeId) return;
-		const ch = await pakkiApi<Misskey.entities.Channel>('channels/show', { channelId: activeId }).catch(() => null);
-		setDetail(ch);
-		if (mode === 'edit') syncFormFromChannel(ch);
+		setDetailLoading(true);
+		setDetailError(false);
+		try {
+			const ch = await pakkiApi<Misskey.entities.Channel>('channels/show', { channelId: activeId });
+			setDetail(ch);
+			if (mode === 'edit') syncFormFromChannel(ch);
+		} catch {
+			setDetail(null);
+			setDetailError(true);
+		} finally {
+			setDetailLoading(false);
+		}
 	}, [activeId, mode, syncFormFromChannel]);
 
 	useEffect(() => {
@@ -134,6 +166,7 @@ export const ChannelsView = memo(({
 				});
 				setDetail(updated);
 				setMode('detail');
+				navigateTo(`/channels/${updated.id}`, { mode: 'replace' });
 			} else {
 				const created = await pakkiApi<Misskey.entities.Channel>('channels/create', {
 					name: name.trim(),
@@ -146,6 +179,7 @@ export const ChannelsView = memo(({
 				setDetail(created);
 				setActiveId(created.id);
 				setMode('detail');
+				navigateTo(`/channels/${created.id}`, { mode: 'replace' });
 			}
 			showToast(i18n.ts.saved);
 		} catch (err) {
@@ -175,7 +209,7 @@ export const ChannelsView = memo(({
 	};
 
 	const actions: PakkiPageHeaderAction[] = mode === 'hub' && me
-		? [{ icon: 'plus', text: tr(i18n.ts._channel?.create, 'Create channel'), handler: () => setMode('new') }]
+		? [{ icon: 'plus', text: tr(i18n.ts._channel?.create, 'Create channel'), handler: () => navigateTo('/channels/new') }]
 		: mode === 'detail' && detail
 			? [
 				...(me ? [{
@@ -187,10 +221,7 @@ export const ChannelsView = memo(({
 				...(me && me.id === detail.userId ? [{
 					icon: 'edit',
 					text: i18n.ts.edit,
-					handler: () => {
-						syncFormFromChannel(detail);
-						setMode('edit');
-					},
+					handler: () => navigateTo(`/channels/${detail.id}/edit`),
 				}] : []),
 			]
 			: [];
@@ -236,15 +267,26 @@ export const ChannelsView = memo(({
 								{mode === 'edit' && <Switch checked={isArchived} onChange={setIsArchived} label="Archived" />}
 							</div>
 							<div className={styles.rowBetween}>
-								<Button onClick={() => setMode(activeId ? 'detail' : 'hub')}>{i18n.ts.cancel}</Button>
+								<Button onClick={() => navigateTo(activeId ? `/channels/${activeId}` : '/channels')}>{i18n.ts.cancel}</Button>
 								<Button variant="primary" icon="check" loading={saving} disabled={!name.trim()} onClick={() => void saveChannel()}>
 									{i18n.ts.save}
 								</Button>
 							</div>
 						</div>
 					) : mode === 'detail' ? (
-						!detail ? (
+						detailLoading ? (
 							<div className={styles.centerBox}><Spinner size="md" inline /></div>
+						) : detailError || !detail ? (
+							<div className={styles.centerBox}>
+								<Icon name="alert-circle" size={28} />
+								<span>{tr(i18n.ts.notFound, 'Not found')}</span>
+								<div className={styles.row}>
+									<Button size="sm" icon="refresh" onClick={() => void loadDetail()}>{i18n.ts.retry}</Button>
+									<Button size="sm" variant="tonal" icon="arrow-left" onClick={() => navigateTo('/channels')}>
+										{tr(i18n.ts.channel, 'Channels')}
+									</Button>
+								</div>
+							</div>
 						) : (
 							<div className={styles.stack}>
 								<div className={styles.channelHero}>
@@ -266,7 +308,7 @@ export const ChannelsView = memo(({
 											</div>
 										</div>
 										<div className={styles.row}>
-											<Button size="sm" icon="arrow-left" onClick={() => { setActiveId(undefined); setMode('hub'); }}>
+											<Button size="sm" icon="arrow-left" onClick={() => navigateTo('/channels')}>
 												{tr(i18n.ts.channel, 'Channels')}
 											</Button>
 											{me && (
@@ -331,7 +373,9 @@ export const ChannelsView = memo(({
 									className={styles.row}
 									onSubmit={(ev) => {
 										ev.preventDefault();
-										void loadHub();
+										const next = searchQuery.trim();
+										setDebouncedQuery(next);
+										void loadHub(next);
 									}}
 								>
 									<div style={{ flex: 1 }}>
@@ -351,7 +395,7 @@ export const ChannelsView = memo(({
 								</form>
 							)}
 
-							<SwipeableView tabs={HUB_TABS} activeTab={tab} onChangeTab={setTab}>
+							<SwipeableView tabs={visibleTabs} activeTab={tab} onChangeTab={setTab}>
 								{channels == null ? (
 									<div className={styles.centerBox}><Spinner size="md" inline /></div>
 								) : channels.length === 0 ? (
@@ -365,11 +409,7 @@ export const ChannelsView = memo(({
 											<div
 												key={ch.id}
 												className={cx(styles.card, styles.cardClickable)}
-												onClick={() => {
-													setDetail(ch);
-													setActiveId(ch.id);
-													setMode('detail');
-												}}
+												onClick={() => navigateTo(`/channels/${ch.id}`)}
 											>
 												{ch.bannerUrl && <img src={ch.bannerUrl} alt="" className={styles.channelBanner} />}
 												<div className={styles.channelStripe} style={{ background: ch.color || 'var(--MI_THEME-accent)' }} />

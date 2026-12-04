@@ -172,8 +172,10 @@
 	cursor: pointer;
 	transition: background-color 140ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-press);
 
-	&:hover {
-		background: var(--pakki-surface);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface);
+		}
 	}
 
 	&:active {
@@ -226,9 +228,11 @@
 	box-sizing: border-box;
 	transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-press);
 
-	&:hover {
-		background: var(--pakki-surface);
-		color: var(--MI_THEME-fg);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface);
+			color: var(--MI_THEME-fg);
+		}
 	}
 
 	&:active:not(.navItemDragging) {
@@ -347,8 +351,10 @@
 	cursor: pointer;
 	transition: background-color 140ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-press);
 
-	&:hover {
-		background: var(--pakki-cta-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-cta-hover);
+		}
 	}
 
 	&:active {
@@ -405,8 +411,10 @@
 	background: var(--pakki-surface-control);
 	color: var(--MI_THEME-fg);
 
-	&:hover {
-		background: var(--pakki-surface-control-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-control-hover);
+		}
 	}
 }
 

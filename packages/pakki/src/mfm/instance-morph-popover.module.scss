@@ -18,8 +18,10 @@
 	cursor: pointer;
 	vertical-align: baseline;
 
-	&:hover {
-		text-decoration: underline;
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			text-decoration: underline;
+		}
 	}
 }
 
@@ -205,8 +207,10 @@
 	text-decoration: none;
 	transition: background-color 120ms ease;
 
-	&:hover {
-		background: var(--inst-hover-bg);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--inst-hover-bg);
+		}
 	}
 }
 
@@ -261,8 +265,10 @@
 	transition: background-color 120ms ease;
 	will-change: transform, opacity;
 
-	&:hover {
-		background: rgb(var(--inst-rgb, 128 128 128) / 0.22);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: rgb(var(--inst-rgb, 128 128 128) / 0.22);
+		}
 	}
 }
 

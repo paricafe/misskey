@@ -55,7 +55,7 @@
 	font-size: 0.9em;
 	cursor: pointer;
 
-	&:focus {
+	&:focus-visible {
 		outline: none;
 		box-shadow: 0 0 0 2px var(--MI_THEME-focus);
 	}
@@ -72,8 +72,10 @@
 	cursor: pointer;
 	flex-shrink: 0;
 
-	&:hover {
-		background: var(--pakki-surface-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
 	}
 }
 

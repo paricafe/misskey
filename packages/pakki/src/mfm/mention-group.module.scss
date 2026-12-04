@@ -159,8 +159,10 @@
 	line-height: 1.3;
 	transition: background-color 120ms ease;
 
-	&:hover {
-		background: rgba(59, 130, 246, 0.10);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: rgba(59, 130, 246, 0.10);
+		}
 	}
 }
 
@@ -208,7 +210,9 @@
 		box-shadow: 0 14px 36px rgb(0 0 0 / calc(0.42 * var(--morph-surface, 0)));
 	}
 
-	.memberRow:hover {
-		background: rgba(96, 165, 250, 0.14);
+	@media (hover: hover) and (pointer: fine) {
+		.memberRow:hover {
+			background: rgba(96, 165, 250, 0.14);
+		}
 	}
 }

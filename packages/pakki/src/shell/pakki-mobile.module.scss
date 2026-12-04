@@ -175,10 +175,13 @@
 	text-align: left;
 	cursor: pointer;
 	box-sizing: border-box;
+	-webkit-tap-highlight-color: transparent;
 	transition: background-color 120ms var(--pakki-ease-out);
 
-	&:hover {
-		background: var(--pakki-surface-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
 	}
 }
 
@@ -254,10 +257,13 @@
 	font-family: inherit;
 	font-size: 13px;
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
 	transition: background-color 120ms var(--pakki-ease-out);
 
-	&:hover {
-		background: var(--pakki-surface-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
 	}
 }
 
@@ -284,6 +290,7 @@
 	background: var(--pakki-drawer-bg);
 	color: var(--MI_THEME-fg);
 	scrollbar-width: none;
+	outline: none;
 
 	&::-webkit-scrollbar {
 		display: none;
@@ -351,10 +358,13 @@
 	text-align: left;
 	cursor: pointer;
 	box-sizing: border-box;
+	-webkit-tap-highlight-color: transparent;
 	transition: background-color 120ms var(--pakki-ease-out);
 
-	&:hover {
-		background: var(--pakki-surface-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
 	}
 }
 

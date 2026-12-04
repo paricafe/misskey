@@ -5,7 +5,6 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PakkiOverlayState } from '@/core/types.js';
-import { useEdgeSwipe } from '@/motion/gestures.js';
 import { Spring1D, SPRING_PRESETS, hapticTick, motionEnabled } from '@/motion/spring.js';
 import {
 	clampPakkiDrawerOffset,
@@ -23,6 +22,7 @@ export function useDrawerStageDrag(opts: {
 	onSetOverlay: (next: PakkiOverlayState) => void;
 }) {
 	const { drawerOpen, isMobile, viewport, canEdgeOpen = true, onSetOverlay } = opts;
+	void canEdgeOpen;
 	const [isDrawerDragging, setIsDrawerDragging] = useState(false);
 	const [drawerLiveRevealed, setDrawerLiveRevealed] = useState(false);
 
@@ -116,32 +116,6 @@ export function useDrawerStageDrag(opts: {
 		});
 	}, [applyStageOffsetImmediate, finishStageDrag]);
 
-	useEdgeSwipe({
-		enabled: isMobile && !drawerOpen && canEdgeOpen,
-		edgeWidth: 28,
-		triggerPx: 72,
-		velocityPx: 350,
-		onMove: (dx) => applyStageDragOffset(dx),
-		onCommit: (vx) => {
-			hapticTick('tap');
-			finishStageDrag({ kind: 'drawer' });
-			void vx;
-		},
-		onCancel: (vx) => {
-			const drawerWidth = drawerDragXRef.current != null
-				? drawerWidthRef.current
-				: resolvePakkiDrawerWidth(window.innerWidth);
-			const offsetPx = drawerDragXRef.current ?? 0;
-			const open = shouldOpenPakkiDrawerOnRelease({
-				offsetPx,
-				drawerWidth,
-				velocityX: vx / 1000,
-				wasOpen: false,
-			});
-			settleWithVelocity(open, vx);
-		},
-	});
-
 	useLayoutEffect(() => {
 		if (!isDrawerDragging) {
 			clearStageInlineStyles();
@@ -185,7 +159,7 @@ export function useDrawerStageDrag(opts: {
 				wasOpen: drawerOpenRef.current,
 				canceled: detail.canceled,
 			});
-			finishStageDrag(shouldOpen ? { kind: 'drawer' } : { kind: 'none' });
+			settleWithVelocity(shouldOpen, detail.velocityX * 1000);
 		};
 		const handleWindowBlur = () => {
 			if (drawerDragXRef.current != null) {
@@ -202,7 +176,7 @@ export function useDrawerStageDrag(opts: {
 			window.removeEventListener('pakki:drawer-drag', handleDrawerDrag);
 			window.removeEventListener('blur', handleWindowBlur);
 		};
-	}, [applyStageDragOffset, finishStageDrag, isMobile, onSetOverlay]);
+	}, [applyStageDragOffset, finishStageDrag, isMobile, onSetOverlay, settleWithVelocity]);
 
 	useEffect(() => {
 		const el = dismissShieldRef.current;

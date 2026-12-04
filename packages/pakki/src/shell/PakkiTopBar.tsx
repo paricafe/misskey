@@ -11,12 +11,14 @@ import { claimZIndex, measureSafeContentBounds, registerDismissableLayer } from 
 import { cx } from '@/shell/h.js';
 import { PakkiTimelineCustomizer } from '@/shell/PakkiTimelineCustomizer.js';
 import styles from '@/shell/pakki-components.module.scss';
+import shellStyles from '@/shell/pakki-shell.module.scss';
 import { Icon } from '@/ui/index.js';
 
 type PakkiTopBarProps = {
 	snapshot: PakkiSnapshot;
 	actions: PakkiBridgeActions;
 	overlay: PakkiOverlayState;
+	hideRightRail?: boolean;
 	onSetOverlay: (next: PakkiOverlayState) => void;
 	onScrollToTop: () => void;
 };
@@ -25,9 +27,11 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	snapshot,
 	actions,
 	overlay,
+	hideRightRail,
 	onSetOverlay,
 	onScrollToTop,
 }) => {
+	const headerRef = useRef<HTMLElement | null>(null);
 	const tabListWrapRef = useRef<HTMLDivElement | null>(null);
 	const tabListRef = useRef<HTMLDivElement | null>(null);
 	const tabElsRef = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -36,12 +40,27 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	const customizeBtnRef = useRef<HTMLButtonElement | null>(null);
 	const [indicatorBox, setIndicatorBox] = useState<{ x: number; w: number }>({ x: 0, w: 0 });
 	const [filterCoords, setFilterCoords] = useState<{ left: number; top: number }>({ left: 16, top: 64 });
+	const [wideFromShell, setWideFromShell] = useState(false);
 	const filterOpen = overlay.kind === 'timelineFilter';
 	const customizeOpen = overlay.kind === 'timelineCustomize';
 	const drawerOpen = overlay.kind === 'drawer';
 	const isMobile = snapshot.viewport === 'mobile';
 	const tabsSignature = snapshot.timelineTabs.map((tab) => `${tab.key}:${tab.label}`).join('|');
 	const filterZIndex = useMemo(() => (filterOpen ? claimZIndex('menu', filterButtonRef.current) : 0), [filterOpen]);
+
+	useLayoutEffect(() => {
+		if (hideRightRail != null || isMobile) return;
+		const mainEl = headerRef.current?.closest('main');
+		if (!mainEl) return;
+		const sync = () => {
+			setWideFromShell(mainEl.classList.contains(shellStyles.centerColumnWide));
+		};
+		sync();
+		if (typeof MutationObserver === 'undefined') return;
+		const observer = new MutationObserver(sync);
+		observer.observe(mainEl, { attributes: true, attributeFilter: ['class'] });
+		return () => observer.disconnect();
+	}, [hideRightRail, isMobile, snapshot.fullPath, snapshot.pageNeedWideArea, snapshot.viewport]);
 
 	const measureIndicator = useCallback(() => {
 		const activeEl = tabElsRef.current[snapshot.timelineSrc];
@@ -375,12 +394,14 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		);
 	}
 
+	const showQuickSearch = hideRightRail ?? (snapshot.viewport === 'compact' || snapshot.pageNeedWideArea || wideFromShell);
+
 	return (
-		<header className={styles.topBar} data-pakki-topbar="true">
+		<header ref={headerRef} className={styles.topBar} data-pakki-topbar="true">
 			<div className={styles.topBarRow}>
 				{tabBarEl}
 				<div className={styles.topBarActions}>
-					{snapshot.viewport === 'compact' && (
+					{showQuickSearch && (
 						<button
 							type="button"
 							className={styles.iconBtn}

@@ -41,22 +41,20 @@
 
 .upper {
 	--height: 54px;
-	--margin: var(--MI-margin);
 	display: flex;
-	gap: var(--margin);
+	gap: 8px;
 	align-items: center;
 	height: var(--height);
+	padding: 0 10px;
 	box-sizing: border-box;
 	container-type: inline-size;
 
-	.tabs:first-child,
-	&:not(.slim) > :not(.titleContainer) ~ .tabs {
-		margin-left: auto;
-		padding: 0 12px;
-	}
-
 	.tabs {
-		margin-right: auto;
+		flex: 1 1 auto;
+		display: flex;
+		justify-content: center;
+		min-width: 0;
+		padding: 4px 4px;
 	}
 
 	&.slim {
@@ -77,6 +75,7 @@
 	background: var(--pakki-surface-control);
 	color: var(--MI_THEME-fg);
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
 	transition: background-color 140ms var(--pakki-ease-out);
 
 	@media (hover: hover) and (pointer: fine) {
@@ -90,7 +89,7 @@
 .actionButton {
 	width: 36px;
 	height: 36px;
-	margin-left: 4px;
+	margin-left: 0;
 }
 
 .pakkiBackButton {
@@ -109,8 +108,15 @@
 .pakkiMobileAvatarBtn {
 	width: 36px;
 	height: 36px;
-	margin-left: 8px;
+	margin-left: 0;
+	background: transparent;
 	font-size: 19px;
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
+	}
 }
 
 .pakkiMobileAvatarImg {
@@ -124,19 +130,20 @@
 .titleContainer {
 	display: flex;
 	align-items: center;
-	max-width: min(30vw, 400px);
+	flex: 1 1 auto;
+	max-width: none;
 	overflow: clip;
 	white-space: nowrap;
 	text-align: left;
-	flex-shrink: 1;
-	margin-left: 12px;
+	margin-left: 2px;
 	font-weight: 700;
 	cursor: pointer;
 	min-width: 0;
 }
 
-.titleContainerAfterBtn {
-	margin-left: 10px;
+.titleContainerWithTabs {
+	flex: 0 1 auto;
+	max-width: min(36vw, 360px);
 }
 
 .titleAvatarContainer {
@@ -144,8 +151,7 @@
 	overflow: clip;
 	width: 32px;
 	height: 32px;
-	padding: 8px;
-	box-sizing: content-box;
+	margin-right: 8px;
 	flex-shrink: 0;
 }
 
@@ -235,17 +241,27 @@
 }
 
 .lower {
-	height: 40px;
-	padding: 0 12px 8px;
+	min-height: 44px;
+	padding: 2px 10px 8px;
+	box-sizing: border-box;
 	display: flex;
 	align-items: center;
+	justify-content: center;
+
+	.tabs {
+		width: 100%;
+		padding: 2px 0;
+		overflow-x: auto;
+		overflow-y: visible;
+	}
 }
 
 .buttons {
+	margin-left: auto;
 	flex-shrink: 0;
 	display: flex;
 	align-items: center;
-	min-width: var(--height);
+	gap: 6px;
 	height: var(--height);
 }
 
@@ -266,9 +282,11 @@
 		margin-left: 8px;
 	}
 
-	&:not(.mkTabBtnActive):hover {
-		color: var(--MI_THEME-fgHighlighted);
-		background: var(--MI_THEME-panelHighlight);
+	@media (hover: hover) and (pointer: fine) {
+		&:not(.mkTabBtnActive):hover {
+			color: var(--MI_THEME-fgHighlighted);
+			background: var(--MI_THEME-panelHighlight);
+		}
 	}
 
 	&.mkTabBtnActive {
@@ -293,8 +311,10 @@
 	font-size: 95%;
 	cursor: pointer;
 
-	&:hover {
-		background: var(--pakki-surface-control-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-control-hover);
+		}
 	}
 }
 
@@ -302,8 +322,10 @@
 	background: var(--pakki-cta-bg);
 	color: var(--pakki-cta-fg);
 
-	&:hover {
-		background: var(--pakki-cta-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-cta-hover);
+		}
 	}
 }
 
@@ -397,8 +419,10 @@
 	font-weight: 600;
 	font-size: 95%;
 
-	&:hover {
-		background: var(--pakki-cta-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-cta-hover);
+		}
 	}
 }
 
@@ -410,7 +434,9 @@
 	color: var(--pakki-fg-muted);
 	font-size: 0.92em;
 
-	&:hover {
-		background: var(--pakki-surface-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
 	}
 }

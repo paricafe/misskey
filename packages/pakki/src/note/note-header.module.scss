@@ -43,9 +43,11 @@
 	text-overflow: ellipsis;
 	color: inherit;
 
-	&:hover {
-		text-decoration: none;
-		opacity: 0.8;
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			text-decoration: none;
+			opacity: 0.8;
+		}
 	}
 }
 

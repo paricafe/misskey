@@ -207,8 +207,10 @@
 	box-sizing: border-box;
 	transition: background-color 140ms ease, color 140ms ease;
 
-	&:hover {
-		background: var(--pakki-surface-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
 	}
 }
 

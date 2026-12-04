@@ -67,21 +67,40 @@ export function measureDotsPlanFromDom(opts: {
 		: foldRowHeight / 2;
 
 	const totalHeight = Math.max(0, innerEl.scrollHeight);
-	const avatarEls = Array.from(innerEl.querySelectorAll<HTMLElement>('[data-pakki-thread-avatar="true"]'));
-	const avatarCount = Math.min(MAX_MORPH_AVATARS, displayNotes.length, avatarEls.length);
+	const rowEls = Array.from(innerEl.querySelectorAll<HTMLElement>('[data-pakki-morph-mask="true"]'));
 	const targets: MeasuredDotsPlan['targets'] = [];
 
-	for (let i = 0; i < avatarCount; i++) {
-		const rect = avatarEls[i].getBoundingClientRect();
-		const note = displayNotes[i];
-		const size = rect.width > 0 ? rect.width : 40;
-		const relTop = rect.top - innerRect.top;
-		targets.push({
-			x: rect.left - stageRect.left + size / 2,
-			centerY: foldRowHeight + relTop + size / 2,
-			size,
-			avatarUrl: resolveMorphAvatarUrl(note),
-		});
+	if (rowEls.length > 0) {
+		const maxRows = Math.min(MAX_MORPH_AVATARS, displayNotes.length, rowEls.length);
+		for (let i = 0; i < maxRows; i++) {
+			const avatarEl = rowEls[i].querySelector<HTMLElement>('[data-pakki-thread-avatar="true"]');
+			if (!avatarEl) continue;
+			const rect = avatarEl.getBoundingClientRect();
+			const note = displayNotes[i];
+			const size = rect.width > 0 ? rect.width : 40;
+			const relTop = rect.top - innerRect.top;
+			targets.push({
+				x: rect.left - stageRect.left + size / 2,
+				centerY: foldRowHeight + relTop + size / 2,
+				size,
+				avatarUrl: resolveMorphAvatarUrl(note),
+			});
+		}
+	} else {
+		const avatarEls = Array.from(innerEl.querySelectorAll<HTMLElement>('[data-pakki-thread-avatar="true"]'));
+		const avatarCount = Math.min(MAX_MORPH_AVATARS, displayNotes.length, avatarEls.length);
+		for (let i = 0; i < avatarCount; i++) {
+			const rect = avatarEls[i].getBoundingClientRect();
+			const note = displayNotes[i];
+			const size = rect.width > 0 ? rect.width : 40;
+			const relTop = rect.top - innerRect.top;
+			targets.push({
+				x: rect.left - stageRect.left + size / 2,
+				centerY: foldRowHeight + relTop + size / 2,
+				size,
+				avatarUrl: resolveMorphAvatarUrl(note),
+			});
+		}
 	}
 
 	const spineRect = spineEl?.getBoundingClientRect();
@@ -106,7 +125,7 @@ export function measureDotsPlanFromDom(opts: {
 		};
 	});
 
-	const extraDotCount = Math.max(0, 3 - avatarCount);
+	const extraDotCount = Math.max(0, 3 - targets.length);
 	const lineTargets: MeasuredDotsPlan['lineTargets'] = [];
 	if (extraDotCount > 0) {
 		const lastAvatar = targets[targets.length - 1];

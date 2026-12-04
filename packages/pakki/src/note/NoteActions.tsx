@@ -224,6 +224,7 @@ export const NoteActions = memo(({
 
 		const buildItems = (isFavorited: boolean): ContextMenuItem[] => {
 			const isPinned = Boolean(me?.pinnedNoteIds?.includes(appearNote.id));
+			const isMyAppearNote = Boolean(me && me.id === appearNote.userId);
 			const items: ContextMenuItem[] = [
 				{
 					text: i18n.ts.copyLink,
@@ -232,6 +233,20 @@ export const NoteActions = memo(({
 						copyToClipboard(noteUrl);
 					},
 				},
+				...(appearNote.text ? [{
+					text: i18n.ts.copyContent,
+					icon: 'ti ti-copy',
+					action: () => {
+						copyToClipboard(appearNote.text ?? '');
+					},
+				}] : []),
+				...((appearNote.url || appearNote.uri) && appearNote.user.host ? [{
+					text: i18n.ts.showOnRemote,
+					icon: 'ti ti-external-link',
+					action: () => {
+						window.open(appearNote.url ?? appearNote.uri ?? noteUrl, '_blank', 'noopener,noreferrer');
+					},
+				}] : []),
 				{
 					text: i18n.ts.share,
 					icon: 'ti ti-share',
@@ -249,6 +264,17 @@ export const NoteActions = memo(({
 				},
 			];
 			if (me) {
+				if (canPickCustom) {
+					items.push({
+						text: i18n.ts.reaction,
+						icon: 'ti ti-mood-happy',
+						action: () => {
+							openReactionPicker(reactBtnRef.current, (emoji) => {
+								void sendReaction(emoji);
+							}, { mode: 'reaction' });
+						},
+					});
+				}
 				items.push(
 					{
 						text: i18n.ts.clip,
@@ -261,43 +287,56 @@ export const NoteActions = memo(({
 						text: isFavorited ? i18n.ts.unfavorite : i18n.ts.favorite,
 						icon: isFavorited ? 'ti ti-star-off' : 'ti ti-star',
 						action: async () => {
-							if (isFavorited) {
-								await pakkiApi('notes/favorites/delete', { noteId: appearNote.id }).catch(() => null);
-								favoritedNoteState.set(appearNote.id, false);
-								showToast(i18n.ts.unfavorite);
-							} else {
-								await pakkiApi('notes/favorites/create', { noteId: appearNote.id }).catch(() => null);
-								favoritedNoteState.set(appearNote.id, true);
-								showToast(i18n.ts.favorite);
+							try {
+								if (isFavorited) {
+									await pakkiApi('notes/favorites/delete', { noteId: appearNote.id });
+									favoritedNoteState.set(appearNote.id, false);
+									showToast(i18n.ts.unfavorite);
+								} else {
+									await pakkiApi('notes/favorites/create', { noteId: appearNote.id });
+									favoritedNoteState.set(appearNote.id, true);
+									showToast(i18n.ts.favorite);
+								}
+							} catch (err) {
+								await alertDialog(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
 							}
 						},
 					},
 				);
 			}
 			if (me && me.id === rawNote.userId) {
-				items.push(
-					{
+				if (isMyAppearNote) {
+					items.push({
 						text: isPinned ? i18n.ts.unpin : i18n.ts.pin,
 						icon: isPinned ? 'ti ti-pinned-off' : 'ti ti-pin',
 						action: async () => {
-							const endpoint = isPinned ? 'i/unpin' : 'i/pin';
-							const updated = await pakkiApi<Misskey.entities.MeDetailed>(endpoint, { noteId: appearNote.id }).catch(() => null);
-							if (updated) {
+							try {
+								const endpoint = isPinned ? 'i/unpin' : 'i/pin';
+								const updated = await pakkiApi<Misskey.entities.MeDetailed>(endpoint, { noteId: appearNote.id });
 								patchAccount(updated);
 								showToast(isPinned ? i18n.ts.unpin : i18n.ts.pin);
+							} catch (err) {
+								await alertDialog(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
 							}
 						},
-					},
+					});
+				}
+				items.push(
 					{ type: 'divider' },
 					{
 						text: i18n.ts.delete,
 						icon: 'ti ti-trash',
 						danger: true,
 						action: async () => {
-							const ok = await confirmDialog(i18n.tsx.deleteAreYouSure({ x: appearNote.text?.slice(0, 32) || appearNote.id }));
+							const preview = (rawNote.text ?? appearNote.text)?.slice(0, 32) || rawNote.id;
+							const ok = await confirmDialog(i18n.tsx.deleteAreYouSure({ x: preview }));
 							if (!ok) return;
-							await pakkiApi('notes/delete', { noteId: rawNote.id });
-							markNoteDeleted(rawNote.id);
+							try {
+								await pakkiApi('notes/delete', { noteId: rawNote.id });
+								markNoteDeleted(rawNote.id);
+							} catch (err) {
+								await alertDialog(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
+							}
 						},
 					},
 				);
@@ -336,7 +375,7 @@ export const NoteActions = memo(({
 				})
 				.catch(() => {});
 		}
-	}, [appearNote, me, mock, rawNote.id, rawNote.userId]);
+	}, [appearNote, canPickCustom, me, mock, rawNote.id, rawNote.text, rawNote.userId, sendReaction]);
 
 	const myReaction = appearNote.myReaction;
 	const reactState = myReaction == null ? 'idle' : isPakkiHeartReaction(myReaction) ? 'heart' : 'custom';
@@ -447,6 +486,12 @@ export const NoteActions = memo(({
 				onContextMenu={(ev) => {
 					ev.preventDefault();
 					ev.stopPropagation();
+					if (canPickCustom) {
+						clearLongPress();
+						openReactionPicker(reactBtnRef.current, (emoji) => {
+							void sendReaction(emoji);
+						}, { mode: 'reaction' });
+					}
 				}}
 				onClick={(ev) => {
 					ev.stopPropagation();

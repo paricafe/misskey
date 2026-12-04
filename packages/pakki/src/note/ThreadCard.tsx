@@ -12,9 +12,11 @@ import type { PakkiThreadNode } from '@/timeline/timeline-thread.js';
 export const ThreadCard = memo(({
 	tree,
 	mock = false,
+	sensitiveAllowed = true,
 }: {
 	tree: PakkiThreadNode;
 	mock?: boolean;
+	sensitiveAllowed?: boolean;
 }) => {
 	const compacted = useMemo(() => compactPakkiThreadTree(tree), [tree]);
 
@@ -24,7 +26,7 @@ export const ThreadCard = memo(({
 			data-pakki-thread-card="true"
 			data-pakki-thread-root-id={tree.note.id}
 		>
-			<ThreadBranch node={compacted} isRoot mock={mock} />
+			<ThreadBranch node={compacted} isRoot mock={mock} sensitiveAllowed={sensitiveAllowed} />
 		</div>
 	);
 });

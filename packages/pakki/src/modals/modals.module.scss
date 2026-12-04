@@ -104,8 +104,10 @@
 	font-weight: 600;
 	cursor: pointer;
 
-	&:hover {
-		background: var(--pakki-surface-control-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-control-hover);
+		}
 	}
 }
 
@@ -113,8 +115,10 @@
 	background: var(--pakki-cta-bg);
 	color: var(--pakki-cta-fg);
 
-	&:hover {
-		background: var(--pakki-cta-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-cta-hover);
+		}
 	}
 
 	&:disabled {
@@ -185,9 +189,14 @@
 	text-align: left;
 	transition: background-color 110ms ease;
 
-	&:hover,
 	&.menuItemActive {
 		background: var(--pakki-surface-hover);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
 	}
 }
 
@@ -381,8 +390,10 @@
 	align-items: center;
 	justify-content: center;
 
-	&:hover {
-		background: var(--pakki-surface-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
 	}
 
 	img {
@@ -412,8 +423,10 @@
 	color: var(--MI_THEME-fg);
 	text-align: left;
 
-	&:hover {
-		background: var(--pakki-surface-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
 	}
 }
 

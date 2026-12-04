@@ -25,6 +25,15 @@ export const HIDE_FAB_ROUTE_PREFIXES = [
 	'/admin',
 	'/notes/create',
 	'/my/drive',
+	'/pages/new',
+	'/pages/edit',
+	'/channels/new',
+	'/gallery/new',
+	'/play/new',
+	'/reversi',
+	'/bubble-game',
+	'/theme-editor',
+	'/api-console',
 ] as const;
 
 export function stripQueryAndHash(fullPath: string): string {

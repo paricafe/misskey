@@ -18,12 +18,14 @@
 	color: inherit;
 	transition: background-color 140ms var(--pakki-ease-out);
 
-	&:hover {
-		text-decoration: none;
-		background: var(--pakki-surface-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			text-decoration: none;
+			background: var(--pakki-surface-hover);
 
-		> .body > .header > .title {
-			text-decoration: underline;
+			> .body > .header > .title {
+				text-decoration: underline;
+			}
 		}
 	}
 
@@ -131,8 +133,10 @@
 	font-size: 0.82em;
 	cursor: pointer;
 
-	&:hover {
-		background: var(--pakki-surface-control-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-control-hover);
+		}
 	}
 }
 

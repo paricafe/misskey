@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useState, type Ref } from 'react';
 import type * as Misskey from 'misskey-js';
 import { userPage } from '@@/js/user.js';
 import { pakkiApi } from '@/core/api.js';
@@ -25,6 +25,8 @@ export const NoteSub = memo(({
 	depth = 1,
 	threadContinue = false,
 	threadLineScale = 1,
+	hasFoldBelow = false,
+	threadLineRef,
 	hideReplyIcon = false,
 	hideAvatar = false,
 	embedded = false,
@@ -38,6 +40,8 @@ export const NoteSub = memo(({
 	depth?: number;
 	threadContinue?: boolean;
 	threadLineScale?: number;
+	hasFoldBelow?: boolean;
+	threadLineRef?: Ref<HTMLDivElement>;
 	hideReplyIcon?: boolean;
 	hideAvatar?: boolean;
 	embedded?: boolean;
@@ -91,9 +95,11 @@ export const NoteSub = memo(({
 		);
 	}
 
-	const showThreadLine = threadContinue || (detail && (replies.length > 0 || depth >= 5));
-	const clampedScale = Math.max(0, Math.min(1, threadLineScale));
-	const lineStyle = clampedScale < 0.999 ? { transform: `scaleY(${clampedScale.toFixed(4)})` } : undefined;
+	const showThreadLine = threadContinue || hasFoldBelow || (detail && replies.length > 0);
+	const clampedScale = hasFoldBelow && !threadContinue ? 0 : Math.max(0, Math.min(1, threadLineScale));
+	const lineStyle = clampedScale < 0.999
+		? { transform: `scaleY(${clampedScale.toFixed(4)})`, opacity: clampedScale <= 0.005 ? 0 : 1 }
+		: undefined;
 
 	return (
 		<div
@@ -115,11 +121,11 @@ export const NoteSub = memo(({
 						className={cx(styles.avatar, hideAvatar && styles.avatarMasked)}
 					/>
 					{showThreadLine && (
-						<div data-pakki-thread-line="true" className={styles.threadLine} style={lineStyle} />
+						<div ref={threadLineRef} data-pakki-thread-line="true" className={styles.threadLine} style={lineStyle} />
 					)}
 				</div>
 
-				<div className={cx(styles.body, showThreadLine && styles.bodyWithThread)}>
+				<div className={cx(styles.body, (showThreadLine || hasFoldBelow) && styles.bodyWithThread)}>
 					<div className={styles.header}>
 						<NoteHeader note={liveNote} mock={mock} />
 					</div>

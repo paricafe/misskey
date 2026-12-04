@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useMemo, useState, type MouseEvent } from 'react';
+import { memo, useCallback, useMemo, useRef, useState, type MouseEvent, type Ref } from 'react';
 import * as Misskey from 'misskey-js';
 import { shouldCollapsed } from '@@/js/collapsed.js';
+import { lang } from '@@/js/config.js';
 import { userPage } from '@@/js/user.js';
 import { pakkiApi } from '@/core/api.js';
 import { applyNoteUpdatedEvent, updateNoteEntity, useNoteEntity } from '@/core/entity-store.js';
@@ -13,6 +14,7 @@ import { i18n } from '@/core/i18n.js';
 import { usePref, useStoreVal } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
 import { getAccount, getInstance } from '@/core/session.js';
+import { pakkiStorage } from '@/core/storage.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
 import { parseMfmCached } from '@/mfm/mfm-cache.js';
 import { NoteActions } from '@/note/NoteActions.js';
@@ -38,6 +40,8 @@ export const NoteCard = memo(({
 	embeddedInThread = false,
 	threadContinue = false,
 	threadLineScale = 1,
+	hasFoldBelow = false,
+	threadLineRef,
 	inTimeline = true,
 	sensitiveAllowed = true,
 }: {
@@ -48,6 +52,8 @@ export const NoteCard = memo(({
 	embeddedInThread?: boolean;
 	threadContinue?: boolean;
 	threadLineScale?: number;
+	hasFoldBelow?: boolean;
+	threadLineRef?: Ref<HTMLDivElement>;
 	inTimeline?: boolean;
 	sensitiveAllowed?: boolean;
 }) => {
@@ -68,18 +74,20 @@ export const NoteCard = memo(({
 	const collapseEverything = usePref('collapseEverything');
 	const alwaysCollapseRenotes = usePref('alwaysCollapseRenotes');
 	const collapseRenotes = usePref('collapseRenotes');
+	const showSoftWordMutedWord = usePref('showSoftWordMutedWord');
 	const disableUrlPreview = usePref('dataSaver').disableUrlPreview;
 	const realtimeMode = useStoreVal('realtimeMode');
 	void realtimeMode;
 
 	const hardMuted = withHardMute && me ? Boolean(checkNoteWordMute(liveAppearNote, me.id, me.hardMutedWords)) : false;
-	const initialSoftMuted = useMemo(() => {
-		if (!me) return false;
+	const softMuteReason = useMemo(() => {
+		if (!me) return null;
 		const wm = checkNoteWordMute(liveAppearNote, me.id, me.mutedWords);
-		if (wm) return true;
-		if (inTimeline && !sensitiveAllowed && liveAppearNote.files?.some((f) => f.isSensitive)) return true;
-		return false;
+		if (wm) return typeof wm === 'string' ? wm : '';
+		if (inTimeline && !sensitiveAllowed && liveAppearNote.files?.some((f) => f.isSensitive)) return '';
+		return null;
 	}, [inTimeline, liveAppearNote, me, sensitiveAllowed]);
+	const initialSoftMuted = softMuteReason !== null;
 
 	const [mutedDismissed, setMutedDismissed] = useState(false);
 	const [showContent, setShowContent] = useState(false);
@@ -93,6 +101,7 @@ export const NoteCard = memo(({
 		))
 	));
 	const [standaloneRootLine, setStandaloneRootLine] = useState({ connected: false, scale: 0 });
+	const standaloneRootLineRef = useRef<HTMLDivElement | null>(null);
 	const [translating, setTranslating] = useState(false);
 	const [translation, setTranslation] = useState<{ sourceLang: string; text: string } | null>(null);
 
@@ -153,9 +162,10 @@ export const NoteCard = memo(({
 		if (translating || translation || !liveAppearNote.text) return;
 		setTranslating(true);
 		try {
+			const targetLang = pakkiStorage.getItem('lang') || lang || inst.langs?.[0] || 'en-US';
 			const res = await pakkiApi<{ sourceLang: string; text: string }>('notes/translate', {
 				noteId: liveAppearNote.id,
-				targetLang: inst.langs?.[0] ?? 'zh-CN',
+				targetLang,
 			});
 			setTranslation(res);
 		} catch {
@@ -181,14 +191,22 @@ export const NoteCard = memo(({
 	if (initialSoftMuted && !mutedDismissed) {
 		return (
 			<div className={styles.muted} onClick={() => setMutedDismissed(true)}>
-				<small>{liveAppearNote.user.name || liveAppearNote.user.username} · {i18n.ts.clickToShow}</small>
+				<small>
+					{liveAppearNote.user.name || liveAppearNote.user.username}
+					{showSoftWordMutedWord && softMuteReason ? ` (${softMuteReason})` : ''}
+					{' · '}
+					{i18n.ts.clickToShow}
+				</small>
 			</div>
 		);
 	}
 
 	const articleInThread = !embeddedInThread && Boolean(liveAppearNote.replyId) && !renoteCollapsed && !inReplyToCollapsed && !isPureRenote && !pinned;
-	const embeddedScale = Math.max(0, Math.min(1, threadLineScale));
-	const embeddedLineStyle = embeddedScale < 0.999 ? { transform: `scaleY(${embeddedScale.toFixed(4)})` } : undefined;
+	const showEmbeddedLine = threadContinue || hasFoldBelow;
+	const embeddedScale = hasFoldBelow && !threadContinue ? 0 : Math.max(0, Math.min(1, threadLineScale));
+	const embeddedLineStyle = embeddedScale < 0.999
+		? { transform: `scaleY(${embeddedScale.toFixed(4)})`, opacity: embeddedScale <= 0.005 ? 0 : 1 }
+		: undefined;
 	const isMyPureRenote = me != null && me.id === liveRawNote.userId && isPureRenote;
 
 	return (
@@ -213,6 +231,8 @@ export const NoteCard = memo(({
 							className={styles.replyTo}
 							threadContinue={!hasCollapsedMiddle || standaloneRootLine.connected}
 							threadLineScale={hasCollapsedMiddle ? standaloneRootLine.scale : 1}
+							hasFoldBelow={hasCollapsedMiddle}
+							threadLineRef={hasCollapsedMiddle ? standaloneRootLineRef : undefined}
 							hideReplyIcon
 							embedded
 							mock={mock}
@@ -226,6 +246,7 @@ export const NoteCard = memo(({
 							lowerBoundId={parentNote.id}
 							excludeIds={[liveAppearNote.id]}
 							mock={mock}
+							lineTargetRef={standaloneRootLineRef}
 							onLineProgress={setStandaloneRootLine}
 						/>
 					)}
@@ -306,8 +327,9 @@ export const NoteCard = memo(({
 								dataAvatarAttr
 								className={cx(styles.avatar, styles.embeddedAvatar, useStickyIcons && styles.useSticky)}
 							/>
-							{threadContinue && (
+							{showEmbeddedLine && (
 								<div
+									ref={threadLineRef}
 									data-pakki-thread-line="true"
 									className={styles.embeddedThreadLine}
 									style={embeddedLineStyle}

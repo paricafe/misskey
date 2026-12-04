@@ -12,6 +12,7 @@ import { openUserPicker, showToast } from '@/core/overlay.js';
 import { getPakkiCopy } from '@/core/pakki-copy.js';
 import { navigateTo } from '@/core/router.js';
 import { getAccount } from '@/core/session.js';
+import { resolveViewportMode } from '@/core/theme.js';
 import { SwipeableView } from '@/motion/gestures.js';
 import { PullToRefresh } from '@/motion/pull-to-refresh.js';
 import { Avatar, TimeText, UserNameText } from '@/note/Primitives.js';
@@ -32,13 +33,24 @@ export const ChatView = memo(() => {
 	const [invitations, setInvitations] = useState<Misskey.entities.ChatRoomInvitation[]>([]);
 	const [histories, setHistories] = useState<ChatHistoryEntry[]>([]);
 	const [rooms, setRooms] = useState<Misskey.entities.ChatRoom[]>([]);
+	const [loadingRooms, setLoadingRooms] = useState(false);
 	const [searchQuery, setSearchQuery] = useState('');
 	const [searchResults, setSearchResults] = useState<ChatSearchHitEntry[] | null>(null);
+	const [searching, setSearching] = useState(false);
 	const [loading, setLoading] = useState(true);
+	const [isMobileViewport, setIsMobileViewport] = useState(() => (
+		typeof window !== 'undefined' ? resolveViewportMode() === 'mobile' : false
+	));
 	const [createOpen, setCreateOpen] = useState(false);
 	const [newRoomName, setNewRoomName] = useState('');
 	const [newRoomDesc, setNewRoomDesc] = useState('');
 	const [creatingRoom, setCreatingRoom] = useState(false);
+
+	useEffect(() => {
+		const onResize = () => setIsMobileViewport(resolveViewportMode() === 'mobile');
+		window.addEventListener('resize', onResize);
+		return () => window.removeEventListener('resize', onResize);
+	}, []);
 
 	const loadData = useCallback(async () => {
 		if (!me) {
@@ -58,14 +70,29 @@ export const ChatView = memo(() => {
 
 	const loadRooms = useCallback(async () => {
 		if (!me || (tab !== 'joiningRooms' && tab !== 'ownedRooms')) return;
+		setLoadingRooms(true);
+		setRooms([]);
 		const ep = tab === 'joiningRooms' ? 'chat/rooms/joining' : 'chat/rooms/owned';
-		const res = await pakkiApi<Misskey.entities.ChatRoom[]>(ep, { limit: 30 }).catch(() => []);
-		setRooms(res);
+		try {
+			const res = await pakkiApi<Misskey.entities.ChatRoom[]>(ep, { limit: 30 }).catch(() => []);
+			setRooms(Array.isArray(res) ? res : []);
+		} finally {
+			setLoadingRooms(false);
+		}
 	}, [me, tab]);
 
 	useEffect(() => {
-		void loadRooms();
-	}, [loadRooms]);
+		if (!me || (tab !== 'joiningRooms' && tab !== 'ownedRooms')) return;
+		let cancelled = false;
+		setLoadingRooms(true);
+		setRooms([]);
+		const ep = tab === 'joiningRooms' ? 'chat/rooms/joining' : 'chat/rooms/owned';
+		void pakkiApi<Misskey.entities.ChatRoom[]>(ep, { limit: 30 })
+			.then((res) => { if (!cancelled) setRooms(Array.isArray(res) ? res : []); })
+			.catch(() => { if (!cancelled) setRooms([]); })
+			.finally(() => { if (!cancelled) setLoadingRooms(false); });
+		return () => { cancelled = true; };
+	}, [me, tab]);
 
 	const handleStartChat = async () => {
 		const target = await openUserPicker();
@@ -75,8 +102,16 @@ export const ChatView = memo(() => {
 
 	const runSearch = async () => {
 		const q = searchQuery.trim();
-		if (!me || !q) return;
-		setSearchResults(await searchChatHistoryMessages(me, q));
+		if (!me || !q) {
+			setSearchResults(null);
+			return;
+		}
+		setSearching(true);
+		try {
+			setSearchResults(await searchChatHistoryMessages(me, q));
+		} finally {
+			setSearching(false);
+		}
 	};
 
 	const canLocalChat = Boolean(me && me.policies.chatAvailability !== 'unavailable');
@@ -127,7 +162,7 @@ export const ChatView = memo(() => {
 						/>
 					)}
 
-					<SwipeableView tabs={tabKeys} activeTab={tab} onChangeTab={setTab}>
+					<SwipeableView tabs={tabKeys} activeTab={tab} onChangeTab={setTab} overswipeStart={isMobileViewport}>
 						{tab === 'home' ? (
 							<PullToRefresh onRefresh={loadData}>
 								<div className="_gaps">
@@ -185,25 +220,35 @@ export const ChatView = memo(() => {
 										<div style={{ flex: 1 }}>
 											<Input
 												type="search"
+												clearable
 												value={searchQuery}
 												placeholder={i18n.ts._chat.searchMessages}
-												onChange={setSearchQuery}
+												onChange={(next) => {
+													setSearchQuery(next);
+													if (!next.trim()) {
+														setSearchResults(null);
+													}
+												}}
 											/>
 										</div>
 										{searchQuery.trim().length > 0 && (
-											<Button type="submit" variant="primary" icon="search">
+											<Button type="submit" variant="primary" icon="search" loading={searching}>
 												{i18n.ts.search}
 											</Button>
 										)}
 									</form>
 
-									{searchResults && (
+									{searching ? (
+										<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
+									) : searchResults && (
 										<div className="_gaps_s">
 											<div className={headerStyles.foldHeader}>
 												<span className={headerStyles.foldTitle}>{i18n.ts.searchResult}</span>
 												<span className={headerStyles.foldDivider} />
 											</div>
-											{searchResults.map(({ msg: m, path }) => (
+											{searchResults.length === 0 ? (
+												<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts.nothing}</div>
+											) : searchResults.map(({ msg: m, path }) => (
 												<a
 													key={m.id}
 													href={path}
@@ -304,7 +349,9 @@ export const ChatView = memo(() => {
 										</div>
 									)}
 									<div className={styles.historyList}>
-										{rooms.length === 0 ? (
+										{loadingRooms ? (
+											<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
+										) : rooms.length === 0 ? (
 											<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts._chat.noRooms}</div>
 										) : rooms.map((rm) => (
 											<a

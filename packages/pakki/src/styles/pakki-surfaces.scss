@@ -55,9 +55,11 @@ body[data-ui='pakki'] {
 		corner-shape: var(--pakki-corner);
 	}
 
-	._buttonPrimary:hover,
-	._buttonGradate:hover {
-		background: var(--pakki-cta-hover) !important;
+	@media (hover: hover) and (pointer: fine) {
+		._buttonPrimary:hover,
+		._buttonGradate:hover {
+			background: var(--pakki-cta-hover) !important;
+		}
 	}
 
 	._indicateCounter {
@@ -79,8 +81,10 @@ body[data-ui='pakki'] {
 		text-underline-offset: 2px;
 	}
 
-	._link:hover {
-		text-decoration: underline;
+	@media (hover: hover) and (pointer: fine) {
+		._link:hover {
+			text-decoration: underline;
+		}
 	}
 
 	#pakki-page-slot ._pageContainer {
@@ -164,9 +168,11 @@ body[data-ui='pakki'] {
 			corner-shape: var(--pakki-corner);
 			transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out), box-shadow 140ms var(--pakki-ease-out);
 
-			&:hover {
-				background: var(--pakki-surface-hover);
-				color: var(--MI_THEME-fg);
+			@media (hover: hover) and (pointer: fine) {
+				&:hover {
+					background: var(--pakki-surface-hover);
+					color: var(--MI_THEME-fg);
+				}
 			}
 
 			&.active {
@@ -182,11 +188,13 @@ body[data-ui='pakki'] {
 			padding: 0;
 
 			> .items > .item {
-				&:hover {
-					color: var(--MI_THEME-fg);
+				@media (hover: hover) and (pointer: fine) {
+					&:hover {
+						color: var(--MI_THEME-fg);
 
-					> .icon {
-						background: var(--pakki-surface-hover);
+						> .icon {
+							background: var(--pakki-surface-hover);
+						}
 					}
 				}
 
@@ -203,8 +211,10 @@ body[data-ui='pakki'] {
 			border-radius: var(--pakki-radius-sm);
 			corner-shape: var(--pakki-corner);
 
-			&:hover {
-				background: var(--pakki-surface-hover);
+			@media (hover: hover) and (pointer: fine) {
+				&:hover {
+					background: var(--pakki-surface-hover);
+				}
 			}
 
 			&.active {
@@ -257,8 +267,10 @@ body[data-ui='pakki'] {
 						text-decoration: none;
 						transition: background-color 140ms var(--pakki-ease-out);
 
-						&:hover {
-							background: var(--pakki-surface-control-hover);
+						@media (hover: hover) and (pointer: fine) {
+							&:hover {
+								background: var(--pakki-surface-control-hover);
+							}
 						}
 					}
 
@@ -326,8 +338,10 @@ body[data-ui='pakki'] {
 					background: var(--pakki-surface-nested);
 					transition: background-color 140ms var(--pakki-ease-out);
 
-					&:hover {
-						background: var(--pakki-surface-hover);
+					@media (hover: hover) and (pointer: fine) {
+						&:hover {
+							background: var(--pakki-surface-hover);
+						}
 					}
 
 					&.active {

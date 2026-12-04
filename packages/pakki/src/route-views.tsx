@@ -80,8 +80,8 @@ export const RouteContent = memo(({ route }: { route: PakkiRouteMatch }) => {
 		case 'share': return <ShareView />;
 		case 'lookup': return <LookupView key={route.uri ?? 'default'} uri={route.uri} />;
 		case 'installExtensions': return <InstallExtensionsView />;
-		case 'explore': return <ExploreView />;
-		case 'note': return <NoteDetailView key={route.noteId} noteId={route.noteId} />;
+		case 'explore': return <ExploreView initialTab={route.tab} />;
+		case 'note': return <NoteDetailView key={`${route.noteId}:${route.tab ?? ''}`} noteId={route.noteId} initialTab={route.tab} />;
 		case 'profile': return <ProfileView key={`${route.acct}:${route.tab ?? ''}`} acct={route.acct} initialTab={route.tab} />;
 		case 'notifications': return <NotificationsView />;
 		case 'chat':

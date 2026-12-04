@@ -9,7 +9,7 @@ import { acct } from '@@/js/user.js';
 import { pakkiApi } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { confirmDialog, openUserPicker, showToast } from '@/core/overlay.js';
-import { commitPref, getPref } from '@/core/preferences.js';
+import { commitPref, usePref } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
 import { SwipeableView } from '@/motion/gestures.js';
 import { PullToRefresh } from '@/motion/pull-to-refresh.js';
@@ -205,7 +205,7 @@ export const AntennasEditor = memo(({ antennaId }: { antennaId?: string }) => {
 		void load();
 	}, [load]);
 
-	const pinnedAntennas = getPref('pinnedAntennas');
+	const pinnedAntennas = usePref('pinnedAntennas');
 	const isPinned = antennaId != null && pinnedAntennas.some((a) => a.id === antennaId);
 
 	const buildPayload = (draft: AntennaDraft) => ({

@@ -10,7 +10,8 @@ import { colorizeEmoji, getUnicodeEmojiOrNull, isSupportedEmoji } from '@@/js/em
 import { pakkiApi } from '@/core/api.js';
 import { applyNoteUpdatedEvent } from '@/core/entity-store.js';
 import { i18n } from '@/core/i18n.js';
-import { confirmDialog } from '@/core/overlay.js';
+import { alertDialog, confirmDialog, openReactionPicker } from '@/core/overlay.js';
+import { Icon } from '@/ui/index.js';
 import { usePref } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
 import { getAccount, getCustomEmoji } from '@/core/session.js';
@@ -171,6 +172,7 @@ export const NoteReactions = memo(({
 	reactionEmojis,
 	myReaction,
 	maxNumber = 16,
+	canAddReaction = true,
 	mock = false,
 	onMockToggle,
 }: {
@@ -179,6 +181,7 @@ export const NoteReactions = memo(({
 	reactionEmojis?: Record<string, string>;
 	myReaction: string | null | undefined;
 	maxNumber?: number;
+	canAddReaction?: boolean;
 	mock?: boolean;
 	onMockToggle?: (reaction: string) => void;
 }) => {
@@ -202,6 +205,38 @@ export const NoteReactions = memo(({
 		return { entries: trimmed, hasMore: rawEntries.length > maxNumber };
 	}, [availableFirst, maxNumber, myReaction, reactions]);
 
+	const me = getAccount();
+	const onPickNewReaction = useCallback((ev: React.MouseEvent<HTMLButtonElement>) => {
+		ev.stopPropagation();
+		const anchor = ev.currentTarget;
+		openReactionPicker(anchor, async (reaction) => {
+			if (mock && onMockToggle) {
+				onMockToggle(reaction);
+				return;
+			}
+			const account = getAccount();
+			if (!account) {
+				await alertDialog(i18n.ts.signinRequired, 'info');
+				return;
+			}
+			try {
+				if (myReaction != null) {
+					await pakkiApi('notes/reactions/delete', { noteId });
+					applyNoteUpdatedEvent({ id: noteId, type: 'unreacted', body: { reaction: myReaction, userId: account.id } }, account.id);
+				}
+				await pakkiApi('notes/reactions/create', { noteId, reaction });
+				const localEmoji = reaction[0] === ':' ? getCustomEmoji(getEmojiNameFromReaction(reaction)) : undefined;
+				applyNoteUpdatedEvent({
+					id: noteId,
+					type: 'reacted',
+					body: { reaction, emoji: localEmoji ? { name: localEmoji.name, url: localEmoji.url } : undefined, userId: account.id },
+				}, account.id);
+			} catch (err) {
+				await alertDialog(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
+			}
+		}, { mode: 'reaction' });
+	}, [mock, myReaction, noteId, onMockToggle]);
+
 	if (entries.length === 0) return null;
 
 	return (
@@ -218,6 +253,18 @@ export const NoteReactions = memo(({
 					onMockToggle={onMockToggle}
 				/>
 			))}
+			{me && canAddReaction && (
+				<button
+					type="button"
+					className={cx('_button', styles.addReactionBtn)}
+					aria-label={i18n.ts.reaction}
+					title={i18n.ts.reaction}
+					data-pakki-add-reaction="true"
+					onClick={onPickNewReaction}
+				>
+					<Icon name="plus" size={14} />
+				</button>
+			)}
 			{hasMore && (
 				<a
 					href={`/notes/${noteId}/reactions`}

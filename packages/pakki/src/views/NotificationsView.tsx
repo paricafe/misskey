@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { notificationTypes } from 'misskey-js';
 import type * as Misskey from 'misskey-js';
 import { notePage } from '@@/js/note.js';
@@ -14,7 +14,8 @@ import { i18n, tr } from '@/core/i18n.js';
 import { openContextMenu, showToast } from '@/core/overlay.js';
 import { usePref } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
-import { getAccount } from '@/core/session.js';
+import { getAccount, patchAccount } from '@/core/session.js';
+import { resolveViewportMode } from '@/core/theme.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
 import { SwipeableView } from '@/motion/gestures.js';
 import { PullToRefresh } from '@/motion/pull-to-refresh.js';
@@ -27,8 +28,7 @@ import { getSeparatorInfo, isSeparatorNeeded } from '@/timeline/date-separator.j
 import { Icon, Spinner, Tabs } from '@/ui/index.js';
 import styles from '@/views/notifications.module.scss';
 import headerStyles from '@/views/page-header.module.scss';
-import { PageWithHeader, type PakkiPageHeaderAction, type PakkiPageHeaderTab } from '@/views/PageWithHeader.js';
-import { PaginatedNoteFeed } from '@/views/SharedFeed.js';
+import { PageWithHeader, type PakkiPageHeaderAction } from '@/views/PageWithHeader.js';
 
 type AnyNotification = Misskey.entities.Notification & {
 	note?: Misskey.entities.Note;
@@ -41,6 +41,12 @@ type AnyNotification = Misskey.entities.Notification & {
 	header?: string;
 	body?: string;
 };
+
+function resolveAchievementTitle(key?: string): string {
+	if (!key) return '';
+	const types = (i18n.ts as unknown as { _achievements?: { _types?: Record<string, { title?: string }> } })._achievements?._types;
+	return types?.[`_${key}`]?.title ?? types?.[key]?.title ?? key;
+}
 
 const NotificationRow = memo(({ n, onRefresh }: { n: AnyNotification; onRefresh: () => void }) => {
 	const me = getAccount();
@@ -106,7 +112,7 @@ const NotificationRow = memo(({ n, onRefresh }: { n: AnyNotification; onRefresh:
 
 				{n.type === 'reaction' && n.reaction ? (
 					<div className={styles.subIcon}>
-						<ReactionIcon reaction={n.reaction.replace(/^:(\w+):$/, ':$1@.:')} noStyle />
+						<ReactionIcon reaction={n.reaction.replace(/^:([\w-]+):$/, ':$1@.:')} noStyle />
 					</div>
 				) : n.type !== 'reaction:grouped' && n.type !== 'renote:grouped' ? (
 					<div className={cx(styles.subIcon, subIcon.cls)}>
@@ -122,6 +128,25 @@ const NotificationRow = memo(({ n, onRefresh }: { n: AnyNotification; onRefresh:
 				</header>
 
 				<div>
+					{n.type === 'reaction:grouped' && n.reactions && n.reactions.length > 0 && (
+						<div className={styles.groupedUsers}>
+							{n.reactions.slice(0, 8).map((entry, idx) => (
+								<span key={`${entry.user.id}-${idx}`} className={styles.groupedChip}>
+									<Avatar user={entry.user} link className={styles.groupedAvatar} />
+									<ReactionIcon reaction={entry.reaction.replace(/^:([\w-]+):$/, ':$1@.:')} />
+								</span>
+							))}
+						</div>
+					)}
+
+					{n.type === 'renote:grouped' && n.users && n.users.length > 0 && (
+						<div className={styles.groupedUsers}>
+							{n.users.slice(0, 8).map((u) => (
+								<Avatar key={u.id} user={u} link className={styles.groupedAvatar} />
+							))}
+						</div>
+					)}
+
 					{quoteNote && (
 						<a
 							href={notePage(targetNote ?? quoteNote)}
@@ -141,6 +166,16 @@ const NotificationRow = memo(({ n, onRefresh }: { n: AnyNotification; onRefresh:
 								<Icon name="quote" className={cx(styles.quote, styles.quoteEnd)} />
 							)}
 						</a>
+					)}
+
+					{n.type === 'roleAssigned' && n.role?.name && (
+						<span className={styles.snippet} style={{ opacity: 0.78 }}>{n.role.name}</span>
+					)}
+					{n.type === 'achievementEarned' && n.achievement && (
+						<span className={styles.snippet} style={{ opacity: 0.78 }}>{resolveAchievementTitle(n.achievement)}</span>
+					)}
+					{n.type === 'app' && n.body && (
+						<span className={styles.snippet} style={{ opacity: 0.78 }}>{n.body}</span>
 					)}
 
 					{n.type === 'follow' && (
@@ -205,12 +240,21 @@ function typesForFilterTab(tab: NotifFilterTab): string[] | null {
 }
 
 export const NotificationsView = memo(() => {
-	const [tab, setTab] = useState<'all' | 'directNotes'>('all');
 	const [filterTab, setFilterTab] = useState<NotifFilterTab>('all');
 	const [includeTypes, setIncludeTypes] = useState<string[] | null>(null);
 	const [items, setItems] = useState<AnyNotification[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [canMore, setCanMore] = useState(false);
+	const [isMobileViewport, setIsMobileViewport] = useState(() => (
+		typeof window !== 'undefined' ? resolveViewportMode() === 'mobile' : false
+	));
+	const loadSeqRef = useRef(0);
+
+	useEffect(() => {
+		const onResize = () => setIsMobileViewport(resolveViewportMode() === 'mobile');
+		window.addEventListener('resize', onResize, { passive: true });
+		return () => window.removeEventListener('resize', onResize);
+	}, []);
 
 	const useGrouped = usePref('useGroupedNotifications');
 	const endpoint = useGrouped ? 'i/notifications-grouped' : 'i/notifications';
@@ -221,27 +265,31 @@ export const NotificationsView = memo(() => {
 	);
 
 	const loadInitial = useCallback(async () => {
+		const seq = ++loadSeqRef.current;
 		setLoading(true);
 		try {
 			const res = await pakkiApi<AnyNotification[]>(endpoint, { limit: 20, ...(excludeTypes ? { excludeTypes } : {}) });
+			if (seq !== loadSeqRef.current) return;
 			const notes = res.flatMap((n) => (n.note ? [n.note] : []));
 			if (notes.length > 0) ingestNotes(notes);
 			setItems(res);
 			setCanMore(res.length > 0);
 		} catch {
+			if (seq !== loadSeqRef.current) return;
 			setItems([]);
 			setCanMore(false);
 		} finally {
-			setLoading(false);
+			if (seq === loadSeqRef.current) {
+				setLoading(false);
+			}
 		}
 	}, [endpoint, excludeTypes]);
 
 	useEffect(() => {
-		if (tab === 'all') void loadInitial();
-	}, [loadInitial, tab]);
+		void loadInitial();
+	}, [loadInitial]);
 
 	useEffect(() => {
-		if (tab !== 'all') return;
 		return connectStreamChannel('main', undefined, (type, payload) => {
 			if (type !== 'notification' || !payload || typeof payload !== 'object') return;
 			const incoming = payload as AnyNotification;
@@ -249,16 +297,18 @@ export const NotificationsView = memo(() => {
 			if (activeIncludeTypes && !activeIncludeTypes.includes(incoming.type)) return;
 			setItems((prev) => [incoming, ...prev.filter((item) => item.id !== incoming.id)]);
 		});
-	}, [activeIncludeTypes, tab]);
+	}, [activeIncludeTypes]);
 
 	const loadMore = async () => {
 		const last = items.at(-1);
 		if (!last) return;
+		const seq = loadSeqRef.current;
 		const res = await pakkiApi<AnyNotification[]>(endpoint, {
 			limit: 20,
 			untilId: last.id,
 			...(excludeTypes ? { excludeTypes } : {}),
 		}).catch(() => []);
+		if (seq !== loadSeqRef.current) return;
 		if (res.length === 0) {
 			setCanMore(false);
 			return;
@@ -268,7 +318,7 @@ export const NotificationsView = memo(() => {
 		setItems((prev) => [...prev, ...res]);
 	};
 
-	const actions: PakkiPageHeaderAction[] = tab === 'all' ? [
+	const actions: PakkiPageHeaderAction[] = [
 		{
 			text: i18n.ts.filter,
 			icon: 'ti ti-filter',
@@ -277,10 +327,15 @@ export const NotificationsView = memo(() => {
 				const rect = ev.currentTarget.getBoundingClientRect();
 				const types = notificationTypes.map((t) => ({
 					text: i18n.ts._notification._types[t as keyof typeof i18n.ts._notification._types],
-					action: () => setIncludeTypes([t]),
+					action: () => {
+						setFilterTab('all');
+						setIncludeTypes([t]);
+					},
 				}));
 				openContextMenu(
-					includeTypes ? [{ text: i18n.ts.clear, icon: 'ti ti-x', action: () => setIncludeTypes(null) }, { type: 'divider' }, ...types] : types,
+					includeTypes
+						? [{ text: i18n.ts.clear, icon: 'ti ti-x', action: () => setIncludeTypes(null) }, { type: 'divider' }, ...types]
+						: types,
 					rect.left,
 					rect.bottom + 6,
 				);
@@ -291,99 +346,90 @@ export const NotificationsView = memo(() => {
 			icon: 'ti ti-check',
 			handler: async () => {
 				await pakkiApi('notifications/mark-all-as-read', {});
+				patchAccount({ hasUnreadNotification: false, unreadNotificationsCount: 0 });
+				setItems((prev) => prev.map((item) => ({ ...item, isRead: true })));
 				showToast(i18n.ts.done);
 			},
 		},
-	] : [];
-
-	const tabs: PakkiPageHeaderTab[] = [
-		{ key: 'all', title: i18n.ts.notifications, icon: 'ti ti-bell' },
-		{ key: 'directNotes', title: i18n.ts.directNotes, icon: 'ti ti-mail' },
 	];
 
 	return (
 		<PageWithHeader
 			title={i18n.ts.notifications}
 			icon="ti ti-bell"
-			tabs={tabs}
-			activeTab={tab}
-			onChangeTab={(k) => setTab(k as typeof tab)}
 			actions={actions}
 		>
 			<div className="_spacer" style={{ '--MI_SPACER-w': '800px' } as CSSProperties}>
-				{tab === 'all' ? (
-					<PullToRefresh onRefresh={loadInitial}>
-						<div style={{ marginBottom: '12px' }}>
-							<Tabs
-								value={filterTab}
-								onChange={(next) => {
-									setIncludeTypes(null);
-									setFilterTab(next);
-								}}
-								items={[
-									{ key: 'all', label: i18n.ts.all, icon: 'point' },
-									{ key: 'mentions', label: i18n.ts.mentions, icon: 'at' },
-									{ key: 'reactions', label: i18n.ts.reactions, icon: 'mood-happy' },
-									{ key: 'follows', label: i18n.ts._notification._types.follow, icon: 'user-plus' },
-									{ key: 'quotes', label: i18n.ts._notification._types.quote, icon: 'quote' },
-									{ key: 'polls', label: tr(i18n.ts.poll, 'Polls'), icon: 'chart-bar' },
-								]}
-							/>
-						</div>
-						<SwipeableView
-							tabs={NOTIF_FILTER_TABS}
-							activeTab={filterTab}
-							onChangeTab={(next) => {
+				<PullToRefresh onRefresh={loadInitial}>
+					<div style={{ marginBottom: '12px' }}>
+						<Tabs
+							value={filterTab}
+							onChange={(next) => {
 								setIncludeTypes(null);
 								setFilterTab(next);
 							}}
-						>
-							{loading ? (
-								<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
-							) : items.length === 0 ? (
-								<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts.noNotifications}</div>
-							) : (
-								<div className={styles.notifications}>
-									{items.map((n, idx) => {
-										const prev = idx > 0 ? items[idx - 1] : null;
-										const sep = prev && isSeparatorNeeded(prev.createdAt, n.createdAt)
-											? getSeparatorInfo(prev.createdAt, n.createdAt)
-											: null;
-										const isNoteRow = ['reply', 'quote', 'mention'].includes(n.type) && n.note != null;
-										return (
-											<div key={n.id} className={styles.itemWrap}>
-												{sep && (
-													<div className={styles.dateDivider}>
-														<span><Icon name="chevron-up" /> {sep.prevText}</span>
-														<span className={styles.dateHairline} />
-														<span>{sep.nextText} <Icon name="chevron-down" /></span>
-													</div>
-												)}
-												<div className={styles.item}>
-													{isNoteRow ? (
-														<NoteCard note={n.note!} withHardMute />
-													) : (
-														<NotificationRow n={n} onRefresh={() => void loadInitial()} />
-													)}
+							items={[
+								{ key: 'all', label: i18n.ts.all, icon: 'point' },
+								{ key: 'mentions', label: i18n.ts.mentions, icon: 'at' },
+								{ key: 'reactions', label: i18n.ts.reactions, icon: 'mood-happy' },
+								{ key: 'follows', label: i18n.ts._notification._types.follow, icon: 'user-plus' },
+								{ key: 'quotes', label: i18n.ts._notification._types.quote, icon: 'quote' },
+								{ key: 'polls', label: tr(i18n.ts.poll, 'Polls'), icon: 'chart-bar' },
+							]}
+						/>
+					</div>
+					<SwipeableView
+						tabs={NOTIF_FILTER_TABS}
+						activeTab={filterTab}
+						overswipeStart={isMobileViewport}
+						onChangeTab={(next) => {
+							setIncludeTypes(null);
+							setFilterTab(next);
+						}}
+					>
+						{loading ? (
+							<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
+						) : items.length === 0 ? (
+							<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts.noNotifications}</div>
+						) : (
+							<div className={styles.notifications}>
+								{items.map((n, idx) => {
+									const prev = idx > 0 ? items[idx - 1] : null;
+									const sep = prev && isSeparatorNeeded(prev.createdAt, n.createdAt)
+										? getSeparatorInfo(prev.createdAt, n.createdAt)
+										: null;
+									const isNoteRow = ['reply', 'quote', 'mention'].includes(n.type) && n.note != null;
+									return (
+										<div key={n.id} className={styles.itemWrap}>
+											{sep && (
+												<div className={styles.dateDivider}>
+													<span><Icon name="chevron-up" /> {sep.prevText}</span>
+													<span className={styles.dateHairline} />
+													<span>{sep.nextText} <Icon name="chevron-down" /></span>
 												</div>
+											)}
+											<div className={styles.item}>
+												{isNoteRow ? (
+													<NoteCard note={n.note!} withHardMute />
+												) : (
+													<NotificationRow n={n} onRefresh={() => void loadInitial()} />
+												)}
 											</div>
-										);
-									})}
-									{canMore && (
-										<>
-											<div aria-hidden="true" style={{ height: '1px' }} />
-											<button type="button" className={cx('_button', styles.moreBtn)} onClick={() => void loadMore()}>
-												{i18n.ts.loadMore}
-											</button>
-										</>
-									)}
-								</div>
-							)}
-						</SwipeableView>
-					</PullToRefresh>
-				) : (
-					<PaginatedNoteFeed endpoint="notes/mentions" params={{ visibility: 'specified' }} limit={10} />
-				)}
+										</div>
+									);
+								})}
+								{canMore && (
+									<>
+										<div aria-hidden="true" style={{ height: '1px' }} />
+										<button type="button" className={cx('_button', styles.moreBtn)} onClick={() => void loadMore()}>
+											{i18n.ts.loadMore}
+										</button>
+									</>
+								)}
+							</div>
+						)}
+					</SwipeableView>
+				</PullToRefresh>
 			</div>
 		</PageWithHeader>
 	);

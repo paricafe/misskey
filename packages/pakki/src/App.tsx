@@ -78,7 +78,9 @@ export function App() {
 	}, []);
 
 	const chatAvailable = canAccessDirectMessages(account, getInstance().federation);
-	const canEdgeBack = isMobile && !isPakkiPeerRoute(route.fullPath, Boolean(account), chatAvailable);
+	const isIosSafari = typeof window !== 'undefined'
+		&& (/iP(?:hone|ad|od)/.test(window.navigator.userAgent) || (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1));
+	const canEdgeBack = isMobile && !isIosSafari && !isPakkiPeerRoute(route.fullPath, Boolean(account), chatAvailable);
 
 	useEffect(() => {
 		if (!canEdgeBack) {

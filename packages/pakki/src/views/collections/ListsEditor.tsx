@@ -8,7 +8,7 @@ import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { confirmDialog, openUserPicker, promptDialog, showToast } from '@/core/overlay.js';
-import { commitPref, getPref, setStoreVal } from '@/core/preferences.js';
+import { commitPref, setStoreVal, usePref } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
 import { SwipeableView } from '@/motion/gestures.js';
 import { PullToRefresh } from '@/motion/pull-to-refresh.js';
@@ -58,7 +58,7 @@ export const ListsEditor = memo(({ listId }: { listId?: string }) => {
 		void load();
 	}, [load]);
 
-	const pinnedLists = getPref('pinnedUserLists');
+	const pinnedLists = usePref('pinnedUserLists');
 	const isPinned = listId != null && pinnedLists.some((l) => l.id === listId);
 
 	const togglePin = () => {
@@ -67,11 +67,13 @@ export const ListsEditor = memo(({ listId }: { listId?: string }) => {
 			? pinnedLists.filter((l) => l.id !== activeList.id)
 			: [...pinnedLists, activeList];
 		commitPref('pinnedUserLists', next);
-		setStoreVal('tl', {
-			src: `list:${activeList.id}`,
-			userList: activeList,
-			filter: { withReplies: true, withRenotes: true, withSensitive: true, onlyFiles: false },
-		});
+		if (!isPinned) {
+			setStoreVal('tl', {
+				src: `list:${activeList.id}`,
+				userList: activeList,
+				filter: { withReplies: true, withRenotes: true, withSensitive: true, onlyFiles: false },
+			});
+		}
 		showToast(i18n.ts.saved);
 	};
 

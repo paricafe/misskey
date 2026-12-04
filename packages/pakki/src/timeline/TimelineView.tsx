@@ -9,15 +9,17 @@ import { connectStreamChannel, pakkiApi } from '@/core/api.js';
 import { getDirectMessageOtherIds } from '@/core/direct-message.js';
 import { applyNoteUpdatedEvent, ingestNote, ingestNotes, subscribeNoteDeleted, type PakkiNoteUpdatedEvent } from '@/core/entity-store.js';
 import { i18n } from '@/core/i18n.js';
-import { getStoreVal, setStoreVal, usePref, useStoreVal } from '@/core/preferences.js';
-import { navigateTo } from '@/core/router.js';
+import { getPref, getStoreVal, setStoreVal, usePref, useStoreVal } from '@/core/preferences.js';
+import { navigateTo, scrollShellToTop } from '@/core/router.js';
 import { getAccount, getInstance } from '@/core/session.js';
+import { resolveViewportMode } from '@/core/theme.js';
 import type { PakkiTimelineSrc } from '@/core/types.js';
 import { PullToRefresh } from '@/motion/pull-to-refresh.js';
 import { SwipeableView } from '@/motion/gestures.js';
 import { NoteCard } from '@/note/NoteCard.js';
 import { ThreadCard } from '@/note/ThreadCard.js';
-import { availableBasicTimelines, buildTimelineTabs, isAvailableBasicTimeline } from '@/shell/nav-model.js';
+import { buildTimelineTabs, isAvailableBasicTimeline } from '@/shell/nav-model.js';
+import { resolvePakkiTimelineSrc } from '@/shell/timeline-sources.js';
 import { getSeparatorInfo, isSeparatorNeeded } from '@/timeline/date-separator.js';
 import { invalidateThreadConversationNote } from '@/timeline/thread-conversation-cache.js';
 import styles from '@/timeline/timeline.module.scss';
@@ -77,13 +79,21 @@ export const TimelineView = memo(() => {
 	const inst = getInstance();
 	void inst;
 
-	const rawSrc = me ? tlState.src : (isAvailableBasicTimeline('local') ? 'local' : 'global');
-	const activeSrc = rawSrc === 'social' && !isAvailableBasicTimeline('social')
-		? (availableBasicTimelines().find((tl) => tl !== 'social') ?? 'home')
-		: rawSrc;
+	const rawSrc: PakkiTimelineSrc = me ? tlState.src : (isAvailableBasicTimeline('local') ? 'local' : 'global');
+	const activeSrc = resolvePakkiTimelineSrc(rawSrc);
 	const [kind] = activeSrc.split(':');
 	const listId = activeSrc.startsWith('list:') ? activeSrc.slice('list:'.length) : undefined;
 	const antennaId = activeSrc.startsWith('antenna:') ? activeSrc.slice('antenna:'.length) : undefined;
+	const [isMobileViewport, setIsMobileViewport] = useState(() => (
+		typeof window !== 'undefined' ? resolveViewportMode() === 'mobile' : false
+	));
+	const loadSeqRef = useRef(0);
+
+	useEffect(() => {
+		const onResize = () => setIsMobileViewport(resolveViewportMode() === 'mobile');
+		window.addEventListener('resize', onResize, { passive: true });
+		return () => window.removeEventListener('resize', onResize);
+	}, []);
 
 	const filterKey = `${activeSrc}|${tlState.filter.withRenotes ? 1 : 0}|${tlState.filter.withReplies ? 1 : 0}|${tlState.filter.onlyFiles ? 1 : 0}|${tlState.filter.withSensitive ? 1 : 0}`;
 
@@ -107,18 +117,25 @@ export const TimelineView = memo(() => {
 	);
 
 	const loadInitial = useCallback(async () => {
+		const seq = ++loadSeqRef.current;
+		loadingOlderRef.current = false;
+		setLoadingOlder(false);
 		setLoading(true);
 		setError(null);
 		setQueuedAhead([]);
 		try {
 			const res = await pakkiApi<Misskey.entities.Note[]>(endpoint, { ...body, limit: FIRST_FETCH_LIMIT });
+			if (seq !== loadSeqRef.current) return;
 			ingestNotes(res);
 			setItems(res);
 			setHasMore(res.length >= FIRST_FETCH_LIMIT);
 		} catch (err) {
+			if (seq !== loadSeqRef.current) return;
 			setError(err instanceof Error ? err.message : i18n.ts.somethingHappened);
 		} finally {
-			setLoading(false);
+			if (seq === loadSeqRef.current) {
+				setLoading(false);
+			}
 		}
 	}, [body, endpoint]);
 
@@ -126,6 +143,7 @@ export const TimelineView = memo(() => {
 		if (loadingOlderRef.current || !hasMoreRef.current) return;
 		const tail = itemsRef.current.at(-1);
 		if (!tail) return;
+		const seq = loadSeqRef.current;
 		loadingOlderRef.current = true;
 		setLoadingOlder(true);
 		try {
@@ -134,6 +152,7 @@ export const TimelineView = memo(() => {
 				limit: SECOND_FETCH_LIMIT,
 				untilId: tail.id,
 			});
+			if (seq !== loadSeqRef.current) return;
 			ingestNotes(res);
 			setItems((prev) => {
 				const seen = new Set(prev.map((n) => n.id));
@@ -142,8 +161,10 @@ export const TimelineView = memo(() => {
 			});
 			setHasMore(res.length >= SECOND_FETCH_LIMIT);
 		} finally {
-			loadingOlderRef.current = false;
-			setLoadingOlder(false);
+			if (seq === loadSeqRef.current) {
+				loadingOlderRef.current = false;
+				setLoadingOlder(false);
+			}
 		}
 	}, [body, endpoint]);
 
@@ -220,25 +241,29 @@ export const TimelineView = memo(() => {
 
 	const swipeTabs = useMemo<PakkiTimelineSrc[]>(() => {
 		const keys = buildTimelineTabs(me).map((t) => t.key);
-		if (isAvailableBasicTimeline('social') && !keys.includes('social')) {
-			const idx = keys.indexOf('local');
-			if (idx >= 0) keys.splice(idx + 1, 0, 'social');
-			else if (keys.includes('home')) keys.splice(keys.indexOf('home') + 1, 0, 'social');
-			else keys.unshift('social');
-		}
 		if (!keys.includes(activeSrc)) keys.push(activeSrc);
 		return keys;
 	}, [activeSrc, me, pinnedAntennas, pinnedLists]);
 
 	const switchTimelineSrc = useCallback((next: PakkiTimelineSrc) => {
-		setStoreVal('tl', { ...getStoreVal('tl'), src: next });
+		const safeSrc = resolvePakkiTimelineSrc(next);
+		const prev = getStoreVal('tl');
+		const userList = safeSrc.startsWith('list:')
+			? (getPref('pinnedUserLists').find((item) => item.id === safeSrc.slice('list:'.length)) ?? null)
+			: prev.userList;
+		setStoreVal('tl', { ...prev, src: safeSrc, userList });
 	}, []);
 
 	return (
 		<div data-pakki-timeline-page="true">
 			<div className={styles.spacer} data-pakki-timeline-spacer="true">
 				<PullToRefresh onRefresh={loadInitial}>
-					<SwipeableView tabs={swipeTabs} activeTab={activeSrc} onChangeTab={switchTimelineSrc}>
+					<SwipeableView
+						tabs={swipeTabs}
+						activeTab={activeSrc}
+						onChangeTab={switchTimelineSrc}
+						overswipeStart={isMobileViewport}
+					>
 						{loading ? (
 							<div style={{ display: 'flex', justifyContent: 'center', padding: '32px' }}>
 								<Spinner size="md" />
@@ -272,8 +297,15 @@ export const TimelineView = memo(() => {
 							<div className={styles.timelineRoot}>
 								{queuedAhead.length > 0 && (
 									<div className={styles.newWrap}>
-										<button type="button" className={styles.newButton} onClick={releaseQueue}>
-											<Icon name="circle-arrow-up" /> {i18n.ts.newNote}
+										<button
+											type="button"
+											className={styles.newButton}
+											onClick={() => {
+												releaseQueue();
+												scrollShellToTop('smooth');
+											}}
+										>
+											<Icon name="circle-arrow-up" /> {i18n.ts.newNote} ({queuedAhead.length})
 										</button>
 									</div>
 								)}
@@ -292,7 +324,7 @@ export const TimelineView = memo(() => {
 											? getSeparatorInfo(prevEntry.note.createdAt, entry.note.createdAt)
 											: null;
 										const card = entry.threadTree
-											? <ThreadCard tree={entry.threadTree} />
+											? <ThreadCard tree={entry.threadTree} sensitiveAllowed={tlState.filter.withSensitive} />
 											: <NoteCard note={entry.note} withHardMute sensitiveAllowed={tlState.filter.withSensitive} />;
 										if (!sep) return card;
 										return (

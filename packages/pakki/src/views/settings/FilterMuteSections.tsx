@@ -104,6 +104,7 @@ export const InstanceMuteSection = memo(() => {
 									<button
 										type="button"
 										className={widgetStyles.chipRemove}
+										aria-label={`${tr(i18n.ts.remove, 'Remove')}: ${host}`}
 										disabled={saving}
 										onClick={() => void saveInstances(instances.filter((h) => h !== host))}
 									>

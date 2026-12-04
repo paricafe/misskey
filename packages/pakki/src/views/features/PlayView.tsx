@@ -10,6 +10,7 @@ import { pakkiApi } from '@/core/api.js';
 import { i18n, tr } from '@/core/i18n.js';
 import { confirmDialog, openPostForm, showToast } from '@/core/overlay.js';
 import { copyToClipboard } from '@/core/pakki-copy.js';
+import { navigateTo } from '@/core/router.js';
 import { getAccount } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
 import { SwipeableView } from '@/motion/gestures.js';
@@ -48,7 +49,28 @@ export const PlayView = memo(({
 	const [tab, setTab] = useState<PlayTab>('featured');
 	const [items, setItems] = useState<Misskey.entities.Flash[] | null>(null);
 	const [searchQuery, setSearchQuery] = useState('');
+	const [debouncedQuery, setDebouncedQuery] = useState('');
 	const [flash, setFlash] = useState<Misskey.entities.Flash | null>(null);
+	const [detailLoading, setDetailLoading] = useState(() => Boolean(propFlashId && (propMode ?? 'detail') !== 'hub'));
+	const [detailError, setDetailError] = useState(false);
+
+	const visibleTabs = useMemo<readonly PlayTab[]>(
+		() => (me ? PLAY_TABS : (['featured', 'search'] as const)),
+		[me],
+	);
+
+	useEffect(() => {
+		if (!visibleTabs.includes(tab)) {
+			setTab('featured');
+		}
+	}, [tab, visibleTabs]);
+
+	useEffect(() => {
+		const timer = window.setTimeout(() => {
+			setDebouncedQuery(searchQuery.trim());
+		}, 350);
+		return () => window.clearTimeout(timer);
+	}, [searchQuery]);
 
 	const [started, setStarted] = useState(false);
 	const [uiRoot, setUiRoot] = useState<AsUiRoot | null>(null);
@@ -84,13 +106,14 @@ export const PlayView = memo(({
 		setScript(f?.script ?? PLAY_PRESET_DEFAULT);
 	}, []);
 
-	const loadHub = useCallback(async () => {
+	const loadHub = useCallback(async (queryOverride?: string) => {
 		if (tab === 'search') {
-			if (!searchQuery.trim()) {
+			const q = (queryOverride ?? debouncedQuery).trim();
+			if (!q) {
 				setItems([]);
 				return;
 			}
-			const res = await pakkiApi<Misskey.entities.Flash[]>('flash/search', { query: searchQuery.trim(), limit: 20 }).catch(() => []);
+			const res = await pakkiApi<Misskey.entities.Flash[]>('flash/search', { query: q, limit: 20 }).catch(() => []);
 			setItems(Array.isArray(res) ? res : []);
 			return;
 		}
@@ -102,14 +125,23 @@ export const PlayView = memo(({
 		const ep = tab === 'my' ? 'flash/my' : 'flash/featured';
 		const res = await pakkiApi<Misskey.entities.Flash[]>(ep, { limit: 20 }).catch(() => []);
 		setItems(Array.isArray(res) ? res : []);
-	}, [searchQuery, tab]);
+	}, [debouncedQuery, tab]);
 
 	const loadDetail = useCallback(async () => {
 		if (!activeId) return;
 		stopRuntime();
-		const res = await pakkiApi<Misskey.entities.Flash>('flash/show', { flashId: activeId }).catch(() => null);
-		setFlash(res);
-		if (mode === 'edit') syncEditor(res);
+		setDetailLoading(true);
+		setDetailError(false);
+		try {
+			const res = await pakkiApi<Misskey.entities.Flash>('flash/show', { flashId: activeId });
+			setFlash(res);
+			if (mode === 'edit') syncEditor(res);
+		} catch {
+			setFlash(null);
+			setDetailError(true);
+		} finally {
+			setDetailLoading(false);
+		}
 	}, [activeId, mode, stopRuntime, syncEditor]);
 
 	useEffect(() => {
@@ -158,6 +190,7 @@ export const PlayView = memo(({
 				const updated = await pakkiApi<Misskey.entities.Flash>('flash/show', { flashId: activeId });
 				setFlash(updated);
 				setMode('detail');
+				navigateTo(`/play/${updated.id}`, { mode: 'replace' });
 			} else {
 				const created = await pakkiApi<Misskey.entities.Flash>('flash/create', {
 					title: title.trim(),
@@ -169,6 +202,7 @@ export const PlayView = memo(({
 				setFlash(created);
 				setActiveId(created.id);
 				setMode('detail');
+				navigateTo(`/play/${created.id}`, { mode: 'replace' });
 			}
 			showToast(i18n.ts.saved);
 		} catch (err) {
@@ -188,6 +222,7 @@ export const PlayView = memo(({
 		setFlash(null);
 		setActiveId(undefined);
 		setMode('hub');
+		navigateTo('/play', { mode: 'replace' });
 	};
 
 	const toggleLike = async () => {
@@ -203,9 +238,9 @@ export const PlayView = memo(({
 
 	const syntaxErr = useMemo(() => validateAiScriptSyntax(script), [script]);
 	const actions: PakkiPageHeaderAction[] = mode === 'hub' && me
-		? [{ icon: 'plus', text: tr(i18n.ts._play?.new, i18n.ts.create), handler: () => setMode('new') }]
+		? [{ icon: 'plus', text: tr(i18n.ts._play?.new, i18n.ts.create), handler: () => navigateTo('/play/new') }]
 		: mode === 'detail' && flash && me?.id === flash.userId
-			? [{ icon: 'edit', text: i18n.ts.edit, handler: () => { syncEditor(flash); setMode('edit'); } }]
+			? [{ icon: 'edit', text: i18n.ts.edit, handler: () => navigateTo(`/play/${flash.id}/edit`) }]
 			: [];
 
 	return (
@@ -250,7 +285,7 @@ export const PlayView = memo(({
 									)}
 								</div>
 								<div className={styles.row}>
-									<Button onClick={() => setMode(activeId ? 'detail' : 'hub')}>{i18n.ts.cancel}</Button>
+									<Button onClick={() => navigateTo(activeId ? `/play/${activeId}` : '/play')}>{i18n.ts.cancel}</Button>
 									<Button variant="primary" icon="check" loading={saving} disabled={!title.trim()} onClick={() => void saveFlash()}>
 										{i18n.ts.save}
 									</Button>
@@ -258,12 +293,23 @@ export const PlayView = memo(({
 							</div>
 						</div>
 					) : mode === 'detail' ? (
-						!flash ? (
+						detailLoading ? (
 							<div className={styles.centerBox}><Spinner size="md" inline /></div>
+						) : detailError || !flash ? (
+							<div className={styles.centerBox}>
+								<Icon name="alert-circle" size={28} />
+								<span>{tr(i18n.ts.notFound, 'Not found')}</span>
+								<div className={styles.row}>
+									<Button size="sm" icon="refresh" onClick={() => void loadDetail()}>{i18n.ts.retry}</Button>
+									<Button size="sm" variant="tonal" icon="arrow-left" onClick={() => navigateTo('/play')}>
+										Play
+									</Button>
+								</div>
+							</div>
 						) : (
 							<div className={styles.stack}>
 								<div className={styles.rowBetween}>
-									<Button size="sm" icon="arrow-left" onClick={() => { stopRuntime(); setActiveId(undefined); setMode('hub'); }}>
+									<Button size="sm" icon="arrow-left" onClick={() => { stopRuntime(); navigateTo('/play'); }}>
 										Play
 									</Button>
 									<div className={styles.row}>
@@ -297,6 +343,7 @@ export const PlayView = memo(({
 												size="sm"
 												variant="ghost"
 												icon="alert-triangle"
+												aria-label={i18n.ts.reportAbuse}
 												onClick={() => openReportAbuseModal({ user: flash.user, initialComment: `Play: ${serverUrl}/play/${flash.id}\n-----\n` })}
 											/>
 										)}
@@ -358,7 +405,9 @@ export const PlayView = memo(({
 									className={styles.row}
 									onSubmit={(ev) => {
 										ev.preventDefault();
-										void loadHub();
+										const next = searchQuery.trim();
+										setDebouncedQuery(next);
+										void loadHub(next);
 									}}
 								>
 									<div style={{ flex: 1 }}>
@@ -368,7 +417,7 @@ export const PlayView = memo(({
 								</form>
 							)}
 
-							<SwipeableView tabs={PLAY_TABS} activeTab={tab} onChangeTab={setTab}>
+							<SwipeableView tabs={visibleTabs} activeTab={tab} onChangeTab={setTab}>
 								{items == null ? (
 									<div className={styles.centerBox}><Spinner size="md" inline /></div>
 								) : items.length === 0 ? (
@@ -382,11 +431,7 @@ export const PlayView = memo(({
 											<div
 												key={item.id}
 												className={cx(styles.card, styles.cardClickable)}
-												onClick={() => {
-													setFlash(item);
-													setActiveId(item.id);
-													setMode('detail');
-												}}
+												onClick={() => navigateTo(`/play/${item.id}`)}
 											>
 												<div className={styles.rowBetween}>
 													<b>{item.title}</b>

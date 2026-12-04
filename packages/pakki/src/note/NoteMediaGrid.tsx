@@ -5,7 +5,7 @@
 
 import { memo, useCallback, useMemo, useState, type CSSProperties } from 'react';
 import type * as Misskey from 'misskey-js';
-import { i18n } from '@/core/i18n.js';
+import { i18n, tr } from '@/core/i18n.js';
 import { openContextMenu, openLightbox } from '@/core/overlay.js';
 import { copyToClipboard } from '@/core/pakki-copy.js';
 import { usePref } from '@/core/preferences.js';
@@ -42,6 +42,10 @@ const MediaTile = memo(({
 	const highlightSensitive = usePref('highlightSensitiveMedia');
 
 	const [hide, setHide] = useState(() => shouldHideByDefault(file, nsfwMode));
+	const [showAlt, setShowAlt] = useState(false);
+	const isVideo = file.type.startsWith('video/');
+	const isAudio = file.type.startsWith('audio/');
+
 	const url = useMemo(() => (
 		raw || loadRaw
 			? file.url
@@ -55,7 +59,10 @@ const MediaTile = memo(({
 			{
 				text: hide ? i18n.ts.show : i18n.ts.hide,
 				icon: hide ? 'ti ti-eye' : 'ti ti-eye-off',
-				action: () => setHide((v) => !v),
+				action: () => {
+					setShowAlt(false);
+					setHide((v) => !v);
+				},
 			},
 			{
 				text: i18n.ts.copyUrl,
@@ -70,27 +77,229 @@ const MediaTile = memo(({
 		], x, y);
 	}, [file.url, hide]);
 
-	if (file.type.startsWith('video/')) {
+	const altButton = file.comment ? (
+		<button
+			type="button"
+			className={cx(styles.indicator, styles.indicatorButton)}
+			aria-label={tr(i18n.ts.caption, 'ALT')}
+			aria-expanded={showAlt}
+			onClick={(ev) => {
+				ev.stopPropagation();
+				setShowAlt((v) => !v);
+			}}
+		>
+			ALT
+		</button>
+	) : null;
+
+	const altOverlay = file.comment && showAlt ? (
+		<div
+			className={styles.altSheet}
+			role="region"
+			aria-label={tr(i18n.ts.caption, 'ALT')}
+			data-pakki-alt-caption="true"
+			onClick={(ev) => ev.stopPropagation()}
+		>
+			<div className={styles.altSheetBody}>{file.comment}</div>
+			<button
+				type="button"
+				className={styles.altSheetClose}
+				aria-label={tr(i18n.ts.close, 'Close')}
+				onClick={(ev) => {
+					ev.stopPropagation();
+					setShowAlt(false);
+				}}
+			>
+				<Icon name="x" size={14} />
+			</button>
+		</div>
+	) : null;
+
+	if (hide) {
+		const hiddenIcon = file.isSensitive
+			? 'eye-exclamation'
+			: isVideo
+				? 'video'
+				: isAudio
+					? 'music'
+					: 'photo';
+		const hiddenLabel = file.isSensitive
+			? i18n.ts.sensitive
+			: isVideo
+				? tr(i18n.ts.video, 'Video')
+				: isAudio
+					? tr(i18n.ts.audio, 'Audio')
+					: i18n.ts.image;
+		const previewThumb = isVideo ? file.thumbnailUrl : isAudio ? null : url;
+
 		return (
-			<div className={cx(styles.media, styles.visible)} onClick={(ev) => ev.stopPropagation()}>
-				<video
-					className={styles.image}
-					src={file.url}
-					controls
-					preload="metadata"
-					onClick={(ev) => {
+			<div
+				role="button"
+				tabIndex={0}
+				className={cx(
+					styles.media,
+					fillCover && styles.fillCoverMedia,
+					styles.hidden,
+					file.isSensitive && highlightSensitive && styles.sensitive,
+				)}
+				onClick={(ev) => {
+					ev.stopPropagation();
+					setHide(false);
+				}}
+				onKeyDown={(ev) => {
+					if (ev.key === 'Enter' || ev.key === ' ') {
+						ev.preventDefault();
 						ev.stopPropagation();
-						onOpen(file.id);
-					}}
-				/>
+						setHide(false);
+					}
+				}}
+				onContextMenu={(ev) => {
+					ev.preventDefault();
+					ev.stopPropagation();
+					openMenu(ev.clientX, ev.clientY);
+				}}
+			>
+				<div className={styles.imageContainer} title={file.name}>
+					{dataSaverMedia || !previewThumb ? (
+						<div className={styles.image} style={{ background: '#333' }} />
+					) : (
+						<img
+							src={previewThumb}
+							alt={file.comment || file.name}
+							title={file.comment || file.name}
+							className={styles.image}
+							style={{ filter: 'blur(24px) brightness(0.65)', transform: 'scale(1.08)' }}
+							loading="eager"
+							decoding="async"
+						/>
+					)}
+				</div>
+				<div className={styles.hiddenText}>
+					<div className={styles.hiddenTextWrapper}>
+						<b style={{ display: 'block' }}>
+							<Icon name={hiddenIcon} />{' '}
+							{hiddenLabel}
+						</b>
+						<span style={{ display: 'block' }}>{i18n.ts.clickToShow}</span>
+					</div>
+				</div>
 			</div>
 		);
 	}
 
-	if (file.type.startsWith('audio/')) {
+	if (isVideo) {
 		return (
-			<div className={cx(styles.media, styles.visible)} style={{ padding: '8px' }} onClick={(ev) => ev.stopPropagation()}>
-				<audio src={file.url} controls style={{ width: '100%' }} />
+			<div
+				className={cx(
+					styles.media,
+					styles.mediaInteractive,
+					fillCover && styles.fillCoverMedia,
+					styles.visible,
+					file.isSensitive && highlightSensitive && styles.sensitive,
+				)}
+				onClick={(ev) => ev.stopPropagation()}
+				onContextMenu={(ev) => {
+					ev.preventDefault();
+					ev.stopPropagation();
+					openMenu(ev.clientX, ev.clientY);
+				}}
+			>
+				<video
+					className={styles.image}
+					src={file.url}
+					poster={file.thumbnailUrl ?? undefined}
+					controls
+					preload="metadata"
+				/>
+				{(file.comment || file.isSensitive) && (
+					<div className={styles.indicators}>
+						{altButton}
+						{file.isSensitive && (
+							<div className={styles.indicator} style={{ color: 'var(--MI_THEME-warn)' }} title={i18n.ts.sensitive}>
+								<Icon name="eye-exclamation" />
+							</div>
+						)}
+					</div>
+				)}
+				<div className={styles.videoActions}>
+					<button
+						type="button"
+						aria-label={tr(i18n.ts.windowMaximize, 'Expand')}
+						title={tr(i18n.ts.windowMaximize, 'Expand')}
+						className={cx('_button', styles.videoActionBtn)}
+						onClick={(ev) => {
+							ev.stopPropagation();
+							onOpen(file.id);
+						}}
+					>
+						<Icon name="arrows-maximize" size={14} />
+					</button>
+					<button
+						type="button"
+						aria-label={i18n.ts.hide}
+						title={i18n.ts.hide}
+						className={cx('_button', styles.videoActionBtn)}
+						onClick={(ev) => {
+							ev.stopPropagation();
+							setShowAlt(false);
+							setHide(true);
+						}}
+					>
+						<Icon name="eye-off" size={14} />
+					</button>
+				</div>
+				{altOverlay}
+			</div>
+		);
+	}
+
+	if (isAudio) {
+		return (
+			<div
+				className={cx(
+					styles.media,
+					styles.mediaInteractive,
+					styles.audioTile,
+					styles.visible,
+					file.isSensitive && highlightSensitive && styles.sensitive,
+				)}
+				onClick={(ev) => ev.stopPropagation()}
+				onContextMenu={(ev) => {
+					ev.preventDefault();
+					ev.stopPropagation();
+					openMenu(ev.clientX, ev.clientY);
+				}}
+			>
+				<div className={styles.audioRow}>
+					<audio src={file.url} controls className={styles.audioPlayer} />
+					<div className={styles.audioActions}>
+						{altButton}
+						<button
+							type="button"
+							aria-label={i18n.ts.hide}
+							title={i18n.ts.hide}
+							className={cx('_button', styles.videoActionBtn)}
+							onClick={(ev) => {
+								ev.stopPropagation();
+								setShowAlt(false);
+								setHide(true);
+							}}
+						>
+							<Icon name="eye-off" size={14} />
+						</button>
+					</div>
+				</div>
+				{file.comment && showAlt && (
+					<div
+						className={styles.audioAltBox}
+						role="region"
+						aria-label={tr(i18n.ts.caption, 'ALT')}
+						data-pakki-alt-caption="true"
+						onClick={(ev) => ev.stopPropagation()}
+					>
+						{file.comment}
+					</div>
+				)}
 			</div>
 		);
 	}
@@ -100,16 +309,12 @@ const MediaTile = memo(({
 			className={cx(
 				styles.media,
 				fillCover && styles.fillCoverMedia,
-				hide ? styles.hidden : styles.visible,
+				styles.visible,
 				file.isSensitive && highlightSensitive && styles.sensitive,
 			)}
 			onClick={(ev) => {
 				ev.stopPropagation();
-				if (hide) {
-					setHide(false);
-				} else {
-					onOpen(file.id);
-				}
+				onOpen(file.id);
 			}}
 			onContextMenu={(ev) => {
 				ev.preventDefault();
@@ -118,67 +323,50 @@ const MediaTile = memo(({
 			}}
 		>
 			<div className={styles.imageContainer} title={file.name}>
-				{dataSaverMedia && hide ? (
-					<div className={styles.image} style={{ background: '#888' }} />
-				) : (
-					<img
-						src={url}
-						alt={file.comment || file.name}
-						title={file.comment || file.name}
-						className={styles.image}
-						style={hide ? { filter: 'brightness(0.7)' } : undefined}
-						loading="eager"
-						decoding="async"
-					/>
+				<img
+					src={url}
+					alt={file.comment || file.name}
+					title={file.comment || file.name}
+					className={styles.image}
+					loading="eager"
+					decoding="async"
+				/>
+			</div>
+			<div className={styles.indicators}>
+				{['image/gif', 'image/apng'].includes(file.type) && <div className={styles.indicator}>GIF</div>}
+				{altButton}
+				{file.isSensitive && (
+					<div className={styles.indicator} style={{ color: 'var(--MI_THEME-warn)' }} title={i18n.ts.sensitive}>
+						<Icon name="eye-exclamation" />
+					</div>
 				)}
 			</div>
-			{hide ? (
-				<div className={styles.hiddenText}>
-					<div className={styles.hiddenTextWrapper}>
-						<b style={{ display: 'block' }}>
-							<Icon name={file.isSensitive ? 'eye-exclamation' : 'photo'} />{' '}
-							{file.isSensitive ? i18n.ts.sensitive : i18n.ts.image}
-						</b>
-						<span style={{ display: 'block' }}>{i18n.ts.clickToShow}</span>
-					</div>
-				</div>
-			) : (
-				<>
-					<div className={styles.indicators}>
-						{['image/gif', 'image/apng'].includes(file.type) && <div className={styles.indicator}>GIF</div>}
-						{file.comment && <div className={styles.indicator}>ALT</div>}
-						{file.isSensitive && (
-							<div className={styles.indicator} style={{ color: 'var(--MI_THEME-warn)' }} title={i18n.ts.sensitive}>
-								<Icon name="eye-exclamation" />
-							</div>
-						)}
-					</div>
-					<button
-						type="button"
-						aria-label={i18n.ts.more}
-						aria-haspopup="menu"
-						className={cx('_button', styles.menu, styles.menuBottom)}
-						onClick={(ev) => {
-							ev.stopPropagation();
-							const r = ev.currentTarget.getBoundingClientRect();
-							openMenu(r.left, r.bottom);
-						}}
-					>
-						<Icon name="dots" style={{ verticalAlign: 'middle' }} />
-					</button>
-					<button
-						type="button"
-						aria-label={i18n.ts.hide}
-						className={cx('_button', styles.menu, styles.menuTop)}
-						onClick={(ev) => {
-							ev.stopPropagation();
-							setHide(true);
-						}}
-					>
-						<Icon name="eye-off" style={{ verticalAlign: 'middle' }} />
-					</button>
-				</>
-			)}
+			<button
+				type="button"
+				aria-label={i18n.ts.more}
+				aria-haspopup="menu"
+				className={cx('_button', styles.menu, styles.menuBottom)}
+				onClick={(ev) => {
+					ev.stopPropagation();
+					const r = ev.currentTarget.getBoundingClientRect();
+					openMenu(r.left, r.bottom);
+				}}
+			>
+				<Icon name="dots" style={{ verticalAlign: 'middle' }} />
+			</button>
+			<button
+				type="button"
+				aria-label={i18n.ts.hide}
+				className={cx('_button', styles.menu, styles.menuTop)}
+				onClick={(ev) => {
+					ev.stopPropagation();
+					setShowAlt(false);
+					setHide(true);
+				}}
+			>
+				<Icon name="eye-off" style={{ verticalAlign: 'middle' }} />
+			</button>
+			{altOverlay}
 		</div>
 	);
 });

@@ -120,8 +120,10 @@
 	transition: background-color 0.15s ease;
 }
 
-.clickableRow:hover {
-	background: var(--MI_THEME-accentedBg, rgba(134, 179, 0, 0.1));
+@media (hover: hover) and (pointer: fine) {
+	.clickableRow:hover {
+		background: var(--MI_THEME-accentedBg, rgba(134, 179, 0, 0.1));
+	}
 }
 
 .badge {
