@@ -7,6 +7,7 @@ import '@/styles/pakki-base.scss';
 import '@/styles/pakki-mfm-global.scss';
 import '@pakki-icons';
 import '@/styles/pakki-cjk-font.css';
+import '@/styles/pakki-fonts.scss';
 import '@/styles/pakki-theme.scss';
 import '@/styles/pakki-contrast.scss';
 import '@/styles/pakki-surfaces.scss';

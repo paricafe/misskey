@@ -29,6 +29,10 @@
 	margin-bottom: 0;
 }
 
+.nestedInThread.nestedChild {
+	padding: 4px var(--pakki-thread-edge-px, 22px) 0 var(--pakki-thread-px, 22px);
+}
+
 .main {
 	display: flex;
 }
@@ -130,6 +134,10 @@
 		background: transparent;
 		border-radius: 0;
 		margin-bottom: 0;
+	}
+
+	.nestedInThread.nestedChild {
+		padding: 4px var(--pakki-thread-edge-px, 16px) 0 var(--pakki-thread-px, 16px);
 	}
 
 	.avatarCol {

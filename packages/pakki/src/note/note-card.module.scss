@@ -12,10 +12,13 @@
 	background: var(--pakki-surface);
 	overflow: clip;
 	contain: content;
-	transition: background-color 140ms var(--pakki-ease-out);
+	-webkit-tap-highlight-color: transparent;
 
-	&:hover {
-		background: var(--pakki-surface-hover);
+	&:not(.embeddedRoot) {
+		--pakki-thread-px: 22px;
+		--pakki-thread-edge-px: 22px;
+		--pakki-thread-avatar-col: 40px;
+		--pakki-thread-avatar-gap: 14px;
 	}
 
 	&:focus-visible {
@@ -42,10 +45,6 @@
 	border-radius: 0;
 	background: transparent;
 	overflow: visible;
-
-	&:hover {
-		background: transparent;
-	}
 }
 
 .skipRender {
@@ -449,6 +448,13 @@
 }
 
 @container (max-width: 450px) {
+	.root:not(.embeddedRoot) {
+		--pakki-thread-px: 16px;
+		--pakki-thread-edge-px: 16px;
+		--pakki-thread-avatar-col: 36px;
+		--pakki-thread-avatar-gap: 10px;
+	}
+
 	.replyTo {
 		padding: 14px 16px 0 16px !important;
 	}

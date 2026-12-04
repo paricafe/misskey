@@ -107,12 +107,12 @@
 .parallelCollapsedWrap {
 	display: block;
 	overflow: visible;
-	will-change: height, opacity;
 }
 
 .parallelCollapsedAnimating {
 	overflow: clip;
 	pointer-events: none;
+	will-change: opacity;
 }
 
 .parallelCollapsedInner {

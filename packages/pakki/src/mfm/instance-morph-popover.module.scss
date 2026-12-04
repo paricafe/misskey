@@ -23,7 +23,8 @@
 	}
 }
 
-.triggerAt {
+.triggerAt,
+.triggerHost {
 	display: inline;
 }
 
@@ -31,29 +32,31 @@
 	opacity: 0.5;
 }
 
-.hiddenPlaceholder {
-	visibility: hidden;
-	pointer-events: none;
-}
-
 .popover {
 	--inst-bg: color-mix(in srgb, var(--MI_THEME-panel) 54%, rgb(var(--inst-rgb)) 24%);
 	--inst-border: rgb(var(--inst-rgb) / 0.34);
 	--inst-hero-bg: linear-gradient(135deg, rgb(var(--inst-rgb) / 0.24), rgb(var(--inst-rgb) / 0.1));
 	--inst-hover-bg: rgb(var(--inst-rgb) / 0.14);
+	--morph-surface: 0;
 
 	position: fixed;
+	left: 0;
+	top: 0;
 	box-sizing: border-box;
 	overflow: hidden;
 	transform-origin: 0 0;
 	border-radius: var(--pakki-radius-lg, 18px);
 	corner-shape: var(--pakki-corner, round);
-	background: var(--inst-bg);
-	-webkit-backdrop-filter: saturate(170%) blur(20px);
-	backdrop-filter: saturate(170%) blur(20px);
-	border: 1px solid var(--inst-border);
-	box-shadow: 0 14px 36px rgba(15, 23, 42, 0.18);
-	will-change: transform, opacity;
+	background: transparent;
+	box-shadow: 0 14px 36px rgb(15 23 42 / calc(0.18 * var(--morph-surface, 0)));
+	will-change: transform, width, height;
+
+	&[data-morph-state='measuring'] {
+		width: max-content;
+		height: auto;
+		opacity: 0;
+		pointer-events: none;
+	}
 }
 
 .popoverDefaultTint {
@@ -63,7 +66,48 @@
 	--inst-hover-bg: color-mix(in srgb, var(--MI_THEME-accent) 12%, transparent);
 }
 
+.surfaceLayer {
+	position: absolute;
+	inset: 0;
+	z-index: 0;
+	border-radius: inherit;
+	corner-shape: inherit;
+	background: var(--inst-bg);
+	-webkit-backdrop-filter: saturate(170%) blur(20px);
+	backdrop-filter: saturate(170%) blur(20px);
+	border: 1px solid var(--inst-border);
+	box-sizing: border-box;
+	pointer-events: none;
+	will-change: opacity;
+}
+
+.morphAtGlyph,
+.morphHostGhost {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 3;
+	pointer-events: none;
+	white-space: nowrap;
+	will-change: transform, opacity;
+}
+
+.morphAtGlyph {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	transform-origin: center center;
+}
+
+.morphHostGhost {
+	display: inline-flex;
+	align-items: center;
+	transform-origin: left center;
+}
+
 .popoverInner {
+	position: relative;
+	z-index: 1;
 	width: max-content;
 	min-width: 264px;
 	max-width: min(356px, calc(100vw - 24px));
@@ -87,26 +131,12 @@
 	overflow: hidden;
 	text-decoration: none;
 	color: var(--MI_THEME-fg);
+	transform-origin: center center;
+	will-change: transform, opacity;
 }
 
 .heroDefaultTint {
 	background: color-mix(in srgb, var(--MI_THEME-accent) 16%, transparent);
-}
-
-.heroAt {
-	position: absolute;
-	inset: 0;
-	z-index: 2;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	font-size: 26px;
-	font-weight: 700;
-	line-height: 1;
-	color: inherit;
-	pointer-events: none;
-	transform-origin: center center;
-	will-change: transform, opacity;
 }
 
 .heroLogoWrap {
@@ -117,8 +147,6 @@
 	justify-content: center;
 	width: 100%;
 	height: 100%;
-	transform-origin: center center;
-	will-change: transform, opacity;
 }
 
 .heroAmbient {
@@ -159,7 +187,6 @@
 	flex-direction: column;
 	justify-content: space-between;
 	gap: 4px;
-	will-change: transform, opacity;
 }
 
 .nameLink {
@@ -188,6 +215,15 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+	transform-origin: left center;
+	will-change: transform, opacity;
+}
+
+.externalIconWrap {
+	display: inline-flex;
+	align-items: center;
+	flex-shrink: 0;
+	will-change: transform, opacity;
 }
 
 .externalIcon {
@@ -204,6 +240,7 @@
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
+	will-change: transform, opacity;
 }
 
 .infoLink {
@@ -222,6 +259,7 @@
 	line-height: 1.25;
 	text-decoration: none;
 	transition: background-color 120ms ease;
+	will-change: transform, opacity;
 
 	&:hover {
 		background: rgb(var(--inst-rgb, 128 128 128) / 0.22);
@@ -245,7 +283,7 @@
 		--inst-border: rgb(var(--inst-rgb) / 0.38);
 		--inst-hero-bg: linear-gradient(135deg, rgb(var(--inst-rgb) / 0.28), rgb(var(--inst-rgb) / 0.12));
 		--inst-hover-bg: rgb(var(--inst-rgb) / 0.18);
-		box-shadow: 0 16px 40px rgba(0, 0, 0, 0.44);
+		box-shadow: 0 16px 40px rgb(0 0 0 / calc(0.44 * var(--morph-surface, 0)));
 	}
 
 	.popoverDefaultTint {

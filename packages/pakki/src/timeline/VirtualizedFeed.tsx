@@ -63,6 +63,8 @@ export function VirtualizedFeed<T extends { id: string }>({
 	const rowElsRef = useRef(new Map<string, HTMLElement>());
 	const observerRef = useRef<ResizeObserver | null>(null);
 	const pendingMeasuresRef = useRef(new Map<string, number>());
+	const interactiveMeasuresRef = useRef(new Set<string>());
+	const viewportTopRef = useRef(0);
 	const measureRafRef = useRef<number | null>(null);
 	const viewportRafRef = useRef<number | null>(null);
 	const lastLoadMoreAtRef = useRef(0);
@@ -86,6 +88,7 @@ export function VirtualizedFeed<T extends { id: string }>({
 		const containerTop = scroller ? scroller.getBoundingClientRect().top + scroller.clientTop : 0;
 		const nextTop = containerTop - rootRect.top;
 		const nextHeight = scroller?.clientHeight ?? window.innerHeight;
+		viewportTopRef.current = nextTop;
 		setViewport((prev) => (prev.top === nextTop && prev.height === nextHeight ? prev : { top: nextTop, height: nextHeight }));
 		const atTop = nextTop <= 4;
 		onAtTopChangeRef.current?.(atTop);
@@ -98,32 +101,44 @@ export function VirtualizedFeed<T extends { id: string }>({
 		measureRafRef.current = null;
 		const batch = pendingMeasuresRef.current;
 		if (batch.size === 0) return;
+		const interactiveIds = interactiveMeasuresRef.current;
 		const scroller = scrollerRef.current;
-		const top = viewport.top;
+		const top = viewportTopRef.current;
 		const anchor = top > 0 ? engine.anchor(top) : null;
-		const beforeOffset = anchor ? engine.position(anchor) : null;
 
 		let changed = false;
+		let passiveScrollDelta = 0;
 		for (const [id, height] of batch.entries()) {
+			const isInteractive = interactiveIds.has(id);
+			const prevPos = engine.position({ id, offset: 0 });
+			const isPassiveAbove = anchor != null && prevPos != null && id !== anchor.id && prevPos < top - 1 && !isInteractive;
+			const beforeAnchorPos = isPassiveAbove ? engine.position(anchor) : null;
 			if (engine.measure(id, height)) {
 				changed = true;
+				if (isPassiveAbove && beforeAnchorPos != null) {
+					const afterAnchorPos = engine.position(anchor);
+					if (afterAnchorPos != null) {
+						passiveScrollDelta += afterAnchorPos - beforeAnchorPos;
+					}
+				}
 			}
 		}
 		batch.clear();
+		interactiveIds.clear();
 
 		if (changed) {
-			if (anchor && beforeOffset != null && scroller) {
-				const afterOffset = engine.position(anchor);
-				if (afterOffset != null && Math.abs(afterOffset - beforeOffset) >= 0.5) {
-					scroller.scrollTop += afterOffset - beforeOffset;
-				}
+			if (scroller && Math.abs(passiveScrollDelta) >= 0.5) {
+				scroller.scrollTop += passiveScrollDelta;
 			}
 			setLayoutRev((v) => v + 1);
 		}
-	}, [engine, viewport.top]);
+	}, [engine]);
 
-	const scheduleMeasure = useCallback((id: string, height: number) => {
+	const scheduleMeasure = useCallback((id: string, height: number, interactive = false) => {
 		pendingMeasuresRef.current.set(id, height);
+		if (interactive) {
+			interactiveMeasuresRef.current.add(id);
+		}
 		if (measureRafRef.current == null) {
 			measureRafRef.current = window.requestAnimationFrame(flushMeasures);
 		}
@@ -149,7 +164,7 @@ export function VirtualizedFeed<T extends { id: string }>({
 			const id = target?.dataset.virtualItem;
 			if (!target || !id) return;
 			const h = target.getBoundingClientRect().height;
-			if (h > 0) scheduleMeasure(id, h);
+			if (h > 0) scheduleMeasure(id, h, true);
 		};
 		rootEl?.addEventListener('pakki:virtual-remeasure', onRemeasure);
 		return () => {

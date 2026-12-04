@@ -60,6 +60,7 @@ export function measureDotsPlanFromDom(opts: {
 
 	const stageRect = stageEl.getBoundingClientRect();
 	const foldRowRect = foldRowEl?.getBoundingClientRect();
+	const innerRect = innerEl.getBoundingClientRect();
 	const foldRowHeight = foldRowRect ? Math.max(20, foldRowRect.height) : 24;
 	const foldRowCenterY = foldRowRect
 		? (foldRowRect.top - stageRect.top + foldRowRect.height / 2)
@@ -74,9 +75,10 @@ export function measureDotsPlanFromDom(opts: {
 		const rect = avatarEls[i].getBoundingClientRect();
 		const note = displayNotes[i];
 		const size = rect.width > 0 ? rect.width : 40;
+		const relTop = rect.top - innerRect.top;
 		targets.push({
 			x: rect.left - stageRect.left + size / 2,
-			centerY: rect.top - stageRect.top + size / 2,
+			centerY: foldRowHeight + relTop + size / 2,
 			size,
 			avatarUrl: resolveMorphAvatarUrl(note),
 		});
@@ -141,7 +143,7 @@ export function buildMorphFrame(plan: MeasuredDotsPlan, eased: number, curH: num
 				currentCenterY: lerp(dot.y, tgt.centerY, localP),
 				targetSize: tgt.size,
 				scale: lerp(dotScale, 1, localP),
-				borderRadius: localP < 0.25 ? '999px' : 'var(--pakki-radius-avatar, 28%)',
+				borderRadius: localP < 0.2 ? '999px' : 'var(--pakki-radius-avatar, 26%)',
 				dotOpacity: clamp(1 - localP / 0.45, 0, 1),
 				imgOpacity: clamp((localP - 0.18) / 0.65, 0, 1),
 				avatarUrl: tgt.avatarUrl,
@@ -166,4 +168,59 @@ export function buildMorphFrame(plan: MeasuredDotsPlan, eased: number, curH: num
 	}
 
 	return items;
+}
+
+export function applyMorphFrameToDom(opts: {
+	plan: MeasuredDotsPlan;
+	curP: number;
+	curH: number;
+	morphLayerEl: HTMLDivElement | null;
+	morphAvEls: readonly (HTMLDivElement | null)[];
+	morphDotEls: readonly (HTMLSpanElement | null)[];
+	morphImgEls: readonly (HTMLImageElement | null)[];
+	morphLnEls: readonly (HTMLDivElement | null)[];
+}): void {
+	const { plan, curP, curH, morphLayerEl, morphAvEls, morphDotEls, morphImgEls, morphLnEls } = opts;
+	const frames = buildMorphFrame(plan, curP, curH);
+	if (morphLayerEl) morphLayerEl.style.display = 'block';
+	for (let i = 0; i < MAX_MORPH_AVATARS; i++) {
+		const av = morphAvEls[i];
+		const ln = morphLnEls[i];
+		if (av) av.style.display = 'none';
+		if (ln) ln.style.display = 'none';
+	}
+	for (const item of frames) {
+		if (item.kind === 'avatar') {
+			const av = morphAvEls[item.index];
+			const dot = morphDotEls[item.index];
+			const img = morphImgEls[item.index];
+			if (!av) continue;
+			av.style.display = 'block';
+			av.style.width = `${item.targetSize}px`;
+			av.style.height = `${item.targetSize}px`;
+			av.style.left = `${item.centerX - item.targetSize / 2}px`;
+			av.style.borderRadius = item.borderRadius;
+			av.style.transform = `translate3d(0, ${(item.currentCenterY - item.targetSize / 2).toFixed(2)}px, 0) scale(${item.scale.toFixed(4)})`;
+			if (dot) dot.style.opacity = item.dotOpacity.toFixed(3);
+			if (img) {
+				if (item.avatarUrl) {
+					if (img.getAttribute('src') !== item.avatarUrl) img.src = item.avatarUrl;
+					img.style.display = 'block';
+					img.style.opacity = item.imgOpacity.toFixed(3);
+					img.style.borderRadius = item.borderRadius;
+				} else {
+					img.style.display = 'none';
+				}
+			}
+		} else {
+			const ln = morphLnEls[item.index];
+			if (!ln) continue;
+			ln.style.display = 'block';
+			ln.style.left = `${item.centerX - 1.75}px`;
+			ln.style.width = `${item.width.toFixed(2)}px`;
+			ln.style.height = `${item.height.toFixed(2)}px`;
+			ln.style.transform = `translate3d(${((3.5 - item.width) / 2).toFixed(2)}px, ${item.top.toFixed(2)}px, 0)`;
+			ln.style.opacity = item.opacity.toFixed(3);
+		}
+	}
 }

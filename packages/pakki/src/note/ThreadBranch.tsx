@@ -97,10 +97,10 @@ export const ThreadBranch = memo(({
 			? collapsedInnerEl.current.scrollHeight
 			: 0;
 		if (collapsedWrapEl.current) {
-			collapsedWrapEl.current.style.height = '';
-			collapsedWrapEl.current.style.opacity = '';
+			collapsedWrapEl.current.style.height = nextExpanded ? '' : '0px';
+			collapsedWrapEl.current.style.opacity = nextExpanded ? '' : '0';
 			const vItem = collapsedWrapEl.current.closest<HTMLElement>('[data-virtual-item]');
-			if (vItem) {
+			if (vItem && vItem.dataset.pakkiAnimating === 'true') {
 				delete vItem.dataset.pakkiAnimating;
 				vItem.dispatchEvent(new CustomEvent('pakki:virtual-remeasure', { bubbles: true }));
 			}
