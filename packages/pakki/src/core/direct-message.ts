@@ -140,7 +140,12 @@ export function parseDirectParticipantsParam(
 	myUserId: string,
 ): string[] {
 	if (!param) return [];
-	const decoded = decodeURIComponent(param);
+	let decoded = param;
+	try {
+		decoded = decodeURIComponent(param);
+	} catch {
+		return [];
+	}
 	return [...new Set(decoded.split(',').map((s) => s.trim()).filter((id) => id !== '' && id !== myUserId))].sort();
 }
 

@@ -62,7 +62,7 @@ export function App() {
 			case 'note': return <NoteDetailView noteId={route.noteId} />;
 			case 'profile': return <ProfileView acct={route.acct} initialTab={route.tab} />;
 			case 'notifications': return <NotificationsView />;
-			case 'chat': return route.kind === 'home' ? <ChatView /> : <ChatRoomView kind={route.kind} target={route.target} />;
+			case 'chat': return route.kind === 'home' ? <ChatView /> : <ChatRoomView key={`${route.kind}:${route.target ?? ''}`} kind={route.kind} target={route.target} />;
 			case 'pages': return <PagesView acct={route.acct} pageName={route.pageName} />;
 			case 'settings': return <SettingsView section={route.section} />;
 			case 'search': return <SearchView initialQuery={route.query} />;

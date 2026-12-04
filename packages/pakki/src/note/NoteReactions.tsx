@@ -185,7 +185,8 @@ export const NoteReactions = memo(({
 	const availableFirst = usePref('showAvailableReactionsFirstInNote');
 
 	const { entries, hasMore } = useMemo(() => {
-		const rawEntries = Object.entries(reactions).filter(([, cnt]) => cnt !== 0);
+		const safeReactions = (reactions as Record<string, number> | undefined) ?? {};
+		const rawEntries = Object.entries(safeReactions).filter(([, cnt]) => cnt !== 0);
 		const sorted = [...rawEntries].sort(([aEmoji, aCnt], [bEmoji, bCnt]) => {
 			if (availableFirst) {
 				const ca = canReactWithEmoji(aEmoji);
@@ -195,8 +196,8 @@ export const NoteReactions = memo(({
 			return bCnt - aCnt;
 		});
 		const trimmed = sorted.slice(0, maxNumber);
-		if (myReaction && !trimmed.some(([r]) => r === myReaction) && reactions[myReaction] > 0) {
-			trimmed.push([myReaction, reactions[myReaction]]);
+		if (myReaction && !trimmed.some(([r]) => r === myReaction) && safeReactions[myReaction] > 0) {
+			trimmed.push([myReaction, safeReactions[myReaction]]);
 		}
 		return { entries: trimmed, hasMore: rawEntries.length > maxNumber };
 	}, [availableFirst, maxNumber, myReaction, reactions]);

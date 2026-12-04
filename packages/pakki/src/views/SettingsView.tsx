@@ -4,11 +4,12 @@
  */
 
 import { memo, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { signoutPakki } from '@/core/account-ops.js';
 import { i18n } from '@/core/i18n.js';
 import { confirmDialog } from '@/core/overlay.js';
 import { setStoreVal, useStoreVal } from '@/core/preferences.js';
 import { goBack, navigateTo } from '@/core/router.js';
-import { clearClientCache, getAccount, getInstance, setAccount } from '@/core/session.js';
+import { clearClientCache, getAccount, getInstance } from '@/core/session.js';
 import { pakkiStorage } from '@/core/storage.js';
 import { cx } from '@/shell/h.js';
 import { PageWithHeader } from '@/views/PageWithHeader.js';
@@ -94,8 +95,7 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 				action: async () => {
 					const ok = await confirmDialog(i18n.ts.logoutWillClearClientData, i18n.ts.logoutConfirm);
 					if (!ok) return;
-					setAccount(null);
-					navigateTo('/');
+					await signoutPakki();
 				},
 			},
 		],

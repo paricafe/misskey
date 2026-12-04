@@ -127,6 +127,10 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		const nav = buildNavItems(account);
 		const rememberVis = getPref('rememberNoteVisibility');
 
+		const rawVis = rememberVis ? getStoreVal('visibility') : getPref('defaultNoteVisibility');
+		const defaultVisibility = account?.isSilenced && rawVis === 'public' ? 'home' : rawVis;
+		const defaultLocalOnly = rememberVis ? getStoreVal('localOnly') : getPref('defaultNoteLocalOnly');
+
 		return {
 			fullPath: route.fullPath,
 			isTimelineRoute,
@@ -157,8 +161,8 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			pinnedAntennaIds: account ? getPref('pinnedAntennas').map((a) => a.id) : [],
 			timelineFilter: { ...tlState.filter },
 			canFilterReplies: account != null && isBasicTimeline(timelineSrc) && hasWithReplies(timelineSrc),
-			defaultVisibility: rememberVis ? getStoreVal('visibility') : getPref('defaultNoteVisibility'),
-			defaultLocalOnly: rememberVis ? getStoreVal('localOnly') : getPref('defaultNoteLocalOnly'),
+			defaultVisibility,
+			defaultLocalOnly,
 			navPrimary: nav.primary,
 			navSecondary: nav.secondary,
 			navMobileDrawer: nav.mobileDrawer,
@@ -225,6 +229,12 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 				});
 				const acc = getAccount();
 				if (acc) patchAccount({ notesCount: (acc.notesCount ?? 0) + 1 });
+				if (getPref('rememberNoteVisibility')) {
+					setStoreVal('visibility', payload.visibility);
+					if (payload.visibility !== 'specified') {
+						setStoreVal('localOnly', payload.localOnly);
+					}
+				}
 				window.dispatchEvent(new CustomEvent('pakki:note-posted', { detail: res.createdNote }));
 				return true;
 			} catch (err) {

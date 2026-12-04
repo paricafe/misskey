@@ -7,6 +7,7 @@ import { useSyncExternalStore } from 'react';
 import type * as Misskey from 'misskey-js';
 import { apiUrl, host, version } from '@@/js/config.js';
 import { ACCOUNT_DEVICE_STATE_KEY, readLegacyStoredAccounts } from '@@/js/stored-accounts.js';
+import { idbGet } from '@/core/idb.js';
 import { getPref, reloadPreferencesFromStorage } from '@/core/preferences.js';
 import { pakkiStorage } from '@/core/storage.js';
 import type { PakkiStoredAccount, UiMode } from '@/core/types.js';
@@ -257,33 +258,6 @@ export async function fetchCustomEmojisIfNeeded(force = false): Promise<Misskey.
 	} catch {
 	}
 	return customEmojisList;
-}
-
-async function idbGet(key: IDBValidKey): Promise<any> {
-	if (typeof window === 'undefined' || !window.indexedDB) return undefined;
-	return new Promise((resolve) => {
-		try {
-			const req = window.indexedDB.open('keyval-store', 1);
-			req.onupgradeneeded = () => {
-				if (!req.result.objectStoreNames.contains('keyval')) {
-					req.result.createObjectStore('keyval');
-				}
-			};
-			req.onsuccess = () => {
-				try {
-					const tx = req.result.transaction('keyval', 'readonly');
-					const g = tx.objectStore('keyval').get(key);
-					g.onsuccess = () => resolve(g.result);
-					g.onerror = () => resolve(undefined);
-				} catch {
-					resolve(undefined);
-				}
-			};
-			req.onerror = () => resolve(undefined);
-		} catch {
-			resolve(undefined);
-		}
-	});
 }
 
 export async function loadStoredAccounts(): Promise<PakkiStoredAccount[]> {

@@ -3,25 +3,14 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { memo, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type * as Misskey from 'misskey-js';
-import { pakkiApi, pakkiUploadFile } from '@/core/api.js';
-import {
-	applyFederatedReactionUpdate,
-	formatFederatedDirectMessageText,
-	formatGroupDirectMessageText,
-	getDirectMessageTransport,
-	isDirectMessageNoteWithParticipants,
-	normalizeChatMessage,
-	noteToUnifiedMessage,
-	parseDirectParticipantsParam,
-	type UnifiedChatMessage,
-} from '@/core/direct-message.js';
+import { pakkiApi } from '@/core/api.js';
+import { normalizeChatMessage, type UnifiedChatMessage } from '@/core/direct-message.js';
 import { i18n } from '@/core/i18n.js';
 import { openContextMenu, openDrivePicker, openReactionPicker, showToast } from '@/core/overlay.js';
 import { copyToClipboard } from '@/core/pakki-copy.js';
 import { usePref } from '@/core/preferences.js';
-import { getAccount } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
 import { NoteMediaGrid } from '@/note/NoteMediaGrid.js';
 import { ReactionIcon } from '@/note/NoteReactions.js';
@@ -32,176 +21,38 @@ import styles from '@/views/chat.module.scss';
 import headerStyles from '@/views/page-header.module.scss';
 import { PageWithHeader, type PakkiPageHeaderTab } from '@/views/PageWithHeader.js';
 import { FukidashiBubble } from '@/views/SharedFeed.js';
+import { useChatRoom } from '@/views/use-chat-room.js';
 import { UserCardMini } from '@/views/UserCards.js';
 
 export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'direct' | 'message'; target?: string }) => {
-	const me = getAccount();
 	const showSenderName = usePref('chat.showSenderName');
 	const sendOnEnter = usePref('chat.sendOnEnter');
-
 	const [tab, setTab] = useState<'chat' | 'search' | 'members' | 'info'>('chat');
-	const [loading, setLoading] = useState(true);
-	const [peer, setPeer] = useState<Misskey.entities.UserDetailed | null>(null);
-	const [room, setRoom] = useState<Misskey.entities.ChatRoom | null>(null);
-	const [members, setMembers] = useState<Misskey.entities.UserDetailed[]>([]);
-	const [messages, setMessages] = useState<UnifiedChatMessage[]>([]);
-	const [canMore, setCanMore] = useState(false);
-	const [text, setText] = useState('');
-	const [attachedFile, setAttachedFile] = useState<Misskey.entities.DriveFile | null>(null);
-	const [sending, setSending] = useState(false);
 	const [searchQuery, setSearchQuery] = useState('');
-	const [searchHits, setSearchHits] = useState<UnifiedChatMessage[]>([]);
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 	const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
 
-	const initRoom = useCallback(async () => {
-		if (!me || !target) {
-			setLoading(false);
-			return;
-		}
-		setLoading(true);
-		try {
-			if (kind === 'message') {
-				const msg = await pakkiApi<Misskey.entities.ChatMessage>('chat/messages/show', { messageId: target });
-				if (msg.toRoomId) {
-					const rm = await pakkiApi<Misskey.entities.ChatRoom>('chat/rooms/show', { roomId: msg.toRoomId });
-					setRoom(rm);
-					setPeer(null);
-					const list = await pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/room-timeline', { roomId: rm.id, limit: 30 });
-					setMessages(list.map((m) => normalizeChatMessage(m, me, null)).reverse());
-					setCanMore(list.length > 0);
-				} else {
-					const uid = msg.fromUserId === me.id ? msg.toUserId : msg.fromUserId;
-					if (uid) {
-						const u = await pakkiApi<Misskey.entities.UserDetailed>('users/show', { userId: uid });
-						setPeer(u);
-						setRoom(null);
-						const list = await pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/user-timeline', { userId: uid, limit: 30 });
-						setMessages(list.map((m) => normalizeChatMessage(m, me, u)).reverse());
-						setCanMore(list.length > 0);
-					}
-				}
-			} else if (kind === 'room') {
-				const [rm, list, mems] = await Promise.all([
-					pakkiApi<Misskey.entities.ChatRoom>('chat/rooms/show', { roomId: target }),
-					pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/room-timeline', { roomId: target, limit: 30 }),
-					pakkiApi<Array<{ user: Misskey.entities.UserDetailed }>>('chat/rooms/members', { roomId: target, limit: 30 }).catch(() => []),
-				]);
-				setRoom(rm);
-				setPeer(null);
-				setMembers(mems.map((m) => m.user));
-				setMessages(list.map((m) => normalizeChatMessage(m, me, null)).reverse());
-				setCanMore(list.length > 0);
-			} else if (kind === 'direct') {
-				const limit = 20;
-				const peerIds = parseDirectParticipantsParam(target, me.id);
-				const peers = peerIds.length > 0
-					? await pakkiApi<Misskey.entities.UserDetailed[]>('users/show', { userIds: peerIds })
-					: [];
-				const peerMap = new Map(peers.map((u) => [u.id, u]));
-				setMembers(peers);
-				setPeer(peers.length === 1 ? peers[0] : null);
-				setRoom(null);
-				const notes = await pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', { participantIds: peerIds, limit });
-				const matched = notes.filter((n) => isDirectMessageNoteWithParticipants(n, me.id, peerIds));
-				setMessages(matched.map((n) => noteToUnifiedMessage(n, me, peerMap)).reverse());
-				setCanMore(notes.length === limit);
-			} else {
-				const limit = 20;
-				const u = await pakkiApi<Misskey.entities.UserDetailed>('users/show', { userId: target });
-				setPeer(u);
-				setRoom(null);
-				if (getDirectMessageTransport(u) === 'federated') {
-					const notes = await pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', { userId: u.id, limit });
-					const matched = notes.filter((n) => isDirectMessageNoteWithParticipants(n, me.id, [u.id]));
-					setMessages(matched.map((n) => noteToUnifiedMessage(n, me, u)).reverse());
-					setCanMore(notes.length === limit);
-				} else {
-					const canLocalChat = me.policies.chatAvailability !== 'unavailable';
-					const [chatRes, directRes] = await Promise.allSettled([
-						canLocalChat
-							? pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/user-timeline', { userId: u.id, limit })
-							: Promise.resolve([] as Misskey.entities.ChatMessage[]),
-						pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', { userId: u.id, limit }),
-					]);
-					const chatList = chatRes.status === 'fulfilled'
-						? chatRes.value.map((m) => normalizeChatMessage(m, me, u))
-						: [];
-					const directList = directRes.status === 'fulfilled'
-						? directRes.value
-							.filter((n) => isDirectMessageNoteWithParticipants(n, me.id, [u.id]))
-							.map((n) => noteToUnifiedMessage(n, me, u))
-						: [];
-					const merged = [...chatList, ...directList].sort(
-						(a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
-					);
-					setMessages(merged);
-					setCanMore(chatList.length === limit || directList.length === limit);
-				}
-			}
-		} catch {
-		} finally {
-			setLoading(false);
-		}
-	}, [kind, me?.id, target]);
-
-	useEffect(() => {
-		void initRoom();
-	}, [initRoom]);
-
-	const sendMessage = async () => {
-		if (!me || sending || (!text.trim() && !attachedFile)) return;
-		setSending(true);
-		try {
-			const isFederated = kind === 'direct' || (peer != null && getDirectMessageTransport(peer) === 'federated');
-			if (isFederated) {
-				const recipients = kind === 'direct' ? members : (peer ? [peer] : []);
-				const formatted = recipients.length > 1
-					? formatGroupDirectMessageText(text, recipients)
-					: peer
-						? formatFederatedDirectMessageText(text, peer)
-						: text.trim();
-				const res = await pakkiApi<{ createdNote: Misskey.entities.Note }>('notes/create', {
-					visibility: 'specified',
-					visibleUserIds: recipients.map((r) => r.id),
-					text: formatted,
-					...(attachedFile ? { fileIds: [attachedFile.id] } : {}),
-				});
-				const peerMap = new Map(recipients.map((r) => [r.id, r]));
-				const nextMsg = noteToUnifiedMessage(res.createdNote, me, peerMap);
-				setMessages((prev) => [...prev, nextMsg]);
-			} else if (room) {
-				const created = await pakkiApi<Misskey.entities.ChatMessage>('chat/messages/create-to-room', {
-					toRoomId: room.id,
-					text: text.trim() || undefined,
-					fileId: attachedFile?.id,
-				});
-				setMessages((prev) => [...prev, normalizeChatMessage(created, me, null)]);
-			} else if (peer) {
-				const created = await pakkiApi<Misskey.entities.ChatMessage>('chat/messages/create-to-user', {
-					toUserId: peer.id,
-					text: text.trim() || undefined,
-					fileId: attachedFile?.id,
-				});
-				setMessages((prev) => [...prev, normalizeChatMessage(created, me, peer)]);
-			}
-			setText('');
-			setAttachedFile(null);
-		} finally {
-			setSending(false);
-		}
-	};
-
-	const reactToMessage = async (msg: UnifiedChatMessage, reaction: string) => {
-		if (!me) return;
-		if (msg.transport === 'federated') {
-			await pakkiApi('notes/reactions/create', { noteId: msg.id, reaction });
-			setMessages((prev) => prev.map((m) => (m.id === msg.id ? applyFederatedReactionUpdate(m, me, reaction, true) : m)));
-		} else {
-			await pakkiApi('chat/messages/react', { messageId: msg.id, reaction });
-			setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, reactions: [...m.reactions, { reaction, user: me }] } : m)));
-		}
-	};
+	const {
+		me,
+		loading,
+		peer,
+		room,
+		members,
+		messages,
+		setMessages,
+		canMore,
+		text,
+		setText,
+		attachedFile,
+		setAttachedFile,
+		canSend,
+		sendMessage,
+		loadMore,
+		reactToMessage,
+		uploadAttachment,
+		searchHits,
+		setSearchHits,
+	} = useChatRoom(kind, target);
 
 	const openMsgMenu = (ev: React.MouseEvent<HTMLButtonElement>, msg: UnifiedChatMessage) => {
 		const rect = ev.currentTarget.getBoundingClientRect();
@@ -223,7 +74,10 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 				icon: 'ti ti-trash',
 				danger: true,
 				action: async () => {
-					await pakkiApi(msg.transport === 'federated' ? 'notes/delete' : 'chat/messages/delete', msg.transport === 'federated' ? { noteId: msg.id } : { messageId: msg.id });
+					await pakkiApi(
+						msg.transport === 'federated' ? 'notes/delete' : 'chat/messages/delete',
+						msg.transport === 'federated' ? { noteId: msg.id } : { messageId: msg.id },
+					);
 					setMessages((prev) => prev.filter((m) => m.id !== msg.id));
 					showToast(i18n.ts.done);
 				},
@@ -296,7 +150,7 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 							</button>
 							<button
 								type="button"
-								disabled={sending || (!text.trim() && !attachedFile)}
+								disabled={!canSend}
 								className={cx('_button', styles.composerBtn, styles.composerSend)}
 								title={i18n.ts.send}
 								onClick={() => void sendMessage()}
@@ -310,9 +164,7 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 							style={{ display: 'none' }}
 							onChange={async (ev) => {
 								const f = ev.target.files?.[0];
-								if (!f) return;
-								const uploaded = await pakkiUploadFile(f).catch(() => null);
-								if (uploaded) setAttachedFile(uploaded);
+								if (f) await uploadAttachment(f);
 								ev.target.value = '';
 							}}
 						/>
@@ -329,17 +181,7 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 					) : (
 						<div className={styles.timeline}>
 							{canMore && (
-								<button type="button" className={cx('_button', headerStyles.moreMutedBtn)} onClick={async () => {
-									const first = messages[0];
-									if (!first || !me) return;
-									const older = room
-										? await pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/room-timeline', { roomId: room.id, untilId: first.id, limit: 30 })
-										: peer
-											? await pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/user-timeline', { userId: peer.id, untilId: first.id, limit: 30 })
-											: [];
-									if (older.length === 0) setCanMore(false);
-									else setMessages((prev) => [...older.map((m) => normalizeChatMessage(m, me, peer)).reverse(), ...prev]);
-								}}>
+								<button type="button" className={cx('_button', headerStyles.moreMutedBtn)} onClick={() => void loadMore()}>
 									{i18n.ts.loadMore}
 								</button>
 							)}

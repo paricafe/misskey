@@ -11,8 +11,10 @@ import '@/styles/pakki-theme.scss';
 import '@/styles/pakki-contrast.scss';
 import '@/styles/pakki-surfaces.scss';
 import { createRoot, type Root } from 'react-dom/client';
+import { bindReloadBroadcastChannel, resolveBootLoginIdIfPresent } from '@/core/account-ops.js';
 import { connectStreamChannel, disposeStream, ensureStreamConnected } from '@/core/api.js';
 import { initI18n, resolveActiveLang } from '@/core/i18n.js';
+import { hydrateLegacyAccountDeviceStore } from '@/core/preferences.js';
 import { initRouter, isTimelineRouteMatch, getRouteMatch } from '@/core/router.js';
 import {
 	fetchCustomEmojisIfNeeded,
@@ -45,11 +47,12 @@ function getOrCreateMountRoot(): HTMLElement {
 
 async function bootPakki(): Promise<void> {
 	if (restoreDesktopUiTempIfNeeded()) return;
+	if (await resolveBootLoginIdIfPresent()) return;
 
 	const html = window.document.documentElement;
 	html.setAttribute('lang', resolveActiveLang());
 
-	await initI18n();
+	await Promise.all([initI18n(), hydrateLegacyAccountDeviceStore()]);
 
 	initRouter();
 	const getTimeline = () => isTimelineRouteMatch(getRouteMatch());
@@ -65,6 +68,7 @@ async function bootPakki(): Promise<void> {
 
 	const account = getAccount();
 	const warmupTimer = window.setTimeout(() => {
+		bindReloadBroadcastChannel();
 		if (account) {
 			ensureStreamConnected();
 			connectStreamChannel('main', undefined, () => {});

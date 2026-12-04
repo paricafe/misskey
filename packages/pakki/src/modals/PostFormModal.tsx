@@ -17,7 +17,7 @@ import {
 	promptDialog,
 	useOverlaySnapshot,
 } from '@/core/overlay.js';
-import { getPref, getStoreVal } from '@/core/preferences.js';
+import { getPref, getStoreVal, setStoreVal } from '@/core/preferences.js';
 import { getAccount, getInstance, patchAccount } from '@/core/session.js';
 import type {
 	PakkiAttachedFile,
@@ -30,7 +30,7 @@ import type {
 import styles from '@/modals/modals.module.scss';
 import { NoteSimple } from '@/note/NoteSimple.js';
 import { cx } from '@/shell/h.js';
-import { canPublishQuickNote, isValidPollDraft } from '@/shell/layout-rules.js';
+import { canPublishQuickNote, computeInitialPostFormState, isValidPollDraft } from '@/shell/layout-rules.js';
 import { PakkiComposerExtras } from '@/shell/PakkiComposerExtras.js';
 import { PakkiComposerToolbar } from '@/shell/PakkiComposerToolbar.js';
 import composerStyles from '@/shell/pakki-composer.module.scss';
@@ -59,13 +59,20 @@ function toPakkiUserLite(user: Misskey.entities.UserLite): PakkiUserLite {
 	};
 }
 
-function resolveDefaultVisibility(props: PostFormProps): PakkiNoteVisibility {
-	if (props.initialVisibility) return props.initialVisibility;
-	if (props.specified) return 'specified';
-	if (props.reply?.visibility === 'specified' || props.reply?.visibility === 'followers' || props.reply?.visibility === 'home') {
-		return props.reply.visibility;
-	}
-	return getPref('rememberNoteVisibility') ? getStoreVal('visibility') : getPref('defaultNoteVisibility');
+function resolveInitialPostState(props: PostFormProps, isSilenced?: boolean): { visibility: PakkiNoteVisibility; localOnly: boolean } {
+	return computeInitialPostFormState({
+		initialVisibility: props.initialVisibility,
+		initialLocalOnly: props.initialLocalOnly,
+		rememberNoteVisibility: getPref('rememberNoteVisibility'),
+		storedVisibility: getStoreVal('visibility'),
+		storedLocalOnly: getStoreVal('localOnly'),
+		defaultVisibility: getPref('defaultNoteVisibility'),
+		defaultLocalOnly: getPref('defaultNoteLocalOnly'),
+		isSilenced,
+		hasChannel: props.channel != null,
+		replyVisibility: props.reply?.visibility,
+		hasSpecified: props.specified != null,
+	});
 }
 
 function resolveInitialText(props: PostFormProps): string {
@@ -81,13 +88,13 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 	const instance = getInstance();
 	const maxNoteTextLength = instance.maxNoteTextLength ?? 3000;
 
+	const initialDefaults = resolveInitialPostState(formProps, account?.isSilenced);
+	const keepReplyCw = formProps.initialCw == null && getPref('keepCw') && formProps.reply?.cw != null;
 	const [text, setText] = useState(() => resolveInitialText(formProps));
-	const [cwOpen, setCwOpen] = useState(() => formProps.initialCw != null);
-	const [cw, setCw] = useState(() => formProps.initialCw ?? '');
-	const [visibility, setVisibility] = useState<PakkiNoteVisibility>(() => resolveDefaultVisibility(formProps));
-	const [localOnly, setLocalOnly] = useState(() => (
-		formProps.initialLocalOnly ?? (getPref('rememberNoteVisibility') ? getStoreVal('localOnly') : getPref('defaultNoteLocalOnly'))
-	));
+	const [cwOpen, setCwOpen] = useState(() => formProps.initialCw != null || keepReplyCw);
+	const [cw, setCw] = useState(() => formProps.initialCw ?? (keepReplyCw ? formProps.reply?.cw ?? '' : ''));
+	const [visibility, setVisibility] = useState<PakkiNoteVisibility>(initialDefaults.visibility);
+	const [localOnly, setLocalOnly] = useState(initialDefaults.localOnly);
 	const [attachedFiles, setAttachedFiles] = useState<PakkiAttachedFile[]>(() => (formProps.initialFiles ?? []).map(toAttachedFile));
 	const [uploadingCount, setUploadingCount] = useState(0);
 	const [poll, setPoll] = useState<PakkiPollDraft | null>(null);
@@ -95,6 +102,11 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 		const users = [...(formProps.initialVisibleUsers ?? [])];
 		if (formProps.specified && !users.some((u) => u.id === formProps.specified?.id)) {
 			users.push(formProps.specified);
+		}
+		if (initialDefaults.visibility === 'specified' && formProps.reply && formProps.reply.userId !== account?.id) {
+			if (!users.some((u) => u.id === formProps.reply?.userId)) {
+				users.push(formProps.reply.user);
+			}
 		}
 		return users.map(toPakkiUserLite);
 	});
@@ -104,6 +116,25 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+	useEffect(() => {
+		let cancelled = false;
+		const replyIds = initialDefaults.visibility === 'specified' && formProps.reply?.visibleUserIds
+			? formProps.reply.visibleUserIds.filter((uid) => uid !== account?.id && uid !== formProps.reply?.userId)
+			: [];
+		if (replyIds.length === 0) return;
+		void pakkiApi<Misskey.entities.UserDetailed[]>('users/show', { userIds: replyIds }).then((fetched) => {
+			if (cancelled || !Array.isArray(fetched)) return;
+			setVisibleUsers((prev) => {
+				const seen = new Set(prev.map((u) => u.id));
+				const added = fetched.filter((u) => !seen.has(u.id)).map(toPakkiUserLite);
+				return added.length > 0 ? [...prev, ...added] : prev;
+			});
+		}).catch(() => {});
+		return () => {
+			cancelled = true;
+		};
+	}, [account?.id, formProps.reply, initialDefaults.visibility]);
 
 	useEffect(() => {
 		textareaRef.current?.focus();
@@ -247,6 +278,12 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 				reactionAcceptance: reactionAcceptance ?? undefined,
 			});
 			patchAccount({ notesCount: (account.notesCount ?? 0) + 1 });
+			if (getPref('rememberNoteVisibility') && !formProps.reply && !formProps.channel && !formProps.specified) {
+				setStoreVal('visibility', visibility);
+				if (visibility !== 'specified') {
+					setStoreVal('localOnly', effectiveLocalOnly);
+				}
+			}
 			window.dispatchEvent(new CustomEvent('pakki:note-posted', { detail: res.createdNote }));
 			closePostForm();
 		} catch (err) {

@@ -6,6 +6,7 @@
 import { useSyncExternalStore } from 'react';
 import type * as Misskey from 'misskey-js';
 import { host, version } from '@@/js/config.js';
+import { idbGet, idbSet } from '@/core/idb.js';
 import {
 	applyPakkiLocksToProfile,
 	createPakkiLockPolicy,
@@ -240,14 +241,41 @@ const lockPolicy = createPakkiLockPolicy();
 const prefListeners = new Map<string, Set<() => void>>();
 const anyPrefListeners = new Set<() => void>();
 
+function visibilityStorageKey(accountId: string | null): `miux:${string}` {
+	return accountId ? `miux:pakki:visibility:${accountId}` : 'miux:pakki:visibility';
+}
+
+function localOnlyStorageKey(accountId: string | null): `miux:${string}` {
+	return accountId ? `miux:pakki:localOnly:${accountId}` : 'miux:pakki:localOnly';
+}
+
+const VALID_VISIBILITIES: readonly PakkiNoteVisibility[] = ['public', 'home', 'followers', 'specified'];
+
+function isValidVisibility(v: unknown): v is PakkiNoteVisibility {
+	return typeof v === 'string' && (VALID_VISIBILITIES as readonly string[]).includes(v);
+}
+
 function readDeviceStoreInitial(): PakkiDeviceStoreState {
+	const accountId = getCurrentAccountId();
 	const syncDevice = resolveRecordValue(
 		cachedProfile.preferences.syncDeviceDarkMode,
-		getCurrentAccountId(),
+		accountId,
 		DEFAULT_PREFS.syncDeviceDarkMode,
 	);
 	const storedTl = pakkiStorage.getItemAsJson<Partial<PakkiTimelineState>>('miux:pakki:tl');
 	const storedEmojis = pakkiStorage.getItemAsJson<string[]>('miux:pakki:recentEmojis');
+	const rawVis = pakkiStorage.getItem(visibilityStorageKey(accountId)) ?? pakkiStorage.getItem('miux:pakki:visibility');
+	const defaultVis = resolveRecordValue(
+		cachedProfile.preferences.defaultNoteVisibility,
+		accountId,
+		DEFAULT_PREFS.defaultNoteVisibility,
+	);
+	const rawLocal = pakkiStorage.getItem(localOnlyStorageKey(accountId)) ?? pakkiStorage.getItem('miux:pakki:localOnly');
+	const defaultLocal = resolveRecordValue(
+		cachedProfile.preferences.defaultNoteLocalOnly,
+		accountId,
+		DEFAULT_PREFS.defaultNoteLocalOnly,
+	);
 	return {
 		darkMode: readInitialDarkMode(syncDevice),
 		tl: {
@@ -260,8 +288,8 @@ function readDeviceStoreInitial(): PakkiDeviceStoreState {
 				onlyFiles: storedTl?.filter?.onlyFiles ?? false,
 			},
 		},
-		visibility: (pakkiStorage.getItem('miux:pakki:visibility') as PakkiNoteVisibility) ?? 'public',
-		localOnly: pakkiStorage.getItem('miux:pakki:localOnly') === 'true',
+		visibility: isValidVisibility(rawVis) ? rawVis : defaultVis,
+		localOnly: rawLocal != null ? rawLocal === 'true' : Boolean(defaultLocal),
 		reactionAcceptance: 'nonSensitiveOnly',
 		recentlyUsedEmojis: Array.isArray(storedEmojis) ? storedEmojis : [],
 		recentlyUsedUsers: [],
@@ -371,9 +399,13 @@ export function setStoreVal<K extends keyof PakkiDeviceStoreState>(key: K, value
 	if (key === 'tl') {
 		pakkiStorage.setItemAsJson('miux:pakki:tl', value);
 	} else if (key === 'visibility') {
-		pakkiStorage.setItem('miux:pakki:visibility', String(value));
+		const accountId = getCurrentAccountId();
+		pakkiStorage.setItem(visibilityStorageKey(accountId), String(value));
+		if (accountId) void persistLegacyAccountDeviceField(accountId, 'visibility', value);
 	} else if (key === 'localOnly') {
-		pakkiStorage.setItem('miux:pakki:localOnly', String(Boolean(value)));
+		const accountId = getCurrentAccountId();
+		pakkiStorage.setItem(localOnlyStorageKey(accountId), String(Boolean(value)));
+		if (accountId) void persistLegacyAccountDeviceField(accountId, 'localOnly', Boolean(value));
 	} else if (key === 'recentlyUsedEmojis') {
 		pakkiStorage.setItemAsJson('miux:pakki:recentEmojis', value);
 	} else if (key === 'darkMode') {
@@ -411,4 +443,50 @@ export function useStoreVal<K extends keyof PakkiDeviceStoreState>(key: K): Pakk
 		() => getStoreVal(key),
 		() => getStoreVal(key),
 	);
+}
+
+export async function persistLegacyAccountDeviceField(
+	accountId: string,
+	key: 'visibility' | 'localOnly',
+	value: unknown,
+): Promise<void> {
+	const idbKey = `pizzax::base::${accountId}`;
+	const prev = (await idbGet(idbKey)) as Record<string, unknown> | undefined;
+	await idbSet(idbKey, { ...(prev && typeof prev === 'object' ? prev : {}), [key]: value });
+}
+
+export async function hydrateLegacyAccountDeviceStore(accountIdOverride?: string | null): Promise<void> {
+	const accountId = accountIdOverride === undefined ? getCurrentAccountId() : accountIdOverride;
+	if (!accountId) return;
+	const visKey = visibilityStorageKey(accountId);
+	const locKey = localOnlyStorageKey(accountId);
+	const hasVis = pakkiStorage.getItem(visKey) != null;
+	const hasLoc = pakkiStorage.getItem(locKey) != null;
+	if (hasVis && hasLoc) return;
+
+	const raw = (await idbGet(`pizzax::base::${accountId}`)) as { visibility?: unknown; localOnly?: unknown } | undefined;
+	if (!raw || typeof raw !== 'object') return;
+
+	let changed = false;
+	const patch: Partial<PakkiDeviceStoreState> = {};
+	if (!hasVis && isValidVisibility(raw.visibility)) {
+		pakkiStorage.setItem(visKey, raw.visibility);
+		patch.visibility = raw.visibility;
+		changed = true;
+	}
+	if (!hasLoc && typeof raw.localOnly === 'boolean') {
+		pakkiStorage.setItem(locKey, String(raw.localOnly));
+		patch.localOnly = raw.localOnly;
+		changed = true;
+	}
+	if (changed) {
+		deviceStore = { ...deviceStore, ...patch };
+		if (patch.visibility !== undefined) {
+			for (const fn of storeListeners.get('visibility') ?? []) fn();
+		}
+		if (patch.localOnly !== undefined) {
+			for (const fn of storeListeners.get('localOnly') ?? []) fn();
+		}
+		for (const fn of anyStoreListeners) fn();
+	}
 }

@@ -7,6 +7,7 @@ import type {
 	PakkiBridgeActions,
 	PakkiCommandItem,
 	PakkiNavActionId,
+	PakkiNoteVisibility,
 	PakkiPollDraft,
 	PakkiViewportMode,
 } from '@/core/types.js';
@@ -174,4 +175,47 @@ export function runPakkiNavAction(
 	_anchorEl: HTMLElement | null,
 ): void {
 	void actions.clearCache();
+}
+
+export function computeInitialPostFormState(opts: {
+	initialVisibility?: PakkiNoteVisibility;
+	initialLocalOnly?: boolean;
+	rememberNoteVisibility: boolean;
+	storedVisibility: PakkiNoteVisibility;
+	storedLocalOnly: boolean;
+	defaultVisibility: PakkiNoteVisibility;
+	defaultLocalOnly: boolean;
+	isSilenced?: boolean;
+	hasChannel?: boolean;
+	replyVisibility?: string | null;
+	hasSpecified?: boolean;
+}): { visibility: PakkiNoteVisibility; localOnly: boolean } {
+	let visibility: PakkiNoteVisibility = opts.initialVisibility
+		?? (opts.rememberNoteVisibility ? opts.storedVisibility : opts.defaultVisibility);
+	let localOnly = opts.initialLocalOnly
+		?? (opts.rememberNoteVisibility ? opts.storedLocalOnly : opts.defaultLocalOnly);
+
+	if (opts.isSilenced && visibility === 'public') {
+		visibility = 'home';
+	}
+	if (opts.hasChannel) {
+		visibility = 'public';
+		localOnly = true;
+	}
+	if (
+		!opts.initialVisibility
+		&& (opts.replyVisibility === 'home' || opts.replyVisibility === 'followers' || opts.replyVisibility === 'specified')
+	) {
+		if (opts.replyVisibility === 'home' && visibility === 'followers') {
+			visibility = 'followers';
+		} else if ((opts.replyVisibility === 'home' || opts.replyVisibility === 'followers') && visibility === 'specified') {
+			visibility = 'specified';
+		} else {
+			visibility = opts.replyVisibility;
+		}
+	}
+	if (opts.hasSpecified) {
+		visibility = 'specified';
+	}
+	return { visibility, localOnly };
 }

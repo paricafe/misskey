@@ -10,7 +10,8 @@ import { ingestNotes } from '@/core/entity-store.js';
 import { i18n } from '@/core/i18n.js';
 import { usePref } from '@/core/preferences.js';
 import { NoteCard } from '@/note/NoteCard.js';
-import { LoadingSpinner } from '@/note/Primitives.js';
+import { ReactionIcon } from '@/note/NoteReactions.js';
+import { Avatar, LoadingSpinner, TimeText } from '@/note/Primitives.js';
 import { ThreadCard } from '@/note/ThreadCard.js';
 import { cx } from '@/shell/h.js';
 import { getSeparatorInfo, isSeparatorNeeded } from '@/timeline/date-separator.js';
@@ -258,3 +259,112 @@ export const FukidashiBubble = memo(({
 		</div>
 	</div>
 ));
+
+type UserReactionRecord = {
+	id: string;
+	createdAt: string;
+	type: string;
+	note?: Misskey.entities.Note | null;
+};
+
+export const UserReactionsFeed = memo(({ user }: { user: Misskey.entities.UserDetailed }) => {
+	const [items, setItems] = useState<UserReactionRecord[]>([]);
+	const [loading, setLoading] = useState(true);
+	const [loadingMore, setLoadingMore] = useState(false);
+	const [canLoadMore, setCanLoadMore] = useState(false);
+	const [error, setError] = useState(false);
+
+	const itemsRef = useRef(items);
+	itemsRef.current = items;
+
+	const loadInitial = useCallback(async () => {
+		setLoading(true);
+		setError(false);
+		try {
+			const res = await pakkiApi<UserReactionRecord[]>('users/reactions', { userId: user.id, limit: 20 });
+			const valid = Array.isArray(res) ? res.filter((r) => r != null && r.note != null) : [];
+			ingestNotes(valid.map((r) => r.note!));
+			setItems(valid);
+			setCanLoadMore(Array.isArray(res) && res.length >= 20);
+		} catch {
+			setError(true);
+		} finally {
+			setLoading(false);
+		}
+	}, [user.id]);
+
+	useEffect(() => {
+		void loadInitial();
+	}, [loadInitial]);
+
+	const loadMore = useCallback(async () => {
+		if (loadingMore || !canLoadMore || itemsRef.current.length === 0) return;
+		setLoadingMore(true);
+		try {
+			const last = itemsRef.current[itemsRef.current.length - 1];
+			const res = await pakkiApi<UserReactionRecord[]>('users/reactions', {
+				userId: user.id,
+				limit: 20,
+				untilId: last.id,
+			});
+			const valid = Array.isArray(res) ? res.filter((r) => r != null && r.note != null) : [];
+			if (valid.length === 0) {
+				setCanLoadMore(false);
+				return;
+			}
+			ingestNotes(valid.map((r) => r.note!));
+			setItems((prev) => {
+				const seen = new Set(prev.map((x) => x.id));
+				const next = [...prev, ...valid.filter((x) => !seen.has(x.id))];
+				if (next.length === prev.length || !Array.isArray(res) || res.length < 20) {
+					setCanLoadMore(false);
+				}
+				return next;
+			});
+		} finally {
+			setLoadingMore(false);
+		}
+	}, [canLoadMore, loadingMore, user.id]);
+
+	if (loading) {
+		return <div className={headerStyles.moreCenter}><LoadingSpinner /></div>;
+	}
+	if (error) {
+		return (
+			<div className={headerStyles.moreCenter}>
+				<button type="button" className={cx('_button', headerStyles.pakkiBtn)} onClick={() => void loadInitial()}>
+					{i18n.ts.retry}
+				</button>
+			</div>
+		);
+	}
+	if (items.length === 0) {
+		return <div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts.nothing}</div>;
+	}
+
+	return (
+		<div className={styles.feedGaps}>
+			{items.map((item) => (
+				<div key={item.id} className="_panel">
+					<div className={styles.reactionHeader}>
+						<Avatar user={user} className={styles.reactionAvatar} />
+						<span className={styles.reactionGlyph}>
+							<ReactionIcon reaction={item.type.replace(/^:(\w+):$/, ':$1@.:')} noStyle />
+						</span>
+						<span className={styles.reactionCreatedAt}><TimeText time={item.createdAt} /></span>
+					</div>
+					{item.note && <NoteCard note={item.note} />}
+				</div>
+			))}
+			{loadingMore ? (
+				<div className={headerStyles.moreCenter}><LoadingSpinner /></div>
+			) : canLoadMore ? (
+				<div className={headerStyles.moreCenter}>
+					<button type="button" className={cx('_button', headerStyles.moreLoadBtn)} onClick={() => void loadMore()}>
+						{i18n.ts.loadMore}
+					</button>
+				</div>
+			) : null}
+		</div>
+	);
+});

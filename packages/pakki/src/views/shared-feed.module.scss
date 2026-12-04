@@ -170,3 +170,26 @@
 	box-sizing: border-box;
 	text-align: left;
 }
+
+.reactionHeader {
+	display: flex;
+	align-items: center;
+	padding: 8px 16px;
+	margin-bottom: 8px;
+	border-bottom: solid 2px var(--MI_THEME-divider);
+}
+
+.reactionAvatar {
+	width: 24px;
+	height: 24px;
+	margin-right: 8px;
+}
+
+.reactionGlyph {
+	width: 32px;
+	height: 32px;
+}
+
+.reactionCreatedAt {
+	margin-left: auto;
+}

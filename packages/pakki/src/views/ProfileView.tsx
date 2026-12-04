@@ -21,7 +21,7 @@ import { cx } from '@/shell/h.js';
 import headerStyles from '@/views/page-header.module.scss';
 import { PageWithHeader, PillTabs, type PakkiPageHeaderTab } from '@/views/PageWithHeader.js';
 import styles from '@/views/profile.module.scss';
-import { PaginatedNoteFeed } from '@/views/SharedFeed.js';
+import { PaginatedNoteFeed, UserReactionsFeed } from '@/views/SharedFeed.js';
 import { ClipPreviewCard, FollowButton, UserInfoCard } from '@/views/UserCards.js';
 import cardStyles from '@/views/user-cards.module.scss';
 
@@ -400,7 +400,7 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 						))}
 					</div>
 				) : tab === 'reactions' ? (
-					<PaginatedNoteFeed endpoint="users/reactions" params={{ userId: user.id }} limit={10} emptyText={instance.name ? i18n.ts.nothing : i18n.ts.noNotes} />
+					<UserReactionsFeed user={user} />
 				) : (
 					<pre className={styles.rawCode}>{JSON.stringify(user, null, 2)}</pre>
 				)}

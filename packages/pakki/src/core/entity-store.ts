@@ -87,7 +87,15 @@ export function updateNoteEntity(
 	return next;
 }
 
+const anyNoteEventListeners = new Set<(event: PakkiNoteUpdatedEvent) => void>();
+
+export function subscribeNoteEvents(listener: (event: PakkiNoteUpdatedEvent) => void): () => void {
+	anyNoteEventListeners.add(listener);
+	return () => anyNoteEventListeners.delete(listener);
+}
+
 export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: string | null): void {
+	for (const fn of anyNoteEventListeners) fn(event);
 	if (event.type === 'deleted') {
 		deletedNoteIds.add(event.id);
 		notesById.delete(event.id);
