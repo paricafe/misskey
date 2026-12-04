@@ -20,6 +20,8 @@ import {
 	showToast,
 	type ContextMenuItem,
 } from '@/core/overlay.js';
+import { openAddToClipModal } from '@/views/collections/AddToClipModal.js';
+import { openReportAbuseModal } from '@/views/features/ReportAbuseModal.js';
 import { copyToClipboard } from '@/core/pakki-copy.js';
 import { usePref, useStoreVal } from '@/core/preferences.js';
 import { getAccount, getCustomEmoji, patchAccount } from '@/core/session.js';
@@ -39,6 +41,8 @@ import {
 import { ReactionIcon } from '@/note/NoteReactions.js';
 import styles from '@/note/note-card.module.scss';
 import { cx } from '@/shell/h.js';
+
+const favoritedNoteState = new Map<string, boolean>();
 
 export const NoteActions = memo(({
 	rawNote,
@@ -215,49 +219,119 @@ export const NoteActions = memo(({
 	const showMenu = useCallback((ev: React.MouseEvent<HTMLButtonElement>) => {
 		ev.stopPropagation();
 		const rect = ev.currentTarget.getBoundingClientRect();
-		const items: ContextMenuItem[] = [
-			{
-				text: i18n.ts.copyLink,
-				icon: 'ti ti-link',
-				action: () => {
-					copyToClipboard(`${localUrl}/notes/${appearNote.id}`);
-				},
-			},
-			{
-				text: i18n.ts.favorite,
-				icon: 'ti ti-star',
-				action: async () => {
-					await pakkiApi('notes/favorites/create', { noteId: appearNote.id }).catch(() => null);
-					showToast(i18n.ts.favorite);
-				},
-			},
-		];
-		if (me && me.id === rawNote.userId) {
-			items.push(
+		const noteUrl = `${localUrl}/notes/${appearNote.id}`;
+
+		const buildItems = (isFavorited: boolean): ContextMenuItem[] => {
+			const isPinned = Boolean(me?.pinnedNoteIds?.includes(appearNote.id));
+			const items: ContextMenuItem[] = [
 				{
-					text: i18n.ts.pin,
-					icon: 'ti ti-pin',
-					action: async () => {
-						const updated = await pakkiApi<Misskey.entities.MeDetailed>('i/pin', { noteId: appearNote.id }).catch(() => null);
-						if (updated) patchAccount(updated);
+					text: i18n.ts.copyLink,
+					icon: 'ti ti-link',
+					action: () => {
+						copyToClipboard(noteUrl);
 					},
 				},
-				{ type: 'divider' },
 				{
-					text: i18n.ts.delete,
-					icon: 'ti ti-trash',
-					danger: true,
+					text: i18n.ts.share,
+					icon: 'ti ti-share',
 					action: async () => {
-						const ok = await confirmDialog(i18n.tsx.deleteAreYouSure({ x: appearNote.text?.slice(0, 32) || appearNote.id }));
-						if (!ok) return;
-						await pakkiApi('notes/delete', { noteId: rawNote.id });
-						markNoteDeleted(rawNote.id);
+						if (typeof window !== 'undefined' && typeof window.navigator?.share === 'function') {
+							await window.navigator.share({ url: noteUrl, text: appearNote.text ?? undefined }).catch(() => {});
+							return;
+						}
+						if (!mock) {
+							openPostForm({ initialText: `\n${noteUrl}` });
+						} else {
+							copyToClipboard(noteUrl);
+						}
 					},
 				},
-			);
+			];
+			if (me) {
+				items.push(
+					{
+						text: i18n.ts.clip,
+						icon: 'ti ti-paperclip',
+						action: () => {
+							if (!mock) openAddToClipModal(appearNote);
+						},
+					},
+					{
+						text: isFavorited ? i18n.ts.unfavorite : i18n.ts.favorite,
+						icon: isFavorited ? 'ti ti-star-off' : 'ti ti-star',
+						action: async () => {
+							if (isFavorited) {
+								await pakkiApi('notes/favorites/delete', { noteId: appearNote.id }).catch(() => null);
+								favoritedNoteState.set(appearNote.id, false);
+								showToast(i18n.ts.unfavorite);
+							} else {
+								await pakkiApi('notes/favorites/create', { noteId: appearNote.id }).catch(() => null);
+								favoritedNoteState.set(appearNote.id, true);
+								showToast(i18n.ts.favorite);
+							}
+						},
+					},
+				);
+			}
+			if (me && me.id === rawNote.userId) {
+				items.push(
+					{
+						text: isPinned ? i18n.ts.unpin : i18n.ts.pin,
+						icon: isPinned ? 'ti ti-pinned-off' : 'ti ti-pin',
+						action: async () => {
+							const endpoint = isPinned ? 'i/unpin' : 'i/pin';
+							const updated = await pakkiApi<Misskey.entities.MeDetailed>(endpoint, { noteId: appearNote.id }).catch(() => null);
+							if (updated) {
+								patchAccount(updated);
+								showToast(isPinned ? i18n.ts.unpin : i18n.ts.pin);
+							}
+						},
+					},
+					{ type: 'divider' },
+					{
+						text: i18n.ts.delete,
+						icon: 'ti ti-trash',
+						danger: true,
+						action: async () => {
+							const ok = await confirmDialog(i18n.tsx.deleteAreYouSure({ x: appearNote.text?.slice(0, 32) || appearNote.id }));
+							if (!ok) return;
+							await pakkiApi('notes/delete', { noteId: rawNote.id });
+							markNoteDeleted(rawNote.id);
+						},
+					},
+				);
+			} else if (me) {
+				items.push(
+					{ type: 'divider' },
+					{
+						text: i18n.ts.reportAbuse,
+						icon: 'ti ti-exclamation-circle',
+						danger: true,
+						action: () => {
+							if (mock) return;
+							openReportAbuseModal({
+								user: appearNote.user,
+								initialComment: `${noteUrl}\n-----\n`,
+							});
+						},
+					},
+				);
+			}
+			return items;
+		};
+
+		const cachedFav = favoritedNoteState.get(appearNote.id);
+		openContextMenu(buildItems(cachedFav ?? false), rect.left, rect.bottom + 4);
+		if (me && cachedFav === undefined && !mock) {
+			void pakkiApi<{ isFavorited?: boolean }>('notes/state', { noteId: appearNote.id })
+				.then((state) => {
+					const isFav = Boolean(state?.isFavorited);
+					favoritedNoteState.set(appearNote.id, isFav);
+					if (isFav) openContextMenu(buildItems(isFav), rect.left, rect.bottom + 4);
+				})
+				.catch(() => {});
 		}
-		openContextMenu(items, rect.left, rect.bottom + 4);
-	}, [appearNote.id, appearNote.text, me, rawNote.id, rawNote.userId]);
+	}, [appearNote, me, mock, rawNote.id, rawNote.userId]);
 
 	const myReaction = appearNote.myReaction;
 	const reactState = myReaction == null ? 'idle' : isPakkiHeartReaction(myReaction) ? 'heart' : 'custom';
@@ -392,7 +466,8 @@ export const NoteActions = memo(({
 					className={cx('_button', footerButtonClass)}
 					onClick={(ev) => {
 						ev.stopPropagation();
-						void alertDialog(i18n.ts.clip, 'info');
+						if (mock) return;
+						openAddToClipModal(appearNote);
 					}}
 				>
 					<Icon name="paperclip" />

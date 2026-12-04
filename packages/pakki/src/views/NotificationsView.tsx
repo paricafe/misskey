@@ -8,20 +8,23 @@ import { notificationTypes } from 'misskey-js';
 import type * as Misskey from 'misskey-js';
 import { notePage } from '@@/js/note.js';
 import { userPage } from '@@/js/user.js';
-import { pakkiApi } from '@/core/api.js';
+import { pakkiApi, connectStreamChannel } from '@/core/api.js';
 import { ingestNotes } from '@/core/entity-store.js';
-import { i18n } from '@/core/i18n.js';
+import { i18n, tr } from '@/core/i18n.js';
 import { openContextMenu, showToast } from '@/core/overlay.js';
 import { usePref } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
 import { getAccount } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
+import { SwipeableView } from '@/motion/gestures.js';
+import { PullToRefresh } from '@/motion/pull-to-refresh.js';
 import { NoteCard } from '@/note/NoteCard.js';
 import { getNoteSummary } from '@/note/note-helpers.js';
 import { ReactionIcon } from '@/note/NoteReactions.js';
-import { Avatar, LoadingSpinner, TimeText, UserNameText } from '@/note/Primitives.js';
+import { Avatar, TimeText, UserNameText } from '@/note/Primitives.js';
 import { cx } from '@/shell/h.js';
 import { getSeparatorInfo, isSeparatorNeeded } from '@/timeline/date-separator.js';
+import { Icon, Spinner, Tabs } from '@/ui/index.js';
 import styles from '@/views/notifications.module.scss';
 import headerStyles from '@/views/page-header.module.scss';
 import { PageWithHeader, type PakkiPageHeaderAction, type PakkiPageHeaderTab } from '@/views/PageWithHeader.js';
@@ -41,14 +44,14 @@ type AnyNotification = Misskey.entities.Notification & {
 
 const NotificationRow = memo(({ n, onRefresh }: { n: AnyNotification; onRefresh: () => void }) => {
 	const me = getAccount();
-	const subIcon = n.type === 'follow' ? { cls: styles.badgeFollow, icon: 'ti ti-plus' }
-		: n.type === 'receiveFollowRequest' ? { cls: styles.badgeFollow, icon: 'ti ti-clock' }
-		: n.type === 'followRequestAccepted' ? { cls: styles.badgeFollow, icon: 'ti ti-check' }
-		: n.type === 'renote' ? { cls: styles.badgeRenote, icon: 'ti ti-repeat' }
-		: n.type === 'achievementEarned' ? { cls: styles.badgeAchievement, icon: 'ti ti-medal' }
-		: n.type === 'login' ? { cls: styles.badgeReply, icon: 'ti ti-login-2' }
-		: n.type === 'pollEnded' ? { cls: styles.badgeOther, icon: 'ti ti-chart-arrows' }
-		: { cls: styles.badgeOther, icon: 'ti ti-bell' };
+	const subIcon = n.type === 'follow' ? { cls: styles.badgeFollow, icon: 'plus' }
+		: n.type === 'receiveFollowRequest' ? { cls: styles.badgeFollow, icon: 'clock' }
+		: n.type === 'followRequestAccepted' ? { cls: styles.badgeFollow, icon: 'check' }
+		: n.type === 'renote' ? { cls: styles.badgeRenote, icon: 'repeat' }
+		: n.type === 'achievementEarned' ? { cls: styles.badgeAchievement, icon: 'medal' }
+		: n.type === 'login' ? { cls: styles.badgeReply, icon: 'login-2' }
+		: n.type === 'pollEnded' ? { cls: styles.badgeOther, icon: 'chart-arrows' }
+		: { cls: styles.badgeOther, icon: 'bell' };
 
 	const actor = n.user ?? n.note?.user ?? me;
 	const targetNote = n.note;
@@ -91,11 +94,11 @@ const NotificationRow = memo(({ n, onRefresh }: { n: AnyNotification; onRefresh:
 			<div className={styles.head}>
 				{n.type === 'reaction:grouped' ? (
 					<div className={cx(styles.groupCircle, targetNote?.reactionAcceptance === 'likeOnly' ? styles.groupHeart : styles.groupReaction)}>
-						<i className={targetNote?.reactionAcceptance === 'likeOnly' ? 'ti ti-heart' : 'ti ti-plus'} />
+						<Icon name={targetNote?.reactionAcceptance === 'likeOnly' ? 'heart' : 'plus'} />
 					</div>
 				) : n.type === 'renote:grouped' ? (
 					<div className={cx(styles.groupCircle, styles.groupRenote)}>
-						<i className="ti ti-repeat" />
+						<Icon name="repeat" />
 					</div>
 				) : actor ? (
 					<Avatar user={actor as Misskey.entities.UserLite} link className={styles.avatarIcon} />
@@ -107,7 +110,7 @@ const NotificationRow = memo(({ n, onRefresh }: { n: AnyNotification; onRefresh:
 					</div>
 				) : n.type !== 'reaction:grouped' && n.type !== 'renote:grouped' ? (
 					<div className={cx(styles.subIcon, subIcon.cls)}>
-						<i className={subIcon.icon} />
+						<Icon name={subIcon.icon} />
 					</div>
 				) : null}
 			</div>
@@ -131,11 +134,11 @@ const NotificationRow = memo(({ n, onRefresh }: { n: AnyNotification; onRefresh:
 							}}
 						>
 							{(n.type === 'reaction' || n.type === 'reaction:grouped' || n.type === 'renote' || n.type === 'renote:grouped') && (
-								<i className={cx('ti ti-quote', styles.quote, styles.quoteStart)} />
+								<Icon name="quote" className={cx(styles.quote, styles.quoteStart)} />
 							)}
 							<MfmRenderer text={getNoteSummary(quoteNote)} plain nowrap author={quoteNote.user} />
 							{(n.type === 'reaction' || n.type === 'reaction:grouped' || n.type === 'renote' || n.type === 'renote:grouped') && (
-								<i className={cx('ti ti-quote', styles.quote, styles.quoteEnd)} />
+								<Icon name="quote" className={cx(styles.quote, styles.quoteEnd)} />
 							)}
 						</a>
 					)}
@@ -180,8 +183,30 @@ const NotificationRow = memo(({ n, onRefresh }: { n: AnyNotification; onRefresh:
 	);
 });
 
+type NotifFilterTab = 'all' | 'mentions' | 'reactions' | 'follows' | 'quotes' | 'polls';
+
+const NOTIF_FILTER_TABS: readonly NotifFilterTab[] = ['all', 'mentions', 'reactions', 'follows', 'quotes', 'polls'];
+
+function typesForFilterTab(tab: NotifFilterTab): string[] | null {
+	switch (tab) {
+		case 'mentions':
+			return ['mention', 'reply'];
+		case 'reactions':
+			return ['reaction'];
+		case 'follows':
+			return ['follow', 'receiveFollowRequest', 'followRequestAccepted'];
+		case 'quotes':
+			return ['quote', 'renote'];
+		case 'polls':
+			return ['pollEnded'];
+		default:
+			return null;
+	}
+}
+
 export const NotificationsView = memo(() => {
-	const [tab, setTab] = useState<'all' | 'mentions' | 'directNotes'>('all');
+	const [tab, setTab] = useState<'all' | 'directNotes'>('all');
+	const [filterTab, setFilterTab] = useState<NotifFilterTab>('all');
 	const [includeTypes, setIncludeTypes] = useState<string[] | null>(null);
 	const [items, setItems] = useState<AnyNotification[]>([]);
 	const [loading, setLoading] = useState(true);
@@ -189,9 +214,10 @@ export const NotificationsView = memo(() => {
 
 	const useGrouped = usePref('useGroupedNotifications');
 	const endpoint = useGrouped ? 'i/notifications-grouped' : 'i/notifications';
+	const activeIncludeTypes = useMemo(() => includeTypes ?? typesForFilterTab(filterTab), [filterTab, includeTypes]);
 	const excludeTypes = useMemo(
-		() => (includeTypes ? notificationTypes.filter((t) => !includeTypes.includes(t)) : undefined),
-		[includeTypes],
+		() => (activeIncludeTypes ? notificationTypes.filter((t) => !activeIncludeTypes.includes(t)) : undefined),
+		[activeIncludeTypes],
 	);
 
 	const loadInitial = useCallback(async () => {
@@ -213,6 +239,17 @@ export const NotificationsView = memo(() => {
 	useEffect(() => {
 		if (tab === 'all') void loadInitial();
 	}, [loadInitial, tab]);
+
+	useEffect(() => {
+		if (tab !== 'all') return;
+		return connectStreamChannel('main', undefined, (type, payload) => {
+			if (type !== 'notification' || !payload || typeof payload !== 'object') return;
+			const incoming = payload as AnyNotification;
+			if (incoming.note) ingestNotes([incoming.note]);
+			if (activeIncludeTypes && !activeIncludeTypes.includes(incoming.type)) return;
+			setItems((prev) => [incoming, ...prev.filter((item) => item.id !== incoming.id)]);
+		});
+	}, [activeIncludeTypes, tab]);
 
 	const loadMore = async () => {
 		const last = items.at(-1);
@@ -260,8 +297,7 @@ export const NotificationsView = memo(() => {
 	] : [];
 
 	const tabs: PakkiPageHeaderTab[] = [
-		{ key: 'all', title: i18n.ts.all, icon: 'ti ti-point' },
-		{ key: 'mentions', title: i18n.ts.mentions, icon: 'ti ti-at' },
+		{ key: 'all', title: i18n.ts.notifications, icon: 'ti ti-bell' },
 		{ key: 'directNotes', title: i18n.ts.directNotes, icon: 'ti ti-mail' },
 	];
 
@@ -276,49 +312,75 @@ export const NotificationsView = memo(() => {
 		>
 			<div className="_spacer" style={{ '--MI_SPACER-w': '800px' } as CSSProperties}>
 				{tab === 'all' ? (
-					loading ? (
-						<div className={headerStyles.moreCenter}><LoadingSpinner /></div>
-					) : items.length === 0 ? (
-						<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts.noNotifications}</div>
-					) : (
-						<div className={styles.notifications}>
-							{items.map((n, idx) => {
-								const prev = idx > 0 ? items[idx - 1] : null;
-								const sep = prev && isSeparatorNeeded(prev.createdAt, n.createdAt)
-									? getSeparatorInfo(prev.createdAt, n.createdAt)
-									: null;
-								const isNoteRow = ['reply', 'quote', 'mention'].includes(n.type) && n.note != null;
-								return (
-									<div key={n.id} className={styles.itemWrap}>
-										{sep && (
-											<div className={styles.dateDivider}>
-												<span><i className="ti ti-chevron-up" /> {sep.prevText}</span>
-												<span className={styles.dateHairline} />
-												<span>{sep.nextText} <i className="ti ti-chevron-down" /></span>
-											</div>
-										)}
-										<div className={styles.item}>
-											{isNoteRow ? (
-												<NoteCard note={n.note!} withHardMute />
-											) : (
-												<NotificationRow n={n} onRefresh={() => void loadInitial()} />
-											)}
-										</div>
-									</div>
-								);
-							})}
-							{canMore && (
-								<>
-									<div aria-hidden="true" style={{ height: '1px' }} />
-									<button type="button" className={cx('_button', styles.moreBtn)} onClick={() => void loadMore()}>
-										{i18n.ts.loadMore}
-									</button>
-								</>
-							)}
+					<PullToRefresh onRefresh={loadInitial}>
+						<div style={{ marginBottom: '12px' }}>
+							<Tabs
+								value={filterTab}
+								onChange={(next) => {
+									setIncludeTypes(null);
+									setFilterTab(next);
+								}}
+								items={[
+									{ key: 'all', label: i18n.ts.all, icon: 'point' },
+									{ key: 'mentions', label: i18n.ts.mentions, icon: 'at' },
+									{ key: 'reactions', label: i18n.ts.reactions, icon: 'mood-happy' },
+									{ key: 'follows', label: i18n.ts._notification._types.follow, icon: 'user-plus' },
+									{ key: 'quotes', label: i18n.ts._notification._types.quote, icon: 'quote' },
+									{ key: 'polls', label: tr(i18n.ts.poll, 'Polls'), icon: 'chart-bar' },
+								]}
+							/>
 						</div>
-					)
-				) : tab === 'mentions' ? (
-					<PaginatedNoteFeed endpoint="notes/mentions" limit={10} />
+						<SwipeableView
+							tabs={NOTIF_FILTER_TABS}
+							activeTab={filterTab}
+							onChangeTab={(next) => {
+								setIncludeTypes(null);
+								setFilterTab(next);
+							}}
+						>
+							{loading ? (
+								<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
+							) : items.length === 0 ? (
+								<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts.noNotifications}</div>
+							) : (
+								<div className={styles.notifications}>
+									{items.map((n, idx) => {
+										const prev = idx > 0 ? items[idx - 1] : null;
+										const sep = prev && isSeparatorNeeded(prev.createdAt, n.createdAt)
+											? getSeparatorInfo(prev.createdAt, n.createdAt)
+											: null;
+										const isNoteRow = ['reply', 'quote', 'mention'].includes(n.type) && n.note != null;
+										return (
+											<div key={n.id} className={styles.itemWrap}>
+												{sep && (
+													<div className={styles.dateDivider}>
+														<span><Icon name="chevron-up" /> {sep.prevText}</span>
+														<span className={styles.dateHairline} />
+														<span>{sep.nextText} <Icon name="chevron-down" /></span>
+													</div>
+												)}
+												<div className={styles.item}>
+													{isNoteRow ? (
+														<NoteCard note={n.note!} withHardMute />
+													) : (
+														<NotificationRow n={n} onRefresh={() => void loadInitial()} />
+													)}
+												</div>
+											</div>
+										);
+									})}
+									{canMore && (
+										<>
+											<div aria-hidden="true" style={{ height: '1px' }} />
+											<button type="button" className={cx('_button', styles.moreBtn)} onClick={() => void loadMore()}>
+												{i18n.ts.loadMore}
+											</button>
+										</>
+									)}
+								</div>
+							)}
+						</SwipeableView>
+					</PullToRefresh>
 				) : (
 					<PaginatedNoteFeed endpoint="notes/mentions" params={{ visibility: 'specified' }} limit={10} />
 				)}

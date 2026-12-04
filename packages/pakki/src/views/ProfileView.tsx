@@ -16,14 +16,22 @@ import { getAccount, getInstance } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
 import { NoteCard } from '@/note/NoteCard.js';
 import { formatNumberCount } from '@/note/note-helpers.js';
-import { AcctText, Avatar, LoadingSpinner, TimeText, UserNameText } from '@/note/Primitives.js';
+import { AcctText, Avatar, TimeText, UserNameText } from '@/note/Primitives.js';
 import { cx } from '@/shell/h.js';
+import { Icon, Spinner } from '@/ui/index.js';
+import {
+	ProfileAchievementsTab,
+	ProfileFollowTab,
+	ProfileGalleryTab,
+	ProfilePagesTab,
+	openAddToListModal,
+} from '@/views/features/ProfileExtras.js';
+import { openReportAbuseModal } from '@/views/features/ReportAbuseModal.js';
 import headerStyles from '@/views/page-header.module.scss';
 import { PageWithHeader, PillTabs, type PakkiPageHeaderTab } from '@/views/PageWithHeader.js';
 import styles from '@/views/profile.module.scss';
 import { PaginatedNoteFeed, UserReactionsFeed } from '@/views/SharedFeed.js';
-import { ClipPreviewCard, FollowButton, UserInfoCard } from '@/views/UserCards.js';
-import cardStyles from '@/views/user-cards.module.scss';
+import { ClipPreviewCard, FollowButton } from '@/views/UserCards.js';
 
 export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTab?: string }) => {
 	const [user, setUser] = useState<Misskey.entities.UserDetailed | null>(null);
@@ -31,7 +39,6 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 	const [error, setError] = useState(false);
 	const [tab, setTab] = useState(initialTab ?? 'home');
 	const [noteSubTab, setNoteSubTab] = useState<'featured' | 'notes' | 'all' | 'files'>('all');
-	const [followUsers, setFollowUsers] = useState<Misskey.entities.UserDetailed[]>([]);
 	const [clips, setClips] = useState<Misskey.entities.Clip[]>([]);
 	const [lists, setLists] = useState<Misskey.entities.UserList[]>([]);
 	const [memoText, setMemoText] = useState('');
@@ -66,15 +73,7 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 
 	useEffect(() => {
 		if (!user) return;
-		if (tab === 'following' || tab === 'followers') {
-			const endpoint = tab === 'following' ? 'users/following' : 'users/followers';
-			void pakkiApi<Array<{ followee?: Misskey.entities.UserDetailed; follower?: Misskey.entities.UserDetailed }>>(endpoint, { userId: user.id, limit: 30 })
-				.then((list) => {
-					const items = list.map((x) => (tab === 'following' ? x.followee : x.follower)).filter((u): u is Misskey.entities.UserDetailed => u != null);
-					setFollowUsers(items);
-				})
-				.catch(() => setFollowUsers([]));
-		} else if (tab === 'clips') {
+		if (tab === 'clips') {
 			void pakkiApi<Misskey.entities.Clip[]>('users/clips', { userId: user.id, limit: 30 })
 				.then(setClips)
 				.catch(() => setClips([]));
@@ -113,23 +112,66 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 				icon: 'ti ti-at',
 				action: () => { openPostForm({ mentionUsers: [user] }); },
 			},
-			...(!isMe ? [{
-				text: user.isMuted ? i18n.ts.unmute : i18n.ts.mute,
-				icon: 'ti ti-eye-off',
-				action: async () => {
-					await pakkiApi(user.isMuted ? 'mute/delete' : 'mute/create', { userId: user.id });
-					await fetchUser();
-				},
+			...(me ? [{
+				text: i18n.ts.memo,
+				icon: 'ti ti-notes',
+				action: () => { setEditingMemo(true); },
 			}] : []),
+			...(me && !isMe ? [
+				{
+					text: i18n.ts.addToList,
+					icon: 'ti ti-list',
+					action: () => { openAddToListModal(user); },
+				},
+				{
+					text: user.isMuted ? i18n.ts.unmute : i18n.ts.mute,
+					icon: 'ti ti-eye-off',
+					action: async () => {
+						await pakkiApi(user.isMuted ? 'mute/delete' : 'mute/create', { userId: user.id });
+						await fetchUser();
+					},
+				},
+				{
+					text: user.isRenoteMuted ? `${i18n.ts.renoteMute}: ${i18n.ts.clear}` : i18n.ts.renoteMute,
+					icon: 'ti ti-repeat-off',
+					action: async () => {
+						await pakkiApi(user.isRenoteMuted ? 'renote-mute/delete' : 'renote-mute/create', { userId: user.id });
+						await fetchUser();
+					},
+				},
+				{
+					text: user.isBlocking ? i18n.ts.unblock : i18n.ts.block,
+					icon: 'ti ti-ban',
+					danger: !user.isBlocking,
+					action: async () => {
+						await pakkiApi(user.isBlocking ? 'blocking/delete' : 'blocking/create', { userId: user.id });
+						await fetchUser();
+					},
+				},
+				{ type: 'divider' as const },
+				{
+					text: i18n.ts.reportAbuse,
+					icon: 'ti ti-exclamation-circle',
+					danger: true,
+					action: () => { openReportAbuseModal({ user }); },
+				},
+			] : []),
 		], rect.left, rect.bottom + 6);
 	};
 
 	const tabs: PakkiPageHeaderTab[] = [
 		{ key: 'home', title: i18n.ts.overview, icon: 'ti ti-home' },
 		{ key: 'notes', title: i18n.ts.notes, icon: 'ti ti-pencil' },
+		{ key: 'replies', title: i18n.ts.replies, icon: 'ti ti-arrow-back-up' },
+		{ key: 'media', title: i18n.ts.withFiles, icon: 'ti ti-photo' },
 		...((user && ((isMe || isModerator) || user.publicReactions)) ? [{ key: 'reactions', title: i18n.ts.reaction, icon: 'ti ti-mood-happy' }] : []),
 		{ key: 'clips', title: i18n.ts.clips, icon: 'ti ti-paperclip' },
+		{ key: 'pages', title: i18n.ts.pages, icon: 'ti ti-file-text' },
+		{ key: 'gallery', title: i18n.ts.gallery, icon: 'ti ti-icons' },
 		{ key: 'lists', title: i18n.ts.lists, icon: 'ti ti-list' },
+		{ key: 'following', title: i18n.ts.following, icon: 'ti ti-users' },
+		{ key: 'followers', title: i18n.ts.followers, icon: 'ti ti-users-group' },
+		{ key: 'achievements', title: i18n.ts.achievements, icon: 'ti ti-medal' },
 		{ key: 'raw', title: 'Raw', icon: 'ti ti-code' },
 	];
 
@@ -143,7 +185,7 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 			withChannelNotes: noteSubTab === 'all',
 			withFiles: noteSubTab === 'files',
 		};
-	const spacerWidth = tab === 'following' || tab === 'followers' ? '1000px' : '800px';
+	const spacerWidth = tab === 'following' || tab === 'followers' || tab === 'pages' || tab === 'gallery' ? '1000px' : '800px';
 
 	return (
 		<PageWithHeader
@@ -151,7 +193,7 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 			subtitle={user ? `@${formatAcct(user)}` : undefined}
 			avatar={user}
 			tabs={tabs}
-			activeTab={tab === 'following' || tab === 'followers' ? 'home' : tab}
+			activeTab={tab}
 			onChangeTab={(nextTab) => {
 				setTab(nextTab);
 				navigateTo(userPage(user ?? Misskey.acct.parse(acct), nextTab === 'home' ? undefined : nextTab), { mode: 'replace' });
@@ -159,7 +201,7 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 		>
 			<div className="_spacer" style={{ '--MI_SPACER-w': spacerWidth } as CSSProperties}>
 				{loading ? (
-					<div className={headerStyles.moreCenter}><LoadingSpinner /></div>
+					<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
 				) : error || !user ? (
 					<div className={headerStyles.moreCenter}>
 						<button type="button" className={cx('_button', headerStyles.pakkiBtn)} onClick={() => void fetchUser()}>{i18n.ts.retry}</button>
@@ -177,7 +219,7 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 										)}
 										<div className={cx('actions', styles.actions)}>
 											<button type="button" className={cx('menu _button', styles.actionMenuBtn)} onClick={openUserMenu}>
-												<i className="ti ti-dots" />
+												<Icon name="dots" />
 											</button>
 											{me && me.id !== user.id && (
 												<a
@@ -192,7 +234,7 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 														}
 													}}
 												>
-													<i className="ti ti-messages" />
+													<Icon name="messages" />
 												</a>
 											)}
 											{me && me.id !== user.id && <FollowButton user={user} className="koudoku" onUpdated={setUser} />}
@@ -201,11 +243,11 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 											<span className={cx('name', styles.titleName)}><UserNameText user={user} /></span>
 											<div className={cx('bottom', styles.titleBottom)}>
 												<span className="username"><AcctText user={user} detail interactiveHost /></span>
-												{user.isLocked && <span><i className="ti ti-lock" /></span>}
-												{user.isBot && <span><i className="ti ti-robot" /></span>}
+												{user.isLocked && <span><Icon name="lock" /></span>}
+												{user.isBot && <span><Icon name="robot" /></span>}
 												{me && !editingMemo && !memoText && (
 													<button type="button" className={cx('_button', 'add-note-button', styles.addNoteButton)} onClick={() => setEditingMemo(true)}>
-														<i className="ti ti-edit" /> {i18n.ts.addMemo}
+														<Icon name="edit" /> {i18n.ts.addMemo}
 													</button>
 												)}
 											</div>
@@ -275,18 +317,18 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 									<div className={cx('fields system', styles.fields)}>
 										{user.location && (
 											<dl className={cx('field', styles.fieldRow)}>
-												<dt className={cx('name', styles.fieldName)}><i className="ti ti-map-pin ti-fw" /> {i18n.ts.location}</dt>
+												<dt className={cx('name', styles.fieldName)}><Icon name="map-pin" /> {i18n.ts.location}</dt>
 												<dd className={cx('value', styles.fieldValue)}>{user.location}</dd>
 											</dl>
 										)}
 										{user.birthday && (
 											<dl className={cx('field', styles.fieldRow)}>
-												<dt className={cx('name', styles.fieldName)}><i className="ti ti-cake ti-fw" /> {i18n.ts.birthday}</dt>
+												<dt className={cx('name', styles.fieldName)}><Icon name="cake" /> {i18n.ts.birthday}</dt>
 												<dd className={cx('value', styles.fieldValue)}>{user.birthday.replace(/-/g, '/')}</dd>
 											</dl>
 										)}
 										<dl className={cx('field', styles.fieldRow)}>
-											<dt className={cx('name', styles.fieldName)}><i className="ti ti-calendar ti-fw" /> {i18n.ts.registeredDate}</dt>
+											<dt className={cx('name', styles.fieldName)}><Icon name="calendar" /> {i18n.ts.registeredDate}</dt>
 											<dd className={cx('value', styles.fieldValue)}>
 												{dateTimeFormat.format(new Date(user.createdAt))} (<TimeText time={user.createdAt} />)
 											</dd>
@@ -300,7 +342,7 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 													<dt className={cx('name', styles.fieldName)}><MfmRenderer text={f.name} plain author={user} /></dt>
 													<dd className={cx('value', styles.fieldValue)}>
 														<MfmRenderer text={f.value} author={user} />
-														{user.verifiedLinks?.includes(f.value) && <i className={cx('ti ti-circle-check', styles.verifiedLink)} />}
+														{user.verifiedLinks?.includes(f.value) && <Icon name="circle-check" className={styles.verifiedLink} />}
 													</dd>
 												</dl>
 											))}
@@ -369,10 +411,18 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 						/>
 						<PaginatedNoteFeed endpoint={feedEndpoint} params={feedParams} withControl={false} limit={10} />
 					</div>
+				) : tab === 'replies' ? (
+					<PaginatedNoteFeed endpoint="users/notes" params={{ userId: user.id, withReplies: true, withRenotes: false }} withControl={false} limit={10} />
+				) : tab === 'media' ? (
+					<PaginatedNoteFeed endpoint="users/notes" params={{ userId: user.id, withFiles: true }} withControl={false} limit={10} />
 				) : tab === 'following' || tab === 'followers' ? (
-					<div className={cardStyles.userGrid}>
-						{followUsers.map((u) => <UserInfoCard key={u.id} user={u} />)}
-					</div>
+					<ProfileFollowTab userId={user.id} kind={tab} />
+				) : tab === 'pages' ? (
+					<ProfilePagesTab userId={user.id} />
+				) : tab === 'gallery' ? (
+					<ProfileGalleryTab userId={user.id} />
+				) : tab === 'achievements' ? (
+					<ProfileAchievementsTab userId={user.id} />
 				) : tab === 'clips' ? (
 					<div className="_gaps">
 						{clips.map((c) => <ClipPreviewCard key={c.id} clip={c} />)}
@@ -394,7 +444,7 @@ export const ProfileView = memo(({ acct, initialTab }: { acct: string; initialTa
 									}
 								}}
 							>
-								<i className="ti ti-list" />
+								<Icon name="list" />
 								<span>{list.name}</span>
 							</a>
 						))}

@@ -22,13 +22,27 @@ import {
 import {
 	DEFAULT_PREFS,
 	type PakkiDeviceStoreState,
+	type PakkiPluginConfigField,
+	type PakkiPluginEntry,
 	type PakkiPrefMap,
+	type PakkiSoundEventKey,
+	type PakkiSoundPreset,
+	type PakkiStatusBarItem,
 	type PakkiTimelineState,
 } from '@/core/pref-defaults.js';
 import { pakkiStorage } from '@/core/storage.js';
 import type { PakkiNoteVisibility } from '@/core/types.js';
 
-export type { PakkiDeviceStoreState, PakkiPrefMap, PakkiTimelineState };
+export type {
+	PakkiDeviceStoreState,
+	PakkiPluginConfigField,
+	PakkiPluginEntry,
+	PakkiPrefMap,
+	PakkiSoundEventKey,
+	PakkiSoundPreset,
+	PakkiStatusBarItem,
+	PakkiTimelineState,
+};
 
 function readInitialDarkMode(syncDeviceDarkMode: boolean): boolean {
 	const storedScheme = pakkiStorage.getItem('colorScheme');
@@ -374,4 +388,59 @@ export async function hydrateLegacyAccountDeviceStore(accountIdOverride?: string
 		}
 		for (const fn of anyStoreListeners) fn();
 	}
+}
+
+export function getPakkiPreferencesProfile(): PakkiPreferencesProfile {
+	try {
+		return globalThis.structuredClone(cachedProfile);
+	} catch {
+		return JSON.parse(JSON.stringify(cachedProfile)) as PakkiPreferencesProfile;
+	}
+}
+
+export function importPakkiPreferencesProfile(incoming: PakkiPreferencesProfile): PakkiPreferencesProfile {
+	const normalized: PakkiPreferencesProfile = applyPakkiLocksToProfile({
+		id: typeof incoming.id === 'string' && incoming.id ? incoming.id : cachedProfile.id,
+		version: typeof incoming.version === 'string' && incoming.version ? incoming.version : version,
+		type: 'main',
+		modifiedAt: Date.now(),
+		name: typeof incoming.name === 'string' ? incoming.name : cachedProfile.name,
+		preferences: incoming.preferences && typeof incoming.preferences === 'object' ? { ...incoming.preferences } : {},
+	});
+	cachedProfile = normalized;
+	pakkiStorage.setItemAsJson('preferences:pakki', normalized);
+	pakkiStorage.setItem('latestPreferencesUpdate', String(normalized.modifiedAt));
+	deviceStore = readDeviceStoreInitial();
+	for (const set of prefListeners.values()) {
+		for (const fn of set) fn();
+	}
+	for (const fn of anyPrefListeners) fn();
+	for (const fn of anyStoreListeners) fn();
+	return getPakkiPreferencesProfile();
+}
+
+export function resetPakkiPreferencesProfile(): PakkiPreferencesProfile {
+	const fresh = createPakkiProfileFromExisting(null);
+	cachedProfile = fresh;
+	pakkiStorage.setItemAsJson('preferences:pakki', fresh);
+	pakkiStorage.setItem('latestPreferencesUpdate', String(fresh.modifiedAt));
+	deviceStore = readDeviceStoreInitial();
+	for (const set of prefListeners.values()) {
+		for (const fn of set) fn();
+	}
+	for (const fn of anyPrefListeners) fn();
+	for (const fn of anyStoreListeners) fn();
+	return getPakkiPreferencesProfile();
+}
+
+export function renamePakkiPreferencesProfile(name: string): void {
+	if (isSigningOut()) return;
+	cachedProfile = {
+		...cachedProfile,
+		name,
+		modifiedAt: Date.now(),
+	};
+	pakkiStorage.setItemAsJson('preferences:pakki', cachedProfile);
+	pakkiStorage.setItem('latestPreferencesUpdate', String(cachedProfile.modifiedAt));
+	for (const fn of anyPrefListeners) fn();
 }

@@ -1,0 +1,233 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.stack {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.stackSm {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.rowBetween {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.centerBox {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	padding: 36px 16px;
+	color: var(--pakki-fg-muted);
+	text-align: center;
+}
+
+.card {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 14px 16px;
+	border-radius: var(--pakki-radius-lg);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface);
+	color: var(--MI_THEME-fg);
+	overflow: clip;
+	transition: background-color 140ms var(--pakki-ease-out);
+}
+
+.cardClickable {
+	cursor: pointer;
+
+	&:hover {
+		background: var(--pakki-surface-hover);
+	}
+}
+
+.channelBanner {
+	height: 110px;
+	width: 100%;
+	object-fit: cover;
+	border-radius: var(--pakki-radius-md);
+	background: var(--pakki-surface-control);
+}
+
+.channelStripe {
+	width: 100%;
+	height: 6px;
+	border-radius: 999px;
+}
+
+.channelHero {
+	position: relative;
+	padding: 18px;
+	border-radius: var(--pakki-radius-xl);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface);
+	overflow: clip;
+}
+
+.channelHeroBanner {
+	width: calc(100% + 36px);
+	margin: -18px -18px 14px;
+	height: 160px;
+	object-fit: cover;
+	display: block;
+}
+
+.galleryGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+	gap: 12px;
+}
+
+.galleryCard {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px;
+	border-radius: var(--pakki-radius-lg);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface);
+	cursor: pointer;
+	transition: background-color 140ms var(--pakki-ease-out);
+
+	&:hover {
+		background: var(--pakki-surface-hover);
+	}
+}
+
+.galleryThumbWrap {
+	position: relative;
+	width: 100%;
+	aspect-ratio: 4 / 3;
+	border-radius: var(--pakki-radius-md);
+	overflow: hidden;
+	background: var(--pakki-surface-control);
+}
+
+.galleryThumbImg {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	display: block;
+}
+
+.galleryBlur {
+	filter: blur(16px);
+	transform: scale(1.12);
+}
+
+.carouselWrap {
+	position: relative;
+	border-radius: var(--pakki-radius-lg);
+	corner-shape: var(--pakki-corner);
+	overflow: hidden;
+	background: var(--pakki-surface-control);
+}
+
+.carouselImg {
+	width: 100%;
+	max-height: 520px;
+	object-fit: contain;
+	display: block;
+	cursor: zoom-in;
+}
+
+.carouselNav {
+	position: absolute;
+	top: 50%;
+	transform: translateY(-50%);
+	width: 36px;
+	height: 36px;
+	border-radius: 999px;
+	border: none;
+	background: rgba(0, 0, 0, 0.56);
+	color: #ffffff;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+}
+
+.carouselPrev {
+	left: 10px;
+}
+
+.carouselNext {
+	right: 10px;
+}
+
+.blockCard {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 14px;
+	border-radius: var(--pakki-radius-md);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface);
+	border: 1px solid var(--pakki-border);
+}
+
+.sectionNested {
+	padding-left: 14px;
+	border-left: 2px solid var(--pakki-border-strong);
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.asContainer {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	width: 100%;
+	box-sizing: border-box;
+}
+
+.asButtonsRow {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.achieveCard {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 12px 14px;
+	border-radius: var(--pakki-radius-md);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface);
+}
+
+.badgePill {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: var(--pakki-surface-control);
+	color: var(--pakki-fg-muted);
+	font-size: 0.78rem;
+	font-weight: 600;
+}

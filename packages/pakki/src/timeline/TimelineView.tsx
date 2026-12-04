@@ -12,16 +12,18 @@ import { i18n } from '@/core/i18n.js';
 import { getStoreVal, setStoreVal, usePref, useStoreVal } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
 import { getAccount, getInstance } from '@/core/session.js';
-import type { BasicTimelineType } from '@/core/types.js';
+import type { PakkiTimelineSrc } from '@/core/types.js';
+import { PullToRefresh } from '@/motion/pull-to-refresh.js';
+import { SwipeableView } from '@/motion/gestures.js';
 import { NoteCard } from '@/note/NoteCard.js';
-import { LoadingSpinner } from '@/note/Primitives.js';
 import { ThreadCard } from '@/note/ThreadCard.js';
-import { availableBasicTimelines, isAvailableBasicTimeline } from '@/shell/nav-model.js';
+import { availableBasicTimelines, buildTimelineTabs, isAvailableBasicTimeline } from '@/shell/nav-model.js';
 import { getSeparatorInfo, isSeparatorNeeded } from '@/timeline/date-separator.js';
 import { invalidateThreadConversationNote } from '@/timeline/thread-conversation-cache.js';
 import styles from '@/timeline/timeline.module.scss';
 import { buildTimelineThreadEntries, type PakkiTimelineEntry } from '@/timeline/timeline-thread.js';
 import { VirtualizedFeed } from '@/timeline/VirtualizedFeed.js';
+import { Icon, Spinner } from '@/ui/index.js';
 
 const FIRST_FETCH_LIMIT = 15;
 const SECOND_FETCH_LIMIT = 30;
@@ -69,12 +71,14 @@ export const TimelineView = memo(() => {
 	const disableSep = !usePref('enableInfiniteScroll');
 	void disableSep;
 	const enableInfiniteScroll = usePref('enableInfiniteScroll');
+	const pinnedLists = usePref('pinnedUserLists');
+	const pinnedAntennas = usePref('pinnedAntennas');
 	const me = getAccount();
 	const inst = getInstance();
 	void inst;
 
 	const rawSrc = me ? tlState.src : (isAvailableBasicTimeline('local') ? 'local' : 'global');
-	const activeSrc = rawSrc === 'social'
+	const activeSrc = rawSrc === 'social' && !isAvailableBasicTimeline('social')
 		? (availableBasicTimelines().find((tl) => tl !== 'social') ?? 'home')
 		: rawSrc;
 	const [kind] = activeSrc.split(':');
@@ -214,93 +218,109 @@ export const TimelineView = memo(() => {
 		return buildTimelineThreadEntries(visible);
 	}, [items, me?.id]);
 
-	const switchTimelineSrc = useCallback((next: BasicTimelineType) => {
+	const swipeTabs = useMemo<PakkiTimelineSrc[]>(() => {
+		const keys = buildTimelineTabs(me).map((t) => t.key);
+		if (isAvailableBasicTimeline('social') && !keys.includes('social')) {
+			const idx = keys.indexOf('local');
+			if (idx >= 0) keys.splice(idx + 1, 0, 'social');
+			else if (keys.includes('home')) keys.splice(keys.indexOf('home') + 1, 0, 'social');
+			else keys.unshift('social');
+		}
+		if (!keys.includes(activeSrc)) keys.push(activeSrc);
+		return keys;
+	}, [activeSrc, me, pinnedAntennas, pinnedLists]);
+
+	const switchTimelineSrc = useCallback((next: PakkiTimelineSrc) => {
 		setStoreVal('tl', { ...getStoreVal('tl'), src: next });
 	}, []);
 
 	return (
 		<div data-pakki-timeline-page="true">
 			<div className={styles.spacer} data-pakki-timeline-spacer="true">
-				{loading ? (
-					<div style={{ display: 'flex', justifyContent: 'center', padding: '32px' }}>
-						<LoadingSpinner />
-					</div>
-				) : error ? (
-					<div className={styles.emptyWrap}>
-						<p>{error}</p>
-						<div className={styles.emptyBtns}>
-							<button type="button" className={styles.emptyActionBtn} onClick={() => { void loadInitial(); }}>
-								{i18n.ts.retry}
-							</button>
-						</div>
-					</div>
-				) : virtualItems.length === 0 ? (
-					<div className={styles.emptyWrap}>
-						<p>{me && kind === 'home' ? i18n.ts._signup.homeTimelineEmptyHint : i18n.ts.noNotes}</p>
-						{me && kind === 'home' && (
-							<div className={styles.emptyBtns}>
-								{isAvailableBasicTimeline('local') && (
-									<button type="button" className={styles.emptyActionBtn} onClick={() => switchTimelineSrc('local')}>
-										{i18n.ts._signup.viewLocalTimeline}
+				<PullToRefresh onRefresh={loadInitial}>
+					<SwipeableView tabs={swipeTabs} activeTab={activeSrc} onChangeTab={switchTimelineSrc}>
+						{loading ? (
+							<div style={{ display: 'flex', justifyContent: 'center', padding: '32px' }}>
+								<Spinner size="md" />
+							</div>
+						) : error ? (
+							<div className={styles.emptyWrap}>
+								<p>{error}</p>
+								<div className={styles.emptyBtns}>
+									<button type="button" className={styles.emptyActionBtn} onClick={() => { void loadInitial(); }}>
+										{i18n.ts.retry}
 									</button>
-								)}
-								<button type="button" className={styles.emptySecondaryBtn} onClick={() => navigateTo('/explore')}>
-									{i18n.ts.explore}
-								</button>
+								</div>
 							</div>
-						)}
-					</div>
-				) : (
-					<div className={styles.timelineRoot}>
-						{queuedAhead.length > 0 && (
-							<div className={styles.newWrap}>
-								<button type="button" className={styles.newButton} onClick={releaseQueue}>
-									<i className="ti ti-circle-arrow-up" /> {i18n.ts.newNote}
-								</button>
-							</div>
-						)}
-
-						<VirtualizedFeed
-							items={virtualItems}
-							canLoadMore={enableInfiniteScroll && hasMore}
-							onLoadMore={() => { void fetchOlder(); }}
-							onAtTopChange={(atTop) => {
-								atTopRef.current = atTop;
-								if (atTop) releaseQueue();
-							}}
-							renderItem={(entry, idx) => {
-								const prevEntry = idx > 0 ? virtualItems[idx - 1] : null;
-								const sep = prevEntry && isSeparatorNeeded(prevEntry.note.createdAt, entry.note.createdAt)
-									? getSeparatorInfo(prevEntry.note.createdAt, entry.note.createdAt)
-									: null;
-								const card = entry.threadTree
-									? <ThreadCard tree={entry.threadTree} />
-									: <NoteCard note={entry.note} withHardMute sensitiveAllowed={tlState.filter.withSensitive} />;
-								if (!sep) return card;
-								return (
-									<div>
-										<div className={styles.date}>
-											<span><i className="ti ti-chevron-up" /> {sep.prevText}</span>
-											<span className={styles.dateDivider} />
-											<span>{sep.nextText} <i className="ti ti-chevron-down" /></span>
-										</div>
-										{card}
+						) : virtualItems.length === 0 ? (
+							<div className={styles.emptyWrap}>
+								<p>{me && kind === 'home' ? i18n.ts._signup.homeTimelineEmptyHint : i18n.ts.noNotes}</p>
+								{me && kind === 'home' && (
+									<div className={styles.emptyBtns}>
+										{isAvailableBasicTimeline('local') && (
+											<button type="button" className={styles.emptyActionBtn} onClick={() => switchTimelineSrc('local')}>
+												{i18n.ts._signup.viewLocalTimeline}
+											</button>
+										)}
+										<button type="button" className={styles.emptySecondaryBtn} onClick={() => navigateTo('/explore')}>
+											{i18n.ts.explore}
+										</button>
 									</div>
-								);
-							}}
-						/>
-
-						{loadingOlder ? (
-							<div className={styles.moreLoading}>
-								<LoadingSpinner inline />
+								)}
 							</div>
-						) : hasMore ? (
-							<button type="button" className={styles.moreBtn} onClick={() => { void fetchOlder(); }}>
-								{i18n.ts.loadMore}
-							</button>
-						) : null}
-					</div>
-				)}
+						) : (
+							<div className={styles.timelineRoot}>
+								{queuedAhead.length > 0 && (
+									<div className={styles.newWrap}>
+										<button type="button" className={styles.newButton} onClick={releaseQueue}>
+											<Icon name="circle-arrow-up" /> {i18n.ts.newNote}
+										</button>
+									</div>
+								)}
+
+								<VirtualizedFeed
+									items={virtualItems}
+									canLoadMore={enableInfiniteScroll && hasMore}
+									onLoadMore={() => { void fetchOlder(); }}
+									onAtTopChange={(atTop) => {
+										atTopRef.current = atTop;
+										if (atTop) releaseQueue();
+									}}
+									renderItem={(entry, idx) => {
+										const prevEntry = idx > 0 ? virtualItems[idx - 1] : null;
+										const sep = prevEntry && isSeparatorNeeded(prevEntry.note.createdAt, entry.note.createdAt)
+											? getSeparatorInfo(prevEntry.note.createdAt, entry.note.createdAt)
+											: null;
+										const card = entry.threadTree
+											? <ThreadCard tree={entry.threadTree} />
+											: <NoteCard note={entry.note} withHardMute sensitiveAllowed={tlState.filter.withSensitive} />;
+										if (!sep) return card;
+										return (
+											<div>
+												<div className={styles.date}>
+													<span><Icon name="chevron-up" /> {sep.prevText}</span>
+													<span className={styles.dateDivider} />
+													<span>{sep.nextText} <Icon name="chevron-down" /></span>
+												</div>
+												{card}
+											</div>
+										);
+									}}
+								/>
+
+								{loadingOlder ? (
+									<div className={styles.moreLoading}>
+										<Spinner size="sm" inline />
+									</div>
+								) : hasMore ? (
+									<button type="button" className={styles.moreBtn} onClick={() => { void fetchOlder(); }}>
+										{i18n.ts.loadMore}
+									</button>
+								) : null}
+							</div>
+						)}
+					</SwipeableView>
+				</PullToRefresh>
 			</div>
 		</div>
 	);

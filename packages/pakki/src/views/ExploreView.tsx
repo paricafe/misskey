@@ -3,129 +3,189 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useEffect, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useState, type CSSProperties } from 'react';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
-import { i18n } from '@/core/i18n.js';
-import { LoadingSpinner } from '@/note/Primitives.js';
+import { i18n, tr } from '@/core/i18n.js';
+import { navigateTo } from '@/core/router.js';
+import { SwipeableView } from '@/motion/gestures.js';
+import { PullToRefresh } from '@/motion/pull-to-refresh.js';
 import { cx } from '@/shell/h.js';
+import { Icon, Spinner, Tabs } from '@/ui/index.js';
 import headerStyles from '@/views/page-header.module.scss';
-import { PageWithHeader, PillTabs, type PakkiPageHeaderTab } from '@/views/PageWithHeader.js';
+import { PageWithHeader, PillTabs } from '@/views/PageWithHeader.js';
 import { PaginatedNoteFeed } from '@/views/SharedFeed.js';
 import { RolePreviewCard, UserInfoCard } from '@/views/UserCards.js';
 import cardStyles from '@/views/user-cards.module.scss';
 
+type ExploreTab = 'featured' | 'users' | 'roles' | 'tags';
+type TrendTag = { tag: string; chart: number[]; usersCount: number };
+const EXPLORE_TABS: readonly ExploreTab[] = ['featured', 'users', 'roles', 'tags'];
+
 export const ExploreView = memo(({ initialTab = 'featured' }: { initialTab?: string }) => {
-	const [tab, setTab] = useState(initialTab);
+	const safeInitial: ExploreTab = EXPLORE_TABS.includes(initialTab as ExploreTab) ? (initialTab as ExploreTab) : 'featured';
+	const [tab, setTab] = useState<ExploreTab>(safeInitial);
 	const [subTab, setSubTab] = useState<'notes' | 'polls'>('notes');
 	const [pinnedUsers, setPinnedUsers] = useState<Misskey.entities.UserDetailed[] | null>(null);
 	const [exploreUsers, setExploreUsers] = useState<Misskey.entities.UserDetailed[] | null>(null);
 	const [roles, setRoles] = useState<Misskey.entities.Role[] | null>(null);
+	const [tags, setTags] = useState<TrendTag[] | null>(null);
 
-	useEffect(() => {
-		if (tab === 'users') {
-			let cancelled = false;
-			void Promise.all([
+	const loadUsers = useCallback(async () => {
+		try {
+			const [pinned, users] = await Promise.all([
 				pakkiApi<Misskey.entities.UserDetailed[]>('pinned-users', {}).catch(() => []),
 				pakkiApi<Misskey.entities.UserDetailed[]>('users', { limit: 12, sort: '+updatedAt', state: 'alive', origin: 'local' }).catch(() => []),
-			]).then(([pinned, users]) => {
-				if (!cancelled) {
-					setPinnedUsers(pinned);
-					setExploreUsers(users);
-				}
-			});
-			return () => { cancelled = true; };
+			]);
+			setPinnedUsers(pinned);
+			setExploreUsers(users);
+		} catch {
+			setPinnedUsers([]);
+			setExploreUsers([]);
 		}
-		if (tab === 'roles') {
-			let cancelled = false;
-			void pakkiApi<Misskey.entities.Role[]>('roles/list', {})
-				.then((res) => {
-					if (!cancelled) setRoles(res.filter((r) => r.target === 'manual'));
-				})
-				.catch(() => { if (!cancelled) setRoles([]); });
-			return () => { cancelled = true; };
-		}
-		return undefined;
-	}, [tab]);
+	}, []);
 
-	const tabs: PakkiPageHeaderTab[] = [
-		{ key: 'featured', title: i18n.ts.featured, icon: 'ti ti-bolt' },
-		{ key: 'users', title: i18n.ts.users, icon: 'ti ti-users' },
-		{ key: 'roles', title: i18n.ts.roles, icon: 'ti ti-badges' },
-	];
+	const loadRoles = useCallback(async () => {
+		try {
+			const res = await pakkiApi<Misskey.entities.Role[]>('roles/list', {});
+			setRoles(res.filter((r) => r.target === 'manual'));
+		} catch {
+			setRoles([]);
+		}
+	}, []);
+
+	const loadTags = useCallback(async () => {
+		try {
+			const res = await pakkiApi<TrendTag[]>('hashtags/trend', {});
+			setTags(Array.isArray(res) ? res : []);
+		} catch {
+			setTags([]);
+		}
+	}, []);
+
+	useEffect(() => {
+		if (tab === 'users') void loadUsers();
+		else if (tab === 'roles') void loadRoles();
+		else if (tab === 'tags') void loadTags();
+	}, [loadRoles, loadTags, loadUsers, tab]);
 
 	return (
 		<PageWithHeader
 			title={i18n.ts.explore}
 			icon="ti ti-hash"
-			tabs={tabs}
-			activeTab={tab}
-			onChangeTab={setTab}
 		>
-			{tab === 'featured' && (
-				<div className="_spacer" style={{ '--MI_SPACER-w': '800px' } as CSSProperties}>
-					<div className="_gaps">
-						<PillTabs
-							items={[
-								{ key: 'notes', title: i18n.ts.notes },
-								{ key: 'polls', title: i18n.ts.poll },
-							]}
-							activeKey={subTab}
-							onChange={(k) => setSubTab(k as 'notes' | 'polls')}
-						/>
-						{subTab === 'notes' ? (
-							<PaginatedNoteFeed endpoint="notes/featured" withControl limit={10} />
-						) : (
-							<PaginatedNoteFeed endpoint="notes/polls/recommendation" params={{ excludeChannels: true }} offsetMode withControl limit={10} />
-						)}
-					</div>
-				</div>
-			)}
+			<div className="_spacer" style={{ '--MI_SPACER-w': tab === 'users' ? '1200px' : '800px' } as CSSProperties}>
+				<div className="_gaps">
+					<Tabs
+						value={tab}
+						onChange={setTab}
+						items={[
+							{ key: 'featured', label: i18n.ts.featured, icon: 'bolt' },
+							{ key: 'users', label: i18n.ts.users, icon: 'users' },
+							{ key: 'roles', label: i18n.ts.roles, icon: 'badges' },
+							{ key: 'tags', label: tr(i18n.ts.hashtags, 'Hashtags'), icon: 'hash' },
+						]}
+					/>
 
-			{tab === 'users' && (
-				<div className="_spacer" style={{ '--MI_SPACER-w': '1200px' } as CSSProperties}>
-					{pinnedUsers == null || exploreUsers == null ? (
-						<div className={headerStyles.moreCenter}><LoadingSpinner /></div>
-					) : (
-						<div className="_gaps">
-							{pinnedUsers.length > 0 && (
-								<div>
-									<div className={headerStyles.foldHeader}>
-										<span className={headerStyles.foldTitle}>{i18n.ts.pinnedUsers}</span>
-										<span className={headerStyles.foldDivider} />
-									</div>
-									<div className={cardStyles.userGrid}>
-										{pinnedUsers.map((u) => <UserInfoCard key={u.id} user={u} />)}
-									</div>
-								</div>
-							)}
-							<div>
-								<div className={headerStyles.foldHeader}>
-									<span className={headerStyles.foldTitle}>{i18n.ts.popularUsers}</span>
-									<span className={headerStyles.foldDivider} />
-								</div>
-								<div className={cardStyles.userGrid}>
-									{exploreUsers.map((u) => <UserInfoCard key={u.id} user={u} />)}
-								</div>
+					<SwipeableView tabs={EXPLORE_TABS} activeTab={tab} onChangeTab={setTab}>
+						{tab === 'featured' && (
+							<div className="_gaps">
+								<PillTabs
+									items={[
+										{ key: 'notes', title: i18n.ts.notes },
+										{ key: 'polls', title: i18n.ts.poll },
+									]}
+									activeKey={subTab}
+									onChange={(k) => setSubTab(k as 'notes' | 'polls')}
+								/>
+								{subTab === 'notes' ? (
+									<PaginatedNoteFeed endpoint="notes/featured" withControl limit={10} />
+								) : (
+									<PaginatedNoteFeed endpoint="notes/polls/recommendation" params={{ excludeChannels: true }} offsetMode withControl limit={10} />
+								)}
 							</div>
-						</div>
-					)}
-				</div>
-			)}
+						)}
 
-			{tab === 'roles' && (
-				<div className="_spacer" style={{ '--MI_SPACER-w': '700px' } as CSSProperties}>
-					{roles == null ? (
-						<div className={headerStyles.moreCenter}><LoadingSpinner /></div>
-					) : roles.length === 0 ? (
-						<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts.nothing}</div>
-					) : (
-						<div className="_gaps">
-							{roles.map((r) => <RolePreviewCard key={r.id} role={r} />)}
-						</div>
-					)}
+						{tab === 'users' && (
+							<PullToRefresh onRefresh={loadUsers}>
+								{pinnedUsers == null || exploreUsers == null ? (
+									<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
+								) : (
+									<div className="_gaps">
+										{pinnedUsers.length > 0 && (
+											<div>
+												<div className={headerStyles.foldHeader}>
+													<span className={headerStyles.foldTitle}>{i18n.ts.pinnedUsers}</span>
+													<span className={headerStyles.foldDivider} />
+												</div>
+												<div className={cardStyles.userGrid}>
+													{pinnedUsers.map((u) => <UserInfoCard key={u.id} user={u} />)}
+												</div>
+											</div>
+										)}
+										<div>
+											<div className={headerStyles.foldHeader}>
+												<span className={headerStyles.foldTitle}>{i18n.ts.popularUsers}</span>
+												<span className={headerStyles.foldDivider} />
+											</div>
+											<div className={cardStyles.userGrid}>
+												{exploreUsers.map((u) => <UserInfoCard key={u.id} user={u} />)}
+											</div>
+										</div>
+									</div>
+								)}
+							</PullToRefresh>
+						)}
+
+						{tab === 'roles' && (
+							<PullToRefresh onRefresh={loadRoles}>
+								{roles == null ? (
+									<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
+								) : roles.length === 0 ? (
+									<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts.nothing}</div>
+								) : (
+									<div className="_gaps">
+										{roles.map((r) => <RolePreviewCard key={r.id} role={r} />)}
+									</div>
+								)}
+							</PullToRefresh>
+						)}
+
+						{tab === 'tags' && (
+							<PullToRefresh onRefresh={loadTags}>
+								{tags == null ? (
+									<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
+								) : tags.length === 0 ? (
+									<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts.nothing}</div>
+								) : (
+									<div className="_gaps_s">
+										{tags.map((item) => (
+											<a
+												key={item.tag}
+												href={`/tags/${encodeURIComponent(item.tag)}`}
+												className={cx('_panel')}
+												style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px' }}
+												onClick={(ev) => {
+													if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) {
+														ev.preventDefault();
+														navigateTo(`/tags/${encodeURIComponent(item.tag)}`);
+													}
+												}}
+											>
+												<span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontWeight: 700 }}>
+													<Icon name="hash" />
+													<span>{item.tag}</span>
+												</span>
+												<span style={{ opacity: 0.7, fontSize: '0.9em' }}>{item.usersCount}</span>
+											</a>
+										))}
+									</div>
+								)}
+							</PullToRefresh>
+						)}
+					</SwipeableView>
 				</div>
-			)}
+			</div>
 		</PageWithHeader>
 	);
 });

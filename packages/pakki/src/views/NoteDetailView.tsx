@@ -10,7 +10,7 @@ import { notePage } from '@@/js/note.js';
 import { userPage } from '@@/js/user.js';
 import { pakkiApi } from '@/core/api.js';
 import { ingestNotes, useNoteEntity } from '@/core/entity-store.js';
-import { i18n } from '@/core/i18n.js';
+import { i18n, resolveActiveLang } from '@/core/i18n.js';
 import { usePref } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
 import { getAccount } from '@/core/session.js';
@@ -20,18 +20,18 @@ import { NoteActions } from '@/note/NoteActions.js';
 import { NoteCard } from '@/note/NoteCard.js';
 import { NoteMediaGrid } from '@/note/NoteMediaGrid.js';
 import { NotePoll } from '@/note/NotePoll.js';
-import { NoteReactions, ReactionIcon } from '@/note/NoteReactions.js';
+import { NoteReactions } from '@/note/NoteReactions.js';
 import { NoteSimple } from '@/note/NoteSimple.js';
 import { NoteSub } from '@/note/NoteSub.js';
 import { extractUrlFromMfm, getAppearNote } from '@/note/note-helpers.js';
-import { AcctText, Avatar, CwButton, LoadingSpinner, TimeText, UserNameText } from '@/note/Primitives.js';
+import { AcctText, Avatar, CwButton, TimeText, UserNameText } from '@/note/Primitives.js';
 import { UrlPreviewCard } from '@/note/UrlPreviewCard.js';
 import { cx } from '@/shell/h.js';
+import { Button, Icon, Spinner } from '@/ui/index.js';
+import { NoteDetailTabsPanel } from '@/views/features/NoteDetailTabsPanel.js';
 import styles from '@/views/note-detail.module.scss';
 import headerStyles from '@/views/page-header.module.scss';
 import { PageWithHeader } from '@/views/PageWithHeader.js';
-
-type ReactionRecord = { id: string; createdAt: string; user: Misskey.entities.UserDetailed; type: string };
 
 export const NoteDetailView = memo(({ noteId }: { noteId: string }) => {
 	const [fetchedNote, setFetchedNote] = useState<Misskey.entities.Note | null>(null);
@@ -40,13 +40,14 @@ export const NoteDetailView = memo(({ noteId }: { noteId: string }) => {
 	const [showNext, setShowNext] = useState(false);
 	const [nextNotes, setNextNotes] = useState<Misskey.entities.Note[]>([]);
 	const [conversation, setConversation] = useState<Misskey.entities.Note[]>([]);
+	const [convHasMore, setConvHasMore] = useState(false);
+	const [loadingMoreConv, setLoadingMoreConv] = useState(false);
 	const [replies, setReplies] = useState<Misskey.entities.Note[]>([]);
-	const [renotes, setRenotes] = useState<Misskey.entities.Note[]>([]);
-	const [reactions, setReactions] = useState<ReactionRecord[]>([]);
-	const [reactionType, setReactionType] = useState<string | null>(null);
-	const [tab, setTab] = useState<'replies' | 'renotes' | 'reactions'>('replies');
+	const [repliesHasMore, setRepliesHasMore] = useState(false);
 	const [showCw, setShowCw] = useState(false);
 	const [prevNotes, setPrevNotes] = useState<Misskey.entities.Note[]>([]);
+	const [translation, setTranslation] = useState<{ sourceLang: string; text: string } | null>(null);
+	const [translating, setTranslating] = useState(false);
 
 	const disableUrlPreview = usePref('dataSaver').disableUrlPreview;
 	const disableReactionsViewer = usePref('disableReactionsViewer');
@@ -61,6 +62,7 @@ export const NoteDetailView = memo(({ noteId }: { noteId: string }) => {
 		setNextNotes([]);
 		setPrevNotes([]);
 		setShowNext(false);
+		setTranslation(null);
 		try {
 			const res = await pakkiApi<Misskey.entities.Note>('notes/show', { noteId });
 			const target = getAppearNote(res);
@@ -72,7 +74,9 @@ export const NoteDetailView = memo(({ noteId }: { noteId: string }) => {
 			]);
 			ingestNotes([...conv, ...kids]);
 			setConversation(conv);
+			setConvHasMore(conv.length >= 10);
 			setReplies(kids);
+			setRepliesHasMore(kids.length >= 30);
 		} catch {
 			setError(true);
 		} finally {
@@ -84,18 +88,43 @@ export const NoteDetailView = memo(({ noteId }: { noteId: string }) => {
 		void loadNote();
 	}, [loadNote]);
 
-	useEffect(() => {
-		if (!appearNote) return;
-		if (tab === 'renotes') {
-			void pakkiApi<Misskey.entities.Note[]>('notes/renotes', { noteId: appearNote.id, limit: 20 })
-				.then((list) => { ingestNotes(list); setRenotes(list); })
-				.catch(() => {});
-		} else if (tab === 'reactions') {
-			void pakkiApi<ReactionRecord[]>('notes/reactions', { noteId: appearNote.id, type: reactionType, limit: 30 })
-				.then(setReactions)
-				.catch(() => {});
+	const loadMoreConversation = async () => {
+		if (!appearNote || loadingMoreConv || !convHasMore) return;
+		setLoadingMoreConv(true);
+		try {
+			const more = await pakkiApi<Misskey.entities.Note[]>('notes/conversation', {
+				noteId: appearNote.id,
+				limit: 10,
+				offset: conversation.length,
+			}).catch(() => []);
+			ingestNotes(more);
+			setConversation((prev) => {
+				const seen = new Set(prev.map((n) => n.id));
+				return [...prev, ...more.filter((n) => !seen.has(n.id))];
+			});
+			setConvHasMore(more.length >= 10);
+		} finally {
+			setLoadingMoreConv(false);
 		}
-	}, [appearNote?.id, reactionType, tab]);
+	};
+
+	const translateNote = async () => {
+		if (!appearNote || translating) return;
+		if (translation) {
+			setTranslation(null);
+			return;
+		}
+		setTranslating(true);
+		try {
+			const res = await pakkiApi<{ sourceLang: string; text: string }>('notes/translate', {
+				noteId: appearNote.id,
+				targetLang: resolveActiveLang(),
+			});
+			if (res?.text) setTranslation(res);
+		} finally {
+			setTranslating(false);
+		}
+	};
 
 	const loadNextByUser = async () => {
 		if (!appearNote) return;
@@ -134,7 +163,7 @@ export const NoteDetailView = memo(({ noteId }: { noteId: string }) => {
 		>
 			<div className="_spacer" style={{ '--MI_SPACER-w': '800px' } as CSSProperties}>
 				{loading ? (
-					<div className={headerStyles.moreCenter}><LoadingSpinner /></div>
+					<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
 				) : error || !appearNote ? (
 					<div className={headerStyles.moreCenter}>
 						<button type="button" className={cx('_button', headerStyles.pakkiBtn)} onClick={() => void loadNote()}>
@@ -146,8 +175,8 @@ export const NoteDetailView = memo(({ noteId }: { noteId: string }) => {
 						<div className={styles.loadBtnRow}>
 							{!showNext ? (
 								<button type="button" className={cx('_button', styles.loadIconBtn)} onClick={() => void loadNextByUser()}>
-									<i className="ti ti-chevron-up" />
-									<i className="ti ti-user" />
+									<Icon name="chevron-up" />
+									<Icon name="user" />
 								</button>
 							) : null}
 						</div>
@@ -157,6 +186,14 @@ export const NoteDetailView = memo(({ noteId }: { noteId: string }) => {
 								<NoteCard note={n} />
 							</div>
 						))}
+
+						{convHasMore && (
+							<div className={headerStyles.moreCenter} style={{ marginBottom: '8px' }}>
+								<Button size="sm" variant="ghost" loading={loadingMoreConv} onClick={() => void loadMoreConversation()}>
+									{i18n.ts.loadMore}
+								</Button>
+							</div>
+						)}
 
 						<div className={styles.threadStack}>
 							{ancestors.map((parent) => (
@@ -199,6 +236,14 @@ export const NoteDetailView = memo(({ noteId }: { noteId: string }) => {
 									{(appearNote.cw == null || showCw) && (
 										<>
 											{appearNote.text && <MfmRenderer text={appearNote.text} parsedNodes={parsed} author={appearNote.user} emojiUrls={appearNote.emojis} />}
+											{translation && (
+												<div className="_panel" style={{ padding: '10px 12px', marginTop: '10px' }}>
+													<div style={{ fontSize: '0.78em', opacity: 0.7, marginBottom: '4px' }}>
+														{i18n.ts.translate} ({translation.sourceLang})
+													</div>
+													<div style={{ whiteSpace: 'pre-wrap' }}>{translation.text}</div>
+												</div>
+											)}
 											{appearNote.files && appearNote.files.length > 0 && <NoteMediaGrid mediaList={appearNote.files} />}
 											{appearNote.poll && <NotePoll noteId={appearNote.id} poll={appearNote.poll} author={appearNote.user} emojiUrls={appearNote.emojis} />}
 											{enableUrlPreview && urls.map((u) => <UrlPreviewCard key={u} url={u} compact />)}
@@ -218,9 +263,16 @@ export const NoteDetailView = memo(({ noteId }: { noteId: string }) => {
 										</a>
 										<span style={{ marginLeft: '0.5em' }}>
 											<span className={styles.noteFooterDivider} />
-											<i className={appearNote.visibility === 'public' ? 'ti ti-world' : appearNote.visibility === 'home' ? 'ti ti-home' : appearNote.visibility === 'followers' ? 'ti ti-lock' : 'ti ti-mail'} />
+											<Icon name={appearNote.visibility === 'public' ? 'world' : appearNote.visibility === 'home' ? 'home' : appearNote.visibility === 'followers' ? 'lock' : 'mail'} />
 											<span style={{ marginLeft: '0.3em' }}>{i18n.ts._visibility[appearNote.visibility]}</span>
 										</span>
+										{appearNote.text && (
+											<span style={{ marginLeft: '0.75em' }}>
+												<Button size="sm" variant="ghost" icon="language" loading={translating} onClick={() => void translateNote()}>
+													{i18n.ts.translate}
+												</Button>
+											</span>
+										)}
 									</div>
 
 									{appearNote.reactionAcceptance !== 'likeOnly' && !disableReactionsViewer && (
@@ -242,83 +294,17 @@ export const NoteDetailView = memo(({ noteId }: { noteId: string }) => {
 							</article>
 						</div>
 
-						<div className={styles.tabs}>
-							<button type="button" className={cx('_button', styles.tab, tab === 'replies' && styles.tabActive)} onClick={() => setTab('replies')}>
-								<i className="ti ti-arrow-back-up" /> <span>{i18n.ts.replies}</span>
-							</button>
-							<button type="button" className={cx('_button', styles.tab, tab === 'renotes' && styles.tabActive)} onClick={() => setTab('renotes')}>
-								<i className="ti ti-repeat" /> <span>{i18n.ts.renotes}</span>
-							</button>
-							<button type="button" className={cx('_button', styles.tab, tab === 'reactions' && styles.tabActive)} onClick={() => setTab('reactions')}>
-								<i className="ti ti-icons" /> <span>{i18n.ts.reactions}</span>
-							</button>
-						</div>
-
-						{tab === 'replies' && (
-							<div className={styles.replies}>
-								{replies.map((r) => (
-									<NoteSub key={r.id} note={r} detail />
-								))}
-							</div>
-						)}
-
-						{tab === 'renotes' && (
-							<div className={styles.replies}>
-								{renotes.map((rn) => (
-									rn.text || (rn.files && rn.files.length > 0) ? (
-										<NoteCard key={rn.id} note={rn} />
-									) : (
-										<div key={rn.id} className={styles.renoteRow}>
-											<a href={userPage(rn.user)} className={styles.renoteUser} onClick={(ev) => { ev.preventDefault(); navigateTo(userPage(rn.user)); }}>
-												<Avatar user={rn.user} className={styles.reactionAvatar} />
-												<UserNameText user={rn.user} />
-											</a>
-											<TimeText time={rn.createdAt} colored />
-										</div>
-									)
-								))}
-							</div>
-						)}
-
-						{tab === 'reactions' && (
-							<div>
-								<div className={styles.reactionTabs}>
-									<button
-										type="button"
-										className={cx('_button', styles.reactionTab, reactionType == null && styles.reactionTabActive)}
-										onClick={() => setReactionType(null)}
-									>
-										{i18n.ts.all}
-									</button>
-									{Object.entries(appearNote.reactions ?? {}).map(([key, count]) => (
-										<button
-											key={key}
-											type="button"
-											className={cx('_button', styles.reactionTab, reactionType === key && styles.reactionTabActive)}
-											onClick={() => setReactionType(key)}
-										>
-											<ReactionIcon reaction={key} emojiUrl={appearNote.reactionEmojis?.[key.replace(/^:|:$/g, '')]} />
-											<span>{count}</span>
-										</button>
-									))}
-								</div>
-								<div className={styles.replies}>
-									{reactions.map((rec) => (
-										<div key={rec.id} className={styles.reactionRow}>
-											<ReactionIcon reaction={rec.type} emojiUrl={appearNote.reactionEmojis?.[rec.type.replace(/^:|:$/g, '')]} />
-											<Avatar user={rec.user} link className={styles.reactionAvatar} />
-											<UserNameText user={rec.user} />
-										</div>
-									))}
-								</div>
-							</div>
-						)}
+						<NoteDetailTabsPanel
+							appearNote={appearNote}
+							initialReplies={replies}
+							initialRepliesHasMore={repliesHasMore}
+						/>
 
 						<div className={styles.loadBtnRow} style={{ marginTop: 'var(--MI-margin, 16px)' }}>
 							{prevNotes.length === 0 ? (
 								<button type="button" className={cx('_button', styles.loadIconBtn)} onClick={() => void loadPrevByUser()}>
-									<i className="ti ti-chevron-down" />
-									<i className="ti ti-user" />
+									<Icon name="chevron-down" />
+									<Icon name="user" />
 								</button>
 							) : (
 								<div style={{ width: '100%' }}>

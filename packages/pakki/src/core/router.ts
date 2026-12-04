@@ -11,6 +11,17 @@ import type { RouteTransitionDirection } from '@/motion/route-transition.js';
 
 export type PakkiRouteMatch =
 	| { name: 'timeline'; fullPath: string }
+	| { name: 'signin'; fullPath: string; mode: 'signin' | 'add' }
+	| { name: 'signup'; fullPath: string; inviteCode?: string }
+	| { name: 'signupComplete'; fullPath: string; code?: string }
+	| { name: 'verifyEmail'; fullPath: string; code?: string }
+	| { name: 'resetPassword'; fullPath: string; token?: string }
+	| { name: 'oauthAuthorize'; fullPath: string }
+	| { name: 'miauth'; fullPath: string; session?: string }
+	| { name: 'legacyAuth'; fullPath: string; token?: string }
+	| { name: 'share'; fullPath: string }
+	| { name: 'lookup'; fullPath: string; uri?: string }
+	| { name: 'installExtensions'; fullPath: string }
 	| { name: 'note'; fullPath: string; noteId: string }
 	| { name: 'explore'; fullPath: string }
 	| { name: 'search'; fullPath: string; query: string }
@@ -18,50 +29,96 @@ export type PakkiRouteMatch =
 	| { name: 'notifications'; fullPath: string }
 	| { name: 'chat'; fullPath: string; kind: 'home' | 'user' | 'room' | 'direct' | 'message'; target?: string }
 	| { name: 'pages'; fullPath: string; acct?: string; pageName?: string }
+	| { name: 'pageEditor'; fullPath: string; pageId?: string }
+	| { name: 'channels'; fullPath: string; mode: 'hub' | 'new' | 'detail' | 'edit'; channelId?: string }
+	| { name: 'gallery'; fullPath: string; mode: 'hub' | 'new' | 'detail' | 'edit'; postId?: string }
+	| { name: 'play'; fullPath: string; mode: 'hub' | 'new' | 'detail' | 'edit'; flashId?: string }
 	| { name: 'lists'; fullPath: string; listId?: string }
 	| { name: 'antennas'; fullPath: string; antennaId?: string }
 	| { name: 'clips'; fullPath: string; clipId?: string }
 	| { name: 'favorites'; fullPath: string }
 	| { name: 'followRequests'; fullPath: string }
-	| { name: 'drive'; fullPath: string }
+	| { name: 'drive'; fullPath: string; folderId?: string; fileId?: string }
 	| { name: 'announcements'; fullPath: string; announcementId?: string }
-	| { name: 'instanceInfo'; fullPath: string; host?: string }
+	| { name: 'about'; fullPath: string; tab: 'overview' | 'misskey' | 'contact' | 'federation' | 'charts' }
+	| { name: 'remoteInstance'; fullPath: string; host: string }
+	| { name: 'roleDetail'; fullPath: string; roleId: string }
+	| { name: 'invite'; fullPath: string }
+	| { name: 'ads'; fullPath: string }
+	| { name: 'achievements'; fullPath: string }
+	| { name: 'customEmojisManager'; fullPath: string }
+	| { name: 'avatarDecorations'; fullPath: string }
+	| { name: 'qr'; fullPath: string; initialText?: string }
+	| { name: 'themeEditor'; fullPath: string }
+	| { name: 'preview'; fullPath: string }
+	| { name: 'registry'; fullPath: string }
+	| { name: 'apiConsole'; fullPath: string }
+	| { name: 'scratchpad'; fullPath: string }
+	| { name: 'debug'; fullPath: string }
+	| { name: 'games'; fullPath: string }
+	| { name: 'clicker'; fullPath: string }
+	| { name: 'reversi'; fullPath: string; gameId?: string }
+	| { name: 'bubbleGame'; fullPath: string }
+	| { name: 'admin'; fullPath: string; section?: string }
 	| { name: 'settings'; fullPath: string; section?: string }
 	| { name: 'profile'; fullPath: string; acct: string; tab?: string }
-	| { name: 'fallback'; fullPath: string };
+	| { name: 'notFound'; fullPath: string };
 
 export function parsePakkiRoute(rawPath: string): PakkiRouteMatch {
 	const url = new URL(rawPath, 'http://local');
 	const pathname = url.pathname.replace(/\/+$/, '') || '/';
 	const fullPath = `${pathname}${url.search}${url.hash}`;
 
-	if (pathname === '/' || pathname === '/timeline') {
-		return { name: 'timeline', fullPath };
+	if (pathname === '/' || pathname === '/timeline') return { name: 'timeline', fullPath };
+	if (pathname === '/signin') {
+		return { name: 'signin', fullPath, mode: url.searchParams.get('add') ? 'add' : 'signin' };
+	}
+	if (pathname === '/signup') {
+		return { name: 'signup', fullPath, inviteCode: url.searchParams.get('code') ?? url.searchParams.get('invite') ?? undefined };
+	}
+	if (pathname === '/signup-complete' || pathname.startsWith('/signup-complete/')) {
+		const code = pathname === '/signup-complete' ? undefined : safeURIDecode(pathname.slice('/signup-complete/'.length).split('/')[0] ?? '');
+		return { name: 'signupComplete', fullPath, code: code || undefined };
+	}
+	if (pathname === '/verify-email' || pathname.startsWith('/verify-email/')) {
+		const code = pathname === '/verify-email' ? undefined : safeURIDecode(pathname.slice('/verify-email/'.length).split('/')[0] ?? '');
+		return { name: 'verifyEmail', fullPath, code: code || undefined };
+	}
+	if (pathname === '/reset-password' || pathname.startsWith('/reset-password/')) {
+		const token = pathname === '/reset-password' ? undefined : safeURIDecode(pathname.slice('/reset-password/'.length).split('/')[0] ?? '');
+		return { name: 'resetPassword', fullPath, token: token || undefined };
+	}
+	if (pathname === '/oauth/authorize') return { name: 'oauthAuthorize', fullPath };
+	if (pathname === '/miauth' || pathname.startsWith('/miauth/')) {
+		const session = pathname === '/miauth' ? undefined : safeURIDecode(pathname.slice('/miauth/'.length).split('/')[0] ?? '');
+		return { name: 'miauth', fullPath, session: session || undefined };
+	}
+	if (pathname === '/auth' || pathname.startsWith('/auth/')) {
+		const token = pathname === '/auth' ? undefined : safeURIDecode(pathname.slice('/auth/'.length).split('/')[0] ?? '');
+		return { name: 'legacyAuth', fullPath, token: token || undefined };
+	}
+	if (pathname === '/share' || pathname === '/notes/create') return { name: 'share', fullPath };
+	if (pathname === '/lookup' || pathname === '/authorize-follow' || pathname === '/authorize_interaction') {
+		const uri = url.searchParams.get('uri') ?? url.searchParams.get('acct') ?? undefined;
+		return { name: 'lookup', fullPath, uri };
+	}
+	if (pathname === '/install-extensions' || pathname === '/install-extentions') {
+		return { name: 'installExtensions', fullPath };
 	}
 	if (pathname.startsWith('/notes/')) {
 		const noteId = safeURIDecode(pathname.slice('/notes/'.length).split('/')[0] ?? '');
 		if (noteId) return { name: 'note', fullPath, noteId };
 	}
-	if (pathname === '/explore' || pathname.startsWith('/explore/')) {
-		return { name: 'explore', fullPath };
-	}
-	if (pathname === '/search') {
-		return { name: 'search', fullPath, query: url.searchParams.get('q') ?? '' };
-	}
+	if (pathname === '/explore' || pathname.startsWith('/explore/')) return { name: 'explore', fullPath };
+	if (pathname === '/search') return { name: 'search', fullPath, query: url.searchParams.get('q') ?? '' };
 	if (pathname.startsWith('/tags/')) {
-		const tag = safeURIDecode(pathname.slice('/tags/'.length).split('/')[0] ?? '');
-		return { name: 'tag', fullPath, tag };
+		return { name: 'tag', fullPath, tag: safeURIDecode(pathname.slice('/tags/'.length).split('/')[0] ?? '') };
 	}
 	if (pathname.startsWith('/user-tags/')) {
-		const tag = safeURIDecode(pathname.slice('/user-tags/'.length).split('/')[0] ?? '');
-		return { name: 'tag', fullPath, tag, isUserTag: true };
+		return { name: 'tag', fullPath, tag: safeURIDecode(pathname.slice('/user-tags/'.length).split('/')[0] ?? ''), isUserTag: true };
 	}
-	if (pathname === '/my/notifications') {
-		return { name: 'notifications', fullPath };
-	}
-	if (pathname === '/chat') {
-		return { name: 'chat', fullPath, kind: 'home' };
-	}
+	if (pathname === '/my/notifications') return { name: 'notifications', fullPath };
+	if (pathname === '/chat') return { name: 'chat', fullPath, kind: 'home' };
 	if (pathname.startsWith('/chat/user/')) {
 		return { name: 'chat', fullPath, kind: 'user', target: safeURIDecode(pathname.slice('/chat/user/'.length)) };
 	}
@@ -74,76 +131,143 @@ export function parsePakkiRoute(rawPath: string): PakkiRouteMatch {
 	if (pathname.startsWith('/chat/messages/')) {
 		return { name: 'chat', fullPath, kind: 'message', target: safeURIDecode(pathname.slice('/chat/messages/'.length)) };
 	}
-	if (pathname === '/pages') {
-		return { name: 'pages', fullPath };
+	if (pathname === '/pages/new') return { name: 'pageEditor', fullPath };
+	if (pathname.startsWith('/pages/edit/')) {
+		const pageId = safeURIDecode(pathname.slice('/pages/edit/'.length).split('/')[0] ?? '');
+		if (pageId) return { name: 'pageEditor', fullPath, pageId };
 	}
-	if (pathname === '/my/lists') {
-		return { name: 'lists', fullPath };
+	if (pathname === '/pages') return { name: 'pages', fullPath };
+	if (pathname === '/channels') return { name: 'channels', fullPath, mode: 'hub' };
+	if (pathname === '/channels/new') return { name: 'channels', fullPath, mode: 'new' };
+	if (pathname.startsWith('/channels/')) {
+		const parts = pathname.slice('/channels/'.length).split('/').filter(Boolean);
+		const channelId = safeURIDecode(parts[0] ?? '');
+		if (channelId) {
+			return { name: 'channels', fullPath, mode: parts[1] === 'edit' ? 'edit' : 'detail', channelId };
+		}
 	}
+	if (pathname === '/gallery') return { name: 'gallery', fullPath, mode: 'hub' };
+	if (pathname === '/gallery/new') return { name: 'gallery', fullPath, mode: 'new' };
+	if (pathname.startsWith('/gallery/')) {
+		const parts = pathname.slice('/gallery/'.length).split('/').filter(Boolean);
+		const postId = safeURIDecode(parts[0] ?? '');
+		if (postId) {
+			return { name: 'gallery', fullPath, mode: parts[1] === 'edit' ? 'edit' : 'detail', postId };
+		}
+	}
+	if (pathname === '/play') return { name: 'play', fullPath, mode: 'hub' };
+	if (pathname === '/play/new') return { name: 'play', fullPath, mode: 'new' };
+	if (pathname.startsWith('/play/')) {
+		const parts = pathname.slice('/play/'.length).split('/').filter(Boolean);
+		const flashId = safeURIDecode(parts[0] ?? '');
+		if (flashId) {
+			return { name: 'play', fullPath, mode: parts[1] === 'edit' ? 'edit' : 'detail', flashId };
+		}
+	}
+	if (pathname === '/my/lists') return { name: 'lists', fullPath };
 	if (pathname.startsWith('/lists/') || pathname.startsWith('/list/') || pathname.startsWith('/timeline/list/') || pathname.startsWith('/my/lists/')) {
-		const segments = pathname.split('/').filter(Boolean);
-		const listId = safeURIDecode(segments.at(-1) ?? '');
-		return { name: 'lists', fullPath, listId };
+		return { name: 'lists', fullPath, listId: safeURIDecode(pathname.split('/').filter(Boolean).at(-1) ?? '') };
 	}
-	if (pathname === '/my/antennas') {
-		return { name: 'antennas', fullPath };
-	}
+	if (pathname === '/my/antennas' || pathname === '/my/antennas/create') return { name: 'antennas', fullPath };
 	if (pathname.startsWith('/antennas/') || pathname.startsWith('/timeline/antenna/') || pathname.startsWith('/my/antennas/')) {
-		const segments = pathname.split('/').filter(Boolean);
-		const antennaId = safeURIDecode(segments.at(-1) ?? '');
-		return { name: 'antennas', fullPath, antennaId };
+		return { name: 'antennas', fullPath, antennaId: safeURIDecode(pathname.split('/').filter(Boolean).at(-1) ?? '') };
 	}
-	if (pathname === '/my/clips') {
-		return { name: 'clips', fullPath };
-	}
+	if (pathname === '/my/clips') return { name: 'clips', fullPath };
 	if (pathname.startsWith('/clips/')) {
 		return { name: 'clips', fullPath, clipId: safeURIDecode(pathname.slice('/clips/'.length).split('/')[0] ?? '') };
 	}
-	if (pathname === '/my/favorites') {
-		return { name: 'favorites', fullPath };
+	if (pathname === '/my/favorites') return { name: 'favorites', fullPath };
+	if (pathname === '/my/follow-requests') return { name: 'followRequests', fullPath };
+	if (pathname === '/my/achievements') return { name: 'achievements', fullPath };
+	if (pathname === '/my/drive') return { name: 'drive', fullPath };
+	if (pathname.startsWith('/my/drive/folder/')) {
+		return { name: 'drive', fullPath, folderId: safeURIDecode(pathname.slice('/my/drive/folder/'.length).split('/')[0] ?? '') };
 	}
-	if (pathname === '/my/follow-requests') {
-		return { name: 'followRequests', fullPath };
+	if (pathname.startsWith('/my/drive/file/')) {
+		return { name: 'drive', fullPath, fileId: safeURIDecode(pathname.slice('/my/drive/file/'.length).split('/')[0] ?? '') };
 	}
-	if (pathname === '/my/drive') {
-		return { name: 'drive', fullPath };
-	}
-	if (pathname === '/announcements') {
-		return { name: 'announcements', fullPath };
-	}
+	if (pathname === '/announcements') return { name: 'announcements', fullPath };
 	if (pathname.startsWith('/announcements/')) {
 		return { name: 'announcements', fullPath, announcementId: safeURIDecode(pathname.slice('/announcements/'.length).split('/')[0] ?? '') };
 	}
-	if (pathname === '/about' || pathname === '/instance-info') {
-		return { name: 'instanceInfo', fullPath };
-	}
+	if (pathname === '/about' || pathname === '/instance-info') return { name: 'about', fullPath, tab: 'overview' };
+	if (pathname === '/about-misskey') return { name: 'about', fullPath, tab: 'misskey' };
+	if (pathname === '/contact') return { name: 'about', fullPath, tab: 'contact' };
 	if (pathname.startsWith('/instance-info/')) {
-		return { name: 'instanceInfo', fullPath, host: safeURIDecode(pathname.slice('/instance-info/'.length).split('/')[0] ?? '') };
+		return { name: 'remoteInstance', fullPath, host: safeURIDecode(pathname.slice('/instance-info/'.length).split('/')[0] ?? '') };
+	}
+	if (pathname.startsWith('/roles/')) {
+		const roleId = safeURIDecode(pathname.slice('/roles/'.length).split('/')[0] ?? '');
+		if (roleId) return { name: 'roleDetail', fullPath, roleId };
+	}
+	if (pathname === '/invite') return { name: 'invite', fullPath };
+	if (pathname === '/ads') return { name: 'ads', fullPath };
+	if (pathname === '/custom-emojis-manager') return { name: 'customEmojisManager', fullPath };
+	if (pathname === '/avatar-decorations') return { name: 'avatarDecorations', fullPath };
+	if (pathname === '/qr') return { name: 'qr', fullPath, initialText: url.searchParams.get('text') ?? undefined };
+	if (pathname === '/theme-editor') return { name: 'themeEditor', fullPath };
+	if (pathname === '/preview') return { name: 'preview', fullPath };
+	if (pathname === '/registry' || pathname.startsWith('/registry/')) return { name: 'registry', fullPath };
+	if (pathname === '/api-console') return { name: 'apiConsole', fullPath };
+	if (pathname === '/scratchpad') return { name: 'scratchpad', fullPath };
+	if (pathname === '/debug') return { name: 'debug', fullPath };
+	if (pathname === '/games') return { name: 'games', fullPath };
+	if (pathname === '/clicker') return { name: 'clicker', fullPath };
+	if (pathname === '/reversi') return { name: 'reversi', fullPath };
+	if (pathname.startsWith('/reversi/g/')) {
+		const gameId = safeURIDecode(pathname.slice('/reversi/g/'.length).split('/')[0] ?? '');
+		if (gameId) return { name: 'reversi', fullPath, gameId };
+	}
+	if (pathname === '/bubble-game') return { name: 'bubbleGame', fullPath };
+	if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+		const raw = pathname === '/admin' ? '' : pathname.slice('/admin/'.length);
+		const parts = raw.split('/').filter(Boolean);
+		const section = parts[0] === 'user'
+			? 'users'
+			: parts[0] === 'file'
+				? 'files'
+				: parts[0] === 'roles'
+					? 'roles'
+					: parts[0] || undefined;
+		return { name: 'admin', fullPath, section };
 	}
 	if (pathname === '/settings' || pathname.startsWith('/settings/')) {
 		const sub = pathname === '/settings' ? undefined : pathname.slice('/settings/'.length);
 		return { name: 'settings', fullPath, section: sub };
 	}
 	if (pathname.startsWith('/@')) {
-		const rest = pathname.slice(2);
-		const parts = rest.split('/');
+		const parts = pathname.slice(2).split('/');
 		const acct = safeURIDecode(parts[0] ?? '');
 		if (parts[1] === 'pages' && parts[2]) {
-			return { name: 'pages', fullPath, acct, pageName: safeURIDecode(parts[2]) };
+			return { name: 'pages', fullPath, acct, pageName: safeURIDecode(parts.slice(2).join('/')) };
 		}
-		if (acct) {
-			return { name: 'profile', fullPath, acct, tab: parts[1] };
-		}
+		if (acct) return { name: 'profile', fullPath, acct, tab: parts[1] };
 	}
-	return { name: 'fallback', fullPath };
+	return { name: 'notFound', fullPath };
 }
 
 export function isTimelineRouteMatch(match: PakkiRouteMatch): boolean {
 	return getAccount() != null && match.name === 'timeline';
 }
 
+const WIDE_MATCH_NAMES = new Set<PakkiRouteMatch['name']>([
+	'drive',
+	'admin',
+	'gallery',
+	'pageEditor',
+	'play',
+	'reversi',
+	'bubbleGame',
+	'apiConsole',
+	'scratchpad',
+	'themeEditor',
+	'registry',
+	'about',
+	'remoteInstance',
+]);
+
 export function isWideAreaRouteMatch(match: PakkiRouteMatch): boolean {
-	return match.name === 'drive';
+	return WIDE_MATCH_NAMES.has(match.name);
 }
 
 const scrollCache = new Map<string, number>();
@@ -163,9 +287,7 @@ function getHistoryKey(): string {
 }
 
 function saveCurrentScroll(): void {
-	if (shellElement) {
-		scrollCache.set(getHistoryKey(), shellElement.scrollTop);
-	}
+	if (shellElement) scrollCache.set(getHistoryKey(), shellElement.scrollTop);
 }
 
 export function bindShellScrollElement(el: HTMLElement | null): void {
@@ -177,9 +299,7 @@ export function getShellScrollElement(): HTMLElement | null {
 }
 
 export function scrollShellToTop(behavior: ScrollBehavior = 'auto'): void {
-	if (shellElement) {
-		shellElement.scrollTo({ top: 0, behavior });
-	}
+	shellElement?.scrollTo({ top: 0, behavior });
 }
 
 export function updateDocumentTitle(pageTitle?: string | null): void {
@@ -226,9 +346,7 @@ let popstateBound = false;
 export function initRouter(): () => void {
 	if (typeof window !== 'undefined' && !popstateBound) {
 		popstateBound = true;
-		window.addEventListener('popstate', () => {
-			syncFromWindow(true);
-		});
+		window.addEventListener('popstate', () => syncFromWindow(true));
 	}
 	updateDocumentTitle();
 	return () => {};
@@ -239,11 +357,8 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 	const url = new URL(path, window.location.origin);
 	const normalized = `${url.pathname}${url.search}${url.hash}`;
 	const parsed = parsePakkiRoute(normalized);
-
 	const mode = opts.mode ?? 'push';
-	if (mode === 'push') {
-		saveCurrentScroll();
-	}
+	if (mode === 'push') saveCurrentScroll();
 
 	const nextIdx = mode === 'replace' ? currentHistoryIdx : currentHistoryIdx + 1;
 	currentHistoryIdx = nextIdx;

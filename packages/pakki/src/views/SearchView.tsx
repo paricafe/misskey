@@ -3,24 +3,35 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useEffect, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
-import { i18n } from '@/core/i18n.js';
+import { i18n, tr } from '@/core/i18n.js';
+import { openUserPicker } from '@/core/overlay.js';
 import { navigateTo } from '@/core/router.js';
-import { cx } from '@/shell/h.js';
+import { SwipeableView } from '@/motion/gestures.js';
+import { PullToRefresh } from '@/motion/pull-to-refresh.js';
+import { Button, Input, Spinner, Tabs } from '@/ui/index.js';
 import headerStyles from '@/views/page-header.module.scss';
-import { PageWithHeader, type PakkiPageHeaderTab } from '@/views/PageWithHeader.js';
+import { PageWithHeader } from '@/views/PageWithHeader.js';
 import { PaginatedNoteFeed } from '@/views/SharedFeed.js';
 import { UserInfoCard } from '@/views/UserCards.js';
 import cardStyles from '@/views/user-cards.module.scss';
 
+type SearchTab = 'notes' | 'users';
+type NoteScope = 'all' | 'local' | 'host' | 'user';
+const SEARCH_TABS: readonly SearchTab[] = ['notes', 'users'];
+
 export const SearchView = memo(({ initialQuery = '' }: { initialQuery?: string }) => {
 	const [query, setQuery] = useState(initialQuery);
 	const [submittedQuery, setSubmittedQuery] = useState(initialQuery);
-	const [tab, setTab] = useState<'notes' | 'users'>('notes');
+	const [tab, setTab] = useState<SearchTab>('notes');
+	const [noteScope, setNoteScope] = useState<NoteScope>('all');
+	const [hostFilter, setHostFilter] = useState('');
+	const [filterUser, setFilterUser] = useState<Misskey.entities.UserLite | null>(null);
 	const [userOrigin, setUserOrigin] = useState<'combined' | 'local' | 'remote'>('combined');
 	const [users, setUsers] = useState<Misskey.entities.UserDetailed[]>([]);
+	const [loadingUsers, setLoadingUsers] = useState(false);
 	const [usersSearched, setUsersSearched] = useState(false);
 
 	useEffect(() => {
@@ -28,39 +39,60 @@ export const SearchView = memo(({ initialQuery = '' }: { initialQuery?: string }
 		setSubmittedQuery(initialQuery);
 	}, [initialQuery]);
 
-	useEffect(() => {
-		if (tab !== 'users' || !submittedQuery.trim()) return;
-		void pakkiApi<Misskey.entities.UserDetailed[]>('users/search', {
-			query: submittedQuery.trim(),
-			origin: userOrigin,
-			limit: 30,
-		}).then((res) => {
+	const fetchUsers = useCallback(async () => {
+		if (!submittedQuery.trim()) return;
+		setLoadingUsers(true);
+		try {
+			const res = await pakkiApi<Misskey.entities.UserDetailed[]>('users/search', {
+				query: submittedQuery.trim(),
+				origin: userOrigin,
+				limit: 30,
+			});
 			setUsers(res);
-			setUsersSearched(true);
-		}).catch(() => {
+		} catch {
 			setUsers([]);
+		} finally {
 			setUsersSearched(true);
-		});
-	}, [submittedQuery, tab, userOrigin]);
+			setLoadingUsers(false);
+		}
+	}, [submittedQuery, userOrigin]);
 
-	const tabs: PakkiPageHeaderTab[] = [
-		{ key: 'notes', title: i18n.ts.notes, icon: 'ti ti-pencil' },
-		{ key: 'users', title: i18n.ts.users, icon: 'ti ti-users' },
-	];
+	useEffect(() => {
+		if (tab === 'users' && submittedQuery.trim()) {
+			void fetchUsers();
+		}
+	}, [fetchUsers, submittedQuery, tab]);
+
+	const noteSearchParams = useMemo(() => {
+		const params: Record<string, unknown> = { query: submittedQuery.trim() };
+		if (noteScope === 'local') {
+			params.host = '.';
+		} else if (noteScope === 'host' && hostFilter.trim()) {
+			params.host = hostFilter.trim();
+		} else if (noteScope === 'user' && filterUser) {
+			params.userId = filterUser.id;
+		}
+		return params;
+	}, [filterUser, hostFilter, noteScope, submittedQuery]);
+
+	const pickUserFilter = async () => {
+		const picked = await openUserPicker();
+		if (picked) {
+			setFilterUser(picked);
+			setNoteScope('user');
+		}
+	};
 
 	return (
 		<PageWithHeader
 			title={i18n.ts.search}
 			subtitle={submittedQuery || undefined}
 			icon="ti ti-search"
-			tabs={tabs}
-			activeTab={tab}
-			onChangeTab={(k) => setTab(k as typeof tab)}
 		>
 			<div className="_spacer" style={{ '--MI_SPACER-w': '800px' } as CSSProperties}>
 				<div className="_gaps">
 					<form
-						style={{ display: 'flex', gap: '8px' }}
+						style={{ display: 'flex', gap: '8px', alignItems: 'center' }}
 						onSubmit={(ev) => {
 							ev.preventDefault();
 							const next = query.trim();
@@ -68,51 +100,111 @@ export const SearchView = memo(({ initialQuery = '' }: { initialQuery?: string }
 							navigateTo(next ? `/search?q=${encodeURIComponent(next)}` : '/search', { mode: 'replace' });
 						}}
 					>
-						<input
-							className={headerStyles.pakkiInput}
-							type="search"
-							value={query}
-							placeholder={i18n.ts.search}
-							onChange={(ev) => setQuery(ev.target.value)}
-						/>
-						<button type="submit" className={cx('_button', headerStyles.pakkiBtn, headerStyles.pakkiBtnPrimary, headerStyles.pakkiBtnRounded)}>
+						<div style={{ flex: 1 }}>
+							<Input
+								value={query}
+								type="search"
+								placeholder={i18n.ts.search}
+								onChange={setQuery}
+							/>
+						</div>
+						<Button type="submit" variant="primary" icon="search">
 							{i18n.ts.search}
-						</button>
+						</Button>
 					</form>
 
-					{tab === 'notes' && submittedQuery.trim() !== '' && (
-						<PaginatedNoteFeed
-							endpoint="notes/search"
-							params={{ query: submittedQuery.trim() }}
-							limit={10}
-							offsetMode
-							emptyText={i18n.ts.nothing}
-						/>
-					)}
+					<Tabs
+						value={tab}
+						onChange={setTab}
+						items={[
+							{ key: 'notes', label: i18n.ts.notes, icon: 'pencil' },
+							{ key: 'users', label: i18n.ts.users, icon: 'users' },
+						]}
+					/>
 
-					{tab === 'users' && (
-						<div className="_gaps_s">
-							<div style={{ display: 'flex', gap: '8px' }}>
-								{(['combined', 'local', 'remote'] as const).map((orig) => (
-									<button
-										key={orig}
-										type="button"
-										className={cx('_button', headerStyles.pakkiBtn, userOrigin === orig && headerStyles.pakkiBtnPrimary)}
-										onClick={() => setUserOrigin(orig)}
-									>
-										{orig === 'combined' ? i18n.ts.all : orig === 'local' ? i18n.ts.local : i18n.ts.remote}
-									</button>
-								))}
-							</div>
-							{usersSearched && users.length === 0 ? (
-								<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts.nothing}</div>
-							) : (
-								<div className={cardStyles.userGrid}>
-									{users.map((u) => <UserInfoCard key={u.id} user={u} />)}
+					<SwipeableView tabs={SEARCH_TABS} activeTab={tab} onChangeTab={setTab}>
+						{tab === 'notes' && (
+							<div className="_gaps_s">
+								<div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+									{(['all', 'local', 'host', 'user'] as const).map((scope) => (
+										<Button
+											key={scope}
+											size="sm"
+											variant={noteScope === scope ? 'primary' : 'default'}
+											onClick={() => {
+												if (scope === 'user' && !filterUser) {
+													void pickUserFilter();
+													return;
+												}
+												setNoteScope(scope);
+											}}
+										>
+											{scope === 'all'
+												? i18n.ts.all
+												: scope === 'local'
+													? i18n.ts.local
+													: scope === 'host'
+														? tr(i18n.ts.host, 'Host')
+														: filterUser
+															? `@${filterUser.username}`
+															: i18n.ts.user}
+										</Button>
+									))}
+									{noteScope === 'user' && (
+										<Button size="sm" variant="ghost" icon="user-search" onClick={() => void pickUserFilter()}>
+											{i18n.ts.search}
+										</Button>
+									)}
 								</div>
-							)}
-						</div>
-					)}
+
+								{noteScope === 'host' && (
+									<Input
+										value={hostFilter}
+										onChange={setHostFilter}
+										placeholder="example.com"
+									/>
+								)}
+
+								{submittedQuery.trim() !== '' && (
+									<PaginatedNoteFeed
+										endpoint="notes/search"
+										params={noteSearchParams}
+										limit={10}
+										offsetMode
+										emptyText={i18n.ts.nothing}
+									/>
+								)}
+							</div>
+						)}
+
+						{tab === 'users' && (
+							<PullToRefresh onRefresh={fetchUsers}>
+								<div className="_gaps_s">
+									<div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+										{(['combined', 'local', 'remote'] as const).map((orig) => (
+											<Button
+												key={orig}
+												size="sm"
+												variant={userOrigin === orig ? 'primary' : 'default'}
+												onClick={() => setUserOrigin(orig)}
+											>
+												{orig === 'combined' ? i18n.ts.all : orig === 'local' ? i18n.ts.local : i18n.ts.remote}
+											</Button>
+										))}
+									</div>
+									{loadingUsers ? (
+										<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
+									) : usersSearched && users.length === 0 ? (
+										<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts.nothing}</div>
+									) : (
+										<div className={cardStyles.userGrid}>
+											{users.map((u) => <UserInfoCard key={u.id} user={u} />)}
+										</div>
+									)}
+								</div>
+							</PullToRefresh>
+						)}
+					</SwipeableView>
 				</div>
 			</div>
 		</PageWithHeader>

@@ -9,9 +9,43 @@ import type {
 	PakkiFontPreset,
 	PakkiNoteVisibility,
 	PakkiReactionAcceptance,
+	PakkiThemeData,
 	PakkiTimelineFilter,
 	PakkiTimelineSrc,
 } from '@/core/types.js';
+
+export type PakkiStatusBarItem = {
+	id: string;
+	type: 'ticker' | 'rss' | 'noteCount';
+	name: string;
+	enabled: boolean;
+	url?: string;
+	refreshIntervalSec?: number;
+	size?: 'small' | 'medium' | 'large';
+};
+
+export type PakkiSoundEventKey = 'note' | 'myNote' | 'reply' | 'renote' | 'reaction' | 'chat' | 'notification';
+export type PakkiSoundPreset = 'none' | 'chime' | 'pop' | 'bell' | 'blip' | 'soft' | 'ping';
+
+export type PakkiPluginConfigField = {
+	type: string;
+	label?: string;
+	description?: string;
+	default?: unknown;
+};
+
+export type PakkiPluginEntry = {
+	installId: string;
+	name: string;
+	version: string;
+	author: string;
+	description?: string;
+	permissions?: string[];
+	config?: Record<string, PakkiPluginConfigField>;
+	configData: Record<string, unknown>;
+	active: boolean;
+	src: string;
+};
 
 export type PakkiPrefMap = {
 	accounts: [host: string, user: { id: string; username: string }][];
@@ -82,6 +116,16 @@ export type PakkiPrefMap = {
 	showAvailableReactionsFirstInNote: boolean;
 	expandUrlPreviewAutomatically: boolean;
 	enableInfiniteScroll: boolean;
+	pakkiThemes: PakkiThemeData[];
+	pakkiLightThemeId: string | null;
+	pakkiDarkThemeId: string | null;
+	pakkiStatusBars: PakkiStatusBarItem[];
+	pakkiSoundEnabled: boolean;
+	pakkiSoundMasterVolume: number;
+	pakkiSoundEvents: Record<PakkiSoundEventKey, PakkiSoundPreset>;
+	pakkiPlugins: PakkiPluginEntry[];
+	pakkiFontFamily: 'serif' | 'sans' | 'mono';
+	pakkiSerifPreset: 'classic' | 'editorial' | 'system';
 };
 
 export type PakkiTimelineState = {
@@ -177,4 +221,22 @@ export const DEFAULT_PREFS: PakkiPrefMap = {
 	showAvailableReactionsFirstInNote: false,
 	expandUrlPreviewAutomatically: false,
 	enableInfiniteScroll: true,
+	pakkiThemes: [],
+	pakkiLightThemeId: null,
+	pakkiDarkThemeId: null,
+	pakkiStatusBars: [],
+	pakkiSoundEnabled: true,
+	pakkiSoundMasterVolume: 0.6,
+	pakkiSoundEvents: {
+		note: 'blip',
+		myNote: 'pop',
+		reply: 'chime',
+		renote: 'soft',
+		reaction: 'ping',
+		chat: 'bell',
+		notification: 'chime',
+	},
+	pakkiPlugins: [],
+	pakkiFontFamily: 'serif',
+	pakkiSerifPreset: 'classic',
 };

@@ -1,0 +1,246 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.profileHero {
+	border-radius: var(--pakki-radius-lg);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface);
+	overflow: clip;
+}
+
+.profileBanner {
+	position: relative;
+	height: 136px;
+	background-size: cover;
+	background-position: center;
+	background-color: var(--pakki-surface-control);
+	border-bottom: 1px solid var(--pakki-border, var(--MI_THEME-divider));
+}
+
+.profileBannerActions {
+	position: absolute;
+	top: 12px;
+	right: 12px;
+	display: flex;
+	gap: 6px;
+}
+
+.profileAvatarWrap {
+	position: relative;
+	z-index: 1;
+	margin-top: -42px;
+	padding: 0 16px 16px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 10px;
+}
+
+.profileAvatar {
+	width: 76px;
+	height: 76px;
+	border: 3px solid var(--pakki-surface);
+	border-radius: var(--pakki-radius-avatar);
+}
+
+.fieldPair {
+	display: grid;
+	grid-template-columns: 1fr 1fr auto;
+	gap: 8px;
+	align-items: end;
+}
+
+.quotaTrack {
+	width: 100%;
+	height: 10px;
+	border-radius: 999px;
+	background: var(--pakki-surface-control);
+	overflow: hidden;
+}
+
+.quotaFill {
+	height: 100%;
+	border-radius: 999px;
+	background: var(--MI_THEME-accent);
+	transition: width 220ms ease;
+}
+
+.quotaMeta {
+	display: flex;
+	justify-content: space-between;
+	font-size: 0.84rem;
+	color: var(--pakki-fg-muted);
+}
+
+.chipList {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 5px 10px;
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-nested);
+	border: 1px solid var(--pakki-border);
+	font-size: 0.86rem;
+}
+
+.chipEmoji {
+	width: 20px;
+	height: 20px;
+	object-fit: contain;
+}
+
+.chipRemove {
+	appearance: none;
+	border: none;
+	background: transparent;
+	color: var(--pakki-fg-muted);
+	padding: 2px;
+	display: inline-flex;
+	align-items: center;
+	cursor: pointer;
+	border-radius: 4px;
+
+	&:hover {
+		color: var(--MI_THEME-error);
+		background: var(--pakki-surface-control);
+	}
+}
+
+.qrWrap {
+	display: flex;
+	justify-content: center;
+	padding: 16px;
+	border-radius: var(--pakki-radius-md);
+	background: #ffffff;
+	width: fit-content;
+	margin: 0 auto;
+}
+
+.backupCodeGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+	gap: 6px;
+}
+
+.backupCodeItem {
+	padding: 6px 10px;
+	border-radius: var(--pakki-radius-xs);
+	background: var(--pakki-surface-control);
+	font-family: var(--pakki-font-mono);
+	font-size: 0.84rem;
+	text-align: center;
+}
+
+.themeGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+	gap: 10px;
+}
+
+.themeCard {
+	padding: 12px;
+	border-radius: var(--pakki-radius-md);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-nested);
+	border: 1.5px solid var(--pakki-border);
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.themeCardActive {
+	border-color: var(--MI_THEME-accent);
+	background: var(--MI_THEME-accentedBg);
+}
+
+.themeSwatchBar {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+}
+
+.themeSwatchDot {
+	width: 18px;
+	height: 18px;
+	border-radius: 999px;
+	border: 1px solid var(--pakki-border-strong);
+}
+
+.decorGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+	gap: 10px;
+}
+
+.decorCard {
+	position: relative;
+	appearance: none;
+	border: 1.5px solid var(--pakki-border);
+	border-radius: var(--pakki-radius-md);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-nested);
+	color: var(--MI_THEME-fg);
+	font: inherit;
+	padding: 12px 10px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
+	cursor: pointer;
+	transition: background-color 140ms ease, border-color 140ms ease;
+
+	&:hover {
+		background: var(--pakki-surface-hover);
+	}
+}
+
+.decorCardActive {
+	border-color: var(--MI_THEME-accent);
+	background: var(--MI_THEME-accentedBg);
+}
+
+.decorPreview {
+	position: relative;
+	width: 58px;
+	height: 58px;
+}
+
+.decorAvatar {
+	width: 58px;
+	height: 58px;
+}
+
+.decorOverlay {
+	position: absolute;
+	inset: -12%;
+	width: 124%;
+	height: 124%;
+	object-fit: contain;
+	pointer-events: none;
+}
+
+.decorName {
+	font-size: 0.8rem;
+	font-weight: 600;
+	text-align: center;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.decorLock {
+	position: absolute;
+	top: 8px;
+	right: 8px;
+	color: var(--MI_THEME-warn);
+}

@@ -9,13 +9,16 @@ import { pakkiApi } from '@/core/api.js';
 import { ingestNotes } from '@/core/entity-store.js';
 import { i18n } from '@/core/i18n.js';
 import { usePref } from '@/core/preferences.js';
+import { getShellScrollElement } from '@/core/router.js';
+import { PullToRefresh } from '@/motion/pull-to-refresh.js';
 import { NoteCard } from '@/note/NoteCard.js';
 import { ReactionIcon } from '@/note/NoteReactions.js';
-import { Avatar, LoadingSpinner, TimeText } from '@/note/Primitives.js';
+import { Avatar, TimeText } from '@/note/Primitives.js';
 import { ThreadCard } from '@/note/ThreadCard.js';
 import { cx } from '@/shell/h.js';
 import { getSeparatorInfo, isSeparatorNeeded } from '@/timeline/date-separator.js';
 import { buildTimelineThreadEntries } from '@/timeline/timeline-thread.js';
+import { Icon, Spinner } from '@/ui/index.js';
 import headerStyles from '@/views/page-header.module.scss';
 import styles from '@/views/shared-feed.module.scss';
 
@@ -114,13 +117,29 @@ export const PaginatedNoteFeed = memo(({
 
 	const entries = useMemo(() => buildTimelineThreadEntries(items), [items]);
 	const infiniteScroll = usePref('enableInfiniteScroll');
-	void infiniteScroll;
+	const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+	useEffect(() => {
+		if (!infiniteScroll || !canLoadMore || loading || loadingMore) return;
+		const el = sentinelRef.current;
+		if (!el || typeof window === 'undefined' || typeof window.IntersectionObserver !== 'function') return;
+		const io = new window.IntersectionObserver((observed) => {
+			if (observed.some((entry) => entry.isIntersecting)) {
+				void loadMore();
+			}
+		}, {
+			root: getShellScrollElement(),
+			rootMargin: '240px',
+		});
+		io.observe(el);
+		return () => io.disconnect();
+	}, [canLoadMore, infiniteScroll, loadMore, loading, loadingMore]);
 
 	const renderMoreButton = () => (
 		loadingMore ? (
-			<div className={headerStyles.moreCenter}><LoadingSpinner /></div>
+			<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
 		) : canLoadMore ? (
-			<div className={headerStyles.moreCenter}>
+			<div ref={sentinelRef} className={headerStyles.moreCenter}>
 				<button type="button" className={cx('_button', headerStyles.moreLoadBtn)} onClick={() => void loadMore()}>
 					{i18n.ts.loadMore}
 				</button>
@@ -129,91 +148,93 @@ export const PaginatedNoteFeed = memo(({
 	);
 
 	return (
-		<div>
-			{withControl && (
-				<div className={styles.controlRoot}>
-					<div className={styles.controlRow}>
-						<div className={styles.orderWrap}>
-							<i className={cx('ti ti-arrows-sort', styles.orderPrefix)} />
-							<select
-								value={order}
-								className={styles.orderSelect}
-								onChange={(ev) => setOrder(ev.target.value as 'newest' | 'oldest')}
+		<PullToRefresh onRefresh={loadInitial}>
+			<div>
+				{withControl && (
+					<div className={styles.controlRoot}>
+						<div className={styles.controlRow}>
+							<div className={styles.orderWrap}>
+								<Icon name="arrows-sort" className={styles.orderPrefix} />
+								<select
+									value={order}
+									className={styles.orderSelect}
+									onChange={(ev) => setOrder(ev.target.value as 'newest' | 'oldest')}
+								>
+									<option value="newest">{i18n.ts._order.newest}</option>
+									<option value="oldest">{i18n.ts._order.oldest}</option>
+								</select>
+								<Icon name="chevron-down" className={styles.orderSuffix} />
+							</div>
+							<button
+								type="button"
+								className={cx('_button', styles.iconBtn, dateOpen && styles.iconBtnActive)}
+								aria-label={i18n.ts.dateAndTime}
+								onClick={() => {
+									setDateOpen((v) => !v);
+									if (dateOpen) setDateTs(null);
+								}}
 							>
-								<option value="newest">{i18n.ts._order.newest}</option>
-								<option value="oldest">{i18n.ts._order.oldest}</option>
-							</select>
-							<i className={cx('ti ti-chevron-down', styles.orderSuffix)} />
+								<Icon name="calendar-clock" />
+							</button>
+							<button
+								type="button"
+								className={cx('_button', styles.iconBtn)}
+								aria-label={i18n.ts.reload}
+								onClick={() => void loadInitial()}
+							>
+								<Icon name="refresh" />
+							</button>
 						</div>
-						<button
-							type="button"
-							className={cx('_button', styles.iconBtn, dateOpen && styles.iconBtnActive)}
-							aria-label={i18n.ts.dateAndTime}
-							onClick={() => {
-								setDateOpen((v) => !v);
-								if (dateOpen) setDateTs(null);
-							}}
-						>
-							<i className="ti ti-calendar-clock" />
-						</button>
-						<button
-							type="button"
-							className={cx('_button', styles.iconBtn)}
-							aria-label={i18n.ts.reload}
-							onClick={() => void loadInitial()}
-						>
-							<i className="ti ti-refresh" />
+						{dateOpen && (
+							<input
+								type="date"
+								className={headerStyles.pakkiInput}
+								onChange={(ev) => setDateTs(ev.target.value ? new Date(ev.target.value).getTime() : null)}
+							/>
+						)}
+					</div>
+				)}
+
+				{loading ? (
+					<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
+				) : error ? (
+					<div className={headerStyles.moreCenter}>
+						<button type="button" className={cx('_button', headerStyles.pakkiBtn)} onClick={() => void loadInitial()}>
+							{i18n.ts.retry}
 						</button>
 					</div>
-					{dateOpen && (
-						<input
-							type="date"
-							className={headerStyles.pakkiInput}
-							onChange={(ev) => setDateTs(ev.target.value ? new Date(ev.target.value).getTime() : null)}
-						/>
-					)}
-				</div>
-			)}
-
-			{loading ? (
-				<div className={headerStyles.moreCenter}><LoadingSpinner /></div>
-			) : error ? (
-				<div className={headerStyles.moreCenter}>
-					<button type="button" className={cx('_button', headerStyles.pakkiBtn)} onClick={() => void loadInitial()}>
-						{i18n.ts.retry}
-					</button>
-				</div>
-			) : entries.length === 0 ? (
-				<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>
-					{emptyText ?? i18n.ts.noNotes}
-				</div>
-			) : (
-				<div className={styles.feedGaps}>
-					{direction === 'up' && renderMoreButton()}
-					{entries.map((entry, idx) => {
-						const prevEntry = idx > 0 ? entries[idx - 1] : null;
-						const sep = prevEntry && isSeparatorNeeded(prevEntry.note.createdAt, entry.note.createdAt)
-							? getSeparatorInfo(prevEntry.note.createdAt, entry.note.createdAt)
-							: null;
-						const card = entry.threadTree
-							? <ThreadCard key={entry.id} tree={entry.threadTree} />
-							: <NoteCard key={entry.id} note={entry.note} withHardMute />;
-						if (!sep) return card;
-						return (
-							<div key={entry.id} className={styles.feedGaps}>
-								<div className={styles.dateDivider}>
-									<span><i className="ti ti-chevron-up" /> {sep.prevText}</span>
-									<span className={styles.dateHairline} />
-									<span>{sep.nextText} <i className="ti ti-chevron-down" /></span>
+				) : entries.length === 0 ? (
+					<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>
+						{emptyText ?? i18n.ts.noNotes}
+					</div>
+				) : (
+					<div className={styles.feedGaps}>
+						{direction === 'up' && renderMoreButton()}
+						{entries.map((entry, idx) => {
+							const prevEntry = idx > 0 ? entries[idx - 1] : null;
+							const sep = prevEntry && isSeparatorNeeded(prevEntry.note.createdAt, entry.note.createdAt)
+								? getSeparatorInfo(prevEntry.note.createdAt, entry.note.createdAt)
+								: null;
+							const card = entry.threadTree
+								? <ThreadCard key={entry.id} tree={entry.threadTree} />
+								: <NoteCard key={entry.id} note={entry.note} withHardMute />;
+							if (!sep) return card;
+							return (
+								<div key={entry.id} className={styles.feedGaps}>
+									<div className={styles.dateDivider}>
+										<span><Icon name="chevron-up" /> {sep.prevText}</span>
+										<span className={styles.dateHairline} />
+										<span>{sep.nextText} <Icon name="chevron-down" /></span>
+									</div>
+									{card}
 								</div>
-								{card}
-							</div>
-						);
-					})}
-					{direction === 'down' && renderMoreButton()}
-				</div>
-			)}
-		</div>
+							);
+						})}
+						{direction === 'down' && renderMoreButton()}
+					</div>
+				)}
+			</div>
+		</PullToRefresh>
 	);
 });
 
@@ -327,7 +348,7 @@ export const UserReactionsFeed = memo(({ user }: { user: Misskey.entities.UserDe
 	}, [canLoadMore, loadingMore, user.id]);
 
 	if (loading) {
-		return <div className={headerStyles.moreCenter}><LoadingSpinner /></div>;
+		return <div className={headerStyles.moreCenter}><Spinner size="md" /></div>;
 	}
 	if (error) {
 		return (
@@ -343,28 +364,30 @@ export const UserReactionsFeed = memo(({ user }: { user: Misskey.entities.UserDe
 	}
 
 	return (
-		<div className={styles.feedGaps}>
-			{items.map((item) => (
-				<div key={item.id} className="_panel">
-					<div className={styles.reactionHeader}>
-						<Avatar user={user} className={styles.reactionAvatar} />
-						<span className={styles.reactionGlyph}>
-							<ReactionIcon reaction={item.type.replace(/^:(\w+):$/, ':$1@.:')} noStyle />
-						</span>
-						<span className={styles.reactionCreatedAt}><TimeText time={item.createdAt} /></span>
+		<PullToRefresh onRefresh={loadInitial}>
+			<div className={styles.feedGaps}>
+				{items.map((item) => (
+					<div key={item.id} className="_panel">
+						<div className={styles.reactionHeader}>
+							<Avatar user={user} className={styles.reactionAvatar} />
+							<span className={styles.reactionGlyph}>
+								<ReactionIcon reaction={item.type.replace(/^:(\w+):$/, ':$1@.:')} noStyle />
+							</span>
+							<span className={styles.reactionCreatedAt}><TimeText time={item.createdAt} /></span>
+						</div>
+						{item.note && <NoteCard note={item.note} />}
 					</div>
-					{item.note && <NoteCard note={item.note} />}
-				</div>
-			))}
-			{loadingMore ? (
-				<div className={headerStyles.moreCenter}><LoadingSpinner /></div>
-			) : canLoadMore ? (
-				<div className={headerStyles.moreCenter}>
-					<button type="button" className={cx('_button', headerStyles.moreLoadBtn)} onClick={() => void loadMore()}>
-						{i18n.ts.loadMore}
-					</button>
-				</div>
-			) : null}
-		</div>
+				))}
+				{loadingMore ? (
+					<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
+				) : canLoadMore ? (
+					<div className={headerStyles.moreCenter}>
+						<button type="button" className={cx('_button', headerStyles.moreLoadBtn)} onClick={() => void loadMore()}>
+							{i18n.ts.loadMore}
+						</button>
+					</div>
+				) : null}
+			</div>
+		</PullToRefresh>
 	);
 });

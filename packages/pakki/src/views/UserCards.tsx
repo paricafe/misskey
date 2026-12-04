@@ -15,6 +15,7 @@ import { formatNumberCount } from '@/note/note-helpers.js';
 import { Avatar, UserNameText } from '@/note/Primitives.js';
 import { NoteMediaGrid } from '@/note/NoteMediaGrid.js';
 import { cx } from '@/shell/h.js';
+import { Icon } from '@/ui/index.js';
 import styles from '@/views/user-cards.module.scss';
 
 export const FollowButton = memo(({
@@ -78,17 +79,17 @@ export const FollowButton = memo(({
 			{following ? (
 				<>
 					{!mini && <span>{i18n.ts.following}</span>}
-					<i className="ti ti-minus" />
+					<Icon name="minus" />
 				</>
 			) : pending ? (
 				<>
 					{!mini && <span>{i18n.ts.followRequestPending}</span>}
-					<i className="ti ti-hourglass" />
+					<Icon name="hourglass" />
 				</>
 			) : (
 				<>
 					{!mini && <span>{user.isLocked ? i18n.ts.followRequest : i18n.ts.follow}</span>}
-					<i className="ti ti-plus" />
+					<Icon name="plus" />
 				</>
 			)}
 		</button>
@@ -181,7 +182,7 @@ export const RolePreviewCard = memo(({ role }: { role: Misskey.entities.Role }) 
 			{role.iconUrl ? (
 				<img src={role.iconUrl} alt="" style={{ height: '1.3em', marginRight: '8px' }} />
 			) : (
-				<i className="ti ti-user" style={{ marginRight: '8px' }} />
+				<Icon name="user" style={{ marginRight: '8px' }} />
 			)}
 			<span>{role.name}</span>
 			<span className={styles.roleUsers}>{role.usersCount} users</span>

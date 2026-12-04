@@ -59,13 +59,14 @@ describe('pakki core foundations', () => {
 		unsubB();
 	});
 
-	it('routes Pakki native views and falls back for admin routes', () => {
+	it('routes Pakki native views and falls back to 404 for unknown paths', () => {
 		expect(parsePakkiRoute('/').name).toBe('timeline');
 		expect(parsePakkiRoute('/notes/rootMulti').name).toBe('note');
 		expect(parsePakkiRoute('/@alice').name).toBe('profile');
 		expect(parsePakkiRoute('/@alice/pages/pakki-design-notes').name).toBe('pages');
 		expect(parsePakkiRoute('/chat/user/u-bob').name).toBe('chat');
 		expect(parsePakkiRoute('/settings').name).toBe('settings');
-		expect(parsePakkiRoute('/admin/overview').name).toBe('fallback');
+		expect(parsePakkiRoute('/admin/overview').name).toBe('admin');
+		expect(parsePakkiRoute('/definitely-nonexistent-page').name).toBe('notFound');
 	});
 });

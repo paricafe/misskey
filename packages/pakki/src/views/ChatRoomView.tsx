@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
 import type { UnifiedChatMessage } from '@/core/direct-message.js';
@@ -14,21 +14,24 @@ import { usePref } from '@/core/preferences.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
 import { NoteMediaGrid } from '@/note/NoteMediaGrid.js';
 import { ReactionIcon } from '@/note/NoteReactions.js';
-import { Avatar, LoadingSpinner, TimeText, UserNameText } from '@/note/Primitives.js';
+import { Avatar, TimeText, UserNameText } from '@/note/Primitives.js';
 import { cx } from '@/shell/h.js';
 import { getSeparatorInfo, isSeparatorNeeded } from '@/timeline/date-separator.js';
+import { Button, Icon, Input, Spinner } from '@/ui/index.js';
 import styles from '@/views/chat.module.scss';
+import { ChatRoomInfoPanel, ChatRoomMembersPanel } from '@/views/features/ChatRoomPanels.js';
 import headerStyles from '@/views/page-header.module.scss';
 import { PageWithHeader, type PakkiPageHeaderTab } from '@/views/PageWithHeader.js';
 import { FukidashiBubble } from '@/views/SharedFeed.js';
 import { useChatRoom } from '@/views/use-chat-room.js';
-import { UserCardMini } from '@/views/UserCards.js';
 
 export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'direct' | 'message'; target?: string }) => {
 	const showSenderName = usePref('chat.showSenderName');
 	const sendOnEnter = usePref('chat.sendOnEnter');
 	const [tab, setTab] = useState<'chat' | 'search' | 'members' | 'info'>('chat');
 	const [searchQuery, setSearchQuery] = useState('');
+	const [roomOverride, setRoomOverride] = useState<Misskey.entities.ChatRoom | null>(null);
+	const [reactionOverrides, setReactionOverrides] = useState<Record<string, Record<string, boolean>>>({});
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 	const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -54,6 +57,50 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 		searchConversation,
 	} = useChatRoom(kind, target);
 
+	useEffect(() => {
+		setRoomOverride(room);
+	}, [room]);
+
+	const activeRoom = roomOverride ?? room;
+
+	const getVisibleReactions = (msg: UnifiedChatMessage) => {
+		const ov = reactionOverrides[msg.id];
+		if (!ov || !me) return msg.reactions;
+		const out = msg.reactions.filter((r) => !(r.user.id === me.id && ov[r.reaction] === false));
+		for (const [reaction, present] of Object.entries(ov)) {
+			if (present && !out.some((r) => r.user.id === me.id && r.reaction === reaction)) {
+				out.push({ reaction, user: me });
+			}
+		}
+		return out;
+	};
+
+	const toggleReaction = async (msg: UnifiedChatMessage, reaction: string) => {
+		if (!me) return;
+		const visible = getVisibleReactions(msg);
+		const mine = visible.some((r) => r.user.id === me.id && r.reaction === reaction);
+		setReactionOverrides((prev) => ({
+			...prev,
+			[msg.id]: { ...prev[msg.id], [reaction]: !mine },
+		}));
+		try {
+			if (mine) {
+				if (msg.transport === 'federated') {
+					await pakkiApi('notes/reactions/delete', { noteId: msg.id });
+				} else {
+					await pakkiApi('chat/messages/unreact', { messageId: msg.id, reaction });
+				}
+			} else {
+				await reactToMessage(msg, reaction);
+			}
+		} catch {
+			setReactionOverrides((prev) => ({
+				...prev,
+				[msg.id]: { ...prev[msg.id], [reaction]: mine },
+			}));
+		}
+	};
+
 	const openMsgMenu = (ev: React.MouseEvent<HTMLButtonElement>, msg: UnifiedChatMessage) => {
 		const rect = ev.currentTarget.getBoundingClientRect();
 		openContextMenu([
@@ -61,7 +108,7 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 				text: i18n.ts.reaction,
 				icon: 'ti ti-mood-happy',
 				action: () => {
-					openReactionPicker(ev.currentTarget, (reaction) => { void reactToMessage(msg, reaction); });
+					openReactionPicker(ev.currentTarget, (reaction) => { void toggleReaction(msg, reaction); });
 				},
 			},
 			...(msg.text ? [{
@@ -86,21 +133,21 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 			{ key: 'chat', title: i18n.ts._chat.messages, icon: 'ti ti-messages' },
 			{ key: 'search', title: i18n.ts.search, icon: 'ti ti-search' },
 		];
-		if (room || kind === 'direct') {
+		if (activeRoom || kind === 'direct') {
 			out.push({ key: 'members', title: i18n.ts.members, icon: 'ti ti-users' });
 		}
-		if (room) {
+		if (activeRoom) {
 			out.push({ key: 'info', title: i18n.ts.info, icon: 'ti ti-info-circle' });
 		}
 		return out;
-	}, [kind, room]);
+	}, [activeRoom, kind]);
 
-	const title = room ? room.name : peer ? (peer.name || `@${peer.username}`) : members.map((m) => m.name || m.username).join(', ') || i18n.ts.directMessage;
+	const title = activeRoom ? activeRoom.name : peer ? (peer.name || `@${peer.username}`) : members.map((m) => m.name || m.username).join(', ') || i18n.ts.directMessage;
 
 	return (
 		<PageWithHeader
 			title={title}
-			avatar={peer ?? room?.owner ?? null}
+			avatar={peer ?? activeRoom?.owner ?? null}
 			reversed={tab === 'chat'}
 			tabs={tabs}
 			activeTab={tab}
@@ -124,7 +171,7 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 						{attachedFile && (
 							<div className={styles.attachedFileChip} onClick={() => setAttachedFile(null)}>
 								<span>{attachedFile.name}</span>
-								<i className="ti ti-x" />
+								<Icon name="x" />
 							</div>
 						)}
 						<div className={styles.composerBar}>
@@ -137,12 +184,12 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 									if (full) setAttachedFile(full);
 								});
 							}}>
-								<i className="ti ti-photo-plus" />
+								<Icon name="photo-plus" />
 							</button>
 							<button type="button" className={cx('_button', styles.composerBtn)} onClick={(ev) => {
 								openReactionPicker(ev.currentTarget, (emoji) => setText((prev) => `${prev}${emoji}`));
 							}}>
-								<i className="ti ti-mood-happy" />
+								<Icon name="mood-happy" />
 							</button>
 							<button
 								type="button"
@@ -151,7 +198,7 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 								title={i18n.ts.send}
 								onClick={() => void sendMessage()}
 							>
-								<i className="ti ti-send" />
+								<Icon name="send" />
 							</button>
 						</div>
 						<input
@@ -171,7 +218,7 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 			<div className="_spacer" style={{ '--MI_SPACER-w': '700px' } as CSSProperties}>
 				{tab === 'chat' ? (
 					loading ? (
-						<div className={headerStyles.moreCenter}><LoadingSpinner /></div>
+						<div className={headerStyles.moreCenter}><Spinner size="md" /></div>
 					) : messages.length === 0 ? (
 						<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts._chat.noMessagesYet}</div>
 					) : (
@@ -188,13 +235,14 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 									? getSeparatorInfo(prev.createdAt, msg.createdAt)
 									: null;
 								const files = msg.noteFiles ?? (msg.file ? [msg.file] : []);
+								const visibleReactions = getVisibleReactions(msg);
 								return (
 									<div key={msg.id}>
 										{sep && (
 											<div className={styles.dateDivider}>
-												<span><i className="ti ti-chevron-up" /> {sep.prevText}</span>
+												<span><Icon name="chevron-up" /> {sep.prevText}</span>
 												<span className={styles.dateHairline} />
-												<span>{sep.nextText} <i className="ti ti-chevron-down" /></span>
+												<span>{sep.nextText} <Icon name="chevron-down" /></span>
 											</div>
 										)}
 										<div className={cx(styles.msgRoot, isMe && styles.msgMe)}>
@@ -207,19 +255,24 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 												</FukidashiBubble>
 												<div className={cx(styles.msgFooter, isMe && styles.msgFooterMe)}>
 													<button type="button" className="_textButton" style={{ color: 'currentColor' }} onClick={(ev) => openMsgMenu(ev, msg)}>
-														<i className="ti ti-dots-circle-horizontal" />
+														<Icon name="dots-circle-horizontal" />
 													</button>
 													<TimeText time={msg.createdAt} />
 												</div>
-												{msg.reactions.length > 0 && (
+												{visibleReactions.length > 0 && (
 													<div className={styles.msgReactions}>
-														{msg.reactions.map((r, rIdx) => (
-															<div key={`${r.reaction}-${r.user.id}-${rIdx}`} className={cx(styles.msgReactionChip, me && r.user.id === me.id && styles.msgReactionMine)}>
+														{visibleReactions.map((r, rIdx) => (
+															<button
+																key={`${r.reaction}-${r.user.id}-${rIdx}`}
+																type="button"
+																className={cx('_button', styles.msgReactionChip, me && r.user.id === me.id && styles.msgReactionMine)}
+																onClick={() => void toggleReaction(msg, r.reaction)}
+															>
 																<Avatar user={r.user} className={styles.msgReactionAvatar} />
 																<span style={{ display: 'inline-flex', width: '24px', height: '24px', alignItems: 'center', justifyContent: 'center' }}>
 																	<ReactionIcon reaction={r.reaction.replace(/^:(\w+):$/, ':$1@.:')} />
 																</span>
-															</div>
+															</button>
 														))}
 													</div>
 												)}
@@ -233,14 +286,16 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 				) : tab === 'search' ? (
 					<div className="_gaps">
 						<form
-							style={{ display: 'flex', gap: '8px' }}
+							style={{ display: 'flex', gap: '8px', alignItems: 'center' }}
 							onSubmit={(ev) => {
 								ev.preventDefault();
 								void searchConversation(searchQuery);
 							}}
 						>
-							<input className={headerStyles.pakkiInput} type="search" value={searchQuery} placeholder={i18n.ts._chat.searchMessages} onChange={(ev) => setSearchQuery(ev.target.value)} />
-							<button type="submit" className={cx('_button', headerStyles.pakkiBtn, headerStyles.pakkiBtnPrimary)}>{i18n.ts.search}</button>
+							<div style={{ flex: 1 }}>
+								<Input type="search" value={searchQuery} placeholder={i18n.ts._chat.searchMessages} onChange={setSearchQuery} />
+							</div>
+							<Button type="submit" variant="primary" icon="search">{i18n.ts.search}</Button>
 						</form>
 						{searchHits.map((m) => (
 							<div key={m.id} className={styles.historyItem}>
@@ -253,14 +308,9 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 						))}
 					</div>
 				) : tab === 'members' ? (
-					<div className="_gaps_s">
-						{members.map((m) => <UserCardMini key={m.id} user={m} />)}
-					</div>
-				) : room ? (
-					<div className="_panel" style={{ padding: '18px' }}>
-						<h3 style={{ margin: '0 0 8px' }}>{room.name}</h3>
-						<p style={{ margin: 0, opacity: 0.8 }}>{room.description || i18n.ts.nothing}</p>
-					</div>
+					<ChatRoomMembersPanel room={activeRoom} members={members} me={me} />
+				) : activeRoom ? (
+					<ChatRoomInfoPanel room={activeRoom} me={me} onRoomUpdated={setRoomOverride} />
 				) : null}
 			</div>
 		</PageWithHeader>

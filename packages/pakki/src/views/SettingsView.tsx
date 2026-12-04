@@ -3,31 +3,33 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { memo, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { signoutPakki } from '@/core/account-ops.js';
-import { i18n } from '@/core/i18n.js';
-import { confirmDialog } from '@/core/overlay.js';
+import { getI18nVersion, i18n, subscribeI18n, tr } from '@/core/i18n.js';
+import { confirmDialog, showToast } from '@/core/overlay.js';
 import { setStoreVal, useStoreVal } from '@/core/preferences.js';
-import { goBack, navigateTo } from '@/core/router.js';
-import { clearClientCache, getAccount, getInstance } from '@/core/session.js';
-import { pakkiStorage } from '@/core/storage.js';
+import { navigateTo } from '@/core/router.js';
+import { clearClientCache, switchUiMode, useSession } from '@/core/session.js';
+import { Avatar } from '@/note/Primitives.js';
 import { cx } from '@/shell/h.js';
-import { PageWithHeader } from '@/views/PageWithHeader.js';
-import styles from '@/views/settings.module.scss';
-import { SettingsSectionBody } from '@/views/SettingsSections.js';
-
-type MenuItemDef = {
-	id: string;
-	icon: string;
-	text: string;
-	to?: string;
-	danger?: boolean;
-	action?: () => void | Promise<void>;
-};
+import { Button, Icon, Input } from '@/ui/index.js';
+import { PageWithHeader, type PakkiPageHeaderAction } from '@/views/PageWithHeader.js';
+import { InfoBanner } from '@/views/settings/helpers.js';
+import {
+	SETTINGS_CATEGORIES,
+	SETTINGS_REGISTRY,
+	getCategoryLabel,
+	getSettingsEntry,
+	resolveSettingsRoute,
+	type SettingsSectionId,
+} from '@/views/settings/registry.js';
+import { SectionRouter } from '@/views/settings/SectionRouter.js';
+import styles from '@/views/settings/settings.module.scss';
 
 export const SettingsView = memo(({ section }: { section?: string }) => {
-	const me = getAccount();
-	const inst = getInstance();
+	const { account: me, instance: inst } = useSession();
+	useSyncExternalStore(subscribeI18n, getI18nVersion, getI18nVersion);
+
 	const [viewportWidth, setViewportWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1280));
 	const [storagePersisted, setStoragePersisted] = useState(false);
 	const [searchQuery, setSearchQuery] = useState('');
@@ -49,230 +51,223 @@ export const SettingsView = memo(({ section }: { section?: string }) => {
 	}, []);
 
 	const narrow = viewportWidth < 720;
-	const activeSection = section || (narrow ? undefined : 'profile');
+	const resolvedRoute = useMemo(() => resolveSettingsRoute(section), [section]);
+	const activeSectionId: SettingsSectionId | null = resolvedRoute?.canonical ?? (narrow ? null : 'profile');
+	const activeEntry = activeSectionId ? getSettingsEntry(activeSectionId) : null;
+
+	const query = searchQuery.trim().toLowerCase();
+	const filteredEntries = useMemo(() => {
+		if (!query) return null;
+		return SETTINGS_REGISTRY.filter((entry) => {
+			const label = entry.getLabel().toLowerCase();
+			return (
+				label.includes(query)
+				|| entry.id.toLowerCase().includes(query)
+				|| entry.keywords.some((kw) => kw.toLowerCase().includes(query))
+			);
+		});
+	}, [query]);
+
 	const emailNotConfigured = Boolean(me && inst.enableEmail && (me.email == null || !me.emailVerified));
 	const storagePersistenceSupported = typeof window !== 'undefined' && window.isSecureContext && 'storage' in window.navigator;
 
-	const groups: MenuItemDef[][] = useMemo(() => [
-		[
-			{ id: 'profile', icon: 'ti ti-user', text: i18n.ts.profile, to: '/settings/profile' },
-			{ id: 'privacy', icon: 'ti ti-lock-open', text: i18n.ts.privacy, to: '/settings/privacy' },
-			{ id: 'notifications', icon: 'ti ti-bell', text: i18n.ts.notifications, to: '/settings/notifications' },
-			{ id: 'email', icon: 'ti ti-mail', text: i18n.ts.email, to: '/settings/email' },
-			{ id: 'security', icon: 'ti ti-lock', text: i18n.ts.security, to: '/settings/security' },
-		],
-		[
-			{ id: 'preferences', icon: 'ti ti-adjustments', text: i18n.ts.preferences, to: '/settings/preferences' },
-			{ id: 'theme', icon: 'ti ti-palette', text: i18n.ts.theme, to: '/settings/theme' },
-			{ id: 'pari', icon: 'ti ti-plus', text: 'Pari Plus!', to: '/settings/pari' },
-			{ id: 'emoji-palette', icon: 'ti ti-mood-happy', text: i18n.ts.emojiPalette, to: '/settings/emoji-palette' },
-		],
-		[
-			{ id: 'drive', icon: 'ti ti-cloud', text: i18n.ts.drive, to: '/settings/drive' },
-			{ id: 'mute-block', icon: 'ti ti-ban', text: i18n.ts.muteAndBlock, to: '/settings/mute-block' },
-			{ id: 'connect', icon: 'ti ti-link', text: i18n.ts._settings.serviceConnection, to: '/settings/connect' },
-			{ id: 'account-data', icon: 'ti ti-package', text: i18n.ts._settings.accountData, to: '/settings/account-data' },
-			{ id: 'other', icon: 'ti ti-dots', text: i18n.ts.other, to: '/settings/other' },
-		],
-		[
-			{
-				id: 'preferencesProfile',
-				icon: 'ti ti-settings-2',
-				text: i18n.ts.preferencesProfile,
-				action: () => navigateTo('/settings/preferences', { mode: 'replace' }),
-			},
-			{
-				id: 'clearCache',
-				icon: 'ti ti-trash',
-				text: i18n.ts.clearCache,
-				action: async () => { await clearClientCache(); },
-			},
-			{
-				id: 'logout',
-				icon: 'ti ti-power',
-				text: i18n.ts.logout,
-				danger: true,
-				action: async () => {
-					const ok = await confirmDialog(i18n.ts.logoutWillClearClientData, i18n.ts.logoutConfirm);
-					if (!ok) return;
-					await signoutPakki();
-				},
-			},
-		],
+	const headerActions = useMemo<PakkiPageHeaderAction[]>(() => [
+		{
+			icon: 'switch-horizontal',
+			text: `${tr(i18n.ts.switchUi, 'UI')}: ${tr(i18n.ts.default, 'Default')}`,
+			handler: () => switchUiMode('default'),
+		},
+		{
+			icon: 'layout-grid',
+			text: 'Deck',
+			handler: () => switchUiMode('deck'),
+		},
 	], []);
 
-	const activeItem = groups.flat().find((g) => g.id === activeSection);
-	const sectionTitle = activeItem?.text ?? i18n.ts.settings;
-	const q = searchQuery.trim().toLowerCase();
-	const filteredFlat = q ? groups.flat().filter((it) => it.text.toLowerCase().includes(q) || it.id.includes(q)) : null;
+	const handleClearCache = async () => {
+		await clearClientCache();
+	};
+
+	const handleSignout = async () => {
+		const ok = await confirmDialog(
+			tr(i18n.ts.logoutWillClearClientData, 'Sign out of this account on this browser?'),
+			tr(i18n.ts.logoutConfirm, 'Sign out'),
+		);
+		if (!ok) return;
+		await signoutPakki();
+	};
+
+	const handleRequestPersistence = async () => {
+		if (!storagePersistenceSupported) return;
+		const granted = await window.navigator.storage.persist().catch(() => false);
+		setStoragePersisted(granted);
+		setStoreVal('showStoragePersistenceSuggestion', false);
+		showToast(granted ? 'Persistent storage granted' : 'Browser declined persistent storage', granted ? 'success' : 'info');
+	};
+
+	const renderNavButton = (entry: (typeof SETTINGS_REGISTRY)[number]) => {
+		const active = activeSectionId === entry.id;
+		const path = `/settings/${entry.id}`;
+		return (
+			<a
+				key={entry.id}
+				href={path}
+				className={cx(styles.navItem, active && styles.navItemActive)}
+				onClick={(ev) => {
+					if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) {
+						ev.preventDefault();
+						navigateTo(path, { mode: 'replace' });
+					}
+				}}
+			>
+				<span className={styles.navIcon}>
+					<Icon name={entry.icon} size={18} />
+				</span>
+				<span className={styles.navText}>{entry.getLabel()}</span>
+				{narrow && <Icon name="chevron-right" size={16} className={styles.navChevron} />}
+			</a>
+		);
+	};
+
+	const showRail = !narrow || !activeSectionId;
+	const showMain = !(narrow && !activeSectionId) && activeSectionId != null;
 
 	return (
-		<PageWithHeader hideTitle title={sectionTitle}>
-			<div className="_spacer" style={{ '--MI_SPACER-w': '900px', '--MI_SPACER-min': '20px', '--MI_SPACER-max': '32px' } as CSSProperties}>
-				<div className={cx('vvcocwet', !narrow && 'wide')} data-pakki-settings="true">
-					<div className="body" style={!narrow ? { display: 'flex', height: '100%' } : undefined}>
-						{(!narrow || !activeSection) && (
-							<div className="nav" style={!narrow ? { width: '32%', paddingRight: '20px', boxSizing: 'border-box' } : undefined}>
-								{narrow && !activeSection && (
-									<header className={styles.header} data-pakki-settings-header="true">
-										<button type="button" className={cx('_button', styles.backBtn)} data-pakki-settings-root-back="true" onClick={() => goBack()}>
-											<i className="ti ti-arrow-left" />
-										</button>
-										<h1 className={styles.title}>{i18n.ts.settings}</h1>
-									</header>
-								)}
-								<div className="_gaps_s">
-									{emailNotConfigured && (
-										<div className={cx(styles.infoBanner, styles.infoBannerWarn, 'info')}>
-											<i className={cx('ti ti-alert-triangle', styles.infoIcon)} />
-											<div>
-												{i18n.ts.emailNotConfiguredWarning}{' '}
-												<a href="/settings/email" className="_link" onClick={(ev) => { ev.preventDefault(); navigateTo('/settings/email', { mode: 'replace' }); }}>
-													{i18n.ts.configure}
-												</a>
+		<PageWithHeader
+			title={activeEntry ? activeEntry.getLabel() : tr(i18n.ts.settings, 'Settings')}
+			icon={activeEntry ? activeEntry.icon : 'settings'}
+			actions={headerActions}
+		>
+			<div className="_spacer" style={{ '--MI_SPACER-min': '16px', '--MI_SPACER-max': '24px' } as React.CSSProperties}>
+				<div className="_content">
+					<div className={cx(styles.shell, !narrow && styles.shellWide)}>
+						{showRail && (
+							<aside className={cx(styles.rail, !narrow && styles.railWide)}>
+								{me && (
+									<div className={styles.quickCard}>
+										<div className={styles.quickProfileRow}>
+											<Avatar user={me} className={styles.quickAvatar} />
+											<div className={styles.quickMeta}>
+												<span className={styles.quickName}>{me.name || me.username}</span>
+												<span className={styles.quickHandle}>@{me.username}</span>
 											</div>
 										</div>
-									)}
-
-									{storagePersistenceSupported && !storagePersisted && showStoragePersist && (
-										<div className={cx(styles.infoBanner, 'info')}>
-											<i className={cx('ti ti-info-circle', styles.infoIcon)} />
-											<div>
-												<div>{i18n.ts._settings.settingsPersistence_description1}</div>
-												<div>{i18n.ts._settings.settingsPersistence_description2}</div>
-												<div>
-													<button type="button" className="_textButton" onClick={async () => {
-														const granted = await window.navigator.storage.persist().catch(() => false);
-														setStoragePersisted(granted);
-													}}>{i18n.ts.enable}</button>
-													{' | '}
-													<button type="button" className="_textButton" onClick={() => {
-														pakkiStorage.setItem('miux:pakki:hideStoragePersist' as never, 'true');
-														setStoreVal('showStoragePersistenceSuggestion', false);
-													}}>{i18n.ts.skip}</button>
-												</div>
-											</div>
+										<div className={styles.quickActions}>
+											<Button size="sm" icon="switch-horizontal" onClick={() => switchUiMode('default')}>
+												Default UI
+											</Button>
+											<Button size="sm" icon="layout-grid" onClick={() => switchUiMode('deck')}>
+												Deck UI
+											</Button>
+											<Button size="sm" icon="trash" onClick={() => void handleClearCache()}>
+												{tr(i18n.ts.clearCache, 'Clear Cache')}
+											</Button>
+											<Button size="sm" variant="danger" icon="power" onClick={() => void handleSignout()}>
+												{tr(i18n.ts.logout, 'Sign out')}
+											</Button>
 										</div>
-									)}
-
-									{!autoBackup && showAutoBackup && (
-										<div className={cx(styles.infoBanner, 'info')}>
-											<i className={cx('ti ti-info-circle', styles.infoIcon)} />
-											<div>
-												<div>{i18n.ts._preferencesBackup.autoPreferencesBackupIsNotEnabledForThisDevice}</div>
-												<div>
-													<button type="button" className="_textButton" onClick={() => setStoreVal('enablePreferencesAutoCloudBackup', true)}>{i18n.ts.enable}</button>
-													{' | '}
-													<button type="button" className="_textButton" onClick={() => {
-														pakkiStorage.setItem('miux:pakki:hideAutoBackup' as never, 'true');
-														setStoreVal('showPreferencesAutoCloudBackupSuggestion', false);
-													}}>{i18n.ts.skip}</button>
-												</div>
-											</div>
-										</div>
-									)}
-
-									<div className={cx('rrevdjwu', narrow && 'grid')}>
-										<div className={styles.searchWrap}>
-											<i className={cx('ti ti-search', styles.searchIcon)} />
-											<input
-												type="search"
-												className={styles.searchInput}
-												value={searchQuery}
-												placeholder={i18n.ts.search}
-												onChange={(ev) => setSearchQuery(ev.target.value)}
-											/>
-										</div>
-
-										{filteredFlat ? (
-											<div className="group">
-												<div className="items">
-													{filteredFlat.map((it) => (
-														it.to ? (
-															<a
-																key={it.id}
-																href={it.to}
-																className={cx('_button item', activeSection === it.id && 'active')}
-																style={{ display: 'flex', alignItems: 'center', width: '100%', boxSizing: 'border-box', padding: '9px 16px 9px 8px', fontSize: '0.9em' }}
-																onClick={(ev) => {
-																	if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) {
-																		ev.preventDefault();
-																		navigateTo(it.to!, { mode: 'replace' });
-																	}
-																}}
-															>
-																<span className={cx('icon', styles.menuIcon)}><i className={cx(it.icon, 'ti-fw')} /></span>
-																<span className={cx('text', styles.menuText)}>{it.text}</span>
-															</a>
-														) : (
-															<button
-																key={it.id}
-																type="button"
-																className={cx('_button item', activeSection === it.id && 'active')}
-																style={{ display: 'flex', alignItems: 'center', width: '100%', padding: '9px 16px 9px 8px', fontSize: '0.9em' }}
-																onClick={() => void it.action?.()}
-															>
-																<span className={cx('icon', styles.menuIcon)}><i className={cx(it.icon, 'ti-fw')} /></span>
-																<span className={cx('text', styles.menuText)}>{it.text}</span>
-															</button>
-														)
-													))}
-												</div>
-											</div>
-										) : groups.map((items, idx) => (
-											<div key={idx} className="group">
-												<div className="items">
-													{items.map((it) => (
-														it.to ? (
-															<a
-																key={it.id}
-																href={it.to}
-																className={cx('_button item', activeSection === it.id && 'active', it.danger && 'danger')}
-																style={{ display: 'flex', alignItems: 'center', width: '100%', boxSizing: 'border-box', padding: '9px 16px 9px 8px', fontSize: '0.9em', color: it.danger ? 'var(--MI_THEME-error)' : undefined }}
-																onClick={(ev) => {
-																	if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) {
-																		ev.preventDefault();
-																		navigateTo(it.to!, { mode: 'replace' });
-																	}
-																}}
-															>
-																<span className={cx('icon', styles.menuIcon)}><i className={cx(it.icon, 'ti-fw')} /></span>
-																<span className={cx('text', styles.menuText)}>{it.text}</span>
-															</a>
-														) : (
-															<button
-																key={it.id}
-																type="button"
-																className={cx('_button item', activeSection === it.id && 'active', it.danger && 'danger')}
-																style={{ display: 'flex', alignItems: 'center', width: '100%', padding: '9px 16px 9px 8px', fontSize: '0.9em', color: it.danger ? 'var(--MI_THEME-error)' : undefined }}
-																onClick={() => void it.action?.()}
-															>
-																<span className={cx('icon', styles.menuIcon)}><i className={cx(it.icon, 'ti-fw')} /></span>
-																<span className={cx('text', styles.menuText)}>{it.text}</span>
-															</button>
-														)
-													))}
-												</div>
-											</div>
-										))}
 									</div>
-								</div>
-							</div>
+								)}
+
+								{emailNotConfigured && (
+									<InfoBanner
+										tone="warn"
+										actions={(
+											<Button size="sm" variant="tonal" onClick={() => navigateTo('/settings/email')}>
+												{tr(i18n.ts.email, 'Configure Email')}
+											</Button>
+										)}
+									>
+										{tr(i18n.ts.emailNotConfigured, 'Email address is missing or unverified.')}
+									</InfoBanner>
+								)}
+
+								{storagePersistenceSupported && !storagePersisted && showStoragePersist && (
+									<InfoBanner
+										actions={(
+											<>
+												<Button size="sm" variant="tonal" onClick={() => void handleRequestPersistence()}>
+													Persist Storage
+												</Button>
+												<Button size="sm" onClick={() => setStoreVal('showStoragePersistenceSuggestion', false)}>
+													Dismiss
+												</Button>
+											</>
+										)}
+									>
+										Enable persistent browser storage to protect local preferences and cache.
+									</InfoBanner>
+								)}
+
+								{me && !autoBackup && showAutoBackup && (
+									<InfoBanner
+										actions={(
+											<>
+												<Button size="sm" variant="tonal" onClick={() => navigateTo('/settings/preferences-backups')}>
+													Backups
+												</Button>
+												<Button size="sm" onClick={() => setStoreVal('showPreferencesAutoCloudBackupSuggestion', false)}>
+													Dismiss
+												</Button>
+											</>
+										)}
+									>
+										Save a cloud backup of your Pakki preferences profile.
+									</InfoBanner>
+								)}
+
+								<Input
+									icon="search"
+									clearable
+									value={searchQuery}
+									onChange={setSearchQuery}
+									placeholder={tr(i18n.ts.search, 'Search settings...')}
+								/>
+
+								{filteredEntries ? (
+									<div className={styles.navGroup}>
+										<div className={styles.navGroupLabel}>Matches ({filteredEntries.length})</div>
+										{filteredEntries.length === 0 ? (
+											<span className={styles.mutedText} style={{ padding: '6px 10px' }}>
+												{tr(i18n.ts.noData, 'No matching settings found.')}
+											</span>
+										) : (
+											filteredEntries.map(renderNavButton)
+										)}
+									</div>
+								) : (
+									SETTINGS_CATEGORIES.map((category) => {
+										const groupEntries = SETTINGS_REGISTRY.filter((entry) => entry.category === category);
+										return (
+											<div key={category} className={styles.navGroup}>
+												<div className={styles.navGroupLabel}>{getCategoryLabel(category)}</div>
+												{groupEntries.map(renderNavButton)}
+											</div>
+										);
+									})
+								)}
+							</aside>
 						)}
 
-						{!(narrow && !activeSection) && activeSection && (
-							<div className="main" style={!narrow ? { flex: 1, minWidth: 0 } : undefined}>
-								<header className={styles.header} data-pakki-settings-header="true">
+						{showMain && activeSectionId && activeEntry && (
+							<div className={styles.main}>
+								<header className={styles.stickySubHeader} data-pakki-settings-header="true">
 									{narrow && (
-										<button type="button" className={cx('_button', styles.backBtn)} onClick={() => navigateTo('/settings', { mode: 'replace' })}>
-											<i className="ti ti-arrow-left" />
-										</button>
+										<Button
+											size="sm"
+											variant="ghost"
+											icon="arrow-left"
+											iconOnly
+											aria-label={tr(i18n.ts.goBack, 'Back')}
+											onClick={() => navigateTo('/settings', { mode: 'replace' })}
+										/>
 									)}
-									<h1 className={styles.title}>{sectionTitle}</h1>
+									<span className={styles.subHeaderIcon}>
+										<Icon name={activeEntry.icon} size={20} />
+									</span>
+									<h1 className={styles.subHeaderTitle}>{activeEntry.getLabel()}</h1>
 								</header>
-								<div style={{ containerType: 'inline-size' }}>
-									<SettingsSectionBody section={activeSection} />
-								</div>
+								<SectionRouter sectionId={activeSectionId} subParam={resolvedRoute?.subParam} />
 							</div>
 						)}
 					</div>

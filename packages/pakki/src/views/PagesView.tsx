@@ -8,17 +8,21 @@ import type * as Misskey from 'misskey-js';
 import { extractAvgColorFromBlurhash } from '@@/js/extract-avg-color-from-blurhash.js';
 import { acct as formatAcct, userPage } from '@@/js/user.js';
 import { pakkiApi } from '@/core/api.js';
-import { i18n } from '@/core/i18n.js';
+import { i18n, tr } from '@/core/i18n.js';
 import { openContextMenu, openLightbox, openPostForm, showToast } from '@/core/overlay.js';
 import { copyToClipboard } from '@/core/pakki-copy.js';
 import { navigateTo } from '@/core/router.js';
 import { getAccount, getInstance } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
+import { SwipeableView } from '@/motion/gestures.js';
+import { PullToRefresh } from '@/motion/pull-to-refresh.js';
 import { NoteCard } from '@/note/NoteCard.js';
 import { NoteMediaGrid } from '@/note/NoteMediaGrid.js';
-import { Avatar, LoadingSpinner, TimeText, UserNameText } from '@/note/Primitives.js';
+import { Avatar, TimeText, UserNameText } from '@/note/Primitives.js';
 import { drawBlurhashToCanvas } from '@/note/blurhash.js';
 import { cx } from '@/shell/h.js';
+import { Button, Icon, Spinner, Tabs } from '@/ui/index.js';
+import { PageEditorView } from '@/views/features/PageEditorView.js';
 import headerStyles from '@/views/page-header.module.scss';
 import { PageWithHeader } from '@/views/PageWithHeader.js';
 import styles from '@/views/pages.module.scss';
@@ -94,14 +98,18 @@ const BlurhashCanvas = memo(({ hash, className }: { hash?: string | null; classN
 	return <canvas ref={canvasRef} width={64} height={64} className={className} />;
 });
 
+const HUB_TABS = ['featured', 'my', 'liked'] as const;
+
 export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: string }) => {
 	const [page, setPage] = useState<Misskey.entities.Page | null>(null);
 	const [recentPages, setRecentPages] = useState<Misskey.entities.Page[]>([]);
-	const [featuredPages, setFeaturedPages] = useState<Misskey.entities.Page[]>([]);
+	const [hubTab, setHubTab] = useState<'featured' | 'my' | 'liked'>('featured');
+	const [hubPages, setHubPages] = useState<Misskey.entities.Page[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [recentOpen, setRecentOpen] = useState(true);
 	const [recentExpanded, setRecentExpanded] = useState(false);
 	const [recentOverflow, setRecentOverflow] = useState(false);
+	const [editorState, setEditorState] = useState<{ open: boolean; pageId?: string }>({ open: false });
 	const recentContentRef = useRef<HTMLDivElement | null>(null);
 
 	useLayoutEffect(() => {
@@ -117,6 +125,7 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 		ro?.observe(el);
 		return () => ro?.disconnect();
 	}, [recentExpanded, recentPages]);
+
 	const me = getAccount();
 	const instance = getInstance();
 
@@ -128,31 +137,75 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 				setPage(res);
 				const others = await pakkiApi<Misskey.entities.Page[]>('users/pages', { userId: res.user.id, limit: 6 }).catch(() => []);
 				setRecentPages(others);
+			} else if (hubTab === 'my' && me) {
+				const mine = await pakkiApi<Misskey.entities.Page[]>('i/pages', { limit: 24 }).catch(() => []);
+				setHubPages(Array.isArray(mine) ? mine : []);
+			} else if (hubTab === 'liked' && me) {
+				const likes = await pakkiApi<Array<{ id: string; page: Misskey.entities.Page }>>('i/page-likes', { limit: 24 }).catch(() => []);
+				setHubPages(Array.isArray(likes) ? likes.map((l) => l.page) : []);
 			} else {
 				const featured = await pakkiApi<Misskey.entities.Page[]>('pages/featured', {}).catch(() => []);
-				setFeaturedPages(featured);
+				setHubPages(Array.isArray(featured) ? featured : []);
 			}
 		} finally {
 			setLoading(false);
 		}
-	}, [acct, pageName]);
+	}, [acct, hubTab, me, pageName]);
 
 	useEffect(() => {
+		setEditorState({ open: false });
 		void loadPage();
 	}, [loadPage]);
 
+	if (editorState.open) {
+		return (
+			<PageEditorView
+				pageId={editorState.pageId}
+				onCancel={() => setEditorState({ open: false })}
+				onSaved={(saved) => {
+					setEditorState({ open: false });
+					setPage(saved);
+					navigateTo(`/@${saved.user.username}/pages/${saved.name}`);
+				}}
+			/>
+		);
+	}
+
 	if (!acct || !pageName) {
 		return (
-			<PageWithHeader title={i18n.ts.pages} icon="ti ti-news">
-				<div className="_spacer" style={{ '--MI_SPACER-w': '900px' } as CSSProperties}>
-					{loading ? (
-						<div className={headerStyles.moreCenter}><LoadingSpinner /></div>
-					) : (
-						<div className={cardStyles.userGrid}>
-							{featuredPages.map((p) => <PagePreviewCard key={p.id} page={p} />)}
+			<PageWithHeader
+				title={i18n.ts.pages}
+				icon="news"
+				actions={me ? [{ icon: 'plus', text: tr(i18n.ts._pages?.newPage, i18n.ts.create), handler: () => setEditorState({ open: true }) }] : []}
+			>
+				<PullToRefresh onRefresh={loadPage}>
+					<div className="_spacer" style={{ '--MI_SPACER-w': '900px' } as CSSProperties}>
+						<div className="_gaps">
+							<Tabs
+								value={hubTab}
+								onChange={setHubTab}
+								items={[
+									{ key: 'featured', label: tr(i18n.ts._pages?.featured, i18n.ts.featured), icon: 'sparkles' },
+									...(me ? [
+										{ key: 'my' as const, label: tr(i18n.ts._pages?.my, 'My pages'), icon: 'user' },
+										{ key: 'liked' as const, label: tr(i18n.ts._pages?.liked, 'Liked'), icon: 'heart' },
+									] : []),
+								]}
+							/>
+							<SwipeableView tabs={me ? HUB_TABS : (['featured'] as const)} activeTab={hubTab} onChangeTab={setHubTab}>
+								{loading ? (
+									<div className={headerStyles.moreCenter}><Spinner size="md" inline /></div>
+								) : hubPages.length === 0 ? (
+									<div className={headerStyles.moreCenter} style={{ opacity: 0.7 }}>{i18n.ts.nothing}</div>
+								) : (
+									<div className={cardStyles.userGrid}>
+										{hubPages.map((p) => <PagePreviewCard key={p.id} page={p} />)}
+									</div>
+								)}
+							</SwipeableView>
 						</div>
-					)}
-				</div>
+					</div>
+				</PullToRefresh>
 			</PageWithHeader>
 		);
 	}
@@ -177,7 +230,7 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 		>
 			<div className="_spacer" style={{ '--MI_SPACER-w': '800px' } as CSSProperties}>
 				{loading || !page ? (
-					<div className={headerStyles.moreCenter}><LoadingSpinner /></div>
+					<div className={headerStyles.moreCenter}><Spinner size="md" inline /></div>
 				) : (
 					<div className="_gaps">
 						<div className={styles.pageMain}>
@@ -212,12 +265,12 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 										</div>
 										<div className={styles.bannerActions}>
 											{me?.id === page.userId && (
-												<button type="button" className={cx('_button', styles.actionIconBtn)} onClick={() => navigateTo(`/pages/edit/${page.id}`)}>
-													<i className="ti ti-pencil ti-fw" />
+												<button type="button" className={cx('_button', styles.actionIconBtn)} onClick={() => setEditorState({ open: true, pageId: page.id })}>
+													<Icon name="pencil" size={16} />
 												</button>
 											)}
 											<button type="button" className={cx('_button', styles.actionIconBtn)} onClick={() => openPostForm({ initialText: `${page.title || page.name} ${urlStr}` })}>
-												<i className="ti ti-share ti-fw" />
+												<Icon name="share" size={16} />
 											</button>
 										</div>
 									</div>
@@ -237,25 +290,24 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 							</div>
 
 							<div className={styles.pageActions}>
-								<button
-									type="button"
-									className={cx('_button', headerStyles.pakkiBtn, headerStyles.pakkiBtnLike, page.isLiked && headerStyles.pakkiBtnPrimary)}
+								<Button
+									variant={page.isLiked ? 'love' : 'default'}
+									icon="heart"
 									onClick={() => void toggleLike()}
 								>
-									<i className={page.isLiked ? 'ti ti-heart-off' : 'ti ti-heart'} />
-									{page.likedCount > 0 && <span>{page.likedCount}</span>}
-								</button>
+									{page.likedCount > 0 ? page.likedCount : tr(i18n.ts._pages?.like, i18n.ts.like)}
+								</Button>
 								<div className={styles.pageActionsRight}>
 									{me?.id === page.userId && (
-										<button type="button" className={cx('_button', styles.actionIconBtn)} onClick={() => navigateTo(`/pages/edit/${page.id}`)}>
-											<i className="ti ti-pencil ti-fw" />
+										<button type="button" className={cx('_button', styles.actionIconBtn)} onClick={() => setEditorState({ open: true, pageId: page.id })}>
+											<Icon name="pencil" size={16} />
 										</button>
 									)}
-									<button type="button" className={cx('_button', styles.actionIconBtn)} onClick={async () => { await copyToClipboard(urlStr); showToast(i18n.ts.copiedToClipboard); }}>
-										<i className="ti ti-link ti-fw" />
+									<button type="button" className={cx('_button', styles.actionIconBtn)} onClick={() => { copyToClipboard(urlStr); showToast(i18n.ts.copiedToClipboard); }}>
+										<Icon name="link" size={16} />
 									</button>
 									<button type="button" className={cx('_button', styles.actionIconBtn)} onClick={() => openPostForm({ initialText: `${page.title || page.name} ${urlStr}` })}>
-										<i className="ti ti-share ti-fw" />
+										<Icon name="share" size={16} />
 									</button>
 									{me && (
 										<button
@@ -264,12 +316,12 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 											onClick={(ev) => {
 												const rect = ev.currentTarget.getBoundingClientRect();
 												openContextMenu([
-													{ text: i18n.ts.copyLink, icon: 'ti ti-link', action: () => copyToClipboard(urlStr) },
-													{ text: i18n.ts.share, icon: 'ti ti-share', action: () => { openPostForm({ initialText: `${page.title || page.name} ${urlStr}` }); } },
+													{ text: i18n.ts.copyLink, icon: 'link', action: () => copyToClipboard(urlStr) },
+													{ text: i18n.ts.share, icon: 'share', action: () => { openPostForm({ initialText: `${page.title || page.name} ${urlStr}` }); } },
 												], rect.left, rect.bottom + 6);
 											}}
 										>
-											<i className="ti ti-dots ti-fw" />
+											<Icon name="dots" size={16} />
 										</button>
 									)}
 								</div>
@@ -289,9 +341,9 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 							</div>
 
 							<div className={styles.pageDate}>
-								<div><i className="ti ti-clock" /> {i18n.ts.createdAt}: <TimeText time={page.createdAt} mode="detail" /></div>
+								<div><Icon name="clock" size={14} /> {i18n.ts.createdAt}: <TimeText time={page.createdAt} mode="detail" /></div>
 								{page.createdAt !== page.updatedAt && (
-									<div><i className="ti ti-clock-edit" /> {i18n.ts.updatedAt}: <TimeText time={page.updatedAt} mode="detail" /></div>
+									<div><Icon name="clock" size={14} /> {i18n.ts.updatedAt}: <TimeText time={page.updatedAt} mode="detail" /></div>
 								)}
 							</div>
 						</div>
@@ -300,12 +352,12 @@ export const PagesView = memo(({ acct, pageName }: { acct?: string; pageName?: s
 							<div className={cx('_panel', styles.recentWrap)}>
 								<header className={styles.recentHead}>
 									<div className={styles.recentTitle}>
-										<span className={styles.recentTitleIcon}><i className="ti ti-clock" /></span>
+										<span className={styles.recentTitleIcon}><Icon name="clock" size={15} /></span>
 										{i18n.ts.recentPosts}
 									</div>
 									<div className={styles.recentHeadSub}>
 										<button type="button" className={cx('_button', styles.recentToggleBtn)} onClick={() => setRecentOpen((v) => !v)}>
-											<i className={recentOpen ? 'ti ti-chevron-up' : 'ti ti-chevron-down'} />
+											<Icon name={recentOpen ? 'chevron-up' : 'chevron-down'} size={16} />
 										</button>
 									</div>
 								</header>
