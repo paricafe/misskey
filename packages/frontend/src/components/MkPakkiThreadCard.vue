@@ -40,11 +40,7 @@ const compactedTree = computed(() => compactPakkiThreadTree(props.tree));
 	background: var(--pakki-surface);
 	overflow: clip;
 	padding-bottom: 4px;
-	transition: background-color 140ms var(--pakki-ease-out);
-
-	&:hover {
-		background: var(--pakki-surface-hover);
-	}
+	-webkit-tap-highlight-color: transparent;
 }
 
 @container (max-width: 450px) {

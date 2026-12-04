@@ -27,10 +27,15 @@ SPDX-License-Identifier: AGPL-3.0-only
 </div>
 </template>
 <script lang="ts" setup>
-import { ref, useTemplateRef, computed, nextTick, watch } from 'vue';
+import { ref, useTemplateRef, computed, nextTick, onUnmounted, watch } from 'vue';
+import { ui } from '@@/js/config.js';
 import type { Tab } from '@/components/global/MkPageHeader.tabs.vue';
 import { isHorizontalSwipeSwiping as isSwiping } from '@/utility/touch.js';
 import { prefer } from '@/preferences.js';
+import { getCurrentUiMode, isPakkiUiMode } from '@/ui/ui-modes.js';
+
+const PAKKI_LEFT_EDGE_SWIPE_PX = 28;
+const isPakkiUi = isPakkiUiMode(ui) || getCurrentUiMode(ui) === 'pakki';
 
 const rootEl = useTemplateRef('rootEl');
 
@@ -84,6 +89,8 @@ function touchStart(event: TouchEvent) {
 	if (!canTrackSwipe()) return;
 
 	if (event.touches.length !== 1) return;
+
+	if (isPakkiUi && event.touches[0].clientX <= PAKKI_LEFT_EDGE_SWIPE_PX) return;
 
 	blockedByInnerScroll = hasSomethingToDoWithXSwipe(event.target as HTMLElement);
 	if (blockedByInnerScroll) return;
@@ -286,6 +293,7 @@ function hasSomethingToDoWithXSwipe(el: HTMLElement) {
 }
 
 const transitionName = ref<'swipeAnimationLeft' | 'swipeAnimationRight' | undefined>(undefined);
+let transitionResetTimer: number | null = null;
 
 watch(tabModel, (newTab, oldTab) => {
 	const newIndex = props.tabs.findIndex(tab => tab.key === newTab);
@@ -297,9 +305,20 @@ watch(tabModel, (newTab, oldTab) => {
 		transitionName.value = 'swipeAnimationRight';
 	}
 
-	window.setTimeout(() => {
+	if (transitionResetTimer != null) {
+		window.clearTimeout(transitionResetTimer);
+	}
+	transitionResetTimer = window.setTimeout(() => {
+		transitionResetTimer = null;
 		transitionName.value = undefined;
 	}, 400);
+});
+
+onUnmounted(() => {
+	if (transitionResetTimer != null) {
+		window.clearTimeout(transitionResetTimer);
+		transitionResetTimer = null;
+	}
 });
 </script>
 

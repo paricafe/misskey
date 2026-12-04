@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div :class="$style.branchRoot" :data-pakki-thread-node="node.note.id">
+<div ref="branchRootEl" :class="$style.branchRoot" :data-pakki-thread-node="node.note.id">
 	<MkPakkiThreadFold
 		v-if="hasSelfFoldAbove"
 		:fetchNoteId="node.gapFetchNoteId"
@@ -20,17 +20,19 @@ SPDX-License-Identifier: AGPL-3.0-only
 		v-if="node.isPageReply"
 		:note="node.note"
 		:embeddedInThread="true"
-		:threadContinue="showLineBelow"
+		:threadContinue="showLineBelow || singleChildHasFold"
 		:threadLineScale="lineScaleBelow"
 		:withHardMute="true"
 		:mock="mock"
 	/>
 	<MkNoteSub
 		v-else
+		ref="parentSubRef"
 		:note="node.note"
 		:class="[$style.subNode, { [$style.subNodeNested]: !isRoot || hasSelfFoldAbove }]"
 		:threadContinue="showLineBelow"
 		:threadLineScale="lineScaleBelow"
+		:hasFoldBelow="singleChildHasFold"
 		:hideReplyIcon="true"
 		:data-pakki-thread-root="isRoot ? 'true' : undefined"
 	/>
@@ -158,6 +160,8 @@ const emit = defineEmits<{
 	(ev: 'leadingGapLine', payload: { connected: boolean; scale: number }): void;
 }>();
 
+const branchRootEl = ref<HTMLDivElement | null>(null);
+const parentSubRef = ref<{ threadLineEl?: HTMLDivElement | null } | null>(null);
 const leadingChildLine = ref<{ connected: boolean; scale: number }>({
 	connected: false,
 	scale: 0,
@@ -195,23 +199,49 @@ const siblingsToggleLabel = computed(() => formatPakkiCopy(
 ));
 const fullDiscussionLabel = computed(() => formatPakkiCopy('viewFullDiscussion', props.node.fullThreadNoteCount));
 
+const singleChildHasFold = computed(() => Boolean(singleChild.value && hasNodeFoldAbove(singleChild.value)));
+
 const showLineBelow = computed(() => {
 	if (showParallelBlock.value) return true;
 	if (!singleChild.value) return false;
-	if (hasNodeFoldAbove(singleChild.value)) {
+	if (singleChildHasFold.value) {
 		return leadingChildLine.value.connected;
 	}
 	return true;
 });
 
 const lineScaleBelow = computed(() => {
-	if (singleChild.value && hasNodeFoldAbove(singleChild.value)) {
+	if (singleChildHasFold.value) {
 		return leadingChildLine.value.scale;
 	}
 	return 1;
 });
 
+function applyThreadLineDomStyle(el: HTMLElement, scale: number): void {
+	const s = Math.max(0, Math.min(1, scale));
+	if (s >= 0.999) {
+		el.style.transform = '';
+		el.style.opacity = '';
+	} else {
+		el.style.transform = `scaleY(${s.toFixed(4)})`;
+		el.style.opacity = s <= 0.005 ? '0' : Math.min(1, s / 0.35).toFixed(3);
+	}
+}
+
+function resolveOwnThreadLineEl(): HTMLElement | null {
+	if (parentSubRef.value?.threadLineEl) return parentSubRef.value.threadLineEl;
+	return branchRootEl.value?.querySelector<HTMLElement>(':scope > div > article > div > [data-pakki-thread-line="true"]') ?? null;
+}
+
 function onLeadingChildGapLine(payload: { connected: boolean; scale: number }): void {
+	const lineEl = resolveOwnThreadLineEl();
+	if (lineEl) {
+		applyThreadLineDomStyle(lineEl, payload.scale);
+		if (payload.scale <= 0.001 || payload.scale >= 0.999) {
+			leadingChildLine.value = payload;
+		}
+		return;
+	}
 	leadingChildLine.value = payload;
 }
 
@@ -517,11 +547,19 @@ onBeforeUnmount(() => {
 	line-height: 1.3;
 	text-decoration: none;
 	cursor: pointer;
-	transition: background-color 140ms var(--pakki-ease-out);
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
-	&:hover {
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+			text-decoration: none;
+		}
+	}
+
+	&:active:not(:disabled) {
 		background: var(--pakki-surface-hover);
-		text-decoration: none;
+		transform: scale(0.97);
 	}
 }
 

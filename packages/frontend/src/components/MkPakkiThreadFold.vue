@@ -7,9 +7,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 <div ref="stageWrapEl" :class="$style.stageWrap" data-pakki-thread-fold-stage="true">
 	<div ref="foldRowEl" :class="$style.foldRow" data-pakki-thread-fold="true">
 		<div
-			v-if="showIdleDots"
 			ref="dotsEl"
-			:class="$style.threadDots"
+			:class="[$style.threadDots, { [$style.threadDotsHidden]: !showIdleDots }]"
 			data-pakki-thread-dots="true"
 			aria-hidden="true"
 		>
@@ -18,10 +17,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<span></span>
 		</div>
 		<div
-			v-if="showSpine"
 			ref="spineEl"
-			:class="$style.threadFoldSpine"
-			:style="{ transform: `scaleY(${spineScale.toFixed(4)})` }"
+			:class="[$style.threadFoldSpine, { [$style.threadFoldSpineSettled]: expanded && !animating }]"
 			data-pakki-thread-fold-spine="true"
 			aria-hidden="true"
 		></div>
@@ -41,49 +38,34 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 
 	<div
-		v-if="morphItems.length > 0"
+		ref="morphLayerEl"
 		:class="$style.morphLayer"
 		data-pakki-thread-morph="true"
 		aria-hidden="true"
 	>
-		<template v-for="item in morphItems" :key="item.index">
-			<div
-				v-if="item.kind === 'avatar'"
-				data-pakki-thread-morph-avatar="true"
-				:class="$style.morphAvatarItem"
-				:style="{
-					width: `${item.targetSize}px`,
-					height: `${item.targetSize}px`,
-					left: `${item.centerX - item.targetSize / 2}px`,
-					transform: `translate3d(0, ${(item.currentCenterY - item.targetSize / 2).toFixed(2)}px, 0) scale(${item.scale.toFixed(4)})`,
-					borderRadius: item.borderRadius,
-				}"
+		<div
+			v-for="slotIdx in MORPH_SLOTS"
+			:key="`av-${slotIdx}`"
+			:ref="(el) => setMorphAvEl(slotIdx, el)"
+			data-pakki-thread-morph-avatar="true"
+			:class="$style.morphAvatarItem"
+		>
+			<span :ref="(el) => setMorphDotEl(slotIdx, el)" :class="$style.morphDotCore"></span>
+			<img
+				v-if="notesMounted && morphAvatarUrls[slotIdx]"
+				:ref="(el) => setMorphImgEl(slotIdx, el)"
+				:src="morphAvatarUrls[slotIdx]!"
+				alt=""
+				:class="$style.morphAvatarImg"
 			>
-				<span
-					:class="$style.morphDotCore"
-					:style="{ opacity: item.dotOpacity.toFixed(3) }"
-				></span>
-				<img
-					v-if="item.avatarUrl"
-					:src="item.avatarUrl"
-					alt=""
-					:class="$style.morphAvatarImg"
-					:style="{ opacity: item.imgOpacity.toFixed(3), borderRadius: item.borderRadius }"
-				>
-			</div>
-			<div
-				v-else
-				data-pakki-thread-morph-line="true"
-				:class="$style.morphLineItem"
-				:style="{
-					left: `${item.centerX - 1.75}px`,
-					width: `${item.width.toFixed(2)}px`,
-					height: `${item.height.toFixed(2)}px`,
-					transform: `translate3d(${((3.5 - item.width) / 2).toFixed(2)}px, ${item.top.toFixed(2)}px, 0)`,
-					opacity: item.opacity.toFixed(3),
-				}"
-			></div>
-		</template>
+		</div>
+		<div
+			v-for="slotIdx in MORPH_SLOTS"
+			:key="`ln-${slotIdx}`"
+			:ref="(el) => setMorphLnEl(slotIdx, el)"
+			data-pakki-thread-morph-line="true"
+			:class="$style.morphLineItem"
+		></div>
 	</div>
 
 	<div
@@ -103,14 +85,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<div
 				v-for="(mid, idx) in displayNotes"
 				:key="mid.id"
-				:style="middleRowStyle(idx)"
+				:ref="(el) => setRowWrapEl(idx, el)"
+				:data-pakki-morph-mask="idx < MAX_MORPH_AVATARS ? 'true' : undefined"
 			>
 				<MkNoteSub
 					:note="mid"
 					:class="[$style.replyTo, $style.replyToNested]"
 					:threadContinue="true"
 					:hideReplyIcon="true"
-					:hideAvatar="maskedAvatarIndices.has(idx)"
 					data-pakki-thread-middle-note="true"
 				/>
 			</div>
@@ -121,6 +103,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import type { ComponentPublicInstance } from 'vue';
 import type * as Misskey from 'misskey-js';
 import MkNoteSub from '@/components/MkNoteSub.vue';
 import MkLoading from '@/components/global/MkLoading.vue';
@@ -128,7 +111,7 @@ import { prefer } from '@/preferences.js';
 import { mainRouter } from '@/router.js';
 import { getStaticImageUrl } from '@/utility/media-proxy.js';
 import { formatPakkiCopy, getPakkiCopy } from '@/utility/pakki-copy.js';
-import { clamp, easeOutCubic, lerp, runPakkiTween, shouldAnimatePakki } from '@/utility/pakki-motion.js';
+import { clamp, easeOutCubic, lerp, remapProgress, runPakkiTween, shouldAnimatePakki } from '@/utility/pakki-motion.js';
 import type { PakkiMotionHandle } from '@/utility/pakki-motion.js';
 import { fetchThreadConversation, getCachedThreadConversation } from '@/utility/thread-conversation-cache.js';
 
@@ -170,9 +153,10 @@ type MeasuredDotsPlan = {
 	lineTargets: Array<{ top: number; height: number }>;
 };
 
-const EXPAND_DURATION_MS = 480;
-const COLLAPSE_DURATION_MS = 380;
+const EXPAND_DURATION_MS = 440;
+const COLLAPSE_DURATION_MS = 340;
 const MAX_MORPH_AVATARS = 3;
+const MORPH_SLOTS = [0, 1, 2] as const;
 
 const props = defineProps<{
 	fetchNoteId?: string | null;
@@ -191,8 +175,35 @@ const stageWrapEl = ref<HTMLDivElement | null>(null);
 const foldRowEl = ref<HTMLDivElement | null>(null);
 const spineEl = ref<HTMLDivElement | null>(null);
 const dotsEl = ref<HTMLDivElement | null>(null);
+const morphLayerEl = ref<HTMLDivElement | null>(null);
 const middleWrapEl = ref<HTMLDivElement | null>(null);
 const middleInnerEl = ref<HTMLDivElement | null>(null);
+
+const morphAvEls: Array<HTMLDivElement | null> = [null, null, null];
+const morphDotEls: Array<HTMLSpanElement | null> = [null, null, null];
+const morphImgEls: Array<HTMLImageElement | null> = [null, null, null];
+const morphLnEls: Array<HTMLDivElement | null> = [null, null, null];
+const rowWrapEls: Array<HTMLDivElement | null> = [];
+
+function setMorphAvEl(idx: number, el: Element | ComponentPublicInstance | null): void {
+	morphAvEls[idx] = el instanceof HTMLDivElement ? el : null;
+}
+
+function setMorphDotEl(idx: number, el: Element | ComponentPublicInstance | null): void {
+	morphDotEls[idx] = el instanceof HTMLSpanElement ? el : null;
+}
+
+function setMorphImgEl(idx: number, el: Element | ComponentPublicInstance | null): void {
+	morphImgEls[idx] = el instanceof HTMLImageElement ? el : null;
+}
+
+function setMorphLnEl(idx: number, el: Element | ComponentPublicInstance | null): void {
+	morphLnEls[idx] = el instanceof HTMLDivElement ? el : null;
+}
+
+function setRowWrapEl(idx: number, el: Element | ComponentPublicInstance | null): void {
+	rowWrapEls[idx] = el instanceof HTMLDivElement ? el : null;
+}
 
 const hasInlineNotes = computed(() => (props.inlineNotes?.length ?? 0) > 0);
 const foldIdentityKey = computed(() => [
@@ -209,10 +220,6 @@ const expanded = ref(false);
 const loading = ref(false);
 const animating = ref(false);
 const notesMounted = ref(false);
-const animProgress = ref(0);
-const spineScale = ref(0);
-const morphItems = ref<MorphItem[]>([]);
-const maskedAvatarIndices = ref<Set<number>>(new Set());
 
 const useAnimation = computed(() => shouldAnimatePakki());
 
@@ -256,21 +263,18 @@ const toggleLabel = computed(() => {
 });
 
 const showIdleDots = computed(() => !expanded.value && !animating.value);
-const showSpine = computed(() => expanded.value || animating.value);
+const morphAvatarUrls = computed<Array<string | null>>(() => (
+	MORPH_SLOTS.map((idx) => {
+		const note = displayNotes.value[idx];
+		return note ? resolveMorphAvatarUrl(note) : null;
+	})
+));
 
 let activeMotion: PakkiMotionHandle | null = null;
 let runToken = 0;
+let currentProgress = 0;
 let currentHeightPx = 0;
 let lastPlan: MeasuredDotsPlan | null = null;
-
-function middleRowStyle(index: number): Record<string, string> | undefined {
-	if (!animating.value) return undefined;
-	const p = clamp((animProgress.value - index * 0.05) / 0.85, 0, 1);
-	return {
-		opacity: p.toFixed(3),
-		transform: `translate3d(0, ${((1 - p) * -6).toFixed(2)}px, 0)`,
-	};
-}
 
 function cancelMotion(): void {
 	if (activeMotion) {
@@ -279,23 +283,54 @@ function cancelMotion(): void {
 	}
 }
 
+function hideAllMorphSlots(): void {
+	if (morphLayerEl.value) {
+		morphLayerEl.value.style.display = 'none';
+	}
+	for (const i of MORPH_SLOTS) {
+		const av = morphAvEls[i];
+		const ln = morphLnEls[i];
+		if (av) av.style.display = 'none';
+		if (ln) ln.style.display = 'none';
+	}
+}
+
+function clearRowInlineStyles(): void {
+	for (let i = 0; i < rowWrapEls.length; i++) {
+		const row = rowWrapEls[i];
+		if (!row) continue;
+		row.style.opacity = '';
+		row.style.transform = '';
+	}
+}
+
 function clearInlineHeight(): void {
 	if (middleWrapEl.value) {
 		middleWrapEl.value.style.height = '';
+		middleWrapEl.value.style.opacity = '';
 	}
 }
 
 function settleImmediate(nextExpanded: boolean): void {
 	runToken++;
 	cancelMotion();
+	if (stageWrapEl.value) {
+		delete stageWrapEl.value.dataset.pakkiMorphActive;
+	}
+	hideAllMorphSlots();
+	clearRowInlineStyles();
+	if (spineEl.value) {
+		spineEl.value.style.transform = nextExpanded ? 'scaleY(1)' : '';
+		spineEl.value.style.opacity = nextExpanded ? '1' : '';
+	}
 	animating.value = false;
-	morphItems.value = [];
-	maskedAvatarIndices.value = new Set();
 	expanded.value = nextExpanded;
 	notesMounted.value = nextExpanded;
-	animProgress.value = nextExpanded ? 1 : 0;
-	spineScale.value = nextExpanded ? 1 : 0;
+	currentProgress = nextExpanded ? 1 : 0;
 	currentHeightPx = nextExpanded && middleInnerEl.value ? middleInnerEl.value.scrollHeight : 0;
+	if (!nextExpanded) {
+		rowWrapEls.length = 0;
+	}
 	clearInlineHeight();
 	emit('lineProgress', {
 		connected: nextExpanded,
@@ -308,6 +343,7 @@ function resetAll(): void {
 	loadedConversation.value = props.fetchNoteId
 		? getCachedThreadConversation(props.fetchNoteId)
 		: null;
+	lastPlan = null;
 	settleImmediate(false);
 }
 
@@ -326,23 +362,27 @@ function measureExpansionPlan(): MeasuredDotsPlan | null {
 
 	const stageRect = stageEl.getBoundingClientRect();
 	const foldRowRect = foldRowEl.value?.getBoundingClientRect();
+	const innerRect = innerEl.getBoundingClientRect();
 	const foldRowHeight = foldRowRect ? Math.max(20, foldRowRect.height) : 24;
 	const foldRowCenterY = foldRowRect
 		? (foldRowRect.top - stageRect.top + foldRowRect.height / 2)
 		: foldRowHeight / 2;
 
 	const totalHeight = Math.max(0, innerEl.scrollHeight);
-	const avatarEls = Array.from(innerEl.querySelectorAll<HTMLElement>('[data-pakki-thread-avatar="true"]'));
-	const avatarCount = Math.min(MAX_MORPH_AVATARS, displayNotes.value.length, avatarEls.length);
+	const rowEls = Array.from(innerEl.querySelectorAll<HTMLElement>('[data-pakki-morph-mask="true"]'));
 	const targets: MeasuredDotsPlan['targets'] = [];
 
-	for (let i = 0; i < avatarCount; i++) {
-		const rect = avatarEls[i].getBoundingClientRect();
+	const maxRows = Math.min(MAX_MORPH_AVATARS, displayNotes.value.length, rowEls.length);
+	for (let i = 0; i < maxRows; i++) {
+		const avatarEl = rowEls[i].querySelector<HTMLElement>('[data-pakki-thread-avatar="true"]');
+		if (!avatarEl) continue;
+		const rect = avatarEl.getBoundingClientRect();
 		const note = displayNotes.value[i];
 		const size = rect.width > 0 ? rect.width : 40;
+		const relTop = rect.top - innerRect.top;
 		targets.push({
 			x: rect.left - stageRect.left + size / 2,
-			centerY: rect.top - stageRect.top + size / 2,
+			centerY: foldRowHeight + relTop + size / 2,
 			size,
 			avatarUrl: resolveMorphAvatarUrl(note),
 		});
@@ -370,7 +410,7 @@ function measureExpansionPlan(): MeasuredDotsPlan | null {
 		};
 	});
 
-	const extraDotCount = Math.max(0, 3 - avatarCount);
+	const extraDotCount = Math.max(0, 3 - targets.length);
 	const lineTargets: MeasuredDotsPlan['lineTargets'] = [];
 	if (extraDotCount > 0) {
 		const lastAvatar = targets[targets.length - 1];
@@ -417,7 +457,7 @@ function buildMorphFrame(plan: MeasuredDotsPlan, eased: number, curH: number): M
 				currentCenterY: curY,
 				targetSize: tgt.size,
 				scale: curScale,
-				borderRadius: localP < 0.25 ? '999px' : 'var(--pakki-radius-avatar, 28%)',
+				borderRadius: localP < 0.2 ? '999px' : 'var(--pakki-radius-avatar, 26%)',
 				dotOpacity,
 				imgOpacity,
 				avatarUrl: tgt.avatarUrl,
@@ -445,6 +485,52 @@ function buildMorphFrame(plan: MeasuredDotsPlan, eased: number, curH: number): M
 	return items;
 }
 
+function writeMorphSlotsToDom(plan: MeasuredDotsPlan, curP: number, curH: number): void {
+	const frames = buildMorphFrame(plan, curP, curH);
+	if (morphLayerEl.value) {
+		morphLayerEl.value.style.display = 'block';
+	}
+	for (const i of MORPH_SLOTS) {
+		const av = morphAvEls[i];
+		const ln = morphLnEls[i];
+		if (av) av.style.display = 'none';
+		if (ln) ln.style.display = 'none';
+	}
+	for (const item of frames) {
+		if (item.kind === 'avatar') {
+			const av = morphAvEls[item.index];
+			const dot = morphDotEls[item.index];
+			const img = morphImgEls[item.index];
+			if (!av) continue;
+			av.style.display = 'block';
+			av.style.width = `${item.targetSize}px`;
+			av.style.height = `${item.targetSize}px`;
+			av.style.left = `${item.centerX - item.targetSize / 2}px`;
+			av.style.borderRadius = item.borderRadius;
+			av.style.transform = `translate3d(0, ${(item.currentCenterY - item.targetSize / 2).toFixed(2)}px, 0) scale(${item.scale.toFixed(4)})`;
+			if (dot) dot.style.opacity = item.dotOpacity.toFixed(3);
+			if (img) {
+				if (item.avatarUrl) {
+					img.style.display = 'block';
+					img.style.opacity = item.imgOpacity.toFixed(3);
+					img.style.borderRadius = item.borderRadius;
+				} else {
+					img.style.display = 'none';
+				}
+			}
+		} else {
+			const ln = morphLnEls[item.index];
+			if (!ln) continue;
+			ln.style.display = 'block';
+			ln.style.left = `${item.centerX - 1.75}px`;
+			ln.style.width = `${item.width.toFixed(2)}px`;
+			ln.style.height = `${item.height.toFixed(2)}px`;
+			ln.style.transform = `translate3d(${((3.5 - item.width) / 2).toFixed(2)}px, ${item.top.toFixed(2)}px, 0)`;
+			ln.style.opacity = item.opacity.toFixed(3);
+		}
+	}
+}
+
 function runTransition(expanding: boolean): void {
 	const wrapEl = middleWrapEl.value;
 	const innerEl = middleInnerEl.value;
@@ -468,17 +554,50 @@ function runTransition(expanding: boolean): void {
 	const token = ++runToken;
 	cancelMotion();
 
-	const fromP = animating.value ? animProgress.value : (expanding ? 0 : 1);
+	const fromP = animating.value ? currentProgress : (expanding ? 0 : 1);
 	const toP = expanding ? 1 : 0;
 	const fromH = animating.value ? currentHeightPx : (expanding ? 0 : wrapEl.getBoundingClientRect().height || plan.totalHeight);
 	const toH = expanding ? plan.totalHeight : 0;
 	const duration = expanding ? EXPAND_DURATION_MS : COLLAPSE_DURATION_MS;
+	const rowCount = displayNotes.value.length;
 
+	const applyFrame = (curP: number, curH: number) => {
+		if (middleWrapEl.value) {
+			middleWrapEl.value.style.height = `${curH.toFixed(1)}px`;
+			middleWrapEl.value.style.opacity = '1';
+		}
+
+		const rootLineScale = remapProgress(curP, 0, 0.7);
+		const curSpine = remapProgress(curP, 0.14, 0.72);
+		if (spineEl.value) {
+			spineEl.value.style.transform = `scaleY(${curSpine.toFixed(4)})`;
+			spineEl.value.style.opacity = curSpine <= 0.005 ? '0' : Math.min(1, curSpine / 0.35).toFixed(3);
+		}
+		emit('lineProgress', {
+			connected: curP > 0.001,
+			scale: rootLineScale,
+		});
+
+		for (let idx = 0; idx < rowCount; idx++) {
+			const row = rowWrapEls[idx];
+			if (!row) continue;
+			const p = clamp((curP - idx * 0.05) / 0.78, 0, 1);
+			row.style.opacity = p.toFixed(3);
+			row.style.transform = `translate3d(0, ${((1 - p) * -4).toFixed(2)}px, 0)`;
+		}
+
+		writeMorphSlotsToDom(plan, curP, curH);
+	};
+
+	currentProgress = fromP;
+	currentHeightPx = fromH;
+	applyFrame(fromP, fromH);
+	if (stageWrapEl.value) {
+		stageWrapEl.value.dataset.pakkiMorphActive = 'true';
+	}
 	animating.value = true;
 	expanded.value = expanding;
 	notesMounted.value = true;
-	maskedAvatarIndices.value = new Set(plan.targets.map((_, idx) => idx));
-	wrapEl.style.height = `${fromH.toFixed(1)}px`;
 
 	activeMotion = runPakkiTween({
 		durationMs: duration,
@@ -492,21 +611,9 @@ function runTransition(expanding: boolean): void {
 			}
 			const curP = lerp(fromP, toP, easedT);
 			const curH = lerp(fromH, toH, easedT);
-
-			animProgress.value = curP;
+			currentProgress = curP;
 			currentHeightPx = curH;
-			if (middleWrapEl.value) {
-				middleWrapEl.value.style.height = `${curH.toFixed(1)}px`;
-			}
-
-			const rootLineScale = clamp(curP / 0.45, 0, 1);
-			const curSpine = clamp((curP - 0.14) / 0.56, 0, 1);
-			spineScale.value = curSpine;
-			emit('lineProgress', {
-				connected: curP > 0.001,
-				scale: rootLineScale,
-			});
-			morphItems.value = buildMorphFrame(plan, curP, curH);
+			applyFrame(curP, curH);
 		},
 		onComplete: () => {
 			if (token === runToken) {
@@ -590,6 +697,16 @@ onBeforeUnmount(() => {
 <style lang="scss" module>
 .stageWrap {
 	position: relative;
+
+	&[data-pakki-morph-active='true'] {
+		.threadDots {
+			opacity: 0;
+		}
+
+		[data-pakki-morph-mask='true'] [data-pakki-thread-avatar='true'] {
+			opacity: 0;
+		}
+	}
 }
 
 .foldRow {
@@ -621,6 +738,10 @@ onBeforeUnmount(() => {
 	}
 }
 
+.threadDotsHidden {
+	opacity: 0;
+}
+
 .threadFoldSpine {
 	position: absolute;
 	top: -2px;
@@ -629,9 +750,16 @@ onBeforeUnmount(() => {
 	width: 2px;
 	border-radius: 999px;
 	background: var(--pakki-thread-line);
+	transform: scaleY(0);
+	opacity: 0;
 	transform-origin: top center;
 	pointer-events: none;
-	will-change: transform;
+	will-change: transform, opacity;
+}
+
+.threadFoldSpineSettled {
+	transform: scaleY(1);
+	opacity: 1;
 }
 
 .threadExpandBtn {
@@ -655,10 +783,18 @@ onBeforeUnmount(() => {
 	font-weight: 600;
 	line-height: 1.3;
 	cursor: pointer;
-	transition: background-color 140ms var(--pakki-ease-out);
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
-	&:hover {
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
+	}
+
+	&:active:not(:disabled) {
 		background: var(--pakki-surface-hover);
+		transform: scale(0.97);
 	}
 }
 
@@ -675,6 +811,7 @@ onBeforeUnmount(() => {
 }
 
 .morphLayer {
+	display: none;
 	position: absolute;
 	inset: 0;
 	pointer-events: none;
@@ -683,6 +820,7 @@ onBeforeUnmount(() => {
 }
 
 .morphAvatarItem {
+	display: none;
 	position: absolute;
 	top: 0;
 	transform-origin: center center;
@@ -699,13 +837,14 @@ onBeforeUnmount(() => {
 
 .morphAvatarImg {
 	position: relative;
-	display: block;
+	display: none;
 	width: 100%;
 	height: 100%;
 	object-fit: cover;
 }
 
 .morphLineItem {
+	display: none;
 	position: absolute;
 	top: 0;
 	border-radius: 999px;

@@ -169,13 +169,17 @@
 	background: transparent;
 	color: var(--MI_THEME-fg);
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
 	transition: background-color 140ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-press);
 
-	&:hover {
-		background: var(--pakki-surface);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface);
+		}
 	}
 
 	&:active {
+		background: var(--pakki-surface);
 		transform: scale(0.97);
 	}
 }
@@ -223,14 +227,19 @@
 	text-align: left;
 	cursor: pointer;
 	box-sizing: border-box;
+	-webkit-tap-highlight-color: transparent;
 	transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-press);
 
-	&:hover {
-		background: var(--pakki-surface);
-		color: var(--MI_THEME-fg);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface);
+			color: var(--MI_THEME-fg);
+		}
 	}
 
 	&:active:not(.navItemDragging) {
+		background: var(--pakki-surface);
+		color: var(--MI_THEME-fg);
 		transform: scale(0.98);
 	}
 
@@ -343,13 +352,17 @@
 	justify-content: center;
 	gap: 8px;
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
 	transition: background-color 140ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-press);
 
-	&:hover {
-		background: var(--pakki-cta-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-cta-hover);
+		}
 	}
 
 	&:active {
+		background: var(--pakki-cta-hover);
 		transform: scale(0.97);
 	}
 }
@@ -385,6 +398,7 @@
 	font-size: 14px;
 	font-weight: 700;
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
 	transition: background-color 140ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-press);
 
 	&:active:not(.navItemDragging) {
@@ -396,6 +410,16 @@
 	border: none;
 	background: var(--pakki-cta-bg);
 	color: var(--pakki-cta-fg);
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-cta-hover);
+		}
+	}
+
+	&:active {
+		background: var(--pakki-cta-hover);
+	}
 }
 
 .visitorBtnGhost {
@@ -403,7 +427,13 @@
 	background: var(--pakki-surface-control);
 	color: var(--MI_THEME-fg);
 
-	&:hover {
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-control-hover);
+		}
+	}
+
+	&:active {
 		background: var(--pakki-surface-control-hover);
 	}
 }
@@ -422,13 +452,17 @@
 	text-align: left;
 	cursor: pointer;
 	box-sizing: border-box;
+	-webkit-tap-highlight-color: transparent;
 	transition: background-color 140ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-press);
 
-	&:hover {
-		background: var(--pakki-surface-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
 	}
 
 	&:active:not(.navItemDragging) {
+		background: var(--pakki-surface-hover);
 		transform: scale(0.98);
 	}
 

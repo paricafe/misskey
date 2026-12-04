@@ -75,6 +75,7 @@ export type PageHeaderProps = {
 	actions?: PageHeaderItem[] | null;
 	thin?: boolean;
 	hideTitle?: boolean;
+	hideTitleOnDesktop?: boolean;
 	canOmitTitle?: boolean;
 	displayMyAvatar?: boolean;
 };
@@ -133,7 +134,12 @@ function goBack(): void {
 	goBackInApp('/');
 }
 
-const hideTitle = computed(() => inject('shouldOmitHeaderTitle', false) || props.hideTitle || (props.canOmitTitle && props.tabs.length > 0));
+const hideTitle = computed(() =>
+	inject('shouldOmitHeaderTitle', false)
+	|| props.hideTitle
+	|| (props.canOmitTitle && props.tabs.length > 0)
+	|| (Boolean(props.hideTitleOnDesktop) && isPakkiUi.value && !narrow.value && props.tabs.length > 0),
+);
 const thin_ = props.thin || inject('shouldHeaderThin', false);
 
 const hasTabs = computed(() => props.tabs.length > 0);
@@ -373,9 +379,16 @@ onUnmounted(() => {
 		background: transparent;
 		color: var(--MI_THEME-fg);
 		font-size: 19px;
+		-webkit-tap-highlight-color: transparent;
 		transition: background-color 140ms var(--pakki-ease-out);
 
-		&:hover {
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				background: var(--pakki-surface-control);
+			}
+		}
+
+		&:active {
 			background: var(--pakki-surface-control);
 		}
 	}
@@ -401,9 +414,16 @@ onUnmounted(() => {
 		background: var(--pakki-surface-control);
 		color: var(--MI_THEME-fg);
 		font-size: 1.1rem;
+		-webkit-tap-highlight-color: transparent;
 		transition: background-color 140ms var(--pakki-ease-out);
 
-		&:hover {
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				background: var(--pakki-surface-control-hover);
+			}
+		}
+
+		&:active {
 			background: var(--pakki-surface-control-hover);
 		}
 	}
@@ -421,6 +441,11 @@ onUnmounted(() => {
 
 		&.slim {
 			--height: 48px;
+		}
+
+		.tabs {
+			min-width: 0;
+			flex: 0 1 auto;
 		}
 	}
 
@@ -457,8 +482,16 @@ onUnmounted(() => {
 		corner-shape: var(--pakki-corner);
 		background: var(--pakki-surface-control);
 		color: var(--pakki-fg-muted);
+		-webkit-tap-highlight-color: transparent;
 
-		&:hover {
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				background: var(--pakki-surface-control-hover);
+				color: var(--MI_THEME-fg);
+			}
+		}
+
+		&:active {
 			background: var(--pakki-surface-control-hover);
 			color: var(--MI_THEME-fg);
 		}
@@ -466,6 +499,18 @@ onUnmounted(() => {
 		&.highlighted {
 			color: var(--pakki-cta-fg);
 			background: var(--pakki-cta-bg);
+
+			@media (hover: hover) and (pointer: fine) {
+				&:hover {
+					background: var(--pakki-cta-hover);
+					color: var(--pakki-cta-fg);
+				}
+			}
+
+			&:active {
+				background: var(--pakki-cta-hover);
+				color: var(--pakki-cta-fg);
+			}
 		}
 	}
 }

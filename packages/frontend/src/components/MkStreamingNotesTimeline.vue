@@ -4,8 +4,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<component :is="prefer.s.enablePullToRefresh ? MkPullToRefresh : 'div'" :refresher="() => reloadTimeline()">
-	<MkLoading v-if="paginator.fetching.value"/>
+<component :is="prefer.s.enablePullToRefresh ? MkPullToRefresh : 'div'" :refresher="prefer.s.enablePullToRefresh ? onPullRefresh : undefined">
+	<MkLoading v-if="paginator.fetching.value && !pullRefreshing"/>
+
+	<div v-else-if="paginator.fetching.value"></div>
 
 	<MkError v-else-if="paginator.error.value" @retry="paginator.init()"/>
 
@@ -456,6 +458,17 @@ onUnmounted(() => {
 	disconnectChannel();
 });
 
+const pullRefreshing = ref(false);
+
+async function onPullRefresh(): Promise<void> {
+	pullRefreshing.value = true;
+	try {
+		await reloadTimeline();
+	} finally {
+		pullRefreshing.value = false;
+	}
+}
+
 function reloadTimeline() {
 	return new Promise<void>((res) => {
 		adInsertionCounter = 0;
@@ -622,8 +635,14 @@ defineExpose({
 		corner-shape: var(--pakki-corner);
 		box-shadow: var(--pakki-shadow-floating);
 		font-weight: 700;
+		-webkit-tap-highlight-color: transparent;
 
-		&:hover,
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				background: var(--pakki-cta-hover);
+			}
+		}
+
 		&:active {
 			background: var(--pakki-cta-hover);
 		}
@@ -653,9 +672,17 @@ defineExpose({
 		background: transparent;
 		color: var(--pakki-fg-muted);
 		margin-top: 2px;
+		-webkit-tap-highlight-color: transparent;
 		transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out);
 
-		&:hover {
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				background: var(--pakki-surface-control);
+				color: var(--MI_THEME-fg);
+			}
+		}
+
+		&:active {
 			background: var(--pakki-surface-control);
 			color: var(--MI_THEME-fg);
 		}

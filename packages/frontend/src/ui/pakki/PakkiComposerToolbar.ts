@@ -45,7 +45,7 @@ type PakkiComposerToolbarProps = {
 	onPickEmoji: (anchorEl: HTMLElement | null) => void;
 	onToggleCw: () => void;
 	onToggleAdvancedTools: () => void;
-	onCycleVisibility: () => void;
+	onPickVisibility: (anchorEl: HTMLElement | null) => void;
 	onToggleLocalOnly: () => void;
 	onChangeReactionAcceptance: (value: PakkiReactionAcceptance) => void;
 	onOpenFullEditor: () => void;
@@ -69,7 +69,7 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 	onPickEmoji,
 	onToggleCw,
 	onToggleAdvancedTools,
-	onCycleVisibility,
+	onPickVisibility,
 	onToggleLocalOnly,
 	onChangeReactionAcceptance,
 	onOpenFullEditor,
@@ -117,9 +117,10 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 					type: 'button',
 					disabled: submitting,
 					className: cx(composerStyles.pillToggle, composerStyles.pillToggleActive),
+					'aria-haspopup': 'menu',
 					'aria-label': `${i18n.ts.visibility}: ${visInfo.label}`,
 					title: i18n.ts.visibility,
-					onClick: onCycleVisibility,
+					onClick: (ev) => onPickVisibility(ev.currentTarget),
 				},
 				h('i', { className: visInfo.icon }),
 				h('span', null, visInfo.label),

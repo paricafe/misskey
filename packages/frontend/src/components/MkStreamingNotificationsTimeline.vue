@@ -4,8 +4,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<component :is="prefer.s.enablePullToRefresh ? MkPullToRefresh : 'div'" :refresher="() => reload()">
-	<MkLoading v-if="paginator.fetching.value"/>
+<component :is="prefer.s.enablePullToRefresh ? MkPullToRefresh : 'div'" :refresher="prefer.s.enablePullToRefresh ? onPullRefresh : undefined">
+	<MkLoading v-if="paginator.fetching.value && !pullRefreshing"/>
+
+	<div v-else-if="paginator.fetching.value"></div>
 
 	<MkError v-else-if="paginator.error.value" @retry="paginator.init()"/>
 
@@ -43,7 +45,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { onUnmounted, onMounted, computed, provide, useTemplateRef, markRaw, watch } from 'vue';
+import { onUnmounted, onMounted, computed, provide, ref, useTemplateRef, markRaw, watch } from 'vue';
 import * as Misskey from 'misskey-js';
 import { notificationTypes } from 'misskey-js';
 import { useInterval } from '@@/js/use-interval.js';
@@ -167,6 +169,17 @@ function onNotification(notification: Misskey.entities.Notification) {
 	}
 }
 
+const pullRefreshing = ref(false);
+
+async function onPullRefresh(): Promise<void> {
+	pullRefreshing.value = true;
+	try {
+		await reload();
+	} finally {
+		pullRefreshing.value = false;
+	}
+}
+
 function reload() {
 	return paginator.reload();
 }
@@ -279,9 +292,17 @@ defineExpose({
 		corner-shape: var(--pakki-corner);
 		background: transparent;
 		color: var(--pakki-fg-muted);
+		-webkit-tap-highlight-color: transparent;
 		transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out);
 
-		&:hover {
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				background: var(--pakki-surface-control);
+				color: var(--MI_THEME-fg);
+			}
+		}
+
+		&:active {
 			background: var(--pakki-surface-control);
 			color: var(--MI_THEME-fg);
 		}

@@ -60,8 +60,16 @@
 	font-size: 19px;
 	flex-shrink: 0;
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 120ms var(--pakki-ease-out);
 
-	&:hover {
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-control);
+		}
+	}
+
+	&:active {
 		background: var(--pakki-surface-control);
 	}
 }
@@ -91,6 +99,18 @@
 	font-size: 15px;
 	font-weight: 700;
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 120ms var(--pakki-ease-out);
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-control);
+		}
+	}
+
+	&:active {
+		background: var(--pakki-surface-control);
+	}
 }
 
 .mobileBrandIcon {
@@ -193,9 +213,17 @@
 	font-weight: 500;
 	white-space: nowrap;
 	cursor: pointer;
-	transition: color 140ms var(--pakki-ease-out);
+	-webkit-tap-highlight-color: transparent;
+	transition: color 140ms var(--pakki-ease-out), background-color 120ms var(--pakki-ease-out);
 
-	&:hover {
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			color: var(--MI_THEME-fg);
+		}
+	}
+
+	&:active:not(.tabButtonActive) {
+		background: var(--pakki-surface-hover);
 		color: var(--MI_THEME-fg);
 	}
 
@@ -244,19 +272,33 @@
 	color: var(--MI_THEME-fg);
 	font-size: 17px;
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
 	transition: background-color 140ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-press);
 
-	&:hover {
-		background: var(--pakki-surface-control-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-control-hover);
+		}
 	}
 
 	&:active {
+		background: var(--pakki-surface-control-hover);
 		transform: scale(0.94);
 	}
 
 	&.iconBtnActive {
 		color: var(--pakki-cta-fg);
 		background: var(--pakki-cta-bg);
+
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				background: var(--pakki-cta-hover);
+			}
+		}
+
+		&:active {
+			background: var(--pakki-cta-hover);
+		}
 	}
 }
 
@@ -291,9 +333,16 @@
 	font-size: 13px;
 	text-align: left;
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
 	transition: background-color 120ms var(--pakki-ease-out);
 
-	&:hover {
+	@media (hover: hover) and (pointer: fine) {
+		&:hover:not(:disabled) {
+			background: var(--pakki-surface-hover);
+		}
+	}
+
+	&:active:not(:disabled) {
 		background: var(--pakki-surface-hover);
 	}
 
@@ -385,7 +434,19 @@
 	font-size: 12px;
 	font-weight: 600;
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
 	transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out);
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover:not(.uiSegActive) {
+			color: var(--MI_THEME-fg);
+		}
+	}
+
+	&:active:not(.uiSegActive) {
+		background: var(--pakki-surface-hover);
+		color: var(--MI_THEME-fg);
+	}
 
 	&.uiSegActive {
 		background: var(--pakki-cta-bg);

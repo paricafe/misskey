@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { watch, watchEffect } from 'vue';
+import { defineAsyncComponent, watch, watchEffect } from 'vue';
 import { host as instanceHost, instanceName as configInstanceName, ui } from '@@/js/config.js';
 import { classifyViewport, isTimelinePath } from './layout-rules.js';
 import {
@@ -339,6 +339,28 @@ export function createPakkiBridge(options: {
 			const target = resolveConnectedAnchor(anchorEl);
 			if (!target) return;
 			emojiPicker.show(target, onChosen);
+		},
+		pickVisibility: (anchorEl, current, onChange) => {
+			const { dispose } = os.popup(defineAsyncComponent(() => import('@/components/MkVisibilityPicker.vue')), {
+				currentVisibility: current.visibility,
+				isSilenced: Boolean($i?.isSilenced),
+				anchorElement: resolveConnectedAnchor(anchorEl),
+			}, {
+				changeVisibility: (v) => {
+					const nextLocalOnly = v === 'specified' ? false : current.localOnly;
+					if (prefer.s.rememberNoteVisibility) {
+						store.set('visibility', v);
+						if (v === 'specified') {
+							store.set('localOnly', false);
+						}
+					}
+					onChange({
+						visibility: v,
+						localOnly: nextLocalOnly,
+					});
+				},
+				closed: () => dispose(),
+			});
 		},
 		pickUser: async () => {
 			if (!$i) return null;

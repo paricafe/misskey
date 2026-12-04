@@ -12,7 +12,7 @@ import {
 } from './drawer-gesture.js';
 import type { PakkiDrawerDragEventDetail } from './drawer-gesture.js';
 import { cx, h } from './h.js';
-import { shouldUseWideLayout } from './layout-rules.js';
+import { isPakkiPeerRoute, shouldUseWideLayout } from './layout-rules.js';
 import { PakkiNavRail } from './PakkiNavRail.js';
 import { PakkiSideDrawer } from './PakkiSideDrawer.js';
 import { PakkiTopBar } from './PakkiTopBar.js';
@@ -29,10 +29,31 @@ type PakkiAppProps = {
 	onSlotsReady: (slots: PakkiSlotTargets) => void;
 };
 
+const LEFT_EDGE_SWIPE_THRESHOLD_PX = 28;
+
 function isEditableElement(target: EventTarget | null): boolean {
 	if (!(target instanceof HTMLElement)) return false;
 	const tag = target.tagName;
 	return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+function hasActiveModalOverlay(): boolean {
+	const modals = window.document.querySelectorAll('._modalBg');
+	for (const node of modals) {
+		const root = node.parentElement;
+		if (root && window.getComputedStyle(root).display === 'none') continue;
+		if (window.getComputedStyle(node).display === 'none') continue;
+		return true;
+	}
+	return false;
+}
+
+function findTouchById(touches: TouchList, id: number): Touch | null {
+	for (let i = 0; i < touches.length; i++) {
+		const touch = touches[i];
+		if (touch && touch.identifier === id) return touch;
+	}
+	return null;
 }
 
 export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
@@ -98,6 +119,11 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 
 	const wideLayout = shouldUseWideLayout(snapshot.fullPath, snapshot.pageNeedWideArea, wideOverride);
 	const isMobile = snapshot.viewport === 'mobile';
+	const isPeerRoute = isPakkiPeerRoute(
+		snapshot.fullPath,
+		Boolean(snapshot.user),
+		Boolean(snapshot.user?.chatAvailable),
+	);
 	const hideRightRail = isMobile || snapshot.viewport !== 'desktop' || wideLayout;
 	const drawerOpen = overlay.kind === 'drawer';
 	const drawerOpenRef = useRef(drawerOpen);
@@ -353,6 +379,113 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 			resetShieldDrag();
 		};
 	}, [applyStageDragOffset, drawerOpen, finishStageDrag]);
+
+	useEffect(() => {
+		const stage = stageElRef.current;
+		if (!isMobile || drawerOpen || !isPeerRoute || overlay.kind !== 'none' || !stage) return;
+
+		let touchId: number | null = null;
+		let startX = 0;
+		let startY = 0;
+		let lastX = 0;
+		let lastTime = 0;
+		let velocityX = 0;
+		let dragging = false;
+		let aborted = false;
+
+		const resetEdgeDrag = () => {
+			touchId = null;
+			dragging = false;
+			aborted = false;
+			velocityX = 0;
+		};
+
+		const onTouchStart = (ev: TouchEvent) => {
+			if (ev.touches.length !== 1 || drawerDragXRef.current != null) return;
+			const touch = ev.touches[0];
+			if (!touch || touch.clientX > LEFT_EDGE_SWIPE_THRESHOLD_PX) return;
+			if (isEditableElement(ev.target)) return;
+			if (ev.target instanceof Element && ev.target.closest('[role="dialog"], [role="menu"], [aria-modal="true"], ._popup, ._modalBg, [data-pakki-mobile-dock="true"]')) {
+				return;
+			}
+			if (hasActiveModalOverlay()) return;
+
+			touchId = touch.identifier;
+			startX = touch.clientX;
+			startY = touch.clientY;
+			lastX = touch.clientX;
+			lastTime = Date.now();
+			velocityX = 0;
+			dragging = false;
+			aborted = false;
+		};
+
+		const onTouchMove = (ev: TouchEvent) => {
+			if (touchId == null || aborted) return;
+			const touch = findTouchById(ev.touches, touchId);
+			if (!touch) return;
+			const dx = touch.clientX - startX;
+			const dy = touch.clientY - startY;
+			if (!dragging) {
+				if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+				if (dx <= 0 || Math.abs(dy) > Math.abs(dx) * 1.1) {
+					aborted = true;
+					return;
+				}
+				dragging = true;
+				drawerWidthRef.current = resolvePakkiDrawerWidth(window.innerWidth);
+			}
+			if (ev.cancelable) {
+				ev.preventDefault();
+			}
+			const now = Date.now();
+			const dt = now - lastTime;
+			if (dt > 0) {
+				velocityX = (touch.clientX - lastX) / dt;
+			}
+			lastX = touch.clientX;
+			lastTime = now;
+			applyStageDragOffset(dx);
+		};
+
+		const onTouchFinish = (ev: TouchEvent, canceled: boolean) => {
+			if (touchId == null) return;
+			const touch = findTouchById(ev.changedTouches, touchId);
+			if (!touch) return;
+			if (dragging) {
+				const drawerWidth = drawerWidthRef.current;
+				const offsetPx = clampPakkiDrawerOffset(touch.clientX - startX, drawerWidth);
+				const recentVelocity = Date.now() - lastTime > 120 ? 0 : velocityX;
+				const shouldOpen = shouldOpenPakkiDrawerOnRelease({
+					offsetPx,
+					drawerWidth,
+					velocityX: recentVelocity,
+					wasOpen: false,
+					canceled,
+				});
+				finishStageDrag(shouldOpen ? { kind: 'drawer' } : { kind: 'none' });
+			}
+			resetEdgeDrag();
+		};
+
+		const onTouchEnd = (ev: TouchEvent) => onTouchFinish(ev, false);
+		const onTouchCancel = (ev: TouchEvent) => onTouchFinish(ev, true);
+
+		stage.addEventListener('touchstart', onTouchStart, { passive: true });
+		stage.addEventListener('touchmove', onTouchMove, { passive: false });
+		stage.addEventListener('touchend', onTouchEnd, { passive: true });
+		stage.addEventListener('touchcancel', onTouchCancel, { passive: true });
+		return () => {
+			stage.removeEventListener('touchstart', onTouchStart);
+			stage.removeEventListener('touchmove', onTouchMove);
+			stage.removeEventListener('touchend', onTouchEnd);
+			stage.removeEventListener('touchcancel', onTouchCancel);
+			if (dragging) {
+				finishStageDrag();
+			}
+			resetEdgeDrag();
+		};
+	}, [applyStageDragOffset, drawerOpen, finishStageDrag, isMobile, isPeerRoute, overlay.kind]);
 
 	useEffect(() => {
 		if (!isMobile) {

@@ -53,10 +53,18 @@ body[data-ui='pakki'] {
 		border: none;
 		border-radius: var(--pakki-radius-md);
 		corner-shape: var(--pakki-corner);
+		-webkit-tap-highlight-color: transparent;
 	}
 
-	._buttonPrimary:hover,
-	._buttonGradate:hover {
+	@media (hover: hover) and (pointer: fine) {
+		._buttonPrimary:hover,
+		._buttonGradate:hover {
+			background: var(--pakki-cta-hover) !important;
+		}
+	}
+
+	._buttonPrimary:active,
+	._buttonGradate:active {
 		background: var(--pakki-cta-hover) !important;
 	}
 
@@ -79,8 +87,10 @@ body[data-ui='pakki'] {
 		text-underline-offset: 2px;
 	}
 
-	._link:hover {
-		text-decoration: underline;
+	@media (hover: hover) and (pointer: fine) {
+		._link:hover {
+			text-decoration: underline;
+		}
 	}
 
 	#pakki-page-slot ._pageContainer {
@@ -161,9 +171,17 @@ body[data-ui='pakki'] {
 		> .group > .items > .item {
 			border-radius: calc(var(--pakki-radius-lg) - 6px);
 			corner-shape: var(--pakki-corner);
+			-webkit-tap-highlight-color: transparent;
 			transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out), box-shadow 140ms var(--pakki-ease-out);
 
-			&:hover {
+			@media (hover: hover) and (pointer: fine) {
+				&:hover {
+					background: var(--pakki-surface-hover);
+					color: var(--MI_THEME-fg);
+				}
+			}
+
+			&:active {
 				background: var(--pakki-surface-hover);
 				color: var(--MI_THEME-fg);
 			}
@@ -181,7 +199,19 @@ body[data-ui='pakki'] {
 			padding: 0;
 
 			> .items > .item {
-				&:hover {
+				-webkit-tap-highlight-color: transparent;
+
+				@media (hover: hover) and (pointer: fine) {
+					&:hover {
+						color: var(--MI_THEME-fg);
+
+						> .icon {
+							background: var(--pakki-surface-hover);
+						}
+					}
+				}
+
+				&:active {
 					color: var(--MI_THEME-fg);
 
 					> .icon {
@@ -201,8 +231,15 @@ body[data-ui='pakki'] {
 		.searchResultItem {
 			border-radius: var(--pakki-radius-sm);
 			corner-shape: var(--pakki-corner);
+			-webkit-tap-highlight-color: transparent;
 
-			&:hover {
+			@media (hover: hover) and (pointer: fine) {
+				&:hover {
+					background: var(--pakki-surface-hover);
+				}
+			}
+
+			&:active {
 				background: var(--pakki-surface-hover);
 			}
 
@@ -254,9 +291,16 @@ body[data-ui='pakki'] {
 						color: var(--MI_THEME-fg);
 						font-size: 16px;
 						text-decoration: none;
+						-webkit-tap-highlight-color: transparent;
 						transition: background-color 140ms var(--pakki-ease-out);
 
-						&:hover {
+						@media (hover: hover) and (pointer: fine) {
+							&:hover {
+								background: var(--pakki-surface-control-hover);
+							}
+						}
+
+						&:active {
 							background: var(--pakki-surface-control-hover);
 						}
 					}
@@ -323,9 +367,16 @@ body[data-ui='pakki'] {
 					border-radius: var(--pakki-radius-sm);
 					corner-shape: var(--pakki-corner);
 					background: var(--pakki-surface-nested);
+					-webkit-tap-highlight-color: transparent;
 					transition: background-color 140ms var(--pakki-ease-out);
 
-					&:hover {
+					@media (hover: hover) and (pointer: fine) {
+						&:hover {
+							background: var(--pakki-surface-hover);
+						}
+					}
+
+					&:active {
 						background: var(--pakki-surface-hover);
 					}
 

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import type * as Misskey from 'misskey-js';
 import type { UiMode } from '@/ui/ui-modes.js';
 import type { PostFormProps } from '@/types/post-form.js';
 import type { BasicTimelineType } from '@/timelines.js';
@@ -194,6 +195,11 @@ export type PakkiBridgeActions = {
 	toggleFileSensitive: (fileId: string, isSensitive: boolean) => Promise<boolean>;
 	editFileCaption: (fileId: string, currentCaption: string | null) => Promise<string | null | undefined>;
 	pickEmoji: (anchorEl: HTMLElement | null, onChosen: (emoji: string) => void) => void;
+	pickVisibility?: (
+		anchorEl: HTMLElement | null,
+		current: { visibility: Misskey.entities.Note['visibility']; localOnly: boolean },
+		onChange: (next: { visibility: Misskey.entities.Note['visibility']; localOnly: boolean }) => void,
+	) => void;
 	pickUser: () => Promise<PakkiUserLite | null>;
 	switchUi: (target: UiMode) => void;
 	toggleDarkMode: () => Promise<void>;

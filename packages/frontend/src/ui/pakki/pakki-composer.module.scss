@@ -17,8 +17,10 @@
 		align-items: center;
 		padding: 10px 14px;
 
-		&:hover {
-			background: var(--pakki-surface-hover);
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				background: var(--pakki-surface-hover);
+			}
 		}
 
 		.composerAvatar {
@@ -157,9 +159,17 @@
 	font-size: 12px;
 	font-weight: 600;
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
 	transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out), box-shadow 140ms var(--pakki-ease-out);
 
-	&:hover {
+	@media (hover: hover) and (pointer: fine) {
+		&:hover:not(:disabled) {
+			background: var(--pakki-surface-nested);
+			color: var(--MI_THEME-fg);
+		}
+	}
+
+	&:active:not(:disabled) {
 		background: var(--pakki-surface-nested);
 		color: var(--MI_THEME-fg);
 	}
@@ -211,13 +221,17 @@
 	font-size: 14px;
 	font-weight: 700;
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
 	transition: background-color 140ms var(--pakki-ease-out), opacity 140ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-press);
 
-	&:hover:not(:disabled) {
-		background: var(--pakki-cta-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover:not(:disabled) {
+			background: var(--pakki-cta-hover);
+		}
 	}
 
 	&:active:not(:disabled) {
+		background: var(--pakki-cta-hover);
 		transform: scale(0.96);
 	}
 
@@ -288,8 +302,16 @@
 	background: transparent;
 	color: var(--pakki-fg-muted);
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
 
-	&:hover {
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+			color: var(--MI_THEME-fg);
+		}
+	}
+
+	&:active {
 		background: var(--pakki-surface-hover);
 		color: var(--MI_THEME-fg);
 	}
@@ -377,10 +399,19 @@
 	font-size: 10px;
 	font-weight: 700;
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+
+	&:active {
+		background: var(--pakki-surface-hover);
+	}
 
 	&.attachmentActionBtnActive {
 		background: var(--pakki-cta-bg);
 		color: var(--pakki-cta-fg);
+
+		&:active {
+			background: var(--pakki-cta-hover);
+		}
 	}
 }
 

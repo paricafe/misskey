@@ -95,17 +95,32 @@
 	align-items: center;
 	justify-content: center;
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
 	transition: transform 140ms var(--pakki-ease-press), background-color 140ms var(--pakki-ease-out);
 
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-cta-hover);
+		}
+	}
+
 	&:active {
+		background: var(--pakki-cta-hover);
 		transform: scale(0.93);
 	}
 }
 
 .drawerAccountPill {
 	background: var(--pakki-surface-nested);
+	-webkit-tap-highlight-color: transparent;
 
-	&:hover {
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
+	}
+
+	&:active {
 		background: var(--pakki-surface-hover);
 	}
 }
@@ -171,9 +186,16 @@
 	text-align: left;
 	cursor: pointer;
 	box-sizing: border-box;
+	-webkit-tap-highlight-color: transparent;
 	transition: background-color 120ms var(--pakki-ease-out);
 
-	&:hover {
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
+	}
+
+	&:active {
 		background: var(--pakki-surface-hover);
 	}
 }
@@ -250,9 +272,16 @@
 	font-family: inherit;
 	font-size: 13px;
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
 	transition: background-color 120ms var(--pakki-ease-out);
 
-	&:hover {
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
+	}
+
+	&:active {
 		background: var(--pakki-surface-hover);
 	}
 }
@@ -347,9 +376,16 @@
 	text-align: left;
 	cursor: pointer;
 	box-sizing: border-box;
+	-webkit-tap-highlight-color: transparent;
 	transition: background-color 120ms var(--pakki-ease-out);
 
-	&:hover {
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
+	}
+
+	&:active:not(.popoverItemDragging) {
 		background: var(--pakki-surface-hover);
 	}
 }

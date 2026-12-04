@@ -103,9 +103,16 @@
 	text-align: left;
 	cursor: pointer;
 	box-sizing: border-box;
+	-webkit-tap-highlight-color: transparent;
 	transition: background-color 120ms var(--pakki-ease-out);
 
-	&:hover {
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-nested);
+		}
+	}
+
+	&:active {
 		background: var(--pakki-surface-nested);
 	}
 }
@@ -158,9 +165,17 @@
 	font-size: 12px;
 	cursor: pointer;
 	opacity: 1;
+	-webkit-tap-highlight-color: transparent;
 	transition: color 140ms var(--pakki-ease-out), background-color 140ms var(--pakki-ease-out);
 
-	&:hover {
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			color: var(--MI_THEME-fg);
+			background: var(--pakki-surface-hover);
+		}
+	}
+
+	&:active {
 		color: var(--MI_THEME-fg);
 		background: var(--pakki-surface-hover);
 	}
@@ -233,6 +248,11 @@
 	font-size: 14px;
 	text-align: left;
 	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+
+	&:active {
+		background: var(--pakki-surface);
+	}
 
 	&.paletteItemActive {
 		background: var(--pakki-surface);

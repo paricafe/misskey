@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<PageWithHeader v-model:tab="tab" :tabs="headerTabs" :actions="headerActions" :swipable="true">
+<PageWithHeader v-model:tab="tab" :tabs="headerTabs" :actions="headerActions" :swipable="true" :hideTitleOnDesktop="isPakkiUi">
 	<div v-if="user">
 		<XHome v-if="tab === 'home'" :user="user" :refreshUser="refreshUser"/>
 		<XNotes v-else-if="tab === 'notes'" :user="user"/>

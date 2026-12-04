@@ -26,8 +26,6 @@ type PakkiQuickComposerProps = {
 	actions: PakkiBridgeActions;
 };
 
-const VISIBILITY_CYCLE: readonly PakkiNoteVisibility[] = ['public', 'home', 'followers', 'specified'];
-
 export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, actions }) => {
 	const user = snapshot.user;
 	const [expanded, setExpanded] = useState(false);
@@ -159,11 +157,22 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 		});
 	}, [actions, cw, cwOpen, effectiveLocalOnly, effectiveVisibility, text]);
 
-	const handleCycleVisibility = useCallback(() => {
-		const idx = VISIBILITY_CYCLE.indexOf(visibility);
-		const next = VISIBILITY_CYCLE[(idx + 1) % VISIBILITY_CYCLE.length];
-		setVisibility(next);
-	}, [visibility]);
+	const handlePickVisibility = useCallback((anchorEl: HTMLElement | null) => {
+		if (!actions.pickVisibility) return;
+		holdingOpenRef.current = true;
+		actions.pickVisibility(anchorEl, {
+			visibility: effectiveVisibility,
+			localOnly: effectiveLocalOnly,
+		}, (next) => {
+			holdingOpenRef.current = false;
+			setVisibility(next.visibility);
+			setLocalOnly(next.localOnly);
+			setExpanded(true);
+		});
+		window.setTimeout(() => {
+			holdingOpenRef.current = false;
+		}, 350);
+	}, [actions, effectiveLocalOnly, effectiveVisibility]);
 
 	const canSubmit = canPublishQuickNote({
 		text,
@@ -379,7 +388,7 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 			onPickEmoji: handlePickEmoji,
 			onToggleCw: () => setCwOpen((prev) => !prev),
 			onToggleAdvancedTools: () => setMoreToolsOpen((prev) => !prev),
-			onCycleVisibility: handleCycleVisibility,
+			onPickVisibility: handlePickVisibility,
 			onToggleLocalOnly: () => setLocalOnly((prev) => !prev),
 			onChangeReactionAcceptance: setReactionAcceptance,
 			onOpenFullEditor: openFullEditor,

@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<component :is="prefer.s.enablePullToRefresh && pullToRefresh ? MkPullToRefresh : 'div'" :refresher="() => paginator.reload()" @contextmenu.prevent.stop="onContextmenu">
+<component :is="prefer.s.enablePullToRefresh && pullToRefresh ? MkPullToRefresh : 'div'" :refresher="prefer.s.enablePullToRefresh && pullToRefresh ? onPullRefresh : undefined" @contextmenu.prevent.stop="onContextmenu">
 	<div>
 		<MkPaginationControl v-if="props.withControl" :paginator="paginator" style="margin-bottom: 10px"/>
 
@@ -15,7 +15,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:leaveToClass="prefer.s.animation ? $style.transition_fade_leaveTo : ''"
 			:mode="prefer.s.animation ? 'out-in' : undefined"
 		>
-			<MkLoading v-if="paginator.fetching.value"/>
+			<MkLoading v-if="paginator.fetching.value && !pullRefreshing"/>
+
+			<div v-else-if="paginator.fetching.value" key="_pull_refreshing_"></div>
 
 			<MkError v-else-if="paginator.error.value" @retry="paginator.init()"/>
 
@@ -55,7 +57,7 @@ export type MkPaginationOptions = {
 
 <script lang="ts" setup generic="T extends IPaginator">
 import { isLink } from '@@/js/is-link.js';
-import { onMounted, computed, watch, unref } from 'vue';
+import { onMounted, computed, ref, watch, unref } from 'vue';
 import type { UnwrapRef } from 'vue';
 import type { IPaginator } from '@/utility/paginator.js';
 import MkButton from '@/components/MkButton.vue';
@@ -78,6 +80,17 @@ const props = withDefaults(defineProps<MkPaginationOptions & {
 const shouldEnableInfiniteScroll = computed(() => {
 	return prefer.r.enableInfiniteScroll.value && !props.forceDisableInfiniteScroll;
 });
+
+const pullRefreshing = ref(false);
+
+async function onPullRefresh(): Promise<void> {
+	pullRefreshing.value = true;
+	try {
+		await props.paginator.reload();
+	} finally {
+		pullRefreshing.value = false;
+	}
+}
 
 function onContextmenu(ev: PointerEvent) {
 	if (ev.target && isLink(ev.target as HTMLElement)) return;

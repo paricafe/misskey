@@ -1044,19 +1044,34 @@ const keymap = {
 		border-radius: var(--pakki-radius-xs);
 		corner-shape: var(--pakki-corner);
 		color: var(--pakki-fg-muted);
+		-webkit-tap-highlight-color: transparent;
+		transition:
+			background-color 140ms var(--pakki-ease-out),
+			color 140ms var(--pakki-ease-out),
+			transform 120ms var(--pakki-ease-press);
 
-		&:hover {
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				background: var(--pakki-surface-nested);
+				color: var(--MI_THEME-fg);
+			}
+		}
+
+		&:active:not(:disabled) {
 			background: var(--pakki-surface-nested);
 			color: var(--MI_THEME-fg);
+			transform: scale(0.94);
 		}
 
 		&:disabled {
 			opacity: 0.36;
 			cursor: default;
 
-			&:hover {
-				background: transparent;
-				color: var(--pakki-fg-muted);
+			@media (hover: hover) and (pointer: fine) {
+				&:hover {
+					background: transparent;
+					color: var(--pakki-fg-muted);
+				}
 			}
 		}
 	}
@@ -1069,8 +1084,10 @@ const keymap = {
 	.pakkiRenoteActive {
 		color: var(--MI_THEME-success) !important;
 
-		&:hover {
-			color: var(--MI_THEME-success) !important;
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				color: var(--MI_THEME-success) !important;
+			}
 		}
 	}
 

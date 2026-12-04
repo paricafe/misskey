@@ -25,10 +25,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<template v-if="!embeddedInThread && isPakkiThreadMode">
 		<MkNoteSub
 			v-if="hasAncestorAboveParent && rootNote"
+			ref="standaloneRootSubRef"
 			:note="rootNote"
 			:class="$style.replyTo"
 			:threadContinue="!hasCollapsedMiddle || standaloneRootLine.connected"
 			:threadLineScale="hasCollapsedMiddle ? standaloneRootLine.scale : 1"
+			:hasFoldBelow="hasCollapsedMiddle"
 			:hideReplyIcon="true"
 			data-pakki-thread-root="true"
 		/>
@@ -37,7 +39,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:fetchNoteId="appearNote.id"
 			:upperBoundId="rootNote?.id ?? null"
 			:lowerBoundId="parentNote.id"
-			:excludeIds="[appearNote.id]"
+			:excludeIds="standaloneFoldExcludeIds"
 			:mock="mock"
 			@lineProgress="onStandaloneFoldLine"
 		/>
@@ -476,6 +478,8 @@ const parentNote = computed(() => appearNote.reply ?? null);
 const hasAncestorAboveParent = computed(() => (
 	isPakkiThreadMode.value && Boolean(parentNote.value?.replyId)
 ));
+const standaloneRootSubRef = useTemplateRef<{ threadLineEl?: HTMLDivElement | null }>('standaloneRootSubRef');
+const standaloneFoldExcludeIds = computed(() => [appearNote.id]);
 const standaloneRootLine = ref<{ connected: boolean; scale: number }>({
 	connected: false,
 	scale: 0,
@@ -500,10 +504,34 @@ const hasCollapsedMiddle = computed(() => (
 
 const embeddedThreadLineStyle = computed(() => {
 	const s = Math.max(0, Math.min(1, props.threadLineScale ?? 1));
-	return s < 0.999 ? { transform: `scaleY(${s.toFixed(4)})` } : undefined;
+	return s < 0.999
+		? {
+			transform: `scaleY(${s.toFixed(4)})`,
+			opacity: s <= 0.005 ? '0' : Math.min(1, s / 0.35).toFixed(3),
+		}
+		: undefined;
 });
 
+function applyThreadLineDomStyle(el: HTMLElement, scale: number): void {
+	const s = Math.max(0, Math.min(1, scale));
+	if (s >= 0.999) {
+		el.style.transform = '';
+		el.style.opacity = '';
+	} else {
+		el.style.transform = `scaleY(${s.toFixed(4)})`;
+		el.style.opacity = s <= 0.005 ? '0' : Math.min(1, s / 0.35).toFixed(3);
+	}
+}
+
 function onStandaloneFoldLine(payload: { connected: boolean; scale: number }): void {
+	const lineEl = standaloneRootSubRef.value?.threadLineEl ?? null;
+	if (lineEl) {
+		applyThreadLineDomStyle(lineEl, payload.scale);
+		if (payload.scale <= 0.001 || payload.scale >= 0.999) {
+			standaloneRootLine.value = payload;
+		}
+		return;
+	}
 	standaloneRootLine.value = payload;
 }
 
@@ -718,7 +746,7 @@ const keymap = {
 		max-width: 400px;
 	}
 
-	&:hover > .article > .main > .footer > .footerButton {
+	:global(body:not([data-ui='pakki'])) &:hover > .article > .main > .footer > .footerButton {
 		color: var(--MI_THEME-fg);
 	}
 
@@ -1169,10 +1197,13 @@ const keymap = {
 		corner-shape: var(--pakki-corner);
 		background: var(--pakki-surface);
 		overflow: clip;
-		transition: background-color 140ms var(--pakki-ease-out);
+		-webkit-tap-highlight-color: transparent;
 
-		&:hover {
-			background: var(--pakki-surface-hover);
+		&:not(.embeddedRoot) {
+			--pakki-thread-px: 22px;
+			--pakki-thread-edge-px: 22px;
+			--pakki-thread-avatar-col: 40px;
+			--pakki-thread-avatar-gap: 14px;
 		}
 	}
 
@@ -1180,10 +1211,6 @@ const keymap = {
 		border-radius: 0;
 		background: transparent;
 		overflow: visible;
-
-		&:hover {
-			background: transparent;
-		}
 	}
 
 	.muted {
@@ -1246,7 +1273,7 @@ const keymap = {
 		border-radius: 999px;
 		background: var(--pakki-thread-line);
 		transform-origin: top center;
-		will-change: transform;
+		will-change: transform, opacity;
 	}
 
 	.root .replyTo {
@@ -1289,8 +1316,10 @@ const keymap = {
 	.collapsed {
 		background: linear-gradient(0deg, var(--pakki-surface), color(from var(--pakki-surface) srgb r g b / 0));
 
-		&:hover > .collapsedLabel {
-			background: var(--pakki-surface-control-hover);
+		@media (hover: hover) and (pointer: fine) {
+			&:hover > .collapsedLabel {
+				background: var(--pakki-surface-control-hover);
+			}
 		}
 	}
 
@@ -1327,19 +1356,34 @@ const keymap = {
 		border-radius: var(--pakki-radius-xs);
 		corner-shape: var(--pakki-corner);
 		color: var(--pakki-fg-muted);
+		-webkit-tap-highlight-color: transparent;
+		transition:
+			background-color 140ms var(--pakki-ease-out),
+			color 140ms var(--pakki-ease-out),
+			transform 120ms var(--pakki-ease-press);
 
-		&:hover {
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				background: var(--pakki-surface-nested);
+				color: var(--MI_THEME-fg);
+			}
+		}
+
+		&:active:not(:disabled) {
 			background: var(--pakki-surface-nested);
 			color: var(--MI_THEME-fg);
+			transform: scale(0.94);
 		}
 
 		&:disabled {
 			opacity: 0.36;
 			cursor: default;
 
-			&:hover {
-				background: transparent;
-				color: var(--pakki-fg-muted);
+			@media (hover: hover) and (pointer: fine) {
+				&:hover {
+					background: transparent;
+					color: var(--pakki-fg-muted);
+				}
 			}
 		}
 	}
@@ -1352,8 +1396,10 @@ const keymap = {
 	.pakkiRenoteActive {
 		color: var(--MI_THEME-success) !important;
 
-		&:hover {
-			color: var(--MI_THEME-success) !important;
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				color: var(--MI_THEME-success) !important;
+			}
 		}
 	}
 
@@ -1397,6 +1443,13 @@ const keymap = {
 	}
 
 	@container (max-width: 450px) {
+		.root:not(.embeddedRoot) {
+			--pakki-thread-px: 16px;
+			--pakki-thread-edge-px: 16px;
+			--pakki-thread-avatar-col: 36px;
+			--pakki-thread-avatar-gap: 10px;
+		}
+
 		.root .replyTo {
 			padding: 14px 16px 0 16px;
 		}

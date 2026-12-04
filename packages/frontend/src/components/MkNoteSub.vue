@@ -18,7 +18,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				link
 				preview
 			/>
-			<div v-if="showThreadLine" data-pakki-thread-line="true" :class="$style.threadLine" :style="threadLineStyle"></div>
+			<div v-if="showThreadLine" ref="threadLineEl" data-pakki-thread-line="true" :class="$style.threadLine" :style="threadLineStyle"></div>
 		</div>
 		<div :class="[$style.body, { [$style.bodyWithThread]: showThreadLine }]">
 			<MkNoteHeader :class="$style.header" :note="note" :mini="true"/>
@@ -75,12 +75,14 @@ const props = withDefaults(defineProps<{
 	depth?: number;
 	threadContinue?: boolean;
 	threadLineScale?: number;
+	hasFoldBelow?: boolean;
 	hideReplyIcon?: boolean;
 	hideAvatar?: boolean;
 }>(), {
 	depth: 1,
 	threadContinue: false,
 	threadLineScale: 1,
+	hasFoldBelow: false,
 	hideReplyIcon: false,
 	hideAvatar: false,
 });
@@ -88,12 +90,23 @@ const props = withDefaults(defineProps<{
 const isPakkiUi = isPakkiUiMode(ui);
 const muted = ref(props.note && $i ? checkWordMute(props.note, $i, $i.mutedWords) : false);
 
+const threadLineEl = ref<HTMLDivElement | null>(null);
 const showContent = ref(false);
 const replies = ref<Misskey.entities.Note[]>([]);
-const showThreadLine = computed(() => isPakkiUi && (props.threadContinue || (props.detail && (replies.value.length > 0 || props.depth >= 5))));
+const showThreadLine = computed(() => isPakkiUi && (props.threadContinue || props.hasFoldBelow || (props.detail && (replies.value.length > 0 || props.depth >= 5))));
 const threadLineStyle = computed(() => {
-	const s = Math.max(0, Math.min(1, props.threadLineScale ?? 1));
-	return s < 0.999 ? { transform: `scaleY(${s.toFixed(4)})` } : undefined;
+	const raw = props.hasFoldBelow && !props.threadContinue ? 0 : (props.threadLineScale ?? 1);
+	const s = Math.max(0, Math.min(1, raw));
+	return s < 0.999
+		? {
+			transform: `scaleY(${s.toFixed(4)})`,
+			opacity: s <= 0.005 ? '0' : Math.min(1, s / 0.35).toFixed(3),
+		}
+		: undefined;
+});
+
+defineExpose({
+	threadLineEl,
 });
 
 if (props.detail && props.note) {
@@ -256,7 +269,7 @@ if (props.detail && props.note) {
 		border-radius: 999px;
 		background: var(--pakki-thread-line);
 		transform-origin: top center;
-		will-change: transform;
+		will-change: transform, opacity;
 	}
 
 	.avatarMasked {
