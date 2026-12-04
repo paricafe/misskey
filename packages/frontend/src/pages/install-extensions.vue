@@ -57,8 +57,6 @@ import { parseThemeCode } from '@@/js/theme-code.js';
 import { unisonReload } from '@/utility/unison-reload.js';
 import { i18n } from '@/i18n.js';
 import { definePage } from '@/page.js';
-import { ui } from '@@/js/config.js';
-import { isPakkiUiMode } from '@/ui/ui-modes.js';
 
 const uiPhase = ref<'fetching' | 'confirm' | 'error'>('fetching');
 const errorKV = ref<{
@@ -132,14 +130,6 @@ async function _fetch_() {
 
 	switch (res.type) {
 		case 'plugin':
-			if (isPakkiUiMode(ui)) {
-				errorKV.value = {
-					title: i18n.ts._externalResourceInstaller._errors._resourceTypeNotSupported.title,
-					description: i18n.ts._externalResourceInstaller._errors._resourceTypeNotSupported.description,
-				};
-				uiPhase.value = 'error';
-				return;
-			}
 			try {
 				const meta = await parsePluginMeta(res.data);
 				data.value = {
@@ -213,7 +203,6 @@ async function install() {
 
 	switch (data.value.type) {
 		case 'plugin':
-			if (isPakkiUiMode(ui)) return;
 			if (!data.value.meta) return;
 			try {
 				await installPlugin(data.value.raw, data.value.meta as AiScriptPluginMeta);

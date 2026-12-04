@@ -6,9 +6,7 @@
 import { ref, shallowRef, triggerRef } from 'vue';
 import * as Misskey from 'misskey-js';
 import type { ComputedRef, Ref, ShallowRef, UnwrapRef } from 'vue';
-import { ui } from '@@/js/config.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
-import { isPakkiUiMode } from '@/ui/ui-modes.js';
 
 const MAX_ITEMS = 30;
 const MAX_QUEUE_ITEMS = 100;
@@ -79,7 +77,6 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 	enqueue(item: _T): void;
 	releaseQueue(): void;
 	removeItem(id: string): void;
-	removeItemsBy(predicate: (item: _T) => boolean): void;
 	updateItem(id: string, updater: (item: _T) => _T): void;
 }
 
@@ -235,11 +232,9 @@ export class Paginator<
 			apiRes.reverse();
 		}
 
-		if (!isPakkiUiMode(ui)) {
-			for (let i = 0; i < apiRes.length; i++) {
-				const item = apiRes[i];
-				if (i === 3) item._shouldInsertAd_ = true;
-			}
+		for (let i = 0; i < apiRes.length; i++) {
+			const item = apiRes[i];
+			if (i === 3) item._shouldInsertAd_ = true;
 		}
 
 		this.pushItems(apiRes);
@@ -295,11 +290,9 @@ export class Paginator<
 			return;
 		}
 
-		if (!isPakkiUiMode(ui)) {
-			for (let i = 0; i < apiRes.length; i++) {
-				const item = apiRes[i];
-				if (i === 10) item._shouldInsertAd_ = true;
-			}
+		for (let i = 0; i < apiRes.length; i++) {
+			const item = apiRes[i];
+			if (i === 10) item._shouldInsertAd_ = true;
 		}
 
 		if (this.order.value === 'oldest') {
@@ -427,23 +420,10 @@ export class Paginator<
 	}
 
 	public removeItem(id: string): void {
-		this.removeItemsBy(x => x.id === id);
-	}
-
-	public removeItemsBy(predicate: (item: T) => boolean): void {
-		let changed = false;
-		for (let i = this.items.value.length - 1; i >= 0; i--) {
-			if (predicate(this.items.value[i]!)) {
-				this.items.value.splice(i, 1);
-				changed = true;
-			}
-		}
-		if (changed && this.useShallowRef) triggerRef(this.items);
-
-		const nextQueue = this.aheadQueue.filter(item => !predicate(item));
-		if (nextQueue.length !== this.aheadQueue.length) {
-			this.aheadQueue = nextQueue;
-			this.queuedAheadItemsCount.value = this.aheadQueue.length;
+		const index = this.items.value.findIndex(x => x.id === id);
+		if (index !== -1) {
+			this.items.value.splice(index, 1);
+			if (this.useShallowRef) triggerRef(this.items);
 		}
 	}
 

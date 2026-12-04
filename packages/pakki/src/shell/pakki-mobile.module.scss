@@ -8,6 +8,8 @@
 	bottom: calc(8px + env(safe-area-inset-bottom, 0px));
 	left: 8px;
 	right: 8px;
+	max-width: 440px;
+	margin-inline: auto;
 	z-index: 40;
 	display: grid;
 	grid-template-columns: repeat(4, 1fr);
@@ -110,9 +112,9 @@
 	}
 }
 
-.drawerAccountPill {
+.drawerAccountPill.drawerAccountPill {
 	background: var(--pakki-surface-nested);
-	-webkit-tap-highlight-color: transparent;
+	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
@@ -122,6 +124,7 @@
 
 	&:active {
 		background: var(--pakki-surface-hover);
+		transform: scale(0.985);
 	}
 }
 
@@ -187,7 +190,7 @@
 	cursor: pointer;
 	box-sizing: border-box;
 	-webkit-tap-highlight-color: transparent;
-	transition: background-color 120ms var(--pakki-ease-out);
+	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
@@ -197,6 +200,7 @@
 
 	&:active {
 		background: var(--pakki-surface-hover);
+		transform: scale(0.985);
 	}
 }
 
@@ -273,7 +277,7 @@
 	font-size: 13px;
 	cursor: pointer;
 	-webkit-tap-highlight-color: transparent;
-	transition: background-color 120ms var(--pakki-ease-out);
+	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
@@ -283,6 +287,7 @@
 
 	&:active {
 		background: var(--pakki-surface-hover);
+		transform: scale(0.97);
 	}
 }
 
@@ -309,6 +314,7 @@
 	background: var(--pakki-drawer-bg);
 	color: var(--MI_THEME-fg);
 	scrollbar-width: none;
+	outline: none;
 
 	&::-webkit-scrollbar {
 		display: none;
@@ -377,7 +383,7 @@
 	cursor: pointer;
 	box-sizing: border-box;
 	-webkit-tap-highlight-color: transparent;
-	transition: background-color 120ms var(--pakki-ease-out);
+	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
@@ -387,6 +393,7 @@
 
 	&:active:not(.popoverItemDragging) {
 		background: var(--pakki-surface-hover);
+		transform: scale(0.985);
 	}
 }
 

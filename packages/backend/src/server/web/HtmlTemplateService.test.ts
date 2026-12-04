@@ -25,9 +25,11 @@ describe('HtmlTemplateService', () => {
 		const feDir = path.join(rootDir, 'built/_frontend_vite_');
 		const embedDir = path.join(rootDir, 'built/_frontend_embed_vite_');
 		const pakkiDir = path.join(rootDir, 'built/_pakki_vite_');
+		const pakkiStandaloneDir = path.join(rootDir, 'built/_pakki_standalone_vite_');
 		await fs.mkdir(path.join(feDir, 'loader'), { recursive: true });
 		await fs.mkdir(path.join(embedDir, 'loader'), { recursive: true });
 		await fs.mkdir(pakkiDir, { recursive: true });
+		await fs.mkdir(pakkiStandaloneDir, { recursive: true });
 
 		await fs.writeFile(path.join(feDir, 'loader/boot.js'), 'console.log("fe");');
 		await fs.writeFile(path.join(feDir, 'loader/style.css'), 'body{}');
@@ -83,7 +85,19 @@ describe('HtmlTemplateService', () => {
 			},
 		}));
 
-		return { rootDir, feDir, embedDir, pakkiDir };
+		await fs.writeFile(path.join(pakkiStandaloneDir, 'manifest.json'), JSON.stringify({
+			'src/boot.tsx': {
+				file: 'scripts/pakki-standalone-entry.js',
+				isEntry: true,
+				css: ['assets/pakki-standalone.css'],
+				imports: ['_ps1.js'],
+			},
+			'_ps1.js': {
+				file: 'scripts/pakki-standalone-chunk.js',
+			},
+		}));
+
+		return { rootDir, feDir, embedDir, pakkiDir, pakkiStandaloneDir };
 	}
 
 	test('concurrent cold-start getCommonData calls wait for manifest loading and preserve all direct modulePreloads', async () => {
@@ -171,7 +185,7 @@ describe('HtmlTemplateService', () => {
 		expect(embedHtml).toContain('const CLIENT_PRELOADS = ["scripts/e1.js","scripts/e2.js","scripts/e3.js"];');
 	});
 
-	test('loads pakkiViteFiles and injects PAKKI_ENTRY, PAKKI_PRELOADS, and PAKKI_CSS when pakkiManifestExists is true', async () => {
+	test('loads pakkiViteFiles and pakkiStandaloneViteFiles and injects both manifest bindings', async () => {
 		const { rootDir } = await createFixture();
 		const service = new HtmlTemplateService(
 			{
@@ -181,6 +195,7 @@ describe('HtmlTemplateService', () => {
 				frontendManifestExists: true,
 				frontendEmbedManifestExists: true,
 				pakkiManifestExists: true,
+				pakkiStandaloneManifestExists: true,
 			} as never,
 			{ name: 'Test', federation: 'all' } as never,
 			{ packDetailed: vi.fn().mockResolvedValue({ version: '2026.11.1' }) } as never,
@@ -192,10 +207,18 @@ describe('HtmlTemplateService', () => {
 			css: ['assets/pakki.css'],
 			modulePreloads: ['scripts/pakki-chunk.js'],
 		});
+		expect(common.pakkiStandaloneViteFiles).toEqual({
+			entryJs: 'scripts/pakki-standalone-entry.js',
+			css: ['assets/pakki-standalone.css'],
+			modulePreloads: ['scripts/pakki-standalone-chunk.js'],
+		});
 
 		const baseHtml = String(await BasePage({ ...common }));
 		expect(baseHtml).toContain('const PAKKI_ENTRY = "scripts/pakki-entry.js";');
 		expect(baseHtml).toContain('const PAKKI_PRELOADS = ["scripts/pakki-chunk.js"];');
 		expect(baseHtml).toContain('const PAKKI_CSS = ["assets/pakki.css"];');
+		expect(baseHtml).toContain('const PAKKI_STANDALONE_ENTRY = "scripts/pakki-standalone-entry.js";');
+		expect(baseHtml).toContain('const PAKKI_STANDALONE_PRELOADS = ["scripts/pakki-standalone-chunk.js"];');
+		expect(baseHtml).toContain('const PAKKI_STANDALONE_CSS = ["assets/pakki-standalone.css"];');
 	});
 });

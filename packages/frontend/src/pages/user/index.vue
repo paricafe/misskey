@@ -4,10 +4,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<PageWithHeader v-model:tab="tab" :tabs="headerTabs" :actions="headerActions" :swipable="true" :hideTitleOnDesktop="isPakkiUi">
+<PageWithHeader v-model:tab="tab" :tabs="headerTabs" :actions="headerActions" :swipable="true">
 	<div v-if="user">
-		<XHome v-if="tab === 'home'" :user="user" :refreshUser="refreshUser"/>
+		<XHome v-if="tab === 'home'" :user="user" :refreshUser="refreshUser" @showMoreFiles="() => { tab = 'files'; }"/>
 		<XNotes v-else-if="tab === 'notes'" :user="user"/>
+		<XFiles v-else-if="tab === 'files'" :user="user"/>
+		<XActivity v-else-if="tab === 'activity'" :user="user"/>
 		<XAchievements v-else-if="tab === 'achievements'" :user="user"/>
 		<XReactions v-else-if="tab === 'reactions'" :user="user"/>
 		<XClips v-else-if="tab === 'clips'" :user="user"/>
@@ -25,17 +27,17 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { defineAsyncComponent, computed, watch, ref } from 'vue';
 import * as Misskey from 'misskey-js';
-import { ui } from '@@/js/config.js';
 import { acct as getAcct } from '@@/js/user.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { definePage } from '@/page.js';
 import { i18n } from '@/i18n.js';
 import { $i } from '@/i.js';
 import { serverContext, assertServerContext } from '@/server-context.js';
-import { isPakkiUiMode } from '@/ui/ui-modes.js';
 
 const XHome = defineAsyncComponent(() => import('./home.vue'));
 const XNotes = defineAsyncComponent(() => import('./notes.vue'));
+const XFiles = defineAsyncComponent(() => import('./files.vue'));
+const XActivity = defineAsyncComponent(() => import('./activity.vue'));
 const XAchievements = defineAsyncComponent(() => import('./achievements.vue'));
 const XReactions = defineAsyncComponent(() => import('./reactions.vue'));
 const XClips = defineAsyncComponent(() => import('./clips.vue'));
@@ -47,16 +49,6 @@ const XRaw = defineAsyncComponent(() => import('./raw.vue'));
 
 const CTX_USER = !$i && assertServerContext(serverContext, 'user') ? serverContext.user : null;
 
-const isPakkiUi = isPakkiUiMode(ui);
-const PAKKI_EXCLUDED_USER_TABS = new Set(['achievements', 'pages', 'flashs', 'gallery']);
-const REMOVED_USER_TABS = new Set(['files', 'activity']);
-
-function resolveUserTab(page: string): string {
-	if (REMOVED_USER_TABS.has(page)) return 'home';
-	if (isPakkiUi && PAKKI_EXCLUDED_USER_TABS.has(page)) return 'home';
-	return page;
-}
-
 const props = withDefaults(defineProps<{
 	acct: string;
 	page?: string;
@@ -64,11 +56,7 @@ const props = withDefaults(defineProps<{
 	page: 'home',
 });
 
-const tab = ref(resolveUserTab(props.page));
-
-watch(() => props.page, (nextPage) => {
-	tab.value = resolveUserTab(nextPage);
-});
+const tab = ref(props.page);
 
 const user = ref<null | Misskey.entities.UserDetailed>(CTX_USER);
 const error = ref<any>(null);
@@ -113,7 +101,15 @@ const headerTabs = computed(() => user.value ? [{
 	key: 'notes',
 	title: i18n.ts.notes,
 	icon: 'ti ti-pencil',
-}, ...(user.value.host == null && !isPakkiUi ? [{
+}, {
+	key: 'files',
+	title: i18n.ts.files,
+	icon: 'ti ti-photo',
+}, {
+	key: 'activity',
+	title: i18n.ts.activity,
+	icon: 'ti ti-chart-line',
+}, ...(user.value.host == null ? [{
 	key: 'achievements',
 	title: i18n.ts.achievements,
 	icon: 'ti ti-medal',
@@ -129,7 +125,7 @@ const headerTabs = computed(() => user.value ? [{
 	key: 'lists',
 	title: i18n.ts.lists,
 	icon: 'ti ti-list',
-}, ...(!isPakkiUi ? [{
+}, {
 	key: 'pages',
 	title: i18n.ts.pages,
 	icon: 'ti ti-news',
@@ -141,7 +137,7 @@ const headerTabs = computed(() => user.value ? [{
 	key: 'gallery',
 	title: i18n.ts.gallery,
 	icon: 'ti ti-icons',
-}] : []), {
+}, {
 	key: 'raw',
 	title: 'Raw',
 	icon: 'ti ti-code',

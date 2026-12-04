@@ -57,28 +57,4 @@ function skip() {
 	white-space: nowrap;
 	text-overflow: ellipsis;
 }
-
-:global(body[data-ui='pakki']) {
-	.root {
-		--height: 28px;
-		font-size: 12px;
-		padding: 0 14px;
-		box-sizing: border-box;
-		background: var(--pakki-surface);
-		color: var(--pakki-fg-muted);
-		border-bottom: none;
-		border-radius: var(--pakki-radius-md);
-		corner-shape: var(--pakki-corner);
-	}
-
-	.icon {
-		margin-left: 0;
-		margin-right: 6px;
-	}
-
-	.title {
-		padding: 0 8px 0 0;
-		font-weight: 600;
-	}
-}
 </style>

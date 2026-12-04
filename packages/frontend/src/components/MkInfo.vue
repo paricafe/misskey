@@ -53,19 +53,4 @@ function close() {
 	margin-left: auto;
 	padding: 4px;
 }
-
-:global(body[data-ui='pakki']) {
-	.root {
-		background: var(--pakki-surface);
-		color: var(--pakki-fg-muted);
-		border: none;
-		border-radius: var(--pakki-radius-md);
-		corner-shape: var(--pakki-corner);
-
-		&.warn {
-			background: var(--MI_THEME-infoWarnBg);
-			color: var(--MI_THEME-infoWarnFg);
-		}
-	}
-}
 </style>

@@ -35,12 +35,12 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
-	height: 40px;
+	height: 44px;
 	padding: 0 2px;
 
 	.iconBtn {
-		width: 34px;
-		height: 34px;
+		width: 36px;
+		height: 36px;
 		border-radius: var(--pakki-radius-sm);
 	}
 }
@@ -49,8 +49,8 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 34px;
-	height: 34px;
+	width: 36px;
+	height: 36px;
 	padding: 0;
 	border: none;
 	border-radius: var(--pakki-radius-sm);
@@ -61,7 +61,7 @@
 	flex-shrink: 0;
 	cursor: pointer;
 	-webkit-tap-highlight-color: transparent;
-	transition: background-color 120ms var(--pakki-ease-out);
+	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
@@ -71,6 +71,7 @@
 
 	&:active {
 		background: var(--pakki-surface-control);
+		transform: scale(0.94);
 	}
 }
 
@@ -89,6 +90,7 @@
 	gap: 6px;
 	flex: 1 1 auto;
 	min-width: 0;
+	min-height: 36px;
 	padding: 4px 10px;
 	border: none;
 	border-radius: var(--pakki-radius-sm);
@@ -100,7 +102,7 @@
 	font-weight: 700;
 	cursor: pointer;
 	-webkit-tap-highlight-color: transparent;
-	transition: background-color 120ms var(--pakki-ease-out);
+	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
@@ -110,6 +112,7 @@
 
 	&:active {
 		background: var(--pakki-surface-control);
+		transform: scale(0.98);
 	}
 }
 
@@ -135,14 +138,14 @@
 	padding-top: 6px;
 
 	.tabButton {
-		height: 32px;
+		height: 36px;
 		padding: 0 10px;
 		font-size: 13px;
 	}
 
 	.tabAddBtn {
-		width: 40px;
-		height: 40px;
+		width: 44px;
+		height: 44px;
 		border-radius: var(--pakki-radius-md);
 		font-size: 16px;
 	}
@@ -213,8 +216,7 @@
 	font-weight: 500;
 	white-space: nowrap;
 	cursor: pointer;
-	-webkit-tap-highlight-color: transparent;
-	transition: color 140ms var(--pakki-ease-out), background-color 120ms var(--pakki-ease-out);
+	transition: color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press), background-color 110ms var(--pakki-ease-out);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
@@ -222,8 +224,8 @@
 		}
 	}
 
-	&:active:not(.tabButtonActive) {
-		background: var(--pakki-surface-hover);
+	&:active {
+		transform: scale(0.97);
 		color: var(--MI_THEME-fg);
 	}
 
@@ -247,7 +249,9 @@
 	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface-nested);
 	box-shadow: var(--pakki-shadow-segment);
-	transition: transform 240ms var(--pakki-ease-spring, var(--pakki-ease-out)), opacity 140ms var(--pakki-ease-out);
+	transition:
+		transform 240ms var(--pakki-ease-spring, var(--pakki-ease-out)),
+		opacity 140ms var(--pakki-ease-out);
 	pointer-events: none;
 }
 
@@ -439,7 +443,7 @@
 	font-weight: 600;
 	cursor: pointer;
 	-webkit-tap-highlight-color: transparent;
-	transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out);
+	transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover:not(.uiSegActive) {
@@ -450,6 +454,7 @@
 	&:active:not(.uiSegActive) {
 		background: var(--pakki-surface-hover);
 		color: var(--MI_THEME-fg);
+		transform: scale(0.97);
 	}
 
 	&.uiSegActive {

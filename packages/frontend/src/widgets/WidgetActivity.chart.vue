@@ -124,24 +124,4 @@ onMounted(() => {
 	box-sizing: border-box;
 	cursor: all-scroll;
 }
-
-:global(body[data-ui='pakki']) {
-	.root {
-		polyline:nth-child(1) {
-			stroke: var(--MI_THEME-fg);
-		}
-
-		polyline:nth-child(2) {
-			stroke: var(--MI_THEME-love);
-		}
-
-		polyline:nth-child(3) {
-			stroke: var(--pakki-fg-muted);
-		}
-
-		polyline:nth-child(4) {
-			stroke: var(--pakki-border-strong);
-		}
-	}
-}
 </style>

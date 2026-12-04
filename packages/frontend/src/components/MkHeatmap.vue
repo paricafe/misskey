@@ -106,10 +106,7 @@ async function renderChart() {
 
 	await nextTick();
 
-	const isPakki = window.document.documentElement.dataset.ui === 'pakki';
-	const color = isPakki
-		? (store.s.darkMode ? '#ededf0' : '#111113')
-		: (store.s.darkMode ? '#b4e900' : '#86b300');
+	const color = store.s.darkMode ? '#b4e900' : '#86b300';
 
 	const max = values.slice().sort((a, b) => b - a).slice(0, 3).reduce((a, b) => a + b, 0) / 3;
 

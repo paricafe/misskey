@@ -67,14 +67,24 @@
 	const pakkiPreloads = (typeof PAKKI_PRELOADS !== 'undefined' && Array.isArray(PAKKI_PRELOADS)) ? PAKKI_PRELOADS : [];
 	const pakkiCss = (typeof PAKKI_CSS !== 'undefined' && Array.isArray(PAKKI_CSS)) ? PAKKI_CSS : [];
 	const pakkiAvailable = pakkiEntry != null || !CLIENT_ENTRY;
-	const isPakkiStandaloneBoot = !isSafeMode && !explicitLegacyUi && pakkiAvailable
+	const pakkiStandaloneEntry = (typeof PAKKI_STANDALONE_ENTRY !== 'undefined' && typeof PAKKI_STANDALONE_ENTRY === 'string' && PAKKI_STANDALONE_ENTRY.length > 0) ? PAKKI_STANDALONE_ENTRY : null;
+	const pakkiStandalonePreloads = (typeof PAKKI_STANDALONE_PRELOADS !== 'undefined' && Array.isArray(PAKKI_STANDALONE_PRELOADS)) ? PAKKI_STANDALONE_PRELOADS : [];
+	const pakkiStandaloneCss = (typeof PAKKI_STANDALONE_CSS !== 'undefined' && Array.isArray(PAKKI_STANDALONE_CSS)) ? PAKKI_STANDALONE_CSS : [];
+	const pakkiStandaloneAvailable = pakkiStandaloneEntry != null || !CLIENT_ENTRY;
+	const wantsPakkiStandalone = !isSafeMode && !explicitLegacyUi
 		&& (activeUi === 'pakki-standalone' || paramPakki === 'standalone');
-	const isPakkiHybridBoot = !isSafeMode && !isPakkiStandaloneBoot && !explicitLegacyUi && activeUi === 'pakki';
-	const isPakkiBoot = isPakkiStandaloneBoot || isPakkiHybridBoot;
+	const wantsPakki = !isSafeMode && !explicitLegacyUi && !wantsPakkiStandalone
+		&& activeUi === 'pakki';
+	const pakkiTarget = (wantsPakkiStandalone && pakkiStandaloneAvailable)
+		? { prefix: '/pakki_standalone_vite/', entry: pakkiStandaloneEntry, preloads: pakkiStandalonePreloads, css: pakkiStandaloneCss }
+		: (wantsPakki && pakkiAvailable)
+			? { prefix: '/pakki_vite/', entry: pakkiEntry, preloads: pakkiPreloads, css: pakkiCss }
+			: null;
+	const isPakkiBoot = pakkiTarget != null;
 
 	let appEntryUrl;
-	if (isPakkiStandaloneBoot) {
-		appEntryUrl = pakkiEntry ? `/pakki_vite/${pakkiEntry}` : '/pakki_vite/src/boot.tsx';
+	if (pakkiTarget != null) {
+		appEntryUrl = pakkiTarget.entry ? `${pakkiTarget.prefix}${pakkiTarget.entry}` : `${pakkiTarget.prefix}src/boot.tsx`;
 		if (document.head) {
 			for (const el of Array.from(document.head.querySelectorAll('link[rel="stylesheet"]'))) {
 				const href = el.getAttribute('href') || '';
@@ -83,23 +93,23 @@
 					el.remove();
 				}
 			}
-			for (const cssHref of pakkiCss) {
+			for (const cssHref of pakkiTarget.css) {
 				if (typeof cssHref !== 'string' || cssHref.length === 0) continue;
 				const link = document.createElement('link');
 				link.rel = 'stylesheet';
-				link.href = `/pakki_vite/${cssHref}`;
+				link.href = `${pakkiTarget.prefix}${cssHref}`;
 				document.head.appendChild(link);
 			}
-			if (pakkiEntry == null) {
+			if (pakkiTarget.entry == null) {
 				const viteClient = document.createElement('script');
 				viteClient.type = 'module';
-				viteClient.src = '/pakki_vite/@vite/client';
+				viteClient.src = `${pakkiTarget.prefix}@vite/client`;
 				document.head.appendChild(viteClient);
 			}
 			const pakkiPreloadUrls = [appEntryUrl];
-			for (const file of pakkiPreloads) {
+			for (const file of pakkiTarget.preloads) {
 				if (typeof file !== 'string' || file.length === 0) continue;
-				const url = `/pakki_vite/${file}`;
+				const url = `${pakkiTarget.prefix}${file}`;
 				if (!pakkiPreloadUrls.includes(url)) {
 					pakkiPreloadUrls.push(url);
 				}
@@ -150,7 +160,7 @@
 	}
 
 	async function tryRecoverFromBuildMismatch() {
-		if (!(isPakkiStandaloneBoot ? pakkiEntry : CLIENT_ENTRY)) return false;
+		if (!(pakkiTarget ? pakkiTarget.entry : CLIENT_ENTRY)) return false;
 		const key = 'misskey_boot_reload_at';
 		const now = Date.now();
 		try {

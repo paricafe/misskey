@@ -1,0 +1,74 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.root {
+	font-size: 15px;
+	background: transparent;
+}
+
+.item {
+	--height: 30px;
+	font-size: 12.5px;
+	display: flex;
+	align-items: center;
+	width: 100%;
+	line-height: var(--height);
+	height: var(--height);
+	padding: 0 14px;
+	box-sizing: border-box;
+	overflow: clip;
+	contain: strict;
+	background: var(--pakki-surface);
+	color: var(--pakki-fg-muted);
+	border-radius: var(--pakki-radius-md);
+	corner-shape: var(--pakki-corner);
+	text-decoration: none;
+}
+
+.icon {
+	margin-left: 0;
+	margin-right: 6px;
+}
+
+.title {
+	padding: 0 8px 0 0;
+	color: var(--MI_THEME-fg);
+	font-weight: 600;
+
+	&:empty {
+		display: none;
+	}
+}
+
+.body {
+	min-width: 0;
+	flex: 1;
+	overflow: clip;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.themeBanner {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 8px 14px;
+	background: var(--pakki-surface);
+	border-radius: var(--pakki-radius-md);
+	font-size: 13px;
+}
+
+.themeClearBtn {
+	appearance: none;
+	border: none;
+	border-radius: var(--pakki-radius-pill);
+	padding: 4px 10px;
+	background: var(--pakki-cta-bg);
+	color: var(--pakki-cta-fg);
+	cursor: pointer;
+	font-size: 12px;
+	font-weight: 600;
+}

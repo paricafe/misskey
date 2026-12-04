@@ -3,119 +3,49 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-@font-face {
-	font-family: 'PakkiLatin';
-	font-style: normal;
-	font-weight: 400;
-	font-display: swap;
-	src: local('New York'), local('NewYork-Regular'), local('NewYorkMedium-Regular');
-	unicode-range: U+0000-024F, U+1E00-1EFF, U+2000-206F, U+2070-209F, U+20A0-20CF, U+2100-214F;
-}
-
-@font-face {
-	font-family: 'PakkiLatin';
-	font-style: normal;
-	font-weight: 600;
-	font-display: swap;
-	src: local('NewYork-Semibold'), local('NewYorkMedium-Semibold'), local('New York');
-	unicode-range: U+0000-024F, U+1E00-1EFF, U+2000-206F, U+2070-209F, U+20A0-20CF, U+2100-214F;
-}
-
-@font-face {
-	font-family: 'PakkiLatin';
-	font-style: normal;
-	font-weight: 700;
-	font-display: swap;
-	src: local('NewYork-Bold'), local('NewYorkMedium-Bold'), local('New York');
-	unicode-range: U+0000-024F, U+1E00-1EFF, U+2000-206F, U+2070-209F, U+20A0-20CF, U+2100-214F;
-}
-
-@font-face {
-	font-family: 'PakkiCJKLocal';
-	font-style: normal;
-	font-weight: 400;
-	font-display: swap;
-	src:
-		local('Noto Serif CJK SC'),
-		local('Noto Serif CJK JP'),
-		local('Noto Serif CJK TC'),
-		local('Noto Serif CJK KR'),
-		local('Noto Serif CJK'),
-		local('Noto Serif SC'),
-		local('Noto Serif JP'),
-		local('Source Han Serif SC'),
-		local('Source Han Serif JP');
-	unicode-range: U+2E80-2FFF, U+3000-30FF, U+3100-318F, U+31F0-31FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7AF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2A6DF;
-}
-
-@font-face {
-	font-family: 'PakkiCJKFallback';
-	font-style: normal;
-	font-weight: 400;
-	font-display: swap;
-	src:
-		local('Songti SC'),
-		local('STSong'),
-		local('Songti TC'),
-		local('Hiragino Mincho ProN'),
-		local('YuMincho');
-	unicode-range: U+2E80-2FFF, U+3000-30FF, U+3100-318F, U+31F0-31FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7AF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2A6DF;
-}
-
-@font-face {
-	font-family: 'PakkiSansLatin';
-	font-style: normal;
-	font-weight: 100 900;
-	font-display: swap;
-	src: url('/static-assets/fonts/Lexend-VariableFont_wght.woff2') format('woff2');
-	unicode-range: U+0000-024F, U+1E00-1EFF, U+2000-206F, U+2070-209F, U+20A0-20CF, U+2100-214F;
-}
-
-@font-face {
-	font-family: 'PakkiSansCJKLocal';
-	font-style: normal;
-	font-weight: 400;
-	font-display: swap;
-	src:
-		local('Noto Sans CJK SC'),
-		local('Noto Sans CJK JP'),
-		local('Noto Sans CJK TC'),
-		local('Noto Sans CJK KR'),
-		local('Noto Sans CJK'),
-		local('Noto Sans SC'),
-		local('Noto Sans JP'),
-		local('Source Han Sans SC'),
-		local('Source Han Sans JP'),
-		local('PingFang SC'),
-		local('Hiragino Sans'),
-		local('Microsoft YaHei UI');
-	unicode-range: U+2E80-2FFF, U+3000-30FF, U+3100-318F, U+31F0-31FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7AF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2A6DF;
-}
-
-@font-face {
-	font-family: 'PakkiSansCJKLocal';
-	font-style: normal;
-	font-weight: 600 700;
-	font-display: swap;
-	src:
-		local('PingFangSC-Semibold'),
-		local('HiraginoSans-W6'),
-		local('Noto Sans CJK SC Bold'),
-		local('Noto Sans CJK JP Bold'),
-		local('Source Han Sans SC Bold'),
-		local('Microsoft YaHei UI Bold'),
-		local('Noto Sans CJK SC'),
-		local('PingFang SC'),
-		local('Hiragino Sans');
-	unicode-range: U+2E80-2FFF, U+3000-30FF, U+3100-318F, U+31F0-31FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7AF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF, U+20000-2A6DF;
+html {
+	&.f-0 {
+		font-size: 14px;
+	}
+	&.f-1 {
+		font-size: 15px;
+	}
+	&.f-2 {
+		font-size: 16px;
+	}
+	&.f-3 {
+		font-size: 17px;
+	}
+	&.f-4 {
+		font-size: 18px;
+	}
+	&.f-5 {
+		font-size: 19px;
+	}
+	&.f-6 {
+		font-size: 20px;
+	}
+	&.f-7 {
+		font-size: 21px;
+	}
+	&.f-8 {
+		font-size: 22px;
+	}
+	&.f-9 {
+		font-size: 23px;
+	}
+	&.f-10 {
+		font-size: 24px;
+	}
 }
 
 html[data-ui='pakki'] {
 	--pakki-font-body:
+		'PakkiLatin',
+		'PakkiLatinStatic',
 		'PakkiCJKLocal',
 		'PakkiCJK',
 		'PakkiCJKFallback',
-		'PakkiLatin',
 		'New York',
 		ui-serif,
 		Georgia,
@@ -425,7 +355,7 @@ html[data-color-scheme='dark'] body[data-ui='pakki'][data-pakki-theme-preview='t
 	--pakki-reaction-active-border: rgba(255, 255, 255, 0.14);
 }
 
-body[data-ui='pakki'][data-pakki-animate='false'] *,
+body[data-ui='pakki'][data-pakki-animate='false'] *:not([data-pakki-spinner] *):not([data-pakki-spinner]),
 body[data-ui='pakki'][data-pakki-animate='false'] *::before,
 body[data-ui='pakki'][data-pakki-animate='false'] *::after {
 	animation-duration: 0.001ms !important;
@@ -434,11 +364,15 @@ body[data-ui='pakki'][data-pakki-animate='false'] *::after {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	body[data-ui='pakki'] *,
+	body[data-ui='pakki'] *:not([data-pakki-spinner] *):not([data-pakki-spinner]),
 	body[data-ui='pakki'] *::before,
 	body[data-ui='pakki'] *::after {
 		animation-duration: 0.001ms !important;
 		animation-iteration-count: 1 !important;
 		transition-duration: 0.001ms !important;
+	}
+
+	[data-pakki-spinner-arc] {
+		animation-duration: 1.15s !important;
 	}
 }

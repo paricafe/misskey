@@ -86,7 +86,7 @@
 	color: var(--MI_THEME-fg);
 
 	&.shellLocked {
-		overflow-y: auto;
+		overflow-y: hidden;
 		scrollbar-gutter: stable;
 		overscroll-behavior: contain;
 	}
@@ -157,6 +157,7 @@
 	align-items: center;
 	justify-content: space-between;
 	padding: 4px 6px 10px;
+	flex-shrink: 0;
 }
 
 .brandButton {
@@ -169,7 +170,6 @@
 	background: transparent;
 	color: var(--MI_THEME-fg);
 	cursor: pointer;
-	-webkit-tap-highlight-color: transparent;
 	transition: background-color 140ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
@@ -179,7 +179,6 @@
 	}
 
 	&:active {
-		background: var(--pakki-surface);
 		transform: scale(0.97);
 	}
 }
@@ -227,7 +226,6 @@
 	text-align: left;
 	cursor: pointer;
 	box-sizing: border-box;
-	-webkit-tap-highlight-color: transparent;
 	transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
@@ -238,8 +236,6 @@
 	}
 
 	&:active:not(.navItemDragging) {
-		background: var(--pakki-surface);
-		color: var(--MI_THEME-fg);
 		transform: scale(0.98);
 	}
 
@@ -340,6 +336,7 @@
 	margin-top: 16px;
 	width: 100%;
 	height: 44px;
+	flex-shrink: 0;
 	border: none;
 	border-radius: var(--pakki-radius-md);
 	background: var(--pakki-cta-bg);
@@ -438,84 +435,6 @@
 	}
 }
 
-.accountPill {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	width: 100%;
-	padding: 10px 12px;
-	border: none;
-	border-radius: var(--pakki-radius-lg);
-	background: var(--pakki-surface);
-	color: var(--MI_THEME-fg);
-	font-family: inherit;
-	text-align: left;
-	cursor: pointer;
-	box-sizing: border-box;
-	-webkit-tap-highlight-color: transparent;
-	transition: background-color 140ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-press);
-
-	@media (hover: hover) and (pointer: fine) {
-		&:hover {
-			background: var(--pakki-surface-hover);
-		}
-	}
-
-	&:active:not(.navItemDragging) {
-		background: var(--pakki-surface-hover);
-		transform: scale(0.98);
-	}
-
-	&.accountPillActive {
-		background: var(--pakki-surface-hover);
-	}
-}
-
-.accountPillCompact {
-	width: 48px;
-	height: 48px;
-	padding: 0;
-	justify-content: center;
-}
-
-.accountAvatarWrap {
-	position: relative;
-	display: inline-flex;
-	flex-shrink: 0;
-}
-
-.accountAvatar {
-	width: 38px;
-	height: 38px;
-	border-radius: var(--pakki-radius-avatar);
-	object-fit: cover;
-	flex-shrink: 0;
-}
-
-.accountMeta {
-	min-width: 0;
-	flex: 1;
-	display: flex;
-	flex-direction: column;
-}
-
-.accountName {
-	font-size: 14px;
-	font-weight: 700;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.accountHandle {
-	font-size: 12px;
-	font-family: var(--pakki-font-mono);
-	color: var(--pakki-fg-muted);
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
 .centerColumn {
 	display: flex;
 	flex-direction: column;
@@ -590,6 +509,6 @@
 }
 
 .brandButton, .brandIcon, .navItem, .navBadge, .postCta, .visitorBtnPrimary,
-.visitorBtnGhost, .accountPill, .accountAvatar {
+.visitorBtnGhost {
 	corner-shape: var(--pakki-corner);
 }

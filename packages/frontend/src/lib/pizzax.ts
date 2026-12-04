@@ -47,8 +47,6 @@ export class Pizzax<T extends StateDef> {
 
 	private pizzaxChannel: BroadcastChannel<PizzaxChannelMessage<T>>;
 
-	private locks: Partial<{ [K in keyof T]: () => T[K]['default'] }>;
-
 	private currentIdbJob: Promise<unknown> = Promise.resolve();
 	private addIdbSetJob<T>(job: () => Promise<T>) {
 		const promise = this.currentIdbJob.then(job, err => {
@@ -59,13 +57,12 @@ export class Pizzax<T extends StateDef> {
 		return promise;
 	}
 
-	constructor(key: string, def: T, locks: Partial<{ [K in keyof T]: () => T[K]['default'] }> = {}) {
+	constructor(key: string, def: T) {
 		this.key = key;
 		this.deviceStateKeyName = `pizzax::${key}`;
 		this.deviceAccountStateKeyName = $i ? `pizzax::${key}::${$i.id}` : '';
 		this.registryCacheKeyName = $i ? `pizzax::${key}::cache::${$i.id}` : '';
 		this.def = def;
-		this.locks = locks;
 
 		this.pizzaxChannel = new BroadcastChannel(`pizzax::${key}`);
 
@@ -73,21 +70,13 @@ export class Pizzax<T extends StateDef> {
 		this.r = {} as ReactiveState<T>;
 
 		for (const [k, v] of Object.entries(def) as [keyof T, T[keyof T]['default']][]) {
-			const defaultValue = this.isLockedKey(k) ? this.getLockedValue(k) : deepClone(v.default);
+			const defaultValue = deepClone(v.default);
 			this.s[k] = defaultValue;
 			this.r[k] = ref(defaultValue);
 		}
 
 		this.ready = this.init();
 		this.loaded = this.ready.then(() => this.load());
-	}
-
-	private isLockedKey<K extends keyof T>(key: K): boolean {
-		return typeof this.locks[key] === 'function';
-	}
-
-	private getLockedValue<K extends keyof T>(key: K): T[K]['default'] {
-		return deepClone(this.locks[key]!());
 	}
 
 	private isPureObject(value: unknown): value is Record<string | number | symbol, unknown> {
@@ -118,9 +107,7 @@ export class Pizzax<T extends StateDef> {
 		const registryCache = rawRegistryCache || {};
 
 		for (const [k, v] of Object.entries(this.def) as [keyof T, T[keyof T]['default']][]) {
-			if (this.isLockedKey(k)) {
-				this.r[k].value = this.s[k] = this.getLockedValue(k);
-			} else if (v.where === 'device' && Object.prototype.hasOwnProperty.call(deviceState, k)) {
+			if (v.where === 'device' && Object.prototype.hasOwnProperty.call(deviceState, k)) {
 				this.r[k].value = this.s[k] = this.mergeState<T[keyof T]['default']>(deviceState[k], v.default);
 			} else if (v.where === 'account' && $i && Object.prototype.hasOwnProperty.call(registryCache, k)) {
 				this.r[k].value = this.s[k] = this.mergeState<T[keyof T]['default']>(registryCache[k], v.default);
@@ -133,7 +120,6 @@ export class Pizzax<T extends StateDef> {
 
 		this.pizzaxChannel.addEventListener('message', (ev) => {
 			const { where, key, value, userId } = ev.data;
-			if (this.isLockedKey(key)) return;
 			if (where === 'deviceAccount' && (!$i || userId !== $i.id)) return;
 			this.r[key].value = this.s[key] = value;
 		});
@@ -150,9 +136,7 @@ export class Pizzax<T extends StateDef> {
 							const cache: Partial<T> = {};
 							for (const [k, v] of Object.entries(this.def) as [keyof T, T[keyof T]['default']][]) {
 								if (v.where === 'account') {
-									if (this.isLockedKey(k)) {
-										this.r[k].value = this.s[k] = this.getLockedValue(k);
-									} else if (Object.prototype.hasOwnProperty.call(kvs, k)) {
+									if (Object.prototype.hasOwnProperty.call(kvs, k)) {
 										this.r[k].value = this.s[k] = (kvs as Partial<T>)[k];
 										cache[k] = (kvs as Partial<T>)[k];
 									} else {
@@ -172,11 +156,6 @@ export class Pizzax<T extends StateDef> {
 	}
 
 	public set<K extends keyof T>(key: K, value: T[K]['default']): Promise<void> {
-		if (this.isLockedKey(key)) {
-			this.r[key].value = this.s[key] = this.getLockedValue(key);
-			return Promise.resolve();
-		}
-
 		const rawValue = deepClone(value);
 
 		this.r[key].value = this.s[key] = rawValue;

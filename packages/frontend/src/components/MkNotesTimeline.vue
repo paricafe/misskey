@@ -8,31 +8,29 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<template #empty><MkResult type="empty" :text="i18n.ts.noNotes"/></template>
 
 	<template #default>
-		<MkVirtualList v-slot="{ item: entry, index: i }" :items="virtualItems" :gap="noGap ? 0 : 16" :class="[$style.root, { [$style.noGap]: noGap }]">
+		<MkVirtualList v-slot="{ item: note, index: i }" :items="virtualItems" :gap="noGap ? 0 : 16" :class="[$style.root, { [$style.noGap]: noGap }]">
 				<div
-					v-if="i > 0 && isSeparatorNeeded(virtualItems[i - 1].note.createdAt, entry.note.createdAt)"
-					:data-scroll-anchor="entry.id"
+					v-if="i > 0 && isSeparatorNeeded(paginator.items.value[i - 1].createdAt, note.createdAt)"
+					:data-scroll-anchor="note.id"
 					:class="{ '_gaps': !noGap }"
 				>
 					<div :class="[$style.date, { [$style.noGap]: noGap }]">
-						<span><i class="ti ti-chevron-up"></i> {{ getSeparatorInfo(virtualItems[i - 1].note.createdAt, entry.note.createdAt)?.prevText }}</span>
+						<span><i class="ti ti-chevron-up"></i> {{ getSeparatorInfo(paginator.items.value[i - 1].createdAt, note.createdAt)?.prevText }}</span>
 						<span style="height: 1em; width: 1px; background: var(--MI_THEME-divider);"></span>
-						<span>{{ getSeparatorInfo(virtualItems[i - 1].note.createdAt, entry.note.createdAt)?.nextText }} <i class="ti ti-chevron-down"></i></span>
+						<span>{{ getSeparatorInfo(paginator.items.value[i - 1].createdAt, note.createdAt)?.nextText }} <i class="ti ti-chevron-down"></i></span>
 					</div>
-					<MkPakkiThreadCard v-if="isPakkiUi && entry.threadTree" :tree="entry.threadTree"/>
-					<MkNote v-else :class="$style.note" :note="entry.note" :withHardMute="true"/>
-					<div v-if="!isPakkiUi && entry.note._shouldInsertAd_" :class="$style.ad">
+					<MkNote :class="$style.note" :note="note" :withHardMute="true"/>
+					<div v-if="note._shouldInsertAd_" :class="$style.ad">
 						<MkAd :preferForms="['horizontal', 'horizontal-big']"/>
 					</div>
 				</div>
-				<div v-else-if="!isPakkiUi && entry.note._shouldInsertAd_" :class="{ '_gaps': !noGap }" :data-scroll-anchor="entry.id">
-					<MkNote :class="$style.note" :note="entry.note" :withHardMute="true"/>
+				<div v-else-if="note._shouldInsertAd_" :class="{ '_gaps': !noGap }" :data-scroll-anchor="note.id">
+					<MkNote :class="$style.note" :note="note" :withHardMute="true"/>
 					<div :class="$style.ad">
 						<MkAd :preferForms="['horizontal', 'horizontal-big']"/>
 					</div>
 				</div>
-				<MkPakkiThreadCard v-else-if="isPakkiUi && entry.threadTree" :tree="entry.threadTree" :data-scroll-anchor="entry.id"/>
-				<MkNote v-else :class="$style.note" :note="entry.note" :withHardMute="true" :data-scroll-anchor="entry.id"/>
+				<MkNote v-else :class="$style.note" :note="note" :withHardMute="true" :data-scroll-anchor="note.id"/>
 		</MkVirtualList>
 	</template>
 </MkPagination>
@@ -42,21 +40,15 @@ SPDX-License-Identifier: AGPL-3.0-only
 import * as Misskey from 'misskey-js';
 import { computed, provide } from 'vue';
 import type { MkPaginationOptions } from '@/components/MkPagination.vue';
-import type { IPaginator, MisskeyEntity } from '@/utility/paginator.js';
+import type { IPaginator } from '@/utility/paginator.js';
 import MkNote from '@/components/MkNote.vue';
-import MkPakkiThreadCard from '@/components/MkPakkiThreadCard.vue';
 import MkVirtualList from '@/components/MkVirtualList.vue';
 import { DI } from '@/di.js';
 import { useNoteViewStateCache } from '@/composables/use-note-view-cache.js';
 import MkPagination from '@/components/MkPagination.vue';
 import { i18n } from '@/i18n.js';
 import { useGlobalEvent } from '@/events.js';
-import { ui } from '@@/js/config.js';
-import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import { isSeparatorNeeded, getSeparatorInfo } from '@/utility/timeline-date-separate.js';
-import { invalidateThreadConversationNote } from '@/utility/thread-conversation-cache.js';
-import { buildTimelineThreadEntries } from '@/utility/timeline-thread.js';
-import type { PakkiTimelineEntry } from '@/utility/timeline-thread.js';
 
 const props = withDefaults(defineProps<MkPaginationOptions & {
 	paginator: T;
@@ -69,21 +61,11 @@ const props = withDefaults(defineProps<MkPaginationOptions & {
 	forceDisableInfiniteScroll: false,
 });
 
-const isPakkiUi = isPakkiUiMode(ui);
-const virtualItems = computed<PakkiTimelineEntry<Misskey.entities.Note & MisskeyEntity>[]>(() => (
-	isPakkiUi
-		? buildTimelineThreadEntries(props.paginator.items.value)
-		: props.paginator.items.value.map((note) => ({ id: note.id, note, threadTree: null }))
-));
+const virtualItems = computed(() => [...props.paginator.items.value]);
 provide(DI.noteViewStateCache, useNoteViewStateCache(props.paginator.items));
 
 useGlobalEvent('noteDeleted', (noteId) => {
-	invalidateThreadConversationNote(noteId);
 	props.paginator.removeItem(noteId);
-});
-
-useGlobalEvent('noteUnrenoted', ({ noteId, userId }) => {
-	props.paginator.removeItemsBy((item) => item.userId === userId && item.renoteId === noteId && Misskey.note.isPureRenote(item));
 });
 
 function reload() {

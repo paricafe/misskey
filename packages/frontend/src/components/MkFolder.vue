@@ -13,7 +13,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<div :class="$style.headerTextMain">
 						<MkCondensedLine :minScale="2 / 3"><slot name="label"></slot></MkCondensedLine>
 					</div>
-					<div :class="$style.headerTextSub" data-pakki-caption="true">
+					<div :class="$style.headerTextSub">
 						<slot name="caption"></slot>
 					</div>
 				</div>
@@ -347,44 +347,5 @@ watch(opened, (isOpened) => {
 	background-size: auto auto;
 	background-image: repeating-linear-gradient(135deg, transparent, transparent 5px, var(--MI_THEME-panel) 5px, var(--MI_THEME-panel) 10px);
 	border-radius: 0 0 6px 6px;
-}
-
-:global(body[data-ui='pakki']) {
-	.header {
-		padding: 12px 14px;
-		background: var(--pakki-surface);
-		border-radius: var(--pakki-radius-md);
-		corner-shape: var(--pakki-corner);
-
-		&:hover,
-		&.active {
-			background: var(--pakki-surface-hover);
-		}
-
-		&.opened {
-			border-radius: var(--pakki-radius-md) var(--pakki-radius-md) 0 0;
-		}
-	}
-
-	.body {
-		background: var(--pakki-surface);
-		border-radius: 0 0 var(--pakki-radius-md) var(--pakki-radius-md);
-		corner-shape: var(--pakki-corner);
-
-		&.bgSame {
-			background: var(--pakki-surface);
-		}
-	}
-
-	.inBodyHeader {
-		border-bottom: none;
-		background: var(--pakki-surface);
-	}
-
-	.inBodyFooter {
-		background-image: none;
-		background: var(--pakki-surface-control);
-		border-radius: 0 0 var(--pakki-radius-md) var(--pakki-radius-md);
-	}
 }
 </style>

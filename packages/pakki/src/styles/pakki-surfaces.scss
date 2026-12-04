@@ -53,7 +53,6 @@ body[data-ui='pakki'] {
 		border: none;
 		border-radius: var(--pakki-radius-md);
 		corner-shape: var(--pakki-corner);
-		-webkit-tap-highlight-color: transparent;
 	}
 
 	@media (hover: hover) and (pointer: fine) {
@@ -63,9 +62,10 @@ body[data-ui='pakki'] {
 		}
 	}
 
-	._buttonPrimary:active,
-	._buttonGradate:active {
+	._buttonPrimary:active:not(:disabled),
+	._buttonGradate:active:not(:disabled) {
 		background: var(--pakki-cta-hover) !important;
+		transform: scale(0.97);
 	}
 
 	._indicateCounter {
@@ -91,6 +91,10 @@ body[data-ui='pakki'] {
 		._link:hover {
 			text-decoration: underline;
 		}
+	}
+
+	._link:active {
+		opacity: 0.78;
 	}
 
 	#pakki-page-slot ._pageContainer {
@@ -119,7 +123,8 @@ body[data-ui='pakki'] {
 		flex-direction: column;
 		overflow: hidden;
 
-		> div {
+		> div,
+		> div > div {
 			flex: 1 1 0;
 			min-height: 0;
 			display: flex;
@@ -171,7 +176,6 @@ body[data-ui='pakki'] {
 		> .group > .items > .item {
 			border-radius: calc(var(--pakki-radius-lg) - 6px);
 			corner-shape: var(--pakki-corner);
-			-webkit-tap-highlight-color: transparent;
 			transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out), box-shadow 140ms var(--pakki-ease-out);
 
 			@media (hover: hover) and (pointer: fine) {
@@ -199,8 +203,6 @@ body[data-ui='pakki'] {
 			padding: 0;
 
 			> .items > .item {
-				-webkit-tap-highlight-color: transparent;
-
 				@media (hover: hover) and (pointer: fine) {
 					&:hover {
 						color: var(--MI_THEME-fg);
@@ -231,7 +233,6 @@ body[data-ui='pakki'] {
 		.searchResultItem {
 			border-radius: var(--pakki-radius-sm);
 			corner-shape: var(--pakki-corner);
-			-webkit-tap-highlight-color: transparent;
 
 			@media (hover: hover) and (pointer: fine) {
 				&:hover {
@@ -291,8 +292,7 @@ body[data-ui='pakki'] {
 						color: var(--MI_THEME-fg);
 						font-size: 16px;
 						text-decoration: none;
-						-webkit-tap-highlight-color: transparent;
-						transition: background-color 140ms var(--pakki-ease-out);
+						transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 						@media (hover: hover) and (pointer: fine) {
 							&:hover {
@@ -302,6 +302,7 @@ body[data-ui='pakki'] {
 
 						&:active {
 							background: var(--pakki-surface-control-hover);
+							transform: scale(0.94);
 						}
 					}
 
@@ -367,7 +368,6 @@ body[data-ui='pakki'] {
 					border-radius: var(--pakki-radius-sm);
 					corner-shape: var(--pakki-corner);
 					background: var(--pakki-surface-nested);
-					-webkit-tap-highlight-color: transparent;
 					transition: background-color 140ms var(--pakki-ease-out);
 
 					@media (hover: hover) and (pointer: fine) {

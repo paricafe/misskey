@@ -8,9 +8,9 @@ import path from 'node:path';
 import { generateSubsettedFont } from './subsetter.js';
 
 const filesToScan: Record<string, string | readonly string[]> = {
-	frontend: ['packages/frontend/src/**/*.{ts,vue}', 'packages/pakki/src/**/*.{ts,tsx}'],
+	frontend: 'packages/frontend/src/**/*.{ts,vue}',
 	frontendEmbed: 'packages/frontend-embed/src/**/*.{ts,vue}',
-	pakki: ['packages/pakki-standalone/src/**/*.{ts,tsx}', 'packages/pakki/src/**/*.{ts,tsx}'],
+	pakki: ['packages/pakki/src/**/*.{ts,tsx}', 'packages/pakki-standalone/src/**/*.{ts,tsx}'],
 };
 
 async function main() {

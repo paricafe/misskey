@@ -4,13 +4,12 @@
  */
 
 import { defineAsyncComponent } from 'vue';
-import { host, ui } from '@@/js/config.js';
+import { host } from '@@/js/config.js';
 import type { MenuItem } from '@/types/menu.js';
 import * as os from '@/os.js';
 import { instance } from '@/instance.js';
 import { i18n } from '@/i18n.js';
 import { $i } from '@/i.js';
-import { isPakkiUiMode } from '@/ui/ui-modes.js';
 
 function toolsMenuItems(): MenuItem[] {
 	const items: MenuItem[] = [{
@@ -51,13 +50,7 @@ function toolsMenuItems(): MenuItem[] {
 	return items;
 }
 
-function resolveMenuAnchor(source: PointerEvent | HTMLElement | null): HTMLElement | EventTarget | null {
-	if (source == null) return null;
-	if (source instanceof HTMLElement) return source;
-	return source.currentTarget ?? source.target;
-}
-
-export function openInstanceMenu(ev: PointerEvent | HTMLElement | null) {
+export function openInstanceMenu(ev: PointerEvent) {
 	const menuItems: MenuItem[] = [];
 
 	menuItems.push({
@@ -89,16 +82,12 @@ export function openInstanceMenu(ev: PointerEvent | HTMLElement | null) {
 		text: i18n.ts.charts,
 		icon: 'ti ti-chart-line',
 		to: '/about#charts',
-	}, { type: 'divider' });
-
-	if (!isPakkiUiMode(ui)) {
-		menuItems.push({
-			type: 'link',
-			text: i18n.ts.ads,
-			icon: 'ti ti-ad',
-			to: '/ads',
-		});
-	}
+	}, { type: 'divider' }, {
+		type: 'link',
+		text: i18n.ts.ads,
+		icon: 'ti ti-ad',
+		to: '/ads',
+	});
 
 	if ($i && ($i.isAdmin || $i.policies.canInvite) && instance.disableRegistration) {
 		menuItems.push({
@@ -181,13 +170,13 @@ export function openInstanceMenu(ev: PointerEvent | HTMLElement | null) {
 		to: '/about-misskey',
 	});
 
-	os.popupMenu(menuItems, resolveMenuAnchor(ev), {
+	os.popupMenu(menuItems, ev.currentTarget ?? ev.target, {
 		align: 'left',
 	});
 }
 
-export function openToolsMenu(ev: PointerEvent | HTMLElement | null) {
-	os.popupMenu(toolsMenuItems(), resolveMenuAnchor(ev), {
+export function openToolsMenu(ev: PointerEvent) {
+	os.popupMenu(toolsMenuItems(), ev.currentTarget ?? ev.target, {
 		align: 'left',
 	});
 }

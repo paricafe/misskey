@@ -240,24 +240,4 @@ defineExpose<WidgetComponentExpose>({
 	height: 4px;
 	transition: width .3s cubic-bezier(0.23, 1, 0.32, 1);
 }
-
-:global(body[data-ui='pakki']) {
-	.calendar.isHoliday > .day {
-		color: var(--MI_THEME-love);
-	}
-
-	.infoSection {
-		&:nth-child(1) > .meter > .meterVal {
-			background: var(--MI_THEME-fg);
-		}
-
-		&:nth-child(2) > .meter > .meterVal {
-			background: color-mix(in srgb, var(--MI_THEME-fg) 68%, transparent);
-		}
-
-		&:nth-child(3) > .meter > .meterVal {
-			background: color-mix(in srgb, var(--MI_THEME-fg) 42%, transparent);
-		}
-	}
-}
 </style>

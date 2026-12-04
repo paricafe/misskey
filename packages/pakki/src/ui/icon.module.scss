@@ -1,0 +1,224 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+@keyframes pakkiSpin {
+	0% {
+		transform: rotate(0deg);
+	}
+	100% {
+		transform: rotate(360deg);
+	}
+}
+
+@keyframes pakkiDrawStroke {
+	from {
+		stroke-dashoffset: 1;
+	}
+	to {
+		stroke-dashoffset: 0;
+	}
+}
+
+@keyframes pakkiSystemPop {
+	0% {
+		opacity: 0;
+		transform: scale(0.72);
+	}
+	70% {
+		opacity: 1;
+		transform: scale(1.06);
+	}
+	100% {
+		opacity: 1;
+		transform: scale(1);
+	}
+}
+
+@keyframes pakkiIconPop {
+	0% {
+		transform: scale(1);
+	}
+	40% {
+		transform: scale(1.24);
+	}
+	100% {
+		transform: scale(1);
+	}
+}
+
+@keyframes pakkiIconRing {
+	0% {
+		transform: rotate(0deg);
+	}
+	20% {
+		transform: rotate(15deg);
+	}
+	45% {
+		transform: rotate(-12deg);
+	}
+	70% {
+		transform: rotate(8deg);
+	}
+	88% {
+		transform: rotate(-4deg);
+	}
+	100% {
+		transform: rotate(0deg);
+	}
+}
+
+@keyframes pakkiIconNudge {
+	0% {
+		transform: translate3d(0, 0, 0);
+	}
+	50% {
+		transform: translate3d(3px, 0, 0);
+	}
+	100% {
+		transform: translate3d(0, 0, 0);
+	}
+}
+
+@keyframes pakkiShimmer {
+	0% {
+		background-position: 200% 0;
+	}
+	100% {
+		background-position: -200% 0;
+	}
+}
+
+.icon {
+	display: inline-block;
+	flex-shrink: 0;
+	vertical-align: -0.14em;
+	color: inherit;
+	overflow: visible;
+	transition: transform 180ms var(--pakki-ease-spring, cubic-bezier(0.22, 1, 0.36, 1)), opacity 140ms ease;
+}
+
+.iconSpin {
+	animation: pakkiSpin 0.85s linear infinite;
+	will-change: transform;
+}
+
+.iconMotionPop {
+	animation: pakkiIconPop 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.iconMotionRing {
+	transform-origin: 50% 15%;
+	animation: pakkiIconRing 480ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.iconMotionNudge {
+	animation: pakkiIconNudge 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.spinner {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	padding: 28px 0;
+	box-sizing: border-box;
+	color: var(--pakki-fg-muted, var(--MI_THEME-accent, currentColor));
+	cursor: wait;
+	flex-shrink: 0;
+}
+
+.spinnerInline {
+	display: inline-flex;
+	width: auto;
+	padding: 0;
+	color: currentColor;
+	vertical-align: middle;
+}
+
+.spinnerWrap {
+	position: relative;
+	width: var(--pakki-spinner-size, 26px);
+	height: var(--pakki-spinner-size, 26px);
+	display: block;
+	flex-shrink: 0;
+}
+
+.spinnerSvg {
+	display: block;
+	width: 100%;
+	height: 100%;
+	transform-origin: 50% 50%;
+	animation: pakkiSpin 0.85s linear infinite;
+	will-change: transform;
+}
+
+.spinnerStatic {
+	animation-play-state: paused;
+}
+
+.spinnerTrack {
+	stroke: currentColor;
+	stroke-width: var(--pakki-spinner-stroke, 1.35);
+	opacity: 0.14;
+}
+
+.spinnerArc {
+	stroke: currentColor;
+	stroke-width: var(--pakki-spinner-stroke, 1.35);
+	stroke-linecap: round;
+	stroke-dasharray: 28 58;
+	stroke-dashoffset: -4;
+}
+
+.systemIcon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--pakki-sysicon-size, 44px);
+	height: var(--pakki-sysicon-size, 44px);
+	animation: pakkiSystemPop 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.systemInfo {
+	color: var(--MI_THEME-info, var(--MI_THEME-accent));
+}
+
+.systemSuccess {
+	color: var(--MI_THEME-success, #3eb489);
+}
+
+.systemWarn {
+	color: var(--MI_THEME-warn, #f59e0b);
+}
+
+.systemError {
+	color: var(--MI_THEME-error, #e06c65);
+}
+
+.systemStroke {
+	stroke-dasharray: 1;
+	stroke-dashoffset: 1;
+	animation: pakkiDrawStroke 0.48s cubic-bezier(0, 0, 0.25, 1) forwards;
+}
+
+.systemStrokeDelayed {
+	stroke-dasharray: 1;
+	stroke-dashoffset: 1;
+	animation: pakkiDrawStroke 0.42s cubic-bezier(0, 0, 0.25, 1) 0.16s forwards;
+}
+
+.skeleton {
+	display: block;
+	border-radius: var(--pakki-radius-sm, 8px);
+	background: linear-gradient(
+		90deg,
+		var(--pakki-surface, rgba(128, 128, 136, 0.12)) 0%,
+		var(--pakki-surface-hover, rgba(128, 128, 136, 0.22)) 50%,
+		var(--pakki-surface, rgba(128, 128, 136, 0.12)) 100%
+	);
+	background-size: 200% 100%;
+	animation: pakkiShimmer 1.4s ease-in-out infinite;
+}

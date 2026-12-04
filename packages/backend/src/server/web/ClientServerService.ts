@@ -76,6 +76,7 @@ export class ClientServerService {
 	private readonly frontendViteOut: string;
 	private readonly frontendEmbedViteOut: string;
 	private readonly pakkiViteOut: string;
+	private readonly pakkiStandaloneViteOut: string;
 	private readonly tarball: string;
 	private readonly twemojiBadgeCache = new Map<string, Buffer>();
 	private readonly twemojiBadgePending = new Map<string, Promise<Buffer>>();
@@ -144,6 +145,7 @@ export class ClientServerService {
 		this.frontendViteOut = resolve(this.config.rootDir, 'built/_frontend_vite_');
 		this.frontendEmbedViteOut = resolve(this.config.rootDir, 'built/_frontend_embed_vite_');
 		this.pakkiViteOut = resolve(this.config.rootDir, 'built/_pakki_vite_');
+		this.pakkiStandaloneViteOut = resolve(this.config.rootDir, 'built/_pakki_standalone_vite_');
 		this.tarball = resolve(this.config.rootDir, 'built/tarball');
 	}
 
@@ -287,6 +289,31 @@ export class ClientServerService {
 				upstream: urlOriginWithoutPort + ':' + pakkiPort,
 				prefix: '/pakki_vite',
 				rewritePrefix: '/pakki_vite',
+			});
+		}
+
+		if (this.config.pakkiStandaloneManifestExists) {
+			this.clientLoggerService.logger.info(`[ClientServerService] Using built pakki standalone vite assets. ${this.pakkiStandaloneViteOut}`);
+			fastify.register((fastify, options, done) => {
+				fastify.register(fastifyStatic, {
+					root: this.pakkiStandaloneViteOut,
+					prefix: '/pakki_standalone_vite/',
+					cacheControl: false,
+					setHeaders: createViteSetHeaders(this.pakkiStandaloneViteOut),
+					decorateReply: false,
+				});
+				fastify.addHook('onRequest', handleRequestRedirectToOmitSearch);
+				done();
+			});
+		} else {
+			this.clientLoggerService.logger.info('[ClientServerService] Proxying to Pakki Standalone Vite dev server.');
+			const fastifyProxy = import('@fastify/http-proxy');
+			const urlOriginWithoutPort = configUrl.origin.replace(/:\d+$/, '');
+			const pakkiStandalonePort = (process.env.PAKKI_STANDALONE_VITE_PORT ?? '5176');
+			fastify.register(fastifyProxy, {
+				upstream: urlOriginWithoutPort + ':' + pakkiStandalonePort,
+				prefix: '/pakki_standalone_vite',
+				rewritePrefix: '/pakki_standalone_vite',
 			});
 		}
 

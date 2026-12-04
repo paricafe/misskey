@@ -55,10 +55,6 @@ export async function mainBoot() {
 			case 'deck':
 				rootComponent = await import('@/ui/deck.vue').then(x => x.default);
 				break;
-			case 'pakki':
-			case 'pakki-standalone':
-				rootComponent = await import('@/ui/pakki.vue').then(x => x.default);
-				break;
 			case 'visitor':
 				rootComponent = await import('@/ui/visitor.vue').then(x => x.default);
 				break;

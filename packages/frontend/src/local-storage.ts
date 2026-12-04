@@ -25,18 +25,17 @@ export type Keys = (
 	'fontSize' |
 	'ui' |
 	'ui_temp' |
+	'pakkiBootTheme' |
 	'bootloaderLocales' |
 	'theme' |
 	'themeId' |
 	'themeCachedVersion' |
-	'pakkiBootTheme' |
 	'customCss' |
 	'chatMessageDrafts' |
 	'federatedDmLastRead' |
 	'scratchpad' |
 	'debug' |
 	'preferences' |
-	'preferences:pakki' |
 	'latestPreferencesUpdate' |
 	'hidePreferencesRestoreSuggestion' |
 	'isSafeMode' |
