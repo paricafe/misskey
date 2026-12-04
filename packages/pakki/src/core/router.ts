@@ -120,8 +120,7 @@ export function parsePakkiRoute(rawPath: string): PakkiRouteMatch {
 }
 
 export function isTimelineRouteMatch(match: PakkiRouteMatch): boolean {
-	if (match.name === 'timeline') return true;
-	return match.name === 'explore' && getAccount() == null;
+	return getAccount() != null && match.name === 'timeline';
 }
 
 export function isWideAreaRouteMatch(match: PakkiRouteMatch): boolean {

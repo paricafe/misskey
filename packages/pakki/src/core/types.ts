@@ -216,3 +216,47 @@ export type PakkiThemeData = {
 };
 
 export type PakkiCompiledTheme = Record<string, string>;
+
+export type PakkiBridgeActions = {
+	navigate: (path: string, options?: { mode?: PakkiNavigationMode }) => void;
+	goBack: () => void;
+	openCompose: (opts?: PostFormProps) => Promise<void>;
+	publishQuickNote: (payload: PakkiQuickNotePayload) => Promise<boolean>;
+	uploadFiles: (files: File[]) => Promise<PakkiAttachedFile[]>;
+	pickDriveFiles: () => Promise<PakkiAttachedFile[]>;
+	toggleFileSensitive: (fileId: string, isSensitive: boolean) => Promise<boolean>;
+	editFileCaption: (fileId: string, currentCaption: string | null) => Promise<string | null | undefined>;
+	pickEmoji: (anchorEl: HTMLElement | null, onChosen: (emoji: string) => void) => void;
+	pickUser: () => Promise<PakkiUserLite | null>;
+	switchUi: (target: UiMode) => void;
+	toggleDarkMode: () => Promise<void>;
+	setPakkiContrast: (level: PakkiContrastLevel) => void;
+	toggleTimelineFilter: (key: keyof PakkiTimelineFilter) => void;
+	setTimelineSrc: (src: PakkiTimelineSrc) => void;
+	reloadTimeline: () => void;
+	loadTimelineSources: () => Promise<PakkiTimelineSources>;
+	togglePinnedList: (listId: string) => Promise<void>;
+	togglePinnedAntenna: (antennaId: string) => Promise<void>;
+	openListsMenu: (anchorEl: HTMLElement | null) => Promise<void>;
+	openAntennasMenu: (anchorEl: HTMLElement | null) => Promise<void>;
+	loadStoredAccounts: () => Promise<PakkiStoredAccount[]>;
+	switchStoredAccount: (accountHost: string, id: string, needsSignin?: boolean, username?: string) => Promise<void>;
+	addExistingAccount: () => Promise<void>;
+	createAdditionalAccount: () => Promise<void>;
+	openInstanceMenu: (anchorEl: HTMLElement | null) => void;
+	clearCache: () => Promise<void>;
+	openSignin: () => Promise<void>;
+	openSignup: () => Promise<void>;
+	loadTrends: () => Promise<PakkiTrendItem[]>;
+	reorderNavPrimary: (sourceId: string, targetId: string, position: 'before' | 'after') => void;
+	addNavPrimaryItem: (itemId: string, targetId?: string | null, position?: 'before' | 'after') => void;
+	removeNavPrimaryItem: (itemId: string) => void;
+	reorderMobileDrawerNav: (sourceId: string, targetId: string, position: 'before' | 'after') => void;
+};
+
+export type PakkiBridge = {
+	subscribe: (listener: () => void) => () => void;
+	getSnapshot: () => PakkiSnapshot;
+	actions: PakkiBridgeActions;
+	dispose: () => void;
+};

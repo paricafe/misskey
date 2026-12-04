@@ -14,9 +14,15 @@ let lastAppliedContrast: PakkiContrastLevel | null = null;
 let stopListeners: (() => void) | null = null;
 const themeListeners = new Set<() => void>();
 
+export function isSmartphoneDevice(): boolean {
+	if (typeof window === 'undefined') return false;
+	const ua = window.navigator?.userAgent ?? '';
+	return /iphone|ipod|android.*mobile|windows phone/i.test(ua);
+}
+
 export function resolveViewportMode(width: number = window.innerWidth): PakkiViewportMode {
-	if (width <= 767) return 'mobile';
-	if (width < 1100) return 'compact';
+	if (isSmartphoneDevice() || width < 720) return 'mobile';
+	if (width < 1200) return 'compact';
 	return 'desktop';
 }
 
