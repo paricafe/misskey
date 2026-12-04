@@ -1,0 +1,331 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { notePage } from '@@/js/note.js';
+import { easeOutQuart, lerp, runPakkiTween, shouldAnimatePakki, type PakkiMotionHandle } from '@/core/motion.js';
+import { formatPakkiCopy } from '@/core/pakki-copy.js';
+import { navigateTo, subscribeRoute } from '@/core/router.js';
+import { NoteCard } from '@/note/NoteCard.js';
+import { NoteSub } from '@/note/NoteSub.js';
+import styles from '@/note/thread-branch.module.scss';
+import { ThreadFold } from '@/note/ThreadFold.js';
+import { cx } from '@/shell/h.js';
+import type { PakkiThreadDisplayNode } from '@/timeline/pakki-thread-budget.js';
+
+const SIBLINGS_EXPAND_MS = 340;
+const SIBLINGS_COLLAPSE_MS = 280;
+
+function hasNodeFoldAbove(target: PakkiThreadDisplayNode): boolean {
+	return target.inlineCollapsedAbove.length > 0 || (target.hasCollapsedGapAbove && Boolean(target.gapFetchNoteId));
+}
+
+export const ThreadBranch = memo(({
+	node,
+	isRoot = false,
+	mock = false,
+	onLeadingGapLine,
+}: {
+	node: PakkiThreadDisplayNode;
+	isRoot?: boolean;
+	mock?: boolean;
+	onLeadingGapLine?: (payload: { connected: boolean; scale: number }) => void;
+}) => {
+	const [leadingChildLine, setLeadingChildLine] = useState({ connected: false, scale: 0 });
+	const [siblingsExpanded, setSiblingsExpanded] = useState(false);
+	const [siblingsMounted, setSiblingsMounted] = useState(false);
+	const [siblingsAnimating, setSiblingsAnimating] = useState(false);
+
+	const collapsedWrapEl = useRef<HTMLDivElement | null>(null);
+	const collapsedInnerEl = useRef<HTMLDivElement | null>(null);
+	const siblingsMotionRef = useRef<PakkiMotionHandle | null>(null);
+	const siblingsTokenRef = useRef(0);
+	const currentSiblingsHeightRef = useRef(0);
+	const lastMeasuredHeightRef = useRef(0);
+	const pendingOpenStartRef = useRef(false);
+	const expandedRef = useRef(siblingsExpanded);
+	const animatingRef = useRef(siblingsAnimating);
+	expandedRef.current = siblingsExpanded;
+	animatingRef.current = siblingsAnimating;
+
+	const hasSelfFoldAbove = hasNodeFoldAbove(node);
+	const excludeForSelfFold = useMemo(() => {
+		const ids = [node.note.id];
+		if (node.gapUpperBoundId) ids.push(node.gapUpperBoundId);
+		return ids;
+	}, [node.gapUpperBoundId, node.note.id]);
+
+	const showParallelBlock = node.children.length > 1 || node.collapsedSiblings.length > 0;
+	const singleChild = !showParallelBlock && node.children.length === 1 ? node.children[0] : null;
+	const collapsedSiblingsKey = useMemo(
+		() => node.collapsedSiblings.map((s) => s.note.id).join(','),
+		[node.collapsedSiblings],
+	);
+
+	const siblingsToggleLabel = formatPakkiCopy(
+		siblingsExpanded ? 'collapseMoreBranches' : 'expandMoreBranches',
+		node.collapsedSiblings.length,
+	);
+	const fullDiscussionLabel = formatPakkiCopy('viewFullDiscussion', node.fullThreadNoteCount);
+
+	const showLineBelow = showParallelBlock
+		? true
+		: singleChild
+			? (hasNodeFoldAbove(singleChild) ? leadingChildLine.connected : true)
+			: false;
+	const lineScaleBelow = singleChild && hasNodeFoldAbove(singleChild) ? leadingChildLine.scale : 1;
+
+	const cancelSiblingsMotion = useCallback(() => {
+		if (siblingsMotionRef.current) {
+			siblingsMotionRef.current.cancel();
+			siblingsMotionRef.current = null;
+		}
+	}, []);
+
+	const settleSiblingsImmediate = useCallback((nextExpanded: boolean) => {
+		siblingsTokenRef.current++;
+		pendingOpenStartRef.current = false;
+		cancelSiblingsMotion();
+		animatingRef.current = false;
+		expandedRef.current = nextExpanded;
+		setSiblingsAnimating(false);
+		setSiblingsExpanded(nextExpanded);
+		setSiblingsMounted(nextExpanded);
+		currentSiblingsHeightRef.current = nextExpanded && collapsedInnerEl.current
+			? collapsedInnerEl.current.scrollHeight
+			: 0;
+		if (collapsedWrapEl.current) {
+			collapsedWrapEl.current.style.height = '';
+			collapsedWrapEl.current.style.opacity = '';
+		}
+	}, [cancelSiblingsMotion]);
+
+	const runSiblingsTransition = useCallback((expanding: boolean) => {
+		const wrapEl = collapsedWrapEl.current;
+		const innerEl = collapsedInnerEl.current;
+		if (!wrapEl || !innerEl || !shouldAnimatePakki()) {
+			settleSiblingsImmediate(expanding);
+			return;
+		}
+		const measured = Math.max(lastMeasuredHeightRef.current, innerEl.scrollHeight);
+		if (measured <= 0) {
+			settleSiblingsImmediate(expanding);
+			return;
+		}
+		lastMeasuredHeightRef.current = measured;
+
+		const token = ++siblingsTokenRef.current;
+		cancelSiblingsMotion();
+
+		const fromH = animatingRef.current
+			? currentSiblingsHeightRef.current
+			: (expanding ? 0 : (wrapEl.getBoundingClientRect().height || measured));
+		const toH = expanding ? measured : 0;
+		const parsedOp = Number.parseFloat(wrapEl.style.opacity || (expanding ? '0' : '1'));
+		const startOp = Number.isFinite(parsedOp) ? parsedOp : (expanding ? 0 : 1);
+		const targetOp = expanding ? 1 : 0;
+
+		animatingRef.current = true;
+		expandedRef.current = expanding;
+		setSiblingsAnimating(true);
+		setSiblingsExpanded(expanding);
+		setSiblingsMounted(true);
+		wrapEl.style.height = `${fromH.toFixed(1)}px`;
+		wrapEl.style.opacity = startOp.toFixed(3);
+
+		siblingsMotionRef.current = runPakkiTween({
+			durationMs: expanding ? SIBLINGS_EXPAND_MS : SIBLINGS_COLLAPSE_MS,
+			from: 0,
+			to: 1,
+			easing: easeOutQuart,
+			onUpdate: (eased) => {
+				if (token !== siblingsTokenRef.current || !collapsedWrapEl.current?.isConnected) {
+					cancelSiblingsMotion();
+					return;
+				}
+				const nextH = lerp(fromH, toH, eased);
+				currentSiblingsHeightRef.current = nextH;
+				collapsedWrapEl.current.style.height = `${nextH.toFixed(1)}px`;
+				collapsedWrapEl.current.style.opacity = lerp(startOp, targetOp, eased).toFixed(3);
+			},
+			onComplete: () => {
+				if (token === siblingsTokenRef.current) {
+					settleSiblingsImmediate(expanding);
+				}
+			},
+		});
+	}, [cancelSiblingsMotion, settleSiblingsImmediate]);
+
+	useEffect(() => {
+		settleSiblingsImmediate(false);
+		lastMeasuredHeightRef.current = 0;
+	}, [collapsedSiblingsKey]);
+
+	useEffect(() => {
+		const unsub = subscribeRoute(() => {
+			if (animatingRef.current) {
+				settleSiblingsImmediate(expandedRef.current);
+			}
+		});
+		return () => {
+			unsub();
+			cancelSiblingsMotion();
+		};
+	}, [cancelSiblingsMotion, settleSiblingsImmediate]);
+
+	useLayoutEffect(() => {
+		if (!siblingsMounted || !pendingOpenStartRef.current) return;
+		pendingOpenStartRef.current = false;
+		if (!shouldAnimatePakki()) {
+			settleSiblingsImmediate(true);
+			return;
+		}
+		if (collapsedInnerEl.current) {
+			lastMeasuredHeightRef.current = Math.max(0, collapsedInnerEl.current.scrollHeight);
+		}
+		runSiblingsTransition(true);
+	}, [runSiblingsTransition, settleSiblingsImmediate, siblingsMounted]);
+
+	const toggleCollapsedSiblings = useCallback(() => {
+		if (node.collapsedSiblings.length === 0) return;
+		if (expandedRef.current) {
+			if (!animatingRef.current && collapsedInnerEl.current) {
+				lastMeasuredHeightRef.current = Math.max(0, collapsedInnerEl.current.scrollHeight);
+			}
+			runSiblingsTransition(false);
+			return;
+		}
+		if (animatingRef.current && siblingsMounted) {
+			runSiblingsTransition(true);
+			return;
+		}
+		pendingOpenStartRef.current = true;
+		setSiblingsMounted(true);
+	}, [node.collapsedSiblings.length, runSiblingsTransition, siblingsMounted]);
+
+	return (
+		<div className={styles.branchRoot} data-pakki-thread-node={node.note.id}>
+			{hasSelfFoldAbove && (
+				<ThreadFold
+					fetchNoteId={node.gapFetchNoteId}
+					upperBoundId={node.gapUpperBoundId}
+					lowerBoundId={node.note.id}
+					inlineNotes={node.inlineCollapsedAbove}
+					excludeIds={excludeForSelfFold}
+					mock={mock}
+					onLineProgress={onLeadingGapLine}
+				/>
+			)}
+
+			{node.isPageReply ? (
+				<NoteCard
+					note={node.note}
+					embeddedInThread
+					threadContinue={showLineBelow}
+					threadLineScale={lineScaleBelow}
+					withHardMute
+					mock={mock}
+				/>
+			) : (
+				<NoteSub
+					note={node.note}
+					className={cx(styles.subNode, (!isRoot || hasSelfFoldAbove) && styles.subNodeNested)}
+					threadContinue={showLineBelow}
+					threadLineScale={lineScaleBelow}
+					hideReplyIcon
+					embedded
+					mock={mock}
+					data-pakki-thread-root={isRoot ? 'true' : undefined}
+				/>
+			)}
+
+			{singleChild ? (
+				<ThreadBranch
+					node={singleChild}
+					isRoot={false}
+					mock={mock}
+					onLeadingGapLine={setLeadingChildLine}
+				/>
+			) : showParallelBlock ? (
+				<div className={styles.parallelBranches} data-pakki-thread-branches="true">
+					{node.children.map((child) => (
+						<div
+							key={child.note.id}
+							className={styles.parallelBranchItem}
+							data-pakki-thread-branch-item="true"
+							data-pakki-has-fold={hasNodeFoldAbove(child) ? 'true' : undefined}
+						>
+							<ThreadBranch node={child} isRoot={false} mock={mock} />
+						</div>
+					))}
+					{node.collapsedSiblings.length > 0 && (
+						<>
+							<div className={styles.parallelBranchToggle} data-pakki-thread-siblings-toggle-row="true">
+								<button
+									type="button"
+									className={styles.branchActionBtn}
+									data-pakki-thread-siblings-toggle="true"
+									aria-expanded={siblingsExpanded ? 'true' : 'false'}
+									onClick={(ev) => {
+										ev.stopPropagation();
+										toggleCollapsedSiblings();
+									}}
+								>
+									<i className={cx('ti', siblingsExpanded ? 'ti-chevron-up' : 'ti-chevron-down')} aria-hidden="true" />
+									<span>{siblingsToggleLabel}</span>
+								</button>
+							</div>
+							{siblingsMounted && (
+								<div
+									ref={collapsedWrapEl}
+									className={cx(styles.parallelCollapsedWrap, siblingsAnimating && styles.parallelCollapsedAnimating)}
+									data-pakki-thread-collapsed-siblings="true"
+									data-expanded={siblingsExpanded ? 'true' : 'false'}
+									inert={!siblingsExpanded && !siblingsAnimating ? true : undefined}
+								>
+									<div ref={collapsedInnerEl} className={styles.parallelCollapsedInner}>
+										{node.collapsedSiblings.map((sibling) => (
+											<div
+												key={sibling.note.id}
+												className={styles.parallelBranchItem}
+												data-pakki-thread-branch-item="true"
+												data-pakki-thread-collapsed-sibling-item="true"
+												data-pakki-has-fold={hasNodeFoldAbove(sibling) ? 'true' : undefined}
+											>
+												<ThreadBranch node={sibling} isRoot={false} mock={mock} />
+											</div>
+										))}
+									</div>
+								</div>
+							)}
+						</>
+					)}
+				</div>
+			) : node.truncatedDescendantCount > 0 ? (
+				<div className={styles.fullDiscussionRow} data-pakki-thread-depth-cap="true">
+					<div className={styles.fullDiscussionDots} aria-hidden="true">
+						<span />
+						<span />
+						<span />
+					</div>
+					<a
+						href={notePage(node.note)}
+						className={styles.branchActionBtn}
+						data-pakki-thread-full-discussion="true"
+						onClick={(ev) => {
+							ev.stopPropagation();
+							if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+							ev.preventDefault();
+							navigateTo(notePage(node.note));
+						}}
+					>
+						<span>{fullDiscussionLabel}</span>
+						<i className="ti ti-chevron-right" aria-hidden="true" />
+					</a>
+				</div>
+			) : null}
+		</div>
+	);
+});

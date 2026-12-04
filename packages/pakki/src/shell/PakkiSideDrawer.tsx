@@ -10,6 +10,7 @@ import type { PakkiBridgeActions, PakkiContrastLevel, PakkiNavItem, PakkiSnapsho
 import { cx } from '@/shell/h.js';
 import { runPakkiNavAction } from '@/shell/layout-rules.js';
 import { groupSecondaryNavItems } from '@/shell/nav-model.js';
+import accountStyles from '@/shell/pakki-account-pill.module.scss';
 import componentStyles from '@/shell/pakki-components.module.scss';
 import mobileStyles from '@/shell/pakki-mobile.module.scss';
 import shellStyles from '@/shell/pakki-shell.module.scss';
@@ -176,7 +177,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 						<div data-pakki-account-switcher="true">
 							<button
 								type="button"
-								className={cx(shellStyles.accountPill, mobileStyles.drawerAccountPill)}
+								className={cx(accountStyles.accountPill, mobileStyles.drawerAccountPill)}
 								aria-label={`${i18n.ts.account}: @${currentUser.username}`}
 								aria-expanded={accountSwitcherOpen}
 								onClick={handleToggleAccountSwitcher}
@@ -184,13 +185,13 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 								<img
 									src={currentUser.avatarUrl}
 									alt={currentUser.name ?? currentUser.username}
-									className={shellStyles.accountAvatar}
+									className={accountStyles.accountAvatar}
 								/>
-								<div className={shellStyles.accountMeta}>
-									<span className={shellStyles.accountName}>
+								<div className={accountStyles.accountMeta}>
+									<span className={accountStyles.accountName}>
 										{currentUser.name && currentUser.name !== '' ? currentUser.name : currentUser.username}
 									</span>
-									<span className={shellStyles.accountHandle}>{`@${currentUser.username}`}</span>
+									<span className={accountStyles.accountHandle}>{`@${currentUser.username}`}</span>
 								</div>
 								<i
 									className={cx(

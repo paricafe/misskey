@@ -8,6 +8,7 @@ import { i18n } from '@/core/i18n.js';
 import type { PakkiBridgeActions, PakkiNavItem, PakkiOverlayState, PakkiSnapshot } from '@/core/types.js';
 import { cx } from '@/shell/h.js';
 import { isPakkiPeerRoute, isRouteActive, runPakkiNavAction } from '@/shell/layout-rules.js';
+import accountStyles from '@/shell/pakki-account-pill.module.scss';
 import styles from '@/shell/pakki-shell.module.scss';
 import type { PakkiNavDragController } from '@/shell/use-pakki-nav-drag.js';
 
@@ -149,26 +150,26 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 					? (
 						<button
 							type="button"
-							className={cx(styles.accountPill, compact && styles.accountPillCompact, drawerOpen && styles.accountPillActive)}
+							className={cx(accountStyles.accountPill, compact && accountStyles.accountPillCompact, drawerOpen && accountStyles.accountPillActive)}
 							aria-label={`${i18n.ts.account}: @${snapshot.user.username}`}
 							aria-expanded={drawerOpen}
 							data-pakki-drawer-trigger="true"
 							onClick={() => onSetOverlay(drawerOpen ? { kind: 'none' } : { kind: 'drawer' })}
 						>
-							<span className={styles.accountAvatarWrap}>
+							<span className={accountStyles.accountAvatarWrap}>
 								<img
 									src={snapshot.user.avatarUrl}
 									alt={snapshot.user.name ?? snapshot.user.username}
-									className={styles.accountAvatar}
+									className={accountStyles.accountAvatar}
 								/>
 								{snapshot.hasSecondaryUnread && <span className={styles.navDot} />}
 							</span>
 							{!compact && (
-								<div className={styles.accountMeta}>
-									<span className={styles.accountName}>
+								<div className={accountStyles.accountMeta}>
+									<span className={accountStyles.accountName}>
 										{snapshot.user.name && snapshot.user.name !== '' ? snapshot.user.name : snapshot.user.username}
 									</span>
-									<span className={styles.accountHandle}>{`@${snapshot.user.username}`}</span>
+									<span className={accountStyles.accountHandle}>{`@${snapshot.user.username}`}</span>
 								</div>
 							)}
 						</button>

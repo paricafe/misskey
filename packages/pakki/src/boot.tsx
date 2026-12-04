@@ -4,6 +4,7 @@
  */
 
 import '@/styles/pakki-base.scss';
+import '@/styles/pakki-mfm-global.scss';
 import '@pakki-icons';
 import '@/styles/pakki-cjk-font.css';
 import '@/styles/pakki-theme.scss';

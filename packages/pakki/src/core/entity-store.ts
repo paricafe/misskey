@@ -71,6 +71,10 @@ export function isNoteDeleted(noteId: string): boolean {
 	return deletedNoteIds.has(noteId);
 }
 
+export function markNoteDeleted(noteId: string): void {
+	applyNoteUpdatedEvent({ id: noteId, type: 'deleted', body: {} });
+}
+
 export function updateNoteEntity(
 	noteId: string,
 	updater: (prev: Misskey.entities.Note) => Misskey.entities.Note,

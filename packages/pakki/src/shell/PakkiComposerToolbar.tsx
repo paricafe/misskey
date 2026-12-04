@@ -41,7 +41,8 @@ type PakkiComposerToolbarProps = {
 	onCycleVisibility: () => void;
 	onToggleLocalOnly: () => void;
 	onChangeReactionAcceptance: (value: PakkiReactionAcceptance) => void;
-	onOpenFullEditor: () => void;
+	onOpenFullEditor?: () => void;
+	submitLabel?: string;
 	onSubmit: () => void;
 };
 
@@ -66,6 +67,7 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 	onToggleLocalOnly,
 	onChangeReactionAcceptance,
 	onOpenFullEditor,
+	submitLabel,
 	onSubmit,
 }) => {
 	const remaining = maxLength - textLength;
@@ -183,7 +185,7 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 						data-pakki-quick-submit="true"
 						onClick={onSubmit}
 					>
-						{i18n.ts.note}
+						{submitLabel ?? i18n.ts.note}
 					</button>
 				</div>
 			</div>
@@ -243,15 +245,17 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 						</option>
 						<option value="likeOnly">{i18n.ts.likeOnly}</option>
 					</select>
-					<button
-						type="button"
-						className={composerStyles.pillToggle}
-						title={i18n.ts._pakki.openFullComposer}
-						aria-label={i18n.ts._pakki.openFullComposer}
-						onClick={onOpenFullEditor}
-					>
-						<i className="ti ti-maximize" />
-					</button>
+					{onOpenFullEditor && (
+						<button
+							type="button"
+							className={composerStyles.pillToggle}
+							title={i18n.ts._pakki.openFullComposer}
+							aria-label={i18n.ts._pakki.openFullComposer}
+							onClick={onOpenFullEditor}
+						>
+							<i className="ti ti-maximize" />
+						</button>
+					)}
 				</div>
 			)}
 		</div>

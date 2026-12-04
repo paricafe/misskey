@@ -1,0 +1,32 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.threadCard {
+	--pakki-thread-px: 22px;
+	--pakki-thread-edge-px: 22px;
+	--pakki-thread-avatar-col: 40px;
+	--pakki-thread-avatar-gap: 14px;
+	position: relative;
+	container-type: inline-size;
+	border-radius: var(--pakki-radius-lg);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface);
+	overflow: clip;
+	padding-bottom: 4px;
+	transition: background-color 140ms var(--pakki-ease-out);
+
+	&:hover {
+		background: var(--pakki-surface-hover);
+	}
+}
+
+@container (max-width: 450px) {
+	.threadCard {
+		--pakki-thread-px: 16px;
+		--pakki-thread-edge-px: 16px;
+		--pakki-thread-avatar-col: 36px;
+		--pakki-thread-avatar-gap: 10px;
+	}
+}

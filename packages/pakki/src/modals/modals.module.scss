@@ -1,0 +1,280 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 3000000;
+	background: rgba(0, 0, 0, 0.45);
+	backdrop-filter: blur(6px);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 16px;
+}
+
+.dialogBox {
+	width: 100%;
+	max-width: 440px;
+	background: var(--MI_THEME-panel);
+	color: var(--MI_THEME-fg);
+	border-radius: var(--pakki-radius-lg, 18px);
+	corner-shape: var(--pakki-corner, round);
+	box-shadow: var(--pakki-shadow-floating);
+	padding: 20px;
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.postBox {
+	max-width: 600px;
+}
+
+.dialogTitle {
+	font-size: 1.05em;
+	font-weight: 700;
+	margin: 0;
+}
+
+.dialogBody {
+	font-size: 0.95em;
+	line-height: 1.5;
+	white-space: pre-wrap;
+	margin: 0;
+}
+
+.dialogInput {
+	width: 100%;
+	box-sizing: border-box;
+	padding: 10px 12px;
+	border-radius: var(--pakki-radius-sm, 10px);
+	border: 1px solid var(--MI_THEME-divider);
+	background: var(--pakki-surface-nested);
+	color: var(--MI_THEME-fg);
+	font: inherit;
+}
+
+.dialogActions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.btn {
+	appearance: none;
+	border: none;
+	border-radius: var(--pakki-radius-sm, 10px);
+	padding: 8px 16px;
+	background: var(--pakki-surface-control);
+	color: var(--MI_THEME-fg);
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+
+	&:hover {
+		background: var(--pakki-surface-control-hover);
+	}
+}
+
+.btnPrimary {
+	background: var(--pakki-cta-bg);
+	color: var(--pakki-cta-fg);
+
+	&:hover {
+		background: var(--pakki-cta-hover);
+	}
+
+	&:disabled {
+		opacity: 0.45;
+		cursor: default;
+	}
+}
+
+.menu {
+	position: fixed;
+	z-index: 3200000;
+	min-width: 196px;
+	max-width: min(300px, calc(100vw - 16px));
+	max-height: min(70vh, 420px);
+	overflow-y: auto;
+	padding: 6px;
+	box-sizing: border-box;
+	border-radius: var(--pakki-radius-lg, 16px);
+	corner-shape: var(--pakki-corner, round);
+	background: var(--MI_THEME-popup);
+	box-shadow: var(--pakki-shadow-floating);
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.menuLabel {
+	padding: 6px 10px;
+	font-size: 0.78em;
+	font-weight: 700;
+	color: var(--pakki-fg-muted);
+}
+
+.menuDivider {
+	height: 1px;
+	margin: 4px 6px;
+	background: var(--MI_THEME-divider);
+}
+
+.menuItem {
+	appearance: none;
+	border: none;
+	background: transparent;
+	color: var(--MI_THEME-fg);
+	padding: 8px 10px;
+	border-radius: var(--pakki-radius-xs, 8px);
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font: inherit;
+	font-size: 0.92em;
+	cursor: pointer;
+	text-align: left;
+
+	&:hover {
+		background: var(--pakki-surface-hover);
+	}
+}
+
+.menuItemDanger {
+	color: var(--MI_THEME-error);
+}
+
+.toastStack {
+	position: fixed;
+	bottom: 20px;
+	right: 20px;
+	z-index: 3300000;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	pointer-events: none;
+}
+
+.toast {
+	padding: 10px 16px;
+	border-radius: var(--pakki-radius-md, 14px);
+	background: var(--MI_THEME-popup);
+	color: var(--MI_THEME-fg);
+	box-shadow: var(--pakki-shadow-floating);
+	font-size: 0.92em;
+	font-weight: 600;
+}
+
+.toastError {
+	color: var(--MI_THEME-error);
+}
+
+.lightboxRoot {
+	position: fixed;
+	inset: 0;
+	z-index: 3100000;
+	background: rgba(0, 0, 0, 0.88);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.lightboxMedia {
+	max-width: 90vw;
+	max-height: 86vh;
+	object-fit: contain;
+	border-radius: 8px;
+}
+
+.lightboxClose {
+	position: fixed;
+	top: 16px;
+	right: 16px;
+	width: 40px;
+	height: 40px;
+	border-radius: 999px;
+	border: none;
+	background: rgba(255, 255, 255, 0.16);
+	color: #fff;
+	font-size: 20px;
+	cursor: pointer;
+}
+
+.lightboxNav {
+	position: fixed;
+	top: 50%;
+	transform: translateY(-50%);
+	width: 44px;
+	height: 44px;
+	border-radius: 999px;
+	border: none;
+	background: rgba(255, 255, 255, 0.16);
+	color: #fff;
+	font-size: 22px;
+	cursor: pointer;
+}
+
+.pickerGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+	gap: 6px;
+	max-height: 280px;
+	overflow-y: auto;
+}
+
+.pickerEmojiBtn {
+	appearance: none;
+	border: none;
+	border-radius: var(--pakki-radius-xs, 8px);
+	background: var(--pakki-surface-nested);
+	height: 40px;
+	cursor: pointer;
+	font-size: 1.3em;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+
+	&:hover {
+		background: var(--pakki-surface-hover);
+	}
+
+	img {
+		height: 24px;
+		max-width: 32px;
+		object-fit: contain;
+	}
+}
+
+.listGrid {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	max-height: 320px;
+	overflow-y: auto;
+}
+
+.listRow {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 8px 10px;
+	border-radius: var(--pakki-radius-sm, 10px);
+	background: var(--pakki-surface-nested);
+	border: 1px solid transparent;
+	cursor: pointer;
+	color: var(--MI_THEME-fg);
+	text-align: left;
+
+	&:hover {
+		background: var(--pakki-surface-hover);
+	}
+}
+
+.listRowSelected {
+	border-color: var(--MI_THEME-accent);
+}

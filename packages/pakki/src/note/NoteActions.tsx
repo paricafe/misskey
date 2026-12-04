@@ -1,0 +1,376 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type * as Misskey from 'misskey-js';
+import { url as localUrl } from '@@/js/config.js';
+import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
+import { pakkiApi } from '@/core/api.js';
+import { applyNoteUpdatedEvent, markNoteDeleted } from '@/core/entity-store.js';
+import { i18n } from '@/core/i18n.js';
+import {
+	alertDialog,
+	confirmDialog,
+	openContextMenu,
+	openPostForm,
+	openReactionPicker,
+	showToast,
+	type ContextMenuItem,
+} from '@/core/overlay.js';
+import { copyToClipboard } from '@/core/pakki-copy.js';
+import { usePref } from '@/core/preferences.js';
+import { getAccount, getCustomEmoji, patchAccount } from '@/core/session.js';
+import {
+	PAKKI_DEFAULT_REACTION,
+	PAKKI_LONG_PRESS_MS,
+	PAKKI_MOVE_CANCEL_PX,
+	formatNumberCount,
+	getPakkiMyRenoteId,
+	getPakkiMyRenoted,
+	isPakkiHeartReaction,
+	setPakkiMyRenoteId,
+	setPakkiMyRenoted,
+	smallerRenoteVisibility,
+	subscribePakkiRenote,
+} from '@/note/note-helpers.js';
+import { ReactionIcon } from '@/note/NoteReactions.js';
+import styles from '@/note/note-card.module.scss';
+import { cx } from '@/shell/h.js';
+
+export const NoteActions = memo(({
+	rawNote,
+	appearNote,
+	initialIsMyPureRenote,
+	mock = false,
+	onMockUpdateReaction,
+}: {
+	rawNote: Misskey.entities.Note;
+	appearNote: Misskey.entities.Note;
+	initialIsMyPureRenote: boolean;
+	mock?: boolean;
+	onMockUpdateReaction?: (reaction: string | null) => void;
+}) => {
+	const showReactionsCount = usePref('showReactionsCount');
+	const disableReactionsViewer = usePref('disableReactionsViewer');
+	const showClipButton = usePref('showClipButtonInNoteFooter');
+	const defaultNoteVis = usePref('defaultNoteVisibility');
+	const defaultLocalOnly = usePref('defaultNoteLocalOnly');
+	const rememberVis = usePref('rememberNoteVisibility');
+
+	const reactBtnRef = useRef<HTMLButtonElement | null>(null);
+	const longPressTimerRef = useRef<number | null>(null);
+	const startPosRef = useRef({ x: 0, y: 0 });
+	const suppressClickRef = useRef(false);
+	const [renoteBusy, setRenoteBusy] = useState(false);
+
+	useEffect(() => {
+		if (initialIsMyPureRenote && getPakkiMyRenoted(appearNote.id) === undefined) {
+			setPakkiMyRenoted(appearNote.id, true);
+		}
+	}, [appearNote.id, initialIsMyPureRenote]);
+
+	const isRenoted = useSyncExternalStore(
+		useCallback((cb) => subscribePakkiRenote(appearNote.id, cb), [appearNote.id]),
+		() => getPakkiMyRenoted(appearNote.id) === true,
+		() => false,
+	);
+
+	const me = getAccount();
+	const canRenote = (
+		(['public', 'home'].includes(appearNote.visibility) || (appearNote.visibility === 'followers' && appearNote.userId === me?.id))
+		&& (!appearNote.channel || appearNote.channel.allowRenoteToExternal)
+	);
+	const canPickCustom = appearNote.reactionAcceptance !== 'likeOnly' && !disableReactionsViewer;
+
+	const sendReaction = useCallback(async (reaction: string) => {
+		if (mock) {
+			onMockUpdateReaction?.(reaction);
+			return;
+		}
+		if (!me) {
+			await alertDialog(i18n.ts.signinRequired, 'info');
+			return;
+		}
+		try {
+			if (appearNote.myReaction != null) {
+				await pakkiApi('notes/reactions/delete', { noteId: appearNote.id });
+				applyNoteUpdatedEvent({ id: appearNote.id, type: 'unreacted', body: { reaction: appearNote.myReaction, userId: me.id } }, me.id);
+			}
+			await pakkiApi('notes/reactions/create', { noteId: appearNote.id, reaction });
+			const custom = reaction[0] === ':' ? getCustomEmoji(getEmojiNameFromReaction(reaction)) : undefined;
+			applyNoteUpdatedEvent({
+				id: appearNote.id,
+				type: 'reacted',
+				body: { reaction, emoji: custom ? { name: custom.name, url: custom.url } : undefined, userId: me.id },
+			}, me.id);
+		} catch (err) {
+			await alertDialog(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
+		}
+	}, [appearNote.id, appearNote.myReaction, me, mock, onMockUpdateReaction]);
+
+	const undoReaction = useCallback(async () => {
+		const prev = appearNote.myReaction;
+		if (!prev) return;
+		if (mock) {
+			onMockUpdateReaction?.(null);
+			return;
+		}
+		if (!me) return;
+		try {
+			await pakkiApi('notes/reactions/delete', { noteId: appearNote.id });
+			applyNoteUpdatedEvent({ id: appearNote.id, type: 'unreacted', body: { reaction: prev, userId: me.id } }, me.id);
+		} catch (err) {
+			await alertDialog(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
+		}
+	}, [appearNote.id, appearNote.myReaction, me, mock, onMockUpdateReaction]);
+
+	const clearLongPress = useCallback(() => {
+		if (longPressTimerRef.current != null) {
+			window.clearTimeout(longPressTimerRef.current);
+			longPressTimerRef.current = null;
+		}
+	}, []);
+
+	useEffect(() => clearLongPress, [clearLongPress]);
+
+	const toggleRenote = useCallback(async () => {
+		if (renoteBusy || !canRenote) return;
+		if (!me && !mock) {
+			await alertDialog(i18n.ts.signinRequired, 'info');
+			return;
+		}
+		setRenoteBusy(true);
+		try {
+			let known = getPakkiMyRenoted(appearNote.id);
+			if (known === undefined) {
+				if (mock || appearNote.renoteCount <= 0) {
+					known = false;
+				} else {
+					const st = await pakkiApi<{ myRenoteId?: string | null }>('notes/state', { noteId: appearNote.id }).catch(() => null);
+					known = st?.myRenoteId != null;
+				}
+				setPakkiMyRenoted(appearNote.id, known);
+			}
+			if (known) {
+				if (!mock) {
+					await pakkiApi('notes/unrenote', { noteId: appearNote.id });
+					const tracked = getPakkiMyRenoteId(appearNote.id);
+					if (tracked) {
+						setPakkiMyRenoteId(appearNote.id, null);
+						markNoteDeleted(tracked);
+					}
+				}
+				setPakkiMyRenoted(appearNote.id, false);
+				showToast(i18n.ts.unrenote);
+			} else {
+				if (!mock) {
+					const vis = smallerRenoteVisibility(appearNote.visibility, rememberVis ? 'public' : defaultNoteVis);
+					const res = await pakkiApi<{ createdNote: Misskey.entities.Note }>('notes/create', {
+						visibility: vis,
+						localOnly: defaultLocalOnly,
+						renoteId: appearNote.id,
+					});
+					setPakkiMyRenoteId(appearNote.id, res.createdNote.id);
+					window.dispatchEvent(new CustomEvent('pakki:note-posted', { detail: res.createdNote }));
+				}
+				setPakkiMyRenoted(appearNote.id, true);
+				showToast(i18n.ts.renoted);
+			}
+		} finally {
+			setRenoteBusy(false);
+		}
+	}, [appearNote.id, appearNote.renoteCount, appearNote.visibility, canRenote, defaultLocalOnly, defaultNoteVis, me, mock, rememberVis, renoteBusy]);
+
+	const showMenu = useCallback((ev: React.MouseEvent<HTMLButtonElement>) => {
+		ev.stopPropagation();
+		const rect = ev.currentTarget.getBoundingClientRect();
+		const items: ContextMenuItem[] = [
+			{
+				text: i18n.ts.copyLink,
+				icon: 'ti ti-link',
+				action: () => {
+					copyToClipboard(`${localUrl}/notes/${appearNote.id}`);
+				},
+			},
+			{
+				text: i18n.ts.favorite,
+				icon: 'ti ti-star',
+				action: async () => {
+					await pakkiApi('notes/favorites/create', { noteId: appearNote.id }).catch(() => null);
+					showToast(i18n.ts.favorite);
+				},
+			},
+		];
+		if (me && me.id === rawNote.userId) {
+			items.push(
+				{
+					text: i18n.ts.pin,
+					icon: 'ti ti-pin',
+					action: async () => {
+						const updated = await pakkiApi<Misskey.entities.MeDetailed>('i/pin', { noteId: appearNote.id }).catch(() => null);
+						if (updated) patchAccount(updated);
+					},
+				},
+				{ type: 'divider' },
+				{
+					text: i18n.ts.delete,
+					icon: 'ti ti-trash',
+					danger: true,
+					action: async () => {
+						const ok = await confirmDialog(i18n.tsx.deleteAreYouSure({ x: appearNote.text?.slice(0, 32) || appearNote.id }));
+						if (!ok) return;
+						await pakkiApi('notes/delete', { noteId: rawNote.id });
+						markNoteDeleted(rawNote.id);
+					},
+				},
+			);
+		}
+		openContextMenu(items, rect.left, rect.bottom + 4);
+	}, [appearNote.id, appearNote.text, me, rawNote.id, rawNote.userId]);
+
+	const myReaction = appearNote.myReaction;
+	const reactState = myReaction == null ? 'idle' : isPakkiHeartReaction(myReaction) ? 'heart' : 'custom';
+	const customEmojiUrl = myReaction && !isPakkiHeartReaction(myReaction)
+		? appearNote.reactionEmojis?.[getEmojiNameFromReaction(myReaction)]
+		: undefined;
+
+	return (
+		<footer className={styles.footer}>
+			<button
+				type="button"
+				className={cx('_button', styles.footerButton)}
+				onClick={(ev) => {
+					ev.stopPropagation();
+					if (mock) return;
+					openPostForm({ reply: appearNote, channel: appearNote.channel });
+				}}
+			>
+				<i className="ti ti-arrow-back-up" />
+				{appearNote.repliesCount > 0 && (
+					<p className={styles.footerButtonCount}>{formatNumberCount(appearNote.repliesCount)}</p>
+				)}
+			</button>
+
+			{canRenote ? (
+				<button
+					type="button"
+					data-pakki-renote-button="true"
+					data-pakki-renote-active={isRenoted ? 'true' : 'false'}
+					aria-label={isRenoted ? i18n.ts.unrenote : i18n.ts.renote}
+					aria-pressed={isRenoted}
+					title={isRenoted ? i18n.ts.unrenote : i18n.ts.renote}
+					disabled={renoteBusy}
+					className={cx('_button', styles.footerButton, isRenoted && styles.pakkiRenoteActive)}
+					onClick={(ev) => {
+						ev.stopPropagation();
+						void toggleRenote();
+					}}
+				>
+					<i className="ti ti-repeat" />
+					{appearNote.renoteCount > 0 && (
+						<p className={styles.footerButtonCount}>{formatNumberCount(appearNote.renoteCount)}</p>
+					)}
+				</button>
+			) : (
+				<button type="button" className={cx('_button', styles.footerButton)} disabled>
+					<i className="ti ti-ban" />
+				</button>
+			)}
+
+			<button
+				type="button"
+				data-pakki-quote-button="true"
+				aria-label={i18n.ts.quote}
+				title={i18n.ts.quote}
+				disabled={!canRenote}
+				className={cx('_button', styles.footerButton)}
+				onClick={(ev) => {
+					ev.stopPropagation();
+					if (mock) return;
+					openPostForm({ renote: appearNote });
+				}}
+			>
+				<i className="ti ti-quote" />
+			</button>
+
+			<button
+				ref={reactBtnRef}
+				type="button"
+				data-pakki-react-button="true"
+				data-pakki-react-state={reactState}
+				className={cx('_button', styles.footerButton, styles.pakkiReactButton, myReaction != null && styles.pakkiReactButtonActive)}
+				onPointerDown={(ev) => {
+					if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+					clearLongPress();
+					suppressClickRef.current = false;
+					startPosRef.current = { x: ev.clientX, y: ev.clientY };
+					if (!canPickCustom) return;
+					longPressTimerRef.current = window.setTimeout(() => {
+						longPressTimerRef.current = null;
+						suppressClickRef.current = true;
+						openReactionPicker(reactBtnRef.current, (emoji) => {
+							void sendReaction(emoji);
+						});
+					}, PAKKI_LONG_PRESS_MS);
+				}}
+				onPointerMove={(ev) => {
+					if (longPressTimerRef.current == null) return;
+					if (Math.hypot(ev.clientX - startPosRef.current.x, ev.clientY - startPosRef.current.y) > PAKKI_MOVE_CANCEL_PX) {
+						clearLongPress();
+					}
+				}}
+				onPointerUp={clearLongPress}
+				onPointerCancel={clearLongPress}
+				onPointerLeave={clearLongPress}
+				onContextMenu={(ev) => {
+					ev.preventDefault();
+					ev.stopPropagation();
+				}}
+				onClick={(ev) => {
+					ev.stopPropagation();
+					if (suppressClickRef.current) {
+						suppressClickRef.current = false;
+						return;
+					}
+					if (myReaction == null) {
+						void sendReaction(PAKKI_DEFAULT_REACTION);
+					} else {
+						void undoReaction();
+					}
+				}}
+			>
+				{myReaction == null ? (
+					<i className="ti ti-heart" />
+				) : isPakkiHeartReaction(myReaction) ? (
+					<i className={cx('ti ti-heart-filled', styles.pakkiHeartFilled)} />
+				) : (
+					<span className={styles.pakkiCustomReactionWrap}>
+						<ReactionIcon reaction={myReaction} emojiUrl={customEmojiUrl} />
+					</span>
+				)}
+				{(appearNote.reactionAcceptance === 'likeOnly' || showReactionsCount || disableReactionsViewer) && appearNote.reactionCount > 0 && (
+					<p className={styles.footerButtonCount}>{formatNumberCount(appearNote.reactionCount)}</p>
+				)}
+			</button>
+
+			{showClipButton && (
+				<button
+					type="button"
+					className={cx('_button', styles.footerButton)}
+					onClick={(ev) => {
+						ev.stopPropagation();
+						void alertDialog(i18n.ts.clip, 'info');
+					}}
+				>
+					<i className="ti ti-paperclip" />
+				</button>
+			)}
+
+			<button type="button" className={cx('_button', styles.footerButton)} onClick={showMenu}>
+				<i className="ti ti-dots" />
+			</button>
+		</footer>
+	);
+});

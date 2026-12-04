@@ -186,10 +186,19 @@ export type PakkiStoredAccount = {
 
 export type PakkiNavigationMode = 'peer' | 'push' | 'replace';
 
+export type PakkiPostChannelRef = {
+	id: string;
+	name?: string;
+	color?: string | null;
+	isSensitive?: boolean;
+	allowRenoteToExternal?: boolean;
+	userId?: string | null;
+};
+
 export type PostFormProps = {
 	reply?: Misskey.entities.Note;
 	renote?: Misskey.entities.Note;
-	channel?: Misskey.entities.Channel | null;
+	channel?: Misskey.entities.Channel | PakkiPostChannelRef | null;
 	mentionUsers?: Misskey.entities.User[];
 	specified?: Misskey.entities.User;
 	initialText?: string;

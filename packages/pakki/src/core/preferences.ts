@@ -73,6 +73,26 @@ export type PakkiPrefMap = {
 	renderEmojiInPostForm: boolean;
 	'chat.showSenderName': boolean;
 	'chat.sendOnEnter': boolean;
+	dataSaver: {
+		media: boolean;
+		avatar: boolean;
+		urlPreviewThumbnail: boolean;
+		disableUrlPreview: boolean;
+		code?: boolean;
+	};
+	advancedMfm: boolean;
+	useStickyIcons: boolean;
+	noteClickToOpen: boolean;
+	collapseNotesRepliedTo: boolean;
+	collapseEverything: boolean;
+	collapseRenotes: boolean;
+	showDetailTimeWhenHover: boolean;
+	loadRawImages: boolean;
+	highlightSensitiveMedia: boolean;
+	confirmOnReact: boolean;
+	showAvailableReactionsFirstInNote: boolean;
+	expandUrlPreviewAutomatically: boolean;
+	enableInfiniteScroll: boolean;
 };
 
 export type PakkiTimelineState = {
@@ -93,6 +113,7 @@ export type PakkiDeviceStoreState = {
 	postFormWithHashtags: boolean;
 	postFormHashtags: string;
 	keepScreenOn: boolean;
+	realtimeMode: boolean;
 };
 
 const DEFAULT_PREFS: PakkiPrefMap = {
@@ -144,6 +165,26 @@ const DEFAULT_PREFS: PakkiPrefMap = {
 	renderEmojiInPostForm: true,
 	'chat.showSenderName': false,
 	'chat.sendOnEnter': false,
+	dataSaver: {
+		media: false,
+		avatar: false,
+		urlPreviewThumbnail: false,
+		disableUrlPreview: false,
+		code: false,
+	},
+	advancedMfm: true,
+	useStickyIcons: true,
+	noteClickToOpen: true,
+	collapseNotesRepliedTo: false,
+	collapseEverything: false,
+	collapseRenotes: true,
+	showDetailTimeWhenHover: true,
+	loadRawImages: false,
+	highlightSensitiveMedia: false,
+	confirmOnReact: false,
+	showAvailableReactionsFirstInNote: false,
+	expandUrlPreviewAutomatically: false,
+	enableInfiniteScroll: true,
 };
 
 function readInitialDarkMode(syncDeviceDarkMode: boolean): boolean {
@@ -225,6 +266,7 @@ function readDeviceStoreInitial(): PakkiDeviceStoreState {
 		postFormWithHashtags: false,
 		postFormHashtags: '',
 		keepScreenOn: false,
+		realtimeMode: true,
 	};
 }
 

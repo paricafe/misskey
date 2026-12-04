@@ -200,3 +200,23 @@ export function formatPakkiCopy(key: PakkiCountCopyKey, count: number): string {
 	}
 	return template.replaceAll('{n}', String(normalized));
 }
+
+export function copyToClipboard(text: string): void {
+	if (typeof window === 'undefined') return;
+	if (window.navigator?.clipboard?.writeText) {
+		void window.navigator.clipboard.writeText(text).catch(() => {});
+		return;
+	}
+	try {
+		const el = window.document.createElement('textarea');
+		el.value = text;
+		el.setAttribute('readonly', 'true');
+		el.style.position = 'fixed';
+		el.style.opacity = '0';
+		window.document.body.appendChild(el);
+		el.select();
+		window.document.execCommand('copy');
+		el.remove();
+	} catch {
+	}
+}

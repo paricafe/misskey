@@ -153,6 +153,10 @@ export function bindShellScrollElement(el: HTMLElement | null): void {
 	shellElement = el;
 }
 
+export function getShellScrollElement(): HTMLElement | null {
+	return shellElement;
+}
+
 export function scrollShellToTop(behavior: ScrollBehavior = 'auto'): void {
 	if (shellElement) {
 		shellElement.scrollTo({ top: 0, behavior });
