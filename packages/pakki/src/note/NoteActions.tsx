@@ -20,7 +20,7 @@ import {
 	type ContextMenuItem,
 } from '@/core/overlay.js';
 import { copyToClipboard } from '@/core/pakki-copy.js';
-import { usePref } from '@/core/preferences.js';
+import { usePref, useStoreVal } from '@/core/preferences.js';
 import { getAccount, getCustomEmoji, patchAccount } from '@/core/session.js';
 import {
 	PAKKI_DEFAULT_REACTION,
@@ -60,6 +60,8 @@ export const NoteActions = memo(({
 	const defaultNoteVis = usePref('defaultNoteVisibility');
 	const defaultLocalOnly = usePref('defaultNoteLocalOnly');
 	const rememberVis = usePref('rememberNoteVisibility');
+	const storedNoteVis = useStoreVal('visibility');
+	const storedLocalOnly = useStoreVal('localOnly');
 
 	const reactBtnRef = useRef<HTMLButtonElement | null>(null);
 	const longPressTimerRef = useRef<number | null>(null);
@@ -168,10 +170,18 @@ export const NoteActions = memo(({
 				showToast(i18n.ts.unrenote);
 			} else {
 				if (!mock) {
-					const vis = smallerRenoteVisibility(appearNote.visibility, rememberVis ? 'public' : defaultNoteVis);
+					const configuredVis = rememberVis ? storedNoteVis : defaultNoteVis;
+					const effectiveLocalOnly = rememberVis ? storedLocalOnly : defaultLocalOnly;
+					let vis = smallerRenoteVisibility(appearNote.visibility, configuredVis);
+					if (appearNote.channel?.isSensitive) {
+						vis = smallerRenoteVisibility(vis, 'home');
+					}
+					if (me?.isSilenced && vis === 'public') {
+						vis = 'home';
+					}
 					const res = await pakkiApi<{ createdNote: Misskey.entities.Note }>('notes/create', {
 						visibility: vis,
-						localOnly: defaultLocalOnly,
+						localOnly: effectiveLocalOnly,
 						renoteId: appearNote.id,
 					});
 					setPakkiMyRenoteId(appearNote.id, res.createdNote.id);
@@ -180,10 +190,26 @@ export const NoteActions = memo(({
 				setPakkiMyRenoted(appearNote.id, true);
 				showToast(i18n.ts.renoted);
 			}
+		} catch (err) {
+			await alertDialog(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
 		} finally {
 			setRenoteBusy(false);
 		}
-	}, [appearNote.id, appearNote.renoteCount, appearNote.visibility, canRenote, defaultLocalOnly, defaultNoteVis, me, mock, rememberVis, renoteBusy]);
+	}, [
+		appearNote.channel?.isSensitive,
+		appearNote.id,
+		appearNote.renoteCount,
+		appearNote.visibility,
+		canRenote,
+		defaultLocalOnly,
+		defaultNoteVis,
+		me,
+		mock,
+		rememberVis,
+		renoteBusy,
+		storedLocalOnly,
+		storedNoteVis,
+	]);
 
 	const showMenu = useCallback((ev: React.MouseEvent<HTMLButtonElement>) => {
 		ev.stopPropagation();

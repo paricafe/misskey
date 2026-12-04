@@ -50,13 +50,19 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 	const holdingOpenRef = useRef(false);
 
-	useEffect(() => {
-		setVisibility(snapshot.defaultVisibility);
-	}, [snapshot.defaultVisibility]);
+	const canAutoSyncDefaults = !expanded && text === '' && attachedFiles.length === 0 && poll == null;
 
 	useEffect(() => {
-		setLocalOnly(snapshot.defaultLocalOnly);
-	}, [snapshot.defaultLocalOnly]);
+		if (canAutoSyncDefaults) {
+			setVisibility(snapshot.defaultVisibility);
+		}
+	}, [canAutoSyncDefaults, snapshot.defaultVisibility]);
+
+	useEffect(() => {
+		if (canAutoSyncDefaults) {
+			setLocalOnly(snapshot.defaultLocalOnly);
+		}
+	}, [canAutoSyncDefaults, snapshot.defaultLocalOnly]);
 
 	useEffect(() => {
 		const el = textareaRef.current;

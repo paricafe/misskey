@@ -3,138 +3,136 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi, pakkiUploadFile } from '@/core/api.js';
+import type { PostDraftPayload } from '@/core/drafts.js';
 import { i18n } from '@/core/i18n.js';
 import {
 	alertDialog,
 	closePostForm,
+	confirmDialog,
 	openDrivePicker,
 	openReactionPicker,
 	openUserPicker,
 	promptDialog,
 	useOverlaySnapshot,
 } from '@/core/overlay.js';
-import { getPref, getStoreVal, setStoreVal } from '@/core/preferences.js';
+import { getPref, setRememberedPublishState } from '@/core/preferences.js';
 import { getAccount, getInstance, patchAccount } from '@/core/session.js';
 import type {
 	PakkiAttachedFile,
 	PakkiNoteVisibility,
 	PakkiPollDraft,
 	PakkiReactionAcceptance,
-	PakkiUserLite,
 	PostFormProps,
 } from '@/core/types.js';
 import styles from '@/modals/modals.module.scss';
+import {
+	buildPostFormInitialState,
+	toAttachedFile,
+	toPakkiUserLite,
+	usePostFormLifecycle,
+} from '@/modals/use-post-form-drafts.js';
 import { NoteSimple } from '@/note/NoteSimple.js';
 import { cx } from '@/shell/h.js';
-import { canPublishQuickNote, computeInitialPostFormState, isValidPollDraft } from '@/shell/layout-rules.js';
+import { canPublishQuickNote, isValidPollDraft } from '@/shell/layout-rules.js';
 import { PakkiComposerExtras } from '@/shell/PakkiComposerExtras.js';
 import { PakkiComposerToolbar } from '@/shell/PakkiComposerToolbar.js';
 import composerStyles from '@/shell/pakki-composer.module.scss';
 
 const VISIBILITY_CYCLE: readonly PakkiNoteVisibility[] = ['public', 'home', 'followers', 'specified'];
 
-function toAttachedFile(file: Misskey.entities.DriveFile): PakkiAttachedFile {
-	return {
-		id: file.id,
-		name: file.name,
-		type: file.type,
-		url: file.url,
-		thumbnailUrl: file.thumbnailUrl,
-		isSensitive: file.isSensitive,
-		comment: file.comment,
-	};
-}
-
-function toPakkiUserLite(user: Misskey.entities.UserLite): PakkiUserLite {
-	return {
-		id: user.id,
-		username: user.username,
-		host: user.host,
-		name: user.name,
-		avatarUrl: user.avatarUrl,
-	};
-}
-
-function resolveInitialPostState(props: PostFormProps, isSilenced?: boolean): { visibility: PakkiNoteVisibility; localOnly: boolean } {
-	return computeInitialPostFormState({
-		initialVisibility: props.initialVisibility,
-		initialLocalOnly: props.initialLocalOnly,
-		rememberNoteVisibility: getPref('rememberNoteVisibility'),
-		storedVisibility: getStoreVal('visibility'),
-		storedLocalOnly: getStoreVal('localOnly'),
-		defaultVisibility: getPref('defaultNoteVisibility'),
-		defaultLocalOnly: getPref('defaultNoteLocalOnly'),
-		isSilenced,
-		hasChannel: props.channel != null,
-		replyVisibility: props.reply?.visibility,
-		hasSpecified: props.specified != null,
-	});
-}
-
-function resolveInitialText(props: PostFormProps): string {
-	if (props.initialText != null) return props.initialText;
-	if (props.mentionUsers && props.mentionUsers.length > 0) {
-		return `${props.mentionUsers.map((u) => (u.host ? `@${u.username}@${u.host}` : `@${u.username}`)).join(' ')} `;
-	}
-	return '';
-}
-
 const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) => {
 	const account = getAccount();
 	const instance = getInstance();
 	const maxNoteTextLength = instance.maxNoteTextLength ?? 3000;
 
-	const initialDefaults = resolveInitialPostState(formProps, account?.isSilenced);
-	const keepReplyCw = formProps.initialCw == null && getPref('keepCw') && formProps.reply?.cw != null;
-	const [text, setText] = useState(() => resolveInitialText(formProps));
-	const [cwOpen, setCwOpen] = useState(() => formProps.initialCw != null || keepReplyCw);
-	const [cw, setCw] = useState(() => formProps.initialCw ?? (keepReplyCw ? formProps.reply?.cw ?? '' : ''));
-	const [visibility, setVisibility] = useState<PakkiNoteVisibility>(initialDefaults.visibility);
-	const [localOnly, setLocalOnly] = useState(initialDefaults.localOnly);
-	const [attachedFiles, setAttachedFiles] = useState<PakkiAttachedFile[]>(() => (formProps.initialFiles ?? []).map(toAttachedFile));
+	const [initialState] = useState(() => buildPostFormInitialState(formProps, account));
+
+	const [text, setText] = useState(initialState.text);
+	const [cwOpen, setCwOpen] = useState(initialState.cwOpen);
+	const [cw, setCw] = useState(initialState.cw);
+	const [visibility, setVisibility] = useState<PakkiNoteVisibility>(initialState.visibility);
+	const [localOnly, setLocalOnly] = useState(initialState.localOnly);
+	const [attachedFiles, setAttachedFiles] = useState<PakkiAttachedFile[]>(initialState.attachedFiles);
 	const [uploadingCount, setUploadingCount] = useState(0);
-	const [poll, setPoll] = useState<PakkiPollDraft | null>(null);
-	const [visibleUsers, setVisibleUsers] = useState<PakkiUserLite[]>(() => {
-		const users = [...(formProps.initialVisibleUsers ?? [])];
-		if (formProps.specified && !users.some((u) => u.id === formProps.specified?.id)) {
-			users.push(formProps.specified);
-		}
-		if (initialDefaults.visibility === 'specified' && formProps.reply && formProps.reply.userId !== account?.id) {
-			if (!users.some((u) => u.id === formProps.reply?.userId)) {
-				users.push(formProps.reply.user);
-			}
-		}
-		return users.map(toPakkiUserLite);
-	});
-	const [reactionAcceptance, setReactionAcceptance] = useState<PakkiReactionAcceptance>(null);
+	const [poll, setPoll] = useState<PakkiPollDraft | null>(initialState.poll);
+	const [visibleUsers, setVisibleUsers] = useState(initialState.visibleUsers);
+	const [reactionAcceptance, setReactionAcceptance] = useState<PakkiReactionAcceptance>(initialState.reactionAcceptance);
 	const [moreToolsOpen, setMoreToolsOpen] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
 
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
+	const closingRef = useRef(false);
 
-	useEffect(() => {
-		let cancelled = false;
-		const replyIds = initialDefaults.visibility === 'specified' && formProps.reply?.visibleUserIds
-			? formProps.reply.visibleUserIds.filter((uid) => uid !== account?.id && uid !== formProps.reply?.userId)
-			: [];
-		if (replyIds.length === 0) return;
-		void pakkiApi<Misskey.entities.UserDetailed[]>('users/show', { userIds: replyIds }).then((fetched) => {
-			if (cancelled || !Array.isArray(fetched)) return;
-			setVisibleUsers((prev) => {
-				const seen = new Set(prev.map((u) => u.id));
-				const added = fetched.filter((u) => !seen.has(u.id)).map(toPakkiUserLite);
-				return added.length > 0 ? [...prev, ...added] : prev;
-			});
-		}).catch(() => {});
-		return () => {
-			cancelled = true;
-		};
-	}, [account?.id, formProps.reply, initialDefaults.visibility]);
+	const draftPayload = useMemo<PostDraftPayload>(() => ({
+		text,
+		useCw: cwOpen,
+		cw: cwOpen ? cw : null,
+		visibility,
+		localOnly,
+		files: attachedFiles,
+		poll,
+		visibleUserIds: visibleUsers.map((u) => u.id),
+		reactionAcceptance,
+	}), [attachedFiles, cw, cwOpen, localOnly, poll, reactionAcceptance, text, visibility, visibleUsers]);
+
+	const {
+		draftEligible,
+		resolvingRecipients,
+		recipientResolveFailed,
+		markDraftDirty,
+		markSubmitted,
+		flushDraftSave,
+	} = usePostFormLifecycle({
+		formProps,
+		accountId: account?.id,
+		lookupIds: initialState.lookupIds,
+		draftPayload,
+		setVisibleUsers,
+	});
+
+	const requestClose = useCallback(async (fromBackdrop = false) => {
+		if (submitting || closingRef.current) return;
+		closingRef.current = true;
+		try {
+			if (uploadingCount > 0) {
+				const ok = await confirmDialog(i18n.ts._postForm.quitInspiteOfThereAreUnuploadedFilesConfirm);
+				if (!ok) return;
+			} else if (fromBackdrop && !draftEligible) {
+				const hasUnsaved = text !== initialState.text
+					|| cw !== initialState.cw
+					|| cwOpen !== initialState.cwOpen
+					|| attachedFiles.length > initialState.attachedFiles.length
+					|| poll != null;
+				if (hasUnsaved) {
+					const ok = await confirmDialog(i18n.ts._imageEffector.discardChangesConfirm);
+					if (!ok) return;
+				}
+			}
+			flushDraftSave();
+			closePostForm();
+		} finally {
+			closingRef.current = false;
+		}
+	}, [
+		attachedFiles.length,
+		cw,
+		cwOpen,
+		draftEligible,
+		flushDraftSave,
+		initialState.attachedFiles.length,
+		initialState.cw,
+		initialState.cwOpen,
+		initialState.text,
+		poll,
+		submitting,
+		text,
+		uploadingCount,
+	]);
 
 	useEffect(() => {
 		textareaRef.current?.focus();
@@ -143,14 +141,15 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 	useEffect(() => {
 		const onKey = (ev: KeyboardEvent) => {
 			if (ev.key === 'Escape' && !submitting) {
-				closePostForm();
+				void requestClose(false);
 			}
 		};
 		window.addEventListener('keydown', onKey);
 		return () => window.removeEventListener('keydown', onKey);
-	}, [submitting]);
+	}, [requestClose, submitting]);
 
 	const insertAtCursor = useCallback((snippet: string) => {
+		markDraftDirty();
 		const el = textareaRef.current;
 		if (!el) {
 			setText((prev) => `${prev}${snippet}`);
@@ -164,7 +163,7 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 			const caret = start + snippet.length;
 			el.setSelectionRange(caret, caret);
 		});
-	}, []);
+	}, [markDraftDirty]);
 
 	const handleUploadFiles = useCallback(async (rawFiles: File[]) => {
 		if (rawFiles.length === 0) return;
@@ -181,6 +180,7 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 				}
 			}
 			if (uploaded.length > 0) {
+				markDraftDirty();
 				setAttachedFiles((prev) => {
 					const existing = new Set(prev.map((f) => f.id));
 					return [...prev, ...uploaded.filter((f) => !existing.has(f.id))];
@@ -189,16 +189,17 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 		} finally {
 			setUploadingCount((c) => Math.max(0, c - rawFiles.length));
 		}
-	}, []);
+	}, [markDraftDirty]);
 
 	const handlePickDrive = useCallback(async () => {
 		const files = await openDrivePicker(true);
 		if (files.length === 0) return;
+		markDraftDirty();
 		setAttachedFiles((prev) => {
 			const existing = new Set(prev.map((f) => f.id));
 			return [...prev, ...files.filter((f) => !existing.has(f.id))];
 		});
-	}, []);
+	}, [markDraftDirty]);
 
 	const handleToggleSensitive = useCallback(async (fileId: string) => {
 		const target = attachedFiles.find((f) => f.id === fileId);
@@ -233,11 +234,13 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 	const handleAddRecipient = useCallback(async () => {
 		const picked = await openUserPicker();
 		if (!picked) return;
+		markDraftDirty();
 		const lite = toPakkiUserLite(picked);
 		setVisibleUsers((prev) => (prev.some((u) => u.id === lite.id) ? prev : [...prev, lite]));
-	}, []);
+	}, [markDraftDirty]);
 
 	const effectiveLocalOnly = visibility === 'specified' ? false : localOnly;
+	const recipientsBlocked = resolvingRecipients || (visibility === 'specified' && recipientResolveFailed);
 	const hasContent = canPublishQuickNote({
 		text,
 		maxLength: maxNoteTextLength,
@@ -246,7 +249,9 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 		submitting,
 		uploading: uploadingCount > 0,
 	});
-	const canSubmit = hasContent || (Boolean(formProps.renote) && !submitting && uploadingCount === 0 && text.length <= maxNoteTextLength);
+	const canSubmit = !recipientsBlocked && (
+		hasContent || (Boolean(formProps.renote) && !submitting && uploadingCount === 0 && text.length <= maxNoteTextLength)
+	);
 
 	const submit = useCallback(async () => {
 		if (!canSubmit) return;
@@ -279,11 +284,12 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 			});
 			patchAccount({ notesCount: (account.notesCount ?? 0) + 1 });
 			if (getPref('rememberNoteVisibility') && !formProps.reply && !formProps.channel && !formProps.specified) {
-				setStoreVal('visibility', visibility);
-				if (visibility !== 'specified') {
-					setStoreVal('localOnly', effectiveLocalOnly);
-				}
+				setRememberedPublishState(
+					visibility,
+					visibility !== 'specified' ? effectiveLocalOnly : undefined,
+				);
 			}
+			markSubmitted();
 			window.dispatchEvent(new CustomEvent('pakki:note-posted', { detail: res.createdNote }));
 			closePostForm();
 		} catch (err) {
@@ -291,13 +297,30 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 		} finally {
 			setSubmitting(false);
 		}
-	}, [account, attachedFiles, canSubmit, cw, cwOpen, effectiveLocalOnly, formProps.channel?.id, formProps.renote?.id, formProps.reply?.id, poll, reactionAcceptance, text, visibility, visibleUsers]);
+	}, [
+		account,
+		attachedFiles,
+		canSubmit,
+		cw,
+		cwOpen,
+		effectiveLocalOnly,
+		formProps.channel?.id,
+		formProps.renote?.id,
+		formProps.reply?.id,
+		formProps.specified,
+		markSubmitted,
+		poll,
+		reactionAcceptance,
+		text,
+		visibility,
+		visibleUsers,
+	]);
 
 	const title = formProps.reply ? i18n.ts.reply : formProps.renote ? i18n.ts.quote : i18n.ts.note;
 	const showAdvancedTools = moreToolsOpen || cwOpen || reactionAcceptance != null || effectiveLocalOnly || visibility === 'specified';
 
 	return (
-		<div className={styles.backdrop} onClick={() => !submitting && closePostForm()}>
+		<div className={styles.backdrop} onClick={() => void requestClose(true)}>
 			<div
 				className={cx(styles.dialogBox, styles.postBox)}
 				role="dialog"
@@ -307,7 +330,7 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 			>
 				<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
 					<h3 className={styles.dialogTitle}>{title}</h3>
-					<button type="button" className={styles.btn} onClick={() => closePostForm()} aria-label={i18n.ts.close}>
+					<button type="button" className={styles.btn} onClick={() => void requestClose(false)} aria-label={i18n.ts.close}>
 						<i className="ti ti-x" />
 					</button>
 				</div>
@@ -332,7 +355,10 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 						className={styles.dialogInput}
 						placeholder={i18n.ts.annotation}
 						aria-label={i18n.ts.annotation}
-						onChange={(ev) => setCw(ev.target.value)}
+						onChange={(ev) => {
+							markDraftDirty();
+							setCw(ev.target.value);
+						}}
 					/>
 				)}
 
@@ -344,7 +370,10 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 					className={composerStyles.composerTextarea}
 					placeholder={i18n.ts._postForm._placeholders.a}
 					aria-label={i18n.ts.note}
-					onChange={(ev) => setText(ev.target.value)}
+					onChange={(ev) => {
+						markDraftDirty();
+						setText(ev.target.value);
+					}}
 					onPaste={(ev) => {
 						const pasted = ev.clipboardData?.files ? Array.from(ev.clipboardData.files) : [];
 						if (pasted.length > 0) void handleUploadFiles(pasted);
@@ -366,10 +395,19 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 					submitting={submitting}
 					onToggleSensitive={(fileId) => void handleToggleSensitive(fileId)}
 					onEditCaption={(fileId) => void handleEditCaption(fileId)}
-					onRemoveFile={(fileId) => setAttachedFiles((prev) => prev.filter((f) => f.id !== fileId))}
-					onChangePoll={setPoll}
+					onRemoveFile={(fileId) => {
+						markDraftDirty();
+						setAttachedFiles((prev) => prev.filter((f) => f.id !== fileId));
+					}}
+					onChangePoll={(nextPoll) => {
+						markDraftDirty();
+						setPoll(nextPoll);
+					}}
 					onAddRecipient={() => void handleAddRecipient()}
-					onRemoveRecipient={(userId) => setVisibleUsers((prev) => prev.filter((u) => u.id !== userId))}
+					onRemoveRecipient={(userId) => {
+						markDraftDirty();
+						setVisibleUsers((prev) => prev.filter((u) => u.id !== userId));
+					}}
 				/>
 
 				<input
@@ -399,16 +437,29 @@ const PostFormDialogBody = memo(({ formProps }: { formProps: PostFormProps }) =>
 					submitLabel={formProps.reply ? i18n.ts.reply : formProps.renote ? i18n.ts.renote : i18n.ts.note}
 					onClickUpload={() => fileInputRef.current?.click()}
 					onPickDrive={() => void handlePickDrive()}
-					onTogglePoll={() => setPoll((prev) => (prev ? null : { choices: ['', ''], multiple: false, expiredAfter: null }))}
+					onTogglePoll={() => {
+						markDraftDirty();
+						setPoll((prev) => (prev ? null : { choices: ['', ''], multiple: false, expiredAfter: null }));
+					}}
 					onPickEmoji={(anchorEl) => openReactionPicker(anchorEl, insertAtCursor)}
-					onToggleCw={() => setCwOpen((prev) => !prev)}
+					onToggleCw={() => {
+						markDraftDirty();
+						setCwOpen((prev) => !prev);
+					}}
 					onToggleAdvancedTools={() => setMoreToolsOpen((prev) => !prev)}
 					onCycleVisibility={() => {
+						markDraftDirty();
 						const idx = VISIBILITY_CYCLE.indexOf(visibility);
 						setVisibility(VISIBILITY_CYCLE[(idx + 1) % VISIBILITY_CYCLE.length]);
 					}}
-					onToggleLocalOnly={() => setLocalOnly((prev) => !prev)}
-					onChangeReactionAcceptance={setReactionAcceptance}
+					onToggleLocalOnly={() => {
+						markDraftDirty();
+						setLocalOnly((prev) => !prev);
+					}}
+					onChangeReactionAcceptance={(nextAcc) => {
+						markDraftDirty();
+						setReactionAcceptance(nextAcc);
+					}}
 					onSubmit={() => void submit()}
 				/>
 			</div>
@@ -420,5 +471,7 @@ export const PostFormModal = memo(() => {
 	const { modals } = useOverlaySnapshot();
 	const postForm = modals.postForm;
 	if (!postForm) return null;
-	return createPortal(<PostFormDialogBody formProps={postForm.props} />, window.document.body);
+	const p = postForm.props;
+	const formKey = `${p.reply?.id ?? ''}:${p.renote?.id ?? ''}:${p.channel?.id ?? ''}:${p.specified?.id ?? ''}:${p.initialText ?? ''}`;
+	return createPortal(<PostFormDialogBody key={formKey} formProps={p} />, window.document.body);
 });

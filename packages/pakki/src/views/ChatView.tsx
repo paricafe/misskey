@@ -11,6 +11,7 @@ import {
 	getDirectMessageConversationKey,
 	getDirectMessageOtherIds,
 	makeDirectConversationPath,
+	normalizeChatMessage,
 	noteToUnifiedMessage,
 	type UnifiedChatMessage,
 } from '@/core/direct-message.js';
@@ -34,6 +35,16 @@ type HistoryEntry = {
 	createdAt: string;
 };
 
+type SearchHitEntry = {
+	msg: UnifiedChatMessage;
+	path: string;
+};
+
+function resolveHistoryCreatedAtMs(value: string): number {
+	const ms = new Date(value).getTime();
+	return Number.isFinite(ms) ? ms : 0;
+}
+
 export const ChatView = memo(() => {
 	const me = getAccount();
 	const [tab, setTab] = useState<'home' | 'invitations' | 'joiningRooms' | 'ownedRooms'>('home');
@@ -41,7 +52,7 @@ export const ChatView = memo(() => {
 	const [histories, setHistories] = useState<HistoryEntry[]>([]);
 	const [rooms, setRooms] = useState<Misskey.entities.ChatRoom[]>([]);
 	const [searchQuery, setSearchQuery] = useState('');
-	const [searchResults, setSearchResults] = useState<UnifiedChatMessage[] | null>(null);
+	const [searchResults, setSearchResults] = useState<SearchHitEntry[] | null>(null);
 	const [loading, setLoading] = useState(true);
 
 	useEffect(() => {
@@ -52,23 +63,28 @@ export const ChatView = memo(() => {
 		let cancelled = false;
 		const load = async () => {
 			setLoading(true);
-			const [invs, localHist, fedNotes] = await Promise.all([
-				me.policies.chatAvailability !== 'unavailable'
+			const canLocalChat = me.policies.chatAvailability !== 'unavailable';
+			const [invs, userMessages, roomMessages, directNotes] = await Promise.all([
+				canLocalChat
 					? pakkiApi<Misskey.entities.ChatRoomInvitation[]>('chat/rooms/invitations/inbox', {}).catch(() => [])
-					: Promise.resolve([]),
-				me.policies.chatAvailability !== 'unavailable'
-					? pakkiApi<Misskey.entities.ChatMessage[]>('chat/history', { limit: 30 }).catch(() => [])
-					: Promise.resolve([]),
-				pakkiApi<Misskey.entities.Note[]>('notes/mentions', { visibility: 'specified', limit: 30 }).catch(() => []),
+					: Promise.resolve([] as Misskey.entities.ChatRoomInvitation[]),
+				canLocalChat
+					? pakkiApi<Misskey.entities.ChatMessage[]>('chat/history', { room: false }).catch(() => [])
+					: Promise.resolve([] as Misskey.entities.ChatMessage[]),
+				canLocalChat
+					? pakkiApi<Misskey.entities.ChatMessage[]>('chat/history', { room: true }).catch(() => [])
+					: Promise.resolve([] as Misskey.entities.ChatMessage[]),
+				pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', { history: true, limit: 30 }).catch(() => []),
 			]);
 			if (cancelled) return;
 			setInvitations(invs);
 
 			const entryMap = new Map<string, HistoryEntry>();
-			for (const msg of localHist) {
-				if (msg.toRoom) {
+			for (const msg of [...userMessages, ...roomMessages]) {
+				if (msg.toRoomId && msg.toRoom) {
 					const k = `room:${msg.toRoomId}`;
-					if (!entryMap.has(k)) {
+					const prev = entryMap.get(k);
+					if (!prev || resolveHistoryCreatedAtMs(msg.createdAt) > resolveHistoryCreatedAtMs(prev.createdAt)) {
 						entryMap.set(k, {
 							key: k,
 							path: `/chat/room/${msg.toRoomId}`,
@@ -82,7 +98,8 @@ export const ChatView = memo(() => {
 					const peer = msg.fromUserId === me.id ? msg.toUser : msg.fromUser;
 					if (!peer) continue;
 					const k = `user:${peer.id}`;
-					if (!entryMap.has(k)) {
+					const prev = entryMap.get(k);
+					if (!prev || resolveHistoryCreatedAtMs(msg.createdAt) > resolveHistoryCreatedAtMs(prev.createdAt)) {
 						entryMap.set(k, {
 							key: k,
 							path: `/chat/user/${peer.id}`,
@@ -95,35 +112,65 @@ export const ChatView = memo(() => {
 				}
 			}
 
-			const peerIds = new Set<string>();
-			for (const n of fedNotes) {
-				for (const id of getDirectMessageOtherIds(n, me.id)) peerIds.add(id);
-			}
-			const peerUsers = peerIds.size > 0
-				? await pakkiApi<Misskey.entities.UserDetailed[]>('users/show', { userIds: [...peerIds] }).catch(() => [])
-				: [];
 			const peerMap = new Map<string, Misskey.entities.UserLite>();
-			for (const u of peerUsers) peerMap.set(u.id, u);
-			for (const n of fedNotes) {
-				const key = getDirectMessageConversationKey(n, me.id);
-				if (!key || entryMap.has(key)) continue;
+			const missingUserIds = new Set<string>();
+			for (const n of directNotes) {
+				peerMap.set(n.userId, n.user);
+			}
+			for (const n of directNotes) {
+				for (const id of getDirectMessageOtherIds(n, me.id)) {
+					if (!peerMap.has(id)) missingUserIds.add(id);
+				}
+			}
+			const fetchedUsers = missingUserIds.size > 0
+				? await pakkiApi<Misskey.entities.UserDetailed[]>('users/show', { userIds: [...missingUserIds] }).catch(() => [])
+				: [];
+			if (cancelled) return;
+			for (const u of fetchedUsers) peerMap.set(u.id, u);
+
+			for (const n of directNotes) {
 				const otherIds = getDirectMessageOtherIds(n, me.id);
+				if (otherIds.length === 0) continue;
+				const peers = otherIds
+					.map((id) => peerMap.get(id))
+					.filter((u): u is Misskey.entities.UserLite => u != null);
+				if (peers.length === 0) continue;
 				const unified = noteToUnifiedMessage(n, me, peerMap);
-				const firstPeer = peerMap.get(otherIds[0]) ?? n.user;
-				entryMap.set(key, {
-					key,
-					path: makeDirectConversationPath(otherIds),
-					avatarUser: firstPeer,
-					title: otherIds.length > 1
-						? otherIds.map((id) => peerMap.get(id)?.name || peerMap.get(id)?.username || id).join(', ')
-						: (firstPeer.name || formatCanonicalMention(firstPeer)),
-					preview: unified.text ?? '',
-					createdAt: n.createdAt,
-				});
+				if (otherIds.length === 1) {
+					const firstPeer = peers[0];
+					const k = `user:${firstPeer.id}`;
+					const prev = entryMap.get(k);
+					if (!prev || resolveHistoryCreatedAtMs(n.createdAt) > resolveHistoryCreatedAtMs(prev.createdAt)) {
+						entryMap.set(k, {
+							key: k,
+							path: makeDirectConversationPath(otherIds),
+							avatarUser: firstPeer,
+							title: firstPeer.name || formatCanonicalMention(firstPeer),
+							preview: unified.text ?? '',
+							createdAt: n.createdAt,
+						});
+					}
+				} else {
+					const convKey = getDirectMessageConversationKey(n, me.id);
+					if (!convKey) continue;
+					const prev = entryMap.get(convKey);
+					if (!prev || resolveHistoryCreatedAtMs(n.createdAt) > resolveHistoryCreatedAtMs(prev.createdAt)) {
+						const visibleNames = peers.slice(0, 3).map((u) => u.name || `@${u.username}`);
+						const suffix = peers.length > 3 ? ` (+${peers.length - 3})` : '';
+						entryMap.set(convKey, {
+							key: convKey,
+							path: makeDirectConversationPath(otherIds),
+							avatarUser: peers[0],
+							title: `${visibleNames.join(', ')}${suffix}`,
+							preview: unified.text ?? '',
+							createdAt: n.createdAt,
+						});
+					}
+				}
 			}
 
 			const sorted = [...entryMap.values()].sort(
-				(a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+				(a, b) => resolveHistoryCreatedAtMs(b.createdAt) - resolveHistoryCreatedAtMs(a.createdAt),
 			);
 			if (!cancelled) {
 				setHistories(sorted);
@@ -147,14 +194,50 @@ export const ChatView = memo(() => {
 	};
 
 	const runSearch = async () => {
-		if (!me || !searchQuery.trim()) return;
-		const msgs = await pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/search', { query: searchQuery.trim(), limit: 20 }).catch(() => []);
-		setSearchResults(msgs.map((m) => ({
-			...m,
-			transport: 'chat' as const,
-			fromUser: m.fromUser ?? me,
-			reactions: (m.reactions ?? []).map((r) => ({ ...r, user: r.user ?? me })),
-		})));
+		const q = searchQuery.trim();
+		if (!me || !q) return;
+		const canLocalChat = me.policies.chatAvailability !== 'unavailable';
+		const [chatMsgs, directNotes] = await Promise.all([
+			canLocalChat
+				? pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/search', { query: q, limit: 20 }).catch(() => [])
+				: Promise.resolve([] as Misskey.entities.ChatMessage[]),
+			pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', { query: q, limit: 20 }).catch(() => []),
+		]);
+		const peerMap = new Map<string, Misskey.entities.UserLite>();
+		for (const n of directNotes) peerMap.set(n.userId, n.user);
+		const missingIds = new Set<string>();
+		for (const n of directNotes) {
+			for (const id of getDirectMessageOtherIds(n, me.id)) {
+				if (!peerMap.has(id)) missingIds.add(id);
+			}
+		}
+		if (missingIds.size > 0) {
+			const users = await pakkiApi<Misskey.entities.UserDetailed[]>('users/show', { userIds: [...missingIds] }).catch(() => []);
+			for (const u of users) peerMap.set(u.id, u);
+		}
+		const hits: SearchHitEntry[] = [];
+		for (const m of chatMsgs) {
+			const other = m.fromUserId === me.id ? m.toUser : m.fromUser;
+			const path = m.toRoomId
+				? `/chat/room/${m.toRoomId}`
+				: other
+					? `/chat/user/${other.id}`
+					: '/chat';
+			hits.push({
+				msg: normalizeChatMessage(m, me, other ?? null),
+				path,
+			});
+		}
+		for (const n of directNotes) {
+			const otherIds = getDirectMessageOtherIds(n, me.id);
+			if (otherIds.length === 0) continue;
+			hits.push({
+				msg: noteToUnifiedMessage(n, me, peerMap),
+				path: makeDirectConversationPath(otherIds),
+			});
+		}
+		hits.sort((a, b) => resolveHistoryCreatedAtMs(b.msg.createdAt) - resolveHistoryCreatedAtMs(a.msg.createdAt));
+		setSearchResults(hits);
 	};
 
 	const tabs: PakkiPageHeaderTab[] = [
@@ -241,8 +324,18 @@ export const ChatView = memo(() => {
 									<span className={headerStyles.foldTitle}>{i18n.ts.searchResult}</span>
 									<span className={headerStyles.foldDivider} />
 								</div>
-								{searchResults.map((m) => (
-									<div key={m.id} className={styles.historyItem}>
+								{searchResults.map(({ msg: m, path }) => (
+									<a
+										key={m.id}
+										href={path}
+										className={styles.historyItem}
+										onClick={(ev) => {
+											if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) {
+												ev.preventDefault();
+												navigateTo(path);
+											}
+										}}
+									>
 										<Avatar user={m.fromUser} className={styles.historyAvatar} />
 										<div className={styles.historyMain}>
 											<div className={styles.historyHeader}>
@@ -251,7 +344,7 @@ export const ChatView = memo(() => {
 											</div>
 											<div className={styles.historyPreview}>{m.text}</div>
 										</div>
-									</div>
+									</a>
 								))}
 							</div>
 						)}

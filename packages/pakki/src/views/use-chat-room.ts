@@ -19,22 +19,28 @@ import {
 	parseDirectParticipantsParam,
 	type UnifiedChatMessage,
 } from '@/core/direct-message.js';
+import { computeChatDraftKey, deleteChatDraft, readChatDraft, writeChatDraft } from '@/core/drafts.js';
 import { subscribeNoteEvents, type PakkiNoteUpdatedEvent } from '@/core/entity-store.js';
 import { usePref, useStoreVal } from '@/core/preferences.js';
 import { getAccount } from '@/core/session.js';
-
-function mergeAscending(list: UnifiedChatMessage[]): UnifiedChatMessage[] {
-	const byId = new Map<string, UnifiedChatMessage>();
-	for (const item of list) {
-		byId.set(item.id, item);
-	}
-	return [...byId.values()].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-}
+import {
+	createEmptyDualStreamState,
+	fetchOlderDualStreamPage,
+	fetchOlderSingleStreamPage,
+	loadInitialChatConversation,
+	mergeMessagesAscending,
+	runScopedConversationSearch,
+	type DualStreamState,
+} from '@/views/chat-room-helpers.js';
 
 export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target?: string) {
 	const me = getAccount();
 	const realtimeMode = useStoreVal('realtimeMode');
 	const uploadFolder = usePref('uploadFolder');
+
+	const initialDraftKey = computeChatDraftKey(kind, target, me?.id);
+	const initialDraft = readChatDraft(initialDraftKey);
+
 	const [loading, setLoading] = useState(true);
 	const [peer, setPeer] = useState<Misskey.entities.UserDetailed | null>(null);
 	const [room, setRoom] = useState<Misskey.entities.ChatRoom | null>(null);
@@ -42,8 +48,8 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 	const [messages, setMessages] = useState<UnifiedChatMessage[]>([]);
 	const [canMore, setCanMore] = useState(false);
 	const [loadingMore, setLoadingMore] = useState(false);
-	const [text, setText] = useState('');
-	const [attachedFile, setAttachedFile] = useState<Misskey.entities.DriveFile | null>(null);
+	const [text, setTextState] = useState(() => initialDraft?.text ?? '');
+	const [attachedFile, setAttachedFileState] = useState<Misskey.entities.DriveFile | null>(() => initialDraft?.file ?? null);
 	const [sending, setSending] = useState(false);
 	const [searchHits, setSearchHits] = useState<UnifiedChatMessage[]>([]);
 
@@ -51,6 +57,81 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 	const noteSubsRef = useRef(new Map<string, () => void>());
 	const messagesRef = useRef(messages);
 	messagesRef.current = messages;
+	const singleCursorRef = useRef<string | null>(null);
+	const dualRef = useRef<DualStreamState>(createEmptyDualStreamState());
+	const hydratedDraftKeyRef = useRef<string | null>(initialDraftKey);
+	const draftEditedRef = useRef(false);
+
+	const draftKey = computeChatDraftKey(kind, target, me?.id, peer?.id, room?.id);
+	const latestDraftRef = useRef<{ draftKey: string | null; text: string; attachedFile: Misskey.entities.DriveFile | null }>({
+		draftKey,
+		text,
+		attachedFile,
+	});
+	latestDraftRef.current = { draftKey, text, attachedFile };
+
+	const setText = useCallback((next: string | ((prev: string) => string)) => {
+		draftEditedRef.current = true;
+		setTextState(next);
+	}, []);
+
+	const setAttachedFile = useCallback((next: Misskey.entities.DriveFile | null) => {
+		draftEditedRef.current = true;
+		setAttachedFileState(next);
+	}, []);
+
+	const appendConversationMessage = useCallback((msg: UnifiedChatMessage) => {
+		if (dualRef.current.active) {
+			dualRef.current.buffer.set(msg.id, msg);
+		}
+		setMessages((prev) => mergeMessagesAscending([...prev, msg]));
+	}, []);
+
+	const removeConversationMessage = useCallback((messageId: string) => {
+		if (dualRef.current.active) {
+			dualRef.current.buffer.delete(messageId);
+		}
+		setMessages((prev) => prev.filter((m) => m.id !== messageId));
+	}, []);
+
+	const mapConversationMessages = useCallback((updater: (m: UnifiedChatMessage) => UnifiedChatMessage) => {
+		if (dualRef.current.active) {
+			for (const [id, msg] of dualRef.current.buffer) {
+				dualRef.current.buffer.set(id, updater(msg));
+			}
+		}
+		setMessages((prev) => prev.map(updater));
+	}, []);
+
+	useEffect(() => {
+		if (!draftKey || hydratedDraftKeyRef.current === draftKey) return;
+		hydratedDraftKeyRef.current = draftKey;
+		if (draftEditedRef.current) return;
+		const draft = readChatDraft(draftKey);
+		if (draft) {
+			setTextState(draft.text);
+			setAttachedFileState(draft.file);
+		}
+	}, [draftKey]);
+
+	useEffect(() => {
+		if (!draftKey || hydratedDraftKeyRef.current !== draftKey) return;
+		if (!draftEditedRef.current) return;
+		writeChatDraft(draftKey, text, attachedFile);
+	}, [attachedFile, draftKey, text]);
+
+	useEffect(() => {
+		const flushDraft = () => {
+			if (!draftEditedRef.current) return;
+			const cur = latestDraftRef.current;
+			writeChatDraft(cur.draftKey, cur.text, cur.attachedFile);
+		};
+		window.addEventListener('pagehide', flushDraft);
+		return () => {
+			window.removeEventListener('pagehide', flushDraft);
+			flushDraft();
+		};
+	}, []);
 
 	const clearNoteSubscriptions = useCallback(() => {
 		for (const unsub of noteSubsRef.current.values()) unsub();
@@ -70,13 +151,14 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 		const gen = ++reqGenRef.current;
 		let cancelled = false;
 		clearNoteSubscriptions();
+		dualRef.current = createEmptyDualStreamState();
+		singleCursorRef.current = null;
 		setPeer(null);
 		setRoom(null);
 		setMembers([]);
 		setMessages([]);
 		setCanMore(false);
 		setLoadingMore(false);
-		setAttachedFile(null);
 		setSearchHits([]);
 		setLoading(true);
 
@@ -88,101 +170,20 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 				return;
 			}
 			try {
-				if (kind === 'message') {
-					const msg = await pakkiApi<Misskey.entities.ChatMessage>('chat/messages/show', { messageId: target });
-					if (!isCurrent()) return;
-					if (msg.toRoomId) {
-						const rm = await pakkiApi<Misskey.entities.ChatRoom>('chat/rooms/show', { roomId: msg.toRoomId });
-						const list = await pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/room-timeline', { roomId: rm.id, limit: 30 });
-						if (!isCurrent()) return;
-						setRoom(rm);
-						setMessages(list.map((m) => normalizeChatMessage(m, me, null)).reverse());
-						setCanMore(list.length === 30);
-					} else {
-						const uid = msg.fromUserId === me.id ? msg.toUserId : msg.fromUserId;
-						if (uid) {
-							const u = await pakkiApi<Misskey.entities.UserDetailed>('users/show', { userId: uid });
-							const list = await pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/user-timeline', { userId: uid, limit: 30 });
-							if (!isCurrent()) return;
-							setPeer(u);
-							setMessages(list.map((m) => normalizeChatMessage(m, me, u)).reverse());
-							setCanMore(list.length === 30);
-						}
-					}
-				} else if (kind === 'room') {
-					const [rm, list, mems] = await Promise.all([
-						pakkiApi<Misskey.entities.ChatRoom>('chat/rooms/show', { roomId: target }),
-						pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/room-timeline', { roomId: target, limit: 30 }),
-						pakkiApi<Array<{ user: Misskey.entities.UserDetailed }>>('chat/rooms/members', { roomId: target, limit: 30 }).catch(() => []),
-					]);
-					if (!isCurrent()) return;
-					setRoom(rm);
-					setMembers(mems.map((m) => m.user));
-					setMessages(list.map((m) => normalizeChatMessage(m, me, null)).reverse());
-					setCanMore(list.length === 30);
-				} else if (kind === 'direct') {
-					const limit = 20;
-					const peerIds = parseDirectParticipantsParam(target, me.id);
-					const peers = peerIds.length > 0
-						? await pakkiApi<Misskey.entities.UserDetailed[]>('users/show', { userIds: peerIds })
-						: [];
-					const notes = await pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', { participantIds: peerIds, limit });
-					if (!isCurrent()) return;
-					const onlyOthers = peers.filter((u) => u.id !== me.id);
-					const peerMap = new Map(onlyOthers.map((u) => [u.id, u]));
-					setMembers(onlyOthers);
-					setPeer(onlyOthers.length === 1 ? onlyOthers[0] : null);
-					const ordered = notes
-						.filter((n) => isDirectMessageNoteWithParticipants(n, me.id, peerIds))
-						.map((n) => noteToUnifiedMessage(n, me, peerMap))
-						.reverse();
-					setMessages(ordered);
-					setCanMore(notes.length === limit);
-					captureDirectNotes(ordered);
-					if (ordered.length > 0) {
-						markFederatedDmRead(getReadStateKeyForOtherIds(peerIds), ordered[ordered.length - 1].createdAt);
-					}
-				} else {
-					const limit = 20;
-					const u = await pakkiApi<Misskey.entities.UserDetailed>('users/show', { userId: target });
-					if (!isCurrent()) return;
-					if (getDirectMessageTransport(u) === 'federated') {
-						const notes = await pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', { userId: u.id, limit });
-						if (!isCurrent()) return;
-						setPeer(u);
-						const ordered = notes
-							.filter((n) => isDirectMessageNoteWithParticipants(n, me.id, [u.id]))
-							.map((n) => noteToUnifiedMessage(n, me, u))
-							.reverse();
-						setMessages(ordered);
-						setCanMore(notes.length === limit);
-						captureDirectNotes(ordered);
-						if (ordered.length > 0) {
-							markFederatedDmRead(u.id, ordered[ordered.length - 1].createdAt);
-						}
-					} else {
-						const canLocalChat = me.policies.chatAvailability !== 'unavailable';
-						const [chatRes, directRes] = await Promise.allSettled([
-							canLocalChat
-								? pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/user-timeline', { userId: u.id, limit })
-								: Promise.resolve([] as Misskey.entities.ChatMessage[]),
-							pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', { userId: u.id, limit }),
-						]);
-						if (!isCurrent()) return;
-						setPeer(u);
-						const chatList = chatRes.status === 'fulfilled' ? chatRes.value.map((m) => normalizeChatMessage(m, me, u)) : [];
-						const directList = directRes.status === 'fulfilled'
-							? directRes.value.filter((n) => isDirectMessageNoteWithParticipants(n, me.id, [u.id])).map((n) => noteToUnifiedMessage(n, me, u))
-							: [];
-						const merged = mergeAscending([...chatList, ...directList]);
-						setMessages(merged);
-						setCanMore(chatList.length === limit || directList.length === limit);
-						captureDirectNotes(directList);
-						if (directList.length > 0) {
-							const latest = directList.reduce((a, b) => (new Date(a.createdAt) > new Date(b.createdAt) ? a : b));
-							markFederatedDmRead(u.id, latest.createdAt);
-						}
-					}
+				const loaded = await loadInitialChatConversation({ kind, target, me });
+				if (!isCurrent()) return;
+				setPeer(loaded.peer);
+				setRoom(loaded.room);
+				setMembers(loaded.members);
+				singleCursorRef.current = loaded.singleCursorId;
+				dualRef.current = loaded.dualState;
+				setMessages(loaded.messages);
+				setCanMore(loaded.canMore);
+				if (loaded.directNotesToCapture.length > 0) {
+					captureDirectNotes(loaded.directNotesToCapture);
+				}
+				if (loaded.readMark) {
+					markFederatedDmRead(loaded.readMark.key, loaded.readMark.timestamp);
 				}
 			} catch {
 			} finally {
@@ -209,24 +210,23 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 
 		const handleChatEvent = (evType: string, payload: any) => {
 			if (evType === 'message' && payload) {
-				const msg = normalizeChatMessage(payload as Misskey.entities.ChatMessageLite, me, peer);
-				setMessages((prev) => mergeAscending([...prev, msg]));
+				appendConversationMessage(normalizeChatMessage(payload as Misskey.entities.ChatMessageLite, me, peer));
 			} else if (evType === 'deleted' && payload) {
 				const delId = typeof payload === 'string' ? payload : String(payload.id ?? '');
-				setMessages((prev) => prev.filter((m) => m.id !== delId));
+				removeConversationMessage(delId);
 			} else if (evType === 'react' && payload) {
-				setMessages((prev) => prev.map((m) => {
+				mapConversationMessages((m) => {
 					if (m.id !== payload.messageId) return m;
 					const actor = room == null ? (m.fromUserId === me.id && peer ? peer : me) : (payload.user ?? memberMap.get(payload.userId) ?? me);
 					return { ...m, reactions: [...m.reactions, { reaction: payload.reaction, user: actor }] };
-				}));
+				});
 			} else if (evType === 'unreact' && payload) {
-				setMessages((prev) => prev.map((m) => {
+				mapConversationMessages((m) => {
 					if (m.id !== payload.messageId) return m;
 					const idx = m.reactions.findIndex((r) => r.reaction === payload.reaction && (!payload.user || r.user.id === payload.user.id));
 					if (idx === -1) return m;
 					return { ...m, reactions: [...m.reactions.slice(0, idx), ...m.reactions.slice(idx + 1)] };
-				}));
+				});
 			}
 		};
 
@@ -242,7 +242,7 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 				const note = payload as Misskey.entities.Note;
 				if (!isDirectMessageNoteWithParticipants(note, me.id, directPeerIds)) return;
 				const msg = noteToUnifiedMessage(note, me, kind === 'direct' || !peer ? memberMap : peer);
-				setMessages((prev) => mergeAscending([...prev, msg]));
+				appendConversationMessage(msg);
 				captureDirectNotes([msg]);
 				if (kind === 'direct') {
 					markFederatedDmRead(getReadStateKeyForOtherIds(directPeerIds), msg.createdAt);
@@ -253,7 +253,7 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 
 			disposers.push(subscribeNoteEvents((ev: PakkiNoteUpdatedEvent) => {
 				if (ev.type === 'deleted') {
-					setMessages((prev) => prev.filter((m) => m.id !== ev.id));
+					removeConversationMessage(ev.id);
 					const unsub = noteSubsRef.current.get(ev.id);
 					if (unsub) {
 						unsub();
@@ -263,9 +263,9 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 				}
 				if (ev.type === 'reacted' || ev.type === 'unreacted') {
 					const actor = ev.body.userId === me.id ? me : (memberMap.get(ev.body.userId) ?? peer ?? me);
-					setMessages((prev) => prev.map((m) => (
+					mapConversationMessages((m) => (
 						m.id === ev.id ? applyFederatedReactionUpdate(m, actor, ev.body.reaction, ev.type === 'reacted') : m
-					)));
+					));
 				}
 			}));
 		}
@@ -273,49 +273,65 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 		return () => {
 			for (const dispose of disposers) dispose();
 		};
-	}, [captureDirectNotes, directPeerIds, kind, me?.id, memberMap, peer?.id, peer?.host, realtimeMode, room?.id]);
+	}, [
+		appendConversationMessage,
+		captureDirectNotes,
+		directPeerIds,
+		kind,
+		mapConversationMessages,
+		me?.id,
+		memberMap,
+		peer?.id,
+		peer?.host,
+		realtimeMode,
+		removeConversationMessage,
+		room?.id,
+	]);
 
 	const loadMore = useCallback(async () => {
-		const oldest = messagesRef.current[0];
-		if (!me || loading || loadingMore || !canMore || !oldest) return;
+		if (!me || loading || loadingMore || !canMore) return;
 		const gen = reqGenRef.current;
-		setLoadingMore(true);
+		const dual = dualRef.current;
 		const limit = 30;
-		try {
-			if (kind === 'direct') {
-				const notes = await pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', { participantIds: directPeerIds, limit, untilId: oldest.id });
+		if (dual.active && peer) {
+			setLoadingMore(true);
+			try {
+				const viewState = await fetchOlderDualStreamPage({
+					dual,
+					peer,
+					me,
+					limit,
+					captureDirectNotes,
+				});
 				if (reqGenRef.current !== gen) return;
-				const mapped = notes.filter((n) => isDirectMessageNoteWithParticipants(n, me.id, directPeerIds)).map((n) => noteToUnifiedMessage(n, me, memberMap)).reverse();
-				captureDirectNotes(mapped);
-				setMessages((prev) => mergeAscending([...mapped, ...prev]));
-				setCanMore(notes.length === limit);
-			} else if (peer && getDirectMessageTransport(peer) === 'federated') {
-				const notes = await pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', { userId: peer.id, limit, untilId: oldest.id });
-				if (reqGenRef.current !== gen) return;
-				const mapped = notes.filter((n) => isDirectMessageNoteWithParticipants(n, me.id, [peer.id])).map((n) => noteToUnifiedMessage(n, me, peer)).reverse();
-				captureDirectNotes(mapped);
-				setMessages((prev) => mergeAscending([...mapped, ...prev]));
-				setCanMore(notes.length === limit);
-			} else if (peer) {
-				const canLocalChat = me.policies.chatAvailability !== 'unavailable';
-				const [chatRes, directRes] = await Promise.all([
-					canLocalChat
-						? pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/user-timeline', { userId: peer.id, limit, untilId: oldest.id })
-						: Promise.resolve([] as Misskey.entities.ChatMessage[]),
-					pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', { userId: peer.id, limit, untilId: oldest.id }),
-				]);
-				if (reqGenRef.current !== gen) return;
-				const olderChat = chatRes.map((m) => normalizeChatMessage(m, me, peer));
-				const olderDirect = directRes.filter((n) => isDirectMessageNoteWithParticipants(n, me.id, [peer.id])).map((n) => noteToUnifiedMessage(n, me, peer));
-				captureDirectNotes(olderDirect);
-				setMessages((prev) => mergeAscending([...olderChat, ...olderDirect, ...prev]));
-				setCanMore(chatRes.length === limit || directRes.length === limit);
-			} else if (room) {
-				const older = await pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/room-timeline', { roomId: room.id, limit, untilId: oldest.id });
-				if (reqGenRef.current !== gen) return;
-				setMessages((prev) => mergeAscending([...older.map((m) => normalizeChatMessage(m, me, null)).reverse(), ...prev]));
-				setCanMore(older.length === limit);
+				setMessages(viewState.messages);
+				setCanMore(viewState.canMore);
+			} catch {
+			} finally {
+				if (reqGenRef.current === gen) setLoadingMore(false);
 			}
+			return;
+		}
+
+		const oldestId = singleCursorRef.current ?? messagesRef.current[0]?.id;
+		if (!oldestId) return;
+		setLoadingMore(true);
+		try {
+			const page = await fetchOlderSingleStreamPage({
+				kind,
+				me,
+				peer,
+				room,
+				directPeerIds,
+				memberMap,
+				oldestId,
+				limit,
+				captureDirectNotes,
+			});
+			if (reqGenRef.current !== gen) return;
+			if (page.nextCursorId) singleCursorRef.current = page.nextCursorId;
+			setMessages((prev) => mergeMessagesAscending([...page.olderMessages, ...prev]));
+			setCanMore(page.canMore);
 		} catch {
 		} finally {
 			if (reqGenRef.current === gen) setLoadingMore(false);
@@ -350,7 +366,7 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 				if (reqGenRef.current !== gen) return;
 				const nextMsg = noteToUnifiedMessage(res.createdNote, me, new Map(recipients.map((r) => [r.id, r])));
 				captureDirectNotes([nextMsg]);
-				setMessages((prev) => mergeAscending([...prev, nextMsg]));
+				appendConversationMessage(nextMsg);
 			} else if (room) {
 				const created = await pakkiApi<Misskey.entities.ChatMessage>('chat/messages/create-to-room', {
 					toRoomId: room.id,
@@ -358,7 +374,7 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 					fileId: attachedFile?.id,
 				});
 				if (reqGenRef.current !== gen) return;
-				setMessages((prev) => mergeAscending([...prev, normalizeChatMessage(created, me, null)]));
+				appendConversationMessage(normalizeChatMessage(created, me, null));
 			} else if (peer) {
 				const created = await pakkiApi<Misskey.entities.ChatMessage>('chat/messages/create-to-user', {
 					toUserId: peer.id,
@@ -366,33 +382,60 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 					fileId: attachedFile?.id,
 				});
 				if (reqGenRef.current !== gen) return;
-				setMessages((prev) => mergeAscending([...prev, normalizeChatMessage(created, me, peer)]));
+				appendConversationMessage(normalizeChatMessage(created, me, peer));
 			}
 			if (reqGenRef.current === gen) {
-				setText('');
-				setAttachedFile(null);
+				draftEditedRef.current = false;
+				deleteChatDraft(draftKey);
+				setTextState('');
+				setAttachedFileState(null);
 			}
 		} finally {
 			if (reqGenRef.current === gen) setSending(false);
 		}
-	}, [attachedFile, canSend, captureDirectNotes, kind, me, members, peer, room, text]);
+	}, [appendConversationMessage, attachedFile, canSend, captureDirectNotes, draftKey, kind, me, members, peer, room, text]);
 
 	const reactToMessage = useCallback(async (msg: UnifiedChatMessage, reaction: string) => {
 		if (!me) return;
 		if (msg.transport === 'federated') {
 			await pakkiApi('notes/reactions/create', { noteId: msg.id, reaction });
-			setMessages((prev) => prev.map((m) => (m.id === msg.id ? applyFederatedReactionUpdate(m, me, reaction, true) : m)));
+			mapConversationMessages((m) => (m.id === msg.id ? applyFederatedReactionUpdate(m, me, reaction, true) : m));
 		} else {
 			await pakkiApi('chat/messages/react', { messageId: msg.id, reaction });
-			setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, reactions: [...m.reactions, { reaction, user: me }] } : m)));
+			mapConversationMessages((m) => (m.id === msg.id ? { ...m, reactions: [...m.reactions, { reaction, user: me }] } : m));
 		}
-	}, [me]);
+	}, [mapConversationMessages, me]);
+
+	const deleteMessage = useCallback(async (msg: UnifiedChatMessage) => {
+		await pakkiApi(
+			msg.transport === 'federated' ? 'notes/delete' : 'chat/messages/delete',
+			msg.transport === 'federated' ? { noteId: msg.id } : { messageId: msg.id },
+		);
+		removeConversationMessage(msg.id);
+	}, [removeConversationMessage]);
+
+	const searchConversation = useCallback(async (query: string) => {
+		const gen = reqGenRef.current;
+		if (!me || !query.trim()) return;
+		const hits = await runScopedConversationSearch({
+			query,
+			kind,
+			me,
+			peer,
+			room,
+			directPeerIds,
+			memberMap,
+		});
+		if (reqGenRef.current === gen) setSearchHits(hits);
+	}, [directPeerIds, kind, me, memberMap, peer, room]);
 
 	const uploadAttachment = useCallback(async (file: File) => {
 		const gen = reqGenRef.current;
 		const uploaded = await pakkiUploadFile(file, { folderId: uploadFolder }).catch(() => null);
-		if (uploaded && reqGenRef.current === gen) setAttachedFile(uploaded);
-	}, [uploadFolder]);
+		if (uploaded && reqGenRef.current === gen) {
+			setAttachedFile(uploaded);
+		}
+	}, [setAttachedFile, uploadFolder]);
 
 	return {
 		me,
@@ -401,7 +444,6 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 		room,
 		members,
 		messages,
-		setMessages,
 		canMore,
 		text,
 		setText,
@@ -411,8 +453,9 @@ export function useChatRoom(kind: 'user' | 'room' | 'direct' | 'message', target
 		sendMessage,
 		loadMore,
 		reactToMessage,
+		deleteMessage,
 		uploadAttachment,
 		searchHits,
-		setSearchHits,
+		searchConversation,
 	};
 }

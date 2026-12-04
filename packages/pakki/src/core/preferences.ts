@@ -4,9 +4,13 @@
  */
 
 import { useSyncExternalStore } from 'react';
-import type * as Misskey from 'misskey-js';
 import { host, version } from '@@/js/config.js';
-import { idbGet, idbSet } from '@/core/idb.js';
+import { isSigningOut } from '@/core/idb.js';
+import {
+	bindLegacyDeviceBroadcastChannel,
+	queueLegacyAccountDevicePatch,
+	readLegacyAccountDeviceFields,
+} from '@/core/legacy-device-sync.js';
 import {
 	applyPakkiLocksToProfile,
 	createPakkiLockPolicy,
@@ -15,181 +19,16 @@ import {
 	type PakkiPreferencesProfile,
 	type PakkiPrefRecord,
 } from '@/core/pakki-locks.js';
+import {
+	DEFAULT_PREFS,
+	type PakkiDeviceStoreState,
+	type PakkiPrefMap,
+	type PakkiTimelineState,
+} from '@/core/pref-defaults.js';
 import { pakkiStorage } from '@/core/storage.js';
-import type {
-	PakkiContrastLevel,
-	PakkiFontPreset,
-	PakkiNoteVisibility,
-	PakkiReactionAcceptance,
-	PakkiTimelineFilter,
-	PakkiTimelineSrc,
-} from '@/core/types.js';
+import type { PakkiNoteVisibility } from '@/core/types.js';
 
-export type PakkiPrefMap = {
-	accounts: [host: string, user: { id: string; username: string }][];
-	pinnedUserLists: Misskey.entities.UserList[];
-	pinnedAntennas: Misskey.entities.Antenna[];
-	uploadFolder: string | null;
-	emojiPalettes: { id: string; name: string; emojis: string[] }[];
-	emojiPaletteForReaction: string | null;
-	emojiPaletteForMain: string | null;
-	syncDeviceDarkMode: boolean;
-	defaultNoteVisibility: PakkiNoteVisibility;
-	defaultNoteLocalOnly: boolean;
-	keepCw: boolean;
-	rememberNoteVisibility: boolean;
-	pakkiNavPrimaryIds: string[] | null;
-	pakkiMobileDrawerIds: string[] | null;
-	pakkiFont: PakkiFontPreset;
-	pakkiContrast: PakkiContrastLevel;
-	nsfw: 'respect' | 'force' | 'ignore';
-	animation: boolean;
-	animatedMfm: boolean;
-	showReactionsCount: boolean;
-	imageNewTab: boolean;
-	disableShowingAnimatedImages: boolean;
-	emojiStyle: 'native' | 'fluentEmoji' | 'twemoji';
-	useBlurEffectForModal: boolean;
-	enableHighQualityImagePlaceholders: boolean;
-	showClipButtonInNoteFooter: boolean;
-	reactionsDisplaySize: 'small' | 'medium' | 'large';
-	limitWidthOfReaction: boolean;
-	mediaListWithOneImageAppearance: 'expand' | '16_9' | '1_1' | '2_3';
-	showMediaListByGridInWideArea: boolean;
-	useGroupedNotifications: boolean;
-	enablePullToRefresh: boolean;
-	useNativeUiForVideoAudioPlayer: boolean;
-	keepOriginalFilename: boolean;
-	contextMenu: 'app' | 'appWithShift' | 'native';
-	skipNoteRender: boolean;
-	showSoftWordMutedWord: boolean;
-	makeEveryTextElementsSelectable: boolean;
-	showNavbarSubButtons: boolean;
-	mutingEmojis: string[];
-	defaultLike: string;
-	enableTranslateButton: boolean;
-	alwaysCollapseRenotes: boolean;
-	disableReactionsViewer: boolean;
-	emojiAutoSpacing: boolean;
-	renderEmojiInPostForm: boolean;
-	'chat.showSenderName': boolean;
-	'chat.sendOnEnter': boolean;
-	dataSaver: {
-		media: boolean;
-		avatar: boolean;
-		urlPreviewThumbnail: boolean;
-		disableUrlPreview: boolean;
-		code?: boolean;
-	};
-	advancedMfm: boolean;
-	useStickyIcons: boolean;
-	noteClickToOpen: boolean;
-	collapseNotesRepliedTo: boolean;
-	collapseEverything: boolean;
-	collapseRenotes: boolean;
-	showDetailTimeWhenHover: boolean;
-	loadRawImages: boolean;
-	highlightSensitiveMedia: boolean;
-	confirmOnReact: boolean;
-	showAvailableReactionsFirstInNote: boolean;
-	expandUrlPreviewAutomatically: boolean;
-	enableInfiniteScroll: boolean;
-};
-
-export type PakkiTimelineState = {
-	src: PakkiTimelineSrc;
-	userList: Misskey.entities.UserList | null;
-	filter: PakkiTimelineFilter;
-};
-
-export type PakkiDeviceStoreState = {
-	darkMode: boolean;
-	tl: PakkiTimelineState;
-	visibility: PakkiNoteVisibility;
-	localOnly: boolean;
-	reactionAcceptance: PakkiReactionAcceptance;
-	recentlyUsedEmojis: string[];
-	recentlyUsedUsers: string[];
-	mutedAds: string[];
-	postFormWithHashtags: boolean;
-	postFormHashtags: string;
-	keepScreenOn: boolean;
-	realtimeMode: boolean;
-	showStoragePersistenceSuggestion: boolean;
-	enablePreferencesAutoCloudBackup: boolean;
-	showPreferencesAutoCloudBackupSuggestion: boolean;
-};
-
-const DEFAULT_PREFS: PakkiPrefMap = {
-	accounts: [],
-	pinnedUserLists: [],
-	pinnedAntennas: [],
-	uploadFolder: null,
-	emojiPalettes: [],
-	emojiPaletteForReaction: null,
-	emojiPaletteForMain: null,
-	syncDeviceDarkMode: true,
-	defaultNoteVisibility: 'public',
-	defaultNoteLocalOnly: false,
-	keepCw: true,
-	rememberNoteVisibility: false,
-	pakkiNavPrimaryIds: null,
-	pakkiMobileDrawerIds: null,
-	pakkiFont: 'serif',
-	pakkiContrast: 'medium',
-	nsfw: 'respect',
-	animation: true,
-	animatedMfm: true,
-	showReactionsCount: true,
-	imageNewTab: false,
-	disableShowingAnimatedImages: false,
-	emojiStyle: 'twemoji',
-	useBlurEffectForModal: true,
-	enableHighQualityImagePlaceholders: true,
-	showClipButtonInNoteFooter: false,
-	reactionsDisplaySize: 'medium',
-	limitWidthOfReaction: true,
-	mediaListWithOneImageAppearance: 'expand',
-	showMediaListByGridInWideArea: false,
-	useGroupedNotifications: true,
-	enablePullToRefresh: true,
-	useNativeUiForVideoAudioPlayer: false,
-	keepOriginalFilename: true,
-	contextMenu: 'app',
-	skipNoteRender: false,
-	showSoftWordMutedWord: false,
-	makeEveryTextElementsSelectable: true,
-	showNavbarSubButtons: true,
-	mutingEmojis: [],
-	defaultLike: '❤️',
-	enableTranslateButton: false,
-	alwaysCollapseRenotes: false,
-	disableReactionsViewer: false,
-	emojiAutoSpacing: true,
-	renderEmojiInPostForm: true,
-	'chat.showSenderName': false,
-	'chat.sendOnEnter': false,
-	dataSaver: {
-		media: false,
-		avatar: false,
-		urlPreviewThumbnail: false,
-		disableUrlPreview: false,
-		code: false,
-	},
-	advancedMfm: true,
-	useStickyIcons: true,
-	noteClickToOpen: true,
-	collapseNotesRepliedTo: false,
-	collapseEverything: false,
-	collapseRenotes: true,
-	showDetailTimeWhenHover: true,
-	loadRawImages: false,
-	highlightSensitiveMedia: false,
-	confirmOnReact: false,
-	showAvailableReactionsFirstInNote: false,
-	expandUrlPreviewAutomatically: false,
-	enableInfiniteScroll: true,
-};
+export type { PakkiDeviceStoreState, PakkiPrefMap, PakkiTimelineState };
 
 function readInitialDarkMode(syncDeviceDarkMode: boolean): boolean {
 	const storedScheme = pakkiStorage.getItem('colorScheme');
@@ -328,7 +167,7 @@ export function getPref<K extends keyof PakkiPrefMap>(key: K): PakkiPrefMap[K] {
 }
 
 export function commitPref<K extends keyof PakkiPrefMap>(key: K, value: PakkiPrefMap[K]): void {
-	if (isPakkiLockedPrefKey(key)) return;
+	if (isSigningOut() || isPakkiLockedPrefKey(key)) return;
 	const existing = cachedProfile.preferences[key] ?? [];
 	const accountId = getCurrentAccountId();
 	const isAccountDep = key === 'pinnedUserLists' || key === 'pinnedAntennas' || key === 'uploadFolder';
@@ -392,6 +231,7 @@ export function getStoreVal<K extends keyof PakkiDeviceStoreState>(key: K): Pakk
 }
 
 export function setStoreVal<K extends keyof PakkiDeviceStoreState>(key: K, value: PakkiDeviceStoreState[K]): void {
+	if (isSigningOut()) return;
 	deviceStore = {
 		...deviceStore,
 		[key]: value,
@@ -401,11 +241,11 @@ export function setStoreVal<K extends keyof PakkiDeviceStoreState>(key: K, value
 	} else if (key === 'visibility') {
 		const accountId = getCurrentAccountId();
 		pakkiStorage.setItem(visibilityStorageKey(accountId), String(value));
-		if (accountId) void persistLegacyAccountDeviceField(accountId, 'visibility', value);
+		if (accountId) void queueLegacyAccountDevicePatch(accountId, { visibility: value as PakkiNoteVisibility });
 	} else if (key === 'localOnly') {
 		const accountId = getCurrentAccountId();
 		pakkiStorage.setItem(localOnlyStorageKey(accountId), String(Boolean(value)));
-		if (accountId) void persistLegacyAccountDeviceField(accountId, 'localOnly', Boolean(value));
+		if (accountId) void queueLegacyAccountDevicePatch(accountId, { localOnly: Boolean(value) });
 	} else if (key === 'recentlyUsedEmojis') {
 		pakkiStorage.setItemAsJson('miux:pakki:recentEmojis', value);
 	} else if (key === 'darkMode') {
@@ -416,6 +256,32 @@ export function setStoreVal<K extends keyof PakkiDeviceStoreState>(key: K, value
 	const set = storeListeners.get(key);
 	if (set) {
 		for (const fn of set) fn();
+	}
+	for (const fn of anyStoreListeners) fn();
+}
+
+export function setRememberedPublishState(visibility: PakkiNoteVisibility, localOnly?: boolean): void {
+	if (isSigningOut()) return;
+	const accountId = getCurrentAccountId();
+	const patchState: Partial<PakkiDeviceStoreState> = { visibility };
+	pakkiStorage.setItem(visibilityStorageKey(accountId), visibility);
+	if (localOnly !== undefined) {
+		patchState.localOnly = localOnly;
+		pakkiStorage.setItem(localOnlyStorageKey(accountId), String(localOnly));
+	}
+	deviceStore = {
+		...deviceStore,
+		...patchState,
+	};
+	if (accountId) {
+		void queueLegacyAccountDevicePatch(accountId, {
+			visibility,
+			...(localOnly !== undefined ? { localOnly } : {}),
+		});
+	}
+	for (const fn of storeListeners.get('visibility') ?? []) fn();
+	if (localOnly !== undefined) {
+		for (const fn of storeListeners.get('localOnly') ?? []) fn();
 	}
 	for (const fn of anyStoreListeners) fn();
 }
@@ -445,39 +311,55 @@ export function useStoreVal<K extends keyof PakkiDeviceStoreState>(key: K): Pakk
 	);
 }
 
-export async function persistLegacyAccountDeviceField(
-	accountId: string,
-	key: 'visibility' | 'localOnly',
-	value: unknown,
-): Promise<void> {
-	const idbKey = `pizzax::base::${accountId}`;
-	const prev = (await idbGet(idbKey)) as Record<string, unknown> | undefined;
-	await idbSet(idbKey, { ...(prev && typeof prev === 'object' ? prev : {}), [key]: value });
+function applyRemoteDeviceAccountField(key: 'visibility' | 'localOnly', value: unknown): void {
+	if (isSigningOut()) return;
+	const accountId = getCurrentAccountId();
+	if (key === 'visibility' && isValidVisibility(value)) {
+		if (accountId) pakkiStorage.setItem(visibilityStorageKey(accountId), value);
+		if (deviceStore.visibility === value) return;
+		deviceStore = { ...deviceStore, visibility: value };
+		for (const fn of storeListeners.get('visibility') ?? []) fn();
+		for (const fn of anyStoreListeners) fn();
+	} else if (key === 'localOnly' && typeof value === 'boolean') {
+		if (accountId) pakkiStorage.setItem(localOnlyStorageKey(accountId), String(value));
+		if (deviceStore.localOnly === value) return;
+		deviceStore = { ...deviceStore, localOnly: value };
+		for (const fn of storeListeners.get('localOnly') ?? []) fn();
+		for (const fn of anyStoreListeners) fn();
+	}
+}
+
+export function initLegacyDeviceLiveSync(): void {
+	bindLegacyDeviceBroadcastChannel((userId, key, value) => {
+		if (isSigningOut() || userId !== getCurrentAccountId()) return;
+		applyRemoteDeviceAccountField(key, value);
+	});
 }
 
 export async function hydrateLegacyAccountDeviceStore(accountIdOverride?: string | null): Promise<void> {
+	if (isSigningOut()) return;
 	const accountId = accountIdOverride === undefined ? getCurrentAccountId() : accountIdOverride;
 	if (!accountId) return;
+	const raw = await readLegacyAccountDeviceFields(accountId);
+	if (!raw || isSigningOut()) return;
+
 	const visKey = visibilityStorageKey(accountId);
 	const locKey = localOnlyStorageKey(accountId);
-	const hasVis = pakkiStorage.getItem(visKey) != null;
-	const hasLoc = pakkiStorage.getItem(locKey) != null;
-	if (hasVis && hasLoc) return;
-
-	const raw = (await idbGet(`pizzax::base::${accountId}`)) as { visibility?: unknown; localOnly?: unknown } | undefined;
-	if (!raw || typeof raw !== 'object') return;
-
 	let changed = false;
 	const patch: Partial<PakkiDeviceStoreState> = {};
-	if (!hasVis && isValidVisibility(raw.visibility)) {
+	if (isValidVisibility(raw.visibility)) {
 		pakkiStorage.setItem(visKey, raw.visibility);
-		patch.visibility = raw.visibility;
-		changed = true;
+		if (deviceStore.visibility !== raw.visibility) {
+			patch.visibility = raw.visibility;
+			changed = true;
+		}
 	}
-	if (!hasLoc && typeof raw.localOnly === 'boolean') {
+	if (typeof raw.localOnly === 'boolean') {
 		pakkiStorage.setItem(locKey, String(raw.localOnly));
-		patch.localOnly = raw.localOnly;
-		changed = true;
+		if (deviceStore.localOnly !== raw.localOnly) {
+			patch.localOnly = raw.localOnly;
+			changed = true;
+		}
 	}
 	if (changed) {
 		deviceStore = { ...deviceStore, ...patch };

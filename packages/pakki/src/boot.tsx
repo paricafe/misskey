@@ -11,10 +11,11 @@ import '@/styles/pakki-theme.scss';
 import '@/styles/pakki-contrast.scss';
 import '@/styles/pakki-surfaces.scss';
 import { createRoot, type Root } from 'react-dom/client';
-import { bindReloadBroadcastChannel, resolveBootLoginIdIfPresent } from '@/core/account-ops.js';
+import { resolveBootLoginIdIfPresent } from '@/core/account-ops.js';
 import { connectStreamChannel, disposeStream, ensureStreamConnected } from '@/core/api.js';
 import { initI18n, resolveActiveLang } from '@/core/i18n.js';
-import { hydrateLegacyAccountDeviceStore } from '@/core/preferences.js';
+import { bindReloadBroadcastChannel } from '@/core/idb.js';
+import { hydrateLegacyAccountDeviceStore, initLegacyDeviceLiveSync } from '@/core/preferences.js';
 import { initRouter, isTimelineRouteMatch, getRouteMatch } from '@/core/router.js';
 import {
 	fetchCustomEmojisIfNeeded,
@@ -53,6 +54,8 @@ async function bootPakki(): Promise<void> {
 	html.setAttribute('lang', resolveActiveLang());
 
 	await Promise.all([initI18n(), hydrateLegacyAccountDeviceStore()]);
+	bindReloadBroadcastChannel();
+	initLegacyDeviceLiveSync();
 
 	initRouter();
 	const getTimeline = () => isTimelineRouteMatch(getRouteMatch());
@@ -68,7 +71,6 @@ async function bootPakki(): Promise<void> {
 
 	const account = getAccount();
 	const warmupTimer = window.setTimeout(() => {
-		bindReloadBroadcastChannel();
 		if (account) {
 			ensureStreamConnected();
 			connectStreamChannel('main', undefined, () => {});

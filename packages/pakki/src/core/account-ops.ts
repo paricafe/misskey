@@ -6,40 +6,13 @@
 import type * as Misskey from 'misskey-js';
 import { apiUrl, host } from '@@/js/config.js';
 import { readStoredAccounts } from '@@/js/stored-accounts.js';
-import { idbClearKeyval, idbGet } from '@/core/idb.js';
-import { reloadPreferencesFromStorage } from '@/core/preferences.js';
-import { getAccount, setAccount } from '@/core/session.js';
-
-let reloadChannelBound = false;
+import { disposeStream } from '@/core/api.js';
+import { idbClearKeyval, idbGet, isSigningOut, postReloadSignal } from '@/core/idb.js';
+import { hydrateLegacyAccountDeviceStore, reloadPreferencesFromStorage } from '@/core/preferences.js';
+import { beginSignoutState, getAccount, setAccount } from '@/core/session.js';
 
 function encodePushKey(buffer: ArrayBuffer | null): string {
 	return window.btoa(String.fromCharCode(...(buffer != null ? new Uint8Array(buffer) : [])));
-}
-
-function postReloadSignal(path: string | null): void {
-	if (typeof window === 'undefined' || typeof window.BroadcastChannel !== 'function') return;
-	try {
-		const ch = new window.BroadcastChannel('reload');
-		ch.postMessage(path);
-		ch.close();
-	} catch {
-	}
-}
-
-export function bindReloadBroadcastChannel(): void {
-	if (typeof window === 'undefined' || reloadChannelBound || typeof window.BroadcastChannel !== 'function') return;
-	reloadChannelBound = true;
-	try {
-		const ch = new window.BroadcastChannel('reload');
-		ch.addEventListener('message', (ev: MessageEvent<unknown>) => {
-			if (typeof ev.data === 'string' && ev.data.length > 0) {
-				window.location.href = ev.data;
-			} else {
-				window.location.reload();
-			}
-		});
-	} catch {
-	}
 }
 
 export async function resolveBootLoginIdIfPresent(): Promise<boolean> {
@@ -62,10 +35,11 @@ export async function resolveBootLoginIdIfPresent(): Promise<boolean> {
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify({ i: matched.token }),
 				});
-				if (res.ok) {
+				if (res.ok && !isSigningOut()) {
 					const me = (await res.json()) as Misskey.entities.MeDetailed;
 					setAccount({ ...me, token: matched.token });
 					reloadPreferencesFromStorage();
+					await hydrateLegacyAccountDeviceStore(me.id);
 					postReloadSignal(null);
 					window.location.replace(target);
 					return true;
@@ -81,13 +55,16 @@ export async function resolveBootLoginIdIfPresent(): Promise<boolean> {
 
 export async function signoutPakki(): Promise<void> {
 	if (typeof window === 'undefined') return;
+	beginSignoutState();
+	disposeStream();
+
 	try {
 		window.localStorage.clear();
 	} catch {
 	}
 
 	const clearDb = async () => {
-		const deletePromise = window.indexedDB
+		const deletePromise = window.indexedDB && typeof window.indexedDB.deleteDatabase === 'function'
 			? new Promise<void>((resolve) => {
 				try {
 					const req = window.indexedDB.deleteDatabase('MisskeyClient');
@@ -105,7 +82,7 @@ export async function signoutPakki(): Promise<void> {
 	await Promise.race([
 		clearDb(),
 		new Promise<void>((resolve) => {
-			window.setTimeout(resolve, 3000);
+			window.setTimeout(resolve, 5000);
 		}),
 	]);
 
@@ -129,6 +106,11 @@ export async function signoutPakki(): Promise<void> {
 			const registrations = await window.navigator.serviceWorker.getRegistrations();
 			await Promise.all(registrations.map((reg) => reg.unregister()));
 		}
+	} catch {
+	}
+
+	try {
+		window.localStorage.clear();
 	} catch {
 	}
 

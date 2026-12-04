@@ -7,8 +7,9 @@ import { useSyncExternalStore } from 'react';
 import type * as Misskey from 'misskey-js';
 import { apiUrl, host, version } from '@@/js/config.js';
 import { ACCOUNT_DEVICE_STATE_KEY, readLegacyStoredAccounts } from '@@/js/stored-accounts.js';
-import { idbGet } from '@/core/idb.js';
-import { getPref, reloadPreferencesFromStorage } from '@/core/preferences.js';
+import { idbGet, isSigningOut, markSigningOut, postReloadSignal } from '@/core/idb.js';
+import { flushLegacyDeviceSync, hasPendingLegacyDeviceSync } from '@/core/legacy-device-sync.js';
+import { getPref, hydrateLegacyAccountDeviceStore, reloadPreferencesFromStorage } from '@/core/preferences.js';
 import { pakkiStorage } from '@/core/storage.js';
 import type { PakkiStoredAccount, UiMode } from '@/core/types.js';
 
@@ -100,7 +101,14 @@ export function getInstance(): Misskey.entities.MetaDetailed {
 	return currentInstance;
 }
 
+export function beginSignoutState(): void {
+	markSigningOut();
+	currentAccount = null;
+	emitSessionChange();
+}
+
 export function setAccount(next: AccountWithToken | null): void {
+	if (isSigningOut()) return;
 	currentAccount = next;
 	if (next) {
 		pakkiStorage.setItemAsJson('account', next);
@@ -111,13 +119,14 @@ export function setAccount(next: AccountWithToken | null): void {
 }
 
 export function patchAccount(partial: Partial<AccountWithToken>): void {
-	if (!currentAccount) return;
+	if (isSigningOut() || !currentAccount) return;
 	currentAccount = { ...currentAccount, ...partial };
 	pakkiStorage.setItemAsJson('account', currentAccount);
 	emitSessionChange();
 }
 
 export function setInstance(meta: InstanceMetaWithEmojis): void {
+	if (isSigningOut()) return;
 	currentInstance = { ...currentInstance, ...meta };
 	pakkiStorage.setItemAsJson('instance', currentInstance);
 	pakkiStorage.setItem('instanceApiFetchedAt', String(Date.now()));
@@ -130,6 +139,7 @@ export function setInstance(meta: InstanceMetaWithEmojis): void {
 }
 
 export function setCustomEmojis(emojis: Misskey.entities.EmojiSimple[]): void {
+	if (isSigningOut()) return;
 	customEmojisList = emojis;
 	customEmojisMap.clear();
 	for (const e of emojis) {
@@ -184,6 +194,12 @@ export function switchUiMode(target: UiMode): void {
 		url.searchParams.delete('ui');
 		window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
 	}
+	if (hasPendingLegacyDeviceSync()) {
+		void flushLegacyDeviceSync().finally(() => {
+			window.location.reload();
+		});
+		return;
+	}
 	window.location.reload();
 }
 
@@ -192,6 +208,12 @@ export function openInDefaultUi(path?: string): void {
 	const target = path ?? `${window.location.pathname}${window.location.search}${window.location.hash}`;
 	const url = new URL(target, window.location.origin);
 	url.searchParams.set('ui', 'default');
+	if (hasPendingLegacyDeviceSync()) {
+		void flushLegacyDeviceSync().finally(() => {
+			window.location.href = url.toString();
+		});
+		return;
+	}
 	window.location.href = url.toString();
 }
 
@@ -216,20 +238,25 @@ export async function refreshInstanceIfStale(force = false): Promise<Misskey.ent
 }
 
 export async function refreshCurrentAccount(): Promise<AccountWithToken | null> {
-	if (!currentAccount?.token) return null;
+	if (isSigningOut() || !currentAccount?.token) return null;
+	const expectedId = currentAccount.id;
+	const expectedToken = currentAccount.token;
 	try {
 		const res = await window.fetch(`${apiUrl}/i`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ i: currentAccount.token }),
+			body: JSON.stringify({ i: expectedToken }),
 		});
 		if (!res.ok) return currentAccount;
 		const fresh = (await res.json()) as Misskey.entities.MeDetailed;
-		const merged: AccountWithToken = { ...fresh, token: currentAccount.token };
+		if (isSigningOut() || !currentAccount || currentAccount.id !== expectedId || currentAccount.token !== expectedToken) {
+			return null;
+		}
+		const merged: AccountWithToken = { ...fresh, token: expectedToken };
 		setAccount(merged);
 		return merged;
 	} catch {
-		return currentAccount;
+		return isSigningOut() ? null : currentAccount;
 	}
 }
 
@@ -341,8 +368,11 @@ export async function switchStoredAccount(
 		return;
 	}
 	const me = (await res.json()) as Misskey.entities.MeDetailed;
+	if (isSigningOut()) return;
 	setAccount({ ...me, token });
 	reloadPreferencesFromStorage();
+	await hydrateLegacyAccountDeviceStore(me.id);
+	postReloadSignal(null);
 	window.location.reload();
 }
 

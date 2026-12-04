@@ -150,6 +150,7 @@ export async function pakkiUploadFile(
 type ChannelListener = (type: string, body: any) => void;
 
 type ActiveChannel = {
+	key: string;
 	id: string;
 	channel: string;
 	params?: Record<string, unknown>;
@@ -162,7 +163,16 @@ let heartbeatTimer: number | null = null;
 let seq = 0;
 let pendingQueue: string[] = [];
 const channelsById = new Map<string, ActiveChannel>();
+const channelsByKey = new Map<string, ActiveChannel>();
 const subscribedNotes = new Map<string, number>();
+
+function getStreamChannelKey(channel: string, params: Record<string, unknown> | undefined): string {
+	if (!params) return channel;
+	const entries = Object.entries(params)
+		.filter(([, value]) => value !== undefined)
+		.sort(([a], [b]) => a.localeCompare(b));
+	return entries.length === 0 ? channel : `${channel}:${JSON.stringify(entries)}`;
+}
 
 function sendRaw(payload: Record<string, unknown>): void {
 	const raw = JSON.stringify(payload);
@@ -204,7 +214,7 @@ function handleSocketMessage(raw: string): void {
 			handleMainChannelEvent(parsed.body.type);
 		}
 		if (ch) {
-			for (const fn of ch.listeners) {
+			for (const fn of [...ch.listeners]) {
 				fn(parsed.body.type, parsed.body.body);
 			}
 		}
@@ -285,20 +295,44 @@ export function connectStreamChannel(
 	params: Record<string, unknown> | undefined,
 	onEvent: ChannelListener,
 ): () => void {
-	const id = `pakki-ch-${++seq}`;
-	const entry: ActiveChannel = {
-		id,
-		channel,
-		params,
-		listeners: new Set([onEvent]),
-	};
-	channelsById.set(id, entry);
-	sendRaw({ type: 'connect', body: { channel, id, params } });
+	const key = getStreamChannelKey(channel, params);
+	let entry = channelsByKey.get(key);
+	let created = false;
+	if (!entry) {
+		entry = {
+			key,
+			id: `pakki-ch-${++seq}`,
+			channel,
+			params,
+			listeners: new Set([onEvent]),
+		};
+		channelsById.set(entry.id, entry);
+		channelsByKey.set(key, entry);
+		created = true;
+	} else {
+		entry.listeners.add(onEvent);
+	}
 
-	return () => {
-		channelsById.delete(id);
+	if (created) {
 		if (ws && ws.readyState === WebSocket.OPEN) {
-			ws.send(JSON.stringify({ type: 'disconnect', body: { id } }));
+			ws.send(JSON.stringify({ type: 'connect', body: { channel, id: entry.id, params } }));
+		} else {
+			ensureStreamConnected();
+		}
+	}
+
+	let disposed = false;
+	const targetEntry = entry;
+	return () => {
+		if (disposed) return;
+		disposed = true;
+		targetEntry.listeners.delete(onEvent);
+		if (targetEntry.listeners.size === 0 && channelsById.get(targetEntry.id) === targetEntry) {
+			channelsById.delete(targetEntry.id);
+			channelsByKey.delete(targetEntry.key);
+			if (ws && ws.readyState === WebSocket.OPEN) {
+				ws.send(JSON.stringify({ type: 'disconnect', body: { id: targetEntry.id } }));
+			}
 		}
 	};
 }
@@ -307,7 +341,11 @@ export function subscribeNoteUpdates(noteId: string): () => void {
 	const prev = subscribedNotes.get(noteId) ?? 0;
 	subscribedNotes.set(noteId, prev + 1);
 	if (prev === 0) {
-		sendRaw({ type: 'subNote', body: { id: noteId } });
+		if (ws && ws.readyState === WebSocket.OPEN) {
+			ws.send(JSON.stringify({ type: 'subNote', body: { id: noteId } }));
+		} else {
+			ensureStreamConnected();
+		}
 	}
 	return () => {
 		const cur = subscribedNotes.get(noteId) ?? 0;
@@ -332,6 +370,7 @@ export function disposeStream(): void {
 		heartbeatTimer = null;
 	}
 	channelsById.clear();
+	channelsByKey.clear();
 	subscribedNotes.clear();
 	pendingQueue = [];
 	ws?.close();

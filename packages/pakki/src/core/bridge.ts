@@ -23,6 +23,7 @@ import {
 	commitPref,
 	getPref,
 	getStoreVal,
+	setRememberedPublishState,
 	setStoreVal,
 	subscribeAnyPref,
 	subscribeAnyStore,
@@ -230,10 +231,10 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 				const acc = getAccount();
 				if (acc) patchAccount({ notesCount: (acc.notesCount ?? 0) + 1 });
 				if (getPref('rememberNoteVisibility')) {
-					setStoreVal('visibility', payload.visibility);
-					if (payload.visibility !== 'specified') {
-						setStoreVal('localOnly', payload.localOnly);
-					}
+					setRememberedPublishState(
+						payload.visibility,
+						payload.visibility !== 'specified' ? payload.localOnly : undefined,
+					);
 				}
 				window.dispatchEvent(new CustomEvent('pakki:note-posted', { detail: res.createdNote }));
 				return true;

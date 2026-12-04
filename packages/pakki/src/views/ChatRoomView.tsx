@@ -6,7 +6,7 @@
 import { memo, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '@/core/api.js';
-import { normalizeChatMessage, type UnifiedChatMessage } from '@/core/direct-message.js';
+import type { UnifiedChatMessage } from '@/core/direct-message.js';
 import { i18n } from '@/core/i18n.js';
 import { openContextMenu, openDrivePicker, openReactionPicker, showToast } from '@/core/overlay.js';
 import { copyToClipboard } from '@/core/pakki-copy.js';
@@ -39,7 +39,6 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 		room,
 		members,
 		messages,
-		setMessages,
 		canMore,
 		text,
 		setText,
@@ -49,9 +48,10 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 		sendMessage,
 		loadMore,
 		reactToMessage,
+		deleteMessage,
 		uploadAttachment,
 		searchHits,
-		setSearchHits,
+		searchConversation,
 	} = useChatRoom(kind, target);
 
 	const openMsgMenu = (ev: React.MouseEvent<HTMLButtonElement>, msg: UnifiedChatMessage) => {
@@ -74,11 +74,7 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 				icon: 'ti ti-trash',
 				danger: true,
 				action: async () => {
-					await pakkiApi(
-						msg.transport === 'federated' ? 'notes/delete' : 'chat/messages/delete',
-						msg.transport === 'federated' ? { noteId: msg.id } : { messageId: msg.id },
-					);
-					setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+					await deleteMessage(msg);
 					showToast(i18n.ts.done);
 				},
 			}] : []),
@@ -238,16 +234,9 @@ export const ChatRoomView = memo(({ kind, target }: { kind: 'user' | 'room' | 'd
 					<div className="_gaps">
 						<form
 							style={{ display: 'flex', gap: '8px' }}
-							onSubmit={async (ev) => {
+							onSubmit={(ev) => {
 								ev.preventDefault();
-								if (!me || !searchQuery.trim()) return;
-								const list = await pakkiApi<Misskey.entities.ChatMessage[]>('chat/messages/search', {
-									query: searchQuery.trim(),
-									...(peer ? { userId: peer.id } : {}),
-									...(room ? { roomId: room.id } : {}),
-									limit: 20,
-								}).catch(() => []);
-								setSearchHits(list.map((m) => normalizeChatMessage(m, me, peer)));
+								void searchConversation(searchQuery);
 							}}
 						>
 							<input className={headerStyles.pakkiInput} type="search" value={searchQuery} placeholder={i18n.ts._chat.searchMessages} onChange={(ev) => setSearchQuery(ev.target.value)} />
