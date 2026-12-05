@@ -30,7 +30,10 @@ export type PakkiI18nTs = {
 		'disableFederation' | 'followers' | 'home' | 'public' | 'specified'
 	>;
 	readonly _widgets: Pick<Locale['_widgets'], 'trends'>;
+	readonly renotedBy: string;
 	readonly userSaysSomething: string;
+	readonly userSaysSomethingAbout: string;
+	readonly userSaysSomethingSensitive: string;
 } & Pick<
 	Locale,
 	| 'account'
@@ -53,6 +56,7 @@ export type PakkiI18nTs = {
 	| 'continueThread'
 	| 'copiedToClipboard'
 	| 'copy'
+	| 'copyLinkRenote'
 	| 'createAccount'
 	| 'dark'
 	| 'deck'
@@ -95,6 +99,7 @@ export type PakkiI18nTs = {
 	| 'image'
 	| 'info'
 	| 'instanceInfo'
+	| 'invisibleNote'
 	| 'itsOff'
 	| 'itsOn'
 	| 'light'
@@ -108,6 +113,7 @@ export type PakkiI18nTs = {
 	| 'manageLists'
 	| 'markAsSensitive'
 	| 'menu'
+	| 'more'
 	| 'noAccountDescription'
 	| 'nonSensitiveOnly'
 	| 'nonSensitiveOnlyForLocalLikeOnlyForRemote'
@@ -123,6 +129,7 @@ export type PakkiI18nTs = {
 	| 'options'
 	| 'pakki'
 	| 'pakkiStandalone'
+	| 'pinnedNote'
 	| 'pixelatedZoom'
 	| 'poll'
 	| 'preview'
@@ -139,6 +146,10 @@ export type PakkiI18nTs = {
 	| 'reload'
 	| 'reloadRequiredToApplySettings'
 	| 'remove'
+	| 'renote'
+	| 'renoteDetails'
+	| 'renoted'
+	| 'reportAbuseRenote'
 	| 'restore'
 	| 'retry'
 	| 'save'
@@ -158,7 +169,9 @@ export type PakkiI18nTs = {
 	| 'switchUi'
 	| 'timeline'
 	| 'tip'
+	| 'translate'
 	| 'unmarkAsSensitive'
+	| 'unrenote'
 	| 'upload'
 	| 'useCw'
 	| 'video'
@@ -206,6 +219,7 @@ export type PakkiI18nTsx = {
 	readonly muteX: (arg: { readonly x: string | number }) => string;
 	readonly nUsersMentioned: (arg: { readonly n: string | number }) => string;
 	readonly reactAreYouSure: (arg: { readonly emoji: string | number }) => string;
+	readonly translatedFrom: (arg: { readonly x: string | number }) => string;
 	readonly unmuteX: (arg: { readonly x: string | number }) => string;
 	readonly voteConfirm: (arg: { readonly choice: string | number }) => string;
 	readonly withNFiles: (arg: { readonly n: string | number }) => string;
@@ -266,6 +280,7 @@ const fallbackTsx: PakkiI18nTsx = {
 	muteX: ({ x }) => `Mute ${x}?`,
 	nUsersMentioned: ({ n }) => `${n}`,
 	reactAreYouSure: ({ emoji }) => `React with "${emoji}"?`,
+	translatedFrom: ({ x }) => `Translated from ${x}`,
 	unmuteX: ({ x }) => `Unmute ${x}?`,
 	voteConfirm: ({ choice }) => `Vote for "${choice}"?`,
 	withNFiles: ({ n }) => `${n} files`,

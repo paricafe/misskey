@@ -124,6 +124,44 @@ export type PakkiNoteContextValue = {
 	onNavigate?: (path: string) => void;
 	onRequireLogin?: (noteId: string) => Promise<boolean>;
 	subscribeRouteChange?: (cb: () => void) => () => void;
+	pluginsReady?: boolean;
+	showNoteActionsOnlyHover?: boolean;
+	skipNoteRender?: boolean;
+	showReactionsCount?: boolean;
+	enableFallbackReactButton?: boolean;
+	defaultLike?: string;
+	showClipButtonInNoteFooter?: boolean;
+	enableTranslateButton?: boolean;
+	canTranslate?: boolean;
+	showSoftWordMutedWord?: boolean;
+	collapseNotesRepliedTo?: boolean;
+	collapseEverything?: boolean;
+	alwaysCollapseRenotes?: boolean;
+	collapseRenotes?: boolean;
+	confirmOnReact?: boolean;
+	useReactionPickerForContextMenu?: boolean;
+	inTimeline?: boolean;
+	timelineWithSensitive?: boolean;
+	inChannelId?: string | null;
+	hardMutedWords?: ReadonlyArray<string | string[]>;
+	defaultNoteVisibility?: (typeof Misskey.noteVisibilities)[number];
+	defaultNoteLocalOnly?: boolean;
+	resolveStaticImageUrl?: (url: string) => string;
+	fetchNoteRenotes?: (noteId: string, limit?: number) => Promise<Misskey.entities.Note[]>;
+	fetchThreadConversation?: (noteId: string) => Promise<Misskey.entities.Note[]>;
+	checkMyRenoteState?: (noteId: string) => Promise<boolean>;
+	onCreateRenote?: (note: Misskey.entities.Note) => Promise<boolean>;
+	onDeleteRenote?: (note: Misskey.entities.Note, rawNote: Misskey.entities.Note) => Promise<boolean>;
+	onReply?: (note: Misskey.entities.Note) => void;
+	onQuote?: (note: Misskey.entities.Note) => void;
+	onOpenReactionPicker?: (anchorEl: HTMLElement | null, note: Misskey.entities.Note, onPick: (reaction: string) => void) => void;
+	onOpenNoteMenu?: (anchorEl: HTMLElement | null, note: Misskey.entities.Note, helpers: { translate: () => void }) => void;
+	onOpenNoteContextMenu?: (ev: ReactMouseEvent<HTMLElement>, note: Misskey.entities.Note, helpers: { translate: () => void }) => void;
+	onOpenClipMenu?: (anchorEl: HTMLElement | null, note: Misskey.entities.Note) => void;
+	onOpenRenoteMenu?: (anchorEl: HTMLElement | null, rawNote: Misskey.entities.Note, appearNote: Misskey.entities.Note) => void;
+	onTranslateNote?: (noteId: string, targetLang: string) => Promise<Misskey.entities.NotesTranslateResponse>;
+	onPlayRipple?: (targetEl: HTMLElement) => void;
+	onNoteDeleted?: (noteId: string) => void;
 };
 
 const PakkiNoteContext = createContext<PakkiNoteContextValue | null>(null);
@@ -236,7 +274,7 @@ function getCleanedMuteKeywords(filter: readonly string[]): string[] {
 
 export function checkPakkiWordMute(
 	note: Misskey.entities.Note,
-	me: Misskey.entities.UserLite | null | undefined,
+	me: Pick<Misskey.entities.UserLite, 'id'> | null | undefined,
 	mutedWords: ReadonlyArray<string | readonly string[]>,
 ): Array<string | readonly string[]> | false {
 	if (me && note.userId === me.id) return false;

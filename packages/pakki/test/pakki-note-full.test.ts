@@ -1,0 +1,691 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
+import type * as Misskey from 'misskey-js';
+import { PakkiHostProvider } from '../src/core/host-context.js';
+import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
+import { setPakkiI18n } from '../src/core/runtime.js';
+import type { PakkiBridge, PakkiSnapshot } from '../src/core/types.js';
+import { PakkiMfmProvider } from '../src/mfm/index.js';
+import type { PakkiMfmContextValue } from '../src/mfm/index.js';
+import {
+	buildPakkiMorphFrame,
+	checkPakkiNoteWordMute,
+	checkPakkiSensitiveSoftMute,
+	clearPakkiThreadConversationCache,
+	clearPakkiUrlPreviewCacheForTest,
+	fetchPakkiThreadConversation,
+	getPakkiAppearNote,
+	getPakkiNoteSummary,
+	getPakkiThreadConversation,
+	invalidatePakkiThreadConversationNote,
+	isPakkiHeartReaction,
+	PakkiNote,
+	PakkiNoteProvider,
+	PakkiThreadCard,
+	PakkiThreadFold,
+	resetPakkiRenoteTracker,
+	smallerPakkiRenoteVisibility,
+} from '../src/note/index.js';
+import type { PakkiMeasuredDotsPlan, PakkiNoteContextValue } from '../src/note/index.js';
+import { clearPakkiOverlaysForTest, PakkiOverlayHost } from '../src/overlays/PakkiOverlayHost.js';
+import type { PakkiThreadNode } from '../src/timeline/timeline-thread.js';
+import { createTestPakkiI18n } from './test-i18n.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const TINY_IMG_DATA = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>';
+
+const roots: Root[] = [];
+const containers: HTMLElement[] = [];
+
+function mount(element: React.ReactElement): HTMLDivElement {
+	const el = window.document.createElement('div');
+	window.document.body.appendChild(el);
+	const root = createRoot(el);
+	act(() => {
+		root.render(element);
+	});
+	roots.push(root);
+	containers.push(el);
+	return el;
+}
+
+function makeSnapshot(overrides: Partial<PakkiSnapshot> = {}): PakkiSnapshot {
+	return {
+		fullPath: '/',
+		isTimelineRoute: true,
+		pageNeedWideArea: false,
+		darkMode: false,
+		animation: false,
+		viewport: 'desktop',
+		uiMode: 'pakki',
+		user: null,
+		instanceName: 'Local Test',
+		instanceIconUrl: '/favicon.ico',
+		maxNoteTextLength: 3000,
+		timelineSrc: 'home',
+		timelineTabs: [],
+		pinnedListIds: [],
+		pinnedAntennaIds: [],
+		timelineFilter: {
+			withRenotes: true,
+			withReplies: true,
+			withSensitive: false,
+			onlyFiles: false,
+		},
+		canFilterReplies: true,
+		defaultVisibility: 'public',
+		defaultLocalOnly: false,
+		navPrimary: [],
+		navSecondary: [],
+		navMobileDrawer: [],
+		hasSecondaryUnread: false,
+		themePreviewMode: false,
+		allowSignup: false,
+		pakkiFont: 'serif',
+		pakkiContrast: 'high',
+		...overrides,
+	};
+}
+
+function makeBridge(navigateSpy = vi.fn()): PakkiBridge {
+	const snap = makeSnapshot();
+	return {
+		subscribe: () => () => {},
+		getSnapshot: () => snap,
+		actions: {
+			navigate: navigateSpy,
+		} as unknown as PakkiBridge['actions'],
+		dispose: () => {},
+	};
+}
+
+function makeUser(overrides: Partial<Misskey.entities.UserLite> = {}): Misskey.entities.UserLite {
+	return {
+		id: 'u1',
+		username: 'alice',
+		name: 'Alice',
+		host: null,
+		avatarUrl: TINY_IMG_DATA,
+		avatarBlurhash: null,
+		avatarDecorations: [],
+		emojis: {},
+		onlineStatus: 'online',
+		...overrides,
+	};
+}
+
+function makeNote(overrides: Partial<Misskey.entities.Note> = {}): Misskey.entities.Note {
+	return {
+		id: 'n1',
+		createdAt: '2026-01-01T00:00:00.000Z',
+		text: 'Hello Pakki world',
+		userId: 'u1',
+		user: makeUser(),
+		visibility: 'public',
+		reactionAcceptance: null,
+		reactionEmojis: {},
+		reactions: {},
+		reactionCount: 0,
+		renoteCount: 0,
+		repliesCount: 0,
+		...overrides,
+	};
+}
+
+function withProviders(
+	node: React.ReactElement,
+	opts: {
+		noteCtx?: PakkiNoteContextValue;
+		mfmCtx?: PakkiMfmContextValue;
+		bridge?: PakkiBridge;
+	} = {},
+) {
+	return createElement(
+		PakkiHostProvider,
+		{ bridge: opts.bridge ?? makeBridge() },
+		createElement(
+			PakkiMfmProvider,
+			{
+				value: {
+					localHost: 'example.com',
+					localUrl: 'https://example.com',
+					...opts.mfmCtx,
+				},
+			},
+			createElement(
+				PakkiNoteProvider,
+				{
+					value: {
+						localHost: 'example.com',
+						enableUrlPreview: false,
+						...opts.noteCtx,
+					},
+				},
+				node,
+				createElement(PakkiOverlayHost),
+			),
+		),
+	);
+}
+
+beforeEach(() => {
+	setPakkiI18n(createTestPakkiI18n());
+	setPakkiMotionEnabledGetter(() => false);
+	clearPakkiOverlaysForTest();
+	clearPakkiUrlPreviewCacheForTest();
+	clearPakkiThreadConversationCache();
+	resetPakkiRenoteTracker();
+	window.document.body.setAttribute('data-ui', 'pakki');
+});
+
+afterEach(() => {
+	while (roots.length > 0) {
+		const root = roots.pop()!;
+		act(() => {
+			root.unmount();
+		});
+	}
+	while (containers.length > 0) {
+		containers.pop()!.remove();
+	}
+	clearPakkiOverlaysForTest();
+	clearPakkiUrlPreviewCacheForTest();
+	clearPakkiThreadConversationCache();
+	resetPakkiRenoteTracker();
+	vi.useRealTimers();
+});
+
+describe('Batch 1.5 pure logic & helpers', () => {
+	it('computes appearNote, summary, visibility clamping, and mute guards', () => {
+		const base = makeNote({
+			id: 'inner',
+			text: 'Origin text',
+			poll: {
+				multiple: false,
+				expiresAt: null,
+				choices: [{ text: 'A', votes: 1, isVoted: false }],
+			},
+		});
+		const pureRenote = makeNote({
+			id: 'outer-rn',
+			text: null,
+			files: [],
+			renoteId: 'inner',
+			renote: base,
+		});
+		const quote = makeNote({
+			id: 'outer-qt',
+			text: 'Comment',
+			renoteId: 'inner',
+			renote: base,
+		});
+
+		expect(getPakkiAppearNote(pureRenote).id).toBe('inner');
+		expect(getPakkiAppearNote(quote).id).toBe('outer-qt');
+		expect(getPakkiNoteSummary(quote)).toContain('Comment');
+		expect(getPakkiNoteSummary(quote)).toContain('RN: Origin text (Poll)');
+
+		expect(smallerPakkiRenoteVisibility('public', 'home')).toBe('home');
+		expect(smallerPakkiRenoteVisibility('followers', 'home')).toBe('followers');
+		expect(smallerPakkiRenoteVisibility('specified', 'public')).toBe('specified');
+
+		expect(isPakkiHeartReaction('❤')).toBe(true);
+		expect(isPakkiHeartReaction('❤️')).toBe(true);
+		expect(isPakkiHeartReaction('👍')).toBe(false);
+
+		const mutedMe = makeUser({ id: 'me' });
+		expect(checkPakkiNoteWordMute(
+			makeNote({
+				id: 'n-reply-mute',
+				userId: 'other',
+				text: 'ok',
+				reply: makeNote({ id: 'r1', userId: 'other', text: 'contains spoiler word' }),
+			}),
+			mutedMe,
+			[['spoiler']],
+		)).toEqual([['spoiler']]);
+		expect(checkPakkiNoteWordMute(
+			makeNote({ id: 'n-self', userId: 'me', text: 'spoiler' }),
+			mutedMe,
+			[['spoiler']],
+		)).toBe(false);
+		expect(checkPakkiSensitiveSoftMute(
+			makeNote({
+				files: [{ id: 'f1', isSensitive: true } as unknown as Misskey.entities.DriveFile],
+			}),
+			true,
+		)).toBe('sensitiveMute');
+	});
+
+	it('caches and reverses thread conversations and invalidates deleted notes', async () => {
+		const fetchSpy = vi.fn().mockResolvedValue([
+			makeNote({ id: 'mid-2', text: 'Middle 2' }),
+			makeNote({ id: 'mid-1', text: 'Middle 1' }),
+			makeNote({ id: 'mid-1', text: 'Middle 1 dup' }),
+		]);
+
+		const first = await fetchPakkiThreadConversation('target-1', fetchSpy);
+		const second = await fetchPakkiThreadConversation('target-1', fetchSpy);
+
+		expect(fetchSpy).toHaveBeenCalledTimes(1);
+		expect(first.map((n) => n.id)).toEqual(['mid-1', 'mid-2']);
+		expect(second).toBe(first);
+		expect(getPakkiThreadConversation('target-1')?.map((n) => n.id)).toEqual(['mid-1', 'mid-2']);
+
+		invalidatePakkiThreadConversationNote('mid-2');
+		expect(getPakkiThreadConversation('target-1')).toBeNull();
+	});
+
+	it('builds morph frames for dot-to-avatar and spine transitions', () => {
+		const plan: PakkiMeasuredDotsPlan = {
+			foldRowHeight: 24,
+			totalHeight: 160,
+			dotCenters: [
+				{ x: 42, y: 6 },
+				{ x: 42, y: 12 },
+				{ x: 42, y: 18 },
+			],
+			targets: [
+				{ x: 42, centerY: 44, size: 40, avatarUrl: TINY_IMG_DATA },
+			],
+			lineTargets: [
+				{ top: 70, height: 48 },
+				{ top: 118, height: 50 },
+			],
+		};
+
+		const frame = buildPakkiMorphFrame(plan, 0.5, 80);
+		expect(frame).toHaveLength(3);
+		expect(frame[0]?.kind).toBe('avatar');
+		expect(frame[1]?.kind).toBe('line');
+		expect(frame[2]?.kind).toBe('line');
+	});
+});
+
+describe('PakkiNote & PakkiNoteBody UI and interactions', () => {
+	it('renders loading gate until pluginsReady and toggles CW, renote, quick-heart, and long-press picker', async () => {
+		const me = makeUser({ id: 'me', username: 'meuser' });
+		const note = makeNote({
+			id: 'note-1',
+			userId: 'other',
+			user: makeUser({ id: 'other', username: 'bob', name: 'Bob' }),
+			cw: 'Read warning',
+			text: 'Note body after CW',
+			renoteCount: 1,
+			repliesCount: 2,
+			reactions: { '👍': 2 },
+			reactionCount: 2,
+			renoteId: 'q1',
+			renote: makeNote({ id: 'q1', text: 'Quoted content' }),
+		});
+
+		const loadingEl = mount(withProviders(
+			createElement(PakkiNote, { note, pluginsReady: false, mock: true }),
+		));
+		expect(loadingEl.querySelector('[role="status"]')).not.toBeNull();
+
+		const pickerSpy = vi.fn((_anchor, _n, onPick) => onPick('🎉'));
+		const onReaction = vi.fn();
+		const onRemoveReaction = vi.fn();
+		const el1 = mount(withProviders(
+			createElement(PakkiNote, {
+				note,
+				mock: true,
+				onReaction,
+				onRemoveReaction,
+			}),
+			{
+				noteCtx: {
+					currentUser: me,
+					enableUrlPreview: false,
+					onOpenReactionPicker: pickerSpy,
+				},
+			},
+		));
+		const el2 = mount(withProviders(
+			createElement(PakkiNote, { note, mock: true }),
+			{ noteCtx: { currentUser: me, enableUrlPreview: false } },
+		));
+
+		// Expand CW
+		expect(el1.textContent).not.toContain('Note body after CW');
+		act(() => {
+			el1.querySelector('button')!.click();
+		});
+		expect(el1.textContent).toContain('Note body after CW');
+		expect(el1.textContent).toContain('Quoted content');
+
+		// Renote toggle syncs across cards
+		const rnBtn1 = el1.querySelector<HTMLButtonElement>('[data-pakki-renote-button="true"]')!;
+		const rnBtn2 = el2.querySelector<HTMLButtonElement>('[data-pakki-renote-button="true"]')!;
+		expect(rnBtn1.getAttribute('data-pakki-renote-active')).toBe('false');
+		await act(async () => {
+			rnBtn1.click();
+		});
+		expect(rnBtn1.getAttribute('data-pakki-renote-active')).toBe('true');
+		expect(rnBtn1.getAttribute('aria-pressed')).toBe('true');
+		expect(rnBtn2.getAttribute('data-pakki-renote-active')).toBe('true');
+
+		// Quick heart click + undo
+		const reactBtn = el1.querySelector<HTMLButtonElement>('[data-pakki-react-button="true"]')!;
+		expect(reactBtn.getAttribute('data-pakki-react-state')).toBe('idle');
+		act(() => {
+			reactBtn.click();
+		});
+		expect(reactBtn.getAttribute('data-pakki-react-state')).toBe('heart');
+		expect(onReaction).toHaveBeenCalledWith('❤️');
+
+		act(() => {
+			reactBtn.click();
+		});
+		expect(reactBtn.getAttribute('data-pakki-react-state')).toBe('idle');
+		expect(onRemoveReaction).toHaveBeenCalledWith('❤️');
+
+		// Long-press (450ms) opens custom picker
+		vi.useFakeTimers();
+		act(() => {
+			reactBtn.dispatchEvent(new window.PointerEvent('pointerdown', {
+				bubbles: true,
+				pointerType: 'mouse',
+				button: 0,
+				clientX: 10,
+				clientY: 10,
+			}));
+			vi.advanceTimersByTime(460);
+		});
+		expect(pickerSpy).toHaveBeenCalledTimes(1);
+		expect(reactBtn.getAttribute('data-pakki-react-state')).toBe('custom');
+		expect(onReaction).toHaveBeenCalledWith('🎉');
+	});
+
+	it('handles pure renotes, deleted targets, pinned tips, soft/hard mutes, and standalone thread mode', () => {
+		const me = makeUser({ id: 'me', username: 'me' });
+		const rootNote = makeNote({ id: 'root-n', text: 'Root note' });
+		const parentNote = makeNote({
+			id: 'parent-n',
+			replyId: 'missing-mid',
+			text: 'Parent note',
+		});
+		const mainReply = makeNote({
+			id: 'child-n',
+			replyId: 'parent-n',
+			reply: parentNote,
+			threadRoot: rootNote,
+			text: 'Reply body',
+		});
+
+		const threadEl = mount(withProviders(
+			createElement(PakkiNote, { note: mainReply, mock: true }),
+			{ noteCtx: { currentUser: me } },
+		));
+		expect(threadEl.querySelector('[data-pakki-thread-root="true"]')).not.toBeNull();
+		expect(threadEl.querySelector('[data-pakki-thread-fold="true"]')).not.toBeNull();
+		expect(threadEl.querySelector('[data-pakki-thread-parent="true"]')).not.toBeNull();
+
+		const deletedRn = mount(withProviders(
+			createElement(PakkiNote, {
+				note: makeNote({
+					id: 'rn-del',
+					user: makeUser({ id: 'u2', username: 'bob', name: 'Bob' }),
+					text: null,
+					files: [],
+					renoteId: 'gone',
+					renote: null,
+				}),
+				pinned: true,
+				mock: true,
+			}),
+		));
+		expect(deletedRn.textContent).toContain('Pinned note');
+		expect(deletedRn.textContent).toContain('Renoted by Bob');
+		expect(deletedRn.textContent).toContain('Deleted note');
+
+		const mutedEl = mount(withProviders(
+			createElement(PakkiNote, {
+				note: makeNote({ id: 'muted-n', userId: 'u2', text: 'spoiler alert' }),
+				mock: true,
+			}),
+			{
+				noteCtx: {
+					currentUser: me,
+					mutedWords: [['spoiler']],
+					showSoftWordMutedWord: true,
+				},
+			},
+		));
+		expect(mutedEl.textContent).toContain('spoiler');
+		act(() => {
+			(mutedEl.firstElementChild as HTMLElement).click();
+		});
+		expect(mutedEl.textContent).toContain('spoiler alert');
+
+		const hardMutedEl = mount(withProviders(
+			createElement(PakkiNote, {
+				note: makeNote({ id: 'hard-muted-n', userId: 'u2', text: 'forbidden phrase' }),
+				withHardMute: true,
+				mock: true,
+			}),
+			{
+				noteCtx: {
+					currentUser: me,
+					hardMutedWords: [['forbidden']],
+				},
+			},
+		));
+		expect(hardMutedEl.textContent).toBe('');
+	});
+
+	it('triggers keyboard hotkeys for reply, quote, and long collapse toggle', () => {
+		const onReply = vi.fn();
+		const onQuote = vi.fn();
+		const longText = Array.from({ length: 12 }, (_, i) => `Line ${i + 1}`).join('\n');
+		const el = mount(withProviders(
+			createElement(PakkiNote, {
+				note: makeNote({ id: 'hk-note', text: longText }),
+			}),
+			{
+				noteCtx: {
+					onReply,
+					onQuote,
+				},
+			},
+		));
+
+		const rootCard = el.firstElementChild as HTMLElement;
+		expect(el.querySelector('[data-pakki-long-toggle="more"]')).not.toBeNull();
+		act(() => {
+			rootCard.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'r', bubbles: true }));
+			rootCard.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'q', bubbles: true }));
+			rootCard.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'v', bubbles: true }));
+		});
+
+		expect(onReply).toHaveBeenCalledTimes(1);
+		expect(onQuote).toHaveBeenCalledTimes(1);
+		expect(el.querySelector('[data-pakki-long-toggle="less"]')).not.toBeNull();
+	});
+});
+
+describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
+	it('compacts long serial chains, reveals parallel collapsed siblings, and links full discussion on depth cap', () => {
+		const n1 = makeNote({ id: 't1', text: 'Step 1' });
+		const n2 = makeNote({ id: 't2', replyId: 't1', text: 'Step 2' });
+		const n3 = makeNote({ id: 't3', replyId: 't2', text: 'Step 3' });
+		const n4 = makeNote({ id: 't4', replyId: 't3', text: 'Step 4' });
+		const b1 = makeNote({ id: 'b1', replyId: 't4', text: 'Branch 1', createdAt: '2026-01-01T00:01:00.000Z' });
+		const b2 = makeNote({ id: 'b2', replyId: 't4', text: 'Branch 2', createdAt: '2026-01-01T00:02:00.000Z' });
+		const b3 = makeNote({ id: 'b3', replyId: 't4', text: 'Branch 3', createdAt: '2026-01-01T00:03:00.000Z' });
+
+		// Add depth > DEFAULT_MAX_BRANCH_DEPTH under b1 -> d1 -> d2 -> d3 -> [l1, l2]
+		const tree: PakkiThreadNode = {
+			note: n1,
+			isPageReply: false,
+			hasCollapsedGapAbove: false,
+			gapFetchNoteId: null,
+			gapUpperBoundId: null,
+			children: [{
+				note: n2,
+				isPageReply: false,
+				hasCollapsedGapAbove: false,
+				gapFetchNoteId: null,
+				gapUpperBoundId: null,
+				children: [{
+					note: n3,
+					isPageReply: false,
+					hasCollapsedGapAbove: false,
+					gapFetchNoteId: null,
+					gapUpperBoundId: null,
+					children: [{
+						note: n4,
+						isPageReply: false,
+						hasCollapsedGapAbove: false,
+						gapFetchNoteId: null,
+						gapUpperBoundId: null,
+						children: [
+							{
+								note: b1,
+								isPageReply: false,
+								hasCollapsedGapAbove: false,
+								gapFetchNoteId: null,
+								gapUpperBoundId: null,
+								children: [{
+									note: makeNote({ id: 'deep-parent', replyId: 'b1', text: 'Deep branch' }),
+									isPageReply: false,
+									hasCollapsedGapAbove: false,
+									gapFetchNoteId: null,
+									gapUpperBoundId: null,
+									children: [
+										{
+											note: makeNote({ id: 'deep-1', replyId: 'deep-parent', text: 'Deep leaf 1' }),
+											isPageReply: false,
+											hasCollapsedGapAbove: false,
+											gapFetchNoteId: null,
+											gapUpperBoundId: null,
+											children: [
+												{
+													note: makeNote({ id: 'deep-cap-a', text: 'Cap A' }),
+													isPageReply: false,
+													hasCollapsedGapAbove: false,
+													gapFetchNoteId: null,
+													gapUpperBoundId: null,
+													children: [
+														{
+															note: makeNote({ id: 'cap-leaf-1', text: 'Leaf 1' }),
+															isPageReply: false,
+															hasCollapsedGapAbove: false,
+															gapFetchNoteId: null,
+															gapUpperBoundId: null,
+															children: [],
+														},
+														{
+															note: makeNote({ id: 'cap-leaf-2', text: 'Leaf 2' }),
+															isPageReply: false,
+															hasCollapsedGapAbove: false,
+															gapFetchNoteId: null,
+															gapUpperBoundId: null,
+															children: [],
+														},
+													],
+												},
+												{
+													note: makeNote({ id: 'deep-cap-b', text: 'Cap B' }),
+													isPageReply: false,
+													hasCollapsedGapAbove: false,
+													gapFetchNoteId: null,
+													gapUpperBoundId: null,
+													children: [],
+												},
+											],
+										},
+									],
+								}],
+							},
+							{
+								note: b2,
+								isPageReply: true,
+								hasCollapsedGapAbove: false,
+								gapFetchNoteId: null,
+								gapUpperBoundId: null,
+								children: [],
+							},
+							{
+								note: b3,
+								isPageReply: false,
+								hasCollapsedGapAbove: false,
+								gapFetchNoteId: null,
+								gapUpperBoundId: null,
+								children: [],
+							},
+						],
+					}],
+				}],
+			}],
+		};
+
+		const el = mount(withProviders(createElement(PakkiThreadCard, { tree, mock: true })));
+		expect(el.querySelector('[data-pakki-thread-card="true"]')?.getAttribute('data-pakki-thread-root-id')).toBe('t1');
+
+		// Serial compaction folds t2 & t3 into inline fold
+		const middleWrap = el.querySelector('[data-pakki-thread-middle="true"]')!;
+		expect(middleWrap.getAttribute('data-expanded')).toBe('false');
+		expect(middleWrap.hasAttribute('inert')).toBe(true);
+		act(() => {
+			el.querySelector<HTMLButtonElement>('[data-pakki-thread-toggle="true"]')!.click();
+		});
+		expect(middleWrap.getAttribute('data-expanded')).toBe('true');
+		expect(middleWrap.hasAttribute('inert')).toBe(false);
+		expect(el.textContent).toContain('Step 2');
+		expect(el.textContent).toContain('Step 3');
+
+		// Parallel collapsed sibling branch toggle
+		const sibBtn = el.querySelector<HTMLButtonElement>('[data-pakki-thread-siblings-toggle="true"]')!;
+		expect(sibBtn.getAttribute('aria-expanded')).toBe('false');
+		act(() => {
+			sibBtn.click();
+		});
+		expect(sibBtn.getAttribute('aria-expanded')).toBe('true');
+		expect(el.querySelector('[data-pakki-thread-collapsed-siblings="true"]')?.getAttribute('data-expanded')).toBe('true');
+
+		// Depth cap shows View full discussion link
+		expect(el.querySelector('[data-pakki-thread-full-discussion="true"]')).not.toBeNull();
+	});
+
+	it('fetches and slices remote conversation gap notes in PakkiThreadFold', async () => {
+		const fetchThreadConversation = vi.fn().mockResolvedValue([
+			makeNote({ id: 'n4', text: 'Child' }),
+			makeNote({ id: 'n3', text: 'Middle B' }),
+			makeNote({ id: 'n2', text: 'Middle A' }),
+			makeNote({ id: 'n1', text: 'Root' }),
+		]);
+		const lineProgress = vi.fn();
+
+		const el = mount(withProviders(
+			createElement(PakkiThreadFold, {
+				fetchNoteId: 'n4',
+				upperBoundId: 'n1',
+				lowerBoundId: 'n4',
+				onLineProgress: lineProgress,
+			}),
+			{ noteCtx: { fetchThreadConversation } },
+		));
+
+		const toggleBtn = el.querySelector<HTMLButtonElement>('[data-pakki-thread-toggle="true"]')!;
+		await act(async () => {
+			toggleBtn.click();
+		});
+
+		expect(fetchThreadConversation).toHaveBeenCalledWith('n4');
+		expect(lineProgress).toHaveBeenCalledWith({ connected: true, scale: 1 });
+		const middleNotes = Array.from(el.querySelectorAll('[data-pakki-thread-middle-note="true"]'));
+		expect(middleNotes).toHaveLength(2);
+		expect(el.textContent).toContain('Middle A');
+		expect(el.textContent).toContain('Middle B');
+	});
+});

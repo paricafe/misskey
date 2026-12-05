@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useId, useMemo, useRef } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
+import type { MouseEvent as ReactMouseEvent, MutableRefObject } from 'react';
 import type * as Misskey from 'misskey-js';
 import { pakkiOpenLightbox } from '../overlays/PakkiOverlayHost.js';
 import type { PakkiLightboxContent } from '../overlays/PakkiMediaLightbox.js';
@@ -27,6 +27,7 @@ export type PakkiMediaListProps = {
 	user?: Misskey.entities.UserLite | null;
 	raw?: boolean;
 	className?: string;
+	openGalleryRef?: MutableRefObject<(() => void) | null>;
 	onClick?: (ev: ReactMouseEvent<HTMLDivElement>) => void;
 };
 
@@ -34,6 +35,7 @@ export function PakkiMediaList({
 	mediaList,
 	raw = false,
 	className,
+	openGalleryRef,
 	onClick,
 }: PakkiMediaListProps) {
 	const noteCtx = usePakkiNoteContext();
@@ -148,6 +150,14 @@ export function PakkiMediaList({
 		}
 		openGallery(file.id);
 	}, [noteCtx?.imageNewTab, openGallery]);
+
+	useEffect(() => {
+		if (!openGalleryRef) return undefined;
+		openGalleryRef.current = () => openGallery();
+		return () => {
+			openGalleryRef.current = null;
+		};
+	}, [openGallery, openGalleryRef]);
 
 	const countClass = count === 1
 		? cx(

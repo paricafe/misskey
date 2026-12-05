@@ -4,9 +4,10 @@
  */
 
 import { useMemo } from 'react';
+import type { CSSProperties } from 'react';
 import type * as Misskey from 'misskey-js';
 import { pakkiI18n } from '../core/runtime.js';
-import { h } from '../shell/h.js';
+import { cx, h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
 import styles from './pakki-cw-button.module.scss';
 
@@ -17,6 +18,8 @@ export type PakkiCwButtonProps = {
 	renote?: Misskey.entities.Note | null;
 	files?: Misskey.entities.DriveFile[];
 	poll?: Misskey.entities.Note['poll'] | Record<string, unknown> | null;
+	className?: string;
+	style?: CSSProperties;
 };
 
 export function PakkiCwButton({
@@ -26,6 +29,8 @@ export function PakkiCwButton({
 	renote,
 	files,
 	poll,
+	className,
+	style,
 }: PakkiCwButtonProps) {
 	const label = useMemo(() => {
 		const parts: string[] = [];
@@ -40,6 +45,8 @@ export function PakkiCwButton({
 		rounded: true,
 		full: true,
 		small: true,
+		className: cx(className),
+		style,
 		onClick: (ev) => {
 			ev.stopPropagation();
 			onUpdateModelValue(!modelValue);

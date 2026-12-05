@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import type { MouseEvent as ReactMouseEvent, ReactNode, RefObject } from 'react';
 import type * as Misskey from 'misskey-js';
 import { notePage } from '@@/js/note.js';
 import { pakkiApi } from '../core/api-client.js';
@@ -32,6 +32,10 @@ export type PakkiNoteSubProps = {
 	mock?: boolean;
 	initialReplies?: Misskey.entities.Note[];
 	className?: string;
+	threadLineRef?: RefObject<HTMLDivElement | null>;
+	dataPakkiThreadRoot?: string;
+	dataPakkiThreadParent?: string;
+	dataPakkiThreadMiddleNote?: string;
 };
 
 export function PakkiNoteSub({
@@ -46,6 +50,10 @@ export function PakkiNoteSub({
 	mock = false,
 	initialReplies,
 	className,
+	threadLineRef,
+	dataPakkiThreadRoot,
+	dataPakkiThreadParent,
+	dataPakkiThreadMiddleNote,
 }: PakkiNoteSubProps): ReactNode {
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
@@ -152,6 +160,9 @@ export function PakkiNoteSub({
 	return h('div', {
 		className: cx(styles.subRoot, depth > 1 && styles.children, className),
 		'data-pakki-thread-node': isPakkiUi ? 'true' : undefined,
+		'data-pakki-thread-root': dataPakkiThreadRoot,
+		'data-pakki-thread-parent': dataPakkiThreadParent,
+		'data-pakki-thread-middle-note': dataPakkiThreadMiddleNote,
 	},
 	h('div', { className: styles.subMain },
 		note.channel && h('div', {
@@ -169,6 +180,7 @@ export function PakkiNoteSub({
 				onPreviewLeave: noteCtx?.onUserPreviewLeave,
 			}),
 			showThreadLine && h('div', {
+				ref: threadLineRef,
 				'data-pakki-thread-line': 'true',
 				className: styles.threadLine,
 				style: threadLineStyle,
