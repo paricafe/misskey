@@ -8,6 +8,7 @@ import test from 'node:test';
 import {
 	checkLocaleAutogenParity,
 	checkParameterizedI18nMisuse,
+	checkUnusedNoDefaultExportDisable,
 	flattenLocaleYaml,
 	inspectVueAddedLines,
 } from './check-frontend-conventions.mjs';
@@ -73,4 +74,21 @@ test('inspectVueAddedLines catches hardcoded style colors and clickable div with
 	assert.equal(errs.length, 2);
 	assert.ok(errs[0].includes('clickable <div>/<span>'));
 	assert.ok(errs[1].includes('hardcoded hex/rgb'));
+});
+
+test('checkUnusedNoDefaultExportDisable catches redundant story directive', () => {
+	assert.deepEqual(
+		checkUnusedNoDefaultExportDisable(
+			'MkDemo.stories.impl.ts',
+			'/* eslint-disable import/no-default-export */\nexport const Default = {};\n',
+		).length,
+		1,
+	);
+	assert.deepEqual(
+		checkUnusedNoDefaultExportDisable(
+			'MkDemo.stories.impl.ts',
+			'/* eslint-disable import/no-default-export */\nexport default {};\n',
+		),
+		[],
+	);
 });

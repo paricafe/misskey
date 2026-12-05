@@ -15,6 +15,9 @@ import { DEFAULT_INTEGRATION_REFS, findClosestMergeBase, gitLines, gitMergeBase,
 
 const ENDPOINTS_DIR_REL = 'packages/backend/src/server/api/endpoints';
 const ENDPOINT_LIST_REL = 'packages/backend/src/server/api/endpoint-list.ts';
+const MISSKEY_JS_ENDPOINT_REL = 'packages/misskey-js/src/autogen/endpoint.ts';
+const MISSKEY_JS_TYPES_REL = 'packages/misskey-js/src/autogen/types.ts';
+const MISSKEY_JS_AUTOGEN_DIR_REL = 'packages/misskey-js/src/autogen/';
 
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const CAMEL_CASE_RE = /^[a-z][a-zA-Z0-9]*$/;
@@ -407,6 +410,78 @@ export function inspectEndpointSource(filePath, sourceText, allErrorIdOwners = n
 }
 
 /**
+ * Parse endpoint keys from `packages/misskey-js/src/autogen/endpoint.ts`.
+ * @param {string} sourceText
+ * @returns {string[]}
+ */
+export function parseMisskeyJsEndpoints(sourceText) {
+	const blockMatch = sourceText.match(/export type Endpoints = \{([\s\S]*?)\n\};/);
+	if (!blockMatch) return [];
+	return [...blockMatch[1].matchAll(/^\s*'([^']+)':\s*\{/gm)].map((m) => m[1]);
+}
+
+/**
+ * Verify backend endpoints stay synchronized with `packages/misskey-js/src/autogen/*`.
+ * @param {string[]} registeredNames
+ * @param {string} misskeyJsEndpointText
+ * @param {string} misskeyJsTypesText
+ * @param {string[]} changedEndpointNames
+ * @param {boolean} hasAutogenDiff
+ * @param {boolean} existingEndpointModified
+ * @returns {string[]}
+ */
+export function checkMisskeyJsAutogenParity(
+	registeredNames,
+	misskeyJsEndpointText,
+	misskeyJsTypesText,
+	changedEndpointNames = [],
+	hasAutogenDiff = true,
+	existingEndpointModified = false,
+) {
+	/** @type {string[]} */
+	const errors = [];
+	const mjsNames = parseMisskeyJsEndpoints(misskeyJsEndpointText);
+	const mjsSet = new Set(mjsNames);
+	const registeredSet = new Set(registeredNames);
+
+	const missingInMjs = registeredNames.filter((name) => !mjsSet.has(name));
+	if (missingInMjs.length > 0) {
+		const sample = missingInMjs.slice(0, 5).join(', ');
+		const extra = missingInMjs.length > 5 ? ` (+${missingInMjs.length - 5} more)` : '';
+		errors.push(
+			`${MISSKEY_JS_ENDPOINT_REL}: missing ${missingInMjs.length} endpoint(s): ${sample}${extra} (run \`pnpm build-misskey-js-with-types\`)`,
+		);
+	}
+
+	const staleInMjs = mjsNames.filter((name) => !registeredSet.has(name));
+	if (staleInMjs.length > 0) {
+		const sample = staleInMjs.slice(0, 5).join(', ');
+		const extra = staleInMjs.length > 5 ? ` (+${staleInMjs.length - 5} more)` : '';
+		errors.push(
+			`${MISSKEY_JS_ENDPOINT_REL}: contains ${staleInMjs.length} removed endpoint(s): ${sample}${extra} (run \`pnpm build-misskey-js-with-types\`)`,
+		);
+	}
+
+	for (const epName of changedEndpointNames) {
+		if (!mjsSet.has(epName)) continue; // already reported above
+		const operationId = `${epName.replaceAll('/', '___')}:`;
+		if (!misskeyJsTypesText.includes(operationId)) {
+			errors.push(
+				`${MISSKEY_JS_TYPES_REL}: missing OpenAPI operation for changed endpoint '${epName}' (run \`pnpm build-misskey-js-with-types\`)`,
+			);
+		}
+	}
+
+	if (existingEndpointModified && !hasAutogenDiff) {
+		errors.push(
+			`${MISSKEY_JS_AUTOGEN_DIR_REL}: endpoint metadata/params changed without regenerating misskey-js autogen (run \`pnpm build-misskey-js-with-types\`)`,
+		);
+	}
+
+	return errors;
+}
+
+/**
  * @param {string} repoRoot
  * @param {string} base
  * @returns {string[]}
@@ -488,7 +563,36 @@ function main() {
 		}
 	}
 
-	const allErrors = [...registryErrors, ...contractErrors];
+	const registeredNames = parseEndpointList(readFileSync(resolve(repoRoot, ENDPOINT_LIST_REL), 'utf8')).exported.map((e) => e.name);
+	const allChangedFiles = [
+		...gitPaths(['diff', '--name-only', '-z', `${base}...HEAD`]),
+		...gitPaths(['diff', '--name-only', '-z', 'HEAD']),
+		...gitPaths(['ls-files', '--others', '--exclude-standard', '-z']),
+	];
+	const hasAutogenDiff = allChangedFiles.some((f) => f.startsWith(MISSKEY_JS_AUTOGEN_DIR_REL));
+	const changedEndpointNames = changedEndpoints.map((p) => p.slice(ENDPOINTS_DIR_REL.length + 1, -3));
+	const trackedExistingEndpointModified = changedEndpoints.some((relPath) => {
+		const added = new Set([
+			...gitPaths(['diff', '--name-only', '--diff-filter=A', '-z', `${base}...HEAD`]),
+			...gitPaths(['diff', '--name-only', '--diff-filter=A', '-z', 'HEAD']),
+			...gitPaths(['ls-files', '--others', '--exclude-standard', '-z']),
+		]);
+		if (added.has(relPath)) return false;
+		const patch = gitLines(['diff', base, '--', relPath]).join('\n');
+		return /\bexport const (?:meta|paramDef)\b|^\+\s*(?:requireCredential|kind|res|properties|required|errors)\b/m.test(patch);
+	});
+	const misskeyJsEndpointText = readFileSync(resolve(repoRoot, MISSKEY_JS_ENDPOINT_REL), 'utf8');
+	const misskeyJsTypesText = readFileSync(resolve(repoRoot, MISSKEY_JS_TYPES_REL), 'utf8');
+	const autogenErrors = checkMisskeyJsAutogenParity(
+		registeredNames,
+		misskeyJsEndpointText,
+		misskeyJsTypesText,
+		changedEndpointNames,
+		hasAutogenDiff,
+		trackedExistingEndpointModified,
+	);
+
+	const allErrors = [...registryErrors, ...contractErrors, ...autogenErrors];
 	if (allErrors.length > 0) {
 		for (const err of allErrors) console.error(`ERROR: ${err}`);
 		return 1;

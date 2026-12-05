@@ -6,9 +6,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+	checkMisskeyJsAutogenParity,
 	extractErrorEntries,
 	inspectEndpointSource,
 	parseEndpointList,
+	parseMisskeyJsEndpoints,
 } from './check-endpoints.mjs';
 
 const VALID_ENDPOINT = `
@@ -88,4 +90,26 @@ test('inspectEndpointSource detects error UUID collisions across endpoints', () 
 	const owners = new Map([[entries[0].id, ['clips/other.ts']]]);
 	const errs = inspectEndpointSource('clips/state.ts', VALID_ENDPOINT, owners);
 	assert.ok(errs.some((e) => e.includes('collides with clips/other.ts')));
+});
+
+test('parseMisskeyJsEndpoints & checkMisskeyJsAutogenParity detect missing or stale endpoints', () => {
+	const mjsEp = `
+export type Endpoints = {
+	'clips/show': { req: ClipsShowRequest; res: ClipsShowResponse };
+};
+`;
+	const mjsTypes = `
+    clips___show: { responses: {} };
+`;
+	assert.deepEqual(parseMisskeyJsEndpoints(mjsEp), ['clips/show']);
+	assert.deepEqual(checkMisskeyJsAutogenParity(['clips/show'], mjsEp, mjsTypes, ['clips/show'], true, false), []);
+
+	const missing = checkMisskeyJsAutogenParity(['clips/show', 'clips/state'], mjsEp, mjsTypes, ['clips/state'], false, false);
+	assert.ok(missing.some((e) => e.includes('clips/state') && e.includes('build-misskey-js-with-types')));
+
+	const stale = checkMisskeyJsAutogenParity([], mjsEp, mjsTypes, [], false, false);
+	assert.ok(stale.some((e) => e.includes('removed endpoint') && e.includes('clips/show')));
+
+	const modNoAutogen = checkMisskeyJsAutogenParity(['clips/show'], mjsEp, mjsTypes, ['clips/show'], false, true);
+	assert.ok(modNoAutogen.some((e) => e.includes('without regenerating misskey-js autogen')));
 });

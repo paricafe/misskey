@@ -21,6 +21,8 @@ const RAW_HEX_RE = /#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/;
 const RAW_RGB_RE = /\brgba?\(\s*\d/;
 const CLICK_DIV_SPAN_RE = /<(?:div|span)\b[^>]*@click\b/;
 const KEY_ACCESSIBLE_RE = /(?:\btabindex\b|@keydown|@keyup|role\s*=\s*["']button["'])/;
+const DISABLE_NO_DEFAULT_EXPORT_RE = /eslint-disable(?:-next-line|-line)?[^\n]*\bimport\/no-default-export\b/;
+const EXPORT_DEFAULT_RE = /(?:^|\n)\s*export\s+default\b/;
 
 /**
  * @param {Record<string, unknown>} obj
@@ -108,6 +110,20 @@ export function checkParameterizedI18nMisuse(filePath, sourceText, paramKeys) {
 		errors.push(`${filePath}: parameterized locale key '${keyPath}' must use \`i18n.tsx.${keyPath}(...)\` or \`<I18n :src="i18n.ts.${keyPath}">\`, not \`i18n.ts.${keyPath}\``);
 	}
 	return errors;
+}
+
+/**
+ * Reject redundant `eslint-disable import/no-default-export` directives in files with no default export (e.g. stories).
+ * @param {string} filePath
+ * @param {string} sourceText
+ * @returns {string[]}
+ */
+export function checkUnusedNoDefaultExportDisable(filePath, sourceText) {
+	if (!filePath.endsWith('.ts') && !filePath.endsWith('.tsx')) return [];
+	if (DISABLE_NO_DEFAULT_EXPORT_RE.test(sourceText) && !EXPORT_DEFAULT_RE.test(sourceText)) {
+		return [`${filePath}: unnecessary \`eslint-disable import/no-default-export\` in file without \`export default\``];
+	}
+	return [];
 }
 
 /**
@@ -257,6 +273,7 @@ function main() {
 		if (relPath.endsWith('.ts') || relPath.endsWith('.vue')) {
 			const content = readFileSync(fullPath, 'utf8');
 			errors.push(...checkParameterizedI18nMisuse(relPath, content, paramKeys));
+			errors.push(...checkUnusedNoDefaultExportDisable(relPath, content));
 
 			if (relPath.endsWith('.vue')) {
 				const lineSet = untrackedFrontend.has(relPath)
