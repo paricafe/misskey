@@ -48,6 +48,7 @@ export type PakkiApiRuntime = {
 	uploadFileWithProgress?: (file: File | Blob, options?: PakkiUploadFileOptions) => PakkiUploadHandle;
 	connectChannel: (channel: string, params?: Record<string, unknown>) => PakkiChannelConnection;
 	subscribeNote: (noteId: string, onUpdate: (type: string, body: unknown) => void) => () => void;
+	sendStream?: (type: string, body?: Record<string, unknown>) => void;
 };
 
 let customRuntime: PakkiApiRuntime | null = null;
@@ -258,6 +259,11 @@ function createNativeFallbackRuntime(): PakkiApiRuntime {
 					stream.send('un', { id: noteId });
 				}
 			};
+		},
+
+		sendStream: (type: string, body?: Record<string, unknown>): void => {
+			const stream = getOrCreateFallbackStream();
+			stream.send(type as never, body as never);
 		},
 	};
 }
@@ -476,4 +482,11 @@ export function subscribePakkiNote(
 	onUpdate: (type: string, body: unknown) => void,
 ): () => void {
 	return getPakkiApiRuntime().subscribeNote(noteId, onUpdate);
+}
+
+export function sendPakkiStream(
+	type: string,
+	body?: Record<string, unknown>,
+): void {
+	getPakkiApiRuntime().sendStream?.(type, body);
 }

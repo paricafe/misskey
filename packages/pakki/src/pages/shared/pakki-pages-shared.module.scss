@@ -1,0 +1,427 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/* ============================================================
+ * PakkiResult (1:1 MkResult)
+ * ============================================================ */
+.resultRoot {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 16px;
+	text-align: center;
+	padding: 32px;
+}
+
+.resultImg {
+	vertical-align: bottom;
+	height: 128px;
+	margin: 0 auto 16px;
+	border-radius: 16px;
+}
+
+.resultIcon {
+	width: 65px;
+	height: 65px;
+	margin: 0 auto;
+}
+
+.resultText {
+	opacity: 0.7;
+}
+
+/* ============================================================
+ * PakkiDateSeparator
+ * ============================================================ */
+.dateSeparator {
+	display: flex;
+	width: fit-content;
+	margin: 2px auto 12px;
+	padding: 5px 14px;
+	align-items: center;
+	justify-content: center;
+	gap: 1em;
+	border-radius: var(--pakki-radius-pill, 999px);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-control);
+	color: var(--pakki-fg-muted);
+	font-size: 0.8rem;
+}
+
+.dateSeparatorPart {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35em;
+}
+
+.dateSeparatorDivider {
+	height: 1em;
+	width: 1px;
+	background: var(--MI_THEME-divider);
+}
+
+/* ============================================================
+ * PakkiPaginationControl (1:1 MkPaginationControl)
+ * ============================================================ */
+.paginationControlRoot {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-bottom: 10px;
+}
+
+.paginationControlRow {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.paginationOrder {
+	flex: 1;
+	min-width: 0;
+	margin-right: 6px;
+}
+
+/* ============================================================
+ * PakkiNotesTimeline (1:1 MkNotesTimeline + MkPagination)
+ * ============================================================ */
+.timelinePagination {
+	overflow-anchor: none;
+}
+
+.timelineRoot {
+	container-type: inline-size;
+	background: transparent;
+
+	&.timelineRootNoGap {
+		background: var(--MI_THEME-panel);
+
+		.timelineNote {
+			border-bottom: solid 0.5px var(--MI_THEME-divider);
+		}
+	}
+}
+
+.timelineSepGroup {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.timelineSepGroupNoGap {
+	.dateSeparator {
+		margin: 0;
+		width: 100%;
+		border-radius: 0;
+		border-bottom: solid 0.5px var(--MI_THEME-divider);
+	}
+}
+
+.timelineMoreWrap {
+	display: flex;
+	justify-content: center;
+	padding: 12px 0;
+}
+
+.timelineMoreButton {
+	margin-left: auto;
+	margin-right: auto;
+}
+
+/* ============================================================
+ * PakkiFollowButton (1:1 MkFollowButton under data-ui='pakki')
+ * ============================================================ */
+.followBtn {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	height: 31px;
+	font-weight: 700;
+	font-size: 16px;
+	border: none;
+	border-radius: var(--pakki-radius-md);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-control);
+	color: var(--MI_THEME-fg);
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
+
+	&:not(.followBtnFull) {
+		width: 31px;
+	}
+
+	&.followBtnFull {
+		padding: 0 8px 0 12px;
+		font-size: 14px;
+	}
+
+	&.followBtnLarge {
+		font-size: 16px;
+		height: 38px;
+		padding: 0 12px 0 16px;
+	}
+
+	&.followBtnMini {
+		width: 31px;
+		padding: 0;
+	}
+
+	&:focus-visible {
+		outline-offset: 2px;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		&:not(:disabled):hover {
+			background: var(--pakki-surface-control-hover);
+		}
+	}
+
+	&:not(:disabled):active {
+		background: var(--pakki-surface-control-hover);
+		transform: scale(0.96);
+	}
+
+	&.followBtnActive {
+		color: var(--pakki-cta-fg);
+		background: var(--pakki-cta-bg);
+
+		@media (hover: hover) and (pointer: fine) {
+			&:not(:disabled):hover {
+				background: var(--pakki-cta-hover);
+			}
+		}
+
+		&:not(:disabled):active {
+			background: var(--pakki-cta-hover);
+		}
+	}
+
+	&.followBtnWait {
+		cursor: wait;
+		opacity: 0.7;
+	}
+}
+
+.followBtnText {
+	margin-right: 6px;
+}
+
+/* ============================================================
+ * PakkiUserCard (1:1 MkUserInfo)
+ * ============================================================ */
+.userCard {
+	position: relative;
+	overflow: clip;
+
+	.userCardAvatar {
+		display: block;
+		position: absolute;
+		top: 62px;
+		left: 13px;
+		z-index: 2;
+		width: 58px;
+		height: 58px;
+		border: solid 4px var(--pakki-surface, var(--MI_THEME-panel));
+	}
+
+	.userCardFollow {
+		position: absolute;
+		top: 8px;
+		right: 8px;
+		z-index: 2;
+	}
+}
+
+.userCardBanner {
+	height: 84px;
+	background-color: rgba(0, 0, 0, 0.1);
+	background-size: cover;
+	background-position: center;
+}
+
+.userCardTitle {
+	display: block;
+	padding: 10px 12px 10px 88px;
+	min-width: 0;
+}
+
+.userCardName {
+	display: inline-block;
+	margin: 0;
+	font-weight: bold;
+	line-height: 16px;
+	word-break: break-all;
+	color: inherit;
+	text-decoration: none;
+}
+
+.userCardUsername {
+	display: block;
+	margin: 0;
+	line-height: 16px;
+	font-size: 0.8em;
+	color: var(--MI_THEME-fg);
+	opacity: 0.7;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.userCardFollowed {
+	position: absolute;
+	top: 12px;
+	left: 12px;
+	padding: 4px 8px;
+	color: #fff;
+	background: rgba(0, 0, 0, 0.7);
+	font-size: 0.7em;
+	border-radius: 6px;
+}
+
+.userCardDescription {
+	padding: 16px;
+	font-size: 0.8em;
+	border-top: solid 0.5px var(--MI_THEME-divider);
+}
+
+.userCardMfm {
+	display: -webkit-box;
+	-webkit-line-clamp: 3;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+
+.userCardNoDesc {
+	opacity: 0.7;
+}
+
+.userCardStatus {
+	display: flex;
+	padding: 10px 16px;
+	border-top: solid 0.5px var(--MI_THEME-divider);
+}
+
+.userCardStatusItem {
+	display: inline-block;
+	flex: 1 1 0;
+	min-width: 0;
+	text-decoration: none;
+	-webkit-tap-highlight-color: transparent;
+	transition: opacity 110ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
+
+	&:active {
+		opacity: 0.72;
+		transform: scale(0.97);
+	}
+}
+
+.userCardStatusLabel {
+	margin: 0;
+	font-size: 0.7em;
+	color: var(--pakki-fg-muted, var(--MI_THEME-fg));
+}
+
+.userCardStatusValue {
+	font-size: 1em;
+	color: var(--MI_THEME-accent);
+	font-weight: 700;
+}
+
+/* ============================================================
+ * PakkiUserCardMini (1:1 MkUserCardMini under data-ui='pakki')
+ * ============================================================ */
+.userMiniRoot {
+	display: flex;
+	align-items: center;
+	padding: 14px 16px;
+	background: var(--pakki-surface, var(--MI_THEME-panel));
+	border-radius: var(--pakki-radius-lg);
+	corner-shape: var(--pakki-corner);
+	color: var(--MI_THEME-fg);
+	text-decoration: none;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
+
+	.userMiniAvatar {
+		display: block;
+		width: 34px;
+		height: 34px;
+		margin-right: 12px;
+		flex-shrink: 0;
+	}
+
+	&.userMiniClickable {
+		cursor: pointer;
+
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				background: var(--pakki-surface-hover);
+			}
+		}
+
+		&:active {
+			background: var(--pakki-surface-hover);
+			transform: scale(0.985);
+		}
+	}
+}
+
+.userMiniBody {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	font-size: 0.9em;
+	color: var(--MI_THEME-fg);
+	padding-right: 8px;
+}
+
+.userMiniName {
+	display: block;
+	width: 100%;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	line-height: 18px;
+	font-weight: 700;
+}
+
+.userMiniSub {
+	display: block;
+	width: 100%;
+	font-size: 95%;
+	line-height: 16px;
+	color: var(--pakki-fg-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* ============================================================
+ * PakkiUserList (1:1 MkUserList)
+ * ============================================================ */
+.userListRoot {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.userListGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+	grid-gap: var(--MI-margin, 16px);
+
+	&.userListGridNoGap {
+		grid-gap: 0;
+	}
+}
+
+.userListMoreWrap {
+	display: flex;
+	justify-content: center;
+	padding: 8px 0;
+}

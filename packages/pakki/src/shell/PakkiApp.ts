@@ -4,6 +4,7 @@
  */
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
 import {
 	clampPakkiDrawerOffset,
 	resolvePakkiDrawerWidth,
@@ -29,10 +30,12 @@ import {
 	subscribePakkiReactRoutes,
 } from '../core/route-registry.js';
 import type { PakkiBridge, PakkiOverlayState, PakkiSlotTargets } from '../core/types.js';
+import { PakkiOverlayHost } from '../overlays/PakkiOverlayHost.js';
 
 type PakkiAppProps = {
 	bridge: PakkiBridge;
 	onSlotsReady: (slots: PakkiSlotTargets) => void;
+	renderRouteProviders?: (children: ReactNode) => ReactNode;
 };
 
 const LEFT_EDGE_SWIPE_THRESHOLD_PX = 28;
@@ -62,7 +65,7 @@ function findTouchById(touches: TouchList, id: number): Touch | null {
 	return null;
 }
 
-export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
+export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRouteProviders }) => {
 	const snapshot = useSyncExternalStore(bridge.subscribe, bridge.getSnapshot, bridge.getSnapshot);
 	useSyncExternalStore(subscribePakkiReactRoutes, getPakkiReactRoutesVersion, getPakkiReactRoutesVersion);
 	const [overlay, setOverlay] = useState<PakkiOverlayState>({ kind: 'none' });
@@ -513,12 +516,17 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 		}
 	}, [finishStageDrag, isMobile, snapshot.fullPath]);
 
+	const wrapWithProviders = (children: ReactNode): ReactNode => (
+		renderRouteProviders ? renderRouteProviders(children) : children
+	);
+
 	return h(PakkiHostProvider, { bridge },
-		h('div', {
-			className: shellStyles.viewportRoot,
-			'data-pakki-viewport': snapshot.viewport,
-			'data-pakki-drawer-open': drawerOpen ? 'true' : 'false',
-		},
+		wrapWithProviders(
+			h('div', {
+				className: shellStyles.viewportRoot,
+				'data-pakki-viewport': snapshot.viewport,
+				'data-pakki-drawer-open': drawerOpen ? 'true' : 'false',
+			},
 	h(PakkiSideDrawer, {
 		isOpen: drawerOpen,
 		isRevealed: drawerRevealed,
@@ -601,7 +609,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 	matchedReactRoute != null && h('div', {
 		className: shellStyles.pageSlot,
 		'data-pakki-react-route': matchedReactRoute.entry.id,
-	}, matchedReactRoute.entry.render(matchedReactRoute.params)),
+	}, matchedReactRoute.entry.render(matchedReactRoute.params, matchedReactRoute.context)),
 	),
 
 	h(PakkiRightRail, {
@@ -658,6 +666,8 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 		h('i', { className: navDrag.active.item.icon }),
 	),
 	!(snapshot.viewport === 'compact' && navDrag.active.source === 'primary') && h('span', { className: shellStyles.navLabel }, navDrag.active.item.label),
+	),
+	h(PakkiOverlayHost),
 	),
 	),
 	);

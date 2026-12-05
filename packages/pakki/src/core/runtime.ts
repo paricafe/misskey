@@ -11,7 +11,44 @@ export {
 export type { PakkiThreadConversationLookup } from '../timeline/thread-lookup.js';
 
 export type PakkiI18nTs = {
+	readonly _achievements: {
+		readonly _types: Readonly<Record<string, { readonly title: string }>>;
+	};
 	readonly _ago: Pick<Locale['_ago'], 'invalid' | 'justNow'>;
+	readonly _announcement: Pick<Locale['_announcement'], 'readConfirmTitle'>;
+	readonly _chat: Pick<
+		Locale['_chat'],
+		| 'chatIsReadOnlyForThisAccountOrServer'
+		| 'chatNotAvailableForThisAccountOrServer'
+		| 'chatNotAvailableInOtherAccount'
+		| 'deleteRoom'
+		| 'doYouAcceptInvitation'
+		| 'history'
+		| 'home'
+		| 'ignore'
+		| 'invitations'
+		| 'inviteUser'
+		| 'inviteUserToChat'
+		| 'join'
+		| 'joiningRooms'
+		| 'leave'
+		| 'members'
+		| 'messages'
+		| 'muteThisRoom'
+		| 'newMessage'
+		| 'noHistory'
+		| 'noInvitations'
+		| 'noMessagesYet'
+		| 'noRooms'
+		| 'searchMessages'
+		| 'sentInvitations'
+		| 'thisUserAllowsChatOnlyFromFollowers'
+		| 'thisUserAllowsChatOnlyFromFollowing'
+		| 'thisUserAllowsChatOnlyFromMutualFollowing'
+		| 'thisUserNotAllowedChatAnyone'
+		| 'youAreNotAMemberOfThisRoomButInvited'
+		| 'yourRooms'
+	>;
 	readonly _cw: Pick<Locale['_cw'], 'hide' | 'show'>;
 	readonly _drafts: {
 		readonly quoteOf: string;
@@ -22,6 +59,23 @@ export type PakkiI18nTs = {
 	>;
 	readonly _imageEffector: Pick<Locale['_imageEffector'], 'title'>;
 	readonly _mediaControls: Pick<Locale['_mediaControls'], 'loop' | 'playbackRate' | 'pip'>;
+	readonly _notification: {
+		readonly _types: Locale['_notification']['_types'];
+	} & Pick<
+		Locale['_notification'],
+		| 'achievementEarned'
+		| 'chatRoomInvitationReceived'
+		| 'createToken'
+		| 'login'
+		| 'newNote'
+		| 'notificationWillBeDisplayedLikeThis'
+		| 'pollEnded'
+		| 'roleAssigned'
+		| 'scheduledNotePostFailed'
+		| 'scheduledNotePosted'
+		| 'testNotification'
+	>;
+	readonly _order: Pick<Locale['_order'], 'newest' | 'oldest'>;
 	readonly _pakki: Pick<
 		Locale['_pakki'],
 		'commandPalettePlaceholder' | 'noResults' | 'openFullComposer' | 'quickJump' | 'toggleTheme' | 'wideView'
@@ -52,8 +106,18 @@ export type PakkiI18nTs = {
 		'channelPlaceholder' | 'quitInspiteOfThereAreUnuploadedFilesConfirm' | 'quotePlaceholder' | 'replyPlaceholder' | 'showHowToUse' | 'uploaderTip'
 	>;
 	readonly _preferencesBackup: Pick<Locale['_preferencesBackup'], 'backupFound'>;
-	readonly _signup: Pick<Locale['_signup'], 'hidePassword' | 'showPassword'>;
+	readonly _remoteLookupErrors: Pick<
+		Locale['_remoteLookupErrors'],
+		'_federationNotAllowed' | '_noSuchObject' | '_requestFailed' | '_responseInvalid' | '_uriInvalid'
+	>;
+	readonly _search: Pick<
+		Locale['_search'],
+		'pleaseEnterServerHost' | 'pleaseSelectUser' | 'postFrom' | 'postTo' | 'searchScopeAll' | 'searchScopeLocal' | 'searchScopeServer' | 'searchScopeUser' | 'serverHostPlaceholder'
+	>;
+	readonly _signup: Pick<Locale['_signup'], 'hidePassword' | 'homeTimelineEmptyHint' | 'showPassword' | 'viewLocalTimeline'>;
 	readonly _time: Pick<Locale['_time'], 'day' | 'hour' | 'minute' | 'second'>;
+	readonly _timelineDescription: Pick<Locale['_timelineDescription'], 'global' | 'home' | 'local' | 'social'>;
+	readonly _timelines: Pick<Locale['_timelines'], 'global' | 'home' | 'local' | 'social'>;
 	readonly _uploader: Pick<Locale['_uploader'], 'abortConfirm' | 'doneConfirm' | 'editImage' | 'tip'>;
 	readonly _visibility: Pick<
 		Locale['_visibility'],
@@ -76,6 +140,7 @@ export type PakkiI18nTs = {
 	readonly userSaysSomethingSensitive: string;
 } & Pick<
 	Locale,
+	| 'accept'
 	| 'account'
 	| 'active'
 	| 'add'
@@ -84,28 +149,41 @@ export type PakkiI18nTs = {
 	| 'annotation'
 	| 'announcements'
 	| 'antennas'
+	| 'areYouSure'
 	| 'attachFile'
 	| 'audio'
+	| 'blockedUsers'
 	| 'cancel'
 	| 'cancelReactionConfirm'
 	| 'cannotPreview'
 	| 'changeReactionConfirm'
+	| 'channel'
+	| 'clear'
 	| 'clickToShow'
+	| 'clip'
+	| 'clips'
 	| 'close'
 	| 'code'
 	| 'continueThread'
 	| 'copiedToClipboard'
 	| 'copy'
+	| 'copyContent'
 	| 'copyLinkRenote'
 	| 'createAccount'
+	| 'createNew'
+	| 'createdAt'
+	| 'currentAnnouncements'
 	| 'customEmojis'
 	| 'dark'
+	| 'dateAndTime'
 	| 'deck'
 	| 'default'
 	| 'deletedNote'
 	| 'describeFile'
 	| 'description'
+	| 'directMessage'
 	| 'directMessage_short'
+	| 'directNotes'
 	| 'disablePlayer'
 	| 'disconnectedFromServer'
 	| 'doNothing'
@@ -113,6 +191,7 @@ export type PakkiI18nTs = {
 	| 'done'
 	| 'edit'
 	| 'edited'
+	| 'embed'
 	| 'emoji'
 	| 'emojiMute'
 	| 'emojiUnmute'
@@ -121,17 +200,22 @@ export type PakkiI18nTs = {
 	| 'expandTweet'
 	| 'explore'
 	| 'failedToPreviewUrl'
+	| 'favorites'
+	| 'featured'
+	| 'fetchingAsApObject'
 	| 'fileAttachedOnly'
 	| 'fileName'
 	| 'filter'
 	| 'follow'
 	| 'followRequest'
+	| 'followRequestAccepted'
 	| 'followRequestPending'
 	| 'followers'
 	| 'followersCount'
 	| 'following'
 	| 'followingCount'
 	| 'followsYou'
+	| 'forYou'
 	| 'fromDrive'
 	| 'goBack'
 	| 'gotIt'
@@ -139,6 +223,7 @@ export type PakkiI18nTs = {
 	| 'hideAllTips'
 	| 'image'
 	| 'info'
+	| 'inputMessageHere'
 	| 'instanceInfo'
 	| 'invisibleNote'
 	| 'itsOff'
@@ -147,33 +232,57 @@ export type PakkiI18nTs = {
 	| 'likeOnly'
 	| 'likeOnlyForRemote'
 	| 'lists'
+	| 'loadConversation'
 	| 'loading'
+	| 'loadReplies'
+	| 'local'
 	| 'login'
+	| 'lookup'
+	| 'lookupConfirm'
+	| 'manageAccessTokens'
 	| 'manageAccounts'
 	| 'manageAntennas'
 	| 'manageLists'
+	| 'markAllAsRead'
 	| 'markAsSensitive'
+	| 'mentions'
 	| 'menu'
 	| 'more'
+	| 'mutedUsers'
+	| 'newNote'
 	| 'noAccountDescription'
+	| 'noDescription'
+	| 'noNotes'
+	| 'noNotifications'
+	| 'noRole'
 	| 'nonSensitiveOnly'
 	| 'nonSensitiveOnlyForLocalLikeOnlyForRemote'
 	| 'none'
+	| 'notFound'
 	| 'note'
 	| 'notes'
+	| 'notesCount'
+	| 'notesSearchNotAvailable'
 	| 'nothing'
 	| 'notifications'
 	| 'offline'
 	| 'ok'
+	| 'onlyOneFileCanBeAttached'
 	| 'online'
 	| 'openInWindow'
+	| 'openTagPageConfirm'
 	| 'options'
 	| 'other'
 	| 'pakki'
 	| 'pakkiStandalone'
+	| 'pastAnnouncements'
 	| 'pinnedNote'
+	| 'pinnedUsers'
 	| 'pixelatedZoom'
 	| 'poll'
+	| 'popularTags'
+	| 'popularUsers'
+	| 'postToHashtag'
 	| 'preview'
 	| 'previewingTheme'
 	| 'previewingThemeRestore'
@@ -181,46 +290,77 @@ export type PakkiI18nTs = {
 	| 'processing'
 	| 'pullDownToRefresh'
 	| 'quote'
+	| 'reaction'
 	| 'reactionAcceptance'
+	| 'reactions'
+	| 'receiveFollowRequest'
 	| 'recentUsed'
+	| 'recentlyDiscoveredUsers'
+	| 'recentlyRegisteredUsers'
+	| 'recentlyUpdatedUsers'
 	| 'recipient'
 	| 'refreshing'
+	| 'reject'
 	| 'releaseToRefresh'
 	| 'reload'
 	| 'reloadRequiredToApplySettings'
+	| 'remote'
+	| 'remoteUserCaution'
 	| 'remove'
 	| 'renote'
 	| 'renoteDetails'
 	| 'renoted'
+	| 'renotes'
+	| 'replies'
+	| 'reportAbuse'
 	| 'reportAbuseRenote'
 	| 'restore'
 	| 'retry'
+	| 'roles'
 	| 'save'
 	| 'scrollToClose'
 	| 'search'
 	| 'searchByGoogle'
+	| 'searchResult'
+	| 'selectAntenna'
+	| 'selectSelf'
+	| 'send'
 	| 'sensitive'
 	| 'sensitiveMediaRevealConfirm'
 	| 'settings'
+	| 'showFile'
+	| 'showFixedPostForm'
 	| 'showLess'
 	| 'showMore'
+	| 'showOnRemote'
 	| 'showRenotes'
 	| 'showRepliesToOthersInTimeline'
+	| 'signinOrContinueOnRemote'
+	| 'signinRequired'
 	| 'signup'
 	| 'skip'
 	| 'somethingHappened'
+	| 'startChat'
 	| 'switchUi'
+	| 'thisContentsAreMarkedAsSigninRequiredByAuthor'
 	| 'timeline'
 	| 'tip'
 	| 'translate'
+	| 'unknown'
 	| 'unmarkAsSensitive'
 	| 'unrenote'
+	| 'updatedAt'
 	| 'upload'
 	| 'useCw'
+	| 'users'
+	| 'usersSearchNotAvailable'
 	| 'video'
 	| 'visibility'
 	| 'withSensitive'
+	| 'you'
 	| 'youFollowing'
+	| 'youGotNewFollower'
+	| 'youHaveUnreadAnnouncements'
 	| 'abort'
 	| 'addFile'
 	| 'addMfmFunction'
@@ -338,6 +478,9 @@ export type PakkiI18nTsx = {
 		readonly minutesAgo: (arg: { readonly n: string | number }) => string;
 		readonly secondsAgo: (arg: { readonly n: string | number }) => string;
 	};
+	readonly _announcement: {
+		readonly readConfirmText: (arg: { readonly title: string | number }) => string;
+	};
 	readonly _cw: {
 		readonly chars: (arg: { readonly count: string | number }) => string;
 		readonly files: (arg: { readonly count: string | number }) => string;
@@ -348,6 +491,13 @@ export type PakkiI18nTsx = {
 	};
 	readonly _drafts: {
 		readonly postTo: (arg: { readonly channel: string | number }) => string;
+	};
+	readonly _notification: {
+		readonly exportOfXCompleted: (arg: { readonly x: string | number }) => string;
+		readonly likedBySomeUsers: (arg: { readonly n: string | number }) => string;
+		readonly reactedBySomeUsers: (arg: { readonly n: string | number }) => string;
+		readonly renotedBySomeUsers: (arg: { readonly n: string | number }) => string;
+		readonly createTokenDescription: (arg: { readonly text: string | number }) => string;
 	};
 	readonly _poll: {
 		readonly choiceN: (arg: { readonly n: string | number }) => string;
@@ -372,11 +522,17 @@ export type PakkiI18nTsx = {
 		readonly maxFileSizeIsX: (arg: { readonly x: string | number }) => string;
 		readonly savedXPercent: (arg: { readonly x: string | number }) => string;
 	};
+	readonly cancelFollowRequestConfirm: (arg: { readonly name: string | number }) => string;
+	readonly deleteAreYouSure: (arg: { readonly x: string | number }) => string;
 	readonly driveFileDeleteConfirm: (arg: { readonly name: string | number }) => string;
+	readonly followConfirm: (arg: { readonly name: string | number }) => string;
 	readonly muteX: (arg: { readonly x: string | number }) => string;
 	readonly nUsersMentioned: (arg: { readonly n: string | number }) => string;
+	readonly noteOf: (arg: { readonly user: string | number }) => string;
 	readonly reactAreYouSure: (arg: { readonly emoji: string | number }) => string;
+	readonly remainingN: (arg: { readonly n: string | number }) => string;
 	readonly translatedFrom: (arg: { readonly x: string | number }) => string;
+	readonly unfollowConfirm: (arg: { readonly name: string | number }) => string;
 	readonly unmuteX: (arg: { readonly x: string | number }) => string;
 	readonly uploadNFiles: (arg: { readonly n: string | number }) => string;
 	readonly voteConfirm: (arg: { readonly choice: string | number }) => string;
@@ -409,6 +565,9 @@ const fallbackTsx: PakkiI18nTsx = {
 		minutesAgo: ({ n }) => `${n}m`,
 		secondsAgo: ({ n }) => `${n}s`,
 	},
+	_announcement: {
+		readConfirmText: ({ title }) => `Mark "${title}" as read`,
+	},
 	_cw: {
 		chars: ({ count }) => `${count} chars`,
 		files: ({ count }) => `${count} files`,
@@ -419,6 +578,13 @@ const fallbackTsx: PakkiI18nTsx = {
 	},
 	_drafts: {
 		postTo: ({ channel }) => `Post to ${channel}`,
+	},
+	_notification: {
+		exportOfXCompleted: ({ x }) => `Export of ${x} completed`,
+		likedBySomeUsers: ({ n }) => `Liked by ${n} users`,
+		reactedBySomeUsers: ({ n }) => `Reacted by ${n} users`,
+		renotedBySomeUsers: ({ n }) => `Renoted by ${n} users`,
+		createTokenDescription: ({ text }) => `Manage via ${text}`,
 	},
 	_poll: {
 		choiceN: ({ n }) => `Choice ${n}`,
@@ -443,11 +609,17 @@ const fallbackTsx: PakkiI18nTsx = {
 		maxFileSizeIsX: ({ x }) => `Max file size is ${x}`,
 		savedXPercent: ({ x }) => `Saved ${x}%`,
 	},
+	cancelFollowRequestConfirm: ({ name }) => `Cancel follow request to ${name}?`,
+	deleteAreYouSure: ({ x }) => `Delete "${x}"?`,
 	driveFileDeleteConfirm: ({ name }) => `Delete "${name}"?`,
+	followConfirm: ({ name }) => `Follow ${name}?`,
 	muteX: ({ x }) => `Mute ${x}?`,
 	nUsersMentioned: ({ n }) => `${n}`,
+	noteOf: ({ user }) => `Note by ${user}`,
 	reactAreYouSure: ({ emoji }) => `React with "${emoji}"?`,
+	remainingN: ({ n }) => `Remaining: ${n}`,
 	translatedFrom: ({ x }) => `Translated from ${x}`,
+	unfollowConfirm: ({ name }) => `Unfollow ${name}?`,
 	unmuteX: ({ x }) => `Unmute ${x}?`,
 	uploadNFiles: ({ n }) => `Upload ${n} files`,
 	voteConfirm: ({ choice }) => `Vote for "${choice}"?`,

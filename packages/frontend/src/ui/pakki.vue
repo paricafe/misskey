@@ -60,6 +60,7 @@ import { setPakkiI18n, setPakkiThreadConversationLookup } from '@pakki/core/runt
 import { h } from '@pakki/shell/h.js';
 import { PakkiApp } from '@pakki/shell/PakkiApp.js';
 import { createFrontendPakkiI18n, createPakkiBridge } from '@/ui/pakki/bridge.js';
+import { PakkiFrontendProviders } from '@/ui/pakki/runtime-providers.js';
 import { syncPakkiBootCache } from '@/ui/pakki/pakki-boot-cache.js';
 import { getPakkiTheme } from '@pakki/core/pakki-palette.js';
 import '@pakki/styles/pakki-theme.scss';
@@ -197,6 +198,9 @@ setPakkiApiRuntime({
 			}
 		};
 	},
+	sendStream: (type, body) => {
+		useStream().send(type as never, body as never);
+	},
 });
 
 const bridge = createPakkiBridge({
@@ -269,6 +273,7 @@ onMounted(() => {
 		reactRoot.render(h(PakkiApp, {
 			bridge,
 			onSlotsReady: handleSlotsReady,
+			renderRouteProviders: (children) => h(PakkiFrontendProviders, null, children),
 		}));
 	}
 });

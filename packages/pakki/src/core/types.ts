@@ -70,16 +70,38 @@ export type PakkiSlotTargets = {
 	banners: HTMLDivElement | null;
 };
 
+export type PakkiGlobalEventMap = {
+	reloadTimeline: undefined;
+	notePosted: Misskey.entities.Note;
+	noteUpdated: Misskey.entities.Note;
+	noteDeleted: string;
+	noteUnrenoted: { noteId: string; userId: string };
+	noteRemovedFromAntenna: { antennaId: string; noteId: string };
+};
+
+export type PakkiPageMetadataInput = {
+	title?: string;
+	subtitle?: string;
+	icon?: string | null;
+	needWideArea?: boolean;
+};
+
 export type PakkiUserSummary = {
+	id?: string;
 	username: string;
 	name: string | null;
 	avatarUrl: string;
 	followingCount: number;
 	followersCount: number;
+	isAdmin?: boolean;
+	isModerator?: boolean;
 	chatAvailable: boolean;
+	chatAvailability?: 'available' | 'readonly' | 'unavailable';
 	hasUnreadNotification: boolean;
 	unreadNotificationsCount: number;
 	hasUnreadChatMessages: boolean;
+	hasUnreadAnnouncement?: boolean;
+	noteEachClipsLimit?: number;
 };
 
 export type PakkiSnapshot = {
@@ -93,15 +115,35 @@ export type PakkiSnapshot = {
 	user: PakkiUserSummary | null;
 	instanceName: string;
 	instanceIconUrl: string;
+	localHost?: string;
+	federation?: 'all' | 'specified' | 'none';
+	noteSearchableScope?: 'local' | 'global';
+	notesSearchAvailable?: boolean;
+	usersSearchAvailable?: boolean;
+	infoImageUrl?: string | null;
+	notFoundImageUrl?: string | null;
+	serverErrorImageUrl?: string | null;
+	ltlAvailable?: boolean;
+	gtlAvailable?: boolean;
 	maxNoteTextLength: number;
 	timelineSrc: PakkiTimelineSrc;
 	timelineTabs: PakkiTimelineTab[];
 	pinnedListIds: string[];
 	pinnedAntennaIds: string[];
+	pinnedAntennas?: readonly PakkiTimelineSourceItem[];
 	timelineFilter: PakkiTimelineFilter;
 	canFilterReplies: boolean;
 	defaultVisibility: PakkiNoteVisibility;
 	defaultLocalOnly: boolean;
+	realtimeMode?: boolean;
+	pollingInterval?: number;
+	enablePullToRefresh?: boolean;
+	enableInfiniteScroll?: boolean;
+	enableHorizontalSwipe?: boolean;
+	useGroupedNotifications?: boolean;
+	useStickyIcons?: boolean;
+	chatSendOnEnter?: boolean;
+	chatShowSenderName?: boolean;
 	navPrimary: PakkiNavItem[];
 	navSecondary: PakkiNavItem[];
 	navMobileDrawer: PakkiNavItem[];
@@ -250,6 +292,29 @@ export type PakkiBridgeActions = {
 	addNavPrimaryItem: (itemId: string, targetId?: string | null, position?: 'before' | 'after') => void;
 	removeNavPrimaryItem: (itemId: string, targetId?: string | null, position?: 'before' | 'after') => void;
 	reorderDrawerNav: (sourceId: string, targetId: string, position: 'before' | 'after') => void;
+	setPageMetadata?: (metadata: PakkiPageMetadataInput | null) => void;
+	subscribeGlobalEvent?: <K extends keyof PakkiGlobalEventMap>(
+		event: K,
+		listener: (payload: PakkiGlobalEventMap[K]) => void,
+	) => () => void;
+	emitGlobalEvent?: <K extends keyof PakkiGlobalEventMap>(
+		event: K,
+		payload?: PakkiGlobalEventMap[K],
+	) => void;
+	playSfx?: (sfx: 'note' | 'noteMy' | 'chatMessage' | 'reaction') => void;
+	refreshCurrentAccount?: () => Promise<void>;
+	markAnnouncementReadLocally?: (announcementId: string) => void;
+	markChatMessagesReadLocally?: () => void;
+	openAbuseReport?: (user: Misskey.entities.UserLite, initialComment?: string) => Promise<void>;
+	openEmbedCode?: (entity: 'notes' | 'tags' | 'user-timeline' | 'clips', id: string) => Promise<void>;
+	openPleaseLogin?: (opts?: {
+		path?: string;
+		message?: string;
+		openOnRemote?: { type: 'lookup'; url: string } | { type: 'web'; path: string };
+	}) => Promise<boolean>;
+	openPostWithHashtag?: (tag: string) => Promise<void>;
+	pickUserWithOptions?: (opts?: { includeSelf?: boolean; localOnly?: boolean }) => Promise<PakkiUserLite | null>;
+	getServerContextNote?: (noteId: string) => Misskey.entities.Note | null;
 };
 
 export type PakkiBridge = {

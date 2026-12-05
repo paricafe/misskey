@@ -112,32 +112,32 @@ body[data-ui='pakki'] {
 		}
 	}
 
-	#pakki-page-slot ._pageContainer {
+	:is(#pakki-page-slot, [data-pakki-react-route]) ._pageContainer {
 		container-type: inline-size !important;
 		contain: layout style !important;
 		overflow: visible !important;
 		height: auto !important;
 	}
 
-	#pakki-page-slot ._pageScrollable {
+	:is(#pakki-page-slot, [data-pakki-react-route]) ._pageScrollable {
 		position: relative;
 		height: auto !important;
 		overflow: visible !important;
 		background: transparent;
 	}
 
-	#pakki-page-slot ._pageScrollable > div > [data-sticky-container-header],
-	#pakki-page-slot ._pageScrollable > div > [data-sticky-container-footer] {
+	:is(#pakki-page-slot, [data-pakki-react-route]) ._pageScrollable > div > [data-sticky-container-header],
+	:is(#pakki-page-slot, [data-pakki-react-route]) ._pageScrollable > div > [data-sticky-container-footer] {
 		z-index: 2;
 	}
 
-	main:has(#pakki-page-slot ._pageScrollableReversed) {
+	main:has(:is(#pakki-page-slot, [data-pakki-react-route]) ._pageScrollableReversed) {
 		height: 100dvh;
 		min-height: 100dvh;
 		overflow: clip;
 	}
 
-	#pakki-page-slot:has(._pageScrollableReversed) {
+	:is(#pakki-page-slot, [data-pakki-react-route]):has(._pageScrollableReversed) {
 		flex: 1 1 0;
 		min-height: 0;
 		display: flex;
@@ -152,7 +152,7 @@ body[data-ui='pakki'] {
 		}
 	}
 
-	#pakki-page-slot ._pageContainer:has(._pageScrollableReversed) {
+	:is(#pakki-page-slot, [data-pakki-react-route]) ._pageContainer:has(._pageScrollableReversed) {
 		container-type: size !important;
 		flex: 1 1 0;
 		height: 100% !important;
@@ -160,7 +160,7 @@ body[data-ui='pakki'] {
 		overflow: hidden !important;
 	}
 
-	#pakki-page-slot ._pageScrollableReversed {
+	:is(#pakki-page-slot, [data-pakki-react-route]) ._pageScrollableReversed {
 		height: 100% !important;
 		overflow-y: auto;
 		scrollbar-width: none;
@@ -505,7 +505,7 @@ body[data-ui='pakki'] {
 body[data-ui='pakki'][data-pakki-viewport='mobile'] {
 	--pakki-page-inline-gutter: 10px;
 
-	main:has(#pakki-page-slot ._pageScrollableReversed) {
+	main:has(:is(#pakki-page-slot, [data-pakki-react-route]) ._pageScrollableReversed) {
 		height: calc(100dvh - 74px - env(safe-area-inset-bottom, 0px));
 		min-height: calc(100dvh - 74px - env(safe-area-inset-bottom, 0px));
 		padding-bottom: 0;

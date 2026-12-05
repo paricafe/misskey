@@ -7,7 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
 import * as Misskey from 'misskey-js';
 import { notePage } from '@@/js/note.js';
-import { pakkiApi } from '../core/api-client.js';
+import { pakkiApi, subscribePakkiNote } from '../core/api-client.js';
+import { markPakkiNoteDeleted, patchPakkiNote } from '../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { parseMfmCached } from '../mfm/mfm-context.js';
@@ -51,9 +52,22 @@ export type UsePakkiNoteControllerParams = {
 	mock: boolean;
 	withHardMute: boolean;
 	embeddedInThread: boolean;
+	forceNoteCapture?: boolean;
+	onChildrenChanged?: (event: { action: 'added' | 'removed'; childId: string }) => void;
 	onReaction?: (emoji: string) => void;
 	onRemoveReaction?: (emoji: string) => void;
 };
+
+const NO_CAPTURED_REACTION = Symbol('noCapturedReaction');
+
+function normalizeCapturedReactionName(raw: string): string {
+	const withHost = raw.replace(/^:(\w+):$/, ':$1@.:');
+	return withHost.includes('\u200d') ? withHost : withHost.replace(/\ufe0f/g, '');
+}
+
+type CapturedNotePatch = Partial<
+	Pick<Misskey.entities.Note, 'cw' | 'text' | 'updatedAt' | 'tags' | 'emojis' | 'fileIds' | 'files'>
+>;
 
 export function usePakkiNoteController({
 	note,
@@ -61,6 +75,8 @@ export function usePakkiNoteController({
 	mock,
 	withHardMute,
 	embeddedInThread,
+	forceNoteCapture = false,
+	onChildrenChanged,
 	onReaction,
 	onRemoveReaction,
 }: UsePakkiNoteControllerParams) {
@@ -73,7 +89,24 @@ export function usePakkiNoteController({
 
 	const rawNote = note;
 	const isRenote = Misskey.note.isPureRenote(rawNote);
-	const appearNote = useMemo(() => getPakkiAppearNote(rawNote), [rawNote]);
+	const baseAppearNote = useMemo(() => getPakkiAppearNote(rawNote), [rawNote]);
+	const [capturedPatch, setCapturedPatch] = useState<CapturedNotePatch | null>(null);
+	const [pollChoices, setPollChoices] = useState<NonNullable<Misskey.entities.Note['poll']>['choices']>(
+		() => baseAppearNote.poll?.choices ?? [],
+	);
+	const appearNote = useMemo<Misskey.entities.Note>(() => {
+		const merged = capturedPatch ? { ...baseAppearNote, ...capturedPatch } : baseAppearNote;
+		if (merged.poll && pollChoices !== merged.poll.choices) {
+			return {
+				...merged,
+				poll: {
+					...merged.poll,
+					choices: pollChoices,
+				},
+			};
+		}
+		return merged;
+	}, [baseAppearNote, capturedPatch, pollChoices]);
 	const isMyRenote = me != null && me.id === rawNote.userId;
 
 	const rootElRef = useRef<HTMLDivElement | null>(null);
@@ -108,18 +141,18 @@ export function usePakkiNoteController({
 		)),
 	));
 
-	const computeSoftMute = useCallback(() => {
+	const computeSoftMute = useCallback((target: Misskey.entities.Note = baseAppearNote) => {
 		if (!me) return false as const;
-		const wordMute = checkPakkiNoteWordMute(appearNote, me, noteCtx?.mutedWords);
+		const wordMute = checkPakkiNoteWordMute(target, me, noteCtx?.mutedWords);
 		if (wordMute) return wordMute;
-		return checkPakkiSensitiveSoftMute(appearNote, Boolean(noteCtx?.inTimeline && noteCtx?.timelineWithSensitive === false));
-	}, [appearNote, me, noteCtx?.inTimeline, noteCtx?.mutedWords, noteCtx?.timelineWithSensitive]);
+		return checkPakkiSensitiveSoftMute(target, Boolean(noteCtx?.inTimeline && noteCtx?.timelineWithSensitive === false));
+	}, [baseAppearNote, me, noteCtx?.inTimeline, noteCtx?.mutedWords, noteCtx?.timelineWithSensitive]);
 
 	const hardMuted = useMemo(() => (
 		withHardMute && me ? Boolean(checkPakkiNoteWordMute(appearNote, me, noteCtx?.hardMutedWords)) : false
 	), [appearNote, me, noteCtx?.hardMutedWords, withHardMute]);
 
-	const [muted, setMuted] = useState<Array<string | readonly string[]> | 'sensitiveMute' | false>(() => computeSoftMute());
+	const [muted, setMuted] = useState<Array<string | readonly string[]> | 'sensitiveMute' | false>(() => computeSoftMute(baseAppearNote));
 
 	const [myReaction, setMyReaction] = useState<string | null | undefined>(() => appearNote.myReaction);
 	const [reactions, setReactions] = useState<Record<string, number>>(() => ({ ...(appearNote.reactions ?? {}) }));
@@ -142,30 +175,225 @@ export function usePakkiNoteController({
 		setShowContent(false);
 		setTranslation(null);
 		setTranslating(false);
+		setCapturedPatch(null);
+		setPollChoices(baseAppearNote.poll?.choices ?? []);
 		setStandaloneRootLine({ connected: false, scale: 0 });
 		setMuted(computeSoftMute());
-		setMyReaction(appearNote.myReaction);
-		setReactions({ ...(appearNote.reactions ?? {}) });
-		setReactionEmojis({ ...(appearNote.reactionEmojis ?? {}) });
-		setRepliesCount(appearNote.repliesCount ?? 0);
-		setRenoteCount(appearNote.renoteCount ?? 0);
+		setMyReaction(baseAppearNote.myReaction);
+		setReactions({ ...(baseAppearNote.reactions ?? {}) });
+		setReactionEmojis({ ...(baseAppearNote.reactionEmojis ?? {}) });
+		setRepliesCount(baseAppearNote.repliesCount ?? 0);
+		setRenoteCount(baseAppearNote.renoteCount ?? 0);
 		setReactionCount(
-			Object.values(appearNote.reactions ?? {}).reduce((sum, count) => sum + count, 0)
-			|| appearNote.reactionCount
+			Object.values(baseAppearNote.reactions ?? {}).reduce((sum, count) => sum + count, 0)
+			|| baseAppearNote.reactionCount
 			|| 0,
 		);
 	}, [
-		appearNote.id,
-		appearNote.myReaction,
-		appearNote.reactionCount,
-		appearNote.reactionEmojis,
-		appearNote.reactions,
-		appearNote.renoteCount,
-		appearNote.repliesCount,
-		appearNote.text,
-		appearNote.cw,
-		appearNote.updatedAt,
+		baseAppearNote.id,
+		baseAppearNote.myReaction,
+		baseAppearNote.poll?.choices,
+		baseAppearNote.reactionCount,
+		baseAppearNote.reactionEmojis,
+		baseAppearNote.reactions,
+		baseAppearNote.renoteCount,
+		baseAppearNote.repliesCount,
+		baseAppearNote.text,
+		baseAppearNote.cw,
+		baseAppearNote.updatedAt,
 		computeSoftMute,
+	]);
+
+	const onChildrenChangedRef = useRef(onChildrenChanged);
+	onChildrenChangedRef.current = onChildrenChanged;
+
+	useEffect(() => {
+		if (mock || typeof window === 'undefined') return undefined;
+		const realtimeEnabled = snapshot?.realtimeMode ?? true;
+		const ageMs = Date.now() - new Date(baseAppearNote.createdAt).getTime();
+		const withinFreshWindow = !Number.isFinite(ageMs) || ageMs < 5 * 60 * 1000;
+		if (!forceNoteCapture && (!realtimeEnabled || !withinFreshWindow)) {
+			return undefined;
+		}
+		const targetNoteId = baseAppearNote.id;
+		const reactionUserMap = new Map<string, string | typeof NO_CAPTURED_REACTION>();
+		let latestPollVotedKey: string | null = null;
+		const subscribedIds = new Set<string>([targetNoteId]);
+		if (isRenote && rawNote.id !== targetNoteId) {
+			subscribedIds.add(rawNote.id);
+		}
+		const unsubs: Array<() => void> = [];
+
+		const handleCapturedUpdate = (type: string, body: unknown) => {
+			const payload = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+			switch (type) {
+				case 'reacted': {
+					const userId = typeof payload.userId === 'string' ? payload.userId : '';
+					const rawReaction = typeof payload.reaction === 'string' ? payload.reaction : '';
+					if (!rawReaction) return;
+					const normalized = normalizeCapturedReactionName(rawReaction);
+					if (userId && reactionUserMap.get(userId) === normalized) return;
+					if (userId) reactionUserMap.set(userId, normalized);
+					const emojiMeta = payload.emoji as { name?: string; url?: string } | null | undefined;
+					if (emojiMeta?.name && emojiMeta.url) {
+						setReactionEmojis((prev) => (prev[emojiMeta.name!] === emojiMeta.url
+							? prev
+							: { ...prev, [emojiMeta.name!]: emojiMeta.url! }));
+					}
+					setReactions((prev) => ({
+						...prev,
+						[normalized]: (prev[normalized] ?? 0) + 1,
+					}));
+					setReactionCount((c) => c + 1);
+					if (me?.id && userId === me.id) {
+						setMyReaction(normalized);
+					}
+					patchPakkiNote(targetNoteId, (prev) => {
+						const nextReactions = { ...prev.reactions, [normalized]: (prev.reactions[normalized] ?? 0) + 1 };
+						return {
+							...prev,
+							reactions: nextReactions,
+							reactionCount: (prev.reactionCount ?? 0) + 1,
+							myReaction: me?.id && userId === me.id ? normalized : prev.myReaction,
+							reactionEmojis: emojiMeta?.name && emojiMeta.url
+								? { ...prev.reactionEmojis, [emojiMeta.name]: emojiMeta.url }
+								: prev.reactionEmojis,
+						};
+					});
+					break;
+				}
+				case 'unreacted': {
+					const userId = typeof payload.userId === 'string' ? payload.userId : '';
+					const rawReaction = typeof payload.reaction === 'string' ? payload.reaction : '';
+					if (!rawReaction) return;
+					const normalized = normalizeCapturedReactionName(rawReaction);
+					if (userId && reactionUserMap.get(userId) === NO_CAPTURED_REACTION) return;
+					if (userId) reactionUserMap.set(userId, NO_CAPTURED_REACTION);
+					setReactions((prev) => {
+						const currentCount = prev[normalized] ?? 0;
+						const next = { ...prev };
+						if (currentCount <= 1) {
+							delete next[normalized];
+						} else {
+							next[normalized] = currentCount - 1;
+						}
+						return next;
+					});
+					setReactionCount((c) => Math.max(0, c - 1));
+					if (me?.id && userId === me.id) {
+						setMyReaction(null);
+					}
+					patchPakkiNote(targetNoteId, (prev) => {
+						const currentCount = prev.reactions[normalized] ?? 0;
+						const nextReactions = { ...prev.reactions };
+						if (currentCount <= 1) {
+							delete nextReactions[normalized];
+						} else {
+							nextReactions[normalized] = currentCount - 1;
+						}
+						return {
+							...prev,
+							reactions: nextReactions,
+							reactionCount: Math.max(0, (prev.reactionCount ?? 0) - 1),
+							myReaction: me?.id && userId === me.id ? null : prev.myReaction,
+						};
+					});
+					break;
+				}
+				case 'pollVoted': {
+					const userId = typeof payload.userId === 'string' ? payload.userId : '';
+					const choiceIdx = typeof payload.choice === 'number' ? payload.choice : -1;
+					if (choiceIdx < 0) return;
+					const key = `${userId}:${choiceIdx}`;
+					if (key === latestPollVotedKey) return;
+					latestPollVotedKey = key;
+					setPollChoices((prev) => {
+						const existing = prev[choiceIdx];
+						if (!existing) return prev;
+						const next = [...prev];
+						next[choiceIdx] = {
+							...existing,
+							votes: existing.votes + 1,
+							...(me?.id && userId === me.id ? { isVoted: true } : {}),
+						};
+						return next;
+					});
+					break;
+				}
+				case 'repliesCountChanged': {
+					const delta = payload.delta === -1 ? -1 : payload.delta === 1 ? 1 : 0;
+					if (delta !== 0) {
+						setRepliesCount((c) => Math.max(0, c + delta));
+					}
+					break;
+				}
+				case 'renoteCountChanged': {
+					const delta = payload.delta === -1 ? -1 : payload.delta === 1 ? 1 : 0;
+					if (delta !== 0) {
+						setRenoteCount((c) => Math.max(0, c + delta));
+					}
+					break;
+				}
+				case 'childrenChanged': {
+					const action = payload.action;
+					const childId = payload.childId;
+					if ((action === 'added' || action === 'removed') && typeof childId === 'string') {
+						onChildrenChangedRef.current?.({ action, childId });
+					}
+					break;
+				}
+				case 'updated': {
+					const patch: CapturedNotePatch = {
+						cw: (payload.cw as string | null | undefined) ?? null,
+						text: (payload.text as string | null | undefined) ?? null,
+						updatedAt: typeof payload.updatedAt === 'string' ? payload.updatedAt : undefined,
+						tags: Array.isArray(payload.tags) ? (payload.tags as string[]) : undefined,
+						emojis: (payload.emojis as Record<string, string> | undefined) ?? undefined,
+						fileIds: Array.isArray(payload.fileIds) ? (payload.fileIds as string[]) : undefined,
+						files: Array.isArray(payload.files) ? (payload.files as Misskey.entities.DriveFile[]) : undefined,
+					};
+					setCapturedPatch(patch);
+					setTranslation(null);
+					setMuted(computeSoftMute({ ...baseAppearNote, ...patch }));
+					patchPakkiNote(targetNoteId, patch);
+					break;
+				}
+				case 'deleted': {
+					markPakkiNoteDeleted(targetNoteId);
+					setIsDeleted(true);
+					noteCtx?.onNoteDeleted?.(targetNoteId);
+					break;
+				}
+			}
+		};
+
+		for (const id of subscribedIds) {
+			if (id === rawNote.id && id !== targetNoteId) {
+				unsubs.push(subscribePakkiNote(id, (type) => {
+					if (type === 'deleted') {
+						markPakkiNoteDeleted(id);
+						setIsDeleted(true);
+						noteCtx?.onNoteDeleted?.(id);
+					}
+				}));
+			} else {
+				unsubs.push(subscribePakkiNote(id, handleCapturedUpdate));
+			}
+		}
+
+		return () => {
+			for (const unsub of unsubs) unsub();
+		};
+	}, [
+		baseAppearNote.createdAt,
+		baseAppearNote.id,
+		forceNoteCapture,
+		isRenote,
+		me?.id,
+		mock,
+		noteCtx,
+		rawNote.id,
+		snapshot?.realtimeMode,
 	]);
 
 	const urls = useMemo(() => (

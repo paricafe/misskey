@@ -28,7 +28,9 @@ import type {
 	PakkiAttachedFile,
 	PakkiBridge,
 	PakkiBridgeActions,
+	PakkiGlobalEventMap,
 	PakkiNoteVisibility,
+	PakkiPageMetadataInput,
 	PakkiSnapshot,
 	PakkiTimelineFilter,
 	PakkiTimelineSrc,
@@ -50,7 +52,9 @@ import {
 	getAccounts,
 	getAccountWithSigninDialog,
 	getAccountWithSignupDialog,
+	refreshCurrentAccount,
 	switchAccount,
+	updateCurrentAccount,
 } from '@/accounts.js';
 import { chooseDriveFile, uploadFile } from '@/utility/drive.js';
 import { emojiPicker } from '@/utility/emoji-picker.js';
@@ -62,6 +66,10 @@ import { clearCache } from '@/utility/clear-cache.js';
 import { deviceKind } from '@/utility/device-kind.js';
 import { isPreviewMode as isThemePreviewMode } from '@/theme.js';
 import { getCurrentUiMode, switchUiMode } from '@/ui/ui-modes.js';
+import { serverContext } from '@/server-context.js';
+import { genEmbedCode } from '@/utility/get-embed-code.js';
+import { pleaseLogin } from '@/utility/please-login.js';
+import * as sound from '@/utility/sound.js';
 
 function resolveConnectedAnchor(anchorEl: HTMLElement | null): HTMLElement | null {
 	return anchorEl && anchorEl.isConnected ? anchorEl : null;
@@ -70,26 +78,51 @@ function resolveConnectedAnchor(anchorEl: HTMLElement | null): HTMLElement | nul
 export function createFrontendPakkiI18n(): PakkiI18nProvider {
 	return {
 		ts: {
+			_achievements: {
+				_types: i18n.ts._achievements._types,
+			},
 			_ago: {
 				invalid: i18n.ts._ago.invalid,
 				justNow: i18n.ts._ago.justNow,
 			},
+			_announcement: {
+				readConfirmTitle: i18n.ts._announcement.readConfirmTitle,
+			},
+			_chat: {
+				chatIsReadOnlyForThisAccountOrServer: i18n.ts._chat.chatIsReadOnlyForThisAccountOrServer,
+				chatNotAvailableForThisAccountOrServer: i18n.ts._chat.chatNotAvailableForThisAccountOrServer,
+				chatNotAvailableInOtherAccount: i18n.ts._chat.chatNotAvailableInOtherAccount,
+				deleteRoom: i18n.ts._chat.deleteRoom,
+				doYouAcceptInvitation: i18n.ts._chat.doYouAcceptInvitation,
+				history: i18n.ts._chat.history,
+				home: i18n.ts._chat.home,
+				ignore: i18n.ts._chat.ignore,
+				invitations: i18n.ts._chat.invitations,
+				inviteUser: i18n.ts._chat.inviteUser,
+				inviteUserToChat: i18n.ts._chat.inviteUserToChat,
+				join: i18n.ts._chat.join,
+				joiningRooms: i18n.ts._chat.joiningRooms,
+				leave: i18n.ts._chat.leave,
+				members: i18n.ts._chat.members,
+				messages: i18n.ts._chat.messages,
+				muteThisRoom: i18n.ts._chat.muteThisRoom,
+				newMessage: i18n.ts._chat.newMessage,
+				noHistory: i18n.ts._chat.noHistory,
+				noInvitations: i18n.ts._chat.noInvitations,
+				noMessagesYet: i18n.ts._chat.noMessagesYet,
+				noRooms: i18n.ts._chat.noRooms,
+				searchMessages: i18n.ts._chat.searchMessages,
+				sentInvitations: i18n.ts._chat.sentInvitations,
+				thisUserAllowsChatOnlyFromFollowers: i18n.ts._chat.thisUserAllowsChatOnlyFromFollowers,
+				thisUserAllowsChatOnlyFromFollowing: i18n.ts._chat.thisUserAllowsChatOnlyFromFollowing,
+				thisUserAllowsChatOnlyFromMutualFollowing: i18n.ts._chat.thisUserAllowsChatOnlyFromMutualFollowing,
+				thisUserNotAllowedChatAnyone: i18n.ts._chat.thisUserNotAllowedChatAnyone,
+				youAreNotAMemberOfThisRoomButInvited: i18n.ts._chat.youAreNotAMemberOfThisRoomButInvited,
+				yourRooms: i18n.ts._chat.yourRooms,
+			},
 			_cw: {
 				hide: i18n.ts._cw.hide,
 				show: i18n.ts._cw.show,
-			},
-			_mediaControls: {
-				loop: i18n.ts._mediaControls.loop,
-				playbackRate: i18n.ts._mediaControls.playbackRate,
-				pip: i18n.ts._mediaControls.pip,
-			},
-			_pakki: {
-				commandPalettePlaceholder: i18n.ts._pakki.commandPalettePlaceholder,
-				noResults: i18n.ts._pakki.noResults,
-				openFullComposer: i18n.ts._pakki.openFullComposer,
-				quickJump: i18n.ts._pakki.quickJump,
-				toggleTheme: i18n.ts._pakki.toggleTheme,
-				wideView: i18n.ts._pakki.wideView,
 			},
 			_drafts: {
 				cancelSchedule: i18n.ts._drafts.cancelSchedule,
@@ -106,6 +139,37 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 			},
 			_imageEffector: {
 				title: i18n.ts._imageEffector.title,
+			},
+			_mediaControls: {
+				loop: i18n.ts._mediaControls.loop,
+				playbackRate: i18n.ts._mediaControls.playbackRate,
+				pip: i18n.ts._mediaControls.pip,
+			},
+			_notification: {
+				_types: i18n.ts._notification._types,
+				achievementEarned: i18n.ts._notification.achievementEarned,
+				chatRoomInvitationReceived: i18n.ts._notification.chatRoomInvitationReceived,
+				createToken: i18n.ts._notification.createToken,
+				login: i18n.ts._notification.login,
+				newNote: i18n.ts._notification.newNote,
+				notificationWillBeDisplayedLikeThis: i18n.ts._notification.notificationWillBeDisplayedLikeThis,
+				pollEnded: i18n.ts._notification.pollEnded,
+				roleAssigned: i18n.ts._notification.roleAssigned,
+				scheduledNotePostFailed: i18n.ts._notification.scheduledNotePostFailed,
+				scheduledNotePosted: i18n.ts._notification.scheduledNotePosted,
+				testNotification: i18n.ts._notification.testNotification,
+			},
+			_order: {
+				newest: i18n.ts._order.newest,
+				oldest: i18n.ts._order.oldest,
+			},
+			_pakki: {
+				commandPalettePlaceholder: i18n.ts._pakki.commandPalettePlaceholder,
+				noResults: i18n.ts._pakki.noResults,
+				openFullComposer: i18n.ts._pakki.openFullComposer,
+				quickJump: i18n.ts._pakki.quickJump,
+				toggleTheme: i18n.ts._pakki.toggleTheme,
+				wideView: i18n.ts._pakki.wideView,
 			},
 			_poll: {
 				after: i18n.ts._poll.after,
@@ -156,15 +220,47 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 			_preferencesBackup: {
 				backupFound: i18n.ts._preferencesBackup.backupFound,
 			},
+			_remoteLookupErrors: {
+				_federationNotAllowed: i18n.ts._remoteLookupErrors._federationNotAllowed,
+				_noSuchObject: i18n.ts._remoteLookupErrors._noSuchObject,
+				_requestFailed: i18n.ts._remoteLookupErrors._requestFailed,
+				_responseInvalid: i18n.ts._remoteLookupErrors._responseInvalid,
+				_uriInvalid: i18n.ts._remoteLookupErrors._uriInvalid,
+			},
+			_search: {
+				pleaseEnterServerHost: i18n.ts._search.pleaseEnterServerHost,
+				pleaseSelectUser: i18n.ts._search.pleaseSelectUser,
+				postFrom: i18n.ts._search.postFrom,
+				postTo: i18n.ts._search.postTo,
+				searchScopeAll: i18n.ts._search.searchScopeAll,
+				searchScopeLocal: i18n.ts._search.searchScopeLocal,
+				searchScopeServer: i18n.ts._search.searchScopeServer,
+				searchScopeUser: i18n.ts._search.searchScopeUser,
+				serverHostPlaceholder: i18n.ts._search.serverHostPlaceholder,
+			},
 			_signup: {
 				hidePassword: i18n.ts._signup.hidePassword,
+				homeTimelineEmptyHint: i18n.ts._signup.homeTimelineEmptyHint,
 				showPassword: i18n.ts._signup.showPassword,
+				viewLocalTimeline: i18n.ts._signup.viewLocalTimeline,
 			},
 			_time: {
 				day: i18n.ts._time.day,
 				hour: i18n.ts._time.hour,
 				minute: i18n.ts._time.minute,
 				second: i18n.ts._time.second,
+			},
+			_timelineDescription: {
+				global: i18n.ts._timelineDescription.global,
+				home: i18n.ts._timelineDescription.home,
+				local: i18n.ts._timelineDescription.local,
+				social: i18n.ts._timelineDescription.social,
+			},
+			_timelines: {
+				global: i18n.ts._timelines.global,
+				home: i18n.ts._timelines.home,
+				local: i18n.ts._timelines.local,
+				social: i18n.ts._timelines.social,
 			},
 			_uploader: {
 				abortConfirm: i18n.ts._uploader.abortConfirm,
@@ -186,6 +282,7 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 			_widgets: {
 				trends: i18n.ts._widgets.trends,
 			},
+			accept: i18n.ts.accept,
 			account: i18n.ts.account,
 			active: i18n.ts.active,
 			add: i18n.ts.add,
@@ -194,28 +291,41 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 			annotation: i18n.ts.annotation,
 			announcements: i18n.ts.announcements,
 			antennas: i18n.ts.antennas,
+			areYouSure: i18n.ts.areYouSure,
 			attachFile: i18n.ts.attachFile,
 			audio: i18n.ts.audio,
+			blockedUsers: i18n.ts.blockedUsers,
 			cancel: i18n.ts.cancel,
 			cancelReactionConfirm: i18n.ts.cancelReactionConfirm,
 			cannotPreview: i18n.ts.cannotPreview,
 			changeReactionConfirm: i18n.ts.changeReactionConfirm,
+			channel: i18n.ts.channel,
+			clear: i18n.ts.clear,
 			clickToShow: i18n.ts.clickToShow,
+			clip: i18n.ts.clip,
+			clips: i18n.ts.clips,
 			close: i18n.ts.close,
 			code: i18n.ts.code,
 			continueThread: i18n.ts.continueThread,
 			copiedToClipboard: i18n.ts.copiedToClipboard,
 			copy: i18n.ts.copy,
+			copyContent: i18n.ts.copyContent,
 			copyLinkRenote: i18n.ts.copyLinkRenote,
 			createAccount: i18n.ts.createAccount,
+			createNew: i18n.ts.createNew,
+			createdAt: i18n.ts.createdAt,
+			currentAnnouncements: i18n.ts.currentAnnouncements,
 			customEmojis: i18n.ts.customEmojis,
 			dark: i18n.ts.dark,
+			dateAndTime: i18n.ts.dateAndTime,
 			deck: i18n.ts.deck,
 			default: i18n.ts.default,
 			deletedNote: i18n.ts.deletedNote,
 			describeFile: i18n.ts.describeFile,
 			description: i18n.ts.description,
+			directMessage: i18n.ts.directMessage,
 			directMessage_short: i18n.ts.directMessage_short,
+			directNotes: i18n.ts.directNotes,
 			disablePlayer: i18n.ts.disablePlayer,
 			disconnectedFromServer: i18n.ts.disconnectedFromServer,
 			doNothing: i18n.ts.doNothing,
@@ -223,6 +333,7 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 			done: i18n.ts.done,
 			edit: i18n.ts.edit,
 			edited: i18n.ts.edited,
+			embed: i18n.ts.embed,
 			emoji: i18n.ts.emoji,
 			emojiMute: i18n.ts.emojiMute,
 			emojiUnmute: i18n.ts.emojiUnmute,
@@ -231,17 +342,22 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 			expandTweet: i18n.ts.expandTweet,
 			explore: i18n.ts.explore,
 			failedToPreviewUrl: i18n.ts.failedToPreviewUrl,
+			favorites: i18n.ts.favorites,
+			featured: i18n.ts.featured,
+			fetchingAsApObject: i18n.ts.fetchingAsApObject,
 			fileAttachedOnly: i18n.ts.fileAttachedOnly,
 			fileName: i18n.ts.fileName,
 			filter: i18n.ts.filter,
 			follow: i18n.ts.follow,
 			followRequest: i18n.ts.followRequest,
+			followRequestAccepted: i18n.ts.followRequestAccepted,
 			followRequestPending: i18n.ts.followRequestPending,
 			followers: i18n.ts.followers,
 			followersCount: i18n.ts.followersCount,
 			following: i18n.ts.following,
 			followingCount: i18n.ts.followingCount,
 			followsYou: i18n.ts.followsYou,
+			forYou: i18n.ts.forYou,
 			fromDrive: i18n.ts.fromDrive,
 			goBack: i18n.ts.goBack,
 			gotIt: i18n.ts.gotIt,
@@ -249,6 +365,7 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 			hideAllTips: i18n.ts.hideAllTips,
 			image: i18n.ts.image,
 			info: i18n.ts.info,
+			inputMessageHere: i18n.ts.inputMessageHere,
 			instanceInfo: i18n.ts.instanceInfo,
 			invisibleNote: i18n.ts.invisibleNote,
 			itsOff: i18n.ts.itsOff,
@@ -257,33 +374,57 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 			likeOnly: i18n.ts.likeOnly,
 			likeOnlyForRemote: i18n.ts.likeOnlyForRemote,
 			lists: i18n.ts.lists,
+			loadConversation: i18n.ts.loadConversation,
 			loading: i18n.ts.loading,
+			loadReplies: i18n.ts.loadReplies,
+			local: i18n.ts.local,
 			login: i18n.ts.login,
+			lookup: i18n.ts.lookup,
+			lookupConfirm: i18n.ts.lookupConfirm,
+			manageAccessTokens: i18n.ts.manageAccessTokens,
 			manageAccounts: i18n.ts.manageAccounts,
 			manageAntennas: i18n.ts.manageAntennas,
 			manageLists: i18n.ts.manageLists,
+			markAllAsRead: i18n.ts.markAllAsRead,
 			markAsSensitive: i18n.ts.markAsSensitive,
+			mentions: i18n.ts.mentions,
 			menu: i18n.ts.menu,
 			more: i18n.ts.more,
+			mutedUsers: i18n.ts.mutedUsers,
+			newNote: i18n.ts.newNote,
 			noAccountDescription: i18n.ts.noAccountDescription,
+			noDescription: i18n.ts.noDescription,
+			noNotes: i18n.ts.noNotes,
+			noNotifications: i18n.ts.noNotifications,
+			noRole: i18n.ts.noRole,
 			nonSensitiveOnly: i18n.ts.nonSensitiveOnly,
 			nonSensitiveOnlyForLocalLikeOnlyForRemote: i18n.ts.nonSensitiveOnlyForLocalLikeOnlyForRemote,
 			none: i18n.ts.none,
+			notFound: i18n.ts.notFound,
 			note: i18n.ts.note,
 			notes: i18n.ts.notes,
+			notesCount: i18n.ts.notesCount,
+			notesSearchNotAvailable: i18n.ts.notesSearchNotAvailable,
 			nothing: i18n.ts.nothing,
 			notifications: i18n.ts.notifications,
 			offline: i18n.ts.offline,
 			ok: i18n.ts.ok,
+			onlyOneFileCanBeAttached: i18n.ts.onlyOneFileCanBeAttached,
 			online: i18n.ts.online,
 			openInWindow: i18n.ts.openInWindow,
+			openTagPageConfirm: i18n.ts.openTagPageConfirm,
 			options: i18n.ts.options,
 			other: i18n.ts.other,
 			pakki: i18n.ts.pakki,
 			pakkiStandalone: i18n.ts.pakkiStandalone,
+			pastAnnouncements: i18n.ts.pastAnnouncements,
 			pinnedNote: i18n.ts.pinnedNote,
+			pinnedUsers: i18n.ts.pinnedUsers,
 			pixelatedZoom: i18n.ts.pixelatedZoom,
 			poll: i18n.ts.poll,
+			popularTags: i18n.ts.popularTags,
+			popularUsers: i18n.ts.popularUsers,
+			postToHashtag: i18n.ts.postToHashtag,
 			preview: i18n.ts.preview,
 			previewingTheme: i18n.ts.previewingTheme,
 			previewingThemeRestore: i18n.ts.previewingThemeRestore,
@@ -291,50 +432,81 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 			processing: i18n.ts.processing,
 			pullDownToRefresh: i18n.ts.pullDownToRefresh,
 			quote: i18n.ts.quote,
+			reaction: i18n.ts.reaction,
 			reactionAcceptance: i18n.ts.reactionAcceptance,
+			reactions: i18n.ts.reactions,
+			receiveFollowRequest: i18n.ts.receiveFollowRequest,
 			recentUsed: i18n.ts.recentUsed,
+			recentlyDiscoveredUsers: i18n.ts.recentlyDiscoveredUsers,
+			recentlyRegisteredUsers: i18n.ts.recentlyRegisteredUsers,
+			recentlyUpdatedUsers: i18n.ts.recentlyUpdatedUsers,
 			recipient: i18n.ts.recipient,
 			refreshing: i18n.ts.refreshing,
+			reject: i18n.ts.reject,
 			releaseToRefresh: i18n.ts.releaseToRefresh,
 			reload: i18n.ts.reload,
 			reloadRequiredToApplySettings: i18n.ts.reloadRequiredToApplySettings,
+			remote: i18n.ts.remote,
+			remoteUserCaution: i18n.ts.remoteUserCaution,
 			remove: i18n.ts.remove,
 			renote: i18n.ts.renote,
 			renoteDetails: i18n.ts.renoteDetails,
 			renoted: i18n.ts.renoted,
 			renotedBy: i18n.ts.renotedBy,
+			renotes: i18n.ts.renotes,
+			replies: i18n.ts.replies,
+			reportAbuse: i18n.ts.reportAbuse,
 			reportAbuseRenote: i18n.ts.reportAbuseRenote,
 			restore: i18n.ts.restore,
 			retry: i18n.ts.retry,
+			roles: i18n.ts.roles,
 			save: i18n.ts.save,
 			scrollToClose: i18n.ts.scrollToClose,
 			search: i18n.ts.search,
 			searchByGoogle: i18n.ts.searchByGoogle,
+			searchResult: i18n.ts.searchResult,
+			selectAntenna: i18n.ts.selectAntenna,
+			selectSelf: i18n.ts.selectSelf,
+			send: i18n.ts.send,
 			sensitive: i18n.ts.sensitive,
 			sensitiveMediaRevealConfirm: i18n.ts.sensitiveMediaRevealConfirm,
 			settings: i18n.ts.settings,
+			showFile: i18n.ts.showFile,
+			showFixedPostForm: i18n.ts.showFixedPostForm,
 			showLess: i18n.ts.showLess,
 			showMore: i18n.ts.showMore,
+			showOnRemote: i18n.ts.showOnRemote,
 			showRenotes: i18n.ts.showRenotes,
 			showRepliesToOthersInTimeline: i18n.ts.showRepliesToOthersInTimeline,
+			signinOrContinueOnRemote: i18n.ts.signinOrContinueOnRemote,
+			signinRequired: i18n.ts.signinRequired,
 			signup: i18n.ts.signup,
 			skip: i18n.ts.skip,
 			somethingHappened: i18n.ts.somethingHappened,
+			startChat: i18n.ts.startChat,
 			switchUi: i18n.ts.switchUi,
+			thisContentsAreMarkedAsSigninRequiredByAuthor: i18n.ts.thisContentsAreMarkedAsSigninRequiredByAuthor,
 			timeline: i18n.ts.timeline,
 			tip: i18n.ts.tip,
 			translate: i18n.ts.translate,
+			unknown: i18n.ts.unknown,
 			unmarkAsSensitive: i18n.ts.unmarkAsSensitive,
 			unrenote: i18n.ts.unrenote,
+			updatedAt: i18n.ts.updatedAt,
 			upload: i18n.ts.upload,
 			useCw: i18n.ts.useCw,
 			userSaysSomething: i18n.ts.userSaysSomething,
 			userSaysSomethingAbout: i18n.ts.userSaysSomethingAbout,
 			userSaysSomethingSensitive: i18n.ts.userSaysSomethingSensitive,
+			users: i18n.ts.users,
+			usersSearchNotAvailable: i18n.ts.usersSearchNotAvailable,
 			video: i18n.ts.video,
 			visibility: i18n.ts.visibility,
 			withSensitive: i18n.ts.withSensitive,
+			you: i18n.ts.you,
 			youFollowing: i18n.ts.youFollowing,
+			youGotNewFollower: i18n.ts.youGotNewFollower,
+			youHaveUnreadAnnouncements: i18n.ts.youHaveUnreadAnnouncements,
 			abort: i18n.ts.abort,
 			addFile: i18n.ts.addFile,
 			addMfmFunction: i18n.ts.addMfmFunction,
@@ -453,6 +625,9 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 				minutesAgo: i18n.tsx._ago.minutesAgo,
 				secondsAgo: i18n.tsx._ago.secondsAgo,
 			},
+			_announcement: {
+				readConfirmText: i18n.tsx._announcement.readConfirmText,
+			},
 			_cw: {
 				chars: i18n.tsx._cw.chars,
 				files: i18n.tsx._cw.files,
@@ -463,6 +638,13 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 			},
 			_drafts: {
 				postTo: i18n.tsx._drafts.postTo,
+			},
+			_notification: {
+				exportOfXCompleted: i18n.tsx._notification.exportOfXCompleted,
+				likedBySomeUsers: i18n.tsx._notification.likedBySomeUsers,
+				reactedBySomeUsers: i18n.tsx._notification.reactedBySomeUsers,
+				renotedBySomeUsers: i18n.tsx._notification.renotedBySomeUsers,
+				createTokenDescription: i18n.tsx._notification.createTokenDescription,
 			},
 			_poll: {
 				choiceN: i18n.tsx._poll.choiceN,
@@ -487,11 +669,17 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 				maxFileSizeIsX: i18n.tsx._uploader.maxFileSizeIsX,
 				savedXPercent: i18n.tsx._uploader.savedXPercent,
 			},
+			cancelFollowRequestConfirm: i18n.tsx.cancelFollowRequestConfirm,
+			deleteAreYouSure: i18n.tsx.deleteAreYouSure,
 			driveFileDeleteConfirm: i18n.tsx.driveFileDeleteConfirm,
+			followConfirm: i18n.tsx.followConfirm,
 			muteX: i18n.tsx.muteX,
 			nUsersMentioned: i18n.tsx.nUsersMentioned,
+			noteOf: i18n.tsx.noteOf,
 			reactAreYouSure: i18n.tsx.reactAreYouSure,
+			remainingN: i18n.tsx.remainingN,
 			translatedFrom: i18n.tsx.translatedFrom,
+			unfollowConfirm: i18n.tsx.unfollowConfirm,
 			unmuteX: i18n.tsx.unmuteX,
 			uploadNFiles: i18n.tsx.uploadNFiles,
 			voteConfirm: i18n.tsx.voteConfirm,
@@ -520,6 +708,14 @@ function mapUserLite(user: Misskey.entities.UserLite): PakkiUserLite {
 		name: user.name,
 		avatarUrl: user.avatarUrl,
 	};
+}
+
+function isNotesSearchAvailable(): boolean {
+	return $i != null ? Boolean($i.policies.canSearchNotes) : Boolean(instance.policies?.canSearchNotes);
+}
+
+function isUsersSearchAvailable(): boolean {
+	return $i != null ? Boolean($i.policies.canSearchUsers) : Boolean(instance.policies?.canSearchUsers);
 }
 
 export function createPakkiBridge(options: {
@@ -553,24 +749,41 @@ export function createPakkiBridge(options: {
 			uiMode: getCurrentUiMode(ui),
 			user: $i
 				? {
+					id: $i.id,
 					username: $i.username,
 					name: $i.name,
 					avatarUrl: $i.avatarUrl,
 					followingCount: $i.followingCount,
 					followersCount: $i.followersCount,
+					isAdmin: Boolean($i.isAdmin),
+					isModerator: Boolean($i.isModerator),
 					chatAvailable: canAccessDirectMessages($i, instance.federation),
+					chatAvailability: $i.policies.chatAvailability,
 					hasUnreadNotification: Boolean($i.hasUnreadNotification),
 					unreadNotificationsCount: $i.unreadNotificationsCount,
 					hasUnreadChatMessages: Boolean($i.hasUnreadChatMessages),
+					hasUnreadAnnouncement: Boolean($i.hasUnreadAnnouncement),
+					noteEachClipsLimit: $i.policies.noteEachClipsLimit,
 				}
 				: null,
 			instanceName: instance.name ?? configInstanceName,
 			instanceIconUrl: instance.iconUrl && instance.iconUrl !== '' ? instance.iconUrl : '/favicon.ico',
+			localHost: instanceHost,
+			federation: instance.federation,
+			noteSearchableScope: instance.noteSearchableScope,
+			notesSearchAvailable: isNotesSearchAvailable(),
+			usersSearchAvailable: isUsersSearchAvailable(),
+			infoImageUrl: instance.infoImageUrl,
+			notFoundImageUrl: instance.notFoundImageUrl,
+			serverErrorImageUrl: instance.serverErrorImageUrl,
+			ltlAvailable: instance.policies?.ltlAvailable,
+			gtlAvailable: instance.policies?.gtlAvailable,
 			maxNoteTextLength: instance.maxNoteTextLength,
 			timelineSrc,
 			timelineTabs: buildTimelineTabs(),
 			pinnedListIds: $i ? prefer.r.pinnedUserLists.value.map((list) => list.id) : [],
 			pinnedAntennaIds: $i ? prefer.r.pinnedAntennas.value.map((antenna) => antenna.id) : [],
+			pinnedAntennas: $i ? prefer.r.pinnedAntennas.value.map((antenna) => ({ id: antenna.id, name: antenna.name })) : [],
 			timelineFilter: {
 				withRenotes: tlFilter.withRenotes,
 				withReplies: tlFilter.withReplies,
@@ -580,6 +793,15 @@ export function createPakkiBridge(options: {
 			canFilterReplies: $i != null && isBasicTimeline(timelineSrc) && hasWithReplies(timelineSrc),
 			defaultVisibility: defaultVis,
 			defaultLocalOnly,
+			realtimeMode: store.r.realtimeMode.value,
+			pollingInterval: prefer.r.pollingInterval.value,
+			enablePullToRefresh: prefer.r.enablePullToRefresh.value,
+			enableInfiniteScroll: prefer.r.enableInfiniteScroll.value,
+			enableHorizontalSwipe: prefer.r.enableHorizontalSwipe.value,
+			useGroupedNotifications: prefer.r.useGroupedNotifications.value,
+			useStickyIcons: prefer.r.useStickyIcons.value,
+			chatSendOnEnter: prefer.r['chat.sendOnEnter'].value,
+			chatShowSenderName: prefer.r['chat.showSenderName'].value,
 			navPrimary: nav.primary,
 			navSecondary: nav.secondary,
 			navMobileDrawer: nav.mobileDrawer,
@@ -612,10 +834,19 @@ export function createPakkiBridge(options: {
 		void mainRouter.currentRoute.value;
 		void options.pageMetadata.value;
 		void store.r.darkMode.value;
+		void store.r.realtimeMode.value;
 		void store.r.tl.value;
 		void store.r.visibility.value;
 		void store.r.localOnly.value;
 		void prefer.r.animation.value;
+		void prefer.r.pollingInterval.value;
+		void prefer.r.enablePullToRefresh.value;
+		void prefer.r.enableInfiniteScroll.value;
+		void prefer.r.enableHorizontalSwipe.value;
+		void prefer.r.useGroupedNotifications.value;
+		void prefer.r.useStickyIcons.value;
+		void prefer.r['chat.sendOnEnter'].value;
+		void prefer.r['chat.showSenderName'].value;
 		void prefer.r.pakkiNavPrimaryIds.value;
 		void prefer.r.pakkiMobileDrawerIds.value;
 		void prefer.r.pakkiFont.value;
@@ -631,8 +862,14 @@ export function createPakkiBridge(options: {
 		void instance.maxNoteTextLength;
 		void instance.disableRegistration;
 		void instance.federation;
-		void instance.policies.ltlAvailable;
-		void instance.policies.gtlAvailable;
+		void instance.noteSearchableScope;
+		void instance.infoImageUrl;
+		void instance.notFoundImageUrl;
+		void instance.serverErrorImageUrl;
+		void instance.policies?.ltlAvailable;
+		void instance.policies?.gtlAvailable;
+		void instance.policies?.canSearchNotes;
+		void instance.policies?.canSearchUsers;
 		if ($i) {
 			void $i.name;
 			void $i.avatarUrl;
@@ -642,9 +879,15 @@ export function createPakkiBridge(options: {
 			void $i.unreadNotificationsCount;
 			void $i.hasUnreadChatMessages;
 			void $i.hasUnreadAnnouncement;
+			void $i.unreadAnnouncements;
 			void $i.hasPendingReceivedFollowRequest;
 			void $i.followingCount;
 			void $i.followersCount;
+			void $i.policies;
+			void $i.policies.canSearchNotes;
+			void $i.policies.canSearchUsers;
+			void $i.policies.chatAvailability;
+			void $i.policies.noteEachClipsLimit;
 		}
 		emitUpdate();
 	});
@@ -978,6 +1221,148 @@ export function createPakkiBridge(options: {
 		},
 		loadTrends: async () => {
 			return await misskeyApiGet('hashtags/trend');
+		},
+		setPageMetadata: (metadata: PakkiPageMetadataInput | null) => {
+			if (!metadata) {
+				options.pageMetadata.value = null;
+				return;
+			}
+			const resolvedInstanceName = instance.name ?? configInstanceName;
+			const nextTitle = metadata.title ?? resolvedInstanceName;
+			options.pageMetadata.value = {
+				title: nextTitle,
+				subtitle: metadata.subtitle,
+				icon: metadata.icon,
+				needWideArea: metadata.needWideArea,
+			};
+			if (metadata.title) {
+				const isRoot = mainRouter.currentRoute.value.name === 'index';
+				window.document.title = (isRoot && metadata.title === resolvedInstanceName)
+					? metadata.title
+					: `${metadata.title} | ${resolvedInstanceName}`;
+			}
+		},
+		subscribeGlobalEvent: (event, listener) => {
+			switch (event) {
+				case 'reloadTimeline': {
+					const fn = () => {
+						(listener as (payload: undefined) => void)(undefined);
+					};
+					globalEvents.on('reloadTimeline', fn);
+					return () => globalEvents.off('reloadTimeline', fn);
+				}
+				case 'notePosted': {
+					const fn = listener as (note: Misskey.entities.Note) => void;
+					globalEvents.on('notePosted', fn);
+					return () => globalEvents.off('notePosted', fn);
+				}
+				case 'noteUpdated': {
+					const fn = listener as (note: Misskey.entities.Note) => void;
+					globalEvents.on('noteUpdated', fn);
+					return () => globalEvents.off('noteUpdated', fn);
+				}
+				case 'noteDeleted': {
+					const fn = listener as (noteId: string) => void;
+					globalEvents.on('noteDeleted', fn);
+					return () => globalEvents.off('noteDeleted', fn);
+				}
+				case 'noteUnrenoted': {
+					const fn = listener as (ctx: { noteId: string; userId: string }) => void;
+					globalEvents.on('noteUnrenoted', fn);
+					return () => globalEvents.off('noteUnrenoted', fn);
+				}
+				case 'noteRemovedFromAntenna': {
+					const fn = (antennaId: string, noteId: string) => {
+						(listener as (payload: PakkiGlobalEventMap['noteRemovedFromAntenna']) => void)({ antennaId, noteId });
+					};
+					globalEvents.on('noteRemovedFromAntenna', fn);
+					return () => globalEvents.off('noteRemovedFromAntenna', fn);
+				}
+			}
+		},
+		emitGlobalEvent: (event, payload) => {
+			switch (event) {
+				case 'reloadTimeline':
+					globalEvents.emit('reloadTimeline');
+					return;
+				case 'notePosted':
+					if (payload !== undefined) globalEvents.emit('notePosted', payload as PakkiGlobalEventMap['notePosted']);
+					return;
+				case 'noteUpdated':
+					if (payload !== undefined) globalEvents.emit('noteUpdated', payload as PakkiGlobalEventMap['noteUpdated']);
+					return;
+				case 'noteDeleted':
+					if (payload !== undefined) globalEvents.emit('noteDeleted', payload as PakkiGlobalEventMap['noteDeleted']);
+					return;
+				case 'noteUnrenoted':
+					if (payload !== undefined) globalEvents.emit('noteUnrenoted', payload as PakkiGlobalEventMap['noteUnrenoted']);
+					return;
+				case 'noteRemovedFromAntenna':
+					if (payload !== undefined) {
+						const p = payload as PakkiGlobalEventMap['noteRemovedFromAntenna'];
+						globalEvents.emit('noteRemovedFromAntenna', p.antennaId, p.noteId);
+					}
+					return;
+			}
+		},
+		playSfx: (sfx) => {
+			sound.playMisskeySfx(sfx);
+		},
+		refreshCurrentAccount: async () => {
+			await refreshCurrentAccount();
+		},
+		markAnnouncementReadLocally: (announcementId) => {
+			if (!$i) return;
+			const nextUnread = ($i.unreadAnnouncements ?? []).filter((announcement) => announcement.id !== announcementId);
+			updateCurrentAccount({
+				unreadAnnouncements: nextUnread,
+				hasUnreadAnnouncement: nextUnread.length > 0,
+			});
+		},
+		markChatMessagesReadLocally: () => {
+			updateCurrentAccount({
+				hasUnreadChatMessages: false,
+			});
+		},
+		openAbuseReport: async (user, initialComment) => {
+			const { dispose } = await os.popupAsyncWithDialog(
+				import('@/components/MkAbuseReportWindow.vue').then((mod) => mod.default),
+				{ user, initialComment },
+				{ closed: () => dispose() },
+			);
+		},
+		openEmbedCode: async (entity, id) => {
+			await genEmbedCode(entity, id);
+		},
+		openPleaseLogin: async (opts) => {
+			return await pleaseLogin(opts);
+		},
+		openPostWithHashtag: async (tag) => {
+			const prevHashtags = store.s.postFormHashtags;
+			const prevWithHashtags = store.s.postFormWithHashtags;
+			store.set('postFormHashtags', tag);
+			store.set('postFormWithHashtags', true);
+			try {
+				await os.post();
+			} finally {
+				store.set('postFormHashtags', prevHashtags);
+				store.set('postFormWithHashtags', prevWithHashtags);
+			}
+		},
+		pickUserWithOptions: async (opts) => {
+			if (!$i) return null;
+			try {
+				const user = await os.selectUser({
+					includeSelf: opts?.includeSelf ?? true,
+					localOnly: opts?.localOnly,
+				});
+				return mapUserLite(user);
+			} catch {
+				return null;
+			}
+		},
+		getServerContextNote: (noteId) => {
+			return serverContext?.note?.id === noteId ? serverContext.note : null;
 		},
 	};
 
