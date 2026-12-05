@@ -34,6 +34,9 @@ import { prefer } from '@/preferences.js';
 import { $i } from '@/i.js';
 import { launchPlugins } from '@/plugin.js';
 import { initTelemetry } from '@/telemetry.js';
+import { isPakkiModeActive } from '@/ui/ui-mode-detect.js';
+import { getPakkiTheme } from '@pakki/core/pakki-palette.js';
+import { resolveBootUiMode, syncPakkiBootCache } from '@/ui/pakki/pakki-boot-cache.js';
 
 export async function common(createVue: () => Promise<App<Element>>) {
 	console.info(`Misskey v${version}`);
@@ -182,13 +185,24 @@ export async function common(createVue: () => Promise<App<Element>>) {
 		if (prefer.s.darkTheme == null && instance.defaultDarkTheme != null) prefer.commit('darkTheme', JSON.parse(instance.defaultDarkTheme));
 	}
 
-	if (html.dataset.ui === 'pakki') {
+	const bootUiMode = resolveBootUiMode($i != null);
+	const isInitialPakki = !isSafeMode && (bootUiMode === 'pakki' || bootUiMode === 'pakki-standalone');
+	if (isInitialPakki) {
+		html.dataset.ui = 'pakki';
+		html.dataset.pakkiContrast = prefer.s.pakkiContrast;
+		syncPakkiBootCache(store.s.darkMode, prefer.s.pakkiContrast);
+		themeManager.setUiOverride(getPakkiTheme(store.s.darkMode, prefer.s.pakkiContrast), false);
+	} else if (html.dataset.ui === 'pakki') {
 		delete html.dataset.ui;
 		delete html.dataset.pakkiContrast;
-		delete html.dataset.pakkiFont;
 	}
 
 	watch(store.r.darkMode, (darkMode) => {
+		if (themeManager.hasUiOverride || (!isSafeMode && resolveBootUiMode($i != null) === 'pakki')) {
+			const contrast = prefer.s.pakkiContrast;
+			syncPakkiBootCache(darkMode, contrast);
+			themeManager.setUiOverride(getPakkiTheme(darkMode, contrast), false);
+		}
 		const theme = (() => {
 			if (darkMode) {
 				return isSafeMode ? defaultDarkTheme : (prefer.s.darkTheme ?? defaultDarkTheme);
@@ -265,10 +279,18 @@ export async function common(createVue: () => Promise<App<Element>>) {
 		refreshCurrentAccount();
 	}
 
-	const def_arr = miLocalStorage.getItem('defaultFontFace')?.split('_');
-	const fontId = def_arr?.[0];
-	if (fontId && fontId !== 'default') {
-		loadFontStyle(fontId);
+	if (isPakkiModeActive()) {
+		for (const klass of [...window.document.documentElement.classList.values()]) {
+			if (klass.startsWith('default-font-') || klass === 'useSystemFont') {
+				window.document.documentElement.classList.remove(klass);
+			}
+		}
+	} else {
+		const def_arr = miLocalStorage.getItem('defaultFontFace')?.split('_');
+		const fontId = def_arr?.[0];
+		if (fontId && fontId !== 'default') {
+			loadFontStyle(fontId);
+		}
 	}
 
 	fetchInstanceMetaPromise.then(async () => {
@@ -320,7 +342,9 @@ export async function common(createVue: () => Promise<App<Element>>) {
 	const initializeExtras = () => {
 		void fetchCustomEmojisForBoot();
 		void initTelemetry(instance, app).catch(error => console.error('Failed to initialize telemetry:', error));
-		void launchPlugins();
+		if (!isPakkiModeActive()) {
+			void launchPlugins();
+		}
 	};
 	if (window.requestIdleCallback) window.requestIdleCallback(initializeExtras, { timeout: 1000 });
 	else window.setTimeout(initializeExtras, 0);

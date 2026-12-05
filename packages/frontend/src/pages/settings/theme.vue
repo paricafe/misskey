@@ -39,9 +39,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 		</div>
 
-		<MkInfo v-if="isSafeMode" warn>{{ i18n.ts.themeIsDefaultBecauseSafeMode }}</MkInfo>
+		<template v-if="!isPakkiUi">
+			<MkInfo v-if="isSafeMode" warn>{{ i18n.ts.themeIsDefaultBecauseSafeMode }}</MkInfo>
 
-		<div v-else class="_gaps">
+			<div v-else class="_gaps">
 			<template v-if="!store.r.darkMode.value">
 				<SearchMarker :keywords="['light', 'theme']">
 					<MkFolder :defaultOpen="true" :max-height="500">
@@ -192,14 +193,15 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</MkSwitch>
 		</SearchMarker>
 
-		<FormSection>
-			<div class="_formLinksGrid">
-				<FormLink to="/settings/theme/manage"><template #icon><i class="ti ti-tool"></i></template>{{ i18n.ts._theme.manage }}<template #suffix>{{ themesCount }}</template></FormLink>
-				<FormLink to="https://assets.misskey.io/theme/list" external><template #icon><i class="ti ti-world"></i></template>{{ i18n.ts._theme.explore }}</FormLink>
-				<FormLink to="/settings/theme/install"><template #icon><i class="ti ti-download"></i></template>{{ i18n.ts._theme.install }}</FormLink>
-				<FormLink to="/theme-editor"><template #icon><i class="ti ti-paint"></i></template>{{ i18n.ts._theme.make }}</FormLink>
-			</div>
-		</FormSection>
+			<FormSection>
+				<div class="_formLinksGrid">
+					<FormLink to="/settings/theme/manage"><template #icon><i class="ti ti-tool"></i></template>{{ i18n.ts._theme.manage }}<template #suffix>{{ themesCount }}</template></FormLink>
+					<FormLink to="https://assets.misskey.io/theme/list" external><template #icon><i class="ti ti-world"></i></template>{{ i18n.ts._theme.explore }}</FormLink>
+					<FormLink to="/settings/theme/install"><template #icon><i class="ti ti-download"></i></template>{{ i18n.ts._theme.install }}</FormLink>
+					<FormLink to="/theme-editor"><template #icon><i class="ti ti-paint"></i></template>{{ i18n.ts._theme.make }}</FormLink>
+				</div>
+			</FormSection>
+		</template>
 	</div>
 </SearchMarker>
 </template>
@@ -209,8 +211,9 @@ import { computed, ref, watch } from 'vue';
 import JSON5 from 'json5';
 import defaultLightTheme from '@@/themes/l-light.json5';
 import defaultDarkTheme from '@@/themes/d-green-lime.json5';
-import { isSafeMode } from '@@/js/config.js';
+import { isSafeMode, ui } from '@@/js/config.js';
 import type { Theme } from '@@/js/theme.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import * as os from '@/os.js';
 import MkSwitch from '@/components/MkSwitch.vue';
 import FormSection from '@/components/form/section.vue';
@@ -230,6 +233,7 @@ import { prefer } from '@/preferences.js';
 import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
 import { checkDragDataType, getDragData, getPlainDragData, setDragData, setPlainDragData } from '@/drag-and-drop.js';
 
+const isPakkiUi = isPakkiUiMode(ui);
 const installedThemes = prefer.r.themes;
 const builtinThemes = ref<Theme[]>([]);
 getBuiltinThemes().then(themes => {
@@ -338,7 +342,7 @@ function onThemeDragstart(ev: DragEvent, theme: Theme) {
 }
 
 function onDragover(ev: DragEvent) {
-	if (!ev.dataTransfer) return;
+	if (isPakkiUi || !ev.dataTransfer) return;
 
 	if (ev.dataTransfer.types[0] === 'text/plain') {
 		ev.dataTransfer.dropEffect = 'copy';
@@ -350,7 +354,7 @@ function onDragover(ev: DragEvent) {
 }
 
 async function onDrop(ev: DragEvent) {
-	if (!ev.dataTransfer) return;
+	if (isPakkiUi || !ev.dataTransfer) return;
 
 	const code = getPlainDragData(ev);
 	if (code != null) {

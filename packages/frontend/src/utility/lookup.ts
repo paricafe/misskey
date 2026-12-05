@@ -11,13 +11,17 @@ import { mainRouter } from '@/router.js';
 import { acct } from '@@/js/user.js';
 
 export async function lookup(router?: Router) {
-	const _router = router ?? mainRouter;
-
 	const { canceled, result: temp } = await os.inputText({
 		title: i18n.ts.lookup,
 	});
-	const query = temp ? temp.trim() : '';
-	if (canceled || query.length <= 1) return;
+	if (canceled) return;
+	await lookupByQuery(temp ?? '', router);
+}
+
+export async function lookupByQuery(rawQuery: string, router?: Router) {
+	const _router = router ?? mainRouter;
+	const query = rawQuery.trim();
+	if (query.length <= 1) return;
 
 	if (query.startsWith('@') && !query.includes(' ')) {
 		_router.pushByPath(`/${query}`);
@@ -33,7 +37,7 @@ export async function lookup(router?: Router) {
 		return;
 	}
 
-	if (query.startsWith('https://')) {
+	if (/^https?:\/\//i.test(query)) {
 		const res = await apLookup(query);
 
 		if (res.type === 'User') {

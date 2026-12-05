@@ -18,7 +18,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<img v-for="(role, i) in note.user.badgeRoles" :key="i" v-tooltip="role.name" :class="$style.badgeRole" :src="role.iconUrl!"/>
 			</div>
 		</div>
-		<div :class="$style.username"><MkAcct :user="note.user"/></div>
+		<div :class="[$style.username, { [$style.usernameFullAlpha]: Boolean(note.user.host && note.user.instance?.themeColor) }]"><MkAcct :user="note.user" :interactiveHost="true"/></div>
 	</div>
 	<div :class="$style.section">
 		<div :class="$style.info">
@@ -39,9 +39,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<i v-else-if="note.visibility === 'specified'" ref="specified" class="ti ti-mail"></i>
 			</span>
 			<span v-if="note.localOnly" style="margin-left: 0.5em;" :title="i18n.ts._visibility['disableFederation']"><i class="ti ti-rocket-off"></i></span>
-			<span v-if="note.channel" style="margin-left: 0.5em;" :title="note.channel.name"><i class="ti ti-device-tv"></i></span>
+			<span v-if="note.channel && !isPakkiUi" style="margin-left: 0.5em;" :title="note.channel.name"><i class="ti ti-device-tv"></i></span>
 		</div>
-		<div :class="$style.info"><MkInstanceTicker v-if="showTicker" :instance="note.user.instance" :host="note.user.host"/></div>
+		<div v-if="showTicker" :class="$style.info"><MkInstanceTicker :instance="note.user.instance" :host="note.user.host"/></div>
 	</div>
 </header>
 </template>
@@ -49,12 +49,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { inject, ref } from 'vue';
 import * as Misskey from 'misskey-js';
+import { ui } from '@@/js/config.js';
 import { i18n } from '@/i18n.js';
 import { notePage } from '@@/js/note.js';
 import { userPage } from '@@/js/user.js';
 import { prefer } from '@/preferences.js';
 import MkInstanceTicker from '@/components/MkInstanceTicker.vue';
 import { DI } from '@/di.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
 
 const isDetail = ref(false);
 const setDetail = (value: boolean) => {
@@ -65,7 +67,8 @@ const props = defineProps<{
 	note: Misskey.entities.Note;
 }>();
 
-const showTicker = (prefer.s.instanceTicker === 'always') || (prefer.s.instanceTicker === 'remote' && props.note.user.instance);
+const isPakkiUi = isPakkiUiMode(ui);
+const showTicker = !isPakkiUi && ((prefer.s.instanceTicker === 'always') || (prefer.s.instanceTicker === 'remote' && props.note.user.instance));
 
 const mock = inject(DI.mock, false);
 </script>
@@ -136,6 +139,10 @@ const mock = inject(DI.mock, false);
 	}
 }
 
+.usernameFullAlpha {
+	opacity: 1 !important;
+}
+
 .info {
 	display: flex;
 	align-items: center;
@@ -162,6 +169,57 @@ const mock = inject(DI.mock, false);
 
 	& + .badgeRole {
 		margin-left: 0.2em;
+	}
+}
+
+:global(body[data-ui='pakki']) {
+	.root {
+		align-items: flex-start;
+		gap: 8px;
+	}
+
+	.section:first-child {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 1px;
+
+		> div:first-child {
+			max-width: 100%;
+			min-width: 0;
+			align-items: center;
+			gap: 5px;
+		}
+	}
+
+	.name {
+		min-width: 0;
+		margin: 0;
+		line-height: 1.28;
+		font-weight: 700;
+	}
+
+	.username {
+		flex: none;
+		max-width: 100%;
+		min-width: 0;
+		color: var(--pakki-fg-muted);
+		opacity: 1;
+		font-size: 0.82em;
+		line-height: 1.25;
+	}
+
+	.section:last-child {
+		align-self: flex-start;
+		padding-top: 2px;
+	}
+
+	.usernameFullAlpha {
+	opacity: 1 !important;
+}
+
+.info {
+		color: var(--pakki-fg-muted);
+		font-size: 0.84em;
 	}
 }
 </style>

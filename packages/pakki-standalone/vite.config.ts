@@ -171,6 +171,24 @@ export function getPakkiOfflineAliases(): Record<string, string> {
 	};
 }
 
+function pakkiLocalesBuildPlugin(version: string): Plugin {
+	return {
+		name: 'pakki-locales-build',
+		apply: 'build',
+		async closeBundle() {
+			const localesOutDir = path.resolve(__dirname, '../../built/_frontend_dist_/locales');
+			await fsp.mkdir(localesOutDir, { recursive: true });
+			await Promise.all(
+				Object.entries(locales).map(([code, localeData]) => fsp.writeFile(
+					path.resolve(localesOutDir, `${code}.${version}.json`),
+					JSON.stringify(localeData),
+					'utf-8',
+				)),
+			);
+		},
+	};
+}
+
 export async function getPakkiViteConfig(isProduction = process.env.NODE_ENV === 'production'): Promise<UserConfig> {
 	const metaRaw = await fsp.readFile(path.resolve(__dirname, '../../package.json'), 'utf-8');
 	const meta = JSON.parse(metaRaw) as { version: string };
@@ -189,16 +207,16 @@ export async function getPakkiViteConfig(isProduction = process.env.NODE_ENV ===
 	}
 
 	return {
-		base: '/pakki_standalone_vite/',
+		base: '/pakki_vite/',
 		clearScreen: false,
-		plugins: [pakkiIconsPlugin()],
+		plugins: [pakkiIconsPlugin(), ...(isProduction ? [pakkiLocalesBuildPlugin(meta.version)] : [])],
 		server: {
 			host: '0.0.0.0',
 			allowedHosts: host ? [host] : undefined,
-			port: 5176,
+			port: 5175,
 			strictPort: true,
 			hmr: {
-				clientPort: 5176,
+				clientPort: 5175,
 			},
 			headers: {
 				'X-Frame-Options': 'DENY',
@@ -229,7 +247,7 @@ export async function getPakkiViteConfig(isProduction = process.env.NODE_ENV ===
 				'safari18.2',
 			],
 			manifest: 'manifest.json',
-			outDir: path.resolve(__dirname, '../../built/_pakki_standalone_vite_'),
+			outDir: path.resolve(__dirname, '../../built/_pakki_vite_'),
 			assetsDir: '.',
 			emptyOutDir: true,
 			cssCodeSplit: true,

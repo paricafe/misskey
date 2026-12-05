@@ -104,7 +104,7 @@
 	cursor: pointer;
 	box-sizing: border-box;
 	-webkit-tap-highlight-color: transparent;
-	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
+	transition: background-color 120ms var(--pakki-ease-out);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
@@ -114,7 +114,6 @@
 
 	&:active {
 		background: var(--pakki-surface-nested);
-		transform: scale(0.985);
 	}
 }
 
@@ -167,7 +166,7 @@
 	cursor: pointer;
 	opacity: 1;
 	-webkit-tap-highlight-color: transparent;
-	transition: color 140ms var(--pakki-ease-out), background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
+	transition: color 140ms var(--pakki-ease-out), background-color 140ms var(--pakki-ease-out);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
@@ -176,10 +175,9 @@
 		}
 	}
 
-	&:active:not(:disabled) {
+	&:active {
 		color: var(--MI_THEME-fg);
 		background: var(--pakki-surface-hover);
-		transform: scale(0.97);
 	}
 }
 
@@ -192,14 +190,7 @@
 	justify-content: center;
 	padding: min(14vh, 96px) 16px 24px;
 	background: var(--MI_THEME-modalBg);
-	backdrop-filter: blur(6px);
-	-webkit-backdrop-filter: blur(6px);
-	opacity: 0;
-	transition: opacity 150ms var(--pakki-ease-out);
-}
-
-.paletteBackdropEntered {
-	opacity: 1;
+	animation: pakkiFadeOverlay 140ms var(--pakki-ease-out);
 }
 
 .palettePanel {
@@ -208,19 +199,12 @@
 	display: flex;
 	flex-direction: column;
 	background: var(--MI_THEME-popup);
-	border: 1px solid var(--pakki-border-strong, var(--MI_THEME-divider));
+	border: none;
 	border-radius: var(--pakki-radius-xl);
 	corner-shape: var(--pakki-corner);
 	box-shadow: var(--pakki-shadow-floating);
 	overflow: hidden;
-	opacity: 0;
-	transform: translate3d(0, -8px, 0) scale(0.97);
-	transition: opacity 150ms var(--pakki-ease-out), transform 200ms var(--pakki-ease-spring, var(--pakki-ease-out));
-}
-
-.palettePanelEntered {
-	opacity: 1;
-	transform: translate3d(0, 0, 0) scale(1);
+	animation: pakkiPopDown 160ms var(--pakki-ease-out);
 }
 
 .paletteInputRow {
@@ -265,15 +249,13 @@
 	text-align: left;
 	cursor: pointer;
 	-webkit-tap-highlight-color: transparent;
-	transition: background-color 110ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
-
-	&.paletteItemActive {
-		background: var(--pakki-surface);
-	}
 
 	&:active {
 		background: var(--pakki-surface);
-		transform: scale(0.985);
+	}
+
+	&.paletteItemActive {
+		background: var(--pakki-surface);
 	}
 }
 

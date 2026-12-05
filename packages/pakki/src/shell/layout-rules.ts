@@ -3,14 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type {
-	PakkiBridgeActions,
-	PakkiCommandItem,
-	PakkiNavActionId,
-	PakkiNoteVisibility,
-	PakkiPollDraft,
-	PakkiViewportMode,
-} from '@/core/types.js';
+import type { PakkiBridgeActions, PakkiCommandItem, PakkiNavActionId, PakkiNavGroup, PakkiNavItem, PakkiPollDraft, PakkiViewportMode } from '../core/types.js';
 
 export const WIDE_ROUTE_PREFIXES = [
 	'/admin',
@@ -25,15 +18,6 @@ export const HIDE_FAB_ROUTE_PREFIXES = [
 	'/admin',
 	'/notes/create',
 	'/my/drive',
-	'/pages/new',
-	'/pages/edit',
-	'/channels/new',
-	'/gallery/new',
-	'/play/new',
-	'/reversi',
-	'/bubble-game',
-	'/theme-editor',
-	'/api-console',
 ] as const;
 
 export function stripQueryAndHash(fullPath: string): string {
@@ -74,13 +58,6 @@ export function isValidPollDraft(poll: PakkiPollDraft | null): boolean {
 	return new Set(trimmed).size === trimmed.length;
 }
 
-export const MAX_CW_TEXT_LENGTH = 100;
-
-export function isValidCwState(cwOpen?: boolean, cw?: string | null, maxCwLength = MAX_CW_TEXT_LENGTH): boolean {
-	if (!cwOpen) return true;
-	return cw != null && cw.trim().length > 0 && cw.length <= maxCwLength;
-}
-
 export function canPublishQuickNote(opts: {
 	text: string;
 	maxLength: number;
@@ -88,13 +65,9 @@ export function canPublishQuickNote(opts: {
 	poll: PakkiPollDraft | null;
 	submitting: boolean;
 	uploading: boolean;
-	cwOpen?: boolean;
-	cw?: string | null;
-	maxCwLength?: number;
 }): boolean {
 	if (opts.submitting || opts.uploading) return false;
 	if (opts.text.length > opts.maxLength) return false;
-	if (!isValidCwState(opts.cwOpen, opts.cw, opts.maxCwLength)) return false;
 	if (opts.poll != null && !isValidPollDraft(opts.poll)) return false;
 	return opts.text.trim().length > 0 || opts.filesCount > 0 || opts.poll != null;
 }
@@ -123,11 +96,7 @@ export function getPakkiPeerRoutes(isSignedIn: boolean, chatAvailable: boolean):
 
 export function isPakkiPeerRoute(fullPath: string, isSignedIn: boolean, chatAvailable: boolean): boolean {
 	const rawPath = stripQueryAndHash(fullPath);
-	const normalizedPath = rawPath === '/timeline'
-		? '/'
-		: rawPath.startsWith('/explore/')
-			? '/explore'
-			: rawPath;
+	const normalizedPath = rawPath === '/timeline' ? '/' : rawPath;
 	return getPakkiPeerRoutes(isSignedIn, chatAvailable).includes(normalizedPath);
 }
 
@@ -193,53 +162,18 @@ export function resolveSearchTarget(
 	return { kind: 'route', path: `/search?q=${encodeURIComponent(trimmed)}` };
 }
 
+const NAV_GROUP_ORDER: readonly PakkiNavGroup[] = ['feeds', 'personal', 'more'];
+
+export function groupSecondaryNavItems(items: readonly PakkiNavItem[]): PakkiNavItem[][] {
+	return NAV_GROUP_ORDER
+		.map((group) => items.filter((item) => (item.group ?? 'more') === group))
+		.filter((bucket) => bucket.length > 0);
+}
+
 export function runPakkiNavAction(
 	_actionId: PakkiNavActionId,
 	actions: PakkiBridgeActions,
 	_anchorEl: HTMLElement | null,
 ): void {
 	void actions.clearCache();
-}
-
-export function computeInitialPostFormState(opts: {
-	initialVisibility?: PakkiNoteVisibility;
-	initialLocalOnly?: boolean;
-	rememberNoteVisibility: boolean;
-	storedVisibility: PakkiNoteVisibility;
-	storedLocalOnly: boolean;
-	defaultVisibility: PakkiNoteVisibility;
-	defaultLocalOnly: boolean;
-	isSilenced?: boolean;
-	hasChannel?: boolean;
-	replyVisibility?: string | null;
-	hasSpecified?: boolean;
-}): { visibility: PakkiNoteVisibility; localOnly: boolean } {
-	let visibility: PakkiNoteVisibility = opts.initialVisibility
-		?? (opts.rememberNoteVisibility ? opts.storedVisibility : opts.defaultVisibility);
-	let localOnly = opts.initialLocalOnly
-		?? (opts.rememberNoteVisibility ? opts.storedLocalOnly : opts.defaultLocalOnly);
-
-	if (opts.isSilenced && visibility === 'public') {
-		visibility = 'home';
-	}
-	if (opts.hasChannel) {
-		visibility = 'public';
-		localOnly = true;
-	}
-	if (
-		!opts.initialVisibility
-		&& (opts.replyVisibility === 'home' || opts.replyVisibility === 'followers' || opts.replyVisibility === 'specified')
-	) {
-		if (opts.replyVisibility === 'home' && visibility === 'followers') {
-			visibility = 'followers';
-		} else if ((opts.replyVisibility === 'home' || opts.replyVisibility === 'followers') && visibility === 'specified') {
-			visibility = 'specified';
-		} else {
-			visibility = opts.replyVisibility;
-		}
-	}
-	if (opts.hasSpecified) {
-		visibility = 'specified';
-	}
-	return { visibility, localOnly };
 }

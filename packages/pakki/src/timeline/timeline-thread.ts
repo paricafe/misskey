@@ -4,7 +4,7 @@
  */
 
 import type * as Misskey from 'misskey-js';
-import { getCachedThreadConversation } from '@/timeline/thread-conversation-cache.js';
+import { getPakkiCachedThreadConversation } from './thread-lookup.js';
 
 export const SAME_PAGE_MAX_INDEX_DISTANCE = 15;
 export const SAME_PAGE_MAX_TIME_GAP_MS = 24 * 60 * 60 * 1000;
@@ -283,7 +283,7 @@ export function buildTimelineThreadEntries<T extends Misskey.entities.Note>(
 		}
 		registerKnownNote(n, noteById, parentIdById, visited);
 
-		const cachedConv = getCachedThreadConversation(n.id);
+		const cachedConv = getPakkiCachedThreadConversation(n.id);
 		if (cachedConv) {
 			for (let j = 0; j < cachedConv.length; j++) {
 				const anc = cachedConv[j];

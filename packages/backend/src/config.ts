@@ -219,7 +219,6 @@ export type Config = {
 	frontendManifestExists: boolean;
 	frontendEmbedManifestExists: boolean;
 	pakkiManifestExists: boolean;
-	pakkiStandaloneManifestExists: boolean;
 	rootDir: string;
 	mediaProxy: string;
 	externalMediaProxyEnabled: boolean;
@@ -276,7 +275,6 @@ export function loadConfig(): Config {
 	const frontendManifestExists = fs.existsSync(resolve(projectBuiltDir, '_frontend_vite_/manifest.json'));
 	const frontendEmbedManifestExists = fs.existsSync(resolve(projectBuiltDir, '_frontend_embed_vite_/manifest.json'));
 	const pakkiManifestExists = fs.existsSync(resolve(projectBuiltDir, '_pakki_vite_/manifest.json'));
-	const pakkiStandaloneManifestExists = fs.existsSync(resolve(projectBuiltDir, '_pakki_standalone_vite_/manifest.json'));
 
 	const config = loadYaml(fs.readFileSync(path, 'utf-8')) as Source;
 
@@ -364,7 +362,6 @@ export function loadConfig(): Config {
 		frontendManifestExists: frontendManifestExists,
 		frontendEmbedManifestExists: frontendEmbedManifestExists,
 		pakkiManifestExists: pakkiManifestExists,
-		pakkiStandaloneManifestExists: pakkiStandaloneManifestExists,
 		rootDir,
 		perChannelMaxNoteCacheCount: config.perChannelMaxNoteCacheCount ?? 1000,
 		perUserNotificationsMaxCount: config.perUserNotificationsMaxCount ?? 500,

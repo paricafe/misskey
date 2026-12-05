@@ -52,6 +52,7 @@ export type MfmRendererConfig = {
 		Url: Component;
 		Link: Component;
 		Mention: Component;
+		MentionGroup?: Component;
 		A: Component;
 		Time: Component;
 		Emoji: Component;
@@ -79,7 +80,7 @@ export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config:
 
 	return function (_props: P, { emit }: { emit: SetupContext<MfmEvents>['emit'] }) {
 		const props = _props as P & MfmOptionalProps;
-		const { Url, Link, Mention, A, Time, Emoji, CustomEmoji, Code, CodeInline, Search, Sparkle } = config.components();
+		const { Url, Link, Mention, MentionGroup, A, Time, Emoji, CustomEmoji, Code, CodeInline, Search, Sparkle } = config.components();
 
 		const isNote = props.isNote ?? true;
 		const shouldNyaize = props.nyaize ? props.nyaize === 'respect' ? props.author?.isCat : false : false;
@@ -107,10 +108,18 @@ export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config:
 		const hashtagProps = supportsNavigationBehavior ? { behavior: props.linkNavigationBehavior } : {};
 		const emojiMenuProps = supportsEmojiMenu ? { menu: props.enableEmojiMenu, menuReaction: props.enableEmojiMenuReaction } : {};
 
-		const genEl = (ast: mfm.MfmNode[], scale: number, disableNyaize = false, path = ''): (VNode | string)[] => ast.map((token, index): VNode | string | (VNode | string)[] => {
-			const nodePath = `${path}/${index}`;
-			const key = (...identity: unknown[]) => JSON.stringify([nodePath, token.type, ...identity]);
-			switch (token.type) {
+		const genEl = (ast: mfm.MfmNode[], scale: number, disableNyaize = false, path = '', inLink = false): (VNode | string)[] => {
+			type MentionNode = Extract<mfm.MfmNode, { type: 'mention' }>;
+			const resolveMentionHost = (mentionToken: MentionNode): string => (
+				(mentionToken.props.host == null && props.author && props.author.host != null ? props.author.host : mentionToken.props.host) ?? host
+			);
+			const isHorizontalSpaceText = (node: mfm.MfmNode | undefined): boolean => (
+				node != null && node.type === 'text' && /^[ \t]+$/.test(node.props.text)
+			);
+			const renderToken = (token: mfm.MfmNode, index: number): VNode | string | (VNode | string)[] => {
+				const nodePath = `${path}/${index}`;
+				const key = (...identity: unknown[]) => JSON.stringify([nodePath, token.type, ...identity]);
+				switch (token.type) {
 				case 'text': {
 					let text = token.props.text.replace(/(\r\n|\n|\r)/g, '\n');
 					if (!disableNyaize && shouldNyaize) {
@@ -131,17 +140,17 @@ export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config:
 				}
 
 				case 'bold': {
-					return [h('b', genEl(token.children, scale, false, nodePath))];
+					return [h('b', genEl(token.children, scale, false, nodePath, inLink))];
 				}
 
 				case 'strike': {
-					return [h('del', genEl(token.children, scale, false, nodePath))];
+					return [h('del', genEl(token.children, scale, false, nodePath, inLink))];
 				}
 
 				case 'italic': {
 					return h('i', {
 						style: 'font-style: oblique;',
-					}, genEl(token.children, scale, false, nodePath));
+					}, genEl(token.children, scale, false, nodePath, inLink));
 				}
 
 				case 'fn': {
@@ -208,17 +217,17 @@ export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config:
 						case 'x2': {
 							return h('span', {
 								class: advancedMfm ? 'mfm-x2' : '',
-							}, genEl(token.children, scale * 2, false, nodePath));
+							}, genEl(token.children, scale * 2, false, nodePath, inLink));
 						}
 						case 'x3': {
 							return h('span', {
 								class: advancedMfm ? 'mfm-x3' : '',
-							}, genEl(token.children, scale * 3, false, nodePath));
+							}, genEl(token.children, scale * 3, false, nodePath, inLink));
 						}
 						case 'x4': {
 							return h('span', {
 								class: advancedMfm ? 'mfm-x4' : '',
-							}, genEl(token.children, scale * 4, false, nodePath));
+							}, genEl(token.children, scale * 4, false, nodePath, inLink));
 						}
 						case 'font': {
 							const family =
@@ -235,13 +244,13 @@ export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config:
 						case 'blur': {
 							return h('span', {
 								class: '_mfm_blur_',
-							}, genEl(token.children, scale, false, nodePath));
+							}, genEl(token.children, scale, false, nodePath, inLink));
 						}
 						case 'rainbow': {
 							if (!useAnim) {
 								return h('span', {
 									class: '_mfm_rainbow_fallback_',
-								}, genEl(token.children, scale, false, nodePath));
+								}, genEl(token.children, scale, false, nodePath, inLink));
 							}
 							const speed = validTime(token.props.args.speed) ?? '1s';
 							const delay = validTime(token.props.args.delay) ?? '0s';
@@ -250,9 +259,9 @@ export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config:
 						}
 						case 'sparkle': {
 							if (!useAnim || Sparkle == null) {
-								return genEl(token.children, scale, false, nodePath);
+								return genEl(token.children, scale, false, nodePath, inLink);
 							}
-							const sparkleChildren = genEl(token.children, scale, false, nodePath);
+							const sparkleChildren = genEl(token.children, scale, false, nodePath, inLink);
 							return h(Sparkle, {}, { default: () => sparkleChildren });
 						}
 						case 'rotate': {
@@ -322,7 +331,7 @@ export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config:
 								if (!disableNyaize && shouldNyaize) {
 									text = Misskey.nyaize(text);
 								}
-								return h('ruby', {}, [...genEl(token.children.slice(0, token.children.length - 1), scale, false, nodePath), h('rt', text.trim())]);
+								return h('ruby', {}, [...genEl(token.children.slice(0, token.children.length - 1), scale, false, nodePath, inLink), h('rt', text.trim())]);
 							}
 						}
 						case 'unixtime': {
@@ -351,28 +360,28 @@ export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config:
 									const clickEv = typeof token.props.args.ev === 'string' ? token.props.args.ev : '';
 									emit('clickEv', clickEv);
 								},
-							}, genEl(token.children, scale, false, nodePath));
+							}, genEl(token.children, scale, false, nodePath, inLink));
 						}
 					}
 					if (style === undefined) {
-						return h('span', {}, ['$[', token.props.name, ' ', ...genEl(token.children, scale, false, nodePath), ']']);
+						return h('span', {}, ['$[', token.props.name, ' ', ...genEl(token.children, scale, false, nodePath, inLink), ']']);
 					} else {
 						return h('span', {
 							style: 'display: inline-block; ' + style,
-						}, genEl(token.children, scale, false, nodePath));
+						}, genEl(token.children, scale, false, nodePath, inLink));
 					}
 				}
 
 				case 'small': {
 					return [h('small', {
 						style: 'opacity: 0.7;',
-					}, genEl(token.children, scale, false, nodePath))];
+					}, genEl(token.children, scale, false, nodePath, inLink))];
 				}
 
 				case 'center': {
 					return [h('div', {
 						style: 'text-align:center;',
-					}, genEl(token.children, scale, false, nodePath))];
+					}, genEl(token.children, scale, false, nodePath, inLink))];
 				}
 
 				case 'url': {
@@ -385,7 +394,7 @@ export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config:
 				}
 
 				case 'link': {
-					const linkChildren = genEl(token.children, scale, true, nodePath);
+					const linkChildren = genEl(token.children, scale, true, nodePath, true);
 					return [h(Link, {
 						key: key(token.props.url),
 						url: token.props.url,
@@ -443,11 +452,11 @@ export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config:
 					if (!props.nowrap) {
 						return [h('div', {
 							style: QUOTE_STYLE,
-						}, genEl(token.children, scale, true, nodePath))];
+						}, genEl(token.children, scale, true, nodePath, inLink))];
 					} else {
 						return [h('span', {
 							style: QUOTE_STYLE,
-						}, genEl(token.children, scale, true, nodePath))];
+						}, genEl(token.children, scale, true, nodePath, inLink))];
 					}
 				}
 
@@ -509,7 +518,7 @@ export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config:
 				}
 
 				case 'plain': {
-					return [h('span', genEl(token.children, scale, true, nodePath))];
+					return [h('span', genEl(token.children, scale, true, nodePath, inLink))];
 				}
 
 				default: {
@@ -519,7 +528,57 @@ export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config:
 					return [];
 				}
 			}
-		}).flat(Infinity) as (VNode | string)[];
+		};
+
+			const output: (VNode | string)[] = [];
+			for (let index = 0; index < ast.length; index++) {
+				const token = ast[index];
+				if (token.type === 'mention' && !props.plain && !inLink && MentionGroup != null) {
+					const members = [{
+						username: token.props.username,
+						host: resolveMentionHost(token),
+					}];
+					let cursor = index;
+					while (cursor + 1 < ast.length) {
+						const next = ast[cursor + 1];
+						if (next.type === 'mention') {
+							members.push({
+								username: next.props.username,
+								host: resolveMentionHost(next),
+							});
+							cursor += 1;
+							continue;
+						}
+						if (isHorizontalSpaceText(next) && ast[cursor + 2]?.type === 'mention') {
+							const afterGap = ast[cursor + 2] as MentionNode;
+							members.push({
+								username: afterGap.props.username,
+								host: resolveMentionHost(afterGap),
+							});
+							cursor += 2;
+							continue;
+						}
+						break;
+					}
+					const nodePath = `${path}/${index}`;
+					const groupKey = JSON.stringify([nodePath, 'mentionGroup', ...members.map((m) => `${m.username}@${m.host}`)]);
+					output.push(h(MentionGroup, {
+						key: groupKey,
+						members,
+						...linkProps,
+					}));
+					index = cursor;
+					continue;
+				}
+				const rendered = renderToken(token, index);
+				if (Array.isArray(rendered)) {
+					output.push(...(rendered.flat(Infinity) as (VNode | string)[]));
+				} else {
+					output.push(rendered);
+				}
+			}
+			return output;
+		};
 
 		return h('span', {
 			style: props.nowrap ? 'white-space: pre; word-wrap: normal; overflow: hidden; text-overflow: ellipsis;' : 'white-space: pre-wrap;',

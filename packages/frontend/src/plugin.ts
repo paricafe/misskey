@@ -16,6 +16,7 @@ import { misskeyApi } from '@/utility/misskey-api.js';
 import { i18n } from '@/i18n.js';
 import { prefer } from '@/preferences.js';
 import { customEmojisReady } from '@/custom-emojis.js';
+import { isPakkiModeActive } from '@/ui/ui-mode-detect.js';
 
 export type Plugin = {
 	installId: string;
@@ -42,7 +43,9 @@ export type AiScriptPluginMeta = {
 let _parser: Parser | null = null;
 let pluginsLaunchPromise: Promise<void> | null = null;
 
-export const pluginsReady = ref(isSafeMode || !prefer.s.plugins.some(plugin => plugin.active));
+const pluginsDisabled = isSafeMode || isPakkiModeActive();
+
+export const pluginsReady = ref(pluginsDisabled || !prefer.s.plugins.some(plugin => plugin.active));
 
 export async function waitPluginsReady(): Promise<void> {
 	if (pluginsReady.value) return;
@@ -174,6 +177,9 @@ export async function authorizePlugin(plugin: Plugin) {
 }
 
 export async function installPlugin(code: string, meta?: AiScriptPluginMeta) {
+	if (isPakkiModeActive()) {
+		throw new Error('Plugins are disabled in Pakki mode');
+	}
 	if (!code) return;
 
 	let realMeta: AiScriptPluginMeta;
@@ -282,6 +288,10 @@ function addPluginHandler<K extends keyof HandlerDef>(installId: Plugin['install
 }
 
 export function launchPlugins(): Promise<void> {
+	if (pluginsDisabled) {
+		pluginsReady.value = true;
+		return Promise.resolve();
+	}
 	if (pluginsReady.value) return Promise.resolve();
 	if (pluginsLaunchPromise != null) return pluginsLaunchPromise;
 
@@ -305,7 +315,7 @@ export function launchPlugins(): Promise<void> {
 }
 
 async function launchPlugin(id: Plugin['installId']): Promise<void> {
-	if (isSafeMode) return;
+	if (pluginsDisabled) return;
 	const plugin = prefer.s.plugins.find(x => x.installId === id);
 	if (!plugin) return;
 
@@ -527,5 +537,6 @@ async function createPluginEnv(opts: { plugin: Plugin; storageKey: string }): Pr
 }
 
 export function getPluginHandlers<K extends keyof HandlerDef>(type: K): HandlerDef[K][] {
+	if (isPakkiModeActive()) return [];
 	return pluginHandlers.value.filter((x): x is PluginHandler<K> => x.type === type).map(x => x.ctx);
 }

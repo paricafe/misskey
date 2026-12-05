@@ -34,9 +34,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 			aria-hidden="true"
 			style="height: 1px"
 		></div>
-		<button v-show="paginator.canFetchOlder.value" key="_more_" :disabled="paginator.fetchingOlder.value" class="_button" :class="$style.more" @click="paginator.fetchOlder">
-			<div v-if="!paginator.fetchingOlder.value">{{ i18n.ts.loadMore }}</div>
-			<MkLoading v-else/>
+		<div v-if="paginator.fetchingOlder.value" key="_more_loading_" :class="$style.moreLoading">
+			<MkLoading :mini="true"/>
+		</div>
+		<button v-else-if="paginator.canFetchOlder.value" key="_more_" class="_button" :class="$style.more" @click="paginator.fetchOlder">
+			{{ i18n.ts.loadMore }}
 		</button>
 	</div>
 </component>
@@ -244,5 +246,66 @@ defineExpose({
 	padding: 16px;
 	background: var(--MI_THEME-panel);
 	border-top: solid 0.5px var(--MI_THEME-divider);
+}
+
+.moreLoading {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	padding: 8px 0;
+	background: transparent;
+}
+
+:global(body[data-ui='pakki']) {
+	.notifications {
+		background: transparent;
+		padding: 4px 0;
+	}
+
+	.notifications :global([data-virtual-item]) {
+		padding-bottom: 10px !important;
+	}
+
+	.item {
+		border-bottom: none;
+		border-radius: var(--pakki-radius-lg);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface);
+		overflow: clip;
+	}
+
+	.date {
+		border-bottom: none;
+		border-radius: var(--pakki-radius-sm);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-control);
+		width: fit-content;
+		margin: 2px auto 10px;
+		padding: 5px 14px;
+		color: var(--pakki-fg-muted);
+	}
+
+	.more {
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+		background: transparent;
+		color: var(--pakki-fg-muted);
+		-webkit-tap-highlight-color: transparent;
+		transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out);
+
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				background: var(--pakki-surface-control);
+				color: var(--MI_THEME-fg);
+			}
+		}
+
+		&:active {
+			background: var(--pakki-surface-control);
+			color: var(--MI_THEME-fg);
+		}
+	}
 }
 </style>

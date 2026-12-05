@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div class="_gaps_m">
+<div v-if="!isPakkiUi" class="_gaps_m">
 	<MkFolder v-for="x in statusbars" :key="x.id">
 		<template #label>{{ x.type ?? i18n.ts.notSet }}</template>
 		<template #suffix>{{ x.name }}</template>
@@ -17,6 +17,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { onMounted, ref, computed } from 'vue';
 import * as Misskey from 'misskey-js';
+import { ui } from '@@/js/config.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
+import { useRouter } from '@/router.js';
 import XStatusbar from './statusbar.statusbar.vue';
 import { genId } from '@/utility/id.js';
 import MkFolder from '@/components/MkFolder.vue';
@@ -25,6 +28,11 @@ import { misskeyApi } from '@/utility/misskey-api.js';
 import { i18n } from '@/i18n.js';
 import { definePage } from '@/page.js';
 import { prefer } from '@/preferences.js';
+
+const isPakkiUi = isPakkiUiMode(ui);
+if (isPakkiUi) {
+	useRouter().replace('/settings/preferences');
+}
 
 const statusbars = prefer.r.statusbars;
 

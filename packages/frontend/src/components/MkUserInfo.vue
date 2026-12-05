@@ -11,7 +11,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</MkA>
 	<div :class="$style.title">
 		<MkA :class="$style.name" :to="userPage(user)"><MkUserName :user="user" :nowrap="false"/></MkA>
-		<p :class="$style.username"><MkAcct :user="user"/></p>
+		<p :class="$style.username"><MkAcct :user="user" :interactiveHost="true"/></p>
 	</div>
 	<span v-if="$i && $i.id !== user.id && user.isFollowed" :class="$style.followed">{{ i18n.ts.followsYou }}</span>
 	<div :class="$style.description">

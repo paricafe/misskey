@@ -333,4 +333,67 @@ if (!mock) {
 	line-height: 42px;
 	margin: 0 0 0 4px;
 }
+
+:global(body[data-ui='pakki']) {
+	.root {
+		height: 32px;
+		padding: 0 10px;
+		font-size: 1.05rem;
+		border-radius: var(--pakki-radius-xs);
+		corner-shape: var(--pakki-corner);
+		border: none;
+		background: var(--pakki-surface-nested);
+		transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out);
+
+		&.canToggle {
+			background: var(--pakki-surface-nested);
+
+			&:hover {
+				background: var(--pakki-surface-hover);
+			}
+		}
+
+		&.small {
+			height: 28px;
+			padding: 0 8px;
+			font-size: 0.92rem;
+
+			> .count {
+				line-height: 1;
+			}
+		}
+
+		&.large {
+			height: 40px;
+			padding: 0 12px;
+			font-size: 1.25rem;
+
+			> .count {
+				line-height: 1;
+			}
+		}
+
+		&.reacted,
+		&.reacted:hover {
+			background: var(--pakki-reaction-active-bg, var(--pakki-cta-bg));
+			color: var(--pakki-reaction-active-fg, var(--pakki-cta-fg));
+			border: 1px solid var(--pakki-reaction-active-border, transparent);
+			box-shadow: none;
+
+			> .count {
+				color: var(--pakki-reaction-active-fg, var(--pakki-cta-fg));
+				font-weight: 700;
+			}
+
+			> .icon {
+				filter: none;
+			}
+		}
+	}
+
+	.count {
+		font-size: 0.78em;
+		line-height: 1;
+	}
+}
 </style>

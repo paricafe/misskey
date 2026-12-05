@@ -81,9 +81,6 @@ export function Layout(props: PropsWithChildren<CommonProps<{
 						const PAKKI_ENTRY = {JSON.stringify(props.pakkiViteFiles?.entryJs ?? null)};
 						const PAKKI_PRELOADS = {JSON.stringify(props.pakkiViteFiles?.modulePreloads ?? [])};
 						const PAKKI_CSS = {JSON.stringify(props.pakkiViteFiles?.css ?? [])};
-						const PAKKI_STANDALONE_ENTRY = {JSON.stringify(props.pakkiStandaloneViteFiles?.entryJs ?? null)};
-						const PAKKI_STANDALONE_PRELOADS = {JSON.stringify(props.pakkiStandaloneViteFiles?.modulePreloads ?? [])};
-						const PAKKI_STANDALONE_CSS = {JSON.stringify(props.pakkiStandaloneViteFiles?.css ?? [])};
 						const LANGS = {JSON.stringify(props.langs)};
 					</script>
 

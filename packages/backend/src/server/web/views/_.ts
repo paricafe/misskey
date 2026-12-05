@@ -49,7 +49,6 @@ export type CommonData = MinimumCommonData & {
 	frontendEmbedBootloaderJs: string | null;
 	frontendEmbedBootloaderCss: string | null;
 	pakkiViteFiles?: ViteFiles | null;
-	pakkiStandaloneViteFiles?: ViteFiles | null;
 	metaJson?: string;
 	clientCtxJson?: string;
 };

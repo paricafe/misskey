@@ -31,6 +31,7 @@ export default [
 			},
 		},
 		rules: {
+			'import/consistent-type-specifier-style': ['error', 'prefer-top-level'],
 			'no-restricted-globals': [
 				'error',
 				{ name: 'open', message: 'Use `window.open`.' },

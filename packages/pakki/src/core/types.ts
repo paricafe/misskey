@@ -5,7 +5,7 @@
 
 import type * as Misskey from 'misskey-js';
 
-export type UiMode = 'default' | 'deck' | 'pakki' | 'pakki-standalone' | 'universal' | 'zen' | 'visitor';
+export type UiMode = 'default' | 'deck' | 'pakki' | 'pakki-standalone';
 
 export type BasicTimelineType = 'home' | 'local' | 'social' | 'global';
 
@@ -17,14 +17,14 @@ export type PakkiFontPreset = 'serif' | 'sans' | 'system';
 
 export type PakkiContrastLevel = 'high' | 'medium' | 'low';
 
-export type PakkiNoteVisibility = 'public' | 'home' | 'followers' | 'specified';
-
 export type PakkiOverlayState =
 	| { kind: 'none' }
 	| { kind: 'timelineFilter' }
 	| { kind: 'timelineCustomize' }
 	| { kind: 'drawer' }
 	| { kind: 'commandPalette' };
+
+export type PakkiNoteVisibility = 'public' | 'home' | 'followers' | 'specified';
 
 export type PakkiTimelineFilter = {
 	withRenotes: boolean;
@@ -184,58 +184,47 @@ export type PakkiStoredAccount = {
 	needsSignin: boolean;
 };
 
-export type PakkiNavigationMode = 'peer' | 'push' | 'replace';
-
-export type PakkiPostChannelRef = {
-	id: string;
-	name?: string;
-	color?: string | null;
-	isSensitive?: boolean;
-	allowRenoteToExternal?: boolean;
-	userId?: string | null;
-};
-
-export type PostFormProps = {
-	reply?: Misskey.entities.Note;
-	renote?: Misskey.entities.Note;
-	channel?: Misskey.entities.Channel | PakkiPostChannelRef | null;
-	mentionUsers?: Misskey.entities.User[];
-	specified?: Misskey.entities.User;
+export type PakkiPostFormOptions = {
+	reply?: Misskey.entities.Note | null;
+	renote?: Misskey.entities.Note | null;
+	channel?: {
+		id: string;
+		name: string;
+		color: string;
+		isSensitive: boolean;
+		allowRenoteToExternal: boolean;
+		userId: string | null;
+	} | null;
+	mention?: Misskey.entities.User;
+	specified?: Misskey.entities.UserLite;
 	initialText?: string;
 	initialCw?: string;
 	initialVisibility?: PakkiNoteVisibility;
-	initialLocalOnly?: boolean;
 	initialFiles?: Misskey.entities.DriveFile[];
-	initialVisibleUsers?: Misskey.entities.User[];
+	initialLocalOnly?: boolean;
+	initialVisibleUsers?: Misskey.entities.UserLite[];
+	initialNote?: Misskey.entities.Note;
 	instant?: boolean;
+	updateMode?: boolean;
 };
 
-export type PakkiThemeData = {
-	id: string;
-	name: string;
-	author: string;
-	desc?: string;
-	base?: 'dark' | 'light';
-	kind?: 'dark' | 'light';
-	props: Record<string, string>;
-	codeHighlighter?: {
-		base: string;
-		overrides?: Record<string, unknown>;
-	};
-};
-
-export type PakkiCompiledTheme = Record<string, string>;
+export type PakkiNavigationMode = 'peer' | 'push' | 'replace';
 
 export type PakkiBridgeActions = {
 	navigate: (path: string, options?: { mode?: PakkiNavigationMode }) => void;
 	goBack: () => void;
-	openCompose: (opts?: PostFormProps) => Promise<void>;
+	openCompose: (opts?: PakkiPostFormOptions) => Promise<void>;
 	publishQuickNote: (payload: PakkiQuickNotePayload) => Promise<boolean>;
 	uploadFiles: (files: File[]) => Promise<PakkiAttachedFile[]>;
 	pickDriveFiles: () => Promise<PakkiAttachedFile[]>;
 	toggleFileSensitive: (fileId: string, isSensitive: boolean) => Promise<boolean>;
 	editFileCaption: (fileId: string, currentCaption: string | null) => Promise<string | null | undefined>;
 	pickEmoji: (anchorEl: HTMLElement | null, onChosen: (emoji: string) => void) => void;
+	pickVisibility?: (
+		anchorEl: HTMLElement | null,
+		current: { visibility: Misskey.entities.Note['visibility']; localOnly: boolean },
+		onChange: (next: { visibility: Misskey.entities.Note['visibility']; localOnly: boolean }) => void,
+	) => void;
 	pickUser: () => Promise<PakkiUserLite | null>;
 	switchUi: (target: UiMode) => void;
 	toggleDarkMode: () => Promise<void>;

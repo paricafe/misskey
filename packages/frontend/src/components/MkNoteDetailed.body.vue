@@ -11,43 +11,43 @@ SPDX-License-Identifier: AGPL-3.0-only
 	:class="$style.root"
 	tabindex="0"
 >
-	<div v-if="appearNote.reply && appearNote.reply.replyId">
-		<div v-if="!conversationLoaded" style="padding: 16px">
-			<MkButton style="margin: 0 auto;" primary rounded @click="loadConversation">{{ i18n.ts.loadConversation }}</MkButton>
+	<div :class="$style.threadStack">
+		<div v-if="appearNote.reply && appearNote.reply.replyId">
+			<div v-if="!conversationLoaded" style="padding: 16px">
+				<MkButton style="margin: 0 auto;" primary rounded @click="loadConversation">{{ i18n.ts.loadConversation }}</MkButton>
+			</div>
+			<MkNoteSub v-for="note in conversation" :key="note.id" :class="$style.replyToMore" :note="note" :threadContinue="isPakkiUi"/>
 		</div>
-		<MkNoteSub v-for="note in conversation" :key="note.id" :class="$style.replyToMore" :note="note"/>
-	</div>
-	<MkNoteSub v-if="appearNote.replyId" :note="appearNote?.reply ?? null" :class="$style.replyTo"/>
-	<div v-if="isRenote" :class="$style.renote">
-		<MkAvatar :class="$style.renoteAvatar" :user="note.user" link preview/>
-		<i class="ti ti-repeat" style="margin-right: 4px;"></i>
-		<span :class="$style.renoteText">
-			<I18n :src="i18n.ts.renotedBy" tag="span">
-				<template #user>
-					<MkA v-user-preview="note.userId" :class="$style.renoteName" :to="userPage(note.user)">
-						<MkUserName :user="note.user"/>
-					</MkA>
-				</template>
-			</I18n>
-		</span>
-		<div :class="$style.renoteInfo">
-			<button ref="renoteTime" class="_button" :class="$style.renoteTime" @mousedown.prevent="showRenoteMenu()">
-				<i v-if="isMyRenote" class="ti ti-dots" style="margin-right: 4px;"></i>
-				<MkTime :time="note.createdAt"/>
-			</button>
-			<span v-if="note.visibility !== 'public'" style="margin-left: 0.5em;" :title="i18n.ts._visibility[note.visibility]">
-				<i v-if="note.visibility === 'home'" class="ti ti-home"></i>
-				<i v-else-if="note.visibility === 'followers'" class="ti ti-lock"></i>
-				<i v-else-if="note.visibility === 'specified'" ref="specified" class="ti ti-mail"></i>
+		<MkNoteSub v-if="appearNote.replyId" :note="appearNote?.reply ?? null" :class="$style.replyTo" :threadContinue="isPakkiUi && !isRenote"/>
+		<div v-if="isRenote" :class="$style.renote">
+			<MkAvatar :class="$style.renoteAvatar" :user="note.user" link preview/>
+			<i class="ti ti-repeat" style="margin-right: 4px;"></i>
+			<span :class="$style.renoteText">
+				<I18n :src="i18n.ts.renotedBy" tag="span">
+					<template #user>
+						<MkA v-user-preview="note.userId" :class="$style.renoteName" :to="userPage(note.user)">
+							<MkUserName :user="note.user"/>
+						</MkA>
+					</template>
+				</I18n>
 			</span>
-			<span v-if="note.localOnly" style="margin-left: 0.5em;" :title="i18n.ts._visibility['disableFederation']"><i class="ti ti-rocket-off"></i></span>
+			<div :class="$style.renoteInfo">
+				<button ref="renoteTime" class="_button" :class="$style.renoteTime" @mousedown.prevent="showRenoteMenu()">
+					<i v-if="isMyRenote" class="ti ti-dots" style="margin-right: 4px;"></i>
+					<MkTime :time="note.createdAt"/>
+				</button>
+				<span v-if="note.visibility !== 'public'" style="margin-left: 0.5em;" :title="i18n.ts._visibility[note.visibility]">
+					<i v-if="note.visibility === 'home'" class="ti ti-home"></i>
+					<i v-else-if="note.visibility === 'followers'" class="ti ti-lock"></i>
+					<i v-else-if="note.visibility === 'specified'" ref="specified" class="ti ti-mail"></i>
+				</span>
+				<span v-if="note.localOnly" style="margin-left: 0.5em;" :title="i18n.ts._visibility['disableFederation']"><i class="ti ti-rocket-off"></i></span>
+			</div>
 		</div>
-	</div>
-	<div v-if="isRenote && note.renote == null" :class="$style.deleted">
-		{{ i18n.ts.deletedNote }}
-	</div>
-	<template v-else>
-		<article :class="$style.note" @contextmenu.stop="onContextmenu">
+		<div v-if="isRenote && note.renote == null" :class="$style.deleted">
+			{{ i18n.ts.deletedNote }}
+		</div>
+		<article v-else :class="[$style.note, { [$style.noteWithParentThread]: isPakkiUi && Boolean(appearNote.replyId) && !isRenote }]" @contextmenu.stop="onContextmenu">
 			<header :class="$style.noteHeader">
 				<MkAvatar :class="$style.noteHeaderAvatar" :user="appearNote.user" indicator link preview/>
 				<div :class="$style.noteHeaderBody">
@@ -67,13 +67,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 					</div>
 					<div :class="$style.noteHeaderUsernameAndBadgeRoles">
 						<div :class="$style.noteHeaderUsername">
-							<MkAcct :user="appearNote.user"/>
+							<MkAcct :user="appearNote.user" :interactiveHost="true"/>
 						</div>
 						<div v-if="appearNote.user.badgeRoles" :class="$style.noteHeaderBadgeRoles">
 							<img v-for="(role, i) in appearNote.user.badgeRoles" :key="i" v-tooltip="role.name" :class="$style.noteHeaderBadgeRole" :src="role.iconUrl!"/>
 						</div>
 					</div>
-					<MkInstanceTicker v-if="showTicker" :host="appearNote.user.host" :instance="appearNote.user.instance"/>
+					<MkInstanceTicker v-if="showTicker && !isPakkiUi" :host="appearNote.user.host" :instance="appearNote.user.instance"/>
 				</div>
 			</header>
 			<div :class="$style.noteContent">
@@ -91,7 +91,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</p>
 				<div v-if="appearNote.cw == null || showContent">
 					<span v-if="appearNote.isHidden" style="opacity: 0.5">({{ i18n.ts.private }})</span>
-					<MkA v-if="appearNote.replyId" :class="$style.noteReplyTarget" :to="`/notes/${appearNote.replyId}`"><i class="ti ti-arrow-back-up"></i></MkA>
+					<MkA v-if="appearNote.replyId && !(isPakkiUi && !isRenote)" :class="$style.noteReplyTarget" :to="`/notes/${appearNote.replyId}`"><i class="ti ti-arrow-back-up"></i></MkA>
 					<Mfm
 						v-if="appearNote.text"
 						:parsedNodes="parsed"
@@ -133,7 +133,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					</div>
 					<div v-if="appearNote.renoteId" :class="$style.quote"><MkNoteSimple :note="appearNote?.renote ?? null" :class="$style.quoteNote"/></div>
 				</div>
-				<MkA v-if="appearNote.channel && !inChannel" :class="$style.channel" :to="`/channels/${appearNote.channel.id}`"><i class="ti ti-device-tv"></i> {{ appearNote.channel.name }}</MkA>
+				<MkA v-if="appearNote.channel && !inChannel && !isPakkiUi" :class="$style.channel" :to="`/channels/${appearNote.channel.id}`"><i class="ti ti-device-tv"></i> {{ appearNote.channel.name }}</MkA>
 			</div>
 			<footer :class="$style.noteFooter">
 				<div :class="$style.noteFooterInfo">
@@ -163,29 +163,87 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<i class="ti ti-arrow-back-up"></i>
 						<p v-if="$appearNote.repliesCount > 0" :class="$style.noteFooterButtonCount">{{ number($appearNote.repliesCount) }}</p>
 					</button>
+					<template v-if="isPakkiUi">
+						<button
+							v-if="canPakkiRenote"
+							ref="renoteButton"
+							data-pakki-renote-button="true"
+							:data-pakki-renote-active="pakkiRenote.isRenoted.value ? 'true' : 'false'"
+							:aria-label="pakkiRenote.isRenoted.value ? i18n.ts.unrenote : i18n.ts.renote"
+							:aria-pressed="pakkiRenote.isRenoted.value"
+							:title="pakkiRenote.isRenoted.value ? i18n.ts.unrenote : i18n.ts.renote"
+							:disabled="pakkiRenote.busy.value"
+							class="_button"
+							:class="[$style.noteFooterButton, { [$style.pakkiRenoteActive]: pakkiRenote.isRenoted.value }]"
+							@click.stop="pakkiRenote.toggle()"
+						>
+							<i class="ti ti-repeat"></i>
+							<p v-if="$appearNote.renoteCount > 0" :class="$style.noteFooterButtonCount">{{ number($appearNote.renoteCount) }}</p>
+						</button>
+						<button v-else class="_button" :class="$style.noteFooterButton" disabled>
+							<i class="ti ti-ban"></i>
+						</button>
+						<button
+							data-pakki-quote-button="true"
+							:aria-label="i18n.ts.quote"
+							:title="i18n.ts.quote"
+							:disabled="!canPakkiRenote"
+							class="_button"
+							:class="$style.noteFooterButton"
+							@click.stop="quote()"
+						>
+							<i class="ti ti-quote"></i>
+						</button>
+					</template>
+					<template v-else>
+						<button
+							v-if="canRenote"
+							ref="renoteButton"
+							class="_button"
+							:class="$style.noteFooterButton"
+							@mousedown.prevent="renote()"
+						>
+							<i class="ti ti-repeat"></i>
+							<p v-if="$appearNote.renoteCount > 0" :class="$style.noteFooterButtonCount">{{ number($appearNote.renoteCount) }}</p>
+						</button>
+						<button v-else class="_button" :class="$style.noteFooterButton" disabled>
+							<i class="ti ti-ban"></i>
+						</button>
+					</template>
 					<button
-						v-if="canRenote"
-						ref="renoteButton"
+						v-if="isPakkiUi"
+						ref="reactButton"
+						data-pakki-react-button="true"
+						:data-pakki-react-state="pakkiReactState"
 						class="_button"
-						:class="$style.noteFooterButton"
-						@mousedown.prevent="renote()"
+						:class="[$style.noteFooterButton, $style.pakkiReactButton, { [$style.pakkiReactButtonActive]: $appearNote.myReaction != null }]"
+						@pointerdown="pakkiReactBtn.onPointerDown"
+						@pointermove="pakkiReactBtn.onPointerMove"
+						@pointerup="pakkiReactBtn.onPointerEnd"
+						@pointercancel="pakkiReactBtn.onPointerEnd"
+						@pointerleave="pakkiReactBtn.onPointerEnd"
+						@contextmenu="pakkiReactBtn.onContextMenu"
+						@click="pakkiReactBtn.onClick"
 					>
-						<i class="ti ti-repeat"></i>
-						<p v-if="$appearNote.renoteCount > 0" :class="$style.noteFooterButtonCount">{{ number($appearNote.renoteCount) }}</p>
-					</button>
-					<button v-else class="_button" :class="$style.noteFooterButton" disabled>
-						<i class="ti ti-ban"></i>
-					</button>
-					<button v-if="prefer.s.enableFallbackReactButton && $appearNote.myReaction == null && appearNote.reactionAcceptance !== 'likeOnly' && !disableReactionsViewer" ref="likeButton" :class="$style.noteFooterButton" class="_button" @click="like()">
-						<i class="ti ti-heart"></i>
-					</button>
-					<button ref="reactButton" :class="$style.noteFooterButton" class="_button" @click="toggleReact()">
-						<i v-if="(appearNote.reactionAcceptance === 'likeOnly' || disableReactionsViewer) && $appearNote.myReaction != null" class="ti ti-heart-filled" style="color: var(--MI_THEME-love);"></i>
-						<i v-else-if="$appearNote.myReaction != null" class="ti ti-minus" style="color: var(--MI_THEME-accent);"></i>
-						<i v-else-if="appearNote.reactionAcceptance === 'likeOnly' || disableReactionsViewer" class="ti ti-heart"></i>
-						<i v-else class="ti ti-plus"></i>
+						<i v-if="$appearNote.myReaction == null" class="ti ti-heart"></i>
+						<i v-else-if="isPakkiHeartReaction($appearNote.myReaction)" class="ti ti-heart-filled" :class="$style.pakkiHeartFilled"></i>
+						<span v-else :class="$style.pakkiCustomReactionWrap">
+							<MkReactionIcon :reaction="$appearNote.myReaction" :emojiUrl="pakkiMyReactionEmojiUrl"/>
+						</span>
 						<p v-if="(appearNote.reactionAcceptance === 'likeOnly' || prefer.s.showReactionsCount || disableReactionsViewer) && $appearNote.reactionCount > 0" :class="$style.noteFooterButtonCount">{{ number($appearNote.reactionCount) }}</p>
 					</button>
+					<template v-else>
+						<button v-if="prefer.s.enableFallbackReactButton && $appearNote.myReaction == null && appearNote.reactionAcceptance !== 'likeOnly' && !disableReactionsViewer" ref="likeButton" :class="$style.noteFooterButton" class="_button" @click="like()">
+							<i class="ti ti-heart"></i>
+						</button>
+						<button ref="reactButton" :class="$style.noteFooterButton" class="_button" @click="toggleReact()">
+							<i v-if="(appearNote.reactionAcceptance === 'likeOnly' || disableReactionsViewer) && $appearNote.myReaction != null" class="ti ti-heart-filled" style="color: var(--MI_THEME-love);"></i>
+							<i v-else-if="$appearNote.myReaction != null" class="ti ti-minus" style="color: var(--MI_THEME-accent);"></i>
+							<i v-else-if="appearNote.reactionAcceptance === 'likeOnly' || disableReactionsViewer" class="ti ti-heart"></i>
+							<i v-else class="ti ti-plus"></i>
+							<p v-if="(appearNote.reactionAcceptance === 'likeOnly' || prefer.s.showReactionsCount || disableReactionsViewer) && $appearNote.reactionCount > 0" :class="$style.noteFooterButtonCount">{{ number($appearNote.reactionCount) }}</p>
+						</button>
+					</template>
 					<button v-if="prefer.s.showClipButtonInNoteFooter" ref="clipButton" class="_button" :class="$style.noteFooterButton" @mousedown.prevent="clip()">
 						<i class="ti ti-paperclip"></i>
 				</button>
@@ -195,6 +253,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</div>
 			</footer>
 		</article>
+	</div>
+	<template v-if="!(isRenote && note.renote == null)">
 		<div :class="$style.tabs">
 			<button class="_button" :class="[$style.tab, { [$style.tabActive]: tab === 'replies' }]" @click="tab = 'replies'"><i class="ti ti-arrow-back-up"></i> {{ i18n.ts.replies }}</button>
 			<button class="_button" :class="[$style.tab, { [$style.tabActive]: tab === 'renotes' }]" @click="tab = 'renotes'"><i class="ti ti-repeat"></i> {{ i18n.ts.renotes }}</button>
@@ -252,7 +312,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { inject, provide, ref, useTemplateRef, markRaw, computed, onMounted, onUnmounted, watch } from 'vue';
 import * as Misskey from 'misskey-js';
+import { ui } from '@@/js/config.js';
+import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
 import { useNote } from '@/composables/use-note.js';
+import { PAKKI_DEFAULT_REACTION, isPakkiHeartReaction, usePakkiReactButton } from '@/composables/use-pakki-react-button.js';
+import { usePakkiRenote } from '@/composables/use-pakki-renote.js';
+import { $i } from '@/i.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import { createRepliesRefreshScheduler } from '@/composables/use-replies-refresh.js';
 import type { NoteChildrenChange } from '@/composables/use-replies-refresh.js';
 import { prefer } from '@/preferences.js';
@@ -316,9 +382,15 @@ const {
 	showTicker,
 
 	renote,
+	quote,
+	checkMyRenoteState,
+	createDirectRenote,
+	deleteDirectRenote,
 	reply,
 	react,
 	reactViaMfmEmoji,
+	reactWithPicker,
+	undoReact,
 	toggleReact,
 	onContextmenu,
 	showMenu,
@@ -342,8 +414,46 @@ const {
 
 provide(DI.mfmEmojiReactCallback, reactViaMfmEmoji);
 
+const isPakkiUi = isPakkiUiMode(ui);
 const disableReactionsViewer = ref(prefer.s.disableReactionsViewer);
 const enableTranslateButton = ref(prefer.s.enableTranslateButton);
+const canPakkiRenote = computed(() => canRenote && (!appearNote.channel || appearNote.channel.allowRenoteToExternal));
+
+const pakkiRenote = usePakkiRenote({
+	getNoteId: () => appearNote.id,
+	getRenoteCount: () => $appearNote.renoteCount,
+	canRenote: () => canPakkiRenote.value,
+	initialIsMyPureRenote: isPakkiUi && isRenote && isMyRenote,
+	checkServerRenoteState: () => checkMyRenoteState(),
+	onCreateRenote: () => createDirectRenote(),
+	onDeleteRenote: () => deleteDirectRenote(),
+});
+
+const pakkiReactState = computed(() => {
+	const reaction = $appearNote.myReaction;
+	if (reaction == null) return 'idle';
+	return isPakkiHeartReaction(reaction) ? 'heart' : 'custom';
+});
+
+const pakkiMyReactionEmojiUrl = computed(() => {
+	const reaction = $appearNote.myReaction;
+	if (reaction == null || isPakkiHeartReaction(reaction)) return undefined;
+	return $appearNote.reactionEmojis[getEmojiNameFromReaction(reaction)];
+});
+
+const pakkiReactBtn = usePakkiReactButton({
+	getMyReaction: () => $appearNote.myReaction,
+	canPickCustom: () => appearNote.reactionAcceptance !== 'likeOnly' && !disableReactionsViewer.value,
+	onQuickHeart: () => {
+		react(PAKKI_DEFAULT_REACTION);
+	},
+	onUndo: () => {
+		undoReact();
+	},
+	onOpenPicker: () => {
+		void reactWithPicker();
+	},
+});
 
 function like() {
 	react(prefer.s.defaultLike);
@@ -424,12 +534,15 @@ function loadConversation() {
 onMounted(() => {
 	loadReplies();
 	loadConversation();
+	if (isPakkiUi && $i != null) {
+		void pakkiRenote.hydrateServerState();
+	}
 });
 
 const keymap = {
 	'r': () => reply(),
 	'e|a|plus': () => react(),
-	'q': () => renote(),
+	'q': () => isPakkiUi ? (canPakkiRenote.value ? quote() : undefined) : renote(),
 	'm': () => showMenu(),
 	'c': () => {
 		if (!prefer.s.showClipButtonInNoteFooter) return;
@@ -483,6 +596,10 @@ const keymap = {
 .replyTo {
 	opacity: 0.7;
 	padding-bottom: 0;
+}
+
+.threadStack {
+	display: contents;
 }
 
 .replyToMore {
@@ -802,5 +919,254 @@ const keymap = {
 	background-size: auto auto;
 	background-image: repeating-linear-gradient(135deg, transparent, transparent 10px, var(--color) 4px, var(--color) 14px);
 	border-radius: 8px;
+}
+
+:global(body[data-ui='pakki']) {
+	.root {
+		background: transparent !important;
+		border-radius: 0 !important;
+	}
+
+	.threadStack {
+		display: block;
+		border-radius: var(--pakki-radius-xl);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface);
+		overflow: clip;
+	}
+
+	.threadStack .replyToMore,
+	.threadStack .replyTo {
+		opacity: 1;
+		margin-bottom: 0;
+		border-radius: 0;
+		background: transparent;
+		padding: 20px 22px 0 22px;
+		--pakki-thread-avatar-col: 44px;
+		--pakki-thread-avatar-gap: 12px;
+	}
+
+	.threadStack .replyToMore + .replyToMore,
+	.threadStack div:has(> .replyToMore) + .replyTo {
+		padding-top: 4px;
+	}
+
+	.renote {
+		padding: 12px 16px 0 16px;
+		color: var(--pakki-fg-muted);
+		font-size: 0.9em;
+	}
+
+	.note {
+		margin-top: 0;
+		padding: 20px 22px;
+		border-radius: 0;
+		background: transparent;
+		font-size: 1.06rem;
+	}
+
+	.noteWithParentThread {
+		padding-top: 4px;
+	}
+
+	.noteHeaderAvatar {
+		width: 44px;
+		height: 44px;
+	}
+
+	@container (max-width: 450px) {
+		.threadStack .replyToMore,
+		.threadStack .replyTo {
+			padding: 16px 16px 0 16px;
+			--pakki-thread-avatar-col: 40px;
+			--pakki-thread-avatar-gap: 12px;
+		}
+
+		.threadStack .replyToMore + .replyToMore,
+		.threadStack div:has(> .replyToMore) + .replyTo {
+			padding-top: 4px;
+		}
+
+		.note {
+			padding: 16px;
+		}
+
+		.noteWithParentThread {
+			padding-top: 4px;
+		}
+
+		.noteHeaderAvatar {
+			width: 40px;
+			height: 40px;
+		}
+	}
+
+	.noteHeaderBody {
+		padding-left: 12px;
+	}
+
+	.noteHeaderUsername {
+		color: var(--pakki-fg-muted);
+		opacity: 1;
+		font-size: 0.84em;
+	}
+
+	.channel {
+		display: none !important;
+	}
+
+	.quoteNote {
+		--pakki-fade-bg: var(--pakki-surface-nested);
+		padding: 14px 16px;
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-nested);
+	}
+
+	.noteFooterButtons {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		width: 100%;
+		gap: 0;
+	}
+
+	.noteFooterButton {
+		flex: 1 1 0;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 0;
+		height: 36px;
+		padding: 6px 4px;
+		opacity: 1;
+		border-radius: var(--pakki-radius-xs);
+		corner-shape: var(--pakki-corner);
+		color: var(--pakki-fg-muted);
+		-webkit-tap-highlight-color: transparent;
+		transition:
+			background-color 140ms var(--pakki-ease-out),
+			color 140ms var(--pakki-ease-out),
+			transform 120ms var(--pakki-ease-press);
+
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				background: var(--pakki-surface-nested);
+				color: var(--MI_THEME-fg);
+			}
+		}
+
+		&:active:not(:disabled) {
+			background: var(--pakki-surface-nested);
+			color: var(--MI_THEME-fg);
+			transform: scale(0.94);
+		}
+
+		&:disabled {
+			opacity: 0.36;
+			cursor: default;
+
+			@media (hover: hover) and (pointer: fine) {
+				&:hover {
+					background: transparent;
+					color: var(--pakki-fg-muted);
+				}
+			}
+		}
+	}
+
+	.noteFooterButtonCount {
+		margin: 0 0 0 5px;
+		font-size: 0.86em;
+	}
+
+	.pakkiRenoteActive {
+		color: var(--MI_THEME-success) !important;
+
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				color: var(--MI_THEME-success) !important;
+			}
+		}
+	}
+
+	.pakkiReactButton {
+		-webkit-touch-callout: none;
+		user-select: none;
+	}
+
+	.pakkiHeartFilled {
+		color: var(--MI_THEME-love);
+	}
+
+	.pakkiCustomReactionWrap {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		font-size: 1.05em;
+		line-height: 1;
+		pointer-events: none;
+
+		img {
+			height: 1.15em;
+			max-width: 1.4em;
+			object-fit: contain;
+			vertical-align: middle;
+		}
+	}
+
+	.tabs {
+		border: none;
+		margin: 12px 0;
+		padding: 4px;
+		gap: 4px;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-control-hover);
+	}
+
+	.tab {
+		border: none;
+		border-radius: var(--pakki-radius-sm);
+		corner-shape: var(--pakki-corner);
+		padding: 8px 10px;
+		color: var(--pakki-fg-muted);
+	}
+
+	.tabActive {
+		border: none;
+		background: var(--pakki-surface-nested);
+		color: var(--MI_THEME-fgHighlighted);
+		font-weight: 700;
+		box-shadow: var(--pakki-shadow-segment);
+	}
+
+	.reactionTab {
+		padding: 5px 10px;
+		border: none;
+		border-radius: var(--pakki-radius-xs);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-control);
+	}
+
+	.reactionTabActive {
+		background: var(--pakki-cta-bg);
+		color: var(--pakki-cta-fg);
+		font-weight: 700;
+	}
+
+	.reply:not(:first-child) {
+		border-top: none;
+	}
+
+	.deleted {
+		margin: 8px 16px;
+		padding: 20px;
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-nested);
+	}
 }
 </style>

@@ -4,7 +4,7 @@
  */
 
 import type * as Misskey from 'misskey-js';
-import type { PakkiThreadNode } from '@/timeline/timeline-thread.js';
+import type { PakkiThreadNode } from './timeline-thread.js';
 
 export const DEFAULT_MAX_VISIBLE_SIBLING_BRANCHES = 2;
 export const DEFAULT_MAX_SERIAL_CHAIN_NODES = 3;

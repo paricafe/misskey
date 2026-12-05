@@ -50,7 +50,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<slot name="suffix"></slot>
 		</div>
 	</div>
-	<div :class="$style.caption"><slot name="caption"></slot></div>
+	<div :class="$style.caption" data-pakki-caption="true"><slot name="caption"></slot></div>
 
 	<MkButton v-if="manualSave && changed" primary :class="$style.save" @click="updated"><i class="ti ti-check"></i> {{ i18n.ts.save }}</MkButton>
 </div>
@@ -341,5 +341,23 @@ defineExpose({
 	height: 100%;
 	pointer-events: auto;
 	color: color(from var(--MI_THEME-fg) srgb r g b / 0.7);
+}
+
+:global(body[data-ui='pakki']) {
+	.inputCore {
+		background: var(--pakki-surface);
+		border: none;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+
+		:global(._panel) & {
+			background: var(--pakki-surface-nested);
+		}
+	}
+
+	.input.focused > .inputCore {
+		border-color: transparent !important;
+		box-shadow: 0 0 0 2px var(--MI_THEME-focus) !important;
+	}
 }
 </style>

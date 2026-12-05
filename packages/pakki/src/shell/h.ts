@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Fragment, createElement as h } from 'react';
+import { Fragment, createElement } from 'react';
 
-export { Fragment, h };
+export const h = createElement;
+export { Fragment };
 
 export function cx(...parts: Array<string | false | null | undefined>): string {
-	return parts.filter((part): part is string => typeof part === 'string' && part.length > 0).join(' ');
+	return parts.filter(Boolean).join(' ');
 }

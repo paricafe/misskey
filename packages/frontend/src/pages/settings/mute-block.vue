@@ -20,7 +20,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<template #label>{{ i18n.ts.wordMute }}</template>
 
 					<div class="_gaps_m">
-						<MkInfo>{{ i18n.ts.wordMuteDescription }}</MkInfo>
+						<MkInfo v-if="!isPakkiUi">{{ i18n.ts.wordMuteDescription }}</MkInfo>
 
 						<SearchMarker
 							:label="i18n.ts.showMutedWord"
@@ -43,7 +43,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<template #label>{{ i18n.ts.hardWordMute }}</template>
 
 					<div class="_gaps_m">
-						<MkInfo>{{ i18n.ts.hardWordMuteDescription }}</MkInfo>
+						<MkInfo v-if="!isPakkiUi">{{ i18n.ts.hardWordMuteDescription }}</MkInfo>
 						<XWordMute :muted="$i.hardMutedWords" @save="saveHardMutedWords"/>
 					</div>
 				</MkFolder>
@@ -174,6 +174,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { ref, computed, watch, markRaw } from 'vue';
 import * as Misskey from 'misskey-js';
+import { ui } from '@@/js/config.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import XEmojiMute from './mute-block.emoji-mute.vue';
 import XInstanceMute from './mute-block.instance-mute.vue';
 import XWordMute from './mute-block.word-mute.vue';
@@ -188,6 +190,8 @@ import { ensureSignin } from '@/i.js';
 import MkInfo from '@/components/MkInfo.vue';
 import MkFolder from '@/components/MkFolder.vue';
 import MkSwitch from '@/components/MkSwitch.vue';
+
+const isPakkiUi = isPakkiUiMode(ui);
 import { prefer } from '@/preferences.js';
 import MkFeatureBanner from '@/components/MkFeatureBanner.vue';
 import { Paginator } from '@/utility/paginator.js';

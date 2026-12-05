@@ -276,4 +276,55 @@ onUnmounted(() => {
 		width: anchor-size(var(--tabAnchorName) width);
 	}
 }
+
+:global(body[data-ui='pakki']) {
+	.tabs {
+		--height: auto;
+		height: auto;
+		padding: 4px 0;
+		font-size: 0.88rem;
+	}
+
+	.tabsInner {
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+		padding: 4px;
+		height: auto;
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+		background: var(--pakki-surface-control);
+
+		&:empty {
+			display: none;
+		}
+	}
+
+	.tab {
+		display: inline-flex;
+		align-items: center;
+		height: 32px;
+		padding: 0 12px;
+		border-radius: var(--pakki-radius-sm);
+		corner-shape: var(--pakki-corner);
+		color: var(--pakki-fg-muted);
+		opacity: 1;
+		transition: color 140ms var(--pakki-ease-out), background-color 140ms var(--pakki-ease-out), box-shadow 140ms var(--pakki-ease-out);
+
+		&:hover {
+			color: var(--MI_THEME-fg);
+		}
+
+		&.active {
+			background: var(--pakki-surface-nested);
+			color: var(--MI_THEME-fgHighlighted);
+			font-weight: 700;
+			box-shadow: var(--pakki-shadow-segment);
+		}
+	}
+
+	.tabHighlight {
+		display: none;
+	}
+}
 </style>

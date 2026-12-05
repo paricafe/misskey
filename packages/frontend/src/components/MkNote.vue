@@ -19,6 +19,9 @@ defineProps<{
 	pinned?: boolean;
 	mock?: boolean;
 	withHardMute?: boolean;
+	embeddedInThread?: boolean;
+	threadContinue?: boolean;
+	threadLineScale?: number;
 }>();
 
 const emit = defineEmits<{
