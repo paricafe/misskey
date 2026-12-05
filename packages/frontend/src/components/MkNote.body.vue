@@ -92,6 +92,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 	<article
 		v-else
+		ref="articleEl"
 		:class="[
 			$style.article,
 			{
@@ -265,12 +266,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 					:data-pakki-react-state="pakkiReactState"
 					:class="[$style.footerButton, $style.pakkiReactButton, { [$style.pakkiReactButtonActive]: $appearNote.myReaction != null }]"
 					class="_button"
-					@pointerdown="pakkiReactBtn.onPointerDown"
-					@pointermove="pakkiReactBtn.onPointerMove"
-					@pointerup="pakkiReactBtn.onPointerEnd"
-					@pointercancel="pakkiReactBtn.onPointerEnd"
-					@pointerleave="pakkiReactBtn.onPointerEnd"
-					@contextmenu="pakkiReactBtn.onContextMenu"
 					@click="pakkiReactBtn.onClick"
 				>
 					<i v-if="$appearNote.myReaction == null" class="ti ti-heart"></i>
@@ -295,7 +290,20 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<button v-if="prefer.s.showClipButtonInNoteFooter" ref="clipButton" :class="$style.footerButton" class="_button" @mousedown.prevent="clip()">
 					<i class="ti ti-paperclip"></i>
 				</button>
-				<button ref="menuButton" :class="$style.footerButton" class="_button" @mousedown.prevent="showMenu()">
+				<button
+					v-if="isPakkiUi"
+					ref="reactionPickerButton"
+					data-pakki-reaction-picker-button="true"
+					:aria-label="i18n.ts.doReaction"
+					:title="i18n.ts.doReaction"
+					:disabled="appearNote.reactionAcceptance === 'likeOnly' || disableReactionsViewer"
+					:class="$style.footerButton"
+					class="_button"
+					@click.stop="reactWithPicker(props.mock ? applyPakkiMockReaction : undefined, reactionPickerButton)"
+				>
+					<i class="ti ti-mood-plus"></i>
+				</button>
+				<button v-else ref="menuButton" :class="$style.footerButton" class="_button" @mousedown.prevent="showMenu()">
 					<i class="ti ti-dots"></i>
 				</button>
 			</footer>
@@ -342,6 +350,7 @@ import type { Keymap } from '@/utility/hotkey.js';
 import { useNote } from '@/composables/use-note.js';
 import { useHeightCollapse } from '@/composables/use-height-collapse.js';
 import { PAKKI_DEFAULT_REACTION, isPakkiHeartReaction, usePakkiReactButton } from '@/composables/use-pakki-react-button.js';
+import { usePakkiNoteCardMenu } from '@/composables/use-pakki-note-card-menu.js';
 import { usePakkiRenote } from '@/composables/use-pakki-renote.js';
 import { isPakkiUiMode } from '@/ui/ui-modes.js';
 import { prefer } from '@/preferences.js';
@@ -396,7 +405,9 @@ const currentClip = inject<Ref<Misskey.entities.Clip> | null>('currentClip', nul
 const currentAntenna = inject<Ref<Misskey.entities.Antenna | null> | null>('currentAntenna', null);
 
 const rootEl = useTemplateRef('rootEl');
+const articleEl = useTemplateRef('articleEl');
 const menuButton = useTemplateRef('menuButton');
+const reactionPickerButton = useTemplateRef('reactionPickerButton');
 const renoteButton = useTemplateRef('renoteButton');
 const renoteTime = useTemplateRef('renoteTime');
 const reactButton = useTemplateRef('reactButton');
@@ -404,6 +415,7 @@ const clipButton = useTemplateRef('clipButton');
 const likeButton = useTemplateRef('likeButton');
 const galleryEl = useTemplateRef('galleryEl');
 const longContentEl = useTemplateRef<HTMLElement>('longContentEl');
+const pakkiDrawerOriginEl = computed(() => (props.embeddedInThread ? articleEl.value : rootEl.value));
 
 const {
 	note,
@@ -439,13 +451,16 @@ const {
 	toggleReact,
 	onContextmenu,
 	showMenu,
+	openPakkiNoteDrawer,
 	clip,
 	showRenoteMenu,
 	translate,
 	blur,
 } = useNote(props, {
 	rootEl,
+	pakkiDrawerOriginEl,
 	menuButton,
+	reactionPickerButton,
 	renoteButton,
 	renoteTime,
 	reactButton,
@@ -471,6 +486,12 @@ watch(() => appearNote.id, () => {
 });
 
 const isPakkiUi = isPakkiUiMode(ui);
+
+usePakkiNoteCardMenu({
+	getOriginEl: () => pakkiDrawerOriginEl.value,
+	isEnabled: () => isPakkiUi && !props.mock,
+	onOpenDrawer: (origin) => openPakkiNoteDrawer(origin),
+});
 const isPakkiThreadMode = computed(() => (
 	!props.embeddedInThread && isPakkiUi && Boolean(appearNote.replyId) && !renoteCollapsed.value && !inReplyToCollapsed.value && !isRenote && !props.pinned
 ));
@@ -1221,7 +1242,7 @@ const keymap = {
 	}
 
 	.renote {
-		padding: 12px 16px 4px 16px;
+		padding: 14px 22px 4px 22px;
 		color: var(--pakki-fg-muted);
 		font-size: 0.88em;
 		line-height: 22px;
@@ -1234,19 +1255,19 @@ const keymap = {
 
 	.collapsedRenoteTarget,
 	.collapsedInReplyTo {
-		padding: 0 16px 10px;
+		padding: 0 22px 10px;
 	}
 
 	.collapsedInReplyTo {
-		padding: 12px 16px 0;
+		padding: 14px 22px 0;
 	}
 
 	.article {
-		padding: 18px 22px;
+		padding: 22px 22px 19px;
 	}
 
 	.embeddedArticle {
-		padding: 4px var(--pakki-thread-edge-px, 22px) 14px var(--pakki-thread-px, 22px);
+		padding: 4px var(--pakki-thread-edge-px, 22px) 19px var(--pakki-thread-px, 22px);
 	}
 
 	.embeddedAvatarCol {
@@ -1281,7 +1302,7 @@ const keymap = {
 		margin-bottom: 0;
 		border-radius: 0;
 		background: transparent;
-		padding: 18px 22px 0 22px;
+		padding: 22px 22px 0 22px;
 	}
 
 	.root .replyToNested {
@@ -1428,6 +1449,12 @@ const keymap = {
 		}
 	}
 
+	.root[data-pakki-press-holding='true'],
+	.embeddedRoot > .embeddedArticle[data-pakki-press-holding='true'] {
+		transform: scale(0.992);
+		transition: transform 160ms var(--pakki-ease-out);
+	}
+
 	.colorBar,
 	.channel {
 		display: none !important;
@@ -1444,14 +1471,27 @@ const keymap = {
 
 	@container (max-width: 450px) {
 		.root:not(.embeddedRoot) {
-			--pakki-thread-px: 16px;
-			--pakki-thread-edge-px: 16px;
+			--pakki-thread-px: 18px;
+			--pakki-thread-edge-px: 18px;
 			--pakki-thread-avatar-col: 36px;
 			--pakki-thread-avatar-gap: 10px;
 		}
 
+		.renote {
+			padding: 12px 18px 4px 18px;
+		}
+
+		.collapsedRenoteTarget,
+		.collapsedInReplyTo {
+			padding: 0 18px 10px;
+		}
+
+		.collapsedInReplyTo {
+			padding: 12px 18px 0;
+		}
+
 		.root .replyTo {
-			padding: 14px 16px 0 16px;
+			padding: 18px 18px 0 18px;
 		}
 
 		.root .replyToNested {
@@ -1459,11 +1499,11 @@ const keymap = {
 		}
 
 		.article {
-			padding: 14px 16px;
+			padding: 18px 18px 15px;
 		}
 
 		.embeddedArticle {
-			padding: 4px var(--pakki-thread-edge-px, 16px) 14px var(--pakki-thread-px, 16px);
+			padding: 4px var(--pakki-thread-edge-px, 18px) 15px var(--pakki-thread-px, 18px);
 		}
 
 		.articleInThread {

@@ -62,7 +62,10 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 		className: cx(styles.leftRail, compact && styles.leftRailCompact, editElevated && styles.leftRailEditing),
 		'aria-label': i18n.ts.menu,
 	},
-	h('div', { className: styles.railTop },
+	h('div', {
+		className: styles.railTop,
+		style: isDragging && trailingShiftY > 0 ? { paddingBottom: `${16 + trailingShiftY}px` } : undefined,
+	},
 		h('div', { className: styles.brandRow },
 			h('button', {
 				type: 'button',

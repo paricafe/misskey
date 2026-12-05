@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { ref, computed, shallowReactive, inject, provide, onBeforeUnmount, watch } from 'vue';
+import { ref, computed, shallowReactive, inject, provide, onBeforeUnmount, watch, markRaw } from 'vue';
 import type { Ref } from 'vue';
 import * as mfm from 'mfm-js';
 import * as Misskey from 'misskey-js';
@@ -29,6 +29,8 @@ import { useTooltip } from '@/composables/use-tooltip.js';
 import { claimAchievement } from '@/utility/achievements.js';
 import { showMovedDialog } from '@/utility/show-moved-dialog.js';
 import { getAppearNote } from '@/utility/get-appear-note.js';
+import MkPakkiNoteActionDrawer from '@/components/MkPakkiNoteActionDrawer.vue';
+import { canTriggerPakkiNoteContextMenu } from '@pakki/note/pakki-note-drawer-utils.js';
 import { prefer } from '@/preferences.js';
 import { store } from '@/store.js';
 import { getPluginHandlers } from '@/plugin.js';
@@ -57,7 +59,9 @@ export interface UseNoteProps {
 
 export interface UseNoteElements {
 	rootEl?: Ref<HTMLElement | null>;
+	pakkiDrawerOriginEl?: Ref<HTMLElement | null>;
 	menuButton?: Ref<HTMLElement | null>;
+	reactionPickerButton?: Ref<HTMLElement | null>;
 	renoteButton?: Ref<HTMLElement | null>;
 	renoteTime?: Ref<HTMLElement | null>;
 	reactButton?: Ref<HTMLElement | null>;
@@ -599,7 +603,7 @@ export function useNote(
 		});
 	}
 
-	async function reactWithPicker(customMockCallback?: (reaction: string) => void): Promise<void> {
+	async function reactWithPicker(customMockCallback?: (reaction: string) => void, anchorEl?: HTMLElement | null): Promise<void> {
 		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
 		if (!isLoggedIn) return;
 		showMovedDialog();
@@ -607,7 +611,7 @@ export function useNote(
 			return react('❤️');
 		}
 		blur();
-		reactionPicker.show(els.reactButton?.value ?? null, rawNote, async (reaction) => {
+		reactionPicker.show(anchorEl ?? els.reactionPickerButton?.value ?? els.reactButton?.value ?? null, rawNote, async (reaction) => {
 			if (props.mock) {
 				customMockCallback?.(reaction);
 				return;
@@ -667,8 +671,44 @@ export function useNote(
 		}
 	}
 
+	function openPakkiNoteDrawer(originOverrideEl?: HTMLElement | null): void {
+		if (props.mock) return;
+		const originEl = originOverrideEl ?? els.pakkiDrawerOriginEl?.value ?? els.rootEl?.value ?? null;
+		const { menu, cleanup } = getNoteMenu({
+			note: rawNote,
+			translating,
+			translation,
+			translationVersion,
+			getTranslationVersion,
+			currentClip: currentClip?.value,
+			currentAntenna: currentAntenna?.value ?? undefined,
+		});
+		if (!originEl) {
+			const fallbackAnchor = els.menuButton?.value ?? els.reactionPickerButton?.value ?? els.reactButton?.value ?? null;
+			os.popupMenu(menu, fallbackAnchor).then(focus).finally(cleanup);
+			return;
+		}
+		const { dispose } = os.popup(MkPakkiNoteActionDrawer, {
+			originEl: markRaw(originEl),
+			items: markRaw(menu),
+		}, {
+			closed: () => {
+				dispose();
+				cleanup();
+				focus();
+			},
+		});
+	}
+
 	function onContextmenu(ev: PointerEvent): void {
 		if (props.mock) return;
+		if (isPakkiUiMode(ui)) {
+			if (!canTriggerPakkiNoteContextMenu(ev.target)) return;
+			ev.preventDefault();
+			ev.stopPropagation();
+			openPakkiNoteDrawer();
+			return;
+		}
 		if (ev.target && isLink(ev.target as HTMLElement)) return;
 		if (window.getSelection()?.toString() !== '') return;
 
@@ -690,7 +730,12 @@ export function useNote(
 	}
 
 	function showMenu(): void {
-		if (props.mock || els.menuButton == null) return;
+		if (props.mock) return;
+		if (isPakkiUiMode(ui)) {
+			openPakkiNoteDrawer();
+			return;
+		}
+		if (els.menuButton == null) return;
 		const { menu, cleanup } = getNoteMenu({
 			note: rawNote,
 			translating,
@@ -834,6 +879,7 @@ export function useNote(
 		toggleReact,
 		onContextmenu,
 		showMenu,
+		openPakkiNoteDrawer,
 		clip,
 		showRenoteMenu,
 		translate,

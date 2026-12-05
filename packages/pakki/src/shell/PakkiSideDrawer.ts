@@ -173,6 +173,9 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 			!isRevealed && mobileStyles.sideDrawerClosed,
 			dragOverRemove && mobileStyles.sideDrawerDropTarget,
 		),
+		style: isDragging && trailingShiftY > 0
+			? { paddingBottom: `calc(24px + ${trailingShiftY}px + env(safe-area-inset-bottom, 0px))` }
+			: undefined,
 		role: isOpen ? 'dialog' : undefined,
 		'aria-modal': isOpen || undefined,
 		'aria-hidden': !isRevealed || undefined,

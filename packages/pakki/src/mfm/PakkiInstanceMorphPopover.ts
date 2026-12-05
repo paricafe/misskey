@@ -14,7 +14,7 @@ import { cx, Fragment, h } from '../shell/h.js';
 import {
 	fetchRemoteInstanceCached,
 	getCachedRemoteInstance,
-	parseCssColorRgb,
+	getInstanceNameStyle,
 	resolveInstanceSummary,
 } from './instance-info.js';
 import { usePakkiMfmContext, usePakkiMfmNavigate } from './mfm-context.js';
@@ -113,7 +113,13 @@ export function PakkiInstanceMorphPopover({
 		? summary.softwareText
 		: (loading ? `@${summary.unicodeHost} …` : `@${summary.unicodeHost}`);
 
-	const rgbChannels = useMemo(() => parseCssColorRgb(summary.themeColor), [summary.themeColor]);
+	const isDark = snapshot?.darkMode ?? (
+		typeof window !== 'undefined' && window.document.documentElement.dataset.colorScheme === 'dark'
+	);
+	const instanceNameStyle = useMemo(
+		() => getInstanceNameStyle(summary.themeColor, isDark),
+		[isDark, summary.themeColor],
+	);
 
 	const syncLogoSize = useCallback(() => {
 		const inner = innerElRef.current;
@@ -314,8 +320,8 @@ export function PakkiInstanceMorphPopover({
 		maxWidth: 356,
 		maxHeight: 220,
 		viewportPadding: 8,
-		startRadiusPx: 8,
-		borderRadiusPx: 18,
+		startRadiusPx: 10,
+		borderRadiusPx: 24,
 		getTriggerBaseOpacity: () => (mutedRef.current ? 0.5 : 1),
 		onBeforeMeasure: syncLogoSize,
 		onAfterMeasure: capturePlan,
@@ -366,11 +372,7 @@ export function PakkiInstanceMorphPopover({
 		closeImmediate();
 	}, [closeImmediate, navigate, onNavigate]);
 
-	const popoverInlineStyle = (
-		rgbChannels
-			? { zIndex, '--inst-rgb': `${rgbChannels[0]} ${rgbChannels[1]} ${rgbChannels[2]}` }
-			: { zIndex }
-	) as CSSProperties;
+	const popoverInlineStyle = { zIndex } as CSSProperties;
 
 	const heroInner = h('span', { className: styles.heroLogoWrap },
 		summary.iconUrl
@@ -395,7 +397,7 @@ export function PakkiInstanceMorphPopover({
 	);
 
 	const nameChildren = [
-		h('span', { key: 'name', ref: nameTextElRef, className: styles.nameText }, summary.name),
+		h('span', { key: 'name', ref: nameTextElRef, className: styles.nameText, style: instanceNameStyle ?? undefined }, summary.name),
 		h('span', { key: 'ext', ref: externalIconElRef, className: styles.externalIconWrap },
 			h('i', { className: cx('ti ti-arrow-up-right', styles.externalIcon) }),
 		),
@@ -404,7 +406,7 @@ export function PakkiInstanceMorphPopover({
 	const popoverNode = isOpen
 		? h('div', {
 			ref: popoverElRef,
-			className: cx(styles.popover, rgbChannels == null && styles.popoverDefaultTint),
+			className: styles.popover,
 			'data-instance-morph-popover': 'true',
 			'data-morph-state': phase,
 			role: 'dialog',
@@ -421,7 +423,7 @@ export function PakkiInstanceMorphPopover({
 				? h('a', {
 					ref: heroLinkRef,
 					href: summary.instanceHref,
-					className: cx(styles.heroLink, rgbChannels == null && styles.heroDefaultTint),
+					className: styles.heroLink,
 					'data-instance-morph-logo-link': 'true',
 					onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => handleInternalNav(ev, summary.instanceHref),
 				}, heroInner)
@@ -430,7 +432,7 @@ export function PakkiInstanceMorphPopover({
 					href: summary.instanceHref,
 					target: '_blank',
 					rel: 'noopener noreferrer',
-					className: cx(styles.heroLink, rgbChannels == null && styles.heroDefaultTint),
+					className: styles.heroLink,
 					'data-instance-morph-logo-link': 'true',
 					onClick: () => closeImmediate(),
 				}, heroInner),

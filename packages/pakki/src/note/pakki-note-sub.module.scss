@@ -204,7 +204,7 @@
 
 :global(body[data-ui='pakki']) {
 	.subRoot {
-		padding: 16px 20px;
+		padding: 22px;
 		font-size: 1em;
 		border-bottom: none;
 		border-radius: var(--pakki-radius-lg);
@@ -288,7 +288,7 @@
 
 	@container (max-width: 450px) {
 		.subRoot {
-			padding: 14px 16px;
+			padding: 18px;
 
 			&.children {
 				padding: 0;

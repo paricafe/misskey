@@ -20,7 +20,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<div
 		v-if="isOpen"
 		ref="popoverEl"
-		:class="[$style.popover, { [$style.popoverDefaultTint]: rgbChannels == null }]"
+		:class="$style.popover"
 		data-instance-morph-popover="true"
 		:data-morph-state="phase"
 		role="dialog"
@@ -38,7 +38,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				v-if="isLocal"
 				ref="heroLinkRef"
 				:to="summary.instanceHref"
-				:class="[$style.heroLink, { [$style.heroDefaultTint]: rgbChannels == null }]"
+				:class="$style.heroLink"
 				data-instance-morph-logo-link="true"
 				@click="closeImmediate"
 			>
@@ -54,7 +54,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				:href="summary.instanceHref"
 				target="_blank"
 				rel="noopener noreferrer"
-				:class="[$style.heroLink, { [$style.heroDefaultTint]: rgbChannels == null }]"
+				:class="$style.heroLink"
 				data-instance-morph-logo-link="true"
 				@click="closeImmediate"
 			>
@@ -73,7 +73,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					data-instance-morph-name="true"
 					@click="closeImmediate"
 				>
-					<span ref="nameTextEl" :class="$style.nameText">{{ summary.name }}</span>
+					<span ref="nameTextEl" :class="$style.nameText" :style="instanceNameStyle ?? undefined">{{ summary.name }}</span>
 					<span ref="externalIconEl" :class="$style.externalIconWrap">
 						<i class="ti ti-arrow-up-right" :class="$style.externalIcon"></i>
 					</span>
@@ -87,7 +87,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					data-instance-morph-name="true"
 					@click="closeImmediate"
 				>
-					<span ref="nameTextEl" :class="$style.nameText">{{ summary.name }}</span>
+					<span ref="nameTextEl" :class="$style.nameText" :style="instanceNameStyle ?? undefined">{{ summary.name }}</span>
 					<span ref="externalIconEl" :class="$style.externalIconWrap">
 						<i class="ti ti-arrow-up-right" :class="$style.externalIcon"></i>
 					</span>
@@ -132,8 +132,9 @@ import type {
 	RelativeSlotRect,
 } from '@/composables/use-morph-popover.js';
 import { i18n } from '@/i18n.js';
+import { store } from '@/store.js';
 import { fetchRemoteInstanceCached, getCachedRemoteInstance, resolveInstanceSummary } from '@/utility/instance-info-cache.js';
-import { parseCssColorRgb } from '@/utility/instance-theme-color.js';
+import { getInstanceNameStyle } from '@/utility/instance-theme-color.js';
 import { lerp, remapProgress } from '@/utility/pakki-motion.js';
 
 type InstanceMorphPlan = {
@@ -199,7 +200,7 @@ const softwareLineText = computed(() => {
 	return `@${summary.value.unicodeHost}`;
 });
 
-const rgbChannels = computed(() => parseCssColorRgb(summary.value.themeColor));
+const instanceNameStyle = computed(() => getInstanceNameStyle(summary.value.themeColor, store.r.darkMode.value));
 
 function syncLogoSize(): void {
 	const inner = innerEl.value;
@@ -397,8 +398,8 @@ const {
 	maxWidth: 356,
 	maxHeight: 220,
 	viewportPadding: 8,
-	startRadiusPx: 8,
-	borderRadiusPx: 18,
+	startRadiusPx: 10,
+	borderRadiusPx: 24,
 	getTriggerBaseOpacity: () => (props.muted ? 0.5 : 1),
 	onBeforeMeasure: syncLogoSize,
 	onAfterMeasure: capturePlan,
@@ -408,9 +409,6 @@ const {
 
 const popoverInlineStyle = computed<Record<string, string | number>>(() => ({
 	zIndex: zIndex.value,
-	...(rgbChannels.value
-		? { '--inst-rgb': `${rgbChannels.value[0]} ${rgbChannels.value[1]} ${rgbChannels.value[2]}` }
-		: {}),
 }));
 
 async function handleTriggerClick(): Promise<void> {
@@ -462,10 +460,12 @@ async function handleTriggerClick(): Promise<void> {
 }
 
 .popover {
-	--inst-bg: color-mix(in srgb, var(--MI_THEME-panel) 54%, rgb(var(--inst-rgb)) 24%);
-	--inst-border: rgb(var(--inst-rgb) / 0.34);
-	--inst-hero-bg: linear-gradient(135deg, rgb(var(--inst-rgb) / 0.24), rgb(var(--inst-rgb) / 0.1));
-	--inst-hover-bg: rgb(var(--inst-rgb) / 0.14);
+	--inst-bg: rgba(255, 255, 255, 0.56);
+	--inst-border: rgba(17, 17, 19, 0.10);
+	--inst-hero-bg: rgba(17, 17, 19, 0.05);
+	--inst-hover-bg: rgba(17, 17, 19, 0.06);
+	--inst-hover-bg-strong: rgba(17, 17, 19, 0.11);
+	--inst-specular: rgba(255, 255, 255, 0.55);
 	--morph-surface: 0;
 
 	position: fixed;
@@ -474,10 +474,10 @@ async function handleTriggerClick(): Promise<void> {
 	box-sizing: border-box;
 	overflow: hidden;
 	transform-origin: 0 0;
-	border-radius: var(--pakki-radius-lg, 18px);
-	corner-shape: var(--pakki-corner, round);
+	border-radius: 24px;
+	corner-shape: round;
 	background: transparent;
-	box-shadow: 0 14px 36px rgb(15 23 42 / calc(0.18 * var(--morph-surface, 0)));
+	box-shadow: 0 14px 36px rgb(15 23 42 / calc(0.16 * var(--morph-surface, 0)));
 	will-change: transform, width, height;
 
 	&[data-morph-state='measuring'] {
@@ -488,13 +488,6 @@ async function handleTriggerClick(): Promise<void> {
 	}
 }
 
-.popoverDefaultTint {
-	--inst-bg: color-mix(in srgb, var(--MI_THEME-panel) 60%, var(--MI_THEME-accent) 18%);
-	--inst-border: color-mix(in srgb, var(--MI_THEME-accent) 28%, transparent);
-	--inst-hero-bg: color-mix(in srgb, var(--MI_THEME-accent) 14%, transparent);
-	--inst-hover-bg: color-mix(in srgb, var(--MI_THEME-accent) 12%, transparent);
-}
-
 .surfaceLayer {
 	position: absolute;
 	inset: 0;
@@ -502,9 +495,10 @@ async function handleTriggerClick(): Promise<void> {
 	border-radius: inherit;
 	corner-shape: inherit;
 	background: var(--inst-bg);
-	-webkit-backdrop-filter: saturate(170%) blur(20px);
-	backdrop-filter: saturate(170%) blur(20px);
+	-webkit-backdrop-filter: saturate(140%) blur(24px);
+	backdrop-filter: saturate(140%) blur(24px);
 	border: 1px solid var(--inst-border);
+	box-shadow: inset 0 0.5px 0 var(--inst-specular);
 	box-sizing: border-box;
 	pointer-events: none;
 	will-change: opacity;
@@ -554,18 +548,14 @@ async function handleTriggerClick(): Promise<void> {
 	flex: 0 0 auto;
 	align-self: stretch;
 	width: var(--inst-logo-size, 76px);
-	border-radius: calc(var(--pakki-radius-lg, 18px) - 7px);
-	corner-shape: var(--pakki-corner, round);
+	border-radius: 14px;
+	corner-shape: round;
 	background: var(--inst-hero-bg);
 	overflow: hidden;
 	text-decoration: none;
 	color: var(--MI_THEME-fg);
 	transform-origin: center center;
 	will-change: transform, opacity;
-}
-
-.heroDefaultTint {
-	background: color-mix(in srgb, var(--MI_THEME-accent) 16%, transparent);
 }
 
 .heroLogoWrap {
@@ -625,8 +615,8 @@ async function handleTriggerClick(): Promise<void> {
 	gap: 8px;
 	padding: 2px 6px;
 	margin: 0 -6px;
-	border-radius: var(--pakki-radius-sm, 10px);
-	corner-shape: var(--pakki-corner, round);
+	border-radius: 12px;
+	corner-shape: round;
 	color: var(--MI_THEME-fgHighlighted, var(--MI_THEME-fg));
 	font-size: 14px;
 	font-weight: 700;
@@ -681,8 +671,8 @@ async function handleTriggerClick(): Promise<void> {
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
-	border-radius: calc(var(--pakki-radius-lg, 18px) - 8px);
-	corner-shape: var(--pakki-corner, round);
+	border-radius: 14px;
+	corner-shape: round;
 	background: var(--inst-hover-bg);
 	color: var(--MI_THEME-fg);
 	font-size: 12.5px;
@@ -694,7 +684,7 @@ async function handleTriggerClick(): Promise<void> {
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
-			background: rgb(var(--inst-rgb, 128 128 128) / 0.22);
+			background: var(--inst-hover-bg-strong);
 		}
 	}
 }
@@ -712,18 +702,13 @@ async function handleTriggerClick(): Promise<void> {
 
 :global(html[data-color-scheme='dark']) {
 	.popover {
-		--inst-bg: color-mix(in srgb, var(--MI_THEME-panel) 50%, rgb(var(--inst-rgb)) 26%);
-		--inst-border: rgb(var(--inst-rgb) / 0.38);
-		--inst-hero-bg: linear-gradient(135deg, rgb(var(--inst-rgb) / 0.28), rgb(var(--inst-rgb) / 0.12));
-		--inst-hover-bg: rgb(var(--inst-rgb) / 0.18);
-		box-shadow: 0 16px 40px rgb(0 0 0 / calc(0.44 * var(--morph-surface, 0)));
-	}
-
-	.popoverDefaultTint {
-		--inst-bg: color-mix(in srgb, var(--MI_THEME-panel) 56%, var(--MI_THEME-accent) 20%);
-		--inst-border: color-mix(in srgb, var(--MI_THEME-accent) 32%, transparent);
-		--inst-hero-bg: color-mix(in srgb, var(--MI_THEME-accent) 18%, transparent);
-		--inst-hover-bg: color-mix(in srgb, var(--MI_THEME-accent) 16%, transparent);
+		--inst-bg: rgba(24, 24, 28, 0.56);
+		--inst-border: rgba(255, 255, 255, 0.14);
+		--inst-hero-bg: rgba(255, 255, 255, 0.07);
+		--inst-hover-bg: rgba(255, 255, 255, 0.08);
+		--inst-hover-bg-strong: rgba(255, 255, 255, 0.14);
+		--inst-specular: rgba(255, 255, 255, 0.12);
+		box-shadow: 0 16px 40px rgb(0 0 0 / calc(0.42 * var(--morph-surface, 0)));
 	}
 }
 </style>

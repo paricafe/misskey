@@ -20,6 +20,14 @@ import {
 	usePakkiNoteContext,
 } from './note-context.js';
 import {
+	PAKKI_NOTE_MENU_CANCEL_MOVE_PX,
+	PAKKI_NOTE_MENU_LONG_PRESS_MS,
+	PAKKI_NOTE_MENU_PRESS_HINT_MS,
+	canTriggerPakkiNoteContextMenu,
+	canTriggerPakkiNoteLongPress,
+	installPakkiClickSwallower,
+} from './pakki-note-drawer-utils.js';
+import {
 	PAKKI_DEFAULT_REACTION,
 	applyPakkiThreadLineDomStyle,
 	checkPakkiNoteWordMute,
@@ -67,12 +75,18 @@ export function usePakkiNoteController({
 	const isMyRenote = me != null && me.id === rawNote.userId;
 
 	const rootElRef = useRef<HTMLDivElement | null>(null);
+	const articleElRef = useRef<HTMLElement | null>(null);
 	const menuButtonRef = useRef<HTMLButtonElement | null>(null);
 	const renoteButtonRef = useRef<HTMLButtonElement | null>(null);
 	const renoteTimeRef = useRef<HTMLButtonElement | null>(null);
 	const reactButtonRef = useRef<HTMLButtonElement | null>(null);
+	const reactionPickerButtonRef = useRef<HTMLButtonElement | null>(null);
 	const clipButtonRef = useRef<HTMLButtonElement | null>(null);
 	const likeButtonRef = useRef<HTMLButtonElement | null>(null);
+	const [drawerState, setDrawerState] = useState<{
+		originEl: HTMLElement;
+		items: readonly PakkiMenuItemInput[];
+	} | null>(null);
 	const longContentRef = useRef<HTMLDivElement | null>(null);
 	const openGalleryRef = useRef<(() => void) | null>(null);
 	const standaloneRootLineRef = useRef<HTMLDivElement | null>(null);
@@ -385,20 +399,25 @@ export function usePakkiNoteController({
 		applyLocalReactionUndo();
 	}, [appearNote.id, applyLocalReactionUndo, mock, myReaction, noteCtx]);
 
-	const openReactionPicker = useCallback(() => {
+	const openReactionPicker = useCallback((anchorOverrideEl?: HTMLElement | null) => {
 		if (appearNote.reactionAcceptance === 'likeOnly' || disableReactionsViewer) {
 			void submitReaction(PAKKI_DEFAULT_REACTION);
 			return;
 		}
 		rootElRef.current?.blur();
 		if (noteCtx?.onOpenReactionPicker) {
-			noteCtx.onOpenReactionPicker(reactButtonRef.current, rawNote, (emoji) => {
+			const anchorEl = anchorOverrideEl ?? reactionPickerButtonRef.current ?? reactButtonRef.current;
+			noteCtx.onOpenReactionPicker(anchorEl, rawNote, (emoji) => {
 				void submitReaction(emoji);
 			});
 			return;
 		}
 		void submitReaction(PAKKI_DEFAULT_REACTION);
 	}, [appearNote.reactionAcceptance, disableReactionsViewer, noteCtx, rawNote, submitReaction]);
+
+	const handleOpenReactionPickerFromFooter = useCallback(() => {
+		openReactionPicker(reactionPickerButtonRef.current);
+	}, [openReactionPicker]);
 
 	const reactBtnHandlers = usePakkiReactButton({
 		getMyReaction: () => myReaction,
@@ -449,12 +468,67 @@ export function usePakkiNoteController({
 		}
 	}, [appearNote.id, canTranslate, mock, noteCtx, setCollapsed, translating, translation]);
 
+	const buildFallbackDrawerItems = useCallback((): PakkiMenuItemInput[] => {
+		const path = notePage(appearNote);
+		const items: PakkiMenuItemInput[] = [{
+			type: 'link',
+			text: pakkiI18n.ts.info,
+			icon: 'ti ti-info-circle',
+			to: path,
+		}, {
+			text: pakkiI18n.ts.copy,
+			icon: 'ti ti-link',
+			action: () => {
+				if (typeof window !== 'undefined' && window.navigator?.clipboard?.writeText) {
+					void window.navigator.clipboard.writeText(path).catch(() => {});
+				}
+				pakkiToast(pakkiI18n.ts.copiedToClipboard);
+			},
+		}];
+		if (canTranslate) {
+			items.push({
+				text: pakkiI18n.ts.translate,
+				icon: 'ti ti-language',
+				action: () => { void handleTranslate(); },
+			});
+		}
+		return items;
+	}, [appearNote, canTranslate, handleTranslate]);
+
+	const closeNoteDrawer = useCallback(() => {
+		setDrawerState(null);
+	}, []);
+
+	const openPakkiNoteDrawer = useCallback((originOverrideEl?: HTMLElement | null) => {
+		if (mock) return;
+		const helpers = {
+			translate: () => { void handleTranslate(); },
+		};
+		const originEl = originOverrideEl ?? (embeddedInThread ? articleElRef.current : rootElRef.current);
+		if (originEl && noteCtx?.onOpenNoteDrawer) {
+			noteCtx.onOpenNoteDrawer(originEl, rawNote, helpers);
+			return;
+		}
+		if (originEl) {
+			const items = noteCtx?.getNoteMenuItems
+				? noteCtx.getNoteMenuItems(rawNote, helpers)
+				: buildFallbackDrawerItems();
+			setDrawerState({ originEl, items });
+			return;
+		}
+		noteCtx?.onOpenNoteMenu?.(reactionPickerButtonRef.current ?? menuButtonRef.current, rawNote, helpers);
+	}, [buildFallbackDrawerItems, embeddedInThread, handleTranslate, mock, noteCtx, rawNote]);
+
 	const handleShowMenu = useCallback(() => {
 		if (mock) return;
+		if (isPakkiUi) {
+			openPakkiNoteDrawer();
+			return;
+		}
 		noteCtx?.onOpenNoteMenu?.(menuButtonRef.current, rawNote, {
 			translate: () => { void handleTranslate(); },
 		});
-	}, [handleTranslate, mock, noteCtx, rawNote]);
+	}, [handleTranslate, isPakkiUi, mock, noteCtx, openPakkiNoteDrawer, rawNote]);
 
 	const handleClip = useCallback(() => {
 		if (mock) return;
@@ -502,6 +576,13 @@ export function usePakkiNoteController({
 
 	const handleContextMenu = useCallback((ev: ReactMouseEvent<HTMLElement>) => {
 		if (mock) return;
+		if (isPakkiUi) {
+			if (!canTriggerPakkiNoteContextMenu(ev.target)) return;
+			ev.preventDefault();
+			ev.stopPropagation();
+			openPakkiNoteDrawer();
+			return;
+		}
 		if (ev.target instanceof Element && ev.target.closest('a, [href]') != null) return;
 		if (typeof window !== 'undefined' && window.getSelection()?.toString() !== '') return;
 		ev.stopPropagation();
@@ -513,7 +594,127 @@ export function usePakkiNoteController({
 		noteCtx?.onOpenNoteContextMenu?.(ev, rawNote, {
 			translate: () => { void handleTranslate(); },
 		});
-	}, [handleTranslate, mock, noteCtx, openReactionPicker, rawNote]);
+	}, [handleTranslate, isPakkiUi, mock, noteCtx, openPakkiNoteDrawer, openReactionPicker, rawNote]);
+
+	useEffect(() => {
+		if (!isPakkiUi || mock || typeof window === 'undefined') return undefined;
+		const targetEl = embeddedInThread ? articleElRef.current : rootElRef.current;
+		if (!targetEl) return undefined;
+
+		let hintTimer: number | null = null;
+		let triggerTimer: number | null = null;
+		let contextBlockTimer: number | null = null;
+		let activePointerId: number | null = null;
+		let startX = 0;
+		let startY = 0;
+		let blockTouchContextMenu = false;
+
+		const clearTimers = () => {
+			if (hintTimer != null) {
+				window.clearTimeout(hintTimer);
+				hintTimer = null;
+			}
+			if (triggerTimer != null) {
+				window.clearTimeout(triggerTimer);
+				triggerTimer = null;
+			}
+			activePointerId = null;
+			delete targetEl.dataset.pakkiPressHolding;
+		};
+
+		const onWindowTouchContextBlock = (ev: MouseEvent) => {
+			if (!blockTouchContextMenu) return;
+			ev.preventDefault();
+			ev.stopPropagation();
+			ev.stopImmediatePropagation?.();
+		};
+
+		const clearContextBlocker = () => {
+			blockTouchContextMenu = false;
+			window.removeEventListener('contextmenu', onWindowTouchContextBlock, true);
+			if (contextBlockTimer != null) {
+				window.clearTimeout(contextBlockTimer);
+				contextBlockTimer = null;
+			}
+		};
+
+		const onPointerDown = (ev: PointerEvent) => {
+			if (ev.pointerType === 'mouse' || ev.isPrimary === false) return;
+			if (!canTriggerPakkiNoteLongPress(ev.target, ev.clientX, ev.clientY)) return;
+			clearTimers();
+			activePointerId = ev.pointerId;
+			startX = ev.clientX;
+			startY = ev.clientY;
+			hintTimer = window.setTimeout(() => {
+				hintTimer = null;
+				if (activePointerId === ev.pointerId) {
+					targetEl.dataset.pakkiPressHolding = 'true';
+				}
+			}, PAKKI_NOTE_MENU_PRESS_HINT_MS);
+			triggerTimer = window.setTimeout(() => {
+				triggerTimer = null;
+				hintTimer = null;
+				activePointerId = null;
+				delete targetEl.dataset.pakkiPressHolding;
+				clearContextBlocker();
+				blockTouchContextMenu = true;
+				window.addEventListener('contextmenu', onWindowTouchContextBlock, true);
+				contextBlockTimer = window.setTimeout(clearContextBlocker, 650);
+				installPakkiClickSwallower({
+					durationMs: 500,
+					ignoreSelector: '[data-pakki-drawer-panel="true"]',
+					events: ['pointerup', 'mouseup', 'touchend', 'click', 'contextmenu'],
+				});
+				openPakkiNoteDrawer(targetEl);
+			}, PAKKI_NOTE_MENU_LONG_PRESS_MS);
+		};
+
+		const onPointerMove = (ev: PointerEvent) => {
+			if (activePointerId == null || ev.pointerId !== activePointerId) return;
+			if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > PAKKI_NOTE_MENU_CANCEL_MOVE_PX) {
+				clearTimers();
+			}
+		};
+
+		const onPointerEnd = (ev: PointerEvent) => {
+			if (activePointerId == null || ev.pointerId !== activePointerId) return;
+			clearTimers();
+		};
+
+		const onScrollCancel = () => {
+			if (activePointerId != null) clearTimers();
+		};
+
+		const onContextMenuTarget = (ev: MouseEvent) => {
+			if (blockTouchContextMenu) {
+				ev.preventDefault();
+				ev.stopPropagation();
+				return;
+			}
+			if (ev.defaultPrevented || !canTriggerPakkiNoteContextMenu(ev.target)) return;
+			ev.preventDefault();
+			ev.stopPropagation();
+			openPakkiNoteDrawer(targetEl);
+		};
+
+		targetEl.addEventListener('pointerdown', onPointerDown, { passive: true });
+		targetEl.addEventListener('pointermove', onPointerMove, { passive: true });
+		targetEl.addEventListener('pointerup', onPointerEnd, { passive: true });
+		targetEl.addEventListener('pointercancel', onPointerEnd, { passive: true });
+		targetEl.addEventListener('contextmenu', onContextMenuTarget);
+		window.addEventListener('scroll', onScrollCancel, { capture: true, passive: true });
+
+		return () => {
+			clearTimers();
+			clearContextBlocker();
+			targetEl.removeEventListener('pointerdown', onPointerDown);
+			targetEl.removeEventListener('pointermove', onPointerMove);
+			targetEl.removeEventListener('pointerup', onPointerEnd);
+			targetEl.removeEventListener('pointercancel', onPointerEnd);
+			targetEl.removeEventListener('contextmenu', onContextMenuTarget);
+			window.removeEventListener('scroll', onScrollCancel, true);
+		};
+	}, [embeddedInThread, isPakkiUi, mock, openPakkiNoteDrawer]);
 
 	const handleNoteClickToOpen = useCallback((ev: ReactMouseEvent<HTMLDivElement>) => {
 		if (mock || !noteCtx?.noteClickToOpen) return;
@@ -597,12 +798,19 @@ export function usePakkiNoteController({
 		isRenote,
 		appearNote,
 		rootElRef,
+		articleElRef,
 		menuButtonRef,
 		renoteButtonRef,
 		renoteTimeRef,
 		reactButtonRef,
+		reactionPickerButtonRef,
 		clipButtonRef,
 		likeButtonRef,
+		drawerOpen: drawerState != null,
+		drawerOriginEl: drawerState?.originEl ?? null,
+		drawerItems: drawerState?.items ?? null,
+		closeNoteDrawer,
+		handleOpenReactionPickerFromFooter,
 		longContentRef,
 		openGalleryRef,
 		standaloneRootLineRef,

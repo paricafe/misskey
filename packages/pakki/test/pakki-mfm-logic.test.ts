@@ -16,10 +16,12 @@ import {
 	fetchRemoteInstanceCached,
 	getCachedRemoteInstance,
 	getInstanceDomainStyle,
+	getInstanceNameStyle,
 	getRelativeLuminance,
 	normalizeMentionGroupMembers,
 	parseCssColorRgb,
 	parseMfmCached,
+	resolveInstanceContrastColor,
 	resolveInstanceSummary,
 	safeParseFloat,
 	toRelativeSlot,
@@ -258,5 +260,22 @@ describe('Batch 1.3 MFM & Morph Popover pure logic', () => {
 		const cachedA = parseMfmCached('hello **world**', false);
 		const cachedB = parseMfmCached('hello **world**', false);
 		expect(cachedA).toBe(cachedB);
+	});
+
+	it('adjusts instance name contrast to WCAG AA threshold across light and dark glass surfaces', () => {
+		const contrastAgainst = (cssColor: string, bgLum: number): number => {
+			const rgb = parseCssColorRgb(cssColor)!;
+			const lum = getRelativeLuminance(rgb);
+			return (Math.max(lum, bgLum) + 0.05) / (Math.min(lum, bgLum) + 0.05);
+		};
+
+		expect(resolveInstanceContrastColor(undefined, false)).toBeNull();
+		const darkened = resolveInstanceContrastColor('#f5f7a0', false)!;
+		expect(contrastAgainst(darkened, 0.89)).toBeGreaterThanOrEqual(4.5);
+
+		const lightened = resolveInstanceContrastColor('#111827', true)!;
+		expect(contrastAgainst(lightened, 0.015)).toBeGreaterThanOrEqual(4.5);
+
+		expect(getInstanceNameStyle('#86b300', false)?.color).toBeTruthy();
 	});
 });

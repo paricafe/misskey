@@ -382,7 +382,7 @@ const {
 	maxWidth: 360,
 	maxHeight: 320,
 	viewportPadding: 8,
-	borderRadiusPx: 16,
+	borderRadiusPx: 24,
 	onAfterMeasure: capturePlan,
 	onBeforeCollapse: capturePlan,
 	onFrame: applyMorphFrame,
@@ -468,8 +468,8 @@ const {
 	box-sizing: border-box;
 	overflow: hidden;
 	transform-origin: 0 0;
-	border-radius: var(--pakki-radius-lg, 16px);
-	corner-shape: var(--pakki-corner, round);
+	border-radius: 24px;
+	corner-shape: round;
 	background: var(--mention-popover-bg);
 	border: 1px solid var(--mention-popover-border);
 	box-shadow: 0 12px 32px rgb(15 23 42 / calc(0.16 * var(--morph-surface, 0)));
@@ -537,9 +537,9 @@ const {
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	padding: 6px 10px;
-	border-radius: calc(var(--pakki-radius-lg, 16px) - 6px);
-	corner-shape: var(--pakki-corner, round);
+	padding: 6px 12px;
+	border-radius: 18px;
+	corner-shape: round;
 	color: var(--MI_THEME-fg);
 	text-decoration: none;
 	font-size: 13.5px;

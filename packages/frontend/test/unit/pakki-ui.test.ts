@@ -1078,7 +1078,7 @@ describe('usePakkiRenote', () => {
 });
 
 describe('usePakkiReactButton', () => {
-	test('identifies heart variants and handles tap, undo, long press, and movement cancellation', () => {
+	test('identifies heart variants and toggles quick heart/undo without long-press picker', () => {
 		expect(isPakkiHeartReaction('❤️')).toBe(true);
 		expect(isPakkiHeartReaction('❤')).toBe(true);
 		expect(isPakkiHeartReaction('🎉')).toBe(false);
@@ -1105,24 +1105,14 @@ describe('usePakkiReactButton', () => {
 				onOpenPicker,
 			});
 
-			handlers.onPointerDown({ pointerType: 'touch', button: 0, clientX: 10, clientY: 10 } as PointerEvent);
-			handlers.onPointerEnd();
 			handlers.onClick({ stopPropagation: vi.fn() } as unknown as Event);
 			expect(onQuickHeart).toHaveBeenCalledTimes(1);
 			expect(onOpenPicker).not.toHaveBeenCalled();
 
-			handlers.onPointerDown({ pointerType: 'touch', button: 0, clientX: 10, clientY: 10 } as PointerEvent);
-			vi.advanceTimersByTime(PAKKI_LONG_PRESS_MS + 10);
+			handlers.onPointerDown();
+			vi.advanceTimersByTime(PAKKI_LONG_PRESS_MS + 50);
 			handlers.onPointerEnd();
-			handlers.onClick({ stopPropagation: vi.fn() } as unknown as Event);
-			expect(onOpenPicker).toHaveBeenCalledTimes(1);
-			expect(onUndo).not.toHaveBeenCalled();
-
-			handlers.onPointerDown({ pointerType: 'touch', button: 0, clientX: 10, clientY: 10 } as PointerEvent);
-			handlers.onPointerMove({ clientX: 10 + PAKKI_MOVE_CANCEL_PX + 5, clientY: 10 } as PointerEvent);
-			vi.advanceTimersByTime(PAKKI_LONG_PRESS_MS + 10);
-			handlers.onPointerEnd();
-			expect(onOpenPicker).toHaveBeenCalledTimes(1);
+			expect(onOpenPicker).not.toHaveBeenCalled();
 
 			myReaction = ':blobcat@.:';
 			handlers.onClick({ stopPropagation: vi.fn() } as unknown as Event);

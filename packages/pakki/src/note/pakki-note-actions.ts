@@ -129,66 +129,23 @@ export function isPakkiHeartReaction(reaction: string | null | undefined): boole
 
 export type UsePakkiReactButtonOptions = {
 	getMyReaction: () => string | null | undefined;
-	canPickCustom: () => boolean;
+	canPickCustom?: () => boolean;
 	onQuickHeart: () => void;
 	onUndo: () => void;
-	onOpenPicker: () => void;
+	onOpenPicker?: () => void;
 };
 
 export function usePakkiReactButton(options: UsePakkiReactButtonOptions) {
 	const optionsRef = useRef(options);
 	optionsRef.current = options;
 
-	const timerRef = useRef<number | null>(null);
-	const startXRef = useRef(0);
-	const startYRef = useRef(0);
-	const suppressNextClickRef = useRef(false);
-
-	const clearLongPress = useCallback(() => {
-		if (timerRef.current != null && typeof window !== 'undefined') {
-			window.clearTimeout(timerRef.current);
-			timerRef.current = null;
-		}
-	}, []);
-
-	useEffect(() => clearLongPress, [clearLongPress]);
-
-	const onPointerDown = useCallback((ev: ReactPointerEvent<HTMLElement>) => {
-		if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-		clearLongPress();
-		suppressNextClickRef.current = false;
-		startXRef.current = ev.clientX;
-		startYRef.current = ev.clientY;
-		if (!optionsRef.current.canPickCustom() || typeof window === 'undefined') return;
-		timerRef.current = window.setTimeout(() => {
-			timerRef.current = null;
-			suppressNextClickRef.current = true;
-			optionsRef.current.onOpenPicker();
-		}, PAKKI_LONG_PRESS_MS);
-	}, [clearLongPress]);
-
-	const onPointerMove = useCallback((ev: ReactPointerEvent<HTMLElement>) => {
-		if (timerRef.current == null) return;
-		if (Math.hypot(ev.clientX - startXRef.current, ev.clientY - startYRef.current) > PAKKI_MOVE_CANCEL_PX) {
-			clearLongPress();
-		}
-	}, [clearLongPress]);
-
-	const onPointerEnd = useCallback(() => {
-		clearLongPress();
-	}, [clearLongPress]);
-
-	const onContextMenu = useCallback((ev: ReactMouseEvent<HTMLElement>) => {
-		ev.preventDefault();
-		ev.stopPropagation();
-	}, []);
+	const onPointerDown = useCallback((_ev: ReactPointerEvent<HTMLElement>) => {}, []);
+	const onPointerMove = useCallback((_ev: ReactPointerEvent<HTMLElement>) => {}, []);
+	const onPointerEnd = useCallback(() => {}, []);
+	const onContextMenu = useCallback((_ev: ReactMouseEvent<HTMLElement>) => {}, []);
 
 	const onClick = useCallback((ev: ReactMouseEvent<HTMLElement>) => {
 		ev.stopPropagation();
-		if (suppressNextClickRef.current) {
-			suppressNextClickRef.current = false;
-			return;
-		}
 		if (optionsRef.current.getMyReaction() == null) {
 			optionsRef.current.onQuickHeart();
 		} else {

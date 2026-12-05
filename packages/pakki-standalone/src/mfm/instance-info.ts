@@ -62,6 +62,53 @@ export function getRelativeLuminance(rgb: [number, number, number]): number {
 	return 0.2126 * linearizeChannel(r) + 0.7152 * linearizeChannel(g) + 0.0722 * linearizeChannel(b);
 }
 
+function contrastRatio(lumA: number, lumB: number): number {
+	const lighter = Math.max(lumA, lumB);
+	const darker = Math.min(lumA, lumB);
+	return (lighter + 0.05) / (darker + 0.05);
+}
+
+const INSTANCE_NAME_TARGET_CONTRAST = 4.5;
+const INSTANCE_NAME_GLASS_LUM_LIGHT = 0.89;
+const INSTANCE_NAME_GLASS_LUM_DARK = 0.015;
+
+export function resolveInstanceContrastColor(themeColor: string | null | undefined, isDark: boolean): string | null {
+	const rgb = parseCssColorRgb(themeColor);
+	if (!rgb) return null;
+	const bgLum = isDark ? INSTANCE_NAME_GLASS_LUM_DARK : INSTANCE_NAME_GLASS_LUM_LIGHT;
+	if (contrastRatio(getRelativeLuminance(rgb), bgLum) >= INSTANCE_NAME_TARGET_CONTRAST) {
+		return themeColor!.trim();
+	}
+
+	const pole: [number, number, number] = isDark ? [255, 255, 255] : [0, 0, 0];
+	let lo = 0;
+	let hi = 1;
+	for (let i = 0; i < 18; i++) {
+		const mid = (lo + hi) / 2;
+		const mixed: [number, number, number] = [
+			rgb[0] + (pole[0] - rgb[0]) * mid,
+			rgb[1] + (pole[1] - rgb[1]) * mid,
+			rgb[2] + (pole[2] - rgb[2]) * mid,
+		];
+		if (contrastRatio(getRelativeLuminance(mixed), bgLum) >= INSTANCE_NAME_TARGET_CONTRAST) {
+			hi = mid;
+		} else {
+			lo = mid;
+		}
+	}
+
+	const roundChannel = isDark ? Math.ceil : Math.floor;
+	const r = roundChannel(rgb[0] + (pole[0] - rgb[0]) * hi);
+	const g = roundChannel(rgb[1] + (pole[1] - rgb[1]) * hi);
+	const b = roundChannel(rgb[2] + (pole[2] - rgb[2]) * hi);
+	return `rgb(${r}, ${g}, ${b})`;
+}
+
+export function getInstanceNameStyle(themeColor: string | null | undefined, isDark: boolean): CSSProperties | null {
+	const resolved = resolveInstanceContrastColor(themeColor, isDark);
+	return resolved ? { color: resolved } : null;
+}
+
 export function getInstanceDomainStyle(themeColor: string | null | undefined): CSSProperties | null {
 	const rgb = parseCssColorRgb(themeColor);
 	if (!rgb) return null;

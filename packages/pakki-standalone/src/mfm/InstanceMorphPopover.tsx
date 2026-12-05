@@ -8,11 +8,12 @@ import { createPortal } from 'react-dom';
 import type * as Misskey from 'misskey-js';
 import { i18n } from '@/core/i18n.js';
 import { lerp, remapProgress } from '@/core/motion.js';
+import { useStoreVal } from '@/core/preferences.js';
 import { navigateTo } from '@/core/router.js';
 import {
 	fetchRemoteInstanceCached,
 	getCachedRemoteInstance,
-	parseCssColorRgb,
+	getInstanceNameStyle,
 	resolveInstanceSummary,
 } from '@/mfm/instance-info.js';
 import styles from '@/mfm/instance-morph-popover.module.scss';
@@ -88,7 +89,11 @@ export const InstanceMorphPopover = memo(({
 		return `@${summary.unicodeHost}`;
 	}, [loading, summary.softwareText, summary.unicodeHost]);
 
-	const rgbChannels = useMemo(() => parseCssColorRgb(summary.themeColor), [summary.themeColor]);
+	const darkMode = useStoreVal('darkMode');
+	const instanceNameStyle = useMemo(
+		() => getInstanceNameStyle(summary.themeColor, darkMode),
+		[darkMode, summary.themeColor],
+	);
 
 	const syncLogoSize = useCallback(() => {
 		const inner = innerEl.current;
@@ -299,8 +304,8 @@ export const InstanceMorphPopover = memo(({
 		maxWidth: 356,
 		maxHeight: 220,
 		viewportPadding: 8,
-		startRadiusPx: 8,
-		borderRadiusPx: 18,
+		startRadiusPx: 10,
+		borderRadiusPx: 24,
 		onBeforeMeasure: syncLogoSize,
 		onAfterMeasure: capturePlan,
 		onBeforeCollapse: capturePlan,
@@ -309,10 +314,7 @@ export const InstanceMorphPopover = memo(({
 
 	const popoverInlineStyle = useMemo<CSSProperties>(() => ({
 		zIndex,
-		...(rgbChannels
-			? { '--inst-rgb': `${rgbChannels[0]} ${rgbChannels[1]} ${rgbChannels[2]}` }
-			: {}),
-	} as CSSProperties), [rgbChannels, zIndex]);
+	} as CSSProperties), [zIndex]);
 
 	const handleTriggerClick = useCallback(async (ev: React.MouseEvent<HTMLButtonElement>) => {
 		ev.stopPropagation();
@@ -359,7 +361,7 @@ export const InstanceMorphPopover = memo(({
 			{isOpen && createPortal(
 				<div
 					ref={popoverEl}
-					className={cx(styles.popover, rgbChannels == null && styles.popoverDefaultTint)}
+					className={styles.popover}
 					data-instance-morph-popover="true"
 					data-morph-state={phase}
 					data-pakki-layer-z={zIndex}
@@ -379,7 +381,7 @@ export const InstanceMorphPopover = memo(({
 							href={summary.instanceHref}
 							target={isLocal ? undefined : '_blank'}
 							rel={isLocal ? undefined : 'noopener noreferrer'}
-							className={cx(styles.heroLink, rgbChannels == null && styles.heroDefaultTint)}
+							className={styles.heroLink}
 							data-instance-morph-logo-link="true"
 							onClick={(ev) => {
 								if (isLocal) {
@@ -417,7 +419,7 @@ export const InstanceMorphPopover = memo(({
 									}
 								}}
 							>
-								<span ref={nameTextEl} className={styles.nameText}>{summary.name}</span>
+								<span ref={nameTextEl} className={styles.nameText} style={instanceNameStyle ?? undefined}>{summary.name}</span>
 								<span ref={externalIconEl} className={styles.externalIconWrap}>
 									<Icon name="arrow-up-right" size={14} className={styles.externalIcon} />
 								</span>

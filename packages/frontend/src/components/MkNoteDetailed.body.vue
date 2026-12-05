@@ -11,7 +11,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	:class="$style.root"
 	tabindex="0"
 >
-	<div :class="$style.threadStack">
+	<div ref="threadStackEl" :class="$style.threadStack">
 		<div v-if="appearNote.reply && appearNote.reply.replyId">
 			<div v-if="!conversationLoaded" style="padding: 16px">
 				<MkButton style="margin: 0 auto;" primary rounded @click="loadConversation">{{ i18n.ts.loadConversation }}</MkButton>
@@ -217,12 +217,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 						:data-pakki-react-state="pakkiReactState"
 						class="_button"
 						:class="[$style.noteFooterButton, $style.pakkiReactButton, { [$style.pakkiReactButtonActive]: $appearNote.myReaction != null }]"
-						@pointerdown="pakkiReactBtn.onPointerDown"
-						@pointermove="pakkiReactBtn.onPointerMove"
-						@pointerup="pakkiReactBtn.onPointerEnd"
-						@pointercancel="pakkiReactBtn.onPointerEnd"
-						@pointerleave="pakkiReactBtn.onPointerEnd"
-						@contextmenu="pakkiReactBtn.onContextMenu"
 						@click="pakkiReactBtn.onClick"
 					>
 						<i v-if="$appearNote.myReaction == null" class="ti ti-heart"></i>
@@ -247,7 +241,20 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<button v-if="prefer.s.showClipButtonInNoteFooter" ref="clipButton" class="_button" :class="$style.noteFooterButton" @mousedown.prevent="clip()">
 						<i class="ti ti-paperclip"></i>
 				</button>
-				<button ref="menuButton" class="_button" :class="$style.noteFooterButton" @mousedown.prevent="showMenu()">
+				<button
+					v-if="isPakkiUi"
+					ref="reactionPickerButton"
+					data-pakki-reaction-picker-button="true"
+					:aria-label="i18n.ts.doReaction"
+					:title="i18n.ts.doReaction"
+					:disabled="appearNote.reactionAcceptance === 'likeOnly' || disableReactionsViewer"
+					class="_button"
+					:class="$style.noteFooterButton"
+					@click.stop="reactWithPicker(undefined, reactionPickerButton)"
+				>
+					<i class="ti ti-mood-plus"></i>
+				</button>
+				<button v-else ref="menuButton" class="_button" :class="$style.noteFooterButton" @mousedown.prevent="showMenu()">
 					<i class="ti ti-dots"></i>
 				</button>
 				</div>
@@ -316,6 +323,7 @@ import { ui } from '@@/js/config.js';
 import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
 import { useNote } from '@/composables/use-note.js';
 import { PAKKI_DEFAULT_REACTION, isPakkiHeartReaction, usePakkiReactButton } from '@/composables/use-pakki-react-button.js';
+import { usePakkiNoteCardMenu } from '@/composables/use-pakki-note-card-menu.js';
 import { usePakkiRenote } from '@/composables/use-pakki-renote.js';
 import { $i } from '@/i.js';
 import { isPakkiUiMode } from '@/ui/ui-modes.js';
@@ -355,7 +363,9 @@ const props = withDefaults(defineProps<{
 const inChannel = inject(DI.inChannel, null);
 
 const rootEl = useTemplateRef('rootEl');
+const threadStackEl = useTemplateRef('threadStackEl');
 const menuButton = useTemplateRef('menuButton');
+const reactionPickerButton = useTemplateRef('reactionPickerButton');
 const renoteButton = useTemplateRef('renoteButton');
 const renoteTime = useTemplateRef('renoteTime');
 const reactButton = useTemplateRef('reactButton');
@@ -394,13 +404,16 @@ const {
 	toggleReact,
 	onContextmenu,
 	showMenu,
+	openPakkiNoteDrawer,
 	clip,
 	showRenoteMenu,
 	translate,
 	blur,
 } = useNote(props, {
 	rootEl,
+	pakkiDrawerOriginEl: threadStackEl,
 	menuButton,
+	reactionPickerButton,
 	renoteButton,
 	renoteTime,
 	reactButton,
@@ -415,6 +428,12 @@ const {
 provide(DI.mfmEmojiReactCallback, reactViaMfmEmoji);
 
 const isPakkiUi = isPakkiUiMode(ui);
+
+usePakkiNoteCardMenu({
+	getOriginEl: () => threadStackEl.value,
+	isEnabled: () => isPakkiUi,
+	onOpenDrawer: (origin) => openPakkiNoteDrawer(origin),
+});
 const disableReactionsViewer = ref(prefer.s.disableReactionsViewer);
 const enableTranslateButton = ref(prefer.s.enableTranslateButton);
 const canPakkiRenote = computed(() => canRenote && (!appearNote.channel || appearNote.channel.allowRenoteToExternal));
@@ -933,6 +952,11 @@ const keymap = {
 		corner-shape: var(--pakki-corner);
 		background: var(--pakki-surface);
 		overflow: clip;
+		transition: transform 160ms var(--pakki-ease-out);
+
+		&[data-pakki-press-holding='true'] {
+			transform: scale(0.992);
+		}
 	}
 
 	.threadStack .replyToMore,
@@ -941,7 +965,7 @@ const keymap = {
 		margin-bottom: 0;
 		border-radius: 0;
 		background: transparent;
-		padding: 20px 22px 0 22px;
+		padding: 22px 22px 0 22px;
 		--pakki-thread-avatar-col: 44px;
 		--pakki-thread-avatar-gap: 12px;
 	}
@@ -952,14 +976,14 @@ const keymap = {
 	}
 
 	.renote {
-		padding: 12px 16px 0 16px;
+		padding: 14px 22px 0 22px;
 		color: var(--pakki-fg-muted);
 		font-size: 0.9em;
 	}
 
 	.note {
 		margin-top: 0;
-		padding: 20px 22px;
+		padding: 22px 22px 18px;
 		border-radius: 0;
 		background: transparent;
 		font-size: 1.06rem;
@@ -977,7 +1001,7 @@ const keymap = {
 	@container (max-width: 450px) {
 		.threadStack .replyToMore,
 		.threadStack .replyTo {
-			padding: 16px 16px 0 16px;
+			padding: 18px 18px 0 18px;
 			--pakki-thread-avatar-col: 40px;
 			--pakki-thread-avatar-gap: 12px;
 		}
@@ -987,8 +1011,12 @@ const keymap = {
 			padding-top: 4px;
 		}
 
+		.renote {
+			padding: 12px 18px 0 18px;
+		}
+
 		.note {
-			padding: 16px;
+			padding: 18px 18px 14px;
 		}
 
 		.noteWithParentThread {
@@ -1029,6 +1057,7 @@ const keymap = {
 		align-items: center;
 		justify-content: space-between;
 		width: 100%;
+		margin-bottom: -6px;
 		gap: 0;
 	}
 

@@ -18,6 +18,12 @@ import { pakkiStorage } from '@/core/storage.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
 import { parseMfmCached } from '@/mfm/mfm-cache.js';
 import { NoteActions } from '@/note/NoteActions.js';
+import { NoteActionDrawer } from '@/note/NoteActionDrawer.js';
+import {
+	buildStandaloneNoteMenuItems,
+	useStandaloneNoteCardDrawer,
+	type StandaloneDrawerItemInput,
+} from '@/note/note-action-drawer-utils.js';
 import styles from '@/note/note-card.module.scss';
 import { applyMockReactionToNote, checkNoteWordMute, extractUrlFromMfm, getAppearNote, getNoteSummary } from '@/note/note-helpers.js';
 import { NoteHeader } from '@/note/NoteHeader.js';
@@ -191,6 +197,37 @@ export const NoteCard = memo(({
 		}
 	}, [inst.langs, liveAppearNote.id, liveAppearNote.text, translating, translation]);
 
+	const rootRef = useRef<HTMLDivElement | null>(null);
+	const articleRef = useRef<HTMLElement | null>(null);
+	const [drawerState, setDrawerState] = useState<{
+		originEl: HTMLElement;
+		items: readonly StandaloneDrawerItemInput[];
+	} | null>(null);
+
+	const getDrawerOriginEl = useCallback(
+		() => (embeddedInThread ? articleRef.current : rootRef.current),
+		[embeddedInThread],
+	);
+
+	const handleOpenDrawer = useCallback((originEl: HTMLElement) => {
+		if (mock) return;
+		const items = buildStandaloneNoteMenuItems({
+			rawNote: liveRawNote,
+			appearNote: liveAppearNote,
+			me,
+			disableReactionsViewer,
+			mock,
+			onTranslate: canTranslate && !translating && !translation ? () => { void handleTranslate(); } : undefined,
+		});
+		setDrawerState({ originEl, items });
+	}, [canTranslate, disableReactionsViewer, handleTranslate, liveAppearNote, liveRawNote, me, mock, translating, translation]);
+
+	useStandaloneNoteCardDrawer({
+		getOriginEl: getDrawerOriginEl,
+		disabled: mock,
+		onOpenDrawer: handleOpenDrawer,
+	});
+
 	const handleBodyClick = useCallback((ev: MouseEvent<HTMLDivElement>) => {
 		if (mock || !noteClickToOpenPref) return;
 		if (ev.target instanceof Element && ev.target.closest('a, button, [role="button"], input, textarea, summary, label') != null) {
@@ -227,6 +264,7 @@ export const NoteCard = memo(({
 
 	return (
 		<div
+			ref={rootRef}
 			className={cx(styles.root, embeddedInThread && styles.embeddedRoot, skipRender && styles.skipRender)}
 			tabIndex={0}
 		>
@@ -329,6 +367,7 @@ export const NoteCard = memo(({
 				</div>
 			) : (
 				<article
+					ref={articleRef}
 					className={cx(
 						styles.article,
 						embeddedInThread && styles.embeddedArticle,
@@ -533,6 +572,13 @@ export const NoteCard = memo(({
 						/>
 					</div>
 				</article>
+			)}
+			{drawerState && (
+				<NoteActionDrawer
+					originEl={drawerState.originEl}
+					items={drawerState.items}
+					onClose={() => setDrawerState(null)}
+				/>
 			)}
 		</div>
 	);

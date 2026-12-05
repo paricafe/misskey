@@ -5,7 +5,6 @@
 
 import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type * as Misskey from 'misskey-js';
-import { url as localUrl } from '@@/js/config.js';
 import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
 import { pakkiApi } from '@/core/api.js';
 import { adjustNoteRenoteCount, applyNoteUpdatedEvent, markNoteDeleted, markNoteUnrenoted } from '@/core/entity-store.js';
@@ -13,23 +12,15 @@ import { i18n } from '@/core/i18n.js';
 import { Icon } from '@/ui/index.js';
 import {
 	alertDialog,
-	confirmDialog,
-	getOverlaySnapshot,
-	openContextMenu,
 	openPostForm,
 	openReactionPicker,
 	showToast,
-	type ContextMenuItem,
 } from '@/core/overlay.js';
 import { openAddToClipModal } from '@/views/collections/AddToClipModal.js';
-import { openReportAbuseModal } from '@/views/features/ReportAbuseModal.js';
-import { copyToClipboard } from '@/core/pakki-copy.js';
 import { usePref, useStoreVal } from '@/core/preferences.js';
-import { getAccount, getCustomEmoji, patchAccount } from '@/core/session.js';
+import { getAccount, getCustomEmoji } from '@/core/session.js';
 import {
 	PAKKI_DEFAULT_REACTION,
-	PAKKI_LONG_PRESS_MS,
-	PAKKI_MOVE_CANCEL_PX,
 	formatNumberCount,
 	getPakkiMyRenoteId,
 	getPakkiMyRenoted,
@@ -42,8 +33,6 @@ import {
 import { ReactionIcon } from '@/note/NoteReactions.js';
 import styles from '@/note/note-card.module.scss';
 import { cx } from '@/shell/h.js';
-
-const favoritedNoteState = new Map<string, boolean>();
 
 export const NoteActions = memo(({
 	rawNote,
@@ -70,9 +59,7 @@ export const NoteActions = memo(({
 	const storedLocalOnly = useStoreVal('localOnly');
 
 	const reactBtnRef = useRef<HTMLButtonElement | null>(null);
-	const longPressTimerRef = useRef<number | null>(null);
-	const startPosRef = useRef({ x: 0, y: 0 });
-	const suppressClickRef = useRef(false);
+	const reactionPickerBtnRef = useRef<HTMLButtonElement | null>(null);
 	const [renoteBusy, setRenoteBusy] = useState(false);
 
 	useEffect(() => {
@@ -138,15 +125,6 @@ export const NoteActions = memo(({
 			await alertDialog(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
 		}
 	}, [appearNote.id, appearNote.myReaction, me, mock, onMockUpdateReaction]);
-
-	const clearLongPress = useCallback(() => {
-		if (longPressTimerRef.current != null) {
-			window.clearTimeout(longPressTimerRef.current);
-			longPressTimerRef.current = null;
-		}
-	}, []);
-
-	useEffect(() => clearLongPress, [clearLongPress]);
 
 	const toggleRenote = useCallback(async () => {
 		if (renoteBusy || !canRenote) return;
@@ -247,166 +225,6 @@ export const NoteActions = memo(({
 		storedNoteVis,
 	]);
 
-	const showMenu = useCallback((ev: React.MouseEvent<HTMLButtonElement>) => {
-		ev.stopPropagation();
-		const rect = ev.currentTarget.getBoundingClientRect();
-		const noteUrl = `${localUrl}/notes/${appearNote.id}`;
-
-		const buildItems = (isFavorited: boolean): ContextMenuItem[] => {
-			const isPinned = Boolean(me?.pinnedNoteIds?.includes(appearNote.id));
-			const isMyAppearNote = Boolean(me && me.id === appearNote.userId);
-			const items: ContextMenuItem[] = [
-				{
-					text: i18n.ts.copyLink,
-					icon: 'ti ti-link',
-					action: () => {
-						copyToClipboard(noteUrl);
-					},
-				},
-				...(appearNote.text ? [{
-					text: i18n.ts.copyContent,
-					icon: 'ti ti-copy',
-					action: () => {
-						copyToClipboard(appearNote.text ?? '');
-					},
-				}] : []),
-				...((appearNote.url || appearNote.uri) && appearNote.user.host ? [{
-					text: i18n.ts.showOnRemote,
-					icon: 'ti ti-external-link',
-					action: () => {
-						window.open(appearNote.url ?? appearNote.uri ?? noteUrl, '_blank', 'noopener,noreferrer');
-					},
-				}] : []),
-				{
-					text: i18n.ts.share,
-					icon: 'ti ti-share',
-					action: async () => {
-						if (typeof window !== 'undefined' && typeof window.navigator?.share === 'function') {
-							await window.navigator.share({ url: noteUrl, text: appearNote.text ?? undefined }).catch(() => {});
-							return;
-						}
-						if (!mock) {
-							openPostForm({ initialText: `\n${noteUrl}` });
-						} else {
-							copyToClipboard(noteUrl);
-						}
-					},
-				},
-			];
-			if (me) {
-				if (canPickCustom) {
-					items.push({
-						text: i18n.ts.reaction,
-						icon: 'ti ti-mood-happy',
-						action: () => {
-							openReactionPicker(reactBtnRef.current, (emoji) => {
-								void sendReaction(emoji);
-							}, { mode: 'reaction' });
-						},
-					});
-				}
-				items.push(
-					{
-						text: i18n.ts.clip,
-						icon: 'ti ti-paperclip',
-						action: () => {
-							if (!mock) openAddToClipModal(appearNote);
-						},
-					},
-					{
-						text: isFavorited ? i18n.ts.unfavorite : i18n.ts.favorite,
-						icon: isFavorited ? 'ti ti-star-off' : 'ti ti-star',
-						action: async () => {
-							try {
-								if (isFavorited) {
-									await pakkiApi('notes/favorites/delete', { noteId: appearNote.id });
-									favoritedNoteState.set(appearNote.id, false);
-									showToast(i18n.ts.unfavorite);
-								} else {
-									await pakkiApi('notes/favorites/create', { noteId: appearNote.id });
-									favoritedNoteState.set(appearNote.id, true);
-									showToast(i18n.ts.favorite);
-								}
-							} catch (err) {
-								await alertDialog(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
-							}
-						},
-					},
-				);
-			}
-			if (me && me.id === rawNote.userId) {
-				if (isMyAppearNote) {
-					items.push({
-						text: isPinned ? i18n.ts.unpin : i18n.ts.pin,
-						icon: isPinned ? 'ti ti-pinned-off' : 'ti ti-pin',
-						action: async () => {
-							try {
-								const endpoint = isPinned ? 'i/unpin' : 'i/pin';
-								const updated = await pakkiApi<Misskey.entities.MeDetailed>(endpoint, { noteId: appearNote.id });
-								patchAccount(updated);
-								showToast(isPinned ? i18n.ts.unpin : i18n.ts.pin);
-							} catch (err) {
-								await alertDialog(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
-							}
-						},
-					});
-				}
-				items.push(
-					{ type: 'divider' },
-					{
-						text: i18n.ts.delete,
-						icon: 'ti ti-trash',
-						danger: true,
-						action: async () => {
-							const preview = (rawNote.text ?? appearNote.text)?.slice(0, 32) || rawNote.id;
-							const ok = await confirmDialog(i18n.tsx.deleteAreYouSure({ x: preview }));
-							if (!ok) return;
-							try {
-								await pakkiApi('notes/delete', { noteId: rawNote.id });
-								markNoteDeleted(rawNote.id);
-							} catch (err) {
-								await alertDialog(err instanceof Error ? err.message : i18n.ts.somethingHappened, 'error');
-							}
-						},
-					},
-				);
-			} else if (me) {
-				items.push(
-					{ type: 'divider' },
-					{
-						text: i18n.ts.reportAbuse,
-						icon: 'ti ti-exclamation-circle',
-						danger: true,
-						action: () => {
-							if (mock) return;
-							openReportAbuseModal({
-								user: appearNote.user,
-								initialComment: `${noteUrl}\n-----\n`,
-							});
-						},
-					},
-				);
-			}
-			return items;
-		};
-
-		const cachedFav = favoritedNoteState.get(appearNote.id);
-		const initialItems = buildItems(cachedFav ?? false);
-		openContextMenu(initialItems, rect.left, rect.bottom + 4);
-		if (me && cachedFav === undefined && !mock) {
-			void pakkiApi<{ isFavorited?: boolean }>('notes/state', { noteId: appearNote.id })
-				.then((state) => {
-					const isFav = Boolean(state?.isFavorited);
-					favoritedNoteState.set(appearNote.id, isFav);
-					const curMenu = getOverlaySnapshot().modals.contextMenu;
-					if (isFav && curMenu && curMenu.items === initialItems) {
-						openContextMenu(buildItems(isFav), rect.left, rect.bottom + 4);
-					}
-				})
-				.catch(() => {});
-		}
-	}, [appearNote, canPickCustom, me, mock, rawNote.id, rawNote.text, rawNote.userId, sendReaction]);
-
 	const myReaction = appearNote.myReaction;
 	const reactState = myReaction == null ? 'idle' : isPakkiHeartReaction(myReaction) ? 'heart' : 'custom';
 	const customEmojiUrl = myReaction && !isPakkiHeartReaction(myReaction)
@@ -490,45 +308,8 @@ export const NoteActions = memo(({
 				aria-pressed={myReaction != null}
 				title={i18n.ts.reaction}
 				className={cx('_button', footerButtonClass, styles.pakkiReactButton, myReaction != null && styles.pakkiReactButtonActive)}
-				onPointerDown={(ev) => {
-					if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-					clearLongPress();
-					suppressClickRef.current = false;
-					startPosRef.current = { x: ev.clientX, y: ev.clientY };
-					if (!canPickCustom) return;
-					longPressTimerRef.current = window.setTimeout(() => {
-						longPressTimerRef.current = null;
-						suppressClickRef.current = true;
-						openReactionPicker(reactBtnRef.current, (emoji) => {
-							void sendReaction(emoji);
-						});
-					}, PAKKI_LONG_PRESS_MS);
-				}}
-				onPointerMove={(ev) => {
-					if (longPressTimerRef.current == null) return;
-					if (Math.hypot(ev.clientX - startPosRef.current.x, ev.clientY - startPosRef.current.y) > PAKKI_MOVE_CANCEL_PX) {
-						clearLongPress();
-					}
-				}}
-				onPointerUp={clearLongPress}
-				onPointerCancel={clearLongPress}
-				onPointerLeave={clearLongPress}
-				onContextMenu={(ev) => {
-					ev.preventDefault();
-					ev.stopPropagation();
-					if (canPickCustom) {
-						clearLongPress();
-						openReactionPicker(reactBtnRef.current, (emoji) => {
-							void sendReaction(emoji);
-						}, { mode: 'reaction' });
-					}
-				}}
 				onClick={(ev) => {
 					ev.stopPropagation();
-					if (suppressClickRef.current) {
-						suppressClickRef.current = false;
-						return;
-					}
 					if (myReaction == null) {
 						void sendReaction(PAKKI_DEFAULT_REACTION);
 					} else {
@@ -567,14 +348,22 @@ export const NoteActions = memo(({
 			)}
 
 			<button
+				ref={reactionPickerBtnRef}
 				type="button"
-				aria-label={i18n.ts.more}
-				aria-haspopup="menu"
-				title={i18n.ts.more}
+				data-pakki-reaction-picker-button="true"
+				aria-label={i18n.ts.doReaction}
+				title={i18n.ts.doReaction}
+				disabled={!canPickCustom}
 				className={cx('_button', footerButtonClass)}
-				onClick={showMenu}
+				onClick={(ev) => {
+					ev.stopPropagation();
+					if (!canPickCustom) return;
+					openReactionPicker(reactionPickerBtnRef.current, (emoji) => {
+						void sendReaction(emoji);
+					}, { mode: 'reaction' });
+				}}
 			>
-				<Icon name="dots" />
+				<Icon name="mood-plus" />
 			</button>
 		</footer>
 	);

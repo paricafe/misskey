@@ -21,6 +21,8 @@ export * from './PakkiSubNoteContent.js';
 export * from './PakkiNoteSimple.js';
 export * from './PakkiNoteSub.js';
 export * from './pakki-note-actions.js';
+export * from './pakki-note-drawer-utils.js';
+export * from './PakkiNoteActionDrawer.js';
 export * from './pakki-thread-morph.js';
 export * from './usePakkiNoteController.js';
 export * from './PakkiNoteParts.js';

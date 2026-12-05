@@ -1,0 +1,748 @@
+<!--
+SPDX-FileCopyrightText: syuilo and misskey-project
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
+<template>
+<div
+	role="presentation"
+	data-pakki-note-action-drawer-root="true"
+	:class="$style.overlayRoot"
+	:style="{ zIndex }"
+	@keydown.esc.prevent.stop="requestClose()"
+>
+	<div
+		ref="backdropEl"
+		data-pakki-drawer-backdrop="true"
+		:class="$style.backdrop"
+		@pointerdown.prevent.stop="onBackdropPointerDown"
+		@pointerup.prevent.stop
+		@mousedown.prevent.stop
+		@mouseup.prevent.stop
+		@touchstart.prevent.stop
+		@touchend.prevent.stop
+		@wheel.prevent.stop
+		@click.prevent.stop
+		@contextmenu.prevent.stop
+	></div>
+
+	<div
+		ref="floatingCardEl"
+		data-pakki-drawer-floating-card="true"
+		:class="$style.floatingCardWrap"
+		:style="{
+			left: `${layout.cardLeft}px`,
+			top: `${layout.originTop}px`,
+			width: `${layout.cardWidth}px`,
+		}"
+		@pointerdown.stop
+		@wheel.prevent.stop
+		@click.stop
+		@contextmenu.prevent.stop
+	>
+		<div ref="cardCloneHostEl" :class="$style.floatingCardInner"></div>
+		<div v-if="layout.cardClipped" :class="$style.floatingCardFade"></div>
+	</div>
+
+	<div
+		ref="drawerViewportEl"
+		:class="$style.drawerViewport"
+		:style="{
+			left: `${layout.drawerLeft}px`,
+			width: `${layout.drawerWidth}px`,
+			paddingTop: `${layout.drawerGap}px`,
+		}"
+		@pointerdown.stop
+		@click.stop
+		@contextmenu.prevent.stop
+	>
+		<div
+			ref="drawerPanelEl"
+			role="menu"
+			tabindex="-1"
+			data-pakki-drawer-panel="true"
+			:aria-label="i18n.ts.menu"
+			:class="$style.drawerPanel"
+			:style="{ maxHeight: `${layout.maxDrawerHeight}px` }"
+		>
+			<div :class="$style.drawerHandle" aria-hidden="true"></div>
+
+			<button
+				v-if="submenuStack.length > 0"
+				type="button"
+				class="_button"
+				:class="$style.submenuBack"
+				@click="popSubmenu()"
+			>
+				<i class="ti ti-chevron-left ti-fw"></i>
+				<span :class="$style.submenuBackTitle">{{ currentSubmenuTitle || i18n.ts.goBack }}</span>
+			</button>
+
+			<div :class="$style.drawerItems">
+				<template v-for="(item, idx) in resolvedItems" :key="idx">
+					<div v-if="item.type === 'divider'" role="separator" :class="$style.divider"></div>
+
+					<div v-else-if="item.type === 'label'" role="menuitem" tabindex="-1" :class="$style.label">
+						<span>{{ unref(item.text) }}</span>
+					</div>
+
+					<div v-else-if="item.type === 'pending'" role="menuitem" tabindex="-1" :class="[$style.item, $style.pending]">
+						<MkEllipsis/>
+					</div>
+
+					<div v-else-if="item.type === 'component'" role="menuitem" tabindex="-1" :class="$style.componentItem">
+						<component :is="item.component" v-bind="item.props"/>
+					</div>
+
+					<MkA
+						v-else-if="item.type === 'link'"
+						role="menuitem"
+						tabindex="0"
+						class="_button"
+						:class="$style.item"
+						:to="item.to"
+						@click="onLinkClick()"
+					>
+						<i v-if="item.icon" class="ti-fw" :class="[$style.icon, item.icon]"></i>
+						<MkAvatar v-if="item.avatar" :user="item.avatar" :class="$style.avatar"/>
+						<div :class="$style.itemContent">
+							<div :class="$style.itemTitle">{{ unref(item.text) }}</div>
+							<div v-if="unref(item.caption)" :class="$style.itemCaption">{{ unref(item.caption) }}</div>
+						</div>
+						<span v-if="item.indicate" :class="$style.indicator" class="_blink"><i class="_indicatorCircle"></i></span>
+					</MkA>
+
+					<a
+						v-else-if="item.type === 'a'"
+						role="menuitem"
+						tabindex="0"
+						class="_button"
+						:class="$style.item"
+						:href="item.href"
+						:target="item.target"
+						:rel="item.target === '_blank' ? 'noopener noreferrer' : undefined"
+						:download="item.download"
+						@click="onLinkClick()"
+					>
+						<i v-if="item.icon" class="ti-fw" :class="[$style.icon, item.icon]"></i>
+						<div :class="$style.itemContent">
+							<div :class="$style.itemTitle">{{ unref(item.text) }}</div>
+							<div v-if="unref(item.caption)" :class="$style.itemCaption">{{ unref(item.caption) }}</div>
+						</div>
+						<span v-if="item.indicate" :class="$style.indicator" class="_blink"><i class="_indicatorCircle"></i></span>
+					</a>
+
+					<button
+						v-else-if="item.type === 'user'"
+						type="button"
+						role="menuitem"
+						tabindex="0"
+						class="_button"
+						:class="[$style.item, { [$style.itemActive]: item.active }]"
+						@click="onActionClick(item.action, $event)"
+					>
+						<MkAvatar :user="item.user" :class="$style.avatar"/>
+						<div :class="$style.itemContent">
+							<div :class="$style.itemTitle"><MkUserName :user="item.user"/></div>
+						</div>
+						<span v-if="item.indicate" :class="$style.indicator" class="_blink"><i class="_indicatorCircle"></i></span>
+					</button>
+
+					<button
+						v-else-if="item.type === 'switch'"
+						type="button"
+						role="menuitemcheckbox"
+						:aria-checked="item.ref.value"
+						tabindex="0"
+						class="_button"
+						:class="$style.item"
+						:disabled="unref(item.disabled)"
+						@click.prevent="toggleSwitch(item)"
+					>
+						<i v-if="item.icon" class="ti-fw" :class="[$style.icon, item.icon]"></i>
+						<div :class="$style.itemContent">
+							<div :class="$style.itemTitle">{{ unref(item.text) }}</div>
+							<div v-if="unref(item.caption)" :class="$style.itemCaption">{{ unref(item.caption) }}</div>
+						</div>
+						<MkSwitchButton :class="$style.switchTrailing" :checked="item.ref" :disabled="item.disabled" @toggle="toggleSwitch(item)"/>
+					</button>
+
+					<button
+						v-else-if="item.type === 'radio'"
+						type="button"
+						role="menuitem"
+						tabindex="0"
+						class="_button"
+						:class="$style.item"
+						:disabled="unref(item.disabled)"
+						@click="openRadioSubmenu(item)"
+					>
+						<i v-if="item.icon" class="ti-fw" :class="[$style.icon, item.icon]"></i>
+						<div :class="$style.itemContent">
+							<div :class="$style.itemTitle">{{ unref(item.text) }}</div>
+							<div v-if="unref(item.caption)" :class="$style.itemCaption">{{ unref(item.caption) }}</div>
+						</div>
+						<i class="ti ti-chevron-right ti-fw" :class="$style.caret"></i>
+					</button>
+
+					<button
+						v-else-if="item.type === 'radioOption'"
+						type="button"
+						role="menuitemradio"
+						:aria-checked="Boolean(unref(item.active))"
+						tabindex="0"
+						class="_button"
+						:class="[$style.item, { [$style.itemActive]: Boolean(unref(item.active)) }]"
+						@click="onRadioOptionClick(item.action, $event, Boolean(unref(item.active)))"
+					>
+						<i class="ti ti-fw" :class="[$style.icon, unref(item.active) ? 'ti-circle-check-filled' : 'ti-circle']"></i>
+						<div :class="$style.itemContent">
+							<div :class="$style.itemTitle">{{ unref(item.text) }}</div>
+							<div v-if="unref(item.caption)" :class="$style.itemCaption">{{ unref(item.caption) }}</div>
+						</div>
+					</button>
+
+					<button
+						v-else-if="item.type === 'parent'"
+						type="button"
+						role="menuitem"
+						tabindex="0"
+						class="_button"
+						:class="$style.item"
+						@click="openParentSubmenu(item)"
+					>
+						<i v-if="item.icon" class="ti-fw" :class="[$style.icon, item.icon]"></i>
+						<div :class="$style.itemContent">
+							<div :class="$style.itemTitle">{{ unref(item.text) }}</div>
+							<div v-if="unref(item.caption)" :class="$style.itemCaption">{{ unref(item.caption) }}</div>
+						</div>
+						<i class="ti ti-chevron-right ti-fw" :class="$style.caret"></i>
+					</button>
+
+					<button
+						v-else
+						type="button"
+						role="menuitem"
+						tabindex="0"
+						class="_button"
+						:class="[$style.item, { [$style.itemDanger]: item.danger, [$style.itemActive]: Boolean(unref(item.active)) }]"
+						@click="onActionClick(item.action, $event)"
+					>
+						<i v-if="item.icon" class="ti-fw" :class="[$style.icon, item.icon]"></i>
+						<MkAvatar v-if="item.avatar" :user="item.avatar" :class="$style.avatar"/>
+						<div :class="$style.itemContent">
+							<div :class="$style.itemTitle">{{ unref(item.text) }}</div>
+							<div v-if="unref(item.caption)" :class="$style.itemCaption">{{ unref(item.caption) }}</div>
+						</div>
+						<span v-if="item.indicate" :class="$style.indicator" class="_blink"><i class="_indicatorCircle"></i></span>
+					</button>
+				</template>
+
+				<div v-if="resolvedItems.length === 0" :class="[$style.item, $style.emptyItem]">
+					{{ i18n.ts.none }}
+				</div>
+			</div>
+		</div>
+	</div>
+</div>
+</template>
+
+<script lang="ts" setup>
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, unref, useTemplateRef, watch } from 'vue';
+import {
+	PAKKI_NOTE_DRAWER_SPRINGS,
+	clonePakkiNoteCardSnapshot,
+	computePakkiNoteDrawerLayout,
+	installPakkiClickSwallower,
+	triggerPakkiLightHaptic,
+} from '@pakki/note/pakki-note-drawer-utils.js';
+import type { PakkiNoteDrawerLayout } from '@pakki/note/pakki-note-drawer-utils.js';
+import { clamp, lerp, runPakkiSpring } from '@/utility/pakki-motion.js';
+import type { PakkiMotionHandle } from '@/utility/pakki-motion.js';
+import MkSwitchButton from '@/components/MkSwitch.button.vue';
+import * as os from '@/os.js';
+import { i18n } from '@/i18n.js';
+import type { InnerMenuItem, MenuAction, MenuItem, MenuParent, MenuRadio, MenuSwitch } from '@/types/menu.js';
+
+const props = defineProps<{
+	originEl: HTMLElement;
+	items: MenuItem[];
+}>();
+
+const emit = defineEmits<{
+	(ev: 'closing'): void;
+	(ev: 'closed'): void;
+}>();
+
+type SubmenuFrame = {
+	title: string;
+	items: MenuItem[];
+};
+
+const zIndex = os.claimZIndex('high');
+const backdropEl = useTemplateRef('backdropEl');
+const floatingCardEl = useTemplateRef('floatingCardEl');
+const cardCloneHostEl = useTemplateRef('cardCloneHostEl');
+const drawerViewportEl = useTemplateRef('drawerViewportEl');
+const drawerPanelEl = useTemplateRef('drawerPanelEl');
+
+const originRect = props.originEl.getBoundingClientRect();
+const layout = ref<PakkiNoteDrawerLayout>(computePakkiNoteDrawerLayout({
+	originRect: {
+		left: originRect.left,
+		top: originRect.top,
+		width: originRect.width,
+		height: originRect.height,
+	},
+	viewportWidth: window.innerWidth,
+	viewportHeight: window.innerHeight,
+}));
+
+const submenuStack = shallowRef<SubmenuFrame[]>([]);
+const asyncCache = new WeakMap<Promise<unknown>, InnerMenuItem | null>();
+const resolvedItems = shallowRef<InnerMenuItem[]>([]);
+const currentItems = computed(() => (
+	submenuStack.value.length > 0
+		? submenuStack.value[submenuStack.value.length - 1].items
+		: props.items
+));
+const currentSubmenuTitle = computed(() => (
+	submenuStack.value.length > 0
+		? submenuStack.value[submenuStack.value.length - 1].title
+		: ''
+));
+
+const savedOriginOpacity = props.originEl.style.opacity;
+const savedOriginPointerEvents = props.originEl.style.pointerEvents;
+let originRestored = false;
+let closing = false;
+let closed = false;
+let cardProgress = 0;
+let drawerProgress = 0;
+let cardSpring: PakkiMotionHandle | null = null;
+let drawerSpring: PakkiMotionHandle | null = null;
+let fallbackCloseTimer: number | null = null;
+
+function isPromiseMenuItem(
+	value: MenuItem,
+): value is Extract<MenuItem, Promise<unknown>> {
+	return value != null
+		&& typeof value === 'object'
+		&& 'then' in value
+		&& typeof (value as { then?: unknown }).then === 'function';
+}
+
+function syncResolvedItems(): void {
+	if (closed) return;
+	const list = currentItems.value;
+	const out: InnerMenuItem[] = [];
+	for (const entry of list) {
+		if (isPromiseMenuItem(entry)) {
+			const cached = asyncCache.get(entry);
+			if (cached === undefined) {
+				asyncCache.set(entry, { type: 'pending' });
+				out.push({ type: 'pending' });
+				void entry.then((resolved) => {
+					asyncCache.set(entry, resolved ?? null);
+					syncResolvedItems();
+				}).catch(() => {
+					asyncCache.set(entry, null);
+					syncResolvedItems();
+				});
+			} else if (cached != null) {
+				out.push(cached);
+			}
+		} else if (entry != null) {
+			out.push(entry as InnerMenuItem);
+		}
+	}
+	resolvedItems.value = out;
+}
+
+watch(currentItems, syncResolvedItems, { immediate: true });
+
+function restoreOriginEl(): void {
+	if (originRestored) return;
+	originRestored = true;
+	props.originEl.style.opacity = savedOriginOpacity;
+	props.originEl.style.pointerEvents = savedOriginPointerEvents;
+}
+
+function applyFrame(): void {
+	const currentLayout = layout.value;
+	const clampedCard = clamp(cardProgress, 0, 1.15);
+	const clampedUnit = clamp(cardProgress, 0, 1);
+	const curCardTop = lerp(currentLayout.originTop, currentLayout.cardTargetTop, cardProgress);
+	const curCardHeight = lerp(currentLayout.originHeight, currentLayout.cardDisplayHeight, clampedUnit);
+	const curScale = 1 + 0.012 * clampedCard;
+	const shadowStrength = clamp(cardProgress, 0, 1.05);
+
+	if (backdropEl.value) {
+		backdropEl.value.style.opacity = clampedUnit.toFixed(3);
+	}
+	if (floatingCardEl.value) {
+		floatingCardEl.value.style.transform = `translate3d(0, ${(cardProgress * currentLayout.cardDeltaY).toFixed(2)}px, 0) scale(${curScale.toFixed(4)})`;
+		floatingCardEl.value.style.height = `${curCardHeight.toFixed(2)}px`;
+		floatingCardEl.value.style.boxShadow = `0 ${(18 * shadowStrength).toFixed(1)}px ${(42 * shadowStrength).toFixed(1)}px -8px rgba(0, 0, 0, ${(0.28 * shadowStrength).toFixed(3)}), 0 ${(4 * shadowStrength).toFixed(1)}px ${(14 * shadowStrength).toFixed(1)}px rgba(0, 0, 0, ${(0.14 * shadowStrength).toFixed(3)})`;
+	}
+	if (drawerViewportEl.value) {
+		drawerViewportEl.value.style.top = `${(curCardTop + curCardHeight).toFixed(2)}px`;
+	}
+	if (drawerPanelEl.value) {
+		const drawerTravel = currentLayout.effectiveDrawerHeight + currentLayout.drawerGap + 12;
+		const offsetY = (drawerProgress - 1) * drawerTravel;
+		drawerPanelEl.value.style.transform = `translate3d(0, ${offsetY.toFixed(2)}px, 0)`;
+		drawerPanelEl.value.style.opacity = clamp(drawerProgress * 1.35, 0, 1).toFixed(3);
+	}
+}
+
+function remeasureLayout(): void {
+	const panelHeight = drawerPanelEl.value?.scrollHeight ?? undefined;
+	const latestRect = props.originEl.getBoundingClientRect();
+	const cloneHeight = cardCloneHostEl.value?.scrollHeight ?? 0;
+	const nextLayout = computePakkiNoteDrawerLayout({
+		originRect: {
+			left: latestRect.left,
+			top: latestRect.top,
+			width: latestRect.width,
+			height: Math.max(latestRect.height, cloneHeight),
+		},
+		viewportWidth: window.innerWidth,
+		viewportHeight: window.innerHeight,
+		measuredDrawerHeight: panelHeight,
+	});
+	nextLayout.originHeight = Math.max(40, latestRect.height);
+	nextLayout.cardDeltaY = nextLayout.cardTargetTop - latestRect.top;
+	layout.value = nextLayout;
+	applyFrame();
+}
+
+function finishClose(): void {
+	if (closed) return;
+	closed = true;
+	if (fallbackCloseTimer != null) {
+		window.clearTimeout(fallbackCloseTimer);
+		fallbackCloseTimer = null;
+	}
+	cardSpring?.cancel();
+	drawerSpring?.cancel();
+	restoreOriginEl();
+	emit('closed');
+}
+
+function requestClose(): void {
+	if (closing || closed) return;
+	closing = true;
+	emit('closing');
+	triggerPakkiLightHaptic(8);
+	cardSpring?.cancel();
+	drawerSpring?.cancel();
+
+	let remaining = 2;
+	const onSpringDone = () => {
+		remaining -= 1;
+		if (remaining <= 0) {
+			finishClose();
+		}
+	};
+
+	fallbackCloseTimer = window.setTimeout(finishClose, 380);
+	cardSpring = runPakkiSpring({
+		from: cardProgress,
+		to: 0,
+		config: PAKKI_NOTE_DRAWER_SPRINGS.cardLift,
+		onUpdate: (value) => {
+			cardProgress = value;
+			applyFrame();
+		},
+		onComplete: onSpringDone,
+	});
+	drawerSpring = runPakkiSpring({
+		from: drawerProgress,
+		to: 0,
+		config: PAKKI_NOTE_DRAWER_SPRINGS.drawerPull,
+		onUpdate: (value) => {
+			drawerProgress = value;
+			applyFrame();
+		},
+		onComplete: onSpringDone,
+	});
+}
+
+function onBackdropPointerDown(): void {
+	installPakkiClickSwallower(360);
+	requestClose();
+}
+
+function onActionClick(action: MenuAction, ev: MouseEvent): void {
+	action(ev as unknown as PointerEvent);
+	requestClose();
+}
+
+function onRadioOptionClick(action: MenuAction, ev: MouseEvent, active: boolean): void {
+	if (active) return;
+	action(ev as unknown as PointerEvent);
+}
+
+function onLinkClick(): void {
+	requestClose();
+}
+
+function toggleSwitch(item: MenuSwitch): void {
+	if (unref(item.disabled)) return;
+	item.ref.value = !item.ref.value;
+}
+
+async function openParentSubmenu(item: MenuParent): Promise<void> {
+	const rawChildren = typeof item.children === 'function' ? await item.children() : item.children;
+	submenuStack.value = [
+		...submenuStack.value,
+		{
+			title: unref(item.text),
+			items: rawChildren,
+		},
+	];
+	await nextTick();
+	remeasureLayout();
+}
+
+function openRadioSubmenu(item: MenuRadio): void {
+	const options: MenuItem[] = item.options.map((opt) => ({
+		type: 'radioOption',
+		text: opt.label,
+		active: computed(() => item.ref.value === opt.value),
+		action: () => {
+			item.ref.value = opt.value;
+		},
+	}));
+	submenuStack.value = [
+		...submenuStack.value,
+		{
+			title: unref(item.text),
+			items: options,
+		},
+	];
+	void nextTick().then(remeasureLayout);
+}
+
+function popSubmenu(): void {
+	if (submenuStack.value.length === 0) return;
+	submenuStack.value = submenuStack.value.slice(0, -1);
+	void nextTick().then(remeasureLayout);
+}
+
+const onWindowKeyDown = (ev: KeyboardEvent) => {
+	if (ev.key === 'Escape') {
+		ev.preventDefault();
+		ev.stopPropagation();
+		requestClose();
+	}
+};
+
+const onWindowResize = () => {
+	if (!closing && !closed) {
+		requestClose();
+	}
+};
+
+watch(resolvedItems, () => {
+	if (!closing && !closed) {
+		void nextTick().then(remeasureLayout);
+	}
+});
+
+onMounted(async () => {
+	if (cardCloneHostEl.value) {
+		cardCloneHostEl.value.innerHTML = '';
+		cardCloneHostEl.value.appendChild(clonePakkiNoteCardSnapshot(props.originEl));
+	}
+	props.originEl.style.opacity = '0';
+	props.originEl.style.pointerEvents = 'none';
+	applyFrame();
+	triggerPakkiLightHaptic(10);
+
+	await nextTick();
+	remeasureLayout();
+
+	window.addEventListener('keydown', onWindowKeyDown, true);
+	window.addEventListener('resize', onWindowResize, { passive: true });
+	drawerPanelEl.value?.focus({ preventScroll: true });
+
+	cardSpring = runPakkiSpring({
+		from: 0,
+		to: 1,
+		config: PAKKI_NOTE_DRAWER_SPRINGS.cardLift,
+		onUpdate: (value) => {
+			cardProgress = value;
+			applyFrame();
+		},
+	});
+	drawerSpring = runPakkiSpring({
+		from: 0,
+		to: 1,
+		config: PAKKI_NOTE_DRAWER_SPRINGS.drawerPull,
+		onUpdate: (value) => {
+			drawerProgress = value;
+			applyFrame();
+		},
+	});
+});
+
+onBeforeUnmount(() => {
+	if (fallbackCloseTimer != null) {
+		window.clearTimeout(fallbackCloseTimer);
+		fallbackCloseTimer = null;
+	}
+	cardSpring?.cancel();
+	drawerSpring?.cancel();
+	window.removeEventListener('keydown', onWindowKeyDown, true);
+	window.removeEventListener('resize', onWindowResize);
+	restoreOriginEl();
+});
+</script>
+
+<style lang="scss" module>
+.overlayRoot {
+	position: fixed;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: auto;
+	touch-action: none;
+}
+
+.backdrop {
+	position: fixed;
+	inset: 0;
+	background: rgba(15, 23, 42, 0.26);
+	backdrop-filter: blur(8px);
+	-webkit-backdrop-filter: blur(8px);
+	opacity: 0;
+	touch-action: none;
+}
+
+.floatingCardWrap {
+	position: fixed;
+	z-index: 3;
+	container-type: inline-size;
+	overflow: hidden;
+	border-radius: var(--pakki-radius-lg, 20px);
+	corner-shape: var(--pakki-corner, round);
+	background: var(--pakki-surface, var(--MI_THEME-panel));
+	transform-origin: center center;
+	will-change: transform, height, box-shadow;
+	pointer-events: none;
+}
+
+.floatingCardInner {
+	width: 100%;
+	pointer-events: none;
+}
+
+.floatingCardFade {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 36px;
+	background: linear-gradient(to bottom, transparent, var(--pakki-surface, var(--MI_THEME-panel)));
+	pointer-events: none;
+}
+
+.drawerViewport {
+	position: fixed;
+	z-index: 2;
+	clip-path: inset(0px -36px -48px -36px);
+	pointer-events: none;
+}
+
+.drawerPanel {
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	border-radius: 22px;
+	corner-shape: var(--pakki-corner, round);
+	background: var(--pakki-surface-floating, var(--pakki-surface, var(--MI_THEME-panel)));
+	backdrop-filter: saturate(140%) blur(20px);
+	-webkit-backdrop-filter: saturate(140%) blur(20px);
+	border: 1px solid var(--pakki-border-subtle, rgba(128, 128, 128, 0.14));
+	box-shadow: 0 18px 40px -10px rgba(0, 0, 0, 0.24), 0 4px 12px rgba(0, 0, 0, 0.08);
+	opacity: 0;
+	overflow: hidden;
+	pointer-events: auto;
+	touch-action: pan-y;
+	will-change: transform, opacity;
+	&:focus { outline: none; }
+}
+.drawerHandle {
+	flex-shrink: 0;
+	width: 36px;
+	height: 4px;
+	border-radius: 999px;
+	background: currentColor;
+	opacity: 0.2;
+	margin: 8px auto 4px;
+}
+.submenuBack {
+	flex-shrink: 0;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	padding: 10px 14px;
+	font-weight: 600;
+	font-size: 0.92em;
+	color: var(--MI_THEME-fg);
+	border-bottom: 1px solid var(--pakki-border-subtle, rgba(128, 128, 128, 0.12));
+	@media (hover: hover) and (pointer: fine) {
+		&:hover { background: var(--pakki-surface-hover, rgba(128, 128, 128, 0.08)); }
+	}
+}
+.submenuBackTitle, .itemTitle, .itemCaption {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.drawerItems {
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	-webkit-overflow-scrolling: touch;
+	padding: 6px 8px 10px;
+}
+.item {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	min-height: 42px;
+	padding: 9px 12px;
+	box-sizing: border-box;
+	border-radius: 13px;
+	corner-shape: var(--pakki-corner, round);
+	color: var(--MI_THEME-fg);
+	text-align: left;
+	text-decoration: none;
+	font-size: 0.94em;
+	transition: background-color 120ms ease, transform 100ms ease;
+	@media (hover: hover) and (pointer: fine) {
+		&:hover:not(:disabled) { background: var(--pakki-surface-hover, rgba(128, 128, 128, 0.08)); }
+	}
+	&:active:not(:disabled) {
+		background: var(--pakki-surface-hover, rgba(128, 128, 128, 0.12));
+		transform: scale(0.985);
+	}
+	&:disabled { opacity: 0.45; cursor: default; }
+}
+.itemDanger { color: var(--MI_THEME-error, #e04f5f); }
+.itemActive { color: var(--MI_THEME-accent); font-weight: 600; }
+.icon { flex-shrink: 0; font-size: 1.08em; opacity: 0.85; }
+.avatar { flex-shrink: 0; width: 22px; height: 22px; }
+.itemContent { flex: 1 1 auto; min-width: 0; }
+.itemCaption { font-size: 0.8em; opacity: 0.68; }
+.caret { flex-shrink: 0; opacity: 0.55; }
+.switchTrailing, .indicator { margin-left: auto; flex-shrink: 0; }
+.divider { height: 1px; margin: 6px 8px; background: var(--pakki-border-subtle, rgba(128, 128, 128, 0.14)); }
+.label { padding: 6px 12px 4px; font-size: 0.78em; font-weight: 600; opacity: 0.58; }
+.pending { justify-content: center; opacity: 0.6; }
+.componentItem { padding: 4px 8px; }
+.emptyItem { justify-content: center; opacity: 0.55; }
+</style>

@@ -76,6 +76,7 @@ export type PakkiNoteFooterProps = {
 	showClipButtonInNoteFooter: boolean;
 	renoteButtonRef: RefObject<HTMLButtonElement | null>;
 	reactButtonRef: RefObject<HTMLButtonElement | null>;
+	reactionPickerButtonRef: RefObject<HTMLButtonElement | null>;
 	likeButtonRef: RefObject<HTMLButtonElement | null>;
 	clipButtonRef: RefObject<HTMLButtonElement | null>;
 	menuButtonRef: RefObject<HTMLButtonElement | null>;
@@ -85,6 +86,7 @@ export type PakkiNoteFooterProps = {
 	onQuote: () => void;
 	onLike: () => void;
 	onToggleReact: () => void;
+	onOpenReactionPicker: () => void;
 	reactBtnHandlers: PakkiReactButtonHandlers;
 	onClip: () => void;
 	onShowMenu: () => void;
@@ -109,6 +111,7 @@ export function PakkiNoteFooter({
 	showClipButtonInNoteFooter,
 	renoteButtonRef,
 	reactButtonRef,
+	reactionPickerButtonRef,
 	likeButtonRef,
 	clipButtonRef,
 	menuButtonRef,
@@ -118,6 +121,7 @@ export function PakkiNoteFooter({
 	onQuote,
 	onLike,
 	onToggleReact,
+	onOpenReactionPicker,
 	reactBtnHandlers,
 	onClip,
 	onShowMenu,
@@ -298,12 +302,6 @@ export function PakkiNoteFooter({
 				),
 				onMouseEnter: openLikeOnlyTooltip,
 				onMouseLeave: closeLikeOnlyTooltip,
-				onPointerDown: reactBtnHandlers.onPointerDown,
-				onPointerMove: reactBtnHandlers.onPointerMove,
-				onPointerUp: reactBtnHandlers.onPointerEnd,
-				onPointerCancel: reactBtnHandlers.onPointerEnd,
-				onPointerLeave: reactBtnHandlers.onPointerEnd,
-				onContextMenu: reactBtnHandlers.onContextMenu,
 				onClick: reactBtnHandlers.onClick,
 			},
 			myReaction == null
@@ -355,15 +353,29 @@ export function PakkiNoteFooter({
 				onClip();
 			},
 		}, h('i', { className: 'ti ti-paperclip' })),
-		h('button', {
-			ref: menuButtonRef,
-			type: 'button',
-			className: cx('_button', styles.footerButton),
-			onMouseDown: (ev: ReactMouseEvent<HTMLButtonElement>) => {
-				ev.preventDefault();
-				onShowMenu();
-			},
-		}, h('i', { className: 'ti ti-dots' })),
+		isPakkiUi
+			? h('button', {
+				ref: reactionPickerButtonRef,
+				type: 'button',
+				'data-pakki-reaction-picker-button': 'true',
+				'aria-label': pakkiI18n.ts.doReaction,
+				title: pakkiI18n.ts.doReaction,
+				disabled: appearNote.reactionAcceptance === 'likeOnly' || disableReactionsViewer,
+				className: cx('_button', styles.footerButton),
+				onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
+					ev.stopPropagation();
+					onOpenReactionPicker();
+				},
+			}, h('i', { className: 'ti ti-mood-plus' }))
+			: h('button', {
+				ref: menuButtonRef,
+				type: 'button',
+				className: cx('_button', styles.footerButton),
+				onMouseDown: (ev: ReactMouseEvent<HTMLButtonElement>) => {
+					ev.preventDefault();
+					onShowMenu();
+				},
+			}, h('i', { className: 'ti ti-dots' })),
 		renoteTipRendered && renoteUsers && renoteButtonRef.current && h(PakkiUsersTooltip, {
 			showing: renoteTipShowing,
 			users: renoteUsers,

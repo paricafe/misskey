@@ -31,7 +31,7 @@ const CORE_ICON_NAMES = [
 	'forms', 'globe', 'grid-dots', 'hash', 'heart', 'help', 'home', 'icons', 'id', 'info-circle',
 	'italic', 'key', 'keyboard', 'language', 'layout-grid', 'layout-list', 'link', 'list',
 	'list-check', 'loader-2', 'location', 'lock', 'lock-open', 'login', 'logout', 'mail', 'map-pin',
-	'menu-2', 'message', 'message-circle', 'messages', 'microphone', 'mood-happy', 'moon', 'music',
+	'menu-2', 'message', 'message-circle', 'messages', 'microphone', 'mood-happy', 'mood-plus', 'moon', 'music',
 	'network', 'note', 'notification', 'package', 'palette', 'paperclip', 'pencil', 'photo', 'pin',
 	'pinned', 'planet', 'player-pause', 'player-play', 'plus', 'plug', 'pointer', 'power', 'puzzle',
 	'qrcode', 'question-mark', 'quote', 'refresh', 'repeat', 'reply', 'robot', 'rocket', 'rotate',

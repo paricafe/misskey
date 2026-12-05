@@ -305,7 +305,7 @@ export const MentionGroupPopover = memo(({ members }: { members: readonly Mentio
 		maxWidth: 360,
 		maxHeight: 320,
 		viewportPadding: 8,
-		borderRadiusPx: 16,
+		borderRadiusPx: 24,
 		onAfterMeasure: capturePlan,
 		onBeforeCollapse: capturePlan,
 		onFrame,

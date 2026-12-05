@@ -40,17 +40,22 @@
 	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface);
 	overflow: clip;
+	transition: transform 160ms var(--pakki-ease-out);
+
+	&[data-pakki-press-holding='true'] {
+		transform: scale(0.992);
+	}
 }
 
 .ancestor {
-	padding: 20px 22px 0 22px;
+	padding: 22px 22px 0 22px;
 	--pakki-thread-avatar-col: 44px;
 	--pakki-thread-avatar-gap: 12px;
 }
 
 .note {
 	margin-top: 0;
-	padding: 20px 22px;
+	padding: 22px 22px 18px;
 	font-size: 1.06rem;
 }
 
@@ -260,12 +265,12 @@
 
 @container (max-width: 450px) {
 	.ancestor {
-		padding: 16px 16px 0 16px;
+		padding: 18px 18px 0 18px;
 		--pakki-thread-avatar-col: 40px;
 	}
 
 	.note {
-		padding: 16px;
+		padding: 18px 18px 14px;
 	}
 
 	.noteWithParentThread {

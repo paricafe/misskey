@@ -157,6 +157,8 @@ export type PakkiNoteContextValue = {
 	onOpenReactionPicker?: (anchorEl: HTMLElement | null, note: Misskey.entities.Note, onPick: (reaction: string) => void) => void;
 	onOpenNoteMenu?: (anchorEl: HTMLElement | null, note: Misskey.entities.Note, helpers: { translate: () => void }) => void;
 	onOpenNoteContextMenu?: (ev: ReactMouseEvent<HTMLElement>, note: Misskey.entities.Note, helpers: { translate: () => void }) => void;
+	getNoteMenuItems?: (note: Misskey.entities.Note, helpers: { translate: () => void }) => readonly PakkiMenuItemInput[];
+	onOpenNoteDrawer?: (originEl: HTMLElement, note: Misskey.entities.Note, helpers: { translate: () => void }) => void;
 	onOpenClipMenu?: (anchorEl: HTMLElement | null, note: Misskey.entities.Note) => void;
 	onOpenRenoteMenu?: (anchorEl: HTMLElement | null, rawNote: Misskey.entities.Note, appearNote: Misskey.entities.Note) => void;
 	onTranslateNote?: (noteId: string, targetLang: string) => Promise<Misskey.entities.NotesTranslateResponse>;

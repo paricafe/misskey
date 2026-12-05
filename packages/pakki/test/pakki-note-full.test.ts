@@ -389,19 +389,27 @@ describe('PakkiNote & PakkiNoteBody UI and interactions', () => {
 		expect(reactBtn.getAttribute('data-pakki-react-state')).toBe('idle');
 		expect(onRemoveReaction).toHaveBeenCalledWith('❤️');
 
-		// Long-press (450ms) opens custom picker
+		// Long-pressing heart button no longer opens picker; dedicated mood-plus footer button opens custom picker
 		vi.useFakeTimers();
 		act(() => {
 			reactBtn.dispatchEvent(new window.PointerEvent('pointerdown', {
 				bubbles: true,
-				pointerType: 'mouse',
+				pointerType: 'touch',
 				button: 0,
 				clientX: 10,
 				clientY: 10,
 			}));
-			vi.advanceTimersByTime(460);
+			vi.advanceTimersByTime(500);
+		});
+		expect(pickerSpy).not.toHaveBeenCalled();
+
+		const pickerBtn = el1.querySelector<HTMLButtonElement>('[data-pakki-reaction-picker-button="true"]')!;
+		expect(pickerBtn).not.toBeNull();
+		act(() => {
+			pickerBtn.click();
 		});
 		expect(pickerSpy).toHaveBeenCalledTimes(1);
+		expect(pickerSpy.mock.calls[0]?.[0]).toBe(pickerBtn);
 		expect(reactBtn.getAttribute('data-pakki-react-state')).toBe('custom');
 		expect(onReaction).toHaveBeenCalledWith('🎉');
 	});

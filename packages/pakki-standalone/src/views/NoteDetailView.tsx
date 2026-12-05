@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type * as Misskey from 'misskey-js';
 import { dateTimeFormat } from '@@/js/intl-const.js';
 import { notePage } from '@@/js/note.js';
@@ -19,6 +19,12 @@ import { getAccount, getInstance } from '@/core/session.js';
 import { MfmRenderer } from '@/mfm/MfmRenderer.js';
 import { parseMfmCached } from '@/mfm/mfm-cache.js';
 import { NoteActions } from '@/note/NoteActions.js';
+import { NoteActionDrawer } from '@/note/NoteActionDrawer.js';
+import {
+	buildStandaloneNoteMenuItems,
+	useStandaloneNoteCardDrawer,
+	type StandaloneDrawerItemInput,
+} from '@/note/note-action-drawer-utils.js';
 import { NoteCard } from '@/note/NoteCard.js';
 import { NoteMediaGrid } from '@/note/NoteMediaGrid.js';
 import { NotePoll } from '@/note/NotePoll.js';
@@ -162,6 +168,31 @@ export const NoteDetailView = memo(({ noteId, initialTab }: { noteId: string; in
 	const inst = getInstance();
 	const canTranslate = Boolean(me?.policies?.canUseTranslator && inst.translatorAvailable);
 	const subtitle = appearNote ? dateTimeFormat.format(new Date(appearNote.createdAt)) : undefined;
+	const threadStackRef = useRef<HTMLDivElement | null>(null);
+	const [drawerState, setDrawerState] = useState<{
+		originEl: HTMLElement;
+		items: readonly StandaloneDrawerItemInput[];
+	} | null>(null);
+
+	const getDrawerOriginEl = useCallback(() => threadStackRef.current, []);
+
+	const handleOpenDrawer = useCallback((originEl: HTMLElement) => {
+		if (!appearNote) return;
+		const items = buildStandaloneNoteMenuItems({
+			rawNote: liveNote ?? appearNote,
+			appearNote,
+			me,
+			disableReactionsViewer,
+			mock: false,
+		});
+		setDrawerState({ originEl, items });
+	}, [appearNote, disableReactionsViewer, liveNote, me]);
+
+	useStandaloneNoteCardDrawer({
+		getOriginEl: getDrawerOriginEl,
+		disabled: loading || error || !appearNote,
+		onOpenDrawer: handleOpenDrawer,
+	});
 
 	return (
 		<PageWithHeader
@@ -209,7 +240,7 @@ export const NoteDetailView = memo(({ noteId, initialTab }: { noteId: string; in
 							</div>
 						)}
 
-						<div className={styles.threadStack}>
+						<div ref={threadStackRef} className={styles.threadStack}>
 							{ancestors.map((parent) => (
 								<NoteSub key={parent.id} note={parent} threadContinue className={styles.ancestor} />
 							))}
@@ -333,6 +364,13 @@ export const NoteDetailView = memo(({ noteId, initialTab }: { noteId: string; in
 								</div>
 							)}
 						</div>
+						{drawerState && (
+							<NoteActionDrawer
+								originEl={drawerState.originEl}
+								items={drawerState.items}
+								onClose={() => setDrawerState(null)}
+							/>
+						)}
 					</div>
 				)}
 			</div>

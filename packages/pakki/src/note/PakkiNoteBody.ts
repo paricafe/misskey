@@ -12,6 +12,7 @@ import { PakkiAvatar } from '../ui/PakkiAvatar.js';
 import { PakkiLoading } from '../ui/PakkiLoading.js';
 import { PakkiCwButton } from './PakkiCwButton.js';
 import { PakkiMediaList } from './PakkiMediaList.js';
+import { PakkiNoteActionDrawer } from './PakkiNoteActionDrawer.js';
 import { PakkiNoteFooter } from './PakkiNoteFooter.js';
 import { PakkiNoteHeader } from './PakkiNoteHeader.js';
 import { PakkiNoteCollapsedRow, PakkiNoteMutedView, PakkiNoteRenoteHeader } from './PakkiNoteParts.js';
@@ -179,6 +180,7 @@ export function PakkiNoteBody({
 				},
 			})
 			: h('article', {
+				ref: ctrl.articleElRef,
 				className: cx(
 					styles.article,
 					embeddedInThread && styles.embeddedArticle,
@@ -393,6 +395,7 @@ export function PakkiNoteBody({
 					showClipButtonInNoteFooter: Boolean(ctrl.noteCtx?.showClipButtonInNoteFooter),
 					renoteButtonRef: ctrl.renoteButtonRef,
 					reactButtonRef: ctrl.reactButtonRef,
+					reactionPickerButtonRef: ctrl.reactionPickerButtonRef,
 					likeButtonRef: ctrl.likeButtonRef,
 					clipButtonRef: ctrl.clipButtonRef,
 					menuButtonRef: ctrl.menuButtonRef,
@@ -402,11 +405,18 @@ export function PakkiNoteBody({
 					onQuote: ctrl.handleQuote,
 					onLike: () => { void ctrl.submitReaction(ctrl.noteCtx?.defaultLike ?? PAKKI_DEFAULT_REACTION); },
 					onToggleReact: ctrl.handleToggleReact,
+					onOpenReactionPicker: ctrl.handleOpenReactionPickerFromFooter,
 					reactBtnHandlers: ctrl.reactBtnHandlers,
 					onClip: ctrl.handleClip,
 					onShowMenu: ctrl.handleShowMenu,
 				}),
 			),
 			),
+	ctrl.drawerOpen && ctrl.drawerOriginEl && ctrl.drawerItems && h(PakkiNoteActionDrawer, {
+		originEl: ctrl.drawerOriginEl,
+		items: ctrl.drawerItems,
+		onClose: ctrl.closeNoteDrawer,
+		onNavigate: ctrl.navigatePath,
+	}),
 	);
 }

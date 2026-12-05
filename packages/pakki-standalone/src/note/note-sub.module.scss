@@ -5,7 +5,7 @@
 
 .root {
 	position: relative;
-	padding: 16px 20px;
+	padding: 22px;
 	font-size: 1em;
 	border-bottom: none;
 	border-radius: var(--pakki-radius-lg);
@@ -15,7 +15,7 @@
 }
 
 .nestedInThread {
-	padding: 18px var(--pakki-thread-edge-px, 22px) 0 var(--pakki-thread-px, 22px);
+	padding: 22px var(--pakki-thread-edge-px, 22px) 0 var(--pakki-thread-px, 22px);
 	font-size: 1em;
 	background: transparent;
 	border-radius: 0;
@@ -122,11 +122,11 @@
 
 @container (max-width: 450px) {
 	.root {
-		padding: 14px 16px;
+		padding: 18px;
 	}
 
 	.nestedInThread {
-		padding: 14px var(--pakki-thread-edge-px, 16px) 0 var(--pakki-thread-px, 16px);
+		padding: 18px var(--pakki-thread-edge-px, 18px) 0 var(--pakki-thread-px, 18px);
 	}
 
 	.nestedChild {

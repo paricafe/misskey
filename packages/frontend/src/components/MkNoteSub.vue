@@ -223,7 +223,7 @@ if (props.detail && props.note) {
 
 :global(body[data-ui='pakki']) {
 	.root {
-		padding: 16px 20px;
+		padding: 22px;
 		font-size: 1em;
 		border-bottom: none;
 		border-radius: var(--pakki-radius-lg);
@@ -307,7 +307,7 @@ if (props.detail && props.note) {
 
 	@container (max-width: 450px) {
 		.root {
-			padding: 14px 16px;
+			padding: 18px;
 
 			&.children {
 				padding: 0;

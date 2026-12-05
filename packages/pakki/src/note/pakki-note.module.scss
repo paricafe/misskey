@@ -523,7 +523,7 @@
 	}
 
 	.renote {
-		padding: 12px 16px 4px 16px;
+		padding: 14px 22px 4px 22px;
 		color: var(--pakki-fg-muted);
 		font-size: 0.88em;
 		line-height: 22px;
@@ -536,19 +536,19 @@
 
 	.collapsedRenoteTarget,
 	.collapsedInReplyTo {
-		padding: 0 16px 10px;
+		padding: 0 22px 10px;
 	}
 
 	.collapsedInReplyTo {
-		padding: 12px 16px 0;
+		padding: 14px 22px 0;
 	}
 
 	.article {
-		padding: 18px 22px;
+		padding: 22px 22px 19px;
 	}
 
 	.embeddedArticle {
-		padding: 4px var(--pakki-thread-edge-px, 22px) 14px var(--pakki-thread-px, 22px);
+		padding: 4px var(--pakki-thread-edge-px, 22px) 19px var(--pakki-thread-px, 22px);
 	}
 
 	.embeddedAvatarCol {
@@ -583,7 +583,7 @@
 		margin-bottom: 0;
 		border-radius: 0;
 		background: transparent;
-		padding: 18px 22px 0 22px;
+		padding: 22px 22px 0 22px;
 	}
 
 	.root .replyToNested {
@@ -735,6 +735,12 @@
 		display: none !important;
 	}
 
+	.root[data-pakki-press-holding='true'],
+	.embeddedRoot > .embeddedArticle[data-pakki-press-holding='true'] {
+		transform: scale(0.992);
+		transition: transform 160ms var(--pakki-ease-out);
+	}
+
 	.deleted {
 		margin: 8px 16px;
 		padding: 20px;
@@ -746,14 +752,27 @@
 
 	@container (max-width: 450px) {
 		.root:not(.embeddedRoot) {
-			--pakki-thread-px: 16px;
-			--pakki-thread-edge-px: 16px;
+			--pakki-thread-px: 18px;
+			--pakki-thread-edge-px: 18px;
 			--pakki-thread-avatar-col: 36px;
 			--pakki-thread-avatar-gap: 10px;
 		}
 
+		.renote {
+			padding: 12px 18px 4px 18px;
+		}
+
+		.collapsedRenoteTarget,
+		.collapsedInReplyTo {
+			padding: 0 18px 10px;
+		}
+
+		.collapsedInReplyTo {
+			padding: 12px 18px 0;
+		}
+
 		.root .replyTo {
-			padding: 14px 16px 0 16px;
+			padding: 18px 18px 0 18px;
 		}
 
 		.root .replyToNested {
@@ -761,11 +780,11 @@
 		}
 
 		.article {
-			padding: 14px 16px;
+			padding: 18px 18px 15px;
 		}
 
 		.embeddedArticle {
-			padding: 4px var(--pakki-thread-edge-px, 16px) 14px var(--pakki-thread-px, 16px);
+			padding: 4px var(--pakki-thread-edge-px, 18px) 15px var(--pakki-thread-px, 18px);
 		}
 
 		.articleInThread {
