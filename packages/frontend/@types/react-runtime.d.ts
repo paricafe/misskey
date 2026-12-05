@@ -388,10 +388,22 @@ declare module 'react' {
 		d?: string;
 		points?: string;
 		transform?: string;
+		preserveAspectRatio?: string;
+		fillRule?: 'nonzero' | 'evenodd' | 'inherit';
+		clipRule?: 'nonzero' | 'evenodd' | 'inherit';
+		attributeName?: string;
+		begin?: string;
+		dur?: string;
+		values?: string;
+		calcMode?: 'discrete' | 'linear' | 'paced' | 'spline';
+		keyTimes?: string;
+		keySplines?: string;
+		repeatCount?: number | string;
 	}
 
 	export interface IntrinsicPropsMap {
 		a: AnchorHTMLAttributes<HTMLAnchorElement>;
+		animate: SVGAttributes<SVGAnimateElement>;
 		article: HTMLAttributes<HTMLElement>;
 		aside: HTMLAttributes<HTMLElement>;
 		audio: AudioHTMLAttributes<HTMLAudioElement>;
