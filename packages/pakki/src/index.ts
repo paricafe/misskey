@@ -48,3 +48,4 @@ export * from './shell/PakkiTopBar.js';
 export * from './shell/PakkiUiSwitcher.js';
 export * from './timeline/timeline-thread.js';
 export * from './timeline/pakki-thread-budget.js';
+export * from './ui/index.js';

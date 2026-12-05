@@ -57,7 +57,7 @@ declare module 'react' {
 		persist(): void;
 	}
 
-	export interface MouseEvent<T = Element> extends SyntheticEvent<T, globalThis.MouseEvent> {
+	export interface MouseEvent<T = Element, E = globalThis.MouseEvent> extends SyntheticEvent<T, E> {
 		altKey: boolean;
 		button: number;
 		buttons: number;
@@ -69,6 +69,23 @@ declare module 'react' {
 		pageY: number;
 		relatedTarget: EventTarget | null;
 		shiftKey: boolean;
+	}
+
+	export interface TouchEvent<T = Element> extends SyntheticEvent<T, globalThis.TouchEvent> {
+		altKey: boolean;
+		changedTouches: globalThis.TouchList;
+		ctrlKey: boolean;
+		metaKey: boolean;
+		shiftKey: boolean;
+		targetTouches: globalThis.TouchList;
+		touches: globalThis.TouchList;
+	}
+
+	export interface WheelEvent<T = Element> extends MouseEvent<T, globalThis.WheelEvent> {
+		deltaMode: number;
+		deltaX: number;
+		deltaY: number;
+		deltaZ: number;
 	}
 
 	export interface KeyboardEvent<T = Element> extends SyntheticEvent<T, globalThis.KeyboardEvent> {
@@ -122,8 +139,13 @@ declare module 'react' {
 		'aria-labelledby'?: string;
 		'aria-live'?: 'off' | 'assertive' | 'polite';
 		'aria-modal'?: boolean;
+		'aria-orientation'?: 'horizontal' | 'vertical';
 		'aria-pressed'?: boolean | 'mixed';
 		'aria-selected'?: boolean;
+		'aria-valuemax'?: number;
+		'aria-valuemin'?: number;
+		'aria-valuenow'?: number;
+		'aria-valuetext'?: string;
 	}
 
 	export interface DOMAttributes<T> extends AriaAttributes {
@@ -165,6 +187,11 @@ declare module 'react' {
 		onPointerMove?: (ev: PointerEvent<T>) => void;
 		onPointerUp?: (ev: PointerEvent<T>) => void;
 		onPointerCancel?: (ev: PointerEvent<T>) => void;
+		onTouchStart?: (ev: TouchEvent<T>) => void;
+		onTouchMove?: (ev: TouchEvent<T>) => void;
+		onTouchEnd?: (ev: TouchEvent<T>) => void;
+		onTouchCancel?: (ev: TouchEvent<T>) => void;
+		onWheel?: (ev: WheelEvent<T>) => void;
 		[dataAttr: `data-${string}`]: string | number | boolean | undefined;
 	}
 
@@ -185,6 +212,12 @@ declare module 'react' {
 		placeholder?: string;
 		disabled?: boolean;
 		readOnly?: boolean;
+		required?: boolean;
+		pattern?: string;
+		list?: string;
+		step?: number | string;
+		inputMode?: string;
+		autoCapitalize?: string;
 		autoFocus?: boolean;
 		autoComplete?: string;
 		spellCheck?: boolean;
@@ -217,6 +250,9 @@ declare module 'react' {
 		placeholder?: string;
 		disabled?: boolean;
 		readOnly?: boolean;
+		required?: boolean;
+		autoComplete?: string;
+		spellCheck?: boolean;
 		rows?: number;
 		autoFocus?: boolean;
 		maxLength?: number;
@@ -265,6 +301,7 @@ declare module 'react' {
 		button: ButtonHTMLAttributes<HTMLButtonElement>;
 		circle: SVGAttributes<SVGCircleElement>;
 		code: HTMLAttributes<HTMLElement>;
+		datalist: HTMLAttributes<HTMLDataListElement>;
 		div: HTMLAttributes<HTMLDivElement>;
 		em: HTMLAttributes<HTMLElement>;
 		footer: HTMLAttributes<HTMLElement>;
@@ -315,10 +352,25 @@ declare module 'react' {
 	export function act<T>(callback: () => Promise<T>): Promise<T>;
 	export function act<T>(callback: () => T): T;
 
+	export type ForwardedRef<T> = ((instance: T | null) => void) | MutableRefObject<T | null> | null;
+	export type PropsWithoutRef<P> = P extends unknown ? ('ref' extends keyof P ? Omit<P, 'ref'> : P) : P;
+	export type RefAttributes<T> = { ref?: Ref<T> };
+	export type ForwardRefExoticComponent<P> = ComponentType<P>;
+
 	export function memo<P extends object>(
 		Component: ComponentType<P>,
 		areEqual?: (prevProps: Readonly<P>, nextProps: Readonly<P>) => boolean,
 	): ComponentType<P>;
+
+	export function forwardRef<T, P = Record<string, never>>(
+		render: (props: P, ref: ForwardedRef<T>) => ReactNode,
+	): ForwardRefExoticComponent<PropsWithoutRef<P> & RefAttributes<T>>;
+
+	export function useImperativeHandle<T, R extends T>(
+		ref: ForwardedRef<T> | undefined,
+		createHandle: () => R,
+		deps?: readonly unknown[],
+	): void;
 
 	export function useState<S>(initialState: S | (() => S)): [S, (value: S | ((prev: S) => S)) => void];
 	export function useEffect(effect: () => void | (() => void), deps?: readonly unknown[]): void;
@@ -351,6 +403,16 @@ declare module 'react' {
 		getSnapshot: () => Snapshot,
 		getServerSnapshot?: () => Snapshot,
 	): Snapshot;
+}
+
+declare module 'react-dom' {
+	import type { ReactNode } from 'react';
+
+	export function createPortal(
+		children: ReactNode,
+		container: Element | DocumentFragment,
+		key?: string | null,
+	): ReactNode;
 }
 
 declare module 'react-dom/client' {

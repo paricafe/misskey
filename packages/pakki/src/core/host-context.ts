@@ -19,6 +19,22 @@ export function PakkiHostProvider({
 	return createElement(PakkiHostContext.Provider, { value: bridge }, children);
 }
 
+const noopSubscribe = () => () => {};
+const nullSnapshot = (): PakkiSnapshot | null => null;
+
+export function useOptionalPakkiBridge(): PakkiBridge | null {
+	return useContext(PakkiHostContext);
+}
+
+export function useOptionalPakkiSnapshot(): PakkiSnapshot | null {
+	const bridge = useContext(PakkiHostContext);
+	return useSyncExternalStore(
+		bridge ? bridge.subscribe : noopSubscribe,
+		bridge ? bridge.getSnapshot : nullSnapshot,
+		bridge ? bridge.getSnapshot : nullSnapshot,
+	);
+}
+
 export function usePakkiBridge(): PakkiBridge {
 	const bridge = useContext(PakkiHostContext);
 	if (!bridge) {

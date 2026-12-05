@@ -19,6 +19,7 @@ export type PakkiI18nTs = {
 	readonly _postForm: {
 		readonly _placeholders: Pick<Locale['_postForm']['_placeholders'], 'a'>;
 	};
+	readonly _signup: Pick<Locale['_signup'], 'hidePassword' | 'showPassword'>;
 	readonly _time: Pick<Locale['_time'], 'day' | 'hour'>;
 	readonly _visibility: Pick<
 		Locale['_visibility'],
@@ -28,6 +29,7 @@ export type PakkiI18nTs = {
 } & Pick<
 	Locale,
 	| 'account'
+	| 'active'
 	| 'add'
 	| 'addAccount'
 	| 'annotation'
@@ -49,6 +51,9 @@ export type PakkiI18nTs = {
 	| 'followersCount'
 	| 'followingCount'
 	| 'fromDrive'
+	| 'goBack'
+	| 'itsOff'
+	| 'itsOn'
 	| 'light'
 	| 'likeOnly'
 	| 'likeOnlyForRemote'
@@ -65,14 +70,21 @@ export type PakkiI18nTs = {
 	| 'note'
 	| 'nothing'
 	| 'notifications'
+	| 'offline'
+	| 'online'
 	| 'options'
 	| 'pakki'
 	| 'pakkiStandalone'
 	| 'poll'
+	| 'preview'
+	| 'pullDownToRefresh'
 	| 'reactionAcceptance'
 	| 'recipient'
+	| 'refreshing'
+	| 'releaseToRefresh'
 	| 'reload'
 	| 'remove'
+	| 'save'
 	| 'search'
 	| 'showRenotes'
 	| 'showRepliesToOthersInTimeline'

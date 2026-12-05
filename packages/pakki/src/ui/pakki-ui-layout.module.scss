@@ -1,0 +1,593 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/* ============================================================
+ * PakkiStickyContainer (1:1 MkStickyContainer)
+ * ============================================================ */
+.stickyHeader {
+	position: sticky;
+	top: var(--MI-stickyTop, 0);
+	z-index: 1;
+}
+
+.stickyBody {
+	position: relative;
+	z-index: 0;
+}
+
+.stickyFooter {
+	position: sticky;
+	bottom: var(--MI-stickyBottom, 0);
+	z-index: 1;
+}
+
+/* ============================================================
+ * PakkiUserOnlineIndicator (1:1 MkUserOnlineIndicator under data-ui='pakki')
+ * ============================================================ */
+.onlineIndicator {
+	box-shadow: 0 0 0 3px var(--MI_THEME-panel);
+	border-radius: 120%;
+
+	&.onlineStatusOnline {
+		background: var(--MI_THEME-success, #58d4c9);
+	}
+
+	&.onlineStatusActive {
+		background: var(--MI_THEME-warn, #e4bc48);
+	}
+
+	&.onlineStatusOffline {
+		background: var(--pakki-fg-muted, #ea5353);
+	}
+}
+
+/* ============================================================
+ * PakkiAvatar (1:1 MkAvatar under data-ui='pakki')
+ * ============================================================ */
+@keyframes pakkiEarWiggleLeft {
+	from { transform: rotate(37.6deg) skew(30deg); }
+	25% { transform: rotate(10deg) skew(30deg); }
+	50% { transform: rotate(20deg) skew(30deg); }
+	75% { transform: rotate(0deg) skew(30deg); }
+	to { transform: rotate(37.6deg) skew(30deg); }
+}
+
+@keyframes pakkiEarWiggleRight {
+	from { transform: rotate(-37.6deg) skew(-30deg); }
+	30% { transform: rotate(-10deg) skew(-30deg); }
+	55% { transform: rotate(-20deg) skew(-30deg); }
+	75% { transform: rotate(0deg) skew(-30deg); }
+	to { transform: rotate(-37.6deg) skew(-30deg); }
+}
+
+.avatarRoot {
+	position: relative;
+	display: inline-block;
+	vertical-align: bottom;
+	flex-shrink: 0;
+	border-radius: var(--pakki-radius-avatar, 26%);
+	corner-shape: var(--pakki-corner);
+	line-height: 16px;
+}
+
+.avatarInner {
+	position: absolute;
+	inset: 0;
+	border-radius: var(--pakki-radius-avatar, 26%);
+	corner-shape: var(--pakki-corner);
+	z-index: 1;
+	overflow: clip;
+	object-fit: cover;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+}
+
+.avatarIndicator {
+	position: absolute;
+	z-index: 2;
+	bottom: 0;
+	left: 0;
+	width: 20%;
+	height: 20%;
+}
+
+.avatarEars {
+	contain: strict;
+	position: absolute;
+	top: -50%;
+	left: -50%;
+	width: 100%;
+	height: 100%;
+	padding: 50%;
+	pointer-events: none;
+}
+
+.avatarEarLeft,
+.avatarEarRight {
+	contain: strict;
+	display: inline-block;
+	height: 50%;
+	width: 50%;
+	background: currentColor;
+
+	&::after {
+		contain: strict;
+		content: '';
+		display: block;
+		width: 60%;
+		height: 60%;
+		margin: 20%;
+		background: #df548f;
+	}
+}
+
+.avatarEarLeft {
+	transform: rotate(37.5deg) skew(30deg);
+
+	&, &::after {
+		border-radius: 25% 75% 75%;
+	}
+}
+
+.avatarEarRight {
+	transform: rotate(-37.5deg) skew(-30deg);
+
+	&, &::after {
+		border-radius: 75% 25% 75% 75%;
+	}
+}
+
+.avatarCat.avatarAnimation:hover {
+	> .avatarEars {
+		> .avatarEarLeft {
+			animation: pakkiEarWiggleLeft 1s infinite;
+		}
+
+		> .avatarEarRight {
+			animation: pakkiEarWiggleRight 1s infinite;
+		}
+	}
+}
+
+/* ============================================================
+ * PakkiTabs (1:1 MkTabs & MkPageHeader.tabs under data-ui='pakki')
+ * ============================================================ */
+.tabs {
+	--height: auto;
+	display: block;
+	position: relative;
+	margin: 0;
+	height: auto;
+	padding: 4px 0;
+	font-size: 0.9rem;
+	overflow-x: auto;
+	overflow-y: hidden;
+	scrollbar-width: none;
+
+	&.tabsHeaderVariant {
+		font-size: 0.88rem;
+		text-align: center;
+	}
+
+	&.tabsCentered {
+		text-align: center;
+	}
+}
+
+.tabsInner {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	padding: 4px;
+	height: auto;
+	white-space: nowrap;
+	border-radius: var(--pakki-radius-md);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-control);
+
+	&:empty {
+		display: none;
+	}
+}
+
+.tabBtn {
+	display: inline-flex;
+	align-items: center;
+	position: relative;
+	height: 32px;
+	padding: 0 12px;
+	font-weight: normal;
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
+	color: var(--pakki-fg-muted);
+	opacity: 1;
+	transition: color 140ms var(--pakki-ease-out), background-color 140ms var(--pakki-ease-out), box-shadow 140ms var(--pakki-ease-out);
+
+	&:hover {
+		color: var(--MI_THEME-fg);
+		opacity: 1;
+	}
+
+	&.tabBtnActive {
+		background: var(--pakki-surface-nested);
+		color: var(--MI_THEME-fgHighlighted);
+		font-weight: 700;
+		box-shadow: var(--pakki-shadow-segment);
+		opacity: 1;
+	}
+}
+
+.tabInner {
+	display: flex;
+	align-items: center;
+}
+
+.tabIcon + .tabTitle {
+	padding-left: 4px;
+}
+
+.tabTitle {
+	overflow: hidden;
+
+	&.tabTitleAnimate {
+		transition: width 0.15s linear, padding-left 0.15s linear;
+	}
+}
+
+/* ============================================================
+ * PakkiPageHeader (1:1 MkPageHeader under data-ui='pakki')
+ * ============================================================ */
+.pageHeaderRoot {
+	background: var(--pakki-glass);
+	border-bottom: none;
+	-webkit-backdrop-filter: saturate(180%) blur(20px);
+	backdrop-filter: saturate(180%) blur(20px);
+	width: 100%;
+	color: var(--MI_THEME-fg);
+}
+
+:global(body[data-ui='pakki'][data-pakki-viewport='mobile']) .pageHeaderRoot {
+	background: var(--MI_THEME-bg);
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
+
+.pageHeaderUpper {
+	--height: 54px;
+	--margin: var(--MI-margin);
+	display: flex;
+	gap: var(--margin);
+	align-items: center;
+	height: var(--height);
+
+	.pageHeaderTabs {
+		min-width: 0;
+		flex: 0 1 auto;
+		margin-right: auto;
+	}
+
+	.pageHeaderTabs:first-child,
+	&:not(.pageHeaderSlim) > :not(.pageHeaderTitleContainer) ~ .pageHeaderTabs {
+		margin-left: auto;
+		padding: 0 12px;
+	}
+
+	&.pageHeaderThin {
+		--height: 40px;
+		--margin: 8px;
+
+		> .pageHeaderButtons > .pageHeaderActionBtn {
+			font-size: 0.9em;
+		}
+	}
+
+	&.pageHeaderSlim {
+		--height: 48px;
+		text-align: center;
+
+		.pageHeaderTitleContainer {
+			margin: 0 auto;
+			max-width: 100%;
+		}
+	}
+}
+
+.pageHeaderLower {
+	--height: 40px;
+	width: 100%;
+	box-sizing: border-box;
+	height: calc(var(--height) + 8px);
+	border-top: none;
+	padding: 0 12px 8px;
+}
+
+.pageHeaderButtons {
+	flex-shrink: 0;
+	display: flex;
+	align-items: center;
+	min-width: var(--height);
+	height: var(--height);
+
+	&:empty {
+		width: var(--height);
+	}
+}
+
+.pageHeaderUserAvatarBtn {
+	width: 32px;
+	height: 32px;
+	margin: 0 8px;
+	display: inline-block;
+	vertical-align: bottom;
+}
+
+.pageHeaderUserAvatarImg {
+	width: 100%;
+	height: 100%;
+}
+
+.pageHeaderMobileAvatarBtn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	width: 34px;
+	height: 34px;
+	margin-left: 8px;
+	padding: 0;
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
+	background: transparent;
+	color: var(--MI_THEME-fg);
+	font-size: 19px;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out);
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-control);
+		}
+	}
+
+	&:active {
+		background: var(--pakki-surface-control);
+	}
+}
+
+:global(body[data-ui='pakki']:not([data-pakki-viewport='mobile'])) .pageHeaderMobileAvatarBtn {
+	display: none;
+}
+
+.pageHeaderMobileAvatarImg {
+	width: 32px;
+	height: 32px;
+	border-radius: var(--pakki-radius-avatar);
+	corner-shape: var(--pakki-corner);
+	object-fit: cover;
+}
+
+.pageHeaderBackBtn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	width: 36px;
+	height: 36px;
+	margin-left: 4px;
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-control);
+	color: var(--MI_THEME-fg);
+	font-size: 1.1rem;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out);
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-control-hover);
+		}
+	}
+
+	&:active {
+		background: var(--pakki-surface-control-hover);
+	}
+}
+
+.pageHeaderActionBtn {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 36px;
+	height: 36px;
+	margin-left: 4px;
+	box-sizing: border-box;
+	position: relative;
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-control);
+	color: var(--pakki-fg-muted);
+	-webkit-tap-highlight-color: transparent;
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-control-hover);
+			color: var(--MI_THEME-fg);
+		}
+	}
+
+	&:active {
+		background: var(--pakki-surface-control-hover);
+		color: var(--MI_THEME-fg);
+	}
+
+	&.pageHeaderActionHighlighted {
+		color: var(--pakki-cta-fg);
+		background: var(--pakki-cta-bg);
+
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				background: var(--pakki-cta-hover);
+				color: var(--pakki-cta-fg);
+			}
+		}
+
+		&:active {
+			background: var(--pakki-cta-hover);
+			color: var(--pakki-cta-fg);
+		}
+	}
+}
+
+.pageHeaderTitleContainer {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	max-width: min(30vw, 400px);
+	overflow: clip;
+	white-space: nowrap;
+	text-align: left;
+	font-weight: bold;
+	flex-shrink: 1;
+	cursor: pointer;
+}
+
+:global(body[data-ui='pakki']) .pageHeaderTitleContainer {
+	margin-left: 12px;
+}
+
+:global(body[data-ui='pakki']) .pageHeaderBackBtn + .pageHeaderTitleContainer,
+:global(body[data-ui='pakki']) .pageHeaderMobileAvatarBtn + .pageHeaderTitleContainer {
+	margin-left: 10px;
+}
+
+.pageHeaderTitleAvatarContainer {
+	contain: strict;
+	overflow: clip;
+	width: 32px;
+	height: 32px;
+	padding: 8px;
+	flex-shrink: 0;
+}
+
+.pageHeaderTitleAvatar {
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+}
+
+.pageHeaderTitleIcon {
+	margin-right: 8px;
+	width: 16px;
+	text-align: center;
+}
+
+.pageHeaderTitle {
+	min-width: 0;
+	line-height: 1.1;
+	font-size: 1.02rem;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+}
+
+.pageHeaderSubtitle {
+	color: var(--pakki-fg-muted);
+	opacity: 1;
+	font-size: 0.8em;
+	font-weight: normal;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* ============================================================
+ * PakkiPullToRefresh (1:1 MkPullToRefresh)
+ * ============================================================ */
+.ptrRoot {
+	&.ptrPulling {
+		will-change: contents;
+	}
+}
+
+.ptrFrame {
+	position: relative;
+	overflow: clip;
+	width: 100%;
+	min-height: var(--frame-min-height, 0px);
+	pointer-events: none;
+}
+
+.ptrFrameContent {
+	position: absolute;
+	bottom: 0;
+	width: 100%;
+	margin: 4px 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.ptrIcon,
+.ptrLoader {
+	margin: 8px 0;
+}
+
+.ptrIcon {
+	font-size: 1.15em;
+	transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+
+	&.ptrIconRefresh {
+		color: var(--MI_THEME-accent);
+	}
+}
+
+/* ============================================================
+ * PakkiSwiper (1:1 MkSwiper)
+ * ============================================================ */
+.swiperRoot {
+	touch-action: pan-y pinch-zoom;
+	display: grid;
+	grid-template-columns: 100%;
+	overflow: clip;
+}
+
+.swiperChildren {
+	grid-area: 1 / 1 / 2 / 2;
+	transform: translateX(var(--swipe, 0px));
+
+	&.swiperSwiping {
+		transition: none;
+	}
+}
+
+.swiperSlideAnimated {
+	transition: transform 0.26s var(--pakki-ease-spring, cubic-bezier(0.2, 0.9, 0.25, 1));
+}
+
+/* ============================================================
+ * PakkiPageWithHeader (1:1 PageWithHeader)
+ * ============================================================ */
+.pageWithHeaderBody {
+	min-height: calc(100cqh - (var(--MI-stickyTop, 0px) + var(--MI-stickyBottom, 0px)));
+}
+
+.pageWithHeaderFooterTabs {
+	background: color(from var(--MI_THEME-pageHeaderBg) srgb r g b / 0.75);
+	-webkit-backdrop-filter: var(--MI-blur, blur(15px));
+	backdrop-filter: var(--MI-blur, blur(15px));
+	border-top: solid 0.5px var(--MI_THEME-divider);
+}
+
+/* ============================================================
+ * PakkiVirtualList (1:1 MkVirtualList)
+ * ============================================================ */
+.virtualListRoot {
+	overflow-anchor: none;
+}
+
+.virtualListItem {
+	display: flow-root;
+	box-sizing: border-box;
+}
