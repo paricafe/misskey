@@ -82,8 +82,8 @@ import {
 	subscribePakkiReactRoutes,
 } from '../src/core/route-registry.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
-import type { PakkiI18nProvider } from '../src/index.js';
 import { PakkiApp } from '../src/shell/PakkiApp.js';
+import { createTestPakkiI18n } from './test-i18n.js';
 import type {
 	PakkiBridge,
 	PakkiBridgeActions,
@@ -108,123 +108,7 @@ function mountElement(element: React.ReactElement): HTMLDivElement {
 	return container;
 }
 
-function createTestI18n(): PakkiI18nProvider {
-	return {
-		ts: {
-			_pakki: {
-				commandPalettePlaceholder: 'Jump to page or run action',
-				noResults: 'No matching results',
-				openFullComposer: 'Full composer',
-				quickJump: 'Quick jump',
-				toggleTheme: 'Toggle theme',
-				wideView: 'Wide view',
-			},
-			_poll: {
-				canMultipleVote: 'Multiple choices',
-				expiration: 'Expiration',
-				infinite: 'Never',
-			},
-			_postForm: {
-				_placeholders: {
-					a: 'What is happening?',
-				},
-			},
-			_signup: {
-				hidePassword: 'Hide password',
-				showPassword: 'Show password',
-			},
-			_time: {
-				day: 'day',
-				hour: 'hour',
-			},
-			_visibility: {
-				disableFederation: 'Local only',
-				followers: 'Followers',
-				home: 'Home',
-				public: 'Public',
-				specified: 'Direct',
-			},
-			_widgets: {
-				trends: 'Trends',
-			},
-			account: 'Account',
-			active: 'Active',
-			add: 'Add',
-			addAccount: 'Add account',
-			annotation: 'CW',
-			announcements: 'Announcements',
-			antennas: 'Antennas',
-			attachFile: 'Attach file',
-			close: 'Close',
-			createAccount: 'Create account',
-			dark: 'Dark',
-			deck: 'Deck',
-			default: 'Default',
-			describeFile: 'Describe file',
-			directMessage_short: 'Chat',
-			emoji: 'Emoji',
-			existingAccount: 'Existing account',
-			explore: 'Explore',
-			fileAttachedOnly: 'Files only',
-			filter: 'Filter',
-			followersCount: 'Followers',
-			followingCount: 'Following',
-			fromDrive: 'From Drive',
-			goBack: 'Go back',
-			itsOff: 'Off',
-			itsOn: 'On',
-			light: 'Light',
-			likeOnly: 'Like only',
-			likeOnlyForRemote: 'Like only (remote)',
-			lists: 'Lists',
-			loading: 'Loading',
-			login: 'Sign in',
-			manageAccounts: 'Manage accounts',
-			manageAntennas: 'Manage antennas',
-			manageLists: 'Manage lists',
-			markAsSensitive: 'Mark sensitive',
-			menu: 'Menu',
-			nonSensitiveOnly: 'Non-sensitive only',
-			nonSensitiveOnlyForLocalLikeOnlyForRemote: 'Non-sensitive local / like remote',
-			note: 'Note',
-			nothing: 'Nothing',
-			notifications: 'Notifications',
-			offline: 'Offline',
-			online: 'Online',
-			options: 'Options',
-			pakki: 'Pakki',
-			pakkiStandalone: 'Pakki Standalone',
-			poll: 'Poll',
-			preview: 'Preview',
-			pullDownToRefresh: 'Pull down to refresh',
-			reactionAcceptance: 'Reactions',
-			recipient: 'Recipient',
-			refreshing: 'Refreshing',
-			releaseToRefresh: 'Release to refresh',
-			reload: 'Reload',
-			remove: 'Remove',
-			save: 'Save',
-			search: 'Search',
-			showRenotes: 'Show renotes',
-			showRepliesToOthersInTimeline: 'Show replies',
-			signup: 'Sign up',
-			somethingHappened: 'Something happened',
-			switchUi: 'Switch UI',
-			timeline: 'Timeline',
-			unmarkAsSensitive: 'Unmark sensitive',
-			upload: 'Upload',
-			useCw: 'CW',
-			visibility: 'Visibility',
-			withSensitive: 'Show sensitive',
-		},
-		tsx: {
-			_poll: {
-				choiceN: ({ n }) => `Choice ${n}`,
-			},
-			nUsersMentioned: ({ n }) => `${n} users`,
-		},
-	};
-}
+const createTestI18n = () => createTestPakkiI18n();
 
 function createFoundationSnapshot(overrides: Partial<PakkiSnapshot> = {}): PakkiSnapshot {
 	return {

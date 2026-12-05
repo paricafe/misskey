@@ -116,9 +116,16 @@ declare module 'react' {
 		dataTransfer: DataTransfer | null;
 	}
 
-	export interface PointerEvent<T = Element> extends MouseEvent<T> {
+	export interface PointerEvent<T = Element> extends MouseEvent<T, globalThis.PointerEvent> {
 		pointerId: number;
 		pointerType: string;
+		isPrimary: boolean;
+	}
+
+	export interface TransitionEvent<T = Element> extends SyntheticEvent<T, globalThis.TransitionEvent> {
+		propertyName: string;
+		elapsedTime: number;
+		pseudoElement: string;
 	}
 
 	export interface AriaAttributes {
@@ -165,8 +172,11 @@ declare module 'react' {
 		onDoubleClick?: (ev: MouseEvent<T>) => void;
 		onMouseDown?: (ev: MouseEvent<T>) => void;
 		onMouseUp?: (ev: MouseEvent<T>) => void;
+		onMouseMove?: (ev: MouseEvent<T>) => void;
 		onMouseEnter?: (ev: MouseEvent<T>) => void;
 		onMouseLeave?: (ev: MouseEvent<T>) => void;
+		onMouseOver?: (ev: MouseEvent<T>) => void;
+		onMouseOut?: (ev: MouseEvent<T>) => void;
 		onContextMenu?: (ev: MouseEvent<T>) => void;
 		onKeyDown?: (ev: KeyboardEvent<T>) => void;
 		onKeyUp?: (ev: KeyboardEvent<T>) => void;
@@ -176,6 +186,10 @@ declare module 'react' {
 		onChange?: (ev: ChangeEvent<T>) => void;
 		onSubmit?: (ev: FormEvent<T>) => void;
 		onScroll?: (ev: SyntheticEvent<T>) => void;
+		onLoad?: (ev: SyntheticEvent<T>) => void;
+		onError?: (ev: SyntheticEvent<T>) => void;
+		onTransitionEnd?: (ev: TransitionEvent<T>) => void;
+		onTransitionCancel?: (ev: TransitionEvent<T>) => void;
 		onPaste?: (ev: ClipboardEvent<T>) => void;
 		onDragStart?: (ev: DragEvent<T>) => void;
 		onDragEnd?: (ev: DragEvent<T>) => void;
@@ -263,6 +277,7 @@ declare module 'react' {
 		href?: string;
 		target?: string;
 		rel?: string;
+		download?: string | boolean;
 	}
 
 	export interface ImgHTMLAttributes<T = HTMLImageElement> extends HTMLAttributes<T> {
@@ -272,7 +287,54 @@ declare module 'react' {
 		height?: number | string;
 		loading?: 'eager' | 'lazy';
 		decoding?: 'sync' | 'async' | 'auto';
+		crossOrigin?: 'anonymous' | 'use-credentials' | '';
 		draggable?: boolean;
+	}
+
+	export interface MediaHTMLAttributes<T = HTMLMediaElement> extends HTMLAttributes<T> {
+		src?: string;
+		controls?: boolean;
+		autoPlay?: boolean;
+		loop?: boolean;
+		muted?: boolean;
+		preload?: 'none' | 'metadata' | 'auto' | '';
+		crossOrigin?: 'anonymous' | 'use-credentials' | '';
+		onLoadedMetadata?: (ev: SyntheticEvent<T>) => void;
+		onLoadStart?: (ev: SyntheticEvent<T>) => void;
+		onCanPlay?: (ev: SyntheticEvent<T>) => void;
+		onCanPlayThrough?: (ev: SyntheticEvent<T>) => void;
+		onPlay?: (ev: SyntheticEvent<T>) => void;
+		onPlaying?: (ev: SyntheticEvent<T>) => void;
+		onPause?: (ev: SyntheticEvent<T>) => void;
+		onWaiting?: (ev: SyntheticEvent<T>) => void;
+		onEnded?: (ev: SyntheticEvent<T>) => void;
+		onTimeUpdate?: (ev: SyntheticEvent<T>) => void;
+		onSeeking?: (ev: SyntheticEvent<T>) => void;
+		onSeeked?: (ev: SyntheticEvent<T>) => void;
+		onDurationChange?: (ev: SyntheticEvent<T>) => void;
+		onProgress?: (ev: SyntheticEvent<T>) => void;
+		onEmptied?: (ev: SyntheticEvent<T>) => void;
+		onVolumeChange?: (ev: SyntheticEvent<T>) => void;
+		onRateChange?: (ev: SyntheticEvent<T>) => void;
+	}
+
+	export interface VideoHTMLAttributes<T = HTMLVideoElement> extends MediaHTMLAttributes<T> {
+		playsInline?: boolean;
+		poster?: string;
+		width?: number | string;
+		height?: number | string;
+	}
+
+	export type AudioHTMLAttributes<T = HTMLAudioElement> = MediaHTMLAttributes<T>;
+
+	export interface CanvasHTMLAttributes<T = HTMLCanvasElement> extends HTMLAttributes<T> {
+		width?: number | string;
+		height?: number | string;
+	}
+
+	export interface ProgressHTMLAttributes<T = HTMLProgressElement> extends HTMLAttributes<T> {
+		value?: string | number;
+		max?: string | number;
 	}
 
 	export interface SVGAttributes<T = SVGElement> extends HTMLAttributes<T> {
@@ -286,6 +348,8 @@ declare module 'react' {
 		strokeLinejoin?: 'miter' | 'round' | 'bevel' | 'inherit';
 		strokeDasharray?: string | number;
 		strokeDashoffset?: string | number;
+		pathLength?: number | string;
+		shapeRendering?: string;
 		cx?: number | string;
 		cy?: number | string;
 		r?: number | string;
@@ -298,7 +362,10 @@ declare module 'react' {
 		a: AnchorHTMLAttributes<HTMLAnchorElement>;
 		article: HTMLAttributes<HTMLElement>;
 		aside: HTMLAttributes<HTMLElement>;
+		audio: AudioHTMLAttributes<HTMLAudioElement>;
+		b: HTMLAttributes<HTMLElement>;
 		button: ButtonHTMLAttributes<HTMLButtonElement>;
+		canvas: CanvasHTMLAttributes<HTMLCanvasElement>;
 		circle: SVGAttributes<SVGCircleElement>;
 		code: HTMLAttributes<HTMLElement>;
 		datalist: HTMLAttributes<HTMLDataListElement>;
@@ -306,6 +373,7 @@ declare module 'react' {
 		em: HTMLAttributes<HTMLElement>;
 		footer: HTMLAttributes<HTMLElement>;
 		form: HTMLAttributes<HTMLFormElement>;
+		g: SVGAttributes<SVGGElement>;
 		h1: HTMLAttributes<HTMLHeadingElement>;
 		h2: HTMLAttributes<HTMLHeadingElement>;
 		h3: HTMLAttributes<HTMLHeadingElement>;
@@ -325,6 +393,7 @@ declare module 'react' {
 		p: HTMLAttributes<HTMLParagraphElement>;
 		path: SVGAttributes<SVGPathElement>;
 		polyline: SVGAttributes<SVGPolylineElement>;
+		progress: ProgressHTMLAttributes<HTMLProgressElement>;
 		rect: SVGAttributes<SVGRectElement>;
 		section: HTMLAttributes<HTMLElement>;
 		select: SelectHTMLAttributes<HTMLSelectElement>;
@@ -333,6 +402,7 @@ declare module 'react' {
 		svg: SVGAttributes<SVGSVGElement>;
 		textarea: TextareaHTMLAttributes<HTMLTextAreaElement>;
 		ul: HTMLAttributes<HTMLUListElement>;
+		video: VideoHTMLAttributes<HTMLVideoElement>;
 	}
 
 	export function createElement<K extends keyof IntrinsicPropsMap>(

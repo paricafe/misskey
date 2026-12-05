@@ -11,6 +11,7 @@ export {
 export type { PakkiThreadConversationLookup } from '../timeline/thread-lookup.js';
 
 export type PakkiI18nTs = {
+	readonly _mediaControls: Pick<Locale['_mediaControls'], 'loop' | 'playbackRate' | 'pip'>;
 	readonly _pakki: Pick<
 		Locale['_pakki'],
 		'commandPalettePlaceholder' | 'noResults' | 'openFullComposer' | 'quickJump' | 'toggleTheme' | 'wideView'
@@ -19,6 +20,7 @@ export type PakkiI18nTs = {
 	readonly _postForm: {
 		readonly _placeholders: Pick<Locale['_postForm']['_placeholders'], 'a'>;
 	};
+	readonly _preferencesBackup: Pick<Locale['_preferencesBackup'], 'backupFound'>;
 	readonly _signup: Pick<Locale['_signup'], 'hidePassword' | 'showPassword'>;
 	readonly _time: Pick<Locale['_time'], 'day' | 'hour'>;
 	readonly _visibility: Pick<
@@ -36,22 +38,41 @@ export type PakkiI18nTs = {
 	| 'announcements'
 	| 'antennas'
 	| 'attachFile'
+	| 'audio'
+	| 'cancel'
+	| 'cannotPreview'
+	| 'clickToShow'
 	| 'close'
 	| 'createAccount'
 	| 'dark'
 	| 'deck'
 	| 'default'
 	| 'describeFile'
+	| 'description'
 	| 'directMessage_short'
+	| 'disconnectedFromServer'
+	| 'doNothing'
+	| 'done'
 	| 'emoji'
 	| 'existingAccount'
 	| 'explore'
 	| 'fileAttachedOnly'
+	| 'fileName'
 	| 'filter'
+	| 'follow'
+	| 'followRequest'
+	| 'followRequestPending'
+	| 'followers'
 	| 'followersCount'
+	| 'following'
 	| 'followingCount'
+	| 'followsYou'
 	| 'fromDrive'
 	| 'goBack'
+	| 'gotIt'
+	| 'hide'
+	| 'hideAllTips'
+	| 'image'
 	| 'itsOff'
 	| 'itsOn'
 	| 'light'
@@ -65,41 +86,64 @@ export type PakkiI18nTs = {
 	| 'manageLists'
 	| 'markAsSensitive'
 	| 'menu'
+	| 'noAccountDescription'
 	| 'nonSensitiveOnly'
 	| 'nonSensitiveOnlyForLocalLikeOnlyForRemote'
+	| 'none'
 	| 'note'
+	| 'notes'
 	| 'nothing'
 	| 'notifications'
 	| 'offline'
+	| 'ok'
 	| 'online'
 	| 'options'
 	| 'pakki'
 	| 'pakkiStandalone'
+	| 'pixelatedZoom'
 	| 'poll'
 	| 'preview'
+	| 'previewingTheme'
+	| 'previewingThemeRestore'
+	| 'processing'
 	| 'pullDownToRefresh'
 	| 'reactionAcceptance'
 	| 'recipient'
 	| 'refreshing'
 	| 'releaseToRefresh'
 	| 'reload'
+	| 'reloadRequiredToApplySettings'
 	| 'remove'
+	| 'restore'
+	| 'retry'
 	| 'save'
+	| 'scrollToClose'
 	| 'search'
+	| 'sensitive'
+	| 'sensitiveMediaRevealConfirm'
+	| 'settings'
 	| 'showRenotes'
 	| 'showRepliesToOthersInTimeline'
 	| 'signup'
+	| 'skip'
 	| 'somethingHappened'
 	| 'switchUi'
 	| 'timeline'
+	| 'tip'
 	| 'unmarkAsSensitive'
 	| 'upload'
 	| 'useCw'
+	| 'video'
 	| 'visibility'
 	| 'withSensitive'
+	| 'youFollowing'
 >;
 
 export type PakkiI18nTsx = {
+	readonly _dialog: {
+		readonly charactersExceeded: (arg: { readonly current: string | number; readonly max: string | number }) => string;
+		readonly charactersBelow: (arg: { readonly current: string | number; readonly min: string | number }) => string;
+	};
 	readonly _poll: {
 		readonly choiceN: (arg: { readonly n: string | number }) => string;
 	};
@@ -123,6 +167,10 @@ function createFallbackTs(): PakkiI18nTs {
 }
 
 const fallbackTsx: PakkiI18nTsx = {
+	_dialog: {
+		charactersExceeded: ({ current, max }) => `${current} / ${max}`,
+		charactersBelow: ({ current, min }) => `${current} / ${min}`,
+	},
 	_poll: {
 		choiceN: ({ n }) => `Choice ${n}`,
 	},

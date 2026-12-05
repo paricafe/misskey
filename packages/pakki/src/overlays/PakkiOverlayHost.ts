@@ -1,0 +1,325 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { Fragment, useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { pakkiI18n } from '../core/runtime.js';
+import { h } from '../shell/h.js';
+import type { PakkiSelectItem, PakkiSelectOptionValue } from '../ui/PakkiSelect.js';
+import { PakkiDialog, PakkiWaitingDialog } from './PakkiDialog.js';
+import type { PakkiDialogProps, PakkiDialogResult, PakkiDialogReturnType } from './PakkiDialog.js';
+import { PakkiMediaLightbox } from './PakkiMediaLightbox.js';
+import type { PakkiLightboxContent, PakkiMediaLightboxProps } from './PakkiMediaLightbox.js';
+import type { PakkiMenuItemInput } from './PakkiMenu.js';
+import { PakkiContextMenu, PakkiPopupMenu } from './PakkiPopupMenu.js';
+import { PakkiToast } from './PakkiToast.js';
+
+type OverlayEntry = {
+	id: number;
+	render: () => ReactNode;
+};
+
+let overlaySeq = 0;
+let activeOverlays: OverlayEntry[] = [];
+const listeners = new Set<(items: OverlayEntry[]) => void>();
+
+function notify() {
+	const snapshot = activeOverlays.slice();
+	for (const fn of listeners) {
+		fn(snapshot);
+	}
+}
+
+export function mountPakkiOverlay(render: (dispose: () => void) => ReactNode): {
+	dispose: () => void;
+	update: (nextRender: (dispose: () => void) => ReactNode) => void;
+} {
+	const id = ++overlaySeq;
+	const dispose = () => {
+		activeOverlays = activeOverlays.filter((entry) => entry.id !== id);
+		notify();
+	};
+	const entry: OverlayEntry = {
+		id,
+		render: () => render(dispose),
+	};
+	activeOverlays = [...activeOverlays, entry];
+	notify();
+
+	return {
+		dispose,
+		update: (nextRender) => {
+			activeOverlays = activeOverlays.map((item) =>
+				item.id === id ? { id, render: () => nextRender(dispose) } : item,
+			);
+			notify();
+		},
+	};
+}
+
+export function clearPakkiOverlaysForTest(): void {
+	activeOverlays = [];
+	if (typeof window !== 'undefined' && window.document?.body) {
+		window.document.body.removeAttribute('inert');
+	}
+	notify();
+}
+
+export function PakkiOverlayHost() {
+	const [entries, setEntries] = useState<OverlayEntry[]>(() => activeOverlays.slice());
+
+	useEffect(() => {
+		const listener = (next: OverlayEntry[]) => setEntries(next);
+		listeners.add(listener);
+		setEntries(activeOverlays.slice());
+		return () => {
+			listeners.delete(listener);
+		};
+	}, []);
+
+	return h(Fragment, null, entries.map((entry) => h(Fragment, { key: entry.id }, entry.render())));
+}
+
+export function pakkiAlert(props: Omit<PakkiDialogProps, 'onDone' | 'onClosed'>): Promise<void> {
+	return new Promise((resolve) => {
+		mountPakkiOverlay((dispose) => h(PakkiDialog, {
+			...props,
+			onDone: () => resolve(),
+			onClosed: dispose,
+		}));
+	});
+}
+
+export function pakkiConfirm(props: Omit<PakkiDialogProps, 'onDone' | 'onClosed' | 'showCancelButton'>): Promise<{ canceled: boolean }> {
+	return new Promise((resolve) => {
+		let settled = false;
+		mountPakkiOverlay((dispose) => h(PakkiDialog, {
+			...props,
+			showCancelButton: true,
+			onDone: (res) => {
+				settled = true;
+				resolve({ canceled: res.canceled });
+			},
+			onClosed: () => {
+				if (!settled) resolve({ canceled: true });
+				dispose();
+			},
+		}));
+	});
+}
+
+export function pakkiActions<V = PakkiDialogResult>(props: {
+	type?: PakkiDialogProps['type'];
+	title?: ReactNode;
+	text?: ReactNode;
+	icon?: string;
+	actions: readonly {
+		value: V;
+		text: string;
+		primary?: boolean;
+		danger?: boolean;
+	}[];
+}): Promise<PakkiDialogReturnType<V>> {
+	return new Promise((resolve) => {
+		mountPakkiOverlay((dispose) => h(PakkiDialog, {
+			type: props.type,
+			title: props.title,
+			text: props.text,
+			icon: props.icon,
+			actions: props.actions.map((a) => ({
+				text: a.text,
+				primary: a.primary,
+				danger: a.danger,
+				callback: () => resolve({ canceled: false, result: a.value }),
+			})),
+			onDone: () => resolve({ canceled: true, result: undefined }),
+			onClosed: dispose,
+		}));
+	});
+}
+
+export function pakkiInputText(props: {
+	title?: ReactNode;
+	text?: ReactNode;
+	type?: 'text' | 'password' | 'email' | 'url' | 'search' | 'date' | 'time' | 'datetime-local';
+	placeholder?: string | null;
+	autocomplete?: string;
+	default?: string | null;
+	minLength?: number;
+	maxLength?: number;
+}): Promise<PakkiDialogReturnType<string | null>> {
+	return new Promise((resolve) => {
+		mountPakkiOverlay((dispose) => h(PakkiDialog, {
+			title: props.title,
+			text: props.text,
+			input: {
+				type: props.type ?? 'text',
+				placeholder: props.placeholder ?? null,
+				autocomplete: props.autocomplete,
+				default: props.default ?? null,
+				minLength: props.minLength,
+				maxLength: props.maxLength,
+			},
+			onDone: (res) => resolve(res as PakkiDialogReturnType<string | null>),
+			onClosed: dispose,
+		}));
+	});
+}
+
+export function pakkiSelectDialog<T extends PakkiSelectOptionValue = PakkiSelectOptionValue>(props: {
+	title?: ReactNode;
+	text?: ReactNode;
+	items: readonly PakkiSelectItem<T>[];
+	default?: T | null;
+}): Promise<PakkiDialogReturnType<T>> {
+	return new Promise((resolve) => {
+		mountPakkiOverlay((dispose) => h(PakkiDialog, {
+			title: props.title,
+			text: props.text,
+			select: {
+				items: props.items as readonly PakkiSelectItem<PakkiSelectOptionValue>[],
+				default: props.default ?? null,
+			},
+			onDone: (res) => resolve(res as PakkiDialogReturnType<T>),
+			onClosed: dispose,
+		}));
+	});
+}
+
+export function pakkiWaiting(options?: { text?: string }): (doneOptions?: { success?: boolean }) => void {
+	if (typeof window !== 'undefined' && window.document?.body) {
+		window.document.body.setAttribute('inert', 'true');
+	}
+	let isSuccess = false;
+	let showing = true;
+
+	const renderWaiting = (dispose: () => void) => h(PakkiWaitingDialog, {
+		success: isSuccess,
+		showing,
+		text: options?.text ?? null,
+		onClosed: () => {
+			if (typeof window !== 'undefined' && window.document?.body) {
+				window.document.body.removeAttribute('inert');
+			}
+			dispose();
+		},
+	});
+
+	const handle = mountPakkiOverlay(renderWaiting);
+
+	return (doneOptions?: { success?: boolean }) => {
+		if (doneOptions?.success) {
+			isSuccess = true;
+			handle.update(renderWaiting);
+			window.setTimeout(() => {
+				showing = false;
+				handle.update(renderWaiting);
+			}, 1000);
+		} else {
+			showing = false;
+			handle.update(renderWaiting);
+		}
+	};
+}
+
+export function pakkiSuccess(): Promise<void> {
+	return new Promise((resolve) => {
+		let showing = true;
+		const renderSuccess = (dispose: () => void) => h(PakkiWaitingDialog, {
+			success: true,
+			showing,
+			onDone: () => resolve(),
+			onClosed: dispose,
+		});
+		const handle = mountPakkiOverlay(renderSuccess);
+		window.setTimeout(() => {
+			showing = false;
+			handle.update(renderSuccess);
+		}, 1000);
+	});
+}
+
+export function pakkiPopupMenu(
+	items: readonly PakkiMenuItemInput[],
+	anchorElement?: HTMLElement | null,
+	options?: {
+		align?: string;
+		width?: number;
+		onClosing?: () => void;
+		onClosed?: () => void;
+	},
+): Promise<void> {
+	const returnFocusTo = anchorElement ?? (
+		typeof window !== 'undefined' && window.document.activeElement instanceof HTMLElement
+			? window.document.activeElement
+			: null
+	);
+	return new Promise((resolve) => {
+		mountPakkiOverlay((dispose) => h(PakkiPopupMenu, {
+			items,
+			anchorElement: anchorElement ?? null,
+			returnFocusTo,
+			align: options?.align,
+			width: options?.width,
+			onClosing: options?.onClosing,
+			onClosed: () => {
+				resolve();
+				dispose();
+				options?.onClosed?.();
+			},
+		}));
+	});
+}
+
+export function pakkiContextMenu(
+	items: readonly PakkiMenuItemInput[],
+	ev: { pageX: number; pageY: number },
+): Promise<void> {
+	return new Promise((resolve) => {
+		mountPakkiOverlay((dispose) => h(PakkiContextMenu, {
+			items,
+			x: ev.pageX,
+			y: ev.pageY,
+			onClosed: () => {
+				resolve();
+				dispose();
+			},
+		}));
+	});
+}
+
+export function pakkiToast(message: string, durationMs = 4000): void {
+	mountPakkiOverlay((dispose) => h(PakkiToast, {
+		message,
+		durationMs,
+		onClosed: dispose,
+	}));
+}
+
+export function pakkiOpenLightbox(
+	contents: readonly PakkiLightboxContent[],
+	options?: Omit<PakkiMediaLightboxProps, 'contents' | 'onClosed' | 'onConfirmSensitiveReveal'> & {
+		confirmSensitiveReveal?: boolean;
+		onClosed?: () => void;
+	},
+): void {
+	mountPakkiOverlay((dispose) => h(PakkiMediaLightbox, {
+		...options,
+		contents,
+		onConfirmSensitiveReveal: options?.confirmSensitiveReveal
+			? async () => {
+				const res = await pakkiConfirm({
+					type: 'warning',
+					text: pakkiI18n.ts.sensitiveMediaRevealConfirm,
+				});
+				return !res.canceled;
+			}
+			: undefined,
+		onClosed: () => {
+			dispose();
+			options?.onClosed?.();
+		},
+	}));
+}

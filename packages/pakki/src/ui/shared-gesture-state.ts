@@ -6,6 +6,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { RefObject } from 'react';
+import { claimPakkiZIndex } from '../overlays/overlay-stack.js';
 import { h } from '../shell/h.js';
 
 let horizontalSwipeActive = false;
@@ -130,6 +131,7 @@ export function PakkiTooltipPortal({
 	maxWidth?: number;
 }) {
 	const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+	const [zIndex] = useState(() => claimPakkiZIndex('high'));
 
 	useEffect(() => {
 		if (!showing || !anchorEl) {
@@ -160,7 +162,7 @@ export function PakkiTooltipPortal({
 			className: '_acrylic _shadow',
 			style: {
 				position: 'fixed',
-				zIndex: 10000,
+				zIndex,
 				left: `${pos.left}px`,
 				top: `${pos.top}px`,
 				transform: 'translate(-50%, -100%)',
