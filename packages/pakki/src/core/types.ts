@@ -249,7 +249,7 @@ export type PakkiBridgeActions = {
 	reorderNavPrimary: (sourceId: string, targetId: string, position: 'before' | 'after') => void;
 	addNavPrimaryItem: (itemId: string, targetId?: string | null, position?: 'before' | 'after') => void;
 	removeNavPrimaryItem: (itemId: string) => void;
-	reorderMobileDrawerNav: (sourceId: string, targetId: string, position: 'before' | 'after') => void;
+	reorderDrawerNav: (sourceId: string, targetId: string, position: 'before' | 'after') => void;
 };
 
 export type PakkiBridge = {

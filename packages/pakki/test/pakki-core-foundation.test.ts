@@ -333,7 +333,7 @@ function createFoundationBridge(snapshotOverrides: Partial<PakkiSnapshot> = {}):
 		reorderNavPrimary: vi.fn(),
 		addNavPrimaryItem: vi.fn(),
 		removeNavPrimaryItem: vi.fn(),
-		reorderMobileDrawerNav: vi.fn(),
+		reorderDrawerNav: vi.fn(),
 	};
 	const bridge: PakkiBridge = {
 		getSnapshot: () => snapshot,

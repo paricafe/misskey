@@ -78,10 +78,12 @@ function showMenu(ev: PointerEvent, contextmenu?: boolean) {
 
 	.body {
 		flex: 1;
+		min-width: 0;
 	}
 
 	.menu {
 		display: flex;
+		flex-shrink: 0;
 		gap: 8px;
 		align-items: center;
 		margin-left: 12px;

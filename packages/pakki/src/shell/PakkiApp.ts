@@ -312,6 +312,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 		};
 
 		const onPointerDown = (ev: PointerEvent) => {
+			if (ev.pointerType === 'mouse' && ev.button !== 0) return;
 			pointerId = ev.pointerId;
 			startX = ev.clientX;
 			startY = ev.clientY;

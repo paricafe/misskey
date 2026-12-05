@@ -32,6 +32,7 @@ import {
 	buildTimelineTabs,
 	groupSecondaryNavItems,
 	removeItemFromPrimaryNav,
+	reorderDrawerNavIds,
 	reorderPrimaryNav,
 } from '@/ui/pakki/nav-model.js';
 import { PAKKI_NAV_LONG_PRESS_MS, PAKKI_NAV_SLOT_HYSTERESIS_PX, resolveGapFreeSlotTarget } from '@pakki/shell/use-pakki-nav-drag.js';
@@ -226,7 +227,7 @@ function createMockBridge(initial: PakkiSnapshot): {
 		reorderNavPrimary: vi.fn(),
 		addNavPrimaryItem: vi.fn(),
 		removeNavPrimaryItem: vi.fn(),
-		reorderMobileDrawerNav: vi.fn(),
+		reorderDrawerNav: vi.fn(),
 	};
 
 	const bridge: PakkiBridge = {
@@ -1240,7 +1241,7 @@ describe('pakki nav customization', () => {
 		}
 	});
 
-	test('renders no +/-/grip icons and supports long-press pointer drag between rail and drawer', async () => {
+	test('renders no +/-/grip icons and supports pointer drag across primary rail and desktop drawer', async () => {
 		vi.useFakeTimers();
 		try {
 			const { container, actions } = await mountPakkiApp(makeSnapshot());
@@ -1261,47 +1262,61 @@ describe('pakki nav customization', () => {
 			const exploreBtn = container.querySelector('[data-pakki-nav-id="explore"]')!;
 			const settingsBtn = container.querySelector('[data-pakki-nav-id="settings"]')!;
 			const listsBtn = container.querySelector('[data-pakki-drawer-nav-id="lists"]')!;
+			const aboutBtn = container.querySelector('[data-pakki-drawer-nav-id="about"]')!;
 			const drawerEl = container.querySelector('[data-pakki-drawer="true"]')!;
+			const drawerList = container.querySelector('[data-pakki-drawer-list="true"]')!;
 
-			mockRect(navList, 80, 420, 320, 520);
-			mockRect(timelineBtn, 80, 120, 320, 520);
-			mockRect(exploreBtn, 120, 160, 320, 520);
-			mockRect(settingsBtn, 200, 240, 320, 520);
+			mockRect(navList, 80, 420, 420, 620);
+			mockRect(timelineBtn, 80, 120, 420, 620);
+			mockRect(exploreBtn, 120, 160, 420, 620);
+			mockRect(settingsBtn, 200, 240, 420, 620);
 			mockRect(listsBtn, 140, 180, 12, 280);
+			mockRect(aboutBtn, 182, 222, 12, 280);
 			mockRect(drawerEl, 0, 720, 0, 300);
+			mockRect(drawerList, 136, 226, 8, 284);
 
 			await act(async () => {
-				dispatchPointerEvent(settingsBtn, 'pointerdown', { clientX: 350, clientY: 220 });
-				dispatchPointerEvent(window, 'pointermove', { clientX: 370, clientY: 220 });
+				dispatchPointerEvent(settingsBtn, 'pointerdown', { pointerType: 'touch', clientX: 450, clientY: 220 });
+				dispatchPointerEvent(window, 'pointermove', { pointerType: 'touch', clientX: 470, clientY: 220 });
 				vi.advanceTimersByTime(PAKKI_NAV_LONG_PRESS_MS + 20);
-				dispatchPointerEvent(window, 'pointerup', { clientX: 370, clientY: 220 });
+				dispatchPointerEvent(window, 'pointerup', { pointerType: 'touch', clientX: 470, clientY: 220 });
 			});
 			expect(container.querySelector('[data-pakki-nav-ghost]')).toBeNull();
 			expect(actions.reorderNavPrimary).not.toHaveBeenCalled();
 
 			await act(async () => {
-				dispatchPointerEvent(settingsBtn, 'pointerdown', { clientX: 360, clientY: 220 });
+				dispatchPointerEvent(listsBtn, 'pointerdown', { pointerType: 'mouse', clientX: 60, clientY: 160 });
+				dispatchPointerEvent(window, 'pointermove', { pointerType: 'mouse', clientX: 60, clientY: 215 });
+			});
+			expect(container.querySelector('[data-pakki-nav-ghost="lists"]')).not.toBeNull();
+			expect(drawerEl.querySelector('[data-pakki-drop-line="true"]')).not.toBeNull();
+			await act(async () => {
+				dispatchPointerEvent(window, 'pointerup', { pointerType: 'mouse', clientX: 60, clientY: 215 });
+			});
+			expect(actions.reorderDrawerNav).toHaveBeenCalledWith('lists', 'about', 'after');
+
+			await act(async () => {
+				dispatchPointerEvent(listsBtn, 'pointerdown', { pointerType: 'mouse', clientX: 60, clientY: 160 });
+				dispatchPointerEvent(window, 'pointermove', { pointerType: 'mouse', clientX: 460, clientY: 150 });
+				dispatchPointerEvent(window, 'pointerup', { pointerType: 'mouse', clientX: 460, clientY: 150 });
+			});
+			expect(actions.addNavPrimaryItem).toHaveBeenCalledWith('lists', 'settings', 'before');
+
+			await act(async () => {
+				dispatchPointerEvent(settingsBtn, 'pointerdown', { clientX: 460, clientY: 220 });
 				vi.advanceTimersByTime(PAKKI_NAV_LONG_PRESS_MS + 20);
 			});
 			expect(container.querySelector('[data-pakki-nav-ghost="settings"]')).not.toBeNull();
 
 			await act(async () => {
-				dispatchPointerEvent(window, 'pointermove', { clientX: 360, clientY: 130 });
-				dispatchPointerEvent(window, 'pointerup', { clientX: 360, clientY: 130 });
+				dispatchPointerEvent(window, 'pointermove', { clientX: 460, clientY: 130 });
+				dispatchPointerEvent(window, 'pointerup', { clientX: 460, clientY: 130 });
 			});
 			expect(actions.reorderNavPrimary).toHaveBeenCalledWith('settings', 'explore', 'before');
 			expect(container.querySelector('[data-pakki-nav-ghost]')).toBeNull();
 
 			await act(async () => {
-				dispatchPointerEvent(listsBtn, 'pointerdown', { clientX: 60, clientY: 160 });
-				vi.advanceTimersByTime(PAKKI_NAV_LONG_PRESS_MS + 20);
-				dispatchPointerEvent(window, 'pointermove', { clientX: 360, clientY: 150 });
-				dispatchPointerEvent(window, 'pointerup', { clientX: 360, clientY: 150 });
-			});
-			expect(actions.addNavPrimaryItem).toHaveBeenCalledWith('lists', 'settings', 'before');
-
-			await act(async () => {
-				dispatchPointerEvent(exploreBtn, 'pointerdown', { clientX: 360, clientY: 140 });
+				dispatchPointerEvent(exploreBtn, 'pointerdown', { clientX: 460, clientY: 140 });
 				vi.advanceTimersByTime(PAKKI_NAV_LONG_PRESS_MS + 20);
 				dispatchPointerEvent(window, 'pointermove', { clientX: 120, clientY: 300 });
 				dispatchPointerEvent(window, 'pointerup', { clientX: 120, clientY: 300 });
@@ -1309,7 +1324,7 @@ describe('pakki nav customization', () => {
 			expect(actions.removeNavPrimaryItem).toHaveBeenCalledWith('explore');
 
 			await act(async () => {
-				dispatchPointerEvent(timelineBtn, 'pointerdown', { clientX: 360, clientY: 100 });
+				dispatchPointerEvent(timelineBtn, 'pointerdown', { clientX: 460, clientY: 100 });
 				vi.advanceTimersByTime(PAKKI_NAV_LONG_PRESS_MS + 20);
 				dispatchPointerEvent(window, 'pointermove', { clientX: 120, clientY: 300 });
 				dispatchPointerEvent(window, 'pointerup', { clientX: 120, clientY: 300 });
@@ -1509,7 +1524,7 @@ describe('pakki nav customization', () => {
 		}
 	});
 
-	test('includes non-dock items in buildNavItems().mobileDrawer and reorders mobile drawer via long-press drag', async () => {
+	test('includes non-dock items in buildNavItems().mobileDrawer, preserves hidden items in reorderDrawerNavIds, and reorders drawer uniformly', async () => {
 		const prevFed = instance.federation;
 		instance.federation = 'all';
 		try {
@@ -1539,6 +1554,32 @@ describe('pakki nav customization', () => {
 			expect(drawerIds).not.toContain('explore');
 			expect(drawerIds).not.toContain('notifications');
 			expect(drawerIds).not.toContain('chat');
+
+			const reorderedCatalog = reorderDrawerNavIds(
+				['timeline', 'settings', 'lists', 'antennas', 'clearCache'],
+				['lists', 'antennas', 'clearCache'],
+				'clearCache',
+				'lists',
+				'before',
+			);
+			expect(reorderedCatalog).toEqual(['clearCache', 'lists', 'antennas', 'timeline', 'settings']);
+			const rebuiltSecondary = buildNavItems(
+				{
+					username: 'alice',
+					isAdmin: false,
+					isModerator: false,
+					hasUnreadNotification: false,
+					unreadNotificationsCount: 0,
+					hasUnreadChatMessages: false,
+					hasPendingReceivedFollowRequest: false,
+					hasUnreadAnnouncement: false,
+					policies: { chatAvailability: 'available' },
+				} as never,
+				null,
+				reorderedCatalog,
+			);
+			expect(rebuiltSecondary.secondary[0]?.id).toBe('clearCache');
+			expect(rebuiltSecondary.secondary[1]?.id).toBe('lists');
 		} finally {
 			instance.federation = prevFed;
 		}
@@ -1551,9 +1592,9 @@ describe('pakki nav customization', () => {
 			});
 
 			const drawerEl = container.querySelector('[data-pakki-drawer="true"]')!;
-			const announcementsBtn = container.querySelector('[data-pakki-mobile-drawer-nav-id="announcements"]')!;
-			const profileBtn = container.querySelector('[data-pakki-mobile-drawer-nav-id="profile"]')!;
-			const settingsBtn = container.querySelector('[data-pakki-mobile-drawer-nav-id="settings"]')!;
+			const announcementsBtn = container.querySelector('[data-pakki-drawer-nav-id="announcements"]')!;
+			const profileBtn = container.querySelector('[data-pakki-drawer-nav-id="profile"]')!;
+			const settingsBtn = container.querySelector('[data-pakki-drawer-nav-id="settings"]')!;
 			expect(announcementsBtn).not.toBeNull();
 			expect(settingsBtn).not.toBeNull();
 
@@ -1563,16 +1604,16 @@ describe('pakki nav customization', () => {
 			mockRect(settingsBtn, 296, 332, 10, 286);
 
 			await act(async () => {
-				dispatchPointerEvent(settingsBtn, 'pointerdown', { clientX: 80, clientY: 310 });
+				dispatchPointerEvent(settingsBtn, 'pointerdown', { pointerType: 'touch', clientX: 80, clientY: 310 });
 				vi.advanceTimersByTime(PAKKI_NAV_LONG_PRESS_MS + 20);
 			});
 			expect(container.querySelector('[data-pakki-nav-ghost="settings"]')).not.toBeNull();
 
 			await act(async () => {
-				dispatchPointerEvent(window, 'pointermove', { clientX: 80, clientY: 226 });
-				dispatchPointerEvent(window, 'pointerup', { clientX: 80, clientY: 226 });
+				dispatchPointerEvent(window, 'pointermove', { pointerType: 'touch', clientX: 80, clientY: 226 });
+				dispatchPointerEvent(window, 'pointerup', { pointerType: 'touch', clientX: 80, clientY: 226 });
 			});
-			expect(actions.reorderMobileDrawerNav).toHaveBeenCalledWith('settings', 'announcements', 'before');
+			expect(actions.reorderDrawerNav).toHaveBeenCalledWith('settings', 'announcements', 'before');
 			expect(container.querySelectorAll('[data-pakki-drop-line="true"]').length).toBeLessThanOrEqual(1);
 		} finally {
 			vi.useRealTimers();
@@ -1586,11 +1627,11 @@ describe('pakki nav customization', () => {
 			{ id: 'c', rect: { top: 176, bottom: 212, left: 10, right: 280, width: 270, height: 36 } },
 		];
 		const inGap = resolveGapFreeSlotTarget({
-			kind: 'mobileDrawer',
+			kind: 'drawer',
 			clientY: 137,
 			items: slotItems,
 			listTop: 100,
-			dragSource: 'mobileDrawer',
+			dragSource: 'drawer',
 			dragItemId: 'c',
 			prevSlotIndex: null,
 		});
@@ -1600,22 +1641,22 @@ describe('pakki nav customization', () => {
 		expect(inGap?.indicatorY).toBe(36);
 
 		const nearSelf = resolveGapFreeSlotTarget({
-			kind: 'mobileDrawer',
+			kind: 'drawer',
 			clientY: 194,
 			items: slotItems,
 			listTop: 100,
-			dragSource: 'mobileDrawer',
+			dragSource: 'drawer',
 			dragItemId: 'c',
 			prevSlotIndex: 1,
 		});
 		expect(nearSelf).toBeNull();
 
 		const jitterWithinHysteresis = resolveGapFreeSlotTarget({
-			kind: 'mobileDrawer',
+			kind: 'drawer',
 			clientY: 118 + PAKKI_NAV_SLOT_HYSTERESIS_PX - 1,
 			items: slotItems,
 			listTop: 100,
-			dragSource: 'mobileDrawer',
+			dragSource: 'drawer',
 			dragItemId: 'c',
 			prevSlotIndex: 0,
 		});

@@ -11,6 +11,7 @@ import {
 	buildNavItems,
 	buildTimelineTabs,
 	removeItemFromPrimaryNav,
+	reorderDrawerNavIds,
 	reorderPrimaryNav,
 } from './nav-model.js';
 import {
@@ -632,10 +633,11 @@ export function createPakkiBridge(options: {
 			const currentIds = buildNavItems($i).primary.map((item) => item.id);
 			prefer.commit('pakkiNavPrimaryIds', removeItemFromPrimaryNav(currentIds, itemId));
 		},
-		reorderMobileDrawerNav: (sourceId: string, targetId: string, position: 'before' | 'after') => {
+		reorderDrawerNav: (sourceId: string, targetId: string, position: 'before' | 'after') => {
 			if (!$i) return;
-			const currentIds = buildNavItems($i).mobileDrawer.map((item) => item.id);
-			prefer.commit('pakkiMobileDrawerIds', reorderPrimaryNav(currentIds, sourceId, targetId, position));
+			const built = buildNavItems($i);
+			const catalogIds = [...built.primary, ...built.secondary].map((item) => item.id);
+			prefer.commit('pakkiMobileDrawerIds', reorderDrawerNavIds(catalogIds, prefer.s.pakkiMobileDrawerIds, sourceId, targetId, position));
 		},
 		setPakkiContrast: (level) => {
 			prefer.commit('pakkiContrast', level);

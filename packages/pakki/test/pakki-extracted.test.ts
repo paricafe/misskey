@@ -25,6 +25,7 @@ import {
 	h,
 	isPakkiPeerRoute,
 	isTimelinePath,
+	resolveGapFreeSlotTarget,
 	resolvePakkiDrawerWidth,
 	resolveSearchTarget,
 	setPakkiI18n,
@@ -241,7 +242,7 @@ function createMockBridge(snapshotOverrides: Partial<PakkiSnapshot> = {}): {
 		reorderNavPrimary: vi.fn(),
 		addNavPrimaryItem: vi.fn(),
 		removeNavPrimaryItem: vi.fn(),
-		reorderMobileDrawerNav: vi.fn(),
+		reorderDrawerNav: vi.fn(),
 	};
 
 	const snapshot: PakkiSnapshot = {
@@ -454,5 +455,126 @@ describe('packages/pakki standalone extraction', () => {
 			localTab!.click();
 		});
 		expect(actions.setTimelineSrc).toHaveBeenCalledWith('local');
+	});
+
+	test('resolveGapFreeSlotTarget resolves drawer reorder slots cleanly', () => {
+		const slotItems = [
+			{ id: 'lists', rect: { top: 120, bottom: 156, left: 12, right: 284, width: 272, height: 36 } },
+			{ id: 'antennas', rect: { top: 158, bottom: 194, left: 12, right: 284, width: 272, height: 36 } },
+			{ id: 'clips', rect: { top: 196, bottom: 232, left: 12, right: 284, width: 272, height: 36 } },
+		];
+		const movedDown = resolveGapFreeSlotTarget({
+			kind: 'drawer',
+			clientY: 220,
+			items: slotItems,
+			listTop: 116,
+			dragSource: 'drawer',
+			dragItemId: 'lists',
+			prevSlotIndex: null,
+		});
+		expect(movedDown).toEqual({
+			kind: 'drawer',
+			id: 'clips',
+			position: 'after',
+			slotIndex: 3,
+			indicatorY: 117,
+		});
+	});
+
+	test('supports immediate mouse drag, touch-scroll cancellation before hold, and desktop intra-drawer reorder', async () => {
+		setPakkiI18n(createTestI18n());
+		vi.useFakeTimers();
+		try {
+			const { bridge, actions } = createMockBridge({ viewport: 'desktop' });
+			mountedContainer = window.document.createElement('div');
+			window.document.body.appendChild(mountedContainer);
+			mountedRoot = createRoot(mountedContainer);
+
+			await act(async () => {
+				mountedRoot!.render(h(PakkiApp, { bridge, onSlotsReady: () => {} }));
+			});
+
+			const trigger = mountedContainer.querySelector<HTMLButtonElement>('[data-pakki-drawer-trigger="true"]');
+			expect(trigger).not.toBeNull();
+			await act(async () => {
+				trigger!.click();
+			});
+
+			const navList = mountedContainer.querySelector<HTMLElement>('[data-pakki-nav-list="true"]')!;
+			const timelineBtn = mountedContainer.querySelector<HTMLElement>('[data-pakki-nav-id="timeline"]')!;
+			const exploreBtn = mountedContainer.querySelector<HTMLElement>('[data-pakki-nav-id="explore"]')!;
+			const drawerEl = mountedContainer.querySelector<HTMLElement>('[data-pakki-drawer="true"]')!;
+			const drawerList = mountedContainer.querySelector<HTMLElement>('[data-pakki-drawer-list="true"]')!;
+			const listsBtn = mountedContainer.querySelector<HTMLElement>('[data-pakki-drawer-nav-id="lists"]')!;
+			const settingsBtn = mountedContainer.querySelector<HTMLElement>('[data-pakki-drawer-nav-id="settings"]')!;
+
+			const setRect = (el: Element, top: number, bottom: number, left: number, right: number) => {
+				Object.defineProperty(el, 'getBoundingClientRect', {
+					configurable: true,
+					value: () => ({
+						top,
+						bottom,
+						left,
+						right,
+						width: right - left,
+						height: bottom - top,
+						x: left,
+						y: top,
+						toJSON: () => ({}),
+					}),
+				});
+			};
+			const firePointer = (
+				target: EventTarget,
+				type: string,
+				init: { pointerType?: string; clientX?: number; clientY?: number },
+			) => {
+				const Ctor = (window.PointerEvent ?? window.MouseEvent) as typeof MouseEvent;
+				const ev = new Ctor(type, {
+					bubbles: true,
+					cancelable: true,
+					button: 0,
+					clientX: init.clientX ?? 0,
+					clientY: init.clientY ?? 0,
+				}) as MouseEvent & { pointerId: number; pointerType: string };
+				Object.defineProperty(ev, 'pointerId', { value: 1, configurable: true });
+				Object.defineProperty(ev, 'pointerType', { value: init.pointerType ?? 'mouse', configurable: true });
+				target.dispatchEvent(ev);
+			};
+
+			setRect(navList, 80, 168, 432, 636);
+			setRect(timelineBtn, 80, 122, 432, 636);
+			setRect(exploreBtn, 124, 166, 432, 636);
+			setRect(drawerEl, 0, 800, 0, 300);
+			setRect(drawerList, 130, 210, 12, 288);
+			setRect(listsBtn, 134, 170, 16, 284);
+			setRect(settingsBtn, 172, 208, 16, 284);
+
+			// Touch movement > 8px before hold cancels drag so drawer scrolling keeps working
+			await act(async () => {
+				firePointer(listsBtn, 'pointerdown', { pointerType: 'touch', clientX: 60, clientY: 150 });
+				firePointer(window, 'pointermove', { pointerType: 'touch', clientX: 60, clientY: 170 });
+				vi.advanceTimersByTime(320);
+				firePointer(window, 'pointerup', { pointerType: 'touch', clientX: 60, clientY: 170 });
+			});
+			expect(mountedContainer.querySelector('[data-pakki-nav-ghost]')).toBeNull();
+			expect(actions.reorderDrawerNav).not.toHaveBeenCalled();
+
+			// Mouse immediate drag (> 8px without waiting 280ms) reorders desktop drawer items
+			await act(async () => {
+				firePointer(listsBtn, 'pointerdown', { pointerType: 'mouse', clientX: 60, clientY: 150 });
+				firePointer(window, 'pointermove', { pointerType: 'mouse', clientX: 60, clientY: 202 });
+			});
+			expect(mountedContainer.querySelector('[data-pakki-nav-ghost="lists"]')).not.toBeNull();
+			expect(mountedContainer.querySelector('[data-pakki-drawer="true"] [data-pakki-drop-line="true"]')).not.toBeNull();
+
+			await act(async () => {
+				firePointer(window, 'pointerup', { pointerType: 'mouse', clientX: 60, clientY: 202 });
+			});
+			expect(actions.reorderDrawerNav).toHaveBeenCalledWith('lists', 'settings', 'after');
+			expect(mountedContainer.querySelector('[data-pakki-nav-ghost]')).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

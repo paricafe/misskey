@@ -68,6 +68,33 @@ export function removeItemFromPrimaryNav(
 	return currentIds.filter((id) => id !== itemId);
 }
 
+export function reorderDrawerNavIds(
+	catalogIds: readonly string[],
+	customDrawerIds: readonly string[] | null | undefined,
+	sourceId: string,
+	targetId: string,
+	position: 'before' | 'after',
+): string[] {
+	const catalogSet = new Set(catalogIds);
+	const resolvedIds: string[] = [];
+	const seen = new Set<string>();
+	if (Array.isArray(customDrawerIds)) {
+		for (const id of customDrawerIds) {
+			if (!seen.has(id) && catalogSet.has(id)) {
+				seen.add(id);
+				resolvedIds.push(id);
+			}
+		}
+	}
+	for (const id of catalogIds) {
+		if (!seen.has(id)) {
+			seen.add(id);
+			resolvedIds.push(id);
+		}
+	}
+	return reorderPrimaryNav(resolvedIds, sourceId, targetId, position);
+}
+
 function getBasicTimelineLabel(tl: BasicTimelineType): string {
 	switch (tl) {
 		case 'home':
@@ -118,7 +145,7 @@ function resolveOrderedNavList(
 export function buildNavItems(
 	currentUser: typeof $i = $i,
 	customPrimaryIds: readonly string[] | null | undefined = prefer.r.pakkiNavPrimaryIds?.value,
-	customMobileDrawerIds: readonly string[] | null | undefined = prefer.r.pakkiMobileDrawerIds?.value,
+	customDrawerIds: readonly string[] | null | undefined = prefer.r.pakkiMobileDrawerIds?.value,
 ): {
 	primary: PakkiNavItem[];
 	secondary: PakkiNavItem[];
@@ -211,10 +238,11 @@ export function buildNavItems(
 	}
 
 	const primary = primaryIds.map((id) => byId.get(id)!);
-	const secondary = catalog.filter((item) => !seen.has(item.id));
+	const defaultSecondary = catalog.filter((item) => !seen.has(item.id));
+	const secondary = resolveOrderedNavList(defaultSecondary, customDrawerIds);
 	const dockIds = getMobileDockNavIds(currentUser);
-	const defaultMobileDrawer = [...primary, ...secondary].filter((item) => !dockIds.has(item.id));
-	const mobileDrawer = resolveOrderedNavList(defaultMobileDrawer, customMobileDrawerIds);
+	const defaultMobileDrawer = [...primary, ...defaultSecondary].filter((item) => !dockIds.has(item.id));
+	const mobileDrawer = resolveOrderedNavList(defaultMobileDrawer, customDrawerIds);
 	const hasSecondaryUnread = secondary.some((item) => Boolean(item.indicated));
 
 	return {
