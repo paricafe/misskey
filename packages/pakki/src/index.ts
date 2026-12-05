@@ -57,3 +57,4 @@ export * from './note/index.js';
 export * from './emoji/index.js';
 export * from './drive/index.js';
 export * from './composer/index.js';
+export * from './pages/index.js';
