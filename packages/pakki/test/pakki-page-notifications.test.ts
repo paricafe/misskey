@@ -1,0 +1,1084 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
+import * as Misskey from 'misskey-js';
+import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
+import type { PakkiApiRuntime, PakkiChannelConnection } from '../src/core/api-client.js';
+import { clearPakkiEntityStore } from '../src/core/entity-store.js';
+import { PakkiHostProvider } from '../src/core/host-context.js';
+import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
+import { setPakkiI18n } from '../src/core/runtime.js';
+import type {
+	PakkiBridge,
+	PakkiBridgeActions,
+	PakkiGlobalEventMap,
+	PakkiSnapshot,
+} from '../src/core/types.js';
+import { PakkiMfmProvider } from '../src/mfm/index.js';
+import type { PakkiMfmContextValue } from '../src/mfm/index.js';
+import { PakkiNoteProvider } from '../src/note/index.js';
+import type { PakkiNoteContextValue } from '../src/note/index.js';
+import { clearPakkiOverlaysForTest, PakkiOverlayHost } from '../src/overlays/PakkiOverlayHost.js';
+import {
+	PakkiNotificationItem,
+	PakkiNotificationsPage,
+	PakkiStreamingNotificationsTimeline,
+} from '../src/pages/notifications/index.js';
+import { createTestPakkiI18n } from './test-i18n.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const TINY_IMG = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>';
+
+const roots: Root[] = [];
+const containers: HTMLElement[] = [];
+
+function mount(element: React.ReactElement, parent?: HTMLElement): HTMLDivElement {
+	const el = window.document.createElement('div');
+	(parent ?? window.document.body).appendChild(el);
+	const root = createRoot(el);
+	act(() => {
+		root.render(element);
+	});
+	roots.push(root);
+	containers.push(el);
+	return el;
+}
+
+function makeSnapshot(overrides: Partial<PakkiSnapshot> = {}): PakkiSnapshot {
+	return {
+		fullPath: '/my/notifications',
+		isTimelineRoute: false,
+		pageNeedWideArea: false,
+		darkMode: false,
+		animation: false,
+		viewport: 'desktop',
+		uiMode: 'pakki',
+		user: {
+			id: 'me-1',
+			username: 'viewer',
+			name: 'Viewer',
+			avatarUrl: TINY_IMG,
+			followingCount: 5,
+			followersCount: 10,
+			chatAvailable: true,
+			hasUnreadNotification: false,
+			unreadNotificationsCount: 0,
+			hasUnreadChatMessages: false,
+		},
+		instanceName: 'PakkiNet',
+		instanceIconUrl: '/favicon.ico',
+		localHost: 'example.com',
+		federation: 'all',
+		maxNoteTextLength: 3000,
+		timelineSrc: 'home',
+		timelineTabs: [],
+		pinnedListIds: [],
+		pinnedAntennaIds: [],
+		timelineFilter: {
+			withRenotes: true,
+			withReplies: true,
+			withSensitive: true,
+			onlyFiles: false,
+		},
+		canFilterReplies: true,
+		defaultVisibility: 'public',
+		defaultLocalOnly: false,
+		realtimeMode: true,
+		pollingInterval: 3,
+		enablePullToRefresh: true,
+		enableInfiniteScroll: true,
+		enableHorizontalSwipe: false,
+		useGroupedNotifications: true,
+		navPrimary: [],
+		navSecondary: [],
+		navMobileDrawer: [],
+		hasSecondaryUnread: false,
+		themePreviewMode: false,
+		allowSignup: true,
+		pakkiFont: 'serif',
+		pakkiContrast: 'medium',
+		...overrides,
+	};
+}
+
+function makeTestBridge(
+	snapshotOverrides: Partial<PakkiSnapshot> = {},
+	actionOverrides: Partial<PakkiBridgeActions> = {},
+) {
+	let snapshot = makeSnapshot(snapshotOverrides);
+	const snapshotListeners = new Set<() => void>();
+	const globalEventListeners = new Map<keyof PakkiGlobalEventMap, Set<(payload: never) => void>>();
+
+	const navigate = vi.fn((path: string) => {
+		snapshot = { ...snapshot, fullPath: path };
+		for (const listener of [...snapshotListeners]) listener();
+	});
+
+	const subscribeGlobalEvent = vi.fn(<K extends keyof PakkiGlobalEventMap>(
+		event: K,
+		listener: (payload: PakkiGlobalEventMap[K]) => void,
+	) => {
+		let set = globalEventListeners.get(event);
+		if (!set) {
+			set = new Set();
+			globalEventListeners.set(event, set);
+		}
+		set.add(listener as (payload: never) => void);
+		return () => {
+			set?.delete(listener as (payload: never) => void);
+		};
+	});
+
+	const actions = {
+		navigate,
+		goBack: vi.fn(),
+		openSignin: vi.fn(async () => {}),
+		setPageMetadata: vi.fn(),
+		subscribeGlobalEvent,
+		...actionOverrides,
+	} as unknown as PakkiBridgeActions;
+
+	const bridge: PakkiBridge = {
+		subscribe: (listener) => {
+			snapshotListeners.add(listener);
+			return () => snapshotListeners.delete(listener);
+		},
+		getSnapshot: () => snapshot,
+		actions,
+		dispose: vi.fn(),
+	};
+
+	return {
+		bridge,
+		actions,
+		navigate,
+		emitSnapshot: (next: Partial<PakkiSnapshot>) => {
+			snapshot = { ...snapshot, ...next };
+			for (const listener of [...snapshotListeners]) listener();
+		},
+	};
+}
+
+function withProviders(
+	node: React.ReactElement,
+	opts: {
+		bridge?: PakkiBridge;
+		mfmCtx?: PakkiMfmContextValue;
+		noteCtx?: PakkiNoteContextValue;
+	} = {},
+): React.ReactElement {
+	return createElement(
+		PakkiHostProvider,
+		{ bridge: opts.bridge ?? makeTestBridge().bridge },
+		createElement(
+			PakkiMfmProvider,
+			{
+				value: {
+					localHost: 'example.com',
+					localUrl: 'https://example.com',
+					...opts.mfmCtx,
+				},
+			},
+			createElement(
+				PakkiNoteProvider,
+				{
+					value: {
+						localHost: 'example.com',
+						enableUrlPreview: false,
+						...opts.noteCtx,
+					},
+				},
+				node,
+				createElement(PakkiOverlayHost),
+			),
+		),
+	);
+}
+
+function makeUserLite(overrides: Partial<Misskey.entities.UserLite> = {}): Misskey.entities.UserLite {
+	return {
+		id: 'u1',
+		username: 'alice',
+		name: 'Alice',
+		host: null,
+		avatarUrl: TINY_IMG,
+		avatarBlurhash: null,
+		avatarDecorations: [],
+		emojis: {},
+		onlineStatus: 'online',
+		...overrides,
+	};
+}
+
+function makeNote(overrides: Partial<Misskey.entities.Note> = {}): Misskey.entities.Note {
+	return {
+		id: 'n1',
+		createdAt: '2026-03-15T10:00:00.000Z',
+		text: 'Hello note',
+		userId: 'u1',
+		user: makeUserLite(),
+		visibility: 'public',
+		reactionAcceptance: null,
+		reactionEmojis: {},
+		reactions: {},
+		reactionCount: 0,
+		renoteCount: 0,
+		repliesCount: 0,
+		...overrides,
+	};
+}
+
+function makeChannelStub() {
+	const handlers = new Map<string, Set<(payload: unknown) => void>>();
+	const connection: PakkiChannelConnection = {
+		on: vi.fn((event, cb) => {
+			let set = handlers.get(event);
+			if (!set) {
+				set = new Set();
+				handlers.set(event, set);
+			}
+			set.add(cb);
+		}),
+		off: vi.fn((event, cb) => {
+			handlers.get(event)?.delete(cb);
+		}),
+		send: vi.fn(),
+		dispose: vi.fn(() => {
+			handlers.clear();
+		}),
+	};
+	const emit = (event: string, payload?: unknown) => {
+		for (const fn of [...(handlers.get(event) ?? [])]) {
+			fn(payload);
+		}
+	};
+	return { connection, emit };
+}
+
+function makeApiRuntime(
+	requestImpl: (endpoint: string, params?: Record<string, unknown>) => Promise<unknown>,
+) {
+	const channels: Array<ReturnType<typeof makeChannelStub> & { channel: string }> = [];
+	const request = vi.fn(requestImpl) as unknown as PakkiApiRuntime['request'];
+	const sendStream = vi.fn();
+	const connectChannel = vi.fn((channel: string) => {
+		const stub = makeChannelStub();
+		channels.push({ ...stub, channel });
+		return stub.connection;
+	});
+
+	setPakkiApiRuntime({
+		request,
+		requestGet: vi.fn(async () => ({})) as unknown as PakkiApiRuntime['requestGet'],
+		connectChannel,
+		subscribeNote: vi.fn(() => () => {}),
+		sendStream,
+	});
+
+	return {
+		request: request as unknown as ReturnType<typeof vi.fn>,
+		sendStream,
+		connectChannel,
+		channels,
+	};
+}
+
+async function flushMicrotasks(): Promise<void> {
+	await act(async () => {
+		await Promise.resolve();
+		await Promise.resolve();
+		await Promise.resolve();
+	});
+}
+
+describe('PakkiNotificationsPage', () => {
+	beforeEach(() => {
+		setPakkiI18n(createTestPakkiI18n());
+		setPakkiMotionEnabledGetter(() => false);
+		window.document.body.dataset.ui = 'pakki';
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		for (const root of roots.splice(0)) {
+			act(() => root.unmount());
+		}
+		for (const el of containers.splice(0)) el.remove();
+		clearPakkiOverlaysForTest();
+		clearPakkiEntityStore();
+		resetPakkiApiRuntime();
+		setPakkiMotionEnabledGetter(null);
+		delete window.document.body.dataset.ui;
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	it('requires signed-in user and triggers bridge.actions.openSignin on sign-in click', async () => {
+		const openSignin = vi.fn(async () => {});
+		const { bridge, actions } = makeTestBridge({ user: null }, { openSignin });
+		const { request, connectChannel } = makeApiRuntime(async () => []);
+
+		const container = mount(withProviders(createElement(PakkiNotificationsPage), { bridge }));
+		await flushMicrotasks();
+
+		expect(actions.setPageMetadata).toHaveBeenCalledWith({
+			title: 'Notifications',
+			icon: 'ti ti-bell',
+		});
+		expect(request).not.toHaveBeenCalled();
+		expect(connectChannel).not.toHaveBeenCalled();
+		expect(container.textContent).toContain('Sign in required');
+
+		const signInBtn = Array.from(container.querySelectorAll('button')).find(
+			(btn) => btn.textContent?.includes('Sign in'),
+		) as HTMLButtonElement | undefined;
+		expect(signInBtn).toBeDefined();
+
+		act(() => {
+			signInBtn!.click();
+		});
+		expect(openSignin).toHaveBeenCalledTimes(1);
+	});
+
+	it('renders tabs matching notifications.vue, shows actions only on all tab, and handles markAllAsRead + filter', async () => {
+		vi.useFakeTimers();
+		const { bridge } = makeTestBridge();
+		const followNotification: Misskey.entities.Notification = {
+			id: 'notif-1',
+			createdAt: '2026-03-15T12:00:00.000Z',
+			type: 'follow',
+			userId: 'u1',
+			user: makeUserLite(),
+		};
+		const { request } = makeApiRuntime(async (endpoint) => {
+			if (endpoint === 'i/notifications-grouped') return [followNotification];
+			if (endpoint === 'notes/mentions') return [makeNote({ id: 'm-1', text: '@viewer hi' })];
+			if (endpoint === 'notifications/mark-all-as-read') return undefined;
+			return [];
+		});
+
+		const container = mount(withProviders(createElement(PakkiNotificationsPage), { bridge }));
+		await flushMicrotasks();
+
+		// Tabs match notifications.vue: all, mentions, directNotes
+		const tabButtons = Array.from(container.querySelectorAll('button')).filter(
+			(b) => ['All', 'Mentions', 'Direct notes'].includes(b.textContent?.trim() ?? ''),
+		);
+		expect(tabButtons.map((b) => b.textContent?.trim())).toEqual(['All', 'Mentions', 'Direct notes']);
+
+		// Initial load used i/notifications-grouped with limit 20
+		expect(request).toHaveBeenCalledWith('i/notifications-grouped', { limit: 20 }, expect.anything());
+
+		// Header actions visible on 'all' tab
+		const filterBtn = container.querySelector('button[aria-label="Filter"]') as HTMLButtonElement | null;
+		const markReadBtn = container.querySelector('button[aria-label="Mark all as read"]') as HTMLButtonElement | null;
+		expect(filterBtn).not.toBeNull();
+		expect(markReadBtn).not.toBeNull();
+
+		// Open filter menu -> pick Reaction
+		act(() => {
+			filterBtn!.click();
+		});
+		const reactionMenuItem = Array.from(window.document.body.querySelectorAll('[role="menuitem"]')).find(
+			(el) => el.textContent?.trim() === 'Reaction',
+		) as HTMLButtonElement | undefined;
+		expect(reactionMenuItem).toBeDefined();
+
+		act(() => {
+			reactionMenuItem!.click();
+		});
+		act(() => {
+			vi.advanceTimersByTime(10);
+		});
+		await flushMicrotasks();
+
+		const filteredCall = request.mock.calls.find(
+			(call) => call[0] === 'i/notifications-grouped' && Array.isArray((call[1] as { excludeTypes?: unknown })?.excludeTypes),
+		);
+		expect(filteredCall).toBeDefined();
+		const excluded = (filteredCall![1] as { excludeTypes: string[] }).excludeTypes;
+		expect(excluded).not.toContain('reaction');
+		expect(excluded).toContain('follow');
+		expect(excluded.length).toBe(Misskey.notificationTypes.length - 1);
+
+		// Re-open filter menu -> Clear resets excludeTypes
+		act(() => {
+			(container.querySelector('button[aria-label="Filter"]') as HTMLButtonElement).click();
+		});
+		const clearMenuItem = Array.from(window.document.body.querySelectorAll('[role="menuitem"]')).find(
+			(el) => el.textContent?.trim() === 'Clear',
+		) as HTMLButtonElement | undefined;
+		expect(clearMenuItem).toBeDefined();
+
+		act(() => {
+			clearMenuItem!.click();
+		});
+		act(() => {
+			vi.advanceTimersByTime(10);
+		});
+		await flushMicrotasks();
+		expect(request.mock.calls.at(-1)?.[0]).toBe('i/notifications-grouped');
+		expect((request.mock.calls.at(-1)?.[1] as { excludeTypes?: unknown })?.excludeTypes).toBeUndefined();
+
+		// Mark all as read calls notifications/mark-all-as-read
+		act(() => {
+			(container.querySelector('button[aria-label="Mark all as read"]') as HTMLButtonElement).click();
+		});
+		await flushMicrotasks();
+		expect(request).toHaveBeenCalledWith('notifications/mark-all-as-read', {}, undefined);
+
+		act(() => {
+			vi.advanceTimersByTime(1100);
+		});
+
+		// Switch to Mentions tab -> header actions hidden, notes/mentions fetched with limit 10
+		const mentionsTabBtn = Array.from(container.querySelectorAll('button')).find(
+			(b) => b.textContent?.trim() === 'Mentions',
+		) as HTMLButtonElement;
+		act(() => {
+			mentionsTabBtn.click();
+		});
+		await flushMicrotasks();
+
+		expect(container.querySelector('button[aria-label="Filter"]')).toBeNull();
+		expect(container.querySelector('button[aria-label="Mark all as read"]')).toBeNull();
+		expect(request).toHaveBeenCalledWith('notes/mentions', { limit: 10 }, expect.anything());
+		expect(container.querySelector('img[src="/avatar/@viewer@example.com"]')).not.toBeNull();
+		expect(container.textContent).toContain('hi');
+
+		// Switch to Direct notes tab -> notes/mentions with visibility: 'specified'
+		const directTabBtn = Array.from(container.querySelectorAll('button')).find(
+			(b) => b.textContent?.trim() === 'Direct notes',
+		) as HTMLButtonElement;
+		act(() => {
+			directTabBtn.click();
+		});
+		await flushMicrotasks();
+
+		expect(request).toHaveBeenCalledWith(
+			'notes/mentions',
+			{ visibility: 'specified', limit: 10 },
+			expect.anything(),
+		);
+	});
+
+	it('respects initial query params (?tab=mentions, ?tab=directNotes, ?type=reaction) and useGroupedNotifications=false', async () => {
+		const { bridge } = makeTestBridge({
+			fullPath: '/my/notifications?tab=mentions',
+			useGroupedNotifications: false,
+		});
+		const { request } = makeApiRuntime(async () => []);
+
+		mount(withProviders(createElement(PakkiNotificationsPage), { bridge }));
+		await flushMicrotasks();
+
+		expect(request).toHaveBeenCalledWith('notes/mentions', { limit: 10 }, expect.anything());
+
+		const { bridge: bridge2 } = makeTestBridge({
+			fullPath: '/my/notifications',
+			useGroupedNotifications: false,
+		});
+		mount(withProviders(
+			createElement(PakkiNotificationsPage, { query: '?tab=all&type=reaction' }),
+			{ bridge: bridge2 },
+		));
+		await flushMicrotasks();
+
+		const ungroupedFiltered = request.mock.calls.find(
+			(call) => call[0] === 'i/notifications',
+		);
+		expect(ungroupedFiltered).toBeDefined();
+		expect((ungroupedFiltered![1] as { excludeTypes: string[] }).excludeTypes).not.toContain('reaction');
+		expect((ungroupedFiltered![1] as { excludeTypes: string[] }).excludeTypes).toContain('follow');
+	});
+
+	it('handles realtime notifications, muted types, notificationFlushed, polling fallback, date separators, and pagination', async () => {
+		vi.useFakeTimers();
+		const { bridge } = makeTestBridge({ realtimeMode: true });
+		const page1: Misskey.entities.Notification[] = [
+			{
+				id: 'n-2',
+				createdAt: new Date(2026, 2, 16, 12, 0, 0).toISOString(),
+				type: 'follow',
+				userId: 'u2',
+				user: makeUserLite({ id: 'u2', username: 'bob', name: 'Bob' }),
+			},
+			{
+				id: 'n-1',
+				createdAt: new Date(2026, 2, 15, 12, 0, 0).toISOString(),
+				type: 'reply',
+				userId: 'u1',
+				user: makeUserLite(),
+				note: makeNote({ id: 'reply-1', text: 'Reply content' }),
+			},
+		];
+		const olderPage: Misskey.entities.Notification[] = [
+			{
+				id: 'n-0',
+				createdAt: new Date(2026, 2, 15, 10, 0, 0).toISOString(),
+				type: 'test',
+			},
+		];
+		const { request, sendStream, channels } = makeApiRuntime(async (_ep, params) => {
+			if (params?.untilId) return olderPage;
+			if (params?.sinceId) return [];
+			return page1;
+		});
+
+		const container = mount(withProviders(
+			createElement(PakkiStreamingNotificationsTimeline, { excludeTypes: ['login'] }),
+			{ bridge },
+		));
+		await flushMicrotasks();
+
+		// Date separator rendered across day boundary
+		const sep = container.querySelector('[data-pakki-date-separator="true"]');
+		expect(sep).not.toBeNull();
+		expect(sep?.textContent).toContain('3/16');
+		expect(sep?.textContent).toContain('3/15');
+
+		// reply renders PakkiNote while follow renders PakkiNotificationItem
+		expect(container.textContent).toContain('Reply content');
+		expect(container.querySelector('[data-pakki-notification="n-2"]')).not.toBeNull();
+		expect(container.querySelector('[data-pakki-notification="n-1"]')).toBeNull();
+
+		// Realtime channel connected
+		expect(channels).toHaveLength(1);
+		expect(channels[0]!.channel).toBe('main');
+
+		// Muted notification ('login') is NOT prepended, still marks readNotification when visible
+		act(() => {
+			channels[0]!.emit('notification', {
+				id: 'n-muted',
+				createdAt: new Date(2026, 2, 16, 13, 0, 0).toISOString(),
+				type: 'login',
+			} satisfies Misskey.entities.Notification);
+		});
+		expect(sendStream).toHaveBeenCalledWith('readNotification', undefined);
+		expect(container.querySelector('[data-pakki-notification="n-muted"]')).toBeNull();
+
+		// Non-muted notification is prepended
+		act(() => {
+			channels[0]!.emit('notification', {
+				id: 'n-live',
+				createdAt: new Date(2026, 2, 16, 13, 5, 0).toISOString(),
+				type: 'test',
+			} satisfies Misskey.entities.Notification);
+		});
+		expect(container.querySelector('[data-pakki-notification="n-live"]')).not.toBeNull();
+
+		// Load more button fetches older items
+		const loadMoreBtn = Array.from(container.querySelectorAll('button')).find(
+			(b) => b.textContent?.trim() === 'Load more',
+		) as HTMLButtonElement | undefined;
+		expect(loadMoreBtn).toBeDefined();
+
+		await act(async () => {
+			loadMoreBtn!.click();
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(request).toHaveBeenCalledWith(
+			'i/notifications-grouped',
+			expect.objectContaining({ untilId: 'n-1' }),
+			expect.anything(),
+		);
+		expect(container.querySelector('[data-pakki-notification="n-0"]')).not.toBeNull();
+
+		// notificationFlushed reloads timeline
+		const callsBeforeFlush = request.mock.calls.length;
+		await act(async () => {
+			channels[0]!.emit('notificationFlushed');
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(request.mock.calls.length).toBeGreaterThan(callsBeforeFlush);
+
+		// Polling fallback when realtimeMode = false
+		const { bridge: pollBridge } = makeTestBridge({ realtimeMode: false, pollingInterval: 3 });
+		const pollRuntime = makeApiRuntime(async (_ep, params) => {
+			if (params?.sinceId) return [];
+			return page1;
+		});
+		mount(withProviders(createElement(PakkiStreamingNotificationsTimeline), { bridge: pollBridge }));
+		await flushMicrotasks();
+		expect(pollRuntime.connectChannel).not.toHaveBeenCalled();
+
+		const callsBeforePoll = pollRuntime.request.mock.calls.length;
+		await act(async () => {
+			vi.advanceTimersByTime(10_000);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(pollRuntime.request.mock.calls.length).toBeGreaterThan(callsBeforePoll);
+	});
+
+	it('renders error retry and empty state in PakkiStreamingNotificationsTimeline', async () => {
+		const { bridge } = makeTestBridge();
+		let fail = true;
+		const { request } = makeApiRuntime(async () => {
+			if (fail) throw new Error('network down');
+			return [];
+		});
+
+		const container = mount(withProviders(createElement(PakkiStreamingNotificationsTimeline), { bridge }));
+		await flushMicrotasks();
+
+		expect(container.querySelector('[data-pakki-result="error"]')).not.toBeNull();
+		const retryBtn = Array.from(container.querySelectorAll('button')).find(
+			(b) => b.textContent?.trim() === 'Retry',
+		) as HTMLButtonElement;
+		fail = false;
+		await act(async () => {
+			retryBtn.click();
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(request).toHaveBeenCalledTimes(2);
+		expect(container.querySelector('[data-pakki-result="empty"]')).not.toBeNull();
+		expect(container.textContent).toContain('No notifications');
+	});
+
+	it('queues live notifications while document is hidden and releases when visible, and surfaces markAllAsRead errors', async () => {
+		const { bridge } = makeTestBridge({ realtimeMode: true });
+		let failMarkRead = true;
+		const initialItem: Misskey.entities.Notification = {
+			id: 'vis-1',
+			createdAt: '2026-03-15T10:00:00.000Z',
+			type: 'login',
+		};
+		const { channels } = makeApiRuntime(async (endpoint) => {
+			if (endpoint === 'i/notifications-grouped') return [initialItem];
+			if (endpoint === 'notifications/mark-all-as-read' && failMarkRead) {
+				throw new Error('Failed mark read');
+			}
+			return [];
+		});
+
+		const container = mount(withProviders(createElement(PakkiNotificationsPage), { bridge }));
+		await flushMicrotasks();
+
+		// Simulate document hidden -> live notification is queued instead of immediately prepended
+		const origDesc = Object.getOwnPropertyDescriptor(window.document, 'visibilityState');
+		Object.defineProperty(window.document, 'visibilityState', {
+			configurable: true,
+			get: () => 'hidden',
+		});
+		act(() => {
+			window.document.dispatchEvent(new window.Event('visibilitychange'));
+		});
+
+		act(() => {
+			channels[0]!.emit('notification', {
+				id: 'vis-queued',
+				createdAt: '2026-03-15T10:05:00.000Z',
+				type: 'test',
+			} satisfies Misskey.entities.Notification);
+		});
+		expect(container.querySelector('[data-pakki-notification="vis-queued"]')).toBeNull();
+
+		// Visible again -> releases queued item
+		Object.defineProperty(window.document, 'visibilityState', {
+			configurable: true,
+			get: () => 'visible',
+		});
+		act(() => {
+			window.document.dispatchEvent(new window.Event('visibilitychange'));
+		});
+		expect(container.querySelector('[data-pakki-notification="vis-queued"]')).not.toBeNull();
+
+		if (origDesc) {
+			Object.defineProperty(window.document, 'visibilityState', origDesc);
+		} else {
+			delete (window.document as { visibilityState?: unknown }).visibilityState;
+		}
+
+		// Failed mark-all-as-read shows error alert dialog
+		act(() => {
+			(container.querySelector('button[aria-label="Mark all as read"]') as HTMLButtonElement).click();
+		});
+		await flushMicrotasks();
+		expect(window.document.body.textContent).toContain('Failed mark read');
+		failMarkRead = false;
+	});
+
+	it('triggers infinite scroll via IntersectionObserver and pull-to-refresh on notifications timeline', async () => {
+		const { bridge } = makeTestBridge();
+		let intersectCb: ((entries: IntersectionObserverEntry[]) => void) | null = null;
+		const observeMock = vi.fn();
+		const disconnectMock = vi.fn();
+
+		class StubIntersectionObserver {
+			constructor(cb: (entries: IntersectionObserverEntry[]) => void) {
+				intersectCb = cb;
+			}
+			observe = observeMock;
+			unobserve = vi.fn();
+			disconnect = disconnectMock;
+			takeRecords = () => [];
+			root = null;
+			rootMargin = '';
+			thresholds = [];
+		}
+		vi.stubGlobal('IntersectionObserver', StubIntersectionObserver);
+
+		const firstItem: Misskey.entities.Notification = {
+			id: 'inf-1',
+			createdAt: '2026-03-15T10:00:00.000Z',
+			type: 'login',
+		};
+		const olderItem: Misskey.entities.Notification = {
+			id: 'inf-0',
+			createdAt: '2026-03-15T09:00:00.000Z',
+			type: 'createToken',
+		};
+		const { request } = makeApiRuntime(async (_ep, params) => {
+			if (params?.untilId) return [olderItem];
+			return [firstItem];
+		});
+
+		const container = mount(withProviders(createElement(PakkiStreamingNotificationsTimeline), { bridge }));
+		await flushMicrotasks();
+
+		expect(observeMock).toHaveBeenCalled();
+		expect(intersectCb).not.toBeNull();
+
+		await act(async () => {
+			intersectCb!([{ isIntersecting: true } as IntersectionObserverEntry]);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		expect(request).toHaveBeenCalledWith(
+			'i/notifications-grouped',
+			expect.objectContaining({ untilId: 'inf-1' }),
+			expect.anything(),
+		);
+		expect(container.querySelector('[data-pakki-notification="inf-0"]')).not.toBeNull();
+
+		// Pull-to-refresh gesture triggers reload
+		const ptrEl = container.firstElementChild as HTMLElement;
+		const callsBeforePtr = request.mock.calls.length;
+		const startEv = new window.Event('touchstart', { bubbles: true });
+		Object.defineProperty(startEv, 'touches', { value: [{ screenX: 0, screenY: 100 }] });
+		act(() => {
+			ptrEl.dispatchEvent(startEv);
+		});
+		const moveEv = new window.Event('touchmove', { bubbles: true, cancelable: true });
+		Object.defineProperty(moveEv, 'touches', { value: [{ screenX: 0, screenY: 320 }] });
+		act(() => {
+			window.dispatchEvent(moveEv);
+		});
+		await act(async () => {
+			window.dispatchEvent(new window.Event('touchend', { bubbles: true }));
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(request.mock.calls.length).toBeGreaterThan(callsBeforePtr);
+	});
+});
+
+describe('PakkiNotificationItem', () => {
+	beforeEach(() => {
+		setPakkiI18n(createTestPakkiI18n());
+		setPakkiMotionEnabledGetter(() => false);
+	});
+
+	afterEach(() => {
+		for (const root of roots.splice(0)) {
+			act(() => root.unmount());
+		}
+		for (const el of containers.splice(0)) el.remove();
+		clearPakkiOverlaysForTest();
+		clearPakkiEntityStore();
+		resetPakkiApiRuntime();
+		setPakkiMotionEnabledGetter(null);
+		vi.restoreAllMocks();
+	});
+
+	it('renders all notification types and navigates cleanly on link clicks', () => {
+		const { bridge, navigate } = makeTestBridge();
+		const alice = makeUserLite({ id: 'u-alice', username: 'alice', name: 'Alice' });
+		const bob = makeUserLite({ id: 'u-bob', username: 'bob', name: 'Bob' });
+		const note = makeNote({
+			id: 'note-1',
+			text: 'Original post',
+			user: alice,
+			reactionEmojis: { blobcat: TINY_IMG },
+		});
+		const renote = makeNote({
+			id: 'note-rn',
+			text: null,
+			user: bob,
+			renoteId: 'note-1',
+			renote: note,
+		});
+
+		const samples: Misskey.entities.Notification[] = [
+			{ id: 't-note', createdAt: '2026-03-15T10:00:00Z', type: 'note', userId: alice.id, user: alice, note },
+			{ id: 't-follow', createdAt: '2026-03-15T10:00:00Z', type: 'follow', userId: alice.id, user: alice },
+			{ id: 't-mention', createdAt: '2026-03-15T10:00:00Z', type: 'mention', userId: alice.id, user: alice, note },
+			{ id: 't-reply', createdAt: '2026-03-15T10:00:00Z', type: 'reply', userId: alice.id, user: alice, note },
+			{ id: 't-renote', createdAt: '2026-03-15T10:00:00Z', type: 'renote', userId: bob.id, user: bob, note: renote },
+			{ id: 't-quote', createdAt: '2026-03-15T10:00:00Z', type: 'quote', userId: alice.id, user: alice, note },
+			{ id: 't-reaction-unicode', createdAt: '2026-03-15T10:00:00Z', type: 'reaction', userId: bob.id, user: bob, note, reaction: '❤️' },
+			{ id: 't-reaction-custom', createdAt: '2026-03-15T10:00:00Z', type: 'reaction', userId: bob.id, user: bob, note, reaction: ':blobcat:' },
+			{ id: 't-poll', createdAt: '2026-03-15T10:00:00Z', type: 'pollEnded', userId: alice.id, user: alice, note },
+			{
+				id: 't-freq-acc',
+				createdAt: '2026-03-15T10:00:00Z',
+				type: 'followRequestAccepted',
+				userId: bob.id,
+				user: bob,
+				message: 'Welcome!',
+			},
+			{
+				id: 't-role-icon',
+				createdAt: '2026-03-15T10:00:00Z',
+				type: 'roleAssigned',
+				role: {
+					id: 'r1',
+					createdAt: '2026-01-01T00:00:00Z',
+					updatedAt: '2026-01-01T00:00:00Z',
+					name: 'Moderator',
+					color: null,
+					iconUrl: TINY_IMG,
+					description: '',
+					isModerator: true,
+					isAdministrator: false,
+					displayOrder: 0,
+					target: 'manual',
+					condFormula: { id: 'cf-1', type: 'isLocal' },
+					isPublic: true,
+					isExplorable: true,
+					asBadge: true,
+					preserveAssignmentOnMoveAccount: false,
+					canEditMembersByModerator: false,
+					policies: {},
+					usersCount: 1,
+				},
+			},
+			{
+				id: 't-role-plain',
+				createdAt: '2026-03-15T10:00:00Z',
+				type: 'roleAssigned',
+				role: {
+					id: 'r2',
+					createdAt: '2026-01-01T00:00:00Z',
+					updatedAt: '2026-01-01T00:00:00Z',
+					name: 'Supporter',
+					color: null,
+					iconUrl: null,
+					description: '',
+					isModerator: false,
+					isAdministrator: false,
+					displayOrder: 1,
+					target: 'manual',
+					condFormula: { id: 'cf-2', type: 'isLocal' },
+					isPublic: false,
+					isExplorable: false,
+					asBadge: false,
+					preserveAssignmentOnMoveAccount: false,
+					canEditMembersByModerator: false,
+					policies: {},
+					usersCount: 2,
+				},
+			},
+			{ id: 't-ach', createdAt: '2026-03-15T10:00:00Z', type: 'achievementEarned', achievement: 'notes1' },
+			{ id: 't-exp', createdAt: '2026-03-15T10:00:00Z', type: 'exportCompleted', exportedEntity: 'note', fileId: 'file-123' },
+			{ id: 't-login', createdAt: '2026-03-15T10:00:00Z', type: 'login' },
+			{ id: 't-token', createdAt: '2026-03-15T10:00:00Z', type: 'createToken' },
+			{ id: 't-sched-ok', createdAt: '2026-03-15T10:00:00Z', type: 'scheduledNotePosted', note },
+			{
+				id: 't-sched-fail',
+				createdAt: '2026-03-15T10:00:00Z',
+				type: 'scheduledNotePostFailed',
+				noteDraft: {
+					id: 'd1',
+					createdAt: '2026-03-15T10:00:00Z',
+					scheduledAt: Date.now(),
+					isActuallyScheduled: true,
+					userId: 'me-1',
+					user: makeUserLite({ id: 'me-1', username: 'viewer', name: 'Viewer' }),
+					text: 'Draft',
+					cw: null,
+					files: [],
+					fileIds: [],
+					hashtag: null,
+					visibility: 'public',
+					localOnly: false,
+					reactionAcceptance: null,
+					visibleUserIds: [],
+					channelId: null,
+					replyId: null,
+					renoteId: null,
+					poll: null,
+				},
+			},
+			{
+				id: 't-chat-inv',
+				createdAt: '2026-03-15T10:00:00Z',
+				type: 'chatRoomInvitationReceived',
+				invitation: {
+					id: 'inv-1',
+					createdAt: '2026-03-15T10:00:00Z',
+					userId: alice.id,
+					user: alice,
+					roomId: 'room-1',
+					room: {
+						id: 'room-1',
+						createdAt: '2026-03-15T10:00:00Z',
+						ownerId: alice.id,
+						owner: alice,
+						name: 'Lounge',
+						description: '',
+					},
+				},
+			},
+			{ id: 't-app', createdAt: '2026-03-15T10:00:00Z', type: 'app', header: 'App Alert', body: 'Hello **world**', icon: TINY_IMG },
+			{ id: 't-test', createdAt: '2026-03-15T10:00:00Z', type: 'test' },
+			{
+				id: 't-react-grp',
+				createdAt: '2026-03-15T10:00:00Z',
+				type: 'reaction:grouped',
+				note,
+				reactions: [
+					{ user: alice, reaction: '❤️' },
+					{ user: alice, reaction: '👍' },
+					{ user: bob, reaction: ':blobcat:' },
+				],
+			},
+			{
+				id: 't-react-like',
+				createdAt: '2026-03-15T10:00:00Z',
+				type: 'reaction:grouped',
+				note: { ...note, reactionAcceptance: 'likeOnly' },
+				reactions: [{ user: alice, reaction: '❤️' }],
+			},
+			{
+				id: 't-renote-grp',
+				createdAt: '2026-03-15T10:00:00Z',
+				type: 'renote:grouped',
+				note: renote,
+				users: [alice, bob],
+			},
+		];
+
+		const container = mount(withProviders(
+			createElement('div', null, samples.map((notification) => (
+				createElement(PakkiNotificationItem, {
+					key: notification.id,
+					notification,
+					withTime: true,
+					full: true,
+				})
+			))),
+			{ bridge },
+		));
+
+		expect(container.textContent).toContain('New note: Alice');
+		expect(container.textContent).toContain('Followed you');
+		expect(container.textContent).toContain('Poll ended');
+		expect(container.textContent).toContain('Follow request accepted');
+		expect(container.textContent).toContain('Welcome!');
+		expect(container.textContent).toContain('Moderator');
+		expect(container.textContent).toContain('Supporter');
+		expect(container.textContent).toContain('First note');
+		expect(container.textContent).toContain('Export of Notes completed');
+		expect(container.textContent).toContain('Show file');
+		expect(container.textContent).toContain('New login');
+		expect(container.textContent).toContain('Token created');
+		expect(container.textContent).toContain('Scheduled note posted');
+		expect(container.textContent).toContain('Scheduled note failed');
+		expect(container.textContent).toContain('Lounge');
+		expect(container.textContent).toContain('App Alert');
+		expect(container.textContent).toContain('Hello world');
+		expect(container.textContent).toContain('Notifications appear like this.');
+		// Distinct users count in reaction:grouped (alice reacted twice + bob once = 2 users)
+		expect(container.textContent).toContain('Reacted by 2 users');
+		expect(container.textContent).toContain('Liked by 1 users');
+		expect(container.textContent).toContain('Renoted by 2 users');
+
+		// Test clickable links navigate properly
+		const achLink = container.querySelector('a[href="/my/achievements"]') as HTMLAnchorElement;
+		const fileLink = container.querySelector('a[href="/my/drive/file/file-123"]') as HTMLAnchorElement;
+		const appsLink = container.querySelector('a[href="/settings/apps"]') as HTMLAnchorElement;
+		const noteLink = container.querySelector('a[href="/notes/note-1"]') as HTMLAnchorElement;
+		const userLink = container.querySelector('a[href="/@alice"]') as HTMLAnchorElement;
+
+		act(() => {
+			achLink.click();
+			fileLink.click();
+			appsLink.click();
+			noteLink.click();
+			userLink.click();
+		});
+
+		expect(navigate).toHaveBeenCalledWith('/my/achievements');
+		expect(navigate).toHaveBeenCalledWith('/my/drive/file/file-123');
+		expect(navigate).toHaveBeenCalledWith('/settings/apps');
+		expect(navigate).toHaveBeenCalledWith('/notes/note-1');
+		expect(navigate).toHaveBeenCalledWith('/@alice');
+	});
+
+	it('handles receiveFollowRequest accept and reject buttons when full=true', async () => {
+		const { bridge } = makeTestBridge();
+		const { request } = makeApiRuntime(async () => undefined);
+		const reqNotif: Misskey.entities.Notification = {
+			id: 'freq-1',
+			createdAt: '2026-03-15T10:00:00Z',
+			type: 'receiveFollowRequest',
+			userId: 'u-req',
+			user: makeUserLite({ id: 'u-req', username: 'carol', name: 'Carol' }),
+		};
+
+		// full=false hides action buttons
+		const compact = mount(withProviders(
+			createElement(PakkiNotificationItem, { notification: reqNotif, full: false }),
+			{ bridge },
+		));
+		expect(compact.textContent).toContain('Follow request received');
+		expect(compact.querySelectorAll('button')).toHaveLength(0);
+
+		// full=true shows Accept and Reject, clicking Accept calls API and hides buttons
+		const acceptContainer = mount(withProviders(
+			createElement(PakkiNotificationItem, { notification: reqNotif, full: true }),
+			{ bridge },
+		));
+		const acceptBtn = Array.from(acceptContainer.querySelectorAll('button')).find(
+			(b) => b.textContent?.includes('Accept'),
+		) as HTMLButtonElement;
+		expect(acceptBtn).toBeDefined();
+		await act(async () => {
+			acceptBtn.click();
+			await Promise.resolve();
+		});
+		expect(request).toHaveBeenCalledWith('following/requests/accept', { userId: 'u-req' }, undefined);
+		expect(acceptContainer.querySelectorAll('button')).toHaveLength(0);
+
+		// Reject path on a fresh item
+		const rejectContainer = mount(withProviders(
+			createElement(PakkiNotificationItem, {
+				notification: { ...reqNotif, id: 'freq-2' },
+				full: true,
+			}),
+			{ bridge },
+		));
+		const rejectBtn = Array.from(rejectContainer.querySelectorAll('button')).find(
+			(b) => b.textContent?.includes('Reject'),
+		) as HTMLButtonElement;
+		await act(async () => {
+			rejectBtn.click();
+			await Promise.resolve();
+		});
+		expect(request).toHaveBeenCalledWith('following/requests/reject', { userId: 'u-req' }, undefined);
+		expect(rejectContainer.querySelectorAll('button')).toHaveLength(0);
+	});
+});

@@ -1,0 +1,738 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { MouseEvent as ReactMouseEvent } from 'react';
+import type * as Misskey from 'misskey-js';
+import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
+import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { getPakkiCopy } from '../../core/pakki-copy.js';
+import { pakkiI18n } from '../../core/runtime.js';
+import { PakkiAcct, PakkiTime } from '../../mfm/index.js';
+import { PakkiUserName } from '../../note/index.js';
+import { PakkiModalWindow, pakkiAlert, pakkiToast } from '../../overlays/index.js';
+import { cx, h } from '../../shell/h.js';
+import {
+	PakkiAvatar,
+	PakkiButton,
+	PakkiFolder,
+	PakkiInfo,
+	PakkiInput,
+	PakkiLoading,
+	PakkiPageWithHeader,
+	PakkiTextarea,
+} from '../../ui/index.js';
+import type { PakkiTab } from '../../ui/index.js';
+import { PakkiResult, usePakkiPageMetadata } from '../shared/index.js';
+import { PakkiChatMessageItem } from './PakkiChatMessageItem.js';
+import {
+	buildUnifiedHistory,
+	fetchChatListHomeData,
+	formatCanonicalMention,
+	makeDirectConversationPath,
+	resolveDirectNotePeers,
+	resolvePakkiChatAvailability,
+	resolvePickedChatUser,
+	searchUnifiedChatMessages,
+	serializeDirectParticipantsParam,
+	sortHistoryEntries,
+	toChatErrorMessage,
+	toChatHistoryEntryFromStreamMessage,
+	viewerToUserLite,
+} from './pakki-chat-types.js';
+import type { PakkiChatHistoryEntry, PakkiChatListTab, PakkiUnifiedChatMessage } from './pakki-chat-types.js';
+import styles from './pakki-chat.module.scss';
+
+export type PakkiChatListPageProps = {
+	initialTab?: PakkiChatListTab;
+	onNavigate?: (path: string) => void;
+};
+
+function ChatRoomCard({ room, onNavigate }: { room: Misskey.entities.ChatRoom; onNavigate: (path: string) => void }) {
+	const href = `/chat/room/${room.id}`;
+	return h('a', {
+		href,
+		className: cx('_panel', '_gaps_s', styles.roomCard),
+		'data-pakki-chat-room-card': room.id,
+		onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => {
+			if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+			ev.preventDefault();
+			onNavigate(href);
+		},
+	},
+	h('div', { className: styles.roomHeader },
+		h('div', { className: styles.roomName }, room.name),
+		h(PakkiAvatar, { user: room.owner, link: false, className: styles.roomAvatar }),
+	),
+	h('hr'),
+	h('div', null, room.description || pakkiI18n.ts.noDescription),
+	);
+}
+
+function CreateRoomModal({ onCreated, onClose }: { onCreated: (room: Misskey.entities.ChatRoom) => void; onClose: () => void }) {
+	const [name, setName] = useState('');
+	const [description, setDescription] = useState('');
+	const [submitting, setSubmitting] = useState(false);
+
+	const submit = async () => {
+		const trimmed = name.trim();
+		if (!trimmed || submitting) return;
+		setSubmitting(true);
+		try {
+			const created = await pakkiApi<Misskey.entities.ChatRoom>('chat/rooms/create', {
+				name: trimmed,
+				description: description.trim() || undefined,
+			});
+			onCreated(created);
+		} catch (err: unknown) {
+			void pakkiAlert({ type: 'error', text: toChatErrorMessage(err, pakkiI18n.ts.somethingHappened) });
+		} finally {
+			setSubmitting(false);
+		}
+	};
+
+	return h(PakkiModalWindow, {
+		withOkButton: true,
+		okButtonDisabled: !name.trim() || submitting,
+		width: 420,
+		height: 360,
+		header: pakkiI18n.ts.createNew,
+		onClick: onClose,
+		onClose,
+		onEsc: onClose,
+		onOk: () => { void submit(); },
+	},
+	h('div', { className: styles.modalStack },
+		h(PakkiInput, {
+			value: name,
+			autofocus: true,
+			label: pakkiI18n.ts.name,
+			name: 'roomName',
+			onChange: (v) => setName(String(v)),
+			onEnter: () => { void submit(); },
+		}),
+		h(PakkiTextarea, {
+			value: description,
+			label: pakkiI18n.ts.description,
+			name: 'roomDescription',
+			onChange: (v) => setDescription(v),
+		}),
+	),
+	);
+}
+
+function GroupDirectStartModal({ meId, canLocalRoom, canFederated, onNavigate, onClose }: {
+	meId: string;
+	canLocalRoom: boolean;
+	canFederated: boolean;
+	onNavigate: (path: string) => void;
+	onClose: () => void;
+}) {
+	const [query, setQuery] = useState('');
+	const [roomName, setRoomName] = useState('');
+	const [recentUsers, setRecentUsers] = useState<Misskey.entities.UserLite[]>([]);
+	const [searchResults, setSearchResults] = useState<Misskey.entities.UserLite[]>([]);
+	const [selectedUsers, setSelectedUsers] = useState<Misskey.entities.UserLite[]>([]);
+	const [searching, setSearching] = useState(false);
+	const [submitting, setSubmitting] = useState(false);
+	const timerRef = useRef<number | null>(null);
+
+	const filterCandidates = useCallback((list: Misskey.entities.UserLite[]): Misskey.entities.UserLite[] => (
+		list.filter((u) => u.id !== meId && (canFederated || u.host == null))
+	), [canFederated, meId]);
+
+	useEffect(() => {
+		let cancelled = false;
+		void pakkiApi<Array<{ followee?: Misskey.entities.UserDetailedNotMe }>>('users/following', {
+			userId: meId,
+			limit: 12,
+		}).then((followings) => {
+			if (cancelled || !Array.isArray(followings)) return;
+			const users = followings.map((f) => f.followee).filter((u): u is Misskey.entities.UserDetailedNotMe => u != null);
+			setRecentUsers(filterCandidates(users));
+		}).catch(() => {});
+		return () => {
+			cancelled = true;
+			if (timerRef.current != null && typeof window !== 'undefined') window.clearTimeout(timerRef.current);
+		};
+	}, [filterCandidates, meId]);
+
+	const runSearch = useCallback(async (raw: string) => {
+		const q = raw.trim();
+		if (q === '') {
+			setSearchResults([]);
+			setSearching(false);
+			return;
+		}
+		setSearching(true);
+		try {
+			const trimmed = q.startsWith('@') ? q.slice(1) : q;
+			const atIndex = trimmed.indexOf('@');
+			const users = atIndex > 0
+				? await pakkiApi<Misskey.entities.UserLite[]>('users/search-by-username-and-host', {
+					username: trimmed.slice(0, atIndex),
+					host: canFederated ? trimmed.slice(atIndex + 1) : '.',
+					limit: 12,
+					detail: false,
+				})
+				: await pakkiApi<Misskey.entities.UserLite[]>('users/search', {
+					query: trimmed,
+					origin: canFederated ? 'combined' : 'local',
+					limit: 12,
+					detail: false,
+				});
+			setSearchResults(Array.isArray(users) ? filterCandidates(users) : []);
+		} catch {
+			setSearchResults([]);
+		} finally {
+			setSearching(false);
+		}
+	}, [canFederated, filterCandidates]);
+
+	const onQueryChange = useCallback((next: string) => {
+		setQuery(next);
+		if (typeof window === 'undefined') return;
+		if (timerRef.current != null) window.clearTimeout(timerRef.current);
+		timerRef.current = window.setTimeout(() => { void runSearch(next); }, 180);
+	}, [runSearch]);
+
+	const toggleUser = useCallback((user: Misskey.entities.UserLite) => {
+		setSelectedUsers((prev) => (prev.some((u) => u.id === user.id) ? prev.filter((u) => u.id !== user.id) : [...prev, user]));
+	}, []);
+
+	const submit = async () => {
+		if (selectedUsers.length === 0 || submitting) return;
+		setSubmitting(true);
+		try {
+			if (selectedUsers.length === 1) {
+				onClose();
+				onNavigate(`/chat/user/${selectedUsers[0]!.id}`);
+				return;
+			}
+			const allLocal = selectedUsers.every((u) => u.host == null);
+			if (allLocal && canLocalRoom) {
+				const defaultName = selectedUsers.map((u) => u.name || u.username).slice(0, 3).join(', ');
+				const createdRoom = await pakkiApi<Misskey.entities.ChatRoom>('chat/rooms/create', {
+					name: roomName.trim() || defaultName,
+				});
+				await Promise.all(selectedUsers.map((u) => pakkiApi('chat/rooms/invitations/create', {
+					roomId: createdRoom.id,
+					userId: u.id,
+				})));
+				onClose();
+				onNavigate(`/chat/room/${createdRoom.id}`);
+				return;
+			}
+			const participantIds = selectedUsers.map((u) => u.id).sort();
+			onClose();
+			onNavigate(`/chat/direct/${serializeDirectParticipantsParam(participantIds)}`);
+		} catch (err: unknown) {
+			void pakkiAlert({ type: 'error', text: toChatErrorMessage(err, pakkiI18n.ts.somethingHappened) });
+		} finally {
+			setSubmitting(false);
+		}
+	};
+
+	const showRoomNameInput = canLocalRoom && selectedUsers.length >= 2 && selectedUsers.every((u) => u.host == null);
+	const displayUsers = query.trim() !== '' ? searchResults : recentUsers;
+
+	return h(PakkiModalWindow, {
+		withOkButton: true,
+		okButtonDisabled: selectedUsers.length === 0 || submitting,
+		width: 440,
+		height: 520,
+		header: getPakkiCopy('startConversation'),
+		onClick: onClose,
+		onClose,
+		onEsc: onClose,
+		onOk: () => { void submit(); },
+	},
+	h('div', { className: styles.modalStack },
+		h('div', { className: styles.modalHint }, getPakkiCopy('selectParticipantsHint')),
+		selectedUsers.length > 0 && h('div', { className: styles.selectedList },
+			selectedUsers.map((u) => h('button', {
+				key: u.id,
+				type: 'button',
+				className: styles.selectedChip,
+				onClick: () => toggleUser(u),
+			},
+			h(PakkiAvatar, { user: u, className: styles.chipAvatar, link: false }),
+			h('span', { className: styles.chipName }, formatCanonicalMention(u)),
+			h('i', { className: 'ti ti-x' }),
+			)),
+		),
+		showRoomNameInput && h(PakkiInput, {
+			value: roomName,
+			label: pakkiI18n.ts.name,
+			placeholder: getPakkiCopy('groupNameOptional'),
+			onChange: (v) => setRoomName(String(v)),
+		}),
+		h(PakkiInput, {
+			value: query,
+			autofocus: true,
+			type: 'search',
+			placeholder: pakkiI18n.ts.search,
+			prefix: h('i', { className: 'ti ti-search' }),
+			onChange: (v) => onQueryChange(String(v)),
+		}),
+		searching
+			? h('div', { className: styles.modalState }, h(PakkiLoading, { mini: true }))
+			: displayUsers.length > 0
+				? h('div', { className: styles.modalUsers },
+					displayUsers.map((user) => {
+						const selected = selectedUsers.some((u) => u.id === user.id);
+						return h('button', {
+							key: user.id,
+							type: 'button',
+							className: cx('_button', styles.modalUser, selected && styles.modalUserSelected),
+							onClick: () => toggleUser(user),
+						},
+						h(PakkiAvatar, { user, className: styles.modalUserAvatar, indicator: true, link: false }),
+						h('div', { className: styles.modalUserBody },
+							h('div', { className: styles.modalUserName }, h(PakkiUserName, { user })),
+							h('div', { className: styles.modalUserAcct }, h(PakkiAcct, { user })),
+						),
+						selected && h('i', { className: 'ti ti-check' }),
+						);
+					}),
+				)
+				: query.trim() !== '' && h('div', { className: styles.modalState }, pakkiI18n.ts.noUsers),
+	),
+	);
+}
+
+function ChatHistoryRow({ item, onNavigate }: { item: PakkiChatHistoryEntry; onNavigate: (path: string) => void }) {
+	const isUnread = !item.isMe && !item.isRead;
+	const previewText = item.message.text ?? (item.message.file ? item.message.file.name : '');
+	const avatarNode = item.message.toRoomId
+		? h(PakkiAvatar, { user: item.message.fromUser, className: styles.historyAvatar, indicator: true })
+		: item.groupPeers.length >= 2
+			? h('div', { className: styles.groupAvatarGrid },
+				item.groupPeers.slice(0, 4).map((peer) => h(PakkiAvatar, {
+					key: peer.id,
+					user: peer,
+					className: styles.groupMiniAvatar,
+					link: false,
+				})),
+			)
+			: item.other && h(PakkiAvatar, { user: item.other, className: styles.historyAvatar, indicator: true });
+
+	const unreadBadge = isUnread && h('span', {
+		className: styles.historyUnreadBadge,
+		'aria-label': pakkiI18n.ts._chat.newMessage,
+	});
+	const timeNode = h('span', { className: styles.historyHeaderTime }, h(PakkiTime, { time: item.message.createdAt }));
+	const headerNode = item.message.toRoom
+		? h('header', { className: styles.historyHeader },
+			h('span', { className: styles.historyHeaderName }, h('i', { className: 'ti ti-users' }), ' ', item.message.toRoom.name),
+			timeNode,
+			unreadBadge,
+		)
+		: item.groupPeers.length >= 2
+			? h('header', { className: styles.historyHeader },
+				h('span', { className: styles.historyHeaderName }, h('i', { className: 'ti ti-users-group' }), ' ', item.groupTitle),
+				timeNode,
+				unreadBadge,
+			)
+			: item.other && h('header', { className: styles.historyHeader },
+				h('span', { className: styles.historyHeaderName }, h(PakkiUserName, { user: item.other })),
+				h('span', { className: styles.historyHeaderUsername }, h(PakkiAcct, { user: item.other })),
+				timeNode,
+				unreadBadge,
+			);
+
+	return h('a', {
+		href: item.to,
+		'data-pakki-chat-history-item': item.key,
+		'data-unread': isUnread ? 'true' : 'false',
+		className: cx('_panel', styles.historyItem, item.isMe && styles.historyItemMe, item.isRead && styles.historyItemRead),
+		onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => {
+			if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+			ev.preventDefault();
+			onNavigate(item.to);
+		},
+	},
+	avatarNode,
+	h('div', { className: styles.historyBody },
+		headerNode,
+		h('div', { className: styles.historyBodyText },
+			item.isMe && h('span', { className: styles.youSaid }, `${pakkiI18n.ts.you}:`),
+			previewText,
+		),
+	),
+	);
+}
+
+export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateProp }: PakkiChatListPageProps) {
+	const bridge = useOptionalPakkiBridge();
+	const snapshot = useOptionalPakkiSnapshot();
+
+	const viewer = snapshot?.user ?? null;
+	const viewerEntity = useMemo(() => (viewer ? viewerToUserLite(viewer) : null), [viewer]);
+	const chatAvailability = resolvePakkiChatAvailability(viewer);
+	const canLocalChat = chatAvailability !== 'unavailable';
+	const canCreateRoom = chatAvailability === 'available';
+
+	const [tab, setTab] = useState<PakkiChatListTab>(initialTab);
+	const [invitations, setInvitations] = useState<Misskey.entities.ChatRoomInvitation[]>([]);
+	const [invitationsLoading, setInvitationsLoading] = useState(false);
+	const [history, setHistory] = useState<PakkiChatHistoryEntry[]>([]);
+	const [historyLoading, setHistoryLoading] = useState(true);
+	const [joiningMemberships, setJoiningMemberships] = useState<Misskey.entities.ChatRoomMembership[]>([]);
+	const [joiningLoading, setJoiningLoading] = useState(false);
+	const [ownedRooms, setOwnedRooms] = useState<Misskey.entities.ChatRoom[]>([]);
+	const [ownedLoading, setOwnedLoading] = useState(false);
+	const [searchQuery, setSearchQuery] = useState('');
+	const [searched, setSearched] = useState(false);
+	const [searching, setSearching] = useState(false);
+	const [searchResults, setSearchResults] = useState<PakkiUnifiedChatMessage[]>([]);
+	const [createRoomOpen, setCreateRoomOpen] = useState(false);
+	const [groupModalOpen, setGroupModalOpen] = useState(false);
+
+	const signinPromptedRef = useRef(false);
+
+	const navigate = useCallback((path: string) => {
+		if (onNavigateProp) onNavigateProp(path);
+		else bridge?.actions.navigate(path);
+	}, [bridge, onNavigateProp]);
+
+	useEffect(() => {
+		if (!viewer) {
+			if (!signinPromptedRef.current) {
+				signinPromptedRef.current = true;
+				void bridge?.actions.openSignin();
+			}
+			return;
+		}
+		signinPromptedRef.current = false;
+	}, [bridge, viewer]);
+
+	usePakkiPageMetadata({ title: pakkiI18n.ts.directMessage, icon: 'ti ti-messages' }, []);
+
+	const loadHomeData = useCallback(async () => {
+		if (!viewer || !viewerEntity) {
+			setHistoryLoading(false);
+			return;
+		}
+		setHistoryLoading(true);
+		setInvitationsLoading(canLocalChat);
+		try {
+			const res = await fetchChatListHomeData({ canLocalChat, me: viewerEntity });
+			setInvitations(res.invitations);
+			setHistory(res.history);
+			if (res.invitations.length === 0 && viewer.hasUnreadChatMessages) {
+				bridge?.actions.markChatMessagesReadLocally?.();
+			}
+		} finally {
+			setHistoryLoading(false);
+			setInvitationsLoading(false);
+		}
+	}, [bridge, canLocalChat, viewer, viewerEntity]);
+
+	useEffect(() => {
+		void loadHomeData();
+	}, [loadHomeData]);
+
+	useEffect(() => {
+		if (!viewer || !canLocalChat) return undefined;
+		let cancelled = false;
+		if (tab === 'joiningRooms') {
+			setJoiningLoading(true);
+			void pakkiApi<Misskey.entities.ChatRoomMembership[]>('chat/rooms/joining', {})
+				.then((res) => { if (!cancelled) setJoiningMemberships(Array.isArray(res) ? res : []); })
+				.catch(() => { if (!cancelled) setJoiningMemberships([]); })
+				.finally(() => { if (!cancelled) setJoiningLoading(false); });
+		} else if (tab === 'ownedRooms') {
+			setOwnedLoading(true);
+			void pakkiApi<Misskey.entities.ChatRoom[]>('chat/rooms/owned', {})
+				.then((res) => { if (!cancelled) setOwnedRooms(Array.isArray(res) ? res : []); })
+				.catch(() => { if (!cancelled) setOwnedRooms([]); })
+				.finally(() => { if (!cancelled) setOwnedLoading(false); });
+		} else if (tab === 'invitations') {
+			setInvitationsLoading(true);
+			void pakkiApi<Misskey.entities.ChatRoomInvitation[]>('chat/rooms/invitations/inbox', {})
+				.then((res) => { if (!cancelled) setInvitations(Array.isArray(res) ? res : []); })
+				.catch(() => { if (!cancelled) setInvitations([]); })
+				.finally(() => { if (!cancelled) setInvitationsLoading(false); });
+		}
+		return () => { cancelled = true; };
+	}, [canLocalChat, tab, viewer]);
+
+	useEffect(() => {
+		if (!viewer || !viewerEntity || snapshot?.realtimeMode === false) return undefined;
+		let conn: ReturnType<typeof connectPakkiChannel> | null = null;
+		const upsertChatMessage = (raw: unknown) => {
+			if (!raw || typeof raw !== 'object') return;
+			const entry = toChatHistoryEntryFromStreamMessage(raw as Misskey.entities.ChatMessage, viewerEntity);
+			if (!entry) return;
+			setHistory((prev) => sortHistoryEntries([entry, ...prev.filter((item) => item.key !== entry.key)]));
+		};
+		const onInvitationReceived = (raw: unknown) => {
+			if (!raw || typeof raw !== 'object') return;
+			const inv = raw as Misskey.entities.ChatRoomInvitation;
+			setInvitations((prev) => (prev.some((x) => x.id === inv.id) ? prev : [inv, ...prev]));
+		};
+		const onMention = (raw: unknown) => {
+			if (!raw || typeof raw !== 'object') return;
+			const note = raw as Misskey.entities.Note;
+			if (note.visibility !== 'specified') return;
+			void resolveDirectNotePeers([note], viewerEntity.id).then((peerMap) => {
+				const built = buildUnifiedHistory([], [], [note], viewerEntity, peerMap);
+				if (built.length === 0) return;
+				const nextEntry = built[0]!;
+				setHistory((prev) => sortHistoryEntries([nextEntry, ...prev.filter((item) => item.key !== nextEntry.key)]));
+			});
+		};
+		const onMeUpdated = (raw: unknown) => {
+			if (raw && typeof raw === 'object' && (raw as { hasUnreadChatMessages?: boolean }).hasUnreadChatMessages === false) {
+				setHistory((prev) => prev.map((entry) => (entry.isRead ? entry : { ...entry, isRead: true })));
+			}
+		};
+		try {
+			conn = connectPakkiChannel('main');
+			conn.on('newChatMessage', upsertChatMessage);
+			conn.on('chatRoomInvitationReceived', onInvitationReceived);
+			conn.on('mention', onMention);
+			conn.on('meUpdated', onMeUpdated);
+		} catch {
+		}
+		return () => {
+			conn?.off('newChatMessage', upsertChatMessage);
+			conn?.off('chatRoomInvitationReceived', onInvitationReceived);
+			conn?.off('mention', onMention);
+			conn?.off('meUpdated', onMeUpdated);
+			conn?.dispose();
+		};
+	}, [snapshot?.realtimeMode, viewer, viewerEntity]);
+
+	const acceptInvitation = useCallback(async (invitation: Misskey.entities.ChatRoomInvitation) => {
+		await pakkiApi('chat/rooms/join', { roomId: invitation.roomId });
+		setInvitations((prev) => prev.filter((x) => x.id !== invitation.id));
+		void bridge?.actions.refreshCurrentAccount?.();
+		navigate(`/chat/room/${invitation.roomId}`);
+	}, [bridge, navigate]);
+
+	const ignoreInvitation = useCallback(async (invitation: Misskey.entities.ChatRoomInvitation) => {
+		await pakkiApi('chat/rooms/invitations/ignore', { roomId: invitation.roomId });
+		setInvitations((prev) => prev.filter((x) => x.id !== invitation.id));
+		void bridge?.actions.refreshCurrentAccount?.();
+	}, [bridge]);
+
+	const startDirectMessage = useCallback(async () => {
+		if (!viewer) return;
+		const localOnly = snapshot?.federation === 'none';
+		const picked = await resolvePickedChatUser(bridge, { includeSelf: false, localOnly });
+		if (!picked || picked.id === viewer.id) return;
+		navigate(makeDirectConversationPath([picked.id]));
+	}, [bridge, navigate, snapshot?.federation, viewer]);
+
+	const markAllRead = useCallback(async () => {
+		if (!canLocalChat) return;
+		await pakkiApi('chat/read-all', {}).catch(() => {});
+		bridge?.actions.markChatMessagesReadLocally?.();
+		setHistory((prev) => prev.map((entry) => ({ ...entry, isRead: true })));
+		void bridge?.actions.refreshCurrentAccount?.();
+		pakkiToast(pakkiI18n.ts.done);
+	}, [bridge, canLocalChat]);
+
+	const runSearch = useCallback(async () => {
+		if (!viewerEntity || !searchQuery.trim()) return;
+		setSearching(true);
+		try {
+			const merged = await searchUnifiedChatMessages({ query: searchQuery, me: viewerEntity, canLocalChat });
+			setSearchResults(merged);
+			setSearched(true);
+		} finally {
+			setSearching(false);
+		}
+	}, [canLocalChat, searchQuery, viewerEntity]);
+
+	const headerTabs = useMemo<PakkiTab<PakkiChatListTab>[]>(() => {
+		const base: PakkiTab<PakkiChatListTab>[] = [{ key: 'home', title: pakkiI18n.ts._chat.home, icon: 'ti ti-home' }];
+		if (canLocalChat) {
+			base.push(
+				{
+					key: 'invitations',
+					title: invitations.length > 0 ? `${pakkiI18n.ts._chat.invitations} (${invitations.length})` : pakkiI18n.ts._chat.invitations,
+					icon: 'ti ti-ticket',
+				},
+				{ key: 'joiningRooms', title: pakkiI18n.ts._chat.joiningRooms, icon: 'ti ti-users-group' },
+				{ key: 'ownedRooms', title: pakkiI18n.ts._chat.yourRooms, icon: 'ti ti-settings' },
+			);
+		}
+		return base;
+	}, [canLocalChat, invitations.length]);
+
+	if (!viewer || !viewerEntity) {
+		return h('div', { className: '_pageContainer' },
+			h(PakkiPageWithHeader, { metadata: { title: pakkiI18n.ts.directMessage, icon: 'ti ti-messages' } },
+				h('div', { className: cx('_spacer', styles.spacer) },
+					h(PakkiResult, { type: 'empty', text: pakkiI18n.ts.signinRequired },
+						h(PakkiButton, {
+							primary: true,
+							rounded: true,
+							dataTestId: 'chat-signin-btn',
+							onClick: () => { void bridge?.actions.openSignin(); },
+						}, pakkiI18n.ts.login),
+					),
+				),
+			),
+		);
+	}
+
+	const hasUnreadInList = history.some((item) => !item.isMe && !item.isRead) || Boolean(viewer.hasUnreadChatMessages);
+
+	return h('div', { className: '_pageContainer' },
+		h(PakkiPageWithHeader, {
+			metadata: { title: pakkiI18n.ts.directMessage, icon: 'ti ti-messages' },
+			tabs: headerTabs,
+			tab,
+			swipable: true,
+			onTabChange: (next) => setTab(next as PakkiChatListTab),
+		},
+		h('div', { className: cx('_spacer', styles.spacer) },
+			tab === 'home' && h('div', { className: '_gaps' },
+				h('div', { className: styles.startActions },
+					h(PakkiButton, {
+						primary: true, gradate: true, rounded: true, dataTestId: 'chat-start-dm-btn',
+						onClick: () => { void startDirectMessage(); },
+					}, h('i', { className: 'ti ti-plus' }), ' ', pakkiI18n.ts.startChat),
+					h(PakkiButton, {
+						rounded: true, dataTestId: 'chat-start-group-btn',
+						onClick: () => setGroupModalOpen(true),
+					}, h('i', { className: 'ti ti-users-group' }), ' ', getPakkiCopy('startConversation')),
+					canCreateRoom && h(PakkiButton, {
+						rounded: true, dataTestId: 'chat-create-room-btn',
+						onClick: () => setCreateRoomOpen(true),
+					}, h('i', { className: 'ti ti-messages' }), ' ', pakkiI18n.ts.createNew),
+					canLocalChat && hasUnreadInList && h(PakkiButton, {
+						rounded: true, dataTestId: 'chat-mark-all-read-btn',
+						onClick: () => { void markAllRead(); },
+					}, h('i', { className: 'ti ti-checks' }), ' ', pakkiI18n.ts.markAllAsRead),
+				),
+				chatAvailability !== 'available' && h(PakkiInfo, { warn: true },
+					chatAvailability === 'readonly'
+						? pakkiI18n.ts._chat.chatIsReadOnlyForThisAccountOrServer
+						: pakkiI18n.ts._chat.chatNotAvailableForThisAccountOrServer,
+				),
+				invitations.length > 0 && h('div', { className: styles.invitationsCard },
+					h('div', { className: styles.invitationsHeader },
+						h('i', { className: 'ti ti-mail-opened' }),
+						h('span', null, `${getPakkiCopy('pendingInvitations')} (${invitations.length})`),
+					),
+					h('div', { className: '_gaps_s' },
+						invitations.map((inv) => h('div', { key: inv.id, className: styles.invitationRow },
+							h(PakkiAvatar, { user: inv.room.owner, className: styles.invitationAvatar, link: false }),
+							h('div', { className: styles.invitationInfo },
+								h('div', { className: styles.invitationRoom }, inv.room.name),
+								h('div', { className: styles.invitationOwner }, h(PakkiUserName, { user: inv.room.owner })),
+							),
+							h('div', { className: styles.invitationActions },
+								h(PakkiButton, { small: true, primary: true, onClick: () => { void acceptInvitation(inv); } }, pakkiI18n.ts._chat.join),
+								h(PakkiButton, { small: true, onClick: () => { void ignoreInvitation(inv); } }, pakkiI18n.ts._chat.ignore),
+							),
+						)),
+					),
+				),
+				h('div', { className: styles.searchForm },
+					h(PakkiInput, {
+						value: searchQuery, type: 'search', placeholder: pakkiI18n.ts._chat.searchMessages,
+						prefix: h('i', { className: 'ti ti-search' }),
+						onChange: (val) => setSearchQuery(String(val)),
+						onEnter: () => { void runSearch(); },
+					}),
+					searchQuery.length > 0 && h(PakkiButton, {
+						primary: true, rounded: true, wait: searching, dataTestId: 'chat-home-search-btn',
+						onClick: () => { void runSearch(); },
+					}, pakkiI18n.ts.search),
+				),
+				searched && h(PakkiFolder, { defaultOpen: true, label: pakkiI18n.ts.searchResult },
+					searchResults.length > 0
+						? h('div', { className: '_gaps_s' },
+							searchResults.map((msg) => h('div', { key: msg.id, className: styles.searchResultItem },
+								h(PakkiChatMessageItem, { message: msg, isSearchResult: true, onNavigate: navigate }),
+							)),
+						)
+						: h(PakkiResult, { type: 'notFound' }),
+				),
+				h(PakkiFolder, { defaultOpen: true, label: pakkiI18n.ts._chat.history },
+					historyLoading
+						? h(PakkiLoading)
+						: history.length === 0
+							? h(PakkiResult, { type: 'empty', text: pakkiI18n.ts._chat.noHistory })
+							: h('div', { className: styles.historyList },
+								history.map((item) => h(ChatHistoryRow, { key: item.key, item, onNavigate: navigate })),
+							),
+				),
+			),
+			tab === 'invitations' && h('div', { className: '_gaps' },
+				invitationsLoading
+					? h(PakkiLoading)
+					: invitations.length === 0
+						? h(PakkiResult, { type: 'empty', text: pakkiI18n.ts._chat.noInvitations })
+						: h('div', { className: '_gaps_s' },
+							invitations.map((inv) => h(PakkiFolder, {
+								key: inv.id,
+								defaultOpen: true,
+								icon: h('i', { className: 'ti ti-users-group' }),
+								label: inv.room.name,
+								suffix: h(PakkiTime, { time: inv.createdAt }),
+								footer: h('div', { className: '_buttons' },
+									h(PakkiButton, { primary: true, onClick: () => { void acceptInvitation(inv); } }, h('i', { className: 'ti ti-plus' }), ' ', pakkiI18n.ts._chat.join),
+									h(PakkiButton, { danger: true, onClick: () => { void ignoreInvitation(inv); } }, h('i', { className: 'ti ti-x' }), ' ', pakkiI18n.ts._chat.ignore),
+								),
+							},
+							h('div', { className: styles.invitationBody },
+								h(PakkiAvatar, { user: inv.room.owner, className: styles.invitationBodyAvatar, link: true, onNavigate: navigate }),
+								h('div', { className: '_gaps_s', style: { flex: 1 } },
+									h(PakkiUserName, { user: inv.room.owner }),
+									h('hr'),
+									h('div', null, inv.room.description === '' ? pakkiI18n.ts.noDescription : inv.room.description),
+								),
+							),
+							)),
+						),
+			),
+			tab === 'joiningRooms' && h('div', { className: '_gaps' },
+				joiningLoading
+					? h(PakkiLoading)
+					: joiningMemberships.length === 0
+						? h(PakkiResult, { type: 'empty', text: pakkiI18n.ts._chat.noRooms })
+						: h('div', { className: '_gaps_s' },
+							joiningMemberships
+								.filter((m): m is Misskey.entities.ChatRoomMembership & { room: Misskey.entities.ChatRoom } => m.room != null)
+								.map((m) => h(ChatRoomCard, { key: m.id, room: m.room, onNavigate: navigate })),
+						),
+			),
+			tab === 'ownedRooms' && h('div', { className: '_gaps' },
+				canCreateRoom && h('div', { className: styles.startActions },
+					h(PakkiButton, {
+						primary: true, rounded: true, dataTestId: 'chat-owned-create-room-btn',
+						onClick: () => setCreateRoomOpen(true),
+					}, h('i', { className: 'ti ti-plus' }), ' ', pakkiI18n.ts.createNew),
+				),
+				ownedLoading
+					? h(PakkiLoading)
+					: ownedRooms.length === 0
+						? h(PakkiResult, { type: 'empty', text: pakkiI18n.ts._chat.noRooms })
+						: h('div', { className: '_gaps_s' },
+							ownedRooms.map((rm) => h(ChatRoomCard, { key: rm.id, room: rm, onNavigate: navigate })),
+						),
+			),
+		),
+		),
+		createRoomOpen && h(CreateRoomModal, {
+			onCreated: (created) => { setCreateRoomOpen(false); navigate(`/chat/room/${created.id}`); },
+			onClose: () => setCreateRoomOpen(false),
+		}),
+		groupModalOpen && h(GroupDirectStartModal, {
+			meId: viewerEntity.id,
+			canLocalRoom: canCreateRoom,
+			canFederated: snapshot?.federation !== 'none',
+			onNavigate: navigate,
+			onClose: () => setGroupModalOpen(false),
+		}),
+	);
+}

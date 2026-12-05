@@ -1,0 +1,1027 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
+import type * as Misskey from 'misskey-js';
+import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
+import type { PakkiApiRuntime, PakkiChannelConnection } from '../src/core/api-client.js';
+import { clearPakkiEntityStore } from '../src/core/entity-store.js';
+import { PakkiHostProvider } from '../src/core/host-context.js';
+import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
+import { setPakkiI18n } from '../src/core/runtime.js';
+import type {
+	PakkiBridge,
+	PakkiBridgeActions,
+	PakkiGlobalEventMap,
+	PakkiSnapshot,
+} from '../src/core/types.js';
+import { PakkiMfmProvider } from '../src/mfm/index.js';
+import { PakkiNoteProvider } from '../src/note/index.js';
+import { PakkiOverlayHost, clearPakkiOverlaysForTest } from '../src/overlays/PakkiOverlayHost.js';
+import {
+	PakkiAnnouncementsPage,
+	PakkiExplorePage,
+	PakkiSearchPage,
+	PakkiTagPage,
+} from '../src/pages/discovery/index.js';
+import { createTestPakkiI18n } from './test-i18n.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const TINY_IMG = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>';
+
+const roots: Root[] = [];
+const containers: HTMLElement[] = [];
+
+function mount(element: React.ReactElement): HTMLDivElement {
+	const el = window.document.createElement('div');
+	window.document.body.appendChild(el);
+	const root = createRoot(el);
+	act(() => {
+		root.render(element);
+	});
+	roots.push(root);
+	containers.push(el);
+	return el;
+}
+
+function makeSnapshot(overrides: Partial<PakkiSnapshot> = {}): PakkiSnapshot {
+	return {
+		fullPath: '/',
+		isTimelineRoute: true,
+		pageNeedWideArea: false,
+		darkMode: false,
+		animation: false,
+		viewport: 'desktop',
+		uiMode: 'pakki',
+		user: {
+			id: 'me-1',
+			username: 'viewer',
+			name: 'Viewer',
+			avatarUrl: TINY_IMG,
+			followingCount: 5,
+			followersCount: 10,
+			chatAvailable: true,
+			hasUnreadNotification: false,
+			unreadNotificationsCount: 0,
+			hasUnreadChatMessages: false,
+			hasUnreadAnnouncement: false,
+		},
+		instanceName: 'PakkiNet',
+		instanceIconUrl: '/favicon.ico',
+		localHost: 'example.com',
+		federation: 'all',
+		noteSearchableScope: 'global',
+		notesSearchAvailable: true,
+		usersSearchAvailable: true,
+		maxNoteTextLength: 3000,
+		timelineSrc: 'home',
+		timelineTabs: [],
+		pinnedListIds: [],
+		pinnedAntennaIds: [],
+		timelineFilter: {
+			withRenotes: true,
+			withReplies: true,
+			withSensitive: true,
+			onlyFiles: false,
+		},
+		canFilterReplies: true,
+		defaultVisibility: 'public',
+		defaultLocalOnly: false,
+		enablePullToRefresh: true,
+		enableInfiniteScroll: false,
+		navPrimary: [],
+		navSecondary: [],
+		navMobileDrawer: [],
+		hasSecondaryUnread: false,
+		themePreviewMode: false,
+		allowSignup: true,
+		pakkiFont: 'serif',
+		pakkiContrast: 'medium',
+		...overrides,
+	};
+}
+
+function makeTestBridge(
+	snapshotOverrides: Partial<PakkiSnapshot> = {},
+	actionOverrides: Partial<PakkiBridgeActions> = {},
+) {
+	let snapshot = makeSnapshot(snapshotOverrides);
+	const snapshotListeners = new Set<() => void>();
+	const globalEventListeners = new Map<keyof PakkiGlobalEventMap, Set<(payload: never) => void>>();
+
+	const navigate = vi.fn((path: string, _options?: { mode?: 'peer' | 'push' | 'replace' }) => {
+		snapshot = { ...snapshot, fullPath: path, isTimelineRoute: path === '/' };
+		for (const listener of [...snapshotListeners]) listener();
+	});
+
+	const subscribeGlobalEvent = vi.fn(<K extends keyof PakkiGlobalEventMap>(
+		event: K,
+		listener: (payload: PakkiGlobalEventMap[K]) => void,
+	) => {
+		let set = globalEventListeners.get(event);
+		if (!set) {
+			set = new Set();
+			globalEventListeners.set(event, set);
+		}
+		set.add(listener as (payload: never) => void);
+		return () => {
+			set?.delete(listener as (payload: never) => void);
+		};
+	});
+
+	const actions = {
+		navigate,
+		goBack: vi.fn(),
+		openSignin: vi.fn(async () => {}),
+		subscribeGlobalEvent,
+		...actionOverrides,
+	} as unknown as PakkiBridgeActions;
+
+	const bridge: PakkiBridge = {
+		subscribe: (listener) => {
+			snapshotListeners.add(listener);
+			return () => snapshotListeners.delete(listener);
+		},
+		getSnapshot: () => snapshot,
+		actions,
+		dispose: vi.fn(),
+	};
+
+	return {
+		bridge,
+		actions,
+		navigate,
+		emitSnapshot: (next: Partial<PakkiSnapshot>) => {
+			snapshot = { ...snapshot, ...next };
+			for (const listener of [...snapshotListeners]) listener();
+		},
+	};
+}
+
+function withProviders(node: React.ReactElement, bridge?: PakkiBridge): React.ReactElement {
+	return createElement(
+		PakkiHostProvider,
+		{ bridge: bridge ?? makeTestBridge().bridge },
+		createElement(
+			PakkiMfmProvider,
+			{
+				value: {
+					localHost: 'example.com',
+					localUrl: 'https://example.com',
+				},
+			},
+			createElement(
+				PakkiNoteProvider,
+				{
+					value: {
+						localHost: 'example.com',
+						enableUrlPreview: false,
+					},
+				},
+				node,
+				createElement(PakkiOverlayHost),
+			),
+		),
+	);
+}
+
+function makeUserLite(overrides: Partial<Misskey.entities.UserLite> = {}): Misskey.entities.UserLite {
+	return {
+		id: 'u1',
+		username: 'alice',
+		name: 'Alice',
+		host: null,
+		avatarUrl: TINY_IMG,
+		avatarBlurhash: null,
+		avatarDecorations: [],
+		emojis: {},
+		onlineStatus: 'online',
+		...overrides,
+	};
+}
+
+function makeUserDetailed(overrides: Partial<Misskey.entities.UserDetailed> = {}): Misskey.entities.UserDetailed {
+	return {
+		...makeUserLite(),
+		url: null,
+		uri: null,
+		movedTo: null,
+		alsoKnownAs: null,
+		createdAt: '2026-01-01T00:00:00.000Z',
+		updatedAt: null,
+		lastFetchedAt: null,
+		bannerUrl: TINY_IMG,
+		bannerBlurhash: null,
+		isLocked: false,
+		isSilenced: false,
+		isSuspended: false,
+		description: 'User bio',
+		location: null,
+		birthday: null,
+		lang: null,
+		fields: [],
+		verifiedLinks: [],
+		followersCount: 42,
+		followingCount: 15,
+		notesCount: 123,
+		pinnedNoteIds: [],
+		pinnedNotes: [],
+		pinnedPageId: null,
+		pinnedPage: null,
+		publicReactions: true,
+		followingVisibility: 'public',
+		followersVisibility: 'public',
+		chatScope: 'everyone',
+		canChat: true,
+		roles: [],
+		memo: null,
+		isFollowing: false,
+		isFollowed: false,
+		hasPendingFollowRequestFromYou: false,
+		hasPendingFollowRequestToYou: false,
+		...overrides,
+	};
+}
+
+function makeNote(overrides: Partial<Misskey.entities.Note> = {}): Misskey.entities.Note {
+	return {
+		id: 'n1',
+		createdAt: '2026-03-15T10:00:00.000Z',
+		text: 'Note text',
+		userId: 'u1',
+		user: makeUserLite(),
+		visibility: 'public',
+		reactionAcceptance: null,
+		reactionEmojis: {},
+		reactions: {},
+		reactionCount: 0,
+		renoteCount: 0,
+		repliesCount: 0,
+		...overrides,
+	};
+}
+
+function makeRole(overrides: Partial<Misskey.entities.Role> = {}): Misskey.entities.Role {
+	return {
+		id: 'role-1',
+		createdAt: '2026-01-01T00:00:00.000Z',
+		updatedAt: '2026-01-01T00:00:00.000Z',
+		name: 'Moderators',
+		color: '#3498db',
+		iconUrl: null,
+		description: 'Community moderators',
+		isModerator: true,
+		isAdministrator: false,
+		displayOrder: 10,
+		target: 'manual',
+		condFormula: { id: 'c1', type: 'isLocal' },
+		isPublic: true,
+		isExplorable: true,
+		asBadge: true,
+		preserveAssignmentOnMoveAccount: true,
+		canEditMembersByModerator: false,
+		policies: {},
+		usersCount: 3,
+		...overrides,
+	};
+}
+
+function makeAnnouncement(overrides: Partial<Misskey.entities.Announcement> = {}): Misskey.entities.Announcement {
+	return {
+		id: 'ann-1',
+		createdAt: '2026-03-15T10:00:00.000Z',
+		updatedAt: null,
+		text: 'Welcome to **Pakki**!',
+		title: 'Maintenance Notice',
+		imageUrl: null,
+		icon: 'info',
+		display: 'normal',
+		needConfirmationToRead: false,
+		silence: false,
+		forYou: false,
+		isRead: false,
+		...overrides,
+	};
+}
+
+function makeChannelStub(): PakkiChannelConnection {
+	return {
+		on: vi.fn(),
+		off: vi.fn(),
+		send: vi.fn(),
+		dispose: vi.fn(),
+	};
+}
+
+function installApiMock(handler: (endpoint: string, params?: Record<string, unknown>) => unknown) {
+	const requestMock = vi.fn(async (endpoint: string, params?: Record<string, unknown>) => handler(endpoint, params));
+	setPakkiApiRuntime({
+		request: requestMock as PakkiApiRuntime['request'],
+		requestGet: vi.fn(async () => []) as PakkiApiRuntime['requestGet'],
+		connectChannel: vi.fn(() => makeChannelStub()),
+		subscribeNote: vi.fn(() => () => {}),
+	});
+	return requestMock;
+}
+
+async function flushMicrotasks(): Promise<void> {
+	await act(async () => {
+		await Promise.resolve();
+		await Promise.resolve();
+		await Promise.resolve();
+	});
+}
+
+async function flushTimers(): Promise<void> {
+	await act(async () => {
+		await new Promise<void>((resolve) => {
+			window.setTimeout(resolve, 10);
+		});
+	});
+}
+
+describe('Pakki Discovery Pages', () => {
+	beforeEach(() => {
+		window.localStorage.clear();
+		setPakkiI18n(createTestPakkiI18n());
+		setPakkiMotionEnabledGetter(() => false);
+	});
+
+	afterEach(() => {
+		for (const root of roots.splice(0)) {
+			act(() => root.unmount());
+		}
+		for (const el of containers.splice(0)) el.remove();
+		clearPakkiOverlaysForTest();
+		clearPakkiEntityStore();
+		resetPakkiApiRuntime();
+		setPakkiMotionEnabledGetter(null);
+		vi.restoreAllMocks();
+	});
+
+	describe('PakkiExplorePage', () => {
+		it('renders exactly 3 tabs, sets metadata, syncs ?tab= query, and paginates featured notes & polls with offsetMode', async () => {
+			const setPageMetadata = vi.fn();
+			const { bridge, navigate } = makeTestBridge({ fullPath: '/explore' }, { setPageMetadata });
+
+			const requestMock = installApiMock((endpoint, params) => {
+				if (endpoint === 'notes/featured') {
+					return [makeNote({ id: 'feat-1', text: 'Featured Note 1' })];
+				}
+				if (endpoint === 'notes/polls/recommendation') {
+					if (params?.offset) {
+						return [makeNote({ id: 'poll-5', text: 'Poll Page 2' })];
+					}
+					return Array.from({ length: 4 }, (_, idx) => (
+						makeNote({ id: `poll-${idx + 1}`, text: `Recommended Poll ${idx + 1}` })
+					));
+				}
+				return [];
+			});
+
+			const container = mount(withProviders(createElement(PakkiExplorePage), bridge));
+			await flushMicrotasks();
+
+			expect(setPageMetadata).toHaveBeenCalledWith({ title: 'Explore', icon: 'ti ti-hash' });
+
+			// Header has strictly 3 tabs: Featured, Users, Roles (no Tags / Channels)
+			const tabButtons = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).filter((btn) => (
+				['Featured', 'Users', 'Roles'].includes(btn.textContent ?? '')
+			));
+			expect(tabButtons.map((b) => b.textContent)).toEqual(['Featured', 'Users', 'Roles']);
+			expect(container.textContent).not.toContain('Channels');
+			expect(container.textContent).toContain('Featured Note 1');
+			expect(requestMock).toHaveBeenCalledWith(
+				'notes/featured',
+				expect.objectContaining({ limit: 10 }),
+				expect.any(AbortSignal),
+			);
+
+			// Switch featured subtab to Polls
+			const pollSubTab = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+				.find((b) => b.textContent === 'Poll');
+			expect(pollSubTab).not.toBeUndefined();
+			act(() => {
+				pollSubTab?.click();
+			});
+			await flushMicrotasks();
+
+			expect(requestMock).toHaveBeenCalledWith(
+				'notes/polls/recommendation',
+				expect.objectContaining({ limit: 10, excludeChannels: true }),
+				expect.any(AbortSignal),
+			);
+			expect(container.textContent).toContain('Recommended Poll 1');
+
+			const loadMoreBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+				.find((b) => b.textContent?.includes('Load more'));
+			expect(loadMoreBtn).not.toBeUndefined();
+			await act(async () => {
+				loadMoreBtn?.click();
+			});
+			await flushMicrotasks();
+
+			expect(requestMock).toHaveBeenCalledWith(
+				'notes/polls/recommendation',
+				expect.objectContaining({ offset: 4, excludeChannels: true }),
+				expect.any(AbortSignal),
+			);
+			expect(container.textContent).toContain('Poll Page 2');
+
+			// Switch top-level tab to Users -> replaces URL cleanly without loop
+			const usersTab = tabButtons.find((b) => b.textContent === 'Users');
+			act(() => {
+				usersTab?.click();
+			});
+			await flushMicrotasks();
+			expect(navigate).toHaveBeenCalledWith('/explore?tab=users', { mode: 'replace' });
+			expect(navigate).toHaveBeenCalledTimes(1);
+		});
+
+		it('renders local & remote user lists on users tab and handles federation=none', async () => {
+			const requestMock = installApiMock((endpoint, params) => {
+				if (endpoint === 'pinned-users') {
+					return [makeUserDetailed({ id: 'u-pin', username: 'pinned', name: 'Pinned Hero' })];
+				}
+				if (endpoint === 'users') {
+					if (params?.origin === 'remote') {
+						return [makeUserDetailed({ id: 'u-rem', username: 'remoteuser', name: 'Remote User', host: 'fed.example' })];
+					}
+					return [makeUserDetailed({ id: 'u-loc', username: 'localuser', name: 'Local User' })];
+				}
+				if (endpoint === 'hashtags/list') {
+					return [{ tag: params?.attachedToLocalUserOnly ? 'localtag' : 'remotetag', usersCount: 2, chart: [] }];
+				}
+				return [];
+			});
+
+			const { bridge } = makeTestBridge({ fullPath: '/explore?tab=users', federation: 'all' });
+			const container = mount(withProviders(createElement(PakkiExplorePage), bridge));
+			await flushMicrotasks();
+
+			expect(container.querySelector('[data-pakki-explore-panel="users"]')).not.toBeNull();
+			expect(container.textContent).toContain('Pinned Hero');
+			expect(container.textContent).toContain('Local User');
+
+			// Switch to Remote origin
+			const remoteBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+				.find((b) => b.textContent === 'Remote');
+			expect(remoteBtn).not.toBeUndefined();
+			act(() => {
+				remoteBtn?.click();
+			});
+			await flushMicrotasks();
+
+			expect(container.textContent).toContain('Remote User');
+			expect(requestMock).toHaveBeenCalledWith(
+				'hashtags/list',
+				expect.objectContaining({ attachedToLocalUserOnly: true }),
+				undefined,
+			);
+			expect(requestMock).toHaveBeenCalledWith(
+				'hashtags/list',
+				expect.objectContaining({ attachedToRemoteUserOnly: true }),
+				undefined,
+			);
+
+			// Open Popular tags folder
+			const popularTagsHeader = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-testid="folder-header"]'))
+				.find((b) => b.textContent?.includes('Popular tags'));
+			act(() => {
+				popularTagsHeader?.click();
+			});
+			expect(container.textContent).toContain('localtag');
+			expect(container.textContent).toContain('remotetag');
+
+			// When federation is none, origin switch is hidden
+			const isolatedBridge = makeTestBridge({ fullPath: '/explore?tab=users', federation: 'none' }).bridge;
+			const isolatedContainer = mount(withProviders(createElement(PakkiExplorePage), isolatedBridge));
+			await flushMicrotasks();
+			expect(Array.from(isolatedContainer.querySelectorAll('button')).some((b) => b.textContent === 'Remote')).toBe(false);
+
+			// Invalid tab param falls back to featured (no tags/channels tabs)
+			const fallbackBridge = makeTestBridge({ fullPath: '/explore?tab=tags' }).bridge;
+			const fallbackContainer = mount(withProviders(createElement(PakkiExplorePage), fallbackBridge));
+			await flushMicrotasks();
+			expect(fallbackContainer.querySelector('[data-pakki-explore-panel="featured"]')).not.toBeNull();
+		});
+
+		it('handles empty roles list with noRole result', async () => {
+			installApiMock((endpoint) => (endpoint === 'roles/list' ? [] : []));
+			const { bridge } = makeTestBridge({ fullPath: '/explore?tab=roles' });
+			const container = mount(withProviders(createElement(PakkiExplorePage), bridge));
+			await flushMicrotasks();
+			const emptyResult = container.querySelector('[data-pakki-result="empty"]');
+			expect(emptyResult).not.toBeNull();
+			expect(emptyResult?.textContent).toContain('No roles');
+		});
+
+		it('lists manual roles sorted by displayOrder and loads selected role users via roles/users', async () => {
+			const requestMock = installApiMock((endpoint, params) => {
+				if (endpoint === 'roles/list') {
+					return [
+						makeRole({ id: 'role-cond', name: 'Hidden Conditional', target: 'conditional', displayOrder: 99 }),
+						makeRole({ id: 'role-low', name: 'Contributors', displayOrder: 5, usersCount: 2 }),
+						makeRole({ id: 'role-high', name: 'Core Team', displayOrder: 20, usersCount: 1 }),
+					];
+				}
+				if (endpoint === 'roles/users' && params?.roleId === 'role-high') {
+					return [
+						{
+							id: 'assign-1',
+							user: makeUserDetailed({ id: 'u-core', username: 'coredev', name: 'Core Dev' }),
+						},
+					];
+				}
+				return [];
+			});
+
+			const { bridge } = makeTestBridge({ fullPath: '/explore?tab=roles' });
+			const container = mount(withProviders(createElement(PakkiExplorePage), bridge));
+			await flushMicrotasks();
+
+			const roleCards = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-pakki-role-card]'));
+			expect(roleCards.map((el) => el.getAttribute('data-pakki-role-card'))).toEqual(['role-high', 'role-low']);
+			expect(container.textContent).not.toContain('Hidden Conditional');
+
+			act(() => {
+				roleCards[0]?.click();
+			});
+			await flushMicrotasks();
+
+			expect(requestMock).toHaveBeenCalledWith(
+				'roles/users',
+				expect.objectContaining({ roleId: 'role-high', limit: 30 }),
+				expect.any(AbortSignal),
+			);
+			expect(container.querySelector('[data-pakki-user-card-mini="u-core"]')).not.toBeNull();
+			expect(container.textContent).toContain('Core Dev');
+		});
+	});
+
+	describe('PakkiSearchPage', () => {
+		it('honors notesSearchAvailable and usersSearchAvailable disabled states', () => {
+			installApiMock(() => []);
+			const { bridge } = makeTestBridge({
+				fullPath: '/search',
+				notesSearchAvailable: false,
+				usersSearchAvailable: false,
+			});
+
+			const container = mount(withProviders(createElement(PakkiSearchPage), bridge));
+			expect(container.textContent).toContain('Note search unavailable.');
+			expect(container.querySelector('[data-pakki-search-panel="note"]')).toBeNull();
+
+			const userTabBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+				.find((b) => b.textContent === 'Users');
+			act(() => {
+				userTabBtn?.click();
+			});
+			expect(container.textContent).toContain('User search unavailable.');
+			expect(container.querySelector('[data-pakki-search-panel="user"]')).toBeNull();
+
+			// ignoreNotesSearchAvailable overrides notesSearchAvailable=false
+			const overrideBridge = makeTestBridge({
+				fullPath: '/search',
+				notesSearchAvailable: false,
+			}).bridge;
+			const overrideContainer = mount(
+				withProviders(createElement(PakkiSearchPage, { ignoreNotesSearchAvailable: true }), overrideBridge),
+			);
+			expect(overrideContainer.querySelector('[data-pakki-search-panel="note"]')).not.toBeNull();
+		});
+
+		it('hydrates query from URL, executes note search with host/user filter, and syncs URL via replace without loops', async () => {
+			const requestMock = installApiMock((endpoint) => {
+				if (endpoint === 'users/show') {
+					return makeUserDetailed({ id: 'u-filter', username: 'bob', name: 'Bob', host: 'remote.test' });
+				}
+				if (endpoint === 'notes/search') {
+					return [makeNote({ id: 'found-1', text: 'Found search result' })];
+				}
+				return [];
+			});
+
+			const { bridge, navigate } = makeTestBridge({
+				fullPath: '/search?q=misskey&userId=u-filter',
+				federation: 'all',
+				noteSearchableScope: 'global',
+			});
+
+			const container = mount(withProviders(createElement(PakkiSearchPage), bridge));
+			await flushMicrotasks();
+
+			expect(requestMock).toHaveBeenCalledWith('users/show', { userId: 'u-filter' }, undefined);
+			expect(requestMock).toHaveBeenCalledWith(
+				'notes/search',
+				expect.objectContaining({
+					query: 'misskey',
+					userId: 'u-filter',
+					host: 'remote.test',
+					limit: 10,
+				}),
+				expect.any(AbortSignal),
+			);
+			expect(container.textContent).toContain('Found search result');
+			expect(navigate).not.toHaveBeenCalled();
+
+			// Submit updated query -> replaces URL cleanly and searches once without loop
+			const searchInput = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+			act(() => {
+				const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+				setter?.call(searchInput, 'pakki');
+				searchInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+			});
+			const searchBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+				.find((b) => b.textContent === 'Search');
+			await act(async () => {
+				searchBtn?.click();
+			});
+			await flushMicrotasks();
+
+			expect(navigate).toHaveBeenCalledTimes(1);
+			expect(navigate).toHaveBeenCalledWith(
+				'/search?q=pakki&userId=u-filter&tab=note',
+				{ mode: 'replace' },
+			);
+			const noteSearchCalls = requestMock.mock.calls.filter(([ep]) => ep === 'notes/search');
+			expect(noteSearchCalls).toHaveLength(2);
+		});
+
+		it('supports server host normalization and AP URI lookup on note search', async () => {
+			const requestMock = installApiMock((endpoint) => {
+				if (endpoint === 'ap/show') {
+					return {
+						type: 'Note',
+						object: makeNote({ id: 'remote-note-99' }),
+					};
+				}
+				if (endpoint === 'notes/search') {
+					return [makeNote({ id: 'srv-1', text: 'Server match' })];
+				}
+				return [];
+			});
+
+			const { bridge, navigate } = makeTestBridge({
+				fullPath: '/search',
+				federation: 'all',
+				noteSearchableScope: 'global',
+			});
+			const container = mount(withProviders(createElement(PakkiSearchPage), bridge));
+			await flushMicrotasks();
+
+			const serverRadio = Array.from(container.querySelectorAll<HTMLElement>('[role="radio"]'))
+				.find((el) => el.textContent?.includes('Server'));
+			expect(serverRadio).not.toBeUndefined();
+			act(() => {
+				serverRadio?.click();
+			});
+
+			const inputs = Array.from(container.querySelectorAll<HTMLInputElement>('input'));
+			const queryInput = inputs.find((i) => i.type === 'search')!;
+			const hostInput = inputs.find((i) => i.placeholder === 'example.com')!;
+			const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+
+			act(() => {
+				setter?.call(queryInput, 'hello');
+				queryInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+				setter?.call(hostInput, 'https://misskey.io/notes');
+				hostInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+			});
+
+			const searchBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+				.find((b) => b.textContent === 'Search');
+			await act(async () => {
+				searchBtn?.click();
+			});
+			await flushMicrotasks();
+
+			expect(requestMock).toHaveBeenCalledWith(
+				'notes/search',
+				expect.objectContaining({ query: 'hello', host: 'misskey.io' }),
+				expect.any(AbortSignal),
+			);
+
+			// AP lookup via https:// URL
+			act(() => {
+				setter?.call(queryInput, 'https://misskey.io/notes/remote-note-99');
+				queryInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+			});
+			act(() => {
+				searchBtn?.click();
+			});
+			const okLookup = window.document.querySelector<HTMLButtonElement>('[data-testid="modal-dialog-ok"]');
+			await act(async () => {
+				okLookup?.click();
+			});
+			await flushTimers();
+			await flushMicrotasks();
+
+			expect(requestMock).toHaveBeenCalledWith(
+				'ap/show',
+				{ uri: 'https://misskey.io/notes/remote-note-99' },
+				undefined,
+			);
+			expect(navigate).toHaveBeenCalledWith('/notes/remote-note-99');
+		});
+
+		it('supports user search with offsetMode=true and @user/#tag shortcuts & direct jumps', async () => {
+			const requestMock = installApiMock((endpoint, params) => {
+				if (endpoint === 'users/search') {
+					if (params?.offset) {
+						return [makeUserDetailed({ id: 'u-p2', username: 'page2user', name: 'Page 2 User' })];
+					}
+					return Array.from({ length: 10 }, (_, idx) => (
+						makeUserDetailed({ id: `u-s-${idx + 1}`, username: `user${idx + 1}`, name: `Found User ${idx + 1}` })
+					));
+				}
+				return [];
+			});
+
+			const { bridge, navigate } = makeTestBridge({ fullPath: '/search?tab=user' });
+			const container = mount(withProviders(createElement(PakkiSearchPage), bridge));
+			await flushMicrotasks();
+
+			// Typing @alice shows inline shortcut suggestion button
+			const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+			const setInputValue = (val: string) => {
+				const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+				setter?.call(input, val);
+				input.dispatchEvent(new window.Event('input', { bubbles: true }));
+			};
+
+			act(() => {
+				setInputValue('@alice');
+			});
+			const mentionShortcut = container.querySelector<HTMLButtonElement>('[data-pakki-search-shortcut="mention"] button');
+			expect(mentionShortcut).not.toBeNull();
+			act(() => {
+				mentionShortcut?.click();
+			});
+			expect(navigate).toHaveBeenCalledWith('/@alice');
+
+			// Typing #rust and clicking Search triggers openTagPageConfirm dialog -> navigates to /user-tags/rust
+			act(() => {
+				setInputValue('#rust');
+			});
+			const searchBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+				.find((b) => b.textContent === 'Search');
+			act(() => {
+				searchBtn?.click();
+			});
+			const okTag = window.document.querySelector<HTMLButtonElement>('[data-testid="modal-dialog-ok"]');
+			expect(okTag).not.toBeNull();
+			await act(async () => {
+				okTag?.click();
+			});
+			await flushTimers();
+			expect(navigate).toHaveBeenCalledWith('/user-tags/rust');
+
+			// Regular query searches users/search with offsetMode=true
+			act(() => {
+				setInputValue('alice');
+			});
+			await act(async () => {
+				searchBtn?.click();
+			});
+			await flushMicrotasks();
+
+			expect(requestMock).toHaveBeenCalledWith(
+				'users/search',
+				expect.objectContaining({ query: 'alice', origin: 'combined', limit: 10 }),
+				expect.any(AbortSignal),
+			);
+			expect(container.textContent).toContain('Found User 1');
+
+			const loadMoreBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+				.find((b) => b.textContent?.includes('Load more'));
+			await act(async () => {
+				loadMoreBtn?.click();
+			});
+			await flushMicrotasks();
+
+			expect(requestMock).toHaveBeenCalledWith(
+				'users/search',
+				expect.objectContaining({ query: 'alice', offset: 10 }),
+				expect.any(AbortSignal),
+			);
+			expect(container.textContent).toContain('Page 2 User');
+		});
+	});
+
+	describe('PakkiTagPage', () => {
+		it('decodes tag param, queries notes/search-by-tag, renders PakkiNotesTimeline with controls, and triggers openPostWithHashtag', async () => {
+			const setPageMetadata = vi.fn();
+			const openPostWithHashtag = vi.fn(async () => {});
+			const openEmbedCode = vi.fn(async () => {});
+			const { bridge } = makeTestBridge(
+				{ fullPath: '/tags/%E3%81%BF%E3%81%99%E3%81%8D%E3%83%BC' },
+				{ setPageMetadata, openPostWithHashtag, openEmbedCode },
+			);
+
+			const requestMock = installApiMock((endpoint) => {
+				if (endpoint === 'notes/search-by-tag') {
+					return [makeNote({ id: 'tag-n1', text: 'Tagged note hello' })];
+				}
+				return [];
+			});
+
+			const container = mount(
+				withProviders(createElement(PakkiTagPage, { tag: '%E3%81%BF%E3%81%99%E3%81%8D%E3%83%BC' }), bridge),
+			);
+			await flushMicrotasks();
+
+			expect(setPageMetadata).toHaveBeenCalledWith({ title: 'みすきー', icon: 'ti ti-hash' });
+			expect(requestMock).toHaveBeenCalledWith(
+				'notes/search-by-tag',
+				expect.objectContaining({ tag: 'みすきー', limit: 10 }),
+				expect.any(AbortSignal),
+			);
+			expect(container.querySelector('[data-pakki-notes-timeline="true"]')).not.toBeNull();
+			expect(container.querySelector('[data-pakki-pagination-control="true"]')).not.toBeNull();
+			expect(container.textContent).toContain('Tagged note hello');
+
+			// Sticky compose button calls openPostWithHashtag(decodedTag) and reloads timeline
+			const postBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+				.find((b) => b.textContent?.includes('Post to hashtag'));
+			expect(postBtn).not.toBeUndefined();
+			await act(async () => {
+				postBtn?.click();
+			});
+			await flushMicrotasks();
+			expect(openPostWithHashtag).toHaveBeenCalledWith('みすきー');
+			expect(requestMock.mock.calls.filter(([ep]) => ep === 'notes/search-by-tag')).toHaveLength(2);
+
+			// Header more menu triggers openEmbedCode('tags', decodedTag)
+			const moreBtn = container.querySelector<HTMLButtonElement>('button[aria-label="More"]');
+			act(() => {
+				moreBtn?.click();
+			});
+			const embedItem = Array.from(window.document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+				.find((el) => el.textContent?.includes('Embed'));
+			expect(embedItem).not.toBeUndefined();
+			act(() => {
+				embedItem?.click();
+			});
+			expect(openEmbedCode).toHaveBeenCalledWith('tags', 'みすきー');
+
+			// Guest view hides sticky compose button
+			const guestBridge = makeTestBridge({ fullPath: '/tags/hello%20world', user: null }).bridge;
+			const guestContainer = mount(
+				withProviders(createElement(PakkiTagPage, { tag: 'hello%20world' }), guestBridge),
+			);
+			await flushMicrotasks();
+			expect(Array.from(guestContainer.querySelectorAll('button')).some((b) => b.textContent?.includes('Post to hashtag'))).toBe(false);
+		});
+	});
+
+	describe('PakkiAnnouncementsPage', () => {
+		it('paginates current/past announcements, renders MFM/images/unread state, and marks read with confirmation & local sync', async () => {
+			const setPageMetadata = vi.fn();
+			const markAnnouncementReadLocally = vi.fn();
+			const { bridge } = makeTestBridge(
+				{
+					fullPath: '/announcements',
+					user: {
+						id: 'me-1',
+						username: 'viewer',
+						name: 'Viewer',
+						avatarUrl: TINY_IMG,
+						followingCount: 5,
+						followersCount: 10,
+						chatAvailable: true,
+						hasUnreadNotification: false,
+						unreadNotificationsCount: 0,
+						hasUnreadChatMessages: false,
+						hasUnreadAnnouncement: true,
+					},
+				},
+				{ setPageMetadata, markAnnouncementReadLocally },
+			);
+
+			const requestMock = installApiMock((endpoint, params) => {
+				if (endpoint === 'announcements') {
+					if (params?.isActive === false) {
+						return [makeAnnouncement({ id: 'ann-past', title: 'Old Update', text: 'Archived', isRead: true })];
+					}
+					return [
+						makeAnnouncement({
+							id: 'ann-1',
+							title: 'Important Alert',
+							text: 'Check **this** update',
+							imageUrl: TINY_IMG,
+							icon: 'warning',
+							forYou: true,
+							needConfirmationToRead: true,
+							isRead: false,
+						}),
+					];
+				}
+				if (endpoint === 'i/read-announcement') {
+					return undefined;
+				}
+				return [];
+			});
+
+			const container = mount(withProviders(createElement(PakkiAnnouncementsPage), bridge));
+			await flushMicrotasks();
+
+			expect(setPageMetadata).toHaveBeenCalledWith({ title: 'Announcements', icon: 'ti ti-speakerphone' });
+			expect(requestMock).toHaveBeenCalledWith(
+				'announcements',
+				expect.objectContaining({ isActive: true, limit: 10 }),
+				expect.any(AbortSignal),
+			);
+			expect(container.textContent).toContain('Unread announcements');
+			expect(container.textContent).toContain('For you');
+			expect(container.textContent).toContain('Important Alert');
+			expect(container.querySelector('[data-pakki-announcement-unread="true"]')).not.toBeNull();
+			expect(Array.from(container.querySelectorAll('img')).some((img) => img.getAttribute('src') === TINY_IMG)).toBe(true);
+			expect(container.querySelector('b')?.textContent).toBe('this');
+
+			// Click Got it -> shows readConfirmText dialog -> confirm -> optimistic isRead + API + local sync
+			const gotItBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+				.find((b) => b.textContent?.includes('Got it'));
+			expect(gotItBtn).not.toBeUndefined();
+			act(() => {
+				gotItBtn?.click();
+			});
+
+			const dialogText = window.document.body.textContent ?? '';
+			expect(dialogText).toContain('Mark "Important Alert" as read');
+
+			const okBtn = window.document.querySelector<HTMLButtonElement>('[data-testid="modal-dialog-ok"]');
+			await act(async () => {
+				okBtn?.click();
+			});
+			await flushTimers();
+			await flushMicrotasks();
+
+			expect(markAnnouncementReadLocally).toHaveBeenCalledWith('ann-1');
+			expect(requestMock).toHaveBeenCalledWith('i/read-announcement', { announcementId: 'ann-1' }, undefined);
+			expect(container.querySelector('[data-pakki-announcement-unread="true"]')).toBeNull();
+
+			// Switch to Past tab -> fetches isActive: false
+			const pastTab = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+				.find((b) => b.textContent === 'Past');
+			act(() => {
+				pastTab?.click();
+			});
+			await flushMicrotasks();
+			expect(requestMock).toHaveBeenCalledWith(
+				'announcements',
+				expect.objectContaining({ isActive: false, limit: 10 }),
+				expect.any(AbortSignal),
+			);
+			expect(container.textContent).toContain('Old Update');
+		});
+
+		it('fetches single announcement via announcements/show when announcementId is passed', async () => {
+			const setPageMetadata = vi.fn();
+			const markAnnouncementReadLocally = vi.fn();
+			const { bridge } = makeTestBridge(
+				{ fullPath: '/announcements/ann-detail' },
+				{ setPageMetadata, markAnnouncementReadLocally },
+			);
+
+			const requestMock = installApiMock((endpoint, params) => {
+				if (endpoint === 'announcements/show' && params?.announcementId === 'ann-detail') {
+					return makeAnnouncement({
+						id: 'ann-detail',
+						title: 'Single Notice',
+						text: 'Details **body**',
+						needConfirmationToRead: false,
+						isRead: false,
+					});
+				}
+				return undefined;
+			});
+
+			const container = mount(
+				withProviders(createElement(PakkiAnnouncementsPage, { announcementId: 'ann-detail' }), bridge),
+			);
+			await flushMicrotasks();
+
+			expect(requestMock).toHaveBeenCalledWith('announcements/show', { announcementId: 'ann-detail' }, undefined);
+			expect(setPageMetadata).toHaveBeenLastCalledWith({ title: 'Single Notice', icon: 'ti ti-speakerphone' });
+			expect(container.textContent).toContain('Single Notice');
+
+			const gotItBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+				.find((b) => b.textContent?.includes('Got it'));
+			await act(async () => {
+				gotItBtn?.click();
+			});
+			await flushMicrotasks();
+
+			expect(markAnnouncementReadLocally).toHaveBeenCalledWith('ann-detail');
+			expect(requestMock).toHaveBeenCalledWith('i/read-announcement', { announcementId: 'ann-detail' }, undefined);
+			expect(container.querySelector('[data-pakki-announcement-unread="true"]')).toBeNull();
+		});
+	});
+});
