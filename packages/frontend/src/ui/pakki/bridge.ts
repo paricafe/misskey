@@ -70,6 +70,10 @@ function resolveConnectedAnchor(anchorEl: HTMLElement | null): HTMLElement | nul
 export function createFrontendPakkiI18n(): PakkiI18nProvider {
 	return {
 		ts: {
+			_ago: {
+				invalid: i18n.ts._ago.invalid,
+				justNow: i18n.ts._ago.justNow,
+			},
 			_mediaControls: {
 				loop: i18n.ts._mediaControls.loop,
 				playbackRate: i18n.ts._mediaControls.playbackRate,
@@ -118,6 +122,7 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 			active: i18n.ts.active,
 			add: i18n.ts.add,
 			addAccount: i18n.ts.addAccount,
+			addToEmojiPalette: i18n.ts.addToEmojiPalette,
 			annotation: i18n.ts.annotation,
 			announcements: i18n.ts.announcements,
 			antennas: i18n.ts.antennas,
@@ -127,6 +132,9 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 			cannotPreview: i18n.ts.cannotPreview,
 			clickToShow: i18n.ts.clickToShow,
 			close: i18n.ts.close,
+			code: i18n.ts.code,
+			copiedToClipboard: i18n.ts.copiedToClipboard,
+			copy: i18n.ts.copy,
 			createAccount: i18n.ts.createAccount,
 			dark: i18n.ts.dark,
 			deck: i18n.ts.deck,
@@ -136,8 +144,12 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 			directMessage_short: i18n.ts.directMessage_short,
 			disconnectedFromServer: i18n.ts.disconnectedFromServer,
 			doNothing: i18n.ts.doNothing,
+			doReaction: i18n.ts.doReaction,
 			done: i18n.ts.done,
+			edit: i18n.ts.edit,
 			emoji: i18n.ts.emoji,
+			emojiMute: i18n.ts.emojiMute,
+			emojiUnmute: i18n.ts.emojiUnmute,
 			existingAccount: i18n.ts.existingAccount,
 			explore: i18n.ts.explore,
 			fileAttachedOnly: i18n.ts.fileAttachedOnly,
@@ -157,6 +169,8 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 			hide: i18n.ts.hide,
 			hideAllTips: i18n.ts.hideAllTips,
 			image: i18n.ts.image,
+			info: i18n.ts.info,
+			instanceInfo: i18n.ts.instanceInfo,
 			itsOff: i18n.ts.itsOff,
 			itsOn: i18n.ts.itsOn,
 			light: i18n.ts.light,
@@ -203,6 +217,7 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 			save: i18n.ts.save,
 			scrollToClose: i18n.ts.scrollToClose,
 			search: i18n.ts.search,
+			searchByGoogle: i18n.ts.searchByGoogle,
 			sensitive: i18n.ts.sensitive,
 			sensitiveMediaRevealConfirm: i18n.ts.sensitiveMediaRevealConfirm,
 			settings: i18n.ts.settings,
@@ -223,6 +238,15 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 			youFollowing: i18n.ts.youFollowing,
 		},
 		tsx: {
+			_ago: {
+				yearsAgo: i18n.tsx._ago.yearsAgo,
+				monthsAgo: i18n.tsx._ago.monthsAgo,
+				weeksAgo: i18n.tsx._ago.weeksAgo,
+				daysAgo: i18n.tsx._ago.daysAgo,
+				hoursAgo: i18n.tsx._ago.hoursAgo,
+				minutesAgo: i18n.tsx._ago.minutesAgo,
+				secondsAgo: i18n.tsx._ago.secondsAgo,
+			},
 			_dialog: {
 				charactersExceeded: i18n.tsx._dialog.charactersExceeded,
 				charactersBelow: i18n.tsx._dialog.charactersBelow,
@@ -230,7 +254,18 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 			_poll: {
 				choiceN: i18n.tsx._poll.choiceN,
 			},
+			_timeIn: {
+				years: i18n.tsx._timeIn.years,
+				months: i18n.tsx._timeIn.months,
+				weeks: i18n.tsx._timeIn.weeks,
+				days: i18n.tsx._timeIn.days,
+				hours: i18n.tsx._timeIn.hours,
+				minutes: i18n.tsx._timeIn.minutes,
+				seconds: i18n.tsx._timeIn.seconds,
+			},
+			muteX: i18n.tsx.muteX,
 			nUsersMentioned: i18n.tsx.nUsersMentioned,
+			unmuteX: i18n.tsx.unmuteX,
 		},
 	};
 }

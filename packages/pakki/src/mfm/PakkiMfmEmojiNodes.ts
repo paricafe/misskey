@@ -1,0 +1,306 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { char2fluentEmojiFilePath, char2twemojiFilePath } from '@@/js/emoji-base.js';
+import {
+	getCustomEmojiImagePath,
+	isCustomEmojiImagePath,
+	isLocalCustomEmojiName,
+	normalizeCustomEmojiName,
+} from '@@/js/emoji-name.js';
+import { colorizeEmoji, getEmojiName } from '@@/js/emojilist.js';
+import { pakkiI18n } from '../core/runtime.js';
+import { pakkiConfirm, pakkiPopupMenu } from '../overlays/PakkiOverlayHost.js';
+import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
+import { cx, h } from '../shell/h.js';
+import { copyMfmText, usePakkiMfmContext } from './mfm-context.js';
+import styles from './pakki-mfm.module.scss';
+
+export type PakkiEmojiProps = {
+	emoji: string;
+	menu?: boolean;
+	menuReaction?: boolean;
+	ignoreMuted?: boolean;
+};
+
+export function PakkiEmoji({
+	emoji,
+	menu = false,
+	menuReaction = false,
+	ignoreMuted = false,
+}: PakkiEmojiProps) {
+	const mfmCtx = usePakkiMfmContext();
+	const emojiStyle = mfmCtx?.emojiStyle ?? 'fluent';
+	const useNative = emojiStyle === 'native';
+	const isMuted = Boolean(mfmCtx?.isEmojiMuted?.(emoji));
+	const shouldMute = isMuted && !ignoreMuted;
+	const src = emojiStyle === 'twemoji' ? char2twemojiFilePath(emoji) : char2fluentEmojiFilePath(emoji);
+
+	const computeTitle = useCallback((ev: ReactPointerEvent<HTMLElement>) => {
+		ev.currentTarget.title = getEmojiName(emoji);
+	}, [emoji]);
+
+	const handleClick = useCallback((ev: ReactMouseEvent<HTMLElement>) => {
+		if (!menu) return;
+		ev.stopPropagation();
+		const target = ev.currentTarget;
+		const items: PakkiMenuItemInput[] = [
+			{ type: 'label', text: emoji },
+			{
+				text: pakkiI18n.ts.copy,
+				icon: 'ti ti-copy',
+				action: () => copyMfmText(mfmCtx, emoji),
+			},
+		];
+		if (menuReaction && mfmCtx?.onEmojiReact) {
+			const reactCb = mfmCtx.onEmojiReact;
+			items.push({
+				text: pakkiI18n.ts.doReaction,
+				icon: 'ti ti-plus',
+				action: () => reactCb(emoji),
+			});
+		}
+		items.push({ type: 'divider' });
+		if (isMuted) {
+			items.push({
+				text: pakkiI18n.ts.emojiUnmute,
+				icon: 'ti ti-mood-smile',
+				action: async () => {
+					const { canceled } = await pakkiConfirm({
+						type: 'question',
+						title: pakkiI18n.tsx.unmuteX({ x: emoji }),
+					});
+					if (!canceled) {
+						await mfmCtx?.onUnmuteEmoji?.(emoji, emoji);
+					}
+				},
+			});
+		} else {
+			items.push({
+				text: pakkiI18n.ts.emojiMute,
+				icon: 'ti ti-mood-off',
+				action: async () => {
+					const { canceled } = await pakkiConfirm({
+						type: 'question',
+						title: pakkiI18n.tsx.muteX({ x: emoji }),
+					});
+					if (!canceled) {
+						await mfmCtx?.onMuteEmoji?.(emoji, emoji);
+					}
+				},
+			});
+		}
+		items.push({
+			text: pakkiI18n.ts.addToEmojiPalette,
+			icon: 'ti ti-palette',
+			action: () => mfmCtx?.onAddToEmojiPalette?.(emoji),
+		});
+		void pakkiPopupMenu(items, target);
+	}, [emoji, isMuted, menu, menuReaction, mfmCtx]);
+
+	if (shouldMute) {
+		return h('img', {
+			className: styles.emojiRoot,
+			src: '/client-assets/unknown.png',
+			alt: emoji,
+			decoding: 'async',
+			onPointerEnter: computeTitle,
+			onClick: handleClick,
+		});
+	}
+
+	if (!useNative) {
+		return h('img', {
+			className: styles.emojiRoot,
+			src,
+			alt: emoji,
+			decoding: 'async',
+			onPointerEnter: computeTitle,
+			onClick: handleClick,
+		});
+	}
+
+	return h('span', {
+		onPointerEnter: computeTitle,
+		onClick: handleClick,
+	}, colorizeEmoji(emoji));
+}
+
+export type PakkiCustomEmojiProps = {
+	name: string;
+	normal?: boolean;
+	noStyle?: boolean;
+	host?: string | null;
+	url?: string;
+	useOriginalSize?: boolean;
+	menu?: boolean;
+	menuReaction?: boolean;
+	fallbackToImage?: boolean;
+	ignoreMuted?: boolean;
+};
+
+export function PakkiCustomEmoji({
+	name,
+	normal = false,
+	noStyle = false,
+	host,
+	url: propUrl,
+	useOriginalSize = false,
+	menu = false,
+	menuReaction = false,
+	fallbackToImage = false,
+	ignoreMuted = false,
+}: PakkiCustomEmojiProps) {
+	const mfmCtx = usePakkiMfmContext();
+	const customEmojiName = normalizeCustomEmojiName(name);
+	const isLocal = isLocalCustomEmojiName(customEmojiName, host);
+	const muteKey = host && !host.includes('@') ? `${customEmojiName}@${host}` : customEmojiName;
+	const isMuted = Boolean(mfmCtx?.isEmojiMuted?.(muteKey));
+	const shouldMute = !ignoreMuted && isMuted;
+
+	const rawUrl = propUrl
+		?? (isLocal ? mfmCtx?.getLocalCustomEmojiUrl?.(customEmojiName) ?? null : getCustomEmojiImagePath(customEmojiName, host));
+
+	const resolvedUrl = useMemo(() => {
+		if (rawUrl == null) return undefined;
+		const proxied = (isCustomEmojiImagePath(rawUrl) || (useOriginalSize && isLocal))
+			? rawUrl
+			: mfmCtx?.getProxiedImageUrl
+				? mfmCtx.getProxiedImageUrl(rawUrl, useOriginalSize ? undefined : 'emoji', false, true)
+				: rawUrl;
+		return mfmCtx?.disableShowingAnimatedImages && mfmCtx.getStaticImageUrl
+			? mfmCtx.getStaticImageUrl(proxied)
+			: proxied;
+	}, [isLocal, mfmCtx, rawUrl, useOriginalSize]);
+
+	const alt = `:${customEmojiName}:`;
+	const [errored, setErrored] = useState(resolvedUrl == null);
+
+	useEffect(() => {
+		setErrored(resolvedUrl == null);
+	}, [resolvedUrl]);
+
+	const handleClick = useCallback((ev: ReactMouseEvent<HTMLElement>) => {
+		if (!menu) return;
+		ev.stopPropagation();
+		const target = ev.currentTarget;
+		const titleEmojiName = isLocal ? `:${customEmojiName}:` : muteKey;
+		const items: PakkiMenuItemInput[] = [
+			{ type: 'label', text: `:${name}:` },
+		];
+		if (isLocal) {
+			items.push({
+				text: pakkiI18n.ts.copy,
+				icon: 'ti ti-copy',
+				action: () => copyMfmText(mfmCtx, `:${name}:`),
+			});
+		}
+		if (menuReaction && mfmCtx?.onEmojiReact) {
+			const reactCb = mfmCtx.onEmojiReact;
+			items.push({
+				text: pakkiI18n.ts.doReaction,
+				icon: 'ti ti-plus',
+				action: () => reactCb(`:${name}:`),
+			});
+		}
+		if (isLocal && mfmCtx?.onOpenEmojiInfo) {
+			items.push({ type: 'divider' }, {
+				text: pakkiI18n.ts.info,
+				icon: 'ti ti-info-circle',
+				action: () => mfmCtx.onOpenEmojiInfo?.(customEmojiName),
+			});
+		}
+		if (isMuted) {
+			items.push({
+				text: pakkiI18n.ts.emojiUnmute,
+				icon: 'ti ti-mood-smile',
+				action: async () => {
+					const { canceled } = await pakkiConfirm({
+						type: 'question',
+						title: pakkiI18n.tsx.unmuteX({ x: titleEmojiName }),
+					});
+					if (!canceled) {
+						await mfmCtx?.onUnmuteEmoji?.(muteKey, titleEmojiName);
+					}
+				},
+			});
+		} else {
+			items.push({
+				text: pakkiI18n.ts.emojiMute,
+				icon: 'ti ti-mood-off',
+				action: async () => {
+					const { canceled } = await pakkiConfirm({
+						type: 'question',
+						title: pakkiI18n.tsx.muteX({ x: titleEmojiName }),
+					});
+					if (!canceled) {
+						await mfmCtx?.onMuteEmoji?.(muteKey, titleEmojiName);
+					}
+				},
+			});
+		}
+		if (isLocal && mfmCtx?.onAddToEmojiPalette) {
+			items.push({
+				text: pakkiI18n.ts.addToEmojiPalette,
+				icon: 'ti ti-palette',
+				action: () => mfmCtx.onAddToEmojiPalette?.(`:${name}:`),
+			});
+		}
+		const canEdit = Boolean(mfmCtx?.currentUser?.isModerator ?? mfmCtx?.currentUser?.isAdmin);
+		if (canEdit && isLocal && mfmCtx?.onEditEmoji) {
+			items.push({ type: 'divider' }, {
+				text: pakkiI18n.ts.edit,
+				icon: 'ti ti-pencil',
+				action: () => mfmCtx.onEditEmoji?.(name),
+			});
+		}
+		void pakkiPopupMenu(items, target);
+	}, [customEmojiName, isLocal, isMuted, menu, menuReaction, mfmCtx, muteKey, name]);
+
+	const imgClass = cx(
+		styles.customEmojiRoot,
+		normal && styles.customEmojiNormal,
+		noStyle && styles.customEmojiNoStyle,
+	);
+
+	if (shouldMute) {
+		return h('img', {
+			className: imgClass,
+			src: '/client-assets/unknown.png',
+			title: alt,
+			draggable: false,
+			style: { WebkitUserDrag: 'none' },
+			onClick: handleClick,
+		});
+	}
+
+	if (errored && fallbackToImage) {
+		return h('img', {
+			className: imgClass,
+			src: '/client-assets/dummy.png',
+			title: alt,
+			draggable: false,
+			style: { WebkitUserDrag: 'none' },
+		});
+	}
+
+	if (errored) {
+		return h('span', null, `:${customEmojiName}:`);
+	}
+
+	return h('img', {
+		className: imgClass,
+		src: resolvedUrl,
+		alt,
+		title: alt,
+		decoding: 'async',
+		draggable: false,
+		onError: () => setErrored(true),
+		onLoad: () => setErrored(false),
+		onClick: handleClick,
+	});
+}

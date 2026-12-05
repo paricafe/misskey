@@ -8,6 +8,10 @@ import type { PakkiI18nProvider, PakkiI18nTs } from '../src/core/runtime.js';
 export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18nProvider {
 	return {
 		ts: {
+			_ago: {
+				invalid: 'Invalid',
+				justNow: 'Just now',
+			},
 			_mediaControls: {
 				loop: 'Loop',
 				playbackRate: 'Playback rate',
@@ -56,6 +60,7 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 			active: 'Active',
 			add: 'Add',
 			addAccount: 'Add account',
+			addToEmojiPalette: 'Add to emoji palette',
 			annotation: 'CW',
 			announcements: 'Announcements',
 			antennas: 'Antennas',
@@ -65,6 +70,9 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 			cannotPreview: 'Cannot preview',
 			clickToShow: 'Click to show',
 			close: 'Close',
+			code: 'Code',
+			copiedToClipboard: 'Copied to clipboard',
+			copy: 'Copy',
 			createAccount: 'Create account',
 			dark: 'Dark',
 			deck: 'Deck',
@@ -74,8 +82,12 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 			directMessage_short: 'Chat',
 			disconnectedFromServer: 'Disconnected from server',
 			doNothing: 'Do nothing',
+			doReaction: 'Add reaction',
 			done: 'Done',
+			edit: 'Edit',
 			emoji: 'Emoji',
+			emojiMute: 'Mute emoji',
+			emojiUnmute: 'Unmute emoji',
 			existingAccount: 'Existing account',
 			explore: 'Explore',
 			fileAttachedOnly: 'Files only',
@@ -95,6 +107,8 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 			hide: 'Hide',
 			hideAllTips: 'Hide all tips',
 			image: 'Image',
+			info: 'Info',
+			instanceInfo: 'Instance info',
 			itsOff: 'Off',
 			itsOn: 'On',
 			light: 'Light',
@@ -141,6 +155,7 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 			save: 'Save',
 			scrollToClose: 'Scroll to close',
 			search: 'Search',
+			searchByGoogle: 'Search by Google',
 			sensitive: 'Sensitive',
 			sensitiveMediaRevealConfirm: 'Sensitive media reveal confirm',
 			settings: 'Settings',
@@ -162,6 +177,15 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 			...overrides,
 		},
 		tsx: {
+			_ago: {
+				yearsAgo: ({ n }) => `${n}y ago`,
+				monthsAgo: ({ n }) => `${n}mo ago`,
+				weeksAgo: ({ n }) => `${n}w ago`,
+				daysAgo: ({ n }) => `${n}d ago`,
+				hoursAgo: ({ n }) => `${n}h ago`,
+				minutesAgo: ({ n }) => `${n}m ago`,
+				secondsAgo: ({ n }) => `${n}s ago`,
+			},
 			_dialog: {
 				charactersExceeded: ({ current, max }) => `Max exceeded ${current}/${max}`,
 				charactersBelow: ({ current, min }) => `Min below ${current}/${min}`,
@@ -169,7 +193,18 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 			_poll: {
 				choiceN: ({ n }) => `Choice ${n}`,
 			},
+			_timeIn: {
+				years: ({ n }) => `in ${n}y`,
+				months: ({ n }) => `in ${n}mo`,
+				weeks: ({ n }) => `in ${n}w`,
+				days: ({ n }) => `in ${n}d`,
+				hours: ({ n }) => `in ${n}h`,
+				minutes: ({ n }) => `in ${n}m`,
+				seconds: ({ n }) => `in ${n}s`,
+			},
+			muteX: ({ x }) => `Mute ${x}?`,
 			nUsersMentioned: ({ n }) => `${n} users`,
+			unmuteX: ({ x }) => `Unmute ${x}?`,
 		},
 	};
 }

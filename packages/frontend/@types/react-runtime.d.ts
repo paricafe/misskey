@@ -201,6 +201,8 @@ declare module 'react' {
 		onPointerMove?: (ev: PointerEvent<T>) => void;
 		onPointerUp?: (ev: PointerEvent<T>) => void;
 		onPointerCancel?: (ev: PointerEvent<T>) => void;
+		onPointerEnter?: (ev: PointerEvent<T>) => void;
+		onPointerLeave?: (ev: PointerEvent<T>) => void;
 		onTouchStart?: (ev: TouchEvent<T>) => void;
 		onTouchMove?: (ev: TouchEvent<T>) => void;
 		onTouchEnd?: (ev: TouchEvent<T>) => void;
@@ -337,7 +339,12 @@ declare module 'react' {
 		max?: string | number;
 	}
 
+	export interface TimeHTMLAttributes<T = HTMLTimeElement> extends HTMLAttributes<T> {
+		dateTime?: string;
+	}
+
 	export interface SVGAttributes<T = SVGElement> extends HTMLAttributes<T> {
+		xmlns?: string;
 		viewBox?: string;
 		width?: number | string;
 		height?: number | string;
@@ -364,11 +371,14 @@ declare module 'react' {
 		aside: HTMLAttributes<HTMLElement>;
 		audio: AudioHTMLAttributes<HTMLAudioElement>;
 		b: HTMLAttributes<HTMLElement>;
+		blockquote: HTMLAttributes<HTMLQuoteElement>;
+		br: HTMLAttributes<HTMLBRElement>;
 		button: ButtonHTMLAttributes<HTMLButtonElement>;
 		canvas: CanvasHTMLAttributes<HTMLCanvasElement>;
 		circle: SVGAttributes<SVGCircleElement>;
 		code: HTMLAttributes<HTMLElement>;
 		datalist: HTMLAttributes<HTMLDataListElement>;
+		del: HTMLAttributes<HTMLModElement>;
 		div: HTMLAttributes<HTMLDivElement>;
 		em: HTMLAttributes<HTMLElement>;
 		footer: HTMLAttributes<HTMLElement>;
@@ -393,14 +403,19 @@ declare module 'react' {
 		p: HTMLAttributes<HTMLParagraphElement>;
 		path: SVGAttributes<SVGPathElement>;
 		polyline: SVGAttributes<SVGPolylineElement>;
+		pre: HTMLAttributes<HTMLPreElement>;
 		progress: ProgressHTMLAttributes<HTMLProgressElement>;
 		rect: SVGAttributes<SVGRectElement>;
+		rt: HTMLAttributes<HTMLElement>;
+		ruby: HTMLAttributes<HTMLElement>;
 		section: HTMLAttributes<HTMLElement>;
 		select: SelectHTMLAttributes<HTMLSelectElement>;
+		small: HTMLAttributes<HTMLElement>;
 		span: HTMLAttributes<HTMLSpanElement>;
 		strong: HTMLAttributes<HTMLElement>;
 		svg: SVGAttributes<SVGSVGElement>;
 		textarea: TextareaHTMLAttributes<HTMLTextAreaElement>;
+		time: TimeHTMLAttributes<HTMLTimeElement>;
 		ul: HTMLAttributes<HTMLUListElement>;
 		video: VideoHTMLAttributes<HTMLVideoElement>;
 	}

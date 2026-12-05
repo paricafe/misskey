@@ -1628,6 +1628,9 @@ importers:
       i18n:
         specifier: workspace:*
         version: link:../i18n
+      mfm-js:
+        specifier: 0.28.0
+        version: 0.28.0
       misskey-js:
         specifier: workspace:*
         version: link:../misskey-js
