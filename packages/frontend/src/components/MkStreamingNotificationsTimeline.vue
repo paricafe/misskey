@@ -17,14 +17,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 	<div v-else ref="rootEl" :class="$style.root">
 		<MkVirtualList v-slot="{ item: notification, index: i }" :items="virtualItems" :estimatedHeight="120" :animate="prefer.s.animation" :class="$style.notifications">
-			<div :data-scroll-anchor="notification.id" :class="$style.item">
+			<div :data-scroll-anchor="notification.id" :class="i > 0 && isSeparatorNeeded(paginator.items.value[i - 1].createdAt, notification.createdAt) ? $style.sepGroup : undefined">
 				<div v-if="i > 0 && isSeparatorNeeded(paginator.items.value[i - 1].createdAt, notification.createdAt)" :class="$style.date">
 					<span><i class="ti ti-chevron-up"></i> {{ getSeparatorInfo(paginator.items.value[i - 1].createdAt, notification.createdAt)?.prevText }}</span>
 					<span style="height: 1em; width: 1px; background: var(--MI_THEME-divider);"></span>
 					<span>{{ getSeparatorInfo(paginator.items.value[i - 1].createdAt, notification.createdAt)?.nextText }} <i class="ti ti-chevron-down"></i></span>
 				</div>
-				<MkNote v-if="['reply', 'quote', 'mention'].includes(notification.type) && 'note' in notification" :class="$style.content" :note="notification.note" :withHardMute="true"/>
-				<XNotification v-else :class="$style.content" :notification="notification" :withTime="true" :full="true"/>
+				<div :class="$style.item">
+					<MkNote v-if="['reply', 'quote', 'mention'].includes(notification.type) && 'note' in notification" :class="$style.content" :note="notification.note" :withHardMute="true"/>
+					<XNotification v-else :class="$style.content" :notification="notification" :withTime="true" :full="true"/>
+				</div>
 			</div>
 		</MkVirtualList>
 		<div
@@ -224,12 +226,19 @@ defineExpose({
 	background: var(--MI_THEME-panel);
 }
 
+.sepGroup {
+	display: flex;
+	flex-direction: column;
+}
+
 .item {
 	border-bottom: solid 0.5px var(--MI_THEME-divider);
 }
 
 .date {
 	display: flex;
+	width: 100%;
+	box-sizing: border-box;
 	font-size: 85%;
 	align-items: center;
 	justify-content: center;
@@ -267,6 +276,10 @@ defineExpose({
 		padding-bottom: 10px !important;
 	}
 
+	.sepGroup {
+		gap: 10px;
+	}
+
 	.item {
 		border-bottom: none;
 		border-radius: var(--pakki-radius-lg);
@@ -275,13 +288,17 @@ defineExpose({
 		overflow: clip;
 	}
 
+	.content {
+		content-visibility: visible;
+	}
+
 	.date {
 		border-bottom: none;
 		border-radius: var(--pakki-radius-sm);
 		corner-shape: var(--pakki-corner);
 		background: var(--pakki-surface-control);
 		width: fit-content;
-		margin: 2px auto 10px;
+		margin: 2px auto 0;
 		padding: 5px 14px;
 		color: var(--pakki-fg-muted);
 	}

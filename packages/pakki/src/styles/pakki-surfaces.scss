@@ -493,7 +493,7 @@ html[data-ui='pakki']:not(.forceSelectableAll) {
 body[data-ui='pakki'] {
 	--pakki-page-inline-gutter: 0px;
 
-	#pakki-page-slot ._spacer:not(._spacer ._spacer):not([role='group'] ._spacer):not(._panel ._spacer):not([data-pakki-split-layout='true'] ._spacer) {
+	:is(#pakki-page-slot, [data-pakki-react-route]) ._spacer:not(._spacer ._spacer):not([role='group'] ._spacer):not(._panel ._spacer):not([data-pakki-split-layout='true'] ._spacer) {
 		max-width: 100% !important;
 		width: 100%;
 		padding-left: var(--pakki-page-inline-gutter) !important;

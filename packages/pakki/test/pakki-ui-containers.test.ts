@@ -280,6 +280,45 @@ describe('PakkiTabs, PakkiPageHeader & PakkiStickyContainer', () => {
 		});
 		expect(drawerEvents).toEqual(['toggled']);
 	});
+
+	it('places centered tabs on the second row for both desktop and mobile when title is shown, and in upper row only when title is omitted', () => {
+		installContainerI18n();
+		const tabs: PakkiTab[] = [
+			{ key: 'all', title: 'All', icon: 'ti ti-point' },
+			{ key: 'mentions', title: 'Mentions', icon: 'ti ti-at' },
+		];
+
+		for (const viewport of ['desktop', 'mobile'] as const) {
+			const { bridge } = makeContainerBridge({ fullPath: '/my/notifications', viewport });
+			const withTitle = mount(
+				createElement(PakkiHostProvider, { bridge },
+					createElement(PakkiPageHeader, {
+						metadata: { title: 'Notifications', icon: 'ti ti-bell' },
+						tabs,
+						tab: 'all',
+					}),
+				),
+			);
+			const upper = withTitle.querySelector('[class*="pageHeaderUpper"]')!;
+			const lower = withTitle.querySelector('[class*="pageHeaderLower"]')!;
+			expect(upper.querySelector('[role="tablist"]') ?? upper.querySelector('[class*="tabs"]')).toBeNull();
+			expect(lower).not.toBeNull();
+			expect(lower.querySelector('[class*="tabsCentered"]')).not.toBeNull();
+
+			const omittedTitle = mount(
+				createElement(PakkiHostProvider, { bridge },
+					createElement(PakkiPageHeader, {
+						metadata: { title: 'Timeline', icon: 'ti ti-home' },
+						tabs,
+						tab: 'all',
+						canOmitTitle: true,
+					}),
+				),
+			);
+			expect(omittedTitle.querySelector('[class*="pageHeaderLower"]')).toBeNull();
+			expect(omittedTitle.querySelector('[class*="pageHeaderUpper"] [class*="tabsCentered"]')).not.toBeNull();
+		}
+	});
 });
 
 describe('PakkiPullToRefresh, PakkiSwiper & PakkiPageWithHeader', () => {

@@ -176,7 +176,13 @@
 .header {
 	display: flex;
 	align-items: baseline;
+	gap: 8px;
+	min-width: 0;
 	white-space: nowrap;
+
+	> :first-child {
+		min-width: 0;
+	}
 }
 
 .headerName {
@@ -190,7 +196,9 @@
 
 .headerTime {
 	margin-left: auto;
+	flex-shrink: 0;
 	font-size: 0.9em;
+	color: var(--pakki-fg-muted);
 }
 
 .text {
@@ -284,6 +292,10 @@
 	display: flex;
 	flex-direction: column;
 	gap: 10px;
+
+	> [data-pakki-date-separator='true'] {
+		margin: 2px auto 0;
+	}
 }
 
 .item {

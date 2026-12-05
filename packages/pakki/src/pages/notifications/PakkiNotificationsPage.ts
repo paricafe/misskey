@@ -428,6 +428,7 @@ export function PakkiStreamingNotificationsTimeline({
 						notification,
 						withTime: true,
 						full: true,
+						contentVisibilityAuto: false,
 						className: styles.content,
 					}),
 				);

@@ -124,9 +124,12 @@ export function PakkiPageHeader<K extends string = string>({
 	);
 
 	const hasActions = actions != null && actions.length > 0;
-	const showRightSpacer = (!thin && narrow && !effectiveHideTitle) || hasActions;
-	const showLeftSpacer = !showBack && !showMobileDrawerTrigger && !thin && narrow && !effectiveHideTitle && !displayMyAvatar;
 	const hasTabs = tabs.length > 0;
+	const hasTitle = Boolean(metadata && !effectiveHideTitle);
+	const showLowerTabs = hasTabs && hasTitle;
+	const showUpperTabs = hasTabs && !hasTitle;
+	const hasCenteredMobileTitle = !thin && narrow && hasTitle;
+	const showRightSpacer = hasCenteredMobileTitle || hasActions;
 
 	const scrollToTop = useCallback(() => {
 		const el = rootRef.current;
@@ -164,6 +167,7 @@ export function PakkiPageHeader<K extends string = string>({
 			styles.pageHeaderUpper,
 			narrow && styles.pageHeaderSlim,
 			thin && styles.pageHeaderThin,
+			hasCenteredMobileTitle && styles.pageHeaderHasCenteredTitle,
 		),
 	},
 	showMobileDrawerTrigger && h('button', {
@@ -196,7 +200,6 @@ export function PakkiPageHeader<K extends string = string>({
 		user: snapshot.user,
 		className: styles.pageHeaderUserAvatarImg,
 	})),
-	showLeftSpacer && h('div', { className: styles.pageHeaderButtons }),
 	metadata && !effectiveHideTitle && h('div', {
 		className: styles.pageHeaderTitleContainer,
 		onClick: scrollToTop,
@@ -221,10 +224,11 @@ export function PakkiPageHeader<K extends string = string>({
 		metadata.subtitle && h('div', { className: styles.pageHeaderSubtitle }, metadata.subtitle),
 	),
 	),
-	(!narrow || effectiveHideTitle) && hasTabs && h(PakkiTabs<K>, {
+	showUpperTabs && h(PakkiTabs<K>, {
 		tabs,
 		tab,
 		variant: 'header',
+		centered: true,
 		className: styles.pageHeaderTabs,
 		onTabChange,
 		onTabClick: scrollToTop,
@@ -250,7 +254,7 @@ export function PakkiPageHeader<K extends string = string>({
 		}, h('i', { className: action.icon }))),
 	),
 	),
-	narrow && !effectiveHideTitle && hasTabs && h('div', {
+	showLowerTabs && h('div', {
 		className: cx(
 			styles.pageHeaderLower,
 			styles.pageHeaderSlim,
@@ -261,6 +265,7 @@ export function PakkiPageHeader<K extends string = string>({
 		tabs,
 		tab,
 		variant: 'header',
+		centered: true,
 		className: styles.pageHeaderTabs,
 		onTabChange,
 		onTabClick: scrollToTop,

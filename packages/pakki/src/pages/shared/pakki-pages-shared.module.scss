@@ -109,6 +109,10 @@
 	display: flex;
 	flex-direction: column;
 	gap: 12px;
+
+	> .dateSeparator {
+		margin: 0 auto;
+	}
 }
 
 .timelineSepGroupNoGap {

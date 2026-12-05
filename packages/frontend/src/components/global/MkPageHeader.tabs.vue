@@ -280,9 +280,13 @@ onUnmounted(() => {
 :global(body[data-ui='pakki']) {
 	.tabs {
 		--height: auto;
+		display: flex;
+		align-items: center;
 		height: auto;
-		padding: 4px 0;
+		padding: 4px 10px;
+		box-sizing: border-box;
 		font-size: 0.88rem;
+		text-align: center;
 	}
 
 	.tabsInner {
@@ -290,6 +294,9 @@ onUnmounted(() => {
 		align-items: center;
 		gap: 3px;
 		padding: 4px;
+		margin-left: auto;
+		margin-right: auto;
+		flex-shrink: 0;
 		height: auto;
 		border-radius: var(--pakki-radius-md);
 		corner-shape: var(--pakki-corner);

@@ -169,11 +169,21 @@
 
 	&.tabsHeaderVariant {
 		font-size: 0.88rem;
-		text-align: center;
 	}
 
+	&.tabsHeaderVariant,
 	&.tabsCentered {
+		display: flex;
+		align-items: center;
+		padding: 4px 10px;
+		box-sizing: border-box;
 		text-align: center;
+
+		> .tabsInner {
+			margin-left: auto;
+			margin-right: auto;
+			flex-shrink: 0;
+		}
 	}
 }
 
@@ -257,21 +267,19 @@
 
 .pageHeaderUpper {
 	--height: 54px;
-	--margin: var(--MI-margin);
+	--margin: 8px;
 	display: flex;
 	gap: var(--margin);
 	align-items: center;
+	padding: 0 12px;
+	box-sizing: border-box;
 	height: var(--height);
 
 	.pageHeaderTabs {
 		min-width: 0;
 		flex: 0 1 auto;
-		margin-right: auto;
-	}
-
-	.pageHeaderTabs:first-child,
-	&:not(.pageHeaderSlim) > :not(.pageHeaderTitleContainer) ~ .pageHeaderTabs {
 		margin-left: auto;
+		margin-right: auto;
 		padding: 0 12px;
 	}
 
@@ -286,6 +294,7 @@
 
 	&.pageHeaderSlim {
 		--height: 48px;
+		padding: 0 10px;
 		text-align: center;
 
 		.pageHeaderTitleContainer {
@@ -293,26 +302,66 @@
 			max-width: 100%;
 		}
 	}
+
+	&.pageHeaderHasCenteredTitle {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+		align-items: center;
+		gap: 8px;
+
+		> .pageHeaderMobileAvatarBtn,
+		> .pageHeaderBackBtn,
+		> .pageHeaderUserAvatarBtn {
+			grid-column: 1;
+			justify-self: start;
+			margin-left: 0;
+		}
+
+		> .pageHeaderTitleContainer {
+			grid-column: 2;
+			justify-self: center;
+			margin: 0 auto;
+			max-width: 100%;
+		}
+
+		> .pageHeaderButtons {
+			grid-column: 3;
+			justify-self: end;
+			margin-left: 0;
+		}
+	}
 }
 
 .pageHeaderLower {
 	--height: 40px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
 	width: 100%;
 	box-sizing: border-box;
-	height: calc(var(--height) + 8px);
+	height: auto;
+	min-height: calc(var(--height) + 8px);
 	border-top: none;
-	padding: 0 12px 8px;
+	padding: 0 10px 8px;
+
+	> .pageHeaderTabs {
+		width: 100%;
+		max-width: 100%;
+	}
 }
 
 .pageHeaderButtons {
 	flex-shrink: 0;
 	display: flex;
 	align-items: center;
-	min-width: var(--height);
+	justify-content: flex-end;
+	gap: 6px;
+	margin-left: auto;
+	min-width: 0;
 	height: var(--height);
 
 	&:empty {
-		width: var(--height);
+		display: none;
 	}
 }
 
@@ -336,7 +385,7 @@
 	flex-shrink: 0;
 	width: 34px;
 	height: 34px;
-	margin-left: 8px;
+	margin-left: 0;
 	padding: 0;
 	border-radius: var(--pakki-radius-sm);
 	corner-shape: var(--pakki-corner);
@@ -376,7 +425,7 @@
 	flex-shrink: 0;
 	width: 36px;
 	height: 36px;
-	margin-left: 4px;
+	margin-left: 0;
 	border-radius: var(--pakki-radius-sm);
 	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface-control);
@@ -402,7 +451,7 @@
 	justify-content: center;
 	width: 36px;
 	height: 36px;
-	margin-left: 4px;
+	margin-left: 0;
 	box-sizing: border-box;
 	position: relative;
 	border-radius: var(--pakki-radius-sm);
@@ -445,7 +494,7 @@
 	display: flex;
 	align-items: center;
 	min-width: 0;
-	max-width: min(30vw, 400px);
+	max-width: 100%;
 	overflow: clip;
 	white-space: nowrap;
 	text-align: left;
@@ -455,12 +504,16 @@
 }
 
 :global(body[data-ui='pakki']) .pageHeaderTitleContainer {
-	margin-left: 12px;
+	margin-left: 2px;
 }
 
 :global(body[data-ui='pakki']) .pageHeaderBackBtn + .pageHeaderTitleContainer,
 :global(body[data-ui='pakki']) .pageHeaderMobileAvatarBtn + .pageHeaderTitleContainer {
-	margin-left: 10px;
+	margin-left: 2px;
+}
+
+:global(body[data-ui='pakki']) .pageHeaderUpper.pageHeaderHasCenteredTitle > .pageHeaderTitleContainer {
+	margin-left: 0;
 }
 
 .pageHeaderTitleAvatarContainer {
