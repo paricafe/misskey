@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { PakkiBridgeActions, PakkiNavItem } from '../core/types.js';
+import { acquirePakkiSelectionSuppression } from '../core/pakki-motion.js';
 import {
 	computeListStride,
 	computeNavDragMotion,
@@ -264,8 +265,24 @@ export function usePakkiNavDrag({
 	const swallowClickCleanupRef = useRef<(() => void) | null>(null);
 	const clickCleanupTimerRef = useRef<number | null>(null);
 	const prevUserSelectRef = useRef<string | null>(null);
+	const releaseSelectSuppressRef = useRef<(() => void) | null>(null);
 	const drawerScrollLockRef = useRef<{ el: HTMLElement; prevOverflowY: string } | null>(null);
 	const touchPreventRef = useRef<(() => void) | null>(null);
+
+	const restoreUserSelect = useCallback(() => {
+		releaseSelectSuppressRef.current?.();
+		releaseSelectSuppressRef.current = null;
+		if (prevUserSelectRef.current !== null) {
+			window.document.body.style.userSelect = prevUserSelectRef.current;
+			prevUserSelectRef.current = null;
+		}
+		if (drawerScrollLockRef.current) {
+			drawerScrollLockRef.current.el.style.overflowY = drawerScrollLockRef.current.prevOverflowY;
+			drawerScrollLockRef.current = null;
+		}
+		touchPreventRef.current?.();
+		touchPreventRef.current = null;
+	}, []);
 	const prevMotionOffsetsRef = useRef<{
 		primary: Record<string, number>;
 		drawer: Record<string, number>;
@@ -311,19 +328,6 @@ export function usePakkiNavDrag({
 			window.cancelAnimationFrame(settleRaf2Ref.current);
 			settleRaf2Ref.current = null;
 		}
-	}, []);
-
-	const restoreUserSelect = useCallback(() => {
-		if (prevUserSelectRef.current !== null) {
-			window.document.body.style.userSelect = prevUserSelectRef.current;
-			prevUserSelectRef.current = null;
-		}
-		if (drawerScrollLockRef.current) {
-			drawerScrollLockRef.current.el.style.overflowY = drawerScrollLockRef.current.prevOverflowY;
-			drawerScrollLockRef.current = null;
-		}
-		touchPreventRef.current?.();
-		touchPreventRef.current = null;
 	}, []);
 
 	const blockNextWindowClick = useCallback(() => {
@@ -482,6 +486,7 @@ export function usePakkiNavDrag({
 		cancelSettle();
 		setIsSettling(false);
 		resetDrag(false);
+		releaseSelectSuppressRef.current = acquirePakkiSelectionSuppression();
 
 		const rect = ev.currentTarget.getBoundingClientRect();
 		const pending: PendingPress = {
@@ -498,7 +503,7 @@ export function usePakkiNavDrag({
 		pendingRef.current = pending;
 
 		const preventContextMenu = (menuEv: MouseEvent) => {
-			if (activeRef.current) {
+			if (pendingRef.current || activeRef.current) {
 				menuEv.preventDefault();
 			}
 		};

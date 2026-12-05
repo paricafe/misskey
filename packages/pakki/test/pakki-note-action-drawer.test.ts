@@ -19,6 +19,7 @@ import {
 	canTriggerPakkiNoteLongPress,
 	computePakkiNoteDrawerLayout,
 	installPakkiClickSwallower,
+	isPointOnSelectableText,
 } from '../src/note/index.js';
 import type { PakkiMenuItemInput } from '../src/overlays/PakkiMenu.js';
 import { createTestPakkiI18n } from './test-i18n.js';
@@ -302,5 +303,81 @@ describe('pakki note action drawer & gesture logic', () => {
 			article.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
 		});
 		expect(window.document.body.querySelector('[data-pakki-drawer-panel="true"]')).not.toBeNull();
+	});
+
+	it('aligns widescreen drawer midpoint with anchorX, eliminates card-drawer gap, and moves grabber handle to bottom', () => {
+		const widescreen = computePakkiNoteDrawerLayout({
+			originRect: { left: 320, top: 240, width: 620, height: 180 },
+			viewportWidth: 1440,
+			viewportHeight: 900,
+			measuredDrawerHeight: 260,
+			anchorX: 740,
+			cardCollar: { top: 0, right: 0, bottom: 0, left: 0 },
+		});
+		expect(widescreen.drawerGap).toBe(0);
+		expect(widescreen.drawerLeft + widescreen.drawerWidth / 2).toBeCloseTo(740, 1);
+
+		const clampedRight = computePakkiNoteDrawerLayout({
+			originRect: { left: 820, top: 240, width: 580, height: 180 },
+			viewportWidth: 1440,
+			viewportHeight: 900,
+			measuredDrawerHeight: 260,
+			anchorX: 1390,
+		});
+		expect(clampedRight.drawerGap).toBe(0);
+		expect(clampedRight.drawerLeft + clampedRight.drawerWidth).toBeLessThanOrEqual(1400);
+
+		const collarLayout = computePakkiNoteDrawerLayout({
+			originRect: { left: 100, top: 220, width: 520, height: 140 },
+			viewportWidth: 1200,
+			viewportHeight: 800,
+			measuredDrawerHeight: 240,
+			cardCollar: { top: 12, right: 20, bottom: 10, left: 48 },
+		});
+		expect(collarLayout.originLeft).toBe(100);
+		expect(collarLayout.collarLeft).toBe(48);
+		expect(collarLayout.collarTop).toBe(12);
+
+		const p = window.document.createElement('p');
+		p.appendChild(window.document.createTextNode('Alpha\nBeta'));
+		window.document.body.appendChild(p);
+		containers.push(p);
+		const origGetClientRects = window.Range.prototype.getClientRects;
+		window.Range.prototype.getClientRects = (() => [
+			{ left: 20, top: 30, right: 110, bottom: 48, width: 90, height: 18 },
+		] as unknown as DOMRectList);
+		try {
+			expect(isPointOnSelectableText(p, 50, 39)).toBe(true);
+			expect(isPointOnSelectableText(p, 260, 39)).toBe(false);
+		} finally {
+			window.Range.prototype.getClientRects = origGetClientRects;
+		}
+
+		const card = window.document.createElement('div');
+		vi.spyOn(card, 'getBoundingClientRect').mockReturnValue({
+			left: 24,
+			top: 200,
+			width: 480,
+			height: 140,
+			right: 504,
+			bottom: 340,
+			x: 24,
+			y: 200,
+			toJSON: () => ({}),
+		} as DOMRect);
+		window.document.body.appendChild(card);
+		containers.push(card);
+
+		mount(createElement(PakkiNoteActionDrawer, {
+			originEl: card,
+			anchorX: 300,
+			items: [{ text: 'Copy link', action: vi.fn() }],
+			onClose: vi.fn(),
+			renderPortal: false,
+		}));
+		const drawerPanel = window.document.body.querySelector<HTMLElement>('[data-pakki-drawer-panel="true"]')!;
+		const children = Array.from(drawerPanel.children);
+		expect(children.at(-1)?.className).toMatch(/drawerHandle/);
+		expect(children.at(-1)?.getAttribute('aria-hidden')).toBe('true');
 	});
 });

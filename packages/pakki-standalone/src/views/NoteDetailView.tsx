@@ -172,11 +172,12 @@ export const NoteDetailView = memo(({ noteId, initialTab }: { noteId: string; in
 	const [drawerState, setDrawerState] = useState<{
 		originEl: HTMLElement;
 		items: readonly StandaloneDrawerItemInput[];
+		anchorX?: number;
 	} | null>(null);
 
 	const getDrawerOriginEl = useCallback(() => threadStackRef.current, []);
 
-	const handleOpenDrawer = useCallback((originEl: HTMLElement) => {
+	const handleOpenDrawer = useCallback((originEl: HTMLElement, anchorX?: number) => {
 		if (!appearNote) return;
 		const items = buildStandaloneNoteMenuItems({
 			rawNote: liveNote ?? appearNote,
@@ -185,7 +186,7 @@ export const NoteDetailView = memo(({ noteId, initialTab }: { noteId: string; in
 			disableReactionsViewer,
 			mock: false,
 		});
-		setDrawerState({ originEl, items });
+		setDrawerState({ originEl, items, anchorX });
 	}, [appearNote, disableReactionsViewer, liveNote, me]);
 
 	useStandaloneNoteCardDrawer({
@@ -280,7 +281,7 @@ export const NoteDetailView = memo(({ noteId, initialTab }: { noteId: string; in
 									)}
 									{(appearNote.cw == null || showCw) && (
 										<>
-											{appearNote.text && <MfmRenderer text={appearNote.text} parsedNodes={parsed} author={appearNote.user} emojiUrls={appearNote.emojis} />}
+											{appearNote.text && <MfmRenderer className="_selectable" text={appearNote.text} parsedNodes={parsed} author={appearNote.user} emojiUrls={appearNote.emojis} />}
 											{translation && (
 												<div className="_panel" style={{ padding: '10px 12px', marginTop: '10px' }}>
 													<div style={{ fontSize: '0.78em', opacity: 0.7, marginBottom: '4px' }}>
@@ -368,6 +369,7 @@ export const NoteDetailView = memo(({ noteId, initialTab }: { noteId: string; in
 							<NoteActionDrawer
 								originEl={drawerState.originEl}
 								items={drawerState.items}
+								anchorX={drawerState.anchorX}
 								onClose={() => setDrawerState(null)}
 							/>
 						)}

@@ -4,7 +4,9 @@
  */
 
 import type { PakkiAnchorRect, PakkiSpringConfig } from '../core/pakki-motion.js';
-import { clamp } from '../core/pakki-motion.js';
+import { acquirePakkiSelectionSuppression, clamp, clearPakkiWindowSelection } from '../core/pakki-motion.js';
+
+export { acquirePakkiSelectionSuppression, clearPakkiWindowSelection };
 
 export const PAKKI_NOTE_MENU_PRESS_HINT_MS = 110;
 export const PAKKI_NOTE_MENU_LONG_PRESS_MS = 380;
@@ -15,22 +17,36 @@ export const PAKKI_NOTE_DRAWER_SPRINGS = {
 	drawerPull: { stiffness: 360, damping: 28, mass: 0.95, precision: 0.001 },
 } as const satisfies Record<string, PakkiSpringConfig>;
 
+export type PakkiNoteCardCollar = {
+	top: number;
+	right: number;
+	bottom: number;
+	left: number;
+};
+
 export type PakkiNoteDrawerLayoutInput = {
 	originRect: PakkiAnchorRect;
 	viewportWidth: number;
 	viewportHeight: number;
 	measuredDrawerHeight?: number;
+	anchorX?: number;
+	cardCollar?: PakkiNoteCardCollar;
 };
 
 export type PakkiNoteDrawerLayout = {
-	cardLeft: number;
+	originLeft: number;
 	originTop: number;
+	originWidth: number;
+	originHeight: number;
+	cardLeft: number;
 	cardTargetTop: number;
+	cardDeltaX: number;
 	cardDeltaY: number;
 	cardWidth: number;
-	originHeight: number;
 	cardDisplayHeight: number;
 	cardClipped: boolean;
+	collarLeft: number;
+	collarTop: number;
 	drawerLeft: number;
 	drawerTop: number;
 	drawerWidth: number;
@@ -88,7 +104,7 @@ export function isPointOnSelectableText(
 	target: EventTarget | null,
 	clientX: number,
 	clientY: number,
-	pad = 4,
+	pad = 3,
 ): boolean {
 	const el = resolveTargetElement(target);
 	if (!el || typeof el.getBoundingClientRect !== 'function') return false;
@@ -98,31 +114,43 @@ export function isPointOnSelectableText(
 	let current = walker.nextNode();
 	while (current) {
 		const raw = current.textContent ?? '';
-		const firstNonWs = raw.search(/\S/);
-		if (firstNonWs !== -1) {
-			const parentEl = (current as Text).parentElement;
-			if (parentEl && !parentEl.closest('[aria-hidden="true"]')) {
-				const lastNonWs = raw.search(/\S\s*$/);
-				const endOffset = lastNonWs === -1 ? raw.length : lastNonWs + 1;
-				const range = window.document.createRange();
-				try {
-					range.setStart(current, firstNonWs);
-					range.setEnd(current, endOffset);
-					const rects = range.getClientRects();
-					for (let i = 0; i < rects.length; i += 1) {
-						const rect = rects[i];
-						if (!rect || rect.width <= 0 || rect.height <= 0) continue;
-						if (
-							clientX >= rect.left - pad
-							&& clientX <= rect.right + pad
-							&& clientY >= rect.top - pad
-							&& clientY <= rect.bottom + pad
-						) {
-							return true;
+		const parentEl = (current as Text).parentElement;
+		if (parentEl && !parentEl.closest('[aria-hidden="true"]')) {
+			let selectable = true;
+			try {
+				const computed = window.getComputedStyle?.(parentEl) as (CSSStyleDeclaration & { webkitUserSelect?: string }) | undefined;
+				const userSelect = (computed?.userSelect || computed?.webkitUserSelect || '').toLowerCase();
+				if (userSelect === 'none') {
+					selectable = false;
+				}
+			} catch {
+				// Ignore environments without computed styles
+			}
+			if (selectable) {
+				const lineMatches = raw.matchAll(/\S[^\n]*?\S|\S/g);
+				for (const match of lineMatches) {
+					const startOffset = match.index ?? 0;
+					const endOffset = startOffset + match[0].length;
+					const range = window.document.createRange();
+					try {
+						range.setStart(current, startOffset);
+						range.setEnd(current, endOffset);
+						const rects = range.getClientRects();
+						for (let i = 0; i < rects.length; i += 1) {
+							const rect = rects[i];
+							if (!rect || rect.width <= 0 || rect.height <= 0) continue;
+							if (
+								clientX >= rect.left - pad
+								&& clientX <= rect.right + pad
+								&& clientY >= rect.top - pad
+								&& clientY <= rect.bottom + pad
+							) {
+								return true;
+							}
 						}
+					} catch {
+						// Ignore transient detached text nodes
 					}
-				} catch {
-					// Ignore transient detached text nodes
 				}
 			}
 		}
@@ -130,6 +158,39 @@ export function isPointOnSelectableText(
 	}
 
 	return false;
+}
+
+export function measurePakkiNoteCardCollar(originEl: HTMLElement): PakkiNoteCardCollar {
+	try {
+		const computed = window.getComputedStyle(originEl);
+		const padTop = Number.parseFloat(computed.paddingTop) || 0;
+		const padRight = Number.parseFloat(computed.paddingRight) || 0;
+		const padBottom = Number.parseFloat(computed.paddingBottom) || 0;
+		const padLeft = Number.parseFloat(computed.paddingLeft) || 0;
+		if (originEl.tagName === 'ARTICLE' || padLeft < 14 || padTop < 14) {
+			return {
+				top: Math.max(0, Math.round(14 - padTop)),
+				right: Math.max(0, Math.round(16 - padRight)),
+				bottom: Math.max(0, Math.round(14 - padBottom)),
+				left: Math.max(0, Math.round(16 - padLeft)),
+			};
+		}
+	} catch {
+		// Ignore environments without computed styles
+	}
+	return { top: 0, right: 0, bottom: 0, left: 0 };
+}
+
+export function measurePakkiOriginRadiusPx(originEl: HTMLElement): number {
+	try {
+		const radius = Number.parseFloat(window.getComputedStyle(originEl).borderTopLeftRadius);
+		if (Number.isFinite(radius) && radius >= 0) {
+			return radius;
+		}
+	} catch {
+		// Ignore environments without computed styles
+	}
+	return 18;
 }
 
 export function canTriggerPakkiNoteLongPress(
@@ -156,53 +217,93 @@ export function computePakkiNoteDrawerLayout({
 	viewportWidth,
 	viewportHeight,
 	measuredDrawerHeight,
+	anchorX,
+	cardCollar,
 }: PakkiNoteDrawerLayoutInput): PakkiNoteDrawerLayout {
 	const safeViewportW = Math.max(320, viewportWidth);
 	const safeViewportH = Math.max(360, viewportHeight);
 	const safePadX = safeViewportW <= 480 ? 10 : 16;
 	const safePadTop = safeViewportW <= 480 ? 12 : 16;
 	const safePadBottom = safeViewportW <= 480 ? 14 : 18;
-	const drawerGap = 8;
+	const drawerGap = 0;
+	const collar = cardCollar ?? { top: 0, right: 0, bottom: 0, left: 0 };
 
 	const maxDrawerHeight = Math.max(140, Math.min(340, Math.round(safeViewportH * 0.44)));
 	const effectiveDrawerHeight = measuredDrawerHeight != null && measuredDrawerHeight > 0
 		? Math.min(measuredDrawerHeight, maxDrawerHeight)
 		: Math.min(260, maxDrawerHeight);
 
-	const cardWidth = Math.max(220, Math.min(originRect.width, safeViewportW - safePadX * 2));
-	const cardLeft = clamp(originRect.left, safePadX, Math.max(safePadX, safeViewportW - cardWidth - safePadX));
+	const originLeft = originRect.left;
+	const originTop = originRect.top;
+	const originWidth = Math.max(40, originRect.width);
+	const originHeight = Math.max(40, originRect.height);
 
-	const maxCardHeight = Math.max(110, safeViewportH - safePadTop - safePadBottom - drawerGap - effectiveDrawerHeight);
-	const cardDisplayHeight = Math.min(Math.max(40, originRect.height), maxCardHeight);
-	const cardClipped = originRect.height > maxCardHeight + 1;
+	const maxCardWidth = Math.max(220, safeViewportW - safePadX * 2);
+	const cardWidth = Math.min(originWidth + collar.left + collar.right, maxCardWidth);
+	const cardLeft = clamp(
+		originLeft - collar.left,
+		safePadX,
+		Math.max(safePadX, safeViewportW - cardWidth - safePadX),
+	);
+	const collarLeft = Math.min(collar.left, Math.max(0, cardWidth - originWidth));
+	const collarTop = collar.top;
+
+	const liftedHeight = originHeight + collar.top + collar.bottom;
+	const maxCardHeight = Math.max(110, safeViewportH - safePadTop - safePadBottom - effectiveDrawerHeight);
+	const cardDisplayHeight = Math.min(liftedHeight, maxCardHeight);
+	const cardClipped = liftedHeight > maxCardHeight + 1;
 
 	const liftOffset = Math.min(18, Math.max(8, Math.round(safeViewportH * 0.018)));
 	const maxCardTop = Math.max(
 		safePadTop,
-		safeViewportH - safePadBottom - effectiveDrawerHeight - drawerGap - cardDisplayHeight,
+		safeViewportH - safePadBottom - effectiveDrawerHeight - cardDisplayHeight,
 	);
-	const cardTargetTop = clamp(originRect.top - liftOffset, safePadTop, maxCardTop);
-	const cardDeltaY = cardTargetTop - originRect.top;
+	const cardTargetTop = clamp(originTop - collar.top - liftOffset, safePadTop, maxCardTop);
+	const cardDeltaX = cardLeft - originLeft;
+	const cardDeltaY = cardTargetTop - originTop;
 
-	const drawerWidth = safeViewportW <= 520
-		? Math.max(220, cardWidth - 12)
-		: Math.min(Math.max(280, cardWidth - 16), 440);
-	const drawerLeft = clamp(
-		cardLeft + (cardWidth - drawerWidth) / 2,
-		safePadX,
-		Math.max(safePadX, safeViewportW - drawerWidth - safePadX),
-	);
-	const drawerTop = cardTargetTop + cardDisplayHeight + drawerGap;
+	const edgeInset = cardWidth >= 280 ? 14 : 0;
+	let drawerWidth: number;
+	let drawerLeft: number;
+	if (safeViewportW <= 520) {
+		drawerWidth = Math.max(200, Math.min(cardWidth - edgeInset * 2, safeViewportW - safePadX * 2));
+		drawerLeft = clamp(
+			cardLeft + (cardWidth - drawerWidth) / 2,
+			safePadX,
+			Math.max(safePadX, safeViewportW - drawerWidth - safePadX),
+		);
+	} else {
+		drawerWidth = Math.min(
+			Math.max(260, Math.round(cardWidth * 0.56)),
+			340,
+			Math.max(220, cardWidth - edgeInset * 2),
+		);
+		const minLeft = Math.max(safePadX, cardLeft + edgeInset);
+		const maxLeft = Math.min(safeViewportW - drawerWidth - safePadX, cardLeft + cardWidth - drawerWidth - edgeInset);
+		const targetCenterX = anchorX != null && Number.isFinite(anchorX)
+			? anchorX
+			: (cardLeft + cardWidth / 2);
+		const rawLeft = targetCenterX - drawerWidth / 2;
+		drawerLeft = minLeft <= maxLeft
+			? clamp(rawLeft, minLeft, maxLeft)
+			: clamp(rawLeft, safePadX, Math.max(safePadX, safeViewportW - drawerWidth - safePadX));
+	}
+	const drawerTop = cardTargetTop + cardDisplayHeight;
 
 	return {
+		originLeft,
+		originTop,
+		originWidth,
+		originHeight,
 		cardLeft,
-		originTop: originRect.top,
 		cardTargetTop,
+		cardDeltaX,
 		cardDeltaY,
 		cardWidth,
-		originHeight: Math.max(40, originRect.height),
 		cardDisplayHeight,
 		cardClipped,
+		collarLeft,
+		collarTop,
 		drawerLeft,
 		drawerTop,
 		drawerWidth,
@@ -229,30 +330,44 @@ export function clonePakkiNoteCardSnapshot(originEl: HTMLElement): HTMLElement {
 	clone.style.opacity = '1';
 	clone.style.visibility = 'visible';
 	clone.style.transform = 'none';
+	clone.style.transition = 'none';
+	clone.style.userSelect = 'none';
+	clone.style.webkitUserSelect = 'none';
 
 	try {
+		const originRect = originEl.getBoundingClientRect();
 		const computed = window.getComputedStyle(originEl);
+		clone.style.boxSizing = originRect.width > 0 ? 'border-box' : (computed.boxSizing || 'border-box');
+		if (originRect.width > 0) {
+			clone.style.width = `${originRect.width}px`;
+		}
+		if (computed.paddingTop) clone.style.paddingTop = computed.paddingTop;
+		if (computed.paddingRight) clone.style.paddingRight = computed.paddingRight;
+		if (computed.paddingBottom) clone.style.paddingBottom = computed.paddingBottom;
+		if (computed.paddingLeft) clone.style.paddingLeft = computed.paddingLeft;
 		if (computed.fontSize) clone.style.fontSize = computed.fontSize;
 		if (computed.fontFamily) clone.style.fontFamily = computed.fontFamily;
 		if (computed.color) clone.style.color = computed.color;
 		if (computed.backgroundColor && computed.backgroundColor !== 'rgba(0, 0, 0, 0)' && computed.backgroundColor !== 'transparent') {
 			clone.style.backgroundColor = computed.backgroundColor;
 		}
-		if (originEl.tagName === 'ARTICLE' && Number.parseFloat(computed.paddingLeft) < 12) {
-			clone.style.boxSizing = 'border-box';
-			clone.style.width = '100%';
-			clone.style.padding = '18px 22px 19px 20px';
+		for (const varName of ['--pakki-thread-px', '--pakki-thread-edge-px', '--pakki-thread-avatar-col', '--pakki-thread-avatar-gap']) {
+			const val = computed.getPropertyValue(varName).trim();
+			if (val) {
+				clone.style.setProperty(varName, val);
+			}
 		}
 	} catch {
 		// Ignore environments without computed styles
 	}
 
-	const idNodes = clone.querySelectorAll('[id], [tabindex], [data-pakki-press-holding]');
+	const idNodes = clone.querySelectorAll('[id], [tabindex], [data-pakki-press-holding], ._selectable');
 	for (let i = 0; i < idNodes.length; i += 1) {
 		const node = idNodes[i];
 		node.removeAttribute('id');
 		node.removeAttribute('tabindex');
 		node.removeAttribute('data-pakki-press-holding');
+		node.classList?.remove('_selectable');
 	}
 
 	const origCanvases = originEl.querySelectorAll('canvas');
@@ -316,6 +431,7 @@ const SWALLOW_EVENTS = [
 	'mouseup',
 	'touchstart',
 	'touchend',
+	'selectstart',
 	'click',
 	'contextmenu',
 ] as const;

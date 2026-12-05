@@ -3,10 +3,28 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+html[data-ui='pakki'] {
+	overflow: hidden;
+	height: 100%;
+	overscroll-behavior: none;
+}
+
+html[data-ui='pakki']:not(.forceSelectableAll) {
+	-webkit-touch-callout: none;
+}
+
+html[data-pakki-suppress-select='true'],
+html[data-pakki-suppress-select='true'] * {
+	user-select: none !important;
+	-webkit-user-select: none !important;
+	-webkit-touch-callout: none !important;
+}
+
 body[data-ui='pakki'] {
 	font-family: var(--pakki-font-body) !important;
-	overflow: clip;
-	height: 100dvh;
+	overflow: hidden;
+	height: 100%;
+	overscroll-behavior: none;
 
 	button,
 	input,
@@ -16,7 +34,8 @@ body[data-ui='pakki'] {
 	}
 
 	#misskey_app {
-		height: 100dvh;
+		height: 100%;
+		overflow: hidden;
 	}
 
 	code,

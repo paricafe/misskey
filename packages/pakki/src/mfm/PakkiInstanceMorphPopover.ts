@@ -19,6 +19,7 @@ import {
 } from './instance-info.js';
 import { usePakkiMfmContext, usePakkiMfmNavigate } from './mfm-context.js';
 import type { PakkiMfmLocalInstanceInfo } from './mfm-context.js';
+import { computeEffectiveTriggerOpacity } from './morph-popover-portal.js';
 import {
 	computeSharedLeftAlignedTransform,
 	computeSharedSlotTransform,
@@ -37,6 +38,7 @@ type InstanceMorphPlan = {
 	triggerHost: RelativeSlotRect;
 	heroLink: RelativeSlotRect;
 	nameText: RelativeSlotRect;
+	triggerOpacity: number;
 };
 
 export type PakkiInstanceMorphPopoverProps = {
@@ -69,6 +71,8 @@ export function PakkiInstanceMorphPopover({
 	const triggerHostElRef = useRef<HTMLSpanElement | null>(null);
 	const popoverElRef = useRef<HTMLDivElement | null>(null);
 	const surfaceElRef = useRef<HTMLDivElement | null>(null);
+	const clipElRef = useRef<HTMLDivElement | null>(null);
+	const borderElRef = useRef<HTMLDivElement | null>(null);
 	const innerElRef = useRef<HTMLDivElement | null>(null);
 	const morphAtElRef = useRef<HTMLSpanElement | null>(null);
 	const morphHostElRef = useRef<HTMLSpanElement | null>(null);
@@ -131,6 +135,9 @@ export function PakkiInstanceMorphPopover({
 		}
 	}, []);
 
+	const mutedRef = useRef(muted);
+	mutedRef.current = muted;
+
 	const capturePlan = useCallback(({ anchorBox, targetBox }: { anchorBox: MorphRectBox; targetBox: MorphRectBox }) => {
 		const atNode = triggerAtElRef.current;
 		const hostNode = triggerHostElRef.current;
@@ -144,13 +151,24 @@ export function PakkiInstanceMorphPopover({
 		const triggerHost = toRelativeSlot(hostNode.getBoundingClientRect(), anchorBox);
 		const heroLink = toRelativeSlot(heroNode.getBoundingClientRect(), targetBox);
 		const nameText = toRelativeSlot(nameNode.getBoundingClientRect(), targetBox);
-		morphPlanRef.current = { triggerAt, triggerHost, heroLink, nameText };
-
 		const anchorNode = anchorElRef.current;
+		const portalHostEl = popoverElRef.current?.parentElement ?? null;
+		const baseSelfOpacity = mutedRef.current ? 0.5 : 1;
+		const triggerOpacity = anchorNode
+			? (anchorNode.style.opacity !== '0'
+				? computeEffectiveTriggerOpacity(anchorNode, portalHostEl)
+				: (morphPlanRef.current?.triggerOpacity ?? (anchorNode.parentElement
+					? computeEffectiveTriggerOpacity(anchorNode.parentElement, portalHostEl) * baseSelfOpacity
+					: baseSelfOpacity)))
+			: baseSelfOpacity;
+		morphPlanRef.current = { triggerAt, triggerHost, heroLink, nameText, triggerOpacity };
+
 		if (anchorNode && typeof window !== 'undefined') {
 			const cs = window.getComputedStyle(anchorNode);
 			for (const ghost of [morphAtElRef.current, morphHostElRef.current]) {
 				if (!ghost) continue;
+				ghost.style.fontFamily = cs.fontFamily;
+				ghost.style.fontStyle = cs.fontStyle;
 				ghost.style.fontSize = cs.fontSize;
 				ghost.style.fontWeight = cs.fontWeight;
 				ghost.style.lineHeight = cs.lineHeight;
@@ -167,11 +185,8 @@ export function PakkiInstanceMorphPopover({
 		}
 	}, []);
 
-	const mutedRef = useRef(muted);
-	mutedRef.current = muted;
-
-	const applyMorphFrame = useCallback(({ progress, phase: curPhase, anchorBox, curBox, targetBox }: MorphFramePayload) => {
-		const baseTriggerOpacity = mutedRef.current ? 0.5 : 1;
+	const applyMorphFrame = useCallback(({ progress, phase: curPhase, anchorBox, curBox, contentBox, targetBox }: MorphFramePayload) => {
+		const baseTriggerOpacity = morphPlanRef.current?.triggerOpacity ?? (mutedRef.current ? 0.5 : 1);
 
 		if (curPhase === 'closed') {
 			morphPlanRef.current = null;
@@ -180,6 +195,7 @@ export function PakkiInstanceMorphPopover({
 
 		const pop = popoverElRef.current;
 		const surface = surfaceElRef.current;
+		const border = borderElRef.current;
 		const hero = heroLinkRef.current;
 		const nameNode = nameTextElRef.current;
 		const extNode = externalIconElRef.current;
@@ -194,6 +210,7 @@ export function PakkiInstanceMorphPopover({
 				pop.style.setProperty('--morph-surface', '1');
 			}
 			if (surface) surface.style.opacity = '1';
+			if (border) border.style.opacity = '1';
 			if (atGhost) {
 				atGhost.style.opacity = '0';
 				atGhost.style.transform = '';
@@ -220,14 +237,17 @@ export function PakkiInstanceMorphPopover({
 		}
 
 		const p = Math.max(0, Math.min(1, progress));
-		const surfaceOp = remapProgress(p, 0.03, 0.42);
-		const handoffIn = remapProgress(p, 0, 0.08);
+		const surfaceOp = remapProgress(p, 0.03, 0.36);
+		const handoffIn = 1;
 		if (pop) {
 			pop.style.opacity = '1';
 			pop.style.setProperty('--morph-surface', surfaceOp.toFixed(3));
 		}
 		if (surface) {
 			surface.style.opacity = surfaceOp.toFixed(3);
+		}
+		if (border) {
+			border.style.opacity = surfaceOp.toFixed(3);
 		}
 
 		const plan = morphPlanRef.current;
@@ -236,8 +256,8 @@ export function PakkiInstanceMorphPopover({
 			const atStartCy = anchorBox.top + plan.triggerAt.y + plan.triggerAt.height / 2;
 			const heroEndCx = targetBox.left + plan.heroLink.x + plan.heroLink.width / 2;
 			const heroEndCy = targetBox.top + plan.heroLink.y + plan.heroLink.height / 2;
-			const atCx = lerp(atStartCx, heroEndCx, p) - curBox.left;
-			const atCy = lerp(atStartCy, heroEndCy, p) - curBox.top;
+			const atCx = lerp(atStartCx, heroEndCx, p) - contentBox.left;
+			const atCy = lerp(atStartCy, heroEndCy, p) - contentBox.top;
 
 			if (atGhost) {
 				const atFadeOut = 1 - remapProgress(p, 0.14, 0.54);
@@ -252,6 +272,7 @@ export function PakkiInstanceMorphPopover({
 					endSlot: plan.heroLink,
 					anchorBox,
 					curBox,
+					contentBox,
 					targetBox,
 					progress: p,
 				});
@@ -268,8 +289,8 @@ export function PakkiInstanceMorphPopover({
 			if (hostGhost) {
 				const hostFadeOut = 1 - remapProgress(p, 0.14, 0.56);
 				const hostScale = lerp(1, plan.nameText.height / Math.max(1, plan.triggerHost.height), p);
-				const hx = lerp(hostStartLeft, nameEndLeft, p) - curBox.left;
-				const hy = lerp(hostStartCy, nameEndCy, p) - curBox.top - plan.triggerHost.height / 2;
+				const hx = lerp(hostStartLeft, nameEndLeft, p) - contentBox.left;
+				const hy = lerp(hostStartCy, nameEndCy, p) - contentBox.top - plan.triggerHost.height / 2;
 				hostGhost.style.opacity = (baseTriggerOpacity * handoffIn * hostFadeOut).toFixed(3);
 				hostGhost.style.transform = `translate3d(${hx.toFixed(2)}px, ${hy.toFixed(2)}px, 0) scale(${hostScale.toFixed(4)})`;
 			}
@@ -280,6 +301,7 @@ export function PakkiInstanceMorphPopover({
 					endSlot: plan.nameText,
 					anchorBox,
 					curBox,
+					contentBox,
 					targetBox,
 					progress: p,
 				});
@@ -309,12 +331,16 @@ export function PakkiInstanceMorphPopover({
 		isOpen,
 		phase,
 		zIndex,
+		portalHost,
 		open,
 		closeImmediate,
 		recomputeSize,
 	} = useMorphPopover({
 		anchorEl: anchorElRef,
 		popoverEl: popoverElRef,
+		surfaceEl: surfaceElRef,
+		clipEl: clipElRef,
+		borderEl: borderElRef,
 		innerEl: innerElRef,
 		minWidth: 264,
 		maxWidth: 356,
@@ -416,60 +442,63 @@ export function PakkiInstanceMorphPopover({
 			onClick: (ev: ReactMouseEvent<HTMLDivElement>) => ev.stopPropagation(),
 		},
 		h('div', { ref: surfaceElRef, className: styles.surfaceLayer, 'aria-hidden': true }),
-		h('span', { ref: morphAtElRef, className: styles.morphAtGlyph, 'aria-hidden': true }, '@'),
-		h('span', { ref: morphHostElRef, className: styles.morphHostGhost, 'aria-hidden': true }, summary.unicodeHost),
-		h('div', { ref: innerElRef, className: styles.popoverInner },
-			isLocal
-				? h('a', {
-					ref: heroLinkRef,
-					href: summary.instanceHref,
-					className: styles.heroLink,
-					'data-instance-morph-logo-link': 'true',
-					onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => handleInternalNav(ev, summary.instanceHref),
-				}, heroInner)
-				: h('a', {
-					ref: heroLinkRef,
-					href: summary.instanceHref,
-					target: '_blank',
-					rel: 'noopener noreferrer',
-					className: styles.heroLink,
-					'data-instance-morph-logo-link': 'true',
-					onClick: () => closeImmediate(),
-				}, heroInner),
-			h('div', { ref: bodyRowsElRef, className: styles.bodyRows, 'data-instance-morph-rows': 'true' },
+		h('div', { ref: clipElRef, className: styles.clipFrame },
+			h('span', { ref: morphAtElRef, className: styles.morphAtGlyph, 'aria-hidden': true }, '@'),
+			h('span', { ref: morphHostElRef, className: styles.morphHostGhost, 'aria-hidden': true }, summary.unicodeHost),
+			h('div', { ref: innerElRef, className: styles.popoverInner },
 				isLocal
 					? h('a', {
+						ref: heroLinkRef,
 						href: summary.instanceHref,
-						className: styles.nameLink,
-						'data-instance-morph-name': 'true',
+						className: styles.heroLink,
+						'data-instance-morph-logo-link': 'true',
 						onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => handleInternalNav(ev, summary.instanceHref),
-					}, nameChildren)
+					}, heroInner)
 					: h('a', {
+						ref: heroLinkRef,
 						href: summary.instanceHref,
 						target: '_blank',
 						rel: 'noopener noreferrer',
-						className: styles.nameLink,
-						'data-instance-morph-name': 'true',
+						className: styles.heroLink,
+						'data-instance-morph-logo-link': 'true',
 						onClick: () => closeImmediate(),
-					}, nameChildren),
-				h('div', { ref: softwareRowElRef, className: styles.softwareRow, 'data-instance-morph-software': 'true' },
-					softwareLineText,
-				),
-				h('a', {
-					ref: infoLinkRef,
-					href: summary.serverInfoRoute,
-					className: styles.infoLink,
-					'data-instance-morph-info-link': 'true',
-					onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => handleInternalNav(ev, summary.serverInfoRoute),
-				},
-				h('span', { className: styles.infoLinkLeft },
-					h('i', { className: 'ti ti-info-circle' }),
-					h('span', null, pakkiI18n.ts.instanceInfo),
-				),
-				h('i', { className: cx('ti ti-chevron-right', styles.infoChevron) }),
+					}, heroInner),
+				h('div', { ref: bodyRowsElRef, className: styles.bodyRows, 'data-instance-morph-rows': 'true' },
+					isLocal
+						? h('a', {
+							href: summary.instanceHref,
+							className: styles.nameLink,
+							'data-instance-morph-name': 'true',
+							onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => handleInternalNav(ev, summary.instanceHref),
+						}, nameChildren)
+						: h('a', {
+							href: summary.instanceHref,
+							target: '_blank',
+							rel: 'noopener noreferrer',
+							className: styles.nameLink,
+							'data-instance-morph-name': 'true',
+							onClick: () => closeImmediate(),
+						}, nameChildren),
+					h('div', { ref: softwareRowElRef, className: styles.softwareRow, 'data-instance-morph-software': 'true' },
+						softwareLineText,
+					),
+					h('a', {
+						ref: infoLinkRef,
+						href: summary.serverInfoRoute,
+						className: styles.infoLink,
+						'data-instance-morph-info-link': 'true',
+						onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => handleInternalNav(ev, summary.serverInfoRoute),
+					},
+					h('span', { className: styles.infoLinkLeft },
+						h('i', { className: 'ti ti-info-circle' }),
+						h('span', null, pakkiI18n.ts.instanceInfo),
+					),
+					h('i', { className: cx('ti ti-chevron-right', styles.infoChevron) }),
+					),
 				),
 			),
 		),
+		h('div', { ref: borderElRef, className: styles.surfaceBorder, 'aria-hidden': true }),
 		)
 		: null;
 
@@ -492,8 +521,8 @@ export function PakkiInstanceMorphPopover({
 		h('span', { ref: triggerAtElRef, className: styles.triggerAt }, '@'),
 		h('span', { ref: triggerHostElRef, className: styles.triggerHost }, summary.unicodeHost),
 		),
-		popoverNode && typeof window !== 'undefined' && window.document?.body
-			? createPortal(popoverNode, window.document.body)
+		popoverNode && typeof window !== 'undefined' && (portalHost ?? window.document?.body)
+			? createPortal(popoverNode, portalHost ?? window.document.body)
 			: null,
 	);
 }

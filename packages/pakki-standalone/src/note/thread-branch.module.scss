@@ -170,7 +170,8 @@
 	line-height: 1.3;
 	text-decoration: none;
 	cursor: pointer;
-	transition: background-color 140ms var(--pakki-ease-out);
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
@@ -178,6 +179,39 @@
 			text-decoration: none;
 		}
 	}
+
+	&:active:not(:disabled) {
+		background: var(--pakki-surface-hover);
+		transform: scale(0.97);
+	}
+}
+
+.branchCountBtn {
+	gap: 5px;
+	min-height: 28px;
+	padding: 4px 12px;
+	border-radius: 999px;
+	corner-shape: round;
+	font-size: 0.86em;
+	font-weight: 700;
+	line-height: 1;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+}
+
+.branchCountBtnExpanded {
+	background: color-mix(in srgb, var(--MI_THEME-accent) 12%, var(--pakki-surface-control));
+}
+
+.branchActionIcon {
+	font-size: 17px;
+	line-height: 1;
+}
+
+.branchActionCount {
+	font-variant-numeric: tabular-nums;
+	line-height: 1;
 }
 
 @container (max-width: 450px) {

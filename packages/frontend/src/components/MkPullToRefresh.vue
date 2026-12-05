@@ -35,7 +35,14 @@ import { i18n } from '@/i18n.js';
 import { mainRouter } from '@/router.js';
 import { isHorizontalSwipeSwiping } from '@/utility/touch.js';
 import { haptic } from '@/utility/haptic.js';
-import { easeOutCubic, runPakkiTween, shouldAnimatePakki } from '@/utility/pakki-motion.js';
+import {
+	easeOutCubic,
+	hasScrolledNestedContainer,
+	isPtrBlockedByOverlay,
+	readPtrTouchPoint,
+	runPakkiTween,
+	shouldAnimatePakki,
+} from '@/utility/pakki-motion.js';
 import type { PakkiMotionHandle } from '@/utility/pakki-motion.js';
 
 const SCROLL_STOP = 10;
@@ -50,7 +57,14 @@ const isPulledEnough = ref(false);
 const isRefreshing = ref(false);
 const pullDistance = ref(0);
 
+type PtrTouchPhase = 'idle' | 'watching' | 'ready' | 'pulling';
+
+let ptrPhase: PtrTouchPhase = 'idle';
+let activeTouchId: number | null = null;
 let startScreenY: number | null = null;
+let touchStartX = 0;
+let lastTouchY = 0;
+let pullAnchorY = 0;
 let activePullMotion: PakkiMotionHandle | null = null;
 let pendingResolve: (() => void) | null = null;
 let activeGestureCleanup: (() => void) | null = null;
@@ -98,14 +112,19 @@ function getScreenY(event: TouchEvent | MouseEvent | PointerEvent): number {
 	}
 }
 
+function isPakkiUiActive(): boolean {
+	return typeof window !== 'undefined'
+		&& (window.document.body?.dataset.ui === 'pakki' || window.document.documentElement.dataset.ui === 'pakki');
+}
+
 function lockDownScroll() {
-	if (scrollEl == null) return;
+	if (scrollEl == null || isPakkiUiActive()) return;
 	scrollEl.style.touchAction = 'pan-x pan-down pinch-zoom';
 	scrollEl.style.overscrollBehavior = 'auto none';
 }
 
 function unlockDownScroll() {
-	if (scrollEl == null) return;
+	if (scrollEl == null || isPakkiUiActive()) return;
 	scrollEl.style.touchAction = 'auto';
 	scrollEl.style.overscrollBehavior = 'auto contain';
 }
@@ -159,33 +178,56 @@ function moveStartByMouse(event: MouseEvent) {
 }
 
 function moveStartByTouch(event: TouchEvent) {
-	if (isRefreshing.value || !scrollEl) return;
+	if (isRefreshing.value || !scrollEl || event.touches.length !== 1) return;
+	if (isHorizontalSwipeSwiping.value || isPtrBlockedByOverlay(event.target)) return;
+	scrollEl = (rootEl.value ? getScrollContainer(rootEl.value) : null) ?? scrollEl;
+	if (!scrollEl || hasScrolledNestedContainer(event.target, scrollEl)) return;
 
-	if (scrollEl.scrollTop !== 0) {
-		unlockDownScroll();
-		return;
-	}
-
+	const touch = event.touches[0]!;
+	const pt = readPtrTouchPoint(touch);
 	cancelAnimation();
 	clearActiveGesture();
 	lockDownScroll();
 
-	isPulling.value = true;
-	isPulledEnough.value = false;
-	startScreenY = getScreenY(event);
-	pullDistance.value = 0;
+	ptrPhase = scrollEl.scrollTop <= 1 ? 'ready' : 'watching';
+	activeTouchId = touch.identifier ?? null;
+	touchStartX = pt.x;
+	startScreenY = pt.y;
+	lastTouchY = pt.y;
+	pullAnchorY = pt.y;
 
 	const finish = () => {
 		clearActiveGesture();
-		onPullRelease();
+		const wasPulling = ptrPhase === 'pulling';
+		ptrPhase = 'idle';
+		activeTouchId = null;
+		if (wasPulling) {
+			onPullRelease();
+		} else {
+			startScreenY = null;
+			toggleScrollLockOnTouchEnd();
+		}
 	};
-	window.addEventListener('touchmove', moving, { passive: true });
+	const cancel = () => {
+		clearActiveGesture();
+		const wasPulling = ptrPhase === 'pulling';
+		ptrPhase = 'idle';
+		activeTouchId = null;
+		if (wasPulling) {
+			pullDistance.value = 0;
+			isPulledEnough.value = false;
+			onPullRelease();
+		} else {
+			startScreenY = null;
+		}
+	};
+	window.addEventListener('touchmove', onTouchMove, { passive: false });
 	window.addEventListener('touchend', finish, { passive: true, once: true });
-	window.addEventListener('touchcancel', finish, { passive: true, once: true });
+	window.addEventListener('touchcancel', cancel, { passive: true, once: true });
 	activeGestureCleanup = () => {
-		window.removeEventListener('touchmove', moving);
+		window.removeEventListener('touchmove', onTouchMove);
 		window.removeEventListener('touchend', finish);
-		window.removeEventListener('touchcancel', finish);
+		window.removeEventListener('touchcancel', cancel);
 	};
 }
 
@@ -233,6 +275,8 @@ async function closeContent() {
 function resetImmediately() {
 	clearActiveGesture();
 	cancelAnimation();
+	ptrPhase = 'idle';
+	activeTouchId = null;
 	startScreenY = null;
 	isPulledEnough.value = false;
 	isRefreshing.value = false;
@@ -243,6 +287,8 @@ function resetImmediately() {
 
 function onPullRelease() {
 	clearActiveGesture();
+	ptrPhase = 'idle';
+	activeTouchId = null;
 	startScreenY = null;
 	if (isPulledEnough.value) {
 		isPulledEnough.value = false;
@@ -264,7 +310,7 @@ function onPullRelease() {
 }
 
 function toggleScrollLockOnTouchEnd() {
-	if (!scrollEl) return;
+	if (!scrollEl || isPakkiUiActive()) return;
 	if (scrollEl.scrollTop === 0) {
 		lockDownScroll();
 	} else {
@@ -292,6 +338,98 @@ function moving(event: MouseEvent | TouchEvent) {
 	isPulledEnough.value = pullDistance.value >= FIRE_THRESHOLD;
 
 	if (!wasEnough && isPulledEnough.value) haptic();
+}
+
+function onTouchMove(ev: TouchEvent) {
+	if (ptrPhase === 'idle' || !scrollEl) return;
+	if (ev.touches.length !== 1 || isHorizontalSwipeSwiping.value || isPtrBlockedByOverlay(ev.target)) {
+		pullDistance.value = 0;
+		isPulledEnough.value = false;
+		if (ptrPhase === 'pulling') {
+			onPullRelease();
+		} else {
+			clearActiveGesture();
+			ptrPhase = 'idle';
+			activeTouchId = null;
+		}
+		return;
+	}
+
+	const touches = Array.from(ev.touches);
+	const touch = activeTouchId != null
+		? (touches.find((t) => t.identifier === activeTouchId) ?? touches[0])
+		: touches[0];
+	if (!touch) return;
+
+	const pt = readPtrTouchPoint(touch);
+	const stepDy = pt.y - lastTouchY;
+	lastTouchY = pt.y;
+
+	if (ptrPhase !== 'pulling') {
+		const totalDx = Math.abs(pt.x - touchStartX);
+		const totalDy = Math.abs(pt.y - (startScreenY ?? pt.y));
+		if (totalDx > 10 && totalDx > totalDy * 1.15) {
+			clearActiveGesture();
+			ptrPhase = 'idle';
+			activeTouchId = null;
+			return;
+		}
+	}
+
+	scrollEl = (rootEl.value ? getScrollContainer(rootEl.value) : null) ?? scrollEl;
+	if (!scrollEl) return;
+	const scrollTop = scrollEl.scrollTop;
+
+	if (ptrPhase === 'watching') {
+		if (hasScrolledNestedContainer(ev.target, scrollEl)) return;
+		if (scrollTop <= 1 && stepDy > 0) {
+			ptrPhase = 'ready';
+			pullAnchorY = pt.y;
+			if (ev.cancelable) ev.preventDefault();
+		}
+		return;
+	}
+
+	if (ptrPhase === 'ready') {
+		if (scrollTop > 2) {
+			ptrPhase = 'watching';
+			return;
+		}
+		const rawPull = pt.y - pullAnchorY;
+		if (rawPull < -4) {
+			ptrPhase = 'watching';
+			return;
+		}
+		if (rawPull <= 0) return;
+		cancelAnimation();
+		lockDownScroll();
+		ptrPhase = 'pulling';
+		isPulling.value = true;
+	}
+
+	if (ptrPhase === 'pulling') {
+		if (scrollTop > SCROLL_STOP + pullDistance.value) {
+			pullDistance.value = 0;
+			isPulledEnough.value = false;
+			ptrPhase = 'watching';
+			onPullRelease();
+			return;
+		}
+		const rawPull = pt.y - pullAnchorY;
+		if (rawPull <= 0) {
+			pullDistance.value = 0;
+			isPulledEnough.value = false;
+			isPulling.value = false;
+			ptrPhase = scrollTop <= 1 ? 'ready' : 'watching';
+			return;
+		}
+		if (ev.cancelable) ev.preventDefault();
+		const moveHeight = Math.min(rawPull, MAX_PULL_DISTANCE);
+		pullDistance.value = moveHeight;
+		const wasEnough = isPulledEnough.value;
+		isPulledEnough.value = moveHeight >= FIRE_THRESHOLD;
+		if (!wasEnough && isPulledEnough.value) haptic();
+	}
 }
 
 function refreshFinished() {

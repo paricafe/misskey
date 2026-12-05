@@ -109,6 +109,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				:user="appearNote.user"
 				:link="!mock"
 				:preview="!mock"
+				data-pakki-thread-avatar="true"
 			/>
 			<div
 				v-if="threadContinue"
@@ -490,7 +491,7 @@ const isPakkiUi = isPakkiUiMode(ui);
 usePakkiNoteCardMenu({
 	getOriginEl: () => pakkiDrawerOriginEl.value,
 	isEnabled: () => isPakkiUi && !props.mock,
-	onOpenDrawer: (origin) => openPakkiNoteDrawer(origin),
+	onOpenDrawer: (origin, anchorX) => openPakkiNoteDrawer(origin, anchorX),
 });
 const isPakkiThreadMode = computed(() => (
 	!props.embeddedInThread && isPakkiUi && Boolean(appearNote.replyId) && !renoteCollapsed.value && !inReplyToCollapsed.value && !isRenote && !props.pinned
@@ -1426,6 +1427,7 @@ const keymap = {
 
 	.pakkiReactButton {
 		-webkit-touch-callout: none;
+		-webkit-user-select: none;
 		user-select: none;
 	}
 
@@ -1453,6 +1455,9 @@ const keymap = {
 	.embeddedRoot > .embeddedArticle[data-pakki-press-holding='true'] {
 		transform: scale(0.992);
 		transition: transform 160ms var(--pakki-ease-out);
+		user-select: none !important;
+		-webkit-user-select: none !important;
+		-webkit-touch-callout: none !important;
 	}
 
 	.colorBar,

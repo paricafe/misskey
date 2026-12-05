@@ -3,10 +3,28 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+html[data-ui='pakki'] {
+	overflow: hidden;
+	height: 100%;
+	overscroll-behavior: none;
+}
+
+html[data-ui='pakki']:not(.forceSelectableAll) {
+	-webkit-touch-callout: none;
+}
+
+html[data-pakki-suppress-select='true'],
+html[data-pakki-suppress-select='true'] * {
+	user-select: none !important;
+	-webkit-user-select: none !important;
+	-webkit-touch-callout: none !important;
+}
+
 body[data-ui='pakki'] {
 	font-family: var(--pakki-font-body) !important;
-	overflow: clip;
-	height: 100dvh;
+	overflow: hidden;
+	height: 100%;
+	overscroll-behavior: none;
 
 	button,
 	input,
@@ -16,7 +34,8 @@ body[data-ui='pakki'] {
 	}
 
 	#misskey_app {
-		height: 100dvh;
+		height: 100%;
+		overflow: hidden;
 	}
 
 	code,
@@ -101,9 +120,15 @@ body[data-ui='pakki'] {
 	}
 
 	#pakki-page-slot ._pageScrollable {
+		position: relative;
 		height: auto !important;
 		overflow: visible !important;
 		background: transparent;
+	}
+
+	#pakki-page-slot ._pageScrollable > div > [data-sticky-container-header],
+	#pakki-page-slot ._pageScrollable > div > [data-sticky-container-footer] {
+		z-index: 2;
 	}
 
 	main:has(#pakki-page-slot ._pageScrollableReversed) {
@@ -459,6 +484,10 @@ body[data-ui='pakki'] {
 			}
 		}
 	}
+}
+
+html[data-ui='pakki']:not(.forceSelectableAll) {
+	-webkit-touch-callout: none;
 }
 
 body[data-ui='pakki'] {

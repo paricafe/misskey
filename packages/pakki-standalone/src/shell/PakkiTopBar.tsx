@@ -96,6 +96,21 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	}, [measureIndicator, snapshot.isTimelineRoute, tabsSignature, isMobile]);
 
 	useEffect(() => {
+		const el = headerRef.current;
+		if (!el || !isMobile) return;
+		const guardTouchMove = (ev: globalThis.TouchEvent) => {
+			if (!ev.cancelable) return;
+			const target = ev.target;
+			if (target instanceof Node && tabListWrapRef.current?.contains(target)) return;
+			ev.preventDefault();
+		};
+		el.addEventListener('touchmove', guardTouchMove, { passive: false });
+		return () => {
+			el.removeEventListener('touchmove', guardTouchMove);
+		};
+	}, [isMobile]);
+
+	useEffect(() => {
 		if (!filterOpen) return;
 		const unreg = registerDismissableLayer(filterZIndex, () => onSetOverlay({ kind: 'none' }));
 		const onPointerDown = (ev: PointerEvent) => {
@@ -341,7 +356,7 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 
 	if (isMobile) {
 		return (
-			<header className={styles.topBar} data-pakki-topbar="true" data-pakki-mobile-topbar="true">
+			<header ref={headerRef} className={styles.topBar} data-pakki-topbar="true" data-pakki-mobile-topbar="true">
 				<div className={styles.mobileTopRow}>
 					<button
 						type="button"

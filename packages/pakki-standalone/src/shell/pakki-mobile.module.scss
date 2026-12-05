@@ -27,6 +27,7 @@
 	touch-action: none;
 	user-select: none;
 	-webkit-user-select: none;
+	-webkit-touch-callout: none;
 }
 
 .mobileDockIndicator {
@@ -97,6 +98,11 @@
 	align-items: center;
 	justify-content: center;
 	cursor: pointer;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+	-webkit-tap-highlight-color: transparent;
 	transition: transform 140ms var(--pakki-ease-press), background-color 140ms var(--pakki-ease-out);
 
 	&:active {
@@ -106,6 +112,9 @@
 
 .drawerAccountPill.drawerAccountPill {
 	background: var(--pakki-surface-nested);
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
 	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
@@ -182,6 +191,9 @@
 	cursor: pointer;
 	box-sizing: border-box;
 	-webkit-tap-highlight-color: transparent;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
 	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
@@ -269,6 +281,9 @@
 	font-size: 13px;
 	cursor: pointer;
 	-webkit-tap-highlight-color: transparent;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
 	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {
@@ -375,6 +390,9 @@
 	cursor: pointer;
 	box-sizing: border-box;
 	-webkit-tap-highlight-color: transparent;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
 	transition: background-color 120ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
 	@media (hover: hover) and (pointer: fine) {

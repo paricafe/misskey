@@ -118,6 +118,8 @@ export function PakkiMentionGroup({
 	const triggerMoreElRef = useRef<HTMLSpanElement | null>(null);
 	const popoverElRef = useRef<HTMLDivElement | null>(null);
 	const surfaceElRef = useRef<HTMLDivElement | null>(null);
+	const clipElRef = useRef<HTMLDivElement | null>(null);
+	const borderElRef = useRef<HTMLDivElement | null>(null);
 	const innerElRef = useRef<HTMLDivElement | null>(null);
 	const morphMoreElRef = useRef<HTMLSpanElement | null>(null);
 
@@ -173,7 +175,7 @@ export function PakkiMentionGroup({
 		}
 	}, []);
 
-	const applyMorphFrame = useCallback(({ progress, phase: curPhase, anchorBox, curBox, targetBox }: MorphFramePayload) => {
+	const applyMorphFrame = useCallback(({ progress, phase: curPhase, anchorBox, curBox, contentBox, targetBox }: MorphFramePayload) => {
 		if (curPhase === 'closed') {
 			morphPlanRef.current = null;
 			return;
@@ -181,6 +183,7 @@ export function PakkiMentionGroup({
 
 		const pop = popoverElRef.current;
 		const surface = surfaceElRef.current;
+		const border = borderElRef.current;
 		const moreGhost = morphMoreElRef.current;
 		const count = countRef.current;
 
@@ -190,6 +193,7 @@ export function PakkiMentionGroup({
 				pop.style.setProperty('--morph-surface', '1');
 			}
 			if (surface) surface.style.opacity = '1';
+			if (border) border.style.opacity = '1';
 			if (moreGhost) {
 				moreGhost.style.opacity = '0';
 				moreGhost.style.transform = '';
@@ -216,22 +220,24 @@ export function PakkiMentionGroup({
 		}
 
 		const p = Math.max(0, Math.min(1, progress));
-		const popOp = remapProgress(p, 0, 0.08);
-		const surfaceOp = remapProgress(p, 0.04, 0.44);
+		const surfaceOp = remapProgress(p, 0.04, 0.36);
 		if (pop) {
-			pop.style.opacity = popOp.toFixed(3);
+			pop.style.opacity = '1';
 			pop.style.setProperty('--morph-surface', surfaceOp.toFixed(3));
 		}
 		if (surface) {
 			surface.style.opacity = surfaceOp.toFixed(3);
+		}
+		if (border) {
+			border.style.opacity = '1';
 		}
 
 		const plan = morphPlanRef.current;
 		if (!plan) return;
 
 		if (moreGhost && plan.triggerMore) {
-			const mx = anchorBox.left + plan.triggerMore.x - curBox.left;
-			const my = anchorBox.top + plan.triggerMore.y - curBox.top;
+			const mx = anchorBox.left + plan.triggerMore.x - contentBox.left;
+			const my = anchorBox.top + plan.triggerMore.y - contentBox.top;
 			const moreOut = 1 - remapProgress(p, 0, 0.28);
 			moreGhost.style.opacity = moreOut.toFixed(3);
 			moreGhost.style.transform = `translate3d(${mx.toFixed(2)}px, ${my.toFixed(2)}px, 0) scale(${lerp(0.8, 1, moreOut).toFixed(4)})`;
@@ -254,6 +260,7 @@ export function PakkiMentionGroup({
 					endSlot: endAt,
 					anchorBox,
 					curBox,
+					contentBox,
 					targetBox,
 					progress: p,
 				});
@@ -275,6 +282,7 @@ export function PakkiMentionGroup({
 						endSlot: endAv,
 						anchorBox,
 						curBox,
+						contentBox,
 						targetBox,
 						progress: p,
 					});
@@ -291,6 +299,7 @@ export function PakkiMentionGroup({
 						endSlot: endAv,
 						anchorBox,
 						curBox,
+						contentBox,
 						targetBox,
 						progress: p,
 						isOverflow,
@@ -322,11 +331,15 @@ export function PakkiMentionGroup({
 		isOpen,
 		phase,
 		zIndex,
+		portalHost,
 		open,
 		closeImmediate,
 	} = useMorphPopover({
 		anchorEl: anchorElRef,
 		popoverEl: popoverElRef,
+		surfaceEl: surfaceElRef,
+		clipEl: clipElRef,
+		borderEl: borderElRef,
 		innerEl: innerElRef,
 		minWidth: 210,
 		maxWidth: 360,
@@ -371,49 +384,52 @@ export function PakkiMentionGroup({
 			onClick: (ev: ReactMouseEvent<HTMLDivElement>) => ev.stopPropagation(),
 		},
 		h('div', { ref: surfaceElRef, className: styles.surfaceLayer, 'aria-hidden': true }),
-		overflowCount > 0 && h('span', {
-			ref: morphMoreElRef,
-			className: styles.morphMoreGhost,
-			'aria-hidden': true,
-		}, `+${overflowCount}`),
-		h('div', {
-			ref: innerElRef,
-			className: cx(styles.popoverInner, phase === 'open' && styles.popoverInnerScroll),
-		},
-		normalizedMembers.map((member, index) => h('a', {
-			key: member.key,
-			href: member.url,
-			className: styles.memberRow,
-			'data-mention-group-item': 'true',
-			onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => handleMemberClick(ev, member.url),
-			onContextMenu: mfmCtx?.onContextMenuLink
-				? (ev: ReactMouseEvent<HTMLAnchorElement>) => mfmCtx.onContextMenuLink?.(member.url, ev)
-				: undefined,
-			onMouseEnter: (ev: ReactMouseEvent<HTMLAnchorElement>) => mfmCtx?.onUserPreviewEnter?.(member.canonical, ev.currentTarget),
-			onMouseLeave: () => mfmCtx?.onUserPreviewLeave?.(),
-		},
-		h('span', {
-			ref: (el: HTMLSpanElement | null) => {
-				rowAtElsRef.current[index] = el;
+		h('div', { ref: clipElRef, className: styles.clipFrame },
+			overflowCount > 0 && h('span', {
+				ref: morphMoreElRef,
+				className: styles.morphMoreGhost,
+				'aria-hidden': true,
+			}, `+${overflowCount}`),
+			h('div', {
+				ref: innerElRef,
+				className: cx(styles.popoverInner, phase === 'open' && styles.popoverInnerScroll),
 			},
-			className: styles.rowAt,
-		}, '@'),
-		h('img', {
-			ref: (el: HTMLImageElement | null) => {
-				rowAvatarElsRef.current[index] = el;
+			normalizedMembers.map((member, index) => h('a', {
+				key: member.key,
+				href: member.url,
+				className: styles.memberRow,
+				'data-mention-group-item': 'true',
+				onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => handleMemberClick(ev, member.url),
+				onContextMenu: mfmCtx?.onContextMenuLink
+					? (ev: ReactMouseEvent<HTMLAnchorElement>) => mfmCtx.onContextMenuLink?.(member.url, ev)
+					: undefined,
+				onMouseEnter: (ev: ReactMouseEvent<HTMLAnchorElement>) => mfmCtx?.onUserPreviewEnter?.(member.canonical, ev.currentTarget),
+				onMouseLeave: () => mfmCtx?.onUserPreviewLeave?.(),
 			},
-			src: member.avatarUrl,
-			alt: '',
-			className: styles.rowAvatar,
-		}),
-		h('span', {
-			ref: (el: HTMLSpanElement | null) => {
-				rowHandleElsRef.current[index] = el;
-			},
-			className: styles.rowHandle,
-		}, member.handleText),
-		)),
+			h('span', {
+				ref: (el: HTMLSpanElement | null) => {
+					rowAtElsRef.current[index] = el;
+				},
+				className: styles.rowAt,
+			}, '@'),
+			h('img', {
+				ref: (el: HTMLImageElement | null) => {
+					rowAvatarElsRef.current[index] = el;
+				},
+				src: member.avatarUrl,
+				alt: '',
+				className: styles.rowAvatar,
+			}),
+			h('span', {
+				ref: (el: HTMLSpanElement | null) => {
+					rowHandleElsRef.current[index] = el;
+				},
+				className: styles.rowHandle,
+			}, member.handleText),
+			)),
+			),
 		),
+		h('div', { ref: borderElRef, className: styles.surfaceBorder, 'aria-hidden': true }),
 		)
 		: null;
 
@@ -451,8 +467,8 @@ export function PakkiMentionGroup({
 			className: styles.moreCount,
 		}, `+${overflowCount}`),
 		),
-		popoverNode && typeof window !== 'undefined' && window.document?.body
-			? createPortal(popoverNode, window.document.body)
+		popoverNode && typeof window !== 'undefined' && (portalHost ?? window.document?.body)
+			? createPortal(popoverNode, portalHost ?? window.document.body)
 			: null,
 	);
 }

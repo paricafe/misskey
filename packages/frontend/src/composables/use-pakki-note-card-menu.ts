@@ -8,15 +8,17 @@ import {
 	PAKKI_NOTE_MENU_CANCEL_MOVE_PX,
 	PAKKI_NOTE_MENU_LONG_PRESS_MS,
 	PAKKI_NOTE_MENU_PRESS_HINT_MS,
+	acquirePakkiSelectionSuppression,
 	canTriggerPakkiNoteContextMenu,
 	canTriggerPakkiNoteLongPress,
+	clearPakkiWindowSelection,
 	installPakkiClickSwallower,
 } from '@pakki/note/pakki-note-drawer-utils.js';
 
 export type UsePakkiNoteCardMenuOptions = {
 	getOriginEl: () => HTMLElement | null | undefined;
 	isEnabled: () => boolean;
-	onOpenDrawer: (originEl: HTMLElement) => void;
+	onOpenDrawer: (originEl: HTMLElement, anchorX?: number) => void;
 };
 
 export function usePakkiNoteCardMenu(options: UsePakkiNoteCardMenuOptions): void {
@@ -28,6 +30,12 @@ export function usePakkiNoteCardMenu(options: UsePakkiNoteCardMenuOptions): void
 	let startY = 0;
 	let contextBlockTimer: number | null = null;
 	let blockTouchContextMenu = false;
+	let releaseSelectSuppress: (() => void) | null = null;
+
+	const releaseSuppression = () => {
+		releaseSelectSuppress?.();
+		releaseSelectSuppress = null;
+	};
 
 	const clearHoldingAttr = () => {
 		if (attachedEl) {
@@ -45,6 +53,7 @@ export function usePakkiNoteCardMenu(options: UsePakkiNoteCardMenuOptions): void
 			triggerTimer = null;
 		}
 		activePointerId = null;
+		releaseSuppression();
 		clearHoldingAttr();
 	};
 
@@ -64,12 +73,21 @@ export function usePakkiNoteCardMenu(options: UsePakkiNoteCardMenuOptions): void
 		}
 	};
 
+	const beginPendingSuppression = () => {
+		clearContextBlocker();
+		blockTouchContextMenu = true;
+		window.addEventListener('contextmenu', onWindowTouchContextBlock, true);
+		releaseSuppression();
+		releaseSelectSuppress = acquirePakkiSelectionSuppression();
+	};
+
 	const onPointerDown = (ev: PointerEvent) => {
 		if (!options.isEnabled() || !attachedEl) return;
 		if (ev.pointerType === 'mouse' || ev.isPrimary === false) return;
 		if (!canTriggerPakkiNoteLongPress(ev.target, ev.clientX, ev.clientY)) return;
 
 		clearTimers();
+		beginPendingSuppression();
 		activePointerId = ev.pointerId;
 		startX = ev.clientX;
 		startY = ev.clientY;
@@ -86,7 +104,12 @@ export function usePakkiNoteCardMenu(options: UsePakkiNoteCardMenuOptions): void
 			triggerTimer = null;
 			hintTimer = null;
 			activePointerId = null;
+			releaseSuppression();
+			clearPakkiWindowSelection();
+			const prevTransition = targetEl.style.transition;
+			targetEl.style.transition = 'none';
 			delete targetEl.dataset.pakkiPressHolding;
+			void targetEl.offsetWidth;
 			clearContextBlocker();
 			blockTouchContextMenu = true;
 			window.addEventListener('contextmenu', onWindowTouchContextBlock, true);
@@ -94,27 +117,42 @@ export function usePakkiNoteCardMenu(options: UsePakkiNoteCardMenuOptions): void
 			installPakkiClickSwallower({
 				durationMs: 500,
 				ignoreSelector: '[data-pakki-drawer-panel="true"]',
-				events: ['pointerup', 'mouseup', 'touchend', 'click', 'contextmenu'],
+				events: ['pointerup', 'mouseup', 'touchend', 'selectstart', 'click', 'contextmenu'],
 			});
 			options.onOpenDrawer(targetEl);
+			targetEl.style.transition = prevTransition;
 		}, PAKKI_NOTE_MENU_LONG_PRESS_MS);
+	};
+
+	const onTouchStart = (ev: TouchEvent) => {
+		if (!options.isEnabled() || !attachedEl || activePointerId != null) return;
+		if (ev.touches.length !== 1) return;
+		const touch = ev.touches[0];
+		if (!touch) return;
+		if (canTriggerPakkiNoteLongPress(ev.target, touch.clientX, touch.clientY)) {
+			releaseSuppression();
+			releaseSelectSuppress = acquirePakkiSelectionSuppression();
+		}
 	};
 
 	const onPointerMove = (ev: PointerEvent) => {
 		if (activePointerId == null || ev.pointerId !== activePointerId) return;
 		if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > PAKKI_NOTE_MENU_CANCEL_MOVE_PX) {
 			clearTimers();
+			clearContextBlocker();
 		}
 	};
 
 	const onPointerEnd = (ev: PointerEvent) => {
 		if (activePointerId == null || ev.pointerId !== activePointerId) return;
 		clearTimers();
+		clearContextBlocker();
 	};
 
 	const onScrollCancel = () => {
 		if (activePointerId != null) {
 			clearTimers();
+			clearContextBlocker();
 		}
 	};
 
@@ -128,13 +166,15 @@ export function usePakkiNoteCardMenu(options: UsePakkiNoteCardMenuOptions): void
 		if (!canTriggerPakkiNoteContextMenu(ev.target)) return;
 		ev.preventDefault();
 		ev.stopPropagation();
-		options.onOpenDrawer(attachedEl);
+		options.onOpenDrawer(attachedEl, ev.clientX);
 	};
 
 	const detach = () => {
 		clearTimers();
+		clearContextBlocker();
 		if (attachedEl) {
 			attachedEl.removeEventListener('pointerdown', onPointerDown);
+			attachedEl.removeEventListener('touchstart', onTouchStart);
 			attachedEl.removeEventListener('pointermove', onPointerMove);
 			attachedEl.removeEventListener('pointerup', onPointerEnd);
 			attachedEl.removeEventListener('pointercancel', onPointerEnd);
@@ -150,6 +190,7 @@ export function usePakkiNoteCardMenu(options: UsePakkiNoteCardMenuOptions): void
 		if (!el) return;
 		attachedEl = el;
 		el.addEventListener('pointerdown', onPointerDown, { passive: true });
+		el.addEventListener('touchstart', onTouchStart, { passive: true });
 		el.addEventListener('pointermove', onPointerMove, { passive: true });
 		el.addEventListener('pointerup', onPointerEnd, { passive: true });
 		el.addEventListener('pointercancel', onPointerEnd, { passive: true });

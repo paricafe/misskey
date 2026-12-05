@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { cx, h } from './h.js';
 import { PakkiTimelineCustomizer } from './PakkiTimelineCustomizer.js';
 import styles from './pakki-components.module.scss';
@@ -25,6 +25,7 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	onSetOverlay,
 	onScrollToTop,
 }) => {
+	const headerRef = useRef<HTMLElement | null>(null);
 	const tabListWrapRef = useRef<HTMLDivElement | null>(null);
 	const tabListRef = useRef<HTMLDivElement | null>(null);
 	const tabElsRef = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -68,6 +69,21 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		observer.observe(listEl);
 		return () => observer.disconnect();
 	}, [measureIndicator, snapshot.isTimelineRoute, tabsSignature, isMobile]);
+
+	useEffect(() => {
+		const el = headerRef.current;
+		if (!el || !isMobile) return;
+		const guardTouchMove = (ev: globalThis.TouchEvent) => {
+			if (!ev.cancelable) return;
+			const target = ev.target;
+			if (target instanceof Node && tabListWrapRef.current?.contains(target)) return;
+			ev.preventDefault();
+		};
+		el.addEventListener('touchmove', guardTouchMove, { passive: false });
+		return () => {
+			el.removeEventListener('touchmove', guardTouchMove);
+		};
+	}, [isMobile]);
 
 	if (!snapshot.isTimelineRoute) {
 		return null;
@@ -243,7 +259,7 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	);
 
 	if (isMobile) {
-		return h('header', { className: styles.topBar, 'data-pakki-mobile-topbar': 'true' },
+		return h('header', { ref: headerRef, className: styles.topBar, 'data-pakki-topbar': 'true', 'data-pakki-mobile-topbar': 'true' },
 			h('div', { className: styles.mobileTopRow },
 				h('button', {
 					type: 'button',
@@ -293,7 +309,7 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		);
 	}
 
-	return h('header', { className: styles.topBar },
+	return h('header', { className: styles.topBar, 'data-pakki-topbar': 'true' },
 		h('div', { className: styles.topBarRow },
 			tabBarEl,
 

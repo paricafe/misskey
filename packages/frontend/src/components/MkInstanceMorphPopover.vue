@@ -16,7 +16,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	@click.stop.prevent="handleTriggerClick"
 ><span ref="triggerAtEl" :class="$style.triggerAt">@</span><span ref="triggerHostEl" :class="$style.triggerHost">{{ summary.unicodeHost }}</span></button>
 
-<Teleport to="body">
+<Teleport :to="portalTarget">
 	<div
 		v-if="isOpen"
 		ref="popoverEl"
@@ -30,88 +30,91 @@ SPDX-License-Identifier: AGPL-3.0-only
 		@click.stop
 	>
 		<div ref="surfaceEl" :class="$style.surfaceLayer" aria-hidden="true"></div>
-		<span ref="morphAtEl" :class="$style.morphAtGlyph" aria-hidden="true">@</span>
-		<span ref="morphHostEl" :class="$style.morphHostGhost" aria-hidden="true">{{ summary.unicodeHost }}</span>
+		<div ref="clipEl" :class="$style.clipFrame">
+			<span ref="morphAtEl" :class="$style.morphAtGlyph" aria-hidden="true">@</span>
+			<span ref="morphHostEl" :class="$style.morphHostGhost" aria-hidden="true">{{ summary.unicodeHost }}</span>
 
-		<div ref="innerEl" :class="$style.popoverInner">
-			<MkA
-				v-if="isLocal"
-				ref="heroLinkRef"
-				:to="summary.instanceHref"
-				:class="$style.heroLink"
-				data-instance-morph-logo-link="true"
-				@click="closeImmediate"
-			>
-				<span :class="$style.heroLogoWrap">
-					<img v-if="summary.iconUrl" :src="summary.iconUrl" alt="" :class="$style.heroAmbient" aria-hidden="true">
-					<img v-if="summary.iconUrl" :src="summary.iconUrl" :alt="summary.name" :class="$style.heroLogoImg">
-					<span v-else :class="$style.heroFallbackIcon"><i class="ti ti-server"></i></span>
-				</span>
-			</MkA>
-			<a
-				v-else
-				ref="heroLinkRef"
-				:href="summary.instanceHref"
-				target="_blank"
-				rel="noopener noreferrer"
-				:class="$style.heroLink"
-				data-instance-morph-logo-link="true"
-				@click="closeImmediate"
-			>
-				<span :class="$style.heroLogoWrap">
-					<img v-if="summary.iconUrl" :src="summary.iconUrl" alt="" :class="$style.heroAmbient" aria-hidden="true">
-					<img v-if="summary.iconUrl" :src="summary.iconUrl" :alt="summary.name" :class="$style.heroLogoImg">
-					<span v-else :class="$style.heroFallbackIcon"><i class="ti ti-server"></i></span>
-				</span>
-			</a>
-
-			<div ref="bodyRowsEl" :class="$style.bodyRows" data-instance-morph-rows="true">
+			<div ref="innerEl" :class="$style.popoverInner">
 				<MkA
 					v-if="isLocal"
+					ref="heroLinkRef"
 					:to="summary.instanceHref"
-					:class="$style.nameLink"
-					data-instance-morph-name="true"
+					:class="$style.heroLink"
+					data-instance-morph-logo-link="true"
 					@click="closeImmediate"
 				>
-					<span ref="nameTextEl" :class="$style.nameText" :style="instanceNameStyle ?? undefined">{{ summary.name }}</span>
-					<span ref="externalIconEl" :class="$style.externalIconWrap">
-						<i class="ti ti-arrow-up-right" :class="$style.externalIcon"></i>
+					<span :class="$style.heroLogoWrap">
+						<img v-if="summary.iconUrl" :src="summary.iconUrl" alt="" :class="$style.heroAmbient" aria-hidden="true">
+						<img v-if="summary.iconUrl" :src="summary.iconUrl" :alt="summary.name" :class="$style.heroLogoImg">
+						<span v-else :class="$style.heroFallbackIcon"><i class="ti ti-server"></i></span>
 					</span>
 				</MkA>
 				<a
 					v-else
+					ref="heroLinkRef"
 					:href="summary.instanceHref"
 					target="_blank"
 					rel="noopener noreferrer"
-					:class="$style.nameLink"
-					data-instance-morph-name="true"
+					:class="$style.heroLink"
+					data-instance-morph-logo-link="true"
 					@click="closeImmediate"
 				>
-					<span ref="nameTextEl" :class="$style.nameText" :style="instanceNameStyle ?? undefined">{{ summary.name }}</span>
-					<span ref="externalIconEl" :class="$style.externalIconWrap">
-						<i class="ti ti-arrow-up-right" :class="$style.externalIcon"></i>
+					<span :class="$style.heroLogoWrap">
+						<img v-if="summary.iconUrl" :src="summary.iconUrl" alt="" :class="$style.heroAmbient" aria-hidden="true">
+						<img v-if="summary.iconUrl" :src="summary.iconUrl" :alt="summary.name" :class="$style.heroLogoImg">
+						<span v-else :class="$style.heroFallbackIcon"><i class="ti ti-server"></i></span>
 					</span>
 				</a>
 
-				<div ref="softwareRowEl" :class="$style.softwareRow" data-instance-morph-software="true">
-					{{ softwareLineText }}
-				</div>
+				<div ref="bodyRowsEl" :class="$style.bodyRows" data-instance-morph-rows="true">
+					<MkA
+						v-if="isLocal"
+						:to="summary.instanceHref"
+						:class="$style.nameLink"
+						data-instance-morph-name="true"
+						@click="closeImmediate"
+					>
+						<span ref="nameTextEl" :class="$style.nameText" :style="instanceNameStyle ?? undefined">{{ summary.name }}</span>
+						<span ref="externalIconEl" :class="$style.externalIconWrap">
+							<i class="ti ti-arrow-up-right" :class="$style.externalIcon"></i>
+						</span>
+					</MkA>
+					<a
+						v-else
+						:href="summary.instanceHref"
+						target="_blank"
+						rel="noopener noreferrer"
+						:class="$style.nameLink"
+						data-instance-morph-name="true"
+						@click="closeImmediate"
+					>
+						<span ref="nameTextEl" :class="$style.nameText" :style="instanceNameStyle ?? undefined">{{ summary.name }}</span>
+						<span ref="externalIconEl" :class="$style.externalIconWrap">
+							<i class="ti ti-arrow-up-right" :class="$style.externalIcon"></i>
+						</span>
+					</a>
 
-				<MkA
-					ref="infoLinkRef"
-					:to="summary.serverInfoRoute"
-					:class="$style.infoLink"
-					data-instance-morph-info-link="true"
-					@click="closeImmediate"
-				>
-					<span :class="$style.infoLinkLeft">
-						<i class="ti ti-info-circle"></i>
-						<span>{{ i18n.ts.instanceInfo }}</span>
-					</span>
-					<i class="ti ti-chevron-right" :class="$style.infoChevron"></i>
-				</MkA>
+					<div ref="softwareRowEl" :class="$style.softwareRow" data-instance-morph-software="true">
+						{{ softwareLineText }}
+					</div>
+
+					<MkA
+						ref="infoLinkRef"
+						:to="summary.serverInfoRoute"
+						:class="$style.infoLink"
+						data-instance-morph-info-link="true"
+						@click="closeImmediate"
+					>
+						<span :class="$style.infoLinkLeft">
+							<i class="ti ti-info-circle"></i>
+							<span>{{ i18n.ts.instanceInfo }}</span>
+						</span>
+						<i class="ti ti-chevron-right" :class="$style.infoChevron"></i>
+					</MkA>
+				</div>
 			</div>
 		</div>
+		<div ref="borderEl" :class="$style.surfaceBorder" aria-hidden="true"></div>
 	</div>
 </Teleport>
 </template>
@@ -120,6 +123,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { computed, ref, watch } from 'vue';
 import type { CSSProperties } from 'vue';
 import type * as Misskey from 'misskey-js';
+import { computeEffectiveTriggerOpacity } from '@pakki/mfm/morph-popover-portal.js';
 import {
 	computeSharedLeftAlignedTransform,
 	computeSharedSlotTransform,
@@ -142,6 +146,7 @@ type InstanceMorphPlan = {
 	triggerHost: RelativeSlotRect;
 	heroLink: RelativeSlotRect;
 	nameText: RelativeSlotRect;
+	triggerOpacity: number;
 };
 
 function resolveHtmlEl(node: unknown): HTMLElement | null {
@@ -166,6 +171,8 @@ const triggerAtEl = ref<HTMLSpanElement | null>(null);
 const triggerHostEl = ref<HTMLSpanElement | null>(null);
 const popoverEl = ref<HTMLDivElement | null>(null);
 const surfaceEl = ref<HTMLDivElement | null>(null);
+const clipEl = ref<HTMLDivElement | null>(null);
+const borderEl = ref<HTMLDivElement | null>(null);
 const innerEl = ref<HTMLDivElement | null>(null);
 const morphAtEl = ref<HTMLSpanElement | null>(null);
 const morphHostEl = ref<HTMLSpanElement | null>(null);
@@ -225,13 +232,24 @@ function capturePlan({ anchorBox, targetBox }: { anchorBox: MorphRectBox; target
 	const triggerHost = toRelativeSlot(hostNode.getBoundingClientRect(), anchorBox);
 	const heroLink = toRelativeSlot(heroNode.getBoundingClientRect(), targetBox);
 	const nameText = toRelativeSlot(nameNode.getBoundingClientRect(), targetBox);
-	morphPlan = { triggerAt, triggerHost, heroLink, nameText };
-
 	const anchorNode = anchorEl.value;
+	const portalHostEl = popoverEl.value?.parentElement ?? null;
+	const baseSelfOpacity = props.muted ? 0.5 : 1;
+	const triggerOpacity = anchorNode
+		? (anchorNode.style.opacity !== '0'
+			? computeEffectiveTriggerOpacity(anchorNode, portalHostEl)
+			: (morphPlan?.triggerOpacity ?? (anchorNode.parentElement
+				? computeEffectiveTriggerOpacity(anchorNode.parentElement, portalHostEl) * baseSelfOpacity
+				: baseSelfOpacity)))
+		: baseSelfOpacity;
+	morphPlan = { triggerAt, triggerHost, heroLink, nameText, triggerOpacity };
+
 	if (anchorNode) {
 		const cs = window.getComputedStyle(anchorNode);
 		for (const ghost of [morphAtEl.value, morphHostEl.value]) {
 			if (!ghost) continue;
+			ghost.style.fontFamily = cs.fontFamily;
+			ghost.style.fontStyle = cs.fontStyle;
 			ghost.style.fontSize = cs.fontSize;
 			ghost.style.fontWeight = cs.fontWeight;
 			ghost.style.lineHeight = cs.lineHeight;
@@ -248,8 +266,8 @@ function capturePlan({ anchorBox, targetBox }: { anchorBox: MorphRectBox; target
 	}
 }
 
-function applyMorphFrame({ progress, phase, anchorBox, curBox, targetBox }: MorphFramePayload): void {
-	const baseTriggerOpacity = props.muted ? 0.5 : 1;
+function applyMorphFrame({ progress, phase, anchorBox, curBox, contentBox, targetBox }: MorphFramePayload): void {
+	const baseTriggerOpacity = morphPlan?.triggerOpacity ?? (props.muted ? 0.5 : 1);
 
 	if (phase === 'closed') {
 		morphPlan = null;
@@ -258,6 +276,7 @@ function applyMorphFrame({ progress, phase, anchorBox, curBox, targetBox }: Morp
 
 	const pop = popoverEl.value;
 	const surface = surfaceEl.value;
+	const border = borderEl.value;
 	const hero = resolveHtmlEl(heroLinkRef.value);
 	const nameNode = nameTextEl.value;
 	const extNode = externalIconEl.value;
@@ -272,6 +291,7 @@ function applyMorphFrame({ progress, phase, anchorBox, curBox, targetBox }: Morp
 			pop.style.setProperty('--morph-surface', '1');
 		}
 		if (surface) surface.style.opacity = '1';
+		if (border) border.style.opacity = '1';
 		if (atGhost) {
 			atGhost.style.opacity = '0';
 			atGhost.style.transform = '';
@@ -298,14 +318,17 @@ function applyMorphFrame({ progress, phase, anchorBox, curBox, targetBox }: Morp
 	}
 
 	const p = Math.max(0, Math.min(1, progress));
-	const surfaceOp = remapProgress(p, 0.03, 0.42);
-	const handoffIn = remapProgress(p, 0, 0.08);
+	const surfaceOp = remapProgress(p, 0.03, 0.36);
+	const handoffIn = 1;
 	if (pop) {
 		pop.style.opacity = '1';
 		pop.style.setProperty('--morph-surface', surfaceOp.toFixed(3));
 	}
 	if (surface) {
 		surface.style.opacity = surfaceOp.toFixed(3);
+	}
+	if (border) {
+		border.style.opacity = surfaceOp.toFixed(3);
 	}
 
 	const plan = morphPlan;
@@ -314,8 +337,8 @@ function applyMorphFrame({ progress, phase, anchorBox, curBox, targetBox }: Morp
 		const atStartCy = anchorBox.top + plan.triggerAt.y + plan.triggerAt.height / 2;
 		const heroEndCx = targetBox.left + plan.heroLink.x + plan.heroLink.width / 2;
 		const heroEndCy = targetBox.top + plan.heroLink.y + plan.heroLink.height / 2;
-		const atCx = lerp(atStartCx, heroEndCx, p) - curBox.left;
-		const atCy = lerp(atStartCy, heroEndCy, p) - curBox.top;
+		const atCx = lerp(atStartCx, heroEndCx, p) - contentBox.left;
+		const atCy = lerp(atStartCy, heroEndCy, p) - contentBox.top;
 
 		if (atGhost) {
 			const atFadeOut = 1 - remapProgress(p, 0.14, 0.54);
@@ -330,6 +353,7 @@ function applyMorphFrame({ progress, phase, anchorBox, curBox, targetBox }: Morp
 				endSlot: plan.heroLink,
 				anchorBox,
 				curBox,
+				contentBox,
 				targetBox,
 				progress: p,
 			});
@@ -346,8 +370,8 @@ function applyMorphFrame({ progress, phase, anchorBox, curBox, targetBox }: Morp
 		if (hostGhost) {
 			const hostFadeOut = 1 - remapProgress(p, 0.14, 0.56);
 			const hostScale = lerp(1, plan.nameText.height / Math.max(1, plan.triggerHost.height), p);
-			const hx = lerp(hostStartLeft, nameEndLeft, p) - curBox.left;
-			const hy = lerp(hostStartCy, nameEndCy, p) - curBox.top - plan.triggerHost.height / 2;
+			const hx = lerp(hostStartLeft, nameEndLeft, p) - contentBox.left;
+			const hy = lerp(hostStartCy, nameEndCy, p) - contentBox.top - plan.triggerHost.height / 2;
 			hostGhost.style.opacity = (baseTriggerOpacity * handoffIn * hostFadeOut).toFixed(3);
 			hostGhost.style.transform = `translate3d(${hx.toFixed(2)}px, ${hy.toFixed(2)}px, 0) scale(${hostScale.toFixed(4)})`;
 		}
@@ -358,6 +382,7 @@ function applyMorphFrame({ progress, phase, anchorBox, curBox, targetBox }: Morp
 				endSlot: plan.nameText,
 				anchorBox,
 				curBox,
+				contentBox,
 				targetBox,
 				progress: p,
 			});
@@ -387,12 +412,16 @@ const {
 	isOpen,
 	phase,
 	zIndex,
+	portalTarget,
 	open,
 	closeImmediate,
 	recomputeSize,
 } = useMorphPopover({
 	anchorEl,
 	popoverEl,
+	surfaceEl,
+	clipEl,
+	borderEl,
 	innerEl,
 	minWidth: 264,
 	maxWidth: 356,
@@ -472,19 +501,22 @@ async function handleTriggerClick(): Promise<void> {
 	left: 0;
 	top: 0;
 	box-sizing: border-box;
-	overflow: hidden;
 	transform-origin: 0 0;
 	border-radius: 24px;
 	corner-shape: round;
 	background: transparent;
-	box-shadow: 0 14px 36px rgb(15 23 42 / calc(0.16 * var(--morph-surface, 0)));
-	will-change: transform, width, height;
+	will-change: transform;
 
 	&[data-morph-state='measuring'] {
 		width: max-content;
 		height: auto;
 		opacity: 0;
 		pointer-events: none;
+
+		.clipFrame {
+			width: max-content;
+			height: auto;
+		}
 	}
 }
 
@@ -497,11 +529,38 @@ async function handleTriggerClick(): Promise<void> {
 	background: var(--inst-bg);
 	-webkit-backdrop-filter: saturate(140%) blur(24px);
 	backdrop-filter: saturate(140%) blur(24px);
-	border: 1px solid var(--inst-border);
-	box-shadow: inset 0 0.5px 0 var(--inst-specular);
 	box-sizing: border-box;
 	pointer-events: none;
-	will-change: opacity;
+	will-change: opacity, clip-path;
+}
+
+.clipFrame {
+	position: relative;
+	z-index: 1;
+	width: 100%;
+	height: 100%;
+	border-radius: inherit;
+	corner-shape: inherit;
+	background: transparent;
+	overflow: hidden;
+	will-change: clip-path;
+}
+
+.surfaceBorder {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 2;
+	box-sizing: border-box;
+	contain: layout style;
+	border-radius: 24px;
+	corner-shape: round;
+	background: transparent;
+	border: 1px solid var(--inst-border);
+	box-shadow: inset 0 0.5px 0 var(--inst-specular), 0 14px 36px rgb(15 23 42 / calc(0.16 * var(--morph-surface, 0)));
+	pointer-events: none;
+	transform-origin: 0 0;
+	will-change: transform, width, height, opacity;
 }
 
 .morphAtGlyph,
@@ -708,7 +767,10 @@ async function handleTriggerClick(): Promise<void> {
 		--inst-hover-bg: rgba(255, 255, 255, 0.08);
 		--inst-hover-bg-strong: rgba(255, 255, 255, 0.14);
 		--inst-specular: rgba(255, 255, 255, 0.12);
-		box-shadow: 0 16px 40px rgb(0 0 0 / calc(0.42 * var(--morph-surface, 0)));
+	}
+
+	.surfaceBorder {
+		box-shadow: inset 0 0.5px 0 var(--inst-specular), 0 16px 40px rgb(0 0 0 / calc(0.42 * var(--morph-surface, 0)));
 	}
 }
 </style>

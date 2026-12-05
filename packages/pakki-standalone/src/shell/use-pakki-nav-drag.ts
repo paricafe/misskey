@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { PakkiBridgeActions, PakkiNavItem } from '@/core/types.js';
+import { acquirePakkiSelectionSuppression } from '@/core/motion.js';
 import {
 	PAKKI_NAV_CANCEL_MOVE_PX,
 	PAKKI_NAV_LONG_PRESS_MS,
@@ -69,6 +70,7 @@ export function usePakkiNavDrag({
 	const swallowClickCleanupRef = useRef<(() => void) | null>(null);
 	const clickCleanupTimerRef = useRef<number | null>(null);
 	const prevUserSelectRef = useRef<string | null>(null);
+	const releaseSelectSuppressRef = useRef<(() => void) | null>(null);
 	const drawerScrollLockRef = useRef<{ el: HTMLElement; prevOverflowY: string } | null>(null);
 	const touchPreventRef = useRef<(() => void) | null>(null);
 	const cleanupWindowListenersRef = useRef<(() => void) | null>(null);
@@ -98,6 +100,8 @@ export function usePakkiNavDrag({
 	}, []);
 
 	const restoreUserSelect = useCallback(() => {
+		releaseSelectSuppressRef.current?.();
+		releaseSelectSuppressRef.current = null;
 		if (prevUserSelectRef.current !== null) {
 			window.document.body.style.userSelect = prevUserSelectRef.current;
 			prevUserSelectRef.current = null;
@@ -188,6 +192,7 @@ export function usePakkiNavDrag({
 		if (ev.pointerType === 'mouse' && ev.button !== 0) return;
 
 		resetDrag(false);
+		releaseSelectSuppressRef.current = acquirePakkiSelectionSuppression();
 
 		const rect = ev.currentTarget.getBoundingClientRect();
 		const pending: PendingPress = {
@@ -203,7 +208,7 @@ export function usePakkiNavDrag({
 		pendingRef.current = pending;
 
 		const preventContextMenu = (menuEv: MouseEvent) => {
-			if (activeRef.current) {
+			if (pendingRef.current || activeRef.current) {
 				menuEv.preventDefault();
 			}
 		};

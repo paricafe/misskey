@@ -47,19 +47,22 @@
 	left: 0;
 	top: 0;
 	box-sizing: border-box;
-	overflow: hidden;
 	transform-origin: 0 0;
 	border-radius: 24px;
 	corner-shape: round;
 	background: transparent;
-	box-shadow: 0 14px 36px rgb(15 23 42 / calc(0.16 * var(--morph-surface, 0)));
-	will-change: transform, width, height;
+	will-change: transform;
 
 	&[data-morph-state='measuring'] {
 		width: max-content;
 		height: auto;
 		opacity: 0;
 		pointer-events: none;
+
+		.clipFrame {
+			width: max-content;
+			height: auto;
+		}
 	}
 }
 
@@ -72,11 +75,38 @@
 	background: var(--inst-bg);
 	-webkit-backdrop-filter: saturate(140%) blur(24px);
 	backdrop-filter: saturate(140%) blur(24px);
-	border: 1px solid var(--inst-border);
-	box-shadow: inset 0 0.5px 0 var(--inst-specular);
 	box-sizing: border-box;
 	pointer-events: none;
-	will-change: opacity;
+	will-change: opacity, clip-path;
+}
+
+.clipFrame {
+	position: relative;
+	z-index: 1;
+	width: 100%;
+	height: 100%;
+	border-radius: inherit;
+	corner-shape: inherit;
+	background: transparent;
+	overflow: hidden;
+	will-change: clip-path;
+}
+
+.surfaceBorder {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 2;
+	box-sizing: border-box;
+	contain: layout style;
+	border-radius: 24px;
+	corner-shape: round;
+	background: transparent;
+	border: 1px solid var(--inst-border);
+	box-shadow: inset 0 0.5px 0 var(--inst-specular), 0 14px 36px rgb(15 23 42 / calc(0.16 * var(--morph-surface, 0)));
+	pointer-events: none;
+	transform-origin: 0 0;
+	will-change: transform, width, height, opacity;
 }
 
 .morphAtGlyph,
@@ -283,6 +313,9 @@
 		--inst-hover-bg: rgba(255, 255, 255, 0.08);
 		--inst-hover-bg-strong: rgba(255, 255, 255, 0.14);
 		--inst-specular: rgba(255, 255, 255, 0.12);
-		box-shadow: 0 16px 40px rgb(0 0 0 / calc(0.42 * var(--morph-surface, 0)));
+	}
+
+	.surfaceBorder {
+		box-shadow: inset 0 0.5px 0 var(--inst-specular), 0 16px 40px rgb(0 0 0 / calc(0.42 * var(--morph-surface, 0)));
 	}
 }

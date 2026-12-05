@@ -22,6 +22,47 @@ function dampPullDistance(raw: number): number {
 	return Math.min(MAX_VISUAL_PULL_PX, Math.round(raw / (1.5 + raw / 170)));
 }
 
+function hasScrolledNestedContainer(target: EventTarget | null, boundary: HTMLElement | null): boolean {
+	if (typeof window === 'undefined' || !(target instanceof Element)) return false;
+	let el: HTMLElement | null = target instanceof HTMLElement ? target : target.parentElement;
+	while (el && el !== boundary && el !== window.document.body && el !== window.document.documentElement) {
+		const cs = window.getComputedStyle(el);
+		const oy = cs.overflowY;
+		if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 2 && el.scrollTop > 1) {
+			return true;
+		}
+		el = el.parentElement;
+	}
+	return false;
+}
+
+function isPtrBlockedByOverlay(target: EventTarget | null): boolean {
+	if (getTopDismissableLayerZIndex() > 0) return true;
+	if (typeof window === 'undefined') return false;
+	if (window.document.querySelector('[data-pakki-note-action-drawer-root], [data-pakki-drawer-open="true"]')) {
+		return true;
+	}
+	if (target instanceof Element && target.closest('._modalBg, ._popup, [role="dialog"], [data-pakki-layer-z]')) {
+		return true;
+	}
+	return false;
+}
+
+function readPtrTouchPoint(touch: {
+	clientX?: number;
+	clientY?: number;
+	screenX?: number;
+	screenY?: number;
+}): { x: number; y: number } {
+	const rx = touch.clientX;
+	const sx = touch.screenX ?? 0;
+	const x = rx != null && Number.isFinite(rx) && (rx !== 0 || sx === 0) ? rx : sx;
+	const ry = touch.clientY;
+	const sy = touch.screenY ?? 0;
+	const y = ry != null && Number.isFinite(ry) && (ry !== 0 || sy === 0) ? ry : sy;
+	return { x, y };
+}
+
 export const PullToRefresh = memo(({
 	onRefresh,
 	enabled = true,
@@ -46,16 +87,28 @@ export const PullToRefresh = memo(({
 		const root = rootRef.current;
 		if (!active || !root) return;
 
+		type PtrTouchPhase = 'idle' | 'watching' | 'ready' | 'pulling';
 		const spring = new Spring1D(0);
 		let disposed = false;
-		let tracking = false;
+		let ptrPhase: PtrTouchPhase = 'idle';
 		let activeTouchId: number | null = null;
 		let startY = 0;
 		let startX = 0;
+		let lastY = 0;
+		let pullAnchorY = 0;
 		let crossedThreshold = false;
 		let refreshing = false;
+		let windowListenersAttached = false;
 
 		const findScroller = (): HTMLElement | null => getShellScrollElement() ?? root.closest('[data-pakki-shell="true"]') ?? null;
+
+		const detachWindowListeners = () => {
+			if (!windowListenersAttached) return;
+			windowListenersAttached = false;
+			window.removeEventListener('touchmove', onTouchMove);
+			window.removeEventListener('touchend', onTouchEnd);
+			window.removeEventListener('touchcancel', onTouchCancel);
+		};
 
 		const writePullFrame = (visualPx: number, spinning: boolean) => {
 			const ind = indicatorRef.current;
@@ -96,58 +149,108 @@ export const PullToRefresh = memo(({
 			}
 		};
 
-		const onTouchStart = (ev: TouchEvent) => {
-			if (refreshing || ev.touches.length !== 1 || getTopDismissableLayerZIndex() > 0 || isHorizontalGestureActive()) return;
-			const scroller = findScroller();
-			if (scroller && scroller.scrollTop > 1) return;
-			const t = ev.touches[0];
-			spring.stop();
-			tracking = true;
-			activeTouchId = t.identifier;
-			startX = t.screenX;
-			startY = t.screenY;
-			crossedThreshold = false;
-		};
-
 		const onTouchMove = (ev: TouchEvent) => {
-			if (!tracking || activeTouchId == null) return;
-			if (isHorizontalGestureActive()) {
-				tracking = false;
-				spring.animateTo({ to: 0, config: SPRING_PRESETS.rebound, onWrite: (v) => writePullFrame(v, false) });
-				return;
-			}
-			const t = Array.from(ev.touches).find((x) => x.identifier === activeTouchId);
-			if (!t) return;
-			const scroller = findScroller();
-			const dy = t.screenY - startY;
-			const dx = t.screenX - startX;
-			if (scroller && scroller.scrollTop > 2) {
-				tracking = false;
-				writePullFrame(0, false);
-				return;
-			}
-			if (dy <= 4 && !crossedThreshold && spring.value === 0) return;
-			if (Math.abs(dx) > Math.abs(dy) * 1.15 && spring.value < 8) {
-				tracking = false;
-				return;
-			}
-			const visual = dampPullDistance(dy);
-			spring.setImmediate(visual);
-			writePullFrame(visual, false);
-
-			const ready = dy >= RAW_FIRE_THRESHOLD_PX;
-			if (ready && !crossedThreshold) {
-				crossedThreshold = true;
-				hapticTick('tap');
-			} else if (!ready) {
+			if (ptrPhase === 'idle') return;
+			if (ev.touches.length !== 1 || isHorizontalGestureActive() || isPtrBlockedByOverlay(ev.target)) {
+				const wasPulling = ptrPhase === 'pulling';
+				ptrPhase = 'idle';
+				activeTouchId = null;
 				crossedThreshold = false;
+				detachWindowListeners();
+				if (wasPulling || spring.value > 0) {
+					spring.animateTo({ to: 0, config: SPRING_PRESETS.rebound, onWrite: (v) => writePullFrame(v, false) });
+				}
+				return;
+			}
+			const touches = Array.from(ev.touches);
+			const t = activeTouchId != null
+				? (touches.find((x) => x.identifier === activeTouchId) ?? touches[0])
+				: touches[0];
+			if (!t) return;
+
+			const pt = readPtrTouchPoint(t);
+			const stepDy = pt.y - lastY;
+			lastY = pt.y;
+
+			if (ptrPhase !== 'pulling') {
+				const totalDx = Math.abs(pt.x - startX);
+				const totalDy = Math.abs(pt.y - startY);
+				if (totalDx > 10 && totalDx > totalDy * 1.15) {
+					ptrPhase = 'idle';
+					activeTouchId = null;
+					detachWindowListeners();
+					return;
+				}
+			}
+
+			const scroller = findScroller();
+			const scrollTop = scroller ? scroller.scrollTop : window.scrollY;
+
+			if (ptrPhase === 'watching') {
+				if (hasScrolledNestedContainer(ev.target, scroller)) return;
+				if (scrollTop <= 1 && stepDy > 0) {
+					ptrPhase = 'ready';
+					pullAnchorY = pt.y;
+					if (ev.cancelable) ev.preventDefault();
+				}
+				return;
+			}
+
+			if (ptrPhase === 'ready') {
+				if (scrollTop > 2) {
+					ptrPhase = 'watching';
+					return;
+				}
+				const rawPull = pt.y - pullAnchorY;
+				if (rawPull < -4) {
+					ptrPhase = 'watching';
+					return;
+				}
+				if (rawPull <= 0) return;
+				spring.stop();
+				ptrPhase = 'pulling';
+			}
+
+			if (ptrPhase === 'pulling') {
+				if (scrollTop > 2 + spring.value) {
+					ptrPhase = 'watching';
+					crossedThreshold = false;
+					spring.setImmediate(0);
+					writePullFrame(0, false);
+					return;
+				}
+				const rawPull = pt.y - pullAnchorY;
+				if (rawPull <= 0) {
+					crossedThreshold = false;
+					spring.setImmediate(0);
+					writePullFrame(0, false);
+					ptrPhase = scrollTop <= 1 ? 'ready' : 'watching';
+					return;
+				}
+				if (ev.cancelable) ev.preventDefault();
+				const visual = dampPullDistance(rawPull);
+				spring.setImmediate(visual);
+				writePullFrame(visual, false);
+
+				const ready = rawPull >= RAW_FIRE_THRESHOLD_PX;
+				if (ready && !crossedThreshold) {
+					crossedThreshold = true;
+					hapticTick('tap');
+				} else if (!ready) {
+					crossedThreshold = false;
+				}
 			}
 		};
 
 		const onTouchEnd = () => {
-			if (!tracking) return;
-			tracking = false;
+			detachWindowListeners();
+			const wasPulling = ptrPhase === 'pulling';
+			ptrPhase = 'idle';
 			activeTouchId = null;
+			if (!wasPulling) {
+				crossedThreshold = false;
+				return;
+			}
 			if (crossedThreshold) {
 				void startRefresh();
 			} else {
@@ -160,28 +263,48 @@ export const PullToRefresh = memo(({
 		};
 
 		const onTouchCancel = () => {
-			if (!tracking) return;
-			tracking = false;
+			detachWindowListeners();
+			const wasPulling = ptrPhase === 'pulling';
+			ptrPhase = 'idle';
 			activeTouchId = null;
 			crossedThreshold = false;
-			spring.animateTo({
-				to: 0,
-				config: SPRING_PRESETS.rebound,
-				onWrite: (v) => writePullFrame(v, false),
-			});
+			if (wasPulling || spring.value > 0) {
+				spring.animateTo({
+					to: 0,
+					config: SPRING_PRESETS.rebound,
+					onWrite: (v) => writePullFrame(v, false),
+				});
+			}
+		};
+
+		const onTouchStart = (ev: TouchEvent) => {
+			if (refreshing || ev.touches.length !== 1 || isHorizontalGestureActive() || isPtrBlockedByOverlay(ev.target)) return;
+			const scroller = findScroller();
+			if (hasScrolledNestedContainer(ev.target, scroller)) return;
+			const t = ev.touches[0]!;
+			const pt = readPtrTouchPoint(t);
+			const curScrollTop = scroller ? scroller.scrollTop : window.scrollY;
+			spring.stop();
+			detachWindowListeners();
+			ptrPhase = curScrollTop <= 1 ? 'ready' : 'watching';
+			activeTouchId = t.identifier ?? null;
+			startX = pt.x;
+			startY = pt.y;
+			lastY = pt.y;
+			pullAnchorY = pt.y;
+			crossedThreshold = false;
+			windowListenersAttached = true;
+			window.addEventListener('touchmove', onTouchMove, { passive: false });
+			window.addEventListener('touchend', onTouchEnd, { passive: true });
+			window.addEventListener('touchcancel', onTouchCancel, { passive: true });
 		};
 
 		root.addEventListener('touchstart', onTouchStart, { passive: true });
-		root.addEventListener('touchmove', onTouchMove, { passive: true });
-		root.addEventListener('touchend', onTouchEnd, { passive: true });
-		root.addEventListener('touchcancel', onTouchCancel, { passive: true });
 		return () => {
 			disposed = true;
+			detachWindowListeners();
 			spring.stop();
 			root.removeEventListener('touchstart', onTouchStart);
-			root.removeEventListener('touchmove', onTouchMove);
-			root.removeEventListener('touchend', onTouchEnd);
-			root.removeEventListener('touchcancel', onTouchCancel);
 		};
 	}, [active]);
 

@@ -7,6 +7,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as mfm from 'mfm-js';
 import type * as Misskey from 'misskey-js';
 import {
+	computeMorphFrameGeometry,
+	computeEffectiveBottom,
+	resolveMorphPortalHost,
+} from '../src/mfm/morph-popover-portal.js';
+import {
 	clearMfmParseCacheForTest,
 	clearRemoteInstanceCacheForTest,
 	collectConsecutiveMentionGroup,
@@ -191,7 +196,7 @@ describe('Batch 1.3 MFM & Morph Popover pure logic', () => {
 			targetBox,
 			progress: 0.5,
 		});
-		expect(fanMidSecond.rotateDeg).toBeCloseTo(26, 4);
+		expect(fanMidSecond.rotateDeg).toBeCloseTo(14, 4);
 
 		const fanEndOverflow = computeClockwiseAvatarFanTransform({
 			index: 6,
@@ -277,5 +282,74 @@ describe('Batch 1.3 MFM & Morph Popover pure logic', () => {
 		expect(contrastAgainst(lightened, 0.015)).toBeGreaterThanOrEqual(4.5);
 
 		expect(getInstanceNameStyle('#86b300', false)?.color).toBeTruthy();
+	});
+
+	it('resolves intermediate shell portal hosts, FAB clearance bottom, and zero-shift clip geometry', () => {
+		const origUi = window.document.body.dataset.ui;
+		window.document.body.dataset.ui = 'pakki';
+		const stage = window.document.createElement('div');
+		stage.setAttribute('data-pakki-stage', 'true');
+		const anchorInStage = window.document.createElement('button');
+		stage.appendChild(anchorInStage);
+		window.document.body.appendChild(stage);
+
+		const pageSlot = window.document.createElement('div');
+		pageSlot.id = 'pakki-page-slot';
+		const pageScrollable = window.document.createElement('div');
+		pageScrollable.className = '_pageScrollable';
+		const anchorInPage = window.document.createElement('button');
+		pageScrollable.appendChild(anchorInPage);
+		pageSlot.appendChild(pageScrollable);
+		stage.appendChild(pageSlot);
+
+		const modalBg = window.document.createElement('div');
+		modalBg.className = '_modalBg';
+		const anchorInModal = window.document.createElement('button');
+		modalBg.appendChild(anchorInModal);
+		window.document.body.appendChild(modalBg);
+
+		try {
+			const stageRes = resolveMorphPortalHost(anchorInStage, () => 999);
+			expect(stageRes.host).toBe(stage);
+			expect(stageRes.zIndex).toBe(22);
+
+			const pageRes = resolveMorphPortalHost(anchorInPage, () => 999);
+			expect(pageRes.host).toBe(pageScrollable);
+			expect(pageRes.zIndex).toBe(1);
+
+			const modalRes = resolveMorphPortalHost(anchorInModal, () => 12345);
+			expect(modalRes.host).toBe(window.document.body);
+			expect(modalRes.zIndex).toBe(12345);
+
+			const safeWithFab = {
+				top: 64,
+				bottom: 770,
+				left: 8,
+				right: 382,
+				isInsideModal: false,
+				fabRect: { left: 324, top: 706, right: 376, bottom: 758 },
+			};
+			expect(computeEffectiveBottom(safeWithFab, 80, 260)).toBe(696);
+			expect(computeEffectiveBottom(safeWithFab, 12, 200)).toBe(770);
+
+			const geom = computeMorphFrameGeometry(
+				{ left: 120, top: 204, width: 64, height: 22 },
+				{ left: 100, top: 200, width: 280, height: 140 },
+				{ x: 10, y: 20 },
+			);
+			expect(geom.popLeft).toBe(100);
+			expect(geom.popTop).toBe(200);
+			expect(geom.translateX).toBe(90);
+			expect(geom.translateY).toBe(180);
+			expect(geom.inL).toBe(20);
+			expect(geom.inT).toBe(4);
+			expect(geom.inR).toBe(196);
+			expect(geom.inB).toBe(114);
+		} finally {
+			stage.remove();
+			modalBg.remove();
+			if (origUi !== undefined) window.document.body.dataset.ui = origUi;
+			else delete window.document.body.dataset.ui;
+		}
 	});
 });

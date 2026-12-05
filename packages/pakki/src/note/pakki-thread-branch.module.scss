@@ -186,6 +186,34 @@
 	}
 }
 
+.branchCountBtn {
+	gap: 5px;
+	min-height: 28px;
+	padding: 4px 12px;
+	border-radius: 999px;
+	corner-shape: round;
+	font-size: 0.86em;
+	font-weight: 700;
+	line-height: 1;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+}
+
+.branchCountBtnExpanded {
+	background: color-mix(in srgb, var(--MI_THEME-accent) 12%, var(--pakki-surface-control));
+}
+
+.branchActionIcon {
+	font-size: 17px;
+	line-height: 1;
+}
+
+.branchActionCount {
+	font-variant-numeric: tabular-nums;
+	line-height: 1;
+}
+
 @container (max-width: 450px) {
 	.subNode {
 		padding: 14px var(--pakki-thread-edge-px, 16px) 0 var(--pakki-thread-px, 16px) !important;

@@ -25,6 +25,7 @@ import {
 	type RelativeSlotRect,
 } from '@/mfm/morph-popover-geometry.js';
 import { useMorphPopover, type MorphFramePayload } from '@/mfm/use-morph-popover.js';
+import { computeEffectiveTriggerOpacity } from '@/motion/layers.js';
 import { cx } from '@/shell/h.js';
 import { Icon } from '@/ui/Icon.js';
 
@@ -41,6 +42,7 @@ type InstanceMorphPlan = {
 	triggerHost: RelativeSlotRect;
 	heroLink: RelativeSlotRect;
 	nameText: RelativeSlotRect;
+	triggerOpacity: number;
 };
 
 export const InstanceMorphPopover = memo(({
@@ -55,6 +57,8 @@ export const InstanceMorphPopover = memo(({
 	const triggerHostEl = useRef<HTMLSpanElement | null>(null);
 	const popoverEl = useRef<HTMLDivElement | null>(null);
 	const surfaceEl = useRef<HTMLDivElement | null>(null);
+	const clipEl = useRef<HTMLDivElement | null>(null);
+	const borderEl = useRef<HTMLDivElement | null>(null);
 	const innerEl = useRef<HTMLDivElement | null>(null);
 	const morphAtEl = useRef<HTMLSpanElement | null>(null);
 	const morphHostEl = useRef<HTMLSpanElement | null>(null);
@@ -118,13 +122,24 @@ export const InstanceMorphPopover = memo(({
 		const triggerHost = toRelativeSlot(hostNode.getBoundingClientRect(), anchorBox);
 		const heroLink = toRelativeSlot(heroNode.getBoundingClientRect(), targetBox);
 		const nameText = toRelativeSlot(nameNode.getBoundingClientRect(), targetBox);
-		planRef.current = { triggerAt, triggerHost, heroLink, nameText };
-
 		const anchorNode = anchorEl.current;
+		const portalHostEl = popoverEl.current?.parentElement ?? null;
+		const baseSelfOpacity = muted ? 0.5 : 1;
+		const triggerOpacity = anchorNode
+			? (anchorNode.style.opacity !== '0'
+				? computeEffectiveTriggerOpacity(anchorNode, portalHostEl)
+				: (planRef.current?.triggerOpacity ?? (anchorNode.parentElement
+					? computeEffectiveTriggerOpacity(anchorNode.parentElement, portalHostEl) * baseSelfOpacity
+					: baseSelfOpacity)))
+			: baseSelfOpacity;
+		planRef.current = { triggerAt, triggerHost, heroLink, nameText, triggerOpacity };
+
 		if (anchorNode) {
 			const cs = window.getComputedStyle(anchorNode);
 			for (const ghost of [morphAtEl.current, morphHostEl.current]) {
 				if (!ghost) continue;
+				ghost.style.fontFamily = cs.fontFamily;
+				ghost.style.fontStyle = cs.fontStyle;
 				ghost.style.fontSize = cs.fontSize;
 				ghost.style.fontWeight = cs.fontWeight;
 				ghost.style.lineHeight = cs.lineHeight;
@@ -139,31 +154,19 @@ export const InstanceMorphPopover = memo(({
 		if (morphHostEl.current) {
 			morphHostEl.current.style.height = `${triggerHost.height}px`;
 		}
-	}, []);
+	}, [muted]);
 
-	const applyMorphFrame = useCallback(({ progress, phase, anchorBox, curBox, targetBox }: MorphFramePayload) => {
-		const trigger = anchorEl.current;
-		const baseTriggerOpacity = muted ? 0.5 : 1;
+	const applyMorphFrame = useCallback(({ progress, phase, anchorBox, curBox, contentBox, targetBox }: MorphFramePayload) => {
+		const baseTriggerOpacity = planRef.current?.triggerOpacity ?? (muted ? 0.5 : 1);
 
 		if (phase === 'closed') {
-			if (trigger) {
-				trigger.style.opacity = '';
-				trigger.style.pointerEvents = '';
-			}
 			planRef.current = null;
 			return;
 		}
 
-		if (trigger) {
-			const triggerOp = phase === 'open'
-				? 0
-				: baseTriggerOpacity * (1 - remapProgress(progress, 0.03, 0.16));
-			trigger.style.opacity = triggerOp.toFixed(3);
-			trigger.style.pointerEvents = 'none';
-		}
-
 		const pop = popoverEl.current;
 		const surface = surfaceEl.current;
+		const border = borderEl.current;
 		const hero = heroLinkEl.current;
 		const nameNode = nameTextEl.current;
 		const extNode = externalIconEl.current;
@@ -178,6 +181,7 @@ export const InstanceMorphPopover = memo(({
 				pop.style.setProperty('--morph-surface', '1');
 			}
 			if (surface) surface.style.opacity = '1';
+			if (border) border.style.opacity = '1';
 			if (atGhost) {
 				atGhost.style.opacity = '0';
 				atGhost.style.transform = '';
@@ -204,14 +208,17 @@ export const InstanceMorphPopover = memo(({
 		}
 
 		const p = Math.max(0, Math.min(1, progress));
-		const surfaceOp = remapProgress(p, 0.03, 0.42);
-		const handoffIn = remapProgress(p, 0, 0.08);
+		const surfaceOp = remapProgress(p, 0.03, 0.36);
+		const handoffIn = 1;
 		if (pop) {
 			pop.style.opacity = '1';
 			pop.style.setProperty('--morph-surface', surfaceOp.toFixed(3));
 		}
 		if (surface) {
 			surface.style.opacity = surfaceOp.toFixed(3);
+		}
+		if (border) {
+			border.style.opacity = surfaceOp.toFixed(3);
 		}
 
 		const plan = planRef.current;
@@ -220,8 +227,8 @@ export const InstanceMorphPopover = memo(({
 			const atStartCy = anchorBox.top + plan.triggerAt.y + plan.triggerAt.height / 2;
 			const heroEndCx = targetBox.left + plan.heroLink.x + plan.heroLink.width / 2;
 			const heroEndCy = targetBox.top + plan.heroLink.y + plan.heroLink.height / 2;
-			const atCx = lerp(atStartCx, heroEndCx, p) - curBox.left;
-			const atCy = lerp(atStartCy, heroEndCy, p) - curBox.top;
+			const atCx = lerp(atStartCx, heroEndCx, p) - contentBox.left;
+			const atCy = lerp(atStartCy, heroEndCy, p) - contentBox.top;
 
 			if (atGhost) {
 				const atFadeOut = 1 - remapProgress(p, 0.14, 0.54);
@@ -236,6 +243,7 @@ export const InstanceMorphPopover = memo(({
 					endSlot: plan.heroLink,
 					anchorBox,
 					curBox,
+					contentBox,
 					targetBox,
 					progress: p,
 				});
@@ -252,8 +260,8 @@ export const InstanceMorphPopover = memo(({
 			if (hostGhost) {
 				const hostFadeOut = 1 - remapProgress(p, 0.14, 0.56);
 				const hostScale = lerp(1, plan.nameText.height / Math.max(1, plan.triggerHost.height), p);
-				const hx = lerp(hostStartLeft, nameEndLeft, p) - curBox.left;
-				const hy = lerp(hostStartCy, nameEndCy, p) - curBox.top - plan.triggerHost.height / 2;
+				const hx = lerp(hostStartLeft, nameEndLeft, p) - contentBox.left;
+				const hy = lerp(hostStartCy, nameEndCy, p) - contentBox.top - plan.triggerHost.height / 2;
 				hostGhost.style.opacity = (baseTriggerOpacity * handoffIn * hostFadeOut).toFixed(3);
 				hostGhost.style.transform = `translate3d(${hx.toFixed(2)}px, ${hy.toFixed(2)}px, 0) scale(${hostScale.toFixed(4)})`;
 			}
@@ -264,6 +272,7 @@ export const InstanceMorphPopover = memo(({
 					endSlot: plan.nameText,
 					anchorBox,
 					curBox,
+					contentBox,
 					targetBox,
 					progress: p,
 				});
@@ -293,12 +302,16 @@ export const InstanceMorphPopover = memo(({
 		isOpen,
 		phase,
 		zIndex,
+		portalHost,
 		open,
 		closeImmediate,
 		recomputeSize,
 	} = useMorphPopover({
 		anchorEl,
 		popoverEl,
+		surfaceEl,
+		clipEl,
+		borderEl,
 		innerEl,
 		minWidth: 264,
 		maxWidth: 356,
@@ -372,45 +385,18 @@ export const InstanceMorphPopover = memo(({
 					onClick={(ev) => ev.stopPropagation()}
 				>
 					<div ref={surfaceEl} className={styles.surfaceLayer} aria-hidden="true" />
-					<span ref={morphAtEl} className={styles.morphAtGlyph} aria-hidden="true">@</span>
-					<span ref={morphHostEl} className={styles.morphHostGhost} aria-hidden="true">{summary.unicodeHost}</span>
+					<div ref={clipEl} className={styles.clipFrame}>
+						<span ref={morphAtEl} className={styles.morphAtGlyph} aria-hidden="true">@</span>
+						<span ref={morphHostEl} className={styles.morphHostGhost} aria-hidden="true">{summary.unicodeHost}</span>
 
-					<div ref={innerEl} className={styles.popoverInner}>
-						<a
-							ref={heroLinkEl}
-							href={summary.instanceHref}
-							target={isLocal ? undefined : '_blank'}
-							rel={isLocal ? undefined : 'noopener noreferrer'}
-							className={styles.heroLink}
-							data-instance-morph-logo-link="true"
-							onClick={(ev) => {
-								if (isLocal) {
-									onInternalNavigate(summary.instanceHref, ev);
-								} else {
-									closeImmediate();
-								}
-							}}
-						>
-							<span className={styles.heroLogoWrap}>
-								{summary.iconUrl && (
-									<>
-										<img src={summary.iconUrl} alt="" className={styles.heroAmbient} aria-hidden="true" />
-										<img src={summary.iconUrl} alt={summary.name} className={styles.heroLogoImg} />
-									</>
-								)}
-								{!summary.iconUrl && (
-									<span className={styles.heroFallbackIcon}><Icon name="server" size={26} /></span>
-								)}
-							</span>
-						</a>
-
-						<div ref={bodyRowsEl} className={styles.bodyRows} data-instance-morph-rows="true">
+						<div ref={innerEl} className={styles.popoverInner}>
 							<a
+								ref={heroLinkEl}
 								href={summary.instanceHref}
 								target={isLocal ? undefined : '_blank'}
 								rel={isLocal ? undefined : 'noopener noreferrer'}
-								className={styles.nameLink}
-								data-instance-morph-name="true"
+								className={styles.heroLink}
+								data-instance-morph-logo-link="true"
 								onClick={(ev) => {
 									if (isLocal) {
 										onInternalNavigate(summary.instanceHref, ev);
@@ -419,33 +405,63 @@ export const InstanceMorphPopover = memo(({
 									}
 								}}
 							>
-								<span ref={nameTextEl} className={styles.nameText} style={instanceNameStyle ?? undefined}>{summary.name}</span>
-								<span ref={externalIconEl} className={styles.externalIconWrap}>
-									<Icon name="arrow-up-right" size={14} className={styles.externalIcon} />
+								<span className={styles.heroLogoWrap}>
+									{summary.iconUrl && (
+										<>
+											<img src={summary.iconUrl} alt="" className={styles.heroAmbient} aria-hidden="true" />
+											<img src={summary.iconUrl} alt={summary.name} className={styles.heroLogoImg} />
+										</>
+									)}
+									{!summary.iconUrl && (
+										<span className={styles.heroFallbackIcon}><Icon name="server" size={26} /></span>
+									)}
 								</span>
 							</a>
 
-							<div ref={softwareRowEl} className={styles.softwareRow} data-instance-morph-software="true">
-								{softwareLineText}
+							<div ref={bodyRowsEl} className={styles.bodyRows} data-instance-morph-rows="true">
+								<a
+									href={summary.instanceHref}
+									target={isLocal ? undefined : '_blank'}
+									rel={isLocal ? undefined : 'noopener noreferrer'}
+									className={styles.nameLink}
+									data-instance-morph-name="true"
+									onClick={(ev) => {
+										if (isLocal) {
+											onInternalNavigate(summary.instanceHref, ev);
+										} else {
+											closeImmediate();
+										}
+									}}
+								>
+									<span ref={nameTextEl} className={styles.nameText} style={instanceNameStyle ?? undefined}>{summary.name}</span>
+									<span ref={externalIconEl} className={styles.externalIconWrap}>
+										<Icon name="arrow-up-right" size={14} className={styles.externalIcon} />
+									</span>
+								</a>
+
+								<div ref={softwareRowEl} className={styles.softwareRow} data-instance-morph-software="true">
+									{softwareLineText}
+								</div>
+
+								<a
+									ref={infoLinkEl}
+									href={summary.serverInfoRoute}
+									className={styles.infoLink}
+									data-instance-morph-info-link="true"
+									onClick={(ev) => onInternalNavigate(summary.serverInfoRoute, ev)}
+								>
+									<span className={styles.infoLinkLeft}>
+										<Icon name="info-circle" size={14} />
+										<span>{i18n.ts.instanceInfo}</span>
+									</span>
+									<Icon name="chevron-right" size={14} className={styles.infoChevron} />
+								</a>
 							</div>
-
-							<a
-								ref={infoLinkEl}
-								href={summary.serverInfoRoute}
-								className={styles.infoLink}
-								data-instance-morph-info-link="true"
-								onClick={(ev) => onInternalNavigate(summary.serverInfoRoute, ev)}
-							>
-								<span className={styles.infoLinkLeft}>
-									<Icon name="info-circle" size={14} />
-									<span>{i18n.ts.instanceInfo}</span>
-								</span>
-								<Icon name="chevron-right" size={14} className={styles.infoChevron} />
-							</a>
 						</div>
 					</div>
+					<div ref={borderEl} className={styles.surfaceBorder} aria-hidden="true" />
 				</div>,
-				window.document.body,
+				portalHost ?? window.document.body,
 			)}
 		</>
 	);

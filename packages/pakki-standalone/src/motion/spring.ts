@@ -21,8 +21,8 @@ export const SPRING_PRESETS = {
 	tabSlide: { stiffness: 260, damping: 28, mass: 1, precision: 0.0015 },
 	sheet: { stiffness: 320, damping: 34, mass: 1, precision: 0.002 },
 	page: { stiffness: 240, damping: 27, mass: 1, precision: 0.0015 },
-	morphOpen: { stiffness: 220, damping: 26, mass: 1, precision: 0.0025 },
-	morphClose: { stiffness: 190, damping: 25, mass: 1, precision: 0.003 },
+	morphOpen: { stiffness: 320, damping: 36, mass: 1, precision: 0.002 },
+	morphClose: { stiffness: 360, damping: 38, mass: 1, precision: 0.0025 },
 	expand: { stiffness: 235, damping: 27, mass: 1, precision: 0.002 },
 	rebound: { stiffness: 280, damping: 26, mass: 1, precision: 0.001 },
 } as const satisfies Record<string, SpringPresetConfig>;

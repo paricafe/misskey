@@ -202,6 +202,7 @@ export const NoteCard = memo(({
 	const [drawerState, setDrawerState] = useState<{
 		originEl: HTMLElement;
 		items: readonly StandaloneDrawerItemInput[];
+		anchorX?: number;
 	} | null>(null);
 
 	const getDrawerOriginEl = useCallback(
@@ -209,7 +210,7 @@ export const NoteCard = memo(({
 		[embeddedInThread],
 	);
 
-	const handleOpenDrawer = useCallback((originEl: HTMLElement) => {
+	const handleOpenDrawer = useCallback((originEl: HTMLElement, anchorX?: number) => {
 		if (mock) return;
 		const items = buildStandaloneNoteMenuItems({
 			rawNote: liveRawNote,
@@ -219,7 +220,7 @@ export const NoteCard = memo(({
 			mock,
 			onTranslate: canTranslate && !translating && !translation ? () => { void handleTranslate(); } : undefined,
 		});
-		setDrawerState({ originEl, items });
+		setDrawerState({ originEl, items, anchorX });
 	}, [canTranslate, disableReactionsViewer, handleTranslate, liveAppearNote, liveRawNote, me, mock, translating, translation]);
 
 	useStandaloneNoteCardDrawer({
@@ -577,6 +578,7 @@ export const NoteCard = memo(({
 				<NoteActionDrawer
 					originEl={drawerState.originEl}
 					items={drawerState.items}
+					anchorX={drawerState.anchorX}
 					onClose={() => setDrawerState(null)}
 				/>
 			)}

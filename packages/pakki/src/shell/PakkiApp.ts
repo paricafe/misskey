@@ -543,6 +543,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 	h('div', {
 		ref: shellElRef,
 		className: cx(shellStyles.shell, drawerOpen && shellStyles.shellLocked),
+		'data-pakki-shell': 'true',
 		onClick: (ev) => {
 			if (overlay.kind === 'timelineFilter' || overlay.kind === 'timelineCustomize') {
 				const target = ev.target;

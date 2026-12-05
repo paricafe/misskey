@@ -31,16 +31,18 @@ SPDX-License-Identifier: AGPL-3.0-only
 		data-pakki-drawer-floating-card="true"
 		:class="$style.floatingCardWrap"
 		:style="{
-			left: `${layout.cardLeft}px`,
-			top: `${layout.originTop}px`,
-			width: `${layout.cardWidth}px`,
+			left: '0px',
+			top: '0px',
+			width: `${layout.originWidth}px`,
+			height: `${layout.originHeight}px`,
+			transform: `translate3d(${layout.originLeft}px, ${layout.originTop}px, 0)`,
 		}"
 		@pointerdown.stop
 		@wheel.prevent.stop
 		@click.stop
 		@contextmenu.prevent.stop
 	>
-		<div ref="cardCloneHostEl" :class="$style.floatingCardInner"></div>
+		<div ref="cardCloneHostEl" :class="$style.floatingCardInner" :style="{ width: `${layout.originWidth}px` }"></div>
 		<div v-if="layout.cardClipped" :class="$style.floatingCardFade"></div>
 	</div>
 
@@ -50,7 +52,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		:style="{
 			left: `${layout.drawerLeft}px`,
 			width: `${layout.drawerWidth}px`,
-			paddingTop: `${layout.drawerGap}px`,
+			paddingTop: '0px',
 		}"
 		@pointerdown.stop
 		@click.stop
@@ -65,8 +67,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:class="$style.drawerPanel"
 			:style="{ maxHeight: `${layout.maxDrawerHeight}px` }"
 		>
-			<div :class="$style.drawerHandle" aria-hidden="true"></div>
-
 			<button
 				v-if="submenuStack.length > 0"
 				type="button"
@@ -242,6 +242,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 					{{ i18n.ts.none }}
 				</div>
 			</div>
+
+			<div :class="$style.drawerHandle" aria-hidden="true"></div>
 		</div>
 	</div>
 </div>
@@ -251,9 +253,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, unref, useTemplateRef, watch } from 'vue';
 import {
 	PAKKI_NOTE_DRAWER_SPRINGS,
+	acquirePakkiSelectionSuppression,
+	clearPakkiWindowSelection,
 	clonePakkiNoteCardSnapshot,
 	computePakkiNoteDrawerLayout,
 	installPakkiClickSwallower,
+	measurePakkiNoteCardCollar,
+	measurePakkiOriginRadiusPx,
 	triggerPakkiLightHaptic,
 } from '@pakki/note/pakki-note-drawer-utils.js';
 import type { PakkiNoteDrawerLayout } from '@pakki/note/pakki-note-drawer-utils.js';
@@ -267,6 +273,7 @@ import type { InnerMenuItem, MenuAction, MenuItem, MenuParent, MenuRadio, MenuSw
 const props = defineProps<{
 	originEl: HTMLElement;
 	items: MenuItem[];
+	anchorX?: number;
 }>();
 
 const emit = defineEmits<{
@@ -286,6 +293,9 @@ const cardCloneHostEl = useTemplateRef('cardCloneHostEl');
 const drawerViewportEl = useTemplateRef('drawerViewportEl');
 const drawerPanelEl = useTemplateRef('drawerPanelEl');
 
+const originCollar = measurePakkiNoteCardCollar(props.originEl);
+const originRadius = measurePakkiOriginRadiusPx(props.originEl);
+const liftedRadius = originRadius >= 12 ? originRadius : 20;
 const originRect = props.originEl.getBoundingClientRect();
 const layout = ref<PakkiNoteDrawerLayout>(computePakkiNoteDrawerLayout({
 	originRect: {
@@ -296,6 +306,8 @@ const layout = ref<PakkiNoteDrawerLayout>(computePakkiNoteDrawerLayout({
 	},
 	viewportWidth: window.innerWidth,
 	viewportHeight: window.innerHeight,
+	anchorX: props.anchorX,
+	cardCollar: originCollar,
 }));
 
 const submenuStack = shallowRef<SubmenuFrame[]>([]);
@@ -322,6 +334,7 @@ let drawerProgress = 0;
 let cardSpring: PakkiMotionHandle | null = null;
 let drawerSpring: PakkiMotionHandle | null = null;
 let fallbackCloseTimer: number | null = null;
+let releaseDrawerSuppression: (() => void) | null = null;
 
 function isPromiseMenuItem(
 	value: MenuItem,
@@ -372,24 +385,35 @@ function applyFrame(): void {
 	const currentLayout = layout.value;
 	const clampedCard = clamp(cardProgress, 0, 1.15);
 	const clampedUnit = clamp(cardProgress, 0, 1);
+	const curCardLeft = lerp(currentLayout.originLeft, currentLayout.cardLeft, clampedUnit);
 	const curCardTop = lerp(currentLayout.originTop, currentLayout.cardTargetTop, cardProgress);
+	const curCardWidth = lerp(currentLayout.originWidth, currentLayout.cardWidth, clampedUnit);
 	const curCardHeight = lerp(currentLayout.originHeight, currentLayout.cardDisplayHeight, clampedUnit);
 	const curScale = 1 + 0.012 * clampedCard;
+	const curVisualCardBottom = curCardTop + curCardHeight + ((curScale - 1) * curCardHeight) / 2;
+	const curRadius = lerp(originRadius, liftedRadius, clampedUnit);
 	const shadowStrength = clamp(cardProgress, 0, 1.05);
 
 	if (backdropEl.value) {
 		backdropEl.value.style.opacity = clampedUnit.toFixed(3);
 	}
 	if (floatingCardEl.value) {
-		floatingCardEl.value.style.transform = `translate3d(0, ${(cardProgress * currentLayout.cardDeltaY).toFixed(2)}px, 0) scale(${curScale.toFixed(4)})`;
+		floatingCardEl.value.style.transform = `translate3d(${curCardLeft.toFixed(2)}px, ${curCardTop.toFixed(2)}px, 0) scale(${curScale.toFixed(4)})`;
+		floatingCardEl.value.style.width = `${curCardWidth.toFixed(2)}px`;
 		floatingCardEl.value.style.height = `${curCardHeight.toFixed(2)}px`;
+		floatingCardEl.value.style.borderRadius = `${curRadius.toFixed(2)}px`;
 		floatingCardEl.value.style.boxShadow = `0 ${(18 * shadowStrength).toFixed(1)}px ${(42 * shadowStrength).toFixed(1)}px -8px rgba(0, 0, 0, ${(0.28 * shadowStrength).toFixed(3)}), 0 ${(4 * shadowStrength).toFixed(1)}px ${(14 * shadowStrength).toFixed(1)}px rgba(0, 0, 0, ${(0.14 * shadowStrength).toFixed(3)})`;
 	}
+	if (cardCloneHostEl.value) {
+		const innerWidth = Math.min(currentLayout.originWidth, Math.max(40, currentLayout.cardWidth - currentLayout.collarLeft));
+		cardCloneHostEl.value.style.width = `${innerWidth.toFixed(2)}px`;
+		cardCloneHostEl.value.style.transform = `translate3d(${(currentLayout.collarLeft * clampedUnit).toFixed(2)}px, ${(currentLayout.collarTop * clampedUnit).toFixed(2)}px, 0)`;
+	}
 	if (drawerViewportEl.value) {
-		drawerViewportEl.value.style.top = `${(curCardTop + curCardHeight).toFixed(2)}px`;
+		drawerViewportEl.value.style.top = `${(curVisualCardBottom - 1).toFixed(2)}px`;
 	}
 	if (drawerPanelEl.value) {
-		const drawerTravel = currentLayout.effectiveDrawerHeight + currentLayout.drawerGap + 12;
+		const drawerTravel = currentLayout.effectiveDrawerHeight + 12;
 		const offsetY = (drawerProgress - 1) * drawerTravel;
 		drawerPanelEl.value.style.transform = `translate3d(0, ${offsetY.toFixed(2)}px, 0)`;
 		drawerPanelEl.value.style.opacity = clamp(drawerProgress * 1.35, 0, 1).toFixed(3);
@@ -399,20 +423,19 @@ function applyFrame(): void {
 function remeasureLayout(): void {
 	const panelHeight = drawerPanelEl.value?.scrollHeight ?? undefined;
 	const latestRect = props.originEl.getBoundingClientRect();
-	const cloneHeight = cardCloneHostEl.value?.scrollHeight ?? 0;
 	const nextLayout = computePakkiNoteDrawerLayout({
 		originRect: {
 			left: latestRect.left,
 			top: latestRect.top,
 			width: latestRect.width,
-			height: Math.max(latestRect.height, cloneHeight),
+			height: latestRect.height,
 		},
 		viewportWidth: window.innerWidth,
 		viewportHeight: window.innerHeight,
 		measuredDrawerHeight: panelHeight,
+		anchorX: props.anchorX,
+		cardCollar: originCollar,
 	});
-	nextLayout.originHeight = Math.max(40, latestRect.height);
-	nextLayout.cardDeltaY = nextLayout.cardTargetTop - latestRect.top;
 	layout.value = nextLayout;
 	applyFrame();
 }
@@ -426,6 +449,8 @@ function finishClose(): void {
 	}
 	cardSpring?.cancel();
 	drawerSpring?.cancel();
+	releaseDrawerSuppression?.();
+	releaseDrawerSuppression = null;
 	restoreOriginEl();
 	emit('closed');
 }
@@ -552,6 +577,8 @@ watch(resolvedItems, () => {
 });
 
 onMounted(async () => {
+	clearPakkiWindowSelection();
+	releaseDrawerSuppression = acquirePakkiSelectionSuppression();
 	if (cardCloneHostEl.value) {
 		cardCloneHostEl.value.innerHTML = '';
 		cardCloneHostEl.value.appendChild(clonePakkiNoteCardSnapshot(props.originEl));
@@ -595,6 +622,8 @@ onBeforeUnmount(() => {
 	}
 	cardSpring?.cancel();
 	drawerSpring?.cancel();
+	releaseDrawerSuppression?.();
+	releaseDrawerSuppression = null;
 	window.removeEventListener('keydown', onWindowKeyDown, true);
 	window.removeEventListener('resize', onWindowResize);
 	restoreOriginEl();
@@ -608,6 +637,9 @@ onBeforeUnmount(() => {
 	overflow: hidden;
 	pointer-events: auto;
 	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
 }
 
 .backdrop {
@@ -622,20 +654,28 @@ onBeforeUnmount(() => {
 
 .floatingCardWrap {
 	position: fixed;
+	left: 0;
+	top: 0;
 	z-index: 3;
-	container-type: inline-size;
 	overflow: hidden;
 	border-radius: var(--pakki-radius-lg, 20px);
 	corner-shape: var(--pakki-corner, round);
 	background: var(--pakki-surface, var(--MI_THEME-panel));
 	transform-origin: center center;
-	will-change: transform, height, box-shadow;
+	will-change: transform, width, height, box-shadow;
 	pointer-events: none;
 }
 
 .floatingCardInner {
 	width: 100%;
 	pointer-events: none;
+	will-change: transform;
+
+	:global(._selectable) {
+		user-select: none !important;
+		-webkit-user-select: none !important;
+		-webkit-touch-callout: none !important;
+	}
 }
 
 .floatingCardFade {
@@ -659,18 +699,22 @@ onBeforeUnmount(() => {
 	display: flex;
 	flex-direction: column;
 	width: 100%;
-	border-radius: 22px;
+	border-radius: 0 0 22px 22px;
 	corner-shape: var(--pakki-corner, round);
 	background: var(--pakki-surface-floating, var(--pakki-surface, var(--MI_THEME-panel)));
 	backdrop-filter: saturate(140%) blur(20px);
 	-webkit-backdrop-filter: saturate(140%) blur(20px);
 	border: 1px solid var(--pakki-border-subtle, rgba(128, 128, 128, 0.14));
+	border-top: none;
 	box-shadow: 0 18px 40px -10px rgba(0, 0, 0, 0.24), 0 4px 12px rgba(0, 0, 0, 0.08);
 	opacity: 0;
 	overflow: hidden;
 	pointer-events: auto;
 	touch-action: pan-y;
 	will-change: transform, opacity;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
 	&:focus { outline: none; }
 }
 .drawerHandle {
@@ -680,7 +724,7 @@ onBeforeUnmount(() => {
 	border-radius: 999px;
 	background: currentColor;
 	opacity: 0.2;
-	margin: 8px auto 4px;
+	margin: 4px auto 8px;
 }
 .submenuBack {
 	flex-shrink: 0;
@@ -706,7 +750,7 @@ onBeforeUnmount(() => {
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	-webkit-overflow-scrolling: touch;
-	padding: 6px 8px 10px;
+	padding: 8px 8px 6px;
 }
 .item {
 	display: flex;

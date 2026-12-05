@@ -70,13 +70,15 @@ SPDX-License-Identifier: AGPL-3.0-only
 			>
 				<button
 					type="button"
-					:class="$style.branchActionBtn"
+					:class="[$style.branchActionBtn, $style.branchCountBtn, { [$style.branchCountBtnExpanded]: siblingsExpanded }]"
 					data-pakki-thread-siblings-toggle="true"
 					:aria-expanded="siblingsExpanded ? 'true' : 'false'"
+					:aria-label="siblingsToggleLabel"
+					:title="siblingsToggleLabel"
 					@click.stop="toggleCollapsedSiblings()"
 				>
-					<i class="ti" :class="siblingsExpanded ? 'ti-chevron-up' : 'ti-chevron-down'" aria-hidden="true"></i>
-					<span>{{ siblingsToggleLabel }}</span>
+					<i class="ti ti-git-branch" :class="$style.branchActionIcon" aria-hidden="true"></i>
+					<span :class="$style.branchActionCount">{{ node.collapsedSiblings.length }}</span>
 				</button>
 			</div>
 			<div
@@ -561,6 +563,34 @@ onBeforeUnmount(() => {
 		background: var(--pakki-surface-hover);
 		transform: scale(0.97);
 	}
+}
+
+.branchCountBtn {
+	gap: 5px;
+	min-height: 28px;
+	padding: 4px 12px;
+	border-radius: 999px;
+	corner-shape: round;
+	font-size: 0.86em;
+	font-weight: 700;
+	line-height: 1;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+}
+
+.branchCountBtnExpanded {
+	background: color-mix(in srgb, var(--MI_THEME-accent) 12%, var(--pakki-surface-control));
+}
+
+.branchActionIcon {
+	font-size: 17px;
+	line-height: 1;
+}
+
+.branchActionCount {
+	font-variant-numeric: tabular-nums;
+	line-height: 1;
 }
 
 @container (max-width: 450px) {

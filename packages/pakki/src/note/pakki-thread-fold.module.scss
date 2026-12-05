@@ -78,19 +78,23 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	gap: 6px;
+	gap: 5px;
+	min-height: 28px;
 	margin: 0;
-	padding: 3px 12px;
-	border-radius: var(--pakki-radius-sm, 10px);
-	corner-shape: var(--pakki-corner, round);
+	padding: 4px 12px;
+	border-radius: 999px;
+	corner-shape: round;
 	border: 1px solid color-mix(in srgb, var(--pakki-fg-muted) 16%, transparent);
 	background: var(--pakki-surface-control);
 	color: var(--MI_THEME-accent);
 	font: inherit;
-	font-size: 0.82em;
-	font-weight: 600;
-	line-height: 1.3;
+	font-size: 0.86em;
+	font-weight: 700;
+	line-height: 1;
 	cursor: pointer;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
 	-webkit-tap-highlight-color: transparent;
 	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
@@ -104,6 +108,16 @@
 		background: var(--pakki-surface-hover);
 		transform: scale(0.97);
 	}
+}
+
+.threadExpandIcon {
+	font-size: 17px;
+	line-height: 1;
+}
+
+.threadExpandCount {
+	font-variant-numeric: tabular-nums;
+	line-height: 1;
 }
 
 .threadLoadingWrap {

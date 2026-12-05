@@ -5,7 +5,7 @@
 
 import type { CSSProperties } from 'react';
 import { clamp, lerp, type PakkiAnchorRect } from '@/core/motion.js';
-import type { SafeContentBounds } from '@/motion/layers.js';
+import { computeEffectiveBottom, type SafeContentBounds } from '@/motion/layers.js';
 
 export type MorphRectBox = {
 	left: number;
@@ -19,6 +19,18 @@ export type RelativeSlotRect = {
 	y: number;
 	width: number;
 	height: number;
+};
+
+export type MorphFrameGeometry = {
+	popLeft: number;
+	popTop: number;
+	translateX: number;
+	translateY: number;
+	inT: number;
+	inR: number;
+	inB: number;
+	inL: number;
+	contentBox: MorphRectBox;
 };
 
 export const INITIAL_MORPH_BOX_STYLE: CSSProperties = {
@@ -53,26 +65,6 @@ export function toRelativeSlot(childRect: MorphRectBox, parentRect: MorphRectBox
 	};
 }
 
-export function computeStickyClipPath(
-	top: number,
-	height: number,
-	scaleY: number,
-	safe: SafeContentBounds,
-	radiusPx: number,
-): string {
-	if (safe.isInsideModal) return '';
-	const renderedH = height * scaleY;
-	if (renderedH <= 0.5) return '';
-	const bottom = top + renderedH;
-	const topOverlap = Math.max(0, safe.top - top);
-	const bottomOverlap = Math.max(0, bottom - safe.bottom);
-	if (topOverlap <= 0.5 && bottomOverlap <= 0.5) return '';
-	const invSy = 1 / Math.max(0.05, scaleY);
-	const topInset = Math.min(height, topOverlap * invSy);
-	const bottomInset = Math.min(height, bottomOverlap * invSy);
-	return `inset(${topInset.toFixed(1)}px 0 ${bottomInset.toFixed(1)}px 0 round ${radiusPx.toFixed(1)}px)`;
-}
-
 export function computeMorphTargetBox(opts: {
 	startRect: PakkiAnchorRect;
 	innerEl: HTMLElement | null;
@@ -82,19 +74,19 @@ export function computeMorphTargetBox(opts: {
 	minWidth: number;
 	maxWidth: number;
 	maxHeight: number;
-}): MorphRectBox {
+}): { box: MorphRectBox; maxHeight: number } {
 	const { startRect, innerEl, safe, viewportWidth, padding, minWidth, maxWidth, maxHeight } = opts;
-	const maxW = Math.max(180, Math.min(maxWidth, viewportWidth - padding * 2));
-	const availH = Math.max(96, safe.bottom - safe.top);
-	const maxH = Math.max(44, Math.min(maxHeight, availH));
+	const effMaxW = Math.max(180, Math.min(maxWidth, viewportWidth - padding * 2));
 	const naturalW = innerEl ? Math.ceil(Math.max(innerEl.offsetWidth, innerEl.scrollWidth)) + 4 : minWidth;
+	const width = Math.min(effMaxW, Math.max(startRect.width, naturalW, Math.min(minWidth, effMaxW)));
+	const left = clamp(startRect.left, padding, Math.max(padding, viewportWidth - width - padding));
+	const effBottom = computeEffectiveBottom(safe, left, width);
+	const effMaxH = Math.max(44, Math.min(maxHeight, Math.max(96, effBottom - safe.top)));
 	const naturalH = innerEl ? Math.ceil(innerEl.scrollHeight) + 2 : startRect.height;
-	const width = Math.min(maxW, Math.max(startRect.width, naturalW, Math.min(minWidth, maxW)));
-	const height = Math.min(maxH, Math.max(startRect.height, naturalH));
-	const left = clamp(startRect.left, padding, viewportWidth - width - padding);
-	const rawTop = startRect.top + height <= safe.bottom ? startRect.top : startRect.top + startRect.height - height;
-	const top = clamp(rawTop, safe.top, Math.max(safe.top, safe.bottom - height));
-	return { left, top, width, height };
+	const height = Math.min(effMaxH, Math.max(startRect.height, naturalH));
+	const rawTop = startRect.top + height <= effBottom ? startRect.top : startRect.top + startRect.height - height;
+	const top = clamp(rawTop, safe.top, Math.max(safe.top, effBottom - height));
+	return { box: { left, top, width, height }, maxHeight: effMaxH };
 }
 
 export function computeLiveTargetBox(
@@ -105,8 +97,9 @@ export function computeLiveTargetBox(
 	viewportWidth: number,
 	padding: number,
 ): MorphRectBox {
-	const left = clamp(anchor.left + offset.x, padding, viewportWidth - base.width - padding);
-	const top = clamp(anchor.top + offset.y, safe.top, Math.max(safe.top, safe.bottom - base.height));
+	const left = clamp(anchor.left + offset.x, padding, Math.max(padding, viewportWidth - base.width - padding));
+	const effBottom = computeEffectiveBottom(safe, left, base.width);
+	const top = clamp(anchor.top + offset.y, safe.top, Math.max(safe.top, effBottom - base.height));
 	return { left, top, width: base.width, height: base.height };
 }
 
@@ -115,10 +108,12 @@ export function computeSharedSlotTransform(opts: {
 	endSlot: RelativeSlotRect;
 	anchorBox: MorphRectBox;
 	curBox: MorphRectBox;
+	contentBox?: MorphRectBox;
 	targetBox: MorphRectBox;
 	progress: number;
 }): { tx: number; ty: number; scale: number; sx: number; sy: number } {
-	const { startSlot, endSlot, anchorBox, curBox, targetBox, progress } = opts;
+	const { startSlot, endSlot, anchorBox, curBox, contentBox, targetBox, progress } = opts;
+	const origin = contentBox ?? curBox;
 	const startCx = anchorBox.left + startSlot.x + startSlot.width / 2;
 	const startCy = anchorBox.top + startSlot.y + startSlot.height / 2;
 	const endCx = targetBox.left + endSlot.x + endSlot.width / 2;
@@ -126,8 +121,8 @@ export function computeSharedSlotTransform(opts: {
 
 	const cx = lerp(startCx, endCx, progress);
 	const cy = lerp(startCy, endCy, progress);
-	const natCx = curBox.left + endSlot.x + endSlot.width / 2;
-	const natCy = curBox.top + endSlot.y + endSlot.height / 2;
+	const natCx = origin.left + endSlot.x + endSlot.width / 2;
+	const natCy = origin.top + endSlot.y + endSlot.height / 2;
 
 	const sx = lerp(startSlot.width / Math.max(1, endSlot.width), 1, progress);
 	const sy = lerp(startSlot.height / Math.max(1, endSlot.height), 1, progress);
@@ -142,10 +137,12 @@ export function computeSharedLeftAlignedTransform(opts: {
 	endSlot: RelativeSlotRect;
 	anchorBox: MorphRectBox;
 	curBox: MorphRectBox;
+	contentBox?: MorphRectBox;
 	targetBox: MorphRectBox;
 	progress: number;
 }): { tx: number; ty: number; scale: number } {
-	const { startSlot, endSlot, anchorBox, curBox, targetBox, progress } = opts;
+	const { startSlot, endSlot, anchorBox, curBox, contentBox, targetBox, progress } = opts;
+	const origin = contentBox ?? curBox;
 	const startLeft = anchorBox.left + startSlot.x;
 	const startCy = anchorBox.top + startSlot.y + startSlot.height / 2;
 	const endLeft = targetBox.left + endSlot.x;
@@ -153,8 +150,8 @@ export function computeSharedLeftAlignedTransform(opts: {
 
 	const curLeft = lerp(startLeft, endLeft, progress);
 	const curCy = lerp(startCy, endCy, progress);
-	const natLeft = curBox.left + endSlot.x;
-	const natCy = curBox.top + endSlot.y + endSlot.height / 2;
+	const natLeft = origin.left + endSlot.x;
+	const natCy = origin.top + endSlot.y + endSlot.height / 2;
 	const scale = lerp(startSlot.height / Math.max(1, endSlot.height), 1, progress);
 	return { tx: curLeft - natLeft, ty: curCy - natCy, scale };
 }
@@ -167,6 +164,7 @@ export function computeClockwiseAvatarFanTransform(opts: {
 	endSlot: RelativeSlotRect;
 	anchorBox: MorphRectBox;
 	curBox: MorphRectBox;
+	contentBox?: MorphRectBox;
 	targetBox: MorphRectBox;
 	progress: number;
 	isOverflow?: boolean;
@@ -179,18 +177,20 @@ export function computeClockwiseAvatarFanTransform(opts: {
 		endSlot,
 		anchorBox,
 		curBox,
+		contentBox,
 		targetBox,
 		progress,
 		isOverflow = false,
 	} = opts;
+	const origin = contentBox ?? curBox;
 	const p = clamp(progress, 0, 1);
 	const baseStartScale = isOverflow
 		? 0.55
 		: startSlot.width / Math.max(1, endSlot.width);
 	const scale = lerp(baseStartScale, 1, p);
 
-	const natCx = curBox.left + endSlot.x + endSlot.width / 2;
-	const natCy = curBox.top + endSlot.y + endSlot.height / 2;
+	const natCx = origin.left + endSlot.x + endSlot.width / 2;
+	const natCy = origin.top + endSlot.y + endSlot.height / 2;
 
 	const pStartCx = anchorBox.left + pivotStartSlot.x + pivotStartSlot.width / 2;
 	const pStartCy = anchorBox.top + pivotStartSlot.y + pivotStartSlot.height / 2;
@@ -228,14 +228,62 @@ export function computeClockwiseAvatarFanTransform(opts: {
 
 	const marginRight = lerp(startSlot.width * 0.45, endSlot.width * 0.55, p);
 	const maxCx = Math.max(pivotCx, curBox.left + curBox.width - marginRight + 2);
-	const cx = p > 0.02 && p < 0.98 ? Math.min(rawCx, maxCx) : rawCx;
+	const cx = Math.min(rawCx, maxCx);
 	const cy = rawCy;
-	const rotateDeg = Math.sin(p * Math.PI) * 26;
+	const rotateDeg = Math.sin(p * Math.PI) * 14;
 
 	return { tx: cx - natCx, ty: cy - natCy, scale, rotateDeg };
 }
 
-export function resetMorphPopoverDom(popEl: HTMLDivElement | null, innerEl: HTMLDivElement | null): void {
+export function computeMorphFrameGeometry(
+	curBox: MorphRectBox,
+	targetBox: MorphRectBox,
+	cbOrigin: { x: number; y: number },
+): MorphFrameGeometry {
+	let popLeft = targetBox.left;
+	if (curBox.left < popLeft) {
+		popLeft = curBox.left;
+	} else if (curBox.left + curBox.width > popLeft + targetBox.width) {
+		popLeft = curBox.left + curBox.width - targetBox.width;
+	}
+
+	let popTop = targetBox.top;
+	if (curBox.top < popTop) {
+		popTop = curBox.top;
+	} else if (curBox.top + curBox.height > popTop + targetBox.height) {
+		popTop = curBox.top + curBox.height - targetBox.height;
+	}
+
+	const inL = Math.max(0, curBox.left - popLeft);
+	const inT = Math.max(0, curBox.top - popTop);
+	const inR = Math.max(0, (popLeft + targetBox.width) - (curBox.left + curBox.width));
+	const inB = Math.max(0, (popTop + targetBox.height) - (curBox.top + curBox.height));
+
+	return {
+		popLeft,
+		popTop,
+		translateX: popLeft - cbOrigin.x,
+		translateY: popTop - cbOrigin.y,
+		inT,
+		inR,
+		inB,
+		inL,
+		contentBox: {
+			left: popLeft,
+			top: popTop,
+			width: targetBox.width,
+			height: targetBox.height,
+		},
+	};
+}
+
+export function resetMorphPopoverDom(
+	popEl: HTMLDivElement | null,
+	innerEl: HTMLDivElement | null,
+	surfaceEl?: HTMLDivElement | null,
+	clipEl?: HTMLDivElement | null,
+	borderEl?: HTMLDivElement | null,
+): void {
 	if (popEl) {
 		popEl.style.width = '';
 		popEl.style.height = '';
@@ -246,26 +294,76 @@ export function resetMorphPopoverDom(popEl: HTMLDivElement | null, innerEl: HTML
 	}
 	if (innerEl) {
 		innerEl.style.width = '';
+		innerEl.style.maxHeight = '';
+	}
+	if (surfaceEl) {
+		surfaceEl.style.clipPath = '';
+	}
+	if (clipEl) {
+		clipEl.style.clipPath = '';
+	}
+	if (borderEl) {
+		borderEl.style.width = '';
+		borderEl.style.height = '';
+		borderEl.style.transform = '';
+		borderEl.style.borderRadius = '';
 	}
 }
 
 export function applyMorphPopoverDomBox(opts: {
 	popEl: HTMLDivElement | null;
+	surfaceEl?: HTMLDivElement | null;
+	clipEl?: HTMLDivElement | null;
+	borderEl?: HTMLDivElement | null;
 	curBox: MorphRectBox;
-	radiusPx: number;
+	targetBox: MorphRectBox;
+	curRadiusPx: number;
+	targetRadiusPx: number;
 	pointerEvents: 'auto' | 'none';
-	safe: SafeContentBounds;
-}): void {
-	const { popEl, curBox, radiusPx, pointerEvents, safe } = opts;
-	if (!popEl) return;
+	cbOrigin: { x: number; y: number };
+	clearClip?: boolean;
+}): MorphRectBox {
+	const {
+		popEl,
+		surfaceEl,
+		clipEl,
+		borderEl,
+		curBox,
+		targetBox,
+		curRadiusPx,
+		targetRadiusPx,
+		pointerEvents,
+		cbOrigin,
+		clearClip = false,
+	} = opts;
+	const geom = computeMorphFrameGeometry(curBox, targetBox, cbOrigin);
+	if (!popEl) return geom.contentBox;
+
 	popEl.style.left = '0px';
 	popEl.style.top = '0px';
-	popEl.style.width = `${curBox.width.toFixed(2)}px`;
-	popEl.style.height = `${curBox.height.toFixed(2)}px`;
-	popEl.style.transform = `translate3d(${curBox.left.toFixed(2)}px, ${curBox.top.toFixed(2)}px, 0px)`;
-	popEl.style.borderRadius = `${radiusPx.toFixed(2)}px`;
+	popEl.style.width = `${targetBox.width.toFixed(2)}px`;
+	popEl.style.height = `${targetBox.height.toFixed(2)}px`;
+	popEl.style.transform = `translate3d(${geom.translateX.toFixed(2)}px, ${geom.translateY.toFixed(2)}px, 0px)`;
+	popEl.style.borderRadius = `${targetRadiusPx.toFixed(2)}px`;
 	popEl.style.pointerEvents = pointerEvents;
-	popEl.style.clipPath = computeStickyClipPath(curBox.top, curBox.height, 1, safe, radiusPx);
+
+	const clipCss = clearClip
+		? ''
+		: `inset(${geom.inT.toFixed(2)}px ${geom.inR.toFixed(2)}px ${geom.inB.toFixed(2)}px ${geom.inL.toFixed(2)}px round ${curRadiusPx.toFixed(2)}px)`;
+	if (surfaceEl) {
+		surfaceEl.style.clipPath = clipCss;
+	}
+	if (clipEl) {
+		clipEl.style.clipPath = clipCss;
+	}
+	if (borderEl) {
+		borderEl.style.width = `${curBox.width.toFixed(2)}px`;
+		borderEl.style.height = `${curBox.height.toFixed(2)}px`;
+		borderEl.style.transform = `translate3d(${geom.inL.toFixed(2)}px, ${geom.inT.toFixed(2)}px, 0px)`;
+		borderEl.style.borderRadius = `${curRadiusPx.toFixed(2)}px`;
+	}
+
+	return geom.contentBox;
 }
 
 export function moveFocusToPopoverIfTriggerFocused(
@@ -278,6 +376,7 @@ export function moveFocusToPopoverIfTriggerFocused(
 }
 
 export function computeResizedMorphBox(opts: {
+	curAnchor: MorphRectBox;
 	innerEl: HTMLElement;
 	curBase: MorphRectBox;
 	safe: SafeContentBounds;
@@ -285,17 +384,21 @@ export function computeResizedMorphBox(opts: {
 	padding: number;
 	maxWidth: number;
 	maxHeight: number;
-}): MorphRectBox {
-	const { innerEl, curBase, safe, viewportWidth, padding, maxWidth, maxHeight } = opts;
-	const maxW = Math.max(180, Math.min(maxWidth, viewportWidth - padding * 2));
-	const maxH = Math.max(44, Math.min(maxHeight, Math.max(96, safe.bottom - safe.top)));
+}): { box: MorphRectBox; maxHeight: number } {
+	const { curAnchor, innerEl, curBase, safe, viewportWidth, padding, maxWidth, maxHeight } = opts;
+	const effMaxW = Math.max(180, Math.min(maxWidth, viewportWidth - padding * 2));
 	innerEl.style.width = 'max-content';
+	innerEl.style.maxHeight = '';
 	const naturalW = Math.ceil(Math.max(innerEl.offsetWidth, innerEl.scrollWidth)) + 4;
 	const naturalH = Math.ceil(innerEl.scrollHeight) + 2;
-	const width = Math.min(maxW, Math.max(curBase.width, naturalW));
-	const height = Math.min(maxH, Math.max(curBase.height, naturalH));
+	const width = Math.min(effMaxW, Math.max(curBase.width, naturalW));
+	const left = clamp(curBase.left, padding, Math.max(padding, viewportWidth - width - padding));
+	const effBottom = computeEffectiveBottom(safe, left, width);
+	const effMaxH = Math.max(44, Math.min(maxHeight, Math.max(96, effBottom - safe.top)));
+	const height = Math.min(effMaxH, Math.max(curBase.height, naturalH));
 	innerEl.style.width = `${width}px`;
-	const left = clamp(curBase.left, padding, viewportWidth - width - padding);
-	const top = clamp(curBase.top, safe.top, Math.max(safe.top, safe.bottom - height));
-	return { left, top, width, height };
+	innerEl.style.maxHeight = `${effMaxH}px`;
+	const rawTop = curAnchor.top + height <= effBottom ? curAnchor.top : curAnchor.top + curAnchor.height - height;
+	const top = clamp(rawTop, safe.top, Math.max(safe.top, effBottom - height));
+	return { box: { left, top, width, height }, maxHeight: effMaxH };
 }

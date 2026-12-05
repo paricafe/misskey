@@ -208,6 +208,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, banners, ch
 				<div
 					ref={setShellRef}
 					className={cx(shellStyles.shell, hasBlockingOverlay && shellStyles.shellLocked)}
+					data-pakki-shell="true"
 					onClick={(ev) => {
 						if (overlay.kind === 'timelineFilter' || overlay.kind === 'timelineCustomize') {
 							const target = ev.target;
@@ -237,21 +238,21 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, banners, ch
 							)}
 							inert={drawerOpen ? true : undefined}
 						>
+							<PakkiTopBar
+								snapshot={snapshot}
+								actions={bridge.actions}
+								overlay={overlay}
+								onSetOverlay={setOverlay}
+								onScrollToTop={scrollToTop}
+							/>
+
 							<div id="pakki-banners-slot" ref={setBannersSlotRef} className={shellStyles.bannersSlot}>
 								{banners}
 							</div>
 
+							<PakkiQuickComposer snapshot={snapshot} actions={bridge.actions} />
+
 							<div id="pakki-page-slot" ref={setPageSlotRef} className={shellStyles.pageSlot}>
-								<PakkiTopBar
-									snapshot={snapshot}
-									actions={bridge.actions}
-									overlay={overlay}
-									onSetOverlay={setOverlay}
-									onScrollToTop={scrollToTop}
-								/>
-
-								<PakkiQuickComposer snapshot={snapshot} actions={bridge.actions} />
-
 								{children}
 							</div>
 						</main>

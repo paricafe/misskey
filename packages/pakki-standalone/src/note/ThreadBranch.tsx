@@ -286,16 +286,18 @@ export const ThreadBranch = memo(({
 							<div className={styles.parallelBranchToggle} data-pakki-thread-siblings-toggle-row="true">
 								<button
 									type="button"
-									className={styles.branchActionBtn}
+									className={cx(styles.branchActionBtn, styles.branchCountBtn, siblingsExpanded && styles.branchCountBtnExpanded)}
 									data-pakki-thread-siblings-toggle="true"
 									aria-expanded={siblingsExpanded ? 'true' : 'false'}
+									aria-label={siblingsToggleLabel}
+									title={siblingsToggleLabel}
 									onClick={(ev) => {
 										ev.stopPropagation();
 										toggleCollapsedSiblings();
 									}}
 								>
-									<Icon name={siblingsExpanded ? 'chevron-up' : 'chevron-down'} size={14} />
-									<span>{siblingsToggleLabel}</span>
+									<Icon name="git-branch" size={17} className={styles.branchActionIcon} />
+									<span className={styles.branchActionCount}>{node.collapsedSiblings.length}</span>
 								</button>
 							</div>
 							{siblingsMounted && (

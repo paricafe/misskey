@@ -707,6 +707,7 @@
 
 	.pakkiReactButton {
 		-webkit-touch-callout: none;
+		-webkit-user-select: none;
 		user-select: none;
 	}
 
@@ -739,6 +740,9 @@
 	.embeddedRoot > .embeddedArticle[data-pakki-press-holding='true'] {
 		transform: scale(0.992);
 		transition: transform 160ms var(--pakki-ease-out);
+		user-select: none !important;
+		-webkit-user-select: none !important;
+		-webkit-touch-callout: none !important;
 	}
 
 	.deleted {

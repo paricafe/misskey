@@ -120,7 +120,7 @@ describe('pakki-motion', () => {
 		expect(run60.valAtEnd).toBe(1);
 		expect(run120.valAtEnd).toBe(1);
 		expect(run60.valAt150).toBeGreaterThan(0.4);
-		expect(run60.valAt150).toBeLessThan(0.75);
+		expect(run60.valAt150).toBeLessThan(0.92);
 		expect(Math.abs(run60.valAt150 - run120.valAt150)).toBeLessThan(0.05);
 		expect(run60.completedAt).not.toBeNull();
 		expect(run120.completedAt).not.toBeNull();

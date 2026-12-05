@@ -33,6 +33,7 @@ import {
 	PakkiVirtualListLayout,
 	calcPakkiPullFrameHeight,
 	getPakkiHorizontalSwipeActive,
+	hasScrolledNestedContainer,
 } from '../src/ui/index.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -334,6 +335,58 @@ describe('PakkiPullToRefresh, PakkiSwiper & PakkiPageWithHeader', () => {
 			await Promise.resolve();
 		});
 		expect(ptrEl.querySelector('[role="status"]')).toBeNull();
+		expect(scrollHost.style.overscrollBehavior).toBe('');
+
+		// Continuous swipe starting mid-scroll hands off cleanly at scrollTop === 0
+		scrollHost.scrollTop = 240;
+		const midStart = new window.Event('touchstart', { bubbles: true });
+		Object.defineProperty(midStart, 'touches', { value: [{ identifier: 2, clientY: 120 }] });
+		act(() => {
+			ptrEl.dispatchEvent(midStart);
+		});
+
+		const stillScrolling = new window.Event('touchmove', { bubbles: true, cancelable: true });
+		Object.defineProperty(stillScrolling, 'touches', { value: [{ identifier: 2, clientY: 220 }] });
+		act(() => {
+			window.dispatchEvent(stillScrolling);
+		});
+		expect(ptrEl.querySelector('[role="status"]')).toBeNull();
+
+		scrollHost.scrollTop = 0;
+		const arriveTop = new window.Event('touchmove', { bubbles: true, cancelable: true });
+		Object.defineProperty(arriveTop, 'touches', { value: [{ identifier: 2, clientY: 320 }] });
+		act(() => {
+			window.dispatchEvent(arriveTop);
+		});
+		expect(arriveTop.defaultPrevented).toBe(true);
+		expect(ptrEl.querySelector('[role="status"]')).toBeNull();
+
+		const pullPastThreshold = new window.Event('touchmove', { bubbles: true, cancelable: true });
+		Object.defineProperty(pullPastThreshold, 'touches', { value: [{ identifier: 2, clientY: 540 }] });
+		act(() => {
+			window.dispatchEvent(pullPastThreshold);
+		});
+		expect(pullPastThreshold.defaultPrevented).toBe(true);
+		expect(ptrEl.querySelector('[role="status"]')?.getAttribute('aria-label')).toBe('Release to refresh');
+
+		act(() => {
+			window.dispatchEvent(new window.Event('touchend', { bubbles: true }));
+		});
+		expect(refresher).toHaveBeenCalledTimes(2);
+		await act(async () => {
+			resolveRefresh();
+			await Promise.resolve();
+		});
+
+		const nestedScroller = window.document.createElement('div');
+		nestedScroller.style.overflowY = 'auto';
+		Object.defineProperty(nestedScroller, 'scrollHeight', { value: 400, configurable: true });
+		Object.defineProperty(nestedScroller, 'clientHeight', { value: 120, configurable: true });
+		nestedScroller.scrollTop = 50;
+		ptrEl.appendChild(nestedScroller);
+		expect(hasScrolledNestedContainer(nestedScroller, scrollHost)).toBe(true);
+		nestedScroller.scrollTop = 0;
+		expect(hasScrolledNestedContainer(nestedScroller, scrollHost)).toBe(false);
 	});
 
 	it('switches tabs on horizontal swipe while ignoring left-edge drags and scrolling PageWithHeader', () => {

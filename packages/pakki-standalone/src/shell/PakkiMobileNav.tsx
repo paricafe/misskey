@@ -52,6 +52,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	inert,
 }) => {
 	const dockRef = useRef<HTMLElement | null>(null);
+	const fabRef = useRef<HTMLButtonElement | null>(null);
 	const indicatorRef = useRef<HTMLDivElement | null>(null);
 	const indicatorRafRef = useRef<number | null>(null);
 	const dragRef = useRef<DockDragState | null>(null);
@@ -211,16 +212,36 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	const indicatorSlot = activeIndex >= 0 ? activeIndex : 0;
 	const indicatorVisible = isDockDragging || activeIndex >= 0;
 
+	useEffect(() => {
+		const guardTouchMove = (ev: globalThis.TouchEvent) => {
+			if (ev.cancelable) ev.preventDefault();
+		};
+		const dockEl = dockRef.current;
+		const fabEl = fabRef.current;
+		dockEl?.addEventListener('touchmove', guardTouchMove, { passive: false });
+		fabEl?.addEventListener('touchmove', guardTouchMove, { passive: false });
+		return () => {
+			dockEl?.removeEventListener('touchmove', guardTouchMove);
+			fabEl?.removeEventListener('touchmove', guardTouchMove);
+		};
+	}, [showFab]);
+
 	return (
 		<>
 			{showFab && (
 				<button
+					ref={fabRef}
 					type="button"
 					className={styles.mobileFab}
 					aria-label={i18n.ts.note}
+					data-pakki-mobile-fab="true"
 					data-testid="open-post-form"
 					inert={inert ? true : undefined}
 					onClick={() => void actions.openCompose()}
+					onContextMenu={(ev) => {
+						ev.preventDefault();
+						ev.stopPropagation();
+					}}
 				>
 					<Icon name="feather" />
 				</button>
@@ -236,6 +257,10 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 				onPointerMove={handleDockPointerMove}
 				onPointerUp={(ev: ReactPointerEvent<HTMLElement>) => finishDockDrag(ev, false)}
 				onPointerCancel={(ev: ReactPointerEvent<HTMLElement>) => finishDockDrag(ev, true)}
+				onContextMenu={(ev) => {
+					ev.preventDefault();
+					ev.stopPropagation();
+				}}
 			>
 				<div
 					key="dock-indicator"

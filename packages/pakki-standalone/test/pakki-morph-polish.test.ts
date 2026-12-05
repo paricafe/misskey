@@ -6,11 +6,14 @@
 import { describe, expect, test } from 'vitest';
 import {
 	computeClockwiseAvatarFanTransform,
+	computeMorphFrameGeometry,
+	computeResizedMorphBox,
 	computeSharedLeftAlignedTransform,
 	computeSharedSlotTransform,
 	toRelativeSlot,
 	type MorphRectBox,
 } from '@/mfm/morph-popover-geometry.js';
+import { computeEffectiveBottom, resolveMorphPortalHost } from '@/motion/layers.js';
 import { buildMorphFrame, measureDotsPlanFromDom } from '@/note/thread-fold-morph.js';
 
 describe('pakki-morph-polish', () => {
@@ -128,7 +131,7 @@ describe('pakki-morph-polish', () => {
 		const midAv1Y = midBox.top + av1End.y + av1End.height / 2 + pMid.ty;
 		expect(midAv1X).toBeGreaterThan(midAv0X + 8);
 		expect(midAv1Y).toBeGreaterThan(midAv0Y + 8);
-		expect(pMid.rotateDeg).toBeGreaterThan(20);
+		expect(pMid.rotateDeg).toBeCloseTo(14, 4);
 		expect(p0Mid.rotateDeg).toBe(0);
 
 		const p1 = computeClockwiseAvatarFanTransform({
@@ -193,6 +196,56 @@ describe('pakki-morph-polish', () => {
 		expect(avFrame?.kind).toBe('avatar');
 		if (avFrame?.kind === 'avatar') {
 			expect(avFrame.borderRadius).toBe('var(--pakki-radius-avatar, 26%)');
+		}
+	});
+
+	test('resolves stage portal z-index 22, FAB upward flip on async resize, and GPU clip insets', () => {
+		const stage = window.document.createElement('div');
+		stage.setAttribute('data-pakki-stage', 'true');
+		const btn = window.document.createElement('button');
+		stage.appendChild(btn);
+		window.document.body.appendChild(stage);
+		try {
+			const portal = resolveMorphPortalHost(btn, () => 1_000_000);
+			expect(portal.host).toBe(stage);
+			expect(portal.zIndex).toBe(22);
+
+			const inner = window.document.createElement('div');
+			Object.defineProperty(inner, 'offsetWidth', { value: 280, configurable: true });
+			Object.defineProperty(inner, 'scrollWidth', { value: 280, configurable: true });
+			Object.defineProperty(inner, 'scrollHeight', { value: 190, configurable: true });
+			const safeWithFab = {
+				top: 64,
+				bottom: 770,
+				left: 8,
+				right: 382,
+				isInsideModal: false,
+				fabRect: { left: 324, top: 706, right: 376, bottom: 758 },
+			};
+			expect(computeEffectiveBottom(safeWithFab, 96, 280)).toBe(696);
+			const resized = computeResizedMorphBox({
+				curAnchor: { left: 210, top: 590, width: 120, height: 22 },
+				innerEl: inner,
+				curBase: { left: 210, top: 590, width: 280, height: 80 },
+				safe: safeWithFab,
+				viewportWidth: 390,
+				padding: 8,
+				maxWidth: 356,
+				maxHeight: 220,
+			});
+			expect(resized.box.top).toBe(590 + 22 - resized.box.height);
+			expect(resized.box.top + resized.box.height).toBeLessThanOrEqual(696);
+
+			const geom = computeMorphFrameGeometry(
+				{ left: 210, top: 590, width: 120, height: 22 },
+				resized.box,
+				{ x: 0, y: 0 },
+			);
+			expect(geom.popTop).toBe(resized.box.top);
+			expect(geom.inB).toBe(0);
+			expect(geom.inT).toBeGreaterThan(100);
+		} finally {
+			stage.remove();
 		}
 	});
 });

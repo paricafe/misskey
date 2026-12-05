@@ -20,6 +20,7 @@ import {
 	checkPakkiSensitiveSoftMute,
 	clearPakkiThreadConversationCache,
 	clearPakkiUrlPreviewCacheForTest,
+	evaluatePakkiThreadFoldTimeline,
 	fetchPakkiThreadConversation,
 	getPakkiAppearNote,
 	getPakkiNoteSummary,
@@ -642,11 +643,16 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 
 		// Serial compaction folds t2 & t3 into inline fold
 		const middleWrap = el.querySelector('[data-pakki-thread-middle="true"]')!;
+		const foldBtn = el.querySelector<HTMLButtonElement>('[data-pakki-thread-toggle="true"]')!;
+		expect(foldBtn.querySelector('.ti-chevrons-down')).not.toBeNull();
+		expect(foldBtn.textContent?.trim()).toBe('2');
+		expect(foldBtn.getAttribute('aria-label')).toContain('2');
 		expect(middleWrap.getAttribute('data-expanded')).toBe('false');
 		expect(middleWrap.hasAttribute('inert')).toBe(true);
 		act(() => {
-			el.querySelector<HTMLButtonElement>('[data-pakki-thread-toggle="true"]')!.click();
+			foldBtn.click();
 		});
+		expect(foldBtn.querySelector('.ti-chevrons-up')).not.toBeNull();
 		expect(middleWrap.getAttribute('data-expanded')).toBe('true');
 		expect(middleWrap.hasAttribute('inert')).toBe(false);
 		expect(el.textContent).toContain('Step 2');
@@ -654,12 +660,36 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 
 		// Parallel collapsed sibling branch toggle
 		const sibBtn = el.querySelector<HTMLButtonElement>('[data-pakki-thread-siblings-toggle="true"]')!;
+		expect(sibBtn.querySelector('.ti-git-branch')).not.toBeNull();
+		expect(sibBtn.textContent?.trim()).toBe('1');
+		expect(sibBtn.getAttribute('aria-label')).toBeTruthy();
 		expect(sibBtn.getAttribute('aria-expanded')).toBe('false');
 		act(() => {
 			sibBtn.click();
 		});
 		expect(sibBtn.getAttribute('aria-expanded')).toBe('true');
 		expect(el.querySelector('[data-pakki-thread-collapsed-siblings="true"]')?.getAttribute('data-expanded')).toBe('true');
+
+		const plan: PakkiMeasuredDotsPlan = {
+			foldRowHeight: 24,
+			totalHeight: 160,
+			dotCenters: [
+				{ x: 42, y: 6 },
+				{ x: 42, y: 12 },
+				{ x: 42, y: 18 },
+			],
+			targets: [{ x: 42, centerY: 48, size: 40, avatarUrl: TINY_IMG_DATA }],
+			lineTargets: [{ top: 72, height: 40 }, { top: 116, height: 40 }],
+		};
+		const cuePhase = evaluatePakkiThreadFoldTimeline(0.12, plan);
+		expect(cuePhase.rootLineScale).toBeGreaterThan(0);
+		expect(cuePhase.breakT).toBe(0);
+		expect(cuePhase.curH).toBe(0);
+
+		const scatterPhase = evaluatePakkiThreadFoldTimeline(0.6, plan);
+		expect(scatterPhase.rootLineScale).toBe(1);
+		expect(scatterPhase.breakT).toBeGreaterThan(0);
+		expect(scatterPhase.curH).toBeGreaterThan(0);
 
 		// Depth cap shows View full discussion link
 		expect(el.querySelector('[data-pakki-thread-full-discussion="true"]')).not.toBeNull();

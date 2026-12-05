@@ -31,7 +31,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<span v-if="overflowCount > 0" ref="triggerMoreEl" :class="$style.moreCount">+{{ overflowCount }}</span>
 	</button>
 
-	<Teleport to="body">
+	<Teleport :to="portalTarget">
 		<div
 			v-if="isOpen"
 			ref="popoverEl"
@@ -45,26 +45,29 @@ SPDX-License-Identifier: AGPL-3.0-only
 			@click.stop
 		>
 			<div ref="surfaceEl" :class="$style.surfaceLayer" aria-hidden="true"></div>
-			<span v-if="overflowCount > 0" ref="morphMoreEl" :class="$style.morphMoreGhost" aria-hidden="true">+{{ overflowCount }}</span>
-			<div
-				ref="innerEl"
-				:class="[$style.popoverInner, { [$style.popoverInnerScroll]: phase === 'open' }]"
-			>
-				<MkA
-					v-for="(member, index) in normalizedMembers"
-					:key="member.key"
-					v-user-preview="member.canonical"
-					:to="member.url"
-					:behavior="navigationBehavior"
-					:class="$style.memberRow"
-					data-mention-group-item="true"
-					@click="closeImmediate"
+			<div ref="clipEl" :class="$style.clipFrame">
+				<span v-if="overflowCount > 0" ref="morphMoreEl" :class="$style.morphMoreGhost" aria-hidden="true">+{{ overflowCount }}</span>
+				<div
+					ref="innerEl"
+					:class="[$style.popoverInner, { [$style.popoverInnerScroll]: phase === 'open' }]"
 				>
-					<span :ref="(el) => setRowAtEl(index, el)" :class="$style.rowAt">@</span>
-					<img :ref="(el) => setRowAvatarEl(index, el)" :src="member.avatarUrl" :alt="''" :class="$style.rowAvatar">
-					<span :ref="(el) => setRowHandleEl(index, el)" :class="$style.rowHandle">{{ member.handleText }}</span>
-				</MkA>
+					<MkA
+						v-for="(member, index) in normalizedMembers"
+						:key="member.key"
+						v-user-preview="member.canonical"
+						:to="member.url"
+						:behavior="navigationBehavior"
+						:class="$style.memberRow"
+						data-mention-group-item="true"
+						@click="closeImmediate"
+					>
+						<span :ref="(el) => setRowAtEl(index, el)" :class="$style.rowAt">@</span>
+						<img :ref="(el) => setRowAvatarEl(index, el)" :src="member.avatarUrl" :alt="''" :class="$style.rowAvatar">
+						<span :ref="(el) => setRowHandleEl(index, el)" :class="$style.rowHandle">{{ member.handleText }}</span>
+					</MkA>
+				</div>
 			</div>
+			<div ref="borderEl" :class="$style.surfaceBorder" aria-hidden="true"></div>
 		</div>
 	</Teleport>
 </template>
@@ -127,6 +130,8 @@ const triggerAtEl = ref<HTMLSpanElement | null>(null);
 const triggerMoreEl = ref<HTMLSpanElement | null>(null);
 const popoverEl = ref<HTMLDivElement | null>(null);
 const surfaceEl = ref<HTMLDivElement | null>(null);
+const clipEl = ref<HTMLDivElement | null>(null);
+const borderEl = ref<HTMLDivElement | null>(null);
 const innerEl = ref<HTMLDivElement | null>(null);
 const morphMoreEl = ref<HTMLSpanElement | null>(null);
 
@@ -223,7 +228,7 @@ function capturePlan({ anchorBox, targetBox }: { anchorBox: MorphRectBox; target
 	}
 }
 
-function applyMorphFrame({ progress, phase, anchorBox, curBox, targetBox }: MorphFramePayload): void {
+function applyMorphFrame({ progress, phase, anchorBox, curBox, contentBox, targetBox }: MorphFramePayload): void {
 	if (phase === 'closed') {
 		morphPlan = null;
 		return;
@@ -231,6 +236,7 @@ function applyMorphFrame({ progress, phase, anchorBox, curBox, targetBox }: Morp
 
 	const pop = popoverEl.value;
 	const surface = surfaceEl.value;
+	const border = borderEl.value;
 	const moreGhost = morphMoreEl.value;
 	const count = normalizedMembers.value.length;
 
@@ -240,6 +246,7 @@ function applyMorphFrame({ progress, phase, anchorBox, curBox, targetBox }: Morp
 			pop.style.setProperty('--morph-surface', '1');
 		}
 		if (surface) surface.style.opacity = '1';
+		if (border) border.style.opacity = '1';
 		if (moreGhost) {
 			moreGhost.style.opacity = '0';
 			moreGhost.style.transform = '';
@@ -266,22 +273,24 @@ function applyMorphFrame({ progress, phase, anchorBox, curBox, targetBox }: Morp
 	}
 
 	const p = Math.max(0, Math.min(1, progress));
-	const popOp = remapProgress(p, 0, 0.08);
-	const surfaceOp = remapProgress(p, 0.04, 0.44);
+	const surfaceOp = remapProgress(p, 0.04, 0.36);
 	if (pop) {
-		pop.style.opacity = popOp.toFixed(3);
+		pop.style.opacity = '1';
 		pop.style.setProperty('--morph-surface', surfaceOp.toFixed(3));
 	}
 	if (surface) {
 		surface.style.opacity = surfaceOp.toFixed(3);
+	}
+	if (border) {
+		border.style.opacity = '1';
 	}
 
 	const plan = morphPlan;
 	if (!plan) return;
 
 	if (moreGhost && plan.triggerMore) {
-		const mx = anchorBox.left + plan.triggerMore.x - curBox.left;
-		const my = anchorBox.top + plan.triggerMore.y - curBox.top;
+		const mx = anchorBox.left + plan.triggerMore.x - contentBox.left;
+		const my = anchorBox.top + plan.triggerMore.y - contentBox.top;
 		const moreOut = 1 - remapProgress(p, 0, 0.28);
 		moreGhost.style.opacity = moreOut.toFixed(3);
 		moreGhost.style.transform = `translate3d(${mx.toFixed(2)}px, ${my.toFixed(2)}px, 0) scale(${lerp(0.8, 1, moreOut).toFixed(4)})`;
@@ -304,6 +313,7 @@ function applyMorphFrame({ progress, phase, anchorBox, curBox, targetBox }: Morp
 				endSlot: endAt,
 				anchorBox,
 				curBox,
+				contentBox,
 				targetBox,
 				progress: p,
 			});
@@ -325,6 +335,7 @@ function applyMorphFrame({ progress, phase, anchorBox, curBox, targetBox }: Morp
 					endSlot: endAv,
 					anchorBox,
 					curBox,
+					contentBox,
 					targetBox,
 					progress: p,
 				});
@@ -341,6 +352,7 @@ function applyMorphFrame({ progress, phase, anchorBox, curBox, targetBox }: Morp
 					endSlot: endAv,
 					anchorBox,
 					curBox,
+					contentBox,
 					targetBox,
 					progress: p,
 					isOverflow,
@@ -372,11 +384,15 @@ const {
 	isOpen,
 	phase,
 	zIndex,
+	portalTarget,
 	open,
 	closeImmediate,
 } = useMorphPopover({
 	anchorEl,
 	popoverEl,
+	surfaceEl,
+	clipEl,
+	borderEl,
 	innerEl,
 	minWidth: 210,
 	maxWidth: 360,
@@ -466,20 +482,22 @@ const {
 	left: 0;
 	top: 0;
 	box-sizing: border-box;
-	overflow: hidden;
 	transform-origin: 0 0;
 	border-radius: 24px;
 	corner-shape: round;
-	background: var(--mention-popover-bg);
-	border: 1px solid var(--mention-popover-border);
-	box-shadow: 0 12px 32px rgb(15 23 42 / calc(0.16 * var(--morph-surface, 0)));
-	will-change: transform, width, height, opacity;
+	background: transparent;
+	will-change: transform;
 
 	&[data-morph-state='measuring'] {
 		width: max-content;
 		height: auto;
 		opacity: 0;
 		pointer-events: none;
+
+		.clipFrame {
+			width: max-content;
+			height: auto;
+		}
 	}
 }
 
@@ -493,7 +511,36 @@ const {
 	-webkit-backdrop-filter: saturate(165%) blur(18px);
 	backdrop-filter: saturate(165%) blur(18px);
 	pointer-events: none;
-	will-change: opacity;
+	will-change: opacity, clip-path;
+}
+
+.clipFrame {
+	position: relative;
+	z-index: 1;
+	width: 100%;
+	height: 100%;
+	border-radius: inherit;
+	corner-shape: inherit;
+	background: var(--mention-popover-bg);
+	overflow: hidden;
+	will-change: clip-path;
+}
+
+.surfaceBorder {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 2;
+	box-sizing: border-box;
+	contain: layout style;
+	border-radius: 24px;
+	corner-shape: round;
+	background: transparent;
+	border: 1px solid var(--mention-popover-border);
+	box-shadow: 0 12px 32px rgb(15 23 42 / calc(0.16 * var(--morph-surface, 0)));
+	pointer-events: none;
+	transform-origin: 0 0;
+	will-change: transform, width, height;
 }
 
 .morphMoreGhost {
@@ -594,6 +641,9 @@ const {
 		--mention-popover-open-bg: color-mix(in srgb, var(--MI_THEME-panel) 66%, rgb(96 165 250) 12%);
 		--mention-popover-border: rgba(96, 165, 250, 0.28);
 		--mention-popover-at: #93c5fd;
+	}
+
+	.surfaceBorder {
 		box-shadow: 0 14px 36px rgb(0 0 0 / calc(0.42 * var(--morph-surface, 0)));
 	}
 

@@ -4,7 +4,11 @@
  */
 
 import type * as Misskey from 'misskey-js';
-import { clamp, lerp } from '@/core/motion.js';
+import { clamp, easeOutCubic, lerp, remapProgress } from '@/core/motion.js';
+
+export const THREAD_EXPAND_MS = 380;
+export const THREAD_COLLAPSE_MS = 300;
+export const THREAD_IMPACT_T = 0.24;
 
 export type MorphAvatarItem = {
 	kind: 'avatar';
@@ -42,6 +46,16 @@ export type MeasuredDotsPlan = {
 		avatarUrl: string | null;
 	}>;
 	lineTargets: Array<{ top: number; height: number }>;
+};
+
+export type ThreadFoldTimelineState = {
+	timelineT: number;
+	breakT: number;
+	curH: number;
+	rootLineScale: number;
+	foldSpineScale: number;
+	foldSpineOpacity: number;
+	items: MorphItem[];
 };
 
 export const MAX_MORPH_AVATARS = 3;
@@ -143,8 +157,9 @@ export function measureDotsPlanFromDom(opts: {
 	return { foldRowHeight, totalHeight, dotCenters, targets, lineTargets };
 }
 
-export function buildMorphFrame(plan: MeasuredDotsPlan, eased: number, curH: number): MorphItem[] {
+export function buildMorphFrame(plan: MeasuredDotsPlan, breakTInput: number, curH: number): MorphItem[] {
 	const items: MorphItem[] = [];
+	const breakT = clamp(breakTInput, 0, 1);
 	const avatarCount = plan.targets.length;
 	const maxBottom = Math.max(plan.foldRowHeight, plan.foldRowHeight + curH);
 	const lineCenterX = plan.targets[plan.targets.length - 1]?.x ?? plan.dotCenters[0]?.x ?? 42;
@@ -153,8 +168,17 @@ export function buildMorphFrame(plan: MeasuredDotsPlan, eased: number, curH: num
 		const dot = plan.dotCenters[i] ?? { x: lineCenterX, y: 12 };
 		if (i < avatarCount) {
 			const tgt = plan.targets[i];
-			const localP = clamp((eased - i * 0.06) / (1 - i * 0.06), 0, 1);
-			const dotScale = 3.5 / Math.max(1, tgt.size);
+			const delay = i * 0.06;
+			const localRaw = clamp((breakT - delay) / (1 - delay), 0, 1);
+			const localP = 1 - Math.pow(1 - localRaw, 3.4);
+			const baseDotScale = 3.5 / Math.max(1, tgt.size);
+			const impactPulse = localRaw > 0 && localRaw < 0.28
+				? 1 + 0.28 * Math.sin((localRaw / 0.28) * Math.PI)
+				: 1;
+			const dotScale = baseDotScale * impactPulse;
+			const dotFadeOut = clamp(1 - localRaw / 0.42, 0, 1);
+			const dotContactGain = lerp(0.72, 1, clamp(localRaw / 0.08, 0, 1));
+			const dotOpacity = localRaw <= 0 ? 0.72 : dotContactGain * dotFadeOut;
 			items.push({
 				kind: 'avatar',
 				index: i,
@@ -163,14 +187,16 @@ export function buildMorphFrame(plan: MeasuredDotsPlan, eased: number, curH: num
 				targetSize: tgt.size,
 				scale: lerp(dotScale, 1, localP),
 				borderRadius: localP < 0.2 ? '999px' : 'var(--pakki-radius-avatar, 26%)',
-				dotOpacity: clamp(1 - localP / 0.45, 0, 1),
-				imgOpacity: clamp((localP - 0.18) / 0.65, 0, 1),
+				dotOpacity,
+				imgOpacity: clamp((localP - 0.14) / 0.62, 0, 1),
 				avatarUrl: tgt.avatarUrl,
 			});
 		} else {
 			const lineIdx = i - avatarCount;
 			const lineTgt = plan.lineTargets[lineIdx] ?? { top: dot.y, height: 18 };
-			const localP = clamp(eased / 0.85, 0, 1);
+			const lineDelay = i * 0.06;
+			const localRaw = clamp((breakT - lineDelay) / (0.85 - lineDelay), 0, 1);
+			const localP = 1 - Math.pow(1 - localRaw, 3.0);
 			const rawTop = lerp(dot.y - 1.75, lineTgt.top, localP);
 			const clampedTop = Math.min(rawTop, Math.max(0, maxBottom - 3.5));
 			const rawHeight = lerp(3.5, lineTgt.height, localP);
@@ -181,12 +207,58 @@ export function buildMorphFrame(plan: MeasuredDotsPlan, eased: number, curH: num
 				top: clampedTop,
 				width: lerp(3.5, 2, localP),
 				height: clamp(rawHeight, 2, Math.max(2, maxBottom - clampedTop)),
-				opacity: lerp(0.75, 1, localP),
+				opacity: lerp(0.72, 1, localP),
 			});
 		}
 	}
 
 	return items;
+}
+
+export function evaluateThreadFoldRowOffset(breakT: number, idx: number): { opacity: number; translateY: number } {
+	const raw = clamp((breakT - idx * 0.045) / 0.72, 0, 1);
+	const eased = easeOutCubic(raw);
+	return {
+		opacity: eased,
+		translateY: (1 - eased) * -8,
+	};
+}
+
+export function evaluateThreadFoldTimeline(
+	rawTimelineT: number,
+	plan: MeasuredDotsPlan,
+): ThreadFoldTimelineState {
+	const timelineT = clamp(rawTimelineT, 0, 1);
+	if (timelineT <= THREAD_IMPACT_T) {
+		const shotT = clamp(timelineT / THREAD_IMPACT_T, 0, 1);
+		const shotAccel = Math.pow(shotT, 1.55);
+		const rootLineScale = remapProgress(shotAccel, 0, 0.78);
+		const foldSpineScale = remapProgress(shotAccel, 0.68, 1) * 0.30;
+		const foldSpineOpacity = foldSpineScale <= 0.005 ? 0 : Math.min(1, foldSpineScale / 0.14);
+		return {
+			timelineT,
+			breakT: 0,
+			curH: 0,
+			rootLineScale,
+			foldSpineScale,
+			foldSpineOpacity,
+			items: buildMorphFrame(plan, 0, 0),
+		};
+	}
+
+	const breakT = clamp((timelineT - THREAD_IMPACT_T) / (1 - THREAD_IMPACT_T), 0, 1);
+	const heightEased = 1 - Math.pow(1 - breakT, 4);
+	const curH = lerp(0, plan.totalHeight, heightEased);
+	const foldSpineScale = 0.30 + 0.70 * remapProgress(breakT, 0, 0.42);
+	return {
+		timelineT,
+		breakT,
+		curH,
+		rootLineScale: 1,
+		foldSpineScale,
+		foldSpineOpacity: 1,
+		items: buildMorphFrame(plan, breakT, curH),
+	};
 }
 
 export function applyMorphFrameToDom(opts: {
@@ -198,9 +270,10 @@ export function applyMorphFrameToDom(opts: {
 	morphDotEls: readonly (HTMLSpanElement | null)[];
 	morphImgEls: readonly (HTMLImageElement | null)[];
 	morphLnEls: readonly (HTMLDivElement | null)[];
+	precomputedItems?: MorphItem[];
 }): void {
-	const { plan, curP, curH, morphLayerEl, morphAvEls, morphDotEls, morphImgEls, morphLnEls } = opts;
-	const frames = buildMorphFrame(plan, curP, curH);
+	const { plan, curP, curH, morphLayerEl, morphAvEls, morphDotEls, morphImgEls, morphLnEls, precomputedItems } = opts;
+	const frames = precomputedItems ?? buildMorphFrame(plan, curP, curH);
 	if (morphLayerEl) morphLayerEl.style.display = 'block';
 	for (let i = 0; i < MAX_MORPH_AVATARS; i++) {
 		const av = morphAvEls[i];

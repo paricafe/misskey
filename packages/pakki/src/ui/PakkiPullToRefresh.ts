@@ -7,11 +7,20 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { cx, h } from '../shell/h.js';
 import { pakkiI18n } from '../core/runtime.js';
-import { easeOutCubic, runPakkiTween, shouldAnimatePakki } from '../core/pakki-motion.js';
+import {
+	easeOutCubic,
+	hasScrolledNestedContainer,
+	isPtrBlockedByOverlay,
+	readPtrTouchPoint,
+	runPakkiTween,
+	shouldAnimatePakki,
+} from '../core/pakki-motion.js';
 import type { PakkiMotionHandle } from '../core/pakki-motion.js';
 import { PakkiLoading } from './PakkiLoading.js';
 import { getPakkiHorizontalSwipeActive, getPakkiScrollContainer } from './shared-gesture-state.js';
 import styles from './pakki-ui-layout.module.scss';
+
+export { hasScrolledNestedContainer };
 
 export type PakkiPullToRefreshProps = {
 	refresher?: () => Promise<void>;
@@ -64,20 +73,6 @@ export function PakkiPullToRefresh({
 		setIsPulledEnough(next);
 	}, []);
 
-	const lockDownScroll = useCallback(() => {
-		const el = scrollElRef.current;
-		if (!el) return;
-		el.style.touchAction = 'pan-x pan-down pinch-zoom';
-		el.style.overscrollBehavior = 'auto none';
-	}, []);
-
-	const unlockDownScroll = useCallback(() => {
-		const el = scrollElRef.current;
-		if (!el) return;
-		el.style.touchAction = 'auto';
-		el.style.overscrollBehavior = 'auto contain';
-	}, []);
-
 	const cancelTween = useCallback(() => {
 		if (tweenRef.current) {
 			tweenRef.current.cancel();
@@ -110,30 +105,36 @@ export function PakkiPullToRefresh({
 	useEffect(() => {
 		const root = rootRef.current;
 		if (!root) return;
-		const scrollEl = getPakkiScrollContainer(root);
-		scrollElRef.current = scrollEl;
+		scrollElRef.current = getPakkiScrollContainer(root);
 
-		if (scrollEl && scrollEl.scrollTop === 0) {
-			lockDownScroll();
-		} else {
-			unlockDownScroll();
-		}
-
-		let startScreenY = 0;
-		let windowMoveActive = false;
+		type PtrTouchPhase = 'idle' | 'watching' | 'ready' | 'pulling';
+		let ptrPhase: PtrTouchPhase = 'idle';
+		let activeTouchId: number | null = null;
+		let startX = 0;
+		let startY = 0;
+		let lastY = 0;
+		let pullAnchorY = 0;
+		let windowListenersAttached = false;
+		let activeMode: 'touch' | 'mouse' | null = null;
 
 		const cleanupWindowListeners = () => {
-			if (!windowMoveActive) return;
-			windowMoveActive = false;
-			window.removeEventListener('touchmove', onMove);
-			window.removeEventListener('touchend', onRelease);
-			window.removeEventListener('touchcancel', onRelease);
-			window.removeEventListener('mousemove', onMove);
-			window.removeEventListener('mouseup', onRelease);
+			if (!windowListenersAttached) return;
+			windowListenersAttached = false;
+			if (activeMode === 'touch') {
+				window.removeEventListener('touchmove', onTouchMove);
+				window.removeEventListener('touchend', onTouchEnd);
+				window.removeEventListener('touchcancel', onTouchCancel);
+			} else if (activeMode === 'mouse') {
+				window.removeEventListener('mousemove', onMouseMove);
+				window.removeEventListener('mouseup', onMouseUp);
+			}
+			activeMode = null;
 		};
 
 		const resetPull = () => {
 			cleanupWindowListeners();
+			ptrPhase = 'idle';
+			activeTouchId = null;
 			tweenPullDistance(0, () => {
 				setIsPulling(false);
 				refreshingRef.current = false;
@@ -150,31 +151,12 @@ export function PakkiPullToRefresh({
 			});
 		};
 
-		function onMove(ev: globalThis.TouchEvent | globalThis.MouseEvent) {
-			const scrollTop = scrollElRef.current?.scrollTop ?? 0;
-			if (scrollTop > SCROLL_STOP + pullDistanceRef.current || getPakkiHorizontalSwipeActive()) {
-				updatePullDistance(0);
-				updatePulledEnough(false);
-				resetPull();
-				return;
-			}
-			const screenY = 'touches' in ev && ev.touches.length > 0
-				? ev.touches[0]!.screenY
-				: 'screenY' in ev
-					? ev.screenY
-					: startScreenY;
-			const nextDistance = Math.max(screenY - startScreenY, 0);
-			updatePullDistance(nextDistance);
-			updatePulledEnough(nextDistance >= FIRE_THRESHOLD);
-		}
-
-		function onRelease() {
+		const finishRelease = () => {
 			cleanupWindowListeners();
-			if (scrollElRef.current && scrollElRef.current.scrollTop === 0) {
-				lockDownScroll();
-			} else {
-				unlockDownScroll();
-			}
+			const wasPulling = ptrPhase === 'pulling';
+			ptrPhase = 'idle';
+			activeTouchId = null;
+			if (!wasPulling) return;
 
 			if (pulledEnoughRef.current) {
 				updatePulledEnough(false);
@@ -192,62 +174,173 @@ export function PakkiPullToRefresh({
 					setIsPulling(false);
 				});
 			}
-		}
-
-		const beginPull = (screenY: number) => {
-			if (refreshingRef.current) return;
-			const currentScrollTop = scrollElRef.current ? scrollElRef.current.scrollTop : window.scrollY;
-			if (currentScrollTop > 0) return;
-
-			cancelTween();
-			lockDownScroll();
-			startScreenY = screenY;
-			updatePullDistance(0);
-			updatePulledEnough(false);
-			setIsPulling(true);
-
-			windowMoveActive = true;
-			window.addEventListener('touchmove', onMove, { passive: true });
-			window.addEventListener('touchend', onRelease, { passive: true });
-			window.addEventListener('touchcancel', onRelease, { passive: true });
-			window.addEventListener('mousemove', onMove);
-			window.addEventListener('mouseup', onRelease);
 		};
 
+		function onMouseMove(ev: globalThis.MouseEvent) {
+			const scrollTop = scrollElRef.current?.scrollTop ?? 0;
+			if (scrollTop > SCROLL_STOP + pullDistanceRef.current || getPakkiHorizontalSwipeActive()) {
+				updatePullDistance(0);
+				updatePulledEnough(false);
+				resetPull();
+				return;
+			}
+			const nextDistance = Math.max(ev.screenY - startY, 0);
+			updatePullDistance(nextDistance);
+			updatePulledEnough(nextDistance >= FIRE_THRESHOLD);
+		}
+
+		function onMouseUp() {
+			finishRelease();
+		}
+
+		function onTouchMove(ev: globalThis.TouchEvent) {
+			if (ptrPhase === 'idle') return;
+			if (ev.touches.length !== 1 || getPakkiHorizontalSwipeActive() || isPtrBlockedByOverlay(ev.target)) {
+				updatePullDistance(0);
+				updatePulledEnough(false);
+				resetPull();
+				return;
+			}
+
+			const touches = Array.from(ev.touches);
+			const touch = activeTouchId != null
+				? (touches.find((t) => t.identifier === activeTouchId) ?? touches[0])
+				: touches[0];
+			if (!touch) return;
+
+			const pt = readPtrTouchPoint(touch);
+			const stepDy = pt.y - lastY;
+			lastY = pt.y;
+
+			if (ptrPhase !== 'pulling') {
+				const totalDx = Math.abs(pt.x - startX);
+				const totalDy = Math.abs(pt.y - startY);
+				if (totalDx > 10 && totalDx > totalDy * 1.15) {
+					cleanupWindowListeners();
+					ptrPhase = 'idle';
+					activeTouchId = null;
+					return;
+				}
+			}
+
+			const scroller = scrollElRef.current ?? getPakkiScrollContainer(root!);
+			scrollElRef.current = scroller;
+			const scrollTop = scroller ? scroller.scrollTop : window.scrollY;
+
+			if (ptrPhase === 'watching') {
+				if (hasScrolledNestedContainer(ev.target, scroller)) return;
+				if (scrollTop <= 1 && stepDy > 0) {
+					ptrPhase = 'ready';
+					pullAnchorY = pt.y;
+					if (ev.cancelable) ev.preventDefault();
+				}
+				return;
+			}
+
+			if (ptrPhase === 'ready') {
+				if (scrollTop > 2) {
+					ptrPhase = 'watching';
+					return;
+				}
+				const rawPull = pt.y - pullAnchorY;
+				if (rawPull < -4) {
+					ptrPhase = 'watching';
+					return;
+				}
+				if (rawPull <= 0) return;
+				cancelTween();
+				ptrPhase = 'pulling';
+				setIsPulling(true);
+			}
+
+			if (ptrPhase === 'pulling') {
+				if (scrollTop > SCROLL_STOP + pullDistanceRef.current) {
+					updatePullDistance(0);
+					updatePulledEnough(false);
+					ptrPhase = 'watching';
+					setIsPulling(false);
+					return;
+				}
+				const rawPull = pt.y - pullAnchorY;
+				if (rawPull <= 0) {
+					updatePullDistance(0);
+					updatePulledEnough(false);
+					setIsPulling(false);
+					ptrPhase = scrollTop <= 1 ? 'ready' : 'watching';
+					return;
+				}
+				if (ev.cancelable) ev.preventDefault();
+				updatePullDistance(rawPull);
+				updatePulledEnough(rawPull >= FIRE_THRESHOLD);
+			}
+		}
+
+		function onTouchEnd() {
+			finishRelease();
+		}
+
+		function onTouchCancel() {
+			updatePullDistance(0);
+			updatePulledEnough(false);
+			resetPull();
+		}
+
 		const onTouchStart = (ev: globalThis.TouchEvent) => {
-			if (!ev.touches || ev.touches.length !== 1) return;
-			beginPull(ev.touches[0]!.screenY);
+			if (refreshingRef.current || ev.touches.length !== 1) return;
+			if (getPakkiHorizontalSwipeActive() || isPtrBlockedByOverlay(ev.target)) return;
+			const scroller = getPakkiScrollContainer(root);
+			scrollElRef.current = scroller;
+			if (hasScrolledNestedContainer(ev.target, scroller)) return;
+
+			const touch = ev.touches[0]!;
+			const pt = readPtrTouchPoint(touch);
+			const curScrollTop = scroller ? scroller.scrollTop : window.scrollY;
+
+			cancelTween();
+			cleanupWindowListeners();
+			ptrPhase = curScrollTop <= 1 ? 'ready' : 'watching';
+			activeTouchId = touch.identifier ?? null;
+			startX = pt.x;
+			startY = pt.y;
+			lastY = pt.y;
+			pullAnchorY = pt.y;
+			activeMode = 'touch';
+			windowListenersAttached = true;
+			window.addEventListener('touchmove', onTouchMove, { passive: false });
+			window.addEventListener('touchend', onTouchEnd, { passive: true });
+			window.addEventListener('touchcancel', onTouchCancel, { passive: true });
 		};
 
 		const onMouseDown = (ev: globalThis.MouseEvent) => {
-			if (ev.button !== 1) return;
-			if (!scrollElRef.current || scrollElRef.current.scrollTop > 0) return;
+			if (ev.button !== 1 || refreshingRef.current) return;
+			const scroller = getPakkiScrollContainer(root);
+			scrollElRef.current = scroller;
+			const curScrollTop = scroller ? scroller.scrollTop : window.scrollY;
+			if (curScrollTop > 0) return;
 			ev.preventDefault();
-			beginPull(ev.screenY);
-		};
-
-		const onScroll = () => {
-			if (!scrollElRef.current) return;
-			if (scrollElRef.current.scrollTop === 0) {
-				lockDownScroll();
-			} else {
-				unlockDownScroll();
-			}
+			cancelTween();
+			cleanupWindowListeners();
+			ptrPhase = 'pulling';
+			startY = ev.screenY;
+			updatePullDistance(0);
+			updatePulledEnough(false);
+			setIsPulling(true);
+			activeMode = 'mouse';
+			windowListenersAttached = true;
+			window.addEventListener('mousemove', onMouseMove);
+			window.addEventListener('mouseup', onMouseUp);
 		};
 
 		root.addEventListener('touchstart', onTouchStart, { passive: true });
 		root.addEventListener('mousedown', onMouseDown, { passive: false });
-		scrollEl?.addEventListener('scroll', onScroll, { passive: true });
 
 		return () => {
 			cleanupWindowListeners();
 			cancelTween();
-			unlockDownScroll();
 			root.removeEventListener('touchstart', onTouchStart);
 			root.removeEventListener('mousedown', onMouseDown);
-			scrollEl?.removeEventListener('scroll', onScroll);
 		};
-	}, [cancelTween, lockDownScroll, tweenPullDistance, unlockDownScroll, updatePullDistance, updatePulledEnough]);
+	}, [cancelTween, tweenPullDistance, updatePullDistance, updatePulledEnough]);
 
 	const frameHeightPx = calcPakkiPullFrameHeight(pullDistance);
 	const progress = Math.min(1, Math.max(0, pullDistance / FIRE_THRESHOLD));

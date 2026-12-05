@@ -5,17 +5,22 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type * as Misskey from 'misskey-js';
-import { clamp, easeOutCubic, lerp, shouldAnimatePakki } from '@/core/motion.js';
+import { clamp, lerp, shouldAnimatePakki } from '@/core/motion.js';
 import { formatPakkiCopy, getPakkiCopy } from '@/core/pakki-copy.js';
 import { usePref } from '@/core/preferences.js';
 import { getShellScrollElement, subscribeRoute } from '@/core/router.js';
 import { motionEnabled, runLoopTween } from '@/motion/spring.js';
 import { getStaticImageUrl } from '@/note/media-proxy.js';
 import { NoteSub } from '@/note/NoteSub.js';
+import { Icon } from '@/ui/Icon.js';
 import { LoadingSpinner } from '@/note/Primitives.js';
 import {
 	MAX_MORPH_AVATARS,
+	THREAD_COLLAPSE_MS,
+	THREAD_EXPAND_MS,
 	applyMorphFrameToDom,
+	evaluateThreadFoldRowOffset,
+	evaluateThreadFoldTimeline,
 	measureDotsPlanFromDom,
 	type MeasuredDotsPlan,
 } from '@/note/thread-fold-morph.js';
@@ -23,8 +28,7 @@ import styles from '@/note/thread-fold.module.scss';
 import { cx } from '@/shell/h.js';
 import { fetchThreadConversation, getCachedThreadConversation } from '@/timeline/thread-conversation-cache.js';
 
-const EXPAND_DURATION_MS = 440;
-const COLLAPSE_DURATION_MS = 340;
+const LINEAR_EASING = (t: number): number => t;
 const MORPH_SLOTS = [0, 1, 2] as const;
 
 function filterConversationNotes(opts: {
@@ -136,15 +140,18 @@ export const ThreadFold = memo(({
 		lowerBoundId,
 	}), [excludeIds, hasInlineNotes, inlineNotes, loadedConversation, lowerBoundId, upperBoundId]);
 
+	const replyCount = hasInlineNotes
+		? (displayNotes.length || (inlineNotes?.length ?? 0))
+		: displayNotes.length;
+
 	const toggleLabel = useMemo(() => {
 		if (hasInlineNotes) {
-			const count = displayNotes.length || (inlineNotes?.length ?? 0);
 			return expanded
-				? formatPakkiCopy('collapseCollapsedNotes', count)
-				: formatPakkiCopy('expandCollapsedNotes', count);
+				? formatPakkiCopy('collapseCollapsedNotes', replyCount)
+				: formatPakkiCopy('expandCollapsedNotes', replyCount);
 		}
 		return expanded ? getPakkiCopy('collapseThread') : getPakkiCopy('expandThread');
-	}, [displayNotes.length, expanded, hasInlineNotes, inlineNotes]);
+	}, [expanded, hasInlineNotes, replyCount]);
 
 	const toggleVirtualAnimatingMark = useCallback((active: boolean) => {
 		const vItem = stageWrapEl.current?.closest<HTMLElement>('[data-virtual-item]');
@@ -197,6 +204,7 @@ export const ThreadFold = memo(({
 		hideAllMorphSlots();
 		if (spineEl.current) {
 			spineEl.current.style.transform = nextExpanded ? 'scaleY(1)' : 'scaleY(0)';
+			spineEl.current.style.opacity = nextExpanded ? '1' : '0';
 		}
 		currentHeightRef.current = nextExpanded && middleInnerEl.current ? middleInnerEl.current.scrollHeight : 0;
 		if (middleWrapEl.current) {
@@ -285,36 +293,48 @@ export const ThreadFold = memo(({
 
 		const fromP = animatingRef.current ? progressRef.current : (expanding ? 0 : 1);
 		const toP = expanding ? 1 : 0;
-		const fromH = animatingRef.current
-			? currentHeightRef.current
-			: (expanding ? 0 : (wrapEl.getBoundingClientRect().height || plan.totalHeight));
-		const toH = expanding ? plan.totalHeight : 0;
+		const baseDuration = expanding ? THREAD_EXPAND_MS : THREAD_COLLAPSE_MS;
+		const durationMs = Math.max(120, Math.round(baseDuration * Math.abs(toP - fromP)));
 
 		const stageTopAtStart = stageWrapEl.current?.getBoundingClientRect().top ?? 999;
 		const scroller = !expanding && stageTopAtStart < 16 ? getShellScrollElement() : null;
 
-		const applyFrame = (curP: number, curH: number) => {
+		const applyFrame = (timelineT: number): number => {
+			const state = evaluateThreadFoldTimeline(timelineT, plan);
 			if (middleWrapEl.current) {
-				middleWrapEl.current.style.height = `${curH.toFixed(1)}px`;
-				middleWrapEl.current.style.opacity = '1';
+				middleWrapEl.current.style.height = `${state.curH.toFixed(1)}px`;
+				middleWrapEl.current.style.opacity = state.breakT > 0 ? '1' : '0';
 			}
-			// Root connector leads expansion (0 -> 0.42) and finishes retraction last on collapse (0.42 -> 0).
-			writeRootLineScale(clamp(curP / 0.42, 0, 1));
+			writeRootLineScale(state.rootLineScale);
 			if (spineEl.current) {
-				spineEl.current.style.transform = `scaleY(${clamp((curP - 0.14) / 0.56, 0, 1).toFixed(4)})`;
+				spineEl.current.style.transform = `scaleY(${state.foldSpineScale.toFixed(4)})`;
+				spineEl.current.style.opacity = state.foldSpineOpacity.toFixed(3);
 			}
 			for (let idx = 0; idx < rowWrapRefs.current.length; idx++) {
 				const row = rowWrapRefs.current[idx];
 				if (!row) continue;
-				const p = clamp((curP - idx * 0.05) / 0.72, 0, 1);
-				row.style.opacity = p.toFixed(3);
+				const rowState = evaluateThreadFoldRowOffset(state.breakT, idx);
+				row.style.opacity = rowState.opacity.toFixed(3);
+				row.style.transform = `translate3d(0, ${rowState.translateY.toFixed(2)}px, 0)`;
 			}
-			writeMorphSlots(plan, curP, curH);
+			applyMorphFrameToDom({
+				plan,
+				curP: state.breakT,
+				curH: state.curH,
+				morphLayerEl: morphLayerEl.current,
+				morphAvEls: morphAvRefs.current,
+				morphDotEls: morphDotRefs.current,
+				morphImgEls: morphImgRefs.current,
+				morphLnEls: morphLnRefs.current,
+				precomputedItems: state.items,
+			});
+			return state.curH;
 		};
 
 		animatingRef.current = true;
 		expandedRef.current = expanding;
-		applyFrame(fromP, fromH);
+		let prevH = applyFrame(fromP);
+		currentHeightRef.current = prevH;
 		if (stageWrapEl.current) {
 			stageWrapEl.current.dataset.pakkiMorphActive = 'true';
 		}
@@ -322,25 +342,23 @@ export const ThreadFold = memo(({
 		setExpanded(expanding);
 		setNotesMounted(true);
 
-		let prevH = fromH;
 		stopTweenRef.current = runLoopTween({
-			durationMs: expanding ? EXPAND_DURATION_MS : COLLAPSE_DURATION_MS,
+			durationMs,
 			from: 0,
 			to: 1,
-			easing: easeOutCubic,
-			onWrite: (easedT) => {
+			easing: LINEAR_EASING,
+			onWrite: (linearT) => {
 				if (token !== runTokenRef.current || !stageWrapEl.current?.isConnected) {
 					cancelMotion();
 					return;
 				}
-				const curP = lerp(fromP, toP, easedT);
-				const curH = lerp(fromH, toH, easedT);
+				const curP = lerp(fromP, toP, linearT);
+				const curH = applyFrame(curP);
 				const dH = prevH - curH;
 				prevH = curH;
 				currentHeightRef.current = curH;
 				progressRef.current = curP;
 
-				applyFrame(curP, curH);
 				if (scroller && dH > 0) {
 					scroller.scrollTop = Math.max(0, scroller.scrollTop - dH);
 				}
@@ -416,26 +434,26 @@ export const ThreadFold = memo(({
 	}, [excludeIds, fetchNoteId, foldIdentityKey, hasInlineNotes, inlineNotes, loadedConversation, loading, lowerBoundId, measureExpansionPlan, mock, notesMounted, runTransition, upperBoundId]);
 
 	const showIdleDots = !expanded && !animating;
-	const showSpine = expanded || animating;
 
 	return (
 		<div ref={stageWrapEl} className={styles.stageWrap} data-pakki-thread-fold-stage="true">
 			<div ref={foldRowEl} className={styles.foldRow} data-pakki-thread-fold="true">
-				{showIdleDots && (
-					<div ref={dotsEl} className={styles.threadDots} data-pakki-thread-dots="true" aria-hidden="true">
-						<span />
-						<span />
-						<span />
-					</div>
-				)}
-				{showSpine && (
-					<div
-						ref={spineEl}
-						className={cx(styles.threadFoldSpine, expanded && !animating && styles.threadFoldSpineSettled)}
-						data-pakki-thread-fold-spine="true"
-						aria-hidden="true"
-					/>
-				)}
+				<div
+					ref={dotsEl}
+					className={cx(styles.threadDots, !showIdleDots && styles.threadDotsHidden)}
+					data-pakki-thread-dots="true"
+					aria-hidden="true"
+				>
+					<span />
+					<span />
+					<span />
+				</div>
+				<div
+					ref={spineEl}
+					className={cx(styles.threadFoldSpine, expanded && !animating && styles.threadFoldSpineSettled)}
+					data-pakki-thread-fold-spine="true"
+					aria-hidden="true"
+				/>
 				{loading ? (
 					<div className={styles.threadLoadingWrap} data-pakki-thread-loading="true">
 						<LoadingSpinner inline />
@@ -446,12 +464,15 @@ export const ThreadFold = memo(({
 						className={styles.threadExpandBtn}
 						data-pakki-thread-toggle="true"
 						aria-expanded={expanded ? 'true' : 'false'}
+						aria-label={toggleLabel}
+						title={toggleLabel}
 						onClick={(ev) => {
 							ev.stopPropagation();
 							void toggle();
 						}}
 					>
-						<span>{toggleLabel}</span>
+						<Icon name={expanded ? 'chevrons-up' : 'chevrons-down'} size={17} className={styles.threadExpandIcon} />
+						{replyCount > 0 && <span className={styles.threadExpandCount}>{replyCount}</span>}
 					</button>
 				)}
 			</div>

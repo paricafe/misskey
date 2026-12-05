@@ -432,7 +432,7 @@ const isPakkiUi = isPakkiUiMode(ui);
 usePakkiNoteCardMenu({
 	getOriginEl: () => threadStackEl.value,
 	isEnabled: () => isPakkiUi,
-	onOpenDrawer: (origin) => openPakkiNoteDrawer(origin),
+	onOpenDrawer: (origin, anchorX) => openPakkiNoteDrawer(origin, anchorX),
 });
 const disableReactionsViewer = ref(prefer.s.disableReactionsViewer);
 const enableTranslateButton = ref(prefer.s.enableTranslateButton);
@@ -956,6 +956,9 @@ const keymap = {
 
 		&[data-pakki-press-holding='true'] {
 			transform: scale(0.992);
+			user-select: none !important;
+			-webkit-user-select: none !important;
+			-webkit-touch-callout: none !important;
 		}
 	}
 
@@ -1122,6 +1125,7 @@ const keymap = {
 
 	.pakkiReactButton {
 		-webkit-touch-callout: none;
+		-webkit-user-select: none;
 		user-select: none;
 	}
 

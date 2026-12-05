@@ -415,6 +415,7 @@ export function PakkiNoteBody({
 	ctrl.drawerOpen && ctrl.drawerOriginEl && ctrl.drawerItems && h(PakkiNoteActionDrawer, {
 		originEl: ctrl.drawerOriginEl,
 		items: ctrl.drawerItems,
+		anchorX: ctrl.drawerAnchorX,
 		onClose: ctrl.closeNoteDrawer,
 		onNavigate: ctrl.navigatePath,
 	}),

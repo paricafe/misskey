@@ -14,8 +14,8 @@ export type PakkiSpringConfig = {
 
 export const PAKKI_SPRINGS = {
 	snappy: { stiffness: 360, damping: 32, mass: 1, precision: 0.001 },
-	morphOpen: { stiffness: 195, damping: 27, mass: 1, precision: 0.003 },
-	morphClose: { stiffness: 165, damping: 25.5, mass: 1, precision: 0.004 },
+	morphOpen: { stiffness: 320, damping: 36, mass: 1, precision: 0.002 },
+	morphClose: { stiffness: 360, damping: 38, mass: 1, precision: 0.002 },
 	expand: { stiffness: 210, damping: 27, mass: 1, precision: 0.002 },
 } as const satisfies Record<string, PakkiSpringConfig>;
 
@@ -117,12 +117,12 @@ export function runPakkiSpring(opts: {
 
 	let running = true;
 	let rafId: number | null = null;
-	let lastNow = window.performance.now();
+	let lastNow: number | null = null;
 
 	const tick = (now: number) => {
 		if (!running) return;
 		rafId = null;
-		const dt = clamp((now - lastNow) / 1000, 0, SPRING_MAX_DT_SEC);
+		const dt = lastNow == null ? (1 / 120) : clamp((now - lastNow) / 1000, 0, SPRING_MAX_DT_SEC);
 		lastNow = now;
 
 		let remaining = dt;
@@ -340,4 +340,80 @@ export function createScrollAnchorTracker(anchor: Element | null): PakkiScrollAn
 		getMaxScrollDelta,
 		sampleRect,
 	};
+}
+
+let activeSelectionSuppressions = 0;
+
+function preventPakkiSelectStart(ev: Event): void {
+	ev.preventDefault();
+	ev.stopPropagation();
+}
+
+export function acquirePakkiSelectionSuppression(): () => void {
+	if (typeof window === 'undefined' || !window.document) {
+		return () => {};
+	}
+	activeSelectionSuppressions += 1;
+	if (activeSelectionSuppressions === 1) {
+		window.document.documentElement?.setAttribute('data-pakki-suppress-select', 'true');
+		window.addEventListener('selectstart', preventPakkiSelectStart, true);
+	}
+	let released = false;
+	return () => {
+		if (released) return;
+		released = true;
+		activeSelectionSuppressions = Math.max(0, activeSelectionSuppressions - 1);
+		if (activeSelectionSuppressions === 0) {
+			window.document.documentElement?.removeAttribute('data-pakki-suppress-select');
+			window.removeEventListener('selectstart', preventPakkiSelectStart, true);
+		}
+	};
+}
+
+export function clearPakkiWindowSelection(): void {
+	try {
+		window.getSelection?.()?.removeAllRanges();
+	} catch {
+		// Ignore environments without selection APIs
+	}
+}
+
+export function hasScrolledNestedContainer(target: EventTarget | null, boundary: HTMLElement | null): boolean {
+	if (typeof window === 'undefined' || !(target instanceof Element)) return false;
+	let el: HTMLElement | null = target instanceof HTMLElement ? target : target.parentElement;
+	while (el && el !== boundary && el !== window.document.body && el !== window.document.documentElement) {
+		const cs = window.getComputedStyle(el);
+		const oy = cs.overflowY;
+		if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 2 && el.scrollTop > 1) {
+			return true;
+		}
+		el = el.parentElement;
+	}
+	return false;
+}
+
+export function isPtrBlockedByOverlay(target: EventTarget | null): boolean {
+	if (typeof window === 'undefined') return false;
+	if (window.document.querySelector('[data-pakki-note-action-drawer-root], [data-pakki-drawer-open="true"]')) {
+		return true;
+	}
+	if (target instanceof Element && target.closest('._modalBg, ._popup, [role="dialog"], [data-pakki-layer-z]')) {
+		return true;
+	}
+	return false;
+}
+
+export function readPtrTouchPoint(touch: {
+	clientX?: number;
+	clientY?: number;
+	screenX?: number;
+	screenY?: number;
+}): { x: number; y: number } {
+	const rx = touch.clientX;
+	const sx = touch.screenX ?? 0;
+	const x = rx != null && Number.isFinite(rx) && (rx !== 0 || sx === 0) ? rx : sx;
+	const ry = touch.clientY;
+	const sy = touch.screenY ?? 0;
+	const y = ry != null && Number.isFinite(ry) && (ry !== 0 || sy === 0) ? ry : sy;
+	return { x, y };
 }

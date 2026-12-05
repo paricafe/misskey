@@ -23,8 +23,10 @@ import {
 	PAKKI_NOTE_MENU_CANCEL_MOVE_PX,
 	PAKKI_NOTE_MENU_LONG_PRESS_MS,
 	PAKKI_NOTE_MENU_PRESS_HINT_MS,
+	acquirePakkiSelectionSuppression,
 	canTriggerPakkiNoteContextMenu,
 	canTriggerPakkiNoteLongPress,
+	clearPakkiWindowSelection,
 	installPakkiClickSwallower,
 } from './pakki-note-drawer-utils.js';
 import {
@@ -86,6 +88,7 @@ export function usePakkiNoteController({
 	const [drawerState, setDrawerState] = useState<{
 		originEl: HTMLElement;
 		items: readonly PakkiMenuItemInput[];
+		anchorX?: number;
 	} | null>(null);
 	const longContentRef = useRef<HTMLDivElement | null>(null);
 	const openGalleryRef = useRef<(() => void) | null>(null);
@@ -499,21 +502,21 @@ export function usePakkiNoteController({
 		setDrawerState(null);
 	}, []);
 
-	const openPakkiNoteDrawer = useCallback((originOverrideEl?: HTMLElement | null) => {
+	const openPakkiNoteDrawer = useCallback((originOverrideEl?: HTMLElement | null, anchorX?: number) => {
 		if (mock) return;
 		const helpers = {
 			translate: () => { void handleTranslate(); },
 		};
 		const originEl = originOverrideEl ?? (embeddedInThread ? articleElRef.current : rootElRef.current);
 		if (originEl && noteCtx?.onOpenNoteDrawer) {
-			noteCtx.onOpenNoteDrawer(originEl, rawNote, helpers);
+			noteCtx.onOpenNoteDrawer(originEl, rawNote, helpers, anchorX);
 			return;
 		}
 		if (originEl) {
 			const items = noteCtx?.getNoteMenuItems
 				? noteCtx.getNoteMenuItems(rawNote, helpers)
 				: buildFallbackDrawerItems();
-			setDrawerState({ originEl, items });
+			setDrawerState({ originEl, items, anchorX });
 			return;
 		}
 		noteCtx?.onOpenNoteMenu?.(reactionPickerButtonRef.current ?? menuButtonRef.current, rawNote, helpers);
@@ -580,7 +583,7 @@ export function usePakkiNoteController({
 			if (!canTriggerPakkiNoteContextMenu(ev.target)) return;
 			ev.preventDefault();
 			ev.stopPropagation();
-			openPakkiNoteDrawer();
+			openPakkiNoteDrawer(undefined, ev.clientX);
 			return;
 		}
 		if (ev.target instanceof Element && ev.target.closest('a, [href]') != null) return;
@@ -608,6 +611,12 @@ export function usePakkiNoteController({
 		let startX = 0;
 		let startY = 0;
 		let blockTouchContextMenu = false;
+		let releaseSelectSuppress: (() => void) | null = null;
+
+		const releaseSuppression = () => {
+			releaseSelectSuppress?.();
+			releaseSelectSuppress = null;
+		};
 
 		const clearTimers = () => {
 			if (hintTimer != null) {
@@ -619,6 +628,7 @@ export function usePakkiNoteController({
 				triggerTimer = null;
 			}
 			activePointerId = null;
+			releaseSuppression();
 			delete targetEl.dataset.pakkiPressHolding;
 		};
 
@@ -638,10 +648,19 @@ export function usePakkiNoteController({
 			}
 		};
 
+		const beginPendingSuppression = () => {
+			clearContextBlocker();
+			blockTouchContextMenu = true;
+			window.addEventListener('contextmenu', onWindowTouchContextBlock, true);
+			releaseSuppression();
+			releaseSelectSuppress = acquirePakkiSelectionSuppression();
+		};
+
 		const onPointerDown = (ev: PointerEvent) => {
 			if (ev.pointerType === 'mouse' || ev.isPrimary === false) return;
 			if (!canTriggerPakkiNoteLongPress(ev.target, ev.clientX, ev.clientY)) return;
 			clearTimers();
+			beginPendingSuppression();
 			activePointerId = ev.pointerId;
 			startX = ev.clientX;
 			startY = ev.clientY;
@@ -655,7 +674,12 @@ export function usePakkiNoteController({
 				triggerTimer = null;
 				hintTimer = null;
 				activePointerId = null;
+				releaseSuppression();
+				clearPakkiWindowSelection();
+				const prevTransition = targetEl.style.transition;
+				targetEl.style.transition = 'none';
 				delete targetEl.dataset.pakkiPressHolding;
+				void targetEl.offsetWidth;
 				clearContextBlocker();
 				blockTouchContextMenu = true;
 				window.addEventListener('contextmenu', onWindowTouchContextBlock, true);
@@ -663,26 +687,42 @@ export function usePakkiNoteController({
 				installPakkiClickSwallower({
 					durationMs: 500,
 					ignoreSelector: '[data-pakki-drawer-panel="true"]',
-					events: ['pointerup', 'mouseup', 'touchend', 'click', 'contextmenu'],
+					events: ['pointerup', 'mouseup', 'touchend', 'selectstart', 'click', 'contextmenu'],
 				});
 				openPakkiNoteDrawer(targetEl);
+				targetEl.style.transition = prevTransition;
 			}, PAKKI_NOTE_MENU_LONG_PRESS_MS);
+		};
+
+		const onTouchStart = (ev: TouchEvent) => {
+			if (activePointerId != null || ev.touches.length !== 1) return;
+			const touch = ev.touches[0];
+			if (!touch) return;
+			if (canTriggerPakkiNoteLongPress(ev.target, touch.clientX, touch.clientY)) {
+				releaseSuppression();
+				releaseSelectSuppress = acquirePakkiSelectionSuppression();
+			}
 		};
 
 		const onPointerMove = (ev: PointerEvent) => {
 			if (activePointerId == null || ev.pointerId !== activePointerId) return;
 			if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > PAKKI_NOTE_MENU_CANCEL_MOVE_PX) {
 				clearTimers();
+				clearContextBlocker();
 			}
 		};
 
 		const onPointerEnd = (ev: PointerEvent) => {
 			if (activePointerId == null || ev.pointerId !== activePointerId) return;
 			clearTimers();
+			clearContextBlocker();
 		};
 
 		const onScrollCancel = () => {
-			if (activePointerId != null) clearTimers();
+			if (activePointerId != null) {
+				clearTimers();
+				clearContextBlocker();
+			}
 		};
 
 		const onContextMenuTarget = (ev: MouseEvent) => {
@@ -694,10 +734,11 @@ export function usePakkiNoteController({
 			if (ev.defaultPrevented || !canTriggerPakkiNoteContextMenu(ev.target)) return;
 			ev.preventDefault();
 			ev.stopPropagation();
-			openPakkiNoteDrawer(targetEl);
+			openPakkiNoteDrawer(targetEl, ev.clientX);
 		};
 
 		targetEl.addEventListener('pointerdown', onPointerDown, { passive: true });
+		targetEl.addEventListener('touchstart', onTouchStart, { passive: true });
 		targetEl.addEventListener('pointermove', onPointerMove, { passive: true });
 		targetEl.addEventListener('pointerup', onPointerEnd, { passive: true });
 		targetEl.addEventListener('pointercancel', onPointerEnd, { passive: true });
@@ -708,6 +749,7 @@ export function usePakkiNoteController({
 			clearTimers();
 			clearContextBlocker();
 			targetEl.removeEventListener('pointerdown', onPointerDown);
+			targetEl.removeEventListener('touchstart', onTouchStart);
 			targetEl.removeEventListener('pointermove', onPointerMove);
 			targetEl.removeEventListener('pointerup', onPointerEnd);
 			targetEl.removeEventListener('pointercancel', onPointerEnd);
@@ -809,6 +851,7 @@ export function usePakkiNoteController({
 		drawerOpen: drawerState != null,
 		drawerOriginEl: drawerState?.originEl ?? null,
 		drawerItems: drawerState?.items ?? null,
+		drawerAnchorX: drawerState?.anchorX,
 		closeNoteDrawer,
 		handleOpenReactionPickerFromFooter,
 		longContentRef,

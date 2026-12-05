@@ -671,7 +671,7 @@ export function useNote(
 		}
 	}
 
-	function openPakkiNoteDrawer(originOverrideEl?: HTMLElement | null): void {
+	function openPakkiNoteDrawer(originOverrideEl?: HTMLElement | null, anchorX?: number): void {
 		if (props.mock) return;
 		const originEl = originOverrideEl ?? els.pakkiDrawerOriginEl?.value ?? els.rootEl?.value ?? null;
 		const { menu, cleanup } = getNoteMenu({
@@ -691,6 +691,7 @@ export function useNote(
 		const { dispose } = os.popup(MkPakkiNoteActionDrawer, {
 			originEl: markRaw(originEl),
 			items: markRaw(menu),
+			anchorX,
 		}, {
 			closed: () => {
 				dispose();
@@ -706,7 +707,7 @@ export function useNote(
 			if (!canTriggerPakkiNoteContextMenu(ev.target)) return;
 			ev.preventDefault();
 			ev.stopPropagation();
-			openPakkiNoteDrawer();
+			openPakkiNoteDrawer(undefined, ev.clientX);
 			return;
 		}
 		if (ev.target && isLink(ev.target as HTMLElement)) return;
@@ -838,7 +839,7 @@ export function useNote(
 		}
 	}
 
-	function focus() { els.rootEl?.value?.focus(); }
+	function focus() { els.rootEl?.value?.focus({ preventScroll: true }); }
 
 	function blur() { els.rootEl?.value?.blur(); }
 

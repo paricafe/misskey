@@ -15,7 +15,14 @@ import {
 	type PakkiSpringConfig,
 } from '@/core/motion.js';
 import { subscribeRoute } from '@/core/router.js';
-import { claimZIndex, measureSafeContentBounds, registerDismissableLayer, type SafeContentBounds } from '@/motion/layers.js';
+import {
+	claimZIndex,
+	measureSafeContentBounds,
+	readFixedContainingBlockOrigin,
+	registerDismissableLayer,
+	resolveMorphPortalHost,
+	type SafeContentBounds,
+} from '@/motion/layers.js';
 import { Spring1D, hapticTick } from '@/motion/spring.js';
 import {
 	applyMorphPopoverDomBox,
@@ -36,12 +43,16 @@ export type MorphFramePayload = {
 	phase: MorphPhase;
 	anchorBox: MorphRectBox;
 	curBox: MorphRectBox;
+	contentBox: MorphRectBox;
 	targetBox: MorphRectBox;
 };
 
 export type UseMorphPopoverOptions = {
 	anchorEl: RefObject<HTMLElement | null>;
 	popoverEl: RefObject<HTMLDivElement | null>;
+	surfaceEl?: RefObject<HTMLDivElement | null>;
+	clipEl?: RefObject<HTMLDivElement | null>;
+	borderEl?: RefObject<HTMLDivElement | null>;
 	innerEl: RefObject<HTMLDivElement | null>;
 	minWidth?: number;
 	maxWidth?: number;
@@ -75,6 +86,7 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 	const [isOpen, setIsOpen] = useState(false);
 	const [phase, setPhase] = useState<MorphPhase>('closed');
 	const [zIndex, setZIndex] = useState(1_000_000);
+	const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
 
 	const isOpenRef = useRef(isOpen);
 	const phaseRef = useRef(phase);
@@ -92,7 +104,8 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 	const anchorOffsetRef = useRef({ x: 0, y: 0 });
 	const openedAtMsRef = useRef(0);
 	const anchorTrackerRef = useRef<PakkiScrollAnchorTracker | null>(null);
-	const safeBoundsRef = useRef<SafeContentBounds>({ top: padding, bottom: 9999, left: padding, right: 9999, isInsideModal: false });
+	const portalContainingBlockRef = useRef<HTMLElement | null>(null);
+	const safeBoundsRef = useRef<SafeContentBounds>({ top: padding, bottom: 9999, left: padding, right: 9999, isInsideModal: false, fabRect: null });
 	const liveStateRef = useRef<{ box: MorphRectBox; targetBox: MorphRectBox; progress: number }>({
 		box: ZERO_BOX,
 		targetBox: ZERO_BOX,
@@ -110,6 +123,18 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 		return Math.min(radiusPx, Math.max(6, anchorBox.height / 2));
 	}, [radiusPx, startRadiusOpt]);
 
+	const applyTriggerFade = useCallback((curPhase: MorphPhase) => {
+		const trigger = optionsRef.current.anchorEl.current;
+		if (!trigger) return;
+		if (curPhase === 'closed' || curPhase === 'measuring') {
+			trigger.style.opacity = '';
+			trigger.style.pointerEvents = '';
+			return;
+		}
+		trigger.style.opacity = '0';
+		trigger.style.pointerEvents = 'none';
+	}, []);
+
 	const writeBoxFrame = useCallback((
 		curBox: MorphRectBox,
 		anchorBox: MorphRectBox,
@@ -121,17 +146,25 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 		liveStateRef.current = { box: curBox, targetBox, progress };
 		const startR = resolveStartRadius(anchorBox);
 		const curR = lerp(startR, radiusPx, clamp(progress, 0, 1));
-		applyMorphPopoverDomBox({
+		const cbOrigin = readFixedContainingBlockOrigin(portalContainingBlockRef.current);
+		const contentBox = applyMorphPopoverDomBox({
 			popEl: optionsRef.current.popoverEl.current,
+			surfaceEl: optionsRef.current.surfaceEl?.current,
+			clipEl: optionsRef.current.clipEl?.current,
+			borderEl: optionsRef.current.borderEl?.current,
 			curBox,
-			radiusPx: curR,
+			targetBox,
+			curRadiusPx: curR,
+			targetRadiusPx: radiusPx,
 			pointerEvents: curPhase === 'open' ? 'auto' : 'none',
-			safe: safeBoundsRef.current,
+			cbOrigin,
+			clearClip: curPhase === 'open',
 		});
-		optionsRef.current.onFrame?.({ progress, rawProgress, phase: curPhase, anchorBox, curBox, targetBox });
-	}, [radiusPx, resolveStartRadius]);
+		applyTriggerFade(curPhase);
+		optionsRef.current.onFrame?.({ progress, rawProgress, phase: curPhase, anchorBox, curBox, contentBox, targetBox });
+	}, [applyTriggerFade, radiusPx, resolveStartRadius]);
 
-	const measureTargetBox = useCallback((startRect: PakkiAnchorRect): MorphRectBox => {
+	const measureTargetBox = useCallback((startRect: PakkiAnchorRect): { box: MorphRectBox; maxHeight: number } => {
 		const inner = optionsRef.current.innerEl.current;
 		const safe = measureSafeContentBounds(optionsRef.current.anchorEl.current, padding);
 		safeBoundsRef.current = safe;
@@ -177,16 +210,27 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 		detachListeners();
 		openBaseRef.current = null;
 		anchorTrackerRef.current = null;
+		portalContainingBlockRef.current = null;
 		liveStateRef.current = { box: ZERO_BOX, targetBox: ZERO_BOX, progress: 0 };
 		isOpenRef.current = false;
 		phaseRef.current = 'closed';
 		setIsOpen(false);
 		setPhase('closed');
-		optionsRef.current.onFrame?.({ progress: 0, rawProgress: 0, phase: 'closed', anchorBox: ZERO_BOX, curBox: ZERO_BOX, targetBox: ZERO_BOX });
+		setPortalHost(null);
+		applyTriggerFade('closed');
+		optionsRef.current.onFrame?.({
+			progress: 0,
+			rawProgress: 0,
+			phase: 'closed',
+			anchorBox: ZERO_BOX,
+			curBox: ZERO_BOX,
+			contentBox: ZERO_BOX,
+			targetBox: ZERO_BOX,
+		});
 		if (hadPopoverFocus) {
 			optionsRef.current.anchorEl.current?.focus({ preventScroll: true });
 		}
-	}, [cancelMotion, detachListeners]);
+	}, [applyTriggerFade, cancelMotion, detachListeners]);
 
 	const collapse = useCallback(() => {
 		if (!isOpenRef.current || phaseRef.current === 'closing') return;
@@ -251,8 +295,8 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 				}
 				const sClamp = clamp(val, 0, 1);
 				const curProgress = clamp(startSnapshot.progress * (1 - sClamp), 0, 1);
-				const curX = curAnchor.left + startRelX * (1 - val);
-				const curY = curAnchor.top + startRelY * (1 - val);
+				const curX = curAnchor.left + startRelX * (1 - sClamp);
+				const curY = curAnchor.top + startRelY * (1 - sClamp);
 				const curW = Math.max(1, lerp(startSnapshot.box.width, curAnchor.width, sClamp));
 				const curH = Math.max(1, lerp(startSnapshot.box.height, curAnchor.height, sClamp));
 				const targetNow: MorphRectBox = {
@@ -321,15 +365,17 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 		cancelMotion();
 		hapticTick('tap');
 
-		const claimedZ = claimZIndex('popover', anchor);
+		const portal = resolveMorphPortalHost(anchor, () => claimZIndex('popover', anchor));
+		portalContainingBlockRef.current = portal.containingBlock;
 		anchorTrackerRef.current = tracker;
 		openedAtMsRef.current = window.performance.now();
-		setZIndex(claimedZ);
+		setPortalHost(portal.host);
+		setZIndex(portal.zIndex);
 		phaseRef.current = 'measuring';
 		isOpenRef.current = true;
 		setPhase('measuring');
 		setIsOpen(true);
-		attachListeners(claimedZ);
+		attachListeners(portal.zIndex);
 		return true;
 	}, [attachListeners, cancelMotion, collapse]);
 
@@ -348,9 +394,13 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 		}
 		const popEl = optionsRef.current.popoverEl.current;
 		const inner = optionsRef.current.innerEl.current;
-		resetMorphPopoverDom(popEl, inner);
+		const surface = optionsRef.current.surfaceEl?.current;
+		const clip = optionsRef.current.clipEl?.current;
+		const border = optionsRef.current.borderEl?.current;
+		resetMorphPopoverDom(popEl, inner, surface, clip, border);
 		optionsRef.current.onBeforeMeasure?.();
-		const measured = measureTargetBox(liveStart);
+		const measuredRes = measureTargetBox(liveStart);
+		const measured = measuredRes.box;
 		openBaseRef.current = measured;
 		anchorOffsetRef.current = {
 			x: measured.left - liveStart.left,
@@ -359,13 +409,21 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 
 		if (inner) {
 			inner.style.width = `${measured.width}px`;
+			inner.style.maxHeight = `${measuredRes.maxHeight}px`;
 		}
+		const cbOrigin = readFixedContainingBlockOrigin(portalContainingBlockRef.current);
 		applyMorphPopoverDomBox({
 			popEl,
+			surfaceEl: surface,
+			clipEl: clip,
+			borderEl: border,
 			curBox: measured,
-			radiusPx,
+			targetBox: measured,
+			curRadiusPx: radiusPx,
+			targetRadiusPx: radiusPx,
 			pointerEvents: 'none',
-			safe: safeBoundsRef.current,
+			cbOrigin,
+			clearClip: true,
 		});
 		optionsRef.current.onAfterMeasure?.({ anchorBox: liveStart, targetBox: measured });
 
@@ -407,12 +465,12 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 				const pClamp = clamp(val, 0, 1);
 				const targetBox = computeLiveTargetBox(curAnchor, anchorOffsetRef.current, curBase, safeBoundsRef.current, window.innerWidth, padding);
 
-				const curX = lerp(curAnchor.left, targetBox.left, val);
-				const curY = lerp(curAnchor.top, targetBox.top, val);
+				const curX = lerp(curAnchor.left, targetBox.left, pClamp);
+				const curY = lerp(curAnchor.top, targetBox.top, pClamp);
 				const curW = Math.max(1, lerp(curAnchor.width, curBase.width, pClamp));
 				const curH = Math.max(1, lerp(curAnchor.height, curBase.height, pClamp));
 
-				writeBoxFrame({ left: curX, top: curY, width: curW, height: curH }, curAnchor, targetBox, pClamp, val, 'opening');
+				writeBoxFrame({ left: curX, top: curY, width: curW, height: curH }, curAnchor, targetBox, pClamp, pClamp, 'opening');
 			},
 			onComplete: () => {
 				if (token !== runGenRef.current || !openBaseRef.current) return;
@@ -444,7 +502,8 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 			optionsRef.current.onBeforeMeasure?.();
 			const safe = measureSafeContentBounds(anchor, padding);
 			safeBoundsRef.current = safe;
-			const nextBase = computeResizedMorphBox({
+			const resized = computeResizedMorphBox({
+				curAnchor,
 				innerEl: inner,
 				curBase: openBaseRef.current,
 				safe,
@@ -453,11 +512,11 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 				maxWidth: maxWidthOpt,
 				maxHeight: maxHeightOpt,
 			});
-			openBaseRef.current = nextBase;
-			anchorOffsetRef.current = { x: nextBase.left - curAnchor.left, y: nextBase.top - curAnchor.top };
+			openBaseRef.current = resized.box;
+			anchorOffsetRef.current = { x: resized.box.left - curAnchor.left, y: resized.box.top - curAnchor.top };
 			if (phaseRef.current === 'open') {
-				writeBoxFrame(nextBase, curAnchor, nextBase, 1, 1, 'open');
-				optionsRef.current.onAfterMeasure?.({ anchorBox: curAnchor, targetBox: nextBase });
+				writeBoxFrame(resized.box, curAnchor, resized.box, 1, 1, 'open');
+				optionsRef.current.onAfterMeasure?.({ anchorBox: curAnchor, targetBox: resized.box });
 			}
 		});
 	}, [maxHeightOpt, maxWidthOpt, padding, writeBoxFrame]);
@@ -466,5 +525,5 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 		finishClose();
 	}, [finishClose]);
 
-	return { isOpen, phase, zIndex, open, collapse, closeImmediate: finishClose, recomputeSize };
+	return { isOpen, phase, zIndex, portalHost, open, collapse, closeImmediate: finishClose, recomputeSize };
 }

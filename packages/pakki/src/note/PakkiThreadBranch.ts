@@ -352,16 +352,18 @@ export function PakkiThreadBranch({
 				},
 				h('button', {
 					type: 'button',
-					className: styles.branchActionBtn,
+					className: cx(styles.branchActionBtn, styles.branchCountBtn, siblingsExpanded && styles.branchCountBtnExpanded),
 					'data-pakki-thread-siblings-toggle': 'true',
 					'aria-expanded': siblingsExpanded,
+					'aria-label': siblingsToggleLabel,
+					title: siblingsToggleLabel,
 					onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
 						ev.stopPropagation();
 						toggleCollapsedSiblings();
 					},
 				},
-				h('i', { className: cx('ti', siblingsExpanded ? 'ti-chevron-up' : 'ti-chevron-down'), 'aria-hidden': true }),
-				h('span', null, siblingsToggleLabel),
+				h('i', { className: cx('ti ti-git-branch', styles.branchActionIcon), 'aria-hidden': true }),
+				h('span', { className: styles.branchActionCount }, node.collapsedSiblings.length),
 				),
 				),
 				siblingsMounted && h('div', {

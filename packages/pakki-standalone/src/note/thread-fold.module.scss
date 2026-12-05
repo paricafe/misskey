@@ -6,8 +6,14 @@
 .stageWrap {
 	position: relative;
 
-	&[data-pakki-morph-active='true'] [data-pakki-morph-mask='true'] [data-pakki-thread-avatar='true'] {
-		opacity: 0;
+	&[data-pakki-morph-active='true'] {
+		.threadDots {
+			opacity: 0;
+		}
+
+		[data-pakki-morph-mask='true'] [data-pakki-thread-avatar='true'] {
+			opacity: 0;
+		}
 	}
 }
 
@@ -40,22 +46,28 @@
 	}
 }
 
+.threadDotsHidden {
+	opacity: 0;
+}
+
 .threadFoldSpine {
 	position: absolute;
-	top: 0;
-	bottom: 0;
+	top: -2px;
+	bottom: -6px;
 	left: calc(var(--pakki-thread-px, 22px) + var(--pakki-thread-avatar-col, 40px) / 2 - 1px);
 	width: 2px;
 	border-radius: 999px;
 	background: var(--pakki-thread-line);
 	transform: scaleY(0);
+	opacity: 0;
 	transform-origin: top center;
 	pointer-events: none;
-	will-change: transform;
+	will-change: transform, opacity;
 }
 
 .threadFoldSpineSettled {
 	transform: scaleY(1);
+	opacity: 1;
 }
 
 .threadExpandBtn {
@@ -66,19 +78,23 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	gap: 6px;
+	gap: 5px;
+	min-height: 28px;
 	margin: 0;
-	padding: 3px 12px;
-	border-radius: var(--pakki-radius-sm, 10px);
-	corner-shape: var(--pakki-corner, round);
+	padding: 4px 12px;
+	border-radius: 999px;
+	corner-shape: round;
 	border: 1px solid color-mix(in srgb, var(--pakki-fg-muted) 16%, transparent);
 	background: var(--pakki-surface-control);
 	color: var(--MI_THEME-accent);
 	font: inherit;
-	font-size: 0.82em;
-	font-weight: 600;
-	line-height: 1.3;
+	font-size: 0.86em;
+	font-weight: 700;
+	line-height: 1;
 	cursor: pointer;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
 	-webkit-tap-highlight-color: transparent;
 	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
@@ -92,6 +108,16 @@
 		background: var(--pakki-surface-hover);
 		transform: scale(0.97);
 	}
+}
+
+.threadExpandIcon {
+	font-size: 17px;
+	line-height: 1;
+}
+
+.threadExpandCount {
+	font-variant-numeric: tabular-nums;
+	line-height: 1;
 }
 
 .threadLoadingWrap {

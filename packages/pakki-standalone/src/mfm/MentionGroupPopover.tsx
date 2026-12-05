@@ -55,6 +55,8 @@ export const MentionGroupPopover = memo(({ members }: { members: readonly Mentio
 	const triggerMoreEl = useRef<HTMLSpanElement | null>(null);
 	const popoverEl = useRef<HTMLDivElement | null>(null);
 	const surfaceEl = useRef<HTMLDivElement | null>(null);
+	const clipEl = useRef<HTMLDivElement | null>(null);
+	const borderEl = useRef<HTMLDivElement | null>(null);
 	const innerEl = useRef<HTMLDivElement | null>(null);
 	const morphMoreEl = useRef<HTMLSpanElement | null>(null);
 	const rowAtEls = useRef<(HTMLSpanElement | null)[]>([]);
@@ -135,25 +137,15 @@ export const MentionGroupPopover = memo(({ members }: { members: readonly Mentio
 		}
 	}, [normalizedMembers.length, visibleAvatars.length]);
 
-	const onFrame = useCallback(({ progress, phase, anchorBox, curBox, targetBox }: MorphFramePayload) => {
-		const trigger = anchorEl.current;
+	const onFrame = useCallback(({ progress, phase, anchorBox, curBox, contentBox, targetBox }: MorphFramePayload) => {
 		if (phase === 'closed') {
-			if (trigger) {
-				trigger.style.opacity = '';
-				trigger.style.pointerEvents = '';
-			}
 			planRef.current = null;
 			return;
 		}
 
-		if (trigger) {
-			const triggerOp = phase === 'open' ? 0 : 1 - remapProgress(progress, 0.04, 0.16);
-			trigger.style.opacity = triggerOp.toFixed(3);
-			trigger.style.pointerEvents = 'none';
-		}
-
 		const pop = popoverEl.current;
 		const surface = surfaceEl.current;
+		const border = borderEl.current;
 		const moreGhost = morphMoreEl.current;
 
 		if (phase === 'open') {
@@ -162,6 +154,7 @@ export const MentionGroupPopover = memo(({ members }: { members: readonly Mentio
 				pop.style.setProperty('--morph-surface', '1');
 			}
 			if (surface) surface.style.opacity = '1';
+			if (border) border.style.opacity = '1';
 			if (moreGhost) {
 				moreGhost.style.opacity = '0';
 				moreGhost.style.transform = '';
@@ -188,22 +181,24 @@ export const MentionGroupPopover = memo(({ members }: { members: readonly Mentio
 		}
 
 		const p = Math.max(0, Math.min(1, progress));
-		const popOp = remapProgress(p, 0, 0.08);
-		const surfaceOp = remapProgress(p, 0.04, 0.44);
+		const surfaceOp = remapProgress(p, 0.04, 0.36);
 		if (pop) {
-			pop.style.opacity = popOp.toFixed(3);
+			pop.style.opacity = '1';
 			pop.style.setProperty('--morph-surface', surfaceOp.toFixed(3));
 		}
 		if (surface) {
 			surface.style.opacity = surfaceOp.toFixed(3);
+		}
+		if (border) {
+			border.style.opacity = '1';
 		}
 
 		const plan = planRef.current;
 		if (!plan) return;
 
 		if (moreGhost && plan.triggerMore) {
-			const mx = anchorBox.left + plan.triggerMore.x - curBox.left;
-			const my = anchorBox.top + plan.triggerMore.y - curBox.top;
+			const mx = anchorBox.left + plan.triggerMore.x - contentBox.left;
+			const my = anchorBox.top + plan.triggerMore.y - contentBox.top;
 			const moreOut = 1 - remapProgress(p, 0, 0.28);
 			moreGhost.style.opacity = moreOut.toFixed(3);
 			moreGhost.style.transform = `translate3d(${mx.toFixed(2)}px, ${my.toFixed(2)}px, 0) scale(${lerp(0.8, 1, moreOut).toFixed(4)})`;
@@ -227,6 +222,7 @@ export const MentionGroupPopover = memo(({ members }: { members: readonly Mentio
 					endSlot: endAt,
 					anchorBox,
 					curBox,
+					contentBox,
 					targetBox,
 					progress: p,
 				});
@@ -248,6 +244,7 @@ export const MentionGroupPopover = memo(({ members }: { members: readonly Mentio
 						endSlot: endAv,
 						anchorBox,
 						curBox,
+						contentBox,
 						targetBox,
 						progress: p,
 					});
@@ -264,6 +261,7 @@ export const MentionGroupPopover = memo(({ members }: { members: readonly Mentio
 						endSlot: endAv,
 						anchorBox,
 						curBox,
+						contentBox,
 						targetBox,
 						progress: p,
 						isOverflow,
@@ -295,11 +293,15 @@ export const MentionGroupPopover = memo(({ members }: { members: readonly Mentio
 		isOpen,
 		phase,
 		zIndex,
+		portalHost,
 		open,
 		closeImmediate,
 	} = useMorphPopover({
 		anchorEl,
 		popoverEl,
+		surfaceEl,
+		clipEl,
+		borderEl,
 		innerEl,
 		minWidth: 210,
 		maxWidth: 360,
@@ -360,42 +362,45 @@ export const MentionGroupPopover = memo(({ members }: { members: readonly Mentio
 					onClick={(ev) => ev.stopPropagation()}
 				>
 					<div ref={surfaceEl} className={styles.surfaceLayer} aria-hidden="true" />
-					{overflowCount > 0 && (
-						<span ref={morphMoreEl} className={styles.morphMoreGhost} aria-hidden="true">+{overflowCount}</span>
-					)}
-					<div
-						ref={innerEl}
-						className={cx(styles.popoverInner, phase === 'open' && styles.popoverInnerScroll)}
-					>
-						{normalizedMembers.map((member, index) => (
-							<a
-								key={member.key}
-								href={member.url}
-								className={styles.memberRow}
-								data-mention-group-item="true"
-								onClick={(ev) => {
-									if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
-									ev.preventDefault();
-									ev.stopPropagation();
-									closeImmediate();
-									navigateTo(member.url);
-								}}
-							>
-								<span ref={(el) => { rowAtEls.current[index] = el; }} className={styles.rowAt}>@</span>
-								<img
-									ref={(el) => { rowAvatarEls.current[index] = el; }}
-									src={member.avatarUrl}
-									alt=""
-									className={styles.rowAvatar}
-								/>
-								<span ref={(el) => { rowHandleEls.current[index] = el; }} className={styles.rowHandle}>
-									{member.handleText}
-								</span>
-							</a>
-						))}
+					<div ref={clipEl} className={styles.clipFrame}>
+						{overflowCount > 0 && (
+							<span ref={morphMoreEl} className={styles.morphMoreGhost} aria-hidden="true">+{overflowCount}</span>
+						)}
+						<div
+							ref={innerEl}
+							className={cx(styles.popoverInner, phase === 'open' && styles.popoverInnerScroll)}
+						>
+							{normalizedMembers.map((member, index) => (
+								<a
+									key={member.key}
+									href={member.url}
+									className={styles.memberRow}
+									data-mention-group-item="true"
+									onClick={(ev) => {
+										if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+										ev.preventDefault();
+										ev.stopPropagation();
+										closeImmediate();
+										navigateTo(member.url);
+									}}
+								>
+									<span ref={(el) => { rowAtEls.current[index] = el; }} className={styles.rowAt}>@</span>
+									<img
+										ref={(el) => { rowAvatarEls.current[index] = el; }}
+										src={member.avatarUrl}
+										alt=""
+										className={styles.rowAvatar}
+									/>
+									<span ref={(el) => { rowHandleEls.current[index] = el; }} className={styles.rowHandle}>
+										{member.handleText}
+									</span>
+								</a>
+							))}
+						</div>
 					</div>
+					<div ref={borderEl} className={styles.surfaceBorder} aria-hidden="true" />
 				</div>,
-				window.document.body,
+				portalHost ?? window.document.body,
 			)}
 		</>
 	);

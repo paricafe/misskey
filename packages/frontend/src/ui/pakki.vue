@@ -310,6 +310,8 @@ onBeforeUnmount(() => {
 });
 
 function onContextmenu(ev: PointerEvent) {
+	if (ev.defaultPrevented) return;
+	if (ev.pointerType && ev.pointerType !== 'mouse') return;
 	if (isLink(ev.target as HTMLElement)) return;
 	if (['INPUT', 'TEXTAREA', 'IMG', 'VIDEO', 'CANVAS'].includes((ev.target as HTMLElement).tagName) || (ev.target as HTMLElement).attributes.getNamedItem('contenteditable') != null) return;
 	if (window.getSelection()?.toString() !== '') return;
@@ -329,12 +331,14 @@ function onContextmenu(ev: PointerEvent) {
 
 <style lang="scss" module>
 .root {
-	min-height: 100dvh;
+	height: 100%;
+	overflow: clip;
 	background: var(--MI_THEME-bg);
 }
 
 .host {
-	min-height: 100dvh;
+	height: 100%;
+	overflow: clip;
 }
 
 .pageHost {

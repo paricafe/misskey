@@ -17,7 +17,7 @@ export const PakkiBanners = memo(() => {
 	const unreadBanners = account?.unreadAnnouncements?.filter((a) => a.display === 'banner') ?? [];
 	const previewing = isThemePreviewMode();
 
-	if (!account && !previewing) {
+	if (!previewing && unreadBanners.length === 0) {
 		return null;
 	}
 
@@ -35,7 +35,7 @@ export const PakkiBanners = memo(() => {
 					</button>
 				</div>
 			)}
-			{account && (
+			{account && unreadBanners.length > 0 && (
 				<div className={styles.root}>
 					{unreadBanners.map((announcement) => (
 						<a
