@@ -1,0 +1,1077 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import type { ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
+import type * as Misskey from 'misskey-js';
+import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
+import { getPakkiFontSize } from '../src/core/font-size.js';
+import { PakkiHostProvider } from '../src/core/host-context.js';
+import { getPakkiCopy } from '../src/core/pakki-copy.js';
+import { pakkiI18n, setPakkiI18n } from '../src/core/runtime.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const EXPECTED_REMOVED_PATHS = [
+	'/settings/sounds',
+	'/settings/statusbar',
+	'/settings/deck',
+	'/settings/plugin',
+	'/settings/plugin/install',
+	'/settings/theme/install',
+	'/settings/theme/manage',
+] as const;
+import { PakkiSettingsProvider } from '../src/core/settings-context.js';
+import type {
+	PakkiAccountDetails,
+	PakkiSettingsHostBridge,
+	PakkiSettingsSearchIndexItem,
+} from '../src/core/settings-context.js';
+import { pakkiStorage } from '../src/core/storage.js';
+import type { PakkiBridge, PakkiBridgeActions, PakkiSnapshot } from '../src/core/types.js';
+import {
+	clearPakkiOverlaysForTest,
+	PakkiOverlayHost,
+} from '../src/overlays/PakkiOverlayHost.js';
+import {
+	PakkiSearchMarker,
+	PakkiSettingsShell,
+	useAdaptiveSplitNav,
+} from '../src/pages/settings/shell/index.js';
+import {
+	PakkiSettingsCustomCssPage,
+	PakkiSettingsEmojiPalettePage,
+	PakkiSettingsMigrationSection,
+	PakkiSettingsNavbarPage,
+	PakkiSettingsOtherPage,
+	PakkiSettingsPariPage,
+	PakkiSettingsPreferencesPage,
+	PakkiSettingsThemePage,
+} from '../src/pages/settings/general/index.js';
+import { h } from '../src/shell/h.js';
+import { createTestPakkiI18n } from './test-i18n.js';
+
+function createMockAccount(overrides: Partial<PakkiAccountDetails> = {}): PakkiAccountDetails {
+	return {
+		id: 'u1',
+		name: 'Alice',
+		username: 'alice',
+		host: null,
+		avatarUrl: 'https://example.com/avatar.png',
+		avatarBlurhash: null,
+		avatarDecorations: [],
+		isBot: false,
+		isCat: false,
+		instance: undefined,
+		emojis: {},
+		onlineStatus: 'online',
+		badgeRoles: [],
+		url: null,
+		uri: null,
+		movedTo: null,
+		alsoKnownAs: ['@old@example.org'],
+		createdAt: '2024-01-01T00:00:00.000Z',
+		updatedAt: null,
+		lastFetchedAt: null,
+		bannerUrl: null,
+		bannerBlurhash: null,
+		isLocked: false,
+		isSilenced: false,
+		isSuspended: false,
+		description: null,
+		location: null,
+		birthday: null,
+		lang: null,
+		fields: [],
+		verifiedLinks: [],
+		followersCount: 1,
+		followingCount: 1,
+		notesCount: 1,
+		pinnedNoteIds: [],
+		pinnedNotes: [],
+		pinnedPageId: null,
+		pinnedPage: null,
+		publicReactions: false,
+		followingVisibility: 'public',
+		followersVisibility: 'public',
+		chatScope: 'everyone',
+		roles: [
+			{
+				id: 'r1',
+				name: 'Tester',
+				color: '#86b300',
+				iconUrl: null,
+				description: 'Test role',
+				isModerator: false,
+				isAdministrator: false,
+				displayOrder: 0,
+			},
+		],
+		memo: null,
+		moderationNote: '',
+		twoFactorEnabled: false,
+		usePasswordLessLogin: false,
+		securityKeys: false,
+		avatarId: null,
+		bannerId: null,
+		followedMessage: null,
+		isModerator: false,
+		isAdmin: false,
+		injectFeaturedNote: false,
+		receiveAnnouncementEmail: false,
+		alwaysMarkNsfw: false,
+		autoSensitive: false,
+		carefulBot: false,
+		autoAcceptFollowed: false,
+		noCrawle: false,
+		preventAiLearning: false,
+		isExplorable: true,
+		isDeleted: false,
+		twoFactorBackupCodesStock: 'none',
+		hideOnlineStatus: false,
+		hasUnreadSpecifiedNotes: false,
+		hasUnreadMentions: false,
+		hasUnreadAnnouncement: false,
+		unreadAnnouncements: [],
+		hasUnreadAntenna: false,
+		hasUnreadChannel: false,
+		hasUnreadNotification: false,
+		hasPendingReceivedFollowRequest: false,
+		unreadNotificationsCount: 0,
+		mutedWords: [],
+		hardMutedWords: [],
+		mutedInstances: [],
+		notificationRecieveConfig: {},
+		emailNotificationTypes: [],
+		achievements: [],
+		loggedInDays: 1,
+		policies: {
+			gtlAvailable: true,
+			ltlAvailable: true,
+			canPublicNote: true,
+			mentionLimit: 10,
+			canInvite: false,
+			inviteLimit: 0,
+			inviteLimitCycle: 0,
+			inviteExpirationTime: 0,
+			canManageCustomEmojis: false,
+			canManageAvatarDecorations: false,
+			canSearchNotes: true,
+			canUseTranslator: false,
+			canHideAds: false,
+			driveCapacityMb: 100,
+			maxFileSizeMb: 10,
+			alwaysMarkNsfw: false,
+			skipNsfwDetection: false,
+			pinLimit: 5,
+			antennaLimit: 5,
+			wordMuteLimit: 200,
+			webhookLimit: 5,
+			clipLimit: 10,
+			noteEachClipsLimit: 50,
+			userListLimit: 10,
+			userEachUserListsLimit: 50,
+			rateLimitFactor: 1,
+			avatarDecorationLimit: 1,
+			canCreateContent: false,
+			canUpdateContent: false,
+			canDeleteContent: false,
+			canPurgeAccount: false,
+			canUpdateAvatar: true,
+			canUpdateBanner: true,
+			canUseDriveFile: true,
+			canCreatePages: false,
+			canCreateGallery: false,
+			canCreateClip: true,
+			canUseChat: true,
+			chatAvailability: 'available',
+			uploadableFileTypes: ['*/*'],
+		},
+		...overrides,
+	} as PakkiAccountDetails;
+}
+
+function createMockSnapshot(user: PakkiAccountDetails): PakkiSnapshot {
+	return {
+		host: 'misskey.test',
+		url: 'https://misskey.test',
+		version: '2026.1.0',
+		isPakkiUi: true,
+		darkMode: false,
+		font: 'serif',
+		contrast: 'medium',
+		isAuthenticated: true,
+		user: user as unknown as Misskey.entities.MeDetailed,
+		isModerator: Boolean(user.isModerator),
+		isAdmin: Boolean(user.isAdmin),
+		instance: {
+			name: 'Misskey Test',
+			shortName: 'Test',
+			description: null,
+			iconUrl: null,
+			themeColor: '#86b300',
+			disableRegistration: false,
+			policies: user.policies,
+			features: {},
+		},
+		timelines: {
+			activeTimeline: 'home',
+			availableTimelines: ['home', 'local'],
+			listOptions: [],
+			antennaOptions: [],
+			pinnedLists: [],
+			pinnedAntennas: [],
+		},
+		nav: {
+			primaryOrder: [],
+			drawerOrder: [],
+			availableItems: [],
+		},
+		counters: {
+			unreadNotificationsCount: 0,
+			hasUnreadMentions: false,
+			hasUnreadSpecifiedNotes: false,
+			hasPendingFollowRequests: false,
+			hasUnreadAnnouncement: false,
+			hasUnreadAntenna: false,
+			hasUnreadChannel: false,
+			hasUnreadChatMessages: false,
+		},
+	} as unknown as PakkiSnapshot;
+}
+
+function createMockHostBridge(options: {
+	initialPrefs?: Record<string, unknown>;
+	initialStore?: Record<string, unknown>;
+	account?: Partial<PakkiAccountDetails>;
+	searchIndex?: PakkiSettingsSearchIndexItem[];
+	persisted?: boolean;
+	isSafeMode?: boolean;
+} = {}) {
+	const prefValues: Record<string, unknown> = { ...(options.initialPrefs ?? {}) };
+	const storeValues: Record<string, unknown> = {
+		lang: 'ja-JP',
+		darkMode: false,
+		menuDisplay: 'sideFull',
+		...(options.initialStore ?? {}),
+	};
+	const prefListeners = new Map<string, Set<() => void>>();
+	const storeListeners = new Map<string, Set<() => void>>();
+	const metaListeners = new Map<string, Set<() => void>>();
+	let currentAccount = createMockAccount(options.account);
+	const accountListeners = new Set<() => void>();
+	let persisted = options.persisted ?? false;
+
+	const openPerPrefMenu = vi.fn();
+	const suggestReload = vi.fn();
+	const unisonReload = vi.fn();
+	const signout = vi.fn(async () => undefined);
+	const downloadEmojiIndex = vi.fn(async (lang: string) => {
+		const prev = (storeValues.additionalUnicodeEmojiIndexes as Record<string, unknown>) ?? {};
+		storeValues.additionalUnicodeEmojiIndexes = { ...prev, [lang]: { loaded: true } };
+		for (const cb of storeListeners.get('additionalUnicodeEmojiIndexes') ?? []) cb();
+	});
+	const removeEmojiIndex = vi.fn(async (lang: string) => {
+		const prev = { ...((storeValues.additionalUnicodeEmojiIndexes as Record<string, unknown>) ?? {}) };
+		delete prev[lang];
+		storeValues.additionalUnicodeEmojiIndexes = prev;
+		for (const cb of storeListeners.get('additionalUnicodeEmojiIndexes') ?? []) cb();
+	});
+	const resetAllTips = vi.fn();
+	const hideAllTips = vi.fn();
+	const previewEmojiPicker = vi.fn();
+	const storageEnable = vi.fn(async () => {
+		persisted = true;
+		return true;
+	});
+
+	const bridge: PakkiSettingsHostBridge = {
+		prefs: {
+			get: <T = unknown>(key: string) => prefValues[key] as T,
+			commit: (key: string, value: unknown) => {
+				prefValues[key] = value;
+				for (const cb of prefListeners.get(key) ?? []) cb();
+			},
+			reset: (key: string) => {
+				delete prefValues[key];
+				for (const cb of prefListeners.get(key) ?? []) cb();
+			},
+			getDefault: <T = unknown>() => undefined as T,
+			subscribe: (key: string, listener: () => void) => {
+				let set = prefListeners.get(key);
+				if (!set) {
+					set = new Set();
+					prefListeners.set(key, set);
+				}
+				set.add(listener);
+				return () => set.delete(listener);
+			},
+			isLocked: () => false,
+			getMeta: () => ({ isAccountOverrided: false, isSyncEnabled: false }),
+			subscribeMeta: (key: string, listener: () => void) => {
+				let set = metaListeners.get(key);
+				if (!set) {
+					set = new Set();
+					metaListeners.set(key, set);
+				}
+				set.add(listener);
+				return () => set.delete(listener);
+			},
+			setAccountOverride: vi.fn(),
+			setSyncEnabled: vi.fn(async () => true),
+			openPerPrefMenu,
+			openProfileMenu: vi.fn(),
+			enableAutoBackup: vi.fn(async () => undefined),
+			forceCloudBackup: vi.fn(async () => undefined),
+			listCloudBackups: vi.fn(async () => []),
+			deleteCloudBackup: vi.fn(async () => undefined),
+		},
+		store: {
+			get: <T = unknown>(key: string) => storeValues[key] as T,
+			set: vi.fn(async (key: string, value: unknown) => {
+				storeValues[key] = value;
+				for (const cb of storeListeners.get(key) ?? []) cb();
+			}),
+			subscribe: (key: string, listener: () => void) => {
+				let set = storeListeners.get(key);
+				if (!set) {
+					set = new Set();
+					storeListeners.set(key, set);
+				}
+				set.add(listener);
+				return () => set.delete(listener);
+			},
+		},
+		account: {
+			get: () => currentAccount,
+			subscribe: (listener: () => void) => {
+				accountListeners.add(listener);
+				return () => accountListeners.delete(listener);
+			},
+			updateLocally: (patch) => {
+				currentAccount = { ...currentAccount, ...patch };
+				for (const cb of accountListeners) cb();
+			},
+			replaceLocally: (next) => {
+				currentAccount = next as PakkiAccountDetails;
+				for (const cb of accountListeners) cb();
+			},
+		},
+		instanceInfo: {
+			name: 'Misskey Test',
+			hostname: 'misskey.test',
+			port: '',
+			enableEmail: true,
+			enableUrlPreview: true,
+			federation: 'all',
+			swPublickey: null,
+		},
+		isPakkiUi: true,
+		isSafeMode: Boolean(options.isSafeMode),
+		langs: [
+			['ja-JP', '日本語'],
+			['en-US', 'English'],
+		],
+		navbarItems: {
+			notifications: { title: 'Notifications', icon: 'ti ti-bell' },
+			clips: { title: 'Clips', icon: 'ti ti-paperclip' },
+			drive: { title: 'Drive', icon: 'ti ti-cloud' },
+			explore: { title: 'Explore', icon: 'ti ti-hash' },
+			search: { title: 'Search', icon: 'ti ti-search' },
+		},
+		loadSettingsSearchIndex: vi.fn(
+			async () =>
+				options.searchIndex ?? [
+					{
+						id: 'pref-theme',
+						path: '/settings/theme',
+						label: 'Theme Sync',
+						keywords: ['syncDeviceDarkMode', 'dark', 'theme'],
+					},
+					{
+						id: 'pref-pari',
+						path: '/settings/pari',
+						label: 'Pari Font',
+						keywords: ['pari', 'font', 'contrast'],
+					},
+					{
+						id: 'removed-sounds',
+						path: '/settings/sounds',
+						label: 'Sounds',
+						keywords: ['sounds'],
+					},
+				],
+		),
+		suggestReload,
+		unisonReload,
+		signout,
+		authenticate: vi.fn(async () => ({ canceled: false, password: 'pw', token: null })),
+		cropImageFile: vi.fn(async (file) => file),
+		renderQrCodeSvg: vi.fn(async () => '<svg />'),
+		webauthn: {
+			isSupported: () => false,
+			startRegistration: vi.fn(async () => ({})),
+		},
+		triggerConfetti: vi.fn(),
+		claimAchievement: vi.fn(),
+		storagePersistence: {
+			supported: true,
+			getPersisted: vi.fn(async () => persisted),
+			enable: storageEnable,
+			skip: vi.fn(),
+		},
+		downloadEmojiIndex,
+		removeEmojiIndex,
+		resetAllTips,
+		hideAllTips,
+		triggerTestNotification: vi.fn(),
+		isDeviceDarkMode: () => false,
+		previewEmojiPicker,
+		accounts: {
+			listStored: vi.fn(async () => []),
+			switchAccount: vi.fn(async () => undefined),
+			removeAccount: vi.fn(async () => undefined),
+			addExisting: vi.fn(async () => undefined),
+			createNew: vi.fn(async () => undefined),
+		},
+		pushNotification: {
+			getStatus: vi.fn(async () => ({
+				supported: false,
+				permission: 'unsupported' as const,
+				registered: false,
+				sendReadMessage: false,
+				endpoint: null,
+			})),
+			subscribe: vi.fn(async () => false),
+			unsubscribe: vi.fn(async () => false),
+			updateSendReadMessage: vi.fn(async () => false),
+		},
+		drivePresets: {
+			editWatermarkPreset: vi.fn(async () => null),
+			editImageFramePreset: vi.fn(async () => null),
+		},
+	};
+
+	const snapshot = createMockSnapshot(currentAccount);
+	const pakkiBridge: PakkiBridge = {
+		subscribe: () => () => undefined,
+		getSnapshot: () => snapshot,
+		actions: {} as PakkiBridgeActions,
+		dispose: () => undefined,
+	};
+
+	return {
+		bridge,
+		pakkiBridge,
+		prefValues,
+		storeValues,
+		openPerPrefMenu,
+		suggestReload,
+		unisonReload,
+		signout,
+		downloadEmojiIndex,
+		removeEmojiIndex,
+		resetAllTips,
+		hideAllTips,
+		previewEmojiPicker,
+		storageEnable,
+	};
+}
+
+let mountedContainer: HTMLElement | null = null;
+let mountedRoot: Root | null = null;
+
+function setViewportWidth(width: number) {
+	Object.defineProperty(window, 'innerWidth', {
+		configurable: true,
+		writable: true,
+		value: width,
+	});
+	window.matchMedia = vi.fn((query: string) => {
+		const maxMatch = /max-width:\s*(\d+)px/.exec(query);
+		const matches = maxMatch ? width <= Number(maxMatch[1]) : false;
+		return {
+			matches,
+			media: query,
+			onchange: null,
+			addListener: vi.fn(),
+			removeListener: vi.fn(),
+			addEventListener: vi.fn(),
+			removeEventListener: vi.fn(),
+			dispatchEvent: vi.fn(() => false),
+		} as unknown as MediaQueryList;
+	});
+}
+
+async function mountTest(
+	element: ReactNode,
+	hostBridge: PakkiSettingsHostBridge,
+	pakkiBridge: PakkiBridge,
+) {
+	mountedContainer = window.document.createElement('div');
+	window.document.body.appendChild(mountedContainer);
+	mountedRoot = createRoot(mountedContainer);
+	await act(async () => {
+		mountedRoot!.render(
+			h(
+				PakkiHostProvider,
+				{ bridge: pakkiBridge },
+				h(
+					PakkiSettingsProvider,
+					{ value: hostBridge },
+					h(
+						'div',
+						{ 'data-pakki-settings': 'true' },
+						element,
+						h(PakkiOverlayHost, null),
+					),
+				),
+			),
+		);
+	});
+	return mountedContainer;
+}
+
+async function flushUi() {
+	await act(async () => {
+		await Promise.resolve();
+		await Promise.resolve();
+	});
+}
+
+async function clickEl(el: Element | null) {
+	expect(el).not.toBeNull();
+	await act(async () => {
+		el!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+	});
+	await flushUi();
+}
+
+function setInputValue(input: HTMLInputElement | HTMLTextAreaElement, next: string) {
+	const proto =
+		input instanceof HTMLTextAreaElement
+			? HTMLTextAreaElement.prototype
+			: HTMLInputElement.prototype;
+	const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+	setter?.call(input, next);
+	input.dispatchEvent(new Event('input', { bubbles: true }));
+	input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function findButtonByText(root: ParentNode, substring: string): HTMLButtonElement | null {
+	for (const btn of Array.from(root.querySelectorAll('button'))) {
+		if ((btn.textContent ?? '').includes(substring)) {
+			return btn;
+		}
+	}
+	return null;
+}
+
+async function confirmDialog() {
+	await flushUi();
+	const okBtn = window.document.body.querySelector<HTMLButtonElement>(
+		'[data-testid="modal-dialog-ok"]',
+	);
+	expect(okBtn).not.toBeNull();
+	await clickEl(okBtn);
+}
+
+describe('Pakki settings shell and general pages', () => {
+	beforeEach(() => {
+		setPakkiI18n(createTestPakkiI18n());
+		setViewportWidth(1280);
+		pakkiStorage.removeItem('customCss');
+		window.localStorage.clear();
+		clearPakkiOverlaysForTest();
+	});
+
+	afterEach(async () => {
+		if (mountedRoot) {
+			await act(async () => {
+				mountedRoot!.unmount();
+			});
+			mountedRoot = null;
+		}
+		mountedContainer?.remove();
+		mountedContainer = null;
+		clearPakkiOverlaysForTest();
+		resetPakkiApiRuntime();
+		pakkiStorage.removeItem('customCss');
+		window.localStorage.clear();
+	});
+
+	it('auto-redirects on wide desktop root and renders narrow split-nav grid / back button', async () => {
+		const { bridge, pakkiBridge } = createMockHostBridge();
+		const onNavigate = vi.fn();
+
+		await mountTest(
+			h(
+				PakkiSettingsShell,
+				{ activePath: '/settings', onNavigate },
+				h('div', { 'data-testid': 'subpage-body' }, 'Body'),
+			),
+			bridge,
+			pakkiBridge,
+		);
+		await flushUi();
+		expect(onNavigate).toHaveBeenCalledWith('/settings/profile');
+
+		await act(async () => {
+			mountedRoot!.unmount();
+		});
+		mountedRoot = null;
+		mountedContainer?.remove();
+		mountedContainer = null;
+
+		setViewportWidth(500);
+		onNavigate.mockClear();
+		const narrowRootContainer = await mountTest(
+			h(
+				PakkiSettingsShell,
+				{ activePath: '/settings', onNavigate },
+				h('div', { 'data-testid': 'subpage-body' }, 'Body'),
+			),
+			bridge,
+			pakkiBridge,
+		);
+		await flushUi();
+		expect(onNavigate).not.toHaveBeenCalled();
+		expect(
+			narrowRootContainer.querySelector('[data-pakki-settings-nav-grid="true"]'),
+		).not.toBeNull();
+		expect(narrowRootContainer.querySelector('[data-testid="subpage-body"]')).toBeNull();
+
+		for (const removed of EXPECTED_REMOVED_PATHS) {
+			expect(narrowRootContainer.innerHTML).not.toContain(removed);
+		}
+
+		await act(async () => {
+			mountedRoot!.render(
+				h(
+					PakkiHostProvider,
+					{ bridge: pakkiBridge },
+					h(
+						PakkiSettingsProvider,
+						{ value: bridge },
+						h(
+							PakkiSettingsShell,
+							{ activePath: '/settings/preferences', title: 'Preferences', onNavigate },
+							h('div', { 'data-testid': 'subpage-body' }, 'Preferences Body'),
+						),
+						h(PakkiOverlayHost, null),
+					),
+				),
+			);
+		});
+		await flushUi();
+
+		expect(narrowRootContainer.querySelector('[data-testid="subpage-body"]')).not.toBeNull();
+		const backLink = narrowRootContainer.querySelector<HTMLAnchorElement>(
+			'[data-pakki-settings-back="true"]',
+		);
+		expect(backLink).not.toBeNull();
+		await clickEl(backLink);
+		expect(onNavigate).toHaveBeenCalledWith('/settings');
+	});
+
+	it('filters out removed paths in settings search, navigates with keyboard, and confirms dark toggle when synced', async () => {
+		const { bridge, pakkiBridge, storeValues, prefValues } = createMockHostBridge({
+			initialPrefs: { syncDeviceDarkMode: true },
+			initialStore: { syncDeviceDarkMode: true, darkMode: false },
+		});
+		const onNavigate = vi.fn();
+
+		const container = await mountTest(
+			h(
+				PakkiSettingsShell,
+				{ activePath: '/settings/preferences', onNavigate },
+				h(PakkiSearchMarker, {
+					markerId: 'pref-pari',
+					keywords: ['pari', 'font'],
+					children: ({ isParentOfTarget }) =>
+						h('span', { 'data-testid': 'marker-state' }, String(isParentOfTarget)),
+				}),
+			),
+			bridge,
+			pakkiBridge,
+		);
+		await flushUi();
+
+		const shellRoot = container.querySelector('[data-pakki-settings="true"] [data-pakki-settings="true"]');
+		expect(shellRoot).not.toBeNull();
+
+		const searchInput = container.querySelector<HTMLInputElement>('input[type="search"]');
+		expect(searchInput).not.toBeNull();
+		await act(async () => {
+			setInputValue(searchInput!, 'pari');
+		});
+		await flushUi();
+
+		expect(container.textContent).toContain('Pari Font');
+		expect(container.textContent).not.toContain('Sounds');
+
+		await act(async () => {
+			searchInput!.dispatchEvent(
+				new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+			);
+			searchInput!.dispatchEvent(
+				new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+			);
+		});
+		await flushUi();
+		expect(onNavigate).toHaveBeenCalled();
+
+		const darkBtn =
+			container.querySelector<HTMLButtonElement>('button[aria-pressed]') ??
+			Array.from(container.querySelectorAll('button')).find((b) =>
+				b.querySelector('i.ti-moon, i.ti-sun'),
+			) ??
+			null;
+		if (darkBtn) {
+			await clickEl(darkBtn);
+			await confirmDialog();
+			expect(prefValues.syncDeviceDarkMode === false || storeValues.syncDeviceDarkMode === false).toBe(
+				true,
+			);
+		}
+	});
+
+	it('covers useAdaptiveSplitNav hook defaults cleanly', async () => {
+		const { bridge, pakkiBridge } = createMockHostBridge();
+		let observedNarrow = false;
+		const ref = { current: null };
+
+		function Probe() {
+			const res = useAdaptiveSplitNav(ref, []);
+			observedNarrow = res.narrow;
+			return h('div', null, String(res.narrow));
+		}
+
+		setViewportWidth(640);
+		await mountTest(h(Probe), bridge, pakkiBridge);
+		expect(observedNarrow).toBe(true);
+	});
+
+	it('locks Pakki-locked prefs, updates unlocked prefs, opens per-pref menu, and manages emoji index on Preferences page', async () => {
+		const { bridge, pakkiBridge, prefValues, openPerPrefMenu, downloadEmojiIndex, removeEmojiIndex } =
+			createMockHostBridge({
+				initialPrefs: {
+					enableInfiniteScroll: true,
+					emojiStyle: 'twemoji',
+					useSystemFont: false,
+				},
+			});
+
+		const onNavigate = vi.fn();
+		const container = await mountTest(
+			h(PakkiSettingsPreferencesPage, { onNavigate }),
+			bridge,
+			pakkiBridge,
+		);
+		await flushUi();
+
+		const lockedMfmRow = container.querySelector('[data-pakki-pref-key="advancedMfm"]');
+		expect(lockedMfmRow?.getAttribute('data-pakki-locked')).toBe('true');
+
+		const appearanceHeader = Array.from(container.querySelectorAll('[role="button"], button, header')).find(
+			(el) => (el.textContent ?? '').includes(pakkiI18n.ts.appearance),
+		) ?? null;
+		await clickEl(appearanceHeader);
+
+		const lockedSquareRow = container.querySelector(
+			'[data-pakki-pref-key="squareAvatars"]',
+		);
+		expect(lockedSquareRow?.getAttribute('data-pakki-locked')).toBe('true');
+
+		const unlockedAnimMfmRow = container.querySelector(
+			'[data-pakki-pref-key="animatedMfm"]',
+		);
+		expect(unlockedAnimMfmRow?.getAttribute('data-pakki-locked')).toBeNull();
+		const animSwitchToggle =
+			unlockedAnimMfmRow?.querySelector('[data-testid="switch-toggle"]') ?? null;
+		await clickEl(animSwitchToggle);
+		expect(prefValues.animatedMfm).toBe(false);
+
+		const dotsBtn = unlockedAnimMfmRow?.querySelector('button[aria-label]') ?? null;
+		await clickEl(dotsBtn);
+		expect(openPerPrefMenu).toHaveBeenCalledWith(
+			'animatedMfm',
+			expect.any(HTMLElement),
+			false,
+		);
+
+		expect(container.querySelector('[data-pakki-emoji-style="twemoji"]')).not.toBeNull();
+
+		const performanceHeader = Array.from(container.querySelectorAll('[role="button"], button, header')).find(
+			(el) => (el.textContent ?? '').includes(pakkiI18n.ts.performance),
+		) ?? null;
+		await clickEl(performanceHeader);
+
+		const jaBtn = findButtonByText(container, '日本語');
+		await clickEl(jaBtn);
+		expect(downloadEmojiIndex).toHaveBeenCalledWith('ja-JP');
+
+		const removeJaBtn = findButtonByText(container, '日本語');
+		await clickEl(removeJaBtn);
+		expect(removeEmojiIndex).toHaveBeenCalledWith('ja-JP');
+	});
+
+	it('renders Theme, Pari (with keepCaption preview), and Custom CSS pages properly', async () => {
+		const { bridge, pakkiBridge, prefValues, suggestReload } = createMockHostBridge({
+			initialPrefs: { syncDeviceDarkMode: false },
+			initialStore: { syncDeviceDarkMode: false, darkMode: false },
+		});
+
+		const container = await mountTest(h(PakkiSettingsThemePage), bridge, pakkiBridge);
+		await flushUi();
+		expect(container.textContent).toContain('Misskey Light');
+
+		const themeCard = Array.from(container.querySelectorAll('button')).find((b) =>
+			(b.textContent ?? '').includes('Misskey Light'),
+		) ?? null;
+		await clickEl(themeCard);
+		expect((prefValues.lightTheme as { id?: string })?.id).toBe('l-light');
+
+		await act(async () => {
+			mountedRoot!.render(
+				h(
+					PakkiHostProvider,
+					{ bridge: pakkiBridge },
+					h(
+						PakkiSettingsProvider,
+						{ value: bridge },
+						h('div', { 'data-pakki-settings': 'true' }, h(PakkiSettingsPariPage), h(PakkiOverlayHost, null)),
+					),
+				),
+			);
+		});
+		await flushUi();
+
+		expect(container.querySelector('[data-pakki-keep-caption="true"]')).not.toBeNull();
+		const sansBtn = findButtonByText(container, getPakkiCopy('pakkiFontSans'));
+		await clickEl(sansBtn);
+		expect(prefValues.pakkiFont).toBe('sans');
+
+		const highContrastBtn = findButtonByText(container, getPakkiCopy('pakkiContrastHigh'));
+		await clickEl(highContrastBtn);
+		expect(prefValues.pakkiContrast).toBe('high');
+
+		const resetBtn = findButtonByText(container, pakkiI18n.ts.reset);
+		await clickEl(resetBtn);
+		expect(getPakkiFontSize()).toBe(1);
+
+		await act(async () => {
+			mountedRoot!.render(
+				h(
+					PakkiHostProvider,
+					{ bridge: pakkiBridge },
+					h(
+						PakkiSettingsProvider,
+						{ value: bridge },
+						h('div', { 'data-pakki-settings': 'true' }, h(PakkiSettingsCustomCssPage), h(PakkiOverlayHost, null)),
+					),
+				),
+			);
+		});
+		await flushUi();
+
+		const textarea = container.querySelector('textarea')!;
+		expect(textarea).not.toBeNull();
+		await act(async () => {
+			setInputValue(textarea, 'body { color: red; }');
+		});
+		await flushUi();
+		const saveCssBtn = findButtonByText(container, pakkiI18n.ts.save);
+		await clickEl(saveCssBtn);
+		expect(pakkiStorage.getItem('customCss')).toBe('body { color: red; }');
+		expect(suggestReload).toHaveBeenCalledTimes(1);
+	});
+
+	it('manages emoji palettes and navbar items including PakkiDraggableList reordering and preview', async () => {
+		const { bridge, pakkiBridge, prefValues, previewEmojiPicker } = createMockHostBridge({
+			initialPrefs: {
+				emojiPalettes: [
+					{ id: 'p1', name: 'Main', emojis: ['👍', '🎉'] },
+				],
+				menu: ['notifications', 'drive'],
+			},
+		});
+
+		const container = await mountTest(h(PakkiSettingsEmojiPalettePage), bridge, pakkiBridge);
+		await flushUi();
+
+		const previewBtn = findButtonByText(container, pakkiI18n.ts.preview);
+		await clickEl(previewBtn);
+		expect(previewEmojiPicker).toHaveBeenCalled();
+
+		const addEmojiBtn = findButtonByText(container, pakkiI18n.ts.add);
+		await clickEl(addEmojiBtn);
+		const dialogInput = window.document.body.querySelector<HTMLInputElement>(
+			'[role="dialog"] input, .modal input',
+		);
+		if (dialogInput) {
+			await act(async () => {
+				setInputValue(dialogInput, '🚀');
+			});
+			await confirmDialog();
+			const updated = prefValues.emojiPalettes as { emojis: string[] }[];
+			expect(updated[0]?.emojis).toContain('🚀');
+		}
+
+		const draggables = Array.from(container.querySelectorAll('[draggable="true"]'));
+		expect(draggables.length).toBeGreaterThanOrEqual(2);
+		await act(async () => {
+			draggables[0]!.dispatchEvent(new Event('dragstart', { bubbles: true }));
+		});
+		await act(async () => {
+			draggables[1]!.dispatchEvent(new Event('drop', { bubbles: true, cancelable: true }));
+		});
+		await flushUi();
+		expect((prefValues.emojiPalettes as { emojis: string[] }[])[0]?.emojis.slice(0, 2)).toEqual([
+			'🎉',
+			'👍',
+		]);
+
+		await act(async () => {
+			mountedRoot!.render(
+				h(
+					PakkiHostProvider,
+					{ bridge: pakkiBridge },
+					h(
+						PakkiSettingsProvider,
+						{ value: bridge },
+						h('div', { 'data-pakki-settings': 'true' }, h(PakkiSettingsNavbarPage), h(PakkiOverlayHost, null)),
+					),
+				),
+			);
+		});
+		await flushUi();
+
+		const dividerBtn = findButtonByText(container, pakkiI18n.ts.divider);
+		await clickEl(dividerBtn);
+		expect(prefValues.menu).toEqual(['notifications', 'drive', '-']);
+
+		const clipsBtn = findButtonByText(container, 'Clips');
+		await clickEl(clipsBtn);
+		expect(prefValues.menu).toEqual(['notifications', 'drive', '-', 'clips']);
+
+		const navDraggables = Array.from(container.querySelectorAll('[draggable="true"]'));
+		expect(navDraggables.length).toBeGreaterThanOrEqual(2);
+		await act(async () => {
+			navDraggables[0]!.dispatchEvent(new Event('dragstart', { bubbles: true }));
+		});
+		await act(async () => {
+			navDraggables[1]!.dispatchEvent(new Event('drop', { bubbles: true, cancelable: true }));
+		});
+		await flushUi();
+		expect(prefValues.menu).toEqual(['drive', 'notifications', '-', 'clips']);
+	});
+
+	it('handles Other page controls and Migration section i/update & i/move with confirmation', async () => {
+		const apiCalls: Array<{ endpoint: string; params: unknown }> = [];
+		setPakkiApiRuntime({
+			request: vi.fn(async (endpoint, params) => {
+				apiCalls.push({ endpoint, params });
+				return {};
+			}) as <T = unknown>(endpoint: string, params?: Record<string, unknown>) => Promise<T>,
+			requestGet: vi.fn(async () => ({})) as <T = unknown>() => Promise<T>,
+			connectChannel: vi.fn(() => ({
+				on: vi.fn(),
+				off: vi.fn(),
+				send: vi.fn(),
+				dispose: vi.fn(),
+			})),
+			subscribeNote: vi.fn(() => () => undefined),
+		});
+
+		const {
+			bridge,
+			pakkiBridge,
+			storeValues,
+			prefValues,
+			storageEnable,
+			resetAllTips,
+			hideAllTips,
+			unisonReload,
+			signout,
+		} = createMockHostBridge({ persisted: false });
+
+		const container = await mountTest(
+			h('div', null, h(PakkiSettingsOtherPage), h(PakkiSettingsMigrationSection)),
+			bridge,
+			pakkiBridge,
+		);
+		await flushUi();
+
+		const devToggle = container.querySelectorAll('[data-testid="switch-toggle"]')[0] ?? null;
+		await clickEl(devToggle);
+		expect(prefValues.devMode).toBe(true);
+
+		const enablePersistBtn = findButtonByText(container, pakkiI18n.ts.enable);
+		await clickEl(enablePersistBtn);
+		expect(storageEnable).toHaveBeenCalledTimes(1);
+
+		const resetTipsBtn = findButtonByText(container, pakkiI18n.ts.redisplayAllTips);
+		await clickEl(resetTipsBtn);
+		await confirmDialog();
+		expect(resetAllTips).toHaveBeenCalledTimes(1);
+
+		const hideTipsBtn = findButtonByText(container, pakkiI18n.ts.hideAllTips);
+		await clickEl(hideTipsBtn);
+		await confirmDialog();
+		expect(hideAllTips).toHaveBeenCalledTimes(1);
+
+		const reloadBtn = findButtonByText(container, pakkiI18n.ts.reload);
+		await clickEl(reloadBtn);
+		expect(unisonReload).toHaveBeenCalledTimes(1);
+
+		const logoutBtn = findButtonByText(container, pakkiI18n.ts.logout);
+		await clickEl(logoutBtn);
+		await confirmDialog();
+		expect(signout).toHaveBeenCalledTimes(1);
+
+		const migrationEl = container.querySelector('[data-pakki-section="migration"]')!;
+		const inputs = Array.from(migrationEl.querySelectorAll('input'));
+		expect(inputs.length).toBeGreaterThanOrEqual(2);
+
+		await act(async () => {
+			setInputValue(inputs[0]!, '@alias@example.com');
+		});
+		await flushUi();
+		const addAliasBtn = findButtonByText(migrationEl, pakkiI18n.ts.add);
+		await clickEl(addAliasBtn);
+		await confirmDialog();
+		expect(
+			apiCalls.some(
+				(c) =>
+					c.endpoint === 'i/update' &&
+					Array.isArray((c.params as { alsoKnownAs?: string[] })?.alsoKnownAs) &&
+					(c.params as { alsoKnownAs: string[] }).alsoKnownAs.includes('@alias@example.com'),
+			),
+		).toBe(true);
+
+		await act(async () => {
+			setInputValue(inputs[1]!, '@dest@example.net');
+		});
+		await flushUi();
+		const startMigrationBtn = findButtonByText(
+			migrationEl,
+			pakkiI18n.ts._accountMigration.startMigration,
+		);
+		await clickEl(startMigrationBtn);
+		await confirmDialog();
+		expect(
+			apiCalls.some(
+				(c) =>
+					c.endpoint === 'i/move' &&
+					(c.params as { moveToAccount?: string })?.moveToAccount === '@dest@example.net',
+			),
+		).toBe(true);
+		expect(storeValues.lang).toBe('ja-JP');
+	});
+});
