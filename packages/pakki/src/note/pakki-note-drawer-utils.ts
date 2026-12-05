@@ -4,7 +4,13 @@
  */
 
 import type { PakkiAnchorRect, PakkiSpringConfig } from '../core/pakki-motion.js';
-import { acquirePakkiSelectionSuppression, clamp, clearPakkiWindowSelection } from '../core/pakki-motion.js';
+import {
+	PAKKI_SPRINGS,
+	acquirePakkiSelectionSuppression,
+	clamp,
+	clearPakkiWindowSelection,
+	lerp,
+} from '../core/pakki-motion.js';
 
 export { acquirePakkiSelectionSuppression, clearPakkiWindowSelection };
 
@@ -13,8 +19,10 @@ export const PAKKI_NOTE_MENU_LONG_PRESS_MS = 380;
 export const PAKKI_NOTE_MENU_CANCEL_MOVE_PX = 8;
 
 export const PAKKI_NOTE_DRAWER_SPRINGS = {
-	cardLift: { stiffness: 420, damping: 32, mass: 0.92, precision: 0.001 },
-	drawerPull: { stiffness: 360, damping: 28, mass: 0.95, precision: 0.001 },
+	cardLift: PAKKI_SPRINGS.criticalSnappy,
+	drawerOpen: PAKKI_SPRINGS.bottomInertia,
+	drawerClose: PAKKI_SPRINGS.criticalSnappy,
+	drawerPull: PAKKI_SPRINGS.bottomInertia,
 } as const satisfies Record<string, PakkiSpringConfig>;
 
 export type PakkiNoteCardCollar = {
@@ -29,6 +37,7 @@ export type PakkiNoteDrawerLayoutInput = {
 	viewportWidth: number;
 	viewportHeight: number;
 	measuredDrawerHeight?: number;
+	pendingAsyncCount?: number;
 	anchorX?: number;
 	cardCollar?: PakkiNoteCardCollar;
 };
@@ -43,16 +52,64 @@ export type PakkiNoteDrawerLayout = {
 	cardDeltaX: number;
 	cardDeltaY: number;
 	cardWidth: number;
+	liftedHeight: number;
 	cardDisplayHeight: number;
 	cardClipped: boolean;
 	collarLeft: number;
 	collarTop: number;
+	collarRight: number;
+	collarBottom: number;
 	drawerLeft: number;
+	drawerRelLeft: number;
 	drawerTop: number;
 	drawerWidth: number;
 	maxDrawerHeight: number;
 	effectiveDrawerHeight: number;
 	drawerGap: number;
+};
+
+export type PakkiStickySnapshotNode = {
+	cloneEl: HTMLElement;
+	origOffsetTop: number;
+};
+
+export type PakkiStickyCompensation = {
+	el: HTMLElement;
+	deltaY: number;
+};
+
+export type PakkiPreparedCardSnapshot = {
+	clone: HTMLElement;
+	stickyNodes: PakkiStickySnapshotNode[];
+	originWidth: number;
+};
+
+export type PakkiNoteDrawerFrameInput = {
+	layout: PakkiNoteDrawerLayout;
+	cardProgress: number;
+	drawerProgress: number;
+	originRadius: number;
+	liftedRadius: number;
+	panelHeight: number;
+};
+
+export type PakkiNoteDrawerFrame = {
+	stageX: number;
+	stageY: number;
+	clipTop: number;
+	clipRight: number;
+	clipBottom: number;
+	clipLeft: number;
+	clipRadius: number;
+	curVisualCardBottomRel: number;
+	cardFadeOpacity: number;
+	backdropOpacity: number;
+	shadowOpacity: number;
+	drawerSlideY: number;
+	drawerStretchPx: number;
+	drawerStretchScaleY: number;
+	drawerOpacity: number;
+	stickyOffsetFactor: number;
 };
 
 const INTERACTIVE_SELECTOR = [
@@ -217,6 +274,7 @@ export function computePakkiNoteDrawerLayout({
 	viewportWidth,
 	viewportHeight,
 	measuredDrawerHeight,
+	pendingAsyncCount,
 	anchorX,
 	cardCollar,
 }: PakkiNoteDrawerLayoutInput): PakkiNoteDrawerLayout {
@@ -229,9 +287,12 @@ export function computePakkiNoteDrawerLayout({
 	const collar = cardCollar ?? { top: 0, right: 0, bottom: 0, left: 0 };
 
 	const maxDrawerHeight = Math.max(140, Math.min(340, Math.round(safeViewportH * 0.44)));
-	const effectiveDrawerHeight = measuredDrawerHeight != null && measuredDrawerHeight > 0
-		? Math.min(measuredDrawerHeight, maxDrawerHeight)
-		: Math.min(260, maxDrawerHeight);
+	const hasPendingAsync = pendingAsyncCount != null && pendingAsyncCount > 0;
+	const effectiveDrawerHeight = hasPendingAsync
+		? Math.min(maxDrawerHeight, Math.max(measuredDrawerHeight ?? 0, 220 + pendingAsyncCount * 44))
+		: (measuredDrawerHeight != null && measuredDrawerHeight > 0
+			? Math.min(measuredDrawerHeight, maxDrawerHeight)
+			: Math.min(260, maxDrawerHeight));
 
 	const originLeft = originRect.left;
 	const originTop = originRect.top;
@@ -247,6 +308,8 @@ export function computePakkiNoteDrawerLayout({
 	);
 	const collarLeft = Math.min(collar.left, Math.max(0, cardWidth - originWidth));
 	const collarTop = collar.top;
+	const collarRight = Math.max(0, cardWidth - originWidth - collarLeft);
+	const collarBottom = collar.bottom;
 
 	const liftedHeight = originHeight + collar.top + collar.bottom;
 	const maxCardHeight = Math.max(110, safeViewportH - safePadTop - safePadBottom - effectiveDrawerHeight);
@@ -288,6 +351,7 @@ export function computePakkiNoteDrawerLayout({
 			? clamp(rawLeft, minLeft, maxLeft)
 			: clamp(rawLeft, safePadX, Math.max(safePadX, safeViewportW - drawerWidth - safePadX));
 	}
+	const drawerRelLeft = drawerLeft - cardLeft;
 	const drawerTop = cardTargetTop + cardDisplayHeight;
 
 	return {
@@ -300,11 +364,15 @@ export function computePakkiNoteDrawerLayout({
 		cardDeltaX,
 		cardDeltaY,
 		cardWidth,
+		liftedHeight,
 		cardDisplayHeight,
 		cardClipped,
 		collarLeft,
 		collarTop,
+		collarRight,
+		collarBottom,
 		drawerLeft,
+		drawerRelLeft,
 		drawerTop,
 		drawerWidth,
 		maxDrawerHeight,
@@ -313,12 +381,64 @@ export function computePakkiNoteDrawerLayout({
 	};
 }
 
-export function clonePakkiNoteCardSnapshot(originEl: HTMLElement): HTMLElement {
+export function computePakkiNoteDrawerFrame({
+	layout,
+	cardProgress,
+	drawerProgress,
+	originRadius,
+	liftedRadius,
+	panelHeight,
+}: PakkiNoteDrawerFrameInput): PakkiNoteDrawerFrame {
+	const u = clamp(cardProgress, 0, 1);
+	const stageX = lerp(layout.originLeft - layout.collarLeft, layout.cardLeft, u);
+	const stageY = lerp(layout.originTop - layout.collarTop, layout.cardTargetTop, u);
+	const finalBottomClip = Math.max(0, layout.liftedHeight - layout.cardDisplayHeight);
+	const clipTop = lerp(layout.collarTop, 0, u);
+	const clipRight = lerp(layout.collarRight, 0, u);
+	const clipBottom = lerp(layout.collarBottom, finalBottomClip, u);
+	const clipLeft = lerp(layout.collarLeft, 0, u);
+	const clipRadius = lerp(originRadius, liftedRadius, u);
+	const curVisualCardBottomRel = layout.liftedHeight - clipBottom;
+
+	const effectiveH = Math.max(48, panelHeight > 0 ? panelHeight : layout.effectiveDrawerHeight);
+	const slideTravel = effectiveH + 12;
+	const slideP = clamp(drawerProgress, 0, 1);
+	const drawerSlideY = (slideP - 1) * slideTravel;
+	const overshoot = Math.max(0, drawerProgress - 1);
+	const drawerStretchPx = clamp(overshoot * Math.max(120, effectiveH) * 0.72, 0, 18);
+	const drawerStretchScaleY = 1 + drawerStretchPx / Math.max(1, effectiveH);
+	const drawerOpacity = clamp(drawerProgress * 1.35, 0, 1);
+
+	return {
+		stageX,
+		stageY,
+		clipTop,
+		clipRight,
+		clipBottom,
+		clipLeft,
+		clipRadius,
+		curVisualCardBottomRel,
+		cardFadeOpacity: layout.cardClipped ? u : 0,
+		backdropOpacity: u,
+		shadowOpacity: u,
+		drawerSlideY,
+		drawerStretchPx,
+		drawerStretchScaleY,
+		drawerOpacity,
+		stickyOffsetFactor: 1 - u,
+	};
+}
+
+export function preparePakkiNoteCardSnapshot(originEl: HTMLElement): PakkiPreparedCardSnapshot {
 	const clone = originEl.cloneNode(true) as HTMLElement;
+	const originRect = originEl.getBoundingClientRect();
+	const stickyNodes: PakkiStickySnapshotNode[] = [];
+
 	clone.removeAttribute('id');
 	clone.removeAttribute('tabindex');
 	clone.removeAttribute('data-pakki-press-holding');
 	clone.setAttribute('aria-hidden', 'true');
+	clone.setAttribute('data-pakki-drawer-snapshot-root', 'true');
 	if ('inert' in clone) {
 		clone.inert = true;
 	}
@@ -334,12 +454,38 @@ export function clonePakkiNoteCardSnapshot(originEl: HTMLElement): HTMLElement {
 	clone.style.userSelect = 'none';
 	clone.style.webkitUserSelect = 'none';
 
+	const origNodes: Element[] = [originEl, ...Array.from(originEl.querySelectorAll('*'))];
+	const cloneNodes: Element[] = [clone, ...Array.from(clone.querySelectorAll('*'))];
+	const pairCount = Math.min(origNodes.length, cloneNodes.length);
+	for (let i = 0; i < pairCount; i += 1) {
+		const origNode = origNodes[i];
+		const cloneNode = cloneNodes[i];
+		if (!(origNode instanceof HTMLElement) || !(cloneNode instanceof HTMLElement)) continue;
+		try {
+			const cs = window.getComputedStyle?.(origNode);
+			if (cs?.position === 'sticky') {
+				const rect = origNode.getBoundingClientRect();
+				stickyNodes.push({
+					cloneEl: cloneNode,
+					origOffsetTop: rect.top - originRect.top,
+				});
+				cloneNode.style.setProperty('position', 'relative', 'important');
+				cloneNode.style.setProperty('top', 'auto', 'important');
+				cloneNode.style.setProperty('bottom', 'auto', 'important');
+			}
+		} catch {
+			// Ignore environments without computed styles
+		}
+	}
+
+	let originWidth = Math.max(0, originRect.width);
 	try {
-		const originRect = originEl.getBoundingClientRect();
 		const computed = window.getComputedStyle(originEl);
 		clone.style.boxSizing = originRect.width > 0 ? 'border-box' : (computed.boxSizing || 'border-box');
 		if (originRect.width > 0) {
 			clone.style.width = `${originRect.width}px`;
+		} else {
+			originWidth = Number.parseFloat(computed.width) || 0;
 		}
 		if (computed.paddingTop) clone.style.paddingTop = computed.paddingTop;
 		if (computed.paddingRight) clone.style.paddingRight = computed.paddingRight;
@@ -351,7 +497,7 @@ export function clonePakkiNoteCardSnapshot(originEl: HTMLElement): HTMLElement {
 		if (computed.backgroundColor && computed.backgroundColor !== 'rgba(0, 0, 0, 0)' && computed.backgroundColor !== 'transparent') {
 			clone.style.backgroundColor = computed.backgroundColor;
 		}
-		for (const varName of ['--pakki-thread-px', '--pakki-thread-edge-px', '--pakki-thread-avatar-col', '--pakki-thread-avatar-gap']) {
+		for (const varName of ['--pakki-thread-px', '--pakki-thread-edge-px', '--pakki-thread-avatar-col', '--pakki-thread-avatar-gap', '--MI-stickyTop', '--MI-stickyBottom']) {
 			const val = computed.getPropertyValue(varName).trim();
 			if (val) {
 				clone.style.setProperty(varName, val);
@@ -368,6 +514,13 @@ export function clonePakkiNoteCardSnapshot(originEl: HTMLElement): HTMLElement {
 		node.removeAttribute('tabindex');
 		node.removeAttribute('data-pakki-press-holding');
 		node.classList?.remove('_selectable');
+	}
+
+	const clonedImgs = clone.querySelectorAll('img');
+	for (let i = 0; i < clonedImgs.length; i += 1) {
+		const img = clonedImgs[i] as HTMLImageElement;
+		img.decoding = 'sync';
+		img.removeAttribute('loading');
 	}
 
 	const origCanvases = originEl.querySelectorAll('canvas');
@@ -394,7 +547,100 @@ export function clonePakkiNoteCardSnapshot(originEl: HTMLElement): HTMLElement {
 		}
 	}
 
-	return clone;
+	return {
+		clone,
+		stickyNodes,
+		originWidth,
+	};
+}
+
+export function calibratePakkiSnapshotStickyOffsets(
+	cloneRoot: HTMLElement,
+	stickyNodes: readonly PakkiStickySnapshotNode[],
+): PakkiStickyCompensation[] {
+	if (stickyNodes.length === 0) return [];
+	const compensations: PakkiStickyCompensation[] = [];
+	const rootRect = cloneRoot.getBoundingClientRect();
+	for (const entry of stickyNodes) {
+		const cloneRect = entry.cloneEl.getBoundingClientRect();
+		if (cloneRect.width <= 0 && cloneRect.height <= 0) continue;
+		const deltaY = entry.origOffsetTop - (cloneRect.top - rootRect.top);
+		if (Math.abs(deltaY) > 0.5) {
+			compensations.push({ el: entry.cloneEl, deltaY });
+		}
+	}
+	return compensations;
+}
+
+export function applyPakkiStickyCompensations(
+	compensations: readonly PakkiStickyCompensation[],
+	factor: number,
+): void {
+	for (const item of compensations) {
+		if (factor <= 0.001) {
+			item.el.style.transform = '';
+		} else {
+			item.el.style.transform = `translate3d(0, ${(item.deltaY * factor).toFixed(2)}px, 0)`;
+		}
+	}
+}
+
+export type PakkiNoteDrawerDomRefs = {
+	backdropEl: HTMLElement | null;
+	stageEl: HTMLElement | null;
+	cardShadowEl: HTMLElement | null;
+	cardClipEl: HTMLElement | null;
+	cardFadeEl: HTMLElement | null;
+	drawerAnchorEl: HTMLElement | null;
+	drawerSlideEl: HTMLElement | null;
+	drawerSurfaceEl: HTMLElement | null;
+	drawerHandleEl: HTMLElement | null;
+	stickyCompensations?: readonly PakkiStickyCompensation[];
+};
+
+export function applyPakkiNoteDrawerFrameDom(
+	refs: PakkiNoteDrawerDomRefs,
+	frame: PakkiNoteDrawerFrame,
+	drawerRelLeft: number,
+): void {
+	if (refs.backdropEl) {
+		refs.backdropEl.style.opacity = frame.backdropOpacity.toFixed(3);
+	}
+	if (refs.stageEl) {
+		refs.stageEl.style.transform = `translate3d(${frame.stageX.toFixed(2)}px, ${frame.stageY.toFixed(2)}px, 0)`;
+	}
+	if (refs.cardShadowEl) {
+		refs.cardShadowEl.style.opacity = frame.shadowOpacity.toFixed(3);
+	}
+	if (refs.cardClipEl) {
+		refs.cardClipEl.style.clipPath = `inset(${frame.clipTop.toFixed(2)}px ${frame.clipRight.toFixed(2)}px ${frame.clipBottom.toFixed(2)}px ${frame.clipLeft.toFixed(2)}px round ${frame.clipRadius.toFixed(2)}px)`;
+	}
+	if (refs.cardFadeEl) {
+		refs.cardFadeEl.style.opacity = frame.cardFadeOpacity.toFixed(3);
+	}
+	if (refs.drawerAnchorEl) {
+		refs.drawerAnchorEl.style.transform = `translate3d(${drawerRelLeft.toFixed(2)}px, ${(frame.curVisualCardBottomRel - 1).toFixed(2)}px, 0)`;
+	}
+	if (refs.drawerSlideEl) {
+		refs.drawerSlideEl.style.transform = `translate3d(0, ${frame.drawerSlideY.toFixed(2)}px, 0)`;
+		refs.drawerSlideEl.style.opacity = frame.drawerOpacity.toFixed(3);
+	}
+	if (refs.drawerSurfaceEl) {
+		refs.drawerSurfaceEl.style.transform = `scaleY(${frame.drawerStretchScaleY.toFixed(4)})`;
+	}
+	if (refs.drawerHandleEl) {
+		const handleOffset = frame.drawerStretchPx * 0.85;
+		refs.drawerHandleEl.style.transform = handleOffset > 0.05
+			? `translate3d(0, ${handleOffset.toFixed(2)}px, 0)`
+			: '';
+	}
+	if (refs.stickyCompensations && refs.stickyCompensations.length > 0) {
+		applyPakkiStickyCompensations(refs.stickyCompensations, frame.stickyOffsetFactor);
+	}
+}
+
+export function clonePakkiNoteCardSnapshot(originEl: HTMLElement): HTMLElement {
+	return preparePakkiNoteCardSnapshot(originEl).clone;
 }
 
 export function triggerPakkiLightHaptic(durationMs = 10): void {

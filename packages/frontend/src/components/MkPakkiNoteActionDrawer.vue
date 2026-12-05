@@ -27,46 +27,80 @@ SPDX-License-Identifier: AGPL-3.0-only
 	></div>
 
 	<div
-		ref="floatingCardEl"
-		data-pakki-drawer-floating-card="true"
-		:class="$style.floatingCardWrap"
+		ref="stageEl"
+		data-pakki-drawer-stage="true"
+		:class="$style.compositeStage"
 		:style="{
-			left: '0px',
-			top: '0px',
-			width: `${layout.originWidth}px`,
-			height: `${layout.originHeight}px`,
-			transform: `translate3d(${layout.originLeft}px, ${layout.originTop}px, 0)`,
+			width: `${layout.cardWidth}px`,
+			transform: `translate3d(${layout.originLeft - layout.collarLeft}px, ${layout.originTop - layout.collarTop}px, 0)`,
 		}"
-		@pointerdown.stop
-		@wheel.prevent.stop
-		@click.stop
-		@contextmenu.prevent.stop
-	>
-		<div ref="cardCloneHostEl" :class="$style.floatingCardInner" :style="{ width: `${layout.originWidth}px` }"></div>
-		<div v-if="layout.cardClipped" :class="$style.floatingCardFade"></div>
-	</div>
-
-	<div
-		ref="drawerViewportEl"
-		:class="$style.drawerViewport"
-		:style="{
-			left: `${layout.drawerLeft}px`,
-			width: `${layout.drawerWidth}px`,
-			paddingTop: '0px',
-		}"
-		@pointerdown.stop
-		@click.stop
-		@contextmenu.prevent.stop
 	>
 		<div
-			ref="drawerPanelEl"
-			role="menu"
-			tabindex="-1"
-			data-pakki-drawer-panel="true"
-			:aria-label="i18n.ts.menu"
-			:class="$style.drawerPanel"
-			:style="{ maxHeight: `${layout.maxDrawerHeight}px` }"
+			data-pakki-drawer-floating-card="true"
+			:class="$style.floatingCardWrap"
+			:style="{
+				width: `${layout.cardWidth}px`,
+				height: `${layout.liftedHeight}px`,
+			}"
+			@pointerdown.stop
+			@wheel.prevent.stop
+			@click.stop
+			@contextmenu.prevent.stop
 		>
+			<div
+				ref="cardShadowEl"
+				:class="$style.floatingCardShadow"
+				:style="{
+					width: `${layout.cardWidth}px`,
+					height: `${layout.cardDisplayHeight}px`,
+					borderRadius: `${liftedRadius}px`,
+				}"
+			></div>
+			<div
+				ref="cardClipEl"
+				data-pakki-drawer-card-clip="true"
+				:class="$style.floatingCardClip"
+			>
+				<div
+					ref="cardCloneHostEl"
+					:class="$style.cardSnapshotHost"
+					:style="{
+						width: `${layout.originWidth}px`,
+						transform: `translate3d(${layout.collarLeft}px, ${layout.collarTop}px, 0)`,
+					}"
+				></div>
+				<div
+					v-if="layout.cardClipped"
+					ref="cardFadeEl"
+					:class="$style.floatingCardFade"
+					:style="{ top: `${Math.max(0, layout.cardDisplayHeight - 36)}px` }"
+				></div>
+			</div>
+		</div>
+
+		<div
+			ref="drawerAnchorEl"
+			data-pakki-drawer-anchor="true"
+			:class="$style.drawerAnchor"
+			:style="{
+				width: `${layout.drawerWidth}px`,
+				transform: `translate3d(${layout.drawerRelLeft}px, ${layout.originHeight + layout.collarTop - 1}px, 0)`,
+			}"
+			@pointerdown.stop
+			@click.stop
+			@contextmenu.prevent.stop
+		>
+			<div ref="drawerSlideEl" data-pakki-drawer-slide="true" :class="$style.drawerSlide">
+				<div ref="drawerSurfaceEl" data-pakki-drawer-surface="true" :class="$style.drawerSurface"></div>
+				<div
+					ref="drawerPanelEl"
+					role="menu"
+					tabindex="-1"
+					data-pakki-drawer-panel="true"
+					:aria-label="i18n.ts.menu"
+					:class="$style.drawerPanel"
+					:style="{ maxHeight: `${layout.maxDrawerHeight}px` }"
+				>
 			<button
 				v-if="submenuStack.length > 0"
 				type="button"
@@ -243,7 +277,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</div>
 			</div>
 
-			<div :class="$style.drawerHandle" aria-hidden="true"></div>
+			<div ref="drawerHandleEl" data-pakki-drawer-handle="true" :class="$style.drawerHandle" aria-hidden="true"></div>
+		</div>
+			</div>
 		</div>
 	</div>
 </div>
@@ -254,16 +290,19 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, unref,
 import {
 	PAKKI_NOTE_DRAWER_SPRINGS,
 	acquirePakkiSelectionSuppression,
+	applyPakkiNoteDrawerFrameDom,
+	calibratePakkiSnapshotStickyOffsets,
 	clearPakkiWindowSelection,
-	clonePakkiNoteCardSnapshot,
+	computePakkiNoteDrawerFrame,
 	computePakkiNoteDrawerLayout,
 	installPakkiClickSwallower,
 	measurePakkiNoteCardCollar,
 	measurePakkiOriginRadiusPx,
+	preparePakkiNoteCardSnapshot,
 	triggerPakkiLightHaptic,
 } from '@pakki/note/pakki-note-drawer-utils.js';
-import type { PakkiNoteDrawerLayout } from '@pakki/note/pakki-note-drawer-utils.js';
-import { clamp, lerp, runPakkiSpring } from '@/utility/pakki-motion.js';
+import type { PakkiNoteDrawerLayout, PakkiStickyCompensation } from '@pakki/note/pakki-note-drawer-utils.js';
+import { runPakkiSpring } from '@/utility/pakki-motion.js';
 import type { PakkiMotionHandle } from '@/utility/pakki-motion.js';
 import MkSwitchButton from '@/components/MkSwitch.button.vue';
 import * as os from '@/os.js';
@@ -288,15 +327,22 @@ type SubmenuFrame = {
 
 const zIndex = os.claimZIndex('high');
 const backdropEl = useTemplateRef('backdropEl');
-const floatingCardEl = useTemplateRef('floatingCardEl');
+const stageEl = useTemplateRef('stageEl');
+const cardShadowEl = useTemplateRef('cardShadowEl');
+const cardClipEl = useTemplateRef('cardClipEl');
 const cardCloneHostEl = useTemplateRef('cardCloneHostEl');
-const drawerViewportEl = useTemplateRef('drawerViewportEl');
+const cardFadeEl = useTemplateRef('cardFadeEl');
+const drawerAnchorEl = useTemplateRef('drawerAnchorEl');
+const drawerSlideEl = useTemplateRef('drawerSlideEl');
+const drawerSurfaceEl = useTemplateRef('drawerSurfaceEl');
 const drawerPanelEl = useTemplateRef('drawerPanelEl');
+const drawerHandleEl = useTemplateRef('drawerHandleEl');
 
 const originCollar = measurePakkiNoteCardCollar(props.originEl);
 const originRadius = measurePakkiOriginRadiusPx(props.originEl);
 const liftedRadius = originRadius >= 12 ? originRadius : 20;
 const originRect = props.originEl.getBoundingClientRect();
+const pendingAsyncCount = props.items.reduce((acc, entry) => acc + (isPromiseMenuItem(entry) ? 1 : 0), 0);
 const layout = ref<PakkiNoteDrawerLayout>(computePakkiNoteDrawerLayout({
 	originRect: {
 		left: originRect.left,
@@ -306,6 +352,7 @@ const layout = ref<PakkiNoteDrawerLayout>(computePakkiNoteDrawerLayout({
 	},
 	viewportWidth: window.innerWidth,
 	viewportHeight: window.innerHeight,
+	pendingAsyncCount,
 	anchorX: props.anchorX,
 	cardCollar: originCollar,
 }));
@@ -327,10 +374,13 @@ const currentSubmenuTitle = computed(() => (
 const savedOriginOpacity = props.originEl.style.opacity;
 const savedOriginPointerEvents = props.originEl.style.pointerEvents;
 let originRestored = false;
+let mountedOnce = false;
 let closing = false;
 let closed = false;
 let cardProgress = 0;
 let drawerProgress = 0;
+let measuredPanelHeight = layout.value.effectiveDrawerHeight;
+let stickyCompensations: PakkiStickyCompensation[] = [];
 let cardSpring: PakkiMotionHandle | null = null;
 let drawerSpring: PakkiMotionHandle | null = null;
 let fallbackCloseTimer: number | null = null;
@@ -383,60 +433,33 @@ function restoreOriginEl(): void {
 
 function applyFrame(): void {
 	const currentLayout = layout.value;
-	const clampedCard = clamp(cardProgress, 0, 1.15);
-	const clampedUnit = clamp(cardProgress, 0, 1);
-	const curCardLeft = lerp(currentLayout.originLeft, currentLayout.cardLeft, clampedUnit);
-	const curCardTop = lerp(currentLayout.originTop, currentLayout.cardTargetTop, cardProgress);
-	const curCardWidth = lerp(currentLayout.originWidth, currentLayout.cardWidth, clampedUnit);
-	const curCardHeight = lerp(currentLayout.originHeight, currentLayout.cardDisplayHeight, clampedUnit);
-	const curScale = 1 + 0.012 * clampedCard;
-	const curVisualCardBottom = curCardTop + curCardHeight + ((curScale - 1) * curCardHeight) / 2;
-	const curRadius = lerp(originRadius, liftedRadius, clampedUnit);
-	const shadowStrength = clamp(cardProgress, 0, 1.05);
-
-	if (backdropEl.value) {
-		backdropEl.value.style.opacity = clampedUnit.toFixed(3);
-	}
-	if (floatingCardEl.value) {
-		floatingCardEl.value.style.transform = `translate3d(${curCardLeft.toFixed(2)}px, ${curCardTop.toFixed(2)}px, 0) scale(${curScale.toFixed(4)})`;
-		floatingCardEl.value.style.width = `${curCardWidth.toFixed(2)}px`;
-		floatingCardEl.value.style.height = `${curCardHeight.toFixed(2)}px`;
-		floatingCardEl.value.style.borderRadius = `${curRadius.toFixed(2)}px`;
-		floatingCardEl.value.style.boxShadow = `0 ${(18 * shadowStrength).toFixed(1)}px ${(42 * shadowStrength).toFixed(1)}px -8px rgba(0, 0, 0, ${(0.28 * shadowStrength).toFixed(3)}), 0 ${(4 * shadowStrength).toFixed(1)}px ${(14 * shadowStrength).toFixed(1)}px rgba(0, 0, 0, ${(0.14 * shadowStrength).toFixed(3)})`;
-	}
-	if (cardCloneHostEl.value) {
-		const innerWidth = Math.min(currentLayout.originWidth, Math.max(40, currentLayout.cardWidth - currentLayout.collarLeft));
-		cardCloneHostEl.value.style.width = `${innerWidth.toFixed(2)}px`;
-		cardCloneHostEl.value.style.transform = `translate3d(${(currentLayout.collarLeft * clampedUnit).toFixed(2)}px, ${(currentLayout.collarTop * clampedUnit).toFixed(2)}px, 0)`;
-	}
-	if (drawerViewportEl.value) {
-		drawerViewportEl.value.style.top = `${(curVisualCardBottom - 1).toFixed(2)}px`;
-	}
-	if (drawerPanelEl.value) {
-		const drawerTravel = currentLayout.effectiveDrawerHeight + 12;
-		const offsetY = (drawerProgress - 1) * drawerTravel;
-		drawerPanelEl.value.style.transform = `translate3d(0, ${offsetY.toFixed(2)}px, 0)`;
-		drawerPanelEl.value.style.opacity = clamp(drawerProgress * 1.35, 0, 1).toFixed(3);
-	}
+	const frame = computePakkiNoteDrawerFrame({
+		layout: currentLayout,
+		cardProgress,
+		drawerProgress,
+		originRadius,
+		liftedRadius,
+		panelHeight: measuredPanelHeight,
+	});
+	applyPakkiNoteDrawerFrameDom({
+		backdropEl: backdropEl.value,
+		stageEl: stageEl.value,
+		cardShadowEl: cardShadowEl.value,
+		cardClipEl: cardClipEl.value,
+		cardFadeEl: cardFadeEl.value ?? null,
+		drawerAnchorEl: drawerAnchorEl.value,
+		drawerSlideEl: drawerSlideEl.value,
+		drawerSurfaceEl: drawerSurfaceEl.value,
+		drawerHandleEl: drawerHandleEl.value,
+		stickyCompensations,
+	}, frame, currentLayout.drawerRelLeft);
 }
 
-function remeasureLayout(): void {
-	const panelHeight = drawerPanelEl.value?.scrollHeight ?? undefined;
-	const latestRect = props.originEl.getBoundingClientRect();
-	const nextLayout = computePakkiNoteDrawerLayout({
-		originRect: {
-			left: latestRect.left,
-			top: latestRect.top,
-			width: latestRect.width,
-			height: latestRect.height,
-		},
-		viewportWidth: window.innerWidth,
-		viewportHeight: window.innerHeight,
-		measuredDrawerHeight: panelHeight,
-		anchorX: props.anchorX,
-		cardCollar: originCollar,
-	});
-	layout.value = nextLayout;
+function refreshPanelMeasurement(): void {
+	const panelHeight = drawerPanelEl.value?.offsetHeight || drawerPanelEl.value?.scrollHeight || 0;
+	if (panelHeight > 0) {
+		measuredPanelHeight = panelHeight;
+	}
 	applyFrame();
 }
 
@@ -485,7 +508,7 @@ function requestClose(): void {
 	drawerSpring = runPakkiSpring({
 		from: drawerProgress,
 		to: 0,
-		config: PAKKI_NOTE_DRAWER_SPRINGS.drawerPull,
+		config: PAKKI_NOTE_DRAWER_SPRINGS.drawerClose,
 		onUpdate: (value) => {
 			drawerProgress = value;
 			applyFrame();
@@ -528,7 +551,7 @@ async function openParentSubmenu(item: MenuParent): Promise<void> {
 		},
 	];
 	await nextTick();
-	remeasureLayout();
+	refreshPanelMeasurement();
 }
 
 function openRadioSubmenu(item: MenuRadio): void {
@@ -547,13 +570,13 @@ function openRadioSubmenu(item: MenuRadio): void {
 			items: options,
 		},
 	];
-	void nextTick().then(remeasureLayout);
+	void nextTick().then(refreshPanelMeasurement);
 }
 
 function popSubmenu(): void {
 	if (submenuStack.value.length === 0) return;
 	submenuStack.value = submenuStack.value.slice(0, -1);
-	void nextTick().then(remeasureLayout);
+	void nextTick().then(refreshPanelMeasurement);
 }
 
 const onWindowKeyDown = (ev: KeyboardEvent) => {
@@ -571,25 +594,46 @@ const onWindowResize = () => {
 };
 
 watch(resolvedItems, () => {
-	if (!closing && !closed) {
-		void nextTick().then(remeasureLayout);
+	if (mountedOnce && !closing && !closed) {
+		void nextTick().then(refreshPanelMeasurement);
 	}
 });
 
 onMounted(async () => {
 	clearPakkiWindowSelection();
 	releaseDrawerSuppression = acquirePakkiSelectionSuppression();
+	const prepared = preparePakkiNoteCardSnapshot(props.originEl);
 	if (cardCloneHostEl.value) {
 		cardCloneHostEl.value.innerHTML = '';
-		cardCloneHostEl.value.appendChild(clonePakkiNoteCardSnapshot(props.originEl));
+		cardCloneHostEl.value.appendChild(prepared.clone);
+		stickyCompensations = calibratePakkiSnapshotStickyOffsets(prepared.clone, prepared.stickyNodes);
 	}
+	const initialPanelHeight = drawerPanelEl.value?.offsetHeight || drawerPanelEl.value?.scrollHeight || undefined;
+	const latestRect = props.originEl.getBoundingClientRect();
+	const calibratedLayout = computePakkiNoteDrawerLayout({
+		originRect: {
+			left: latestRect.left,
+			top: latestRect.top,
+			width: latestRect.width,
+			height: latestRect.height,
+		},
+		viewportWidth: window.innerWidth,
+		viewportHeight: window.innerHeight,
+		measuredDrawerHeight: initialPanelHeight,
+		pendingAsyncCount,
+		anchorX: props.anchorX,
+		cardCollar: originCollar,
+	});
+	layout.value = calibratedLayout;
+	measuredPanelHeight = initialPanelHeight && initialPanelHeight > 0
+		? initialPanelHeight
+		: calibratedLayout.effectiveDrawerHeight;
+	mountedOnce = true;
+
 	props.originEl.style.opacity = '0';
 	props.originEl.style.pointerEvents = 'none';
 	applyFrame();
 	triggerPakkiLightHaptic(10);
-
-	await nextTick();
-	remeasureLayout();
 
 	window.addEventListener('keydown', onWindowKeyDown, true);
 	window.addEventListener('resize', onWindowResize, { passive: true });
@@ -607,12 +651,13 @@ onMounted(async () => {
 	drawerSpring = runPakkiSpring({
 		from: 0,
 		to: 1,
-		config: PAKKI_NOTE_DRAWER_SPRINGS.drawerPull,
+		config: PAKKI_NOTE_DRAWER_SPRINGS.drawerOpen,
 		onUpdate: (value) => {
 			drawerProgress = value;
 			applyFrame();
 		},
 	});
+	await nextTick();
 });
 
 onBeforeUnmount(() => {
@@ -652,24 +697,51 @@ onBeforeUnmount(() => {
 	touch-action: none;
 }
 
-.floatingCardWrap {
+.compositeStage {
 	position: fixed;
 	left: 0;
 	top: 0;
-	z-index: 3;
-	overflow: hidden;
-	border-radius: var(--pakki-radius-lg, 20px);
-	corner-shape: var(--pakki-corner, round);
-	background: var(--pakki-surface, var(--MI_THEME-panel));
-	transform-origin: center center;
-	will-change: transform, width, height, box-shadow;
+	z-index: 1;
+	will-change: transform;
 	pointer-events: none;
 }
 
-.floatingCardInner {
-	width: 100%;
+.floatingCardWrap {
+	position: relative;
+	z-index: 2;
+	pointer-events: none;
+}
+
+.floatingCardShadow {
+	position: absolute;
+	left: 0;
+	top: 0;
+	corner-shape: var(--pakki-corner, round);
+	box-shadow: 0 18px 42px -8px rgba(0, 0, 0, 0.28), 0 4px 14px rgba(0, 0, 0, 0.14);
+	opacity: 0;
+	pointer-events: none;
+	will-change: opacity;
+}
+
+.floatingCardClip {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	background: var(--pakki-surface, var(--MI_THEME-panel));
+	will-change: clip-path;
+}
+
+.cardSnapshotHost {
+	container-type: inline-size;
+	transform-origin: top left;
 	pointer-events: none;
 	will-change: transform;
+
+	:global([data-pakki-drawer-snapshot-root='true']),
+	:global([data-pakki-drawer-snapshot-root='true'] *) {
+		transition: none !important;
+		animation: none !important;
+	}
 
 	:global(._selectable) {
 		user-select: none !important;
@@ -682,23 +754,37 @@ onBeforeUnmount(() => {
 	position: absolute;
 	left: 0;
 	right: 0;
-	bottom: 0;
 	height: 36px;
 	background: linear-gradient(to bottom, transparent, var(--pakki-surface, var(--MI_THEME-panel)));
+	opacity: 0;
 	pointer-events: none;
+	will-change: opacity;
 }
 
-.drawerViewport {
-	position: fixed;
-	z-index: 2;
-	clip-path: inset(0px -36px -48px -36px);
+.drawerAnchor {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 1;
+	clip-path: inset(0px -40px -80px -40px);
 	pointer-events: none;
+	will-change: transform;
 }
 
-.drawerPanel {
-	display: flex;
-	flex-direction: column;
+.drawerSlide {
+	position: relative;
 	width: 100%;
+	opacity: 0;
+	pointer-events: none;
+	will-change: transform, opacity;
+}
+
+.drawerSurface {
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: -12px;
+	bottom: 0;
 	border-radius: 0 0 22px 22px;
 	corner-shape: var(--pakki-corner, round);
 	background: var(--pakki-surface-floating, var(--pakki-surface, var(--MI_THEME-panel)));
@@ -707,11 +793,24 @@ onBeforeUnmount(() => {
 	border: 1px solid var(--pakki-border-subtle, rgba(128, 128, 128, 0.14));
 	border-top: none;
 	box-shadow: 0 18px 40px -10px rgba(0, 0, 0, 0.24), 0 4px 12px rgba(0, 0, 0, 0.08);
-	opacity: 0;
-	overflow: hidden;
+	transform-origin: 50% 12px;
+	will-change: transform;
+	pointer-events: none;
+}
+
+.drawerPanel {
+	position: relative;
+	z-index: 1;
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	border-radius: 0 0 22px 22px;
+	corner-shape: var(--pakki-corner, round);
+	background: transparent;
+	border: none;
+	box-shadow: none;
 	pointer-events: auto;
 	touch-action: pan-y;
-	will-change: transform, opacity;
 	user-select: none;
 	-webkit-user-select: none;
 	-webkit-touch-callout: none;
@@ -725,6 +824,7 @@ onBeforeUnmount(() => {
 	background: currentColor;
 	opacity: 0.2;
 	margin: 4px auto 8px;
+	will-change: transform;
 }
 .submenuBack {
 	flex-shrink: 0;

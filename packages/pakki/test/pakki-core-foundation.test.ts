@@ -29,7 +29,12 @@ import {
 	isPakkiLockedPrefKey,
 } from '../src/core/pakki-locks.js';
 import {
+	PAKKI_LAYER_BANDS,
+	getPakkiLayerZIndex,
+} from '../src/core/pakki-layers.js';
+import {
 	PAKKI_SPRINGS,
+	computeSpringDampingRatio,
 	createScrollAnchorTracker,
 	easeOutCubic,
 	easeOutQuart,
@@ -653,5 +658,20 @@ describe('Pakki route registry & PakkiApp strangler integration', () => {
 			btn?.click();
 		});
 		expect(actions.goBack).toHaveBeenCalledOnce();
+	});
+
+	it('orders PAKKI_LAYER_BANDS monotonically and enforces damping ratio contracts', () => {
+		expect(PAKKI_LAYER_BANDS.content).toBeLessThan(PAKKI_LAYER_BANDS.inPagePopover);
+		expect(PAKKI_LAYER_BANDS.inPagePopover).toBeLessThan(PAKKI_LAYER_BANDS.shellChrome);
+		expect(PAKKI_LAYER_BANDS.shellChrome).toBeLessThan(PAKKI_LAYER_BANDS.modalVeryLow);
+		expect(PAKKI_LAYER_BANDS.modalVeryLow).toBeLessThan(PAKKI_LAYER_BANDS.modalLow);
+		expect(PAKKI_LAYER_BANDS.modalLow).toBeLessThan(PAKKI_LAYER_BANDS.modalMiddle);
+		expect(PAKKI_LAYER_BANDS.modalMiddle).toBeLessThan(PAKKI_LAYER_BANDS.modalHigh);
+		expect(PAKKI_LAYER_BANDS.modalHigh).toBeLessThan(PAKKI_LAYER_BANDS.toast);
+		expect(getPakkiLayerZIndex('inPagePopover')).toBe(PAKKI_LAYER_BANDS.inPagePopover);
+		expect(getPakkiLayerZIndex('modalHigh')).toBe(PAKKI_LAYER_BANDS.modalHigh);
+
+		expect(computeSpringDampingRatio(PAKKI_SPRINGS.criticalSnappy)).toBeGreaterThanOrEqual(1);
+		expect(computeSpringDampingRatio(PAKKI_SPRINGS.bottomInertia)).toBeLessThan(1);
 	});
 });

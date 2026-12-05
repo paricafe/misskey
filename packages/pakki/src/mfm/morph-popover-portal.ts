@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { PAKKI_LAYER_BANDS } from '../core/pakki-layers.js';
 import { clamp, lerp } from '../core/pakki-motion.js';
 import type { PakkiAnchorRect } from '../core/pakki-motion.js';
 
@@ -97,7 +98,7 @@ export function resolveMorphPortalHost(
 		return {
 			host: null,
 			containingBlock: null,
-			zIndex: 2_000_000,
+			zIndex: PAKKI_LAYER_BANDS.modalMiddle,
 			inPakkiShell: false,
 		};
 	}
@@ -120,7 +121,7 @@ export function resolveMorphPortalHost(
 		return {
 			host: pageScrollable,
 			containingBlock: resolveFixedContainingBlock(pageScrollable),
-			zIndex: 1,
+			zIndex: PAKKI_LAYER_BANDS.content,
 			inPakkiShell: true,
 		};
 	}
@@ -129,7 +130,7 @@ export function resolveMorphPortalHost(
 		return {
 			host: stage,
 			containingBlock: stage,
-			zIndex: 22,
+			zIndex: PAKKI_LAYER_BANDS.inPagePopover,
 			inPakkiShell: true,
 		};
 	}

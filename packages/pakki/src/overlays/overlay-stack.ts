@@ -3,13 +3,15 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { PAKKI_LAYER_BANDS } from '../core/pakki-layers.js';
+
 export type PakkiZPriority = 'veryLow' | 'low' | 'middle' | 'high';
 
 const Z_BASE: Record<PakkiZPriority, number> = {
-	veryLow: 500_000,
-	low: 1_000_000,
-	middle: 2_000_000,
-	high: 3_000_000,
+	veryLow: PAKKI_LAYER_BANDS.modalVeryLow,
+	low: PAKKI_LAYER_BANDS.modalLow,
+	middle: PAKKI_LAYER_BANDS.modalMiddle,
+	high: PAKKI_LAYER_BANDS.modalHigh,
 };
 
 let zOffsets: Record<PakkiZPriority, number> = {

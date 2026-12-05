@@ -8,20 +8,25 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import type * as Misskey from 'misskey-js';
-import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
+import { computeSpringDampingRatio, setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
 import {
+	PAKKI_NOTE_DRAWER_SPRINGS,
 	PakkiNote,
 	PakkiNoteActionDrawer,
 	PakkiNoteProvider,
+	applyPakkiStickyCompensations,
+	calibratePakkiSnapshotStickyOffsets,
 	canTriggerPakkiNoteContextMenu,
 	canTriggerPakkiNoteLongPress,
+	computePakkiNoteDrawerFrame,
 	computePakkiNoteDrawerLayout,
 	installPakkiClickSwallower,
 	isPointOnSelectableText,
+	preparePakkiNoteCardSnapshot,
 } from '../src/note/index.js';
-import type { PakkiMenuItemInput } from '../src/overlays/PakkiMenu.js';
+import type { PakkiMenuItem, PakkiMenuItemInput } from '../src/overlays/PakkiMenu.js';
 import { createTestPakkiI18n } from './test-i18n.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -379,5 +384,128 @@ describe('pakki note action drawer & gesture logic', () => {
 		const children = Array.from(drawerPanel.children);
 		expect(children.at(-1)?.className).toMatch(/drawerHandle/);
 		expect(children.at(-1)?.getAttribute('aria-hidden')).toBe('true');
+	});
+
+	it('maintains single-stage frame invariants, bottom-edge-only overshoot, sticky stripping, and async card stability', async () => {
+		expect(computeSpringDampingRatio(PAKKI_NOTE_DRAWER_SPRINGS.cardLift)).toBeGreaterThanOrEqual(1);
+		expect(computeSpringDampingRatio(PAKKI_NOTE_DRAWER_SPRINGS.drawerClose)).toBeGreaterThanOrEqual(1);
+		expect(computeSpringDampingRatio(PAKKI_NOTE_DRAWER_SPRINGS.drawerOpen)).toBeLessThan(1);
+
+		const layout = computePakkiNoteDrawerLayout({
+			originRect: { left: 40, top: 240, width: 520, height: 160 },
+			viewportWidth: 1280,
+			viewportHeight: 860,
+			measuredDrawerHeight: 240,
+			pendingAsyncCount: 1,
+			cardCollar: { top: 12, right: 16, bottom: 10, left: 48 },
+		});
+		const f0 = computePakkiNoteDrawerFrame({
+			layout,
+			cardProgress: 0,
+			drawerProgress: 0,
+			originRadius: 12,
+			liftedRadius: 20,
+			panelHeight: 240,
+		});
+		expect(f0.stageX + layout.collarLeft).toBeCloseTo(layout.originLeft, 2);
+		expect(f0.stageY + layout.collarTop).toBeCloseTo(layout.originTop, 2);
+		expect(f0.stageY + f0.curVisualCardBottomRel).toBeCloseTo(layout.originTop + layout.originHeight, 2);
+		expect(f0.drawerStretchPx).toBe(0);
+		expect(f0.drawerStretchScaleY).toBe(1);
+		expect(f0.stickyOffsetFactor).toBe(1);
+
+		for (const p of [0.25, 0.75, 1.0, 1.04, 1.08]) {
+			const f = computePakkiNoteDrawerFrame({
+				layout,
+				cardProgress: 1,
+				drawerProgress: p,
+				originRadius: 12,
+				liftedRadius: 20,
+				panelHeight: 240,
+			});
+			expect(f.drawerSlideY).toBeLessThanOrEqual(0);
+			if (p > 1) {
+				expect(f.drawerStretchPx).toBeGreaterThan(0);
+				expect(f.drawerStretchPx).toBeLessThanOrEqual(18);
+				expect(f.drawerStretchScaleY).toBeGreaterThan(1);
+			} else {
+				expect(f.drawerStretchPx).toBe(0);
+			}
+		}
+
+		const card = window.document.createElement('div');
+		const avatar = window.document.createElement('img');
+		avatar.setAttribute('loading', 'lazy');
+		avatar.decoding = 'async';
+		card.appendChild(avatar);
+		window.document.body.appendChild(card);
+		containers.push(card);
+
+		vi.spyOn(card, 'getBoundingClientRect').mockReturnValue({
+			left: 24, top: 200, width: 480, height: 140, right: 504, bottom: 340, x: 24, y: 200, toJSON: () => ({}),
+		} as DOMRect);
+		vi.spyOn(avatar, 'getBoundingClientRect').mockReturnValue({
+			left: 46, top: 310, width: 40, height: 40, right: 86, bottom: 350, x: 46, y: 310, toJSON: () => ({}),
+		} as DOMRect);
+		const origGetComputedStyle = window.getComputedStyle;
+		vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element) => {
+			const real = origGetComputedStyle.call(window, el);
+			if (el === avatar) {
+				return {
+					...real,
+					position: 'sticky',
+					borderTopLeftRadius: '18px',
+					getPropertyValue: (k: string) => real.getPropertyValue(k),
+				} as unknown as CSSStyleDeclaration;
+			}
+			return real;
+		});
+
+		const prepared = preparePakkiNoteCardSnapshot(card);
+		expect(prepared.clone.getAttribute('data-pakki-drawer-snapshot-root')).toBe('true');
+		expect(prepared.stickyNodes).toHaveLength(1);
+		const clonedAvatar = prepared.clone.querySelector('img')!;
+		expect(clonedAvatar.style.getPropertyValue('position')).toBe('relative');
+		expect(clonedAvatar.decoding).toBe('sync');
+		expect(clonedAvatar.getAttribute('loading')).toBeNull();
+
+		vi.spyOn(prepared.clone, 'getBoundingClientRect').mockReturnValue({
+			left: 24, top: 200, width: 480, height: 140, right: 504, bottom: 340, x: 24, y: 200, toJSON: () => ({}),
+		} as DOMRect);
+		vi.spyOn(clonedAvatar, 'getBoundingClientRect').mockReturnValue({
+			left: 46, top: 222, width: 40, height: 40, right: 86, bottom: 262, x: 46, y: 222, toJSON: () => ({}),
+		} as DOMRect);
+		const comps = calibratePakkiSnapshotStickyOffsets(prepared.clone, prepared.stickyNodes);
+		expect(comps).toHaveLength(1);
+		expect(comps[0]?.deltaY).toBeCloseTo(88, 1);
+		applyPakkiStickyCompensations(comps, 1);
+		expect(clonedAvatar.style.transform).toContain('88.00px');
+		applyPakkiStickyCompensations(comps, 0);
+		expect(clonedAvatar.style.transform).toBe('');
+
+		vi.restoreAllMocks();
+		vi.spyOn(card, 'getBoundingClientRect').mockReturnValue({
+			left: 24, top: 280, width: 480, height: 140, right: 504, bottom: 420, x: 24, y: 280, toJSON: () => ({}),
+		} as DOMRect);
+
+		let resolveAsyncItem!: (item: PakkiMenuItem) => void;
+		const asyncMenuPromise = new Promise<PakkiMenuItem>((resolve) => {
+			resolveAsyncItem = resolve;
+		});
+		mount(createElement(PakkiNoteActionDrawer, {
+			originEl: card,
+			items: [{ text: 'Copy link', action: vi.fn() }, asyncMenuPromise],
+			onClose: vi.fn(),
+			renderPortal: false,
+		}));
+		const stageEl = window.document.body.querySelector<HTMLElement>('[data-pakki-drawer-stage="true"]')!;
+		const initialStageTransform = stageEl.style.transform;
+
+		await act(async () => {
+			resolveAsyncItem({ text: 'Clip to favorites', action: vi.fn() });
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(stageEl.style.transform).toBe(initialStageTransform);
 	});
 });

@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { clamp, lerp, runPakkiSpring } from '../core/pakki-motion.js';
+import { runPakkiSpring } from '../core/pakki-motion.js';
 import type { PakkiMotionHandle } from '../core/pakki-motion.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { claimPakkiZIndex } from '../overlays/overlay-stack.js';
@@ -25,15 +25,18 @@ import { PakkiSwitchButton } from '../ui/PakkiSwitch.js';
 import {
 	PAKKI_NOTE_DRAWER_SPRINGS,
 	acquirePakkiSelectionSuppression,
+	applyPakkiNoteDrawerFrameDom,
+	calibratePakkiSnapshotStickyOffsets,
 	clearPakkiWindowSelection,
-	clonePakkiNoteCardSnapshot,
+	computePakkiNoteDrawerFrame,
 	computePakkiNoteDrawerLayout,
 	installPakkiClickSwallower,
 	measurePakkiNoteCardCollar,
 	measurePakkiOriginRadiusPx,
+	preparePakkiNoteCardSnapshot,
 	triggerPakkiLightHaptic,
 } from './pakki-note-drawer-utils.js';
-import type { PakkiNoteDrawerLayout } from './pakki-note-drawer-utils.js';
+import type { PakkiNoteDrawerLayout, PakkiStickyCompensation } from './pakki-note-drawer-utils.js';
 import styles from './pakki-note-action-drawer.module.scss';
 
 export type PakkiNoteActionDrawerProps = {
@@ -73,34 +76,54 @@ export function PakkiNoteActionDrawer({
 	const asyncCacheRef = useRef(new WeakMap<Promise<unknown>, PakkiMenuItem | null>());
 
 	const backdropRef = useRef<HTMLDivElement | null>(null);
-	const floatingCardRef = useRef<HTMLDivElement | null>(null);
-	const cardCloneHostRef = useRef<HTMLDivElement | null>(null);
-	const drawerViewportRef = useRef<HTMLDivElement | null>(null);
+	const stageRef = useRef<HTMLDivElement | null>(null);
+	const cardShadowRef = useRef<HTMLDivElement | null>(null);
+	const cardClipRef = useRef<HTMLDivElement | null>(null);
+	const cardSnapshotHostRef = useRef<HTMLDivElement | null>(null);
+	const cardFadeRef = useRef<HTMLDivElement | null>(null);
+	const drawerAnchorRef = useRef<HTMLDivElement | null>(null);
+	const drawerSlideRef = useRef<HTMLDivElement | null>(null);
+	const drawerSurfaceRef = useRef<HTMLDivElement | null>(null);
 	const drawerPanelRef = useRef<HTMLDivElement | null>(null);
+	const drawerHandleRef = useRef<HTMLDivElement | null>(null);
 
-	const originCollarRef = useRef(measurePakkiNoteCardCollar(originEl));
-	originCollarRef.current = measurePakkiNoteCardCollar(originEl);
-	const originRadiusRef = useRef(measurePakkiOriginRadiusPx(originEl));
-	originRadiusRef.current = measurePakkiOriginRadiusPx(originEl);
+	const [initialSetup] = useState(() => {
+		const collar = measurePakkiNoteCardCollar(originEl);
+		const originRadius = measurePakkiOriginRadiusPx(originEl);
+		const liftedRadius = originRadius >= 12 ? originRadius : 20;
+		const rect = originEl.getBoundingClientRect();
+		const pendingAsyncCount = items.reduce((acc, entry) => acc + (isPromisePakkiMenuItem(entry) ? 1 : 0), 0);
+		const baseLayout = computePakkiNoteDrawerLayout({
+			originRect: {
+				left: rect.left,
+				top: rect.top,
+				width: rect.width,
+				height: rect.height,
+			},
+			viewportWidth: typeof window !== 'undefined' ? window.innerWidth : 1024,
+			viewportHeight: typeof window !== 'undefined' ? window.innerHeight : 768,
+			pendingAsyncCount,
+			anchorX,
+			cardCollar: collar,
+		});
+		return {
+			collar,
+			originRadius,
+			liftedRadius,
+			pendingAsyncCount,
+			baseLayout,
+		};
+	});
 
-	const initialRect = originEl.getBoundingClientRect();
-	const [layout, setLayout] = useState<PakkiNoteDrawerLayout>(() => computePakkiNoteDrawerLayout({
-		originRect: {
-			left: initialRect.left,
-			top: initialRect.top,
-			width: initialRect.width,
-			height: initialRect.height,
-		},
-		viewportWidth: typeof window !== 'undefined' ? window.innerWidth : 1024,
-		viewportHeight: typeof window !== 'undefined' ? window.innerHeight : 768,
-		anchorX,
-		cardCollar: originCollarRef.current,
-	}));
-	const layoutRef = useRef(layout);
+	const [layout, setLayout] = useState<PakkiNoteDrawerLayout>(initialSetup.baseLayout);
+	const layoutRef = useRef<PakkiNoteDrawerLayout>(layout);
 	layoutRef.current = layout;
 
 	const cardProgressRef = useRef(0);
 	const drawerProgressRef = useRef(0);
+	const measuredPanelHeightRef = useRef<number>(layout.effectiveDrawerHeight);
+	const stickyCompensationsRef = useRef<PakkiStickyCompensation[]>([]);
+	const mountedOnceRef = useRef(false);
 	const cardSpringRef = useRef<PakkiMotionHandle | null>(null);
 	const drawerSpringRef = useRef<PakkiMotionHandle | null>(null);
 	const closingRef = useRef(false);
@@ -122,67 +145,27 @@ export function PakkiNoteActionDrawer({
 
 	const applyFrame = useCallback(() => {
 		const cur = layoutRef.current;
-		const cardP = cardProgressRef.current;
-		const drawerP = drawerProgressRef.current;
-		const clampedCard = clamp(cardP, 0, 1.15);
-		const clampedUnit = clamp(cardP, 0, 1);
-		const curCardLeft = lerp(cur.originLeft, cur.cardLeft, clampedUnit);
-		const curCardTop = lerp(cur.originTop, cur.cardTargetTop, cardP);
-		const curCardWidth = lerp(cur.originWidth, cur.cardWidth, clampedUnit);
-		const curCardHeight = lerp(cur.originHeight, cur.cardDisplayHeight, clampedUnit);
-		const curScale = 1 + 0.012 * clampedCard;
-		const curVisualCardBottom = curCardTop + curCardHeight + ((curScale - 1) * curCardHeight) / 2;
-		const baseR = originRadiusRef.current;
-		const liftedR = baseR >= 12 ? baseR : 20;
-		const curRadius = lerp(baseR, liftedR, clampedUnit);
-		const shadowStrength = clamp(cardP, 0, 1.05);
-
-		if (backdropRef.current) {
-			backdropRef.current.style.opacity = clampedUnit.toFixed(3);
-		}
-		if (floatingCardRef.current) {
-			floatingCardRef.current.style.transform = `translate3d(${curCardLeft.toFixed(2)}px, ${curCardTop.toFixed(2)}px, 0) scale(${curScale.toFixed(4)})`;
-			floatingCardRef.current.style.width = `${curCardWidth.toFixed(2)}px`;
-			floatingCardRef.current.style.height = `${curCardHeight.toFixed(2)}px`;
-			floatingCardRef.current.style.borderRadius = `${curRadius.toFixed(2)}px`;
-			floatingCardRef.current.style.boxShadow = `0 ${(18 * shadowStrength).toFixed(1)}px ${(42 * shadowStrength).toFixed(1)}px -8px rgba(0, 0, 0, ${(0.28 * shadowStrength).toFixed(3)}), 0 ${(4 * shadowStrength).toFixed(1)}px ${(14 * shadowStrength).toFixed(1)}px rgba(0, 0, 0, ${(0.14 * shadowStrength).toFixed(3)})`;
-		}
-		if (cardCloneHostRef.current) {
-			const innerWidth = Math.min(cur.originWidth, Math.max(40, cur.cardWidth - cur.collarLeft));
-			cardCloneHostRef.current.style.width = `${innerWidth.toFixed(2)}px`;
-			cardCloneHostRef.current.style.transform = `translate3d(${(cur.collarLeft * clampedUnit).toFixed(2)}px, ${(cur.collarTop * clampedUnit).toFixed(2)}px, 0)`;
-		}
-		if (drawerViewportRef.current) {
-			drawerViewportRef.current.style.top = `${(curVisualCardBottom - 1).toFixed(2)}px`;
-		}
-		if (drawerPanelRef.current) {
-			const drawerTravel = cur.effectiveDrawerHeight + 12;
-			const offsetY = (drawerP - 1) * drawerTravel;
-			drawerPanelRef.current.style.transform = `translate3d(0, ${offsetY.toFixed(2)}px, 0)`;
-			drawerPanelRef.current.style.opacity = clamp(drawerP * 1.35, 0, 1).toFixed(3);
-		}
-	}, []);
-
-	const remeasureLayout = useCallback(() => {
-		const rect = originEl.getBoundingClientRect();
-		const panelHeight = drawerPanelRef.current?.scrollHeight ?? undefined;
-		const nextLayout = computePakkiNoteDrawerLayout({
-			originRect: {
-				left: rect.left,
-				top: rect.top,
-				width: rect.width,
-				height: rect.height,
-			},
-			viewportWidth: window.innerWidth,
-			viewportHeight: window.innerHeight,
-			measuredDrawerHeight: panelHeight,
-			anchorX,
-			cardCollar: originCollarRef.current,
+		const frame = computePakkiNoteDrawerFrame({
+			layout: cur,
+			cardProgress: cardProgressRef.current,
+			drawerProgress: drawerProgressRef.current,
+			originRadius: initialSetup.originRadius,
+			liftedRadius: initialSetup.liftedRadius,
+			panelHeight: measuredPanelHeightRef.current,
 		});
-		layoutRef.current = nextLayout;
-		setLayout(nextLayout);
-		applyFrame();
-	}, [anchorX, applyFrame, originEl]);
+		applyPakkiNoteDrawerFrameDom({
+			backdropEl: backdropRef.current,
+			stageEl: stageRef.current,
+			cardShadowEl: cardShadowRef.current,
+			cardClipEl: cardClipRef.current,
+			cardFadeEl: cardFadeRef.current,
+			drawerAnchorEl: drawerAnchorRef.current,
+			drawerSlideEl: drawerSlideRef.current,
+			drawerSurfaceEl: drawerSurfaceRef.current,
+			drawerHandleEl: drawerHandleRef.current,
+			stickyCompensations: stickyCompensationsRef.current,
+		}, frame, cur.drawerRelLeft);
+	}, [initialSetup.liftedRadius, initialSetup.originRadius]);
 
 	const finishClose = useCallback(() => {
 		if (closedRef.current) return;
@@ -228,7 +211,7 @@ export function PakkiNoteActionDrawer({
 		drawerSpringRef.current = runPakkiSpring({
 			from: drawerProgressRef.current,
 			to: 0,
-			config: PAKKI_NOTE_DRAWER_SPRINGS.drawerPull,
+			config: PAKKI_NOTE_DRAWER_SPRINGS.drawerClose,
 			onUpdate: (value) => {
 				drawerProgressRef.current = value;
 				applyFrame();
@@ -273,16 +256,42 @@ export function PakkiNoteActionDrawer({
 			opacity: originEl.style.opacity,
 			pointerEvents: originEl.style.pointerEvents,
 		};
-		originEl.style.opacity = '0';
-		originEl.style.pointerEvents = 'none';
 
-		if (cardCloneHostRef.current) {
-			cardCloneHostRef.current.innerHTML = '';
-			cardCloneHostRef.current.appendChild(clonePakkiNoteCardSnapshot(originEl));
+		const snapshotHost = cardSnapshotHostRef.current;
+		const prepared = preparePakkiNoteCardSnapshot(originEl);
+		if (snapshotHost) {
+			snapshotHost.innerHTML = '';
+			snapshotHost.appendChild(prepared.clone);
+			stickyCompensationsRef.current = calibratePakkiSnapshotStickyOffsets(prepared.clone, prepared.stickyNodes);
+		} else {
+			stickyCompensationsRef.current = [];
 		}
 
+		const panelHeight = drawerPanelRef.current?.offsetHeight || drawerPanelRef.current?.scrollHeight || undefined;
+		const latestRect = originEl.getBoundingClientRect();
+		const finalLayout = computePakkiNoteDrawerLayout({
+			originRect: {
+				left: latestRect.left,
+				top: latestRect.top,
+				width: latestRect.width,
+				height: latestRect.height,
+			},
+			viewportWidth: window.innerWidth,
+			viewportHeight: window.innerHeight,
+			measuredDrawerHeight: panelHeight,
+			pendingAsyncCount: initialSetup.pendingAsyncCount,
+			anchorX,
+			cardCollar: initialSetup.collar,
+		});
+		layoutRef.current = finalLayout;
+		measuredPanelHeightRef.current = panelHeight && panelHeight > 0 ? panelHeight : finalLayout.effectiveDrawerHeight;
+		mountedOnceRef.current = true;
+		setLayout(finalLayout);
+
+		originEl.style.opacity = '0';
+		originEl.style.pointerEvents = 'none';
+		applyFrame();
 		triggerPakkiLightHaptic(10);
-		remeasureLayout();
 		drawerPanelRef.current?.focus({ preventScroll: true });
 
 		cardSpringRef.current = runPakkiSpring({
@@ -297,7 +306,7 @@ export function PakkiNoteActionDrawer({
 		drawerSpringRef.current = runPakkiSpring({
 			from: 0,
 			to: 1,
-			config: PAKKI_NOTE_DRAWER_SPRINGS.drawerPull,
+			config: PAKKI_NOTE_DRAWER_SPRINGS.drawerOpen,
 			onUpdate: (value) => {
 				drawerProgressRef.current = value;
 				applyFrame();
@@ -333,13 +342,16 @@ export function PakkiNoteActionDrawer({
 			window.removeEventListener('resize', onWindowResize);
 			restoreOrigin();
 		};
-	}, [applyFrame, originEl, remeasureLayout, requestClose, restoreOrigin]);
+	}, [anchorX, applyFrame, initialSetup.collar, initialSetup.pendingAsyncCount, originEl, requestClose, restoreOrigin]);
 
 	useEffect(() => {
-		if (!closingRef.current && !closedRef.current) {
-			remeasureLayout();
+		if (!mountedOnceRef.current || closingRef.current || closedRef.current) return;
+		const nextH = drawerPanelRef.current?.offsetHeight || drawerPanelRef.current?.scrollHeight || 0;
+		if (nextH > 0) {
+			measuredPanelHeightRef.current = nextH;
 		}
-	}, [remeasureLayout, resolvedItems]);
+		applyFrame();
+	}, [applyFrame, resolvedItems]);
 
 	const handleActionClick = useCallback((action: PakkiMenuAction, ev: ReactMouseEvent<HTMLElement>) => {
 		action(ev);
@@ -419,15 +431,20 @@ export function PakkiNoteActionDrawer({
 		},
 	}),
 	h('div', {
-		ref: floatingCardRef,
+		ref: stageRef,
+		'data-pakki-drawer-stage': 'true',
+		className: styles.compositeStage,
+		style: {
+			width: `${layout.cardWidth}px`,
+			transform: `translate3d(${layout.originLeft - layout.collarLeft}px, ${layout.originTop - layout.collarTop}px, 0)`,
+		},
+	},
+	h('div', {
 		'data-pakki-drawer-floating-card': 'true',
 		className: styles.floatingCardWrap,
 		style: {
-			left: '0px',
-			top: '0px',
-			width: `${layout.originWidth}px`,
-			height: `${layout.originHeight}px`,
-			transform: `translate3d(${layout.originLeft}px, ${layout.originTop}px, 0)`,
+			width: `${layout.cardWidth}px`,
+			height: `${layout.liftedHeight}px`,
 		},
 		onPointerDown: (ev) => ev.stopPropagation(),
 		onWheel: (ev) => {
@@ -440,16 +457,44 @@ export function PakkiNoteActionDrawer({
 			ev.stopPropagation();
 		},
 	},
-	h('div', { ref: cardCloneHostRef, className: styles.floatingCardInner, style: { width: `${layout.originWidth}px` } }),
-	layout.cardClipped && h('div', { className: styles.floatingCardFade }),
+	h('div', {
+		ref: cardShadowRef,
+		className: styles.floatingCardShadow,
+		style: {
+			width: `${layout.cardWidth}px`,
+			height: `${layout.cardDisplayHeight}px`,
+			borderRadius: `${initialSetup.liftedRadius}px`,
+		},
+	}),
+	h('div', {
+		ref: cardClipRef,
+		'data-pakki-drawer-card-clip': 'true',
+		className: styles.floatingCardClip,
+	},
+	h('div', {
+		ref: cardSnapshotHostRef,
+		className: styles.cardSnapshotHost,
+		style: {
+			width: `${layout.originWidth}px`,
+			transform: `translate3d(${layout.collarLeft}px, ${layout.collarTop}px, 0)`,
+		},
+	}),
+	layout.cardClipped && h('div', {
+		ref: cardFadeRef,
+		className: styles.floatingCardFade,
+		style: {
+			top: `${Math.max(0, layout.cardDisplayHeight - 36)}px`,
+		},
+	}),
+	),
 	),
 	h('div', {
-		ref: drawerViewportRef,
-		className: styles.drawerViewport,
+		ref: drawerAnchorRef,
+		'data-pakki-drawer-anchor': 'true',
+		className: styles.drawerAnchor,
 		style: {
-			left: `${layout.drawerLeft}px`,
 			width: `${layout.drawerWidth}px`,
-			paddingTop: '0px',
+			transform: `translate3d(${layout.drawerRelLeft}px, ${layout.originHeight + layout.collarTop - 1}px, 0)`,
 		},
 		onPointerDown: (ev) => ev.stopPropagation(),
 		onClick: (ev) => ev.stopPropagation(),
@@ -458,6 +503,16 @@ export function PakkiNoteActionDrawer({
 			ev.stopPropagation();
 		},
 	},
+	h('div', {
+		ref: drawerSlideRef,
+		'data-pakki-drawer-slide': 'true',
+		className: styles.drawerSlide,
+	},
+	h('div', {
+		ref: drawerSurfaceRef,
+		'data-pakki-drawer-surface': 'true',
+		className: styles.drawerSurface,
+	}),
 	h('div', {
 		ref: drawerPanelRef,
 		role: 'menu',
@@ -657,7 +712,9 @@ export function PakkiNoteActionDrawer({
 				);
 			}),
 	),
-	h('div', { className: styles.drawerHandle, 'aria-hidden': 'true' }),
+	h('div', { ref: drawerHandleRef, 'data-pakki-drawer-handle': 'true', className: styles.drawerHandle, 'aria-hidden': 'true' }),
+	),
+	),
 	),
 	),
 	);

@@ -702,7 +702,7 @@ export function useNote(
 	}
 
 	function onContextmenu(ev: PointerEvent): void {
-		if (props.mock) return;
+		if (props.mock || ev.defaultPrevented) return;
 		if (isPakkiUiMode(ui)) {
 			if (!canTriggerPakkiNoteContextMenu(ev.target)) return;
 			ev.preventDefault();

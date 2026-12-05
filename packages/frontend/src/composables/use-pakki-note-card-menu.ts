@@ -120,7 +120,9 @@ export function usePakkiNoteCardMenu(options: UsePakkiNoteCardMenuOptions): void
 				events: ['pointerup', 'mouseup', 'touchend', 'selectstart', 'click', 'contextmenu'],
 			});
 			options.onOpenDrawer(targetEl);
-			targetEl.style.transition = prevTransition;
+			window.requestAnimationFrame(() => {
+				targetEl.style.transition = prevTransition;
+			});
 		}, PAKKI_NOTE_MENU_LONG_PRESS_MS);
 	};
 

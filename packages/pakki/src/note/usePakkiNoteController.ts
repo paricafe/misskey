@@ -690,7 +690,9 @@ export function usePakkiNoteController({
 					events: ['pointerup', 'mouseup', 'touchend', 'selectstart', 'click', 'contextmenu'],
 				});
 				openPakkiNoteDrawer(targetEl);
-				targetEl.style.transition = prevTransition;
+				window.requestAnimationFrame(() => {
+					targetEl.style.transition = prevTransition;
+				});
 			}, PAKKI_NOTE_MENU_LONG_PRESS_MS);
 		};
 

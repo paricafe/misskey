@@ -24,24 +24,51 @@
 	touch-action: none;
 }
 
-.floatingCardWrap {
+.compositeStage {
 	position: fixed;
 	left: 0;
 	top: 0;
-	z-index: 3;
-	overflow: hidden;
-	border-radius: var(--pakki-radius-lg, 20px);
-	corner-shape: var(--pakki-corner, round);
-	background: var(--pakki-surface, var(--MI_THEME-panel));
-	transform-origin: center center;
-	will-change: transform, width, height, box-shadow;
+	z-index: 1;
+	will-change: transform;
 	pointer-events: none;
 }
 
-.floatingCardInner {
-	width: 100%;
+.floatingCardWrap {
+	position: relative;
+	z-index: 2;
+	pointer-events: none;
+}
+
+.floatingCardShadow {
+	position: absolute;
+	left: 0;
+	top: 0;
+	corner-shape: var(--pakki-corner, round);
+	box-shadow: 0 18px 42px -8px rgba(0, 0, 0, 0.28), 0 4px 14px rgba(0, 0, 0, 0.14);
+	opacity: 0;
+	pointer-events: none;
+	will-change: opacity;
+}
+
+.floatingCardClip {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	background: var(--pakki-surface, var(--MI_THEME-panel));
+	will-change: clip-path;
+}
+
+.cardSnapshotHost {
+	container-type: inline-size;
+	transform-origin: top left;
 	pointer-events: none;
 	will-change: transform;
+
+	:global([data-pakki-drawer-snapshot-root='true']),
+	:global([data-pakki-drawer-snapshot-root='true'] *) {
+		transition: none !important;
+		animation: none !important;
+	}
 
 	:global(._selectable) {
 		user-select: none !important;
@@ -54,23 +81,37 @@
 	position: absolute;
 	left: 0;
 	right: 0;
-	bottom: 0;
 	height: 36px;
 	background: linear-gradient(to bottom, transparent, var(--pakki-surface, var(--MI_THEME-panel)));
+	opacity: 0;
 	pointer-events: none;
+	will-change: opacity;
 }
 
-.drawerViewport {
-	position: fixed;
-	z-index: 2;
-	clip-path: inset(0px -36px -48px -36px);
+.drawerAnchor {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 1;
+	clip-path: inset(0px -40px -80px -40px);
 	pointer-events: none;
+	will-change: transform;
 }
 
-.drawerPanel {
-	display: flex;
-	flex-direction: column;
+.drawerSlide {
+	position: relative;
 	width: 100%;
+	opacity: 0;
+	pointer-events: none;
+	will-change: transform, opacity;
+}
+
+.drawerSurface {
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: -12px;
+	bottom: 0;
 	border-radius: 0 0 22px 22px;
 	corner-shape: var(--pakki-corner, round);
 	background: var(--pakki-surface-floating, var(--pakki-surface, var(--MI_THEME-panel)));
@@ -79,11 +120,24 @@
 	border: 1px solid var(--pakki-border-subtle, rgba(128, 128, 128, 0.14));
 	border-top: none;
 	box-shadow: 0 18px 40px -10px rgba(0, 0, 0, 0.24), 0 4px 12px rgba(0, 0, 0, 0.08);
-	opacity: 0;
-	overflow: hidden;
+	transform-origin: 50% 12px;
+	will-change: transform;
+	pointer-events: none;
+}
+
+.drawerPanel {
+	position: relative;
+	z-index: 1;
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	border-radius: 0 0 22px 22px;
+	corner-shape: var(--pakki-corner, round);
+	background: transparent;
+	border: none;
+	box-shadow: none;
 	pointer-events: auto;
 	touch-action: pan-y;
-	will-change: transform, opacity;
 	user-select: none;
 	-webkit-user-select: none;
 	-webkit-touch-callout: none;
@@ -101,6 +155,7 @@
 	background: currentColor;
 	opacity: 0.2;
 	margin: 4px auto 8px;
+	will-change: transform;
 }
 
 .submenuBack {

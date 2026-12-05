@@ -10,6 +10,7 @@ export * from './core/pakki-copy.js';
 export * from './core/storage.js';
 export * from './core/font-size.js';
 export * from './core/pakki-locks.js';
+export * from './core/pakki-layers.js';
 export * from './core/pakki-motion.js';
 export * from './core/api-client.js';
 export {

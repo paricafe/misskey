@@ -14,10 +14,18 @@ export type PakkiSpringConfig = {
 
 export const PAKKI_SPRINGS = {
 	snappy: { stiffness: 360, damping: 32, mass: 1, precision: 0.001 },
+	criticalSnappy: { stiffness: 420, damping: 41, mass: 1, precision: 0.001 },
+	bottomInertia: { stiffness: 360, damping: 27, mass: 0.95, precision: 0.001 },
 	morphOpen: { stiffness: 320, damping: 36, mass: 1, precision: 0.002 },
 	morphClose: { stiffness: 360, damping: 38, mass: 1, precision: 0.002 },
 	expand: { stiffness: 210, damping: 27, mass: 1, precision: 0.002 },
 } as const satisfies Record<string, PakkiSpringConfig>;
+
+export function computeSpringDampingRatio(config: PakkiSpringConfig): number {
+	const safeStiffness = Math.max(0.001, config.stiffness);
+	const safeMass = Math.max(0.01, config.mass ?? 1);
+	return config.damping / (2 * Math.sqrt(safeStiffness * safeMass));
+}
 
 export type PakkiMotionHandle = {
 	cancel: () => void;
