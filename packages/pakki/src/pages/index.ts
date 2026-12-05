@@ -15,8 +15,10 @@ import { PakkiSearchPage } from './discovery/PakkiSearchPage.js';
 import { PakkiTagPage } from './discovery/PakkiTagPage.js';
 import { PakkiNotePage } from './note/PakkiNotePage.js';
 import { PakkiNotificationsPage } from './notifications/PakkiNotificationsPage.js';
+import { PakkiSettingsRouteHost } from './settings/index.js';
 import { decodePathSegment } from './shared/route-url.js';
 import { PakkiTimelinePage } from './timeline/PakkiTimelinePage.js';
+import { PakkiUserFollowPage, PakkiUserPage } from './user/index.js';
 
 export * from './shared/index.js';
 export * from './timeline/index.js';
@@ -24,6 +26,8 @@ export * from './note/index.js';
 export * from './notifications/index.js';
 export * from './chat/index.js';
 export * from './discovery/index.js';
+export * from './user/index.js';
+export * from './settings/index.js';
 
 export type PakkiBatch3RouteOptions = {
 	isSignedIn?: () => boolean;
@@ -171,6 +175,95 @@ export function registerPakkiBatch3Routes(options: PakkiBatch3RouteOptions = {})
 			render: (params) => h(PakkiAnnouncementsPage, {
 				key: params.announcementId,
 				announcementId: params.announcementId,
+			}),
+		}),
+	];
+
+	return () => {
+		for (const dispose of disposers) {
+			dispose();
+		}
+	};
+}
+
+export type PakkiBatch4RouteOptions = {
+	isSignedIn?: () => boolean;
+	onNavigate?: (path: string) => void;
+};
+
+export function registerPakkiBatch4Routes(options: PakkiBatch4RouteOptions = {}): () => void {
+	const isSignedIn = options.isSignedIn ?? (() => true);
+	const { onNavigate } = options;
+
+	const disposers = [
+		registerPakkiReactRoute({
+			id: 'pakki-batch4-user-following',
+			match: (normalizedPath) => {
+				const matched = normalizedPath.match(/^\/@([^/]+)\/following$/);
+				if (!matched?.[1]) return null;
+				return { acct: decodePathSegment(matched[1]) };
+			},
+			render: (params) => h(PakkiUserFollowPage, {
+				key: `following:${params.acct}`,
+				acct: params.acct,
+				mode: 'following',
+			}),
+		}),
+		registerPakkiReactRoute({
+			id: 'pakki-batch4-user-followers',
+			match: (normalizedPath) => {
+				const matched = normalizedPath.match(/^\/@([^/]+)\/followers$/);
+				if (!matched?.[1]) return null;
+				return { acct: decodePathSegment(matched[1]) };
+			},
+			render: (params) => h(PakkiUserFollowPage, {
+				key: `followers:${params.acct}`,
+				acct: params.acct,
+				mode: 'followers',
+			}),
+		}),
+		registerPakkiReactRoute({
+			id: 'pakki-batch4-user-profile',
+			match: (normalizedPath) => {
+				const matched = normalizedPath.match(/^\/@([^/]+)(?:\/([^/]+))?$/);
+				if (!matched?.[1]) return null;
+				const page = matched[2] ? decodePathSegment(matched[2]) : undefined;
+				if (page === 'following' || page === 'followers') return null;
+				return {
+					acct: decodePathSegment(matched[1]),
+					...(page != null ? { page } : {}),
+				};
+			},
+			render: (params) => h(PakkiUserPage, {
+				key: params.acct,
+				acct: params.acct,
+				page: params.page,
+			}),
+		}),
+		registerPakkiReactRoute({
+			id: 'pakki-batch4-settings-root',
+			match: (normalizedPath) => (
+				isSignedIn() && (normalizedPath === '/settings' || normalizedPath === '/settings/')
+					? {}
+					: null
+			),
+			render: () => h(PakkiSettingsRouteHost, {
+				subpath: '',
+				onNavigate,
+			}),
+		}),
+		registerPakkiReactRoute({
+			id: 'pakki-batch4-settings-child',
+			match: (normalizedPath) => {
+				if (!isSignedIn() || !normalizedPath.startsWith('/settings/')) return null;
+				const subpath = normalizedPath.slice('/settings/'.length).replace(/\/+$/, '');
+				if (!subpath) return null;
+				return { subpath };
+			},
+			render: (params) => h(PakkiSettingsRouteHost, {
+				key: params.subpath,
+				subpath: params.subpath,
+				onNavigate,
 			}),
 		}),
 	];

@@ -56,7 +56,7 @@ import { useStream } from '@/stream.js';
 import { getCachedThreadConversation } from '@/utility/thread-conversation-cache.js';
 import { setPakkiApiRuntime } from '@pakki/core/api-client.js';
 import { isPakkiReactRoute, subscribePakkiReactRoutes } from '@pakki/core/route-registry.js';
-import { registerPakkiBatch3Routes } from '@pakki/pages/index.js';
+import { registerPakkiBatch3Routes, registerPakkiBatch4Routes } from '@pakki/pages/index.js';
 import { setPakkiI18n, setPakkiThreadConversationLookup } from '@pakki/core/runtime.js';
 import { h } from '@pakki/shell/h.js';
 import { PakkiApp } from '@pakki/shell/PakkiApp.js';
@@ -227,6 +227,12 @@ const disposeBatch3Routes = registerPakkiBatch3Routes({
 		mainRouter.pushByPath(path);
 	},
 });
+const disposeBatch4Routes = registerPakkiBatch4Routes({
+	isSignedIn: () => $i != null,
+	onNavigate: (path: string) => {
+		mainRouter.pushByPath(path);
+	},
+});
 
 const isReactManagedRoute = ref(isPakkiReactRoute(mainRouter.getCurrentFullPath()));
 
@@ -288,6 +294,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+	disposeBatch4Routes();
 	disposeBatch3Routes();
 	mainRouter.off('change', handleRouteChange);
 	stopReactRoutesSync();

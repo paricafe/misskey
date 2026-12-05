@@ -483,7 +483,7 @@ export function PakkiUserHomeTab({
 					h('div', {
 						className: styles.banner,
 						'data-pakki-user-banner': 'true',
-						style: bannerSrc ? { backgroundImage: `url(${bannerSrc})` } : undefined,
+						style: bannerSrc ? { backgroundImage: `url("${bannerSrc.replaceAll('"', '\\"')}")` } : undefined,
 					}),
 					h('div', { className: styles.bannerFade }),
 					isSignedIn && !isSelf && user.isFollowed && h('span', {

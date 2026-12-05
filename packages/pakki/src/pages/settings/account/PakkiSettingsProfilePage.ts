@@ -385,7 +385,7 @@ export function PakkiSettingsProfilePage({ onNavigate }: PakkiSettingsProfilePag
 		h('div', { className: styles.profileCard },
 			h('div', {
 				className: styles.profileBanner,
-				style: account.bannerUrl ? { backgroundImage: `url(${account.bannerUrl})` } : undefined,
+				style: account.bannerUrl ? { backgroundImage: `url("${account.bannerUrl.replaceAll('"', '\\"')}")` } : undefined,
 			},
 			h('div', { className: styles.profileBannerActions },
 				h(PakkiButton, {

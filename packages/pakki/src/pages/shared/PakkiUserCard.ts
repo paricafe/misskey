@@ -370,7 +370,7 @@ export function PakkiUserCard({
 	},
 	h('div', {
 		className: styles.userCardBanner,
-		style: bannerSrc ? { backgroundImage: `url(${bannerSrc})` } : undefined,
+		style: bannerSrc ? { backgroundImage: `url("${bannerSrc.replaceAll('"', '\\"')}")` } : undefined,
 	}),
 	h('a', {
 		href: basePath,

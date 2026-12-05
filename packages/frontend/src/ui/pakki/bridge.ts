@@ -23,7 +23,6 @@ import type * as Misskey from 'misskey-js';
 import type { Ref } from 'vue';
 import type { PageMetadata } from '@/page.js';
 import type { PostFormProps } from '@/types/post-form.js';
-import type { PakkiI18nProvider } from '@pakki/core/runtime.js';
 import type {
 	PakkiAttachedFile,
 	PakkiBridge,
@@ -79,16 +78,7 @@ function resolveConnectedAnchor(anchorEl: HTMLElement | null): HTMLElement | nul
 	return anchorEl && anchorEl.isConnected ? anchorEl : null;
 }
 
-export function createFrontendPakkiI18n(): PakkiI18nProvider {
-	return {
-		get ts() {
-			return i18n.locale;
-		},
-		get tsx() {
-			return i18n.tsx;
-		},
-	};
-}
+export { createFrontendPakkiI18n } from './pakki-translations.js';
 
 function mapDriveFile(file: Misskey.entities.DriveFile): PakkiAttachedFile {
 	return {
