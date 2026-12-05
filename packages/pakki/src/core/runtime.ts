@@ -13,24 +13,64 @@ export type { PakkiThreadConversationLookup } from '../timeline/thread-lookup.js
 export type PakkiI18nTs = {
 	readonly _ago: Pick<Locale['_ago'], 'invalid' | 'justNow'>;
 	readonly _cw: Pick<Locale['_cw'], 'hide' | 'show'>;
+	readonly _drafts: {
+		readonly quoteOf: string;
+		readonly replyTo: string;
+	} & Pick<
+		Locale['_drafts'],
+		'cancelSchedule' | 'cannotCreateDraft' | 'delete' | 'deleteAreYouSure' | 'listDrafts' | 'listScheduledNotes' | 'noDrafts' | 'restore' | 'saveToDraft'
+	>;
+	readonly _imageEffector: Pick<Locale['_imageEffector'], 'title'>;
 	readonly _mediaControls: Pick<Locale['_mediaControls'], 'loop' | 'playbackRate' | 'pip'>;
 	readonly _pakki: Pick<
 		Locale['_pakki'],
 		'commandPalettePlaceholder' | 'noResults' | 'openFullComposer' | 'quickJump' | 'toggleTheme' | 'wideView'
 	>;
-	readonly _poll: Pick<Locale['_poll'], 'canMultipleVote' | 'closed' | 'expiration' | 'infinite' | 'showResult' | 'vote' | 'voted'>;
+	readonly _poll: Pick<
+		Locale['_poll'],
+		'after' | 'at' | 'canMultipleVote' | 'closed' | 'deadlineDate' | 'deadlineTime' | 'duration' | 'expiration' | 'infinite' | 'noMore' | 'noOnlyOneChoice' | 'showResult' | 'vote' | 'voted'
+	>;
 	readonly _postForm: {
-		readonly _placeholders: Pick<Locale['_postForm']['_placeholders'], 'a'>;
-	};
+		readonly _howToUse: Pick<
+			Locale['_postForm']['_howToUse'],
+			| 'account_description'
+			| 'account_title'
+			| 'content_description'
+			| 'content_title'
+			| 'menu_description'
+			| 'menu_title'
+			| 'submit_description'
+			| 'submit_title'
+			| 'toolbar_description'
+			| 'toolbar_title'
+			| 'visibility_description'
+			| 'visibility_title'
+		>;
+		readonly _placeholders: Pick<Locale['_postForm']['_placeholders'], 'a' | 'b' | 'c' | 'd' | 'e' | 'f'>;
+	} & Pick<
+		Locale['_postForm'],
+		'channelPlaceholder' | 'quitInspiteOfThereAreUnuploadedFilesConfirm' | 'quotePlaceholder' | 'replyPlaceholder' | 'showHowToUse' | 'uploaderTip'
+	>;
 	readonly _preferencesBackup: Pick<Locale['_preferencesBackup'], 'backupFound'>;
 	readonly _signup: Pick<Locale['_signup'], 'hidePassword' | 'showPassword'>;
-	readonly _time: Pick<Locale['_time'], 'day' | 'hour'>;
+	readonly _time: Pick<Locale['_time'], 'day' | 'hour' | 'minute' | 'second'>;
+	readonly _uploader: Pick<Locale['_uploader'], 'abortConfirm' | 'doneConfirm' | 'editImage' | 'tip'>;
 	readonly _visibility: Pick<
 		Locale['_visibility'],
-		'disableFederation' | 'followers' | 'home' | 'public' | 'specified'
+		| 'disableFederation'
+		| 'followers'
+		| 'followersDescription'
+		| 'home'
+		| 'homeDescription'
+		| 'public'
+		| 'publicDescription'
+		| 'specified'
+		| 'specifiedDescription'
 	>;
 	readonly _widgets: Pick<Locale['_widgets'], 'trends'>;
 	readonly renotedBy: string;
+	readonly scheduledToPostOnX: string;
+	readonly scheduleToPostOnX: string;
 	readonly userSaysSomething: string;
 	readonly userSaysSomethingAbout: string;
 	readonly userSaysSomethingSensitive: string;
@@ -181,6 +221,111 @@ export type PakkiI18nTs = {
 	| 'visibility'
 	| 'withSensitive'
 	| 'youFollowing'
+	| 'abort'
+	| 'addFile'
+	| 'addMfmFunction'
+	| 'all'
+	| 'ascendingOrder'
+	| 'attachAsFileQuestion'
+	| 'attachCancel'
+	| 'avatar'
+	| 'banner'
+	| 'cannotUploadBecauseExceedsFileSizeLimit'
+	| 'cannotUploadBecauseInappropriate'
+	| 'cannotUploadBecauseNoFreeSpace'
+	| 'cannotUploadBecauseNoSuchFolder'
+	| 'cannotUploadBecauseUnallowedFileType'
+	| 'caption'
+	| 'circularReferenceFolder'
+	| 'clearPostForm'
+	| 'compress'
+	| 'copyFileId'
+	| 'copyFolderId'
+	| 'copyUrl'
+	| 'createFolder'
+	| 'createNoteFromTheFile'
+	| 'cropImage'
+	| 'custom'
+	| 'delete'
+	| 'deleteFile'
+	| 'deleteFolder'
+	| 'descendingOrder'
+	| 'disableFederationConfirm'
+	| 'disableFederationConfirmWarn'
+	| 'disableFederationOk'
+	| 'download'
+	| 'drafts'
+	| 'draftsAndScheduledNotes'
+	| 'drive'
+	| 'driveAboutTip'
+	| 'dropHereToUpload'
+	| 'emptyDrive'
+	| 'emptyFolder'
+	| 'enterFileName'
+	| 'error'
+	| 'failedToUpload'
+	| 'folderName'
+	| 'frame'
+	| 'fromUrl'
+	| 'hasChildFilesOrFolders'
+	| 'hashtags'
+	| 'high'
+	| 'host'
+	| 'inputNewDescription'
+	| 'inputNewFileName'
+	| 'inputNewFolderName'
+	| 'loadMore'
+	| 'low'
+	| 'medium'
+	| 'mention'
+	| 'move'
+	| 'name'
+	| 'neverShow'
+	| 'no'
+	| 'notSpecifiedMentionWarning'
+	| 'noUsers'
+	| 'plugins'
+	| 'preprocessing'
+	| 'presets'
+	| 'previewNoteText'
+	| 'quoteAttached'
+	| 'quoteQuestion'
+	| 'registeredDate'
+	| 'rename'
+	| 'renameFile'
+	| 'renameFolder'
+	| 'reply'
+	| 'reset'
+	| 'resetAreYouSure'
+	| 'schedule'
+	| 'scheduled'
+	| 'schedulePost'
+	| 'selectFile'
+	| 'selectFiles'
+	| 'selectFolder'
+	| 'selectFolders'
+	| 'selectUser'
+	| 'serverIsDead'
+	| 'size'
+	| 'sort'
+	| 'textCount'
+	| 'thisPostMayBeAnnoying'
+	| 'thisPostMayBeAnnoyingCancel'
+	| 'thisPostMayBeAnnoyingHome'
+	| 'thisPostMayBeAnnoyingIgnore'
+	| 'unableToDelete'
+	| 'unableToProcess'
+	| 'undoPostForm'
+	| 'unselectFolder'
+	| 'uploadFolder'
+	| 'uploadFolderDeletionConfirm'
+	| 'uploadFromUrl'
+	| 'uploadFromUrlDescription'
+	| 'uploadFromUrlMayTakeTime'
+	| 'uploadFromUrlRequested'
+	| 'username'
+	| 'watermark'
+	| 'yes'
 >;
 
 export type PakkiI18nTsx = {
@@ -201,6 +346,9 @@ export type PakkiI18nTsx = {
 		readonly charactersExceeded: (arg: { readonly current: string | number; readonly max: string | number }) => string;
 		readonly charactersBelow: (arg: { readonly current: string | number; readonly min: string | number }) => string;
 	};
+	readonly _drafts: {
+		readonly postTo: (arg: { readonly channel: string | number }) => string;
+	};
 	readonly _poll: {
 		readonly choiceN: (arg: { readonly n: string | number }) => string;
 		readonly remainingDays: (arg: { readonly d: string | number; readonly h: string | number }) => string;
@@ -219,11 +367,18 @@ export type PakkiI18nTsx = {
 		readonly minutes: (arg: { readonly n: string | number }) => string;
 		readonly seconds: (arg: { readonly n: string | number }) => string;
 	};
+	readonly _uploader: {
+		readonly compressedToX: (arg: { readonly x: string | number }) => string;
+		readonly maxFileSizeIsX: (arg: { readonly x: string | number }) => string;
+		readonly savedXPercent: (arg: { readonly x: string | number }) => string;
+	};
+	readonly driveFileDeleteConfirm: (arg: { readonly name: string | number }) => string;
 	readonly muteX: (arg: { readonly x: string | number }) => string;
 	readonly nUsersMentioned: (arg: { readonly n: string | number }) => string;
 	readonly reactAreYouSure: (arg: { readonly emoji: string | number }) => string;
 	readonly translatedFrom: (arg: { readonly x: string | number }) => string;
 	readonly unmuteX: (arg: { readonly x: string | number }) => string;
+	readonly uploadNFiles: (arg: { readonly n: string | number }) => string;
 	readonly voteConfirm: (arg: { readonly choice: string | number }) => string;
 	readonly withNFiles: (arg: { readonly n: string | number }) => string;
 };
@@ -262,6 +417,9 @@ const fallbackTsx: PakkiI18nTsx = {
 		charactersExceeded: ({ current, max }) => `${current} / ${max}`,
 		charactersBelow: ({ current, min }) => `${current} / ${min}`,
 	},
+	_drafts: {
+		postTo: ({ channel }) => `Post to ${channel}`,
+	},
 	_poll: {
 		choiceN: ({ n }) => `Choice ${n}`,
 		remainingDays: ({ d, h }) => `${d}d ${h}h left`,
@@ -280,11 +438,18 @@ const fallbackTsx: PakkiI18nTsx = {
 		minutes: ({ n }) => `in ${n}m`,
 		seconds: ({ n }) => `in ${n}s`,
 	},
+	_uploader: {
+		compressedToX: ({ x }) => `Compressed to ${x}`,
+		maxFileSizeIsX: ({ x }) => `Max file size is ${x}`,
+		savedXPercent: ({ x }) => `Saved ${x}%`,
+	},
+	driveFileDeleteConfirm: ({ name }) => `Delete "${name}"?`,
 	muteX: ({ x }) => `Mute ${x}?`,
 	nUsersMentioned: ({ n }) => `${n}`,
 	reactAreYouSure: ({ emoji }) => `React with "${emoji}"?`,
 	translatedFrom: ({ x }) => `Translated from ${x}`,
 	unmuteX: ({ x }) => `Unmute ${x}?`,
+	uploadNFiles: ({ n }) => `Upload ${n} files`,
 	voteConfirm: ({ choice }) => `Vote for "${choice}"?`,
 	withNFiles: ({ n }) => `${n} files`,
 };

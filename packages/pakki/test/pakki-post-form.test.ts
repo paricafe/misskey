@@ -1,0 +1,1377 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { act, createRef } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as Misskey from 'misskey-js';
+import { setPakkiMotionEnabledGetter } from '../src/index.js';
+import { h } from '../src/shell/h.js';
+import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
+import type { PakkiApiRuntime, PakkiChannelConnection } from '../src/core/api-client.js';
+import { setPakkiI18n } from '../src/core/runtime.js';
+import { pakkiStorage } from '../src/core/storage.js';
+import type { PakkiUploadItem, PakkiUploaderController } from '../src/drive/drive-types.js';
+import {
+	resetPakkiEmojiPickerRuntimeForTest,
+	resetPakkiEmojiPickersForTest,
+	setPakkiEmojiPickerRuntime,
+} from '../src/emoji/index.js';
+import { PakkiOverlayHost, clearPakkiOverlaysForTest, resetPakkiZIndexesForTest } from '../src/overlays/index.js';
+import {
+	PakkiAutocomplete,
+	PakkiAutocompleteController,
+	PakkiNoteDraftsDialog,
+	PakkiNotePreview,
+	PakkiPollEditor,
+	PakkiPostForm,
+	PakkiPostFormAttaches,
+	PakkiPostFormDialog,
+	PakkiPostFormEmojiEditor,
+	PakkiPostFormProvider,
+	PakkiPostFormTextCounter,
+	PakkiVisibilityPicker,
+	applyAutocompleteCompletion,
+	pakkiPost,
+	parseAutocompleteTrigger,
+	resetPakkiPostFormRuntimeForTest,
+	resetPakkiPostFormsForTest,
+	setPakkiPostFormRuntime,
+	tokenizePostFormText,
+} from '../src/composer/index.js';
+import type {
+	PakkiAutocompleteMode,
+	PakkiPollEditorValue,
+	PakkiPostFormEmojiEditorHandle,
+	PakkiPostFormHandle,
+} from '../src/composer/index.js';
+import { createTestPakkiI18n } from './test-i18n.js';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function createMockUser(overrides: Partial<Misskey.entities.UserDetailed> = {}): Misskey.entities.UserDetailed {
+	return {
+		id: 'user-self',
+		name: 'Alice',
+		username: 'alice',
+		host: null,
+		avatarUrl: 'https://example.com/alice.png',
+		avatarBlurhash: null,
+		avatarDecorations: [],
+		isBot: false,
+		isCat: false,
+		emojis: {},
+		onlineStatus: 'online',
+		badgeRoles: [],
+		url: null,
+		uri: null,
+		movedTo: null,
+		alsoKnownAs: null,
+		createdAt: '2025-01-01T00:00:00.000Z',
+		updatedAt: null,
+		lastFetchedAt: null,
+		bannerUrl: null,
+		bannerBlurhash: null,
+		isLocked: false,
+		isSilenced: false,
+		isSuspended: false,
+		description: null,
+		location: null,
+		birthday: null,
+		lang: null,
+		fields: [],
+		verifiedLinks: [],
+		followersCount: 10,
+		followingCount: 5,
+		notesCount: 20,
+		pinnedNoteIds: [],
+		pinnedNotes: [],
+		pinnedPageId: null,
+		pinnedPage: null,
+		publicReactions: true,
+		followersVisibility: 'public',
+		followingVisibility: 'public',
+		chatScope: 'everyone',
+		roles: [],
+		memo: null,
+		moderationNote: '',
+		twoFactorEnabled: false,
+		usePasswordLessLogin: false,
+		securityKeys: false,
+		isFollowing: false,
+		isFollowed: false,
+		hasPendingFollowRequestFromYou: false,
+		hasPendingFollowRequestToYou: false,
+		isBlocking: false,
+		isBlocked: false,
+		isMuted: false,
+		isRenoteMuted: false,
+		notify: 'none',
+		withReplies: false,
+		...overrides,
+	} as Misskey.entities.UserDetailed;
+}
+
+function createMockDriveFile(overrides: Partial<Misskey.entities.DriveFile> = {}): Misskey.entities.DriveFile {
+	return {
+		id: 'file-1',
+		createdAt: '2025-01-01T00:00:00.000Z',
+		name: 'image.png',
+		type: 'image/png',
+		md5: 'deadbeef',
+		size: 1234,
+		isSensitive: false,
+		blurhash: null,
+		properties: { width: 100, height: 100 },
+		url: 'https://example.com/image.png',
+		thumbnailUrl: 'https://example.com/image-thumb.png',
+		comment: null,
+		folderId: null,
+		folder: null,
+		userId: 'user-self',
+		user: null,
+		...overrides,
+	};
+}
+
+function createMockNote(overrides: Partial<Misskey.entities.Note> = {}): Misskey.entities.Note {
+	const user = createMockUser({ id: 'user-bob', username: 'bob', name: 'Bob' });
+	return {
+		id: 'note-1',
+		createdAt: '2025-01-01T00:00:00.000Z',
+		userId: user.id,
+		user,
+		text: 'Original note text',
+		cw: null,
+		visibility: 'public',
+		localOnly: false,
+		reactionAcceptance: null,
+		renoteCount: 0,
+		repliesCount: 0,
+		reactionCount: 0,
+		reactions: {},
+		reactionEmojis: {},
+		fileIds: [],
+		files: [],
+		replyId: null,
+		renoteId: null,
+		mentions: [],
+		tags: [],
+		emojis: {},
+		...overrides,
+	} as Misskey.entities.Note;
+}
+
+function createMockUploadItem(overrides: Partial<PakkiUploadItem> = {}): PakkiUploadItem {
+	const file = new window.File(['hello'], 'pending.png', { type: 'image/png' });
+	return {
+		id: 'up-1',
+		name: 'pending',
+		suffix: '.png',
+		progress: { max: 512, value: 0 },
+		thumbnail: null,
+		preprocessing: false,
+		preprocessProgress: null,
+		uploading: true,
+		uploaded: null,
+		uploadFailed: false,
+		aborted: false,
+		compressionLevel: 0,
+		compressedSize: null,
+		preprocessedFile: null,
+		file,
+		objectUrl: 'blob:mock-1',
+		watermarkPreset: null,
+		watermarkLayers: null,
+		imageFrameParams: null,
+		isSensitive: false,
+		caption: null,
+		abort: null,
+		abortPreprocess: null,
+		...overrides,
+	};
+}
+
+function createMockUploader(items: PakkiUploadItem[] = []): PakkiUploaderController {
+	return {
+		items,
+		hasUnuploadedFiles: items.some((item) => item.uploaded == null && !item.aborted),
+		hasUploadingFiles: items.some((item) => item.uploading),
+		hasUploadFailedFiles: items.some((item) => item.uploadFailed),
+		allUploaded: items.every((item) => item.uploaded != null),
+		addFiles: vi.fn(),
+		removeItem: vi.fn(),
+		renameItem: vi.fn(),
+		setItemSensitive: vi.fn(),
+		setItemCaption: vi.fn(),
+		setItemCompressionLevel: vi.fn(),
+		setItemWatermark: vi.fn(),
+		setItemFrame: vi.fn(),
+		upload: vi.fn(async () => {}),
+		uploadOne: vi.fn(async () => {}),
+		abortAll: vi.fn(),
+		dispose: vi.fn(),
+	};
+}
+
+function setNativeInputValue(input: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+	const proto = input instanceof window.HTMLTextAreaElement
+		? window.HTMLTextAreaElement.prototype
+		: window.HTMLInputElement.prototype;
+	const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+	if (setter) {
+		setter.call(input, value);
+	} else {
+		input.value = value;
+	}
+	input.dispatchEvent(new window.Event('input', { bubbles: true }));
+}
+
+function clickElement(el: Element): void {
+	el.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+}
+
+function findButtonByText(root: ParentNode, text: string | RegExp): HTMLButtonElement | null {
+	const buttons = Array.from(root.querySelectorAll('button'));
+	for (const button of buttons) {
+		const content = (button.textContent ?? '').trim();
+		if (typeof text === 'string' ? content === text || content.includes(text) : text.test(content)) {
+			return button;
+		}
+	}
+	return null;
+}
+
+describe('Pakki Composer suite', () => {
+	let hostContainer: HTMLDivElement;
+	let overlayContainer: HTMLDivElement;
+	let root: Root;
+	let overlayRoot: Root;
+	let apiMock: ReturnType<typeof vi.fn<(endpoint: string, params?: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>>>;
+
+	beforeEach(() => {
+		window.localStorage.clear();
+		window.sessionStorage.clear();
+		setPakkiI18n(createTestPakkiI18n());
+		setPakkiMotionEnabledGetter(() => false);
+
+		apiMock = vi.fn<(endpoint: string, params?: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>>(async (endpoint: string, params?: Record<string, unknown>) => {
+			if (endpoint === 'users/search-by-username-and-host') {
+				return [
+					createMockUser({ id: 'user-bob', username: 'bob', name: 'Bob', host: null }),
+					createMockUser({ id: 'user-carol', username: 'carol', name: 'Carol', host: 'remote.example' }),
+				];
+			}
+			if (endpoint === 'hashtags/search') {
+				return ['misskey', 'misskeydev'];
+			}
+			if (endpoint === 'users/show') {
+				if (params && 'userIds' in params) {
+					return [createMockUser({ id: 'user-bob', username: 'bob', name: 'Bob' })];
+				}
+				return createMockUser({ id: 'user-bob', username: 'bob', name: 'Bob' });
+			}
+			if (endpoint === 'notes/create') {
+				return { createdNote: createMockNote({ id: 'created-1', text: 'Created' }) };
+			}
+			if (endpoint === 'notes/update') {
+				return undefined;
+			}
+			if (endpoint === 'notes/drafts/create') {
+				return { id: 'draft-created' };
+			}
+			if (endpoint === 'notes/drafts/count') {
+				return 1;
+			}
+			if (endpoint === 'notes/drafts/list') {
+				return [];
+			}
+			if (endpoint === 'notes/drafts/delete') {
+				return undefined;
+			}
+			if (endpoint === 'notes/drafts/update') {
+				return undefined;
+			}
+			return null;
+		});
+
+		const dummyChannel: PakkiChannelConnection = {
+			on: () => {},
+			off: () => {},
+			send: () => {},
+			dispose: () => {},
+		};
+		setPakkiApiRuntime({
+			request: ((endpoint, params, signal) => apiMock(endpoint, params, signal)) as PakkiApiRuntime['request'],
+			requestGet: ((endpoint, params, signal) => apiMock(endpoint, params, signal)) as PakkiApiRuntime['requestGet'],
+			connectChannel: () => dummyChannel,
+			subscribeNote: () => () => {},
+		});
+
+		setPakkiEmojiPickerRuntime({
+			customEmojis: [
+				{
+					name: 'blobcat',
+					url: 'https://example.com/emoji/blobcat.png',
+					category: 'Custom',
+					aliases: ['cat'],
+				},
+			],
+		});
+
+		setPakkiPostFormRuntime({
+			currentUser: createMockUser(),
+			accounts: [createMockUser()],
+			maxNoteTextLength: 3000,
+			maxCwTextLength: 100,
+			defaultVisibility: 'public',
+			defaultLocalOnly: false,
+			reactionAcceptance: null,
+		});
+
+		hostContainer = window.document.createElement('div');
+		overlayContainer = window.document.createElement('div');
+		window.document.body.appendChild(hostContainer);
+		window.document.body.appendChild(overlayContainer);
+		root = createRoot(hostContainer);
+		overlayRoot = createRoot(overlayContainer);
+
+		act(() => {
+			overlayRoot.render(h(PakkiOverlayHost));
+		});
+	});
+
+	afterEach(async () => {
+		vi.useRealTimers();
+		await act(async () => {
+			root.unmount();
+			overlayRoot.unmount();
+			clearPakkiOverlaysForTest();
+			resetPakkiPostFormsForTest();
+			resetPakkiEmojiPickersForTest();
+		});
+		resetPakkiZIndexesForTest();
+		resetPakkiEmojiPickerRuntimeForTest();
+		resetPakkiPostFormRuntimeForTest();
+		resetPakkiApiRuntime();
+		hostContainer.remove();
+		overlayContainer.remove();
+	});
+
+	async function flushTimers(ms = 20): Promise<void> {
+		await act(async () => {
+			vi.advanceTimersByTime(ms);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+	}
+
+	describe('PakkiPollEditor', () => {
+		it('manages choices min/max warnings, add/remove/reorder, multiple toggle, and all 3 expiration modes', async () => {
+			vi.useFakeTimers();
+			const onChange = vi.fn();
+			const onUpdateValue = vi.fn();
+			const initialValue: PakkiPollEditorValue = {
+				choices: ['Option A', 'Option B'],
+				multiple: false,
+				expiresAt: null,
+				expiredAfter: null,
+			};
+
+			await act(async () => {
+				root.render(h(PakkiPollEditor, {
+					value: initialValue,
+					maxChoices: 3,
+					onChange,
+					onUpdateValue,
+				}));
+			});
+
+			const editor = hostContainer.querySelector('[data-pakki-poll-editor="true"]');
+			expect(editor).not.toBeNull();
+
+			// Remove second choice -> warns when only 1 choice remains
+			const removeButtons = hostContainer.querySelectorAll('[data-pakki-poll-action="remove"]');
+			expect(removeButtons.length).toBe(2);
+			await act(async () => {
+				clickElement(removeButtons[1]!);
+			});
+			expect(hostContainer.textContent).toContain('Need at least two choices');
+
+			// Add choices up to maxChoices (3)
+			const addBtn = hostContainer.querySelector('[data-testid="poll-add-choice"]') as HTMLButtonElement;
+			expect(addBtn).not.toBeNull();
+			await act(async () => {
+				clickElement(addBtn);
+				clickElement(addBtn);
+			});
+			const inputsAfterAdd = hostContainer.querySelectorAll('input[type="text"]');
+			expect(inputsAfterAdd.length).toBe(3);
+			expect(addBtn.disabled).toBe(true);
+			expect(hostContainer.textContent).toContain('Cannot add more choices');
+
+			// Edit choice values and reorder up/down
+			await act(async () => {
+				setNativeInputValue(inputsAfterAdd[1] as HTMLInputElement, 'Second');
+				setNativeInputValue(inputsAfterAdd[2] as HTMLInputElement, 'Third');
+			});
+
+			const moveUpButtons = hostContainer.querySelectorAll('[data-pakki-poll-action="move-up"]');
+			await act(async () => {
+				clickElement(moveUpButtons[1]!);
+			});
+			const reorderedInputs = Array.from(hostContainer.querySelectorAll('input[type="text"]')) as HTMLInputElement[];
+			expect(reorderedInputs.map((i) => i.value)).toEqual(['Option A', 'Third', 'Second']);
+
+			// Toggle multiple
+			const multipleCheckbox = hostContainer.querySelector('input[type="checkbox"]') as HTMLInputElement;
+			await act(async () => {
+				clickElement(multipleCheckbox);
+			});
+			expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({
+				choices: ['Option A', 'Third', 'Second'],
+				multiple: true,
+				expiresAt: null,
+				expiredAfter: null,
+			}));
+
+			// Switch expiration mode -> 'after' (duration + unit) via mousedown on PakkiSelect
+			const expirationSelect = hostContainer.querySelector('[role="combobox"]') as HTMLElement;
+			expect(expirationSelect).not.toBeNull();
+			await act(async () => {
+				expirationSelect.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+			});
+			const afterOption = Array.from(window.document.querySelectorAll('[role="option"]')).find(
+				(el) => el.textContent?.trim() === 'After' || el.textContent?.includes('After'),
+			);
+			expect(afterOption).toBeDefined();
+			await act(async () => {
+				clickElement(afterOption!);
+			});
+			await flushTimers();
+
+			const durationInput = hostContainer.querySelector('input[type="number"]') as HTMLInputElement;
+			expect(durationInput).not.toBeNull();
+			await act(async () => {
+				setNativeInputValue(durationInput, '2');
+			});
+			// Change unit from second -> minute
+			const comboboxes = Array.from(hostContainer.querySelectorAll('[role="combobox"]'));
+			const unitCombobox = comboboxes[1]!;
+			await act(async () => {
+				unitCombobox.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+			});
+			const minuteOption = Array.from(window.document.querySelectorAll('[role="option"]')).find(
+				(el) => el.textContent?.trim() === 'min' || el.textContent?.toLowerCase().includes('min'),
+			);
+			expect(minuteOption).toBeDefined();
+			await act(async () => {
+				clickElement(minuteOption!);
+			});
+			await flushTimers();
+			expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({
+				expiredAfter: 120_000,
+				expiresAt: null,
+			}));
+
+			// Switch expiration mode -> 'at' (date/time picker)
+			await act(async () => {
+				comboboxes[0]!.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+			});
+			const atOption = Array.from(window.document.querySelectorAll('[role="option"]')).find(
+				(el) => el.textContent?.trim() === 'At' || el.textContent?.includes('At'),
+			);
+			expect(atOption).toBeDefined();
+			await act(async () => {
+				clickElement(atOption!);
+			});
+			await flushTimers();
+
+			const dateInput = hostContainer.querySelector('input[type="date"]') as HTMLInputElement;
+			const timeInput = hostContainer.querySelector('input[type="time"]') as HTMLInputElement;
+			expect(dateInput).not.toBeNull();
+			expect(timeInput).not.toBeNull();
+			await act(async () => {
+				setNativeInputValue(dateInput, '2030-05-01');
+				setNativeInputValue(timeInput, '14:30');
+			});
+			const lastValue = onChange.mock.calls.at(-1)?.[0] as PakkiPollEditorValue;
+			expect(lastValue.expiredAfter).toBeNull();
+			expect(typeof lastValue.expiresAt).toBe('number');
+			expect(lastValue.expiresAt).toBeGreaterThan(0);
+
+			// Switch back to 'infinite'
+			await act(async () => {
+				hostContainer.querySelector('[role="combobox"]')!.dispatchEvent(
+					new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }),
+				);
+			});
+			const infiniteOption = Array.from(window.document.querySelectorAll('[role="option"]')).find(
+				(el) => el.textContent?.trim() === 'Never' || el.textContent?.includes('Never'),
+			);
+			await act(async () => {
+				clickElement(infiniteOption!);
+			});
+			await flushTimers();
+			expect(onUpdateValue).toHaveBeenLastCalledWith(expect.objectContaining({
+				expiresAt: null,
+				expiredAfter: null,
+			}));
+		});
+	});
+
+	describe('PakkiVisibilityPicker', () => {
+		it('switches visibility options, respects disabled restrictions, and confirms localOnly federation warning', async () => {
+			vi.useFakeTimers();
+			const onChangeVisibility = vi.fn();
+			const onChangeLocalOnly = vi.fn();
+
+			await act(async () => {
+				root.render(h(PakkiVisibilityPicker, {
+					currentVisibility: 'public',
+					localOnly: false,
+					showLocalOnly: true,
+					inline: true,
+					onChangeVisibility,
+					onChangeLocalOnly,
+				}));
+			});
+
+			const radios = Array.from(hostContainer.querySelectorAll('[role="radio"]'));
+			expect(radios.map((r) => r.getAttribute('data-visibility'))).toEqual([
+				'public',
+				'home',
+				'followers',
+				'specified',
+			]);
+
+			const followersBtn = hostContainer.querySelector('[data-visibility="followers"]') as HTMLButtonElement;
+			await act(async () => {
+				clickElement(followersBtn);
+			});
+			expect(onChangeVisibility).toHaveBeenCalledWith('followers');
+
+			// Enabling localOnly opens disableFederationConfirm dialog; cancel leaves it unchanged
+			const localOnlySwitch = hostContainer.querySelector('[data-testid="switch-toggle"]') as HTMLButtonElement;
+			expect(localOnlySwitch).not.toBeNull();
+			await act(async () => {
+				clickElement(localOnlySwitch);
+			});
+			await flushTimers();
+
+			expect(window.document.body.textContent).toContain('Local only');
+			const cancelBtn = window.document.querySelector('[data-testid="modal-dialog-cancel"]')
+				?? findButtonByText(window.document.body, 'Cancel');
+			expect(cancelBtn).not.toBeNull();
+			await act(async () => {
+				clickElement(cancelBtn!);
+			});
+			await flushTimers();
+			expect(onChangeLocalOnly).not.toHaveBeenCalled();
+
+			// Confirming federation warning sets localOnly = true
+			await act(async () => {
+				clickElement(localOnlySwitch);
+			});
+			await flushTimers();
+			const confirmBtn = findButtonByText(window.document.body, 'Disable federation');
+			expect(confirmBtn).not.toBeNull();
+			await act(async () => {
+				clickElement(confirmBtn!);
+			});
+			await flushTimers();
+			expect(onChangeLocalOnly).toHaveBeenCalledWith(true);
+
+			// Turning off localOnly sets false directly without dialog
+			await act(async () => {
+				root.render(h(PakkiVisibilityPicker, {
+					currentVisibility: 'public',
+					localOnly: true,
+					showLocalOnly: true,
+					inline: true,
+					isSilenced: true,
+					channelLocked: true,
+					onChangeVisibility,
+					onChangeLocalOnly,
+				}));
+			});
+			const publicRadio = hostContainer.querySelector('[data-visibility="public"]') as HTMLButtonElement;
+			expect(publicRadio.disabled).toBe(true);
+			const updatedCheckbox = hostContainer.querySelector('input[type="checkbox"]') as HTMLInputElement;
+			expect(updatedCheckbox.disabled).toBe(true);
+
+			await act(async () => {
+				root.render(h(PakkiVisibilityPicker, {
+					currentVisibility: 'public',
+					localOnly: true,
+					showLocalOnly: true,
+					inline: true,
+					onChangeVisibility,
+					onChangeLocalOnly,
+				}));
+			});
+			await act(async () => {
+				clickElement(hostContainer.querySelector('[data-testid="switch-toggle"]')!);
+			});
+			expect(onChangeLocalOnly).toHaveBeenLastCalledWith(false);
+
+			// Verify neverShowLocalOnlyInfo skips confirmation dialog
+			pakkiStorage.setItem('neverShowLocalOnlyInfo', 'true');
+			onChangeLocalOnly.mockClear();
+			await act(async () => {
+				root.render(h(PakkiVisibilityPicker, {
+					currentVisibility: 'public',
+					localOnly: false,
+					showLocalOnly: true,
+					inline: true,
+					onChangeVisibility,
+					onChangeLocalOnly,
+				}));
+			});
+			await act(async () => {
+				clickElement(hostContainer.querySelector('[data-testid="switch-toggle"]')!);
+			});
+			await flushTimers();
+			expect(onChangeLocalOnly).toHaveBeenCalledWith(true);
+		});
+	});
+
+	describe('PakkiPostFormTextCounter', () => {
+		it('computes SVG stroke-dashoffset ring and flags over-limit counts', async () => {
+			await act(async () => {
+				root.render(h('div', null, [
+					h(PakkiPostFormTextCounter, { key: 'zero', textLength: 0, maxLength: 100 }),
+					h(PakkiPostFormTextCounter, { key: 'half', textLength: 50, maxLength: 100 }),
+					h(PakkiPostFormTextCounter, { key: 'warn', textLength: 95, maxLength: 100, variant: 'compact' }),
+					h(PakkiPostFormTextCounter, { key: 'over', textLength: 120, maxLength: 100, variant: 'compact' }),
+				]));
+			});
+
+			const counters = Array.from(hostContainer.querySelectorAll('[data-over-limit]'));
+			expect(counters.length).toBe(4);
+
+			const rings = counters.map((c) => c.querySelector('[data-pakki-counter-ring="progress"]') as SVGCircleElement);
+			const radius = Number(rings[0]!.getAttribute('r'));
+			const circumference = 2 * Math.PI * radius;
+
+			expect(counters[0]!.getAttribute('data-over-limit')).toBe('false');
+			expect(counters[0]!.getAttribute('data-remaining')).toBe('100');
+			expect(Number(rings[0]!.getAttribute('stroke-dashoffset'))).toBeCloseTo(circumference, 2);
+
+			expect(counters[1]!.getAttribute('data-over-limit')).toBe('false');
+			expect(counters[1]!.getAttribute('data-remaining')).toBe('50');
+			expect(Number(rings[1]!.getAttribute('stroke-dashoffset'))).toBeCloseTo(circumference * 0.5, 2);
+
+			expect(counters[2]!.getAttribute('data-remaining')).toBe('5');
+			expect(Number(rings[2]!.getAttribute('stroke-dashoffset'))).toBeCloseTo(circumference * 0.05, 2);
+
+			expect(counters[3]!.getAttribute('data-over-limit')).toBe('true');
+			expect(counters[3]!.getAttribute('data-remaining')).toBe('-20');
+			expect(Number(rings[3]!.getAttribute('stroke-dashoffset'))).toBeCloseTo(0, 2);
+		});
+	});
+
+	describe('PakkiAutocomplete', () => {
+		it('parses all 6 autocomplete trigger modes and applies completions cleanly', () => {
+			expect(parseAutocompleteTrigger('hello @ali', 10)).toEqual({
+				type: 'user',
+				query: 'ali',
+			});
+			expect(parseAutocompleteTrigger('hi #mis', 7)).toEqual({
+				type: 'hashtag',
+				query: 'mis',
+			});
+			expect(parseAutocompleteTrigger('yo :blob', 8)).toEqual({
+				type: 'emoji',
+				query: 'blob',
+			});
+			expect(parseAutocompleteTrigger('yo :blob:', 9)).toEqual({
+				type: 'emojiComplete',
+				query: 'blob',
+			});
+			expect(parseAutocompleteTrigger('$[shak', 6)).toEqual({
+				type: 'mfmTag',
+				query: 'shak',
+			});
+			expect(parseAutocompleteTrigger('$[spin.sp', 9)).toEqual({
+				type: 'mfmParam',
+				query: { tag: 'spin', params: ['sp'] },
+			});
+
+			const completedUser = applyAutocompleteCompletion('hello @ali', 10, {
+				type: 'user',
+				value: createMockUser({ username: 'alice', host: 'example.com' }) as unknown as Misskey.entities.User,
+			});
+			expect(completedUser.text).toBe('hello @alice@example.com ');
+
+			const completedTag = applyAutocompleteCompletion('check #mi', 9, {
+				type: 'hashtag',
+				value: 'misskey',
+			});
+			expect(completedTag.text).toBe('check #misskey ');
+
+			const completedEmoji = applyAutocompleteCompletion('hi :blob', 8, {
+				type: 'emoji',
+				value: ':blobcat:',
+			});
+			expect(completedEmoji.text).toBe('hi :blobcat: ');
+
+			const completedExactEmoji = applyAutocompleteCompletion('hi :heart:', 10, {
+				type: 'emojiComplete',
+				value: '❤️',
+			});
+			expect(completedExactEmoji.text).toBe('hi ❤️');
+
+			const completedMfm = applyAutocompleteCompletion('$[sh', 4, {
+				type: 'mfmTag',
+				value: 'shake',
+			});
+			expect(completedMfm.text).toBe('$[shake ]');
+			expect(completedMfm.caret).toBe(8);
+
+			const completedParam = applyAutocompleteCompletion('$[spin.sp', 9, {
+				type: 'mfmParam',
+				value: 'speed=2s',
+			});
+			expect(completedParam.text).toBe('$[spin.speed=2s');
+		});
+
+		it('navigates items with keyboard, ignores IME composition, and replaces selection on textarea & EmojiEditor', async () => {
+			vi.useFakeTimers();
+			let currentText = '';
+			const textarea = window.document.createElement('textarea');
+			hostContainer.appendChild(textarea);
+
+			const controller = new PakkiAutocompleteController(
+				textarea,
+				() => currentText,
+				(next) => {
+					currentText = next;
+					textarea.value = next;
+				},
+			);
+
+			// 1) @mention remote search + ArrowDown + Enter
+			await act(async () => {
+				currentText = 'hi @bo';
+				textarea.value = 'hi @bo';
+				textarea.setSelectionRange(6, 6);
+				textarea.dispatchEvent(new window.Event('input', { bubbles: true }));
+			});
+			await flushTimers(180);
+
+			expect(apiMock).toHaveBeenCalledWith(
+				'users/search-by-username-and-host',
+				expect.objectContaining({ username: 'bo' }),
+				undefined,
+			);
+			const popup = window.document.querySelector('[data-pakki-autocomplete="user"]');
+			expect(popup).not.toBeNull();
+
+			// IME keydown while isComposing = true must not select or move highlight
+			await act(async () => {
+				const imeEvent = new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+				Object.defineProperty(imeEvent, 'isComposing', { value: true });
+				textarea.dispatchEvent(imeEvent);
+			});
+			expect(currentText).toBe('hi @bo');
+
+			// ArrowDown moves selection (-1 -> 0 -> 1 = @carol@remote.example), Enter selects it
+			await act(async () => {
+				textarea.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+				textarea.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+			});
+			await act(async () => {
+				textarea.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+				await Promise.resolve();
+			});
+			expect(currentText).toBe('hi @carol@remote.example ');
+
+			// 2) :emoji: search + Tab highlight + Enter completion
+			await act(async () => {
+				currentText = ':blobc';
+				textarea.value = ':blobc';
+				textarea.setSelectionRange(6, 6);
+				textarea.dispatchEvent(new window.Event('input', { bubbles: true }));
+			});
+			await flushTimers();
+			const emojiPopup = window.document.querySelector('[data-pakki-autocomplete="emoji"]');
+			expect(emojiPopup).not.toBeNull();
+			expect(emojiPopup?.textContent).toContain('blobcat');
+
+			await act(async () => {
+				textarea.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+			});
+			await act(async () => {
+				textarea.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+				await Promise.resolve();
+			});
+			expect(currentText).toBe(':blobcat: ');
+
+			// 3) #hashtag remote search + Escape dismiss
+			await act(async () => {
+				currentText = '#miss';
+				textarea.value = '#miss';
+				textarea.setSelectionRange(5, 5);
+				textarea.dispatchEvent(new window.Event('input', { bubbles: true }));
+			});
+			await flushTimers(180);
+			expect(apiMock).toHaveBeenCalledWith(
+				'hashtags/search',
+				expect.objectContaining({ query: 'miss' }),
+				undefined,
+			);
+			expect(window.document.querySelector('[data-pakki-autocomplete="hashtag"]')).not.toBeNull();
+			await act(async () => {
+				textarea.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+			});
+			await flushTimers();
+			expect(window.document.querySelector('[data-pakki-autocomplete="hashtag"]')).toBeNull();
+
+			// 4) Standalone PakkiAutocomplete click selection for MFM
+			const onDone = vi.fn();
+			const onClosed = vi.fn();
+			const standaloneType: PakkiAutocompleteMode = 'mfmTag';
+			await act(async () => {
+				root.render(h(PakkiAutocomplete, {
+					type: standaloneType,
+					q: 'sh',
+					textarea,
+					x: 10,
+					y: 20,
+					close: onClosed,
+					onDone,
+				}));
+			});
+			const shakeOption = Array.from(hostContainer.querySelectorAll('[role="option"]')).find(
+				(el) => el.textContent?.includes('shake'),
+			);
+			expect(shakeOption).toBeDefined();
+			await act(async () => {
+				clickElement(shakeOption!);
+			});
+			expect(onDone).toHaveBeenCalledWith({ type: 'mfmTag', value: 'shake' });
+
+			controller.detach();
+			textarea.remove();
+		});
+	});
+
+	describe('PakkiPostFormEmojiEditor', () => {
+		it('round-trips :emoji: tokens into DOM pills, supports insertTextAtCaret, and enforces IME composition guard', async () => {
+			expect(tokenizePostFormText('Hi :blobcat: there', (name) => name === 'blobcat')).toEqual([
+				{ type: 'text', value: 'Hi ', start: 0, end: 3 },
+				{ type: 'emoji', name: 'blobcat', raw: ':blobcat:', start: 3, end: 12 },
+				{ type: 'text', value: ' there', start: 12, end: 18 },
+			]);
+
+			const editorRef = createRef<PakkiPostFormEmojiEditorHandle>();
+			const onChange = vi.fn();
+			const onImeTextLengthChange = vi.fn();
+
+			await act(async () => {
+				root.render(h(PakkiPostFormEmojiEditor, {
+					ref: editorRef,
+					value: 'Hi :blobcat:!',
+					dataTestId: 'emoji-editor',
+					onChange,
+					onImeTextLengthChange,
+				}));
+			});
+
+			const el = hostContainer.querySelector('[data-testid="emoji-editor"]') as HTMLDivElement;
+			expect(el).not.toBeNull();
+			const pillImg = el.querySelector('img[data-emoji=":blobcat:"]') as HTMLImageElement;
+			expect(pillImg).not.toBeNull();
+			expect(editorRef.current?.value).toBe('Hi :blobcat:!');
+
+			// Insert text at caret
+			await act(async () => {
+				editorRef.current?.setSelectionRange(13, 13);
+				editorRef.current?.insertTextAtCaret(' yay');
+			});
+			expect(onChange).toHaveBeenCalledWith('Hi :blobcat:! yay');
+
+			// IME composition guard tracks uncommitted text length and blocks premature parent reset
+			await act(async () => {
+				const compStart = new window.CompositionEvent('compositionstart', { bubbles: true });
+				el.dispatchEvent(compStart);
+				const compUpdate = new window.CompositionEvent('compositionupdate', { bubbles: true });
+				Object.defineProperty(compUpdate, 'data', { value: 'にほん' });
+				el.dispatchEvent(compUpdate);
+			});
+			expect(onImeTextLengthChange).toHaveBeenCalledWith(3);
+
+			const callsBeforeEnd = onChange.mock.calls.length;
+			await act(async () => {
+				el.appendChild(window.document.createTextNode('にほん'));
+				el.dispatchEvent(new window.InputEvent('input', { bubbles: true, data: 'にほん', isComposing: true }));
+			});
+			expect(onChange.mock.calls.length).toBe(callsBeforeEnd);
+
+			await act(async () => {
+				const compEnd = new window.CompositionEvent('compositionend', { bubbles: true });
+				Object.defineProperty(compEnd, 'data', { value: '日本' });
+				el.dispatchEvent(compEnd);
+			});
+			expect(onImeTextLengthChange).toHaveBeenLastCalledWith(0);
+			expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining(':blobcat:'));
+		});
+	});
+
+	describe('PakkiNoteDraftsDialog', () => {
+		it('lists drafts vs scheduled tabs, restores a draft, cancels schedule, and confirms deletion', async () => {
+			vi.useFakeTimers();
+			const drafts = [
+				{
+					id: 'draft-1',
+					createdAt: '2025-02-01T12:00:00.000Z',
+					updatedAt: '2025-02-01T12:00:00.000Z',
+					scheduledAt: null,
+					isActuallyScheduled: false,
+					userId: 'user-self',
+					user: createMockUser(),
+					text: 'Saved draft body',
+					cw: null,
+					visibility: 'public',
+					localOnly: false,
+					reactionAcceptance: null,
+					visibleUserIds: [],
+					poll: null,
+					files: [],
+					fileIds: [],
+					replyId: null,
+					renoteId: null,
+					reply: null,
+					renote: null,
+					channelId: null,
+					channel: null,
+					hashtag: null,
+				},
+			];
+			const scheduled = [
+				{
+					id: 'sched-1',
+					createdAt: '2025-02-01T12:00:00.000Z',
+					updatedAt: '2025-02-01T12:00:00.000Z',
+					scheduledAt: 1_893_456_000_000,
+					isActuallyScheduled: true,
+					userId: 'user-self',
+					user: createMockUser(),
+					text: 'Scheduled note body',
+					cw: null,
+					visibility: 'home',
+					localOnly: false,
+					reactionAcceptance: null,
+					visibleUserIds: [],
+					poll: null,
+					files: [],
+					fileIds: [],
+					replyId: null,
+					renoteId: null,
+					reply: null,
+					renote: null,
+					channelId: null,
+					channel: null,
+					hashtag: null,
+				},
+			];
+
+			apiMock.mockImplementation(async (endpoint: string, params?: Record<string, unknown>) => {
+				if (endpoint === 'notes/drafts/list') {
+					return params?.scheduled ? scheduled : drafts;
+				}
+				if (endpoint === 'notes/drafts/count') {
+					return 1;
+				}
+				if (endpoint === 'notes/drafts/delete') {
+					return undefined;
+				}
+				if (endpoint === 'notes/drafts/update') {
+					return undefined;
+				}
+				return null;
+			});
+
+			const onRestore = vi.fn();
+			const onCancel = vi.fn();
+			const onDeleted = vi.fn();
+			const onClosed = vi.fn();
+
+			await act(async () => {
+				root.render(h(PakkiNoteDraftsDialog, {
+					onRestore,
+					onCancel,
+					onDeleted,
+					onClosed,
+				}));
+			});
+			await flushTimers();
+
+			expect(apiMock).toHaveBeenCalledWith(
+				'notes/drafts/list',
+				expect.objectContaining({ scheduled: false }),
+				undefined,
+			);
+			expect(window.document.body.textContent).toContain('Saved draft body');
+
+			// Delete confirmation on draft
+			const deleteBtn = window.document.body.querySelector('button[aria-label="Delete"]') as HTMLButtonElement | null;
+			expect(deleteBtn).not.toBeNull();
+			await act(async () => {
+				clickElement(deleteBtn!);
+			});
+			await flushTimers();
+			expect(window.document.body.textContent).toContain('Delete draft?');
+			const confirmDelete = window.document.querySelector('[data-testid="modal-dialog-ok"]')
+				?? findButtonByText(window.document.body, 'OK');
+			expect(confirmDelete).not.toBeNull();
+			await act(async () => {
+				clickElement(confirmDelete!);
+			});
+			await flushTimers();
+			expect(apiMock).toHaveBeenCalledWith('notes/drafts/delete', { draftId: 'draft-1' }, undefined);
+			expect(onDeleted).toHaveBeenCalledWith('draft-1');
+
+			// Switch to Scheduled tab
+			const scheduledTab = findButtonByText(window.document.body, 'Scheduled');
+			expect(scheduledTab).not.toBeNull();
+			await act(async () => {
+				scheduledTab!.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+				clickElement(scheduledTab!);
+			});
+			await flushTimers();
+			expect(apiMock).toHaveBeenCalledWith(
+				'notes/drafts/list',
+				expect.objectContaining({ scheduled: true }),
+				undefined,
+			);
+			expect(window.document.body.textContent).toContain('Scheduled note body');
+
+			// Cancel schedule calls notes/drafts/update
+			const cancelScheduleBtn = findButtonByText(window.document.body, 'Cancel');
+			expect(cancelScheduleBtn).not.toBeNull();
+			await act(async () => {
+				clickElement(cancelScheduleBtn!);
+			});
+			await flushTimers();
+			expect(apiMock).toHaveBeenCalledWith(
+				'notes/drafts/update',
+				{
+					draftId: 'sched-1',
+					isActuallyScheduled: false,
+					scheduledAt: null,
+				},
+				undefined,
+			);
+
+			// Switch back to Drafts tab and click Restore -> calls onRestore(draft)
+			const draftsTab = findButtonByText(window.document.body, 'Drafts');
+			expect(draftsTab).not.toBeNull();
+			await act(async () => {
+				draftsTab!.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+				clickElement(draftsTab!);
+			});
+			await flushTimers();
+
+			const restoreBtn = findButtonByText(window.document.body, 'Restore');
+			expect(restoreBtn).not.toBeNull();
+			await act(async () => {
+				clickElement(restoreBtn!);
+			});
+			expect(onRestore).toHaveBeenCalledWith(expect.objectContaining({ id: 'draft-1' }));
+		});
+	});
+
+	describe('PakkiNotePreview & PakkiPostFormAttaches', () => {
+		it('renders note preview with CW, MFM text, attachments, and read-only poll, and supports file attach actions', async () => {
+			vi.useFakeTimers();
+			const file = createMockDriveFile({ id: 'file-attach-1', name: 'cat.png' });
+			const onChangeSensitive = vi.fn();
+			const onDetach = vi.fn();
+
+			await act(async () => {
+				root.render(h('div', null, [
+					h(PakkiNotePreview, {
+						key: 'preview',
+						user: createMockUser(),
+						text: 'Preview body #misskey',
+						cw: 'Spoiler',
+						useCw: true,
+						files: [file],
+						poll: {
+							choices: ['Yes', 'No'],
+							multiple: false,
+							expiresAt: null,
+							expiredAfter: null,
+						},
+					}),
+					h(PakkiPostFormAttaches, {
+						key: 'attaches',
+						files: [file],
+						onChangeSensitive,
+						onDetach,
+					}),
+				]));
+			});
+
+			const preview = hostContainer.querySelector('[data-pakki-note-preview="true"]');
+			expect(preview).not.toBeNull();
+			expect(preview?.textContent).toContain('Spoiler');
+			const cwShowMore = findButtonByText(preview!, 'Show more');
+			expect(cwShowMore).not.toBeNull();
+			await act(async () => {
+				clickElement(cwShowMore!);
+			});
+			expect(preview?.textContent).toContain('Yes');
+
+			const fileCard = hostContainer.querySelector('[data-file-id="file-attach-1"]') as HTMLElement;
+			expect(fileCard).not.toBeNull();
+			await act(async () => {
+				clickElement(fileCard);
+			});
+			await flushTimers();
+
+			const markSensitive = findButtonByText(window.document.body, 'Mark sensitive');
+			expect(markSensitive).not.toBeNull();
+			await act(async () => {
+				clickElement(markSensitive!);
+			});
+			await flushTimers();
+			expect(onChangeSensitive).toHaveBeenCalledWith(file, true);
+		});
+	});
+
+	describe('PakkiPostForm, PakkiPostFormDialog & pakkiPost', () => {
+		it('submits notes via click and Ctrl+Enter, supports CW toggle and poll inclusion', async () => {
+			vi.useFakeTimers();
+			const onPosted = vi.fn();
+
+			await act(async () => {
+				root.render(h(PakkiPostFormProvider, { value: {} }, h(PakkiPostForm, {
+					autofocus: true,
+					onPosted,
+				})));
+			});
+
+			const textarea = hostContainer.querySelector('[data-testid="post-form-text"]') as HTMLTextAreaElement;
+			expect(textarea).not.toBeNull();
+
+			// Toggle CW and fill CW text
+			const cwToggle = hostContainer.querySelector('[data-testid="post-form-cw-toggle"]') as HTMLButtonElement;
+			await act(async () => {
+				clickElement(cwToggle);
+			});
+			const cwInput = hostContainer.querySelector('[data-testid="post-form-cw"]') as HTMLTextAreaElement;
+			expect(cwInput).not.toBeNull();
+			await act(async () => {
+				setNativeInputValue(cwInput, 'Heads up');
+			});
+
+			// Toggle Poll and fill 2 choices
+			const pollToggle = hostContainer.querySelector('[data-testid="post-form-poll-toggle"]') as HTMLButtonElement;
+			await act(async () => {
+				clickElement(pollToggle);
+			});
+			const pollInputs = Array.from(
+				hostContainer.querySelectorAll('[data-pakki-poll-editor="true"] input[type="text"]'),
+			) as HTMLInputElement[];
+			await act(async () => {
+				setNativeInputValue(pollInputs[0]!, 'Tabs');
+				setNativeInputValue(pollInputs[1]!, 'Spaces');
+			});
+
+			// Enter note body and submit by clicking Submit button
+			await act(async () => {
+				setNativeInputValue(textarea, 'Hello Pakki!');
+			});
+
+			const submitBtn = hostContainer.querySelector('[data-testid="post-form-submit"]') as HTMLButtonElement;
+			await act(async () => {
+				clickElement(submitBtn);
+			});
+			await flushTimers();
+
+			expect(apiMock).toHaveBeenCalledWith('notes/create', expect.objectContaining({
+				text: 'Hello Pakki!',
+				cw: 'Heads up',
+				poll: expect.objectContaining({
+					choices: ['Tabs', 'Spaces'],
+					multiple: false,
+				}),
+			}), undefined);
+			expect(onPosted).toHaveBeenCalledTimes(1);
+
+			// Submit second note via Ctrl+Enter
+			await act(async () => {
+				setNativeInputValue(textarea, 'Quick Ctrl+Enter post');
+			});
+			await act(async () => {
+				textarea.dispatchEvent(new window.KeyboardEvent('keydown', {
+					key: 'Enter',
+					ctrlKey: true,
+					bubbles: true,
+					cancelable: true,
+				}));
+			});
+			await flushTimers();
+
+			expect(apiMock).toHaveBeenCalledWith('notes/create', expect.objectContaining({
+				text: 'Quick Ctrl+Enter post',
+			}), undefined);
+		});
+
+		it('supports undo/clear, notSpecifiedMentionWarning -> addMissingMention, reply/quote modes, and draft saving', async () => {
+			vi.useFakeTimers();
+			const formRef = createRef<PakkiPostFormHandle>();
+			const replyNote = createMockNote({ id: 'reply-target', text: 'Parent post' });
+			const quoteNote = createMockNote({ id: 'quote-target', text: 'Quoted post' });
+
+			// 1) Specified visibility warning + addMissingMention
+			await act(async () => {
+				root.render(h(PakkiPostFormProvider, { value: {} }, h(PakkiPostForm, {
+					ref: formRef,
+					initialVisibility: 'specified',
+					initialVisibleUsers: [],
+					initialText: 'Hey @bob check this',
+				})));
+			});
+			await flushTimers();
+
+			expect(hostContainer.textContent).toContain('@bob');
+			const addMissingBtn = hostContainer.querySelector('[data-testid="add-missing-mention"]') as HTMLButtonElement;
+			expect(addMissingBtn).not.toBeNull();
+			await act(async () => {
+				clickElement(addMissingBtn);
+			});
+			await flushTimers();
+			expect(apiMock).toHaveBeenCalledWith('users/show', { host: null, username: 'bob' }, undefined);
+			expect(hostContainer.textContent).toContain('bob');
+
+			// 2) Clear & Undo
+			const textarea = hostContainer.querySelector('[data-testid="post-form-text"]') as HTMLTextAreaElement;
+			const undoClearBtn = hostContainer.querySelector('[data-testid="post-form-undo-clear"]') as HTMLButtonElement;
+			expect(undoClearBtn).not.toBeNull();
+			await act(async () => {
+				clickElement(undoClearBtn);
+			});
+			expect(textarea.value).toBe('');
+			await act(async () => {
+				clickElement(undoClearBtn);
+			});
+			expect(textarea.value).toBe('Hey @bob check this');
+
+			// 3) Save draft from more menu
+			const moreBtn = hostContainer.querySelector('[data-testid="post-form-more"]') as HTMLButtonElement;
+			await act(async () => {
+				clickElement(moreBtn);
+			});
+			await flushTimers();
+			const saveDraftBtn = findButtonByText(window.document.body, 'Save to drafts');
+			expect(saveDraftBtn).not.toBeNull();
+			await act(async () => {
+				clickElement(saveDraftBtn!);
+			});
+			await flushTimers();
+			expect(apiMock).toHaveBeenCalledWith(
+				'notes/drafts/create',
+				expect.objectContaining({ text: 'Hey @bob check this' }),
+				undefined,
+			);
+
+			// 4) Reply mode + Quote mode
+			await act(async () => {
+				root.render(h(PakkiPostFormProvider, { value: {} }, h(PakkiPostForm, {
+					key: 'reply-quote',
+					reply: replyNote,
+					renote: quoteNote,
+				})));
+			});
+			expect(hostContainer.textContent).toContain('Parent post');
+			expect(hostContainer.textContent).toContain('Quoted post');
+
+			await act(async () => {
+				setNativeInputValue(
+					hostContainer.querySelector('[data-testid="post-form-text"]') as HTMLTextAreaElement,
+					'Replying with quote',
+				);
+			});
+			await act(async () => {
+				clickElement(hostContainer.querySelector('[data-testid="post-form-submit"]')!);
+			});
+			await flushTimers();
+			expect(apiMock).toHaveBeenCalledWith(
+				'notes/create',
+				expect.objectContaining({
+					replyId: 'reply-target',
+					renoteId: 'quote-target',
+				}),
+				undefined,
+			);
+		});
+
+		it('confirms close on PakkiPostFormDialog when staged files exist and supports pakkiPost()', async () => {
+			vi.useFakeTimers();
+
+			const mockUploader = createMockUploader([createMockUploadItem()]);
+			const onClosed = vi.fn();
+
+			await act(async () => {
+				root.render(h(
+					PakkiPostFormProvider,
+					{ value: { createUploader: () => mockUploader } },
+					h(PakkiPostFormDialog, {
+						onClosed,
+					}),
+				));
+			});
+			await flushTimers();
+
+			// Close via backdrop triggers quitInspiteOfThereAreUnuploadedFilesConfirm
+			const backdrop = window.document.querySelector('[data-testid="bg"]') as HTMLElement;
+			expect(backdrop).not.toBeNull();
+			await act(async () => {
+				clickElement(backdrop);
+			});
+			await flushTimers();
+			expect(window.document.body.textContent).toContain('Discard unuploaded files?');
+
+			const okBtn = window.document.querySelector('[data-testid="modal-dialog-ok"]')
+				?? findButtonByText(window.document.body, 'Yes');
+			expect(okBtn).not.toBeNull();
+			await act(async () => {
+				clickElement(okBtn!);
+			});
+			await flushTimers(50);
+			expect(onClosed).toHaveBeenCalledTimes(1);
+
+			await act(async () => {
+				root.render(null);
+			});
+			await flushTimers(50);
+
+			// Imperative pakkiPost() controller mounts and submits
+			let handle: ReturnType<typeof pakkiPost> | null = null;
+			await act(async () => {
+				handle = pakkiPost({ initialText: 'Imperative post!' });
+			});
+			await flushTimers();
+
+			const dialogSubmit = window.document.querySelector('[data-testid="post-form-submit"]') as HTMLButtonElement;
+			expect(dialogSubmit).not.toBeNull();
+			await act(async () => {
+				clickElement(dialogSubmit);
+			});
+			await flushTimers(600);
+			expect(apiMock).toHaveBeenCalledWith(
+				'notes/create',
+				expect.objectContaining({ text: 'Imperative post!' }),
+				undefined,
+			);
+			expect(handle).not.toBeNull();
+		});
+	});
+});

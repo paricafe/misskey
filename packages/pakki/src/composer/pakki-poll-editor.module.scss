@@ -1,0 +1,80 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/* ============================================================
+ * Poll Editor (1:1 MkPollEditor + Pakki overrides)
+ * ============================================================ */
+
+.root {
+	padding: 8px 16px;
+}
+
+.caution {
+	margin: 0 0 8px 0;
+	font-size: 0.8em;
+	color: var(--MI_THEME-error, #f00);
+
+	> i {
+		margin-right: 4px;
+	}
+}
+
+.choices {
+	display: block;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.choiceItem {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	margin: 8px 0;
+	padding: 0;
+	width: 100%;
+}
+
+.choiceInput {
+	flex: 1;
+}
+
+.actionBtn {
+	width: 30px;
+	padding: 4px 0;
+	flex-shrink: 0;
+}
+
+.add {
+	margin: 8px 0;
+	z-index: 1;
+}
+
+.expirationSection {
+	margin: 16px 0 0 0;
+}
+
+.expirationRow {
+	margin: 0 8px;
+	display: flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	gap: 12px;
+
+	> div {
+		flex-grow: 1;
+	}
+}
+
+.expirationDetail {
+	flex-grow: 9999;
+	align-items: end;
+	display: flex;
+	gap: 4px;
+
+	> .detailInput {
+		flex: 1 1 auto;
+	}
+}

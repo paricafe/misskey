@@ -1,0 +1,216 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/* ============================================================
+ * PostForm Attaches & Upload Queue (1:1 MkPostFormAttaches + MkUploaderItems)
+ * ============================================================ */
+
+.root {
+	padding: 8px 16px;
+	position: relative;
+}
+
+.files {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.file {
+	position: relative;
+	width: 64px;
+	height: 64px;
+	border-radius: 4px;
+	overflow: hidden;
+	cursor: move;
+
+	&:focus-visible {
+		outline: 2px solid var(--MI_THEME-focus);
+		outline-offset: 2px;
+	}
+
+	&.dragTarget {
+		outline: 2px solid var(--MI_THEME-accent);
+	}
+}
+
+.thumbnail {
+	width: 100%;
+	height: 100%;
+	z-index: 1;
+	color: var(--MI_THEME-fg);
+}
+
+.sensitive {
+	display: flex;
+	position: absolute;
+	width: 64px;
+	height: 64px;
+	top: 0;
+	left: 0;
+	z-index: 2;
+	background: rgba(17, 17, 17, 0.7);
+	color: #fff;
+}
+
+.fileBadge {
+	position: absolute;
+	right: 3px;
+	bottom: 3px;
+	z-index: 3;
+	padding: 1px 4px;
+	border-radius: 4px;
+	font-size: 9px;
+	font-weight: 700;
+	line-height: 1.2;
+	background: rgba(17, 17, 17, 0.72);
+	color: #fff;
+	pointer-events: none;
+}
+
+.remain {
+	display: block;
+	position: absolute;
+	top: 8px;
+	right: 8px;
+	margin: 0;
+	padding: 0;
+	font-size: 90%;
+
+	&.exceeded {
+		color: var(--MI_THEME-error);
+	}
+}
+
+.uploadQueueWrap {
+	padding: 12px;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.uploadItems {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.uploadItem {
+	position: relative;
+	border-radius: 10px;
+	overflow: clip;
+
+	&::before {
+		content: '';
+		display: block;
+		position: absolute;
+		top: 0;
+		left: 0;
+		width: var(--p, 0%);
+		height: 100%;
+		background: color-mix(in srgb, var(--MI_THEME-accent) 25%, transparent);
+		transition: width 0.2s ease, left 0.2s ease;
+	}
+
+	&.uploadItemWaiting::after {
+		--c: color-mix(in srgb, var(--MI_THEME-accent) 25%, transparent);
+		content: '';
+		display: block;
+		position: absolute;
+		top: 0;
+		left: 0;
+		width: var(--pp, 100%);
+		height: 100%;
+		background: linear-gradient(
+			-45deg,
+			transparent 25%,
+			var(--c) 25%,
+			var(--c) 50%,
+			transparent 50%,
+			transparent 75%,
+			var(--c) 75%,
+			var(--c)
+		);
+		background-size: 25px 25px;
+		animation: pakki-upload-stripe 0.8s infinite linear;
+	}
+
+	&.uploadItemCompleted {
+		&::before {
+			left: 100%;
+		}
+
+		.uploadItemBody {
+			color: var(--MI_THEME-accent);
+		}
+	}
+
+	&.uploadItemFailed {
+		.uploadItemBody {
+			color: var(--MI_THEME-error);
+		}
+	}
+}
+
+@keyframes pakki-upload-stripe {
+	0% { background-position-x: 0; }
+	100% { background-position-x: -25px; }
+}
+
+.uploadItemInner {
+	position: relative;
+	z-index: 1;
+	padding: 8px 16px;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.uploadItemThumbnail {
+	width: 70px;
+	height: 70px;
+	background-color: var(--MI_THEME-bg);
+	background-size: contain;
+	background-position: center;
+	background-repeat: no-repeat;
+	border-radius: 6px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	cursor: pointer;
+}
+
+.uploadItemBody {
+	flex: 1;
+	min-width: 0;
+}
+
+.uploadItemInfo {
+	opacity: 0.7;
+	margin-top: 4px;
+	font-size: 90%;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.uploadItemIcon {
+	width: 35px;
+	flex-shrink: 0;
+}
+
+:global(body[data-ui='pakki']) {
+	.file {
+		border-radius: var(--pakki-radius-sm);
+		corner-shape: var(--pakki-corner);
+	}
+
+	.uploadItem {
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+	}
+}

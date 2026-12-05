@@ -1,0 +1,192 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import type { ReactNode } from 'react';
+import { mountPakkiOverlay } from '../overlays/PakkiOverlayHost.js';
+import { h } from '../shell/h.js';
+import { PakkiAutocomplete } from './PakkiAutocomplete.js';
+import {
+	applyAutocompleteCompletion,
+	getTextareaCaretCoordinates,
+	isNativeAutocompleteInput,
+	parseAutocompleteTrigger,
+} from './autocomplete.js';
+import type {
+	PakkiAutocompleteCompletionResult,
+	PakkiAutocompleteMatch,
+	PakkiAutocompleteRuntimeHooks,
+	PakkiAutocompleteTarget,
+	PakkiSuggestionType,
+} from './autocomplete.js';
+
+export class PakkiAutocompleteController {
+	private target: PakkiAutocompleteTarget;
+	private readonly hostElement: HTMLElement;
+	private readonly onlyType: readonly PakkiSuggestionType[];
+	private runtimeHooks: PakkiAutocompleteRuntimeHooks;
+	private getText: () => string;
+	private setText: (nextText: string) => void;
+
+	private overlayHandle: {
+		dispose: () => void;
+		update: (nextRender: (dispose: () => void) => ReactNode) => void;
+	} | null = null;
+	private currentMatch: PakkiAutocompleteMatch | null = null;
+	private currentPos: { x: number; y: number } = { x: 0, y: 0 };
+	private attached = false;
+
+	constructor(
+		target: PakkiAutocompleteTarget,
+		getText: () => string,
+		setText: (nextText: string) => void,
+		options?: {
+			onlyType?: readonly PakkiSuggestionType[];
+			runtimeHooks?: PakkiAutocompleteRuntimeHooks;
+		},
+	) {
+		this.target = target;
+		this.hostElement = isNativeAutocompleteInput(target) ? target : target.element;
+		this.getText = getText;
+		this.setText = setText;
+		this.onlyType = options?.onlyType ?? ['user', 'hashtag', 'emoji', 'mfmTag', 'mfmParam'];
+		this.runtimeHooks = options?.runtimeHooks ?? {};
+
+		this.onInput = this.onInput.bind(this);
+		this.close = this.close.bind(this);
+		this.complete = this.complete.bind(this);
+
+		this.attach();
+	}
+
+	public setRuntimeHooks(nextHooks: PakkiAutocompleteRuntimeHooks): void {
+		this.runtimeHooks = nextHooks;
+		if (this.overlayHandle && this.currentMatch) {
+			this.overlayHandle.update(() => this.renderPopup());
+		}
+	}
+
+	public attach(): void {
+		if (this.attached) return;
+		this.attached = true;
+		this.hostElement.addEventListener('input', this.onInput);
+	}
+
+	public detach(): void {
+		if (!this.attached) return;
+		this.attached = false;
+		this.hostElement.removeEventListener('input', this.onInput);
+		this.close(false);
+	}
+
+	public refresh(): void {
+		this.onInput();
+	}
+
+	public isOpen(): boolean {
+		return this.overlayHandle != null;
+	}
+
+	public getCurrentMatch(): PakkiAutocompleteMatch | null {
+		return this.currentMatch;
+	}
+
+	private computeAnchorCoordinates(): { x: number; y: number } {
+		if (isNativeAutocompleteInput(this.target)) {
+			const caretPosition = getTextareaCaretCoordinates(this.target, this.target.selectionStart ?? 0);
+			const rect = this.target.getBoundingClientRect();
+			return {
+				x: rect.left + caretPosition.left - this.target.scrollLeft,
+				y: rect.top + caretPosition.top - this.target.scrollTop,
+			};
+		}
+		const caretRect = this.target.getCaretClientRect?.();
+		if (caretRect) {
+			return caretRect;
+		}
+		const rect = this.hostElement.getBoundingClientRect();
+		return { x: rect.left, y: rect.top };
+	}
+
+	private onInput(): void {
+		const caretPos = Number(this.target.selectionStart ?? this.target.value.length);
+		const text = this.target.value;
+		const match = parseAutocompleteTrigger(text, caretPos, this.onlyType);
+		if (!match) {
+			this.close(false);
+			return;
+		}
+		this.open(match);
+	}
+
+	private renderPopup(): ReactNode {
+		const match = this.currentMatch;
+		if (!match) return null;
+
+		return h(PakkiAutocomplete, {
+			type: match.type,
+			q: match.query,
+			textarea: this.hostElement,
+			x: this.currentPos.x,
+			y: this.currentPos.y,
+			recentUsers: this.runtimeHooks.recentUsers,
+			pinnedUsers: this.runtimeHooks.pinnedUsers,
+			searchUsers: this.runtimeHooks.searchUsers,
+			searchHashtags: this.runtimeHooks.searchHashtags,
+			selectUser: this.runtimeHooks.selectUser,
+			close: () => this.close(true),
+			onDone: (res) => this.complete(res),
+		} as Parameters<typeof PakkiAutocomplete>[0]);
+	}
+
+	private open(match: PakkiAutocompleteMatch): void {
+		if (this.currentMatch && this.currentMatch.type !== match.type) {
+			this.close(false);
+		}
+		this.currentMatch = match;
+		this.currentPos = this.computeAnchorCoordinates();
+
+		if (this.overlayHandle) {
+			this.overlayHandle.update(() => this.renderPopup());
+			return;
+		}
+
+		this.overlayHandle = mountPakkiOverlay(() => this.renderPopup());
+	}
+
+	public close(refocus = true): void {
+		if (!this.overlayHandle) {
+			this.currentMatch = null;
+			return;
+		}
+		const handle = this.overlayHandle;
+		this.overlayHandle = null;
+		this.currentMatch = null;
+		handle.dispose();
+		if (refocus) {
+			this.target.focus();
+		}
+	}
+
+	private complete(result: PakkiAutocompleteCompletionResult): void {
+		const caret = Number(this.target.selectionStart ?? this.getText().length);
+		const source = this.target.value || this.getText();
+		this.close(false);
+
+		const applied = applyAutocompleteCompletion(source, caret, result, {
+			emojiAutoSpacing: this.runtimeHooks.emojiAutoSpacing,
+		});
+		this.setText(applied.text);
+		this.runtimeHooks.onTextChange?.(applied.text);
+
+		const restoreFocusAndCaret = () => {
+			if (isNativeAutocompleteInput(this.target) && this.target.value !== applied.text) {
+				this.target.value = applied.text;
+			}
+			this.target.focus();
+			this.target.setSelectionRange(applied.caret, applied.caret);
+		};
+		void Promise.resolve().then(restoreFocusAndCaret);
+	}
+}

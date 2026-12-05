@@ -1,0 +1,113 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/* ============================================================
+ * Visibility Picker (1:1 MkVisibilityPicker + Pakki overrides)
+ * ============================================================ */
+
+.root {
+	min-width: 240px;
+	padding: 8px 0;
+
+	&.asDrawer {
+		padding: 12px 0 max(env(safe-area-inset-bottom, 0px), 12px) 0;
+		width: 100%;
+		border-radius: var(--pakki-radius-sheet, 24px);
+		border-bottom-right-radius: 0;
+		border-bottom-left-radius: 0;
+
+		.label {
+			pointer-events: none;
+			font-size: 12px;
+			padding-bottom: 4px;
+			opacity: 0.7;
+		}
+
+		.item {
+			font-size: 14px;
+			padding: 10px 24px;
+		}
+	}
+}
+
+.label {
+	pointer-events: none;
+	font-size: 10px;
+	padding-bottom: 4px;
+	opacity: 0.7;
+}
+
+.item {
+	display: flex;
+	padding: 8px 14px;
+	font-size: 12px;
+	text-align: left;
+	width: 100%;
+	box-sizing: border-box;
+	border: none;
+	background: transparent;
+	color: inherit;
+	cursor: pointer;
+
+	&:hover:not(:disabled) {
+		background: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.05));
+	}
+
+	&:active:not(:disabled) {
+		background: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.1));
+	}
+
+	&:disabled {
+		opacity: 0.5;
+		cursor: not-allowed;
+	}
+
+	&.active {
+		color: var(--MI_THEME-accent);
+	}
+}
+
+.icon {
+	display: flex;
+	justify-content: center;
+	align-items: center;
+	margin-right: 10px;
+	width: 16px;
+	margin-top: auto;
+	margin-bottom: auto;
+}
+
+.body {
+	flex: 1 1 auto;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.itemTitle {
+	display: block;
+	font-weight: bold;
+}
+
+.itemDescription {
+	opacity: 0.6;
+}
+
+.localOnlyRow {
+	margin-top: 6px;
+	padding: 10px 14px 4px;
+	border-top: solid 0.5px var(--MI_THEME-divider);
+}
+
+:global(body[data-ui='pakki']) {
+	.item {
+		border-radius: var(--pakki-radius-xs);
+		corner-shape: var(--pakki-corner);
+
+		&:hover:not(:disabled) {
+			background: var(--pakki-surface-hover);
+		}
+	}
+}

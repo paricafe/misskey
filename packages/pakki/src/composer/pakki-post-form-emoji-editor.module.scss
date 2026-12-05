@@ -1,0 +1,47 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/* ============================================================
+ * PostForm Emoji Editor (1:1 MkPostFormEmojiEditor)
+ * ============================================================ */
+
+.editor {
+	position: relative;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	word-break: break-word;
+	overflow-y: auto;
+	line-height: 1.5;
+	cursor: text;
+
+	&[data-empty='true']::before {
+		content: attr(data-placeholder);
+		position: absolute;
+		inset: 0;
+		padding: inherit;
+		color: color-mix(in srgb, var(--MI_THEME-fg) 45%, transparent);
+		pointer-events: none;
+		white-space: pre-wrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	&.disabled {
+		opacity: 0.5;
+		pointer-events: none;
+	}
+
+	img[data-emoji] {
+		display: inline-block;
+		height: 1.25em;
+		max-height: 1.25em;
+		width: auto;
+		max-width: 100%;
+		vertical-align: -0.25em;
+		margin: 0 0.05em;
+		object-fit: contain;
+		-webkit-user-drag: none;
+	}
+}

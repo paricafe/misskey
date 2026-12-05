@@ -1,0 +1,111 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/* ============================================================
+ * Autocomplete Popup (1:1 MkAutocomplete + Pakki surfaces)
+ * ============================================================ */
+
+.root {
+	position: fixed;
+	max-width: 100%;
+	margin-top: calc(1em + 8px);
+	overflow: clip;
+	transition: top 0.1s ease, left 0.1s ease;
+}
+
+.list {
+	display: block;
+	margin: 0;
+	padding: 4px 0;
+	max-height: 190px;
+	max-width: 500px;
+	overflow: auto;
+	list-style: none;
+}
+
+.item {
+	display: flex;
+	align-items: center;
+	padding: 4px 12px;
+	white-space: nowrap;
+	overflow: clip;
+	font-size: 0.9em;
+	cursor: default;
+	user-select: none;
+	overflow: hidden;
+	text-overflow: ellipsis;
+
+	&:hover {
+		background: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.05));
+	}
+
+	&[data-selected='true'] {
+		background: var(--MI_THEME-accent);
+		color: var(--MI_THEME-fgOnAccent, #fff) !important;
+	}
+
+	&:active {
+		background: hsl(from var(--MI_THEME-accent) h s calc(l - 10));
+		color: var(--MI_THEME-fgOnAccent, #fff) !important;
+	}
+}
+
+.avatar {
+	min-width: 28px;
+	min-height: 28px;
+	max-width: 28px;
+	max-height: 28px;
+	margin: 0 8px 0 0;
+	border-radius: 100%;
+	object-fit: cover;
+}
+
+.userName {
+	margin: 0 8px 0 0;
+}
+
+.emoji {
+	flex-shrink: 0 !important;
+	display: flex !important;
+	margin: 0 4px 0 0 !important;
+	height: 24px !important;
+	width: 24px !important;
+	justify-content: center !important;
+	align-items: center !important;
+	font-size: 20px !important;
+	pointer-events: none !important;
+}
+
+.emojiImg {
+	height: 24px;
+	width: 24px;
+	object-fit: scale-down;
+}
+
+.emojiName {
+	flex-shrink: 1;
+}
+
+.emojiAlias {
+	flex-shrink: 9999999;
+	margin: 0 0 0 8px;
+	opacity: 0.7;
+}
+
+:global(body[data-ui='pakki']) {
+	.item {
+		border-radius: var(--pakki-radius-xs);
+		corner-shape: var(--pakki-corner);
+
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
+
+		&[data-selected='true'] {
+			background: var(--pakki-cta-bg);
+			color: var(--pakki-cta-fg) !important;
+		}
+	}
+}

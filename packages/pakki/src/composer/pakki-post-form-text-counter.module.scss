@@ -1,0 +1,78 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/* ============================================================
+ * Text Counter (1:1 MkPostForm.TextCounter + SVG ring)
+ * ============================================================ */
+
+.textCountRoot {
+	padding: 4px 14px;
+}
+
+.textCountLabel {
+	font-size: 11px;
+	opacity: 0.8;
+	margin-bottom: 4px;
+}
+
+.textCount {
+	display: flex;
+	gap: var(--MI-marginHalf, 6px);
+	align-items: center;
+	font-size: 12px;
+	--countColor: var(--MI_THEME-accent);
+
+	&.danger {
+		--countColor: var(--MI_THEME-error);
+	}
+
+	&.warning {
+		--countColor: var(--MI_THEME-warn);
+	}
+}
+
+.textCountCompact {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	--countColor: var(--MI_THEME-fg);
+
+	&.danger {
+		--countColor: var(--MI_THEME-error);
+	}
+
+	&.warning {
+		--countColor: var(--MI_THEME-warn);
+	}
+}
+
+.textCountSvg {
+	width: 24px;
+	height: 24px;
+	flex-shrink: 0;
+}
+
+.textCountTrack {
+	stroke: var(--pakki-border-strong, rgba(128, 128, 128, 0.25));
+}
+
+.textCountProgress {
+	stroke: var(--countColor);
+	transition: stroke-dashoffset 140ms ease, stroke 140ms ease;
+}
+
+.textCountCurrent {
+	color: var(--countColor);
+	font-weight: 700;
+	font-size: 18px;
+}
+
+.textCountRemaining {
+	margin-left: 6px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	color: var(--countColor);
+}

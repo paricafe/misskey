@@ -1,0 +1,558 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/* ============================================================
+ * MkDrive + NavFolder + Folder + File (1:1 styles)
+ * ============================================================ */
+.driveRoot {
+	background: var(--MI_THEME-bg);
+}
+
+.nav {
+	display: flex;
+	align-items: center;
+	width: 100%;
+	padding: 0 8px;
+	box-sizing: border-box;
+	overflow: auto;
+	font-size: 0.9em;
+	background: color(from var(--MI_THEME-bg) srgb r g b / 0.75);
+	-webkit-backdrop-filter: var(--MI-blur, blur(15px));
+	backdrop-filter: var(--MI-blur, blur(15px));
+	border-bottom: solid 0.5px var(--MI_THEME-divider);
+}
+
+.navPath {
+	display: inline-block;
+	vertical-align: bottom;
+	line-height: 42px;
+	white-space: nowrap;
+}
+
+.navPathItem {
+	display: inline-block;
+	margin: 0;
+	padding: 0 8px;
+	line-height: 42px;
+	cursor: pointer;
+
+	&:hover {
+		text-decoration: underline;
+	}
+
+	&.navCurrent {
+		font-weight: bold;
+		cursor: default;
+
+		&:hover {
+			text-decoration: none;
+		}
+	}
+
+	&.navSeparator {
+		margin: 0;
+		padding: 0;
+		opacity: 0.5;
+		cursor: default;
+
+		&:hover {
+			text-decoration: none;
+		}
+	}
+}
+
+.navToolbar {
+	margin-left: auto;
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	flex-shrink: 0;
+}
+
+.navActionBtn {
+	padding: 0 8px;
+	line-height: 42px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: var(--pakki-radius-sm, 8px);
+
+	&.navActionActive {
+		color: var(--MI_THEME-accent);
+	}
+}
+
+.navMenu {
+	margin-left: 2px;
+	padding: 0 12px;
+	line-height: 42px;
+}
+
+.searchBar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 16px;
+	border-bottom: solid 0.5px var(--MI_THEME-divider);
+	background: var(--MI_THEME-bg);
+}
+
+.searchInputWrap {
+	flex: 1;
+	min-width: 0;
+}
+
+.navFolderRoot {
+	&.navFolderDraghover {
+		background: var(--MI_THEME-accentedBg, #eee);
+	}
+}
+
+.folderSelectBar {
+	padding: 8px 32px 0;
+}
+
+.main {
+	min-height: 100cqh;
+	user-select: none;
+
+	&.fetching {
+		cursor: wait !important;
+		opacity: 0.5;
+		pointer-events: none;
+	}
+}
+
+.tipContainer:not(:empty) {
+	padding: 16px 32px;
+}
+
+.folders,
+.files {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+	grid-gap: 12px;
+	padding: 16px 32px;
+}
+
+@container (max-width: 600px) {
+	.tipContainer:not(:empty) {
+		padding: 16px;
+	}
+
+	.folders,
+	.files {
+		padding: 16px;
+	}
+
+	.folderSelectBar {
+		padding: 8px 16px 0;
+	}
+}
+
+.date {
+	padding: 8px 16px;
+	font-size: 90%;
+	-webkit-backdrop-filter: var(--MI-blur, blur(8px));
+	backdrop-filter: var(--MI-blur, blur(8px));
+	background-color: color(from var(--MI_THEME-bg) srgb r g b / 0.85);
+}
+
+.loadMore {
+	margin: 16px auto;
+}
+
+.footer {
+	padding: 8px 16px;
+	font-size: 90%;
+	-webkit-backdrop-filter: var(--MI-blur, blur(8px));
+	backdrop-filter: var(--MI-blur, blur(8px));
+	background-color: color(from var(--MI_THEME-bg) srgb r g b / 0.85);
+}
+
+.empty {
+	padding: 16px;
+	text-align: center;
+	pointer-events: none;
+	opacity: 0.5;
+}
+
+.dropzone {
+	position: absolute;
+	left: 0;
+	top: 38px;
+	width: 100%;
+	height: calc(100% - 38px);
+	border: dashed 2px var(--MI_THEME-focus);
+	pointer-events: none;
+	box-sizing: border-box;
+}
+
+/* Folder card (MkDrive.folder.vue) */
+.folderRoot {
+	position: relative;
+	height: 90px;
+	padding: 24px 16px;
+	box-sizing: border-box;
+	cursor: pointer;
+
+	&.folderDraghover {
+		&::after {
+			content: "";
+			pointer-events: none;
+			position: absolute;
+			top: -4px;
+			right: -4px;
+			bottom: -4px;
+			left: -4px;
+			border: 2px dashed var(--MI_THEME-focus);
+			border-radius: 4px;
+		}
+	}
+}
+
+.folderShape {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 100%;
+	height: 100%;
+}
+
+.folderCheckboxWrapper {
+	position: absolute;
+	border-radius: 50%;
+	bottom: 2px;
+	right: 2px;
+	padding: 8px;
+	box-sizing: border-box;
+
+	> .folderCheckbox {
+		position: relative;
+		width: 18px;
+		height: 18px;
+		background: #fff;
+		border: solid 2px var(--MI_THEME-divider);
+		border-radius: 4px;
+		box-sizing: border-box;
+
+		&.folderCheckboxChecked {
+			border-color: var(--MI_THEME-accent);
+			background: var(--MI_THEME-accent);
+
+			&::before {
+				position: absolute;
+				top: 50%;
+				left: 50%;
+				transform: translate(-50%, -50%);
+				color: #fff;
+				font-size: 12px;
+				line-height: 18px;
+			}
+		}
+	}
+
+	&:hover {
+		background: var(--MI_THEME-accentedBg);
+	}
+}
+
+.folderName {
+	position: relative;
+	font-size: 0.9em;
+	word-break: break-word;
+}
+
+.folderUpload {
+	position: relative;
+	font-size: 0.8em;
+	text-align: right;
+}
+
+/* File card (MkDrive.file.vue) */
+.fileRoot {
+	position: relative;
+	padding: 8px 0 0 0;
+	min-height: 180px;
+	border-radius: 8px;
+	cursor: pointer;
+
+	&:hover {
+		background: rgba(#000, 0.05);
+
+		.fileLabel {
+			&::before,
+			&::after {
+				background: #0b65a5;
+			}
+
+			&.fileLabelRed {
+				&::before,
+				&::after {
+					background: #c12113;
+				}
+			}
+		}
+	}
+
+	&:active {
+		background: rgba(#000, 0.1);
+
+		.fileLabel {
+			&::before,
+			&::after {
+				background: #0b588c;
+			}
+
+			&.fileLabelRed {
+				&::before,
+				&::after {
+					background: #ce2212;
+				}
+			}
+		}
+	}
+
+	&.fileIsSelected {
+		background: var(--MI_THEME-accent);
+
+		&:hover {
+			background: hsl(from var(--MI_THEME-accent) h s calc(l + 10));
+		}
+
+		&:active {
+			background: hsl(from var(--MI_THEME-accent) h s calc(l - 10));
+		}
+
+		.fileLabel {
+			&::before,
+			&::after {
+				display: none;
+			}
+		}
+
+		.fileName {
+			color: var(--MI_THEME-fgOnAccent);
+		}
+
+		.fileThumbnail {
+			color: var(--MI_THEME-fgOnAccent);
+		}
+	}
+
+	&.fileIsDisabled {
+		cursor: not-allowed;
+
+		.fileThumbnail {
+			opacity: 0.5;
+		}
+
+		.fileName {
+			opacity: 0.5;
+		}
+
+		&:hover,
+		&:active {
+			background: none;
+		}
+	}
+}
+
+.fileCheckboxWrapper {
+	position: absolute;
+	top: 4px;
+	right: 4px;
+	z-index: 4;
+	padding: 4px;
+	border-radius: 50%;
+
+	> .folderCheckbox {
+		position: relative;
+		width: 18px;
+		height: 18px;
+		background: #fff;
+		border: solid 2px var(--MI_THEME-divider);
+		border-radius: 4px;
+		box-sizing: border-box;
+
+		&.folderCheckboxChecked {
+			border-color: var(--MI_THEME-accent);
+			background: var(--MI_THEME-accent);
+
+			&::before {
+				position: absolute;
+				top: 50%;
+				left: 50%;
+				transform: translate(-50%, -50%);
+				color: var(--MI_THEME-fgOnAccent, #fff);
+				font-size: 12px;
+				line-height: 18px;
+			}
+		}
+	}
+}
+
+.fileLabel {
+	position: absolute;
+	top: 0;
+	left: 0;
+	pointer-events: none;
+
+	&::before,
+	&::after {
+		content: "";
+		display: block;
+		position: absolute;
+		z-index: 1;
+		background: #0c7ac9;
+	}
+
+	&::before {
+		top: 0;
+		left: 57px;
+		width: 28px;
+		height: 8px;
+	}
+
+	&::after {
+		top: 57px;
+		left: 0;
+		width: 8px;
+		height: 28px;
+	}
+
+	&.fileLabelRed {
+		&::before,
+		&::after {
+			background: #c12113;
+		}
+	}
+}
+
+.fileLabelImg {
+	position: absolute;
+	z-index: 2;
+	top: 0;
+	left: 0;
+}
+
+.fileLabelText {
+	position: absolute;
+	z-index: 3;
+	top: 19px;
+	left: -28px;
+	width: 120px;
+	margin: 0;
+	text-align: center;
+	line-height: 28px;
+	color: #fff;
+	transform: rotate(-45deg);
+}
+
+.fileThumbnail {
+	width: 110px;
+	height: 110px;
+	margin: auto;
+}
+
+.fileName {
+	display: block;
+	margin: 8px 0 0 0;
+	padding: 0 2px;
+	font-size: 82%;
+	text-align: center;
+	word-break: break-all;
+	color: var(--MI_THEME-fg);
+	overflow: hidden;
+}
+
+/* FileCaptionEditWindow */
+.captionBody {
+	--MI_SPACER-min: 20px;
+	--MI_SPACER-max: 28px;
+}
+
+.captionThumbnail {
+	height: 100px;
+	margin-bottom: 16px;
+}
+
+/* UserSelectDialog (MkUserSelectDialog.vue) */
+.userSelectForm {
+	padding: calc(var(--root-margin, 24px) / 2) var(--root-margin, 24px);
+}
+
+.userSelectSplit {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+	grid-gap: 12px;
+}
+
+.userSelectResult,
+.userSelectRecent {
+	display: flex;
+	flex-direction: column;
+	overflow: auto;
+	height: 100%;
+
+	&.userSelectResultHit {
+		padding: 0;
+	}
+
+	&.userSelectRecent {
+		padding: 0;
+	}
+}
+
+.userSelectUsers {
+	flex: 1;
+	overflow: auto;
+	padding: 8px 0;
+}
+
+.userSelectItem {
+	display: flex;
+	align-items: center;
+	width: 100%;
+	text-align: left;
+	padding: 8px var(--root-margin, 24px);
+	font-size: 14px;
+	box-sizing: border-box;
+
+	&:hover {
+		background: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.05));
+	}
+
+	&.userSelectItemSelected {
+		background: var(--MI_THEME-accent);
+		color: var(--MI_THEME-fgOnAccent, #fff);
+	}
+}
+
+.userSelectBody {
+	padding: 0 8px;
+	min-width: 0;
+}
+
+.userSelectAvatar {
+	width: 45px;
+	height: 45px;
+	flex-shrink: 0;
+}
+
+.userSelectName {
+	display: block;
+	font-weight: bold;
+}
+
+.userSelectAcct {
+	opacity: 0.5;
+}
+
+.userSelectEmpty {
+	opacity: 0.7;
+	text-align: center;
+	padding: 16px;
+}

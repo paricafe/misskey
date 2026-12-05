@@ -14,10 +14,38 @@ export type PakkiChannelConnection = {
 	dispose: () => void;
 };
 
+export type PakkiUploadProgress = {
+	total: number;
+	loaded: number;
+};
+
+export type PakkiUploadFileOptions = {
+	name?: string;
+	folderId?: string | null;
+	isSensitive?: boolean;
+	caption?: string | null;
+	maxFileSize?: number;
+	onProgress?: (progress: PakkiUploadProgress) => void;
+	onError?: (error: Error) => void;
+};
+
+export type PakkiUploadHandle = {
+	filePromise: Promise<Misskey.entities.DriveFile>;
+	abort: () => void;
+};
+
+export class PakkiUploadAbortedError extends Error {
+	constructor() {
+		super('Upload aborted');
+		this.name = 'PakkiUploadAbortedError';
+	}
+}
+
 export type PakkiApiRuntime = {
 	request: <T = unknown>(endpoint: string, params?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 	requestGet: <T = unknown>(endpoint: string, params?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 	uploadFile?: (file: File, folderId?: string | null) => Promise<Misskey.entities.DriveFile>;
+	uploadFileWithProgress?: (file: File | Blob, options?: PakkiUploadFileOptions) => PakkiUploadHandle;
 	connectChannel: (channel: string, params?: Record<string, unknown>) => PakkiChannelConnection;
 	subscribeNote: (noteId: string, onUpdate: (type: string, body: unknown) => void) => () => void;
 };
@@ -266,6 +294,163 @@ export function pakkiApiGet<T = unknown>(
 	signal?: AbortSignal,
 ): Promise<T> {
 	return getPakkiApiRuntime().requestGet<T>(endpoint, params, signal);
+}
+
+export function pakkiUploadFileWithProgress(
+	file: File | Blob,
+	options: PakkiUploadFileOptions = {},
+): PakkiUploadHandle {
+	const runtime = getPakkiApiRuntime();
+	if (runtime.uploadFileWithProgress) {
+		return runtime.uploadFileWithProgress(file, options);
+	}
+	if (customRuntime?.uploadFile && file instanceof File) {
+		let aborted = false;
+		const filePromise = customRuntime.uploadFile(file, options.folderId).then((driveFile) => {
+			if (aborted) throw new PakkiUploadAbortedError();
+			options.onProgress?.({ total: file.size, loaded: file.size });
+			return driveFile;
+		});
+		return {
+			filePromise,
+			abort: () => {
+				aborted = true;
+			},
+		};
+	}
+
+	const xhr = typeof XMLHttpRequest !== 'undefined' ? new XMLHttpRequest() : null;
+	const abortController = new AbortController();
+	const { signal } = abortController;
+
+	const filePromise = new Promise<Misskey.entities.DriveFile>((resolve, reject) => {
+		const reportFailure = (message: string): void => {
+			const error = new Error(message);
+			options.onError?.(error);
+			reject(error);
+		};
+
+		if (options.maxFileSize != null && file.size > options.maxFileSize) {
+			reportFailure('Exceeded file size limit');
+			return;
+		}
+
+		signal.addEventListener('abort', () => {
+			reject(new PakkiUploadAbortedError());
+		}, { once: true });
+
+		if (!xhr) {
+			const formData = new FormData();
+			const token = readStoredToken();
+			if (token != null) formData.append('i', token);
+			formData.append('force', 'true');
+			formData.append('file', file);
+			formData.append('name', options.name ?? (file instanceof File ? file.name : 'untitled'));
+			formData.append('isSensitive', options.isSensitive ? 'true' : 'false');
+			if (options.caption != null) formData.append('comment', options.caption);
+			if (options.folderId) formData.append('folderId', options.folderId);
+			void window.fetch(`${getOrigin()}/api/drive/files/create`, {
+				method: 'POST',
+				body: formData,
+				credentials: 'include',
+				signal,
+			}).then(async (res) => {
+				if (!res.ok) {
+					reportFailure(`Upload failed (${res.status})`);
+					return;
+				}
+				const json = await res.json() as Misskey.entities.DriveFile;
+				resolve(json);
+			}).catch((err) => {
+				if (signal.aborted) {
+					reject(new PakkiUploadAbortedError());
+				} else {
+					reportFailure(err instanceof Error ? err.message : 'Failed to upload');
+				}
+			});
+			return;
+		}
+
+		xhr.open('POST', `${getOrigin()}/api/drive/files/create`, true);
+		xhr.onerror = () => reportFailure('Server is dead');
+		xhr.ontimeout = () => reportFailure('Server is dead');
+		xhr.onabort = () => reject(new PakkiUploadAbortedError());
+		xhr.onload = (ev) => {
+			const target = ev.target as XMLHttpRequest | null;
+			let response: Record<string, unknown> | null = null;
+			try {
+				if (xhr.status !== 413 && target?.response != null) {
+					response = JSON.parse(String(target.response)) as Record<string, unknown>;
+				}
+			} catch {
+				reportFailure(`Something happened (HTTP ${xhr.status})`);
+				return;
+			}
+
+			if (xhr.status !== 200 || target == null || target.response == null) {
+				if (xhr.status === 413) {
+					reportFailure('Cannot upload because exceeds file size limit');
+					return;
+				}
+				const errObj = response?.error as { id?: string; message?: string; code?: string } | undefined;
+				if (errObj?.id === 'bec5bd69-fba3-43c9-b4fb-2894b66ad5d2') {
+					reportFailure('Cannot upload because inappropriate');
+				} else if (errObj?.id === 'd08dbc37-a6a9-463a-8c47-96c32ab5f064') {
+					reportFailure('Cannot upload because no free space');
+				} else if (errObj?.id === '4becd248-7f2c-48c4-a9f0-75edc4f9a1ea') {
+					reportFailure('Cannot upload because unallowed file type');
+				} else if (errObj?.id === 'b9adda75-abe9-4c6d-bf12-b5575833960d') {
+					reportFailure('Cannot upload because no such folder');
+				} else if (errObj) {
+					reportFailure(`${errObj.message ?? ''}\n${errObj.code ?? ''}\n${errObj.id ?? ''}`.trim());
+				} else {
+					reportFailure(`Failed to upload (HTTP ${xhr.status})`);
+				}
+				return;
+			}
+
+			if (
+				response == null
+				|| typeof response !== 'object'
+				|| Array.isArray(response)
+				|| typeof response.id !== 'string'
+				|| response.id.length === 0
+			) {
+				reportFailure(`Something happened (HTTP ${xhr.status})`);
+				return;
+			}
+
+			resolve(response as unknown as Misskey.entities.DriveFile);
+		};
+
+		if (options.onProgress) {
+			xhr.upload.onprogress = (ev) => {
+				if (ev.lengthComputable) {
+					options.onProgress?.({ total: ev.total, loaded: ev.loaded });
+				}
+			};
+		}
+
+		const formData = new FormData();
+		const token = readStoredToken();
+		if (token != null) formData.append('i', token);
+		formData.append('force', 'true');
+		formData.append('file', file);
+		formData.append('name', options.name ?? (file instanceof File ? file.name : 'untitled'));
+		formData.append('isSensitive', options.isSensitive ? 'true' : 'false');
+		if (options.caption != null) formData.append('comment', options.caption);
+		if (options.folderId) formData.append('folderId', options.folderId);
+
+		xhr.send(formData);
+	});
+
+	return {
+		filePromise,
+		abort: () => {
+			xhr?.abort();
+			abortController.abort();
+		},
+	};
 }
 
 export async function pakkiUploadFile(

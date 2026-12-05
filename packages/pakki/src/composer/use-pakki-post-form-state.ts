@@ -1,0 +1,793 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import {
+	useCallback,
+	useEffect,
+	useId,
+	useImperativeHandle,
+	useMemo,
+	useRef,
+	useState,
+} from 'react';
+import type {
+	ClipboardEvent as ReactClipboardEvent,
+	CompositionEvent as ReactCompositionEvent,
+	DragEvent as ReactDragEvent,
+	ForwardedRef,
+	KeyboardEvent as ReactKeyboardEvent,
+	MouseEvent as ReactMouseEvent,
+} from 'react';
+import * as Misskey from 'misskey-js';
+import { MFM_TAGS } from '@@/js/const.js';
+import { pakkiApi } from '../core/api-client.js';
+import { useOptionalPakkiBridge } from '../core/host-context.js';
+import { pakkiI18n } from '../core/runtime.js';
+import { pakkiStorage } from '../core/storage.js';
+import type { PakkiNoteVisibility, PakkiReactionAcceptance } from '../core/types.js';
+import { usePakkiShouldAnimate } from '../note/note-context.js';
+import { pakkiConfirm } from '../overlays/PakkiOverlayHost.js';
+import {
+	computeInitialReplyText,
+	computePostFormDraftKey,
+	configHost,
+	configUrl,
+	usePakkiComposerUploader,
+	usePakkiPostFormRuntime,
+} from './composer-context.js';
+import type {
+	PakkiPostFormAccount,
+	PakkiPostFormHandle,
+	PakkiPostFormProps,
+} from './composer-context.js';
+import type { PakkiPollEditorValue } from './PakkiPollEditor.js';
+import type { PakkiPostFormEmojiEditorHandle } from './PakkiPostFormEmojiEditor.js';
+import { confirmEnableLocalOnly } from './PakkiVisibilityPicker.js';
+import {
+	choosePostFormFilesFromDrive,
+	choosePostFormFilesFromPc,
+	openPostFormAccountMenu,
+	openPostFormOtherSettingsMenu,
+	openPostFormVisibilityMenu,
+	pickPostFormUserWithFallback,
+	promptReactionAcceptance,
+	promptSchedulePost,
+	showPostFormEmojiPicker,
+	showPostFormMfmMenu,
+	showPostFormPluginActionsMenu,
+} from './post-form-menus.js';
+import {
+	addMissingPostFormMentions,
+	buildPostFormTourSteps,
+	checkHasNotSpecifiedMentions,
+	computePostFormCanPost,
+	executePostFormSubmit,
+	handlePostFormDragOverEvent,
+	handlePostFormDropEvent,
+	handlePostFormPasteEvent,
+	resolveInitialPostFormPoll,
+	resolveInitialPostFormVisibility,
+	resolveInitialPostFormVisibleUsers,
+} from './post-form-submit.js';
+import type { PakkiPostFormLiveState } from './post-form-submit.js';
+import { usePakkiPostFormDrafts } from './use-pakki-post-form-drafts.js';
+import type { PakkiPostFormDraftSetters } from './use-pakki-post-form-drafts.js';
+import { usePakkiPostFormEditorBindings } from './use-pakki-post-form-editor-bindings.js';
+
+export function usePakkiPostFormState(
+	props: PakkiPostFormProps,
+	ref: ForwardedRef<PakkiPostFormHandle>,
+) {
+	const {
+		reply: replyProp = null,
+		renote: renoteProp = null,
+		channel: channelProp = null,
+		mention,
+		specified,
+		initialText,
+		initialCw,
+		initialVisibility,
+		initialFiles,
+		initialLocalOnly,
+		initialVisibleUsers = [],
+		initialNote,
+		instant = false,
+		updateMode = false,
+		autofocus = true,
+		freezeAfterPosted = false,
+		mock = false,
+		onPosted,
+		onEsc,
+	} = props;
+
+	const runtime = usePakkiPostFormRuntime();
+	const bridge = useOptionalPakkiBridge();
+	const useAnimation = usePakkiShouldAnimate();
+	const hashtagsListId = useId();
+
+	const localHost = runtime.localHost ?? configHost;
+	const localUrl = runtime.localUrl ?? configUrl;
+	const currentUser = runtime.currentUser ?? null;
+	const maxTextLength = runtime.maxNoteTextLength ?? 1000;
+	const maxCwTextLength = runtime.maxCwTextLength ?? 100;
+	const rememberNoteVisibility = runtime.rememberNoteVisibility ?? false;
+	const renderEmojiInPostForm = runtime.renderEmojiInPostForm ?? false;
+	const emojiAutoSpacing = runtime.emojiAutoSpacing ?? true;
+	const enableUndoClearPostForm = runtime.enableUndoClearPostForm ?? true;
+	const showAddMfmFunction = runtime.enableQuickAddMfmFunction ?? true;
+	const postFormActions = runtime.postFormActions ?? [];
+	const mfmFunctions = runtime.mfmFunctions ?? MFM_TAGS;
+
+	const [replyTargetNote, setReplyTargetNote] = useState<Misskey.entities.Note | null>(replyProp);
+	const [renoteTargetNote, setRenoteTargetNote] = useState<Misskey.entities.Note | null>(renoteProp);
+	const [targetChannel, setTargetChannel] = useState(channelProp);
+	const [postAccount, setPostAccount] = useState<PakkiPostFormAccount | null>(null);
+
+	const initialTextComputed = useMemo(
+		() => initialNote?.text ?? computeInitialReplyText({ mention, initialText, reply: replyProp }, currentUser, localHost),
+		[],
+	);
+
+	const [text, setText] = useState<string>(initialTextComputed);
+	const [cw, setCw] = useState<string | null>(initialNote?.cw ?? initialCw ?? null);
+	const [useCw, setUseCw] = useState<boolean>(() => {
+		if (initialNote) return initialNote.cw != null;
+		if (initialCw) return true;
+		if (runtime.keepCw && replyProp?.cw) return true;
+		return false;
+	});
+
+	useEffect(() => {
+		if (!initialNote && !initialCw && runtime.keepCw && replyProp?.cw) {
+			setUseCw(true);
+			setCw((prev) => prev ?? replyProp.cw ?? null);
+		}
+	}, [initialCw, initialNote, replyProp, runtime.keepCw]);
+
+	const [visibility, setVisibility] = useState<PakkiNoteVisibility>(() => resolveInitialPostFormVisibility({
+		initialNote,
+		channelProp,
+		specified,
+		initialVisibility,
+		rememberNoteVisibility,
+		runtime,
+		currentUser,
+		replyProp,
+	}));
+
+	const [localOnly, setLocalOnly] = useState<boolean>(() => {
+		if (initialNote) return initialNote.localOnly ?? false;
+		if (channelProp) return true;
+		return initialLocalOnly
+			?? (rememberNoteVisibility ? pakkiStorage.getJson<boolean>('postForm:localOnly') : undefined)
+			?? runtime.defaultLocalOnly
+			?? false;
+	});
+
+	const [files, setFiles] = useState<Misskey.entities.DriveFile[]>(() => initialNote?.files ?? initialFiles ?? []);
+	const [poll, setPoll] = useState<PakkiPollEditorValue | null>(() => resolveInitialPostFormPoll(initialNote));
+
+	const [visibleUsers, setVisibleUsers] = useState<Misskey.entities.UserLite[]>(() => resolveInitialPostFormVisibleUsers({
+		initialVisibleUsers,
+		specified,
+		replyProp,
+		currentUser,
+	}));
+
+	const [reactionAcceptance, setReactionAcceptance] = useState<PakkiReactionAcceptance>(
+		initialNote?.reactionAcceptance ?? runtime.reactionAcceptance ?? null,
+	);
+	const [scheduledAt, setScheduledAt] = useState<number | null>(null);
+	const [quoteId, setQuoteId] = useState<string | null>(initialNote && renoteProp ? renoteProp.id : null);
+	const [serverDraftId, setServerDraftId] = useState<string | null>(null);
+	const [showPreview, setShowPreview] = useState<boolean>(() => (
+		runtime.showPreviewDefault ?? pakkiStorage.getJson<boolean>('postForm:showPreview') ?? false
+	));
+	const [withHashtags, setWithHashtags] = useState<boolean>(() => (
+		updateMode ? false : (pakkiStorage.getJson<boolean>('postFormWithHashtags') ?? false)
+	));
+	const [hashtags, setHashtags] = useState<string>(() => (
+		updateMode ? '' : (pakkiStorage.getJson<string>('postFormHashtags') ?? '')
+	));
+	const [recentHashtags, setRecentHashtags] = useState<string[]>(() => (
+		pakkiStorage.getJson<string[]>('hashtags') ?? []
+	));
+
+	const [posting, setPosting] = useState(false);
+	const [posted, setPosted] = useState(false);
+	const [dragHover, setDragHover] = useState(false);
+	const [imeTextLength, setImeTextLength] = useState(0);
+	const [textAreaReadOnly, setTextAreaReadOnly] = useState(false);
+	const [tipDismissed, setTipDismissed] = useState(() => (
+		Boolean(runtime.tips?.postForm ?? pakkiStorage.getJson<boolean>('pakki:tip:postForm'))
+	));
+	const [uploaderTipDismissed, setUploaderTipDismissed] = useState(() => (
+		Boolean(runtime.tips?.postFormUploader ?? pakkiStorage.getJson<boolean>('pakki:tip:postFormUploader'))
+	));
+	const [tourStep, setTourStep] = useState<number | null>(null);
+
+	const justEndedCompositionRef = useRef(false);
+	const emojiPickerRequestIdRef = useRef(0);
+
+	const textareaElRef = useRef<HTMLTextAreaElement | null>(null);
+	const emojiEditorRef = useRef<PakkiPostFormEmojiEditorHandle | null>(null);
+	const cwInputElRef = useRef<HTMLTextAreaElement | null>(null);
+	const hashtagsInputElRef = useRef<HTMLInputElement | null>(null);
+	const visibilityButtonRef = useRef<HTMLButtonElement | null>(null);
+	const otherSettingsButtonRef = useRef<HTMLButtonElement | null>(null);
+	const accountMenuElRef = useRef<HTMLButtonElement | null>(null);
+	const footerElRef = useRef<HTMLElement | null>(null);
+	const submitButtonElRef = useRef<HTMLButtonElement | null>(null);
+	const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+	const builtInUploader = usePakkiComposerUploader({
+		driveContext: runtime.driveContext,
+		folderId: runtime.uploadFolder,
+		keepOriginalFilename: runtime.keepOriginalFilename,
+		onItemUploaded: (uploadedFile, item) => {
+			setFiles((prev) => (prev.some((f) => f.id === uploadedFile.id) ? prev : [...prev, uploadedFile]));
+			builtInUploader.removeItem(item);
+		},
+	});
+	const externalUploader = useMemo(
+		() => (runtime.createUploader ? runtime.createUploader({ folderId: runtime.uploadFolder, multiple: true }) : null),
+		[runtime.createUploader, runtime.uploadFolder],
+	);
+	const uploader = externalUploader ?? builtInUploader;
+
+	const placeholder = useMemo(() => {
+		if (renoteTargetNote) return pakkiI18n.ts._postForm.quotePlaceholder;
+		if (replyTargetNote) return pakkiI18n.ts._postForm.replyPlaceholder;
+		if (targetChannel) return pakkiI18n.ts._postForm.channelPlaceholder;
+		return pakkiI18n.ts._postForm._placeholders.a;
+	}, [renoteTargetNote, replyTargetNote, targetChannel]);
+
+	const draftKey = useMemo(() => computePostFormDraftKey({
+		channelId: targetChannel?.id,
+		renoteId: renoteTargetNote?.id,
+		replyId: replyTargetNote?.id,
+		userId: currentUser?.id,
+	}), [currentUser?.id, renoteTargetNote?.id, replyTargetNote?.id, targetChannel?.id]);
+
+	const pushVisibleUser = useCallback((user: Misskey.entities.UserLite) => {
+		setVisibleUsers((prev) => (
+			prev.some((u) => u.username === user.username && u.host === user.host)
+				? prev
+				: [...prev, user]
+		));
+	}, []);
+
+	useEffect(() => {
+		if (visibility !== 'specified' || !replyTargetNote?.visibleUserIds?.length) return;
+		const ids = replyTargetNote.visibleUserIds.filter((uid) => uid !== currentUser?.id && uid !== replyTargetNote.userId);
+		if (ids.length === 0) return;
+		let cancelled = false;
+		void pakkiApi<Misskey.entities.UserLite[]>('users/show', { userIds: ids }).then((users) => {
+			if (!cancelled) users.forEach(pushVisibleUser);
+		}).catch(() => {});
+		return () => {
+			cancelled = true;
+		};
+	}, [currentUser?.id, pushVisibleUser, replyTargetNote, visibility]);
+
+	const textLength = text.length + imeTextLength;
+	const cwTextLength = cw?.length ?? 0;
+
+	const isUploadingOrPreprocessing = uploader.hasUploadingFiles || uploader.items.some((i) => i.preprocessing);
+	const canPost = computePostFormCanPost({
+		mock,
+		updateMode,
+		initialNote,
+		posting,
+		posted,
+		isUploadingOrPreprocessing,
+		textLength,
+		filesCount: files.length,
+		uploadItemsCount: uploader.items.length,
+		poll,
+		renoteTargetNote,
+		quoteId,
+		maxTextLength,
+		useCw,
+		cw,
+		cwTextLength,
+		maxCwTextLength,
+	});
+
+	const canSaveAsServerDraft = canPost && (textLength > 0 || files.length > 0 || poll != null);
+
+	const hasNotSpecifiedMentions = useMemo(() => checkHasNotSpecifiedMentions({
+		visibility,
+		updateMode,
+		text,
+		visibleUsers,
+		localHost,
+	}), [localHost, text, updateMode, visibility, visibleUsers]);
+
+	const addMissingMention = useCallback(() => addMissingPostFormMentions({
+		text,
+		visibleUsers,
+		pushVisibleUser,
+	}), [pushVisibleUser, text, visibleUsers]);
+
+	const liveState: PakkiPostFormLiveState = {
+		text,
+		cw,
+		useCw,
+		visibility,
+		localOnly,
+		files,
+		poll,
+		visibleUsers,
+		quoteId,
+		reactionAcceptance,
+		scheduledAt,
+		hashtags,
+		withHashtags,
+		replyTargetNote,
+		renoteTargetNote,
+		targetChannel,
+		serverDraftId,
+		postAccount,
+		canPost,
+		draftKey,
+	};
+	const latestStateRef = useRef<PakkiPostFormLiveState>(liveState);
+	latestStateRef.current = liveState;
+
+	const draftSetters = useMemo<PakkiPostFormDraftSetters>(() => ({
+		setText,
+		setUseCw,
+		setCw,
+		setVisibility,
+		setLocalOnly,
+		setFiles,
+		setPoll,
+		setVisibleUsers,
+		pushVisibleUser,
+		setQuoteId,
+		setRenoteTargetNote,
+		setReplyTargetNote,
+		setTargetChannel,
+		setReactionAcceptance,
+		setScheduledAt,
+		setHashtags,
+		setWithHashtags,
+		setServerDraftId,
+	}), [pushVisibleUser]);
+
+	const { deleteDraft, saveServerDraft, restoreServerDraft } = usePakkiPostFormDrafts({
+		instant,
+		mock,
+		updateMode,
+		hasMentionOrSpecified: Boolean(mention || specified),
+		hasInitialNote: Boolean(initialNote),
+		hasInitialContent: Boolean(initialText != null || initialCw != null || (initialFiles?.length ?? 0) > 0),
+		draftKey,
+		latestStateRef,
+		watchedDeps: [
+			cw,
+			files,
+			localOnly,
+			poll,
+			quoteId,
+			reactionAcceptance,
+			scheduledAt,
+			text,
+			useCw,
+			visibility,
+		],
+		setters: draftSetters,
+	});
+
+	useEffect(() => () => {
+		uploader.abortAll();
+	}, []);
+
+	const selectUserFallback = useCallback(
+		() => pickPostFormUserWithFallback({ runtime, bridge, localOnly }),
+		[bridge, localOnly, runtime],
+	);
+
+	const {
+		currentHistoryIndex,
+		getTextSelection,
+		focusTextEditor,
+		insertIntoTextEditor,
+		saveToHistory,
+		handleTextManageClick,
+	} = usePakkiPostFormEditorBindings({
+		text,
+		setText,
+		setCw,
+		setHashtags,
+		useCw,
+		updateMode,
+		withHashtags,
+		autofocus,
+		renderEmojiInPostForm,
+		emojiAutoSpacing,
+		recentUsers: runtime.recentUsers,
+		pinnedUsers: runtime.pinnedUsers,
+		selectUserFallback,
+		latestStateRef,
+		textareaElRef,
+		emojiEditorRef,
+		cwInputElRef,
+		hashtagsInputElRef,
+	});
+
+	const clear = useCallback(() => {
+		setText('');
+		setCw(null);
+		setUseCw(false);
+		setFiles([]);
+		setPoll(null);
+		setQuoteId(null);
+		setScheduledAt(null);
+		uploader.abortAll();
+		if ('reset' in uploader && typeof uploader.reset === 'function') {
+			uploader.reset();
+		} else {
+			for (const item of [...uploader.items]) {
+				uploader.removeItem(item);
+			}
+		}
+	}, [uploader]);
+
+	const canClose = useCallback(async (): Promise<boolean> => {
+		if (!uploader.allUploaded && uploader.items.length > 0) {
+			const { canceled } = await pakkiConfirm({
+				type: 'question',
+				text: pakkiI18n.ts._postForm.quitInspiteOfThereAreUnuploadedFilesConfirm,
+				okText: pakkiI18n.ts.yes,
+				cancelText: pakkiI18n.ts.no,
+			});
+			if (canceled) return false;
+		}
+		return true;
+	}, [uploader]);
+
+	useImperativeHandle(ref, () => ({
+		clear,
+		abortUploader: () => uploader.abortAll(),
+		canClose,
+		focus: () => focusTextEditor(text.length, text.length),
+	}), [canClose, clear, focusTextEditor, text.length, uploader]);
+
+	const post = useCallback(async (ev?: ReactMouseEvent<HTMLButtonElement>) => (
+		executePostFormSubmit({
+			ev,
+			useAnimation,
+			mock,
+			updateMode,
+			freezeAfterPosted,
+			initialNote,
+			runtime,
+			uploader,
+			getLatestState: () => latestStateRef.current,
+			setVisibility,
+			setServerDraftId,
+			setPosting,
+			setPosted,
+			setPostAccount,
+			setRecentHashtags,
+			clear,
+			deleteDraft,
+			onPosted,
+		})
+	), [clear, deleteDraft, freezeAfterPosted, initialNote, mock, onPosted, runtime, updateMode, uploader, useAnimation]);
+
+	const openVisibilityMenu = useCallback(() => {
+		if (updateMode) return;
+		if (targetChannel) {
+			setVisibility('public');
+			setLocalOnly(true);
+			return;
+		}
+		openPostFormVisibilityMenu({
+			visibility,
+			isSilenced: Boolean(currentUser?.isSilenced),
+			isReplyVisibilitySpecified: replyTargetNote?.visibility === 'specified',
+			localOnly,
+			rememberNoteVisibility,
+			anchorElement: visibilityButtonRef.current,
+			onChangeVisibility: setVisibility,
+			onChangeLocalOnly: setLocalOnly,
+		});
+	}, [currentUser?.isSilenced, localOnly, rememberNoteVisibility, replyTargetNote?.visibility, targetChannel, updateMode, visibility]);
+
+	const toggleLocalOnly = useCallback(async () => {
+		if (updateMode) return;
+		if (targetChannel) {
+			setVisibility('public');
+			setLocalOnly(true);
+			return;
+		}
+		if (!localOnly) {
+			const confirmed = await confirmEnableLocalOnly();
+			if (!confirmed) return;
+		}
+		const next = !localOnly;
+		setLocalOnly(next);
+		if (rememberNoteVisibility) {
+			pakkiStorage.setJson('postForm:localOnly', next);
+		}
+	}, [localOnly, rememberNoteVisibility, targetChannel, updateMode]);
+
+	const showOtherSettings = useCallback(() => {
+		openPostFormOtherSettingsMenu({
+			anchorElement: otherSettingsButtonRef.current,
+			textLength,
+			maxTextLength,
+			updateMode,
+			mock,
+			reactionAcceptance,
+			canSaveAsServerDraft,
+			scheduledNoteLimit: currentUser?.policies?.scheduledNoteLimit,
+			showPreview,
+			onToggleReactionAcceptance: () => { void promptReactionAcceptance(reactionAcceptance, setReactionAcceptance); },
+			onSaveServerDraft: () => { void saveServerDraft(); },
+			onSchedulePost: () => { void promptSchedulePost(setScheduledAt); },
+			onTogglePreview: setShowPreview,
+			onReset: clear,
+		});
+	}, [
+		canSaveAsServerDraft,
+		clear,
+		currentUser?.policies?.scheduledNoteLimit,
+		maxTextLength,
+		mock,
+		reactionAcceptance,
+		saveServerDraft,
+		showPreview,
+		textLength,
+		updateMode,
+	]);
+
+	const openAccountMenu = useCallback(async () => {
+		if (mock || updateMode) return;
+		await openPostFormAccountMenu({
+			runtime,
+			currentUser,
+			postAccount,
+			anchorElement: accountMenuElRef.current,
+			onSelectPostAccount: setPostAccount,
+			onRestoreServerDraft: restoreServerDraft,
+		});
+	}, [currentUser, mock, postAccount, restoreServerDraft, runtime, updateMode]);
+
+	const handleAddVisibleUser = useCallback(async () => {
+		const user = await selectUserFallback();
+		if (!user) return;
+		pushVisibleUser(user);
+		if (!text.toLowerCase().includes(`@${user.username.toLowerCase()}`)) {
+			setText((prev) => `@${Misskey.acct.toString(user)} ${prev}`);
+		}
+	}, [pushVisibleUser, selectUserFallback, text]);
+
+	const handleChooseFileFromPc = useCallback(
+		() => choosePostFormFilesFromPc({ mock, uploader, fileInput: fileInputRef.current }),
+		[mock, uploader],
+	);
+
+	const handleChooseFileFromDrive = useCallback(
+		() => choosePostFormFilesFromDrive({
+			mock,
+			bridge,
+			currentUserId: currentUser?.id,
+			onAppendFiles: (picked) => setFiles((prev) => [...prev, ...picked]),
+		}),
+		[bridge, currentUser?.id, mock],
+	);
+
+	const handleInsertMention = useCallback(async () => {
+		const user = await selectUserFallback();
+		if (!user) return;
+		insertIntoTextEditor(`@${Misskey.acct.toString(user)} `);
+	}, [insertIntoTextEditor, selectUserFallback]);
+
+	const handleInsertEmoji = useCallback((ev: ReactMouseEvent<HTMLButtonElement>) => {
+		showPostFormEmojiPicker({
+			target: ev.currentTarget,
+			requestIdRef: emojiPickerRequestIdRef,
+			emojiAutoSpacing,
+			getSelection: getTextSelection,
+			getLatestText: () => latestStateRef.current.text,
+			setText,
+			setTextAreaReadOnly,
+			focusTextEditor,
+		});
+	}, [emojiAutoSpacing, focusTextEditor, getTextSelection]);
+
+	const handleInsertMfmFunction = useCallback((ev: ReactMouseEvent<HTMLButtonElement>) => {
+		showPostFormMfmMenu({
+			target: ev.currentTarget,
+			mfmFunctions,
+			getSelection: getTextSelection,
+			getLatestText: () => latestStateRef.current.text,
+			setText,
+			focusTextEditor,
+		});
+	}, [focusTextEditor, getTextSelection, mfmFunctions]);
+
+	const handleShowActions = useCallback((ev: ReactMouseEvent<HTMLButtonElement>) => {
+		showPostFormPluginActionsMenu({
+			target: ev.currentTarget,
+			actions: postFormActions,
+			getLatestState: () => latestStateRef.current,
+			setText,
+			setUseCw,
+			setCw,
+		});
+	}, [postFormActions]);
+
+	const handleEditorKeyDown = useCallback((ev: ReactKeyboardEvent<HTMLElement>) => {
+		const nativeEv = ev.nativeEvent as globalThis.KeyboardEvent;
+		const isComposing = nativeEv.isComposing || ev.key === 'Process' || nativeEv.keyCode === 229;
+
+		if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey) && latestStateRef.current.canPost) {
+			ev.preventDefault();
+			void post();
+			return;
+		}
+
+		if (
+			enableUndoClearPostForm
+			&& !ev.ctrlKey
+			&& !ev.metaKey
+			&& !ev.altKey
+			&& !justEndedCompositionRef.current
+			&& !isComposing
+			&& !['Shift', 'Alt', 'Control', 'Meta', 'CapsLock', 'Tab'].includes(ev.key)
+		) {
+			saveToHistory();
+		}
+
+		if (ev.key === 'Escape' && !justEndedCompositionRef.current && !isComposing) {
+			onEsc?.();
+		}
+	}, [enableUndoClearPostForm, onEsc, post, saveToHistory]);
+
+	const handleEditorKeyUp = useCallback(() => {
+		justEndedCompositionRef.current = false;
+	}, []);
+
+	const handleCompositionUpdate = useCallback((ev: ReactCompositionEvent<HTMLElement>) => {
+		const compData = ev.data ?? (ev.nativeEvent as { data?: string } | undefined)?.data ?? '';
+		setImeTextLength(compData.length);
+	}, []);
+
+	const handleCompositionEnd = useCallback(() => {
+		setImeTextLength(0);
+		justEndedCompositionRef.current = true;
+	}, []);
+
+	const handlePaste = useCallback(async (ev: ReactClipboardEvent<HTMLElement>) => {
+		await handlePostFormPasteEvent(ev, {
+			mock,
+			localUrl,
+			hasRenoteOrQuote: Boolean(renoteTargetNote || quoteId),
+			uploader,
+			insertIntoTextEditor,
+			setQuoteId,
+		});
+	}, [insertIntoTextEditor, localUrl, mock, quoteId, renoteTargetNote, uploader]);
+
+	const handleDragOver = useCallback((ev: ReactDragEvent<HTMLDivElement>) => {
+		handlePostFormDragOverEvent(ev, setDragHover);
+	}, []);
+
+	const handleDrop = useCallback((ev: ReactDragEvent<HTMLDivElement>) => {
+		handlePostFormDropEvent(ev, {
+			onDragHover: setDragHover,
+			uploader,
+			onAddDriveFiles: (dropped) => setFiles((prev) => [...prev, ...dropped]),
+		});
+	}, [uploader]);
+
+	const closeTip = useCallback((key: 'postForm' | 'postFormUploader') => {
+		if (key === 'postForm') setTipDismissed(true);
+		if (key === 'postFormUploader') setUploaderTipDismissed(true);
+		pakkiStorage.setJson(`pakki:tip:${key}`, true);
+		runtime.onCloseTip?.(key);
+	}, [runtime]);
+
+	const tourSteps = useMemo(() => buildPostFormTourSteps(), []);
+
+	const activeUser = postAccount ?? currentUser;
+	const showTextManageButton = enableUndoClearPostForm && (text !== '' || currentHistoryIndex >= 0);
+
+	return {
+		runtime,
+		hashtagsListId,
+		maxTextLength,
+		maxCwTextLength,
+		renderEmojiInPostForm,
+		showAddMfmFunction,
+		postFormActions,
+		replyTargetNote,
+		renoteTargetNote,
+		setRenoteTargetNote,
+		targetChannel,
+		text,
+		setText,
+		cw,
+		setCw,
+		useCw,
+		setUseCw,
+		visibility,
+		localOnly,
+		files,
+		setFiles,
+		poll,
+		setPoll,
+		visibleUsers,
+		setVisibleUsers,
+		scheduledAt,
+		setScheduledAt,
+		quoteId,
+		setQuoteId,
+		showPreview,
+		setShowPreview,
+		withHashtags,
+		setWithHashtags,
+		hashtags,
+		setHashtags,
+		recentHashtags,
+		posting,
+		posted,
+		dragHover,
+		setDragHover,
+		setImeTextLength,
+		textAreaReadOnly,
+		tipDismissed,
+		uploaderTipDismissed,
+		tourStep,
+		setTourStep,
+		currentHistoryIndex,
+		textareaElRef,
+		emojiEditorRef,
+		cwInputElRef,
+		hashtagsInputElRef,
+		visibilityButtonRef,
+		otherSettingsButtonRef,
+		accountMenuElRef,
+		footerElRef,
+		submitButtonElRef,
+		fileInputRef,
+		uploader,
+		placeholder,
+		textLength,
+		cwTextLength,
+		canPost,
+		hasNotSpecifiedMentions,
+		addMissingMention,
+		post,
+		openVisibilityMenu,
+		toggleLocalOnly,
+		showOtherSettings,
+		openAccountMenu,
+		handleAddVisibleUser,
+		handleChooseFileFromPc,
+		handleChooseFileFromDrive,
+		handleInsertMention,
+		handleInsertEmoji,
+		handleInsertMfmFunction,
+		handleShowActions,
+		handleEditorKeyDown,
+		handleEditorKeyUp,
+		handleCompositionUpdate,
+		handleCompositionEnd,
+		handlePaste,
+		handleDragOver,
+		handleDrop,
+		closeTip,
+		tourSteps,
+		activeUser,
+		showTextManageButton,
+		handleTextManageClick,
+	};
+}

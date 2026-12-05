@@ -1,0 +1,402 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import type * as Misskey from 'misskey-js';
+import { connectPakkiChannel, pakkiApi } from '../core/api-client.js';
+import { pakkiI18n } from '../core/runtime.js';
+import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
+import {
+	mountPakkiOverlay,
+	pakkiAlert,
+	pakkiInputText,
+	pakkiPopupMenu,
+} from '../overlays/PakkiOverlayHost.js';
+import { h } from '../shell/h.js';
+import { PakkiDriveFileSelectDialog } from './PakkiDriveFileSelectDialog.js';
+import { PakkiDriveFolderSelectDialog } from './PakkiDriveFolderSelectDialog.js';
+import {
+	emitPakkiDriveEvent,
+	genPakkiDriveId,
+	getPakkiDriveRuntime,
+	resetPakkiDriveEventsForTest,
+	resetPakkiDriveRuntimeForTest,
+} from './PakkiDriveProvider.js';
+import { PakkiFileCaptionEditWindow } from './PakkiFileCaptionEditWindow.js';
+import { PakkiUploaderDialog } from './PakkiUploaderDialog.js';
+import { PakkiUserSelectDialog } from './PakkiUserSelectDialog.js';
+import { setDefaultPakkiDriveLaunchers } from './drive-types.js';
+import type {
+	PakkiChooseDriveFileOptions,
+	PakkiChooseFileFromPcAndUploadOptions,
+	PakkiChooseFileFromPcOptions,
+	PakkiDriveLaunchers,
+	PakkiLaunchUploaderOptions,
+	PakkiSelectDriveFolderResult,
+	PakkiSelectFileOptions,
+} from './drive-types.js';
+
+let activeHiddenFileInput: HTMLInputElement | null = null;
+
+function cleanupActiveFileInput(): void {
+	if (activeHiddenFileInput) {
+		activeHiddenFileInput.remove();
+		activeHiddenFileInput = null;
+	}
+	if (typeof window !== 'undefined') {
+		(window as unknown as { __pakki_file_input_ref__?: HTMLInputElement | null }).__pakki_file_input_ref__ = null;
+	}
+}
+
+export function chooseDriveFile(
+	options: PakkiChooseDriveFileOptions = {},
+): Promise<Misskey.entities.DriveFile[]> {
+	return new Promise((resolve) => {
+		let settled = false;
+		mountPakkiOverlay((dispose) => h(PakkiDriveFileSelectDialog, {
+			multiple: options.multiple ?? false,
+			excludeSensitive: options.excludeSensitive ?? false,
+			onDone: (files) => {
+				if (!settled) {
+					settled = true;
+					resolve(files ?? []);
+				}
+			},
+			onClosed: () => {
+				if (!settled) {
+					settled = true;
+					resolve([]);
+				}
+				dispose();
+			},
+		}));
+	});
+}
+
+export function selectDriveFolder(
+	initialFolder: Misskey.entities.DriveFolder['id'] | null,
+): Promise<PakkiSelectDriveFolderResult> {
+	return new Promise((resolve) => {
+		let settled = false;
+		mountPakkiOverlay((dispose) => h(PakkiDriveFolderSelectDialog, {
+			initialFolder,
+			onDone: (folders) => {
+				if (!settled) {
+					settled = true;
+					resolve(folders == null
+						? { canceled: true, folders: undefined }
+						: { canceled: false, folders });
+				}
+			},
+			onClosed: () => {
+				if (!settled) {
+					settled = true;
+					resolve({ canceled: true, folders: undefined });
+				}
+				dispose();
+			},
+		}));
+	});
+}
+
+export function chooseFileFromPc(
+	options: PakkiChooseFileFromPcOptions = {},
+): Promise<File[]> {
+	if (typeof window === 'undefined' || !window.document?.body) {
+		return Promise.resolve([]);
+	}
+	cleanupActiveFileInput();
+	return new Promise((resolve) => {
+		let settled = false;
+		const input = window.document.createElement('input');
+		input.type = 'file';
+		input.multiple = options.multiple ?? false;
+		if (options.accept) {
+			input.accept = options.accept;
+		}
+		input.style.display = 'none';
+		input.setAttribute('data-pakki-file-input', 'true');
+
+		const finish = (files: File[]) => {
+			if (settled) return;
+			settled = true;
+			input.removeEventListener('change', onChange);
+			input.removeEventListener('cancel', onCancel);
+			if (activeHiddenFileInput === input) {
+				cleanupActiveFileInput();
+			} else {
+				input.remove();
+			}
+			resolve(files);
+		};
+
+		const onChange = () => {
+			finish(input.files ? Array.from(input.files) : []);
+		};
+
+		const onCancel = () => {
+			finish([]);
+		};
+
+		input.addEventListener('change', onChange);
+		input.addEventListener('cancel', onCancel);
+
+		activeHiddenFileInput = input;
+		(window as unknown as { __pakki_file_input_ref__?: HTMLInputElement | null }).__pakki_file_input_ref__ = input;
+		window.document.body.appendChild(input);
+		input.click();
+	});
+}
+
+export function launchUploader(
+	files: readonly File[],
+	options: PakkiLaunchUploaderOptions = {},
+): Promise<Misskey.entities.DriveFile[]> {
+	if (files.length === 0) {
+		return Promise.resolve([]);
+	}
+	return new Promise((resolve) => {
+		let settled = false;
+		mountPakkiOverlay((dispose) => h(PakkiUploaderDialog, {
+			files,
+			folderId: options.folderId,
+			multiple: options.multiple ?? true,
+			features: options.features,
+			onDone: (driveFiles) => {
+				if (!settled) {
+					settled = true;
+					resolve(driveFiles);
+				}
+			},
+			onCanceled: () => {
+				if (!settled) {
+					settled = true;
+					resolve([]);
+				}
+			},
+			onClosed: () => {
+				if (!settled) {
+					settled = true;
+					resolve([]);
+				}
+				dispose();
+			},
+		}));
+	});
+}
+
+export async function chooseFileFromPcAndUpload(
+	options: PakkiChooseFileFromPcAndUploadOptions = {},
+): Promise<Misskey.entities.DriveFile[]> {
+	const files = await chooseFileFromPc({ multiple: options.multiple });
+	if (files.length === 0) return [];
+	return await launchUploader(files, {
+		folderId: options.folderId,
+		multiple: options.multiple,
+		features: options.features,
+	});
+}
+
+export async function chooseFileFromUrl(
+	options: { folderId?: string | null } = {},
+): Promise<Misskey.entities.DriveFile | null> {
+	const { canceled, result: url } = await pakkiInputText({
+		title: pakkiI18n.ts.uploadFromUrl,
+		type: 'url',
+		placeholder: pakkiI18n.ts.uploadFromUrlDescription,
+	});
+	if (canceled || !url) return null;
+
+	const marker = genPakkiDriveId();
+	const connection = connectPakkiChannel('main');
+
+	return await new Promise<Misskey.entities.DriveFile | null>((resolve) => {
+		let settled = false;
+
+		const onFinished = (payload: unknown) => {
+			if (!payload || typeof payload !== 'object') return;
+			const record = payload as { marker?: unknown; file?: Misskey.entities.DriveFile | null };
+			if (record.marker === marker) {
+				const file = record.file ?? null;
+				if (file) {
+					emitPakkiDriveEvent('driveFileCreated', file);
+					getPakkiDriveRuntime().onFileCreated?.(file);
+				}
+				finish(file);
+			}
+		};
+
+		const finish = (file: Misskey.entities.DriveFile | null) => {
+			if (settled) return;
+			settled = true;
+			connection.off('urlUploadFinished', onFinished);
+			connection.dispose();
+			resolve(file);
+		};
+
+		connection.on('urlUploadFinished', onFinished);
+
+		const folderId = options.folderId !== undefined
+			? options.folderId
+			: (getPakkiDriveRuntime().uploadFolder ?? null);
+
+		void pakkiApi('drive/files/upload-from-url', {
+			url,
+			folderId,
+			marker,
+		}).then(() => {
+			if (!settled) {
+				void pakkiAlert({
+					title: pakkiI18n.ts.uploadFromUrlRequested,
+					text: pakkiI18n.ts.uploadFromUrlMayTakeTime,
+				});
+			}
+		}).catch((err: unknown) => {
+			void pakkiAlert({
+				type: 'error',
+				text: err instanceof Error ? err.message : pakkiI18n.ts.somethingHappened,
+			});
+			finish(null);
+		});
+	});
+}
+
+export async function selectFile<M extends boolean>(
+	opts: PakkiSelectFileOptions<M>,
+): Promise<M extends true ? Misskey.entities.DriveFile[] : Misskey.entities.DriveFile> {
+	type Ret = M extends true ? Misskey.entities.DriveFile[] : Misskey.entities.DriveFile;
+	const anchorEl = opts.anchorElement instanceof HTMLElement ? opts.anchorElement : null;
+
+	const files = await new Promise<Misskey.entities.DriveFile[]>((resolve) => {
+		let actionSelected = false;
+		let settled = false;
+		const finish = (selected: Misskey.entities.DriveFile[]) => {
+			if (settled) return;
+			settled = true;
+			resolve(selected);
+		};
+
+		const menu: PakkiMenuItemInput[] = [
+			opts.label ? { type: 'label', text: opts.label } : null,
+			{
+				text: pakkiI18n.ts.upload,
+				icon: 'ti ti-upload',
+				action: () => {
+					actionSelected = true;
+					void chooseFileFromPcAndUpload({
+						multiple: opts.multiple,
+						features: opts.features,
+					}).then(finish);
+				},
+			},
+			{
+				text: pakkiI18n.ts.fromDrive,
+				icon: 'ti ti-cloud',
+				action: () => {
+					actionSelected = true;
+					void chooseDriveFile({ multiple: opts.multiple }).then(finish);
+				},
+			},
+			{
+				text: pakkiI18n.ts.fromUrl,
+				icon: 'ti ti-link',
+				action: () => {
+					actionSelected = true;
+					void chooseFileFromUrl().then((file) => finish(file ? [file] : []));
+				},
+			},
+		];
+
+		void pakkiPopupMenu(menu, anchorEl).then(() => {
+			if (!actionSelected) {
+				finish([]);
+			}
+		});
+	});
+
+	return (opts.multiple ? files : files[0]!) as Ret;
+}
+
+export function selectUser(
+	opts: { includeSelf?: boolean; localOnly?: boolean } = {},
+): Promise<Misskey.entities.UserDetailed | null> {
+	return new Promise((resolve) => {
+		let settled = false;
+		mountPakkiOverlay((dispose) => h(PakkiUserSelectDialog, {
+			includeSelf: opts.includeSelf,
+			localOnly: opts.localOnly,
+			onDone: (user) => {
+				if (!settled) {
+					settled = true;
+					resolve(user);
+				}
+			},
+			onCancel: () => {
+				if (!settled) {
+					settled = true;
+					resolve(null);
+				}
+			},
+			onClosed: () => {
+				if (!settled) {
+					settled = true;
+					resolve(null);
+				}
+				dispose();
+			},
+		}));
+	});
+}
+
+export function editFileCaption(
+	file: Misskey.entities.DriveFile,
+): Promise<Misskey.entities.DriveFile | null> {
+	return new Promise((resolve) => {
+		let settled = false;
+		mountPakkiOverlay((dispose) => h(PakkiFileCaptionEditWindow, {
+			file,
+			defaultValue: file.comment ?? '',
+			onDone: (updated) => {
+				if (!settled) {
+					settled = true;
+					resolve(updated);
+				}
+			},
+			onCancel: () => {
+				if (!settled) {
+					settled = true;
+					resolve(null);
+				}
+			},
+			onClosed: () => {
+				if (!settled) {
+					settled = true;
+					resolve(null);
+				}
+				dispose();
+			},
+		}));
+	});
+}
+
+export const defaultPakkiDriveLaunchers: PakkiDriveLaunchers = {
+	chooseDriveFile,
+	selectDriveFolder,
+	selectFile,
+	chooseFileFromPc,
+	chooseFileFromPcAndUpload,
+	chooseFileFromUrl,
+	launchUploader,
+	selectUser,
+	editFileCaption,
+};
+
+setDefaultPakkiDriveLaunchers(defaultPakkiDriveLaunchers);
+
+export function resetPakkiDriveLaunchersForTest(): void {
+	cleanupActiveFileInput();
+	resetPakkiDriveRuntimeForTest();
+	resetPakkiDriveEventsForTest();
+	setDefaultPakkiDriveLaunchers(defaultPakkiDriveLaunchers);
+}

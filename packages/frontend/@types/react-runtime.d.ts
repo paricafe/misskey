@@ -98,6 +98,10 @@ declare module 'react' {
 		shiftKey: boolean;
 	}
 
+	export interface CompositionEvent<T = Element> extends SyntheticEvent<T, globalThis.CompositionEvent> {
+		data: string;
+	}
+
 	export interface FocusEvent<T = Element> extends SyntheticEvent<T, globalThis.FocusEvent> {
 		relatedTarget: EventTarget | null;
 	}
@@ -168,6 +172,11 @@ declare module 'react' {
 		inert?: boolean;
 		draggable?: boolean | 'true' | 'false';
 		dir?: 'ltr' | 'rtl' | 'auto';
+		contentEditable?: boolean | 'true' | 'false' | 'plaintext-only' | 'inherit';
+		suppressContentEditableWarning?: boolean;
+		enterKeyHint?: 'enter' | 'done' | 'go' | 'next' | 'previous' | 'search' | 'send';
+		inputMode?: 'none' | 'text' | 'tel' | 'url' | 'email' | 'numeric' | 'decimal' | 'search';
+		autoCapitalize?: string;
 		onClick?: (ev: MouseEvent<T>) => void;
 		onDoubleClick?: (ev: MouseEvent<T>) => void;
 		onMouseDown?: (ev: MouseEvent<T>) => void;
@@ -183,8 +192,12 @@ declare module 'react' {
 		onFocus?: (ev: FocusEvent<T>) => void;
 		onBlur?: (ev: FocusEvent<T>) => void;
 		onInput?: (ev: FormEvent<T>) => void;
+		onBeforeInput?: (ev: FormEvent<T>) => void;
 		onChange?: (ev: ChangeEvent<T>) => void;
 		onSubmit?: (ev: FormEvent<T>) => void;
+		onCompositionStart?: (ev: CompositionEvent<T>) => void;
+		onCompositionUpdate?: (ev: CompositionEvent<T>) => void;
+		onCompositionEnd?: (ev: CompositionEvent<T>) => void;
 		onScroll?: (ev: SyntheticEvent<T>) => void;
 		onLoad?: (ev: SyntheticEvent<T>) => void;
 		onError?: (ev: SyntheticEvent<T>) => void;
@@ -242,6 +255,7 @@ declare module 'react' {
 		min?: number | string;
 		max?: number | string;
 		accept?: string;
+		capture?: boolean | 'user' | 'environment';
 		multiple?: boolean;
 		name?: string;
 	}
