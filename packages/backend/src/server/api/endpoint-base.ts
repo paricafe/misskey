@@ -40,7 +40,10 @@ export abstract class Endpoint<T extends IEndpointMeta, Ps extends Schema> {
 			let cleanup: undefined | (() => void) = undefined;
 
 			if (meta.requireFile) {
+				let cleaned = false;
 				cleanup = () => {
+					if (cleaned) return;
+					cleaned = true;
 					if (file) fs.unlink(file.path, () => {});
 				};
 
@@ -67,7 +70,9 @@ export abstract class Endpoint<T extends IEndpointMeta, Ps extends Schema> {
 				return Promise.reject(err);
 			}
 
-			return cb(params as SchemaType<Ps>, user, token, file, cleanup, ip, headers);
+			return Promise.resolve()
+				.then(() => cb(params as SchemaType<Ps>, user, token, file, cleanup, ip, headers))
+				.finally(() => cleanup?.());
 		};
 	}
 }

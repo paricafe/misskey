@@ -16,11 +16,20 @@ on:
 jobs:
   locale_verify:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           submodules: true
+          fetch-depth: 0
+      - name: Reject manual edits to non-ja-JP locale files
+        if: github.event_name == 'pull_request' && github.head_ref != 'l10n_develop' && github.actor != 'crowdin-bot'
+        run: |
+          BAD=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- 'locales/*.yml' | grep -v '^locales/ja-JP\.yml$' || true)
+          if [ -n "$BAD" ]; then
+            echo "Forbidden edits to Crowdin-managed locale files:"
+            echo "$BAD"
+            exit 1
+          fi
       - name: Setup pnpm
         uses: pnpm/action-setup@v6.1.1
       - uses: actions/setup-node@v7.1.0

@@ -33,16 +33,17 @@ interface IEndpointMetaBase {
 
 	readonly prohibitMoved?: boolean;
 
-	readonly limit?: {
-
+	readonly limit?: ({
 		readonly key?: string;
-
-		readonly duration?: number;
-
-		readonly max?: number;
-
+		readonly duration: number;
+		readonly max: number;
 		readonly minInterval?: number;
-	};
+	} | {
+		readonly key?: string;
+		readonly minInterval: number;
+		readonly duration?: never;
+		readonly max?: never;
+	});
 
 	readonly requireFile?: boolean;
 
@@ -59,7 +60,7 @@ interface IEndpointMetaBase {
 	readonly cacheSec?: number;
 }
 
-export type IEndpointMeta = (Omit<IEndpointMetaBase, 'requireCrential' | 'requireModerator' | 'requireAdmin'> & {
+export type IEndpointMeta = (Omit<IEndpointMetaBase, 'requireCredential' | 'requireModerator' | 'requireAdmin'> & {
 	requireCredential?: false,
 	requireAdmin?: false,
 	requireModerator?: false,

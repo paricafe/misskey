@@ -177,22 +177,89 @@ function runLocaleSafety(changedFiles) {
 }
 
 /**
- * @param {string[]} args
- * @returns {string | null | undefined}
+ * @param {string[]} changedFiles
+ * @returns {0 | 1}
  */
-function parseBaseRef(args) {
-	if (args.length === 0) return process.env.MISSKEY_BASE_REF || null;
-	if (args.length === 2 && args[0] === '--base' && args[1] !== '' && !args[1].startsWith('--')) return args[1];
-	return undefined;
+function runSecretsSafety(changedFiles) {
+	const badFiles = changedFiles.filter((file) => {
+		if (/^\.env(?:\.|$)/.test(file) && !file.endsWith('.example')) return true;
+		if (/^\.config\/[^/]+\.ya?ml$/.test(file) && !/example|playwright-devcontainer\.ya?ml/.test(file)) return true;
+		if (/\.(?:pem|key|p12)$/i.test(file)) return true;
+		return false;
+	});
+	if (badFiles.length === 0) {
+		console.log('Secrets safety: PASS');
+		return 0;
+	}
+	for (const file of badFiles) console.error(`forbidden secret/config file in diff: ${file}`);
+	return 1;
+}
+
+/**
+ * @param {string[]} changedFiles
+ * @param {boolean} allowChangelog
+ * @returns {0 | 1}
+ */
+function runChangelogGuard(changedFiles, allowChangelog) {
+	if (allowChangelog || !changedFiles.includes('CHANGELOG.md')) {
+		console.log('Changelog guard: PASS');
+		return 0;
+	}
+	console.error('unexpected edit to CHANGELOG.md (re-run with --allow-changelog only if user explicitly requested)');
+	return 1;
+}
+
+/**
+ * @param {string} label
+ * @param {string} scriptPath
+ * @param {string} base
+ * @param {string} repoRoot
+ * @returns {0 | 1 | 2}
+ */
+function runPolicyScript(label, scriptPath, base, repoRoot) {
+	try {
+		return normalizeStatus(runCommand(process.execPath, [scriptPath, '--base', base], repoRoot));
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		console.error(`${label}: 検査不能 — ${message}`);
+		return 2;
+	}
+}
+
+/**
+ * @param {string[]} args
+ * @returns {{ baseRef: string | null, allowChangelog: boolean } | undefined}
+ */
+function parseArgs(args) {
+	/** @type {string | null} */
+	let baseRef = process.env.MISSKEY_BASE_REF || null;
+	let explicitBase = false;
+	let allowChangelog = false;
+
+	for (let i = 0; i < args.length; i++) {
+		const arg = args[i];
+		if (arg === '--allow-changelog') {
+			allowChangelog = true;
+			continue;
+		}
+		if (arg === '--base') {
+			if (explicitBase || args[i + 1] === undefined || args[i + 1] === '' || args[i + 1].startsWith('--')) return undefined;
+			baseRef = args[++i];
+			explicitBase = true;
+			continue;
+		}
+		return undefined;
+	}
+	return { baseRef, allowChangelog };
 }
 
 /**
  * @returns {number}
  */
 function main() {
-	const baseRef = parseBaseRef(process.argv.slice(2));
-	if (baseRef === undefined) {
-		console.error('usage: node scripts/check-shipping.mjs [--base <ref>]');
+	const parsed = parseArgs(process.argv.slice(2));
+	if (parsed === undefined) {
+		console.error('usage: node scripts/check-shipping.mjs [--base <ref>] [--allow-changelog]');
 		return 2;
 	}
 
@@ -201,20 +268,32 @@ function main() {
 		if (repoRoot === undefined) throw new OperationalError('git リポジトリの外で実行された');
 		process.chdir(repoRoot);
 
-		const base = resolveMergeBase(baseRef);
+		const base = resolveMergeBase(parsed.baseRef);
 		const changedFiles = listChangedFiles(base);
 		const lint = runChangedFileLint(changedFiles, repoRoot);
 		const spdxStatus = runSpdx(base, repoRoot);
 		const localeStatus = runLocaleSafety(changedFiles);
+		const secretsStatus = runSecretsSafety(changedFiles);
+		const changelogStatus = runChangelogGuard(changedFiles, parsed.allowChangelog);
+		const endpointsStatus = runPolicyScript('Endpoints', 'scripts/check-endpoints.mjs', base, repoRoot);
+		const migrationsStatus = runPolicyScript('Migrations policy', 'scripts/check-migrations-policy.mjs', base, repoRoot);
+		const frontendStatus = runPolicyScript('Frontend conventions', 'scripts/check-frontend-conventions.mjs', base, repoRoot);
+
+		const format = (/** @type {0 | 1 | 2} */ s) => (s === 0 ? 'PASS' : s === 1 ? 'FAIL' : 'ERROR');
 
 		console.log('');
 		console.log('Shipping checks:');
-		console.log(`Lint:          ${lint.summary}`);
-		console.log(`SPDX:          ${spdxStatus === 0 ? 'PASS' : spdxStatus === 1 ? 'FAIL' : 'ERROR'}`);
-		console.log(`Locale safety: ${localeStatus === 0 ? 'PASS' : 'FAIL'}`);
+		console.log(`Lint:                 ${lint.summary}`);
+		console.log(`SPDX:                 ${format(spdxStatus)}`);
+		console.log(`Locale safety:        ${localeStatus === 0 ? 'PASS' : 'FAIL'}`);
+		console.log(`Secrets safety:       ${secretsStatus === 0 ? 'PASS' : 'FAIL'}`);
+		console.log(`Changelog guard:      ${changelogStatus === 0 ? 'PASS' : 'FAIL'}`);
+		console.log(`Endpoints:            ${format(endpointsStatus)}`);
+		console.log(`Migrations policy:    ${format(migrationsStatus)}`);
+		console.log(`Frontend conventions: ${format(frontendStatus)}`);
 
-		if (lint.status === 2 || spdxStatus === 2) return 2;
-		if (lint.status === 1 || spdxStatus === 1 || localeStatus === 1) return 1;
+		if (lint.status === 2 || spdxStatus === 2 || endpointsStatus === 2 || migrationsStatus === 2 || frontendStatus === 2) return 2;
+		if (lint.status === 1 || spdxStatus === 1 || localeStatus === 1 || secretsStatus === 1 || changelogStatus === 1 || endpointsStatus === 1 || migrationsStatus === 1 || frontendStatus === 1) return 1;
 		return 0;
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
