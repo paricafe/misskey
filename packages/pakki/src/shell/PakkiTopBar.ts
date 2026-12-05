@@ -96,6 +96,7 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		className: styles.filterPopover,
 		role: 'menu',
 		'aria-label': i18n.ts.filter,
+		'data-pakki-timeline-filter-menu': 'true',
 	},
 	h('button', {
 		type: 'button',
@@ -299,6 +300,7 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 						'aria-label': i18n.ts.filter,
 						'aria-expanded': filterOpen,
 						'aria-haspopup': 'menu',
+						'data-pakki-timeline-filter-trigger': 'true',
 						title: i18n.ts.filter,
 						onClick: () => onSetOverlay(filterOpen ? { kind: 'none' } : { kind: 'timelineFilter' }),
 					}, h('i', { className: 'ti ti-adjustments' })),
@@ -328,6 +330,7 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 					'aria-label': i18n.ts.filter,
 					'aria-expanded': filterOpen,
 					'aria-haspopup': 'menu',
+					'data-pakki-timeline-filter-trigger': 'true',
 					title: i18n.ts.filter,
 					onClick: () => onSetOverlay(filterOpen ? { kind: 'none' } : { kind: 'timelineFilter' }),
 				}, h('i', { className: 'ti ti-adjustments' })),

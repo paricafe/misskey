@@ -993,6 +993,63 @@ describe('PakkiApp React 19 shell', () => {
 		});
 		expect(container.querySelector('button[data-pakki-timeline-add="true"]')).toBeNull();
 	});
+
+	test('dismisses top-bar + and filter menus cleanly on outside click without click-through onto underlying buttons', async () => {
+		const { container } = await mountPakkiApp(makeSnapshot());
+		const underlyingBtn = window.document.createElement('button');
+		underlyingBtn.type = 'button';
+		underlyingBtn.textContent = 'Underlying note link';
+		const underlyingClick = vi.fn();
+		const underlyingPointerDown = vi.fn();
+		underlyingBtn.addEventListener('pointerdown', underlyingPointerDown);
+		underlyingBtn.addEventListener('click', underlyingClick);
+		container.appendChild(underlyingBtn);
+
+		vi.useFakeTimers();
+		try {
+			const addBtn = container.querySelector<HTMLButtonElement>('button[data-pakki-timeline-add="true"]')!;
+			await act(async () => {
+				addBtn.click();
+				await Promise.resolve();
+			});
+			expect(container.querySelector('[data-pakki-timeline-customizer="true"]')).not.toBeNull();
+
+			await act(async () => {
+				underlyingBtn.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true }));
+				underlyingBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+			});
+			expect(container.querySelector('[data-pakki-timeline-customizer="true"]')).toBeNull();
+			expect(underlyingPointerDown).not.toHaveBeenCalled();
+			expect(underlyingClick).not.toHaveBeenCalled();
+
+			act(() => {
+				vi.advanceTimersByTime(360);
+			});
+
+			const filterBtn = container.querySelector<HTMLButtonElement>('button[data-pakki-timeline-filter-trigger="true"]')!;
+			await act(async () => {
+				filterBtn.click();
+				await Promise.resolve();
+			});
+			expect(container.querySelector('[data-pakki-timeline-filter-menu="true"]')).not.toBeNull();
+
+			await act(async () => {
+				underlyingBtn.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true }));
+				underlyingBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+			});
+			expect(container.querySelector('[data-pakki-timeline-filter-menu="true"]')).toBeNull();
+			expect(underlyingPointerDown).not.toHaveBeenCalled();
+			expect(underlyingClick).not.toHaveBeenCalled();
+
+			act(() => {
+				vi.advanceTimersByTime(360);
+			});
+			underlyingBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+			expect(underlyingClick).toHaveBeenCalledTimes(1);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });
 
 describe('usePakkiRenote', () => {

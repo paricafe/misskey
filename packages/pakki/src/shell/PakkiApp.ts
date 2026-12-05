@@ -31,6 +31,7 @@ import {
 } from '../core/route-registry.js';
 import type { PakkiBridge, PakkiOverlayState, PakkiSlotTargets } from '../core/types.js';
 import { PakkiOverlayHost } from '../overlays/PakkiOverlayHost.js';
+import { installPakkiClickSwallower } from '../note/pakki-note-drawer-utils.js';
 
 type PakkiAppProps = {
 	bridge: PakkiBridge;
@@ -39,6 +40,33 @@ type PakkiAppProps = {
 };
 
 const LEFT_EDGE_SWIPE_THRESHOLD_PX = 28;
+const POPOVER_SWALLOW_EVENTS = [
+	'pointerdown',
+	'pointerup',
+	'mousedown',
+	'mouseup',
+	'touchstart',
+	'touchend',
+	'selectstart',
+	'click',
+	'contextmenu',
+] as const;
+
+function resolvePopoverDismissSelectors(kind: PakkiOverlayState['kind']): string | null {
+	if (kind === 'timelineFilter') {
+		return '[data-pakki-timeline-filter-menu="true"], [data-pakki-timeline-filter-trigger="true"]';
+	}
+	if (kind === 'timelineCustomize') {
+		return '[data-pakki-timeline-customizer="true"], [data-pakki-timeline-add="true"]';
+	}
+	return null;
+}
+
+function resolveEventTargetElement(target: EventTarget | null): Element | null {
+	if (target instanceof Element) return target;
+	if (target instanceof Node) return target.parentElement;
+	return null;
+}
 
 function isEditableElement(target: EventTarget | null): boolean {
 	if (!(target instanceof HTMLElement)) return false;
@@ -508,6 +536,39 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRoute
 	}, [finishStageDrag, isMobile, snapshot.viewport]);
 
 	useEffect(() => {
+		const insideSelector = resolvePopoverDismissSelectors(overlay.kind);
+		if (!insideSelector) return;
+
+		let stopSwallow: (() => void) | null = null;
+		const dismissFromOutside = (ev: Event) => {
+			const targetEl = resolveEventTargetElement(ev.target);
+			if (targetEl && targetEl.closest(insideSelector) != null) return;
+			ev.preventDefault();
+			ev.stopPropagation();
+			ev.stopImmediatePropagation?.();
+			stopSwallow?.();
+			stopSwallow = installPakkiClickSwallower({
+				durationMs: 320,
+				ignoreSelector: insideSelector,
+				events: POPOVER_SWALLOW_EVENTS,
+			});
+			setOverlay({ kind: 'none' });
+		};
+
+		const opts: AddEventListenerOptions = { capture: true, passive: false };
+		const dismissEvents = ['pointerdown', 'touchstart', 'mousedown', 'click', 'contextmenu'] as const;
+		for (const type of dismissEvents) {
+			window.addEventListener(type, dismissFromOutside, opts);
+		}
+		return () => {
+			for (const type of dismissEvents) {
+				window.removeEventListener(type, dismissFromOutside, true);
+			}
+			// Keep short trailing click swallower alive if dismissal happened mid-gesture.
+		};
+	}, [overlay.kind]);
+
+	useEffect(() => {
 		if (prevPathRef.current === snapshot.fullPath) return;
 		prevPathRef.current = snapshot.fullPath;
 		finishStageDrag({ kind: 'none' });
@@ -552,14 +613,6 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRoute
 		ref: shellElRef,
 		className: cx(shellStyles.shell, drawerOpen && shellStyles.shellLocked),
 		'data-pakki-shell': 'true',
-		onClick: (ev) => {
-			if (overlay.kind === 'timelineFilter' || overlay.kind === 'timelineCustomize') {
-				const target = ev.target;
-				if (target instanceof Element && !target.closest('[aria-haspopup="menu"], [aria-haspopup="dialog"], [role="dialog"], [role="menu"]')) {
-					setOverlay({ kind: 'none' });
-				}
-			}
-		},
 	},
 	h('div', {
 		className: cx(shellStyles.layout, wideLayout && shellStyles.layoutWide),
