@@ -5,7 +5,8 @@
 
 import { Fragment, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { pakkiI18n } from '../core/runtime.js';
+import { pakkiApi } from '../core/api-client.js';
+import { copyPakkiClipboardText, pakkiI18n } from '../core/runtime.js';
 import { h } from '../shell/h.js';
 import type { PakkiSelectItem, PakkiSelectOptionValue } from '../ui/PakkiSelect.js';
 import { PakkiDialog, PakkiWaitingDialog } from './PakkiDialog.js';
@@ -322,4 +323,139 @@ export function pakkiOpenLightbox(
 			options?.onClosed?.();
 		},
 	}));
+}
+
+export type PakkiApiDialogCustomErrors = Record<string, { title?: string; text: string }>;
+
+type PakkiApiErrorLike = {
+	id?: string;
+	code?: string;
+	message?: string;
+	info?: unknown;
+};
+
+function formatUnknownError(err: unknown): string {
+	if (err instanceof Error) return err.message;
+	if (err && typeof err === 'object') {
+		const obj = err as PakkiApiErrorLike;
+		const parts = [obj.message, obj.code, obj.id].filter((part): part is string => typeof part === 'string' && part.length > 0);
+		if (parts.length > 0) return parts.join('\n');
+	}
+	return String(err ?? pakkiI18n.ts.somethingHappened);
+}
+
+export function pakkiPromiseDialog<T>(
+	promise: Promise<T>,
+	text?: string,
+	onSuccess?: (res: T) => void,
+	onFailure?: (err: unknown) => void,
+): Promise<T> {
+	let showing = true;
+	let isSuccess = false;
+	const renderDialog = (dispose: () => void) => h(PakkiWaitingDialog, {
+		success: isSuccess,
+		showing,
+		text: text ?? null,
+		onClosed: dispose,
+	});
+	const handle = mountPakkiOverlay(renderDialog);
+
+	promise.then((res) => {
+		if (onSuccess) {
+			showing = false;
+			handle.update(renderDialog);
+			onSuccess(res);
+		} else {
+			isSuccess = true;
+			handle.update(renderDialog);
+			if (typeof window !== 'undefined') {
+				window.setTimeout(() => {
+					showing = false;
+					handle.update(renderDialog);
+				}, 1000);
+			} else {
+				showing = false;
+				handle.update(renderDialog);
+			}
+		}
+	}).catch((err) => {
+		showing = false;
+		handle.update(renderDialog);
+		if (onFailure) {
+			onFailure(err);
+		} else {
+			void pakkiAlert({
+				type: 'error',
+				text: formatUnknownError(err),
+			});
+		}
+	});
+
+	return promise;
+}
+
+export function pakkiApiWithDialog<T = unknown>(
+	endpoint: string,
+	params?: Record<string, unknown>,
+	customErrors?: PakkiApiDialogCustomErrors,
+): Promise<T> {
+	const promise = pakkiApi<T>(endpoint, params);
+	void pakkiPromiseDialog(
+		promise,
+		undefined,
+		undefined,
+		async (rawErr) => {
+			const err = (rawErr && typeof rawErr === 'object' ? rawErr : {}) as PakkiApiErrorLike;
+			const message = typeof err.message === 'string' ? err.message : pakkiI18n.ts.somethingHappened;
+			const id = typeof err.id === 'string' ? err.id : '';
+			const code = typeof err.code === 'string' ? err.code : '';
+			let title: string | undefined;
+			let text = id ? `${message}\n${id}` : message;
+
+			if (code === 'INTERNAL_ERROR') {
+				title = pakkiI18n.ts.internalServerError;
+				text = pakkiI18n.ts.internalServerErrorDescription;
+				const date = new Date().toISOString();
+				const { result } = await pakkiActions({
+					type: 'error',
+					title,
+					text,
+					actions: [
+						{ value: 'ok', text: pakkiI18n.ts.gotIt, primary: true },
+						{ value: 'copy', text: pakkiI18n.ts.copyErrorInfo },
+					],
+				});
+				if (result === 'copy') {
+					copyPakkiClipboardText(`Endpoint: ${endpoint}\nInfo: ${JSON.stringify(err.info)}\nDate: ${date}`);
+				}
+				return;
+			}
+			if (code === 'RATE_LIMIT_EXCEEDED') {
+				title = pakkiI18n.ts.cannotPerformTemporary;
+				text = pakkiI18n.ts.cannotPerformTemporaryDescription;
+			} else if (code === 'INVALID_PARAM') {
+				title = pakkiI18n.ts.invalidParamError;
+				text = pakkiI18n.ts.invalidParamErrorDescription;
+			} else if (code === 'ROLE_PERMISSION_DENIED') {
+				title = pakkiI18n.ts.permissionDeniedError;
+				text = pakkiI18n.ts.permissionDeniedErrorDescription;
+			} else if (code.startsWith('TOO_MANY')) {
+				title = pakkiI18n.ts.youCannotCreateAnymore;
+				text = `${pakkiI18n.ts.error}: ${id}`;
+			} else if (message.startsWith('Unexpected token')) {
+				title = pakkiI18n.ts.gotInvalidResponseError;
+				text = pakkiI18n.ts.gotInvalidResponseErrorDescription;
+			} else if (customErrors && id && customErrors[id] != null) {
+				title = customErrors[id].title;
+				text = customErrors[id].text;
+			}
+
+			void pakkiAlert({
+				type: 'error',
+				title,
+				text,
+			});
+		},
+	);
+	return promise;
 }

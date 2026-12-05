@@ -30,6 +30,7 @@ export {
 } from './core/entity-store.js';
 export type { PakkiStoredUser } from './core/entity-store.js';
 export * from './core/host-context.js';
+export * from './core/settings-context.js';
 export * from './core/route-registry.js';
 export * from './shell/h.js';
 export * from './shell/drawer-gesture.js';

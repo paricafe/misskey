@@ -83,14 +83,16 @@ export function PakkiFollowButton({
 	mini = false,
 	full = false,
 	large = false,
-	confirmFollow = true,
-	withReplies = true,
+	confirmFollow,
+	withReplies,
 	className,
 	style,
 	onUpdateUser,
 }: PakkiFollowButtonProps) {
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
+	const resolvedConfirmFollow = confirmFollow ?? snapshot?.alwaysConfirmFollow ?? true;
+	const resolvedWithReplies = withReplies ?? snapshot?.defaultFollowWithReplies ?? true;
 
 	const [isFollowing, setIsFollowing] = useState<boolean | undefined>(user.isFollowing);
 	const [hasPendingFollowRequestFromYou, setHasPendingFollowRequestFromYou] = useState<boolean | undefined>(
@@ -200,7 +202,7 @@ export function PakkiFollowButton({
 				setHasPendingFollowRequestFromYou(false);
 				onUpdateUser?.({ ...user, hasPendingFollowRequestFromYou: false });
 			} else {
-				if (confirmFollow) {
+				if (resolvedConfirmFollow) {
 					const { canceled } = await pakkiConfirm({
 						type: 'question',
 						text: pakkiI18n.tsx.followConfirm({ name: displayName }),
@@ -210,20 +212,20 @@ export function PakkiFollowButton({
 
 				const res = await pakkiApi<Misskey.entities.UserDetailed | undefined>('following/create', {
 					userId: user.id,
-					withReplies,
+					withReplies: resolvedWithReplies,
 				});
 				if (!mountedRef.current) return;
 				if (res && typeof res === 'object' && 'isFollowing' in res) {
 					setIsFollowing(Boolean(res.isFollowing));
 					setHasPendingFollowRequestFromYou(Boolean(res.hasPendingFollowRequestFromYou));
-					onUpdateUser?.({ ...res, withReplies });
+					onUpdateUser?.({ ...res, withReplies: resolvedWithReplies });
 				} else if (user.isLocked) {
 					setHasPendingFollowRequestFromYou(true);
-					onUpdateUser?.({ ...user, hasPendingFollowRequestFromYou: true, withReplies });
+					onUpdateUser?.({ ...user, hasPendingFollowRequestFromYou: true, withReplies: resolvedWithReplies });
 				} else {
 					setIsFollowing(true);
 					setHasPendingFollowRequestFromYou(false);
-					onUpdateUser?.({ ...user, isFollowing: true, hasPendingFollowRequestFromYou: false, withReplies });
+					onUpdateUser?.({ ...user, isFollowing: true, hasPendingFollowRequestFromYou: false, withReplies: resolvedWithReplies });
 				}
 			}
 		} catch (err) {
@@ -235,14 +237,14 @@ export function PakkiFollowButton({
 		}
 	}, [
 		bridge,
-		confirmFollow,
 		hasPendingFollowRequestFromYou,
 		isFollowing,
 		onUpdateUser,
+		resolvedConfirmFollow,
+		resolvedWithReplies,
 		snapshot,
 		user,
 		wait,
-		withReplies,
 	]);
 
 	const showText = Boolean(full && !mini);

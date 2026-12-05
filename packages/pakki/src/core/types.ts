@@ -152,6 +152,9 @@ export type PakkiSnapshot = {
 	allowSignup: boolean;
 	pakkiFont: PakkiFontPreset;
 	pakkiContrast: PakkiContrastLevel;
+	alwaysConfirmFollow?: boolean;
+	defaultFollowWithReplies?: boolean;
+	devMode?: boolean;
 };
 
 export type PakkiAttachedFile = {
@@ -315,6 +318,15 @@ export type PakkiBridgeActions = {
 	openPostWithHashtag?: (tag: string) => Promise<void>;
 	pickUserWithOptions?: (opts?: { includeSelf?: boolean; localOnly?: boolean }) => Promise<PakkiUserLite | null>;
 	getServerContextNote?: (noteId: string) => Misskey.entities.Note | null;
+	getServerContextUser?: (username: string, host: string | null) => Misskey.entities.UserDetailed | null;
+	openUserMenu?: (
+		anchorEl: HTMLElement | null,
+		user: Misskey.entities.UserDetailed,
+		onMutated?: (patch: Partial<Misskey.entities.UserDetailed>) => void,
+	) => Promise<void>;
+	triggerConfetti?: (options?: { duration?: number }) => void;
+	claimAchievement?: (name: string) => void;
+	triggerHaptic?: () => void;
 };
 
 export type PakkiBridge = {

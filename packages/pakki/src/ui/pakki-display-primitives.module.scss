@@ -1,0 +1,185 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.objectView {
+	display: inline;
+	font-size: 0.9em;
+	line-height: 1.5;
+	font-variant-numeric: tabular-nums;
+}
+
+.nullVal,
+.emptyVal {
+	display: inline;
+	opacity: 0.7;
+}
+
+.booleanVal {
+	display: inline;
+	color: var(--MI_THEME-codeBoolean);
+}
+
+.booleanTrue {
+	font-weight: 700;
+}
+
+.booleanFalse {
+	opacity: 0.75;
+}
+
+.stringVal {
+	display: inline;
+	color: var(--MI_THEME-codeString);
+	word-break: break-all;
+}
+
+.numberVal {
+	display: inline;
+	color: var(--MI_THEME-codeNumber);
+}
+
+.collection {
+	display: inline;
+}
+
+.arrayElement {
+	display: block;
+	padding-left: 16px;
+}
+
+.kvRow {
+	display: block;
+	padding-left: 16px;
+}
+
+.kvToggle {
+	width: 16px;
+	color: var(--MI_THEME-accent);
+	visibility: hidden;
+}
+
+.kvToggleVisible {
+	visibility: visible;
+}
+
+.kvKey {
+	display: inline;
+	margin-right: 8px;
+}
+
+.kvVal {
+	display: inline;
+}
+
+.omitRoot {
+	--MI-stickyTop: 0px;
+}
+
+.omitCollapsed {
+	position: relative;
+	overflow: hidden;
+}
+
+.omitFade {
+	display: block;
+	position: absolute;
+	z-index: 10;
+	bottom: 0;
+	left: 0;
+	width: 100%;
+	height: 64px;
+	background: linear-gradient(0deg, var(--pakki-surface, var(--MI_THEME-panel)), color(from var(--pakki-surface, var(--MI_THEME-panel)) srgb r g b / 0));
+}
+
+.omitFadeLabel {
+	display: inline-block;
+	background: var(--pakki-surface-control, var(--MI_THEME-panel));
+	padding: 6px 12px;
+	font-size: 0.8em;
+	border-radius: 999px;
+	box-shadow: 0 2px 6px rgb(0 0 0 / 18%);
+	transition: background-color 140ms var(--pakki-ease-out, ease-out);
+}
+
+.omitFade:hover .omitFadeLabel {
+	background: var(--pakki-surface-control-hover, var(--MI_THEME-panelHighlight));
+}
+
+.roleRoot {
+	display: flex;
+	align-items: center;
+	text-decoration: none;
+	color: inherit;
+}
+
+.roleModIcon {
+	margin: 0 12px;
+	flex-shrink: 0;
+}
+
+.roleModPublic {
+	color: var(--MI_THEME-success);
+}
+
+.roleModPrivate {
+	color: var(--MI_THEME-warn);
+}
+
+.roleBody {
+	display: block;
+	flex: 1;
+	min-width: 0;
+	padding: 14px 18px;
+	border-left: solid 6px var(--role-color, var(--MI_THEME-accent));
+	border-radius: var(--pakki-radius-sm, 8px);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-nested, var(--MI_THEME-panel));
+	transition: background-color 140ms var(--pakki-ease-out, ease-out);
+
+	&:hover {
+		background: var(--pakki-surface-hover, var(--MI_THEME-panelHighlight));
+	}
+}
+
+.roleTitle {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.roleIcon {
+	display: inline-flex;
+	align-items: center;
+	flex-shrink: 0;
+}
+
+.roleBadge {
+	height: 1.3em;
+	vertical-align: -20%;
+}
+
+.roleName {
+	font-weight: 700;
+}
+
+.roleUsers {
+	margin-left: auto;
+	opacity: 0.7;
+	font-size: 0.85em;
+	font-variant-numeric: tabular-nums;
+}
+
+.roleDescription {
+	opacity: 0.75;
+	font-size: 0.85em;
+	margin-top: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.omitFadeLabel,
+	.roleBody {
+		transition: none;
+	}
+}

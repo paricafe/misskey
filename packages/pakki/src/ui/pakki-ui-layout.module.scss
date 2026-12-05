@@ -152,6 +152,36 @@
 	}
 }
 
+.avatarDecoration {
+	position: absolute;
+	z-index: 1;
+	top: -50%;
+	left: -50%;
+	width: 200%;
+	pointer-events: none;
+	user-select: none;
+	-webkit-user-drag: none;
+}
+
+.avatarDecorationBlink {
+	animation: pakkiAvatarDecoBlink 1s infinite;
+}
+
+@keyframes pakkiAvatarDecoBlink {
+	0%, 100% {
+		filter: brightness(2);
+	}
+	50% {
+		filter: brightness(1);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.avatarDecorationBlink {
+		animation: none;
+	}
+}
+
 /* ============================================================
  * PakkiTabs (1:1 MkTabs & MkPageHeader.tabs under data-ui='pakki')
  * ============================================================ */

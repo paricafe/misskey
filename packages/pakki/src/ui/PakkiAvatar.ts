@@ -12,6 +12,15 @@ import { shouldAnimatePakki } from '../core/pakki-motion.js';
 import { PakkiUserOnlineIndicator } from './PakkiUserOnlineIndicator.js';
 import styles from './pakki-ui-layout.module.scss';
 
+export type PakkiAvatarDecorationItem = {
+	url: string;
+	angle?: number;
+	flipH?: boolean;
+	offsetX?: number;
+	offsetY?: number;
+	blink?: boolean;
+};
+
 export type PakkiAvatarUser = {
 	id?: string;
 	username: string;
@@ -19,6 +28,7 @@ export type PakkiAvatarUser = {
 	host?: string | null;
 	avatarUrl?: string | null;
 	avatarBlurhash?: string | null;
+	avatarDecorations?: readonly PakkiAvatarDecorationItem[];
 	isCat?: boolean | null;
 	onlineStatus?: 'online' | 'active' | 'offline' | 'unknown' | string | null;
 };
@@ -29,6 +39,7 @@ export type PakkiAvatarProps = {
 	link?: boolean;
 	preview?: boolean;
 	indicator?: boolean;
+	decorations?: readonly PakkiAvatarDecorationItem[];
 	forceShowDecoration?: boolean;
 	staticImageUrl?: string | null;
 	className?: string;
@@ -54,6 +65,8 @@ export function PakkiAvatar({
 	link = false,
 	preview = false,
 	indicator = false,
+	decorations,
+	forceShowDecoration = false,
 	staticImageUrl,
 	className,
 	style,
@@ -110,6 +123,10 @@ export function PakkiAvatar({
 		...style,
 	};
 
+	const activeDecorations = forceShowDecoration
+		? (decorations ?? user.avatarDecorations ?? [])
+		: [];
+
 	const innerChildren = [
 		src && h('img', {
 			key: 'img',
@@ -131,6 +148,25 @@ export function PakkiAvatar({
 		h('div', { className: styles.avatarEarLeft }),
 		h('div', { className: styles.avatarEarRight }),
 		),
+		...activeDecorations.map((dec, idx) => {
+			const angle = dec.angle ?? 0;
+			const scaleX = dec.flipH ? -1 : 1;
+			const offsetX = dec.offsetX ?? 0;
+			const offsetY = dec.offsetY ?? 0;
+			return h('img', {
+				key: `deco-${idx}`,
+				className: cx(styles.avatarDecoration, dec.blink && styles.avatarDecorationBlink),
+				src: dec.url,
+				alt: '',
+				draggable: false,
+				'data-pakki-avatar-decoration': 'true',
+				style: {
+					rotate: angle === 0 ? undefined : `${angle * 360}deg`,
+					scale: scaleX === 1 ? undefined : `${scaleX} 1`,
+					translate: offsetX === 0 && offsetY === 0 ? undefined : `${offsetX * 100}% ${offsetY * 100}%`,
+				},
+			});
+		}),
 	];
 
 	const previewHandlers = preview && user.id

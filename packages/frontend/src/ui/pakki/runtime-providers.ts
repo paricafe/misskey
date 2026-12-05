@@ -17,7 +17,9 @@ import { PakkiNoteProvider } from '@pakki/note/note-context.js';
 import type { PakkiNoteContextValue, PakkiUrlPreviewSummary } from '@pakki/note/note-context.js';
 import { PakkiPostFormProvider } from '@pakki/composer/composer-context.js';
 import type { PakkiPostFormRuntime } from '@pakki/composer/composer-context.js';
+import { PakkiSettingsProvider } from '@pakki/core/settings-context.js';
 import type { PakkiMenuItemInput, PakkiMenuRadioValue } from '@pakki/overlays/pakki-menu-types.js';
+import { createFrontendPakkiSettingsBridge } from './settings-bridge.js';
 import type { MenuItem as VueMenuItem } from '@/types/menu.js';
 import type { Content as LightboxContent } from '@/components/MkLightbox.item.vue';
 import MkReactionEffect from '@/components/MkReactionEffect.vue';
@@ -307,6 +309,13 @@ function trackProviderReactiveDeps(): void {
 
 export function PakkiFrontendProviders({ children }: { children?: ReactNode }) {
 	const [version, setVersion] = useState(0);
+	const settingsHandle = useMemo(() => createFrontendPakkiSettingsBridge(), []);
+
+	useEffect(() => {
+		return () => {
+			settingsHandle.dispose();
+		};
+	}, [settingsHandle]);
 
 	useEffect(() => {
 		let initialized = false;
@@ -642,15 +651,19 @@ export function PakkiFrontendProviders({ children }: { children?: ReactNode }) {
 	}, [version]);
 
 	return createElement(
-		PakkiMfmProvider,
-		{ value: mfmValue },
+		PakkiSettingsProvider,
+		{ value: settingsHandle.bridge },
 		createElement(
-			PakkiDriveProvider,
-			{ value: driveValue },
+			PakkiMfmProvider,
+			{ value: mfmValue },
 			createElement(
-				PakkiNoteProvider,
-				{ value: noteValue },
-				createElement(PakkiPostFormProvider, { value: composerValue }, children),
+				PakkiDriveProvider,
+				{ value: driveValue },
+				createElement(
+					PakkiNoteProvider,
+					{ value: noteValue },
+					createElement(PakkiPostFormProvider, { value: composerValue }, children),
+				),
 			),
 		),
 	);
