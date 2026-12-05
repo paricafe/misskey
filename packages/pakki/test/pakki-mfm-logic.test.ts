@@ -49,7 +49,7 @@ describe('Batch 1.3 MFM & Morph Popover pure logic', () => {
 		expect(toUnicodeHost('invalid host with spaces')).toBe('invalid host with spaces');
 	});
 
-	it('parses hex & rgb(a) theme colors and computes domain luminance stroke styles', () => {
+	it('parses hex & rgb(a) theme colors and computes plain domain color styles without stroke', () => {
 		expect(parseCssColorRgb('#f0a')).toEqual([255, 0, 170]);
 		expect(parseCssColorRgb('#11223344')).toEqual([17, 34, 51]);
 		expect(parseCssColorRgb('rgba(12, 34, 56, 0.7)')).toEqual([12, 34, 56]);
@@ -60,11 +60,16 @@ describe('Batch 1.3 MFM & Morph Popover pure logic', () => {
 		expect(getRelativeLuminance([255, 255, 255])).toBeCloseTo(1, 6);
 
 		const darkStyle = getInstanceDomainStyle('#1e3a8a');
-		expect(darkStyle?.WebkitTextStroke).toBe('0.4px rgba(255, 255, 255, 0.55)');
-		expect(darkStyle?.paintOrder).toBe('stroke fill');
+		expect(darkStyle?.color).toBe('#1e3a8a');
+		expect(darkStyle?.opacity).toBe(1);
+		expect(darkStyle?.WebkitTextStroke).toBeUndefined();
+		expect(darkStyle?.paintOrder).toBeUndefined();
 
-		const lightStyle = getInstanceDomainStyle('#fef08a');
-		expect(lightStyle?.WebkitTextStroke).toBe('0.4px rgba(0, 0, 0, 0.55)');
+		const lightStyle = getInstanceDomainStyle(' #fef08a ');
+		expect(lightStyle?.color).toBe('#fef08a');
+		expect(lightStyle?.opacity).toBe(1);
+		expect(lightStyle?.WebkitTextStroke).toBeUndefined();
+		expect(lightStyle?.paintOrder).toBeUndefined();
 		expect(getInstanceDomainStyle(null)).toBeNull();
 	});
 

@@ -95,13 +95,8 @@ export function getInstanceNameStyle(themeColor: string | null | undefined, isDa
 export function getInstanceDomainStyle(themeColor: string | null | undefined): CSSProperties | null {
 	const rgb = parseCssColorRgb(themeColor);
 	if (!rgb) return null;
-	const luminance = getRelativeLuminance(rgb);
-	const isLightColor = luminance > 0.55;
-	const edgeColor = isLightColor ? 'rgba(0, 0, 0, 0.55)' : 'rgba(255, 255, 255, 0.55)';
 	return {
 		color: themeColor!.trim(),
-		WebkitTextStroke: `0.4px ${edgeColor}`,
-		paintOrder: 'stroke fill',
 		opacity: 1,
 	};
 }

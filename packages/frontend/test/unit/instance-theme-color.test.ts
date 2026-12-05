@@ -21,17 +21,21 @@ describe('instance-theme-color', () => {
 		expect(parseCssColorRgb('not-a-color')).toBeNull();
 	});
 
-	test('uses thin contrast edge without text shadow for bright and dark instance colors', () => {
+	test('returns plain theme color styles without contrast stroke on instance domains', () => {
 		expect(getInstanceDomainStyle(null)).toBeNull();
 
 		const bright = getInstanceDomainStyle('#f5f7a0')!;
 		expect(bright.color).toBe('#f5f7a0');
-		expect(bright.WebkitTextStroke).toBe('0.4px rgba(0, 0, 0, 0.55)');
+		expect(bright.opacity).toBe(1);
+		expect(bright.WebkitTextStroke).toBeUndefined();
+		expect(bright.paintOrder).toBeUndefined();
 		expect(bright.textShadow).toBeUndefined();
 
 		const dark = getInstanceDomainStyle('#123456')!;
 		expect(dark.color).toBe('#123456');
-		expect(dark.WebkitTextStroke).toBe('0.4px rgba(255, 255, 255, 0.55)');
+		expect(dark.opacity).toBe(1);
+		expect(dark.WebkitTextStroke).toBeUndefined();
+		expect(dark.paintOrder).toBeUndefined();
 		expect(dark.textShadow).toBeUndefined();
 		expect(getRelativeLuminance([18, 52, 86])).toBeLessThan(0.55);
 	});
