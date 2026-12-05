@@ -7,6 +7,29 @@ export * from './core/types.js';
 export * from './core/runtime.js';
 export * from './core/pakki-palette.js';
 export * from './core/pakki-copy.js';
+export * from './core/storage.js';
+export * from './core/font-size.js';
+export * from './core/pakki-locks.js';
+export * from './core/pakki-motion.js';
+export * from './core/api-client.js';
+export {
+	clearPakkiEntityStore,
+	getPakkiNote,
+	getPakkiUser,
+	ingestPakkiNotes,
+	ingestPakkiUsers,
+	isPakkiNoteDeleted,
+	markPakkiNoteDeleted,
+	patchPakkiNote,
+	subscribePakkiNote as subscribePakkiEntityNote,
+	subscribePakkiNoteDeleted,
+	subscribePakkiUser,
+	usePakkiNote,
+	usePakkiUser,
+} from './core/entity-store.js';
+export type { PakkiStoredUser } from './core/entity-store.js';
+export * from './core/host-context.js';
+export * from './core/route-registry.js';
 export * from './shell/h.js';
 export * from './shell/drawer-gesture.js';
 export * from './shell/layout-rules.js';

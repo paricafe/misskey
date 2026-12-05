@@ -14,7 +14,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<XAnnouncements v-if="$i"/>
 	</Teleport>
 
-	<Teleport v-if="slots.page && slots.page.isConnected" :to="slots.page">
+	<Teleport v-if="slots.page && slots.page.isConnected && !isReactManagedRoute" :to="slots.page">
 		<div :class="$style.pageHost" @contextmenu.stop="onContextmenu">
 			<StackingRouterView v-if="prefer.s['experimental.stackingRouterView']" :class="$style.content"/>
 			<RouterView v-else :class="$style.content"/>
@@ -28,12 +28,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, provide, ref, shallowRef, useTemplateRef } from 'vue';
 import { createRoot } from 'react-dom/client';
+import type * as Misskey from 'misskey-js';
 import { instanceName } from '@@/js/config.js';
 import { isLink } from '@@/js/is-link.js';
 import XCommon from './_common_/common.vue';
 import type { Root } from 'react-dom/client';
 import type { PageMetadata } from '@/page.js';
 import type { PakkiSlotTargets } from '@pakki/core/types.js';
+import type { PakkiChannelConnection } from '@pakki/core/api-client.js';
 import XPreferenceRestore from '@/ui/_common_/PreferenceRestore.vue';
 import XReloadSuggestion from '@/ui/_common_/ReloadSuggestion.vue';
 import XThemePreviewing from '@/ui/_common_/ThemePreviewing.vue';
@@ -48,7 +50,12 @@ import { prefer } from '@/preferences.js';
 import { shouldSuggestRestoreBackup } from '@/preferences/utility.js';
 import { DI } from '@/di.js';
 import { shouldSuggestReload } from '@/utility/reload-suggest.js';
+import { misskeyApi, misskeyApiGet } from '@/utility/misskey-api.js';
+import { uploadFile } from '@/utility/drive.js';
+import { useStream } from '@/stream.js';
 import { getCachedThreadConversation } from '@/utility/thread-conversation-cache.js';
+import { setPakkiApiRuntime } from '@pakki/core/api-client.js';
+import { isPakkiReactRoute, subscribePakkiReactRoutes } from '@pakki/core/route-registry.js';
 import { setPakkiI18n, setPakkiThreadConversationLookup } from '@pakki/core/runtime.js';
 import { h } from '@pakki/shell/h.js';
 import { PakkiApp } from '@pakki/shell/PakkiApp.js';
@@ -103,6 +110,95 @@ function ensurePakkiSerifFontLoaded(): void {
 setPakkiI18n(createFrontendPakkiI18n());
 setPakkiThreadConversationLookup(getCachedThreadConversation);
 
+const hostNoteListeners = new Map<string, Set<(type: string, body: unknown) => void>>();
+let hostStreamNoteBound = false;
+
+function handleHostNoteUpdated(data: Parameters<Misskey.StreamEvents['noteUpdated']>[0]) {
+	const set = hostNoteListeners.get(data.id);
+	if (!set) return;
+	for (const fn of [...set]) {
+		fn(data.type, data.body);
+	}
+}
+
+function handleHostStreamConnected() {
+	const stream = useStream();
+	for (const noteId of hostNoteListeners.keys()) {
+		stream.send('sr', { id: noteId });
+	}
+}
+
+setPakkiApiRuntime({
+	request: <T = unknown>(endpoint: string, params: Record<string, unknown> = {}, signal?: AbortSignal): Promise<T> => (
+		misskeyApi(endpoint as keyof Misskey.Endpoints, { ...params } as never, undefined, signal) as Promise<T>
+	),
+	requestGet: <T = unknown>(endpoint: string, params: Record<string, unknown> = {}): Promise<T> => (
+		misskeyApiGet(endpoint as keyof Misskey.Endpoints, { ...params } as never) as Promise<T>
+	),
+	uploadFile: (file, folderId) => uploadFile(file, { folderId }).filePromise,
+	connectChannel: (channel, params): PakkiChannelConnection => {
+		const stream = useStream();
+		const conn = stream.useChannel(channel as keyof Misskey.Channels, params as never);
+		const listenerMap = new Map<(payload: unknown) => void, (...args: unknown[]) => void>();
+		return {
+			on(event, cb) {
+				if (listenerMap.has(cb)) return;
+				const fn = (payload: unknown) => cb(payload);
+				listenerMap.set(cb, fn);
+				(conn.on as (ev: string, listener: (...args: unknown[]) => void) => void)(event, fn);
+			},
+			off(event, cb) {
+				const fn = listenerMap.get(cb);
+				if (!fn) return;
+				listenerMap.delete(cb);
+				(conn.off as (ev: string, listener: (...args: unknown[]) => void) => void)(event, fn);
+			},
+			send(type, body) {
+				(conn.send as (t: string, b?: unknown) => void)(type, body);
+			},
+			dispose() {
+				listenerMap.clear();
+				conn.dispose();
+			},
+		};
+	},
+	subscribeNote: (noteId, onUpdate) => {
+		const stream = useStream();
+		if (!hostStreamNoteBound) {
+			hostStreamNoteBound = true;
+			stream.on('noteUpdated', handleHostNoteUpdated);
+			stream.on('_connected_', handleHostStreamConnected);
+		}
+		let set = hostNoteListeners.get(noteId);
+		const isFirst = set == null || set.size === 0;
+		if (!set) {
+			set = new Set();
+			hostNoteListeners.set(noteId, set);
+		}
+		set.add(onUpdate);
+		if (isFirst) {
+			stream.send('sr', { id: noteId });
+		}
+		let disposed = false;
+		return () => {
+			if (disposed) return;
+			disposed = true;
+			const current = hostNoteListeners.get(noteId);
+			if (!current) return;
+			current.delete(onUpdate);
+			if (current.size === 0) {
+				hostNoteListeners.delete(noteId);
+				stream.send('un', { id: noteId });
+				if (hostNoteListeners.size === 0 && hostStreamNoteBound) {
+					hostStreamNoteBound = false;
+					stream.off('noteUpdated', handleHostNoteUpdated);
+					stream.off('_connected_', handleHostStreamConnected);
+				}
+			}
+		};
+	},
+});
+
 const bridge = createPakkiBridge({
 	pageMetadata,
 });
@@ -119,11 +215,18 @@ let lastAppliedContrast = bridge.getSnapshot().pakkiContrast;
 syncPakkiBootCache(lastAppliedDarkMode, lastAppliedContrast);
 themeManager.setUiOverride(getPakkiTheme(lastAppliedDarkMode, lastAppliedContrast), false);
 
+const isReactManagedRoute = ref(isPakkiReactRoute(mainRouter.getCurrentFullPath()));
+
 const handleRouteChange = () => {
 	drawerMenuShowing.value = false;
 	pageMetadata.value = null;
+	isReactManagedRoute.value = isPakkiReactRoute(mainRouter.getCurrentFullPath());
 };
 mainRouter.on('change', handleRouteChange);
+
+const stopReactRoutesSync = subscribePakkiReactRoutes(() => {
+	isReactManagedRoute.value = isPakkiReactRoute(mainRouter.getCurrentFullPath());
+});
 
 let reactRoot: Root | null = null;
 let stopDomSync: (() => void) | null = null;
@@ -172,6 +275,18 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
 	mainRouter.off('change', handleRouteChange);
+	stopReactRoutesSync();
+	if (hostStreamNoteBound) {
+		const stream = useStream();
+		stream.off('noteUpdated', handleHostNoteUpdated);
+		stream.off('_connected_', handleHostStreamConnected);
+		for (const noteId of hostNoteListeners.keys()) {
+			stream.send('un', { id: noteId });
+		}
+		hostNoteListeners.clear();
+		hostStreamNoteBound = false;
+	}
+	setPakkiApiRuntime(null);
 	slots.value = { page: null, banners: null };
 	stopDomSync?.();
 	stopDomSync = null;

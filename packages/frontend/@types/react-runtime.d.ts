@@ -330,6 +330,22 @@ declare module 'react' {
 	export function useDeferredValue<T>(value: T, initialValue?: T): T;
 	export function useTransition(): [boolean, (callback: () => void) => void];
 	export function useId(): string;
+	export interface ProviderProps<T> {
+		value: T;
+		children?: ReactNode;
+	}
+
+	export type Provider<T> = ComponentType<ProviderProps<T>>;
+
+	export interface Context<T> {
+		Provider: Provider<T>;
+		Consumer: ComponentType<{ children: (value: T) => ReactNode }>;
+		displayName?: string;
+	}
+
+	export function createContext<T>(defaultValue: T): Context<T>;
+	export function useContext<T>(context: Context<T>): T;
+
 	export function useSyncExternalStore<Snapshot>(
 		subscribe: (onStoreChange: () => void) => () => void,
 		getSnapshot: () => Snapshot,

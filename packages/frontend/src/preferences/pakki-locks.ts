@@ -4,209 +4,49 @@
  */
 
 import { version } from '@@/js/config.js';
+import {
+	applyPakkiLocksToProfile as applyCoreLocks,
+	createPakkiLockPolicy as createCoreLockPolicy,
+	createPakkiProfileFromExisting as createCoreProfile,
+	filterSettingsSearchIndexForPakki as filterCoreSearchIndex,
+	getPreferencesStorageKey,
+	getPreferencesSyncGroup,
+	isPakkiLockedPrefKey as isCoreLockedKey,
+	isSystemPrefersReducedMotion,
+	PAKKI_LOCKED_KEYS as CORE_LOCKED_KEYS,
+} from '@pakki/core/pakki-locks.js';
 import type { PREF, PossiblyNonNormalizedPreferencesProfile, PreferencesLockPolicy, PreferencesProfile } from './manager.js';
 import type { SearchIndexItem } from '@/utility/inapp-search.js';
-import { deepClone } from '@/utility/clone.js';
-import { genId } from '@/utility/id.js';
 
-export function isSystemPrefersReducedMotion(): boolean {
-	return typeof window !== 'undefined'
-		&& typeof window.matchMedia === 'function'
-		&& window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-export function getPreferencesStorageKey(isPakki: boolean): 'preferences:pakki' | 'preferences' {
-	return isPakki ? 'preferences:pakki' : 'preferences';
-}
-
-export function getPreferencesSyncGroup(isPakki: boolean): 'pakki' | 'default' {
-	return isPakki ? 'pakki' : 'default';
-}
+export {
+	isSystemPrefersReducedMotion,
+	getPreferencesStorageKey,
+	getPreferencesSyncGroup,
+};
 
 export function createPakkiLockPolicy(): PreferencesLockPolicy {
-	return {
-		overridedDeviceKind: () => null,
-		showAvatarDecorations: () => false,
-		alwaysConfirmFollow: () => false,
-		showTitlebar: () => false,
-		highlightSensitiveMedia: () => false,
-		confirmWhenRevealingSensitiveMedia: () => false,
-		advancedMfm: () => true,
-		enableInfiniteScroll: () => true,
-		showFixedPostForm: () => false,
-		showFixedPostFormInChannel: () => false,
-		collapseRenotes: () => true,
-		instanceTicker: () => 'none',
-		showNoteActionsOnlyHover: () => false,
-		confirmOnReact: () => false,
-		loadRawImages: () => false,
-		useReactionPickerForContextMenu: () => false,
-		showAvailableReactionsFirstInNote: () => false,
-		enableQuickAddMfmFunction: () => false,
-		notificationPosition: () => 'close',
-		animation: () => !isSystemPrefersReducedMotion(),
-		squareAvatars: () => true,
-		forceShowAds: () => false,
-		defaultFollowWithReplies: () => true,
-		serverDisconnectedBehavior: () => 'ignore',
-		'sound.notUseSound': () => true,
-		'sound.masterVolume': () => 0,
-		showDetailTimeWhenHover: () => true,
-		noteClickToOpen: () => true,
-		enableFallbackReactButton: () => true,
-		enableMFMCheatsheet: () => false,
-		enableUndoClearPostForm: () => false,
-		collapseNotesRepliedTo: () => false,
-		collapseEverything: () => false,
-		emojiAutoSpacing: () => true,
-		renderEmojiInPostForm: () => true,
-		autoSpacing: () => true,
-		defaultLike: () => '❤️',
-	};
+	return createCoreLockPolicy() as PreferencesLockPolicy;
 }
 
-export const PAKKI_LOCKED_KEYS = Object.freeze(Object.keys(createPakkiLockPolicy())) as readonly (keyof PREF)[];
-
-const PAKKI_LOCKED_KEY_SET = new Set<string>(PAKKI_LOCKED_KEYS);
+export const PAKKI_LOCKED_KEYS = CORE_LOCKED_KEYS as readonly (keyof PREF)[];
 
 export function isPakkiLockedPrefKey(key: string): key is keyof PREF {
-	return PAKKI_LOCKED_KEY_SET.has(key);
+	return isCoreLockedKey(key);
 }
 
 export function applyPakkiLocksToProfile<T extends PossiblyNonNormalizedPreferencesProfile | PreferencesProfile>(
 	profile: T,
 	policy: PreferencesLockPolicy = createPakkiLockPolicy(),
 ): T {
-	const prefs = profile.preferences as PossiblyNonNormalizedPreferencesProfile['preferences'];
-	for (const _key in policy) {
-		const key = _key as keyof PREF;
-		const getter = policy[key];
-		if (typeof getter !== 'function') continue;
-		const lockedValue = deepClone(getter());
-		const existingRecords = prefs[key];
-		if (existingRecords == null || existingRecords.length === 0) {
-			prefs[key] = [[{}, deepClone(lockedValue), {}]];
-			continue;
-		}
-		for (const record of existingRecords) {
-			record[1] = deepClone(lockedValue);
-			if (record[2].sync) {
-				delete record[2].sync;
-			}
-		}
-	}
-	return profile;
-}
-
-function formatPakkiProfileName(existingName: string | null | undefined): string {
-	const trimmed = existingName?.trim() ?? '';
-	if (trimmed === '') return 'Pakki';
-	return trimmed.endsWith('(Pakki)') ? trimmed : `${trimmed} (Pakki)`;
+	return applyCoreLocks(profile, policy);
 }
 
 export function createPakkiProfileFromExisting(
 	existing: PossiblyNonNormalizedPreferencesProfile | PreferencesProfile | null,
 ): PossiblyNonNormalizedPreferencesProfile {
-	const cloned: PossiblyNonNormalizedPreferencesProfile = existing
-		? deepClone(existing)
-		: {
-			id: genId(),
-			version,
-			type: 'main',
-			modifiedAt: Date.now(),
-			name: '',
-			preferences: {},
-		};
-	cloned.id = genId();
-	cloned.version = version;
-	cloned.type = 'main';
-	cloned.modifiedAt = Date.now();
-	cloned.name = formatPakkiProfileName(existing?.name);
-	return applyPakkiLocksToProfile(cloned);
-}
-
-const REMOVED_SETTINGS_PATHS = new Set([
-	'/settings/sounds',
-	'/settings/statusbar',
-	'/settings/deck',
-	'/settings/plugin',
-]);
-
-const REMOVED_EMOJI_PALETTE_SIGNATURES = new Set([
-	'emoji,picker,default',
-]);
-
-const REMOVED_THEME_SIGNATURES = new Set([
-	'light,theme',
-	'dark,theme',
-	'sync,themes,devices',
-]);
-
-const REMOVED_PREF_KEYWORD_SIGNATURES = new Set([
-	'device,type,kind,smartphone,tablet,desktop',
-	'realtimemode',
-	'polling,interval',
-	'titlebar,show',
-	'avatar,icon,decoration,show',
-	'follow,confirm,always',
-	'highlight,sensitive,nsfw,image,photo,picture,media,thumbnail',
-	'sensitive,nsfw,media,image,photo,picture,attachment,confirm',
-	'mfm,enable,show,advanced',
-	'auto,load,auto,more,scroll',
-	'post,form,timeline',
-	'post,form,timeline,channel',
-	'renote',
-	'hover,show,footer,action',
-	'reaction,confirm',
-	'image,photo,picture,media,thumbnail,quality,raw,attachment',
-	'reaction,picker,contextmenu,open',
-	'reaction,order',
-	'ticker,information,label,instance,server,host,federation',
-	'mfm,enable,show,advanced,picker,form,function,fn',
-	'position',
-	'stack,axis,direction',
-	'animation,motion,reduce',
-	'font,size',
-	'font,system,native',
-	'avatar,icon,square',
-	'follow,replies',
-	'server,disconnect,reconnect,reload,streaming',
-	'ad,show',
-]);
-
-function resolveItemPath(item: SearchIndexItem, byId: Map<string, SearchIndexItem>): string | undefined {
-	let path = item.path;
-	for (let current = item.parentId ? byId.get(item.parentId) : undefined;
-		current != null;
-		current = current.parentId ? byId.get(current.parentId) : undefined) {
-		path ??= current.path;
-	}
-	return path;
+	return createCoreProfile(existing, version);
 }
 
 export function filterSettingsSearchIndexForPakki(items: readonly SearchIndexItem[]): SearchIndexItem[] {
-	const byId = new Map(items.map((item) => [item.id, item]));
-	return items.filter((item) => {
-		const effectivePath = resolveItemPath(item, byId);
-		if (effectivePath != null && REMOVED_SETTINGS_PATHS.has(effectivePath)) {
-			return false;
-		}
-		if (effectivePath === '/settings/preferences' && item.parentId != null) {
-			const signature = item.keywords.join(',');
-			if (REMOVED_PREF_KEYWORD_SIGNATURES.has(signature)) {
-				return false;
-			}
-		}
-		if (effectivePath === '/settings/emoji-palette' && item.parentId != null) {
-			if (REMOVED_EMOJI_PALETTE_SIGNATURES.has(item.keywords.join(','))) {
-				return false;
-			}
-		}
-		if (effectivePath === '/settings/theme' && item.parentId != null) {
-			if (REMOVED_THEME_SIGNATURES.has(item.keywords.join(','))) {
-				return false;
-			}
-		}
-		return true;
-	});
+	return filterCoreSearchIndex(items);
 }

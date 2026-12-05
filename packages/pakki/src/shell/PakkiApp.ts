@@ -22,6 +22,12 @@ import { PakkiCommandPalette } from './PakkiCommandPalette.js';
 import { PakkiMobileNav } from './PakkiMobileNav.js';
 import { usePakkiNavDrag } from './use-pakki-nav-drag.js';
 import shellStyles from './pakki-shell.module.scss';
+import { PakkiHostProvider } from '../core/host-context.js';
+import {
+	getPakkiReactRoutesVersion,
+	matchPakkiReactRoute,
+	subscribePakkiReactRoutes,
+} from '../core/route-registry.js';
 import type { PakkiBridge, PakkiOverlayState, PakkiSlotTargets } from '../core/types.js';
 
 type PakkiAppProps = {
@@ -58,6 +64,7 @@ function findTouchById(touches: TouchList, id: number): Touch | null {
 
 export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 	const snapshot = useSyncExternalStore(bridge.subscribe, bridge.getSnapshot, bridge.getSnapshot);
+	useSyncExternalStore(subscribePakkiReactRoutes, getPakkiReactRoutesVersion, getPakkiReactRoutesVersion);
 	const [overlay, setOverlay] = useState<PakkiOverlayState>({ kind: 'none' });
 	const [wideOverride, setWideOverride] = useState(false);
 	const [isDrawerDragging, setIsDrawerDragging] = useState(false);
@@ -117,7 +124,8 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 		setOverlay({ kind: 'none' });
 	}, []);
 
-	const wideLayout = shouldUseWideLayout(snapshot.fullPath, snapshot.pageNeedWideArea, wideOverride);
+	const matchedReactRoute = matchPakkiReactRoute(snapshot.fullPath);
+	const wideLayout = shouldUseWideLayout(snapshot.fullPath, snapshot.pageNeedWideArea, wideOverride) || Boolean(matchedReactRoute?.entry.wide);
 	const isMobile = snapshot.viewport === 'mobile';
 	const isPeerRoute = isPakkiPeerRoute(
 		snapshot.fullPath,
@@ -502,11 +510,12 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 		}
 	}, [finishStageDrag, isMobile, snapshot.fullPath]);
 
-	return h('div', {
-		className: shellStyles.viewportRoot,
-		'data-pakki-viewport': snapshot.viewport,
-		'data-pakki-drawer-open': drawerOpen ? 'true' : 'false',
-	},
+	return h(PakkiHostProvider, { bridge },
+		h('div', {
+			className: shellStyles.viewportRoot,
+			'data-pakki-viewport': snapshot.viewport,
+			'data-pakki-drawer-open': drawerOpen ? 'true' : 'false',
+		},
 	h(PakkiSideDrawer, {
 		isOpen: drawerOpen,
 		isRevealed: drawerRevealed,
@@ -583,7 +592,12 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 		id: 'pakki-page-slot',
 		ref: setPageSlotRef,
 		className: shellStyles.pageSlot,
+		style: matchedReactRoute ? { display: 'none' } : undefined,
 	}),
+	matchedReactRoute != null && h('div', {
+		className: shellStyles.pageSlot,
+		'data-pakki-react-route': matchedReactRoute.entry.id,
+	}, matchedReactRoute.entry.render(matchedReactRoute.params)),
 	),
 
 	h(PakkiRightRail, {
@@ -640,6 +654,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 		h('i', { className: navDrag.active.item.icon }),
 	),
 	!(snapshot.viewport === 'compact' && navDrag.active.source === 'primary') && h('span', { className: shellStyles.navLabel }, navDrag.active.item.label),
+	),
 	),
 	);
 });
