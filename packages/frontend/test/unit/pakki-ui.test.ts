@@ -1289,7 +1289,8 @@ describe('pakki nav customization', () => {
 				dispatchPointerEvent(window, 'pointermove', { pointerType: 'mouse', clientX: 60, clientY: 215 });
 			});
 			expect(container.querySelector('[data-pakki-nav-ghost="lists"]')).not.toBeNull();
-			expect(drawerEl.querySelector('[data-pakki-drop-line="true"]')).not.toBeNull();
+			expect(container.querySelector('[data-pakki-drop-line]')).toBeNull();
+			expect(aboutBtn.getAttribute('data-pakki-nav-shift-y')).toBe('-42');
 			await act(async () => {
 				dispatchPointerEvent(window, 'pointerup', { pointerType: 'mouse', clientX: 60, clientY: 215 });
 			});
@@ -1321,7 +1322,7 @@ describe('pakki nav customization', () => {
 				dispatchPointerEvent(window, 'pointermove', { clientX: 120, clientY: 300 });
 				dispatchPointerEvent(window, 'pointerup', { clientX: 120, clientY: 300 });
 			});
-			expect(actions.removeNavPrimaryItem).toHaveBeenCalledWith('explore');
+			expect(actions.removeNavPrimaryItem).toHaveBeenCalledWith('explore', 'about', 'after');
 
 			await act(async () => {
 				dispatchPointerEvent(timelineBtn, 'pointerdown', { clientX: 460, clientY: 100 });
@@ -1611,10 +1612,13 @@ describe('pakki nav customization', () => {
 
 			await act(async () => {
 				dispatchPointerEvent(window, 'pointermove', { pointerType: 'touch', clientX: 80, clientY: 226 });
+			});
+			expect(container.querySelectorAll('[data-pakki-drop-line]').length).toBe(0);
+			expect(announcementsBtn.getAttribute('data-pakki-nav-shift-y')).toBe('38');
+			await act(async () => {
 				dispatchPointerEvent(window, 'pointerup', { pointerType: 'touch', clientX: 80, clientY: 226 });
 			});
 			expect(actions.reorderDrawerNav).toHaveBeenCalledWith('settings', 'announcements', 'before');
-			expect(container.querySelectorAll('[data-pakki-drop-line="true"]').length).toBeLessThanOrEqual(1);
 		} finally {
 			vi.useRealTimers();
 		}
@@ -1630,7 +1634,6 @@ describe('pakki nav customization', () => {
 			kind: 'drawer',
 			clientY: 137,
 			items: slotItems,
-			listTop: 100,
 			dragSource: 'drawer',
 			dragItemId: 'c',
 			prevSlotIndex: null,
@@ -1638,13 +1641,11 @@ describe('pakki nav customization', () => {
 		expect(inGap?.slotIndex).toBe(1);
 		expect(inGap?.id).toBe('b');
 		expect(inGap?.position).toBe('before');
-		expect(inGap?.indicatorY).toBe(36);
 
 		const nearSelf = resolveGapFreeSlotTarget({
 			kind: 'drawer',
 			clientY: 194,
 			items: slotItems,
-			listTop: 100,
 			dragSource: 'drawer',
 			dragItemId: 'c',
 			prevSlotIndex: 1,
@@ -1655,7 +1656,6 @@ describe('pakki nav customization', () => {
 			kind: 'drawer',
 			clientY: 118 + PAKKI_NAV_SLOT_HYSTERESIS_PX - 1,
 			items: slotItems,
-			listTop: 100,
 			dragSource: 'drawer',
 			dragItemId: 'c',
 			prevSlotIndex: 0,

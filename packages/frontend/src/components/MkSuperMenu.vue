@@ -4,34 +4,72 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div ref="rootEl" class="rrevdjwu" :class="{ grid }">
-	<MkInput
-		v-if="searchIndex && searchIndex.length > 0"
-		v-model="searchQuery"
-		:placeholder="i18n.ts.search"
-		type="search"
-		style="margin-bottom: 16px;"
-		@input.passive="searchOnInput"
-		@keydown="searchOnKeyDown"
-	>
-		<template #prefix><i class="ti ti-search"></i></template>
-	</MkInput>
+<div ref="rootEl" class="rrevdjwu" :class="{ grid, iconOnly, nowrap }">
+	<template v-if="searchIndex && searchIndex.length > 0">
+		<button
+			v-if="iconOnly"
+			ref="iconSearchBtnEl"
+			type="button"
+			class="_button iconSearchBtn"
+			data-testid="super-menu-icon-search"
+			:title="i18n.ts.search"
+			:aria-label="i18n.ts.search"
+			:aria-expanded="iconSearchOpen"
+			@click="toggleIconSearch"
+		>
+			<i class="ti ti-search"></i>
+		</button>
+		<MkInput
+			v-else
+			v-model="searchQuery"
+			:placeholder="i18n.ts.search"
+			type="search"
+			style="margin-bottom: 16px;"
+			@input.passive="searchOnInput"
+			@keydown="searchOnKeyDown"
+		>
+			<template #prefix><i class="ti ti-search"></i></template>
+		</MkInput>
+	</template>
 
-	<template v-if="rawSearchQuery == ''">
+	<template v-if="iconOnly || rawSearchQuery == ''">
 		<div v-for="group in def" class="group">
 			<div v-if="group.title" class="title">{{ group.title }}</div>
 
 			<div class="items">
 				<template v-for="(item, i) in group.items">
-					<a v-if="item.type === 'a'" :href="item.href" :target="item.target" class="_button item" :class="{ danger: item.danger, active: item.active }">
+					<a
+						v-if="item.type === 'a'"
+						:href="item.href"
+						:target="item.target"
+						class="_button item"
+						:class="{ danger: item.danger, active: item.active }"
+						:title="iconOnly ? item.text : undefined"
+						:aria-label="item.text"
+					>
 						<span v-if="item.icon" class="icon"><i :class="item.icon" class="ti-fw"></i></span>
 						<span class="text">{{ item.text }}</span>
 					</a>
-					<button v-else-if="item.type === 'button'" class="_button item" :class="{ danger: item.danger, active: item.active }" :disabled="item.active" @click="ev => item.action(ev)">
+					<button
+						v-else-if="item.type === 'button'"
+						class="_button item"
+						:class="{ danger: item.danger, active: item.active }"
+						:disabled="item.active"
+						:title="iconOnly ? item.text : undefined"
+						:aria-label="item.text"
+						@click="ev => item.action(ev)"
+					>
 						<span v-if="item.icon" class="icon"><i :class="item.icon" class="ti-fw"></i></span>
 						<span class="text">{{ item.text }}</span>
 					</button>
-					<MkA v-else :to="item.to" class="_button item" :class="{ danger: item.danger, active: item.active }">
+					<MkA
+						v-else
+						:to="item.to"
+						class="_button item"
+						:class="{ danger: item.danger, active: item.active }"
+						:title="iconOnly ? item.text : undefined"
+						:aria-label="item.text"
+					>
 						<span v-if="item.icon" class="icon"><i :class="item.icon" class="ti-fw"></i></span>
 						<span class="text">{{ item.text }}</span>
 					</MkA>
@@ -60,6 +98,49 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</MkA>
 		</div>
 	</template>
+
+	<Teleport to="body">
+		<div
+			v-if="iconOnly && iconSearchOpen && searchIndex && searchIndex.length > 0"
+			ref="iconSearchPopoverEl"
+			class="iconSearchPopover _popup"
+			data-testid="super-menu-search-popover"
+			:style="{ left: `${popoverPos.left}px`, top: `${popoverPos.top}px` }"
+		>
+			<MkInput
+				v-model="searchQuery"
+				:placeholder="i18n.ts.search"
+				type="search"
+				style="margin-bottom: 8px;"
+				@input.passive="searchOnInput"
+				@keydown="searchOnKeyDown"
+			>
+				<template #prefix><i class="ti ti-search"></i></template>
+			</MkInput>
+			<div v-if="rawSearchQuery != ''" class="iconSearchResults">
+				<div v-for="item, index in searchResult">
+					<MkA
+						:to="item.path + '#' + item.id"
+						class="_button searchResultItem"
+						:class="{ selected: searchSelectedIndex !== null && searchSelectedIndex === index }"
+						@click="closeIconSearch"
+					>
+						<span v-if="item.icon" class="icon"><i :class="item.icon" class="ti-fw"></i></span>
+						<span class="text">
+							<template v-if="item.isRoot">
+								{{ item.label }}
+							</template>
+							<template v-else>
+								<span style="opacity: 0.7; font-size: 90%; word-break: break-word;">{{ item.parentLabels.join(' > ') }}</span>
+								<br>
+								<span style="word-break: break-word;">{{ item.label }}</span>
+							</template>
+						</span>
+					</MkA>
+				</div>
+			</div>
+		</div>
+	</Teleport>
 </div>
 </template>
 
@@ -107,6 +188,8 @@ import { initIntlString, compareStringIncludes } from '@/utility/intl-string.js'
 const props = defineProps<{
 	def: SuperMenuDef[];
 	grid?: boolean;
+	iconOnly?: boolean;
+	nowrap?: boolean;
 	searchIndex?: SearchIndexItem[];
 }>();
 
@@ -125,13 +208,73 @@ const maxSearchResult = 20;
 
 const router = useRouter();
 const rootEl = useTemplateRef('rootEl');
+const iconSearchBtnEl = useTemplateRef('iconSearchBtnEl');
+const iconSearchPopoverEl = useTemplateRef('iconSearchPopoverEl');
 
 const searchQuery = ref('');
 const rawSearchQuery = ref('');
+const iconSearchOpen = ref(false);
+const popoverPos = ref({ left: 72, top: 16 });
 
 const searchSelectedIndex = ref<null | number>(null);
 const searchResult = ref<SearchResultItem[]>([]);
 const searchIndexItemByIdComputed = computed(() => props.searchIndex && new Map<string, SearchIndexItem>(props.searchIndex.map(i => [i.id, i])));
+
+function updateIconPopoverPosition() {
+	const btn = iconSearchBtnEl.value;
+	if (!btn) return;
+	const rect = btn.getBoundingClientRect();
+	popoverPos.value = {
+		left: Math.min(Math.round(rect.right + 10), Math.max(12, window.innerWidth - 312)),
+		top: Math.max(12, Math.min(Math.round(rect.top), window.innerHeight - 360)),
+	};
+}
+
+function closeIconSearch() {
+	iconSearchOpen.value = false;
+	searchQuery.value = '';
+	rawSearchQuery.value = '';
+	searchSelectedIndex.value = null;
+}
+
+function toggleIconSearch() {
+	if (iconSearchOpen.value) {
+		closeIconSearch();
+		return;
+	}
+	updateIconPopoverPosition();
+	iconSearchOpen.value = true;
+	nextTick(() => {
+		const input = iconSearchPopoverEl.value?.querySelector<HTMLInputElement>('input[type="search"], input');
+		input?.focus();
+	});
+}
+
+function onGlobalPointerDown(ev: PointerEvent) {
+	if (!iconSearchOpen.value) return;
+	const target = ev.target;
+	if (target instanceof Node && (iconSearchPopoverEl.value?.contains(target) || iconSearchBtnEl.value?.contains(target))) {
+		return;
+	}
+	closeIconSearch();
+}
+
+watch(iconSearchOpen, (open) => {
+	if (typeof window === 'undefined') return;
+	if (open) {
+		window.addEventListener('pointerdown', onGlobalPointerDown, true);
+		window.addEventListener('resize', updateIconPopoverPosition, { passive: true });
+	} else {
+		window.removeEventListener('pointerdown', onGlobalPointerDown, true);
+		window.removeEventListener('resize', updateIconPopoverPosition);
+	}
+});
+
+watch(() => props.iconOnly, (isIconOnly) => {
+	if (!isIconOnly && iconSearchOpen.value) {
+		closeIconSearch();
+	}
+});
 
 watch(searchQuery, (value) => {
 	rawSearchQuery.value = value;
@@ -205,6 +348,10 @@ const execSearchThrottled = throttle(150, execSearch);
 
 onUnmounted(() => {
 	execSearchThrottled.cancel();
+	if (typeof window !== 'undefined') {
+		window.removeEventListener('pointerdown', onGlobalPointerDown, true);
+		window.removeEventListener('resize', updateIconPopoverPosition);
+	}
 });
 
 watch(rawSearchQuery, (value) => {
@@ -227,9 +374,17 @@ function searchOnInput(ev: InputEvent) {
 function searchOnKeyDown(ev: KeyboardEvent) {
 	if (ev.isComposing) return;
 
+	if (ev.key === 'Escape' && iconSearchOpen.value) {
+		ev.preventDefault();
+		closeIconSearch();
+		return;
+	}
+
 	if (ev.key === 'Enter' && searchSelectedIndex.value != null) {
 		ev.preventDefault();
-		router.pushByPath(searchResult.value[searchSelectedIndex.value].path + '#' + searchResult.value[searchSelectedIndex.value].id);
+		const chosen = searchResult.value[searchSelectedIndex.value];
+		if (iconSearchOpen.value) closeIconSearch();
+		router.pushByPath(chosen.path + '#' + chosen.id);
 	} else if (ev.key === 'ArrowDown') {
 		ev.preventDefault();
 		const current = searchSelectedIndex.value ?? -1;
@@ -378,6 +533,60 @@ function searchOnKeyDown(ev: KeyboardEvent) {
 		}
 	}
 
+	&.nowrap {
+		> .group > .items > .item {
+			padding: 9px 10px 9px 8px;
+
+			> .text {
+				white-space: nowrap;
+				padding-right: 4px;
+				flex-shrink: 0;
+			}
+		}
+	}
+
+	&.iconOnly {
+		.iconSearchBtn {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			width: 100%;
+			height: 38px;
+			margin-bottom: 10px;
+			border-radius: 9px;
+			font-size: 16px;
+
+			&:hover {
+				background: var(--MI_THEME-panelHighlight);
+			}
+		}
+
+		> .group {
+			& + .group {
+				margin-top: 8px;
+				padding-top: 8px;
+			}
+
+			> .title {
+				display: none;
+			}
+
+			> .items > .item {
+				justify-content: center;
+				padding: 9px 0;
+
+				> .icon {
+					margin-right: 0;
+					width: 28px;
+				}
+
+				> .text {
+					display: none;
+				}
+			}
+		}
+	}
+
 	.searchResultItem {
 		display: flex;
 		align-items: center;
@@ -421,6 +630,60 @@ function searchOnKeyDown(ev: KeyboardEvent) {
 		> .text {
 			white-space: normal;
 			padding-right: 12px;
+			flex-shrink: 1;
+		}
+	}
+}
+
+.iconSearchPopover {
+	position: fixed;
+	z-index: 200;
+	width: min(300px, calc(100vw - 88px));
+	max-height: 70dvh;
+	overflow-y: auto;
+	padding: 10px;
+	box-sizing: border-box;
+	background: var(--MI_THEME-popup);
+	border: solid 0.5px var(--MI_THEME-divider);
+	border-radius: 12px;
+	box-shadow: 0 8px 28px var(--MI_THEME-shadow);
+
+	.iconSearchResults {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.searchResultItem {
+		display: flex;
+		align-items: center;
+		width: 100%;
+		box-sizing: border-box;
+		padding: 9px 12px 9px 8px;
+		border-radius: 9px;
+		font-size: 0.9em;
+
+		&:hover {
+			text-decoration: none;
+			background: var(--MI_THEME-panelHighlight);
+		}
+
+		&.selected {
+			outline: 2px solid var(--MI_THEME-focus);
+			outline-offset: -2px;
+		}
+
+		> .icon {
+			width: 28px;
+			margin-right: 4px;
+			flex-shrink: 0;
+			text-align: center;
+			opacity: 0.8;
+		}
+
+		> .text {
+			white-space: normal;
+			padding-right: 8px;
 			flex-shrink: 1;
 		}
 	}

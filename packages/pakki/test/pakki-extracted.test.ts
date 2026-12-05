@@ -11,12 +11,14 @@ import type { Root } from 'react-dom/client';
 import {
 	PAKKI_DARK_THEME,
 	PAKKI_LIGHT_THEME,
+	PAKKI_NAV_CASCADE_STEP_MS,
 	PakkiApp,
 	buildTimelineThreadEntries,
 	canPublishQuickNote,
 	clampPakkiDrawerOffset,
 	classifyViewport,
 	compactPakkiThreadTree,
+	computeNavDragMotion,
 	filterCommandItems,
 	getPakkiBootThemeCache,
 	getPakkiCopy,
@@ -467,7 +469,6 @@ describe('packages/pakki standalone extraction', () => {
 			kind: 'drawer',
 			clientY: 220,
 			items: slotItems,
-			listTop: 116,
 			dragSource: 'drawer',
 			dragItemId: 'lists',
 			prevSlotIndex: null,
@@ -477,8 +478,90 @@ describe('packages/pakki standalone extraction', () => {
 			id: 'clips',
 			position: 'after',
 			slotIndex: 3,
-			indicatorY: 117,
 		});
+	});
+
+	test('computeNavDragMotion produces per-item staggered cascade shifts across same-list and cross-list drags', () => {
+		const primaryIds = ['timeline', 'explore', 'announcements', 'notifications', 'settings'];
+		const drawerIds = ['lists', 'antennas', 'clips', 'drive'];
+
+		// Same-list drag down (explore -> after notifications): wave starts at vacated neighbor (announcements)
+		const sameDown = computeNavDragMotion({
+			active: { source: 'primary', item: { id: 'explore', label: 'Explore', icon: 'ti ti-hash' } },
+			dropTarget: { kind: 'primary', id: 'notifications', position: 'after', slotIndex: 4 },
+			primaryIds,
+			drawerIds,
+			primaryStride: 44,
+			drawerStride: 38,
+			animate: true,
+		});
+		expect(sameDown.primary.shifts.explore).toEqual({ offsetY: 0, delayMs: 0, isPlaceholder: true });
+		expect(sameDown.primary.shifts.announcements).toEqual({ offsetY: -44, delayMs: 0, isPlaceholder: false });
+		expect(sameDown.primary.shifts.notifications).toEqual({ offsetY: -44, delayMs: PAKKI_NAV_CASCADE_STEP_MS, isPlaceholder: false });
+		expect(sameDown.primary.trailingShift).toEqual({ offsetY: 0, delayMs: 0 });
+
+		// Single-step incremental move keeps newly displaced item at 0ms when prior item already shifted
+		const stepFurther = computeNavDragMotion({
+			active: { source: 'primary', item: { id: 'explore', label: 'Explore', icon: 'ti ti-hash' } },
+			dropTarget: { kind: 'primary', id: 'settings', position: 'after', slotIndex: 5 },
+			primaryIds,
+			drawerIds,
+			primaryStride: 44,
+			drawerStride: 38,
+			prevPrimaryOffsets: { announcements: -44, notifications: -44 },
+			animate: true,
+		});
+		expect(stepFurther.primary.shifts.announcements.delayMs).toBe(0);
+		expect(stepFurther.primary.shifts.notifications.delayMs).toBe(0);
+		expect(stepFurther.primary.shifts.settings).toEqual({ offsetY: -44, delayMs: 0, isPlaceholder: false });
+
+		// Same-list drag up (notifications -> before explore): wave starts at vacated edge (announcements)
+		const sameUp = computeNavDragMotion({
+			active: { source: 'primary', item: { id: 'notifications', label: 'Notif', icon: 'ti ti-bell' } },
+			dropTarget: { kind: 'primary', id: 'explore', position: 'before', slotIndex: 1 },
+			primaryIds,
+			drawerIds,
+			primaryStride: 44,
+			drawerStride: 38,
+			animate: true,
+		});
+		expect(sameUp.primary.shifts.notifications.isPlaceholder).toBe(true);
+		expect(sameUp.primary.shifts.announcements).toEqual({ offsetY: 44, delayMs: 0, isPlaceholder: false });
+		expect(sameUp.primary.shifts.explore).toEqual({ offsetY: 44, delayMs: PAKKI_NAV_CASCADE_STEP_MS, isPlaceholder: false });
+
+		// Cross-list add (drawer lists -> primary before explore): drawer shrinks up, primary + postCta shift down in cascade
+		const crossAdd = computeNavDragMotion({
+			active: { source: 'drawer', item: { id: 'lists', label: 'Lists', icon: 'ti ti-list' } },
+			dropTarget: { kind: 'primary', id: 'explore', position: 'before', slotIndex: 1 },
+			primaryIds,
+			drawerIds,
+			primaryStride: 44,
+			drawerStride: 38,
+			animate: true,
+		});
+		expect(crossAdd.drawer.shifts.lists.isPlaceholder).toBe(true);
+		expect(crossAdd.drawer.shifts.antennas).toEqual({ offsetY: -38, delayMs: 0, isPlaceholder: false });
+		expect(crossAdd.drawer.shifts.clips).toEqual({ offsetY: -38, delayMs: PAKKI_NAV_CASCADE_STEP_MS, isPlaceholder: false });
+		expect(crossAdd.drawer.trailingShift.offsetY).toBe(-38);
+		expect(crossAdd.primary.shifts.explore).toEqual({ offsetY: 44, delayMs: 0, isPlaceholder: false });
+		expect(crossAdd.primary.shifts.announcements).toEqual({ offsetY: 44, delayMs: PAKKI_NAV_CASCADE_STEP_MS, isPlaceholder: false });
+		expect(crossAdd.primary.trailingShift.offsetY).toBe(44);
+		expect(crossAdd.primary.trailingShift.delayMs).toBeGreaterThan(0);
+
+		// Cross-list remove + reduced motion disables stagger delays
+		const crossRemoveStatic = computeNavDragMotion({
+			active: { source: 'primary', item: { id: 'explore', label: 'Explore', icon: 'ti ti-hash' } },
+			dropTarget: { kind: 'drawer', id: 'antennas', position: 'before', slotIndex: 1 },
+			primaryIds,
+			drawerIds,
+			primaryStride: 44,
+			drawerStride: 38,
+			animate: false,
+		});
+		expect(crossRemoveStatic.primary.shifts.announcements).toEqual({ offsetY: -44, delayMs: 0, isPlaceholder: false });
+		expect(crossRemoveStatic.primary.trailingShift).toEqual({ offsetY: -44, delayMs: 0 });
+		expect(crossRemoveStatic.drawer.shifts.antennas).toEqual({ offsetY: 38, delayMs: 0, isPlaceholder: false });
+		expect(crossRemoveStatic.drawer.trailingShift).toEqual({ offsetY: 38, delayMs: 0 });
 	});
 
 	test('supports immediate mouse drag, touch-scroll cancellation before hold, and desktop intra-drawer reorder', async () => {
@@ -560,13 +643,15 @@ describe('packages/pakki standalone extraction', () => {
 			expect(mountedContainer.querySelector('[data-pakki-nav-ghost]')).toBeNull();
 			expect(actions.reorderDrawerNav).not.toHaveBeenCalled();
 
-			// Mouse immediate drag (> 8px without waiting 280ms) reorders desktop drawer items
+			// Mouse immediate drag (> 8px without waiting 280ms) shows cascade placeholder shift instead of drop line
 			await act(async () => {
 				firePointer(listsBtn, 'pointerdown', { pointerType: 'mouse', clientX: 60, clientY: 150 });
 				firePointer(window, 'pointermove', { pointerType: 'mouse', clientX: 60, clientY: 202 });
 			});
 			expect(mountedContainer.querySelector('[data-pakki-nav-ghost="lists"]')).not.toBeNull();
-			expect(mountedContainer.querySelector('[data-pakki-drawer="true"] [data-pakki-drop-line="true"]')).not.toBeNull();
+			expect(mountedContainer.querySelector('[data-pakki-drop-line]')).toBeNull();
+			expect(settingsBtn.getAttribute('data-pakki-nav-shift-y')).toBe('-38');
+			expect(settingsBtn.style.transform).toBe('translate3d(0, -38px, 0)');
 
 			await act(async () => {
 				firePointer(window, 'pointerup', { pointerType: 'mouse', clientX: 60, clientY: 202 });

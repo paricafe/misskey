@@ -4,15 +4,25 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div ref="el" class="hiyeyicy" :class="{ wide: !narrow }">
-	<div v-if="!narrow || currentPage?.route.name == null" class="nav">
+<div
+	ref="el"
+	class="hiyeyicy"
+	:class="{ wide: !narrow }"
+	data-pakki-split-layout="true"
+	:data-pakki-split-mode="splitLayout.mode"
+>
+	<div
+		v-if="!narrow || currentPage?.route.name == null"
+		class="nav"
+		:style="!narrow && splitLayout.navWidthPx != null ? { width: `${splitLayout.navWidthPx}px`, flex: `0 0 ${splitLayout.navWidthPx}px` } : undefined"
+	>
 		<div class="_spacer" style="--MI_SPACER-w: 700px; --MI_SPACER-min: 16px;">
 			<div class="lxpfedzu _gaps">
 				<div class="banner">
 					<img :src="instance.iconUrl || '/favicon.ico'" alt="" class="icon"/>
 				</div>
 
-				<div class="_gaps_s">
+				<div v-if="!iconOnly" class="_gaps_s">
 					<MkInfo v-if="thereIsUnresolvedAbuseReport" warn>{{ i18n.ts.thereIsUnresolvedAbuseReportWarning }} <MkA to="/admin/abuses" class="_link">{{ i18n.ts.check }}</MkA></MkInfo>
 					<MkInfo v-if="noMaintainerInformation" warn>{{ i18n.ts.noMaintainerInformationWarning }} <MkA to="/admin/settings" class="_link">{{ i18n.ts.configure }}</MkA></MkInfo>
 					<MkInfo v-if="noInquiryUrl" warn>{{ i18n.ts.noInquiryUrlWarning }} <MkA to="/admin/settings" class="_link">{{ i18n.ts.configure }}</MkA></MkInfo>
@@ -21,7 +31,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					<MkInfo v-if="pendingUserApprovals" warn>{{ i18n.ts.pendingUserApprovals }} <MkA to="/admin/approvals" class="_link">{{ i18n.ts.check }}</MkA></MkInfo>
 				</div>
 
-				<MkSuperMenu :def="menuDef" :searchIndex="searchIndex" :grid="narrow"></MkSuperMenu>
+				<MkSuperMenu :def="menuDef" :searchIndex="searchIndex" :grid="narrow" :iconOnly="iconOnly" :nowrap="splitLayout.mode === 'wide-full'"></MkSuperMenu>
 			</div>
 		</div>
 	</div>
@@ -32,9 +42,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { onActivated, onMounted, onUnmounted, provide, watch, ref, computed } from 'vue';
+import { onActivated, onMounted, provide, watch, ref, computed } from 'vue';
 import type { SuperMenuDef } from '@/components/MkSuperMenu.vue';
 import type { PageMetadata } from '@/page.js';
+import { useAdaptiveSplitNav } from '@/composables/use-adaptive-split-nav.js';
 import { i18n } from '@/i18n.js';
 import MkSuperMenu from '@/components/MkSuperMenu.vue';
 import MkInfo from '@/components/MkInfo.vue';
@@ -67,7 +78,6 @@ provide('shouldOmitHeaderTitle', false);
 
 const INFO = ref<PageMetadata>(indexInfo);
 const childInfo = ref<null | PageMetadata>(null);
-const narrow = ref(false);
 const view = ref(null);
 const el = ref<HTMLDivElement | null>(null);
 const pageProps = ref({});
@@ -92,12 +102,6 @@ misskeyApi('admin/show-users', {
 	limit: 1,
 }).then(approvals => {
 	if (approvals.length > 0) pendingUserApprovals.value = true;
-});
-
-const NARROW_THRESHOLD = 600;
-const ro = new ResizeObserver((entries, observer) => {
-	if (entries.length === 0) return;
-	narrow.value = entries[0].borderBoxSize[0].inlineSize < NARROW_THRESHOLD;
 });
 
 const menuDef = computed<SuperMenuDef[]>(() => [{
@@ -259,27 +263,31 @@ const menuDef = computed<SuperMenuDef[]>(() => [{
 	}],
 }]);
 
+const {
+	layout: splitLayout,
+	narrow,
+	iconOnly,
+	recalculate: recalculateSplitLayout,
+} = useAdaptiveSplitNav(el, menuDef, {
+	gapWidth: 0,
+	extraChromePx: 24,
+	iconNavWidth: 64,
+	minMainWidth: 450,
+	initialNarrow: isPakkiUi && typeof window !== 'undefined' && window.innerWidth < 720,
+});
+
 onMounted(() => {
-	if (el.value != null) {
-		ro.observe(el.value);
-		narrow.value = el.value.offsetWidth < NARROW_THRESHOLD;
-	}
+	recalculateSplitLayout();
 	if (currentPage.value?.route.name == null && !narrow.value) {
 		router.replace('/admin/overview');
 	}
 });
 
 onActivated(() => {
-	if (el.value != null) {
-		narrow.value = el.value.offsetWidth < NARROW_THRESHOLD;
-	}
+	recalculateSplitLayout();
 	if (currentPage.value?.route.name == null && !narrow.value) {
 		router.replace('/admin/overview');
 	}
-});
-
-onUnmounted(() => {
-	ro.disconnect();
 });
 
 watch(router.currentRef, (to) => {
@@ -359,17 +367,35 @@ definePage(() => INFO.value);
 		> .nav {
 			position: sticky;
 			top: 0;
-			width: 32%;
-			max-width: 280px;
+			flex-shrink: 0;
 			box-sizing: border-box;
 			border-right: solid 0.5px var(--MI_THEME-divider);
 			overflow: auto;
-			height: 100cqh;
+			height: 100dvh;
+
+			> ._spacer {
+				max-width: 100%;
+				padding: 16px 12px 24px;
+			}
 		}
 
 		> .main {
 			flex: 1;
 			min-width: 0;
+		}
+
+		&[data-pakki-split-mode='wide-icons'] {
+			> .nav > ._spacer {
+				padding: 12px 6px 24px;
+			}
+
+			> .nav .lxpfedzu > .banner {
+				margin: 8px 0 12px;
+
+				> .icon {
+					height: 32px;
+				}
+			}
 		}
 	}
 

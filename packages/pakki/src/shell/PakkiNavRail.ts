@@ -34,6 +34,9 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 	const canReorder = Boolean(snapshot.user) && snapshot.viewport !== 'mobile';
 	const isDragging = navDrag.active != null;
 	const editElevated = (drawerOpen || isDragging) && canReorder;
+	const primaryMotion = navDrag.motion.primary;
+	const trailingShiftY = primaryMotion.trailingShift.offsetY;
+	const trailingDelayMs = primaryMotion.trailingShift.delayMs;
 
 	const handleItemClick = useCallback((item: PakkiNavItem, anchorEl: HTMLElement | null) => {
 		onSetOverlay({ kind: 'none' });
@@ -84,19 +87,34 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 		},
 		snapshot.navPrimary.map((item) => {
 			const active = item.to ? isRouteActive(snapshot.fullPath, item.to, item.exact) : false;
-			const isDraggedSource = navDrag.active?.source === 'primary' && navDrag.active.item.id === item.id;
+			const shift = primaryMotion.shifts[item.id];
+			const isPlaceholder = Boolean(shift?.isPlaceholder);
+			const shiftY = shift?.offsetY ?? 0;
+			const shiftDelayMs = shift?.delayMs ?? 0;
 
 			return h('button', {
 				key: item.id,
 				type: 'button',
 				'data-pakki-nav-id': item.id,
+				...(isDragging ? {
+					'data-pakki-nav-shift-y': String(shiftY),
+					'data-pakki-nav-shift-delay': String(shiftDelayMs),
+				} : {}),
 				className: cx(
 					styles.navItem,
 					compact && styles.navItemCompact,
 					active && styles.navItemActive,
 					canReorder && styles.navItemDraggable,
-					isDraggedSource && styles.navItemDragging,
+					isPlaceholder && styles.navItemPlaceholder,
+					isDragging && !navDrag.isSettling && styles.navItemShiftActive,
+					navDrag.isSettling && styles.navItemSettling,
 				),
+				style: isDragging
+					? {
+						transform: shiftY !== 0 ? `translate3d(0, ${shiftY}px, 0)` : 'translate3d(0, 0, 0)',
+						transitionDelay: `${shiftDelayMs}ms`,
+					}
+					: undefined,
 				'aria-label': item.label,
 				'aria-current': active ? 'page' : undefined,
 				title: compact ? item.label : undefined,
@@ -122,20 +140,26 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 			!compact && h('span', { className: styles.navLabel }, item.label),
 			);
 		}),
-		navDrag.dropTarget?.kind === 'primary' && h('div', {
-			key: 'primary-drop-line',
-			className: styles.navDropLine,
-			'data-pakki-drop-line': 'true',
-			'aria-hidden': true,
-			style: {
-				transform: `translate3d(0, ${Math.round(navDrag.dropTarget.indicatorY)}px, 0)`,
-			},
-		}),
 		),
 
 		snapshot.user && h('button', {
 			type: 'button',
-			className: cx(styles.postCta, compact && styles.postCtaCompact),
+			className: cx(
+				styles.postCta,
+				compact && styles.postCtaCompact,
+				isDragging && !navDrag.isSettling && styles.navItemShiftActive,
+				navDrag.isSettling && styles.navItemSettling,
+			),
+			style: isDragging
+				? {
+					transform: trailingShiftY !== 0 ? `translate3d(0, ${trailingShiftY}px, 0)` : 'translate3d(0, 0, 0)',
+					transitionDelay: `${trailingDelayMs}ms`,
+				}
+				: undefined,
+			...(isDragging ? {
+				'data-pakki-nav-shift-y': String(trailingShiftY),
+				'data-pakki-nav-shift-delay': String(trailingDelayMs),
+			} : {}),
 			'aria-label': i18n.ts.note,
 			'data-testid': 'open-post-form',
 			title: compact ? i18n.ts.note : undefined,

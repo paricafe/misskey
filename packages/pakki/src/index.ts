@@ -34,6 +34,7 @@ export * from './shell/h.js';
 export * from './shell/drawer-gesture.js';
 export * from './shell/layout-rules.js';
 export * from './shell/use-pakki-nav-drag.js';
+export * from './shell/nav-drag-motion.js';
 export * from './shell/PakkiApp.js';
 export * from './shell/PakkiCommandPalette.js';
 export * from './shell/PakkiComposerExtras.js';

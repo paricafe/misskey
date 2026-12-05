@@ -628,10 +628,15 @@ export function createPakkiBridge(options: {
 			const currentIds = buildNavItems($i).primary.map((item) => item.id);
 			prefer.commit('pakkiNavPrimaryIds', addItemToPrimaryNav(currentIds, itemId, targetId, position));
 		},
-		removeNavPrimaryItem: (itemId: string) => {
-			if (!$i) return;
+		removeNavPrimaryItem: (itemId: string, targetId: string | null = null, position: 'before' | 'after' = 'after') => {
+			if (!$i || itemId === 'timeline') return;
 			const currentIds = buildNavItems($i).primary.map((item) => item.id);
 			prefer.commit('pakkiNavPrimaryIds', removeItemFromPrimaryNav(currentIds, itemId));
+			if (targetId) {
+				const built = buildNavItems($i);
+				const catalogIds = [...built.primary, ...built.secondary].map((item) => item.id);
+				prefer.commit('pakkiMobileDrawerIds', reorderDrawerNavIds(catalogIds, prefer.s.pakkiMobileDrawerIds, itemId, targetId, position));
+			}
 		},
 		reorderDrawerNav: (sourceId: string, targetId: string, position: 'before' | 'after') => {
 			if (!$i) return;

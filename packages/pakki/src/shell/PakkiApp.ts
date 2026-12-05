@@ -198,6 +198,8 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady }) => {
 		routeKey: snapshot.fullPath,
 		viewport: snapshot.viewport,
 		navPrimary: snapshot.navPrimary,
+		navDrawer: isMobile ? snapshot.navMobileDrawer : snapshot.navSecondary,
+		animate: snapshot.animation,
 		actions: bridge.actions,
 	});
 

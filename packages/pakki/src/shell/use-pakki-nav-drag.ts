@@ -3,38 +3,45 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { PakkiBridgeActions, PakkiNavItem } from '../core/types.js';
+import {
+	computeListStride,
+	computeNavDragMotion,
+} from './nav-drag-motion.js';
+import type {
+	DragSlotRectEntry,
+	PakkiNavActiveDrag,
+	PakkiNavDragMotion,
+	PakkiNavDropTarget,
+} from './nav-drag-motion.js';
+
+export {
+	PAKKI_NAV_CASCADE_MAX_MS,
+	PAKKI_NAV_CASCADE_STEP_MS,
+	computeListStride,
+	computeNavDragMotion,
+} from './nav-drag-motion.js';
+export type {
+	DragSlotRectEntry,
+	PakkiNavActiveDrag,
+	PakkiNavDragMotion,
+	PakkiNavDropTarget,
+	PakkiNavItemShift,
+	PakkiNavListMotion,
+	PakkiNavTrailingShift,
+} from './nav-drag-motion.js';
 
 export const PAKKI_NAV_LONG_PRESS_MS = 280;
 export const PAKKI_NAV_CANCEL_MOVE_PX = 8;
 export const PAKKI_NAV_SLOT_HYSTERESIS_PX = 4;
 
-export type DragSlotRectEntry = {
-	id: string;
-	rect: Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right' | 'width' | 'height'>;
-};
-
-export type PakkiNavDropTarget =
-	| { kind: 'primary'; id: string; position: 'before' | 'after'; slotIndex: number; indicatorY: number }
-	| { kind: 'drawer'; id: string; position: 'before' | 'after'; slotIndex: number; indicatorY: number }
-	| { kind: 'drawerRemove' }
-	| null;
-
-export type PakkiNavActiveDrag = {
-	source: 'primary' | 'drawer';
-	item: PakkiNavItem;
-	pointerX: number;
-	pointerY: number;
-	offsetX: number;
-	offsetY: number;
-	width: number;
-};
-
 export type PakkiNavDragController = {
 	active: PakkiNavActiveDrag | null;
 	dropTarget: PakkiNavDropTarget;
+	motion: PakkiNavDragMotion;
+	isSettling: boolean;
 	setGhostRef?: (node: HTMLDivElement | null) => void;
 	startPress: (source: 'primary' | 'drawer', item: PakkiNavItem, ev: ReactPointerEvent<HTMLElement>) => void;
 	shouldSuppressClick: () => boolean;
@@ -46,6 +53,8 @@ type UsePakkiNavDragOptions = {
 	routeKey?: string;
 	viewport?: string;
 	navPrimary: readonly PakkiNavItem[];
+	navDrawer?: readonly PakkiNavItem[];
+	animate?: boolean;
 	actions: PakkiBridgeActions;
 };
 
@@ -64,9 +73,10 @@ type PendingPress = {
 type CachedDragRects = {
 	drawerRect: DOMRect | null;
 	navListRect: DOMRect | null;
-	drawerListRect: DOMRect | null;
 	primaryItems: DragSlotRectEntry[];
 	drawerItems: DragSlotRectEntry[];
+	primaryStride: number;
+	drawerStride: number;
 };
 
 function pointInRect(x: number, y: number, rect: DOMRect): boolean {
@@ -82,7 +92,6 @@ function isStageAnimating(): boolean {
 function captureDragRects(): CachedDragRects {
 	const drawerEl = window.document.querySelector<HTMLElement>('[data-pakki-drawer="true"][data-pakki-drawer-open="true"]');
 	const navListEl = window.document.querySelector<HTMLElement>('[data-pakki-nav-list="true"]');
-	const drawerListEl = drawerEl?.querySelector<HTMLElement>('[data-pakki-drawer-list="true"]') ?? null;
 	const primaryItems = Array.from(window.document.querySelectorAll<HTMLElement>('[data-pakki-nav-id]'))
 		.map((el) => ({ id: el.getAttribute('data-pakki-nav-id') ?? '', rect: el.getBoundingClientRect() }))
 		.filter((entry) => entry.id.length > 0);
@@ -94,9 +103,10 @@ function captureDragRects(): CachedDragRects {
 	return {
 		drawerRect: drawerEl ? drawerEl.getBoundingClientRect() : null,
 		navListRect: navListEl ? navListEl.getBoundingClientRect() : null,
-		drawerListRect: drawerListEl ? drawerListEl.getBoundingClientRect() : null,
 		primaryItems,
 		drawerItems,
+		primaryStride: computeListStride(primaryItems),
+		drawerStride: computeListStride(drawerItems),
 	};
 }
 
@@ -105,7 +115,7 @@ function isSameDropTarget(a: PakkiNavDropTarget, b: PakkiNavDropTarget): boolean
 	if (!a || !b || a.kind !== b.kind) return false;
 	if (a.kind === 'drawerRemove') return true;
 	if ((a.kind === 'primary' && b.kind === 'primary') || (a.kind === 'drawer' && b.kind === 'drawer')) {
-		return a.id === b.id && a.position === b.position && a.slotIndex === b.slotIndex && Math.abs(a.indicatorY - b.indicatorY) < 0.5;
+		return a.id === b.id && a.position === b.position && a.slotIndex === b.slotIndex;
 	}
 	return false;
 }
@@ -114,12 +124,11 @@ export function resolveGapFreeSlotTarget<Kind extends 'primary' | 'drawer'>(opts
 	kind: Kind;
 	clientY: number;
 	items: readonly DragSlotRectEntry[];
-	listTop: number;
 	dragSource: 'primary' | 'drawer';
 	dragItemId: string;
 	prevSlotIndex: number | null;
-}): { kind: Kind; id: string; position: 'before' | 'after'; slotIndex: number; indicatorY: number } | null {
-	const { kind, clientY, items, listTop, dragSource, dragItemId, prevSlotIndex } = opts;
+}): { kind: Kind; id: string; position: 'before' | 'after'; slotIndex: number } | null {
+	const { kind, clientY, items, dragSource, dragItemId, prevSlotIndex } = opts;
 	const n = items.length;
 	if (n === 0) return null;
 
@@ -149,19 +158,12 @@ export function resolveGapFreeSlotTarget<Kind extends 'primary' | 'drawer'>(opts
 		}
 	}
 
-	const indicatorY = slot === 0
-		? items[0].rect.top - listTop - 1
-		: slot < n
-			? (items[slot - 1].rect.bottom + items[slot].rect.top) / 2 - listTop - 1
-			: items[n - 1].rect.bottom - listTop + 1;
-
 	if (slot < n) {
 		return {
 			kind,
 			id: items[slot].id,
 			position: 'before',
 			slotIndex: slot,
-			indicatorY,
 		};
 	}
 
@@ -170,7 +172,6 @@ export function resolveGapFreeSlotTarget<Kind extends 'primary' | 'drawer'>(opts
 		id: items[n - 1].id,
 		position: 'after',
 		slotIndex: n,
-		indicatorY,
 	};
 }
 
@@ -197,7 +198,6 @@ function resolveDropTarget(
 			kind: 'primary',
 			clientY,
 			items: rects.primaryItems,
-			listTop: primaryRect.top,
 			dragSource: drag.source,
 			dragItemId: drag.item.id,
 			prevSlotIndex: prevSlot,
@@ -206,19 +206,28 @@ function resolveDropTarget(
 
 	if (drawerOpen && rects.drawerRect && pointInRect(clientX, clientY, rects.drawerRect)) {
 		if (drag.source === 'drawer') {
-			const listTop = rects.drawerListRect?.top ?? rects.drawerItems[0]?.rect.top ?? 0;
 			const prevSlot = prevTarget?.kind === 'drawer' ? prevTarget.slotIndex : null;
 			return resolveGapFreeSlotTarget({
 				kind: 'drawer',
 				clientY,
 				items: rects.drawerItems,
-				listTop,
 				dragSource: drag.source,
 				dragItemId: drag.item.id,
 				prevSlotIndex: prevSlot,
 			});
 		}
 		if (drag.source === 'primary' && drag.item.id !== 'timeline') {
+			if (rects.drawerItems.length > 0) {
+				const prevSlot = prevTarget?.kind === 'drawer' ? prevTarget.slotIndex : null;
+				return resolveGapFreeSlotTarget({
+					kind: 'drawer',
+					clientY,
+					items: rects.drawerItems,
+					dragSource: drag.source,
+					dragItemId: drag.item.id,
+					prevSlotIndex: prevSlot,
+				});
+			}
 			return { kind: 'drawerRemove' };
 		}
 	}
@@ -232,20 +241,42 @@ export function usePakkiNavDrag({
 	routeKey,
 	viewport,
 	navPrimary,
+	navDrawer = [],
+	animate = true,
 	actions,
 }: UsePakkiNavDragOptions): PakkiNavDragController {
 	const [active, setActive] = useState<PakkiNavActiveDrag | null>(null);
 	const [dropTarget, setDropTarget] = useState<PakkiNavDropTarget>(null);
+	const [isSettling, setIsSettling] = useState(false);
 
 	const pendingRef = useRef<PendingPress | null>(null);
 	const activeRef = useRef<PakkiNavActiveDrag | null>(null);
 	const dropTargetRef = useRef<PakkiNavDropTarget>(null);
 	const cachedRectsRef = useRef<CachedDragRects | null>(null);
+	const primaryStrideRef = useRef(44);
+	const drawerStrideRef = useRef(38);
 	const ghostElRef = useRef<HTMLDivElement | null>(null);
 	const ghostRafRef = useRef<number | null>(null);
+	const settleRaf1Ref = useRef<number | null>(null);
+	const settleRaf2Ref = useRef<number | null>(null);
 	const pressTimerRef = useRef<number | null>(null);
 	const suppressClickUntilRef = useRef(0);
 	const swallowClickCleanupRef = useRef<(() => void) | null>(null);
+	const clickCleanupTimerRef = useRef<number | null>(null);
+	const prevUserSelectRef = useRef<string | null>(null);
+	const drawerScrollLockRef = useRef<{ el: HTMLElement; prevOverflowY: string } | null>(null);
+	const touchPreventRef = useRef<(() => void) | null>(null);
+	const prevMotionOffsetsRef = useRef<{
+		primary: Record<string, number>;
+		drawer: Record<string, number>;
+		primaryTrailing: number;
+		drawerTrailing: number;
+	}>({
+		primary: {},
+		drawer: {},
+		primaryTrailing: 0,
+		drawerTrailing: 0,
+	});
 
 	const setGhostRef = useCallback((node: HTMLDivElement | null) => {
 		ghostElRef.current = node;
@@ -256,10 +287,6 @@ export function usePakkiNavDrag({
 		swallowClickCleanupRef.current = null;
 		suppressClickUntilRef.current = 0;
 	}, []);
-	const clickCleanupTimerRef = useRef<number | null>(null);
-	const prevUserSelectRef = useRef<string | null>(null);
-	const drawerScrollLockRef = useRef<{ el: HTMLElement; prevOverflowY: string } | null>(null);
-	const touchPreventRef = useRef<(() => void) | null>(null);
 
 	const latestRef = useRef({ enabled, drawerOpen, navPrimary, actions });
 	latestRef.current = { enabled, drawerOpen, navPrimary, actions };
@@ -272,6 +299,17 @@ export function usePakkiNavDrag({
 		if (ghostRafRef.current != null) {
 			window.cancelAnimationFrame(ghostRafRef.current);
 			ghostRafRef.current = null;
+		}
+	}, []);
+
+	const cancelSettle = useCallback(() => {
+		if (settleRaf1Ref.current != null) {
+			window.cancelAnimationFrame(settleRaf1Ref.current);
+			settleRaf1Ref.current = null;
+		}
+		if (settleRaf2Ref.current != null) {
+			window.cancelAnimationFrame(settleRaf2Ref.current);
+			settleRaf2Ref.current = null;
 		}
 	}, []);
 
@@ -320,6 +358,19 @@ export function usePakkiNavDrag({
 
 		const currentActive = activeRef.current;
 		const currentTarget = dropTargetRef.current;
+		const willCommitTarget = Boolean(currentActive && commit && currentTarget != null);
+
+		if (willCommitTarget) {
+			cancelSettle();
+			setIsSettling(true);
+			settleRaf1Ref.current = window.requestAnimationFrame(() => {
+				settleRaf1Ref.current = null;
+				settleRaf2Ref.current = window.requestAnimationFrame(() => {
+					settleRaf2Ref.current = null;
+					setIsSettling(false);
+				});
+			});
+		}
 
 		pendingRef.current = null;
 		activeRef.current = null;
@@ -354,6 +405,8 @@ export function usePakkiNavDrag({
 		if (currentTarget.kind === 'drawer') {
 			if (currentActive.source === 'drawer' && currentTarget.id !== currentActive.item.id) {
 				currentActions.reorderDrawerNav(currentActive.item.id, currentTarget.id, currentTarget.position);
+			} else if (currentActive.source === 'primary' && currentActive.item.id !== 'timeline') {
+				currentActions.removeNavPrimaryItem(currentActive.item.id, currentTarget.id, currentTarget.position);
 			}
 			return;
 		}
@@ -361,7 +414,7 @@ export function usePakkiNavDrag({
 		if (currentTarget.kind === 'drawerRemove' && currentActive.source === 'primary' && currentActive.item.id !== 'timeline') {
 			currentActions.removeNavPrimaryItem(currentActive.item.id);
 		}
-	}, [blockNextWindowClick, clearTimer, restoreUserSelect]);
+	}, [blockNextWindowClick, cancelSettle, clearTimer, restoreUserSelect]);
 
 	const activateDrag = useCallback((currentPending: PendingPress, pointerX: number, pointerY: number) => {
 		if (activeRef.current || !latestRef.current.enabled) return;
@@ -405,6 +458,8 @@ export function usePakkiNavDrag({
 		};
 		const rects = captureDragRects();
 		cachedRectsRef.current = rects;
+		primaryStrideRef.current = rects.primaryStride;
+		drawerStrideRef.current = rects.drawerStride;
 		activeRef.current = initialActive;
 		setActive(initialActive);
 
@@ -424,6 +479,8 @@ export function usePakkiNavDrag({
 		if (!latestRef.current.enabled) return;
 		if (ev.pointerType === 'mouse' && ev.button !== 0) return;
 
+		cancelSettle();
+		setIsSettling(false);
 		resetDrag(false);
 
 		const rect = ev.currentTarget.getBoundingClientRect();
@@ -477,6 +534,8 @@ export function usePakkiNavDrag({
 				? captureDragRects()
 				: cachedRectsRef.current;
 			cachedRectsRef.current = rects;
+			primaryStrideRef.current = rects.primaryStride;
+			drawerStrideRef.current = rects.drawerStride;
 			const nextTarget = resolveDropTarget(
 				moveEv.clientX,
 				moveEv.clientY,
@@ -496,6 +555,8 @@ export function usePakkiNavDrag({
 			if (!cur) return;
 			const nextRects = captureDragRects();
 			cachedRectsRef.current = nextRects;
+			primaryStrideRef.current = nextRects.primaryStride;
+			drawerStrideRef.current = nextRects.drawerStride;
 			const nextTarget = resolveDropTarget(
 				cur.pointerX,
 				cur.pointerY,
@@ -556,11 +617,46 @@ export function usePakkiNavDrag({
 			if (!currentPending) return;
 			activateDrag(currentPending, currentPending.startX, currentPending.startY);
 		}, PAKKI_NAV_LONG_PRESS_MS);
-	}, [activateDrag, resetDrag]);
+	}, [activateDrag, cancelSettle, resetDrag]);
 
 	const shouldSuppressClick = useCallback(() => {
 		return Boolean(activeRef.current) || Date.now() < suppressClickUntilRef.current;
 	}, []);
+
+	const primaryIds = useMemo(() => navPrimary.map((item) => item.id), [navPrimary]);
+	const drawerIds = useMemo(() => navDrawer.map((item) => item.id), [navDrawer]);
+
+	const activeKey = active ? `${active.source}:${active.item.id}` : null;
+	const motion = useMemo(() => computeNavDragMotion({
+		active: activeKey ? active : null,
+		dropTarget,
+		primaryIds,
+		drawerIds,
+		primaryStride: primaryStrideRef.current,
+		drawerStride: drawerStrideRef.current,
+		prevPrimaryOffsets: prevMotionOffsetsRef.current.primary,
+		prevDrawerOffsets: prevMotionOffsetsRef.current.drawer,
+		prevPrimaryTrailingOffset: prevMotionOffsetsRef.current.primaryTrailing,
+		prevDrawerTrailingOffset: prevMotionOffsetsRef.current.drawerTrailing,
+		animate,
+	}), [active, activeKey, animate, drawerIds, dropTarget, primaryIds]);
+
+	useLayoutEffect(() => {
+		const primary: Record<string, number> = {};
+		for (const id of Object.keys(motion.primary.shifts)) {
+			primary[id] = motion.primary.shifts[id].offsetY;
+		}
+		const drawer: Record<string, number> = {};
+		for (const id of Object.keys(motion.drawer.shifts)) {
+			drawer[id] = motion.drawer.shifts[id].offsetY;
+		}
+		prevMotionOffsetsRef.current = {
+			primary,
+			drawer,
+			primaryTrailing: motion.primary.trailingShift.offsetY,
+			drawerTrailing: motion.drawer.trailingShift.offsetY,
+		};
+	}, [motion]);
 
 	useEffect(() => {
 		if (!enabled) {
@@ -574,16 +670,19 @@ export function usePakkiNavDrag({
 
 	useEffect(() => {
 		return () => {
+			cancelSettle();
 			resetDrag(false);
 			clearSwallowClick();
 		};
-	}, [clearSwallowClick, resetDrag]);
+	}, [cancelSettle, clearSwallowClick, resetDrag]);
 
 	return useMemo(() => ({
 		active,
 		dropTarget,
+		motion,
+		isSettling,
 		setGhostRef,
 		startPress,
 		shouldSuppressClick,
-	}), [active, dropTarget, setGhostRef, shouldSuppressClick, startPress]);
+	}), [active, dropTarget, isSettling, motion, setGhostRef, shouldSuppressClick, startPress]);
 }

@@ -101,21 +101,40 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 	}, [accountSwitcherOpen, navDrag]);
 
 	const canEditDrawer = isOpen && Boolean(currentUser);
+	const isDragging = navDrag.active != null;
 	const dragOverRemove = canEditDrawer && navDrag.dropTarget?.kind === 'drawerRemove';
 	const drawerNavItems = snapshot.viewport === 'mobile' ? snapshot.navMobileDrawer : snapshot.navSecondary;
+	const drawerMotion = navDrag.motion.drawer;
+	const trailingShiftY = drawerMotion.trailingShift.offsetY;
+	const trailingDelayMs = drawerMotion.trailingShift.delayMs;
 
 	const renderDrawerNavButton = (item: PakkiNavItem) => {
-		const isDraggedSource = navDrag.active?.source === 'drawer' && navDrag.active.item.id === item.id;
+		const shift = drawerMotion.shifts[item.id];
+		const isPlaceholder = Boolean(shift?.isPlaceholder);
+		const shiftY = shift?.offsetY ?? 0;
+		const shiftDelayMs = shift?.delayMs ?? 0;
 
 		return h('button', {
 			key: item.id,
 			type: 'button',
 			...(canEditDrawer ? { 'data-pakki-drawer-nav-id': item.id } : {}),
+			...(isDragging ? {
+				'data-pakki-nav-shift-y': String(shiftY),
+				'data-pakki-nav-shift-delay': String(shiftDelayMs),
+			} : {}),
 			className: cx(
 				mobileStyles.popoverItem,
 				canEditDrawer && mobileStyles.popoverItemDraggable,
-				isDraggedSource && mobileStyles.popoverItemDragging,
+				isPlaceholder && mobileStyles.popoverItemPlaceholder,
+				isDragging && !navDrag.isSettling && mobileStyles.popoverItemShiftActive,
+				navDrag.isSettling && mobileStyles.popoverItemSettling,
 			),
+			style: isDragging
+				? {
+					transform: shiftY !== 0 ? `translate3d(0, ${shiftY}px, 0)` : 'translate3d(0, 0, 0)',
+					transitionDelay: `${shiftDelayMs}ms`,
+				}
+				: undefined,
 			onPointerDown: canEditDrawer
 				? (ev: ReactPointerEvent<HTMLButtonElement>) => navDrag.startPress('drawer', item, ev)
 				: undefined,
@@ -298,18 +317,25 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 		'data-pakki-drawer-list': 'true',
 	},
 	drawerNavItems.map((item) => renderDrawerNavButton(item)),
-	navDrag.dropTarget?.kind === 'drawer' && h('div', {
-		key: 'drawer-drop-line',
-		className: shellStyles.navDropLine,
-		'data-pakki-drop-line': 'true',
-		'aria-hidden': true,
-		style: {
-			transform: `translate3d(0, ${Math.round(navDrag.dropTarget.indicatorY)}px, 0)`,
-		},
-	}),
 	),
 
-	h('div', { className: mobileStyles.popoverSection },
+	h('div', {
+		className: cx(
+			mobileStyles.popoverSection,
+			isDragging && !navDrag.isSettling && mobileStyles.popoverItemShiftActive,
+			navDrag.isSettling && mobileStyles.popoverItemSettling,
+		),
+		style: isDragging
+			? {
+				transform: trailingShiftY !== 0 ? `translate3d(0, ${trailingShiftY}px, 0)` : 'translate3d(0, 0, 0)',
+				transitionDelay: `${trailingDelayMs}ms`,
+			}
+			: undefined,
+		...(isDragging ? {
+			'data-pakki-nav-shift-y': String(trailingShiftY),
+			'data-pakki-nav-shift-delay': String(trailingDelayMs),
+		} : {}),
+	},
 		h('div', { className: mobileStyles.popoverHeading }, i18n.ts.switchUi),
 		h(PakkiUiSwitcher, {
 			currentMode: snapshot.uiMode,

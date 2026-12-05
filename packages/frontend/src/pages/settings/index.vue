@@ -6,9 +6,20 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
 <PageWithHeader :tabs="headerTabs" :actions="headerActions" :hideTitle="isPakkiUi">
 	<div class="_spacer" style="--MI_SPACER-w: 900px; --MI_SPACER-min: 20px; --MI_SPACER-max: 32px;">
-		<div ref="el" class="vvcocwet" :class="{ wide: !narrow }" :data-pakki-settings="isPakkiUi ? 'true' : undefined">
+		<div
+			ref="el"
+			class="vvcocwet"
+			:class="{ wide: !narrow }"
+			:data-pakki-settings="isPakkiUi ? 'true' : undefined"
+			data-pakki-split-layout="true"
+			:data-pakki-split-mode="splitLayout.mode"
+		>
 			<div class="body">
-				<div v-if="!narrow || currentPage?.route.name == null" class="nav">
+				<div
+					v-if="!narrow || currentPage?.route.name == null"
+					class="nav"
+					:style="!narrow && splitLayout.navWidthPx != null ? { width: `${splitLayout.navWidthPx}px`, flex: `0 0 ${splitLayout.navWidthPx}px` } : undefined"
+				>
 					<header v-if="isPakkiUi && narrow && currentPage?.route.name == null" class="pakkiSettingsHeader" data-pakki-settings-header="true">
 						<button type="button" class="_button pakkiSettingsBack" :aria-label="i18n.ts.goBack" data-pakki-settings-root-back="true" @click="goBackInApp('/')">
 							<i class="ti ti-arrow-left"></i>
@@ -16,17 +27,17 @@ SPDX-License-Identifier: AGPL-3.0-only
 						<h1 class="pakkiSettingsTitle">{{ i18n.ts.settings }}</h1>
 					</header>
 					<div class="_gaps_s">
-						<MkInfo v-if="emailNotConfigured" warn class="info">{{ i18n.ts.emailNotConfiguredWarning }} <MkA to="/settings/email" class="_link">{{ i18n.ts.configure }}</MkA></MkInfo>
-						<MkInfo v-if="storagePersistenceSupported && !storagePersisted && store.r.showStoragePersistenceSuggestion.value" class="info">
+						<MkInfo v-if="!iconOnly && emailNotConfigured" warn class="info">{{ i18n.ts.emailNotConfiguredWarning }} <MkA to="/settings/email" class="_link">{{ i18n.ts.configure }}</MkA></MkInfo>
+						<MkInfo v-if="!iconOnly && storagePersistenceSupported && !storagePersisted && store.r.showStoragePersistenceSuggestion.value" class="info">
 							<div>{{ i18n.ts._settings.settingsPersistence_description1 }}</div>
 							<div>{{ i18n.ts._settings.settingsPersistence_description2 }}</div>
 							<div><button class="_textButton" @click="enableStoragePersistence">{{ i18n.ts.enable }}</button> | <button class="_textButton" @click="skipStoragePersistence">{{ i18n.ts.skip }}</button></div>
 						</MkInfo>
-						<MkInfo v-if="!store.r.enablePreferencesAutoCloudBackup.value && store.r.showPreferencesAutoCloudBackupSuggestion.value" class="info">
+						<MkInfo v-if="!iconOnly && !store.r.enablePreferencesAutoCloudBackup.value && store.r.showPreferencesAutoCloudBackupSuggestion.value" class="info">
 							<div>{{ i18n.ts._preferencesBackup.autoPreferencesBackupIsNotEnabledForThisDevice }}</div>
 							<div><button class="_textButton" @click="enableAutoBackup">{{ i18n.ts.enable }}</button> | <button class="_textButton" @click="skipAutoBackup">{{ i18n.ts.skip }}</button></div>
 						</MkInfo>
-						<MkSuperMenu :def="menuDef" :grid="narrow" :searchIndex="searchIndex"></MkSuperMenu>
+						<MkSuperMenu :def="menuDef" :grid="narrow" :iconOnly="iconOnly" :nowrap="splitLayout.mode === 'wide-full'" :searchIndex="searchIndex"></MkSuperMenu>
 					</div>
 				</div>
 				<div v-if="!(narrow && currentPage?.route.name == null)" class="main">
@@ -47,11 +58,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup lang="ts">
-import { computed, onActivated, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
+import { computed, onActivated, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { ui } from '@@/js/config.js';
 import type { PageMetadata } from '@/page.js';
 import type { SuperMenuDef } from '@/components/MkSuperMenu.vue';
 import { isPakkiUiMode } from '@/ui/ui-modes.js';
+import { useAdaptiveSplitNav } from '@/composables/use-adaptive-split-nav.js';
 import { filterSettingsSearchIndexForPakki } from '@/preferences/pakki-locks.js';
 import { i18n } from '@/i18n.js';
 import MkInfo from '@/components/MkInfo.vue';
@@ -87,15 +99,7 @@ const childInfo = ref<null | PageMetadata>(null);
 
 const router = useRouter();
 
-const narrow = ref(isPakkiUi && typeof window !== 'undefined' && window.innerWidth < 720);
-const NARROW_THRESHOLD = 600;
-
 const currentPage = computed(() => router.currentRef.value.child);
-
-const ro = new ResizeObserver((entries, observer) => {
-	if (entries.length === 0) return;
-	narrow.value = entries[0].borderBoxSize[0].inlineSize < NARROW_THRESHOLD;
-});
 
 function skipAutoBackup() {
 	store.set('showPreferencesAutoCloudBackupSuggestion', false);
@@ -219,12 +223,23 @@ const menuDef = computed<SuperMenuDef[]>(() => [{
 	}],
 }]);
 
+const {
+	layout: splitLayout,
+	narrow,
+	iconOnly,
+	recalculate: recalculateSplitLayout,
+} = useAdaptiveSplitNav(el, menuDef, {
+	gapWidth: 20,
+	extraChromePx: 0,
+	iconNavWidth: 56,
+	minMainWidth: 450,
+	initialNarrow: isPakkiUi && typeof window !== 'undefined' && window.innerWidth < 720,
+});
+
 onMounted(() => {
 	if (el.value == null) return;
 
-	ro.observe(el.value);
-
-	narrow.value = el.value.offsetWidth < NARROW_THRESHOLD;
+	recalculateSplitLayout();
 
 	if (!narrow.value && currentPage.value?.route.name == null) {
 		router.replace('/settings/profile');
@@ -234,15 +249,11 @@ onMounted(() => {
 onActivated(() => {
 	if (el.value == null) return;
 
-	narrow.value = el.value.offsetWidth < NARROW_THRESHOLD;
+	recalculateSplitLayout();
 
 	if (!narrow.value && currentPage.value?.route.name == null) {
 		router.replace('/settings/profile');
 	}
-});
-
-onUnmounted(() => {
-	ro.disconnect();
 });
 
 watch(router.currentRef, (to) => {
@@ -276,11 +287,12 @@ definePage(() => INFO.value);
 	&.wide {
 		> .body {
 			display: flex;
+			align-items: flex-start;
+			gap: 20px;
 			height: 100%;
 
 			> .nav {
-				width: 34%;
-				padding-right: 32px;
+				flex-shrink: 0;
 				box-sizing: border-box;
 			}
 
@@ -290,11 +302,6 @@ definePage(() => INFO.value);
 			}
 		}
 	}
-}
-
-.vvcocwet[data-pakki-settings='true'].wide > .body > .nav {
-	width: 32%;
-	padding-right: 20px;
 }
 
 .pakkiSettingsHeader {

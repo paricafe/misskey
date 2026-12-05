@@ -248,7 +248,7 @@ export type PakkiBridgeActions = {
 	loadTrends: () => Promise<PakkiTrendItem[]>;
 	reorderNavPrimary: (sourceId: string, targetId: string, position: 'before' | 'after') => void;
 	addNavPrimaryItem: (itemId: string, targetId?: string | null, position?: 'before' | 'after') => void;
-	removeNavPrimaryItem: (itemId: string) => void;
+	removeNavPrimaryItem: (itemId: string, targetId?: string | null, position?: 'before' | 'after') => void;
 	reorderDrawerNav: (sourceId: string, targetId: string, position: 'before' | 'after') => void;
 };
 
