@@ -4,7 +4,7 @@
  */
 
 import { ref, computed, shallowReactive, inject, provide, onBeforeUnmount, watch, markRaw } from 'vue';
-import type { Ref } from 'vue';
+import type { Component, Ref } from 'vue';
 import * as mfm from 'mfm-js';
 import * as Misskey from 'misskey-js';
 import { getEmojiNameFromReaction, isLocalCustomEmojiReaction } from '@@/js/emoji-name.js';
@@ -31,6 +31,11 @@ import { showMovedDialog } from '@/utility/show-moved-dialog.js';
 import { getAppearNote } from '@/utility/get-appear-note.js';
 import MkPakkiNoteActionDrawer from '@/components/MkPakkiNoteActionDrawer.vue';
 import { canTriggerPakkiNoteContextMenu } from '@pakki/note/pakki-note-drawer-utils.js';
+
+export type PakkiFloatingCardSpec = {
+	component: Component;
+	props: Record<string, unknown>;
+};
 import { prefer } from '@/preferences.js';
 import { store } from '@/store.js';
 import { getPluginHandlers } from '@/plugin.js';
@@ -77,6 +82,9 @@ export interface UseNoteOptions {
 	currentAntenna?: Ref<Misskey.entities.Antenna | null> | null;
 	onChildrenChanged?: (event: { action: 'added' | 'removed'; childId: Misskey.entities.Note['id'] }) => void;
 	forceNoteCapture?: boolean;
+	isFloatingDrawerCard?: boolean;
+	onCloseFloatingDrawer?: () => void;
+	buildPakkiFloatingCard?: (closeDrawer: () => void) => PakkiFloatingCardSpec | null;
 }
 
 export type NoteViewState = {
@@ -370,6 +378,9 @@ export function useNote(
 		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
 		if (!isLoggedIn) return;
 		showMovedDialog();
+		if (options.isFloatingDrawerCard) {
+			options.onCloseFloatingDrawer?.();
+		}
 		os.post({
 			renote: appearNote,
 		}).then(() => {
@@ -514,6 +525,9 @@ export function useNote(
 		if (props.mock) return;
 		const isLoggedIn = await pleaseLogin({ openOnRemote: pleaseLoginContext });
 		if (!isLoggedIn) return;
+		if (options.isFloatingDrawerCard) {
+			options.onCloseFloatingDrawer?.();
+		}
 		os.post({
 			reply: appearNote,
 			channel: appearNote.channel,
@@ -688,10 +702,13 @@ export function useNote(
 			os.popupMenu(menu, fallbackAnchor).then(focus).finally(cleanup);
 			return;
 		}
+		let closeDrawerFn = () => {};
+		const floatingCard = options.buildPakkiFloatingCard?.(() => closeDrawerFn()) ?? undefined;
 		const { dispose } = os.popup(MkPakkiNoteActionDrawer, {
 			originEl: markRaw(originEl),
 			items: markRaw(menu),
 			anchorX,
+			floatingCard: floatingCard ? markRaw(floatingCard) : undefined,
 		}, {
 			closed: () => {
 				dispose();
@@ -699,10 +716,11 @@ export function useNote(
 				focus();
 			},
 		});
+		closeDrawerFn = dispose;
 	}
 
 	function onContextmenu(ev: PointerEvent): void {
-		if (props.mock || ev.defaultPrevented) return;
+		if (props.mock || ev.defaultPrevented || options.isFloatingDrawerCard) return;
 		if (isPakkiUiMode(ui)) {
 			if (!canTriggerPakkiNoteContextMenu(ev.target)) return;
 			ev.preventDefault();

@@ -8,10 +8,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 	v-if="!muted && !hideByPlugin && !isDeleted"
 	ref="rootEl"
 	v-hotkey="keymap"
-	:class="$style.root"
+	:class="[$style.root, { [$style.floatingDrawerRoot]: props.isFloatingDrawerCard }]"
 	tabindex="0"
 >
-	<div ref="threadStackEl" :class="$style.threadStack">
+	<div ref="threadStackEl" :data-pakki-drawer-live-root="props.isFloatingDrawerCard ? 'true' : undefined" :class="$style.threadStack">
 		<div v-if="appearNote.reply && appearNote.reply.replyId">
 			<div v-if="!conversationLoaded" style="padding: 16px">
 				<MkButton style="margin: 0 auto;" primary rounded @click="loadConversation">{{ i18n.ts.loadConversation }}</MkButton>
@@ -261,7 +261,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</footer>
 		</article>
 	</div>
-	<template v-if="!(isRenote && note.renote == null)">
+	<template v-if="!props.isFloatingDrawerCard && !(isRenote && note.renote == null)">
 		<div :class="$style.tabs">
 			<button class="_button" :class="[$style.tab, { [$style.tabActive]: tab === 'replies' }]" @click="tab = 'replies'"><i class="ti ti-arrow-back-up"></i> {{ i18n.ts.replies }}</button>
 			<button class="_button" :class="[$style.tab, { [$style.tabActive]: tab === 'renotes' }]" @click="tab = 'renotes'"><i class="ti ti-repeat"></i> {{ i18n.ts.renotes }}</button>
@@ -317,7 +317,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { inject, provide, ref, useTemplateRef, markRaw, computed, onMounted, onUnmounted, watch } from 'vue';
+import { inject, provide, ref, useTemplateRef, markRaw, computed, onMounted, onUnmounted, watch, getCurrentInstance } from 'vue';
+import type { Component } from 'vue';
 import * as Misskey from 'misskey-js';
 import { ui } from '@@/js/config.js';
 import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
@@ -356,9 +357,14 @@ import MkButton from '@/components/MkButton.vue';
 const props = withDefaults(defineProps<{
 	note: Misskey.entities.Note;
 	initialTab?: 'replies' | 'renotes' | 'reactions';
+	isFloatingDrawerCard?: boolean;
+	onCloseFloatingDrawer?: () => void;
 }>(), {
 	initialTab: 'replies',
+	isFloatingDrawerCard: false,
 });
+
+const currentComponent = getCurrentInstance()?.type as Component | undefined;
 
 const inChannel = inject(DI.inChannel, null);
 
@@ -423,6 +429,19 @@ const {
 	inChannel,
 	onChildrenChanged,
 	forceNoteCapture: true,
+	isFloatingDrawerCard: props.isFloatingDrawerCard,
+	onCloseFloatingDrawer: props.onCloseFloatingDrawer,
+	buildPakkiFloatingCard: currentComponent && !props.isFloatingDrawerCard
+		? (closeDrawer) => ({
+			component: currentComponent,
+			props: {
+				note: props.note,
+				initialTab: props.initialTab,
+				isFloatingDrawerCard: true,
+				onCloseFloatingDrawer: closeDrawer,
+			},
+		})
+		: undefined,
 });
 
 provide(DI.mfmEmojiReactCallback, reactViaMfmEmoji);
@@ -431,7 +450,7 @@ const isPakkiUi = isPakkiUiMode(ui);
 
 usePakkiNoteCardMenu({
 	getOriginEl: () => threadStackEl.value,
-	isEnabled: () => isPakkiUi,
+	isEnabled: () => isPakkiUi && !props.isFloatingDrawerCard,
 	onOpenDrawer: (origin, anchorX) => openPakkiNoteDrawer(origin, anchorX),
 });
 const disableReactionsViewer = ref(prefer.s.disableReactionsViewer);
@@ -944,6 +963,10 @@ const keymap = {
 	.root {
 		background: transparent !important;
 		border-radius: 0 !important;
+	}
+
+	.floatingDrawerRoot {
+		margin: 0;
 	}
 
 	.threadStack {

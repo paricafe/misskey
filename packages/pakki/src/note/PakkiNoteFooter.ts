@@ -86,7 +86,7 @@ export type PakkiNoteFooterProps = {
 	onQuote: () => void;
 	onLike: () => void;
 	onToggleReact: () => void;
-	onOpenReactionPicker: () => void;
+	onOpenReactionPicker: (anchorEl?: HTMLElement | null) => void;
 	reactBtnHandlers: PakkiReactButtonHandlers;
 	onClip: () => void;
 	onShowMenu: () => void;
@@ -364,7 +364,7 @@ export function PakkiNoteFooter({
 				className: cx('_button', styles.footerButton),
 				onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
 					ev.stopPropagation();
-					onOpenReactionPicker();
+					onOpenReactionPicker(ev.currentTarget);
 				},
 			}, h('i', { className: 'ti ti-mood-plus' }))
 			: h('button', {

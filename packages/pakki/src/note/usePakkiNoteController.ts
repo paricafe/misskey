@@ -52,6 +52,7 @@ export type UsePakkiNoteControllerParams = {
 	mock: boolean;
 	withHardMute: boolean;
 	embeddedInThread: boolean;
+	isFloatingDrawerCard?: boolean;
 	forceNoteCapture?: boolean;
 	onChildrenChanged?: (event: { action: 'added' | 'removed'; childId: string }) => void;
 	onReaction?: (emoji: string) => void;
@@ -75,6 +76,7 @@ export function usePakkiNoteController({
 	mock,
 	withHardMute,
 	embeddedInThread,
+	isFloatingDrawerCard = false,
 	forceNoteCapture = false,
 	onChildrenChanged,
 	onReaction,
@@ -646,8 +648,8 @@ export function usePakkiNoteController({
 		void submitReaction(PAKKI_DEFAULT_REACTION);
 	}, [appearNote.reactionAcceptance, disableReactionsViewer, noteCtx, rawNote, submitReaction]);
 
-	const handleOpenReactionPickerFromFooter = useCallback(() => {
-		openReactionPicker(reactionPickerButtonRef.current);
+	const handleOpenReactionPickerFromFooter = useCallback((anchorEl?: HTMLElement | null) => {
+		openReactionPicker(anchorEl ?? reactionPickerButtonRef.current);
 	}, [openReactionPicker]);
 
 	const reactBtnHandlers = usePakkiReactButton({
@@ -806,7 +808,7 @@ export function usePakkiNoteController({
 	}, [appearNote, isMyRenote, mock, noteCtx, rawNote]);
 
 	const handleContextMenu = useCallback((ev: ReactMouseEvent<HTMLElement>) => {
-		if (mock) return;
+		if (mock || isFloatingDrawerCard) return;
 		if (isPakkiUi) {
 			if (!canTriggerPakkiNoteContextMenu(ev.target)) return;
 			ev.preventDefault();
@@ -828,7 +830,7 @@ export function usePakkiNoteController({
 	}, [handleTranslate, isPakkiUi, mock, noteCtx, openPakkiNoteDrawer, openReactionPicker, rawNote]);
 
 	useEffect(() => {
-		if (!isPakkiUi || mock || typeof window === 'undefined') return undefined;
+		if (!isPakkiUi || mock || isFloatingDrawerCard || typeof window === 'undefined') return undefined;
 		const targetEl = embeddedInThread ? articleElRef.current : rootElRef.current;
 		if (!targetEl) return undefined;
 
@@ -986,7 +988,7 @@ export function usePakkiNoteController({
 			targetEl.removeEventListener('contextmenu', onContextMenuTarget);
 			window.removeEventListener('scroll', onScrollCancel, true);
 		};
-	}, [embeddedInThread, isPakkiUi, mock, openPakkiNoteDrawer]);
+	}, [embeddedInThread, isFloatingDrawerCard, isPakkiUi, mock, openPakkiNoteDrawer]);
 
 	const handleNoteClickToOpen = useCallback((ev: ReactMouseEvent<HTMLDivElement>) => {
 		if (mock || !noteCtx?.noteClickToOpen) return;

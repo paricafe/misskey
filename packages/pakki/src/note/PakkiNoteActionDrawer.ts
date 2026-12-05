@@ -4,8 +4,9 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { runPakkiSpring } from '../core/pakki-motion.js';
 import type { PakkiMotionHandle } from '../core/pakki-motion.js';
 import { pakkiI18n } from '../core/runtime.js';
@@ -26,6 +27,7 @@ import {
 	PAKKI_NOTE_DRAWER_SPRINGS,
 	acquirePakkiSelectionSuppression,
 	applyPakkiNoteDrawerFrameDom,
+	calibratePakkiLiveFloatingCardStickyOffsets,
 	calibratePakkiSnapshotStickyOffsets,
 	clearPakkiWindowSelection,
 	computePakkiNoteDrawerFrame,
@@ -34,6 +36,7 @@ import {
 	measurePakkiNoteCardCollar,
 	measurePakkiOriginRadiusPx,
 	preparePakkiNoteCardSnapshot,
+	resolvePakkiDrawerZIndex,
 	triggerPakkiLightHaptic,
 } from './pakki-note-drawer-utils.js';
 import type { PakkiNoteDrawerLayout, PakkiStickyCompensation } from './pakki-note-drawer-utils.js';
@@ -45,6 +48,7 @@ export type PakkiNoteActionDrawerProps = {
 	anchorX?: number;
 	onClose: () => void;
 	onNavigate?: (path: string) => void;
+	renderFloatingCard?: () => ReactNode;
 	renderPortal?: boolean;
 };
 
@@ -68,9 +72,13 @@ export function PakkiNoteActionDrawer({
 	anchorX,
 	onClose,
 	onNavigate,
+	renderFloatingCard,
 	renderPortal = true,
 }: PakkiNoteActionDrawerProps) {
-	const [zIndex] = useState(() => claimPakkiZIndex('high'));
+	const isInteractiveCard = Boolean(renderFloatingCard);
+	const snapshot = useOptionalPakkiSnapshot();
+	const initialFullPathRef = useRef(snapshot?.fullPath);
+	const [zIndex] = useState(() => resolvePakkiDrawerZIndex(originEl, () => claimPakkiZIndex('low')));
 	const [submenuStack, setSubmenuStack] = useState<SubmenuFrame[]>([]);
 	const [asyncTick, setAsyncTick] = useState(0);
 	const asyncCacheRef = useRef(new WeakMap<Promise<unknown>, PakkiMenuItem | null>());
@@ -258,14 +266,32 @@ export function PakkiNoteActionDrawer({
 		};
 
 		const snapshotHost = cardSnapshotHostRef.current;
-		const prepared = preparePakkiNoteCardSnapshot(originEl);
-		if (snapshotHost) {
-			snapshotHost.innerHTML = '';
-			snapshotHost.appendChild(prepared.clone);
-			stickyCompensationsRef.current = calibratePakkiSnapshotStickyOffsets(prepared.clone, prepared.stickyNodes);
+		if (isInteractiveCard) {
+			stickyCompensationsRef.current = snapshotHost
+				? calibratePakkiLiveFloatingCardStickyOffsets(originEl, snapshotHost)
+				: [];
 		} else {
-			stickyCompensationsRef.current = [];
+			const prepared = preparePakkiNoteCardSnapshot(originEl);
+			if (snapshotHost) {
+				snapshotHost.innerHTML = '';
+				snapshotHost.appendChild(prepared.clone);
+				stickyCompensationsRef.current = calibratePakkiSnapshotStickyOffsets(prepared.clone, prepared.stickyNodes);
+			} else {
+				stickyCompensationsRef.current = [];
+			}
 		}
+
+		let suppressionReleased = false;
+		const releaseSuppressionOnce = () => {
+			if (suppressionReleased) return;
+			suppressionReleased = true;
+			releaseSuppressionRef.current?.();
+			releaseSuppressionRef.current = null;
+		};
+		const suppressionTimer = window.setTimeout(releaseSuppressionOnce, 360);
+		window.addEventListener('pointerup', releaseSuppressionOnce, { capture: true, once: true, passive: true });
+		window.addEventListener('touchend', releaseSuppressionOnce, { capture: true, once: true, passive: true });
+		window.addEventListener('pointercancel', releaseSuppressionOnce, { capture: true, once: true, passive: true });
 
 		const panelHeight = drawerPanelRef.current?.offsetHeight || drawerPanelRef.current?.scrollHeight || undefined;
 		const latestRect = originEl.getBoundingClientRect();
@@ -293,6 +319,43 @@ export function PakkiNoteActionDrawer({
 		applyFrame();
 		triggerPakkiLightHaptic(10);
 		drawerPanelRef.current?.focus({ preventScroll: true });
+
+		let lastObservedHeight = snapshotHost?.offsetHeight || latestRect.height;
+		let cardResizeRaf: number | null = null;
+		const cardResizeObserver = isInteractiveCard && snapshotHost && typeof window.ResizeObserver === 'function'
+			? new window.ResizeObserver(() => {
+				if (!mountedOnceRef.current || closingRef.current || closedRef.current) return;
+				const nextHeight = snapshotHost.offsetHeight;
+				if (nextHeight <= 0 || Math.abs(nextHeight - lastObservedHeight) <= 1) return;
+				lastObservedHeight = nextHeight;
+				if (cardResizeRaf != null) return;
+				cardResizeRaf = window.requestAnimationFrame(() => {
+					cardResizeRaf = null;
+					if (closingRef.current || closedRef.current) return;
+					const cur = layoutRef.current;
+					const updated = computePakkiNoteDrawerLayout({
+						originRect: {
+							left: cur.originLeft,
+							top: cur.originTop,
+							width: cur.originWidth,
+							height: lastObservedHeight,
+						},
+						viewportWidth: window.innerWidth,
+						viewportHeight: window.innerHeight,
+						measuredDrawerHeight: measuredPanelHeightRef.current,
+						pendingAsyncCount: initialSetup.pendingAsyncCount,
+						anchorX,
+						cardCollar: initialSetup.collar,
+					});
+					layoutRef.current = updated;
+					setLayout(updated);
+					applyFrame();
+				});
+			})
+			: null;
+		if (cardResizeObserver && snapshotHost) {
+			cardResizeObserver.observe(snapshotHost);
+		}
 
 		cardSpringRef.current = runPakkiSpring({
 			from: 0,
@@ -330,19 +393,33 @@ export function PakkiNoteActionDrawer({
 		window.addEventListener('resize', onWindowResize, { passive: true });
 
 		return () => {
+			window.clearTimeout(suppressionTimer);
+			window.removeEventListener('pointerup', releaseSuppressionOnce, true);
+			window.removeEventListener('touchend', releaseSuppressionOnce, true);
+			window.removeEventListener('pointercancel', releaseSuppressionOnce, true);
+			if (cardResizeRaf != null) {
+				window.cancelAnimationFrame(cardResizeRaf);
+				cardResizeRaf = null;
+			}
+			cardResizeObserver?.disconnect();
 			if (fallbackTimerRef.current != null) {
 				window.clearTimeout(fallbackTimerRef.current);
 				fallbackTimerRef.current = null;
 			}
 			cardSpringRef.current?.cancel();
 			drawerSpringRef.current?.cancel();
-			releaseSuppressionRef.current?.();
-			releaseSuppressionRef.current = null;
+			releaseSuppressionOnce();
 			window.removeEventListener('keydown', onWindowKeyDown, true);
 			window.removeEventListener('resize', onWindowResize);
 			restoreOrigin();
 		};
-	}, [anchorX, applyFrame, initialSetup.collar, initialSetup.pendingAsyncCount, originEl, requestClose, restoreOrigin]);
+	}, [anchorX, applyFrame, initialSetup.collar, initialSetup.pendingAsyncCount, isInteractiveCard, originEl, requestClose, restoreOrigin]);
+
+	useEffect(() => {
+		if (snapshot?.fullPath !== initialFullPathRef.current) {
+			finishClose();
+		}
+	}, [finishClose, snapshot?.fullPath]);
 
 	useEffect(() => {
 		if (!mountedOnceRef.current || closingRef.current || closedRef.current) return;
@@ -384,6 +461,7 @@ export function PakkiNoteActionDrawer({
 	const node = h('div', {
 		role: 'presentation',
 		'data-pakki-note-action-drawer-root': 'true',
+		'data-pakki-layer-z': String(zIndex),
 		className: styles.overlayRoot,
 		style: { zIndex },
 	},
@@ -441,7 +519,7 @@ export function PakkiNoteActionDrawer({
 	},
 	h('div', {
 		'data-pakki-drawer-floating-card': 'true',
-		className: styles.floatingCardWrap,
+		className: cx(styles.floatingCardWrap, isInteractiveCard && styles.floatingCardWrapInteractive),
 		style: {
 			width: `${layout.cardWidth}px`,
 			height: `${layout.liftedHeight}px`,
@@ -453,7 +531,9 @@ export function PakkiNoteActionDrawer({
 		},
 		onClick: (ev) => ev.stopPropagation(),
 		onContextMenu: (ev) => {
-			ev.preventDefault();
+			if (!isInteractiveCard) {
+				ev.preventDefault();
+			}
 			ev.stopPropagation();
 		},
 	},
@@ -473,12 +553,12 @@ export function PakkiNoteActionDrawer({
 	},
 	h('div', {
 		ref: cardSnapshotHostRef,
-		className: styles.cardSnapshotHost,
+		className: isInteractiveCard ? styles.cardLiveHost : styles.cardSnapshotHost,
 		style: {
 			width: `${layout.originWidth}px`,
 			transform: `translate3d(${layout.collarLeft}px, ${layout.collarTop}px, 0)`,
 		},
-	}),
+	}, renderFloatingCard ? renderFloatingCard() : null),
 	layout.cardClipped && h('div', {
 		ref: cardFadeRef,
 		className: styles.floatingCardFade,

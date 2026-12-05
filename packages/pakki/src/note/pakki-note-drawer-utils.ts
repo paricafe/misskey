@@ -18,6 +18,38 @@ export const PAKKI_NOTE_MENU_PRESS_HINT_MS = 110;
 export const PAKKI_NOTE_MENU_LONG_PRESS_MS = 380;
 export const PAKKI_NOTE_MENU_CANCEL_MOVE_PX = 8;
 
+const DRAWER_OVERLAY_ANCESTOR_SELECTOR = '._modalBg, ._popup, [role="dialog"], [data-pakki-layer-z], [data-pakki-note-action-drawer-root]';
+const FLOATING_CARD_CSS_VARS = [
+	'--pakki-thread-px',
+	'--pakki-thread-edge-px',
+	'--pakki-thread-avatar-col',
+	'--pakki-thread-avatar-gap',
+	'--MI-stickyTop',
+	'--MI-stickyBottom',
+] as const;
+
+export function resolvePakkiDrawerZIndex(
+	originEl: HTMLElement | null | undefined,
+	claimLow: () => number,
+): number {
+	const baseZ = claimLow();
+	if (!originEl || typeof window === 'undefined') return baseZ;
+	let cur: HTMLElement | null = originEl;
+	let maxParentZ = 0;
+	while (cur && cur !== window.document.body && cur !== window.document.documentElement) {
+		if (cur.matches?.(DRAWER_OVERLAY_ANCESTOR_SELECTOR)) {
+			const attrZ = Number.parseInt(cur.dataset?.pakkiLayerZ ?? '', 10);
+			const styleZ = Number.parseInt(window.getComputedStyle?.(cur)?.zIndex ?? '', 10);
+			const candidate = Number.isFinite(attrZ) ? attrZ : (Number.isFinite(styleZ) ? styleZ : 0);
+			if (candidate > maxParentZ) {
+				maxParentZ = candidate;
+			}
+		}
+		cur = cur.parentElement;
+	}
+	return maxParentZ > 0 ? Math.max(baseZ, maxParentZ + 50) : baseZ;
+}
+
 export const PAKKI_NOTE_DRAWER_SPRINGS = {
 	cardLift: PAKKI_SPRINGS.criticalSnappy,
 	drawerOpen: PAKKI_SPRINGS.bottomInertia,
@@ -570,6 +602,57 @@ export function calibratePakkiSnapshotStickyOffsets(
 		}
 	}
 	return compensations;
+}
+
+export function calibratePakkiLiveFloatingCardStickyOffsets(
+	originEl: HTMLElement,
+	liveHostEl: HTMLElement,
+): PakkiStickyCompensation[] {
+	const liveRoot = (
+		liveHostEl.querySelector<HTMLElement>('[data-pakki-drawer-live-root="true"]')
+		?? (liveHostEl.firstElementChild as HTMLElement | null)
+	);
+	if (!liveRoot) return [];
+	const originRect = originEl.getBoundingClientRect();
+	try {
+		const computed = window.getComputedStyle?.(originEl);
+		if (computed) {
+			for (const varName of FLOATING_CARD_CSS_VARS) {
+				const val = computed.getPropertyValue(varName).trim();
+				if (val) {
+					liveHostEl.style.setProperty(varName, val);
+				}
+			}
+		}
+	} catch {
+		// Ignore environments without computed styles
+	}
+
+	const origNodes: Element[] = [originEl, ...Array.from(originEl.querySelectorAll('*'))];
+	const liveNodes: Element[] = [liveRoot, ...Array.from(liveRoot.querySelectorAll('*'))];
+	const pairCount = Math.min(origNodes.length, liveNodes.length);
+	const stickyNodes: PakkiStickySnapshotNode[] = [];
+	for (let i = 0; i < pairCount; i += 1) {
+		const origNode = origNodes[i];
+		const liveNode = liveNodes[i];
+		if (!(origNode instanceof HTMLElement) || !(liveNode instanceof HTMLElement)) continue;
+		try {
+			const cs = window.getComputedStyle?.(origNode);
+			if (cs?.position === 'sticky') {
+				const rect = origNode.getBoundingClientRect();
+				stickyNodes.push({
+					cloneEl: liveNode,
+					origOffsetTop: rect.top - originRect.top,
+				});
+				liveNode.style.setProperty('position', 'relative', 'important');
+				liveNode.style.setProperty('top', 'auto', 'important');
+				liveNode.style.setProperty('bottom', 'auto', 'important');
+			}
+		} catch {
+			// Ignore environments without computed styles
+		}
+	}
+	return calibratePakkiSnapshotStickyOffsets(liveRoot, stickyNodes);
 }
 
 export function applyPakkiStickyCompensations(

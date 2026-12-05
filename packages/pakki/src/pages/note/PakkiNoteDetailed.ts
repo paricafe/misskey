@@ -430,6 +430,8 @@ function PakkiNoteDetailedBody({
 		onTabChange?.(nextTab);
 	}, [onTabChange]);
 
+	const floatingRenoteTimeRef = useMemo(() => ({ current: null as HTMLButtonElement | null }), []);
+
 	if (isDeleted) {
 		return h('div', {
 			className: cx(styles.deleted, className),
@@ -450,16 +452,13 @@ function PakkiNoteDetailedBody({
 
 	const hasParentThread = Boolean(ctrl.appearNote.replyId) && !ctrl.isRenote;
 
-	return h('div', {
-		className: cx(styles.root, className),
-		'data-pakki-note-detailed': ctrl.appearNote.id,
-	},
-	h('div', {
-		ref: ctrl.rootElRef,
-		tabIndex: 0,
+	const renderThreadStack = (floating: boolean) => h('div', {
+		ref: floating ? undefined : ctrl.rootElRef,
+		tabIndex: floating ? undefined : 0,
 		className: styles.threadStack,
 		'data-pakki-thread-stack': 'true',
-		onKeyDown: ctrl.handleKeyDown,
+		'data-pakki-drawer-live-root': floating ? 'true' : undefined,
+		onKeyDown: floating ? undefined : ctrl.handleKeyDown,
 	},
 	ctrl.appearNote.reply?.replyId && !conversationLoaded && h('div', { className: styles.loadConversationWrap },
 		h(PakkiButton, { primary: true, rounded: true, onClick: loadLocalConversation }, pakkiI18n.ts.loadConversation),
@@ -486,14 +485,20 @@ function PakkiNoteDetailedBody({
 		isPakkiUi: ctrl.isPakkiUi,
 		mock,
 		noteCtx: ctrl.noteCtx,
-		renoteTimeRef: ctrl.renoteTimeRef,
+		renoteTimeRef: floating ? floatingRenoteTimeRef : ctrl.renoteTimeRef,
 		onNavigatePath: ctrl.navigatePath,
 		onShowRenoteMenu: ctrl.handleShowRenoteMenu,
 	}),
 	isMissingRenoteTarget
 		? h('div', { className: styles.deleted, 'data-pakki-note-deleted': 'true' }, pakkiI18n.ts.deletedNote)
-		: h(PakkiNoteDetailArticle, { ctrl, mock, hasParentThread }),
-	),
+		: h(PakkiNoteDetailArticle, { ctrl, mock, hasParentThread, isFloatingDrawerCard: floating }),
+	);
+
+	return h('div', {
+		className: cx(styles.root, className),
+		'data-pakki-note-detailed': ctrl.appearNote.id,
+	},
+	renderThreadStack(false),
 	!isMissingRenoteTarget && h(PakkiNoteDetailTabs, {
 		ctrl,
 		tab,
@@ -513,6 +518,7 @@ function PakkiNoteDetailedBody({
 		originEl: ctrl.drawerOriginEl,
 		items: ctrl.drawerItems,
 		anchorX: ctrl.drawerAnchorX,
+		renderFloatingCard: () => renderThreadStack(true),
 		onClose: ctrl.closeNoteDrawer,
 		onNavigate: ctrl.navigatePath,
 	}),
@@ -521,18 +527,27 @@ function PakkiNoteDetailedBody({
 
 type PakkiNoteControllerResult = ReturnType<typeof usePakkiNoteController>;
 
-function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread }: {
+function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread, isFloatingDrawerCard = false }: {
 	ctrl: PakkiNoteControllerResult;
 	mock: boolean;
 	hasParentThread: boolean;
+	isFloatingDrawerCard?: boolean;
 }) {
+	const floatingFooterRefs = useMemo(() => ({
+		renote: { current: null as HTMLButtonElement | null },
+		react: { current: null as HTMLButtonElement | null },
+		picker: { current: null as HTMLButtonElement | null },
+		like: { current: null as HTMLButtonElement | null },
+		clip: { current: null as HTMLButtonElement | null },
+		menu: { current: null as HTMLButtonElement | null },
+	}), []);
 	const userPath = getPakkiUserPagePath(ctrl.appearNote.user);
 	const noteUrl = notePage(ctrl.appearNote);
 	const visibility = ctrl.appearNote.visibility;
 	return h('article', {
-		ref: ctrl.articleElRef,
+		ref: isFloatingDrawerCard ? undefined : ctrl.articleElRef,
 		className: cx(styles.note, ctrl.isPakkiUi && hasParentThread && styles.noteWithParentThread),
-		onContextMenu: ctrl.handleContextMenu,
+		onContextMenu: isFloatingDrawerCard ? undefined : ctrl.handleContextMenu,
 	},
 	h('header', { className: styles.noteHeader },
 		h(PakkiAvatar, {
@@ -610,7 +625,7 @@ function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread }: {
 					),
 			),
 			ctrl.appearNote.files && ctrl.appearNote.files.length > 0 && h('div', { style: { marginTop: '8px' } },
-				h(PakkiMediaList, { mediaList: ctrl.appearNote.files, user: ctrl.appearNote.user, openGalleryRef: ctrl.openGalleryRef }),
+				h(PakkiMediaList, { mediaList: ctrl.appearNote.files, user: ctrl.appearNote.user, openGalleryRef: isFloatingDrawerCard ? undefined : ctrl.openGalleryRef }),
 			),
 			ctrl.appearNote.poll && h('div', { className: styles.poll },
 				h(PakkiPoll, {
@@ -657,10 +672,16 @@ function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread }: {
 			showReactionsCount: Boolean(ctrl.noteCtx?.showReactionsCount),
 			enableFallbackReactButton: Boolean(ctrl.noteCtx?.enableFallbackReactButton),
 			showClipButtonInNoteFooter: Boolean(ctrl.noteCtx?.showClipButtonInNoteFooter),
-			renoteButtonRef: ctrl.renoteButtonRef, reactButtonRef: ctrl.reactButtonRef, reactionPickerButtonRef: ctrl.reactionPickerButtonRef,
-			likeButtonRef: ctrl.likeButtonRef, clipButtonRef: ctrl.clipButtonRef, menuButtonRef: ctrl.menuButtonRef,
-			onReply: ctrl.handleReply, onTogglePakkiRenote: () => { void ctrl.pakkiRenote.toggle(); },
-			onOpenFallbackRenoteMenu: ctrl.handleShowMenu, onQuote: ctrl.handleQuote,
+			renoteButtonRef: isFloatingDrawerCard ? floatingFooterRefs.renote : ctrl.renoteButtonRef,
+			reactButtonRef: isFloatingDrawerCard ? floatingFooterRefs.react : ctrl.reactButtonRef,
+			reactionPickerButtonRef: isFloatingDrawerCard ? floatingFooterRefs.picker : ctrl.reactionPickerButtonRef,
+			likeButtonRef: isFloatingDrawerCard ? floatingFooterRefs.like : ctrl.likeButtonRef,
+			clipButtonRef: isFloatingDrawerCard ? floatingFooterRefs.clip : ctrl.clipButtonRef,
+			menuButtonRef: isFloatingDrawerCard ? floatingFooterRefs.menu : ctrl.menuButtonRef,
+			onReply: isFloatingDrawerCard ? () => { ctrl.closeNoteDrawer(); ctrl.handleReply(); } : ctrl.handleReply,
+			onTogglePakkiRenote: () => { void ctrl.pakkiRenote.toggle(); },
+			onOpenFallbackRenoteMenu: ctrl.handleShowMenu,
+			onQuote: isFloatingDrawerCard ? () => { ctrl.closeNoteDrawer(); ctrl.handleQuote(); } : ctrl.handleQuote,
 			onLike: () => { void ctrl.submitReaction(ctrl.noteCtx?.defaultLike ?? PAKKI_DEFAULT_REACTION); },
 			onToggleReact: ctrl.handleToggleReact, onOpenReactionPicker: ctrl.handleOpenReactionPickerFromFooter,
 			reactBtnHandlers: ctrl.reactBtnHandlers, onClip: ctrl.handleClip, onShowMenu: ctrl.handleShowMenu,

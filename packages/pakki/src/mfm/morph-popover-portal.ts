@@ -53,6 +53,24 @@ const MODAL_OR_OVERLAY_SELECTOR = '._modalBg, ._popup, [role="dialog"], [data-pa
 const CONTAIN_LAYOUT_PAINT_RE = /\b(layout|paint|strict|content)\b/;
 const WILL_CHANGE_CB_RE = /\b(transform|perspective|filter)\b/;
 
+function resolveAncestorOverlayZIndex(startEl: HTMLElement | null): number | null {
+	if (typeof window === 'undefined') return null;
+	let cur: HTMLElement | null = startEl;
+	let maxZ: number | null = null;
+	while (cur && cur !== window.document.body && cur !== window.document.documentElement) {
+		if (cur.matches?.(MODAL_OR_OVERLAY_SELECTOR)) {
+			const attrZ = Number.parseInt(cur.dataset?.pakkiLayerZ ?? '', 10);
+			const styleZ = Number.parseInt(window.getComputedStyle?.(cur)?.zIndex ?? '', 10);
+			const candidate = Number.isFinite(attrZ) ? attrZ : (Number.isFinite(styleZ) ? styleZ : null);
+			if (candidate != null && (maxZ == null || candidate > maxZ)) {
+				maxZ = candidate;
+			}
+		}
+		cur = cur.parentElement;
+	}
+	return maxZ;
+}
+
 function isVisibleElement(el: Element): el is HTMLElement {
 	if (!el.isConnected) return false;
 	const rect = el.getBoundingClientRect();
@@ -104,19 +122,22 @@ export function resolveMorphPortalHost(
 	}
 
 	const stage = anchorEl?.closest?.('[data-pakki-stage="true"]') as HTMLElement | null;
-	const isInModal = Boolean(anchorEl?.closest?.(MODAL_OR_OVERLAY_SELECTOR));
+	const modalAncestor = anchorEl?.closest?.(MODAL_OR_OVERLAY_SELECTOR) as HTMLElement | null;
+	const isInModal = Boolean(modalAncestor);
 	const isPakki = window.document.body.dataset.ui === 'pakki' || Boolean(stage);
 
 	if (isInModal || !isPakki) {
+		const overlayZ = isInModal ? resolveAncestorOverlayZIndex(anchorEl) : null;
+		const fallback = fallbackZ();
 		return {
 			host: window.document.body,
 			containingBlock: null,
-			zIndex: fallbackZ(),
+			zIndex: overlayZ != null ? Math.max(fallback, overlayZ + 10) : fallback,
 			inPakkiShell: false,
 		};
 	}
 
-	const pageScrollable = anchorEl?.closest?.('#pakki-page-slot ._pageScrollable') as HTMLElement | null;
+	const pageScrollable = anchorEl?.closest?.(':is(#pakki-page-slot, [data-pakki-react-route]) ._pageScrollable') as HTMLElement | null;
 	if (pageScrollable) {
 		return {
 			host: pageScrollable,
@@ -164,7 +185,7 @@ export function measurePopoverSafeArea(anchorEl: HTMLElement | null, padding = 8
 	let safeTop = padding;
 	let safeBottom = vh - padding;
 
-	const topSelectors = '[data-pakki-topbar="true"], [data-pakki-sticky-header="true"], #pakki-page-slot ._pageScrollable > div > [data-sticky-container-header]';
+	const topSelectors = '[data-pakki-topbar="true"], [data-pakki-sticky-header="true"], :is(#pakki-page-slot, [data-pakki-react-route]) ._pageScrollable > div > [data-sticky-container-header]';
 	for (const el of window.document.querySelectorAll(topSelectors)) {
 		if (!isVisibleElement(el)) continue;
 		const r = el.getBoundingClientRect();
@@ -173,7 +194,7 @@ export function measurePopoverSafeArea(anchorEl: HTMLElement | null, padding = 8
 		}
 	}
 
-	const bottomSelectors = '[data-pakki-mobile-dock="true"], [data-pakki-sticky-footer="true"], #pakki-page-slot ._pageScrollable > div > [data-sticky-container-footer]';
+	const bottomSelectors = '[data-pakki-mobile-dock="true"], [data-pakki-sticky-footer="true"], :is(#pakki-page-slot, [data-pakki-react-route]) ._pageScrollable > div > [data-sticky-container-footer]';
 	for (const el of window.document.querySelectorAll(bottomSelectors)) {
 		if (!isVisibleElement(el)) continue;
 		const r = el.getBoundingClientRect();

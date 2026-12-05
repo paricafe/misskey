@@ -11,6 +11,7 @@ import type * as Misskey from 'misskey-js';
 import { computeSpringDampingRatio, setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
+import { resolveMorphPortalHost } from '../src/mfm/morph-popover-portal.js';
 import {
 	PAKKI_NOTE_DRAWER_SPRINGS,
 	PakkiNote,
@@ -507,5 +508,101 @@ describe('pakki note action drawer & gesture logic', () => {
 			await Promise.resolve();
 		});
 		expect(stageEl.style.transform).toBe(initialStageTransform);
+	});
+
+	it('renders interactive floating card at low drawer z-index band and releases selection suppression on pointerup', () => {
+		vi.useFakeTimers();
+
+		const originCard = window.document.createElement('div');
+		originCard.textContent = 'Interactive card origin';
+		vi.spyOn(originCard, 'getBoundingClientRect').mockReturnValue({
+			left: 20, top: 200, width: 460, height: 150, right: 480, bottom: 350, x: 20, y: 200, toJSON: () => ({}),
+		} as DOMRect);
+		window.document.body.appendChild(originCard);
+		containers.push(originCard);
+
+		const onFloatingBtnClick = vi.fn();
+		mount(createElement(PakkiNoteActionDrawer, {
+			originEl: originCard,
+			items: [{ text: 'Copy link', action: vi.fn() }],
+			onClose: vi.fn(),
+			renderPortal: false,
+			renderFloatingCard: () => createElement('div', { 'data-pakki-drawer-live-root': 'true' },
+				createElement('button', {
+					type: 'button',
+					'data-test-live-react': 'true',
+					onClick: onFloatingBtnClick,
+				}, 'React'),
+			),
+		}));
+
+		const drawerRoot = window.document.body.querySelector<HTMLElement>('[data-pakki-note-action-drawer-root="true"]')!;
+		const drawerZ = Number.parseInt(drawerRoot.style.zIndex, 10);
+		expect(drawerZ).toBeGreaterThanOrEqual(1_000_000);
+		expect(drawerZ).toBeLessThan(2_000_000);
+
+		const liveBtn = window.document.body.querySelector<HTMLButtonElement>('[data-test-live-react="true"]')!;
+		expect(liveBtn).not.toBeNull();
+		act(() => {
+			liveBtn.click();
+		});
+		expect(onFloatingBtnClick).toHaveBeenCalledTimes(1);
+
+		expect(window.document.documentElement.dataset.pakkiSuppressSelect).toBe('true');
+		act(() => {
+			window.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true }));
+		});
+		expect(window.document.documentElement.dataset.pakkiSuppressSelect).toBeUndefined();
+
+		const parentModal = window.document.createElement('div');
+		parentModal.setAttribute('data-pakki-layer-z', '2000100');
+		const nestedOrigin = window.document.createElement('div');
+		vi.spyOn(nestedOrigin, 'getBoundingClientRect').mockReturnValue({
+			left: 20, top: 200, width: 460, height: 150, right: 480, bottom: 350, x: 20, y: 200, toJSON: () => ({}),
+		} as DOMRect);
+		parentModal.appendChild(nestedOrigin);
+		window.document.body.appendChild(parentModal);
+		containers.push(parentModal);
+
+		mount(createElement(PakkiNoteActionDrawer, {
+			originEl: nestedOrigin,
+			items: [{ text: 'Action', action: vi.fn() }],
+			onClose: vi.fn(),
+			renderPortal: false,
+		}));
+		const rootsEls = window.document.body.querySelectorAll<HTMLElement>('[data-pakki-note-action-drawer-root="true"]');
+		const nestedZ = Number.parseInt(rootsEls[rootsEls.length - 1]!.style.zIndex, 10);
+		expect(nestedZ).toBeGreaterThanOrEqual(2_000_150);
+
+		const origUi = window.document.body.dataset.ui;
+		window.document.body.dataset.ui = 'pakki';
+		try {
+			const liftedDrawerHost = rootsEls[rootsEls.length - 1]!;
+			const anchorInsideDrawer = window.document.createElement('button');
+			liftedDrawerHost.appendChild(anchorInsideDrawer);
+			const morphRes = resolveMorphPortalHost(anchorInsideDrawer, () => 5000);
+			expect(morphRes.host).toBe(window.document.body);
+			expect(morphRes.zIndex).toBeGreaterThanOrEqual(nestedZ + 10);
+
+			const stage = window.document.createElement('div');
+			stage.setAttribute('data-pakki-stage', 'true');
+			const reactRouteHost = window.document.createElement('div');
+			reactRouteHost.setAttribute('data-pakki-react-route', 'notifications');
+			const reactScrollable = window.document.createElement('div');
+			reactScrollable.className = '_pageScrollable';
+			const anchorInReactRoute = window.document.createElement('button');
+			reactScrollable.appendChild(anchorInReactRoute);
+			reactRouteHost.appendChild(reactScrollable);
+			stage.appendChild(reactRouteHost);
+			window.document.body.appendChild(stage);
+			containers.push(stage);
+
+			const reactRouteRes = resolveMorphPortalHost(anchorInReactRoute, () => 999);
+			expect(reactRouteRes.host).toBe(reactScrollable);
+			expect(reactRouteRes.zIndex).toBe(1);
+		} finally {
+			if (origUi !== undefined) window.document.body.dataset.ui = origUi;
+			else delete window.document.body.dataset.ui;
+		}
 	});
 });

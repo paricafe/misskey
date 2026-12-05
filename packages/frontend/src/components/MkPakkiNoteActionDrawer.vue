@@ -7,6 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <div
 	role="presentation"
 	data-pakki-note-action-drawer-root="true"
+	:data-pakki-layer-z="String(zIndex)"
 	:class="$style.overlayRoot"
 	:style="{ zIndex }"
 	@keydown.esc.prevent.stop="requestClose()"
@@ -37,7 +38,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	>
 		<div
 			data-pakki-drawer-floating-card="true"
-			:class="$style.floatingCardWrap"
+			:class="[$style.floatingCardWrap, { [$style.floatingCardWrapInteractive]: isInteractiveCard }]"
 			:style="{
 				width: `${layout.cardWidth}px`,
 				height: `${layout.liftedHeight}px`,
@@ -45,7 +46,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			@pointerdown.stop
 			@wheel.prevent.stop
 			@click.stop
-			@contextmenu.prevent.stop
+			@contextmenu="onFloatingCardContextMenu"
 		>
 			<div
 				ref="cardShadowEl"
@@ -63,12 +64,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 			>
 				<div
 					ref="cardCloneHostEl"
-					:class="$style.cardSnapshotHost"
+					:class="isInteractiveCard ? $style.cardLiveHost : $style.cardSnapshotHost"
 					:style="{
 						width: `${layout.originWidth}px`,
 						transform: `translate3d(${layout.collarLeft}px, ${layout.collarTop}px, 0)`,
 					}"
-				></div>
+				>
+					<component :is="floatingCard.component" v-if="floatingCard" v-bind="floatingCard.props"/>
+				</div>
 				<div
 					v-if="layout.cardClipped"
 					ref="cardFadeEl"
@@ -287,10 +290,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, unref, useTemplateRef, watch } from 'vue';
+import type { Component } from 'vue';
 import {
 	PAKKI_NOTE_DRAWER_SPRINGS,
 	acquirePakkiSelectionSuppression,
 	applyPakkiNoteDrawerFrameDom,
+	calibratePakkiLiveFloatingCardStickyOffsets,
 	calibratePakkiSnapshotStickyOffsets,
 	clearPakkiWindowSelection,
 	computePakkiNoteDrawerFrame,
@@ -299,12 +304,14 @@ import {
 	measurePakkiNoteCardCollar,
 	measurePakkiOriginRadiusPx,
 	preparePakkiNoteCardSnapshot,
+	resolvePakkiDrawerZIndex,
 	triggerPakkiLightHaptic,
 } from '@pakki/note/pakki-note-drawer-utils.js';
 import type { PakkiNoteDrawerLayout, PakkiStickyCompensation } from '@pakki/note/pakki-note-drawer-utils.js';
 import { runPakkiSpring } from '@/utility/pakki-motion.js';
 import type { PakkiMotionHandle } from '@/utility/pakki-motion.js';
 import MkSwitchButton from '@/components/MkSwitch.button.vue';
+import { mainRouter } from '@/router.js';
 import * as os from '@/os.js';
 import { i18n } from '@/i18n.js';
 import type { InnerMenuItem, MenuAction, MenuItem, MenuParent, MenuRadio, MenuSwitch } from '@/types/menu.js';
@@ -313,6 +320,10 @@ const props = defineProps<{
 	originEl: HTMLElement;
 	items: MenuItem[];
 	anchorX?: number;
+	floatingCard?: {
+		component: Component;
+		props: Record<string, unknown>;
+	};
 }>();
 
 const emit = defineEmits<{
@@ -325,7 +336,8 @@ type SubmenuFrame = {
 	items: MenuItem[];
 };
 
-const zIndex = os.claimZIndex('high');
+const isInteractiveCard = computed(() => Boolean(props.floatingCard));
+const zIndex = resolvePakkiDrawerZIndex(props.originEl, () => os.claimZIndex('low'));
 const backdropEl = useTemplateRef('backdropEl');
 const stageEl = useTemplateRef('stageEl');
 const cardShadowEl = useTemplateRef('cardShadowEl');
@@ -384,7 +396,29 @@ let stickyCompensations: PakkiStickyCompensation[] = [];
 let cardSpring: PakkiMotionHandle | null = null;
 let drawerSpring: PakkiMotionHandle | null = null;
 let fallbackCloseTimer: number | null = null;
+let suppressionTimer: number | null = null;
+let cardResizeRaf: number | null = null;
+let cardResizeObserver: ResizeObserver | null = null;
 let releaseDrawerSuppression: (() => void) | null = null;
+let suppressionReleased = false;
+
+function releaseSuppressionOnce(): void {
+	if (suppressionReleased) return;
+	suppressionReleased = true;
+	if (suppressionTimer != null) {
+		window.clearTimeout(suppressionTimer);
+		suppressionTimer = null;
+	}
+	releaseDrawerSuppression?.();
+	releaseDrawerSuppression = null;
+}
+
+function onFloatingCardContextMenu(ev: MouseEvent): void {
+	if (!props.floatingCard) {
+		ev.preventDefault();
+	}
+	ev.stopPropagation();
+}
 
 function isPromiseMenuItem(
 	value: MenuItem,
@@ -472,8 +506,7 @@ function finishClose(): void {
 	}
 	cardSpring?.cancel();
 	drawerSpring?.cancel();
-	releaseDrawerSuppression?.();
-	releaseDrawerSuppression = null;
+	releaseSuppressionOnce();
 	restoreOriginEl();
 	emit('closed');
 }
@@ -602,11 +635,22 @@ watch(resolvedItems, () => {
 onMounted(async () => {
 	clearPakkiWindowSelection();
 	releaseDrawerSuppression = acquirePakkiSelectionSuppression();
-	const prepared = preparePakkiNoteCardSnapshot(props.originEl);
-	if (cardCloneHostEl.value) {
-		cardCloneHostEl.value.innerHTML = '';
-		cardCloneHostEl.value.appendChild(prepared.clone);
-		stickyCompensations = calibratePakkiSnapshotStickyOffsets(prepared.clone, prepared.stickyNodes);
+	suppressionTimer = window.setTimeout(releaseSuppressionOnce, 360);
+	window.addEventListener('pointerup', releaseSuppressionOnce, { capture: true, once: true, passive: true });
+	window.addEventListener('touchend', releaseSuppressionOnce, { capture: true, once: true, passive: true });
+	window.addEventListener('pointercancel', releaseSuppressionOnce, { capture: true, once: true, passive: true });
+	if (props.floatingCard) {
+		await nextTick();
+		stickyCompensations = cardCloneHostEl.value
+			? calibratePakkiLiveFloatingCardStickyOffsets(props.originEl, cardCloneHostEl.value)
+			: [];
+	} else {
+		const prepared = preparePakkiNoteCardSnapshot(props.originEl);
+		if (cardCloneHostEl.value) {
+			cardCloneHostEl.value.innerHTML = '';
+			cardCloneHostEl.value.appendChild(prepared.clone);
+			stickyCompensations = calibratePakkiSnapshotStickyOffsets(prepared.clone, prepared.stickyNodes);
+		}
 	}
 	const initialPanelHeight = drawerPanelEl.value?.offsetHeight || drawerPanelEl.value?.scrollHeight || undefined;
 	const latestRect = props.originEl.getBoundingClientRect();
@@ -635,8 +679,42 @@ onMounted(async () => {
 	applyFrame();
 	triggerPakkiLightHaptic(10);
 
+	const liveHost = cardCloneHostEl.value;
+	let lastObservedHeight = liveHost?.offsetHeight || latestRect.height;
+	if (props.floatingCard && liveHost && typeof window.ResizeObserver === 'function') {
+		cardResizeObserver = new window.ResizeObserver(() => {
+			if (!mountedOnce || closing || closed) return;
+			const nextHeight = liveHost.offsetHeight;
+			if (nextHeight <= 0 || Math.abs(nextHeight - lastObservedHeight) <= 1) return;
+			lastObservedHeight = nextHeight;
+			if (cardResizeRaf != null) return;
+			cardResizeRaf = window.requestAnimationFrame(() => {
+				cardResizeRaf = null;
+				if (closing || closed) return;
+				const cur = layout.value;
+				layout.value = computePakkiNoteDrawerLayout({
+					originRect: {
+						left: cur.originLeft,
+						top: cur.originTop,
+						width: cur.originWidth,
+						height: lastObservedHeight,
+					},
+					viewportWidth: window.innerWidth,
+					viewportHeight: window.innerHeight,
+					measuredDrawerHeight: measuredPanelHeight,
+					pendingAsyncCount,
+					anchorX: props.anchorX,
+					cardCollar: originCollar,
+				});
+				applyFrame();
+			});
+		});
+		cardResizeObserver.observe(liveHost);
+	}
+
 	window.addEventListener('keydown', onWindowKeyDown, true);
 	window.addEventListener('resize', onWindowResize, { passive: true });
+	mainRouter?.on?.('change', finishClose);
 	drawerPanelEl.value?.focus({ preventScroll: true });
 
 	cardSpring = runPakkiSpring({
@@ -661,16 +739,25 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+	window.removeEventListener('pointerup', releaseSuppressionOnce, true);
+	window.removeEventListener('touchend', releaseSuppressionOnce, true);
+	window.removeEventListener('pointercancel', releaseSuppressionOnce, true);
+	if (cardResizeRaf != null) {
+		window.cancelAnimationFrame(cardResizeRaf);
+		cardResizeRaf = null;
+	}
+	cardResizeObserver?.disconnect();
+	cardResizeObserver = null;
 	if (fallbackCloseTimer != null) {
 		window.clearTimeout(fallbackCloseTimer);
 		fallbackCloseTimer = null;
 	}
 	cardSpring?.cancel();
 	drawerSpring?.cancel();
-	releaseDrawerSuppression?.();
-	releaseDrawerSuppression = null;
+	releaseSuppressionOnce();
 	window.removeEventListener('keydown', onWindowKeyDown, true);
 	window.removeEventListener('resize', onWindowResize);
+	mainRouter?.off?.('change', finishClose);
 	restoreOriginEl();
 });
 </script>
@@ -682,9 +769,6 @@ onBeforeUnmount(() => {
 	overflow: hidden;
 	pointer-events: auto;
 	touch-action: none;
-	user-select: none;
-	-webkit-user-select: none;
-	-webkit-touch-callout: none;
 }
 
 .backdrop {
@@ -695,6 +779,9 @@ onBeforeUnmount(() => {
 	-webkit-backdrop-filter: blur(8px);
 	opacity: 0;
 	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
 }
 
 .compositeStage {
@@ -710,6 +797,11 @@ onBeforeUnmount(() => {
 	position: relative;
 	z-index: 2;
 	pointer-events: none;
+}
+
+.floatingCardWrapInteractive {
+	pointer-events: auto;
+	touch-action: pan-y;
 }
 
 .floatingCardShadow {
@@ -747,6 +839,24 @@ onBeforeUnmount(() => {
 		user-select: none !important;
 		-webkit-user-select: none !important;
 		-webkit-touch-callout: none !important;
+	}
+}
+
+.cardLiveHost {
+	container-type: inline-size;
+	transform-origin: top left;
+	pointer-events: auto;
+	user-select: text;
+	-webkit-user-select: text;
+	-webkit-touch-callout: default;
+	will-change: transform;
+
+	> * {
+		margin: 0 !important;
+		opacity: 1 !important;
+		visibility: visible !important;
+		content-visibility: visible !important;
+		contain-intrinsic-size: auto !important;
 	}
 }
 

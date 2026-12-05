@@ -8,6 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	v-if="!hardMuted && !hideByPlugin && muted === false"
 	ref="rootEl"
 	v-hotkey="keymap"
+	:data-pakki-drawer-live-root="props.isFloatingDrawerCard && !props.embeddedInThread ? 'true' : undefined"
 	:class="[
 		$style.root,
 		{
@@ -93,6 +94,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<article
 		v-else
 		ref="articleEl"
+		:data-pakki-drawer-live-root="props.isFloatingDrawerCard && props.embeddedInThread ? 'true' : undefined"
 		:class="[
 			$style.article,
 			{
@@ -342,11 +344,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { inject, ref, useTemplateRef, provide, computed, watch } from 'vue';
+import { inject, ref, useTemplateRef, provide, computed, watch, getCurrentInstance } from 'vue';
 import * as Misskey from 'misskey-js';
 import { ui } from '@@/js/config.js';
 import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
-import type { Ref } from 'vue';
+import type { Component, Ref } from 'vue';
 import type { Keymap } from '@/utility/hotkey.js';
 import { useNote } from '@/composables/use-note.js';
 import { useHeightCollapse } from '@/composables/use-height-collapse.js';
@@ -383,11 +385,14 @@ const props = withDefaults(defineProps<{
 	embeddedInThread?: boolean;
 	threadContinue?: boolean;
 	threadLineScale?: number;
+	isFloatingDrawerCard?: boolean;
+	onCloseFloatingDrawer?: () => void;
 }>(), {
 	mock: false,
 	embeddedInThread: false,
 	threadContinue: false,
 	threadLineScale: 1,
+	isFloatingDrawerCard: false,
 });
 
 const emit = defineEmits<{
@@ -417,6 +422,7 @@ const likeButton = useTemplateRef('likeButton');
 const galleryEl = useTemplateRef('galleryEl');
 const longContentEl = useTemplateRef<HTMLElement>('longContentEl');
 const pakkiDrawerOriginEl = computed(() => (props.embeddedInThread ? articleEl.value : rootEl.value));
+const currentComponent = getCurrentInstance()?.type as Component | undefined;
 
 const {
 	note,
@@ -473,6 +479,24 @@ const {
 	inChannel,
 	currentClip,
 	currentAntenna,
+	isFloatingDrawerCard: props.isFloatingDrawerCard,
+	onCloseFloatingDrawer: props.onCloseFloatingDrawer,
+	buildPakkiFloatingCard: currentComponent && !props.isFloatingDrawerCard
+		? (closeDrawer) => ({
+			component: currentComponent,
+			props: {
+				note: props.note,
+				pinned: props.pinned,
+				mock: props.mock,
+				withHardMute: props.withHardMute,
+				embeddedInThread: props.embeddedInThread,
+				threadContinue: props.threadContinue,
+				threadLineScale: props.threadLineScale,
+				isFloatingDrawerCard: true,
+				onCloseFloatingDrawer: closeDrawer,
+			},
+		})
+		: undefined,
 });
 
 provide(DI.mfmEmojiReactCallback, reactViaMfmEmoji);
@@ -490,7 +514,7 @@ const isPakkiUi = isPakkiUiMode(ui);
 
 usePakkiNoteCardMenu({
 	getOriginEl: () => pakkiDrawerOriginEl.value,
-	isEnabled: () => isPakkiUi && !props.mock,
+	isEnabled: () => isPakkiUi && !props.mock && !props.isFloatingDrawerCard,
 	onOpenDrawer: (origin, anchorX) => openPakkiNoteDrawer(origin, anchorX),
 });
 const isPakkiThreadMode = computed(() => (
