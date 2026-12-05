@@ -1,0 +1,757 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import * as Misskey from 'misskey-js';
+import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
+import { notePage } from '@@/js/note.js';
+import { acct } from '@@/js/user.js';
+import { pakkiApi } from '../../core/api-client.js';
+import {
+	ingestPakkiNotes,
+	isPakkiNoteDeleted,
+	subscribePakkiNoteDeleted,
+} from '../../core/entity-store.js';
+import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { pakkiI18n } from '../../core/runtime.js';
+import { PakkiAcct } from '../../mfm/PakkiAcct.js';
+import { PakkiMfm } from '../../mfm/PakkiMfm.js';
+import { PakkiTime } from '../../mfm/PakkiMfmLeafNodes.js';
+import { PakkiCwButton } from '../../note/PakkiCwButton.js';
+import { PakkiMediaList } from '../../note/PakkiMediaList.js';
+import { PakkiNoteActionDrawer } from '../../note/PakkiNoteActionDrawer.js';
+import { PakkiNoteFooter } from '../../note/PakkiNoteFooter.js';
+import { PakkiNoteMutedView, PakkiNoteRenoteHeader } from '../../note/PakkiNoteParts.js';
+import { PakkiNoteSimple } from '../../note/PakkiNoteSimple.js';
+import { PakkiNoteSub } from '../../note/PakkiNoteSub.js';
+import { PakkiPoll } from '../../note/PakkiPoll.js';
+import { PakkiReactionIcon } from '../../note/PakkiReactionIcon.js';
+import { PakkiReactionsViewer } from '../../note/PakkiReactionsViewer.js';
+import { PakkiUrlPreview } from '../../note/PakkiUrlPreview.js';
+import { PakkiUserName } from '../../note/PakkiUserName.js';
+import { usePakkiNoteContext } from '../../note/note-context.js';
+import {
+	PAKKI_DEFAULT_REACTION,
+	formatPakkiNumber,
+	getPakkiAppearNote,
+} from '../../note/pakki-note-actions.js';
+import { usePakkiNoteController } from '../../note/usePakkiNoteController.js';
+import { cx, Fragment, h } from '../../shell/h.js';
+import { PakkiAvatar, getPakkiUserPagePath } from '../../ui/PakkiAvatar.js';
+import { PakkiButton } from '../../ui/PakkiButton.js';
+import { PakkiLoading } from '../../ui/PakkiLoading.js';
+import { PakkiResult } from '../shared/PakkiResult.js';
+import { PakkiUserCardMini } from '../shared/PakkiUserCard.js';
+import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
+import type { PakkiPaginatorHandle } from '../shared/use-pakki-paginator.js';
+import styles from './pakki-note-page.module.scss';
+
+export type PakkiNoteDetailedTab = 'replies' | 'renotes' | 'reactions' | 'clips';
+
+export type PakkiNoteDetailedProps = {
+	note: Misskey.entities.Note;
+	initialTab?: string;
+	clips?: readonly Misskey.entities.Clip[];
+	clipsLoading?: boolean;
+	conversation?: readonly Misskey.entities.Note[];
+	skipAutoConversation?: boolean;
+	mock?: boolean;
+	pluginsReady?: boolean;
+	className?: string;
+	onTabChange?: (tab: PakkiNoteDetailedTab) => void;
+};
+
+const CHILDREN_REFRESH_THROTTLE_MS = 1000;
+const VALID_DETAIL_TABS: readonly PakkiNoteDetailedTab[] = ['replies', 'renotes', 'reactions', 'clips'];
+
+export function resolvePakkiNoteDetailedTab(raw?: string): PakkiNoteDetailedTab {
+	if (raw && (VALID_DETAIL_TABS as readonly string[]).includes(raw)) {
+		return raw as PakkiNoteDetailedTab;
+	}
+	return 'replies';
+}
+
+export function appendDirectReplyIfMissing(
+	orderedAncestors: readonly Misskey.entities.Note[],
+	appearNote: Misskey.entities.Note,
+): Misskey.entities.Note[] {
+	const seen = new Set<string>([appearNote.id]);
+	const result: Misskey.entities.Note[] = [];
+	for (const item of orderedAncestors) {
+		if (!item?.id || seen.has(item.id)) continue;
+		seen.add(item.id);
+		result.push(item);
+	}
+	if (appearNote.reply?.id && !seen.has(appearNote.reply.id)) {
+		result.push(appearNote.reply);
+	}
+	return result;
+}
+
+export function orderPakkiConversationChronological(
+	conversation: readonly Misskey.entities.Note[],
+	appearNote: Misskey.entities.Note,
+): Misskey.entities.Note[] {
+	return appendDirectReplyIfMissing([...conversation].reverse(), appearNote);
+}
+
+function renderVisibilityIcon(vis: Misskey.entities.Note['visibility'], showPublic = false): ReactNode {
+	if (vis === 'public') return showPublic ? h('i', { className: 'ti ti-world' }) : null;
+	if (vis === 'home') return h('i', { className: 'ti ti-home' });
+	if (vis === 'followers') return h('i', { className: 'ti ti-lock' });
+	return h('i', { className: 'ti ti-mail' });
+}
+
+function renderPaginatedTabContent<T extends { id: string; createdAt?: string }>(
+	paginator: PakkiPaginatorHandle<T>,
+	emptyText: string | undefined,
+	renderItems: (items: readonly T[]) => ReactNode,
+): ReactNode {
+	if (paginator.fetching) return h(PakkiLoading);
+	if (paginator.error) {
+		return h(PakkiResult, { type: 'error' },
+			h(PakkiButton, { primary: true, rounded: true, inline: true, onClick: () => { void paginator.init(); } }, pakkiI18n.ts.retry),
+		);
+	}
+	if (paginator.items.length === 0) return h(PakkiResult, { type: 'empty', text: emptyText });
+	return h(Fragment, null,
+		renderItems(paginator.items),
+		paginator.canFetchOlder && h('div', { className: styles.moreWrap },
+			h(PakkiButton, { primary: true, rounded: true, wait: paginator.moreFetching, onClick: () => { void paginator.fetchOlder(); } }, pakkiI18n.ts.loadMore),
+		),
+	);
+}
+
+export function PakkiNoteClipPreview({ clip, onNavigate }: {
+	clip: Misskey.entities.Clip;
+	onNavigate?: (path: string) => void;
+}) {
+	const bridge = useOptionalPakkiBridge();
+	const snapshot = useOptionalPakkiSnapshot();
+	const noteCtx = usePakkiNoteContext();
+
+	const clipPath = `/clips/${clip.id}`;
+	const clipLimit = snapshot?.user?.noteEachClipsLimit;
+	const remaining: string | number = clipLimit != null && clip.notesCount != null
+		? clipLimit - clip.notesCount
+		: pakkiI18n.ts.unknown;
+
+	const goTo = useCallback((path: string) => {
+		if (onNavigate) onNavigate(path);
+		else if (noteCtx?.onNavigate) noteCtx.onNavigate(path);
+		else bridge?.actions.navigate(path);
+	}, [bridge, noteCtx, onNavigate]);
+
+	const handleClick = useCallback((ev: ReactMouseEvent<HTMLAnchorElement>) => {
+		if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+		ev.preventDefault();
+		goTo(clipPath);
+	}, [clipPath, goTo]);
+
+	return h('a', { href: clipPath, className: styles.clipLink, 'data-pakki-clip-preview': clip.id, onClick: handleClick },
+		h('div', { className: cx('_panel', '_gaps_s', styles.clipRoot) },
+			h('b', null, clip.name),
+			h('div', { className: styles.clipDescription },
+				clip.description && h('div', null, h(PakkiMfm, { text: clip.description, plain: true, nowrap: true })),
+				clip.lastClippedAt && h('div', null, `${pakkiI18n.ts.updatedAt}: `, h(PakkiTime, { time: clip.lastClippedAt, mode: 'detail' })),
+				clip.notesCount != null && h('div', null,
+					`${pakkiI18n.ts.notesCount}: ${formatPakkiNumber(clip.notesCount)} / ${clipLimit ?? ''} (${pakkiI18n.tsx.remainingN({ n: remaining })})`,
+				),
+			),
+			h('div', { className: styles.clipDivider }),
+			h('div', { className: styles.clipUserRow },
+				h(PakkiAvatar, {
+					user: clip.user,
+					className: styles.clipUserAvatar,
+					indicator: true,
+					link: false,
+					preview: true,
+					onPreviewEnter: noteCtx?.onUserPreviewEnter,
+					onPreviewLeave: noteCtx?.onUserPreviewLeave,
+				}),
+				h(PakkiUserName, { user: clip.user, nowrap: false }),
+			),
+		),
+	);
+}
+
+export function PakkiNoteDetailed({
+	pluginsReady,
+	...props
+}: PakkiNoteDetailedProps) {
+	const noteCtx = usePakkiNoteContext();
+	const ready = pluginsReady ?? noteCtx?.pluginsReady ?? true;
+	if (!ready) {
+		return h(PakkiLoading);
+	}
+	return h(PakkiNoteDetailedBody, props);
+}
+
+function PakkiNoteDetailedBody({
+	note,
+	initialTab,
+	clips: propClips,
+	clipsLoading: propClipsLoading = false,
+	conversation: propConversation,
+	skipAutoConversation = false,
+	mock = false,
+	className,
+	onTabChange,
+}: Omit<PakkiNoteDetailedProps, 'pluginsReady'>) {
+	const bridge = useOptionalPakkiBridge();
+	const noteCtx = usePakkiNoteContext();
+	const initialAppear = useMemo(() => getPakkiAppearNote(note), [note]);
+
+	const [tab, setTab] = useState<PakkiNoteDetailedTab>(() => resolvePakkiNoteDetailedTab(initialTab));
+	const [reactionTabType, setReactionTabType] = useState<string | null>(null);
+	const [externallyDeleted, setExternallyDeleted] = useState(() => (
+		isPakkiNoteDeleted(note.id) || isPakkiNoteDeleted(initialAppear.id)
+	));
+
+	useEffect(() => {
+		setTab(resolvePakkiNoteDetailedTab(initialTab));
+	}, [initialTab]);
+
+	useEffect(() => {
+		setReactionTabType(null);
+		setExternallyDeleted(isPakkiNoteDeleted(note.id) || isPakkiNoteDeleted(initialAppear.id));
+	}, [initialAppear.id, note.id]);
+
+	const tabRef = useRef<PakkiNoteDetailedTab>(tab);
+	tabRef.current = tab;
+
+	const refreshStateRef = useRef({
+		timer: null as number | null,
+		dirty: false,
+		running: false,
+		invalidatedWhileRunning: false,
+		disposed: false,
+	});
+	const scheduleChildrenRefreshRef = useRef<() => void>(() => {});
+	const removeReplyItemRef = useRef<(childId: string) => void>(() => {});
+
+	const handleChildrenChanged = useCallback((event: { action: 'added' | 'removed'; childId: string }) => {
+		if (event.action === 'removed') {
+			removeReplyItemRef.current(event.childId);
+		}
+		const state = refreshStateRef.current;
+		state.dirty = true;
+		if (state.running) state.invalidatedWhileRunning = true;
+		scheduleChildrenRefreshRef.current();
+	}, []);
+
+	const ctrl = usePakkiNoteController({
+		note,
+		pinned: false,
+		mock,
+		withHardMute: false,
+		embeddedInThread: false,
+		forceNoteCapture: true,
+		onChildrenChanged: handleChildrenChanged,
+	});
+
+	const isMissingRenoteTarget = ctrl.isRenote && ctrl.rawNote.renote == null;
+	const isDeleted = ctrl.isDeleted || externallyDeleted;
+
+	const repliesPaginator = usePakkiPaginator<Misskey.entities.Note>({
+		endpoint: 'notes/children',
+		params: () => ({ noteId: ctrl.appearNote.id }),
+		initialLimit: 30,
+		subsequentLimit: 30,
+		canFetchDetection: 'limit',
+		reloadKey: ctrl.appearNote.id,
+		enabled: !mock && !isMissingRenoteTarget && !isDeleted,
+	});
+	const renotesPaginator = usePakkiPaginator<Misskey.entities.Note>({
+		endpoint: 'notes/renotes',
+		params: () => ({ noteId: ctrl.appearNote.id }),
+		initialLimit: 10,
+		subsequentLimit: 30,
+		canFetchDetection: 'limit',
+		reloadKey: ctrl.appearNote.id,
+		enabled: !mock && tab === 'renotes' && !isMissingRenoteTarget && !isDeleted,
+	});
+	const reactionsPaginator = usePakkiPaginator<Misskey.entities.NoteReaction>({
+		endpoint: 'notes/reactions',
+		params: () => ({ noteId: ctrl.appearNote.id, ...(reactionTabType != null ? { type: reactionTabType } : {}) }),
+		initialLimit: 10,
+		subsequentLimit: 30,
+		canFetchDetection: 'limit',
+		reloadKey: `${ctrl.appearNote.id}:${reactionTabType ?? ''}`,
+		enabled: !mock && tab === 'reactions' && !isMissingRenoteTarget && !isDeleted,
+	});
+
+	const repliesPaginatorRef = useRef(repliesPaginator);
+	repliesPaginatorRef.current = repliesPaginator;
+
+	useEffect(() => {
+		removeReplyItemRef.current = (childId: string) => {
+			repliesPaginatorRef.current.removeItem(childId);
+		};
+	}, []);
+
+	useEffect(() => {
+		const targetIds = new Set([ctrl.rawNote.id, ctrl.appearNote.id]);
+		const onDeleted = (deletedId: string) => {
+			if (targetIds.has(deletedId)) setExternallyDeleted(true);
+			else repliesPaginatorRef.current.removeItem(deletedId);
+		};
+		const unsubStore = subscribePakkiNoteDeleted(onDeleted);
+		const unsubGlobal = bridge?.actions.subscribeGlobalEvent?.('noteDeleted', onDeleted);
+		return () => {
+			unsubStore();
+			unsubGlobal?.();
+		};
+	}, [bridge, ctrl.appearNote.id, ctrl.rawNote.id]);
+
+	const { hydrateServerState } = ctrl.pakkiRenote;
+	useEffect(() => {
+		if (!mock && ctrl.isPakkiUi && ctrl.noteCtx?.currentUser != null) {
+			void hydrateServerState();
+		}
+	}, [ctrl.appearNote.id, ctrl.isPakkiUi, ctrl.noteCtx?.currentUser, hydrateServerState, mock]);
+
+	const scheduleChildrenRefresh = useCallback(() => {
+		const state = refreshStateRef.current;
+		if (state.disposed || !state.dirty || state.running || state.timer != null || tabRef.current !== 'replies' || mock || isDeleted || isMissingRenoteTarget) {
+			return;
+		}
+		state.timer = window.setTimeout(() => {
+			state.timer = null;
+			if (state.disposed || !state.dirty || state.running || tabRef.current !== 'replies') return;
+			state.dirty = false;
+			state.running = true;
+			state.invalidatedWhileRunning = false;
+			const paginator = repliesPaginatorRef.current;
+			const task = paginator.items.length > 0 && !paginator.error ? paginator.fetchNewer() : paginator.reload();
+			void task.catch(() => {
+				state.dirty = true;
+			}).finally(() => {
+				state.running = false;
+				if (state.dirty || state.invalidatedWhileRunning) {
+					state.dirty = true;
+					scheduleChildrenRefreshRef.current();
+				}
+			});
+		}, CHILDREN_REFRESH_THROTTLE_MS);
+	}, [isDeleted, isMissingRenoteTarget, mock]);
+
+	scheduleChildrenRefreshRef.current = scheduleChildrenRefresh;
+
+	useEffect(() => {
+		if (tab === 'replies') scheduleChildrenRefresh();
+	}, [scheduleChildrenRefresh, tab]);
+
+	useEffect(() => {
+		const state = refreshStateRef.current;
+		state.disposed = false;
+		return () => {
+			state.disposed = true;
+			if (state.timer != null) {
+				window.clearTimeout(state.timer);
+				state.timer = null;
+			}
+		};
+	}, []);
+
+	const [localConversation, setLocalConversation] = useState<Misskey.entities.Note[]>([]);
+	const [conversationLoaded, setConversationLoaded] = useState(() => propConversation !== undefined);
+
+	const loadLocalConversation = useCallback(() => {
+		if (mock || ctrl.appearNote.replyId == null) {
+			setConversationLoaded(true);
+			return;
+		}
+		setConversationLoaded(true);
+		const loader = noteCtx?.fetchThreadConversation
+			? noteCtx.fetchThreadConversation(ctrl.appearNote.id)
+			: pakkiApi<Misskey.entities.Note[]>('notes/conversation', { noteId: ctrl.appearNote.id });
+		void loader.then((res) => {
+			const list = Array.isArray(res) ? res : [];
+			ingestPakkiNotes(list);
+			setLocalConversation(orderPakkiConversationChronological(list, ctrl.appearNote));
+		}).catch(() => {});
+	}, [ctrl.appearNote, mock, noteCtx]);
+
+	useEffect(() => {
+		if (propConversation !== undefined) {
+			setLocalConversation([...propConversation]);
+			setConversationLoaded(true);
+			return;
+		}
+		setLocalConversation([]);
+		if (skipAutoConversation) {
+			setConversationLoaded(true);
+			return;
+		}
+		if (!mock && ctrl.appearNote.replyId != null) loadLocalConversation();
+		else setConversationLoaded(true);
+	}, [ctrl.appearNote.id, ctrl.appearNote.replyId, loadLocalConversation, mock, propConversation, skipAutoConversation]);
+
+	const ancestors = useMemo(() => {
+		if (propConversation !== undefined) return appendDirectReplyIfMissing(propConversation, ctrl.appearNote);
+		if (localConversation.length > 0) return localConversation;
+		return ctrl.appearNote.reply ? [ctrl.appearNote.reply] : [];
+	}, [ctrl.appearNote, localConversation, propConversation]);
+
+	const [loadedClips, setLoadedClips] = useState<Misskey.entities.Clip[]>(() => (propClips ? [...propClips] : []));
+	const [clipsLoading, setClipsLoading] = useState(false);
+	const [clipsError, setClipsError] = useState(false);
+
+	useEffect(() => {
+		if (propClips !== undefined) {
+			setLoadedClips([...propClips]);
+			setClipsLoading(false);
+			setClipsError(false);
+		}
+	}, [propClips]);
+
+	const fetchClipsForTab = useCallback(() => {
+		if (mock || propClips !== undefined || isMissingRenoteTarget || isDeleted) return;
+		setClipsLoading(true);
+		setClipsError(false);
+		void pakkiApi<Misskey.entities.Clip[]>('notes/clips', { noteId: ctrl.appearNote.id })
+			.then((res) => setLoadedClips(Array.isArray(res) ? res : []))
+			.catch(() => setClipsError(true))
+			.finally(() => setClipsLoading(false));
+	}, [ctrl.appearNote.id, isDeleted, isMissingRenoteTarget, mock, propClips]);
+
+	useEffect(() => {
+		if (tab === 'clips' && propClips === undefined && !propClipsLoading && !mock && !isMissingRenoteTarget && !isDeleted) {
+			fetchClipsForTab();
+		}
+	}, [fetchClipsForTab, isDeleted, isMissingRenoteTarget, mock, propClips, propClipsLoading, tab]);
+
+	const selectTab = useCallback((nextTab: PakkiNoteDetailedTab) => {
+		setTab(nextTab);
+		onTabChange?.(nextTab);
+	}, [onTabChange]);
+
+	if (isDeleted) {
+		return h('div', {
+			className: cx(styles.deleted, className),
+			'data-pakki-note-deleted': 'true',
+		}, pakkiI18n.ts.deletedNote);
+	}
+
+	if (ctrl.muted !== false) {
+		return h(PakkiNoteMutedView, {
+			appearNote: ctrl.appearNote,
+			muted: ctrl.muted,
+			noteCtx: ctrl.noteCtx,
+			className,
+			onUnmute: () => ctrl.setMuted(false),
+			onNavigatePath: ctrl.navigatePath,
+		});
+	}
+
+	const hasParentThread = Boolean(ctrl.appearNote.replyId) && !ctrl.isRenote;
+
+	return h('div', {
+		className: cx(styles.root, className),
+		'data-pakki-note-detailed': ctrl.appearNote.id,
+	},
+	h('div', {
+		ref: ctrl.rootElRef,
+		tabIndex: 0,
+		className: styles.threadStack,
+		'data-pakki-thread-stack': 'true',
+		onKeyDown: ctrl.handleKeyDown,
+	},
+	ctrl.appearNote.reply?.replyId && !conversationLoaded && h('div', { className: styles.loadConversationWrap },
+		h(PakkiButton, { primary: true, rounded: true, onClick: loadLocalConversation }, pakkiI18n.ts.loadConversation),
+	),
+	ancestors.map((ancestor, idx) => {
+		const isDirectParent = idx === ancestors.length - 1;
+		return h(PakkiNoteSub, {
+			key: ancestor.id,
+			note: ancestor,
+			className: isDirectParent ? styles.replyTo : styles.replyToMore,
+			threadContinue: ctrl.isPakkiUi && (!isDirectParent || !ctrl.isRenote),
+			hideReplyIcon: idx > 0,
+			mock,
+			dataPakkiThreadParent: isDirectParent ? 'true' : undefined,
+		});
+	}),
+	ctrl.appearNote.replyId && ancestors.length === 0 && h(PakkiNoteSub, {
+		note: null,
+		className: styles.replyTo,
+		mock,
+	}),
+	ctrl.isRenote && h(PakkiNoteRenoteHeader, {
+		rawNote: ctrl.rawNote,
+		isPakkiUi: ctrl.isPakkiUi,
+		mock,
+		noteCtx: ctrl.noteCtx,
+		renoteTimeRef: ctrl.renoteTimeRef,
+		onNavigatePath: ctrl.navigatePath,
+		onShowRenoteMenu: ctrl.handleShowRenoteMenu,
+	}),
+	isMissingRenoteTarget
+		? h('div', { className: styles.deleted, 'data-pakki-note-deleted': 'true' }, pakkiI18n.ts.deletedNote)
+		: h(PakkiNoteDetailArticle, { ctrl, mock, hasParentThread }),
+	),
+	!isMissingRenoteTarget && h(PakkiNoteDetailTabs, {
+		ctrl,
+		tab,
+		selectTab,
+		mock,
+		repliesPaginator,
+		renotesPaginator,
+		reactionsPaginator,
+		reactionTabType,
+		setReactionTabType,
+		loadedClips,
+		clipsLoading: clipsLoading || propClipsLoading,
+		clipsError,
+		fetchClipsForTab,
+	}),
+	ctrl.drawerOpen && ctrl.drawerOriginEl && ctrl.drawerItems && h(PakkiNoteActionDrawer, {
+		originEl: ctrl.drawerOriginEl,
+		items: ctrl.drawerItems,
+		anchorX: ctrl.drawerAnchorX,
+		onClose: ctrl.closeNoteDrawer,
+		onNavigate: ctrl.navigatePath,
+	}),
+	);
+}
+
+type PakkiNoteControllerResult = ReturnType<typeof usePakkiNoteController>;
+
+function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread }: {
+	ctrl: PakkiNoteControllerResult;
+	mock: boolean;
+	hasParentThread: boolean;
+}) {
+	const userPath = getPakkiUserPagePath(ctrl.appearNote.user);
+	const noteUrl = notePage(ctrl.appearNote);
+	const visibility = ctrl.appearNote.visibility;
+	return h('article', {
+		ref: ctrl.articleElRef,
+		className: cx(styles.note, ctrl.isPakkiUi && hasParentThread && styles.noteWithParentThread),
+		onContextMenu: ctrl.handleContextMenu,
+	},
+	h('header', { className: styles.noteHeader },
+		h(PakkiAvatar, {
+			className: styles.noteHeaderAvatar, user: ctrl.appearNote.user, indicator: true, link: !mock, preview: !mock,
+			onNavigate: (p) => ctrl.navigatePath(p), onPreviewEnter: ctrl.noteCtx?.onUserPreviewEnter, onPreviewLeave: ctrl.noteCtx?.onUserPreviewLeave,
+		}),
+		h('div', { className: styles.noteHeaderBody },
+			h('div', null,
+				mock
+					? h('span', { className: styles.noteHeaderName }, h(PakkiUserName, { user: ctrl.appearNote.user, nowrap: false }))
+					: h('a', {
+						className: styles.noteHeaderName, href: userPath,
+						onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => ctrl.navigatePath(userPath, ev),
+						onMouseEnter: ctrl.noteCtx?.onUserPreviewEnter
+							? (ev: ReactMouseEvent<HTMLAnchorElement>) => ctrl.noteCtx?.onUserPreviewEnter?.(ctrl.appearNote.user.id, ev.currentTarget)
+							: undefined,
+						onMouseLeave: ctrl.noteCtx?.onUserPreviewLeave ? () => ctrl.noteCtx?.onUserPreviewLeave?.() : undefined,
+					}, h(PakkiUserName, { user: ctrl.appearNote.user, nowrap: false })),
+				ctrl.appearNote.user.isBot && h('span', { className: styles.isBot }, 'bot'),
+				h('div', { className: styles.noteHeaderInfo },
+					visibility !== 'public' && h('span', { style: { marginLeft: '0.5em' }, title: pakkiI18n.ts._visibility[visibility] }, renderVisibilityIcon(visibility)),
+					ctrl.appearNote.localOnly && h('span', { style: { marginLeft: '0.5em' }, title: pakkiI18n.ts._visibility.disableFederation }, h('i', { className: 'ti ti-rocket-off' })),
+				),
+			),
+			h('div', { className: styles.noteHeaderUsernameAndBadgeRoles },
+				h('div', { className: styles.noteHeaderUsername }, h(PakkiAcct, { user: ctrl.appearNote.user, interactiveHost: !mock })),
+				ctrl.appearNote.user.badgeRoles && ctrl.appearNote.user.badgeRoles.length > 0 && h('div', { className: styles.noteHeaderBadgeRoles },
+					ctrl.appearNote.user.badgeRoles.map((role, index) => h('img', {
+						key: `${role.name}-${index}`, className: styles.noteHeaderBadgeRole,
+						src: role.iconUrl ?? undefined, alt: role.name, title: role.name,
+					})),
+				),
+			),
+		),
+	),
+	h('div', { className: styles.noteContent },
+		ctrl.appearNote.cw != null && h('p', { className: styles.cw },
+			ctrl.appearNote.cw !== '' && h(PakkiMfm, {
+				text: ctrl.appearNote.cw, author: ctrl.appearNote.user, nyaize: 'respect',
+				emojiUrls: ctrl.appearNote.emojis, enableEmojiMenu: true, enableEmojiMenuReaction: true, className: '_textAutoSpacing',
+			}),
+			h(PakkiCwButton, {
+				modelValue: ctrl.showContent, onUpdateModelValue: ctrl.setShowContent,
+				text: ctrl.appearNote.text, renote: ctrl.appearNote.renote, files: ctrl.appearNote.files, poll: ctrl.appearNote.poll,
+			}),
+		),
+		(ctrl.appearNote.cw == null || ctrl.showContent) && h('div', null,
+			ctrl.appearNote.isHidden && h('span', { style: { opacity: 0.5 } }, `(${pakkiI18n.ts.private})`),
+			ctrl.appearNote.replyId && !(ctrl.isPakkiUi && !ctrl.isRenote) && h('a', {
+				className: styles.noteReplyTarget, href: `/notes/${ctrl.appearNote.replyId}`,
+				onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => ctrl.navigatePath(`/notes/${ctrl.appearNote.replyId}`, ev),
+			}, h('i', { className: 'ti ti-arrow-back-up' })),
+			ctrl.appearNote.text && h(PakkiMfm, {
+				parsedNodes: ctrl.parsedMfm, text: ctrl.appearNote.text, author: ctrl.appearNote.user, nyaize: 'respect',
+				emojiUrls: ctrl.appearNote.emojis, enableEmojiMenu: true, enableEmojiMenuReaction: true, className: '_selectable _textAutoSpacing',
+			}),
+			ctrl.appearNote.renote != null && h('a', { className: styles.rn }, 'RN:'),
+			ctrl.enableTranslateButton && ctrl.canTranslate && ctrl.appearNote.text && h('div', { style: { paddingTop: '5px', color: 'var(--MI_THEME-accent)' } },
+				!(ctrl.translating || ctrl.translation)
+					? h('button', {
+						type: 'button', className: '_button',
+						onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => { ev.stopPropagation(); void ctrl.handleTranslate(); },
+					}, h('i', { className: 'ti ti-language-hiragana' }), pakkiI18n.ts.translate)
+					: h('button', {
+						type: 'button', className: '_button',
+						onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => { ev.stopPropagation(); ctrl.setTranslation(null); },
+					}, pakkiI18n.ts.close),
+			),
+			(ctrl.translating || ctrl.translation) && h('div', { className: styles.translation },
+				ctrl.translating
+					? h(PakkiLoading, { mini: true })
+					: ctrl.translation && h('div', null,
+						h('b', null, `${pakkiI18n.tsx.translatedFrom({ x: ctrl.translation.sourceLang })}: `),
+						h(PakkiMfm, { text: ctrl.translation.text, author: ctrl.appearNote.user, nyaize: 'respect', emojiUrls: ctrl.appearNote.emojis, className: '_selectable _textAutoSpacing' }),
+					),
+			),
+			ctrl.appearNote.files && ctrl.appearNote.files.length > 0 && h('div', { style: { marginTop: '8px' } },
+				h(PakkiMediaList, { mediaList: ctrl.appearNote.files, user: ctrl.appearNote.user, openGalleryRef: ctrl.openGalleryRef }),
+			),
+			ctrl.appearNote.poll && h('div', { className: styles.poll },
+				h(PakkiPoll, {
+					noteId: ctrl.appearNote.id, multiple: ctrl.appearNote.poll.multiple, expiresAt: ctrl.appearNote.poll.expiresAt,
+					choices: ctrl.appearNote.poll.choices, author: ctrl.appearNote.user, emojiUrls: ctrl.appearNote.emojis,
+					onVote: mock && !ctrl.noteCtx?.onVotePoll ? (() => {}) : undefined,
+				}),
+			),
+			ctrl.isEnabledUrlPreview && ctrl.urls.length > 0 && h('div', null,
+				ctrl.urls.map((url) => h('div', { key: url, style: { marginTop: '6px' } }, h(PakkiUrlPreview, { url, compact: true, detail: true }))),
+			),
+			ctrl.appearNote.renoteId && h('div', { className: styles.quote },
+				h(PakkiNoteSimple, { note: ctrl.appearNote.renote ?? null, mock, className: styles.quoteNote }),
+			),
+		),
+		ctrl.appearNote.channel && !ctrl.noteCtx?.inChannelId && !ctrl.isPakkiUi && h('a', {
+			className: styles.channel, href: `/channels/${ctrl.appearNote.channel.id}`,
+			onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => ctrl.navigatePath(`/channels/${ctrl.appearNote.channel!.id}`, ev),
+		}, h('i', { className: 'ti ti-device-tv' }), ' ', ctrl.appearNote.channel.name),
+	),
+	h('footer', { className: styles.noteFooter },
+		h('div', { className: styles.noteFooterInfo },
+			ctrl.appearNote.updatedAt && h('span', { style: { marginRight: '0.5em' }, title: pakkiI18n.ts.edited }, h('i', { className: 'ti ti-pencil' })),
+			mock
+				? h(PakkiTime, { time: ctrl.appearNote.createdAt, mode: 'detail', colored: true })
+				: h('a', {
+					href: noteUrl, className: styles.noteFooterTimeLink,
+					onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => ctrl.navigatePath(noteUrl, ev),
+				}, h(PakkiTime, { time: ctrl.appearNote.createdAt, mode: 'detail', colored: true })),
+			h('span', { style: { marginLeft: '0.5em' } },
+				h('span', { className: styles.noteFooterDivider }),
+				renderVisibilityIcon(visibility, true),
+				h('span', { style: { marginLeft: '0.3em' } }, pakkiI18n.ts._visibility[visibility]),
+			),
+		),
+		ctrl.appearNote.reactionAcceptance !== 'likeOnly' && !ctrl.disableReactionsViewer && h(PakkiReactionsViewer, {
+			className: styles.reactionsViewer, noteId: ctrl.appearNote.id, reactions: ctrl.reactions,
+			reactionEmojis: ctrl.reactionEmojis, myReaction: ctrl.myReaction, mock, onReactionToggled: ctrl.handleViewerReactionToggled,
+		}),
+		h(PakkiNoteFooter, {
+			appearNote: ctrl.appearNote, isPakkiUi: ctrl.isPakkiUi, mock, disableReactionsViewer: ctrl.disableReactionsViewer,
+			canRenote: ctrl.canRenote, canPakkiRenote: ctrl.canPakkiRenote, isRenoted: ctrl.pakkiRenote.isRenoted, renoteBusy: ctrl.pakkiRenote.busy,
+			myReaction: ctrl.myReaction, reactionEmojis: ctrl.reactionEmojis, repliesCount: ctrl.repliesCount, renoteCount: ctrl.renoteCount, reactionCount: ctrl.reactionCount,
+			showReactionsCount: Boolean(ctrl.noteCtx?.showReactionsCount),
+			enableFallbackReactButton: Boolean(ctrl.noteCtx?.enableFallbackReactButton),
+			showClipButtonInNoteFooter: Boolean(ctrl.noteCtx?.showClipButtonInNoteFooter),
+			renoteButtonRef: ctrl.renoteButtonRef, reactButtonRef: ctrl.reactButtonRef, reactionPickerButtonRef: ctrl.reactionPickerButtonRef,
+			likeButtonRef: ctrl.likeButtonRef, clipButtonRef: ctrl.clipButtonRef, menuButtonRef: ctrl.menuButtonRef,
+			onReply: ctrl.handleReply, onTogglePakkiRenote: () => { void ctrl.pakkiRenote.toggle(); },
+			onOpenFallbackRenoteMenu: ctrl.handleShowMenu, onQuote: ctrl.handleQuote,
+			onLike: () => { void ctrl.submitReaction(ctrl.noteCtx?.defaultLike ?? PAKKI_DEFAULT_REACTION); },
+			onToggleReact: ctrl.handleToggleReact, onOpenReactionPicker: ctrl.handleOpenReactionPickerFromFooter,
+			reactBtnHandlers: ctrl.reactBtnHandlers, onClip: ctrl.handleClip, onShowMenu: ctrl.handleShowMenu,
+		}),
+	),
+	);
+}
+
+function PakkiNoteDetailTabs({
+	ctrl, tab, selectTab, mock, repliesPaginator, renotesPaginator, reactionsPaginator,
+	reactionTabType, setReactionTabType, loadedClips, clipsLoading, clipsError, fetchClipsForTab,
+}: {
+	ctrl: PakkiNoteControllerResult;
+	tab: PakkiNoteDetailedTab;
+	selectTab: (tab: PakkiNoteDetailedTab) => void;
+	mock: boolean;
+	repliesPaginator: PakkiPaginatorHandle<Misskey.entities.Note>;
+	renotesPaginator: PakkiPaginatorHandle<Misskey.entities.Note>;
+	reactionsPaginator: PakkiPaginatorHandle<Misskey.entities.NoteReaction>;
+	reactionTabType: string | null;
+	setReactionTabType: (type: string | null) => void;
+	loadedClips: readonly Misskey.entities.Clip[];
+	clipsLoading: boolean;
+	clipsError: boolean;
+	fetchClipsForTab: () => void;
+}) {
+	const reactionEntries = Object.entries(ctrl.reactions).filter(([, count]) => count > 0);
+	const tabSpecs: ReadonlyArray<{ key: PakkiNoteDetailedTab; icon: string; label: string }> = [
+		{ key: 'replies', icon: 'ti ti-arrow-back-up', label: pakkiI18n.ts.replies },
+		{ key: 'renotes', icon: 'ti ti-repeat', label: pakkiI18n.ts.renotes },
+		{ key: 'reactions', icon: 'ti ti-icons', label: pakkiI18n.ts.reactions },
+		{ key: 'clips', icon: 'ti ti-paperclip', label: pakkiI18n.ts.clips },
+	];
+	return h(Fragment, null,
+		h('div', { className: styles.tabs, role: 'tablist', 'data-pakki-note-tabs': 'true' },
+			tabSpecs.map((spec) => h('button', {
+				key: spec.key, type: 'button', role: 'tab', 'aria-selected': tab === spec.key, 'data-pakki-note-tab': spec.key,
+				className: cx('_button', styles.tab, tab === spec.key && styles.tabActive), onClick: () => selectTab(spec.key),
+			}, h('i', { className: spec.icon }), ' ', spec.label)),
+		),
+		h('div', null,
+			tab === 'replies' && h('div', { 'data-pakki-note-tab-panel': 'replies' },
+				renderPaginatedTabContent(repliesPaginator, pakkiI18n.ts.noNotes, (items) => items.map((replyNote) => h(PakkiNoteSub, {
+					key: replyNote.id, note: replyNote, className: styles.reply, detail: !mock, initialReplies: mock ? [] : undefined, mock,
+				}))),
+			),
+			tab === 'renotes' && h('div', { className: styles.tabRenotes, 'data-pakki-note-tab-panel': 'renotes' },
+				renderPaginatedTabContent(renotesPaginator, undefined, (items) => h('div', { className: styles.userGrid },
+					items.map((item) => h(PakkiUserCardMini, { key: item.id, user: item.user, link: !mock, onNavigate: (p) => ctrl.navigatePath(p) })),
+				)),
+			),
+			tab === 'reactions' && h('div', { className: styles.tabReactions, 'data-pakki-note-tab-panel': 'reactions' },
+				h(Fragment, null,
+					h('div', { className: styles.reactionTabs },
+						h('button', {
+							type: 'button',
+							className: cx('_button', styles.reactionTab, reactionTabType == null && styles.reactionTabActive),
+							'data-pakki-reaction-filter': 'all',
+							onClick: () => setReactionTabType(null),
+						}, pakkiI18n.ts.all),
+						reactionEntries.map(([reaction, count]) => h('button', {
+							key: reaction, type: 'button', 'data-pakki-reaction-filter': reaction,
+							className: cx('_button', styles.reactionTab, reactionTabType === reaction && styles.reactionTabActive),
+							onClick: () => setReactionTabType(reaction),
+						},
+						h(PakkiReactionIcon, { reaction, emojiUrl: ctrl.reactionEmojis[getEmojiNameFromReaction(reaction)] ?? ctrl.reactionEmojis[reaction] }),
+						h('span', null, String(count)),
+						)),
+					),
+					renderPaginatedTabContent(reactionsPaginator, undefined, (items) => h('div', { className: styles.userGrid },
+						items.map((item) => h(PakkiUserCardMini, {
+							key: item.id, user: item.user, link: !mock, onNavigate: (p) => ctrl.navigatePath(p),
+							sub: h('span', { className: styles.reactionSub },
+								h(PakkiReactionIcon, { reaction: item.type, emojiUrl: ctrl.reactionEmojis[getEmojiNameFromReaction(item.type)] ?? ctrl.reactionEmojis[item.type] }),
+								h('span', { className: '_monospace' }, `@${acct(item.user)}`),
+							),
+						})),
+					)),
+				),
+			),
+			tab === 'clips' && h('div', { className: styles.tabClips, 'data-pakki-note-tab-panel': 'clips' },
+				clipsLoading
+					? h(PakkiLoading)
+					: clipsError
+						? h(PakkiResult, { type: 'error' }, h(PakkiButton, { primary: true, rounded: true, inline: true, onClick: fetchClipsForTab }, pakkiI18n.ts.retry))
+						: loadedClips.length === 0
+							? h(PakkiResult, { type: 'empty' })
+							: h('div', { className: '_gaps' }, loadedClips.map((clip) => h(PakkiNoteClipPreview, {
+								key: clip.id, clip, onNavigate: (p) => ctrl.navigatePath(p),
+							}))),
+			),
+		),
+	);
+}

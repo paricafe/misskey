@@ -1,0 +1,844 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
+import type * as Misskey from 'misskey-js';
+import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
+import type { PakkiApiRuntime } from '../src/core/api-client.js';
+import {
+	clearPakkiEntityStore,
+	getPakkiNote,
+	markPakkiNoteDeleted,
+} from '../src/core/entity-store.js';
+import { PakkiHostProvider } from '../src/core/host-context.js';
+import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
+import { setPakkiI18n } from '../src/core/runtime.js';
+import type {
+	PakkiBridge,
+	PakkiBridgeActions,
+	PakkiGlobalEventMap,
+	PakkiPageMetadataInput,
+	PakkiSnapshot,
+} from '../src/core/types.js';
+import { PakkiMfmProvider } from '../src/mfm/index.js';
+import type { PakkiMfmContextValue } from '../src/mfm/index.js';
+import {
+	PakkiNoteProvider,
+	clearPakkiThreadConversationCache,
+	clearPakkiUrlPreviewCacheForTest,
+	resetPakkiRenoteTracker,
+} from '../src/note/index.js';
+import type { PakkiNoteContextValue } from '../src/note/index.js';
+import { clearPakkiOverlaysForTest, PakkiOverlayHost } from '../src/overlays/PakkiOverlayHost.js';
+import {
+	PakkiNoteDetailed,
+	PakkiNotePage,
+} from '../src/pages/note/index.js';
+import { createTestPakkiI18n } from './test-i18n.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const TINY_IMG = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>';
+
+const roots: Root[] = [];
+const containers: HTMLElement[] = [];
+
+function mount(element: React.ReactElement): HTMLDivElement {
+	const el = window.document.createElement('div');
+	window.document.body.appendChild(el);
+	const root = createRoot(el);
+	act(() => {
+		root.render(element);
+	});
+	roots.push(root);
+	containers.push(el);
+	return el;
+}
+
+async function flushAsync(turns = 5): Promise<void> {
+	for (let i = 0; i < turns; i += 1) {
+		await act(async () => {
+			await Promise.resolve();
+		});
+	}
+}
+
+function makeSnapshot(overrides: Partial<PakkiSnapshot> = {}): PakkiSnapshot {
+	return {
+		fullPath: '/notes/n-main',
+		isTimelineRoute: false,
+		pageNeedWideArea: false,
+		darkMode: false,
+		animation: false,
+		viewport: 'desktop',
+		uiMode: 'pakki',
+		user: {
+			id: 'me-1',
+			username: 'viewer',
+			name: 'Viewer',
+			avatarUrl: TINY_IMG,
+			followingCount: 5,
+			followersCount: 10,
+			noteEachClipsLimit: 10,
+			chatAvailable: true,
+			hasUnreadNotification: false,
+			unreadNotificationsCount: 0,
+			hasUnreadChatMessages: false,
+		},
+		instanceName: 'PakkiNet',
+		instanceIconUrl: '/favicon.ico',
+		localHost: 'example.com',
+		federation: 'all',
+		maxNoteTextLength: 3000,
+		timelineSrc: 'home',
+		timelineTabs: [],
+		pinnedListIds: [],
+		pinnedAntennaIds: [],
+		timelineFilter: {
+			withRenotes: true,
+			withReplies: true,
+			withSensitive: true,
+			onlyFiles: false,
+		},
+		canFilterReplies: true,
+		defaultVisibility: 'public',
+		defaultLocalOnly: false,
+		enablePullToRefresh: true,
+		enableInfiniteScroll: true,
+		navPrimary: [],
+		navSecondary: [],
+		navMobileDrawer: [],
+		hasSecondaryUnread: false,
+		themePreviewMode: false,
+		allowSignup: true,
+		pakkiFont: 'serif',
+		pakkiContrast: 'medium',
+		...overrides,
+	};
+}
+
+function makeTestBridge(snapshotOverrides: Partial<PakkiSnapshot> = {}, actionOverrides: Partial<PakkiBridgeActions> = {}) {
+	const snapshot = makeSnapshot(snapshotOverrides);
+	const snapshotListeners = new Set<() => void>();
+	const globalEventListeners = new Map<keyof PakkiGlobalEventMap, Set<(payload: never) => void>>();
+
+	const navigate = vi.fn();
+	const setPageMetadata = vi.fn((_meta: PakkiPageMetadataInput | null) => {});
+	const openPleaseLogin = vi.fn(async () => false);
+	const subscribeGlobalEvent = vi.fn(<K extends keyof PakkiGlobalEventMap>(
+		event: K,
+		listener: (payload: PakkiGlobalEventMap[K]) => void,
+	) => {
+		let set = globalEventListeners.get(event);
+		if (!set) {
+			set = new Set();
+			globalEventListeners.set(event, set);
+		}
+		set.add(listener as (payload: never) => void);
+		return () => {
+			set?.delete(listener as (payload: never) => void);
+		};
+	});
+
+	const emitGlobalEvent = <K extends keyof PakkiGlobalEventMap>(
+		event: K,
+		payload: PakkiGlobalEventMap[K],
+	) => {
+		const set = globalEventListeners.get(event);
+		if (!set) return;
+		for (const listener of [...set]) {
+			(listener as (p: PakkiGlobalEventMap[K]) => void)(payload);
+		}
+	};
+
+	const actions = {
+		navigate,
+		goBack: vi.fn(),
+		openSignin: vi.fn(async () => {}),
+		openPleaseLogin,
+		setPageMetadata,
+		subscribeGlobalEvent,
+		...actionOverrides,
+	} as unknown as PakkiBridgeActions;
+
+	const bridge: PakkiBridge = {
+		subscribe: (listener) => {
+			snapshotListeners.add(listener);
+			return () => snapshotListeners.delete(listener);
+		},
+		getSnapshot: () => snapshot,
+		actions,
+		dispose: vi.fn(),
+	};
+
+	return {
+		bridge,
+		actions,
+		navigate,
+		setPageMetadata,
+		openPleaseLogin,
+		emitGlobalEvent,
+	};
+}
+
+function withProviders(
+	node: React.ReactElement,
+	opts: {
+		bridge?: PakkiBridge;
+		mfmCtx?: PakkiMfmContextValue;
+		noteCtx?: PakkiNoteContextValue;
+	} = {},
+): React.ReactElement {
+	return createElement(
+		PakkiHostProvider,
+		{ bridge: opts.bridge ?? makeTestBridge().bridge },
+		createElement(
+			PakkiMfmProvider,
+			{
+				value: {
+					localHost: 'example.com',
+					localUrl: 'https://example.com',
+					...opts.mfmCtx,
+				},
+			},
+			createElement(
+				PakkiNoteProvider,
+				{
+					value: {
+						localHost: 'example.com',
+						enableUrlPreview: false,
+						...opts.noteCtx,
+					},
+				},
+				node,
+				createElement(PakkiOverlayHost),
+			),
+		),
+	);
+}
+
+function makeUser(overrides: Partial<Misskey.entities.UserLite> = {}): Misskey.entities.UserLite {
+	return {
+		id: 'u1',
+		username: 'alice',
+		name: 'Alice',
+		host: null,
+		avatarUrl: TINY_IMG,
+		avatarBlurhash: null,
+		avatarDecorations: [],
+		emojis: {},
+		onlineStatus: 'online',
+		badgeRoles: [],
+		isBot: false,
+		...overrides,
+	};
+}
+
+function makeNote(overrides: Partial<Misskey.entities.Note> = {}): Misskey.entities.Note {
+	const user = overrides.user ?? makeUser();
+	return {
+		id: 'n-main',
+		createdAt: '2026-04-01T12:00:00.000Z',
+		userId: user.id,
+		user,
+		text: 'Detailed note content',
+		cw: null,
+		visibility: 'public',
+		localOnly: false,
+		reactionAcceptance: null,
+		renoteCount: 2,
+		repliesCount: 1,
+		reactionCount: 2,
+		reactions: { '👍': 2 },
+		reactionEmojis: {},
+		emojis: {},
+		fileIds: [],
+		files: [],
+		replyId: null,
+		renoteId: null,
+		...overrides,
+	};
+}
+
+function makeClip(overrides: Partial<Misskey.entities.Clip> = {}): Misskey.entities.Clip {
+	const user = overrides.user ?? makeUser({ id: 'u-clipper', username: 'clipper', name: 'Clipper' });
+	return {
+		id: 'clip-1',
+		createdAt: '2026-03-01T00:00:00.000Z',
+		lastClippedAt: '2026-04-01T10:00:00.000Z',
+		userId: user.id,
+		user,
+		name: 'Saved Threads',
+		description: 'Best reads',
+		isPublic: true,
+		favoritedCount: 3,
+		isFavorited: false,
+		notesCount: 4,
+		...overrides,
+	};
+}
+
+function installRuntimeMock(
+	handler: (endpoint: string, params: Record<string, unknown>) => Promise<unknown> | unknown,
+) {
+	const apiCalls: Array<{ endpoint: string; params: Record<string, unknown> }> = [];
+	const noteSubs = new Map<string, Set<(type: string, body: unknown) => void>>();
+
+	const runtime: PakkiApiRuntime = {
+		request: vi.fn(async (endpoint: string, params: Record<string, unknown> = {}) => {
+			apiCalls.push({ endpoint, params });
+			return await handler(endpoint, params);
+		}) as PakkiApiRuntime['request'],
+		requestGet: vi.fn(async () => ({})) as PakkiApiRuntime['requestGet'],
+		connectChannel: vi.fn(() => ({
+			id: 'ch-mock',
+			dispose: vi.fn(),
+			on: vi.fn(() => () => {}),
+			off: vi.fn(),
+			send: vi.fn(),
+		})),
+		subscribeNote: vi.fn((noteId: string, fn: (type: string, body: unknown) => void) => {
+			let set = noteSubs.get(noteId);
+			if (!set) {
+				set = new Set();
+				noteSubs.set(noteId, set);
+			}
+			set.add(fn);
+			return () => {
+				set?.delete(fn);
+			};
+		}),
+	};
+
+	setPakkiApiRuntime(runtime);
+
+	const emitNoteEvent = (noteId: string, type: string, body: unknown = {}) => {
+		const set = noteSubs.get(noteId);
+		if (!set) return;
+		for (const fn of [...set]) {
+			fn(type, body);
+		}
+	};
+
+	return {
+		apiCalls,
+		noteSubs,
+		emitNoteEvent,
+	};
+}
+
+beforeEach(() => {
+	setPakkiI18n(createTestPakkiI18n());
+	setPakkiMotionEnabledGetter(() => false);
+	clearPakkiEntityStore();
+	clearPakkiOverlaysForTest();
+	clearPakkiUrlPreviewCacheForTest();
+	clearPakkiThreadConversationCache();
+	resetPakkiRenoteTracker();
+});
+
+afterEach(() => {
+	vi.useRealTimers();
+	resetPakkiApiRuntime();
+	for (const root of roots.splice(0)) {
+		act(() => {
+			root.unmount();
+		});
+	}
+	for (const container of containers.splice(0)) {
+		container.remove();
+	}
+	clearPakkiEntityStore();
+	clearPakkiOverlaysForTest();
+	clearPakkiUrlPreviewCacheForTest();
+	clearPakkiThreadConversationCache();
+	resetPakkiRenoteTracker();
+	vi.restoreAllMocks();
+});
+
+describe('Pakki Note Detail Page & PakkiNoteDetailed', () => {
+	it('hydrates synchronously from getServerContextNote, fetches details cleanly, renders chronological ancestors, clips, remote caution, and metadata', async () => {
+		const rootAncestor = makeNote({ id: 'n-root', text: 'Root ancestor note' });
+		const parentAncestor = makeNote({ id: 'n-parent', replyId: 'n-root', reply: rootAncestor, text: 'Parent reply note' });
+		const remoteUser = makeUser({ id: 'u-remote', username: 'bob', name: 'Bob', host: 'remote.example' });
+		const ctxNote = makeNote({
+			id: 'n-ctx',
+			userId: remoteUser.id,
+			user: remoteUser,
+			url: 'https://remote.example/notes/n-ctx',
+			text: 'Synchronously hydrated detailed note',
+			replyId: 'n-parent',
+			reply: parentAncestor,
+			clippedCount: 1,
+		});
+		const refreshedNote = makeNote({
+			...ctxNote,
+			text: 'Refreshed detailed note content',
+		});
+		const clip = makeClip({ id: 'clip-a', name: 'Bookmarks' });
+
+		let resolveShow!: (value: Misskey.entities.Note) => void;
+		const showPromise = new Promise<Misskey.entities.Note>((resolve) => {
+			resolveShow = resolve;
+		});
+
+		const { apiCalls } = installRuntimeMock(async (endpoint) => {
+			if (endpoint === 'notes/show') return await showPromise;
+			if (endpoint === 'notes/conversation') return [parentAncestor, rootAncestor];
+			if (endpoint === 'notes/clips') return [clip];
+			if (endpoint === 'notes/children') return [];
+			return [];
+		});
+
+		const getServerContextNote = vi.fn((id: string) => (id === 'n-ctx' ? ctxNote : null));
+		const tb = makeTestBridge({}, { getServerContextNote });
+
+		const el = mount(withProviders(
+			createElement(PakkiNotePage, { noteId: 'n-ctx' }),
+			{ bridge: tb.bridge },
+		));
+
+		expect(getServerContextNote).toHaveBeenCalledWith('n-ctx');
+		expect(el.textContent).toContain('Synchronously hydrated detailed note');
+		expect(getPakkiNote('n-ctx')?.text).toBe('Synchronously hydrated detailed note');
+
+		await act(async () => {
+			resolveShow(refreshedNote);
+		});
+		await flushAsync();
+
+		expect(el.textContent).toContain('Refreshed detailed note content');
+		expect(apiCalls.filter((c) => c.endpoint === 'notes/show')).toHaveLength(1);
+		expect(apiCalls.filter((c) => c.endpoint === 'notes/conversation')).toHaveLength(1);
+		expect(apiCalls.filter((c) => c.endpoint === 'notes/clips')).toHaveLength(1);
+
+		expect(getPakkiNote('n-root')?.text).toBe('Root ancestor note');
+		expect(getPakkiNote('n-parent')?.text).toBe('Parent reply note');
+
+		const threadStack = el.querySelector('[data-pakki-thread-stack="true"]');
+		expect(threadStack).not.toBeNull();
+		const textOrder = threadStack?.textContent ?? '';
+		expect(textOrder.indexOf('Root ancestor note')).toBeGreaterThanOrEqual(0);
+		expect(textOrder.indexOf('Parent reply note')).toBeGreaterThan(textOrder.indexOf('Root ancestor note'));
+		expect(textOrder.indexOf('Refreshed detailed note content')).toBeGreaterThan(textOrder.indexOf('Parent reply note'));
+		expect(el.querySelector('[data-pakki-thread-parent="true"]')?.textContent).toContain('Parent reply note');
+
+		const remoteCaution = el.querySelector('[data-pakki-remote-caution="true"]');
+		expect(remoteCaution).not.toBeNull();
+		expect(remoteCaution?.querySelector('a')?.getAttribute('href')).toBe('https://remote.example/notes/n-ctx');
+
+		const clipsSection = el.querySelector('[data-pakki-note-clips-section="true"]');
+		expect(clipsSection?.querySelector('[data-pakki-clip-preview="clip-a"]')?.textContent).toContain('Bookmarks');
+
+		const lastMeta = tb.setPageMetadata.mock.calls.at(-1)?.[0];
+		expect(lastMeta?.title).toContain('Bob');
+		expect(lastMeta?.subtitle).toBeTruthy();
+	});
+
+	it('renders notFound for NO_SUCH_NOTE, 404, and b2a9d221-* errors and clears metadata cleanly on unmount', async () => {
+		const errorCases = [
+			{ id: '24fcbfc6-2e37-42b6-8388-c29b3861a08d', code: 'NO_SUCH_NOTE' },
+			{ id: 'b2a9d221-aaaa-bbbb-cccc-000000000001' },
+			Object.assign(new Error('HTTP 404'), { status: 404 }),
+		];
+
+		for (const apiErr of errorCases) {
+			installRuntimeMock(() => {
+				throw apiErr;
+			});
+			const tb = makeTestBridge();
+			const el = mount(withProviders(
+				createElement(PakkiNotePage, { noteId: 'missing-1' }),
+				{ bridge: tb.bridge },
+			));
+			await flushAsync();
+			expect(el.querySelector('[data-pakki-result="notFound"]')).not.toBeNull();
+		}
+
+		const unmountedBridge = makeTestBridge();
+		installRuntimeMock(() => makeNote({ id: 'n-unmount' }));
+		mount(withProviders(createElement(PakkiNotePage, { noteId: 'n-unmount' }), { bridge: unmountedBridge.bridge }));
+		await flushAsync();
+		for (const root of roots.splice(0)) {
+			act(() => { root.unmount(); });
+		}
+		expect(unmountedBridge.setPageMetadata.mock.calls.at(-1)?.[0]).toBeNull();
+	});
+
+	it('triggers openPleaseLogin lookup flow on restricted errors and recovers via Retry button on generic failure', async () => {
+		let shouldFail = true;
+		const loaded = makeNote({ id: 'n-auth', text: 'Unlocked after login' });
+		installRuntimeMock((endpoint) => {
+			if (endpoint === 'notes/show') {
+				if (shouldFail) throw Object.assign(new Error('signin required by author'), { id: 'fbcc002d-37d9-4944-a6b0-d9e29f2d33ab' });
+				return loaded;
+			}
+			return [];
+		});
+
+		const tb1 = makeTestBridge();
+		tb1.openPleaseLogin.mockImplementationOnce(async () => {
+			shouldFail = false;
+			return true;
+		});
+
+		const el1 = mount(withProviders(createElement(PakkiNotePage, { noteId: 'n-auth' }), { bridge: tb1.bridge }));
+		await flushAsync();
+
+		expect(tb1.openPleaseLogin).toHaveBeenCalledWith(expect.objectContaining({
+			path: '/',
+			openOnRemote: {
+				type: 'lookup',
+				url: 'https://example.com/notes/n-auth',
+			},
+		}));
+		expect(el1.textContent).toContain('Unlocked after login');
+
+		let serverError = true;
+		installRuntimeMock((endpoint) => {
+			if (endpoint === 'notes/show') {
+				if (serverError) throw Object.assign(new Error('signin required by server'), { id: '145f88d2-b03d-4087-8143-a78928883c4b' });
+				return makeNote({ id: 'n-retry', text: 'Recovered via retry' });
+			}
+			return [];
+		});
+
+		const tb2 = makeTestBridge();
+		tb2.openPleaseLogin.mockResolvedValue(false);
+		const el2 = mount(withProviders(createElement(PakkiNotePage, { noteId: 'n-retry' }), { bridge: tb2.bridge }));
+		await flushAsync();
+
+		expect(tb2.openPleaseLogin).toHaveBeenCalledTimes(1);
+		const errorBox = el2.querySelector('[data-pakki-result="error"]');
+		expect(errorBox).not.toBeNull();
+
+		serverError = false;
+		const retryBtn = errorBox?.querySelector('button');
+		expect(retryBtn).not.toBeNull();
+		await act(async () => {
+			retryBtn?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+		});
+		await flushAsync();
+		expect(el2.textContent).toContain('Recovered via retry');
+	});
+
+	it('renders detailed chrome, CW toggle, renote header, soft mute, deleted states, and subscribes with forceNoteCapture', async () => {
+		const author = makeUser({
+			id: 'u-author',
+			username: 'carol',
+			name: 'Carol',
+			isBot: true,
+			badgeRoles: [{ name: 'Moderator', iconUrl: TINY_IMG, displayOrder: 1 }],
+		});
+		const oldTimestamp = '2020-01-01T00:00:00.000Z';
+		const quoted = makeNote({ id: 'n-quote', text: 'Quoted note text' });
+		const targetNote = makeNote({
+			id: 'n-target',
+			createdAt: oldTimestamp,
+			updatedAt: '2020-01-02T00:00:00.000Z',
+			userId: author.id,
+			user: author,
+			visibility: 'home',
+			localOnly: true,
+			cw: 'Spoiler alert',
+			text: 'Hidden body inside CW',
+			renoteId: quoted.id,
+			renote: quoted,
+			poll: {
+				multiple: false,
+				expiresAt: null,
+				choices: [{ text: 'Option A', votes: 3, isVoted: false }],
+			},
+			files: [
+				{
+					id: 'file-1',
+					createdAt: oldTimestamp,
+					name: 'image.png',
+					type: 'image/png',
+					md5: 'abc',
+					size: 100,
+					isSensitive: false,
+					blurhash: null,
+					properties: { width: 10, height: 10 },
+					url: TINY_IMG,
+					thumbnailUrl: TINY_IMG,
+					comment: null,
+					folderId: null,
+					folder: null,
+					userId: null,
+					user: null,
+				},
+			],
+		});
+		const renotingUser = makeUser({ id: 'u-renoter', username: 'dave', name: 'Dave' });
+		const pureRenote = makeNote({
+			id: 'n-rn',
+			createdAt: oldTimestamp,
+			userId: renotingUser.id,
+			user: renotingUser,
+			text: null,
+			cw: null,
+			renoteId: targetNote.id,
+			renote: targetNote,
+		});
+
+		const { noteSubs, emitNoteEvent } = installRuntimeMock((endpoint) => {
+			if (endpoint === 'notes/children') return [];
+			return [];
+		});
+
+		const tb = makeTestBridge({ realtimeMode: false });
+		const el = mount(withProviders(
+			createElement(PakkiNoteDetailed, { note: pureRenote }),
+			{
+				bridge: tb.bridge,
+				noteCtx: {
+					localHost: 'example.com',
+					enableUrlPreview: false,
+					showClipButtonInNoteFooter: true,
+				},
+			},
+		));
+		await flushAsync();
+
+		// forceNoteCapture subscribes despite old createdAt + realtimeMode=false
+		expect(noteSubs.has(targetNote.id)).toBe(true);
+		expect(el.textContent).toContain('Dave');
+		expect(el.textContent).toContain('Carol');
+		expect(el.textContent).toContain('bot');
+		expect(el.querySelector('img[alt="Moderator"]')).not.toBeNull();
+		expect(el.textContent).toContain('Spoiler alert');
+		expect(el.textContent).not.toContain('Hidden body inside CW');
+
+		const cwBtn = Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.includes('Show more'));
+		expect(cwBtn).toBeDefined();
+		act(() => {
+			cwBtn?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+		});
+		expect(el.textContent).toContain('Hidden body inside CW');
+		expect(el.textContent).toContain('Quoted note text');
+		expect(el.textContent).toContain('Option A');
+
+		// Emit stream 'deleted' event on targetNote
+		act(() => {
+			emitNoteEvent(targetNote.id, 'deleted');
+		});
+		expect(el.querySelector('[data-pakki-note-deleted="true"]')).not.toBeNull();
+
+		// Deleted renote target (renote === null) renders deleted placeholder cleanly
+		const missingRn = makeNote({
+			id: 'n-rn-missing',
+			text: null,
+			renoteId: 'n-gone',
+			renote: null,
+		});
+		const elMissing = mount(withProviders(createElement(PakkiNoteDetailed, { note: missingRn, mock: true })));
+		expect(elMissing.querySelector('[data-pakki-note-deleted="true"]')).not.toBeNull();
+		expect(elMissing.querySelector('[data-pakki-note-tabs="true"]')).toBeNull();
+
+		// Soft mute via mutedWords renders PakkiNoteMutedView and unmutes on click
+		const mutedNote = makeNote({ id: 'n-muted', text: 'Contains secretword inside' });
+		const elMuted = mount(withProviders(
+			createElement(PakkiNoteDetailed, { note: mutedNote, mock: true }),
+			{
+				noteCtx: {
+					localHost: 'example.com',
+					enableUrlPreview: false,
+					currentUser: makeUser({ id: 'me-viewer', username: 'viewer', name: 'Viewer' }),
+					mutedWords: [['secretword']],
+				},
+			},
+		));
+		expect(elMuted.textContent).not.toContain('Contains secretword inside');
+		const unmuteTarget = elMuted.querySelector('small')?.parentElement;
+		expect(unmuteTarget).not.toBeNull();
+		act(() => {
+			unmuteTarget?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+		});
+		expect(elMuted.textContent).toContain('Contains secretword inside');
+
+		// Missing reply parent renders deleted note sub placeholder above detailed note
+		const orphanReply = makeNote({ id: 'n-orphan', replyId: 'missing-parent', reply: null, text: 'Orphan reply body' });
+		const elOrphan = mount(withProviders(createElement(PakkiNoteDetailed, { note: orphanReply, mock: true })));
+		expect(elOrphan.textContent).toContain('Orphan reply body');
+		expect(elOrphan.textContent).toContain(createTestPakkiI18n().ts.deletedNote);
+
+		// Global noteDeleted updates PakkiNotePage to deleted state
+		const pageNote = makeNote({ id: 'n-page-del', text: 'Soon deleted' });
+		installRuntimeMock((endpoint) => (endpoint === 'notes/show' ? pageNote : []));
+		const pageBridge = makeTestBridge();
+		const elPage = mount(withProviders(createElement(PakkiNotePage, { noteId: 'n-page-del' }), { bridge: pageBridge.bridge }));
+		await flushAsync();
+		expect(elPage.textContent).toContain('Soon deleted');
+		act(() => {
+			markPakkiNoteDeleted('n-page-del');
+			pageBridge.emitGlobalEvent('noteDeleted', 'n-page-del');
+		});
+		expect(elPage.querySelector('[data-pakki-note-deleted="true"]')).not.toBeNull();
+	});
+
+	it('handles replies tab with 1000ms throttled childrenChanged refresh, renotes tab, reactions filtering, clips tab retry, and pluginsReady gate', async () => {
+		vi.useFakeTimers();
+
+		const baseNote = makeNote({
+			id: 'n-tabs',
+			text: 'Tab host note',
+			reactions: { '👍': 2, ':blobcat@.:': 1 },
+			reactionEmojis: { blobcat: TINY_IMG },
+		});
+		const reply1 = makeNote({ id: 'reply-1', replyId: baseNote.id, text: 'First reply' });
+		const reply2 = makeNote({ id: 'reply-2', replyId: baseNote.id, text: 'Second reply' });
+		const reply3 = makeNote({ id: 'reply-3', replyId: baseNote.id, text: 'Third new reply' });
+		const renoteNote = makeNote({ id: 'rn-u1', user: makeUser({ id: 'u-rn1', username: 'renoter', name: 'Renoter' }), renoteId: baseNote.id, renote: baseNote, text: null });
+
+		let childrenPhase = 0;
+		let clipsShouldFail = true;
+		const { apiCalls, emitNoteEvent } = installRuntimeMock((endpoint, params) => {
+			if (endpoint === 'notes/children') {
+				if (params.noteId !== baseNote.id) return [];
+				if (childrenPhase === 0) return [reply1, reply2];
+				return [reply3, reply1];
+			}
+			if (endpoint === 'notes/renotes') return [renoteNote];
+			if (endpoint === 'notes/reactions') {
+				if (params.type === ':blobcat@.:') {
+					return [{ id: 'rx-2', createdAt: '2026-04-01T12:02:00.000Z', type: ':blobcat@.:', user: makeUser({ id: 'u-rx2', username: 'catfan', name: 'Cat Fan' }) }];
+				}
+				return [
+					{ id: 'rx-1', createdAt: '2026-04-01T12:01:00.000Z', type: '👍', user: makeUser({ id: 'u-rx1', username: 'thumbsfan', name: 'Thumbs Fan' }) },
+					{ id: 'rx-2', createdAt: '2026-04-01T12:02:00.000Z', type: ':blobcat@.:', user: makeUser({ id: 'u-rx2', username: 'catfan', name: 'Cat Fan' }) },
+				];
+			}
+			if (endpoint === 'notes/clips') {
+				if (clipsShouldFail) throw new Error('clips fail');
+				return [makeClip({ id: 'clip-tab-1', name: 'Clip Tab Item' })];
+			}
+			return [];
+		});
+
+		// pluginsReady=false shows loading gate
+		const elNotReady = mount(withProviders(createElement(PakkiNoteDetailed, { note: baseNote, pluginsReady: false })));
+		expect(elNotReady.textContent).not.toContain('Tab host note');
+
+		const onTabChange = vi.fn();
+		const el = mount(withProviders(createElement(PakkiNoteDetailed, {
+			note: baseNote,
+			pluginsReady: true,
+			onTabChange,
+		})));
+		await flushAsync();
+
+		expect(el.textContent).toContain('First reply');
+		expect(el.textContent).toContain('Second reply');
+
+		// Emit childrenChanged (removed reply-2 + added reply-3): removes reply-2 immediately and coalesces refresh at 1000ms
+		const childrenCallsBefore = apiCalls.filter((c) => c.endpoint === 'notes/children' && c.params.noteId === baseNote.id).length;
+		childrenPhase = 1;
+		act(() => {
+			emitNoteEvent(baseNote.id, 'childrenChanged', { action: 'removed', childId: 'reply-2' });
+			emitNoteEvent(baseNote.id, 'childrenChanged', { action: 'added', childId: 'reply-3' });
+		});
+		expect(el.textContent).not.toContain('Second reply');
+
+		await act(async () => {
+			vi.advanceTimersByTime(900);
+		});
+		expect(apiCalls.filter((c) => c.endpoint === 'notes/children' && c.params.noteId === baseNote.id).length).toBe(childrenCallsBefore);
+
+		await act(async () => {
+			vi.advanceTimersByTime(100);
+		});
+		await flushAsync();
+		expect(apiCalls.filter((c) => c.endpoint === 'notes/children' && c.params.noteId === baseNote.id).length).toBe(childrenCallsBefore + 1);
+		expect(el.textContent).toContain('Third new reply');
+
+		// Switch to renotes tab
+		const renotesTab = el.querySelector('[data-pakki-note-tab="renotes"]');
+		await act(async () => {
+			renotesTab?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+		});
+		await flushAsync();
+		expect(onTabChange).toHaveBeenCalledWith('renotes');
+		expect(el.querySelector('[data-pakki-note-tab-panel="renotes"]')?.textContent).toContain('Renoter');
+
+		// Switch to reactions tab and filter by :blobcat@.:
+		const reactionsTab = el.querySelector('[data-pakki-note-tab="reactions"]');
+		await act(async () => {
+			reactionsTab?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+		});
+		await flushAsync();
+		expect(el.textContent).toContain('Thumbs Fan');
+		expect(el.textContent).toContain('Cat Fan');
+
+		const catFilter = el.querySelector('[data-pakki-reaction-filter=":blobcat@.:"]');
+		await act(async () => {
+			catFilter?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+		});
+		await flushAsync();
+		const reactionCalls = apiCalls.filter((c) => c.endpoint === 'notes/reactions');
+		expect(reactionCalls.at(-1)?.params.type).toBe(':blobcat@.:');
+		expect(el.textContent).toContain('Cat Fan');
+		expect(el.textContent).not.toContain('Thumbs Fan');
+
+		// Switch to clips tab -> fails -> retry loads Clip Tab Item
+		const clipsTab = el.querySelector('[data-pakki-note-tab="clips"]');
+		await act(async () => {
+			clipsTab?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+		});
+		await flushAsync();
+		const clipsErrorEl = el.querySelector('[data-pakki-note-tab-panel="clips"] [data-pakki-result="error"]');
+		expect(clipsErrorEl).not.toBeNull();
+
+		clipsShouldFail = false;
+		await act(async () => {
+			clipsErrorEl?.querySelector('button')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+		});
+		await flushAsync();
+		expect(el.querySelector('[data-pakki-note-tab-panel="clips"]')?.textContent).toContain('Clip Tab Item');
+	});
+
+	it('wires user and channel prev/next paginators and respects initialTab="clips" without duplicating bottom clips block', async () => {
+		const channelNote = makeNote({
+			id: 'n-chan',
+			channelId: 'ch-1',
+			channel: { id: 'ch-1', name: 'Random', color: '#000', isSensitive: false, allowRenoteToExternal: true, userId: 'u1' },
+			clippedCount: 1,
+		});
+		const nextUserNote = makeNote({ id: 'n-next-user', text: 'Newer user note' });
+		const prevChannelNote = makeNote({ id: 'n-prev-chan', text: 'Older channel note' });
+		const clip = makeClip({ id: 'clip-init', name: 'Initial Tab Clip' });
+
+		const { apiCalls } = installRuntimeMock((endpoint, params) => {
+			if (endpoint === 'notes/show') return channelNote;
+			if (endpoint === 'notes/clips') return [clip];
+			if (endpoint === 'users/notes' && params.sinceId === 'n-chan') return [nextUserNote];
+			if (endpoint === 'channels/timeline' && params.untilId === 'n-chan') return [prevChannelNote];
+			return [];
+		});
+
+		const el = mount(withProviders(createElement(PakkiNotePage, { noteId: 'n-chan', initialTab: 'clips' })));
+		await flushAsync();
+
+		// initialTab="clips" selects clips tab and hides the duplicate bottom clips section
+		expect(el.querySelector('[data-pakki-note-tab="clips"]')?.getAttribute('aria-selected')).toBe('true');
+		expect(el.querySelector('[data-pakki-note-tab-panel="clips"]')?.textContent).toContain('Initial Tab Clip');
+		expect(el.querySelector('[data-pakki-note-clips-section="true"]')).toBeNull();
+
+		// Trigger next-user and prev-channel paginators
+		await act(async () => {
+			el.querySelector('[data-testid="note-load-next-user"]')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+			el.querySelector('[data-testid="note-load-prev-channel"]')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+		});
+		await flushAsync();
+
+		expect(apiCalls.some((c) => c.endpoint === 'users/notes' && c.params.sinceId === 'n-chan')).toBe(true);
+		expect(apiCalls.some((c) => c.endpoint === 'channels/timeline' && c.params.untilId === 'n-chan')).toBe(true);
+		expect(el.textContent).toContain('Newer user note');
+		expect(el.textContent).toContain('Older channel note');
+	});
+});
