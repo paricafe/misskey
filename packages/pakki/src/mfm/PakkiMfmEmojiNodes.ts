@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { char2fluentEmojiFilePath, char2twemojiFilePath } from '@@/js/emoji-base.js';
 import {
 	getCustomEmojiImagePath,
@@ -25,6 +25,9 @@ export type PakkiEmojiProps = {
 	menu?: boolean;
 	menuReaction?: boolean;
 	ignoreMuted?: boolean;
+	noStyle?: boolean;
+	className?: string;
+	style?: CSSProperties;
 };
 
 export function PakkiEmoji({
@@ -32,6 +35,9 @@ export function PakkiEmoji({
 	menu = false,
 	menuReaction = false,
 	ignoreMuted = false,
+	noStyle = false,
+	className,
+	style,
 }: PakkiEmojiProps) {
 	const mfmCtx = usePakkiMfmContext();
 	const emojiStyle = mfmCtx?.emojiStyle ?? 'fluent';
@@ -102,9 +108,12 @@ export function PakkiEmoji({
 		void pakkiPopupMenu(items, target);
 	}, [emoji, isMuted, menu, menuReaction, mfmCtx]);
 
+	const emojiClass = cx(!noStyle && styles.emojiRoot, className);
+
 	if (shouldMute) {
 		return h('img', {
-			className: styles.emojiRoot,
+			className: emojiClass,
+			style,
 			src: '/client-assets/unknown.png',
 			alt: emoji,
 			decoding: 'async',
@@ -115,7 +124,8 @@ export function PakkiEmoji({
 
 	if (!useNative) {
 		return h('img', {
-			className: styles.emojiRoot,
+			className: emojiClass,
+			style,
 			src,
 			alt: emoji,
 			decoding: 'async',
@@ -125,6 +135,8 @@ export function PakkiEmoji({
 	}
 
 	return h('span', {
+		className,
+		style,
 		onPointerEnter: computeTitle,
 		onClick: handleClick,
 	}, colorizeEmoji(emoji));
@@ -141,6 +153,8 @@ export type PakkiCustomEmojiProps = {
 	menuReaction?: boolean;
 	fallbackToImage?: boolean;
 	ignoreMuted?: boolean;
+	className?: string;
+	style?: CSSProperties;
 };
 
 export function PakkiCustomEmoji({
@@ -154,6 +168,8 @@ export function PakkiCustomEmoji({
 	menuReaction = false,
 	fallbackToImage = false,
 	ignoreMuted = false,
+	className,
+	style,
 }: PakkiCustomEmojiProps) {
 	const mfmCtx = usePakkiMfmContext();
 	const customEmojiName = normalizeCustomEmojiName(name);
@@ -262,9 +278,10 @@ export function PakkiCustomEmoji({
 	}, [customEmojiName, isLocal, isMuted, menu, menuReaction, mfmCtx, muteKey, name]);
 
 	const imgClass = cx(
-		styles.customEmojiRoot,
-		normal && styles.customEmojiNormal,
+		!noStyle && styles.customEmojiRoot,
+		!noStyle && normal && styles.customEmojiNormal,
 		noStyle && styles.customEmojiNoStyle,
+		className,
 	);
 
 	if (shouldMute) {
@@ -273,7 +290,7 @@ export function PakkiCustomEmoji({
 			src: '/client-assets/unknown.png',
 			title: alt,
 			draggable: false,
-			style: { WebkitUserDrag: 'none' },
+			style: { WebkitUserDrag: 'none', ...style },
 			onClick: handleClick,
 		});
 	}
@@ -284,16 +301,17 @@ export function PakkiCustomEmoji({
 			src: '/client-assets/dummy.png',
 			title: alt,
 			draggable: false,
-			style: { WebkitUserDrag: 'none' },
+			style: { WebkitUserDrag: 'none', ...style },
 		});
 	}
 
 	if (errored) {
-		return h('span', null, `:${customEmojiName}:`);
+		return h('span', { className, style }, `:${customEmojiName}:`);
 	}
 
 	return h('img', {
 		className: imgClass,
+		style,
 		src: resolvedUrl,
 		alt,
 		title: alt,

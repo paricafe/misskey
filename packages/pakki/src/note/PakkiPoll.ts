@@ -1,0 +1,168 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { MouseEvent as ReactMouseEvent } from 'react';
+import type * as Misskey from 'misskey-js';
+import { pakkiApi } from '../core/api-client.js';
+import { pakkiI18n } from '../core/runtime.js';
+import { PakkiMfm } from '../mfm/PakkiMfm.js';
+import { usePakkiLowresTime } from '../mfm/mfm-context.js';
+import { pakkiConfirm } from '../overlays/PakkiOverlayHost.js';
+import { cx, h } from '../shell/h.js';
+import { usePakkiNoteContext } from './note-context.js';
+import styles from './pakki-poll.module.scss';
+
+type PollData = NonNullable<Misskey.entities.Note['poll']>;
+
+export type PakkiPollProps = {
+	noteId: string;
+	multiple: PollData['multiple'];
+	expiresAt: PollData['expiresAt'];
+	choices: PollData['choices'];
+	readOnly?: boolean;
+	emojiUrls?: Record<string, string>;
+	author?: Misskey.entities.UserLite;
+	onVote?: (choiceId: number) => Promise<void> | void;
+};
+
+export function PakkiPoll({
+	noteId,
+	multiple,
+	expiresAt,
+	choices,
+	readOnly = false,
+	emojiUrls,
+	author,
+	onVote,
+}: PakkiPollProps) {
+	const noteCtx = usePakkiNoteContext();
+	const now = usePakkiLowresTime();
+	const [localChoices, setLocalChoices] = useState(choices);
+
+	useEffect(() => {
+		setLocalChoices(choices);
+	}, [choices]);
+
+	const expiresAtTime = useMemo(() => (expiresAt ? new Date(expiresAt).getTime() : null), [expiresAt]);
+	const remaining = useMemo(() => {
+		if (expiresAtTime == null) return -1;
+		return Math.floor(Math.max(expiresAtTime - now, 0) / 1000);
+	}, [expiresAtTime, now]);
+
+	const total = useMemo(
+		() => localChoices.reduce((acc, item) => acc + item.votes, 0),
+		[localChoices],
+	);
+	const closed = expiresAt != null && remaining <= 0;
+	const isVoted = !multiple && localChoices.some((c) => c.isVoted);
+
+	const [showResult, setShowResult] = useState(() => Boolean(readOnly || isVoted || closed));
+
+	useEffect(() => {
+		if (readOnly || isVoted || closed) {
+			setShowResult(true);
+		}
+	}, [closed, isVoted, readOnly]);
+
+	const timerLabel = useMemo(() => {
+		if (remaining <= 0) return '';
+		const vars = {
+			s: Math.floor(remaining % 60),
+			m: Math.floor(remaining / 60) % 60,
+			h: Math.floor(remaining / 3600) % 24,
+			d: Math.floor(remaining / 86400),
+		};
+		if (remaining >= 86400) return pakkiI18n.tsx._poll.remainingDays(vars);
+		if (remaining >= 3600) return pakkiI18n.tsx._poll.remainingHours(vars);
+		if (remaining >= 60) return pakkiI18n.tsx._poll.remainingMinutes(vars);
+		return pakkiI18n.tsx._poll.remainingSeconds(vars);
+	}, [remaining]);
+
+	const handleVote = useCallback(async (id: number) => {
+		if (readOnly || closed || isVoted) return;
+		const choice = localChoices[id];
+		if (!choice) return;
+
+		if (noteCtx?.currentUser === null && noteCtx.onRequireLogin) {
+			const ok = await noteCtx.onRequireLogin(noteId);
+			if (!ok) return;
+		}
+
+		const { canceled } = await pakkiConfirm({
+			type: 'question',
+			text: pakkiI18n.tsx.voteConfirm({ choice: choice.text }),
+		});
+		if (canceled) return;
+
+		if (onVote) {
+			await onVote(id);
+		} else if (noteCtx?.onVotePoll) {
+			await noteCtx.onVotePoll(noteId, id);
+		} else {
+			await pakkiApi('notes/polls/vote', {
+				noteId,
+				choice: id,
+			});
+		}
+
+		setLocalChoices((prev) => prev.map((item, idx) => (
+			idx === id
+				? { ...item, isVoted: true, votes: item.votes + 1 }
+				: item
+		)));
+		setShowResult((prev) => (prev ? prev : !multiple));
+	}, [closed, isVoted, localChoices, multiple, noteCtx, noteId, onVote, readOnly]);
+
+	return h('div', { className: cx((closed || isVoted) && styles.done) },
+		h('ul', { className: styles.choices },
+			localChoices.map((choice, i) => {
+				const percent = showResult && total > 0 ? (choice.votes / total) * 100 : 0;
+				return h('li', {
+					key: i,
+					className: styles.choice,
+					onClick: (ev: ReactMouseEvent<HTMLLIElement>) => {
+						ev.stopPropagation();
+						void handleVote(i);
+					},
+				},
+				h('div', { className: styles.bg, style: { width: `${percent}%` } }),
+				h('span', { className: styles.fg },
+					choice.isVoted && h('i', {
+						className: 'ti ti-check',
+						style: { marginRight: '4px', color: 'var(--MI_THEME-accent)' },
+					}),
+					h(PakkiMfm, {
+						text: choice.text,
+						plain: true,
+						author,
+						emojiUrls,
+					}),
+					showResult && h('span', {
+						style: { marginLeft: '4px', opacity: 0.7 },
+					}, `(${pakkiI18n.tsx._poll.votesCount({ n: choice.votes })})`),
+				),
+				);
+			}),
+		),
+		!readOnly && h('p', { className: styles.info },
+			h('span', null, pakkiI18n.tsx._poll.totalVotes({ n: total })),
+			h('span', null, ' · '),
+			!closed && !isVoted && h('a', {
+				style: { color: 'inherit', cursor: 'pointer' },
+				onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => {
+					ev.stopPropagation();
+					setShowResult((prev) => !prev);
+				},
+			}, showResult ? pakkiI18n.ts._poll.vote : pakkiI18n.ts._poll.showResult),
+			isVoted
+				? h('span', null, pakkiI18n.ts._poll.voted)
+				: closed
+					? h('span', null, pakkiI18n.ts._poll.closed)
+					: null,
+			remaining > 0 && h('span', null, ` · ${timerLabel}`),
+		),
+	);
+}

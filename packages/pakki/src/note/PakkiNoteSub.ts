@@ -1,0 +1,228 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { useEffect, useState } from 'react';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import type * as Misskey from 'misskey-js';
+import { notePage } from '@@/js/note.js';
+import { pakkiApi } from '../core/api-client.js';
+import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { pakkiI18n } from '../core/runtime.js';
+import { PakkiMfm } from '../mfm/PakkiMfm.js';
+import { cx, h } from '../shell/h.js';
+import { getPakkiUserPagePath, PakkiAvatar } from '../ui/PakkiAvatar.js';
+import { PakkiCwButton } from './PakkiCwButton.js';
+import { PakkiNoteHeader } from './PakkiNoteHeader.js';
+import { PakkiSubNoteContent } from './PakkiSubNoteContent.js';
+import { PakkiUserName } from './PakkiUserName.js';
+import { checkPakkiWordMute, usePakkiNoteContext } from './note-context.js';
+import styles from './pakki-note-sub.module.scss';
+
+export type PakkiNoteSubProps = {
+	note: Misskey.entities.Note | null;
+	detail?: boolean;
+	depth?: number;
+	threadContinue?: boolean;
+	threadLineScale?: number;
+	hasFoldBelow?: boolean;
+	hideReplyIcon?: boolean;
+	hideAvatar?: boolean;
+	mock?: boolean;
+	initialReplies?: Misskey.entities.Note[];
+	className?: string;
+};
+
+export function PakkiNoteSub({
+	note,
+	detail = false,
+	depth = 1,
+	threadContinue = false,
+	threadLineScale = 1,
+	hasFoldBelow = false,
+	hideReplyIcon = false,
+	hideAvatar = false,
+	mock = false,
+	initialReplies,
+	className,
+}: PakkiNoteSubProps): ReactNode {
+	const bridge = useOptionalPakkiBridge();
+	const snapshot = useOptionalPakkiSnapshot();
+	const noteCtx = usePakkiNoteContext();
+
+	const isPakkiUi = snapshot ? (snapshot.uiMode === 'pakki' || snapshot.uiMode === 'pakki-standalone') : true;
+
+	const [muted, setMuted] = useState(() => {
+		const me = noteCtx?.currentUser;
+		const words = noteCtx?.mutedWords;
+		if (!note || !me || !words || words.length === 0) return false;
+		return Boolean(checkPakkiWordMute(note, me, words));
+	});
+	const [showContent, setShowContent] = useState(false);
+	const [replies, setReplies] = useState<Misskey.entities.Note[]>(() => initialReplies ?? []);
+
+	useEffect(() => {
+		const me = noteCtx?.currentUser;
+		const words = noteCtx?.mutedWords;
+		setMuted(Boolean(note && me && words && words.length > 0 && checkPakkiWordMute(note, me, words)));
+		setShowContent(false);
+	}, [note, noteCtx?.currentUser, noteCtx?.mutedWords]);
+
+	useEffect(() => {
+		if (initialReplies !== undefined) {
+			setReplies(initialReplies);
+			return undefined;
+		}
+		if (!detail || !note) {
+			setReplies([]);
+			return undefined;
+		}
+		let cancelled = false;
+		const fetchChildren = noteCtx?.fetchNoteChildren
+			? noteCtx.fetchNoteChildren(note.id, 5)
+			: pakkiApi<Misskey.entities.Note[]>('notes/children', { noteId: note.id, limit: 5 });
+		void fetchChildren
+			.then((res) => {
+				if (!cancelled) setReplies(res);
+			})
+			.catch(() => {
+				if (!cancelled) setReplies([]);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [detail, initialReplies, note, noteCtx]);
+
+	if (note == null) {
+		return h('div', { className: cx(styles.subDeleted, className) }, pakkiI18n.ts.deletedNote);
+	}
+
+	const navigatePath = (path: string, ev: ReactMouseEvent<HTMLAnchorElement>) => {
+		ev.stopPropagation();
+		if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey && ev.button === 0) {
+			ev.preventDefault();
+			if (noteCtx?.onNavigate) {
+				noteCtx.onNavigate(path);
+			} else if (bridge) {
+				bridge.actions.navigate(path);
+			}
+		}
+	};
+
+	if (muted) {
+		const userPath = getPakkiUserPagePath(note.user);
+		const tmpl = pakkiI18n.ts.userSaysSomething;
+		const parts = tmpl.split('{name}');
+		return h('div', {
+			className: cx(styles.muted, className),
+			onClick: () => setMuted(false),
+		},
+		h('small', null,
+			parts[0] ?? '',
+			h('a', {
+				href: userPath,
+				onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => navigatePath(userPath, ev),
+				onMouseEnter: noteCtx?.onUserPreviewEnter
+					? (ev: ReactMouseEvent<HTMLAnchorElement>) => noteCtx.onUserPreviewEnter?.(note.userId, ev.currentTarget)
+					: undefined,
+				onMouseLeave: noteCtx?.onUserPreviewLeave
+					? () => noteCtx.onUserPreviewLeave?.()
+					: undefined,
+			}, h(PakkiUserName, { user: note.user })),
+			parts.slice(1).join('{name}'),
+		),
+		);
+	}
+
+	const showThreadLine = isPakkiUi && (
+		threadContinue || hasFoldBelow || (detail && (replies.length > 0 || depth >= 5))
+	);
+	const rawScale = hasFoldBelow && !threadContinue ? 0 : threadLineScale;
+	const clampedScale = Math.max(0, Math.min(1, rawScale));
+	const threadLineStyle = clampedScale < 0.999
+		? {
+			transform: `scaleY(${clampedScale.toFixed(4)})`,
+			opacity: clampedScale <= 0.005 ? '0' : Math.min(1, clampedScale / 0.35).toFixed(3),
+		}
+		: undefined;
+
+	const noteUrl = notePage(note);
+
+	return h('div', {
+		className: cx(styles.subRoot, depth > 1 && styles.children, className),
+		'data-pakki-thread-node': isPakkiUi ? 'true' : undefined,
+	},
+	h('div', { className: styles.subMain },
+		note.channel && h('div', {
+			className: styles.colorBar,
+			style: { background: note.channel.color },
+		}),
+		h('div', { className: styles.avatarCol },
+			h(PakkiAvatar, {
+				className: cx(styles.subAvatar, hideAvatar && styles.avatarMasked),
+				dataPakkiThreadAvatar: isPakkiUi ? 'true' : undefined,
+				user: note.user,
+				link: !mock,
+				preview: !mock,
+				onPreviewEnter: noteCtx?.onUserPreviewEnter,
+				onPreviewLeave: noteCtx?.onUserPreviewLeave,
+			}),
+			showThreadLine && h('div', {
+				'data-pakki-thread-line': 'true',
+				className: styles.threadLine,
+				style: threadLineStyle,
+			}),
+		),
+		h('div', { className: cx(styles.subBody, showThreadLine && styles.bodyWithThread) },
+			h(PakkiNoteHeader, { className: styles.subHeader, note, mini: true, mock }),
+			h('div', null,
+				note.cw != null && h('p', { className: styles.subCw },
+					note.cw !== '' && h(PakkiMfm, {
+						style: { marginRight: '8px' },
+						text: note.cw,
+						author: note.user,
+						nyaize: 'respect',
+						emojiUrls: note.emojis,
+						className: '_textAutoSpacing',
+					}),
+					h(PakkiCwButton, {
+						modelValue: showContent,
+						onUpdateModelValue: setShowContent,
+						text: note.text,
+						files: note.files,
+						poll: note.poll,
+					}),
+				),
+				(note.cw == null || showContent) && h('div', null,
+					h(PakkiSubNoteContent, {
+						className: styles.subText,
+						note,
+						hideReplyIcon,
+					}),
+				),
+			),
+		),
+	),
+	depth < 5
+		? replies.length > 0 && h('div', {
+			className: cx(styles.repliesWrap, isPakkiUi && replies.length > 1 && styles.repliesBranch),
+		},
+		replies.map((reply) => h(PakkiNoteSub, {
+			key: reply.id,
+			note: reply,
+			className: styles.reply,
+			detail: true,
+			depth: depth + 1,
+			mock,
+		})),
+		)
+		: h('div', { className: styles.more },
+			h('a', {
+				className: '_link',
+				href: noteUrl,
+				onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => navigatePath(noteUrl, ev),
+			}, pakkiI18n.ts.continueThread, ' ', h('i', { className: 'ti ti-chevron-double-right' })),
+		),
+	);
+}

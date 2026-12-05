@@ -37,6 +37,7 @@ export type PakkiAvatarProps = {
 	onNavigate?: (path: string) => void;
 	onPreviewEnter?: (userId: string, anchorEl: HTMLElement) => void;
 	onPreviewLeave?: () => void;
+	dataPakkiThreadAvatar?: string;
 };
 
 export function formatPakkiAcct(user: Pick<PakkiAvatarUser, 'username' | 'host'>): string {
@@ -60,6 +61,7 @@ export function PakkiAvatar({
 	onNavigate,
 	onPreviewEnter,
 	onPreviewLeave,
+	dataPakkiThreadAvatar,
 }: PakkiAvatarProps) {
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
@@ -147,6 +149,7 @@ export function PakkiAvatar({
 			style: mergedStyle,
 			title: acctTitle,
 			'data-pakki-avatar-cat': user.isCat ? 'true' : undefined,
+			'data-pakki-thread-avatar': dataPakkiThreadAvatar,
 			onClick: handleLinkClick,
 			...previewHandlers,
 		}, innerChildren);
@@ -157,6 +160,7 @@ export function PakkiAvatar({
 		style: mergedStyle,
 		title: acctTitle,
 		'data-pakki-avatar-cat': user.isCat ? 'true' : undefined,
+		'data-pakki-thread-avatar': dataPakkiThreadAvatar,
 		onClick: handleSpanClick,
 		...previewHandlers,
 	}, innerChildren);

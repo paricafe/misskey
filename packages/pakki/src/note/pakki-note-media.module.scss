@@ -1,0 +1,103 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.thumbRoot {
+	position: relative;
+	display: flex;
+	background: var(--MI_THEME-panel);
+	border-radius: 8px;
+	overflow: clip;
+}
+
+.sensitiveHighlight::after {
+	content: "";
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+	border-radius: inherit;
+	box-shadow: inset 0 0 0 4px var(--MI_THEME-warn);
+}
+
+.iconSub {
+	position: absolute;
+	width: 30%;
+	height: auto;
+	margin: 0;
+	right: 4%;
+	bottom: 4%;
+}
+
+.icon {
+	pointer-events: none;
+	margin: auto;
+	font-size: 32px;
+	color: #777;
+}
+
+.large .icon {
+	font-size: 40px;
+}
+
+.thumbnail {
+	width: 100%;
+}
+
+.square {
+	width: 100%;
+	height: auto;
+	aspect-ratio: 1;
+}
+
+.filePreview {
+	position: relative;
+	height: 128px;
+	border-radius: calc(var(--MI-radius) / 2);
+	overflow: clip;
+
+	&:hover {
+		text-decoration: none;
+	}
+
+	&.square {
+		height: 100%;
+	}
+}
+
+.file {
+	width: 100%;
+	height: 100%;
+	border-radius: calc(var(--MI-radius) / 2);
+}
+
+.sensitive {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 100%;
+	height: 100%;
+	display: grid;
+	place-items: center;
+	font-size: 0.8em;
+	text-align: center;
+	padding: 8px;
+	border-radius: calc(var(--MI-radius) / 2);
+	box-sizing: border-box;
+	color: #fff;
+	background: rgba(0, 0, 0, 0.5);
+	backdrop-filter: blur(5px);
+	cursor: pointer;
+}
+
+:global(body[data-ui='pakki']) {
+	.filePreview,
+	.file,
+	.sensitive {
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner);
+	}
+}

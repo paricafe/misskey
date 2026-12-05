@@ -12,12 +12,13 @@ export type { PakkiThreadConversationLookup } from '../timeline/thread-lookup.js
 
 export type PakkiI18nTs = {
 	readonly _ago: Pick<Locale['_ago'], 'invalid' | 'justNow'>;
+	readonly _cw: Pick<Locale['_cw'], 'hide' | 'show'>;
 	readonly _mediaControls: Pick<Locale['_mediaControls'], 'loop' | 'playbackRate' | 'pip'>;
 	readonly _pakki: Pick<
 		Locale['_pakki'],
 		'commandPalettePlaceholder' | 'noResults' | 'openFullComposer' | 'quickJump' | 'toggleTheme' | 'wideView'
 	>;
-	readonly _poll: Pick<Locale['_poll'], 'canMultipleVote' | 'expiration' | 'infinite'>;
+	readonly _poll: Pick<Locale['_poll'], 'canMultipleVote' | 'closed' | 'expiration' | 'infinite' | 'showResult' | 'vote' | 'voted'>;
 	readonly _postForm: {
 		readonly _placeholders: Pick<Locale['_postForm']['_placeholders'], 'a'>;
 	};
@@ -29,6 +30,7 @@ export type PakkiI18nTs = {
 		'disableFederation' | 'followers' | 'home' | 'public' | 'specified'
 	>;
 	readonly _widgets: Pick<Locale['_widgets'], 'trends'>;
+	readonly userSaysSomething: string;
 } & Pick<
 	Locale,
 	| 'account'
@@ -42,29 +44,38 @@ export type PakkiI18nTs = {
 	| 'attachFile'
 	| 'audio'
 	| 'cancel'
+	| 'cancelReactionConfirm'
 	| 'cannotPreview'
+	| 'changeReactionConfirm'
 	| 'clickToShow'
 	| 'close'
 	| 'code'
+	| 'continueThread'
 	| 'copiedToClipboard'
 	| 'copy'
 	| 'createAccount'
 	| 'dark'
 	| 'deck'
 	| 'default'
+	| 'deletedNote'
 	| 'describeFile'
 	| 'description'
 	| 'directMessage_short'
+	| 'disablePlayer'
 	| 'disconnectedFromServer'
 	| 'doNothing'
 	| 'doReaction'
 	| 'done'
 	| 'edit'
+	| 'edited'
 	| 'emoji'
 	| 'emojiMute'
 	| 'emojiUnmute'
+	| 'enablePlayer'
 	| 'existingAccount'
+	| 'expandTweet'
 	| 'explore'
+	| 'failedToPreviewUrl'
 	| 'fileAttachedOnly'
 	| 'fileName'
 	| 'filter'
@@ -108,6 +119,7 @@ export type PakkiI18nTs = {
 	| 'offline'
 	| 'ok'
 	| 'online'
+	| 'openInWindow'
 	| 'options'
 	| 'pakki'
 	| 'pakkiStandalone'
@@ -116,8 +128,10 @@ export type PakkiI18nTs = {
 	| 'preview'
 	| 'previewingTheme'
 	| 'previewingThemeRestore'
+	| 'private'
 	| 'processing'
 	| 'pullDownToRefresh'
+	| 'quote'
 	| 'reactionAcceptance'
 	| 'recipient'
 	| 'refreshing'
@@ -134,6 +148,8 @@ export type PakkiI18nTs = {
 	| 'sensitive'
 	| 'sensitiveMediaRevealConfirm'
 	| 'settings'
+	| 'showLess'
+	| 'showMore'
 	| 'showRenotes'
 	| 'showRepliesToOthersInTimeline'
 	| 'signup'
@@ -161,12 +177,22 @@ export type PakkiI18nTsx = {
 		readonly minutesAgo: (arg: { readonly n: string | number }) => string;
 		readonly secondsAgo: (arg: { readonly n: string | number }) => string;
 	};
+	readonly _cw: {
+		readonly chars: (arg: { readonly count: string | number }) => string;
+		readonly files: (arg: { readonly count: string | number }) => string;
+	};
 	readonly _dialog: {
 		readonly charactersExceeded: (arg: { readonly current: string | number; readonly max: string | number }) => string;
 		readonly charactersBelow: (arg: { readonly current: string | number; readonly min: string | number }) => string;
 	};
 	readonly _poll: {
 		readonly choiceN: (arg: { readonly n: string | number }) => string;
+		readonly remainingDays: (arg: { readonly d: string | number; readonly h: string | number }) => string;
+		readonly remainingHours: (arg: { readonly h: string | number; readonly m: string | number }) => string;
+		readonly remainingMinutes: (arg: { readonly m: string | number; readonly s: string | number }) => string;
+		readonly remainingSeconds: (arg: { readonly s: string | number }) => string;
+		readonly totalVotes: (arg: { readonly n: string | number }) => string;
+		readonly votesCount: (arg: { readonly n: string | number }) => string;
 	};
 	readonly _timeIn: {
 		readonly years: (arg: { readonly n: string | number }) => string;
@@ -179,7 +205,10 @@ export type PakkiI18nTsx = {
 	};
 	readonly muteX: (arg: { readonly x: string | number }) => string;
 	readonly nUsersMentioned: (arg: { readonly n: string | number }) => string;
+	readonly reactAreYouSure: (arg: { readonly emoji: string | number }) => string;
 	readonly unmuteX: (arg: { readonly x: string | number }) => string;
+	readonly voteConfirm: (arg: { readonly choice: string | number }) => string;
+	readonly withNFiles: (arg: { readonly n: string | number }) => string;
 };
 
 export type PakkiI18nProvider = {
@@ -208,12 +237,22 @@ const fallbackTsx: PakkiI18nTsx = {
 		minutesAgo: ({ n }) => `${n}m`,
 		secondsAgo: ({ n }) => `${n}s`,
 	},
+	_cw: {
+		chars: ({ count }) => `${count} chars`,
+		files: ({ count }) => `${count} files`,
+	},
 	_dialog: {
 		charactersExceeded: ({ current, max }) => `${current} / ${max}`,
 		charactersBelow: ({ current, min }) => `${current} / ${min}`,
 	},
 	_poll: {
 		choiceN: ({ n }) => `Choice ${n}`,
+		remainingDays: ({ d, h }) => `${d}d ${h}h left`,
+		remainingHours: ({ h, m }) => `${h}h ${m}m left`,
+		remainingMinutes: ({ m, s }) => `${m}m ${s}s left`,
+		remainingSeconds: ({ s }) => `${s}s left`,
+		totalVotes: ({ n }) => `${n} votes`,
+		votesCount: ({ n }) => `${n}`,
 	},
 	_timeIn: {
 		years: ({ n }) => `in ${n}y`,
@@ -226,7 +265,10 @@ const fallbackTsx: PakkiI18nTsx = {
 	},
 	muteX: ({ x }) => `Mute ${x}?`,
 	nUsersMentioned: ({ n }) => `${n}`,
+	reactAreYouSure: ({ emoji }) => `React with "${emoji}"?`,
 	unmuteX: ({ x }) => `Unmute ${x}?`,
+	voteConfirm: ({ choice }) => `Vote for "${choice}"?`,
+	withNFiles: ({ n }) => `${n} files`,
 };
 
 const fallbackTs = createFallbackTs();

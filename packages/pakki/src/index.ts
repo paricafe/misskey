@@ -52,3 +52,4 @@ export * from './timeline/pakki-thread-budget.js';
 export * from './ui/index.js';
 export * from './overlays/index.js';
 export * from './mfm/index.js';
+export * from './note/index.js';

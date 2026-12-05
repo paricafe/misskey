@@ -329,6 +329,31 @@ declare module 'react' {
 
 	export type AudioHTMLAttributes<T = HTMLAudioElement> = MediaHTMLAttributes<T>;
 
+	export interface DetailsHTMLAttributes<T = HTMLDetailsElement> extends HTMLAttributes<T> {
+		open?: boolean;
+		onToggle?: (ev: SyntheticEvent<T>) => void;
+	}
+
+	export interface IframeHTMLAttributes<T = HTMLIFrameElement> extends HTMLAttributes<T> {
+		src?: string;
+		width?: number | string;
+		height?: number | string;
+		allow?: string;
+		allowFullScreen?: boolean;
+		frameBorder?: number | string;
+		loading?: 'eager' | 'lazy';
+		name?: string;
+		referrerPolicy?: string;
+		sandbox?: string;
+		scrolling?: string;
+	}
+
+	export interface SourceHTMLAttributes<T = HTMLSourceElement> extends HTMLAttributes<T> {
+		src?: string;
+		type?: string;
+		media?: string;
+	}
+
 	export interface CanvasHTMLAttributes<T = HTMLCanvasElement> extends HTMLAttributes<T> {
 		width?: number | string;
 		height?: number | string;
@@ -379,6 +404,7 @@ declare module 'react' {
 		code: HTMLAttributes<HTMLElement>;
 		datalist: HTMLAttributes<HTMLDataListElement>;
 		del: HTMLAttributes<HTMLModElement>;
+		details: DetailsHTMLAttributes<HTMLDetailsElement>;
 		div: HTMLAttributes<HTMLDivElement>;
 		em: HTMLAttributes<HTMLElement>;
 		footer: HTMLAttributes<HTMLElement>;
@@ -390,6 +416,7 @@ declare module 'react' {
 		h4: HTMLAttributes<HTMLHeadingElement>;
 		header: HTMLAttributes<HTMLElement>;
 		i: HTMLAttributes<HTMLElement>;
+		iframe: IframeHTMLAttributes<HTMLIFrameElement>;
 		img: ImgHTMLAttributes<HTMLImageElement>;
 		input: InputHTMLAttributes<HTMLInputElement>;
 		kbd: HTMLAttributes<HTMLElement>;
@@ -411,8 +438,10 @@ declare module 'react' {
 		section: HTMLAttributes<HTMLElement>;
 		select: SelectHTMLAttributes<HTMLSelectElement>;
 		small: HTMLAttributes<HTMLElement>;
+		source: SourceHTMLAttributes<HTMLSourceElement>;
 		span: HTMLAttributes<HTMLSpanElement>;
 		strong: HTMLAttributes<HTMLElement>;
+		summary: HTMLAttributes<HTMLElement>;
 		svg: SVGAttributes<SVGSVGElement>;
 		textarea: TextareaHTMLAttributes<HTMLTextAreaElement>;
 		time: TimeHTMLAttributes<HTMLTimeElement>;
