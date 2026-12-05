@@ -6,8 +6,7 @@
 		"typecheck": "tsc --noEmit",
 		"eslint": "eslint --quiet \"src/**/*.{ts,tsx}\" \"test/**/*.{ts,tsx}\"",
 		"lint": "pnpm typecheck && pnpm eslint",
-		"test": "vitest --run --config vitest.config.ts",
-		"build": "pnpm typecheck"
+		"test": "vitest --run --config vitest.config.ts"
 	},
 	"dependencies": {
 		"frontend-shared": "workspace:*",

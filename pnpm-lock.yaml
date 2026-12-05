@@ -1692,9 +1692,15 @@ importers:
       mfm-js:
         specifier: 0.28.0
         version: 0.28.0
+      misskey-bubble-game:
+        specifier: workspace:*
+        version: link:../misskey-bubble-game
       misskey-js:
         specifier: workspace:*
         version: link:../misskey-js
+      misskey-reversi:
+        specifier: workspace:*
+        version: link:../misskey-reversi
       react:
         specifier: 19.3.1
         version: 19.3.1
