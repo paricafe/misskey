@@ -1,0 +1,569 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.pageRoot {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.sectionGap {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.sectionGapSm {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.buttonRow {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.buttonRowCenter {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+}
+
+.divider {
+	height: 1px;
+	width: 100%;
+	background: var(--MI_THEME-divider);
+	margin: 4px 0;
+}
+
+.tabularNums {
+	font-variant-numeric: tabular-nums;
+}
+
+/* Profile */
+.profileCard {
+	background: var(--pakki-surface, var(--MI_THEME-panel));
+	border-radius: var(--pakki-radius-lg, 20px);
+	corner-shape: var(--pakki-corner);
+	overflow: clip;
+}
+
+.profileBanner {
+	position: relative;
+	height: 140px;
+	background-color: var(--pakki-surface-hover, var(--MI_THEME-panelHighlight));
+	background-size: cover;
+	background-position: center;
+	border-bottom: 1px solid var(--MI_THEME-divider);
+}
+
+.profileBannerActions {
+	position: absolute;
+	top: 12px;
+	right: 12px;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.profileAvatarBlock {
+	margin-top: -40px;
+	padding: 0 16px 18px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 12px;
+}
+
+.profileAvatar {
+	width: 76px;
+	height: 76px;
+	cursor: pointer;
+	border: 3px solid var(--pakki-surface, var(--MI_THEME-panel));
+	border-radius: var(--pakki-radius-avatar, 26%);
+	corner-shape: var(--pakki-corner);
+	box-sizing: border-box;
+	transition: opacity 160ms var(--pakki-ease-out, ease-out);
+
+	&:hover {
+		opacity: 0.9;
+	}
+}
+
+.metadataRoot {
+	container-type: inline-size;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.fieldRow {
+	display: flex;
+	align-items: flex-end;
+	gap: 8px;
+	padding: 10px 12px;
+	background: var(--pakki-surface-nested, var(--MI_THEME-panel));
+	border-radius: var(--pakki-radius-sm, 10px);
+	corner-shape: var(--pakki-corner);
+
+	@container (max-width: 452px) {
+		align-items: center;
+	}
+}
+
+.fieldHandle {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	flex-shrink: 0;
+	cursor: grab;
+	opacity: 0.55;
+	color: var(--MI_THEME-fg);
+	transition: opacity 150ms var(--pakki-ease-out, ease-out);
+
+	&:hover {
+		opacity: 0.9;
+	}
+
+	&:active {
+		cursor: grabbing;
+	}
+}
+
+.fieldInputs {
+	flex: 1;
+	min-width: 0;
+}
+
+.fieldOrderActions {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	flex-shrink: 0;
+}
+
+.iconBtn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	border-radius: var(--pakki-radius-xs, 8px);
+	corner-shape: var(--pakki-corner);
+	color: var(--MI_THEME-fg);
+	opacity: 0.72;
+	transition: background-color 150ms var(--pakki-ease-out, ease-out), opacity 150ms var(--pakki-ease-out, ease-out);
+
+	&:not(:disabled):hover {
+		opacity: 1;
+		background: var(--pakki-surface-hover, var(--MI_THEME-buttonHoverBg));
+	}
+
+	&:disabled {
+		opacity: 0.3;
+		cursor: not-allowed;
+	}
+}
+
+.iconBtnDanger {
+	color: var(--MI_THEME-error);
+}
+
+.saveBar {
+	display: flex;
+	justify-content: flex-end;
+	padding-top: 4px;
+}
+
+/* Avatar Decoration */
+.decoPreviewBox {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
+	padding: 16px 0 8px;
+}
+
+.decoPreviewAvatar {
+	width: 72px;
+	height: 72px;
+}
+
+.decoCurrentPanel {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 14px 16px;
+	background: var(--pakki-surface, var(--MI_THEME-panel));
+	border-radius: var(--pakki-radius-lg, 20px);
+	corner-shape: var(--pakki-corner);
+}
+
+.decoCurrentHeader {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.decoSectionTitle {
+	font-weight: 700;
+	font-size: 0.95em;
+}
+
+.decoGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+	gap: 12px;
+}
+
+.decoCard {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 12px;
+	padding: 14px 12px 18px;
+	background: var(--pakki-surface, var(--MI_THEME-panel));
+	border: 1.5px solid var(--MI_THEME-divider);
+	border-radius: var(--pakki-radius-md, 14px);
+	corner-shape: var(--pakki-corner);
+	text-align: center;
+	color: inherit;
+	cursor: pointer;
+	transition:
+		background-color 150ms var(--pakki-ease-out, ease-out),
+		border-color 150ms var(--pakki-ease-out, ease-out);
+
+	&:hover {
+		background: var(--pakki-surface-hover, var(--MI_THEME-panelHighlight));
+	}
+}
+
+.decoCardActive {
+	background: var(--MI_THEME-accentedBg);
+	border-color: var(--MI_THEME-accent);
+}
+
+.decoCardName {
+	width: 100%;
+	font-weight: 600;
+	font-size: 0.9em;
+}
+
+.decoCardAvatar {
+	width: 60px;
+	height: 60px;
+}
+
+.decoCardLock {
+	position: absolute;
+	bottom: 8px;
+	right: 10px;
+	color: var(--MI_THEME-warn);
+	font-size: 0.95em;
+}
+
+.decoModalBody {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	padding: 18px 20px;
+}
+
+.decoModalPreview {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 14px;
+	text-align: center;
+}
+
+.decoModalAvatar {
+	width: 64px;
+	height: 64px;
+}
+
+.decoModalFooter {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	padding: 12px 16px;
+	border-top: 1px solid var(--MI_THEME-divider);
+}
+
+/* Accounts */
+.accountRow {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 12px 14px;
+	background: var(--pakki-surface, var(--MI_THEME-panel));
+	border-radius: var(--pakki-radius-md, 14px);
+	corner-shape: var(--pakki-corner);
+	transition: background-color 150ms var(--pakki-ease-out, ease-out);
+
+	&:hover {
+		background: var(--pakki-surface-hover, var(--MI_THEME-panelHighlight));
+	}
+}
+
+.accountRowCurrent {
+	background: var(--MI_THEME-accentedBg);
+}
+
+.accountAvatar {
+	width: 40px;
+	height: 40px;
+	flex-shrink: 0;
+}
+
+.accountFallbackAvatar {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 40px;
+	height: 40px;
+	border-radius: var(--pakki-radius-avatar, 26%);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-control, var(--MI_THEME-buttonBg));
+	color: var(--pakki-fg-muted, var(--MI_THEME-fg));
+	flex-shrink: 0;
+}
+
+.accountMeta {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.accountNameRow {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	min-width: 0;
+}
+
+.accountDisplayName {
+	font-weight: 700;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.accountCurrentMark {
+	font-size: 0.8em;
+	font-weight: 600;
+	color: var(--MI_THEME-accent);
+	flex-shrink: 0;
+}
+
+.accountHandle {
+	font-size: 0.85em;
+	color: var(--pakki-fg-muted, var(--MI_THEME-fg));
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.accountActions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-shrink: 0;
+}
+
+/* Security & Signin History */
+.signinRow {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 10px 14px;
+	background: var(--pakki-surface, var(--MI_THEME-panel));
+	border-radius: var(--pakki-radius-sm, 10px);
+	corner-shape: var(--pakki-corner);
+}
+
+.signinIconSucc {
+	color: var(--MI_THEME-success);
+	flex-shrink: 0;
+}
+
+.signinIconFail {
+	color: var(--MI_THEME-error);
+	flex-shrink: 0;
+}
+
+.signinIp {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 0.9em;
+}
+
+.signinStatusText {
+	font-size: 0.85em;
+	font-weight: 600;
+	flex-shrink: 0;
+}
+
+.signinTime {
+	margin-left: auto;
+	font-size: 0.85em;
+	color: var(--pakki-fg-muted, var(--MI_THEME-fg));
+	font-variant-numeric: tabular-nums;
+	flex-shrink: 0;
+}
+
+/* 2FA QR Wizard */
+.qrWizardBody {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	padding: 18px 20px;
+}
+
+.qrBox {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	margin: 0 auto;
+	padding: 14px;
+	width: 196px;
+	max-width: 100%;
+	background: #ffffff;
+	border-radius: var(--pakki-radius-md, 14px);
+	corner-shape: var(--pakki-corner);
+
+	& svg {
+		width: 100%;
+		height: auto;
+		display: block;
+	}
+}
+
+.backupCodeList {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+/* Mute / Block / Notify Users */
+.userListItem {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.userItemMain {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.userItemCard {
+	flex: 1;
+	min-width: 0;
+}
+
+.userItemMeta {
+	padding: 4px 12px 8px;
+	font-size: 0.85em;
+	color: var(--pakki-fg-muted, var(--MI_THEME-fg));
+	font-variant-numeric: tabular-nums;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.emojiGrid {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+
+	&:empty {
+		display: none;
+	}
+}
+
+.emojiItemBtn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 40px;
+	padding: 0 8px;
+	font-size: 1.4em;
+	border-radius: var(--pakki-radius-xs, 8px);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-control, var(--MI_THEME-buttonBg));
+	transition: background-color 140ms var(--pakki-ease-out, ease-out);
+
+	&:hover {
+		background: var(--pakki-surface-control-hover, var(--MI_THEME-buttonHoverBg));
+	}
+}
+
+.inlineStatusOk {
+	color: var(--MI_THEME-success);
+}
+
+.inlineStatusWarn {
+	color: var(--MI_THEME-warn);
+}
+
+.inlineStatusError {
+	color: var(--MI_THEME-error);
+	font-size: 0.85em;
+}
+
+.pushStatusNote {
+	font-size: 0.85em;
+	color: var(--pakki-fg-muted, var(--MI_THEME-fg));
+	word-break: break-all;
+}
+
+.centerNote {
+	text-align: center;
+}
+
+.boldNote {
+	text-align: center;
+	font-weight: 700;
+}
+
+.captionStack {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.captionLine {
+	display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.profileAvatar,
+	.fieldHandle,
+	.iconBtn,
+	.decoCard,
+	.accountRow,
+	.emojiItemBtn {
+		transition: none;
+	}
+}
