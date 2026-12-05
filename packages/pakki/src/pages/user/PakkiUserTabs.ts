@@ -1,0 +1,632 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
+import type * as Misskey from 'misskey-js';
+import { pakkiApi } from '../../core/api-client.js';
+import { ingestPakkiNotes, ingestPakkiUsers } from '../../core/entity-store.js';
+import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { pakkiI18n } from '../../core/runtime.js';
+import type { PakkiSnapshot } from '../../core/types.js';
+import { PakkiMfm } from '../../mfm/PakkiMfm.js';
+import { PakkiTime } from '../../mfm/PakkiMfmLeafNodes.js';
+import { PakkiNote } from '../../note/PakkiNote.js';
+import { PakkiReactionIcon } from '../../note/PakkiReactionIcon.js';
+import { PakkiUserName } from '../../note/PakkiUserName.js';
+import { usePakkiNoteContext } from '../../note/note-context.js';
+import type { PakkiNoteContextValue } from '../../note/note-context.js';
+import { formatPakkiNumber } from '../../note/pakki-note-actions.js';
+import { cx, h } from '../../shell/h.js';
+import { PakkiAvatar } from '../../ui/PakkiAvatar.js';
+import { PakkiButton } from '../../ui/PakkiButton.js';
+import { PakkiObjectView } from '../../ui/PakkiDisplayPrimitives.js';
+import { PakkiFormSection, PakkiKeyValue } from '../../ui/PakkiFormPrimitives.js';
+import { PakkiLoading } from '../../ui/PakkiLoading.js';
+import { PakkiTabs } from '../../ui/PakkiTabs.js';
+import type { PakkiTab } from '../../ui/PakkiTabs.js';
+import { getPakkiScrollContainer } from '../../ui/shared-gesture-state.js';
+import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
+import { PakkiResult } from '../shared/PakkiResult.js';
+import { acct as formatAcct } from '../shared/route-url.js';
+import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
+import styles from './pakki-user.module.scss';
+
+export type PakkiUserTabKey = 'overview' | 'notes' | 'reactions' | 'clips' | 'lists' | 'raw';
+
+export type PakkiUserPageViewer = {
+	id?: string;
+	username?: string;
+	isAdmin?: boolean;
+	isModerator?: boolean;
+};
+
+export function resolvePakkiUserViewer(
+	snapshot: PakkiSnapshot | null | undefined,
+	noteCtx: PakkiNoteContextValue | null | undefined,
+): PakkiUserPageViewer | null {
+	if (snapshot?.user) {
+		return {
+			id: snapshot.user.id,
+			username: snapshot.user.username,
+			isAdmin: snapshot.user.isAdmin,
+			isModerator: snapshot.user.isModerator ?? noteCtx?.isModerator,
+		};
+	}
+	if (noteCtx?.currentUser) {
+		return {
+			id: noteCtx.currentUser.id,
+			username: noteCtx.currentUser.username,
+			isModerator: noteCtx.isModerator,
+		};
+	}
+	return null;
+}
+
+export function isViewerMatchingPakkiUser(
+	user: Pick<Misskey.entities.UserDetailed, 'id' | 'username' | 'host'>,
+	viewer: PakkiUserPageViewer | null | undefined,
+): boolean {
+	if (!viewer) return false;
+	if (viewer.id != null) return viewer.id === user.id;
+	return user.host == null && viewer.username != null && viewer.username === user.username;
+}
+
+export function isPakkiUserReactionsVisibleForMe(
+	user: Misskey.entities.UserDetailed,
+	viewer: PakkiUserPageViewer | null | undefined,
+): boolean {
+	if (viewer && (isViewerMatchingPakkiUser(user, viewer) || viewer.isAdmin || viewer.isModerator)) {
+		return true;
+	}
+	return Boolean(user.publicReactions);
+}
+
+function getApiErrorCode(err: unknown): { id: string | null; code: string | null; status: number | null } {
+	if (!err || typeof err !== 'object') {
+		return { id: null, code: null, status: null };
+	}
+	const candidate = err as {
+		id?: unknown;
+		code?: unknown;
+		status?: unknown;
+		statusCode?: unknown;
+		httpStatusCode?: unknown;
+		info?: { id?: unknown; code?: unknown };
+	};
+	const id = typeof candidate.id === 'string'
+		? candidate.id
+		: typeof candidate.info?.id === 'string'
+			? candidate.info.id
+			: null;
+	const code = typeof candidate.code === 'string'
+		? candidate.code
+		: typeof candidate.info?.code === 'string'
+			? candidate.info.code
+			: null;
+	const status = typeof candidate.status === 'number'
+		? candidate.status
+		: typeof candidate.statusCode === 'number'
+			? candidate.statusCode
+			: typeof candidate.httpStatusCode === 'number'
+				? candidate.httpStatusCode
+				: null;
+	return { id, code, status };
+}
+
+export function isPakkiUserDeleted(user: Misskey.entities.UserDetailed | null | undefined): boolean {
+	if (!user) return false;
+	return 'isDeleted' in user && Boolean((user as { isDeleted?: boolean }).isDeleted);
+}
+
+export type PakkiLoadMoreSentinelProps = {
+	canFetchMore: boolean;
+	fetching: boolean;
+	moreFetching: boolean;
+	onLoadMore: () => void;
+};
+
+export function PakkiLoadMoreSentinel({
+	canFetchMore,
+	fetching,
+	moreFetching,
+	onLoadMore,
+}: PakkiLoadMoreSentinelProps) {
+	const sentinelRef = useRef<HTMLDivElement | null>(null);
+	const busyRef = useRef(fetching || moreFetching);
+	busyRef.current = fetching || moreFetching;
+	const onLoadMoreRef = useRef(onLoadMore);
+	onLoadMoreRef.current = onLoadMore;
+
+	useEffect(() => {
+		const el = sentinelRef.current;
+		if (!el || !canFetchMore || fetching || moreFetching) return undefined;
+		if (typeof window === 'undefined' || typeof window.IntersectionObserver !== 'function') {
+			return undefined;
+		}
+		const observer = new window.IntersectionObserver((entries) => {
+			if (entries.some((entry) => entry.isIntersecting) && !busyRef.current) {
+				onLoadMoreRef.current();
+			}
+		}, {
+			root: getPakkiScrollContainer(el),
+		});
+		observer.observe(el);
+		return () => {
+			observer.disconnect();
+		};
+	}, [canFetchMore, fetching, moreFetching]);
+
+	if (!canFetchMore) return null;
+
+	if (moreFetching) {
+		return h('div', { className: styles.moreSentinelWrap }, h(PakkiLoading));
+	}
+
+	return h('div', {
+		ref: sentinelRef,
+		className: styles.moreSentinelWrap,
+		'data-pakki-infinite-sentinel': 'true',
+	},
+	h(PakkiButton, {
+		primary: true,
+		rounded: true,
+		onClick: onLoadMore,
+	}, pakkiI18n.ts.loadMore),
+	);
+}
+
+export type PakkiUserNotesSubTab = 'featured' | 'notes' | 'all' | 'files';
+
+export type PakkiUserNotesTimelineProps = {
+	user: Misskey.entities.UserDetailed;
+	withControl?: boolean;
+	pullToRefresh?: boolean;
+	noGap?: boolean;
+};
+
+export function PakkiUserNotesTimeline({
+	user,
+	withControl = true,
+	pullToRefresh = true,
+	noGap = false,
+}: PakkiUserNotesTimelineProps) {
+	const [subTab, setSubTab] = useState<PakkiUserNotesSubTab>('all');
+
+	const subTabs = useMemo<readonly PakkiTab<PakkiUserNotesSubTab>[]>(() => [
+		{ key: 'featured', title: pakkiI18n.ts.featured },
+		{ key: 'notes', title: pakkiI18n.ts.notes },
+		{ key: 'all', title: pakkiI18n.ts.all },
+		{ key: 'files', title: pakkiI18n.ts.withFiles },
+	], []);
+
+	const featuredPaginator = usePakkiPaginator<Misskey.entities.Note>({
+		endpoint: 'users/featured-notes',
+		initialLimit: 10,
+		enabled: subTab === 'featured',
+		reloadKey: `${user.id}:featured`,
+		params: () => ({
+			userId: user.id,
+		}),
+	});
+
+	const notesPaginator = usePakkiPaginator<Misskey.entities.Note>({
+		endpoint: 'users/notes',
+		initialLimit: 10,
+		enabled: subTab !== 'featured',
+		reloadKey: `${user.id}:${subTab}`,
+		params: () => ({
+			userId: user.id,
+			withRenotes: subTab === 'all',
+			withReplies: subTab === 'all',
+			withChannelNotes: subTab === 'all',
+			withFiles: subTab === 'files',
+		}),
+	});
+
+	return h('div', {
+		'data-pakki-user-notes-feed': subTab,
+	},
+	h(PakkiTabs<PakkiUserNotesSubTab>, {
+		tabs: subTabs,
+		tab: subTab,
+		className: styles.notesSubTabs,
+		onTabChange: setSubTab,
+	}),
+	h(PakkiNotesTimeline, {
+		paginator: subTab === 'featured' ? featuredPaginator : notesPaginator,
+		withControl,
+		pullToRefresh,
+		noGap,
+	}),
+	);
+}
+
+function PakkiUserReactionsTab({ user }: { user: Misskey.entities.UserDetailed }) {
+	const snapshot = useOptionalPakkiSnapshot();
+	const noteCtx = usePakkiNoteContext();
+	const viewer = resolvePakkiUserViewer(snapshot, noteCtx);
+	const canViewReactions = isPakkiUserReactionsVisibleForMe(user, viewer);
+	const [forbidden, setForbidden] = useState(false);
+
+	useEffect(() => {
+		setForbidden(false);
+	}, [user.id, canViewReactions]);
+
+	const paginator = usePakkiPaginator<Misskey.entities.NoteReactionWithNote>({
+		endpoint: 'users/reactions',
+		initialLimit: 20,
+		subsequentLimit: 20,
+		enabled: canViewReactions,
+		reloadKey: user.id,
+		params: () => ({
+			userId: user.id,
+		}),
+		fetcher: async (endpoint, params, signal) => {
+			try {
+				const res = await pakkiApi<Misskey.entities.NoteReactionWithNote[]>(endpoint, params, signal);
+				setForbidden(false);
+				return res;
+			} catch (err) {
+				const { code, id, status } = getApiErrorCode(err);
+				if (
+					code === 'REACTIONS_NOT_PUBLIC'
+					|| id === '673a7dd2-6924-1093-e0c0-e68456ceae5c'
+					|| status === 403
+				) {
+					setForbidden(true);
+				}
+				throw err;
+			}
+		},
+		onItemsFetched: (items) => {
+			ingestPakkiNotes(items.map((item) => item.note));
+			return items;
+		},
+	});
+
+	if (!canViewReactions || forbidden) {
+		return h('div', {
+			className: cx('_spacer', styles.tabsSpacer),
+			'data-pakki-user-tab-panel': 'reactions',
+		}, h(PakkiResult, { type: 'empty', text: pakkiI18n.ts.private }));
+	}
+
+	return h('div', {
+		className: cx('_spacer', styles.tabsSpacer),
+		'data-pakki-user-tab-panel': 'reactions',
+	},
+	paginator.fetching
+		? h(PakkiLoading)
+		: paginator.error
+			? h(PakkiResult, { type: 'error' },
+				h(PakkiButton, {
+					primary: true,
+					rounded: true,
+					inline: true,
+					onClick: () => { void paginator.init(); },
+				}, pakkiI18n.ts.retry),
+			)
+			: paginator.items.length === 0
+				? h(PakkiResult, { type: 'empty' })
+				: h('div', { className: styles.reactionsList },
+					paginator.items.map((item) => h('div', {
+						key: item.id,
+						className: styles.reactionCard,
+						'data-pakki-user-reaction': item.id,
+					},
+					h('div', { className: styles.reactionHeader },
+						h(PakkiAvatar, { user, className: styles.reactionAvatar }),
+						h(PakkiReactionIcon, {
+							reaction: item.type,
+							noStyle: true,
+							withTooltip: true,
+							className: styles.reactionIcon,
+						}),
+						h('span', { className: styles.reactionCreatedAt },
+							h(PakkiTime, { time: item.createdAt }),
+						),
+					),
+					h(PakkiNote, { note: item.note }),
+					)),
+					h(PakkiLoadMoreSentinel, {
+						canFetchMore: paginator.canFetchOlder,
+						fetching: paginator.fetching,
+						moreFetching: paginator.moreFetching,
+						onLoadMore: () => { void paginator.fetchOlder(); },
+					}),
+				),
+	);
+}
+
+function PakkiUserClipsTab({ user }: { user: Misskey.entities.UserDetailed }) {
+	const bridge = useOptionalPakkiBridge();
+
+	const paginator = usePakkiPaginator<Misskey.entities.Clip>({
+		endpoint: 'users/clips',
+		initialLimit: 20,
+		subsequentLimit: 20,
+		reloadKey: user.id,
+		params: () => ({
+			userId: user.id,
+		}),
+	});
+
+	const handleNavigate = useCallback((ev: ReactMouseEvent<HTMLAnchorElement>, path: string) => {
+		if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+		ev.preventDefault();
+		bridge?.actions.navigate(path);
+	}, [bridge]);
+
+	return h('div', {
+		className: cx('_spacer', styles.tabsSpacer),
+		'data-pakki-user-tab-panel': 'clips',
+	},
+	paginator.fetching
+		? h(PakkiLoading)
+		: paginator.error
+			? h(PakkiResult, { type: 'error' },
+				h(PakkiButton, {
+					primary: true,
+					rounded: true,
+					inline: true,
+					onClick: () => { void paginator.init(); },
+				}, pakkiI18n.ts.retry),
+			)
+			: paginator.items.length === 0
+				? h(PakkiResult, { type: 'empty' })
+				: h('div', { className: styles.clipsList },
+					paginator.items.map((clip) => {
+						const clipPath = `/clips/${clip.id}`;
+						return h('a', {
+							key: clip.id,
+							href: clipPath,
+							className: styles.clipCard,
+							'data-pakki-user-clip': clip.id,
+							onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => handleNavigate(ev, clipPath),
+						},
+						h('div', { className: styles.clipHeaderRow },
+							h('b', null, clip.name),
+							clip.notesCount != null && h('span', { className: styles.clipMetaCount },
+								formatPakkiNumber(clip.notesCount),
+							),
+						),
+						clip.description != null && clip.description !== '' && h('div', { className: styles.clipDescription },
+							h(PakkiMfm, { text: clip.description, plain: true }),
+						),
+						);
+					}),
+					h(PakkiLoadMoreSentinel, {
+						canFetchMore: paginator.canFetchOlder,
+						fetching: paginator.fetching,
+						moreFetching: paginator.moreFetching,
+						onLoadMore: () => { void paginator.fetchOlder(); },
+					}),
+				),
+	);
+}
+
+function PakkiListMemberAvatars({ userIds }: { userIds: readonly string[] }) {
+	const [users, setUsers] = useState<Misskey.entities.UserLite[]>([]);
+
+	useEffect(() => {
+		const targetIds = userIds.slice(0, 10);
+		if (targetIds.length === 0) {
+			setUsers([]);
+			return undefined;
+		}
+		let cancelled = false;
+		void pakkiApi<Misskey.entities.UserDetailed[] | Misskey.entities.UserDetailed>('users/show', {
+			userIds: targetIds,
+		}).then((res) => {
+			if (cancelled || !Array.isArray(res)) return;
+			ingestPakkiUsers(res);
+			setUsers(res);
+		}).catch(() => {});
+		return () => {
+			cancelled = true;
+		};
+	}, [userIds]);
+
+	if (users.length === 0) return null;
+
+	return h('div', { className: styles.listAvatarsRow },
+		users.map((member) => h(PakkiAvatar, {
+			key: member.id,
+			user: member,
+			indicator: true,
+			className: styles.listMemberAvatar,
+		})),
+		userIds.length > users.length && h('span', { className: styles.listMetaCount },
+			`+${formatPakkiNumber(userIds.length - users.length)}`,
+		),
+	);
+}
+
+function PakkiUserListsTab({ user }: { user: Misskey.entities.UserDetailed }) {
+	const bridge = useOptionalPakkiBridge();
+	const snapshot = useOptionalPakkiSnapshot();
+	const noteCtx = usePakkiNoteContext();
+	const viewer = resolvePakkiUserViewer(snapshot, noteCtx);
+	const isOwnProfile = isViewerMatchingPakkiUser(user, viewer);
+	const [lists, setLists] = useState<Misskey.entities.UserList[]>([]);
+	const [loading, setLoading] = useState<boolean>(user.host == null);
+	const [error, setError] = useState(false);
+	const [remoteRestricted, setRemoteRestricted] = useState(false);
+	const [reloadSeq, setReloadSeq] = useState(0);
+
+	useEffect(() => {
+		if (user.host != null) {
+			setLists([]);
+			setLoading(false);
+			setError(false);
+			setRemoteRestricted(true);
+			return undefined;
+		}
+		let cancelled = false;
+		setLoading(true);
+		setError(false);
+		setRemoteRestricted(false);
+
+		void pakkiApi<Misskey.entities.UserList[]>(
+			'users/lists/list',
+			isOwnProfile ? {} : { userId: user.id },
+		).then((res) => {
+			if (cancelled) return;
+			setLists(Array.isArray(res) ? res : []);
+			setLoading(false);
+		}).catch((err) => {
+			if (cancelled) return;
+			const { code, id } = getApiErrorCode(err);
+			if (code === 'REMOTE_USER_NOT_ALLOWED' || id === '53858f1b-3315-4a01-81b7-db9b48d4b79a') {
+				setRemoteRestricted(true);
+			} else {
+				setError(true);
+			}
+			setLists([]);
+			setLoading(false);
+		});
+
+		return () => {
+			cancelled = true;
+		};
+	}, [isOwnProfile, reloadSeq, user.host, user.id]);
+
+	const handleNavigate = useCallback((ev: ReactMouseEvent<HTMLAnchorElement>, path: string) => {
+		if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+		ev.preventDefault();
+		bridge?.actions.navigate(path);
+	}, [bridge]);
+
+	if (user.host != null || remoteRestricted) {
+		return h('div', {
+			className: cx('_spacer', styles.tabsSpacer),
+			'data-pakki-user-tab-panel': 'lists',
+		}, h(PakkiResult, { type: 'empty', text: pakkiI18n.ts.noLists }));
+	}
+
+	return h('div', {
+		className: cx('_spacer', styles.tabsSpacer),
+		'data-pakki-user-tab-panel': 'lists',
+	},
+	loading
+		? h(PakkiLoading)
+		: error
+			? h(PakkiResult, { type: 'error' },
+				h(PakkiButton, {
+					primary: true,
+					rounded: true,
+					inline: true,
+					onClick: () => setReloadSeq((n) => n + 1),
+				}, pakkiI18n.ts.retry),
+			)
+			: lists.length === 0
+				? h(PakkiResult, { type: 'empty', text: pakkiI18n.ts.noLists })
+				: h('div', { className: styles.listsList },
+					lists.map((list) => {
+						const listPath = `/list/${list.id}`;
+						return h('a', {
+							key: list.id,
+							href: listPath,
+							className: styles.listCard,
+							'data-pakki-user-list-item': list.id,
+							onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => handleNavigate(ev, listPath),
+						},
+						h('div', { className: styles.listHeaderRow },
+							h('b', null, list.name),
+							list.userIds && h('span', { className: styles.listMetaCount },
+								formatPakkiNumber(list.userIds.length),
+							),
+						),
+						list.userIds != null && list.userIds.length > 0 && h(PakkiListMemberAvatars, {
+							userIds: list.userIds,
+						}),
+						);
+					}),
+				),
+	);
+}
+
+function PakkiUserRawTab({ user }: { user: Misskey.entities.UserDetailed }) {
+	const isModerator = Boolean('isModerator' in user && (user as { isModerator?: boolean }).isModerator);
+	const isSilenced = Boolean(user.isSilenced);
+	const isSuspended = Boolean(user.isSuspended);
+
+	return h('div', {
+		className: cx('_spacer', styles.rawSpacer),
+		'data-pakki-user-tab-panel': 'raw',
+	},
+	h('div', { className: styles.rawRoot },
+		h('div', { className: styles.rawUserHeader },
+			h(PakkiAvatar, {
+				user,
+				indicator: true,
+				link: true,
+				preview: true,
+				className: styles.rawAvatar,
+			}),
+			h('div', { className: styles.rawMeta },
+				h('span', { className: styles.rawName }, h(PakkiUserName, { user })),
+				h('span', { className: cx('_monospace', styles.rawSub) }, `@${formatAcct(user)}`),
+				(isSuspended || isSilenced || isModerator) && h('div', { className: styles.rawStates },
+					isSuspended && h('span', { className: cx(styles.rawStateLabel, styles.rawStateSuspended) }, 'Suspended'),
+					isSilenced && h('span', { className: cx(styles.rawStateLabel, styles.rawStateSilenced) }, 'Silenced'),
+					isModerator && h('span', { className: cx(styles.rawStateLabel, styles.rawStateModerator) }, 'Moderator'),
+				),
+			),
+		),
+		h('div', { className: styles.rawMetaRows },
+			h(PakkiKeyValue, {
+				keyLabel: 'ID',
+				value: h('span', { className: cx('_monospace', styles.tabularText) }, user.id),
+				copy: user.id,
+				oneline: true,
+			}),
+			h(PakkiKeyValue, {
+				keyLabel: pakkiI18n.ts.createdAt,
+				value: h('span', { className: cx('_monospace', styles.tabularText) },
+					h(PakkiTime, { time: user.createdAt, mode: 'detail' }),
+				),
+				oneline: true,
+			}),
+		),
+		h(PakkiFormSection, { label: 'Raw' },
+			h(PakkiObjectView, { value: user }),
+		),
+	),
+	);
+}
+
+export type PakkiUserTabsProps = {
+	user: Misskey.entities.UserDetailed;
+	tab: Exclude<PakkiUserTabKey, 'overview'>;
+	className?: string;
+	style?: CSSProperties;
+};
+
+export function PakkiUserTabs({
+	user,
+	tab,
+	className,
+	style,
+}: PakkiUserTabsProps) {
+	if (tab === 'notes') {
+		return h('div', {
+			className: cx('_spacer', styles.pageSpacer, className),
+			style,
+			'data-pakki-user-tab-panel': 'notes',
+		}, h(PakkiUserNotesTimeline, { user, withControl: true, pullToRefresh: true }));
+	}
+	if (tab === 'reactions') {
+		return h('div', { className, style }, h(PakkiUserReactionsTab, { user }));
+	}
+	if (tab === 'clips') {
+		return h('div', { className, style }, h(PakkiUserClipsTab, { user }));
+	}
+	if (tab === 'lists') {
+		return h('div', { className, style }, h(PakkiUserListsTab, { user }));
+	}
+	return h('div', { className, style }, h(PakkiUserRawTab, { user }));
+}

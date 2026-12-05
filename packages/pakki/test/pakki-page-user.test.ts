@@ -1,0 +1,765 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
+import type * as Misskey from 'misskey-js';
+import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
+import type { PakkiApiRuntime } from '../src/core/api-client.js';
+import { clearPakkiEntityStore, getPakkiNote } from '../src/core/entity-store.js';
+import { PakkiHostProvider } from '../src/core/host-context.js';
+import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
+import { setPakkiI18n } from '../src/core/runtime.js';
+import type {
+	PakkiBridge,
+	PakkiBridgeActions,
+	PakkiGlobalEventMap,
+	PakkiPageMetadataInput,
+	PakkiSnapshot,
+} from '../src/core/types.js';
+import { PakkiMfmProvider } from '../src/mfm/index.js';
+import type { PakkiMfmContextValue } from '../src/mfm/index.js';
+import { PakkiNoteProvider } from '../src/note/index.js';
+import type { PakkiNoteContextValue } from '../src/note/index.js';
+import { clearPakkiOverlaysForTest, PakkiOverlayHost } from '../src/overlays/PakkiOverlayHost.js';
+import {
+	PAKKI_EXCLUDED_USER_TABS,
+	PakkiUserFollowPage,
+	PakkiUserHomeTab,
+	PakkiUserPage,
+	PakkiUserTabs,
+	REMOVED_USER_TABS,
+	calcPakkiUserAge,
+	isPakkiUserBirthday,
+	parsePakkiUserAcct,
+	resolvePakkiUserTab,
+} from '../src/pages/user/index.js';
+import { createTestPakkiI18n } from './test-i18n.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const TINY_IMG = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>';
+
+const roots: Root[] = [];
+const containers: HTMLElement[] = [];
+
+function mount(element: React.ReactElement): HTMLDivElement {
+	const el = window.document.createElement('div');
+	window.document.body.appendChild(el);
+	const root = createRoot(el);
+	act(() => {
+		root.render(element);
+	});
+	roots.push(root);
+	containers.push(el);
+	return el;
+}
+
+function clickEl(el: Element | null | undefined): void {
+	el?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+}
+
+function setInputVal(el: HTMLTextAreaElement, value: string): void {
+	Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set?.call(el, value);
+	el.dispatchEvent(new window.Event('input', { bubbles: true }));
+}
+
+async function flushAsync(turns = 5): Promise<void> {
+	for (let i = 0; i < turns; i += 1) {
+		await act(async () => { await Promise.resolve(); });
+	}
+}
+
+const DEFAULT_SNAPSHOT_USER: NonNullable<PakkiSnapshot['user']> = {
+	id: 'me-1',
+	username: 'viewer',
+	name: 'Viewer',
+	avatarUrl: TINY_IMG,
+	followingCount: 5,
+	followersCount: 10,
+	isAdmin: false,
+	isModerator: false,
+	chatAvailable: true,
+	chatAvailability: 'available',
+	hasUnreadNotification: false,
+	unreadNotificationsCount: 0,
+	hasUnreadChatMessages: false,
+};
+
+function makeSnapshot(overrides: Partial<PakkiSnapshot> = {}): PakkiSnapshot {
+	return {
+		fullPath: '/@alice', isTimelineRoute: false, pageNeedWideArea: false,
+		darkMode: false, animation: false, viewport: 'desktop', uiMode: 'pakki',
+		user: DEFAULT_SNAPSHOT_USER, instanceName: 'PakkiNet', instanceIconUrl: '/favicon.ico',
+		localHost: 'example.com', federation: 'all', maxNoteTextLength: 3000,
+		timelineSrc: 'home', timelineTabs: [], pinnedListIds: [], pinnedAntennaIds: [],
+		timelineFilter: { withRenotes: true, withReplies: true, withSensitive: true, onlyFiles: false },
+		canFilterReplies: true, defaultVisibility: 'public', defaultLocalOnly: false,
+		enablePullToRefresh: true, enableInfiniteScroll: true, alwaysConfirmFollow: false,
+		navPrimary: [], navSecondary: [], navMobileDrawer: [], hasSecondaryUnread: false,
+		themePreviewMode: false, allowSignup: true, pakkiFont: 'serif', pakkiContrast: 'medium', devMode: false,
+		...overrides,
+	};
+}
+
+function makeTestBridge(
+	snapshotOverrides: Partial<PakkiSnapshot> = {},
+	actionOverrides: Partial<PakkiBridgeActions> = {},
+) {
+	let snapshot = makeSnapshot(snapshotOverrides);
+	const snapshotListeners = new Set<() => void>();
+	const globalEventListeners = new Map<keyof PakkiGlobalEventMap, Set<(payload: never) => void>>();
+	const navigate = vi.fn((path: string) => {
+		snapshot = { ...snapshot, fullPath: path };
+		for (const listener of [...snapshotListeners]) listener();
+	});
+	const setPageMetadata = vi.fn((_meta: PakkiPageMetadataInput | null) => {});
+	const triggerConfetti = vi.fn();
+	const subscribeGlobalEvent = vi.fn(<K extends keyof PakkiGlobalEventMap>(
+		event: K,
+		listener: (payload: PakkiGlobalEventMap[K]) => void,
+	) => {
+		let set = globalEventListeners.get(event);
+		if (!set) {
+			set = new Set();
+			globalEventListeners.set(event, set);
+		}
+		set.add(listener as (payload: never) => void);
+		return () => { set?.delete(listener as (payload: never) => void); };
+	});
+	const actions = {
+		navigate, goBack: vi.fn(), openSignin: vi.fn(async () => {}),
+		setPageMetadata, triggerConfetti, subscribeGlobalEvent, ...actionOverrides,
+	} as unknown as PakkiBridgeActions;
+	const bridge: PakkiBridge = {
+		subscribe: (listener) => {
+			snapshotListeners.add(listener);
+			return () => snapshotListeners.delete(listener);
+		},
+		getSnapshot: () => snapshot,
+		actions,
+		dispose: vi.fn(),
+	};
+	return {
+		bridge, actions, navigate, setPageMetadata, triggerConfetti,
+		emitSnapshot: (next: Partial<PakkiSnapshot>) => {
+			snapshot = { ...snapshot, ...next };
+			for (const listener of [...snapshotListeners]) listener();
+		},
+	};
+}
+
+function withProviders(
+	node: React.ReactElement,
+	opts: { bridge?: PakkiBridge; mfmCtx?: PakkiMfmContextValue; noteCtx?: PakkiNoteContextValue } = {},
+): React.ReactElement {
+	return createElement(
+		PakkiHostProvider,
+		{ bridge: opts.bridge ?? makeTestBridge().bridge },
+		createElement(
+			PakkiMfmProvider,
+			{ value: { localHost: 'example.com', localUrl: 'https://example.com', ...opts.mfmCtx } },
+			createElement(
+				PakkiNoteProvider,
+				{ value: { localHost: 'example.com', enableUrlPreview: false, ...opts.noteCtx } },
+				node,
+				createElement(PakkiOverlayHost),
+			),
+		),
+	);
+}
+
+function makeUserLite(overrides: Partial<Misskey.entities.UserLite> = {}): Misskey.entities.UserLite {
+	return {
+		id: 'u-alice', username: 'alice', name: 'Alice', host: null,
+		avatarUrl: TINY_IMG, avatarBlurhash: null, avatarDecorations: [], emojis: {},
+		onlineStatus: 'online', badgeRoles: [], isBot: false,
+		...overrides,
+	};
+}
+
+function makeUserDetailed(overrides: Partial<Misskey.entities.UserDetailed> = {}): Misskey.entities.UserDetailed {
+	return {
+		...makeUserLite(),
+		url: null, uri: null, movedTo: null, alsoKnownAs: null,
+		createdAt: '2024-02-01T12:00:00.000Z', updatedAt: null, lastFetchedAt: null,
+		bannerUrl: TINY_IMG, bannerBlurhash: null,
+		isLocked: false, isSilenced: false, isSuspended: false,
+		description: 'Profile bio for Alice', location: null, birthday: null, lang: null,
+		fields: [], verifiedLinks: [], followersCount: 42, followingCount: 15, notesCount: 123,
+		pinnedNoteIds: [], pinnedNotes: [], pinnedPageId: null, pinnedPage: null,
+		publicReactions: true, followingVisibility: 'public', followersVisibility: 'public',
+		chatScope: 'everyone', canChat: true, roles: [], memo: null,
+		isFollowing: false, isFollowed: false,
+		hasPendingFollowRequestFromYou: false, hasPendingFollowRequestToYou: false,
+		...overrides,
+	};
+}
+
+function makeNote(overrides: Partial<Misskey.entities.Note> = {}): Misskey.entities.Note {
+	const user = overrides.user ?? makeUserLite();
+	return {
+		id: 'note-1', createdAt: '2026-04-01T12:00:00.000Z', userId: user.id, user,
+		text: 'Sample note', cw: null, visibility: 'public', localOnly: false,
+		reactionAcceptance: null, renoteCount: 0, repliesCount: 0, reactionCount: 0,
+		reactions: {}, reactionEmojis: {}, emojis: {}, fileIds: [], files: [],
+		replyId: null, renoteId: null,
+		...overrides,
+	};
+}
+
+function installRuntimeMock(
+	handler: (endpoint: string, params: Record<string, unknown>) => Promise<unknown> | unknown,
+) {
+	const apiCalls: Array<{ endpoint: string; params: Record<string, unknown> }> = [];
+	const runtime: PakkiApiRuntime = {
+		request: vi.fn(async (endpoint: string, params: Record<string, unknown> = {}) => {
+			apiCalls.push({ endpoint, params });
+			return await handler(endpoint, params);
+		}) as PakkiApiRuntime['request'],
+		requestGet: vi.fn(async () => ({})) as PakkiApiRuntime['requestGet'],
+		connectChannel: vi.fn(() => ({
+			id: 'ch-mock', dispose: vi.fn(), on: vi.fn(), off: vi.fn(), send: vi.fn(),
+		})),
+		subscribeNote: vi.fn(() => () => {}),
+	};
+	setPakkiApiRuntime(runtime);
+	return { apiCalls };
+}
+
+beforeEach(() => {
+	setPakkiI18n(createTestPakkiI18n());
+	setPakkiMotionEnabledGetter(() => false);
+	clearPakkiEntityStore();
+	clearPakkiOverlaysForTest();
+});
+
+afterEach(() => {
+	vi.useRealTimers();
+	resetPakkiApiRuntime();
+	for (const root of roots.splice(0)) act(() => { root.unmount(); });
+	for (const container of containers.splice(0)) container.remove();
+	clearPakkiEntityStore();
+	clearPakkiOverlaysForTest();
+	vi.restoreAllMocks();
+});
+
+describe('PakkiUserPage core loading, errors, and notices', () => {
+	it('parses local and remote acct strings accurately', () => {
+		expect(parsePakkiUserAcct('alice')).toEqual({ username: 'alice', host: null });
+		expect(parsePakkiUserAcct('@alice')).toEqual({ username: 'alice', host: null });
+		expect(parsePakkiUserAcct('bob@remote.example')).toEqual({ username: 'bob', host: 'remote.example' });
+		expect(parsePakkiUserAcct('@bob%40remote.example')).toEqual({ username: 'bob', host: 'remote.example' });
+	});
+
+	it('hydrates from getServerContextUser synchronously, refreshes via users/show, and sets metadata', async () => {
+		const ctxUser = makeUserDetailed({
+			id: 'u-bob',
+			username: 'bob',
+			name: 'Bob Initial',
+			host: 'remote.example',
+			url: 'https://remote.example/@bob',
+			avatarDecorations: [{ id: 'deco-1', url: TINY_IMG, angle: 0, flipH: false, offsetX: 0, offsetY: 0 }],
+		});
+		const freshUser = makeUserDetailed({
+			...ctxUser,
+			name: 'Bob Refreshed',
+			description: 'Updated remote bio',
+		});
+
+		let resolveShow!: (value: Misskey.entities.UserDetailed) => void;
+		const showPromise = new Promise<Misskey.entities.UserDetailed>((resolve) => {
+			resolveShow = resolve;
+		});
+
+		const { apiCalls } = installRuntimeMock(async (endpoint) => {
+			if (endpoint === 'users/show') return await showPromise;
+			return [];
+		});
+
+		const getServerContextUser = vi.fn((username: string, host: string | null) => (
+			username === 'bob' && host === 'remote.example' ? ctxUser : null
+		));
+		const tb = makeTestBridge({ fullPath: '/@bob@remote.example' }, { getServerContextUser });
+
+		const el = mount(withProviders(
+			createElement(PakkiUserPage, { acct: '@bob@remote.example' }),
+			{ bridge: tb.bridge },
+		));
+
+		expect(getServerContextUser).toHaveBeenCalledWith('bob', 'remote.example');
+		expect(el.textContent).toContain('Bob Initial');
+		expect(el.querySelector('[data-pakki-avatar-decoration="true"]')).not.toBeNull();
+		const remoteHostLink = el.querySelector('[data-pakki-user-remote-host="true"]') as HTMLAnchorElement | null;
+		expect(remoteHostLink?.getAttribute('href')).toBe('https://remote.example/@bob');
+
+		await act(async () => {
+			resolveShow(freshUser);
+		});
+		await flushAsync();
+
+		expect(el.textContent).toContain('Bob Refreshed');
+		expect(el.textContent).toContain('Updated remote bio');
+		expect(apiCalls.filter((c) => c.endpoint === 'users/show')[0]?.params).toEqual({
+			username: 'bob',
+			host: 'remote.example',
+		});
+		const lastMeta = tb.setPageMetadata.mock.calls.at(-1)?.[0];
+		expect(lastMeta?.title).toBe('Bob Refreshed (@bob)');
+		expect(lastMeta?.subtitle).toBe('@bob@remote.example');
+	});
+
+	it('handles loading, 404 notFound, retryable error, and deleted/suspended/moved notices', async () => {
+		installRuntimeMock(() => {
+			throw Object.assign(new Error('No such user'), {
+				id: '4362f8dc-731f-4ad8-a694-be5a88922a24',
+				code: 'NO_SUCH_USER',
+				status: 404,
+			});
+		});
+
+		const elNotFound = mount(withProviders(createElement(PakkiUserPage, { acct: 'missing' })));
+		await flushAsync();
+		expect(elNotFound.querySelector('[data-pakki-result="notFound"]')).not.toBeNull();
+
+		let failNext = true;
+		installRuntimeMock((endpoint) => {
+			if (endpoint === 'users/show') {
+				if (failNext) throw new Error('Network failure');
+				return makeUserDetailed({
+					id: 'u-del',
+					username: 'sys.bot',
+					name: 'Recovered User',
+					isSuspended: true,
+					movedTo: 'u-new',
+					isDeleted: true,
+				} as Partial<Misskey.entities.UserDetailed>);
+			}
+			return [];
+		});
+
+		const elErr = mount(withProviders(createElement(PakkiUserPage, { acct: 'sys.bot' })));
+		await flushAsync();
+		const errBox = elErr.querySelector('[data-pakki-result="error"]');
+		expect(errBox).not.toBeNull();
+
+		failNext = false;
+		const retryBtn = errBox?.querySelector('button');
+		expect(retryBtn).not.toBeNull();
+		await act(async () => { clickEl(retryBtn); });
+		await flushAsync();
+
+		expect(elErr.textContent).toContain('Recovered User');
+		expect(elErr.querySelector('[data-pakki-user-suspended-notice="true"]')).not.toBeNull();
+		expect(elErr.querySelector('[data-pakki-user-deleted-notice="true"]')).not.toBeNull();
+	});
+});
+
+describe('PakkiUserHomeTab profile header, memo, moderation, bio, birthday, stats, pinned notes', () => {
+	it('computes timezone-safe age and leap-day birthdays without DST off-by-one', () => {
+		expect(calcPakkiUserAge('1995-05-01', new Date(2026, 4, 1, 0, 5))).toBe(31);
+		expect(calcPakkiUserAge('1995-05-01', new Date(2026, 3, 30, 23, 55))).toBe(30);
+		expect(isPakkiUserBirthday('1995-05-01', new Date(2026, 4, 1, 1, 0))).toBe(true);
+		expect(isPakkiUserBirthday('1995-05-01', new Date(2026, 3, 30, 23, 59))).toBe(false);
+		expect(isPakkiUserBirthday('2000-02-29', new Date(2026, 2, 1, 12, 0))).toBe(true);
+		expect(isPakkiUserBirthday('2000-02-29', new Date(2024, 2, 1, 12, 0))).toBe(false);
+	});
+
+	it('triggers birthday confetti only once per user mount, renders PakkiOmit bio, fields, verifiedLinks, roles, DM & menu actions', async () => {
+		const today = new Date();
+		const yyyy = today.getFullYear() - 25;
+		const mm = String(today.getMonth() + 1).padStart(2, '0');
+		const dd = String(today.getDate()).padStart(2, '0');
+		const birthdayStr = `${yyyy}-${mm}-${dd}`;
+
+		const pinnedNote = makeNote({ id: 'pinned-1', text: 'Pinned hello world' });
+		const targetUser = makeUserDetailed({
+			id: 'u-target',
+			username: 'carol',
+			name: 'Carol',
+			location: 'Tokyo',
+			birthday: birthdayStr,
+			description: 'Long bio line\n'.repeat(20),
+			fields: [
+				{ name: 'Site', value: 'https://carol.example' },
+				{ name: 'Bio', value: 'Maker' },
+			],
+			verifiedLinks: ['https://carol.example'],
+			roles: [{
+				id: 'role-1',
+				name: 'Contributor',
+				color: '#31748f',
+				iconUrl: null,
+				description: 'Core contributor',
+				isModerator: false,
+				isAdministrator: false,
+				displayOrder: 1,
+			}],
+			pinnedNoteIds: [pinnedNote.id],
+			pinnedNotes: [pinnedNote],
+			isFollowed: false,
+			followingVisibility: 'public',
+			followersVisibility: 'private',
+		});
+
+		installRuntimeMock(() => []);
+
+		const openUserMenu = vi.fn(async (
+			_anchor: HTMLElement | null,
+			_u: Misskey.entities.UserDetailed,
+			onMutated?: (patch: Partial<Misskey.entities.UserDetailed>) => void,
+		) => {
+			onMutated?.({ isFollowed: true });
+		});
+
+		const tb = makeTestBridge({}, { openUserMenu });
+		const el = mount(withProviders(
+			createElement(PakkiUserHomeTab, { user: targetUser, disableNotes: true }),
+			{ bridge: tb.bridge },
+		));
+		await flushAsync();
+
+		// Birthday confetti fires once on mount
+		expect(tb.triggerConfetti).toHaveBeenCalledTimes(1);
+		expect(el.querySelector('[data-pakki-user-birthday="true"]')?.textContent).toContain(`${yyyy}/${mm}/${dd}`);
+
+		// Bio wrapped in PakkiOmit + verified link + role + location + pinned note ingested
+		expect(el.querySelector('[data-pakki-user-description="true"]')).not.toBeNull();
+		expect(el.querySelector('[data-pakki-verified-link="true"]')).not.toBeNull();
+		expect(el.querySelector('[data-pakki-user-roles="true"]')?.textContent).toContain('Contributor');
+		expect(el.textContent).toContain('Tokyo');
+		expect(el.textContent).toContain('Pinned hello world');
+		expect(getPakkiNote('pinned-1')?.text).toBe('Pinned hello world');
+
+		// Visibility-gated stats: notes + following visible, followers hidden (private)
+		const notesStat = el.querySelector('[data-pakki-user-stat="notes"]') as HTMLAnchorElement | null;
+		const followingStat = el.querySelector('[data-pakki-user-stat="following"]') as HTMLAnchorElement | null;
+		const followersStat = el.querySelector('[data-pakki-user-stat="followers"]');
+		expect(notesStat?.getAttribute('href')).toBe('/@carol/notes');
+		expect(followingStat?.getAttribute('href')).toBe('/@carol/following');
+		expect(followersStat).toBeNull();
+
+		// DM button present and navigates to /chat/user/u-target
+		const dmBtn = el.querySelector('[data-pakki-user-dm-button="true"]') as HTMLAnchorElement | null;
+		expect(dmBtn?.getAttribute('href')).toBe('/chat/user/u-target');
+		act(() => { clickEl(dmBtn); });
+		expect(tb.navigate).toHaveBeenCalledWith('/chat/user/u-target');
+
+		expect(el.querySelector('[data-pakki-user-edit-profile="true"]')).toBeNull();
+
+		expect(el.querySelector('[data-pakki-user-follows-you="true"]')).toBeNull();
+		const menuBtn = el.querySelector('[data-pakki-user-menu-button="true"]') as HTMLButtonElement | null;
+		await act(async () => { clickEl(menuBtn); });
+		expect(openUserMenu).toHaveBeenCalledTimes(1);
+		expect(openUserMenu.mock.calls[0]?.[0]).toBe(menuBtn);
+		expect(openUserMenu.mock.calls[0]?.[1]?.id).toBe('u-target');
+		expect(el.querySelector('[data-pakki-user-follows-you="true"]')).not.toBeNull();
+		expect(tb.triggerConfetti).toHaveBeenCalledTimes(1);
+	});
+
+	it('renders edit profile link for self and guards memo save/revert & moderator note saving', async () => {
+		let shouldFailMemo = true;
+		const selfUser = makeUserDetailed({
+			id: 'me-1',
+			username: 'viewer',
+			name: 'Viewer',
+			memo: 'Initial memo',
+			moderationNote: 'Mod info',
+		});
+
+		const { apiCalls } = installRuntimeMock((endpoint) => {
+			if (endpoint === 'users/update-memo') {
+				if (shouldFailMemo) throw new Error('Memo save failed');
+				return undefined;
+			}
+			if (endpoint === 'admin/update-user-note') return undefined;
+			return [];
+		});
+
+		const tb = makeTestBridge({ user: { ...DEFAULT_SNAPSHOT_USER, isModerator: true } });
+		const el = mount(withProviders(
+			createElement(PakkiUserHomeTab, { user: selfUser, disableNotes: true }),
+			{ bridge: tb.bridge },
+		));
+		await flushAsync();
+
+		const editLink = el.querySelector('[data-pakki-user-edit-profile="true"]') as HTMLAnchorElement | null;
+		expect(editLink?.getAttribute('href')).toBe('/settings/profile');
+		act(() => { clickEl(editLink); });
+		expect(tb.navigate).toHaveBeenCalledWith('/settings/profile');
+		expect(el.querySelector('[data-pakki-user-dm-button="true"]')).toBeNull();
+		expect(el.querySelector('[data-pakki-follow-btn="true"]')).toBeNull();
+
+		const modBanner = el.querySelector('[data-pakki-user-moderation-banner="true"]');
+		const modTextarea = modBanner?.querySelector('textarea') as HTMLTextAreaElement | null;
+		expect(modTextarea?.value).toBe('Mod info');
+		act(() => { if (modTextarea) setInputVal(modTextarea, 'Mod updated'); });
+		const modSaveBtn = Array.from(modBanner?.querySelectorAll('button') ?? []).find((b) => b.textContent?.includes('Save'));
+		await act(async () => { clickEl(modSaveBtn); });
+		await flushAsync();
+		expect(apiCalls.filter((c) => c.endpoint === 'admin/update-user-note').at(-1)?.params).toEqual({
+			userId: 'me-1',
+			text: 'Mod updated',
+		});
+
+		const memoBox = el.querySelector('[data-pakki-user-memo="true"]');
+		expect(memoBox?.getAttribute('data-dirty')).toBe('false');
+		const memoTextarea = memoBox?.querySelector('textarea') as HTMLTextAreaElement;
+
+		act(() => { setInputVal(memoTextarea, 'Edited memo'); });
+		expect(memoBox?.getAttribute('data-dirty')).toBe('true');
+
+		const saveBtn = el.querySelector('[data-testid="pakki-memo-save"]') as HTMLButtonElement | null;
+		const revertBtn = el.querySelector('[data-testid="pakki-memo-revert"]') as HTMLButtonElement | null;
+		expect(saveBtn).not.toBeNull();
+		expect(revertBtn).not.toBeNull();
+
+		await act(async () => { clickEl(saveBtn); });
+		await flushAsync();
+		expect(memoTextarea.value).toBe('Edited memo');
+		expect(memoBox?.getAttribute('data-dirty')).toBe('true');
+
+		const okDialogBtn = Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.includes('OK'));
+		act(() => { clickEl(okDialogBtn); });
+		act(() => { clickEl(revertBtn); });
+		expect(memoTextarea.value).toBe('Initial memo');
+		expect(memoBox?.getAttribute('data-dirty')).toBe('false');
+
+		shouldFailMemo = false;
+		act(() => { setInputVal(memoTextarea, 'Saved memo'); });
+		const saveBtn2 = el.querySelector('[data-testid="pakki-memo-save"]') as HTMLButtonElement | null;
+		await act(async () => { clickEl(saveBtn2); });
+		await flushAsync();
+		expect(apiCalls.filter((c) => c.endpoint === 'users/update-memo').at(-1)?.params).toEqual({
+			userId: 'me-1',
+			memo: 'Saved memo',
+		});
+		expect(memoBox?.getAttribute('data-dirty')).toBe('false');
+	});
+});
+
+describe('PakkiUserTabs & excluded tab resolution', () => {
+	it('resolves excluded, removed, and unknown tabs cleanly to overview and exposes raw when devMode or explicit', () => {
+		expect(resolvePakkiUserTab(undefined)).toBe('overview');
+		expect(resolvePakkiUserTab('home')).toBe('overview');
+		expect(resolvePakkiUserTab('overview')).toBe('overview');
+		for (const excluded of [...REMOVED_USER_TABS, ...PAKKI_EXCLUDED_USER_TABS]) {
+			expect(resolvePakkiUserTab(excluded)).toBe('overview');
+		}
+		expect(resolvePakkiUserTab('unknown-tab')).toBe('overview');
+		expect(resolvePakkiUserTab('notes')).toBe('notes');
+		expect(resolvePakkiUserTab('reactions')).toBe('reactions');
+		expect(resolvePakkiUserTab('clips')).toBe('clips');
+		expect(resolvePakkiUserTab('lists')).toBe('lists');
+		expect(resolvePakkiUserTab('raw')).toBe('raw');
+	});
+
+	it('redirects excluded tabs to overview and renders notes, reactions, clips, lists, and raw tabs cleanly', async () => {
+		const targetUser = makeUserDetailed({ id: 'u-tabs', username: 'alice', name: 'Alice' });
+		const memberUser = makeUserLite({ id: 'u-mem', username: 'member', name: 'Member' });
+		const reactedNote = makeNote({ id: 'note-react', text: 'Reacted target note' });
+
+		const { apiCalls } = installRuntimeMock((endpoint) => {
+			if (endpoint === 'users/show') return targetUser;
+			if (endpoint === 'users/notes') return [makeNote({ id: 'n-user-1', text: 'User tab note' })];
+			if (endpoint === 'users/featured-notes') return [makeNote({ id: 'n-feat-1', text: 'Featured user note' })];
+			if (endpoint === 'users/reactions') {
+				return [{
+					id: 'rx-1',
+					createdAt: '2026-04-01T12:00:00.000Z',
+					user: targetUser,
+					type: '❤️',
+					note: reactedNote,
+				}];
+			}
+			if (endpoint === 'users/clips') {
+				return [{
+					id: 'clip-1',
+					createdAt: '2026-03-01T00:00:00.000Z',
+					lastClippedAt: '2026-04-01T00:00:00.000Z',
+					userId: targetUser.id,
+					user: targetUser,
+					name: 'Alice Bookmarks',
+					description: 'Useful posts',
+					isPublic: true,
+					favoritedCount: 1,
+					isFavorited: false,
+					notesCount: 7,
+				}];
+			}
+			if (endpoint === 'users/lists/list') {
+				return [{
+					id: 'list-1',
+					createdAt: '2026-03-01T00:00:00.000Z',
+					name: 'Friends',
+					userIds: [memberUser.id],
+					isPublic: true,
+				}];
+			}
+			return [];
+		});
+
+		// Excluded tab falls back to overview and replaces URL
+		const tbExcluded = makeTestBridge({ fullPath: '/@alice/achievements', devMode: false });
+		const elExcluded = mount(withProviders(
+			createElement(PakkiUserPage, { acct: 'alice', page: 'achievements' }),
+			{ bridge: tbExcluded.bridge },
+		));
+		await flushAsync();
+		expect(elExcluded.querySelector('[data-pakki-user-home-tab="u-tabs"]')).not.toBeNull();
+		expect(tbExcluded.navigate).toHaveBeenCalledWith('/@alice', { mode: 'replace' });
+		expect(elExcluded.textContent).not.toContain('Raw');
+
+		const elDev = mount(withProviders(
+			createElement(PakkiUserPage, { acct: 'alice' }),
+			{ bridge: makeTestBridge({ fullPath: '/@alice', devMode: true }).bridge },
+		));
+		await flushAsync();
+		expect(elDev.textContent).toContain('Raw');
+
+		const elRaw = mount(withProviders(
+			createElement(PakkiUserPage, { acct: 'alice', page: 'raw' }),
+			{ bridge: makeTestBridge({ fullPath: '/@alice/raw', devMode: false }).bridge },
+		));
+		await flushAsync();
+		expect(elRaw.querySelector('[data-pakki-user-tab-panel="raw"]')).not.toBeNull();
+		expect(elRaw.textContent).toContain('"u-tabs"');
+
+		const elNotes = mount(withProviders(createElement(PakkiUserTabs, { user: targetUser, tab: 'notes' })));
+		await flushAsync();
+		expect(elNotes.textContent).toContain('User tab note');
+		const featuredSubTab = Array.from(elNotes.querySelectorAll('button')).find((b) => b.textContent?.includes('Featured'));
+		await act(async () => { clickEl(featuredSubTab); });
+		await flushAsync();
+		expect(elNotes.textContent).toContain('Featured user note');
+
+		const filesSubTab = Array.from(elNotes.querySelectorAll('button')).find((b) => b.textContent?.includes('Files') || b.textContent?.includes('withFiles'));
+		await act(async () => { clickEl(filesSubTab); });
+		await flushAsync();
+		expect(apiCalls.filter((c) => c.endpoint === 'users/notes').at(-1)?.params).toMatchObject({
+			userId: 'u-tabs',
+			withFiles: true,
+		});
+
+		const elReactions = mount(withProviders(createElement(PakkiUserTabs, { user: targetUser, tab: 'reactions' })));
+		await flushAsync();
+		expect(elReactions.querySelector('[data-pakki-user-reaction="rx-1"]')).not.toBeNull();
+		expect(elReactions.textContent).toContain('Reacted target note');
+
+		const elClips = mount(withProviders(createElement(PakkiUserTabs, { user: targetUser, tab: 'clips' })));
+		await flushAsync();
+		expect(elClips.querySelector('[data-pakki-user-clip="clip-1"]')?.textContent).toContain('Alice Bookmarks');
+
+		// Own profile lists calls users/lists/list without userId; other user passes userId
+		const elListsOther = mount(withProviders(createElement(PakkiUserTabs, { user: targetUser, tab: 'lists' })));
+		await flushAsync();
+		expect(elListsOther.querySelector('[data-pakki-user-list-item="list-1"]')?.textContent).toContain('Friends');
+		expect(apiCalls.filter((c) => c.endpoint === 'users/lists/list').at(-1)?.params).toEqual({ userId: 'u-tabs' });
+
+		const selfUser = makeUserDetailed({ id: 'me-1', username: 'viewer', name: 'Viewer' });
+		mount(withProviders(createElement(PakkiUserTabs, { user: selfUser, tab: 'lists' })));
+		await flushAsync();
+		expect(apiCalls.filter((c) => c.endpoint === 'users/lists/list').at(-1)?.params).toEqual({});
+	});
+});
+
+describe('PakkiUserFollowPage pagination, visibility, and states', () => {
+	it('paginates following/followers via untilId with IntersectionObserver and Load more fallback, rendering PakkiUserCard', async () => {
+		const hostUser = makeUserDetailed({ id: 'u-host', username: 'alice', name: 'Alice' });
+		const page1Users = [
+			{ id: '0020', createdAt: '2026-04-02T00:00:00.000Z', followeeId: 'u-2', followerId: 'u-host', followee: makeUserDetailed({ id: 'u-2', username: 'bob', name: 'Bob' }) },
+			{ id: '0010', createdAt: '2026-04-01T00:00:00.000Z', followeeId: 'u-3', followerId: 'u-host', followee: makeUserDetailed({ id: 'u-3', username: 'carol', name: 'Carol' }) },
+		];
+		const page2Users = [
+			{ id: '0005', createdAt: '2026-03-31T00:00:00.000Z', followeeId: 'u-4', followerId: 'u-host', followee: makeUserDetailed({ id: 'u-4', username: 'dave', name: 'Dave' }) },
+		];
+
+		let observerCallback: ((entries: Array<{ isIntersecting: boolean }>) => void) | null = null;
+		const OriginalIO = window.IntersectionObserver;
+		class MockIntersectionObserver {
+			root = null;
+			rootMargin = '0px';
+			thresholds = [0];
+			constructor(cb: (entries: Array<{ isIntersecting: boolean }>) => void) {
+				observerCallback = cb;
+			}
+			observe = vi.fn();
+			disconnect = vi.fn();
+			unobserve = vi.fn();
+			takeRecords = vi.fn(() => []);
+		}
+		window.IntersectionObserver = MockIntersectionObserver as unknown as typeof IntersectionObserver;
+
+		try {
+			const { apiCalls } = installRuntimeMock((endpoint, params) => {
+				if (endpoint === 'users/show') return hostUser;
+				if (endpoint === 'users/following') {
+					if (params.untilId === '0010') return page2Users;
+					if (params.untilId === '0005') return [];
+					return page1Users;
+				}
+				return [];
+			});
+
+			const el = mount(withProviders(createElement(PakkiUserFollowPage, { acct: 'alice', mode: 'following' })));
+			await flushAsync();
+
+			expect(el.textContent).toContain('Bob');
+			expect(el.textContent).toContain('Carol');
+			expect(el.querySelectorAll('[data-pakki-follow-btn="true"]')).toHaveLength(2);
+
+			// Trigger IntersectionObserver pagination -> loads untilId='0010'
+			expect(observerCallback).not.toBeNull();
+			await act(async () => {
+				observerCallback?.([{ isIntersecting: true }]);
+			});
+			await flushAsync();
+
+			const followingCalls = apiCalls.filter((c) => c.endpoint === 'users/following');
+			expect(followingCalls[1]?.params).toMatchObject({ userId: 'u-host', untilId: '0010' });
+			expect(el.textContent).toContain('Dave');
+
+			const loadMoreBtn = el.querySelector('[data-pakki-infinite-sentinel="true"] button');
+			expect(loadMoreBtn).not.toBeNull();
+			await act(async () => { clickEl(loadMoreBtn); });
+			await flushAsync();
+			expect(apiCalls.filter((c) => c.endpoint === 'users/following')[2]?.params).toMatchObject({ untilId: '0005' });
+			expect(el.querySelector('[data-pakki-infinite-sentinel="true"]')).toBeNull();
+		} finally {
+			window.IntersectionObserver = OriginalIO;
+		}
+	});
+
+	it('handles private visibility, empty list, and retryable error states on followers mode', async () => {
+		const privateFollowersUser = makeUserDetailed({ id: 'u-priv', username: 'priv', followersVisibility: 'private' });
+		installRuntimeMock((endpoint) => (endpoint === 'users/show' ? privateFollowersUser : []));
+		const elPrivate = mount(withProviders(createElement(PakkiUserFollowPage, { acct: 'priv', mode: 'followers' })));
+		await flushAsync();
+		expect(elPrivate.querySelector('[data-pakki-follow-private="true"]')).not.toBeNull();
+
+		const publicUser = makeUserDetailed({ id: 'u-pub', username: 'pub', followersVisibility: 'public' });
+		let failFollowers = true;
+		installRuntimeMock((endpoint) => {
+			if (endpoint === 'users/show') return publicUser;
+			if (endpoint === 'users/followers') {
+				if (failFollowers) throw new Error('Server error');
+				return [];
+			}
+			return [];
+		});
+
+		const elErr = mount(withProviders(createElement(PakkiUserFollowPage, { acct: 'pub', mode: 'followers' })));
+		await flushAsync();
+		const errBox = elErr.querySelector('[data-pakki-result="error"]');
+		expect(errBox).not.toBeNull();
+
+		failFollowers = false;
+		await act(async () => { clickEl(errBox?.querySelector('button')); });
+		await flushAsync();
+		expect(elErr.querySelector('[data-pakki-result="empty"]')).not.toBeNull();
+	});
+});
