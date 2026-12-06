@@ -3,18 +3,20 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { schema as activeUsersSchema } from '@/core/chart/charts/entities/active-users.js';
-import { schema as apRequestSchema } from '@/core/chart/charts/entities/ap-request.js';
-import { schema as driveSchema } from '@/core/chart/charts/entities/drive.js';
-import { schema as federationSchema } from '@/core/chart/charts/entities/federation.js';
-import { schema as instanceSchema } from '@/core/chart/charts/entities/instance.js';
-import { schema as notesSchema } from '@/core/chart/charts/entities/notes.js';
-import { schema as perUserDriveSchema } from '@/core/chart/charts/entities/per-user-drive.js';
-import { schema as perUserFollowingSchema } from '@/core/chart/charts/entities/per-user-following.js';
-import { schema as perUserNotesSchema } from '@/core/chart/charts/entities/per-user-notes.js';
-import { schema as perUserPvSchema } from '@/core/chart/charts/entities/per-user-pv.js';
-import { schema as perUserReactionsSchema } from '@/core/chart/charts/entities/per-user-reactions.js';
-import { schema as usersSchema } from '@/core/chart/charts/entities/users.js';
+import {
+	activeUsersSchema,
+	apRequestSchema,
+	driveSchema,
+	federationSchema,
+	instanceSchema,
+	notesSchema,
+	perUserDriveSchema,
+	perUserFollowingSchema,
+	perUserNotesSchema,
+	perUserPvSchema,
+	perUserReactionsSchema,
+	usersSchema,
+} from '@/core/chart/entities.js';
 import { getJsonSchema } from '@/core/chart/core.js';
 import { p } from '@/misc/schema-dsl.js';
 import { chartEndpoint } from '@/server/api/endpoint-helpers.js';

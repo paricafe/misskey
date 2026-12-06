@@ -5,7 +5,7 @@
 
 import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { ChatRoomChannel } from './chat-room.js';
+import { ChatRoomChannel } from './feature-channels.js';
 
 function setup() {
 	const subscriber = new EventEmitter();

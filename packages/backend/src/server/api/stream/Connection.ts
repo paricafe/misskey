@@ -20,25 +20,7 @@ import { bindThis } from '@/decorators.js';
 import { NotificationService } from '@/core/NotificationService.js';
 import type { MiAccessToken } from '@/models/AccessToken.js';
 import type { MiUser } from '@/models/User.js';
-import { MainChannel } from '@/server/api/stream/channels/main.js';
-import { HomeTimelineChannel } from '@/server/api/stream/channels/home-timeline.js';
-import { LocalTimelineChannel } from '@/server/api/stream/channels/local-timeline.js';
-import { HybridTimelineChannel } from '@/server/api/stream/channels/hybrid-timeline.js';
-import { GlobalTimelineChannel } from '@/server/api/stream/channels/global-timeline.js';
-import { UserListChannel } from '@/server/api/stream/channels/user-list.js';
-import { ClipChannel } from '@/server/api/stream/channels/clip.js';
-import { HashtagChannel } from '@/server/api/stream/channels/hashtag.js';
-import { RoleTimelineChannel } from '@/server/api/stream/channels/role-timeline.js';
-import { AntennaChannel } from '@/server/api/stream/channels/antenna.js';
-import { ChannelChannel } from '@/server/api/stream/channels/channel.js';
-import { DriveChannel } from '@/server/api/stream/channels/drive.js';
-import { ServerStatsChannel } from '@/server/api/stream/channels/server-stats.js';
-import { QueueStatsChannel } from '@/server/api/stream/channels/queue-stats.js';
-import { AdminChannel } from '@/server/api/stream/channels/admin.js';
-import { ChatUserChannel } from '@/server/api/stream/channels/chat-user.js';
-import { ChatRoomChannel } from '@/server/api/stream/channels/chat-room.js';
-import { ReversiChannel } from '@/server/api/stream/channels/reversi.js';
-import { ReversiGameChannel } from '@/server/api/stream/channels/reversi-game.js';
+import { STREAM_CHANNEL_MAP } from '@/server/api/stream/channels/feature-channels.js';
 import type { ChannelRequest } from './channel.js';
 import type { ChannelConstructor } from './channel.js';
 import type Channel from './channel.js';
@@ -341,30 +323,10 @@ export default class Connection {
 
 	@bindThis
 	public getChannelConstructor(name: string): ChannelConstructor<boolean> {
-		switch (name) {
-			case 'main': return MainChannel;
-			case 'homeTimeline': return HomeTimelineChannel;
-			case 'localTimeline': return LocalTimelineChannel;
-			case 'hybridTimeline': return HybridTimelineChannel;
-			case 'globalTimeline': return GlobalTimelineChannel;
-			case 'userList': return UserListChannel;
-			case 'clip': return ClipChannel;
-			case 'hashtag': return HashtagChannel;
-			case 'roleTimeline': return RoleTimelineChannel;
-			case 'antenna': return AntennaChannel;
-			case 'channel': return ChannelChannel;
-			case 'drive': return DriveChannel;
-			case 'serverStats': return ServerStatsChannel;
-			case 'queueStats': return QueueStatsChannel;
-			case 'admin': return AdminChannel;
-			case 'chatUser': return ChatUserChannel;
-			case 'chatRoom': return ChatRoomChannel;
-			case 'reversi': return ReversiChannel;
-			case 'reversiGame': return ReversiGameChannel;
-
-			default:
-				throw new Error(`no such channel: ${name}`);
+		if (!Object.hasOwn(STREAM_CHANNEL_MAP, name)) {
+			throw new Error(`no such channel: ${name}`);
 		}
+		return STREAM_CHANNEL_MAP[name];
 	}
 
 	@bindThis

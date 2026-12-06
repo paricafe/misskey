@@ -20,18 +20,20 @@ import { CacheService } from '@/core/CacheService.js';
 import { CaptchaService } from '@/core/CaptchaService.js';
 import { ChannelFollowingService } from '@/core/ChannelFollowingService.js';
 import { ChannelMutingService } from '@/core/ChannelMutingService.js';
-import ActiveUsersChart from '@/core/chart/charts/active-users.js';
-import ApRequestChart from '@/core/chart/charts/ap-request.js';
-import DriveChart from '@/core/chart/charts/drive.js';
-import FederationChart from '@/core/chart/charts/federation.js';
-import InstanceChart from '@/core/chart/charts/instance.js';
-import NotesChart from '@/core/chart/charts/notes.js';
-import PerUserDriveChart from '@/core/chart/charts/per-user-drive.js';
-import PerUserFollowingChart from '@/core/chart/charts/per-user-following.js';
-import PerUserNotesChart from '@/core/chart/charts/per-user-notes.js';
-import PerUserPvChart from '@/core/chart/charts/per-user-pv.js';
-import PerUserReactionsChart from '@/core/chart/charts/per-user-reactions.js';
-import UsersChart from '@/core/chart/charts/users.js';
+import {
+	ActiveUsersChart,
+	ApRequestChart,
+	DriveChart,
+	FederationChart,
+	InstanceChart,
+	NotesChart,
+	PerUserDriveChart,
+	PerUserFollowingChart,
+	PerUserNotesChart,
+	PerUserPvChart,
+	PerUserReactionsChart,
+	UsersChart,
+} from '@/core/chart/charts.js';
 import { ChatService } from '@/core/ChatService.js';
 import { ClipService } from '@/core/ClipService.js';
 import { CustomEmojiService } from '@/core/CustomEmojiService.js';

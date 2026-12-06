@@ -11,14 +11,13 @@ import type { Mocked } from 'vitest';
 import * as lolex from '@sinonjs/fake-timers';
 import { DataSource } from 'typeorm';
 import * as Redis from 'ioredis';
-import TestChart from '@/core/chart/charts/test.js';
-import TestGroupedChart from '@/core/chart/charts/test-grouped.js';
-import TestUniqueChart from '@/core/chart/charts/test-unique.js';
-import TestIntersectionChart from '@/core/chart/charts/test-intersection.js';
-import { entity as TestChartEntity } from '@/core/chart/charts/entities/test.js';
-import { entity as TestGroupedChartEntity } from '@/core/chart/charts/entities/test-grouped.js';
-import { entity as TestUniqueChartEntity } from '@/core/chart/charts/entities/test-unique.js';
-import { entity as TestIntersectionChartEntity } from '@/core/chart/charts/entities/test-intersection.js';
+import { TestChart, TestGroupedChart, TestUniqueChart, TestIntersectionChart } from '@/core/chart/test-charts.js';
+import {
+	testChartEntity as TestChartEntity,
+	testGroupedChartEntity as TestGroupedChartEntity,
+	testUniqueChartEntity as TestUniqueChartEntity,
+	testIntersectionChartEntity as TestIntersectionChartEntity,
+} from '@/core/chart/entities.js';
 import { loadConfig } from '@/config.js';
 import Logger from '@/logger.js';
 

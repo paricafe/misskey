@@ -5,8 +5,10 @@
 
 import * as nestedProperty from 'nested-property';
 import { EntitySchema, LessThan, Between } from 'typeorm';
+import type * as Redis from 'ioredis';
 import { dateUTC, isTimeSame, isTimeBefore, subtractTime, addTime } from '@/misc/prelude/time.js';
 import { sqlStringEscape } from '@/misc/sql-string-escape.js';
+import { acquireChartInsertLock } from '@/misc/distributed-lock.js';
 import type Logger from '@/logger.js';
 import { bindThis } from '@/decorators.js';
 import { MiRepository, miRepository } from '@/models/_.js';
@@ -17,58 +19,54 @@ const UNIQUE_TEMP_COLUMN_PREFIX = 'unique_temp___' as const;
 const COLUMN_DELIMITER = '_' as const;
 
 type ValueRange = 'big' | 'medium' | 'small';
+type Span = 'hour' | 'day';
+type BaseRow = { id: number; group?: string | null; date: number; };
 
 type Schema = Record<string, {
 	uniqueIncrement?: boolean;
-
 	intersection?: string[] | ReadonlyArray<string>;
-
 	range?: ValueRange;
-
 	accumulate?: boolean;
 }>;
 
 type KeyToColumnName<T extends string> = T extends `${infer R1}.${infer R2}` ? `${R1}${typeof COLUMN_DELIMITER}${KeyToColumnName<R2>}` : T;
+type Columns<S extends Schema> = { [K in keyof S as `${typeof COLUMN_PREFIX}${KeyToColumnName<string & K>}`]: number; };
+type TempColumnsForUnique<S extends Schema> = { [K in keyof S as `${typeof UNIQUE_TEMP_COLUMN_PREFIX}${KeyToColumnName<string & K>}`]: S[K]['uniqueIncrement'] extends true ? string[] : never; };
+type RawRecord<S extends Schema> = BaseRow & TempColumnsForUnique<S> & Columns<S>;
+type Commit<S extends Schema> = { [K in keyof S]?: S[K]['uniqueIncrement'] extends true ? string[] : number; };
+export type KVs<S extends Schema> = { [K in keyof S]: number; };
+type ChartResult<T extends Schema> = { [P in keyof T]: number[]; };
 
-type Columns<S extends Schema> = {
-	[K in keyof S as `${typeof COLUMN_PREFIX}${KeyToColumnName<string & K>}`]: number;
+type UnionToIntersection<T> = (T extends any ? (x: T) => any : never) extends (x: infer R) => any ? R : never;
+type UnflattenSingleton<K extends string, V> = K extends `${infer A}.${infer B}` ? { [_ in A]: UnflattenSingleton<B, V>; } : { [_ in K]: V; };
+type Unflatten<T extends Record<string, any>> = UnionToIntersection<{ [K in Extract<keyof T, string>]: UnflattenSingleton<K, T[K]>; }[Extract<keyof T, string>]>;
+type ToJsonSchema<S> = {
+	type: 'object';
+	properties: { [K in keyof S]: S[K] extends number[] ? { type: 'array'; items: { type: 'number'; }; } : ToJsonSchema<S[K]>; };
+	required: (keyof S)[];
 };
 
-type TempColumnsForUnique<S extends Schema> = {
-	[K in keyof S as `${typeof UNIQUE_TEMP_COLUMN_PREFIX}${KeyToColumnName<string & K>}`]: S[K]['uniqueIncrement'] extends true ? string[] : never;
-};
+const colKey = (k: string, prefix: string = COLUMN_PREFIX) => prefix + k.replaceAll('.', COLUMN_DELIMITER);
+const camelToSnake = (str: string) => str.replace(/([A-Z])/g, s => '_' + s.charAt(0).toLowerCase());
+const toTimestamp = (x: Date) => Math.floor(x.getTime() / 1000);
+const parseDate = (d: Date): [number, number, number, number, number, number, number] => [
+	d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds(),
+];
 
-type RawRecord<S extends Schema> = {
-	id: number;
-
-	group?: string | null;
-
-	date: number;
-} & TempColumnsForUnique<S> & Columns<S>;
-
-const camelToSnake = (str: string): string => {
-	return str.replace(/([A-Z])/g, s => '_' + s.charAt(0).toLowerCase());
-};
-
-const removeDuplicates = (array: any[]) => Array.from(new Set(array));
-
-const COLUMN_RANGE_LIMITS = {
+const RANGE_LIMITS = {
 	small: { min: -32768, max: 32767 },
 	medium: { min: -2147483648, max: 2147483647 },
 } as const satisfies Partial<Record<ValueRange, { min: number; max: number; }>>;
 
-const getColumnRangeLimit = (range?: ValueRange): { min: number; max: number; } | null => {
-	return range === 'big' ? null : COLUMN_RANGE_LIMITS[range ?? 'medium'];
+const getRangeLimit = (range?: ValueRange) => range === 'big' ? null : RANGE_LIMITS[range ?? 'medium'];
+
+const clampToRange = (value: number, range?: ValueRange): number => {
+	const limit = getRangeLimit(range);
+	return limit == null ? value : Math.min(Math.max(value, limit.min), limit.max);
 };
 
-const clampToColumnRange = (value: number, range?: ValueRange): number => {
-	const limit = getColumnRangeLimit(range);
-	if (limit == null) return value;
-	return Math.min(Math.max(value, limit.min), limit.max);
-};
-
-const buildIncrementExpression = (columnName: string, value: number, range?: ValueRange): string => {
-	const limit = getColumnRangeLimit(range);
+const buildIncrementSql = (columnName: string, value: number, range?: ValueRange): string => {
+	const limit = getRangeLimit(range);
 	if (limit == null) {
 		return value > 0 ? `"${columnName}" + ${value}` : `"${columnName}" - ${Math.abs(value)}`;
 	}
@@ -77,190 +75,68 @@ const buildIncrementExpression = (columnName: string, value: number, range?: Val
 		: `GREATEST("${columnName}"::bigint - ${Math.abs(value)}, ${limit.min})`;
 };
 
-type Commit<S extends Schema> = {
-	[K in keyof S]?: S[K]['uniqueIncrement'] extends true ? string[] : number;
-};
-
-export type KVs<S extends Schema> = {
-	[K in keyof S]: number;
-};
-
-type ChartResult<T extends Schema> = {
-	[P in keyof T]: number[];
-};
-
-type UnionToIntersection<T> = (T extends any ? (x: T) => any : never) extends (x: infer R) => any ? R : never;
-
-type UnflattenSingleton<K extends string, V> = K extends `${infer A}.${infer B}`
-	? { [_ in A]: UnflattenSingleton<B, V>; }
-	: { [_ in K]: V; };
-
-type Unflatten<T extends Record<string, any>> = UnionToIntersection<
-	{
-		[K in Extract<keyof T, string>]: UnflattenSingleton<K, T[K]>;
-	}[Extract<keyof T, string>]
->;
-
-type ToJsonSchema<S> = {
-	type: 'object';
-	properties: {
-		[K in keyof S]: S[K] extends number[] ? { type: 'array'; items: { type: 'number'; }; } : ToJsonSchema<S[K]>;
-	},
-	required: (keyof S)[];
-};
-
 export function getJsonSchema<S extends Schema>(schema: S): ToJsonSchema<Unflatten<ChartResult<S>>> {
 	const unflatten = (str: string, parent: Record<string, any>) => {
-		const keys = str.split('.');
-		const key = keys.shift();
-		const nextKey = keys[0];
-
+		const [key, ...rest] = str.split('.');
 		if (key == null) return;
-
 		if (parent.properties[key] == null) {
-			parent.properties[key] = nextKey ? {
-				type: 'object',
-				properties: {},
-				required: [],
-			} : {
-				type: 'array',
-				items: {
-					type: 'number',
-				},
-			};
+			parent.properties[key] = rest.length > 0
+				? { type: 'object', properties: {}, required: [] }
+				: { type: 'array', items: { type: 'number' } };
 		}
-
-		if (nextKey) unflatten(keys.join('.'), parent.properties[key] as Record<string, any>);
+		if (rest.length > 0) unflatten(rest.join('.'), parent.properties[key] as Record<string, any>);
 	};
 
-	const jsonSchema = {
-		type: 'object',
-		properties: {} as Record<string, unknown>,
-		required: [],
-	};
-
-	for (const k in schema) {
-		unflatten(k, jsonSchema);
-	}
-
+	const jsonSchema = { type: 'object', properties: {} as Record<string, unknown>, required: [] };
+	for (const k in schema) unflatten(k, jsonSchema);
 	return jsonSchema as ToJsonSchema<Unflatten<ChartResult<S>>>;
 }
 
 // eslint-disable-next-line import/no-default-export
 export default abstract class Chart<T extends Schema> {
 	private logger: Logger;
-
 	public schema: T;
-
 	private name: string;
-	private buffer: {
-		diff: Commit<T>;
-		group: string | null;
-	}[] = [];
-	private repositoryForHour: Repository<{ id: number; group?: string | null; date: number; }> & MiRepository<{ id: number; group?: string | null; date: number; }>;
-	private repositoryForDay: Repository<{ id: number; group?: string | null; date: number; }> & MiRepository<{ id: number; group?: string | null; date: number; }>;
+	private buffer: { diff: Commit<T>; group: string | null; }[] = [];
+	private repositoryForHour: Repository<BaseRow> & MiRepository<BaseRow>;
+	private repositoryForDay: Repository<BaseRow> & MiRepository<BaseRow>;
+	private lock: (key: string) => Promise<() => void>;
 
-	protected abstract tickMajor(group: string | null): Promise<Partial<KVs<T>>>;
+	protected async tickMajor(_group: string | null): Promise<Partial<KVs<T>>> { return {}; }
+	protected async tickMinor(_group: string | null): Promise<Partial<KVs<T>>> { return {}; }
 
-	protected abstract tickMinor(group: string | null): Promise<Partial<KVs<T>>>;
-
-	private static convertSchemaToColumnDefinitions(schema: Schema): Record<string, { type: string; array?: boolean; default?: any; }> {
-		const columns = {} as Record<string, { type: string; array?: boolean; default?: any; }>;
+	public static schemaToEntity(name: string, schema: Schema, grouped = false): { hour: EntitySchema; day: EntitySchema; } {
+		const columns: Record<string, { type: string; array?: boolean; default?: any; }> = {};
 		for (const [k, v] of Object.entries(schema)) {
-			const name = k.replaceAll('.', COLUMN_DELIMITER);
 			const type = v.range === 'big' ? 'bigint' : v.range === 'small' ? 'smallint' : 'integer';
 			if (v.uniqueIncrement) {
-				columns[UNIQUE_TEMP_COLUMN_PREFIX + name] = {
-					type: 'varchar',
-					array: true,
-					default: '{}',
-				};
-				columns[COLUMN_PREFIX + name] = {
-					type,
-					default: 0,
-				};
-			} else {
-				columns[COLUMN_PREFIX + name] = {
-					type,
-					default: 0,
-				};
+				columns[colKey(k, UNIQUE_TEMP_COLUMN_PREFIX)] = { type: 'varchar', array: true, default: '{}' };
 			}
+			columns[colKey(k)] = { type, default: 0 };
 		}
-		return columns;
-	}
 
-	private static dateToTimestamp(x: Date): number {
-		return Math.floor(x.getTime() / 1000);
-	}
-
-	private static parseDate(date: Date): [number, number, number, number, number, number, number] {
-		const y = date.getUTCFullYear();
-		const m = date.getUTCMonth();
-		const d = date.getUTCDate();
-		const h = date.getUTCHours();
-		const _m = date.getUTCMinutes();
-		const _s = date.getUTCSeconds();
-		const _ms = date.getUTCMilliseconds();
-
-		return [y, m, d, h, _m, _s, _ms];
-	}
-
-	private static getCurrentDate() {
-		return Chart.parseDate(new Date());
-	}
-
-	public static schemaToEntity(name: string, schema: Schema, grouped = false): {
-		hour: EntitySchema,
-		day: EntitySchema,
-	} {
-		const createEntity = (span: 'hour' | 'day'): EntitySchema => new EntitySchema({
-			name:
-				span === 'hour' ? `ChartX${name}` :
-				span === 'day' ? `ChartDayX${name}` :
-				new Error('not happen') as never,
-			tableName:
-				span === 'hour' ? `__chart__${camelToSnake(name)}` :
-				span === 'day' ? `__chart_day__${camelToSnake(name)}` :
-				new Error('not happen') as never,
+		const uniqueCols = grouped ? ['date', 'group'] : ['date'];
+		const snake = camelToSnake(name);
+		const createEntity = (span: Span) => new EntitySchema({
+			name: `${span === 'hour' ? 'ChartX' : 'ChartDayX'}${name}`,
+			tableName: `${span === 'hour' ? '__chart__' : '__chart_day__'}${snake}`,
 			columns: {
-				id: {
-					type: 'integer',
-					primary: true,
-					generated: true,
-				},
-				date: {
-					type: 'integer',
-				},
-				...(grouped ? {
-					group: {
-						type: 'varchar',
-						length: 128,
-					},
-				} : {}),
-				...Chart.convertSchemaToColumnDefinitions(schema),
+				id: { type: 'integer', primary: true, generated: true },
+				date: { type: 'integer' },
+				...(grouped ? { group: { type: 'varchar', length: 128 } } : {}),
+				...columns,
 			},
-			indices: [{
-				columns: grouped ? ['date', 'group'] : ['date'],
-				unique: true,
-			}],
-			uniques: [{
-				columns: grouped ? ['date', 'group'] : ['date'],
-			}],
-			relations: {
-			},
+			indices: [{ columns: uniqueCols, unique: true }],
+			uniques: [{ columns: uniqueCols }],
+			relations: {},
 		});
 
-		return {
-			hour: createEntity('hour'),
-			day: createEntity('day'),
-		};
+		return { hour: createEntity('hour'), day: createEntity('day') };
 	}
-
-	private lock: (key: string) => Promise<() => void>;
 
 	constructor(
 		db: DataSource,
-		lock: (key: string) => Promise<() => void>,
+		lockOrRedis: ((key: string) => Promise<() => void>) | Redis.Redis,
 		logger: Logger,
 		name: string,
 		schema: T,
@@ -268,19 +144,25 @@ export default abstract class Chart<T extends Schema> {
 	) {
 		this.name = name;
 		this.schema = schema;
-		this.lock = lock;
+		this.lock = typeof lockOrRedis === 'function' ? lockOrRedis : (k) => acquireChartInsertLock(lockOrRedis, k);
 		this.logger = logger;
 
 		const { hour, day } = Chart.schemaToEntity(name, schema, grouped);
-		this.repositoryForHour = db.getRepository<{ id: number; group?: string | null; date: number; }>(hour).extend(miRepository as MiRepository<{ id: number; group?: string | null; date: number; }>);
-		this.repositoryForDay = db.getRepository<{ id: number; group?: string | null; date: number; }>(day).extend(miRepository as MiRepository<{ id: number; group?: string | null; date: number; }>);
+		this.repositoryForHour = db.getRepository<BaseRow>(hour).extend(miRepository as MiRepository<BaseRow>);
+		this.repositoryForDay = db.getRepository<BaseRow>(day).extend(miRepository as MiRepository<BaseRow>);
+	}
+
+	private repo(span: Span) {
+		return span === 'hour' ? this.repositoryForHour : this.repositoryForDay;
 	}
 
 	@bindThis
 	private convertRawRecord(x: RawRecord<T>): KVs<T> {
-		const kvs = {} as Record<string, number>;
-		for (const k of Object.keys(x).filter((k) => k.startsWith(COLUMN_PREFIX)) as (keyof Columns<T>)[]) {
-			kvs[(k as string).substring(COLUMN_PREFIX.length).split(COLUMN_DELIMITER).join('.')] = x[k] as unknown as number;
+		const kvs: Record<string, number> = {};
+		for (const k of Object.keys(x)) {
+			if (k.startsWith(COLUMN_PREFIX)) {
+				kvs[k.substring(COLUMN_PREFIX.length).split(COLUMN_DELIMITER).join('.')] = x[k as keyof RawRecord<T>] as number;
+			}
 		}
 		return kvs as KVs<T>;
 	}
@@ -288,95 +170,50 @@ export default abstract class Chart<T extends Schema> {
 	@bindThis
 	private getNewLog(latest: KVs<T> | null): KVs<T> {
 		const log = {} as Record<keyof T, number>;
-		for (const [k, v] of Object.entries(this.schema) as ([keyof typeof this['schema'], this['schema'][string]])[]) {
-			if (v.accumulate && latest) {
-				log[k] = latest[k];
-			} else {
-				log[k] = 0;
-			}
+		for (const [k, v] of Object.entries(this.schema) as ([keyof T, T[string]])[]) {
+			log[k] = v.accumulate && latest ? latest[k] : 0;
 		}
 		return log as KVs<T>;
 	}
 
 	@bindThis
-	private getLatestLog(group: string | null, span: 'hour' | 'day'): Promise<RawRecord<T> | null> {
-		const repository =
-			span === 'hour' ? this.repositoryForHour :
-			span === 'day' ? this.repositoryForDay :
-			new Error('not happen') as never;
-
-		return repository.findOne({
-			where: group ? {
-				group: group,
-			} : {},
-			order: {
-				date: -1,
-			},
+	private getLatestLog(group: string | null, span: Span): Promise<RawRecord<T> | null> {
+		return this.repo(span).findOne({
+			where: group ? { group } : {},
+			order: { date: -1 },
 		}).then(x => x ?? null) as Promise<RawRecord<T> | null>;
 	}
 
 	@bindThis
-	private async claimCurrentLog(group: string | null, span: 'hour' | 'day'): Promise<RawRecord<T>> {
-		const [y, m, d, h] = Chart.getCurrentDate();
+	private async claimCurrentLog(group: string | null, span: Span): Promise<RawRecord<T>> {
+		const [y, m, d, h] = parseDate(new Date());
+		const date = toTimestamp(dateUTC(span === 'hour' ? [y, m, d, h] : [y, m, d]));
+		const where = { date, ...(group ? { group } : {}) };
+		const repository = this.repo(span);
 
-		const current = dateUTC(
-			span === 'hour' ? [y, m, d, h] :
-			span === 'day' ? [y, m, d] :
-			new Error('not happen') as never);
-
-		const repository =
-			span === 'hour' ? this.repositoryForHour :
-			span === 'day' ? this.repositoryForDay :
-			new Error('not happen') as never;
-
-		const currentLog = await repository.findOneBy({
-			date: Chart.dateToTimestamp(current),
-			...(group ? { group: group } : {}),
-		}) as RawRecord<T> | undefined;
-
-		if (currentLog != null) {
-			return currentLog;
-		}
-
-		let log: RawRecord<T>;
-		let data: KVs<T>;
+		const existing = await repository.findOneBy(where) as RawRecord<T> | undefined;
+		if (existing != null) return existing;
 
 		const latest = await this.getLatestLog(group, span);
+		const data = latest != null
+			? this.getNewLog(this.convertRawRecord(latest))
+			: (() => {
+				this.logger.info(`${this.name + (group ? `:${group}` : '')}(${span}): Initial commit created`);
+				return this.getNewLog(null);
+			})();
 
-		if (latest != null) {
-			data = this.getNewLog(this.convertRawRecord(latest));
-		} else {
-			data = this.getNewLog(null);
-
-			this.logger.info(`${this.name + (group ? `:${group}` : '')}(${span}): Initial commit created`);
-		}
-
-		const date = Chart.dateToTimestamp(current);
-		const lockKey = group ? `${this.name}:${date}:${span}:${group}` : `${this.name}:${date}:${span}`;
-
-		const unlock = await this.lock(lockKey);
+		const unlock = await this.lock(group ? `${this.name}:${date}:${span}:${group}` : `${this.name}:${date}:${span}`);
 		try {
-			const currentLog = await repository.findOneBy({
-				date: date,
-				...(group ? { group: group } : {}),
-			}) as RawRecord<T> | undefined;
+			const current = await repository.findOneBy(where) as RawRecord<T> | undefined;
+			if (current != null) return current;
 
-			if (currentLog != null) return currentLog;
-
-			const columns = {} as Record<string, number | unknown[]>;
+			const columns: Record<string, number | unknown[]> = {};
 			for (const [k, v] of Object.entries(data)) {
-				const name = k.replaceAll('.', COLUMN_DELIMITER);
-				columns[COLUMN_PREFIX + name] = v;
+				columns[colKey(k)] = v;
 			}
 
-			log = await repository.insertOne({
-				date: date,
-				...(group ? { group: group } : {}),
-				...columns,
-			}) as RawRecord<T>;
-
+			const log = await repository.insertOne({ ...where, ...columns }) as RawRecord<T>;
 			this.logger.info(`${this.name + (group ? `:${group}` : '')}(${span}): New commit created`);
-
 			return log;
 		} finally {
 			await unlock();
@@ -387,9 +224,7 @@ export default abstract class Chart<T extends Schema> {
 		for (const [k, v] of Object.entries(diff)) {
 			if (v == null || v === 0 || (Array.isArray(v) && v.length === 0)) delete diff[k];
 		}
-		this.buffer.push({
-			diff, group,
-		});
+		this.buffer.push({ diff, group });
 	}
 
 	@bindThis
@@ -403,140 +238,95 @@ export default abstract class Chart<T extends Schema> {
 		this.buffer = [];
 
 		const update = async (logHour: RawRecord<T>, logDay: RawRecord<T>): Promise<void> => {
-			const finalDiffs = {} as Record<string, number | string[]>;
-
-			for (const diff of buffer.filter(q => q.group == null || (q.group === logHour.group)).map(q => q.diff)) {
+			const finalDiffs: Record<string, number | string[]> = {};
+			for (const { diff } of buffer.filter(q => q.group == null || q.group === logHour.group)) {
 				for (const [k, v] of Object.entries(diff)) {
 					if (finalDiffs[k] == null) {
 						finalDiffs[k] = v;
+					} else if (typeof finalDiffs[k] === 'number') {
+						(finalDiffs[k] as number) += v as number;
 					} else {
-						if (typeof finalDiffs[k] === 'number') {
-							(finalDiffs[k] as number) += v as number;
-						} else {
-							(finalDiffs[k] as string[]) = (finalDiffs[k] as string[]).concat(v);
-						}
+						finalDiffs[k] = (finalDiffs[k] as string[]).concat(v as string[]);
 					}
 				}
 			}
 
-			const queryForHour: Record<keyof RawRecord<T>, number | (() => string)> = {} as any;
-			const queryForDay: Record<keyof RawRecord<T>, number | (() => string)> = {} as any;
+			const queryForHour = {} as Record<string, any>;
+			const queryForDay = {} as Record<string, any>;
+			const uniqueSet = (log: RawRecord<T>, key: string) => {
+				const tempCol = colKey(key, UNIQUE_TEMP_COLUMN_PREFIX) as keyof RawRecord<T>;
+				const vals = finalDiffs[key] as string[] | undefined;
+				return new Set([...(vals ?? []), ...(log[tempCol] as unknown as string[])]);
+			};
+
 			for (const [k, v] of Object.entries(finalDiffs)) {
 				if (typeof v === 'number') {
-					const name = COLUMN_PREFIX + k.replaceAll('.', COLUMN_DELIMITER) as string & keyof Columns<T>;
 					if (v !== 0) {
-						const exp = buildIncrementExpression(name, v, this.schema[k].range);
+						const name = colKey(k);
+						const exp = buildIncrementSql(name, v, this.schema[k].range);
 						queryForHour[name] = () => exp;
 						queryForDay[name] = () => exp;
 					}
 				} else if (Array.isArray(v) && v.length > 0) {
-					const tempColumnName = UNIQUE_TEMP_COLUMN_PREFIX + k.replaceAll('.', COLUMN_DELIMITER) as string & keyof TempColumnsForUnique<T>;
-					const itemsForHour = v.filter(item => !(logHour[tempColumnName] as unknown as string[]).includes(item)).map(item => sqlStringEscape(item));
-					const itemsForDay = v.filter(item => !(logDay[tempColumnName] as unknown as string[]).includes(item)).map(item => sqlStringEscape(item));
-					if (itemsForHour.length > 0) queryForHour[tempColumnName] = () => `array_cat("${tempColumnName}", ARRAY[${itemsForHour.join(',')}]::varchar[])`;
-					if (itemsForDay.length > 0) queryForDay[tempColumnName] = () => `array_cat("${tempColumnName}", ARRAY[${itemsForDay.join(',')}]::varchar[])`;
+					const tempCol = colKey(k, UNIQUE_TEMP_COLUMN_PREFIX) as keyof TempColumnsForUnique<T>;
+					const addItems = (log: RawRecord<T>, query: Record<string, any>) => {
+						const items = v.filter(item => !(log[tempCol] as unknown as string[]).includes(item)).map(sqlStringEscape);
+						if (items.length > 0) query[tempCol] = () => `array_cat("${String(tempCol)}", ARRAY[${items.join(',')}]::varchar[])`;
+					};
+					addItems(logHour, queryForHour);
+					addItems(logDay, queryForDay);
 				}
-			}
 
-			for (const [k, v] of Object.entries(finalDiffs)) {
 				if (this.schema[k].uniqueIncrement) {
-					const name = COLUMN_PREFIX + k.replaceAll('.', COLUMN_DELIMITER) as keyof Columns<T>;
-					const tempColumnName = UNIQUE_TEMP_COLUMN_PREFIX + k.replaceAll('.', COLUMN_DELIMITER) as keyof TempColumnsForUnique<T>;
-					const cardinalityOfHour = new Set([...(v as string[]), ...(logHour[tempColumnName] as unknown as string[])]).size;
-					const cardinalityOfDay = new Set([...(v as string[]), ...(logDay[tempColumnName] as unknown as string[])]).size;
-					queryForHour[name] = clampToColumnRange(cardinalityOfHour, this.schema[k].range);
-					queryForDay[name] = clampToColumnRange(cardinalityOfDay, this.schema[k].range);
+					const name = colKey(k);
+					queryForHour[name] = clampToRange(uniqueSet(logHour, k).size, this.schema[k].range);
+					queryForDay[name] = clampToRange(uniqueSet(logDay, k).size, this.schema[k].range);
 				}
 			}
 
 			for (const [k, v] of Object.entries(this.schema)) {
-				const intersection = v.intersection;
-				if (intersection) {
-					const name = COLUMN_PREFIX + k.replaceAll('.', COLUMN_DELIMITER) as keyof Columns<T>;
-					const firstKey = intersection[0];
-					const firstTempColumnName = UNIQUE_TEMP_COLUMN_PREFIX + firstKey.replaceAll('.', COLUMN_DELIMITER) as keyof TempColumnsForUnique<T>;
-					const firstValues = finalDiffs[firstKey] as string[] | undefined;
-					const currentValuesForHour = new Set([...(firstValues ?? []), ...(logHour[firstTempColumnName] as unknown as string[])]);
-					const currentValuesForDay = new Set([...(firstValues ?? []), ...(logDay[firstTempColumnName] as unknown as string[])]);
-					for (let i = 1; i < intersection.length; i++) {
-						const targetKey = intersection[i];
-						const targetTempColumnName = UNIQUE_TEMP_COLUMN_PREFIX + targetKey.replaceAll('.', COLUMN_DELIMITER) as keyof TempColumnsForUnique<T>;
-						const targetValues = finalDiffs[targetKey] as string[] | undefined;
-						const targetValuesForHour = new Set([...(targetValues ?? []), ...(logHour[targetTempColumnName] as unknown as string[])]);
-						const targetValuesForDay = new Set([...(targetValues ?? []), ...(logDay[targetTempColumnName] as unknown as string[])]);
-						currentValuesForHour.forEach(v => {
-							if (!targetValuesForHour.has(v)) currentValuesForHour.delete(v);
-						});
-						currentValuesForDay.forEach(v => {
-							if (!targetValuesForDay.has(v)) currentValuesForDay.delete(v);
-						});
+				if (!v.intersection) continue;
+				const name = colKey(k);
+				const intersect = (log: RawRecord<T>) => {
+					const cur = uniqueSet(log, v.intersection![0]);
+					for (let i = 1; i < v.intersection!.length; i++) {
+						const next = uniqueSet(log, v.intersection![i]);
+						for (const item of cur) if (!next.has(item)) cur.delete(item);
 					}
-					queryForHour[name] = clampToColumnRange(currentValuesForHour.size, v.range);
-					queryForDay[name] = clampToColumnRange(currentValuesForDay.size, v.range);
-				}
+					return clampToRange(cur.size, v.range);
+				};
+				queryForHour[name] = intersect(logHour);
+				queryForDay[name] = intersect(logDay);
 			}
 
 			await Promise.all([
-				this.repositoryForHour.createQueryBuilder()
-					.update()
-					.set(queryForHour as any)
-					.where('id = :id', { id: logHour.id })
-					.execute(),
-				this.repositoryForDay.createQueryBuilder()
-					.update()
-					.set(queryForDay as any)
-					.where('id = :id', { id: logDay.id })
-					.execute(),
+				this.repositoryForHour.createQueryBuilder().update().set(queryForHour).where('id = :id', { id: logHour.id }).execute(),
+				this.repositoryForDay.createQueryBuilder().update().set(queryForDay).where('id = :id', { id: logDay.id }).execute(),
 			]);
-
 			this.logger.info(`${this.name + (logHour.group ? `:${logHour.group}` : '')}: Updated`);
 		};
 
-		const groups = removeDuplicates(buffer.map(log => log.group));
-
-		await Promise.all(
-			groups.map(group =>
-				Promise.all([
-					this.claimCurrentLog(group, 'hour'),
-					this.claimCurrentLog(group, 'day'),
-				]).then(([logHour, logDay]) =>
-					update(logHour, logDay))));
+		const groups = Array.from(new Set(buffer.map(log => log.group)));
+		await Promise.all(groups.map(async group => {
+			const [logHour, logDay] = await Promise.all([this.claimCurrentLog(group, 'hour'), this.claimCurrentLog(group, 'day')]);
+			await update(logHour, logDay);
+		}));
 	}
 
 	@bindThis
 	public async tick(major: boolean, group: string | null = null): Promise<void> {
 		const data = major ? await this.tickMajor(group) : await this.tickMinor(group);
-
-		const columns = {} as Record<keyof Columns<T>, number>;
-		for (const [k, v] of Object.entries(data) as ([keyof typeof data, number])[]) {
-			const name = COLUMN_PREFIX + (k as string).replaceAll('.', COLUMN_DELIMITER) as keyof Columns<T>;
-			columns[name] = clampToColumnRange(v, this.schema[k as string].range);
+		const columns = {} as Record<string, number>;
+		for (const [k, v] of Object.entries(data) as ([string, number])[]) {
+			columns[colKey(k)] = clampToRange(v, this.schema[k].range);
 		}
+		if (Object.keys(columns).length === 0) return;
 
-		if (Object.keys(columns).length === 0) {
-			return;
-		}
-
-		const update = async (logHour: RawRecord<T>, logDay: RawRecord<T>): Promise<void> => {
-			await Promise.all([
-				this.repositoryForHour.createQueryBuilder()
-					.update()
-					.set(columns)
-					.where('id = :id', { id: logHour.id })
-					.execute(),
-				this.repositoryForDay.createQueryBuilder()
-					.update()
-					.set(columns)
-					.where('id = :id', { id: logDay.id })
-					.execute(),
-			]);
-		};
-
-		return Promise.all([
-			this.claimCurrentLog(group, 'hour'),
-			this.claimCurrentLog(group, 'day'),
-		]).then(([logHour, logDay]) =>
-			update(logHour, logDay));
+		const [logHour, logDay] = await Promise.all([this.claimCurrentLog(group, 'hour'), this.claimCurrentLog(group, 'day')]);
+		await Promise.all([
+			this.repositoryForHour.createQueryBuilder().update().set(columns as any).where('id = :id', { id: logHour.id }).execute(),
+			this.repositoryForDay.createQueryBuilder().update().set(columns as any).where('id = :id', { id: logDay.id }).execute(),
+		]);
 	}
 
 	@bindThis
@@ -546,136 +336,73 @@ export default abstract class Chart<T extends Schema> {
 
 	@bindThis
 	public async clean(): Promise<void> {
-		const current = dateUTC(Chart.getCurrentDate());
-
-		const gt = Chart.dateToTimestamp(current) - (60 * 60 * 24 * 3);
-		const lt = Chart.dateToTimestamp(current) - (60 * 60 * 24);
-
-		const columns = {} as Record<keyof TempColumnsForUnique<T>, []>;
+		const now = toTimestamp(dateUTC(parseDate(new Date())));
+		const gt = now - 60 * 60 * 24 * 3;
+		const lt = now - 60 * 60 * 24;
+		const columns = {} as Record<string, []>;
 		for (const [k, v] of Object.entries(this.schema)) {
-			if (v.uniqueIncrement) {
-				const name = UNIQUE_TEMP_COLUMN_PREFIX + k.replaceAll('.', COLUMN_DELIMITER) as keyof TempColumnsForUnique<T>;
-				columns[name] = [];
-			}
+			if (v.uniqueIncrement) columns[colKey(k, UNIQUE_TEMP_COLUMN_PREFIX)] = [];
 		}
+		if (Object.keys(columns).length === 0) return;
 
-		if (Object.keys(columns).length === 0) {
-			return;
-		}
-
-		await Promise.all([
-			this.repositoryForHour.createQueryBuilder()
-				.update()
-				.set(columns)
-				.where('date > :gt', { gt })
-				.andWhere('date < :lt', { lt })
-				.execute(),
-			this.repositoryForDay.createQueryBuilder()
-				.update()
-				.set(columns)
-				.where('date > :gt', { gt })
-				.andWhere('date < :lt', { lt })
-				.execute(),
-		]);
+		await Promise.all([this.repositoryForHour, this.repositoryForDay].map(repo =>
+			repo.createQueryBuilder().update().set(columns as any).where('date > :gt', { gt }).andWhere('date < :lt', { lt }).execute(),
+		));
 	}
 
 	@bindThis
-	public async getChartRaw(span: 'hour' | 'day', amount: number, cursor: Date | null, group: string | null = null): Promise<ChartResult<T>> {
-		const [y, m, d, h, _m, _s, _ms] = cursor ? Chart.parseDate(subtractTime(addTime(cursor, 1, span), 1)) : Chart.getCurrentDate();
-		const [y2, m2, d2, h2] = cursor ? Chart.parseDate(addTime(cursor, 1, span)) : [] as never;
+	public async getChartRaw(span: Span, amount: number, cursor: Date | null, group: string | null = null): Promise<ChartResult<T>> {
+		const [y, m, d, h, _m, _s, _ms] = cursor ? parseDate(subtractTime(addTime(cursor, 1, span), 1)) : parseDate(new Date());
+		const [y2, m2, d2, h2] = cursor ? parseDate(addTime(cursor, 1, span)) : [] as never;
 
 		const lt = dateUTC([y, m, d, h, _m, _s, _ms]);
-
-		const gt =
-			span === 'day' ? subtractTime(cursor ? dateUTC([y2, m2, d2, 0]) : dateUTC([y, m, d, 0]), amount - 1, 'day') :
-			span === 'hour' ? subtractTime(cursor ? dateUTC([y2, m2, d2, h2]) : dateUTC([y, m, d, h]), amount - 1, 'hour') :
-			new Error('not happen') as never;
-
-		const repository =
-			span === 'hour' ? this.repositoryForHour :
-			span === 'day' ? this.repositoryForDay :
-			new Error('not happen') as never;
+		const gt = span === 'day'
+			? subtractTime(cursor ? dateUTC([y2, m2, d2, 0]) : dateUTC([y, m, d, 0]), amount - 1, 'day')
+			: subtractTime(cursor ? dateUTC([y2, m2, d2, h2]) : dateUTC([y, m, d, h]), amount - 1, 'hour');
+		const repository = this.repo(span);
 
 		let logs = await repository.find({
-			where: {
-				date: Between(Chart.dateToTimestamp(gt), Chart.dateToTimestamp(lt)),
-				...(group ? { group: group } : {}),
-			},
-			order: {
-				date: -1,
-			},
+			where: { date: Between(toTimestamp(gt), toTimestamp(lt)), ...(group ? { group } : {}) },
+			order: { date: -1 },
 		}) as RawRecord<T>[];
 
 		if (logs.length === 0) {
-			const recentLog = await repository.findOne({
-				where: group ? {
-					group: group,
-				} : {},
-				order: {
-					date: -1,
-				},
-			}) as RawRecord<T> | undefined;
-
-			if (recentLog) {
-				logs = [recentLog];
-			}
+			const recent = await this.getLatestLog(group, span);
+			if (recent) logs = [recent];
 		} else if (!isTimeSame(new Date(logs.at(-1)!.date * 1000), gt)) {
-			const outdatedLog = await repository.findOne({
-				where: {
-					date: LessThan(Chart.dateToTimestamp(gt)),
-					...(group ? { group: group } : {}),
-				},
-				order: {
-					date: -1,
-				},
+			const outdated = await repository.findOne({
+				where: { date: LessThan(toTimestamp(gt)), ...(group ? { group } : {}) },
+				order: { date: -1 },
 			}) as RawRecord<T> | undefined;
-
-			if (outdatedLog) {
-				logs.push(outdatedLog);
-			}
+			if (outdated) logs.push(outdated);
 		}
 
 		const chart: KVs<T>[] = [];
-
-		for (let i = (amount - 1); i >= 0; i--) {
-			const current =
-				span === 'hour' ? subtractTime(dateUTC([y, m, d, h]), i, 'hour') :
-				span === 'day' ? subtractTime(dateUTC([y, m, d]), i, 'day') :
-				new Error('not happen') as never;
-
+		for (let i = amount - 1; i >= 0; i--) {
+			const current = subtractTime(span === 'hour' ? dateUTC([y, m, d, h]) : dateUTC([y, m, d]), i, span);
 			const log = logs.find(l => isTimeSame(new Date(l.date * 1000), current));
-
 			if (log) {
 				chart.unshift(this.convertRawRecord(log));
 			} else {
 				const latest = logs.find(l => isTimeBefore(new Date(l.date * 1000), current));
-				const data = latest ? this.convertRawRecord(latest) : null;
-				chart.unshift(this.getNewLog(data));
+				chart.unshift(this.getNewLog(latest ? this.convertRawRecord(latest) : null));
 			}
 		}
 
 		const res = {} as ChartResult<T>;
-
 		for (const record of chart) {
-			for (const [k, v] of Object.entries(record) as ([keyof typeof record, number])[]) {
-				if (res[k]) {
-					res[k].push(v);
-				} else {
-					res[k] = [v];
-				}
+			for (const [k, v] of Object.entries(record) as ([keyof T, number])[]) {
+				(res[k] ??= []).push(v);
 			}
 		}
-
 		return res;
 	}
 
 	@bindThis
-	public async getChart(span: 'hour' | 'day', amount: number, cursor: Date | null, group: string | null = null): Promise<Unflatten<ChartResult<T>>> {
+	public async getChart(span: Span, amount: number, cursor: Date | null, group: string | null = null): Promise<Unflatten<ChartResult<T>>> {
 		const result = await this.getChartRaw(span, amount, cursor, group);
 		const object = {};
-		for (const [k, v] of Object.entries(result)) {
-			nestedProperty.set(object, k, v);
-		}
+		for (const [k, v] of Object.entries(result)) nestedProperty.set(object, k, v);
 		return object as Unflatten<ChartResult<T>>;
 	}
 }

@@ -31,25 +31,7 @@ import { ClientLoggerService } from './web/ClientLoggerService.js';
 import { OAuth2ProviderService } from './oauth/OAuth2ProviderService.js';
 
 import MainStreamConnection from '@/server/api/stream/Connection.js';
-import { MainChannel } from './api/stream/channels/main.js';
-import { AdminChannel } from './api/stream/channels/admin.js';
-import { AntennaChannel } from './api/stream/channels/antenna.js';
-import { ChannelChannel } from './api/stream/channels/channel.js';
-import { ClipChannel } from './api/stream/channels/clip.js';
-import { DriveChannel } from './api/stream/channels/drive.js';
-import { GlobalTimelineChannel } from './api/stream/channels/global-timeline.js';
-import { HashtagChannel } from './api/stream/channels/hashtag.js';
-import { HomeTimelineChannel } from './api/stream/channels/home-timeline.js';
-import { HybridTimelineChannel } from './api/stream/channels/hybrid-timeline.js';
-import { LocalTimelineChannel } from './api/stream/channels/local-timeline.js';
-import { QueueStatsChannel } from './api/stream/channels/queue-stats.js';
-import { ServerStatsChannel } from './api/stream/channels/server-stats.js';
-import { UserListChannel } from './api/stream/channels/user-list.js';
-import { RoleTimelineChannel } from './api/stream/channels/role-timeline.js';
-import { ChatUserChannel } from './api/stream/channels/chat-user.js';
-import { ChatRoomChannel } from './api/stream/channels/chat-room.js';
-import { ReversiChannel } from './api/stream/channels/reversi.js';
-import { ReversiGameChannel } from './api/stream/channels/reversi-game.js';
+import { ALL_STREAM_CHANNELS } from './api/stream/channels/feature-channels.js';
 import { NoteStreamingHidingService } from './api/stream/NoteStreamingHidingService.js';
 import { SigninWithPasskeyApiService } from './api/SigninWithPasskeyApiService.js';
 
@@ -82,25 +64,7 @@ import { SigninWithPasskeyApiService } from './api/SigninWithPasskeyApiService.j
 		SigninService,
 		SignupApiService,
 		StreamingApiServerService,
-		MainChannel,
-		AdminChannel,
-		AntennaChannel,
-		ChannelChannel,
-		ClipChannel,
-		DriveChannel,
-		GlobalTimelineChannel,
-		HashtagChannel,
-		RoleTimelineChannel,
-		ChatUserChannel,
-		ChatRoomChannel,
-		ReversiChannel,
-		ReversiGameChannel,
-		HomeTimelineChannel,
-		HybridTimelineChannel,
-		LocalTimelineChannel,
-		QueueStatsChannel,
-		ServerStatsChannel,
-		UserListChannel,
+		...ALL_STREAM_CHANNELS,
 		NoteStreamingHidingService,
 		OpenApiServerService,
 		OAuth2ProviderService,

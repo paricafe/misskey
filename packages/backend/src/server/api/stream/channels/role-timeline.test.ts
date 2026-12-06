@@ -6,7 +6,7 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, test, vi } from 'vitest';
 import type { Packed } from '@/misc/json-schema.js';
-import { RoleTimelineChannel } from './role-timeline.js';
+import { RoleTimelineChannel } from './timeline-channels.js';
 
 describe('RoleTimelineChannel isAvailable coalescing', () => {
 	function createChannels(count: number, rolesRepository: { exists: ReturnType<typeof vi.fn> }) {

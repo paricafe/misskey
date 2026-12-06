@@ -8,7 +8,7 @@ process.env.NODE_ENV = 'test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { ClipService } from '@/core/ClipService.js';
-import { ClipChannel } from '@/server/api/stream/channels/clip.js';
+import { ClipChannel } from '@/server/api/stream/channels/feature-channels.js';
 
 describe('ClipService', () => {
 	let clipsRepository: {
