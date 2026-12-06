@@ -28,14 +28,11 @@ import {
 	pakkiSelectDialog,
 	pakkiSuccess,
 } from '@/overlays/index.js';
-import {
-	registerPakkiBatch3Routes,
-	registerPakkiBatch4Routes,
-	registerPakkiBatch5BRoutes,
-	registerPakkiBatch5Routes,
-	registerPakkiBatch6Routes,
-	registerPakkiNotFoundRoute,
-} from '@/pages/index.js';
+import { registerPakkiBatch3Routes, registerPakkiBatch4Routes } from '@/pages/core-routes.js';
+import { registerPakkiBatch5Routes } from '@/pages/batch5-routes.js';
+import { registerPakkiBatch5BRoutes } from '@/pages/batch5b-routes.js';
+import { registerPakkiBatch6Routes } from '@/pages/batch6-routes.js';
+import { registerPakkiNotFoundRoute } from '@/pages/tools/PakkiNotFoundPage.js';
 import { PakkiApp } from '@/shell/PakkiApp.js';
 import { PakkiGlobalChrome } from '@/shell/PakkiGlobalChrome.js';
 import { initSwOrderListener, resolveBootLoginIdIfPresent } from '@/runtime/account-ops.js';
@@ -65,7 +62,6 @@ import {
 	subscribeRestoreBackupSuggestion,
 	subscribeStoreKey,
 	usePref,
-	useStoreVal,
 } from '@/runtime/preferences.js';
 import { dismissReloadSuggestion, useReloadSuggested } from '@/runtime/reload-suggest.js';
 import { bindShellScrollElement, initRouter, isTimelineRoutePath, navigateTo } from '@/runtime/router.js';
@@ -180,7 +176,8 @@ function PakkiStandaloneBanners() {
 			await restoreCloudBackup(targetName);
 			await pakkiSuccess();
 			window.location.reload();
-		} catch {
+		} catch (err) {
+			console.error('[pakki] Failed to restore cloud backup:', err);
 		}
 	}, []);
 
@@ -366,7 +363,8 @@ function PakkiStandaloneChrome({ bridge }: { bridge: PakkiBridge }) {
 				onConfirmRead: async (item) => {
 					try {
 						await pakkiApi('i/read-announcement', { announcementId: item.id });
-					} catch {
+					} catch (err) {
+						console.warn('[pakki] Failed to confirm announcement read:', err);
 					}
 					bridge.actions.markAnnouncementReadLocally?.(item.id);
 					return true;
@@ -380,9 +378,6 @@ function PakkiStandaloneChrome({ bridge }: { bridge: PakkiBridge }) {
 function PakkiStandaloneRoot({ bridge }: { bridge: PakkiBridge }) {
 	const selectableAll = usePref('makeEveryTextElementsSelectable');
 	const fontSize = usePref('fontSize');
-	const animation = usePref('animation');
-	const showTitlebar = usePref('showTitlebar');
-	const customCss = useStoreVal('customCss');
 
 	useEffect(() => {
 		const html = window.document.documentElement;
@@ -393,17 +388,9 @@ function PakkiStandaloneRoot({ bridge }: { bridge: PakkiBridge }) {
 		html.classList.add(`f-${fontSize}`);
 	}, [fontSize, selectableAll]);
 
-	useEffect(() => {
-		void animation;
-		void showTitlebar;
-		void customCss;
-	}, [animation, customCss, showTitlebar]);
-
 	return createElement(PakkiApp, {
 		bridge,
-		onSlotsReady: (slots) => {
-			bindShellScrollElement(slots.page?.parentElement ?? null);
-		},
+		onScrollContainerReady: bindShellScrollElement,
 		renderRouteProviders: (children) => createElement(PakkiStandaloneProviders, null, children),
 		renderBanners: () => createElement(PakkiStandaloneBanners),
 		renderGlobalChrome: () => createElement(PakkiStandaloneChrome, { bridge }),
@@ -488,7 +475,9 @@ async function bootPakki(): Promise<void> {
 				scope: ['client', 'preferences', 'backups'],
 				key: profile.name || 'Pakki Default',
 				value: profile,
-			}).catch(() => {});
+			}).catch((err) => {
+				console.warn('[pakki] Auto cloud backup failed:', err);
+			});
 		}, 2500);
 	};
 	const unsubAutoBackupPref = subscribeAnyPref(scheduleAutoCloudBackup);

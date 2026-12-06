@@ -40,7 +40,6 @@ import type { Root } from 'react-dom/client';
 import type {
 	PakkiBridge,
 	PakkiBridgeActions,
-	PakkiSlotTargets,
 	PakkiSnapshot,
 } from '../src/index.js';
 
@@ -310,7 +309,7 @@ describe('packages/pakki standalone extraction', () => {
 	test('PakkiApp mounts cleanly inside packages/pakki with zero Vue dependency', async () => {
 		setPakkiI18n(createTestI18n());
 		const { bridge, actions } = createMockBridge();
-		let readySlots: PakkiSlotTargets = { page: null, banners: null };
+		let scrollContainer: HTMLElement | null = null;
 
 		mountedContainer = window.document.createElement('div');
 		window.document.body.appendChild(mountedContainer);
@@ -319,15 +318,16 @@ describe('packages/pakki standalone extraction', () => {
 		await act(async () => {
 			mountedRoot!.render(h(PakkiApp, {
 				bridge,
-				onSlotsReady: (slots: PakkiSlotTargets) => {
-					readySlots = slots;
+				onScrollContainerReady: (el: HTMLElement | null) => {
+					scrollContainer = el;
 				},
 			}));
 			await Promise.resolve();
 		});
 
-		expect(readySlots.page).not.toBeNull();
-		expect(readySlots.banners).not.toBeNull();
+		expect(scrollContainer).toBe(mountedContainer.querySelector('main'));
+		expect(mountedContainer.querySelector('#pakki-banners-slot')).not.toBeNull();
+		expect(mountedContainer.querySelector('#pakki-page-slot')).toBeNull();
 		expect(mountedContainer.textContent).toContain('PakkiTest');
 		expect(mountedContainer.textContent).toContain('Home');
 		expect(mountedContainer.textContent).toContain('#misskey');
@@ -458,7 +458,7 @@ describe('packages/pakki standalone extraction', () => {
 			mountedRoot = createRoot(mountedContainer);
 
 			await act(async () => {
-				mountedRoot!.render(h(PakkiApp, { bridge, onSlotsReady: () => {} }));
+				mountedRoot!.render(h(PakkiApp, { bridge }));
 			});
 
 			const trigger = mountedContainer.querySelector<HTMLButtonElement>('[data-pakki-drawer-trigger="true"]');

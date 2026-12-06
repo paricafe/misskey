@@ -112,32 +112,32 @@ body[data-ui='pakki'] {
 		}
 	}
 
-	:is(#pakki-page-slot, [data-pakki-react-route]) ._pageContainer {
+	[data-pakki-react-route] ._pageContainer {
 		container-type: inline-size !important;
 		contain: layout style !important;
 		overflow: visible !important;
 		height: auto !important;
 	}
 
-	:is(#pakki-page-slot, [data-pakki-react-route]) ._pageScrollable {
+	[data-pakki-react-route] ._pageScrollable {
 		position: relative;
 		height: auto !important;
 		overflow: visible !important;
 		background: transparent;
 	}
 
-	:is(#pakki-page-slot, [data-pakki-react-route]) ._pageScrollable > div > [data-sticky-container-header],
-	:is(#pakki-page-slot, [data-pakki-react-route]) ._pageScrollable > div > [data-sticky-container-footer] {
+	[data-pakki-react-route] ._pageScrollable > div > [data-sticky-container-header],
+	[data-pakki-react-route] ._pageScrollable > div > [data-sticky-container-footer] {
 		z-index: 2;
 	}
 
-	main:has(:is(#pakki-page-slot, [data-pakki-react-route]) ._pageScrollableReversed) {
+	main:has([data-pakki-react-route] ._pageScrollableReversed) {
 		height: 100dvh;
 		min-height: 100dvh;
 		overflow: clip;
 	}
 
-	:is(#pakki-page-slot, [data-pakki-react-route]):has(._pageScrollableReversed) {
+	[data-pakki-react-route]:has(._pageScrollableReversed) {
 		flex: 1 1 0;
 		min-height: 0;
 		display: flex;
@@ -152,7 +152,7 @@ body[data-ui='pakki'] {
 		}
 	}
 
-	:is(#pakki-page-slot, [data-pakki-react-route]) ._pageContainer:has(._pageScrollableReversed) {
+	[data-pakki-react-route] ._pageContainer:has(._pageScrollableReversed) {
 		container-type: size !important;
 		flex: 1 1 0;
 		height: 100% !important;
@@ -160,7 +160,7 @@ body[data-ui='pakki'] {
 		overflow: hidden !important;
 	}
 
-	:is(#pakki-page-slot, [data-pakki-react-route]) ._pageScrollableReversed {
+	[data-pakki-react-route] ._pageScrollableReversed {
 		height: 100% !important;
 		overflow-y: auto;
 		scrollbar-width: none;
@@ -493,7 +493,7 @@ html[data-ui='pakki']:not(.forceSelectableAll) {
 body[data-ui='pakki'] {
 	--pakki-page-inline-gutter: 0px;
 
-	:is(#pakki-page-slot, [data-pakki-react-route]) ._spacer:not(._spacer ._spacer):not([role='group'] ._spacer):not(._panel ._spacer):not([data-pakki-split-layout='true'] ._spacer) {
+	[data-pakki-react-route] ._spacer:not(._spacer ._spacer):not([role='group'] ._spacer):not(._panel ._spacer):not([data-pakki-split-layout='true'] ._spacer) {
 		max-width: 100% !important;
 		width: 100%;
 		padding-left: var(--pakki-page-inline-gutter) !important;
@@ -505,7 +505,7 @@ body[data-ui='pakki'] {
 body[data-ui='pakki'][data-pakki-viewport='mobile'] {
 	--pakki-page-inline-gutter: 10px;
 
-	main:has(:is(#pakki-page-slot, [data-pakki-react-route]) ._pageScrollableReversed) {
+	main:has([data-pakki-react-route] ._pageScrollableReversed) {
 		height: calc(100dvh - 74px - env(safe-area-inset-bottom, 0px));
 		min-height: calc(100dvh - 74px - env(safe-area-inset-bottom, 0px));
 		padding-bottom: 0;

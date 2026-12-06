@@ -396,7 +396,6 @@ describe('Pakki Batch 5A Route Registration', () => {
 					value: settings,
 					children: createElement(PakkiApp, {
 						bridge: createBridge(createSnapshot({ fullPath: '/', user: null })),
-						onSlotsReady: () => {},
 					}),
 				}),
 			);
@@ -412,7 +411,6 @@ describe('Pakki Batch 5A Route Registration', () => {
 					value: settings,
 					children: createElement(PakkiApp, {
 						bridge: createBridge(createSnapshot({ fullPath: '/api-console' })),
-						onSlotsReady: () => {},
 					}),
 				}),
 			);

@@ -92,7 +92,6 @@ import type { Root } from 'react-dom/client';
 import type {
 	PakkiBridge,
 	PakkiBridgeActions,
-	PakkiSlotTargets,
 	PakkiSnapshot,
 } from '../src/core/types.js';
 
@@ -368,8 +367,9 @@ describe('pakki-locks', () => {
 
 		const filtered = filterSettingsSearchIndexForPakki([
 			{ id: 'sounds', path: '/settings/sounds', keywords: ['sound'] },
+			{ id: 'statusbar', keywords: ['completely', 'unrelated'] },
 			{ id: 'pref-root', path: '/settings/preferences', keywords: ['preferences'] },
-			{ id: 'pref-font', parentId: 'pref-root', keywords: ['font', 'size'] },
+			{ id: 'pref-square', parentId: 'pref-root', prefKey: 'squareAvatars', keywords: ['changed', 'keywords'] },
 			{ id: 'general', path: '/settings/general', keywords: ['general'] },
 		]);
 		expect(filtered.map((item) => item.id)).toEqual(['pref-root', 'general']);
@@ -523,8 +523,8 @@ describe('pakki entity-store', () => {
 	});
 });
 
-describe('Pakki route registry & PakkiApp strangler integration', () => {
-	it('tracks registered routes and switches PakkiApp between Vue slot and React route slot', async () => {
+describe('Pakki route registry & PakkiApp routing integration', () => {
+	it('tracks registered routes, provides the scroll container, and mounts/unmounts React routes', async () => {
 		setPakkiI18n(createTestI18n());
 		const routeVersionInitial = getPakkiReactRoutesVersion();
 		const registryCalls: number[] = [];
@@ -533,13 +533,13 @@ describe('Pakki route registry & PakkiApp strangler integration', () => {
 		});
 
 		const { bridge, navigate } = createFoundationBridge({ fullPath: '/' });
-		let readySlots: PakkiSlotTargets | null = null;
+		let readyScrollContainer: HTMLElement | null = null;
 
 		const container = mountElement(
 			createElement(PakkiApp, {
 				bridge,
-				onSlotsReady: (slots) => {
-					readySlots = slots;
+				onScrollContainerReady: (el) => {
+					readyScrollContainer = el;
 				},
 			}),
 		);
@@ -547,12 +547,12 @@ describe('Pakki route registry & PakkiApp strangler integration', () => {
 			await Promise.resolve();
 		});
 
-		const pageSlot = container.querySelector('#pakki-page-slot') as HTMLElement | null;
+		const mainContainer = container.querySelector('main') as HTMLElement | null;
 		const bannersSlot = container.querySelector('#pakki-banners-slot') as HTMLElement | null;
-		expect(pageSlot).not.toBeNull();
+		expect(container.querySelector('#pakki-page-slot')).toBeNull();
+		expect(mainContainer).not.toBeNull();
 		expect(bannersSlot).not.toBeNull();
-		expect(readySlots).toEqual({ page: pageSlot, banners: bannersSlot });
-		expect(pageSlot?.style.display).not.toBe('none');
+		expect(readyScrollContainer).toBe(mainContainer);
 		expect(container.querySelector('[data-pakki-react-route]')).toBeNull();
 		expect(isPakkiReactRoute('/')).toBe(false);
 		expect(matchPakkiReactRoute('/')).toBeNull();
@@ -594,7 +594,6 @@ describe('Pakki route registry & PakkiApp strangler integration', () => {
 
 		const reactRouteSlot = container.querySelector('[data-pakki-react-route="test-home"]') as HTMLElement | null;
 		expect(reactRouteSlot).not.toBeNull();
-		expect(pageSlot?.style.display).toBe('none');
 		const mainEl = container.querySelector('main');
 		expect(mainEl?.className).toContain('centerColumnWide');
 
@@ -604,19 +603,16 @@ describe('Pakki route registry & PakkiApp strangler integration', () => {
 			routeBtn?.click();
 		});
 		expect(navigate).toHaveBeenCalledWith('/next');
-		expect(pageSlot?.style.display).not.toBe('none');
 		expect(container.querySelector('[data-pakki-react-route]')).toBeNull();
 
 		act(() => {
 			bridge.actions.navigate('/');
 		});
-		expect(pageSlot?.style.display).toBe('none');
 		expect(container.querySelector('[data-pakki-react-route="test-home"]')).not.toBeNull();
 
 		act(() => {
 			unregister();
 		});
-		expect(pageSlot?.style.display).not.toBe('none');
 		expect(container.querySelector('[data-pakki-react-route]')).toBeNull();
 		offRegistry();
 	});

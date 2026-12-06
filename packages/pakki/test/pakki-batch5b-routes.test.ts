@@ -3,12 +3,23 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { Suspense, act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 import {
+	PakkiNotFoundPage,
 	clearPakkiReactRoutes,
 	matchPakkiReactRoute,
 	registerPakkiBatch5BRoutes,
+	resetPakkiApiRuntime,
+	setPakkiApiRuntime,
+	setPakkiI18n,
 } from '../src/index.js';
+import { createTestPakkiI18n } from './test-i18n.js';
+import type { PakkiApiRuntime } from '../src/core/api-client.js';
+import type { ReactNode } from 'react';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('Pakki Batch 5B Route Registry', () => {
 	it('registers all 36 admin and manager routes with specific parameter precedence', () => {
@@ -72,7 +83,7 @@ describe('Pakki Batch 5B Route Registry', () => {
 		}
 	});
 
-	it('gates admin routes to PakkiNotFoundPage for non-moderators and honors policy gates', () => {
+	it('gates admin routes to PakkiNotFoundPage for non-moderators and honors policy gates', async () => {
 		clearPakkiReactRoutes();
 		let allowEmojis = false;
 		let allowMod = false;
@@ -84,6 +95,10 @@ describe('Pakki Batch 5B Route Registry', () => {
 			canManageAvatarDecorations: () => false,
 			onNavigate: vi.fn(),
 		});
+
+		const container = window.document.createElement('div');
+		window.document.body.appendChild(container);
+		const root = createRoot(container);
 
 		try {
 			const ctx = {
@@ -111,9 +126,28 @@ describe('Pakki Batch 5B Route Registry', () => {
 				...ctx,
 				fullPath: '/custom-emojis-manager',
 				pathname: '/custom-emojis-manager',
-			}) as { type?: { name?: string } };
-			expect(emojiAllowed.type?.name).toBe('PakkiAdminEmojisPage');
+			}) as { type?: unknown };
+			expect(emojiAllowed.type).not.toBe(PakkiNotFoundPage);
+
+			setPakkiI18n(createTestPakkiI18n());
+			setPakkiApiRuntime({
+				request: vi.fn(async () => []) as unknown as PakkiApiRuntime['request'],
+				requestGet: vi.fn(async () => []) as unknown as PakkiApiRuntime['requestGet'],
+				connectChannel: () => ({ on: () => {}, off: () => {}, send: () => {}, dispose: () => {} }),
+				subscribeNote: () => () => {},
+			});
+			act(() => {
+				root.render(createElement(Suspense, { fallback: createElement('div') }, emojiAllowed as ReactNode));
+			});
+			await vi.waitFor(() => {
+				expect(container.querySelector('[data-pakki-admin-emojis="v1"]')).not.toBeNull();
+			});
 		} finally {
+			act(() => {
+				root.unmount();
+			});
+			container.remove();
+			resetPakkiApiRuntime();
 			dispose();
 			clearPakkiReactRoutes();
 		}

@@ -6,22 +6,19 @@
 import { apiUrl, wsOrigin } from '@@/js/config.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiApiRuntime, PakkiChannelConnection, PakkiUploadFileOptions, PakkiUploadHandle } from '@/core/api-client.js';
-import type { PakkiNoteUpdatedEvent } from '@/runtime/entity-store.js';
+import type { PakkiNoteUpdatedEvent, PakkiStoredUser } from '@/core/entity-store.js';
 import {
 	PakkiUploadAbortedError,
-	
 } from '@/core/api-client.js';
 import { getDirectMessageOtherIds, makeDirectConversationPath } from '@/pages/chat/pakki-chat-types.js';
 import { pakkiConfirm } from '@/overlays/PakkiOverlayHost.js';
 import {
 	applyNoteUpdatedEvent,
-	ingestNote,
-	ingestNotes,
-	ingestUser,
-	markNoteDeleted,
+	ingestPakkiNotes,
+	ingestPakkiUsers,
+	markPakkiNoteDeleted,
 	subscribeNoteEvents,
-	
-} from '@/runtime/entity-store.js';
+} from '@/core/entity-store.js';
 import { emitGlobalEvent } from '@/runtime/global-events.js';
 import { i18n } from '@/runtime/i18n.js';
 import { getPref, getStoreVal } from '@/runtime/preferences.js';
@@ -30,6 +27,7 @@ import {
 	addCustomEmoji,
 	getAccount,
 	patchAccount,
+	refreshCurrentAccount,
 	removeCustomEmojis,
 	updateCustomEmojis,
 } from '@/runtime/session.js';
@@ -50,28 +48,48 @@ export class PakkiApiError extends Error {
 	}
 }
 
-function autoIngestValue(value: unknown): void {
-	if (!value || typeof value !== 'object') return;
+const NESTED_NOTE_KEYS = ['createdNote', 'note', 'relatedNote'] as const;
+
+export function isMisskeyNoteEntity(value: unknown): value is Misskey.entities.Note {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+	const obj = value as Record<string, unknown>;
+	return typeof obj.id === 'string'
+		&& typeof obj.userId === 'string'
+		&& typeof obj.createdAt === 'string'
+		&& typeof obj.visibility === 'string'
+		&& obj.reactions != null
+		&& typeof obj.reactions === 'object'
+		&& !Array.isArray(obj.reactions)
+		&& typeof obj.repliesCount === 'number'
+		&& typeof obj.renoteCount === 'number';
+}
+
+export function isMisskeyUserEntity(value: unknown): value is PakkiStoredUser {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+	const obj = value as Record<string, unknown>;
+	return typeof obj.id === 'string'
+		&& typeof obj.username === 'string'
+		&& 'avatarUrl' in obj
+		&& 'host' in obj;
+}
+
+function autoIngestValue(value: unknown, depth = 0): void {
+	if (depth > 2 || !value || typeof value !== 'object') return;
 	if (Array.isArray(value)) {
-		for (const item of value) autoIngestValue(item);
+		for (const item of value) autoIngestValue(item, depth + 1);
 		return;
 	}
+	if (isMisskeyNoteEntity(value)) {
+		ingestPakkiNotes([value]);
+	} else if (isMisskeyUserEntity(value)) {
+		ingestPakkiUsers([value]);
+	}
 	const obj = value as Record<string, unknown>;
-	if (typeof obj.id === 'string') {
-		if (typeof obj.userId === 'string' && ('reactions' in obj || 'visibility' in obj || 'text' in obj)) {
-			ingestNote(obj as unknown as Misskey.entities.Note);
-		} else if (typeof obj.username === 'string' && 'avatarUrl' in obj) {
-			ingestUser(obj as unknown as Misskey.entities.UserLite);
+	for (const key of NESTED_NOTE_KEYS) {
+		const nested = obj[key];
+		if (isMisskeyNoteEntity(nested)) {
+			ingestPakkiNotes([nested]);
 		}
-	}
-	if (obj.createdNote && typeof obj.createdNote === 'object') {
-		ingestNote(obj.createdNote as Misskey.entities.Note);
-	}
-	if (obj.note && typeof obj.note === 'object') {
-		ingestNote(obj.note as Misskey.entities.Note);
-	}
-	if (obj.relatedNote && typeof obj.relatedNote === 'object') {
-		ingestNote(obj.relatedNote as Misskey.entities.Note);
 	}
 }
 
@@ -113,11 +131,7 @@ export async function pakkiApi<T = any>(
 		throw new PakkiApiError(res.status, errObj ?? {});
 	}
 
-	if (Array.isArray(data) && data.length > 0 && typeof (data[0] as { userId?: unknown })?.userId === 'string') {
-		ingestNotes(data as Misskey.entities.Note[]);
-	} else {
-		autoIngestValue(data);
-	}
+	autoIngestValue(data);
 
 	return data as T;
 }
@@ -236,9 +250,24 @@ type ActiveChannel = {
 	listeners: Set<ChannelListener>;
 };
 
+const STREAM_RECONNECT_BASE_DELAY_MS = 1000;
+const STREAM_RECONNECT_MAX_DELAY_MS = 30_000;
+const STREAM_RECONNECT_MIN_DELAY_MS = 250;
+
+export function computeStreamReconnectDelayMs(attempt: number, random: () => number = Math.random): number {
+	const ceiling = Math.min(
+		STREAM_RECONNECT_MAX_DELAY_MS,
+		STREAM_RECONNECT_BASE_DELAY_MS * (2 ** Math.min(Math.max(0, attempt), 5)),
+	);
+	return Math.max(STREAM_RECONNECT_MIN_DELAY_MS, Math.floor(random() * ceiling));
+}
+
 let ws: WebSocket | null = null;
 let reconnectTimer: number | null = null;
 let heartbeatTimer: number | null = null;
+let reconnectAttempt = 0;
+let wasDisconnected = false;
+let onlineListener: (() => void) | null = null;
 let seq = 0;
 let pendingQueue: string[] = [];
 let hasConnectedOnce = false;
@@ -249,6 +278,13 @@ const channelsByKey = new Map<string, ActiveChannel>();
 const subscribedNotes = new Map<string, number>();
 const rootStreamListeners = new Set<(type: string, body: any) => void>();
 const streamStatusListeners = new Set<() => void>();
+
+function clearOnlineListener(): void {
+	if (onlineListener && typeof window !== 'undefined') {
+		window.removeEventListener('online', onlineListener);
+	}
+	onlineListener = null;
+}
 
 function setStreamDisconnected(next: boolean): void {
 	if (streamDisconnected === next) return;
@@ -320,8 +356,16 @@ export function ensureStreamConnected(): void {
 	}
 
 	ws.onopen = () => {
+		const isReconnect = wasDisconnected;
+		wasDisconnected = false;
+		reconnectAttempt = 0;
 		hasConnectedOnce = true;
 		setStreamDisconnected(false);
+		clearOnlineListener();
+		if (reconnectTimer != null) {
+			window.clearTimeout(reconnectTimer);
+			reconnectTimer = null;
+		}
 		for (const ch of channelsById.values()) {
 			ws?.send(JSON.stringify({
 				type: 'connect',
@@ -335,6 +379,14 @@ export function ensureStreamConnected(): void {
 		pendingQueue = [];
 		for (const msg of flushed) {
 			ws?.send(msg);
+		}
+		if (isReconnect) {
+			emitGlobalEvent('reloadTimeline');
+			if (getAccount()?.token) {
+				void refreshCurrentAccount().catch((err) => {
+					console.warn('[pakki] Account refresh after stream reconnect failed:', err);
+				});
+			}
 		}
 		if (heartbeatTimer) window.clearInterval(heartbeatTimer);
 		heartbeatTimer = window.setInterval(() => {
@@ -376,11 +428,28 @@ export function ensureStreamConnected(): void {
 				});
 			}
 		}
-		if ((channelsById.size > 0 || subscribedNotes.size > 0) && reconnectTimer == null) {
-			reconnectTimer = window.setTimeout(() => {
-				reconnectTimer = null;
-				ensureStreamConnected();
-			}, 3000);
+		if (channelsById.size > 0 || subscribedNotes.size > 0) {
+			if (hasConnectedOnce) {
+				wasDisconnected = true;
+			}
+			if (reconnectTimer == null) {
+				const delayMs = computeStreamReconnectDelayMs(reconnectAttempt);
+				reconnectAttempt += 1;
+				reconnectTimer = window.setTimeout(() => {
+					reconnectTimer = null;
+					ensureStreamConnected();
+				}, delayMs);
+			}
+			if (!onlineListener && typeof window !== 'undefined') {
+				onlineListener = () => {
+					if (reconnectTimer != null) {
+						window.clearTimeout(reconnectTimer);
+						reconnectTimer = null;
+					}
+					ensureStreamConnected();
+				};
+				window.addEventListener('online', onlineListener);
+			}
 		}
 	};
 
@@ -483,6 +552,9 @@ export function subscribeNoteUpdates(noteId: string): () => void {
 
 export function disposeStream(): void {
 	hasConnectedOnce = false;
+	wasDisconnected = false;
+	reconnectAttempt = 0;
+	clearOnlineListener();
 	setStreamDisconnected(false);
 	if (reconnectTimer) {
 		window.clearTimeout(reconnectTimer);
@@ -497,8 +569,14 @@ export function disposeStream(): void {
 	subscribedNotes.clear();
 	rootStreamListeners.clear();
 	pendingQueue = [];
-	ws?.close();
-	ws = null;
+	if (ws) {
+		ws.onopen = null;
+		ws.onmessage = null;
+		ws.onclose = null;
+		ws.onerror = null;
+		ws.close();
+		ws = null;
+	}
 }
 
 export function createPakkiApiRuntime(): PakkiApiRuntime {
@@ -629,7 +707,7 @@ export function initMainStreamBindings(): () => void {
 		} else if (type === 'driveFoldersDeleted' && Array.isArray(body)) {
 			emitGlobalEvent('driveFoldersDeleted', body as Misskey.entities.DriveFolder[]);
 		} else if (type === 'noteDeleted' && typeof body?.id === 'string') {
-			markNoteDeleted(body.id);
+			markPakkiNoteDeleted(body.id);
 			emitGlobalEvent('noteDeleted', body.id);
 		}
 	});

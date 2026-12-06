@@ -217,7 +217,6 @@ describe('Pakki Batch 5 foundation primitives', () => {
 		act(() => {
 			root.render(createElement(PakkiApp, {
 				bridge,
-				onSlotsReady: () => {},
 			}));
 		});
 
@@ -311,7 +310,6 @@ describe('Pakki Batch 5 foundation primitives', () => {
 		await act(async () => {
 			root.render(createElement(PakkiApp, {
 				bridge,
-				onSlotsReady: () => {},
 				renderRouteProviders: (children) => children,
 			}));
 		});
@@ -328,7 +326,6 @@ describe('Pakki Batch 5 foundation primitives', () => {
 		await act(async () => {
 			root.render(createElement(PakkiApp, {
 				bridge,
-				onSlotsReady: () => {},
 			}));
 			await Promise.resolve();
 			await Promise.resolve();

@@ -93,24 +93,6 @@ export function getPakkiAliases(): Alias[] {
 	];
 }
 
-function pakkiLocalesBuildPlugin(version: string): Plugin {
-	return {
-		name: 'pakki-locales-build',
-		apply: 'build',
-		async closeBundle() {
-			const localesOutDir = path.resolve(__dirname, '../../built/_frontend_dist_/locales');
-			await fsp.mkdir(localesOutDir, { recursive: true });
-			await Promise.all(
-				Object.entries(locales).map(([code, localeData]) => fsp.writeFile(
-					path.resolve(localesOutDir, `${code}.${version}.json`),
-					JSON.stringify(localeData),
-					'utf-8',
-				)),
-			);
-		},
-	};
-}
-
 export async function getPakkiViteConfig(isProduction = process.env.NODE_ENV === 'production'): Promise<UserConfig> {
 	const metaRaw = await fsp.readFile(path.resolve(__dirname, '../../package.json'), 'utf-8');
 	const meta = JSON.parse(metaRaw) as { version: string };
@@ -135,7 +117,6 @@ export async function getPakkiViteConfig(isProduction = process.env.NODE_ENV ===
 			forbidVuePlugin(),
 			json5Plugin(),
 			pakkiLocalesDevPlugin(meta.version),
-			...(isProduction ? [pakkiLocalesBuildPlugin(meta.version)] : []),
 		],
 		server: {
 			host: '0.0.0.0',

@@ -33,7 +33,7 @@ import {
 	shouldUseWideLayout,
 } from '../src/shell/layout-rules.js';
 import type { Root } from 'react-dom/client';
-import type { PakkiBridge, PakkiBridgeActions, PakkiCommandItem, PakkiSlotTargets, PakkiSnapshot } from '../src/core/types.js';
+import type { PakkiBridge, PakkiBridgeActions, PakkiCommandItem, PakkiSnapshot } from '../src/core/types.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -222,7 +222,7 @@ afterEach(async () => {
 
 async function mountPakkiApp(snapshot: PakkiSnapshot) {
 	const mock = createMockBridge(snapshot);
-	let latestSlots: PakkiSlotTargets = { page: null, banners: null };
+	let latestScrollContainer: HTMLElement | null = null;
 	const container = window.document.createElement('div');
 	window.document.body.appendChild(container);
 	mountedContainer = container;
@@ -232,8 +232,8 @@ async function mountPakkiApp(snapshot: PakkiSnapshot) {
 	await act(async () => {
 		root.render(h(PakkiApp, {
 			bridge: mock.bridge,
-			onSlotsReady: (slots) => {
-				latestSlots = slots;
+			onScrollContainerReady: (el) => {
+				latestScrollContainer = el;
 			},
 		}));
 	});
@@ -241,7 +241,7 @@ async function mountPakkiApp(snapshot: PakkiSnapshot) {
 	return {
 		...mock,
 		container,
-		getSlots: () => latestSlots,
+		getScrollContainer: () => latestScrollContainer,
 	};
 }
 
@@ -286,11 +286,14 @@ describe('layout-rules', () => {
 });
 
 describe('PakkiApp React 19 shell', () => {
-	test('preserves teleport slot DOM node identity across route and wide-layout transitions', async () => {
-		const { container, getSlots, updateSnapshot } = await mountPakkiApp(makeSnapshot());
-		const initialSlots = getSlots();
-		expect(initialSlots.page).toBeInstanceOf(HTMLDivElement);
-		expect(initialSlots.banners).toBeInstanceOf(HTMLDivElement);
+	test('preserves shell main and banners DOM node identity across route and wide-layout transitions', async () => {
+		const { container, getScrollContainer, updateSnapshot } = await mountPakkiApp(makeSnapshot());
+		const initialMain = getScrollContainer();
+		const initialBanners = container.querySelector('#pakki-banners-slot');
+		expect(initialMain).toBeInstanceOf(HTMLElement);
+		expect(initialMain?.tagName).toBe('MAIN');
+		expect(initialBanners).toBeInstanceOf(HTMLDivElement);
+		expect(container.querySelector('#pakki-page-slot')).toBeNull();
 		expect(container.querySelector('#pakki-widgets-slot')).toBeNull();
 		expect(container.textContent).toContain('#misskey');
 
@@ -301,9 +304,8 @@ describe('PakkiApp React 19 shell', () => {
 			});
 		});
 
-		const afterSlots = getSlots();
-		expect(afterSlots.page).toBe(initialSlots.page);
-		expect(afterSlots.banners).toBe(initialSlots.banners);
+		expect(getScrollContainer()).toBe(initialMain);
+		expect(container.querySelector('#pakki-banners-slot')).toBe(initialBanners);
 		expect(container.querySelector('[role="tablist"]')).toBeNull();
 	});
 

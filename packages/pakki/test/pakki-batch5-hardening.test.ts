@@ -346,7 +346,7 @@ describe('Pakki Batch 5 white-screen, ErrorBoundary, and null-safety hardening',
 			loadTrends: vi.fn(async () => [{ tag: 'boom', chart: [1], usersCount: 1 }]),
 		});
 		await act(async () => {
-			root.render(createElement(PakkiApp, { bridge, onSlotsReady: () => {} }));
+			root.render(createElement(PakkiApp, { bridge }));
 		});
 		await flush();
 		expect(container.querySelector('[data-pakki-shell="true"]')).not.toBeNull();

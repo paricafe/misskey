@@ -137,7 +137,7 @@ export function resolveMorphPortalHost(
 		};
 	}
 
-	const pageScrollable = anchorEl?.closest?.(':is(#pakki-page-slot, [data-pakki-react-route]) ._pageScrollable') as HTMLElement | null;
+	const pageScrollable = anchorEl?.closest?.('[data-pakki-react-route] ._pageScrollable') as HTMLElement | null;
 	if (pageScrollable) {
 		return {
 			host: pageScrollable,
@@ -185,7 +185,7 @@ export function measurePopoverSafeArea(anchorEl: HTMLElement | null, padding = 8
 	let safeTop = padding;
 	let safeBottom = vh - padding;
 
-	const topSelectors = '[data-pakki-topbar="true"], [data-pakki-sticky-header="true"], :is(#pakki-page-slot, [data-pakki-react-route]) ._pageScrollable > div > [data-sticky-container-header]';
+	const topSelectors = '[data-pakki-topbar="true"], [data-pakki-sticky-header="true"], [data-pakki-react-route] ._pageScrollable > div > [data-sticky-container-header]';
 	for (const el of window.document.querySelectorAll(topSelectors)) {
 		if (!isVisibleElement(el)) continue;
 		const r = el.getBoundingClientRect();
@@ -194,7 +194,7 @@ export function measurePopoverSafeArea(anchorEl: HTMLElement | null, padding = 8
 		}
 	}
 
-	const bottomSelectors = '[data-pakki-mobile-dock="true"], [data-pakki-sticky-footer="true"], :is(#pakki-page-slot, [data-pakki-react-route]) ._pageScrollable > div > [data-sticky-container-footer]';
+	const bottomSelectors = '[data-pakki-mobile-dock="true"], [data-pakki-sticky-footer="true"], [data-pakki-react-route] ._pageScrollable > div > [data-sticky-container-footer]';
 	for (const el of window.document.querySelectorAll(bottomSelectors)) {
 		if (!isVisibleElement(el)) continue;
 		const r = el.getBoundingClientRect();

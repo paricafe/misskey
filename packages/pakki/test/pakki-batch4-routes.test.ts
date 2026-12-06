@@ -494,7 +494,6 @@ describe('Pakki Batch 4 Route Registration', () => {
 					value: settingsBridge,
 					children: createElement(PakkiApp, {
 						bridge,
-						onSlotsReady: () => {},
 					}),
 				}),
 			);
@@ -525,13 +524,15 @@ describe('Pakki Batch 4 Route Registration', () => {
 		act(() => {
 			setPath('/settings/sounds');
 		});
-		await flushUi();
-		expect(onNavigate).toHaveBeenCalledWith('/settings/preferences');
+		await vi.waitFor(() => {
+			expect(onNavigate).toHaveBeenCalledWith('/settings/preferences');
+		});
 
 		act(() => {
 			setPath('/settings/theme/install');
 		});
-		await flushUi();
-		expect(onNavigate).toHaveBeenCalledWith('/settings/theme');
+		await vi.waitFor(() => {
+			expect(onNavigate).toHaveBeenCalledWith('/settings/theme');
+		});
 	});
 });

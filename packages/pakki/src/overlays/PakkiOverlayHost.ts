@@ -24,7 +24,33 @@ type OverlayEntry = {
 
 let overlaySeq = 0;
 let activeOverlays: OverlayEntry[] = [];
+let waitingInertCount = 0;
+let waitingInertTarget: HTMLElement | null = null;
 const listeners = new Set<(items: OverlayEntry[]) => void>();
+
+function acquirePakkiWaitingInert(): () => void {
+	if (typeof window === 'undefined' || !window.document) {
+		return () => {};
+	}
+	if (waitingInertCount === 0) {
+		const target = window.document.getElementById('misskey_app') ?? window.document.body;
+		if (target) {
+			waitingInertTarget = target;
+			target.setAttribute('inert', 'true');
+		}
+	}
+	waitingInertCount += 1;
+	let released = false;
+	return () => {
+		if (released) return;
+		released = true;
+		waitingInertCount = Math.max(0, waitingInertCount - 1);
+		if (waitingInertCount === 0 && waitingInertTarget) {
+			waitingInertTarget.removeAttribute('inert');
+			waitingInertTarget = null;
+		}
+	};
+}
 
 function notify() {
 	const snapshot = activeOverlays.slice();
@@ -62,8 +88,12 @@ export function mountPakkiOverlay(render: (dispose: () => void) => ReactNode): {
 
 export function clearPakkiOverlaysForTest(): void {
 	activeOverlays = [];
-	if (typeof window !== 'undefined' && window.document?.body) {
-		window.document.body.removeAttribute('inert');
+	waitingInertCount = 0;
+	waitingInertTarget?.removeAttribute('inert');
+	waitingInertTarget = null;
+	if (typeof window !== 'undefined' && window.document) {
+		window.document.body?.removeAttribute('inert');
+		window.document.getElementById('misskey_app')?.removeAttribute('inert');
 	}
 	notify();
 }
@@ -190,20 +220,22 @@ export function pakkiSelectDialog<T extends PakkiSelectOptionValue = PakkiSelect
 }
 
 export function pakkiWaiting(options?: { text?: string }): (doneOptions?: { success?: boolean }) => void {
-	if (typeof window !== 'undefined' && window.document?.body) {
-		window.document.body.setAttribute('inert', 'true');
-	}
+	const releaseInert = acquirePakkiWaitingInert();
 	let isSuccess = false;
 	let showing = true;
+	let closed = false;
+	let successTimer: number | null = null;
 
 	const renderWaiting = (dispose: () => void) => h(PakkiWaitingDialog, {
 		success: isSuccess,
 		showing,
 		text: options?.text ?? null,
 		onClosed: () => {
-			if (typeof window !== 'undefined' && window.document?.body) {
-				window.document.body.removeAttribute('inert');
+			if (successTimer != null) {
+				window.clearTimeout(successTimer);
+				successTimer = null;
 			}
+			releaseInert();
 			dispose();
 		},
 	});
@@ -211,10 +243,13 @@ export function pakkiWaiting(options?: { text?: string }): (doneOptions?: { succ
 	const handle = mountPakkiOverlay(renderWaiting);
 
 	return (doneOptions?: { success?: boolean }) => {
+		if (closed) return;
+		closed = true;
 		if (doneOptions?.success) {
 			isSuccess = true;
 			handle.update(renderWaiting);
-			window.setTimeout(() => {
+			successTimer = window.setTimeout(() => {
+				successTimer = null;
 				showing = false;
 				handle.update(renderWaiting);
 			}, 1000);

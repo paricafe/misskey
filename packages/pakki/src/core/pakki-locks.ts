@@ -31,6 +31,7 @@ export type PakkiSettingsSearchItem = {
 	id: string;
 	parentId?: string;
 	path?: string;
+	prefKey?: string;
 	keywords: string[];
 };
 
@@ -180,46 +181,11 @@ const REMOVED_SETTINGS_PATHS = new Set([
 	'/settings/plugin',
 ]);
 
-const REMOVED_EMOJI_PALETTE_SIGNATURES = new Set([
-	'emoji,picker,default',
-]);
-
-const REMOVED_THEME_SIGNATURES = new Set([
-	'light,theme',
-	'dark,theme',
-	'sync,themes,devices',
-]);
-
-const REMOVED_PREF_KEYWORD_SIGNATURES = new Set([
-	'device,type,kind,smartphone,tablet,desktop',
-	'realtimemode',
-	'polling,interval',
-	'titlebar,show',
-	'avatar,icon,decoration,show',
-	'follow,confirm,always',
-	'highlight,sensitive,nsfw,image,photo,picture,media,thumbnail',
-	'sensitive,nsfw,media,image,photo,picture,attachment,confirm',
-	'mfm,enable,show,advanced',
-	'auto,load,auto,more,scroll',
-	'post,form,timeline',
-	'post,form,timeline,channel',
-	'renote',
-	'hover,show,footer,action',
-	'reaction,confirm',
-	'image,photo,picture,media,thumbnail,quality,raw,attachment',
-	'reaction,picker,contextmenu,open',
-	'reaction,order',
-	'ticker,information,label,instance,server,host,federation',
-	'mfm,enable,show,advanced,picker,form,function,fn',
-	'position',
-	'stack,axis,direction',
-	'animation,motion,reduce',
-	'font,size',
-	'font,system,native',
-	'avatar,icon,square',
-	'follow,replies',
-	'server,disconnect,reconnect,reload,streaming',
-	'ad,show',
+const REMOVED_SETTINGS_IDS = new Set([
+	'sounds',
+	'statusbar',
+	'deck',
+	'plugin',
 ]);
 
 function resolveItemPath<T extends PakkiSettingsSearchItem>(item: T, byId: Map<string, T>): string | undefined {
@@ -237,25 +203,15 @@ function resolveItemPath<T extends PakkiSettingsSearchItem>(item: T, byId: Map<s
 export function filterSettingsSearchIndexForPakki<T extends PakkiSettingsSearchItem>(items: readonly T[]): T[] {
 	const byId = new Map(items.map((item) => [item.id, item]));
 	return items.filter((item) => {
+		if (item.prefKey != null && isPakkiLockedPrefKey(item.prefKey)) {
+			return false;
+		}
+		if (REMOVED_SETTINGS_IDS.has(item.id)) {
+			return false;
+		}
 		const effectivePath = resolveItemPath(item, byId);
 		if (effectivePath != null && REMOVED_SETTINGS_PATHS.has(effectivePath)) {
 			return false;
-		}
-		if (effectivePath === '/settings/preferences' && item.parentId != null) {
-			const signature = item.keywords.join(',');
-			if (REMOVED_PREF_KEYWORD_SIGNATURES.has(signature)) {
-				return false;
-			}
-		}
-		if (effectivePath === '/settings/emoji-palette' && item.parentId != null) {
-			if (REMOVED_EMOJI_PALETTE_SIGNATURES.has(item.keywords.join(','))) {
-				return false;
-			}
-		}
-		if (effectivePath === '/settings/theme' && item.parentId != null) {
-			if (REMOVED_THEME_SIGNATURES.has(item.keywords.join(','))) {
-				return false;
-			}
 		}
 		return true;
 	});

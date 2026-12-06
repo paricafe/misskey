@@ -11,6 +11,7 @@ import { getAccount, getInstance } from '@/runtime/session.js';
 
 const routeListeners = new Set<() => void>();
 const scrollCache = new Map<string, number>();
+const MAX_SCROLL_CACHE_ENTRIES = 200;
 
 let shellElement: HTMLElement | null = null;
 let pendingScrollTarget: number | null = null;
@@ -38,7 +39,15 @@ function getHistoryKey(): string {
 }
 
 function saveCurrentScroll(): void {
-	if (shellElement) scrollCache.set(getHistoryKey(), shellElement.scrollTop);
+	if (!shellElement) return;
+	const key = getHistoryKey();
+	scrollCache.delete(key);
+	scrollCache.set(key, shellElement.scrollTop);
+	while (scrollCache.size > MAX_SCROLL_CACHE_ENTRIES) {
+		const oldest = scrollCache.keys().next().value;
+		if (oldest === undefined) break;
+		scrollCache.delete(oldest);
+	}
 }
 
 function notifyRouteListeners(): void {

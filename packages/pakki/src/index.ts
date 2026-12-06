@@ -14,6 +14,10 @@ export * from './core/pakki-layers.js';
 export * from './core/pakki-motion.js';
 export * from './core/api-client.js';
 export {
+	PAKKI_MAX_CACHED_NOTES,
+	PAKKI_MAX_CACHED_USERS,
+	PAKKI_MAX_DELETED_NOTE_IDS,
+	applyNoteUpdatedEvent,
 	clearPakkiEntityStore,
 	getPakkiNote,
 	getPakkiUser,
@@ -22,13 +26,14 @@ export {
 	isPakkiNoteDeleted,
 	markPakkiNoteDeleted,
 	patchPakkiNote,
+	subscribeNoteEvents,
 	subscribePakkiNote as subscribePakkiEntityNote,
 	subscribePakkiNoteDeleted,
 	subscribePakkiUser,
 	usePakkiNote,
 	usePakkiUser,
 } from './core/entity-store.js';
-export type { PakkiStoredUser } from './core/entity-store.js';
+export type { PakkiNoteUpdatedEvent, PakkiStoredUser } from './core/entity-store.js';
 export * from './core/host-context.js';
 export * from './core/settings-context.js';
 export * from './core/route-registry.js';

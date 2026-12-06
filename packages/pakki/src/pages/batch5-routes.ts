@@ -5,46 +5,48 @@
 
 import { registerPakkiReactRoute } from '../core/route-registry.js';
 import { h } from '../shell/h.js';
+import { registerPakkiAuthRoutes } from './auth/auth-routes.js';
+import { lazyNamedExport } from './shared/lazy-route.js';
 import { decodePathSegment } from './shared/route-url.js';
-import {
-	PakkiAntennaEditorPage,
-	PakkiClipPage,
-	PakkiDriveFilePage,
-	PakkiDrivePage,
-	PakkiFavoritesPage,
-	PakkiFollowRequestsPage,
-	PakkiMyAntennasPage,
-	PakkiMyClipsPage,
-	PakkiMyListPage,
-	PakkiMyListsPage,
-	PakkiPublicListPage,
-} from './my/index.js';
-import {
-	PakkiAboutMisskeyPage,
-	PakkiAboutPage,
-	PakkiAdsPage,
-	PakkiChannelEditorPage,
-	PakkiChannelPage,
-	PakkiChannelsPage,
-	PakkiContactPage,
-	PakkiInstanceInfoPage,
-	PakkiInvitePage,
-	PakkiRolePage,
-	PakkiUserTagPage,
-} from './community/index.js';
-import { registerPakkiAuthRoutes } from './auth/index.js';
-import {
-	PakkiApiConsolePage,
-	PakkiAuthorizeFollowPage,
-	PakkiLookupPage,
-	PakkiNotFoundPage,
-	PakkiQrPage,
-	PakkiRegistryKeysPage,
-	PakkiRegistryPage,
-	PakkiRegistryValuePage,
-} from './tools/index.js';
+import { PakkiNotFoundPage } from './tools/PakkiNotFoundPage.js';
 import type { PakkiChannelSearchType } from './community/index.js';
 import type { PakkiFollowRequestsTab } from './my/index.js';
+
+const loadMyPages = () => import('./my/index.js');
+const loadCommunityPages = () => import('./community/index.js');
+const loadToolPages = () => import('./tools/index.js');
+
+const PakkiAntennaEditorPage = lazyNamedExport(loadMyPages, 'PakkiAntennaEditorPage');
+const PakkiClipPage = lazyNamedExport(loadMyPages, 'PakkiClipPage');
+const PakkiDriveFilePage = lazyNamedExport(loadMyPages, 'PakkiDriveFilePage');
+const PakkiDrivePage = lazyNamedExport(loadMyPages, 'PakkiDrivePage');
+const PakkiFavoritesPage = lazyNamedExport(loadMyPages, 'PakkiFavoritesPage');
+const PakkiFollowRequestsPage = lazyNamedExport(loadMyPages, 'PakkiFollowRequestsPage');
+const PakkiMyAntennasPage = lazyNamedExport(loadMyPages, 'PakkiMyAntennasPage');
+const PakkiMyClipsPage = lazyNamedExport(loadMyPages, 'PakkiMyClipsPage');
+const PakkiMyListPage = lazyNamedExport(loadMyPages, 'PakkiMyListPage');
+const PakkiMyListsPage = lazyNamedExport(loadMyPages, 'PakkiMyListsPage');
+const PakkiPublicListPage = lazyNamedExport(loadMyPages, 'PakkiPublicListPage');
+
+const PakkiAboutMisskeyPage = lazyNamedExport(loadCommunityPages, 'PakkiAboutMisskeyPage');
+const PakkiAboutPage = lazyNamedExport(loadCommunityPages, 'PakkiAboutPage');
+const PakkiAdsPage = lazyNamedExport(loadCommunityPages, 'PakkiAdsPage');
+const PakkiChannelEditorPage = lazyNamedExport(loadCommunityPages, 'PakkiChannelEditorPage');
+const PakkiChannelPage = lazyNamedExport(loadCommunityPages, 'PakkiChannelPage');
+const PakkiChannelsPage = lazyNamedExport(loadCommunityPages, 'PakkiChannelsPage');
+const PakkiContactPage = lazyNamedExport(loadCommunityPages, 'PakkiContactPage');
+const PakkiInstanceInfoPage = lazyNamedExport(loadCommunityPages, 'PakkiInstanceInfoPage');
+const PakkiInvitePage = lazyNamedExport(loadCommunityPages, 'PakkiInvitePage');
+const PakkiRolePage = lazyNamedExport(loadCommunityPages, 'PakkiRolePage');
+const PakkiUserTagPage = lazyNamedExport(loadCommunityPages, 'PakkiUserTagPage');
+
+const PakkiApiConsolePage = lazyNamedExport(loadToolPages, 'PakkiApiConsolePage');
+const PakkiAuthorizeFollowPage = lazyNamedExport(loadToolPages, 'PakkiAuthorizeFollowPage');
+const PakkiLookupPage = lazyNamedExport(loadToolPages, 'PakkiLookupPage');
+const PakkiQrPage = lazyNamedExport(loadToolPages, 'PakkiQrPage');
+const PakkiRegistryKeysPage = lazyNamedExport(loadToolPages, 'PakkiRegistryKeysPage');
+const PakkiRegistryPage = lazyNamedExport(loadToolPages, 'PakkiRegistryPage');
+const PakkiRegistryValuePage = lazyNamedExport(loadToolPages, 'PakkiRegistryValuePage');
 
 export type PakkiBatch5RouteOptions = {
 	isSignedIn?: () => boolean;

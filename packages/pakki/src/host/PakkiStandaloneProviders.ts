@@ -44,7 +44,6 @@ import {
 	pakkiPopupMenu,
 	
 } from '@/overlays/index.js';
-import { showPakkiEmojiEditDialog } from '@/pages/admin/content/PakkiEmojiEditDialog.js';
 import { pakkiApiGet } from '@/runtime/api.js';
 import { muteEmoji, resolveEmojiMuteKey, unmuteEmoji } from '@/runtime/emoji-mute.js';
 import { emitGlobalEvent, subscribeGlobalEvent } from '@/runtime/global-events.js';
@@ -232,6 +231,7 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 			onAddToEmojiPalette: addToEmojiPalette,
 			onEditEmoji: async (name: string) => {
 				const detailedEmoji = await pakkiApiGet<Misskey.entities.EmojiDetailed>('emoji', { name });
+				const { showPakkiEmojiEditDialog } = await import('@/pages/admin/content/PakkiEmojiEditDialog.js');
 				await showPakkiEmojiEditDialog(detailedEmoji);
 			},
 			getProxiedImageUrl,

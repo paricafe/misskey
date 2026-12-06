@@ -186,11 +186,13 @@ describe('Pakki Batch 5.3 Auth, Welcome, OAuth/MiAuth & Share', () => {
 
 		const bridge = createBridge(createSnapshot({ fullPath: '/verify-email/abc' }));
 		act(() => {
-			root.render(createElement(PakkiApp, { bridge, onSlotsReady: () => {} }));
+			root.render(createElement(PakkiApp, { bridge }));
 		});
 		await flushMicrotasks();
 		expect(container.querySelector('[data-pakki-chromeless="true"]')).not.toBeNull();
-		expect(container.querySelector('[data-pakki-auth-page="verify-email"]')).not.toBeNull();
+		await vi.waitFor(() => {
+			expect(container.querySelector('[data-pakki-auth-page="verify-email"]')).not.toBeNull();
+		});
 		expect(container.querySelector('[data-pakki-nav-rail="true"]')).toBeNull();
 		dispose();
 	});

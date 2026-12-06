@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Suspense, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PakkiHostProvider } from '../core/host-context.js';
 import {
 	getPakkiReactRoutesVersion,
@@ -30,13 +30,13 @@ import {
 	shouldOpenPakkiDrawerOnRelease,
 	syncPointerCapture,
 } from './drawer-gesture.js';
-import type { PakkiBridge, PakkiOverlayState, PakkiSlotTargets } from '../core/types.js';
+import type { PakkiBridge, PakkiOverlayState } from '../core/types.js';
 import type { PakkiDrawerDragEventDetail } from './drawer-gesture.js';
 import type { ReactNode } from 'react';
 
 type PakkiAppProps = {
 	bridge: PakkiBridge;
-	onSlotsReady?: (slots: PakkiSlotTargets) => void;
+	onScrollContainerReady?: (el: HTMLElement | null) => void;
 	renderRouteProviders?: (children: ReactNode) => ReactNode;
 	renderBanners?: () => ReactNode;
 	renderGlobalChrome?: () => ReactNode;
@@ -96,7 +96,7 @@ function findTouchById(touches: TouchList, id: number): Touch | null {
 	return null;
 }
 
-export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRouteProviders, renderBanners, renderGlobalChrome }) => {
+export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, renderRouteProviders, renderBanners, renderGlobalChrome }) => {
 	const snapshot = useSyncExternalStore(bridge.subscribe, bridge.getSnapshot, bridge.getSnapshot);
 	useSyncExternalStore(subscribePakkiReactRoutes, getPakkiReactRoutesVersion, getPakkiReactRoutesVersion);
 	const [overlay, setOverlay] = useState<PakkiOverlayState>({ kind: 'none' });
@@ -113,34 +113,13 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRoute
 	const dismissShieldRef = useRef<HTMLDivElement | null>(null);
 	const dismissDragSuppressClickRef = useRef(false);
 	const prevPathRef = useRef(snapshot.fullPath);
-	const slotsRef = useRef<PakkiSlotTargets>({
-		page: null,
-		banners: null,
-	});
-	const lastEmittedRef = useRef<PakkiSlotTargets>({
-		page: null,
-		banners: null,
-	});
+	const lastScrollContainerRef = useRef<HTMLElement | null>(null);
 
-	const notifySlotsIfChanged = useCallback(() => {
-		const next = slotsRef.current;
-		const prev = lastEmittedRef.current;
-		if (next.page === prev.page && next.banners === prev.banners) {
-			return;
-		}
-		lastEmittedRef.current = { ...next };
-		onSlotsReady?.(lastEmittedRef.current);
-	}, [onSlotsReady]);
-
-	const setBannersSlotRef = useCallback((node: HTMLDivElement | null) => {
-		slotsRef.current.banners = node;
-		notifySlotsIfChanged();
-	}, [notifySlotsIfChanged]);
-
-	const setPageSlotRef = useCallback((node: HTMLDivElement | null) => {
-		slotsRef.current.page = node;
-		notifySlotsIfChanged();
-	}, [notifySlotsIfChanged]);
+	const setScrollContainerRef = useCallback((node: HTMLElement | null) => {
+		if (lastScrollContainerRef.current === node) return;
+		lastScrollContainerRef.current = node;
+		onScrollContainerReady?.(node);
+	}, [onScrollContainerReady]);
 
 	const setSearchInputRef = useCallback((node: HTMLInputElement | null) => {
 		searchInputElRef.current = node;
@@ -584,6 +563,12 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRoute
 		renderRouteProviders ? renderRouteProviders(children) : children
 	);
 
+	const routeLoadingFallback = h('div', {
+		className: shellStyles.routeLoading,
+		'data-pakki-route-loading': 'true',
+		'aria-busy': 'true',
+	});
+
 	if (matchedReactRoute?.entry.chromeless) {
 		return h(PakkiHostProvider, { bridge },
 			wrapWithProviders(
@@ -599,7 +584,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRoute
 				h(PakkiErrorBoundary, {
 					resetKey: snapshot.fullPath,
 					label: matchedReactRoute.entry.id,
-				}, matchedReactRoute.entry.render(matchedReactRoute.params, matchedReactRoute.context)),
+				}, h(Suspense, { fallback: routeLoadingFallback }, matchedReactRoute.entry.render(matchedReactRoute.params, matchedReactRoute.context))),
 				),
 				renderGlobalChrome?.(),
 				h(PakkiOverlayHost),
@@ -654,6 +639,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRoute
 			}),
 
 			h('main', {
+				ref: setScrollContainerRef,
 				className: cx(
 					shellStyles.centerColumn,
 					wideLayout && !isMobile && shellStyles.centerColumnWide,
@@ -671,7 +657,6 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRoute
 
 			h('div', {
 				id: 'pakki-banners-slot',
-				ref: setBannersSlotRef,
 				className: shellStyles.bannersSlot,
 			}, renderBanners?.()),
 
@@ -680,12 +665,6 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRoute
 				actions: bridge.actions,
 			}),
 
-			onSlotsReady && h('div', {
-				id: 'pakki-page-slot',
-				ref: setPageSlotRef,
-				className: shellStyles.pageSlot,
-				style: matchedReactRoute ? { display: 'none' } : undefined,
-			}),
 			matchedReactRoute != null && h('div', {
 				className: shellStyles.pageSlot,
 				'data-pakki-react-route': matchedReactRoute.entry.id,
@@ -693,7 +672,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRoute
 			h(PakkiErrorBoundary, {
 				resetKey: snapshot.fullPath,
 				label: matchedReactRoute.entry.id,
-			}, matchedReactRoute.entry.render(matchedReactRoute.params, matchedReactRoute.context)),
+			}, h(Suspense, { fallback: routeLoadingFallback }, matchedReactRoute.entry.render(matchedReactRoute.params, matchedReactRoute.context))),
 			),
 			),
 

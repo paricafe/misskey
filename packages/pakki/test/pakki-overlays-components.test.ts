@@ -584,4 +584,54 @@ describe('Batch 1.2 overlay React components', () => {
 		});
 		expect(window.document.body.textContent).toContain('Leaf');
 	});
+
+	it('reference-counts inert across overlapping pakkiWaiting calls and scopes inert to #misskey_app when present', () => {
+		vi.useFakeTimers();
+		mount(createElement(PakkiOverlayHost));
+
+		let doneFirst!: () => void;
+		let doneSecond!: () => void;
+		act(() => {
+			doneFirst = pakkiWaiting({ text: 'First' });
+			doneSecond = pakkiWaiting({ text: 'Second' });
+		});
+		expect(window.document.body.getAttribute('inert')).toBe('true');
+
+		act(() => {
+			doneFirst();
+			doneFirst();
+		});
+		act(() => {
+			vi.advanceTimersByTime(10);
+		});
+		expect(window.document.body.getAttribute('inert')).toBe('true');
+
+		act(() => {
+			doneSecond();
+		});
+		act(() => {
+			vi.advanceTimersByTime(10);
+		});
+		expect(window.document.body.hasAttribute('inert')).toBe(false);
+
+		const appRoot = window.document.createElement('div');
+		appRoot.id = 'misskey_app';
+		window.document.body.appendChild(appRoot);
+
+		let doneScoped!: () => void;
+		act(() => {
+			doneScoped = pakkiWaiting({ text: 'Scoped' });
+		});
+		expect(appRoot.inert).toBe(true);
+		expect(appRoot.hasAttribute('inert')).toBe(true);
+		expect(window.document.body.hasAttribute('inert')).toBe(false);
+
+		act(() => {
+			doneScoped();
+		});
+		act(() => {
+			vi.advanceTimersByTime(10);
+		});
+		expect(appRoot.hasAttribute('inert')).toBe(false);
+	});
 });

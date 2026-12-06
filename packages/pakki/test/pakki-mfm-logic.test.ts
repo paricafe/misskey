@@ -299,7 +299,7 @@ describe('Batch 1.3 MFM & Morph Popover pure logic', () => {
 		window.document.body.appendChild(stage);
 
 		const pageSlot = window.document.createElement('div');
-		pageSlot.id = 'pakki-page-slot';
+		pageSlot.setAttribute('data-pakki-react-route', 'test');
 		const pageScrollable = window.document.createElement('div');
 		pageScrollable.className = '_pageScrollable';
 		const anchorInPage = window.document.createElement('button');

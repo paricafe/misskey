@@ -65,11 +65,6 @@ export type PakkiCommandItem = {
 	run: () => void;
 };
 
-export type PakkiSlotTargets = {
-	page: HTMLDivElement | null;
-	banners: HTMLDivElement | null;
-};
-
 export type PakkiGlobalEventMap = {
 	reloadTimeline: undefined;
 	notePosted: Misskey.entities.Note;

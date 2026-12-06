@@ -5,39 +5,43 @@
 
 import { registerPakkiReactRoute } from '../core/route-registry.js';
 import { h } from '../shell/h.js';
+import { lazyNamedExport } from './shared/lazy-route.js';
 import { decodePathSegment } from './shared/route-url.js';
-import { PakkiAchievementsPage } from './achievements/index.js';
-import {
-	PakkiDebugPage,
-	PakkiInstallExtensionsPage,
-	PakkiInstallExtensionsRedirect,
-	PakkiPreviewPage,
-	PakkiRedirectTestPage,
-	PakkiScratchpadPage,
-	PakkiThemeEditorPage,
-} from './creative/index.js';
-import {
-	PakkiGalleryEditPage,
-	PakkiGalleryIndexPage,
-	PakkiGalleryPostPage,
-} from './gallery/index.js';
-import {
-	PakkiBubbleGamePage,
-	PakkiClickerPage,
-	PakkiGamesIndexPage,
-	PakkiReversiGamePage,
-	PakkiReversiIndexPage,
-} from './games/index.js';
-import {
-	PakkiPageEditorPage,
-	PakkiPageViewPage,
-	PakkiPagesIndexPage,
-} from './pages/index.js';
-import {
-	PakkiPlayEditPage,
-	PakkiPlayIndexPage,
-	PakkiPlayViewPage,
-} from './play/index.js';
+
+const loadAchievementsPages = () => import('./achievements/index.js');
+const loadCreativePages = () => import('./creative/index.js');
+const loadGalleryPages = () => import('./gallery/index.js');
+const loadGamesPages = () => import('./games/index.js');
+const loadPagesModule = () => import('./pages/index.js');
+const loadPlayPages = () => import('./play/index.js');
+
+const PakkiAchievementsPage = lazyNamedExport(loadAchievementsPages, 'PakkiAchievementsPage');
+
+const PakkiDebugPage = lazyNamedExport(loadCreativePages, 'PakkiDebugPage');
+const PakkiInstallExtensionsPage = lazyNamedExport(loadCreativePages, 'PakkiInstallExtensionsPage');
+const PakkiInstallExtensionsRedirect = lazyNamedExport(loadCreativePages, 'PakkiInstallExtensionsRedirect');
+const PakkiPreviewPage = lazyNamedExport(loadCreativePages, 'PakkiPreviewPage');
+const PakkiRedirectTestPage = lazyNamedExport(loadCreativePages, 'PakkiRedirectTestPage');
+const PakkiScratchpadPage = lazyNamedExport(loadCreativePages, 'PakkiScratchpadPage');
+const PakkiThemeEditorPage = lazyNamedExport(loadCreativePages, 'PakkiThemeEditorPage');
+
+const PakkiGalleryEditPage = lazyNamedExport(loadGalleryPages, 'PakkiGalleryEditPage');
+const PakkiGalleryIndexPage = lazyNamedExport(loadGalleryPages, 'PakkiGalleryIndexPage');
+const PakkiGalleryPostPage = lazyNamedExport(loadGalleryPages, 'PakkiGalleryPostPage');
+
+const PakkiBubbleGamePage = lazyNamedExport(loadGamesPages, 'PakkiBubbleGamePage');
+const PakkiClickerPage = lazyNamedExport(loadGamesPages, 'PakkiClickerPage');
+const PakkiGamesIndexPage = lazyNamedExport(loadGamesPages, 'PakkiGamesIndexPage');
+const PakkiReversiGamePage = lazyNamedExport(loadGamesPages, 'PakkiReversiGamePage');
+const PakkiReversiIndexPage = lazyNamedExport(loadGamesPages, 'PakkiReversiIndexPage');
+
+const PakkiPageEditorPage = lazyNamedExport(loadPagesModule, 'PakkiPageEditorPage');
+const PakkiPageViewPage = lazyNamedExport(loadPagesModule, 'PakkiPageViewPage');
+const PakkiPagesIndexPage = lazyNamedExport(loadPagesModule, 'PakkiPagesIndexPage');
+
+const PakkiPlayEditPage = lazyNamedExport(loadPlayPages, 'PakkiPlayEditPage');
+const PakkiPlayIndexPage = lazyNamedExport(loadPlayPages, 'PakkiPlayIndexPage');
+const PakkiPlayViewPage = lazyNamedExport(loadPlayPages, 'PakkiPlayViewPage');
 
 export type PakkiBatch6RouteOptions = {
 	isSignedIn?: () => boolean;

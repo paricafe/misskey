@@ -290,15 +290,14 @@ describe('registerPakkiBatch3Routes & PakkiApp cutover', () => {
 			root!.render(
 				createElement(PakkiApp, {
 					bridge,
-					onSlotsReady: () => {},
 				}),
 			);
 		});
 		await flushUi();
 
 		expect(container!.querySelector('[data-pakki-react-route]')).not.toBeNull();
-		const vueSlot = container!.querySelector('#pakki-page-slot') as HTMLElement | null;
-		expect(vueSlot?.style.display).toBe('none');
+		const vueSlot = container!.querySelector('#pakki-page-slot');
+		expect(vueSlot).toBeNull();
 
 		const paths = [
 			'/notes/n1',

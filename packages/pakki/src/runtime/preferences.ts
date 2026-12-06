@@ -61,7 +61,7 @@ function getCurrentAccountId(): string | null {
 function readProfile(): PakkiPreferencesProfile {
 	const pakkiRaw = pakkiStorage.getItemAsJson<PakkiPreferencesProfile>('preferences:pakki');
 	if (pakkiRaw && pakkiRaw.preferences) {
-		return applyPakkiLocksToProfile(pakkiRaw);
+		return pakkiRaw;
 	}
 	const baseRaw = pakkiStorage.getItemAsJson<PakkiPreferencesProfile>('preferences') ?? null;
 	const created = createPakkiProfileFromExisting(baseRaw);
@@ -233,7 +233,8 @@ function persistProfileUpdate(): void {
 	pakkiStorage.setItem('latestPreferencesUpdate', String(cachedProfile.modifiedAt));
 	try {
 		prefsBc?.postMessage({ type: 'preferencesUpdate', tabId: TAB_ID, timestamp: Date.now() });
-	} catch {
+	} catch (err) {
+		console.warn('[pakki] Failed to broadcast preference update:', err);
 	}
 }
 
@@ -339,6 +340,9 @@ export function resetAnyPref(key: string): void {
 }
 
 export function getPrefMeta(key: string): { isAccountOverrided: boolean; isSyncEnabled: boolean } {
+	if (isPakkiLockedPrefKey(key)) {
+		return { isAccountOverrided: false, isSyncEnabled: false };
+	}
 	const accountId = getCurrentAccountId();
 	const records = cachedProfile.preferences[key] ?? [];
 	const isAccountOverrided = accountId != null
@@ -414,9 +418,12 @@ export async function setSyncEnabled(key: string, enabled: boolean): Promise<boo
 			await callAccountRegistry('i/registry/remove', {
 				scope: ['client', 'preferences', 'sync'],
 				key: syncKey,
-			}).catch(() => {});
+			}).catch((err) => {
+				console.warn('[pakki] Failed to remove preference sync key:', err);
+			});
 		}
-	} catch {
+	} catch (err) {
+		console.warn('[pakki] Failed to update preference sync state:', err);
 	}
 	return enabled;
 }
@@ -741,6 +748,7 @@ export async function checkRestoreBackupSuggestion(accountCreatedAt?: string | n
 		} else {
 			setShouldSuggestRestoreBackup(true);
 		}
-	} catch {
+	} catch (err) {
+		console.warn('[pakki] Failed to check cloud backup restore suggestion:', err);
 	}
 }

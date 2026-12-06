@@ -6,7 +6,17 @@
 import { useSyncExternalStore } from 'react';
 import type * as Misskey from 'misskey-js';
 
+export const PAKKI_MAX_CACHED_NOTES = 2000;
+export const PAKKI_MAX_CACHED_USERS = 2000;
+export const PAKKI_MAX_DELETED_NOTE_IDS = 1000;
+
 export type PakkiStoredUser = Misskey.entities.UserLite | Misskey.entities.UserDetailed;
+
+export type PakkiNoteUpdatedEvent =
+	| { id: string; type: 'reacted'; body: { reaction: string; emoji?: { name: string; url: string } | null; userId: string } }
+	| { id: string; type: 'unreacted'; body: { reaction: string; userId: string } }
+	| { id: string; type: 'deleted'; body: { deletedAt?: string } }
+	| { id: string; type: 'pollVoted'; body: { choice: number; userId: string } };
 
 const notesById = new Map<string, Misskey.entities.Note>();
 const usersById = new Map<string, PakkiStoredUser>();
@@ -15,6 +25,7 @@ const deletedNoteIds = new Set<string>();
 const noteListeners = new Map<string, Set<() => void>>();
 const userListeners = new Map<string, Set<() => void>>();
 const noteDeletedListeners = new Set<(noteId: string) => void>();
+const anyNoteEventListeners = new Set<(event: PakkiNoteUpdatedEvent) => void>();
 
 function notifyNote(noteId: string): void {
 	const set = noteListeners.get(noteId);
@@ -28,10 +39,29 @@ function notifyUser(userId: string): void {
 	for (const fn of [...set]) fn();
 }
 
+function touchMapEntry<V>(map: Map<string, V>, key: string, value: V): void {
+	map.delete(key);
+	map.set(key, value);
+}
+
+function evictOldestUnpinned<V>(
+	map: Map<string, V>,
+	limit: number,
+	listeners: Map<string, Set<() => void>>,
+): void {
+	if (map.size <= limit) return;
+	for (const key of map.keys()) {
+		if (map.size <= limit) break;
+		if ((listeners.get(key)?.size ?? 0) > 0) continue;
+		map.delete(key);
+	}
+}
+
 function ingestSingleUser(user: PakkiStoredUser | null | undefined): void {
 	if (!user?.id) return;
 	const merged = { ...usersById.get(user.id), ...user };
-	usersById.set(user.id, merged);
+	touchMapEntry(usersById, user.id, merged);
+	evictOldestUnpinned(usersById, PAKKI_MAX_CACHED_USERS, userListeners);
 	notifyUser(user.id);
 }
 
@@ -41,8 +71,9 @@ function ingestSingleNote(note: Misskey.entities.Note | null | undefined): Missk
 	if (note.reply) ingestSingleNote(note.reply);
 	if (note.renote) ingestSingleNote(note.renote);
 	const merged = { ...notesById.get(note.id), ...note };
-	notesById.set(note.id, merged);
+	touchMapEntry(notesById, note.id, merged);
 	deletedNoteIds.delete(note.id);
+	evictOldestUnpinned(notesById, PAKKI_MAX_CACHED_NOTES, noteListeners);
 	notifyNote(note.id);
 	return merged;
 }
@@ -85,13 +116,20 @@ export function patchPakkiNote(
 	if (next.user) ingestSingleUser(next.user);
 	if (next.reply) ingestSingleNote(next.reply);
 	if (next.renote) ingestSingleNote(next.renote);
-	notesById.set(noteId, next);
+	touchMapEntry(notesById, noteId, next);
+	evictOldestUnpinned(notesById, PAKKI_MAX_CACHED_NOTES, noteListeners);
 	notifyNote(noteId);
 	return next;
 }
 
 export function markPakkiNoteDeleted(noteId: string): void {
+	deletedNoteIds.delete(noteId);
 	deletedNoteIds.add(noteId);
+	while (deletedNoteIds.size > PAKKI_MAX_DELETED_NOTE_IDS) {
+		const oldest = deletedNoteIds.values().next().value;
+		if (oldest === undefined) break;
+		deletedNoteIds.delete(oldest);
+	}
 	notesById.delete(noteId);
 	notifyNote(noteId);
 	for (const fn of [...noteDeletedListeners]) {
@@ -156,6 +194,92 @@ export function usePakkiUser(
 		() => (userId ? (usersById.get(userId) ?? fallback) : fallback),
 		() => (userId ? (usersById.get(userId) ?? fallback) : fallback),
 	);
+}
+
+export function subscribeNoteEvents(listener: (event: PakkiNoteUpdatedEvent) => void): () => void {
+	anyNoteEventListeners.add(listener);
+	return () => {
+		anyNoteEventListeners.delete(listener);
+	};
+}
+
+export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: string | null): void {
+	for (const fn of [...anyNoteEventListeners]) fn(event);
+	if (event.type === 'deleted') {
+		markPakkiNoteDeleted(event.id);
+		return;
+	}
+
+	const prev = getPakkiNote(event.id);
+	if (!prev) return;
+
+	if (event.type === 'reacted') {
+		const { reaction, emoji, userId } = event.body;
+		patchPakkiNote(event.id, (current) => {
+			const nextReactions = { ...(current.reactions ?? {}) };
+			nextReactions[reaction] = (nextReactions[reaction] ?? 0) + 1;
+			const prevReactionCount = typeof current.reactionCount === 'number'
+				? current.reactionCount
+				: Object.values(current.reactions ?? {}).reduce((sum, count) => sum + count, 0);
+			const nextEmojis = emoji?.name && emoji?.url
+				? { ...(current.reactionEmojis ?? {}), [emoji.name]: emoji.url }
+				: current.reactionEmojis;
+			return {
+				...current,
+				reactions: nextReactions,
+				reactionCount: prevReactionCount + 1,
+				reactionEmojis: nextEmojis,
+				myReaction: myUserId && userId === myUserId ? reaction : current.myReaction,
+			};
+		});
+		return;
+	}
+
+	if (event.type === 'unreacted') {
+		const { reaction, userId } = event.body;
+		patchPakkiNote(event.id, (current) => {
+			const nextReactions = { ...(current.reactions ?? {}) };
+			const nextCount = (nextReactions[reaction] ?? 0) - 1;
+			if (nextCount > 0) {
+				nextReactions[reaction] = nextCount;
+			} else {
+				delete nextReactions[reaction];
+			}
+			const prevReactionCount = typeof current.reactionCount === 'number'
+				? current.reactionCount
+				: Object.values(current.reactions ?? {}).reduce((sum, count) => sum + count, 0);
+			return {
+				...current,
+				reactions: nextReactions,
+				reactionCount: Math.max(0, prevReactionCount - 1),
+				myReaction: myUserId && userId === myUserId && current.myReaction === reaction ? null : current.myReaction,
+			};
+		});
+		return;
+	}
+
+	if (event.type === 'pollVoted' && prev.poll) {
+		const choiceIdx = event.body.choice;
+		patchPakkiNote(event.id, (current) => {
+			if (!current.poll) return current;
+			const nextChoices = current.poll.choices.map((c, idx) => (
+				idx !== choiceIdx
+					? c
+					: {
+						...c,
+						votes: c.votes + 1,
+						isVoted: myUserId && event.body.userId === myUserId ? true : c.isVoted,
+					}
+			));
+			return {
+				...current,
+				poll: {
+					...current.poll,
+					choices: nextChoices,
+				},
+			};
+		});
+	}
 }
 
 export function clearPakkiEntityStore(): void {

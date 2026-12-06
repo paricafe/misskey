@@ -38,7 +38,7 @@ import {
 	renderWatermarkToCanvas,
 	
 } from '@/overlays/index.js';
-import { filterSettingsSearchIndexForPakki, isPakkiLockedPrefKey } from '@/core/pakki-locks.js';
+import { isPakkiLockedPrefKey } from '@/core/pakki-locks.js';
 import {
 	pakkiAlert,
 	pakkiConfirm,
@@ -393,7 +393,7 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 		get navbarItems() {
 			return getNavbarItemsMap();
 		},
-		loadSettingsSearchIndex: async () => filterSettingsSearchIndexForPakki(buildSettingsSearchIndex()),
+		loadSettingsSearchIndex: async () => buildSettingsSearchIndex(),
 		loadAdminSearchIndex: async () => buildAdminSearchIndex(),
 		suggestReload: () => {
 			suggestReload();

@@ -12,13 +12,18 @@ export function initializeSw(): void {
 	}
 	initSwOrderListener();
 	try {
-		void navigator.serviceWorker.register('/sw.js', { scope: '/', type: 'classic' }).catch(() => {});
+		void navigator.serviceWorker.register('/sw.js', { scope: '/', type: 'classic' }).catch((err) => {
+			console.warn('[pakki] Service worker registration failed:', err);
+		});
 		void navigator.serviceWorker.ready.then((registration) => {
 			registration.active?.postMessage({
 				msg: 'initialize',
 				lang,
 			});
-		}).catch(() => {});
-	} catch {
+		}).catch((err) => {
+			console.warn('[pakki] Service worker ready check failed:', err);
+		});
+	} catch (err) {
+		console.warn('[pakki] Service worker initialization error:', err);
 	}
 }
