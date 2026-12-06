@@ -13,12 +13,12 @@ import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { DI } from '@/di-symbols.js';
 import { IdService } from '@/core/IdService.js';
 import { CacheService } from '@/core/CacheService.js';
-import { UserFollowingService } from '@/core/UserFollowingService.js';
 import { MiLocalUser } from '@/models/User.js';
 import { FanoutTimelineEndpointService } from '@/core/FanoutTimelineEndpointService.js';
 import { ChannelMutingService } from '@/core/ChannelMutingService.js';
 import { ChannelFollowingService } from '@/core/ChannelFollowingService.js';
 import { excludeDirectMessages } from '@/misc/is-direct-message-note.js';
+import { fetchNoteFilterContext } from '@/core/note-filter-context.js';
 
 export const meta = {
 	tags: ['notes'],
@@ -69,7 +69,6 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private idService: IdService,
 		private cacheService: CacheService,
 		private fanoutTimelineEndpointService: FanoutTimelineEndpointService,
-		private userFollowingService: UserFollowingService,
 		private channelMutingService: ChannelMutingService,
 		private channelFollowingService: ChannelFollowingService,
 		private queryService: QueryService,
@@ -141,14 +140,21 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 	}
 
 	private async getFromDb(ps: { untilId: string | null; sinceId: string | null; limit: number; includeMyRenotes: boolean; includeRenotedMyNotes: boolean; includeLocalRenotes: boolean; withFiles: boolean; withRenotes: boolean; }, me: MiLocalUser) {
-		const followees = await this.userFollowingService.getFollowees(me.id);
+		const [
+			followingsObj,
+			mutingChannelsSet,
+			followingChannelsSet,
+			filterContext,
+		] = await Promise.all([
+			this.cacheService.userFollowingsCache.fetch(me.id),
+			this.channelMutingService.mutingChannelsCache.fetch(me.id),
+			this.channelFollowingService.userFollowingChannelsCache.fetch(me.id),
+			fetchNoteFilterContext(this.cacheService, me.id),
+		]);
 
-		const mutingChannelIds = await this.channelMutingService
-			.list({ requestUserId: me.id }, { idOnly: true })
-			.then(x => x.map(x => x.id));
-		const followingChannelIds = await this.channelFollowingService
-			.list({ requestUserId: me.id }, { idOnly: true })
-			.then(x => x.map(x => x.id).filter(x => !mutingChannelIds.includes(x)));
+		const followeeIds = Object.keys(followingsObj);
+		const mutingChannelIds = [...mutingChannelsSet];
+		const followingChannelIds = [...followingChannelsSet].filter(id => !mutingChannelsSet.has(id));
 
 		const query = this.queryService.makePaginationQuery(this.notesRepository.createQueryBuilder('note'), ps.sinceId, ps.untilId)
 			.innerJoinAndSelect('note.user', 'user')
@@ -157,8 +163,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			.leftJoinAndSelect('reply.user', 'replyUser')
 			.leftJoinAndSelect('renote.user', 'renoteUser');
 
-		if (followees.length > 0 && followingChannelIds.length > 0) {
-			const meOrFolloweeIds = [me.id, ...followees.map(f => f.followeeId)];
+		if (followeeIds.length > 0 && followingChannelIds.length > 0) {
+			const meOrFolloweeIds = [me.id, ...followeeIds];
 			query.andWhere(new Brackets(qb => {
 				qb
 					.where(new Brackets(qb2 => {
@@ -168,8 +174,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 					}))
 					.orWhere('note.channelId IN (:...followingChannelIds)', { followingChannelIds });
 			}));
-		} else if (followees.length > 0) {
-			const meOrFolloweeIds = [me.id, ...followees.map(f => f.followeeId)];
+		} else if (followeeIds.length > 0) {
+			const meOrFolloweeIds = [me.id, ...followeeIds];
 			query.andWhere(new Brackets(qb => {
 				qb
 					.andWhere('note.channelId IS NULL')
@@ -205,10 +211,10 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				}));
 		}));
 
-		this.queryService.generateVisibilityQuery(query, me);
+		this.queryService.generateVisibilityQuery(query, me, { followingUserIds: followeeIds });
 		excludeDirectMessages(query);
-		this.queryService.generateBaseNoteFilteringQuery(query, me);
-		this.queryService.generateMutedUserRenotesQueryForNotes(query, me);
+		this.queryService.generateBaseNoteFilteringQuery(query, me, { filterContext });
+		this.queryService.generateMutedUserRenotesQueryForNotes(query, me, { renoteMutedUserIds: filterContext.renoteMutedUserIds });
 
 		if (ps.includeMyRenotes === false) {
 			query.andWhere(new Brackets(qb => {
@@ -216,7 +222,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				qb.orWhere('note.renoteId IS NULL');
 				qb.orWhere('note.text IS NOT NULL');
 				qb.orWhere('note.fileIds != \'{}\'');
-				qb.orWhere('EXISTS (SELECT 1 FROM poll WHERE poll."noteId" = note.id)');
+				qb.orWhere('note.hasPoll = TRUE');
 			}));
 		}
 
@@ -226,7 +232,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				qb.orWhere('note.renoteId IS NULL');
 				qb.orWhere('note.text IS NOT NULL');
 				qb.orWhere('note.fileIds != \'{}\'');
-				qb.orWhere('EXISTS (SELECT 1 FROM poll WHERE poll."noteId" = note.id)');
+				qb.orWhere('note.hasPoll = TRUE');
 			}));
 		}
 
@@ -236,7 +242,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				qb.orWhere('note.renoteId IS NULL');
 				qb.orWhere('note.text IS NOT NULL');
 				qb.orWhere('note.fileIds != \'{}\'');
-				qb.orWhere('EXISTS (SELECT 1 FROM poll WHERE poll."noteId" = note.id)');
+				qb.orWhere('note.hasPoll = TRUE');
 			}));
 		}
 
@@ -250,7 +256,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				qb.orWhere(new Brackets(qb => {
 					qb.orWhere('note.text IS NOT NULL');
 					qb.orWhere('note.fileIds != \'{}\'');
-					qb.orWhere('EXISTS (SELECT 1 FROM poll WHERE poll."noteId" = note.id)');
+					qb.orWhere('note.hasPoll = TRUE');
 				}));
 			}));
 		}

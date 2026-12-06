@@ -12,6 +12,8 @@ import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import ActiveUsersChart from '@/core/chart/charts/active-users.js';
 import { DI } from '@/di-symbols.js';
 import { RoleService } from '@/core/RoleService.js';
+import { CacheService } from '@/core/CacheService.js';
+import { fetchNoteFilterContext } from '@/core/note-filter-context.js';
 import { ApiError } from '../../error.js';
 
 export const meta = {
@@ -60,12 +62,15 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private queryService: QueryService,
 		private roleService: RoleService,
 		private activeUsersChart: ActiveUsersChart,
+		private cacheService: CacheService,
 	) {
 		super(meta, paramDef, async (ps, me) => {
-			const policies = await this.roleService.getUserPolicies(me ? me.id : null);
-			if (!policies.gtlAvailable) {
+			const gtlAvailable = await this.roleService.getUserPolicy(me ? me.id : null, 'gtlAvailable');
+			if (!gtlAvailable) {
 				throw new ApiError(meta.errors.gtlDisabled);
 			}
+
+			const filterContext = me ? await fetchNoteFilterContext(this.cacheService, me.id) : undefined;
 
 			const query = this.queryService.makePaginationQuery(this.notesRepository.createQueryBuilder('note'),
 				ps.sinceId, ps.untilId, ps.sinceDate, ps.untilDate)
@@ -77,9 +82,9 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				.leftJoinAndSelect('reply.user', 'replyUser')
 				.leftJoinAndSelect('renote.user', 'renoteUser');
 
-			this.queryService.generateBaseNoteFilteringQuery(query, me);
+			this.queryService.generateBaseNoteFilteringQuery(query, me, { filterContext });
 			if (me == null) this.queryService.generateUgcVisibilityQueryForVisitor(query);
-			if (me) this.queryService.generateMutedUserRenotesQueryForNotes(query, me);
+			if (me) this.queryService.generateMutedUserRenotesQueryForNotes(query, me, { renoteMutedUserIds: filterContext!.renoteMutedUserIds });
 
 			if (ps.withFiles) {
 				query.andWhere('note.fileIds != \'{}\'');
@@ -91,7 +96,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 					qb.orWhere(new Brackets(qb => {
 						qb.where('note.text IS NOT NULL');
 						qb.orWhere('note.fileIds != \'{}\'');
-						qb.orWhere('EXISTS (SELECT 1 FROM poll WHERE poll."noteId" = note.id)');
+						qb.orWhere('note.hasPoll = TRUE');
 					}));
 				}));
 			}

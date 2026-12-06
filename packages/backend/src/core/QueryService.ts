@@ -12,6 +12,16 @@ import { bindThis } from '@/decorators.js';
 import { IdService } from '@/core/IdService.js';
 import type { SelectQueryBuilder } from 'typeorm';
 
+export type NoteFilterContext = {
+	mutedUserIds?: ReadonlySet<MiUser['id']>;
+	blockedByUserIds?: ReadonlySet<MiUser['id']>;
+	renoteMutedUserIds?: ReadonlySet<MiUser['id']>;
+	mutedInstances?: readonly string[];
+	followingUserIds?: readonly MiUser['id'][];
+};
+
+const INLINE_FILTER_LIMIT = 500;
+
 @Injectable()
 export class QueryService {
 	constructor(
@@ -84,18 +94,34 @@ export class QueryService {
 		{
 			excludeUserFromMute,
 			excludeAuthor,
+			filterContext,
 		}: {
 			excludeUserFromMute?: MiUser['id'],
 			excludeAuthor?: boolean,
+			filterContext?: NoteFilterContext,
 		} = {},
 	): void {
 		this.generateBlockedHostQueryForNote(query, excludeAuthor);
 		this.generateSuspendedUserQueryForNote(query, excludeAuthor);
 		if (me) {
-			this.generateMutedUserQueryForNotes(query, me, { excludeUserFromMute });
-			this.generateBlockedUserQueryForNotes(query, me);
-			this.generateMutedUserQueryForNotes(query, me, { noteColumn: 'renote', excludeUserFromMute });
-			this.generateBlockedUserQueryForNotes(query, me, { noteColumn: 'renote' });
+			this.generateMutedUserQueryForNotes(query, me, {
+				excludeUserFromMute,
+				mutedUserIds: filterContext?.mutedUserIds,
+				mutedInstances: filterContext?.mutedInstances,
+			});
+			this.generateBlockedUserQueryForNotes(query, me, {
+				blockedByUserIds: filterContext?.blockedByUserIds,
+			});
+			this.generateMutedUserQueryForNotes(query, me, {
+				noteColumn: 'renote',
+				excludeUserFromMute,
+				mutedUserIds: filterContext?.mutedUserIds,
+				mutedInstances: filterContext?.mutedInstances,
+			});
+			this.generateBlockedUserQueryForNotes(query, me, {
+				noteColumn: 'renote',
+				blockedByUserIds: filterContext?.blockedByUserIds,
+			});
 		}
 	}
 
@@ -114,10 +140,41 @@ export class QueryService {
 		me: { id: MiUser['id'] },
 		{
 			noteColumn = 'note',
+			blockedByUserIds,
 		}: {
 			noteColumn?: string,
+			blockedByUserIds?: ReadonlySet<MiUser['id']>,
 		} = {},
 	): void {
+		if (blockedByUserIds != null) {
+			if (blockedByUserIds.size === 0) return;
+			if (blockedByUserIds.size <= INLINE_FILTER_LIMIT) {
+				const paramName = `${noteColumn}_blockedByIds`;
+				if (noteColumn === 'note') {
+					q.andWhere(`${noteColumn}.userId != ALL(:${paramName}::varchar[])`);
+				} else {
+					q.andWhere(new Brackets(qb => {
+						qb
+							.where(`${noteColumn}.userId IS NULL`)
+							.orWhere(`${noteColumn}.userId != ALL(:${paramName}::varchar[])`);
+					}));
+				}
+				q
+					.andWhere(new Brackets(qb => {
+						qb
+							.where(`${noteColumn}.replyUserId IS NULL`)
+							.orWhere(`${noteColumn}.replyUserId != ALL(:${paramName}::varchar[])`);
+					}))
+					.andWhere(new Brackets(qb => {
+						qb
+							.where(`${noteColumn}.renoteUserId IS NULL`)
+							.orWhere(`${noteColumn}.renoteUserId != ALL(:${paramName}::varchar[])`);
+					}));
+				q.setParameters({ [paramName]: [...blockedByUserIds] });
+				return;
+			}
+		}
+
 		const blockingQuery = this.blockingsRepository.createQueryBuilder('blocking')
 			.select('blocking.blockerId')
 			.where('blocking.blockeeId = :blockeeId', { blockeeId: me.id });
@@ -182,17 +239,107 @@ export class QueryService {
 		{
 			excludeUserFromMute,
 			noteColumn = 'note',
+			mutedUserIds,
+			mutedInstances,
 		}: {
 			excludeUserFromMute?: MiUser['id'],
 			noteColumn?: string,
+			mutedUserIds?: ReadonlySet<MiUser['id']>,
+			mutedInstances?: readonly string[],
 		} = {},
 	): void {
-		const mutingQuery = this.mutingsRepository.createQueryBuilder('muting')
-			.select('muting.muteeId')
-			.where('muting.muterId = :muterId', { muterId: me.id });
+		let inlineUserMutedHandled = false;
+		if (mutedUserIds != null) {
+			let filteredMuteIds: MiUser['id'][];
+			if (excludeUserFromMute != null && mutedUserIds.has(excludeUserFromMute)) {
+				filteredMuteIds = [];
+				for (const id of mutedUserIds) {
+					if (id !== excludeUserFromMute) filteredMuteIds.push(id);
+				}
+			} else {
+				filteredMuteIds = [...mutedUserIds];
+			}
 
-		if (excludeUserFromMute) {
-			mutingQuery.andWhere('muting.muteeId != :excludeId', { excludeId: excludeUserFromMute });
+			if (filteredMuteIds.length === 0) {
+				inlineUserMutedHandled = true;
+			} else if (filteredMuteIds.length <= INLINE_FILTER_LIMIT) {
+				inlineUserMutedHandled = true;
+				const paramName = `${noteColumn}_mutedUserIds`;
+				if (noteColumn === 'note') {
+					q.andWhere(`${noteColumn}.userId != ALL(:${paramName}::varchar[])`);
+				} else {
+					q.andWhere(new Brackets(qb => {
+						qb
+							.where(`${noteColumn}.userId IS NULL`)
+							.orWhere(`${noteColumn}.userId != ALL(:${paramName}::varchar[])`);
+					}));
+				}
+				q
+					.andWhere(new Brackets(qb => {
+						qb
+							.where(`${noteColumn}.replyUserId IS NULL`)
+							.orWhere(`${noteColumn}.replyUserId != ALL(:${paramName}::varchar[])`);
+					}))
+					.andWhere(new Brackets(qb => {
+						qb
+							.where(`${noteColumn}.renoteUserId IS NULL`)
+							.orWhere(`${noteColumn}.renoteUserId != ALL(:${paramName}::varchar[])`);
+					}));
+				q.setParameters({ [paramName]: filteredMuteIds });
+			}
+		}
+
+		if (!inlineUserMutedHandled) {
+			const mutingQuery = this.mutingsRepository.createQueryBuilder('muting')
+				.select('muting.muteeId')
+				.where('muting.muterId = :muterId', { muterId: me.id });
+
+			if (excludeUserFromMute) {
+				mutingQuery.andWhere('muting.muteeId != :excludeId', { excludeId: excludeUserFromMute });
+			}
+
+			q
+				.andWhere(new Brackets(qb => {
+					qb
+						.where(`${noteColumn}.userId IS NULL`)
+						.orWhere(`${noteColumn}.userId NOT IN (${ mutingQuery.getQuery() })`);
+				}))
+				.andWhere(new Brackets(qb => {
+					qb
+						.where(`${noteColumn}.replyUserId IS NULL`)
+						.orWhere(`${noteColumn}.replyUserId NOT IN (${ mutingQuery.getQuery() })`);
+				}))
+				.andWhere(new Brackets(qb => {
+					qb
+						.where(`${noteColumn}.renoteUserId IS NULL`)
+						.orWhere(`${noteColumn}.renoteUserId NOT IN (${ mutingQuery.getQuery() })`);
+				}));
+			q.setParameters(mutingQuery.getParameters());
+		}
+
+		if (mutedInstances != null) {
+			if (mutedInstances.length === 0) return;
+			if (mutedInstances.length <= INLINE_FILTER_LIMIT) {
+				const paramName = `${noteColumn}_mutedInstances`;
+				q
+					.andWhere(new Brackets(qb => {
+						qb
+							.where(`${noteColumn}.userHost IS NULL`)
+							.orWhere(`${noteColumn}.userHost != ALL(:${paramName}::varchar[])`);
+					}))
+					.andWhere(new Brackets(qb => {
+						qb
+							.where(`${noteColumn}.replyUserHost IS NULL`)
+							.orWhere(`${noteColumn}.replyUserHost != ALL(:${paramName}::varchar[])`);
+					}))
+					.andWhere(new Brackets(qb => {
+						qb
+							.where(`${noteColumn}.renoteUserHost IS NULL`)
+							.orWhere(`${noteColumn}.renoteUserHost != ALL(:${paramName}::varchar[])`);
+					}));
+				q.setParameters({ [paramName]: [...mutedInstances] });
+				return;
+			}
 		}
 
 		const mutingInstanceQuery = this.userProfilesRepository.createQueryBuilder('user_profile')
@@ -200,21 +347,6 @@ export class QueryService {
 			.where('user_profile.userId = :muterId', { muterId: me.id });
 
 		q
-			.andWhere(new Brackets(qb => {
-				qb
-					.where(`${noteColumn}.userId IS NULL`)
-					.orWhere(`${noteColumn}.userId NOT IN (${ mutingQuery.getQuery() })`);
-			}))
-			.andWhere(new Brackets(qb => {
-				qb
-					.where(`${noteColumn}.replyUserId IS NULL`)
-					.orWhere(`${noteColumn}.replyUserId NOT IN (${ mutingQuery.getQuery() })`);
-			}))
-			.andWhere(new Brackets(qb => {
-				qb
-					.where(`${noteColumn}.renoteUserId IS NULL`)
-					.orWhere(`${noteColumn}.renoteUserId NOT IN (${ mutingQuery.getQuery() })`);
-			}))
 			.andWhere(new Brackets(qb => {
 				qb
 					.andWhere(`${noteColumn}.userHost IS NULL`)
@@ -231,7 +363,6 @@ export class QueryService {
 					.orWhere(`NOT ((${ mutingInstanceQuery.getQuery() })::jsonb ? ${noteColumn}.renoteUserHost)`);
 			}));
 
-		q.setParameters(mutingQuery.getParameters());
 		q.setParameters(mutingInstanceQuery.getParameters());
 	}
 
@@ -247,7 +378,11 @@ export class QueryService {
 	}
 
 	@bindThis
-	public generateVisibilityQuery(q: SelectQueryBuilder<any>, me?: { id: MiUser['id'] } | null): void {
+	public generateVisibilityQuery(
+		q: SelectQueryBuilder<any>,
+		me?: { id: MiUser['id'] } | null,
+		{ followingUserIds }: { followingUserIds?: readonly MiUser['id'][] } = {},
+	): void {
 		if (me == null) {
 			if (this.meta.ugcVisibilityForVisitor === 'none') q.andWhere('1=0');
 
@@ -257,9 +392,12 @@ export class QueryService {
 					.orWhere('note.visibility = \'home\'');
 			}));
 		} else {
-			const followingQuery = this.followingsRepository.createQueryBuilder('following')
-				.select('following.followeeId')
-				.where('following.followerId = :meId');
+			const useInlineFollowings = followingUserIds != null && followingUserIds.length <= INLINE_FILTER_LIMIT;
+			const followingQuery = useInlineFollowings
+				? null
+				: this.followingsRepository.createQueryBuilder('following')
+					.select('following.followeeId')
+					.where('following.followerId = :meId');
 
 			q.andWhere(new Brackets(qb => {
 				qb
@@ -275,19 +413,55 @@ export class QueryService {
 						qb
 							.where('note.visibility = \'followers\'')
 							.andWhere(new Brackets(qb => {
-								qb
-									.where(`note.userId IN (${ followingQuery.getQuery() })`)
-									.orWhere('note.replyUserId = :meId');
+								if (useInlineFollowings) {
+									if (followingUserIds.length > 0) {
+										qb
+											.where('note.userId = ANY(:followingUserIds::varchar[])')
+											.orWhere('note.replyUserId = :meId');
+									} else {
+										qb.where('note.replyUserId = :meId');
+									}
+								} else {
+									qb
+										.where(`note.userId IN (${ followingQuery!.getQuery() })`)
+										.orWhere('note.replyUserId = :meId');
+								}
 							}));
 					}));
 			}));
 
-			q.setParameters({ meId: me.id, meIdAsList: [me.id] });
+			q.setParameters({
+				meId: me.id,
+				meIdAsList: [me.id],
+				...(useInlineFollowings && followingUserIds.length > 0 ? { followingUserIds: [...followingUserIds] } : {}),
+			});
 		}
 	}
 
 	@bindThis
-	public generateMutedUserRenotesQueryForNotes(q: SelectQueryBuilder<any>, me: { id: MiUser['id'] }): void {
+	public generateMutedUserRenotesQueryForNotes(
+		q: SelectQueryBuilder<any>,
+		me: { id: MiUser['id'] },
+		{ renoteMutedUserIds }: { renoteMutedUserIds?: ReadonlySet<MiUser['id']> } = {},
+	): void {
+		if (renoteMutedUserIds != null) {
+			if (renoteMutedUserIds.size === 0) return;
+			if (renoteMutedUserIds.size <= INLINE_FILTER_LIMIT) {
+				q.andWhere(new Brackets(qb => {
+					qb
+						.where(new Brackets(qb => {
+							qb.where('note.renoteId IS NOT NULL');
+							qb.andWhere('note.text IS NULL');
+							qb.andWhere('note.userId != ALL(:renoteMutedIds::varchar[])');
+						}))
+						.orWhere('note.renoteId IS NULL')
+						.orWhere('note.text IS NOT NULL');
+				}));
+				q.setParameters({ renoteMutedIds: [...renoteMutedUserIds] });
+				return;
+			}
+		}
+
 		const mutingQuery = this.renoteMutingsRepository.createQueryBuilder('renote_muting')
 			.select('renote_muting.muteeId')
 			.where('renote_muting.muterId = :muterId', { muterId: me.id });
@@ -308,13 +482,11 @@ export class QueryService {
 
 	@bindThis
 	public generateBlockedHostQueryForNote(q: SelectQueryBuilder<any>, excludeAuthor?: boolean): void {
-		let nonBlockedHostQuery: (part: string) => string;
 		if (this.meta.blockedHosts.length === 0) {
-			nonBlockedHostQuery = () => '1=1';
-		} else {
-			nonBlockedHostQuery = (match: string) => `${match} NOT ILIKE ALL(ARRAY[:...blocked])`;
-			q.setParameters({ blocked: this.meta.blockedHosts.flatMap(x => [x, `%.${x}`]) });
+			return;
 		}
+		const nonBlockedHostQuery = (match: string) => `${match} NOT ILIKE ALL(ARRAY[:...blocked])`;
+		q.setParameters({ blocked: this.meta.blockedHosts.flatMap(x => [x, `%.${x}`]) });
 
 		if (excludeAuthor) {
 			const instanceSuspension = (user: string) => new Brackets(qb => qb

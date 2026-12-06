@@ -73,7 +73,19 @@ export class FanoutTimelineEndpointService {
 		if (!ps.useDbFallback) ps.dbFallback = () => Promise.resolve([]);
 
 		const ascending = ps.sinceId && !ps.untilId;
-		const idCompare: (a: string, b: string) => number = ascending ? (a, b) => a < b ? -1 : 1 : (a, b) => a > b ? -1 : 1;
+		const idCompare: (a: string, b: string) => number = ascending
+			? (a, b) => (a < b ? -1 : a > b ? 1 : 0)
+			: (a, b) => (a > b ? -1 : a < b ? 1 : 0);
+
+		const userFiltersPromise = ps.me
+			? Promise.all([
+				this.cacheService.userMutingsCache.fetch(ps.me.id),
+				this.cacheService.renoteMutingsCache.fetch(ps.me.id),
+				this.cacheService.userBlockedCache.fetch(ps.me.id),
+				this.cacheService.userProfileCache.fetch(ps.me.id).then(p => new Set(p.mutedInstances)),
+				this.channelMutingService.mutingChannelsCache.fetch(ps.me.id),
+			])
+			: null;
 
 		const redisResult = await this.fanoutTimelineService.getMulti(ps.redisTimelines, ps.untilId, ps.sinceId);
 
@@ -107,21 +119,14 @@ export class FanoutTimelineEndpointService {
 				filter = (note) => (!isRenote(note) || isQuote(note)) && parentFilter(note);
 			}
 
-			if (ps.me) {
-				const me = ps.me;
+			if (userFiltersPromise != null) {
 				const [
 					userIdsWhoMeMuting,
 					userIdsWhoMeMutingRenotes,
 					userIdsWhoBlockingMe,
 					userMutedInstances,
 					userMutedChannels,
-				] = await Promise.all([
-					this.cacheService.userMutingsCache.fetch(ps.me.id),
-					this.cacheService.renoteMutingsCache.fetch(ps.me.id),
-					this.cacheService.userBlockedCache.fetch(ps.me.id),
-					this.cacheService.userProfileCache.fetch(me.id).then(p => new Set(p.mutedInstances)),
-					this.channelMutingService.mutingChannelsCache.fetch(me.id),
-				]);
+				] = await userFiltersPromise;
 
 				const parentFilter = filter;
 				filter = (note) => {
@@ -137,14 +142,17 @@ export class FanoutTimelineEndpointService {
 				};
 			}
 
-			{
+			if (this.meta.blockedHosts.length > 0) {
+				const isBlockedHost = typeof this.utilityService.compileHostMatcher === 'function'
+					? this.utilityService.compileHostMatcher(this.meta.blockedHosts)
+					: (host: string | null) => this.utilityService.isBlockedHost(this.meta.blockedHosts, host);
 				const parentFilter = filter;
 				filter = (note) => {
 					if (!ps.ignoreAuthorFromInstanceBlock) {
-						if (this.utilityService.isBlockedHost(this.meta.blockedHosts, note.userHost)) return false;
+						if (isBlockedHost(note.userHost)) return false;
 					}
-					if (note.userId !== note.renoteUserId && this.utilityService.isBlockedHost(this.meta.blockedHosts, note.renoteUserHost)) return false;
-					if (note.userId !== note.replyUserId && this.utilityService.isBlockedHost(this.meta.blockedHosts, note.replyUserHost)) return false;
+					if (note.userId !== note.renoteUserId && isBlockedHost(note.renoteUserHost)) return false;
+					if (note.userId !== note.replyUserId && isBlockedHost(note.replyUserHost)) return false;
 
 					return parentFilter(note);
 				};

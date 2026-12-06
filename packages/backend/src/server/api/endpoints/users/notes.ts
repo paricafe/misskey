@@ -18,6 +18,7 @@ import { FanoutTimelineName } from '@/core/FanoutTimelineService.js';
 import { ApiError } from '@/server/api/error.js';
 import { ChannelMutingService } from '@/core/ChannelMutingService.js';
 import { excludeDirectMessages } from '@/misc/is-direct-message-note.js';
+import { fetchNoteFilterContext } from '@/core/note-filter-context.js';
 
 export const meta = {
 	tags: ['users', 'notes'],
@@ -166,11 +167,12 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		withFiles: boolean,
 		withRenotes: boolean,
 	}, me: MiLocalUser | null) {
-		const mutingChannelIds = me
-			? await this.channelMutingService
-				.list({ requestUserId: me.id }, { idOnly: true })
-				.then(x => x.map(x => x.id))
-			: [];
+		const [mutingChannelIds, filterContext] = me
+			? await Promise.all([
+				this.channelMutingService.mutingChannelsCache.fetch(me.id).then(set => [...set]),
+				fetchNoteFilterContext(this.cacheService, me.id, { includeFollowings: true }),
+			])
+			: [[], undefined];
 		const isSelf = me && (me.id === ps.userId);
 
 		const query = this.queryService.makePaginationQuery(this.notesRepository.createQueryBuilder('note'), ps.sinceId, ps.untilId)
@@ -209,12 +211,13 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			}));
 		}
 
-		this.queryService.generateVisibilityQuery(query, me);
+		this.queryService.generateVisibilityQuery(query, me, { followingUserIds: filterContext?.followingUserIds });
 		excludeDirectMessages(query);
 		if (me == null) this.queryService.generateUgcVisibilityQueryForVisitor(query);
 		this.queryService.generateBaseNoteFilteringQuery(query, me, {
 			excludeAuthor: true,
 			excludeUserFromMute: ps.userId,
+			filterContext,
 		});
 
 		if (ps.withFiles) {
@@ -227,7 +230,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				qb.orWhere('note.renoteId IS NULL');
 				qb.orWhere('note.text IS NOT NULL');
 				qb.orWhere('note.fileIds != \'{}\'');
-				qb.orWhere('EXISTS (SELECT 1 FROM poll WHERE poll."noteId" = note.id)');
+				qb.orWhere('note.hasPoll = TRUE');
 			}));
 		}
 

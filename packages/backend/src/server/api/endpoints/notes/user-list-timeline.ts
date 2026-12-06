@@ -12,10 +12,12 @@ import ActiveUsersChart from '@/core/chart/charts/active-users.js';
 import { DI } from '@/di-symbols.js';
 import { IdService } from '@/core/IdService.js';
 import { QueryService } from '@/core/QueryService.js';
+import { CacheService } from '@/core/CacheService.js';
 import { MiLocalUser } from '@/models/User.js';
 import { FanoutTimelineEndpointService } from '@/core/FanoutTimelineEndpointService.js';
 import { ChannelMutingService } from '@/core/ChannelMutingService.js';
 import { excludeDirectMessages } from '@/misc/is-direct-message-note.js';
+import { fetchNoteFilterContext } from '@/core/note-filter-context.js';
 import { ApiError } from '../../error.js';
 
 export const meta = {
@@ -87,6 +89,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private fanoutTimelineEndpointService: FanoutTimelineEndpointService,
 		private queryService: QueryService,
 		private channelMutingService: ChannelMutingService,
+		private cacheService: CacheService,
 	) {
 		super(meta, paramDef, async (ps, me) => {
 			const untilId = ps.untilId ?? (ps.untilDate ? this.idService.gen(ps.untilDate!) : null);
@@ -156,6 +159,11 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		withFiles: boolean,
 		withRenotes: boolean,
 	}, me: MiLocalUser) {
+		const [mutedChannelIds, filterContext] = await Promise.all([
+			this.channelMutingService.mutingChannelsCache.fetch(me.id).then(set => [...set]),
+			fetchNoteFilterContext(this.cacheService, me.id, { includeFollowings: true }),
+		]);
+
 		const query = this.queryService.makePaginationQuery(this.notesRepository.createQueryBuilder('note'), ps.sinceId, ps.untilId)
 			.innerJoin(this.userListMembershipsRepository.metadata.targetName, 'userListMemberships', 'userListMemberships.userId = note.userId')
 			.innerJoinAndSelect('note.user', 'user')
@@ -185,14 +193,11 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 					}));
 			}));
 
-		this.queryService.generateVisibilityQuery(query, me);
+		this.queryService.generateVisibilityQuery(query, me, { followingUserIds: filterContext.followingUserIds });
 		excludeDirectMessages(query);
-		this.queryService.generateBaseNoteFilteringQuery(query, me);
-		this.queryService.generateMutedUserRenotesQueryForNotes(query, me);
+		this.queryService.generateBaseNoteFilteringQuery(query, me, { filterContext });
+		this.queryService.generateMutedUserRenotesQueryForNotes(query, me, { renoteMutedUserIds: filterContext.renoteMutedUserIds });
 
-		const mutedChannelIds = await this.channelMutingService
-			.list({ requestUserId: me.id }, { idOnly: true })
-			.then(x => x.map(x => x.id));
 		if (mutedChannelIds.length > 0) {
 			query.andWhere(new Brackets(qb => {
 				qb.orWhere('note.renoteChannelId IS NULL')
@@ -206,7 +211,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				qb.orWhere('note.renoteId IS NULL');
 				qb.orWhere('note.text IS NOT NULL');
 				qb.orWhere('note.fileIds != \'{}\'');
-				qb.orWhere('EXISTS (SELECT 1 FROM poll WHERE poll."noteId" = note.id)');
+				qb.orWhere('note.hasPoll = TRUE');
 			}));
 		}
 
@@ -216,7 +221,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				qb.orWhere('note.renoteId IS NULL');
 				qb.orWhere('note.text IS NOT NULL');
 				qb.orWhere('note.fileIds != \'{}\'');
-				qb.orWhere('EXISTS (SELECT 1 FROM poll WHERE poll."noteId" = note.id)');
+				qb.orWhere('note.hasPoll = TRUE');
 			}));
 		}
 
@@ -226,7 +231,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				qb.orWhere('note.renoteId IS NULL');
 				qb.orWhere('note.text IS NOT NULL');
 				qb.orWhere('note.fileIds != \'{}\'');
-				qb.orWhere('EXISTS (SELECT 1 FROM poll WHERE poll."noteId" = note.id)');
+				qb.orWhere('note.hasPoll = TRUE');
 			}));
 		}
 
@@ -236,7 +241,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				qb.orWhere(new Brackets(qb => {
 					qb.orWhere('note.text IS NOT NULL');
 					qb.orWhere('note.fileIds != \'{}\'');
-					qb.orWhere('EXISTS (SELECT 1 FROM poll WHERE poll."noteId" = note.id)');
+					qb.orWhere('note.hasPoll = TRUE');
 				}));
 			}));
 		}

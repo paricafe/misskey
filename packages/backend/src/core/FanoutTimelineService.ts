@@ -62,23 +62,29 @@ export class FanoutTimelineService {
 
 	@bindThis
 	public get(name: FanoutTimelineName, untilId?: string | null, sinceId?: string | null) {
+		const descCompare = (a: string, b: string) => (a > b ? -1 : a < b ? 1 : 0);
+		const ascCompare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 		if (untilId && sinceId) {
 			return this.redisForTimelines.lrange('list:' + name, 0, -1)
-				.then(ids => ids.filter(id => id < untilId && id > sinceId).sort((a, b) => a > b ? -1 : 1));
+				.then(ids => ids.filter(id => id < untilId && id > sinceId).sort(descCompare));
 		} else if (untilId) {
 			return this.redisForTimelines.lrange('list:' + name, 0, -1)
-				.then(ids => ids.filter(id => id < untilId).sort((a, b) => a > b ? -1 : 1));
+				.then(ids => ids.filter(id => id < untilId).sort(descCompare));
 		} else if (sinceId) {
 			return this.redisForTimelines.lrange('list:' + name, 0, -1)
-				.then(ids => ids.filter(id => id > sinceId).sort((a, b) => a < b ? -1 : 1));
+				.then(ids => ids.filter(id => id > sinceId).sort(ascCompare));
 		} else {
 			return this.redisForTimelines.lrange('list:' + name, 0, -1)
-				.then(ids => ids.sort((a, b) => a > b ? -1 : 1));
+				.then(ids => ids.sort(descCompare));
 		}
 	}
 
 	@bindThis
 	public getMulti(name: FanoutTimelineName[], untilId?: string | null, sinceId?: string | null): Promise<string[][]> {
+		const descCompare = (a: string, b: string) => (a > b ? -1 : a < b ? 1 : 0);
+		const ascCompare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 		const pipeline = this.redisForTimelines.pipeline();
 		for (const n of name) {
 			pipeline.lrange('list:' + n, 0, -1);
@@ -88,12 +94,12 @@ export class FanoutTimelineService {
 			const tls = res.map(r => r[1] as string[]);
 			return tls.map(ids =>
 				(untilId && sinceId)
-					? ids.filter(id => id < untilId && id > sinceId).sort((a, b) => a > b ? -1 : 1)
+					? ids.filter(id => id < untilId && id > sinceId).sort(descCompare)
 					: untilId
-						? ids.filter(id => id < untilId).sort((a, b) => a > b ? -1 : 1)
+						? ids.filter(id => id < untilId).sort(descCompare)
 						: sinceId
-							? ids.filter(id => id > sinceId).sort((a, b) => a < b ? -1 : 1)
-							: ids.sort((a, b) => a > b ? -1 : 1),
+							? ids.filter(id => id > sinceId).sort(ascCompare)
+							: ids.sort(descCompare),
 			);
 		});
 	}
