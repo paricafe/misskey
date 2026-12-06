@@ -3,420 +3,106 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-export const packedMetaLiteSchema = {
-	type: 'object',
-	optional: false, nullable: false,
-	properties: {
-		maintainerName: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		maintainerEmail: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		version: {
-			type: 'string',
-			optional: false, nullable: false,
-		},
-		providesTarball: {
-			type: 'boolean',
-			optional: false, nullable: false,
-		},
-		name: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		shortName: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		uri: {
-			type: 'string',
-			optional: false, nullable: false,
-			format: 'url',
-			example: 'https://misskey.example.com',
-		},
-		description: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		langs: {
-			type: 'array',
-			optional: false, nullable: false,
-			items: {
-				type: 'string',
-				optional: false, nullable: false,
-			},
-		},
-		tosUrl: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		repositoryUrl: {
-			type: 'string',
-			optional: false, nullable: true,
-			default: 'https://github.com/misskey-dev/misskey',
-		},
-		feedbackUrl: {
-			type: 'string',
-			optional: false, nullable: true,
-			default: 'https://github.com/misskey-dev/misskey/issues/new',
-		},
-		defaultDarkTheme: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		defaultLightTheme: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		clientOptions: {
-			ref: 'MetaClientOptions',
-		},
-		disableRegistration: {
-			type: 'boolean',
-			optional: false, nullable: false,
-		},
-		emailRequiredForSignup: {
-			type: 'boolean',
-			optional: false, nullable: false,
-		},
-		approvalRequiredForSignup: {
-			type: 'boolean',
-			optional: false, nullable: false,
-		},
-		enableHcaptcha: {
-			type: 'boolean',
-			optional: false, nullable: false,
-		},
-		hcaptchaSiteKey: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		enableMcaptcha: {
-			type: 'boolean',
-			optional: false, nullable: false,
-		},
-		mcaptchaSiteKey: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		mcaptchaInstanceUrl: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		enableRecaptcha: {
-			type: 'boolean',
-			optional: false, nullable: false,
-		},
-		recaptchaSiteKey: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		enableTurnstile: {
-			type: 'boolean',
-			optional: false, nullable: false,
-		},
-		turnstileSiteKey: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		enableTestcaptcha: {
-			type: 'boolean',
-			optional: false, nullable: false,
-		},
-		googleAnalyticsMeasurementId: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		swPublickey: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		mascotImageUrl: {
-			type: 'string',
-			optional: false, nullable: false,
-			default: '/assets/ai.png',
-		},
-		bannerUrl: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		serverErrorImageUrl: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		infoImageUrl: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		notFoundImageUrl: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		iconUrl: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		maxNoteTextLength: {
-			type: 'number',
-			optional: false, nullable: false,
-		},
-		ads: {
-			type: 'array',
-			optional: false, nullable: false,
-			items: {
-				type: 'object',
-				optional: false, nullable: false,
-				properties: {
-					id: {
-						type: 'string',
-						optional: false, nullable: false,
-						format: 'id',
-						example: 'xxxxxxxxxx',
-					},
-					url: {
-						type: 'string',
-						optional: false, nullable: false,
-						format: 'url',
-					},
-					place: {
-						type: 'string',
-						optional: false, nullable: false,
-					},
-					ratio: {
-						type: 'number',
-						optional: false, nullable: false,
-					},
-					imageUrl: {
-						type: 'string',
-						optional: false, nullable: false,
-						format: 'url',
-					},
-					dayOfWeek: {
-						type: 'integer',
-						optional: false, nullable: false,
-					},
-					isSensitive: {
-						type: 'boolean',
-						optional: true, nullable: false,
-					},
-				},
-			},
-		},
-		notesPerOneAd: {
-			type: 'number',
-			optional: false, nullable: false,
-			default: 0,
-		},
-		enableEmail: {
-			type: 'boolean',
-			optional: false, nullable: false,
-		},
-		enableServiceWorker: {
-			type: 'boolean',
-			optional: false, nullable: false,
-		},
-		translatorAvailable: {
-			type: 'boolean',
-			optional: false, nullable: false,
-		},
-		sentryForFrontend: {
-			type: 'object',
-			optional: false, nullable: true,
-			properties: {
-				options: {
-					type: 'object',
-					optional: false, nullable: false,
-					properties: {
-						dsn: {
-							type: 'string',
-							optional: false, nullable: false,
-						},
-					},
-					additionalProperties: true,
-				},
-				vueIntegration: {
-					type: 'object',
-					optional: true, nullable: true,
-					additionalProperties: true,
-				},
-				browserTracingIntegration: {
-					type: 'object',
-					optional: true, nullable: true,
-					additionalProperties: true,
-				},
-				replayIntegration: {
-					type: 'object',
-					optional: true, nullable: true,
-					additionalProperties: true,
-				},
-			},
-		},
-		mediaProxy: {
-			type: 'string',
-			optional: false, nullable: false,
-		},
-		enableUrlPreview: {
-			type: 'boolean',
-			optional: false, nullable: false,
-		},
-		backgroundImageUrl: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		impressumUrl: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		logoImageUrl: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		privacyPolicyUrl: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		inquiryUrl: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		serverRules: {
-			type: 'array',
-			optional: false, nullable: false,
-			items: {
-				type: 'string',
-			},
-		},
-		themeColor: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		policies: {
-			type: 'object',
-			optional: false, nullable: false,
-			ref: 'RolePolicies',
-		},
-		noteSearchableScope: {
-			type: 'string',
-			enum: ['local', 'global'],
-			optional: false, nullable: false,
-			default: 'local',
-		},
-		maxFileSize: {
-			type: 'number',
-			optional: false, nullable: false,
-		},
-		federation: {
-			type: 'string',
-			enum: ['all', 'specified', 'none'],
-			optional: false, nullable: false,
-		},
-	},
-} as const;
+import { s } from '@/misc/schema-dsl.js';
 
-export const packedMetaDetailedOnlySchema = {
-	type: 'object',
-	optional: false, nullable: false,
-	properties: {
-		features: {
-			type: 'object',
-			optional: true, nullable: false,
-			properties: {
-				registration: {
-					type: 'boolean',
-					optional: false, nullable: false,
-				},
-				emailRequiredForSignup: {
-					type: 'boolean',
-					optional: false, nullable: false,
-				},
-				localTimeline: {
-					type: 'boolean',
-					optional: false, nullable: false,
-				},
-				globalTimeline: {
-					type: 'boolean',
-					optional: false, nullable: false,
-				},
-				hcaptcha: {
-					type: 'boolean',
-					optional: false, nullable: false,
-				},
-				turnstile: {
-					type: 'boolean',
-					optional: false, nullable: false,
-				},
-				recaptcha: {
-					type: 'boolean',
-					optional: false, nullable: false,
-				},
-				objectStorage: {
-					type: 'boolean',
-					optional: false, nullable: false,
-				},
-				serviceWorker: {
-					type: 'boolean',
-					optional: false, nullable: false,
-				},
-				miauth: {
-					type: 'boolean',
-					optional: true, nullable: false,
-					default: true,
-				},
-			},
-		},
-		proxyAccountName: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		requireSetup: {
-			type: 'boolean',
-			optional: false, nullable: false,
-			example: false,
-		},
-		cacheRemoteFiles: {
-			type: 'boolean',
-			optional: false, nullable: false,
-		},
-		cacheRemoteSensitiveFiles: {
-			type: 'boolean',
-			optional: false, nullable: false,
-		},
-	},
-} as const;
+export const packedMetaLiteSchema = s.obj({
+	maintainerName: s.strN(),
+	maintainerEmail: s.strN(),
+	version: s.str(),
+	providesTarball: s.bool(),
+	name: s.strN(),
+	shortName: s.strN(),
+	uri: s.url({ example: 'https://misskey.example.com' }),
+	description: s.strN(),
+	langs: s.arr(s.str()),
+	tosUrl: s.strN(),
+	repositoryUrl: s.strN({ default: 'https://github.com/misskey-dev/misskey' }),
+	feedbackUrl: s.strN({ default: 'https://github.com/misskey-dev/misskey/issues/new' }),
+	defaultDarkTheme: s.strN(),
+	defaultLightTheme: s.strN(),
+	clientOptions: { ref: 'MetaClientOptions' },
+	disableRegistration: s.bool(),
+	emailRequiredForSignup: s.bool(),
+	approvalRequiredForSignup: s.bool(),
+	enableHcaptcha: s.bool(),
+	hcaptchaSiteKey: s.strN(),
+	enableMcaptcha: s.bool(),
+	mcaptchaSiteKey: s.strN(),
+	mcaptchaInstanceUrl: s.strN(),
+	enableRecaptcha: s.bool(),
+	recaptchaSiteKey: s.strN(),
+	enableTurnstile: s.bool(),
+	turnstileSiteKey: s.strN(),
+	enableTestcaptcha: s.bool(),
+	googleAnalyticsMeasurementId: s.strN(),
+	swPublickey: s.strN(),
+	mascotImageUrl: s.str({ default: '/assets/ai.png' }),
+	bannerUrl: s.strN(),
+	serverErrorImageUrl: s.strN(),
+	infoImageUrl: s.strN(),
+	notFoundImageUrl: s.strN(),
+	iconUrl: s.strN(),
+	maxNoteTextLength: s.num(),
+	ads: s.arr(s.obj({
+			id: s.id({ example: 'xxxxxxxxxx' }),
+			url: s.url(),
+			place: s.str(),
+			ratio: s.num(),
+			imageUrl: s.url(),
+			dayOfWeek: s.int(),
+			isSensitive: s.boolO(),
+		})),
+	notesPerOneAd: s.num({ default: 0 }),
+	enableEmail: s.bool(),
+	enableServiceWorker: s.bool(),
+	translatorAvailable: s.bool(),
+	sentryForFrontend: s.objN({
+		options: s.obj({ dsn: s.str() }, { additionalProperties: true }),
+		vueIntegration: { type: 'object', optional: true, nullable: true, additionalProperties: true },
+		browserTracingIntegration: { type: 'object', optional: true, nullable: true, additionalProperties: true },
+		replayIntegration: { type: 'object', optional: true, nullable: true, additionalProperties: true },
+	}),
+	mediaProxy: s.str(),
+	enableUrlPreview: s.bool(),
+	backgroundImageUrl: s.strN(),
+	impressumUrl: s.strN(),
+	logoImageUrl: s.strN(),
+	privacyPolicyUrl: s.strN(),
+	inquiryUrl: s.strN(),
+	serverRules: s.arr({ type: 'string' }),
+	themeColor: s.strN(),
+	policies: s.ref("RolePolicies"),
+	noteSearchableScope: s.en(['local', 'global'], { default: 'local' }),
+	maxFileSize: s.num(),
+	federation: s.en(['all', 'specified', 'none']),
+});
+
+export const packedMetaDetailedOnlySchema = s.obj({
+	features: s.objO({
+		registration: s.bool(),
+		emailRequiredForSignup: s.bool(),
+		localTimeline: s.bool(),
+		globalTimeline: s.bool(),
+		hcaptcha: s.bool(),
+		turnstile: s.bool(),
+		recaptcha: s.bool(),
+		objectStorage: s.bool(),
+		serviceWorker: s.bool(),
+		miauth: s.boolO({ default: true }),
+	}),
+	proxyAccountName: s.strN(),
+	requireSetup: s.bool({ example: false }),
+	cacheRemoteFiles: s.bool(),
+	cacheRemoteSensitiveFiles: s.bool(),
+});
 
 export const packedMetaDetailedSchema = {
 	type: 'object',
-	allOf: [
-		{
-			type: 'object',
-			ref: 'MetaLite',
-		},
-		{
-			type: 'object',
-			ref: 'MetaDetailedOnly',
-		},
-	],
+	allOf: [{ type: 'object', ref: 'MetaLite' }, { type: 'object', ref: 'MetaDetailedOnly' }],
 } as const;
 
-export const packedMetaClientOptionsSchema = {
-	type: 'object',
-	optional: false, nullable: false,
-	properties: {
-		entrancePageStyle: {
-			type: 'string',
-			enum: ['classic', 'simple'],
-			optional: false, nullable: false,
-		},
-		showTimelineForVisitor: {
-			type: 'boolean',
-			optional: false, nullable: false,
-		},
-		showActivitiesForVisitor: {
-			type: 'boolean',
-			optional: false, nullable: false,
-		},
-	},
-} as const;
+export const packedMetaClientOptionsSchema = s.obj({
+	entrancePageStyle: s.en(['classic', 'simple']),
+	showTimelineForVisitor: s.bool(),
+	showActivitiesForVisitor: s.bool(),
+});

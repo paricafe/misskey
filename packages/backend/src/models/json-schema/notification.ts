@@ -3,34 +3,21 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { s } from '@/misc/schema-dsl.js';
 import { notificationTypes, userExportableEntities } from '@/types.js';
 
-const baseSchema = {
-	type: 'object',
-	properties: {
-		id: {
-			type: 'string',
-			optional: false, nullable: false,
-			format: 'id',
-		},
-		createdAt: {
-			type: 'string',
-			optional: false, nullable: false,
-			format: 'date-time',
-		},
-		type: {
-			type: 'string',
-			optional: false, nullable: false,
-			enum: [...notificationTypes, 'reaction:grouped', 'renote:grouped'],
-		},
-	},
-} as const;
+const baseSchema = s.bareObj({
+	id: s.id(),
+	createdAt: s.date(),
+	type: s.en([...notificationTypes, 'reaction:grouped', 'renote:grouped']),
+});
 
 export const packedNotificationSchema = {
 	type: 'object',
-	oneOf: [{
-		type: 'object',
-		properties: {
+	oneOf: [
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -53,9 +40,10 @@ export const packedNotificationSchema = {
 				optional: false, nullable: false,
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -78,9 +66,10 @@ export const packedNotificationSchema = {
 				optional: false, nullable: false,
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -103,9 +92,10 @@ export const packedNotificationSchema = {
 				optional: false, nullable: false,
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -128,9 +118,10 @@ export const packedNotificationSchema = {
 				optional: false, nullable: false,
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -153,9 +144,10 @@ export const packedNotificationSchema = {
 				optional: false, nullable: false,
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -182,9 +174,10 @@ export const packedNotificationSchema = {
 				optional: false, nullable: false,
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -207,9 +200,10 @@ export const packedNotificationSchema = {
 				optional: false, nullable: false,
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -222,9 +216,10 @@ export const packedNotificationSchema = {
 				optional: false, nullable: false,
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -237,9 +232,10 @@ export const packedNotificationSchema = {
 				optional: false, nullable: false,
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -257,9 +253,10 @@ export const packedNotificationSchema = {
 				format: 'id',
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -277,9 +274,10 @@ export const packedNotificationSchema = {
 				format: 'id',
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -301,9 +299,10 @@ export const packedNotificationSchema = {
 				optional: false, nullable: true,
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -316,9 +315,10 @@ export const packedNotificationSchema = {
 				optional: false, nullable: false,
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -331,9 +331,10 @@ export const packedNotificationSchema = {
 				optional: false, nullable: false,
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -344,9 +345,10 @@ export const packedNotificationSchema = {
 				ref: 'AchievementName',
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -364,9 +366,10 @@ export const packedNotificationSchema = {
 				format: 'id',
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -374,9 +377,10 @@ export const packedNotificationSchema = {
 				enum: ['login'],
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -384,9 +388,10 @@ export const packedNotificationSchema = {
 				enum: ['createToken'],
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -406,9 +411,10 @@ export const packedNotificationSchema = {
 				optional: false, nullable: true,
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -440,9 +446,10 @@ export const packedNotificationSchema = {
 				},
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -464,9 +471,10 @@ export const packedNotificationSchema = {
 				},
 			},
 		},
-	}, {
-		type: 'object',
-		properties: {
+		},
+		{
+			type: 'object',
+			properties: {
 			...baseSchema.properties,
 			type: {
 				type: 'string',
@@ -474,5 +482,6 @@ export const packedNotificationSchema = {
 				enum: ['test'],
 			},
 		},
-	}],
+		},
+	],
 } as const;

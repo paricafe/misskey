@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { s } from '@/misc/schema-dsl.js';
+
 export const notificationRecieveConfig = {
 	type: 'object',
 	oneOf: [
@@ -10,762 +12,260 @@ export const notificationRecieveConfig = {
 			type: 'object',
 			nullable: false,
 			properties: {
-				type: {
-					type: 'string',
-					nullable: false,
-					enum: ['all', 'following', 'follower', 'mutualFollow', 'followingOrFollower', 'never'],
-				},
+			type: {
+				type: 'string',
+				nullable: false,
+				enum: ['all', 'following', 'follower', 'mutualFollow', 'followingOrFollower', 'never'],
 			},
+		},
 			required: ['type'],
 		},
 		{
 			type: 'object',
 			nullable: false,
 			properties: {
-				type: {
-					type: 'string',
-					nullable: false,
-					enum: ['list'],
-				},
-				userListId: {
-					type: 'string',
-					format: 'misskey:id',
-				},
-			},
+			type: { type: 'string', nullable: false, enum: ['list'] },
+			userListId: { type: 'string', format: 'misskey:id' },
+		},
 			required: ['type', 'userListId'],
 		},
 	],
 } as const;
 
-export const packedUserLiteSchema = {
-	type: 'object',
-	properties: {
-		id: {
-			type: 'string',
-			nullable: false, optional: false,
-			format: 'id',
-			example: 'xxxxxxxxxx',
-		},
-		name: {
-			type: 'string',
-			nullable: true, optional: false,
-			example: '藍',
-		},
-		username: {
-			type: 'string',
-			nullable: false, optional: false,
-			example: 'ai',
-		},
-		host: {
-			type: 'string',
-			nullable: true, optional: false,
-			example: 'misskey.example.com',
-			description: 'The local host is represented with `null`.',
-		},
-		avatarUrl: {
-			type: 'string',
-			format: 'url',
-			nullable: false, optional: false,
-		},
-		avatarBlurhash: {
-			type: 'string',
-			nullable: true, optional: false,
-		},
-		avatarDecorations: {
-			type: 'array',
-			nullable: false, optional: false,
-			items: {
-				type: 'object',
-				nullable: false, optional: false,
-				properties: {
-					id: {
-						type: 'string',
-						nullable: false, optional: false,
-						format: 'id',
-					},
-					angle: {
-						type: 'number',
-						nullable: false, optional: true,
-					},
-					flipH: {
-						type: 'boolean',
-						nullable: false, optional: true,
-					},
-					url: {
-						type: 'string',
-						format: 'url',
-						nullable: false, optional: false,
-					},
-					offsetX: {
-						type: 'number',
-						nullable: false, optional: true,
-					},
-					offsetY: {
-						type: 'number',
-						nullable: false, optional: true,
-					},
-				},
-			},
-		},
-		isBot: {
-			type: 'boolean',
-			nullable: false, optional: true,
-		},
-		isCat: {
-			type: 'boolean',
-			nullable: false, optional: true,
-		},
-		requireSigninToViewContents: {
-			type: 'boolean',
-			nullable: false, optional: true,
-		},
-		makeNotesFollowersOnlyBefore: {
-			type: 'number',
-			nullable: true, optional: true,
-		},
-		makeNotesHiddenBefore: {
-			type: 'number',
-			nullable: true, optional: true,
-		},
-		instance: {
-			type: 'object',
-			nullable: false, optional: true,
-			properties: {
-				name: {
-					type: 'string',
-					nullable: true, optional: false,
-				},
-				softwareName: {
-					type: 'string',
-					nullable: true, optional: false,
-				},
-				softwareVersion: {
-					type: 'string',
-					nullable: true, optional: false,
-				},
-				iconUrl: {
-					type: 'string',
-					nullable: true, optional: false,
-				},
-				faviconUrl: {
-					type: 'string',
-					nullable: true, optional: false,
-				},
-				themeColor: {
-					type: 'string',
-					nullable: true, optional: false,
-				},
-			},
-		},
-		emojis: {
-			type: 'object',
-			nullable: false, optional: false,
-			additionalProperties: {
-				type: 'string',
-			},
-		},
-		onlineStatus: {
-			type: 'string',
-			nullable: false, optional: false,
-			enum: ['unknown', 'online', 'active', 'offline'],
-		},
-		badgeRoles: {
-			type: 'array',
-			nullable: false, optional: true,
-			items: {
-				type: 'object',
-				nullable: false, optional: false,
-				properties: {
-					name: {
-						type: 'string',
-						nullable: false, optional: false,
-					},
-					iconUrl: {
-						type: 'string',
-						nullable: true, optional: false,
-					},
-					displayOrder: {
-						type: 'number',
-						nullable: false, optional: false,
-					},
-				},
-			},
-		},
-	},
-} as const;
+export const packedUserLiteSchema = s.bareObj({
+	id: s.id({ example: 'xxxxxxxxxx' }),
+	name: s.strN({ example: '藍' }),
+	username: s.str({ example: 'ai' }),
+	host: s.strN({
+		example: 'misskey.example.com',
+		description: 'The local host is represented with `null`.',
+	}),
+	avatarUrl: s.url(),
+	avatarBlurhash: s.strN(),
+	avatarDecorations: s.arr(s.obj({
+			id: s.id(),
+			angle: s.numO(),
+			flipH: s.boolO(),
+			url: s.url(),
+			offsetX: s.numO(),
+			offsetY: s.numO(),
+		})),
+	isBot: s.boolO(),
+	isCat: s.boolO(),
+	requireSigninToViewContents: s.boolO(),
+	makeNotesFollowersOnlyBefore: s.numON(),
+	makeNotesHiddenBefore: s.numON(),
+	instance: s.objO({
+		name: s.strN(),
+		softwareName: s.strN(),
+		softwareVersion: s.strN(),
+		iconUrl: s.strN(),
+		faviconUrl: s.strN(),
+		themeColor: s.strN(),
+	}),
+	emojis: s.rec({ type: 'string' }),
+	onlineStatus: s.en(['unknown', 'online', 'active', 'offline']),
+	badgeRoles: s.arrO(s.obj({ name: s.str(), iconUrl: s.strN(), displayOrder: s.num() })),
+});
 
-export const packedUserDetailedNotMeOnlySchema = {
-	type: 'object',
-	properties: {
-		url: {
-			type: 'string',
-			format: 'url',
-			nullable: true, optional: false,
-		},
-		uri: {
-			type: 'string',
-			format: 'uri',
-			nullable: true, optional: false,
-		},
-		movedTo: {
-			type: 'string',
-			format: 'uri',
-			nullable: true, optional: false,
-		},
-		alsoKnownAs: {
-			type: 'array',
-			nullable: true, optional: false,
-			items: {
-				type: 'string',
-				format: 'id',
-				nullable: false, optional: false,
-			},
-		},
-		createdAt: {
-			type: 'string',
-			nullable: false, optional: false,
-			format: 'date-time',
-		},
-		updatedAt: {
-			type: 'string',
-			nullable: true, optional: false,
-			format: 'date-time',
-		},
-		lastFetchedAt: {
-			type: 'string',
-			nullable: true, optional: false,
-			format: 'date-time',
-		},
-		bannerUrl: {
-			type: 'string',
-			format: 'url',
-			nullable: true, optional: false,
-		},
-		bannerBlurhash: {
-			type: 'string',
-			nullable: true, optional: false,
-		},
-		isLocked: {
-			type: 'boolean',
-			nullable: false, optional: false,
-		},
-		isSilenced: {
-			type: 'boolean',
-			nullable: false, optional: false,
-		},
-		isSuspended: {
-			type: 'boolean',
-			nullable: false, optional: false,
-			example: false,
-		},
-		description: {
-			type: 'string',
-			nullable: true, optional: false,
-			example: 'Hi masters, I am Ai!',
-		},
-		location: {
-			type: 'string',
-			nullable: true, optional: false,
-		},
-		birthday: {
-			type: 'string',
-			nullable: true, optional: false,
-			example: '2018-03-12',
-		},
-		lang: {
-			type: 'string',
-			nullable: true, optional: false,
-			example: 'ja-JP',
-		},
-		fields: {
-			type: 'array',
-			nullable: false, optional: false,
-			maxItems: 16,
-			items: {
-				type: 'object',
-				nullable: false, optional: false,
-				properties: {
-					name: {
-						type: 'string',
-						nullable: false, optional: false,
-					},
-					value: {
-						type: 'string',
-						nullable: false, optional: false,
-					},
-				},
-			},
-		},
-		verifiedLinks: {
-			type: 'array',
-			nullable: false, optional: false,
-			items: {
-				type: 'string',
-				nullable: false, optional: false,
-				format: 'url',
-			},
-		},
-		followersCount: {
-			type: 'number',
-			nullable: false, optional: false,
-		},
-		followingCount: {
-			type: 'number',
-			nullable: false, optional: false,
-		},
-		notesCount: {
-			type: 'number',
-			nullable: false, optional: false,
-		},
-		pinnedNoteIds: {
-			type: 'array',
-			nullable: false, optional: false,
-			items: {
-				type: 'string',
-				nullable: false, optional: false,
-				format: 'id',
-			},
-		},
-		pinnedNotes: {
-			type: 'array',
-			nullable: false, optional: false,
-			items: {
-				type: 'object',
-				nullable: false, optional: false,
-				ref: 'Note',
-			},
-		},
-		pinnedPageId: {
-			type: 'string',
-			nullable: true, optional: false,
-		},
-		pinnedPage: {
-			type: 'object',
-			nullable: true, optional: false,
-			ref: 'Page',
-		},
-		publicReactions: {
-			type: 'boolean',
-			nullable: false, optional: false,
-		},
-		followingVisibility: {
-			type: 'string',
-			nullable: false, optional: false,
-			enum: ['public', 'followers', 'private'],
-		},
-		followersVisibility: {
-			type: 'string',
-			nullable: false, optional: false,
-			enum: ['public', 'followers', 'private'],
-		},
-		chatScope: {
-			type: 'string',
-			nullable: false, optional: false,
-			enum: ['everyone', 'following', 'followers', 'mutual', 'none'],
-		},
-		canChat: {
-			type: 'boolean',
-			nullable: false, optional: false,
-		},
-		roles: {
-			type: 'array',
-			nullable: false, optional: false,
-			items: {
-				type: 'object',
-				nullable: false, optional: false,
-				ref: 'RoleLite',
-			},
-		},
-		followedMessage: {
-			type: 'string',
-			nullable: true, optional: true,
-		},
-		memo: {
-			type: 'string',
-			nullable: true, optional: false,
-		},
-		moderationNote: {
-			type: 'string',
-			nullable: false, optional: true,
-		},
-		twoFactorEnabled: {
-			type: 'boolean',
-			nullable: false, optional: true,
-		},
-		usePasswordLessLogin: {
-			type: 'boolean',
-			nullable: false, optional: true,
-		},
-		securityKeys: {
-			type: 'boolean',
-			nullable: false, optional: true,
-		},
-		isFollowing: {
-			type: 'boolean',
-			nullable: false, optional: true,
-		},
-		isFollowed: {
-			type: 'boolean',
-			nullable: false, optional: true,
-		},
-		hasPendingFollowRequestFromYou: {
-			type: 'boolean',
-			nullable: false, optional: true,
-		},
-		hasPendingFollowRequestToYou: {
-			type: 'boolean',
-			nullable: false, optional: true,
-		},
-		isBlocking: {
-			type: 'boolean',
-			nullable: false, optional: true,
-		},
-		isBlocked: {
-			type: 'boolean',
-			nullable: false, optional: true,
-		},
-		isMuted: {
-			type: 'boolean',
-			nullable: false, optional: true,
-		},
-		isRenoteMuted: {
-			type: 'boolean',
-			nullable: false, optional: true,
-		},
-		notify: {
-			type: 'string',
-			nullable: false, optional: true,
-			enum: ['normal', 'none'],
-		},
-		withReplies: {
-			type: 'boolean',
-			nullable: false, optional: true,
-		},
-	},
-} as const;
+export const packedUserDetailedNotMeOnlySchema = s.bareObj({
+	url: s.urlN(),
+	uri: s.strN({ format: 'uri' }),
+	movedTo: s.strN({ format: 'uri' }),
+	alsoKnownAs: s.arrN(s.id()),
+	createdAt: s.date(),
+	updatedAt: s.dateN(),
+	lastFetchedAt: s.dateN(),
+	bannerUrl: s.urlN(),
+	bannerBlurhash: s.strN(),
+	isLocked: s.bool(),
+	isSilenced: s.bool(),
+	isSuspended: s.bool({ example: false }),
+	description: s.strN({ example: 'Hi masters, I am Ai!' }),
+	location: s.strN(),
+	birthday: s.strN({ example: '2018-03-12' }),
+	lang: s.strN({ example: 'ja-JP' }),
+	fields: s.arr(s.obj({ name: s.str(), value: s.str() }), { maxItems: 16 }),
+	verifiedLinks: s.arr(s.url()),
+	followersCount: s.num(),
+	followingCount: s.num(),
+	notesCount: s.num(),
+	pinnedNoteIds: s.arr(s.id()),
+	pinnedNotes: s.arr(s.ref("Note")),
+	pinnedPageId: s.strN(),
+	pinnedPage: s.refN("Page"),
+	publicReactions: s.bool(),
+	followingVisibility: s.en(['public', 'followers', 'private']),
+	followersVisibility: s.en(['public', 'followers', 'private']),
+	chatScope: s.en(['everyone', 'following', 'followers', 'mutual', 'none']),
+	canChat: s.bool(),
+	roles: s.arr(s.ref("RoleLite")),
+	followedMessage: s.strON(),
+	memo: s.strN(),
+	moderationNote: s.strO(),
+	twoFactorEnabled: s.boolO(),
+	usePasswordLessLogin: s.boolO(),
+	securityKeys: s.boolO(),
+	isFollowing: s.boolO(),
+	isFollowed: s.boolO(),
+	hasPendingFollowRequestFromYou: s.boolO(),
+	hasPendingFollowRequestToYou: s.boolO(),
+	isBlocking: s.boolO(),
+	isBlocked: s.boolO(),
+	isMuted: s.boolO(),
+	isRenoteMuted: s.boolO(),
+	notify: s.enO(['normal', 'none']),
+	withReplies: s.boolO(),
+});
 
-export const packedMeDetailedOnlySchema = {
-	type: 'object',
-	properties: {
-		avatarId: {
-			type: 'string',
-			nullable: true, optional: false,
-			format: 'id',
+export const packedMeDetailedOnlySchema = s.bareObj({
+	avatarId: s.idN(),
+	bannerId: s.idN(),
+	followedMessage: s.strN(),
+	isModerator: s.bool(),
+	isAdmin: s.bool(),
+	injectFeaturedNote: s.bool(),
+	receiveAnnouncementEmail: s.bool(),
+	alwaysMarkNsfw: s.bool(),
+	autoSensitive: s.bool(),
+	carefulBot: s.bool(),
+	autoAcceptFollowed: s.bool(),
+	followApprovalLocalSeconds: s.numN(),
+	followApprovalRemoteSeconds: s.numN(),
+	noCrawle: s.bool(),
+	preventAiLearning: s.bool(),
+	isExplorable: s.bool(),
+	isDeleted: s.bool(),
+	twoFactorBackupCodesStock: s.en(['full', 'partial', 'none']),
+	hideOnlineStatus: s.bool(),
+	hasUnreadSpecifiedNotes: s.bool(),
+	hasUnreadMentions: s.bool(),
+	hasUnreadAnnouncement: s.bool(),
+	unreadAnnouncements: s.arr(s.ref("Announcement")),
+	hasUnreadAntenna: s.bool(),
+	hasUnreadChannel: s.bool(),
+	hasUnreadChatMessages: s.bool(),
+	hasUnreadNotification: s.bool(),
+	hasPendingReceivedFollowRequest: s.bool(),
+	pendingReceivedFollowRequestsCount: s.num(),
+	unreadNotificationsCount: s.num(),
+	mutedWords: s.arr(s.arr(s.str())),
+	hardMutedWords: s.arr(s.arr(s.str())),
+	mutedInstances: s.arr(s.str()),
+	notificationRecieveConfig: s.obj({
+		note: {
+			optional: true,
+			...notificationRecieveConfig,
 		},
-		bannerId: {
-			type: 'string',
-			nullable: true, optional: false,
-			format: 'id',
+		follow: {
+			optional: true,
+			...notificationRecieveConfig,
 		},
-		followedMessage: {
-			type: 'string',
-			nullable: true, optional: false,
+		mention: {
+			optional: true,
+			...notificationRecieveConfig,
 		},
-		isModerator: {
-			type: 'boolean',
-			nullable: false, optional: false,
+		reply: {
+			optional: true,
+			...notificationRecieveConfig,
 		},
-		isAdmin: {
-			type: 'boolean',
-			nullable: false, optional: false,
+		renote: {
+			optional: true,
+			...notificationRecieveConfig,
 		},
-		injectFeaturedNote: {
-			type: 'boolean',
-			nullable: false, optional: false,
+		quote: {
+			optional: true,
+			...notificationRecieveConfig,
 		},
-		receiveAnnouncementEmail: {
-			type: 'boolean',
-			nullable: false, optional: false,
+		reaction: {
+			optional: true,
+			...notificationRecieveConfig,
 		},
-		alwaysMarkNsfw: {
-			type: 'boolean',
-			nullable: false, optional: false,
+		pollEnded: {
+			optional: true,
+			...notificationRecieveConfig,
 		},
-		autoSensitive: {
-			type: 'boolean',
-			nullable: false, optional: false,
+		scheduledNotePosted: {
+			optional: true,
+			...notificationRecieveConfig,
 		},
-		carefulBot: {
-			type: 'boolean',
-			nullable: false, optional: false,
+		scheduledNotePostFailed: {
+			optional: true,
+			...notificationRecieveConfig,
 		},
-		autoAcceptFollowed: {
-			type: 'boolean',
-			nullable: false, optional: false,
+		receiveFollowRequest: {
+			optional: true,
+			...notificationRecieveConfig,
 		},
-		followApprovalLocalSeconds: {
-			type: 'number',
-			nullable: true, optional: false,
+		followRequestAccepted: {
+			optional: true,
+			...notificationRecieveConfig,
 		},
-		followApprovalRemoteSeconds: {
-			type: 'number',
-			nullable: true, optional: false,
+		roleAssigned: {
+			optional: true,
+			...notificationRecieveConfig,
 		},
-		noCrawle: {
-			type: 'boolean',
-			nullable: false, optional: false,
+		chatRoomInvitationReceived: {
+			optional: true,
+			...notificationRecieveConfig,
 		},
-		preventAiLearning: {
-			type: 'boolean',
-			nullable: false, optional: false,
+		achievementEarned: {
+			optional: true,
+			...notificationRecieveConfig,
 		},
-		isExplorable: {
-			type: 'boolean',
-			nullable: false, optional: false,
+		app: {
+			optional: true,
+			...notificationRecieveConfig,
 		},
-		isDeleted: {
-			type: 'boolean',
-			nullable: false, optional: false,
+		test: {
+			optional: true,
+			...notificationRecieveConfig,
 		},
-		twoFactorBackupCodesStock: {
-			type: 'string',
-			enum: ['full', 'partial', 'none'],
-			nullable: false, optional: false,
+		login: {
+			optional: true,
+			...notificationRecieveConfig,
 		},
-		hideOnlineStatus: {
-			type: 'boolean',
-			nullable: false, optional: false,
+		createToken: {
+			optional: true,
+			...notificationRecieveConfig,
 		},
-		hasUnreadSpecifiedNotes: {
-			type: 'boolean',
-			nullable: false, optional: false,
+		exportCompleted: {
+			optional: true,
+			...notificationRecieveConfig,
 		},
-		hasUnreadMentions: {
-			type: 'boolean',
-			nullable: false, optional: false,
-		},
-		hasUnreadAnnouncement: {
-			type: 'boolean',
-			nullable: false, optional: false,
-		},
-		unreadAnnouncements: {
-			type: 'array',
-			nullable: false, optional: false,
-			items: {
-				type: 'object',
-				nullable: false, optional: false,
-				ref: 'Announcement',
-			},
-		},
-		hasUnreadAntenna: {
-			type: 'boolean',
-			nullable: false, optional: false,
-		},
-		hasUnreadChannel: {
-			type: 'boolean',
-			nullable: false, optional: false,
-		},
-		hasUnreadChatMessages: {
-			type: 'boolean',
-			nullable: false, optional: false,
-		},
-		hasUnreadNotification: {
-			type: 'boolean',
-			nullable: false, optional: false,
-		},
-		hasPendingReceivedFollowRequest: {
-			type: 'boolean',
-			nullable: false, optional: false,
-		},
-		pendingReceivedFollowRequestsCount: {
-			type: 'number',
-			nullable: false, optional: false,
-		},
-		unreadNotificationsCount: {
-			type: 'number',
-			nullable: false, optional: false,
-		},
-		mutedWords: {
-			type: 'array',
-			nullable: false, optional: false,
-			items: {
-				type: 'array',
-				nullable: false, optional: false,
-				items: {
-					type: 'string',
-					nullable: false, optional: false,
-				},
-			},
-		},
-		hardMutedWords: {
-			type: 'array',
-			nullable: false, optional: false,
-			items: {
-				type: 'array',
-				nullable: false, optional: false,
-				items: {
-					type: 'string',
-					nullable: false, optional: false,
-				},
-			},
-		},
-		mutedInstances: {
-			type: 'array',
-			nullable: false, optional: false,
-			items: {
-				type: 'string',
-				nullable: false, optional: false,
-			},
-		},
-		notificationRecieveConfig: {
-			type: 'object',
-			nullable: false, optional: false,
-			properties: {
-				note: { optional: true, ...notificationRecieveConfig },
-				follow: { optional: true, ...notificationRecieveConfig },
-				mention: { optional: true, ...notificationRecieveConfig },
-				reply: { optional: true, ...notificationRecieveConfig },
-				renote: { optional: true, ...notificationRecieveConfig },
-				quote: { optional: true, ...notificationRecieveConfig },
-				reaction: { optional: true, ...notificationRecieveConfig },
-				pollEnded: { optional: true, ...notificationRecieveConfig },
-				scheduledNotePosted: { optional: true, ...notificationRecieveConfig },
-				scheduledNotePostFailed: { optional: true, ...notificationRecieveConfig },
-				receiveFollowRequest: { optional: true, ...notificationRecieveConfig },
-				followRequestAccepted: { optional: true, ...notificationRecieveConfig },
-				roleAssigned: { optional: true, ...notificationRecieveConfig },
-				chatRoomInvitationReceived: { optional: true, ...notificationRecieveConfig },
-				achievementEarned: { optional: true, ...notificationRecieveConfig },
-				app: { optional: true, ...notificationRecieveConfig },
-				test: { optional: true, ...notificationRecieveConfig },
-				login: { optional: true, ...notificationRecieveConfig },
-				createToken: { optional: true, ...notificationRecieveConfig },
-				exportCompleted: { optional: true, ...notificationRecieveConfig },
-			},
-		},
-		emailNotificationTypes: {
-			type: 'array',
-			nullable: false, optional: false,
-			items: {
-				type: 'string',
-				nullable: false, optional: false,
-			},
-		},
-		achievements: {
-			type: 'array',
-			nullable: false, optional: false,
-			items: {
-				ref: 'Achievement',
-			},
-		},
-		loggedInDays: {
-			type: 'number',
-			nullable: false, optional: false,
-		},
-		policies: {
-			type: 'object',
-			nullable: false, optional: false,
-			ref: 'RolePolicies',
-		},
-		twoFactorEnabled: {
-			type: 'boolean',
-			nullable: false, optional: false,
-			default: false,
-		},
-		usePasswordLessLogin: {
-			type: 'boolean',
-			nullable: false, optional: false,
-			default: false,
-		},
-		securityKeys: {
-			type: 'boolean',
-			nullable: false, optional: false,
-			default: false,
-		},
-		email: {
-			type: 'string',
-			nullable: true, optional: true,
-		},
-		signupReason: {
-			type: 'string',
-			nullable: true, optional: true,
-		},
-		emailVerified: {
-			type: 'boolean',
-			nullable: true, optional: true,
-		},
-		securityKeysList: {
-			type: 'array',
-			nullable: false, optional: true,
-			items: {
-				type: 'object',
-				nullable: false, optional: false,
-				properties: {
-					id: {
-						type: 'string',
-						nullable: false, optional: false,
-						format: 'id',
-						example: 'xxxxxxxxxx',
-					},
-					name: {
-						type: 'string',
-						nullable: false, optional: false,
-					},
-					lastUsed: {
-						type: 'string',
-						nullable: false, optional: false,
-						format: 'date-time',
-					},
-				},
-			},
-		},
-	},
-} as const;
+	}),
+	emailNotificationTypes: s.arr(s.str()),
+	achievements: s.arr({ ref: 'Achievement' }),
+	loggedInDays: s.num(),
+	policies: s.ref("RolePolicies"),
+	twoFactorEnabled: s.bool({ default: false }),
+	usePasswordLessLogin: s.bool({ default: false }),
+	securityKeys: s.bool({ default: false }),
+	email: s.strON(),
+	signupReason: s.strON(),
+	emailVerified: s.boolON(),
+	securityKeysList: s.arrO(s.obj({ id: s.id({ example: 'xxxxxxxxxx' }), name: s.str(), lastUsed: s.date() })),
+});
 
 export const packedUserDetailedNotMeSchema = {
 	type: 'object',
 	allOf: [
-		{
-			type: 'object',
-			ref: 'UserLite',
-		},
-		{
-			type: 'object',
-			ref: 'UserDetailedNotMeOnly',
-		},
+		{ type: 'object', ref: 'UserLite' },
+		{ type: 'object', ref: 'UserDetailedNotMeOnly' },
 	],
 } as const;
 
 export const packedMeDetailedSchema = {
 	type: 'object',
 	allOf: [
-		{
-			type: 'object',
-			ref: 'UserLite',
-		},
-		{
-			type: 'object',
-			ref: 'UserDetailedNotMeOnly',
-		},
-		{
-			type: 'object',
-			ref: 'MeDetailedOnly',
-		},
+		{ type: 'object', ref: 'UserLite' },
+		{ type: 'object', ref: 'UserDetailedNotMeOnly' },
+		{ type: 'object', ref: 'MeDetailedOnly' },
 	],
 } as const;
 
 export const packedUserDetailedSchema = {
-	oneOf: [
-		{
-			type: 'object',
-			ref: 'UserDetailedNotMe',
-		},
-		{
-			type: 'object',
-			ref: 'MeDetailed',
-		},
-	],
+	oneOf: [{ type: 'object', ref: 'UserDetailedNotMe' }, { type: 'object', ref: 'MeDetailed' }],
 } as const;
 
-export const packedUserSchema = {
-	oneOf: [
-		{
-			type: 'object',
-			ref: 'UserLite',
-		},
-		{
-			type: 'object',
-			ref: 'UserDetailed',
-		},
-	],
-} as const;
+export const packedUserSchema = { oneOf: [{ type: 'object', ref: 'UserLite' }, { type: 'object', ref: 'UserDetailed' }] } as const;

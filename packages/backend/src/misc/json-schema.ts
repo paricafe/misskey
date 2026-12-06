@@ -13,38 +13,38 @@ import {
 	packedUserSchema,
 } from '@/models/json-schema/user.js';
 import { packedNoteSchema } from '@/models/json-schema/note.js';
-import { packedUserListSchema } from '@/models/json-schema/user-list.js';
-import { packedAppSchema } from '@/models/json-schema/app.js';
+import { packedUserListSchema } from '@/models/json-schema/social.js';
+import { packedAppSchema } from '@/models/json-schema/platform.js';
 import { packedNotificationSchema } from '@/models/json-schema/notification.js';
-import { packedDriveFileSchema } from '@/models/json-schema/drive-file.js';
-import { packedDriveFolderSchema } from '@/models/json-schema/drive-folder.js';
-import { packedFollowingSchema } from '@/models/json-schema/following.js';
-import { packedMutingSchema } from '@/models/json-schema/muting.js';
-import { packedRenoteMutingSchema } from '@/models/json-schema/renote-muting.js';
-import { packedBlockingSchema } from '@/models/json-schema/blocking.js';
-import { packedNoteReactionSchema, packedNoteReactionWithNoteSchema } from '@/models/json-schema/note-reaction.js';
-import { packedHashtagSchema } from '@/models/json-schema/hashtag.js';
-import { packedInviteCodeSchema } from '@/models/json-schema/invite-code.js';
-import { packedPageBlockSchema, packedPageSchema } from '@/models/json-schema/page.js';
-import { packedNoteFavoriteSchema } from '@/models/json-schema/note-favorite.js';
-import { packedChannelSchema } from '@/models/json-schema/channel.js';
-import { packedAntennaSchema } from '@/models/json-schema/antenna.js';
-import { packedClipSchema } from '@/models/json-schema/clip.js';
-import { packedFederationInstanceSchema } from '@/models/json-schema/federation-instance.js';
+import { packedDriveFileSchema } from '@/models/json-schema/platform.js';
+import { packedDriveFolderSchema } from '@/models/json-schema/platform.js';
+import { packedFollowingSchema } from '@/models/json-schema/social.js';
+import { packedMutingSchema } from '@/models/json-schema/social.js';
+import { packedRenoteMutingSchema } from '@/models/json-schema/social.js';
+import { packedBlockingSchema } from '@/models/json-schema/social.js';
+import { packedNoteReactionSchema, packedNoteReactionWithNoteSchema } from '@/models/json-schema/note.js';
+import { packedHashtagSchema } from '@/models/json-schema/social.js';
+import { packedInviteCodeSchema } from '@/models/json-schema/platform.js';
+import { packedPageBlockSchema, packedPageSchema } from '@/models/json-schema/platform.js';
+import { packedNoteFavoriteSchema } from '@/models/json-schema/note.js';
+import { packedChannelSchema } from '@/models/json-schema/social.js';
+import { packedAntennaSchema } from '@/models/json-schema/social.js';
+import { packedClipSchema } from '@/models/json-schema/social.js';
+import { packedFederationInstanceSchema } from '@/models/json-schema/social.js';
 import {
 	packedQueueCountSchema,
 	packedQueueMetricsSchema,
 	packedQueueJobSchema,
-} from '@/models/json-schema/queue.js';
-import { packedGalleryPostSchema } from '@/models/json-schema/gallery-post.js';
+} from '@/models/json-schema/platform.js';
+import { packedGalleryPostSchema } from '@/models/json-schema/platform.js';
 import {
 	packedEmojiDetailedAdminSchema,
 	packedEmojiDetailedSchema,
 	packedEmojiSimpleSchema,
-} from '@/models/json-schema/emoji.js';
-import { packedFlashSchema } from '@/models/json-schema/flash.js';
-import { packedAnnouncementSchema } from '@/models/json-schema/announcement.js';
-import { packedSigninSchema } from '@/models/json-schema/signin.js';
+} from '@/models/json-schema/platform.js';
+import { packedFlashSchema } from '@/models/json-schema/platform.js';
+import { packedAnnouncementSchema } from '@/models/json-schema/platform.js';
+import { packedSigninSchema } from '@/models/json-schema/platform.js';
 import {
 	packedRoleCondFormulaFollowersOrFollowingOrNotesSchema,
 	packedRoleCondFormulaLogicsSchema,
@@ -58,23 +58,23 @@ import {
 	packedRolePoliciesSchema,
 	packedRoleSchema,
 } from '@/models/json-schema/role.js';
-import { packedAdSchema } from '@/models/json-schema/ad.js';
-import { packedReversiGameDetailedSchema, packedReversiGameLiteSchema } from '@/models/json-schema/reversi-game.js';
+import { packedAdSchema } from '@/models/json-schema/platform.js';
+import { packedReversiGameDetailedSchema, packedReversiGameLiteSchema } from '@/models/json-schema/platform.js';
 import {
 	packedMetaDetailedOnlySchema,
 	packedMetaDetailedSchema,
 	packedMetaLiteSchema,
 	packedMetaClientOptionsSchema,
 } from '@/models/json-schema/meta.js';
-import { packedUserWebhookSchema } from '@/models/json-schema/user-webhook.js';
-import { packedSystemWebhookSchema } from '@/models/json-schema/system-webhook.js';
-import { packedAbuseReportNotificationRecipientSchema } from '@/models/json-schema/abuse-report-notification-recipient.js';
-import { packedChatMessageSchema, packedChatMessageLiteSchema, packedChatMessageLiteForRoomSchema, packedChatMessageLiteFor1on1Schema } from '@/models/json-schema/chat-message.js';
-import { packedChatRoomSchema } from '@/models/json-schema/chat-room.js';
-import { packedChatRoomInvitationSchema } from '@/models/json-schema/chat-room-invitation.js';
-import { packedChatRoomMembershipSchema } from '@/models/json-schema/chat-room-membership.js';
-import { packedAchievementNameSchema, packedAchievementSchema } from '@/models/json-schema/achievement.js';
-import { packedNoteDraftSchema } from '@/models/json-schema/note-draft.js';
+import { packedUserWebhookSchema } from '@/models/json-schema/platform.js';
+import { packedSystemWebhookSchema } from '@/models/json-schema/platform.js';
+import { packedAbuseReportNotificationRecipientSchema } from '@/models/json-schema/platform.js';
+import { packedChatMessageSchema, packedChatMessageLiteSchema, packedChatMessageLiteForRoomSchema, packedChatMessageLiteFor1on1Schema } from '@/models/json-schema/chat.js';
+import { packedChatRoomSchema } from '@/models/json-schema/chat.js';
+import { packedChatRoomInvitationSchema } from '@/models/json-schema/chat.js';
+import { packedChatRoomMembershipSchema } from '@/models/json-schema/chat.js';
+import { packedAchievementNameSchema, packedAchievementSchema } from '@/models/json-schema/platform.js';
+import { packedNoteDraftSchema } from '@/models/json-schema/note.js';
 
 export const refs = {
 	UserLite: packedUserLiteSchema,

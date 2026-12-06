@@ -3,399 +3,140 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-export const packedNoteSchema = {
-	type: 'object',
-	properties: {
-		id: {
-			type: 'string',
-			optional: false, nullable: false,
-			format: 'id',
-			example: 'xxxxxxxxxx',
-		},
-		createdAt: {
-			type: 'string',
-			optional: false, nullable: false,
-			format: 'date-time',
-		},
-		updatedAt: {
-			type: 'string',
-			optional: true, nullable: true,
-			format: 'date-time',
-		},
-		history: {
-			type: 'array',
-			optional: true, nullable: true,
-			items: {
-				type: 'object',
-				optional: false, nullable: false,
-				properties: {
-					createdAt: {
-						type: 'string',
-						optional: false, nullable: false,
-						format: 'date-time',
-					},
-					text: {
-						type: 'string',
-						optional: false, nullable: true,
-					},
-					cw: {
-						type: 'string',
-						optional: true, nullable: true,
-					},
-					mentions: {
-						type: 'array',
-						optional: true, nullable: false,
-						items: {
-							type: 'string',
-							optional: false, nullable: false,
-							format: 'id',
-						},
-					},
-					fileIds: {
-						type: 'array',
-						optional: true, nullable: false,
-						items: {
-							type: 'string',
-							optional: false, nullable: false,
-							format: 'id',
-						},
-					},
-					files: {
-						type: 'array',
-						optional: true, nullable: false,
-						items: {
-							type: 'object',
-							optional: false, nullable: false,
-							ref: 'DriveFile',
-						},
-					},
-					sensitive: {
-						type: 'boolean',
-						optional: true, nullable: false,
-					},
-					emojis: {
-						type: 'array',
-						optional: true, nullable: false,
-						items: {
-							type: 'string',
-							optional: false, nullable: false,
-						},
-					},
-					emojiUrls: {
-						type: 'object',
-						optional: true, nullable: false,
-						additionalProperties: {
-							anyOf: [{
-								type: 'string',
-							}],
-						},
-					},
-					poll: {
-						type: 'object',
-						optional: true, nullable: true,
-						properties: {
-							expiresAt: {
-								type: 'string',
-								optional: true, nullable: true,
-								format: 'date-time',
-							},
-							multiple: {
-								type: 'boolean',
-								optional: false, nullable: false,
-							},
-							choices: {
-								type: 'array',
-								optional: false, nullable: false,
-								items: {
-									type: 'object',
-									optional: false, nullable: false,
-									properties: {
-										isVoted: {
-											type: 'boolean',
-											optional: false, nullable: false,
-										},
-										text: {
-											type: 'string',
-											optional: false, nullable: false,
-										},
-										votes: {
-											type: 'number',
-											optional: false, nullable: false,
-										},
-									},
-								},
-							},
-						},
-					},
-					pollVotersCount: {
-						type: 'number',
-						optional: true, nullable: false,
-					},
-					renoteId: {
-						type: 'string',
-						optional: true, nullable: true,
-						format: 'id',
-					},
-				},
-			},
-		},
-		deletedAt: {
-			type: 'string',
-			optional: true, nullable: true,
-			format: 'date-time',
-		},
-		text: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-		cw: {
-			type: 'string',
-			optional: true, nullable: true,
-		},
-		userId: {
-			type: 'string',
-			optional: false, nullable: false,
-			format: 'id',
-		},
-		user: {
-			type: 'object',
-			ref: 'UserLite',
-			optional: false, nullable: false,
-		},
-		replyId: {
-			type: 'string',
-			optional: true, nullable: true,
-			format: 'id',
-			example: 'xxxxxxxxxx',
-		},
-		renoteId: {
-			type: 'string',
-			optional: true, nullable: true,
-			format: 'id',
-			example: 'xxxxxxxxxx',
-		},
-		threadId: {
-			type: 'string',
-			optional: true, nullable: true,
-			format: 'id',
-		},
-		reply: {
-			type: 'object',
-			optional: true, nullable: true,
-			ref: 'Note',
-		},
-		renote: {
-			type: 'object',
-			optional: true, nullable: true,
-			ref: 'Note',
-		},
-		threadRoot: {
-			type: 'object',
-			optional: true, nullable: true,
-			ref: 'Note',
-		},
-		isHidden: {
-			type: 'boolean',
-			optional: true, nullable: false,
-		},
-		visibility: {
-			type: 'string',
-			optional: false, nullable: false,
-			enum: ['public', 'home', 'followers', 'specified'],
-		},
-		mentions: {
-			type: 'array',
-			optional: true, nullable: false,
-			items: {
-				type: 'string',
-				optional: false, nullable: false,
-				format: 'id',
-			},
-		},
-		visibleUserIds: {
-			type: 'array',
-			optional: true, nullable: false,
-			items: {
-				type: 'string',
-				optional: false, nullable: false,
-				format: 'id',
-			},
-		},
-		fileIds: {
-			type: 'array',
-			optional: true, nullable: false,
-			items: {
-				type: 'string',
-				optional: false, nullable: false,
-				format: 'id',
-			},
-		},
-		files: {
-			type: 'array',
-			optional: true, nullable: false,
-			items: {
-				type: 'object',
-				optional: false, nullable: false,
-				ref: 'DriveFile',
-			},
-		},
-		tags: {
-			type: 'array',
-			optional: true, nullable: false,
-			items: {
-				type: 'string',
-				optional: false, nullable: false,
-			},
-		},
-		poll: {
-			type: 'object',
-			optional: true, nullable: true,
-			properties: {
-				expiresAt: {
-					type: 'string',
-					optional: true, nullable: true,
-					format: 'date-time',
-				},
-				multiple: {
-					type: 'boolean',
-					optional: false, nullable: false,
-				},
-				choices: {
-					type: 'array',
-					optional: false, nullable: false,
-					items: {
-						type: 'object',
-						optional: false, nullable: false,
-						properties: {
-							isVoted: {
-								type: 'boolean',
-								optional: false, nullable: false,
-							},
-							text: {
-								type: 'string',
-								optional: false, nullable: false,
-							},
-							votes: {
-								type: 'number',
-								optional: false, nullable: false,
-							},
-						},
-					},
-				},
-			},
-		},
-		emojis: {
-			type: 'object',
-			optional: true, nullable: false,
-			additionalProperties: {
-				anyOf: [{
-					type: 'string',
-				}],
-			},
-		},
-		channelId: {
-			type: 'string',
-			optional: true, nullable: true,
-			format: 'id',
-			example: 'xxxxxxxxxx',
-		},
-		channel: {
-			type: 'object',
-			optional: true, nullable: true,
-			properties: {
-				id: {
-					type: 'string',
-					optional: false, nullable: false,
-				},
-				name: {
-					type: 'string',
-					optional: false, nullable: false,
-				},
-				color: {
-					type: 'string',
-					optional: false, nullable: false,
-				},
-				isSensitive: {
-					type: 'boolean',
-					optional: false, nullable: false,
-				},
-				allowRenoteToExternal: {
-					type: 'boolean',
-					optional: false, nullable: false,
-				},
-				userId: {
-					type: 'string',
-					optional: false, nullable: true,
-				},
-			},
-		},
-		localOnly: {
-			type: 'boolean',
-			optional: true, nullable: false,
-		},
-		reactionAcceptance: {
-			type: 'string',
-			optional: false, nullable: true,
-			enum: ['likeOnly', 'likeOnlyForRemote', 'nonSensitiveOnly', 'nonSensitiveOnlyForLocalLikeOnlyForRemote', null],
-		},
-		reactionEmojis: {
-			type: 'object',
-			optional: false, nullable: false,
-			additionalProperties: {
-				anyOf: [{
-					type: 'string',
-				}],
-			},
-		},
-		reactions: {
-			type: 'object',
-			optional: false, nullable: false,
-			additionalProperties: {
-				anyOf: [{
-					type: 'number',
-				}],
-			},
-		},
-		reactionCount: {
-			type: 'number',
-			optional: false, nullable: false,
-		},
-		renoteCount: {
-			type: 'number',
-			optional: false, nullable: false,
-		},
-		repliesCount: {
-			type: 'number',
-			optional: false, nullable: false,
-		},
-		uri: {
-			type: 'string',
-			optional: true, nullable: false,
-		},
-		url: {
-			type: 'string',
-			optional: true, nullable: false,
-		},
-		reactionAndUserPairCache: {
-			type: 'array',
-			optional: true, nullable: false,
-			items: {
-				type: 'string',
-				optional: false, nullable: false,
-			},
-		},
-		clippedCount: {
-			type: 'number',
-			optional: true, nullable: false,
-		},
-		hasPoll: {
-			type: 'boolean',
-			optional: true, nullable: false,
-		},
+import { s } from '@/misc/schema-dsl.js';
 
-		myReaction: {
-			type: 'string',
-			optional: true, nullable: true,
-		},
-	},
-} as const;
+export const packedNoteSchema = s.bareObj({
+	id: s.id({ example: 'xxxxxxxxxx' }),
+	createdAt: s.date(),
+	updatedAt: s.dateON(),
+	history: s.arrON(s.obj({
+			createdAt: s.date(),
+			text: s.strN(),
+			cw: s.strON(),
+			mentions: s.arrO(s.id()),
+			fileIds: s.arrO(s.id()),
+			files: s.arrO(s.ref("DriveFile")),
+			sensitive: s.boolO(),
+			emojis: s.arrO(s.str()),
+			emojiUrls: s.recO({ anyOf: [{ type: 'string' }] }),
+			poll: s.objON({
+				expiresAt: s.dateON(),
+				multiple: s.bool(),
+				choices: s.arr(s.obj({ isVoted: s.bool(), text: s.str(), votes: s.num() })),
+			}),
+			pollVotersCount: s.numO(),
+			renoteId: s.idON(),
+		})),
+	deletedAt: s.dateON(),
+	text: s.strN(),
+	cw: s.strON(),
+	userId: s.id(),
+	user: s.ref("UserLite"),
+	replyId: s.idON({ example: 'xxxxxxxxxx' }),
+	renoteId: s.idON({ example: 'xxxxxxxxxx' }),
+	threadId: s.idON(),
+	reply: s.refON("Note"),
+	renote: s.refON("Note"),
+	threadRoot: s.refON("Note"),
+	isHidden: s.boolO(),
+	visibility: s.en(['public', 'home', 'followers', 'specified']),
+	mentions: s.arrO(s.id()),
+	visibleUserIds: s.arrO(s.id()),
+	fileIds: s.arrO(s.id()),
+	files: s.arrO(s.ref("DriveFile")),
+	tags: s.arrO(s.str()),
+	poll: s.objON({
+		expiresAt: s.dateON(),
+		multiple: s.bool(),
+		choices: s.arr(s.obj({ isVoted: s.bool(), text: s.str(), votes: s.num() })),
+	}),
+	emojis: s.recO({ anyOf: [{ type: 'string' }] }),
+	channelId: s.idON({ example: 'xxxxxxxxxx' }),
+	channel: s.objON({
+		id: s.str(),
+		name: s.str(),
+		color: s.str(),
+		isSensitive: s.bool(),
+		allowRenoteToExternal: s.bool(),
+		userId: s.strN(),
+	}),
+	localOnly: s.boolO(),
+	reactionAcceptance: s.enN([
+			'likeOnly',
+			'likeOnlyForRemote',
+			'nonSensitiveOnly',
+			'nonSensitiveOnlyForLocalLikeOnlyForRemote',
+			null,
+		]),
+	reactionEmojis: s.rec({ anyOf: [{ type: 'string' }] }),
+	reactions: s.rec({ anyOf: [{ type: 'number' }] }),
+	reactionCount: s.num(),
+	renoteCount: s.num(),
+	repliesCount: s.num(),
+	uri: s.strO(),
+	url: s.strO(),
+	reactionAndUserPairCache: s.arrO(s.str()),
+	clippedCount: s.numO(),
+	hasPoll: s.boolO(),
+	myReaction: s.strON(),
+});
+
+export const packedNoteDraftSchema = s.bareObj({
+	id: s.id({ example: 'xxxxxxxxxx' }),
+	createdAt: s.date(),
+	text: s.strN(),
+	cw: s.strN(),
+	userId: s.id(),
+	user: s.ref("UserLite"),
+	replyId: s.idN(),
+	renoteId: s.idN(),
+	reply: s.refON("Note"),
+	renote: s.refON("Note"),
+	visibility: s.en(['public', 'home', 'followers', 'specified']),
+	visibleUserIds: s.arr(s.id()),
+	fileIds: s.arr(s.id()),
+	files: s.arrO(s.ref("DriveFile")),
+	hashtag: s.strN(),
+	poll: s.objN({
+		expiresAt: s.dateON(),
+		expiredAfter: s.numON(),
+		multiple: s.bool(),
+		choices: s.arr(s.str()),
+	}),
+	channelId: s.idN(),
+	channel: s.objON({
+		id: s.str(),
+		name: s.str(),
+		color: s.str(),
+		isSensitive: s.bool(),
+		allowRenoteToExternal: s.bool(),
+		userId: s.strN(),
+	}),
+	localOnly: s.bool(),
+	reactionAcceptance: s.enN([
+			'likeOnly',
+			'likeOnlyForRemote',
+			'nonSensitiveOnly',
+			'nonSensitiveOnlyForLocalLikeOnlyForRemote',
+			null,
+		]),
+	scheduledAt: s.numN(),
+	isActuallyScheduled: s.bool(),
+});
+
+export const packedNoteReactionSchema = s.bareObj({ id: s.id(), createdAt: s.date(), user: s.ref("UserLite"), type: s.str() });
+
+export const packedNoteReactionWithNoteSchema = s.bareObj({
+	id: s.id(),
+	createdAt: s.date(),
+	user: s.ref("UserLite"),
+	type: s.str(),
+	note: s.ref("Note"),
+});
+
+export const packedNoteFavoriteSchema = s.bareObj({
+	id: s.id({ example: 'xxxxxxxxxx' }),
+	createdAt: s.date(),
+	note: s.ref("Note"),
+	noteId: s.id(),
+});
