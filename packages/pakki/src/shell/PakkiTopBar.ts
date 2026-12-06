@@ -243,7 +243,8 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 			'aria-hidden': true,
 			style: {
 				opacity: hasIndicator ? 1 : 0,
-				transform: `translate3d(${indicatorBox.x}px, 0, 0) scaleX(${(indicatorBox.w / 100).toFixed(4)})`,
+				width: `${indicatorBox.w}px`,
+				transform: `translate3d(${indicatorBox.x}px, 0, 0)`,
 			},
 		}),
 		),

@@ -67,11 +67,11 @@
 
 .modalBg {
 	opacity: 1;
-	transition: opacity 220ms var(--pakki-ease-out, ease);
+	transition: opacity 200ms var(--pakki-ease-out, ease);
 }
 
 .modalPopup > .modalBg {
-	transition-duration: 160ms;
+	transition-duration: 120ms;
 }
 
 .modalDrawer > .modalBg {
@@ -91,8 +91,8 @@
 	opacity: 1;
 	transform: translate3d(0, 0, 0) scale(1);
 	transition:
-		opacity 220ms var(--pakki-ease-out, ease),
-		transform 220ms var(--pakki-ease-spring, cubic-bezier(0.2, 0.9, 0.25, 1));
+		opacity 200ms var(--pakki-ease-out, ease),
+		transform 200ms var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .modalDrawer > .modalContent {
@@ -101,8 +101,8 @@
 
 .modalPopup > .modalContent {
 	transition:
-		opacity 160ms var(--pakki-ease-out, ease-out),
-		transform 160ms var(--pakki-ease-out, ease-out);
+		opacity 120ms var(--pakki-ease-out, ease-out),
+		transform 120ms var(--pakki-ease-out, ease-out);
 }
 
 .modalHidden {
@@ -528,10 +528,8 @@
 		position: absolute;
 		z-index: -1;
 		top: 0;
-		left: 0;
-		right: 0;
-		margin: auto;
-		width: calc(100% - 16px);
+		left: 8px;
+		right: 8px;
 		height: 100%;
 		border-radius: calc(var(--pakki-radius-lg) - 8px);
 		corner-shape: var(--pakki-corner);
@@ -735,7 +733,7 @@
 	transform-origin: left top;
 	opacity: 1;
 	transform: scale(1);
-	transition: opacity 160ms var(--pakki-ease-out), transform 160ms var(--pakki-ease-out);
+	transition: opacity 120ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-out);
 
 	&.contextMenuHidden {
 		opacity: 0;

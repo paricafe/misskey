@@ -240,15 +240,14 @@
 	bottom: 4px;
 	left: 0;
 	z-index: 0;
-	width: 100px;
 	height: auto;
-	transform-origin: left center;
 	border-radius: var(--pakki-radius-sm);
 	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface-nested);
 	box-shadow: var(--pakki-shadow-segment);
 	transition:
-		transform var(--pakki-dur-panel, 240ms) var(--pakki-ease-spring, var(--pakki-ease-out)),
+		transform 180ms var(--pakki-ease-out),
+		width 180ms var(--pakki-ease-out),
 		opacity var(--pakki-dur-fast, 140ms) var(--pakki-ease-out);
 	pointer-events: none;
 }
@@ -321,7 +320,7 @@
 	box-shadow: var(--pakki-shadow-floating);
 	padding: 8px;
 	z-index: 60;
-	animation: pakkiPopDown 160ms var(--pakki-ease-out);
+	animation: pakkiPopDown 120ms var(--pakki-ease-out);
 }
 
 .filterRow {
@@ -388,7 +387,7 @@
 	padding: 8px;
 	z-index: 60;
 	box-sizing: border-box;
-	animation: pakkiPopDown 160ms var(--pakki-ease-out);
+	animation: pakkiPopDown 120ms var(--pakki-ease-out);
 }
 
 .customizeHeading {

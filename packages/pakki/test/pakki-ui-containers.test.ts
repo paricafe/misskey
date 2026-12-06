@@ -235,7 +235,7 @@ describe('PakkiTabs, PakkiPageHeader & PakkiStickyContainer', () => {
 		expect(scrollByMock).toHaveBeenCalledWith({ left: 40, behavior: 'instant' });
 	});
 
-	it('positions PakkiTabs sliding indicator with aria-hidden, scaleX transform, and post-enter-frame transition enablement', () => {
+	it('positions PakkiTabs sliding indicator with aria-hidden, real width, and post-enter-frame transition enablement', () => {
 		const rafQueue: Array<{ id: number; cb: FrameRequestCallback }> = [];
 		let nextId = 1;
 		const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
@@ -279,7 +279,8 @@ describe('PakkiTabs, PakkiPageHeader & PakkiStickyContainer', () => {
 			expect(indicator).not.toBeNull();
 			expect(indicator.getAttribute('aria-hidden')).toBe('true');
 			expect(indicator.style.opacity).toBe('1');
-			expect(indicator.style.transform).toBe('translate3d(4px, 0, 0) scaleX(0.6400)');
+			expect(indicator.style.width).toBe('64px');
+			expect(indicator.style.transform).toBe('translate3d(4px, 0, 0)');
 			expect(indicator.className).toContain('tabIndicatorInstant');
 
 			act(() => {
@@ -295,7 +296,8 @@ describe('PakkiTabs, PakkiPageHeader & PakkiStickyContainer', () => {
 			act(() => {
 				root.render(createElement(PakkiTabs, { tabs, tab: 'b' }));
 			});
-			expect(indicator.style.transform).toBe('translate3d(72px, 0, 0) scaleX(0.8800)');
+			expect(indicator.style.width).toBe('88px');
+			expect(indicator.style.transform).toBe('translate3d(72px, 0, 0)');
 		} finally {
 			leftSpy.mockRestore();
 			widthSpy.mockRestore();

@@ -40,9 +40,9 @@ const PakkiInModalContext = createContext(false);
 
 function getPakkiModalDurationMs(modalType: PakkiModalType, useSendAnimation = false): number {
 	if (useSendAnimation) return 280;
-	if (modalType === 'popup') return 160;
+	if (modalType === 'popup') return 120;
 	if (modalType === 'drawer') return 240;
-	return 220;
+	return 200;
 }
 
 export function usePakkiInModal(): boolean {

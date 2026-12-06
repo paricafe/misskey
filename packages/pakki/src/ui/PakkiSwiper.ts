@@ -87,7 +87,6 @@ export function PakkiSwiper<K extends string = string>({
 	const [isSwipingClass, setIsSwipingClass] = useState(false);
 
 	const prevTabIndexRef = useRef<number>(tabs.findIndex((t) => t.key === tab));
-	const lastSlideDirectionRef = useRef<'left' | 'right' | null>(null);
 
 	const trackingRef = useRef(false);
 	const swipeAbortedRef = useRef(false);
@@ -113,19 +112,16 @@ export function PakkiSwiper<K extends string = string>({
 		const prevIdx = prevTabIndexRef.current;
 		prevTabIndexRef.current = nextIdx;
 		if (prevIdx === -1 || nextIdx === -1 || prevIdx === nextIdx) return;
-		const dir: 'left' | 'right' = prevIdx < nextIdx ? 'left' : 'right';
-		lastSlideDirectionRef.current = dir;
 		const el = childrenRef.current;
 		if (!el || !shouldAnimatePakki() || typeof el.animate !== 'function') return;
-		const startOffset = dir === 'left' ? 'calc(100% + 24px)' : 'calc(-100% - 24px)';
 		el.animate(
 			[
-				{ transform: `translateX(${startOffset})` },
-				{ transform: 'translateX(0px)' },
+				{ opacity: 0 },
+				{ opacity: 1 },
 			],
 			{
-				duration: 260,
-				easing: 'cubic-bezier(0.2, 0.9, 0.25, 1)',
+				duration: 150,
+				easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
 			},
 		);
 	}, [tab, tabs]);

@@ -191,7 +191,6 @@
 	justify-content: center;
 	padding: min(14dvh, 96px) 16px 24px;
 	background: var(--MI_THEME-modalBg);
-	animation: pakkiFadeOverlay 140ms var(--pakki-ease-out);
 }
 
 .palettePanel {
@@ -205,7 +204,6 @@
 	corner-shape: var(--pakki-corner);
 	box-shadow: var(--pakki-shadow-floating);
 	overflow: hidden;
-	animation: pakkiPopDown 160ms var(--pakki-ease-out);
 }
 
 .paletteInputRow {
@@ -265,20 +263,4 @@
 	text-align: center;
 	color: var(--pakki-fg-muted);
 	font-size: 14px;
-}
-
-@keyframes pakkiFadeOverlay {
-	from { opacity: 0; }
-	to { opacity: 1; }
-}
-
-@keyframes pakkiPopDown {
-	from {
-		opacity: 0;
-		transform: translate3d(0, -6px, 0) scale(0.985);
-	}
-	to {
-		opacity: 1;
-		transform: translate3d(0, 0, 0) scale(1);
-	}
 }

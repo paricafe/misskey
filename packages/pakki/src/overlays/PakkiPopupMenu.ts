@@ -193,7 +193,7 @@ export function PakkiContextMenu({
 
 	useEffect(() => {
 		if (showing) return;
-		const timer = window.setTimeout(() => onClosedRef.current?.(), animated ? 160 : 0);
+		const timer = window.setTimeout(() => onClosedRef.current?.(), animated ? 120 : 0);
 		return () => window.clearTimeout(timer);
 	}, [animated, showing]);
 
