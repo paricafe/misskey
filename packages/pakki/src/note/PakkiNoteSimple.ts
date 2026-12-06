@@ -4,7 +4,6 @@
  */
 
 import { useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiMfm } from '../mfm/PakkiMfm.js';
 import { cx, h } from '../shell/h.js';
@@ -14,6 +13,7 @@ import { PakkiNoteHeader } from './PakkiNoteHeader.js';
 import { PakkiSubNoteContent } from './PakkiSubNoteContent.js';
 import { registerPakkiNoteSimpleRenderer, usePakkiNoteContext } from './note-context.js';
 import styles from './pakki-note-sub.module.scss';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiNoteSimpleProps = {
 	note: Misskey.entities.Note | null;

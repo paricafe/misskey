@@ -16,11 +16,11 @@ import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiCondensedLine } from '../../ui/PakkiCondensedLine.js';
 import { PakkiInfo } from '../../ui/PakkiInfo.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
-import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import { usePakkiInstanceMeta, usePakkiPageMetadata } from '../shared/index.js';
 import { PakkiQrReadPanel } from './PakkiQrReadPanel.js';
 import { sanitizeQrSvgIntoHost } from './tools-helpers.js';
 import styles from './pakki-tools.module.scss';
+import type { PakkiTab } from '../../ui/PakkiTabs.js';
 
 export type PakkiQrTab = 'show' | 'read';
 

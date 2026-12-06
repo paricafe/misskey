@@ -4,11 +4,9 @@
  */
 
 import { useCallback, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
 import { useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { pakkiApiWithDialog } from '../../overlays/PakkiOverlayHost.js';
-import type { PakkiModalWindowHandle } from '../../overlays/PakkiModalWindow.js';
 import { PakkiModalWindow } from '../../overlays/PakkiModalWindow.js';
 import { usePakkiInstanceMeta } from '../shared/use-pakki-instance-meta.js';
 import { h } from '../../shell/h.js';
@@ -16,6 +14,8 @@ import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiInfo } from '../../ui/PakkiInfo.js';
 import { PakkiInput } from '../../ui/PakkiInput.js';
 import styles from './pakki-auth.module.scss';
+import type { PakkiModalWindowHandle } from '../../overlays/PakkiModalWindow.js';
+import type { FormEvent } from 'react';
 
 export type PakkiForgotPasswordFormProps = {
 	onDone?: () => void;

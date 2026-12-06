@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { usePakkiAccountDetails } from '../../../core/settings-context.js';
@@ -15,9 +13,11 @@ import { cx, h } from '../../../shell/h.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiResult } from '../../shared/PakkiResult.js';
-import type { PakkiPaginatorHandle } from '../../shared/use-pakki-paginator.js';
 import { renderPakkiCountTemplate } from '../community-utils.js';
 import styles from '../pakki-channels.module.scss';
+import type { PakkiPaginatorHandle } from '../../shared/use-pakki-paginator.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export function getChannelLastReadedAtKey(channelId: string): string {
 	return `channelLastReadedAt:${channelId}`;

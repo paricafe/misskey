@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useState } from 'react';
-import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { host as configHost, url as localUrl } from '@@/js/config.js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -14,6 +12,8 @@ import { pakkiSuccess } from '../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import styles from '../community/pakki-community.module.scss';
+import type * as Misskey from 'misskey-js';
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiAdPreviewItem = Misskey.entities.MetaLite['ads'][number] & {
 	place?: 'square' | 'horizontal' | 'horizontal-big' | string;

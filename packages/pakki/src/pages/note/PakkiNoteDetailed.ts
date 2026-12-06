@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import * as Misskey from 'misskey-js';
 import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
 import { notePage } from '@@/js/note.js';
@@ -46,8 +45,9 @@ import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
 import { PakkiUserCardMini } from '../shared/PakkiUserCard.js';
 import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
-import type { PakkiPaginatorHandle } from '../shared/use-pakki-paginator.js';
 import styles from './pakki-note-page.module.scss';
+import type { PakkiPaginatorHandle } from '../shared/use-pakki-paginator.js';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 export type PakkiNoteDetailedTab = 'replies' | 'renotes' | 'reactions' | 'clips';
 

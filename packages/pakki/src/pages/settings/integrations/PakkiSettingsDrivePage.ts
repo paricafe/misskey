@@ -4,8 +4,6 @@
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
@@ -33,9 +31,11 @@ import {
 	PakkiSwitch,
 	formatPakkiFileBytes,
 } from '../../../ui/index.js';
-import type { PakkiSelectOption } from '../../../ui/index.js';
 import { PakkiResult, usePakkiPageMetadata } from '../../shared/index.js';
 import styles from './pakki-settings-integrations.module.scss';
+import type { PakkiSelectOption } from '../../../ui/index.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 export type PakkiSettingsDrivePageProps = {
 	onNavigate?: (path: string) => void;

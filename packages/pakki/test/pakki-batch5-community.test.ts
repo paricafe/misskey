@@ -6,11 +6,8 @@
 // @vitest-environment happy-dom
 
 import { act, createElement } from 'react';
-import type { ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type * as Misskey from 'misskey-js';
 import {
 	PakkiHostProvider,
 	PakkiMfmProvider,
@@ -22,14 +19,6 @@ import {
 	resetPakkiApiRuntime,
 	setPakkiApiRuntime,
 	setPakkiI18n,
-} from '../src/index.js';
-import type {
-	PakkiAccountDetails,
-	PakkiApiRuntime,
-	PakkiBridge,
-	PakkiBridgeActions,
-	PakkiSettingsHostBridge,
-	PakkiSnapshot,
 } from '../src/index.js';
 import { resetPakkiDriveLaunchersForTest } from '../src/drive/drive-launchers.js';
 import {
@@ -47,6 +36,17 @@ import {
 } from '../src/pages/community/index.js';
 import { resetPakkiInstanceMetaCache } from '../src/pages/shared/use-pakki-instance-meta.js';
 import { createTestPakkiI18n } from './test-i18n.js';
+import type {
+	PakkiAccountDetails,
+	PakkiApiRuntime,
+	PakkiBridge,
+	PakkiBridgeActions,
+	PakkiSettingsHostBridge,
+	PakkiSnapshot,
+} from '../src/index.js';
+import type * as Misskey from 'misskey-js';
+import type { Root } from 'react-dom/client';
+import type { ReactElement } from 'react';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -160,15 +160,15 @@ function createMockSettingsBridge(account: PakkiAccountDetails | null = makeAcco
 	const storeListeners = new Map<string, Set<() => void>>();
 	return {
 		prefs: {
-			get: <T,>(key: string) => (key === 'emojiPalettes' ? TEST_EMOJI_PALETTES : false) as T,
-			commit: vi.fn(), reset: vi.fn(), getDefault: <T,>() => false as T, subscribe: () => () => {},
+			get: <T>(key: string) => (key === 'emojiPalettes' ? TEST_EMOJI_PALETTES : false) as T,
+			commit: vi.fn(), reset: vi.fn(), getDefault: <T>() => false as T, subscribe: () => () => {},
 			isLocked: () => false, getMeta: () => ({ isAccountOverrided: false, isSyncEnabled: false }),
 			setAccountOverride: vi.fn(), setSyncEnabled: vi.fn(async () => true), openPerPrefMenu: vi.fn(),
 			openProfileMenu: vi.fn(), enableAutoBackup: vi.fn(async () => {}), forceCloudBackup: vi.fn(async () => {}),
 			listCloudBackups: vi.fn(async () => []), deleteCloudBackup: vi.fn(async () => {}),
 		},
 		store: {
-			get: <T,>(key: string) => storeValues[key] as T,
+			get: <T>(key: string) => storeValues[key] as T,
 			set: async (key: string, val: unknown) => {
 				storeValues[key] = val;
 				for (const fn of storeListeners.get(key) ?? []) fn();

@@ -4,8 +4,6 @@
  */
 
 import { memo } from 'react';
-import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
-import type * as mfm from 'mfm-js';
 import * as Misskey from 'misskey-js';
 import { Fragment, h } from '../shell/h.js';
 import { PakkiCustomEmoji, PakkiEmoji } from './PakkiMfmEmojiNodes.js';
@@ -20,13 +18,15 @@ import {
 	PakkiUrl,
 } from './PakkiMfmLeafNodes.js';
 import { PakkiMentionGroup } from './PakkiMentionGroup.js';
-import type { PakkiMentionGroupMember } from './PakkiMentionGroup.js';
 import {
 	parseMfmCached,
 	resolveMfmLocalHost,
 	usePakkiMfmContext,
 	usePakkiMfmNavigate,
 } from './mfm-context.js';
+import type { PakkiMentionGroupMember } from './PakkiMentionGroup.js';
+import type * as mfm from 'mfm-js';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import type { PakkiMfmNavigationBehavior } from './mfm-context.js';
 import './pakki-mfm.module.scss';
 

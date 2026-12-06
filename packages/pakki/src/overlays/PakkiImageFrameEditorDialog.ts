@@ -18,11 +18,11 @@ import { PakkiSelect } from '../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../ui/PakkiSwitch.js';
 import { PakkiTextarea } from '../ui/PakkiTextarea.js';
 import { PakkiModalWindow } from './PakkiModalWindow.js';
-import type { PakkiModalWindowHandle } from './PakkiModalWindow.js';
 import { mountPakkiOverlay, pakkiConfirm, pakkiInputText } from './PakkiOverlayHost.js';
 import { renderImageFrameToCanvas } from './pakki-media-renderers.js';
-import type { PakkiImageFrameParams, PakkiImageFramePreset } from './pakki-media-renderers.js';
 import styles from './pakki-overlays.module.scss';
+import type { PakkiImageFrameParams, PakkiImageFramePreset } from './pakki-media-renderers.js';
+import type { PakkiModalWindowHandle } from './PakkiModalWindow.js';
 
 function genId(): string {
 	return Math.random().toString(36).slice(2, 10);

@@ -33,9 +33,9 @@ import {
 	PakkiSelect,
 	PakkiSwitch,
 } from '../../../ui/index.js';
-import type { PakkiSelectItem } from '../../../ui/index.js';
 import { PakkiSearchMarker } from '../shell/PakkiSearchMarker.js';
 import styles from './pakki-settings-general.module.scss';
+import type { PakkiSelectItem } from '../../../ui/index.js';
 
 export type PakkiSettingsMigrationSectionProps = {
 	title?: string;
@@ -160,33 +160,33 @@ export function PakkiSettingsMigrationSection({
 							aliases.length === 0
 								? h('p', { className: styles.mutedText }, pakkiI18n.ts.none)
 								: h(
-										'div',
-										{ className: styles.aliasList },
-										aliases.map((alias) =>
+									'div',
+									{ className: styles.aliasList },
+									aliases.map((alias) =>
+										h(
+											'div',
+											{
+												key: alias,
+												className: styles.aliasItem,
+												'data-pakki-alias': alias,
+											},
+											h('span', null, alias),
 											h(
-												'div',
+												PakkiButton,
 												{
-													key: alias,
-													className: styles.aliasItem,
-													'data-pakki-alias': alias,
-												},
-												h('span', null, alias),
-												h(
-													PakkiButton,
-													{
-														danger: true,
-														ariaLabel: `${pakkiI18n.ts.remove} ${alias}`,
-														onClick: () => {
-															void handleRemoveAlias(alias);
-														},
+													danger: true,
+													ariaLabel: `${pakkiI18n.ts.remove} ${alias}`,
+													onClick: () => {
+														void handleRemoveAlias(alias);
 													},
-													h('i', { className: 'ti ti-trash', 'aria-hidden': 'true' }),
-													' ',
-													pakkiI18n.ts.remove,
-												),
+												},
+												h('i', { className: 'ti ti-trash', 'aria-hidden': 'true' }),
+												' ',
+												pakkiI18n.ts.remove,
 											),
 										),
 									),
+								),
 							h(PakkiInput, {
 								value: aliasDraft,
 								placeholder: '@user@example.com',
@@ -230,9 +230,9 @@ export function PakkiSettingsMigrationSection({
 					),
 					account?.movedTo
 						? h(PakkiKeyValue, {
-								keyLabel: pakkiI18n.ts._accountMigration.movedTo,
-								value: account.movedTo,
-							})
+							keyLabel: pakkiI18n.ts._accountMigration.movedTo,
+							value: account.movedTo,
+						})
 						: null,
 					h(PakkiInput, {
 						value: moveTarget,
@@ -433,84 +433,84 @@ export function PakkiSettingsOtherPage() {
 					}),
 					bridge
 						? h(
-								PakkiFormSlot,
-								{ label: pakkiI18n.ts.additionalEmojiDictionary },
-								h(
-									'div',
-									{ className: styles.rowActions },
-									EMOJI_INDEX_LANGS.map(({ lang: indexLang, label }) => {
-										const installed = Boolean(additionalIndexes?.[indexLang]);
-										return installed
-											? h(
-													PakkiButton,
-													{
-														key: indexLang,
-														danger: true,
-														onClick: () => {
-															void handleRemoveEmojiIndex(indexLang);
-														},
-													},
-													h('i', { className: 'ti ti-trash', 'aria-hidden': 'true' }),
-													' ',
-													`${pakkiI18n.ts.remove} (${label})`,
-												)
-											: h(
-													PakkiButton,
-													{
-														key: indexLang,
-														onClick: () => {
-															void handleDownloadEmojiIndex(indexLang);
-														},
-													},
-													h('i', { className: 'ti ti-download', 'aria-hidden': 'true' }),
-													' ',
-													label,
-												);
-									}),
-								),
-							)
+							PakkiFormSlot,
+							{ label: pakkiI18n.ts.additionalEmojiDictionary },
+							h(
+								'div',
+								{ className: styles.rowActions },
+								EMOJI_INDEX_LANGS.map(({ lang: indexLang, label }) => {
+									const installed = Boolean(additionalIndexes?.[indexLang]);
+									return installed
+										? h(
+											PakkiButton,
+											{
+												key: indexLang,
+												danger: true,
+												onClick: () => {
+													void handleRemoveEmojiIndex(indexLang);
+												},
+											},
+											h('i', { className: 'ti ti-trash', 'aria-hidden': 'true' }),
+											' ',
+											`${pakkiI18n.ts.remove} (${label})`,
+										)
+										: h(
+											PakkiButton,
+											{
+												key: indexLang,
+												onClick: () => {
+													void handleDownloadEmojiIndex(indexLang);
+												},
+											},
+											h('i', { className: 'ti ti-download', 'aria-hidden': 'true' }),
+											' ',
+											label,
+										);
+								}),
+							),
+						)
 						: null,
 				),
 			),
 		),
 		accountId || username
 			? h(
-					PakkiFormSection,
-					{ label: pakkiI18n.ts.accountInfo },
-					h(
-						'div',
-						{ className: styles.sectionContent },
-						username
-							? h(PakkiKeyValue, {
-									keyLabel: pakkiI18n.ts.username,
-									value: `@${username}`,
-								})
-							: null,
-						accountId
-							? h(PakkiKeyValue, {
-									keyLabel: 'ID',
-									value: accountId,
-									copy: accountId,
-								})
-							: null,
-						roles.length > 0
-							? h(
-									PakkiFormSlot,
-									{ label: pakkiI18n.ts.rolesAssignedToMe },
-									h(
-										'div',
-										{ className: styles.rolesGrid },
-										roles.map((role) =>
-											h(PakkiRolePreview, {
-												key: role.id,
-												role,
-											}),
-										),
-									),
-								)
-							: null,
-					),
-				)
+				PakkiFormSection,
+				{ label: pakkiI18n.ts.accountInfo },
+				h(
+					'div',
+					{ className: styles.sectionContent },
+					username
+						? h(PakkiKeyValue, {
+							keyLabel: pakkiI18n.ts.username,
+							value: `@${username}`,
+						})
+						: null,
+					accountId
+						? h(PakkiKeyValue, {
+							keyLabel: 'ID',
+							value: accountId,
+							copy: accountId,
+						})
+						: null,
+					roles.length > 0
+						? h(
+							PakkiFormSlot,
+							{ label: pakkiI18n.ts.rolesAssignedToMe },
+							h(
+								'div',
+								{ className: styles.rolesGrid },
+								roles.map((role) =>
+									h(PakkiRolePreview, {
+										key: role.id,
+										role,
+									}),
+								),
+							),
+						)
+						: null,
+				),
+			)
 			: null,
 		h(PakkiSettingsMigrationSection),
 		h(
@@ -542,62 +542,62 @@ export function PakkiSettingsOtherPage() {
 					),
 					bridge?.storagePersistence.supported
 						? h(
-								PakkiFormSlot,
-								{ label: pakkiI18n.ts._settings.settingsPersistence_title },
+							PakkiFormSlot,
+							{ label: pakkiI18n.ts._settings.settingsPersistence_title },
+							h(
+								'div',
+								{ className: styles.rowActions },
 								h(
-									'div',
-									{ className: styles.rowActions },
-									h(
-										PakkiInfo,
-										null,
-										persisted ? pakkiI18n.ts.enabled : pakkiI18n.ts.disabled,
-									),
-									!persisted
-										? h(
-												PakkiButton,
-												{
-													primary: true,
-													onClick: () => {
-														void handleRequestPersistence();
-													},
-												},
-												pakkiI18n.ts.enable,
-											)
-										: null,
+									PakkiInfo,
+									null,
+									persisted ? pakkiI18n.ts.enabled : pakkiI18n.ts.disabled,
 								),
-							)
+								!persisted
+									? h(
+										PakkiButton,
+										{
+											primary: true,
+											onClick: () => {
+												void handleRequestPersistence();
+											},
+										},
+										pakkiI18n.ts.enable,
+									)
+									: null,
+							),
+						)
 						: null,
 					bridge
 						? h(
-								PakkiFormSlot,
-								null,
+							PakkiFormSlot,
+							null,
+							h(
+								'div',
+								{ className: styles.rowActions },
 								h(
-									'div',
-									{ className: styles.rowActions },
-									h(
-										PakkiButton,
-										{
-											onClick: () => {
-												void handleResetTips();
-											},
+									PakkiButton,
+									{
+										onClick: () => {
+											void handleResetTips();
 										},
-										h('i', { className: 'ti ti-bulb', 'aria-hidden': 'true' }),
-										' ',
-										pakkiI18n.ts.redisplayAllTips,
-									),
-									h(
-										PakkiButton,
-										{
-											onClick: () => {
-												void handleHideTips();
-											},
-										},
-										h('i', { className: 'ti ti-bulb-off', 'aria-hidden': 'true' }),
-										' ',
-										pakkiI18n.ts.hideAllTips,
-									),
+									},
+									h('i', { className: 'ti ti-bulb', 'aria-hidden': 'true' }),
+									' ',
+									pakkiI18n.ts.redisplayAllTips,
 								),
-							)
+								h(
+									PakkiButton,
+									{
+										onClick: () => {
+											void handleHideTips();
+										},
+									},
+									h('i', { className: 'ti ti-bulb-off', 'aria-hidden': 'true' }),
+									' ',
+									pakkiI18n.ts.hideAllTips,
+								),
+							),
+						)
 						: null,
 					h(
 						PakkiFolder,

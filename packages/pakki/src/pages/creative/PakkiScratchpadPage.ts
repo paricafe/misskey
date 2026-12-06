@@ -6,12 +6,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
-import type {
-	PakkiAsUiRoot,
-	PakkiScratchpadInspectorItem,
-	PakkiScratchpadLog,
-	PakkiScratchpadSession,
-} from '../../core/types.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiFolder } from '../../ui/PakkiFolder.js';
@@ -20,6 +14,12 @@ import { PakkiInfo } from '../../ui/PakkiInfo.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiAsUi, usePakkiPageMetadata } from '../shared/index.js';
 import styles from './pakki-creative.module.scss';
+import type {
+	PakkiAsUiRoot,
+	PakkiScratchpadInspectorItem,
+	PakkiScratchpadLog,
+	PakkiScratchpadSession,
+} from '../../core/types.js';
 
 const DEFAULT_SCRATCHPAD_CODE = '/// @ 0.19.0\n<: "Hello world!"';
 

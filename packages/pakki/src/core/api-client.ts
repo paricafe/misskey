@@ -4,8 +4,8 @@
  */
 
 import * as Misskey from 'misskey-js';
-import type { Channels, IStream } from 'misskey-js';
 import { pakkiStorage } from './storage.js';
+import type { Channels, IStream } from 'misskey-js';
 
 export type PakkiChannelConnection = {
 	on: (event: string, cb: (payload: unknown) => void) => void;

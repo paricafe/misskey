@@ -7,12 +7,12 @@ import { useMemo, useState } from 'react';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { h } from '../../../shell/h.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
-import type { PakkiTab } from '../../../ui/PakkiTabs.js';
 import { usePakkiPageMetadata } from '../../shared/index.js';
 import { PakkiEmojisV2LocalTab } from './PakkiEmojisV2LocalTab.js';
 import { PakkiEmojisV2RegisterTab } from './PakkiEmojisV2RegisterTab.js';
 import { PakkiEmojisV2RemoteTab } from './PakkiEmojisV2RemoteTab.js';
 import styles from './pakki-admin-content.module.scss';
+import type { PakkiTab } from '../../../ui/PakkiTabs.js';
 
 export type PakkiEmojisV2Tab = 'local' | 'remote' | 'register';
 

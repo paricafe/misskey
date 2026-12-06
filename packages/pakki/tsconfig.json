@@ -20,7 +20,9 @@
 		"jsx": "react-jsx",
 		"paths": {
 			"@/*": ["./src/*"],
-			"@@/*": ["../frontend-shared/*"]
+			"@@/*": ["../frontend-shared/*"],
+			"@misskey-dev/emoji-data": ["./node_modules/@misskey-dev/emoji-data/built/index.d.ts"],
+			"@misskey-dev/emoji-data/*": ["./node_modules/@misskey-dev/emoji-data/built/*"]
 		},
 		"types": [
 			"vite/client",

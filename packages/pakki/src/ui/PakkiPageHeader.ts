@@ -4,17 +4,17 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CSSProperties, MouseEvent, ReactNode, TouchEvent } from 'react';
 import { cx, h } from '../shell/h.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { isPakkiPeerRoute } from '../shell/layout-rules.js';
 import { PakkiAvatar } from './PakkiAvatar.js';
-import type { PakkiAvatarUser } from './PakkiAvatar.js';
 import { PakkiTabs } from './PakkiTabs.js';
-import type { PakkiTab } from './PakkiTabs.js';
 import { scrollPakkiToTop } from './shared-gesture-state.js';
 import styles from './pakki-ui-layout.module.scss';
+import type { PakkiTab } from './PakkiTabs.js';
+import type { PakkiAvatarUser } from './PakkiAvatar.js';
+import type { CSSProperties, MouseEvent, ReactNode, TouchEvent } from 'react';
 
 export type PakkiPageMetadata = {
 	title?: string;

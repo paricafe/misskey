@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { CSSProperties, ReactNode } from 'react';
 import { cx, h } from '../shell/h.js';
 import styles from './pakki-ui-form.module.scss';
+import type { CSSProperties, ReactNode } from 'react';
 
 export type PakkiInfoProps = {
 	warn?: boolean;

@@ -3,10 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type * as Misskey from 'misskey-js';
 import { connectPakkiChannel, pakkiApi } from '../core/api-client.js';
 import { pakkiI18n } from '../core/runtime.js';
-import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
 import {
 	mountPakkiOverlay,
 	pakkiAlert,
@@ -27,6 +25,8 @@ import { PakkiFileCaptionEditWindow } from './PakkiFileCaptionEditWindow.js';
 import { PakkiUploaderDialog } from './PakkiUploaderDialog.js';
 import { PakkiUserSelectDialog } from './PakkiUserSelectDialog.js';
 import { setDefaultPakkiDriveLaunchers } from './drive-types.js';
+import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
+import type * as Misskey from 'misskey-js';
 import type {
 	PakkiChooseDriveFileOptions,
 	PakkiChooseFileFromPcAndUploadOptions,

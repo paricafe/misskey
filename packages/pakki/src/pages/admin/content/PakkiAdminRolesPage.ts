@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
@@ -20,6 +19,7 @@ import { PakkiResult, usePakkiInstanceMeta, usePakkiPageMetadata } from '../../s
 import { PakkiFoldableSection } from '../shared/index.js';
 import { PakkiRolePolicyEditor } from './PakkiRolePolicyEditor.js';
 import { createDefaultRolePolicies } from './role-policy-meta.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiAdminRolesPageProps = {
 	onNavigate?: (path: string) => void;

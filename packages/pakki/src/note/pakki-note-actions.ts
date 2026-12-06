@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import * as Misskey from 'misskey-js';
 import { numberFormat } from '@@/js/intl-const.js';
 import { getScrollContainer, getScrollPosition, getStickyBottom, getStickyTop } from '@@/js/scroll.js';
@@ -12,6 +11,7 @@ import { pakkiApi } from '../core/api-client.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { getPakkiCachedThreadConversation } from '../timeline/thread-lookup.js';
 import { checkPakkiWordMute } from './note-context.js';
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 
 export const PAKKI_DEFAULT_REACTION = '❤️';
 export const PAKKI_LONG_PRESS_MS = 450;

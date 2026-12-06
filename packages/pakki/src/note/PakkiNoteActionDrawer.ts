@@ -4,21 +4,11 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { runPakkiSpring } from '../core/pakki-motion.js';
-import type { PakkiMotionHandle } from '../core/pakki-motion.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { claimPakkiZIndex } from '../overlays/overlay-stack.js';
-import type {
-	PakkiMenuAction,
-	PakkiMenuItem,
-	PakkiMenuItemInput,
-	PakkiMenuParentItem,
-	PakkiMenuRadioItem,
-	PakkiMenuSwitchItem,
-} from '../overlays/pakki-menu-types.js';
 import { PakkiEllipsis } from '../overlays/PakkiSystemIcon.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiAvatar } from '../ui/PakkiAvatar.js';
@@ -39,8 +29,18 @@ import {
 	resolvePakkiDrawerZIndex,
 	triggerPakkiLightHaptic,
 } from './pakki-note-drawer-utils.js';
-import type { PakkiNoteDrawerLayout, PakkiStickyCompensation } from './pakki-note-drawer-utils.js';
 import styles from './pakki-note-action-drawer.module.scss';
+import type { PakkiNoteDrawerLayout, PakkiStickyCompensation } from './pakki-note-drawer-utils.js';
+import type {
+	PakkiMenuAction,
+	PakkiMenuItem,
+	PakkiMenuItemInput,
+	PakkiMenuParentItem,
+	PakkiMenuRadioItem,
+	PakkiMenuSwitchItem,
+} from '../overlays/pakki-menu-types.js';
+import type { PakkiMotionHandle } from '../core/pakki-motion.js';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 export type PakkiNoteActionDrawerProps = {
 	originEl: HTMLElement;

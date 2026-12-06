@@ -7,9 +7,9 @@ import { useEffect } from 'react';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiNotificationToastStack, PakkiStreamDisconnectToast } from '../overlays/PakkiToast.js';
-import type { PakkiNotificationPosition, PakkiNotificationToastItem } from '../overlays/PakkiToast.js';
 import { h } from '../shell/h.js';
 import styles from './pakki-components.module.scss';
+import type { PakkiNotificationPosition, PakkiNotificationToastItem } from '../overlays/PakkiToast.js';
 
 export type PakkiGlobalChromeProps = {
 	notifications?: readonly PakkiNotificationToastItem[];

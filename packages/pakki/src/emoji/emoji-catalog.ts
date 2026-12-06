@@ -4,8 +4,6 @@
  */
 
 import { createContext, createElement, useContext, useMemo, useSyncExternalStore } from 'react';
-import type { ReactNode } from 'react';
-import type * as Misskey from 'misskey-js';
 import { DEFAULT_EMOJIS } from '@@/js/const.js';
 import {
 	emojiCharByCategory,
@@ -14,8 +12,10 @@ import {
 	getUnicodeEmoji,
 	unicodeEmojiCategories,
 } from '@@/js/emojilist.js';
-import type { UnicodeEmojiDef } from '@@/js/emojilist.js';
 import { pakkiStorage } from '../core/storage.js';
+import type { ReactNode } from 'react';
+import type * as Misskey from 'misskey-js';
+import type { UnicodeEmojiDef } from '@@/js/emojilist.js';
 
 export {
 	DEFAULT_EMOJIS,

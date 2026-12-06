@@ -4,7 +4,6 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import type * as Misskey from 'misskey-js';
 import {
 	checkPakkiWordMute,
 	decodeBlurhashPixels,
@@ -16,6 +15,7 @@ import {
 	shouldHidePakkiFileByDefault,
 	transformPakkiPlayerUrl,
 } from '../src/note/index.js';
+import type * as Misskey from 'misskey-js';
 
 function makeUser(overrides: Partial<Misskey.entities.UserLite> = {}): Misskey.entities.UserLite {
 	return {

@@ -4,8 +4,6 @@
  */
 
 import { useCallback } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
-import type * as Misskey from 'misskey-js';
 import { acct } from '@@/js/user.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
@@ -17,10 +15,12 @@ import { formatPakkiBytes } from '../../../note/note-context.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
-import type { PakkiLineChartSeries } from '../../shared/PakkiCharts.js';
 import { PakkiResult } from '../../shared/PakkiResult.js';
-import type { PakkiPaginatorHandle } from '../../shared/use-pakki-paginator.js';
 import styles from './pakki-admin-moderation.module.scss';
+import type { PakkiLineChartSeries } from '../../shared/PakkiCharts.js';
+import type { PakkiPaginatorHandle } from '../../shared/use-pakki-paginator.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 export function useAdminPermissions(): { isAdmin: boolean; isModerator: boolean } {
 	const snapshot = useOptionalPakkiSnapshot();

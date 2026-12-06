@@ -5,7 +5,6 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
@@ -15,6 +14,7 @@ import { PakkiPopupMenu } from './PakkiPopupMenu.js';
 import { computePakkiTooltipPosition } from './overlay-position.js';
 import { claimPakkiZIndex } from './overlay-stack.js';
 import styles from './pakki-popups-banners.module.scss';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 export type PakkiTipKey =
 	| 'drive'

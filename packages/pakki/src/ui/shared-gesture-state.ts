@@ -5,9 +5,9 @@
 
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { RefObject } from 'react';
 import { claimPakkiZIndex } from '../overlays/overlay-stack.js';
 import { h } from '../shell/h.js';
+import type { RefObject } from 'react';
 
 let horizontalSwipeActive = false;
 

@@ -24,9 +24,9 @@ import {
 	PakkiInfo,
 	PakkiSelect,
 } from '../../../ui/index.js';
-import type { PakkiSelectItem } from '../../../ui/index.js';
 import { PakkiSearchMarker } from '../shell/PakkiSearchMarker.js';
 import styles from './pakki-settings-general.module.scss';
+import type { PakkiSelectItem } from '../../../ui/index.js';
 
 export type PakkiEmojiPalette = {
 	id: string;
@@ -382,97 +382,97 @@ export function PakkiSettingsEmojiPalettePage() {
 				palettes.length === 0
 					? h(PakkiInfo, null, pakkiI18n.ts.nothing)
 					: palettes.map((palette) => {
-							const title = palette.name === '' ? `(${pakkiI18n.ts.noName})` : palette.name;
-							const dragItems: DraggableEmojiItem[] = palette.emojis.map((emoji, idx) => ({
-								id: `${palette.id}:${idx}:${emoji}`,
-								emoji,
-							}));
-							return h(
+						const title = palette.name === '' ? `(${pakkiI18n.ts.noName})` : palette.name;
+						const dragItems: DraggableEmojiItem[] = palette.emojis.map((emoji, idx) => ({
+							id: `${palette.id}:${idx}:${emoji}`,
+							emoji,
+						}));
+						return h(
+							'div',
+							{
+								key: palette.id,
+								className: styles.paletteCard,
+								'data-pakki-palette-id': palette.id,
+							},
+							h(
 								'div',
-								{
-									key: palette.id,
-									className: styles.paletteCard,
-									'data-pakki-palette-id': palette.id,
-								},
+								{ className: styles.paletteHeader },
+								h('span', { className: styles.paletteTitle }, title),
 								h(
 									'div',
-									{ className: styles.paletteHeader },
-									h('span', { className: styles.paletteTitle }, title),
+									{ className: styles.rowActions },
 									h(
-										'div',
-										{ className: styles.rowActions },
-										h(
-											PakkiButton,
-											{
-												onClick: () => {
-													void handleAddEmoji(palette);
-												},
+										PakkiButton,
+										{
+											onClick: () => {
+												void handleAddEmoji(palette);
 											},
-											h('i', { className: 'ti ti-plus', 'aria-hidden': 'true' }),
-											' ',
-											pakkiI18n.ts.add,
-										),
-										h(
-											PakkiButton,
-											{
-												onClick: () => {
-													void handleRenamePalette(palette);
-												},
+										},
+										h('i', { className: 'ti ti-plus', 'aria-hidden': 'true' }),
+										' ',
+										pakkiI18n.ts.add,
+									),
+									h(
+										PakkiButton,
+										{
+											onClick: () => {
+												void handleRenamePalette(palette);
 											},
-											h('i', { className: 'ti ti-pencil', 'aria-hidden': 'true' }),
-											' ',
-											pakkiI18n.ts.rename,
-										),
-										h(
-											PakkiButton,
-											{
-												danger: true,
-												onClick: () => {
-													void handleDeletePalette(palette);
-												},
+										},
+										h('i', { className: 'ti ti-pencil', 'aria-hidden': 'true' }),
+										' ',
+										pakkiI18n.ts.rename,
+									),
+									h(
+										PakkiButton,
+										{
+											danger: true,
+											onClick: () => {
+												void handleDeletePalette(palette);
 											},
-											h('i', { className: 'ti ti-trash', 'aria-hidden': 'true' }),
-											' ',
-											pakkiI18n.ts.delete,
-										),
+										},
+										h('i', { className: 'ti ti-trash', 'aria-hidden': 'true' }),
+										' ',
+										pakkiI18n.ts.delete,
 									),
 								),
-								h(PakkiDraggableList<DraggableEmojiItem>, {
-									items: dragItems,
-									direction: 'horizontal',
-									className: styles.paletteChipsWrap,
-									onChange: (nextItems) =>
-										handleReorderPaletteEmojis(palette, nextItems),
-									renderItem: (entry, { index: itemIdx }) =>
+							),
+							h(PakkiDraggableList<DraggableEmojiItem>, {
+								items: dragItems,
+								direction: 'horizontal',
+								className: styles.paletteChipsWrap,
+								onChange: (nextItems) =>
+									handleReorderPaletteEmojis(palette, nextItems),
+								renderItem: (entry, { index: itemIdx }) =>
+									h(
+										'div',
+										{ className: styles.emojiChip },
 										h(
-											'div',
-											{ className: styles.emojiChip },
-											h(
-												'button',
-												{
-													type: 'button',
-													className: styles.emojiChipRemove,
-													'aria-label': `${pakkiI18n.ts.edit} ${entry.emoji}`,
-													onClick: () => {
-														void handleEditEmoji(palette, itemIdx, entry.emoji);
-													},
+											'button',
+											{
+												type: 'button',
+												className: styles.emojiChipRemove,
+												'aria-label': `${pakkiI18n.ts.edit} ${entry.emoji}`,
+												onClick: () => {
+													void handleEditEmoji(palette, itemIdx, entry.emoji);
 												},
-												entry.emoji,
-											),
-											h(
-												'button',
-												{
-													type: 'button',
-													className: styles.emojiChipRemove,
-													'aria-label': `${pakkiI18n.ts.remove} ${entry.emoji}`,
-													onClick: () => handleRemoveEmoji(palette, itemIdx),
-												},
-												'×',
-											),
+											},
+											entry.emoji,
 										),
-								}),
-							);
-						}),
+										h(
+											'button',
+											{
+												type: 'button',
+												className: styles.emojiChipRemove,
+												'aria-label': `${pakkiI18n.ts.remove} ${entry.emoji}`,
+												onClick: () => handleRemoveEmoji(palette, itemIdx),
+											},
+											'×',
+										),
+									),
+							}),
+						);
+					}),
 			),
 		),
 	);

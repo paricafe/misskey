@@ -4,14 +4,14 @@
  */
 
 import { useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { PakkiImgWithBlurhash } from '../../note/PakkiBlurhash.js';
 import { usePakkiNoteContext } from '../../note/note-context.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiAvatar } from '../../ui/PakkiAvatar.js';
 import styles from './pakki-gallery.module.scss';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiGalleryPostCardProps = {
 	post: Misskey.entities.GalleryPost;

@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { CSSProperties } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../core/api-client.js';
 import { ingestPakkiUsers } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
@@ -23,6 +21,8 @@ import {
 	usePakkiPageMetadata,
 } from '../shared/index.js';
 import styles from './pakki-my.module.scss';
+import type * as Misskey from 'misskey-js';
+import type { CSSProperties } from 'react';
 
 export type PakkiPublicListPageProps = {
 	listId: string;

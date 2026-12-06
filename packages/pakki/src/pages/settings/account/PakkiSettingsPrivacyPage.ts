@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { usePakkiAccountDetails, usePakkiSettingsBridge } from '../../../core/settings-context.js';
@@ -14,7 +13,6 @@ import { PakkiDisableSection, PakkiFormSection, PakkiFormSlot } from '../../../u
 import { PakkiInfo } from '../../../ui/PakkiInfo.js';
 import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
-import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import { PakkiResult, usePakkiPageMetadata } from '../../shared/index.js';
 import {
@@ -23,8 +21,10 @@ import {
 	followApprovalPeriodFromSeconds,
 	followApprovalPeriodToSeconds,
 } from './follow-approval.js';
-import type { FollowApprovalPeriodUnit } from './follow-approval.js';
 import styles from './pakki-settings-account.module.scss';
+import type { FollowApprovalPeriodUnit } from './follow-approval.js';
+import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiSettingsPrivacyPageProps = {
 	onNavigate?: (path: string) => void;

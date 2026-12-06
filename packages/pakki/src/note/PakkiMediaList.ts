@@ -4,10 +4,7 @@
  */
 
 import { useCallback, useEffect, useId, useMemo, useRef } from 'react';
-import type { MouseEvent as ReactMouseEvent, MutableRefObject } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiOpenLightbox } from '../overlays/PakkiOverlayHost.js';
-import type { PakkiLightboxContent } from '../overlays/PakkiMediaLightbox.js';
 import { cx, h } from '../shell/h.js';
 import {
 	PakkiMediaAudio,
@@ -21,6 +18,9 @@ import {
 	usePakkiNoteContext,
 } from './note-context.js';
 import styles from './pakki-media-list.module.scss';
+import type { PakkiLightboxContent } from '../overlays/PakkiMediaLightbox.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent, MutableRefObject } from 'react';
 
 export type PakkiMediaListProps = {
 	mediaList: Misskey.entities.DriveFile[];

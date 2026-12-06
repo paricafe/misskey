@@ -4,11 +4,11 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
 import { extractAvgColorFromBlurhash } from '@@/js/extract-avg-color-from-blurhash.js';
 import { cx, h } from '../shell/h.js';
 import { usePakkiNoteContext } from './note-context.js';
 import styles from './pakki-blurhash.module.scss';
+import type { CSSProperties } from 'react';
 
 const BASE83_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~';
 

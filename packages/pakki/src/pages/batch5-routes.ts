@@ -19,7 +19,6 @@ import {
 	PakkiMyListsPage,
 	PakkiPublicListPage,
 } from './my/index.js';
-import type { PakkiFollowRequestsTab } from './my/index.js';
 import {
 	PakkiAboutMisskeyPage,
 	PakkiAboutPage,
@@ -33,7 +32,6 @@ import {
 	PakkiRolePage,
 	PakkiUserTagPage,
 } from './community/index.js';
-import type { PakkiChannelSearchType } from './community/index.js';
 import { registerPakkiAuthRoutes } from './auth/index.js';
 import {
 	PakkiApiConsolePage,
@@ -45,6 +43,8 @@ import {
 	PakkiRegistryPage,
 	PakkiRegistryValuePage,
 } from './tools/index.js';
+import type { PakkiChannelSearchType } from './community/index.js';
+import type { PakkiFollowRequestsTab } from './my/index.js';
 
 export type PakkiBatch5RouteOptions = {
 	isSignedIn?: () => boolean;

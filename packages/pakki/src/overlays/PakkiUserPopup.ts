@@ -5,18 +5,18 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiAvatar, formatPakkiAcct, getPakkiUserPagePath } from '../ui/PakkiAvatar.js';
-import type { PakkiAvatarUser } from '../ui/PakkiAvatar.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
 import { PakkiLoading } from '../ui/PakkiLoading.js';
 import { computePakkiUserPopupPosition } from './overlay-position.js';
 import { claimPakkiZIndex } from './overlay-stack.js';
 import styles from './pakki-popups-banners.module.scss';
+import type { PakkiAvatarUser } from '../ui/PakkiAvatar.js';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 export type PakkiUserPopupUser = PakkiAvatarUser & {
 	id: string;

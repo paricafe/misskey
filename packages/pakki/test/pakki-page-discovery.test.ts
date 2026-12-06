@@ -6,20 +6,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Root } from 'react-dom/client';
-import type * as Misskey from 'misskey-js';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
-import type { PakkiApiRuntime, PakkiChannelConnection } from '../src/core/api-client.js';
 import { clearPakkiEntityStore } from '../src/core/entity-store.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
-import type {
-	PakkiBridge,
-	PakkiBridgeActions,
-	PakkiGlobalEventMap,
-	PakkiSnapshot,
-} from '../src/core/types.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
 import { PakkiNoteProvider } from '../src/note/index.js';
 import { PakkiOverlayHost, clearPakkiOverlaysForTest } from '../src/overlays/PakkiOverlayHost.js';
@@ -30,6 +21,15 @@ import {
 	PakkiTagPage,
 } from '../src/pages/discovery/index.js';
 import { createTestPakkiI18n } from './test-i18n.js';
+import type {
+	PakkiBridge,
+	PakkiBridgeActions,
+	PakkiGlobalEventMap,
+	PakkiSnapshot,
+} from '../src/core/types.js';
+import type { PakkiApiRuntime, PakkiChannelConnection } from '../src/core/api-client.js';
+import type * as Misskey from 'misskey-js';
+import type { Root } from 'react-dom/client';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
-import type * as Misskey from 'misskey-js';
 import { host as configHost } from '@@/js/config.js';
 import { dateTimeFormat } from '@@/js/intl-const.js';
 import { pakkiApi } from '../../core/api-client.js';
@@ -21,7 +19,6 @@ import { getPakkiAppearNote } from '../../note/pakki-note-actions.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
-import type { PakkiPageMetadata } from '../../ui/PakkiPageHeader.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
@@ -33,8 +30,11 @@ import {
 	orderPakkiConversationChronological,
 	resolvePakkiNoteDetailedTab,
 } from './PakkiNoteDetailed.js';
-import type { PakkiNoteDetailedTab } from './PakkiNoteDetailed.js';
 import styles from './pakki-note-page.module.scss';
+import type { PakkiNoteDetailedTab } from './PakkiNoteDetailed.js';
+import type { PakkiPageMetadata } from '../../ui/PakkiPageHeader.js';
+import type * as Misskey from 'misskey-js';
+import type { CSSProperties } from 'react';
 
 export type PakkiNotePageProps = {
 	noteId: string;

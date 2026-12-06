@@ -14,15 +14,14 @@ import {
 	useState,
 	useSyncExternalStore,
 } from 'react';
-import type { ReactNode } from 'react';
 import * as mfm from 'mfm-js';
-import type * as Misskey from 'misskey-js';
 import { host as configHost, url as configUrl } from '@@/js/config.js';
 import {
 	PakkiUploadAbortedError,
 	pakkiUploadFileWithProgress,
 } from '../core/api-client.js';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { toAsciiHost } from './autocomplete.js';
 import type { PakkiNoteVisibility, PakkiReactionAcceptance } from '../core/types.js';
 import type {
 	PakkiDriveContextValue,
@@ -31,7 +30,8 @@ import type {
 	PakkiWatermarkPresetLike,
 	PakkiImageFramePresetLike,
 } from '../drive/drive-types.js';
-import { toAsciiHost } from './autocomplete.js';
+import type * as Misskey from 'misskey-js';
+import type { ReactNode } from 'react';
 import type { PakkiPollEditorValue } from './PakkiPollEditor.js';
 
 export type PakkiPostFormChannel = {

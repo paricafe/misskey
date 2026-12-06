@@ -4,12 +4,12 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import styles from '../pakki-channels.module.scss';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiChannelFollowButtonProps = {
 	channel: Misskey.entities.Channel;

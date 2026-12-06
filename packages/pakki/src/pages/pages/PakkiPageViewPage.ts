@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { url as instanceUrl } from '@@/js/config.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
@@ -14,7 +12,6 @@ import { PakkiAcct } from '../../mfm/PakkiAcct.js';
 import { PakkiTime } from '../../mfm/PakkiMfmLeafNodes.js';
 import { PakkiImgWithBlurhash } from '../../note/PakkiBlurhash.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
-import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
 import {
 	pakkiApiWithDialog,
 	pakkiConfirm,
@@ -28,9 +25,12 @@ import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiResult, usePakkiPageMetadata, usePakkiPaginator } from '../shared/index.js';
 import { PakkiPageBlocks } from './PakkiPageBlocks.js';
-import type { PakkiPageAnyBlock } from './PakkiPageBlocks.js';
 import { PakkiPagePreviewCard } from './PakkiPagePreviewCard.js';
 import styles from './pakki-pages.module.scss';
+import type { PakkiPageAnyBlock } from './PakkiPageBlocks.js';
+import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiPageViewPageProps = {
 	username: string;

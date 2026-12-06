@@ -4,8 +4,6 @@
  */
 
 import { useMemo, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { useOptionalPakkiBridge } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { cx, h } from '../../../shell/h.js';
@@ -14,11 +12,13 @@ import { PakkiFormSplit } from '../../../ui/PakkiFormPrimitives.js';
 import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
-import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
 import { getPakkiInstanceStatusText, PakkiInstanceCardMini } from '../../shared/PakkiInstanceCardMini.js';
 import { PakkiResult } from '../../shared/PakkiResult.js';
 import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
 import styles from '../pakki-community.module.scss';
+import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 type FederationState =
 	| 'all'

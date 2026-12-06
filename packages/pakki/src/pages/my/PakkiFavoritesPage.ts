@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
-import type * as Misskey from 'misskey-js';
 import { ingestPakkiNotes, subscribePakkiNoteDeleted } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -18,6 +16,8 @@ import { PakkiPullToRefresh } from '../../ui/PakkiPullToRefresh.js';
 import { PakkiResult, usePakkiPageMetadata, usePakkiPaginator } from '../shared/index.js';
 import { PakkiMyLoadMoreSentinel } from './my-helpers.js';
 import styles from './pakki-my.module.scss';
+import type * as Misskey from 'misskey-js';
+import type { CSSProperties } from 'react';
 
 export type PakkiFavoritesPageProps = {
 	className?: string;

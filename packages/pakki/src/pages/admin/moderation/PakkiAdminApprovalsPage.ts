@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useMemo, useRef, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { PakkiTime } from '../../../mfm/PakkiMfmLeafNodes.js';
@@ -17,6 +16,7 @@ import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
 import { AdminPaginatedContent } from './moderation-helpers.js';
 import styles from './pakki-admin-moderation.module.scss';
+import type * as Misskey from 'misskey-js';
 
 function PakkiAdminApprovalUserCard({
 	user,

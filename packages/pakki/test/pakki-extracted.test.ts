@@ -6,8 +6,6 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type * as Misskey from 'misskey-js';
-import type { Root } from 'react-dom/client';
 import {
 	PAKKI_DARK_THEME,
 	PAKKI_LIGHT_THEME,
@@ -36,13 +34,15 @@ import {
 	shouldOpenPakkiDrawerOnRelease,
 	shouldUseWideLayout,
 } from '../src/index.js';
+import { createTestPakkiI18n } from './test-i18n.js';
+import type * as Misskey from 'misskey-js';
+import type { Root } from 'react-dom/client';
 import type {
 	PakkiBridge,
 	PakkiBridgeActions,
 	PakkiSlotTargets,
 	PakkiSnapshot,
 } from '../src/index.js';
-import { createTestPakkiI18n } from './test-i18n.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

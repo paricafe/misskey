@@ -4,14 +4,14 @@
  */
 
 import { useCallback, useEffect, useRef } from 'react';
-import type * as Misskey from 'misskey-js';
 import { PakkiModal } from '../overlays/PakkiModal.js';
-import type { PakkiModalHandle } from '../overlays/PakkiModal.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiEmojiPicker } from './PakkiEmojiPicker.js';
-import type { PakkiEmojiPickerHandle } from './PakkiEmojiPicker.js';
 import { usePakkiEmojiPickerRuntime } from './emoji-catalog.js';
 import styles from './pakki-emoji-picker.module.scss';
+import type { PakkiEmojiPickerHandle } from './PakkiEmojiPicker.js';
+import type { PakkiModalHandle } from '../overlays/PakkiModal.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiEmojiPickerDialogProps = {
 	manualShowing?: boolean | null;

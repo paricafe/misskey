@@ -227,7 +227,7 @@ try {
 		stderr: process.stderr,
 	});
 
-	startChildProcess('pnpm', ['--filter', 'pakki-standalone', 'watch'], {
+	startChildProcess('pnpm', ['--filter', 'pakki', 'watch'], {
 		cwd: _dirname + '/../',
 		stdout: process.stdout,
 		stderr: process.stderr,

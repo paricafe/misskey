@@ -6,20 +6,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Root } from 'react-dom/client';
 import {
 	PakkiHostProvider,
 	setPakkiI18n,
 	setPakkiMotionEnabledGetter,
 } from '../src/index.js';
-import type {
-	PakkiBridge,
-	PakkiBridgeActions,
-	PakkiPageWithHeaderHandle,
-	PakkiSnapshot,
-	PakkiTab,
-} from '../src/index.js';
-import { createTestPakkiI18n } from './test-i18n.js';
 import {
 	PakkiAvatar,
 	PakkiPageHeader,
@@ -35,6 +26,15 @@ import {
 	getPakkiHorizontalSwipeActive,
 	hasScrolledNestedContainer,
 } from '../src/ui/index.js';
+import { createTestPakkiI18n } from './test-i18n.js';
+import type { Root } from 'react-dom/client';
+import type {
+	PakkiBridge,
+	PakkiBridgeActions,
+	PakkiPageWithHeaderHandle,
+	PakkiSnapshot,
+	PakkiTab,
+} from '../src/index.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

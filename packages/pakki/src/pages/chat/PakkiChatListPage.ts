@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { getPakkiCopy } from '../../core/pakki-copy.js';
@@ -24,7 +22,6 @@ import {
 	PakkiPageWithHeader,
 	PakkiTextarea,
 } from '../../ui/index.js';
-import type { PakkiTab } from '../../ui/index.js';
 import { PakkiResult, usePakkiPageMetadata } from '../shared/index.js';
 import { PakkiChatMessageItem } from './PakkiChatMessageItem.js';
 import {
@@ -42,8 +39,11 @@ import {
 	toChatHistoryEntryFromStreamMessage,
 	viewerToUserLite,
 } from './pakki-chat-types.js';
-import type { PakkiChatHistoryEntry, PakkiChatListTab, PakkiUnifiedChatMessage } from './pakki-chat-types.js';
 import styles from './pakki-chat.module.scss';
+import type { PakkiChatHistoryEntry, PakkiChatListTab, PakkiUnifiedChatMessage } from './pakki-chat-types.js';
+import type { PakkiTab } from '../../ui/index.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiChatListPageProps = {
 	initialTab?: PakkiChatListTab;

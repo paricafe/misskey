@@ -2693,10 +2693,6 @@ export interface Locale extends ILocale {
      */
     "pakki": string;
     /**
-     * Pakki (独立版)
-     */
-    "pakkiStandalone": string;
-    /**
      * デッキ解除
      */
     "undeck": string;

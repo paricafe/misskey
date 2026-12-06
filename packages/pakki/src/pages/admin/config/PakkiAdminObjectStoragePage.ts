@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useMemo, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { pakkiApiWithDialog } from '../../../overlays/PakkiOverlayHost.js';
 import { h } from '../../../shell/h.js';
@@ -23,6 +22,7 @@ import {
 	useRefreshInstanceMeta,
 } from './admin-config-helpers.js';
 import styles from './pakki-admin-config.module.scss';
+import type * as Misskey from 'misskey-js';
 
 function ObjectStorageLoadedView({ meta }: { meta: Misskey.entities.AdminMetaResponse }) {
 	const refreshInstanceMeta = useRefreshInstanceMeta();

@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { CSSProperties } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -25,10 +23,12 @@ import { PakkiKeyValue } from '../../ui/PakkiFormPrimitives.js';
 import { PakkiInfo } from '../../ui/PakkiInfo.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
-import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import { PakkiNotesTimeline, PakkiResult, usePakkiPageMetadata, usePakkiPaginator } from '../shared/index.js';
 import { formatApiError } from './my-helpers.js';
 import styles from './pakki-my.module.scss';
+import type { PakkiTab } from '../../ui/PakkiTabs.js';
+import type * as Misskey from 'misskey-js';
+import type { CSSProperties } from 'react';
 
 export type PakkiDriveFileTab = 'info' | 'notes';
 

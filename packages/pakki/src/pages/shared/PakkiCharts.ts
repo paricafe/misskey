@@ -4,11 +4,11 @@
  */
 
 import { createElement, useId, useMemo, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { pakkiI18n } from '../../core/runtime.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import styles from './pakki-charts.module.scss';
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 
 function svgTag(
 	tag: string,

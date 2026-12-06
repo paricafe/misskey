@@ -38,12 +38,12 @@ import {
 	PakkiSettingsProfilesPage,
 	PakkiSettingsWebhookPage,
 } from './integrations/index.js';
+import { PakkiSettingsShell } from './shell/index.js';
 import type {
 	PakkiSettingsConnectPageProps,
 	PakkiSettingsDrivePageProps,
 	PakkiSettingsWebhookPageProps,
 } from './integrations/index.js';
-import { PakkiSettingsShell } from './shell/index.js';
 
 export * from './shell/index.js';
 export * from './general/index.js';

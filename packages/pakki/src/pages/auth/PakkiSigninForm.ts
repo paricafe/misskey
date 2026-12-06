@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
-import type * as Misskey from 'misskey-js';
 import { host as configHost } from '@@/js/config.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
@@ -33,6 +31,8 @@ import {
 import { PakkiCaptchaStack } from './PakkiCaptcha.js';
 import { PakkiForgotPasswordModal } from './PakkiForgotPasswordForm.js';
 import styles from './pakki-auth.module.scss';
+import type * as Misskey from 'misskey-js';
+import type { FormEvent, ReactNode } from 'react';
 
 export type PakkiOpenOnRemoteOptions =
 	| { type: 'web'; path: string }

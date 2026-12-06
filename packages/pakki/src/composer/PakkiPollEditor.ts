@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { DragEvent as ReactDragEvent } from 'react';
 import { pakkiI18n } from '../core/runtime.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
@@ -12,6 +11,7 @@ import { PakkiInput } from '../ui/PakkiInput.js';
 import { PakkiSelect } from '../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../ui/PakkiSwitch.js';
 import styles from './pakki-poll-editor.module.scss';
+import type { DragEvent as ReactDragEvent } from 'react';
 
 export type PakkiPollEditorValue = {
 	expiresAt: number | null;

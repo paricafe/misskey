@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { hostname as configHostname } from '@@/js/config.js';
 import { pakkiApi } from '../core/api-client.js';
 import { pakkiI18n } from '../core/runtime.js';
@@ -12,12 +11,13 @@ import { pakkiStorage } from '../core/storage.js';
 import { PakkiAcct } from '../mfm/PakkiAcct.js';
 import { PakkiUserName } from '../note/PakkiUserName.js';
 import { PakkiModalWindow } from '../overlays/PakkiModalWindow.js';
-import type { PakkiModalWindowHandle } from '../overlays/PakkiModalWindow.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiAvatar } from '../ui/PakkiAvatar.js';
 import { PakkiInput } from '../ui/PakkiInput.js';
 import { useResolvedPakkiDriveContext } from './PakkiDriveProvider.js';
 import styles from './pakki-drive.module.scss';
+import type { PakkiModalWindowHandle } from '../overlays/PakkiModalWindow.js';
+import type * as Misskey from 'misskey-js';
 
 const RECENTLY_USED_USERS_STORAGE_KEY = 'pakki:recentlyUsedUsers';
 

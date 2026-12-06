@@ -4,7 +4,6 @@
  */
 
 import { registerPakkiReactRoute } from '../core/route-registry.js';
-import type { PakkiUserSummary } from '../core/types.js';
 import { h } from '../shell/h.js';
 import { PakkiChatListPage } from './chat/PakkiChatListPage.js';
 import { PakkiChatRoomPage } from './chat/PakkiChatRoomPage.js';
@@ -19,6 +18,7 @@ import { PakkiSettingsRouteHost } from './settings/index.js';
 import { decodePathSegment } from './shared/route-url.js';
 import { PakkiTimelinePage } from './timeline/PakkiTimelinePage.js';
 import { PakkiUserFollowPage, PakkiUserPage } from './user/index.js';
+import type { PakkiUserSummary } from '../core/types.js';
 
 export * from './shared/index.js';
 export * from './timeline/index.js';

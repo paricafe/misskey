@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { CSSProperties } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -14,7 +12,6 @@ import { usePakkiNoteContext } from '../../note/note-context.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
-import type { PakkiPageMetadata } from '../../ui/PakkiPageHeader.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
 import {
@@ -30,6 +27,9 @@ import {
 	resolvePakkiUserViewer,
 } from './PakkiUserTabs.js';
 import styles from './pakki-user.module.scss';
+import type { PakkiPageMetadata } from '../../ui/PakkiPageHeader.js';
+import type * as Misskey from 'misskey-js';
+import type { CSSProperties } from 'react';
 
 export type PakkiUserFollowMode = 'following' | 'followers';
 

@@ -4,11 +4,8 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { formatPakkiCopy, getPakkiCopy } from '../core/pakki-copy.js';
 import { lerp } from '../core/pakki-motion.js';
-import type { PakkiMotionHandle } from '../core/pakki-motion.js';
 import { runPakkiTween } from '../core/pakki-motion.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiLoading } from '../ui/PakkiLoading.js';
@@ -26,8 +23,11 @@ import {
 	resolvePakkiMorphAvatarUrl,
 	writePakkiMorphSlotsToDom,
 } from './pakki-thread-morph.js';
-import type { PakkiMeasuredDotsPlan } from './pakki-thread-morph.js';
 import styles from './pakki-thread-fold.module.scss';
+import type { PakkiMeasuredDotsPlan } from './pakki-thread-morph.js';
+import type { PakkiMotionHandle } from '../core/pakki-motion.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 const LINEAR_EASING = (t: number): number => t;
 

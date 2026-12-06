@@ -13,12 +13,6 @@ import {
 	useRef,
 	useState,
 } from 'react';
-import type {
-	CSSProperties,
-	ClipboardEvent as ReactClipboardEvent,
-	CompositionEvent as ReactCompositionEvent,
-	KeyboardEvent as ReactKeyboardEvent,
-} from 'react';
 import { isCustomEmojiImagePath } from '@@/js/emoji-name.js';
 import { buildPakkiCustomEmojiCatalog, usePakkiEmojiPickerRuntime } from '../emoji/emoji-catalog.js';
 import { usePakkiMfmContext } from '../mfm/mfm-context.js';
@@ -33,6 +27,12 @@ import {
 	tokenizePostFormText,
 } from './post-form-emoji-editor.js';
 import styles from './pakki-post-form-emoji-editor.module.scss';
+import type {
+	CSSProperties,
+	ClipboardEvent as ReactClipboardEvent,
+	CompositionEvent as ReactCompositionEvent,
+	KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 
 export type PakkiPostFormEmojiEditorHandle = {
 	readonly element: HTMLElement | null;

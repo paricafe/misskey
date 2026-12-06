@@ -4,18 +4,18 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { connectPakkiChannel } from '../../core/api-client.js';
 import { ingestPakkiNotes } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNoteProvider, usePakkiNoteContext } from '../../note/note-context.js';
-import type { PakkiNoteContextValue } from '../../note/note-context.js';
 import { h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { getPakkiScrollContainer, scrollPakkiToTop } from '../../ui/shared-gesture-state.js';
 import { PakkiNotesTimeline } from './PakkiNotesTimeline.js';
 import { usePakkiPaginator } from './use-pakki-paginator.js';
+import type { PakkiNoteContextValue } from '../../note/note-context.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiStreamingTimelineSource =
 	| 'home'

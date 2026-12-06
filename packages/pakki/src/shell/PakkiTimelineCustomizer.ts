@@ -4,10 +4,10 @@
  */
 
 import { memo, useEffect, useState } from 'react';
+import { i18n } from '../core/runtime.js';
 import { cx, Fragment, h } from './h.js';
 import styles from './pakki-components.module.scss';
 import type { PakkiBridgeActions, PakkiSnapshot, PakkiTimelineSourceItem, PakkiTimelineSources } from '../core/types.js';
-import { i18n } from '../core/runtime.js';
 
 type PakkiTimelineCustomizerProps = {
 	isOpen: boolean;

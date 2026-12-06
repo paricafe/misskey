@@ -17,17 +17,17 @@ import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
 import { PakkiTabs } from '../../../ui/PakkiTabs.js';
-import type { PakkiTab } from '../../../ui/PakkiTabs.js';
 import { usePakkiPageMetadata } from '../../shared/index.js';
 import {
 	PakkiTimelineList,
 	formatPakkiKmg,
 } from '../shared/index.js';
-import type { PakkiTimelineEvent } from '../shared/index.js';
 import { PakkiAdminJobQueueJob } from './PakkiAdminJobQueueJob.js';
-import type { PakkiAdminQueueJob } from './PakkiAdminJobQueueJob.js';
 import { PakkiQueueMetricsChart } from './overview-shared.js';
 import styles from './pakki-admin-overview.module.scss';
+import type { PakkiAdminQueueJob } from './PakkiAdminJobQueueJob.js';
+import type { PakkiTimelineEvent } from '../shared/index.js';
+import type { PakkiTab } from '../../../ui/PakkiTabs.js';
 
 export type QueueType = typeof Misskey.queueTypes[number];
 export type JobQueueTabKey = QueueType | '-';
@@ -328,36 +328,36 @@ export function PakkiAdminJobQueuePage({
 							}, h('i', { className: 'ti ti-trash', 'aria-hidden': true }), ' Empty queue'),
 						),
 					},
-						h('div', { className: '_gaps' },
-							h(PakkiQueueMetricsChart, {
-								completed: queueInfo.metrics?.completed?.data ?? [],
-								failed: queueInfo.metrics?.failed?.data ?? [],
-								height: 150,
+					h('div', { className: '_gaps' },
+						h(PakkiQueueMetricsChart, {
+							completed: queueInfo.metrics?.completed?.data ?? [],
+							failed: queueInfo.metrics?.failed?.data ?? [],
+							height: 150,
+						}),
+						h('div', { className: styles.jobInfoGrid },
+							h(PakkiKeyValue, {
+								keyLabel: pakkiI18n.ts.active,
+								value: h('span', { className: styles.tabularValue }, formatPakkiKmg(queueInfo.counts?.active ?? 0, 2)),
 							}),
-							h('div', { className: styles.jobInfoGrid },
-								h(PakkiKeyValue, {
-									keyLabel: pakkiI18n.ts.active,
-									value: h('span', { className: styles.tabularValue }, formatPakkiKmg(queueInfo.counts?.active ?? 0, 2)),
-								}),
-								h(PakkiKeyValue, {
-									keyLabel: pakkiI18n.ts.delayed,
-									value: h('span', { className: styles.tabularValue }, formatPakkiKmg(queueInfo.counts?.delayed ?? 0, 2)),
-								}),
-								h(PakkiKeyValue, {
-									keyLabel: 'Waiting',
-									value: h('span', { className: styles.tabularValue }, formatPakkiKmg(queueInfo.counts?.waiting ?? 0, 2)),
-								}),
-							),
-							h('div', { className: styles.sectionDivider, role: 'separator' }),
-							h('div', { className: styles.jobInfoGrid },
-								h(PakkiKeyValue, { keyLabel: 'Clients: Connected', value: queueInfo.db?.clients?.connected ?? 0 }),
-								h(PakkiKeyValue, { keyLabel: 'Clients: Blocked', value: queueInfo.db?.clients?.blocked ?? 0 }),
-								h(PakkiKeyValue, { keyLabel: 'Memory: Peak', value: formatPakkiBytes(queueInfo.db?.memory?.peak ?? 0, 1) }),
-								h(PakkiKeyValue, { keyLabel: 'Memory: Total', value: formatPakkiBytes(queueInfo.db?.memory?.total ?? 0, 1) }),
-								h(PakkiKeyValue, { keyLabel: 'Memory: Used', value: formatPakkiBytes(queueInfo.db?.memory?.used ?? 0, 1) }),
-								h(PakkiKeyValue, { keyLabel: 'Uptime', value: queueInfo.db?.uptime ?? '-' }),
-							),
+							h(PakkiKeyValue, {
+								keyLabel: pakkiI18n.ts.delayed,
+								value: h('span', { className: styles.tabularValue }, formatPakkiKmg(queueInfo.counts?.delayed ?? 0, 2)),
+							}),
+							h(PakkiKeyValue, {
+								keyLabel: 'Waiting',
+								value: h('span', { className: styles.tabularValue }, formatPakkiKmg(queueInfo.counts?.waiting ?? 0, 2)),
+							}),
 						),
+						h('div', { className: styles.sectionDivider, role: 'separator' }),
+						h('div', { className: styles.jobInfoGrid },
+							h(PakkiKeyValue, { keyLabel: 'Clients: Connected', value: queueInfo.db?.clients?.connected ?? 0 }),
+							h(PakkiKeyValue, { keyLabel: 'Clients: Blocked', value: queueInfo.db?.clients?.blocked ?? 0 }),
+							h(PakkiKeyValue, { keyLabel: 'Memory: Peak', value: formatPakkiBytes(queueInfo.db?.memory?.peak ?? 0, 1) }),
+							h(PakkiKeyValue, { keyLabel: 'Memory: Total', value: formatPakkiBytes(queueInfo.db?.memory?.total ?? 0, 1) }),
+							h(PakkiKeyValue, { keyLabel: 'Memory: Used', value: formatPakkiBytes(queueInfo.db?.memory?.used ?? 0, 1) }),
+							h(PakkiKeyValue, { keyLabel: 'Uptime', value: queueInfo.db?.uptime ?? '-' }),
+						),
+					),
 					),
 					h(PakkiFolder, {
 						defaultOpen: true,

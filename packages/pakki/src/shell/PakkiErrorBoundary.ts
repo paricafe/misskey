@@ -4,10 +4,10 @@
  */
 
 import { Component } from 'react';
-import type { ErrorInfo, ReactNode } from 'react';
 import { pakkiI18n } from '../core/runtime.js';
 import { h } from './h.js';
 import componentStyles from './pakki-components.module.scss';
+import type { ErrorInfo, ReactNode } from 'react';
 
 export type PakkiErrorBoundaryProps = {
 	resetKey?: string;

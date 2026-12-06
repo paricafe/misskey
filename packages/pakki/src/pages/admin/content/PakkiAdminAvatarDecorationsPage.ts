@@ -4,25 +4,25 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { usePakkiAccountDetails } from '../../../core/settings-context.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiAvatar } from '../../../ui/PakkiAvatar.js';
-import type { PakkiAvatarUser } from '../../../ui/PakkiAvatar.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiCondensedLine } from '../../../ui/PakkiCondensedLine.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
-import type { PakkiPageHeaderAction } from '../../../ui/PakkiPageHeader.js';
 import { groupDecorationsByCategory } from '../../settings/account/PakkiSettingsAvatarDecorationPage.js';
 import { PakkiResult, usePakkiPageMetadata } from '../../shared/index.js';
 import { PakkiFoldableSection } from '../shared/index.js';
 import { showPakkiAvatarDecorationEditDialog } from './PakkiAvatarDecorationEditDialog.js';
-import type { AvatarDecorationItem } from './PakkiAvatarDecorationEditDialog.js';
 import styles from './pakki-admin-content.module.scss';
+import type { AvatarDecorationItem } from './PakkiAvatarDecorationEditDialog.js';
+import type { PakkiPageHeaderAction } from '../../../ui/PakkiPageHeader.js';
+import type { PakkiAvatarUser } from '../../../ui/PakkiAvatar.js';
+import type * as Misskey from 'misskey-js';
 
 export function PakkiAdminAvatarDecorationsPage() {
 	const account = usePakkiAccountDetails();

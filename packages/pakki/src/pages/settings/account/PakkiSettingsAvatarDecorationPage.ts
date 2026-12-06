@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { usePakkiAccountDetails, usePakkiSettingsBridge } from '../../../core/settings-context.js';
@@ -12,7 +11,6 @@ import { PakkiModalWindow } from '../../../overlays/PakkiModalWindow.js';
 import { pakkiApiWithDialog, pakkiConfirm } from '../../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiAvatar } from '../../../ui/PakkiAvatar.js';
-import type { PakkiAvatarDecorationItem } from '../../../ui/PakkiAvatar.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiCondensedLine } from '../../../ui/PakkiCondensedLine.js';
 import { PakkiFolder } from '../../../ui/PakkiFolder.js';
@@ -22,6 +20,8 @@ import { PakkiRange } from '../../../ui/PakkiRange.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import { PakkiResult, usePakkiPageMetadata } from '../../shared/index.js';
 import styles from './pakki-settings-account.module.scss';
+import type { PakkiAvatarDecorationItem } from '../../../ui/PakkiAvatar.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiSettingsAvatarDecorationPageProps = {
 	onNavigate?: (path: string) => void;

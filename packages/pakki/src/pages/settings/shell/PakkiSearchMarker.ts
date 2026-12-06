@@ -13,11 +13,11 @@ import {
 	useRef,
 	useState,
 } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
-import type { PakkiSettingsSearchIndexItem } from '../../../core/settings-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { cx, h } from '../../../shell/h.js';
 import styles from './pakki-settings-shell.module.scss';
+import type { PakkiSettingsSearchIndexItem } from '../../../core/settings-context.js';
+import type { CSSProperties, ReactNode } from 'react';
 
 const EXTRA_REMOVED_SETTINGS_PATHS = new Set([
 	'/settings/sounds',

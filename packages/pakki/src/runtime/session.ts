@@ -1,0 +1,530 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { useSyncExternalStore } from 'react';
+import { apiUrl, host, version } from '@@/js/config.js';
+import { ACCOUNT_DEVICE_STATE_KEY, readLegacyStoredAccounts } from '@@/js/stored-accounts.js';
+import type * as Misskey from 'misskey-js';
+import type { PakkiStoredAccount, UiMode } from '@/runtime/types.js';
+import { idbGet, idbSet, isSigningOut, markSigningOut, postReloadSignal } from '@/runtime/idb.js';
+import { flushLegacyDeviceSync, hasPendingLegacyDeviceSync } from '@/runtime/legacy-device-sync.js';
+import { commitPref, getPref, hydrateLegacyAccountDeviceStore, reloadPreferencesFromStorage } from '@/runtime/preferences.js';
+import { pakkiStorage } from '@/runtime/storage.js';
+
+export type AccountWithToken = Misskey.entities.MeDetailed & { token: string };
+export type InstanceMetaWithEmojis = Misskey.entities.MetaDetailed & { emojis?: Misskey.entities.EmojiSimple[] };
+
+type StoredAuthEntry = {
+	id: string;
+	host: string;
+	username: string;
+	user?: Misskey.entities.MeDetailed | null;
+	token: string | null;
+};
+
+function parseJsonObject<T>(raw: string | null): T | null {
+	if (!raw) return null;
+	try {
+		const parsed = JSON.parse(raw) as unknown;
+		if (parsed != null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+			return parsed as T;
+		}
+	} catch {
+	}
+	return null;
+}
+
+function readInitialAccount(): AccountWithToken | null {
+	const acc = parseJsonObject<AccountWithToken>(pakkiStorage.getItem('account'));
+	return acc && typeof acc.id === 'string' && typeof acc.token === 'string' ? acc : null;
+}
+
+function readInitialInstance(): Misskey.entities.MetaDetailed {
+	const metaEl = typeof window !== 'undefined' ? window.document.getElementById('misskey_meta') : null;
+	const cached = parseJsonObject<Misskey.entities.MetaDetailed>(pakkiStorage.getItem('instance'));
+	const cachedAt = Number.parseInt(pakkiStorage.getItem('instanceHtmlGeneratedAt') ?? '0', 10) || 0;
+	const provided = parseJsonObject<Misskey.entities.MetaDetailed>(metaEl?.textContent ?? null);
+	const providedAt = Number.parseInt(metaEl?.dataset.generatedAt ?? '0', 10) || 0;
+
+	if (provided != null) {
+		const adopt = cached == null
+			|| (cachedAt === 0 && (providedAt > 0 || provided.version !== cached.version))
+			|| (providedAt > 0 && providedAt > cachedAt);
+		if (adopt) {
+			pakkiStorage.setItemAsJson('instance', provided);
+			if (providedAt > 0) pakkiStorage.setItem('instanceHtmlGeneratedAt', String(providedAt));
+			pakkiStorage.setItem('instanceApiFetchedAt', String(Date.now()));
+			return provided;
+		}
+	}
+	return cached ?? ({} as Misskey.entities.MetaDetailed);
+}
+
+let currentAccount: AccountWithToken | null = readInitialAccount();
+let currentInstance: InstanceMetaWithEmojis = readInitialInstance();
+let customEmojisList: Misskey.entities.EmojiSimple[] = Array.isArray(currentInstance.emojis)
+	? currentInstance.emojis
+	: [];
+const customEmojisMap = new Map<string, Misskey.entities.EmojiSimple>();
+for (const e of customEmojisList) {
+	customEmojisMap.set(e.name, e);
+}
+
+const sessionListeners = new Set<() => void>();
+let sessionSnapshot = {
+	account: currentAccount,
+	instance: currentInstance,
+	emojiVersion: 0,
+};
+
+function emitSessionChange(): void {
+	sessionSnapshot = {
+		account: currentAccount,
+		instance: currentInstance,
+		emojiVersion: sessionSnapshot.emojiVersion,
+	};
+	for (const fn of [...sessionListeners]) fn();
+}
+
+export function subscribeSession(listener: () => void): () => void {
+	sessionListeners.add(listener);
+	return () => sessionListeners.delete(listener);
+}
+
+export function useSession() {
+	return useSyncExternalStore(
+		subscribeSession,
+		() => sessionSnapshot,
+		() => sessionSnapshot,
+	);
+}
+
+export function getAccount(): AccountWithToken | null {
+	return currentAccount;
+}
+
+export function getInstance(): Misskey.entities.MetaDetailed {
+	return currentInstance;
+}
+
+export function beginSignoutState(): void {
+	markSigningOut();
+	currentAccount = null;
+	emitSessionChange();
+}
+
+export function setAccount(next: AccountWithToken | null): void {
+	if (isSigningOut()) return;
+	currentAccount = next;
+	if (next) {
+		pakkiStorage.setItemAsJson('account', next);
+	} else {
+		pakkiStorage.removeItem('account');
+	}
+	emitSessionChange();
+}
+
+export function patchAccount(partial: Partial<AccountWithToken>): void {
+	if (isSigningOut() || !currentAccount) return;
+	currentAccount = { ...currentAccount, ...partial };
+	pakkiStorage.setItemAsJson('account', currentAccount);
+	emitSessionChange();
+}
+
+export function incNotesCount(delta = 1): void {
+	if (!currentAccount) return;
+	patchAccount({ notesCount: Math.max(0, (currentAccount.notesCount ?? 0) + delta) });
+}
+
+export function setInstance(meta: InstanceMetaWithEmojis): void {
+	if (isSigningOut()) return;
+	currentInstance = { ...currentInstance, ...meta };
+	pakkiStorage.setItemAsJson('instance', currentInstance);
+	pakkiStorage.setItem('instanceApiFetchedAt', String(Date.now()));
+	if (meta.version) pakkiStorage.setItem('v', meta.version);
+	if (Array.isArray(meta.emojis) && meta.emojis.length > 0) {
+		setCustomEmojis(meta.emojis);
+	} else {
+		emitSessionChange();
+	}
+}
+
+export function setCustomEmojis(emojis: Misskey.entities.EmojiSimple[]): void {
+	if (isSigningOut()) return;
+	customEmojisList = emojis;
+	customEmojisMap.clear();
+	for (const e of emojis) {
+		customEmojisMap.set(e.name, e);
+	}
+	pakkiStorage.setItemAsJson('emojis', emojis);
+	pakkiStorage.setItem('lastEmojisFetchedAt', String(Date.now()));
+	sessionSnapshot = {
+		...sessionSnapshot,
+		emojiVersion: sessionSnapshot.emojiVersion + 1,
+	};
+	emitSessionChange();
+}
+
+export function addCustomEmoji(emoji: Misskey.entities.EmojiSimple): void {
+	if (isSigningOut()) return;
+	const filtered = customEmojisList.filter((e) => e.name !== emoji.name);
+	setCustomEmojis([emoji, ...filtered]);
+}
+
+export function updateCustomEmojis(emojis: Misskey.entities.EmojiSimple[]): void {
+	if (isSigningOut() || emojis.length === 0) return;
+	const byName = new Map(emojis.map((e) => [e.name, e]));
+	setCustomEmojis(customEmojisList.map((e) => byName.get(e.name) ?? e));
+}
+
+export function removeCustomEmojis(emojis: Misskey.entities.EmojiSimple[]): void {
+	if (isSigningOut() || emojis.length === 0) return;
+	const removed = new Set(emojis.map((e) => e.name));
+	setCustomEmojis(customEmojisList.filter((e) => !removed.has(e.name)));
+}
+
+export function getCustomEmojis(): Misskey.entities.EmojiSimple[] {
+	return customEmojisList;
+}
+
+export function getCustomEmoji(name: string): Misskey.entities.EmojiSimple | undefined {
+	return customEmojisMap.get(name);
+}
+
+export function getNotesCount(): number {
+	return currentAccount?.notesCount ?? 0;
+}
+
+export function normalizeUiMode(raw: string | null | undefined): UiMode {
+	if (raw === 'deck') return 'deck';
+	if (raw === 'pakki' || raw === 'pakki-standalone') return 'pakki';
+	return 'default';
+}
+
+export function restoreDesktopUiTempIfNeeded(): boolean {
+	if (typeof window === 'undefined') return false;
+	if (window.innerWidth > 1024) {
+		const tempUi = pakkiStorage.getItem('ui_temp');
+		if (tempUi) {
+			pakkiStorage.setItem('ui', normalizeUiMode(tempUi));
+			pakkiStorage.removeItem('ui_temp');
+			window.location.reload();
+			return true;
+		}
+	}
+	return false;
+}
+
+export function switchUiMode(target: UiMode | 'pakki-standalone'): void {
+	if (typeof window === 'undefined') return;
+	const normalized = normalizeUiMode(target);
+	pakkiStorage.removeItem('ui_temp');
+	pakkiStorage.setItem('ui', normalized);
+	if (normalized === 'default' || normalized === 'deck') {
+		pakkiStorage.removeItem('pakkiBootTheme');
+	}
+	const url = new URL(window.location.href);
+	if (url.searchParams.has('ui') || url.searchParams.has('pakki')) {
+		url.searchParams.delete('ui');
+		url.searchParams.delete('pakki');
+		window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+	}
+	if (hasPendingLegacyDeviceSync()) {
+		void flushLegacyDeviceSync().finally(() => {
+			window.location.reload();
+		});
+		return;
+	}
+	window.location.reload();
+}
+
+export async function refreshInstanceIfStale(force = false): Promise<Misskey.entities.MetaDetailed> {
+	const fetchedAt = Number.parseInt(pakkiStorage.getItem('instanceApiFetchedAt') ?? '0', 10) || 0;
+	if (!force && fetchedAt > 0 && Date.now() - fetchedAt < 1000 * 60 * 60 && currentInstance.version) {
+		return currentInstance;
+	}
+	try {
+		const res = await window.fetch(`${apiUrl}/meta`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ detail: true }),
+		});
+		if (res.ok) {
+			const meta = (await res.json()) as Misskey.entities.MetaDetailed;
+			setInstance(meta);
+		}
+	} catch {
+	}
+	return currentInstance;
+}
+
+export async function refreshCurrentAccount(): Promise<AccountWithToken | null> {
+	if (isSigningOut() || !currentAccount?.token) return null;
+	const expectedId = currentAccount.id;
+	const expectedToken = currentAccount.token;
+	try {
+		const res = await window.fetch(`${apiUrl}/i`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ i: expectedToken }),
+		});
+		if (!res.ok) return currentAccount;
+		const fresh = (await res.json()) as Misskey.entities.MeDetailed;
+		const storedNow = readInitialAccount();
+		if (
+			isSigningOut()
+			|| !currentAccount
+			|| currentAccount.id !== expectedId
+			|| currentAccount.token !== expectedToken
+			|| !storedNow
+			|| storedNow.id !== expectedId
+			|| storedNow.token !== expectedToken
+		) {
+			return null;
+		}
+		const merged: AccountWithToken = { ...fresh, token: expectedToken };
+		setAccount(merged);
+		return merged;
+	} catch {
+		return isSigningOut() ? null : currentAccount;
+	}
+}
+
+export async function fetchCustomEmojisIfNeeded(force = false): Promise<Misskey.entities.EmojiSimple[]> {
+	if (!force && customEmojisList.length > 0) return customEmojisList;
+	if (!force) {
+		const cached = pakkiStorage.getItemAsJson<Misskey.entities.EmojiSimple[]>('emojis');
+		const lastAt = Number.parseInt(pakkiStorage.getItem('lastEmojisFetchedAt') ?? '0', 10) || 0;
+		if (Array.isArray(cached) && cached.length > 0 && Date.now() - lastAt < 1000 * 60 * 60) {
+			setCustomEmojis(cached);
+			return customEmojisList;
+		}
+	}
+	try {
+		const res = await window.fetch(`${apiUrl}/emojis`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({}),
+		});
+		if (res.ok) {
+			const data = (await res.json()) as { emojis?: Misskey.entities.EmojiSimple[] };
+			if (Array.isArray(data.emojis)) {
+				setCustomEmojis(data.emojis);
+			}
+		}
+	} catch {
+	}
+	return customEmojisList;
+}
+
+export async function loadAuthAccountEntries(): Promise<StoredAuthEntry[]> {
+	const state = (await idbGet(ACCOUNT_DEVICE_STATE_KEY)) as {
+		accountTokens?: Record<string, string>;
+		accountInfos?: Record<string, Misskey.entities.MeDetailed>;
+	} | undefined;
+	const legacy = await readLegacyStoredAccounts(idbGet, host);
+	const known = getPref('accounts');
+	const out: StoredAuthEntry[] = [];
+	const seen = new Set<string>();
+
+	for (const [accHost, u] of known) {
+		const k = `${accHost}/${u.id}`;
+		if (seen.has(k)) continue;
+		seen.add(k);
+		const info = state?.accountInfos?.[k] ?? (currentAccount?.id === u.id ? currentAccount : null);
+		const token = state?.accountTokens?.[k] ?? (currentAccount?.id === u.id ? currentAccount.token : null);
+		out.push({
+			id: u.id,
+			host: accHost,
+			username: info?.username ?? u.username,
+			user: info ?? null,
+			token: token ?? null,
+		});
+	}
+	for (const leg of legacy) {
+		const k = `${host}/${leg.id}`;
+		if (seen.has(k)) continue;
+		seen.add(k);
+		const info = state?.accountInfos?.[k] ?? (currentAccount?.id === leg.id ? currentAccount : null);
+		out.push({
+			id: leg.id,
+			host,
+			username: info?.username ?? leg.id,
+			user: info ?? null,
+			token: leg.token,
+		});
+	}
+	if (currentAccount && !out.some((x) => x.id === currentAccount?.id && x.host === host)) {
+		out.unshift({
+			id: currentAccount.id,
+			host,
+			username: currentAccount.username,
+			user: currentAccount,
+			token: currentAccount.token,
+		});
+	}
+	return out;
+}
+
+export async function loadStoredAccounts(): Promise<PakkiStoredAccount[]> {
+	const entries = await loadAuthAccountEntries();
+	return entries.map((entry) => ({
+		id: entry.id,
+		host: entry.host,
+		username: entry.username,
+		name: entry.user?.name ?? null,
+		avatarUrl: entry.user?.avatarUrl ?? null,
+		isCurrent: Boolean(currentAccount && currentAccount.id === entry.id && entry.host === host),
+		needsSignin: !entry.token,
+	}));
+}
+
+export async function saveStoredAccountEntry(
+	accountHost: string,
+	me: Misskey.entities.MeDetailed,
+	token: string,
+): Promise<void> {
+	const existingKnown = getPref('accounts');
+	const filtered = existingKnown.filter(([h, u]) => !(h === accountHost && u.id === me.id));
+	commitPref('accounts', [[accountHost, { id: me.id, username: me.username }], ...filtered]);
+
+	const state = (await idbGet(ACCOUNT_DEVICE_STATE_KEY)) as {
+		accountTokens?: Record<string, string>;
+		accountInfos?: Record<string, Misskey.entities.MeDetailed>;
+	} | undefined;
+	const k = `${accountHost}/${me.id}`;
+	await idbSet(ACCOUNT_DEVICE_STATE_KEY, {
+		...(state ?? {}),
+		accountTokens: { ...(state?.accountTokens ?? {}), [k]: token },
+		accountInfos: { ...(state?.accountInfos ?? {}), [k]: me },
+	});
+}
+
+export async function removeStoredAccount(accountHost: string, id: string): Promise<void> {
+	const filtered = getPref('accounts').filter(([h, u]) => !(h === accountHost && u.id === id));
+	commitPref('accounts', filtered);
+	const state = (await idbGet(ACCOUNT_DEVICE_STATE_KEY)) as {
+		accountTokens?: Record<string, string>;
+		accountInfos?: Record<string, Misskey.entities.MeDetailed>;
+	} | undefined;
+	if (state) {
+		const k = `${accountHost}/${id}`;
+		const accountTokens = { ...(state.accountTokens ?? {}) };
+		const accountInfos = { ...(state.accountInfos ?? {}) };
+		delete accountTokens[k];
+		delete accountInfos[k];
+		await idbSet(ACCOUNT_DEVICE_STATE_KEY, { ...state, accountTokens, accountInfos });
+	}
+	if (currentAccount && currentAccount.id === id && accountHost === host) {
+		const remaining = await loadAuthAccountEntries();
+		const fallback = remaining.find((entry) => entry.host === host && entry.token);
+		if (fallback?.token) {
+			await loginWithToken(fallback.token, '/');
+		} else {
+			setAccount(null);
+			postReloadSignal('/');
+			window.location.href = '/';
+		}
+	}
+}
+
+export async function loginWithToken(token: string, redirect?: string): Promise<void> {
+	const res = await window.fetch(`${apiUrl}/i`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ i: token }),
+	});
+	if (!res.ok) {
+		throw new Error(`HTTP ${res.status}`);
+	}
+	const me = (await res.json()) as Misskey.entities.MeDetailed;
+	if (isSigningOut()) return;
+	setAccount({ ...me, token });
+	await saveStoredAccountEntry(host, me, token);
+	reloadPreferencesFromStorage();
+	await hydrateLegacyAccountDeviceStore(me.id);
+	const targetUrl = redirect && redirect.startsWith('/') ? redirect : null;
+	postReloadSignal(targetUrl);
+	if (targetUrl) {
+		window.location.href = targetUrl;
+	} else {
+		window.location.reload();
+	}
+}
+
+export async function switchStoredAccount(
+	accountHost: string,
+	id: string,
+	needsSignin?: boolean,
+	username?: string,
+): Promise<void> {
+	if (needsSignin || accountHost !== host) {
+		window.location.href = username ? `/signin?username=${encodeURIComponent(username)}` : '/signin';
+		return;
+	}
+	const state = (await idbGet(ACCOUNT_DEVICE_STATE_KEY)) as { accountTokens?: Record<string, string> } | undefined;
+	const legacy = await readLegacyStoredAccounts(idbGet, host);
+	const token = state?.accountTokens?.[`${accountHost}/${id}`] ?? legacy.find((a) => a.id === id)?.token;
+	if (!token) {
+		window.location.href = '/signin';
+		return;
+	}
+	await loginWithToken(token);
+}
+
+export async function clearClientCache(): Promise<void> {
+	pakkiStorage.removeItem('emojis');
+	pakkiStorage.removeItem('lastEmojisFetchedAt');
+	pakkiStorage.removeItem('instance');
+	pakkiStorage.removeItem('instanceApiFetchedAt');
+	if (typeof window !== 'undefined' && 'caches' in window) {
+		try {
+			const keys = await window.caches.keys();
+			await Promise.all(keys.map((k) => window.caches.delete(k)));
+		} catch {
+		}
+	}
+	window.location.reload();
+}
+
+type ServerContextData = {
+	note?: Misskey.entities.Note;
+	user?: Misskey.entities.UserDetailed;
+	clip?: Misskey.entities.Clip;
+};
+
+let parsedServerContext: ServerContextData | null | undefined;
+
+function readServerContext(): ServerContextData | null {
+	if (parsedServerContext !== undefined) return parsedServerContext;
+	if (typeof window === 'undefined') {
+		parsedServerContext = null;
+		return null;
+	}
+	const el = window.document.getElementById('misskey_clientCtx');
+	parsedServerContext = parseJsonObject<ServerContextData>(el?.textContent ?? null);
+	return parsedServerContext;
+}
+
+export function getServerContextNote(noteId: string): Misskey.entities.Note | null {
+	const ctx = readServerContext();
+	return ctx?.note?.id === noteId ? ctx.note : null;
+}
+
+export function getServerContextUser(username: string, acctHost: string | null): Misskey.entities.UserDetailed | null {
+	const ctx = readServerContext();
+	if (!ctx?.user) return null;
+	const sameUsername = ctx.user.username.toLowerCase() === username.toLowerCase();
+	const userHost = ctx.user.host ?? null;
+	const sameHost = (userHost ?? '').toLowerCase() === (acctHost ?? '').toLowerCase();
+	return sameUsername && sameHost ? ctx.user : null;
+}
+
+export function getServerContextClip(clipId: string): Misskey.entities.Clip | null {
+	const ctx = readServerContext();
+	return ctx?.clip?.id === clipId ? ctx.clip : null;
+}
+
+export { version as PAKKI_VERSION };

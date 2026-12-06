@@ -3,11 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type * as Misskey from 'misskey-js';
 import { h } from '../shell/h.js';
 import { PakkiLoading } from '../ui/PakkiLoading.js';
 import { PakkiNoteBody } from './PakkiNoteBody.js';
 import { usePakkiNoteContext } from './note-context.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiNoteProps = {
 	note: Misskey.entities.Note;

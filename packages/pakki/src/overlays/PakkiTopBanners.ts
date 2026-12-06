@@ -4,13 +4,13 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { pakkiI18n } from '../core/runtime.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
 import { PakkiModal } from './PakkiModal.js';
-import type { PakkiModalHandle } from './PakkiModal.js';
 import styles from './pakki-popups-banners.module.scss';
+import type { PakkiModalHandle } from './PakkiModal.js';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 export type PakkiAnnouncementItem = {
 	id: string;

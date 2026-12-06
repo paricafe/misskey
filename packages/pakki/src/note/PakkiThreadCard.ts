@@ -6,9 +6,9 @@
 import { useMemo } from 'react';
 import { cx, h } from '../shell/h.js';
 import { compactPakkiThreadTree } from '../timeline/pakki-thread-budget.js';
-import type { PakkiThreadNode } from '../timeline/timeline-thread.js';
 import { PakkiThreadBranch } from './PakkiThreadBranch.js';
 import styles from './pakki-thread-card.module.scss';
+import type { PakkiThreadNode } from '../timeline/timeline-thread.js';
 
 export type PakkiThreadCardProps = {
 	tree: PakkiThreadNode;

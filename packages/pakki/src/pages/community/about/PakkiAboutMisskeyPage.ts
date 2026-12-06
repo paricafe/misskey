@@ -18,13 +18,13 @@ import { PakkiInfo } from '../../../ui/PakkiInfo.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
 import { usePakkiInstanceMeta } from '../../shared/use-pakki-instance-meta.js';
 import { usePakkiPageMetadata } from '../../shared/route-url.js';
+import styles from '../pakki-community.module.scss';
 import {
 	ABOUT_MISSKEY_PATRONS,
 	ABOUT_MISSKEY_PATRONS_WITH_ICON,
 	ABOUT_MISSKEY_PROJECT_MEMBERS,
 	ABOUT_MISSKEY_SPONSORS,
 } from './about-misskey-data.js';
-import styles from '../pakki-community.module.scss';
 
 type FallingEmoji = {
 	id: string;

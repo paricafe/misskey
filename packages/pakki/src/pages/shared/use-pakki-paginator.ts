@@ -4,9 +4,9 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../core/api-client.js';
 import { ingestPakkiNotes } from '../../core/entity-store.js';
+import type * as Misskey from 'misskey-js';
 
 export const FIRST_FETCH_LIMIT = 15;
 export const SECOND_FETCH_LIMIT = 30;

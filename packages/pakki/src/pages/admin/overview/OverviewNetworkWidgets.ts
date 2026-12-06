@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi, pakkiApiGet } from '../../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
@@ -21,7 +19,6 @@ import {
 	PakkiResult,
 	PakkiUserCardMini,
 } from '../../shared/index.js';
-import type { PakkiDoughnutSlice, PakkiLineChartSeries } from '../../shared/index.js';
 import { PakkiNumberDiff } from '../shared/index.js';
 import {
 	PakkiHoverTooltipLink,
@@ -29,6 +26,9 @@ import {
 	handleAdminNavigationClick,
 } from './overview-shared.js';
 import styles from './pakki-admin-overview.module.scss';
+import type { PakkiDoughnutSlice, PakkiLineChartSeries } from '../../shared/index.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 const POLL_INTERVAL_MS = 60_000;
 

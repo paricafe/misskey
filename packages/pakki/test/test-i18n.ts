@@ -335,7 +335,6 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 			options: 'Options',
 			other: 'Other',
 			pakki: 'Pakki',
-			pakkiStandalone: 'Pakki Standalone',
 			pinnedNote: 'Pinned note',
 			pixelatedZoom: 'Pixelated zoom',
 			poll: 'Poll',

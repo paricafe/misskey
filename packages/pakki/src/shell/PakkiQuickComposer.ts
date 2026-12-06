@@ -4,6 +4,7 @@
  */
 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { i18n } from '../core/runtime.js';
 import { cx, h } from './h.js';
 import { canPublishQuickNote, isValidPollDraft } from './layout-rules.js';
 import { PakkiComposerExtras } from './PakkiComposerExtras.js';
@@ -19,7 +20,6 @@ import type {
 	PakkiSnapshot,
 	PakkiUserLite,
 } from '../core/types.js';
-import { i18n } from '../core/runtime.js';
 
 type PakkiQuickComposerProps = {
 	snapshot: PakkiSnapshot;

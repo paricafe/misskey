@@ -3,10 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { CSSProperties } from 'react';
 import { cx, h } from '../shell/h.js';
 import { pakkiI18n } from '../core/runtime.js';
 import styles from './pakki-ui-layout.module.scss';
+import type { CSSProperties } from 'react';
 
 export type PakkiOnlineStatus = 'online' | 'active' | 'offline' | 'unknown';
 

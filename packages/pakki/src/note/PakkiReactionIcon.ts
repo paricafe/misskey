@@ -4,7 +4,6 @@
  */
 
 import { useEffect, useRef } from 'react';
-import type { CSSProperties } from 'react';
 import { isLocalCustomEmojiName, normalizeCustomEmojiName } from '@@/js/emoji-name.js';
 import { buildPakkiCustomEmojiCatalog, usePakkiEmojiPickerRuntime } from '../emoji/emoji-catalog.js';
 import { PakkiReactionTooltip } from '../emoji/PakkiReactionTooltip.js';
@@ -12,6 +11,7 @@ import { usePakkiMfmContext } from '../mfm/mfm-context.js';
 import { PakkiCustomEmoji, PakkiEmoji } from '../mfm/PakkiMfmEmojiNodes.js';
 import { mountPakkiOverlay } from '../overlays/PakkiOverlayHost.js';
 import { h } from '../shell/h.js';
+import type { CSSProperties } from 'react';
 
 export type PakkiReactionIconProps = {
 	reaction: string;

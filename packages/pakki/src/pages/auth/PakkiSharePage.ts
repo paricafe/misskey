@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { PakkiPostForm } from '../../composer/PakkiPostForm.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
@@ -18,6 +17,7 @@ import { usePakkiPageMetadata } from '../shared/route-url.js';
 import { parseShareQueryParams } from './auth-helpers.js';
 import { PakkiSigninForm } from './PakkiSigninForm.js';
 import styles from './pakki-auth.module.scss';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiSharePageProps = {
 	query?: URLSearchParams;

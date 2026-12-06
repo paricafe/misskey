@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { ReactNode } from 'react';
 import { mountPakkiOverlay } from '../overlays/PakkiOverlayHost.js';
 import { h } from '../shell/h.js';
 import { PakkiAutocomplete } from './PakkiAutocomplete.js';
@@ -13,6 +12,7 @@ import {
 	isNativeAutocompleteInput,
 	parseAutocompleteTrigger,
 } from './autocomplete.js';
+import type { ReactNode } from 'react';
 import type {
 	PakkiAutocompleteCompletionResult,
 	PakkiAutocompleteMatch,

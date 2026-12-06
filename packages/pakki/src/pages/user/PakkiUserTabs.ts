@@ -4,20 +4,16 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../core/api-client.js';
 import { ingestPakkiNotes, ingestPakkiUsers } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
-import type { PakkiSnapshot } from '../../core/types.js';
 import { PakkiMfm } from '../../mfm/PakkiMfm.js';
 import { PakkiTime } from '../../mfm/PakkiMfmLeafNodes.js';
 import { PakkiNote } from '../../note/PakkiNote.js';
 import { PakkiReactionIcon } from '../../note/PakkiReactionIcon.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
 import { usePakkiNoteContext } from '../../note/note-context.js';
-import type { PakkiNoteContextValue } from '../../note/note-context.js';
 import { formatPakkiNumber } from '../../note/pakki-note-actions.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiAvatar } from '../../ui/PakkiAvatar.js';
@@ -26,13 +22,17 @@ import { PakkiObjectView } from '../../ui/PakkiDisplayPrimitives.js';
 import { PakkiFormSection, PakkiKeyValue } from '../../ui/PakkiFormPrimitives.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiTabs } from '../../ui/PakkiTabs.js';
-import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import { getPakkiScrollContainer } from '../../ui/shared-gesture-state.js';
 import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
 import { acct as formatAcct } from '../shared/route-url.js';
 import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
 import styles from './pakki-user.module.scss';
+import type { PakkiTab } from '../../ui/PakkiTabs.js';
+import type { PakkiNoteContextValue } from '../../note/note-context.js';
+import type { PakkiSnapshot } from '../../core/types.js';
+import type * as Misskey from 'misskey-js';
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiUserTabKey = 'overview' | 'notes' | 'reactions' | 'clips' | 'lists' | 'raw';
 

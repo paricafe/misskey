@@ -10,7 +10,6 @@ import { useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../../../core/runtime.js';
 import { useOptionalPakkiSettingsBridge } from '../../../core/settings-context.js';
 import { PakkiModalWindow } from '../../../overlays/PakkiModalWindow.js';
-import type { PakkiModalWindowHandle } from '../../../overlays/PakkiModalWindow.js';
 import { pakkiAlert, pakkiToast } from '../../../overlays/PakkiOverlayHost.js';
 import { h } from '../../../shell/h.js';
 import {
@@ -20,6 +19,7 @@ import {
 	PakkiSwitch,
 } from '../../../ui/index.js';
 import styles from './pakki-settings-integrations.module.scss';
+import type { PakkiModalWindowHandle } from '../../../overlays/PakkiModalWindow.js';
 
 export type PakkiTokenPermission = (typeof Misskey.permissions)[number];
 

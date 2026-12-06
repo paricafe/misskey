@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi, pakkiApiGet } from '../../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
@@ -13,18 +12,13 @@ import { formatPakkiBytes } from '../../../note/note-context.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiFolder } from '../../../ui/PakkiFolder.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
-import type { PakkiSelectItem, PakkiSelectOption } from '../../../ui/PakkiSelect.js';
 import {
 	PakkiDoughnutChart,
 	PakkiLineChart,
 	PakkiMatrixHeatmap,
 } from '../../shared/PakkiCharts.js';
-import type {
-	PakkiDoughnutSlice,
-	PakkiHeatmapCell,
-	PakkiLineChartSeries,
-} from '../../shared/PakkiCharts.js';
 import { usePakkiInstanceMeta } from '../../shared/use-pakki-instance-meta.js';
+import styles from '../pakki-community.module.scss';
 import {
 	buildActiveUsersSeries,
 	buildActivityHeatmap,
@@ -35,8 +29,14 @@ import {
 	buildRetentionChartData,
 	buildUsersSeries,
 } from './chart-builders.js';
+import type { PakkiSelectItem, PakkiSelectOption } from '../../../ui/PakkiSelect.js';
+import type {
+	PakkiDoughnutSlice,
+	PakkiHeatmapCell,
+	PakkiLineChartSeries,
+} from '../../shared/PakkiCharts.js';
 import type { PakkiAboutChartSrc, PakkiHeatmapSrc } from './chart-builders.js';
-import styles from '../pakki-community.module.scss';
+import type * as Misskey from 'misskey-js';
 
 const CHART_LIMIT = 500;
 const HEATMAP_WEEKS = 25;

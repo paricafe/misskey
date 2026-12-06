@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useState } from 'react';
-import type { FormEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -15,6 +13,8 @@ import { PakkiButton } from '../../ui/PakkiButton.js';
 import { usePakkiPageMetadata } from '../shared/route-url.js';
 import { extractApiErrorCode, resolveSignupErrorText } from './auth-helpers.js';
 import styles from './pakki-auth.module.scss';
+import type * as Misskey from 'misskey-js';
+import type { FormEvent } from 'react';
 
 export type PakkiSignupCompletePageProps = {
 	code: string;

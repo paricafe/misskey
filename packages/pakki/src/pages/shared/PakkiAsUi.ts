@@ -4,9 +4,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
-import type { PakkiAsUiComponent, PakkiAsUiRoot } from '../../core/types.js';
 import { PakkiMfm } from '../../mfm/PakkiMfm.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiPostForm } from '../../composer/PakkiPostForm.js';
@@ -19,6 +17,8 @@ import {
 	PakkiTextarea,
 } from '../../ui/index.js';
 import styles from './pakki-as-ui.module.scss';
+import type { PakkiAsUiComponent, PakkiAsUiRoot } from '../../core/types.js';
+import type { CSSProperties, ReactNode } from 'react';
 
 export type PakkiAsUiProps = {
 	component: PakkiAsUiComponent | PakkiAsUiRoot;

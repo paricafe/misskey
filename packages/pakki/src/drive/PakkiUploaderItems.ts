@@ -4,7 +4,6 @@
  */
 
 import { useCallback } from 'react';
-import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 import { isLink } from '@@/js/is-link.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { formatPakkiBytes, getPakkiMediaType, isPakkiPreviewableMime } from '../note/note-context.js';
@@ -15,8 +14,9 @@ import { PakkiButton } from '../ui/PakkiButton.js';
 import { PakkiCondensedLine } from '../ui/PakkiCondensedLine.js';
 import { PakkiLoading } from '../ui/PakkiLoading.js';
 import { getPakkiUploadName, getPakkiUploadNameParts } from './use-pakki-uploader.js';
-import type { PakkiUploadItem } from './drive-types.js';
 import styles from './pakki-uploader.module.scss';
+import type { PakkiUploadItem } from './drive-types.js';
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiUploaderItemsProps = {
 	items: readonly PakkiUploadItem[];

@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useMemo, useState } from 'react';
-import type { CSSProperties } from 'react';
-import type * as Misskey from 'misskey-js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { pakkiApiWithDialog } from '../../overlays/PakkiOverlayHost.js';
@@ -14,7 +12,6 @@ import { h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
-import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import { PakkiPaginationControl, PakkiResult, usePakkiPageMetadata, usePakkiPaginator } from '../shared/index.js';
 import {
 	PakkiClipPreview,
@@ -23,6 +20,9 @@ import {
 	usePakkiTipDismissal,
 } from './my-helpers.js';
 import styles from './pakki-my.module.scss';
+import type { PakkiTab } from '../../ui/PakkiTabs.js';
+import type * as Misskey from 'misskey-js';
+import type { CSSProperties } from 'react';
 
 export type PakkiMyClipsTab = 'my' | 'favorites';
 

@@ -4,7 +4,6 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { useOptionalPakkiSettingsBridge } from '../../../core/settings-context.js';
@@ -25,15 +24,16 @@ import {
 	hasPakkiGridViolations,
 	pakkiSelectRoles,
 } from '../shared/index.js';
-import type { PakkiGridColumn } from '../shared/index.js';
 import {
 	PakkiEmojiLogsView,
 	copyGridRowsToClipboard,
 	emptyStrToEmptyArray,
 	emptyStrToNull,
 } from './emojis-v2-helpers.js';
-import type { RequestLogItem, RoleRefItem } from './emojis-v2-helpers.js';
 import styles from './pakki-admin-content.module.scss';
+import type { PakkiGridColumn } from '../shared/index.js';
+import type { RequestLogItem, RoleRefItem } from './emojis-v2-helpers.js';
+import type * as Misskey from 'misskey-js';
 
 const MAXIMUM_EMOJI_REGISTER_COUNT = 100;
 

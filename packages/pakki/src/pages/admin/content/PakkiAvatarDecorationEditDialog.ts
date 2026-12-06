@@ -4,13 +4,11 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { usePakkiAccountDetails } from '../../../core/settings-context.js';
 import { PakkiModalWindow } from '../../../overlays/PakkiModalWindow.js';
-import type { PakkiModalWindowHandle } from '../../../overlays/PakkiModalWindow.js';
 import {
 	mountPakkiOverlay,
 	pakkiApiWithDialog,
@@ -19,13 +17,15 @@ import {
 } from '../../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiAvatar } from '../../../ui/PakkiAvatar.js';
-import type { PakkiAvatarUser } from '../../../ui/PakkiAvatar.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiRolePreview } from '../../../ui/PakkiDisplayPrimitives.js';
 import { PakkiFolder } from '../../../ui/PakkiFolder.js';
 import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiTextarea } from '../../../ui/PakkiTextarea.js';
 import styles from './pakki-admin-content.module.scss';
+import type { PakkiAvatarUser } from '../../../ui/PakkiAvatar.js';
+import type { PakkiModalWindowHandle } from '../../../overlays/PakkiModalWindow.js';
+import type * as Misskey from 'misskey-js';
 
 export type AvatarDecorationItem = Misskey.entities.AdminAvatarDecorationsListResponse[number];
 

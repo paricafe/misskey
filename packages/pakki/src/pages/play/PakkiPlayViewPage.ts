@@ -4,18 +4,14 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { url as instanceUrl } from '@@/js/config.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../../core/runtime.js';
-import type { PakkiAiScriptPlaySession, PakkiAsUiRoot } from '../../core/types.js';
 import { PakkiAcct } from '../../mfm/PakkiAcct.js';
 import { PakkiMfm } from '../../mfm/PakkiMfm.js';
 import { PakkiCode, PakkiTime } from '../../mfm/PakkiMfmLeafNodes.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
-import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
 import {
 	pakkiAlert,
 	pakkiApiWithDialog,
@@ -30,6 +26,10 @@ import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiAsUi, PakkiResult, usePakkiPageMetadata } from '../shared/index.js';
 import styles from './pakki-play.module.scss';
+import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
+import type { PakkiAiScriptPlaySession, PakkiAsUiRoot } from '../../core/types.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiPlayViewPageProps = {
 	flashId: string;

@@ -4,9 +4,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
 import * as Misskey from 'misskey-js';
-import type { PakkiNavigationMode } from '../../core/types.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNote } from '../../note/PakkiNote.js';
@@ -18,8 +16,10 @@ import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiResult, PakkiUserCard, acct, usePakkiPageMetadata } from '../shared/index.js';
 import { resolveQueryParamFromRoute, safeRouteSegment } from './tools-helpers.js';
-import type { PakkiApShowResponse } from './tools-helpers.js';
 import styles from './pakki-tools.module.scss';
+import type { PakkiApShowResponse } from './tools-helpers.js';
+import type { PakkiNavigationMode } from '../../core/types.js';
+import type { FormEvent } from 'react';
 
 export type PakkiLookupPageProps = {
 	uri?: string;

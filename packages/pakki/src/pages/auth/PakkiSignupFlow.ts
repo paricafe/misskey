@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { host as configHost } from '@@/js/config.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
@@ -34,6 +32,8 @@ import {
 } from './auth-helpers.js';
 import { PakkiCaptchaStack } from './PakkiCaptcha.js';
 import styles from './pakki-auth.module.scss';
+import type * as Misskey from 'misskey-js';
+import type { FormEvent } from 'react';
 
 export type PakkiSignupFlowProps = {
 	autoSet?: boolean;

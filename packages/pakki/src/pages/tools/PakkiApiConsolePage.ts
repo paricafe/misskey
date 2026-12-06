@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
 import { pakkiApi } from '../../core/api-client.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../../core/runtime.js';
 import { useOptionalPakkiSettingsBridge } from '../../core/settings-context.js';
@@ -18,6 +17,7 @@ import { PakkiTextarea } from '../../ui/PakkiTextarea.js';
 import { usePakkiPageMetadata } from '../shared/index.js';
 import { parseJson5WithFallback, stringifyJson5WithFallback } from './tools-helpers.js';
 import styles from './pakki-tools.module.scss';
+import type { FormEvent } from 'react';
 
 type EndpointMetaResponse = {
 	params?: ReadonlyArray<{ name: string; type: string }>;

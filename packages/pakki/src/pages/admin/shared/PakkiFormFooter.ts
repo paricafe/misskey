@@ -6,8 +6,8 @@
 import { pakkiI18n } from '../../../core/runtime.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
-import type { PakkiFormController } from './usePakkiForm.js';
 import styles from './pakki-admin-shared.module.scss';
+import type { PakkiFormController } from './usePakkiForm.js';
 
 export type PakkiFormFooterForm = {
 	hasModified: boolean;

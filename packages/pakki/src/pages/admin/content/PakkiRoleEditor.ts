@@ -4,7 +4,6 @@
  */
 
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import type { ReactNode } from 'react';
 import * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
@@ -13,15 +12,16 @@ import { PakkiFolder } from '../../../ui/PakkiFolder.js';
 import { PakkiFormSlot } from '../../../ui/PakkiFormPrimitives.js';
 import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
-import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import { PakkiTextarea } from '../../../ui/PakkiTextarea.js';
 import { usePakkiInstanceMeta } from '../../shared/index.js';
 import { deepCloneJson } from '../shared/index.js';
 import { PakkiRolePolicyEditor } from './PakkiRolePolicyEditor.js';
-import type { RolePolicyMetaRecord } from './PakkiRolePolicyEditor.js';
 import { PakkiRolesFormulaEditor } from './PakkiRolesFormulaEditor.js';
 import { createDefaultRolePolicies } from './role-policy-meta.js';
+import type { RolePolicyMetaRecord } from './PakkiRolePolicyEditor.js';
+import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
+import type { ReactNode } from 'react';
 
 export type PakkiRolePolicyEntry = {
 	value: unknown;

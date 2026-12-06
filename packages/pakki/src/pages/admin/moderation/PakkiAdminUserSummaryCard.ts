@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { PakkiTime } from '../../../mfm/PakkiMfmLeafNodes.js';
@@ -18,6 +17,7 @@ import { PakkiTextarea } from '../../../ui/PakkiTextarea.js';
 import { PakkiUserCardMini } from '../../shared/PakkiUserCard.js';
 import { useAdminNavigate } from './moderation-helpers.js';
 import styles from './pakki-admin-moderation.module.scss';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiAdminUserSummaryCardProps = {
 	userId: string;

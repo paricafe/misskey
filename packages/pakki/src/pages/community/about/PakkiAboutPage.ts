@@ -8,13 +8,13 @@ import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../../core/
 import { pakkiI18n } from '../../../core/runtime.js';
 import { h } from '../../../shell/h.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
-import type { PakkiTab } from '../../../ui/PakkiTabs.js';
 import { parsePakkiRouteContext, stripQueryAndHash, usePakkiPageMetadata } from '../../shared/route-url.js';
 import { usePakkiInstanceMeta } from '../../shared/use-pakki-instance-meta.js';
 import { PakkiAboutChartsTab } from './PakkiAboutChartsTab.js';
 import { PakkiAboutEmojisTab } from './PakkiAboutEmojisTab.js';
 import { PakkiAboutFederationTab } from './PakkiAboutFederationTab.js';
 import { PakkiAboutOverviewTab } from './PakkiAboutOverviewTab.js';
+import type { PakkiTab } from '../../../ui/PakkiTabs.js';
 
 export type PakkiAboutTab = 'overview' | 'emojis' | 'federation' | 'charts';
 

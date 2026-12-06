@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type * as Misskey from 'misskey-js';
 import { getPakkiCachedThreadConversation } from './thread-lookup.js';
+import type * as Misskey from 'misskey-js';
 
 export const SAME_PAGE_MAX_INDEX_DISTANCE = 15;
 export const SAME_PAGE_MAX_TIME_GAP_MS = 24 * 60 * 60 * 1000;

@@ -4,13 +4,11 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { host as configHost } from '@@/js/config.js';
 import { acct } from '@@/js/user.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
-import type { PakkiBridge, PakkiUserLite, PakkiUserSummary } from '../../core/types.js';
 import { selectUser as openPakkiUserSelectDialog } from '../../drive/index.js';
 import { pakkiAlert, pakkiConfirm, pakkiWaiting } from '../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../shell/h.js';
@@ -20,8 +18,6 @@ import { PakkiInfo } from '../../ui/PakkiInfo.js';
 import { PakkiInput } from '../../ui/PakkiInput.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiRadios } from '../../ui/PakkiRadios.js';
-import type { PakkiRadiosOption } from '../../ui/PakkiRadios.js';
-import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import {
 	PakkiNotesTimeline,
 	PakkiUserCardMini,
@@ -33,6 +29,10 @@ import {
 	usePakkiPaginator,
 } from '../shared/index.js';
 import styles from './pakki-discovery.module.scss';
+import type { PakkiRadiosOption } from '../../ui/PakkiRadios.js';
+import type { PakkiTab } from '../../ui/PakkiTabs.js';
+import type { PakkiBridge, PakkiUserLite, PakkiUserSummary } from '../../core/types.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiSearchTab = 'note' | 'user';
 export type PakkiSearchOrigin = 'combined' | 'local' | 'remote';

@@ -3,13 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { MouseEvent as ReactMouseEvent, RefObject } from 'react';
 import { pakkiI18n } from '../core/runtime.js';
-import type { PakkiNoteVisibility } from '../core/types.js';
 import { PakkiEllipsis } from '../overlays/PakkiSystemIcon.js';
 import { cx, h } from '../shell/h.js';
-import type { PakkiPostFormChannel, PakkiPostFormUser } from './composer-context.js';
 import styles from './pakki-post-form.module.scss';
+import type { PakkiPostFormChannel, PakkiPostFormUser } from './composer-context.js';
+import type { PakkiNoteVisibility } from '../core/types.js';
+import type { MouseEvent as ReactMouseEvent, RefObject } from 'react';
 
 export type PakkiPostFormHeaderProps = {
 	fixed: boolean;

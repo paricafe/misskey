@@ -5,14 +5,12 @@
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiLoading } from '../ui/PakkiLoading.js';
 import { PakkiPopupMenu } from './PakkiPopupMenu.js';
-import type { PakkiMenuItemInput } from './PakkiMenu.js';
 import { PakkiMediaControls } from './PakkiLightboxControls.js';
 import {
 	clampPakkiLightboxPan,
@@ -20,6 +18,8 @@ import {
 } from './overlay-position.js';
 import { acquirePakkiFocusTrap, claimPakkiZIndex, isTopPakkiFocusTrap, lockPakkiBodyScroll } from './overlay-stack.js';
 import styles from './pakki-lightbox.module.scss';
+import type { PakkiMenuItemInput } from './PakkiMenu.js';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 
 export type PakkiLightboxContent = {
 	id: string;

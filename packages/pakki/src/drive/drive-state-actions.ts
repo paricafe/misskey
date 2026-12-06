@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../core/api-client.js';
 import { pakkiI18n } from '../core/runtime.js';
 import {
@@ -17,6 +16,7 @@ import {
 	isPakkiFolderNotEmptyError,
 } from './PakkiDriveProvider.js';
 import { getDefaultPakkiDriveLaunchers } from './drive-types.js';
+import type * as Misskey from 'misskey-js';
 import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
 import type { PakkiDriveContextValue, PakkiDriveFileFilter } from './drive-types.js';
 
@@ -689,21 +689,21 @@ export function buildDriveContextMenu(params: {
 		text: pakkiI18n.ts.addFile,
 		type: 'label',
 	},
-	...params.addFileMenuItems,
-	{ type: 'divider' }, {
-		text: params.currentFolder ? params.currentFolder.name : pakkiI18n.ts.drive,
-		type: 'label',
-	}, {
-		type: 'parent',
-		text: pakkiI18n.ts.filter,
-		icon: 'ti ti-filter',
-		children: params.filterMenuItems,
-	}, {
-		type: 'parent',
-		text: pakkiI18n.ts.sort,
-		icon: 'ti ti-arrows-sort',
-		children: params.sortMenuItems,
-	}];
+																																					...params.addFileMenuItems,
+																																					{ type: 'divider' }, {
+																																						text: params.currentFolder ? params.currentFolder.name : pakkiI18n.ts.drive,
+																																						type: 'label',
+																																					}, {
+																																						type: 'parent',
+																																						text: pakkiI18n.ts.filter,
+																																						icon: 'ti ti-filter',
+																																						children: params.filterMenuItems,
+																																					}, {
+																																						type: 'parent',
+																																						text: pakkiI18n.ts.sort,
+																																						icon: 'ti ti-arrows-sort',
+																																						children: params.sortMenuItems,
+																																					}];
 
 	if (params.currentFolder) {
 		const current = params.currentFolder;

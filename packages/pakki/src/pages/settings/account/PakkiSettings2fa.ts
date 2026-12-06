@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiI18n, renderPakkiTsxWithSlots } from '../../../core/runtime.js';
 import { usePakkiAccountDetails, usePakkiSettingsBridge } from '../../../core/settings-context.js';
 import { PakkiTime } from '../../../mfm/PakkiMfmLeafNodes.js';
@@ -24,6 +23,7 @@ import { PakkiInfo } from '../../../ui/PakkiInfo.js';
 import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import styles from './pakki-settings-account.module.scss';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiSettings2faProps = {
 	first?: boolean;

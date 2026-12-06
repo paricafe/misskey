@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -16,6 +15,7 @@ import { usePakkiPageMetadata } from '../shared/route-url.js';
 import { filterValidPermissions, parseSafeCallbackUrl } from './auth-helpers.js';
 import { PakkiSigninForm } from './PakkiSigninForm.js';
 import styles from './pakki-auth.module.scss';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiLegacyAuthPageProps = {
 	token: string;

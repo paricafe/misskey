@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -16,7 +14,6 @@ import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiInfo } from '../../ui/PakkiInfo.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
-import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import {
 	PakkiResult,
 	decodePathSegment,
@@ -24,6 +21,9 @@ import {
 	usePakkiPaginator,
 } from '../shared/index.js';
 import styles from './pakki-discovery.module.scss';
+import type { PakkiTab } from '../../ui/PakkiTabs.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiAnnouncementsTab = 'current' | 'past';
 

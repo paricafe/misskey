@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useMemo, useRef } from 'react';
-import type { ReactNode } from 'react';
-import type * as Misskey from 'misskey-js';
 import { getEmojiNameFromReaction, isLocalCustomEmojiReaction } from '@@/js/emoji-name.js';
 import { isSupportedEmoji } from '@@/js/emojilist.js';
 import { usePakkiMfmContext } from '../mfm/mfm-context.js';
@@ -13,6 +11,8 @@ import { cx, h } from '../shell/h.js';
 import { PakkiReactionPill } from './PakkiReactionPill.js';
 import { usePakkiNoteContext } from './note-context.js';
 import styles from './pakki-reactions-viewer.module.scss';
+import type * as Misskey from 'misskey-js';
+import type { ReactNode } from 'react';
 
 export type PakkiReactionsViewerProps = {
 	noteId: Misskey.entities.Note['id'];

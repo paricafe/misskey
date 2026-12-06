@@ -27,8 +27,8 @@ import {
 	setPakkiApiRuntime,
 	setPakkiI18n,
 } from '../src/index.js';
-import type { PakkiBridge, PakkiBridgeActions, PakkiSnapshot } from '../src/core/types.js';
 import { createTestPakkiI18n } from './test-i18n.js';
+import type { PakkiBridge, PakkiBridgeActions, PakkiSnapshot } from '../src/core/types.js';
 
 function createMockBridge(fullPath = '/'): { bridge: PakkiBridge; actions: PakkiBridgeActions } {
 	const actions = {

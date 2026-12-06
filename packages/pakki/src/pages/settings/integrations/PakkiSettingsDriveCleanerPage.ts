@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { connectPakkiChannel, pakkiApi } from '../../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
@@ -30,9 +28,11 @@ import {
 	PakkiSelect,
 	formatPakkiFileBytes,
 } from '../../../ui/index.js';
-import type { PakkiSelectOption } from '../../../ui/index.js';
 import { PakkiResult, usePakkiPageMetadata, usePakkiPaginator } from '../../shared/index.js';
 import styles from './pakki-settings-integrations.module.scss';
+import type { PakkiSelectOption } from '../../../ui/index.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 type DriveCleanerSortMode = 'sizeDesc' | 'createdAtAsc';
 

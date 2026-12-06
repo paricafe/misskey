@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiUploadFile } from '../../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
@@ -14,17 +12,14 @@ import {
 	usePakkiSettingsBridge,
 	usePakkiStoreValue,
 } from '../../../core/settings-context.js';
-import type { PakkiReactionAcceptance } from '../../../core/types.js';
 import { chooseDriveFile, chooseFileFromPc } from '../../../drive/drive-launchers.js';
 import { PakkiMfm } from '../../../mfm/PakkiMfm.js';
-import type { PakkiMenuItemInput } from '../../../overlays/PakkiMenu.js';
 import {
 	pakkiApiWithDialog,
 	pakkiConfirm,
 	pakkiPopupMenu,
 	pakkiPromiseDialog,
 } from '../../../overlays/PakkiOverlayHost.js';
-import type { PakkiApiDialogCustomErrors } from '../../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiAvatar } from '../../../ui/PakkiAvatar.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
@@ -38,12 +33,17 @@ import {
 import { PakkiInfo } from '../../../ui/PakkiInfo.js';
 import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
-import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import { PakkiTextarea } from '../../../ui/PakkiTextarea.js';
 import { PakkiResult, usePakkiPageMetadata } from '../../shared/index.js';
 import { PROFILE_LANGMAP, isValidProfileLang } from './profile-langmap.js';
 import styles from './pakki-settings-account.module.scss';
+import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
+import type { PakkiApiDialogCustomErrors } from '../../../overlays/PakkiOverlayHost.js';
+import type { PakkiMenuItemInput } from '../../../overlays/PakkiMenu.js';
+import type { PakkiReactionAcceptance } from '../../../core/types.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiSettingsProfilePageProps = {
 	onNavigate?: (path: string) => void;

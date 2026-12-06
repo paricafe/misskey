@@ -11,8 +11,6 @@ import {
 	useRef,
 	useState,
 } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
-import type * as Misskey from 'misskey-js';
 import { acct } from '@@/js/user.js';
 import { pakkiApi } from '../core/api-client.js';
 import { pakkiI18n } from '../core/runtime.js';
@@ -29,13 +27,15 @@ import {
 	searchAutocompleteEmojis,
 	searchAutocompleteExactUnicodeEmojis,
 } from './autocomplete.js';
+import styles from './pakki-autocomplete.module.scss';
 import type {
 	PakkiAutocompleteCompleteInfo,
 	PakkiAutocompleteCompletionResult,
 	PakkiAutocompleteEmojiDef,
 	PakkiAutocompleteMode,
 } from './autocomplete.js';
-import styles from './pakki-autocomplete.module.scss';
+import type * as Misskey from 'misskey-js';
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 
 export type PakkiAutocompleteProps<T extends PakkiAutocompleteMode = PakkiAutocompleteMode> = {
 	type: T;

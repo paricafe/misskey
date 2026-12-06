@@ -4,17 +4,17 @@
  */
 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import type { MouseEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { getPakkiCopy } from '../core/pakki-copy.js';
+import { i18n } from '../core/runtime.js';
 import { cx, Fragment, h } from './h.js';
 import { runPakkiNavAction } from './layout-rules.js';
-import type { PakkiNavDragController } from './use-pakki-nav-drag.js';
 import { PakkiUiSwitcher } from './PakkiUiSwitcher.js';
 import shellStyles from './pakki-shell.module.scss';
 import componentStyles from './pakki-components.module.scss';
 import mobileStyles from './pakki-mobile.module.scss';
+import type { PakkiNavDragController } from './use-pakki-nav-drag.js';
+import type { MouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import type { PakkiBridgeActions, PakkiContrastLevel, PakkiNavItem, PakkiSnapshot, PakkiStoredAccount } from '../core/types.js';
-import { getPakkiCopy } from '../core/pakki-copy.js';
-import { i18n } from '../core/runtime.js';
 
 type PakkiSideDrawerProps = {
 	isOpen: boolean;
@@ -339,51 +339,51 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 			'data-pakki-nav-shift-delay': String(trailingDelayMs),
 		} : {}),
 	},
-		h('div', { className: mobileStyles.popoverHeading }, i18n.ts.switchUi),
-		h(PakkiUiSwitcher, {
-			currentMode: snapshot.uiMode,
-			onSelect: actions.switchUi,
-		}),
-		h('button', {
-			type: 'button',
-			className: mobileStyles.popoverItem,
-			onClick: () => {
-				onDismiss();
-				void actions.toggleDarkMode();
-			},
+	h('div', { className: mobileStyles.popoverHeading }, i18n.ts.switchUi),
+	h(PakkiUiSwitcher, {
+		currentMode: snapshot.uiMode,
+		onSelect: actions.switchUi,
+	}),
+	h('button', {
+		type: 'button',
+		className: mobileStyles.popoverItem,
+		onClick: () => {
+			onDismiss();
+			void actions.toggleDarkMode();
 		},
-		h('i', { className: snapshot.darkMode ? 'ti ti-sun' : 'ti ti-moon' }),
-		h('span', null, `${i18n.ts._pakki.toggleTheme} (${snapshot.darkMode ? i18n.ts.light : i18n.ts.dark})`),
-		),
-		h('div', { className: mobileStyles.drawerContrastLabel }, getPakkiCopy('pakkiContrastSetting')),
-		h('div', {
-			className: componentStyles.uiSegmented,
-			role: 'group',
-			'aria-label': getPakkiCopy('pakkiContrastSetting'),
-			'data-pakki-drawer-contrast': 'true',
-		}, ([
-			{ value: 'high', label: getPakkiCopy('pakkiContrastHigh') },
-			{ value: 'medium', label: getPakkiCopy('pakkiContrastMedium') },
-			{ value: 'low', label: getPakkiCopy('pakkiContrastLow') },
-		] as const satisfies ReadonlyArray<{ value: PakkiContrastLevel; label: string }>).map((option) => h('button', {
-			key: option.value,
-			type: 'button',
-			className: cx(componentStyles.uiSegButton, snapshot.pakkiContrast === option.value && componentStyles.uiSegActive),
-			'aria-pressed': snapshot.pakkiContrast === option.value,
-			'data-pakki-contrast-option': option.value,
-			onClick: () => actions.setPakkiContrast(option.value),
-		}, option.label))),
-		snapshot.viewport !== 'mobile' && h('button', {
-			type: 'button',
-			className: mobileStyles.popoverItem,
-			onClick: () => {
-				onToggleWide();
-				onDismiss();
-			},
+	},
+	h('i', { className: snapshot.darkMode ? 'ti ti-sun' : 'ti ti-moon' }),
+	h('span', null, `${i18n.ts._pakki.toggleTheme} (${snapshot.darkMode ? i18n.ts.light : i18n.ts.dark})`),
+	),
+	h('div', { className: mobileStyles.drawerContrastLabel }, getPakkiCopy('pakkiContrastSetting')),
+	h('div', {
+		className: componentStyles.uiSegmented,
+		role: 'group',
+		'aria-label': getPakkiCopy('pakkiContrastSetting'),
+		'data-pakki-drawer-contrast': 'true',
+	}, ([
+		{ value: 'high', label: getPakkiCopy('pakkiContrastHigh') },
+		{ value: 'medium', label: getPakkiCopy('pakkiContrastMedium') },
+		{ value: 'low', label: getPakkiCopy('pakkiContrastLow') },
+	] as const satisfies ReadonlyArray<{ value: PakkiContrastLevel; label: string }>).map((option) => h('button', {
+		key: option.value,
+		type: 'button',
+		className: cx(componentStyles.uiSegButton, snapshot.pakkiContrast === option.value && componentStyles.uiSegActive),
+		'aria-pressed': snapshot.pakkiContrast === option.value,
+		'data-pakki-contrast-option': option.value,
+		onClick: () => actions.setPakkiContrast(option.value),
+	}, option.label))),
+	snapshot.viewport !== 'mobile' && h('button', {
+		type: 'button',
+		className: mobileStyles.popoverItem,
+		onClick: () => {
+			onToggleWide();
+			onDismiss();
 		},
-		h('i', { className: wideOverride ? 'ti ti-columns' : 'ti ti-arrows-horizontal' }),
-		h('span', null, i18n.ts._pakki.wideView),
-		),
+	},
+	h('i', { className: wideOverride ? 'ti ti-columns' : 'ti ti-arrows-horizontal' }),
+	h('span', null, i18n.ts._pakki.wideView),
+	),
 	),
 	);
 });

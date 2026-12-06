@@ -10,11 +10,6 @@ import {
 	useRef,
 	useState,
 } from 'react';
-import type {
-	DragEvent as ReactDragEvent,
-	MouseEvent as ReactMouseEvent,
-} from 'react';
-import type * as Misskey from 'misskey-js';
 import { connectPakkiChannel, pakkiApi } from '../core/api-client.js';
 import { useOptionalPakkiBridge } from '../core/host-context.js';
 import { pakkiStorage } from '../core/storage.js';
@@ -59,6 +54,11 @@ import {
 	resolveHierarchy,
 } from './drive-state-actions.js';
 import { getDefaultPakkiDriveLaunchers } from './drive-types.js';
+import type * as Misskey from 'misskey-js';
+import type {
+	DragEvent as ReactDragEvent,
+	MouseEvent as ReactMouseEvent,
+} from 'react';
 import type { PakkiDriveSortMode } from './drive-state-actions.js';
 import type { PakkiDriveFileFilter } from './drive-types.js';
 

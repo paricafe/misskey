@@ -6,7 +6,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { usePakkiAccountDetails, usePakkiSettingsBridge } from '../../../core/settings-context.js';
-import type { PakkiStoredAccountEntry } from '../../../core/settings-context.js';
 import { PakkiUserName } from '../../../note/PakkiUserName.js';
 import { pakkiConfirm } from '../../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../../shell/h.js';
@@ -15,6 +14,7 @@ import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiResult, usePakkiPageMetadata } from '../../shared/index.js';
 import styles from './pakki-settings-account.module.scss';
+import type { PakkiStoredAccountEntry } from '../../../core/settings-context.js';
 
 export type PakkiSettingsAccountsPageProps = {
 	onNavigate?: (path: string) => void;

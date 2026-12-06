@@ -4,17 +4,17 @@
  */
 
 import { useCallback, useRef } from 'react';
-import type * as Misskey from 'misskey-js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiSigninForm } from '../pages/auth/PakkiSigninForm.js';
-import type { PakkiOpenOnRemoteOptions } from '../pages/auth/PakkiSigninForm.js';
 import { PakkiSignupFlow } from '../pages/auth/PakkiSignupFlow.js';
 import { h } from '../shell/h.js';
 import { PakkiModalWindow } from './PakkiModalWindow.js';
-import type { PakkiModalWindowHandle } from './PakkiModalWindow.js';
 import { mountPakkiOverlay } from './PakkiOverlayHost.js';
 import styles from './pakki-overlays.module.scss';
+import type { PakkiModalWindowHandle } from './PakkiModalWindow.js';
+import type { PakkiOpenOnRemoteOptions } from '../pages/auth/PakkiSigninForm.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiSigninDialogProps = {
 	autoSet?: boolean;

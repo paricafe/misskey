@@ -4,11 +4,6 @@
  */
 
 import { forwardRef } from 'react';
-import type {
-	ChangeEvent,
-	ClipboardEvent as ReactClipboardEvent,
-	MouseEvent as ReactMouseEvent,
-} from 'react';
 import { pakkiI18n, renderPakkiTsxWithSlots } from '../core/runtime.js';
 import { pakkiStorage } from '../core/storage.js';
 import { PakkiAcct } from '../mfm/PakkiAcct.js';
@@ -17,7 +12,6 @@ import { PakkiNoteSimple } from '../note/PakkiNoteSimple.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
 import { PakkiInfo } from '../ui/PakkiInfo.js';
-import type { PakkiPostFormHandle, PakkiPostFormProps } from './composer-context.js';
 import { PakkiNotePreview } from './PakkiNotePreview.js';
 import { PakkiPollEditor } from './PakkiPollEditor.js';
 import { PakkiPostFormAttaches } from './PakkiPostFormAttaches.js';
@@ -26,6 +20,12 @@ import { PakkiPostFormHeader } from './PakkiPostFormHeader.js';
 import { PakkiPostFormToolbar } from './PakkiPostFormToolbar.js';
 import { usePakkiPostFormState } from './use-pakki-post-form-state.js';
 import styles from './pakki-post-form.module.scss';
+import type { PakkiPostFormHandle, PakkiPostFormProps } from './composer-context.js';
+import type {
+	ChangeEvent,
+	ClipboardEvent as ReactClipboardEvent,
+	MouseEvent as ReactMouseEvent,
+} from 'react';
 
 const SCHEDULE_TIME_MARKER = '__PAKKI_SCHEDULE_TIME__';
 

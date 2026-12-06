@@ -3,10 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { Fragment, h } from '../shell/h.js';
 import type { ReactNode } from 'react';
 import type { Locale } from 'i18n';
 import type { I18n } from '@@/js/i18n.js';
-import { Fragment, h } from '../shell/h.js';
 
 export {
 	setPakkiThreadConversationLookup,

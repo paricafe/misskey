@@ -4,15 +4,12 @@
  */
 
 import { useCallback, useMemo, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { usePakkiAccountDetails } from '../../../core/settings-context.js';
 import { selectFile } from '../../../drive/drive-launchers.js';
 import { usePakkiMfmContext } from '../../../mfm/mfm-context.js';
-import type { PakkiMenuItemInput } from '../../../overlays/PakkiMenu.js';
 import {
 	pakkiAlert,
 	pakkiApiWithDialog,
@@ -26,8 +23,6 @@ import { PakkiFormSplit } from '../../../ui/PakkiFormPrimitives.js';
 import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
-import type { PakkiPageHeaderAction } from '../../../ui/PakkiPageHeader.js';
-import type { PakkiTab } from '../../../ui/PakkiTabs.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import {
 	PakkiResult,
@@ -38,6 +33,11 @@ import {
 import { showPakkiEmojiEditDialog, showPakkiRemoteEmojiEditDialog } from './PakkiEmojiEditDialog.js';
 import { resolveProxiedEmojiUrl } from './emojis-v2-helpers.js';
 import styles from './pakki-admin-content.module.scss';
+import type { PakkiTab } from '../../../ui/PakkiTabs.js';
+import type { PakkiPageHeaderAction } from '../../../ui/PakkiPageHeader.js';
+import type { PakkiMenuItemInput } from '../../../overlays/PakkiMenu.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 type LocalEmojiItem = Misskey.entities.EmojiDetailed & { createdAt?: string };
 type RemoteEmojiItem = Misskey.entities.AdminEmojiListRemoteResponse[number] & { host: string };

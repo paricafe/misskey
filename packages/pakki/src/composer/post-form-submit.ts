@@ -3,22 +3,22 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import * as mfm from 'mfm-js';
+import { pakkiApi } from '../core/api-client.js';
+import { pakkiI18n } from '../core/runtime.js';
+import { pakkiStorage } from '../core/storage.js';
+import { pakkiPlayRippleEffect } from '../emoji/emoji-picker-controller.js';
+import { pakkiActions, pakkiAlert, pakkiConfirm } from '../overlays/PakkiOverlayHost.js';
+import { recordPakkiHashtagHistory } from './autocomplete.js';
+import { extractPostFormMentions, isAnnoyingMfmText } from './composer-context.js';
+import type { PakkiUploaderController } from '../drive/drive-types.js';
+import type { PakkiNoteVisibility, PakkiReactionAcceptance } from '../core/types.js';
+import type * as Misskey from 'misskey-js';
 import type {
 	ClipboardEvent as ReactClipboardEvent,
 	DragEvent as ReactDragEvent,
 	MouseEvent as ReactMouseEvent,
 } from 'react';
-import * as mfm from 'mfm-js';
-import type * as Misskey from 'misskey-js';
-import { pakkiApi } from '../core/api-client.js';
-import { pakkiI18n } from '../core/runtime.js';
-import { pakkiStorage } from '../core/storage.js';
-import type { PakkiNoteVisibility, PakkiReactionAcceptance } from '../core/types.js';
-import type { PakkiUploaderController } from '../drive/drive-types.js';
-import { pakkiPlayRippleEffect } from '../emoji/emoji-picker-controller.js';
-import { pakkiActions, pakkiAlert, pakkiConfirm } from '../overlays/PakkiOverlayHost.js';
-import { recordPakkiHashtagHistory } from './autocomplete.js';
-import { extractPostFormMentions, isAnnoyingMfmText } from './composer-context.js';
 import type {
 	PakkiPostFormAccount,
 	PakkiPostFormChannel,

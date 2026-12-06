@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { CSSProperties } from 'react';
 import { cx, h } from '../shell/h.js';
 import styles from './pakki-overlays.module.scss';
+import type { CSSProperties } from 'react';
 
 export type PakkiSystemIconType = 'info' | 'question' | 'success' | 'warn' | 'error' | 'waiting';
 

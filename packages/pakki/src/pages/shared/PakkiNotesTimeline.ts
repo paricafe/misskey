@@ -13,7 +13,6 @@ import { PakkiThreadCard } from '../../note/PakkiThreadCard.js';
 import { invalidatePakkiThreadConversationNote } from '../../note/pakki-note-actions.js';
 import { Fragment, cx, h } from '../../shell/h.js';
 import { buildTimelineThreadEntries } from '../../timeline/timeline-thread.js';
-import type { PakkiTimelineEntry } from '../../timeline/timeline-thread.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPullToRefresh } from '../../ui/PakkiPullToRefresh.js';
@@ -23,8 +22,9 @@ import { PakkiDateSeparator } from './PakkiDateSeparator.js';
 import { PakkiPaginationControl } from './PakkiPaginationControl.js';
 import { PakkiResult } from './PakkiResult.js';
 import { computeDateSeparatorPair } from './use-pakki-paginator.js';
-import type { PakkiPaginatorHandle } from './use-pakki-paginator.js';
 import styles from './pakki-pages-shared.module.scss';
+import type { PakkiPaginatorHandle } from './use-pakki-paginator.js';
+import type { PakkiTimelineEntry } from '../../timeline/timeline-thread.js';
 
 const INFINITE_SCROLL_THROTTLE_MS = 500;
 

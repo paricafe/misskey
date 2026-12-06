@@ -4,8 +4,6 @@
  */
 
 import { useEffect, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { pakkiI18n, renderPakkiTsxWithSlots } from '../../core/runtime.js';
@@ -15,6 +13,8 @@ import { PakkiNote } from '../../note/PakkiNote.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import styles from './pakki-pages.module.scss';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 export type LegacyDynamicBlock = {
 	id: string;

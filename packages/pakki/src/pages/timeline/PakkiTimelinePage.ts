@@ -4,33 +4,33 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import * as Misskey from 'misskey-js';
 import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
 import { ingestPakkiNotes } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
-import type { PakkiReactRouteRenderContext } from '../../core/route-registry.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { pakkiStorage } from '../../core/storage.js';
-import type { BasicTimelineType, PakkiTimelineFilter, PakkiTimelineSrc } from '../../core/types.js';
 import { PakkiNoteProvider, usePakkiNoteContext } from '../../note/note-context.js';
-import type { PakkiNoteContextValue } from '../../note/note-context.js';
 import { PakkiPopupMenu } from '../../overlays/PakkiPopupMenu.js';
-import type { PakkiMenuItemInput } from '../../overlays/pakki-menu-types.js';
 import { PakkiTip } from '../../overlays/PakkiTip.js';
-import type { PakkiTipKey } from '../../overlays/PakkiTip.js';
 import { cx, Fragment, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
-import type { PakkiPageHeaderAction } from '../../ui/PakkiPageHeader.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
 import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
 import { decodePathSegment, usePakkiPageMetadata } from '../shared/route-url.js';
 import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
 import { PakkiSwiper } from '../../ui/PakkiSwiper.js';
-import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import { getPakkiScrollContainer, scrollPakkiToTop } from '../../ui/shared-gesture-state.js';
 import styles from './pakki-timeline.module.scss';
+import type { PakkiTab } from '../../ui/PakkiTabs.js';
+import type { PakkiPageHeaderAction } from '../../ui/PakkiPageHeader.js';
+import type { PakkiTipKey } from '../../overlays/PakkiTip.js';
+import type { PakkiMenuItemInput } from '../../overlays/pakki-menu-types.js';
+import type { PakkiNoteContextValue } from '../../note/note-context.js';
+import type { BasicTimelineType, PakkiTimelineFilter, PakkiTimelineSrc } from '../../core/types.js';
+import type { PakkiReactRouteRenderContext } from '../../core/route-registry.js';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 export type PakkiTimelineResolvedFeedKind = BasicTimelineType | 'list' | 'antenna' | 'channel';
 export type PakkiTimelinePageSrcInput = PakkiTimelineSrc | 'hybrid' | 'channel' | `channel:${string}`;

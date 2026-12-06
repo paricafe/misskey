@@ -6,8 +6,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Root } from 'react-dom/client';
-import type * as Misskey from 'misskey-js';
 import {
 	PakkiAvatar,
 	PakkiCodeEditor,
@@ -36,6 +34,9 @@ import {
 	usePakkiPrefMeta,
 	usePakkiStoreValue,
 } from '../src/index.js';
+import { createTestPakkiI18n } from './test-i18n.js';
+import type { Root } from 'react-dom/client';
+import type * as Misskey from 'misskey-js';
 import type {
 	PakkiAccountDetails,
 	PakkiBridge,
@@ -43,7 +44,6 @@ import type {
 	PakkiSettingsPrefMeta,
 	PakkiSnapshot,
 } from '../src/index.js';
-import { createTestPakkiI18n } from './test-i18n.js';
 
 function createMockSettingsBridge() {
 	const prefValues: Record<string, unknown> = {

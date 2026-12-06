@@ -8,9 +8,9 @@ import { pakkiI18n } from '../core/runtime.js';
 import { h } from '../shell/h.js';
 import { PakkiLoading } from '../ui/PakkiLoading.js';
 import { PakkiModalWindow } from './PakkiModalWindow.js';
-import type { PakkiModalWindowHandle } from './PakkiModalWindow.js';
 import { mountPakkiOverlay } from './PakkiOverlayHost.js';
 import styles from './pakki-overlays.module.scss';
+import type { PakkiModalWindowHandle } from './PakkiModalWindow.js';
 
 export type PakkiCropperInstance = {
 	getCropperImage?: () => { $center?: (fit?: string) => void; clientWidth: number; getBoundingClientRect: () => DOMRect } | null;

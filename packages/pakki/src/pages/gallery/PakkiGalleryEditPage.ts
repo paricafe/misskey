@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -18,6 +17,7 @@ import { PakkiSwitch } from '../../ui/PakkiSwitch.js';
 import { PakkiTextarea } from '../../ui/PakkiTextarea.js';
 import { PakkiResult, usePakkiPageMetadata } from '../shared/index.js';
 import styles from './pakki-gallery.module.scss';
+import type * as Misskey from 'misskey-js';
 
 type EditableGalleryFile = {
 	id: string;

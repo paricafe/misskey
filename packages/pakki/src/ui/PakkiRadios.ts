@@ -4,10 +4,10 @@
  */
 
 import { useId, useRef } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
 import { cx, h } from '../shell/h.js';
 import { useAdaptiveBorderColor } from './shared-gesture-state.js';
 import styles from './pakki-ui-form.module.scss';
+import type { CSSProperties, ReactNode } from 'react';
 
 export type PakkiRadioValue = string | number | boolean | null;
 

@@ -4,19 +4,19 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { h } from '../../../shell/h.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
-import type { PakkiTab } from '../../../ui/PakkiTabs.js';
 import { PakkiResult } from '../../shared/PakkiResult.js';
 import { PakkiStreamingNotesTimeline } from '../../shared/PakkiStreamingNotesTimeline.js';
 import { PakkiUserList } from '../../shared/PakkiUserCard.js';
 import { decodePathSegment, parsePakkiRouteContext, stripQueryAndHash, usePakkiPageMetadata } from '../../shared/route-url.js';
 import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
+import type { PakkiTab } from '../../../ui/PakkiTabs.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiRoleTab = 'users' | 'timeline';
 

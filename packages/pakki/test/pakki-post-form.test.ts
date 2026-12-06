@@ -5,16 +5,12 @@
 
 import { act, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type * as Misskey from 'misskey-js';
 import { setPakkiMotionEnabledGetter } from '../src/index.js';
 import { h } from '../src/shell/h.js';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
-import type { PakkiApiRuntime, PakkiChannelConnection } from '../src/core/api-client.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
 import { pakkiStorage } from '../src/core/storage.js';
-import type { PakkiUploadItem, PakkiUploaderController } from '../src/drive/drive-types.js';
 import {
 	resetPakkiEmojiPickerRuntimeForTest,
 	resetPakkiEmojiPickersForTest,
@@ -42,13 +38,17 @@ import {
 	setPakkiPostFormRuntime,
 	tokenizePostFormText,
 } from '../src/composer/index.js';
+import { createTestPakkiI18n } from './test-i18n.js';
 import type {
 	PakkiAutocompleteMode,
 	PakkiPollEditorValue,
 	PakkiPostFormEmojiEditorHandle,
 	PakkiPostFormHandle,
 } from '../src/composer/index.js';
-import { createTestPakkiI18n } from './test-i18n.js';
+import type { PakkiUploadItem, PakkiUploaderController } from '../src/drive/drive-types.js';
+import type { PakkiApiRuntime, PakkiChannelConnection } from '../src/core/api-client.js';
+import type * as Misskey from 'misskey-js';
+import type { Root } from 'react-dom/client';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

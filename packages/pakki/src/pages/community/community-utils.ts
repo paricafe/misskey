@@ -4,13 +4,13 @@
  */
 
 import { useMemo } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { url as localUrl } from '@@/js/config.js';
 import { maybeMakeRelative } from '@@/js/url.js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { renderPakkiTsxWithSlots } from '../../core/runtime.js';
 import { formatPakkiNumber } from '../../note/pakki-note-actions.js';
 import { Fragment, h } from '../../shell/h.js';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 const ALLOWED_HTML_TAGS = new Set([
 	'a',

@@ -4,7 +4,6 @@
  */
 
 import { useMemo, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { h } from '../../../shell/h.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
@@ -13,7 +12,6 @@ import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
-import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
 import {
 	PakkiInstanceCardMini,
 	PakkiResult,
@@ -23,6 +21,8 @@ import {
 } from '../../shared/index.js';
 import { PakkiHoverTooltipLink } from './overview-shared.js';
 import styles from './pakki-admin-overview.module.scss';
+import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
+import type * as Misskey from 'misskey-js';
 
 type FederationState =
 	| 'all'

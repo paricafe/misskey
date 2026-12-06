@@ -6,13 +6,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pakkiI18n } from '../core/runtime.js';
 import { pakkiStorage } from '../core/storage.js';
-import type { PakkiNoteVisibility } from '../core/types.js';
 import { PakkiModal } from '../overlays/PakkiModal.js';
-import type { PakkiModalHandle } from '../overlays/PakkiModal.js';
 import { pakkiActions } from '../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiSwitch } from '../ui/PakkiSwitch.js';
 import styles from './pakki-visibility-picker.module.scss';
+import type { PakkiModalHandle } from '../overlays/PakkiModal.js';
+import type { PakkiNoteVisibility } from '../core/types.js';
 
 const NEVER_SHOW_LOCAL_ONLY_KEY = 'neverShowLocalOnlyInfo';
 

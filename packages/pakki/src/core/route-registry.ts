@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { ReactNode } from 'react';
 import { stripQueryAndHash } from '../shell/layout-rules.js';
+import type { ReactNode } from 'react';
 
 export type PakkiReactRouteRenderContext = {
 	fullPath: string;

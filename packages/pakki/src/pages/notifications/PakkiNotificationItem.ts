@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
-import type * as Misskey from 'misskey-js';
 import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
 import { notePage } from '@@/js/note.js';
 import { userPage } from '@@/js/user.js';
@@ -20,9 +18,11 @@ import { PakkiUserName } from '../../note/PakkiUserName.js';
 import { usePakkiNoteContext } from '../../note/note-context.js';
 import { cx, Fragment, h } from '../../shell/h.js';
 import { PakkiAvatar } from '../../ui/PakkiAvatar.js';
-import type { PakkiAvatarUser } from '../../ui/PakkiAvatar.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import styles from './pakki-notifications.module.scss';
+import type { PakkiAvatarUser } from '../../ui/PakkiAvatar.js';
+import type * as Misskey from 'misskey-js';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 export type PakkiNotificationItemProps = {
 	notification: Misskey.entities.Notification;

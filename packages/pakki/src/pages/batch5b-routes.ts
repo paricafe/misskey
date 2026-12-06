@@ -3,10 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { ReactNode } from 'react';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { registerPakkiReactRoute } from '../core/route-registry.js';
-import type { PakkiReactRouteRenderContext } from '../core/route-registry.js';
 import { h } from '../shell/h.js';
 import { decodePathSegment } from './shared/route-url.js';
 import { PakkiNotFoundPage } from './tools/index.js';
@@ -18,7 +16,6 @@ import {
 	PakkiAdminJobQueuePage,
 	PakkiAdminOverviewPage,
 } from './admin/overview/index.js';
-import type { ApQueueDomain, JobQueueTabKey } from './admin/overview/index.js';
 import {
 	PakkiAbuseNotificationRecipientPage,
 	PakkiAdminAbusesPage,
@@ -40,7 +37,6 @@ import {
 	PakkiAdminRoleEditPage,
 	PakkiAdminRolesPage,
 } from './admin/content/index.js';
-import type { PakkiAdminEmojisTab, PakkiEmojisV2Tab } from './admin/content/index.js';
 import {
 	PakkiAdminBrandingPage,
 	PakkiAdminEmailSettingsPage,
@@ -53,6 +49,10 @@ import {
 	PakkiAdminSettingsPage,
 	PakkiAdminSystemWebhookPage,
 } from './admin/config/index.js';
+import type { PakkiAdminEmojisTab, PakkiEmojisV2Tab } from './admin/content/index.js';
+import type { ApQueueDomain, JobQueueTabKey } from './admin/overview/index.js';
+import type { PakkiReactRouteRenderContext } from '../core/route-registry.js';
+import type { ReactNode } from 'react';
 
 export type PakkiBatch5BRouteOptions = {
 	isSignedIn?: () => boolean;

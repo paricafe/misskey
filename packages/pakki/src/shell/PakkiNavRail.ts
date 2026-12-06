@@ -4,13 +4,13 @@
  */
 
 import { memo, useCallback } from 'react';
-import type { MouseEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { i18n } from '../core/runtime.js';
 import { cx, h } from './h.js';
 import { isPakkiPeerRoute, isRouteActive, runPakkiNavAction } from './layout-rules.js';
-import type { PakkiNavDragController } from './use-pakki-nav-drag.js';
 import styles from './pakki-shell.module.scss';
+import type { MouseEvent, PointerEvent as ReactPointerEvent } from 'react';
+import type { PakkiNavDragController } from './use-pakki-nav-drag.js';
 import type { PakkiBridgeActions, PakkiNavItem, PakkiOverlayState, PakkiSnapshot } from '../core/types.js';
-import { i18n } from '../core/runtime.js';
 
 type PakkiNavRailProps = {
 	snapshot: PakkiSnapshot;
@@ -66,111 +66,111 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 		className: styles.railTop,
 		style: isDragging && trailingShiftY > 0 ? { paddingBottom: `${16 + trailingShiftY}px` } : undefined,
 	},
-		h('div', { className: styles.brandRow },
-			h('button', {
-				type: 'button',
-				className: styles.brandButton,
-				'aria-label': snapshot.instanceName,
-				title: snapshot.instanceName,
-				onClick: (ev) => actions.openInstanceMenu(ev.currentTarget),
-			},
-			h('img', {
-				src: snapshot.instanceIconUrl,
-				alt: '',
-				className: styles.brandIcon,
-			}),
-			!compact && h('span', { className: styles.brandName }, snapshot.instanceName),
-			),
-		),
-
-		h('nav', {
-			className: styles.navList,
-			'aria-label': i18n.ts.menu,
-			'data-pakki-nav-list': 'true',
-		},
-		snapshot.navPrimary.map((item) => {
-			const active = item.to ? isRouteActive(snapshot.fullPath, item.to, item.exact) : false;
-			const shift = primaryMotion.shifts[item.id];
-			const isPlaceholder = Boolean(shift?.isPlaceholder);
-			const shiftY = shift?.offsetY ?? 0;
-			const shiftDelayMs = shift?.delayMs ?? 0;
-
-			return h('button', {
-				key: item.id,
-				type: 'button',
-				'data-pakki-nav-id': item.id,
-				...(isDragging ? {
-					'data-pakki-nav-shift-y': String(shiftY),
-					'data-pakki-nav-shift-delay': String(shiftDelayMs),
-				} : {}),
-				className: cx(
-					styles.navItem,
-					compact && styles.navItemCompact,
-					active && styles.navItemActive,
-					canReorder && styles.navItemDraggable,
-					isPlaceholder && styles.navItemPlaceholder,
-					isDragging && !navDrag.isSettling && styles.navItemShiftActive,
-					navDrag.isSettling && styles.navItemSettling,
-				),
-				style: isDragging
-					? {
-						transform: shiftY !== 0 ? `translate3d(0, ${shiftY}px, 0)` : 'translate3d(0, 0, 0)',
-						transitionDelay: `${shiftDelayMs}ms`,
-					}
-					: undefined,
-				'aria-label': item.label,
-				'aria-current': active ? 'page' : undefined,
-				title: compact ? item.label : undefined,
-				onPointerDown: canReorder
-					? (ev: ReactPointerEvent<HTMLButtonElement>) => navDrag.startPress('primary', item, ev)
-					: undefined,
-				onClick: (ev: MouseEvent<HTMLButtonElement>) => {
-					if (navDrag.shouldSuppressClick()) {
-						ev.preventDefault();
-						return;
-					}
-					handleItemClick(item, ev.currentTarget);
-				},
-			},
-			h('span', { className: styles.navIconWrap },
-				h('i', { className: item.icon }),
-				item.badge
-					? h('span', { className: styles.navBadge }, item.badge)
-					: item.indicated
-						? h('span', { className: styles.navDot })
-						: null,
-			),
-			!compact && h('span', { className: styles.navLabel }, item.label),
-			);
-		}),
-		),
-
-		snapshot.user && h('button', {
+	h('div', { className: styles.brandRow },
+		h('button', {
 			type: 'button',
+			className: styles.brandButton,
+			'aria-label': snapshot.instanceName,
+			title: snapshot.instanceName,
+			onClick: (ev) => actions.openInstanceMenu(ev.currentTarget),
+		},
+		h('img', {
+			src: snapshot.instanceIconUrl,
+			alt: '',
+			className: styles.brandIcon,
+		}),
+		!compact && h('span', { className: styles.brandName }, snapshot.instanceName),
+		),
+	),
+
+	h('nav', {
+		className: styles.navList,
+		'aria-label': i18n.ts.menu,
+		'data-pakki-nav-list': 'true',
+	},
+	snapshot.navPrimary.map((item) => {
+		const active = item.to ? isRouteActive(snapshot.fullPath, item.to, item.exact) : false;
+		const shift = primaryMotion.shifts[item.id];
+		const isPlaceholder = Boolean(shift?.isPlaceholder);
+		const shiftY = shift?.offsetY ?? 0;
+		const shiftDelayMs = shift?.delayMs ?? 0;
+
+		return h('button', {
+			key: item.id,
+			type: 'button',
+			'data-pakki-nav-id': item.id,
+			...(isDragging ? {
+				'data-pakki-nav-shift-y': String(shiftY),
+				'data-pakki-nav-shift-delay': String(shiftDelayMs),
+			} : {}),
 			className: cx(
-				styles.postCta,
-				compact && styles.postCtaCompact,
+				styles.navItem,
+				compact && styles.navItemCompact,
+				active && styles.navItemActive,
+				canReorder && styles.navItemDraggable,
+				isPlaceholder && styles.navItemPlaceholder,
 				isDragging && !navDrag.isSettling && styles.navItemShiftActive,
 				navDrag.isSettling && styles.navItemSettling,
 			),
 			style: isDragging
 				? {
-					transform: trailingShiftY !== 0 ? `translate3d(0, ${trailingShiftY}px, 0)` : 'translate3d(0, 0, 0)',
-					transitionDelay: `${trailingDelayMs}ms`,
+					transform: shiftY !== 0 ? `translate3d(0, ${shiftY}px, 0)` : 'translate3d(0, 0, 0)',
+					transitionDelay: `${shiftDelayMs}ms`,
 				}
 				: undefined,
-			...(isDragging ? {
-				'data-pakki-nav-shift-y': String(trailingShiftY),
-				'data-pakki-nav-shift-delay': String(trailingDelayMs),
-			} : {}),
-			'aria-label': i18n.ts.note,
-			'data-testid': 'open-post-form',
-			title: compact ? i18n.ts.note : undefined,
-			onClick: () => void actions.openCompose(),
+			'aria-label': item.label,
+			'aria-current': active ? 'page' : undefined,
+			title: compact ? item.label : undefined,
+			onPointerDown: canReorder
+				? (ev: ReactPointerEvent<HTMLButtonElement>) => navDrag.startPress('primary', item, ev)
+				: undefined,
+			onClick: (ev: MouseEvent<HTMLButtonElement>) => {
+				if (navDrag.shouldSuppressClick()) {
+					ev.preventDefault();
+					return;
+				}
+				handleItemClick(item, ev.currentTarget);
+			},
 		},
-		h('i', { className: 'ti ti-feather' }),
-		!compact && h('span', null, i18n.ts.note),
+		h('span', { className: styles.navIconWrap },
+			h('i', { className: item.icon }),
+			item.badge
+				? h('span', { className: styles.navBadge }, item.badge)
+				: item.indicated
+					? h('span', { className: styles.navDot })
+					: null,
 		),
+		!compact && h('span', { className: styles.navLabel }, item.label),
+		);
+	}),
+	),
+
+	snapshot.user && h('button', {
+		type: 'button',
+		className: cx(
+			styles.postCta,
+			compact && styles.postCtaCompact,
+			isDragging && !navDrag.isSettling && styles.navItemShiftActive,
+			navDrag.isSettling && styles.navItemSettling,
+		),
+		style: isDragging
+			? {
+				transform: trailingShiftY !== 0 ? `translate3d(0, ${trailingShiftY}px, 0)` : 'translate3d(0, 0, 0)',
+				transitionDelay: `${trailingDelayMs}ms`,
+			}
+			: undefined,
+		...(isDragging ? {
+			'data-pakki-nav-shift-y': String(trailingShiftY),
+			'data-pakki-nav-shift-delay': String(trailingDelayMs),
+		} : {}),
+		'aria-label': i18n.ts.note,
+		'data-testid': 'open-post-form',
+		title: compact ? i18n.ts.note : undefined,
+		onClick: () => void actions.openCompose(),
+	},
+	h('i', { className: 'ti ti-feather' }),
+	!compact && h('span', null, i18n.ts.note),
+	),
 	),
 
 	h('div', { className: styles.railBottom },

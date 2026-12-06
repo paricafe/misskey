@@ -10,8 +10,8 @@ import { cx, h } from '../../shell/h.js';
 import { usePakkiPageMetadata } from '../shared/route-url.js';
 import { filterValidPermissions, parseSafeCallbackUrl } from './auth-helpers.js';
 import { PakkiAuthConfirmView } from './PakkiAuthConfirmView.js';
-import type { PakkiAuthConfirmHandle } from './PakkiAuthConfirmView.js';
 import styles from './pakki-auth.module.scss';
+import type { PakkiAuthConfirmHandle } from './PakkiAuthConfirmView.js';
 
 export type PakkiMiAuthPageProps = {
 	session: string;

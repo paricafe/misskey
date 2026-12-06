@@ -11,16 +11,12 @@ import {
 	useRef,
 	useState,
 } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiAcct } from '../../mfm/PakkiAcct.js';
 import { usePakkiMfmContext } from '../../mfm/mfm-context.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
-import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
-import type { PakkiModalWindowHandle } from '../../overlays/PakkiModalWindow.js';
 import { PakkiModalWindow } from '../../overlays/PakkiModalWindow.js';
 import { pakkiSuccess } from '../../overlays/PakkiOverlayHost.js';
 import { PakkiPopupMenu } from '../../overlays/PakkiPopupMenu.js';
@@ -30,6 +26,10 @@ import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiSigninForm } from './PakkiSigninForm.js';
 import styles from './pakki-auth.module.scss';
+import type { PakkiModalWindowHandle } from '../../overlays/PakkiModalWindow.js';
+import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 export type PakkiAuthConfirmPhase = 'accountSelect' | 'consent' | 'success' | 'denied' | 'failed';
 

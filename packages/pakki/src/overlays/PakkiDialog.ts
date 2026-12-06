@@ -4,18 +4,18 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
 import { pakkiI18n } from '../core/runtime.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
 import { PakkiInput } from '../ui/PakkiInput.js';
 import { PakkiLoading } from '../ui/PakkiLoading.js';
 import { PakkiSelect } from '../ui/PakkiSelect.js';
-import type { PakkiSelectItem, PakkiSelectOptionValue } from '../ui/PakkiSelect.js';
 import { PakkiModal } from './PakkiModal.js';
-import type { PakkiModalHandle } from './PakkiModal.js';
 import { PakkiEllipsis, PakkiSystemIcon } from './PakkiSystemIcon.js';
 import styles from './pakki-overlays.module.scss';
+import type { PakkiModalHandle } from './PakkiModal.js';
+import type { PakkiSelectItem, PakkiSelectOptionValue } from '../ui/PakkiSelect.js';
+import type { KeyboardEvent, ReactNode } from 'react';
 
 export type PakkiDialogResult = string | number | true | null;
 

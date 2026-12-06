@@ -12,21 +12,11 @@ import {
 	useRef,
 	useState,
 } from 'react';
-import type {
-	CSSProperties,
-	ClipboardEvent as ReactClipboardEvent,
-	KeyboardEvent as ReactKeyboardEvent,
-	MouseEvent as ReactMouseEvent,
-	PointerEvent as ReactPointerEvent,
-} from 'react';
-import type * as Misskey from 'misskey-js';
 import { DEFAULT_EMOJIS } from '@@/js/const.js';
 import { emojiCharByCategory, getEmojiName, unicodeEmojiCategories } from '@@/js/emojilist.js';
-import type { UnicodeEmojiDef } from '@@/js/emojilist.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
 import { pakkiI18n } from '../core/runtime.js';
-import type { PakkiViewportMode } from '../core/types.js';
 import { PakkiCustomEmoji, PakkiEmoji } from '../mfm/PakkiMfmEmojiNodes.js';
 import { triggerPakkiLightHaptic } from '../note/pakki-note-drawer-utils.js';
 import { PakkiTooltip } from '../overlays/PakkiTip.js';
@@ -45,6 +35,16 @@ import {
 } from './emoji-catalog.js';
 import { pakkiPlayRippleEffect } from './emoji-picker-controller.js';
 import styles from './pakki-emoji-picker.module.scss';
+import type { PakkiViewportMode } from '../core/types.js';
+import type { UnicodeEmojiDef } from '@@/js/emojilist.js';
+import type * as Misskey from 'misskey-js';
+import type {
+	CSSProperties,
+	ClipboardEvent as ReactClipboardEvent,
+	KeyboardEvent as ReactKeyboardEvent,
+	MouseEvent as ReactMouseEvent,
+	PointerEvent as ReactPointerEvent,
+} from 'react';
 
 export type PakkiEmojiPickerHandle = {
 	focus: () => void;

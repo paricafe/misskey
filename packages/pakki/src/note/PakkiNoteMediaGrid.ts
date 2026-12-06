@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { notePage } from '@@/js/note.js';
 import { useOptionalPakkiBridge } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
@@ -18,6 +16,8 @@ import {
 	usePakkiNoteContext,
 } from './note-context.js';
 import styles from './pakki-note-media.module.scss';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiNoteMediaGridProps = {
 	note: Misskey.entities.Note;

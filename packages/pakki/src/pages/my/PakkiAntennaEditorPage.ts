@@ -4,14 +4,11 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { selectUser } from '../../drive/drive-launchers.js';
 import { PakkiModalWindow } from '../../overlays/PakkiModalWindow.js';
-import type { PakkiModalWindowHandle } from '../../overlays/PakkiModalWindow.js';
 import {
 	pakkiApiWithDialog,
 	pakkiConfirm,
@@ -21,14 +18,17 @@ import { h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiInput } from '../../ui/PakkiInput.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
-import type { PakkiPageHeaderAction } from '../../ui/PakkiPageHeader.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiSelect } from '../../ui/PakkiSelect.js';
-import type { PakkiSelectItem } from '../../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../../ui/PakkiSwitch.js';
 import { PakkiTextarea } from '../../ui/PakkiTextarea.js';
 import { PakkiResult, acct, usePakkiPageMetadata } from '../shared/index.js';
 import styles from './pakki-my.module.scss';
+import type { PakkiSelectItem } from '../../ui/PakkiSelect.js';
+import type { PakkiPageHeaderAction } from '../../ui/PakkiPageHeader.js';
+import type { PakkiModalWindowHandle } from '../../overlays/PakkiModalWindow.js';
+import type * as Misskey from 'misskey-js';
+import type { CSSProperties } from 'react';
 
 export type PakkiAntennaEditorProps = {
 	antenna?: Partial<Misskey.entities.Antenna>;

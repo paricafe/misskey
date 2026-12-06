@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type * as Misskey from 'misskey-js';
 import { PakkiMfm } from '../mfm/PakkiMfm.js';
 import { h } from '../shell/h.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiUserNameProps = {
 	user: Misskey.entities.UserLite;

@@ -4,14 +4,14 @@
  */
 
 import { createContext, createElement, useCallback, useContext, useSyncExternalStore } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import * as mfm from 'mfm-js';
-import type * as Misskey from 'misskey-js';
 import { host as configHost, url as configUrl } from '@@/js/config.js';
 import { createVisibilityAwareInterval } from '@@/js/interval.js';
 import { useOptionalPakkiBridge } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { pakkiToast } from '../overlays/PakkiOverlayHost.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 export type PakkiMfmNavigationBehavior = 'window' | 'browser' | null;
 

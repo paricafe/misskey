@@ -3,12 +3,12 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type * as Misskey from 'misskey-js';
 import { h } from '../shell/h.js';
 import { PakkiInstanceMorphPopover } from './PakkiInstanceMorphPopover.js';
 import { getInstanceDomainStyle, toUnicodeHost } from './instance-info.js';
 import { resolveMfmLocalHost, usePakkiMfmContext } from './mfm-context.js';
 import styles from './pakki-mfm.module.scss';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiAcctProps = {
 	user: Pick<Misskey.entities.UserLite, 'username' | 'host' | 'instance'>;

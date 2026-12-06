@@ -9,14 +9,14 @@ import {
 	useImperativeHandle,
 	useRef,
 } from 'react';
-import type { ReactNode } from 'react';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
 import { PakkiModal } from './PakkiModal.js';
-import type { PakkiModalHandle } from './PakkiModal.js';
 import styles from './pakki-overlays.module.scss';
+import type { PakkiModalHandle } from './PakkiModal.js';
+import type { ReactNode } from 'react';
 
 export type PakkiModalWindowHandle = {
 	close: () => void;

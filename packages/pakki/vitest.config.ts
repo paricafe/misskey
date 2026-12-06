@@ -3,17 +3,14 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import path from 'node:path';
 import { defineConfig } from 'vitest/config';
-
-const __dirname = import.meta.dirname;
+import { forbidVuePlugin, getPakkiAliases, json5Plugin } from './vite.config.js';
 
 export default defineConfig({
+	plugins: [forbidVuePlugin(), json5Plugin()],
 	resolve: {
-		alias: {
-			'@/': path.resolve(__dirname, 'src') + '/',
-			'@@/': path.resolve(__dirname, '../frontend-shared') + '/',
-		},
+		dedupe: ['react', 'react-dom'],
+		alias: getPakkiAliases(),
 	},
 	define: {
 		_VERSION_: JSON.stringify('test'),

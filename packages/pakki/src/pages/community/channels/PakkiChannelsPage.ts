@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useMemo, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { usePakkiAccountDetails } from '../../../core/settings-context.js';
@@ -14,11 +13,12 @@ import { PakkiFolder } from '../../../ui/PakkiFolder.js';
 import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
 import { PakkiRadios } from '../../../ui/PakkiRadios.js';
-import type { PakkiTab } from '../../../ui/PakkiTabs.js';
 import { parsePakkiRouteContext, stripQueryAndHash, usePakkiPageMetadata } from '../../shared/route-url.js';
 import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
-import { PakkiChannelList } from './PakkiChannelPreview.js';
 import styles from '../pakki-channels.module.scss';
+import { PakkiChannelList } from './PakkiChannelPreview.js';
+import type { PakkiTab } from '../../../ui/PakkiTabs.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiChannelsTab = 'search' | 'featured' | 'favorites' | 'following' | 'owned';
 export type PakkiChannelSearchType = 'nameAndDescription' | 'nameOnly';

@@ -12,21 +12,12 @@ import {
 	useRef,
 	useState,
 } from 'react';
-import type {
-	ClipboardEvent as ReactClipboardEvent,
-	CompositionEvent as ReactCompositionEvent,
-	DragEvent as ReactDragEvent,
-	ForwardedRef,
-	KeyboardEvent as ReactKeyboardEvent,
-	MouseEvent as ReactMouseEvent,
-} from 'react';
 import * as Misskey from 'misskey-js';
 import { MFM_TAGS } from '@@/js/const.js';
 import { pakkiApi } from '../core/api-client.js';
 import { useOptionalPakkiBridge } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { pakkiStorage } from '../core/storage.js';
-import type { PakkiNoteVisibility, PakkiReactionAcceptance } from '../core/types.js';
 import { usePakkiShouldAnimate } from '../note/note-context.js';
 import { pakkiConfirm } from '../overlays/PakkiOverlayHost.js';
 import {
@@ -37,13 +28,6 @@ import {
 	usePakkiComposerUploader,
 	usePakkiPostFormRuntime,
 } from './composer-context.js';
-import type {
-	PakkiPostFormAccount,
-	PakkiPostFormHandle,
-	PakkiPostFormProps,
-} from './composer-context.js';
-import type { PakkiPollEditorValue } from './PakkiPollEditor.js';
-import type { PakkiPostFormEmojiEditorHandle } from './PakkiPostFormEmojiEditor.js';
 import { confirmEnableLocalOnly } from './PakkiVisibilityPicker.js';
 import {
 	choosePostFormFilesFromDrive,
@@ -71,10 +55,26 @@ import {
 	resolveInitialPostFormVisibility,
 	resolveInitialPostFormVisibleUsers,
 } from './post-form-submit.js';
-import type { PakkiPostFormLiveState } from './post-form-submit.js';
 import { usePakkiPostFormDrafts } from './use-pakki-post-form-drafts.js';
-import type { PakkiPostFormDraftSetters } from './use-pakki-post-form-drafts.js';
 import { usePakkiPostFormEditorBindings } from './use-pakki-post-form-editor-bindings.js';
+import type {
+	PakkiPostFormAccount,
+	PakkiPostFormHandle,
+	PakkiPostFormProps,
+} from './composer-context.js';
+import type { PakkiPollEditorValue } from './PakkiPollEditor.js';
+import type { PakkiPostFormEmojiEditorHandle } from './PakkiPostFormEmojiEditor.js';
+import type { PakkiPostFormLiveState } from './post-form-submit.js';
+import type { PakkiPostFormDraftSetters } from './use-pakki-post-form-drafts.js';
+import type { PakkiNoteVisibility, PakkiReactionAcceptance } from '../core/types.js';
+import type {
+	ClipboardEvent as ReactClipboardEvent,
+	CompositionEvent as ReactCompositionEvent,
+	DragEvent as ReactDragEvent,
+	ForwardedRef,
+	KeyboardEvent as ReactKeyboardEvent,
+	MouseEvent as ReactMouseEvent,
+} from 'react';
 
 export function usePakkiPostFormState(
 	props: PakkiPostFormProps,

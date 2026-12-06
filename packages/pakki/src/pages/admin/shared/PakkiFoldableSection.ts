@@ -4,9 +4,9 @@
  */
 
 import { useState } from 'react';
-import type { ReactNode } from 'react';
 import { cx, h } from '../../../shell/h.js';
 import styles from './pakki-admin-shared.module.scss';
+import type { ReactNode } from 'react';
 
 export type PakkiFoldableSectionProps = {
 	title: ReactNode;

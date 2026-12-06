@@ -4,12 +4,12 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { CSSProperties, ReactNode, TouchEvent } from 'react';
 import { cx, h } from '../shell/h.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
 import { setPakkiHorizontalSwipeActive } from './shared-gesture-state.js';
-import type { PakkiTab } from './PakkiTabs.js';
 import styles from './pakki-ui-layout.module.scss';
+import type { PakkiTab } from './PakkiTabs.js';
+import type { CSSProperties, ReactNode, TouchEvent } from 'react';
 
 export type PakkiSwiperOverswipeEndDetail = {
 	deltaX: number;

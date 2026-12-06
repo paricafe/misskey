@@ -4,16 +4,16 @@
  */
 
 import { memo } from 'react';
-import type { ChangeEvent } from 'react';
+import { i18n } from '../core/runtime.js';
 import { cx, Fragment, h } from './h.js';
 import composerStyles from './pakki-composer.module.scss';
+import type { ChangeEvent } from 'react';
 import type {
 	PakkiAttachedFile,
 	PakkiNoteVisibility,
 	PakkiPollDraft,
 	PakkiUserLite,
 } from '../core/types.js';
-import { i18n } from '../core/runtime.js';
 
 type PakkiComposerExtrasProps = {
 	attachedFiles: PakkiAttachedFile[];

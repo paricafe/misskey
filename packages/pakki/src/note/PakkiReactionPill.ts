@@ -4,14 +4,11 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { getEmojiNameFromReaction, isLocalCustomEmojiReaction } from '@@/js/emoji-name.js';
 import { getEmojiName, getUnicodeEmojiOrNull } from '@@/js/emojilist.js';
 import { pakkiApi } from '../core/api-client.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { usePakkiMfmContext } from '../mfm/mfm-context.js';
-import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
 import { pakkiConfirm, pakkiPopupMenu } from '../overlays/PakkiOverlayHost.js';
 import { PakkiTooltip } from '../overlays/PakkiTip.js';
 import { cx, Fragment, h } from '../shell/h.js';
@@ -20,6 +17,9 @@ import { PakkiReactionIcon } from './PakkiReactionIcon.js';
 import { PakkiUserName } from './PakkiUserName.js';
 import { usePakkiNoteContext } from './note-context.js';
 import styles from './pakki-reactions-viewer.module.scss';
+import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 function formatReactionDetailsName(reaction: string): string {
 	const trimmed = reaction.replace('@.', '');

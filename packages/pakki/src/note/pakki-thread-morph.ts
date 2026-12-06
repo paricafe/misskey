@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type * as Misskey from 'misskey-js';
 import { clamp, easeOutCubic, lerp, remapProgress } from '../core/pakki-motion.js';
+import type * as Misskey from 'misskey-js';
 import type { PakkiNoteContextValue } from './note-context.js';
 
 export const PAKKI_THREAD_MORPH_MAX_AVATARS = 3;

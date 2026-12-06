@@ -4,10 +4,10 @@
  */
 
 import { useCallback, useRef } from 'react';
-import type { MouseEvent, ReactNode } from 'react';
 import { cx, h } from '../shell/h.js';
 import { pakkiI18n } from '../core/runtime.js';
 import styles from './pakki-ui-form.module.scss';
+import type { MouseEvent, ReactNode } from 'react';
 
 export type PakkiSwitchProps = {
 	checked: boolean;

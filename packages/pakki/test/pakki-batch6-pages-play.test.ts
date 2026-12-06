@@ -8,12 +8,9 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type * as Misskey from 'misskey-js';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
-import type { PakkiApiRuntime } from '../src/core/api-client.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
-import type { PakkiAiScriptPlaySession, PakkiAsUiRoot, PakkiBridge, PakkiSnapshot } from '../src/core/types.js';
 import { PakkiOverlayHost, clearPakkiOverlaysForTest } from '../src/overlays/PakkiOverlayHost.js';
 import {
 	PakkiPageEditorPage,
@@ -27,6 +24,9 @@ import {
 } from '../src/pages/play/index.js';
 import { h } from '../src/shell/h.js';
 import { createTestPakkiI18n } from './test-i18n.js';
+import type { PakkiAiScriptPlaySession, PakkiAsUiRoot, PakkiBridge, PakkiSnapshot } from '../src/core/types.js';
+import type { PakkiApiRuntime } from '../src/core/api-client.js';
+import type * as Misskey from 'misskey-js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

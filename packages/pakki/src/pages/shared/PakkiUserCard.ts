@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
-import type * as Misskey from 'misskey-js';
 import { host as configHost } from '@@/js/config.js';
 import { acct as formatSharedAcct, userPage } from '@@/js/user.js';
 import { connectPakkiChannel, pakkiApi, pakkiApiGet } from '../../core/api-client.js';
@@ -24,8 +22,10 @@ import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiMiniChart } from './PakkiCharts.js';
 import { PakkiResult } from './PakkiResult.js';
-import type { PakkiPaginatorHandle } from './use-pakki-paginator.js';
 import styles from './pakki-pages-shared.module.scss';
+import type { PakkiPaginatorHandle } from './use-pakki-paginator.js';
+import type * as Misskey from 'misskey-js';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 type PakkiViewerSummary = {
 	id?: string;

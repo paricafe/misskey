@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useMemo, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { host as configHost } from '@@/js/config.js';
 import { useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
@@ -29,6 +28,7 @@ import {
 	useRefreshInstanceMeta,
 } from './admin-config-helpers.js';
 import styles from './pakki-admin-config.module.scss';
+import type * as Misskey from 'misskey-js';
 
 type EntranceStyle = Misskey.entities.MetaClientOptions['entrancePageStyle'];
 

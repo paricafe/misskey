@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import {
@@ -19,7 +18,6 @@ import { PakkiFormSplit } from '../../../ui/PakkiFormPrimitives.js';
 import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
-import type { PakkiPageHeaderAction } from '../../../ui/PakkiPageHeader.js';
 import { PakkiRadios } from '../../../ui/PakkiRadios.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
@@ -31,6 +29,8 @@ import {
 	toEpochMsFromLocalInput,
 } from '../shared/index.js';
 import styles from './pakki-admin-content.module.scss';
+import type { PakkiPageHeaderAction } from '../../../ui/PakkiPageHeader.js';
+import type * as Misskey from 'misskey-js';
 
 type AdPlace = 'square' | 'horizontal' | 'horizontal-big';
 

@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
@@ -30,6 +28,8 @@ import { PakkiResult } from '../../shared/PakkiResult.js';
 import { decodePathSegment, usePakkiPageMetadata } from '../../shared/route-url.js';
 import { normalizeHexColor } from '../community-utils.js';
 import styles from '../pakki-channels.module.scss';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiChannelEditorPageProps = {
 	channelId?: string;

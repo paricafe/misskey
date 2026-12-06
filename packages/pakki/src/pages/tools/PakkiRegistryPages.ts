@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -42,6 +41,7 @@ import {
 	stringifyJson5WithFallback,
 } from './tools-helpers.js';
 import styles from './pakki-tools.module.scss';
+import type * as Misskey from 'misskey-js';
 
 type RegistryDetailResponse = {
 	updatedAt: string;

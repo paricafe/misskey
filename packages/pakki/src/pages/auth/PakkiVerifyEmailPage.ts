@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useState } from 'react';
-import type { FormEvent } from 'react';
 import { pakkiApi } from '../../core/api-client.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { pakkiAlert } from '../../overlays/PakkiOverlayHost.js';
@@ -12,6 +11,7 @@ import { h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { usePakkiPageMetadata } from '../shared/route-url.js';
 import styles from './pakki-auth.module.scss';
+import type { FormEvent } from 'react';
 
 export type PakkiVerifyEmailPageProps = {
 	code: string;

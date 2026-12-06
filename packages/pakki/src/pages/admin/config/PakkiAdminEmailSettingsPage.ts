@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useMemo, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { pakkiApiWithDialog, pakkiInputText } from '../../../overlays/PakkiOverlayHost.js';
@@ -27,6 +26,7 @@ import {
 	useRefreshInstanceMeta,
 } from './admin-config-helpers.js';
 import styles from './pakki-admin-config.module.scss';
+import type * as Misskey from 'misskey-js';
 
 type EmailSettingsState = {
 	enableEmail: boolean;

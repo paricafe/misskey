@@ -12,10 +12,10 @@ import {
 	useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { cx, h } from '../shell/h.js';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import styles from './pakki-ui-form.module.scss';
+import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react';
 
 export type PakkiSelectOptionValue = string | number | null;
 

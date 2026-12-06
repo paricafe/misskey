@@ -5,11 +5,11 @@
 
 import { useCallback, useRef } from 'react';
 import { PakkiModal } from '../overlays/PakkiModal.js';
-import type { PakkiModalHandle } from '../overlays/PakkiModal.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiPostForm } from './PakkiPostForm.js';
-import type { PakkiPostFormHandle, PakkiPostFormProps } from './composer-context.js';
 import styles from './pakki-post-form.module.scss';
+import type { PakkiPostFormHandle, PakkiPostFormProps } from './composer-context.js';
+import type { PakkiModalHandle } from '../overlays/PakkiModal.js';
 
 export type PakkiPostFormDialogProps = Omit<PakkiPostFormProps, 'freezeAfterPosted'> & {
 	onClosed?: () => void;

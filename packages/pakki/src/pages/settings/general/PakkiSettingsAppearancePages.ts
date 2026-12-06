@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { Theme } from '@@/js/theme.js';
 import { cx, h } from '../../../shell/h.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { PakkiUiSwitcher } from '../../../shell/PakkiUiSwitcher.js';
@@ -24,7 +23,6 @@ import {
 	usePakkiStoreValue,
 } from '../../../core/settings-context.js';
 import { pakkiStorage } from '../../../core/storage.js';
-import type { PakkiContrastLevel, PakkiFontPreset } from '../../../core/types.js';
 import {
 	pakkiAlert,
 	pakkiInputText,
@@ -42,6 +40,8 @@ import {
 } from '../../../ui/index.js';
 import { PakkiSearchMarker } from '../shell/PakkiSearchMarker.js';
 import styles from './pakki-settings-general.module.scss';
+import type { PakkiContrastLevel, PakkiFontPreset } from '../../../core/types.js';
+import type { Theme } from '@@/js/theme.js';
 
 const BUILTIN_LIGHT_THEMES: readonly Theme[] = [
 	PAKKI_LIGHT_THEME,
@@ -289,17 +289,17 @@ export function PakkiSettingsThemePage() {
 					),
 					!syncDeviceDarkMode
 						? h(
-								PakkiSwitch,
-								{
-									checked: Boolean(darkMode),
-									onChange: (next) => {
-										void setDarkMode(next).then(() => {
-											setViewMode(next ? 'dark' : 'light');
-										});
-									},
+							PakkiSwitch,
+							{
+								checked: Boolean(darkMode),
+								onChange: (next) => {
+									void setDarkMode(next).then(() => {
+										setViewMode(next ? 'dark' : 'light');
+									});
 								},
-								pakkiI18n.ts.dark,
-							)
+							},
+							pakkiI18n.ts.dark,
+						)
 						: null,
 					h(
 						'div',
@@ -449,16 +449,16 @@ export function PakkiSettingsThemePage() {
 					),
 					bridge
 						? h(
-								PakkiButton,
-								{
-									onClick: () => {
-										bridge.suggestReload();
-									},
+							PakkiButton,
+							{
+								onClick: () => {
+									bridge.suggestReload();
 								},
-								h('i', { className: 'ti ti-refresh', 'aria-hidden': 'true' }),
-								' ',
-								pakkiI18n.ts.reload,
-							)
+							},
+							h('i', { className: 'ti ti-refresh', 'aria-hidden': 'true' }),
+							' ',
+							pakkiI18n.ts.reload,
+						)
 						: null,
 				),
 			),

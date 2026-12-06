@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -15,6 +14,7 @@ import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiResult, pakkiPlayPlusOneEffect, usePakkiPageMetadata } from '../shared/index.js';
 import { pakkiPlayRippleEffect } from '../../emoji/emoji-picker-controller.js';
 import styles from './pakki-games.module.scss';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 type ClickerSaveData = {
 	gameVersion: number;

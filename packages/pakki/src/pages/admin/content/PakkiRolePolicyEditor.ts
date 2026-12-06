@@ -4,8 +4,6 @@
  */
 
 import { useMemo } from 'react';
-import type { ReactNode } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiFolder } from '../../../ui/PakkiFolder.js';
@@ -21,13 +19,15 @@ import {
 	createDefaultRolePolicies,
 	normalizeRolePolicyMetaRecord,
 } from './role-policy-meta.js';
+import styles from './pakki-admin-content.module.scss';
 import type {
 	RolePolicyDescriptor,
 	RolePolicyKey,
 	RolePolicyMeta,
 	RolePolicyMetaRecord,
 } from './role-policy-meta.js';
-import styles from './pakki-admin-content.module.scss';
+import type * as Misskey from 'misskey-js';
+import type { ReactNode } from 'react';
 
 export type { RolePolicyMeta, RolePolicyMetaRecord };
 

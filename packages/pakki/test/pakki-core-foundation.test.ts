@@ -6,7 +6,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Root } from 'react-dom/client';
 import { pakkiStorage } from '../src/core/storage.js';
 import {
 	DEFAULT_PAKKI_FONT_SIZE,
@@ -55,7 +54,6 @@ import {
 	setPakkiApiRuntime,
 	subscribePakkiNote as subscribePakkiStreamNote,
 } from '../src/core/api-client.js';
-import type { PakkiApiRuntime } from '../src/core/api-client.js';
 import {
 	clearPakkiEntityStore,
 	getPakkiNote,
@@ -89,6 +87,8 @@ import {
 import { setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiApp } from '../src/shell/PakkiApp.js';
 import { createTestPakkiI18n } from './test-i18n.js';
+import type { PakkiApiRuntime } from '../src/core/api-client.js';
+import type { Root } from 'react-dom/client';
 import type {
 	PakkiBridge,
 	PakkiBridgeActions,

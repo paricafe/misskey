@@ -4,14 +4,14 @@
  */
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { ReactNode } from 'react';
+import { PakkiHostProvider } from '../core/host-context.js';
 import {
-	clampPakkiDrawerOffset,
-	resolvePakkiDrawerWidth,
-	shouldOpenPakkiDrawerOnRelease,
-	syncPointerCapture,
-} from './drawer-gesture.js';
-import type { PakkiDrawerDragEventDetail } from './drawer-gesture.js';
+	getPakkiReactRoutesVersion,
+	matchPakkiReactRoute,
+	subscribePakkiReactRoutes,
+} from '../core/route-registry.js';
+import { PakkiOverlayHost } from '../overlays/PakkiOverlayHost.js';
+import { installPakkiClickSwallower } from '../note/pakki-note-drawer-utils.js';
 import { cx, h } from './h.js';
 import { isPakkiPeerRoute, shouldUseWideLayout } from './layout-rules.js';
 import { PakkiNavRail } from './PakkiNavRail.js';
@@ -24,15 +24,15 @@ import { PakkiErrorBoundary } from './PakkiErrorBoundary.js';
 import { PakkiMobileNav } from './PakkiMobileNav.js';
 import { usePakkiNavDrag } from './use-pakki-nav-drag.js';
 import shellStyles from './pakki-shell.module.scss';
-import { PakkiHostProvider } from '../core/host-context.js';
 import {
-	getPakkiReactRoutesVersion,
-	matchPakkiReactRoute,
-	subscribePakkiReactRoutes,
-} from '../core/route-registry.js';
+	clampPakkiDrawerOffset,
+	resolvePakkiDrawerWidth,
+	shouldOpenPakkiDrawerOnRelease,
+	syncPointerCapture,
+} from './drawer-gesture.js';
 import type { PakkiBridge, PakkiOverlayState, PakkiSlotTargets } from '../core/types.js';
-import { PakkiOverlayHost } from '../overlays/PakkiOverlayHost.js';
-import { installPakkiClickSwallower } from '../note/pakki-note-drawer-utils.js';
+import type { PakkiDrawerDragEventDetail } from './drawer-gesture.js';
+import type { ReactNode } from 'react';
 
 type PakkiAppProps = {
 	bridge: PakkiBridge;
@@ -615,152 +615,152 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRoute
 				'data-pakki-viewport': snapshot.viewport,
 				'data-pakki-drawer-open': drawerOpen ? 'true' : 'false',
 			},
-	h(PakkiSideDrawer, {
-		isOpen: drawerOpen,
-		isRevealed: drawerRevealed,
-		snapshot,
-		actions: bridge.actions,
-		wideOverride,
-		navDrag,
-		onToggleWide: toggleWide,
-		onDismiss: dismissOverlay,
-	}),
+			h(PakkiSideDrawer, {
+				isOpen: drawerOpen,
+				isRevealed: drawerRevealed,
+				snapshot,
+				actions: bridge.actions,
+				wideOverride,
+				navDrag,
+				onToggleWide: toggleWide,
+				onDismiss: dismissOverlay,
+			}),
 
-	h('div', {
-		ref: stageElRef,
-		className: cx(
-			shellStyles.stage,
-			drawerOpen && !isDrawerDragging && shellStyles.stageDrawerOpen,
-			isDrawerDragging && shellStyles.stageDragging,
+			h('div', {
+				ref: stageElRef,
+				className: cx(
+					shellStyles.stage,
+					drawerOpen && !isDrawerDragging && shellStyles.stageDrawerOpen,
+					isDrawerDragging && shellStyles.stageDragging,
+				),
+				'data-pakki-stage': 'true',
+				'data-pakki-stage-dragging': isDrawerDragging ? 'true' : 'false',
+			},
+			h('div', {
+				ref: shellElRef,
+				className: cx(shellStyles.shell, drawerOpen && shellStyles.shellLocked),
+				'data-pakki-shell': 'true',
+			},
+			h('div', {
+				className: cx(shellStyles.layout, wideLayout && shellStyles.layoutWide),
+			},
+			!isMobile && h(PakkiNavRail, {
+				snapshot,
+				actions: bridge.actions,
+				overlay,
+				navDrag,
+				onSetOverlay: setOverlay,
+				onScrollToTop: scrollToTop,
+			}),
+
+			h('main', {
+				className: cx(
+					shellStyles.centerColumn,
+					wideLayout && !isMobile && shellStyles.centerColumnWide,
+					isMobile && shellStyles.centerColumnMobile,
+				),
+				inert: drawerOpen ? true : undefined,
+			},
+			h(PakkiTopBar, {
+				snapshot,
+				actions: bridge.actions,
+				overlay,
+				onSetOverlay: setOverlay,
+				onScrollToTop: scrollToTop,
+			}),
+
+			h('div', {
+				id: 'pakki-banners-slot',
+				ref: setBannersSlotRef,
+				className: shellStyles.bannersSlot,
+			}, renderBanners?.()),
+
+			h(PakkiQuickComposer, {
+				snapshot,
+				actions: bridge.actions,
+			}),
+
+			onSlotsReady && h('div', {
+				id: 'pakki-page-slot',
+				ref: setPageSlotRef,
+				className: shellStyles.pageSlot,
+				style: matchedReactRoute ? { display: 'none' } : undefined,
+			}),
+			matchedReactRoute != null && h('div', {
+				className: shellStyles.pageSlot,
+				'data-pakki-react-route': matchedReactRoute.entry.id,
+			},
+			h(PakkiErrorBoundary, {
+				resetKey: snapshot.fullPath,
+				label: matchedReactRoute.entry.id,
+			}, matchedReactRoute.entry.render(matchedReactRoute.params, matchedReactRoute.context)),
+			),
+			),
+
+			h(PakkiErrorBoundary, {
+				resetKey: snapshot.fullPath,
+				silentFallback: true,
+				label: 'right-rail',
+			},
+			h(PakkiRightRail, {
+				snapshot,
+				actions: bridge.actions,
+				hidden: hideRightRail,
+				searchInputRef: setSearchInputRef,
+				onSetOverlay: setOverlay,
+				inert: drawerOpen ? true : undefined,
+			}),
+			),
+			),
+
+			drawerOpen && h('div', {
+				ref: dismissShieldRef,
+				className: shellStyles.stageDismissShield,
+				'data-pakki-stage-dismiss': 'true',
+				onClick: () => {
+					if (navDrag.shouldSuppressClick() || dismissDragSuppressClickRef.current) return;
+					dismissOverlay();
+				},
+			}),
+			),
+
+			isMobile && h(PakkiMobileNav, {
+				snapshot,
+				actions: bridge.actions,
+				onScrollToTop: scrollToTop,
+				inert: drawerOpen ? true : undefined,
+			}),
+			),
+
+			h(PakkiCommandPalette, {
+				isOpen: overlay.kind === 'commandPalette',
+				snapshot,
+				actions: bridge.actions,
+				wideOverride,
+				onToggleWide: toggleWide,
+				onDismiss: dismissOverlay,
+			}),
+
+			navDrag.active && h('div', {
+				ref: navDrag.setGhostRef,
+				className: cx(
+					shellStyles.navDragGhost,
+					snapshot.viewport === 'compact' && navDrag.active.source === 'primary' && shellStyles.navItemCompact,
+				),
+				'data-pakki-nav-ghost': navDrag.active.item.id,
+				style: {
+					width: `${navDrag.active.width}px`,
+					transform: `translate3d(${Math.round(navDrag.active.pointerX - navDrag.active.offsetX)}px, ${Math.round(navDrag.active.pointerY - navDrag.active.offsetY)}px, 0)`,
+				},
+			},
+			h('span', { className: shellStyles.navIconWrap },
+				h('i', { className: navDrag.active.item.icon }),
+			),
+			!(snapshot.viewport === 'compact' && navDrag.active.source === 'primary') && h('span', { className: shellStyles.navLabel }, navDrag.active.item.label),
+			),
+			renderGlobalChrome?.(),
+			h(PakkiOverlayHost),
+			),
 		),
-		'data-pakki-stage': 'true',
-		'data-pakki-stage-dragging': isDrawerDragging ? 'true' : 'false',
-	},
-	h('div', {
-		ref: shellElRef,
-		className: cx(shellStyles.shell, drawerOpen && shellStyles.shellLocked),
-		'data-pakki-shell': 'true',
-	},
-	h('div', {
-		className: cx(shellStyles.layout, wideLayout && shellStyles.layoutWide),
-	},
-	!isMobile && h(PakkiNavRail, {
-		snapshot,
-		actions: bridge.actions,
-		overlay,
-		navDrag,
-		onSetOverlay: setOverlay,
-		onScrollToTop: scrollToTop,
-	}),
-
-	h('main', {
-		className: cx(
-			shellStyles.centerColumn,
-			wideLayout && !isMobile && shellStyles.centerColumnWide,
-			isMobile && shellStyles.centerColumnMobile,
-		),
-		inert: drawerOpen ? true : undefined,
-	},
-	h(PakkiTopBar, {
-		snapshot,
-		actions: bridge.actions,
-		overlay,
-		onSetOverlay: setOverlay,
-		onScrollToTop: scrollToTop,
-	}),
-
-	h('div', {
-		id: 'pakki-banners-slot',
-		ref: setBannersSlotRef,
-		className: shellStyles.bannersSlot,
-	}, renderBanners?.()),
-
-	h(PakkiQuickComposer, {
-		snapshot,
-		actions: bridge.actions,
-	}),
-
-	onSlotsReady && h('div', {
-		id: 'pakki-page-slot',
-		ref: setPageSlotRef,
-		className: shellStyles.pageSlot,
-		style: matchedReactRoute ? { display: 'none' } : undefined,
-	}),
-	matchedReactRoute != null && h('div', {
-		className: shellStyles.pageSlot,
-		'data-pakki-react-route': matchedReactRoute.entry.id,
-	},
-	h(PakkiErrorBoundary, {
-		resetKey: snapshot.fullPath,
-		label: matchedReactRoute.entry.id,
-	}, matchedReactRoute.entry.render(matchedReactRoute.params, matchedReactRoute.context)),
-	),
-	),
-
-	h(PakkiErrorBoundary, {
-		resetKey: snapshot.fullPath,
-		silentFallback: true,
-		label: 'right-rail',
-	},
-	h(PakkiRightRail, {
-		snapshot,
-		actions: bridge.actions,
-		hidden: hideRightRail,
-		searchInputRef: setSearchInputRef,
-		onSetOverlay: setOverlay,
-		inert: drawerOpen ? true : undefined,
-	}),
-	),
-	),
-
-	drawerOpen && h('div', {
-		ref: dismissShieldRef,
-		className: shellStyles.stageDismissShield,
-		'data-pakki-stage-dismiss': 'true',
-		onClick: () => {
-			if (navDrag.shouldSuppressClick() || dismissDragSuppressClickRef.current) return;
-			dismissOverlay();
-		},
-	}),
-	),
-
-	isMobile && h(PakkiMobileNav, {
-		snapshot,
-		actions: bridge.actions,
-		onScrollToTop: scrollToTop,
-		inert: drawerOpen ? true : undefined,
-	}),
-	),
-
-	h(PakkiCommandPalette, {
-		isOpen: overlay.kind === 'commandPalette',
-		snapshot,
-		actions: bridge.actions,
-		wideOverride,
-		onToggleWide: toggleWide,
-		onDismiss: dismissOverlay,
-	}),
-
-	navDrag.active && h('div', {
-		ref: navDrag.setGhostRef,
-		className: cx(
-			shellStyles.navDragGhost,
-			snapshot.viewport === 'compact' && navDrag.active.source === 'primary' && shellStyles.navItemCompact,
-		),
-		'data-pakki-nav-ghost': navDrag.active.item.id,
-		style: {
-			width: `${navDrag.active.width}px`,
-			transform: `translate3d(${Math.round(navDrag.active.pointerX - navDrag.active.offsetX)}px, ${Math.round(navDrag.active.pointerY - navDrag.active.offsetY)}px, 0)`,
-		},
-	},
-	h('span', { className: shellStyles.navIconWrap },
-		h('i', { className: navDrag.active.item.icon }),
-	),
-	!(snapshot.viewport === 'compact' && navDrag.active.source === 'primary') && h('span', { className: shellStyles.navLabel }, navDrag.active.item.label),
-	),
-	renderGlobalChrome?.(),
-	h(PakkiOverlayHost),
-	),
-	),
 	);
 });

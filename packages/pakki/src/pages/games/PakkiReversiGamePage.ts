@@ -4,20 +4,11 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { url as instanceUrl } from '@@/js/config.js';
 import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
-import type { PakkiChannelConnection } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n, renderPakkiTsxWithSlots } from '../../core/runtime.js';
-import type {
-	PakkiReversiEngineHandle,
-	PakkiReversiEngineState,
-	PakkiReversiMapPreset,
-} from '../../core/types.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
-import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
 import { pakkiAlert, pakkiConfirm, pakkiPopupMenu } from '../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiAvatar } from '../../ui/PakkiAvatar.js';
@@ -29,6 +20,15 @@ import { PakkiRadios } from '../../ui/PakkiRadios.js';
 import { PakkiSwitch } from '../../ui/PakkiSwitch.js';
 import { PakkiResult, usePakkiPageMetadata } from '../shared/index.js';
 import styles from './pakki-games.module.scss';
+import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
+import type {
+	PakkiReversiEngineHandle,
+	PakkiReversiEngineState,
+	PakkiReversiMapPreset,
+} from '../../core/types.js';
+import type { PakkiChannelConnection } from '../../core/api-client.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiReversiGamePageProps = {
 	gameId: string;

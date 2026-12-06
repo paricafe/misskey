@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { usePakkiAccountDetails, usePakkiSettingsBridge } from '../../../core/settings-context.js';
@@ -16,6 +15,7 @@ import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import { PakkiResult, usePakkiPageMetadata } from '../../shared/index.js';
 import styles from './pakki-settings-account.module.scss';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiSettingsEmailPageProps = {
 	onNavigate?: (path: string) => void;

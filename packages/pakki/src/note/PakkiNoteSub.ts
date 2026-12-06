@@ -4,8 +4,6 @@
  */
 
 import { useEffect, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactNode, RefObject } from 'react';
-import type * as Misskey from 'misskey-js';
 import { notePage } from '@@/js/note.js';
 import { pakkiApi } from '../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
@@ -19,6 +17,8 @@ import { PakkiSubNoteContent } from './PakkiSubNoteContent.js';
 import { PakkiUserName } from './PakkiUserName.js';
 import { checkPakkiWordMute, usePakkiNoteContext } from './note-context.js';
 import styles from './pakki-note-sub.module.scss';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent, ReactNode, RefObject } from 'react';
 
 export type PakkiNoteSubProps = {
 	note: Misskey.entities.Note | null;

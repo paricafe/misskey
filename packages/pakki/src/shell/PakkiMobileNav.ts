@@ -4,14 +4,14 @@
  */
 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { i18n } from '../core/runtime.js';
 import { syncPointerCapture } from './drawer-gesture.js';
 import { cx, Fragment, h } from './h.js';
 import { isRouteActive, shouldHideMobileFab } from './layout-rules.js';
 import shellStyles from './pakki-shell.module.scss';
 import styles from './pakki-mobile.module.scss';
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import type { PakkiBridgeActions, PakkiSnapshot } from '../core/types.js';
-import { i18n } from '../core/runtime.js';
 
 type PakkiMobileNavProps = {
 	snapshot: PakkiSnapshot;

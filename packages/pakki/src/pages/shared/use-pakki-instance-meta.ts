@@ -4,9 +4,9 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../core/api-client.js';
 import { pakkiStorage } from '../../core/storage.js';
+import type * as Misskey from 'misskey-js';
 
 let cachedInstanceMeta: Misskey.entities.MetaLite | null = null;
 let inflightInstanceMeta: Promise<Misskey.entities.MetaLite> | null = null;

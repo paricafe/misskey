@@ -5,8 +5,6 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { lerp, remapProgress } from '../core/pakki-motion.js';
@@ -18,7 +16,6 @@ import {
 	resolveInstanceSummary,
 } from './instance-info.js';
 import { usePakkiMfmContext, usePakkiMfmNavigate } from './mfm-context.js';
-import type { PakkiMfmLocalInstanceInfo } from './mfm-context.js';
 import { computeEffectiveTriggerOpacity } from './morph-popover-portal.js';
 import {
 	computeSharedLeftAlignedTransform,
@@ -26,12 +23,15 @@ import {
 	toRelativeSlot,
 	useMorphPopover,
 } from './use-morph-popover.js';
+import styles from './pakki-instance-morph.module.scss';
 import type {
 	MorphFramePayload,
 	MorphRectBox,
 	RelativeSlotRect,
 } from './use-morph-popover.js';
-import styles from './pakki-instance-morph.module.scss';
+import type { PakkiMfmLocalInstanceInfo } from './mfm-context.js';
+import type * as Misskey from 'misskey-js';
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 
 type InstanceMorphPlan = {
 	triggerAt: RelativeSlotRect;

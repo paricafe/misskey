@@ -4,9 +4,9 @@
  */
 
 import { useEffect, useRef } from 'react';
-import type { CSSProperties, ReactElement, ReactNode } from 'react';
 import { cx, h } from '../shell/h.js';
 import styles from './pakki-condensed-line.module.scss';
+import type { CSSProperties, ReactElement, ReactNode } from 'react';
 
 export type PakkiCondensedLineProps = {
 	minScale?: number;

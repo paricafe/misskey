@@ -20,9 +20,9 @@ import {
 	PakkiSelect,
 	PakkiSwitch,
 } from '../../../ui/index.js';
-import type { PakkiSelectItem } from '../../../ui/index.js';
 import { PakkiSearchMarker } from '../shell/PakkiSearchMarker.js';
 import styles from './pakki-settings-general.module.scss';
+import type { PakkiSelectItem } from '../../../ui/index.js';
 
 const DEFAULT_MENU: readonly string[] = [
 	'notifications',
@@ -224,44 +224,44 @@ export function PakkiSettingsNavbarPage() {
 				visibleEntries.length === 0
 					? h(PakkiInfo, null, pakkiI18n.ts.none)
 					: h(PakkiDraggableList<NavbarEntry>, {
-							items: visibleEntries,
-							direction: 'vertical',
-							className: styles.navbarListStack,
-							onChange: handleReorder,
-							renderItem: (item, { index }) =>
+						items: visibleEntries,
+						direction: 'vertical',
+						className: styles.navbarListStack,
+						onChange: handleReorder,
+						renderItem: (item, { index }) =>
+							h(
+								'div',
+								{
+									className: cx(
+										styles.navbarRow,
+										item.isDivider && styles.navbarRowDivider,
+									),
+									'data-pakki-navbar-item': item.itemType,
+								},
 								h(
 									'div',
-									{
-										className: cx(
-											styles.navbarRow,
-											item.isDivider && styles.navbarRowDivider,
-										),
-										'data-pakki-navbar-item': item.itemType,
-									},
-									h(
-										'div',
-										{ className: styles.navbarRowMain },
-										h('i', {
-											className: cx('ti ti-grip-vertical', styles.navbarHandle),
-											'aria-hidden': 'true',
-										}),
-										h('i', {
-											className: item.icon,
-											'aria-hidden': 'true',
-										}),
-										h('span', null, item.title),
-									),
-									h(
-										PakkiButton,
-										{
-											danger: true,
-											ariaLabel: `${pakkiI18n.ts.remove} ${item.title}`,
-											onClick: () => handleRemoveAt(index),
-										},
-										h('i', { className: 'ti ti-x', 'aria-hidden': 'true' }),
-									),
+									{ className: styles.navbarRowMain },
+									h('i', {
+										className: cx('ti ti-grip-vertical', styles.navbarHandle),
+										'aria-hidden': 'true',
+									}),
+									h('i', {
+										className: item.icon,
+										'aria-hidden': 'true',
+									}),
+									h('span', null, item.title),
 								),
-						}),
+								h(
+									PakkiButton,
+									{
+										danger: true,
+										ariaLabel: `${pakkiI18n.ts.remove} ${item.title}`,
+										onClick: () => handleRemoveAt(index),
+									},
+									h('i', { className: 'ti ti-x', 'aria-hidden': 'true' }),
+								),
+							),
+					}),
 			),
 		),
 		h(

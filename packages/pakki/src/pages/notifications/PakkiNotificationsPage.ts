@@ -4,22 +4,18 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 import * as Misskey from 'misskey-js';
 import { connectPakkiChannel, pakkiApi, sendPakkiStream } from '../../core/api-client.js';
 import { ingestPakkiNotes } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNote } from '../../note/PakkiNote.js';
-import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
 import { pakkiAlert, pakkiPopupMenu, pakkiWaiting } from '../../overlays/PakkiOverlayHost.js';
 import { cx, Fragment, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
-import type { PakkiPageHeaderAction } from '../../ui/PakkiPageHeader.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiPullToRefresh } from '../../ui/PakkiPullToRefresh.js';
-import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import { PakkiVirtualList } from '../../ui/PakkiVirtualList.js';
 import { getPakkiScrollContainer, scrollPakkiToTop } from '../../ui/shared-gesture-state.js';
 import {
@@ -33,6 +29,10 @@ import {
 } from '../shared/index.js';
 import { PakkiNotificationItem } from './PakkiNotificationItem.js';
 import styles from './pakki-notifications.module.scss';
+import type { PakkiTab } from '../../ui/PakkiTabs.js';
+import type { PakkiPageHeaderAction } from '../../ui/PakkiPageHeader.js';
+import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiNotificationsTab = 'all' | 'mentions' | 'directNotes';
 

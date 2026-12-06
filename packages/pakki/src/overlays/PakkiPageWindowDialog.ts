@@ -10,9 +10,9 @@ import { pakkiI18n } from '../core/runtime.js';
 import { h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
 import { PakkiModalWindow } from './PakkiModalWindow.js';
-import type { PakkiModalWindowHandle } from './PakkiModalWindow.js';
 import { mountPakkiOverlay } from './PakkiOverlayHost.js';
 import styles from './pakki-overlays.module.scss';
+import type { PakkiModalWindowHandle } from './PakkiModalWindow.js';
 
 export type PakkiPageWindowDialogProps = {
 	initialPath: string;

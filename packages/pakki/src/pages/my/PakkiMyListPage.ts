@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -21,7 +19,6 @@ import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiFolder } from '../../ui/PakkiFolder.js';
 import { PakkiInput } from '../../ui/PakkiInput.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
-import type { PakkiPageHeaderAction } from '../../ui/PakkiPageHeader.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiSwitch } from '../../ui/PakkiSwitch.js';
 import {
@@ -32,6 +29,9 @@ import {
 } from '../shared/index.js';
 import { PakkiMyLoadMoreSentinel } from './my-helpers.js';
 import styles from './pakki-my.module.scss';
+import type { PakkiPageHeaderAction } from '../../ui/PakkiPageHeader.js';
+import type * as Misskey from 'misskey-js';
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiMyListPageProps = {
 	listId: string;

@@ -1,0 +1,535 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import '@/styles/pakki-base.scss';
+import '@/styles/pakki-mfm-global.scss';
+import '@pakki-icons';
+import '@/styles/pakki-fonts.scss';
+import '@/styles/pakki-theme.scss';
+import '@/styles/pakki-contrast.scss';
+import '@/styles/pakki-surfaces.scss';
+import { createElement, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createRoot } from 'react-dom/client';
+import { isSafeMode } from '@@/js/config.js';
+import type { Root } from 'react-dom/client';
+import type * as Misskey from 'misskey-js';
+import type { PakkiBridge } from '@/core/types.js';
+import type { PakkiAnnouncementItem, PakkiNotificationToastItem } from '@/overlays/index.js';
+import { setPakkiApiRuntime } from '@/core/api-client.js';
+import { setPakkiThreadConversationLookup } from '@/core/runtime.js';
+import { PakkiMfm } from '@/mfm/PakkiMfm.js';
+import {
+	PakkiAnnouncementDialog,
+	PakkiTopBanners,
+	
+	pakkiConfirm,
+	pakkiSelectDialog,
+	pakkiSuccess,
+} from '@/overlays/index.js';
+import {
+	registerPakkiBatch3Routes,
+	registerPakkiBatch4Routes,
+	registerPakkiBatch5BRoutes,
+	registerPakkiBatch5Routes,
+	registerPakkiBatch6Routes,
+	registerPakkiNotFoundRoute,
+} from '@/pages/index.js';
+import { PakkiApp } from '@/shell/PakkiApp.js';
+import { PakkiGlobalChrome } from '@/shell/PakkiGlobalChrome.js';
+import { initSwOrderListener, resolveBootLoginIdIfPresent } from '@/runtime/account-ops.js';
+import {
+	createPakkiApiRuntime,
+	disposeStream,
+	getIsStreamDisconnected,
+	initMainStreamBindings,
+	pakkiApi,
+	subscribeStreamStatus,
+} from '@/runtime/api.js';
+import { subscribeGlobalEvent } from '@/runtime/global-events.js';
+import { i18n, initI18n, resolveActiveLang } from '@/runtime/i18n.js';
+import { bindReloadBroadcastChannel } from '@/runtime/idb.js';
+import {
+	checkRestoreBackupSuggestion,
+	getPakkiPreferencesProfile,
+	getPref,
+	getShouldSuggestRestoreBackup,
+	getStoreVal,
+	hideRestoreBackupSuggestion,
+	hydrateLegacyAccountDeviceStore,
+	initLegacyDeviceLiveSync,
+	listCloudBackups,
+	restoreCloudBackup,
+	subscribeAnyPref,
+	subscribeRestoreBackupSuggestion,
+	subscribeStoreKey,
+	usePref,
+	useStoreVal,
+} from '@/runtime/preferences.js';
+import { dismissReloadSuggestion, useReloadSuggested } from '@/runtime/reload-suggest.js';
+import { bindShellScrollElement, initRouter, isTimelineRoutePath, navigateTo } from '@/runtime/router.js';
+import {
+	fetchCustomEmojisIfNeeded,
+	getAccount,
+	refreshCurrentAccount,
+	refreshInstanceIfStale,
+	restoreDesktopUiTempIfNeeded,
+	useSession,
+} from '@/runtime/session.js';
+import { pakkiStorage } from '@/runtime/storage.js';
+import { initializeSw } from '@/runtime/sw.js';
+import { initThemeRuntime, isThemePreviewMode, setPreviewTheme, subscribeThemeRuntime } from '@/runtime/theme.js';
+import { PakkiStandaloneProviders } from '@/host/PakkiStandaloneProviders.js';
+import { createStandalonePakkiBridge } from '@/host/create-pakki-bridge.js';
+import { getCachedThreadConversation } from '@/host/media-and-emoji-helpers.js';
+
+let pakkiSerifFontLoaded = false;
+
+function ensurePakkiSerifFontLoaded(): void {
+	if (pakkiSerifFontLoaded) return;
+	pakkiSerifFontLoaded = true;
+	void import('@/styles/pakki-cjk-font.css');
+}
+
+function removeSplash(): void {
+	const splash = window.document.getElementById('splash');
+	if (!splash) return;
+	splash.style.opacity = '0';
+	splash.style.pointerEvents = 'none';
+	window.setTimeout(() => {
+		splash.remove();
+	}, 1000);
+}
+
+function getOrCreateMountRoot(): HTMLElement {
+	const existing = window.document.getElementById('misskey_app');
+	if (existing) return existing;
+	const el = window.document.createElement('div');
+	el.id = 'misskey_app';
+	window.document.body.appendChild(el);
+	return el;
+}
+
+function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+	if (!(target instanceof HTMLElement)) return false;
+	const tag = target.tagName;
+	return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+function describeNotificationToast(notification: Misskey.entities.Notification): PakkiNotificationToastItem {
+	const actor = 'user' in notification && notification.user
+		? (notification.user.name || `@${notification.user.username}`)
+		: undefined;
+	const noteText = 'note' in notification && notification.note?.text ? notification.note.text : undefined;
+	switch (notification.type) {
+		case 'follow':
+			return { id: notification.id, title: actor, body: i18n.ts._notification.youWereFollowed };
+		case 'receiveFollowRequest':
+			return { id: notification.id, title: actor, body: i18n.ts._notification.youReceivedFollowRequest };
+		case 'followRequestAccepted':
+			return { id: notification.id, title: actor, body: i18n.ts._notification.yourFollowRequestAccepted };
+		case 'mention':
+			return { id: notification.id, title: actor ?? i18n.tsx._notification.youGotMention({ name: '' }).trim(), body: noteText };
+		case 'reply':
+			return { id: notification.id, title: actor ?? i18n.tsx._notification.youGotReply({ name: '' }).trim(), body: noteText };
+		case 'renote':
+			return { id: notification.id, title: actor ?? i18n.tsx._notification.youRenoted({ name: '' }).trim(), body: noteText };
+		case 'quote':
+			return { id: notification.id, title: actor ?? i18n.tsx._notification.youGotQuote({ name: '' }).trim(), body: noteText };
+		case 'reaction':
+			return {
+				id: notification.id,
+				title: actor,
+				body: `${i18n.ts.reaction}${notification.reaction ? ` ${notification.reaction}` : ''}`,
+			};
+		case 'test':
+			return { id: notification.id, title: i18n.ts._notification.testNotification };
+		default:
+			return { id: notification.id, title: actor ?? notification.type, body: noteText };
+	}
+}
+
+function PakkiStandaloneBanners() {
+	const reloadSuggested = useReloadSuggested();
+	const restoreSuggested = useSyncExternalStore(
+		subscribeRestoreBackupSuggestion,
+		getShouldSuggestRestoreBackup,
+		getShouldSuggestRestoreBackup,
+	);
+	const themePreview = useSyncExternalStore(subscribeThemeRuntime, isThemePreviewMode, isThemePreviewMode);
+	const session = useSession();
+
+	const handleRestoreBackup = useCallback(async () => {
+		try {
+			const backups = await listCloudBackups();
+			if (backups.length === 0) {
+				hideRestoreBackupSuggestion();
+				return;
+			}
+			let targetName = backups[0]?.name;
+			if (backups.length > 1) {
+				const selected = await pakkiSelectDialog<string>({
+					title: i18n.ts._preferencesBackup.selectBackupToRestore,
+					items: backups.map((item) => ({ label: item.name, value: item.name })),
+				});
+				if (selected.canceled || !selected.result) return;
+				targetName = selected.result;
+			}
+			if (!targetName) return;
+			await restoreCloudBackup(targetName);
+			await pakkiSuccess();
+			window.location.reload();
+		} catch {
+		}
+	}, []);
+
+	const bannerAnnouncements: PakkiAnnouncementItem[] = (session.account?.unreadAnnouncements ?? [])
+		.filter((item) => item.display !== 'dialog')
+		.map((item) => ({
+			id: item.id,
+			title: item.title,
+			text: item.text,
+			icon: item.icon,
+			display: item.display,
+			needConfirmationToRead: item.needConfirmationToRead,
+		}));
+
+	return createElement(PakkiTopBanners, {
+		reloadSuggestion: {
+			showing: reloadSuggested,
+			onReload: () => window.location.reload(),
+			onSkip: () => dismissReloadSuggestion(),
+		},
+		preferenceRestore: {
+			showing: restoreSuggested,
+			onRestore: () => {
+				void handleRestoreBackup();
+			},
+			onSkip: () => hideRestoreBackupSuggestion(),
+		},
+		themePreview: {
+			showing: themePreview,
+			onRestore: () => setPreviewTheme(null),
+			onOpenSettings: () => navigateTo('/settings/theme'),
+		},
+		announcements: bannerAnnouncements.length > 0
+			? {
+				items: bannerAnnouncements,
+				onNavigateAnnouncement: (id) => navigateTo(`/announcements/${id}`),
+			}
+			: undefined,
+	});
+}
+
+function PakkiStandaloneChrome({ bridge }: { bridge: PakkiBridge }) {
+	const session = useSession();
+	const notificationPosition = usePref('notificationPosition');
+	const [notifications, setNotifications] = useState<PakkiNotificationToastItem[]>([]);
+	const [dismissedDisconnect, setDismissedDisconnect] = useState(false);
+	const [activeDialogAnnouncement, setActiveDialogAnnouncement] = useState<PakkiAnnouncementItem | null>(null);
+	const shownAnnouncementIdsRef = useRef<Set<string>>(new Set());
+	const streamDisconnected = useSyncExternalStore(
+		subscribeStreamStatus,
+		getIsStreamDisconnected,
+		getIsStreamDisconnected,
+	);
+
+	useEffect(() => {
+		if (!streamDisconnected) {
+			setDismissedDisconnect(false);
+		}
+	}, [streamDisconnected]);
+
+	useEffect(() => {
+		const timers = new Set<number>();
+		const unsub = subscribeGlobalEvent('clientNotification', (notification) => {
+			if (getPref('notificationPosition') === 'close') return;
+			if (window.document.visibilityState !== 'visible') return;
+			const item = describeNotificationToast(notification);
+			setNotifications((prev) => [item, ...prev].slice(0, 3));
+			const timerId = window.setTimeout(() => {
+				timers.delete(timerId);
+				setNotifications((prev) => prev.filter((x) => x.id !== item.id));
+			}, 6000);
+			timers.add(timerId);
+		});
+		return () => {
+			unsub();
+			for (const timerId of timers) window.clearTimeout(timerId);
+			timers.clear();
+		};
+	}, []);
+
+	useEffect(() => {
+		let safemodeCount = 0;
+		let safemodeTimer: number | null = null;
+		const onKeydown = (ev: globalThis.KeyboardEvent) => {
+			if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+			if (isEditableKeyboardTarget(ev.target)) return;
+			const key = ev.key.toLowerCase();
+			if (key === 's') {
+				ev.preventDefault();
+				navigateTo('/search');
+				return;
+			}
+			if (key === 'g') {
+				safemodeCount += 1;
+				if (safemodeTimer != null) window.clearTimeout(safemodeTimer);
+				if (safemodeCount >= 5) {
+					safemodeCount = 0;
+					ev.preventDefault();
+					void pakkiConfirm({
+						type: 'warning',
+						text: i18n.ts.safeModeEnabled,
+					}).then(({ canceled }) => {
+						if (canceled) return;
+						pakkiStorage.setItem('isSafeMode', 'true');
+						window.location.reload();
+					});
+					return;
+				}
+				safemodeTimer = window.setTimeout(() => {
+					safemodeCount = 0;
+					safemodeTimer = null;
+				}, 300);
+			}
+		};
+		window.addEventListener('keydown', onKeydown);
+		return () => {
+			window.removeEventListener('keydown', onKeydown);
+			if (safemodeTimer != null) window.clearTimeout(safemodeTimer);
+		};
+	}, []);
+
+	useEffect(() => {
+		if (activeDialogAnnouncement != null) return;
+		const unreadDialogs = (session.account?.unreadAnnouncements ?? []).filter(
+			(item) => item.display === 'dialog' && !shownAnnouncementIdsRef.current.has(item.id),
+		);
+		const next = unreadDialogs[0];
+		if (next) {
+			shownAnnouncementIdsRef.current.add(next.id);
+			setActiveDialogAnnouncement({
+				id: next.id,
+				title: next.title,
+				text: next.text,
+				icon: next.icon,
+				display: next.display,
+				needConfirmationToRead: next.needConfirmationToRead,
+			});
+		}
+	}, [activeDialogAnnouncement, session.account?.unreadAnnouncements]);
+
+	useEffect(() => {
+		return subscribeGlobalEvent('announcementCreated', ({ announcement }) => {
+			if (announcement.display !== 'dialog') return;
+			if (shownAnnouncementIdsRef.current.has(announcement.id)) return;
+			shownAnnouncementIdsRef.current.add(announcement.id);
+			setActiveDialogAnnouncement({
+				id: announcement.id,
+				title: announcement.title,
+				text: announcement.text,
+				icon: announcement.icon,
+				display: announcement.display,
+				needConfirmationToRead: announcement.needConfirmationToRead,
+			});
+		});
+	}, []);
+
+	const handleExitSafeMode = useCallback(() => {
+		pakkiStorage.removeItem('isSafeMode');
+		const url = new URL(window.location.href);
+		url.searchParams.delete('safemode');
+		window.location.href = url.toString();
+	}, []);
+
+	const account = session.account;
+	return createElement(
+		'div',
+		null,
+		createElement(PakkiGlobalChrome, {
+			notifications,
+			notificationPosition,
+			streamDisconnected: streamDisconnected && !dismissedDisconnect,
+			onReloadStream: () => window.location.reload(),
+			onDismissStreamDisconnected: () => setDismissedDisconnect(true),
+			isDevBuild: _DEV_,
+			isBot: Boolean(account?.isBot),
+			isSafeMode,
+			onExitSafeMode: handleExitSafeMode,
+		}),
+		activeDialogAnnouncement
+			? createElement(PakkiAnnouncementDialog, {
+				announcement: activeDialogAnnouncement,
+				renderText: (text) => createElement(PakkiMfm, { text }),
+				onConfirmRead: async (item) => {
+					try {
+						await pakkiApi('i/read-announcement', { announcementId: item.id });
+					} catch {
+					}
+					bridge.actions.markAnnouncementReadLocally?.(item.id);
+					return true;
+				},
+				onClosed: () => setActiveDialogAnnouncement(null),
+			})
+			: null,
+	);
+}
+
+function PakkiStandaloneRoot({ bridge }: { bridge: PakkiBridge }) {
+	const selectableAll = usePref('makeEveryTextElementsSelectable');
+	const fontSize = usePref('fontSize');
+	const animation = usePref('animation');
+	const showTitlebar = usePref('showTitlebar');
+	const customCss = useStoreVal('customCss');
+
+	useEffect(() => {
+		const html = window.document.documentElement;
+		html.classList.toggle('forceSelectableAll', selectableAll);
+		for (const klass of [...html.classList.values()]) {
+			if (klass.startsWith('f-')) html.classList.remove(klass);
+		}
+		html.classList.add(`f-${fontSize}`);
+	}, [fontSize, selectableAll]);
+
+	useEffect(() => {
+		void animation;
+		void showTitlebar;
+		void customCss;
+	}, [animation, customCss, showTitlebar]);
+
+	return createElement(PakkiApp, {
+		bridge,
+		onSlotsReady: (slots) => {
+			bindShellScrollElement(slots.page?.parentElement ?? null);
+		},
+		renderRouteProviders: (children) => createElement(PakkiStandaloneProviders, null, children),
+		renderBanners: () => createElement(PakkiStandaloneBanners),
+		renderGlobalChrome: () => createElement(PakkiStandaloneChrome, { bridge }),
+	});
+}
+
+async function bootPakki(): Promise<void> {
+	if (restoreDesktopUiTempIfNeeded()) return;
+	bindReloadBroadcastChannel();
+	initLegacyDeviceLiveSync();
+	initSwOrderListener();
+	if (await resolveBootLoginIdIfPresent()) return;
+
+	const html = window.document.documentElement;
+	html.setAttribute('lang', resolveActiveLang());
+
+	await Promise.all([initI18n(), hydrateLegacyAccountDeviceStore()]);
+
+	setPakkiApiRuntime(createPakkiApiRuntime());
+	setPakkiThreadConversationLookup(getCachedThreadConversation);
+	initRouter();
+	initThemeRuntime(() => isTimelineRoutePath());
+
+	if (getPref('pakkiFont') === 'serif') {
+		ensurePakkiSerifFontLoaded();
+	}
+	const unsubFontPref = subscribeAnyPref(() => {
+		if (getPref('pakkiFont') === 'serif') {
+			ensurePakkiSerifFontLoaded();
+		}
+	});
+
+	const isSignedIn = () => getAccount() != null;
+	const routeDisposers = [
+		registerPakkiBatch3Routes({
+			isSignedIn,
+			getChatAvailability: () => getAccount()?.policies?.chatAvailability,
+			onNavigate: navigateTo,
+		}),
+		registerPakkiBatch4Routes({
+			isSignedIn,
+			onNavigate: navigateTo,
+		}),
+		registerPakkiBatch5Routes({
+			isSignedIn,
+			onNavigate: navigateTo,
+		}),
+		registerPakkiBatch5BRoutes({
+			isSignedIn,
+			isAdmin: () => Boolean(getAccount()?.isAdmin),
+			isModerator: () => Boolean(getAccount()?.isAdmin || getAccount()?.isModerator),
+			canManageCustomEmojis: () => Boolean(getAccount()?.isAdmin || getAccount()?.policies?.canManageCustomEmojis),
+			canManageAvatarDecorations: () => Boolean(getAccount()?.isAdmin || getAccount()?.policies?.canManageAvatarDecorations),
+			onNavigate: navigateTo,
+		}),
+		registerPakkiBatch6Routes({
+			isSignedIn,
+			onNavigate: navigateTo,
+		}),
+		registerPakkiNotFoundRoute({
+			onNavigate: navigateTo,
+		}),
+	];
+
+	const bridge = createStandalonePakkiBridge();
+
+	let autoBackupTimer: number | null = null;
+	const clearAutoBackupTimer = () => {
+		if (autoBackupTimer != null) {
+			window.clearTimeout(autoBackupTimer);
+			autoBackupTimer = null;
+		}
+	};
+	const scheduleAutoCloudBackup = () => {
+		clearAutoBackupTimer();
+		if (!getStoreVal('enablePreferencesAutoCloudBackup') || !getAccount()) return;
+		autoBackupTimer = window.setTimeout(() => {
+			autoBackupTimer = null;
+			if (!getStoreVal('enablePreferencesAutoCloudBackup') || !getAccount()) return;
+			const profile = getPakkiPreferencesProfile();
+			void pakkiApi('i/registry/set', {
+				scope: ['client', 'preferences', 'backups'],
+				key: profile.name || 'Pakki Default',
+				value: profile,
+			}).catch(() => {});
+		}, 2500);
+	};
+	const unsubAutoBackupPref = subscribeAnyPref(scheduleAutoCloudBackup);
+	const unsubAutoBackupToggle = subscribeStoreKey('enablePreferencesAutoCloudBackup', scheduleAutoCloudBackup);
+
+	const mountEl = getOrCreateMountRoot();
+	const reactRoot: Root = createRoot(mountEl);
+	reactRoot.render(createElement(PakkiStandaloneRoot, { bridge }));
+
+	window.onerror = null;
+	window.onunhandledrejection = null;
+	removeSplash();
+
+	const runPostMount = () => {
+		void refreshInstanceIfStale();
+		void fetchCustomEmojisIfNeeded();
+		const current = getAccount();
+		if (current?.token) {
+			void refreshCurrentAccount();
+			void checkRestoreBackupSuggestion(current.createdAt);
+		}
+		initMainStreamBindings();
+		initializeSw();
+	};
+	if (typeof window.requestIdleCallback === 'function') {
+		window.requestIdleCallback(runPostMount, { timeout: 1000 });
+	} else {
+		window.setTimeout(runPostMount, 0);
+	}
+
+	window.addEventListener('beforeunload', () => {
+		clearAutoBackupTimer();
+		unsubFontPref();
+		unsubAutoBackupPref();
+		unsubAutoBackupToggle();
+		for (const disposeRoute of routeDisposers) disposeRoute();
+		disposeStream();
+		bridge.dispose();
+		reactRoot.unmount();
+		setPakkiApiRuntime(null);
+	});
+}
+
+void bootPakki();

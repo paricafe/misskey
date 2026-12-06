@@ -16,7 +16,6 @@ import {
 	useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
 import { cx, h } from '../shell/h.js';
@@ -25,7 +24,6 @@ import {
 	getPakkiFixedContainer,
 	resolvePakkiModalType,
 } from './overlay-position.js';
-import type { PakkiModalAnchor, PakkiModalPreferType, PakkiModalType } from './overlay-position.js';
 import {
 	acquirePakkiFocusTrap,
 	claimPakkiZIndex,
@@ -33,8 +31,10 @@ import {
 	isTopPakkiFocusTrap,
 	lockPakkiBodyScroll,
 } from './overlay-stack.js';
-import type { PakkiZPriority } from './overlay-stack.js';
 import styles from './pakki-overlays.module.scss';
+import type { PakkiModalAnchor, PakkiModalPreferType, PakkiModalType } from './overlay-position.js';
+import type { PakkiZPriority } from './overlay-stack.js';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 const PakkiInModalContext = createContext(false);
 

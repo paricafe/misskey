@@ -4,15 +4,12 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ChangeEvent, CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { host as configHost, url as configUrl } from '@@/js/config.js';
 import { dateTimeFormat } from '@@/js/intl-const.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { ingestPakkiNotes, ingestPakkiUsers } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../../core/runtime.js';
-import type { PakkiSnapshot, PakkiUserSummary } from '../../core/types.js';
 import { PakkiAcct } from '../../mfm/PakkiAcct.js';
 import { PakkiMfm } from '../../mfm/PakkiMfm.js';
 import { PakkiMention, PakkiTime } from '../../mfm/PakkiMfmLeafNodes.js';
@@ -22,7 +19,6 @@ import { PakkiNote } from '../../note/PakkiNote.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
 import { usePakkiNoteContext } from '../../note/note-context.js';
 import { formatPakkiNumber } from '../../note/pakki-note-actions.js';
-import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
 import { pakkiApiWithDialog, pakkiPopupMenu, pakkiToast } from '../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiAvatar } from '../../ui/PakkiAvatar.js';
@@ -44,6 +40,10 @@ import {
 	resolvePakkiUserViewer,
 } from './PakkiUserTabs.js';
 import styles from './pakki-user.module.scss';
+import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
+import type { PakkiSnapshot, PakkiUserSummary } from '../../core/types.js';
+import type * as Misskey from 'misskey-js';
+import type { ChangeEvent, CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiBirthdayParts = {
 	year: number;

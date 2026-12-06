@@ -7,9 +7,7 @@
 
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type * as Misskey from 'misskey-js';
 import {
 	PakkiApp,
 	PakkiSettingsProvider,
@@ -21,10 +19,12 @@ import {
 	setPakkiApiRuntime,
 	setPakkiI18n,
 } from '../src/index.js';
+import { createTestPakkiI18n } from './test-i18n.js';
+import type { Root } from 'react-dom/client';
+import type * as Misskey from 'misskey-js';
 import type { PakkiApiRuntime, PakkiChannelConnection } from '../src/core/api-client.js';
 import type { PakkiSettingsHostBridge } from '../src/core/settings-context.js';
 import type { PakkiBridge, PakkiBridgeActions, PakkiSnapshot } from '../src/core/types.js';
-import { createTestPakkiI18n } from './test-i18n.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

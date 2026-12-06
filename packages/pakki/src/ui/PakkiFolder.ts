@@ -10,11 +10,11 @@ import {
 	useRef,
 	useState,
 } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
 import { cx, h } from '../shell/h.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
 import { PakkiStickyContainer } from './PakkiStickyContainer.js';
 import styles from './pakki-ui-form.module.scss';
+import type { CSSProperties, ReactNode } from 'react';
 
 export type PakkiFolderProps = {
 	defaultOpen?: boolean;

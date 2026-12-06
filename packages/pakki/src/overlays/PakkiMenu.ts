@@ -31,24 +31,6 @@ import {
 	computePakkiPredictionConePolygonWithY,
 	computePakkiSubmenuPosition,
 } from './overlay-position.js';
-import type {
-	PakkiMenuAction,
-	PakkiMenuAnchorItem,
-	PakkiMenuButtonItem,
-	PakkiMenuComponentItem,
-	PakkiMenuDividerItem,
-	PakkiMenuItem,
-	PakkiMenuItemInput,
-	PakkiMenuLabelItem,
-	PakkiMenuLinkItem,
-	PakkiMenuParentItem,
-	PakkiMenuPendingItem,
-	PakkiMenuRadioItem,
-	PakkiMenuRadioOptionItem,
-	PakkiMenuRadioValue,
-	PakkiMenuSwitchItem,
-	PakkiMenuUserItem,
-} from './pakki-menu-types.js';
 export type {
 	PakkiMenuAction,
 	PakkiMenuAnchorItem,
@@ -68,6 +50,24 @@ export type {
 	PakkiMenuUserItem,
 } from './pakki-menu-types.js';
 import styles from './pakki-overlays.module.scss';
+import type {
+	PakkiMenuAction,
+	PakkiMenuAnchorItem,
+	PakkiMenuButtonItem,
+	PakkiMenuComponentItem,
+	PakkiMenuDividerItem,
+	PakkiMenuItem,
+	PakkiMenuItemInput,
+	PakkiMenuLabelItem,
+	PakkiMenuLinkItem,
+	PakkiMenuParentItem,
+	PakkiMenuPendingItem,
+	PakkiMenuRadioItem,
+	PakkiMenuRadioOptionItem,
+	PakkiMenuRadioValue,
+	PakkiMenuSwitchItem,
+	PakkiMenuUserItem,
+} from './pakki-menu-types.js';
 
 export type PakkiMenuProps = {
 	items: readonly PakkiMenuItemInput[];

@@ -11,10 +11,10 @@ import {
 	useRef,
 	useState,
 } from 'react';
-import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode, TouchEvent } from 'react';
 import { cx, h } from '../shell/h.js';
 import { PakkiTooltipPortal, useAdaptiveBorderColor } from './shared-gesture-state.js';
 import styles from './pakki-ui-form.module.scss';
+import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode, TouchEvent } from 'react';
 
 export type PakkiRangeProps = {
 	value: number;

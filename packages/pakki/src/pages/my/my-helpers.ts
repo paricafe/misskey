@@ -4,23 +4,18 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../core/api-client.js';
 import { ingestPakkiUsers } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { useOptionalPakkiSettingsBridge, usePakkiAccountDetails } from '../../core/settings-context.js';
 import { pakkiStorage } from '../../core/storage.js';
-import type { PakkiBridge } from '../../core/types.js';
 import { PakkiMfm } from '../../mfm/PakkiMfm.js';
 import { PakkiTime } from '../../mfm/PakkiMfmLeafNodes.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
 import { formatPakkiNumber } from '../../note/pakki-note-actions.js';
 import { PakkiModalWindow } from '../../overlays/PakkiModalWindow.js';
-import type { PakkiModalWindowHandle } from '../../overlays/PakkiModalWindow.js';
 import { mountPakkiOverlay } from '../../overlays/PakkiOverlayHost.js';
-import type { PakkiTipKey } from '../../overlays/PakkiTip.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiAvatar } from '../../ui/PakkiAvatar.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
@@ -30,6 +25,11 @@ import { PakkiSwitch } from '../../ui/PakkiSwitch.js';
 import { PakkiTextarea } from '../../ui/PakkiTextarea.js';
 import { getPakkiScrollContainer } from '../../ui/shared-gesture-state.js';
 import styles from './pakki-my.module.scss';
+import type { PakkiTipKey } from '../../overlays/PakkiTip.js';
+import type { PakkiModalWindowHandle } from '../../overlays/PakkiModalWindow.js';
+import type { PakkiBridge } from '../../core/types.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 const DISMISSED_TIPS_STORAGE_KEY = 'pakki:dismissedTips';
 

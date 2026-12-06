@@ -4,13 +4,10 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiI18n } from '../core/runtime.js';
 import { pakkiStorage } from '../core/storage.js';
 import { formatPakkiBytes } from '../note/note-context.js';
 import { PakkiModalWindow } from '../overlays/PakkiModalWindow.js';
-import type { PakkiModalWindowHandle } from '../overlays/PakkiModalWindow.js';
 import {
 	pakkiConfirm,
 	pakkiContextMenu,
@@ -22,9 +19,12 @@ import { PakkiButton } from '../ui/PakkiButton.js';
 import { useResolvedPakkiDriveContext } from './PakkiDriveProvider.js';
 import { PakkiUploaderItems } from './PakkiUploaderItems.js';
 import { getDefaultPakkiDriveLaunchers } from './drive-types.js';
-import type { PakkiUploadItem, PakkiUploaderFeatures } from './drive-types.js';
 import { usePakkiUploader } from './use-pakki-uploader.js';
 import styles from './pakki-uploader.module.scss';
+import type { PakkiUploadItem, PakkiUploaderFeatures } from './drive-types.js';
+import type { PakkiModalWindowHandle } from '../overlays/PakkiModalWindow.js';
+import type * as Misskey from 'misskey-js';
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 
 const DISMISSED_TIPS_STORAGE_KEY = 'pakki:dismissedTips';
 

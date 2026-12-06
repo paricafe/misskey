@@ -6,8 +6,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Root } from 'react-dom/client';
-import type * as Misskey from 'misskey-js';
 import {
 	PakkiHostProvider,
 	PakkiMfmProvider,
@@ -18,7 +16,6 @@ import {
 	setPakkiI18n,
 	setPakkiMotionEnabledGetter,
 } from '../src/index.js';
-import type { PakkiBridge, PakkiSnapshot } from '../src/index.js';
 import {
 	DEFAULT_EMOJIS,
 	PakkiEmojiPicker,
@@ -41,8 +38,11 @@ import {
 	setPakkiEmojiPickerRuntime,
 	updatePakkiRecentlyUsedEmojis,
 } from '../src/emoji/index.js';
-import type { PakkiEmojiPickerHandle } from '../src/emoji/index.js';
 import { createTestPakkiI18n } from './test-i18n.js';
+import type { Root } from 'react-dom/client';
+import type * as Misskey from 'misskey-js';
+import type { PakkiBridge, PakkiSnapshot } from '../src/index.js';
+import type { PakkiEmojiPickerHandle } from '../src/emoji/index.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

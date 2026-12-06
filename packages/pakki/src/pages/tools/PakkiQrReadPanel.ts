@@ -4,14 +4,12 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ChangeEvent } from 'react';
 import * as Misskey from 'misskey-js';
 import { maybeMakeRelative } from '@@/js/url.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../../core/runtime.js';
 import { useOptionalPakkiSettingsBridge } from '../../core/settings-context.js';
-import type { PakkiQrScannerHandle } from '../../core/settings-context.js';
 import { PakkiMfm } from '../../mfm/PakkiMfm.js';
 import { PakkiCode } from '../../mfm/PakkiMfmLeafNodes.js';
 import { parseMfmCached, resolveMfmLocalUrl, usePakkiMfmContext } from '../../mfm/mfm-context.js';
@@ -25,11 +23,13 @@ import { PakkiFolder } from '../../ui/PakkiFolder.js';
 import { PakkiInfo } from '../../ui/PakkiInfo.js';
 import { PakkiStickyContainer } from '../../ui/PakkiStickyContainer.js';
 import { PakkiTabs } from '../../ui/PakkiTabs.js';
-import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import { PakkiResult, PakkiUserCard } from '../shared/index.js';
 import { extractUrlFromMfm, isRemoteHandleCandidate, isSafeHttpUrl } from './tools-helpers.js';
-import type { PakkiApShowResponse } from './tools-helpers.js';
 import styles from './pakki-tools.module.scss';
+import type { PakkiApShowResponse } from './tools-helpers.js';
+import type { PakkiTab } from '../../ui/PakkiTabs.js';
+import type { PakkiQrScannerHandle } from '../../core/settings-context.js';
+import type { ChangeEvent } from 'react';
 
 const LIST_RERENDER_INTERVAL_MS = 1500;
 const MAX_TRACKED_URIS = 30;

@@ -4,16 +4,16 @@
  */
 
 import { useCallback, useRef, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiI18n, renderPakkiTsxWithSlots } from '../core/runtime.js';
 import { PakkiAcct } from '../mfm/PakkiAcct.js';
 import { h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
 import { PakkiTextarea } from '../ui/PakkiTextarea.js';
 import { PakkiModalWindow } from './PakkiModalWindow.js';
-import type { PakkiModalWindowHandle } from './PakkiModalWindow.js';
 import { mountPakkiOverlay, pakkiAlert, pakkiApiWithDialog } from './PakkiOverlayHost.js';
 import styles from './pakki-overlays.module.scss';
+import type { PakkiModalWindowHandle } from './PakkiModalWindow.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiAbuseReportDialogProps = {
 	user: Misskey.entities.UserLite;

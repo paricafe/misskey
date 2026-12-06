@@ -4,13 +4,11 @@
  */
 
 import { useCallback, useMemo } from 'react';
-import type * as Misskey from 'misskey-js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { pakkiPopupMenu } from '../../overlays/PakkiOverlayHost.js';
 import { h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
-import type { PakkiPageHeaderAction } from '../../ui/PakkiPageHeader.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import {
 	PakkiNotesTimeline,
@@ -19,6 +17,8 @@ import {
 	usePakkiPaginator,
 } from '../shared/index.js';
 import styles from './pakki-discovery.module.scss';
+import type { PakkiPageHeaderAction } from '../../ui/PakkiPageHeader.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiTagPageProps = {
 	tag: string;

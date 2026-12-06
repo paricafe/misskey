@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApiGet } from '../../../core/api-client.js';
 import { useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../../../core/runtime.js';
@@ -13,9 +11,7 @@ import { usePakkiAccountDetails } from '../../../core/settings-context.js';
 import { PakkiMfm } from '../../../mfm/PakkiMfm.js';
 import { PakkiLink } from '../../../mfm/PakkiMfmLeafNodes.js';
 import { usePakkiMfmContext } from '../../../mfm/mfm-context.js';
-import type { PakkiMenuItemInput } from '../../../overlays/PakkiMenu.js';
 import { PakkiModalWindow } from '../../../overlays/PakkiModalWindow.js';
-import type { PakkiModalWindowHandle } from '../../../overlays/PakkiModalWindow.js';
 import { mountPakkiOverlay, pakkiPopupMenu, pakkiToast } from '../../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
@@ -25,6 +21,10 @@ import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiResult } from '../../shared/PakkiResult.js';
 import styles from '../pakki-community.module.scss';
+import type { PakkiModalWindowHandle } from '../../../overlays/PakkiModalWindow.js';
+import type { PakkiMenuItemInput } from '../../../overlays/PakkiMenu.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 function normalizeEmojiCategory(raw: string | null | undefined): string | null {
 	if (!raw || raw === 'null') return null;

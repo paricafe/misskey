@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { versatileLang } from '@@/js/intl-const.js';
 import { maybeMakeRelative } from '@@/js/url.js';
 import { pakkiApi } from '../core/api-client.js';
@@ -22,8 +20,10 @@ import {
 	transformPakkiPlayerUrl,
 	usePakkiNoteContext,
 } from './note-context.js';
-import type { PakkiNoteSimpleRenderer, PakkiUrlPreviewSummary } from './note-context.js';
 import styles from './pakki-url-preview.module.scss';
+import type { PakkiNoteSimpleRenderer, PakkiUrlPreviewSummary } from './note-context.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 const ALLOWED_PLAYER_PERMISSIONS = new Set([
 	'autoplay',

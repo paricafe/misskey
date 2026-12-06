@@ -9,8 +9,8 @@ import { appendQuery, maybeMakeRelative, parseUrlForDisplay, query, safeURIDecod
 import { acct, userName, userPage } from '@@/js/user.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { parsePakkiRouteContext } from '../../core/route-registry.js';
-import type { PakkiPageMetadataInput } from '../../core/types.js';
 import { stripQueryAndHash } from '../../shell/layout-rules.js';
+import type { PakkiPageMetadataInput } from '../../core/types.js';
 
 export {
 	acct,

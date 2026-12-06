@@ -4,12 +4,9 @@
  */
 
 import { useMemo, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
-import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
 import { pakkiAlert, pakkiPopupMenu } from '../../overlays/PakkiOverlayHost.js';
 import { PakkiSystemIcon } from '../../overlays/PakkiSystemIcon.js';
-import type { PakkiSystemIconType } from '../../overlays/PakkiSystemIcon.js';
 import { h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiFolder } from '../../ui/PakkiFolder.js';
@@ -17,8 +14,11 @@ import { PakkiKeyValue } from '../../ui/PakkiFormPrimitives.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiSelect } from '../../ui/PakkiSelect.js';
 import { PakkiResult, usePakkiPageMetadata } from '../shared/index.js';
-import type { PakkiResultType } from '../shared/index.js';
 import styles from './pakki-creative.module.scss';
+import type { PakkiResultType } from '../shared/index.js';
+import type { PakkiSystemIconType } from '../../overlays/PakkiSystemIcon.js';
+import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export function PakkiDebugPage() {
 	const bridge = useOptionalPakkiBridge();

@@ -4,12 +4,12 @@
  */
 
 import { useMemo } from 'react';
-import type * as Misskey from 'misskey-js';
 import { h } from '../../../shell/h.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
 import { PakkiUserList } from '../../shared/PakkiUserCard.js';
 import { decodePathSegment, usePakkiPageMetadata } from '../../shared/route-url.js';
 import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiUserTagPageProps = {
 	tag: string;

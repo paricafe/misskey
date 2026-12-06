@@ -4,14 +4,6 @@
  */
 
 import { Fragment, useCallback, useEffect, useId, useState } from 'react';
-import type {
-	ChangeEvent,
-	CSSProperties,
-	DragEvent,
-	KeyboardEvent,
-	MouseEvent as ReactMouseEvent,
-	ReactNode,
-} from 'react';
 import { useOptionalPakkiBridge } from '../core/host-context.js';
 import { isPakkiLockedPrefKey } from '../core/pakki-locks.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../core/runtime.js';
@@ -21,6 +13,14 @@ import { cx, h } from '../shell/h.js';
 import { PakkiButton } from './PakkiButton.js';
 import { PakkiCondensedLine } from './PakkiCondensedLine.js';
 import styles from './pakki-form-primitives.module.scss';
+import type {
+	ChangeEvent,
+	CSSProperties,
+	DragEvent,
+	KeyboardEvent,
+	MouseEvent as ReactMouseEvent,
+	ReactNode,
+} from 'react';
 
 export type PakkiFormSectionProps = {
 	first?: boolean;

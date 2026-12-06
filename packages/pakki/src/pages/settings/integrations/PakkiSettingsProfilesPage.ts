@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
 import { pakkiI18n } from '../../../core/runtime.js';
 import {
 	useOptionalPakkiSettingsBridge,
@@ -21,6 +20,7 @@ import {
 } from '../../../ui/index.js';
 import { PakkiResult, usePakkiPageMetadata } from '../../shared/index.js';
 import styles from './pakki-settings-integrations.module.scss';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 type CloudBackupItem = {
 	name: string;

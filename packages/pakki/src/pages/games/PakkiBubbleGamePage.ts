@@ -4,16 +4,9 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent, TouchEvent as ReactTouchEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApiGet } from '../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { copyPakkiClipboardText, pakkiI18n, renderPakkiTsxWithSlots } from '../../core/runtime.js';
-import type {
-	PakkiBubbleGameController,
-	PakkiBubbleGameMode,
-	PakkiBubbleGameState,
-} from '../../core/types.js';
 import { pakkiConfirm } from '../../overlays/PakkiOverlayHost.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
 import { cx, h } from '../../shell/h.js';
@@ -27,6 +20,13 @@ import { PakkiSelect } from '../../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../../ui/PakkiSwitch.js';
 import { pakkiPlayPlusOneEffect, usePakkiPageMetadata } from '../shared/index.js';
 import styles from './pakki-games.module.scss';
+import type {
+	PakkiBubbleGameController,
+	PakkiBubbleGameMode,
+	PakkiBubbleGameState,
+} from '../../core/types.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent, TouchEvent as ReactTouchEvent } from 'react';
 
 function getScoreUnit(mode: PakkiBubbleGameMode): string {
 	if (mode === 'yen') return '円';

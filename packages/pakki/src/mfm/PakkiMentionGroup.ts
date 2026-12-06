@@ -5,25 +5,25 @@
 
 import { useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import type { MouseEvent as ReactMouseEvent } from 'react';
 import { getPakkiCopy } from '../core/pakki-copy.js';
 import { lerp, remapProgress } from '../core/pakki-motion.js';
 import { cx, Fragment, h } from '../shell/h.js';
 import { toUnicodeHost } from './instance-info.js';
 import { resolveMfmLocalHost, usePakkiMfmContext, usePakkiMfmNavigate } from './mfm-context.js';
-import type { PakkiMfmNavigationBehavior } from './mfm-context.js';
 import {
 	computeClockwiseAvatarFanTransform,
 	computeSharedSlotTransform,
 	toRelativeSlot,
 	useMorphPopover,
 } from './use-morph-popover.js';
+import styles from './pakki-mention-group.module.scss';
+import type { PakkiMfmNavigationBehavior } from './mfm-context.js';
 import type {
 	MorphFramePayload,
 	MorphRectBox,
 	RelativeSlotRect,
 } from './use-morph-popover.js';
-import styles from './pakki-mention-group.module.scss';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiMentionGroupMember = {
 	username: string;

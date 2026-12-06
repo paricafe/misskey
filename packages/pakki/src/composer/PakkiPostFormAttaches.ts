@@ -4,21 +4,11 @@
  */
 
 import { useCallback, useRef, useState } from 'react';
-import type {
-	CSSProperties,
-	DragEvent as ReactDragEvent,
-	KeyboardEvent as ReactKeyboardEvent,
-	MouseEvent as ReactMouseEvent,
-} from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../core/api-client.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { getDefaultPakkiDriveLaunchers } from '../drive/drive-types.js';
-import type { PakkiUploadItem, PakkiUploaderController } from '../drive/drive-types.js';
 import { PakkiDriveFileThumbnail } from '../note/PakkiDriveFileThumbnail.js';
 import { formatPakkiBytes, getPakkiMediaType, isPakkiPreviewableMime } from '../note/note-context.js';
-import type { PakkiLightboxContent } from '../overlays/PakkiMediaLightbox.js';
-import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
 import {
 	pakkiConfirm,
 	pakkiContextMenu,
@@ -34,6 +24,16 @@ import { PakkiButton } from '../ui/PakkiButton.js';
 import { PakkiCondensedLine } from '../ui/PakkiCondensedLine.js';
 import { PakkiLoading } from '../ui/PakkiLoading.js';
 import styles from './pakki-post-form-attaches.module.scss';
+import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
+import type { PakkiLightboxContent } from '../overlays/PakkiMediaLightbox.js';
+import type { PakkiUploadItem, PakkiUploaderController } from '../drive/drive-types.js';
+import type * as Misskey from 'misskey-js';
+import type {
+	CSSProperties,
+	DragEvent as ReactDragEvent,
+	KeyboardEvent as ReactKeyboardEvent,
+	MouseEvent as ReactMouseEvent,
+} from 'react';
 
 export type PakkiPostFormAttachesProps = {
 	files: Misskey.entities.DriveFile[];

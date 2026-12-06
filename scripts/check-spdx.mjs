@@ -30,8 +30,6 @@ const TARGET_DIRECTORIES = [
 	'packages/frontend-embed/src',
 	'packages/pakki/src',
 	'packages/pakki/test',
-	'packages/pakki-standalone/src',
-	'packages/pakki-standalone/test',
 	'packages/icons-subsetter/src',
 	'packages/misskey-bubble-game/src',
 	'packages/misskey-reversi/src',

@@ -4,10 +4,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
-import type { PakkiChannelConnection } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n, renderPakkiTsxWithSlots } from '../../core/runtime.js';
 import { PakkiTime } from '../../mfm/PakkiMfmLeafNodes.js';
@@ -20,8 +17,11 @@ import { PakkiFolder } from '../../ui/PakkiFolder.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiResult, usePakkiPageMetadata, usePakkiPaginator } from '../shared/index.js';
-import type { PakkiPaginatorHandle } from '../shared/index.js';
 import styles from './pakki-games.module.scss';
+import type { PakkiPaginatorHandle } from '../shared/index.js';
+import type { PakkiChannelConnection } from '../../core/api-client.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 function renderGamesList(
 	paginator: PakkiPaginatorHandle<Misskey.entities.ReversiGameLite>,

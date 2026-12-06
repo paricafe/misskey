@@ -4,13 +4,13 @@
  */
 
 import { useCallback, useMemo } from 'react';
-import type { CSSProperties, MouseEvent } from 'react';
 import { extractAvgColorFromBlurhash } from '@@/js/extract-avg-color-from-blurhash.js';
 import { cx, h } from '../shell/h.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
 import { PakkiUserOnlineIndicator } from './PakkiUserOnlineIndicator.js';
 import styles from './pakki-ui-layout.module.scss';
+import type { CSSProperties, MouseEvent } from 'react';
 
 export type PakkiAvatarDecorationItem = {
 	url: string;

@@ -4,11 +4,9 @@
  */
 
 import { useCallback, useMemo, useRef, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { PakkiModalWindow } from '../../../overlays/PakkiModalWindow.js';
-import type { PakkiModalWindowHandle } from '../../../overlays/PakkiModalWindow.js';
 import { mountPakkiOverlay, pakkiAlert, pakkiWaiting } from '../../../overlays/PakkiOverlayHost.js';
 import { h } from '../../../shell/h.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
@@ -23,6 +21,8 @@ import {
 	useRefreshInstanceMeta,
 } from './admin-config-helpers.js';
 import styles from './pakki-admin-config.module.scss';
+import type { PakkiModalWindowHandle } from '../../../overlays/PakkiModalWindow.js';
+import type * as Misskey from 'misskey-js';
 
 type UseMode = 'single' | 'group' | 'open';
 type ScaleMode = 'small' | 'medium' | 'large';

@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ChangeEvent as ReactChangeEvent, ClipboardEvent as ReactClipboardEvent, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
-import type * as Misskey from 'misskey-js';
 import { PakkiAutocompleteController } from '../../composer/autocomplete-controller.js';
 import { pakkiApi, pakkiUploadFile, subscribePakkiNote } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
@@ -15,10 +13,8 @@ import { checkPakkiDragDataType, chooseDriveFile, chooseFileFromUrl, getPakkiDra
 import { PakkiEmojiPicker } from '../../emoji/index.js';
 import { PakkiUserName } from '../../note/index.js';
 import { pakkiAlert, pakkiConfirm, pakkiPopupMenu, pakkiToast } from '../../overlays/index.js';
-import type { PakkiMenuItemInput } from '../../overlays/index.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiButton, PakkiInfo, PakkiInput, PakkiLoading, PakkiPageWithHeader, PakkiSwitch, PakkiTextarea, getPakkiScrollContainer } from '../../ui/index.js';
-import type { PakkiPageHeaderAction, PakkiPageMetadata, PakkiTab } from '../../ui/index.js';
 import { PakkiDateSeparator, PakkiResult, PakkiUserCardMini, computeDateSeparatorPair, usePakkiPageMetadata, userPage } from '../shared/index.js';
 import { PakkiChatMessageItem } from './PakkiChatMessageItem.js';
 import {
@@ -28,8 +24,12 @@ import {
 	resolvePickedChatUser, searchUnifiedChatMessages, sendChatRoomMessage, serializeDirectParticipantsParam,
 	subscribeChatRoomRealtime, toChatErrorMessage, viewerToUserLite, writeChatDraft,
 } from './pakki-chat-types.js';
-import type { PakkiChatRoomTab, PakkiUnifiedChatMessage } from './pakki-chat-types.js';
 import styles from './pakki-chat.module.scss';
+import type { PakkiChatRoomTab, PakkiUnifiedChatMessage } from './pakki-chat-types.js';
+import type { PakkiPageHeaderAction, PakkiPageMetadata, PakkiTab } from '../../ui/index.js';
+import type { PakkiMenuItemInput } from '../../overlays/index.js';
+import type * as Misskey from 'misskey-js';
+import type { ChangeEvent as ReactChangeEvent, ClipboardEvent as ReactClipboardEvent, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 export type PakkiChatRoomPageProps = {
 	userId?: string;

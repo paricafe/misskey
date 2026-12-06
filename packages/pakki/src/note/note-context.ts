@@ -13,20 +13,20 @@ import {
 	useRef,
 	useState,
 } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactNode, RefObject } from 'react';
 import * as mfm from 'mfm-js';
-import type * as Misskey from 'misskey-js';
 import { shouldCollapsed } from '@@/js/collapsed.js';
 import { hostname as configHostname, prefersReducedMotion } from '@@/js/config.js';
 import { FILE_TYPE_BROWSERSAFE } from '@@/js/const.js';
 import { getScrollContainer } from '@@/js/scroll.js';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { easeOutQuart, runPakkiTween, shouldAnimatePakki } from '../core/pakki-motion.js';
-import type { PakkiMotionHandle } from '../core/pakki-motion.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { parseMfmCached, usePakkiMfmContext } from '../mfm/mfm-context.js';
-import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
 import { pakkiConfirm } from '../overlays/PakkiOverlayHost.js';
+import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
+import type { PakkiMotionHandle } from '../core/pakki-motion.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent, ReactNode, RefObject } from 'react';
 
 export type PakkiUrlPreviewPlayer = {
 	url: string | null;

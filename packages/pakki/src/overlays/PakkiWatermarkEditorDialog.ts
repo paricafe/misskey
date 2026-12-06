@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
 import { url as configUrl } from '@@/js/config.js';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
@@ -18,7 +17,6 @@ import { PakkiInput } from '../ui/PakkiInput.js';
 import { PakkiRange } from '../ui/PakkiRange.js';
 import { PakkiSwitch } from '../ui/PakkiSwitch.js';
 import { PakkiModalWindow } from './PakkiModalWindow.js';
-import type { PakkiModalWindowHandle } from './PakkiModalWindow.js';
 import {
 	mountPakkiOverlay,
 	pakkiAlert,
@@ -27,13 +25,15 @@ import {
 	pakkiPopupMenu,
 } from './PakkiOverlayHost.js';
 import { renderWatermarkToCanvas } from './pakki-media-renderers.js';
+import styles from './pakki-overlays.module.scss';
 import type {
 	PakkiWatermarkAlign,
 	PakkiWatermarkLayer,
 	PakkiWatermarkLayers,
 	PakkiWatermarkPreset,
 } from './pakki-media-renderers.js';
-import styles from './pakki-overlays.module.scss';
+import type { PakkiModalWindowHandle } from './PakkiModalWindow.js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 function genId(): string {
 	return Math.random().toString(36).slice(2, 10);

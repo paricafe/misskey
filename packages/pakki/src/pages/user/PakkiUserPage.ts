@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
 import * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../core/api-client.js';
 import { ingestPakkiNotes, ingestPakkiUsers } from '../../core/entity-store.js';
@@ -16,9 +15,7 @@ import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiInfo } from '../../ui/PakkiInfo.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
-import type { PakkiPageMetadata } from '../../ui/PakkiPageHeader.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
-import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
 import { acct as formatAcct, decodePathSegment, stripQueryAndHash, usePakkiPageMetadata } from '../shared/route-url.js';
 import { PakkiUserHomeTab } from './PakkiUserHomeTab.js';
@@ -28,8 +25,11 @@ import {
 	isPakkiUserReactionsVisibleForMe,
 	resolvePakkiUserViewer,
 } from './PakkiUserTabs.js';
-import type { PakkiUserPageViewer, PakkiUserTabKey } from './PakkiUserTabs.js';
 import styles from './pakki-user.module.scss';
+import type { PakkiUserPageViewer, PakkiUserTabKey } from './PakkiUserTabs.js';
+import type { PakkiTab } from '../../ui/PakkiTabs.js';
+import type { PakkiPageMetadata } from '../../ui/PakkiPageHeader.js';
+import type { CSSProperties } from 'react';
 
 export const REMOVED_USER_TABS = new Set(['files', 'activity']);
 export const PAKKI_EXCLUDED_USER_TABS = new Set(['achievements', 'pages', 'flashs', 'gallery']);

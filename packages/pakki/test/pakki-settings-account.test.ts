@@ -8,8 +8,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Root } from 'react-dom/client';
-import type * as Misskey from 'misskey-js';
 import {
 	PakkiHostProvider,
 	PakkiOverlayHost,
@@ -20,16 +18,6 @@ import {
 	resetPakkiDriveLaunchersForTest,
 	setPakkiApiRuntime,
 	setPakkiI18n,
-} from '../src/index.js';
-import type {
-	PakkiAccountDetails,
-	PakkiBridge,
-	PakkiBridgeActions,
-	PakkiPushNotificationStatus,
-	PakkiSettingsHostBridge,
-	PakkiSettingsPrefMeta,
-	PakkiSnapshot,
-	PakkiStoredAccountEntry,
 } from '../src/index.js';
 import {
 	PakkiSettingsAccountsPage,
@@ -42,6 +30,18 @@ import {
 	PakkiSettingsSecurityPage,
 } from '../src/pages/settings/account/index.js';
 import { createTestPakkiI18n } from './test-i18n.js';
+import type { Root } from 'react-dom/client';
+import type * as Misskey from 'misskey-js';
+import type {
+	PakkiAccountDetails,
+	PakkiBridge,
+	PakkiBridgeActions,
+	PakkiPushNotificationStatus,
+	PakkiSettingsHostBridge,
+	PakkiSettingsPrefMeta,
+	PakkiSnapshot,
+	PakkiStoredAccountEntry,
+} from '../src/index.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

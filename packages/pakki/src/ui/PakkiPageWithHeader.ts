@@ -4,18 +4,18 @@
  */
 
 import { forwardRef, useCallback, useImperativeHandle, useRef } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
 import { Fragment, cx, h } from '../shell/h.js';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { PakkiStickyContainer } from './PakkiStickyContainer.js';
 import { PakkiPageHeader } from './PakkiPageHeader.js';
-import type { PakkiPageHeaderAction, PakkiPageMetadata } from './PakkiPageHeader.js';
 import { PakkiTabs } from './PakkiTabs.js';
-import type { PakkiTab } from './PakkiTabs.js';
 import { PakkiSwiper } from './PakkiSwiper.js';
-import type { PakkiSwiperOverswipeEndDetail } from './PakkiSwiper.js';
 import { scrollPakkiInContainer } from './shared-gesture-state.js';
 import styles from './pakki-ui-layout.module.scss';
+import type { PakkiSwiperOverswipeEndDetail } from './PakkiSwiper.js';
+import type { PakkiTab } from './PakkiTabs.js';
+import type { PakkiPageHeaderAction, PakkiPageMetadata } from './PakkiPageHeader.js';
+import type { CSSProperties, ReactNode } from 'react';
 
 export type PakkiPageWithHeaderHandle = {
 	scrollToTop: () => void;
@@ -81,80 +81,80 @@ export const PakkiPageWithHeader = forwardRef<PakkiPageWithHeaderHandle, PakkiPa
 	},
 	ref,
 ) => {
-		const rootRef = useRef<HTMLDivElement | null>(null);
-		const snapshot = useOptionalPakkiSnapshot();
+	const rootRef = useRef<HTMLDivElement | null>(null);
+	const snapshot = useOptionalPakkiSnapshot();
 
-		const scrollToTop = useCallback(() => {
-			if (!rootRef.current) return;
-			scrollPakkiInContainer(rootRef.current, {
-				top: 0,
-				behavior: snapshot?.animation ? 'smooth' : 'instant',
-			});
-		}, [snapshot?.animation]);
-
-		useImperativeHandle(ref, () => ({
-			scrollToTop,
-		}), [scrollToTop]);
-
-		const shouldUseBottomTabs = showPageTabBarBottom && tabs.length > 0;
-		const shouldUseSwiper = swipable && ((enableHorizontalSwipe && tabs.length > 1) || allowOverswipeStart);
-
-		const headerEl = h(PakkiPageHeader, {
-			metadata,
-			tabs: shouldUseBottomTabs ? undefined : tabs,
-			tab,
-			onTabChange,
-			actions,
-			thin,
-			hideTitle,
-			hideTitleOnDesktop,
-			canOmitTitle,
-			displayMyAvatar,
-			currentPath,
-			onBack,
-			onOpenAccountMenu,
+	const scrollToTop = useCallback(() => {
+		if (!rootRef.current) return;
+		scrollPakkiInContainer(rootRef.current, {
+			top: 0,
+			behavior: snapshot?.animation ? 'smooth' : 'instant',
 		});
+	}, [snapshot?.animation]);
 
-		const footerEl = (footer || shouldUseBottomTabs)
-			? h(Fragment, null,
-				footer,
-				shouldUseBottomTabs && h('div', {
-					className: styles.pageWithHeaderFooterTabs,
-				}, h(PakkiTabs, {
-					tabs,
-					tab,
-					centered: true,
-					tabHighlightUpper: true,
-					onTabChange,
-				})),
-			)
-			: undefined;
+	useImperativeHandle(ref, () => ({
+		scrollToTop,
+	}), [scrollToTop]);
 
-		return h('div', {
-			ref: rootRef,
-			className: cx(reversed ? '_pageScrollableReversed' : '_pageScrollable', className),
-			style,
-		},
-		h(PakkiStickyContainer, {
-			header: headerEl,
-			footer: footerEl,
-		},
-		h('div', { className: styles.pageWithHeaderBody },
-			shouldUseSwiper
-				? h(PakkiSwiper, {
-					tabs,
-					tab,
-					enableHorizontalSwipe,
-					allowOverswipeStart,
-					liveOverswipeStart,
-					onTabChange,
-					onOverswipeStart,
-					onOverswipeMove,
-					onOverswipeEnd,
-				}, children)
-				: children,
-		),
-		),
-		);
+	const shouldUseBottomTabs = showPageTabBarBottom && tabs.length > 0;
+	const shouldUseSwiper = swipable && ((enableHorizontalSwipe && tabs.length > 1) || allowOverswipeStart);
+
+	const headerEl = h(PakkiPageHeader, {
+		metadata,
+		tabs: shouldUseBottomTabs ? undefined : tabs,
+		tab,
+		onTabChange,
+		actions,
+		thin,
+		hideTitle,
+		hideTitleOnDesktop,
+		canOmitTitle,
+		displayMyAvatar,
+		currentPath,
+		onBack,
+		onOpenAccountMenu,
+	});
+
+	const footerEl = (footer || shouldUseBottomTabs)
+		? h(Fragment, null,
+			footer,
+			shouldUseBottomTabs && h('div', {
+				className: styles.pageWithHeaderFooterTabs,
+			}, h(PakkiTabs, {
+				tabs,
+				tab,
+				centered: true,
+				tabHighlightUpper: true,
+				onTabChange,
+			})),
+		)
+		: undefined;
+
+	return h('div', {
+		ref: rootRef,
+		className: cx(reversed ? '_pageScrollableReversed' : '_pageScrollable', className),
+		style,
 	},
+	h(PakkiStickyContainer, {
+		header: headerEl,
+		footer: footerEl,
+	},
+	h('div', { className: styles.pageWithHeaderBody },
+		shouldUseSwiper
+			? h(PakkiSwiper, {
+				tabs,
+				tab,
+				enableHorizontalSwipe,
+				allowOverswipeStart,
+				liveOverswipeStart,
+				onTabChange,
+				onOverswipeStart,
+				onOverswipeMove,
+				onOverswipeEnd,
+			}, children)
+			: children,
+	),
+	),
+	);
+},
 );

@@ -11,11 +11,11 @@ import {
 	useRef,
 	useState,
 } from 'react';
-import type { ChangeEvent, CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { cx, h } from '../shell/h.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiButton } from './PakkiButton.js';
 import styles from './pakki-ui-form.module.scss';
+import type { ChangeEvent, CSSProperties, KeyboardEvent, ReactNode } from 'react';
 
 export type PakkiTextareaHandle = {
 	focus: () => void;

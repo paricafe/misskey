@@ -14,8 +14,8 @@ import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
 import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import { usePakkiInstanceMeta } from '../../shared/use-pakki-instance-meta.js';
 import { getPakkiUserEnvironment } from '../community-utils.js';
-import type { PakkiUserEnvironment } from '../community-utils.js';
 import styles from '../pakki-community.module.scss';
+import type { PakkiUserEnvironment } from '../community-utils.js';
 
 export function PakkiContactPage() {
 	const { meta } = usePakkiInstanceMeta();

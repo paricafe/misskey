@@ -3,11 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { ReactNode } from 'react';
 import * as Misskey from 'misskey-js';
-import type { PakkiBridge, PakkiCaptchaConfig, PakkiNoteVisibility, PakkiSnapshot } from '../../core/types.js';
 import { toUnicodeHost } from '../../mfm/instance-info.js';
 import { Fragment, h } from '../../shell/h.js';
+import type { PakkiBridge, PakkiCaptchaConfig, PakkiNoteVisibility, PakkiSnapshot } from '../../core/types.js';
+import type { ReactNode } from 'react';
 
 export const BLOCKED_CALLBACK_PROTOCOLS = new Set([
 	'javascript:',

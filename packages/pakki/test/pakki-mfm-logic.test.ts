@@ -5,7 +5,6 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as mfm from 'mfm-js';
-import type * as Misskey from 'misskey-js';
 import {
 	computeMorphFrameGeometry,
 	computeEffectiveBottom,
@@ -34,6 +33,7 @@ import {
 	validMfmColor,
 	validMfmTime,
 } from '../src/mfm/index.js';
+import type * as Misskey from 'misskey-js';
 
 describe('Batch 1.3 MFM & Morph Popover pure logic', () => {
 	afterEach(() => {

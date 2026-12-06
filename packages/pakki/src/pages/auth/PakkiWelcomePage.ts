@@ -4,20 +4,16 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { instanceName as configInstanceName } from '@@/js/config.js';
 import { pakkiApi, pakkiApiGet } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiMfm } from '../../mfm/PakkiMfm.js';
-import type { PakkiModalWindowHandle } from '../../overlays/PakkiModalWindow.js';
 import { PakkiModalWindow } from '../../overlays/PakkiModalWindow.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiInfo } from '../../ui/PakkiInfo.js';
 import { PakkiLineChart } from '../shared/PakkiCharts.js';
-import type { PakkiLineChartSeries } from '../shared/PakkiCharts.js';
 import { PakkiStreamingNotesTimeline } from '../shared/PakkiStreamingNotesTimeline.js';
 import { usePakkiPageMetadata } from '../shared/route-url.js';
 import { usePakkiInstanceMeta } from '../shared/use-pakki-instance-meta.js';
@@ -26,6 +22,10 @@ import { PakkiSigninForm } from './PakkiSigninForm.js';
 import { PakkiSignupFlow } from './PakkiSignupFlow.js';
 import { PakkiWelcomeSetup } from './PakkiWelcomeSetup.js';
 import styles from './pakki-auth.module.scss';
+import type { PakkiLineChartSeries } from '../shared/PakkiCharts.js';
+import type { PakkiModalWindowHandle } from '../../overlays/PakkiModalWindow.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 type VisitorShowcaseMode = 'timeline' | 'featured';
 

@@ -5,10 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Root } from 'react-dom/client';
-import type * as Misskey from 'misskey-js';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
 import { getPakkiFontSize } from '../src/core/font-size.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
@@ -27,13 +24,7 @@ const EXPECTED_REMOVED_PATHS = [
 	'/settings/theme/manage',
 ] as const;
 import { PakkiSettingsProvider } from '../src/core/settings-context.js';
-import type {
-	PakkiAccountDetails,
-	PakkiSettingsHostBridge,
-	PakkiSettingsSearchIndexItem,
-} from '../src/core/settings-context.js';
 import { pakkiStorage } from '../src/core/storage.js';
-import type { PakkiBridge, PakkiBridgeActions, PakkiSnapshot } from '../src/core/types.js';
 import {
 	clearPakkiOverlaysForTest,
 	PakkiOverlayHost,
@@ -55,6 +46,15 @@ import {
 } from '../src/pages/settings/general/index.js';
 import { h } from '../src/shell/h.js';
 import { createTestPakkiI18n } from './test-i18n.js';
+import type { PakkiBridge, PakkiBridgeActions, PakkiSnapshot } from '../src/core/types.js';
+import type {
+	PakkiAccountDetails,
+	PakkiSettingsHostBridge,
+	PakkiSettingsSearchIndexItem,
+} from '../src/core/settings-context.js';
+import type { ReactNode } from 'react';
+import type * as Misskey from 'misskey-js';
+import type { Root } from 'react-dom/client';
 
 function createMockAccount(overrides: Partial<PakkiAccountDetails> = {}): PakkiAccountDetails {
 	return {

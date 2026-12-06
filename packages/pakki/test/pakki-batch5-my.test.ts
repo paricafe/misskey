@@ -6,24 +6,17 @@
 // @vitest-environment happy-dom
 
 import { Fragment, act, createElement } from 'react';
-import type { ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type * as Misskey from 'misskey-js';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
-import type { PakkiApiRuntime } from '../src/core/api-client.js';
 import { clearPakkiEntityStore, markPakkiNoteDeleted } from '../src/core/entity-store.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { pakkiI18n, setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiSettingsProvider } from '../src/core/settings-context.js';
-import type { PakkiAccountDetails, PakkiSettingsHostBridge } from '../src/core/settings-context.js';
-import type { PakkiBridge, PakkiBridgeActions, PakkiGlobalEventMap, PakkiSnapshot } from '../src/core/types.js';
 import { resetPakkiDriveLaunchersForTest } from '../src/drive/drive-launchers.js';
 import { PakkiMfmProvider } from '../src/mfm/mfm-context.js';
 import { PakkiNoteProvider } from '../src/note/note-context.js';
-import type { PakkiNoteContextValue } from '../src/note/note-context.js';
 import { PakkiOverlayHost, clearPakkiOverlaysForTest } from '../src/overlays/PakkiOverlayHost.js';
 import {
 	PakkiAntennaEditor,
@@ -43,6 +36,13 @@ import {
 } from '../src/pages/my/index.js';
 import { resetPakkiInstanceMetaCache } from '../src/pages/shared/use-pakki-instance-meta.js';
 import { createTestPakkiI18n } from './test-i18n.js';
+import type { PakkiNoteContextValue } from '../src/note/note-context.js';
+import type { PakkiBridge, PakkiBridgeActions, PakkiGlobalEventMap, PakkiSnapshot } from '../src/core/types.js';
+import type { PakkiAccountDetails, PakkiSettingsHostBridge } from '../src/core/settings-context.js';
+import type { PakkiApiRuntime } from '../src/core/api-client.js';
+import type * as Misskey from 'misskey-js';
+import type { Root } from 'react-dom/client';
+import type { ReactElement } from 'react';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

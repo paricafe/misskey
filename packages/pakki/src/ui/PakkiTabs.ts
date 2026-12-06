@@ -4,9 +4,9 @@
  */
 
 import { useCallback, useEffect, useRef } from 'react';
-import type { CSSProperties, MouseEvent, WheelEvent } from 'react';
 import { cx, h } from '../shell/h.js';
 import styles from './pakki-ui-layout.module.scss';
+import type { CSSProperties, MouseEvent, WheelEvent } from 'react';
 
 export type PakkiTab<K extends string = string> = {
 	key: K;

@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../core/api-client.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiMfm } from '../mfm/PakkiMfm.js';
@@ -14,6 +12,8 @@ import { pakkiConfirm } from '../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../shell/h.js';
 import { usePakkiNoteContext } from './note-context.js';
 import styles from './pakki-poll.module.scss';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 type PollData = NonNullable<Misskey.entities.Note['poll']>;
 

@@ -4,12 +4,12 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PakkiAutocompleteController } from './autocomplete-controller.js';
+import { insertTextAtCaret } from './post-form-emoji-editor.js';
 import type { MutableRefObject, RefObject } from 'react';
 import type * as Misskey from 'misskey-js';
-import { PakkiAutocompleteController } from './autocomplete-controller.js';
 import type { PakkiEditableAutocompleteTarget } from './autocomplete.js';
 import type { PakkiPostFormEmojiEditorHandle } from './PakkiPostFormEmojiEditor.js';
-import { insertTextAtCaret } from './post-form-emoji-editor.js';
 import type { PakkiPostFormLiveState } from './post-form-submit.js';
 
 const HISTORY_SAVE_INTERVAL_MS = 300;

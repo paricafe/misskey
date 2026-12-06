@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { url as localUrl } from '@@/js/config.js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../../core/host-context.js';
@@ -14,7 +13,6 @@ import { pakkiStorage } from '../../../core/storage.js';
 import { PakkiMfm } from '../../../mfm/PakkiMfm.js';
 import { PakkiNote } from '../../../note/PakkiNote.js';
 import { PakkiNoteProvider, usePakkiNoteContext } from '../../../note/note-context.js';
-import type { PakkiNoteContextValue } from '../../../note/note-context.js';
 import {
 	pakkiApiWithDialog,
 	pakkiConfirm,
@@ -27,18 +25,20 @@ import { PakkiFolder } from '../../../ui/PakkiFolder.js';
 import { PakkiInfo } from '../../../ui/PakkiInfo.js';
 import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
-import type { PakkiPageHeaderAction } from '../../../ui/PakkiPageHeader.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
-import type { PakkiTab } from '../../../ui/PakkiTabs.js';
 import { PakkiNotesTimeline } from '../../shared/PakkiNotesTimeline.js';
 import { PakkiResult } from '../../shared/PakkiResult.js';
 import { PakkiStreamingNotesTimeline } from '../../shared/PakkiStreamingNotesTimeline.js';
 import { decodePathSegment, usePakkiPageMetadata } from '../../shared/route-url.js';
 import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
 import { renderPakkiCountTemplate } from '../community-utils.js';
+import styles from '../pakki-channels.module.scss';
 import { PakkiChannelFollowButton } from './PakkiChannelFollowButton.js';
 import { getChannelLastReadedAtKey, readChannelLastReadedAt } from './PakkiChannelPreview.js';
-import styles from '../pakki-channels.module.scss';
+import type { PakkiTab } from '../../../ui/PakkiTabs.js';
+import type { PakkiPageHeaderAction } from '../../../ui/PakkiPageHeader.js';
+import type { PakkiNoteContextValue } from '../../../note/note-context.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiChannelTab = 'overview' | 'timeline' | 'featured' | 'search';
 

@@ -4,16 +4,16 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
 import { pakkiI18n } from '../core/runtime.js';
 import { usePakkiAccountDetails } from '../core/settings-context.js';
 import { h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
 import { PakkiInput } from '../ui/PakkiInput.js';
 import { PakkiModalWindow } from './PakkiModalWindow.js';
-import type { PakkiModalWindowHandle } from './PakkiModalWindow.js';
 import { mountPakkiOverlay } from './PakkiOverlayHost.js';
 import styles from './pakki-overlays.module.scss';
+import type { PakkiModalWindowHandle } from './PakkiModalWindow.js';
+import type { FormEvent } from 'react';
 
 export type PakkiAuthenticateDialogResult =
 	| { canceled: true; result?: undefined }

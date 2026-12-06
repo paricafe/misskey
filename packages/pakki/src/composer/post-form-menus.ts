@@ -3,16 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { MutableRefObject } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../core/api-client.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { pakkiStorage } from '../core/storage.js';
-import type { PakkiBridge, PakkiNoteVisibility, PakkiReactionAcceptance } from '../core/types.js';
 import { getDefaultPakkiDriveLaunchers } from '../drive/drive-types.js';
-import type { PakkiUploaderController } from '../drive/drive-types.js';
 import { pakkiEmojiPicker } from '../emoji/emoji-picker-controller.js';
-import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
 import {
 	mountPakkiOverlay,
 	pakkiAlert,
@@ -25,6 +20,11 @@ import { h } from '../shell/h.js';
 import { PakkiNoteDraftsDialog } from './PakkiNoteDraftsDialog.js';
 import { PakkiPostFormTextCounter } from './PakkiPostFormTextCounter.js';
 import { PakkiVisibilityPicker } from './PakkiVisibilityPicker.js';
+import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
+import type { PakkiUploaderController } from '../drive/drive-types.js';
+import type { PakkiBridge, PakkiNoteVisibility, PakkiReactionAcceptance } from '../core/types.js';
+import type * as Misskey from 'misskey-js';
+import type { MutableRefObject } from 'react';
 import type {
 	PakkiPostFormAccount,
 	PakkiPostFormPluginAction,

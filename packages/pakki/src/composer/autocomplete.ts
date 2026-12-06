@@ -3,12 +3,12 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type * as Misskey from 'misskey-js';
 import { emojilist, getEmojiName } from '@@/js/emojilist.js';
 import { MFM_PARAMS, MFM_TAGS } from '@@/js/const.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { pakkiStorage } from '../core/storage.js';
 import { searchPakkiEmojis } from '../emoji/emoji-catalog.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiSuggestionType = 'user' | 'hashtag' | 'emoji' | 'mfmTag' | 'mfmParam';
 

@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { RefObject } from 'react';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
 import {
 	PAKKI_SPRINGS,
@@ -13,12 +12,6 @@ import {
 	lerp,
 	runPakkiSpring,
 	shouldAnimatePakki,
-} from '../core/pakki-motion.js';
-import type {
-	PakkiAnchorRect,
-	PakkiMotionHandle,
-	PakkiScrollAnchorTracker,
-	PakkiSpringConfig,
 } from '../core/pakki-motion.js';
 import { claimPakkiZIndex } from '../overlays/overlay-stack.js';
 import { usePakkiMfmContext } from './mfm-context.js';
@@ -36,6 +29,13 @@ import {
 	resolveMorphPortalHost,
 	toRelativeSlot,
 } from './morph-popover-portal.js';
+import type {
+	PakkiAnchorRect,
+	PakkiMotionHandle,
+	PakkiScrollAnchorTracker,
+	PakkiSpringConfig,
+} from '../core/pakki-motion.js';
+import type { RefObject } from 'react';
 import type { MorphRectBox, PopoverSafeArea, RelativeSlotRect } from './morph-popover-portal.js';
 
 export {

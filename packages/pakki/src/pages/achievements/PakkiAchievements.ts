@@ -4,15 +4,15 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { ACHIEVEMENT_BADGES, ACHIEVEMENT_TYPES } from '@@/js/achievements.js';
-import type { AchievementBadgeFrame, AchievementType } from '@@/js/achievements.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import styles from './pakki-achievements.module.scss';
+import type { AchievementBadgeFrame, AchievementType } from '@@/js/achievements.js';
+import type * as Misskey from 'misskey-js';
 
 type AchievementEntry = Misskey.entities.UsersAchievementsResponse[number];
 

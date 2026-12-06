@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useMemo } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { url as configUrl } from '@@/js/config.js';
 import { isLink } from '@@/js/is-link.js';
 import { pakkiApi } from '../../core/api-client.js';
@@ -31,7 +29,6 @@ import {
 	pakkiPopupMenu,
 	pakkiToast,
 } from '../../overlays/index.js';
-import type { PakkiMenuItemInput } from '../../overlays/index.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiAvatar } from '../../ui/index.js';
 import {
@@ -39,8 +36,11 @@ import {
 	toChatErrorMessage,
 	viewerToUserLite,
 } from './pakki-chat-types.js';
-import type { PakkiUnifiedChatMessage } from './pakki-chat-types.js';
 import styles from './pakki-chat.module.scss';
+import type { PakkiUnifiedChatMessage } from './pakki-chat-types.js';
+import type { PakkiMenuItemInput } from '../../overlays/index.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiChatMessageItemProps = {
 	message: PakkiUnifiedChatMessage | Misskey.entities.ChatMessage;

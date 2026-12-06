@@ -12,15 +12,15 @@ import {
 	useRef,
 	useState,
 } from 'react';
-import type { KeyboardEvent } from 'react';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
-import type { PakkiCaptchaConfig } from '../../core/types.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
-import type { PakkiCaptchaTokens } from './auth-helpers.js';
 import styles from './pakki-auth.module.scss';
+import type { PakkiCaptchaTokens } from './auth-helpers.js';
+import type { PakkiCaptchaConfig } from '../../core/types.js';
+import type { KeyboardEvent } from 'react';
 
 export type PakkiCaptchaProvider = 'hcaptcha' | 'recaptcha' | 'turnstile' | 'mcaptcha' | 'testcaptcha';
 

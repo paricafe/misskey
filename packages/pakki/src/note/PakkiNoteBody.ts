@@ -4,8 +4,6 @@
  */
 
 import { useMemo } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiMfm } from '../mfm/PakkiMfm.js';
 import { cx, Fragment, h } from '../shell/h.js';
@@ -26,6 +24,8 @@ import { PakkiUrlPreview } from './PakkiUrlPreview.js';
 import { PAKKI_DEFAULT_REACTION } from './pakki-note-actions.js';
 import { usePakkiNoteController } from './usePakkiNoteController.js';
 import styles from './pakki-note.module.scss';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiNoteBodyProps = {
 	note: Misskey.entities.Note;

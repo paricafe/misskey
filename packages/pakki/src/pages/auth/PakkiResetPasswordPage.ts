@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useState } from 'react';
-import type { FormEvent } from 'react';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { pakkiApiWithDialog } from '../../overlays/PakkiOverlayHost.js';
@@ -14,6 +13,7 @@ import { PakkiInput } from '../../ui/PakkiInput.js';
 import { usePakkiPageMetadata } from '../shared/route-url.js';
 import { PakkiForgotPasswordForm } from './PakkiForgotPasswordForm.js';
 import styles from './pakki-auth.module.scss';
+import type { FormEvent } from 'react';
 
 export type PakkiResetPasswordPageProps = {
 	token?: string | null;

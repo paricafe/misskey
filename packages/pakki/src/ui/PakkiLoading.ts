@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { CSSProperties } from 'react';
 import { cx, h } from '../shell/h.js';
 import styles from './pakki-ui-form.module.scss';
+import type { CSSProperties } from 'react';
 
 export type PakkiLoadingProps = {
 	isStatic?: boolean;

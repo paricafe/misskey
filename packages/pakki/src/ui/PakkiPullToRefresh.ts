@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
 import { cx, h } from '../shell/h.js';
 import { pakkiI18n } from '../core/runtime.js';
 import {
@@ -15,10 +14,11 @@ import {
 	runPakkiTween,
 	shouldAnimatePakki,
 } from '../core/pakki-motion.js';
-import type { PakkiMotionHandle } from '../core/pakki-motion.js';
 import { PakkiLoading } from './PakkiLoading.js';
 import { getPakkiHorizontalSwipeActive, getPakkiScrollContainer } from './shared-gesture-state.js';
 import styles from './pakki-ui-layout.module.scss';
+import type { PakkiMotionHandle } from '../core/pakki-motion.js';
+import type { CSSProperties, ReactNode } from 'react';
 
 export { hasScrolledNestedContainer };
 

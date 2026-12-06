@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { url as instanceUrl } from '@@/js/config.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
@@ -14,8 +12,6 @@ import { PakkiAcct } from '../../mfm/PakkiAcct.js';
 import { PakkiMfm } from '../../mfm/PakkiMfm.js';
 import { PakkiTime } from '../../mfm/PakkiMfmLeafNodes.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
-import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
-import type { PakkiLightboxContent } from '../../overlays/PakkiMediaLightbox.js';
 import {
 	pakkiApiWithDialog,
 	pakkiConfirm,
@@ -31,6 +27,10 @@ import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiResult, usePakkiPageMetadata, usePakkiPaginator } from '../shared/index.js';
 import { PakkiGalleryPostCard } from './PakkiGalleryPostCard.js';
 import styles from './pakki-gallery.module.scss';
+import type { PakkiLightboxContent } from '../../overlays/PakkiMediaLightbox.js';
+import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiGalleryPostPageProps = {
 	postId: string;

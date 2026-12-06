@@ -7,7 +7,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PakkiUploadAbortedError, pakkiUploadFileWithProgress } from '../core/api-client.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { isPakkiPreviewableMime, getPakkiMediaType } from '../note/note-context.js';
-import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
 import {
 	mountPakkiOverlay,
 	pakkiAlert,
@@ -21,6 +20,7 @@ import {
 	useResolvedPakkiDriveContext,
 } from './PakkiDriveProvider.js';
 import { PakkiFileCaptionEditWindow } from './PakkiFileCaptionEditWindow.js';
+import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
 import type {
 	PakkiUploadItem,
 	PakkiUploaderController,

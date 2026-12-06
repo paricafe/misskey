@@ -3,8 +3,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { MouseEvent as ReactMouseEvent, RefObject } from 'react';
-import type * as Misskey from 'misskey-js';
 import { userPage } from '@@/js/user.js';
 import { pakkiI18n, renderPakkiTsxWithSlots } from '../core/runtime.js';
 import { PakkiMfm } from '../mfm/PakkiMfm.js';
@@ -12,9 +10,11 @@ import { PakkiTime } from '../mfm/PakkiMfmLeafNodes.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiAvatar, getPakkiUserPagePath } from '../ui/PakkiAvatar.js';
 import { PakkiUserName } from './PakkiUserName.js';
-import type { PakkiNoteContextValue } from './note-context.js';
 import { getPakkiNoteSummary } from './pakki-note-actions.js';
 import styles from './pakki-note.module.scss';
+import type { PakkiNoteContextValue } from './note-context.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent, RefObject } from 'react';
 
 const NOTE_USER_MARKER = '__PAKKI_NOTE_USER__';
 

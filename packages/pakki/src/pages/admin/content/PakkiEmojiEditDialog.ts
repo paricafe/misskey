@@ -4,15 +4,12 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { selectFile } from '../../../drive/drive-launchers.js';
 import { buildPakkiCustomEmojiCatalog, usePakkiEmojiPickerRuntime } from '../../../emoji/emoji-catalog.js';
 import { usePakkiMfmContext } from '../../../mfm/mfm-context.js';
 import { PakkiModalWindow } from '../../../overlays/PakkiModalWindow.js';
-import type { PakkiModalWindowHandle } from '../../../overlays/PakkiModalWindow.js';
 import {
 	mountPakkiOverlay,
 	pakkiApiWithDialog,
@@ -30,6 +27,9 @@ import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import { usePakkiInstanceMeta } from '../../shared/index.js';
 import { resolveProxiedEmojiUrl } from './emojis-v2-helpers.js';
 import styles from './pakki-admin-content.module.scss';
+import type { PakkiModalWindowHandle } from '../../../overlays/PakkiModalWindow.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiEmojiEditResult = {
 	deleted?: boolean;

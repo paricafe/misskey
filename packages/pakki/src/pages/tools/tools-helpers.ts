@@ -4,9 +4,9 @@
  */
 
 import * as mfm from 'mfm-js';
+import { safeURIDecode } from '../shared/route-url.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiSettingsHostBridge } from '../../core/settings-context.js';
-import { safeURIDecode } from '../shared/route-url.js';
 
 export type PakkiApShowResponse =
 	| { type: 'User'; object: Misskey.entities.UserDetailedNotMe | Misskey.entities.UserDetailed }

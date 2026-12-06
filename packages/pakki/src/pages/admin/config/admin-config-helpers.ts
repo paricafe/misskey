@@ -4,8 +4,6 @@
  */
 
 import { Fragment, useCallback, useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
@@ -14,8 +12,10 @@ import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiResult } from '../../shared/index.js';
 import { PakkiFormFooter } from '../shared/index.js';
-import type { PakkiFormFooterForm } from '../shared/index.js';
 import styles from './pakki-admin-config.module.scss';
+import type { PakkiFormFooterForm } from '../shared/index.js';
+import type * as Misskey from 'misskey-js';
+import type { ReactNode } from 'react';
 
 export function useRefreshInstanceMeta(): () => Promise<void> {
 	const bridge = useOptionalPakkiBridge();

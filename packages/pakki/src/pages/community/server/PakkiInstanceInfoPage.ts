@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi, pakkiApiGet } from '../../../core/api-client.js';
 import { useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
@@ -19,22 +18,23 @@ import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiObjectView } from '../../../ui/PakkiDisplayPrimitives.js';
 import { PakkiFormLink, PakkiFormSection, PakkiKeyValue } from '../../../ui/PakkiFormPrimitives.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
-import type { PakkiPageHeaderAction } from '../../../ui/PakkiPageHeader.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
-import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
-import type { PakkiTab } from '../../../ui/PakkiTabs.js';
 import { PakkiTextarea } from '../../../ui/PakkiTextarea.js';
 import { PakkiLineChart } from '../../shared/PakkiCharts.js';
-import type { PakkiLineChartSeries } from '../../shared/PakkiCharts.js';
 import { PakkiResult } from '../../shared/PakkiResult.js';
 import { PakkiUserList } from '../../shared/PakkiUserCard.js';
 import { decodePathSegment, usePakkiPageMetadata } from '../../shared/route-url.js';
 import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
 import { buildInstanceChartSeries } from '../about/chart-builders.js';
-import type { PakkiInstanceChartSrc } from '../about/chart-builders.js';
 import styles from '../pakki-community.module.scss';
+import type { PakkiInstanceChartSrc } from '../about/chart-builders.js';
+import type { PakkiLineChartSeries } from '../../shared/PakkiCharts.js';
+import type { PakkiTab } from '../../../ui/PakkiTabs.js';
+import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
+import type { PakkiPageHeaderAction } from '../../../ui/PakkiPageHeader.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiInstanceInfoTab = 'overview' | 'chart' | 'users' | 'raw';
 

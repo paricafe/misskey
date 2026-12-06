@@ -3,13 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { CSSProperties, ReactNode } from 'react';
 import { useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiSystemIcon } from '../../overlays/PakkiSystemIcon.js';
-import type { PakkiSystemIconType } from '../../overlays/PakkiSystemIcon.js';
 import { cx, h } from '../../shell/h.js';
 import styles from './pakki-pages-shared.module.scss';
+import type { PakkiSystemIconType } from '../../overlays/PakkiSystemIcon.js';
+import type { CSSProperties, ReactNode } from 'react';
 
 export type PakkiResultType = 'empty' | 'notFound' | 'error';
 

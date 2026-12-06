@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
 import { h } from '../../../shell/h.js';
 import {
 	useOptionalPakkiSettingsBridge,
@@ -32,9 +31,10 @@ import {
 	PakkiSelect,
 	PakkiSwitch,
 } from '../../../ui/index.js';
-import type { PakkiSelectItem } from '../../../ui/index.js';
 import { PakkiSearchMarker } from '../shell/PakkiSearchMarker.js';
 import styles from './pakki-settings-general.module.scss';
+import type { PakkiSelectItem } from '../../../ui/index.js';
+import type { ReactNode } from 'react';
 
 export type PakkiSettingsPreferencesPageProps = {
 	onNavigate?: (path: string) => void;
@@ -393,13 +393,13 @@ export function PakkiSettingsPreferencesPage({
 							}),
 							onNavigate
 								? h(
-										PakkiFormLink,
-										{
-											icon: h('i', { className: 'ti ti-list-details', 'aria-hidden': true }),
-											onClick: () => onNavigate('/settings/navbar'),
-										},
-										pakkiI18n.ts.navbar,
-									)
+									PakkiFormLink,
+									{
+										icon: h('i', { className: 'ti ti-list-details', 'aria-hidden': true }),
+										onClick: () => onNavigate('/settings/navbar'),
+									},
+									pakkiI18n.ts.navbar,
+								)
 								: null,
 						),
 					),
@@ -506,13 +506,13 @@ export function PakkiSettingsPreferencesPage({
 							),
 							onNavigate
 								? h(
-										PakkiFormLink,
-										{
-											icon: h('i', { className: 'ti ti-code', 'aria-hidden': true }),
-											onClick: () => onNavigate('/settings/custom-css'),
-										},
-										pakkiI18n.ts.customCss,
-									)
+									PakkiFormLink,
+									{
+										icon: h('i', { className: 'ti ti-code', 'aria-hidden': true }),
+										onClick: () => onNavigate('/settings/custom-css'),
+									},
+									pakkiI18n.ts.customCss,
+								)
 								: null,
 						),
 					),
@@ -686,42 +686,42 @@ export function PakkiSettingsPreferencesPage({
 							}),
 							bridge
 								? h(
-										PakkiFormSlot,
-										{ label: pakkiI18n.ts.additionalEmojiDictionary },
-										h(
-											'div',
-											{ className: styles.rowActions },
-											EMOJI_INDEX_LANGS.map(({ lang, label }) => {
-												const installed = Boolean(additionalIndexes?.[lang]);
-												return installed
-													? h(
-															PakkiButton,
-															{
-																key: lang,
-																danger: true,
-																onClick: () => {
-																	void handleRemoveEmojiIndex(lang);
-																},
-															},
-															h('i', { className: 'ti ti-trash', 'aria-hidden': true }),
-															' ',
-															`${pakkiI18n.ts.remove} (${label})`,
-														)
-													: h(
-															PakkiButton,
-															{
-																key: lang,
-																onClick: () => {
-																	void handleDownloadEmojiIndex(lang);
-																},
-															},
-															h('i', { className: 'ti ti-download', 'aria-hidden': true }),
-															' ',
-															label,
-														);
-											}),
-										),
-									)
+									PakkiFormSlot,
+									{ label: pakkiI18n.ts.additionalEmojiDictionary },
+									h(
+										'div',
+										{ className: styles.rowActions },
+										EMOJI_INDEX_LANGS.map(({ lang, label }) => {
+											const installed = Boolean(additionalIndexes?.[lang]);
+											return installed
+												? h(
+													PakkiButton,
+													{
+														key: lang,
+														danger: true,
+														onClick: () => {
+															void handleRemoveEmojiIndex(lang);
+														},
+													},
+													h('i', { className: 'ti ti-trash', 'aria-hidden': true }),
+													' ',
+													`${pakkiI18n.ts.remove} (${label})`,
+												)
+												: h(
+													PakkiButton,
+													{
+														key: lang,
+														onClick: () => {
+															void handleDownloadEmojiIndex(lang);
+														},
+													},
+													h('i', { className: 'ti ti-download', 'aria-hidden': true }),
+													' ',
+													label,
+												);
+										}),
+									),
+								)
 								: null,
 						),
 					),

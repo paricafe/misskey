@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useMemo, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { pakkiApi } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import {
@@ -22,9 +21,10 @@ import {
 	PakkiRadios,
 	PakkiSwitch,
 } from '../../../ui/index.js';
-import type { PakkiRadiosOption } from '../../../ui/index.js';
 import { usePakkiPageMetadata } from '../../shared/index.js';
 import styles from './pakki-settings-integrations.module.scss';
+import type { PakkiRadiosOption } from '../../../ui/index.js';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 type NoteImportType = 'Misskey' | 'Mastodon' | 'Twitter' | 'Instagram' | 'Facebook';
 

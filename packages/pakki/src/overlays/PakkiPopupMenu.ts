@@ -5,16 +5,16 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { ReactNode } from 'react';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiMenu } from './PakkiMenu.js';
-import type { PakkiMenuItemInput } from './PakkiMenu.js';
 import { PakkiModal } from './PakkiModal.js';
-import type { PakkiModalHandle } from './PakkiModal.js';
 import { claimPakkiZIndex } from './overlay-stack.js';
 import styles from './pakki-overlays.module.scss';
+import type { PakkiModalHandle } from './PakkiModal.js';
+import type { PakkiMenuItemInput } from './PakkiMenu.js';
+import type { ReactNode } from 'react';
 
 export type PakkiPopupMenuProps = {
 	items: readonly PakkiMenuItemInput[];

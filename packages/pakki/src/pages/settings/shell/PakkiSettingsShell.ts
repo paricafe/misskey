@@ -11,7 +11,6 @@ import {
 	useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import type { KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { filterSettingsSearchIndexForPakki } from '../../../core/pakki-locks.js';
 import { pakkiI18n } from '../../../core/runtime.js';
@@ -21,7 +20,6 @@ import {
 	usePakkiPref,
 	usePakkiStoreValue,
 } from '../../../core/settings-context.js';
-import type { PakkiSettingsSearchIndexItem } from '../../../core/settings-context.js';
 import { pakkiConfirm } from '../../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiInfo } from '../../../ui/PakkiInfo.js';
@@ -36,11 +34,13 @@ import {
 	resolveRouteFallbackTitle,
 } from './PakkiSearchMarker.js';
 import { useAdaptiveSplitNav } from './use-adaptive-split-nav.js';
+import styles from './pakki-settings-shell.module.scss';
 import type {
 	PakkiSettingsShellNavGroup,
 	PakkiSettingsShellNavItem,
 } from './use-adaptive-split-nav.js';
-import styles from './pakki-settings-shell.module.scss';
+import type { PakkiSettingsSearchIndexItem } from '../../../core/settings-context.js';
+import type { KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 export type PakkiSettingsShellProps = {
 	activePath: string;

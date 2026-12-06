@@ -4,10 +4,10 @@
  */
 
 import { Fragment } from 'react';
-import type { ReactNode } from 'react';
-import { formatPakkiDurationCompact } from './admin-format.js';
 import { cx, h } from '../../../shell/h.js';
+import { formatPakkiDurationCompact } from './admin-format.js';
 import styles from './pakki-admin-shared.module.scss';
+import type { ReactNode } from 'react';
 
 export type PakkiTimelineEvent = {
 	id: string;

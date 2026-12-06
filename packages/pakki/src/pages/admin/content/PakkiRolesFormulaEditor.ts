@@ -4,8 +4,6 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import type { DragEvent, ReactNode } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { cx, h } from '../../../shell/h.js';
@@ -13,7 +11,6 @@ import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiDraggableList } from '../../../ui/PakkiFormPrimitives.js';
 import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
-import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
 import {
 	ROLE_FORMULA_TYPES,
 	createDefaultFormulaNode,
@@ -21,8 +18,11 @@ import {
 	isFormulaDurationNode,
 	isFormulaListNode,
 } from './role-formula-meta.js';
-import type { RoleCondFormula, RoleCondFormulaType } from './role-formula-meta.js';
 import styles from './pakki-admin-content.module.scss';
+import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
+import type { RoleCondFormula, RoleCondFormulaType } from './role-formula-meta.js';
+import type * as Misskey from 'misskey-js';
+import type { DragEvent, ReactNode } from 'react';
 
 export type PakkiRolesFormulaEditorProps = {
 	value: RoleCondFormula;

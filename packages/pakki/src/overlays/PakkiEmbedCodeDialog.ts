@@ -6,7 +6,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { url as configUrl } from '@@/js/config.js';
 import { defaultEmbedParams, embedRouteWithScrollbar } from '@@/js/embed-page.js';
-import type { EmbedParams, EmbeddableEntity } from '@@/js/embed-page.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../core/runtime.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
@@ -16,9 +15,10 @@ import { PakkiLoading } from '../ui/PakkiLoading.js';
 import { PakkiSelect } from '../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../ui/PakkiSwitch.js';
 import { PakkiModalWindow } from './PakkiModalWindow.js';
-import type { PakkiModalWindowHandle } from './PakkiModalWindow.js';
 import { mountPakkiOverlay, pakkiToast } from './PakkiOverlayHost.js';
 import styles from './pakki-overlays.module.scss';
+import type { PakkiModalWindowHandle } from './PakkiModalWindow.js';
+import type { EmbedParams, EmbeddableEntity } from '@@/js/embed-page.js';
 
 const MOBILE_THRESHOLD = 500;
 

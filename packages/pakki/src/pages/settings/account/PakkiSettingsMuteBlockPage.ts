@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { normalizeCustomEmojiName } from '@@/js/emoji-name.js';
 import { useOptionalPakkiBridge } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
@@ -24,7 +22,6 @@ import { PakkiFormSection, PakkiPreferenceContainer } from '../../../ui/PakkiFor
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import { PakkiTabs } from '../../../ui/PakkiTabs.js';
-import type { PakkiTab } from '../../../ui/PakkiTabs.js';
 import { PakkiTextarea } from '../../../ui/PakkiTextarea.js';
 import {
 	PakkiPaginationControl,
@@ -34,6 +31,9 @@ import {
 	usePakkiPaginator,
 } from '../../shared/index.js';
 import styles from './pakki-settings-account.module.scss';
+import type { PakkiTab } from '../../../ui/PakkiTabs.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiSettingsMuteBlockTab =
 	| 'words'

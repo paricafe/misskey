@@ -4,11 +4,11 @@
  */
 
 import { useMemo } from 'react';
-import type * as Misskey from 'misskey-js';
 import { cx, h } from '../shell/h.js';
 import { PakkiImgWithBlurhash } from './PakkiBlurhash.js';
 import { usePakkiNoteContext } from './note-context.js';
 import styles from './pakki-note-media.module.scss';
+import type * as Misskey from 'misskey-js';
 
 const ARCHIVE_TYPES = [
 	'application/zip',

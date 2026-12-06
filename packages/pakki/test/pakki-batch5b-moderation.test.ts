@@ -7,7 +7,6 @@
 
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Root } from 'react-dom/client';
 import * as Misskey from 'misskey-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -20,10 +19,7 @@ import {
 	setPakkiApiRuntime,
 	setPakkiI18n,
 } from '../src/index.js';
-import type { PakkiApiRuntime } from '../src/core/api-client.js';
-import type { PakkiAccountDetails, PakkiSettingsHostBridge } from '../src/core/settings-context.js';
 import { pakkiStorage } from '../src/core/storage.js';
-import type { PakkiBridge, PakkiBridgeActions, PakkiSnapshot } from '../src/core/types.js';
 import {
 	MODLOG_REGISTRY,
 	PakkiAbuseNotificationRecipientPage,
@@ -37,6 +33,10 @@ import {
 	PakkiAdminUsersPage,
 } from '../src/pages/admin/moderation/index.js';
 import { createTestPakkiI18n } from './test-i18n.js';
+import type { PakkiApiRuntime } from '../src/core/api-client.js';
+import type { PakkiAccountDetails, PakkiSettingsHostBridge } from '../src/core/settings-context.js';
+import type { PakkiBridge, PakkiBridgeActions, PakkiSnapshot } from '../src/core/types.js';
+import type { Root } from 'react-dom/client';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

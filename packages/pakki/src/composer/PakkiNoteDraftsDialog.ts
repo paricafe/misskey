@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../core/api-client.js';
 import { pakkiI18n, renderPakkiTsxWithSlots } from '../core/runtime.js';
 import { PakkiAcct } from '../mfm/PakkiAcct.js';
@@ -12,7 +11,6 @@ import { PakkiMfm } from '../mfm/PakkiMfm.js';
 import { PakkiTime } from '../mfm/PakkiMfmLeafNodes.js';
 import { getPakkiNoteSummary } from '../note/pakki-note-actions.js';
 import { PakkiModalWindow } from '../overlays/PakkiModalWindow.js';
-import type { PakkiModalWindowHandle } from '../overlays/PakkiModalWindow.js';
 import { pakkiConfirm } from '../overlays/PakkiOverlayHost.js';
 import { cx, Fragment, h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
@@ -22,6 +20,8 @@ import { PakkiStickyContainer } from '../ui/PakkiStickyContainer.js';
 import { PakkiTabs } from '../ui/PakkiTabs.js';
 import { usePakkiPostFormRuntime } from './composer-context.js';
 import styles from './pakki-note-drafts.module.scss';
+import type { PakkiModalWindowHandle } from '../overlays/PakkiModalWindow.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiNoteDraftsDialogProps = {
 	scheduled?: boolean;

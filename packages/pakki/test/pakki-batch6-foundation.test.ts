@@ -12,10 +12,10 @@ import { ACHIEVEMENT_BADGES, ACHIEVEMENT_TYPES } from '@@/js/achievements.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 import { PakkiHostProvider } from '../src/core/host-context.js';
-import type { PakkiAsUiRoot, PakkiBridge, PakkiSnapshot } from '../src/core/types.js';
 import { PakkiMenu } from '../src/overlays/PakkiMenu.js';
 import { PakkiAsUi, PakkiPlusOneEffect } from '../src/pages/shared/index.js';
 import { h } from '../src/shell/h.js';
+import type { PakkiAsUiRoot, PakkiBridge, PakkiSnapshot } from '../src/core/types.js';
 
 function createMockBridge(openCompose = vi.fn(async () => {})): PakkiBridge {
 	const snap = {

@@ -4,12 +4,12 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ChangeEvent } from 'react';
 import { pakkiI18n } from '../core/runtime.js';
 import { cx, h } from '../shell/h.js';
 import { formatPakkiHms } from './overlay-position.js';
-import type { PakkiMenuItemInput } from './PakkiMenu.js';
 import styles from './pakki-lightbox.module.scss';
+import type { PakkiMenuItemInput } from './PakkiMenu.js';
+import type { ChangeEvent } from 'react';
 
 export function PakkiMediaRange({
 	value,

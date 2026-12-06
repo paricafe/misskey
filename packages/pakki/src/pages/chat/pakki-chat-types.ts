@@ -3,11 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type * as Misskey from 'misskey-js';
 import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
 import { pakkiStorage } from '../../core/storage.js';
-import type { PakkiAttachedFile, PakkiBridge, PakkiUserLite, PakkiUserSummary } from '../../core/types.js';
 import { selectUser } from '../../drive/index.js';
+import type { PakkiAttachedFile, PakkiBridge, PakkiUserLite, PakkiUserSummary } from '../../core/types.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiChatTransport = 'chat' | 'federated';
 export type PakkiChatAvailability = 'available' | 'readonly' | 'unavailable';

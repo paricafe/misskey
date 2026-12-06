@@ -6,7 +6,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Root } from 'react-dom/client';
 import { setPakkiI18n, setPakkiMotionEnabledGetter } from '../src/index.js';
 import {
 	PakkiAnnouncementDialog,
@@ -37,8 +36,9 @@ import {
 	pakkiWaiting,
 	resetPakkiZIndexesForTest,
 } from '../src/overlays/index.js';
-import type { PakkiModalHandle } from '../src/overlays/index.js';
 import { createTestPakkiI18n } from './test-i18n.js';
+import type { PakkiModalHandle } from '../src/overlays/index.js';
+import type { Root } from 'react-dom/client';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

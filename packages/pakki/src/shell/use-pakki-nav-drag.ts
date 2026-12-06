@@ -4,13 +4,13 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent } from 'react';
-import type { PakkiBridgeActions, PakkiNavItem } from '../core/types.js';
 import { acquirePakkiSelectionSuppression } from '../core/pakki-motion.js';
 import {
 	computeListStride,
 	computeNavDragMotion,
 } from './nav-drag-motion.js';
+import type { PointerEvent as ReactPointerEvent } from 'react';
+import type { PakkiBridgeActions, PakkiNavItem } from '../core/types.js';
 import type {
 	DragSlotRectEntry,
 	PakkiNavActiveDrag,

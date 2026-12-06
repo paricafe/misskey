@@ -5,10 +5,10 @@
 
 import { useMemo } from 'react';
 import { pakkiPopupMenu } from '../../../overlays/PakkiOverlayHost.js';
-import type { PakkiMenuItemInput } from '../../../overlays/pakki-menu-types.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
 import styles from './pakki-admin-shared.module.scss';
+import type { PakkiMenuItemInput } from '../../../overlays/pakki-menu-types.js';
 
 export type PakkiSortOrderEntry = {
 	key: string;

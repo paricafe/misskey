@@ -3,14 +3,14 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { PakkiImgWithBlurhash } from '../../note/PakkiBlurhash.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiAvatar } from '../../ui/PakkiAvatar.js';
 import styles from './pakki-pages.module.scss';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiPagePreviewCardProps = {
 	page: Misskey.entities.Page;

@@ -11,13 +11,10 @@ import {
 	useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import type { KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { useOptionalPakkiSettingsBridge } from '../../../core/settings-context.js';
-import type { PakkiSettingsSearchIndexItem } from '../../../core/settings-context.js';
 import { pakkiAlert, pakkiPopupMenu } from '../../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiInfo } from '../../../ui/PakkiInfo.js';
@@ -29,10 +26,6 @@ import {
 	PakkiSearchMarkerProvider,
 } from '../../settings/shell/PakkiSearchMarker.js';
 import { useAdaptiveSplitNav } from '../../settings/shell/use-adaptive-split-nav.js';
-import type {
-	PakkiSettingsShellNavGroup,
-	PakkiSettingsShellNavItem,
-} from '../../settings/shell/use-adaptive-split-nav.js';
 import shellStyles from '../../settings/shell/pakki-settings-shell.module.scss';
 import {
 	pakkiLookupApObject,
@@ -40,6 +33,13 @@ import {
 	pakkiLookupUser,
 	pakkiLookupUserByEmail,
 } from './PakkiAdminLookup.js';
+import type {
+	PakkiSettingsShellNavGroup,
+	PakkiSettingsShellNavItem,
+} from '../../settings/shell/use-adaptive-split-nav.js';
+import type { PakkiSettingsSearchIndexItem } from '../../../core/settings-context.js';
+import type * as Misskey from 'misskey-js';
+import type { KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 type SearchResultEntry = {
 	id: string;

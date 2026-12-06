@@ -4,7 +4,6 @@
  */
 
 import { useMemo, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { PakkiMfm } from '../mfm/PakkiMfm.js';
 import { PakkiCwButton } from '../note/PakkiCwButton.js';
 import { PakkiMediaList } from '../note/PakkiMediaList.js';
@@ -12,8 +11,9 @@ import { PakkiPoll } from '../note/PakkiPoll.js';
 import { PakkiUserName } from '../note/PakkiUserName.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiAvatar } from '../ui/PakkiAvatar.js';
-import type { PakkiPollEditorValue } from './PakkiPollEditor.js';
 import styles from './pakki-note-preview.module.scss';
+import type { PakkiPollEditorValue } from './PakkiPollEditor.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiNotePreviewProps = {
 	text: string;

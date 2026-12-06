@@ -11,7 +11,6 @@ import {
 	useRef,
 	useState,
 } from 'react';
-import type { ChangeEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { dateTimeFormat } from '@@/js/intl-const.js';
 import { formatRelativeTime, parseTime } from '@@/js/relative-time.js';
 import { maybeMakeRelative, parseUrlForDisplay } from '@@/js/url.js';
@@ -27,8 +26,9 @@ import {
 	usePakkiMfmContext,
 	usePakkiMfmNavigate,
 } from './mfm-context.js';
-import type { PakkiMfmNavigationBehavior } from './mfm-context.js';
 import styles from './pakki-mfm.module.scss';
+import type { PakkiMfmNavigationBehavior } from './mfm-context.js';
+import type { ChangeEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 function shouldHandleSpaNavigation(ev: ReactMouseEvent<HTMLElement>): boolean {
 	return !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey && ev.button === 0;

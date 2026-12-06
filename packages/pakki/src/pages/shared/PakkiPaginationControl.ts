@@ -4,15 +4,15 @@
  */
 
 import { useCallback, useState } from 'react';
-import type { ReactNode } from 'react';
 import { pakkiI18n } from '../../core/runtime.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiInput } from '../../ui/PakkiInput.js';
 import { PakkiSelect } from '../../ui/PakkiSelect.js';
+import styles from './pakki-pages-shared.module.scss';
 import type { PakkiSelectOption } from '../../ui/PakkiSelect.js';
 import type { PakkiPaginatorHandle } from './use-pakki-paginator.js';
-import styles from './pakki-pages-shared.module.scss';
+import type { ReactNode } from 'react';
 
 export type PakkiPaginationControlPaginator = Pick<
 	PakkiPaginatorHandle,

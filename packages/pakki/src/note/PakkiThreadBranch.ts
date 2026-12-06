@@ -4,20 +4,20 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { notePage } from '@@/js/note.js';
 import { useOptionalPakkiBridge } from '../core/host-context.js';
 import { formatPakkiCopy } from '../core/pakki-copy.js';
 import { easeOutQuart, lerp, runPakkiTween } from '../core/pakki-motion.js';
-import type { PakkiMotionHandle } from '../core/pakki-motion.js';
 import { cx, Fragment, h } from '../shell/h.js';
-import type { PakkiThreadDisplayNode } from '../timeline/pakki-thread-budget.js';
 import { PakkiNote } from './PakkiNote.js';
 import { PakkiNoteSub } from './PakkiNoteSub.js';
 import { PakkiThreadFold } from './PakkiThreadFold.js';
 import { usePakkiNoteContext, usePakkiShouldAnimate } from './note-context.js';
 import { applyPakkiThreadLineDomStyle } from './pakki-note-actions.js';
 import styles from './pakki-thread-branch.module.scss';
+import type { PakkiThreadDisplayNode } from '../timeline/pakki-thread-budget.js';
+import type { PakkiMotionHandle } from '../core/pakki-motion.js';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 const SIBLINGS_EXPAND_MS = 340;
 const SIBLINGS_COLLAPSE_MS = 280;

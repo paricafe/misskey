@@ -6,8 +6,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Root } from 'react-dom/client';
-import type * as Misskey from 'misskey-js';
 import {
 	PakkiHostProvider,
 	PakkiMfmProvider,
@@ -18,13 +16,6 @@ import {
 	setPakkiApiRuntime,
 	setPakkiI18n,
 	setPakkiMotionEnabledGetter,
-} from '../src/index.js';
-import type {
-	PakkiApiRuntime,
-	PakkiBridge,
-	PakkiBridgeActions,
-	PakkiChannelConnection,
-	PakkiSnapshot,
 } from '../src/index.js';
 import {
 	PakkiDrive,
@@ -49,11 +40,20 @@ import {
 	usePakkiDriveContext,
 	usePakkiUploader,
 } from '../src/drive/index.js';
+import { createTestPakkiI18n } from './test-i18n.js';
+import type { Root } from 'react-dom/client';
+import type * as Misskey from 'misskey-js';
+import type {
+	PakkiApiRuntime,
+	PakkiBridge,
+	PakkiBridgeActions,
+	PakkiChannelConnection,
+	PakkiSnapshot,
+} from '../src/index.js';
 import type {
 	PakkiDriveContextValue,
 	UsePakkiUploaderResult,
 } from '../src/drive/index.js';
-import { createTestPakkiI18n } from './test-i18n.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

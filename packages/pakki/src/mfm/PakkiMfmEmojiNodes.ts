@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { char2fluentEmojiFilePath, char2twemojiFilePath } from '@@/js/emoji-base.js';
 import {
 	getCustomEmojiImagePath,
@@ -15,10 +14,11 @@ import {
 import { colorizeEmoji, getEmojiName } from '@@/js/emojilist.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { pakkiConfirm, pakkiPopupMenu } from '../overlays/PakkiOverlayHost.js';
-import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
 import { cx, h } from '../shell/h.js';
 import { copyMfmText, usePakkiMfmContext } from './mfm-context.js';
 import styles from './pakki-mfm.module.scss';
+import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 
 export type PakkiEmojiProps = {
 	emoji: string;

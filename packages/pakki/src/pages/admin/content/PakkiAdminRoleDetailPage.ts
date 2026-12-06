@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
@@ -31,8 +29,10 @@ import {
 } from '../../shared/index.js';
 import { genAdminLocalId } from '../shared/index.js';
 import { PakkiRoleEditor } from './PakkiRoleEditor.js';
-import type { PakkiRoleEditableData, PakkiRolePolicyEntry } from './PakkiRoleEditor.js';
 import styles from './pakki-admin-content.module.scss';
+import type { PakkiRoleEditableData, PakkiRolePolicyEntry } from './PakkiRoleEditor.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiAdminRoleDetailPageProps = {
 	id: string;

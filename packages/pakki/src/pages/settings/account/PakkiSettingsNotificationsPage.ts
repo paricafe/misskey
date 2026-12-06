@@ -8,7 +8,6 @@ import * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { usePakkiAccountDetails, usePakkiSettingsBridge } from '../../../core/settings-context.js';
-import type { PakkiPushNotificationStatus } from '../../../core/settings-context.js';
 import { pakkiApiWithDialog, pakkiConfirm } from '../../../overlays/PakkiOverlayHost.js';
 import { h } from '../../../shell/h.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
@@ -17,7 +16,6 @@ import { PakkiFormSection } from '../../../ui/PakkiFormPrimitives.js';
 import { PakkiInfo } from '../../../ui/PakkiInfo.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
-import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import {
 	PakkiPaginationControl,
@@ -27,6 +25,8 @@ import {
 	usePakkiPaginator,
 } from '../../shared/index.js';
 import styles from './pakki-settings-account.module.scss';
+import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
+import type { PakkiPushNotificationStatus } from '../../../core/settings-context.js';
 
 export type PakkiSettingsNotificationsPageProps = {
 	onNavigate?: (path: string) => void;

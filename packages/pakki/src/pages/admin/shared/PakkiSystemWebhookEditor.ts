@@ -4,11 +4,9 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { PakkiModalWindow } from '../../../overlays/PakkiModalWindow.js';
-import type { PakkiModalWindowHandle } from '../../../overlays/PakkiModalWindow.js';
 import { mountPakkiOverlay, pakkiApiWithDialog, pakkiAlert } from '../../../overlays/PakkiOverlayHost.js';
 import { h } from '../../../shell/h.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
@@ -17,6 +15,8 @@ import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import styles from './pakki-admin-shared.module.scss';
+import type { PakkiModalWindowHandle } from '../../../overlays/PakkiModalWindow.js';
+import type * as Misskey from 'misskey-js';
 
 export const SYSTEM_WEBHOOK_EVENT_KEYS = [
 	'abuseReport',

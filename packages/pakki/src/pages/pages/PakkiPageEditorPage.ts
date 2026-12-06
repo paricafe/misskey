@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { ReactNode } from 'react';
-import type * as Misskey from 'misskey-js';
 import { url as instanceUrl } from '@@/js/config.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
@@ -19,11 +17,13 @@ import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiSelect } from '../../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../../ui/PakkiSwitch.js';
 import { PakkiTextarea } from '../../ui/PakkiTextarea.js';
-import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import { PakkiResult, usePakkiPageMetadata } from '../shared/index.js';
 import { isDynamicPageBlockType } from './PakkiPageBlocks.js';
-import type { PakkiPageAnyBlock } from './PakkiPageBlocks.js';
 import styles from './pakki-pages.module.scss';
+import type { PakkiPageAnyBlock } from './PakkiPageBlocks.js';
+import type { PakkiTab } from '../../ui/PakkiTabs.js';
+import type * as Misskey from 'misskey-js';
+import type { ReactNode } from 'react';
 
 export type PakkiPageEditorTab = 'settings' | 'contents';
 

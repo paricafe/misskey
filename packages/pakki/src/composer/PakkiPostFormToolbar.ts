@@ -3,12 +3,12 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { MouseEvent as ReactMouseEvent, RefObject } from 'react';
 import { pakkiI18n } from '../core/runtime.js';
 import { cx, h } from '../shell/h.js';
-import type { PakkiPostFormPluginAction } from './composer-context.js';
 import { PakkiPostFormTextCounter } from './PakkiPostFormTextCounter.js';
 import styles from './pakki-post-form.module.scss';
+import type { PakkiPostFormPluginAction } from './composer-context.js';
+import type { MouseEvent as ReactMouseEvent, RefObject } from 'react';
 
 export type PakkiPostFormToolbarProps = {
 	footerElRef: RefObject<HTMLElement | null>;

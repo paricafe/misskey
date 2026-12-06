@@ -13,9 +13,9 @@ import {
 	useRef,
 	useState,
 } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
 import { h } from '../shell/h.js';
 import styles from './pakki-ui-layout.module.scss';
+import type { CSSProperties, ReactNode } from 'react';
 
 type StickyOffsetContextValue = {
 	stickyTop: number;

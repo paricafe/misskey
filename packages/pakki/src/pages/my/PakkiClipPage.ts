@@ -4,17 +4,13 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../../core/runtime.js';
 import { PakkiMfm } from '../../mfm/PakkiMfm.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
 import { PakkiNoteProvider, usePakkiNoteContext } from '../../note/note-context.js';
-import type { PakkiNoteContextValue } from '../../note/note-context.js';
 import { formatPakkiNumber } from '../../note/pakki-note-actions.js';
-import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
 import {
 	pakkiApiWithDialog,
 	pakkiConfirm,
@@ -25,7 +21,6 @@ import { h } from '../../shell/h.js';
 import { PakkiAvatar } from '../../ui/PakkiAvatar.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
-import type { PakkiPageHeaderAction } from '../../ui/PakkiPageHeader.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import {
 	PakkiNotesTimeline,
@@ -35,6 +30,11 @@ import {
 } from '../shared/index.js';
 import { openPakkiClipFormDialog } from './my-helpers.js';
 import styles from './pakki-my.module.scss';
+import type { PakkiPageHeaderAction } from '../../ui/PakkiPageHeader.js';
+import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
+import type { PakkiNoteContextValue } from '../../note/note-context.js';
+import type * as Misskey from 'misskey-js';
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiClipPageProps = {
 	clipId: string;

@@ -5,7 +5,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { ReactNode } from 'react';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
@@ -13,6 +12,7 @@ import { cx, h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
 import { claimPakkiZIndex } from './overlay-stack.js';
 import styles from './pakki-popups-banners.module.scss';
+import type { ReactNode } from 'react';
 
 export type PakkiToastProps = {
 	message: string;

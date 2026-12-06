@@ -6,20 +6,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Root } from 'react-dom/client';
-import type * as Misskey from 'misskey-js';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
-import type { PakkiApiRuntime, PakkiChannelConnection } from '../src/core/api-client.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiSettingsProvider } from '../src/core/settings-context.js';
-import type {
-	PakkiAccountDetails,
-	PakkiSettingsHostBridge,
-	PakkiSettingsPrefMeta,
-} from '../src/core/settings-context.js';
-import type { PakkiBridge, PakkiBridgeActions, PakkiSnapshot } from '../src/core/types.js';
 import {
 	defaultPakkiDriveLaunchers,
 	resetPakkiDriveLaunchersForTest,
@@ -38,6 +29,15 @@ import {
 	PakkiTokenGenerateModal,
 } from '../src/pages/settings/integrations/index.js';
 import { createTestPakkiI18n } from './test-i18n.js';
+import type { PakkiBridge, PakkiBridgeActions, PakkiSnapshot } from '../src/core/types.js';
+import type {
+	PakkiAccountDetails,
+	PakkiSettingsHostBridge,
+	PakkiSettingsPrefMeta,
+} from '../src/core/settings-context.js';
+import type { PakkiApiRuntime, PakkiChannelConnection } from '../src/core/api-client.js';
+import type * as Misskey from 'misskey-js';
+import type { Root } from 'react-dom/client';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

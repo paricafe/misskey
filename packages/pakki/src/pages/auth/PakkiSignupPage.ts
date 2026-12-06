@@ -6,7 +6,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
-import type { PakkiModalWindowHandle } from '../../overlays/PakkiModalWindow.js';
 import { PakkiModalWindow } from '../../overlays/PakkiModalWindow.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
@@ -14,6 +13,7 @@ import { usePakkiPageMetadata } from '../shared/route-url.js';
 import { PakkiSigninForm } from './PakkiSigninForm.js';
 import { PakkiSignupFlow } from './PakkiSignupFlow.js';
 import styles from './pakki-auth.module.scss';
+import type { PakkiModalWindowHandle } from '../../overlays/PakkiModalWindow.js';
 
 export type PakkiSignupPageProps = {
 	initialInvitationCode?: string;

@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
 import * as Misskey from 'misskey-js';
 import { notePage } from '@@/js/note.js';
 import { pakkiApi, subscribePakkiNote } from '../core/api-client.js';
@@ -12,7 +11,6 @@ import { markPakkiNoteDeleted, patchPakkiNote } from '../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { parseMfmCached } from '../mfm/mfm-context.js';
-import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
 import { pakkiAlert, pakkiConfirm, pakkiPopupMenu, pakkiToast } from '../overlays/PakkiOverlayHost.js';
 import {
 	extractPakkiPreviewUrls,
@@ -45,6 +43,8 @@ import {
 	usePakkiReactButton,
 	usePakkiRenote,
 } from './pakki-note-actions.js';
+import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
 
 export type UsePakkiNoteControllerParams = {
 	note: Misskey.entities.Note;

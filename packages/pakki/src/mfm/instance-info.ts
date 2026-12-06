@@ -3,10 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { CSSProperties } from 'react';
-import type * as Misskey from 'misskey-js';
 import { parseUrlForDisplay } from '@@/js/url.js';
 import { pakkiApi } from '../core/api-client.js';
+import type { CSSProperties } from 'react';
+import type * as Misskey from 'misskey-js';
 import type { PakkiMfmLocalInstanceInfo } from './mfm-context.js';
 
 const MAX_INSTANCE_CACHE = 100;

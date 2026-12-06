@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { PakkiTime } from '../../../mfm/PakkiMfmLeafNodes.js';
@@ -17,11 +16,9 @@ import { PakkiObjectView } from '../../../ui/PakkiDisplayPrimitives.js';
 import { PakkiFormSection, PakkiKeyValue } from '../../../ui/PakkiFormPrimitives.js';
 import { PakkiInfo } from '../../../ui/PakkiInfo.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
-import type { PakkiPageHeaderAction } from '../../../ui/PakkiPageHeader.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
 import { PakkiTabs } from '../../../ui/PakkiTabs.js';
-import type { PakkiTab } from '../../../ui/PakkiTabs.js';
 import { PakkiChatMessageItem } from '../../chat/PakkiChatMessageItem.js';
 import { PakkiNotesTimeline } from '../../shared/PakkiNotesTimeline.js';
 import { PakkiResult } from '../../shared/PakkiResult.js';
@@ -34,6 +31,9 @@ import {
 	useAdminPermissions,
 } from './moderation-helpers.js';
 import styles from './pakki-admin-moderation.module.scss';
+import type { PakkiTab } from '../../../ui/PakkiTabs.js';
+import type { PakkiPageHeaderAction } from '../../../ui/PakkiPageHeader.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiAdminFileTab = 'overview' | 'usage' | 'ip' | 'raw';
 

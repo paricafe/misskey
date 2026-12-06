@@ -4,7 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { url as localUrl } from '@@/js/config.js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { useOptionalPakkiSnapshot } from '../../../core/host-context.js';
@@ -24,6 +23,7 @@ import { usePakkiPageMetadata } from '../../shared/route-url.js';
 import { usePakkiInstanceMeta } from '../../shared/use-pakki-instance-meta.js';
 import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
 import styles from '../pakki-community.module.scss';
+import type * as Misskey from 'misskey-js';
 
 function InviteCodeCard({
 	invite,

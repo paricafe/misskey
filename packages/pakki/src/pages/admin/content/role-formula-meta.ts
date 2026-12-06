@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { genAdminLocalId } from '../shared/index.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiI18nTs } from '../../../core/runtime.js';
-import { genAdminLocalId } from '../shared/index.js';
 
 export type RoleCondFormula = Misskey.entities.Role['condFormula'];
 export type RoleCondFormulaType = RoleCondFormula['type'];

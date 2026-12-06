@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
@@ -25,6 +23,8 @@ import {
 import { PakkiResult, usePakkiPageMetadata } from '../../shared/index.js';
 import { PakkiTokenGenerateModal } from './PakkiTokenGenerateModal.js';
 import styles from './pakki-settings-integrations.module.scss';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiSettingsConnectPageProps = {
 	onNavigate?: (path: string) => void;

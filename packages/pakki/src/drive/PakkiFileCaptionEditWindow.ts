@@ -4,17 +4,17 @@
  */
 
 import { useCallback, useRef, useState } from 'react';
-import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../core/api-client.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiDriveFileThumbnail } from '../note/PakkiDriveFileThumbnail.js';
 import { PakkiModalWindow } from '../overlays/PakkiModalWindow.js';
-import type { PakkiModalWindowHandle } from '../overlays/PakkiModalWindow.js';
 import { pakkiAlert } from '../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiTextarea } from '../ui/PakkiTextarea.js';
 import { emitPakkiDriveEvent, useResolvedPakkiDriveContext } from './PakkiDriveProvider.js';
 import styles from './pakki-drive.module.scss';
+import type { PakkiModalWindowHandle } from '../overlays/PakkiModalWindow.js';
+import type * as Misskey from 'misskey-js';
 
 export type PakkiFileCaptionEditWindowProps = {
 	file?: Misskey.entities.DriveFile | null;

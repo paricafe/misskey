@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { PakkiAnchorRect, PakkiSpringConfig } from '../core/pakki-motion.js';
 import {
 	PAKKI_SPRINGS,
 	acquirePakkiSelectionSuppression,
@@ -11,6 +10,7 @@ import {
 	clearPakkiWindowSelection,
 	lerp,
 } from '../core/pakki-motion.js';
+import type { PakkiAnchorRect, PakkiSpringConfig } from '../core/pakki-motion.js';
 
 export { acquirePakkiSelectionSuppression, clearPakkiWindowSelection };
 

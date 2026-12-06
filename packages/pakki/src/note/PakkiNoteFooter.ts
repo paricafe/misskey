@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
-import type * as Misskey from 'misskey-js';
 import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
 import { pakkiApi } from '../core/api-client.js';
 import { pakkiI18n } from '../core/runtime.js';
@@ -18,6 +16,8 @@ import { usePakkiNoteContext } from './note-context.js';
 import { formatPakkiNumber, isPakkiHeartReaction } from './pakki-note-actions.js';
 import styles from './pakki-note.module.scss';
 import footerStyles from './pakki-note-footer.module.scss';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
 
 export type PakkiUsersTooltipProps = {
 	showing: boolean;

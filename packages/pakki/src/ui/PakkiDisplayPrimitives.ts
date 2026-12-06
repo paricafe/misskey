@@ -4,13 +4,13 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { useOptionalPakkiBridge } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { formatPakkiNumber } from '../note/pakki-note-actions.js';
 import { formatPakkiBytes } from '../note/note-context.js';
 import { cx, h } from '../shell/h.js';
 import styles from './pakki-display-primitives.module.scss';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 export { formatPakkiBytes as formatPakkiFileBytes };
 

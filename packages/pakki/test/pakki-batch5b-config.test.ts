@@ -7,8 +7,6 @@
 
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Root } from 'react-dom/client';
-import type * as Misskey from 'misskey-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	PakkiHostProvider,
@@ -20,9 +18,6 @@ import {
 	setPakkiApiRuntime,
 	setPakkiI18n,
 } from '../src/index.js';
-import type { PakkiApiRuntime } from '../src/core/api-client.js';
-import type { PakkiSettingsHostBridge } from '../src/core/settings-context.js';
-import type { PakkiBridge, PakkiBridgeActions, PakkiSnapshot } from '../src/core/types.js';
 import { resetPakkiInstanceMetaCache } from '../src/pages/shared/index.js';
 import {
 	PakkiAdminBrandingPage,
@@ -38,6 +33,11 @@ import {
 	PakkiServerSetupWizardDialog,
 } from '../src/pages/admin/config/index.js';
 import { createTestPakkiI18n } from './test-i18n.js';
+import type { Root } from 'react-dom/client';
+import type * as Misskey from 'misskey-js';
+import type { PakkiApiRuntime } from '../src/core/api-client.js';
+import type { PakkiSettingsHostBridge } from '../src/core/settings-context.js';
+import type { PakkiBridge, PakkiBridgeActions, PakkiSnapshot } from '../src/core/types.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -615,7 +615,7 @@ describe('Pakki Batch 5B.4 Admin Config Pages', () => {
 		const textareas = container.querySelectorAll<HTMLTextAreaElement>('textarea');
 		const manifestTextarea = textareas[textareas.length - 1]!;
 		await act(async () => {
-			setTextareaValue(manifestTextarea, "{name:'CustomName'}");
+			setTextareaValue(manifestTextarea, '{name:\'CustomName\'}');
 		});
 
 		const saveBtn = container.querySelector<HTMLButtonElement>('[data-testid="branding-save-btn"]')!;

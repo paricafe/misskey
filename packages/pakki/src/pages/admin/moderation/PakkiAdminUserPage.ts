@@ -4,8 +4,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type * as Misskey from 'misskey-js';
 import { acct } from '@@/js/user.js';
 import { pakkiApi, pakkiApiGet } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
@@ -30,17 +28,13 @@ import { PakkiInfo } from '../../../ui/PakkiInfo.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../../ui/PakkiPageWithHeader.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
-import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../../../ui/PakkiSwitch.js';
-import type { PakkiTab } from '../../../ui/PakkiTabs.js';
 import { PakkiTextarea } from '../../../ui/PakkiTextarea.js';
 import { PakkiLineChart } from '../../shared/PakkiCharts.js';
-import type { PakkiLineChartSeries } from '../../shared/PakkiCharts.js';
 import { PakkiResult } from '../../shared/PakkiResult.js';
 import { decodePathSegment, usePakkiPageMetadata } from '../../shared/route-url.js';
 import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
 import { showPakkiUserAnnouncementEditDialog } from './PakkiUserAnnouncementEditDialog.js';
-import type { AdminUserAnnouncement } from './PakkiUserAnnouncementEditDialog.js';
 import {
 	AdminPaginatedContent,
 	PakkiAdminFileList,
@@ -49,6 +43,12 @@ import {
 	useAdminPermissions,
 } from './moderation-helpers.js';
 import styles from './pakki-admin-moderation.module.scss';
+import type { AdminUserAnnouncement } from './PakkiUserAnnouncementEditDialog.js';
+import type { PakkiLineChartSeries } from '../../shared/PakkiCharts.js';
+import type { PakkiTab } from '../../../ui/PakkiTabs.js';
+import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
+import type * as Misskey from 'misskey-js';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiAdminUserTab = 'overview' | 'roles' | 'announcements' | 'drive' | 'chart' | 'raw';
 
