@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Misskey from 'misskey-js';
 import { subscribePakkiNoteDeleted } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { usePakkiAnimated } from '../../core/pakki-choreography.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNote } from '../../note/PakkiNote.js';
 import { PakkiThreadCard } from '../../note/PakkiThreadCard.js';
@@ -55,6 +56,7 @@ export function PakkiNotesTimeline({
 }: PakkiNotesTimelineProps) {
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
+	const animated = usePakkiAnimated();
 
 	const isPakkiUi = snapshot ? snapshot.uiMode === 'pakki' : true;
 	const shouldGroupThreads = groupThreads ?? isPakkiUi;
@@ -229,6 +231,8 @@ export function PakkiNotesTimeline({
 
 		const virtualList = h(PakkiVirtualList<PakkiTimelineEntry<Misskey.entities.Note>>, {
 			items: entries,
+			animate: animated && !pullRefreshing,
+			initialStagger: direction === 'down' && !pullRefreshing,
 			reversed: direction === 'up',
 			gap: isPakkiUi && !noGap ? 12 : 0,
 			className: cx(styles.timelineRoot, noGap && styles.timelineRootNoGap),

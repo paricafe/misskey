@@ -154,6 +154,47 @@ describe('PakkiButton', () => {
 		const extBtn = container.querySelector('[data-testid="ext-btn"]') as HTMLAnchorElement;
 		expect(extBtn.getAttribute('target')).toBe('_blank');
 	});
+
+	it('spawns pointer-origin ripple on mousedown when animated and cleans it up cleanly', async () => {
+		vi.useFakeTimers();
+		setPakkiMotionEnabledGetter(() => true);
+		let resolveFinished!: (anim: Animation) => void;
+		const animCancel = vi.fn();
+		const animateSpy = vi.spyOn(window.HTMLElement.prototype, 'animate').mockImplementation(() => {
+			const finished = new Promise<Animation>((resolve) => {
+				resolveFinished = resolve;
+			});
+			return { cancel: animCancel, finished } as unknown as Animation;
+		});
+
+		const container = mount(
+			createElement(PakkiButton, { primary: true, dataTestId: 'ripple-btn' }, 'Pulse'),
+		);
+		const btn = container.querySelector('[data-testid="ripple-btn"]') as HTMLButtonElement;
+		vi.spyOn(btn, 'getBoundingClientRect').mockReturnValue({
+			left: 10,
+			top: 20,
+			width: 120,
+			height: 40,
+			right: 130,
+			bottom: 60,
+			x: 10,
+			y: 20,
+			toJSON: () => ({}),
+		} as DOMRect);
+
+		act(() => {
+			btn.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, clientX: 50, clientY: 36 }));
+		});
+		expect(animateSpy).toHaveBeenCalledOnce();
+		expect(btn.querySelectorAll('div > div').length).toBeGreaterThan(0);
+
+		await act(async () => {
+			resolveFinished({} as Animation);
+			await Promise.resolve();
+		});
+		expect(btn.querySelector('[style*="left: 39px"]')).toBeNull();
+	});
 });
 
 describe('PakkiSwitch', () => {
@@ -201,6 +242,31 @@ describe('PakkiSwitch', () => {
 			(toggles[1] as HTMLElement).click();
 		});
 		expect(onChange).toHaveBeenCalledOnce();
+	});
+
+	it('triggers squash-and-stretch WAAPI choreography on track and knob fill when toggled while animated', () => {
+		installTestI18n();
+		setPakkiMotionEnabledGetter(() => true);
+		const animateSpy = vi.spyOn(window.HTMLElement.prototype, 'animate').mockImplementation(() => ({
+			cancel: vi.fn(),
+			finished: Promise.resolve({} as Animation),
+		}) as unknown as Animation);
+
+		const el = window.document.createElement('div');
+		window.document.body.appendChild(el);
+		containers.push(el);
+		const root = createRoot(el);
+		roots.push(root);
+
+		act(() => {
+			root.render(createElement(PakkiSwitch, { checked: false, onChange: vi.fn(), label: 'Animate' }));
+		});
+		expect(animateSpy).not.toHaveBeenCalled();
+
+		act(() => {
+			root.render(createElement(PakkiSwitch, { checked: true, onChange: vi.fn(), label: 'Animate' }));
+		});
+		expect(animateSpy).toHaveBeenCalledTimes(2);
 	});
 });
 
@@ -402,6 +468,58 @@ describe('PakkiSelect, PakkiRadios, PakkiRange', () => {
 			(radios[1] as HTMLElement).click();
 		});
 		expect(onChange).toHaveBeenCalledWith('a');
+	});
+
+	it('mounts sliding radio indicator across checked options while preserving native checked state', () => {
+		setPakkiMotionEnabledGetter(() => true);
+		const el = window.document.createElement('div');
+		window.document.body.appendChild(el);
+		containers.push(el);
+		const root = createRoot(el);
+		roots.push(root);
+
+		vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+			if (this.getAttribute('role') === 'radiogroup') {
+				return { left: 0, top: 0, width: 320, height: 48, right: 320, bottom: 48, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+			}
+			if (this.getAttribute('role') === 'radio') {
+				const radios = Array.from(this.parentElement?.querySelectorAll('[role="radio"]') ?? []);
+				const idx = Math.max(0, radios.indexOf(this));
+				return {
+					left: idx * 100,
+					top: 0,
+					width: 90,
+					height: 44,
+					right: idx * 100 + 90,
+					bottom: 44,
+					x: idx * 100,
+					y: 0,
+					toJSON: () => ({}),
+				} as DOMRect;
+			}
+			return { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+		});
+
+		const options = [
+			{ value: 'first', label: 'First' },
+			{ value: 'second', label: 'Second' },
+		];
+
+		act(() => {
+			root.render(createElement(PakkiRadios<string>, { value: 'first', options }));
+		});
+		const indicator = el.querySelector('[data-pakki-radio-indicator="true"]') as HTMLElement | null;
+		expect(indicator).not.toBeNull();
+		expect(indicator?.style.transform).toContain('translate3d(0px, 0px, 0)');
+		expect((el.querySelectorAll('input[type="radio"]')[0] as HTMLInputElement).checked).toBe(true);
+
+		act(() => {
+			root.render(createElement(PakkiRadios<string>, { value: 'second', options }));
+		});
+		const updated = el.querySelector('[data-pakki-radio-indicator="true"]') as HTMLElement | null;
+		expect(updated?.style.transform).toContain('translate3d(100px, 0px, 0)');
+		expect((el.querySelectorAll('input[type="radio"]')[0] as HTMLInputElement).checked).toBe(false);
+		expect((el.querySelectorAll('input[type="radio"]')[1] as HTMLInputElement).checked).toBe(true);
 	});
 
 	it('computes bidirectional PakkiRange highlights, ticks, keyboard steps, and double-click', () => {

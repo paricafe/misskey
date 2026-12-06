@@ -3,7 +3,16 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+	recordPakkiInteractionOrigin,
+	runPakkiWaapi,
+	spawnPakkiTapRipple,
+	triggerPakkiItemActivation,
+	usePakkiAnimated,
+	usePakkiExitGhost,
+} from '../core/pakki-choreography.js';
+import { schedulePakkiEnterFrame } from '../core/pakki-motion.js';
 import { i18n } from '../core/runtime.js';
 import { syncPointerCapture } from './drawer-gesture.js';
 import { cx, Fragment, h } from './h.js';
@@ -54,11 +63,15 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	const dockRef = useRef<HTMLElement | null>(null);
 	const fabRef = useRef<HTMLButtonElement | null>(null);
 	const indicatorRef = useRef<HTMLDivElement | null>(null);
+	const indicatorFillRef = useRef<HTMLSpanElement | null>(null);
+	const btnRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
 	const indicatorRafRef = useRef<number | null>(null);
 	const dragRef = useRef<DockDragState | null>(null);
 	const suppressClickRef = useRef(false);
 	const [isDockDragging, setIsDockDragging] = useState(false);
 	const [dragHighlightIndex, setDragHighlightIndex] = useState<number | null>(null);
+	const animated = usePakkiAnimated(snapshot.animation);
+	const [indicatorReady, setIndicatorReady] = useState(!animated);
 
 	const thirdRoute = snapshot.user ? '/my/notifications' : '/announcements';
 	const thirdIcon = snapshot.user ? 'ti ti-bell' : 'ti ti-speakerphone';
@@ -105,6 +118,23 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	const activeIndex = tabs.findIndex((tab) => isRouteActive(snapshot.fullPath, tab.route, tab.exact));
 	const highlightedIndex = dragHighlightIndex != null ? dragHighlightIndex : activeIndex;
 
+	usePakkiExitGhost(fabRef, showFab, {
+		enterKeyframes: [
+			{ opacity: 0, transform: 'translate3d(0, 12px, 0) scale(0.84)' },
+			{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+		],
+		enterDurationMs: 240,
+		enterEasing: 'cubic-bezier(0.22, 1.24, 0.36, 1)',
+		exitKeyframes: [
+			{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+			{ opacity: 0, transform: 'translate3d(0, 10px, 0) scale(0.84)' },
+		],
+		exitDurationMs: 180,
+		exitEasing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+		zIndex: 42,
+		animated,
+	});
+
 	const cancelDockDrag = useCallback(() => {
 		const drag = dragRef.current;
 		if (drag) {
@@ -137,15 +167,18 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		};
 	}, [cancelDockDrag]);
 
-	const activateTab = useCallback((tab: MobileDockTab) => {
+	const activateTab = useCallback((tab: MobileDockTab, btnEl: HTMLButtonElement | null, ev?: ReactMouseEvent<HTMLButtonElement>) => {
+		recordPakkiInteractionOrigin(ev ?? btnEl);
+		spawnPakkiTapRipple(btnEl, ev, { animated });
 		if (tab.scrollToTopOnActive && isRouteActive(snapshot.fullPath, tab.route, tab.exact)) {
+			triggerPakkiItemActivation({ currentEl: btnEl, previousEl: btnEl, animated });
 			onScrollToTop();
 			return;
 		}
 		if (!isRouteActive(snapshot.fullPath, tab.route, tab.exact)) {
 			actions.navigate(tab.route, { mode: 'peer' });
 		}
-	}, [actions, onScrollToTop, snapshot.fullPath]);
+	}, [actions, animated, onScrollToTop, snapshot.fullPath]);
 
 	const handleDockPointerDown = useCallback((ev: ReactPointerEvent<HTMLElement>) => {
 		if (ev.button !== 0 && ev.pointerType === 'mouse') return;
@@ -236,6 +269,48 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 
 	const indicatorSlot = activeIndex >= 0 ? activeIndex : 0;
 	const indicatorVisible = isDockDragging || activeIndex >= 0;
+	const prevSlotRef = useRef<number>(indicatorSlot);
+	const prevHighlightedRef = useRef<number>(highlightedIndex);
+
+	useEffect(() => {
+		if (!indicatorVisible) {
+			setIndicatorReady(false);
+			return undefined;
+		}
+		if (!animated) {
+			setIndicatorReady(true);
+			return undefined;
+		}
+		return schedulePakkiEnterFrame(() => setIndicatorReady(true));
+	}, [animated, indicatorVisible]);
+
+	useLayoutEffect(() => {
+		const prevSlot = prevSlotRef.current;
+		prevSlotRef.current = indicatorSlot;
+		const dist = Math.abs(indicatorSlot - prevSlot);
+		if (!animated || !indicatorVisible || isDockDragging || dist < 1) return;
+		const fill = indicatorFillRef.current;
+		if (fill) {
+			const stretchX = 1 + Math.min(0.22, dist * 0.09);
+			runPakkiWaapi(fill, [
+				{ transform: 'scale(1)' },
+				{ transform: `scaleX(${stretchX.toFixed(3)}) scaleY(0.9)`, offset: 0.34 },
+				{ transform: 'scale(1)' },
+			], {
+				duration: 260,
+				easing: 'cubic-bezier(0.22, 1.24, 0.36, 1)',
+			});
+		}
+	}, [animated, indicatorSlot, indicatorVisible, isDockDragging]);
+
+	useLayoutEffect(() => {
+		const prevIdx = prevHighlightedRef.current;
+		prevHighlightedRef.current = highlightedIndex;
+		if (!animated || prevIdx === highlightedIndex) return;
+		const prevEl = prevIdx >= 0 ? btnRefs.current.get(prevIdx) ?? null : null;
+		const currEl = highlightedIndex >= 0 ? btnRefs.current.get(highlightedIndex) ?? null : null;
+		triggerPakkiItemActivation({ currentEl: currEl, previousEl: prevEl, animated });
+	}, [animated, highlightedIndex]);
 
 	useEffect(() => {
 		const guardTouchMove = (ev: globalThis.TouchEvent) => {
@@ -260,7 +335,11 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			'data-pakki-mobile-fab': 'true',
 			'data-testid': 'open-post-form',
 			inert: inert ? true : undefined,
-			onClick: () => void actions.openCompose(),
+			onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
+				recordPakkiInteractionOrigin(ev);
+				spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
+				void actions.openCompose();
+			},
 			onContextMenu: (ev: ReactMouseEvent<HTMLElement>) => {
 				ev.preventDefault();
 				ev.stopPropagation();
@@ -288,6 +367,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			className: cx(
 				styles.mobileDockIndicator,
 				isDockDragging && styles.mobileDockIndicatorDragging,
+				!indicatorReady && styles.mobileDockIndicatorInstant,
 			),
 			'data-pakki-dock-indicator': 'true',
 			'data-pakki-dock-dragging': isDockDragging ? 'true' : 'false',
@@ -296,18 +376,25 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 				opacity: indicatorVisible ? 1 : 0,
 				transform: `translate3d(${indicatorSlot * 100}%, 0, 0)`,
 			},
-		}),
+		}, h('span', {
+			ref: indicatorFillRef,
+			className: styles.mobileDockIndicatorFill,
+		})),
 		tabs.map((tab, index) => {
 			const isActive = highlightedIndex === index;
 			return h('button', {
 				key: tab.id,
+				ref: (el: HTMLButtonElement | null) => {
+					if (el) btnRefs.current.set(index, el);
+					else btnRefs.current.delete(index);
+				},
 				type: 'button',
 				className: cx(styles.mobileBottomBtn, isActive && styles.mobileBottomBtnActive),
 				'aria-label': tab.label,
 				'aria-current': isRouteActive(snapshot.fullPath, tab.route, tab.exact) ? 'page' : undefined,
-				onClick: () => {
+				onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
 					if (suppressClickRef.current) return;
-					activateTab(tab);
+					activateTab(tab, ev.currentTarget, ev);
 				},
 			},
 			tab.dot

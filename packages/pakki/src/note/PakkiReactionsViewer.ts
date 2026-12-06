@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { getEmojiNameFromReaction, isLocalCustomEmojiReaction } from '@@/js/emoji-name.js';
 import { isSupportedEmoji } from '@@/js/emojilist.js';
+import { runPakkiWaapi, usePakkiAnimated } from '../core/pakki-choreography.js';
 import { usePakkiMfmContext } from '../mfm/mfm-context.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiReactionPill } from './PakkiReactionPill.js';
@@ -41,6 +42,9 @@ export function PakkiReactionsViewer({
 }: PakkiReactionsViewerProps) {
 	const noteCtx = usePakkiNoteContext();
 	const mfmCtx = usePakkiMfmContext();
+	const animated = usePakkiAnimated();
+	const viewerRootRef = useRef<HTMLDivElement | null>(null);
+	const prevPillRectsRef = useRef<Map<string, { left: number; top: number }>>(new Map());
 
 	const initialReactionsRef = useRef<Set<string> | null>(null);
 	if (initialReactionsRef.current == null) {
@@ -105,11 +109,42 @@ export function PakkiReactionsViewer({
 		};
 	}, [canReact, maxNumber, myReaction, noteCtx?.showAvailableReactionsFirstInNote, reactions]);
 
+	const orderSignature = orderedReactions.map(([emoji]) => emoji).join('\0');
+
+	useLayoutEffect(() => {
+		const root = viewerRootRef.current;
+		if (!root) return;
+		const nextRects = new Map<string, { left: number; top: number }>();
+		const pills = Array.from(root.querySelectorAll<HTMLElement>('[data-pakki-reaction]'));
+		for (const pill of pills) {
+			const key = pill.getAttribute('data-pakki-reaction');
+			if (!key) continue;
+			const rect = pill.getBoundingClientRect();
+			if (rect.width <= 0 && rect.height <= 0) continue;
+			nextRects.set(key, { left: rect.left, top: rect.top });
+			const prev = prevPillRectsRef.current.get(key);
+			if (animated && prev) {
+				const dx = prev.left - rect.left;
+				const dy = prev.top - rect.top;
+				if (Math.abs(dx) >= 1 || Math.abs(dy) >= 1) {
+					runPakkiWaapi(pill, [
+						{ transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)` },
+						{ transform: 'translate3d(0, 0, 0)' },
+					], {
+						duration: 220,
+						easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+					});
+				}
+			}
+		}
+		prevPillRectsRef.current = nextRects;
+	}, [animated, orderSignature]);
+
 	if (disableReactionsViewer || noteCtx?.disableReactionsViewer) {
 		return null;
 	}
 
-	return h('div', { className: cx(styles.viewerRoot, className) },
+	return h('div', { ref: viewerRootRef, className: cx(styles.viewerRoot, className) },
 		orderedReactions.map(([reaction, count]) => h(PakkiReactionPill, {
 			key: reaction,
 			noteId,

@@ -37,14 +37,29 @@
 	z-index: 0;
 	border-radius: 999px;
 	corner-shape: round;
+	pointer-events: none;
+	transition:
+		transform 280ms var(--pakki-ease-elastic, cubic-bezier(0.22, 1.24, 0.36, 1)),
+		opacity 160ms var(--pakki-ease-out);
+}
+
+.mobileDockIndicatorFill {
+	display: block;
+	width: 100%;
+	height: 100%;
+	border-radius: inherit;
+	corner-shape: inherit;
 	background: var(--pakki-surface-nested);
 	box-shadow: var(--pakki-shadow-segment);
-	pointer-events: none;
-	will-change: transform, opacity;
-	transition: transform 280ms var(--pakki-ease-out), opacity 160ms var(--pakki-ease-out);
+	transform-origin: center center;
+}
+
+.mobileDockIndicatorInstant {
+	transition: none;
 }
 
 .mobileDockIndicatorDragging {
+	will-change: transform;
 	transition: opacity 120ms var(--pakki-ease-out);
 }
 
@@ -58,6 +73,7 @@
 .mobileBottomBtn {
 	position: relative;
 	z-index: 1;
+	overflow: hidden;
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -83,6 +99,7 @@
 	right: 14px;
 	bottom: calc(76px + env(safe-area-inset-bottom, 0px));
 	z-index: 42;
+	overflow: hidden;
 	width: 52px;
 	height: 52px;
 	border: none;
@@ -101,7 +118,9 @@
 	user-select: none;
 	-webkit-user-select: none;
 	-webkit-touch-callout: none;
-	transition: transform 140ms var(--pakki-ease-press), background-color 140ms var(--pakki-ease-out);
+	transition:
+		transform 140ms var(--pakki-ease-press),
+		background-color 140ms var(--pakki-ease-out);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
@@ -134,7 +153,7 @@
 }
 
 .drawerAccountChevron {
-	transition: transform 220ms var(--pakki-ease-out);
+	transition: transform 260ms var(--pakki-ease-elastic, var(--pakki-ease-out));
 	color: var(--pakki-fg-muted);
 	font-size: 16px;
 	flex-shrink: 0;
@@ -173,6 +192,8 @@
 }
 
 .accountRow {
+	position: relative;
+	overflow: hidden;
 	display: flex;
 	align-items: center;
 	gap: 10px;
@@ -261,6 +282,8 @@
 }
 
 .drawerStatBtn {
+	position: relative;
+	overflow: hidden;
 	flex: 1;
 	display: inline-flex;
 	align-items: baseline;
@@ -364,6 +387,7 @@
 
 .popoverItem {
 	position: relative;
+	overflow: hidden;
 	display: flex;
 	align-items: center;
 	gap: 12px;

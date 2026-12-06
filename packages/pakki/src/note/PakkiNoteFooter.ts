@@ -3,9 +3,16 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
 import { pakkiApi } from '../core/api-client.js';
+import {
+	animatePakkiNumberFlip,
+	runPakkiWaapi,
+	spawnPakkiParticleBurst,
+	triggerPakkiItemActivation,
+	usePakkiAnimated,
+} from '../core/pakki-choreography.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiTooltip } from '../overlays/PakkiTip.js';
 import { cx, Fragment, h } from '../shell/h.js';
@@ -213,17 +220,109 @@ export function PakkiNoteFooter({
 		&& reactionCount > 0
 	);
 
+	const animated = usePakkiAnimated();
+	const renoteIconRef = useRef<HTMLElement | null>(null);
+	const reactIconWrapRef = useRef<HTMLSpanElement | null>(null);
+	const replyCountRef = useRef<HTMLParagraphElement | null>(null);
+	const renoteCountRef = useRef<HTMLParagraphElement | null>(null);
+	const reactCountRef = useRef<HTMLParagraphElement | null>(null);
+	const prevMyReactionRef = useRef(myReaction);
+	const prevIsRenotedRef = useRef(isRenoted);
+	const prevRepliesCountRef = useRef(repliesCount);
+	const prevRenoteCountRef = useRef(renoteCount);
+	const prevReactionCountRef = useRef(reactionCount);
+
+	useLayoutEffect(() => {
+		const prev = prevMyReactionRef.current;
+		prevMyReactionRef.current = myReaction;
+		if (!animated || prev === myReaction) return;
+		if (prev == null && myReaction != null) {
+			const isHeart = isPakkiHeartReaction(myReaction);
+			runPakkiWaapi(reactIconWrapRef.current, [
+				{ transform: 'scale(0.58)' },
+				{ transform: 'scale(1.28)', offset: 0.55 },
+				{ transform: 'scale(1)' },
+			], {
+				duration: 300,
+				easing: 'cubic-bezier(0.22, 1.24, 0.36, 1)',
+			});
+			spawnPakkiParticleBurst(reactButtonRef.current, {
+				color: isHeart ? 'var(--MI_THEME-love)' : 'currentColor',
+				count: 6,
+				radiusPx: 20,
+				animated,
+			});
+		} else if (prev != null && myReaction == null) {
+			triggerPakkiItemActivation({ currentEl: null, previousEl: reactButtonRef.current, animated });
+		}
+	}, [animated, myReaction, reactButtonRef]);
+
+	useLayoutEffect(() => {
+		const prev = prevIsRenotedRef.current;
+		prevIsRenotedRef.current = isRenoted;
+		if (!animated || prev === isRenoted) return;
+		if (!prev && isRenoted) {
+			runPakkiWaapi(renoteIconRef.current, [
+				{ transform: 'rotate(0deg) scale(0.84)' },
+				{ transform: 'rotate(180deg) scale(1.18)', offset: 0.65 },
+				{ transform: 'rotate(180deg) scale(1)' },
+			], {
+				duration: 360,
+				easing: 'cubic-bezier(0.22, 1.24, 0.36, 1)',
+			});
+			spawnPakkiParticleBurst(renoteButtonRef.current, {
+				color: 'var(--MI_THEME-success)',
+				count: 6,
+				radiusPx: 18,
+				animated,
+			});
+		} else if (prev && !isRenoted) {
+			runPakkiWaapi(renoteIconRef.current, [
+				{ transform: 'rotate(0deg) scale(0.88)' },
+				{ transform: 'rotate(-180deg) scale(1)' },
+			], {
+				duration: 240,
+				easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+			});
+		}
+	}, [animated, isRenoted, renoteButtonRef]);
+
+	useLayoutEffect(() => {
+		const prev = prevRepliesCountRef.current;
+		prevRepliesCountRef.current = repliesCount;
+		if (prev !== repliesCount) {
+			animatePakkiNumberFlip(replyCountRef.current, repliesCount > prev ? 1 : -1, animated);
+		}
+	}, [animated, repliesCount]);
+
+	useLayoutEffect(() => {
+		const prev = prevRenoteCountRef.current;
+		prevRenoteCountRef.current = renoteCount;
+		if (prev !== renoteCount) {
+			animatePakkiNumberFlip(renoteCountRef.current, renoteCount > prev ? 1 : -1, animated);
+		}
+	}, [animated, renoteCount]);
+
+	useLayoutEffect(() => {
+		const prev = prevReactionCountRef.current;
+		prevReactionCountRef.current = reactionCount;
+		if (prev !== reactionCount) {
+			animatePakkiNumberFlip(reactCountRef.current, reactionCount > prev ? 1 : -1, animated);
+		}
+	}, [animated, reactionCount]);
+
 	return h('footer', { className: styles.footer },
 		h('button', {
 			type: 'button',
 			className: cx('_button', styles.footerButton),
 			onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
 				ev.stopPropagation();
+				triggerPakkiItemActivation({ currentEl: ev.currentTarget, animated });
 				onReply();
 			},
 		},
 		h('i', { className: 'ti ti-arrow-back-up' }),
-		repliesCount > 0 && h('p', { className: styles.footerButtonCount }, formatPakkiNumber(repliesCount)),
+		repliesCount > 0 && h('p', { ref: replyCountRef, className: styles.footerButtonCount }, formatPakkiNumber(repliesCount)),
 		),
 		isPakkiUi
 			? h(Fragment, null,
@@ -242,11 +341,12 @@ export function PakkiNoteFooter({
 						onMouseLeave: closeRenoteTooltip,
 						onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
 							ev.stopPropagation();
+							triggerPakkiItemActivation({ currentEl: ev.currentTarget, animated });
 							onTogglePakkiRenote();
 						},
 					},
-					h('i', { className: 'ti ti-repeat' }),
-					renoteCount > 0 && h('p', { className: styles.footerButtonCount }, formatPakkiNumber(renoteCount)),
+					h('i', { ref: renoteIconRef, className: 'ti ti-repeat' }),
+					renoteCount > 0 && h('p', { ref: renoteCountRef, className: styles.footerButtonCount }, formatPakkiNumber(renoteCount)),
 					)
 					: h('button', {
 						type: 'button',
@@ -262,6 +362,7 @@ export function PakkiNoteFooter({
 					className: cx('_button', styles.footerButton),
 					onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
 						ev.stopPropagation();
+						triggerPakkiItemActivation({ currentEl: ev.currentTarget, animated });
 						onQuote();
 					},
 				}, h('i', { className: 'ti ti-quote' })),
@@ -305,13 +406,13 @@ export function PakkiNoteFooter({
 				onClick: reactBtnHandlers.onClick,
 			},
 			myReaction == null
-				? h('i', { className: 'ti ti-heart' })
+				? h('span', { ref: reactIconWrapRef, className: styles.pakkiCustomReactionWrap }, h('i', { className: 'ti ti-heart' }))
 				: isPakkiHeartReaction(myReaction)
-					? h('i', { className: cx('ti ti-heart-filled', styles.pakkiHeartFilled) })
-					: h('span', { className: styles.pakkiCustomReactionWrap },
+					? h('span', { ref: reactIconWrapRef, className: styles.pakkiCustomReactionWrap }, h('i', { className: cx('ti ti-heart-filled', styles.pakkiHeartFilled) }))
+					: h('span', { ref: reactIconWrapRef, className: styles.pakkiCustomReactionWrap },
 						h(PakkiReactionIcon, { reaction: myReaction, emojiUrl: myReactionEmojiUrl }),
 					),
-			showReactionCountText && h('p', { className: styles.footerButtonCount }, formatPakkiNumber(reactionCount)),
+			showReactionCountText && h('p', { ref: reactCountRef, className: styles.footerButtonCount }, formatPakkiNumber(reactionCount)),
 			)
 			: h(Fragment, null,
 				enableFallbackReactButton && myReaction == null && appearNote.reactionAcceptance !== 'likeOnly' && !disableReactionsViewer && h('button', {
@@ -350,6 +451,7 @@ export function PakkiNoteFooter({
 			className: cx('_button', styles.footerButton),
 			onMouseDown: (ev: ReactMouseEvent<HTMLButtonElement>) => {
 				ev.preventDefault();
+				triggerPakkiItemActivation({ currentEl: ev.currentTarget, animated });
 				onClip();
 			},
 		}, h('i', { className: 'ti ti-paperclip' })),
@@ -364,6 +466,7 @@ export function PakkiNoteFooter({
 				className: cx('_button', styles.footerButton),
 				onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
 					ev.stopPropagation();
+					triggerPakkiItemActivation({ currentEl: ev.currentTarget, animated });
 					onOpenReactionPicker(ev.currentTarget);
 				},
 			}, h('i', { className: 'ti ti-mood-plus' }))

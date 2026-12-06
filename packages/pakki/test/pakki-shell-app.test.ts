@@ -20,6 +20,8 @@ import {
 import { h } from '../src/shell/h.js';
 import { PAKKI_NAV_LONG_PRESS_MS, PAKKI_NAV_SLOT_HYSTERESIS_PX, resolveGapFreeSlotTarget } from '../src/shell/use-pakki-nav-drag.js';
 import { PakkiApp } from '../src/shell/PakkiApp.js';
+import { clearPakkiReactRoutes, registerPakkiReactRoute } from '../src/core/route-registry.js';
+import { initRouter, navigateTo } from '../src/runtime/router.js';
 import {
 	canPublishQuickNote,
 	classifyViewport,
@@ -1401,5 +1403,75 @@ describe('pakki nav customization', () => {
 				expect(cp).toBeGreaterThanOrEqual(0x2E80);
 			}
 		}
+	});
+
+	test('renders outer route ghost on top-level transitions, skips outer ghost inside /settings/*, and unmounts mobile FAB synchronously', async () => {
+		vi.useFakeTimers();
+		clearPakkiReactRoutes();
+		const disposeRoutes = [
+			registerPakkiReactRoute({
+				id: 'test-home',
+				match: (p) => (p === '/' ? {} : null),
+				render: () => h('div', null, 'HomePage'),
+			}),
+			registerPakkiReactRoute({
+				id: 'test-chat',
+				match: (p) => (p.startsWith('/chat') ? {} : null),
+				render: () => h('div', null, 'ChatPage'),
+			}),
+			registerPakkiReactRoute({
+				id: 'test-settings',
+				match: (p) => (p.startsWith('/settings') ? {} : null),
+				render: () => h('div', null, 'SettingsPage'),
+			}),
+		];
+		const disposeRouter = initRouter();
+		navigateTo('/', { mode: 'replace' });
+
+		vi.spyOn(window.HTMLElement.prototype, 'animate').mockImplementation(() => ({
+			cancel: vi.fn(),
+			finished: new Promise<Animation>(() => {}),
+		}) as unknown as Animation);
+
+		const { container, updateSnapshot } = await mountPakkiApp(makeSnapshot({
+			animation: true,
+			fullPath: '/',
+			isTimelineRoute: true,
+			viewport: 'mobile',
+		}));
+
+		expect(container.querySelector('[data-pakki-mobile-fab="true"]')).not.toBeNull();
+
+		await act(async () => {
+			navigateTo('/chat/user/u2');
+			updateSnapshot({ fullPath: '/chat/user/u2', isTimelineRoute: false });
+		});
+
+		expect(container.querySelector('[data-pakki-mobile-fab="true"]')).toBeNull();
+		expect(container.querySelector('.pakki-route-ghost-host')).not.toBeNull();
+
+		await act(async () => {
+			vi.advanceTimersByTime(450);
+		});
+		expect(container.querySelector('.pakki-route-ghost-host')).toBeNull();
+
+		await act(async () => {
+			navigateTo('/settings/profile', { mode: 'replace' });
+			updateSnapshot({ fullPath: '/settings/profile', isTimelineRoute: false });
+		});
+		await act(async () => {
+			vi.advanceTimersByTime(450);
+		});
+
+		await act(async () => {
+			navigateTo('/settings/preferences');
+			updateSnapshot({ fullPath: '/settings/preferences', isTimelineRoute: false });
+		});
+		expect(container.querySelector('.pakki-route-ghost-host')).toBeNull();
+
+		navigateTo('/', { mode: 'replace' });
+		disposeRouter();
+		for (const unregister of disposeRoutes) unregister();
+		clearPakkiReactRoutes();
 	});
 });

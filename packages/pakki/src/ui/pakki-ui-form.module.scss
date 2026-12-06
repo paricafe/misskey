@@ -36,7 +36,7 @@
 	transition:
 		background-color var(--pakki-dur-fast) var(--pakki-ease-out),
 		opacity var(--pakki-dur-fast) var(--pakki-ease-out),
-		transform var(--pakki-dur-press) var(--pakki-ease-press);
+		transform var(--pakki-dur-base) var(--pakki-ease-elastic);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
@@ -46,6 +46,8 @@
 
 	&:not(:disabled):active {
 		transform: scale(var(--pakki-press-scale));
+		transition-duration: var(--pakki-dur-fast), var(--pakki-dur-fast), var(--pakki-dur-press);
+		transition-timing-function: var(--pakki-ease-out), var(--pakki-ease-out), var(--pakki-ease-press);
 	}
 
 	&:not(.btnTransparent):not(.btnPrimary):not(.btnGradate):not(.btnAsLike):not(.btnActive) {
@@ -274,14 +276,26 @@
 	width: calc(var(--height) - 6px);
 	height: calc(var(--height) - 6px);
 	border-radius: 999px;
-	background: var(--MI_THEME-switchOffFg);
+	background: transparent;
 	transform: translate3d(0, 0, 0);
-	transition: transform var(--pakki-dur-base) var(--pakki-ease-spring), background-color var(--pakki-dur-base) var(--pakki-ease-out);
+	transition: transform var(--pakki-dur-base) var(--pakki-ease-elastic);
 
 	&.switchKnobChecked {
 		transform: translate3d(calc(var(--height) * 0.6 - 2px), 0, 0);
-		background: var(--MI_THEME-switchOnFg);
+
+		> .switchKnobFill {
+			background: var(--MI_THEME-switchOnFg);
+		}
 	}
+}
+
+.switchKnobFill {
+	display: block;
+	width: 100%;
+	height: 100%;
+	border-radius: inherit;
+	background: var(--MI_THEME-switchOffFg);
+	transition: background-color var(--pakki-dur-base) var(--pakki-ease-out);
 }
 
 .switchBody {
@@ -764,17 +778,47 @@
 }
 
 .radiosBody {
+	position: relative;
 	display: flex;
 	gap: 10px;
 	flex-wrap: wrap;
 }
 
+.radioIndicator {
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 0;
+	pointer-events: none;
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
+	transition:
+		transform var(--pakki-dur-base) var(--pakki-ease-spring),
+		opacity var(--pakki-dur-fast) var(--pakki-ease-out);
+}
+
+.radioIndicatorInstant {
+	transition: none !important;
+}
+
+.radioIndicatorFill {
+	width: 100%;
+	height: 100%;
+	border-radius: inherit;
+	corner-shape: inherit;
+	background-color: var(--MI_THEME-accentedBg);
+	border: solid 1px var(--MI_THEME-accentedBg);
+	box-sizing: border-box;
+}
+
 .radioOption {
 	position: relative;
+	z-index: 1;
 	display: inline-flex;
 	align-items: center;
 	text-align: left;
 	cursor: pointer;
+	overflow: clip;
 	padding: 8px 10px;
 	min-width: 60px;
 	background-color: var(--MI_THEME-panel);
@@ -787,7 +831,7 @@
 		background-color var(--pakki-dur-fast) var(--pakki-ease-out),
 		border-color var(--pakki-dur-fast) var(--pakki-ease-out),
 		color var(--pakki-dur-fast) var(--pakki-ease-out),
-		transform var(--pakki-dur-press) var(--pakki-ease-press);
+		transform var(--pakki-dur-base) var(--pakki-ease-elastic);
 	user-select: none;
 
 	@media (hover: hover) and (pointer: fine) {
@@ -798,6 +842,8 @@
 
 	&:not(.radioOptionDisabled):not(.radioOptionChecked):active {
 		transform: scale(var(--pakki-press-scale));
+		transition-duration: var(--pakki-dur-fast), var(--pakki-dur-fast), var(--pakki-dur-fast), var(--pakki-dur-press);
+		transition-timing-function: var(--pakki-ease-out), var(--pakki-ease-out), var(--pakki-ease-out), var(--pakki-ease-press);
 	}
 
 	&:focus-within {
@@ -832,6 +878,11 @@
 	}
 }
 
+.radiosHasIndicator > .radioOption.radioOptionChecked {
+	background-color: transparent !important;
+	border-color: transparent !important;
+}
+
 .radioInput {
 	position: absolute;
 	width: 0;
@@ -861,7 +912,7 @@
 		border-radius: 100%;
 		opacity: 0;
 		transform: scale(0);
-		transition: transform var(--pakki-dur-base) var(--pakki-ease-spring), opacity var(--pakki-dur-fast) var(--pakki-ease-out);
+		transition: transform var(--pakki-dur-base) var(--pakki-ease-elastic), opacity var(--pakki-dur-fast) var(--pakki-ease-out);
 	}
 }
 

@@ -239,6 +239,7 @@
 	align-items: center;
 	position: relative;
 	z-index: 1;
+	overflow: hidden;
 	height: 32px;
 	padding: 0 12px;
 	font-weight: normal;
@@ -291,7 +292,7 @@
 	background: var(--pakki-surface-nested);
 	box-shadow: var(--pakki-shadow-segment);
 	transition:
-		transform var(--pakki-dur-panel, 240ms) var(--pakki-ease-spring, var(--pakki-ease-out)),
+		transform 260ms var(--pakki-ease-elastic, var(--pakki-ease-spring, var(--pakki-ease-out))),
 		opacity var(--pakki-dur-fast, 140ms) var(--pakki-ease-out);
 	pointer-events: none;
 }
@@ -669,14 +670,25 @@
  * PakkiSwiper (1:1 MkSwiper)
  * ============================================================ */
 .swiperRoot {
+	position: relative;
 	touch-action: pan-y pinch-zoom;
 	display: grid;
 	grid-template-columns: 100%;
-	overflow: clip;
+	overflow-x: clip;
+}
+
+.swiperGhostLayer {
+	grid-area: 1 / 1 / 2 / 2;
+	position: relative;
+	pointer-events: none;
+	overflow: hidden;
+	z-index: 2;
 }
 
 .swiperChildren {
 	grid-area: 1 / 1 / 2 / 2;
+	position: relative;
+	z-index: 1;
 	transform: translateX(var(--swipe, 0px));
 
 	&.swiperSwiping {

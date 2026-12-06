@@ -739,4 +739,83 @@ describe('Batch 1.2 overlay React components', () => {
 		rafSpy.mockRestore();
 		cancelSpy.mockRestore();
 	});
+
+	it('hides sourceElement while PakkiMediaLightbox is open and restores it after close morph timing', () => {
+		vi.useFakeTimers();
+		setPakkiMotionEnabledGetter(() => true);
+
+		const sourceImg = window.document.createElement('img');
+		vi.spyOn(sourceImg, 'getBoundingClientRect').mockReturnValue({
+			left: 30,
+			top: 50,
+			width: 160,
+			height: 120,
+			right: 190,
+			bottom: 170,
+			x: 30,
+			y: 50,
+			toJSON: () => ({}),
+		} as DOMRect);
+		window.document.body.appendChild(sourceImg);
+		containers.push(sourceImg);
+
+		const onClosedAnimated = vi.fn();
+		const mounted = mount(createElement(PakkiMediaLightbox, {
+			portal: false,
+			syncHistory: false,
+			contents: [{
+				id: 'light-1',
+				url: 'https://example.test/light-1.jpg',
+				type: 'image',
+				width: 400,
+				height: 300,
+				sourceElement: sourceImg,
+			}],
+			onClosed: onClosedAnimated,
+		}));
+
+		expect(sourceImg.style.visibility).toBe('hidden');
+
+		const closeBtn = mounted.querySelector(`[aria-label="${createTestPakkiI18n().ts.close}"]`) as HTMLButtonElement;
+		act(() => {
+			closeBtn.click();
+		});
+		act(() => {
+			vi.advanceTimersByTime(10);
+		});
+		expect(onClosedAnimated).not.toHaveBeenCalled();
+
+		act(() => {
+			vi.advanceTimersByTime(220);
+		});
+		expect(onClosedAnimated).toHaveBeenCalledOnce();
+		expect(sourceImg.style.visibility).toBe('');
+
+		setPakkiMotionEnabledGetter(() => false);
+		const onClosedStatic = vi.fn();
+		const staticMount = mount(createElement(PakkiMediaLightbox, {
+			portal: false,
+			syncHistory: false,
+			contents: [{
+				id: 'light-2',
+				url: 'https://example.test/light-2.jpg',
+				type: 'image',
+				width: 400,
+				height: 300,
+				sourceElement: sourceImg,
+			}],
+			onClosed: onClosedStatic,
+		}));
+
+		expect(sourceImg.style.visibility).toBe('hidden');
+		const staticCloseBtn = staticMount.querySelector(`[aria-label="${createTestPakkiI18n().ts.close}"]`) as HTMLButtonElement;
+		act(() => {
+			staticCloseBtn.click();
+		});
+		act(() => {
+			vi.advanceTimersByTime(10);
+		});
+		expect(onClosedStatic).toHaveBeenCalledOnce();
+		expect(sourceImg.style.visibility).toBe('');
+	});
 });

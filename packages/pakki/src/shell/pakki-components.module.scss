@@ -197,6 +197,7 @@
 .tabButton {
 	position: relative;
 	z-index: 1;
+	overflow: hidden;
 	flex: 1 0 auto;
 	display: inline-flex;
 	align-items: center;
@@ -248,7 +249,7 @@
 	background: var(--pakki-surface-nested);
 	box-shadow: var(--pakki-shadow-segment);
 	transition:
-		transform var(--pakki-dur-panel, 240ms) var(--pakki-ease-spring, var(--pakki-ease-out)),
+		transform 260ms var(--pakki-ease-elastic, var(--pakki-ease-spring, var(--pakki-ease-out))),
 		opacity var(--pakki-dur-fast, 140ms) var(--pakki-ease-out);
 	pointer-events: none;
 }
@@ -266,6 +267,8 @@
 }
 
 .iconBtn {
+	position: relative;
+	overflow: hidden;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -321,10 +324,11 @@
 	box-shadow: var(--pakki-shadow-floating);
 	padding: 8px;
 	z-index: 60;
-	animation: pakkiPopDown 160ms var(--pakki-ease-out);
 }
 
 .filterRow {
+	position: relative;
+	overflow: hidden;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -388,7 +392,10 @@
 	padding: 8px;
 	z-index: 60;
 	box-sizing: border-box;
-	animation: pakkiPopDown 160ms var(--pakki-ease-out);
+}
+
+.checkIconPop {
+	animation: pakki-check-pop 260ms var(--pakki-ease-elastic, cubic-bezier(0.22, 1.24, 0.36, 1));
 }
 
 .customizeHeading {
@@ -432,6 +439,8 @@
 }
 
 .uiSegButton {
+	position: relative;
+	overflow: hidden;
 	padding: 6px 8px;
 	border: none;
 	border-radius: var(--pakki-radius-sm);

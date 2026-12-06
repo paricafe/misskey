@@ -498,3 +498,136 @@ rt {
 	corner-shape: var(--pakki-corner);
 	vertical-align: top;
 }
+
+.pakki-route-ghost-host {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: none;
+	z-index: 2;
+	contain: layout paint;
+}
+
+.pakki-route-ghost-inner {
+	position: absolute;
+	inset: 0 0 auto 0;
+	pointer-events: none;
+	transform-origin: center top;
+}
+
+.pakki-tap-ripple {
+	position: absolute;
+	border-radius: 999px;
+	pointer-events: none;
+	background: radial-gradient(circle, var(--pakki-ripple-color, currentColor) 0%, transparent 72%);
+	opacity: 0;
+	transform: translate(-50%, -50%) scale(0.08);
+	transform-origin: center;
+	animation: pakki-tap-ripple 440ms var(--pakki-ease-silk, cubic-bezier(0.16, 1, 0.3, 1)) forwards;
+	z-index: 1;
+}
+
+.pakki-burst-host {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: 0;
+	height: 0;
+	pointer-events: none;
+	z-index: 4;
+}
+
+.pakki-burst-ring {
+	position: absolute;
+	left: -14px;
+	top: -14px;
+	width: 28px;
+	height: 28px;
+	border-radius: 999px;
+	border: 1.5px solid var(--pakki-burst-color, currentColor);
+	pointer-events: none;
+	animation: pakki-burst-ring 420ms var(--pakki-ease-silk, cubic-bezier(0.16, 1, 0.3, 1)) forwards;
+}
+
+.pakki-burst-dot {
+	position: absolute;
+	left: -2.5px;
+	top: -2.5px;
+	width: 5px;
+	height: 5px;
+	border-radius: 999px;
+	background: var(--pakki-burst-color, currentColor);
+	pointer-events: none;
+	animation: pakki-burst-dot 460ms var(--pakki-ease-silk, cubic-bezier(0.16, 1, 0.3, 1)) forwards;
+}
+
+@keyframes pakki-tap-ripple {
+	0% {
+		opacity: 0.22;
+		transform: translate(-50%, -50%) scale(0.08);
+	}
+	100% {
+		opacity: 0;
+		transform: translate(-50%, -50%) scale(1);
+	}
+}
+
+@keyframes pakki-burst-ring {
+	0% {
+		opacity: 0.72;
+		transform: scale(0.35);
+	}
+	100% {
+		opacity: 0;
+		transform: scale(1.48);
+	}
+}
+
+@keyframes pakki-burst-dot {
+	0% {
+		opacity: 0.95;
+		transform: translate3d(0, 0, 0) scale(1);
+	}
+	65% {
+		opacity: 0.75;
+	}
+	100% {
+		opacity: 0;
+		transform: translate3d(var(--bx, 0px), var(--by, 0px), 0) scale(0.25);
+	}
+}
+
+@keyframes pakki-item-stagger-in {
+	from {
+		opacity: 0;
+		transform: translate3d(0, 10px, 0) scale(0.985);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0) scale(1);
+	}
+}
+
+@keyframes pakki-check-pop {
+	0% {
+		opacity: 0;
+		transform: scale(0.5);
+	}
+	65% {
+		opacity: 1;
+		transform: scale(1.16);
+	}
+	100% {
+		opacity: 1;
+		transform: scale(1);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.pakki-tap-ripple,
+	.pakki-burst-ring,
+	.pakki-burst-dot {
+		animation: none !important;
+		opacity: 0 !important;
+	}
+}

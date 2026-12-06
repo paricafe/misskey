@@ -6,10 +6,20 @@
 import { Suspense, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PakkiHostProvider } from '../core/host-context.js';
 import {
+	cancelPakkiWaapi,
+	computeElementTransformOrigin,
+	consumePakkiInteractionOrigin,
+	createPakkiVisualGhost,
+	installGlobalPakkiOriginTracker,
+	resolvePakkiAnimated,
+	runPakkiWaapi,
+} from '../core/pakki-choreography.js';
+import {
 	getPakkiReactRoutesVersion,
 	matchPakkiReactRoute,
 	subscribePakkiReactRoutes,
 } from '../core/route-registry.js';
+import { subscribeBeforeRouteChange } from '../runtime/router.js';
 import { PakkiOverlayHost } from '../overlays/PakkiOverlayHost.js';
 import { installPakkiClickSwallower } from '../note/pakki-note-drawer-utils.js';
 import { cx, h } from './h.js';
@@ -96,6 +106,20 @@ function findTouchById(touches: TouchList, id: number): Touch | null {
 	return null;
 }
 
+function splitPathParts(fullPath: string): { pathname: string; search: string } {
+	const hashIdx = fullPath.indexOf('#');
+	const noHash = hashIdx >= 0 ? fullPath.slice(0, hashIdx) : fullPath;
+	const qIdx = noHash.indexOf('?');
+	return {
+		pathname: (qIdx >= 0 ? noHash.slice(0, qIdx) : noHash) || '/',
+		search: qIdx >= 0 ? noHash.slice(qIdx) : '',
+	};
+}
+
+function isSplitSettingsPath(pathname: string): boolean {
+	return pathname === '/settings' || pathname.startsWith('/settings/');
+}
+
 export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, renderRouteProviders, renderBanners, renderGlobalChrome }) => {
 	const snapshot = useSyncExternalStore(bridge.subscribe, bridge.getSnapshot, bridge.getSnapshot);
 	useSyncExternalStore(subscribePakkiReactRoutes, getPakkiReactRoutesVersion, getPakkiReactRoutesVersion);
@@ -113,6 +137,23 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 	const dismissShieldRef = useRef<HTMLDivElement | null>(null);
 	const dismissDragSuppressClickRef = useRef(false);
 	const prevPathRef = useRef(snapshot.fullPath);
+	const prevTransitionPathRef = useRef(snapshot.fullPath);
+	const pageStageElRef = useRef<HTMLDivElement | null>(null);
+	const routeGhostLayerRef = useRef<HTMLDivElement | null>(null);
+	const pageSlotElRef = useRef<HTMLDivElement | null>(null);
+	const pendingRouteGhostRef = useRef<{
+		fromPath: string;
+		toPath: string;
+		direction: 'forward' | 'back' | 'peer';
+		mode: 'peer' | 'push' | 'replace';
+		scrollTop: number;
+		ghost: HTMLDivElement | null;
+	} | null>(null);
+	const routeAnimStateRef = useRef<{
+		outgoingAnim: Animation | null;
+		incomingAnim: Animation | null;
+		cleanupTimer: number | null;
+	}>({ outgoingAnim: null, incomingAnim: null, cleanupTimer: null });
 	const lastScrollContainerRef = useRef<HTMLElement | null>(null);
 
 	const setScrollContainerRef = useCallback((node: HTMLElement | null) => {
@@ -551,6 +592,187 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 	}, [overlay.kind]);
 
 	useEffect(() => {
+		installGlobalPakkiOriginTracker();
+	}, []);
+
+	const clearActiveRouteAnimations = useCallback(() => {
+		const state = routeAnimStateRef.current;
+		if (state.cleanupTimer != null) {
+			window.clearTimeout(state.cleanupTimer);
+			state.cleanupTimer = null;
+		}
+		cancelPakkiWaapi(state.outgoingAnim);
+		state.outgoingAnim = null;
+		cancelPakkiWaapi(state.incomingAnim);
+		state.incomingAnim = null;
+		if (routeGhostLayerRef.current) {
+			routeGhostLayerRef.current.replaceChildren();
+		}
+		if (pageSlotElRef.current) {
+			pageSlotElRef.current.style.transformOrigin = '';
+		}
+	}, []);
+
+	useEffect(() => {
+		return subscribeBeforeRouteChange((info) => {
+			if (!resolvePakkiAnimated(snapshot.animation)) {
+				pendingRouteGhostRef.current = null;
+				return;
+			}
+			const fromParts = splitPathParts(info.fromPath);
+			const toParts = splitPathParts(info.toPath);
+			if (fromParts.pathname === toParts.pathname && fromParts.search === toParts.search) {
+				return;
+			}
+			if (isSplitSettingsPath(fromParts.pathname) && isSplitSettingsPath(toParts.pathname)) {
+				pendingRouteGhostRef.current = null;
+				return;
+			}
+			const slot = pageSlotElRef.current;
+			if (!slot) {
+				pendingRouteGhostRef.current = {
+					fromPath: info.fromPath,
+					toPath: info.toPath,
+					direction: info.direction,
+					mode: info.mode,
+					scrollTop: 0,
+					ghost: null,
+				};
+				return;
+			}
+			const scrollTop = shellElRef.current?.scrollTop || window.scrollY || 0;
+			const ghost = createPakkiVisualGhost(slot, { scrollTop });
+			pendingRouteGhostRef.current = {
+				fromPath: info.fromPath,
+				toPath: info.toPath,
+				direction: info.direction,
+				mode: info.mode,
+				scrollTop,
+				ghost,
+			};
+		});
+	}, [snapshot.animation]);
+
+	useLayoutEffect(() => {
+		const prevPath = prevTransitionPathRef.current;
+		if (prevPath === snapshot.fullPath) return;
+		prevTransitionPathRef.current = snapshot.fullPath;
+
+		const pending = pendingRouteGhostRef.current;
+		pendingRouteGhostRef.current = null;
+
+		const prevParts = splitPathParts(prevPath);
+		const nextParts = splitPathParts(snapshot.fullPath);
+		if (prevParts.pathname === nextParts.pathname && prevParts.search === nextParts.search) {
+			return;
+		}
+		if (isSplitSettingsPath(prevParts.pathname) && isSplitSettingsPath(nextParts.pathname)) {
+			clearActiveRouteAnimations();
+			return;
+		}
+
+		if (!resolvePakkiAnimated(snapshot.animation)) {
+			clearActiveRouteAnimations();
+			return;
+		}
+
+		clearActiveRouteAnimations();
+		const stage = pageStageElRef.current;
+		const slot = pageSlotElRef.current;
+		const ghostLayer = routeGhostLayerRef.current;
+		const direction = pending?.direction ?? 'peer';
+		const origin = consumePakkiInteractionOrigin();
+		const transformOrigin = stage ? computeElementTransformOrigin(stage, origin) : 'center top';
+
+		if (pending?.ghost && ghostLayer) {
+			const ghostEl = pending.ghost;
+			if (pending.mode !== 'replace' && direction !== 'back' && shellElRef.current && pending.scrollTop > 0) {
+				shellElRef.current.scrollTop = 0;
+			}
+			const currentScroll = shellElRef.current?.scrollTop || window.scrollY || 0;
+			const compensatedScroll = Math.max(0, pending.scrollTop - currentScroll);
+			const ghostInner = ghostEl.firstElementChild as HTMLElement | null;
+			if (ghostInner) {
+				ghostInner.style.transform = compensatedScroll > 0
+					? `translate3d(0, -${compensatedScroll}px, 0)`
+					: '';
+			}
+			ghostEl.style.transformOrigin = transformOrigin;
+			ghostLayer.appendChild(ghostEl);
+			if (typeof ghostEl.animate === 'function') {
+				const outKeyframes = direction === 'forward'
+					? [
+						{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+						{ opacity: 0, transform: 'translate3d(-32px, 0, 0) scale(0.965)' },
+					]
+					: direction === 'back'
+						? [
+							{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+							{ opacity: 0, transform: 'translate3d(42px, 0, 0) scale(0.98)' },
+						]
+						: [
+							{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+							{ opacity: 0, transform: 'translate3d(0, -6px, 0) scale(0.96)' },
+						];
+				const anim = runPakkiWaapi(ghostEl, outKeyframes, {
+					duration: 220,
+					easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+				});
+				if (anim) {
+					routeAnimStateRef.current.outgoingAnim = anim;
+					anim.onfinish = () => {
+						ghostEl.remove();
+						if (routeAnimStateRef.current.outgoingAnim === anim) {
+							routeAnimStateRef.current.outgoingAnim = null;
+						}
+					};
+				}
+			}
+			routeAnimStateRef.current.cleanupTimer = window.setTimeout(() => {
+				ghostEl.remove();
+				routeAnimStateRef.current.cleanupTimer = null;
+			}, 260);
+		}
+
+		if (slot && typeof slot.animate === 'function') {
+			slot.style.transformOrigin = transformOrigin;
+			const inKeyframes = direction === 'forward'
+				? [
+					{ opacity: 0.01, transform: 'translate3d(38px, 0, 0) scale(0.985)' },
+					{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+				]
+				: direction === 'back'
+					? [
+						{ opacity: 0.01, transform: 'translate3d(-32px, 0, 0) scale(0.978)' },
+						{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+					]
+					: [
+						{ opacity: 0.01, transform: 'translate3d(0, 14px, 0) scale(0.972)' },
+						{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+					];
+			const inAnim = runPakkiWaapi(slot, inKeyframes, {
+				duration: 340,
+				easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+			});
+			if (inAnim) {
+				routeAnimStateRef.current.incomingAnim = inAnim;
+				const clearSlotOrigin = () => {
+					slot.style.transformOrigin = '';
+					if (routeAnimStateRef.current.incomingAnim === inAnim) {
+						routeAnimStateRef.current.incomingAnim = null;
+					}
+				};
+				inAnim.onfinish = clearSlotOrigin;
+				inAnim.oncancel = clearSlotOrigin;
+			}
+		}
+	}, [clearActiveRouteAnimations, snapshot.animation, snapshot.fullPath]);
+
+	useEffect(() => () => {
+		clearActiveRouteAnimations();
+	}, [clearActiveRouteAnimations]);
+
+	useEffect(() => {
 		if (prevPathRef.current === snapshot.fullPath) return;
 		prevPathRef.current = snapshot.fullPath;
 		finishStageDrag({ kind: 'none' });
@@ -665,7 +887,17 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 				actions: bridge.actions,
 			}),
 
+			h('div', {
+				ref: pageStageElRef,
+				className: shellStyles.pageStage,
+			},
+			h('div', {
+				ref: routeGhostLayerRef,
+				className: shellStyles.routeGhostLayer,
+				'aria-hidden': true,
+			}),
 			matchedReactRoute != null && h('div', {
+				ref: pageSlotElRef,
 				className: shellStyles.pageSlot,
 				'data-pakki-react-route': matchedReactRoute.entry.id,
 			},
@@ -673,6 +905,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 				resetKey: snapshot.fullPath,
 				label: matchedReactRoute.entry.id,
 			}, h(Suspense, { fallback: routeLoadingFallback }, matchedReactRoute.entry.render(matchedReactRoute.params, matchedReactRoute.context))),
+			),
 			),
 			),
 

@@ -91,8 +91,14 @@
 	opacity: 1;
 	transform: translate3d(0, 0, 0) scale(1);
 	transition:
-		opacity 220ms var(--pakki-ease-out, ease),
-		transform 220ms var(--pakki-ease-spring, cubic-bezier(0.2, 0.9, 0.25, 1));
+		opacity 220ms var(--pakki-ease-silk, cubic-bezier(0.16, 1, 0.3, 1)),
+		transform 240ms var(--pakki-ease-silk, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.modalHidden.modalDialog > .modalContent {
+	transition:
+		opacity 180ms var(--pakki-ease-out, ease-out),
+		transform 180ms var(--pakki-ease-out, ease-out);
 }
 
 .modalDrawer > .modalContent {
@@ -498,13 +504,40 @@
 	&:focus-visible {
 		outline: none;
 	}
+
+	&[data-pakki-menu-pill='true'] .menuItem:not(:disabled):not(.menuItemActive):hover::before {
+		background-color: transparent;
+	}
+}
+
+.menuHoverPill {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 0;
+	pointer-events: none;
+	border-radius: calc(var(--pakki-radius-lg) - 8px);
+	corner-shape: var(--pakki-corner);
+	transition:
+		transform 200ms var(--pakki-ease-elastic, cubic-bezier(0.22, 1.24, 0.36, 1)),
+		opacity 120ms var(--pakki-ease-out);
+}
+
+.menuHoverPillFill {
+	display: block;
+	width: 100%;
+	height: 100%;
+	border-radius: inherit;
+	corner-shape: inherit;
+	background: var(--menuHoverBg, var(--pakki-surface-hover));
+	transform-origin: center center;
 }
 
 .menuItem {
 	display: flex;
 	align-items: center;
 	position: relative;
-	z-index: 0;
+	z-index: 1;
 	padding: 5px 16px;
 	width: 100%;
 	box-sizing: border-box;

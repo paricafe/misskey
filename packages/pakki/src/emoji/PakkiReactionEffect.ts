@@ -4,6 +4,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { cancelPakkiWaapi, runPakkiWaapi } from '../core/pakki-choreography.js';
 import { PakkiReactionIcon } from '../note/PakkiReactionIcon.js';
 import { claimPakkiZIndex } from '../overlays/overlay-stack.js';
 import { h } from '../shell/h.js';
@@ -49,36 +50,36 @@ export function PakkiReactionEffect({
 			onEndRef.current?.();
 		};
 
-		let animTransform: Animation | undefined;
-		let animOpacity: Animation | undefined;
+		let animTransform: Animation | null = null;
+		let animOpacity: Animation | null = null;
 
-		if (typeof el.animate === 'function') {
-			try {
-				animTransform = el.animate({
-					transform: ['translateY(-30px)', `translateY(-50px) rotateZ(${angle})`],
-				}, {
-					duration: 1000,
-					easing: 'cubic-bezier(0,.5,0,1)',
-					fill: 'forwards',
-				});
-				animOpacity = el.animate({
-					opacity: [1, 0],
-				}, {
-					duration: 1000,
-					easing: 'cubic-bezier(.5,0,1,.5)',
-					fill: 'forwards',
-				});
-			} catch {
-				animTransform = undefined;
-				animOpacity = undefined;
-			}
+		try {
+			animTransform = runPakkiWaapi(el, [
+				{ transform: 'translate3d(0, -10px, 0) scale(0.72)' },
+				{ transform: 'translate3d(0, -34px, 0) scale(1.16)', offset: 0.35 },
+				{ transform: `translate3d(0, -56px, 0) rotateZ(${angle}) scale(0.88)` },
+			], {
+				duration: 680,
+				easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+				fill: 'forwards',
+			});
+			animOpacity = runPakkiWaapi(el, {
+				opacity: [1, 1, 0],
+			}, {
+				duration: 680,
+				easing: 'cubic-bezier(0.35, 0, 1, 0.5)',
+				fill: 'forwards',
+			});
+		} catch {
+			animTransform = null;
+			animOpacity = null;
 		}
 
 		if (animTransform?.finished && animOpacity?.finished) {
 			void Promise.all([animTransform.finished, animOpacity.finished]).then(finish, finish);
-			fallbackTimer = window.setTimeout(finish, 1100);
+			fallbackTimer = window.setTimeout(finish, 760);
 		} else {
-			fallbackTimer = window.setTimeout(finish, 1000);
+			fallbackTimer = window.setTimeout(finish, 680);
 		}
 
 		return () => {
@@ -87,12 +88,8 @@ export function PakkiReactionEffect({
 				window.clearTimeout(fallbackTimer);
 				fallbackTimer = null;
 			}
-			try {
-				animTransform?.cancel?.();
-				animOpacity?.cancel?.();
-			} catch {
-				// Ignore animation cancellation errors in minimal DOM environments
-			}
+			cancelPakkiWaapi(animTransform);
+			cancelPakkiWaapi(animOpacity);
 		};
 	}, [angle]);
 

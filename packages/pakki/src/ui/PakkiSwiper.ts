@@ -5,7 +5,15 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { cx, h } from '../shell/h.js';
-import { shouldAnimatePakki } from '../core/pakki-motion.js';
+import {
+	cancelPakkiWaapi,
+	capturePakkiPaneSnapshot,
+	consumePakkiPaneSnapshot,
+	createPakkiVisualGhost,
+	registerPakkiPaneSnapshotCapturer,
+	runPakkiWaapi,
+	usePakkiAnimated,
+} from '../core/pakki-choreography.js';
 import { setPakkiHorizontalSwipeActive } from './shared-gesture-state.js';
 import styles from './pakki-ui-layout.module.scss';
 import type { PakkiTab } from './PakkiTabs.js';
@@ -82,6 +90,13 @@ export function PakkiSwiper<K extends string = string>({
 }: PakkiSwiperProps<K>) {
 	const rootRef = useRef<HTMLDivElement | null>(null);
 	const childrenRef = useRef<HTMLDivElement | null>(null);
+	const ghostLayerRef = useRef<HTMLDivElement | null>(null);
+	const animated = usePakkiAnimated();
+	const swiperAnimRef = useRef<{ outgoing: Animation | null; incoming: Animation | null; timer: number | null }>({
+		outgoing: null,
+		incoming: null,
+		timer: null,
+	});
 
 	const [pullDistance, setPullDistance] = useState(0);
 	const [isSwipingClass, setIsSwipingClass] = useState(false);
@@ -108,6 +123,30 @@ export function PakkiSwiper<K extends string = string>({
 	const isAtStartEdge = !canSwipeTabs || currentIdx <= 0 || Boolean(tabs[currentIdx - 1]?.onClick);
 	const isAtEndEdge = !canSwipeTabs || currentIdx === -1 || currentIdx >= tabs.length - 1 || Boolean(tabs[currentIdx + 1]?.onClick);
 
+	const clearSwiperAnimations = useCallback(() => {
+		const st = swiperAnimRef.current;
+		if (st.timer != null) {
+			window.clearTimeout(st.timer);
+			st.timer = null;
+		}
+		cancelPakkiWaapi(st.outgoing);
+		st.outgoing = null;
+		cancelPakkiWaapi(st.incoming);
+		st.incoming = null;
+		ghostLayerRef.current?.replaceChildren();
+	}, []);
+
+	useEffect(() => {
+		if (!animated || tab == null) return undefined;
+		return registerPakkiPaneSnapshotCapturer('swiper', () => {
+			if (!childrenRef.current) return null;
+			return {
+				paneKey: String(tab),
+				ghost: createPakkiVisualGhost(childrenRef.current, { scrollTop: 0 }),
+			};
+		});
+	}, [animated, tab]);
+
 	useLayoutEffect(() => {
 		const nextIdx = tabs.findIndex((t) => t.key === tab);
 		const prevIdx = prevTabIndexRef.current;
@@ -115,25 +154,62 @@ export function PakkiSwiper<K extends string = string>({
 		if (prevIdx === -1 || nextIdx === -1 || prevIdx === nextIdx) return;
 		const dir: 'left' | 'right' = prevIdx < nextIdx ? 'left' : 'right';
 		lastSlideDirectionRef.current = dir;
+		const pendingGhost = consumePakkiPaneSnapshot('swiper', tab != null ? String(tab) : undefined);
+		clearSwiperAnimations();
+		if (!animated) return;
+
+		if (pendingGhost && ghostLayerRef.current) {
+			ghostLayerRef.current.appendChild(pendingGhost);
+			const outOffset = dir === 'left' ? '-32%' : '32%';
+			const outAnim = runPakkiWaapi(pendingGhost, [
+				{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+				{ opacity: 0, transform: `translate3d(${outOffset}, 0, 0) scale(0.97)` },
+			], {
+				duration: 240,
+				easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+			});
+			if (outAnim) {
+				swiperAnimRef.current.outgoing = outAnim;
+				outAnim.onfinish = () => {
+					pendingGhost.remove();
+					if (swiperAnimRef.current.outgoing === outAnim) {
+						swiperAnimRef.current.outgoing = null;
+					}
+				};
+			}
+			swiperAnimRef.current.timer = window.setTimeout(() => {
+				pendingGhost.remove();
+				swiperAnimRef.current.timer = null;
+			}, 290);
+		}
+
 		const el = childrenRef.current;
-		if (!el || !shouldAnimatePakki() || typeof el.animate !== 'function') return;
-		const startOffset = dir === 'left' ? 'calc(100% + 24px)' : 'calc(-100% - 24px)';
-		el.animate(
-			[
-				{ transform: `translateX(${startOffset})` },
-				{ transform: 'translateX(0px)' },
-			],
-			{
-				duration: 260,
-				easing: 'cubic-bezier(0.2, 0.9, 0.25, 1)',
-			},
-		);
-	}, [tab, tabs]);
+		if (!el) return;
+		const startOffset = pendingGhost
+			? (dir === 'left' ? '44%' : '-44%')
+			: (dir === 'left' ? '38%' : '-38%');
+		const inAnim = runPakkiWaapi(el, [
+			{ opacity: pendingGhost ? 0.05 : 0.25, transform: `translate3d(${startOffset}, 0, 0) scale(0.985)` },
+			{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+		], {
+			duration: 280,
+			easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+		});
+		if (inAnim) {
+			swiperAnimRef.current.incoming = inAnim;
+			inAnim.onfinish = () => {
+				if (swiperAnimRef.current.incoming === inAnim) {
+					swiperAnimRef.current.incoming = null;
+				}
+			};
+		}
+	}, [animated, clearSwiperAnimations, tab, tabs]);
 
 	useEffect(() => () => {
 		setPakkiHorizontalSwipeActive(false);
+		clearSwiperAnimations();
 		if (classClearTimerRef.current != null) window.clearTimeout(classClearTimerRef.current);
-	}, []);
+	}, [clearSwiperAnimations]);
 
 	const resetTouchState = useCallback(() => {
 		trackingRef.current = false;
@@ -272,6 +348,7 @@ export function PakkiSwiper<K extends string = string>({
 			if (dx > 0) {
 				if (canSwipeTabs && currentIdx > 0 && !tabs[currentIdx - 1]?.onClick) {
 					const targetKey = tabs[currentIdx - 1]!.key;
+					capturePakkiPaneSnapshot('swiper');
 					onTabChange?.(targetKey);
 					onSwiped?.(targetKey, 'right');
 				} else if (allowOverswipeStart && isAtStartEdge) {
@@ -279,6 +356,7 @@ export function PakkiSwiper<K extends string = string>({
 				}
 			} else if (dx < 0 && canSwipeTabs && currentIdx !== -1 && currentIdx < tabs.length - 1 && !tabs[currentIdx + 1]?.onClick) {
 				const targetKey = tabs[currentIdx + 1]!.key;
+				capturePakkiPaneSnapshot('swiper');
 				onTabChange?.(targetKey);
 				onSwiped?.(targetKey, 'left');
 			}
@@ -308,6 +386,11 @@ export function PakkiSwiper<K extends string = string>({
 		onTouchEnd: (ev: TouchEvent<HTMLDivElement>) => handleTouchFinish(ev, false),
 		onTouchCancel: (ev: TouchEvent<HTMLDivElement>) => handleTouchFinish(ev, true),
 	},
+	h('div', {
+		ref: ghostLayerRef,
+		className: styles.swiperGhostLayer,
+		'aria-hidden': true,
+	}),
 	h('div', {
 		ref: childrenRef,
 		className: cx(styles.swiperChildren, isSwipingClass && styles.swiperSwiping),
