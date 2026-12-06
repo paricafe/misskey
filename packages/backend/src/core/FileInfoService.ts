@@ -16,20 +16,16 @@ import probeImageSize from 'probe-image-size';
 import { sharpBmp } from '@misskey-dev/sharp-read-bmp';
 import * as blurhash from 'blurhash';
 import { createTempDir } from '@/misc/create-temp.js';
-import { SensitiveMediaDetectionService } from '@/core/SensitiveMediaDetectionService.js';
+import { SensitiveMediaDetectionService, type Prediction } from '@/core/SensitiveMediaDetectionService.js';
 import { LoggerService } from '@/core/LoggerService.js';
 import type Logger from '@/logger.js';
 import { bindThis } from '@/decorators.js';
 import { isMimeImage } from '@/misc/is-mime-image.js';
-import type { Prediction } from '@/core/SensitiveMediaDetectionService.js';
 
 export type FileInfo = {
 	size: number;
 	md5: string;
-	type: {
-		mime: string;
-		ext: string | null;
-	};
+	type: { mime: string; ext: string | null };
 	width?: number;
 	height?: number;
 	orientation?: number;
@@ -39,15 +35,19 @@ export type FileInfo = {
 	warnings: string[];
 };
 
-const TYPE_OCTET_STREAM = {
-	mime: 'application/octet-stream',
-	ext: null,
+const TYPE_OCTET_STREAM = { mime: 'application/octet-stream', ext: null };
+const TYPE_SVG = { mime: 'image/svg+xml', ext: 'svg' };
+const FALLBACK_EXT_TYPES: Record<string, { mime: string; ext: string }> = {
+	txt: { mime: 'text/plain', ext: 'txt' },
+	csv: { mime: 'text/csv', ext: 'csv' },
+	json: { mime: 'application/json', ext: 'json' },
 };
-
-const TYPE_SVG = {
-	mime: 'image/svg+xml',
-	ext: 'svg',
-};
+const IMAGE_SIZE_MIMES = new Set([
+	'image/png', 'image/gif', 'image/jpeg', 'image/webp', 'image/avif',
+	'image/apng', 'image/bmp', 'image/tiff', 'image/svg+xml', 'image/vnd.adobe.photoshop',
+]);
+const BLURHASH_MIMES = new Set(['image/jpeg', 'image/gif', 'image/png', 'image/apng', 'image/webp', 'image/avif', 'image/svg+xml']);
+const MIME_FIXES: Record<string, string> = { 'audio/x-flac': 'audio/flac', 'audio/vnd.wave': 'audio/wav' };
 
 @Injectable()
 export class FileInfoService {
@@ -68,62 +68,24 @@ export class FileInfoService {
 		sensitiveThresholdForPorn?: number;
 		enableSensitiveMediaDetectionForVideos?: boolean;
 	}): Promise<FileInfo> {
-		const warnings = [] as string[];
-
-		const size = await this.getFileSize(path);
-		const md5 = await this.calcHash(path);
-
+		const warnings: string[] = [];
+		const [size, md5] = await Promise.all([this.getFileSize(path), this.calcHash(path)]);
 		let type = await this.detectType(path);
 
 		if (type.mime === TYPE_OCTET_STREAM.mime && opts.fileName != null) {
-			const ext = opts.fileName.split('.').pop();
-			if (ext === 'txt') {
-				type = {
-					mime: 'text/plain',
-					ext: 'txt',
-				};
-			} else if (ext === 'csv') {
-				type = {
-					mime: 'text/csv',
-					ext: 'csv',
-				};
-			} else if (ext === 'json') {
-				type = {
-					mime: 'application/json',
-					ext: 'json',
-				};
-			}
+			type = FALLBACK_EXT_TYPES[opts.fileName.split('.').pop() ?? ''] ?? type;
 		}
 
 		let width: number | undefined;
 		let height: number | undefined;
 		let orientation: number | undefined;
-
-		if ([
-			'image/png',
-			'image/gif',
-			'image/jpeg',
-			'image/webp',
-			'image/avif',
-			'image/apng',
-			'image/bmp',
-			'image/tiff',
-			'image/svg+xml',
-			'image/vnd.adobe.photoshop',
-		].includes(type.mime)) {
-			const imageSize = await this.detectImageSize(path).catch(e => {
-				warnings.push(`detectImageSize failed: ${e}`);
-				return undefined;
-			});
-
+		if (IMAGE_SIZE_MIMES.has(type.mime)) {
+			const imageSize = await this.detectImageSize(path).catch(e => (warnings.push(`detectImageSize failed: ${e}`), undefined));
 			if (!imageSize) {
 				warnings.push('cannot detect image dimensions');
 				type = TYPE_OCTET_STREAM;
 			} else if (imageSize.wUnits === 'px') {
-				width = imageSize.width;
-				height = imageSize.height;
-				orientation = imageSize.orientation;
-
+				({ width, height, orientation } = imageSize);
 				if (imageSize.width > 16383 || imageSize.height > 16383) {
 					warnings.push('image dimensions exceeds limits');
 					type = TYPE_OCTET_STREAM;
@@ -133,115 +95,40 @@ export class FileInfoService {
 			}
 		}
 
-		let blurhash: string | undefined;
-
-		if ([
-			'image/jpeg',
-			'image/gif',
-			'image/png',
-			'image/apng',
-			'image/webp',
-			'image/avif',
-			'image/svg+xml',
-		].includes(type.mime)) {
-			blurhash = await this.getBlurhash(path, type.mime).catch(e => {
-				warnings.push(`getBlurhash failed: ${e}`);
-				return undefined;
-			});
-		}
+		const blurhash = BLURHASH_MIMES.has(type.mime)
+			? await this.getBlurhash(path, type.mime).catch(e => (warnings.push(`getBlurhash failed: ${e}`), undefined))
+			: undefined;
 
 		let sensitive = false;
 		let porn = false;
-
 		if (!opts.skipSensitiveDetection) {
-			await this.detectSensitivity(
-				path,
-				type.mime,
-				opts.sensitiveThreshold ?? 0.5,
-				opts.sensitiveThresholdForPorn ?? 0.75,
-				opts.enableSensitiveMediaDetectionForVideos ?? false,
-			).then(value => {
-				[sensitive, porn] = value;
-			}, error => {
-				warnings.push(`detectSensitivity failed: ${error}`);
-			});
+			await this.detectSensitivity(path, type.mime, opts.sensitiveThreshold ?? 0.5, opts.sensitiveThresholdForPorn ?? 0.75, opts.enableSensitiveMediaDetectionForVideos ?? false)
+				.then(([s, p]) => { sensitive = s; porn = p; }, err => warnings.push(`detectSensitivity failed: ${err}`));
 		}
 
-		return {
-			size,
-			md5,
-			type,
-			width,
-			height,
-			orientation,
-			blurhash,
-			sensitive,
-			porn,
-			warnings,
-		};
+		return { size, md5, type, width, height, orientation, blurhash, sensitive, porn, warnings };
 	}
 
 	@bindThis
-	private async detectSensitivity(source: string, mime: string, sensitiveThreshold: number, sensitiveThresholdForPorn: number, analyzeVideo: boolean): Promise<[sensitive: boolean, porn: boolean]> {
-		let sensitive = false;
-		let porn = false;
-
-		function judgePrediction(result: readonly Prediction[]): [sensitive: boolean, porn: boolean] {
-			let sensitive = false;
-			let porn = false;
-
-			if ((result.find(x => x.className === 'Sexy')?.probability ?? 0) > sensitiveThreshold) sensitive = true;
-			if ((result.find(x => x.className === 'Hentai')?.probability ?? 0) > sensitiveThreshold) sensitive = true;
-			if ((result.find(x => x.className === 'Porn')?.probability ?? 0) > sensitiveThreshold) sensitive = true;
-
-			if ((result.find(x => x.className === 'Porn')?.probability ?? 0) > sensitiveThresholdForPorn) porn = true;
-
-			return [sensitive, porn];
-		}
+	private async detectSensitivity(
+		source: string, mime: string, sensitiveThreshold: number, sensitiveThresholdForPorn: number, analyzeVideo: boolean,
+	): Promise<[sensitive: boolean, porn: boolean]> {
+		const prob = (res: readonly Prediction[], name: Prediction['className']) => res.find(x => x.className === name)?.probability ?? 0;
+		const judgePrediction = (res: readonly Prediction[]): [boolean, boolean] => [
+			prob(res, 'Sexy') > sensitiveThreshold || prob(res, 'Hentai') > sensitiveThreshold || prob(res, 'Porn') > sensitiveThreshold,
+			prob(res, 'Porn') > sensitiveThresholdForPorn,
+		];
 
 		if (analyzeVideo && (mime === 'image/apng' || mime.startsWith('video/'))) {
 			const [outDir, disposeOutDir] = await createTempDir();
 			try {
-				const command = FFmpeg()
-					.input(source)
-					.inputOptions([
-						'-skip_frame', 'nokey',
-						'-lowres', '3',
-					])
-					.noAudio()
-					.videoFilters([
-						{
-							filter: 'select',
-							options: {
-								e: 'eq(pict_type,PICT_TYPE_I)',
-							},
-						},
-						{
-							filter: 'blackframe',
-							options: {
-								amount: '0',
-							},
-						},
-						{
-							filter: 'metadata',
-							options: {
-								mode: 'select',
-								key: 'lavfi.blackframe.pblack',
-								value: '50',
-								function: 'less',
-							},
-						},
-						{
-							filter: 'scale',
-							options: {
-								w: 299,
-								h: 299,
-							},
-						},
-					])
-					.format('image2')
-					.output(join(outDir, '%d.png'))
-					.outputOptions(['-vsync', '0']);
+				const command = FFmpeg().input(source).inputOptions(['-skip_frame', 'nokey', '-lowres', '3']).noAudio().videoFilters([
+					{ filter: 'select', options: { e: 'eq(pict_type,PICT_TYPE_I)' } },
+					{ filter: 'blackframe', options: { amount: '0' } },
+					{ filter: 'metadata', options: { mode: 'select', key: 'lavfi.blackframe.pblack', value: '50', function: 'less' } },
+					{ filter: 'scale', options: { w: 299, h: 299 } },
+				]).format('image2').output(join(outDir, '%d.png')).outputOptions(['-vsync', '0']);
+
 				const frameBuffers: Buffer[] = [];
 				let frameIndex = 0;
 				let targetIndex = 0;
@@ -249,9 +136,7 @@ export class FileInfoService {
 				for await (const path of this.asyncIterateFrames(outDir, command)) {
 					try {
 						const index = frameIndex++;
-						if (index !== targetIndex) {
-							continue;
-						}
+						if (index !== targetIndex) continue;
 						targetIndex = nextIndex;
 						nextIndex += index;
 						frameBuffers.push(await fs.promises.readFile(path));
@@ -259,42 +144,31 @@ export class FileInfoService {
 						fs.promises.unlink(path);
 					}
 				}
-				const predictions = await this.sensitiveMediaDetectionService.detectSensitiveMany(frameBuffers);
-				const results = predictions.filter((x): x is Prediction[] => x != null).map(x => judgePrediction(x));
+				const results = (await this.sensitiveMediaDetectionService.detectSensitiveMany(frameBuffers))
+					.filter((x): x is Prediction[] => x != null)
+					.map(judgePrediction);
 				if (results.length > 0) {
-					sensitive = results.filter(x => x[0]).length >= Math.ceil(results.length * sensitiveThreshold);
-					porn = results.filter(x => x[1]).length >= Math.ceil(results.length * sensitiveThresholdForPorn);
+					return [
+						results.filter(x => x[0]).length >= Math.ceil(results.length * sensitiveThreshold),
+						results.filter(x => x[1]).length >= Math.ceil(results.length * sensitiveThresholdForPorn),
+					];
 				}
 			} finally {
 				disposeOutDir();
 			}
 		} else if (isMimeImage(mime, 'sharp-convertible-image-with-bmp')) {
 			const png = await (await sharpBmp(source, mime))
-				.resize(299, 299, {
-					withoutEnlargement: false,
-				})
-				.rotate()
-				.flatten({ background: { r: 119, g: 119, b: 119 } })
-				.png()
-				.toBuffer();
+				.resize(299, 299, { withoutEnlargement: false }).rotate().flatten({ background: { r: 119, g: 119, b: 119 } }).png().toBuffer();
 			const result = await this.sensitiveMediaDetectionService.detectSensitive(png);
-			if (result) {
-				[sensitive, porn] = judgePrediction(result);
-			}
+			if (result) return judgePrediction(result);
 		}
-
-		return [sensitive, porn];
+		return [false, false];
 	}
 
 	private async *asyncIterateFrames(cwd: string, command: FFmpeg.FfmpegCommand): AsyncGenerator<string, void> {
-		const watcher = new FSWatcher({
-			cwd,
-		});
+		const watcher = new FSWatcher({ cwd });
 		let finished = false;
-		command.once('end', () => {
-			finished = true;
-			watcher.close();
-		});
+		command.once('end', () => { finished = true; watcher.close(); });
 		command.run();
 		for (let i = 1; true; i++) { // eslint-disable-line @typescript-eslint/no-unnecessary-condition
 			const current = `${i}.png`;
@@ -306,11 +180,7 @@ export class FileInfoService {
 				watcher.add(next);
 				await new Promise<void>((resolve, reject) => {
 					watcher.on('add', function onAdd(path) {
-						if (path === next) {
-							watcher.unwatch(current);
-							watcher.off('add', onAdd);
-							resolve();
-						}
+						if (path === next) { watcher.unwatch(current); watcher.off('add', onAdd); resolve(); }
 					});
 					command.once('end', resolve);
 					command.once('error', reject);
@@ -324,36 +194,18 @@ export class FileInfoService {
 		}
 	}
 
-	@bindThis
-	private exists(path: string): Promise<boolean> {
-		return fs.promises.access(path).then(() => true, () => false);
-	}
-
-	@bindThis
-	public fixMime(mime: string): string {
-		if (mime === 'audio/x-flac') {
-			return 'audio/flac';
-		}
-		if (mime === 'audio/vnd.wave') {
-			return 'audio/wav';
-		}
-
-		return mime;
-	}
+	@bindThis private exists(path: string): Promise<boolean> { return fs.promises.access(path).then(() => true, () => false); }
+	@bindThis public fixMime(mime: string): string { return MIME_FIXES[mime] ?? mime; }
 
 	@bindThis
 	private hasVideoTrackOnVideoFile(path: string): Promise<boolean> {
 		const sublogger = this.logger.createSubLogger('ffprobe');
 		sublogger.info(`Checking the video file. File path: ${path}`);
-		return new Promise((resolve) => {
+		return new Promise(resolve => {
 			try {
 				FFmpeg.ffprobe(path, (err, metadata) => {
-					if (err) {
-						sublogger.warn(`Could not check the video file. Returns true. File path: ${path}`, err);
-						resolve(true);
-						return;
-					}
-					resolve(metadata.streams.some((stream) => stream.codec_type === 'video'));
+					if (err) { sublogger.warn(`Could not check the video file. Returns true. File path: ${path}`, err); resolve(true); return; }
+					resolve(metadata.streams.some(s => s.codec_type === 'video'));
 				});
 			} catch (err) {
 				sublogger.warn(`Could not check the video file. Returns true. File path: ${path}`, err as Error);
@@ -363,65 +215,29 @@ export class FileInfoService {
 	}
 
 	@bindThis
-	public async detectType(path: string): Promise<{
-		mime: string;
-		ext: string | null;
-	}> {
-		const fileSize = await this.getFileSize(path);
-		if (fileSize === 0) {
-			return TYPE_OCTET_STREAM;
-		}
-
+	public async detectType(path: string): Promise<{ mime: string; ext: string | null }> {
+		if ((await this.getFileSize(path)) === 0) return TYPE_OCTET_STREAM;
 		const type = await fileType.fileTypeFromFile(path);
-
 		if (type) {
-			if (type.mime === 'application/xml' && await this.checkSvg(path)) {
-				return TYPE_SVG;
-			}
-
+			if (type.mime === 'application/xml' && await this.checkSvg(path)) return TYPE_SVG;
 			if ((type.mime.startsWith('video') || type.mime === 'application/ogg') && !(await this.hasVideoTrackOnVideoFile(path))) {
 				const newMime = `audio/${type.mime.split('/')[1]}`;
-				if (newMime === 'audio/mp4') {
-					return {
-						mime: 'audio/mp4',
-						ext: 'm4a',
-					};
-				}
-				return {
-					mime: newMime,
-					ext: type.ext,
-				};
+				return newMime === 'audio/mp4' ? { mime: 'audio/mp4', ext: 'm4a' } : { mime: newMime, ext: type.ext };
 			}
-
-			return {
-				mime: this.fixMime(type.mime),
-				ext: type.ext,
-			};
+			return { mime: this.fixMime(type.mime), ext: type.ext };
 		}
-
-		if (await this.checkSvg(path)) {
-			return TYPE_SVG;
-		}
-
-		return TYPE_OCTET_STREAM;
+		return (await this.checkSvg(path)) ? TYPE_SVG : TYPE_OCTET_STREAM;
 	}
 
 	@bindThis
 	public async checkSvg(path: string): Promise<boolean> {
 		try {
-			const size = await this.getFileSize(path);
-			if (size > 1 * 1024 * 1024) return false;
-			const buffer = await fs.promises.readFile(path);
-			return isSvg(buffer.toString());
-		} catch {
-			return false;
-		}
+			if ((await this.getFileSize(path)) > 1024 * 1024) return false;
+			return isSvg((await fs.promises.readFile(path)).toString());
+		} catch { return false; }
 	}
 
-	@bindThis
-	public async getFileSize(path: string): Promise<number> {
-		return (await fs.promises.stat(path)).size;
-	}
+	@bindThis public async getFileSize(path: string): Promise<number> { return (await fs.promises.stat(path)).size; }
 
 	@bindThis
 	private async calcHash(path: string): Promise<string> {
@@ -431,13 +247,7 @@ export class FileInfoService {
 	}
 
 	@bindThis
-	private async detectImageSize(path: string): Promise<{
-		width: number;
-		height: number;
-		wUnits: string;
-		hUnits: string;
-		orientation?: number;
-	}> {
+	private async detectImageSize(path: string): Promise<{ width: number; height: number; wUnits: string; hUnits: string; orientation?: number }> {
 		const readable = fs.createReadStream(path);
 		const imageSize = await probeImageSize(readable);
 		readable.destroy();
@@ -446,12 +256,7 @@ export class FileInfoService {
 
 	@bindThis
 	private async getBlurhash(path: string, type: string): Promise<string> {
-		const sharp = await sharpBmp(path, type);
-		const { data: buffer, info } = await sharp
-			.raw()
-			.ensureAlpha()
-			.resize(64, 64, { fit: 'inside' })
-			.toBuffer({ resolveWithObject: true });
-		return blurhash.encode(new Uint8ClampedArray(buffer), info.width, info.height, 5, 5);
+		const { data, info } = await (await sharpBmp(path, type)).raw().ensureAlpha().resize(64, 64, { fit: 'inside' }).toBuffer({ resolveWithObject: true });
+		return blurhash.encode(new Uint8ClampedArray(data), info.width, info.height, 5, 5);
 	}
 }
