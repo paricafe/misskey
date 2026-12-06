@@ -1,0 +1,490 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/* Shared layout helpers */
+.spacerBox {
+	width: 100%;
+	min-width: 0;
+	box-sizing: border-box;
+}
+
+.buttonRow {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.buttonRowCenter {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+}
+
+.divider {
+	height: 1px;
+	width: 100%;
+	background: var(--MI_THEME-divider);
+}
+
+.warnIcon {
+	color: var(--MI_THEME-warn);
+}
+
+.errorIcon {
+	color: var(--MI_THEME-error);
+}
+
+.successIcon {
+	color: var(--MI_THEME-success);
+}
+
+/* Roles & policy editor */
+.policyDefaultLabel {
+	opacity: 0.7;
+}
+
+.policyPriorityIcon {
+	margin-left: 8px;
+}
+
+.roleUserItem {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.roleUserMain {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.roleUserLink {
+	flex: 1;
+	min-width: 0;
+	text-decoration: none;
+	color: inherit;
+}
+
+.roleUserActionBtn {
+	width: 32px;
+	height: 32px;
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 8px;
+	color: var(--MI_THEME-fg);
+
+	&:hover {
+		background: var(--pakki-surface-hover, var(--MI_THEME-panelHighlight));
+	}
+}
+
+.roleUserChevron {
+	display: block;
+	transition: transform 0.14s ease-out;
+}
+
+.roleUserChevronOpen {
+	transform: rotate(180deg);
+}
+
+.roleUserSub {
+	padding: 6px 12px;
+	font-size: 0.85rem;
+	color: var(--pakki-fg-muted, var(--MI_THEME-fg));
+	opacity: 0.8;
+}
+
+.roleEditFooter {
+	padding: 10px 14px;
+	background: color-mix(in srgb, var(--MI_THEME-bg) 82%, transparent);
+	-webkit-backdrop-filter: var(--MI-blur, blur(15px));
+	backdrop-filter: var(--MI-blur, blur(15px));
+	border-top: 1px solid var(--MI_THEME-divider);
+}
+
+.formulaRoot {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-width: 0;
+}
+
+.formulaHeader {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.formulaTypeSelect {
+	flex: 1;
+	min-width: 0;
+}
+
+.formulaIconBtn {
+	width: 34px;
+	height: 34px;
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 8px;
+	color: var(--MI_THEME-fg);
+
+	&:hover {
+		background: var(--pakki-surface-hover, var(--MI_THEME-panelHighlight));
+	}
+}
+
+.formulaDragHandle {
+	cursor: move;
+}
+
+.formulaNodeCard {
+	border: 2px solid var(--MI_THEME-divider);
+	border-radius: var(--MI-radius, 12px);
+	padding: 12px;
+	min-width: 0;
+	background: var(--pakki-surface-nested, var(--MI_THEME-bg));
+
+	&:hover {
+		border-color: var(--MI_THEME-accent);
+	}
+}
+
+/* Dialogs (Emoji & Avatar Decoration) */
+.dialogScrollBody {
+	display: flex;
+	flex-direction: column;
+	min-height: 100%;
+	min-width: 0;
+}
+
+.dialogContent {
+	flex: 1 1 auto;
+	padding: 16px;
+	min-width: 0;
+}
+
+.dialogFooter {
+	position: sticky;
+	bottom: 0;
+	z-index: 4;
+	padding: 12px 16px;
+	border-top: 1px solid var(--MI_THEME-divider);
+	background: color-mix(in srgb, var(--MI_THEME-bg) 78%, transparent);
+	-webkit-backdrop-filter: var(--MI-blur, blur(15px));
+	backdrop-filter: var(--MI-blur, blur(15px));
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 8px;
+}
+
+.swatchRow {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 8px;
+}
+
+.swatchBox {
+	padding: 8px;
+	border-radius: 6px;
+}
+
+.swatchImg {
+	display: block;
+	width: 64px;
+	height: 64px;
+	object-fit: contain;
+}
+
+.swatchDarkPure {
+	background: #000;
+}
+
+.swatchDarkSoft {
+	background: #222;
+}
+
+.swatchLightSoft {
+	background: #ddd;
+}
+
+.swatchLightPure {
+	background: #fff;
+}
+
+.decoPreviewGrid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 12px;
+}
+
+.decoPreviewCell {
+	min-height: 140px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: var(--MI-radius, 12px);
+}
+
+.decoPreviewLight {
+	background: #eee;
+}
+
+.decoPreviewDark {
+	background: #222;
+}
+
+.decoPreviewAvatar {
+	width: 60px;
+	height: 60px;
+}
+
+.dialogRoleRow {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.dialogRolePreview {
+	flex: 1;
+	min-width: 0;
+	pointer-events: none;
+}
+
+.dialogRoleRemoveBtn {
+	width: 32px;
+	height: 32px;
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 8px;
+}
+
+/* Custom Emojis v1 */
+.emojiGridV1 {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+	gap: 12px;
+	margin: 12px 0;
+	min-width: 0;
+}
+
+.emojiCardV1 {
+	display: flex;
+	align-items: center;
+	padding: 11px;
+	text-align: left;
+	min-width: 0;
+	border: 1px solid var(--MI_THEME-panel);
+	cursor: pointer;
+	color: var(--MI_THEME-fg);
+
+	&:hover {
+		border-color: var(--MI_THEME-inputBorderHover);
+	}
+}
+
+.emojiCardV1Selected {
+	border-color: var(--MI_THEME-accent);
+	background: color-mix(in srgb, var(--MI_THEME-accent) 8%, var(--pakki-surface, var(--MI_THEME-panel)));
+}
+
+.emojiImgV1 {
+	width: 42px;
+	height: 42px;
+	object-fit: contain;
+	flex-shrink: 0;
+}
+
+.emojiImgRemoteV1 {
+	width: 32px;
+	height: 32px;
+	object-fit: contain;
+	flex-shrink: 0;
+}
+
+.emojiBodyV1 {
+	padding-left: 8px;
+	min-width: 0;
+	flex: 1;
+	overflow: hidden;
+}
+
+.emojiNameV1 {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.emojiSubV1 {
+	opacity: 0.65;
+	font-size: 0.88em;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Custom Emojis v2 */
+.v2TabRoot {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 0;
+	width: 100%;
+	box-sizing: border-box;
+}
+
+.v2Toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 10px 12px;
+	border-radius: var(--pakki-radius-md, 12px);
+	background: var(--pakki-surface, var(--MI_THEME-panel));
+	border: 1px solid var(--MI_THEME-divider);
+}
+
+.v2GridWrap {
+	width: 100%;
+	min-width: 0;
+	max-width: 100%;
+}
+
+.v2Footer {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 10px 12px;
+	border-radius: var(--pakki-radius-md, 12px);
+	background: var(--pakki-surface, var(--MI_THEME-panel));
+	border: 1px solid var(--MI_THEME-divider);
+}
+
+.v2SearchGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+	gap: 12px;
+	min-width: 0;
+}
+
+.v2SearchFooter {
+	position: sticky;
+	bottom: 0;
+	z-index: 3;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 12px 16px;
+	background: var(--MI_THEME-bg);
+	border-top: 1px solid var(--MI_THEME-divider);
+}
+
+.v2EmptyMsg {
+	text-align: center;
+	padding: 20px 12px;
+	color: var(--pakki-fg-muted, var(--MI_THEME-fg));
+}
+
+/* Avatar decorations manager */
+.decoAdminGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+	gap: 12px;
+	min-width: 0;
+}
+
+.decoAdminCard {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	cursor: pointer;
+	padding: 16px 14px 24px;
+	border-radius: 10px;
+	text-align: center;
+	font-size: 0.9em;
+	color: var(--MI_THEME-fg);
+	min-width: 0;
+	overflow: clip;
+}
+
+.decoAdminName {
+	width: 100%;
+	font-weight: 700;
+	margin-bottom: 16px;
+}
+
+.decoAdminAvatar {
+	width: 60px;
+	height: 60px;
+}
+
+/* Announcements & Ads */
+.announcementSummaryText {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.announcementAutoArchive {
+	white-space: nowrap;
+}
+
+.adCard {
+	padding: 20px;
+	min-width: 0;
+}
+
+.adWeekdays {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin-top: 8px;
+}
+
+.adWeekdayLabel {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	cursor: pointer;
+	color: var(--MI_THEME-fg);
+}
+
+@media (max-width: 500px) {
+	.adCard {
+		padding: 14px;
+	}
+
+	.emojiGridV1 {
+		grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+	}
+
+	.v2Footer {
+		justify-content: center;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.roleUserChevron {
+		transition: none;
+	}
+}
