@@ -16,7 +16,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</header>
 	<div v-if="shown" class="body">
 		<button
-			v-for="emoji in emojis"
+			v-for="emoji in visibleEmojis"
 			:key="emoji"
 			:data-emoji="emoji"
 			class="_button item"
@@ -49,7 +49,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 	<div v-if="shown" class="body">
 		<button
-			v-for="emoji in emojis"
+			v-for="emoji in visibleEmojis"
 			:key="emoji"
 			:data-emoji="emoji"
 			class="_button item"
@@ -65,7 +65,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { ref, computed } from 'vue';
+import { ref, computed, watch, onUnmounted } from 'vue';
 import { getEmojiName } from '@@/js/emojilist.js';
 import type { Ref } from 'vue';
 import type { CustomEmojiFolderTree } from '@@/js/emojilist.js';
@@ -74,6 +74,7 @@ import { customEmojiNamesByCategory } from '@/custom-emojis.js';
 import MkEmojiPickerSection from '@/components/MkEmojiPicker.section.vue';
 
 const EMPTY_EMOJI_LIST: string[] = [];
+const EMOJI_CHUNK_SIZE = 120;
 
 const props = defineProps<{
 	emojis: string[] | Ref<string[]>;
@@ -91,6 +92,55 @@ const emojis = computed(() => Array.isArray(props.emojis) ? props.emojis : props
 const emojiExample = computed(() => emojis.value.at(0));
 
 const shown = ref(!!props.initialShown);
+const renderedCount = ref(EMOJI_CHUNK_SIZE);
+let chunkRaf: number | null = null;
+
+function cancelChunkRender() {
+	if (chunkRaf != null) {
+		window.cancelAnimationFrame(chunkRaf);
+		chunkRaf = null;
+	}
+}
+
+function scheduleChunkRender() {
+	cancelChunkRender();
+	if (!shown.value || renderedCount.value >= emojis.value.length) return;
+	if (typeof window.requestAnimationFrame !== 'function') {
+		renderedCount.value = emojis.value.length;
+		return;
+	}
+	const step = () => {
+		chunkRaf = null;
+		if (!shown.value) return;
+		renderedCount.value = Math.min(renderedCount.value + EMOJI_CHUNK_SIZE, emojis.value.length);
+		if (renderedCount.value < emojis.value.length) {
+			chunkRaf = window.requestAnimationFrame(step);
+		}
+	};
+	chunkRaf = window.requestAnimationFrame(step);
+}
+
+watch([shown, emojis], ([isShown, list]) => {
+	if (!isShown) {
+		cancelChunkRender();
+		renderedCount.value = EMOJI_CHUNK_SIZE;
+		return;
+	}
+	if (list.length <= EMOJI_CHUNK_SIZE) {
+		cancelChunkRender();
+		renderedCount.value = list.length;
+		return;
+	}
+	renderedCount.value = EMOJI_CHUNK_SIZE;
+	scheduleChunkRender();
+}, { immediate: true });
+
+onUnmounted(cancelChunkRender);
+
+const visibleEmojis = computed(() => {
+	const list = emojis.value;
+	return renderedCount.value >= list.length ? list : list.slice(0, renderedCount.value);
+});
 
 function getCategoryEmojiNames(category: string) {
 	return computed(() => customEmojiNamesByCategory.value.get(category) ?? EMPTY_EMOJI_LIST);
@@ -112,6 +162,11 @@ function nestedChosen(emoji: string, ev: PointerEvent) {
 </script>
 
 <style lang="scss" scoped>
+.body {
+	content-visibility: auto;
+	contain-intrinsic-size: auto 240px;
+}
+
 .emoji-example {
 	margin-left: 2px;
 	margin-right: 2px;

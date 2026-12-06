@@ -28,6 +28,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 		:title="file.name"
 		:class="$style.thumbnail"
 		:style="{ objectFit: fit }"
+		loading="lazy"
+		decoding="async"
 	/>
 	<i v-else-if="is === 'image'" class="ti ti-photo" :class="$style.icon"></i>
 	<i v-else-if="is === 'video'" class="ti ti-video" :class="$style.icon"></i>

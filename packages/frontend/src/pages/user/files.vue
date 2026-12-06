@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<div :class="$style.root">
 		<MkPagination v-slot="{items}" :paginator="paginator" withControl>
 			<div :class="$style.stream">
-				<MkNoteMediaGrid v-for="note in items" :note="note" square/>
+				<MkNoteMediaGrid v-for="note in items" :key="note.id" :note="note" square/>
 			</div>
 		</MkPagination>
 	</div>
@@ -44,6 +44,11 @@ const paginator = markRaw(new Paginator('users/notes', {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
 	gap: var(--MI-marginHalf);
+
+	> * {
+		content-visibility: auto;
+		contain-intrinsic-size: auto 160px;
+	}
 }
 
 @media screen and (min-width: 600px) {

@@ -873,6 +873,7 @@ onBeforeUnmount(() => {
 	grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
 	grid-gap: 12px;
 	padding: 16px 32px;
+	contain: layout style;
 }
 
 @container (max-width: 600px) {

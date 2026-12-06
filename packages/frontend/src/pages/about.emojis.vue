@@ -23,14 +23,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<MkFoldableSection v-for="category in customEmojiCategories" v-once :key="category ?? '___root___'" :expanded="false">
 		<template #header>{{ category || i18n.ts.other }}</template>
 		<div :class="$style.emojis">
-			<XEmoji v-for="emoji in customEmojis.filter(e => e.category === category)" :key="emoji.name" :emoji="emoji"/>
+			<XEmoji v-for="emoji in emojisByCategory.get(category) ?? []" :key="emoji.name" :emoji="emoji"/>
 		</div>
 	</MkFoldableSection>
 </div>
 </template>
 
 <script lang="ts" setup>
-import { watch, ref } from 'vue';
+import { computed, watch, ref } from 'vue';
 import * as Misskey from 'misskey-js';
 import XEmoji from './emojis.emoji.vue';
 import MkButton from '@/components/MkButton.vue';
@@ -42,6 +42,19 @@ import { $i } from '@/i.js';
 
 const q = ref('');
 const searchEmojis = ref<Misskey.entities.EmojiSimple[] | null>(null);
+
+const emojisByCategory = computed(() => {
+	const map = new Map<string | null, Misskey.entities.EmojiSimple[]>();
+	for (const emoji of customEmojis.value) {
+		let list = map.get(emoji.category);
+		if (!list) {
+			list = [];
+			map.set(emoji.category, list);
+		}
+		list.push(emoji);
+	}
+	return map;
+});
 
 function search() {
 	if (q.value === '' || q.value == null) {
@@ -70,5 +83,7 @@ watch(q, () => {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
 	grid-gap: 12px;
+	content-visibility: auto;
+	contain-intrinsic-size: auto 220px;
 }
 </style>
