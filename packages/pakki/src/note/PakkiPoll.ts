@@ -3,13 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { pakkiApi } from '../core/api-client.js';
-import {
-	spawnPakkiTapRipple,
-	triggerPakkiItemActivation,
-	usePakkiAnimated,
-} from '../core/pakki-choreography.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiMfm } from '../mfm/PakkiMfm.js';
 import { usePakkiLowresTime } from '../mfm/mfm-context.js';
@@ -45,10 +40,7 @@ export function PakkiPoll({
 }: PakkiPollProps) {
 	const noteCtx = usePakkiNoteContext();
 	const now = usePakkiLowresTime();
-	const animated = usePakkiAnimated();
 	const [localChoices, setLocalChoices] = useState(choices);
-	const choiceRefs = useRef<Map<number, HTMLLIElement>>(new Map());
-	const lastVotedChoiceRef = useRef<number | null>(null);
 
 	useEffect(() => {
 		setLocalChoices(choices);
@@ -121,47 +113,22 @@ export function PakkiPoll({
 				? { ...item, isVoted: true, votes: item.votes + 1 }
 				: item
 		)));
-		lastVotedChoiceRef.current = id;
 		setShowResult((prev) => (prev ? prev : !multiple));
 	}, [closed, isVoted, localChoices, multiple, noteCtx, noteId, onVote, readOnly]);
-
-	useLayoutEffect(() => {
-		const votedId = lastVotedChoiceRef.current;
-		if (votedId == null) return;
-		lastVotedChoiceRef.current = null;
-		if (!animated) return;
-		const votedEl = choiceRefs.current.get(votedId) ?? null;
-		triggerPakkiItemActivation({ currentEl: votedEl, animated });
-		for (const [idx, el] of choiceRefs.current.entries()) {
-			if (idx !== votedId) {
-				triggerPakkiItemActivation({ currentEl: null, previousEl: el, animated });
-			}
-		}
-	}, [animated, localChoices]);
 
 	return h('div', { className: cx((closed || isVoted) && styles.done) },
 		h('ul', { className: styles.choices },
 			localChoices.map((choice, i) => {
 				const ratio = showResult && total > 0 ? Math.max(0, Math.min(1, choice.votes / total)) : 0;
-				const bgStyle = animated && showResult
-					? { transform: `scaleX(${ratio.toFixed(4)})`, transitionDelay: `${Math.min(i, 8) * 35}ms` }
-					: { transform: `scaleX(${ratio.toFixed(4)})` };
 				return h('li', {
 					key: i,
-					ref: (el: HTMLLIElement | null) => {
-						if (el) choiceRefs.current.set(i, el);
-						else choiceRefs.current.delete(i);
-					},
 					className: styles.choice,
 					onClick: (ev: ReactMouseEvent<HTMLLIElement>) => {
 						ev.stopPropagation();
-						if (!readOnly && !closed && !isVoted) {
-							spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
-						}
 						void handleVote(i);
 					},
 				},
-				h('div', { className: styles.bg, style: bgStyle }),
+				h('div', { className: styles.bg, style: { transform: `scaleX(${ratio.toFixed(4)})` } }),
 				h('span', { className: styles.fg },
 					choice.isVoted && h('i', {
 						className: 'ti ti-check',

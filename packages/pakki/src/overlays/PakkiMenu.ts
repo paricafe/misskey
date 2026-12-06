@@ -22,13 +22,6 @@ import type {
 	ReactNode,
 } from 'react';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
-import {
-	cancelPakkiWaapi,
-	runPakkiWaapi,
-	spawnPakkiTapRipple,
-	usePakkiAnimated,
-} from '../core/pakki-choreography.js';
-import { usePakkiSlidingIndicator } from '../core/use-pakki-sliding-indicator.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiAvatar } from '../ui/PakkiAvatar.js';
@@ -208,7 +201,6 @@ export function PakkiMenu({
 	const isNesting = useContext(NestingMenuContext);
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
-	const animated = usePakkiAnimated(snapshot?.animation);
 	const isTouchUsing = isTouchProp ?? (snapshot?.viewport === 'mobile');
 	const preferClick = isTouchUsing || asDrawer;
 
@@ -247,8 +239,6 @@ export function PakkiMenu({
 
 	const rootElRef = useRef<HTMLDivElement | null>(null);
 	const itemsElRef = useRef<HTMLDivElement | null>(null);
-	const itemRefs = useRef<Map<string, HTMLElement>>(new Map());
-	const [hoveredKey, setHoveredKey] = useState<string | null>(null);
 	const childElRef = useRef<HTMLDivElement | null>(null);
 	const childShowingItemRef = useRef<PakkiMenuItem | null>(null);
 	const childAnchorElRef = useRef<HTMLElement | null>(null);
@@ -450,43 +440,7 @@ export function PakkiMenu({
 		});
 	}, [debugDisablePredictionCone, isTouchUsing]);
 
-	const hoverIndicator = usePakkiSlidingIndicator({
-		containerRef: itemsElRef,
-		itemRefs,
-		activeKey: hoveredKey,
-		axis: 'y',
-		inset: { x: 8, y: 0 },
-		impulseStrength: 0.14,
-		layoutKey: resolvedItems.length,
-		animated,
-	});
-
-	useLayoutEffect(() => {
-		const container = itemsElRef.current;
-		if (!animated || !container) return;
-		const rows = Array.from(container.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'));
-		const anims: Animation[] = [];
-		rows.forEach((row, idx) => {
-			if (idx >= 8) return;
-			const anim = runPakkiWaapi(row, [
-				{ opacity: 0.01, transform: 'translate3d(0, -6px, 0) scale(0.985)' },
-				{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-			], {
-				duration: 190,
-				delay: idx * 18,
-				easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-			});
-			if (anim) anims.push(anim);
-		});
-		return () => {
-			for (const anim of anims) cancelPakkiWaapi(anim);
-		};
-	}, [animated]);
-
-	const handleItemMouseEnter = useCallback((rowKey?: string) => {
-		if (rowKey) {
-			setHoveredKey(rowKey);
-		}
+	const handleItemMouseEnter = useCallback(() => {
 		if (!activeSubmenu) return;
 		clearChildCloseTimer();
 		childCloseTimerRef.current = window.setTimeout(() => {
@@ -526,24 +480,8 @@ export function PakkiMenu({
 			ref: itemsElRef,
 			tabIndex: 0,
 			className: cx('_popup', '_shadow', styles.menuItems),
-			'data-pakki-menu-pill': hoverIndicator.visible ? 'true' : undefined,
 			style: listStyle,
-			onMouseLeave: () => setHoveredKey(null),
-			onBlur: (ev) => {
-				const nextTarget = ev.relatedTarget as Node | null;
-				if (!nextTarget || !itemsElRef.current?.contains(nextTarget)) {
-					setHoveredKey(null);
-				}
-			},
 		},
-		h('div', {
-			className: styles.menuHoverPill,
-			'aria-hidden': true,
-			style: hoverIndicator.style,
-		}, h('span', {
-			ref: hoverIndicator.impulseRef,
-			className: styles.menuHoverPillFill,
-		})),
 		guardState.enabled && activeSubmenu && h('div', {
 			className: cx(styles.menuGuard, debugShowPredictionCone && styles.menuGuardShow),
 			style: {
@@ -577,22 +515,15 @@ export function PakkiMenu({
 				return h('div', { key: `comp-${idx}` }, item.render());
 			}
 			if (item.type === 'link') {
-				const rowKey = `link-${idx}`;
 				return h('a', {
-					key: rowKey,
-					ref: (el: HTMLAnchorElement | null) => {
-						if (el) itemRefs.current.set(rowKey, el);
-						else itemRefs.current.delete(rowKey);
-					},
+					key: `link-${idx}`,
 					href: item.to,
 					role: 'menuitem',
 					tabIndex: 0,
 					className: cx('_button', styles.menuItem),
-					onMouseEnter: () => handleItemMouseEnter(rowKey),
-					onFocus: () => setHoveredKey(rowKey),
+					onMouseEnter: handleItemMouseEnter,
 					onMouseLeave: clearChildCloseTimer,
 					onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => {
-						spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
 						if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey && ev.button === 0) {
 							ev.preventDefault();
 							navigatePath(item.to);
@@ -610,13 +541,8 @@ export function PakkiMenu({
 				);
 			}
 			if (item.type === 'a') {
-				const rowKey = `a-${idx}`;
 				return h('a', {
-					key: rowKey,
-					ref: (el: HTMLAnchorElement | null) => {
-						if (el) itemRefs.current.set(rowKey, el);
-						else itemRefs.current.delete(rowKey);
-					},
+					key: `a-${idx}`,
 					href: item.href,
 					target: item.target,
 					rel: item.target === '_blank' ? 'noopener noreferrer' : undefined,
@@ -624,13 +550,9 @@ export function PakkiMenu({
 					role: 'menuitem',
 					tabIndex: 0,
 					className: cx('_button', styles.menuItem),
-					onMouseEnter: () => handleItemMouseEnter(rowKey),
-					onFocus: () => setHoveredKey(rowKey),
+					onMouseEnter: handleItemMouseEnter,
 					onMouseLeave: clearChildCloseTimer,
-					onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => {
-						spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
-						close(true);
-					},
+					onClick: () => close(true),
 				},
 				item.icon && h('i', { className: cx(item.icon, 'ti-fw', styles.menuItemIcon) }),
 				h('span', { className: styles.menuItemText },
@@ -641,22 +563,15 @@ export function PakkiMenu({
 				);
 			}
 			if (item.type === 'user') {
-				const rowKey = `usr-${idx}`;
 				return h('button', {
-					key: rowKey,
-					ref: (el: HTMLButtonElement | null) => {
-						if (el) itemRefs.current.set(rowKey, el);
-						else itemRefs.current.delete(rowKey);
-					},
+					key: `usr-${idx}`,
 					type: 'button',
 					role: 'menuitem',
 					tabIndex: 0,
 					className: cx('_button', styles.menuItem, item.active && styles.menuItemActive),
-					onMouseEnter: () => handleItemMouseEnter(rowKey),
-					onFocus: () => setHoveredKey(rowKey),
+					onMouseEnter: handleItemMouseEnter,
 					onMouseLeave: clearChildCloseTimer,
 					onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
-						spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
 						if (item.active) {
 							close(false);
 						} else {
@@ -673,30 +588,21 @@ export function PakkiMenu({
 				);
 			}
 			if (item.type === 'switch') {
-				const rowKey = `sw-${idx}`;
 				const toggle = () => {
 					if (item.disabled) return;
 					item.onChange(!item.checked);
 				};
 				return h('button', {
-					key: rowKey,
-					ref: (el: HTMLButtonElement | null) => {
-						if (el) itemRefs.current.set(rowKey, el);
-						else itemRefs.current.delete(rowKey);
-					},
+					key: `sw-${idx}`,
 					type: 'button',
 					role: 'menuitemcheckbox',
 					tabIndex: 0,
 					disabled: item.disabled,
 					'aria-checked': item.checked,
 					className: cx('_button', styles.menuItem),
-					onMouseEnter: () => handleItemMouseEnter(rowKey),
-					onFocus: () => setHoveredKey(rowKey),
+					onMouseEnter: handleItemMouseEnter,
 					onMouseLeave: clearChildCloseTimer,
-					onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
-						spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
-						toggle();
-					},
+					onClick: toggle,
 				},
 				!item.icon && h(PakkiSwitchButton, { checked: item.checked, disabled: item.disabled, onToggle: toggle }),
 				item.icon && h('i', { className: cx(item.icon, 'ti-fw', styles.menuItemIcon) }),
@@ -710,27 +616,19 @@ export function PakkiMenu({
 				);
 			}
 			if (item.type === 'radio') {
-				const rowKey = `rad-${idx}`;
 				const isOpen = activeSubmenu?.item === item;
 				return h('button', {
-					key: rowKey,
-					ref: (el: HTMLButtonElement | null) => {
-						if (el) itemRefs.current.set(rowKey, el);
-						else itemRefs.current.delete(rowKey);
-					},
+					key: `rad-${idx}`,
 					type: 'button',
 					role: 'menuitem',
 					tabIndex: 0,
 					disabled: item.disabled,
 					className: cx('_button', styles.menuItem, styles.menuItemRadio, isOpen && styles.menuItemActive),
 					onMouseEnter: (ev: ReactMouseEvent<HTMLButtonElement>) => {
-						setHoveredKey(rowKey);
 						if (!preferClick && !item.disabled) handleRadioActivate(item, ev.currentTarget);
 					},
-					onFocus: () => setHoveredKey(rowKey),
 					onMouseMove: handleParentMouseMove,
 					onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
-						spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
 						if (preferClick && !item.disabled) handleRadioActivate(item, ev.currentTarget);
 					},
 					onKeyDown: (ev: ReactKeyboardEvent<HTMLButtonElement>) => {
@@ -749,23 +647,16 @@ export function PakkiMenu({
 				);
 			}
 			if (item.type === 'radioOption') {
-				const rowKey = `ropt-${idx}`;
 				return h('button', {
-					key: rowKey,
-					ref: (el: HTMLButtonElement | null) => {
-						if (el) itemRefs.current.set(rowKey, el);
-						else itemRefs.current.delete(rowKey);
-					},
+					key: `ropt-${idx}`,
 					type: 'button',
 					role: 'menuitemradio',
 					tabIndex: 0,
 					'aria-checked': Boolean(item.active),
 					className: cx('_button', styles.menuItem, item.active && styles.menuItemActive),
-					onMouseEnter: () => handleItemMouseEnter(rowKey),
-					onFocus: () => setHoveredKey(rowKey),
+					onMouseEnter: handleItemMouseEnter,
 					onMouseLeave: clearChildCloseTimer,
 					onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
-						spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
 						item.action(ev);
 						close(false);
 					},
@@ -778,26 +669,18 @@ export function PakkiMenu({
 				);
 			}
 			if (item.type === 'parent') {
-				const rowKey = `par-${idx}`;
 				const isOpen = activeSubmenu?.item === item;
 				return h('button', {
-					key: rowKey,
-					ref: (el: HTMLButtonElement | null) => {
-						if (el) itemRefs.current.set(rowKey, el);
-						else itemRefs.current.delete(rowKey);
-					},
+					key: `par-${idx}`,
 					type: 'button',
 					role: 'menuitem',
 					tabIndex: 0,
 					className: cx('_button', styles.menuItem, styles.menuItemParent, isOpen && styles.menuItemActive),
 					onMouseEnter: (ev: ReactMouseEvent<HTMLButtonElement>) => {
-						setHoveredKey(rowKey);
 						if (!preferClick) void handleParentActivate(item, ev.currentTarget);
 					},
-					onFocus: () => setHoveredKey(rowKey),
 					onMouseMove: handleParentMouseMove,
 					onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
-						spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
 						if (preferClick) void handleParentActivate(item, ev.currentTarget);
 					},
 					onKeyDown: (ev: ReactKeyboardEvent<HTMLButtonElement>) => {
@@ -816,13 +699,8 @@ export function PakkiMenu({
 				);
 			}
 
-			const rowKey = `btn-${idx}`;
 			return h('button', {
-				key: rowKey,
-				ref: (el: HTMLButtonElement | null) => {
-					if (el) itemRefs.current.set(rowKey, el);
-					else itemRefs.current.delete(rowKey);
-				},
+				key: `btn-${idx}`,
 				type: 'button',
 				role: 'menuitem',
 				tabIndex: 0,
@@ -832,11 +710,9 @@ export function PakkiMenu({
 					item.danger && styles.menuItemDanger,
 					item.active && styles.menuItemActive,
 				),
-				onMouseEnter: () => handleItemMouseEnter(rowKey),
-				onFocus: () => setHoveredKey(rowKey),
+				onMouseEnter: handleItemMouseEnter,
 				onMouseLeave: clearChildCloseTimer,
 				onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
-					spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
 					if (item.active) {
 						close(false);
 					} else {

@@ -9,17 +9,7 @@ import { matchPakkiReactRoute } from '@/core/route-registry.js';
 import { isTimelinePath } from '@/shell/layout-rules.js';
 import { getAccount, getInstance } from '@/runtime/session.js';
 
-export type PakkiBeforeRouteChangeInfo = {
-	fromPath: string;
-	toPath: string;
-	direction: 'forward' | 'back' | 'peer';
-	mode: PakkiNavigationMode;
-	fromIdx: number;
-	toIdx: number;
-};
-
 const routeListeners = new Set<() => void>();
-const beforeRouteListeners = new Set<(info: PakkiBeforeRouteChangeInfo) => void>();
 const scrollCache = new Map<string, number>();
 const MAX_SCROLL_CACHE_ENTRIES = 200;
 
@@ -62,10 +52,6 @@ function saveCurrentScroll(): void {
 
 function notifyRouteListeners(): void {
 	for (const fn of [...routeListeners]) fn();
-}
-
-function emitBeforeRouteChange(info: PakkiBeforeRouteChangeInfo): void {
-	for (const fn of [...beforeRouteListeners]) fn(info);
 }
 
 export function bindShellScrollElement(el: HTMLElement | null): void {
@@ -126,23 +112,9 @@ function syncFromWindow(restoreScroll: boolean): void {
 		finalizePeerUnwind();
 		return;
 	}
-	const prevPath = currentFullPath;
-	const prevIdx = currentHistoryIdx;
-	const nextPath = readWindowFullPath();
+	currentFullPath = readWindowFullPath();
 	const rawIdx = (window.history.state as { pakkiNavIdx?: unknown } | null)?.pakkiNavIdx;
-	const nextIdx = typeof rawIdx === 'number' && Number.isFinite(rawIdx) ? rawIdx : 0;
-	if (nextPath !== prevPath) {
-		emitBeforeRouteChange({
-			fromPath: prevPath,
-			toPath: nextPath,
-			direction: nextIdx < prevIdx ? 'back' : nextIdx > prevIdx ? 'forward' : 'peer',
-			mode: 'replace',
-			fromIdx: prevIdx,
-			toIdx: nextIdx,
-		});
-	}
-	currentFullPath = nextPath;
-	currentHistoryIdx = nextIdx;
+	currentHistoryIdx = typeof rawIdx === 'number' && Number.isFinite(rawIdx) ? rawIdx : 0;
 	pendingScrollTarget = restoreScroll ? (scrollCache.get(getHistoryKey()) ?? 0) : null;
 	updateDocumentTitle();
 	notifyRouteListeners();
@@ -190,8 +162,6 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 		return;
 	}
 	const mode = opts.mode ?? 'push';
-	const prevPath = currentFullPath;
-	const prevIdx = currentHistoryIdx;
 	if (mode === 'push' || mode === 'peer') saveCurrentScroll();
 
 	if (pendingPeerUnwind) {
@@ -237,18 +207,6 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 		}
 	}
 
-	if (normalized !== prevPath) {
-		const direction: 'forward' | 'back' | 'peer' = mode === 'push' ? 'forward' : 'peer';
-		emitBeforeRouteChange({
-			fromPath: prevPath,
-			toPath: normalized,
-			direction,
-			mode,
-			fromIdx: prevIdx,
-			toIdx: currentHistoryIdx,
-		});
-	}
-
 	currentFullPath = normalized;
 	updateDocumentTitle();
 	notifyRouteListeners();
@@ -266,22 +224,9 @@ export function goBack(): void {
 	if (typeof window === 'undefined') return;
 	if (pendingPeerUnwind) {
 		if (pendingPeerUnwind.queuedPushes.length > 0) {
-			const prevPath = currentFullPath;
-			const prevIdx = currentHistoryIdx;
 			pendingPeerUnwind.queuedPushes.pop();
 			const backPath = pendingPeerUnwind.queuedPushes.at(-1) ?? pendingPeerUnwind.target;
-			const nextIdx = pendingPeerUnwind.queuedPushes.length;
-			if (backPath !== prevPath) {
-				emitBeforeRouteChange({
-					fromPath: prevPath,
-					toPath: backPath,
-					direction: 'back',
-					mode: 'push',
-					fromIdx: prevIdx,
-					toIdx: nextIdx,
-				});
-			}
-			currentHistoryIdx = nextIdx;
+			currentHistoryIdx = pendingPeerUnwind.queuedPushes.length;
 			pendingScrollTarget = null;
 			currentFullPath = backPath;
 			updateDocumentTitle();
@@ -305,13 +250,6 @@ export function getCurrentFullPath(): string {
 export function subscribeRoute(listener: () => void): () => void {
 	routeListeners.add(listener);
 	return () => routeListeners.delete(listener);
-}
-
-export function subscribeBeforeRouteChange(
-	listener: (info: PakkiBeforeRouteChangeInfo) => void,
-): () => void {
-	beforeRouteListeners.add(listener);
-	return () => beforeRouteListeners.delete(listener);
 }
 
 export function useCurrentFullPath(): string {

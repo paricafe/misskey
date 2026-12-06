@@ -3,23 +3,12 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useEffect, useLayoutEffect, useRef } from 'react';
-import {
-	cancelPakkiWaapi,
-	capturePakkiPaneSnapshot,
-	recordPakkiInteractionOrigin,
-	runPakkiWaapi,
-	spawnPakkiTapRipple,
-	triggerPakkiItemActivation,
-	usePakkiAnimated,
-	usePakkiExitGhost,
-} from '../core/pakki-choreography.js';
-import { usePakkiSlidingIndicator } from '../core/use-pakki-sliding-indicator.js';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { schedulePakkiEnterFrame } from '../core/pakki-motion.js';
 import { i18n } from '../core/runtime.js';
 import { cx, h } from './h.js';
 import { PakkiTimelineCustomizer } from './PakkiTimelineCustomizer.js';
 import styles from './pakki-components.module.scss';
-import type { MouseEvent } from 'react';
 import type { PakkiBridgeActions, PakkiOverlayState, PakkiSnapshot } from '../core/types.js';
 
 type PakkiTopBarProps = {
@@ -40,50 +29,25 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	const headerRef = useRef<HTMLElement | null>(null);
 	const tabListWrapRef = useRef<HTMLDivElement | null>(null);
 	const tabListRef = useRef<HTMLDivElement | null>(null);
-	const tabElsRef = useRef<Map<string, HTMLElement>>(new Map());
+	const tabElsRef = useRef<Record<string, HTMLButtonElement | null>>({});
 	const filterButtonRef = useRef<HTMLButtonElement | null>(null);
-	const filterPopoverRef = useRef<HTMLDivElement | null>(null);
-	const animated = usePakkiAnimated(snapshot.animation);
+	const [indicatorBox, setIndicatorBox] = useState<{ x: number; w: number }>({ x: 0, w: 0 });
+	const [indicatorReady, setIndicatorReady] = useState(false);
+	const hasIndicator = indicatorBox.w > 0;
 	const filterOpen = overlay.kind === 'timelineFilter';
 	const customizeOpen = overlay.kind === 'timelineCustomize';
 	const drawerOpen = overlay.kind === 'drawer';
 	const isMobile = snapshot.viewport === 'mobile';
 	const tabsSignature = snapshot.timelineTabs.map((tab) => `${tab.key}:${tab.label}`).join('|');
 
-	const tabIndicator = usePakkiSlidingIndicator({
-		containerRef: tabListRef,
-		itemRefs: tabElsRef,
-		activeKey: snapshot.isTimelineRoute ? snapshot.timelineSrc : null,
-		axis: 'x',
-		sizeMode: 'scaleX',
-		scaleBasePx: 100,
-		layoutKey: `${snapshot.isTimelineRoute ? '1' : '0'}:${tabsSignature}:${isMobile ? 'm' : 'd'}`,
-		animated,
-	});
-
-	usePakkiExitGhost(filterPopoverRef, filterOpen, {
-		enterKeyframes: [
-			{ opacity: 0, transform: 'translate3d(0, -6px, 0) scale(0.96)' },
-			{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-		],
-		enterDurationMs: 200,
-		enterEasing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-		exitKeyframes: [
-			{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-			{ opacity: 0, transform: 'translate3d(0, -4px, 0) scale(0.96)' },
-		],
-		exitDurationMs: 160,
-		exitEasing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-		transformOrigin: 'top right',
-		zIndex: 60,
-		animated,
-	});
-	const prevTimelineSrcRef = useRef(snapshot.timelineSrc);
-
-	useLayoutEffect(() => {
+	const measureIndicator = useCallback(() => {
+		const activeEl = tabElsRef.current[snapshot.timelineSrc];
+		if (!activeEl) {
+			setIndicatorBox({ x: 0, w: 0 });
+			return;
+		}
 		const wrapEl = tabListWrapRef.current;
-		const activeEl = tabElsRef.current.get(snapshot.timelineSrc);
-		if (wrapEl && activeEl && !drawerOpen) {
+		if (wrapEl && !drawerOpen) {
 			const left = activeEl.offsetLeft;
 			const right = left + activeEl.offsetWidth;
 			const viewLeft = wrapEl.scrollLeft;
@@ -94,32 +58,28 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 				wrapEl.scrollLeft = right - wrapEl.clientWidth;
 			}
 		}
-		const prevSrc = prevTimelineSrcRef.current;
-		prevTimelineSrcRef.current = snapshot.timelineSrc;
-		if (!animated || prevSrc === snapshot.timelineSrc) return;
-		const prevEl = tabElsRef.current.get(prevSrc) ?? null;
-		triggerPakkiItemActivation({ currentEl: activeEl ?? null, previousEl: prevEl, animated });
-	}, [animated, drawerOpen, snapshot.timelineSrc]);
+		setIndicatorBox({
+			x: activeEl.offsetLeft,
+			w: activeEl.offsetWidth,
+		});
+	}, [drawerOpen, snapshot.timelineSrc]);
 
 	useLayoutEffect(() => {
-		if (!filterOpen || !animated || !filterPopoverRef.current) return;
-		const rows = Array.from(filterPopoverRef.current.querySelectorAll<HTMLElement>('button'));
-		const anims: Animation[] = [];
-		rows.forEach((row, idx) => {
-			const anim = runPakkiWaapi(row, [
-				{ opacity: 0.01, transform: 'translate3d(0, -6px, 0) scale(0.98)' },
-				{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-			], {
-				duration: 210,
-				delay: Math.min(idx, 6) * 20,
-				easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-			});
-			if (anim) anims.push(anim);
-		});
-		return () => {
-			for (const a of anims) cancelPakkiWaapi(a);
-		};
-	}, [animated, filterOpen]);
+		measureIndicator();
+		const listEl = tabListRef.current;
+		if (!listEl || typeof ResizeObserver === 'undefined') return;
+		const observer = new ResizeObserver(() => measureIndicator());
+		observer.observe(listEl);
+		return () => observer.disconnect();
+	}, [measureIndicator, snapshot.isTimelineRoute, tabsSignature, isMobile]);
+
+	useEffect(() => {
+		if (!hasIndicator) {
+			setIndicatorReady(false);
+			return undefined;
+		}
+		return schedulePakkiEnterFrame(() => setIndicatorReady(true));
+	}, [hasIndicator]);
 
 	useEffect(() => {
 		const el = headerRef.current;
@@ -144,7 +104,6 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	const hasActiveFilter = !filter.withRenotes || !filter.withSensitive || filter.onlyFiles || (snapshot.canFilterReplies && !filter.withReplies);
 
 	const filterPopoverEl = filterOpen && h('div', {
-		ref: filterPopoverRef,
 		className: styles.filterPopover,
 		role: 'menu',
 		'aria-label': i18n.ts.filter,
@@ -155,16 +114,13 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		role: 'menuitemcheckbox',
 		'aria-checked': filter.withRenotes,
 		className: styles.filterRow,
-		onClick: (ev: MouseEvent<HTMLButtonElement>) => {
-			spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
-			actions.toggleTimelineFilter('withRenotes');
-		},
+		onClick: () => actions.toggleTimelineFilter('withRenotes'),
 	},
 	h('span', { className: styles.filterRowLeft },
 		h('i', { className: 'ti ti-repeat' }),
 		h('span', null, i18n.ts.showRenotes),
 	),
-	filter.withRenotes && h('i', { className: cx('ti ti-check', styles.checkIconPop) }),
+	filter.withRenotes && h('i', { className: 'ti ti-check' }),
 	),
 	snapshot.canFilterReplies && h('button', {
 		type: 'button',
@@ -172,32 +128,26 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		'aria-checked': filter.withReplies,
 		disabled: filter.onlyFiles,
 		className: styles.filterRow,
-		onClick: (ev: MouseEvent<HTMLButtonElement>) => {
-			spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
-			actions.toggleTimelineFilter('withReplies');
-		},
+		onClick: () => actions.toggleTimelineFilter('withReplies'),
 	},
 	h('span', { className: styles.filterRowLeft },
 		h('i', { className: 'ti ti-messages' }),
 		h('span', null, i18n.ts.showRepliesToOthersInTimeline),
 	),
-	filter.withReplies && h('i', { className: cx('ti ti-check', styles.checkIconPop) }),
+	filter.withReplies && h('i', { className: 'ti ti-check' }),
 	),
 	h('button', {
 		type: 'button',
 		role: 'menuitemcheckbox',
 		'aria-checked': filter.withSensitive,
 		className: styles.filterRow,
-		onClick: (ev: MouseEvent<HTMLButtonElement>) => {
-			spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
-			actions.toggleTimelineFilter('withSensitive');
-		},
+		onClick: () => actions.toggleTimelineFilter('withSensitive'),
 	},
 	h('span', { className: styles.filterRowLeft },
 		h('i', { className: 'ti ti-eye-exclamation' }),
 		h('span', null, i18n.ts.withSensitive),
 	),
-	filter.withSensitive && h('i', { className: cx('ti ti-check', styles.checkIconPop) }),
+	filter.withSensitive && h('i', { className: 'ti ti-check' }),
 	),
 	h('button', {
 		type: 'button',
@@ -205,16 +155,13 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		'aria-checked': filter.onlyFiles,
 		disabled: snapshot.canFilterReplies && filter.withReplies,
 		className: styles.filterRow,
-		onClick: (ev: MouseEvent<HTMLButtonElement>) => {
-			spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
-			actions.toggleTimelineFilter('onlyFiles');
-		},
+		onClick: () => actions.toggleTimelineFilter('onlyFiles'),
 	},
 	h('span', { className: styles.filterRowLeft },
 		h('i', { className: 'ti ti-photo' }),
 		h('span', null, i18n.ts.fileAttachedOnly),
 	),
-	filter.onlyFiles && h('i', { className: cx('ti ti-check', styles.checkIconPop) }),
+	filter.onlyFiles && h('i', { className: 'ti ti-check' }),
 	),
 	snapshot.user && h('div', { className: styles.popoverDivider }),
 	snapshot.user && h('button', {
@@ -274,21 +221,16 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 			return h('button', {
 				key: tab.key,
 				ref: (node: HTMLButtonElement | null) => {
-					if (node) tabElsRef.current.set(tab.key, node);
-					else tabElsRef.current.delete(tab.key);
+					tabElsRef.current[tab.key] = node;
 				},
 				type: 'button',
 				role: 'tab',
 				'aria-selected': active,
 				className: cx(styles.tabButton, active && styles.tabButtonActive),
-				onClick: (ev: MouseEvent<HTMLButtonElement>) => {
-					recordPakkiInteractionOrigin(ev);
-					spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
+				onClick: () => {
 					if (active) {
-						triggerPakkiItemActivation({ currentEl: ev.currentTarget, previousEl: ev.currentTarget, animated });
 						onScrollToTop();
 					} else {
-						capturePakkiPaneSnapshot('swiper');
 						actions.setTimelineSrc(tab.key);
 					}
 				},
@@ -297,9 +239,12 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 			);
 		}),
 		h('div', {
-			className: cx(styles.tabIndicator, !tabIndicator.ready && styles.tabIndicatorInstant),
+			className: cx(styles.tabIndicator, !indicatorReady && styles.tabIndicatorInstant),
 			'aria-hidden': true,
-			style: tabIndicator.style,
+			style: {
+				opacity: hasIndicator ? 1 : 0,
+				transform: `translate3d(${indicatorBox.x}px, 0, 0) scaleX(${(indicatorBox.w / 100).toFixed(4)})`,
+			},
 		}),
 		),
 	);

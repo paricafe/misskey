@@ -31,7 +31,7 @@
 	background: linear-gradient(90deg, var(--MI_THEME-buttonGradateA), var(--MI_THEME-buttonGradateB));
 	transform: scaleX(0);
 	transform-origin: left center;
-	transition: transform 460ms var(--pakki-ease-silk, cubic-bezier(0.16, 1, 0.3, 1));
+	transition: transform 420ms var(--pakki-ease-out, ease-out);
 }
 
 .fg {

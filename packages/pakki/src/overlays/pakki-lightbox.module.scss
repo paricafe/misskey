@@ -109,14 +109,7 @@
 	width: 100%;
 	height: 100%;
 	container-type: size;
-	transition:
-		scale var(--pakki-dur-panel, 240ms) var(--pakki-ease-out),
-		opacity var(--pakki-dur-panel, 240ms) var(--pakki-ease-out) !important;
-
-	&.slideInactive {
-		scale: 0.92;
-		opacity: 0.55;
-	}
+	transition: scale var(--pakki-dur-base) var(--pakki-ease-out), opacity var(--pakki-dur-base) var(--pakki-ease-out) !important;
 
 	&.slideHideFallback {
 		scale: 0.92 !important;

@@ -50,8 +50,6 @@
 }
 
 .linkMain {
-	position: relative;
-	overflow: clip;
 	display: flex;
 	align-items: center;
 	width: 100%;
@@ -63,33 +61,11 @@
 	font-size: 0.9em;
 	color: inherit;
 	text-decoration: none;
-	transition:
-		background-color var(--pakki-dur-fast, 140ms) var(--pakki-ease-out, ease-out),
-		transform var(--pakki-dur-base, 180ms) var(--pakki-ease-elastic, cubic-bezier(0.22, 1.24, 0.36, 1));
+	transition: background-color 140ms var(--pakki-ease-out, ease-out);
 
-	@media (hover: hover) and (pointer: fine) {
-		&:hover {
-			text-decoration: none;
-			background: var(--MI_THEME-folderHeaderHoverBg);
-
-			.linkIcon {
-				transform: scale(1.08);
-			}
-
-			.linkChevron {
-				transform: translate3d(3px, 0, 0);
-			}
-
-			.linkExternalIcon {
-				transform: translate3d(2px, -2px, 0);
-			}
-		}
-	}
-
-	&:active {
-		transform: scale(var(--pakki-press-scale, 0.97));
-		transition-duration: var(--pakki-dur-fast, 140ms), var(--pakki-dur-press, 110ms);
-		transition-timing-function: var(--pakki-ease-out, ease-out), var(--pakki-ease-press, cubic-bezier(0.2, 0, 0, 1));
+	&:hover {
+		text-decoration: none;
+		background: var(--MI_THEME-folderHeaderHoverBg);
 	}
 
 	&.linkActive {
@@ -103,7 +79,6 @@
 	flex-shrink: 0;
 	text-align: center;
 	color: color(from var(--MI_THEME-fg) srgb r g b / 0.75);
-	transition: transform var(--pakki-dur-fast, 140ms) var(--pakki-ease-elastic, cubic-bezier(0.22, 1.24, 0.36, 1));
 
 	&:empty {
 		display: none;
@@ -129,12 +104,6 @@
 	opacity: 0.7;
 	white-space: nowrap;
 	flex-shrink: 0;
-}
-
-.linkChevron,
-.linkExternalIcon {
-	display: inline-block;
-	transition: transform var(--pakki-dur-fast, 140ms) var(--pakki-ease-elastic, cubic-bezier(0.22, 1.24, 0.36, 1));
 }
 
 .linkSuffixText:not(:empty) {
@@ -347,9 +316,6 @@
 
 @media (prefers-reduced-motion: reduce) {
 	.linkMain,
-	.linkIcon,
-	.linkChevron,
-	.linkExternalIcon,
 	.codeEditorTextarea,
 	.draggableItem,
 	.prefContainerDotsBtn {

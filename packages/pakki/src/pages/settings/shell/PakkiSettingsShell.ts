@@ -6,26 +6,14 @@
 import {
 	useCallback,
 	useEffect,
-	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../../core/host-context.js';
-import {
-	cancelPakkiWaapi,
-	createPakkiVisualGhost,
-	recordPakkiInteractionOrigin,
-	runPakkiWaapi,
-	spawnPakkiTapRipple,
-	triggerPakkiItemActivation,
-	usePakkiAnimated,
-} from '../../../core/pakki-choreography.js';
 import { filterSettingsSearchIndexForPakki } from '../../../core/pakki-locks.js';
 import { pakkiI18n } from '../../../core/runtime.js';
-import { subscribeBeforeRouteChange } from '../../../runtime/router.js';
-import { usePakkiSlidingIndicator } from '../../../core/use-pakki-sliding-indicator.js';
 import {
 	useOptionalPakkiSettingsBridge,
 	usePakkiAccountDetails,
@@ -110,21 +98,6 @@ export function PakkiSettingsShell({
 	const rootElRef = useRef<HTMLDivElement | null>(null);
 	const iconSearchBtnRef = useRef<HTMLButtonElement | null>(null);
 	const iconSearchPopoverRef = useRef<HTMLDivElement | null>(null);
-	const navListRef = useRef<HTMLElement | null>(null);
-	const navItemRefs = useRef<Map<string, HTMLElement>>(new Map());
-	const mainStageRef = useRef<HTMLDivElement | null>(null);
-	const mainGhostLayerRef = useRef<HTMLDivElement | null>(null);
-	const mainContentRef = useRef<HTMLDivElement | null>(null);
-	const themeIconRef = useRef<HTMLElement | null>(null);
-	const prevDarkModeRef = useRef(darkMode);
-	const prevActiveItemKeyRef = useRef<string | null>(null);
-	const pendingMainGhostRef = useRef<{ fromPath: string; ghost: HTMLDivElement | null } | null>(null);
-	const mainAnimStateRef = useRef<{ outgoing: Animation | null; incoming: Animation | null; timer: number | null }>({
-		outgoing: null,
-		incoming: null,
-		timer: null,
-	});
-	const animated = usePakkiAnimated();
 
 	const { pathname, hashId } = useMemo(() => parseActivePath(activePath), [activePath]);
 	const isSettingsRoot = pathname === '/settings' || pathname === '';
@@ -269,189 +242,6 @@ export function PakkiSettingsShell({
 	});
 
 	const narrow = rawNarrow || snapshot?.viewport === 'mobile';
-	const showSearchResultsNav = !iconOnly && searchQuery.trim() !== '';
-
-	const { orderedRoutePaths, activeNavKey } = useMemo(() => {
-		const paths: string[] = [];
-		let activeKey: string | null = null;
-		for (const group of menuGroups) {
-			for (let idx = 0; idx < group.items.length; idx += 1) {
-				const item = group.items[idx]!;
-				const key = item.id ?? (item.type === 'a' ? `a-${idx}` : item.type === 'button' ? `btn-${idx}` : item.to);
-				if (item.type !== 'a' && item.type !== 'button') {
-					paths.push(item.to);
-				}
-				const isActive = Boolean(
-					item.active ?? (item.type !== 'a' && item.type !== 'button' && isNavItemActive(item.to, pathname)),
-				);
-				if (isActive && activeKey == null) {
-					activeKey = key;
-				}
-			}
-		}
-		return { orderedRoutePaths: paths, activeNavKey: activeKey };
-	}, [menuGroups, pathname]);
-
-	const navIndicator = usePakkiSlidingIndicator({
-		containerRef: navListRef,
-		itemRefs: navItemRefs,
-		activeKey: !narrow && !showSearchResultsNav ? activeNavKey : null,
-		axis: 'xy',
-		layoutKey: `${splitLayout.mode}:${iconOnly ? '1' : '0'}:${narrow ? '1' : '0'}:${menuGroups.length}`,
-		impulseStrength: 0.16,
-		animated,
-	});
-
-	const clearMainPaneAnimations = useCallback(() => {
-		const st = mainAnimStateRef.current;
-		if (st.timer != null) {
-			window.clearTimeout(st.timer);
-			st.timer = null;
-		}
-		cancelPakkiWaapi(st.outgoing);
-		st.outgoing = null;
-		cancelPakkiWaapi(st.incoming);
-		st.incoming = null;
-		mainGhostLayerRef.current?.replaceChildren();
-		if (mainContentRef.current) {
-			mainContentRef.current.style.transformOrigin = '';
-		}
-	}, []);
-
-	const captureMainPaneGhost = useCallback((fromPath: string) => {
-		if (!animated || !mainContentRef.current) return;
-		const ghost = createPakkiVisualGhost(mainContentRef.current, { scrollTop: 0 });
-		pendingMainGhostRef.current = { fromPath, ghost };
-	}, [animated]);
-
-	const navigateSettings = useCallback((nextPath: string) => {
-		captureMainPaneGhost(pathname);
-		onNavigate(nextPath);
-	}, [captureMainPaneGhost, onNavigate, pathname]);
-
-	const prevPanePathRef = useRef(pathname);
-
-	useEffect(() => {
-		return subscribeBeforeRouteChange((info) => {
-			const fromParts = parseActivePath(info.fromPath);
-			const toParts = parseActivePath(info.toPath);
-			if (
-				fromParts.pathname !== toParts.pathname
-				&& fromParts.pathname.startsWith('/settings')
-				&& toParts.pathname.startsWith('/settings')
-				&& !pendingMainGhostRef.current
-			) {
-				captureMainPaneGhost(fromParts.pathname);
-			}
-		});
-	}, [captureMainPaneGhost]);
-
-	useLayoutEffect(() => {
-		const prevKey = prevActiveItemKeyRef.current;
-		if (prevKey === activeNavKey) return;
-		prevActiveItemKeyRef.current = activeNavKey;
-		if (!animated || narrow || showSearchResultsNav) return;
-		const prevEl = prevKey ? navItemRefs.current.get(prevKey) ?? null : null;
-		const currEl = activeNavKey ? navItemRefs.current.get(activeNavKey) ?? null : null;
-		if (prevEl) prevEl.dataset.pakkiPrevActive = 'true';
-		if (currEl) currEl.dataset.pakkiJustActivated = 'true';
-		triggerPakkiItemActivation({ currentEl: currEl, previousEl: prevEl, animated });
-		const timer = window.setTimeout(() => {
-			if (prevEl) delete prevEl.dataset.pakkiPrevActive;
-			if (currEl) delete currEl.dataset.pakkiJustActivated;
-		}, 280);
-		return () => window.clearTimeout(timer);
-	}, [activeNavKey, animated, narrow, showSearchResultsNav]);
-
-	useLayoutEffect(() => {
-		const prevPath = prevPanePathRef.current;
-		if (prevPath === pathname) return;
-		prevPanePathRef.current = pathname;
-
-		const pending = pendingMainGhostRef.current;
-		pendingMainGhostRef.current = null;
-		if (!animated) {
-			clearMainPaneAnimations();
-			return;
-		}
-		clearMainPaneAnimations();
-
-		const prevIdx = orderedRoutePaths.findIndex((p) => isNavItemActive(p, prevPath));
-		const nextIdx = orderedRoutePaths.findIndex((p) => isNavItemActive(p, pathname));
-		const dir: 1 | -1 = prevIdx >= 0 && nextIdx >= 0 && prevIdx !== nextIdx
-			? (nextIdx > prevIdx ? 1 : -1)
-			: (pathname === '/settings' ? -1 : 1);
-
-		const ghostLayer = mainGhostLayerRef.current;
-		const contentEl = mainContentRef.current;
-		if (pending?.ghost && ghostLayer) {
-			const ghostEl = pending.ghost;
-			ghostLayer.appendChild(ghostEl);
-			const outShift = narrow
-				? `translate3d(${dir > 0 ? '-28px' : '28px'}, 0, 0)`
-				: `translate3d(0, ${dir > 0 ? '-16px' : '16px'}, 0)`;
-			const anim = runPakkiWaapi(ghostEl, [
-				{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-				{ opacity: 0, transform: `${outShift} scale(0.98)` },
-			], {
-				duration: 210,
-				easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-			});
-			if (anim) {
-				mainAnimStateRef.current.outgoing = anim;
-				anim.onfinish = () => {
-					ghostEl.remove();
-					if (mainAnimStateRef.current.outgoing === anim) {
-						mainAnimStateRef.current.outgoing = null;
-					}
-				};
-			}
-			mainAnimStateRef.current.timer = window.setTimeout(() => {
-				ghostEl.remove();
-				mainAnimStateRef.current.timer = null;
-			}, 250);
-		}
-
-		if (contentEl) {
-			const inShift = narrow
-				? `translate3d(${dir > 0 ? '32px' : '-32px'}, 0, 0)`
-				: `translate3d(0, ${dir > 0 ? '20px' : '-20px'}, 0)`;
-			const inAnim = runPakkiWaapi(contentEl, [
-				{ opacity: 0.01, transform: `${inShift} scale(0.992)` },
-				{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-			], {
-				duration: 290,
-				easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-			});
-			if (inAnim) {
-				mainAnimStateRef.current.incoming = inAnim;
-				inAnim.onfinish = () => {
-					if (mainAnimStateRef.current.incoming === inAnim) {
-						mainAnimStateRef.current.incoming = null;
-					}
-				};
-			}
-		}
-	}, [animated, clearMainPaneAnimations, narrow, orderedRoutePaths, pathname]);
-
-	useLayoutEffect(() => {
-		const prev = prevDarkModeRef.current;
-		prevDarkModeRef.current = darkMode;
-		if (prev === darkMode || !animated) return;
-		const iconEl = themeIconRef.current;
-		runPakkiWaapi(iconEl, [
-			{ transform: 'rotate(-110deg) scale(0.62)' },
-			{ transform: 'rotate(16deg) scale(1.12)', offset: 0.65 },
-			{ transform: 'rotate(0deg) scale(1)' },
-		], {
-			duration: 340,
-			easing: 'cubic-bezier(0.22, 1.24, 0.36, 1)',
-		});
-	}, [animated, darkMode]);
-
-	useEffect(() => () => {
-		clearMainPaneAnimations();
-	}, [clearMainPaneAnimations]);
 
 	useEffect(() => {
 		if (!narrow && isSettingsRoot) {
@@ -576,8 +366,8 @@ export function PakkiSettingsShell({
 		if (iconSearchOpen) {
 			closeIconSearch();
 		}
-		navigateSettings(`${entry.path}#${entry.id}`);
-	}, [closeIconSearch, iconSearchOpen, navigateSettings]);
+		onNavigate(`${entry.path}#${entry.id}`);
+	}, [closeIconSearch, iconSearchOpen, onNavigate]);
 
 	const handleSearchChange = useCallback((next: string) => {
 		setSearchQuery(next);
@@ -668,12 +458,11 @@ export function PakkiSettingsShell({
 		'data-testid': 'settings-darkmode-toggle',
 		title: pakkiI18n.ts._pakki.toggleTheme,
 		'aria-label': pakkiI18n.ts._pakki.toggleTheme,
-		onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
-			spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
+		onClick: () => {
 			void handleToggleDarkMode();
 		},
 	},
-	h('i', { ref: themeIconRef, className: darkMode ? 'ti ti-sun' : 'ti ti-moon', 'aria-hidden': true }),
+	h('i', { className: darkMode ? 'ti ti-sun' : 'ti ti-moon', 'aria-hidden': true }),
 	h('span', null, darkMode ? pakkiI18n.ts.light : pakkiI18n.ts.dark),
 	);
 
@@ -709,7 +498,6 @@ export function PakkiSettingsShell({
 	)));
 
 	const renderMenuItem = (item: PakkiSettingsShellNavItem, idx: number, isGrid: boolean) => {
-		const itemKey = item.id ?? (item.type === 'a' ? `a-${idx}` : item.type === 'button' ? `btn-${idx}` : item.to);
 		const isActive = Boolean(item.active ?? (item.type !== 'a' && item.type !== 'button' && isNavItemActive(item.to, pathname)));
 		const commonClasses = cx(
 			'_button',
@@ -719,48 +507,35 @@ export function PakkiSettingsShell({
 			splitLayout.mode === 'wide-full' && !isGrid && styles.menuItemNowrap,
 			item.danger && styles.menuItemDanger,
 			isActive && styles.menuItemActive,
-			isActive && !navIndicator.visible && styles.menuItemActiveStatic,
 		);
-		const setItemRef = (el: HTMLElement | null) => {
-			if (el) navItemRefs.current.set(itemKey, el);
-			else navItemRefs.current.delete(itemKey);
-		};
 		const iconEl = item.icon && h('span', { className: styles.menuItemIcon }, h('i', { className: cx(item.icon, 'ti-fw'), 'aria-hidden': true }));
 		const textEl = h('span', { className: styles.menuItemText }, item.text);
 
 		if (item.type === 'a') {
 			return h('a', {
-				key: itemKey,
-				ref: setItemRef,
+				key: item.id ?? `a-${idx}`,
 				href: item.href,
 				target: item.target,
 				className: commonClasses,
 				title: iconOnly ? item.text : undefined,
 				'aria-label': item.text,
-				onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => {
-					spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
-				},
 			}, iconEl, textEl);
 		}
 		if (item.type === 'button') {
 			return h('button', {
-				key: itemKey,
-				ref: setItemRef,
+				key: item.id ?? `btn-${idx}`,
 				type: 'button',
 				className: commonClasses,
 				disabled: isActive,
 				title: iconOnly ? item.text : undefined,
 				'aria-label': item.text,
 				onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
-					spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
-					triggerPakkiItemActivation({ currentEl: ev.currentTarget, animated });
 					void item.action(ev.currentTarget);
 				},
 			}, iconEl, textEl);
 		}
 		return h('a', {
-			key: itemKey,
-			ref: setItemRef,
+			key: item.id ?? item.to,
 			href: item.to,
 			className: commonClasses,
 			title: iconOnly ? item.text : undefined,
@@ -769,12 +544,7 @@ export function PakkiSettingsShell({
 			onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => {
 				if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
 				ev.preventDefault();
-				recordPakkiInteractionOrigin(ev);
-				spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
-				if (isActive) {
-					triggerPakkiItemActivation({ currentEl: ev.currentTarget, previousEl: ev.currentTarget, animated });
-				}
-				navigateSettings(item.to);
+				onNavigate(item.to);
 			},
 		}, iconEl, textEl);
 	};
@@ -817,8 +587,7 @@ export function PakkiSettingsShell({
 							onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => {
 								if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
 								ev.preventDefault();
-								recordPakkiInteractionOrigin(ev);
-								navigateSettings('/settings/email');
+								onNavigate('/settings/email');
 							},
 						}, pakkiI18n.ts.configure),
 					),
@@ -894,21 +663,9 @@ export function PakkiSettingsShell({
 			showSearchResults
 				? renderSearchResults(searchResults)
 				: h('nav', {
-					ref: navListRef,
-					className: styles.navListWrap,
 					'aria-label': pakkiI18n.ts.settings,
 					'data-pakki-settings-nav-grid': isGrid ? 'true' : undefined,
 				},
-				!isGrid && h('div', {
-					ref: navIndicator.indicatorRef,
-					className: styles.navIndicator,
-					'data-pakki-settings-nav-indicator': navIndicator.visible ? 'true' : 'false',
-					'aria-hidden': true,
-					style: navIndicator.style,
-				}, h('span', {
-					ref: navIndicator.impulseRef,
-					className: styles.navIndicatorFill,
-				})),
 				menuGroups.map((group, groupIdx) => h('div', {
 					key: group.id ?? `group-${groupIdx}`,
 					className: cx(
@@ -979,9 +736,7 @@ export function PakkiSettingsShell({
 					onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => {
 						if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
 						ev.preventDefault();
-						recordPakkiInteractionOrigin(ev);
-						spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
-						navigateSettings('/settings');
+						onNavigate('/settings');
 					},
 				}, h('i', { className: 'ti ti-arrow-left', 'aria-hidden': true })),
 				h('div', { className: styles.settingsTitleWrap },
@@ -990,18 +745,11 @@ export function PakkiSettingsShell({
 				),
 				renderDarkModeToggleBtn(),
 				),
-				h('div', { ref: mainStageRef, className: styles.mainStage },
-					h('div', {
-						ref: mainGhostLayerRef,
-						className: styles.mainGhostLayer,
-						'aria-hidden': true,
-					}),
-					h('div', { ref: mainContentRef, className: styles.mainContent },
-						h(PakkiSearchMarkerProvider, {
-							targetId: activeTargetId,
-							searchIndex,
-						}, children),
-					),
+				h('div', { className: styles.mainContent },
+					h(PakkiSearchMarkerProvider, {
+						targetId: activeTargetId,
+						searchIndex,
+					}, children),
 				),
 			),
 		),

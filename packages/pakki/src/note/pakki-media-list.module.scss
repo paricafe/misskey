@@ -175,7 +175,6 @@
 	height: 100%;
 	object-fit: contain;
 	object-position: center;
-	transition: transform 240ms var(--pakki-ease-out, ease-out);
 }
 
 .indicators {
@@ -227,7 +226,6 @@
 	container-type: inline-size;
 	position: relative;
 	overflow: clip;
-	transition: transform var(--pakki-dur-press, 110ms) var(--pakki-ease-press);
 
 	&:focus-visible {
 		outline: none;
@@ -238,15 +236,7 @@
 			.playIcon {
 				scale: 1.2;
 			}
-
-			.imageEl {
-				transform: scale(1.018);
-			}
 		}
-	}
-
-	&:active {
-		transform: scale(var(--pakki-press-scale-card, 0.985));
 	}
 }
 

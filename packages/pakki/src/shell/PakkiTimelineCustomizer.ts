@@ -3,18 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import {
-	cancelPakkiWaapi,
-	runPakkiWaapi,
-	spawnPakkiTapRipple,
-	usePakkiAnimated,
-	usePakkiExitGhost,
-} from '../core/pakki-choreography.js';
+import { memo, useEffect, useState } from 'react';
 import { i18n } from '../core/runtime.js';
 import { cx, Fragment, h } from './h.js';
 import styles from './pakki-components.module.scss';
-import type { MouseEvent } from 'react';
 import type { PakkiBridgeActions, PakkiSnapshot, PakkiTimelineSourceItem, PakkiTimelineSources } from '../core/types.js';
 
 type PakkiTimelineCustomizerProps = {
@@ -44,26 +36,6 @@ export const PakkiTimelineCustomizer = memo<PakkiTimelineCustomizerProps>(({
 	const [sources, setSources] = useState<PakkiTimelineSources | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState(false);
-	const popoverRef = useRef<HTMLDivElement | null>(null);
-	const animated = usePakkiAnimated(snapshot.animation);
-
-	usePakkiExitGhost(popoverRef, isOpen, {
-		enterKeyframes: [
-			{ opacity: 0, transform: 'translate3d(0, -6px, 0) scale(0.96)' },
-			{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-		],
-		enterDurationMs: 200,
-		enterEasing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-		exitKeyframes: [
-			{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-			{ opacity: 0, transform: 'translate3d(0, -4px, 0) scale(0.96)' },
-		],
-		exitDurationMs: 160,
-		exitEasing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-		transformOrigin: 'top right',
-		zIndex: 60,
-		animated,
-	});
 
 	useEffect(() => {
 		if (!isOpen) return;
@@ -83,26 +55,6 @@ export const PakkiTimelineCustomizer = memo<PakkiTimelineCustomizerProps>(({
 			cancelled = true;
 		};
 	}, [actions, isOpen]);
-
-	useLayoutEffect(() => {
-		if (!isOpen || loading || !animated || !popoverRef.current) return;
-		const rows = Array.from(popoverRef.current.querySelectorAll<HTMLElement>('button'));
-		const anims: Animation[] = [];
-		rows.forEach((row, idx) => {
-			const anim = runPakkiWaapi(row, [
-				{ opacity: 0.01, transform: 'translate3d(0, -6px, 0) scale(0.98)' },
-				{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-			], {
-				duration: 210,
-				delay: Math.min(idx, 8) * 18,
-				easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-			});
-			if (anim) anims.push(anim);
-		});
-		return () => {
-			for (const a of anims) cancelPakkiWaapi(a);
-		};
-	}, [animated, isOpen, loading]);
 
 	if (!isOpen) return null;
 
@@ -130,7 +82,6 @@ export const PakkiTimelineCustomizer = memo<PakkiTimelineCustomizerProps>(({
 	];
 
 	return h('div', {
-		ref: popoverRef,
 		className: styles.customizePopover,
 		role: 'menu',
 		'aria-label': i18n.ts.add,
@@ -153,16 +104,13 @@ export const PakkiTimelineCustomizer = memo<PakkiTimelineCustomizerProps>(({
 							role: 'menuitemcheckbox',
 							'aria-checked': pinned,
 							className: cx(styles.filterRow, pinned && styles.customizeRowActive),
-							onClick: (ev: MouseEvent<HTMLButtonElement>) => {
-								spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
-								section.onToggle(item.id);
-							},
+							onClick: () => section.onToggle(item.id),
 						},
 						h('span', { className: styles.filterRowLeft },
 							h('i', { className: section.icon }),
 							h('span', { className: styles.customizeItemLabel }, item.name),
 						),
-						pinned && h('i', { className: cx('ti ti-check', styles.checkIconPop) }),
+						pinned && h('i', { className: 'ti ti-check' }),
 						);
 					}),
 				h('button', {

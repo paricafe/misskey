@@ -3,16 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import {
-	cancelPakkiWaapi,
-	recordPakkiInteractionOrigin,
-	runPakkiWaapi,
-	spawnPakkiTapRipple,
-	usePakkiAnimated,
-	usePakkiExitGhost,
-} from '../core/pakki-choreography.js';
-import { usePakkiSlidingIndicator } from '../core/use-pakki-sliding-indicator.js';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { i18n } from '../core/runtime.js';
 import { cx, h } from './h.js';
 import { filterCommandItems, resolveSearchTarget } from './layout-rules.js';
@@ -41,11 +32,6 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 	const [activeIndex, setActiveIndex] = useState(0);
 	const inputRef = useRef<HTMLInputElement | null>(null);
 	const previousFocusRef = useRef<HTMLElement | null>(null);
-	const backdropRef = useRef<HTMLDivElement | null>(null);
-	const panelRef = useRef<HTMLDivElement | null>(null);
-	const paletteListRef = useRef<HTMLDivElement | null>(null);
-	const itemRefs = useRef<Map<string, HTMLElement>>(new Map());
-	const animated = usePakkiAnimated(snapshot.animation);
 
 	useEffect(() => {
 		if (!isOpen) {
@@ -157,79 +143,14 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 		setActiveIndex(0);
 	}, [results.length]);
 
-	const activeItemKey = isOpen ? (results.at(activeIndex)?.id ?? null) : null;
-	const listIndicator = usePakkiSlidingIndicator({
-		containerRef: paletteListRef,
-		itemRefs,
-		activeKey: activeItemKey,
-		axis: 'y',
-		impulseStrength: 0.16,
-		layoutKey: `${isOpen ? '1' : '0'}:${results.length}`,
-		animated,
-	});
-
-	usePakkiExitGhost(backdropRef, isOpen, {
-		enterKeyframes: [{ opacity: 0 }, { opacity: 1 }],
-		enterDurationMs: 160,
-		enterEasing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-		exitKeyframes: [{ opacity: 1 }, { opacity: 0 }],
-		exitDurationMs: 160,
-		exitEasing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-		zIndex: 80,
-		animated,
-	});
-
-	usePakkiExitGhost(panelRef, isOpen, {
-		enterKeyframes: [
-			{ opacity: 0, transform: 'translate3d(0, -10px, 0) scale(0.96)' },
-			{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-		],
-		enterDurationMs: 210,
-		enterEasing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-		exitKeyframes: [
-			{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-			{ opacity: 0, transform: 'translate3d(0, -6px, 0) scale(0.965)' },
-		],
-		exitDurationMs: 160,
-		exitEasing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-		zIndex: 81,
-		animated,
-	});
-
-	useLayoutEffect(() => {
-		if (!isOpen || !animated || !paletteListRef.current) return;
-		const rows = Array.from(paletteListRef.current.querySelectorAll<HTMLElement>('button'));
-		const anims: Animation[] = [];
-		rows.forEach((row, idx) => {
-			if (idx >= 8) return;
-			const anim = runPakkiWaapi(row, [
-				{ opacity: 0.01, transform: 'translate3d(0, 8px, 0) scale(0.985)' },
-				{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-			], {
-				duration: 210,
-				delay: idx * 18,
-				easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-			});
-			if (anim) anims.push(anim);
-		});
-		return () => {
-			for (const anim of anims) cancelPakkiWaapi(anim);
-		};
-	}, [animated, isOpen]);
-
 	if (!isOpen) return null;
 
-	const runItem = (item: PakkiCommandItem, ev?: { clientX?: number; clientY?: number; currentTarget?: HTMLElement | null }) => {
-		if (ev?.currentTarget) {
-			recordPakkiInteractionOrigin(ev as unknown as EventTarget);
-			spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
-		}
+	const runItem = (item: PakkiCommandItem) => {
 		onDismiss();
 		item.run();
 	};
 
 	return h('div', {
-		ref: backdropRef,
 		className: styles.paletteBackdrop,
 		role: 'presentation',
 		onClick: (ev) => {
@@ -237,7 +158,6 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 		},
 	},
 	h('div', {
-		ref: panelRef,
 		className: styles.palettePanel,
 		role: 'dialog',
 		'aria-modal': true,
@@ -280,37 +200,17 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 		}, h('i', { className: 'ti ti-x' })),
 	),
 
-	h('div', { ref: paletteListRef, className: styles.paletteList, role: 'listbox' },
-		h('div', {
-			className: styles.paletteIndicator,
-			'aria-hidden': true,
-			style: listIndicator.style,
-		}, h('span', {
-			ref: listIndicator.impulseRef,
-			className: styles.paletteIndicatorFill,
-		})),
+	h('div', { className: styles.paletteList, role: 'listbox' },
 		results.length === 0
 			? h('div', { className: styles.paletteEmpty }, i18n.ts._pakki.noResults)
 			: results.map((item, idx) => h('button', {
 				key: item.id,
-				ref: (el: HTMLButtonElement | null) => {
-					if (el) itemRefs.current.set(item.id, el);
-					else itemRefs.current.delete(item.id);
-				},
 				type: 'button',
 				role: 'option',
 				'aria-selected': idx === activeIndex,
-				className: cx(
-					styles.paletteItem,
-					idx === activeIndex && styles.paletteItemActive,
-					idx === activeIndex && !listIndicator.visible && styles.paletteItemActiveStatic,
-				),
+				className: cx(styles.paletteItem, idx === activeIndex && styles.paletteItemActive),
 				onMouseEnter: () => setActiveIndex(idx),
-				onClick: (ev) => runItem(item, {
-					clientX: ev.clientX,
-					clientY: ev.clientY,
-					currentTarget: ev.currentTarget,
-				}),
+				onClick: () => runItem(item),
 			},
 			h('i', { className: item.icon }),
 			h('span', null, item.label),

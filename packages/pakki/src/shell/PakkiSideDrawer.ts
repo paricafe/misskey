@@ -3,14 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import {
-	cancelPakkiWaapi,
-	recordPakkiInteractionOrigin,
-	runPakkiWaapi,
-	spawnPakkiTapRipple,
-	usePakkiAnimated,
-} from '../core/pakki-choreography.js';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { getPakkiCopy } from '../core/pakki-copy.js';
 import { i18n } from '../core/runtime.js';
 import { cx, Fragment, h } from './h.js';
@@ -44,9 +37,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 	onToggleWide,
 	onDismiss,
 }) => {
-	const handleItemClick = useCallback((item: PakkiNavItem, anchorEl: HTMLElement | null, ev?: MouseEvent<HTMLButtonElement>) => {
-		recordPakkiInteractionOrigin(ev ?? anchorEl);
-		spawnPakkiTapRipple(anchorEl, ev, { animated: snapshot.animation });
+	const handleItemClick = useCallback((item: PakkiNavItem, anchorEl: HTMLElement | null) => {
 		onDismiss();
 		if (item.to) {
 			actions.navigate(item.to, { mode: 'push' });
@@ -55,19 +46,15 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 		if (item.actionId) {
 			runPakkiNavAction(item.actionId, actions, anchorEl);
 		}
-	}, [actions, onDismiss, snapshot.animation]);
+	}, [actions, onDismiss]);
 
-	const navigatePath = useCallback((path: string, ev?: MouseEvent<HTMLElement>) => {
-		recordPakkiInteractionOrigin(ev);
+	const navigatePath = useCallback((path: string) => {
 		onDismiss();
 		actions.navigate(path, { mode: 'push' });
 	}, [actions, onDismiss]);
 
 	const currentUser = snapshot.user;
-	const animated = usePakkiAnimated(snapshot.animation);
 	const drawerRef = useRef<HTMLElement | null>(null);
-	const drawerListRef = useRef<HTMLDivElement | null>(null);
-	const wasOpenRef = useRef(false);
 	const [accountSwitcherOpen, setAccountSwitcherOpen] = useState(false);
 	const [storedAccounts, setStoredAccounts] = useState<PakkiStoredAccount[]>([]);
 
@@ -121,30 +108,6 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 	const trailingShiftY = drawerMotion.trailingShift.offsetY;
 	const trailingDelayMs = drawerMotion.trailingShift.delayMs;
 
-	useLayoutEffect(() => {
-		const prev = wasOpenRef.current;
-		wasOpenRef.current = isOpen;
-		if (!isOpen || prev || !animated || isDragging) return;
-		const listEl = drawerListRef.current;
-		if (!listEl) return;
-		const items = Array.from(listEl.querySelectorAll<HTMLElement>('button'));
-		const anims: Animation[] = [];
-		items.forEach((btn, idx) => {
-			const anim = runPakkiWaapi(btn, [
-				{ opacity: 0.01, transform: 'translate3d(-12px, 0, 0) scale(0.98)' },
-				{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-			], {
-				duration: 240,
-				delay: Math.min(idx, 8) * 22,
-				easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-			});
-			if (anim) anims.push(anim);
-		});
-		return () => {
-			for (const a of anims) cancelPakkiWaapi(a);
-		};
-	}, [animated, isDragging, isOpen]);
-
 	const renderDrawerNavButton = (item: PakkiNavItem) => {
 		const shift = drawerMotion.shifts[item.id];
 		const isPlaceholder = Boolean(shift?.isPlaceholder);
@@ -180,7 +143,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 					ev.preventDefault();
 					return;
 				}
-				handleItemClick(item, ev.currentTarget, ev);
+				handleItemClick(item, ev.currentTarget);
 			},
 		},
 		h('i', { className: item.icon }),
@@ -261,8 +224,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 						key: `${acc.host}/${acc.id}`,
 						type: 'button',
 						className: mobileStyles.accountRow,
-						onClick: (ev: MouseEvent<HTMLButtonElement>) => {
-							spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
+						onClick: () => {
 							if (acc.isCurrent) {
 								setAccountSwitcherOpen(false);
 								return;
@@ -319,7 +281,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 				h('button', {
 					type: 'button',
 					className: mobileStyles.drawerStatBtn,
-					onClick: (ev: MouseEvent<HTMLButtonElement>) => navigatePath(`/@${currentUser.username}/following`, ev),
+					onClick: () => navigatePath(`/@${currentUser.username}/following`),
 				},
 				h('span', { className: mobileStyles.drawerStatNum }, String(currentUser.followingCount)),
 				h('span', { className: mobileStyles.drawerStatLabel }, i18n.ts.followingCount),
@@ -327,7 +289,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 				h('button', {
 					type: 'button',
 					className: mobileStyles.drawerStatBtn,
-					onClick: (ev: MouseEvent<HTMLButtonElement>) => navigatePath(`/@${currentUser.username}/followers`, ev),
+					onClick: () => navigatePath(`/@${currentUser.username}/followers`),
 				},
 				h('span', { className: mobileStyles.drawerStatNum }, String(currentUser.followersCount)),
 				h('span', { className: mobileStyles.drawerStatLabel }, i18n.ts.followersCount),
@@ -354,7 +316,6 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 		),
 
 	drawerNavItems.length > 0 && h('div', {
-		ref: drawerListRef,
 		className: mobileStyles.popoverSection,
 		'data-pakki-drawer-list': 'true',
 	},
@@ -410,10 +371,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 		className: cx(componentStyles.uiSegButton, snapshot.pakkiContrast === option.value && componentStyles.uiSegActive),
 		'aria-pressed': snapshot.pakkiContrast === option.value,
 		'data-pakki-contrast-option': option.value,
-		onClick: (ev: MouseEvent<HTMLButtonElement>) => {
-			spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
-			actions.setPakkiContrast(option.value);
-		},
+		onClick: () => actions.setPakkiContrast(option.value),
 	}, option.label))),
 	snapshot.viewport !== 'mobile' && h('button', {
 		type: 'button',

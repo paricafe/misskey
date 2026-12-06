@@ -3,14 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
-import {
-	capturePakkiPaneSnapshot,
-	spawnPakkiTapRipple,
-	triggerPakkiItemActivation,
-	usePakkiAnimated,
-} from '../core/pakki-choreography.js';
-import { usePakkiSlidingIndicator } from '../core/use-pakki-sliding-indicator.js';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { schedulePakkiEnterFrame } from '../core/pakki-motion.js';
 import { cx, h } from '../shell/h.js';
 import styles from './pakki-ui-layout.module.scss';
 import type { CSSProperties, MouseEvent, WheelEvent } from 'react';
@@ -47,34 +41,52 @@ export function PakkiTabs<K extends string = string>({
 }: PakkiTabsProps<K>) {
 	const rootRef = useRef<HTMLDivElement | null>(null);
 	const tabsInnerRef = useRef<HTMLDivElement | null>(null);
-	const tabButtonRefs = useRef<Map<string, HTMLElement>>(new Map());
-	const animated = usePakkiAnimated();
+	const tabButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+	const [indicatorBox, setIndicatorBox] = useState<{ x: number; w: number }>({ x: 0, w: 0 });
+	const [indicatorReady, setIndicatorReady] = useState(false);
+	const hasIndicator = indicatorBox.w > 0;
 	const tabsSignature = tabs.map((item) => `${item.key}:${item.title}:${item.iconOnly ? 1 : 0}`).join('|');
 
-	const indicator = usePakkiSlidingIndicator({
-		containerRef: tabsInnerRef,
-		itemRefs: tabButtonRefs,
-		activeKey: tab ?? null,
-		axis: 'x',
-		sizeMode: 'scaleX',
-		scaleBasePx: 100,
-		layoutKey: tabsSignature,
-		animated,
-	});
-	const prevTabRef = useRef<K | undefined>(tab);
+	const measureIndicator = useCallback(() => {
+		const activeEl = tab != null ? tabButtonRefs.current[tab] : null;
+		if (!activeEl || activeEl.offsetWidth <= 0) {
+			setIndicatorBox((prev) => (prev.w === 0 ? prev : { x: 0, w: 0 }));
+			return;
+		}
+		const nextX = activeEl.offsetLeft;
+		const nextW = activeEl.offsetWidth;
+		setIndicatorBox((prev) => (prev.x === nextX && prev.w === nextW ? prev : { x: nextX, w: nextW }));
+	}, [tab]);
 
 	useLayoutEffect(() => {
-		const prev = prevTabRef.current;
-		prevTabRef.current = tab;
-		if (!animated || prev == null || tab == null || prev === tab) return;
-		const prevEl = tabButtonRefs.current.get(prev) ?? null;
-		const currEl = tabButtonRefs.current.get(tab) ?? null;
-		triggerPakkiItemActivation({ currentEl: currEl, previousEl: prevEl, animated });
-	}, [animated, tab]);
+		measureIndicator();
+		const innerEl = tabsInnerRef.current;
+		const cleanups: (() => void)[] = [];
+		if (innerEl && typeof ResizeObserver !== 'undefined') {
+			const observer = new ResizeObserver(() => measureIndicator());
+			observer.observe(innerEl);
+			cleanups.push(() => observer.disconnect());
+		}
+		if (typeof window !== 'undefined') {
+			window.addEventListener('resize', measureIndicator);
+			cleanups.push(() => window.removeEventListener('resize', measureIndicator));
+		}
+		return () => {
+			for (const cleanup of cleanups) cleanup();
+		};
+	}, [measureIndicator, tabsSignature]);
+
+	useEffect(() => {
+		if (!hasIndicator) {
+			setIndicatorReady(false);
+			return undefined;
+		}
+		return schedulePakkiEnterFrame(() => setIndicatorReady(true));
+	}, [hasIndicator]);
 
 	useEffect(() => {
 		const container = rootRef.current;
-		const activeEl = tab != null ? tabButtonRefs.current.get(tab) : null;
+		const activeEl = tab != null ? tabButtonRefs.current[tab] : null;
 		if (!container || !activeEl) return;
 		const left = activeEl.offsetLeft;
 		const right = left + activeEl.offsetWidth;
@@ -112,7 +124,7 @@ export function PakkiTabs<K extends string = string>({
 	},
 	h('div', {
 		ref: tabsInnerRef,
-		className: cx(styles.tabsInner, indicator.visible && styles.tabsHasIndicator),
+		className: cx(styles.tabsInner, hasIndicator && styles.tabsHasIndicator),
 	},
 		tabs.map((item) => {
 			const isActive = item.key === tab;
@@ -121,30 +133,22 @@ export function PakkiTabs<K extends string = string>({
 				key: item.key,
 				type: 'button',
 				ref: (el: HTMLButtonElement | null) => {
-					if (el) tabButtonRefs.current.set(item.key, el);
-					else tabButtonRefs.current.delete(item.key);
+					tabButtonRefs.current[item.key] = el;
 				},
 				className: cx('_button', styles.tabBtn, isActive && styles.tabBtnActive),
 				title: item.title,
 				onMouseDown: () => {
-					if (item.key && item.key !== tab) {
-						capturePakkiPaneSnapshot('swiper');
+					if (item.key) {
 						onTabChange?.(item.key);
 					}
 				},
 				onClick: (ev: MouseEvent<HTMLButtonElement>) => {
-					spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
 					onTabClick?.(item.key);
 					if (item.onClick) {
 						ev.preventDefault();
 						ev.stopPropagation();
 						item.onClick(ev);
 					} else {
-						if (item.key === tab) {
-							triggerPakkiItemActivation({ currentEl: ev.currentTarget, previousEl: ev.currentTarget, animated });
-						} else {
-							capturePakkiPaneSnapshot('swiper');
-						}
 						onTabChange?.(item.key);
 					}
 				},
@@ -156,10 +160,13 @@ export function PakkiTabs<K extends string = string>({
 			);
 		}),
 		tabs.length > 0 && h('div', {
-			className: cx(styles.tabIndicator, !indicator.ready && styles.tabIndicatorInstant),
+			className: cx(styles.tabIndicator, !indicatorReady && styles.tabIndicatorInstant),
 			'aria-hidden': true,
 			'data-pakki-tab-indicator': 'true',
-			style: indicator.style,
+			style: {
+				opacity: hasIndicator ? 1 : 0,
+				transform: `translate3d(${indicatorBox.x}px, 0, 0) scaleX(${(indicatorBox.w / 100).toFixed(4)})`,
+			},
 		}),
 	),
 	);

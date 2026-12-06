@@ -3,8 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useLayoutEffect, useMemo, useRef } from 'react';
-import { runPakkiWaapi, usePakkiAnimated } from '../core/pakki-choreography.js';
+import { useMemo } from 'react';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiMfm } from '../mfm/PakkiMfm.js';
 import { cx, Fragment, h } from '../shell/h.js';
@@ -62,22 +61,6 @@ export function PakkiNoteBody({
 		onReaction,
 		onRemoveReaction,
 	});
-	const animated = usePakkiAnimated();
-	const cwBodyElRef = useRef<HTMLDivElement | null>(null);
-	const prevCwShowRef = useRef(ctrl.showContent);
-
-	useLayoutEffect(() => {
-		const prev = prevCwShowRef.current;
-		prevCwShowRef.current = ctrl.showContent;
-		if (ctrl.appearNote.cw == null || prev === ctrl.showContent || !ctrl.showContent || !animated) return;
-		runPakkiWaapi(cwBodyElRef.current, [
-			{ opacity: 0.01, transform: 'translate3d(0, 8px, 0) scale(0.985)' },
-			{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-		], {
-			duration: 240,
-			easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-		});
-	}, [animated, ctrl.appearNote.cw, ctrl.showContent]);
 
 	const floatingFooterRefs = useMemo(() => ({
 		renote: { current: null as HTMLButtonElement | null },
@@ -192,12 +175,7 @@ export function PakkiNoteBody({
 				}),
 			),
 			(ctrl.appearNote.cw == null || ctrl.showContent) && h('div', {
-				ref: (el: HTMLDivElement | null) => {
-					if (!floating) {
-						ctrl.longContentRef.current = el;
-						cwBodyElRef.current = el;
-					}
-				},
+				ref: floating ? undefined : ctrl.longContentRef,
 				'data-pakki-long-note-wrap': 'true',
 				className: cx(ctrl.isLong && (ctrl.collapsed || ctrl.longCollapseAnimating) && styles.contentCollapsed),
 			},

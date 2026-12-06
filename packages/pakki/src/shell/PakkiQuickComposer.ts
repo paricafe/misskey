@@ -3,8 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { runPakkiWaapi, usePakkiAnimated } from '../core/pakki-choreography.js';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { i18n } from '../core/runtime.js';
 import { cx, h } from './h.js';
 import { canPublishQuickNote, isValidPollDraft } from './layout-rules.js';
@@ -48,8 +47,6 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 	const holdingOpenRef = useRef(false);
-	const animated = usePakkiAnimated(snapshot.animation);
-	const prevExpandedRef = useRef(false);
 
 	useEffect(() => {
 		setVisibility(snapshot.defaultVisibility);
@@ -215,16 +212,6 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 		const ok = await actions.publishQuickNote(payload);
 		setSubmitting(false);
 		if (ok) {
-			if (animated && sectionRef.current) {
-				runPakkiWaapi(sectionRef.current, [
-					{ transform: 'scale(1)' },
-					{ transform: 'scale(0.98)', offset: 0.35 },
-					{ transform: 'scale(1)' },
-				], {
-					duration: 240,
-					easing: 'cubic-bezier(0.22, 1.24, 0.36, 1)',
-				});
-			}
 			setText('');
 			setCw('');
 			setCwOpen(false);
@@ -237,7 +224,6 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 		}
 	}, [
 		actions,
-		animated,
 		attachedFiles,
 		canSubmit,
 		cw,
@@ -250,7 +236,9 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 		visibleUsers,
 	]);
 
-	const visibleOnRoute = snapshot.isTimelineRoute && user != null && snapshot.viewport !== 'mobile';
+	if (!snapshot.isTimelineRoute || !user || snapshot.viewport === 'mobile') {
+		return null;
+	}
 
 	const hasDraftContent = text.length > 0
 		|| attachedFiles.length > 0
@@ -258,30 +246,7 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 		|| cwOpen
 		|| reactionAcceptance != null
 		|| uploadingCount > 0;
-	const isExpanded = visibleOnRoute && (expanded || hasDraftContent);
-
-	useLayoutEffect(() => {
-		const prev = prevExpandedRef.current;
-		prevExpandedRef.current = isExpanded;
-		if (!animated || prev === isExpanded || !sectionRef.current) return;
-		runPakkiWaapi(sectionRef.current, isExpanded
-			? [
-				{ transform: 'scale(0.986)' },
-				{ transform: 'scale(1.006)', offset: 0.6 },
-				{ transform: 'scale(1)' },
-			]
-			: [
-				{ transform: 'scale(1.008)' },
-				{ transform: 'scale(1)' },
-			], {
-			duration: 240,
-			easing: 'cubic-bezier(0.22, 1.24, 0.36, 1)',
-		});
-	}, [animated, isExpanded]);
-
-	if (!visibleOnRoute) {
-		return null;
-	}
+	const isExpanded = expanded || hasDraftContent;
 	const showAdvancedTools = moreToolsOpen
 		|| cwOpen
 		|| reactionAcceptance != null

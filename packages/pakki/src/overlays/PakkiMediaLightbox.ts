@@ -7,7 +7,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRe
 import { createPortal } from 'react-dom';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
-import { shouldAnimatePakki, schedulePakkiEnterFrame } from '../core/pakki-motion.js';
+import { shouldAnimatePakki } from '../core/pakki-motion.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiLoading } from '../ui/PakkiLoading.js';
 import { PakkiPopupMenu } from './PakkiPopupMenu.js';
@@ -76,8 +76,6 @@ type SlideProps = {
 	content: PakkiLightboxContent;
 	activated: boolean;
 	active: boolean;
-	closing: boolean;
-	animated: boolean;
 	initiallyRevealed: boolean;
 	pixelatedZoom: boolean;
 	onTogglePixelatedZoom: () => void;
@@ -98,8 +96,6 @@ function PakkiLightboxSlide({
 	content,
 	activated,
 	active,
-	closing,
-	animated,
 	initiallyRevealed,
 	pixelatedZoom,
 	onTogglePixelatedZoom,
@@ -163,50 +159,14 @@ function PakkiLightboxSlide({
 	const [isZooming, setIsZooming] = useState(false);
 
 	useEffect(() => {
-		if (!activated) return undefined;
-		if (!animated) {
-			setTransitionOn(false);
-			setTransform({ x: 0, y: 0, scale: 1 });
-			setFallbackHidden(false);
-			return undefined;
-		}
-		return schedulePakkiEnterFrame(() => {
+		if (!activated) return;
+		const rafId = window.requestAnimationFrame(() => {
 			setTransitionOn(true);
 			setTransform({ x: 0, y: 0, scale: 1 });
 			setFallbackHidden(false);
 		});
-	}, [activated, animated]);
-
-	useEffect(() => {
-		if (!closing || !active || !animated) return;
-		setIsZooming(false);
-		if (content.sourceElement && renderingSize && typeof window !== 'undefined') {
-			const sourceRect = content.sourceElement.getBoundingClientRect();
-			if (sourceRect.width > 0 && sourceRect.height > 0) {
-				const contentRect = {
-					left: (window.innerWidth - renderingSize.width + padding.left - padding.right) / 2,
-					top: (window.innerHeight - renderingSize.height + padding.top - padding.bottom) / 2,
-					width: renderingSize.width,
-					height: renderingSize.height,
-				};
-				const target = computePakkiLightboxSourceTransform({
-					fit: window.getComputedStyle(content.sourceElement).objectFit || 'contain',
-					contentRenderingRect: contentRect,
-					sourceRect: {
-						left: sourceRect.left,
-						top: sourceRect.top,
-						width: sourceRect.width,
-						height: sourceRect.height,
-					},
-				});
-				setTransitionOn(true);
-				setTransform(target);
-				return;
-			}
-		}
-		setTransitionOn(true);
-		setFallbackHidden(true);
-	}, [active, animated, closing, content.sourceElement, padding.bottom, padding.left, padding.right, padding.top, renderingSize]);
+		return () => window.cancelAnimationFrame(rafId);
+	}, [activated]);
 
 	useEffect(() => {
 		if (active) return;
@@ -484,11 +444,7 @@ function PakkiLightboxSlide({
 			},
 		},
 		h('div', {
-			className: cx(
-				styles.slideContentWrapper,
-				fallbackHidden && styles.slideHideFallback,
-				!active && !closing && styles.slideInactive,
-			),
+			className: cx(styles.slideContentWrapper, fallbackHidden && styles.slideHideFallback),
 		},
 		hidden
 			? h('div', {
@@ -689,14 +645,14 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 	useEffect(() => {
 		contents.forEach((item, idx) => {
 			if (!item.sourceElement) return;
-			item.sourceElement.style.visibility = idx === currentIndex ? 'hidden' : '';
+			item.sourceElement.style.visibility = showing && idx === currentIndex ? 'hidden' : '';
 		});
 		return () => {
 			for (const item of contents) {
 				if (item.sourceElement) item.sourceElement.style.visibility = '';
 			}
 		};
-	}, [contents, currentIndex]);
+	}, [contents, currentIndex, showing]);
 
 	useEffect(() => {
 		if (typeof window === 'undefined') return undefined;
@@ -789,8 +745,6 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 				content: item,
 				activated: activatedIndexes.has(idx),
 				active: idx === currentIndex,
-				closing: !showing,
-				animated,
 				initiallyRevealed: initiallyRevealedContentIds.includes(item.id),
 				pixelatedZoom,
 				onTogglePixelatedZoom: () => setPixelatedZoom((prev) => !prev),

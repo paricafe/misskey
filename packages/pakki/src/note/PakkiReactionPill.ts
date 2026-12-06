@@ -3,17 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getEmojiNameFromReaction, isLocalCustomEmojiReaction } from '@@/js/emoji-name.js';
 import { getEmojiName, getUnicodeEmojiOrNull } from '@@/js/emojilist.js';
 import { pakkiApi } from '../core/api-client.js';
-import {
-	animatePakkiNumberFlip,
-	runPakkiWaapi,
-	spawnPakkiParticleBurst,
-	triggerPakkiItemActivation,
-	usePakkiAnimated,
-} from '../core/pakki-choreography.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { usePakkiMfmContext } from '../mfm/mfm-context.js';
 import { pakkiConfirm, pakkiPopupMenu } from '../overlays/PakkiOverlayHost.js';
@@ -60,10 +53,8 @@ export function PakkiReactionPill({
 	const noteCtx = usePakkiNoteContext();
 	const mfmCtx = usePakkiMfmContext();
 	const buttonElRef = useRef<HTMLButtonElement | null>(null);
-	const countElRef = useRef<HTMLSpanElement | null>(null);
 	const prevCountRef = useRef(count);
 	const hoverTimerRef = useRef<number | null>(null);
-	const animated = usePakkiAnimated();
 
 	const [tooltipShowing, setTooltipShowing] = useState(false);
 	const [tooltipRendered, setTooltipRendered] = useState(false);
@@ -96,28 +87,12 @@ export function PakkiReactionPill({
 		if (!isInitial) triggerAnime();
 	}, [isInitial, triggerAnime]);
 
-	useLayoutEffect(() => {
-		if (isInitial || !animated || !buttonElRef.current) return;
-		runPakkiWaapi(buttonElRef.current, [
-			{ opacity: 0.2, transform: 'scale(0.74)' },
-			{ opacity: 1, transform: 'scale(1.08)', offset: 0.64 },
-			{ opacity: 1, transform: 'scale(1)' },
-		], {
-			duration: 260,
-			easing: 'cubic-bezier(0.22, 1.24, 0.36, 1)',
-		});
-	}, [animated, isInitial]);
-
-	useLayoutEffect(() => {
-		const prev = prevCountRef.current;
-		prevCountRef.current = count;
-		if (prev < count) {
+	useEffect(() => {
+		if (prevCountRef.current < count) {
 			triggerAnime();
 		}
-		if (prev !== count) {
-			animatePakkiNumberFlip(countElRef.current, count > prev ? 1 : -1, animated);
-		}
-	}, [animated, count, triggerAnime]);
+		prevCountRef.current = count;
+	}, [count, triggerAnime]);
 
 	useEffect(() => () => {
 		if (hoverTimerRef.current != null && typeof window !== 'undefined') {
@@ -268,31 +243,12 @@ export function PakkiReactionPill({
 	}, []);
 
 	const isReacted = myReaction ? myReaction.replace(/@\./g, '') === reaction.replace(/@\./g, '') : false;
-	const prevReactedRef = useRef(isReacted);
 	const size = noteCtx?.reactionDisplaySize ?? 'medium';
-
-	useLayoutEffect(() => {
-		const prev = prevReactedRef.current;
-		prevReactedRef.current = isReacted;
-		if (!animated || prev === isReacted) return;
-		if (!prev && isReacted) {
-			triggerPakkiItemActivation({ currentEl: buttonElRef.current, animated });
-			spawnPakkiParticleBurst(buttonElRef.current, {
-				color: reaction === '❤️' || reaction === '❤' ? 'var(--MI_THEME-love)' : 'currentColor',
-				count: 5,
-				radiusPx: 16,
-				animated,
-			});
-		} else if (prev && !isReacted) {
-			triggerPakkiItemActivation({ currentEl: null, previousEl: buttonElRef.current, animated });
-		}
-	}, [animated, isReacted, reaction]);
 
 	return h(Fragment, null,
 		h('button', {
 			ref: buttonElRef,
 			type: 'button',
-			'data-pakki-reaction': reaction,
 			className: cx(
 				'_button',
 				styles.pillRoot,
@@ -312,7 +268,7 @@ export function PakkiReactionPill({
 			reaction,
 			emojiUrl,
 		}),
-		h('span', { ref: countElRef, className: styles.count }, String(count)),
+		h('span', { className: styles.count }, String(count)),
 		),
 		tooltipRendered && detailUsers && buttonElRef.current && h(PakkiTooltip, {
 			showing: tooltipShowing,

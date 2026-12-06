@@ -3,16 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useLayoutEffect, useRef } from 'react';
-import {
-	recordPakkiInteractionOrigin,
-	runPakkiWaapi,
-	spawnPakkiTapRipple,
-	triggerPakkiItemActivation,
-	usePakkiAnimated,
-} from '../core/pakki-choreography.js';
+import { memo, useCallback } from 'react';
 import { i18n } from '../core/runtime.js';
-import { usePakkiSlidingIndicator } from '../core/use-pakki-sliding-indicator.js';
 import { cx, h } from './h.js';
 import { isPakkiPeerRoute, isRouteActive, runPakkiNavAction } from './layout-rules.js';
 import styles from './pakki-shell.module.scss';
@@ -45,63 +37,11 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 	const primaryMotion = navDrag.motion.primary;
 	const trailingShiftY = primaryMotion.trailingShift.offsetY;
 	const trailingDelayMs = primaryMotion.trailingShift.delayMs;
-	const animated = usePakkiAnimated(snapshot.animation);
-	const navListRef = useRef<HTMLElement | null>(null);
-	const navItemRefs = useRef<Map<string, HTMLElement>>(new Map());
-	const activeItem = snapshot.navPrimary.find((item) => item.to && isRouteActive(snapshot.fullPath, item.to, item.exact));
-	const activeNavId = activeItem?.id ?? null;
-	const prevActiveIdRef = useRef<string | null>(activeNavId);
-	const primaryIdsKey = snapshot.navPrimary.map((i) => i.id).join(',');
 
-	const navIndicator = usePakkiSlidingIndicator({
-		containerRef: navListRef,
-		itemRefs: navItemRefs,
-		activeKey: isDragging ? null : activeNavId,
-		axis: 'y',
-		impulseStrength: 0.16,
-		layoutKey: `${compact ? '1' : '0'}:${primaryIdsKey}`,
-		animated,
-	});
-
-	useLayoutEffect(() => {
-		const prevId = prevActiveIdRef.current;
-		prevActiveIdRef.current = activeNavId;
-		if (!animated || isDragging || prevId === activeNavId) return;
-		const prevEl = prevId ? navItemRefs.current.get(prevId) ?? null : null;
-		const currEl = activeNavId ? navItemRefs.current.get(activeNavId) ?? null : null;
-		triggerPakkiItemActivation({ currentEl: currEl, previousEl: prevEl, animated });
-
-		const prevIdx = prevId ? snapshot.navPrimary.findIndex((i) => i.id === prevId) : -1;
-		const currIdx = activeNavId ? snapshot.navPrimary.findIndex((i) => i.id === activeNavId) : -1;
-		if (prevIdx >= 0 && currIdx >= 0 && Math.abs(currIdx - prevIdx) > 1) {
-			const step = currIdx > prevIdx ? 1 : -1;
-			let hop = 0;
-			for (let idx = prevIdx + step; idx !== currIdx; idx += step) {
-				const midItem = snapshot.navPrimary[idx];
-				const midEl = midItem ? navItemRefs.current.get(midItem.id) : null;
-				if (midEl) {
-					runPakkiWaapi(midEl, [
-						{ transform: 'scale(1)' },
-						{ transform: 'scale(0.976)', offset: 0.45 },
-						{ transform: 'scale(1)' },
-					], {
-						duration: 200,
-						delay: Math.min(hop, 6) * 20,
-						easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-					});
-					hop += 1;
-				}
-			}
-		}
-	}, [activeNavId, animated, isDragging, snapshot.navPrimary]);
-
-	const handleItemClick = useCallback((item: PakkiNavItem, anchorEl: HTMLElement | null, ev?: MouseEvent<HTMLButtonElement>) => {
-		recordPakkiInteractionOrigin(ev ?? anchorEl);
-		spawnPakkiTapRipple(anchorEl, ev, { animated });
+	const handleItemClick = useCallback((item: PakkiNavItem, anchorEl: HTMLElement | null) => {
 		onSetOverlay({ kind: 'none' });
 		if (item.to) {
 			if (isRouteActive(snapshot.fullPath, item.to, item.exact)) {
-				triggerPakkiItemActivation({ currentEl: anchorEl, previousEl: anchorEl, animated });
 				onScrollToTop();
 			} else {
 				const isPeer = isPakkiPeerRoute(
@@ -116,7 +56,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 		if (item.actionId) {
 			runPakkiNavAction(item.actionId, actions, anchorEl);
 		}
-	}, [actions, animated, onScrollToTop, onSetOverlay, snapshot.fullPath, snapshot.user]);
+	}, [actions, onScrollToTop, onSetOverlay, snapshot.fullPath, snapshot.user]);
 
 	return h('aside', {
 		className: cx(styles.leftRail, compact && styles.leftRailCompact, editElevated && styles.leftRailEditing),
@@ -144,20 +84,10 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 	),
 
 	h('nav', {
-		ref: navListRef,
 		className: styles.navList,
 		'aria-label': i18n.ts.menu,
 		'data-pakki-nav-list': 'true',
 	},
-	h('div', {
-		className: styles.navRailIndicator,
-		'data-pakki-nav-indicator': navIndicator.visible ? 'true' : 'false',
-		'aria-hidden': true,
-		style: navIndicator.style,
-	}, h('span', {
-		ref: navIndicator.impulseRef,
-		className: styles.navRailIndicatorFill,
-	})),
 	snapshot.navPrimary.map((item) => {
 		const active = item.to ? isRouteActive(snapshot.fullPath, item.to, item.exact) : false;
 		const shift = primaryMotion.shifts[item.id];
@@ -167,10 +97,6 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 
 		return h('button', {
 			key: item.id,
-			ref: (el: HTMLButtonElement | null) => {
-				if (el) navItemRefs.current.set(item.id, el);
-				else navItemRefs.current.delete(item.id);
-			},
 			type: 'button',
 			'data-pakki-nav-id': item.id,
 			...(isDragging ? {
@@ -181,7 +107,6 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 				styles.navItem,
 				compact && styles.navItemCompact,
 				active && styles.navItemActive,
-				active && !navIndicator.visible && styles.navItemActiveStatic,
 				canReorder && styles.navItemDraggable,
 				isPlaceholder && styles.navItemPlaceholder,
 				isDragging && !navDrag.isSettling && styles.navItemShiftActive,
@@ -204,7 +129,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 					ev.preventDefault();
 					return;
 				}
-				handleItemClick(item, ev.currentTarget, ev);
+				handleItemClick(item, ev.currentTarget);
 			},
 		},
 		h('span', { className: styles.navIconWrap },
@@ -241,11 +166,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 		'aria-label': i18n.ts.note,
 		'data-testid': 'open-post-form',
 		title: compact ? i18n.ts.note : undefined,
-		onClick: (ev: MouseEvent<HTMLButtonElement>) => {
-			recordPakkiInteractionOrigin(ev);
-			spawnPakkiTapRipple(ev.currentTarget, ev, { animated });
-			void actions.openCompose();
-		},
+		onClick: () => void actions.openCompose(),
 	},
 	h('i', { className: 'ti ti-feather' }),
 	!compact && h('span', null, i18n.ts.note),

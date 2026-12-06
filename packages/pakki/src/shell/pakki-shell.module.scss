@@ -237,8 +237,6 @@
 
 .navItem {
 	position: relative;
-	z-index: 1;
-	overflow: hidden;
 	display: flex;
 	align-items: center;
 	gap: 14px;
@@ -276,49 +274,10 @@
 	}
 
 	&.navItemActive {
+		background: var(--pakki-surface);
 		font-weight: 700;
 		color: var(--MI_THEME-fgHighlighted);
-
-		@media (hover: hover) and (pointer: fine) {
-			&:hover {
-				background: transparent;
-			}
-		}
 	}
-
-	&.navItemActiveStatic {
-		background: var(--pakki-surface);
-
-		@media (hover: hover) and (pointer: fine) {
-			&:hover {
-				background: var(--pakki-surface);
-			}
-		}
-	}
-}
-
-.navRailIndicator {
-	position: absolute;
-	left: 0;
-	top: 0;
-	z-index: 0;
-	pointer-events: none;
-	border-radius: var(--pakki-radius-md);
-	corner-shape: var(--pakki-corner);
-	transition:
-		transform 260ms var(--pakki-ease-elastic, cubic-bezier(0.22, 1.24, 0.36, 1)),
-		opacity 160ms var(--pakki-ease-out);
-}
-
-.navRailIndicatorFill {
-	display: block;
-	width: 100%;
-	height: 100%;
-	border-radius: inherit;
-	corner-shape: inherit;
-	background: var(--pakki-surface);
-	box-shadow: var(--pakki-shadow-segment);
-	transform-origin: center center;
 }
 
 .navItemCompact {
@@ -405,8 +364,6 @@
 }
 
 .postCta {
-	position: relative;
-	overflow: hidden;
 	margin-top: 16px;
 	width: 100%;
 	height: 44px;
@@ -625,27 +582,7 @@
 	}
 }
 
-.pageStage {
-	position: relative;
-	width: 100%;
-	min-width: 0;
-	overflow-x: clip;
-}
-
-.routeGhostLayer {
-	position: absolute;
-	inset: 0;
-	pointer-events: none;
-	overflow: hidden;
-	z-index: 2;
-}
-
-.pageSlot {
-	position: relative;
-	z-index: 1;
-	width: 100%;
-	min-width: 0;
-}
+.pageSlot { width: 100%; min-width: 0; }
 
 .routeLoading {
 	min-height: 36dvh;

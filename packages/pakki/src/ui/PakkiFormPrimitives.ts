@@ -3,9 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useState } from 'react';
 import { useOptionalPakkiBridge } from '../core/host-context.js';
-import { recordPakkiInteractionOrigin, spawnPakkiTapRipple, usePakkiAnimated } from '../core/pakki-choreography.js';
 import { isPakkiLockedPrefKey } from '../core/pakki-locks.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../core/runtime.js';
 import { useOptionalPakkiSettingsBridge, usePakkiPrefMeta } from '../core/settings-context.js';
@@ -83,13 +82,8 @@ export function PakkiFormLink({
 	onClick,
 }: PakkiFormLinkProps) {
 	const bridge = useOptionalPakkiBridge();
-	const animated = usePakkiAnimated();
-	const mainRef = useRef<HTMLElement | null>(null);
-	const isExternal = Boolean(to && (external || behavior === 'browser'));
 
 	const handleClick = useCallback((ev: ReactMouseEvent<HTMLElement>) => {
-		spawnPakkiTapRipple(mainRef.current, ev, { animated });
-		recordPakkiInteractionOrigin(ev);
 		onClick?.(ev);
 		if (ev.defaultPrevented || !to || external || behavior === 'browser') return;
 		if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
@@ -97,7 +91,7 @@ export function PakkiFormLink({
 			ev.preventDefault();
 			bridge.actions.navigate(to);
 		}
-	}, [animated, behavior, bridge, external, onClick, to]);
+	}, [behavior, bridge, external, onClick, to]);
 
 	const inner = h(Fragment, null,
 		icon != null && h('span', { className: styles.linkIcon }, icon),
@@ -106,10 +100,7 @@ export function PakkiFormLink({
 		),
 		h('span', { className: styles.linkSuffix },
 			suffix != null && h('span', { className: styles.linkSuffixText }, suffix),
-			h('i', {
-				className: isExternal ? cx('ti ti-external-link', styles.linkExternalIcon) : cx('ti ti-chevron-right', styles.linkChevron),
-				'aria-hidden': true,
-			}),
+			h('i', { className: to && (external || behavior === 'browser') ? 'ti ti-external-link' : 'ti ti-chevron-right', 'aria-hidden': true }),
 		),
 	);
 
@@ -119,9 +110,6 @@ export function PakkiFormLink({
 			style,
 		},
 		h('a', {
-			ref: (el: HTMLAnchorElement | null) => {
-				mainRef.current = el;
-			},
 			href: to,
 			target: external || behavior === 'browser' ? '_blank' : undefined,
 			rel: external || behavior === 'browser' ? 'noopener noreferrer' : undefined,
@@ -137,12 +125,7 @@ export function PakkiFormLink({
 		style,
 		onClick: handleClick,
 	},
-	h('div', {
-		ref: (el: HTMLDivElement | null) => {
-			mainRef.current = el;
-		},
-		className: cx('_button', styles.linkMain, active && styles.linkActive),
-	}, inner),
+	h('div', { className: cx('_button', styles.linkMain, active && styles.linkActive) }, inner),
 	);
 }
 
