@@ -203,8 +203,8 @@ export function PakkiAdminFilePage({
 	], [isModerator]);
 
 	const usageSubTabs = useMemo<readonly PakkiTab<'note' | 'chat'>[]>(() => [
-		{ key: 'note', title: 'Note' },
-		{ key: 'chat', title: 'Chat' },
+		{ key: 'note', title: pakkiI18n.ts.note },
+		{ key: 'chat', title: pakkiI18n.ts.chat },
 	], []);
 
 	const renderBody = () => {

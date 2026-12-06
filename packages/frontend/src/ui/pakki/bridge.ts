@@ -113,11 +113,11 @@ function mapUserLite(user: Misskey.entities.UserLite): PakkiUserLite {
 }
 
 function isNotesSearchAvailable(): boolean {
-	return $i != null ? Boolean($i.policies.canSearchNotes) : Boolean(instance.policies?.canSearchNotes);
+	return $i != null ? Boolean($i.policies?.canSearchNotes) : Boolean(instance.policies?.canSearchNotes);
 }
 
 function isUsersSearchAvailable(): boolean {
-	return $i != null ? Boolean($i.policies.canSearchUsers) : Boolean(instance.policies?.canSearchUsers);
+	return $i != null ? Boolean($i.policies?.canSearchUsers) : Boolean(instance.policies?.canSearchUsers);
 }
 
 export function createPakkiBridge(options: {
@@ -159,15 +159,15 @@ export function createPakkiBridge(options: {
 					followersCount: $i.followersCount,
 					isAdmin: Boolean($i.isAdmin),
 					isModerator: Boolean($i.isModerator),
-					canManageCustomEmojis: Boolean($i.policies.canManageCustomEmojis),
-					canManageAvatarDecorations: Boolean($i.policies.canManageAvatarDecorations),
+					canManageCustomEmojis: Boolean($i.policies?.canManageCustomEmojis),
+					canManageAvatarDecorations: Boolean($i.policies?.canManageAvatarDecorations),
 					chatAvailable: canAccessDirectMessages($i, instance.federation),
-					chatAvailability: $i.policies.chatAvailability,
+					chatAvailability: $i.policies?.chatAvailability ?? 'unavailable',
 					hasUnreadNotification: Boolean($i.hasUnreadNotification),
 					unreadNotificationsCount: $i.unreadNotificationsCount,
 					hasUnreadChatMessages: Boolean($i.hasUnreadChatMessages),
 					hasUnreadAnnouncement: Boolean($i.hasUnreadAnnouncement),
-					noteEachClipsLimit: $i.policies.noteEachClipsLimit,
+					noteEachClipsLimit: $i.policies?.noteEachClipsLimit ?? 0,
 				}
 				: null,
 			instanceName: instance.name ?? configInstanceName,
@@ -343,10 +343,10 @@ export function createPakkiBridge(options: {
 			void $i.followingCount;
 			void $i.followersCount;
 			void $i.policies;
-			void $i.policies.canSearchNotes;
-			void $i.policies.canSearchUsers;
-			void $i.policies.chatAvailability;
-			void $i.policies.noteEachClipsLimit;
+			void $i.policies?.canSearchNotes;
+			void $i.policies?.canSearchUsers;
+			void $i.policies?.chatAvailability;
+			void $i.policies?.noteEachClipsLimit;
 		}
 		emitUpdate();
 	});

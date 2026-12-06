@@ -57,14 +57,14 @@ function ModerationContent({ meta }: { meta: Misskey.entities.AdminMetaResponse 
 	const [ugcVisibilityForVisitor, setUgcVisibilityForVisitor] = useState<UgcVisibility>(meta.ugcVisibilityForVisitor);
 
 	const [lists, setLists] = useState<Record<ListFolderKey, string>>(() => ({
-		preservedUsernames: meta.preservedUsernames.join('\n'),
-		sensitiveWords: meta.sensitiveWords.join('\n'),
-		prohibitedWords: meta.prohibitedWords.join('\n'),
-		prohibitedWordsForNameOfUser: meta.prohibitedWordsForNameOfUser.join('\n'),
-		hiddenTags: meta.hiddenTags.join('\n'),
-		silencedHosts: meta.silencedHosts?.join('\n') ?? '',
-		mediaSilencedHosts: meta.mediaSilencedHosts.join('\n'),
-		blockedHosts: meta.blockedHosts.join('\n'),
+		preservedUsernames: (meta.preservedUsernames ?? []).join('\n'),
+		sensitiveWords: (meta.sensitiveWords ?? []).join('\n'),
+		prohibitedWords: (meta.prohibitedWords ?? []).join('\n'),
+		prohibitedWordsForNameOfUser: (meta.prohibitedWordsForNameOfUser ?? []).join('\n'),
+		hiddenTags: (meta.hiddenTags ?? []).join('\n'),
+		silencedHosts: (meta.silencedHosts ?? []).join('\n'),
+		mediaSilencedHosts: (meta.mediaSilencedHosts ?? []).join('\n'),
+		blockedHosts: (meta.blockedHosts ?? []).join('\n'),
 	}));
 
 	const ugcVisibilityItems = useMemo<readonly PakkiSelectItem<UgcVisibility>[]>(() => [

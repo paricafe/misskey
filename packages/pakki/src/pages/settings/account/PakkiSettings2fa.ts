@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type * as Misskey from 'misskey-js';
-import { pakkiI18n } from '../../../core/runtime.js';
+import { pakkiI18n, renderPakkiTsxWithSlots } from '../../../core/runtime.js';
 import { usePakkiAccountDetails, usePakkiSettingsBridge } from '../../../core/settings-context.js';
 import { PakkiTime } from '../../../mfm/PakkiMfmLeafNodes.js';
 import { PakkiModalWindow } from '../../../overlays/PakkiModalWindow.js';
@@ -311,34 +311,28 @@ export function PakkiSettings2fa({ first = false }: PakkiSettings2faProps) {
 	const webauthnSupported = bridge.webauthn.isSupported();
 
 	const renderStep1Text = () => {
-		const raw = String(pakkiI18n.ts._2fa.step1);
-		if (raw.includes('{a}') && raw.includes('{b}')) {
-			const [beforeA, afterA = ''] = raw.split('{a}');
-			const [between, afterB = ''] = afterA.split('{b}');
-			return h('div', null,
-				beforeA,
-				h('a', { href: 'https://authy.com/', rel: 'noopener noreferrer', target: '_blank', className: '_link' }, 'Authy'),
-				between,
-				h('a', { href: 'https://support.google.com/accounts/answer/1066447', rel: 'noopener noreferrer', target: '_blank', className: '_link' }, 'Google Authenticator'),
-				afterB,
-			);
-		}
-		return h('div', null, pakkiI18n.tsx._2fa.step1({ a: 'Authy', b: 'Google Authenticator' }));
+		const aMarker = '__PAKKI_2FA_A__';
+		const bMarker = '__PAKKI_2FA_B__';
+		return h('div', null,
+			renderPakkiTsxWithSlots(
+				pakkiI18n.tsx._2fa.step1({ a: aMarker, b: bMarker }),
+				{
+					[aMarker]: h('a', { href: 'https://authy.com/', rel: 'noopener noreferrer', target: '_blank', className: '_link' }, 'Authy'),
+					[bMarker]: h('a', { href: 'https://support.google.com/accounts/answer/1066447', rel: 'noopener noreferrer', target: '_blank', className: '_link' }, 'Google Authenticator'),
+				},
+			),
+		);
 	};
 
 	const renderLastUsed = (lastUsed: string) => {
-		const raw = String(pakkiI18n.ts.lastUsedAt);
-		if (raw.includes('{t}')) {
-			const [before, after = ''] = raw.split('{t}');
-			return h('span', { className: styles.tabularNums },
-				before,
-				h(PakkiTime, { time: lastUsed }),
-				after,
-			);
-		}
+		const timeMarker = '__PAKKI_2FA_TIME__';
 		return h('span', { className: styles.tabularNums },
-			`${pakkiI18n.ts.lastUsedAt} `,
-			h(PakkiTime, { time: lastUsed }),
+			renderPakkiTsxWithSlots(
+				pakkiI18n.tsx.lastUsedAt({ t: timeMarker }),
+				{
+					[timeMarker]: h(PakkiTime, { time: lastUsed }),
+				},
+			),
 		);
 	};
 

@@ -3,8 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import type { ReactNode } from 'react';
 import type { Locale } from 'i18n';
 import type { I18n } from '@@/js/i18n.js';
+import { Fragment, h } from '../shell/h.js';
 
 export {
 	setPakkiThreadConversationLookup,
@@ -114,6 +116,10 @@ const explicitFallbackTsx: Record<string, unknown> = {
 		chars: ({ count }: { readonly count: string | number }) => `${count} chars`,
 		files: ({ count }: { readonly count: string | number }) => `${count} files`,
 	},
+	_channel: {
+		notesCount: ({ n }: { readonly n: string | number }) => `${n} notes`,
+		usersCount: ({ n }: { readonly n: string | number }) => `${n} users`,
+	},
 	_customEmojisManager: {
 		_local: {
 			_list: {
@@ -134,6 +140,8 @@ const explicitFallbackTsx: Record<string, unknown> = {
 	},
 	_drafts: {
 		postTo: ({ channel }: { readonly channel: string | number }) => `Post to ${channel}`,
+		quoteOf: ({ user }: { readonly user: string | number }) => `Quote of ${user}`,
+		replyTo: ({ user }: { readonly user: string | number }) => `Reply to ${user}`,
 	},
 	_gridComponent: {
 		_error: {
@@ -192,6 +200,7 @@ const explicitFallbackTsx: Record<string, unknown> = {
 	deleteAreYouSure: ({ x }: { readonly x: string | number }) => `Delete "${x}"?`,
 	driveFileDeleteConfirm: ({ name }: { readonly name: string | number }) => `Delete "${name}"?`,
 	followConfirm: ({ name }: { readonly name: string | number }) => `Follow ${name}?`,
+	lastUsedAt: ({ t }: { readonly t: string | number }) => `Last used: ${t}`,
 	muteX: ({ x }: { readonly x: string | number }) => `Mute ${x}?`,
 	nNotes: ({ n }: { readonly n: string | number }) => `${n} notes`,
 	nUsers: ({ n }: { readonly n: string | number }) => `${n} users`,
@@ -206,12 +215,18 @@ const explicitFallbackTsx: Record<string, unknown> = {
 	rejectFollowRequestConfirm: ({ name }: { readonly name: string | number }) => `Reject follow request from ${name}?`,
 	remainingN: ({ n }: { readonly n: string | number }) => `Remaining: ${n}`,
 	removeAreYouSure: ({ x }: { readonly x: string | number }) => `Remove "${x}"?`,
+	renotedBy: ({ user }: { readonly user: string | number }) => `Renoted by ${user}`,
+	scheduleToPostOnX: ({ x }: { readonly x: string | number }) => `Scheduled to note on ${x}`,
+	scheduledToPostOnX: ({ x }: { readonly x: string | number }) => `Note is scheduled for ${x}`,
 	thereAreNChanges: ({ n }: { readonly n: string | number }) => `${n} changes`,
 	translatedFrom: ({ x }: { readonly x: string | number }) => `Translated from ${x}`,
 	typeToConfirm: ({ x }: { readonly x: string | number }) => `Type "${x}" to confirm`,
 	unfollowConfirm: ({ name }: { readonly name: string | number }) => `Unfollow ${name}?`,
 	unmuteX: ({ x }: { readonly x: string | number }) => `Unmute ${x}?`,
 	uploadNFiles: ({ n }: { readonly n: string | number }) => `Upload ${n} files`,
+	userSaysSomething: ({ name }: { readonly name: string | number }) => `${name} said something`,
+	userSaysSomethingAbout: ({ name, word }: { readonly name: string | number; readonly word: string | number }) => `${name} said something about "${word}"`,
+	userSaysSomethingSensitive: ({ name }: { readonly name: string | number }) => `Post by ${name} contains sensitive content`,
 	voteConfirm: ({ choice }: { readonly choice: string | number }) => `Vote for "${choice}"?`,
 	welcomeBackWithName: ({ name }: { readonly name: string | number }) => `Welcome back, ${name}`,
 	withNFiles: ({ n }: { readonly n: string | number }) => `${n} files`,
@@ -235,6 +250,31 @@ export const pakkiI18n: { readonly ts: PakkiI18nTs; readonly tsx: PakkiI18nTsx }
 		return activeI18nProvider?.tsx ?? fallbackTsx;
 	},
 };
+
+export function renderPakkiTsxWithSlots(
+	renderedText: string,
+	slots: Readonly<Record<string, ReactNode>>,
+): ReactNode {
+	const entries = Object.entries(slots).filter(([marker]) => marker !== '' && renderedText.includes(marker));
+	if (entries.length === 0) return renderedText;
+	let segments: Array<string | ReactNode> = [renderedText];
+	for (const [marker, node] of entries) {
+		const nextSegments: Array<string | ReactNode> = [];
+		for (const seg of segments) {
+			if (typeof seg !== 'string') {
+				nextSegments.push(seg);
+				continue;
+			}
+			const parts = seg.split(marker);
+			parts.forEach((part, idx) => {
+				if (part.length > 0) nextSegments.push(part);
+				if (idx < parts.length - 1) nextSegments.push(node);
+			});
+		}
+		segments = nextSegments;
+	}
+	return h(Fragment, null, ...segments);
+}
 
 export function copyPakkiClipboardText(text: string): void {
 	if (typeof window === 'undefined' || !window.navigator?.clipboard?.writeText) return;

@@ -98,9 +98,9 @@ export function PakkiAdminUserSummaryCard({
 				h('div', { key: 'badges', className: styles.userStateRow },
 					!info.approved && h('span', { className: cx(styles.stateBadge, styles.stateWarn) }, pakkiI18n.ts.notApproved),
 					info.approved && !user?.host && h('span', { className: cx(styles.stateBadge, styles.stateSuccess) }, pakkiI18n.ts.approved),
-					suspended && h('span', { className: cx(styles.stateBadge, styles.stateError) }, 'Suspended'),
-					info.isSilenced && h('span', { className: cx(styles.stateBadge, styles.stateWarn) }, 'Silenced'),
-					info.isModerator && h('span', { className: cx(styles.stateBadge, styles.stateSuccess) }, 'Moderator'),
+					suspended && h('span', { className: cx(styles.stateBadge, styles.stateError) }, pakkiI18n.ts._moderationLogTypes.suspend),
+					info.isSilenced && h('span', { className: cx(styles.stateBadge, styles.stateWarn) }, pakkiI18n.ts.silence),
+					info.isModerator && h('span', { className: cx(styles.stateBadge, styles.stateSuccess) }, pakkiI18n.ts.moderator),
 				),
 				h(PakkiKeyValue, {
 					key: 'id',

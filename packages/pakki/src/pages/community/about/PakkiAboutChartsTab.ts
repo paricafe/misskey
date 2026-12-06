@@ -127,8 +127,8 @@ export function PakkiAboutChartsTab() {
 	}, [shouldShowFederation]);
 
 	const heatmapItems = useMemo<readonly PakkiSelectItem<PakkiHeatmapSrc>[]>(() => [
-		{ value: 'active-users', label: 'Active Users' },
-		{ value: 'notes', label: 'Notes' },
+		{ value: 'active-users', label: pakkiI18n.ts._charts.activeUsers },
+		{ value: 'notes', label: pakkiI18n.ts.notes },
 		...(shouldShowFederation
 			? [
 				{ value: 'ap-requests-inbox-received' as const, label: 'AP Requests: inboxReceived' },

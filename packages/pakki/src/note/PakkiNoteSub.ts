@@ -9,7 +9,7 @@ import type * as Misskey from 'misskey-js';
 import { notePage } from '@@/js/note.js';
 import { pakkiApi } from '../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
-import { pakkiI18n } from '../core/runtime.js';
+import { pakkiI18n, renderPakkiTsxWithSlots } from '../core/runtime.js';
 import { PakkiMfm } from '../mfm/PakkiMfm.js';
 import { cx, h } from '../shell/h.js';
 import { getPakkiUserPagePath, PakkiAvatar } from '../ui/PakkiAvatar.js';
@@ -120,25 +120,27 @@ export function PakkiNoteSub({
 
 	if (muted) {
 		const userPath = getPakkiUserPagePath(note.user);
-		const tmpl = pakkiI18n.ts.userSaysSomething;
-		const parts = tmpl.split('{name}');
+		const userMarker = '__PAKKI_SUB_USER__';
 		return h('div', {
 			className: cx(styles.muted, className),
 			onClick: () => setMuted(false),
 		},
 		h('small', null,
-			parts[0] ?? '',
-			h('a', {
-				href: userPath,
-				onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => navigatePath(userPath, ev),
-				onMouseEnter: noteCtx?.onUserPreviewEnter
-					? (ev: ReactMouseEvent<HTMLAnchorElement>) => noteCtx.onUserPreviewEnter?.(note.userId, ev.currentTarget)
-					: undefined,
-				onMouseLeave: noteCtx?.onUserPreviewLeave
-					? () => noteCtx.onUserPreviewLeave?.()
-					: undefined,
-			}, h(PakkiUserName, { user: note.user })),
-			parts.slice(1).join('{name}'),
+			renderPakkiTsxWithSlots(
+				pakkiI18n.tsx.userSaysSomething({ name: userMarker }),
+				{
+					[userMarker]: h('a', {
+						href: userPath,
+						onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => navigatePath(userPath, ev),
+						onMouseEnter: noteCtx?.onUserPreviewEnter
+							? (ev: ReactMouseEvent<HTMLAnchorElement>) => noteCtx.onUserPreviewEnter?.(note.userId, ev.currentTarget)
+							: undefined,
+						onMouseLeave: noteCtx?.onUserPreviewLeave
+							? () => noteCtx.onUserPreviewLeave?.()
+							: undefined,
+					}, h(PakkiUserName, { user: note.user })),
+				},
+			),
 		),
 		);
 	}

@@ -9,9 +9,20 @@ import { miLocalStorage } from '@/local-storage.js';
 
 type AccountWithToken = Misskey.entities.MeDetailed & { token: string };
 
-const accountData = miLocalStorage.getItem('account');
+function parseStoredAccount(raw: string | null): AccountWithToken | null {
+	if (!raw) return null;
+	const parsed = JSON.parse(raw) as Partial<AccountWithToken> | null;
+	if (!parsed || typeof parsed !== 'object') return null;
+	if (parsed.policies == null || typeof parsed.policies !== 'object') {
+		parsed.policies = {} as Misskey.entities.RolePolicies;
+	}
+	return parsed as AccountWithToken;
+}
 
-export const $i = accountData ? reactive(JSON.parse(accountData) as AccountWithToken) : null;
+const accountData = miLocalStorage.getItem('account');
+const parsedAccount = parseStoredAccount(accountData);
+
+export const $i = parsedAccount ? reactive(parsedAccount) : null;
 
 export const iAmModerator = $i != null && ($i.isAdmin === true || $i.isModerator === true);
 export const iAmAdmin = $i != null && $i.isAdmin;

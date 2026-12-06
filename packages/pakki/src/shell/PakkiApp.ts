@@ -20,6 +20,7 @@ import { PakkiTopBar } from './PakkiTopBar.js';
 import { PakkiQuickComposer } from './PakkiQuickComposer.js';
 import { PakkiRightRail } from './PakkiRightRail.js';
 import { PakkiCommandPalette } from './PakkiCommandPalette.js';
+import { PakkiErrorBoundary } from './PakkiErrorBoundary.js';
 import { PakkiMobileNav } from './PakkiMobileNav.js';
 import { usePakkiNavDrag } from './use-pakki-nav-drag.js';
 import shellStyles from './pakki-shell.module.scss';
@@ -592,7 +593,12 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRoute
 				h('main', {
 					className: shellStyles.chromelessStage,
 					'data-pakki-react-route': matchedReactRoute.entry.id,
+				},
+				h(PakkiErrorBoundary, {
+					resetKey: snapshot.fullPath,
+					label: matchedReactRoute.entry.id,
 				}, matchedReactRoute.entry.render(matchedReactRoute.params, matchedReactRoute.context)),
+				),
 				h(PakkiOverlayHost),
 				),
 			),
@@ -680,9 +686,19 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRoute
 	matchedReactRoute != null && h('div', {
 		className: shellStyles.pageSlot,
 		'data-pakki-react-route': matchedReactRoute.entry.id,
+	},
+	h(PakkiErrorBoundary, {
+		resetKey: snapshot.fullPath,
+		label: matchedReactRoute.entry.id,
 	}, matchedReactRoute.entry.render(matchedReactRoute.params, matchedReactRoute.context)),
 	),
+	),
 
+	h(PakkiErrorBoundary, {
+		resetKey: snapshot.fullPath,
+		silentFallback: true,
+		label: 'right-rail',
+	},
 	h(PakkiRightRail, {
 		snapshot,
 		actions: bridge.actions,
@@ -691,6 +707,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRoute
 		onSetOverlay: setOverlay,
 		inert: drawerOpen ? true : undefined,
 	}),
+	),
 	),
 
 	drawerOpen && h('div', {

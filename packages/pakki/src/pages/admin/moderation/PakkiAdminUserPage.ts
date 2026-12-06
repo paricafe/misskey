@@ -104,7 +104,7 @@ export function PakkiAdminUserPage({
 	const [moderationNote, setModerationNote] = useState('');
 	const [expandedRoleIds, setExpandedRoleIds] = useState<string[]>([]);
 
-	const isSystem = Boolean(user && user.host == null && user.username.includes('.'));
+	const isSystem = Boolean(user && user.host == null && user.username?.includes('.'));
 	const [tab, setTab] = useState<PakkiAdminUserTab>(() => normalizeUserTab(initialTab, false));
 
 	const [announcementsStatus, setAnnouncementsStatus] = useState<'active' | 'archived'>('active');
@@ -434,8 +434,8 @@ export function PakkiAdminUserPage({
 						void handleAssignRole();
 					},
 				}, h('i', { className: 'ti ti-plus', 'aria-hidden': true }), ' ', pakkiI18n.ts.assign),
-				info.roles.map((role) => {
-					const assign = info.roleAssigns.find((a) => a.roleId === role.id);
+				(info.roles ?? []).map((role) => {
+					const assign = (info.roleAssigns ?? []).find((a) => a.roleId === role.id);
 					const expanded = expandedRoleIds.includes(role.id);
 					return h('div', { key: role.id },
 						h('div', { className: styles.roleItemMain },
@@ -572,9 +572,9 @@ export function PakkiAdminUserPage({
 					h('span', { className: styles.userStateRow },
 						!info.approved && h('span', { className: cx(styles.stateBadge, styles.stateWarn) }, pakkiI18n.ts.notApproved),
 						info.approved && !user.host && h('span', { className: cx(styles.stateBadge, styles.stateSuccess) }, pakkiI18n.ts.approved),
-						suspended && h('span', { className: cx(styles.stateBadge, styles.stateError) }, 'Suspended'),
-						info.isSilenced && h('span', { className: cx(styles.stateBadge, styles.stateWarn) }, 'Silenced'),
-						info.isModerator && h('span', { className: cx(styles.stateBadge, styles.stateSuccess) }, 'Moderator'),
+						suspended && h('span', { className: cx(styles.stateBadge, styles.stateError) }, pakkiI18n.ts._moderationLogTypes.suspend),
+						info.isSilenced && h('span', { className: cx(styles.stateBadge, styles.stateWarn) }, pakkiI18n.ts.silence),
+						info.isModerator && h('span', { className: cx(styles.stateBadge, styles.stateSuccess) }, pakkiI18n.ts.moderator),
 					),
 				),
 			),

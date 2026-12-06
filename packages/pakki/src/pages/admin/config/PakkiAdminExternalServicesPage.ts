@@ -89,7 +89,7 @@ function ExternalServicesContent({ meta }: { meta: Misskey.entities.AdminMetaRes
 					onClick: () => {
 						void saveGoogleAnalytics();
 					},
-				}, 'Save'),
+				}, pakkiI18n.ts.save),
 			),
 			),
 		}),
@@ -121,7 +121,7 @@ function ExternalServicesContent({ meta }: { meta: Misskey.entities.AdminMetaRes
 					onClick: () => {
 						void saveDeepl();
 					},
-				}, 'Save'),
+				}, pakkiI18n.ts.save),
 			),
 			),
 		}),

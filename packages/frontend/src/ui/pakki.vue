@@ -232,7 +232,7 @@ themeManager.setUiOverride(getPakkiTheme(lastAppliedDarkMode, lastAppliedContras
 
 const disposeBatch3Routes = registerPakkiBatch3Routes({
 	isSignedIn: () => $i != null,
-	getChatAvailability: () => $i?.policies.chatAvailability,
+	getChatAvailability: () => $i?.policies?.chatAvailability,
 	onNavigate: (path: string) => {
 		mainRouter.pushByPath(path);
 	},
@@ -253,8 +253,8 @@ const disposeBatch5BRoutes = registerPakkiBatch5BRoutes({
 	isSignedIn: () => $i != null,
 	isAdmin: () => Boolean($i?.isAdmin),
 	isModerator: () => Boolean($i?.isAdmin || $i?.isModerator),
-	canManageCustomEmojis: () => Boolean($i?.isAdmin || $i?.policies.canManageCustomEmojis),
-	canManageAvatarDecorations: () => Boolean($i?.isAdmin || $i?.policies.canManageAvatarDecorations),
+	canManageCustomEmojis: () => Boolean($i?.isAdmin || $i?.policies?.canManageCustomEmojis),
+	canManageAvatarDecorations: () => Boolean($i?.isAdmin || $i?.policies?.canManageAvatarDecorations),
 	onNavigate: (path: string) => {
 		mainRouter.pushByPath(path);
 	},

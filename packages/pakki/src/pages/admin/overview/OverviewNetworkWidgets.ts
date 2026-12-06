@@ -134,7 +134,7 @@ export function OverviewFederation() {
 			}));
 			subs.push({
 				id: '__other__',
-				label: '(other)',
+				label: `(${pakkiI18n.ts.other})`,
 				value: res.otherFollowersCount ?? 0,
 				color: '#80808080',
 			});
@@ -147,7 +147,7 @@ export function OverviewFederation() {
 			}));
 			pubs.push({
 				id: '__other__',
-				label: '(other)',
+				label: `(${pakkiI18n.ts.other})`,
 				value: res.otherFollowingCount ?? 0,
 				color: '#80808080',
 			});

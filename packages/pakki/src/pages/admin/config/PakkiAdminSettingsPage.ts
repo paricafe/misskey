@@ -83,7 +83,7 @@ function SettingsForms({ meta, proxyDescription, providesTarball }: SettingsForm
 	}, [saveMeta]));
 
 	const pinnedUsersForm = usePakkiForm({
-		pinnedUsers: meta.pinnedUsers.join('\n'),
+		pinnedUsers: (meta.pinnedUsers ?? []).join('\n'),
 	}, useCallback(async (state) => {
 		await saveMeta({
 			pinnedUsers: state.pinnedUsers.split('\n'),
@@ -127,7 +127,7 @@ function SettingsForms({ meta, proxyDescription, providesTarball }: SettingsForm
 		urlPreviewRequireContentLength: meta.urlPreviewRequireContentLength,
 		urlPreviewUserAgent: meta.urlPreviewUserAgent ?? '',
 		urlPreviewSummaryProxyUrl: meta.urlPreviewSummaryProxyUrl ?? '',
-		urlPreviewSensitiveList: meta.urlPreviewSensitiveList.join('\n'),
+		urlPreviewSensitiveList: (meta.urlPreviewSensitiveList ?? []).join('\n'),
 	}, useCallback(async (state) => {
 		await saveMeta({
 			urlPreviewEnabled: state.urlPreviewEnabled,
@@ -152,8 +152,8 @@ function SettingsForms({ meta, proxyDescription, providesTarball }: SettingsForm
 		cacheRemoteSensitiveFiles: boolean;
 	}>({
 		federation: meta.federation,
-		federationHosts: meta.federationHosts.join('\n'),
-		deliverSuspendedSoftware: meta.deliverSuspendedSoftware.map((item) => ({
+		federationHosts: (meta.federationHosts ?? []).join('\n'),
+		deliverSuspendedSoftware: (meta.deliverSuspendedSoftware ?? []).map((item) => ({
 			_key: genAdminLocalId(),
 			software: item.software,
 			versionRange: item.versionRange,

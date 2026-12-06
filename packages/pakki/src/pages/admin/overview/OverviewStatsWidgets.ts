@@ -107,7 +107,7 @@ export function OverviewStats() {
 			icon: 'ti ti-users',
 			value: stats.originalUsersCount,
 			diff: usersDiff,
-			label: 'Users',
+			label: pakkiI18n.ts.users,
 		},
 		{
 			key: 'notes',
@@ -115,7 +115,7 @@ export function OverviewStats() {
 			icon: 'ti ti-pencil',
 			value: stats.originalNotesCount,
 			diff: notesDiff,
-			label: 'Notes',
+			label: pakkiI18n.ts.notes,
 		},
 		{
 			key: 'instances',
@@ -123,7 +123,7 @@ export function OverviewStats() {
 			icon: 'ti ti-planet',
 			value: stats.instances,
 			diff: null,
-			label: 'Instances',
+			label: pakkiI18n.ts.instances,
 		},
 		{
 			key: 'emojis',
@@ -131,7 +131,7 @@ export function OverviewStats() {
 			icon: 'ti ti-icons',
 			value: emojisCount,
 			diff: null,
-			label: 'Custom emojis',
+			label: pakkiI18n.ts.customEmojis,
 		},
 		{
 			key: 'online',
@@ -139,7 +139,7 @@ export function OverviewStats() {
 			icon: 'ti ti-access-point',
 			value: onlineUsersCount,
 			diff: null,
-			label: 'Online',
+			label: pakkiI18n.ts.online,
 		},
 	];
 
@@ -224,8 +224,8 @@ export function OverviewHeatmap() {
 	const [fetching, setFetching] = useState(true);
 
 	const srcItems = useMemo<readonly PakkiSelectItem<PakkiHeatmapSrc>[]>(() => [
-		{ label: 'Active users', value: 'active-users' },
-		{ label: 'Notes', value: 'notes' },
+		{ label: pakkiI18n.ts._charts.activeUsers, value: 'active-users' },
+		{ label: pakkiI18n.ts.notes, value: 'notes' },
 		{ label: 'AP Requests: inboxReceived', value: 'ap-requests-inbox-received' },
 		{ label: 'AP Requests: deliverSucceeded', value: 'ap-requests-deliver-succeeded' },
 		{ label: 'AP Requests: deliverFailed', value: 'ap-requests-deliver-failed' },

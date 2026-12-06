@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type * as Misskey from 'misskey-js';
 import { pakkiApi } from '../core/api-client.js';
-import { pakkiI18n } from '../core/runtime.js';
+import { pakkiI18n, renderPakkiTsxWithSlots } from '../core/runtime.js';
 import { PakkiAcct } from '../mfm/PakkiAcct.js';
 import { PakkiMfm } from '../mfm/PakkiMfm.js';
 import { PakkiTime } from '../mfm/PakkiMfmLeafNodes.js';
@@ -34,15 +34,8 @@ export type PakkiNoteDraftsDialogProps = {
 
 const DRAFTS_PAGE_LIMIT = 10;
 
-function renderInterpolatedTemplate(template: string, replacement: React.ReactNode) {
-	const parts = template.split('{x}');
-	if (parts.length === 1) {
-		const userParts = template.split('{user}');
-		if (userParts.length === 1) return template;
-		return h(Fragment, null, userParts[0], replacement, userParts.slice(1).join('{user}'));
-	}
-	return h(Fragment, null, parts[0], replacement, parts.slice(1).join('{x}'));
-}
+const DRAFT_TIME_MARKER = '__PAKKI_DRAFT_TIME__';
+const DRAFT_USER_MARKER = '__PAKKI_DRAFT_USER__';
 
 export function PakkiNoteDraftsDialog({
 	scheduled = false,
@@ -188,11 +181,13 @@ export function PakkiNoteDraftsDialog({
 					},
 					h('div', { className: styles.draftBody },
 						draft.scheduledAt != null && draft.isActuallyScheduled && h(PakkiInfo, null,
-							renderInterpolatedTemplate(
-								pakkiI18n.ts.scheduledToPostOnX,
-								h('span', { style: { fontWeight: 'bold' } },
-									h(PakkiTime, { time: draft.scheduledAt, mode: 'detail' }),
-								),
+							renderPakkiTsxWithSlots(
+								pakkiI18n.tsx.scheduledToPostOnX({ x: DRAFT_TIME_MARKER }),
+								{
+									[DRAFT_TIME_MARKER]: h('span', { style: { fontWeight: 'bold' } },
+										h(PakkiTime, { time: draft.scheduledAt, mode: 'detail' }),
+									),
+								},
 							),
 						),
 						h('div', { className: styles.draftInfo },
@@ -201,36 +196,40 @@ export function PakkiNoteDraftsDialog({
 									? h('div', { className: '_nowrap' },
 										h('i', { className: 'ti ti-arrow-back-up' }),
 										' ',
-										renderInterpolatedTemplate(
-											pakkiI18n.ts._drafts.replyTo,
-											draft.reply.user.name != null
-												? h(PakkiMfm, { text: draft.reply.user.name, plain: true, nowrap: true })
-												: h(PakkiAcct, { user: draft.reply.user }),
+										renderPakkiTsxWithSlots(
+											pakkiI18n.tsx._drafts.replyTo({ user: DRAFT_USER_MARKER }),
+											{
+												[DRAFT_USER_MARKER]: draft.reply.user.name != null
+													? h(PakkiMfm, { text: draft.reply.user.name, plain: true, nowrap: true })
+													: h(PakkiAcct, { user: draft.reply.user }),
+											},
 										),
 									)
 									: draft.replyId
 										? h('div', { className: '_nowrap' },
 											h('i', { className: 'ti ti-arrow-back-up' }),
 											' ',
-											renderInterpolatedTemplate(pakkiI18n.ts._drafts.replyTo, pakkiI18n.ts.deletedNote),
+											pakkiI18n.tsx._drafts.replyTo({ user: pakkiI18n.ts.deletedNote }),
 										)
 										: null,
 								draft.renote && draft.text != null
 									? h('div', { className: '_nowrap' },
 										h('i', { className: 'ti ti-quote' }),
 										' ',
-										renderInterpolatedTemplate(
-											pakkiI18n.ts._drafts.quoteOf,
-											draft.renote.user.name != null
-												? h(PakkiMfm, { text: draft.renote.user.name, plain: true, nowrap: true })
-												: h(PakkiAcct, { user: draft.renote.user }),
+										renderPakkiTsxWithSlots(
+											pakkiI18n.tsx._drafts.quoteOf({ user: DRAFT_USER_MARKER }),
+											{
+												[DRAFT_USER_MARKER]: draft.renote.user.name != null
+													? h(PakkiMfm, { text: draft.renote.user.name, plain: true, nowrap: true })
+													: h(PakkiAcct, { user: draft.renote.user }),
+											},
 										),
 									)
 									: draft.renoteId
 										? h('div', { className: '_nowrap' },
 											h('i', { className: 'ti ti-quote' }),
 											' ',
-											renderInterpolatedTemplate(pakkiI18n.ts._drafts.quoteOf, pakkiI18n.ts.deletedNote),
+											pakkiI18n.tsx._drafts.quoteOf({ user: pakkiI18n.ts.deletedNote }),
 										)
 										: null,
 								draft.channel && h('div', { className: '_nowrap' },

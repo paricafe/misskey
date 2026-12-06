@@ -214,6 +214,10 @@ export function createExtendedPakkiTsxTranslations(): Record<string, unknown> {
 			permission: i18n.tsx._auth.permission,
 			shareAccess: i18n.tsx._auth.shareAccess,
 		},
+		_channel: {
+			notesCount: i18n.tsx._channel.notesCount,
+			usersCount: i18n.tsx._channel.usersCount,
+		},
 		_qr: {
 			shareTitle: i18n.tsx._qr.shareTitle,
 		},

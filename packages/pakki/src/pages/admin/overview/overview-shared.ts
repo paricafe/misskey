@@ -8,6 +8,7 @@ import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import type * as Misskey from 'misskey-js';
 import { connectPakkiChannel } from '../../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../../core/host-context.js';
+import { pakkiI18n } from '../../../core/runtime.js';
 import { formatPakkiNumber } from '../../../note/pakki-note-actions.js';
 import { PakkiTooltip } from '../../../overlays/PakkiTip.js';
 import { cx, h } from '../../../shell/h.js';
@@ -164,9 +165,9 @@ export function PakkiQueueStatsStreamMonitor({
 
 	const statusItems = [
 		{ label: 'Process', value: counts.activeSincePrevTick },
-		{ label: 'Active', value: counts.active },
+		{ label: pakkiI18n.ts.active, value: counts.active },
 		{ label: 'Waiting', value: counts.waiting },
-		{ label: 'Delayed', value: counts.delayed },
+		{ label: pakkiI18n.ts.delayed, value: counts.delayed },
 	];
 
 	return h('div', { className: styles.queueMonitorRoot, 'data-pakki-queue-monitor': domain },

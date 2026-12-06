@@ -532,7 +532,8 @@ export function PakkiMatrixHeatmap({
 		return h('div', { className: styles.emptyBox }, emptyText ?? pakkiI18n.ts.nothing);
 	}
 
-	const labelWidth = 42;
+	const maxRowLabelLen = rows.reduce((maxLen, item) => Math.max(maxLen, item.length), 0);
+	const labelWidth = Math.max(48, Math.ceil(maxRowLabelLen * 7.2) + 14);
 	const cellSize = 14;
 	const gap = 3;
 	const padTop = 18;

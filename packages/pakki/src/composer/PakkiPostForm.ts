@@ -9,7 +9,7 @@ import type {
 	ClipboardEvent as ReactClipboardEvent,
 	MouseEvent as ReactMouseEvent,
 } from 'react';
-import { pakkiI18n } from '../core/runtime.js';
+import { pakkiI18n, renderPakkiTsxWithSlots } from '../core/runtime.js';
 import { pakkiStorage } from '../core/storage.js';
 import { PakkiAcct } from '../mfm/PakkiAcct.js';
 import { PakkiTime } from '../mfm/PakkiMfmLeafNodes.js';
@@ -24,9 +24,10 @@ import { PakkiPostFormAttaches } from './PakkiPostFormAttaches.js';
 import { PakkiPostFormEmojiEditor } from './PakkiPostFormEmojiEditor.js';
 import { PakkiPostFormHeader } from './PakkiPostFormHeader.js';
 import { PakkiPostFormToolbar } from './PakkiPostFormToolbar.js';
-import { renderInlineTemplate } from './post-form-submit.js';
 import { usePakkiPostFormState } from './use-pakki-post-form-state.js';
 import styles from './pakki-post-form.module.scss';
+
+const SCHEDULE_TIME_MARKER = '__PAKKI_SCHEDULE_TIME__';
 
 export const PakkiPostForm = forwardRef<PakkiPostFormHandle, PakkiPostFormProps>((props, ref) => {
 	const {
@@ -139,9 +140,11 @@ export const PakkiPostForm = forwardRef<PakkiPostFormHandle, PakkiPostFormProps>
 		onClick: () => state.setTourStep(0),
 	}, pakkiI18n.ts._postForm.showHowToUse)),
 	state.scheduledAt != null && h(PakkiInfo, { className: styles.scheduledAt },
-		renderInlineTemplate(
-			pakkiI18n.ts.scheduleToPostOnX,
-			h('span', { style: { fontWeight: 'bold' } }, h(PakkiTime, { time: state.scheduledAt, mode: 'detail' })),
+		renderPakkiTsxWithSlots(
+			pakkiI18n.tsx.scheduleToPostOnX({ x: SCHEDULE_TIME_MARKER }),
+			{
+				[SCHEDULE_TIME_MARKER]: h('span', { style: { fontWeight: 'bold' } }, h(PakkiTime, { time: state.scheduledAt, mode: 'detail' })),
+			},
 		),
 		' - ',
 		h('button', {

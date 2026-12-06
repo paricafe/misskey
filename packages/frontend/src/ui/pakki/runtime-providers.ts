@@ -298,12 +298,12 @@ function trackProviderReactiveDeps(): void {
 		void $i.mutedWords;
 		void $i.hardMutedWords;
 		void $i.policies;
-		void $i.policies.canUseTranslator;
-		void $i.policies.watermarkAvailable;
-		void $i.policies.maxFileSizeMb;
-		void $i.policies.driveCapacityMb;
-		void $i.policies.scheduledNoteLimit;
-		void $i.policies.noteDraftLimit;
+		void $i.policies?.canUseTranslator;
+		void $i.policies?.watermarkAvailable;
+		void $i.policies?.maxFileSizeMb;
+		void $i.policies?.driveCapacityMb;
+		void $i.policies?.scheduledNoteLimit;
+		void $i.policies?.noteDraftLimit;
 	}
 }
 
@@ -539,7 +539,7 @@ export function PakkiFrontendProviders({ children }: { children?: ReactNode }) {
 			defaultLike: store.r.like.value ?? prefer.r.defaultLike.value,
 			showClipButtonInNoteFooter: prefer.r.showClipButtonInNoteFooter.value,
 			enableTranslateButton: prefer.r.enableTranslateButton.value,
-			canTranslate: Boolean($i != null && $i.policies.canUseTranslator && instance.translatorAvailable),
+			canTranslate: Boolean($i != null && $i.policies?.canUseTranslator && instance.translatorAvailable),
 			showSoftWordMutedWord: prefer.r.showSoftWordMutedWord.value,
 			collapseNotesRepliedTo: prefer.r.collapseNotesRepliedTo.value,
 			collapseEverything: prefer.r.collapseEverything.value,

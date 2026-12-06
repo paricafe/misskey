@@ -459,6 +459,51 @@
 	}
 }
 
+.errorCard {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	margin: 24px auto;
+	padding: 28px 24px;
+	max-width: 460px;
+	border-radius: var(--pakki-radius-lg);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-subtle);
+	color: var(--MI_THEME-fg);
+	text-align: center;
+}
+
+.errorIconWrap {
+	font-size: 28px;
+	color: var(--pakki-fg-muted);
+}
+
+.errorTitle {
+	font-size: 16px;
+	font-weight: 700;
+}
+
+.errorDetail {
+	font-size: 13px;
+	color: var(--pakki-fg-muted);
+	word-break: break-word;
+}
+
+.errorRetryBtn {
+	margin-top: 4px;
+	padding: 8px 18px;
+	border: none;
+	border-radius: 999px;
+	background: var(--pakki-cta-bg);
+	color: var(--pakki-cta-fg);
+	font-family: inherit;
+	font-size: 13px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
 @keyframes pakkiPopDown {
 	from {
 		opacity: 0;

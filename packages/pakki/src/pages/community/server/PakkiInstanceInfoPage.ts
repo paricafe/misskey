@@ -326,7 +326,7 @@ export function PakkiInstanceInfoPage({
 			),
 			h('div', { className: '_gaps_s' },
 				h(PakkiKeyValue, {
-					keyLabel: 'Host',
+					keyLabel: pakkiI18n.ts.host,
 					copy: decodedHost,
 					oneline: true,
 					value: h('span', { className: '_monospace' },
@@ -350,7 +350,7 @@ export function PakkiInstanceInfoPage({
 				keyLabel: pakkiI18n.ts.description,
 				value: instance.description ?? `(${pakkiI18n.ts.none})`,
 			}),
-			isModerator && h(PakkiFormSection, { label: 'Moderation' },
+			isModerator && h(PakkiFormSection, { label: pakkiI18n.ts.moderation },
 				h('div', { className: '_gaps_s' },
 					h(PakkiKeyValue, {
 						keyLabel: pakkiI18n.ts._delivery.status,
@@ -431,12 +431,12 @@ export function PakkiInstanceInfoPage({
 			h(PakkiFormSection, null,
 				h('div', { className: '_gaps_s' },
 					h(PakkiKeyValue, {
-						keyLabel: 'Following (Pub)',
+						keyLabel: `${pakkiI18n.ts.following} (Pub)`,
 						oneline: true,
 						value: h('span', { className: styles.tabularStats }, formatPakkiNumber(instance.followingCount)),
 					}),
 					h(PakkiKeyValue, {
-						keyLabel: 'Followers (Sub)',
+						keyLabel: `${pakkiI18n.ts.followers} (Sub)`,
 						oneline: true,
 						value: h('span', { className: styles.tabularStats }, formatPakkiNumber(instance.followersCount)),
 					}),

@@ -57,26 +57,32 @@ type ProfileFieldDraft = {
 
 const MAX_PROFILE_FIELDS = 16;
 
-const PROFILE_SAVE_ERRORS: PakkiApiDialogCustomErrors = {
-	'0b3f9f6a-2f4d-4b1f-9fb4-49d3a2fd7191': {
-		title: pakkiI18n.ts.yourNameContainsProhibitedWords,
-		text: pakkiI18n.ts.yourNameContainsProhibitedWordsDescription,
-	},
-};
+function getProfileSaveErrors(): PakkiApiDialogCustomErrors {
+	return {
+		'0b3f9f6a-2f4d-4b1f-9fb4-49d3a2fd7191': {
+			title: pakkiI18n.ts.yourNameContainsProhibitedWords,
+			text: pakkiI18n.ts.yourNameContainsProhibitedWordsDescription,
+		},
+	};
+}
 
-const AVATAR_MEDIA_ERRORS: PakkiApiDialogCustomErrors = {
-	'71bb5e53-4742-4609-b465-36081e131208': {
-		title: pakkiI18n.ts.cannotSelectSensitiveMedia,
-		text: pakkiI18n.ts.cannotSelectSensitiveMediaDescription,
-	},
-};
+function getAvatarMediaErrors(): PakkiApiDialogCustomErrors {
+	return {
+		'71bb5e53-4742-4609-b465-36081e131208': {
+			title: pakkiI18n.ts.cannotSelectSensitiveMedia,
+			text: pakkiI18n.ts.cannotSelectSensitiveMediaDescription,
+		},
+	};
+}
 
-const BANNER_MEDIA_ERRORS: PakkiApiDialogCustomErrors = {
-	'e148b34c-9f33-4300-93e0-7817008fb366': {
-		title: pakkiI18n.ts.cannotSelectSensitiveMedia,
-		text: pakkiI18n.ts.cannotSelectSensitiveMediaDescription,
-	},
-};
+function getBannerMediaErrors(): PakkiApiDialogCustomErrors {
+	return {
+		'e148b34c-9f33-4300-93e0-7817008fb366': {
+			title: pakkiI18n.ts.cannotSelectSensitiveMedia,
+			text: pakkiI18n.ts.cannotSelectSensitiveMediaDescription,
+		},
+	};
+}
 
 function createFieldDrafts(
 	rawFields: readonly { name: string; value: string }[] | undefined,
@@ -171,7 +177,7 @@ export function PakkiSettingsProfilePage({ onNavigate }: PakkiSettingsProfilePag
 	const applyAvatarDriveFile = useCallback(async (driveFile: Misskey.entities.DriveFile) => {
 		const updated = await pakkiApiWithDialog<Misskey.entities.MeDetailed>('i/update', {
 			avatarId: driveFile.id,
-		}, AVATAR_MEDIA_ERRORS);
+		}, getAvatarMediaErrors());
 		bridge.account.updateLocally({
 			avatarId: updated?.avatarId ?? driveFile.id,
 			avatarUrl: updated?.avatarUrl ?? driveFile.url,
@@ -183,7 +189,7 @@ export function PakkiSettingsProfilePage({ onNavigate }: PakkiSettingsProfilePag
 	const applyBannerDriveFile = useCallback(async (driveFile: Misskey.entities.DriveFile) => {
 		const updated = await pakkiApiWithDialog<Misskey.entities.MeDetailed>('i/update', {
 			bannerId: driveFile.id,
-		}, BANNER_MEDIA_ERRORS);
+		}, getBannerMediaErrors());
 		bridge.account.updateLocally({
 			bannerId: updated?.bannerId ?? driveFile.id,
 			bannerUrl: updated?.bannerUrl ?? driveFile.url,
@@ -357,7 +363,7 @@ export function PakkiSettingsProfilePage({ onNavigate }: PakkiSettingsProfilePag
 			const res = await pakkiApiWithDialog<Misskey.entities.MeDetailed>(
 				'i/update',
 				payload,
-				PROFILE_SAVE_ERRORS,
+				getProfileSaveErrors(),
 			);
 			if (res && typeof res === 'object') {
 				bridge.account.replaceLocally(res);

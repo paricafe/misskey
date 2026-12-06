@@ -8,6 +8,7 @@ import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { url as localUrl } from '@@/js/config.js';
 import { maybeMakeRelative } from '@@/js/url.js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
+import { renderPakkiTsxWithSlots } from '../../core/runtime.js';
 import { formatPakkiNumber } from '../../note/pakki-note-actions.js';
 import { Fragment, h } from '../../shell/h.js';
 
@@ -150,16 +151,17 @@ export function PakkiSafeHtml({
 	return h('div', { className }, nodes);
 }
 
-export function renderPakkiCountTemplate(template: string, count: number): ReactNode {
+const COUNT_VALUE_MARKER = '__PAKKI_COUNT_VAL__';
+
+export function renderPakkiCountTemplate(
+	tsxFormatter: (args: { readonly n: string | number }) => string,
+	count: number,
+): ReactNode {
 	const formatted = formatPakkiNumber(count);
-	const marker = '{n}';
-	const idx = template.indexOf(marker);
-	if (idx === -1) {
-		return h(Fragment, null, template, ' ', h('b', null, formatted));
-	}
-	const before = template.slice(0, idx);
-	const after = template.slice(idx + marker.length);
-	return h(Fragment, null, before, h('b', null, formatted), after);
+	const rendered = tsxFormatter({ n: COUNT_VALUE_MARKER });
+	return renderPakkiTsxWithSlots(rendered, {
+		[COUNT_VALUE_MARKER]: h('b', null, formatted),
+	});
 }
 
 export function normalizeHexColor(raw: string | null | undefined, fallback = '#000000'): string {

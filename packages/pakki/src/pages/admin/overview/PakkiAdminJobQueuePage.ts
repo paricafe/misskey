@@ -39,15 +39,17 @@ export type PakkiAdminJobQueuePageProps = {
 
 const POLL_INTERVAL_MS = 10_000;
 
-const JOB_STATE_TABS: readonly PakkiTab<JobStateTabKey>[] = [
-	{ key: 'all', title: 'All', icon: 'ti ti-code-asterisk' },
-	{ key: 'latest', title: 'Latest', icon: 'ti ti-logs' },
-	{ key: 'completed', title: 'Completed', icon: 'ti ti-check' },
-	{ key: 'failed', title: 'Failed', icon: 'ti ti-circle-x' },
-	{ key: 'active', title: 'Active', icon: 'ti ti-player-play' },
-	{ key: 'delayed', title: 'Delayed', icon: 'ti ti-clock' },
-	{ key: 'wait', title: 'Waiting', icon: 'ti ti-hourglass-high' },
-];
+function getJobStateTabs(): readonly PakkiTab<JobStateTabKey>[] {
+	return [
+		{ key: 'all', title: pakkiI18n.ts.all, icon: 'ti ti-code-asterisk' },
+		{ key: 'latest', title: 'Latest', icon: 'ti ti-logs' },
+		{ key: 'completed', title: 'Completed', icon: 'ti ti-check' },
+		{ key: 'failed', title: 'Failed', icon: 'ti ti-circle-x' },
+		{ key: 'active', title: pakkiI18n.ts.active, icon: 'ti ti-player-play' },
+		{ key: 'delayed', title: pakkiI18n.ts.delayed, icon: 'ti ti-clock' },
+		{ key: 'wait', title: 'Waiting', icon: 'ti ti-hourglass-high' },
+	];
+}
 
 export function PakkiAdminJobQueuePage({
 	initialTab = '-',
@@ -269,21 +271,21 @@ export function PakkiAdminJobQueuePage({
 					),
 					h('div', { className: styles.queueCountsGrid },
 						h(PakkiKeyValue, {
-							keyLabel: 'Active',
-							value: h('span', { className: styles.tabularValue }, formatPakkiKmg(q.counts.active ?? 0, 2)),
+							keyLabel: pakkiI18n.ts.active,
+							value: h('span', { className: styles.tabularValue }, formatPakkiKmg(q.counts?.active ?? 0, 2)),
 						}),
 						h(PakkiKeyValue, {
-							keyLabel: 'Delayed',
-							value: h('span', { className: styles.tabularValue }, formatPakkiKmg(q.counts.delayed ?? 0, 2)),
+							keyLabel: pakkiI18n.ts.delayed,
+							value: h('span', { className: styles.tabularValue }, formatPakkiKmg(q.counts?.delayed ?? 0, 2)),
 						}),
 						h(PakkiKeyValue, {
 							keyLabel: 'Waiting',
-							value: h('span', { className: styles.tabularValue }, formatPakkiKmg(q.counts.waiting ?? 0, 2)),
+							value: h('span', { className: styles.tabularValue }, formatPakkiKmg(q.counts?.waiting ?? 0, 2)),
 						}),
 					),
 					h(PakkiQueueMetricsChart, {
-						completed: q.metrics.completed.data,
-						failed: q.metrics.failed.data,
+						completed: q.metrics?.completed?.data ?? [],
+						failed: q.metrics?.failed?.data ?? [],
 					}),
 					)),
 				),
@@ -326,45 +328,45 @@ export function PakkiAdminJobQueuePage({
 							}, h('i', { className: 'ti ti-trash', 'aria-hidden': true }), ' Empty queue'),
 						),
 					},
-					h('div', { className: '_gaps' },
-						h(PakkiQueueMetricsChart, {
-							completed: queueInfo.metrics.completed.data,
-							failed: queueInfo.metrics.failed.data,
-							height: 150,
-						}),
-						h('div', { className: styles.jobInfoGrid },
-							h(PakkiKeyValue, {
-								keyLabel: 'Active',
-								value: h('span', { className: styles.tabularValue }, formatPakkiKmg(queueInfo.counts.active ?? 0, 2)),
+						h('div', { className: '_gaps' },
+							h(PakkiQueueMetricsChart, {
+								completed: queueInfo.metrics?.completed?.data ?? [],
+								failed: queueInfo.metrics?.failed?.data ?? [],
+								height: 150,
 							}),
-							h(PakkiKeyValue, {
-								keyLabel: 'Delayed',
-								value: h('span', { className: styles.tabularValue }, formatPakkiKmg(queueInfo.counts.delayed ?? 0, 2)),
-							}),
-							h(PakkiKeyValue, {
-								keyLabel: 'Waiting',
-								value: h('span', { className: styles.tabularValue }, formatPakkiKmg(queueInfo.counts.waiting ?? 0, 2)),
-							}),
+							h('div', { className: styles.jobInfoGrid },
+								h(PakkiKeyValue, {
+									keyLabel: pakkiI18n.ts.active,
+									value: h('span', { className: styles.tabularValue }, formatPakkiKmg(queueInfo.counts?.active ?? 0, 2)),
+								}),
+								h(PakkiKeyValue, {
+									keyLabel: pakkiI18n.ts.delayed,
+									value: h('span', { className: styles.tabularValue }, formatPakkiKmg(queueInfo.counts?.delayed ?? 0, 2)),
+								}),
+								h(PakkiKeyValue, {
+									keyLabel: 'Waiting',
+									value: h('span', { className: styles.tabularValue }, formatPakkiKmg(queueInfo.counts?.waiting ?? 0, 2)),
+								}),
+							),
+							h('div', { className: styles.sectionDivider, role: 'separator' }),
+							h('div', { className: styles.jobInfoGrid },
+								h(PakkiKeyValue, { keyLabel: 'Clients: Connected', value: queueInfo.db?.clients?.connected ?? 0 }),
+								h(PakkiKeyValue, { keyLabel: 'Clients: Blocked', value: queueInfo.db?.clients?.blocked ?? 0 }),
+								h(PakkiKeyValue, { keyLabel: 'Memory: Peak', value: formatPakkiBytes(queueInfo.db?.memory?.peak ?? 0, 1) }),
+								h(PakkiKeyValue, { keyLabel: 'Memory: Total', value: formatPakkiBytes(queueInfo.db?.memory?.total ?? 0, 1) }),
+								h(PakkiKeyValue, { keyLabel: 'Memory: Used', value: formatPakkiBytes(queueInfo.db?.memory?.used ?? 0, 1) }),
+								h(PakkiKeyValue, { keyLabel: 'Uptime', value: queueInfo.db?.uptime ?? '-' }),
+							),
 						),
-						h('div', { className: styles.sectionDivider, role: 'separator' }),
-						h('div', { className: styles.jobInfoGrid },
-							h(PakkiKeyValue, { keyLabel: 'Clients: Connected', value: queueInfo.db.clients.connected }),
-							h(PakkiKeyValue, { keyLabel: 'Clients: Blocked', value: queueInfo.db.clients.blocked }),
-							h(PakkiKeyValue, { keyLabel: 'Memory: Peak', value: formatPakkiBytes(queueInfo.db.memory.peak, 1) }),
-							h(PakkiKeyValue, { keyLabel: 'Memory: Total', value: formatPakkiBytes(queueInfo.db.memory.total, 1) }),
-							h(PakkiKeyValue, { keyLabel: 'Memory: Used', value: formatPakkiBytes(queueInfo.db.memory.used, 1) }),
-							h(PakkiKeyValue, { keyLabel: 'Uptime', value: queueInfo.db.uptime }),
-						),
-					),
 					),
 					h(PakkiFolder, {
 						defaultOpen: true,
 						withSpacer: false,
 						icon: h('i', { className: 'ti ti-list-check', 'aria-hidden': true }),
 						label: `Jobs: ${tab}`,
-						suffix: `<A:${formatPakkiKmg(queueInfo.counts.active ?? 0, 2)}> <D:${formatPakkiKmg(queueInfo.counts.delayed ?? 0, 2)}> <W:${formatPakkiKmg(queueInfo.counts.waiting ?? 0, 2)}>`,
+						suffix: `<A:${formatPakkiKmg(queueInfo.counts?.active ?? 0, 2)}> <D:${formatPakkiKmg(queueInfo.counts?.delayed ?? 0, 2)}> <W:${formatPakkiKmg(queueInfo.counts?.waiting ?? 0, 2)}>`,
 						header: h(PakkiTabs<JobStateTabKey>, {
-							tabs: JOB_STATE_TABS,
+							tabs: getJobStateTabs(),
 							tab: jobState,
 							onTabChange: handleJobStateChange,
 						}),

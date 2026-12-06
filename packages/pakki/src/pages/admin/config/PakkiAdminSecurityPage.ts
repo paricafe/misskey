@@ -234,7 +234,7 @@ function SecurityForms({ meta }: { meta: Misskey.entities.AdminMetaResponse }) {
 			children: ({ isParentOfTarget }) => h(PakkiFolder, {
 				defaultOpen: isParentOfTarget,
 				label: 'Active Email Validation',
-				suffix: emailValidationForm.saved.enableActiveEmailValidation ? 'Enabled' : 'Disabled',
+				suffix: emailValidationForm.saved.enableActiveEmailValidation ? pakkiI18n.ts.enabled : pakkiI18n.ts.disabled,
 				footer: emailValidationForm.hasModified
 					? h(AdminFormFooter, { form: emailValidationForm })
 					: undefined,
@@ -244,7 +244,7 @@ function SecurityForms({ meta }: { meta: Misskey.entities.AdminMetaResponse }) {
 				h(PakkiSearchMarker, null,
 					h(PakkiSwitch, {
 						checked: emailValidationForm.values.enableActiveEmailValidation,
-						label: 'Enable',
+						label: pakkiI18n.ts.enable,
 						onChange: (next) => emailValidationForm.setField('enableActiveEmailValidation', next),
 					}),
 				),

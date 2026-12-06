@@ -68,7 +68,7 @@ export function PakkiAdminRoleDetailPage({
 	const [expandedIds, setExpandedIds] = useState<string[]>([]);
 
 	const metadata = useMemo(() => ({
-		title: role ? `${pakkiI18n.ts.role}: ${role.name}` : pakkiI18n.ts.role,
+		title: role?.name ? `${pakkiI18n.ts.role}: ${role.name}` : pakkiI18n.ts.role,
 		icon: 'ti ti-badge',
 	}), [role]);
 	usePakkiPageMetadata(metadata, [metadata.title]);
@@ -357,9 +357,9 @@ export function PakkiAdminRoleEditPage({
 	const [saving, setSaving] = useState(false);
 
 	const metadata = useMemo(() => ({
-		title: role ? `${pakkiI18n.ts._role.edit}: ${role.name}` : pakkiI18n.ts._role.new,
+		title: role?.name ? `${pakkiI18n.ts._role.edit}: ${role.name}` : (id ? pakkiI18n.ts._role.edit : pakkiI18n.ts._role.new),
 		icon: 'ti ti-badge',
-	}), [role]);
+	}), [id, role]);
 	usePakkiPageMetadata(metadata, [metadata.title]);
 
 	const navigate = useCallback((path: string) => {

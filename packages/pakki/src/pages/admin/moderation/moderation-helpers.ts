@@ -203,28 +203,28 @@ export function buildPerUserNotesSeries(
 	return [
 		{
 			key: 'withFile',
-			label: 'With file',
+			label: pakkiI18n.ts.withFiles,
 			color: '#e300db',
 			area: true,
 			points: toSeriesPoints(raw.diffs.withFile, span, now),
 		},
 		{
 			key: 'renote',
-			label: 'Renotes',
+			label: pakkiI18n.ts.renotes,
 			color: '#00E396',
 			area: true,
 			points: toSeriesPoints(raw.diffs.renote, span, now),
 		},
 		{
 			key: 'reply',
-			label: 'Replies',
+			label: pakkiI18n.ts._notification._types.reply,
 			color: '#FEB019',
 			area: true,
 			points: toSeriesPoints(raw.diffs.reply, span, now),
 		},
 		{
 			key: 'normal',
-			label: 'Normal',
+			label: pakkiI18n.ts.normal,
 			color: '#008FFB',
 			area: true,
 			points: toSeriesPoints(raw.diffs.normal, span, now),

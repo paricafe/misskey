@@ -33,20 +33,22 @@ import styles from './pakki-admin-config.module.scss';
 
 type CaptchaProvider = Misskey.entities.AdminCaptchaCurrentResponse['provider'];
 
-const CAPTCHA_SAVE_ERRORS: PakkiApiDialogCustomErrors = {
-	'0f4fe2f1-2c15-4d6e-b714-efbfcde231cd': {
-		title: pakkiI18n.ts._captcha._error._requestFailed.title,
-		text: pakkiI18n.ts._captcha._error._requestFailed.text,
-	},
-	'c41c067f-24f3-4150-84b2-b5a3ae8c2214': {
-		title: pakkiI18n.ts._captcha._error._verificationFailed.title,
-		text: pakkiI18n.ts._captcha._error._verificationFailed.text,
-	},
-	'f868d509-e257-42a9-99c1-42614b031a97': {
-		title: pakkiI18n.ts._captcha._error._unknown.title,
-		text: pakkiI18n.ts._captcha._error._unknown.text,
-	},
-};
+function getCaptchaSaveErrors(): PakkiApiDialogCustomErrors {
+	return {
+		'0f4fe2f1-2c15-4d6e-b714-efbfcde231cd': {
+			title: pakkiI18n.ts._captcha._error._requestFailed.title,
+			text: pakkiI18n.ts._captcha._error._requestFailed.text,
+		},
+		'c41c067f-24f3-4150-84b2-b5a3ae8c2214': {
+			title: pakkiI18n.ts._captcha._error._verificationFailed.title,
+			text: pakkiI18n.ts._captcha._error._verificationFailed.text,
+		},
+		'f868d509-e257-42a9-99c1-42614b031a97': {
+			title: pakkiI18n.ts._captcha._error._unknown.title,
+			text: pakkiI18n.ts._captcha._error._unknown.text,
+		},
+	};
+}
 
 function BotProtectionForm({ current }: { current: Misskey.entities.AdminCaptchaCurrentResponse }) {
 	const refreshInstanceMeta = useRefreshInstanceMeta();
@@ -69,7 +71,7 @@ function BotProtectionForm({ current }: { current: Misskey.entities.AdminCaptcha
 		if (provider === 'none') {
 			await pakkiApiWithDialog('admin/captcha/save', {
 				provider,
-			}, CAPTCHA_SAVE_ERRORS);
+			}, getCaptchaSaveErrors());
 		} else {
 			const sitekey = provider === 'hcaptcha'
 				? state.hcaptchaSiteKey
@@ -95,22 +97,22 @@ function BotProtectionForm({ current }: { current: Misskey.entities.AdminCaptcha
 				secret,
 				instanceUrl: state.mcaptchaInstanceUrl,
 				captchaResult,
-			}, CAPTCHA_SAVE_ERRORS);
+			}, getCaptchaSaveErrors());
 		}
 		await refreshInstanceMeta();
 	}, [captchaResult, refreshInstanceMeta]);
 
 	const form = usePakkiForm({
-		provider: current.provider,
-		hcaptchaSiteKey: current.hcaptcha.siteKey,
-		hcaptchaSecretKey: current.hcaptcha.secretKey,
-		mcaptchaSiteKey: current.mcaptcha.siteKey,
-		mcaptchaSecretKey: current.mcaptcha.secretKey,
-		mcaptchaInstanceUrl: current.mcaptcha.instanceUrl,
-		recaptchaSiteKey: current.recaptcha.siteKey,
-		recaptchaSecretKey: current.recaptcha.secretKey,
-		turnstileSiteKey: current.turnstile.siteKey,
-		turnstileSecretKey: current.turnstile.secretKey,
+		provider: current.provider ?? 'none',
+		hcaptchaSiteKey: current.hcaptcha?.siteKey ?? null,
+		hcaptchaSecretKey: current.hcaptcha?.secretKey ?? null,
+		mcaptchaSiteKey: current.mcaptcha?.siteKey ?? null,
+		mcaptchaSecretKey: current.mcaptcha?.secretKey ?? null,
+		mcaptchaInstanceUrl: current.mcaptcha?.instanceUrl ?? null,
+		recaptchaSiteKey: current.recaptcha?.siteKey ?? null,
+		recaptchaSecretKey: current.recaptcha?.secretKey ?? null,
+		turnstileSiteKey: current.turnstile?.siteKey ?? null,
+		turnstileSecretKey: current.turnstile?.secretKey ?? null,
 	}, onSave);
 
 	const valuesSig = JSON.stringify(form.values);

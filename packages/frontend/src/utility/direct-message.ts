@@ -48,7 +48,7 @@ export function canAccessDirectMessages(
 	federation: Misskey.entities.MetaDetailed['federation'] | undefined,
 ): boolean {
 	if (me == null) return false;
-	return me.policies.chatAvailability !== 'unavailable' || federation !== 'none';
+	return me.policies?.chatAvailability !== 'unavailable' || federation !== 'none';
 }
 
 export function canDirectMessageUser(
@@ -59,7 +59,7 @@ export function canDirectMessageUser(
 	if (me == null || target == null) return false;
 	if (target.id === me.id) return false;
 	if (target.host == null) {
-		return me.policies.chatAvailability === 'available' && target.canChat !== false;
+		return me.policies?.chatAvailability === 'available' && target.canChat !== false;
 	}
 	return federation !== 'none';
 }

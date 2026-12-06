@@ -124,15 +124,16 @@
 
 .channelUnreadDot {
 	position: absolute;
-	top: 0;
-	right: 0;
-	transform: translate(25%, -25%);
+	top: 10px;
+	right: 10px;
+	z-index: 2;
 	background-color: var(--MI_THEME-accent);
-	border: solid var(--MI_THEME-bg) 4px;
-	border-radius: 100%;
-	width: 1.5rem;
-	height: 1.5rem;
+	border: solid var(--MI_THEME-bg) 2px;
+	border-radius: 999px;
+	width: 10px;
+	height: 10px;
 	aspect-ratio: 1 / 1;
+	pointer-events: none;
 }
 
 @media (max-width: 550px) {

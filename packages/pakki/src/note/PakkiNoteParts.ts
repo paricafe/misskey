@@ -6,21 +6,17 @@
 import type { MouseEvent as ReactMouseEvent, RefObject } from 'react';
 import type * as Misskey from 'misskey-js';
 import { userPage } from '@@/js/user.js';
-import { pakkiI18n } from '../core/runtime.js';
+import { pakkiI18n, renderPakkiTsxWithSlots } from '../core/runtime.js';
 import { PakkiMfm } from '../mfm/PakkiMfm.js';
 import { PakkiTime } from '../mfm/PakkiMfmLeafNodes.js';
-import { cx, Fragment, h } from '../shell/h.js';
+import { cx, h } from '../shell/h.js';
 import { PakkiAvatar, getPakkiUserPagePath } from '../ui/PakkiAvatar.js';
 import { PakkiUserName } from './PakkiUserName.js';
 import type { PakkiNoteContextValue } from './note-context.js';
 import { getPakkiNoteSummary } from './pakki-note-actions.js';
 import styles from './pakki-note.module.scss';
 
-function renderTemplatedUserLine(template: string, token: string, userNode: ReturnType<typeof h>) {
-	const parts = template.split(token);
-	if (parts.length === 1) return template;
-	return h(Fragment, null, parts[0], userNode, parts.slice(1).join(token));
-}
+const NOTE_USER_MARKER = '__PAKKI_NOTE_USER__';
 
 function formatMutedWords(muted: ReadonlyArray<string | readonly string[]>): string {
 	return muted
@@ -60,13 +56,12 @@ export function PakkiNoteMutedView({
 	},
 	h('small', null,
 		muted === 'sensitiveMute'
-			? renderTemplatedUserLine(pakkiI18n.ts.userSaysSomethingSensitive, '{name}', userLink)
+			? renderPakkiTsxWithSlots(pakkiI18n.tsx.userSaysSomethingSensitive({ name: NOTE_USER_MARKER }), { [NOTE_USER_MARKER]: userLink })
 			: noteCtx?.showSoftWordMutedWord !== true
-				? renderTemplatedUserLine(pakkiI18n.ts.userSaysSomething, '{name}', userLink)
-				: renderTemplatedUserLine(
-					pakkiI18n.ts.userSaysSomethingAbout.replace('{word}', formatMutedWords(muted)),
-					'{name}',
-					userLink,
+				? renderPakkiTsxWithSlots(pakkiI18n.tsx.userSaysSomething({ name: NOTE_USER_MARKER }), { [NOTE_USER_MARKER]: userLink })
+				: renderPakkiTsxWithSlots(
+					pakkiI18n.tsx.userSaysSomethingAbout({ name: NOTE_USER_MARKER, word: formatMutedWords(muted) }),
+					{ [NOTE_USER_MARKER]: userLink },
 				),
 	),
 	);
@@ -155,18 +150,19 @@ export function PakkiNoteRenoteHeader({
 		}),
 		h('i', { className: 'ti ti-repeat', style: { marginRight: '4px' } }),
 		h('span', { className: styles.renoteText },
-			renderTemplatedUserLine(
-				pakkiI18n.ts.renotedBy,
-				'{user}',
-				h('a', {
-					className: styles.renoteUserName,
-					href: renoteUserUrl,
-					onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => onNavigatePath(renoteUserUrl, ev),
-					onMouseEnter: noteCtx?.onUserPreviewEnter
-						? (ev: ReactMouseEvent<HTMLAnchorElement>) => noteCtx.onUserPreviewEnter?.(rawNote.userId, ev.currentTarget)
-						: undefined,
-					onMouseLeave: noteCtx?.onUserPreviewLeave ? () => noteCtx.onUserPreviewLeave?.() : undefined,
-				}, h(PakkiUserName, { user: rawNote.user })),
+			renderPakkiTsxWithSlots(
+				pakkiI18n.tsx.renotedBy({ user: NOTE_USER_MARKER }),
+				{
+					[NOTE_USER_MARKER]: h('a', {
+						className: styles.renoteUserName,
+						href: renoteUserUrl,
+						onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => onNavigatePath(renoteUserUrl, ev),
+						onMouseEnter: noteCtx?.onUserPreviewEnter
+							? (ev: ReactMouseEvent<HTMLAnchorElement>) => noteCtx.onUserPreviewEnter?.(rawNote.userId, ev.currentTarget)
+							: undefined,
+						onMouseLeave: noteCtx?.onUserPreviewLeave ? () => noteCtx.onUserPreviewLeave?.() : undefined,
+					}, h(PakkiUserName, { user: rawNote.user })),
+				},
 			),
 		),
 		h('div', { className: styles.renoteInfo },

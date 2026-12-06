@@ -7,7 +7,6 @@ import type {
 	ClipboardEvent as ReactClipboardEvent,
 	DragEvent as ReactDragEvent,
 	MouseEvent as ReactMouseEvent,
-	ReactNode,
 } from 'react';
 import * as mfm from 'mfm-js';
 import type * as Misskey from 'misskey-js';
@@ -18,7 +17,6 @@ import type { PakkiNoteVisibility, PakkiReactionAcceptance } from '../core/types
 import type { PakkiUploaderController } from '../drive/drive-types.js';
 import { pakkiPlayRippleEffect } from '../emoji/emoji-picker-controller.js';
 import { pakkiActions, pakkiAlert, pakkiConfirm } from '../overlays/PakkiOverlayHost.js';
-import { Fragment, h } from '../shell/h.js';
 import { recordPakkiHashtagHistory } from './autocomplete.js';
 import { extractPostFormMentions, isAnnoyingMfmText } from './composer-context.js';
 import type {
@@ -56,12 +54,6 @@ export type PakkiPostFormLiveState = {
 export function formatPastedFileTimestamp(date: Date, num: number): string {
 	const pad = (n: number) => String(n).padStart(2, '0');
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())} [${num}]`;
-}
-
-export function renderInlineTemplate(template: string, node: ReactNode): ReactNode {
-	const parts = template.split('{x}');
-	if (parts.length === 1) return template;
-	return h(Fragment, null, parts[0], node, parts.slice(1).join('{x}'));
 }
 
 export async function savePostFormServerDraft(

@@ -71,15 +71,15 @@ export function PakkiAdminJobQueueJob({
 	}, [job.data, job.id, settingsBridge]);
 
 	const tabs = useMemo<readonly PakkiTab<JobDetailTab>[]>(() => [
-		{ key: 'info', title: 'Info', icon: 'ti ti-info-circle' },
-		{ key: 'timeline', title: 'Timeline', icon: 'ti ti-timeline-event' },
+		{ key: 'info', title: pakkiI18n.ts.info, icon: 'ti ti-info-circle' },
+		{ key: 'timeline', title: pakkiI18n.ts.timeline, icon: 'ti ti-timeline-event' },
 		{ key: 'data', title: 'Data', icon: 'ti ti-package' },
-		...(canEdit ? [{ key: 'dataEdit' as const, title: 'Data (edit)', icon: 'ti ti-package' }] : []),
+		...(canEdit ? [{ key: 'dataEdit' as const, title: `${pakkiI18n.ts.edit}`, icon: 'ti ti-package' }] : []),
 		...(job.returnValue != null ? [{ key: 'result' as const, title: 'Result', icon: 'ti ti-check' }] : []),
 		...(Array.isArray(job.stacktrace) && job.stacktrace.length > 0
-			? [{ key: 'error' as const, title: 'Error', icon: 'ti ti-alert-triangle' }]
+			? [{ key: 'error' as const, title: pakkiI18n.ts.error, icon: 'ti ti-alert-triangle' }]
 			: []),
-		{ key: 'logs', title: 'Logs', icon: 'ti ti-logs' },
+		{ key: 'logs', title: pakkiI18n.ts.logs, icon: 'ti ti-logs' },
 	], [canEdit, job.returnValue, job.stacktrace]);
 
 	const timelineEvents = useMemo<PakkiTimelineEvent[]>(() => {
