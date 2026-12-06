@@ -55,6 +55,41 @@ export type PakkiSettingsInstanceInfo = {
 	swPublickey: string | null;
 };
 
+export type PakkiQrCodeOptions = {
+	size?: number;
+	margin?: number;
+	color?: string;
+	background?: string;
+	themeColor?: string | null;
+	logo?: {
+		imageUrl?: string | null;
+		useInstanceIcon?: boolean;
+		size?: number;
+		margin?: number;
+	};
+};
+
+export type PakkiQrScannerHandle = {
+	start: () => Promise<void>;
+	stop: () => void;
+	destroy: () => void;
+	setCamera: (cameraId: string) => Promise<void>;
+	hasFlash?: () => Promise<boolean>;
+	isFlashOn?: () => boolean;
+	turnFlashOn?: () => Promise<void>;
+	turnFlashOff?: () => Promise<void>;
+};
+
+export type PakkiQrScannerBridge = {
+	create: (
+		videoEl: HTMLVideoElement,
+		onDecode: (data: string) => void,
+		opts?: { onDecodeError?: (err: unknown) => void; overlay?: HTMLDivElement | null },
+	) => Promise<PakkiQrScannerHandle>;
+	listCameras: (requestLabels?: boolean) => Promise<Array<{ id: string; label: string }>>;
+	scanImage: (file: File | Blob) => Promise<string>;
+};
+
 export type PakkiSettingsHostBridge = {
 	prefs: {
 		get: <T = unknown>(key: string) => T;
@@ -96,11 +131,17 @@ export type PakkiSettingsHostBridge = {
 	signout: (showWaiting?: boolean) => Promise<void>;
 	authenticate: () => Promise<{ canceled: true; result?: undefined } | { canceled: false; password: string; token: string | null }>;
 	cropImageFile: (file: File | Blob, opts: { aspectRatio: number | null }) => Promise<File | Blob>;
-	renderQrCodeSvg: (text: string) => Promise<string>;
+	renderQrCodeSvg: (text: string, options?: PakkiQrCodeOptions) => Promise<string>;
 	webauthn: {
 		isSupported: () => boolean;
 		startRegistration: (optionsJSON: unknown) => Promise<unknown>;
+		startAuthentication?: (optionsJSON: unknown) => Promise<unknown>;
 	};
+	json5?: {
+		parse: (text: string) => unknown;
+		stringify: (value: unknown, space?: string | number) => string;
+	};
+	qrScanner?: PakkiQrScannerBridge;
 	triggerConfetti: (opts?: { duration?: number }) => void;
 	claimAchievement: (name: string) => void;
 	storagePersistence: {

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { createElement, useEffect, useMemo, useState } from 'react';
+import { createElement, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { markRaw, ref, shallowRef, unref, watchEffect } from 'vue';
 import type * as Misskey from 'misskey-js';
@@ -11,7 +11,7 @@ import { host as instanceHost, url as instanceUrl } from '@@/js/config.js';
 import { versatileLang } from '@@/js/intl-const.js';
 import { PakkiMfmProvider } from '@pakki/mfm/mfm-context.js';
 import type { PakkiMfmContextValue, PakkiMfmNavigationBehavior } from '@pakki/mfm/mfm-context.js';
-import { PakkiDriveProvider } from '@pakki/drive/PakkiDriveProvider.js';
+import { PakkiDriveProvider, emitPakkiDriveEvent } from '@pakki/drive/PakkiDriveProvider.js';
 import type { PakkiDriveContextValue } from '@pakki/drive/drive-types.js';
 import { PakkiNoteProvider } from '@pakki/note/note-context.js';
 import type { PakkiNoteContextValue, PakkiUrlPreviewSummary } from '@pakki/note/note-context.js';
@@ -46,7 +46,7 @@ import { getNoteClipMenu, getNoteMenu, getRenoteMenu } from '@/utility/get-note-
 import { fetchRemoteInstanceCached } from '@/utility/instance-info-cache.js';
 import { getType, isPreviewable } from '@/utility/lightbox.js';
 import { getProxiedImageUrl, getStaticImageUrl } from '@/utility/media-proxy.js';
-import { misskeyApi } from '@/utility/misskey-api.js';
+import { misskeyApi, misskeyApiGet } from '@/utility/misskey-api.js';
 import { pleaseLogin } from '@/utility/please-login.js';
 import { reactionPicker } from '@/utility/reaction-picker.js';
 import { getCachedThreadConversation } from '@/utility/thread-conversation-cache.js';
@@ -309,6 +309,7 @@ function trackProviderReactiveDeps(): void {
 
 export function PakkiFrontendProviders({ children }: { children?: ReactNode }) {
 	const [version, setVersion] = useState(0);
+	const suppressHostDriveEchoRef = useRef(false);
 	const settingsHandle = useMemo(() => createFrontendPakkiSettingsBridge(), []);
 
 	useEffect(() => {
@@ -316,6 +317,36 @@ export function PakkiFrontendProviders({ children }: { children?: ReactNode }) {
 			settingsHandle.dispose();
 		};
 	}, [settingsHandle]);
+
+	useEffect(() => {
+		const onCreated = (file: Misskey.entities.DriveFile) => {
+			if (!suppressHostDriveEchoRef.current) emitPakkiDriveEvent('driveFileCreated', file);
+		};
+		const onFilesUpdated = (files: Misskey.entities.DriveFile[]) => {
+			if (!suppressHostDriveEchoRef.current) emitPakkiDriveEvent('driveFilesUpdated', files);
+		};
+		const onFilesDeleted = (files: Misskey.entities.DriveFile[]) => {
+			if (!suppressHostDriveEchoRef.current) emitPakkiDriveEvent('driveFilesDeleted', files);
+		};
+		const onFoldersUpdated = (folders: Misskey.entities.DriveFolder[]) => {
+			if (!suppressHostDriveEchoRef.current) emitPakkiDriveEvent('driveFoldersUpdated', folders);
+		};
+		const onFoldersDeleted = (folders: Misskey.entities.DriveFolder[]) => {
+			if (!suppressHostDriveEchoRef.current) emitPakkiDriveEvent('driveFoldersDeleted', folders);
+		};
+		globalEvents.on('driveFileCreated', onCreated);
+		globalEvents.on('driveFilesUpdated', onFilesUpdated);
+		globalEvents.on('driveFilesDeleted', onFilesDeleted);
+		globalEvents.on('driveFoldersUpdated', onFoldersUpdated);
+		globalEvents.on('driveFoldersDeleted', onFoldersDeleted);
+		return () => {
+			globalEvents.off('driveFileCreated', onCreated);
+			globalEvents.off('driveFilesUpdated', onFilesUpdated);
+			globalEvents.off('driveFilesDeleted', onFilesDeleted);
+			globalEvents.off('driveFoldersUpdated', onFoldersUpdated);
+			globalEvents.off('driveFoldersDeleted', onFoldersDeleted);
+		};
+	}, []);
 
 	useEffect(() => {
 		let initialized = false;
@@ -372,6 +403,14 @@ export function PakkiFrontendProviders({ children }: { children?: ReactNode }) {
 				unmuteEmoji(resolveEmojiMuteKey(key));
 			},
 			onAddToEmojiPalette: addToEmojiPalette,
+			onEditEmoji: async (name: string) => {
+				const detailedEmoji = await misskeyApiGet('emoji', { name });
+				const { dispose } = await os.popupAsyncWithDialog(
+					import('@/pages/emoji-edit-dialog.vue').then((mod) => mod.default),
+					{ emoji: detailedEmoji },
+					{ closed: () => dispose() },
+				);
+			},
 			getProxiedImageUrl,
 			getStaticImageUrl,
 			fetchRemoteInstance: fetchRemoteInstanceCached,
@@ -405,6 +444,49 @@ export function PakkiFrontendProviders({ children }: { children?: ReactNode }) {
 			watermarkPresets: prefer.r.watermarkPresets.value,
 			defaultWatermarkPresetId: prefer.r.defaultWatermarkPresetId.value,
 			imageFramePresets: prefer.r.imageFramePresets.value,
+			onUploadFolderChanged: (folderId) => {
+				prefer.commit('uploadFolder', folderId);
+			},
+			onFileCreated: (file) => {
+				suppressHostDriveEchoRef.current = true;
+				try {
+					globalEvents.emit('driveFileCreated', file);
+				} finally {
+					suppressHostDriveEchoRef.current = false;
+				}
+			},
+			onFileUpdated: (file) => {
+				suppressHostDriveEchoRef.current = true;
+				try {
+					globalEvents.emit('driveFilesUpdated', [file]);
+				} finally {
+					suppressHostDriveEchoRef.current = false;
+				}
+			},
+			onFileDeleted: (fileId) => {
+				suppressHostDriveEchoRef.current = true;
+				try {
+					globalEvents.emit('driveFilesDeleted', [{ id: fileId } as Misskey.entities.DriveFile]);
+				} finally {
+					suppressHostDriveEchoRef.current = false;
+				}
+			},
+			onFolderUpdated: (folder) => {
+				suppressHostDriveEchoRef.current = true;
+				try {
+					globalEvents.emit('driveFoldersUpdated', [folder]);
+				} finally {
+					suppressHostDriveEchoRef.current = false;
+				}
+			},
+			onFolderDeleted: (folderId) => {
+				suppressHostDriveEchoRef.current = true;
+				try {
+					globalEvents.emit('driveFoldersDeleted', [{ id: folderId } as Misskey.entities.DriveFolder]);
+				} finally {
+					suppressHostDriveEchoRef.current = false;
+				}
+			},
 		};
 	}, [version]);
 
@@ -489,27 +571,30 @@ export function PakkiFrontendProviders({ children }: { children?: ReactNode }) {
 					note: rawNote,
 					translation: ref(null),
 					translating: ref(false),
+					currentClip: helpers.currentClip ?? null,
 				});
 				return convertVueMenuToPakkiMenu(menu, helpers);
 			},
-			onOpenNoteMenu: (anchorEl, rawNote, _helpers) => {
+			onOpenNoteMenu: (anchorEl, rawNote, helpers) => {
 				const { menu, cleanup } = getNoteMenu({
 					note: rawNote,
 					translation: ref(null),
 					translating: ref(false),
+					currentClip: helpers.currentClip ?? null,
 				});
 				void os.popupMenu(menu, anchorEl).finally(cleanup);
 			},
-			onOpenNoteContextMenu: (ev, rawNote, _helpers) => {
+			onOpenNoteContextMenu: (ev, rawNote, helpers) => {
 				const { menu, cleanup } = getNoteMenu({
 					note: rawNote,
 					translation: ref(null),
 					translating: ref(false),
+					currentClip: helpers.currentClip ?? null,
 				});
 				void os.contextMenu(menu, ev.nativeEvent as unknown as PointerEvent).finally(cleanup);
 			},
-			onOpenClipMenu: (anchorEl, rawNote) => {
-				void getNoteClipMenu({ note: rawNote }).then((menu) => os.popupMenu(menu, anchorEl));
+			onOpenClipMenu: (anchorEl, rawNote, currentClip) => {
+				void getNoteClipMenu({ note: rawNote, currentClip: currentClip ?? null }).then((menu) => os.popupMenu(menu, anchorEl));
 			},
 			onOpenRenoteMenu: (anchorEl, rawNote) => {
 				const { menu } = getRenoteMenu({

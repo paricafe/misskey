@@ -155,6 +155,34 @@ export type PakkiSnapshot = {
 	alwaysConfirmFollow?: boolean;
 	defaultFollowWithReplies?: boolean;
 	devMode?: boolean;
+	instanceVersion?: string;
+	requireSetup?: boolean;
+	entrancePageStyle?: 'classic' | 'simple';
+	showActivitiesForVisitor?: boolean;
+	showTimelineForVisitor?: boolean;
+	instanceDescription?: string | null;
+	instanceBackgroundImageUrl?: string | null;
+	instanceBannerUrl?: string | null;
+	approvalRequiredForSignup?: boolean;
+	emailRequiredForSignup?: boolean;
+	enableEmail?: boolean;
+	serverRules?: readonly string[];
+	tosUrl?: string | null;
+	privacyPolicyUrl?: string | null;
+	captcha?: PakkiCaptchaConfig;
+};
+
+export type PakkiCaptchaConfig = {
+	enableHcaptcha?: boolean;
+	hcaptchaSiteKey?: string | null;
+	enableMcaptcha?: boolean;
+	mcaptchaSiteKey?: string | null;
+	mcaptchaInstanceUrl?: string | null;
+	enableRecaptcha?: boolean;
+	recaptchaSiteKey?: string | null;
+	enableTurnstile?: boolean;
+	turnstileSiteKey?: string | null;
+	enableTestcaptcha?: boolean;
 };
 
 export type PakkiAttachedFile = {
@@ -327,6 +355,29 @@ export type PakkiBridgeActions = {
 	triggerConfetti?: (options?: { duration?: number }) => void;
 	claimAchievement?: (name: string) => void;
 	triggerHaptic?: () => void;
+	invalidateCache?: (name: 'userLists' | 'clips' | 'antennas' | 'favoritedClips' | 'favoritedChannels') => void;
+	getServerContextClip?: (clipId: string) => Misskey.entities.Clip | null;
+	loginWithToken?: (token: string, redirect?: string) => Promise<void>;
+	refreshInstanceMeta?: (force?: boolean) => Promise<Misskey.entities.MetaDetailed>;
+	loadAuthAccounts?: () => Promise<Array<{
+		id: string;
+		host: string;
+		username: string;
+		user?: Misskey.entities.MeDetailed | null;
+		token: string | null;
+	}>>;
+	addAccountWithSignin?: () => Promise<{ id: string; token: string } | null>;
+	addAccountWithSignup?: () => Promise<{ id: string; token: string } | null>;
+	openSigninWithDone?: (
+		onDone: (res: Misskey.entities.SigninFlowResponse & { finished: true }) => void | Promise<void>,
+	) => Promise<void>;
+	createMcaptchaReceiver?: (opts: {
+		siteKey: string;
+		instanceUrl: string;
+		onToken: (token: string) => void;
+	}) => Promise<{ destroy: () => void }>;
+	showSuspendedDialog?: () => Promise<void>;
+	displayUnicodeHost?: (asciiHost: string) => string;
 };
 
 export type PakkiBridge = {

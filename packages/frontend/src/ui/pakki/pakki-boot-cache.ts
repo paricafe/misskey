@@ -17,7 +17,7 @@ export function resolveBootUiMode(isSignedIn: boolean, baseUi: string | null = u
 	if (searchParams.has('zen')) {
 		return 'zen';
 	}
-	if (!isSignedIn) {
+	if (!isSignedIn && baseUi !== 'pakki' && baseUi !== 'pakki-standalone') {
 		return 'visitor';
 	}
 	return baseUi;

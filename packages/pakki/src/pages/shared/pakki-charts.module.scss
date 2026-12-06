@@ -1,0 +1,267 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.miniChart {
+	display: block;
+	overflow: visible;
+}
+
+.chartRoot {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	width: 100%;
+	min-width: 0;
+}
+
+.legendRow {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	align-items: center;
+}
+
+.legendBtn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 10px;
+	border: 1px solid var(--pakki-hairline, var(--MI_THEME-divider));
+	border-radius: 999px;
+	background: var(--pakki-surface, var(--MI_THEME-panel));
+	color: var(--MI_THEME-fg);
+	font-size: 12px;
+	line-height: 1.2;
+	font-variant-numeric: tabular-nums;
+	cursor: pointer;
+	transition: opacity 140ms ease, border-color 140ms ease, background-color 140ms ease;
+
+	&:hover {
+		border-color: var(--MI_THEME-accent);
+	}
+}
+
+.legendBtnHidden {
+	opacity: 0.45;
+}
+
+.legendSwatch {
+	width: 8px;
+	height: 8px;
+	border-radius: 999px;
+	flex: 0 0 auto;
+}
+
+.svgWrap {
+	position: relative;
+	width: 100%;
+	min-width: 0;
+}
+
+.lineSvg {
+	display: block;
+	width: 100%;
+	height: auto;
+	overflow: visible;
+	touch-action: pan-y;
+}
+
+.gridLine {
+	stroke: var(--pakki-hairline, var(--MI_THEME-divider));
+	stroke-width: 1;
+	stroke-dasharray: 3 3;
+}
+
+.guideLine {
+	stroke: var(--MI_THEME-fg);
+	stroke-opacity: 0.25;
+	stroke-width: 1;
+}
+
+.axisText {
+	fill: var(--pakki-fg-muted, var(--MI_THEME-fg));
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+}
+
+.readoutCard {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 14px;
+	padding: 8px 12px;
+	border-radius: var(--pakki-radius-sm, 8px);
+	background: var(--pakki-surface, var(--MI_THEME-panel));
+	border: 1px solid var(--pakki-hairline, var(--MI_THEME-divider));
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+
+.readoutLabel {
+	font-weight: 600;
+	color: var(--MI_THEME-fg);
+}
+
+.readoutItem {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	color: var(--pakki-fg-muted, var(--MI_THEME-fg));
+}
+
+.heatmapGridWrap {
+	width: 100%;
+	overflow-x: auto;
+	padding-bottom: 4px;
+}
+
+.heatmapSvg {
+	display: block;
+	width: 100%;
+	height: auto;
+	min-width: 280px;
+}
+
+.heatmapCell {
+	cursor: pointer;
+	transition: opacity 120ms ease, stroke 120ms ease;
+
+	&:focus-visible {
+		outline: none;
+		stroke: var(--MI_THEME-accent);
+		stroke-width: 1.5;
+	}
+}
+
+.heatmapFooter {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	color: var(--pakki-fg-muted, var(--MI_THEME-fg));
+}
+
+.scaleRow {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.scaleStep {
+	width: 11px;
+	height: 11px;
+	border-radius: 3px;
+}
+
+.doughnutWrap {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 16px;
+}
+
+.doughnutVisual {
+	position: relative;
+	width: 180px;
+	height: 180px;
+	flex: 0 0 auto;
+	margin: 0 auto;
+}
+
+.doughnutCenter {
+	position: absolute;
+	inset: 28px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	text-align: center;
+	pointer-events: none;
+	gap: 2px;
+}
+
+.doughnutValue {
+	font-size: 18px;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	color: var(--MI_THEME-fg);
+}
+
+.doughnutSub {
+	font-size: 11px;
+	color: var(--pakki-fg-muted, var(--MI_THEME-fg));
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.doughnutList {
+	flex: 1 1 220px;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	max-height: 220px;
+	overflow-y: auto;
+}
+
+.doughnutRow {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	width: 100%;
+	padding: 6px 10px;
+	border: 1px solid transparent;
+	border-radius: var(--pakki-radius-sm, 8px);
+	background: transparent;
+	color: var(--MI_THEME-fg);
+	font-size: 13px;
+	text-align: left;
+	cursor: pointer;
+	transition: background-color 140ms ease, border-color 140ms ease;
+
+	&:hover,
+	&:focus-visible {
+		background: var(--pakki-surface, var(--MI_THEME-panel));
+		border-color: var(--pakki-hairline, var(--MI_THEME-divider));
+		outline: none;
+	}
+}
+
+.doughnutRowName {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.doughnutRowCount {
+	flex: 0 0 auto;
+	font-variant-numeric: tabular-nums;
+	color: var(--pakki-fg-muted, var(--MI_THEME-fg));
+}
+
+.emptyBox {
+	padding: 20px 12px;
+	text-align: center;
+	font-size: 13px;
+	color: var(--pakki-fg-muted, var(--MI_THEME-fg));
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.legendBtn,
+	.heatmapCell,
+	.doughnutRow {
+		transition: none;
+	}
+}

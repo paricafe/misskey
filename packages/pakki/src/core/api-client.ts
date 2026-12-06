@@ -42,7 +42,12 @@ export class PakkiUploadAbortedError extends Error {
 }
 
 export type PakkiApiRuntime = {
-	request: <T = unknown>(endpoint: string, params?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
+	request: <T = unknown>(
+		endpoint: string,
+		params?: Record<string, unknown>,
+		signal?: AbortSignal,
+		tokenOverride?: string | null,
+	) => Promise<T>;
 	requestGet: <T = unknown>(endpoint: string, params?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 	uploadFile?: (file: File, folderId?: string | null) => Promise<Misskey.entities.DriveFile>;
 	uploadFileWithProgress?: (file: File | Blob, options?: PakkiUploadFileOptions) => PakkiUploadHandle;
@@ -127,14 +132,19 @@ function createNativeFallbackRuntime(): PakkiApiRuntime {
 			endpoint: string,
 			params: Record<string, unknown> = {},
 			signal?: AbortSignal,
+			tokenOverride?: string | null,
 		): Promise<T> => {
 			if (endpoint.includes('://')) {
 				throw new Error('invalid endpoint');
 			}
-			if (signal) {
-				const token = readStoredToken();
+			if (signal || tokenOverride !== undefined) {
+				const token = tokenOverride !== undefined ? tokenOverride : readStoredToken();
 				const body: Record<string, unknown> = { ...params };
-				if (token != null) body.i = token;
+				if (token != null && token !== '') {
+					body.i = token;
+				} else if (tokenOverride === null) {
+					delete body.i;
+				}
 				const res = await window.fetch(`${getOrigin()}/api/${endpoint}`, {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
@@ -290,8 +300,12 @@ export function pakkiApi<T = unknown>(
 	endpoint: string,
 	params?: Record<string, unknown>,
 	signal?: AbortSignal,
+	tokenOverride?: string | null,
 ): Promise<T> {
-	return getPakkiApiRuntime().request<T>(endpoint, params, signal);
+	const runtime = getPakkiApiRuntime();
+	return tokenOverride !== undefined
+		? runtime.request<T>(endpoint, params, signal, tokenOverride)
+		: runtime.request<T>(endpoint, params, signal);
 }
 
 export function pakkiApiGet<T = unknown>(

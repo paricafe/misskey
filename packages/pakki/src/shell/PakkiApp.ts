@@ -581,6 +581,24 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRoute
 		renderRouteProviders ? renderRouteProviders(children) : children
 	);
 
+	if (matchedReactRoute?.entry.chromeless) {
+		return h(PakkiHostProvider, { bridge },
+			wrapWithProviders(
+				h('div', {
+					className: cx(shellStyles.viewportRoot, shellStyles.chromelessRoot),
+					'data-pakki-viewport': snapshot.viewport,
+					'data-pakki-chromeless': 'true',
+				},
+				h('main', {
+					className: shellStyles.chromelessStage,
+					'data-pakki-react-route': matchedReactRoute.entry.id,
+				}, matchedReactRoute.entry.render(matchedReactRoute.params, matchedReactRoute.context)),
+				h(PakkiOverlayHost),
+				),
+			),
+		);
+	}
+
 	return h(PakkiHostProvider, { bridge },
 		wrapWithProviders(
 			h('div', {

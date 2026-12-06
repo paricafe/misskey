@@ -31,6 +31,7 @@ const INFINITE_SCROLL_THROTTLE_MS = 500;
 export type PakkiNotesTimelineProps = {
 	paginator: PakkiPaginatorHandle<Misskey.entities.Note>;
 	withControl?: boolean;
+	canSearch?: boolean;
 	pullToRefresh?: boolean;
 	direction?: 'down' | 'up';
 	noGap?: boolean;
@@ -43,6 +44,7 @@ export type PakkiNotesTimelineProps = {
 export function PakkiNotesTimeline({
 	paginator,
 	withControl = true,
+	canSearch = false,
 	pullToRefresh = true,
 	direction = 'down',
 	noGap = false,
@@ -272,7 +274,7 @@ export function PakkiNotesTimeline({
 		className: cx(styles.timelinePagination, className),
 		'data-pakki-notes-timeline': 'true',
 	},
-	withControl && h(PakkiPaginationControl, { paginator }),
+	withControl && h(PakkiPaginationControl, { paginator, canSearch }),
 	renderTimelineBody(),
 	);
 

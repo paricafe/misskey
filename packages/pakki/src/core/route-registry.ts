@@ -18,6 +18,7 @@ export type PakkiReactRouteEntry = {
 	match: (normalizedPath: string, fullPath: string) => Record<string, string> | null;
 	render: (params: Record<string, string>, context: PakkiReactRouteRenderContext) => ReactNode;
 	wide?: boolean;
+	chromeless?: boolean;
 };
 
 export type PakkiReactRouteMatch = {

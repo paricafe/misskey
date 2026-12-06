@@ -143,6 +143,7 @@ export type PakkiNoteContextValue = {
 	inTimeline?: boolean;
 	timelineWithSensitive?: boolean;
 	inChannelId?: string | null;
+	currentClip?: Misskey.entities.Clip | null;
 	hardMutedWords?: ReadonlyArray<string | string[]>;
 	defaultNoteVisibility?: (typeof Misskey.noteVisibilities)[number];
 	defaultNoteLocalOnly?: boolean;
@@ -155,11 +156,31 @@ export type PakkiNoteContextValue = {
 	onReply?: (note: Misskey.entities.Note) => void;
 	onQuote?: (note: Misskey.entities.Note) => void;
 	onOpenReactionPicker?: (anchorEl: HTMLElement | null, note: Misskey.entities.Note, onPick: (reaction: string) => void) => void;
-	onOpenNoteMenu?: (anchorEl: HTMLElement | null, note: Misskey.entities.Note, helpers: { translate: () => void }) => void;
-	onOpenNoteContextMenu?: (ev: ReactMouseEvent<HTMLElement>, note: Misskey.entities.Note, helpers: { translate: () => void }) => void;
-	getNoteMenuItems?: (note: Misskey.entities.Note, helpers: { translate: () => void }) => readonly PakkiMenuItemInput[];
-	onOpenNoteDrawer?: (originEl: HTMLElement, note: Misskey.entities.Note, helpers: { translate: () => void }, anchorX?: number) => void;
-	onOpenClipMenu?: (anchorEl: HTMLElement | null, note: Misskey.entities.Note) => void;
+	onOpenNoteMenu?: (
+		anchorEl: HTMLElement | null,
+		note: Misskey.entities.Note,
+		helpers: { translate: () => void; currentClip?: Misskey.entities.Clip | null },
+	) => void;
+	onOpenNoteContextMenu?: (
+		ev: ReactMouseEvent<HTMLElement>,
+		note: Misskey.entities.Note,
+		helpers: { translate: () => void; currentClip?: Misskey.entities.Clip | null },
+	) => void;
+	getNoteMenuItems?: (
+		note: Misskey.entities.Note,
+		helpers: { translate: () => void; currentClip?: Misskey.entities.Clip | null },
+	) => readonly PakkiMenuItemInput[];
+	onOpenNoteDrawer?: (
+		originEl: HTMLElement,
+		note: Misskey.entities.Note,
+		helpers: { translate: () => void; currentClip?: Misskey.entities.Clip | null },
+		anchorX?: number,
+	) => void;
+	onOpenClipMenu?: (
+		anchorEl: HTMLElement | null,
+		note: Misskey.entities.Note,
+		currentClip?: Misskey.entities.Clip | null,
+	) => void;
 	onOpenRenoteMenu?: (anchorEl: HTMLElement | null, rawNote: Misskey.entities.Note, appearNote: Misskey.entities.Note) => void;
 	onTranslateNote?: (noteId: string, targetLang: string) => Promise<Misskey.entities.NotesTranslateResponse>;
 	onPlayRipple?: (targetEl: HTMLElement) => void;

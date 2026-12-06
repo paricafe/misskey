@@ -13,6 +13,22 @@
 	--pakki-drawer-w: 300px;
 }
 
+.chromelessRoot {
+	overflow-y: auto;
+	overflow-x: clip;
+	overscroll-behavior-y: auto;
+	background: var(--MI_THEME-bg);
+	color: var(--MI_THEME-fg);
+}
+
+.chromelessStage {
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	min-height: 100dvh;
+	box-sizing: border-box;
+}
+
 @media (max-width: 719.98px) {
 	.viewportRoot {
 		--pakki-drawer-w: min(296px, 80vw);

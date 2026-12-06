@@ -4,7 +4,8 @@
  */
 
 import { defineAsyncComponent, watch, watchEffect } from 'vue';
-import { host as instanceHost, instanceName as configInstanceName, ui } from '@@/js/config.js';
+import { host as instanceHost, instanceName as configInstanceName, ui, version as configVersion } from '@@/js/config.js';
+import { toUnicode } from 'punycode.js';
 import { classifyViewport, isTimelinePath } from '@pakki/shell/layout-rules.js';
 import {
 	addItemToPrimaryNav,
@@ -38,7 +39,7 @@ import type {
 } from '@pakki/core/types.js';
 import { hasWithReplies, isBasicTimeline } from '@/timelines.js';
 import { $i, incNotesCount } from '@/i.js';
-import { instance } from '@/instance.js';
+import { fetchInstance, instance } from '@/instance.js';
 import { i18n } from '@/i18n.js';
 import { store } from '@/store.js';
 import { prefer } from '@/preferences.js';
@@ -51,6 +52,7 @@ import {
 	getAccounts,
 	getAccountWithSigninDialog,
 	getAccountWithSignupDialog,
+	login,
 	refreshCurrentAccount,
 	switchAccount,
 	updateCurrentAccount,
@@ -60,7 +62,13 @@ import { emojiPicker } from '@/utility/emoji-picker.js';
 import { openInstanceMenu } from '@/ui/_common_/common.js';
 import { openAntennasMenu, openListsMenu } from '@/ui/timeline-menus.js';
 import { canAccessDirectMessages } from '@/utility/direct-message.js';
-import { antennasCache, userListsCache } from '@/cache.js';
+import {
+	antennasCache,
+	clipsCache,
+	favoritedChannelsCache,
+	favoritedClipsCache,
+	userListsCache,
+} from '@/cache.js';
 import { clearCache } from '@/utility/clear-cache.js';
 import { deviceKind } from '@/utility/device-kind.js';
 import { isPreviewMode as isThemePreviewMode } from '@/theme.js';
@@ -72,6 +80,7 @@ import { claimAchievement } from '@/utility/achievements.js';
 import type { ACHIEVEMENT_TYPES } from '@/utility/achievements.js';
 import { confetti } from '@/utility/confetti.js';
 import { pleaseLogin } from '@/utility/please-login.js';
+import { showSuspendedDialog } from '@/utility/show-suspended-dialog.js';
 import * as sound from '@/utility/sound.js';
 
 function resolveConnectedAnchor(anchorEl: HTMLElement | null): HTMLElement | null {
@@ -205,6 +214,32 @@ export function createPakkiBridge(options: {
 			alwaysConfirmFollow: prefer.r.alwaysConfirmFollow.value,
 			defaultFollowWithReplies: prefer.r.defaultFollowWithReplies.value,
 			devMode: prefer.r.devMode.value,
+			instanceVersion: configVersion,
+			requireSetup: Boolean(instance.requireSetup),
+			entrancePageStyle: (instance.clientOptions?.entrancePageStyle ?? 'classic') as 'classic' | 'simple',
+			showActivitiesForVisitor: Boolean(instance.clientOptions?.showActivitiesForVisitor),
+			showTimelineForVisitor: Boolean(instance.clientOptions?.showTimelineForVisitor),
+			instanceDescription: instance.description ?? null,
+			instanceBackgroundImageUrl: instance.backgroundImageUrl ?? null,
+			instanceBannerUrl: instance.bannerUrl ?? null,
+			approvalRequiredForSignup: Boolean(instance.approvalRequiredForSignup),
+			emailRequiredForSignup: Boolean(instance.emailRequiredForSignup),
+			enableEmail: Boolean(instance.enableEmail),
+			serverRules: instance.serverRules ?? [],
+			tosUrl: instance.tosUrl ?? null,
+			privacyPolicyUrl: instance.privacyPolicyUrl ?? null,
+			captcha: {
+				enableHcaptcha: Boolean(instance.enableHcaptcha),
+				hcaptchaSiteKey: instance.hcaptchaSiteKey ?? null,
+				enableMcaptcha: Boolean(instance.enableMcaptcha),
+				mcaptchaSiteKey: instance.mcaptchaSiteKey ?? null,
+				mcaptchaInstanceUrl: instance.mcaptchaInstanceUrl ?? null,
+				enableRecaptcha: Boolean(instance.enableRecaptcha),
+				recaptchaSiteKey: instance.recaptchaSiteKey ?? null,
+				enableTurnstile: Boolean(instance.enableTurnstile),
+				turnstileSiteKey: instance.turnstileSiteKey ?? null,
+				enableTestcaptcha: Boolean(instance.enableTestcaptcha),
+			},
 		};
 	};
 
@@ -268,6 +303,27 @@ export function createPakkiBridge(options: {
 		void instance.policies?.gtlAvailable;
 		void instance.policies?.canSearchNotes;
 		void instance.policies?.canSearchUsers;
+		void instance.requireSetup;
+		void instance.clientOptions;
+		void instance.description;
+		void instance.backgroundImageUrl;
+		void instance.bannerUrl;
+		void instance.approvalRequiredForSignup;
+		void instance.emailRequiredForSignup;
+		void instance.enableEmail;
+		void instance.serverRules;
+		void instance.tosUrl;
+		void instance.privacyPolicyUrl;
+		void instance.enableHcaptcha;
+		void instance.hcaptchaSiteKey;
+		void instance.enableMcaptcha;
+		void instance.mcaptchaSiteKey;
+		void instance.mcaptchaInstanceUrl;
+		void instance.enableRecaptcha;
+		void instance.recaptchaSiteKey;
+		void instance.enableTurnstile;
+		void instance.turnstileSiteKey;
+		void instance.enableTestcaptcha;
 		if ($i) {
 			void $i.name;
 			void $i.avatarUrl;
@@ -789,6 +845,77 @@ export function createPakkiBridge(options: {
 		claimAchievement: (name) => {
 			void claimAchievement(name as (typeof ACHIEVEMENT_TYPES)[number]);
 		},
+		invalidateCache: (name) => {
+			switch (name) {
+				case 'userLists':
+					userListsCache.delete();
+					return;
+				case 'clips':
+					clipsCache.delete();
+					return;
+				case 'antennas':
+					antennasCache.delete();
+					return;
+				case 'favoritedClips':
+					favoritedClipsCache.delete();
+					return;
+				case 'favoritedChannels':
+					favoritedChannelsCache.delete();
+					return;
+			}
+		},
+		getServerContextClip: (clipId) => {
+			return serverContext?.clip?.id === clipId ? serverContext.clip : null;
+		},
+		loginWithToken: async (token, redirect) => {
+			await login(token, redirect);
+		},
+		refreshInstanceMeta: async (force) => {
+			return await fetchInstance(force);
+		},
+		loadAuthAccounts: async () => {
+			return await getAccounts();
+		},
+		addAccountWithSignin: async () => {
+			return await getAccountWithSigninDialog();
+		},
+		addAccountWithSignup: async () => {
+			return await getAccountWithSignupDialog();
+		},
+		openSigninWithDone: async (onDone) => {
+			await new Promise<void>((resolve) => {
+				const { dispose } = os.popup(defineAsyncComponent(() => import('@/components/MkSigninDialog.vue')), {
+					autoSet: false,
+				}, {
+					done: async (res: Misskey.entities.SigninFlowResponse & { finished: true }) => {
+						await onDone(res);
+					},
+					closed: () => {
+						dispose();
+						resolve();
+					},
+				});
+			});
+		},
+		createMcaptchaReceiver: async (opts) => {
+			const { default: Receiver } = await import('@mcaptcha/core-glue');
+			const receiver = new Receiver({
+				siteKey: {
+					key: opts.siteKey,
+					instanceUrl: new URL(opts.instanceUrl),
+				},
+			}, (token: string) => {
+				opts.onToken(token);
+			});
+			receiver.listen();
+			return {
+				destroy: () => receiver.destroy(),
+			};
+		},
+		showSuspendedDialog: async () => {
+			await showSuspendedDialog();
+		},
+		displayUnicodeHost: (asciiHost) => toUnicode(asciiHost),
 	};
 
 	return {

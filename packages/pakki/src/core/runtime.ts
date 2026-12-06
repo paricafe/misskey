@@ -106,6 +106,10 @@ const explicitFallbackTsx: Record<string, unknown> = {
 	_announcement: {
 		readConfirmText: ({ title }: { readonly title: string | number }) => `Mark "${title}" as read`,
 	},
+	_auth: {
+		permission: ({ name }: { readonly name: string | number }) => `${name}`,
+		shareAccess: ({ name }: { readonly name: string | number }) => `${name} wants access to your account`,
+	},
 	_cw: {
 		chars: ({ count }: { readonly count: string | number }) => `${count} chars`,
 		files: ({ count }: { readonly count: string | number }) => `${count} files`,
@@ -133,6 +137,12 @@ const explicitFallbackTsx: Record<string, unknown> = {
 		totalVotes: ({ n }: { readonly n: string | number }) => `${n} votes`,
 		votesCount: ({ n }: { readonly n: string | number }) => `${n}`,
 	},
+	_qr: {
+		shareTitle: ({ name, acct }: { readonly name: string | number; readonly acct: string | number }) => `${name} (${acct})`,
+	},
+	_signup: {
+		emailSent: ({ email }: { readonly email: string | number }) => `Confirmation email sent to ${email}`,
+	},
 	_timeIn: {
 		years: ({ n }: { readonly n: string | number }) => `in ${n}y`,
 		months: ({ n }: { readonly n: string | number }) => `in ${n}mo`,
@@ -148,14 +158,23 @@ const explicitFallbackTsx: Record<string, unknown> = {
 		savedXPercent: ({ x }: { readonly x: string | number }) => `Saved ${x}%`,
 	},
 	cancelFollowRequestConfirm: ({ name }: { readonly name: string | number }) => `Cancel follow request to ${name}?`,
+	channelArchiveConfirmTitle: ({ name }: { readonly name: string | number }) => `Archive "${name}"?`,
+	clickToFinishEmailVerification: ({ email }: { readonly email: string | number }) => `Confirm email for ${email}`,
 	deleteAreYouSure: ({ x }: { readonly x: string | number }) => `Delete "${x}"?`,
 	driveFileDeleteConfirm: ({ name }: { readonly name: string | number }) => `Delete "${name}"?`,
 	followConfirm: ({ name }: { readonly name: string | number }) => `Follow ${name}?`,
 	muteX: ({ x }: { readonly x: string | number }) => `Mute ${x}?`,
+	nNotes: ({ n }: { readonly n: string | number }) => `${n} notes`,
+	nUsers: ({ n }: { readonly n: string | number }) => `${n} users`,
 	nUsersMentioned: ({ n }: { readonly n: string | number }) => `${n}`,
 	noteOf: ({ user }: { readonly user: string | number }) => `Note by ${user}`,
+	poweredByMisskeyDescription: ({ name }: { readonly name: string | number }) => `${name} is powered by Misskey`,
 	reactAreYouSure: ({ emoji }: { readonly emoji: string | number }) => `React with "${emoji}"?`,
+	recentNDays: ({ n }: { readonly n: string | number }) => `${n}d`,
+	recentNHours: ({ n }: { readonly n: string | number }) => `${n}h`,
+	rejectFollowRequestConfirm: ({ name }: { readonly name: string | number }) => `Reject follow request from ${name}?`,
 	remainingN: ({ n }: { readonly n: string | number }) => `Remaining: ${n}`,
+	removeAreYouSure: ({ x }: { readonly x: string | number }) => `Remove "${x}"?`,
 	translatedFrom: ({ x }: { readonly x: string | number }) => `Translated from ${x}`,
 	unfollowConfirm: ({ name }: { readonly name: string | number }) => `Unfollow ${name}?`,
 	unmuteX: ({ x }: { readonly x: string | number }) => `Unmute ${x}?`,

@@ -31,13 +31,14 @@ import { getDirectMessageOtherIds, makeDirectConversationPath } from '@/utility/
 import { unisonReload } from '@/utility/unison-reload.js';
 import { isBirthday } from '@/utility/is-birthday.js';
 import { preloadInteractiveComponents } from '@/utility/interactive-components.js';
+import { isPakkiUiMode } from '@/ui/ui-modes.js';
 
 export async function mainBoot() {
 	const { isClientUpdated, lastVersion } = await common(async () => {
 		let uiStyle = ui;
 		const searchParams = new URLSearchParams(window.location.search);
 
-		if (!$i) uiStyle = 'visitor';
+		if (!$i && !isPakkiUiMode(ui) && ui !== 'pakki-standalone') uiStyle = 'visitor';
 
 		if (searchParams.has('zen')) uiStyle = 'zen';
 		if (uiStyle === 'deck' && prefer.s['deck.useSimpleUiForNonRootPages'] && window.location.pathname !== '/') uiStyle = 'zen';

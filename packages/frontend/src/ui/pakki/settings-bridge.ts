@@ -5,13 +5,16 @@
 
 import { defineAsyncComponent, isRef, watch } from 'vue';
 import type * as Misskey from 'misskey-js';
+import JSON5 from 'json5';
+import tinycolor from 'tinycolor2';
 import { qrcode } from 'etiket/qr';
-import { browserSupportsWebAuthn, startRegistration } from '@simplewebauthn/browser';
-import { hostname, instanceName as configInstanceName, isSafeMode, langs, port, ui } from '@@/js/config.js';
+import { browserSupportsWebAuthn, startAuthentication, startRegistration } from '@simplewebauthn/browser';
+import { hostname, instanceName as configInstanceName, isSafeMode, langs, port, ui, url as configUrl } from '@@/js/config.js';
 import { filterSettingsSearchIndexForPakki, isPakkiLockedPrefKey } from '@pakki/core/pakki-locks.js';
 import type {
 	PakkiAccountDetails,
 	PakkiPushNotificationStatus,
+	PakkiQrCodeOptions,
 	PakkiSettingsAnchor,
 	PakkiSettingsHostBridge,
 	PakkiSettingsSearchIndexItem,
@@ -53,6 +56,7 @@ import { emojiPicker } from '@/utility/emoji-picker.js';
 import { encodePushSubscriptionKey } from '@/utility/encode-push-subscription-key.js';
 import { genSearchIndexes } from '@/utility/inapp-search.js';
 import { isDeviceDarkmode } from '@/utility/is-device-darkmode.js';
+import { getStaticImageUrl } from '@/utility/media-proxy.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { qrOptions } from '@/utility/qr-code.js';
 import { suggestReload } from '@/utility/reload-suggest.js';
@@ -329,17 +333,82 @@ export function createFrontendPakkiSettingsBridge(): FrontendPakkiSettingsBridge
 		cropImageFile: async (file, opts) => {
 			return await os.cropImageFile(file, opts);
 		},
-		renderQrCodeSvg: async (text: string) => {
+		renderQrCodeSvg: async (text: string, options?: PakkiQrCodeOptions) => {
+			if (!options) {
+				return qrcode(text, {
+					...qrOptions,
+					color: '#000',
+					background: 'transparent',
+				});
+			}
+			const baseColor = tinycolor(options.themeColor ?? instance.themeColor ?? '#86b300');
+			const hsl = baseColor.toHsl();
+			const resolvedColor = options.color ?? tinycolor(`hsl(${hsl.h}, 100, 18)`).toRgbString();
+			const resolvedBackground = options.background ?? tinycolor(`hsl(${hsl.h}, 100, 97)`).toRgbString();
+			const logoImageUrl = options.logo?.imageUrl
+				?? (options.logo?.useInstanceIcon
+					? (instance.iconUrl ? getStaticImageUrl(instance.iconUrl) : `${configUrl}/favicon.ico`)
+					: undefined);
 			return qrcode(text, {
 				...qrOptions,
-				color: '#000',
-				background: 'transparent',
+				size: options.size ?? qrOptions.size,
+				margin: options.margin ?? qrOptions.margin,
+				color: resolvedColor,
+				background: resolvedBackground,
+				...(logoImageUrl ? {
+					logo: {
+						imageUrl: logoImageUrl,
+						size: options.logo?.size ?? 0.25,
+						margin: options.logo?.margin ?? 16,
+					},
+				} : {}),
 			});
 		},
 		webauthn: {
 			isSupported: () => browserSupportsWebAuthn(),
 			startRegistration: async (optionsJSON) => {
 				return await startRegistration({ optionsJSON: optionsJSON as never });
+			},
+			startAuthentication: async (optionsJSON) => {
+				return await startAuthentication({ optionsJSON: optionsJSON as never });
+			},
+		},
+		json5: {
+			parse: (text) => JSON5.parse(text),
+			stringify: (value, space) => JSON5.stringify(value, null, space),
+		},
+		qrScanner: {
+			create: async (videoEl, onDecode, opts) => {
+				const { default: QrScanner } = await import('qr-scanner');
+				const scanner = new QrScanner(
+					videoEl,
+					(result) => onDecode(typeof result === 'string' ? result : result.data),
+					{
+						highlightScanRegion: true,
+						highlightCodeOutline: true,
+						overlay: opts?.overlay ?? undefined,
+						onDecodeError: opts?.onDecodeError,
+					},
+				);
+				return {
+					start: async () => { await scanner.start(); },
+					stop: () => { scanner.stop(); },
+					destroy: () => { scanner.destroy(); },
+					setCamera: async (cameraId) => { await scanner.setCamera(cameraId); },
+					hasFlash: async () => await scanner.hasFlash(),
+					isFlashOn: () => scanner.isFlashOn(),
+					turnFlashOn: async () => { await scanner.turnFlashOn(); },
+					turnFlashOff: async () => { await scanner.turnFlashOff(); },
+				};
+			},
+			listCameras: async (requestLabels = true) => {
+				const { default: QrScanner } = await import('qr-scanner');
+				return await QrScanner.listCameras(requestLabels);
+			},
+			scanImage: async (file) => {
+				const { default: QrScanner } = await import('qr-scanner');
+				const res = await QrScanner.scanImage(file, { returnDetailedScanResult: true });
+				return res.data;
 			},
 		},
 		triggerConfetti: (opts) => {

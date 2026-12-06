@@ -736,6 +736,7 @@ export function usePakkiNoteController({
 		if (mock) return;
 		const helpers = {
 			translate: () => { void handleTranslate(); },
+			currentClip: noteCtx?.currentClip ?? null,
 		};
 		const originEl = originOverrideEl ?? (embeddedInThread ? articleElRef.current : rootElRef.current);
 		if (originEl && noteCtx?.onOpenNoteDrawer) {
@@ -760,12 +761,13 @@ export function usePakkiNoteController({
 		}
 		noteCtx?.onOpenNoteMenu?.(menuButtonRef.current, rawNote, {
 			translate: () => { void handleTranslate(); },
+			currentClip: noteCtx?.currentClip ?? null,
 		});
 	}, [handleTranslate, isPakkiUi, mock, noteCtx, openPakkiNoteDrawer, rawNote]);
 
 	const handleClip = useCallback(() => {
 		if (mock) return;
-		noteCtx?.onOpenClipMenu?.(clipButtonRef.current, rawNote);
+		noteCtx?.onOpenClipMenu?.(clipButtonRef.current, rawNote, noteCtx?.currentClip ?? null);
 	}, [mock, noteCtx, rawNote]);
 
 	const handleShowRenoteMenu = useCallback(() => {
@@ -826,6 +828,7 @@ export function usePakkiNoteController({
 		}
 		noteCtx?.onOpenNoteContextMenu?.(ev, rawNote, {
 			translate: () => { void handleTranslate(); },
+			currentClip: noteCtx?.currentClip ?? null,
 		});
 	}, [handleTranslate, isPakkiUi, mock, noteCtx, openPakkiNoteDrawer, openReactionPicker, rawNote]);
 

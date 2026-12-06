@@ -131,8 +131,13 @@ function handleHostStreamConnected() {
 }
 
 setPakkiApiRuntime({
-	request: <T = unknown>(endpoint: string, params: Record<string, unknown> = {}, signal?: AbortSignal): Promise<T> => (
-		misskeyApi(endpoint as keyof Misskey.Endpoints, { ...params } as never, undefined, signal) as Promise<T>
+	request: <T = unknown>(
+		endpoint: string,
+		params: Record<string, unknown> = {},
+		signal?: AbortSignal,
+		tokenOverride?: string | null,
+	): Promise<T> => (
+		misskeyApi(endpoint as keyof Misskey.Endpoints, { ...params } as never, tokenOverride, signal) as Promise<T>
 	),
 	requestGet: <T = unknown>(endpoint: string, params: Record<string, unknown> = {}): Promise<T> => (
 		misskeyApiGet(endpoint as keyof Misskey.Endpoints, { ...params } as never) as Promise<T>
