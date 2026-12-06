@@ -354,6 +354,7 @@ window.document.documentElement.style.scrollBehavior = 'auto';
 	display: block;
 	width: 100%;
 	aspect-ratio: 1;
+	transition: transform var(--MI-dur-instant) var(--MI-ease-out), color var(--MI-dur-fast) var(--MI-ease-out);
 }
 
 .sideMenuTop {
@@ -381,6 +382,7 @@ window.document.documentElement.style.scrollBehavior = 'auto';
 	display: inline-block;
 	height: 100%;
 	aspect-ratio: 1;
+	transition: transform var(--MI-dur-instant) var(--MI-ease-out), color var(--MI-dur-fast) var(--MI-ease-out);
 }
 
 .bottomMenuLeft {

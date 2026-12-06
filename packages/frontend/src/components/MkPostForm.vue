@@ -1860,12 +1860,14 @@ defineExpose({
 	box-sizing: border-box;
 	color: var(--MI_THEME-fgOnAccent);
 	background: linear-gradient(90deg, var(--MI_THEME-buttonGradateA), var(--MI_THEME-buttonGradateB));
+	transition: filter var(--MI-dur-fast) var(--MI-ease-out), transform var(--MI-dur-instant) var(--MI-ease-out);
 }
 
 .headerRightItem {
 	margin: 0;
 	padding: 8px;
 	border-radius: 6px;
+	transition: background-color var(--MI-dur-fast) var(--MI-ease-out), color var(--MI-dur-fast) var(--MI-ease-out), transform var(--MI-dur-instant) var(--MI-ease-out);
 
 	&:hover {
 		background: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.05));
@@ -2081,6 +2083,7 @@ html[data-color-scheme=light] .preview {
 	width: auto;
 	height: 100%;
 	border-radius: 6px;
+	transition: background-color var(--MI-dur-fast) var(--MI-ease-out), color var(--MI-dur-fast) var(--MI-ease-out), transform var(--MI-dur-instant) var(--MI-ease-out);
 
 	&:hover {
 		background: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.05));

@@ -259,6 +259,7 @@ defineExpose({
 	&.focused {
 		> .inputCore {
 			border-color: var(--MI_THEME-accent) !important;
+			box-shadow: 0 0 0 2px color-mix(in srgb, var(--MI_THEME-accent) 22%, transparent);
 		}
 	}
 
@@ -290,7 +291,7 @@ defineExpose({
 	outline: none;
 	box-shadow: none;
 	box-sizing: border-box;
-	transition: border-color 0.1s ease-out;
+	transition: border-color var(--MI-dur-fast) var(--MI-ease-out), box-shadow var(--MI-dur-fast) var(--MI-ease-out);
 
 	&:hover {
 		border-color: var(--MI_THEME-inputBorderHover) !important;

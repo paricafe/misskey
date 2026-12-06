@@ -225,6 +225,7 @@ onUnmounted(() => {
 	box-sizing: border-box;
 	position: relative;
 	border-radius: 5px;
+	transition: background-color var(--MI-dur-fast) var(--MI-ease-out), color var(--MI-dur-fast) var(--MI-ease-out), transform var(--MI-dur-instant) var(--MI-ease-out);
 
 	&:hover {
 		background: rgba(0, 0, 0, 0.05);

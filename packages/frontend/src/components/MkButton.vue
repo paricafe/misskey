@@ -24,6 +24,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { nextTick, computed, onMounted, useTemplateRef } from 'vue';
 import MkA from '@/components/global/MkA.vue';
 import type { MkABehavior } from '@/components/global/MkA.vue';
+import { prefer } from '@/preferences.js';
 
 const props = defineProps<{
 	type?: 'button' | 'submit' | 'reset' | 'a' | 'routerLink';
@@ -99,15 +100,19 @@ function calcCircleScale(boxW: number, boxH: number, circleCenterX: number, circ
 }
 
 function onMousedown(evt: MouseEvent): void {
+	if (prefer.s.animation === false) return;
 	const target = evt.target! as HTMLElement;
+	const rippleEl = ripples.value;
+	if (rippleEl == null) return;
 	const rect = target.getBoundingClientRect();
 
 	const ripple = window.document.createElement('div');
-	ripple.classList.add(ripples.value!.dataset.childrenClass!);
+	if (typeof ripple.animate !== 'function') return;
+	ripple.classList.add(rippleEl.dataset.childrenClass!);
 	ripple.style.top = (evt.clientY - rect.top - 1).toString() + 'px';
 	ripple.style.left = (evt.clientX - rect.left - 1).toString() + 'px';
 
-	ripples.value!.appendChild(ripple);
+	rippleEl.appendChild(ripple);
 
 	const circleCenterX = evt.clientX - rect.left;
 	const circleCenterY = evt.clientY - rect.top;
@@ -117,8 +122,8 @@ function onMousedown(evt: MouseEvent): void {
 	ripple.animate({
 		transform: ['scale(1)', `scale(${scale / 2})`],
 	}, {
-		duration: 500,
-		easing: 'cubic-bezier(0,.5,0,1)',
+		duration: 420,
+		easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
 		fill: 'forwards',
 	});
 
@@ -126,8 +131,8 @@ function onMousedown(evt: MouseEvent): void {
 	ripple.animate({
 		opacity: [1, 0],
 	}, {
-		delay: 1000,
-		duration: 1000,
+		delay: 600,
+		duration: 600,
 		easing: 'ease',
 		fill: 'forwards',
 	}).finished.then(removeRipple, removeRipple);
@@ -151,7 +156,7 @@ function onMousedown(evt: MouseEvent): void {
 	border-radius: 5px;
 	overflow: clip;
 	box-sizing: border-box;
-	transition: background 0.1s ease;
+	transition: background-color var(--MI-dur-fast) var(--MI-ease-out), transform var(--MI-dur-instant) var(--MI-ease-out), box-shadow var(--MI-dur-fast) var(--MI-ease-out);
 
 	&:hover {
 		text-decoration: none;

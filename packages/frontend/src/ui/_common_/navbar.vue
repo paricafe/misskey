@@ -465,6 +465,7 @@ function menuEdit() {
 			bottom: 0;
 			border-radius: 999px;
 			background: linear-gradient(90deg, var(--MI_THEME-buttonGradateA), var(--MI_THEME-buttonGradateB));
+			transition: background var(--MI-dur-fast) var(--MI-ease-out), transform var(--MI-dur-instant) var(--MI-ease-out);
 		}
 
 		&:focus-visible {
@@ -545,6 +546,7 @@ function menuEdit() {
 		text-align: left;
 		box-sizing: border-box;
 		color: var(--MI_THEME-navFg);
+		transition: color var(--MI-dur-fast) var(--MI-ease-out), transform var(--MI-dur-instant) var(--MI-ease-out);
 
 		&:hover {
 			text-decoration: none;

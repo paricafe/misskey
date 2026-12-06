@@ -732,6 +732,7 @@ const keymap = {
 	margin: 0;
 	padding: 8px;
 	color: color-mix(in srgb, var(--MI_THEME-panel), var(--MI_THEME-fg) 70%);
+	transition: color var(--MI-dur-instant) var(--MI-ease-out), transform var(--MI-dur-instant) var(--MI-ease-out);
 
 	&:not(:last-child) {
 		margin-right: 1.5em;

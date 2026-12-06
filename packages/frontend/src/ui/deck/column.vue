@@ -414,6 +414,7 @@ function onDrop(ev: DragEvent) {
 	background: var(--MI_THEME-panelHeaderBg);
 	cursor: pointer;
 	user-select: none;
+	transition: background-color var(--MI-dur-fast) var(--MI-ease-out), color var(--MI-dur-fast) var(--MI-ease-out);
 }
 
 @container style(--MI_THEME-panelHeaderBg: var(--MI_THEME-panel)) {
@@ -454,6 +455,7 @@ function onDrop(ev: DragEvent) {
 	z-index: 1;
 	width: var(--deckColumnHeaderHeight);
 	line-height: var(--deckColumnHeaderHeight);
+	transition: color var(--MI-dur-fast) var(--MI-ease-out), transform var(--MI-dur-instant) var(--MI-ease-out);
 }
 
 .toggleActive {
@@ -469,6 +471,11 @@ function onDrop(ev: DragEvent) {
 	cursor: move;
 	user-select: none;
 	opacity: 0.5;
+	transition: opacity var(--MI-dur-fast) var(--MI-ease-out);
+
+	&:hover {
+		opacity: 0.9;
+	}
 }
 
 .menu {

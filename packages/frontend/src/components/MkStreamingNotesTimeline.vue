@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <component :is="prefer.s.enablePullToRefresh ? MkPullToRefresh : 'div'" :refresher="() => reloadTimeline()">
-	<MkLoading v-if="paginator.fetching.value"/>
+	<MkSkeletonNote v-if="paginator.fetching.value" :count="5"/>
 
 	<MkError v-else-if="paginator.error.value" @retry="paginator.init()"/>
 
@@ -68,6 +68,7 @@ import { instance } from '@/instance.js';
 import { prefer } from '@/preferences.js';
 import { store } from '@/store.js';
 import MkNote from '@/components/MkNote.vue';
+import MkSkeletonNote from '@/components/MkSkeletonNote.vue';
 import MkVirtualList from '@/components/MkVirtualList.vue';
 import MkButton from '@/components/MkButton.vue';
 import { i18n } from '@/i18n.js';

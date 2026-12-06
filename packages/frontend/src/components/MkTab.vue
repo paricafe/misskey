@@ -50,6 +50,7 @@ function update(key: T['key']) {
 	flex: 1;
 	padding: 10px 8px;
 	border-radius: 999px;
+	transition: color var(--MI-dur-fast) var(--MI-ease-out), background-color var(--MI-dur-fast) var(--MI-ease-out), transform var(--MI-dur-instant) var(--MI-ease-out);
 
 	&:disabled {
 		opacity: 1 !important;

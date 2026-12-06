@@ -127,6 +127,7 @@ watch(rootEl, () => {
 	border-radius: 70% / 100%;
 	background: var(--MI_THEME-panel);
 	color: var(--MI_THEME-fg);
+	transition: background-color var(--MI-dur-fast) var(--MI-ease-out), color var(--MI-dur-fast) var(--MI-ease-out), transform var(--MI-dur-instant) var(--MI-ease-out);
 
 	&:hover {
 		background: var(--MI_THEME-panelHighlight);

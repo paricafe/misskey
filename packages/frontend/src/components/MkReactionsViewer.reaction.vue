@@ -282,12 +282,18 @@ if (!mock) {
 	border-radius: 6px;
 	align-items: center;
 	justify-content: center;
+	transition: transform var(--MI-dur-fast) var(--MI-ease-spring), background-color var(--MI-dur-fast) var(--MI-ease-out), box-shadow var(--MI-dur-fast) var(--MI-ease-out);
 
 	&.canToggle {
 		background: var(--MI_THEME-buttonBg);
 
 		&:hover {
 			background: rgba(0, 0, 0, 0.1);
+			transform: translateY(-1px);
+		}
+
+		&:active {
+			transform: scale(0.95);
 		}
 	}
 
