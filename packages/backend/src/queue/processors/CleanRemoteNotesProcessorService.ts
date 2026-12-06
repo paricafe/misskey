@@ -18,23 +18,24 @@ import type * as Bull from 'bullmq';
 const CURSOR_REDIS_KEY = 'cleanRemoteNotes:cursor';
 const CURSOR_ORIGIN = '0';
 
+type CleanResult = {
+	deletedCount: number;
+	oldest: number | null;
+	newest: number | null;
+	cursor: string | null;
+	skipped: boolean;
+	transientErrors: number;
+};
+
 @Injectable()
 export class CleanRemoteNotesProcessorService {
 	private logger: Logger;
 
 	constructor(
-		@Inject(DI.meta)
-		private meta: MiMeta,
-
-		@Inject(DI.notesRepository)
-		private notesRepository: NotesRepository,
-
-		@Inject(DI.db)
-		private db: DataSource,
-
-		@Inject(DI.redis)
-		private redisClient: Redis.Redis,
-
+		@Inject(DI.meta) private meta: MiMeta,
+		@Inject(DI.notesRepository) private notesRepository: NotesRepository,
+		@Inject(DI.db) private db: DataSource,
+		@Inject(DI.redis) private redisClient: Redis.Redis,
 		private idService: IdService,
 		private queueLoggerService: QueueLoggerService,
 	) {
@@ -43,49 +44,27 @@ export class CleanRemoteNotesProcessorService {
 
 	@bindThis
 	private computeProgress(minId: string, maxId: string, cursorLeft: string) {
-		const minTs = this.idService.parse(minId).date.getTime();
-		const maxTs = this.idService.parse(maxId).date.getTime();
-		const cursorTs = this.idService.parse(cursorLeft).date.getTime();
-
+		const [minTs, maxTs, cursorTs] = [minId, maxId, cursorLeft].map(id => this.idService.parse(id).date.getTime());
 		return ((cursorTs - minTs) / (maxTs - minTs)) * 100;
 	}
 
 	@bindThis
-	public async process(job: Bull.Job<Record<string, unknown>>): Promise<{
-		deletedCount: number;
-		oldest: number | null;
-		newest: number | null;
-		cursor: string | null;
-		skipped: boolean;
-		transientErrors: number;
-	}> {
-		const getConfig = () => {
-			return {
-				enabled: this.meta.enableRemoteNotesCleaning,
-				maxDuration: this.meta.remoteNotesCleaningMaxProcessingDurationInMinutes * 60 * 1000,
-				newestLimit: this.idService.gen(Date.now() - (1000 * 60 * 60 * 24 * this.meta.remoteNotesCleaningExpiryDaysForEachNotes)),
-			};
-		};
+	public async process(job: Bull.Job<Record<string, unknown>>): Promise<CleanResult> {
+		const getConfig = () => ({
+			enabled: this.meta.enableRemoteNotesCleaning,
+			maxDuration: this.meta.remoteNotesCleaningMaxProcessingDurationInMinutes * 60 * 1000,
+			newestLimit: this.idService.gen(Date.now() - (1000 * 60 * 60 * 24 * this.meta.remoteNotesCleaningExpiryDaysForEachNotes)),
+		});
 
 		const storedCursor = await this.redisClient.get(CURSOR_REDIS_KEY);
-
 		const initialConfig = getConfig();
 		if (!this.meta.enableRemoteNotesCleaning) {
 			this.logger.info('Remote notes cleaning is disabled, skipping...');
-			return {
-				deletedCount: 0,
-				oldest: null,
-				newest: null,
-				cursor: storedCursor,
-				skipped: true,
-				transientErrors: 0,
-			};
+			return { deletedCount: 0, oldest: null, newest: null, cursor: storedCursor, skipped: true, transientErrors: 0 };
 		}
 
 		this.logger.info('cleaning remote notes...');
-
 		const startAt = Date.now();
-
 		const removalCriteria = [
 			'note."id" < :newestLimit',
 			'note."clippedCount" = 0',
@@ -99,103 +78,58 @@ export class CleanRemoteNotesProcessorService {
 
 		const minId = (await this.notesRepository.createQueryBuilder('note')
 			.select('MIN(note.id)', 'minId')
-			.where({
-				id: LessThan(initialConfig.newestLimit),
-				userHost: Not(IsNull()),
-				replyId: IsNull(),
-				renoteId: IsNull(),
-			})
+			.where({ id: LessThan(initialConfig.newestLimit), userHost: Not(IsNull()), replyId: IsNull(), renoteId: IsNull() })
 			.getRawOne<{ minId?: MiNote['id'] }>())?.minId;
 
 		if (!minId) {
 			this.logger.info('No notes can possibly be deleted, skipping...');
 			await this.redisClient.del(CURSOR_REDIS_KEY);
-			return {
-				deletedCount: 0,
-				oldest: null,
-				newest: null,
-				cursor: null,
-				skipped: false,
-				transientErrors: 0,
-			};
+			return { deletedCount: 0, oldest: null, newest: null, cursor: null, skipped: false, transientErrors: 0 };
 		}
 
 		const minimumLimit = 10;
 		let currentLimit = 100;
-
 		let cursorLeft = (storedCursor !== null && storedCursor < initialConfig.newestLimit) ? storedCursor : CURSOR_ORIGIN;
-		if (cursorLeft !== CURSOR_ORIGIN) {
-			job.log(`Resuming from the cursor left by a previous run: ${cursorLeft}`);
-		}
+		if (cursorLeft !== CURSOR_ORIGIN) job.log(`Resuming from the cursor left by a previous run: ${cursorLeft}`);
 
 		const restartFromBeginningNextTime = async () => {
 			await this.redisClient.del(CURSOR_REDIS_KEY);
 			cursorLeft = CURSOR_ORIGIN;
 		};
 
-		const candidateNotesCteName = 'candidate_notes';
-
-		const candidateNotesQueryBase = this.notesRepository.createQueryBuilder('note')
-			.select('note."id"', 'id')
-			.addSelect('note."replyId"', 'replyId')
-			.addSelect('note."renoteId"', 'renoteId')
-			.addSelect('note."id"', 'rootId')
-			.addSelect('TRUE', 'isRemovable')
-			.addSelect('TRUE', 'isBase')
-			.where('note."id" > :cursorLeft')
-			.andWhere(removalCriteria)
-			.andWhere({ replyId: IsNull(), renoteId: IsNull() });
-
-		const candidateNotesQueryInductive = this.notesRepository.createQueryBuilder('note')
-			.select('note.id', 'id')
-			.addSelect('note."replyId"', 'replyId')
-			.addSelect('note."renoteId"', 'renoteId')
-			.addSelect('parent."rootId"', 'rootId')
-			.addSelect(removalCriteria, 'isRemovable')
-			.addSelect('FALSE', 'isBase')
-			.innerJoin(candidateNotesCteName, 'parent', 'parent."id" = note."replyId" OR parent."id" = note."renoteId"')
+		const cte = 'candidate_notes';
+		const baseSql = this.notesRepository.createQueryBuilder('note')
+			.select('note."id"', 'id').addSelect('note."replyId"', 'replyId').addSelect('note."renoteId"', 'renoteId')
+			.addSelect('note."id"', 'rootId').addSelect('TRUE', 'isRemovable').addSelect('TRUE', 'isBase')
+			.where('note."id" > :cursorLeft').andWhere(removalCriteria).andWhere({ replyId: IsNull(), renoteId: IsNull() });
+		const inductiveSql = this.notesRepository.createQueryBuilder('note')
+			.select('note.id', 'id').addSelect('note."replyId"', 'replyId').addSelect('note."renoteId"', 'renoteId')
+			.addSelect('parent."rootId"', 'rootId').addSelect(removalCriteria, 'isRemovable').addSelect('FALSE', 'isBase')
+			.innerJoin(cte, 'parent', 'parent."id" = note."replyId" OR parent."id" = note."renoteId"')
 			.where('parent."isRemovable" = TRUE');
+		const candidateNotesQuery = (limit: number) => this.db.createQueryBuilder()
+			.select(`"${cte}"."id"`, 'id').addSelect('unremovable."id" IS NULL', 'isRemovable').addSelect(`BOOL_OR("${cte}"."isBase")`, 'isBase')
+			.addCommonTableExpression(`((SELECT "base".* FROM (${baseSql.orderBy('note.id', 'ASC').limit(limit).getQuery()}) AS "base") UNION ${inductiveSql.getQuery()})`, cte, { recursive: true })
+			.from(cte, cte)
+			.leftJoin(cte, 'unremovable', `unremovable."rootId" = "${cte}"."rootId" AND unremovable."isRemovable" = FALSE`)
+			.groupBy(`"${cte}"."id"`).addGroupBy('unremovable."id" IS NULL');
 
-		const candidateNotesQuery = ({ limit }: { limit: number }) => this.db.createQueryBuilder()
-			.select(`"${candidateNotesCteName}"."id"`, 'id')
-			.addSelect('unremovable."id" IS NULL', 'isRemovable')
-			.addSelect(`BOOL_OR("${candidateNotesCteName}"."isBase")`, 'isBase')
-			.addCommonTableExpression(
-				`((SELECT "base".* FROM (${candidateNotesQueryBase.orderBy('note.id', 'ASC').limit(limit).getQuery()}) AS "base") UNION ${candidateNotesQueryInductive.getQuery()})`,
-				candidateNotesCteName,
-				{ recursive: true },
-			)
-			.from(candidateNotesCteName, candidateNotesCteName)
-			.leftJoin(candidateNotesCteName, 'unremovable', `unremovable."rootId" = "${candidateNotesCteName}"."rootId" AND unremovable."isRemovable" = FALSE`)
-			.groupBy(`"${candidateNotesCteName}"."id"`)
-			.addGroupBy('unremovable."id" IS NULL');
-
-		const stats = {
-			deletedCount: 0,
-			oldest: null as number | null,
-			newest: null as number | null,
-		};
-
+		const stats = { deletedCount: 0, oldest: null as number | null, newest: null as number | null };
 		let lowThroughputWarned = false;
 		let transientErrors = 0;
+
 		for (;;) {
 			const { enabled, maxDuration, newestLimit } = getConfig();
-			if (!enabled) {
-				this.logger.info('Remote notes cleaning is disabled, processing stopped...');
-				break;
-			}
+			if (!enabled) { this.logger.info('Remote notes cleaning is disabled, processing stopped...'); break; }
+
 			const batchBeginAt = Date.now();
-
 			const elapsed = batchBeginAt - startAt;
-
 			const progress = this.computeProgress(minId, newestLimit, cursorLeft > minId ? cursorLeft : minId);
-
 			if (elapsed >= maxDuration) {
 				job.log(`Reached maximum duration of ${maxDuration}ms, stopping... (last cursor: ${cursorLeft}, final progress ${progress}%)`);
 				job.updateProgress(100);
 				break;
 			}
-
 			const wallClockUsage = elapsed / maxDuration;
 			if (wallClockUsage > 0.5 && progress < 50 && !lowThroughputWarned) {
 				const msg = `Not projected to finish in time! (wall clock usage ${wallClockUsage * 100}% at ${progress}%, current limit ${currentLimit})`;
@@ -206,40 +140,25 @@ export class CleanRemoteNotesProcessorService {
 			job.updateProgress(progress);
 
 			const queryBegin = performance.now();
-			let noteIds = null;
-
+			let noteIds: { id: MiNote['id']; isRemovable: boolean; isBase: boolean }[];
 			try {
-				noteIds = await candidateNotesQuery({ limit: currentLimit }).setParameters(
-					{ newestLimit, cursorLeft },
-				).getRawMany<{ id: MiNote['id'], isRemovable: boolean, isBase: boolean }>();
+				noteIds = await candidateNotesQuery(currentLimit).setParameters({ newestLimit, cursorLeft }).getRawMany();
 			} catch (e) {
 				if (e instanceof QueryFailedError && e.driverError?.code === '57014') {
 					if (currentLimit <= minimumLimit) {
 						job.log('Local note tree complexity is too high, finding next root note...');
-
-						const idWindow = await this.notesRepository.createQueryBuilder('note')
-							.select('id')
-							.where('note.id > :cursorLeft')
-							.andWhere('note."id" < :newestLimit')
-							.andWhere('note."userHost" IS NOT NULL')
-							.andWhere({ replyId: IsNull(), renoteId: IsNull() })
-							.orderBy('note.id', 'ASC')
-							.limit(minimumLimit + 1)
-							.setParameters({ cursorLeft, newestLimit })
-							.getRawMany<{ id?: MiNote['id'] }>();
-
+						const idWindow = await this.notesRepository.createQueryBuilder('note').select('id')
+							.where('note.id > :cursorLeft').andWhere('note."id" < :newestLimit').andWhere('note."userHost" IS NOT NULL')
+							.andWhere({ replyId: IsNull(), renoteId: IsNull() }).orderBy('note.id', 'ASC').limit(minimumLimit + 1)
+							.setParameters({ cursorLeft, newestLimit }).getRawMany<{ id?: MiNote['id'] }>();
 						job.log(`Skipped note IDs: ${idWindow.slice(0, minimumLimit).map(id => id.id).join(', ')}`);
-
 						const lastId = idWindow.at(minimumLimit)?.id;
-
 						if (!lastId) {
 							job.log('No more notes to clean. The next run will start from the beginning.');
 							await restartFromBeginningNextTime();
 							break;
 						}
-
 						cursorLeft = lastId;
-
 						await this.redisClient.set(CURSOR_REDIS_KEY, cursorLeft);
 						continue;
 					}
@@ -256,48 +175,33 @@ export class CleanRemoteNotesProcessorService {
 			}
 
 			const queryDuration = performance.now() - queryBegin;
-			if (queryDuration > 5000 || noteIds.length > 5000) {
-				currentLimit = Math.floor(currentLimit * 0.5);
-			} else if (queryDuration < 1000 && noteIds.length < 1000) {
-				currentLimit = Math.floor(currentLimit * 1.5);
-			}
+			if (queryDuration > 5000 || noteIds.length > 5000) currentLimit = Math.floor(currentLimit * 0.5);
+			else if (queryDuration < 1000 && noteIds.length < 1000) currentLimit = Math.floor(currentLimit * 1.5);
 			currentLimit = Math.min(Math.max(currentLimit, minimumLimit), 5000);
 
-			const deletableNoteIds = noteIds.filter(result => result.isRemovable).map(result => result.id);
+			const deletableNoteIds = noteIds.filter(r => r.isRemovable).map(r => r.id);
 			if (deletableNoteIds.length > 0) {
 				try {
 					await this.notesRepository.delete(deletableNoteIds);
-
 					for (const id of deletableNoteIds) {
 						const t = this.idService.parse(id).date.getTime();
-						if (stats.oldest === null || t < stats.oldest) {
-							stats.oldest = t;
-						}
-						if (stats.newest === null || t > stats.newest) {
-							stats.newest = t;
-						}
+						if (stats.oldest === null || t < stats.oldest) stats.oldest = t;
+						if (stats.newest === null || t > stats.newest) stats.newest = t;
 					}
-
 					stats.deletedCount += deletableNoteIds.length;
 				} catch (e) {
 					if (e instanceof QueryFailedError && e.driverError?.code?.startsWith('23')) {
 						transientErrors++;
 						job.log(`Error deleting notes: ${e} (transient race condition?)`);
-					} else {
-						throw e;
-					}
+					} else throw e;
 				}
 			}
 
-			cursorLeft = noteIds.filter(result => result.isBase).reduce((max, { id }) => id > max ? id : max, cursorLeft);
+			cursorLeft = noteIds.filter(r => r.isBase).reduce((max, { id }) => id > max ? id : max, cursorLeft);
 			await this.redisClient.set(CURSOR_REDIS_KEY, cursorLeft);
-
 			job.log(`Deleted ${noteIds.length} notes; ${Date.now() - batchBeginAt}ms`);
-
-			if (process.env.NODE_ENV !== 'test') {
-				await setTimeout(Math.min(1000 * 5, queryDuration));
-			}
-		};
+			if (process.env.NODE_ENV !== 'test') await setTimeout(Math.min(1000 * 5, queryDuration));
+		}
 
 		if (transientErrors > 0) {
 			const msg = `${transientErrors} transient errors occurred while cleaning remote notes. You may need a second pass to complete the cleaning.`;
@@ -305,14 +209,6 @@ export class CleanRemoteNotesProcessorService {
 			job.log(msg);
 		}
 		this.logger.succ('cleaning of remote notes completed.');
-
-		return {
-			deletedCount: stats.deletedCount,
-			oldest: stats.oldest,
-			newest: stats.newest,
-			cursor: cursorLeft === CURSOR_ORIGIN ? null : cursorLeft,
-			skipped: false,
-			transientErrors,
-		};
+		return { deletedCount: stats.deletedCount, oldest: stats.oldest, newest: stats.newest, cursor: cursorLeft === CURSOR_ORIGIN ? null : cursorLeft, skipped: false, transientErrors };
 	}
 }

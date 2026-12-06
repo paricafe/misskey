@@ -417,13 +417,7 @@ export class ExportFollowingProcessorService {
 }
 
 async function exportRelationCsv<T extends { id: string }>(
-	deps: {
-		usersRepository: UsersRepository;
-		driveService: DriveService;
-		notificationService: NotificationService;
-		utilityService: UtilityService;
-		logger: Logger;
-	},
+	deps: { usersRepository: UsersRepository; driveService: DriveService; notificationService: NotificationService; utilityService: UtilityService; logger: Logger },
 	job: Bull.Job<DbJobDataWithUser>,
 	repo: Repository<T>,
 	where: FindOptionsWhere<T>,
@@ -436,22 +430,17 @@ async function exportRelationCsv<T extends { id: string }>(
 		let exported = 0;
 		for await (const row of paginateById(repo, where)) {
 			const u = await deps.usersRepository.findOneBy({ id: getTargetId(row) });
-			if (u) await writeStreamText(stream, utilityOrSelf(deps.utilityService, u) + '\n', deps.logger);
-			exported++;
-			void job.updateProgress(exported / total * 100);
+			if (u) await writeStreamText(stream, deps.utilityService.getFullApAccount(u.username, u.host) + '\n', deps.logger);
+			void job.updateProgress(++exported / total * 100);
 		}
-		if (exported === 0) void job.updateProgress(100);
-		else void job.updateProgress(100);
+		void job.updateProgress(100);
 		stream.end();
 	});
 }
 
-const utilityOrSelf = (utilityService: UtilityService, u: MiUser) => utilityService.getFullApAccount(u.username, u.host);
-
 @Injectable()
 export class ExportMutingProcessorService {
 	private logger: Logger;
-
 	constructor(
 		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
 		@Inject(DI.mutingsRepository) private mutingsRepository: MutingsRepository,
@@ -459,18 +448,13 @@ export class ExportMutingProcessorService {
 		private driveService: DriveService,
 		queueLoggerService: QueueLoggerService,
 		private notificationService: NotificationService,
-	) {
-		this.logger = queueLoggerService.logger.createSubLogger('export-muting');
-	}
+	) { this.logger = queueLoggerService.logger.createSubLogger('export-muting'); }
 
 	@bindThis
 	public async process(job: Bull.Job<DbJobDataWithUser>): Promise<void> {
 		await exportRelationCsv(
 			{ usersRepository: this.usersRepository, driveService: this.driveService, notificationService: this.notificationService, utilityService: this.utilityService, logger: this.logger },
-			job,
-			this.mutingsRepository,
-			{ muterId: job.data.user.id, expiresAt: IsNull() },
-			m => m.muteeId,
+			job, this.mutingsRepository, { muterId: job.data.user.id, expiresAt: IsNull() }, m => m.muteeId,
 			{ prefix: 'mute', exportedEntity: 'muting', startLog: `Exporting muting of ${job.data.user.id} ...` },
 		);
 	}
@@ -479,7 +463,6 @@ export class ExportMutingProcessorService {
 @Injectable()
 export class ExportBlockingProcessorService {
 	private logger: Logger;
-
 	constructor(
 		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
 		@Inject(DI.blockingsRepository) private blockingsRepository: BlockingsRepository,
@@ -487,18 +470,13 @@ export class ExportBlockingProcessorService {
 		private notificationService: NotificationService,
 		private driveService: DriveService,
 		queueLoggerService: QueueLoggerService,
-	) {
-		this.logger = queueLoggerService.logger.createSubLogger('export-blocking');
-	}
+	) { this.logger = queueLoggerService.logger.createSubLogger('export-blocking'); }
 
 	@bindThis
 	public async process(job: Bull.Job<DbJobDataWithUser>): Promise<void> {
 		await exportRelationCsv(
 			{ usersRepository: this.usersRepository, driveService: this.driveService, notificationService: this.notificationService, utilityService: this.utilityService, logger: this.logger },
-			job,
-			this.blockingsRepository,
-			{ blockerId: job.data.user.id },
-			b => b.blockeeId,
+			job, this.blockingsRepository, { blockerId: job.data.user.id }, b => b.blockeeId,
 			{ prefix: 'blocking', exportedEntity: 'blocking', startLog: `Exporting blocking of ${job.data.user.id} ...` },
 		);
 	}
@@ -507,7 +485,6 @@ export class ExportBlockingProcessorService {
 @Injectable()
 export class ExportUserListsProcessorService {
 	private logger: Logger;
-
 	constructor(
 		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
 		@Inject(DI.userListsRepository) private userListsRepository: UserListsRepository,
@@ -516,25 +493,20 @@ export class ExportUserListsProcessorService {
 		private driveService: DriveService,
 		queueLoggerService: QueueLoggerService,
 		private notificationService: NotificationService,
-	) {
-		this.logger = queueLoggerService.logger.createSubLogger('export-user-lists');
-	}
+	) { this.logger = queueLoggerService.logger.createSubLogger('export-user-lists'); }
 
 	@bindThis
 	public async process(job: Bull.Job<DbJobDataWithUser>): Promise<void> {
 		await runUserExport(
 			{ usersRepository: this.usersRepository, driveService: this.driveService, notificationService: this.notificationService, logger: this.logger },
-			job.data.user.id,
-			{ prefix: 'user-lists', ext: 'csv', exportedEntity: 'userList', startLog: `Exporting user lists of ${job.data.user.id} ...` },
+			job.data.user.id, { prefix: 'user-lists', ext: 'csv', exportedEntity: 'userList', startLog: `Exporting user lists of ${job.data.user.id} ...` },
 			async (path, user) => {
 				const stream = fs.createWriteStream(path, { flags: 'a' });
 				for (const list of await this.userListsRepository.findBy({ userId: user.id })) {
 					const memberships = await this.userListMembershipsRepository.findBy({ userListId: list.id });
 					const users = await this.usersRepository.findBy({ id: In(memberships.map(m => m.userId)) });
 					const withReplies = new Set(memberships.filter(m => m.withReplies).map(m => m.userId));
-					for (const u of users) {
-						await writeStreamText(stream, `${list.name},${this.utilityService.getFullApAccount(u.username, u.host)},withReplies=${withReplies.has(u.id)}\n`, this.logger);
-					}
+					for (const u of users) await writeStreamText(stream, `${list.name},${this.utilityService.getFullApAccount(u.username, u.host)},withReplies=${withReplies.has(u.id)}\n`, this.logger);
 				}
 				stream.end();
 			},
@@ -545,7 +517,6 @@ export class ExportUserListsProcessorService {
 @Injectable()
 export class ExportAntennasProcessorService {
 	private logger: Logger;
-
 	constructor(
 		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
 		@Inject(DI.antennasRepository) private antennsRepository: AntennasRepository,
@@ -554,39 +525,26 @@ export class ExportAntennasProcessorService {
 		private utilityService: UtilityService,
 		queueLoggerService: QueueLoggerService,
 		private notificationService: NotificationService,
-	) {
-		this.logger = queueLoggerService.logger.createSubLogger('export-antennas');
-	}
+	) { this.logger = queueLoggerService.logger.createSubLogger('export-antennas'); }
 
 	@bindThis
 	public async process(job: Bull.Job<DBExportAntennasData>): Promise<void> {
 		await runUserExport(
 			{ usersRepository: this.usersRepository, driveService: this.driveService, notificationService: this.notificationService, logger: this.logger },
-			job.data.user.id,
-			{ prefix: 'antennas', ext: 'json', exportedEntity: 'antenna' },
+			job.data.user.id, { prefix: 'antennas', ext: 'json', exportedEntity: 'antenna' },
 			async (path, user) => {
 				const stream = fs.createWriteStream(path, { flags: 'a' });
 				const antennas = await this.antennsRepository.findBy({ userId: user.id });
 				await writeStreamText(stream, '[', this.logger);
 				for (const [index, antenna] of antennas.entries()) {
-					let users: MiUser[] | undefined;
-					if (antenna.userListId !== null) {
-						const memberships = await this.userListMembershipsRepository.findBy({ userListId: antenna.userListId });
-						users = await this.usersRepository.findBy({ id: In(memberships.map(m => m.userId)) });
-					}
+					const users = antenna.userListId !== null
+						? await this.usersRepository.findBy({ id: In((await this.userListMembershipsRepository.findBy({ userListId: antenna.userListId })).map(m => m.userId)) })
+						: undefined;
 					const payload = JSON.stringify({
-						name: antenna.name,
-						src: antenna.src,
-						keywords: antenna.keywords,
-						excludeKeywords: antenna.excludeKeywords,
-						users: antenna.users,
+						name: antenna.name, src: antenna.src, keywords: antenna.keywords, excludeKeywords: antenna.excludeKeywords, users: antenna.users,
 						userListAccts: users ? users.map(u => this.utilityService.getFullApAccount(u.username, u.host)) : null,
-						caseSensitive: antenna.caseSensitive,
-						localOnly: antenna.localOnly,
-						excludeBots: antenna.excludeBots,
-						withReplies: antenna.withReplies,
-						withFile: antenna.withFile,
-						excludeNotesInSensitiveChannel: antenna.excludeNotesInSensitiveChannel,
+						caseSensitive: antenna.caseSensitive, localOnly: antenna.localOnly, excludeBots: antenna.excludeBots,
+						withReplies: antenna.withReplies, withFile: antenna.withFile, excludeNotesInSensitiveChannel: antenna.excludeNotesInSensitiveChannel,
 					} satisfies Required<ExportedAntenna>);
 					await writeStreamText(stream, payload + (index < antennas.length - 1 ? ', ' : ''), this.logger);
 				}
@@ -600,7 +558,6 @@ export class ExportAntennasProcessorService {
 @Injectable()
 export class ExportCustomEmojisProcessorService {
 	private logger: Logger;
-
 	constructor(
 		@Inject(DI.config) private config: Config,
 		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
@@ -609,22 +566,17 @@ export class ExportCustomEmojisProcessorService {
 		private downloadService: DownloadService,
 		queueLoggerService: QueueLoggerService,
 		private notificationService: NotificationService,
-	) {
-		this.logger = queueLoggerService.logger.createSubLogger('export-custom-emojis');
-	}
+	) { this.logger = queueLoggerService.logger.createSubLogger('export-custom-emojis'); }
 
 	@bindThis
 	public async process(job: Bull.Job<DbJobDataWithUser>): Promise<void> {
 		this.logger.info('Exporting custom emojis ...');
 		const user = await this.usersRepository.findOneBy({ id: job.data.user.id });
 		if (user == null) return;
-
 		const [dirPath, cleanup] = await createTempDir();
 		const [archivePath, archiveCleanup] = await createTemp();
 		this.logger.info(`Temp dir is ${dirPath}`);
-
-		const metaFileName = 'meta.json';
-		const metaPath = `${dirPath}/${metaFileName}`;
+		const metaPath = `${dirPath}/meta.json`;
 		fs.writeFileSync(metaPath, '', 'utf-8');
 		const metaStream = fs.createWriteStream(metaPath, { flags: 'a' });
 
@@ -635,30 +587,19 @@ export class ExportCustomEmojisProcessorService {
 			let first = true;
 
 			for (const emoji of customEmojis) {
-				if (!/^[\p{Letter}\p{Number}\p{Mark}_+-]+$/u.test(emoji.name)) {
-					this.logger.error(`invalid emoji name: ${emoji.name}`);
-					continue;
-				}
+				if (!/^[\p{Letter}\p{Number}\p{Mark}_+-]+$/u.test(emoji.name)) { this.logger.error(`invalid emoji name: ${emoji.name}`); continue; }
 				const ext = mime.extension(emoji.type ?? 'image/png');
 				const fileName = emoji.name + (ext ? '.' + ext : '');
 				const emojiPath = `${dirPath}/emoji-${emoji.id}`;
 				fs.writeFileSync(emojiPath, '', 'binary');
 				let downloaded = false;
-				try {
-					await this.downloadService.downloadUrl(emoji.originalUrl, emojiPath);
-					downloaded = true;
-				} catch (e) {
-					this.logger.error(e instanceof Error ? e : new Error(String(e)));
-				}
+				try { await this.downloadService.downloadUrl(emoji.originalUrl, emojiPath); downloaded = true; } catch (e) { this.logger.error(e instanceof Error ? e : new Error(String(e))); }
 				if (downloaded) {
 					const prev = emojiFiles.get(fileName);
 					if (prev != null) fs.unlinkSync(prev);
 					emojiFiles.set(fileName, emojiPath);
-				} else {
-					fs.unlinkSync(emojiPath);
-				}
-				const content = JSON.stringify({ fileName, downloaded, emoji });
-				await writeStreamText(metaStream, (first ? '' : ',\n') + content, this.logger);
+				} else fs.unlinkSync(emojiPath);
+				await writeStreamText(metaStream, (first ? '' : ',\n') + JSON.stringify({ fileName, downloaded, emoji }), this.logger);
 				first = false;
 			}
 			await writeStreamText(metaStream, ']}', this.logger);
@@ -666,23 +607,16 @@ export class ExportCustomEmojisProcessorService {
 
 			const archive = await ZipArchive.create(archivePath);
 			try {
-				await archive.addFile(metaFileName, metaPath);
+				await archive.addFile('meta.json', metaPath);
 				for (const [fileName, emojiPath] of emojiFiles) await archive.addFile(fileName, emojiPath);
-			} catch (e) {
-				await archive.abort();
-				throw e;
-			}
+			} catch (e) { await archive.abort(); throw e; }
 			await archive.close();
 
 			this.logger.succ(`Exported to: ${archivePath}`);
-			const name = `custom-emojis-${dateFormat(new Date(), 'yyyy-MM-dd-HH-mm-ss')}.zip`;
-			const driveFile = await this.driveService.addFile({ user, path: archivePath, name, force: true });
+			const driveFile = await this.driveService.addFile({ user, path: archivePath, name: `custom-emojis-${dateFormat(new Date(), 'yyyy-MM-dd-HH-mm-ss')}.zip`, force: true });
 			this.logger.succ(`Exported to: ${driveFile.id}`);
 			void this.notificationService.createNotification(user.id, 'exportCompleted', { exportedEntity: 'customEmoji', fileId: driveFile.id });
-		} finally {
-			cleanup();
-			archiveCleanup();
-		}
+		} finally { cleanup(); archiveCleanup(); }
 	}
 }
 

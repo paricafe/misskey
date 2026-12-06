@@ -16,89 +16,35 @@ import { SystemWebhookService } from '@/core/SystemWebhookService.js';
 import { AnnouncementService } from '@/core/AnnouncementService.js';
 import { QueueLoggerService } from '../QueueLoggerService.js';
 
-const MODERATOR_INACTIVITY_LIMIT_DAYS = 7;
-const MODERATOR_INACTIVITY_WARNING_REMAINING_DAYS = 2;
-const MODERATOR_INACTIVITY_WARNING_NOTIFY_INTERVAL_HOURS = 6;
-const ONE_HOUR_MILLI_SEC = 1000 * 60 * 60;
-const ONE_DAY_MILLI_SEC = ONE_HOUR_MILLI_SEC * 24;
+const LIMIT_DAYS = 7;
+const WARNING_DAYS = 2;
+const WARNING_INTERVAL_HOURS = 6;
+const HOUR_MS = 1000 * 60 * 60;
+const DAY_MS = HOUR_MS * 24;
 
+export type ModeratorInactivityRemainingTime = { time: number; asHours: number; asDays: number };
 export type ModeratorInactivityEvaluationResult = {
 	isModeratorsInactive: boolean;
 	inactiveModerators: MiUser[];
 	remainingTime: ModeratorInactivityRemainingTime;
 };
 
-export type ModeratorInactivityRemainingTime = {
-	time: number;
-	asHours: number;
-	asDays: number;
-};
-
-function generateModeratorInactivityMail(remainingTime: ModeratorInactivityRemainingTime) {
-	const subject = 'Moderator Inactivity Warning / モデレーター不在の通知';
-
-	const timeVariant = remainingTime.asDays === 0 ? `${remainingTime.asHours} hours` : `${remainingTime.asDays} days`;
-	const timeVariantJa = remainingTime.asDays === 0 ? `${remainingTime.asHours} 時間` : `${remainingTime.asDays} 日間`;
-	const message = [
-		'To Moderators,',
-		'',
-		`A moderator has been inactive for a period of time. If there are ${timeVariant} of inactivity left, it will switch to invitation only.`,
-		'If you do not wish to move to invitation only, you must log into Misskey and update your last active date and time.',
-		'',
-		'---------------',
-		'',
-		'To モデレーター各位',
-		'',
-		`モデレーターが一定期間活動していないようです。あと${timeVariantJa}活動していない状態が続くと招待制に切り替わります。`,
-		'招待制に切り替わることを望まない場合は、Misskeyにログインして最終アクティブ日時を更新してください。',
-		'',
-	];
-
-	const html = message.join('<br>');
-	const text = message.join('\n');
-
-	return {
-		subject,
-		html,
-		text,
-	};
+function buildModMail(subject: string, en: string[], ja: string[]) {
+	const lines = ['To Moderators,', '', ...en, '', '---------------', '', 'To モデレーター各位', '', ...ja, ''];
+	return { subject, html: lines.join('<br>'), text: lines.join('\n') };
 }
 
-function generateInvitationOnlyChangedMail() {
-	const subject = 'Change to Invitation-Only / 招待制に変更されました';
-
-	const message = [
-		'To Moderators,',
-		'',
-		`Changed to invitation only because no moderator activity was detected for ${MODERATOR_INACTIVITY_LIMIT_DAYS} days.`,
-		'To cancel the invitation only, you need to access the control panel.',
-		'',
-		'---------------',
-		'',
-		'To モデレーター各位',
-		'',
-		`モデレーターの活動が${MODERATOR_INACTIVITY_LIMIT_DAYS}日間検出されなかったため、招待制に変更されました。`,
-		'招待制を解除するには、コントロールパネルにアクセスする必要があります。',
-		'',
-	];
-
-	const html = message.join('<br>');
-	const text = message.join('\n');
-
-	return {
-		subject,
-		html,
-		text,
-	};
-}
+const inactivityText = (t: ModeratorInactivityRemainingTime) => ({
+	en: t.asDays === 0 ? `${t.asHours} hours` : `${t.asDays} days`,
+	ja: t.asDays === 0 ? `${t.asHours} 時間` : `${t.asDays} 日間`,
+});
 
 @Injectable()
 export class CheckModeratorsActivityProcessorService {
 	private logger: Logger;
 
 	constructor(
-		@Inject(DI.userProfilesRepository)
-		private userProfilesRepository: UserProfilesRepository,
+		@Inject(DI.userProfilesRepository) private userProfilesRepository: UserProfilesRepository,
 		private metaService: MetaService,
 		private roleService: RoleService,
 		private emailService: EmailService,
@@ -112,128 +58,91 @@ export class CheckModeratorsActivityProcessorService {
 	@bindThis
 	public async process(): Promise<void> {
 		this.logger.info('start.');
-
 		const meta = await this.metaService.fetch(false);
-		if (!meta.disableRegistration) {
-			await this.processImpl();
-		} else {
+		if (meta.disableRegistration) {
 			this.logger.info('is already invitation only.');
+		} else {
+			const res = await this.evaluateModeratorsInactiveDays();
+			if (res.isModeratorsInactive) {
+				this.logger.warn(`The moderator has been inactive for ${LIMIT_DAYS} days. We will move to invitation only.`);
+				await this.metaService.update({ disableRegistration: true });
+				await this.notifyChangeToInvitationOnly();
+			} else if (res.remainingTime.asDays <= WARNING_DAYS) {
+				this.logger.warn(`A moderator has been inactive for a period of time. If you are inactive for an additional ${inactivityText(res.remainingTime).en}, it will switch to invitation only.`);
+				if (res.remainingTime.asHours % WARNING_INTERVAL_HOURS === 0) await this.notifyInactiveModeratorsWarning(res.remainingTime);
+			}
 		}
-
 		this.logger.succ('finish.');
 	}
 
 	@bindThis
-	private async processImpl() {
-		const evaluateResult = await this.evaluateModeratorsInactiveDays();
-		if (evaluateResult.isModeratorsInactive) {
-			this.logger.warn(`The moderator has been inactive for ${MODERATOR_INACTIVITY_LIMIT_DAYS} days. We will move to invitation only.`);
-
-			await this.changeToInvitationOnly();
-			await this.notifyChangeToInvitationOnly();
-		} else {
-			const remainingTime = evaluateResult.remainingTime;
-			if (remainingTime.asDays <= MODERATOR_INACTIVITY_WARNING_REMAINING_DAYS) {
-				const timeVariant = remainingTime.asDays === 0 ? `${remainingTime.asHours} hours` : `${remainingTime.asDays} days`;
-				this.logger.warn(`A moderator has been inactive for a period of time. If you are inactive for an additional ${timeVariant}, it will switch to invitation only.`);
-
-				if (remainingTime.asHours % MODERATOR_INACTIVITY_WARNING_NOTIFY_INTERVAL_HOURS === 0) {
-					await this.notifyInactiveModeratorsWarning(remainingTime);
-				}
-			}
-		}
-	}
-
-	@bindThis
 	public async evaluateModeratorsInactiveDays(): Promise<ModeratorInactivityEvaluationResult> {
-		const today = new Date();
-		const inactivePeriod = new Date(today);
-		inactivePeriod.setDate(today.getDate() - MODERATOR_INACTIVITY_LIMIT_DAYS);
-
-		const moderators = await this.fetchModerators()
-			.then(it => it.filter(it => it.lastActiveDate != null));
-		const inactiveModerators = moderators
-			// eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-			.filter(it => it.lastActiveDate!.getTime() < inactivePeriod.getTime());
-
-		// eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-		const newestLastActiveDate = new Date(Math.max(...moderators.map(it => it.lastActiveDate!.getTime())));
-		const remainingTime = newestLastActiveDate.getTime() - inactivePeriod.getTime();
-		const remainingTimeAsDays = Math.floor(remainingTime / ONE_DAY_MILLI_SEC);
-		const remainingTimeAsHours = Math.floor((remainingTime / ONE_HOUR_MILLI_SEC));
-
+		const cutoff = new Date();
+		cutoff.setDate(cutoff.getDate() - LIMIT_DAYS);
+		const moderators = (await this.fetchModerators()).filter((u): u is MiUser & { lastActiveDate: Date } => u.lastActiveDate != null);
+		const inactiveModerators = moderators.filter(u => u.lastActiveDate.getTime() < cutoff.getTime());
+		const remainingTime = Math.max(...moderators.map(u => u.lastActiveDate.getTime())) - cutoff.getTime();
 		return {
 			isModeratorsInactive: inactiveModerators.length === moderators.length,
 			inactiveModerators,
-			remainingTime: {
-				time: remainingTime,
-				asHours: remainingTimeAsHours,
-				asDays: remainingTimeAsDays,
-			},
+			remainingTime: { time: remainingTime, asHours: Math.floor(remainingTime / HOUR_MS), asDays: Math.floor(remainingTime / DAY_MS) },
 		};
 	}
 
-	@bindThis
-	private async changeToInvitationOnly() {
-		await this.metaService.update({ disableRegistration: true });
+	private async notifyModerators(
+		mail: { subject: string; html: string; text: string },
+		announce: boolean,
+	) {
+		const moderators = await this.fetchModerators();
+		const profiles = new Map((await this.userProfilesRepository.findBy({ userId: In(moderators.map(m => m.id)) })).map(p => [p.userId, p]));
+		for (const m of moderators) {
+			if (announce) this.announcementService.create({ title: mail.subject, text: mail.text, forExistingUsers: true, needConfirmationToRead: true, userId: m.id });
+			const p = profiles.get(m.id);
+			if (p?.email && p.emailVerified) this.emailService.sendEmail(p.email, mail.subject, mail.html, mail.text);
+		}
 	}
 
 	@bindThis
 	public async notifyInactiveModeratorsWarning(remainingTime: ModeratorInactivityRemainingTime) {
-		const moderators = await this.fetchModerators();
-		const moderatorProfiles = await this.userProfilesRepository
-			.findBy({ userId: In(moderators.map(it => it.id)) })
-			.then(it => new Map(it.map(it => [it.userId, it])));
-
-		const mail = generateModeratorInactivityMail(remainingTime);
-		for (const moderator of moderators) {
-			const profile = moderatorProfiles.get(moderator.id);
-			if (profile && profile.email && profile.emailVerified) {
-				this.emailService.sendEmail(profile.email, mail.subject, mail.html, mail.text);
-			}
-		}
-
-		return this.systemWebhookService.enqueueSystemWebhook(
-			'inactiveModeratorsWarning',
-			{ remainingTime: remainingTime },
+		const v = inactivityText(remainingTime);
+		await this.notifyModerators(
+			buildModMail(
+				'Moderator Inactivity Warning / モデレーター不在の通知',
+				[
+					`A moderator has been inactive for a period of time. If there are ${v.en} of inactivity left, it will switch to invitation only.`,
+					'If you do not wish to move to invitation only, you must log into Misskey and update your last active date and time.',
+				],
+				[
+					`モデレーターが一定期間活動していないようです。あと${v.ja}活動していない状態が続くと招待制に切り替わります。`,
+					'招待制に切り替わることを望まない場合は、Misskeyにログインして最終アクティブ日時を更新してください。',
+				],
+			),
+			false,
 		);
+		return this.systemWebhookService.enqueueSystemWebhook('inactiveModeratorsWarning', { remainingTime });
 	}
 
 	@bindThis
 	public async notifyChangeToInvitationOnly() {
-		const moderators = await this.fetchModerators();
-		const moderatorProfiles = await this.userProfilesRepository
-			.findBy({ userId: In(moderators.map(it => it.id)) })
-			.then(it => new Map(it.map(it => [it.userId, it])));
-
-		const mail = generateInvitationOnlyChangedMail();
-		for (const moderator of moderators) {
-			this.announcementService.create({
-				title: mail.subject,
-				text: mail.text,
-				forExistingUsers: true,
-				needConfirmationToRead: true,
-				userId: moderator.id,
-			});
-
-			const profile = moderatorProfiles.get(moderator.id);
-			if (profile && profile.email && profile.emailVerified) {
-				this.emailService.sendEmail(profile.email, mail.subject, mail.html, mail.text);
-			}
-		}
-
-		return this.systemWebhookService.enqueueSystemWebhook(
-			'inactiveModeratorsInvitationOnlyChanged',
-			{},
+		await this.notifyModerators(
+			buildModMail(
+				'Change to Invitation-Only / 招待制に変更されました',
+				[
+					`Changed to invitation only because no moderator activity was detected for ${LIMIT_DAYS} days.`,
+					'To cancel the invitation only, you need to access the control panel.',
+				],
+				[
+					`モデレーターの活動が${LIMIT_DAYS}日間検出されなかったため、招待制に変更されました。`,
+					'招待制を解除するには、コントロールパネルにアクセスする必要があります。',
+				],
+			),
+			true,
 		);
+		return this.systemWebhookService.enqueueSystemWebhook('inactiveModeratorsInvitationOnlyChanged', {});
 	}
 
 	@bindThis
 	private async fetchModerators() {
-		return this.roleService.getModerators({
-			includeAdmins: true,
-			includeRoot: true,
-			excludeExpire: true,
-		});
+		return this.roleService.getModerators({ includeAdmins: true, includeRoot: true, excludeExpire: true });
 	}
 }

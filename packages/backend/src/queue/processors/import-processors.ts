@@ -9,15 +9,7 @@ import { IsNull } from 'typeorm';
 import _Ajv from 'ajv';
 import type * as Bull from 'bullmq';
 import { DI } from '@/di-symbols.js';
-import type {
-	AntennasRepository,
-	DriveFilesRepository,
-	EmojisRepository,
-	MiUser,
-	UserListMembershipsRepository,
-	UserListsRepository,
-	UsersRepository,
-} from '@/models/_.js';
+import type { AntennasRepository, DriveFilesRepository, EmojisRepository, MiUser, UserListMembershipsRepository, UserListsRepository, UsersRepository } from '@/models/_.js';
 import type Logger from '@/logger.js';
 import * as Acct from '@/misc/acct.js';
 import { createTempDir } from '@/misc/create-temp.js';
@@ -37,7 +29,6 @@ import { bindThis } from '@/decorators.js';
 import { QueueLoggerService } from '../QueueLoggerService.js';
 import type { DBAntennaImportJobData, DbUserImportJobData, DbUserImportToDbJobData } from '../types.js';
 
-const Ajv = _Ajv.default;
 const MAX_META_JSON_SIZE = 64 * 1024 * 1024;
 const MAX_EMOJI_FILE_SIZE = 32 * 1024 * 1024;
 const MAX_NAME_LENGTH = 255;
@@ -64,19 +55,12 @@ const exportedAntennaSchema = {
 } as const satisfies Schema;
 
 export type ExportedAntenna = SchemaType<typeof exportedAntennaSchema>;
-const validateAntenna = new Ajv().compile<ExportedAntenna>(exportedAntennaSchema);
+const validateAntenna = new (_Ajv.default)().compile<ExportedAntenna>(exportedAntennaSchema);
 
-async function loadCsvImport(
-	usersRepository: UsersRepository,
-	driveFilesRepository: DriveFilesRepository,
-	downloadService: DownloadService,
-	job: Bull.Job<DbUserImportJobData>,
-): Promise<{ user: MiUser; csv: string } | null> {
+async function loadCsvImport(usersRepository: UsersRepository, driveFilesRepository: DriveFilesRepository, downloadService: DownloadService, job: Bull.Job<DbUserImportJobData>) {
 	const user = await usersRepository.findOneBy({ id: job.data.user.id });
-	if (user == null) return null;
-	const file = await driveFilesRepository.findOneBy({ id: job.data.fileId });
-	if (file == null) return null;
-	return { user, csv: await downloadService.downloadTextFile(file.url) };
+	const file = user && await driveFilesRepository.findOneBy({ id: job.data.fileId });
+	return user && file ? { user, csv: await downloadService.downloadTextFile(file.url) } : null;
 }
 
 async function resolveAccountUser(
@@ -88,12 +72,12 @@ async function resolveAccountUser(
 	requireHost = true,
 ): Promise<MiUser | null> {
 	if (requireHost && !host) return null;
-	let target = utilityService.isSelfHost(host!)
-		? await usersRepository.findOneBy({ host: IsNull(), usernameLower: username.toLowerCase() })
-		: await usersRepository.findOneBy({ host: utilityService.toPuny(host!), usernameLower: username.toLowerCase() });
+	const target = await usersRepository.findOneBy({
+		host: host == null || utilityService.isSelfHost(host) ? IsNull() : utilityService.toPuny(host),
+		usernameLower: username.toLowerCase(),
+	});
 	if (host == null && target == null) return null;
-	if (target == null) target = await remoteUserResolveService.resolveUser(username, host);
-	return target;
+	return target ?? await remoteUserResolveService.resolveUser(username, host);
 }
 
 @Injectable()
@@ -115,10 +99,7 @@ export class ImportAntennasProcessorService {
 		try {
 			for (const antenna of job.data.antenna) {
 				if (antenna.keywords.length === 0 || antenna.keywords[0].every(x => x === '')) continue;
-				if (!validateAntenna(antenna)) {
-					this.logger.warn('Validation Failed');
-					continue;
-				}
+				if (!validateAntenna(antenna)) { this.logger.warn('Validation Failed'); continue; }
 				const result = await this.antennasRepository.insertOne({
 					id: this.idService.gen(now.getTime()),
 					lastUsedAt: now,
@@ -139,9 +120,7 @@ export class ImportAntennasProcessorService {
 				this.logger.succ('Antenna created: ' + result.id);
 				this.globalEventService.publishInternalEvent('antennaCreated', result);
 			}
-		} catch (err: any) {
-			this.logger.error(err);
-		}
+		} catch (err: any) { this.logger.error(err); }
 	}
 }
 
@@ -180,9 +159,7 @@ export class ImportBlockingProcessorService {
 			if (target.id === job.data.user.id) return;
 			this.logger.info(`Block ${target.id} ...`);
 			void this.queueService.createBlockJob([{ from: { id: job.data.user.id }, to: { id: target.id }, silent: true }]);
-		} catch (e) {
-			this.logger.warn(`Error: ${e}`);
-		}
+		} catch (e) { this.logger.warn(`Error: ${e}`); }
 	}
 }
 
@@ -227,9 +204,7 @@ export class ImportFollowingProcessorService {
 			if (target.id === job.data.user.id) return;
 			this.logger.info(`Follow ${target.id} ${job.data.withReplies ? 'with replies' : 'without replies'} ...`);
 			await this.queueService.createFollowJob([{ from: job.data.user, to: { id: target.id }, silent: true, withReplies: withReplies ?? job.data.withReplies }]);
-		} catch (e) {
-			this.logger.warn(`Error: ${e}`);
-		}
+		} catch (e) { this.logger.warn(`Error: ${e}`); }
 	}
 }
 
@@ -266,9 +241,7 @@ export class ImportMutingProcessorService {
 				if (target.id === job.data.user.id) continue;
 				this.logger.info(`Mute[${linenum}] ${target.id} ...`);
 				await this.userMutingService.mute(loaded.user, target);
-			} catch (e) {
-				this.logger.warn(`Error in line:${linenum} ${e}`);
-			}
+			} catch (e) { this.logger.warn(`Error in line:${linenum} ${e}`); }
 		}
 		this.logger.succ('Imported');
 	}
@@ -279,42 +252,17 @@ type ParsedCsvField = { value: string; quoted: boolean };
 function parseCsvRows(input: string): ParsedCsvField[][] {
 	const rows: ParsedCsvField[][] = [];
 	let row: ParsedCsvField[] = [];
-	let field = '';
-	let inQuotes = false;
-	let wasQuoted = false;
+	let field = '', inQuotes = false, wasQuoted = false;
+	const pushCell = () => { row.push({ value: field, quoted: wasQuoted }); field = ''; wasQuoted = false; };
+	const pushRow = () => { if (row.some(c => c.value.length > 0 || c.quoted)) rows.push(row); row = []; };
 	for (let i = 0; i < input.length; i++) {
 		const ch = input[i];
 		if (inQuotes) {
-			if (ch === '"') {
-				if (input[i + 1] === '"') {
-					field += '"';
-					i++;
-				} else {
-					inQuotes = false;
-				}
-			} else field += ch;
-		} else if (ch === '"' && field.length === 0 && !wasQuoted) {
-			inQuotes = true;
-			wasQuoted = true;
-		} else if (ch === ',') {
-			row.push({ value: field, quoted: wasQuoted });
-			field = '';
-			wasQuoted = false;
-		} else if (ch === '\r' || ch === '\n') {
-			if (ch === '\r' && input[i + 1] === '\n') i++;
-			row.push({ value: field, quoted: wasQuoted });
-			field = '';
-			wasQuoted = false;
-			if (row.some(cell => cell.value.length > 0 || cell.quoted)) rows.push(row);
-			row = [];
-		} else {
-			field += ch;
-		}
+			if (ch === '"') { if (input[i + 1] === '"') { field += '"'; i++; } else inQuotes = false; } else field += ch;
+		} else if (ch === '"' && field.length === 0 && !wasQuoted) { inQuotes = true; wasQuoted = true; } else if (ch === ',') pushCell();
+		else if (ch === '\r' || ch === '\n') { if (ch === '\r' && input[i + 1] === '\n') i++; pushCell(); pushRow(); } else field += ch;
 	}
-	if (field.length > 0 || wasQuoted || row.length > 0) {
-		row.push({ value: field, quoted: wasQuoted });
-		if (row.some(cell => cell.value.length > 0 || cell.quoted)) rows.push(row);
-	}
+	if (field.length > 0 || wasQuoted || row.length > 0) { pushCell(); pushRow(); }
 	return rows;
 }
 
@@ -353,19 +301,13 @@ export class ImportUserListsProcessorService {
 				const listName = parts[0].quoted ? rawListName : rawListName.trim();
 				const { username, host } = Acct.parse(unescape(parts[1].value).trim());
 				let withReplies = false;
-				for (const kv of parts.slice(2)) {
-					const [k, v] = kv.value.split('=');
-					if (k === 'withReplies') withReplies = v === 'true';
-				}
+				for (const kv of parts.slice(2)) { const [k, v] = kv.value.split('='); if (k === 'withReplies') withReplies = v === 'true'; }
 				const list = await this.userListsRepository.findOneBy({ userId: loaded.user.id, name: listName })
 					?? await this.userListsRepository.insertOne({ id: this.idService.gen(), userId: loaded.user.id, name: listName });
 				const target = await resolveAccountUser(this.usersRepository, this.utilityService, this.remoteUserResolveService, username, host, false);
-				if (target == null) continue;
-				if (await this.userListMembershipsRepository.findOneBy({ userListId: list.id, userId: target.id }) != null) continue;
+				if (target == null || await this.userListMembershipsRepository.findOneBy({ userListId: list.id, userId: target.id }) != null) continue;
 				await this.userListService.addMember(target, list, loaded.user, { withReplies });
-			} catch (e) {
-				this.logger.warn(`Error in line:${linenum} ${e}`);
-			}
+			} catch (e) { this.logger.warn(`Error in line:${linenum} ${e}`); }
 		}
 		this.logger.succ('Imported');
 	}
@@ -406,8 +348,7 @@ export class ImportCustomEmojisProcessorService {
 
 		const [path, cleanup] = await createTempDir();
 		this.logger.info(`Temp dir is ${path}`);
-		const destPath = `${path}/emojis.zip`;
-		const outputPath = `${path}/emojis`;
+		const destPath = `${path}/emojis.zip`, outputPath = `${path}/emojis`;
 
 		try {
 			fs.writeFileSync(destPath, '', 'binary');
@@ -420,10 +361,7 @@ export class ImportCustomEmojisProcessorService {
 				const metaPath = `${outputPath}/meta.json`;
 				let metaFound = false;
 				for await (const entry of zip.entries()) {
-					if (entry.filename === 'meta.json') {
-						await zip.extractToFile(entry, metaPath, { maxBytes: MAX_META_JSON_SIZE });
-						metaFound = true;
-					}
+					if (entry.filename === 'meta.json') { await zip.extractToFile(entry, metaPath, { maxBytes: MAX_META_JSON_SIZE }); metaFound = true; }
 				}
 				if (!metaFound) throw new Error('meta.json not found in the archive');
 				const meta = JSON.parse(await fs.promises.readFile(metaPath, 'utf-8'));
@@ -431,15 +369,9 @@ export class ImportCustomEmojisProcessorService {
 				const wanted = new Map<string, EmojiRecord[]>();
 				for (const record of meta.emojis as EmojiRecord[]) {
 					if (!record.downloaded) continue;
-					if (!isValidName(record.fileName, FILE_NAME_PATTERN)) {
-						this.logger.error(`invalid filename: ${truncateForLog(record.fileName)}`);
-						continue;
-					}
+					if (!isValidName(record.fileName, FILE_NAME_PATTERN)) { this.logger.error(`invalid filename: ${truncateForLog(record.fileName)}`); continue; }
 					const emojiName = typeof record.emoji?.name === 'string' ? record.emoji.name.normalize('NFC') : record.emoji?.name;
-					if (!isValidName(emojiName, EMOJI_NAME_PATTERN)) {
-						this.logger.error(`invalid emojiname: ${truncateForLog(record.emoji?.name)}`);
-						continue;
-					}
+					if (!isValidName(emojiName, EMOJI_NAME_PATTERN)) { this.logger.error(`invalid emojiname: ${truncateForLog(record.emoji?.name)}`); continue; }
 					record.emoji.name = emojiName;
 					const list = wanted.get(record.fileName);
 					if (list) list.push(record); else wanted.set(record.fileName, [record]);
@@ -450,53 +382,33 @@ export class ImportCustomEmojisProcessorService {
 					if (!records) continue;
 					wanted.delete(entry.filename);
 					const emojiPath = `${outputPath}/${entry.filename}`;
-					try {
-						await zip.extractToFile(entry, emojiPath, { maxBytes: MAX_EMOJI_FILE_SIZE });
-					} catch (e) {
+					try { await zip.extractToFile(entry, emojiPath, { maxBytes: MAX_EMOJI_FILE_SIZE }); } catch (e) {
 						this.logger.error(`couldn't extract ${entry.filename}: ${e}`);
 						continue;
 					}
-					try {
-						for (const record of records) await this.importEmoji(record, emojiPath);
-					} finally {
-						await fs.promises.rm(emojiPath, { force: true });
-					}
+					try { for (const record of records) await this.importEmoji(record, emojiPath); } finally { await fs.promises.rm(emojiPath, { force: true }); }
 				}
 				for (const fileName of wanted.keys()) this.logger.error(`file not found in the archive: ${fileName}`);
-			} finally {
-				await zip.close();
-			}
+			} finally { await zip.close(); }
 			this.logger.succ('Imported');
 		} catch (e) {
 			this.logger.error(e instanceof Error ? e : new Error(String(e)));
 			throw e;
-		} finally {
-			cleanup();
-		}
+		} finally { cleanup(); }
 	}
 
 	@bindThis
 	private async importEmoji(record: EmojiRecord, emojiPath: string): Promise<void> {
-		const emojiInfo = record.emoji;
+		const e = record.emoji;
 		try {
-			await this.emojisRepository.delete({ name: emojiInfo.name, host: IsNull() });
-			const driveFile = await this.driveService.addFile({ user: null, path: emojiPath, name: record.fileName, force: true });
+			await this.emojisRepository.delete({ name: e.name, host: IsNull() });
+			const df = await this.driveService.addFile({ user: null, path: emojiPath, name: record.fileName, force: true });
 			await this.customEmojiService.add({
-				originalUrl: driveFile.url,
-				publicUrl: driveFile.webpublicUrl ?? driveFile.url,
-				fileType: driveFile.webpublicType ?? driveFile.type,
-				name: emojiInfo.name,
-				category: emojiInfo.category,
-				host: null,
-				aliases: emojiInfo.aliases,
-				license: emojiInfo.license,
-				isSensitive: emojiInfo.isSensitive,
-				localOnly: emojiInfo.localOnly,
-				roleIdsThatCanBeUsedThisEmojiAsReaction: [],
+				originalUrl: df.url, publicUrl: df.webpublicUrl ?? df.url, fileType: df.webpublicType ?? df.type,
+				name: e.name, category: e.category, host: null, aliases: e.aliases, license: e.license,
+				isSensitive: e.isSensitive, localOnly: e.localOnly, roleIdsThatCanBeUsedThisEmojiAsReaction: [],
 			});
-		} catch (e) {
-			this.logger.error(`couldn't import ${emojiPath} for ${emojiInfo.name}: ${e instanceof Error ? e.message : String(e)}`);
-		}
+		} catch (err) { this.logger.error(`couldn't import ${emojiPath} for ${e.name}: ${err instanceof Error ? err.message : String(err)}`); }
 	}
 }
 

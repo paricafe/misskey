@@ -71,7 +71,6 @@ export class ExportAccountDataProcessorService {
 
 		const [path, cleanup] = await createTempDir();
 		this.logger.info(`Temp dir is ${path}`);
-
 		const pushAccount = async (push: (v: unknown) => Promise<void>, userId: MiUser['id'], skip?: (u: MiUser) => boolean) => {
 			const u = await this.usersRepository.findOneBy({ id: userId });
 			if (u != null && !skip?.(u)) await push(this.utilityService.getFullApAccount(u.username, u.host));
@@ -82,26 +81,19 @@ export class ExportAccountDataProcessorService {
 				const { host: _h, uri: _u, sharedInbox: _s, followersUri: _f, lastFetchedAt: _l, inbox: _i, token: _t, ...trimmed } = user;
 				await push(trimmed);
 			});
-
 			await this.writeJsonExport(path, 'profile', async push => {
 				const { emailVerifyCode: _e, twoFactorBackupSecret: _tb, twoFactorSecret: _ts, password: _p, twoFactorTempSecret: _tt, userHost: _uh, moderationNote: _mn, ...trimmed } = profile;
 				await push(trimmed);
 			});
-
 			await this.writeJsonExport(path, 'ips', async push => {
-				for await (const { userId: _u, id: _i, user: _usr, ...trimmed } of paginateById(this.signinsRepository, { userId: user.id })) {
-					await push(trimmed);
-				}
+				for await (const { userId: _u, id: _i, user: _usr, ...trimmed } of paginateById(this.signinsRepository, { userId: user.id })) await push(trimmed);
 			});
-
 			await this.writeJsonExport(path, 'notes', async push => {
 				for await (const note of paginateById(this.notesRepository, { userId: user.id })) {
 					const poll = note.hasPoll ? await this.pollsRepository.findOneBy({ noteId: note.id }) : null;
-					const files = await this.driveFileEntityService.packManyByIds(note.fileIds);
-					await push(serializeExportedNote(this.idService, note, poll, files));
+					await push(serializeExportedNote(this.idService, note, poll, await this.driveFileEntityService.packManyByIds(note.fileIds)));
 				}
 			});
-
 			await this.writeJsonExport(path, 'followings', async push => {
 				const mutings = await this.mutingsRepository.findBy({ muterId: user.id });
 				const where = mutings.length > 0 ? { followerId: user.id, followeeId: Not(In(mutings.map(x => x.muteeId))) } : { followerId: user.id };
@@ -109,7 +101,6 @@ export class ExportAccountDataProcessorService {
 					await pushAccount(push, f.followeeId, u => u.updatedAt != null && Date.now() - u.updatedAt.getTime() > 1000 * 60 * 60 * 24 * 90);
 				}
 			});
-
 			await this.writeJsonExport(path, 'followers', async push => {
 				for await (const f of paginateById(this.followingsRepository, { followeeId: user.id })) await pushAccount(push, f.followerId);
 			});
@@ -121,24 +112,19 @@ export class ExportAccountDataProcessorService {
 					const ext = mime.extension(file.type);
 					const fileName = ext ? `${file.id}.${ext}` : file.id;
 					const filePath = `${path}/files/${fileName}`;
-					try {
-						await this.downloadService.downloadUrl(file.url, filePath);
-					} catch (e) {
+					try { await this.downloadService.downloadUrl(file.url, filePath); } catch (e) {
 						this.logger.error(e instanceof Error ? e : new Error(String(e)));
 						fs.rmSync(filePath, { force: true });
 					}
 					await push({ fileName, file });
 				}
 			});
-
 			await this.writeJsonExport(path, 'mutings', async push => {
 				for await (const m of paginateById(this.mutingsRepository, { muterId: user.id, expiresAt: IsNull() })) await pushAccount(push, m.muteeId);
 			});
-
 			await this.writeJsonExport(path, 'blockings', async push => {
 				for await (const b of paginateById(this.blockingsRepository, { blockerId: user.id })) await pushAccount(push, b.blockeeId);
 			});
-
 			await this.writeJsonExport(path, 'favorites', async push => {
 				for await (const fav of paginateById(this.noteFavoritesRepository, { userId: user.id }, { note: { user: true } })) {
 					const typedFav = fav as typeof fav & { note: MiNote & { user: MiUser } };
@@ -146,23 +132,15 @@ export class ExportAccountDataProcessorService {
 					await push(serializeNoteEntry(this.idService, typedFav, poll));
 				}
 			});
-
 			await this.writeJsonExport(path, 'antennas', async push => {
 				for (const antenna of await this.antennasRepository.findBy({ userId: user.id })) {
 					const users = antenna.userListId !== null
 						? await this.usersRepository.findBy({ id: In((await this.userListMembershipsRepository.findBy({ userListId: antenna.userListId })).map(m => m.userId)) })
 						: undefined;
 					await push({
-						name: antenna.name,
-						src: antenna.src,
-						keywords: antenna.keywords,
-						excludeKeywords: antenna.excludeKeywords,
-						users: antenna.users,
+						name: antenna.name, src: antenna.src, keywords: antenna.keywords, excludeKeywords: antenna.excludeKeywords, users: antenna.users,
 						userListAccts: users ? users.map(u => this.utilityService.getFullApAccount(u.username, u.host)) : null,
-						caseSensitive: antenna.caseSensitive,
-						localOnly: antenna.localOnly,
-						withReplies: antenna.withReplies,
-						withFile: antenna.withFile,
+						caseSensitive: antenna.caseSensitive, localOnly: antenna.localOnly, withReplies: antenna.withReplies, withFile: antenna.withFile,
 					});
 				}
 			});
@@ -185,10 +163,7 @@ export class ExportAccountDataProcessorService {
 						const entryPath = nodePath.join(entry.parentPath, entry.name);
 						await archive.addFile(nodePath.relative(path, entryPath).split(nodePath.sep).join('/'), entryPath);
 					}
-				} catch (e) {
-					await archive.abort();
-					throw e;
-				}
+				} catch (e) { await archive.abort(); throw e; }
 				await archive.close();
 				this.logger.succ(`Exported to: ${archivePath}`);
 
@@ -203,16 +178,10 @@ export class ExportAccountDataProcessorService {
 						'Your data archive is ready',
 						`Your account data archive (${fileName}) is ready. Sign in and download it from your Drive: <a href="${driveUrl}">${driveUrl}</a>`,
 						`Your account data archive (${fileName}) is ready. Sign in and download it from your Drive: ${driveUrl}`,
-					)).catch((err: unknown) => {
-						this.logger.error(err instanceof Error ? err : new Error(String(err)));
-					});
+					)).catch((err: unknown) => this.logger.error(err instanceof Error ? err : new Error(String(err))));
 				}
-			} finally {
-				archiveCleanup();
-			}
-		} finally {
-			cleanup();
-		}
+			} finally { archiveCleanup(); }
+		} finally { cleanup(); }
 	}
 
 	private async writeJsonExport(dir: string, key: string, writeItems: (push: (value: unknown) => Promise<void>) => Promise<void>): Promise<void> {
@@ -225,8 +194,6 @@ export class ExportAccountDataProcessorService {
 				first = false;
 			});
 			await writeStreamText(stream, ']}');
-		} finally {
-			await new Promise<void>(resolve => stream.end(resolve));
-		}
+		} finally { await new Promise<void>(resolve => stream.end(resolve)); }
 	}
 }
