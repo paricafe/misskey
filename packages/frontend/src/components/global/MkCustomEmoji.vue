@@ -8,7 +8,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 	v-if="shouldMute"
 	:class="[$style.root, { [$style.normal]: normal, [$style.noStyle]: noStyle }]"
 	src="/client-assets/unknown.png"
-	:title="alt"
+	:title="resolved.alt"
+	loading="lazy"
+	decoding="async"
 	draggable="false"
 	style="-webkit-user-drag: none;"
 	@click="onClick"
@@ -17,17 +19,20 @@ SPDX-License-Identifier: AGPL-3.0-only
 	v-else-if="errored && fallbackToImage"
 	:class="[$style.root, { [$style.normal]: normal, [$style.noStyle]: noStyle }]"
 	src="/client-assets/dummy.png"
-	:title="alt"
+	:title="resolved.alt"
+	loading="lazy"
+	decoding="async"
 	draggable="false"
 	style="-webkit-user-drag: none;"
 />
-<span v-else-if="errored">:{{ customEmojiName }}:</span>
+<span v-else-if="errored">:{{ resolved.name }}:</span>
 <img
 	v-else
 	:class="[$style.root, { [$style.normal]: normal, [$style.noStyle]: noStyle }]"
-	:src="url"
-	:alt="alt"
-	:title="alt"
+	:src="resolved.url"
+	:alt="resolved.alt"
+	:title="resolved.alt"
+	loading="lazy"
 	decoding="async"
 	draggable="false"
 	@error="errored = true"
@@ -67,43 +72,45 @@ const props = defineProps<{
 
 const react = inject(DI.mfmEmojiReactCallback, null);
 
-const customEmojiName = computed(() => normalizeCustomEmojiName(props.name));
-const isLocal = computed(() => isLocalCustomEmojiName(customEmojiName.value, props.host));
+const resolved = computed(() => {
+	const name = normalizeCustomEmojiName(props.name);
+	const isLocal = isLocalCustomEmojiName(name, props.host);
+	const rawUrl = props.url
+		? props.url
+		: isLocal
+			? (customEmojisMap.get(name)?.url ?? null)
+			: getCustomEmojiImagePath(name, props.host);
+
+	let url: string | undefined;
+	if (rawUrl != null) {
+		const proxied =
+			(isCustomEmojiImagePath(rawUrl) || (props.useOriginalSize && isLocal))
+				? rawUrl
+				: getProxiedImageUrl(
+					rawUrl,
+					props.useOriginalSize ? undefined : 'emoji',
+					false,
+					true,
+				);
+		url = prefer.s.disableShowingAnimatedImages
+			? getStaticImageUrl(proxied)
+			: proxied;
+	}
+
+	return {
+		name,
+		isLocal,
+		alt: `:${name}:`,
+		url,
+	};
+});
+
 const emojiCodeToMute = computed(() => makeEmojiMuteKey(props));
 const isMuted = checkEmojiMuted(emojiCodeToMute);
 const shouldMute = computed(() => !props.ignoreMuted && isMuted.value);
+const errored = ref(resolved.value.url == null);
 
-const rawUrl = computed(() => {
-	if (props.url) {
-		return props.url;
-	}
-	if (isLocal.value) {
-		return customEmojisMap.get(customEmojiName.value)?.url ?? null;
-	}
-	return getCustomEmojiImagePath(customEmojiName.value, props.host);
-});
-
-const url = computed(() => {
-	if (rawUrl.value == null) return undefined;
-
-	const proxied =
-		(isCustomEmojiImagePath(rawUrl.value) || (props.useOriginalSize && isLocal.value))
-			? rawUrl.value
-			: getProxiedImageUrl(
-				rawUrl.value,
-				props.useOriginalSize ? undefined : 'emoji',
-				false,
-				true,
-			);
-	return prefer.s.disableShowingAnimatedImages
-		? getStaticImageUrl(proxied)
-		: proxied;
-});
-
-const alt = computed(() => `:${customEmojiName.value}:`);
-const errored = ref(url.value == null);
-
-watch(url, (v) => {
+watch(() => resolved.value.url, (v) => {
 	errored.value = v == null;
 });
 
@@ -111,13 +118,14 @@ function onClick(ev: PointerEvent) {
 	if (props.menu) {
 		ev.stopPropagation();
 		const menuItems: MenuItem[] = [];
+		const { name: customEmojiName, isLocal } = resolved.value;
 
 		menuItems.push({
 			type: 'label',
 			text: `:${props.name}:`,
 		});
 
-		if (isLocal.value) {
+		if (isLocal) {
 			menuItems.push({
 				text: i18n.ts.copy,
 				icon: 'ti ti-copy',
@@ -137,7 +145,7 @@ function onClick(ev: PointerEvent) {
 			});
 		}
 
-		if (isLocal.value) {
+		if (isLocal) {
 			menuItems.push({
 				type: 'divider',
 			}, {
@@ -145,7 +153,7 @@ function onClick(ev: PointerEvent) {
 				icon: 'ti ti-info-circle',
 				action: async () => {
 					const emoji = await misskeyApiGet('emoji', {
-						name: customEmojiName.value,
+						name: customEmojiName,
 					});
 					const { dispose } = await os.popupAsyncWithDialog(import('@/components/MkCustomEmojiDetailedDialog.vue').then(x => x.default), {
 						emoji,
@@ -174,7 +182,7 @@ function onClick(ev: PointerEvent) {
 			});
 		}
 
-		if (isLocal.value) {
+		if (isLocal) {
 			menuItems.push({
 				text: i18n.ts.addToEmojiPalette,
 				icon: 'ti ti-palette',
@@ -184,7 +192,7 @@ function onClick(ev: PointerEvent) {
 			});
 		}
 
-		if (($i?.isModerator ?? $i?.isAdmin) && isLocal.value) {
+		if (($i?.isModerator ?? $i?.isAdmin) && isLocal) {
 			menuItems.push({
 				type: 'divider',
 			}, {
@@ -213,8 +221,9 @@ async function edit(name: string) {
 
 function mute() {
 	const targetEmojiCode = emojiCodeToMute.value;
-	const titleEmojiName = isLocal.value
-		? `:${customEmojiName.value}:`
+	const { name: customEmojiName, isLocal } = resolved.value;
+	const titleEmojiName = isLocal
+		? `:${customEmojiName}:`
 		: targetEmojiCode;
 	os.confirm({
 		type: 'question',
@@ -229,8 +238,9 @@ function mute() {
 
 function unmute() {
 	const targetEmojiCode = emojiCodeToMute.value;
-	const titleEmojiName = isLocal.value
-		? `:${customEmojiName.value}:`
+	const { name: customEmojiName, isLocal } = resolved.value;
+	const titleEmojiName = isLocal
+		? `:${customEmojiName}:`
 		: targetEmojiCode;
 	os.confirm({
 		type: 'question',

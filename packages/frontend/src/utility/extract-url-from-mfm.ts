@@ -4,19 +4,33 @@
  */
 
 import * as mfm from 'mfm-js';
-import { unique } from '@/utility/array.js';
 
-const removeHash = (x: string) => x.replace(/#[^#]*$/, '');
+function removeHash(x: string): string {
+	const idx = x.lastIndexOf('#');
+	return idx === -1 ? x : x.slice(0, idx);
+}
 
 export function extractUrlFromMfm(nodes: mfm.MfmNode[], respectSilentFlag = true): string[] {
-	const urlNodes = mfm.extract(nodes, (node) => {
-		return (node.type === 'url') || (node.type === 'link' && (!respectSilentFlag || !node.props.silent));
-	}) as mfm.MfmUrl[];
-	const urls: string[] = unique(urlNodes.map(x => x.props.url));
+	const res: string[] = [];
+	const seen = new Set<string>();
 
-	return urls.reduce((array, url) => {
-		const urlWithoutHash = removeHash(url);
-		if (!array.map(x => removeHash(x)).includes(urlWithoutHash)) array.push(url);
-		return array;
-	}, [] as string[]);
+	const walk = (list: mfm.MfmNode[]) => {
+		for (let i = 0; i < list.length; i++) {
+			const node = list[i];
+			if (node.type === 'url' || (node.type === 'link' && (!respectSilentFlag || !node.props.silent))) {
+				const url = (node as mfm.MfmUrl | mfm.MfmLink).props.url;
+				const normalized = removeHash(url);
+				if (!seen.has(normalized)) {
+					seen.add(normalized);
+					res.push(url);
+				}
+			}
+			if (node.children != null && node.children.length > 0) {
+				walk(node.children);
+			}
+		}
+	};
+
+	walk(nodes);
+	return res;
 }

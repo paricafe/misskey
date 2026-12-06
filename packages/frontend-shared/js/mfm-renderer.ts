@@ -9,11 +9,108 @@ import * as Misskey from 'misskey-js';
 import { host } from './config.js';
 import type { Component, VNode, SetupContext } from 'vue';
 
+const VALID_TIME_RE = /^-?[0-9.]+s$/;
+const VALID_COLOR_RE = /^[0-9a-f]{3,6}$/i;
+const CR_RE = /(?:\r\n|\r)/g;
+const LF_RE = /\n/g;
+const WRAP_STYLE = 'white-space: pre-wrap;';
+const NOWRAP_STYLE = 'white-space: pre; word-wrap: normal; overflow: hidden; text-overflow: ellipsis;';
+const DEFAULT_MFM_OPTIONS: { advancedMfm: boolean; animatedMfm: boolean; emojiStyle?: string } = { advancedMfm: true, animatedMfm: true };
+const BORDER_STYLES = new Set(['hidden', 'dotted', 'dashed', 'solid', 'double', 'groove', 'ridge', 'inset', 'outset']);
+const FONT_FAMILIES: Record<string, string> = {
+	serif: 'serif',
+	monospace: 'monospace',
+	cursive: 'cursive',
+	fantasy: 'fantasy',
+	emoji: 'emoji',
+	math: 'math',
+};
+
+const MAX_MFM_AST_CACHE = 2048;
+const MAX_MFM_AST_CACHE_TEXT_LEN = 8192;
+const mfmAstCache = new Map<string, mfm.MfmNode[]>();
+const mfmSimpleAstCache = new Map<string, mfm.MfmNode[]>();
+
+export function parseMfmCached(text: string): mfm.MfmNode[] {
+	if (text.length > MAX_MFM_AST_CACHE_TEXT_LEN) {
+		return mfm.parse(text);
+	}
+	const hit = mfmAstCache.get(text);
+	if (hit !== undefined) {
+		mfmAstCache.delete(text);
+		mfmAstCache.set(text, hit);
+		return hit;
+	}
+	const ast = mfm.parse(text);
+	if (mfmAstCache.size >= MAX_MFM_AST_CACHE) {
+		const oldest = mfmAstCache.keys().next().value;
+		if (oldest !== undefined) mfmAstCache.delete(oldest);
+	}
+	mfmAstCache.set(text, ast);
+	return ast;
+}
+
+export function parseMfmSimpleCached(text: string): mfm.MfmNode[] {
+	if (text.length > MAX_MFM_AST_CACHE_TEXT_LEN) {
+		return mfm.parseSimple(text);
+	}
+	const hit = mfmSimpleAstCache.get(text);
+	if (hit !== undefined) {
+		mfmSimpleAstCache.delete(text);
+		mfmSimpleAstCache.set(text, hit);
+		return hit;
+	}
+	const ast = mfm.parseSimple(text);
+	if (mfmSimpleAstCache.size >= MAX_MFM_AST_CACHE) {
+		const oldest = mfmSimpleAstCache.keys().next().value;
+		if (oldest !== undefined) mfmSimpleAstCache.delete(oldest);
+	}
+	mfmSimpleAstCache.set(text, ast);
+	return ast;
+}
+
 function safeParseFloat(str: unknown): number | null {
 	if (typeof str !== 'string' || str === '') return null;
 	const num = parseFloat(str);
 	if (isNaN(num)) return null;
 	return num;
+}
+
+function validTime(t: string | boolean | null | undefined): string | null {
+	if (t == null || typeof t === 'boolean') return null;
+	return VALID_TIME_RE.test(t) ? t : null;
+}
+
+function validColor(c: unknown): string | null {
+	if (typeof c !== 'string') return null;
+	return VALID_COLOR_RE.test(c) ? c : null;
+}
+
+function encodeKeyPart(v: unknown): string {
+	if (v === null) return 'n';
+	if (v === undefined) return 'u';
+	switch (typeof v) {
+		case 'string':
+			return `s${v.length}:${v}`;
+		case 'number':
+			return `d${Number.isFinite(v) ? v : 'n'}`;
+		case 'boolean':
+			return v ? 'b1' : 'b0';
+		default:
+			return `j${JSON.stringify(v)}`;
+	}
+}
+
+function key1(nodePath: string, type: string, a: unknown): string {
+	return `${nodePath}|${type}|${encodeKeyPart(a)}`;
+}
+
+function key2(nodePath: string, type: string, a: unknown, b: unknown): string {
+	return `${nodePath}|${type}|${encodeKeyPart(a)}|${encodeKeyPart(b)}`;
+}
+
+function key3(nodePath: string, type: string, a: unknown, b: unknown, c: unknown): string {
+	return `${nodePath}|${type}|${encodeKeyPart(a)}|${encodeKeyPart(b)}|${encodeKeyPart(c)}`;
 }
 
 const QUOTE_STYLE = `
@@ -76,453 +173,501 @@ export type MfmRendererConfig = {
 export function createMfmRenderer<P extends MfmBaseProps = MfmBaseProps>(config: MfmRendererConfig) {
 	const supportsNavigationBehavior = config.supports?.navigationBehavior ?? false;
 	const supportsEmojiMenu = config.supports?.emojiMenu ?? false;
+	let cachedComponents: ReturnType<MfmRendererConfig['components']> | null = null;
 
 	return function (_props: P, { emit }: { emit: SetupContext<MfmEvents>['emit'] }) {
 		const props = _props as P & MfmOptionalProps;
-		const { Url, Link, Mention, A, Time, Emoji, CustomEmoji, Code, CodeInline, Search, Sparkle } = config.components();
+		const components = (cachedComponents ??= config.components());
+		const { Url, Link, Mention, A, Time, Emoji, CustomEmoji, Code, CodeInline, Search, Sparkle } = components;
 
 		const isNote = props.isNote ?? true;
-		const shouldNyaize = props.nyaize ? props.nyaize === 'respect' ? props.author?.isCat : false : false;
+		const shouldNyaize = props.nyaize ? (props.nyaize === 'respect' ? props.author?.isCat : false) : false;
 
 		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
 		if (props.text == null || props.text === '') return;
 
-		const rootAst = props.parsedNodes ?? (props.plain ? mfm.parseSimple : mfm.parse)(props.text);
+		const rootAst = props.parsedNodes ?? (props.plain ? parseMfmSimpleCached : parseMfmCached)(props.text);
 
-		const validTime = (t: string | boolean | null | undefined) => {
-			if (t == null) return null;
-			if (typeof t === 'boolean') return null;
-			return t.match(/^\-?[0-9.]+s$/) ? t : null;
-		};
-
-		const validColor = (c: unknown): string | null => {
-			if (typeof c !== 'string') return null;
-			return c.match(/^[0-9a-f]{3,6}$/i) ? c : null;
-		};
-
-		const { advancedMfm, animatedMfm, emojiStyle } = config.getOptions?.() ?? { advancedMfm: true, animatedMfm: true };
+		const { advancedMfm, animatedMfm, emojiStyle } = config.getOptions?.() ?? DEFAULT_MFM_OPTIONS;
 		const useAnim = advancedMfm && animatedMfm;
 
-		const linkProps = supportsNavigationBehavior ? { navigationBehavior: props.linkNavigationBehavior } : {};
-		const hashtagProps = supportsNavigationBehavior ? { behavior: props.linkNavigationBehavior } : {};
-		const emojiMenuProps = supportsEmojiMenu ? { menu: props.enableEmojiMenu, menuReaction: props.enableEmojiMenuReaction } : {};
+		const linkProps = supportsNavigationBehavior ? { navigationBehavior: props.linkNavigationBehavior } : null;
+		const hashtagProps = supportsNavigationBehavior ? { behavior: props.linkNavigationBehavior } : null;
+		const emojiMenuProps = supportsEmojiMenu ? { menu: props.enableEmojiMenu, menuReaction: props.enableEmojiMenuReaction } : null;
 
-		const genEl = (ast: mfm.MfmNode[], scale: number, disableNyaize = false, path = ''): (VNode | string)[] => ast.map((token, index): VNode | string | (VNode | string)[] => {
-			const nodePath = `${path}/${index}`;
-			const key = (...identity: unknown[]) => JSON.stringify([nodePath, token.type, ...identity]);
-			switch (token.type) {
-				case 'text': {
-					let text = token.props.text.replace(/(\r\n|\n|\r)/g, '\n');
-					if (!disableNyaize && shouldNyaize) {
-						text = Misskey.nyaize(text);
+		const genEl = (ast: mfm.MfmNode[], scale: number, disableNyaize = false, path = ''): (VNode | string)[] => {
+			const out: (VNode | string)[] = [];
+			genElInto(ast, scale, disableNyaize, path, out);
+			return out;
+		};
+
+		const genElInto = (ast: mfm.MfmNode[], scale: number, disableNyaize: boolean, path: string, out: (VNode | string)[]): void => {
+			for (let index = 0; index < ast.length; index++) {
+				const token = ast[index];
+				const nodePath = `${path}/${index}`;
+				switch (token.type) {
+					case 'text': {
+						let text = token.props.text;
+						if (text.includes('\r')) {
+							text = text.replace(CR_RE, '\n');
+						}
+						if (!disableNyaize && shouldNyaize) {
+							text = Misskey.nyaize(text);
+						}
+
+						if (!props.plain) {
+							const nlIdx = text.indexOf('\n');
+							if (nlIdx === -1) {
+								out.push(text);
+							} else {
+								out.push(text.slice(0, nlIdx));
+								let start = nlIdx + 1;
+								while (true) {
+									out.push(h('br'));
+									const nextNl = text.indexOf('\n', start);
+									if (nextNl === -1) {
+										out.push(text.slice(start));
+										break;
+									}
+									out.push(text.slice(start, nextNl));
+									start = nextNl + 1;
+								}
+							}
+						} else {
+							out.push(text.includes('\n') ? text.replace(LF_RE, ' ') : text);
+						}
+						break;
 					}
 
-					if (!props.plain) {
-						const res: (VNode | string)[] = [];
-						for (const t of text.split('\n')) {
-							res.push(h('br'));
-							res.push(t);
-						}
-						res.shift();
-						return res;
-					} else {
-						return [text.replace(/\n/g, ' ')];
+					case 'bold': {
+						out.push(h('b', genEl(token.children, scale, false, nodePath)));
+						break;
 					}
-				}
 
-				case 'bold': {
-					return [h('b', genEl(token.children, scale, false, nodePath))];
-				}
+					case 'strike': {
+						out.push(h('del', genEl(token.children, scale, false, nodePath)));
+						break;
+					}
 
-				case 'strike': {
-					return [h('del', genEl(token.children, scale, false, nodePath))];
-				}
+					case 'italic': {
+						out.push(h('i', {
+							style: 'font-style: oblique;',
+						}, genEl(token.children, scale, false, nodePath)));
+						break;
+					}
 
-				case 'italic': {
-					return h('i', {
-						style: 'font-style: oblique;',
-					}, genEl(token.children, scale, false, nodePath));
-				}
-
-				case 'fn': {
-					let style: string | undefined;
-					switch (token.props.name) {
-						case 'tada': {
-							const speed = validTime(token.props.args.speed) ?? '1s';
-							const delay = validTime(token.props.args.delay) ?? '0s';
-							style = 'font-size: 150%;' + (useAnim ? `animation: global-tada ${speed} linear infinite both; animation-delay: ${delay};` : '');
-							break;
-						}
-						case 'jelly': {
-							const speed = validTime(token.props.args.speed) ?? '1s';
-							const delay = validTime(token.props.args.delay) ?? '0s';
-							style = (useAnim ? `animation: mfm-rubberBand ${speed} linear infinite both; animation-delay: ${delay};` : '');
-							break;
-						}
-						case 'twitch': {
-							const speed = validTime(token.props.args.speed) ?? '0.5s';
-							const delay = validTime(token.props.args.delay) ?? '0s';
-							style = useAnim ? `animation: mfm-twitch ${speed} ease infinite; animation-delay: ${delay};` : '';
-							break;
-						}
-						case 'shake': {
-							const speed = validTime(token.props.args.speed) ?? '0.5s';
-							const delay = validTime(token.props.args.delay) ?? '0s';
-							style = useAnim ? `animation: mfm-shake ${speed} ease infinite; animation-delay: ${delay};` : '';
-							break;
-						}
-						case 'spin': {
-							const direction =
-								token.props.args.left ? 'reverse' :
-								token.props.args.alternate ? 'alternate' :
-								'normal';
-							const anime =
-								token.props.args.x ? 'mfm-spinX' :
-								token.props.args.y ? 'mfm-spinY' :
-								'mfm-spin';
-							const speed = validTime(token.props.args.speed) ?? '1.5s';
-							const delay = validTime(token.props.args.delay) ?? '0s';
-							style = useAnim ? `animation: ${anime} ${speed} linear infinite; animation-direction: ${direction}; animation-delay: ${delay};` : '';
-							break;
-						}
-						case 'jump': {
-							const speed = validTime(token.props.args.speed) ?? '0.75s';
-							const delay = validTime(token.props.args.delay) ?? '0s';
-							style = useAnim ? `animation: mfm-jump ${speed} linear infinite; animation-delay: ${delay};` : '';
-							break;
-						}
-						case 'bounce': {
-							const speed = validTime(token.props.args.speed) ?? '0.75s';
-							const delay = validTime(token.props.args.delay) ?? '0s';
-							style = useAnim ? `animation: mfm-bounce ${speed} linear infinite; transform-origin: center bottom; animation-delay: ${delay};` : '';
-							break;
-						}
-						case 'flip': {
-							const transform =
-								(token.props.args.h && token.props.args.v) ? 'scale(-1, -1)' :
-								token.props.args.v ? 'scaleY(-1)' :
-								'scaleX(-1)';
-							style = `transform: ${transform};`;
-							break;
-						}
-						case 'x2': {
-							return h('span', {
-								class: advancedMfm ? 'mfm-x2' : '',
-							}, genEl(token.children, scale * 2, false, nodePath));
-						}
-						case 'x3': {
-							return h('span', {
-								class: advancedMfm ? 'mfm-x3' : '',
-							}, genEl(token.children, scale * 3, false, nodePath));
-						}
-						case 'x4': {
-							return h('span', {
-								class: advancedMfm ? 'mfm-x4' : '',
-							}, genEl(token.children, scale * 4, false, nodePath));
-						}
-						case 'font': {
-							const family =
-								token.props.args.serif ? 'serif' :
-								token.props.args.monospace ? 'monospace' :
-								token.props.args.cursive ? 'cursive' :
-								token.props.args.fantasy ? 'fantasy' :
-								token.props.args.emoji ? 'emoji' :
-								token.props.args.math ? 'math' :
-								null;
-							if (family) style = `font-family: ${family};`;
-							break;
-						}
-						case 'blur': {
-							return h('span', {
-								class: '_mfm_blur_',
-							}, genEl(token.children, scale, false, nodePath));
-						}
-						case 'rainbow': {
-							if (!useAnim) {
-								return h('span', {
-									class: '_mfm_rainbow_fallback_',
-								}, genEl(token.children, scale, false, nodePath));
-							}
-							const speed = validTime(token.props.args.speed) ?? '1s';
-							const delay = validTime(token.props.args.delay) ?? '0s';
-							style = `animation: mfm-rainbow ${speed} linear infinite; animation-delay: ${delay};`;
-							break;
-						}
-						case 'sparkle': {
-							if (!useAnim || Sparkle == null) {
-								return genEl(token.children, scale, false, nodePath);
-							}
-							const sparkleChildren = genEl(token.children, scale, false, nodePath);
-							return h(Sparkle, {}, { default: () => sparkleChildren });
-						}
-						case 'rotate': {
-							const degrees = safeParseFloat(token.props.args.deg) ?? 90;
-							style = `transform: rotate(${degrees}deg); transform-origin: center center;`;
-							break;
-						}
-						case 'position': {
-							if (!advancedMfm) break;
-							const x = safeParseFloat(token.props.args.x) ?? 0;
-							const y = safeParseFloat(token.props.args.y) ?? 0;
-							style = `transform: translateX(${x}em) translateY(${y}em);`;
-							break;
-						}
-						case 'scale': {
-							if (!advancedMfm) {
-								style = '';
+					case 'fn': {
+						let style: string | undefined;
+						let fnHandled = true;
+						let nextScale = scale;
+						switch (token.props.name) {
+							case 'tada': {
+								const speed = validTime(token.props.args.speed) ?? '1s';
+								const delay = validTime(token.props.args.delay) ?? '0s';
+								style = 'font-size: 150%;' + (useAnim ? `animation: global-tada ${speed} linear infinite both; animation-delay: ${delay};` : '');
 								break;
 							}
-							const x = Math.min(safeParseFloat(token.props.args.x) ?? 1, 5);
-							const y = Math.min(safeParseFloat(token.props.args.y) ?? 1, 5);
-							style = `transform: scale(${x}, ${y});`;
-							scale = scale * Math.max(x, y);
-							break;
-						}
-						case 'fg': {
-							let color = validColor(token.props.args.color);
-							color = color ?? 'f00';
-							style = `color: #${color}; overflow-wrap: anywhere;`;
-							break;
-						}
-						case 'bg': {
-							let color = validColor(token.props.args.color);
-							color = color ?? 'f00';
-							style = `background-color: #${color}; overflow-wrap: anywhere;`;
-							break;
-						}
-						case 'border': {
-							let color = validColor(token.props.args.color);
-							color = color ? `#${color}` : 'var(--MI_THEME-accent)';
-							let b_style = token.props.args.style;
-							if (
-								typeof b_style !== 'string' ||
-								!['hidden', 'dotted', 'dashed', 'solid', 'double', 'groove', 'ridge', 'inset', 'outset']
-									.includes(b_style)
-							) b_style = 'solid';
-							const width = safeParseFloat(token.props.args.width) ?? 1;
-							const radius = safeParseFloat(token.props.args.radius) ?? 0;
-							style = `border: ${width}px ${b_style} ${color}; border-radius: ${radius}px;${token.props.args.noclip ? '' : ' overflow: clip;'}`;
-							break;
-						}
-						case 'ruby': {
-							if (token.children.length === 1) {
+							case 'jelly': {
+								const speed = validTime(token.props.args.speed) ?? '1s';
+								const delay = validTime(token.props.args.delay) ?? '0s';
+								style = (useAnim ? `animation: mfm-rubberBand ${speed} linear infinite both; animation-delay: ${delay};` : '');
+								break;
+							}
+							case 'twitch': {
+								const speed = validTime(token.props.args.speed) ?? '0.5s';
+								const delay = validTime(token.props.args.delay) ?? '0s';
+								style = useAnim ? `animation: mfm-twitch ${speed} ease infinite; animation-delay: ${delay};` : '';
+								break;
+							}
+							case 'shake': {
+								const speed = validTime(token.props.args.speed) ?? '0.5s';
+								const delay = validTime(token.props.args.delay) ?? '0s';
+								style = useAnim ? `animation: mfm-shake ${speed} ease infinite; animation-delay: ${delay};` : '';
+								break;
+							}
+							case 'spin': {
+								const direction =
+									token.props.args.left ? 'reverse' :
+									token.props.args.alternate ? 'alternate' :
+									'normal';
+								const anime =
+									token.props.args.x ? 'mfm-spinX' :
+									token.props.args.y ? 'mfm-spinY' :
+									'mfm-spin';
+								const speed = validTime(token.props.args.speed) ?? '1.5s';
+								const delay = validTime(token.props.args.delay) ?? '0s';
+								style = useAnim ? `animation: ${anime} ${speed} linear infinite; animation-direction: ${direction}; animation-delay: ${delay};` : '';
+								break;
+							}
+							case 'jump': {
+								const speed = validTime(token.props.args.speed) ?? '0.75s';
+								const delay = validTime(token.props.args.delay) ?? '0s';
+								style = useAnim ? `animation: mfm-jump ${speed} linear infinite; animation-delay: ${delay};` : '';
+								break;
+							}
+							case 'bounce': {
+								const speed = validTime(token.props.args.speed) ?? '0.75s';
+								const delay = validTime(token.props.args.delay) ?? '0s';
+								style = useAnim ? `animation: mfm-bounce ${speed} linear infinite; transform-origin: center bottom; animation-delay: ${delay};` : '';
+								break;
+							}
+							case 'flip': {
+								const transform =
+									(token.props.args.h && token.props.args.v) ? 'scale(-1, -1)' :
+									token.props.args.v ? 'scaleY(-1)' :
+									'scaleX(-1)';
+								style = `transform: ${transform};`;
+								break;
+							}
+							case 'x2': {
+								fnHandled = false;
+								out.push(h('span', {
+									class: advancedMfm ? 'mfm-x2' : '',
+								}, genEl(token.children, scale * 2, false, nodePath)));
+								break;
+							}
+							case 'x3': {
+								fnHandled = false;
+								out.push(h('span', {
+									class: advancedMfm ? 'mfm-x3' : '',
+								}, genEl(token.children, scale * 3, false, nodePath)));
+								break;
+							}
+							case 'x4': {
+								fnHandled = false;
+								out.push(h('span', {
+									class: advancedMfm ? 'mfm-x4' : '',
+								}, genEl(token.children, scale * 4, false, nodePath)));
+								break;
+							}
+							case 'font': {
+								const args = token.props.args;
+								for (const keyName in FONT_FAMILIES) {
+									if (args[keyName]) {
+										style = `font-family: ${FONT_FAMILIES[keyName]};`;
+										break;
+									}
+								}
+								break;
+							}
+							case 'blur': {
+								fnHandled = false;
+								out.push(h('span', {
+									class: '_mfm_blur_',
+								}, genEl(token.children, scale, false, nodePath)));
+								break;
+							}
+							case 'rainbow': {
+								if (!useAnim) {
+									fnHandled = false;
+									out.push(h('span', {
+										class: '_mfm_rainbow_fallback_',
+									}, genEl(token.children, scale, false, nodePath)));
+									break;
+								}
+								const speed = validTime(token.props.args.speed) ?? '1s';
+								const delay = validTime(token.props.args.delay) ?? '0s';
+								style = `animation: mfm-rainbow ${speed} linear infinite; animation-delay: ${delay};`;
+								break;
+							}
+							case 'sparkle': {
+								fnHandled = false;
+								if (!useAnim || Sparkle == null) {
+									genElInto(token.children, scale, false, nodePath, out);
+									break;
+								}
+								const sparkleChildren = genEl(token.children, scale, false, nodePath);
+								out.push(h(Sparkle, {}, { default: () => sparkleChildren }));
+								break;
+							}
+							case 'rotate': {
+								const degrees = safeParseFloat(token.props.args.deg) ?? 90;
+								style = `transform: rotate(${degrees}deg); transform-origin: center center;`;
+								break;
+							}
+							case 'position': {
+								if (!advancedMfm) break;
+								const x = safeParseFloat(token.props.args.x) ?? 0;
+								const y = safeParseFloat(token.props.args.y) ?? 0;
+								style = `transform: translateX(${x}em) translateY(${y}em);`;
+								break;
+							}
+							case 'scale': {
+								if (!advancedMfm) {
+									style = '';
+									break;
+								}
+								const x = Math.min(safeParseFloat(token.props.args.x) ?? 1, 5);
+								const y = Math.min(safeParseFloat(token.props.args.y) ?? 1, 5);
+								style = `transform: scale(${x}, ${y});`;
+								nextScale = scale * Math.max(x, y);
+								break;
+							}
+							case 'fg': {
+								const color = validColor(token.props.args.color) ?? 'f00';
+								style = `color: #${color}; overflow-wrap: anywhere;`;
+								break;
+							}
+							case 'bg': {
+								const color = validColor(token.props.args.color) ?? 'f00';
+								style = `background-color: #${color}; overflow-wrap: anywhere;`;
+								break;
+							}
+							case 'border': {
+								const parsedColor = validColor(token.props.args.color);
+								const color = parsedColor ? `#${parsedColor}` : 'var(--MI_THEME-accent)';
+								let b_style = token.props.args.style;
+								if (typeof b_style !== 'string' || !BORDER_STYLES.has(b_style)) {
+									b_style = 'solid';
+								}
+								const width = safeParseFloat(token.props.args.width) ?? 1;
+								const radius = safeParseFloat(token.props.args.radius) ?? 0;
+								style = `border: ${width}px ${b_style} ${color}; border-radius: ${radius}px;${token.props.args.noclip ? '' : ' overflow: clip;'}`;
+								break;
+							}
+							case 'ruby': {
+								fnHandled = false;
+								if (token.children.length === 1) {
+									const child = token.children[0];
+									let text = child.type === 'text' ? child.props.text : '';
+									if (!disableNyaize && shouldNyaize) {
+										text = Misskey.nyaize(text);
+									}
+									const separator = text.includes('|') ? '|' : ' ';
+									const separatorIndex = text.indexOf(separator);
+									const base = separatorIndex === -1 ? text : text.slice(0, separatorIndex);
+									const rt = separatorIndex === -1 ? '' : text.slice(separatorIndex + 1);
+									out.push(h('ruby', {}, [base, h('rt', rt)]));
+								} else {
+									const lastIdx = token.children.length - 1;
+									const rt = token.children[lastIdx];
+									let text = rt.type === 'text' ? rt.props.text : '';
+									if (!disableNyaize && shouldNyaize) {
+										text = Misskey.nyaize(text);
+									}
+									const rubyChildren = genEl(token.children.slice(0, lastIdx), scale, false, nodePath);
+									rubyChildren.push(h('rt', text.trim()));
+									out.push(h('ruby', {}, rubyChildren));
+								}
+								break;
+							}
+							case 'unixtime': {
+								fnHandled = false;
 								const child = token.children[0];
-								let text = child.type === 'text' ? child.props.text : '';
-								if (!disableNyaize && shouldNyaize) {
-									text = Misskey.nyaize(text);
-								}
-								const separator = text.includes('|') ? '|' : ' ';
-								const separatorIndex = text.indexOf(separator);
-								const base = separatorIndex === -1 ? text : text.slice(0, separatorIndex);
-								const rt = separatorIndex === -1 ? '' : text.slice(separatorIndex + 1);
-								return h('ruby', {}, [base, h('rt', rt)]);
-							} else {
-								const rt = token.children.at(-1)!;
-								let text = rt.type === 'text' ? rt.props.text : '';
-								if (!disableNyaize && shouldNyaize) {
-									text = Misskey.nyaize(text);
-								}
-								return h('ruby', {}, [...genEl(token.children.slice(0, token.children.length - 1), scale, false, nodePath), h('rt', text.trim())]);
+								const unixtime = parseInt(child.type === 'text' ? child.props.text : '');
+								out.push(h('span', {
+									style: 'display: inline-block; font-size: 90%; border: solid 1px var(--MI_THEME-divider); border-radius: 999px; padding: 4px 10px 4px 6px;',
+								}, [
+									h('i', {
+										class: 'ti ti-clock',
+										style: 'margin-right: 0.25em;',
+									}),
+									h(Time, {
+										key: key1(nodePath, token.type, unixtime),
+										time: unixtime * 1000,
+										mode: 'detail',
+									}),
+								]));
+								break;
+							}
+							case 'clickable': {
+								fnHandled = false;
+								out.push(h('span', {
+									style: 'user-select: none;',
+									onClick(ev: PointerEvent): void {
+										ev.stopPropagation();
+										ev.preventDefault();
+										const clickEv = typeof token.props.args.ev === 'string' ? token.props.args.ev : '';
+										emit('clickEv', clickEv);
+									},
+								}, genEl(token.children, scale, false, nodePath)));
+								break;
 							}
 						}
-						case 'unixtime': {
-							const child = token.children[0];
-							const unixtime = parseInt(child.type === 'text' ? child.props.text : '');
-							return h('span', {
-								style: 'display: inline-block; font-size: 90%; border: solid 1px var(--MI_THEME-divider); border-radius: 999px; padding: 4px 10px 4px 6px;',
-							}, [
-								h('i', {
-									class: 'ti ti-clock',
-									style: 'margin-right: 0.25em;',
-								}),
-								h(Time, {
-									key: key(unixtime),
-									time: unixtime * 1000,
-									mode: 'detail',
-								}),
-							]);
+						if (fnHandled) {
+							if (style === undefined) {
+								out.push(h('span', {}, ['$[', token.props.name, ' ', ...genEl(token.children, nextScale, false, nodePath), ']']));
+							} else {
+								out.push(h('span', {
+									style: 'display: inline-block; ' + style,
+								}, genEl(token.children, nextScale, false, nodePath)));
+							}
 						}
-						case 'clickable': {
-							return h('span', {
-								style: 'user-select: none;',
-								onClick(ev: PointerEvent): void {
-									ev.stopPropagation();
-									ev.preventDefault();
-									const clickEv = typeof token.props.args.ev === 'string' ? token.props.args.ev : '';
-									emit('clickEv', clickEv);
-								},
-							}, genEl(token.children, scale, false, nodePath));
-						}
+						break;
 					}
-					if (style === undefined) {
-						return h('span', {}, ['$[', token.props.name, ' ', ...genEl(token.children, scale, false, nodePath), ']']);
-					} else {
-						return h('span', {
-							style: 'display: inline-block; ' + style,
-						}, genEl(token.children, scale, false, nodePath));
+
+					case 'small': {
+						out.push(h('small', {
+							style: 'opacity: 0.7;',
+						}, genEl(token.children, scale, false, nodePath)));
+						break;
 					}
-				}
 
-				case 'small': {
-					return [h('small', {
-						style: 'opacity: 0.7;',
-					}, genEl(token.children, scale, false, nodePath))];
-				}
-
-				case 'center': {
-					return [h('div', {
-						style: 'text-align:center;',
-					}, genEl(token.children, scale, false, nodePath))];
-				}
-
-				case 'url': {
-					return [h(Url, {
-						key: key(token.props.url),
-						url: token.props.url,
-						rel: 'nofollow noopener',
-						...linkProps,
-					})];
-				}
-
-				case 'link': {
-					const linkChildren = genEl(token.children, scale, true, nodePath);
-					return [h(Link, {
-						key: key(token.props.url),
-						url: token.props.url,
-						rel: 'nofollow noopener',
-						...linkProps,
-					}, { default: () => linkChildren })];
-				}
-
-				case 'mention': {
-					const mentionHost = (token.props.host == null && props.author && props.author.host != null ? props.author.host : token.props.host) ?? host;
-					return [h(Mention, {
-						key: key(token.props.username, mentionHost),
-						host: mentionHost,
-						username: token.props.username,
-						...linkProps,
-					})];
-				}
-
-				case 'hashtag': {
-					return [h(A, {
-						key: key(isNote, token.props.hashtag),
-						to: isNote ? `/tags/${encodeURIComponent(token.props.hashtag)}` : `/user-tags/${encodeURIComponent(token.props.hashtag)}`,
-						style: 'color:var(--MI_THEME-hashtag);',
-						...hashtagProps,
-					}, { default: () => `#${token.props.hashtag}` })];
-				}
-
-				case 'blockCode': {
-					if (Code == null) {
-						return [h('code', {
-							key: key(token.props.code, token.props.lang),
-							lang: token.props.lang ?? undefined,
-						}, token.props.code)];
+					case 'center': {
+						out.push(h('div', {
+							style: 'text-align:center;',
+						}, genEl(token.children, scale, false, nodePath)));
+						break;
 					}
-					return [h(Code, {
-						key: key(token.props.code, token.props.lang),
-						code: token.props.code,
-						lang: token.props.lang ?? undefined,
-					})];
-				}
 
-				case 'inlineCode': {
-					if (CodeInline == null) {
-						return [h('code', {
-							key: key(token.props.code),
-						}, token.props.code)];
+					case 'url': {
+						out.push(h(Url, {
+							key: key1(nodePath, token.type, token.props.url),
+							url: token.props.url,
+							rel: 'nofollow noopener',
+							...linkProps,
+						}));
+						break;
 					}
-					return [h(CodeInline, {
-						key: key(token.props.code),
-						code: token.props.code,
-					})];
-				}
 
-				case 'quote': {
-					if (!props.nowrap) {
-						return [h('div', {
-							style: QUOTE_STYLE,
-						}, genEl(token.children, scale, true, nodePath))];
-					} else {
-						return [h('span', {
-							style: QUOTE_STYLE,
-						}, genEl(token.children, scale, true, nodePath))];
+					case 'link': {
+						const linkChildren = genEl(token.children, scale, true, nodePath);
+						out.push(h(Link, {
+							key: key1(nodePath, token.type, token.props.url),
+							url: token.props.url,
+							rel: 'nofollow noopener',
+							...linkProps,
+						}, { default: () => linkChildren }));
+						break;
 					}
-				}
 
-				case 'emojiCode': {
-					if (props.author?.host == null || config.hasLocalEmoji?.(token.props.name)) {
-						return [h(CustomEmoji, {
-							key: key(token.props.name, null),
-							name: token.props.name,
-							normal: props.plain,
-							host: null,
-							useOriginalSize: scale >= 2.5,
-							...emojiMenuProps,
-							fallbackToImage: false,
-						})];
-					} else {
-						// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-						if (props.emojiUrls && (props.emojiUrls[token.props.name] == null)) {
-							return [h('span', `:${token.props.name}:`)];
+					case 'mention': {
+						const mentionHost = (token.props.host == null && props.author && props.author.host != null ? props.author.host : token.props.host) ?? host;
+						out.push(h(Mention, {
+							key: key2(nodePath, token.type, token.props.username, mentionHost),
+							host: mentionHost,
+							username: token.props.username,
+							...linkProps,
+						}));
+						break;
+					}
+
+					case 'hashtag': {
+						out.push(h(A, {
+							key: key2(nodePath, token.type, isNote, token.props.hashtag),
+							to: isNote ? `/tags/${encodeURIComponent(token.props.hashtag)}` : `/user-tags/${encodeURIComponent(token.props.hashtag)}`,
+							style: 'color:var(--MI_THEME-hashtag);',
+							...hashtagProps,
+						}, { default: () => `#${token.props.hashtag}` }));
+						break;
+					}
+
+					case 'blockCode': {
+						if (Code == null) {
+							out.push(h('code', {
+								key: key2(nodePath, token.type, token.props.code, token.props.lang),
+								lang: token.props.lang ?? undefined,
+							}, token.props.code));
 						} else {
-							return [h(CustomEmoji, {
-								key: key(token.props.name, props.author.host, props.emojiUrls?.[token.props.name]),
-								name: token.props.name,
-								url: props.emojiUrls && props.emojiUrls[token.props.name],
-								normal: props.plain,
-								host: props.author.host,
-								useOriginalSize: scale >= 2.5,
-								...(supportsEmojiMenu ? { menu: props.enableEmojiMenu, menuReaction: false } : {}),
-							})];
+							out.push(h(Code, {
+								key: key2(nodePath, token.type, token.props.code, token.props.lang),
+								code: token.props.code,
+								lang: token.props.lang ?? undefined,
+							}));
 						}
+						break;
 					}
-				}
 
-				case 'unicodeEmoji': {
-					return [h(Emoji, {
-						key: key(token.props.emoji, emojiStyle),
-						emoji: token.props.emoji,
-						...emojiMenuProps,
-					})];
-				}
-
-				case 'mathInline': {
-					return [h('code', token.props.formula)];
-				}
-
-				case 'mathBlock': {
-					return [h('code', token.props.formula)];
-				}
-
-				case 'search': {
-					if (Search == null) {
-						return [h('div', {
-							key: key(token.props.query),
-						}, token.props.query)];
+					case 'inlineCode': {
+						if (CodeInline == null) {
+							out.push(h('code', {
+								key: key1(nodePath, token.type, token.props.code),
+							}, token.props.code));
+						} else {
+							out.push(h(CodeInline, {
+								key: key1(nodePath, token.type, token.props.code),
+								code: token.props.code,
+							}));
+						}
+						break;
 					}
-					return [h(Search, {
-						key: key(token.props.query),
-						q: token.props.query,
-					})];
-				}
 
-				case 'plain': {
-					return [h('span', genEl(token.children, scale, true, nodePath))];
-				}
+					case 'quote': {
+						out.push(h(!props.nowrap ? 'div' : 'span', {
+							style: QUOTE_STYLE,
+						}, genEl(token.children, scale, true, nodePath)));
+						break;
+					}
 
-				default: {
-					// @ts-expect-error 存在しないASTタイプ
-					console.error('unrecognized ast type:', token.type);
+					case 'emojiCode': {
+						if (props.author?.host == null || config.hasLocalEmoji?.(token.props.name)) {
+							out.push(h(CustomEmoji, {
+								key: key2(nodePath, token.type, token.props.name, null),
+								name: token.props.name,
+								normal: props.plain,
+								host: null,
+								useOriginalSize: scale >= 2.5,
+								...emojiMenuProps,
+								fallbackToImage: false,
+							}));
+						} else {
+							// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+							if (props.emojiUrls && (props.emojiUrls[token.props.name] == null)) {
+								out.push(h('span', `:${token.props.name}:`));
+							} else {
+								out.push(h(CustomEmoji, {
+									key: key3(nodePath, token.type, token.props.name, props.author.host, props.emojiUrls?.[token.props.name]),
+									name: token.props.name,
+									url: props.emojiUrls && props.emojiUrls[token.props.name],
+									normal: props.plain,
+									host: props.author.host,
+									useOriginalSize: scale >= 2.5,
+									...(supportsEmojiMenu ? { menu: props.enableEmojiMenu, menuReaction: false } : {}),
+								}));
+							}
+						}
+						break;
+					}
 
-					return [];
+					case 'unicodeEmoji': {
+						out.push(h(Emoji, {
+							key: key2(nodePath, token.type, token.props.emoji, emojiStyle),
+							emoji: token.props.emoji,
+							...emojiMenuProps,
+						}));
+						break;
+					}
+
+					case 'mathInline': {
+						out.push(h('code', token.props.formula));
+						break;
+					}
+
+					case 'mathBlock': {
+						out.push(h('code', token.props.formula));
+						break;
+					}
+
+					case 'search': {
+						if (Search == null) {
+							out.push(h('div', {
+								key: key1(nodePath, token.type, token.props.query),
+							}, token.props.query));
+						} else {
+							out.push(h(Search, {
+								key: key1(nodePath, token.type, token.props.query),
+								q: token.props.query,
+							}));
+						}
+						break;
+					}
+
+					case 'plain': {
+						out.push(h('span', genEl(token.children, scale, true, nodePath)));
+						break;
+					}
+
+					default: {
+						// @ts-expect-error 存在しないASTタイプ
+						console.error('unrecognized ast type:', token.type);
+						break;
+					}
 				}
 			}
-		}).flat(Infinity) as (VNode | string)[];
+		};
 
 		return h('span', {
-			style: props.nowrap ? 'white-space: pre; word-wrap: normal; overflow: hidden; text-overflow: ellipsis;' : 'white-space: pre-wrap;',
+			style: props.nowrap ? NOWRAP_STYLE : WRAP_STYLE,
 		}, genEl(rootAst, props.rootScale ?? 1));
 	};
 }

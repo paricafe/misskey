@@ -17,7 +17,9 @@ export const customEmojiCategories = computed<[ ...string[], null ]>(() => {
 			categories.add(emoji.category);
 		}
 	}
-	return markRaw([...Array.from(categories), null]);
+	const list = Array.from(categories) as [...string[], null];
+	list.push(null);
+	return markRaw(list);
 });
 
 export const customEmojiNamesByCategory = computed<Map<string, string[]>>(() => {
@@ -36,14 +38,22 @@ export const customEmojiNamesByCategory = computed<Map<string, string[]>>(() => 
 
 export const customEmojiFolderRoot = computed<CustomEmojiFolderTree>(() => {
 	const root: CustomEmojiFolderTree = { value: '', category: '', children: [] };
+	const childIndexByNode = new Map<CustomEmojiFolderTree, Map<string, CustomEmojiFolderTree>>();
 	const merge = (input: string) => {
-		const parts = input.split('/').map(p => p.trim());
+		const parts = input.split('/');
 		let currentNode: CustomEmojiFolderTree = root;
-		for (const part of parts) {
-			let existingNode = currentNode.children.find(node => node.value === part);
+		for (let i = 0; i < parts.length; i++) {
+			const part = parts[i].trim();
+			let childMap = childIndexByNode.get(currentNode);
+			if (childMap == null) {
+				childMap = new Map();
+				childIndexByNode.set(currentNode, childMap);
+			}
+			let existingNode = childMap.get(part);
 			if (!existingNode) {
 				existingNode = { value: part, category: input, children: [] };
 				currentNode.children.push(existingNode);
+				childMap.set(part, existingNode);
 			}
 			currentNode = existingNode;
 		}
@@ -57,19 +67,91 @@ export const customEmojiFolderRoot = computed<CustomEmojiFolderTree>(() => {
 
 let cachedTags: string[] | null = null;
 
+function isSameStringList(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+	if (a === b) return true;
+	if (a == null || b == null || a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) {
+		if (a[i] !== b[i]) return false;
+	}
+	return true;
+}
+
+function isSameCustomEmoji(a: Misskey.entities.EmojiSimple, b: Misskey.entities.EmojiSimple): boolean {
+	if (a === b) return true;
+	if (
+		a.name !== b.name ||
+		a.url !== b.url ||
+		a.category !== b.category ||
+		a.localOnly !== b.localOnly ||
+		a.isSensitive !== b.isSensitive ||
+		!isSameStringList(a.aliases, b.aliases) ||
+		!isSameStringList(a.roleIdsThatCanBeUsedThisEmojiAsReaction, b.roleIdsThatCanBeUsedThisEmojiAsReaction)
+	) {
+		return false;
+	}
+	let countA = 0;
+	for (const k in a) {
+		if (!Object.prototype.hasOwnProperty.call(a, k)) continue;
+		countA++;
+		if (
+			k === 'name' ||
+			k === 'url' ||
+			k === 'category' ||
+			k === 'localOnly' ||
+			k === 'isSensitive' ||
+			k === 'aliases' ||
+			k === 'roleIdsThatCanBeUsedThisEmojiAsReaction'
+		) {
+			continue;
+		}
+		if (!Object.prototype.hasOwnProperty.call(b, k)) return false;
+		const va = (a as Record<string, unknown>)[k];
+		const vb = (b as Record<string, unknown>)[k];
+		if (va !== vb) {
+			if (Array.isArray(va) && Array.isArray(vb)) {
+				if (!isSameStringList(va as string[], vb as string[])) return false;
+			} else {
+				return false;
+			}
+		}
+	}
+	let countB = 0;
+	for (const k in b) {
+		if (Object.prototype.hasOwnProperty.call(b, k)) countB++;
+	}
+	return countA === countB;
+}
+
 export const customEmojisMap = shallowReactive(new Map<string, Misskey.entities.EmojiSimple>());
 watch(customEmojis, emojis => {
 	cachedTags = null;
+	const prevSize = customEmojisMap.size;
+	if (prevSize === 0) {
+		for (let i = 0; i < emojis.length; i++) {
+			const emoji = emojis[i];
+			customEmojisMap.set(emoji.name, emoji);
+		}
+		return;
+	}
 	const names = new Set<string>();
-	for (const emoji of emojis) {
+	let matchedExisting = 0;
+	for (let i = 0; i < emojis.length; i++) {
+		const emoji = emojis[i];
 		names.add(emoji.name);
 		const current = customEmojisMap.get(emoji.name);
-		if (current !== emoji && (current == null || JSON.stringify(current) !== JSON.stringify(emoji))) {
+		if (current !== undefined) {
+			matchedExisting++;
+			if (!isSameCustomEmoji(current, emoji)) {
+				customEmojisMap.set(emoji.name, emoji);
+			}
+		} else {
 			customEmojisMap.set(emoji.name, emoji);
 		}
 	}
-	for (const name of customEmojisMap.keys()) {
-		if (!names.has(name)) customEmojisMap.delete(name);
+	if (matchedExisting !== prevSize) {
+		for (const name of customEmojisMap.keys()) {
+			if (!names.has(name)) customEmojisMap.delete(name);
+		}
 	}
 }, { immediate: true });
 
@@ -85,12 +167,29 @@ let hasAuthoritativeCatalog = false;
 
 function applyEmojiMutation(list: Misskey.entities.EmojiSimple[], mutation: EmojiMutation): Misskey.entities.EmojiSimple[] {
 	switch (mutation.type) {
-		case 'add':
-			return [mutation.emoji, ...list.filter(item => item.name !== mutation.emoji.name)];
-		case 'update':
-			return list.map(item => mutation.emojis.find(search => search.name === item.name) ?? item);
-		case 'remove':
-			return list.filter(item => !mutation.emojis.some(search => search.name === item.name));
+		case 'add': {
+			const targetName = mutation.emoji.name;
+			const next: Misskey.entities.EmojiSimple[] = [mutation.emoji];
+			for (let i = 0; i < list.length; i++) {
+				const item = list[i];
+				if (item.name !== targetName) next.push(item);
+			}
+			return next;
+		}
+		case 'update': {
+			const byName = new Map<string, Misskey.entities.EmojiSimple>();
+			for (let i = 0; i < mutation.emojis.length; i++) {
+				byName.set(mutation.emojis[i].name, mutation.emojis[i]);
+			}
+			return list.map(item => byName.get(item.name) ?? item);
+		}
+		case 'remove': {
+			const toRemove = new Set<string>();
+			for (let i = 0; i < mutation.emojis.length; i++) {
+				toRemove.add(mutation.emojis[i].name);
+			}
+			return list.filter(item => !toRemove.has(item.name));
+		}
 	}
 }
 
@@ -130,19 +229,21 @@ export const customEmojisReady: Promise<void> = Promise.resolve()
 
 export function addCustomEmoji(emoji: Misskey.entities.EmojiSimple) {
 	recordEmojiMutation({ type: 'add', emoji });
-	customEmojis.value = [emoji, ...customEmojis.value];
+	customEmojis.value = applyEmojiMutation(customEmojis.value, { type: 'add', emoji });
 	set('emojis', customEmojis.value);
 }
 
 export function updateCustomEmojis(emojis: Misskey.entities.EmojiSimple[]) {
-	recordEmojiMutation({ type: 'update', emojis });
-	customEmojis.value = customEmojis.value.map(item => emojis.find(search => search.name === item.name) ?? item);
+	const mutation: EmojiMutation = { type: 'update', emojis };
+	recordEmojiMutation(mutation);
+	customEmojis.value = applyEmojiMutation(customEmojis.value, mutation);
 	set('emojis', customEmojis.value);
 }
 
 export function removeCustomEmojis(emojis: Misskey.entities.EmojiSimple[]) {
-	recordEmojiMutation({ type: 'remove', emojis });
-	customEmojis.value = customEmojis.value.filter(item => !emojis.some(search => search.name === item.name));
+	const mutation: EmojiMutation = { type: 'remove', emojis };
+	recordEmojiMutation(mutation);
+	customEmojis.value = applyEmojiMutation(customEmojis.value, mutation);
 	set('emojis', customEmojis.value);
 }
 

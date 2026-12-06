@@ -4,9 +4,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<img v-if="shouldMute" :class="$style.root" src="/client-assets/unknown.png" :alt="props.emoji" decoding="async" @pointerenter="computeTitle" @click="onClick"/>
-<img v-else-if="!useOsNativeEmojis" :class="$style.root" :src="url" :alt="props.emoji" decoding="async" @pointerenter="computeTitle" @click="onClick"/>
-<span v-else :alt="props.emoji" @pointerenter="computeTitle" @click="onClick">{{ colorizedNativeEmoji }}</span>
+<img v-if="viewState.shouldMute" :class="$style.root" src="/client-assets/unknown.png" :alt="props.emoji" loading="lazy" decoding="async" @pointerenter="computeTitle" @click="onClick"/>
+<img v-else-if="!viewState.native" :class="$style.root" :src="viewState.url" :alt="props.emoji" loading="lazy" decoding="async" @pointerenter="computeTitle" @click="onClick"/>
+<span v-else :alt="props.emoji" :role="props.menu ? 'button' : undefined" :tabindex="props.menu ? 0 : undefined" @pointerenter="computeTitle" @click="onClick" @keydown.enter="onClick">{{ viewState.nativeText }}</span>
 </template>
 
 <script lang="ts" setup>
@@ -31,13 +31,17 @@ const props = defineProps<{
 
 const react = inject(DI.mfmEmojiReactCallback, null);
 
-const char2path = prefer.s.emojiStyle === 'twemoji' ? char2twemojiFilePath : char2fluentEmojiFilePath;
-
-const useOsNativeEmojis = computed(() => prefer.s.emojiStyle === 'native');
-const url = computed(() => char2path(props.emoji));
-const colorizedNativeEmoji = computed(() => colorizeEmoji(props.emoji));
 const isMuted = checkMutedEmoji(() => props.emoji);
-const shouldMute = computed(() => isMuted.value && !props.ignoreMuted);
+const viewState = computed(() => {
+	const style = prefer.s.emojiStyle;
+	const native = style === 'native';
+	return {
+		shouldMute: isMuted.value && !props.ignoreMuted,
+		native,
+		url: native ? undefined : (style === 'twemoji' ? char2twemojiFilePath : char2fluentEmojiFilePath)(props.emoji),
+		nativeText: native ? colorizeEmoji(props.emoji) : '',
+	};
+});
 
 function computeTitle(event: PointerEvent): void {
 	(event.target as HTMLElement).title = getEmojiName(props.emoji);
@@ -67,7 +71,7 @@ function unmute() {
 	});
 }
 
-function onClick(ev: PointerEvent) {
+function onClick(ev: PointerEvent | KeyboardEvent) {
 	if (props.menu) {
 		ev.stopPropagation();
 		const menuItems: MenuItem[] = [];
