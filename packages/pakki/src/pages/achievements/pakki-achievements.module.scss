@@ -1,0 +1,159 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.spacer {
+	max-width: 1200px;
+	margin: 0 auto;
+	padding: 0 var(--MI-margin);
+}
+
+.root {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, min(380px, 100%));
+	grid-gap: 12px;
+	place-content: center;
+}
+
+.achievement {
+	display: flex;
+	padding: 16px;
+}
+
+.locked {
+	opacity: 0.5;
+}
+
+.icon {
+	flex-shrink: 0;
+	margin-right: 12px;
+}
+
+@keyframes pakkiAchievementShine {
+	0% { translate: -30px; }
+	100% { translate: -130px; }
+}
+
+.iconFrame {
+	position: relative;
+	width: 58px;
+	height: 58px;
+	padding: 6px;
+	border-radius: 100%;
+	box-sizing: border-box;
+	pointer-events: none;
+	user-select: none;
+	filter: drop-shadow(0px 2px 2px #00000044);
+	box-shadow: 0 1px 0px #ffffff88 inset;
+	overflow: clip;
+}
+
+.iconFrameBronze {
+	background: linear-gradient(0deg, #703827, #d37566);
+}
+
+.iconFrameBronze .iconInner {
+	background: linear-gradient(0deg, #d37566, #703827);
+}
+
+.iconFrameSilver {
+	background: linear-gradient(0deg, #7c7c7c, #e1e1e1);
+}
+
+.iconFrameSilver .iconInner {
+	background: linear-gradient(0deg, #e1e1e1, #7c7c7c);
+}
+
+.iconFrameGold {
+	background: linear-gradient(0deg, rgba(255, 182, 85, 1) 0%, rgba(233, 133, 0, 1) 49%, rgba(255, 243, 93, 1) 51%, rgba(255, 187, 25, 1) 100%);
+}
+
+.iconFrameGold .iconInner {
+	background: linear-gradient(0deg, #ffee20, #eb7018);
+}
+
+.iconFrameGold::before {
+	content: "";
+	display: block;
+	position: absolute;
+	top: 30px;
+	width: 200px;
+	height: 8px;
+	rotate: -45deg;
+	translate: -30px;
+	background: #ffffff88;
+	animation: pakkiAchievementShine 2s infinite;
+}
+
+.iconFramePlatinum {
+	background: linear-gradient(0deg, rgba(154, 154, 154, 1) 0%, rgba(226, 226, 226, 1) 49%, rgba(255, 255, 255, 1) 51%, rgba(195, 195, 195, 1) 100%);
+}
+
+.iconFramePlatinum .iconInner {
+	background: linear-gradient(0deg, #e1e1e1, #7c7c7c);
+}
+
+.iconFramePlatinum::before {
+	content: "";
+	display: block;
+	position: absolute;
+	top: 30px;
+	width: 200px;
+	height: 8px;
+	rotate: -45deg;
+	translate: -30px;
+	background: #ffffffee;
+	animation: pakkiAchievementShine 2s infinite;
+}
+
+.iconInner {
+	position: relative;
+	width: 100%;
+	height: 100%;
+	border-radius: 100%;
+	box-shadow: 0 1px 0px #ffffff88 inset;
+}
+
+.iconImg {
+	width: calc(100% - 12px);
+	height: calc(100% - 12px);
+	position: absolute;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	margin: auto;
+	filter: drop-shadow(0px 1px 2px #000000aa);
+}
+
+.body {
+	flex: 1;
+	min-width: 0;
+}
+
+.header {
+	margin-bottom: 8px;
+	display: flex;
+}
+
+.title {
+	font-weight: bold;
+}
+
+.time {
+	margin-left: auto;
+	font-size: 85%;
+	opacity: 0.7;
+}
+
+.description {
+	font-size: 85%;
+}
+
+.flavor {
+	opacity: 0.7;
+	transform: skewX(-15deg);
+	font-size: 85%;
+	margin-top: 8px;
+}

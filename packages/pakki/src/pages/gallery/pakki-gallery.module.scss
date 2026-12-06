@@ -1,0 +1,300 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.spacer {
+	max-width: 1400px;
+	margin: 0 auto;
+	padding: 0 var(--MI-margin);
+}
+
+.postSpacer {
+	max-width: 1000px;
+	margin: 0 auto;
+	padding: 0 var(--MI-margin);
+}
+
+.editSpacer {
+	max-width: 800px;
+	margin: 0 auto;
+	padding: 0 var(--MI-margin);
+}
+
+.itemsGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+	grid-gap: 12px;
+	margin: 0 var(--MI-margin);
+}
+
+.sectionList {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.createLink {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin: 12px 0;
+	color: var(--MI_THEME-accent);
+	text-decoration: none;
+	font-weight: 600;
+}
+
+.loadMoreRow {
+	display: flex;
+	justify-content: center;
+	margin-top: 16px;
+}
+
+.card {
+	display: block;
+	position: relative;
+	height: 200px;
+	overflow: hidden;
+	border-radius: var(--MI-radius);
+	background: var(--MI_THEME-panel);
+	color: inherit;
+	text-decoration: none;
+}
+
+.card:hover {
+	text-decoration: none;
+	color: var(--MI_THEME-accent);
+}
+
+.card:hover .cardThumbnail {
+	transform: scale(1.1);
+}
+
+.card:hover .cardFooter::before {
+	opacity: 1;
+}
+
+.cardLinkOverlay {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+}
+
+.cardThumbnail {
+	width: 100%;
+	height: 100%;
+	position: absolute;
+	transition: transform 0.5s ease;
+}
+
+.cardImg {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.cardArticle {
+	position: relative;
+	z-index: 2;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+}
+
+.cardHeader {
+	position: absolute;
+	top: 0;
+	width: 100%;
+	padding: 12px;
+	box-sizing: border-box;
+	display: flex;
+}
+
+.cardAvatarWrap {
+	margin-left: auto;
+	pointer-events: auto;
+}
+
+.cardAvatar {
+	width: 32px;
+	height: 32px;
+}
+
+.cardFooter {
+	position: absolute;
+	bottom: 0;
+	width: 100%;
+	padding: 16px;
+	box-sizing: border-box;
+	color: #fff;
+	text-shadow: 0 0 8px #000;
+	background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
+}
+
+.cardFooter::before {
+	content: "";
+	display: block;
+	position: absolute;
+	z-index: -1;
+	top: 0;
+	left: 0;
+	width: 100%;
+	height: 100%;
+	background: linear-gradient(rgba(0, 0, 0, 0.4), transparent);
+	opacity: 0;
+	transition: opacity 0.5s ease;
+}
+
+.cardTitle {
+	font-weight: bold;
+}
+
+.postRoot {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.postFiles {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.postFileBtn {
+	display: block;
+	width: 100%;
+	padding: 0;
+	border: none;
+	background: transparent;
+	cursor: zoom-in;
+}
+
+.postFileImg {
+	display: block;
+	max-width: 100%;
+	max-height: 500px;
+	margin: 0 auto;
+	border-radius: var(--MI-radius);
+}
+
+.postBody {
+	padding: 32px;
+	background: var(--MI_THEME-panel);
+	border-radius: var(--MI-radius);
+}
+
+.postTitle {
+	font-weight: bold;
+	font-size: 1.2em;
+	margin-bottom: 16px;
+}
+
+.postDescription {
+	font-size: 1rem;
+	line-height: 1.6;
+}
+
+.postInfo {
+	margin-top: 16px;
+	font-size: 90%;
+	opacity: 0.7;
+}
+
+.postActions {
+	display: flex;
+	align-items: center;
+	margin-top: 16px;
+	padding-top: 16px;
+	border-top: solid 0.5px var(--MI_THEME-divider);
+}
+
+.likeButton {
+	color: #ff002f;
+}
+
+.likeCount {
+	margin-left: 0.5em;
+}
+
+.otherActions {
+	margin-left: auto;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.otherActionBtn {
+	padding: 8px;
+}
+
+.otherActionBtn:hover {
+	color: var(--MI_THEME-fgHighlighted);
+}
+
+.postUser {
+	margin-top: 16px;
+	padding-top: 16px;
+	border-top: solid 0.5px var(--MI_THEME-divider);
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 12px;
+}
+
+.postUserAvatar {
+	width: 52px;
+	height: 52px;
+}
+
+.postUserName {
+	display: flex;
+	flex-direction: column;
+	font-size: 90%;
+}
+
+.editForm {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.editFileTile {
+	height: 200px;
+	background-size: contain;
+	background-position: center;
+	background-repeat: no-repeat;
+	position: relative;
+	border: 1px solid var(--MI_THEME-divider);
+	border-radius: var(--MI-radius);
+}
+
+.editFileName {
+	position: absolute;
+	top: 8px;
+	left: 9px;
+	padding: 8px;
+	background: var(--MI_THEME-panel);
+	border-radius: var(--MI-radius);
+}
+
+.editFileRemove {
+	position: absolute;
+	top: 8px;
+	right: 9px;
+	padding: 8px;
+	background: var(--MI_THEME-panel);
+	border-radius: var(--MI-radius);
+}
+
+.buttonsRow {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+@media (max-width: 600px) {
+	.postBody {
+		padding: 18px;
+	}
+}
