@@ -4,11 +4,12 @@
  */
 
 import { defineConfig } from 'vitest/config';
-import { getPakkiOfflineAliases, pakkiIconsPlugin } from './vite.config.js';
+import { forbidVuePlugin, getPakkiOfflineAliases, json5Plugin } from './vite.config.js';
 
 export default defineConfig({
-	plugins: [pakkiIconsPlugin()],
+	plugins: [forbidVuePlugin(), json5Plugin()],
 	resolve: {
+		dedupe: ['react', 'react-dom'],
 		alias: getPakkiOfflineAliases(),
 	},
 	define: {

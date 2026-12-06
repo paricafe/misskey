@@ -6,24 +6,48 @@
 import type * as Misskey from 'misskey-js';
 import { apiUrl, wsOrigin } from '@@/js/config.js';
 import {
+	PakkiUploadAbortedError,
+	type PakkiApiRuntime,
+	type PakkiChannelConnection,
+	type PakkiUploadFileOptions,
+	type PakkiUploadHandle,
+} from '@pakki/core/api-client.js';
+import { getDirectMessageOtherIds, makeDirectConversationPath } from '@pakki/pages/chat/pakki-chat-types.js';
+import { pakkiConfirm } from '@pakki/overlays/PakkiOverlayHost.js';
+import {
 	applyNoteUpdatedEvent,
 	ingestNote,
 	ingestNotes,
 	ingestUser,
+	markNoteDeleted,
+	subscribeNoteEvents,
 	type PakkiNoteUpdatedEvent,
 } from '@/core/entity-store.js';
-import { getAccount, patchAccount } from '@/core/session.js';
+import { emitGlobalEvent } from '@/core/global-events.js';
+import { i18n } from '@/core/i18n.js';
+import { getPref, getStoreVal } from '@/core/preferences.js';
+import { getCurrentFullPath } from '@/core/router.js';
+import {
+	addCustomEmoji,
+	getAccount,
+	patchAccount,
+	removeCustomEmojis,
+	updateCustomEmojis,
+} from '@/core/session.js';
+import { playMisskeySfx } from '@/core/sound.js';
 
 export class PakkiApiError extends Error {
 	public readonly status: number;
 	public readonly code: string;
 	public readonly id: string;
+	public readonly info?: Record<string, unknown>;
 
-	constructor(status: number, body: { code?: string; message?: string; id?: string }) {
+	constructor(status: number, body: { code?: string; message?: string; id?: string; info?: Record<string, unknown> }) {
 		super(body.message || body.code || `API error ${status}`);
 		this.status = status;
 		this.code = body.code ?? 'UNKNOWN';
 		this.id = body.id ?? '';
+		this.info = body.info;
 	}
 }
 
@@ -56,6 +80,7 @@ export async function pakkiApi<T = any>(
 	endpoint: string,
 	params: Record<string, unknown> = {},
 	tokenOverride?: string | null,
+	signal?: AbortSignal,
 ): Promise<T> {
 	const account = getAccount();
 	const token = tokenOverride !== undefined ? tokenOverride : account?.token;
@@ -68,6 +93,7 @@ export async function pakkiApi<T = any>(
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(body),
+		signal,
 	});
 
 	if (res.status === 204) {
@@ -83,7 +109,7 @@ export async function pakkiApi<T = any>(
 
 	if (!res.ok) {
 		const errObj = (data && typeof data === 'object' && 'error' in data)
-			? (data as { error: { code?: string; message?: string; id?: string } }).error
+			? (data as { error: { code?: string; message?: string; id?: string; info?: Record<string, unknown> } }).error
 			: {};
 		throw new PakkiApiError(res.status, errObj ?? {});
 	}
@@ -99,16 +125,20 @@ export async function pakkiApi<T = any>(
 
 export async function pakkiApiGet<T = any>(
 	endpoint: string,
-	params: Record<string, string | number | boolean | null | undefined> = {},
+	params: Record<string, unknown> = {},
+	signal?: AbortSignal,
 ): Promise<T> {
 	const query = new URLSearchParams();
 	for (const [k, v] of Object.entries(params)) {
-		if (v != null) query.set(k, String(v));
+		if (v != null && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')) {
+			query.set(k, String(v));
+		}
 	}
 	const qs = query.toString();
 	const res = await window.fetch(`${apiUrl}/${endpoint}${qs ? `?${qs}` : ''}`, {
 		method: 'GET',
 		cache: 'default',
+		signal,
 	});
 	if (!res.ok) {
 		throw new PakkiApiError(res.status, {});
@@ -118,33 +148,83 @@ export async function pakkiApiGet<T = any>(
 	return data;
 }
 
-export async function pakkiUploadFile(
-	file: File,
-	opts: { folderId?: string | null; isSensitive?: boolean; comment?: string | null; name?: string } = {},
-): Promise<Misskey.entities.DriveFile> {
+export function pakkiUploadFileWithProgress(
+	file: File | Blob,
+	opts: PakkiUploadFileOptions = {},
+): PakkiUploadHandle {
 	const account = getAccount();
 	const formData = new FormData();
 	if (account?.token) formData.append('i', account.token);
-	formData.append('file', file);
-	formData.append('name', opts.name ?? file.name);
+	const resolvedName = opts.name ?? (file instanceof File ? file.name : 'file');
+	formData.append('file', file, resolvedName);
+	formData.append('name', resolvedName);
 	if (opts.folderId) formData.append('folderId', opts.folderId);
 	if (opts.isSensitive != null) formData.append('isSensitive', String(opts.isSensitive));
-	if (opts.comment) formData.append('comment', opts.comment);
+	if (opts.caption) formData.append('comment', opts.caption);
 
-	const res = await window.fetch(`${apiUrl}/drive/files/create`, {
-		method: 'POST',
-		body: formData,
+	const xhr = new XMLHttpRequest();
+	let aborted = false;
+
+	const filePromise = new Promise<Misskey.entities.DriveFile>((resolve, reject) => {
+		xhr.open('POST', `${apiUrl}/drive/files/create`, true);
+		xhr.upload.addEventListener('progress', (ev) => {
+			if (!ev.lengthComputable) return;
+			opts.onProgress?.({ loaded: ev.loaded, total: ev.total });
+		});
+		xhr.addEventListener('load', () => {
+			if (aborted) return;
+			let parsed: unknown = null;
+			try {
+				parsed = JSON.parse(xhr.responseText);
+			} catch {
+				parsed = null;
+			}
+			if (xhr.status >= 200 && xhr.status < 300 && parsed && typeof parsed === 'object') {
+				const driveFile = parsed as Misskey.entities.DriveFile;
+				emitGlobalEvent('driveFileCreated', driveFile);
+				resolve(driveFile);
+				return;
+			}
+			const errBody = parsed && typeof parsed === 'object' && 'error' in parsed
+				? (parsed as { error?: { code?: string; message?: string; id?: string } }).error ?? {}
+				: {};
+			const err = new PakkiApiError(xhr.status, errBody);
+			opts.onError?.(err);
+			reject(err);
+		});
+		xhr.addEventListener('error', () => {
+			if (!aborted) {
+				const err = new PakkiApiError(xhr.status || 0, { message: 'Upload failed' });
+				opts.onError?.(err);
+				reject(err);
+			}
+		});
+		xhr.addEventListener('abort', () => {
+			aborted = true;
+			const err = new PakkiUploadAbortedError();
+			opts.onError?.(err);
+			reject(err);
+		});
+		xhr.send(formData);
 	});
-	if (!res.ok) {
-		let errBody = {};
-		try {
-			const parsed = (await res.json()) as { error?: Record<string, string> };
-			errBody = parsed?.error ?? {};
-		} catch {
-		}
-		throw new PakkiApiError(res.status, errBody);
-	}
-	return (await res.json()) as Misskey.entities.DriveFile;
+
+	return {
+		filePromise,
+		abort: () => {
+			aborted = true;
+			xhr.abort();
+		},
+	};
+}
+
+export async function pakkiUploadFile(
+	file: File | Blob,
+	folderIdOrOpts?: string | null | { folderId?: string | null; isSensitive?: boolean; caption?: string | null; name?: string },
+): Promise<Misskey.entities.DriveFile> {
+	const opts: PakkiUploadFileOptions = typeof folderIdOrOpts === 'string' || folderIdOrOpts == null
+		? { folderId: folderIdOrOpts ?? null }
+		: folderIdOrOpts;
+	return await pakkiUploadFileWithProgress(file, opts).filePromise;
 }
 
 type ChannelListener = (type: string, body: any) => void;
@@ -162,9 +242,29 @@ let reconnectTimer: number | null = null;
 let heartbeatTimer: number | null = null;
 let seq = 0;
 let pendingQueue: string[] = [];
+let hasConnectedOnce = false;
+let streamDisconnected = false;
+let reloadDialogShowing = false;
 const channelsById = new Map<string, ActiveChannel>();
 const channelsByKey = new Map<string, ActiveChannel>();
 const subscribedNotes = new Map<string, number>();
+const rootStreamListeners = new Set<(type: string, body: any) => void>();
+const streamStatusListeners = new Set<() => void>();
+
+function setStreamDisconnected(next: boolean): void {
+	if (streamDisconnected === next) return;
+	streamDisconnected = next;
+	for (const fn of [...streamStatusListeners]) fn();
+}
+
+export function getIsStreamDisconnected(): boolean {
+	return streamDisconnected;
+}
+
+export function subscribeStreamStatus(listener: () => void): () => void {
+	streamStatusListeners.add(listener);
+	return () => streamStatusListeners.delete(listener);
+}
 
 function getStreamChannelKey(channel: string, params: Record<string, unknown> | undefined): string {
 	if (!params) return channel;
@@ -172,31 +272,6 @@ function getStreamChannelKey(channel: string, params: Record<string, unknown> | 
 		.filter(([, value]) => value !== undefined)
 		.sort(([a], [b]) => a.localeCompare(b));
 	return entries.length === 0 ? channel : `${channel}:${JSON.stringify(entries)}`;
-}
-
-function sendRaw(payload: Record<string, unknown>): void {
-	const raw = JSON.stringify(payload);
-	if (ws && ws.readyState === WebSocket.OPEN) {
-		ws.send(raw);
-	} else {
-		if (pendingQueue.length < 256) pendingQueue.push(raw);
-		ensureStreamConnected();
-	}
-}
-
-function handleMainChannelEvent(type: string): void {
-	if (type === 'readAllNotifications') {
-		patchAccount({ hasUnreadNotification: false, unreadNotificationsCount: 0 });
-	} else if (type === 'readAllAnnouncements') {
-		patchAccount({ hasUnreadAnnouncement: false });
-	} else if (type === 'unreadNotification') {
-		const prev = getAccount()?.unreadNotificationsCount ?? 0;
-		patchAccount({ hasUnreadNotification: true, unreadNotificationsCount: prev + 1 });
-	} else if (type === 'unreadChatMessages') {
-		patchAccount({ hasUnreadChatMessages: true });
-	} else if (type === 'readAllChatMessages') {
-		patchAccount({ hasUnreadChatMessages: false });
-	}
 }
 
 function handleSocketMessage(raw: string): void {
@@ -210,9 +285,6 @@ function handleSocketMessage(raw: string): void {
 
 	if (parsed.type === 'channel' && parsed.body?.id) {
 		const ch = channelsById.get(String(parsed.body.id));
-		if (ch?.channel === 'main') {
-			handleMainChannelEvent(parsed.body.type);
-		}
 		if (ch) {
 			for (const fn of [...ch.listeners]) {
 				fn(parsed.body.type, parsed.body.body);
@@ -223,11 +295,17 @@ function handleSocketMessage(raw: string): void {
 
 	if (parsed.type === 'noteUpdated' && parsed.body?.id) {
 		applyNoteUpdatedEvent(parsed.body as PakkiNoteUpdatedEvent, getAccount()?.id);
+		return;
+	}
+
+	for (const fn of [...rootStreamListeners]) {
+		fn(parsed.type, parsed.body);
 	}
 }
 
 export function ensureStreamConnected(): void {
 	if (typeof window === 'undefined' || typeof WebSocket === 'undefined') return;
+	if (!getStoreVal('realtimeMode')) return;
 	if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
 
 	const account = getAccount();
@@ -243,6 +321,8 @@ export function ensureStreamConnected(): void {
 	}
 
 	ws.onopen = () => {
+		hasConnectedOnce = true;
+		setStreamDisconnected(false);
 		for (const ch of channelsById.values()) {
 			ws?.send(JSON.stringify({
 				type: 'connect',
@@ -277,6 +357,26 @@ export function ensureStreamConnected(): void {
 			window.clearInterval(heartbeatTimer);
 			heartbeatTimer = null;
 		}
+		if (hasConnectedOnce && (channelsById.size > 0 || subscribedNotes.size > 0)) {
+			const behavior = getPref('serverDisconnectedBehavior');
+			if (behavior === 'reload') {
+				window.location.reload();
+				return;
+			}
+			if (behavior === 'quiet') {
+				setStreamDisconnected(true);
+			} else if (behavior === 'dialog' && !reloadDialogShowing) {
+				reloadDialogShowing = true;
+				void pakkiConfirm({
+					type: 'warning',
+					title: i18n.ts.disconnectedFromServer,
+					text: i18n.ts.reloadConfirm,
+				}).then(({ canceled }) => {
+					reloadDialogShowing = false;
+					if (!canceled) window.location.reload();
+				});
+			}
+		}
 		if ((channelsById.size > 0 || subscribedNotes.size > 0) && reconnectTimer == null) {
 			reconnectTimer = window.setTimeout(() => {
 				reconnectTimer = null;
@@ -288,6 +388,10 @@ export function ensureStreamConnected(): void {
 	ws.onerror = () => {
 		ws?.close();
 	};
+}
+
+export function dismissStreamDisconnected(): void {
+	setStreamDisconnected(false);
 }
 
 export function connectStreamChannel(
@@ -379,6 +483,8 @@ export function subscribeNoteUpdates(noteId: string): () => void {
 }
 
 export function disposeStream(): void {
+	hasConnectedOnce = false;
+	setStreamDisconnected(false);
 	if (reconnectTimer) {
 		window.clearTimeout(reconnectTimer);
 		reconnectTimer = null;
@@ -390,7 +496,149 @@ export function disposeStream(): void {
 	channelsById.clear();
 	channelsByKey.clear();
 	subscribedNotes.clear();
+	rootStreamListeners.clear();
 	pendingQueue = [];
 	ws?.close();
 	ws = null;
+}
+
+export function createPakkiApiRuntime(): PakkiApiRuntime {
+	return {
+		request: (endpoint, params, signal, tokenOverride) => pakkiApi(endpoint, params, tokenOverride, signal),
+		requestGet: (endpoint, params, signal) => pakkiApiGet(endpoint, params, signal),
+		uploadFile: (file, folderId) => pakkiUploadFile(file, folderId),
+		uploadFileWithProgress: (file, options) => pakkiUploadFileWithProgress(file, options),
+		connectChannel: (channel, params): PakkiChannelConnection => {
+			const listeners = new Map<string, Set<(body: unknown) => void>>();
+			const disconnect = connectStreamChannel(channel, params, (type, body) => {
+				const set = listeners.get(type);
+				if (!set) return;
+				for (const fn of [...set]) fn(body);
+			});
+			return {
+				on: (type, cb) => {
+					let set = listeners.get(type);
+					if (!set) {
+						set = new Set();
+						listeners.set(type, set);
+					}
+					set.add(cb);
+				},
+				off: (type, cb) => {
+					listeners.get(type)?.delete(cb);
+				},
+				send: (type, body) => {
+					sendStreamChannelMessage(channel, params, type, body);
+				},
+				dispose: () => {
+					listeners.clear();
+					disconnect();
+				},
+			};
+		},
+		subscribeNote: (noteId, cb) => {
+			const unsubSocket = subscribeNoteUpdates(noteId);
+			const unsubEvents = subscribeNoteEvents((ev) => {
+				if (ev.id === noteId) {
+					cb(ev.type, ev.body);
+				}
+			});
+			return () => {
+				unsubEvents();
+				unsubSocket();
+			};
+		},
+		sendStream: (type, body) => {
+			const raw = JSON.stringify({ type, body });
+			if (ws && ws.readyState === WebSocket.OPEN) {
+				ws.send(raw);
+			} else {
+				pendingQueue.push(raw);
+				ensureStreamConnected();
+			}
+		},
+	};
+}
+
+let unsubMainChannel: (() => void) | null = null;
+let unsubRootListener: (() => void) | null = null;
+
+export function initMainStreamBindings(): () => void {
+	unsubMainChannel?.();
+	unsubRootListener?.();
+	unsubMainChannel = null;
+	unsubRootListener = null;
+
+	const account = getAccount();
+	if (!account || !getStoreVal('realtimeMode')) {
+		return () => {};
+	}
+
+	const onRootEvent = (type: string, body: any) => {
+		if (type === 'emojiAdded' && body?.emoji) {
+			addCustomEmoji(body.emoji);
+		} else if (type === 'emojiUpdated' && Array.isArray(body?.emojis)) {
+			updateCustomEmojis(body.emojis);
+		} else if (type === 'emojiDeleted' && Array.isArray(body?.emojis)) {
+			removeCustomEmojis(body.emojis);
+		} else if (type === 'announcementCreated' && body?.announcement) {
+			emitGlobalEvent('announcementCreated', { announcement: body.announcement });
+		}
+	};
+	rootStreamListeners.add(onRootEvent);
+	unsubRootListener = () => rootStreamListeners.delete(onRootEvent);
+
+	unsubMainChannel = connectStreamChannel('main', undefined, (type, body) => {
+		if (type === 'meUpdated' && body) {
+			patchAccount(body);
+		} else if (type === 'readAllNotifications') {
+			patchAccount({ hasUnreadNotification: false, unreadNotificationsCount: 0 });
+		} else if (type === 'unreadNotification') {
+			const prev = getAccount()?.unreadNotificationsCount ?? 0;
+			patchAccount({ hasUnreadNotification: true, unreadNotificationsCount: prev + 1 });
+		} else if (type === 'notification' && body) {
+			emitGlobalEvent('clientNotification', body as Misskey.entities.Notification);
+			playMisskeySfx('notification');
+		} else if (type === 'newChatMessage' || type === 'chatRoomInvitationReceived' || type === 'unreadChatMessages') {
+			patchAccount({ hasUnreadChatMessages: true });
+			playMisskeySfx('chatMessage');
+		} else if (type === 'readAllChatMessages') {
+			patchAccount({ hasUnreadChatMessages: false });
+		} else if (type === 'mention' && body) {
+			const me = getAccount();
+			const note = body as Misskey.entities.Note;
+			if (me && note.userId !== me.id) {
+				const otherIds = getDirectMessageOtherIds(note, me.id);
+				const currentPath = getCurrentFullPath().split('?')[0];
+				if (otherIds.length > 0 && (window.document.hidden || currentPath !== makeDirectConversationPath(otherIds))) {
+					patchAccount({ hasUnreadChatMessages: true });
+					playMisskeySfx('chatMessage');
+				}
+			}
+		} else if (type === 'readAllAnnouncements') {
+			patchAccount({ hasUnreadAnnouncement: false });
+		} else if (type === 'announcementCreated' && body?.announcement) {
+			emitGlobalEvent('announcementCreated', { announcement: body.announcement });
+		} else if (type === 'driveFileCreated' && body) {
+			emitGlobalEvent('driveFileCreated', body as Misskey.entities.DriveFile);
+		} else if (type === 'driveFilesUpdated' && Array.isArray(body)) {
+			emitGlobalEvent('driveFilesUpdated', body as Misskey.entities.DriveFile[]);
+		} else if (type === 'driveFilesDeleted' && Array.isArray(body)) {
+			emitGlobalEvent('driveFilesDeleted', body as Misskey.entities.DriveFile[]);
+		} else if (type === 'driveFoldersUpdated' && Array.isArray(body)) {
+			emitGlobalEvent('driveFoldersUpdated', body as Misskey.entities.DriveFolder[]);
+		} else if (type === 'driveFoldersDeleted' && Array.isArray(body)) {
+			emitGlobalEvent('driveFoldersDeleted', body as Misskey.entities.DriveFolder[]);
+		} else if (type === 'noteDeleted' && typeof body?.id === 'string') {
+			markNoteDeleted(body.id);
+			emitGlobalEvent('noteDeleted', body.id);
+		}
+	});
+
+	return () => {
+		unsubMainChannel?.();
+		unsubRootListener?.();
+		unsubMainChannel = null;
+		unsubRootListener = null;
+	};
 }

@@ -3,16 +3,18 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { createElement } from 'react';
 import type * as Misskey from 'misskey-js';
 import { apiUrl, host } from '@@/js/config.js';
 import { readStoredAccounts } from '@@/js/stored-accounts.js';
+import { PakkiPostFormDialog } from '@pakki/composer/PakkiPostFormDialog.js';
+import { mountPakkiOverlay } from '@pakki/overlays/PakkiOverlayHost.js';
 import { disposeStream, pakkiApi } from '@/core/api.js';
 import { idbClearKeyval, idbGet, isSigningOut, postReloadSignal } from '@/core/idb.js';
-import { openPostForm } from '@/core/overlay.js';
 import { hydrateLegacyAccountDeviceStore, reloadPreferencesFromStorage } from '@/core/preferences.js';
-import { getRouteMatch, navigateTo } from '@/core/router.js';
+import { getCurrentFullPath, navigateTo } from '@/core/router.js';
 import { beginSignoutState, getAccount, setAccount } from '@/core/session.js';
-import type { PostFormProps } from '@/core/types.js';
+import type { PakkiPostFormOptions } from '@/core/types.js';
 
 let swOrderBound = false;
 
@@ -67,7 +69,7 @@ async function handleSwOrderMessage(data: {
 
 	if (data.order === 'post') {
 		const opts = data.options ?? {};
-		const props: PostFormProps = {
+		const props: PakkiPostFormOptions = {
 			...(opts.initialText != null ? { initialText: opts.initialText } : {}),
 		};
 		try {
@@ -80,12 +82,16 @@ async function handleSwOrderMessage(data: {
 		} catch {
 			return;
 		}
-		openPostForm(props);
+		mountPakkiOverlay((dispose) => createElement(PakkiPostFormDialog, {
+			...props,
+			instant: true,
+			onClosed: dispose,
+		}));
 		return;
 	}
 
 	if (data.order === 'push' && typeof data.url === 'string' && data.url.length > 0) {
-		if (getRouteMatch().fullPath === data.url) {
+		if (getCurrentFullPath() === data.url) {
 			window.scrollTo({ top: 0, behavior: 'smooth' });
 		} else {
 			navigateTo(data.url);

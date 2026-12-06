@@ -5,6 +5,7 @@
 
 import { lang, version } from '@@/js/config.js';
 import { I18n } from '@@/js/i18n.js';
+import { setPakkiI18n } from '@pakki/core/runtime.js';
 import { pakkiStorage } from '@/core/storage.js';
 import type { Locale } from 'i18n';
 
@@ -24,6 +25,19 @@ function createFallbackLocaleProxy(): Locale {
 }
 
 export const i18n = new I18n<Locale>(createFallbackLocaleProxy(), _DEV_);
+
+function syncPakkiRuntimeI18n(): void {
+	setPakkiI18n({
+		get ts() {
+			return i18n.ts;
+		},
+		get tsx() {
+			return i18n.tsx;
+		},
+	});
+}
+
+syncPakkiRuntimeI18n();
 
 export function tr(val: unknown, fallback: string): string {
 	return typeof val === 'string' && val.length > 0 ? val : fallback;
@@ -52,6 +66,7 @@ export async function initI18n(): Promise<Locale> {
 
 	if (loaded != null) {
 		i18n.locale = loaded;
+		syncPakkiRuntimeI18n();
 		const bootErrors = (loaded as unknown as { _bootErrors?: Record<string, string>; reload?: string })._bootErrors;
 		if (bootErrors) {
 			pakkiStorage.setItemAsJson('bootloaderLocales', {
@@ -69,6 +84,7 @@ export async function initI18n(): Promise<Locale> {
 
 export function setI18nLocale(locale: Locale): void {
 	i18n.locale = locale;
+	syncPakkiRuntimeI18n();
 	localeVersion++;
 	for (const listener of listeners) {
 		listener();

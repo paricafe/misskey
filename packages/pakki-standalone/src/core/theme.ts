@@ -3,12 +3,15 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { compileTheme, getPakkiBootThemeCache, getPakkiTheme, toHexColorString } from '@/core/palette.js';
+import { isSafeMode } from '@@/js/config.js';
+import { getPakkiBootThemeCache, getPakkiTheme } from '@pakki/core/pakki-palette.js';
 import { commitPref, getPref, getStoreVal, notifyLockedPrefChange, setStoreVal, subscribeAnyPref, subscribeStoreKey } from '@/core/preferences.js';
 import { pakkiStorage } from '@/core/storage.js';
+import { compileTheme, toHexColorString } from '@/core/theme-compiler.js';
 import type { PakkiContrastLevel, PakkiFontPreset, PakkiThemeData, PakkiViewportMode } from '@/core/types.js';
 
 let previewTheme: PakkiThemeData | null = null;
+let overrideTheme: PakkiThemeData | null = null;
 let lastAppliedThemeKey: string | null = null;
 let lastAppliedBootKey: string | null = null;
 let stopListeners: (() => void) | null = null;
@@ -53,6 +56,23 @@ export function applyThemeCssVars(theme: PakkiThemeData): void {
 	}
 }
 
+function applyCustomCssStyle(css: string): void {
+	if (typeof window === 'undefined' || isSafeMode) return;
+	let styleEl = window.document.getElementById('pakki-custom-css') as HTMLStyleElement | null;
+	if (!css || css.trim().length === 0) {
+		styleEl?.remove();
+		return;
+	}
+	if (!styleEl) {
+		styleEl = window.document.createElement('style');
+		styleEl.id = 'pakki-custom-css';
+		window.document.head.appendChild(styleEl);
+	}
+	if (styleEl.textContent !== css) {
+		styleEl.textContent = css;
+	}
+}
+
 export function applyPakkiDocumentState(opts: {
 	isTimelineRoute: boolean;
 	viewport?: PakkiViewportMode;
@@ -65,6 +85,7 @@ export function applyPakkiDocumentState(opts: {
 	const font = getPref('pakkiFont');
 	const animation = getPref('animation');
 	const viewport = opts.viewport ?? resolveViewportMode();
+	const activeCustomTheme = previewTheme ?? overrideTheme;
 	const isPreview = previewTheme != null;
 
 	html.dataset.ui = 'pakki';
@@ -78,33 +99,39 @@ export function applyPakkiDocumentState(opts: {
 	body.dataset.pakkiFont = font;
 	html.dataset.pakkiContrast = contrast;
 	body.dataset.pakkiContrast = contrast;
+
+	html.style.setProperty('--MI-modalBgFilter', getPref('useBlurEffectForModal') ? 'blur(4px)' : 'none');
+	if (getPref('useBlurEffect')) {
+		html.style.removeProperty('--MI-blur');
+	} else {
+		html.style.setProperty('--MI-blur', 'none');
+	}
 	html.style.setProperty('--MI-textAutospace', getPref('autoSpacing') ? 'normal' : 'no-autospace');
 	body.style.setProperty(
 		'--MI-minBottomSpacing',
 		viewport === 'mobile' ? 'var(--MI-minBottomSpacingMobile)' : '0px',
 	);
+	html.classList.toggle('useSystemFont', Boolean(getPref('useSystemFont')));
+	applyCustomCssStyle(getPref('customCss'));
 
-	if (isPreview && previewTheme) {
-		applyThemeCssVars(previewTheme);
-	} else {
-		const resolvedTheme = getPakkiTheme(darkMode, contrast);
-		const themeKey = `${darkMode}:${contrast}`;
-		const bootKey = `${themeKey}:${font}`;
-		if (lastAppliedBootKey !== bootKey) {
-			lastAppliedBootKey = bootKey;
-			const baseBoot = getPakkiBootThemeCache(darkMode, contrast);
-			const bootCache = {
-				...baseBoot,
-				font,
-			};
-			pakkiStorage.setItemAsJson('pakkiBootTheme', bootCache);
-			pakkiStorage.setItem('colorScheme', bootCache.colorScheme);
-			pakkiStorage.setItem('darkMode' as never, darkMode ? 'true' : 'false');
-		}
-		if (lastAppliedThemeKey !== themeKey) {
-			lastAppliedThemeKey = themeKey;
-			applyThemeCssVars(resolvedTheme);
-		}
+	if (activeCustomTheme) {
+		applyThemeCssVars(activeCustomTheme);
+		return;
+	}
+
+	const paletteTheme = getPakkiTheme(darkMode, contrast) as PakkiThemeData;
+	const themeKey = `${darkMode}:${contrast}`;
+	const bootKey = `${themeKey}:${font}`;
+	if (lastAppliedBootKey !== bootKey) {
+		lastAppliedBootKey = bootKey;
+		const baseBoot = getPakkiBootThemeCache(darkMode, contrast);
+		pakkiStorage.setItemAsJson('pakkiBootTheme', { ...baseBoot, font });
+		pakkiStorage.setItem('colorScheme', baseBoot.colorScheme);
+		pakkiStorage.setItem('darkMode', darkMode ? 'true' : 'false');
+	}
+	if (lastAppliedThemeKey !== themeKey) {
+		lastAppliedThemeKey = themeKey;
+		applyThemeCssVars(paletteTheme);
 	}
 }
 
@@ -129,18 +156,22 @@ export function initThemeRuntime(getTimelineRoute: () => boolean): () => void {
 		: null;
 	const onReducedMotionChange = () => {
 		notifyLockedPrefChange('animation');
-		for (const fn of themeListeners) fn();
+		for (const fn of [...themeListeners]) fn();
 	};
 	reducedMotionMql?.addEventListener('change', onReducedMotionChange);
 
 	const onSync = () => applyPakkiDocumentState({ isTimelineRoute: getTimelineRoute() });
 	const unsubDark = subscribeStoreKey('darkMode', onSync);
+	const unsubCss = subscribeStoreKey('customCss', ( () => {
+		applyCustomCssStyle(getStoreVal('customCss'));
+	}));
 	const unsubPrefs = subscribeAnyPref(onSync);
 
 	stopListeners = () => {
 		mql?.removeEventListener('change', onSystemDarkChange);
 		reducedMotionMql?.removeEventListener('change', onReducedMotionChange);
 		unsubDark();
+		unsubCss();
 		unsubPrefs();
 	};
 	return stopListeners;
@@ -152,25 +183,37 @@ export function togglePakkiDarkMode(): void {
 		commitPref('syncDeviceDarkMode', false);
 	}
 	setStoreVal('darkMode', next);
-	for (const fn of themeListeners) fn();
+	for (const fn of [...themeListeners]) fn();
 }
 
 export function setPakkiContrastLevel(level: PakkiContrastLevel): void {
 	commitPref('pakkiContrast', level);
-	for (const fn of themeListeners) fn();
+	for (const fn of [...themeListeners]) fn();
 }
 
 export function setPakkiFontPreset(preset: PakkiFontPreset): void {
 	commitPref('pakkiFont', preset);
-	for (const fn of themeListeners) fn();
+	for (const fn of [...themeListeners]) fn();
 }
 
 export function setPreviewTheme(theme: PakkiThemeData | null): void {
 	previewTheme = theme;
 	lastAppliedThemeKey = null;
 	lastAppliedBootKey = null;
-	applyPakkiDocumentState({ isTimelineRoute: window.document.body.dataset.pakkiTimelineManaged === 'true' });
-	for (const fn of themeListeners) fn();
+	if (typeof window !== 'undefined') {
+		applyPakkiDocumentState({ isTimelineRoute: window.document.body.dataset.pakkiTimelineManaged === 'true' });
+	}
+	for (const fn of [...themeListeners]) fn();
+}
+
+export function applyCustomSavedTheme(theme: PakkiThemeData | null): void {
+	overrideTheme = theme;
+	lastAppliedThemeKey = null;
+	lastAppliedBootKey = null;
+	if (typeof window !== 'undefined') {
+		applyPakkiDocumentState({ isTimelineRoute: window.document.body.dataset.pakkiTimelineManaged === 'true' });
+	}
+	for (const fn of [...themeListeners]) fn();
 }
 
 export function isThemePreviewMode(): boolean {

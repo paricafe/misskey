@@ -42,6 +42,7 @@ export type StorageKey =
 	| 'emojis'
 	| 'modifiedVersionMustProminentlyOfferInAgplV3Section13Read'
 	| 'neverShowLocalOnlyInfo'
+	| 'pakki:autoCloudBackup'
 	| `miux:${string}`
 	| `ui:folder:${string}`
 	| `themes:${string}`

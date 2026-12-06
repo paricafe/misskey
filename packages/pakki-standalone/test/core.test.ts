@@ -4,9 +4,9 @@
  */
 
 import { beforeEach, describe, expect, it } from 'vitest';
-import { compileTheme, getPakkiTheme } from '@/core/palette.js';
-import { createPakkiProfileFromExisting, isPakkiLockedPrefKey } from '@/core/pakki-locks.js';
-import { parsePakkiRoute } from '@/core/router.js';
+import { createPakkiProfileFromExisting, isPakkiLockedPrefKey } from '@pakki/core/pakki-locks.js';
+import { getPakkiTheme } from '@pakki/core/pakki-palette.js';
+import { compileTheme } from '@/core/theme-compiler.js';
 import {
 	applyNoteUpdatedEvent,
 	clearEntityStore,
@@ -14,8 +14,15 @@ import {
 	ingestNote,
 	subscribeNoteEntity,
 } from '@/core/entity-store.js';
+import {
+	getServerContextClip,
+	getServerContextNote,
+	getServerContextUser,
+	normalizeUiMode,
+} from '@/core/session.js';
+import { isWideAreaRoutePath } from '@/core/router.js';
 
-describe('pakki core foundations', () => {
+describe('pakki-standalone core foundations', () => {
 	beforeEach(() => {
 		clearEntityStore();
 	});
@@ -39,16 +46,42 @@ describe('pakki core foundations', () => {
 		expect(profile.preferences.collapseRenotes[0][1]).toBe(true);
 	});
 
-	it('updates normalized notes in O(1) without touching unrelated note listeners', () => {
-		const noteA = { id: 'n1', userId: 'u1', reactions: { '👍': 1 }, text: 'hello', createdAt: '2026-01-01T00:00:00Z', visibility: 'public', localOnly: false, reactionEmojis: {}, renoteCount: 0, repliesCount: 0 } as never;
-		const noteB = { id: 'n2', userId: 'u1', reactions: {}, text: 'world', createdAt: '2026-01-01T00:00:00Z', visibility: 'public', localOnly: false, reactionEmojis: {}, renoteCount: 0, repliesCount: 0 } as never;
+	it('updates normalized notes without touching unrelated note listeners', () => {
+		const noteA = {
+			id: 'n1',
+			userId: 'u1',
+			reactions: { '👍': 1 },
+			text: 'hello',
+			createdAt: '2026-01-01T00:00:00Z',
+			visibility: 'public',
+			localOnly: false,
+			reactionEmojis: {},
+			renoteCount: 0,
+			repliesCount: 0,
+		} as never;
+		const noteB = {
+			id: 'n2',
+			userId: 'u1',
+			reactions: {},
+			text: 'world',
+			createdAt: '2026-01-01T00:00:00Z',
+			visibility: 'public',
+			localOnly: false,
+			reactionEmojis: {},
+			renoteCount: 0,
+			repliesCount: 0,
+		} as never;
 		ingestNote(noteA);
 		ingestNote(noteB);
 
 		let callsA = 0;
 		let callsB = 0;
-		const unsubA = subscribeNoteEntity('n1', () => { callsA++; });
-		const unsubB = subscribeNoteEntity('n2', () => { callsB++; });
+		const unsubA = subscribeNoteEntity('n1', () => {
+			callsA++;
+		});
+		const unsubB = subscribeNoteEntity('n2', () => {
+			callsB++;
+		});
 
 		applyNoteUpdatedEvent({ id: 'n1', type: 'reacted', body: { reaction: '👍', userId: 'u2' } }, 'u1');
 		expect(callsA).toBe(1);
@@ -59,14 +92,34 @@ describe('pakki core foundations', () => {
 		unsubB();
 	});
 
-	it('routes Pakki native views and falls back to 404 for unknown paths', () => {
-		expect(parsePakkiRoute('/').name).toBe('timeline');
-		expect(parsePakkiRoute('/notes/rootMulti').name).toBe('note');
-		expect(parsePakkiRoute('/@alice').name).toBe('profile');
-		expect(parsePakkiRoute('/@alice/pages/pakki-design-notes').name).toBe('pages');
-		expect(parsePakkiRoute('/chat/user/u-bob').name).toBe('chat');
-		expect(parsePakkiRoute('/settings').name).toBe('settings');
-		expect(parsePakkiRoute('/admin/overview').name).toBe('admin');
-		expect(parsePakkiRoute('/definitely-nonexistent-page').name).toBe('notFound');
+	it('normalizes UI modes including legacy pakki-standalone and classifies wide routes', () => {
+		expect(normalizeUiMode(null)).toBe('default');
+		expect(normalizeUiMode('default')).toBe('default');
+		expect(normalizeUiMode('deck')).toBe('deck');
+		expect(normalizeUiMode('pakki')).toBe('pakki');
+		expect(normalizeUiMode('pakki-standalone')).toBe('pakki');
+
+		expect(isWideAreaRoutePath('/')).toBe(false);
+		expect(isWideAreaRoutePath('/admin/users')).toBe(true);
+		expect(isWideAreaRoutePath('/scratchpad')).toBe(true);
+	});
+
+	it('reads server context entities from #misskey_clientCtx', () => {
+		const script = window.document.createElement('script');
+		script.id = 'misskey_clientCtx';
+		script.type = 'application/json';
+		script.textContent = JSON.stringify({
+			note: { id: 'ctx-note-1', text: 'from server' },
+			user: { id: 'ctx-user-1', username: 'Alice', host: null },
+			clip: { id: 'ctx-clip-1', name: 'Clips' },
+		});
+		window.document.body.appendChild(script);
+		try {
+			expect(getServerContextNote('ctx-note-1')?.text).toBe('from server');
+			expect(getServerContextUser('alice', null)?.id).toBe('ctx-user-1');
+			expect(getServerContextClip('ctx-clip-1')?.name).toBe('Clips');
+		} finally {
+			script.remove();
+		}
 	});
 });

@@ -1,0 +1,544 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { createElement, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import type * as Misskey from 'misskey-js';
+import { host as instanceHost, url as instanceUrl } from '@@/js/config.js';
+import { versatileLang } from '@@/js/intl-const.js';
+import { PakkiPostFormDialog } from '@pakki/composer/PakkiPostFormDialog.js';
+import { PakkiPostFormProvider, type PakkiPostFormRuntime } from '@pakki/composer/composer-context.js';
+import { copyPakkiClipboardText } from '@pakki/core/runtime.js';
+import { PakkiSettingsProvider } from '@pakki/core/settings-context.js';
+import { PakkiDriveProvider, emitPakkiDriveEvent } from '@pakki/drive/PakkiDriveProvider.js';
+import { selectUser } from '@pakki/drive/drive-launchers.js';
+import type { PakkiDriveContextValue } from '@pakki/drive/drive-types.js';
+import {
+	PakkiEmojiPickerProvider,
+	type PakkiEmojiPickerRuntime,
+	readPersistedPakkiRecentlyUsedEmojis,
+	setPakkiEmojiPickerRuntime,
+} from '@pakki/emoji/emoji-catalog.js';
+import {
+	pakkiPlayReactionEffect,
+	pakkiPlayRippleEffect,
+	pakkiReactionPicker,
+} from '@pakki/emoji/emoji-picker-controller.js';
+import {
+	PakkiMfmProvider,
+	type PakkiMfmContextValue,
+	type PakkiMfmNavigationBehavior,
+} from '@pakki/mfm/mfm-context.js';
+import { PakkiNoteProvider, type PakkiNoteContextValue, type PakkiUrlPreviewSummary } from '@pakki/note/note-context.js';
+import {
+	mountPakkiOverlay,
+	pakkiContextMenu,
+	pakkiOpenLightbox,
+	pakkiOpenPageWindow,
+	pakkiPopupMenu,
+	type PakkiLightboxContent,
+} from '@pakki/overlays/index.js';
+import { showPakkiEmojiEditDialog } from '@pakki/pages/admin/content/PakkiEmojiEditDialog.js';
+import { pakkiApiGet } from '@/core/api.js';
+import { muteEmoji, resolveEmojiMuteKey, unmuteEmoji } from '@/core/emoji-mute.js';
+import { emitGlobalEvent, subscribeGlobalEvent } from '@/core/global-events.js';
+import { subscribeI18n } from '@/core/i18n.js';
+import {
+	commitPref,
+	getPref,
+	getStoreVal,
+	setStoreVal,
+	subscribeAnyPref,
+	subscribeAnyStore,
+} from '@/core/preferences.js';
+import { navigateTo, subscribeRoute } from '@/core/router.js';
+import {
+	getAccount,
+	getCustomEmoji,
+	getCustomEmojis,
+	getInstance,
+	incNotesCount,
+	subscribeSession,
+} from '@/core/session.js';
+import { closeTip, getTipsState, hideAllTips, subscribeTips } from '@/core/tips.js';
+import { createStandalonePakkiSettingsBridge } from '@/host/create-settings-bridge.js';
+import {
+	addToEmojiPalette,
+	editUploaderImageFile,
+	fetchRemoteInstanceCached,
+	fetchThreadConversationCached,
+	getLightboxMediaType,
+	getProxiedImageUrl,
+	getStaticImageUrl,
+	isPreviewableMedia,
+	openPleaseLogin,
+	triggerHapticFeedback,
+} from '@/host/media-and-emoji-helpers.js';
+import {
+	buildNoteMenuItems,
+	buildRenoteMenuItems,
+	getNoteClipMenuItems,
+} from '@/host/note-and-user-menus.js';
+
+const MAX_CW_TEXT_LENGTH = 100;
+
+export function PakkiStandaloneProviders({ children }: { children?: ReactNode }) {
+	const [version, setVersion] = useState(0);
+	const suppressHostDriveEchoRef = useRef(false);
+	const settingsHandle = useMemo(() => createStandalonePakkiSettingsBridge(), []);
+
+	useEffect(() => {
+		return () => {
+			settingsHandle.dispose();
+		};
+	}, [settingsHandle]);
+
+	useEffect(() => {
+		const onCreated = (file: Misskey.entities.DriveFile) => {
+			if (!suppressHostDriveEchoRef.current) emitPakkiDriveEvent('driveFileCreated', file);
+		};
+		const onFilesUpdated = (files: Misskey.entities.DriveFile[]) => {
+			if (!suppressHostDriveEchoRef.current) emitPakkiDriveEvent('driveFilesUpdated', files);
+		};
+		const onFilesDeleted = (files: Misskey.entities.DriveFile[]) => {
+			if (!suppressHostDriveEchoRef.current) emitPakkiDriveEvent('driveFilesDeleted', files);
+		};
+		const onFoldersUpdated = (folders: Misskey.entities.DriveFolder[]) => {
+			if (!suppressHostDriveEchoRef.current) emitPakkiDriveEvent('driveFoldersUpdated', folders);
+		};
+		const onFoldersDeleted = (folders: Misskey.entities.DriveFolder[]) => {
+			if (!suppressHostDriveEchoRef.current) emitPakkiDriveEvent('driveFoldersDeleted', folders);
+		};
+		const u1 = subscribeGlobalEvent('driveFileCreated', onCreated);
+		const u2 = subscribeGlobalEvent('driveFilesUpdated', onFilesUpdated);
+		const u3 = subscribeGlobalEvent('driveFilesDeleted', onFilesDeleted);
+		const u4 = subscribeGlobalEvent('driveFoldersUpdated', onFoldersUpdated);
+		const u5 = subscribeGlobalEvent('driveFoldersDeleted', onFoldersDeleted);
+		return () => {
+			u1();
+			u2();
+			u3();
+			u4();
+			u5();
+		};
+	}, []);
+
+	useEffect(() => {
+		const bump = () => setVersion((prev) => prev + 1);
+		const uSession = subscribeSession(bump);
+		const uPref = subscribeAnyPref(bump);
+		const uStore = subscribeAnyStore(bump);
+		const uTips = subscribeTips(bump);
+		const uI18n = subscribeI18n(bump);
+		return () => {
+			uSession();
+			uPref();
+			uStore();
+			uTips();
+			uI18n();
+		};
+	}, []);
+
+	const emojiRuntimeValue = useMemo<PakkiEmojiPickerRuntime>(() => {
+		void version;
+		const account = getAccount();
+		const palettes = getPref('emojiPalettes');
+		const mainPaletteId = getPref('emojiPaletteForMain');
+		const reactionPaletteId = getPref('emojiPaletteForReaction');
+		const pinnedMain = mainPaletteId == null
+			? palettes[0]?.emojis ?? getPref('emojiPalette')
+			: palettes.find((p) => p.id === mainPaletteId)?.emojis ?? [];
+		const pinnedReaction = reactionPaletteId == null
+			? palettes[0]?.emojis ?? getPref('emojiPalette')
+			: palettes.find((p) => p.id === reactionPaletteId)?.emojis ?? [];
+		const recent = getStoreVal('recentlyUsedEmojis');
+
+		return {
+			customEmojis: getCustomEmojis(),
+			additionalUnicodeEmojiIndexes: getStoreVal('additionalUnicodeEmojiIndexes'),
+			pinnedEmojisForMain: pinnedMain,
+			pinnedEmojisForReaction: pinnedReaction,
+			recentlyUsedEmojis: recent.length > 0 ? recent : readPersistedPakkiRecentlyUsedEmojis(),
+			onUpdateRecentlyUsedEmojis: (next) => {
+				setStoreVal('recentlyUsedEmojis', next);
+			},
+			emojiPickerScale: getPref('emojiPickerScale') as PakkiEmojiPickerRuntime['emojiPickerScale'],
+			emojiPickerWidth: getPref('emojiPickerWidth') as PakkiEmojiPickerRuntime['emojiPickerWidth'],
+			emojiPickerHeight: getPref('emojiPickerHeight') as PakkiEmojiPickerRuntime['emojiPickerHeight'],
+			emojiPickerStyle: getPref('emojiPickerStyle'),
+			animation: getPref('animation'),
+			enableHapticFeedback: getPref('experimental.enableHapticFeedback'),
+			currentUser: account
+				? {
+					id: account.id,
+					isAdmin: account.isAdmin,
+					isModerator: account.isModerator,
+					roles: (account as { roles?: readonly { id: string }[] }).roles,
+				}
+				: null,
+			onNavigateSettings: (path) => navigateTo(path),
+		};
+	}, [version]);
+
+	useEffect(() => {
+		setPakkiEmojiPickerRuntime(emojiRuntimeValue, { replace: true });
+	}, [emojiRuntimeValue]);
+
+	const mfmValue = useMemo<PakkiMfmContextValue>(() => {
+		void version;
+		const account = getAccount();
+		const inst = getInstance();
+		const dataSaver = getPref('dataSaver');
+		const mutingSet = new Set(getPref('mutingEmojis'));
+
+		return {
+			localHost: instanceHost,
+			localUrl: instanceUrl,
+			currentUser: account
+				? {
+					id: account.id,
+					username: account.username,
+					isAdmin: account.isAdmin,
+					isModerator: account.isModerator,
+				}
+				: null,
+			localInstance: {
+				name: inst.name,
+				version: inst.version,
+				iconUrl: inst.iconUrl,
+				themeColor: inst.themeColor,
+			},
+			advancedMfm: getPref('advancedMfm'),
+			animatedMfm: getPref('animatedMfm'),
+			emojiStyle: getPref('emojiStyle'),
+			disableShowingAnimatedImages: getPref('disableShowingAnimatedImages'),
+			dataSaverAvatar: dataSaver.avatar,
+			dataSaverCode: dataSaver.code,
+			getLocalCustomEmojiUrl: (name: string) => getCustomEmoji(name)?.url,
+			hasLocalEmoji: (name: string) => getCustomEmoji(name) != null,
+			isEmojiMuted: (key: string) => mutingSet.has(key) || mutingSet.has(resolveEmojiMuteKey(key)),
+			onMuteEmoji: (key: string) => {
+				muteEmoji(key);
+			},
+			onUnmuteEmoji: (key: string) => {
+				unmuteEmoji(key);
+			},
+			onAddToEmojiPalette: addToEmojiPalette,
+			onEditEmoji: async (name: string) => {
+				const detailedEmoji = await pakkiApiGet<Misskey.entities.EmojiDetailed>('emoji', { name });
+				await showPakkiEmojiEditDialog(detailedEmoji);
+			},
+			getProxiedImageUrl,
+			getStaticImageUrl,
+			fetchRemoteInstance: fetchRemoteInstanceCached,
+			onNavigate: (path: string, behavior?: PakkiMfmNavigationBehavior) => {
+				if (behavior === 'browser') {
+					window.location.href = path;
+					return;
+				}
+				if (behavior === 'window') {
+					pakkiOpenPageWindow(path);
+					return;
+				}
+				navigateTo(path);
+			},
+			onCopy: (text: string) => {
+				void copyPakkiClipboardText(text);
+			},
+			subscribeRouteChange: subscribeRoute,
+		};
+	}, [version]);
+
+	const driveValue = useMemo<PakkiDriveContextValue>(() => {
+		void version;
+		return {
+			currentUser: getAccount(),
+			instance: getInstance(),
+			uploadFolder: getPref('uploadFolder'),
+			keepOriginalFilename: getPref('keepOriginalFilename'),
+			defaultImageCompressionLevel: getPref('defaultImageCompressionLevel'),
+			defaultVideoCompressionLevel: getPref('defaultVideoCompressionLevel'),
+			watermarkPresets: getPref('watermarkPresets'),
+			defaultWatermarkPresetId: getPref('defaultWatermarkPresetId'),
+			imageFramePresets: getPref('imageFramePresets'),
+			editImageFile: editUploaderImageFile,
+			onUploadFolderChanged: (folderId) => {
+				commitPref('uploadFolder', folderId);
+			},
+			onFileCreated: (file) => {
+				suppressHostDriveEchoRef.current = true;
+				try {
+					emitGlobalEvent('driveFileCreated', file);
+				} finally {
+					suppressHostDriveEchoRef.current = false;
+				}
+			},
+			onFileUpdated: (file) => {
+				suppressHostDriveEchoRef.current = true;
+				try {
+					emitGlobalEvent('driveFilesUpdated', [file]);
+				} finally {
+					suppressHostDriveEchoRef.current = false;
+				}
+			},
+			onFileDeleted: (fileId) => {
+				suppressHostDriveEchoRef.current = true;
+				try {
+					emitGlobalEvent('driveFilesDeleted', [{ id: fileId } as Misskey.entities.DriveFile]);
+				} finally {
+					suppressHostDriveEchoRef.current = false;
+				}
+			},
+			onFolderUpdated: (folder) => {
+				suppressHostDriveEchoRef.current = true;
+				try {
+					emitGlobalEvent('driveFoldersUpdated', [folder]);
+				} finally {
+					suppressHostDriveEchoRef.current = false;
+				}
+			},
+			onFolderDeleted: (folderId) => {
+				suppressHostDriveEchoRef.current = true;
+				try {
+					emitGlobalEvent('driveFoldersDeleted', [{ id: folderId } as Misskey.entities.DriveFolder]);
+				} finally {
+					suppressHostDriveEchoRef.current = false;
+				}
+			},
+		};
+	}, [version]);
+
+	const noteValue = useMemo<PakkiNoteContextValue>(() => {
+		void version;
+		const account = getAccount();
+		const inst = getInstance();
+		const dataSaver = getPref('dataSaver');
+		const mediaAppearance = getPref('mediaListWithOneImageAppearance');
+		const rememberVis = getPref('rememberNoteVisibility');
+		const defaultVisibility = rememberVis ? getStoreVal('visibility') : getPref('defaultNoteVisibility');
+		const defaultLocalOnly = rememberVis ? getStoreVal('localOnly') : getPref('defaultNoteLocalOnly');
+
+		return {
+			currentUser: account,
+			localHost: instanceHost,
+			nsfw: getPref('nsfw'),
+			confirmWhenRevealingSensitiveMedia: getPref('confirmWhenRevealingSensitiveMedia'),
+			highlightSensitiveMedia: getPref('highlightSensitiveMedia'),
+			dataSaverMedia: dataSaver.media,
+			dataSaverAvatar: dataSaver.avatar,
+			dataSaverUrlPreviewThumbnail: dataSaver.urlPreviewThumbnail,
+			disableUrlPreview: dataSaver.disableUrlPreview,
+			enableUrlPreview: inst.enableUrlPreview,
+			expandUrlPreviewAutomatically: getPref('expandUrlPreviewAutomatically'),
+			autoplayEmbededPlayerOfUrlPreview: getPref('autoplayEmbededPlayerOfUrlPreview'),
+			enableHighQualityImagePlaceholders: getPref('enableHighQualityImagePlaceholders'),
+			loadRawImages: getPref('loadRawImages'),
+			disableShowingAnimatedImages: getPref('disableShowingAnimatedImages'),
+			imageNewTab: getPref('imageNewTab'),
+			mediaListLayout: mediaAppearance === 'expand' ? 'default' : mediaAppearance,
+			showMediaListByGridInWideArea: getPref('showMediaListByGridInWideArea'),
+			mutedWords: (account?.mutedWords ?? []) as ReadonlyArray<string | string[]>,
+			hardMutedWords: (account?.hardMutedWords ?? []) as ReadonlyArray<string | string[]>,
+			defaultNoteVisibility: defaultVisibility,
+			defaultNoteLocalOnly: defaultLocalOnly,
+			useStickyIcons: getPref('useStickyIcons'),
+			noteClickToOpen: getPref('noteClickToOpen'),
+			showDetailTimeWhenHover: getPref('showDetailTimeWhenHover'),
+			showReactions: !getPref('disableReactionsViewer'),
+			disableReactionsViewer: getPref('disableReactionsViewer'),
+			showAvailableReactionsFirstInNote: getPref('showAvailableReactionsFirstInNote'),
+			reactionDisplaySize: getPref('reactionsDisplaySize'),
+			limitWidthOfReaction: getPref('limitWidthOfReaction'),
+			confirmWhenReacting: false,
+			confirmOnReact: getPref('confirmOnReact'),
+			showReactionsCount: getPref('showReactionsCount'),
+			enableFallbackReactButton: getPref('enableFallbackReactButton'),
+			defaultLike: getStoreVal('like') ?? getPref('defaultLike'),
+			showClipButtonInNoteFooter: getPref('showClipButtonInNoteFooter'),
+			enableTranslateButton: getPref('enableTranslateButton'),
+			canTranslate: Boolean(account != null && account.policies?.canUseTranslator && inst.translatorAvailable),
+			showSoftWordMutedWord: getPref('showSoftWordMutedWord'),
+			collapseNotesRepliedTo: getPref('collapseNotesRepliedTo'),
+			collapseEverything: getPref('collapseEverything'),
+			alwaysCollapseRenotes: getPref('alwaysCollapseRenotes'),
+			collapseRenotes: getPref('collapseRenotes'),
+			useReactionPickerForContextMenu: getPref('useReactionPickerForContextMenu'),
+			useNativeVideoAudioControls: getPref('useNativeUiForVideoAudioPlayer'),
+			isModerator: Boolean(account?.isModerator),
+			devMode: getPref('devMode'),
+			lang: versatileLang,
+			showNoteActionsOnlyHover: getPref('showNoteActionsOnlyHover'),
+			skipNoteRender: getPref('skipNoteRender'),
+			isLocalEmojiAvailable: (name: string) => getCustomEmoji(name) != null,
+			resolveStaticImageUrl: getStaticImageUrl,
+			onNavigate: (path: string) => {
+				navigateTo(path);
+			},
+			onReply: (note: Misskey.entities.Note) => {
+				mountPakkiOverlay((dispose) => createElement(PakkiPostFormDialog, {
+					reply: note,
+					channel: note.channel,
+					onClosed: dispose,
+				}));
+			},
+			onQuote: (note: Misskey.entities.Note) => {
+				mountPakkiOverlay((dispose) => createElement(PakkiPostFormDialog, {
+					renote: note,
+					channel: note.channel,
+					onClosed: dispose,
+				}));
+			},
+			onOpenReactionPicker: (anchorEl, rawNote, onPick) => {
+				pakkiReactionPicker.show(anchorEl, rawNote, onPick);
+			},
+			getNoteMenuItems: (rawNote, helpers) => buildNoteMenuItems(rawNote, helpers),
+			onOpenNoteMenu: (anchorEl, rawNote, helpers) => {
+				void pakkiPopupMenu(buildNoteMenuItems(rawNote, helpers), anchorEl);
+			},
+			onOpenNoteContextMenu: (ev, rawNote, helpers) => {
+				void pakkiContextMenu(
+					buildNoteMenuItems(rawNote, helpers),
+					ev.nativeEvent as unknown as PointerEvent,
+				);
+			},
+			onOpenClipMenu: (anchorEl, rawNote, currentClip) => {
+				void getNoteClipMenuItems(rawNote, currentClip).then((menu) => pakkiPopupMenu(menu, anchorEl));
+			},
+			onOpenRenoteMenu: (anchorEl, rawNote, appearNote) => {
+				void pakkiPopupMenu(buildRenoteMenuItems(anchorEl, rawNote, appearNote), anchorEl);
+			},
+			onOpenLightbox: (files, index, opts) => {
+				const targetFile = files[index];
+				const previewable = files.filter((media) => isPreviewableMedia(media.type));
+				if (previewable.length === 0) return;
+
+				const contents: PakkiLightboxContent[] = previewable.map((media) => ({
+					id: media.id,
+					type: getLightboxMediaType(media.type),
+					url: media.url,
+					thumbnailUrl: media.thumbnailUrl,
+					width: media.properties?.width,
+					height: media.properties?.height,
+					filename: media.name,
+					isSensitive: media.isSensitive,
+					blurhash: media.blurhash,
+					comment: media.comment,
+					sourceElement: opts?.sourceElements?.get(media.id) ?? null,
+				}));
+				const resolvedIndex = targetFile ? contents.findIndex((item) => item.id === targetFile.id) : index;
+				const defaultIndex = resolvedIndex >= 0 ? resolvedIndex : 0;
+
+				pakkiOpenLightbox(contents, {
+					defaultIndex,
+					initiallyRevealedContentIds: opts?.initiallyRevealedIds,
+					highlightSensitiveMedia: getPref('highlightSensitiveMedia'),
+					confirmSensitiveReveal: getPref('confirmWhenRevealingSensitiveMedia'),
+					useNativeVideoAudioControls: getPref('useNativeUiForVideoAudioPlayer'),
+				});
+			},
+			fetchThreadConversation: fetchThreadConversationCached,
+			fetchUrlPreview: async (targetUrl: string, lang?: string) => {
+				try {
+					const res = await window.fetch(`/url?url=${encodeURIComponent(targetUrl)}&lang=${encodeURIComponent(lang ?? versatileLang)}`);
+					if (!res.ok) return null;
+					return (await res.json()) as PakkiUrlPreviewSummary;
+				} catch {
+					return null;
+				}
+			},
+			onPlayReactionEffect: (reaction: string, buttonEl: HTMLElement) => {
+				if (!getPref('animation')) return;
+				const rect = buttonEl.getBoundingClientRect();
+				const emojiName = reaction.startsWith(':') && reaction.endsWith(':') ? reaction.slice(1, -1) : null;
+				const emojiUrl = emojiName ? getCustomEmoji(emojiName)?.url : undefined;
+				pakkiPlayReactionEffect(reaction, rect.left + 16, rect.top + (buttonEl.offsetHeight / 2), emojiUrl);
+			},
+			onReactFeedback: () => {
+				triggerHapticFeedback();
+			},
+			onPlayRipple: (targetEl: HTMLElement) => {
+				if (!getPref('animation')) return;
+				const rect = targetEl.getBoundingClientRect();
+				pakkiPlayRippleEffect(rect.left + (targetEl.offsetWidth / 2), rect.top + (targetEl.offsetHeight / 2));
+			},
+			onNoteDeleted: (noteId: string) => {
+				emitGlobalEvent('noteDeleted', noteId);
+			},
+			onRequireLogin: async (noteId: string) => {
+				return await openPleaseLogin({
+					openOnRemote: {
+						type: 'lookup',
+						url: `${instanceUrl}/notes/${noteId}`,
+					},
+				});
+			},
+			subscribeRouteChange: subscribeRoute,
+		};
+	}, [version]);
+
+	const composerValue = useMemo<Partial<PakkiPostFormRuntime>>(() => {
+		void version;
+		const rememberVis = getPref('rememberNoteVisibility');
+		const defaultVisibility = rememberVis ? getStoreVal('visibility') : getPref('defaultNoteVisibility');
+		const defaultLocalOnly = rememberVis ? getStoreVal('localOnly') : getPref('defaultNoteLocalOnly');
+		const tips = getTipsState();
+
+		return {
+			currentUser: getAccount(),
+			localHost: instanceHost,
+			localUrl: instanceUrl,
+			maxNoteTextLength: getInstance().maxNoteTextLength,
+			maxCwTextLength: MAX_CW_TEXT_LENGTH,
+			defaultVisibility,
+			defaultLocalOnly,
+			rememberNoteVisibility: rememberVis,
+			keepCw: getPref('keepCw'),
+			renderEmojiInPostForm: getPref('renderEmojiInPostForm'),
+			emojiAutoSpacing: getPref('emojiAutoSpacing'),
+			enableUndoClearPostForm: getPref('enableUndoClearPostForm'),
+			enableQuickAddMfmFunction: getPref('enableQuickAddMfmFunction'),
+			devMode: getPref('devMode'),
+			showPreviewDefault: getStoreVal('showPreview'),
+			keepOriginalFilename: getPref('keepOriginalFilename'),
+			uploadFolder: getPref('uploadFolder'),
+			tips: {
+				postForm: tips.postForm !== false,
+				postFormUploader: tips.postFormUploader !== false,
+			},
+			onCloseTip: (key) => closeTip(key),
+			onHideAllTips: () => hideAllTips(),
+			onSelectUser: async (opts) => await selectUser(opts),
+			onPosted: (note: Misskey.entities.Note) => {
+				incNotesCount();
+				emitGlobalEvent('notePosted', note);
+			},
+			onUpdated: (note: Misskey.entities.Note) => {
+				emitGlobalEvent('noteUpdated', note);
+			},
+		};
+	}, [version]);
+
+	return createElement(
+		PakkiSettingsProvider,
+		{ value: settingsHandle.bridge },
+		createElement(
+			PakkiEmojiPickerProvider,
+			{ value: emojiRuntimeValue },
+			createElement(
+				PakkiMfmProvider,
+				{ value: mfmValue },
+				createElement(
+					PakkiDriveProvider,
+					{ value: driveValue },
+					createElement(
+						PakkiNoteProvider,
+						{ value: noteValue },
+						createElement(PakkiPostFormProvider, { value: composerValue }, children),
+					),
+				),
+			),
+		),
+	);
+}
