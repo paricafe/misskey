@@ -14,37 +14,26 @@ import { SigninEntityService } from '@/core/entities/user-relation-entities.js';
 import { bindThis } from '@/decorators.js';
 import { EmailService } from '@/core/EmailService.js';
 import { NotificationService } from '@/core/NotificationService.js';
-import type { FastifyRequest, FastifyReply } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+
+const NEW_LOGIN_TEXT = 'There is a new login. If you do not recognize this login, update the security status of your account, including changing your password. / 新しいログインがありました。このログインに心当たりがない場合は、パスワードを変更するなど、アカウントのセキュリティ状態を更新してください。';
 
 @Injectable()
 export class SigninService {
 	constructor(
-		@Inject(DI.signinsRepository)
-		private signinsRepository: SigninsRepository,
-
-		@Inject(DI.userProfilesRepository)
-		private userProfilesRepository: UserProfilesRepository,
-
+		@Inject(DI.signinsRepository) private signinsRepository: SigninsRepository,
+		@Inject(DI.userProfilesRepository) private userProfilesRepository: UserProfilesRepository,
 		private signinEntityService: SigninEntityService,
 		private emailService: EmailService,
 		private notificationService: NotificationService,
 		private idService: IdService,
 		private globalEventService: GlobalEventService,
-	) {
-	}
+	) {}
 
 	@bindThis
-	public signin(
-		request: FastifyRequest,
-		reply: FastifyReply,
-		user: MiLocalUser,
-		opts?: { skipLoginAlert?: boolean },
-	) {
+	public signin(request: FastifyRequest, reply: FastifyReply, user: MiLocalUser, opts?: { skipLoginAlert?: boolean }) {
 		setImmediate(async () => {
-			if (!opts?.skipLoginAlert) {
-				this.notificationService.createNotification(user.id, 'login', {});
-			}
-
+			if (!opts?.skipLoginAlert) this.notificationService.createNotification(user.id, 'login', {});
 			const record = await this.signinsRepository.insertOne({
 				id: this.idService.gen(),
 				userId: user.id,
@@ -52,25 +41,16 @@ export class SigninService {
 				headers: request.headers as any,
 				success: true,
 			});
-
 			this.globalEventService.publishMainStream(user.id, 'signin', await this.signinEntityService.pack(record));
-
 			if (!opts?.skipLoginAlert) {
 				const profile = await this.userProfilesRepository.findOneByOrFail({ userId: user.id });
 				if (profile.email && profile.emailVerified) {
-					this.emailService.sendEmail(profile.email, 'New login / ログインがありました',
-						'There is a new login. If you do not recognize this login, update the security status of your account, including changing your password. / 新しいログインがありました。このログインに心当たりがない場合は、パスワードを変更するなど、アカウントのセキュリティ状態を更新してください。',
-						'There is a new login. If you do not recognize this login, update the security status of your account, including changing your password. / 新しいログインがありました。このログインに心当たりがない場合は、パスワードを変更するなど、アカウントのセキュリティ状態を更新してください。');
+					this.emailService.sendEmail(profile.email, 'New login / ログインがありました', NEW_LOGIN_TEXT, NEW_LOGIN_TEXT);
 				}
 			}
 		});
 
 		reply.code(200);
-		return {
-			finished: true,
-			id: user.id,
-			i: user.token!,
-		} satisfies Misskey.entities.SigninFlowResponse;
+		return { finished: true, id: user.id, i: user.token! } satisfies Misskey.entities.SigninFlowResponse;
 	}
 }
-

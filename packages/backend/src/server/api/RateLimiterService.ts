@@ -12,80 +12,36 @@ import { LoggerService } from '@/core/LoggerService.js';
 import { bindThis } from '@/decorators.js';
 import type { IEndpointMeta } from './endpoints.js';
 
-type RateLimitInfo = {
-	code: 'BRIEF_REQUEST_INTERVAL',
-	info: Limiter.LimiterInfo,
-} | {
-	code: 'RATE_LIMIT_EXCEEDED',
-	info: Limiter.LimiterInfo,
-};
+type RateLimitInfo = { code: 'BRIEF_REQUEST_INTERVAL' | 'RATE_LIMIT_EXCEEDED'; info: Limiter.LimiterInfo };
 
 @Injectable()
 export class RateLimiterService {
 	private logger: Logger;
-	private disabled = false;
+	private disabled = process.env.NODE_ENV !== 'production';
 
-	constructor(
-		@Inject(DI.redis)
-		private redisClient: Redis.Redis,
-
-		private loggerService: LoggerService,
-	) {
+	constructor(@Inject(DI.redis) private redisClient: Redis.Redis, private loggerService: LoggerService) {
 		this.logger = this.loggerService.getLogger('limiter');
-
-		if (process.env.NODE_ENV !== 'production') {
-			this.disabled = true;
-		}
 	}
 
-	@bindThis
 	private checkLimiter(options: Limiter.LimiterOption): Promise<Limiter.LimiterInfo> {
-		return new Promise<Limiter.LimiterInfo>((resolve, reject) => {
-			new Limiter(options).get((err, info) => {
-				if (err) {
-					return reject(err);
-				}
-				resolve(info);
-			});
-		});
+		return new Promise((resolve, reject) => new Limiter(options).get((err, info) => err ? reject(err) : resolve(info)));
 	}
 
 	@bindThis
 	public async limit(limitation: IEndpointMeta['limit'] & { key: NonNullable<string> }, actor: string, factor = 1): Promise<RateLimitInfo | null> {
-		if (this.disabled) {
-			return null;
-		}
-
+		if (this.disabled) return null;
+		const check = async (id: string, duration: number, max: number, label: string, code: RateLimitInfo['code']) => {
+			const info = await this.checkLimiter({ id, duration, max, db: this.redisClient });
+			this.logger.debug(`${actor} ${limitation.key} ${label} remaining: ${info.remaining}`);
+			return info.remaining === 0 ? { code, info } : null;
+		};
 		if (limitation.minInterval != null) {
-			const info = await this.checkLimiter({
-				id: `${actor}:${limitation.key}:min`,
-				duration: limitation.minInterval * factor,
-				max: 1,
-				db: this.redisClient,
-			});
-
-			this.logger.debug(`${actor} ${limitation.key} min remaining: ${info.remaining}`);
-
-			if (info.remaining === 0) {
-				return { code: 'BRIEF_REQUEST_INTERVAL', info };
-			}
+			const res = await check(`${actor}:${limitation.key}:min`, limitation.minInterval * factor, 1, 'min', 'BRIEF_REQUEST_INTERVAL');
+			if (res) return res;
 		}
-
 		if (limitation.duration != null && limitation.max != null) {
-			const info = await this.checkLimiter({
-				id: `${actor}:${limitation.key}`,
-				duration: limitation.duration,
-				max: limitation.max / factor,
-				db: this.redisClient,
-			});
-
-			this.logger.debug(`${actor} ${limitation.key} max remaining: ${info.remaining}`);
-
-			if (info.remaining === 0) {
-				return { code: 'RATE_LIMIT_EXCEEDED', info };
-			}
+			return await check(`${actor}:${limitation.key}`, limitation.duration, limitation.max / factor, 'max', 'RATE_LIMIT_EXCEEDED');
 		}
-
 		return null;
 	}
 }

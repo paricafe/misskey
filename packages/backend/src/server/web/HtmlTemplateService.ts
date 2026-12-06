@@ -6,7 +6,7 @@
 import { resolve } from 'node:path';
 import { promises as fsp } from 'node:fs';
 import { languages } from 'i18n/const';
-import { Injectable, Inject } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { DI } from '@/di-symbols.js';
 import { bindThis } from '@/decorators.js';
 import { htmlSafeJsonStringify } from '@/misc/json-stringify-html-safe.js';
@@ -16,6 +16,8 @@ import type { Manifest } from 'vite';
 import type { Config } from '@/config.js';
 import type { MiMeta } from '@/models/Meta.js';
 import type { CommonData, ViteFiles } from './views/_.js';
+
+const readText = (p: string) => fsp.readFile(p, 'utf-8').catch(() => null);
 
 @Injectable()
 export class HtmlTemplateService {
@@ -33,12 +35,8 @@ export class HtmlTemplateService {
 	public pakkiViteFiles: ViteFiles | null = null;
 
 	constructor(
-		@Inject(DI.config)
-		private config: Config,
-
-		@Inject(DI.meta)
-		private meta: MiMeta,
-
+		@Inject(DI.config) private config: Config,
+		@Inject(DI.meta) private meta: MiMeta,
 		private metaEntityService: MetaEntityService,
 	) {
 		this.frontendViteBuilt = resolve(this.config.rootDir, 'built/_frontend_vite_');
@@ -48,196 +46,97 @@ export class HtmlTemplateService {
 
 	@bindThis
 	private collectViteAssetFiles(manifest: Manifest): ViteFiles {
-		const entryFile = Object.values(manifest).find((chunk) => chunk.isEntry);
-		if (!entryFile) return {
-			entryJs: null,
-			css: [],
-			modulePreloads: [],
-		};
+		const entry = Object.values(manifest).find(c => c.isEntry);
+		if (!entry) return { entryJs: null, css: [], modulePreloads: [] };
 
-		const seenChunkIds = new Set<string>();
-		const cssFiles = new Set<string>();
+		const seen = new Set<string>();
+		const cssFiles = new Set<string>(entry.css ?? []);
 		const modulePreloads = new Set<string>();
 
-		function collectImports(imports: string[]) {
-			for (const importId of imports) {
-				if (seenChunkIds.has(importId)) continue;
-				seenChunkIds.add(importId);
-
-				const importedChunk = manifest[importId];
-				if (!importedChunk) continue;
-
-				if (importedChunk.css) {
-					importedChunk.css.forEach((css) => cssFiles.add(css));
-				}
-
-				if (importedChunk.imports != null && Array.isArray(importedChunk.imports)) {
-					collectImports(importedChunk.imports);
-				}
+		const walk = (imports?: string[]) => {
+			if (!Array.isArray(imports)) return;
+			for (const id of imports) {
+				if (seen.has(id)) continue;
+				seen.add(id);
+				const chunk = manifest[id];
+				if (!chunk) continue;
+				chunk.css?.forEach(c => cssFiles.add(c));
+				walk(chunk.imports);
 			}
+		};
+		for (const id of entry.imports ?? []) {
+			const file = manifest[id]?.file;
+			if (file) modulePreloads.add(file);
 		}
-
-		if (entryFile.css) {
-			entryFile.css.forEach((css) => cssFiles.add(css));
-		}
-
-		if (entryFile.imports != null && Array.isArray(entryFile.imports)) {
-			for (const importId of entryFile.imports) {
-				const directChunk = manifest[importId];
-				if (directChunk?.file) {
-					modulePreloads.add(directChunk.file);
-				}
-			}
-
-			collectImports(entryFile.imports);
-		}
+		walk(entry.imports);
 
 		const mainBootChunk = manifest['src/boot/main-boot.ts'];
 		if (mainBootChunk) {
-			if (mainBootChunk.file) {
-				modulePreloads.add(mainBootChunk.file);
-			}
-			if (mainBootChunk.css) {
-				mainBootChunk.css.forEach((css) => cssFiles.add(css));
-			}
-			if (mainBootChunk.imports != null && Array.isArray(mainBootChunk.imports)) {
-				for (const importId of mainBootChunk.imports) {
-					const directChunk = manifest[importId];
-					if (directChunk?.file) {
-						modulePreloads.add(directChunk.file);
-					}
+			if (mainBootChunk.file) modulePreloads.add(mainBootChunk.file);
+			mainBootChunk.css?.forEach(c => cssFiles.add(c));
+			if (Array.isArray(mainBootChunk.imports)) {
+				for (const id of mainBootChunk.imports) {
+					const file = manifest[id]?.file;
+					if (file) modulePreloads.add(file);
 				}
-				collectImports(mainBootChunk.imports);
+				walk(mainBootChunk.imports);
 			}
 		}
 
-		return {
-			entryJs: entryFile.file,
-			css: Array.from(cssFiles),
-			modulePreloads: Array.from(modulePreloads),
-		};
+		return { entryJs: entry.file, css: [...cssFiles], modulePreloads: [...modulePreloads] };
+	}
+
+	private async loadManifestFiles(enabled: unknown, dir: string): Promise<ViteFiles | null> {
+		if (!enabled) return null;
+		const content = await readText(resolve(dir, 'manifest.json'));
+		if (content == null) return null;
+		try {
+			return this.collectViteAssetFiles(JSON.parse(content) as Manifest);
+		} catch {
+			return null;
+		}
 	}
 
 	@bindThis
 	private async prepareFrontendAssets() {
 		if (this.frontendAssetsLoaded) return;
-		if (this.frontendAssetsPromise != null) {
-			return this.frontendAssetsPromise;
-		}
+		if (this.frontendAssetsPromise != null) return this.frontendAssetsPromise;
 
 		const loading = (async () => {
-			const pakkiManifestExists = Boolean(this.config.pakkiManifestExists);
-			const [
-				bootJs,
-				bootCss,
-				embedBootJs,
-				embedBootCss,
-				feManifestContent,
-				embedManifestContent,
-				pakkiManifestContent,
-			] = await Promise.all([
-				fsp.readFile(resolve(this.frontendViteBuilt, 'loader/boot.js'), 'utf-8').catch(() => null),
-				fsp.readFile(resolve(this.frontendViteBuilt, 'loader/style.css'), 'utf-8').catch(() => null),
-				fsp.readFile(resolve(this.frontendEmbedViteBuilt, 'loader/boot.js'), 'utf-8').catch(() => null),
-				fsp.readFile(resolve(this.frontendEmbedViteBuilt, 'loader/style.css'), 'utf-8').catch(() => null),
-				this.config.frontendManifestExists
-					? fsp.readFile(resolve(this.frontendViteBuilt, 'manifest.json'), 'utf-8').catch(() => null)
-					: Promise.resolve(null),
-				this.config.frontendEmbedManifestExists
-					? fsp.readFile(resolve(this.frontendEmbedViteBuilt, 'manifest.json'), 'utf-8').catch(() => null)
-					: Promise.resolve(null),
-				pakkiManifestExists
-					? fsp.readFile(resolve(this.pakkiViteBuilt, 'manifest.json'), 'utf-8').catch(() => null)
-					: Promise.resolve(null),
+			const pakkiEnabled = Boolean(this.config.pakkiManifestExists);
+			const [bootJs, bootCss, embedBootJs, embedBootCss, feFiles, embedFiles, pakkiFiles] = await Promise.all([
+				readText(resolve(this.frontendViteBuilt, 'loader/boot.js')),
+				readText(resolve(this.frontendViteBuilt, 'loader/style.css')),
+				readText(resolve(this.frontendEmbedViteBuilt, 'loader/boot.js')),
+				readText(resolve(this.frontendEmbedViteBuilt, 'loader/style.css')),
+				this.loadManifestFiles(this.config.frontendManifestExists, this.frontendViteBuilt),
+				this.loadManifestFiles(this.config.frontendEmbedManifestExists, this.frontendEmbedViteBuilt),
+				this.loadManifestFiles(pakkiEnabled, this.pakkiViteBuilt),
 			]);
+			if (feFiles) this.frontendViteFiles = feFiles;
+			if (bootJs != null) this.frontendBootloaderJs = bootJs;
+			if (bootCss != null) this.frontendBootloaderCss = bootCss;
+			if (embedFiles) this.frontendEmbedViteFiles = embedFiles;
+			if (embedBootJs != null) this.frontendEmbedBootloaderJs = embedBootJs;
+			if (embedBootCss != null) this.frontendEmbedBootloaderCss = embedBootCss;
+			if (pakkiFiles) this.pakkiViteFiles = pakkiFiles;
 
-			let feViteManifest: Manifest | null = null;
-			let embedFeViteManifest: Manifest | null = null;
-			let pakkiViteManifest: Manifest | null = null;
-
-			if (feManifestContent != null) {
-				try {
-					feViteManifest = JSON.parse(feManifestContent);
-				} catch {
-					feViteManifest = null;
-				}
-			}
-
-			if (embedManifestContent != null) {
-				try {
-					embedFeViteManifest = JSON.parse(embedManifestContent);
-				} catch {
-					embedFeViteManifest = null;
-				}
-			}
-
-			if (pakkiManifestContent != null) {
-				try {
-					pakkiViteManifest = JSON.parse(pakkiManifestContent);
-				} catch {
-					pakkiViteManifest = null;
-				}
-			}
-
-			if (feViteManifest != null) {
-				this.frontendViteFiles = this.collectViteAssetFiles(feViteManifest);
-			}
-
-			if (bootJs != null) {
-				this.frontendBootloaderJs = bootJs;
-			}
-
-			if (bootCss != null) {
-				this.frontendBootloaderCss = bootCss;
-			}
-
-			if (embedFeViteManifest != null) {
-				this.frontendEmbedViteFiles = this.collectViteAssetFiles(embedFeViteManifest);
-			}
-
-			if (embedBootJs != null) {
-				this.frontendEmbedBootloaderJs = embedBootJs;
-			}
-
-			if (embedBootCss != null) {
-				this.frontendEmbedBootloaderCss = embedBootCss;
-			}
-
-			if (pakkiViteManifest != null) {
-				this.pakkiViteFiles = this.collectViteAssetFiles(pakkiViteManifest);
-			}
-
-			const feReady = !this.config.frontendManifestExists || (
-				this.frontendViteFiles != null &&
-				this.frontendBootloaderJs != null &&
-				this.frontendBootloaderCss != null
-			);
-			const embedReady = !this.config.frontendEmbedManifestExists || (
-				this.frontendEmbedViteFiles != null &&
-				this.frontendEmbedBootloaderJs != null &&
-				this.frontendEmbedBootloaderCss != null
-			);
-			const pakkiReady = !pakkiManifestExists || this.pakkiViteFiles != null;
-
-			if (feReady && embedReady && pakkiReady) {
-				this.frontendAssetsLoaded = true;
-			}
+			const feReady = !this.config.frontendManifestExists || (this.frontendViteFiles != null && this.frontendBootloaderJs != null && this.frontendBootloaderCss != null);
+			const embedReady = !this.config.frontendEmbedManifestExists || (this.frontendEmbedViteFiles != null && this.frontendEmbedBootloaderJs != null && this.frontendEmbedBootloaderCss != null);
+			if (feReady && embedReady && (!pakkiEnabled || this.pakkiViteFiles != null)) this.frontendAssetsLoaded = true;
 		})();
 
 		this.frontendAssetsPromise = loading;
 		try {
 			await loading;
 		} finally {
-			if (this.frontendAssetsPromise === loading) {
-				this.frontendAssetsPromise = null;
-			}
+			if (this.frontendAssetsPromise === loading) this.frontendAssetsPromise = null;
 		}
 	}
 
 	@bindThis
 	public async getCommonData(): Promise<CommonData> {
 		await this.prepareFrontendAssets();
-
 		return {
 			version: this.config.version,
 			config: this.config,
@@ -264,8 +163,6 @@ export class HtmlTemplateService {
 	}
 
 	public static async replyHtml(reply: FastifyReply, html: string | Promise<string>) {
-		reply.header('Content-Type', 'text/html; charset=utf-8');
-		const _html = await html;
-		return reply.send(_html);
+		return reply.header('Content-Type', 'text/html; charset=utf-8').send(await html);
 	}
 }

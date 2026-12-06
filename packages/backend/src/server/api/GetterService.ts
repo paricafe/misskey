@@ -15,24 +15,15 @@ import { bindThis } from '@/decorators.js';
 @Injectable()
 export class GetterService {
 	constructor(
-		@Inject(DI.usersRepository)
-		private usersRepository: UsersRepository,
-
-		@Inject(DI.notesRepository)
-		private notesRepository: NotesRepository,
-
+		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
+		@Inject(DI.notesRepository) private notesRepository: NotesRepository,
 		private userEntityService: UserEntityService,
-	) {
-	}
+	) {}
 
 	@bindThis
 	public async getNote(noteId: MiNote['id']) {
 		const note = await this.notesRepository.findOneBy({ id: noteId });
-
-		if (note == null) {
-			throw new IdentifiableError('9725d0ce-ba28-4dde-95a7-2cbb2c15de24', 'No such note.');
-		}
-
+		if (note == null) throw new IdentifiableError('9725d0ce-ba28-4dde-95a7-2cbb2c15de24', 'No such note.');
 		return note;
 	}
 
@@ -40,55 +31,30 @@ export class GetterService {
 	public async getNoteWithRelations(noteId: MiNote['id']) {
 		const note = await this.notesRepository.findOne({
 			where: { id: noteId },
-			relations: {
-				user: true,
-				reply: {
-					user: true,
-				},
-				renote: {
-					user: true,
-				},
-			},
+			relations: { user: true, reply: { user: true }, renote: { user: true } },
 		});
-
-		if (note == null) {
-			throw new IdentifiableError('9725d0ce-ba28-4dde-95a7-2cbb2c15de24', 'No such note.');
-		}
-
+		if (note == null) throw new IdentifiableError('9725d0ce-ba28-4dde-95a7-2cbb2c15de24', 'No such note.');
 		return note;
 	}
 
 	@bindThis
 	public async getUser(userId: MiUser['id']) {
 		const user = await this.usersRepository.findOneBy({ id: userId });
-
-		if (user == null) {
-			throw new IdentifiableError('15348ddd-432d-49c2-8a5a-8069753becff', 'No such user.');
-		}
-
+		if (user == null) throw new IdentifiableError('15348ddd-432d-49c2-8a5a-8069753becff', 'No such user.');
 		return user as MiLocalUser | MiRemoteUser;
 	}
 
 	@bindThis
 	public async getRemoteUser(userId: MiUser['id']) {
 		const user = await this.getUser(userId);
-
-		if (!this.userEntityService.isRemoteUser(user)) {
-			throw new Error('user is not a remote user');
-		}
-
+		if (!this.userEntityService.isRemoteUser(user)) throw new Error('user is not a remote user');
 		return user;
 	}
 
 	@bindThis
 	public async getLocalUser(userId: MiUser['id']) {
 		const user = await this.getUser(userId);
-
-		if (!this.userEntityService.isLocalUser(user)) {
-			throw new Error('user is not a local user');
-		}
-
+		if (!this.userEntityService.isLocalUser(user)) throw new Error('user is not a local user');
 		return user;
 	}
 }
-

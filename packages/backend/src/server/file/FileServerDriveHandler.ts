@@ -11,7 +11,7 @@ import { contentDisposition } from '@/misc/content-disposition.js';
 import { correctFilename } from '@/misc/correct-filename.js';
 import { isMimeImage } from '@/misc/is-mime-image.js';
 import { VideoProcessingService } from '@/core/VideoProcessingService.js';
-import { attachStreamCleanup, handleRangeRequest, setFileResponseHeaders, getSafeContentType, needsCleanup } from './FileServerUtils.js';
+import { attachStreamCleanup, handleRangeRequest, setFileResponseHeaders, getSafeContentType } from './FileServerUtils.js';
 import type { FileServerFileResolver } from './FileServerFileResolver.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
@@ -24,56 +24,33 @@ export class FileServerDriveHandler {
 	) {}
 
 	public async handle(request: FastifyRequest<{ Params: { key: string } }>, reply: FastifyReply) {
-		const key = request.params.key;
-		const file = await this.fileResolver.resolveFileByAccessKey(key);
-
-		if (file.kind === 'not-found') {
-			reply.code(404);
-			reply.header('Cache-Control', 'max-age=86400');
-			return reply.sendFile('/dummy.png', this.assetsPath);
-		}
-
-		if (file.kind === 'unavailable') {
-			reply.code(204);
-			reply.header('Cache-Control', 'max-age=86400');
-			return;
-		}
+		const file = await this.fileResolver.resolveFileByAccessKey(request.params.key);
+		if (file.kind === 'not-found') { reply.code(404).header('Cache-Control', 'max-age=86400'); return reply.sendFile('/dummy.png', this.assetsPath); }
+		if (file.kind === 'unavailable') { reply.code(204).header('Cache-Control', 'max-age=86400'); return; }
 
 		try {
 			if (file.kind === 'remote') {
 				let image: IImageStreamable | null = null;
+				const redirectClean = (url: string) => { file.cleanup(); return reply.redirect(url, 301); };
 
 				if (file.fileRole === 'thumbnail') {
 					if (isMimeImage(file.mime, 'sharp-convertible-image-with-bmp')) {
 						reply.header('Cache-Control', 'max-age=31536000, immutable');
-
 						const url = new URL(`${this.config.mediaProxy}/static.webp`);
 						url.searchParams.set('url', file.url);
 						url.searchParams.set('static', '1');
-
-						file.cleanup();
-						return await reply.redirect(url.toString(), 301);
+						return await redirectClean(url.toString());
 					} else if (file.mime.startsWith('video/')) {
-						const externalThumbnail = this.videoProcessingService.getExternalVideoThumbnailUrl(file.url);
-						if (externalThumbnail) {
-							file.cleanup();
-							return await reply.redirect(externalThumbnail, 301);
-						}
-
+						const extThumb = this.videoProcessingService.getExternalVideoThumbnailUrl(file.url);
+						if (extThumb) return await redirectClean(extThumb);
 						image = await this.videoProcessingService.generateVideoThumbnail(file.path);
 					}
 				}
-
-				if (file.fileRole === 'webpublic') {
-					if (['image/svg+xml'].includes(file.mime)) {
-						reply.header('Cache-Control', 'max-age=31536000, immutable');
-
-						const url = new URL(`${this.config.mediaProxy}/svg.webp`);
-						url.searchParams.set('url', file.url);
-
-						file.cleanup();
-						return await reply.redirect(url.toString(), 301);
-					}
+				if (file.fileRole === 'webpublic' && file.mime === 'image/svg+xml') {
+					reply.header('Cache-Control', 'max-age=31536000, immutable');
+					const url = new URL(`${this.config.mediaProxy}/svg.webp`);
+					url.searchParams.set('url', file.url);
+					return await redirectClean(url.toString());
 				}
 
 				image ??= {
@@ -81,17 +58,10 @@ export class FileServerDriveHandler {
 					ext: file.ext,
 					type: file.mime,
 				};
-
 				attachStreamCleanup(image.data, file.cleanup);
-
-				reply.header('Content-Type', getSafeContentType(image.type));
-				reply.header('Cache-Control', 'max-age=31536000, immutable');
-				reply.header('Content-Disposition',
-					contentDisposition(
-						'inline',
-						correctFilename(file.filename, image.ext),
-					),
-				);
+				reply.header('Content-Type', getSafeContentType(image.type))
+					.header('Cache-Control', 'max-age=31536000, immutable')
+					.header('Content-Disposition', contentDisposition('inline', correctFilename(file.filename, image.ext)));
 				return image.data;
 			}
 
@@ -100,14 +70,12 @@ export class FileServerDriveHandler {
 					suffix: file.fileRole === 'thumbnail' ? '-thumb' : '-web',
 					extname: file.ext ? `.${file.ext}` : '.unknown',
 				}).toString();
-
 				setFileResponseHeaders(reply, { mime: file.mime, filename });
 				const size = (await fs.promises.stat(file.path)).size;
 				return handleRangeRequest(reply, request.headers.range as string | undefined, size, file.path);
-			} else {
-				setFileResponseHeaders(reply, { mime: file.file.type, filename: file.filename });
-				return handleRangeRequest(reply, request.headers.range as string | undefined, file.file.size, file.path);
 			}
+			setFileResponseHeaders(reply, { mime: file.file.type, filename: file.filename });
+			return handleRangeRequest(reply, request.headers.range as string | undefined, file.file.size, file.path);
 		} catch (e) {
 			if (file.kind === 'remote') file.cleanup();
 			throw e;

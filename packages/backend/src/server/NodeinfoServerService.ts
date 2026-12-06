@@ -15,156 +15,83 @@ import { NotesChart, UsersChart } from '@/core/chart/charts.js';
 import { DEFAULT_POLICIES } from '@/core/RoleService.js';
 import { SystemAccountService } from '@/core/SystemAccountService.js';
 import type { UsersRepository } from '@/models/_.js';
-import type { FastifyInstance, FastifyPluginOptions } from 'fastify';
+import type { FastifyInstance, FastifyPluginOptions, FastifyReply } from 'fastify';
 
-const nodeinfo2_1path = '/nodeinfo/2.1';
-const nodeinfo2_0path = '/nodeinfo/2.0';
-const nodeinfo_homepage = 'https://misskey-hub.net';
+const NODEINFO_PATHS = { 21: '/nodeinfo/2.1', 20: '/nodeinfo/2.0' } as const;
 
 @Injectable()
 export class NodeinfoServerService {
 	constructor(
-		@Inject(DI.config)
-		private config: Config,
-		@Inject(DI.usersRepository)
-		private usersRepository: UsersRepository,
-
+		@Inject(DI.config) private config: Config,
+		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
 		private systemAccountService: SystemAccountService,
 		private metaService: MetaService,
 		private notesChart: NotesChart,
 		private usersChart: UsersChart,
-	) {
-	}
+	) {}
 
 	@bindThis
 	public getLinks() {
-		return [{
-			rel: 'http://nodeinfo.diaspora.software/ns/schema/2.1',
-			href: this.config.url + nodeinfo2_1path,
-		}, {
-			rel: 'http://nodeinfo.diaspora.software/ns/schema/2.0',
-			href: this.config.url + nodeinfo2_0path,
-		}];
+		return [
+			{ rel: 'http://nodeinfo.diaspora.software/ns/schema/2.1', href: this.config.url + NODEINFO_PATHS[21] },
+			{ rel: 'http://nodeinfo.diaspora.software/ns/schema/2.0', href: this.config.url + NODEINFO_PATHS[20] },
+		];
 	}
 
 	@bindThis
-	public createServer(fastify: FastifyInstance, options: FastifyPluginOptions, done: (err?: Error) => void) {
-		const nodeinfo2 = async (version: number) => {
+	public createServer(fastify: FastifyInstance, _options: FastifyPluginOptions, done: (err?: Error) => void) {
+		const buildNodeinfo = async (version: 20 | 21) => {
 			const now = Date.now();
-
-			const notesChart = await this.notesChart.getChart('hour', 1, null);
-			const localPosts = notesChart.local.total[0];
-
-			const usersChart = await this.usersChart.getChart('hour', 1, null);
-			const total = usersChart.local.total[0];
-
-			const [
-				meta,
-				activeHalfyear,
-				activeMonth,
-			] = await Promise.all([
+			const [notesChart, usersChart, meta, activeHalfyear, activeMonth, proxyAccount] = await Promise.all([
+				this.notesChart.getChart('hour', 1, null),
+				this.usersChart.getChart('hour', 1, null),
 				this.metaService.fetch(true),
-				this.usersRepository.count({ where: { host: IsNull(), lastActiveDate: MoreThan(new Date(now - 15552000000)) } }),
-				this.usersRepository.count({ where: { host: IsNull(), lastActiveDate: MoreThan(new Date(now - 2592000000)) } }),
+				this.usersRepository.count({ where: { host: IsNull(), lastActiveDate: MoreThan(new Date(now - 15_552_000_000)) } }),
+				this.usersRepository.count({ where: { host: IsNull(), lastActiveDate: MoreThan(new Date(now - 2_592_000_000)) } }),
+				this.systemAccountService.fetch('proxy'),
 			]);
-
-			const proxyAccount = await this.systemAccountService.fetch('proxy');
-
 			const basePolicies = { ...DEFAULT_POLICIES, ...meta.policies };
-
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any
-			const document: any = {
+			const maintainer = { name: meta.maintainerName, email: meta.maintainerEmail };
+			return {
 				software: {
 					name: 'misskey',
 					version: this.config.version,
-					homepage: nodeinfo_homepage,
-					repository: meta.repositoryUrl,
+					homepage: version >= 21 ? meta.repositoryUrl : 'https://misskey-hub.net',
+					...(version >= 21 ? { repository: meta.repositoryUrl } : {}),
 				},
 				protocols: ['activitypub'],
-				services: {
-					inbound: [] as string[],
-					outbound: ['atom1.0', 'rss2.0'],
-				},
+				services: { inbound: [] as string[], outbound: ['atom1.0', 'rss2.0'] },
 				openRegistrations: !meta.disableRegistration,
-				usage: {
-					users: { total, activeHalfyear, activeMonth },
-					localPosts,
-					localComments: 0,
-				},
+				usage: { users: { total: usersChart.local.total[0], activeHalfyear, activeMonth }, localPosts: notesChart.local.total[0], localComments: 0 },
 				metadata: {
-					nodeName: meta.name,
-					nodeDescription: meta.description,
-					nodeAdmins: [{
-						name: meta.maintainerName,
-						email: meta.maintainerEmail,
-					}],
-					maintainer: {
-						name: meta.maintainerName,
-						email: meta.maintainerEmail,
-					},
-					langs: meta.langs,
-					tosUrl: meta.termsOfServiceUrl,
-					privacyPolicyUrl: meta.privacyPolicyUrl,
-					inquiryUrl: meta.inquiryUrl,
-					impressumUrl: meta.impressumUrl,
-					repositoryUrl: meta.repositoryUrl,
-					feedbackUrl: meta.feedbackUrl,
-					disableRegistration: meta.disableRegistration,
-					disableLocalTimeline: !basePolicies.ltlAvailable,
-					disableGlobalTimeline: !basePolicies.gtlAvailable,
-					emailRequiredForSignup: meta.emailRequiredForSignup,
-					enableHcaptcha: meta.enableHcaptcha,
-					enableRecaptcha: meta.enableRecaptcha,
-					enableMcaptcha: meta.enableMcaptcha,
-					enableTurnstile: meta.enableTurnstile,
-					maxNoteTextLength: MAX_NOTE_TEXT_LENGTH,
-					enableEmail: meta.enableEmail,
-					enableServiceWorker: meta.enableServiceWorker,
-					proxyAccountName: proxyAccount.username,
+					nodeName: meta.name, nodeDescription: meta.description, nodeAdmins: [maintainer], maintainer,
+					langs: meta.langs, tosUrl: meta.termsOfServiceUrl, privacyPolicyUrl: meta.privacyPolicyUrl,
+					inquiryUrl: meta.inquiryUrl, impressumUrl: meta.impressumUrl, repositoryUrl: meta.repositoryUrl, feedbackUrl: meta.feedbackUrl,
+					disableRegistration: meta.disableRegistration, disableLocalTimeline: !basePolicies.ltlAvailable, disableGlobalTimeline: !basePolicies.gtlAvailable,
+					emailRequiredForSignup: meta.emailRequiredForSignup, enableHcaptcha: meta.enableHcaptcha, enableRecaptcha: meta.enableRecaptcha,
+					enableMcaptcha: meta.enableMcaptcha, enableTurnstile: meta.enableTurnstile, maxNoteTextLength: MAX_NOTE_TEXT_LENGTH,
+					enableEmail: meta.enableEmail, enableServiceWorker: meta.enableServiceWorker, proxyAccountName: proxyAccount.username,
 					themeColor: meta.themeColor ?? '#86b300',
 				},
 			};
-			if (version >= 21) {
-				document.software.repository = meta.repositoryUrl;
-				document.software.homepage = meta.repositoryUrl;
-			}
-			return document;
 		};
 
-		const cache = new MemorySingleCache<Awaited<ReturnType<typeof nodeinfo2>>>(1000 * 60 * 10);
-
-		fastify.get(nodeinfo2_1path, async (request, reply) => {
-			const base = await cache.fetch(() => nodeinfo2(21));
-
+		const cache = new MemorySingleCache<Awaited<ReturnType<typeof buildNodeinfo>>>(600_000);
+		const replyVersion = async (version: 20 | 21, schemaVersion: '2.0' | '2.1', reply: FastifyReply) => {
+			const base = await cache.fetch(() => buildNodeinfo(version));
+			if (version === 20) delete base.software.repository;
 			reply
-				.type(
-					'application/json; profile="http://nodeinfo.diaspora.software/ns/schema/2.1#"',
-				)
+				.type(`application/json; profile="http://nodeinfo.diaspora.software/ns/schema/${schemaVersion}#"`)
 				.header('Cache-Control', 'public, max-age=600')
 				.header('Access-Control-Allow-Headers', 'Accept')
 				.header('Access-Control-Allow-Methods', 'GET, OPTIONS')
 				.header('Access-Control-Allow-Origin', '*')
 				.header('Access-Control-Expose-Headers', 'Vary');
-			return { version: '2.1', ...base };
-		});
+			return { version: schemaVersion, ...base };
+		};
 
-		fastify.get(nodeinfo2_0path, async (request, reply) => {
-			const base = await cache.fetch(() => nodeinfo2(20));
-
-			delete (base as any).software.repository;
-
-			reply
-				.type(
-					'application/json; profile="http://nodeinfo.diaspora.software/ns/schema/2.0#"',
-				)
-				.header('Cache-Control', 'public, max-age=600')
-				.header('Access-Control-Allow-Headers', 'Accept')
-				.header('Access-Control-Allow-Methods', 'GET, OPTIONS')
-				.header('Access-Control-Allow-Origin', '*')
-				.header('Access-Control-Expose-Headers', 'Vary');
-			return { version: '2.0', ...base };
-		});
-
+		fastify.get(NODEINFO_PATHS[21], (_req, reply) => replyVersion(21, '2.1', reply));
+		fastify.get(NODEINFO_PATHS[20], (_req, reply) => replyVersion(20, '2.0', reply));
 		done();
 	}
 }
