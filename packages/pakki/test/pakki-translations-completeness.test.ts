@@ -15,6 +15,7 @@ const TRANSLATION_FILES = [
 	path.join(FRONTEND_PAKKI_DIR, 'pakki-translations.ts'),
 	path.join(FRONTEND_PAKKI_DIR, 'pakki-translations-ext.ts'),
 	path.join(FRONTEND_PAKKI_DIR, 'pakki-translations-admin.ts'),
+	path.join(FRONTEND_PAKKI_DIR, 'pakki-translations-batch6.ts'),
 ];
 
 function walkTsFiles(dir: string, acc: string[] = []): string[] {
@@ -177,16 +178,20 @@ describe('Pakki translations host completeness and production safety', () => {
 	const extTsx = parseTopKeysAndPaths(TRANSLATION_FILES[1], 'createExtendedPakkiTsxTranslations');
 	const adminTs = parseTopKeysAndPaths(TRANSLATION_FILES[2], 'createAdminPakkiTsTranslations');
 	const adminTsx = parseTopKeysAndPaths(TRANSLATION_FILES[2], 'createAdminPakkiTsxTranslations');
+	const batch6Ts = parseTopKeysAndPaths(TRANSLATION_FILES[3], 'createBatch6PakkiTsTranslations');
+	const batch6Tsx = parseTopKeysAndPaths(TRANSLATION_FILES[3], 'createBatch6PakkiTsxTranslations');
 
 	const providedTsPaths = new Set([
 		...Array.from(baseTs.allI18nPaths, (p) => p.slice('i18n.ts.'.length)),
 		...Array.from(extTs.allI18nPaths, (p) => p.slice('i18n.ts.'.length)),
 		...Array.from(adminTs.allI18nPaths, (p) => p.slice('i18n.ts.'.length)),
+		...Array.from(batch6Ts.allI18nPaths, (p) => p.slice('i18n.ts.'.length)),
 	]);
 	const providedTsxPaths = new Set([
 		...Array.from(baseTsx.allI18nPaths, (p) => p.slice('i18n.tsx.'.length)),
 		...Array.from(extTsx.allI18nPaths, (p) => p.slice('i18n.tsx.'.length)),
 		...Array.from(adminTsx.allI18nPaths, (p) => p.slice('i18n.tsx.'.length)),
+		...Array.from(batch6Tsx.allI18nPaths, (p) => p.slice('i18n.tsx.'.length)),
 	]);
 
 	function hasProvidedTsPath(segs: readonly string[]): boolean {
@@ -235,16 +240,18 @@ describe('Pakki translations host completeness and production safety', () => {
 			['base.ts', baseTs.topKeys],
 			['ext.ts', extTs.topKeys],
 			['admin.ts', adminTs.topKeys],
+			['batch6.ts', batch6Ts.topKeys],
 		])).toEqual([]);
 		expect(checkNoOverlap([
 			['base.tsx', baseTsx.topKeys],
 			['ext.tsx', extTsx.topKeys],
 			['admin.tsx', adminTsx.topKeys],
+			['batch6.tsx', batch6Tsx.topKeys],
 		])).toEqual([]);
 	});
 
 	it('exports every ts key used by pakki (including i18n alias) and leaves zero parameterized keys in ts', () => {
-		const allExportedTs = [...baseTs.allI18nPaths, ...extTs.allI18nPaths, ...adminTs.allI18nPaths];
+		const allExportedTs = [...baseTs.allI18nPaths, ...extTs.allI18nPaths, ...adminTs.allI18nPaths, ...batch6Ts.allI18nPaths];
 		const paramViolations: string[] = [];
 		const missingInLocales: string[] = [];
 		for (const full of allExportedTs) {

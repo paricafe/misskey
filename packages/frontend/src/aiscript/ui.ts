@@ -559,7 +559,7 @@ class ComponentInstanceMap extends Map<string, values.Value> {
  * id を指定して作成されたものと、id をスクリプトに読み取られたものだけが入る。
  * それ以外のコンポーネントはスクリプトか親コンポーネントから参照されている間だけ保持される。
  */
-export function registerAsUiLib(done: (root: AsUiRoot) => void, components: Map<string, AsUiComponent> = new Map()) {
+export function registerAsUiLib(done: (root: AsUiRoot) => void, components: Map<string, AsUiComponent> = new Map(), onMutate?: () => void) {
 	type OptionsConverter<T extends AsUiComponent, C> = (def: values.Value | undefined, call: C) => Options<T>;
 
 	const componentByInstance = new WeakMap<values.VObj, AsUiComponent>();
@@ -611,6 +611,7 @@ export function registerAsUiLib(done: (root: AsUiRoot) => void, components: Map<
 			}
 			component = Object.assign(existing, props);
 			placeholders.delete(_id);
+			onMutate?.();
 		} else {
 			component = reactive(props) as T;
 		}
@@ -625,6 +626,7 @@ export function registerAsUiLib(done: (root: AsUiRoot) => void, components: Map<
 					if (!Object.hasOwn(updates, update)) continue;
 					(component as Record<string, unknown>)[update] = updates[update as keyof Options<T>];
 				}
+				onMutate?.();
 			})],
 		], () => {
 			if (!components.has(_id)) components.set(_id, component);
@@ -637,6 +639,7 @@ export function registerAsUiLib(done: (root: AsUiRoot) => void, components: Map<
 	const rootInstance = createComponentInstance('root', utils.jsToVal({ children: [] }), utils.jsToVal(ROOT_ID), getRootOptions, resolveChild);
 	const rootComponent = componentByInstance.get(rootInstance) as AsUiRoot;
 	done(rootComponent);
+	onMutate?.();
 
 	return {
 		'Ui:root': rootInstance,
@@ -656,6 +659,7 @@ export function registerAsUiLib(done: (root: AsUiRoot) => void, components: Map<
 			utils.assertArray(children);
 
 			rootComponent.children = children.value.map(resolveChild);
+			onMutate?.();
 		}),
 
 		'Ui:C:container': values.FN_NATIVE(([def, id], opts) => {

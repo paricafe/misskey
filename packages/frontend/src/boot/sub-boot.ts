@@ -16,7 +16,7 @@ export async function subBoot() {
 		if ($i && window.location.pathname.startsWith('/share')) {
 			await preloadInteractiveComponents().catch(() => {});
 		}
-		if (isPakkiModeActive() && !window.location.pathname.startsWith('/install-extensions')) {
+		if (isPakkiModeActive()) {
 			const pakkiComponent = await import('@/ui/pakki.vue').then((mod) => mod.default);
 			return createApp(pakkiComponent);
 		}

@@ -248,6 +248,8 @@ export function pakkiPopupMenu(
 	options?: {
 		align?: string;
 		width?: number;
+		debugDisablePredictionCone?: boolean;
+		debugShowPredictionCone?: boolean;
 		onClosing?: () => void;
 		onClosed?: () => void;
 	},
@@ -264,6 +266,8 @@ export function pakkiPopupMenu(
 			returnFocusTo,
 			align: options?.align,
 			width: options?.width,
+			debugDisablePredictionCone: options?.debugDisablePredictionCone,
+			debugShowPredictionCone: options?.debugShowPredictionCone,
 			onClosing: options?.onClosing,
 			onClosed: () => {
 				resolve();

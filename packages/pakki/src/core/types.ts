@@ -104,6 +104,7 @@ export type PakkiUserSummary = {
 	hasUnreadChatMessages: boolean;
 	hasUnreadAnnouncement?: boolean;
 	noteEachClipsLimit?: number;
+	pinnedPageId?: string | null;
 };
 
 export type PakkiSnapshot = {
@@ -175,6 +176,7 @@ export type PakkiSnapshot = {
 	maintainerEmail?: string | null;
 	customEmojisCount?: number;
 	captcha?: PakkiCaptchaConfig;
+	aiscriptVersion?: string;
 };
 
 export type PakkiCaptchaConfig = {
@@ -288,6 +290,329 @@ export type PakkiPostFormOptions = {
 
 export type PakkiNavigationMode = 'peer' | 'push' | 'replace';
 
+export type PakkiAsUiPostFormProps = {
+	text: string;
+	cw?: string;
+	visibility?: PakkiNoteVisibility;
+	localOnly?: boolean;
+};
+
+export type PakkiAsUiComponentBase = {
+	id: string;
+	hidden?: boolean;
+};
+
+export type PakkiAsUiRoot = PakkiAsUiComponentBase & {
+	type: 'root';
+	children?: PakkiAsUiComponent[];
+};
+
+export type PakkiAsUiContainer = PakkiAsUiComponentBase & {
+	type: 'container';
+	children?: PakkiAsUiComponent[];
+	align?: 'left' | 'center' | 'right';
+	bgColor?: string;
+	fgColor?: string;
+	font?: 'serif' | 'sans-serif' | 'monospace';
+	borderWidth?: number;
+	borderColor?: string;
+	borderStyle?: 'solid' | 'dashed' | 'dotted' | 'double' | 'groove' | 'ridge' | 'inset' | 'outset' | 'none' | 'hidden';
+	borderRadius?: number;
+	padding?: number;
+	rounded?: boolean;
+	hidden?: boolean;
+};
+
+export type PakkiAsUiText = PakkiAsUiComponentBase & {
+	type: 'text';
+	text?: string;
+	size?: number;
+	bold?: boolean;
+	color?: string;
+	font?: 'serif' | 'sans-serif' | 'monospace';
+};
+
+export type PakkiAsUiMfm = PakkiAsUiComponentBase & {
+	type: 'mfm';
+	text?: string;
+	size?: number;
+	bold?: boolean;
+	color?: string;
+	font?: 'serif' | 'sans-serif' | 'monospace';
+	onClickEv?: (id: string) => void;
+};
+
+export type PakkiAsUiButton = PakkiAsUiComponentBase & {
+	type: 'button';
+	text?: string;
+	primary?: boolean;
+	rounded?: boolean;
+	disabled?: boolean;
+	onClick?: () => Promise<void>;
+};
+
+export type PakkiAsUiButtons = PakkiAsUiComponentBase & {
+	type: 'buttons';
+	buttons?: Omit<PakkiAsUiButton, 'id' | 'type'>[];
+};
+
+export type PakkiAsUiSwitch = PakkiAsUiComponentBase & {
+	type: 'switch';
+	onChange?: (v: boolean) => Promise<void>;
+	default?: boolean;
+	label?: string;
+	caption?: string;
+};
+
+export type PakkiAsUiTextarea = PakkiAsUiComponentBase & {
+	type: 'textarea';
+	onInput?: (v: string) => Promise<void>;
+	default?: string;
+	label?: string;
+	caption?: string;
+};
+
+export type PakkiAsUiTextInput = PakkiAsUiComponentBase & {
+	type: 'textInput';
+	onInput?: (v: string) => Promise<void>;
+	default?: string;
+	label?: string;
+	caption?: string;
+};
+
+export type PakkiAsUiNumberInput = PakkiAsUiComponentBase & {
+	type: 'numberInput';
+	onInput?: (v: number) => Promise<void>;
+	default?: number;
+	label?: string;
+	caption?: string;
+};
+
+export type PakkiAsUiSelect = PakkiAsUiComponentBase & {
+	type: 'select';
+	items?: {
+		text: string;
+		value: string;
+	}[];
+	onChange?: (v: string) => Promise<void>;
+	default?: string;
+	label?: string;
+	caption?: string;
+};
+
+export type PakkiAsUiFolder = PakkiAsUiComponentBase & {
+	type: 'folder';
+	title?: string;
+	opened?: boolean;
+	children?: PakkiAsUiComponent[];
+};
+
+export type PakkiAsUiPostFormButton = PakkiAsUiComponentBase & {
+	type: 'postFormButton';
+	text?: string;
+	primary?: boolean;
+	rounded?: boolean;
+	form?: PakkiAsUiPostFormProps;
+};
+
+export type PakkiAsUiPostForm = PakkiAsUiComponentBase & {
+	type: 'postForm';
+	form?: PakkiAsUiPostFormProps;
+};
+
+export type PakkiAsUiComponent =
+	| PakkiAsUiRoot
+	| PakkiAsUiContainer
+	| PakkiAsUiText
+	| PakkiAsUiMfm
+	| PakkiAsUiButton
+	| PakkiAsUiButtons
+	| PakkiAsUiSwitch
+	| PakkiAsUiTextarea
+	| PakkiAsUiTextInput
+	| PakkiAsUiNumberInput
+	| PakkiAsUiSelect
+	| PakkiAsUiFolder
+	| PakkiAsUiPostFormButton
+	| PakkiAsUiPostForm;
+
+export type PakkiAiScriptPlaySession = {
+	start: (script: string, opts: { flashId: string; flashUrl: string }) => Promise<void>;
+	abort: () => void;
+	getSnapshot: () => { root: PakkiAsUiRoot | null; version: number };
+	subscribe: (listener: () => void) => () => void;
+};
+
+export type PakkiScratchpadLog = {
+	id: string;
+	text: string;
+	type: 'print' | 'end' | 'error';
+};
+
+export type PakkiScratchpadInspectorItem = {
+	id: string;
+	type: string;
+	shown: boolean;
+	propsJson: string;
+};
+
+export type PakkiScratchpadSession = {
+	abort: () => void;
+	getSnapshot: () => {
+		root: PakkiAsUiRoot | null;
+		version: number;
+		logs: readonly PakkiScratchpadLog[];
+		inspectorItems: readonly PakkiScratchpadInspectorItem[];
+	};
+	subscribe: (listener: () => void) => () => void;
+};
+
+export type PakkiThemeJson = {
+	id: string;
+	name: string;
+	author: string;
+	desc?: string;
+	base?: 'light' | 'dark';
+	kind?: 'light' | 'dark';
+	props: Record<string, string>;
+	[k: string]: unknown;
+};
+
+export type PakkiThemeHostBridge = {
+	createInitialTheme: (author: string) => PakkiThemeJson;
+	getBaseThemeProps: (base: 'light' | 'dark') => Record<string, string>;
+	colorsEqual: (a: string, b: string) => boolean;
+	stringifyThemeCode: (theme: PakkiThemeJson) => string;
+	parseThemeCode: (code: string) => PakkiThemeJson;
+	parseThemeCodeLoose: (code: string) => PakkiThemeJson;
+	previewTheme: (theme: PakkiThemeJson) => void;
+	clearPreview: () => void;
+	saveAndApplyTheme: (theme: PakkiThemeJson) => Promise<void>;
+	installThemeCode: (code: string) => Promise<void>;
+	parsePluginMeta: (code: string) => Promise<{
+		name: string;
+		version: string;
+		author: string;
+		description?: string;
+		permissions?: string[];
+	}>;
+	installPluginCode: (code: string, meta?: unknown) => Promise<void>;
+	unisonReload: () => void;
+};
+
+export type PakkiBubbleGameMode = 'normal' | 'square' | 'yen' | 'sweets' | 'space';
+
+export type PakkiBubbleGameMonoMeta = {
+	id: string;
+	level: number;
+	sizeX: number;
+	sizeY: number;
+	imgUrl: string;
+};
+
+export type PakkiBubbleGameStockItem = {
+	id: string;
+	mono: PakkiBubbleGameMonoMeta;
+};
+
+export type PakkiBubbleGameState = {
+	loaded: boolean;
+	readyGo: 'ready' | 'go' | null;
+	score: number;
+	combo: number;
+	comboPrev: number;
+	maxCombo: number;
+	currentPick: PakkiBubbleGameStockItem | null;
+	stock: readonly PakkiBubbleGameStockItem[];
+	holdingStock: PakkiBubbleGameStockItem | null;
+	dropReady: boolean;
+	isGameOver: boolean;
+	replaying: boolean;
+	replayPlaybackRate: 1 | 4 | 16;
+	currentFrame: number;
+	endedAtFrame: number;
+	highScore: number | null;
+	yenTotal: number | null;
+	bgmVolume: number;
+	sfxVolume: number;
+	recipe: readonly PakkiBubbleGameMonoMeta[];
+	gameWidth: number;
+	gameHeight: number;
+	playAreaMargin: number;
+};
+
+export type PakkiBubbleGameController = {
+	mount: (canvas: HTMLCanvasElement, container: HTMLElement) => Promise<void>;
+	dispose: () => void;
+	subscribe: (listener: () => void) => () => void;
+	getState: () => PakkiBubbleGameState;
+	setDropperNormalizedX: (normX: number) => void;
+	dropAtClientX: (clientX: number) => void;
+	hold: () => void;
+	surrender: () => void;
+	restart: () => void;
+	startReplay: () => void;
+	endReplay: () => void;
+	setReplayPlaybackRate: (rate: 1 | 4 | 16) => void;
+	setBgmVolume: (v: number, persist?: boolean) => void;
+	setSfxVolume: (v: number, persist?: boolean) => void;
+	setMute: (muted: boolean) => void;
+	exportReplayJson: () => string;
+	captureShareFile: () => Promise<Misskey.entities.DriveFile | null>;
+};
+
+export type PakkiReversiMapPreset = {
+	name: string;
+	data: string[];
+};
+
+export type PakkiReversiEngineState = {
+	board: readonly (boolean | null)[];
+	map: readonly ('empty' | 'null')[];
+	mapWidth: number;
+	mapHeight: number;
+	turn: boolean | null;
+	isEnded: boolean;
+	winner: boolean | null;
+	blackCount: number;
+	whiteCount: number;
+	prevPos: number | null;
+};
+
+export type PakkiReversiEngineHandle = {
+	getState: () => PakkiReversiEngineState;
+	posToXy: (pos: number) => [number, number];
+	canPut: (color: boolean, pos: number) => boolean;
+	putStone: (pos: number) => void;
+	calcCrc32: () => number;
+	serializeLogs: (logs: unknown[]) => unknown[];
+	deserializeLogs: (logs: unknown[]) => unknown[];
+	restoreFromLogs: (logs: unknown[]) => void;
+};
+
+export type PakkiGamesHostBridge = {
+	playAudioUrl: (url: string, opts?: { volume?: number; pan?: number; playbackRate?: number }) => Promise<void>;
+	createBubbleGameController: (opts: {
+		gameMode: PakkiBubbleGameMode;
+		mute: boolean;
+		onFusionEffect?: (fx: { domX: number; domY: number; value: string }) => void;
+	}) => PakkiBubbleGameController;
+	getReversiPresets: () => Promise<{
+		maps: Record<string, PakkiReversiMapPreset>;
+		maxWidth: number;
+		maxHeight: number;
+	}>;
+	isValidReversiMap: (map: string[]) => Promise<boolean>;
+	createReversiEngine: (opts: {
+		map: string[];
+		isLlotheo: boolean;
+		canPutEverywhere: boolean;
+		loopedBoard: boolean;
+		logs: unknown[];
+	}) => Promise<PakkiReversiEngineHandle>;
+	generateId: () => string;
+};
+
 export type PakkiBridgeActions = {
 	navigate: (path: string, options?: { mode?: PakkiNavigationMode }) => void;
 	goBack: () => void;
@@ -358,7 +683,13 @@ export type PakkiBridgeActions = {
 		onMutated?: (patch: Partial<Misskey.entities.UserDetailed>) => void,
 	) => Promise<void>;
 	triggerConfetti?: (options?: { duration?: number }) => void;
-	claimAchievement?: (name: string) => void;
+	claimAchievement?: (name: string) => void | Promise<void>;
+	runPageViewInterruptors?: (page: Misskey.entities.Page) => Promise<Misskey.entities.Page>;
+	openPageWindow?: (path: string) => void;
+	createAiScriptPlaySession?: (opts?: { onError?: (title: string, text: string) => void }) => PakkiAiScriptPlaySession;
+	runScratchpadSession?: (code: string, opts?: { onHelloWorld?: () => void }) => PakkiScratchpadSession;
+	theme?: PakkiThemeHostBridge;
+	games?: PakkiGamesHostBridge;
 	triggerHaptic?: () => void;
 	invalidateCache?: (name: 'userLists' | 'clips' | 'antennas' | 'favoritedClips' | 'favoritedChannels' | 'roles') => void;
 	getServerContextClip?: (clipId: string) => Misskey.entities.Clip | null;

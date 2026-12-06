@@ -25,6 +25,7 @@ export type PakkiPopupMenuProps = {
 	isTouchUsing?: boolean;
 	isSmartphone?: boolean;
 	debugDisablePredictionCone?: boolean;
+	debugShowPredictionCone?: boolean;
 	onClosing?: () => void;
 	onClosed?: () => void;
 };
@@ -38,6 +39,7 @@ export function PakkiPopupMenu({
 	isTouchUsing,
 	isSmartphone,
 	debugDisablePredictionCone,
+	debugShowPredictionCone,
 	onClosing,
 	onClosed,
 }: PakkiPopupMenuProps): ReactNode {
@@ -97,6 +99,7 @@ export function PakkiPopupMenu({
 				asDrawer: type === 'drawer',
 				isTouchUsing,
 				debugDisablePredictionCone,
+				debugShowPredictionCone,
 				onClose: handleMenuClose,
 				onHide: handleHide,
 				onOpenDrawerSubmenu: (subItems) => {
@@ -109,6 +112,7 @@ export function PakkiPopupMenu({
 			isTouchUsing,
 			isSmartphone,
 			debugDisablePredictionCone,
+			debugShowPredictionCone,
 			onClosed: () => {
 				setDrawerStack(null);
 				setHiding(false);

@@ -15,3 +15,5 @@ export * from './PakkiUserCard.js';
 export * from './PakkiInstanceCardMini.js';
 export * from './PakkiAdPreview.js';
 export * from './PakkiCharts.js';
+export * from './PakkiAsUi.js';
+export * from './PakkiPlusOneEffect.js';

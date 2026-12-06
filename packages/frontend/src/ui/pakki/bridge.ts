@@ -83,6 +83,14 @@ import { confetti } from '@/utility/confetti.js';
 import { pleaseLogin } from '@/utility/please-login.js';
 import { showSuspendedDialog } from '@/utility/show-suspended-dialog.js';
 import * as sound from '@/utility/sound.js';
+import { AISCRIPT_VERSION } from '@syuilo/aiscript';
+import {
+	createAiScriptPlaySession,
+	createThemeHostBridge,
+	runPageViewInterruptors,
+	runScratchpadSession,
+} from './batch6-bridges.js';
+import { createGamesHostBridge } from './games-bridge.js';
 
 function resolveConnectedAnchor(anchorEl: HTMLElement | null): HTMLElement | null {
 	return anchorEl && anchorEl.isConnected ? anchorEl : null;
@@ -168,6 +176,7 @@ export function createPakkiBridge(options: {
 					hasUnreadChatMessages: Boolean($i.hasUnreadChatMessages),
 					hasUnreadAnnouncement: Boolean($i.hasUnreadAnnouncement),
 					noteEachClipsLimit: $i.policies?.noteEachClipsLimit ?? 0,
+					pinnedPageId: $i.pinnedPageId ?? null,
 				}
 				: null,
 			instanceName: instance.name ?? configInstanceName,
@@ -245,6 +254,7 @@ export function createPakkiBridge(options: {
 				turnstileSiteKey: instance.turnstileSiteKey ?? null,
 				enableTestcaptcha: Boolean(instance.enableTestcaptcha),
 			},
+			aiscriptVersion: AISCRIPT_VERSION,
 		};
 	};
 
@@ -347,6 +357,7 @@ export function createPakkiBridge(options: {
 			void $i.policies?.canSearchUsers;
 			void $i.policies?.chatAvailability;
 			void $i.policies?.noteEachClipsLimit;
+			void $i.pinnedPageId;
 		}
 		emitUpdate();
 	});
@@ -924,6 +935,14 @@ export function createPakkiBridge(options: {
 			await showSuspendedDialog();
 		},
 		displayUnicodeHost: (asciiHost) => toUnicode(asciiHost),
+		runPageViewInterruptors: (page) => runPageViewInterruptors(page),
+		openPageWindow: (path) => {
+			os.pageWindow(path);
+		},
+		createAiScriptPlaySession: (opts) => createAiScriptPlaySession(opts),
+		runScratchpadSession: (code, opts) => runScratchpadSession(code, opts),
+		theme: createThemeHostBridge(),
+		games: createGamesHostBridge(),
 	};
 
 	return {

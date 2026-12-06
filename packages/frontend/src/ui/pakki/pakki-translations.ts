@@ -12,6 +12,10 @@ import {
 	createExtendedPakkiTsTranslations,
 	createExtendedPakkiTsxTranslations,
 } from './pakki-translations-ext.js';
+import {
+	createBatch6PakkiTsTranslations,
+	createBatch6PakkiTsxTranslations,
+} from './pakki-translations-batch6.js';
 import { i18n } from '@/i18n.js';
 
 export function createFrontendPakkiI18n(): PakkiI18nProvider {
@@ -19,6 +23,7 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 		ts: {
 			...createExtendedPakkiTsTranslations(),
 			...createAdminPakkiTsTranslations(),
+			...createBatch6PakkiTsTranslations(),
 			"2fa": i18n.ts["2fa"],
 			_2fa: i18n.ts._2fa,
 			_accountDelete: i18n.ts._accountDelete,
@@ -639,6 +644,7 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 		tsx: {
 			...createExtendedPakkiTsxTranslations(),
 			...createAdminPakkiTsxTranslations(),
+			...createBatch6PakkiTsxTranslations(),
 			_2fa: {
 				removeKeyConfirm: i18n.tsx._2fa.removeKeyConfirm,
 				step1: i18n.tsx._2fa.step1,

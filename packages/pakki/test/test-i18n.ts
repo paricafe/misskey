@@ -590,6 +590,13 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 			_announcement: {
 				readConfirmText: ({ title }: { readonly title: string | number }) => `Mark "${title}" as read`,
 			},
+			_bubbleGame: {
+				_score: {
+					estimatedQty: ({ qty }: { readonly qty: string | number }) => `${qty} Pieces`,
+					scoreSweets: ({ onigiriQtyWithUnit }: { readonly onigiriQtyWithUnit: string | number }) => `${onigiriQtyWithUnit} Onigiri`,
+					yen: ({ yen }: { readonly yen: string | number }) => `${yen} Yen`,
+				},
+			},
 			_cw: {
 				chars: ({ count }: { readonly count: string | number }) => `${count} chars`,
 				files: ({ count }: { readonly count: string | number }) => `${count} files`,
@@ -610,6 +617,11 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 				renotedBySomeUsers: ({ n }: { readonly n: string | number }) => `Renoted by ${n} users`,
 				createTokenDescription: ({ text }: { readonly text: string | number }) => `Manage via ${text}`,
 			},
+			_pages: {
+				blocks: {
+					dynamicDescription: ({ play }: { readonly play: string | number }) => `Abolished, please use ${play}`,
+				},
+			},
 			_poll: {
 				choiceN: ({ n }: { readonly n: string | number }) => `Choice ${n}`,
 				remainingDays: ({ d, h }: { readonly d: string | number; readonly h: string | number }) => `${d}d ${h}h left`,
@@ -618,6 +630,16 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 				remainingSeconds: ({ s }: { readonly s: string | number }) => `${s}s left`,
 				totalVotes: ({ n }: { readonly n: string | number }) => `${n} votes`,
 				votesCount: ({ n }: { readonly n: string | number }) => `${n}`,
+			},
+			_reversi: {
+				blackIs: ({ name }: { readonly name: string | number }) => `${name} is Black`,
+				pastTurnOf: ({ name }: { readonly name: string | number }) => `${name}'s turn`,
+				turnCount: ({ count }: { readonly count: string | number }) => `Turn ${count}`,
+				turnOf: ({ name }: { readonly name: string | number }) => `${name}'s turn`,
+				won: ({ name }: { readonly name: string | number }) => `${name} wins`,
+			},
+			_theme: {
+				installed: ({ name }: { readonly name: string | number }) => `${name} installed`,
 			},
 			_timeIn: {
 				years: ({ n }: { readonly n: string | number }) => `in ${n}y`,
@@ -637,6 +659,7 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 			deleteAreYouSure: ({ x }: { readonly x: string | number }) => `Delete "${x}"?`,
 			driveFileDeleteConfirm: ({ name }: { readonly name: string | number }) => `Delete "${name}"?`,
 			followConfirm: ({ name }: { readonly name: string | number }) => `Follow ${name}?`,
+			lastNDays: ({ n }: { readonly n: string | number }) => `Last ${n} days`,
 			lastUsedAt: ({ t }: { readonly t: string | number }) => `Last used: ${t}`,
 			muteX: ({ x }: { readonly x: string | number }) => `Mute ${x}?`,
 			nUsersMentioned: ({ n }: { readonly n: string | number }) => `${n} users`,
@@ -654,6 +677,7 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 			userSaysSomethingAbout: ({ name, word }: { readonly name: string | number; readonly word: string | number }) => `${name} said something about ${word}`,
 			userSaysSomethingSensitive: ({ name }: { readonly name: string | number }) => `${name} posted sensitive media`,
 			voteConfirm: ({ choice }: { readonly choice: string | number }) => `Vote for "${choice}"?`,
+			waitingFor: ({ x }: { readonly x: string | number }) => `Waiting for ${x}`,
 			withNFiles: ({ n }: { readonly n: string | number }) => `${n} files`,
 		}),
 	};

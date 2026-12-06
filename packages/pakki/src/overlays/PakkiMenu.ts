@@ -77,6 +77,7 @@ export type PakkiMenuProps = {
 	maxHeight?: number;
 	isTouchUsing?: boolean;
 	debugDisablePredictionCone?: boolean;
+	debugShowPredictionCone?: boolean;
 	onClose?: (actioned?: boolean) => void;
 	onHide?: () => void;
 	onOpenDrawerSubmenu?: (items: readonly PakkiMenuItemInput[], anchorEl: HTMLElement | null) => void;
@@ -110,6 +111,8 @@ type PakkiSubmenuProps = {
 	onMouseEnter: () => void;
 	onMouseLeave: () => void;
 	onNavigate?: (path: string) => void;
+	debugDisablePredictionCone?: boolean;
+	debugShowPredictionCone?: boolean;
 };
 
 const PakkiSubmenu = forwardRef<HTMLDivElement, PakkiSubmenuProps>(({
@@ -120,6 +123,8 @@ const PakkiSubmenu = forwardRef<HTMLDivElement, PakkiSubmenuProps>(({
 	onMouseEnter,
 	onMouseLeave,
 	onNavigate,
+	debugDisablePredictionCone,
+	debugShowPredictionCone,
 }, ref): ReactNode => {
 	const childElRef = useRef<HTMLDivElement | null>(null);
 	const [pos, setPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
@@ -173,6 +178,8 @@ const PakkiSubmenu = forwardRef<HTMLDivElement, PakkiSubmenuProps>(({
 		items,
 		onClose,
 		onNavigate,
+		debugDisablePredictionCone,
+		debugShowPredictionCone,
 	}),
 	);
 });
@@ -185,6 +192,7 @@ export function PakkiMenu({
 	maxHeight,
 	isTouchUsing: isTouchProp,
 	debugDisablePredictionCone = false,
+	debugShowPredictionCone = false,
 	onClose,
 	onHide,
 	onOpenDrawerSubmenu,
@@ -475,7 +483,7 @@ export function PakkiMenu({
 			style: listStyle,
 		},
 		guardState.enabled && activeSubmenu && h('div', {
-			className: styles.menuGuard,
+			className: cx(styles.menuGuard, debugShowPredictionCone && styles.menuGuardShow),
 			style: {
 				top: `${guardState.top}px`,
 				clipPath: guardState.polygon,
@@ -732,6 +740,8 @@ export function PakkiMenu({
 			onMouseEnter: clearChildCloseTimer,
 			onMouseLeave: handleItemMouseEnter,
 			onNavigate: navigatePath,
+			debugDisablePredictionCone,
+			debugShowPredictionCone,
 		}),
 		),
 	);

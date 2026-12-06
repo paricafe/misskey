@@ -10,7 +10,7 @@ import { pakkiStorage } from './storage.js';
 export type PakkiChannelConnection = {
 	on: (event: string, cb: (payload: unknown) => void) => void;
 	off: (event: string, cb: (payload: unknown) => void) => void;
-	send: (type: string, body?: Record<string, unknown>) => void;
+	send: (type: string, body?: unknown) => void;
 	dispose: () => void;
 };
 

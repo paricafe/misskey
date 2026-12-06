@@ -112,6 +112,13 @@ const explicitFallbackTsx: Record<string, unknown> = {
 		permission: ({ name }: { readonly name: string | number }) => `${name}`,
 		shareAccess: ({ name }: { readonly name: string | number }) => `${name} wants access to your account`,
 	},
+	_bubbleGame: {
+		_score: {
+			estimatedQty: ({ qty }: { readonly qty: string | number }) => `${qty} Pieces`,
+			scoreSweets: ({ onigiriQtyWithUnit }: { readonly onigiriQtyWithUnit: string | number }) => `${onigiriQtyWithUnit} Onigiri`,
+			yen: ({ yen }: { readonly yen: string | number }) => `${yen} Yen`,
+		},
+	},
 	_cw: {
 		chars: ({ count }: { readonly count: string | number }) => `${count} chars`,
 		files: ({ count }: { readonly count: string | number }) => `${count} files`,
@@ -155,6 +162,11 @@ const explicitFallbackTsx: Record<string, unknown> = {
 		renotedBySomeUsers: ({ n }: { readonly n: string | number }) => `Renoted by ${n} users`,
 		createTokenDescription: ({ text }: { readonly text: string | number }) => `Manage via ${text}`,
 	},
+	_pages: {
+		blocks: {
+			dynamicDescription: ({ play }: { readonly play: string | number }) => `Abolished, please use ${play}`,
+		},
+	},
 	_poll: {
 		choiceN: ({ n }: { readonly n: string | number }) => `Choice ${n}`,
 		remainingDays: ({ d, h }: { readonly d: string | number; readonly h: string | number }) => `${d}d ${h}h left`,
@@ -166,6 +178,13 @@ const explicitFallbackTsx: Record<string, unknown> = {
 	},
 	_qr: {
 		shareTitle: ({ name, acct }: { readonly name: string | number; readonly acct: string | number }) => `${name} (${acct})`,
+	},
+	_reversi: {
+		blackIs: ({ name }: { readonly name: string | number }) => `${name} is Black`,
+		pastTurnOf: ({ name }: { readonly name: string | number }) => `${name}'s turn`,
+		turnCount: ({ count }: { readonly count: string | number }) => `Turn ${count}`,
+		turnOf: ({ name }: { readonly name: string | number }) => `${name}'s turn`,
+		won: ({ name }: { readonly name: string | number }) => `${name} wins`,
 	},
 	_role: {
 		_options: {
@@ -179,6 +198,9 @@ const explicitFallbackTsx: Record<string, unknown> = {
 	},
 	_signup: {
 		emailSent: ({ email }: { readonly email: string | number }) => `Confirmation email sent to ${email}`,
+	},
+	_theme: {
+		installed: ({ name }: { readonly name: string | number }) => `${name} installed`,
 	},
 	_timeIn: {
 		years: ({ n }: { readonly n: string | number }) => `in ${n}y`,
@@ -200,6 +222,7 @@ const explicitFallbackTsx: Record<string, unknown> = {
 	deleteAreYouSure: ({ x }: { readonly x: string | number }) => `Delete "${x}"?`,
 	driveFileDeleteConfirm: ({ name }: { readonly name: string | number }) => `Delete "${name}"?`,
 	followConfirm: ({ name }: { readonly name: string | number }) => `Follow ${name}?`,
+	lastNDays: ({ n }: { readonly n: string | number }) => `Last ${n} days`,
 	lastUsedAt: ({ t }: { readonly t: string | number }) => `Last used: ${t}`,
 	muteX: ({ x }: { readonly x: string | number }) => `Mute ${x}?`,
 	nNotes: ({ n }: { readonly n: string | number }) => `${n} notes`,
@@ -228,6 +251,7 @@ const explicitFallbackTsx: Record<string, unknown> = {
 	userSaysSomethingAbout: ({ name, word }: { readonly name: string | number; readonly word: string | number }) => `${name} said something about "${word}"`,
 	userSaysSomethingSensitive: ({ name }: { readonly name: string | number }) => `Post by ${name} contains sensitive content`,
 	voteConfirm: ({ choice }: { readonly choice: string | number }) => `Vote for "${choice}"?`,
+	waitingFor: ({ x }: { readonly x: string | number }) => `Waiting for ${x}`,
 	welcomeBackWithName: ({ name }: { readonly name: string | number }) => `Welcome back, ${name}`,
 	withNFiles: ({ n }: { readonly n: string | number }) => `${n} files`,
 	yearsOld: ({ age }: { readonly age: string | number }) => `(${age})`,
