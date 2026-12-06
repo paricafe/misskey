@@ -6,7 +6,7 @@
 import ms from 'ms';
 import { GALLERY_POSTS_RANKING_WINDOW } from '@/core/FeaturedService.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
-import { MiGalleryPost } from '@/models/GalleryPost.js';
+import { MiGalleryPost } from '@/models/content-models.js';
 import { defineEndpoint, defineEndpointWith } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
 import type { MiDriveFile } from '@/models/DriveFile.js';

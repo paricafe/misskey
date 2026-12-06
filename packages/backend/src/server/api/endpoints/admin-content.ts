@@ -7,7 +7,7 @@ import { Brackets } from 'typeorm';
 import { err, p, s } from '@/misc/schema-dsl.js';
 import { defineEndpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
-import type { MiAnnouncement } from '@/models/Announcement.js';
+import type { MiAnnouncement } from '@/models/moderation-models.js';
 
 export const adminContentEndpoints = {
 	'admin/ad/create': defineEndpoint({

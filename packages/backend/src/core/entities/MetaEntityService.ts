@@ -17,7 +17,7 @@ import { MemorySingleCache } from '@/misc/cache.js';
 import type { Packed } from '@/misc/json-schema.js';
 import { subscribeInternalEvent } from '@/misc/redis-pubsub-bus.js';
 import type { AdsRepository } from '@/models/_.js';
-import type { MiAd } from '@/models/Ad.js';
+import type { MiAd } from '@/models/moderation-models.js';
 import type { MiMeta } from '@/models/Meta.js';
 
 @Injectable()

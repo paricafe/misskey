@@ -3,316 +3,70 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Entity, Column, Index, OneToOne, JoinColumn, PrimaryColumn } from 'typeorm';
-import { id } from './util/id.js';
+import { Column, Entity, Index } from 'typeorm';
+import { bool, colIdN, fkOne, int, intN, jsonb, pkId, tsN, vc, vcArr, vcN } from './util/columns.js';
 import { MiDriveFile } from './DriveFile.js';
 
 @Entity('user')
 @Index('IDX_065d4d8f3b5adb4a08841eae3c', { synchronize: false })
 @Index(['usernameLower', 'host'], { unique: true })
 export class MiUser {
-	@PrimaryColumn(id())
-	public id: string;
-
-	@Index()
-	@Column('timestamp with time zone', {
-		nullable: true,
-		comment: 'The updated date of the User.',
-	})
-	public updatedAt: Date | null;
-
-	@Column('timestamp with time zone', {
-		nullable: true,
-	})
-	public lastFetchedAt: Date | null;
-
-	@Index()
-	@Column('timestamp with time zone', {
-		nullable: true,
-	})
-	public lastActiveDate: Date | null;
-
-	@Column('boolean', {
-		default: false,
-	})
-	public hideOnlineStatus: boolean;
-
-	@Column('varchar', {
-		length: 128,
-		comment: 'The username of the User.',
-	})
-	public username: string;
-
-	@Index()
-	@Column('varchar', {
-		length: 128, select: false,
-		comment: 'The username (lowercased) of the User.',
-	})
-	public usernameLower: string;
-
-	@Column('varchar', {
-		length: 128, nullable: true,
-		comment: 'The name of the User.',
-	})
-	public name: string | null;
-
-	@Column('integer', {
-		default: 0,
-		comment: 'The count of followers.',
-	})
-	public followersCount: number;
-
-	@Column('integer', {
-		default: 0,
-		comment: 'The count of following.',
-	})
-	public followingCount: number;
-
-	@Column('varchar', {
-		length: 512,
-		nullable: true,
-		comment: 'The URI of the new account of the User',
-	})
-	public movedToUri: string | null;
-
-	@Column('timestamp with time zone', {
-		nullable: true,
-		comment: 'When the user moved to another account',
-	})
-	public movedAt: Date | null;
-
-	@Column('simple-array', {
-		nullable: true,
-		comment: 'URIs the user is known as too',
-	})
-	public alsoKnownAs: string[] | null;
-
-	@Column('integer', {
-		default: 0,
-		comment: 'The count of notes.',
-	})
-	public notesCount: number;
-
-	@Column({
-		...id(),
-		nullable: true,
-		comment: 'The ID of avatar DriveFile.',
-	})
-	public avatarId: MiDriveFile['id'] | null;
-
-	@OneToOne(() => MiDriveFile, {
-		onDelete: 'SET NULL',
-	})
-	@JoinColumn()
-	public avatar: MiDriveFile | null;
-
-	@Column({
-		...id(),
-		nullable: true,
-		comment: 'The ID of banner DriveFile.',
-	})
-	public bannerId: MiDriveFile['id'] | null;
-
-	@OneToOne(() => MiDriveFile, {
-		onDelete: 'SET NULL',
-	})
-	@JoinColumn()
-	public banner: MiDriveFile | null;
-
-	@Column('varchar', {
-		length: 1024, nullable: true,
-	})
-	public avatarUrl: string | null;
-
-	@Column('varchar', {
-		length: 512, nullable: true,
-	})
-	public bannerUrl: string | null;
-
-	@Column('varchar', {
-		length: 128, nullable: true,
-	})
-	public avatarBlurhash: string | null;
-
-	@Column('varchar', {
-		length: 128, nullable: true,
-	})
-	public bannerBlurhash: string | null;
-
-	@Column('jsonb', {
-		default: [],
-	})
-	public avatarDecorations: {
-		id: string;
-		angle?: number;
-		flipH?: boolean;
-		offsetX?: number;
-		offsetY?: number;
-	}[];
-
-	@Index()
-	@Column('varchar', {
-		length: 128, array: true, default: '{}',
-	})
-	public tags: string[];
-
-	@Column('integer', {
-		default: 0,
-	})
-	public score: number;
-
-	@Column('boolean', {
-		default: false,
-		comment: 'Whether the User is suspended.',
-	})
-	public isSuspended: boolean;
-
-	@Column('boolean', {
-		default: false,
-		comment: 'Whether the User is locked.',
-	})
-	public isLocked: boolean;
-
-	@Column('boolean', {
-		default: false,
-		comment: 'Whether the User is a bot.',
-	})
-	public isBot: boolean;
-
-	@Column('boolean', {
-		default: false,
-		comment: 'Whether the User is a cat.',
-	})
-	public isCat: boolean;
-
-	@Index()
-	@Column('boolean', {
-		default: true,
-		comment: 'Whether the User is explorable.',
-	})
-	public isExplorable: boolean;
-
-	@Column('boolean', {
-		default: false,
-	})
-	public isHibernated: boolean;
-
-	@Column('boolean', {
-		default: false,
-	})
-	public requireSigninToViewContents: boolean;
-
-	@Column('integer', {
-		nullable: true,
-	})
-	public makeNotesFollowersOnlyBefore: number | null;
-
-	@Column('integer', {
-		nullable: true,
-	})
-	public makeNotesHiddenBefore: number | null;
-
-	@Column('boolean', {
-		default: false,
-		comment: 'Whether the User is deleted.',
-	})
-	public isDeleted: boolean;
-
-	@Column('varchar', {
-		length: 128, array: true, default: '{}',
-	})
-	public emojis: string[];
-
-	@Column('varchar', {
-		length: 128, default: 'mutual',
-	})
-	public chatScope: 'everyone' | 'followers' | 'following' | 'mutual' | 'none';
-
-	@Index()
-	@Column('varchar', {
-		length: 128, nullable: true,
-		comment: 'The host of the User. It will be null if the origin of the user is local.',
-	})
-	public host: string | null;
-
-	@Column('varchar', {
-		length: 512, nullable: true,
-		comment: 'The inbox URL of the User. It will be null if the origin of the user is local.',
-	})
-	public inbox: string | null;
-
-	@Column('varchar', {
-		length: 512, nullable: true,
-		comment: 'The sharedInbox URL of the User. It will be null if the origin of the user is local.',
-	})
-	public sharedInbox: string | null;
-
-	@Column('varchar', {
-		length: 512, nullable: true,
-		comment: 'The featured URL of the User. It will be null if the origin of the user is local.',
-	})
-	public featured: string | null;
-
-	@Index()
-	@Column('varchar', {
-		length: 512, nullable: true,
-		comment: 'The URI of the User. It will be null if the origin of the user is local.',
-	})
-	public uri: string | null;
-
-	@Column('varchar', {
-		length: 512, nullable: true,
-		comment: 'The URI of the user Follower Collection. It will be null if the origin of the user is local.',
-	})
-	public followersUri: string | null;
-
+	@pkId() public id: string;
+	@tsN({ idx: true, comment: 'The updated date of the User.' }) public updatedAt: Date | null;
+	@tsN() public lastFetchedAt: Date | null;
+	@tsN({ idx: true }) public lastActiveDate: Date | null;
+	@bool(false) public hideOnlineStatus: boolean;
+	@vc(128, { comment: 'The username of the User.' }) public username: string;
+	@vc(128, { idx: true, select: false, comment: 'The username (lowercased) of the User.' }) public usernameLower: string;
+	@vcN(128, { comment: 'The name of the User.' }) public name: string | null;
+	@int(0, { comment: 'The count of followers.' }) public followersCount: number;
+	@int(0, { comment: 'The count of following.' }) public followingCount: number;
+	@vcN(512, { comment: 'The URI of the new account of the User' }) public movedToUri: string | null;
+	@tsN({ comment: 'When the user moved to another account' }) public movedAt: Date | null;
+	@Column('simple-array', { nullable: true, comment: 'URIs the user is known as too' }) public alsoKnownAs: string[] | null;
+	@int(0, { comment: 'The count of notes.' }) public notesCount: number;
+	@colIdN({ comment: 'The ID of avatar DriveFile.' }) public avatarId: MiDriveFile['id'] | null;
+	@fkOne(() => MiDriveFile, { onDelete: 'SET NULL' }) public avatar: MiDriveFile | null;
+	@colIdN({ comment: 'The ID of banner DriveFile.' }) public bannerId: MiDriveFile['id'] | null;
+	@fkOne(() => MiDriveFile, { onDelete: 'SET NULL' }) public banner: MiDriveFile | null;
+	@vcN(1024) public avatarUrl: string | null;
+	@vcN(512) public bannerUrl: string | null;
+	@vcN(128) public avatarBlurhash: string | null;
+	@vcN(128) public bannerBlurhash: string | null;
+	@jsonb([]) public avatarDecorations: { id: string; angle?: number; flipH?: boolean; offsetX?: number; offsetY?: number }[];
+	@vcArr(128, { idx: true }) public tags: string[];
+	@int(0) public score: number;
+	@bool(false, { comment: 'Whether the User is suspended.' }) public isSuspended: boolean;
+	@bool(false, { comment: 'Whether the User is locked.' }) public isLocked: boolean;
+	@bool(false, { comment: 'Whether the User is a bot.' }) public isBot: boolean;
+	@bool(false, { comment: 'Whether the User is a cat.' }) public isCat: boolean;
+	@bool(true, { idx: true, comment: 'Whether the User is explorable.' }) public isExplorable: boolean;
+	@bool(false) public isHibernated: boolean;
+	@bool(false) public requireSigninToViewContents: boolean;
+	@intN() public makeNotesFollowersOnlyBefore: number | null;
+	@intN() public makeNotesHiddenBefore: number | null;
+	@bool(false, { comment: 'Whether the User is deleted.' }) public isDeleted: boolean;
+	@vcArr(128) public emojis: string[];
+	@vc(128, { default: 'mutual' }) public chatScope: 'everyone' | 'followers' | 'following' | 'mutual' | 'none';
+	@vcN(128, { idx: true, comment: 'The host of the User. It will be null if the origin of the user is local.' }) public host: string | null;
+	@vcN(512, { comment: 'The inbox URL of the User. It will be null if the origin of the user is local.' }) public inbox: string | null;
+	@vcN(512, { comment: 'The sharedInbox URL of the User. It will be null if the origin of the user is local.' }) public sharedInbox: string | null;
+	@vcN(512, { comment: 'The featured URL of the User. It will be null if the origin of the user is local.' }) public featured: string | null;
+	@vcN(512, { idx: true, comment: 'The URI of the User. It will be null if the origin of the user is local.' }) public uri: string | null;
+	@vcN(512, { comment: 'The URI of the user Follower Collection. It will be null if the origin of the user is local.' }) public followersUri: string | null;
 	@Index({ unique: true })
-	@Column('char', {
-		length: 16, nullable: true, unique: true,
-		comment: 'The native access token of the User. It will be null if the origin of the user is local.',
-	})
+	@Column('char', { length: 16, nullable: true, unique: true, comment: 'The native access token of the User. It will be null if the origin of the user is local.' })
 	public token: string | null;
+	@bool(false) public approved: boolean;
+	@vcN(1000) public signupReason: string | null;
 
-	@Column('boolean', {
-		default: false,
-	})
-	public approved: boolean;
-
-	@Column('varchar', {
-		length: 1000, nullable: true,
-	})
-	public signupReason: string | null;
-
-	constructor(data: Partial<MiUser>) {
-		if (data == null) return;
-
-		for (const [k, v] of Object.entries(data)) {
-			(this as any)[k] = v;
-		}
-	}
+	constructor(data: Partial<MiUser>) { if (data) Object.assign(this, data); }
 }
 
-export type MiLocalUser = MiUser & {
-	host: null;
-	uri: null;
-};
-
-export type MiPartialLocalUser = Partial<MiUser> & {
-	id: MiUser['id'];
-	host: null;
-	uri: null;
-};
-
-export type MiRemoteUser = MiUser & {
-	host: string;
-	uri: string;
-};
-
-export type MiPartialRemoteUser = Partial<MiUser> & {
-	id: MiUser['id'];
-	host: string;
-	uri: string;
-};
+export type MiLocalUser = MiUser & { host: null; uri: null };
+export type MiPartialLocalUser = Partial<MiUser> & { id: MiUser['id']; host: null; uri: null };
+export type MiRemoteUser = MiUser & { host: string; uri: string };
+export type MiPartialRemoteUser = Partial<MiUser> & { id: MiUser['id']; host: string; uri: string };
 
 export const localUsernameSchema = { type: 'string', pattern: /^\w{1,20}$/.toString().slice(1, -1) } as const;
 export const passwordSchema = { type: 'string', minLength: 1 } as const;

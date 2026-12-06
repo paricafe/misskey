@@ -20,13 +20,8 @@ import type {
 	PagesRepository,
 	ReversiGamesRepository,
 } from '@/models/_.js';
-import type { MiFlash } from '@/models/Flash.js';
-import type { MiFlashLike } from '@/models/FlashLike.js';
-import type { MiGalleryLike } from '@/models/GalleryLike.js';
-import type { MiGalleryPost } from '@/models/GalleryPost.js';
-import type { MiPage } from '@/models/Page.js';
-import type { MiPageLike } from '@/models/PageLike.js';
-import type { MiReversiGame } from '@/models/ReversiGame.js';
+import type { MiFlash, MiFlashLike, MiGalleryLike, MiGalleryPost, MiPage, MiPageLike } from '@/models/content-models.js';
+import type { MiReversiGame } from '@/models/chat-game-models.js';
 import type { MiUser } from '@/models/User.js';
 import { DriveFileEntityService } from './DriveFileEntityService.js';
 import { UserEntityService } from './UserEntityService.js';

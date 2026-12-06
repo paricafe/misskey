@@ -5,7 +5,7 @@
 
 import { describe, expect, test, vi } from 'vitest';
 import { MiUser } from '@/models/User.js';
-import { MiUserNotePining } from '@/models/UserNotePining.js';
+import { MiUserNotePining } from '@/models/user-models.js';
 import { ApPersonService } from './ApPersonService.js';
 
 function createService(noteIds = ['first', 'second']) {

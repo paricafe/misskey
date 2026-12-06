@@ -28,10 +28,8 @@ import type {
 	RolesRepository,
 	SystemWebhooksRepository,
 } from '@/models/_.js';
-import type { MiAbuseUserReport } from '@/models/AbuseUserReport.js';
-import type { MiEmoji } from '@/models/Emoji.js';
-import type { MiInstance } from '@/models/Instance.js';
-import type { MiModerationLog } from '@/models/ModerationLog.js';
+import type { MiAbuseUserReport, MiEmoji, MiModerationLog } from '@/models/moderation-models.js';
+import type { MiInstance } from '@/models/system-models.js';
 import type { MiUser } from '@/models/User.js';
 import { UserEntityService } from './UserEntityService.js';
 import { indexBy, isoIdDate, loadEntity, packUsersToMap, resolveEntitiesById } from './entity-helpers.js';

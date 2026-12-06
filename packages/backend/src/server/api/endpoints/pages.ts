@@ -7,11 +7,11 @@ import ms from 'ms';
 import { IsNull } from 'typeorm';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
-import { pageNameSchema } from '@/models/Page.js';
+import { pageNameSchema } from '@/models/content-models.js';
 import { defineEndpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
 import type { MiDriveFile } from '@/models/_.js';
-import type { MiPage } from '@/models/Page.js';
+import type { MiPage } from '@/models/content-models.js';
 
 export const pagesEndpoints = {
 	'pages/create': defineEndpoint({

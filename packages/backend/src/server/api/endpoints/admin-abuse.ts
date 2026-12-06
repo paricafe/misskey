@@ -6,7 +6,7 @@
 import ms from 'ms';
 import { WebhookTestService } from '@/core/WebhookTestService.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
-import { systemWebhookEventTypes } from '@/models/SystemWebhook.js';
+import { systemWebhookEventTypes } from '@/models/system-models.js';
 import { defineEndpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
 

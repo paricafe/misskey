@@ -10,7 +10,7 @@ import { CoreModule } from '@/core/CoreModule.js';
 import { NoteCreateService } from '@/core/NoteCreateService.js';
 import { GlobalModule } from '@/GlobalModule.js';
 import { MiNote } from '@/models/Note.js';
-import { IPoll } from '@/models/Poll.js';
+import { IPoll } from '@/models/content-models.js';
 import { MiDriveFile } from '@/models/DriveFile.js';
 
 describe('NoteCreateService', () => {

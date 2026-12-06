@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, test, vi } from 'vitest';
-import type { MiUserList } from '@/models/UserList.js';
+import type { MiUserList } from '@/models/social-models.js';
 import { UserListEntityService } from './user-relation-entities.js';
 
 describe('UserListEntityService.packMany', () => {

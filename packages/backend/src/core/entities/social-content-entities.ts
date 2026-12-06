@@ -31,12 +31,8 @@ import type {
 	NoteReactionsRepository,
 	NotesRepository,
 } from '@/models/_.js';
-import type { MiAntenna } from '@/models/Antenna.js';
-import type { MiChannel } from '@/models/Channel.js';
-import type { MiClip } from '@/models/Clip.js';
-import type { MiHashtag } from '@/models/Hashtag.js';
-import type { MiNoteFavorite } from '@/models/NoteFavorite.js';
-import type { MiNoteReaction } from '@/models/NoteReaction.js';
+import type { MiAntenna, MiChannel } from '@/models/social-models.js';
+import type { MiClip, MiHashtag, MiNoteFavorite, MiNoteReaction } from '@/models/content-models.js';
 import type { MiUser } from '@/models/User.js';
 import { DriveFileEntityService } from './DriveFileEntityService.js';
 import { NoteEntityService } from './NoteEntityService.js';

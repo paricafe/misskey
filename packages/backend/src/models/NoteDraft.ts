@@ -3,12 +3,12 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Entity, Index, JoinColumn, Column, PrimaryColumn, ManyToOne } from 'typeorm';
-import { noteVisibilities, noteReactionAcceptances } from '@/types.js';
-import { id } from './util/id.js';
-import { MiUser } from './User.js';
-import { MiChannel } from './Channel.js';
+import { Column, Entity, Index } from 'typeorm';
+import { noteReactionAcceptances, noteVisibilities } from '@/types.js';
+import { bool, colId, colIdArr, colIdN, en, fkMany, int, pkId, tsN, txtN, vcArr, vcN } from './util/columns.js';
+import { MiChannel } from './social-models.js';
 import { MiNote } from './Note.js';
+import { MiUser } from './User.js';
 import type { MiDriveFile } from './DriveFile.js';
 
 @Entity('note_draft')
@@ -16,139 +16,35 @@ import type { MiDriveFile } from './DriveFile.js';
 @Index('IDX_NOTE_DRAFT_VISIBLE_USER_IDS', { synchronize: false })
 @Index('IDX_NOTE_DRAFT_SCHEDULED', ['scheduledAt', 'id'], { where: '"isActuallyScheduled" = true' })
 export class MiNoteDraft {
-	@PrimaryColumn(id())
-	public id: string;
-
+	@pkId() public id: string;
 	@Index('IDX_NOTE_DRAFT_REPLY_ID')
-	@Column({
-		...id(),
-		nullable: true,
-		comment: 'The ID of reply target.',
-	})
-	public replyId: MiNote['id'] | null;
-
-	@ManyToOne(() => MiNote, {
-		createForeignKeyConstraints: false,
-	})
-	@JoinColumn()
-	public reply: MiNote | null;
-
+	@colIdN({ comment: 'The ID of reply target.' }) public replyId: MiNote['id'] | null;
+	@fkMany(() => MiNote, { createForeignKeyConstraints: false }) public reply: MiNote | null;
 	@Index('IDX_NOTE_DRAFT_RENOTE_ID')
-	@Column({
-		...id(),
-		nullable: true,
-		comment: 'The ID of renote target.',
-	})
-	public renoteId: MiNote['id'] | null;
-
-	@ManyToOne(() => MiNote, {
-		createForeignKeyConstraints: false,
-	})
-	@JoinColumn()
-	public renote: MiNote | null;
-
-	@Column('text', {
-		nullable: true,
-	})
-	public text: string | null;
-
-	@Column('varchar', {
-		length: 512, nullable: true,
-	})
-	public cw: string | null;
-
+	@colIdN({ comment: 'The ID of renote target.' }) public renoteId: MiNote['id'] | null;
+	@fkMany(() => MiNote, { createForeignKeyConstraints: false }) public renote: MiNote | null;
+	@txtN() public text: string | null;
+	@vcN(512) public cw: string | null;
 	@Index('IDX_NOTE_DRAFT_USER_ID')
-	@Column({
-		...id(),
-		comment: 'The ID of author.',
-	})
-	public userId: MiUser['id'];
-
-	@ManyToOne(() => MiUser, {
-		onDelete: 'CASCADE',
-	})
-	@JoinColumn()
-	public user: MiUser | null;
-
-	@Column('boolean', {
-		default: false,
-	})
-	public localOnly: boolean;
-
-	@Column('varchar', {
-		length: 64, nullable: true,
-	})
-	public reactionAcceptance: typeof noteReactionAcceptances[number];
-
-	@Column('enum', { enum: noteVisibilities })
-	public visibility: typeof noteVisibilities[number];
-
+	@colId({ comment: 'The ID of author.' }) public userId: MiUser['id'];
+	@fkMany(() => MiUser) public user: MiUser | null;
+	@bool(false) public localOnly: boolean;
+	@vcN(64) public reactionAcceptance: typeof noteReactionAcceptances[number];
+	@en(noteVisibilities) public visibility: typeof noteVisibilities[number];
 	@Index('IDX_NOTE_DRAFT_FILE_IDS', { synchronize: false })
-	@Column({
-		...id(),
-		array: true, default: '{}',
-	})
-	public fileIds: MiDriveFile['id'][];
-
+	@colIdArr() public fileIds: MiDriveFile['id'][];
 	@Index('IDX_NOTE_DRAFT_VISIBLE_USER_IDS', { synchronize: false })
-	@Column({
-		...id(),
-		array: true, default: '{}',
-	})
-	public visibleUserIds: MiUser['id'][];
-
-	@Column('varchar', {
-		length: 128, nullable: true,
-	})
-	public hashtag: string | null;
-
+	@colIdArr() public visibleUserIds: MiUser['id'][];
+	@vcN(128) public hashtag: string | null;
 	@Index('IDX_NOTE_DRAFT_CHANNEL_ID')
-	@Column({
-		...id(),
-		nullable: true,
-		comment: 'The ID of source channel.',
-	})
-	public channelId: MiChannel['id'] | null;
-
-	@ManyToOne(() => MiChannel, {
-		createForeignKeyConstraints: false,
-	})
-	@JoinColumn()
-	public channel: MiChannel | null;
-
-	@Column('boolean', {
-		default: false,
-	})
-	public hasPoll: boolean;
-
-	@Column('varchar', {
-		length: 256, array: true, default: '{}',
-	})
-	public pollChoices: string[];
-
-	@Column('boolean')
-	public pollMultiple: boolean;
-
-	@Column('timestamp with time zone', {
-		nullable: true,
-	})
-	public pollExpiresAt: Date | null;
-
-	@Column('bigint', {
-		nullable: true,
-	})
-	public pollExpiredAfter: number | null;
-
-	@Column('timestamp with time zone', {
-		nullable: true,
-	})
-	public scheduledAt: Date | null;
-
-	@Column('boolean', {
-		default: false,
-	})
-	public isActuallyScheduled: boolean;
-
-	@Column('integer', { default: 0 })
-	public scheduleRevision: number;
+	@colIdN({ comment: 'The ID of source channel.' }) public channelId: MiChannel['id'] | null;
+	@fkMany(() => MiChannel, { createForeignKeyConstraints: false }) public channel: MiChannel | null;
+	@bool(false) public hasPoll: boolean;
+	@vcArr(256) public pollChoices: string[];
+	@bool() public pollMultiple: boolean;
+	@tsN() public pollExpiresAt: Date | null;
+	@Column('bigint', { nullable: true }) public pollExpiredAfter: number | null;
+	@tsN() public scheduledAt: Date | null;
+	@bool(false) public isActuallyScheduled: boolean;
+	@int(0) public scheduleRevision: number;
 }

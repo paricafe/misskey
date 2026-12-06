@@ -10,7 +10,7 @@ import { DI } from '@/di-symbols.js';
 import type { MiUser } from '@/models/User.js';
 import { normalizeTag } from '@/misc/normalize-tag.js';
 import { IdService } from '@/core/IdService.js';
-import { MiHashtag } from '@/models/Hashtag.js';
+import { MiHashtag } from '@/models/content-models.js';
 import type { HashtagsRepository, MiMeta } from '@/models/_.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { bindThis } from '@/decorators.js';

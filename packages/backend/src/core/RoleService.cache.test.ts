@@ -5,7 +5,7 @@
 
 import { describe, expect, test, vi } from 'vitest';
 import type { MiRole } from '@/models/Role.js';
-import type { MiRoleAssignment } from '@/models/RoleAssignment.js';
+import type { MiRoleAssignment } from '@/models/user-models.js';
 import { RoleService } from './RoleService.js';
 
 describe('RoleService cache invalidation under concurrent revocation', () => {

@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, test, vi } from 'vitest';
-import type { MiChannel } from '@/models/Channel.js';
+import type { MiChannel } from '@/models/social-models.js';
 import type { MiNote } from '@/models/Note.js';
 import type { MiUser } from '@/models/User.js';
 import { NoteEntityService } from './NoteEntityService.js';

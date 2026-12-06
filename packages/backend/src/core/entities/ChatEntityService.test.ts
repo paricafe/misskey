@@ -4,9 +4,7 @@
  */
 
 import { describe, expect, test, vi } from 'vitest';
-import type { MiChatMessage } from '@/models/ChatMessage.js';
-import type { MiChatRoom } from '@/models/ChatRoom.js';
-import type { MiChatRoomInvitation } from '@/models/ChatRoomInvitation.js';
+import type { MiChatMessage, MiChatRoom, MiChatRoomInvitation } from '@/models/chat-game-models.js';
 import type { MiUser } from '@/models/User.js';
 import { ChatEntityService } from './ChatEntityService.js';
 

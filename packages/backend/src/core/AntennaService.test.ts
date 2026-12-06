@@ -5,7 +5,7 @@
 
 import { EventEmitter } from 'node:events';
 import { describe, expect, test, vi } from 'vitest';
-import type { MiAntenna } from '@/models/Antenna.js';
+import type { MiAntenna } from '@/models/social-models.js';
 import type { MiNote } from '@/models/Note.js';
 import type { MiUser } from '@/models/User.js';
 import { AntennaService } from './AntennaService.js';

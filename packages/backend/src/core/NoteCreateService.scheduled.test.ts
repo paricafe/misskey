@@ -6,7 +6,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import { MiNote } from '@/models/Note.js';
 import { MiNoteDraft } from '@/models/NoteDraft.js';
-import { MiPoll } from '@/models/Poll.js';
+import { MiPoll } from '@/models/content-models.js';
 import { NoteCreateService, ScheduledNoteNotReadyError } from './NoteCreateService.js';
 
 describe('atomic scheduled note publication', () => {

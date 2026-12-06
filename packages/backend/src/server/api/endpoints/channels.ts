@@ -11,7 +11,7 @@ import { sqlLikeEscape } from '@/misc/sql-like-escape.js';
 import { MiLocalUser } from '@/models/User.js';
 import { defineEndpoint, defineEndpointWith } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
-import type { MiChannel } from '@/models/Channel.js';
+import type { MiChannel } from '@/models/social-models.js';
 
 export const channelsEndpoints = {
 	'channels/create': defineEndpoint({

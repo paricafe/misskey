@@ -3,145 +3,34 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { userExportableEntities } from '@/types.js';
-import { MiUser } from './User.js';
-import { MiNote } from './Note.js';
-import { MiAccessToken } from './AccessToken.js';
-import { MiRole } from './Role.js';
-import { MiDriveFile } from './DriveFile.js';
-import { MiNoteDraft } from './NoteDraft.js';
+import type { userExportableEntities } from '@/types.js';
+import type { MiAccessToken } from './user-models.js';
+import type { MiDriveFile } from './DriveFile.js';
+import type { MiNote } from './Note.js';
+import type { MiNoteDraft } from './NoteDraft.js';
+import type { MiRole } from './Role.js';
+import type { MiUser } from './User.js';
 
-export type MiNotification = {
-	type: 'note';
-	id: string;
-	createdAt: string;
-	notifierId: MiUser['id'];
-	noteId: MiNote['id'];
-} | {
-	type: 'follow';
-	id: string;
-	createdAt: string;
-	notifierId: MiUser['id'];
-} | {
-	type: 'mention';
-	id: string;
-	createdAt: string;
-	notifierId: MiUser['id'];
-	noteId: MiNote['id'];
-} | {
-	type: 'reply';
-	id: string;
-	createdAt: string;
-	notifierId: MiUser['id'];
-	noteId: MiNote['id'];
-} | {
-	type: 'renote';
-	id: string;
-	createdAt: string;
-	notifierId: MiUser['id'];
-	noteId: MiNote['id'];
-	targetNoteId: MiNote['id'];
-} | {
-	type: 'quote';
-	id: string;
-	createdAt: string;
-	notifierId: MiUser['id'];
-	noteId: MiNote['id'];
-} | {
-	type: 'reaction';
-	id: string;
-	createdAt: string;
-	notifierId: MiUser['id'];
-	noteId: MiNote['id'];
-	reaction: string;
-} | {
-	type: 'pollEnded';
-	id: string;
-	createdAt: string;
-	notifierId: MiUser['id'];
-	noteId: MiNote['id'];
-} | {
-	type: 'scheduledNotePosted';
-	id: string;
-	createdAt: string;
-	noteId: MiNote['id'];
-} | {
-	type: 'scheduledNotePostFailed';
-	id: string;
-	createdAt: string;
-	noteDraftId: MiNoteDraft['id'];
-} | {
-	type: 'receiveFollowRequest';
-	id: string;
-	createdAt: string;
-	notifierId: MiUser['id'];
-} | {
-	type: 'followRequestAccepted';
-	id: string;
-	createdAt: string;
-	notifierId: MiUser['id'];
-	message: string | null;
-} | {
-	type: 'roleAssigned';
-	id: string;
-	createdAt: string;
-	roleId: MiRole['id'];
-} | {
-	type: 'chatRoomInvitationReceived';
-	id: string;
-	createdAt: string;
-	notifierId: MiUser['id'];
-	invitationId: string;
-} | {
-	type: 'achievementEarned';
-	id: string;
-	createdAt: string;
-	achievement: string;
-} | {
-	type: 'exportCompleted';
-	id: string;
-	createdAt: string;
-	exportedEntity: typeof userExportableEntities[number];
-	fileId: MiDriveFile['id'];
-} | {
-	type: 'login';
-	id: string;
-	createdAt: string;
-} | {
-	type: 'createToken';
-	id: string;
-	createdAt: string;
-} | {
-	type: 'app';
-	id: string;
-	createdAt: string;
+type Notif<T extends string, P = never> = T extends string
+	? ([P] extends [never] ? { type: T; id: string; createdAt: string } : { type: T; id: string; createdAt: string } & P)
+	: never;
 
-	customBody: string;
+export type MiNotification =
+	| Notif<'note' | 'mention' | 'reply' | 'quote' | 'pollEnded', { notifierId: MiUser['id']; noteId: MiNote['id'] }>
+	| Notif<'renote', { notifierId: MiUser['id']; noteId: MiNote['id']; targetNoteId: MiNote['id'] }>
+	| Notif<'reaction', { notifierId: MiUser['id']; noteId: MiNote['id']; reaction: string }>
+	| Notif<'follow' | 'receiveFollowRequest', { notifierId: MiUser['id'] }>
+	| Notif<'followRequestAccepted', { notifierId: MiUser['id']; message: string | null }>
+	| Notif<'scheduledNotePosted', { noteId: MiNote['id'] }>
+	| Notif<'scheduledNotePostFailed', { noteDraftId: MiNoteDraft['id'] }>
+	| Notif<'roleAssigned', { roleId: MiRole['id'] }>
+	| Notif<'chatRoomInvitationReceived', { notifierId: MiUser['id']; invitationId: string }>
+	| Notif<'achievementEarned', { achievement: string }>
+	| Notif<'exportCompleted', { exportedEntity: typeof userExportableEntities[number]; fileId: MiDriveFile['id'] }>
+	| Notif<'login' | 'createToken' | 'test'>
+	| Notif<'app', { customBody: string; customHeader: string | null; customIcon: string | null; appAccessTokenId: MiAccessToken['id'] | null }>;
 
-	customHeader: string | null;
-
-	customIcon: string | null;
-
-	appAccessTokenId: MiAccessToken['id'] | null;
-} | {
-	type: 'test';
-	id: string;
-	createdAt: string;
-};
-
-export type MiGroupedNotification = MiNotification | {
-	type: 'reaction:grouped';
-	id: string;
-	createdAt: string;
-	noteId: MiNote['id'];
-	reactions: {
-		userId: string;
-		reaction: string;
-	}[];
-} | {
-	type: 'renote:grouped';
-	id: string;
-	createdAt: string;
-	noteId: MiNote['id'];
-	userIds: string[];
-};
+export type MiGroupedNotification =
+	| MiNotification
+	| Notif<'reaction:grouped', { noteId: MiNote['id']; reactions: { userId: string; reaction: string }[] }>
+	| Notif<'renote:grouped', { noteId: MiNote['id']; userIds: string[] }>;

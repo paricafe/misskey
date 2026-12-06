@@ -5,7 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FetchInstanceMetadataService } from '@/core/FetchInstanceMetadataService.js';
-import type { MiInstance } from '@/models/Instance.js';
+import type { MiInstance } from '@/models/system-models.js';
 
 const instance = { id: 'instance', host: 'example.com' } as MiInstance;
 const lockKey = 'lock:fetch-instance-metadata:example.com';

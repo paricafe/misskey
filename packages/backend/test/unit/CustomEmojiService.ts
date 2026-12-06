@@ -14,7 +14,7 @@ import { UtilityService } from '@/core/UtilityService.js';
 import { DI } from '@/di-symbols.js';
 import { GlobalModule } from '@/GlobalModule.js';
 import { EmojisRepository } from '@/models/_.js';
-import { MiEmoji } from '@/models/Emoji.js';
+import { MiEmoji } from '@/models/moderation-models.js';
 
 describe('CustomEmojiService', () => {
 	let app: TestingModule;

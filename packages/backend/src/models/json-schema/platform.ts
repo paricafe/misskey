@@ -5,8 +5,7 @@
 
 import { s } from '@/misc/schema-dsl.js';
 import { ACHIEVEMENT_TYPES } from '@/models/UserProfile.js';
-import { systemWebhookEventTypes } from '@/models/SystemWebhook.js';
-import { webhookEventTypes } from '@/models/Webhook.js';
+import { systemWebhookEventTypes, webhookEventTypes } from '@/models/system-models.js';
 
 export const packedAbuseReportNotificationRecipientSchema = s.bareObj({
 	id: s.str(),
@@ -15,9 +14,9 @@ export const packedAbuseReportNotificationRecipientSchema = s.bareObj({
 	name: s.str(),
 	method: s.en(['email', 'webhook']),
 	userId: s.strO(),
-	user: s.refO("UserLite"),
+	user: s.refO('UserLite'),
 	systemWebhookId: s.strO(),
-	systemWebhook: s.refO("SystemWebhook"),
+	systemWebhook: s.refO('SystemWebhook'),
 });
 
 export const packedAchievementNameSchema = { type: 'string', enum: ACHIEVEMENT_TYPES, optional: false } as const;
@@ -81,9 +80,9 @@ export const packedDriveFileSchema = s.bareObj({
 	thumbnailUrl: s.urlN(),
 	comment: s.strN(),
 	folderId: s.idN({ example: 'xxxxxxxxxx' }),
-	folder: s.refON("DriveFolder"),
+	folder: s.refON('DriveFolder'),
 	userId: s.idN({ example: 'xxxxxxxxxx' }),
-	user: s.refON("UserLite"),
+	user: s.refON('UserLite'),
 });
 
 export const packedDriveFolderSchema = s.bareObj({
@@ -93,7 +92,7 @@ export const packedDriveFolderSchema = s.bareObj({
 	parentId: s.idN({ example: 'xxxxxxxxxx' }),
 	foldersCount: s.numO(),
 	filesCount: s.numO(),
-	parent: s.refON("DriveFolder"),
+	parent: s.refON('DriveFolder'),
 });
 
 export const packedEmojiSimpleSchema = s.bareObj({
@@ -141,7 +140,7 @@ export const packedFlashSchema = s.bareObj({
 	createdAt: s.date(),
 	updatedAt: s.date(),
 	userId: s.id(),
-	user: s.ref("UserLite"),
+	user: s.ref('UserLite'),
 	title: s.str(),
 	summary: s.str(),
 	script: s.str(),
@@ -155,11 +154,11 @@ export const packedGalleryPostSchema = s.bareObj({
 	createdAt: s.date(),
 	updatedAt: s.date(),
 	userId: s.id(),
-	user: s.ref("UserLite"),
+	user: s.ref('UserLite'),
 	title: s.str(),
 	description: s.strN(),
 	fileIds: s.arrO(s.id()),
-	files: s.arrO(s.ref("DriveFile")),
+	files: s.arrO(s.ref('DriveFile')),
 	tags: s.arrO(s.str()),
 	isSensitive: s.bool(),
 	likedCount: s.num(),
@@ -171,95 +170,24 @@ export const packedInviteCodeSchema = s.bareObj({
 	code: s.str({ example: 'GR6S02ERUA5VR' }),
 	expiresAt: s.dateN(),
 	createdAt: s.date(),
-	createdBy: s.refN("UserLite"),
-	usedBy: s.refN("UserLite"),
+	createdBy: s.refN('UserLite'),
+	usedBy: s.refN('UserLite'),
 	usedAt: s.dateN(),
 	used: s.bool(),
 });
 
-const blockBaseSchema = s.bareObj({ id: s.str(), type: s.str() });
-
-const textBlockSchema = {
-	type: 'object',
-	properties: {
-		...blockBaseSchema.properties,
-		type: {
-			type: 'string',
-			optional: false, nullable: false,
-			enum: ['text'],
-		},
-		text: {
-			type: 'string',
-			optional: false, nullable: false,
-		},
-	},
-} as const;
-
-const sectionBlockSchema = {
-	type: 'object',
-	properties: {
-		...blockBaseSchema.properties,
-		type: {
-			type: 'string',
-			optional: false, nullable: false,
-			enum: ['section'],
-		},
-		title: {
-			type: 'string',
-			optional: false, nullable: false,
-		},
-		children: {
-			type: 'array',
-			optional: false, nullable: false,
-			items: {
-				type: 'object',
-				optional: false, nullable: false,
-				ref: 'PageBlock',
-				selfRef: true,
-			},
-		},
-	},
-} as const;
-
-const imageBlockSchema = {
-	type: 'object',
-	properties: {
-		...blockBaseSchema.properties,
-		type: {
-			type: 'string',
-			optional: false, nullable: false,
-			enum: ['image'],
-		},
-		fileId: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-	},
-} as const;
-
-const noteBlockSchema = {
-	type: 'object',
-	properties: {
-		...blockBaseSchema.properties,
-		type: {
-			type: 'string',
-			optional: false, nullable: false,
-			enum: ['note'],
-		},
-		detailed: {
-			type: 'boolean',
-			optional: false, nullable: false,
-		},
-		note: {
-			type: 'string',
-			optional: false, nullable: true,
-		},
-	},
-} as const;
+const blockBase = { id: s.str(), type: s.str() } as const;
+const pageBlock = <const T extends string, const P extends Record<string, Record<string, unknown>>>(type: T, props: P) =>
+	s.bareObj({ ...blockBase, type: s.en([type]), ...props });
 
 export const packedPageBlockSchema = {
 	type: 'object',
-	oneOf: [textBlockSchema, sectionBlockSchema, imageBlockSchema, noteBlockSchema],
+	oneOf: [
+		pageBlock('text', { text: s.str() }),
+		pageBlock('section', { title: s.str(), children: s.arr(s.ref('PageBlock', { selfRef: true })) }),
+		pageBlock('image', { fileId: s.strN() }),
+		pageBlock('note', { detailed: s.bool(), note: s.strN() }),
+	],
 } as const;
 
 export const packedPageSchema = s.bareObj({
@@ -267,8 +195,8 @@ export const packedPageSchema = s.bareObj({
 	createdAt: s.date(),
 	updatedAt: s.date(),
 	userId: s.id(),
-	user: s.ref("UserLite"),
-	content: s.arr(s.ref("PageBlock")),
+	user: s.ref('UserLite'),
+	content: s.arr(s.ref('PageBlock')),
 	variables: s.arr({ type: 'object', optional: false, nullable: false }),
 	title: s.str(),
 	name: s.str(),
@@ -278,8 +206,8 @@ export const packedPageSchema = s.bareObj({
 	font: s.en(['serif', 'sans-serif']),
 	script: s.str(),
 	eyeCatchingImageId: s.strN(),
-	eyeCatchingImage: s.refN("DriveFile"),
-	attachedFiles: s.arr(s.ref("DriveFile")),
+	eyeCatchingImage: s.refN('DriveFile'),
+	attachedFiles: s.arr(s.ref('DriveFile')),
 	likedCount: s.num(),
 	isLiked: s.boolO(),
 });
@@ -310,19 +238,22 @@ export const packedQueueJobSchema = s.bareObj({
 	isFailed: s.bool(),
 });
 
-export const packedReversiGameLiteSchema = s.bareObj({
+const reversiGameHead = {
 	id: s.id(),
 	createdAt: s.date(),
 	startedAt: s.dateN(),
 	endedAt: s.dateN(),
 	isStarted: s.bool(),
 	isEnded: s.bool(),
+} as const;
+
+const reversiGameTail = {
 	user1Id: s.id(),
 	user2Id: s.id(),
-	user1: s.ref("UserLite"),
-	user2: s.ref("UserLite"),
+	user1: s.ref('UserLite'),
+	user2: s.ref('UserLite'),
 	winnerId: s.idN(),
-	winner: s.refN("UserLite"),
+	winner: s.refN('UserLite'),
 	surrenderedUserId: s.idN(),
 	timeoutUserId: s.idN(),
 	black: s.numN(),
@@ -332,34 +263,17 @@ export const packedReversiGameLiteSchema = s.bareObj({
 	canPutEverywhere: s.bool(),
 	loopedBoard: s.bool(),
 	timeLimitForEachTurn: s.num(),
-});
+} as const;
+
+export const packedReversiGameLiteSchema = s.bareObj({ ...reversiGameHead, ...reversiGameTail });
 
 export const packedReversiGameDetailedSchema = s.bareObj({
-	id: s.id(),
-	createdAt: s.date(),
-	startedAt: s.dateN(),
-	endedAt: s.dateN(),
-	isStarted: s.bool(),
-	isEnded: s.bool(),
+	...reversiGameHead,
 	form1: { type: 'object', optional: false, nullable: true },
 	form2: { type: 'object', optional: false, nullable: true },
 	user1Ready: s.bool(),
 	user2Ready: s.bool(),
-	user1Id: s.id(),
-	user2Id: s.id(),
-	user1: s.ref("UserLite"),
-	user2: s.ref("UserLite"),
-	winnerId: s.idN(),
-	winner: s.refN("UserLite"),
-	surrenderedUserId: s.idN(),
-	timeoutUserId: s.idN(),
-	black: s.numN(),
-	bw: s.en(['random', '1', '2']),
-	noIrregularRules: s.bool(),
-	isLlotheo: s.bool(),
-	canPutEverywhere: s.bool(),
-	loopedBoard: s.bool(),
-	timeLimitForEachTurn: s.num(),
+	...reversiGameTail,
 	logs: s.arr(s.arr({ type: 'number' })),
 	map: s.arr(s.str()),
 });

@@ -11,7 +11,7 @@ import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
 import { bindThis } from '@/decorators.js';
 import { MiMeta, SoftwareSuspension } from '@/models/Meta.js';
-import { MiInstance } from '@/models/Instance.js';
+import { MiInstance } from '@/models/system-models.js';
 
 const PUNY_CACHE_LIMIT = 4096;
 

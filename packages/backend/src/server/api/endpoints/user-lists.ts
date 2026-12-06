@@ -8,7 +8,7 @@ import { UserListService } from '@/core/UserListService.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
 import { defineEndpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
-import type { MiUserList } from '@/models/UserList.js';
+import type { MiUserList } from '@/models/social-models.js';
 
 export const userListsEndpoints = {
 	'users/lists/create-from-public': defineEndpoint({

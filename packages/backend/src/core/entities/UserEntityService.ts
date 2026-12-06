@@ -40,7 +40,7 @@ import type {
 	UserSecurityKeysRepository,
 	UsersRepository,
 } from '@/models/_.js';
-import type { MiInstance } from '@/models/Instance.js';
+import type { MiInstance } from '@/models/system-models.js';
 import type { MiLocalUser, MiPartialLocalUser, MiPartialRemoteUser, MiRemoteUser, MiUser } from '@/models/User.js';
 import { birthdaySchema, descriptionSchema, localUsernameSchema, locationSchema, nameSchema, passwordSchema } from '@/models/User.js';
 import { isoIdDate, loadEntity } from './entity-helpers.js';

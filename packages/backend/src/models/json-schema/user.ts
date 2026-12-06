@@ -152,88 +152,31 @@ export const packedMeDetailedOnlySchema = s.bareObj({
 	mutedWords: s.arr(s.arr(s.str())),
 	hardMutedWords: s.arr(s.arr(s.str())),
 	mutedInstances: s.arr(s.str()),
-	notificationRecieveConfig: s.obj({
-		note: {
-			optional: true,
-			...notificationRecieveConfig,
-		},
-		follow: {
-			optional: true,
-			...notificationRecieveConfig,
-		},
-		mention: {
-			optional: true,
-			...notificationRecieveConfig,
-		},
-		reply: {
-			optional: true,
-			...notificationRecieveConfig,
-		},
-		renote: {
-			optional: true,
-			...notificationRecieveConfig,
-		},
-		quote: {
-			optional: true,
-			...notificationRecieveConfig,
-		},
-		reaction: {
-			optional: true,
-			...notificationRecieveConfig,
-		},
-		pollEnded: {
-			optional: true,
-			...notificationRecieveConfig,
-		},
-		scheduledNotePosted: {
-			optional: true,
-			...notificationRecieveConfig,
-		},
-		scheduledNotePostFailed: {
-			optional: true,
-			...notificationRecieveConfig,
-		},
-		receiveFollowRequest: {
-			optional: true,
-			...notificationRecieveConfig,
-		},
-		followRequestAccepted: {
-			optional: true,
-			...notificationRecieveConfig,
-		},
-		roleAssigned: {
-			optional: true,
-			...notificationRecieveConfig,
-		},
-		chatRoomInvitationReceived: {
-			optional: true,
-			...notificationRecieveConfig,
-		},
-		achievementEarned: {
-			optional: true,
-			...notificationRecieveConfig,
-		},
-		app: {
-			optional: true,
-			...notificationRecieveConfig,
-		},
-		test: {
-			optional: true,
-			...notificationRecieveConfig,
-		},
-		login: {
-			optional: true,
-			...notificationRecieveConfig,
-		},
-		createToken: {
-			optional: true,
-			...notificationRecieveConfig,
-		},
-		exportCompleted: {
-			optional: true,
-			...notificationRecieveConfig,
-		},
-	}),
+	notificationRecieveConfig: (() => {
+		const c = { optional: true, ...notificationRecieveConfig } as const;
+		return s.obj({
+			note: c,
+			follow: c,
+			mention: c,
+			reply: c,
+			renote: c,
+			quote: c,
+			reaction: c,
+			pollEnded: c,
+			scheduledNotePosted: c,
+			scheduledNotePostFailed: c,
+			receiveFollowRequest: c,
+			followRequestAccepted: c,
+			roleAssigned: c,
+			chatRoomInvitationReceived: c,
+			achievementEarned: c,
+			app: c,
+			test: c,
+			login: c,
+			createToken: c,
+			exportCompleted: c,
+		});
+	})(),
 	emailNotificationTypes: s.arr(s.str()),
 	achievements: s.arr({ ref: 'Achievement' }),
 	loggedInDays: s.num(),

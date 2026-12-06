@@ -9,7 +9,7 @@ import * as nodeCrypto from 'crypto';
 import type { MiUser } from '@/models/User.js';
 import type { UserKeypairsRepository } from '@/models/_.js';
 import { RedisKVCache } from '@/misc/cache.js';
-import type { MiUserKeypair } from '@/models/UserKeypair.js';
+import type { MiUserKeypair } from '@/models/user-models.js';
 import { DI } from '@/di-symbols.js';
 import { bindThis } from '@/decorators.js';
 

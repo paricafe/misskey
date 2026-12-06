@@ -10,7 +10,7 @@ import { generateNativeUserToken } from '@/misc/token.js';
 import { MiUser } from '@/models/_.js';
 import { defineEndpoint } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
-import type { MiAccessToken } from '@/models/AccessToken.js';
+import type { MiAccessToken } from '@/models/user-models.js';
 
 export const i2faEndpoints = {
 	'i/2fa/done': defineEndpoint({

@@ -27,7 +27,7 @@ import { VideoProcessingService } from '@/core/VideoProcessingService.js';
 import { ImageProcessingService } from '@/core/ImageProcessingService.js';
 import type { IImage } from '@/core/ImageProcessingService.js';
 import { QueueService } from '@/core/QueueService.js';
-import type { MiDriveFolder } from '@/models/DriveFolder.js';
+import type { MiDriveFolder } from '@/models/content-models.js';
 import { createTemp } from '@/misc/create-temp.js';
 import { DriveChart, InstanceChart, PerUserDriveChart } from '@/core/chart/charts.js';
 import { DownloadService } from '@/core/DownloadService.js';

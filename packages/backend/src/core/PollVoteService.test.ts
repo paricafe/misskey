@@ -4,8 +4,7 @@
  */
 
 import { describe, expect, test, vi } from 'vitest';
-import { MiPoll } from '@/models/Poll.js';
-import { MiPollVote } from '@/models/PollVote.js';
+import { MiPoll, MiPollVote } from '@/models/content-models.js';
 import { PollVoteService } from './PollVoteService.js';
 
 type FailurePoint = 'insert' | 'firstUpdate' | 'secondUpdate';

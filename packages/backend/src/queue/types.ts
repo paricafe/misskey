@@ -3,14 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { MiAntenna } from '@/models/Antenna.js';
+import type { MiAntenna } from '@/models/social-models.js';
 export type Antenna = (MiAntenna & { userListAccts: string[] | null })[];
 import type { MiDriveFile } from '@/models/DriveFile.js';
-import type { MiAnnouncement } from '@/models/Announcement.js';
+import type { MiAnnouncement } from '@/models/moderation-models.js';
 import type { MiNote } from '@/models/Note.js';
-import type { SystemWebhookEventType } from '@/models/SystemWebhook.js';
+import type { SystemWebhookEventType, MiWebhook, WebhookEventTypes } from '@/models/system-models.js';
 import type { MiUser } from '@/models/User.js';
-import type { MiWebhook, WebhookEventTypes } from '@/models/Webhook.js';
 import type { IActivity } from '@/core/activitypub/type.js';
 import type { SystemWebhookPayload } from '@/core/SystemWebhookService.js';
 import type { UserWebhookPayload } from '@/core/UserWebhookService.js';

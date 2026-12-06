@@ -6,8 +6,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { DI } from '@/di-symbols.js';
 import type { NotesRepository, PollVotesRepository, UsersRepository } from '@/models/_.js';
-import { MiPoll } from '@/models/Poll.js';
-import { MiPollVote } from '@/models/PollVote.js';
+import { MiPoll, MiPollVote } from '@/models/content-models.js';
 import type { MiNote } from '@/models/Note.js';
 import type { MiLocalUser, MiRemoteUser, MiUser } from '@/models/User.js';
 import { bindThis } from '@/decorators.js';

@@ -19,7 +19,7 @@ import type { Packed } from '@/misc/json-schema.js';
 import { subscribeInternalEvent } from '@/misc/redis-pubsub-bus.js';
 import { sqlLikeEscape } from '@/misc/sql-like-escape.js';
 import type { EmojisRepository, MiRole, MiUser } from '@/models/_.js';
-import type { MiEmoji } from '@/models/Emoji.js';
+import type { MiEmoji } from '@/models/moderation-models.js';
 import type { Serialized } from '@/types.js';
 
 function compareLowerNullsLast(a: string | null, b: string | null): number {

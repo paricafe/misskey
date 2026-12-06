@@ -25,18 +25,11 @@ import type {
 	UserListMembershipsRepository,
 	UserListsRepository,
 } from '@/models/_.js';
-import type { MiApp } from '@/models/App.js';
-import type { MiAuthSession } from '@/models/AuthSession.js';
-import { MiBlocking } from '@/models/Blocking.js';
-import { MiFollowing } from '@/models/Following.js';
-import type { MiFollowRequest } from '@/models/FollowRequest.js';
-import type { MiMuting } from '@/models/Muting.js';
-import type { MiRegistrationTicket } from '@/models/RegistrationTicket.js';
-import type { MiRenoteMuting } from '@/models/RenoteMuting.js';
-import type { MiSignin } from '@/models/Signin.js';
+import type { MiApp, MiAuthSession, MiSignin } from '@/models/user-models.js';
+import { MiBlocking, MiFollowing } from '@/models/social-models.js';
+import type { MiFollowRequest, MiMuting, MiRenoteMuting, MiUserList, MiUserListMembership } from '@/models/social-models.js';
+import type { MiRegistrationTicket } from '@/models/moderation-models.js';
 import type { MiLocalUser, MiUser } from '@/models/User.js';
-import type { MiUserList } from '@/models/UserList.js';
-import type { MiUserListMembership } from '@/models/UserListMembership.js';
 import { MiUserProfile } from '@/models/UserProfile.js';
 import { UserEntityService } from './UserEntityService.js';
 import { groupBy, isoIdDate, loadEntity, packUsersToMap, resolveEntitiesById } from './entity-helpers.js';

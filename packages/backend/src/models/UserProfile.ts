@@ -3,373 +3,83 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Entity, Column, Index, OneToOne, JoinColumn, PrimaryColumn } from 'typeorm';
-import { obsoleteNotificationTypes, followingVisibilities, followersVisibilities, notificationTypes } from '@/types.js';
-import { id } from './util/id.js';
+import { Column, Entity, Index } from 'typeorm';
+import { followingVisibilities, followersVisibilities, notificationTypes } from '@/types.js';
+import { bool, colIdN, en, fkOne, intN, jsonb, pkId, vc, vcArr, vcN } from './util/columns.js';
+import { MiPage } from './content-models.js';
 import { MiUser } from './User.js';
-import { MiPage } from './Page.js';
-import { MiUserList } from './UserList.js';
+import type { MiUserList } from './social-models.js';
 
 @Entity('user_profile')
 @Index('IDX_fcb770976ff8240af5799e3ffc', { synchronize: false })
 export class MiUserProfile {
-	@PrimaryColumn(id())
-	public userId: MiUser['id'];
-
-	@OneToOne(() => MiUser, {
-		onDelete: 'CASCADE',
-	})
-	@JoinColumn()
-	public user: MiUser | null;
-
-	@Column('varchar', {
-		length: 128, nullable: true,
-		comment: 'The location of the User.',
-	})
-	public location: string | null;
-
-	@Column('char', {
-		length: 10, nullable: true,
-		comment: 'The birthday (YYYY-MM-DD) of the User.',
-	})
-	public birthday: string | null;
-
-	@Column('varchar', {
-		length: 2048, nullable: true,
-		comment: 'The description (bio) of the User.',
-	})
-	public description: string | null;
-
-	@Column('varchar', {
-		length: 256, nullable: true,
-	})
-	public followedMessage: string | null;
-
-	@Column('jsonb', {
-		default: [],
-	})
-	public fields: {
-		name: string;
-		value: string;
-	}[];
-
-	@Column('varchar', {
-		array: true,
-		default: '{}',
-	})
-	public verifiedLinks: string[];
-
-	@Column('varchar', {
-		length: 32, nullable: true,
-	})
-	public lang: string | null;
-
-	@Column('varchar', {
-		length: 512, nullable: true,
-		comment: 'Remote URL of the user.',
-	})
-	public url: string | null;
-
-	@Column('varchar', {
-		length: 128, nullable: true,
-		comment: 'The email address of the User.',
-	})
-	public email: string | null;
-
-	@Column('varchar', {
-		length: 128, nullable: true,
-	})
-	public emailVerifyCode: string | null;
-
-	@Column('boolean', {
-		default: false,
-	})
-	public emailVerified: boolean;
-
-	@Column('jsonb', {
-		default: ['follow', 'receiveFollowRequest'],
-	})
-	public emailNotificationTypes: string[];
-
-	@Column('boolean', {
-		default: true,
-	})
-	public publicReactions: boolean;
-
-	@Column('enum', {
-		enum: followingVisibilities,
-		default: 'public',
-	})
-	public followingVisibility: typeof followingVisibilities[number];
-
-	@Column('enum', {
-		enum: followersVisibilities,
-		default: 'public',
-	})
-	public followersVisibility: typeof followersVisibilities[number];
-
-	@Column('varchar', {
-		length: 128, nullable: true,
-	})
-	public twoFactorTempSecret: string | null;
-
-	@Column('varchar', {
-		length: 128, nullable: true,
-	})
-	public twoFactorSecret: string | null;
-
-	@Column('varchar', {
-		nullable: true, array: true,
-	})
-	public twoFactorBackupSecret: string[] | null;
-
-	@Column('boolean', {
-		default: false,
-	})
-	public twoFactorEnabled: boolean;
-
-	@Column('boolean', {
-		default: false,
-	})
-	public securityKeysAvailable: boolean;
-
-	@Column('boolean', {
-		default: false,
-	})
-	public usePasswordLessLogin: boolean;
-
-	@Column('varchar', {
-		length: 128, nullable: true,
-		comment: 'The password hash of the User. It will be null if the origin of the user is remote.',
-	})
-	public password: string | null;
-
-	@Column('varchar', {
-		length: 8192, default: '',
-	})
-	public moderationNote: string | null;
-
-	@Column('jsonb', {
-		default: {},
-		comment: 'The client-specific data of the User.',
-	})
-	public clientData: Record<string, any>;
-
-	@Column('jsonb', {
-		default: {},
-		comment: 'The room data of the User.',
-	})
-	public room: Record<string, any>;
-
-	@Column('boolean', {
-		default: false,
-	})
-	public autoAcceptFollowed: boolean;
-
-	@Column('integer', { nullable: true })
-	public followApprovalLocalSeconds: number | null;
-
-	@Column('integer', { nullable: true })
-	public followApprovalRemoteSeconds: number | null;
-
-	@Column('boolean', {
-		default: false,
-		comment: 'Whether reject index by crawler.',
-	})
-	public noCrawle: boolean;
-
-	@Column('boolean', {
-		default: true,
-	})
-	public preventAiLearning: boolean;
-
-	@Column('boolean', {
-		default: false,
-	})
-	public alwaysMarkNsfw: boolean;
-
-	@Column('boolean', {
-		default: false,
-	})
-	public autoSensitive: boolean;
-
-	@Column('boolean', {
-		default: false,
-	})
-	public carefulBot: boolean;
-
-	@Column('boolean', {
-		default: true,
-	})
-	public injectFeaturedNote: boolean;
-
-	@Column('boolean', {
-		default: true,
-	})
-	public receiveAnnouncementEmail: boolean;
-
-	@Column({
-		...id(),
-		nullable: true,
-	})
-	public pinnedPageId: MiPage['id'] | null;
-
-	@OneToOne(() => MiPage, {
-		onDelete: 'SET NULL',
-	})
-	@JoinColumn()
-	public pinnedPage: MiPage | null;
-
-	@Index()
-	@Column('boolean', {
-		default: false, select: false,
-	})
-	public enableWordMute: boolean;
-
-	@Column('jsonb', {
-		default: [],
-	})
-	public mutedWords: (string[] | string)[];
-
-	@Column('jsonb', {
-		default: [],
-	})
-	public hardMutedWords: (string[] | string)[];
-
-	@Column('jsonb', {
-		default: [],
-		comment: 'List of instances muted by the user.',
-	})
-	public mutedInstances: string[];
-
-	@Column('jsonb', {
-		default: {},
-	})
-	public notificationRecieveConfig: {
-		[notificationType in typeof notificationTypes[number]]?: {
-			type: 'all';
-		} | {
-			type: 'never';
-		} | {
-			type: 'following';
-		} | {
-			type: 'follower';
-		} | {
-			type: 'mutualFollow';
-		} | {
-			type: 'followingOrFollower';
-		} | {
-			type: 'list';
-			userListId: MiUserList['id'];
-		};
+	@pkId() public userId: MiUser['id'];
+	@fkOne(() => MiUser) public user: MiUser | null;
+	@vcN(128, { comment: 'The location of the User.' }) public location: string | null;
+	@Column('char', { length: 10, nullable: true, comment: 'The birthday (YYYY-MM-DD) of the User.' }) public birthday: string | null;
+	@vcN(2048, { comment: 'The description (bio) of the User.' }) public description: string | null;
+	@vcN(256) public followedMessage: string | null;
+	@jsonb([]) public fields: { name: string; value: string }[];
+	@vcArr() public verifiedLinks: string[];
+	@vcN(32) public lang: string | null;
+	@vcN(512, { comment: 'Remote URL of the user.' }) public url: string | null;
+	@vcN(128, { comment: 'The email address of the User.' }) public email: string | null;
+	@vcN(128) public emailVerifyCode: string | null;
+	@bool(false) public emailVerified: boolean;
+	@jsonb(['follow', 'receiveFollowRequest']) public emailNotificationTypes: string[];
+	@bool(true) public publicReactions: boolean;
+	@en(followingVisibilities, { default: 'public' }) public followingVisibility: typeof followingVisibilities[number];
+	@en(followersVisibilities, { default: 'public' }) public followersVisibility: typeof followersVisibilities[number];
+	@vcN(128) public twoFactorTempSecret: string | null;
+	@vcN(128) public twoFactorSecret: string | null;
+	@vc(undefined, { nullable: true, array: true }) public twoFactorBackupSecret: string[] | null;
+	@bool(false) public twoFactorEnabled: boolean;
+	@bool(false) public securityKeysAvailable: boolean;
+	@bool(false) public usePasswordLessLogin: boolean;
+	@vcN(128, { comment: 'The password hash of the User. It will be null if the origin of the user is remote.' }) public password: string | null;
+	@vc(8192, { default: '' }) public moderationNote: string | null;
+	@jsonb({}, { comment: 'The client-specific data of the User.' }) public clientData: Record<string, any>;
+	@jsonb({}, { comment: 'The room data of the User.' }) public room: Record<string, any>;
+	@bool(false) public autoAcceptFollowed: boolean;
+	@intN() public followApprovalLocalSeconds: number | null;
+	@intN() public followApprovalRemoteSeconds: number | null;
+	@bool(false, { comment: 'Whether reject index by crawler.' }) public noCrawle: boolean;
+	@bool(true) public preventAiLearning: boolean;
+	@bool(false) public alwaysMarkNsfw: boolean;
+	@bool(false) public autoSensitive: boolean;
+	@bool(false) public carefulBot: boolean;
+	@bool(true) public injectFeaturedNote: boolean;
+	@bool(true) public receiveAnnouncementEmail: boolean;
+	@colIdN() public pinnedPageId: MiPage['id'] | null;
+	@fkOne(() => MiPage, { onDelete: 'SET NULL' }) public pinnedPage: MiPage | null;
+	@bool(false, { idx: true, select: false }) public enableWordMute: boolean;
+	@jsonb([]) public mutedWords: (string[] | string)[];
+	@jsonb([]) public hardMutedWords: (string[] | string)[];
+	@jsonb([], { comment: 'List of instances muted by the user.' }) public mutedInstances: string[];
+	@jsonb({}) public notificationRecieveConfig: {
+		[notificationType in typeof notificationTypes[number]]?:
+			| { type: 'all' | 'never' | 'following' | 'follower' | 'mutualFollow' | 'followingOrFollower' }
+			| { type: 'list'; userListId: MiUserList['id'] };
 	};
+	@vcArr(32) public loggedInDates: string[];
+	@jsonb([]) public achievements: { name: typeof ACHIEVEMENT_TYPES[number]; unlockedAt: number }[];
+	@vcN(128, { idx: true, comment: '[Denormalized]' }) public userHost: string | null;
 
-	@Column('varchar', {
-		length: 32, array: true, default: '{}',
-	})
-	public loggedInDates: string[];
-
-	@Column('jsonb', {
-		default: [],
-	})
-	public achievements: {
-		name: typeof ACHIEVEMENT_TYPES[number];
-		unlockedAt: number;
-	}[];
-
-	@Index()
-	@Column('varchar', {
-		length: 128, nullable: true,
-		comment: '[Denormalized]',
-	})
-	public userHost: string | null;
-
-	constructor(data: Partial<MiUserProfile>) {
-		if (data == null) return;
-
-		for (const [k, v] of Object.entries(data)) {
-			(this as any)[k] = v;
-		}
-	}
+	constructor(data: Partial<MiUserProfile>) { if (data) Object.assign(this, data); }
 }
 
 export const ACHIEVEMENT_TYPES = [
-	'notes1',
-	'notes10',
-	'notes100',
-	'notes500',
-	'notes1000',
-	'notes5000',
-	'notes10000',
-	'notes20000',
-	'notes30000',
-	'notes40000',
-	'notes50000',
-	'notes60000',
-	'notes70000',
-	'notes80000',
-	'notes90000',
-	'notes100000',
-	'login3',
-	'login7',
-	'login15',
-	'login30',
-	'login60',
-	'login100',
-	'login200',
-	'login300',
-	'login400',
-	'login500',
-	'login600',
-	'login700',
-	'login800',
-	'login900',
-	'login1000',
-	'passedSinceAccountCreated1',
-	'passedSinceAccountCreated2',
-	'passedSinceAccountCreated3',
-	'loggedInOnBirthday',
-	'loggedInOnNewYearsDay',
-	'noteClipped1',
-	'noteFavorited1',
-	'myNoteFavorited1',
-	'profileFilled',
-	'markedAsCat',
-	'following1',
-	'following10',
-	'following50',
-	'following100',
-	'following300',
-	'followers1',
-	'followers10',
-	'followers50',
-	'followers100',
-	'followers300',
-	'followers500',
-	'followers1000',
-	'collectAchievements30',
-	'viewAchievements3min',
-	'iLoveMisskey',
-	'foundTreasure',
-	'client30min',
-	'client60min',
-	'noteDeletedWithin1min',
-	'postedAtLateNight',
-	'postedAt0min0sec',
-	'selfQuote',
-	'htl20npm',
-	'viewInstanceChart',
-	'outputHelloWorldOnScratchpad',
-	'open3windows',
-	'driveFolderCircularReference',
-	'reactWithoutRead',
-	'clickedClickHere',
-	'justPlainLucky',
-	'setNameToSyuilo',
-	'cookieClicked',
-	'brainDiver',
-	'smashTestNotificationButton',
-	'tutorialCompleted',
-	'bubbleGameExplodingHead',
-	'bubbleGameDoubleExplodingHead',
+	'notes1', 'notes10', 'notes100', 'notes500', 'notes1000', 'notes5000', 'notes10000', 'notes20000',
+	'notes30000', 'notes40000', 'notes50000', 'notes60000', 'notes70000', 'notes80000', 'notes90000', 'notes100000',
+	'login3', 'login7', 'login15', 'login30', 'login60', 'login100', 'login200', 'login300',
+	'login400', 'login500', 'login600', 'login700', 'login800', 'login900', 'login1000',
+	'passedSinceAccountCreated1', 'passedSinceAccountCreated2', 'passedSinceAccountCreated3',
+	'loggedInOnBirthday', 'loggedInOnNewYearsDay', 'noteClipped1', 'noteFavorited1', 'myNoteFavorited1',
+	'profileFilled', 'markedAsCat', 'following1', 'following10', 'following50', 'following100', 'following300',
+	'followers1', 'followers10', 'followers50', 'followers100', 'followers300', 'followers500', 'followers1000',
+	'collectAchievements30', 'viewAchievements3min', 'iLoveMisskey', 'foundTreasure', 'client30min', 'client60min',
+	'noteDeletedWithin1min', 'postedAtLateNight', 'postedAt0min0sec', 'selfQuote', 'htl20npm', 'viewInstanceChart',
+	'outputHelloWorldOnScratchpad', 'open3windows', 'driveFolderCircularReference', 'reactWithoutRead',
+	'clickedClickHere', 'justPlainLucky', 'setNameToSyuilo', 'cookieClicked', 'brainDiver',
+	'smashTestNotificationButton', 'tutorialCompleted', 'bubbleGameExplodingHead', 'bubbleGameDoubleExplodingHead',
 ] as const;
