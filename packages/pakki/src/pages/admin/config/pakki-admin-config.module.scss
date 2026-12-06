@@ -1,0 +1,262 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.subCaption {
+	font-size: 0.85em;
+	color: color-mix(in srgb, var(--MI_THEME-fg) 75%, transparent);
+	overflow-wrap: anywhere;
+}
+
+.subCaptionList {
+	padding-left: 20px;
+	margin: 4px 0;
+}
+
+.modifiedBadge {
+	margin-left: 0.7em;
+	font-size: 65%;
+	padding: 2px 4px;
+	color: var(--MI_THEME-warn);
+	border: solid 1px var(--MI_THEME-warn);
+	border-radius: 4px;
+	vertical-align: top;
+}
+
+.betaBadge {
+	margin-left: 0.7em;
+	font-size: 65%;
+	padding: 2px 4px;
+	color: var(--MI_THEME-accent);
+	border: solid 1px var(--MI_THEME-accent);
+	border-radius: 4px;
+	vertical-align: top;
+}
+
+.metadataRoot {
+	container-type: inline-size;
+	min-width: 0;
+}
+
+.deliverItem {
+	display: flex;
+	padding: 10px;
+	align-items: flex-end;
+	gap: 8px;
+	border-radius: 8px;
+	min-width: 0;
+
+	@container (max-width: 452px) {
+		align-items: center;
+	}
+}
+
+.deliverRemoveBtn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	flex-shrink: 0;
+	border: none;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--MI_THEME-error, #ff2a2a);
+	cursor: pointer;
+	transition: opacity 140ms var(--pakki-ease-out, ease-out);
+
+	&:hover,
+	&:focus-visible {
+		opacity: 0.7;
+	}
+}
+
+.deliverForm {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.stickyFooter {
+	background: color-mix(in srgb, var(--MI_THEME-bg) 82%, transparent);
+	-webkit-backdrop-filter: var(--MI-blur, blur(15px));
+	backdrop-filter: var(--MI-blur, blur(15px));
+	border-top: 1px solid var(--MI_THEME-divider);
+}
+
+.ruleItem {
+	display: block;
+	color: var(--MI_THEME-navFg, var(--MI_THEME-fg));
+	min-width: 0;
+}
+
+.ruleHeader {
+	display: flex;
+	margin-bottom: 8px;
+	align-items: center;
+}
+
+.ruleNumber {
+	display: flex;
+	background-color: var(--MI_THEME-accentedBg);
+	color: var(--MI_THEME-accent);
+	font-size: 14px;
+	font-weight: 700;
+	width: 28px;
+	height: 28px;
+	align-items: center;
+	justify-content: center;
+	border-radius: 999px;
+	margin-right: 8px;
+	flex-shrink: 0;
+	font-variant-numeric: tabular-nums;
+}
+
+.ruleHandle {
+	display: flex;
+	width: 40px;
+	height: 40px;
+	align-items: center;
+	justify-content: center;
+	cursor: move;
+	flex-shrink: 0;
+}
+
+.ruleRemove {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 40px;
+	height: 40px;
+	color: var(--MI_THEME-error, #ef4444);
+	margin-left: auto;
+	border-radius: 6px;
+	flex-shrink: 0;
+
+	&:hover {
+		background: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.05));
+	}
+}
+
+.commandsRow {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+}
+
+.captchaInfoMsg {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.relayCard {
+	padding: 16px;
+	min-width: 0;
+}
+
+.relayInbox {
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.relayStatusRow {
+	display: flex;
+	align-items: center;
+	margin: 8px 0;
+	min-width: 0;
+}
+
+.relayStatusIcon {
+	width: 1em;
+	margin-right: 0.75em;
+	flex-shrink: 0;
+}
+
+.switchPanel {
+	padding: 16px;
+	min-width: 0;
+}
+
+.webhookSuffixTime {
+	margin-right: 8px;
+}
+
+.wizardSummaryRow {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.wizardSummaryKey {
+	font-weight: 700;
+}
+
+.wizardSummaryValue {
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+
+.wizardFooterCenter {
+	display: flex;
+	justify-content: center;
+	width: 100%;
+}
+
+.pageSpacer {
+	--MI_SPACER-w: 700px;
+	--MI_SPACER-min: 16px;
+	--MI_SPACER-max: 32px;
+}
+
+.pageSpacerWide {
+	--MI_SPACER-w: 800px;
+	--MI_SPACER-min: 16px;
+	--MI_SPACER-max: 32px;
+}
+
+.pageSpacerWebhook {
+	--MI_SPACER-w: 900px;
+	--MI_SPACER-min: 16px;
+	--MI_SPACER-max: 32px;
+}
+
+.footerSpacer {
+	--MI_SPACER-w: 700px;
+	--MI_SPACER-min: 16px;
+	--MI_SPACER-max: 16px;
+}
+
+.wizardSpacer {
+	--MI_SPACER-min: 20px;
+	--MI_SPACER-max: 28px;
+}
+
+.splitMobileSafe {
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+}
+
+.splitMobileSafeNarrow {
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+}
+
+.splitMobileSafeWide {
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+}
+
+.stateBox {
+	padding: 24px 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.deliverRemoveBtn {
+		transition: none;
+	}
+}
