@@ -211,7 +211,7 @@
 	color: var(--pakki-fg-muted);
 	font-family: inherit;
 	font-size: 14px;
-	font-weight: 500;
+	font-weight: 600;
 	white-space: nowrap;
 	cursor: pointer;
 	-webkit-tap-highlight-color: transparent;
@@ -230,7 +230,7 @@
 
 	&.tabButtonActive {
 		color: var(--MI_THEME-fgHighlighted);
-		font-weight: 700;
+		font-weight: 600;
 	}
 }
 
@@ -246,9 +246,9 @@
 	background: var(--pakki-surface-nested);
 	box-shadow: var(--pakki-shadow-segment);
 	transition:
-		transform 180ms var(--pakki-ease-out),
-		width 180ms var(--pakki-ease-out),
-		opacity var(--pakki-dur-fast, 140ms) var(--pakki-ease-out);
+		transform 180ms var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+		width 180ms var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+		opacity var(--pakki-dur-fast, 140ms) var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 	pointer-events: none;
 }
 

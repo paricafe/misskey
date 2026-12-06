@@ -241,7 +241,7 @@
 	z-index: 1;
 	height: 32px;
 	padding: 0 12px;
-	font-weight: normal;
+	font-weight: 600;
 	border-radius: var(--pakki-radius-sm);
 	corner-shape: var(--pakki-corner);
 	color: var(--pakki-fg-muted);
@@ -266,7 +266,7 @@
 	&.tabBtnActive {
 		background: var(--pakki-surface-nested);
 		color: var(--MI_THEME-fgHighlighted);
-		font-weight: 700;
+		font-weight: 600;
 		box-shadow: var(--pakki-shadow-segment);
 		opacity: 1;
 	}
@@ -289,9 +289,9 @@
 	background: var(--pakki-surface-nested);
 	box-shadow: var(--pakki-shadow-segment);
 	transition:
-		transform 180ms var(--pakki-ease-out),
-		width 180ms var(--pakki-ease-out),
-		opacity var(--pakki-dur-fast, 140ms) var(--pakki-ease-out);
+		transform 180ms var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+		width 180ms var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+		opacity var(--pakki-dur-fast, 140ms) var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 	pointer-events: none;
 }
 
