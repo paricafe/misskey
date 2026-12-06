@@ -262,7 +262,7 @@ onUnmounted(() => {
 	}
 
 	> .icon {
-		transition: transform .25s;
+		transition: transform var(--MI-dur-normal) var(--MI-ease-out);
 
 		&.refresh {
 			transform: rotate(180deg);

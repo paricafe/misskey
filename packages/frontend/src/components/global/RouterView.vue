@@ -63,10 +63,25 @@ router.useListener('change', ({ resolved }) => {
 </script>
 
 <style lang="scss" module>
+@keyframes pageEnter {
+	from {
+		opacity: 0;
+		transform: translate3d(0, 4px, 0);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0);
+	}
+}
+
 .root {
 	height: 100%;
 	background-color: var(--MI_THEME-bg);
 
 	contain: size style paint !important;
+
+	> * {
+		animation: pageEnter var(--MI-dur-fast) var(--MI-ease-out);
+	}
 }
 </style>

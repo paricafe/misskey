@@ -82,14 +82,14 @@ const props = defineProps<{
 .animLine {
 	stroke-dasharray: 1;
 	stroke-dashoffset: 1;
-	animation: line var(--duration, 0.5s) cubic-bezier(0,0,.25,1) 1 forwards;
+	animation: line var(--duration, 0.5s) var(--MI-ease-out) 1 forwards;
 	animation-delay: var(--delay, 0s);
 }
 
 .animCircle {
 	stroke-dasharray: 1;
 	stroke-dashoffset: 1;
-	animation: line var(--duration, 0.5s) cubic-bezier(0,0,.25,1) 1 forwards;
+	animation: line var(--duration, 0.5s) var(--MI-ease-out) 1 forwards;
 	animation-delay: var(--delay, 0s);
 	transform-origin: center;
 	transform: rotate(-90deg);
@@ -104,7 +104,7 @@ const props = defineProps<{
 
 .animFade {
 	opacity: 0;
-	animation: fade-in var(--duration, 0.5s) cubic-bezier(0,0,.25,1) 1 forwards;
+	animation: fade-in var(--duration, 0.5s) var(--MI-ease-out) 1 forwards;
 	animation-delay: var(--delay, 0s);
 }
 

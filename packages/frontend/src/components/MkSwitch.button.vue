@@ -57,7 +57,7 @@ const toggle = () => {
 	border: solid 1px var(--MI_THEME-switchOffBg);
 	border-radius: 999px;
 	cursor: pointer;
-	transition: inherit;
+	transition: background-color var(--MI-dur-fast) var(--MI-ease-out), border-color var(--MI-dur-fast) var(--MI-ease-out);
 	user-select: none;
 }
 
@@ -74,19 +74,20 @@ const toggle = () => {
 	position: absolute;
 	box-sizing: border-box;
 	top: 3px;
+	left: 3px;
 	width: calc(var(--height) - 6px);
 	height: calc(var(--height) - 6px);
 	border-radius: 999px;
-	transition: all 0.2s ease;
+	transform: translateX(0);
+	transition: transform var(--MI-dur-normal) var(--MI-ease-spring), background-color var(--MI-dur-fast) var(--MI-ease-out);
 
 	&:not(.knobChecked) {
-		left: 3px;
 		background: var(--MI_THEME-switchOffFg);
 	}
 }
 
 .knobChecked {
-	left: calc(calc(100% - var(--height)) + 3px);
+	transform: translateX(calc(var(--height) * 0.6 - 2px));
 	background: var(--MI_THEME-switchOnFg);
 }
 </style>

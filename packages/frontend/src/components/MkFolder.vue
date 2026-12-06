@@ -20,8 +20,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<div :class="$style.headerRight">
 					<span :class="$style.headerRightText"><slot name="suffix"></slot></span>
 					<i v-if="asPage" class="ti ti-chevron-right icon"></i>
-					<i v-else-if="opened" class="ti ti-chevron-up icon"></i>
-					<i v-else class="ti ti-chevron-down icon"></i>
+					<i v-else class="ti ti-chevron-down icon" :class="[$style.chevron, { [$style.chevronOpened]: opened }]"></i>
 				</div>
 			</button>
 		</template>
@@ -210,7 +209,7 @@ watch(opened, (isOpened) => {
 .transition_toggle_enterActive,
 .transition_toggle_leaveActive {
 	overflow-y: hidden;
-	transition: opacity 0.3s, height 0.3s;
+	transition: opacity var(--MI-dur-normal) var(--MI-ease-out), height var(--MI-dur-normal) var(--MI-ease-out);
 }
 
 @supports (interpolate-size: allow-keywords) {
@@ -229,6 +228,15 @@ watch(opened, (isOpened) => {
 	opacity: 0;
 }
 
+.chevron {
+	display: inline-block;
+	transition: transform var(--MI-dur-fast) var(--MI-ease-out);
+}
+
+.chevronOpened {
+	transform: rotate(180deg);
+}
+
 .root {
 	display: block;
 }
@@ -243,7 +251,7 @@ watch(opened, (isOpened) => {
 	-webkit-backdrop-filter: var(--MI-blur, blur(15px));
 	backdrop-filter: var(--MI-blur, blur(15px));
 	border-radius: 6px;
-	transition: border-radius 0.3s;
+	transition: border-radius var(--MI-dur-normal) var(--MI-ease-out), background-color var(--MI-dur-fast) var(--MI-ease-out), color var(--MI-dur-fast) var(--MI-ease-out);
 
 	&:hover {
 		text-decoration: none;

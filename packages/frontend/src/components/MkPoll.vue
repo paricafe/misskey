@@ -7,7 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <div :class="{ [$style.done]: closed || isVoted }">
 	<ul :class="$style.choices">
 		<li v-for="(choice, i) in choices" :key="i" :class="$style.choice" @click.stop="vote(i)">
-			<div :class="$style.bg" :style="{ 'width': `${showResult ? (choice.votes / total * 100) : 0}%` }"></div>
+			<div :class="$style.bg" :style="{ transform: `scaleX(${showResult && total > 0 ? choice.votes / total : 0})` }"></div>
 			<span :class="$style.fg">
 				<template v-if="choice.isVoted"><i class="ti ti-check" style="margin-right: 4px; color: var(--MI_THEME-accent);"></i></template>
 				<Mfm :text="choice.text" :plain="true" :author="author" :emojiUrls="emojiUrls"/>
@@ -130,16 +130,19 @@ const vote = async (id: number) => {
 	border-radius: 4px;
 	overflow: clip;
 	cursor: pointer;
+	transition: background-color var(--MI-dur-fast) var(--MI-ease-out);
 }
 
 .bg {
 	position: absolute;
 	top: 0;
 	left: 0;
+	width: 100%;
 	height: 100%;
+	transform-origin: left center;
 	background: var(--MI_THEME-accent);
 	background: linear-gradient(90deg,var(--MI_THEME-buttonGradateA),var(--MI_THEME-buttonGradateB));
-	transition: width 1s ease;
+	transition: transform var(--MI-dur-slow) var(--MI-ease-out);
 }
 
 .fg {

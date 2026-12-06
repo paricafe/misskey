@@ -83,13 +83,13 @@ function onMousedown(evt: MouseEvent) {
 <style lang="scss" module>
 .transition_fade_enterActive,
 .transition_fade_leaveActive {
-	transition: opacity 0.3s cubic-bezier(0.16, 1, 0.3, 1), transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+	transition: opacity var(--MI-dur-fast) var(--MI-ease-out), transform var(--MI-dur-fast) var(--MI-ease-out);
 	transform-origin: left top;
 }
 .transition_fade_enterFrom,
 .transition_fade_leaveTo {
 	opacity: 0;
-	transform: scale(0.9);
+	transform: scale(0.94);
 }
 
 .root {

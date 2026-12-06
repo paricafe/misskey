@@ -224,7 +224,7 @@ onUnmounted(() => {
 	}
 
 	&.animate {
-		transition: opacity 0.2s ease;
+		transition: opacity var(--MI-dur-fast) var(--MI-ease-out);
 	}
 }
 
@@ -241,7 +241,7 @@ onUnmounted(() => {
 	overflow: hidden;
 
 	&.animate {
-		transition: width .15s linear, padding-left .15s linear;
+		transition: width var(--MI-dur-fast) var(--MI-ease-out), padding-left var(--MI-dur-fast) var(--MI-ease-out);
 	}
 }
 
@@ -255,7 +255,7 @@ onUnmounted(() => {
 	pointer-events: none;
 
 	&.animate {
-		transition: width 0.15s ease, left 0.15s ease;
+		transition: width var(--MI-dur-normal) var(--MI-ease-out), left var(--MI-dur-normal) var(--MI-ease-out);
 	}
 
 	&.tabHighlightUpper {

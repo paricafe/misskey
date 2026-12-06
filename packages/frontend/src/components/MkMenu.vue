@@ -651,6 +651,7 @@ function guardMouseMove(ev: MouseEvent) {
 	text-overflow: ellipsis;
 	text-decoration: none !important;
 	color: var(--menuFg, var(--MI_THEME-fg));
+	transition: color var(--MI-dur-instant) var(--MI-ease-out);
 
 	&::before {
 		content: "";
@@ -664,6 +665,7 @@ function guardMouseMove(ev: MouseEvent) {
 		width: calc(100% - 16px);
 		height: 100%;
 		border-radius: 6px;
+		transition: background-color var(--MI-dur-instant) var(--MI-ease-out);
 	}
 
 	&:focus-visible {

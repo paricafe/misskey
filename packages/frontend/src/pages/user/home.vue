@@ -377,14 +377,16 @@ onDeactivated(disposeBannerParallaxResizeObserver);
 					overflow: clip;
 
 					> .banner {
+						position: relative;
+						top: calc(var(--bannerHeight, 250px) / -6);
 						width: 100%;
-						height: 100%;
+						height: calc(100% + var(--bannerHeight, 250px) / 3);
 						background-size: cover;
 						background-color: #4c5e6d;
 						background-repeat: repeat-y;
 						background-position-x: center;
 						background-position-y: 50%;
-						will-change: background-position-y;
+						will-change: transform;
 					}
 
 					> .fade {
@@ -764,10 +766,10 @@ onDeactivated(disposeBannerParallaxResizeObserver);
 
 @keyframes bannerParallaxKeyframes {
 	from {
-		background-position-y: 50%;
+		transform: translate3d(0, 0, 0);
 	}
 	to {
-		background-position-y: calc(50% + var(--bannerHeight, 250px) / 3);
+		transform: translate3d(0, calc(var(--bannerHeight, 250px) / 6), 0);
 	}
 }
 </style>

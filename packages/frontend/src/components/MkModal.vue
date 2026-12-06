@@ -350,12 +350,12 @@ defineExpose({
 .transition_send_enterActive,
 .transition_send_leaveActive {
 	> .bg {
-		transition: opacity 0.3s !important;
+		transition: opacity var(--MI-dur-normal) var(--MI-ease-out) !important;
 	}
 
 	> .content {
-    transform: translateY(0px);
-		transition: opacity 0.3s ease-in, transform 0.3s cubic-bezier(.5,-0.5,1,.5) !important;
+		transform: translate3d(0, 0, 0);
+		transition: opacity var(--MI-dur-normal) var(--MI-ease-out), transform var(--MI-dur-normal) var(--MI-ease-out) !important;
 	}
 }
 .transition_send_enterFrom,
@@ -367,19 +367,19 @@ defineExpose({
 	> .content {
 		pointer-events: none;
 		opacity: 0;
-		transform: translateY(-300px);
+		transform: translate3d(0, -300px, 0);
 	}
 }
 
 .transition_modal_enterActive,
 .transition_modal_leaveActive {
 	> .bg {
-		transition: opacity 0.2s !important;
+		transition: opacity var(--MI-dur-fast) var(--MI-ease-out) !important;
 	}
 
 	> .content {
 		transform-origin: var(--transformOrigin);
-		transition: opacity 0.2s, transform 0.2s !important;
+		transition: opacity var(--MI-dur-fast) var(--MI-ease-out), transform var(--MI-dur-normal) var(--MI-ease-spring) !important;
 	}
 }
 .transition_modal_enterFrom,
@@ -392,19 +392,19 @@ defineExpose({
 		pointer-events: none;
 		opacity: 0;
 		transform-origin: var(--transformOrigin);
-		transform: scale(0.9);
+		transform: scale(0.92);
 	}
 }
 
 .transition_modalPopup_enterActive,
 .transition_modalPopup_leaveActive {
 	> .bg {
-		transition: opacity 0.1s !important;
+		transition: opacity var(--MI-dur-instant) var(--MI-ease-out) !important;
 	}
 
 	> .content {
 		transform-origin: var(--transformOrigin);
-		transition: opacity 0.1s cubic-bezier(0, 0, 0.2, 1), transform 0.1s cubic-bezier(0, 0, 0.2, 1) !important;
+		transition: opacity var(--MI-dur-instant) var(--MI-ease-out), transform var(--MI-dur-fast) var(--MI-ease-out) !important;
 	}
 }
 .transition_modalPopup_enterFrom,
@@ -417,26 +417,26 @@ defineExpose({
 		pointer-events: none;
 		opacity: 0;
 		transform-origin: var(--transformOrigin);
-		transform: scale(0.9);
+		transform: scale(0.92);
 	}
 }
 
 .transition_modalDrawer_enterActive {
 	> .bg {
-		transition: opacity 0.2s !important;
+		transition: opacity var(--MI-dur-fast) var(--MI-ease-out) !important;
 	}
 
 	> .content {
-		transition: transform 0.2s cubic-bezier(0,.5,0,1) !important;
+		transition: transform var(--MI-dur-normal) var(--MI-ease-out) !important;
 	}
 }
 .transition_modalDrawer_leaveActive {
 	> .bg {
-		transition: opacity 0.2s !important;
+		transition: opacity var(--MI-dur-fast) var(--MI-ease-out) !important;
 	}
 
 	> .content {
-		transition: transform 0.2s cubic-bezier(0,.5,0,1) !important;
+		transition: transform var(--MI-dur-normal) var(--MI-ease-out) !important;
 	}
 }
 .transition_modalDrawer_enterFrom,
@@ -447,7 +447,7 @@ defineExpose({
 
 	> .content {
 		pointer-events: none;
-		transform: translateY(100%);
+		transform: translate3d(0, 100%, 0);
 	}
 }
 

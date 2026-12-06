@@ -184,7 +184,7 @@ function getPointerEvents() {
 .transition_menuDrawerBg_enterActive,
 .transition_menuDrawerBg_leaveActive {
 	opacity: 1;
-	transition: opacity 300ms cubic-bezier(0.23, 1, 0.32, 1);
+	transition: opacity var(--MI-dur-normal) var(--MI-ease-out);
 }
 .transition_menuDrawerBg_enterFrom,
 .transition_menuDrawerBg_leaveTo {
@@ -194,19 +194,19 @@ function getPointerEvents() {
 .transition_menuDrawer_enterActive,
 .transition_menuDrawer_leaveActive {
 	opacity: 1;
-	transform: translateX(0);
-	transition: transform 300ms cubic-bezier(0.23, 1, 0.32, 1), opacity 300ms cubic-bezier(0.23, 1, 0.32, 1);
+	transform: translate3d(0, 0, 0);
+	transition: transform var(--MI-dur-normal) var(--MI-ease-out), opacity var(--MI-dur-fast) var(--MI-ease-out);
 }
 .transition_menuDrawer_enterFrom,
 .transition_menuDrawer_leaveTo {
 	opacity: 0;
-	transform: translateX(-240px);
+	transform: translate3d(-240px, 0, 0);
 }
 
 .transition_widgetsDrawerBg_enterActive,
 .transition_widgetsDrawerBg_leaveActive {
 	opacity: 1;
-	transition: opacity 300ms cubic-bezier(0.23, 1, 0.32, 1);
+	transition: opacity var(--MI-dur-normal) var(--MI-ease-out);
 }
 .transition_widgetsDrawerBg_enterFrom,
 .transition_widgetsDrawerBg_leaveTo {
@@ -216,27 +216,27 @@ function getPointerEvents() {
 .transition_widgetsDrawer_enterActive,
 .transition_widgetsDrawer_leaveActive {
 	opacity: 1;
-	transform: translateX(0);
-	transition: transform 300ms cubic-bezier(0.23, 1, 0.32, 1), opacity 300ms cubic-bezier(0.23, 1, 0.32, 1);
+	transform: translate3d(0, 0, 0);
+	transition: transform var(--MI-dur-normal) var(--MI-ease-out), opacity var(--MI-dur-fast) var(--MI-ease-out);
 }
 .transition_widgetsDrawer_enterFrom,
 .transition_widgetsDrawer_leaveTo {
 	opacity: 0;
-	transform: translateX(310px);
+	transform: translate3d(310px, 0, 0);
 }
 
 .transition_notification_move,
 .transition_notification_enterActive,
 .transition_notification_leaveActive {
-	transition: opacity 0.3s, transform 0.3s !important;
+	transition: opacity var(--MI-dur-normal) var(--MI-ease-out), transform var(--MI-dur-normal) var(--MI-ease-spring) !important;
 }
 .transition_notification_enterFrom {
 	opacity: 0;
-	transform: translateX(var(--notificationSlideOffset, 250px));
+	transform: translate3d(var(--notificationSlideOffset, 250px), 0, 0);
 }
 .transition_notification_leaveTo {
 	opacity: 0;
-	transform: translateX(calc(-1 * var(--notificationSlideOffset, 250px)));
+	transform: translate3d(calc(-1 * var(--notificationSlideOffset, 250px)), 0, 0);
 }
 
 .menuDrawerBg {

@@ -500,13 +500,13 @@ defineExpose({
 <style lang="scss" module>
 .transition_window_enterActive,
 .transition_window_leaveActive {
-	transition: opacity 0.2s, transform 0.2s !important;
+	transition: opacity var(--MI-dur-fast) var(--MI-ease-out), transform var(--MI-dur-normal) var(--MI-ease-spring) !important;
 }
 .transition_window_enterFrom,
 .transition_window_leaveTo {
 	pointer-events: none;
 	opacity: 0;
-	transform: scale(0.9);
+	transform: scale(0.92);
 }
 
 .root {
@@ -557,6 +557,7 @@ defineExpose({
 .headerButton {
 	height: var(--height);
 	width: var(--height);
+	transition: color var(--MI-dur-fast) var(--MI-ease-out), transform var(--MI-dur-instant) var(--MI-ease-out);
 
 	&:hover {
 		color: var(--MI_THEME-fgHighlighted);

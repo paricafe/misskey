@@ -57,7 +57,7 @@ const toggle = () => {
 .root {
 	position: relative;
 	display: flex;
-	transition: all 0.2s ease;
+	transition: opacity var(--MI-dur-fast) var(--MI-ease-out);
 	user-select: none;
 
 	&:hover {
@@ -89,7 +89,7 @@ const toggle = () => {
 	margin-left: 12px;
 	margin-top: 2px;
 	display: block;
-	transition: inherit;
+	transition: color var(--MI-dur-fast) var(--MI-ease-out), opacity var(--MI-dur-fast) var(--MI-ease-out);
 	color: var(--MI_THEME-fg);
 }
 
@@ -97,7 +97,7 @@ const toggle = () => {
 	display: block;
 	line-height: 20px;
 	cursor: pointer;
-	transition: inherit;
+	transition: color var(--MI-dur-fast) var(--MI-ease-out), opacity var(--MI-dur-fast) var(--MI-ease-out);
 }
 
 .caption {

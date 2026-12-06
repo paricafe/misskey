@@ -13,8 +13,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<div :class="$style.headerSub">
 			<slot name="func" :buttonStyleClass="$style.headerButton"></slot>
 			<button v-if="foldable" :class="$style.headerButton" class="_button" @click="() => showBody = !showBody">
-				<template v-if="showBody"><i class="ti ti-chevron-up"></i></template>
-				<template v-else><i class="ti ti-chevron-down"></i></template>
+				<i class="ti ti-chevron-down" :class="[$style.chevron, { [$style.chevronOpened]: showBody }]"></i>
 			</button>
 		</div>
 	</header>
@@ -136,11 +135,20 @@ onUnmounted(() => {
 .transition_toggle_enterActive,
 .transition_toggle_leaveActive {
 	overflow-y: clip;
-	transition: opacity 0.5s, height 0.5s !important;
+	transition: opacity var(--MI-dur-normal) var(--MI-ease-out), height var(--MI-dur-normal) var(--MI-ease-out) !important;
 }
 .transition_toggle_enterFrom,
 .transition_toggle_leaveTo {
 	opacity: 0;
+}
+
+.chevron {
+	display: inline-block;
+	transition: transform var(--MI-dur-fast) var(--MI-ease-out);
+}
+
+.chevronOpened {
+	transform: rotate(180deg);
 }
 
 .root {

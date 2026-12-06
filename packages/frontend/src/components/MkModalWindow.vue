@@ -112,6 +112,7 @@ defineExpose({
 .headerButton {
 	height: var(--MI_THEME-headerHeight);
 	width: var(--MI_THEME-headerHeight);
+	transition: color var(--MI-dur-fast) var(--MI-ease-out), transform var(--MI-dur-instant) var(--MI-ease-out);
 
 	@media (max-width: 500px) {
 		height: var(--MI_THEME-headerHeightNarrow);
