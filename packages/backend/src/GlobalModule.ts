@@ -16,140 +16,77 @@ import { allSettled } from './misc/promise-tracker.js';
 import { subscribeInternalEvent } from './misc/redis-pubsub-bus.js';
 import type { Provider, OnApplicationShutdown } from '@nestjs/common';
 
-const $config: Provider = {
-	provide: DI.config,
-	useValue: loadConfig(),
-};
+type RedisConfigKey = 'redis' | 'redisForPubsub' | 'redisForTimelines' | 'redisForReactions';
 
-const $db: Provider = {
-	provide: DI.db,
-	useFactory: async (config) => {
-		try {
-			const db = createPostgresDataSource(config);
-			return await db.initialize();
-		} catch (e) {
-			console.log(e);
-			throw e;
-		}
-	},
-	inject: [DI.config],
-};
+function redisProvider(provide: symbol, configKey: RedisConfigKey, onCreate?: (client: Redis.Redis, config: Config) => void): Provider {
+	return {
+		provide,
+		useFactory: (config: Config) => {
+			const client = new Redis.Redis(config[configKey]);
+			onCreate?.(client, config);
+			return client;
+		},
+		inject: [DI.config],
+	};
+}
 
-const $meilisearch: Provider = {
-	provide: DI.meilisearch,
-	useFactory: (config: Config) => {
-		if (config.fulltextSearch?.provider === 'meilisearch') {
-			if (!config.meilisearch) {
-				throw new Error('Meilisearch is enabled but no configuration is provided');
+const CORE_PROVIDERS: Provider[] = [
+	{ provide: DI.config, useValue: loadConfig() },
+	{
+		provide: DI.db,
+		useFactory: async (config: Config) => {
+			try {
+				return await createPostgresDataSource(config).initialize();
+			} catch (e) {
+				console.log(e);
+				throw e;
 			}
-
+		},
+		inject: [DI.config],
+	},
+	{
+		provide: DI.meilisearch,
+		useFactory: (config: Config) => {
+			if (config.fulltextSearch?.provider !== 'meilisearch') return null;
+			if (!config.meilisearch) throw new Error('Meilisearch is enabled but no configuration is provided');
 			return new Meilisearch({
 				host: `${config.meilisearch.ssl ? 'https' : 'http'}://${config.meilisearch.host}:${config.meilisearch.port}`,
 				apiKey: config.meilisearch.apiKey,
 			});
-		} else {
-			return null;
-		}
+		},
+		inject: [DI.config],
 	},
-	inject: [DI.config],
-};
-
-const $redis: Provider = {
-	provide: DI.redis,
-	useFactory: (config: Config) => {
-		return new Redis.Redis(config.redis);
-	},
-	inject: [DI.config],
-};
-
-const $redisForPub: Provider = {
-	provide: DI.redisForPub,
-	useFactory: (config: Config) => {
-		const redis = new Redis.Redis(config.redisForPubsub);
-		return redis;
-	},
-	inject: [DI.config],
-};
-
-const $redisForSub: Provider = {
-	provide: DI.redisForSub,
-	useFactory: (config: Config) => {
-		const redis = new Redis.Redis(config.redisForPubsub);
-		redis.subscribe(config.host);
-		return redis;
-	},
-	inject: [DI.config],
-};
-
-const $redisForTimelines: Provider = {
-	provide: DI.redisForTimelines,
-	useFactory: (config: Config) => {
-		return new Redis.Redis(config.redisForTimelines);
-	},
-	inject: [DI.config],
-};
-
-const $redisForReactions: Provider = {
-	provide: DI.redisForReactions,
-	useFactory: (config: Config) => {
-		return new Redis.Redis(config.redisForReactions);
-	},
-	inject: [DI.config],
-};
-
-const $meta: Provider = {
-	provide: DI.meta,
-	useFactory: async (db: DataSource, redisForSub: Redis.Redis) => {
-		const meta = await db.transaction(async transactionalEntityManager => {
-			const metas = await transactionalEntityManager.find(MiMeta, {
-				order: {
-					id: 'DESC',
-				},
+	redisProvider(DI.redis, 'redis'),
+	redisProvider(DI.redisForPub, 'redisForPubsub'),
+	redisProvider(DI.redisForSub, 'redisForPubsub', (client, config) => client.subscribe(config.host)),
+	redisProvider(DI.redisForTimelines, 'redisForTimelines'),
+	redisProvider(DI.redisForReactions, 'redisForReactions'),
+	{
+		provide: DI.meta,
+		useFactory: async (db: DataSource, redisForSub: Redis.Redis) => {
+			const meta = await db.transaction(async em => {
+				const [existing] = await em.find(MiMeta, { order: { id: 'DESC' } });
+				if (existing) return existing;
+				return await em.upsert(MiMeta, { id: 'x' }, ['id'])
+					.then(x => em.findOneByOrFail(MiMeta, x.identifiers[0]));
 			});
-
-			const meta = metas[0];
-
-			if (meta) {
-				return meta;
-			} else {
-				const saved = await transactionalEntityManager
-					.upsert(
-						MiMeta,
-						{
-							id: 'x',
-						},
-						['id'],
-					)
-					.then((x) => transactionalEntityManager.findOneByOrFail(MiMeta, x.identifiers[0]));
-
-				return saved;
-			}
-		});
-
-		subscribeInternalEvent(redisForSub, ({ type, body }) => {
-			switch (type) {
-				case 'metaUpdated': {
-					for (const key in body.after) {
-						(meta as any)[key] = (body.after as any)[key];
-					}
+			subscribeInternalEvent(redisForSub, ({ type, body }) => {
+				if (type === 'metaUpdated') {
+					Object.assign(meta, body.after);
 					meta.rootUser = null;
-					break;
 				}
-				default:
-					break;
-			}
-		});
-
-		return meta;
+			});
+			return meta;
+		},
+		inject: [DI.db, DI.redisForSub],
 	},
-	inject: [DI.db, DI.redisForSub],
-};
+];
 
 @Global()
 @Module({
 	imports: [RepositoryModule],
-	providers: [$config, $db, $meta, $meilisearch, $redis, $redisForPub, $redisForSub, $redisForTimelines, $redisForReactions],
-	exports: [$config, $db, $meta, $meilisearch, $redis, $redisForPub, $redisForSub, $redisForTimelines, $redisForReactions, RepositoryModule],
+	providers: CORE_PROVIDERS,
+	exports: [...CORE_PROVIDERS, RepositoryModule],
 })
 export class GlobalModule implements OnApplicationShutdown {
 	constructor(
@@ -159,21 +96,17 @@ export class GlobalModule implements OnApplicationShutdown {
 		@Inject(DI.redisForSub) private redisForSub: Redis.Redis,
 		@Inject(DI.redisForTimelines) private redisForTimelines: Redis.Redis,
 		@Inject(DI.redisForReactions) private redisForReactions: Redis.Redis,
-	) { }
+	) {}
 
 	public async dispose(): Promise<void> {
 		await allSettled();
 		await Promise.all([
 			this.db.destroy(),
-			this.redisClient.disconnect(),
-			this.redisForPub.disconnect(),
-			this.redisForSub.disconnect(),
-			this.redisForTimelines.disconnect(),
-			this.redisForReactions.disconnect(),
+			...[this.redisClient, this.redisForPub, this.redisForSub, this.redisForTimelines, this.redisForReactions].map(r => r.disconnect()),
 		]);
 	}
 
-	async onApplicationShutdown(signal: string): Promise<void> {
+	async onApplicationShutdown(_signal: string): Promise<void> {
 		await this.dispose();
 	}
 }
