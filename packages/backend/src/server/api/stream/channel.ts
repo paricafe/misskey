@@ -22,87 +22,36 @@ export default abstract class Channel {
 	public static readonly requireCredential: boolean;
 	public static readonly kind: string | null;
 
-	protected get user() {
-		return this.connection.user;
-	}
-
-	protected get userProfile() {
-		return this.connection.userProfile;
-	}
-
-	protected get following() {
-		return this.connection.following;
-	}
-
-	protected get userIdsWhoMeMuting() {
-		return this.connection.userIdsWhoMeMuting;
-	}
-
-	protected get userIdsWhoMeMutingRenotes() {
-		return this.connection.userIdsWhoMeMutingRenotes;
-	}
-
-	protected get userIdsWhoBlockingMe() {
-		return this.connection.userIdsWhoBlockingMe;
-	}
-
-	protected get userMutedInstances() {
-		return this.connection.userMutedInstances;
-	}
-
-	protected get followingChannels() {
-		return this.connection.followingChannels;
-	}
-
-	protected get mutingChannels() {
-		return this.connection.mutingChannels;
-	}
-
-	protected get subscriber() {
-		return this.connection.subscriber;
-	}
+	protected get user() { return this.connection.user; }
+	protected get userProfile() { return this.connection.userProfile; }
+	protected get following() { return this.connection.following; }
+	protected get userIdsWhoMeMuting() { return this.connection.userIdsWhoMeMuting; }
+	protected get userIdsWhoMeMutingRenotes() { return this.connection.userIdsWhoMeMutingRenotes; }
+	protected get userIdsWhoBlockingMe() { return this.connection.userIdsWhoBlockingMe; }
+	protected get userMutedInstances() { return this.connection.userMutedInstances; }
+	protected get followingChannels() { return this.connection.followingChannels; }
+	protected get mutingChannels() { return this.connection.mutingChannels; }
+	protected get subscriber() { return this.connection.subscriber; }
 
 	protected isNoteVisibleForMe(note: Packed<'Note'>): boolean {
 		const meId = this.connection.user?.id ?? null;
-
 		if (note.visibility === 'specified') {
-			if (meId == null) {
-				return false;
-			} else if (meId === note.userId) {
-				return true;
-			} else {
-				return note.visibleUserIds?.some(id => meId === id) ?? false;
-			}
+			if (meId == null) return false;
+			return meId === note.userId || (note.visibleUserIds?.includes(meId) ?? false);
 		}
-
 		if (note.visibility === 'followers') {
-			if (meId == null) {
-				return false;
-			} else if (meId === note.userId) {
-				return true;
-			} else if (note.reply && (meId === note.reply.userId)) {
-				return true;
-			} else if (note.mentions && note.mentions.some(id => meId === id)) {
-				return true;
-			} else {
-				return Object.hasOwn(this.following, note.userId);
-			}
+			if (meId == null) return false;
+			if (meId === note.userId || note.reply?.userId === meId || note.mentions?.includes(meId)) return true;
+			return Object.hasOwn(this.following, note.userId);
 		}
-
 		return true;
 	}
 
 	protected isNoteMutedOrBlocked(note: Packed<'Note'>): boolean {
 		if (isInstanceMuted(note, this.userMutedInstances)) return true;
-
-		if (isUserRelated(note, this.userIdsWhoMeMuting)) return true;
-		if (isUserRelated(note, this.userIdsWhoBlockingMe)) return true;
-
+		if (isUserRelated(note, this.userIdsWhoMeMuting) || isUserRelated(note, this.userIdsWhoBlockingMe)) return true;
 		if (isRenotePacked(note) && !isQuotePacked(note) && this.userIdsWhoMeMutingRenotes.has(note.user.id)) return true;
-
-		if (isChannelRelated(note, this.mutingChannels)) return true;
-
-		return false;
+		return isChannelRelated(note, this.mutingChannels);
 	}
 
 	constructor(request: ChannelRequest) {
@@ -116,24 +65,17 @@ export default abstract class Channel {
 	public send(typeOrPayload: { type: string, body: JsonValue } | string, payload?: JsonValue) {
 		const type = payload === undefined ? (typeOrPayload as { type: string, body: JsonValue }).type : (typeOrPayload as string);
 		const body = payload === undefined ? (typeOrPayload as { type: string, body: JsonValue }).body : payload;
-
-		this.connection.sendMessageToWs('channel', {
-			id: this.id,
-			type: type,
-			body: body,
-		});
+		this.connection.sendMessageToWs('channel', { id: this.id, type, body });
 	}
 
 	public abstract init(params: JsonObject): Awaitable<void | boolean>;
-
 	public dispose?(): void;
-
 	public onMessage?(type: string, body: JsonValue): Awaitable<void>;
 }
 
 export interface ChannelRequest {
-	id: string,
-	connection: Connection,
+	id: string;
+	connection: Connection;
 }
 
 export interface ChannelConstructor<T extends boolean> {

@@ -9,7 +9,7 @@ import multipart from '@fastify/multipart';
 import { ModuleRef } from '@nestjs/core';
 import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
 import type { Config } from '@/config.js';
-import type { InstancesRepository, AccessTokensRepository } from '@/models/_.js';
+import type { AccessTokensRepository, InstancesRepository } from '@/models/_.js';
 import { DI } from '@/di-symbols.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { bindThis } from '@/decorators.js';
@@ -21,169 +21,84 @@ import { SigninApiService } from './SigninApiService.js';
 import { SigninWithPasskeyApiService } from './SigninWithPasskeyApiService.js';
 import type { FastifyInstance, FastifyPluginOptions } from 'fastify';
 
+type CaptchaBody = {
+	'hcaptcha-response'?: string;
+	'g-recaptcha-response'?: string;
+	'turnstile-response'?: string;
+	'm-captcha-response'?: string;
+	'testcaptcha-response'?: string;
+};
+
 @Injectable()
 export class ApiServerService {
 	constructor(
 		private moduleRef: ModuleRef,
-
-		@Inject(DI.config)
-		private config: Config,
-
-		@Inject(DI.instancesRepository)
-		private instancesRepository: InstancesRepository,
-
-		@Inject(DI.accessTokensRepository)
-		private accessTokensRepository: AccessTokensRepository,
-
+		@Inject(DI.config) private config: Config,
+		@Inject(DI.instancesRepository) private instancesRepository: InstancesRepository,
+		@Inject(DI.accessTokensRepository) private accessTokensRepository: AccessTokensRepository,
 		private userEntityService: UserEntityService,
 		private apiCallService: ApiCallService,
 		private signupApiService: SignupApiService,
 		private signinApiService: SigninApiService,
 		private signinWithPasskeyApiService: SigninWithPasskeyApiService,
-	) {
-	}
+	) {}
 
 	@bindThis
-	public createServer(fastify: FastifyInstance, options: FastifyPluginOptions, done: (err?: Error) => void) {
-		fastify.register(cors, {
-			origin: '*',
-		});
-
-		fastify.register(multipart, {
-			limits: {
-				fileSize: this.config.maxFileSize,
-				files: 1,
-			},
-		});
-
-		fastify.addHook('onRequest', (request, reply, done) => {
+	public createServer(fastify: FastifyInstance, _options: FastifyPluginOptions, done: (err?: Error) => void) {
+		fastify.register(cors, { origin: '*' });
+		fastify.register(multipart, { limits: { fileSize: this.config.maxFileSize, files: 1 } });
+		fastify.addHook('onRequest', (_request, reply, next) => {
 			reply.header('Cache-Control', 'private, max-age=0, must-revalidate');
-			done();
+			next();
 		});
 
 		const ctxProvider = this.moduleRef.get(BackendContextProvider, { strict: false }) as BackendContextProvider | undefined;
 		const resolvedCtx = typeof ctxProvider?.ensureInitialized === 'function' ? ctxProvider.ensureInitialized() : undefined;
 
 		for (const endpoint of endpoints) {
-			const endpointInstance = resolvedCtx && endpoint.create
+			const inst = resolvedCtx && endpoint.create
 				? endpoint.create(resolvedCtx)
 				: this.moduleRef.get('ep:' + endpoint.name, { strict: false });
 			const ep = {
 				name: endpoint.name,
 				meta: endpoint.meta,
 				params: endpoint.params,
-				exec: endpointInstance.exec,
-				getEtag: typeof endpointInstance.getEtag === 'function'
-					? endpointInstance.getEtag.bind(endpointInstance)
-					: undefined,
+				exec: inst.exec,
+				getEtag: typeof inst.getEtag === 'function' ? inst.getEtag.bind(inst) : undefined,
 			};
+			const requireFile = !!endpoint.meta.requireFile;
 
-			if (endpoint.meta.requireFile) {
-				fastify.route<{
-					Params: { endpoint: string; },
-					Body: Record<string, unknown>,
-					Querystring: Record<string, unknown>,
-				}>({
-					method: ['GET', 'POST'],
-					url: '/' + endpoint.name,
-					handler: async (request, reply) => {
-						if (request.method === 'GET' && !endpoint.meta.allowGet) {
-							reply.code(405);
-							reply.send();
-							return;
-						}
-
-						// Await so that any error can automatically be translated to HTTP 500
-						await this.apiCallService.handleMultipartRequest(ep, request, reply);
-						return reply;
-					},
-				});
-			} else {
-				fastify.route<{
-					Params: { endpoint: string; },
-					Body: Record<string, unknown>,
-					Querystring: Record<string, unknown>,
-				}>({
-					method: ['GET', 'POST'],
-					url: '/' + endpoint.name,
-					bodyLimit: 1024 * 1024,
-					handler: async (request, reply) => {
-						if (request.method === 'GET' && !endpoint.meta.allowGet) {
-							reply.code(405);
-							reply.send();
-							return;
-						}
-
-						// Await so that any error can automatically be translated to HTTP 500
-						await this.apiCallService.handleRequest(ep, request, reply);
-						return reply;
-					},
-				});
-			}
-		}
-
-		fastify.post<{
-			Body: {
-				username: string;
-				password: string;
-				host?: string;
-				invitationCode?: string;
-				emailAddress?: string;
-				'hcaptcha-response'?: string;
-				'g-recaptcha-response'?: string;
-				'turnstile-response'?: string;
-				'm-captcha-response'?: string;
-				'testcaptcha-response'?: string;
-			}
-		}>('/signup', (request, reply) => this.signupApiService.signup(request, reply));
-
-		fastify.post<{
-			Body: {
-				username: string;
-				password?: string;
-				token?: string;
-				credential?: AuthenticationResponseJSON;
-				'hcaptcha-response'?: string;
-				'g-recaptcha-response'?: string;
-				'turnstile-response'?: string;
-				'm-captcha-response'?: string;
-				'testcaptcha-response'?: string;
-			};
-		}>('/signin-flow', (request, reply) => this.signinApiService.signin(request, reply));
-
-		fastify.post<{
-			Body: {
-				credential?: AuthenticationResponseJSON;
-				context?: string;
-			};
-		}>('/signin-with-passkey', (request, reply) => this.signinWithPasskeyApiService.signin(request, reply));
-
-		fastify.post<{ Body: { code: string; } }>('/signup-pending', (request, reply) => this.signupApiService.signupPending(request, reply));
-
-		fastify.get('/v1/instance/peers', async (request, reply) => {
-			const instances = await this.instancesRepository.find({
-				select: { host: true },
-				where: {
-					suspensionState: 'none',
+			fastify.route<{ Params: { endpoint: string }; Body: Record<string, unknown>; Querystring: Record<string, unknown> }>({
+				method: ['GET', 'POST'],
+				url: '/' + endpoint.name,
+				...(requireFile ? {} : { bodyLimit: 1024 * 1024 }),
+				handler: async (request, reply) => {
+					if (request.method === 'GET' && !endpoint.meta.allowGet) {
+						reply.code(405).send();
+						return;
+					}
+					await (requireFile
+						? this.apiCallService.handleMultipartRequest(ep, request, reply)
+						: this.apiCallService.handleRequest(ep, request, reply));
+					return reply;
 				},
 			});
+		}
 
+		fastify.post<{ Body: CaptchaBody & { username: string; password: string; host?: string; invitationCode?: string; emailAddress?: string } }>('/signup', (req, rep) => this.signupApiService.signup(req, rep));
+		fastify.post<{ Body: CaptchaBody & { username: string; password?: string; token?: string; credential?: AuthenticationResponseJSON } }>('/signin-flow', (req, rep) => this.signinApiService.signin(req, rep));
+		fastify.post<{ Body: { credential?: AuthenticationResponseJSON; context?: string } }>('/signin-with-passkey', (req, rep) => this.signinWithPasskeyApiService.signin(req, rep));
+		fastify.post<{ Body: { code: string } }>('/signup-pending', (req, rep) => this.signupApiService.signupPending(req, rep));
+
+		fastify.get('/v1/instance/peers', async () => {
+			const instances = await this.instancesRepository.find({ select: { host: true }, where: { suspensionState: 'none' } });
 			return instances.map(instance => instance.host);
 		});
 
-		fastify.post<{ Params: { session: string; } }>('/miauth/:session/check', async (request, reply) => {
-			const token = await this.accessTokensRepository.findOneBy({
-				session: request.params.session,
-			});
-
+		fastify.post<{ Params: { session: string } }>('/miauth/:session/check', async request => {
+			const token = await this.accessTokensRepository.findOneBy({ session: request.params.session });
 			if (token && token.session != null && !token.fetched) {
-				const updated = await this.accessTokensRepository.update({
-					id: token.id,
-					fetched: false,
-				}, {
-					fetched: true,
-				});
-
+				const updated = await this.accessTokensRepository.update({ id: token.id, fetched: false }, { fetched: true });
 				if (updated.affected === 1) {
 					return {
 						ok: true,
@@ -192,30 +107,23 @@ export class ApiServerService {
 					};
 				}
 			}
-
-			return {
-				ok: false,
-			};
+			return { ok: false };
 		});
 
 		fastify.route({
 			method: ['GET', 'POST'],
 			url: '/clear-browser-cache',
 			handler: (request, reply) => {
-				if (['GET', 'POST'].includes(request.method)) {
-					reply.header('Clear-Site-Data', '"cache", "prefetchCache", "prerenderCache"');
-					reply.code(204);
-					reply.send();
+				if (request.method === 'GET' || request.method === 'POST') {
+					reply.header('Clear-Site-Data', '"cache", "prefetchCache", "prerenderCache"').code(204).send();
 				} else {
-					reply.code(405);
-					reply.send();
+					reply.code(405).send();
 				}
 			},
 		});
 
-		fastify.get('/*', (request, reply) => {
-			reply.code(404);
-			reply.send({
+		fastify.get('/*', (_request, reply) => {
+			reply.code(404).send({
 				error: {
 					message: 'Unknown API endpoint.',
 					code: 'UNKNOWN_API_ENDPOINT',

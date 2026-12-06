@@ -23,6 +23,7 @@ import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { LoggerService } from '@/core/LoggerService.js';
 import { bindThis } from '@/decorators.js';
 import { envOption } from '@/env.js';
+import { listenOnUnixSocket } from '@/boot/unix-socket.js';
 import { ActivityPubServerService } from './ActivityPubServerService.js';
 import { NodeinfoServerService } from './NodeinfoServerService.js';
 import { ApiServerService } from './api/ApiServerService.js';
@@ -35,9 +36,9 @@ import { OpenApiServerService } from './api/openapi/OpenApiServerService.js';
 import { OAuth2ProviderService } from './oauth/OAuth2ProviderService.js';
 import { makeHstsHook } from './hsts.js';
 import { registerHttpAccessLog } from './http-access-log.js';
-import { listenOnUnixSocket } from '@/boot/unix-socket.js';
 
 const _dirname = fileURLToPath(new URL('.', import.meta.url));
+const MAYBE_AP_LOOKUP_RE = /application\/activity\+json|application\/ld\+json.+activitystreams/i;
 
 @Injectable()
 export class ServerService implements OnApplicationShutdown {
@@ -46,21 +47,11 @@ export class ServerService implements OnApplicationShutdown {
 	#disposePromise?: Promise<void>;
 
 	constructor(
-		@Inject(DI.config)
-		private config: Config,
-
-		@Inject(DI.meta)
-		private meta: MiMeta,
-
-		@Inject(DI.usersRepository)
-		private usersRepository: UsersRepository,
-
-		@Inject(DI.userProfilesRepository)
-		private userProfilesRepository: UserProfilesRepository,
-
-		@Inject(DI.emojisRepository)
-		private emojisRepository: EmojisRepository,
-
+		@Inject(DI.config) private config: Config,
+		@Inject(DI.meta) private meta: MiMeta,
+		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
+		@Inject(DI.userProfilesRepository) private userProfilesRepository: UserProfilesRepository,
+		@Inject(DI.emojisRepository) private emojisRepository: EmojisRepository,
 		private userEntityService: UserEntityService,
 		private apiServerService: ApiServerService,
 		private openApiServerService: OpenApiServerService,
@@ -80,57 +71,34 @@ export class ServerService implements OnApplicationShutdown {
 
 	@bindThis
 	public async launch(): Promise<void> {
-		const fastify = Fastify({
-			trustProxy: this.config.trustProxy,
-			logger: false,
-		});
+		const fastify = Fastify({ trustProxy: this.config.trustProxy, logger: false });
 		this.#fastify = fastify;
 		registerHttpAccessLog(fastify);
 
 		if (this.config.url.startsWith('https') && !this.config.disableHsts) {
-			const preload = this.config.hstsPreload;
-			const host = new URL(this.config.url).host;
-			fastify.addHook('onRequest', makeHstsHook(host, preload));
+			fastify.addHook('onRequest', makeHstsHook(new URL(this.config.url).host, this.config.hstsPreload));
 		}
 
 		if (envOption.enableCrossOriginIsolation) {
-			fastify.addHook('onRequest', (request, reply, done) => {
+			fastify.addHook('onRequest', (_request, reply, done) => {
 				reply.header('Cross-Origin-Opener-Policy', 'same-origin');
 				reply.header('Cross-Origin-Embedder-Policy', 'credentialless');
 				done();
 			});
 		}
 
-		await fastify.register(fastifyRawBody, {
-			global: false,
-			encoding: null,
-			runFirst: true,
-		});
-
-		fastify.register(fastifyStatic, {
-			root: _dirname,
-			serve: false,
-		});
+		await fastify.register(fastifyRawBody, { global: false, encoding: null, runFirst: true });
+		fastify.register(fastifyStatic, { root: _dirname, serve: false });
 
 		if (!this.meta.allowExternalApRedirect) {
-			const maybeApLookupRegex = /application\/activity\+json|application\/ld\+json.+activitystreams/i;
 			fastify.addHook('onSend', (request, reply, _, done) => {
 				const location = reply.getHeader('location');
-				if (reply.statusCode < 300 || reply.statusCode >= 400 || typeof location !== 'string') {
+				if (reply.statusCode < 300 || reply.statusCode >= 400 || typeof location !== 'string' || !MAYBE_AP_LOOKUP_RE.test(request.headers.accept ?? '')) {
 					done();
 					return;
 				}
-
-				if (!maybeApLookupRegex.test(request.headers.accept ?? '')) {
-					done();
-					return;
-				}
-
 				const effectiveLocation = process.env.NODE_ENV === 'production' ? location : location.replace(/^http:\/\//, 'https://');
-				if (effectiveLocation.startsWith(`https://${this.config.host}/`)) {
-					done();
-					return;
-				}
+				if (effectiveLocation.startsWith(`https://${this.config.host}/`)) { done(); return; }
 
 				reply.status(406);
 				reply.removeHeader('location');
@@ -152,13 +120,8 @@ export class ServerService implements OnApplicationShutdown {
 		fastify.register(this.wellKnownServerService.createServer);
 		if (this.config.enableMastodonApi) {
 			const store = await createPostgresStore({
-				host: this.config.db.host,
-				port: this.config.db.port,
-				database: this.config.db.db,
-				user: this.config.db.user,
-				password: this.config.db.pass,
-				max: 5,
-				statement_timeout: 10000,
+				host: this.config.db.host, port: this.config.db.port, database: this.config.db.db,
+				user: this.config.db.user, password: this.config.db.pass, max: 5, statement_timeout: 10000,
 				...this.config.db.extra,
 			});
 			installGateway(fastify, {
@@ -176,10 +139,7 @@ export class ServerService implements OnApplicationShutdown {
 					const pending = fastify.inject({ method: 'POST', url: new URL(request.url).pathname, headers: request.headers, payload, remoteAddress: request.context?.ip });
 					const result = signal
 						? await new Promise<Awaited<typeof pending>>((resolve, reject) => {
-							const onAbort = () => {
-								pending.catch(() => undefined);
-								reject(signal.reason ?? new Error('The native request was aborted'));
-							};
+							const onAbort = () => { pending.catch(() => undefined); reject(signal.reason ?? new Error('The native request was aborted')); };
 							if (signal.aborted) { onAbort(); return; }
 							signal.addEventListener('abort', onAbort, { once: true });
 							pending.then(
@@ -188,7 +148,7 @@ export class ServerService implements OnApplicationShutdown {
 							);
 						})
 						: await pending;
-					return { status: result.statusCode, body: result.body, headers: Object.fromEntries(Object.entries(result.headers).filter((entry): entry is [string, string] => typeof entry[1] === 'string')) };
+					return { status: result.statusCode, body: result.body, headers: Object.fromEntries(Object.entries(result.headers).filter((e): e is [string, string] => typeof e[1] === 'string')) };
 				},
 			});
 		}
@@ -196,145 +156,74 @@ export class ServerService implements OnApplicationShutdown {
 		fastify.register(this.oauth2ProviderService.createTokenServer, { prefix: '/oauth/token' });
 		fastify.register(this.healthServerService.createServer, { prefix: '/healthz' });
 
-		fastify.get<{ Params: { path: string }; Querystring: { static?: any; badge?: any; }; }>('/emoji/:path(.*)', async (request, reply) => {
-			const path = request.params.path;
-
+		fastify.get<{ Params: { path: string }; Querystring: { static?: any; badge?: any } }>('/emoji/:path(.*)', async (request, reply) => {
+			const p = request.params.path;
 			reply.header('Cache-Control', 'public, max-age=86400');
-
-			if (!path.match(/^[a-zA-Z0-9\-_@\.]+?\.webp$/)) {
+			if (!/^[a-zA-Z0-9\-_@\.]+?\.webp$/.test(p)) { reply.code(404); return; }
+			const chunks = p.replace(/\.webp$/i, '').split('@');
+			if (chunks.length > 2) { reply.code(400); return; }
+			const name = chunks.shift();
+			const host = chunks.pop();
+			const emoji = await this.emojisRepository.findOneBy({ host: (host === undefined || host === '.') ? IsNull() : host, name });
+			reply.header('Content-Security-Policy', 'default-src \'none\'; style-src \'unsafe-inline\'');
+			if (emoji == null) {
+				if ('fallback' in request.query) return await reply.redirect('/static-assets/emoji-unknown.png');
 				reply.code(404);
 				return;
 			}
-
-			const emojiPath = path.replace(/\.webp$/i, '');
-			const pathChunks = emojiPath.split('@');
-
-			if (pathChunks.length > 2) {
-				reply.code(400);
-				return;
-			}
-
-			const name = pathChunks.shift();
-			const host = pathChunks.pop();
-
-			const emoji = await this.emojisRepository.findOneBy({
-				host: (host === undefined || host === '.') ? IsNull() : host,
-				name: name,
-			});
-
-			reply.header('Content-Security-Policy', 'default-src \'none\'; style-src \'unsafe-inline\'');
-
-			if (emoji == null) {
-				if ('fallback' in request.query) {
-					return await reply.redirect('/static-assets/emoji-unknown.png');
-				} else {
-					reply.code(404);
-					return;
-				}
-			}
-
-			let url: URL;
-			if ('badge' in request.query) {
-				url = new URL(`${this.config.mediaProxy}/emoji.png`);
-				url.searchParams.set('url', emoji.publicUrl || emoji.originalUrl);
-				url.searchParams.set('badge', '1');
-			} else {
-				url = new URL(`${this.config.mediaProxy}/emoji.webp`);
-				url.searchParams.set('url', emoji.publicUrl || emoji.originalUrl);
-				url.searchParams.set('emoji', '1');
-				if ('static' in request.query) url.searchParams.set('static', '1');
-			}
-
-			return await reply.redirect(
-				url.toString(),
-				301,
-			);
+			const isBadge = 'badge' in request.query;
+			const url = new URL(`${this.config.mediaProxy}/emoji.${isBadge ? 'png' : 'webp'}`);
+			url.searchParams.set('url', emoji.publicUrl || emoji.originalUrl);
+			url.searchParams.set(isBadge ? 'badge' : 'emoji', '1');
+			if (!isBadge && 'static' in request.query) url.searchParams.set('static', '1');
+			return await reply.redirect(url.toString(), 301);
 		});
 
 		fastify.get<{ Params: { acct: string } }>('/avatar/@:acct', async (request, reply) => {
 			const { username, host } = Acct.parse(request.params.acct);
 			const user = await this.usersRepository.findOne({
-				where: {
-					usernameLower: username.toLowerCase(),
-					host: (host == null) || (host === this.config.host) ? IsNull() : host,
-					isSuspended: false,
-				},
+				where: { usernameLower: username.toLowerCase(), host: host == null || host === this.config.host ? IsNull() : host, isSuspended: false },
 			});
-
 			reply.header('Cache-Control', 'public, max-age=86400');
-
-			if (user) {
-				reply.redirect((user.avatarId == null ? null : user.avatarUrl) ?? this.userEntityService.getIdenticonUrl(user));
-			} else {
-				reply.redirect('/static-assets/user-unknown.png');
-			}
+			reply.redirect(user ? ((user.avatarId == null ? null : user.avatarUrl) ?? this.userEntityService.getIdenticonUrl(user)) : '/static-assets/user-unknown.png');
 		});
 
 		fastify.get<{ Params: { x: string } }>('/identicon/:x', async (request, reply) => {
 			reply.header('Content-Type', 'image/png');
 			reply.header('Cache-Control', 'public, max-age=86400');
-
-			if (this.meta.enableIdenticonGeneration) {
-				return genIdenticon(request.params.x);
-			} else {
-				return reply.redirect('/static-assets/avatar.png');
-			}
+			return this.meta.enableIdenticonGeneration ? genIdenticon(request.params.x) : reply.redirect('/static-assets/avatar.png');
 		});
 
 		fastify.register(this.clientServerService.createServer);
-
 		this.streamingApiServerService.attach(fastify.server);
-
-		const handleListenError = (err: unknown): void => {
-			switch ((err as NodeJS.ErrnoException).code) {
-				case 'EACCES':
-					this.logger.error(`You do not have permission to listen on ${this.config.socket ?? `port ${this.config.port}`}.`);
-					break;
-				case 'EADDRINUSE':
-					this.logger.error(`${this.config.socket ?? `Port ${this.config.port}`} is already in use by another process.`);
-					break;
-				default:
-					this.logger.error(err as Error);
-					break;
-			}
-
-			if (cluster.isWorker) {
-				process.send!('listenFailed');
-			}
-			process.exit(1);
-		};
 
 		try {
 			if (this.config.socket) {
 				await listenOnUnixSocket(this.config.socket, socketPath => fastify.listen({ path: socketPath }));
-				if (this.config.chmodSocket) {
-					fs.chmodSync(this.config.socket, this.config.chmodSocket);
-				}
+				if (this.config.chmodSocket) fs.chmodSync(this.config.socket, this.config.chmodSocket);
 			} else {
 				await fastify.listen({ port: this.config.port, host: '0.0.0.0' });
 			}
 			await fastify.ready();
 		} catch (err) {
-			handleListenError(err);
-			return;
+			const code = (err as NodeJS.ErrnoException).code;
+			const target = this.config.socket ?? `port ${this.config.port}`;
+			if (code === 'EACCES') this.logger.error(`You do not have permission to listen on ${target}.`);
+			else if (code === 'EADDRINUSE') this.logger.error(`${this.config.socket ?? `Port ${this.config.port}`} is already in use by another process.`);
+			else this.logger.error(err as Error);
+			if (cluster.isWorker) process.send!('listenFailed');
+			process.exit(1);
 		}
 	}
 
 	@bindThis
 	public async dispose(): Promise<void> {
-		this.#disposePromise ??= Promise.all([
-			this.#fastify.close(),
-			this.streamingApiServerService.detach(),
-		]).then(() => undefined);
+		this.#disposePromise ??= Promise.all([this.#fastify.close(), this.streamingApiServerService.detach()]).then(() => undefined);
 		await this.#disposePromise;
 	}
 
-	public get fastify(): FastifyInstance {
-		return this.#fastify;
-	}
+	public get fastify(): FastifyInstance { return this.#fastify; }
 
 	@bindThis
-	async onApplicationShutdown(signal: string): Promise<void> {
-		await this.dispose();
-	}
+	async onApplicationShutdown(_signal: string): Promise<void> { await this.dispose(); }
 }

@@ -17,17 +17,7 @@ import { bindThis } from '@/decorators.js';
 import { isInstanceMuted, isUserFromMutedInstance } from '@/misc/is-instance-muted.js';
 import { isJsonObject, type JsonObject, type JsonValue } from '@/misc/json-value.js';
 import Channel, { type ChannelConstructor, type ChannelRequest } from '../channel.js';
-import {
-	AntennaChannel,
-	ChannelChannel,
-	GlobalTimelineChannel,
-	HashtagChannel,
-	HomeTimelineChannel,
-	HybridTimelineChannel,
-	LocalTimelineChannel,
-	RoleTimelineChannel,
-	UserListChannel,
-} from './timeline-channels.js';
+import { AntennaChannel, ChannelChannel, GlobalTimelineChannel, HashtagChannel, HomeTimelineChannel, HybridTimelineChannel, LocalTimelineChannel, RoleTimelineChannel, UserListChannel } from './timeline-channels.js';
 
 const statsEv = new Xev();
 
@@ -62,9 +52,7 @@ export class MainChannel extends Channel {
 	public static requireCredential = true as const;
 	public static kind = 'read:account';
 
-	constructor(@Inject(REQUEST) request: ChannelRequest, private noteEntityService: NoteEntityService) {
-		super(request);
-	}
+	constructor(@Inject(REQUEST) request: ChannelRequest, private noteEntityService: NoteEntityService) { super(request); }
 
 	@bindThis
 	public async init(_params: JsonObject): Promise<boolean> {
@@ -78,15 +66,10 @@ export class MainChannel extends Channel {
 		if (data.type === 'notification') {
 			if (isUserFromMutedInstance(data.body, this.userMutedInstances)) return;
 			if (data.body.userId && this.userIdsWhoMeMuting.has(data.body.userId)) return;
-			if (data.body.note?.isHidden) {
-				data.body.note = await this.noteEntityService.pack(data.body.note.id, this.user, { detail: true });
-			}
+			if (data.body.note?.isHidden) data.body.note = await this.noteEntityService.pack(data.body.note.id, this.user, { detail: true });
 		} else if (data.type === 'mention') {
-			if (isInstanceMuted(data.body, this.userMutedInstances)) return;
-			if (!this.isNoteVisibleForMe(data.body) || this.isNoteMutedOrBlocked(data.body)) return;
-			if (data.body.isHidden) {
-				data.body = await this.noteEntityService.pack(data.body.id, this.user, { detail: true });
-			}
+			if (isInstanceMuted(data.body, this.userMutedInstances) || !this.isNoteVisibleForMe(data.body) || this.isNoteMutedOrBlocked(data.body)) return;
+			if (data.body.isHidden) data.body = await this.noteEntityService.pack(data.body.id, this.user, { detail: true });
 		}
 		this.send(data.type, data.body);
 	}
@@ -100,18 +83,10 @@ export class AdminChannel extends Channel {
 	public static shouldShare = true;
 	public static requireCredential = true as const;
 	public static kind = 'read:admin:stream';
-
 	constructor(@Inject(REQUEST) request: ChannelRequest) { super(request); }
-
-	@bindThis public async init(_params: JsonObject) {
-		this.subscriber.on(`adminStream:${this.user!.id}`, this.onData);
-	}
-
+	@bindThis public async init(_params: JsonObject) { this.subscriber.on(`adminStream:${this.user!.id}`, this.onData); }
 	@bindThis private onData(data: EventTypesToEventPayload<AdminEventTypes>) { this.send(data); }
-
-	@bindThis public dispose() {
-		this.subscriber.off(`adminStream:${this.user?.id}`, this.onData);
-	}
+	@bindThis public dispose() { this.subscriber.off(`adminStream:${this.user?.id}`, this.onData); }
 }
 
 @Injectable({ scope: Scope.TRANSIENT })
@@ -120,18 +95,10 @@ export class DriveChannel extends Channel {
 	public static shouldShare = true;
 	public static requireCredential = true as const;
 	public static kind = 'read:account';
-
 	constructor(@Inject(REQUEST) request: ChannelRequest) { super(request); }
-
-	@bindThis public async init(_params: JsonObject) {
-		this.subscriber.on(`driveStream:${this.user!.id}`, this.onData);
-	}
-
+	@bindThis public async init(_params: JsonObject) { this.subscriber.on(`driveStream:${this.user!.id}`, this.onData); }
 	@bindThis private onData(data: EventTypesToEventPayload<DriveEventTypes>) { this.send(data); }
-
-	@bindThis public dispose() {
-		this.subscriber.off(`driveStream:${this.user?.id}`, this.onData);
-	}
+	@bindThis public dispose() { this.subscriber.off(`driveStream:${this.user?.id}`, this.onData); }
 }
 
 @Injectable({ scope: Scope.TRANSIENT })
@@ -140,16 +107,9 @@ export class ReversiChannel extends Channel {
 	public static shouldShare = true;
 	public static requireCredential = true as const;
 	public static kind = 'read:account';
-
 	constructor(@Inject(REQUEST) request: ChannelRequest) { super(request); }
-
-	@bindThis public async init(_params: JsonObject) {
-		this.subscriber.on(`reversiStream:${this.user!.id}`, this.send);
-	}
-
-	@bindThis public dispose() {
-		this.subscriber.off(`reversiStream:${this.user!.id}`, this.send);
-	}
+	@bindThis public async init(_params: JsonObject) { this.subscriber.on(`reversiStream:${this.user!.id}`, this.send); }
+	@bindThis public dispose() { this.subscriber.off(`reversiStream:${this.user!.id}`, this.send); }
 }
 
 @Injectable({ scope: Scope.TRANSIENT })
@@ -179,12 +139,7 @@ export class ClipChannel extends Channel {
 	public static requireCredential = false as const;
 	private clipId: string;
 
-	constructor(
-		@Inject(DI.clipsRepository) private clipsRepository: ClipsRepository,
-		@Inject(REQUEST) request: ChannelRequest,
-	) {
-		super(request);
-	}
+	constructor(@Inject(DI.clipsRepository) private clipsRepository: ClipsRepository, @Inject(REQUEST) request: ChannelRequest) { super(request); }
 
 	@bindThis
 	public async init(params: JsonObject): Promise<boolean> {
@@ -196,8 +151,7 @@ export class ClipChannel extends Channel {
 		return true;
 	}
 
-	@bindThis
-	private onEvent(data: GlobalEvents['clip']['payload']) {
+	@bindThis private onEvent(data: GlobalEvents['clip']['payload']) {
 		if (data.type === 'updated' || data.type === 'deleted') this.send(data.type, null);
 	}
 
@@ -212,9 +166,7 @@ export class ChatUserChannel extends Channel {
 	public static kind = 'read:chat';
 	private otherId: string;
 
-	constructor(@Inject(REQUEST) request: ChannelRequest, private chatService: ChatService) {
-		super(request);
-	}
+	constructor(@Inject(REQUEST) request: ChannelRequest, private chatService: ChatService) { super(request); }
 
 	@bindThis
 	public async init(params: JsonObject): Promise<boolean> {
@@ -226,8 +178,7 @@ export class ChatUserChannel extends Channel {
 
 	@bindThis private onEvent(data: GlobalEvents['chatUser']['payload']) { this.send(data.type, data.body); }
 
-	@bindThis
-	public onMessage(type: string, _body: JsonValue) {
+	@bindThis public onMessage(type: string, _body: JsonValue) {
 		if (type === 'read' && this.otherId) void this.chatService.readUserChatMessage(this.user!.id, this.otherId);
 	}
 
@@ -267,8 +218,7 @@ export class ChatRoomChannel extends Channel {
 
 	@bindThis
 	private async onEvent(data: GlobalEvents['chatRoom']['payload']) {
-		if (!(await this.checkPermission()) || this.disposed) return;
-		this.send(data.type, data.body);
+		if ((await this.checkPermission()) && !this.disposed) this.send(data.type, data.body);
 	}
 
 	@bindThis
@@ -284,12 +234,9 @@ export class ChatRoomChannel extends Channel {
 		if (!force && Date.now() < this.permissionExpiresAt) return Promise.resolve(true);
 		this.permissionCheck = (async () => {
 			try {
-				if (typeof this.chatService.getChatAvailability === 'function') {
-					const availability = await this.chatService.getChatAvailability(this.user!.id);
-					if (!availability.read) {
-						this.connection.disconnectChannel(this.id);
-						return false;
-					}
+				if (typeof this.chatService.getChatAvailability === 'function' && !(await this.chatService.getChatAvailability(this.user!.id)).read) {
+					this.connection.disconnectChannel(this.id);
+					return false;
 				}
 				const room = await this.chatRoomsRepository.findOneBy({ id: this.roomId });
 				if (!room || !(await this.chatService.hasPermissionToViewRoomTimeline(this.user!.id, room))) {
@@ -310,8 +257,9 @@ export class ChatRoomChannel extends Channel {
 
 	@bindThis
 	public async onMessage(type: string, _body: JsonValue) {
-		if (!(await this.checkPermission()) || this.disposed) return;
-		if (type === 'read' && this.roomId) await this.chatService.readRoomChatMessage(this.user!.id, this.roomId);
+		if ((await this.checkPermission()) && !this.disposed && type === 'read' && this.roomId) {
+			await this.chatService.readRoomChatMessage(this.user!.id, this.roomId);
+		}
 	}
 
 	@bindThis
@@ -330,9 +278,7 @@ export class ReversiGameChannel extends Channel {
 	public static requireCredential = false as const;
 	private gameId: MiReversiGame['id'] | null = null;
 
-	constructor(@Inject(REQUEST) request: ChannelRequest, private reversiService: ReversiService) {
-		super(request);
-	}
+	constructor(@Inject(REQUEST) request: ChannelRequest, private reversiService: ReversiService) { super(request); }
 
 	@bindThis
 	public async init(params: JsonObject) {
@@ -346,48 +292,25 @@ export class ReversiGameChannel extends Channel {
 		if (this.user == null) return;
 		const me = this.user;
 		const gameId = this.gameId!;
-		switch (type) {
-			case 'ready':
-				if (typeof body === 'boolean') void this.reversiService.gameReady(gameId, me, body);
-				break;
-			case 'updateSettings':
-				if (isJsonObject(body) && this.reversiService.isValidReversiUpdateKey(body.key) && this.reversiService.isValidReversiUpdateValue(body.key, body.value)) {
-					void this.reversiService.updateSettings(gameId, me, body.key as typeof reversiUpdateKeys[number], body.value as MiReversiGame[typeof reversiUpdateKeys[number]]);
-				}
-				break;
-			case 'cancel': void this.reversiService.cancelGame(gameId, me); break;
-			case 'putStone':
-				if (isJsonObject(body) && typeof body.pos === 'number' && typeof body.id === 'string') {
-					void this.reversiService.putStoneToGame(gameId, me, body.pos, body.id);
-				}
-				break;
-			case 'claimTimeIsUp': void this.reversiService.checkTimeout(gameId); break;
-		}
+		if (type === 'ready' && typeof body === 'boolean') void this.reversiService.gameReady(gameId, me, body);
+		else if (type === 'updateSettings' && isJsonObject(body) && this.reversiService.isValidReversiUpdateKey(body.key) && this.reversiService.isValidReversiUpdateValue(body.key, body.value)) {
+			void this.reversiService.updateSettings(gameId, me, body.key as typeof reversiUpdateKeys[number], body.value as MiReversiGame[typeof reversiUpdateKeys[number]]);
+		} else if (type === 'cancel') void this.reversiService.cancelGame(gameId, me);
+		else if (type === 'putStone' && isJsonObject(body) && typeof body.pos === 'number' && typeof body.id === 'string') {
+			void this.reversiService.putStoneToGame(gameId, me, body.pos, body.id);
+		} else if (type === 'claimTimeIsUp') void this.reversiService.checkTimeout(gameId);
 	}
 
 	@bindThis public dispose() { this.subscriber.off(`reversiGameStream:${this.gameId}`, this.send); }
 }
 
 export const STREAM_CHANNEL_MAP: Record<string, ChannelConstructor<boolean>> = {
-	main: MainChannel,
-	homeTimeline: HomeTimelineChannel,
-	localTimeline: LocalTimelineChannel,
-	hybridTimeline: HybridTimelineChannel,
-	globalTimeline: GlobalTimelineChannel,
-	userList: UserListChannel,
-	clip: ClipChannel,
-	hashtag: HashtagChannel,
-	roleTimeline: RoleTimelineChannel,
-	antenna: AntennaChannel,
-	channel: ChannelChannel,
-	drive: DriveChannel,
-	serverStats: ServerStatsChannel,
-	queueStats: QueueStatsChannel,
-	admin: AdminChannel,
-	chatUser: ChatUserChannel,
-	chatRoom: ChatRoomChannel,
-	reversi: ReversiChannel,
-	reversiGame: ReversiGameChannel,
+	main: MainChannel, homeTimeline: HomeTimelineChannel, localTimeline: LocalTimelineChannel,
+	hybridTimeline: HybridTimelineChannel, globalTimeline: GlobalTimelineChannel, userList: UserListChannel,
+	clip: ClipChannel, hashtag: HashtagChannel, roleTimeline: RoleTimelineChannel,
+	antenna: AntennaChannel, channel: ChannelChannel, drive: DriveChannel,
+	serverStats: ServerStatsChannel, queueStats: QueueStatsChannel, admin: AdminChannel,
+	chatUser: ChatUserChannel, chatRoom: ChatRoomChannel, reversi: ReversiChannel, reversiGame: ReversiGameChannel,
 };
 
 export const ALL_STREAM_CHANNELS = Object.values(STREAM_CHANNEL_MAP);

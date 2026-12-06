@@ -29,12 +29,13 @@ class AuthorizationTimeoutError extends Error {
 }
 
 export function isNativeStreamingPath(url: string): boolean {
-	try {
-		return new URL(url, 'http://localhost').pathname === '/streaming';
-	} catch {
-		return false;
-	}
+	try { return new URL(url, 'http://localhost').pathname === '/streaming'; } catch { return false; }
 }
+
+const rejectUpgrade = (socket: Duplex, lines: string[]) => {
+	socket.write(lines.join('\r\n') + '\r\n\r\n');
+	socket.destroy();
+};
 
 @Injectable()
 export class StreamingApiServerService {
@@ -51,69 +52,43 @@ export class StreamingApiServerService {
 	#pendingInitializations = new Set<Promise<void>>();
 	#detaching = false;
 	#detachPromise?: Promise<void>;
-	#activeUsers = new Map<MiLocalUser['id'], { connections: number; intervalId: NodeJS.Timeout; }>();
+	#activeUsers = new Map<MiLocalUser['id'], { connections: number; intervalId: NodeJS.Timeout }>();
 
 	constructor(
-		@Inject(DI.redisForSub)
-		private redisForSub: Redis.Redis,
-
+		@Inject(DI.redisForSub) private redisForSub: Redis.Redis,
 		private moduleRef: ModuleRef,
 		private authenticateService: AuthenticateService,
 		private usersService: UserService,
-	) {
-	}
+	) {}
 
 	@bindThis
 	public attach(server: http.Server): void {
 		this.#server = server;
-		this.#wss = new WebSocket.WebSocketServer({
-			noServer: true,
-			maxPayload: 1024 * 1024,
-			perMessageDeflate: false,
-		});
+		this.#wss = new WebSocket.WebSocketServer({ noServer: true, maxPayload: 1024 * 1024, perMessageDeflate: false });
 		const events = new ChannelEventBus();
 
 		const handleUpgrade = async (request: http.IncomingMessage, socket: Duplex, head: Buffer) => {
-			if (request.url == null) {
-				socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
-				socket.destroy();
-				return;
-			}
+			if (request.url == null) return rejectUpgrade(socket, ['HTTP/1.1 400 Bad Request']);
 			if (!isNativeStreamingPath(request.url)) return;
 
 			const q = new URL(request.url, `http://${request.headers.host}`).searchParams;
-
+			const token = request.headers.authorization?.startsWith('Bearer ') ? request.headers.authorization.slice(7) : q.get('i');
 			let user: MiLocalUser | null = null;
 			let app: MiAccessToken | null = null;
 
-			const token = request.headers.authorization?.startsWith('Bearer ')
-				? request.headers.authorization.slice(7)
-				: q.get('i');
-
 			try {
 				[user, app] = await this.authenticateService.authenticate(token);
-
-				if (app !== null && !app.permission.some(p => p === 'read:account')) {
+				if (app !== null && !app.permission.includes('read:account')) {
 					throw new AuthenticationError('Your app does not have necessary permissions to use websocket API.');
 				}
 			} catch (e) {
-				if (e instanceof AuthenticationError) {
-					socket.write([
-						'HTTP/1.1 401 Unauthorized',
-						'WWW-Authenticate: Bearer realm="Misskey", error="invalid_token", error_description="Failed to authenticate"',
-					].join('\r\n') + '\r\n\r\n');
-				} else {
-					socket.write('HTTP/1.1 500 Internal Server Error\r\n\r\n');
-				}
-				socket.destroy();
-				return;
+				return rejectUpgrade(socket, e instanceof AuthenticationError
+					? ['HTTP/1.1 401 Unauthorized', 'WWW-Authenticate: Bearer realm="Misskey", error="invalid_token", error_description="Failed to authenticate"']
+					: ['HTTP/1.1 500 Internal Server Error']);
 			}
 
-			if (user?.isSuspended || user?.isDeleted || user?.approved === false) {
-				socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
-				socket.destroy();
-				return;
-			}
+			if (user?.isSuspended || user?.isDeleted || user?.approved === false) return rejectUpgrade(socket, ['HTTP/1.1 403 Forbidden']);
+
 			const ev = events.createSubscriber();
 			let connection: WebSocket.WebSocket | undefined;
 			let invalidated = false;
@@ -128,6 +103,7 @@ export class StreamingApiServerService {
 					|| (event.type === 'userChangeSuspendedState' && event.body.id === user.id && event.body.isSuspended)
 					|| (event.type === 'userChangeDeletedState' && event.body.id === user.id && event.body.isDeleted)) invalidate();
 			});
+
 			let authFailureCount = 0;
 			const authorize = async (reusePending = true) => {
 				if (!user || !token || invalidated || this.#detaching) return;
@@ -136,19 +112,14 @@ export class StreamingApiServerService {
 					authFailureCount = 0;
 					if (currentUser?.id !== user.id || currentUser.isSuspended || currentUser.isDeleted || currentUser.approved === false
 						|| currentApp?.id !== app?.id
-						|| (app && app.permission.some(permission => !currentApp?.permission.includes(permission)))) invalidate();
+						|| (app && app.permission.some(p => !currentApp?.permission.includes(p)))) invalidate();
 				} catch (err) {
-					if (err instanceof AuthenticationError || !reusePending || ++authFailureCount >= 3) {
-						invalidate();
-					}
+					if (err instanceof AuthenticationError || !reusePending || ++authFailureCount >= 3) invalidate();
 				}
 			};
 
 			const contextId = ContextIdFactory.create();
-			this.moduleRef.registerRequestByContextId<ConnectionRequest>({
-				user,
-				token: app,
-			}, contextId);
+			this.moduleRef.registerRequestByContextId<ConnectionRequest>({ user, token: app }, contextId);
 			let stream: MainStreamConnection | undefined;
 			let adopted = false;
 			try {
@@ -156,13 +127,11 @@ export class StreamingApiServerService {
 				await stream.init();
 				await authorize(false);
 				if (invalidated || this.#detaching || socket.destroyed) return;
-				this.#wss.handleUpgrade(request, socket, head, (ws) => {
+				this.#wss.handleUpgrade(request, socket, head, ws => {
 					connection = ws;
 					adopted = true;
 					if (user) this.#authorizations.set(ws, authorize);
-					this.#wss.emit('connection', ws, request, {
-						stream, user, app, ev,
-					});
+					this.#wss.emit('connection', ws, request, { stream, user, app, ev });
 				});
 			} finally {
 				if (!adopted) {
@@ -171,6 +140,7 @@ export class StreamingApiServerService {
 				}
 			}
 		};
+
 		this.#upgradeListener = (request, socket, head) => {
 			if (request.url != null && !isNativeStreamingPath(request.url)) return;
 			if (this.#detaching) { socket.destroy(); return; }
@@ -196,18 +166,15 @@ export class StreamingApiServerService {
 			events.emit(parsed.channel, parsed.message);
 		});
 
-		this.#wss.on('connection', async (connection: WebSocket.WebSocket, request: http.IncomingMessage, ctx: {
-			stream: MainStreamConnection,
+		this.#wss.on('connection', async (connection: WebSocket.WebSocket, _request: http.IncomingMessage, ctx: {
+			stream: MainStreamConnection;
 			user: MiLocalUser | null;
-			app: MiAccessToken | null
+			app: MiAccessToken | null;
 			ev: EventEmitter;
 		}) => {
 			const { stream, user, ev } = ctx;
-
 			this.#connections.set(connection, Date.now());
-
 			if (user) this.onUserConnected(user);
-
 			connection.once('close', () => {
 				ev.removeAllListeners();
 				stream.dispose();
@@ -215,24 +182,21 @@ export class StreamingApiServerService {
 				this.#authorizations.delete(connection);
 				if (user) this.onUserDisconnected(user);
 			});
-
-			connection.on('pong', () => {
-				this.#connections.set(connection, Date.now());
-			});
+			connection.on('pong', () => { this.#connections.set(connection, Date.now()); });
 			await stream.listen(ev, connection);
 		});
 
 		this.#cleanConnectionsIntervalId = setInterval(() => {
 			const now = Date.now();
 			for (const [connection, lastActive] of this.#connections.entries()) {
-				if (now - lastActive > 1000 * 60 * 2) {
+				if (now - lastActive > 120_000) {
 					connection.terminate();
 					this.#connections.delete(connection);
 				} else {
 					connection.ping();
 				}
 			}
-		}, 1000 * 60);
+		}, 60_000);
 		this.#authorizationIntervalId = setInterval(() => {
 			for (const authorize of this.#authorizations.values()) void authorize();
 		}, 10_000);
@@ -259,27 +223,18 @@ export class StreamingApiServerService {
 	@bindThis
 	private onUserConnected(user: MiLocalUser): void {
 		const activeUser = this.#activeUsers.get(user.id);
-		if (activeUser) {
-			activeUser.connections++;
-			return;
-		}
-
+		if (activeUser) { activeUser.connections++; return; }
 		this.usersService.updateLastActiveDate(user);
 		this.#activeUsers.set(user.id, {
 			connections: 1,
-			intervalId: setInterval(() => {
-				this.usersService.updateLastActiveDate(user);
-			}, 1000 * 60 * 5),
+			intervalId: setInterval(() => { this.usersService.updateLastActiveDate(user); }, 300_000),
 		});
 	}
 
 	@bindThis
 	private onUserDisconnected(user: MiLocalUser): void {
 		const activeUser = this.#activeUsers.get(user.id);
-		if (!activeUser) return;
-
-		activeUser.connections--;
-		if (activeUser.connections <= 0) {
+		if (activeUser && --activeUser.connections <= 0) {
 			clearInterval(activeUser.intervalId);
 			this.#activeUsers.delete(user.id);
 		}
@@ -292,24 +247,13 @@ export class StreamingApiServerService {
 		if (this.#upgradeListener) this.#server?.off('upgrade', this.#upgradeListener);
 		this.#unsubscribeRedis?.();
 		this.#unsubscribeRedis = undefined;
-		if (this.#cleanConnectionsIntervalId) {
-			clearInterval(this.#cleanConnectionsIntervalId);
-			this.#cleanConnectionsIntervalId = null;
-		}
-		if (this.#authorizationIntervalId) {
-			clearInterval(this.#authorizationIntervalId);
-			this.#authorizationIntervalId = null;
-		}
+		for (const id of [this.#cleanConnectionsIntervalId, this.#authorizationIntervalId]) if (id) clearInterval(id);
+		this.#cleanConnectionsIntervalId = this.#authorizationIntervalId = null;
 		for (const socket of this.#pendingUpgrades) socket.destroy();
 		const close = new Promise<void>(resolve => {
-			const timeout = setTimeout(() => {
-				for (const connection of this.#wss.clients) connection.terminate();
-			}, 1_000);
-			this.#wss.close(() => {
-				clearTimeout(timeout);
-				resolve();
-			});
-			for (const connection of this.#wss.clients) connection.close(1001, 'Server shutting down');
+			const timeout = setTimeout(() => { for (const c of this.#wss.clients) c.terminate(); }, 1_000);
+			this.#wss.close(() => { clearTimeout(timeout); resolve(); });
+			for (const c of this.#wss.clients) c.close(1001, 'Server shutting down');
 		});
 		this.#detachPromise = Promise.all([close, Promise.allSettled(this.#pendingInitializations)]).then(() => undefined);
 		return this.#detachPromise;

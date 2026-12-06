@@ -5,78 +5,39 @@
 
 import { permissions } from 'misskey-js';
 import type { KeyOf, Schema } from '@/misc/json-schema.js';
-
 import { endpointRegistry } from './endpoint-list.js';
 import type { EndpointDef } from './endpoint-base.js';
 
 interface IEndpointMetaBase {
 	readonly stability?: 'deprecated' | 'experimental' | 'stable';
-
 	readonly tags?: ReadonlyArray<string>;
-
-	readonly errors?: {
-		readonly [key: string]: {
-			readonly message: string;
-			readonly code: string;
-			readonly id: string;
-		};
-	};
-
+	readonly errors?: { readonly [key: string]: { readonly message: string; readonly code: string; readonly id: string } };
 	readonly res?: Schema;
-
 	readonly requireCredential?: boolean;
-
 	readonly requireModerator?: boolean;
-
 	readonly requireAdmin?: boolean;
-
 	readonly requiredRolePolicy?: KeyOf<'RolePolicies'>;
-
 	readonly prohibitMoved?: boolean;
-
-	readonly limit?: ({
-		readonly key?: string;
-		readonly duration: number;
-		readonly max: number;
-		readonly minInterval?: number;
-	} | {
-		readonly key?: string;
-		readonly minInterval: number;
-		readonly duration?: never;
-		readonly max?: never;
-	});
-
+	readonly limit?:
+		| { readonly key?: string; readonly duration: number; readonly max: number; readonly minInterval?: number }
+		| { readonly key?: string; readonly minInterval: number; readonly duration?: never; readonly max?: never };
 	readonly requireFile?: boolean;
-
 	readonly secure?: boolean;
-
 	readonly kind?: string;
-
 	readonly description?: string;
-
 	readonly allowGet?: boolean;
-
 	readonly allowWhenSuspended?: boolean;
-
 	readonly cacheSec?: number;
 }
 
-export type IEndpointMeta = (Omit<IEndpointMetaBase, 'requireCredential' | 'requireModerator' | 'requireAdmin'> & {
-	requireCredential?: false,
-	requireAdmin?: false,
-	requireModerator?: false,
-}) | (Omit<IEndpointMetaBase, 'secure'> & {
-	secure: true,
-}) | (Omit<IEndpointMetaBase, 'requireCredential' | 'kind'> & {
-	requireCredential: true,
-	kind: (typeof permissions)[number],
-}) | (Omit<IEndpointMetaBase, 'requireModerator' | 'kind'> & {
-	requireModerator: true,
-	kind: (typeof permissions)[number],
-}) | (Omit<IEndpointMetaBase, 'requireAdmin' | 'kind'> & {
-	requireAdmin: true,
-	kind: (typeof permissions)[number],
-});
+type Permission = (typeof permissions)[number];
+
+export type IEndpointMeta =
+	| (Omit<IEndpointMetaBase, 'requireCredential' | 'requireModerator' | 'requireAdmin'> & { requireCredential?: false; requireAdmin?: false; requireModerator?: false })
+	| (Omit<IEndpointMetaBase, 'secure'> & { secure: true })
+	| (Omit<IEndpointMetaBase, 'requireCredential' | 'kind'> & { requireCredential: true; kind: Permission })
+	| (Omit<IEndpointMetaBase, 'requireModerator' | 'kind'> & { requireModerator: true; kind: Permission })
+	| (Omit<IEndpointMetaBase, 'requireAdmin' | 'kind'> & { requireAdmin: true; kind: Permission });
 
 export interface IEndpoint {
 	name: string;

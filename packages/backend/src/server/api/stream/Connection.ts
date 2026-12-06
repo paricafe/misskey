@@ -8,22 +8,19 @@ import promiseLimit from 'promise-limit';
 import { ContextIdFactory, ModuleRef, REQUEST } from '@nestjs/core';
 import { Inject, Injectable, Scope } from '@nestjs/common';
 import { DI } from '@/di-symbols.js';
-import { isJsonObject } from '@/misc/json-value.js';
-import type { JsonObject, JsonValue } from '@/misc/json-value.js';
+import { isJsonObject, type JsonObject, type JsonValue } from '@/misc/json-value.js';
 import { ChannelMutingService } from '@/core/ChannelMutingService.js';
 import { ChannelFollowingService } from '@/core/ChannelFollowingService.js';
 import type { GlobalEvents, StreamEventEmitter } from '@/core/GlobalEventService.js';
-import { MiFollowing, MiUserProfile } from '@/models/_.js';
-import type { MiMeta } from '@/models/_.js';
+import type { MiFollowing, MiMeta, MiUserProfile } from '@/models/_.js';
 import { CacheService } from '@/core/CacheService.js';
 import { bindThis } from '@/decorators.js';
 import { NotificationService } from '@/core/NotificationService.js';
 import type { MiAccessToken } from '@/models/user-models.js';
 import type { MiUser } from '@/models/User.js';
 import { STREAM_CHANNEL_MAP } from '@/server/api/stream/channels/feature-channels.js';
-import type { ChannelRequest } from './channel.js';
-import type { ChannelConstructor } from './channel.js';
 import type Channel from './channel.js';
+import type { ChannelConstructor, ChannelRequest } from './channel.js';
 import type { EventEmitter } from 'events';
 
 const MAX_CHANNELS_PER_CONNECTION = 32;
@@ -56,10 +53,8 @@ export default class Connection {
 		private cacheService: CacheService,
 		private channelFollowingService: ChannelFollowingService,
 		private channelMutingService: ChannelMutingService,
-		@Inject(DI.meta)
-		private meta: MiMeta,
-		@Inject(REQUEST)
-		request: ConnectionRequest,
+		@Inject(DI.meta) private meta: MiMeta,
+		@Inject(REQUEST) request: ConnectionRequest,
 	) {
 		if (request.user) this.user = request.user;
 		if (request.token) this.token = request.token;
@@ -68,39 +63,21 @@ export default class Connection {
 	@bindThis
 	public async fetch() {
 		if (this.user == null) return;
-		const [
-			userProfile,
-			following,
-			followingChannels,
-			mutingChannels,
-			userIdsWhoMeMuting,
-			userIdsWhoBlockingMe,
-			userIdsWhoMeMutingRenotes,
-		] = await Promise.all([
-			this.cacheService.userProfileCache.fetch(this.user.id),
-			this.cacheService.userFollowingsCache.fetch(this.user.id),
-			this.channelFollowingService.userFollowingChannelsCache.fetch(this.user.id),
-			this.channelMutingService.mutingChannelsCache.fetch(this.user.id),
-			this.cacheService.userMutingsCache.fetch(this.user.id),
-			this.cacheService.userBlockedCache.fetch(this.user.id),
-			this.cacheService.renoteMutingsCache.fetch(this.user.id),
+		const uid = this.user.id;
+		const [userProfile, following, followingChannels, mutingChannels, userIdsWhoMeMuting, userIdsWhoBlockingMe, userIdsWhoMeMutingRenotes] = await Promise.all([
+			this.cacheService.userProfileCache.fetch(uid),
+			this.cacheService.userFollowingsCache.fetch(uid),
+			this.channelFollowingService.userFollowingChannelsCache.fetch(uid),
+			this.channelMutingService.mutingChannelsCache.fetch(uid),
+			this.cacheService.userMutingsCache.fetch(uid),
+			this.cacheService.userBlockedCache.fetch(uid),
+			this.cacheService.renoteMutingsCache.fetch(uid),
 		]);
-		this.userProfile = userProfile;
-		this.following = following;
-		this.followingChannels = followingChannels;
-		this.mutingChannels = mutingChannels;
-		this.userIdsWhoMeMuting = userIdsWhoMeMuting;
-		this.userIdsWhoBlockingMe = userIdsWhoBlockingMe;
-		this.userIdsWhoMeMutingRenotes = userIdsWhoMeMutingRenotes;
-		const nextMutedInstances = userProfile.mutedInstances;
-		if (
-			this.lastMutedInstances !== nextMutedInstances &&
-			(this.lastMutedInstances == null ||
-				this.lastMutedInstances.length !== nextMutedInstances.length ||
-				nextMutedInstances.some((host, idx) => host !== this.lastMutedInstances![idx]))
-		) {
-			this.lastMutedInstances = nextMutedInstances;
-			this.userMutedInstances = new Set(nextMutedInstances);
+		Object.assign(this, { userProfile, following, followingChannels, mutingChannels, userIdsWhoMeMuting, userIdsWhoBlockingMe, userIdsWhoMeMutingRenotes });
+		const nextMuted = userProfile.mutedInstances;
+		if (this.lastMutedInstances !== nextMuted && (this.lastMutedInstances == null || this.lastMutedInstances.length !== nextMuted.length || nextMuted.some((host, idx) => host !== this.lastMutedInstances![idx]))) {
+			this.lastMutedInstances = nextMuted;
+			this.userMutedInstances = new Set(nextMuted);
 		}
 	}
 
@@ -108,73 +85,47 @@ export default class Connection {
 	public async init() {
 		if (this.user != null) {
 			await this.fetch();
-
-			if (!this.fetchIntervalId) {
-				this.fetchIntervalId = setInterval(this.fetch, 1000 * 10);
-			}
+			this.fetchIntervalId ??= setInterval(this.fetch, 10_000);
 		}
 	}
 
 	@bindThis
 	public async listen(subscriber: EventEmitter, wsConnection: WebSocket.WebSocket) {
 		this.subscriber = subscriber;
-
 		this.wsConnection = wsConnection;
 		this.wsConnection.on('message', data => {
 			void this.messageQueue(() => this.onWsConnectionMessage(data)).catch(() => this.wsConnection.terminate());
 		});
-
-		this.subscriber.on('broadcast', data => {
-			this.onBroadcastMessage(data);
-		});
+		this.subscriber.on('broadcast', data => this.sendMessageToWs(data.type, data.body));
 	}
 
 	@bindThis
 	private async onWsConnectionMessage(data: WebSocket.RawData) {
 		if (this.wsConnection.readyState !== WebSocket.WebSocket.OPEN) return;
-
 		let obj: JsonObject;
-
-		try {
-			obj = JSON.parse(data.toString());
-		} catch (_) {
-			return;
-		}
-
+		try { obj = JSON.parse(data.toString()); } catch { return; }
 		const { type, body } = obj;
-
 		switch (type) {
 			case 'readNotification': await this.onReadNotification(body); break;
-			case 'subNote': this.onSubscribeNote(body); break;
-			case 's': this.onSubscribeNote(body); break;
-			case 'sr': this.onSubscribeNote(body); break;
-			case 'unsubNote': this.onUnsubscribeNote(body); break;
-			case 'un': this.onUnsubscribeNote(body); break;
+			case 'subNote': case 's': case 'sr': this.onSubscribeNote(body); break;
+			case 'unsubNote': case 'un': this.onUnsubscribeNote(body); break;
 			case 'connect': await this.onChannelConnectRequested(body); break;
 			case 'disconnect': this.onChannelDisconnectRequested(body); break;
-			case 'channel': await this.onChannelMessageRequested(body); break;
-			case 'ch': await this.onChannelMessageRequested(body); break;
+			case 'channel': case 'ch': await this.onChannelMessageRequested(body); break;
 		}
 	}
 
 	@bindThis
-	private onBroadcastMessage(data: GlobalEvents['broadcast']['payload']) {
-		this.sendMessageToWs(data.type, data.body);
-	}
-
-	@bindThis
-	private async onReadNotification(payload: JsonValue | undefined) {
-		if (!this.user || (this.token && !this.token.permission.includes('write:notifications'))) return;
-		await this.notificationService.readAllNotification(this.user.id);
+	private async onReadNotification(_payload: JsonValue | undefined) {
+		if (this.user && (!this.token || this.token.permission.includes('write:notifications'))) {
+			await this.notificationService.readAllNotification(this.user.id);
+		}
 	}
 
 	@bindThis
 	private onSubscribeNote(payload: JsonValue | undefined) {
-		if (!isJsonObject(payload)) return;
-		if (!payload.id || typeof payload.id !== 'string') return;
-
+		if (!isJsonObject(payload) || !payload.id || typeof payload.id !== 'string') return;
 		const current = this.subscribingNotes.get(payload.id) ?? 0;
-
 		if (current === 0 && this.subscribingNotes.size >= MAX_SUBSCRIBING_NOTES_PER_CONNECTION) {
 			const oldestId = this.subscribingNotes.keys().next().value;
 			if (oldestId != null) {
@@ -184,20 +135,14 @@ export default class Connection {
 		} else {
 			this.subscribingNotes.delete(payload.id);
 		}
-
 		const updated = current + 1;
 		this.subscribingNotes.set(payload.id, updated);
-
-		if (updated === 1) {
-			this.subscriber.on(`noteStream:${payload.id}`, this.onNoteStreamMessage);
-		}
+		if (updated === 1) this.subscriber.on(`noteStream:${payload.id}`, this.onNoteStreamMessage);
 	}
 
 	@bindThis
 	private onUnsubscribeNote(payload: JsonValue | undefined) {
-		if (!isJsonObject(payload)) return;
-		if (!payload.id || typeof payload.id !== 'string') return;
-
+		if (!isJsonObject(payload) || !payload.id || typeof payload.id !== 'string') return;
 		const current = this.subscribingNotes.get(payload.id);
 		if (current == null) return;
 		const updated = current - 1;
@@ -212,30 +157,18 @@ export default class Connection {
 	@bindThis
 	private async onNoteStreamMessage(data: GlobalEvents['note']['payload']) {
 		if (data.body.userId !== this.user?.id) {
-			if (data.body.visibility === 'specified' && (this.user == null || !data.body.visibleUserIds.includes(this.user.id))) {
-				return;
-			}
-
-			if (data.body.visibility === 'followers' && !Object.hasOwn(this.following, data.body.userId)) {
-				return;
-			}
+			if (data.body.visibility === 'specified' && (this.user == null || !data.body.visibleUserIds.includes(this.user.id))) return;
+			if (data.body.visibility === 'followers' && !Object.hasOwn(this.following, data.body.userId)) return;
 		}
-
 		if (this.user == null && this.meta.ugcVisibilityForVisitor === 'none') return;
-
-		this.sendMessageToWs('noteUpdated', {
-			id: data.body.id,
-			type: data.type,
-			body: data.body.body,
-		});
+		this.sendMessageToWs('noteUpdated', { id: data.body.id, type: data.type, body: data.body.body });
 	}
 
 	@bindThis
 	private async onChannelConnectRequested(payload: JsonValue | undefined) {
 		if (!isJsonObject(payload)) return;
 		const { channel, id, params, pong } = payload;
-		if (typeof id !== 'string') return;
-		if (typeof channel !== 'string') return;
+		if (typeof id !== 'string' || typeof channel !== 'string') return;
 		if (typeof pong !== 'boolean' && typeof pong !== 'undefined' && pong !== null) return;
 		if (typeof params !== 'undefined' && !isJsonObject(params)) return;
 		await this.connectChannel(id, params, channel, pong ?? undefined);
@@ -243,62 +176,31 @@ export default class Connection {
 
 	@bindThis
 	private onChannelDisconnectRequested(payload: JsonValue | undefined) {
-		if (!isJsonObject(payload)) return;
-		const { id } = payload;
-		if (typeof id !== 'string') return;
-		this.disconnectChannel(id);
+		if (isJsonObject(payload) && typeof payload.id === 'string') this.disconnectChannel(payload.id);
 	}
 
 	@bindThis
 	public sendMessageToWs(type: string, payload: JsonObject) {
 		if (this.wsConnection.readyState !== WebSocket.WebSocket.OPEN) return;
-		const message = JSON.stringify({
-			type: type,
-			body: payload,
-		});
-
+		const message = JSON.stringify({ type, body: payload });
 		if (this.wsConnection.bufferedAmount + Buffer.byteLength(message) > MAX_BUFFERED_AMOUNT_PER_CONNECTION) {
 			this.wsConnection.terminate();
 			return;
 		}
-
 		this.wsConnection.send(message);
 	}
 
 	@bindThis
 	public async connectChannel(id: string, params: JsonObject | undefined, channel: string, pong = false) {
-		if (this.channels.has(id)) {
-			this.disconnectChannel(id);
-		}
-
-		if (this.channels.size >= MAX_CHANNELS_PER_CONNECTION) {
-			return;
-		}
-
+		if (this.channels.has(id)) this.disconnectChannel(id);
+		if (this.channels.size >= MAX_CHANNELS_PER_CONNECTION) return;
 		const channelConstructor = this.getChannelConstructor(channel);
-
-		if (channelConstructor.requireCredential && this.user == null) {
-			return;
-		}
-
-		if (this.token && ((channelConstructor.kind && !this.token.permission.some(p => p === channelConstructor.kind))
-			|| (!channelConstructor.kind && channelConstructor.requireCredential))) {
-			return;
-		}
-
-		if (channelConstructor.shouldShare) {
-			for (const c of this.channels.values()) {
-				if (c.chName === channel) {
-					return;
-				}
-			}
-		}
+		if (channelConstructor.requireCredential && this.user == null) return;
+		if (this.token && ((channelConstructor.kind && !this.token.permission.includes(channelConstructor.kind)) || (!channelConstructor.kind && channelConstructor.requireCredential))) return;
+		if (channelConstructor.shouldShare && [...this.channels.values()].some(c => c.chName === channel)) return;
 
 		const contextId = ContextIdFactory.create();
-		this.moduleRef.registerRequestByContextId<ChannelRequest>({
-			id: id,
-			connection: this,
-		}, contextId);
+		this.moduleRef.registerRequestByContextId<ChannelRequest>({ id, connection: this }, contextId);
 		const ch: Channel = await this.moduleRef.create<Channel>(channelConstructor, contextId);
 		if (this.wsConnection.readyState !== WebSocket.WebSocket.OPEN) return;
 
@@ -309,66 +211,42 @@ export default class Connection {
 			this.channels.delete(ch.id);
 			return;
 		}
-		if (typeof valid === 'boolean' && !valid) {
-			this.disconnectChannel(id);
-			return;
-		}
-
-		if (pong) {
-			this.sendMessageToWs('connected', {
-				id: id,
-			});
-		}
+		if (typeof valid === 'boolean' && !valid) { this.disconnectChannel(id); return; }
+		if (pong) this.sendMessageToWs('connected', { id });
 	}
 
 	@bindThis
 	public getChannelConstructor(name: string): ChannelConstructor<boolean> {
-		if (!Object.hasOwn(STREAM_CHANNEL_MAP, name)) {
-			throw new Error(`no such channel: ${name}`);
-		}
+		if (!Object.hasOwn(STREAM_CHANNEL_MAP, name)) throw new Error(`no such channel: ${name}`);
 		return STREAM_CHANNEL_MAP[name];
 	}
 
 	@bindThis
 	public disconnectChannel(id: string) {
 		const channel = this.channels.get(id);
-
 		if (channel) {
-			if (channel.dispose) channel.dispose();
+			channel.dispose?.();
 			this.channels.delete(id);
 		}
 	}
 
 	@bindThis
 	private async onChannelMessageRequested(data: JsonValue | undefined) {
-		if (!isJsonObject(data)) return;
-		if (typeof data.id !== 'string') return;
-		if (typeof data.type !== 'string') return;
-		if (typeof data.body === 'undefined') return;
-
-		const channel = this.channels.get(data.id);
-		if (channel != null && channel.onMessage != null) {
-			await channel.onMessage(data.type, data.body);
-		}
+		if (!isJsonObject(data) || typeof data.id !== 'string' || typeof data.type !== 'string' || typeof data.body === 'undefined') return;
+		await this.channels.get(data.id)?.onMessage?.(data.type, data.body);
 	}
 
 	@bindThis
 	public dispose() {
 		if (this.fetchIntervalId) clearInterval(this.fetchIntervalId);
-
-		for (const c of this.channels.values()) {
-			if (c.dispose) c.dispose();
-		}
+		for (const c of this.channels.values()) c.dispose?.();
 		this.channels.clear();
-
-		for (const id of this.subscribingNotes.keys()) {
-			this.subscriber.off(`noteStream:${id}`, this.onNoteStreamMessage);
-		}
+		for (const id of this.subscribingNotes.keys()) this.subscriber.off(`noteStream:${id}`, this.onNoteStreamMessage);
 		this.subscribingNotes.clear();
 	}
 }
 
 export interface ConnectionRequest {
-	user: MiUser | null | undefined,
-	token: MiAccessToken | null | undefined,
+	user: MiUser | null | undefined;
+	token: MiAccessToken | null | undefined;
 }

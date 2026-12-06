@@ -17,22 +17,13 @@ const ajv = new Ajv({ useDefaults: true });
 ajv.addFormat('misskey:id', /^[a-zA-Z0-9]+$/);
 
 export type Response = Record<string, any> | void;
-
-export type File = {
-	name: string | null;
-	path: string;
-};
+export type File = { name: string | null; path: string };
 
 type EndpointUser<T extends IEndpointMeta> = T['requireCredential'] extends true ? MiLocalUser : MiLocalUser | null;
 type EndpointResult<T extends IEndpointMeta> = Promise<T['res'] extends undefined ? Response : SchemaType<NonNullable<T['res']>>>;
 
 export type EndpointExec<T extends IEndpointMeta = IEndpointMeta> = (
-	params: any,
-	user: EndpointUser<T>,
-	token: MiAccessToken | null,
-	file?: File,
-	ip?: string | null,
-	headers?: Record<string, string> | null,
+	params: any, user: EndpointUser<T>, token: MiAccessToken | null, file?: File, ip?: string | null, headers?: Record<string, string> | null,
 ) => Promise<any>;
 
 export interface EndpointExt<T extends IEndpointMeta = IEndpointMeta> {
@@ -44,10 +35,7 @@ export interface EndpointExt<T extends IEndpointMeta = IEndpointMeta> {
 	readonly errors: NonNullable<T['errors']>;
 }
 
-export interface EndpointInstance {
-	exec: EndpointExec;
-	getEtag?: () => Promise<string>;
-}
+export interface EndpointInstance { exec: EndpointExec; getEtag?: () => Promise<string>; }
 
 export interface EndpointDef<T extends IEndpointMeta = IEndpointMeta, Ps extends Schema = Schema> {
 	readonly meta: T;
@@ -56,13 +44,7 @@ export interface EndpointDef<T extends IEndpointMeta = IEndpointMeta, Ps extends
 }
 
 type RawExec<T extends IEndpointMeta, Ps extends Schema> = (
-	params: SchemaType<Ps>,
-	user: EndpointUser<T>,
-	token: MiAccessToken | null,
-	file?: File,
-	cleanup?: () => any,
-	ip?: string | null,
-	headers?: Record<string, string> | null,
+	params: SchemaType<Ps>, user: EndpointUser<T>, token: MiAccessToken | null, file?: File, cleanup?: () => any, ip?: string | null, headers?: Record<string, string> | null,
 ) => EndpointResult<T>;
 
 function wrapExec<T extends IEndpointMeta, Ps extends Schema>(meta: T, paramDef: Ps, cb: RawExec<T, Ps>): EndpointExec<T> {
@@ -71,61 +53,41 @@ function wrapExec<T extends IEndpointMeta, Ps extends Schema>(meta: T, paramDef:
 		let cleanup: undefined | (() => void);
 		if (meta.requireFile) {
 			let cleaned = false;
-			cleanup = () => {
-				if (cleaned) return;
-				cleaned = true;
-				if (file) fs.unlink(file.path, () => {});
-			};
+			cleanup = () => { if (!cleaned) { cleaned = true; if (file) fs.unlink(file.path, () => {}); } };
 			if (file == null) {
-				return Promise.reject(new ApiError({
-					message: 'File required.',
-					code: 'FILE_REQUIRED',
-					id: '4267801e-70d1-416a-b011-4ee502885d8b',
-				}));
+				return Promise.reject(new ApiError({ message: 'File required.', code: 'FILE_REQUIRED', id: '4267801e-70d1-416a-b011-4ee502885d8b' }));
 			}
 		}
 		if (!validate(params)) {
 			if (file) cleanup!();
-			const errors = validate.errors!;
-			return Promise.reject(new ApiError({
-				message: 'Invalid param.',
-				code: 'INVALID_PARAM',
-				id: '3d81ceae-475f-4600-b2a8-2bc116157532',
-			}, { param: errors[0].schemaPath, reason: errors[0].message }));
+			const e = validate.errors![0];
+			return Promise.reject(new ApiError(
+				{ message: 'Invalid param.', code: 'INVALID_PARAM', id: '3d81ceae-475f-4600-b2a8-2bc116157532' },
+				{ param: e.schemaPath, reason: e.message },
+			));
 		}
-		return Promise.resolve()
-			.then(() => cb(params as SchemaType<Ps>, user, token, file, cleanup, ip, headers))
-			.finally(() => cleanup?.());
+		return Promise.resolve().then(() => cb(params as SchemaType<Ps>, user, token, file, cleanup, ip, headers)).finally(() => cleanup?.());
 	};
 }
 
 export abstract class Endpoint<T extends IEndpointMeta, Ps extends Schema> {
 	public exec: EndpointExec<T>;
-	constructor(meta: T, paramDef: Ps, cb: RawExec<T, Ps>) {
-		this.exec = wrapExec(meta, paramDef, cb);
-	}
+	constructor(meta: T, paramDef: Ps, cb: RawExec<T, Ps>) { this.exec = wrapExec(meta, paramDef, cb); }
 }
 
 export function defineEndpoint<const T extends IEndpointMeta, const Ps extends Schema>(
 	meta: T,
 	paramDef: Ps,
-	cb: (
-		ps: SchemaType<NoInfer<Ps>>,
-		me: EndpointUser<NoInfer<T>>,
-		ctx: BackendContext,
-		ext: EndpointExt<NoInfer<T>>,
-	) => EndpointResult<NoInfer<T>>,
+	cb: (ps: SchemaType<NoInfer<Ps>>, me: EndpointUser<NoInfer<T>>, ctx: BackendContext, ext: EndpointExt<NoInfer<T>>) => EndpointResult<NoInfer<T>>,
 ): EndpointDef<T, Ps> {
 	const errors = (meta.errors ?? {}) as NonNullable<T['errors']>;
 	return {
 		meta,
 		paramDef,
-		create(ctx) {
-			return {
-				exec: wrapExec(meta, paramDef, (ps, me, token, file, cleanup, ip, headers) =>
-					cb(ps, me, ctx, { token, file, cleanup, ip, headers, errors })),
-			};
-		},
+		create: ctx => ({
+			exec: wrapExec(meta, paramDef, (ps, me, token, file, cleanup, ip, headers) =>
+				cb(ps, me, ctx, { token, file, cleanup, ip, headers, errors })),
+		}),
 	};
 }
 
@@ -133,11 +95,7 @@ export function defineEndpointWith<const T extends IEndpointMeta, const Ps exten
 	meta: T,
 	paramDef: Ps,
 	factory: (ctx: BackendContext, errors: NonNullable<NoInfer<T>['errors']>) => {
-		exec: (
-			ps: SchemaType<NoInfer<Ps>>,
-			me: EndpointUser<NoInfer<T>>,
-			ext: EndpointExt<NoInfer<T>>,
-		) => EndpointResult<NoInfer<T>>;
+		exec: (ps: SchemaType<NoInfer<Ps>>, me: EndpointUser<NoInfer<T>>, ext: EndpointExt<NoInfer<T>>) => EndpointResult<NoInfer<T>>;
 		getEtag?: () => Promise<string>;
 	},
 ): EndpointDef<T, Ps> {

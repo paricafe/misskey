@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { AbuseReportNotificationService } from '@/core/AbuseReportNotificationService.js';
 import { AbuseReportService } from '@/core/AbuseReportService.js';
@@ -20,20 +20,7 @@ import { CacheService } from '@/core/CacheService.js';
 import { CaptchaService } from '@/core/CaptchaService.js';
 import { ChannelFollowingService } from '@/core/ChannelFollowingService.js';
 import { ChannelMutingService } from '@/core/ChannelMutingService.js';
-import {
-	ActiveUsersChart,
-	ApRequestChart,
-	DriveChart,
-	FederationChart,
-	InstanceChart,
-	NotesChart,
-	PerUserDriveChart,
-	PerUserFollowingChart,
-	PerUserNotesChart,
-	PerUserPvChart,
-	PerUserReactionsChart,
-	UsersChart,
-} from '@/core/chart/charts.js';
+import { ActiveUsersChart, ApRequestChart, DriveChart, FederationChart, InstanceChart, NotesChart, PerUserDriveChart, PerUserFollowingChart, PerUserNotesChart, PerUserPvChart, PerUserReactionsChart, UsersChart } from '@/core/chart/charts.js';
 import { ChatService } from '@/core/ChatService.js';
 import { ClipService } from '@/core/ClipService.js';
 import { CustomEmojiService } from '@/core/CustomEmojiService.js';
@@ -101,12 +88,11 @@ import { ApiLoggerService } from '@/server/api/ApiLoggerService.js';
 import { GetterService } from '@/server/api/GetterService.js';
 import type { Config } from '@/config.js';
 import type { DbQueue, DeliverQueue, InboxQueue, ObjectStorageQueue } from '@/core/QueueModule.js';
-import type { AbuseUserReportsRepository, AccessTokensRepository, AdsRepository, AnnouncementReadsRepository, AnnouncementsRepository, AntennasRepository, AppsRepository, AuthSessionsRepository, BlockingsRepository, BubbleGameRecordsRepository, ChannelFavoritesRepository, ChannelFollowingsRepository, ChannelsRepository, ChatMessagesRepository, ClipFavoritesRepository, ClipNotesRepository, ClipsRepository, DriveFilesRepository, DriveFoldersRepository, EmojisRepository, FlashLikesRepository, FlashsRepository, FollowRequestsRepository, FollowingsRepository, GalleryLikesRepository, GalleryPostsRepository, HashtagsRepository, InstancesRepository, MiMeta, ModerationLogsRepository, MutingsRepository, NoteDraftsRepository, NoteFavoritesRepository, NoteReactionsRepository, NoteThreadMutingsRepository, NotesRepository, PageLikesRepository, PagesRepository, PasswordResetRequestsRepository, PollVotesRepository, PollsRepository, PromoNotesRepository, PromoReadsRepository, RegistrationTicketsRepository, RenoteMutingsRepository, RetentionAggregationsRepository, ReversiGamesRepository, RoleAssignmentsRepository, RolesRepository, SigninsRepository, SwSubscriptionsRepository, UsedUsernamesRepository, UserIpsRepository, UserListFavoritesRepository, UserListMembershipsRepository, UserListsRepository, UserMemoRepository, UserProfilesRepository, UserSecurityKeysRepository, UsersRepository, WebhooksRepository } from '@/models/_.js';
-import type { OnModuleInit } from '@nestjs/common';
+import type * as M from '@/models/_.js';
 import type { Redis } from 'ioredis';
 import type { DataSource } from 'typeorm';
 
-// Phantom-typed wrapper so non-class NestJS DI tokens only need to be declared once with both runtime token and resolved type.
+// Phantom-typed wrapper so non-class NestJS DI tokens declare runtime token and resolved type together.
 type DiToken<T> = (string | symbol) & { readonly __resolved?: T };
 const bind = <T>(token: string | symbol): DiToken<T> => token as DiToken<T>;
 
@@ -115,70 +101,70 @@ const TOKEN_BINDINGS = {
 	deliverQueue: bind<DeliverQueue>('queue:deliver'),
 	inboxQueue: bind<InboxQueue>('queue:inbox'),
 	objectStorageQueue: bind<ObjectStorageQueue>('queue:objectStorage'),
-	abuseUserReportsRepository: bind<AbuseUserReportsRepository>(DI.abuseUserReportsRepository),
-	accessTokensRepository: bind<AccessTokensRepository>(DI.accessTokensRepository),
-	adsRepository: bind<AdsRepository>(DI.adsRepository),
-	announcementReadsRepository: bind<AnnouncementReadsRepository>(DI.announcementReadsRepository),
-	announcementsRepository: bind<AnnouncementsRepository>(DI.announcementsRepository),
-	antennasRepository: bind<AntennasRepository>(DI.antennasRepository),
-	appsRepository: bind<AppsRepository>(DI.appsRepository),
-	authSessionsRepository: bind<AuthSessionsRepository>(DI.authSessionsRepository),
-	blockingsRepository: bind<BlockingsRepository>(DI.blockingsRepository),
-	bubbleGameRecordsRepository: bind<BubbleGameRecordsRepository>(DI.bubbleGameRecordsRepository),
-	channelFavoritesRepository: bind<ChannelFavoritesRepository>(DI.channelFavoritesRepository),
-	channelFollowingsRepository: bind<ChannelFollowingsRepository>(DI.channelFollowingsRepository),
-	channelsRepository: bind<ChannelsRepository>(DI.channelsRepository),
-	chatMessagesRepository: bind<ChatMessagesRepository>(DI.chatMessagesRepository),
-	clipFavoritesRepository: bind<ClipFavoritesRepository>(DI.clipFavoritesRepository),
-	clipNotesRepository: bind<ClipNotesRepository>(DI.clipNotesRepository),
-	clipsRepository: bind<ClipsRepository>(DI.clipsRepository),
+	abuseUserReportsRepository: bind<M.AbuseUserReportsRepository>(DI.abuseUserReportsRepository),
+	accessTokensRepository: bind<M.AccessTokensRepository>(DI.accessTokensRepository),
+	adsRepository: bind<M.AdsRepository>(DI.adsRepository),
+	announcementReadsRepository: bind<M.AnnouncementReadsRepository>(DI.announcementReadsRepository),
+	announcementsRepository: bind<M.AnnouncementsRepository>(DI.announcementsRepository),
+	antennasRepository: bind<M.AntennasRepository>(DI.antennasRepository),
+	appsRepository: bind<M.AppsRepository>(DI.appsRepository),
+	authSessionsRepository: bind<M.AuthSessionsRepository>(DI.authSessionsRepository),
+	blockingsRepository: bind<M.BlockingsRepository>(DI.blockingsRepository),
+	bubbleGameRecordsRepository: bind<M.BubbleGameRecordsRepository>(DI.bubbleGameRecordsRepository),
+	channelFavoritesRepository: bind<M.ChannelFavoritesRepository>(DI.channelFavoritesRepository),
+	channelFollowingsRepository: bind<M.ChannelFollowingsRepository>(DI.channelFollowingsRepository),
+	channelsRepository: bind<M.ChannelsRepository>(DI.channelsRepository),
+	chatMessagesRepository: bind<M.ChatMessagesRepository>(DI.chatMessagesRepository),
+	clipFavoritesRepository: bind<M.ClipFavoritesRepository>(DI.clipFavoritesRepository),
+	clipNotesRepository: bind<M.ClipNotesRepository>(DI.clipNotesRepository),
+	clipsRepository: bind<M.ClipsRepository>(DI.clipsRepository),
 	config: bind<Config>(DI.config),
 	db: bind<DataSource>(DI.db),
-	driveFilesRepository: bind<DriveFilesRepository>(DI.driveFilesRepository),
-	driveFoldersRepository: bind<DriveFoldersRepository>(DI.driveFoldersRepository),
-	emojisRepository: bind<EmojisRepository>(DI.emojisRepository),
-	flashLikesRepository: bind<FlashLikesRepository>(DI.flashLikesRepository),
-	flashsRepository: bind<FlashsRepository>(DI.flashsRepository),
-	followingsRepository: bind<FollowingsRepository>(DI.followingsRepository),
-	followRequestsRepository: bind<FollowRequestsRepository>(DI.followRequestsRepository),
-	galleryLikesRepository: bind<GalleryLikesRepository>(DI.galleryLikesRepository),
-	galleryPostsRepository: bind<GalleryPostsRepository>(DI.galleryPostsRepository),
-	hashtagsRepository: bind<HashtagsRepository>(DI.hashtagsRepository),
-	instancesRepository: bind<InstancesRepository>(DI.instancesRepository),
-	serverSettings: bind<MiMeta>(DI.meta),
-	moderationLogsRepository: bind<ModerationLogsRepository>(DI.moderationLogsRepository),
-	mutingsRepository: bind<MutingsRepository>(DI.mutingsRepository),
-	noteDraftsRepository: bind<NoteDraftsRepository>(DI.noteDraftsRepository),
-	noteFavoritesRepository: bind<NoteFavoritesRepository>(DI.noteFavoritesRepository),
-	noteReactionsRepository: bind<NoteReactionsRepository>(DI.noteReactionsRepository),
-	notesRepository: bind<NotesRepository>(DI.notesRepository),
-	noteThreadMutingsRepository: bind<NoteThreadMutingsRepository>(DI.noteThreadMutingsRepository),
-	pageLikesRepository: bind<PageLikesRepository>(DI.pageLikesRepository),
-	pagesRepository: bind<PagesRepository>(DI.pagesRepository),
-	passwordResetRequestsRepository: bind<PasswordResetRequestsRepository>(DI.passwordResetRequestsRepository),
-	pollsRepository: bind<PollsRepository>(DI.pollsRepository),
-	pollVotesRepository: bind<PollVotesRepository>(DI.pollVotesRepository),
-	promoNotesRepository: bind<PromoNotesRepository>(DI.promoNotesRepository),
-	promoReadsRepository: bind<PromoReadsRepository>(DI.promoReadsRepository),
+	driveFilesRepository: bind<M.DriveFilesRepository>(DI.driveFilesRepository),
+	driveFoldersRepository: bind<M.DriveFoldersRepository>(DI.driveFoldersRepository),
+	emojisRepository: bind<M.EmojisRepository>(DI.emojisRepository),
+	flashLikesRepository: bind<M.FlashLikesRepository>(DI.flashLikesRepository),
+	flashsRepository: bind<M.FlashsRepository>(DI.flashsRepository),
+	followingsRepository: bind<M.FollowingsRepository>(DI.followingsRepository),
+	followRequestsRepository: bind<M.FollowRequestsRepository>(DI.followRequestsRepository),
+	galleryLikesRepository: bind<M.GalleryLikesRepository>(DI.galleryLikesRepository),
+	galleryPostsRepository: bind<M.GalleryPostsRepository>(DI.galleryPostsRepository),
+	hashtagsRepository: bind<M.HashtagsRepository>(DI.hashtagsRepository),
+	instancesRepository: bind<M.InstancesRepository>(DI.instancesRepository),
+	serverSettings: bind<M.MiMeta>(DI.meta),
+	moderationLogsRepository: bind<M.ModerationLogsRepository>(DI.moderationLogsRepository),
+	mutingsRepository: bind<M.MutingsRepository>(DI.mutingsRepository),
+	noteDraftsRepository: bind<M.NoteDraftsRepository>(DI.noteDraftsRepository),
+	noteFavoritesRepository: bind<M.NoteFavoritesRepository>(DI.noteFavoritesRepository),
+	noteReactionsRepository: bind<M.NoteReactionsRepository>(DI.noteReactionsRepository),
+	notesRepository: bind<M.NotesRepository>(DI.notesRepository),
+	noteThreadMutingsRepository: bind<M.NoteThreadMutingsRepository>(DI.noteThreadMutingsRepository),
+	pageLikesRepository: bind<M.PageLikesRepository>(DI.pageLikesRepository),
+	pagesRepository: bind<M.PagesRepository>(DI.pagesRepository),
+	passwordResetRequestsRepository: bind<M.PasswordResetRequestsRepository>(DI.passwordResetRequestsRepository),
+	pollsRepository: bind<M.PollsRepository>(DI.pollsRepository),
+	pollVotesRepository: bind<M.PollVotesRepository>(DI.pollVotesRepository),
+	promoNotesRepository: bind<M.PromoNotesRepository>(DI.promoNotesRepository),
+	promoReadsRepository: bind<M.PromoReadsRepository>(DI.promoReadsRepository),
 	redisClient: bind<Redis>(DI.redis),
-	registrationTicketsRepository: bind<RegistrationTicketsRepository>(DI.registrationTicketsRepository),
-	renoteMutingsRepository: bind<RenoteMutingsRepository>(DI.renoteMutingsRepository),
-	retentionAggregationsRepository: bind<RetentionAggregationsRepository>(DI.retentionAggregationsRepository),
-	reversiGamesRepository: bind<ReversiGamesRepository>(DI.reversiGamesRepository),
-	roleAssignmentsRepository: bind<RoleAssignmentsRepository>(DI.roleAssignmentsRepository),
-	rolesRepository: bind<RolesRepository>(DI.rolesRepository),
-	signinsRepository: bind<SigninsRepository>(DI.signinsRepository),
-	swSubscriptionsRepository: bind<SwSubscriptionsRepository>(DI.swSubscriptionsRepository),
-	usedUsernamesRepository: bind<UsedUsernamesRepository>(DI.usedUsernamesRepository),
-	userIpsRepository: bind<UserIpsRepository>(DI.userIpsRepository),
-	userListFavoritesRepository: bind<UserListFavoritesRepository>(DI.userListFavoritesRepository),
-	userListMembershipsRepository: bind<UserListMembershipsRepository>(DI.userListMembershipsRepository),
-	userListsRepository: bind<UserListsRepository>(DI.userListsRepository),
-	userMemosRepository: bind<UserMemoRepository>(DI.userMemosRepository),
-	userProfilesRepository: bind<UserProfilesRepository>(DI.userProfilesRepository),
-	userSecurityKeysRepository: bind<UserSecurityKeysRepository>(DI.userSecurityKeysRepository),
-	usersRepository: bind<UsersRepository>(DI.usersRepository),
-	webhooksRepository: bind<WebhooksRepository>(DI.webhooksRepository),
+	registrationTicketsRepository: bind<M.RegistrationTicketsRepository>(DI.registrationTicketsRepository),
+	renoteMutingsRepository: bind<M.RenoteMutingsRepository>(DI.renoteMutingsRepository),
+	retentionAggregationsRepository: bind<M.RetentionAggregationsRepository>(DI.retentionAggregationsRepository),
+	reversiGamesRepository: bind<M.ReversiGamesRepository>(DI.reversiGamesRepository),
+	roleAssignmentsRepository: bind<M.RoleAssignmentsRepository>(DI.roleAssignmentsRepository),
+	rolesRepository: bind<M.RolesRepository>(DI.rolesRepository),
+	signinsRepository: bind<M.SigninsRepository>(DI.signinsRepository),
+	swSubscriptionsRepository: bind<M.SwSubscriptionsRepository>(DI.swSubscriptionsRepository),
+	usedUsernamesRepository: bind<M.UsedUsernamesRepository>(DI.usedUsernamesRepository),
+	userIpsRepository: bind<M.UserIpsRepository>(DI.userIpsRepository),
+	userListFavoritesRepository: bind<M.UserListFavoritesRepository>(DI.userListFavoritesRepository),
+	userListMembershipsRepository: bind<M.UserListMembershipsRepository>(DI.userListMembershipsRepository),
+	userListsRepository: bind<M.UserListsRepository>(DI.userListsRepository),
+	userMemosRepository: bind<M.UserMemoRepository>(DI.userMemosRepository),
+	userProfilesRepository: bind<M.UserProfilesRepository>(DI.userProfilesRepository),
+	userSecurityKeysRepository: bind<M.UserSecurityKeysRepository>(DI.userSecurityKeysRepository),
+	usersRepository: bind<M.UsersRepository>(DI.usersRepository),
+	webhooksRepository: bind<M.WebhooksRepository>(DI.webhooksRepository),
 } as const;
 
 const CLASS_SERVICES = {
@@ -306,7 +292,6 @@ const CLASS_SERVICES = {
 
 type ResolvedTokens = { -readonly [K in keyof typeof TOKEN_BINDINGS]: (typeof TOKEN_BINDINGS)[K] extends DiToken<infer T> ? T : never };
 type ResolvedServices = { -readonly [K in keyof typeof CLASS_SERVICES]: InstanceType<(typeof CLASS_SERVICES)[K]> };
-
 export type BackendContext = ResolvedTokens & ResolvedServices;
 
 @Injectable()
@@ -315,20 +300,16 @@ export class BackendContextProvider implements OnModuleInit {
 	public readonly ctx = {} as BackendContext;
 
 	constructor(private moduleRef: ModuleRef) {}
-
-	public onModuleInit(): void {
-		this.ensureInitialized();
-	}
+	public onModuleInit(): void { this.ensureInitialized(); }
 
 	public ensureInitialized(): BackendContext {
 		if (this.initialized) return this.ctx;
 		this.initialized = true;
 		const dst = this.ctx as unknown as Record<string, unknown>;
-		for (const [key, token] of Object.entries(TOKEN_BINDINGS)) {
-			dst[key] = this.moduleRef.get(token as never, { strict: false });
-		}
-		for (const [key, token] of Object.entries(CLASS_SERVICES)) {
-			dst[key] = this.moduleRef.get(token as never, { strict: false });
+		for (const map of [TOKEN_BINDINGS, CLASS_SERVICES]) {
+			for (const [key, token] of Object.entries(map)) {
+				dst[key] = this.moduleRef.get(token as never, { strict: false });
+			}
 		}
 		return this.ctx;
 	}

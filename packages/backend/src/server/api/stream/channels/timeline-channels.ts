@@ -27,12 +27,30 @@ const MAX_TAG_LENGTH = 128;
 const pendingRoleAvailability = new WeakMap<RolesRepository, Map<string, Promise<boolean>>>();
 
 abstract class NoteStreamChannel extends Channel {
+	protected withRenotes = true;
+	protected withReplies = false;
+	protected withFiles = false;
+
 	constructor(
 		request: ChannelRequest,
 		protected noteEntityService: NoteEntityService,
 		protected noteStreamingHidingService: NoteStreamingHidingService,
 	) {
 		super(request);
+	}
+
+	protected setFlags(params: JsonObject): void {
+		this.withRenotes = !!(params.withRenotes ?? true);
+		this.withReplies = !!(params.withReplies ?? false);
+		this.withFiles = !!(params.withFiles ?? false);
+	}
+
+	protected missingRequiredFiles(note: Packed<'Note'>): boolean {
+		return this.withFiles && !note.fileIds?.length;
+	}
+
+	protected isPureRenote(note: Packed<'Note'>): boolean {
+		return isRenotePacked(note) && !isQuotePacked(note);
 	}
 
 	protected isBlockedBySignin(note: Packed<'Note'>): boolean {
@@ -46,7 +64,6 @@ abstract class NoteStreamChannel extends Channel {
 	protected isFollowingStreamAllowed(note: Packed<'Note'>, withReplies: boolean, withRenotes: boolean): boolean {
 		const isMe = this.user!.id === note.userId;
 		if (!this.isNoteVisibleForMe(note)) return false;
-
 		if (note.reply) {
 			const reply = note.reply;
 			if ((this.following[note.userId]?.withReplies ?? false) || withReplies) {
@@ -55,13 +72,11 @@ abstract class NoteStreamChannel extends Channel {
 				return false;
 			}
 		}
-
-		if (isRenotePacked(note) && !isQuotePacked(note) && note.renote) {
+		if (this.isPureRenote(note) && note.renote) {
 			if (!withRenotes) return false;
 			const reply = note.renote.reply;
 			if (reply && reply.visibility === 'followers' && !Object.hasOwn(this.following, reply.userId) && reply.userId !== this.user!.id) return false;
 		}
-
 		return !this.isNoteMutedOrBlocked(note);
 	}
 
@@ -81,8 +96,6 @@ export class HomeTimelineChannel extends NoteStreamChannel {
 	public static shouldShare = false;
 	public static requireCredential = true as const;
 	public static kind = 'read:account';
-	private withRenotes: boolean;
-	private withFiles: boolean;
 
 	constructor(
 		@Inject(REQUEST) request: ChannelRequest,
@@ -94,21 +107,15 @@ export class HomeTimelineChannel extends NoteStreamChannel {
 
 	@bindThis
 	public async init(params: JsonObject) {
-		this.withRenotes = !!(params.withRenotes ?? true);
-		this.withFiles = !!(params.withFiles ?? false);
+		this.setFlags(params);
 		this.subscriber.on('notesStream', this.onNote);
 	}
 
 	@bindThis
 	private async onNote(note: Packed<'Note'>) {
-		if (this.withFiles && (note.fileIds == null || note.fileIds.length === 0)) return;
-		if (note.channelId) {
-			if (!this.followingChannels.has(note.channelId)) return;
-		} else if (this.user!.id !== note.userId && !Object.hasOwn(this.following, note.userId)) {
-			return;
-		}
-		if (!this.isFollowingStreamAllowed(note, false, this.withRenotes)) return;
-		await this.deliverNote(note);
+		if (this.missingRequiredFiles(note)) return;
+		if (note.channelId ? !this.followingChannels.has(note.channelId) : (this.user!.id !== note.userId && !Object.hasOwn(this.following, note.userId))) return;
+		if (this.isFollowingStreamAllowed(note, false, this.withRenotes)) await this.deliverNote(note);
 	}
 
 	@bindThis public dispose() { this.subscriber.off('notesStream', this.onNote); }
@@ -120,9 +127,6 @@ export class HybridTimelineChannel extends NoteStreamChannel {
 	public static shouldShare = false;
 	public static requireCredential = true as const;
 	public static kind = 'read:account';
-	private withRenotes: boolean;
-	private withReplies: boolean;
-	private withFiles: boolean;
 
 	constructor(
 		@Inject(REQUEST) request: ChannelRequest,
@@ -135,25 +139,18 @@ export class HybridTimelineChannel extends NoteStreamChannel {
 
 	@bindThis
 	public async init(params: JsonObject): Promise<void> {
-		const policies = await this.roleService.getUserPolicies(this.user ? this.user.id : null);
-		if (!policies.ltlAvailable) return;
-		this.withRenotes = !!(params.withRenotes ?? true);
-		this.withReplies = !!(params.withReplies ?? false);
-		this.withFiles = !!(params.withFiles ?? false);
+		if (!(await this.roleService.getUserPolicies(this.user?.id ?? null)).ltlAvailable) return;
+		this.setFlags(params);
 		this.subscriber.on('notesStream', this.onNote);
 	}
 
 	@bindThis
 	private async onNote(note: Packed<'Note'>) {
-		if (this.withFiles && (note.fileIds == null || note.fileIds.length === 0)) return;
-		if (!note.channelId) {
-			const isMe = this.user!.id === note.userId;
-			if (!(isMe || Object.hasOwn(this.following, note.userId) || (note.user.host == null && note.visibility === 'public'))) return;
-		} else if (!this.followingChannels.has(note.channelId)) {
-			return;
-		}
-		if (!this.isFollowingStreamAllowed(note, this.withReplies, this.withRenotes)) return;
-		await this.deliverNote(note);
+		if (this.missingRequiredFiles(note)) return;
+		if (note.channelId
+			? !this.followingChannels.has(note.channelId)
+			: !(this.user!.id === note.userId || Object.hasOwn(this.following, note.userId) || (note.user.host == null && note.visibility === 'public'))) return;
+		if (this.isFollowingStreamAllowed(note, this.withReplies, this.withRenotes)) await this.deliverNote(note);
 	}
 
 	@bindThis public dispose(): void { this.subscriber.off('notesStream', this.onNote); }
@@ -164,9 +161,6 @@ export class LocalTimelineChannel extends NoteStreamChannel {
 	public readonly chName = 'localTimeline';
 	public static shouldShare = false;
 	public static requireCredential = false as const;
-	private withRenotes: boolean;
-	private withReplies: boolean;
-	private withFiles: boolean;
 
 	constructor(
 		@Inject(REQUEST) request: ChannelRequest,
@@ -179,26 +173,18 @@ export class LocalTimelineChannel extends NoteStreamChannel {
 
 	@bindThis
 	public async init(params: JsonObject) {
-		const policies = await this.roleService.getUserPolicies(this.user ? this.user.id : null);
-		if (!policies.ltlAvailable) return;
-		this.withRenotes = !!(params.withRenotes ?? true);
-		this.withReplies = !!(params.withReplies ?? false);
-		this.withFiles = !!(params.withFiles ?? false);
+		if (!(await this.roleService.getUserPolicies(this.user?.id ?? null)).ltlAvailable) return;
+		this.setFlags(params);
 		this.subscriber.on('notesStream', this.onNote);
 	}
 
 	@bindThis
 	private async onNote(note: Packed<'Note'>) {
-		if (this.withFiles && (note.fileIds == null || note.fileIds.length === 0)) return;
-		if (note.user.host !== null || note.visibility !== 'public' || note.channelId != null) return;
+		if (this.missingRequiredFiles(note) || note.user.host !== null || note.visibility !== 'public' || note.channelId != null) return;
 		if (this.isBlockedBySignin(note)) return;
-		if (note.reply && !this.withReplies) {
-			const reply = note.reply;
-			if (reply.userId !== this.user?.id && note.userId !== this.user?.id && reply.userId !== note.userId) return;
-		}
-		if (isRenotePacked(note) && !isQuotePacked(note) && !this.withRenotes) return;
-		if (this.isNoteMutedOrBlocked(note)) return;
-		await this.deliverNote(note);
+		if (note.reply && !this.withReplies && note.reply.userId !== this.user?.id && note.userId !== this.user?.id && note.reply.userId !== note.userId) return;
+		if (this.isPureRenote(note) && !this.withRenotes) return;
+		if (!this.isNoteMutedOrBlocked(note)) await this.deliverNote(note);
 	}
 
 	@bindThis public dispose() { this.subscriber.off('notesStream', this.onNote); }
@@ -209,8 +195,6 @@ export class GlobalTimelineChannel extends NoteStreamChannel {
 	public readonly chName = 'globalTimeline';
 	public static shouldShare = false;
 	public static requireCredential = false as const;
-	private withRenotes: boolean;
-	private withFiles: boolean;
 
 	constructor(
 		@Inject(REQUEST) request: ChannelRequest,
@@ -223,20 +207,15 @@ export class GlobalTimelineChannel extends NoteStreamChannel {
 
 	@bindThis
 	public async init(params: JsonObject) {
-		const policies = await this.roleService.getUserPolicies(this.user ? this.user.id : null);
-		if (!policies.gtlAvailable) return;
-		this.withRenotes = !!(params.withRenotes ?? true);
-		this.withFiles = !!(params.withFiles ?? false);
+		if (!(await this.roleService.getUserPolicies(this.user?.id ?? null)).gtlAvailable) return;
+		this.setFlags(params);
 		this.subscriber.on('notesStream', this.onNote);
 	}
 
 	@bindThis
 	private async onNote(note: Packed<'Note'>) {
-		if (this.withFiles && (note.fileIds == null || note.fileIds.length === 0)) return;
-		if (note.visibility !== 'public' || note.channelId != null) return;
-		if (this.isBlockedBySignin(note)) return;
-		if (isRenotePacked(note) && !isQuotePacked(note) && !this.withRenotes) return;
-		if (this.isNoteMutedOrBlocked(note)) return;
+		if (this.missingRequiredFiles(note) || note.visibility !== 'public' || note.channelId != null) return;
+		if (this.isBlockedBySignin(note) || (this.isPureRenote(note) && !this.withRenotes) || this.isNoteMutedOrBlocked(note)) return;
 		await this.deliverNote(note);
 	}
 
@@ -252,8 +231,6 @@ export class UserListChannel extends NoteStreamChannel {
 	private membershipsMap: Record<string, Pick<MiUserListMembership, 'withReplies'> | undefined> = {};
 	private listUsersFetchCount = 0;
 	private isListDeleted = false;
-	private withFiles: boolean;
-	private withRenotes: boolean;
 
 	constructor(
 		@Inject(DI.userListsRepository) private userListsRepository: UserListsRepository,
@@ -269,9 +246,7 @@ export class UserListChannel extends NoteStreamChannel {
 	public async init(params: JsonObject): Promise<boolean> {
 		if (typeof params.listId !== 'string') return false;
 		this.listId = params.listId;
-		this.withFiles = !!(params.withFiles ?? false);
-		this.withRenotes = !!(params.withRenotes ?? true);
-
+		this.setFlags(params);
 		if (!(await this.userListsRepository.exists({ where: { id: this.listId, userId: this.user!.id } }))) return false;
 		this.subscriber.on(`userListStream:${this.listId}`, this.onListEvent);
 		this.subscriber.on('notesStream', this.onNote);
@@ -297,15 +272,11 @@ export class UserListChannel extends NoteStreamChannel {
 		const fetchCount = ++this.listUsersFetchCount;
 		let memberships: Pick<MiUserListMembership, 'userId' | 'withReplies'>[];
 		try {
-			memberships = await this.userListMembershipsRepository.find({
-				where: { userListId: this.listId },
-				select: { userId: true, withReplies: true },
-			});
+			memberships = await this.userListMembershipsRepository.find({ where: { userListId: this.listId }, select: { userId: true, withReplies: true } });
 		} catch {
 			return;
 		}
 		if (fetchCount !== this.listUsersFetchCount) return;
-
 		const map: Record<string, Pick<MiUserListMembership, 'withReplies'> | undefined> = {};
 		for (const m of memberships) map[m.userId] = { withReplies: m.withReplies };
 		this.membershipsMap = map;
@@ -313,22 +284,11 @@ export class UserListChannel extends NoteStreamChannel {
 
 	@bindThis
 	private async onNote(note: Packed<'Note'>) {
-		const isMe = this.user!.id === note.userId;
-		if (note.channelId) return;
-		if (this.withFiles && (note.fileIds == null || note.fileIds.length === 0)) return;
-		if (!Object.hasOwn(this.membershipsMap, note.userId)) return;
-		if (!this.isNoteVisibleForMe(note)) return;
-
-		if (note.reply) {
-			const reply = note.reply;
-			if (reply.userId !== this.user!.id && !isMe && reply.userId !== note.userId) {
-				if (!this.membershipsMap[note.userId]?.withReplies) return;
-				if (!this.isNoteVisibleForMe(reply)) return;
-			}
+		if (note.channelId || this.missingRequiredFiles(note) || !Object.hasOwn(this.membershipsMap, note.userId) || !this.isNoteVisibleForMe(note)) return;
+		if (note.reply && note.reply.userId !== this.user!.id && this.user!.id !== note.userId && note.reply.userId !== note.userId) {
+			if (!this.membershipsMap[note.userId]?.withReplies || !this.isNoteVisibleForMe(note.reply)) return;
 		}
-
-		if (isRenotePacked(note) && !isQuotePacked(note) && !this.withRenotes) return;
-		if (this.isNoteMutedOrBlocked(note)) return;
+		if ((this.isPureRenote(note) && !this.withRenotes) || this.isNoteMutedOrBlocked(note)) return;
 		await this.deliverNote(note, { beforeSend: () => !this.isListDeleted });
 	}
 
@@ -369,11 +329,9 @@ export class RoleTimelineChannel extends NoteStreamChannel {
 		const repo = this.rolesRepository;
 		let byRole = pendingRoleAvailability.get(repo);
 		if (byRole == null) pendingRoleAvailability.set(repo, byRole = new Map());
-
 		const roleId = this.roleId;
 		const existing = byRole.get(roleId);
 		if (existing != null) return existing;
-
 		const check = new Promise<boolean>((resolve, reject) => {
 			queueMicrotask(() => {
 				if (byRole!.get(roleId) === check) byRole!.delete(roleId);
@@ -391,13 +349,9 @@ export class RoleTimelineChannel extends NoteStreamChannel {
 	@bindThis
 	private async onEvent(data: GlobalEvents['roleTimeline']['payload']) {
 		if (!await this.isAvailable()) return;
-		if (data.type !== 'note') {
-			this.send(data.type, data.body);
-			return;
-		}
+		if (data.type !== 'note') { this.send(data.type, data.body); return; }
 		const note = data.body;
-		if (note.visibility !== 'public' || this.isBlockedBySignin(note) || this.isNoteMutedOrBlocked(note)) return;
-		await this.deliverNote(note);
+		if (note.visibility === 'public' && !this.isBlockedBySignin(note) && !this.isNoteMutedOrBlocked(note)) await this.deliverNote(note);
 	}
 
 	@bindThis public dispose() { this.subscriber.off(`roleTimelineStream:${this.roleId}`, this.onEvent); }
@@ -427,17 +381,16 @@ export class ChannelChannel extends NoteStreamChannel {
 
 	@bindThis
 	private async onNote(note: Packed<'Note'>) {
-		if (note.channelId !== this.channelId) return;
-		if (this.isBlockedBySignin(note) || !this.isNoteVisibleForMe(note) || this.isNoteMutedOrBlocked(note)) return;
+		if (note.channelId !== this.channelId || this.isBlockedBySignin(note) || !this.isNoteVisibleForMe(note) || this.isNoteMutedOrBlocked(note)) return;
 		await this.deliverNote(note);
 	}
 
 	protected override isNoteMutedOrBlocked(note: Packed<'Note'>): boolean {
-		if (isInstanceMuted(note, this.userMutedInstances)) return true;
-		if (isUserRelated(note, this.userIdsWhoMeMuting) || isUserRelated(note, this.userIdsWhoBlockingMe)) return true;
-		if (isRenotePacked(note) && !isQuotePacked(note) && this.userIdsWhoMeMutingRenotes.has(note.user.id)) return true;
-		if (note.renote?.channelId && note.renote.channelId !== this.channelId && this.mutingChannels.has(note.renote.channelId)) return true;
-		return false;
+		return isInstanceMuted(note, this.userMutedInstances)
+			|| isUserRelated(note, this.userIdsWhoMeMuting)
+			|| isUserRelated(note, this.userIdsWhoBlockingMe)
+			|| (this.isPureRenote(note) && this.userIdsWhoMeMutingRenotes.has(note.user.id))
+			|| !!(note.renote?.channelId && note.renote.channelId !== this.channelId && this.mutingChannels.has(note.renote.channelId));
 	}
 
 	@bindThis public dispose() { this.subscriber.off('notesStream', this.onNote); }
@@ -461,10 +414,9 @@ export class HashtagChannel extends NoteStreamChannel {
 	@bindThis
 	public async init(params: JsonObject): Promise<boolean> {
 		if (!Array.isArray(params.q) || params.q.length < 1 || params.q.length > MAX_TAG_GROUPS) return false;
-		if (!params.q.every((x): x is string[] => (
+		if (!params.q.every((x): x is string[] =>
 			Array.isArray(x) && x.length >= 1 && x.length <= MAX_TAGS_PER_GROUP &&
-			x.every(y => typeof y === 'string' && y.length >= 1 && Array.from(y).length <= MAX_TAG_LENGTH)
-		))) return false;
+			x.every(y => typeof y === 'string' && y.length >= 1 && Array.from(y).length <= MAX_TAG_LENGTH))) return false;
 		this.q = params.q.map(tags => tags.map(normalizeTag));
 		this.subscriber.on('notesStream', this.onNote);
 		return true;
@@ -474,8 +426,7 @@ export class HashtagChannel extends NoteStreamChannel {
 	private async onNote(note: Packed<'Note'>) {
 		const noteTags = note.tags ? note.tags.map((t: string) => t.toLowerCase()) : [];
 		if (!this.q.some(tags => tags.every(tag => noteTags.includes(tag)))) return;
-		if (!this.isNoteVisibleForMe(note) || this.isBlockedBySignin(note) || this.isNoteMutedOrBlocked(note)) return;
-		await this.deliverNote(note);
+		if (this.isNoteVisibleForMe(note) && !this.isBlockedBySignin(note) && !this.isNoteMutedOrBlocked(note)) await this.deliverNote(note);
 	}
 
 	@bindThis public dispose() { this.subscriber.off('notesStream', this.onNote); }
@@ -509,26 +460,14 @@ export class AntennaChannel extends NoteStreamChannel {
 
 	@bindThis
 	private async onEvent(data: GlobalEvents['antenna']['payload']) {
-		if (data.type !== 'note') {
-			this.send(data.type, data.body);
-			return;
-		}
-		const note = data.body;
-		if (!this.isNoteVisibleForMe(note) || this.isNoteMutedOrBlocked(note)) return;
-		await this.deliverNote(note, { withPollVotes: true });
+		if (data.type !== 'note') { this.send(data.type, data.body); return; }
+		if (this.isNoteVisibleForMe(data.body) && !this.isNoteMutedOrBlocked(data.body)) await this.deliverNote(data.body, { withPollVotes: true });
 	}
 
 	@bindThis public dispose() { this.subscriber.off(`antennaStream:${this.antennaId}`, this.onEvent); }
 }
 
 export const TIMELINE_CHANNELS = [
-	HomeTimelineChannel,
-	HybridTimelineChannel,
-	LocalTimelineChannel,
-	GlobalTimelineChannel,
-	UserListChannel,
-	RoleTimelineChannel,
-	ChannelChannel,
-	HashtagChannel,
-	AntennaChannel,
+	HomeTimelineChannel, HybridTimelineChannel, LocalTimelineChannel, GlobalTimelineChannel,
+	UserListChannel, RoleTimelineChannel, ChannelChannel, HashtagChannel, AntennaChannel,
 ] as const;
