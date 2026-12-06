@@ -59,7 +59,7 @@ export function PakkiNoteSub({
 	const snapshot = useOptionalPakkiSnapshot();
 	const noteCtx = usePakkiNoteContext();
 
-	const isPakkiUi = snapshot ? (snapshot.uiMode === 'pakki' || snapshot.uiMode === 'pakki-standalone') : true;
+	const isPakkiUi = snapshot ? snapshot.uiMode === 'pakki' : true;
 
 	const [muted, setMuted] = useState(() => {
 		const me = noteCtx?.currentUser;

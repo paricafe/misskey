@@ -117,9 +117,7 @@ export function PakkiStreamingNotificationsTimeline({
 }: PakkiStreamingNotificationsTimelineProps) {
 	const snapshot = useOptionalPakkiSnapshot();
 
-	const isPakkiUi = snapshot
-		? (snapshot.uiMode === 'pakki' || snapshot.uiMode === 'pakki-standalone')
-		: true;
+	const isPakkiUi = snapshot ? snapshot.uiMode === 'pakki' : true;
 	const useGrouped = snapshot?.useGroupedNotifications ?? true;
 	const realtimeMode = snapshot?.realtimeMode ?? true;
 	const pullToRefreshEnabled = snapshot?.enablePullToRefresh ?? true;

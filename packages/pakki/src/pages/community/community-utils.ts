@@ -191,7 +191,7 @@ export type PakkiUserEnvironment = {
 	viaGetHighEntropyValues: false;
 };
 
-type NavigatorWithUAData = Navigator & {
+type NavigatorWithUAData = Omit<Navigator, 'userAgentData'> & {
 	userAgentData?: {
 		getHighEntropyValues: (hints: string[]) => Promise<{
 			platform?: string;

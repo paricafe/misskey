@@ -17,9 +17,7 @@ export function PakkiAdsPage() {
 	const snapshot = useOptionalPakkiSnapshot();
 	const { meta } = usePakkiInstanceMeta();
 
-	const isPakkiUi = snapshot
-		? (snapshot.uiMode === 'pakki' || snapshot.uiMode === 'pakki-standalone')
-		: true;
+	const isPakkiUi = snapshot ? snapshot.uiMode === 'pakki' : true;
 
 	const metadata = useMemo(() => ({
 		title: pakkiI18n.ts.ads,

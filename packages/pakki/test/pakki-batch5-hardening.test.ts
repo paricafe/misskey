@@ -287,13 +287,13 @@ describe('Pakki Batch 5 white-screen, ErrorBoundary, and null-safety hardening',
 		expect(container.textContent).toContain('趋势');
 	});
 
-	it('renders PakkiUiSwitcher with non-empty zh-CN labels across all four options', async () => {
+	it('renders PakkiUiSwitcher with non-empty zh-CN labels across all three options', async () => {
 		setPakkiI18n(createZhProdLikeProvider() as unknown as Parameters<typeof setPakkiI18n>[0]);
 		await act(async () => {
 			root.render(createElement(PakkiUiSwitcher, { currentMode: 'pakki', onSelect: () => {} }));
 		});
 		const btns = Array.from(container.querySelectorAll('button')).map((b) => b.textContent?.trim());
-		expect(btns).toEqual(['默认', 'Deck', 'Pakki', 'Pakki（独立版）']);
+		expect(btns).toEqual(['默认', 'Deck', 'Pakki']);
 	});
 
 	it('isolates subtree render crashes in PakkiErrorBoundary and recovers on resetKey change', async () => {

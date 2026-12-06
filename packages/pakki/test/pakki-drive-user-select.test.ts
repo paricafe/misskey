@@ -1273,10 +1273,11 @@ describe('Pakki Batch 2.2 Drive, Uploader, Caption & User Select', () => {
 			(driveEl.querySelector('[data-testid="drive-create-folder"]') as HTMLButtonElement).click();
 		});
 		await flushMicrotasks();
-		const folderNameInput = window.document.body.querySelector('[role="dialog"] input') as HTMLInputElement;
+		const okBtn = window.document.body.querySelector('[data-testid="modal-dialog-ok"]') as HTMLButtonElement;
+		const folderNameInput = okBtn.closest('[role="dialog"]')?.querySelector('input') as HTMLInputElement;
 		setInputValue(folderNameInput, 'NewAlbum');
 		act(() => {
-			(window.document.body.querySelector('[data-testid="modal-dialog-ok"]') as HTMLButtonElement).click();
+			okBtn.click();
 		});
 		await flushMicrotasks();
 		expect(driveEl.textContent).toContain('NewAlbum');

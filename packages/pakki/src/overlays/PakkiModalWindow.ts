@@ -76,6 +76,8 @@ export const PakkiModalWindow = forwardRef<PakkiModalWindowHandle, PakkiModalWin
 			const asDrawer = type === 'drawer';
 			return h('div', {
 				className: cx(styles.modalWindowRoot, asDrawer && styles.modalWindowAsDrawer),
+				role: 'dialog',
+				'aria-modal': true,
 				style: asDrawer ? undefined : { width: `${width}px`, height: `min(${height}px, 100%)` },
 			},
 			h('div', { className: styles.modalWindowHeader },

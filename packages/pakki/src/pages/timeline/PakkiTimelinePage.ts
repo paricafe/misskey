@@ -358,7 +358,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 	const currentUserId = snapshot?.user?.id ?? '';
 	const ltlAvailable = snapshot?.ltlAvailable ?? true;
 	const gtlAvailable = snapshot?.gtlAvailable ?? true;
-	const isPakkiUi = snapshot ? (snapshot.uiMode === 'pakki' || snapshot.uiMode === 'pakki-standalone') : true;
+	const isPakkiUi = snapshot ? snapshot.uiMode === 'pakki' : true;
 	const isManagedTimeline = Boolean(snapshot?.isTimelineRoute);
 	const realtimeMode = snapshot?.realtimeMode ?? true;
 

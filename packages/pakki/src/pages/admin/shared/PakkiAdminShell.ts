@@ -105,7 +105,7 @@ export function PakkiAdminShell({
 
 	const { pathname, hashId } = useMemo(() => parseAdminPath(activePath), [activePath]);
 	const isAdminRoot = pathname === '/admin' || pathname === '';
-	const isPakkiUi = snapshot ? (snapshot.uiMode === 'pakki' || snapshot.uiMode === 'pakki-standalone') : true;
+	const isPakkiUi = snapshot ? snapshot.uiMode === 'pakki' : true;
 
 	useEffect(() => {
 		let cancelled = false;

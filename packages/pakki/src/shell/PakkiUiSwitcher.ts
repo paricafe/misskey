@@ -19,11 +19,10 @@ export const PakkiUiSwitcher = memo<PakkiUiSwitcherProps>(({ currentMode, onSele
 		{ mode: 'default', label: i18n.ts.default },
 		{ mode: 'deck', label: i18n.ts.deck },
 		{ mode: 'pakki', label: i18n.ts.pakki },
-		{ mode: 'pakki-standalone', label: i18n.ts.pakkiStandalone },
 	];
 
 	return h('div', {
-		className: cx(styles.uiSegmented, styles.uiSegmentedFour),
+		className: styles.uiSegmented,
 		role: 'group',
 		'aria-label': i18n.ts.switchUi,
 	}, items.map((entry) => h('button', {

@@ -36,8 +36,10 @@ import { installPakkiClickSwallower } from '../note/pakki-note-drawer-utils.js';
 
 type PakkiAppProps = {
 	bridge: PakkiBridge;
-	onSlotsReady: (slots: PakkiSlotTargets) => void;
+	onSlotsReady?: (slots: PakkiSlotTargets) => void;
 	renderRouteProviders?: (children: ReactNode) => ReactNode;
+	renderBanners?: () => ReactNode;
+	renderGlobalChrome?: () => ReactNode;
 };
 
 const LEFT_EDGE_SWIPE_THRESHOLD_PX = 28;
@@ -94,7 +96,7 @@ function findTouchById(touches: TouchList, id: number): Touch | null {
 	return null;
 }
 
-export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRouteProviders }) => {
+export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRouteProviders, renderBanners, renderGlobalChrome }) => {
 	const snapshot = useSyncExternalStore(bridge.subscribe, bridge.getSnapshot, bridge.getSnapshot);
 	useSyncExternalStore(subscribePakkiReactRoutes, getPakkiReactRoutesVersion, getPakkiReactRoutesVersion);
 	const [overlay, setOverlay] = useState<PakkiOverlayState>({ kind: 'none' });
@@ -127,7 +129,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRoute
 			return;
 		}
 		lastEmittedRef.current = { ...next };
-		onSlotsReady(lastEmittedRef.current);
+		onSlotsReady?.(lastEmittedRef.current);
 	}, [onSlotsReady]);
 
 	const setBannersSlotRef = useCallback((node: HTMLDivElement | null) => {
@@ -599,6 +601,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRoute
 					label: matchedReactRoute.entry.id,
 				}, matchedReactRoute.entry.render(matchedReactRoute.params, matchedReactRoute.context)),
 				),
+				renderGlobalChrome?.(),
 				h(PakkiOverlayHost),
 				),
 			),
@@ -670,14 +673,14 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRoute
 		id: 'pakki-banners-slot',
 		ref: setBannersSlotRef,
 		className: shellStyles.bannersSlot,
-	}),
+	}, renderBanners?.()),
 
 	h(PakkiQuickComposer, {
 		snapshot,
 		actions: bridge.actions,
 	}),
 
-	h('div', {
+	onSlotsReady && h('div', {
 		id: 'pakki-page-slot',
 		ref: setPageSlotRef,
 		className: shellStyles.pageSlot,
@@ -755,6 +758,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onSlotsReady, renderRoute
 	),
 	!(snapshot.viewport === 'compact' && navDrag.active.source === 'primary') && h('span', { className: shellStyles.navLabel }, navDrag.active.item.label),
 	),
+	renderGlobalChrome?.(),
 	h(PakkiOverlayHost),
 	),
 	),

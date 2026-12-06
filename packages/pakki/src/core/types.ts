@@ -5,7 +5,7 @@
 
 import type * as Misskey from 'misskey-js';
 
-export type UiMode = 'default' | 'deck' | 'pakki' | 'pakki-standalone';
+export type UiMode = 'default' | 'deck' | 'pakki';
 
 export type BasicTimelineType = 'home' | 'local' | 'social' | 'global';
 
@@ -671,7 +671,10 @@ export type PakkiBridgeActions = {
 	openPleaseLogin?: (opts?: {
 		path?: string;
 		message?: string;
-		openOnRemote?: { type: 'lookup'; url: string } | { type: 'web'; path: string };
+		openOnRemote?:
+			| { type: 'lookup'; url: string }
+			| { type: 'web'; path: string }
+			| { type: 'share'; params: Record<string, string> };
 	}) => Promise<boolean>;
 	openPostWithHashtag?: (tag: string) => Promise<void>;
 	pickUserWithOptions?: (opts?: { includeSelf?: boolean; localOnly?: boolean }) => Promise<PakkiUserLite | null>;

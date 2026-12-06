@@ -49,6 +49,7 @@ export type {
 
 export {
 	PakkiNotFoundPage,
+	registerPakkiNotFoundRoute,
 } from './PakkiNotFoundPage.js';
 export type {
 	PakkiNotFoundPageProps,

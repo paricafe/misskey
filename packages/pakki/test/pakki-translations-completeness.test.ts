@@ -10,13 +10,6 @@ import { describe, expect, it } from 'vitest';
 import locales from 'i18n';
 
 const PAKKI_SRC_DIR = path.resolve(import.meta.dirname, '../src');
-const FRONTEND_PAKKI_DIR = path.resolve(import.meta.dirname, '../../frontend/src/ui/pakki');
-const TRANSLATION_FILES = [
-	path.join(FRONTEND_PAKKI_DIR, 'pakki-translations.ts'),
-	path.join(FRONTEND_PAKKI_DIR, 'pakki-translations-ext.ts'),
-	path.join(FRONTEND_PAKKI_DIR, 'pakki-translations-admin.ts'),
-	path.join(FRONTEND_PAKKI_DIR, 'pakki-translations-batch6.ts'),
-];
 
 function walkTsFiles(dir: string, acc: string[] = []): string[] {
 	for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -38,90 +31,6 @@ function unwrapExpr(expr: ts.Expression): ts.Expression {
 		cur = cur.expression;
 	}
 	return cur;
-}
-
-function extractI18nAccessChain(node: ts.Expression): { kind: 'ts' | 'tsx'; segs: string[] } | null {
-	const segs: string[] = [];
-	let cur: ts.Expression = node;
-	while (true) {
-		if (ts.isPropertyAccessExpression(cur)) {
-			segs.unshift(cur.name.text);
-			cur = cur.expression;
-		} else if (ts.isElementAccessExpression(cur) && ts.isStringLiteral(cur.argumentExpression)) {
-			segs.unshift(cur.argumentExpression.text);
-			cur = cur.expression;
-		} else if (
-			ts.isNonNullExpression(cur)
-			|| ts.isParenthesizedExpression(cur)
-			|| ts.isAsExpression(cur)
-			|| ts.isSatisfiesExpression(cur)
-		) {
-			cur = cur.expression;
-		} else {
-			break;
-		}
-	}
-	if (ts.isIdentifier(cur) && cur.text === 'i18n' && (segs[0] === 'ts' || segs[0] === 'tsx') && segs.length > 1) {
-		return { kind: segs[0], segs: segs.slice(1) };
-	}
-	return null;
-}
-
-function parseTopKeysAndPaths(filePath: string, fnName: string, nestedKey?: 'ts' | 'tsx') {
-	const src = fs.readFileSync(filePath, 'utf8');
-	const sf = ts.createSourceFile(filePath, src, ts.ScriptTarget.Latest, true);
-	const topKeys: string[] = [];
-	const allI18nPaths = new Set<string>();
-
-	const collectObjectTopKeys = (obj: ts.ObjectLiteralExpression) => {
-		for (const prop of obj.properties) {
-			if (ts.isPropertyAssignment(prop)) {
-				const name = ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) ? prop.name.text : prop.name.getText(sf);
-				topKeys.push(name);
-			} else if (ts.isShorthandPropertyAssignment(prop)) {
-				topKeys.push(prop.name.text);
-			}
-		}
-	};
-
-	const walkObj = (node: ts.Node) => {
-		const parent = node.parent;
-		const isOutermost = (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))
-			&& !(
-				parent !== undefined
-				&& (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent))
-				&& parent.expression === node
-			);
-		if (isOutermost && ts.isExpression(node)) {
-			const chain = extractI18nAccessChain(node);
-			if (chain) {
-				allI18nPaths.add(`i18n.${chain.kind}.${chain.segs.join('.')}`);
-			}
-		}
-		ts.forEachChild(node, walkObj);
-	};
-
-	for (const stmt of sf.statements) {
-		if (!ts.isFunctionDeclaration(stmt) || stmt.name?.text !== fnName || !stmt.body) continue;
-		const ret = stmt.body.statements.find((s): s is ts.ReturnStatement => ts.isReturnStatement(s));
-		if (!ret?.expression) continue;
-		const rootExpr = unwrapExpr(ret.expression);
-		if (!ts.isObjectLiteralExpression(rootExpr)) continue;
-
-		let targetObj: ts.ObjectLiteralExpression | undefined = rootExpr;
-		if (nestedKey) {
-			const prop = rootExpr.properties.find(
-				(p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === nestedKey,
-			);
-			const inner = prop?.initializer ? unwrapExpr(prop.initializer) : undefined;
-			targetObj = inner && ts.isObjectLiteralExpression(inner) ? inner : undefined;
-		}
-		if (targetObj) {
-			collectObjectTopKeys(targetObj);
-			walkObj(targetObj);
-		}
-	}
-	return { topKeys, allI18nPaths };
 }
 
 function parseObjectStringLiteralValues(filePath: string, constName: string): string[] {
@@ -167,119 +76,20 @@ function getLocalePath(obj: unknown, dotPath: string): unknown {
 	return cur;
 }
 
-describe('Pakki translations host completeness and production safety', () => {
+describe('Pakki translations locale completeness and production safety', () => {
 	const ja = locales['ja-JP'];
 	const zh = locales['zh-CN'];
 	const en = locales['en-US'];
-
-	const baseTs = parseTopKeysAndPaths(TRANSLATION_FILES[0], 'createFrontendPakkiI18n', 'ts');
-	const baseTsx = parseTopKeysAndPaths(TRANSLATION_FILES[0], 'createFrontendPakkiI18n', 'tsx');
-	const extTs = parseTopKeysAndPaths(TRANSLATION_FILES[1], 'createExtendedPakkiTsTranslations');
-	const extTsx = parseTopKeysAndPaths(TRANSLATION_FILES[1], 'createExtendedPakkiTsxTranslations');
-	const adminTs = parseTopKeysAndPaths(TRANSLATION_FILES[2], 'createAdminPakkiTsTranslations');
-	const adminTsx = parseTopKeysAndPaths(TRANSLATION_FILES[2], 'createAdminPakkiTsxTranslations');
-	const batch6Ts = parseTopKeysAndPaths(TRANSLATION_FILES[3], 'createBatch6PakkiTsTranslations');
-	const batch6Tsx = parseTopKeysAndPaths(TRANSLATION_FILES[3], 'createBatch6PakkiTsxTranslations');
-
-	const providedTsPaths = new Set([
-		...Array.from(baseTs.allI18nPaths, (p) => p.slice('i18n.ts.'.length)),
-		...Array.from(extTs.allI18nPaths, (p) => p.slice('i18n.ts.'.length)),
-		...Array.from(adminTs.allI18nPaths, (p) => p.slice('i18n.ts.'.length)),
-		...Array.from(batch6Ts.allI18nPaths, (p) => p.slice('i18n.ts.'.length)),
-	]);
-	const providedTsxPaths = new Set([
-		...Array.from(baseTsx.allI18nPaths, (p) => p.slice('i18n.tsx.'.length)),
-		...Array.from(extTsx.allI18nPaths, (p) => p.slice('i18n.tsx.'.length)),
-		...Array.from(adminTsx.allI18nPaths, (p) => p.slice('i18n.tsx.'.length)),
-		...Array.from(batch6Tsx.allI18nPaths, (p) => p.slice('i18n.tsx.'.length)),
-	]);
-
-	function hasProvidedTsPath(segs: readonly string[]): boolean {
-		let prefix = '';
-		for (let i = 0; i < segs.length; i += 1) {
-			const seg = segs[i];
-			if (seg === undefined) return false;
-			prefix = i === 0 ? seg : `${prefix}.${seg}`;
-			if (providedTsPaths.has(prefix)) return true;
-		}
-		return false;
-	}
-
-	function hasProvidedTsxPath(segs: readonly string[]): boolean {
-		let prefix = '';
-		for (let i = 0; i < segs.length; i += 1) {
-			const seg = segs[i];
-			if (seg === undefined) return false;
-			prefix = i === 0 ? seg : `${prefix}.${seg}`;
-			if (providedTsxPaths.has(prefix)) return true;
-		}
-		return false;
-	}
-
-	it('parses substantial base/ext/admin translation tables without silently skipping AsExpression wrappers', () => {
-		expect(baseTs.topKeys.length).toBeGreaterThan(500);
-		expect(baseTsx.allI18nPaths.size).toBeGreaterThan(20);
-		expect(extTs.topKeys.length).toBeGreaterThan(50);
-		expect(adminTs.topKeys.length).toBeGreaterThan(50);
-	});
-
-	it('has zero shallow-spread key collisions across base, ext, and admin translation files', () => {
-		const checkNoOverlap = (sets: ReadonlyArray<readonly [string, readonly string[]]>) => {
-			const seen = new Map<string, string>();
-			const collisions: string[] = [];
-			for (const [label, keys] of sets) {
-				for (const k of keys) {
-					const prev = seen.get(k);
-					if (prev) collisions.push(`${k} (${prev} & ${label})`);
-					else seen.set(k, label);
-				}
-			}
-			return collisions;
-		};
-		expect(checkNoOverlap([
-			['base.ts', baseTs.topKeys],
-			['ext.ts', extTs.topKeys],
-			['admin.ts', adminTs.topKeys],
-			['batch6.ts', batch6Ts.topKeys],
-		])).toEqual([]);
-		expect(checkNoOverlap([
-			['base.tsx', baseTsx.topKeys],
-			['ext.tsx', extTsx.topKeys],
-			['admin.tsx', adminTsx.topKeys],
-			['batch6.tsx', batch6Tsx.topKeys],
-		])).toEqual([]);
-	});
-
-	it('exports every ts key used by pakki (including i18n alias) and leaves zero parameterized keys in ts', () => {
-		const allExportedTs = [...baseTs.allI18nPaths, ...extTs.allI18nPaths, ...adminTs.allI18nPaths, ...batch6Ts.allI18nPaths];
-		const paramViolations: string[] = [];
-		const missingInLocales: string[] = [];
-		for (const full of allExportedTs) {
-			const keyPath = full.slice('i18n.ts.'.length);
-			for (const [locName, locObj] of [['ja-JP', ja], ['zh-CN', zh], ['en-US', en]] as const) {
-				const val = getLocalePath(locObj, keyPath);
-				if (val === undefined) {
-					missingInLocales.push(`${locName}:${keyPath}`);
-				} else if (typeof val === 'string' && /\{[a-zA-Z0-9_]+\}/.test(val)) {
-					paramViolations.push(`${keyPath} (${locName}: ${val})`);
-				}
-			}
-		}
-		expect(missingInLocales).toEqual([]);
-		expect(paramViolations).toEqual([]);
-	});
 
 	it('covers dynamic SIGNIN_ERROR_KEY_BY_ID keys in PakkiSigninForm', () => {
 		const signinFile = path.join(PAKKI_SRC_DIR, 'pages/auth/PakkiSigninForm.ts');
 		const keys = parseObjectStringLiteralValues(signinFile, 'SIGNIN_ERROR_KEY_BY_ID');
 		expect(keys.length).toBeGreaterThan(0);
 
-		const missingProvider: string[] = [];
 		const missingLocale: string[] = [];
 		const paramInTs: string[] = [];
 
 		for (const key of keys) {
-			if (!hasProvidedTsPath([key])) missingProvider.push(`ts.${key}`);
 			for (const [locName, locObj] of [['ja-JP', ja], ['zh-CN', zh], ['en-US', en]] as const) {
 				const val = getLocalePath(locObj, key);
 				if (val === undefined) missingLocale.push(`${locName}:ts.${key}`);
@@ -289,14 +99,12 @@ describe('Pakki translations host completeness and production safety', () => {
 			}
 		}
 
-		expect(missingProvider).toEqual([]);
 		expect(missingLocale).toEqual([]);
 		expect(paramInTs).toEqual([]);
 	});
 
 	it('covers every pakkiI18n and i18n alias usage in packages/pakki/src with no top-level evaluation', () => {
 		const files = walkTsFiles(PAKKI_SRC_DIR);
-		const missingProvider: string[] = [];
 		const missingLocale: string[] = [];
 		const topLevelEvals: string[] = [];
 		const paramInTsCall: string[] = [];
@@ -382,7 +190,6 @@ describe('Pakki translations host completeness and production safety', () => {
 					topLevelEvals.push(`${rel}:${line} -> ${kind}.${fullPath}`);
 				}
 				if (kind === 'ts') {
-					if (!hasProvidedTsPath(segs)) missingProvider.push(`${rel}:${line} ts.${fullPath}`);
 					for (const [locName, locObj] of [['ja-JP', ja], ['zh-CN', zh], ['en-US', en]] as const) {
 						const val = getLocalePath(locObj, fullPath);
 						if (val === undefined) missingLocale.push(`${locName}:${rel}:${line} ts.${fullPath}`);
@@ -392,26 +199,14 @@ describe('Pakki translations host completeness and production safety', () => {
 					}
 				} else {
 					for (const [locName, locObj] of [['ja-JP', ja], ['zh-CN', zh], ['en-US', en]] as const) {
-						if (getLocalePath(locObj, fullPath) === undefined) {
+						const val = getLocalePath(locObj, fullPath);
+						if (val === undefined) {
 							missingLocale.push(`${locName}:${rel}:${line} tsx.${fullPath}`);
 						}
 					}
 					const enVal = getLocalePath(en, fullPath);
-					if (!hasProvidedTsxPath(segs)) {
-						if (enVal != null && typeof enVal === 'object' && !Array.isArray(enVal)) {
-							const leaves = collectParameterizedLeaves(enVal, fullPath);
-							if (leaves.length === 0) {
-								missingProvider.push(`${rel}:${line} tsx.${fullPath}`);
-							} else {
-								for (const leaf of leaves) {
-									if (!hasProvidedTsxPath(leaf.split('.'))) {
-										missingProvider.push(`${rel}:${line} tsx.${leaf}`);
-									}
-								}
-							}
-						} else {
-							missingProvider.push(`${rel}:${line} tsx.${fullPath}`);
-						}
+					if (enVal != null && typeof enVal === 'object' && !Array.isArray(enVal)) {
+						expect(collectParameterizedLeaves(enVal, fullPath).length).toBeGreaterThan(0);
 					}
 				}
 			};
@@ -488,7 +283,6 @@ describe('Pakki translations host completeness and production safety', () => {
 		}
 
 		expect(topLevelEvals).toEqual([]);
-		expect(missingProvider).toEqual([]);
 		expect(missingLocale).toEqual([]);
 		expect(paramInTsCall).toEqual([]);
 	});

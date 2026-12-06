@@ -184,7 +184,7 @@ export function PakkiDialog({
 			value: selectedValue,
 			items: select.items,
 			autofocus: true,
-			onChange: (val) => setSelectedValue(val),
+			onChange: (val: PakkiSelectOptionValue) => setSelectedValue(val),
 		}),
 	),
 	(showOkButton || showCancelButton) && !actions && h('div', { className: styles.dialogButtons },

@@ -6,6 +6,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Theme } from '@@/js/theme.js';
 import { cx, h } from '../../../shell/h.js';
+import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../../core/host-context.js';
+import { PakkiUiSwitcher } from '../../../shell/PakkiUiSwitcher.js';
 import {
 	applyPakkiFontSize,
 	DEFAULT_PAKKI_FONT_SIZE,
@@ -465,6 +467,8 @@ export function PakkiSettingsThemePage() {
 }
 
 export function PakkiSettingsPariPage() {
+	const hostBridge = useOptionalPakkiBridge();
+	const hostSnapshot = useOptionalPakkiSnapshot();
 	const [fontSizeLevel, setFontSizeLevel] = useState<number>(() => getPakkiFontSize());
 	const [rawFontPreset, setFontPreset] = usePakkiPref<PakkiFontPreset | undefined>('pakkiFont', 'serif');
 	const [rawContrastLevel, setContrastLevel] = usePakkiPref<PakkiContrastLevel | undefined>(
@@ -511,6 +515,18 @@ export function PakkiSettingsPariPage() {
 	return h(
 		'div',
 		{ className: styles.pageStack, 'data-pakki-page': 'pari' },
+		hostBridge && hostSnapshot && h(
+			PakkiSearchMarker,
+			{ keywords: ['ui', 'switchUi', 'default', 'deck', 'pakki'] },
+			h(
+				PakkiFormSection,
+				{ label: pakkiI18n.ts.switchUi },
+				h(PakkiUiSwitcher, {
+					currentMode: hostSnapshot.uiMode,
+					onSelect: hostBridge.actions.switchUi,
+				}),
+			),
+		),
 		h(
 			PakkiSearchMarker,
 			{ keywords: ['pari', 'font', 'fontSize', 'contrast'] },

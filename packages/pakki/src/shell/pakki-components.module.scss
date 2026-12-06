@@ -424,10 +424,6 @@
 	margin: 4px 6px;
 }
 
-.uiSegmentedFour {
-	grid-template-columns: repeat(2, 1fr);
-}
-
 .uiSegButton {
 	padding: 6px 8px;
 	border: none;
@@ -513,4 +509,48 @@
 		opacity: 1;
 		transform: translate3d(0, 0, 0) scale(1);
 	}
+}
+
+.globalChromeRoot {
+	pointer-events: none;
+}
+
+.streamIndicator {
+	position: fixed;
+	bottom: 16px;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 2000000;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 14px;
+	border-radius: 999px;
+	background: var(--MI_THEME-warn);
+	color: #fff;
+	font-size: 13px;
+	font-weight: 600;
+	box-shadow: var(--pakki-shadow-floating);
+}
+
+.statusTickers {
+	position: fixed;
+	bottom: 10px;
+	left: 12px;
+	z-index: 1500000;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	font-size: 11px;
+	font-weight: 700;
+	color: var(--MI_THEME-warn);
+	pointer-events: none;
+}
+
+.statusTickerItem {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 6px;
+	border-radius: 4px;
+	background: color(from var(--MI_THEME-panel) srgb r g b / 0.78);
 }

@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
+import { registerPakkiReactRoute } from '../../core/route-registry.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
@@ -73,4 +74,15 @@ export function PakkiNotFoundPage({
 	}, h('i', { className: 'ti ti-home', 'aria-hidden': true }), ' ', pakkiI18n.ts.goToMisskey),
 	),
 	);
+}
+
+export function registerPakkiNotFoundRoute(options: { onNavigate?: (path: string) => void } = {}): () => void {
+	return registerPakkiReactRoute({
+		id: 'pakki-catch-all-not-found',
+		match: () => ({}),
+		render: (_params, context) => h(PakkiNotFoundPage, {
+			showLoginPopup: context.query.get('showLoginPopup') === '1',
+			onNavigate: options.onNavigate,
+		}),
+	});
 }

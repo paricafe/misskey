@@ -56,9 +56,7 @@ export function PakkiNotesTimeline({
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
 
-	const isPakkiUi = snapshot
-		? (snapshot.uiMode === 'pakki' || snapshot.uiMode === 'pakki-standalone')
-		: true;
+	const isPakkiUi = snapshot ? snapshot.uiMode === 'pakki' : true;
 	const shouldGroupThreads = groupThreads ?? isPakkiUi;
 	const pullToRefreshEnabled = pullToRefresh && (snapshot?.enablePullToRefresh ?? true);
 	const infiniteScrollEnabled = !forceDisableInfiniteScroll && (snapshot?.enableInfiniteScroll ?? true);

@@ -86,7 +86,7 @@ export function usePakkiNoteController({
 	const snapshot = useOptionalPakkiSnapshot();
 	const noteCtx = usePakkiNoteContext();
 
-	const isPakkiUi = snapshot ? (snapshot.uiMode === 'pakki' || snapshot.uiMode === 'pakki-standalone') : true;
+	const isPakkiUi = snapshot ? snapshot.uiMode === 'pakki' : true;
 	const me = noteCtx?.currentUser ?? null;
 
 	const rawNote = note;
