@@ -5,46 +5,69 @@
 
 import type { Directive } from 'vue';
 
-const mountings = new Map<Element, {
-	resize: ResizeObserver;
-	intersection?: IntersectionObserver;
-	fn: (w: number, h: number) => void;
-}>();
+type SizeCallback = (w: number, h: number) => void;
+
+type SizeMounting = {
+	fn: SizeCallback;
+	waitingIntersection: boolean;
+};
+
+const mountings = new WeakMap<Element, SizeMounting>();
+let sharedResizeObserver: ResizeObserver | null = null;
+let sharedIntersectionObserver: IntersectionObserver | null = null;
+
+function getIntersectionObserver(): IntersectionObserver {
+	if (sharedIntersectionObserver == null) {
+		sharedIntersectionObserver = new IntersectionObserver((entries) => {
+			for (let i = 0; i < entries.length; i++) {
+				const entry = entries[i];
+				if (entry.isIntersecting) {
+					calc(entry.target);
+				}
+			}
+		});
+	}
+	return sharedIntersectionObserver;
+}
+
+function getResizeObserver(): ResizeObserver {
+	if (sharedResizeObserver == null) {
+		sharedResizeObserver = new ResizeObserver((entries) => {
+			for (let i = 0; i < entries.length; i++) {
+				calc(entries[i].target);
+			}
+		});
+	}
+	return sharedResizeObserver;
+}
 
 function calc(src: Element) {
 	const info = mountings.get(src);
+	if (!info) return;
+
 	const height = src.clientHeight;
 	const width = src.clientWidth;
 
-	if (!info) return;
-
 	if (!height) {
-		if (!info.intersection) {
-			info.intersection = new IntersectionObserver(entries => {
-				if (entries.some(entry => entry.isIntersecting)) calc(src);
-			});
+		if (!info.waitingIntersection) {
+			info.waitingIntersection = true;
+			getIntersectionObserver().observe(src);
 		}
-		info.intersection.observe(src);
 		return;
 	}
-	if (info.intersection) {
-		info.intersection.disconnect();
-		delete info.intersection;
+
+	if (info.waitingIntersection) {
+		info.waitingIntersection = false;
+		sharedIntersectionObserver?.unobserve(src);
 	}
 
 	info.fn(width, height);
 }
 
-type SizeCallback = (w: number, h: number) => void;
-
 export const getSizeDirective = {
 	mounted(src, binding) {
-		const resize = new ResizeObserver((entries, observer) => {
-			calc(src);
-		});
-		resize.observe(src);
-
-		mountings.set(src, { resize, fn: binding.value });
+		mountings.set(src, { fn: binding.value, waitingIntersection: false });
+		getResizeObserver().observe(src);
 		calc(src);
 	},
 
@@ -52,8 +75,10 @@ export const getSizeDirective = {
 		binding.value(0, 0);
 		const info = mountings.get(src);
 		if (!info) return;
-		info.resize.disconnect();
-		if (info.intersection) info.intersection.disconnect();
+		sharedResizeObserver?.unobserve(src);
+		if (info.waitingIntersection) {
+			sharedIntersectionObserver?.unobserve(src);
+		}
 		mountings.delete(src);
 	},
 } as Directive<Element, SizeCallback>;

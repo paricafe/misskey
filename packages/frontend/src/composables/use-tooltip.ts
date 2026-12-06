@@ -26,7 +26,7 @@ export function useTooltip(
 		if (!isHovering) return;
 		if (elRef.value == null) return;
 		const el = elRef.value instanceof Element ? elRef.value : elRef.value.$el;
-		if (!window.document.body.contains(el)) return;
+		if (!el.isConnected) return;
 
 		const showing = ref(true);
 		onShow(showing);
@@ -35,17 +35,27 @@ export function useTooltip(
 		};
 
 		autoHidingTimer = window.setInterval(() => {
-			if (elRef.value == null || !window.document.body.contains(elRef.value instanceof Element ? elRef.value : elRef.value.$el)) {
-				if (!isHovering) return;
+			const current = elRef.value == null ? null : (elRef.value instanceof Element ? elRef.value : elRef.value.$el);
+			if (current == null || !current.isConnected) {
+				if (!isHovering) {
+					if (autoHidingTimer != null) {
+						window.clearInterval(autoHidingTimer);
+						autoHidingTimer = null;
+					}
+					return;
+				}
 				isHovering = false;
 				window.clearTimeout(timeoutId);
 				close();
-				if (autoHidingTimer != null) window.clearInterval(autoHidingTimer);
 			}
 		}, 1000);
 	};
 
 	const close = () => {
+		if (autoHidingTimer != null) {
+			window.clearInterval(autoHidingTimer);
+			autoHidingTimer = null;
+		}
 		if (changeShowingState != null) {
 			changeShowingState();
 			changeShowingState = null;
@@ -63,7 +73,6 @@ export function useTooltip(
 		if (!isHovering) return;
 		isHovering = false;
 		window.clearTimeout(timeoutId);
-		if (autoHidingTimer != null) window.clearInterval(autoHidingTimer);
 		close();
 	};
 
@@ -78,7 +87,6 @@ export function useTooltip(
 		if (!isHovering) return;
 		isHovering = false;
 		window.clearTimeout(timeoutId);
-		if (autoHidingTimer != null) window.clearInterval(autoHidingTimer);
 		close();
 	};
 
@@ -114,6 +122,8 @@ export function useTooltip(
 	});
 
 	onBeforeUnmount(() => {
+		isHovering = false;
+		window.clearTimeout(timeoutId);
 		close();
 		if (boundEl != null) {
 			removeListeners(boundEl);

@@ -47,7 +47,7 @@ export function onScrollTop(el: HTMLElement, cb: (topVisible: boolean) => unknow
 
 	let prevTopVisible = firstTopVisible;
 	const onScroll = () => {
-		if (!window.document.body.contains(el)) return;
+		if (!el.isConnected) return;
 
 		const topVisible = isHeadVisible(el, tolerance);
 		if (topVisible !== prevTopVisible) {
@@ -73,7 +73,7 @@ export function onScrollBottom(el: HTMLElement, cb: () => unknown, tolerance = 1
 
 	const containerOrWindow = container ?? window;
 	const onScroll = () => {
-		if (!window.document.body.contains(el)) return;
+		if (!el.isConnected) return;
 		if (isTailVisible(el, 1, container)) {
 			cb();
 			if (once) removeListener();

@@ -70,23 +70,41 @@ function setPosition() {
 	el.value.style.top = data.top + 'px';
 }
 
-let loopHandler: number | null = null;
+let rafId: number | null = null;
+let resizeObserver: ResizeObserver | null = null;
+
+function schedulePosition() {
+	if (rafId != null) return;
+	rafId = window.requestAnimationFrame(() => {
+		rafId = null;
+		setPosition();
+	});
+}
 
 onMounted(() => {
 	nextTick(() => {
 		setPosition();
-
-		const loop = () => {
-			setPosition();
-			loopHandler = window.requestAnimationFrame(loop);
-		};
-
-		loop();
+		if (typeof ResizeObserver !== 'undefined') {
+			resizeObserver = new ResizeObserver(schedulePosition);
+			if (el.value) resizeObserver.observe(el.value);
+			if (props.anchorElement) resizeObserver.observe(props.anchorElement);
+		}
+		window.addEventListener('scroll', schedulePosition, { passive: true, capture: true });
+		window.addEventListener('resize', schedulePosition, { passive: true });
 	});
 });
 
 onUnmounted(() => {
-	if (loopHandler != null) window.cancelAnimationFrame(loopHandler);
+	if (rafId != null) {
+		window.cancelAnimationFrame(rafId);
+		rafId = null;
+	}
+	if (resizeObserver) {
+		resizeObserver.disconnect();
+		resizeObserver = null;
+	}
+	window.removeEventListener('scroll', schedulePosition, true);
+	window.removeEventListener('resize', schedulePosition);
 });
 </script>
 

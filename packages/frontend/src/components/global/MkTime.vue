@@ -4,18 +4,33 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<time :title="absolute" :class="{ [$style.old1]: colored && (ago > 60 * 60 * 24 * 90), [$style.old2]: colored && (ago > 60 * 60 * 24 * 180) }">
-	<template v-if="invalid">{{ i18n.ts._ago.invalid }}</template>
-	<template v-else-if="mode === 'relative'">{{ relative }}</template>
-	<template v-else-if="mode === 'absolute'">{{ absolute }}</template>
-	<template v-else-if="mode === 'detail'">{{ absolute }} ({{ relative }})</template>
-</time>
+<time :title="titleText" :class="{ [$style.old1]: state.old1, [$style.old2]: state.old2 }" @pointerenter="ensureTitle">{{ state.text }}</time>
 </template>
+
+<script lang="ts">
+import { i18n } from '@/i18n.js';
+
+let cachedRelativeTimeLocale: {
+	ago: typeof i18n.tsx._ago;
+	timeIn: typeof i18n.tsx._timeIn;
+	justNow: string;
+} | null = null;
+
+function getRelativeTimeLocale() {
+	if (cachedRelativeTimeLocale == null) {
+		cachedRelativeTimeLocale = {
+			ago: i18n.tsx._ago,
+			timeIn: i18n.tsx._timeIn,
+			justNow: i18n.ts._ago.justNow,
+		};
+	}
+	return cachedRelativeTimeLocale;
+}
+</script>
 
 <script lang="ts" setup>
 import isChromatic from 'chromatic/isChromatic';
-import { computed } from 'vue';
-import { i18n } from '@/i18n.js';
+import { computed, ref } from 'vue';
 import { dateTimeFormat } from '@@/js/intl-const.js';
 import { parseTime, formatRelativeTime } from '@@/js/relative-time.js';
 import { useLowresTime } from '@@/js/use-lowres-time.js';
@@ -30,28 +45,42 @@ const props = withDefaults(defineProps<{
 	mode: 'relative',
 });
 
-// eslint-disable-next-line vue/no-setup-props-reactivity-loss
-const _time = computed(() => parseTime(props.time));
-const invalid = computed(() => Number.isNaN(_time.value));
-const absolute = computed(() => (!invalid.value ? dateTimeFormat.format(_time.value) : i18n.ts._ago.invalid));
-
-const relativeTimeLocale = {
-	ago: i18n.tsx._ago,
-	timeIn: i18n.tsx._timeIn,
-	justNow: i18n.ts._ago.justNow,
-};
-
 const actualNow = useLowresTime();
-const now = computed(() => (props.origin ? props.origin.getTime() : actualNow.value));
+const titleText = ref<string | undefined>(undefined);
 
-const ago = computed(() => (now.value - _time.value) / 1000 );
-
-const relative = computed<string>(() => {
-	if (props.mode === 'absolute') return '';
-	if (invalid.value) return i18n.ts._ago.invalid;
-
-	return formatRelativeTime(ago.value, relativeTimeLocale);
+const state = computed(() => {
+	const parsed = parseTime(props.time);
+	if (Number.isNaN(parsed)) {
+		return {
+			text: i18n.ts._ago.invalid,
+			old1: false,
+			old2: false,
+			parsed,
+		};
+	}
+	if (props.mode === 'absolute') {
+		return {
+			text: dateTimeFormat.format(parsed),
+			old1: false,
+			old2: false,
+			parsed,
+		};
+	}
+	const nowMs = props.origin ? props.origin.getTime() : actualNow.value;
+	const agoSec = (nowMs - parsed) / 1000;
+	const rel = formatRelativeTime(agoSec, getRelativeTimeLocale());
+	return {
+		text: props.mode === 'detail' ? `${dateTimeFormat.format(parsed)} (${rel})` : rel,
+		old1: Boolean(props.colored && agoSec > 7776000),
+		old2: Boolean(props.colored && agoSec > 15552000),
+		parsed,
+	};
 });
+
+function ensureTitle() {
+	const parsed = state.value.parsed;
+	titleText.value = Number.isNaN(parsed) ? i18n.ts._ago.invalid : dateTimeFormat.format(parsed);
+}
 </script>
 
 <style lang="scss" module>

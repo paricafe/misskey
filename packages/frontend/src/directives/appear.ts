@@ -7,30 +7,42 @@ import { throttle } from 'throttle-debounce';
 import type { Directive } from 'vue';
 import type { Awaitable } from '@/types/misc.js';
 
-const observers = new WeakMap<HTMLElement, IntersectionObserver>();
+type AppearEntry = {
+	fn: () => void;
+};
+
+const callbacks = new WeakMap<Element, AppearEntry>();
+let sharedObserver: IntersectionObserver | null = null;
+
+function getSharedObserver(): IntersectionObserver {
+	if (sharedObserver == null) {
+		sharedObserver = new IntersectionObserver((entries) => {
+			for (let i = 0; i < entries.length; i++) {
+				const entry = entries[i];
+				if (!entry.isIntersecting) continue;
+				const item = callbacks.get(entry.target);
+				if (item) item.fn();
+			}
+		});
+	}
+	return sharedObserver;
+}
 
 export const appearDirective = {
 	mounted(src, binding) {
-		const fn = binding.value;
-		if (fn == null) return;
+		const rawFn = binding.value;
+		if (rawFn == null) return;
 
-		const check = throttle<IntersectionObserverCallback>(500, (entries) => {
-			if (entries.some(entry => entry.isIntersecting)) {
-				fn();
-			}
+		const fn = throttle(500, () => {
+			void rawFn();
 		});
-
-		const observer = new IntersectionObserver(check);
-		observer.observe(src);
-
-		observers.set(src, observer);
+		callbacks.set(src, { fn });
+		getSharedObserver().observe(src);
 	},
 
 	beforeUnmount(src) {
-		const observer = observers.get(src);
-		if (observer) {
-			observer.disconnect();
-			observers.delete(src);
-		}
+		if (!callbacks.has(src)) return;
+		callbacks.delete(src);
+		sharedObserver?.unobserve(src);
 	},
 } as Directive<HTMLElement, (() => Awaitable<void>) | null | undefined>;

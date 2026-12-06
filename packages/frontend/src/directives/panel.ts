@@ -6,17 +6,20 @@
 import type { Directive } from 'vue';
 import { themeManager } from '@/theme.js';
 import { getBgColor } from '@/utility/get-bg-color.js';
+import { scheduleDomRead, scheduleDomWrite } from '@/utility/dom-batch.js';
 
 export const panelDirective = {
 	mounted(src) {
-		const parentBg = getBgColor(src.parentElement) ?? 'transparent';
-
-		const myBg = themeManager.currentCompiledTheme!.panel;
-
-		if (parentBg === myBg) {
-			src.style.backgroundColor = 'var(--MI_THEME-bg)';
-		} else {
-			src.style.backgroundColor = 'var(--MI_THEME-panel)';
-		}
+		scheduleDomRead(() => {
+			if (!src.isConnected) return;
+			const myBg = themeManager.currentCompiledTheme?.panel;
+			if (!myBg) return;
+			const parentBg = getBgColor(src.parentElement) ?? 'transparent';
+			const nextBg = parentBg === myBg ? 'var(--MI_THEME-bg)' : 'var(--MI_THEME-panel)';
+			scheduleDomWrite(() => {
+				if (!src.isConnected) return;
+				src.style.backgroundColor = nextBg;
+			});
+		});
 	},
 } as Directive<HTMLElement>;

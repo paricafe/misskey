@@ -15,6 +15,39 @@ SPDX-License-Identifier: AGPL-3.0-only
 ></canvas>
 </template>
 
+<script lang="ts">
+const MAX_BLURHASH_CACHE = 256;
+const blurhashCanvasCache = new Map<string, HTMLCanvasElement>();
+
+function getCachedBlurhashCanvas(key: string): HTMLCanvasElement | undefined {
+	const cached = blurhashCanvasCache.get(key);
+	if (!cached) return undefined;
+	blurhashCanvasCache.delete(key);
+	blurhashCanvasCache.set(key, cached);
+	return cached;
+}
+
+function storeCachedBlurhashCanvas(key: string, image: CanvasImageSource): void {
+	if (typeof window === 'undefined') return;
+	const isBitmap = typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap;
+	const isCanvas = typeof HTMLCanvasElement !== 'undefined' && image instanceof HTMLCanvasElement;
+	if (!isBitmap && !isCanvas) return;
+
+	const snapshot = window.document.createElement('canvas');
+	snapshot.width = 64;
+	snapshot.height = 64;
+	const ctx = snapshot.getContext('2d');
+	if (!ctx) return;
+	ctx.drawImage(image, 0, 0, 64, 64);
+
+	if (blurhashCanvasCache.size >= MAX_BLURHASH_CACHE) {
+		const oldest = blurhashCanvasCache.keys().next().value;
+		if (oldest !== undefined) blurhashCanvasCache.delete(oldest);
+	}
+	blurhashCanvasCache.set(key, snapshot);
+}
+</script>
+
 <script lang="ts" setup>
 import { watch, ref, shallowRef, useTemplateRef, onMounted, onUnmounted } from 'vue';
 import { genId } from '@/utility/id.js';
@@ -44,6 +77,7 @@ const bitmapTmp = shallowRef<CanvasImageSource | undefined>();
 let requestSeq = 0;
 let activeRequestId: string | null = null;
 let unmounted = false;
+let hasRenderedCurrent = false;
 
 watch([() => props.width, () => props.height, canvas], () => {
 	const ratio = props.width / props.height;
@@ -62,7 +96,14 @@ watch([() => props.width, () => props.height, canvas], () => {
 });
 
 watch([() => props.blurhash, () => props.onlyAvgColor], () => {
+	hasRenderedCurrent = false;
 	draw();
+});
+
+watch(() => props.show, (visible) => {
+	if (visible && !hasRenderedCurrent) {
+		draw();
+	}
 });
 
 function closeTempBitmap() {
@@ -81,7 +122,12 @@ function drawImage(bitmap: CanvasImageSource) {
 
 	closeTempBitmap();
 	const ctx = canvas.value.getContext('2d');
-	if (!ctx) return;
+	if (!ctx) {
+		if ('close' in bitmap && typeof bitmap.close === 'function') {
+			bitmap.close();
+		}
+		return;
+	}
 	ctx.drawImage(bitmap, 0, 0, canvasWidth.value, canvasHeight.value);
 	if ('close' in bitmap && typeof bitmap.close === 'function') {
 		bitmap.close();
@@ -110,25 +156,37 @@ function cancelActiveRequest() {
 
 async function draw() {
 	cancelActiveRequest();
+	if (!props.show) return;
 	if (isTest && props.blurhash == null) return;
 
-	drawAvg();
+	const hash = props.blurhash;
+	if (hash != null && !props.onlyAvgColor) {
+		const cached = getCachedBlurhashCanvas(hash);
+		if (cached) {
+			hasRenderedCurrent = true;
+			drawImage(cached);
+			return;
+		}
+	}
 
-	if (props.blurhash == null || props.onlyAvgColor) return;
+	drawAvg();
+	hasRenderedCurrent = true;
+
+	if (hash == null || props.onlyAvgColor) return;
 
 	const seq = ++requestSeq;
 	const requestId = `${viewId}:${seq}`;
 	activeRequestId = requestId;
-	const hash = props.blurhash;
 
 	await defaultBlurhashRenderer.render(
 		requestId,
 		hash,
 		(image) => {
 			if (activeRequestId === requestId) activeRequestId = null;
+			storeCachedBlurhashCanvas(hash, image);
 			drawImage(image);
 		},
-		() => unmounted || seq !== requestSeq,
+		() => unmounted || !props.show || seq !== requestSeq,
 	);
 }
 

@@ -34,7 +34,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:title="title ?? undefined"
 			:alt="alt ?? undefined"
 			:data-marker="marker ?? undefined"
-			loading="eager"
+			loading="lazy"
 			decoding="async"
 			draggable="false"
 			tabindex="-1"
@@ -47,6 +47,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script lang="ts" setup>
 import { computed, nextTick, useTemplateRef, watch, ref } from 'vue';
 import { prefer } from '@/preferences.js';
+import { hasDecodedImage, markImageDecoded } from '@/utility/decoded-image-cache.js';
 import MkBlurhash from '@/components/MkBlurhash.vue';
 
 const props = withDefaults(defineProps<{
@@ -82,15 +83,25 @@ const props = withDefaults(defineProps<{
 });
 
 const img = useTemplateRef('img');
-const loaded = ref(false);
+const loaded = ref(Boolean(props.src && hasDecodedImage(props.src)));
 const hide = computed(() => !loaded.value || props.forceBlurhash);
 
 function waitForDecode() {
-	if (props.src != null && props.src !== '') {
+	const src = props.src;
+	if (src != null && src !== '') {
+		if (hasDecodedImage(src) || (img.value?.complete && img.value.naturalWidth > 0)) {
+			markImageDecoded(src);
+			loaded.value = true;
+			return;
+		}
+		loaded.value = false;
 		nextTick()
 			.then(() => img.value?.decode())
 			.then(() => {
-				loaded.value = true;
+				if (props.src === src) {
+					markImageDecoded(src);
+					loaded.value = true;
+				}
 			}, error => {
 				console.log('Error occurred during decoding image', img.value, error);
 			});

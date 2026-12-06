@@ -53,22 +53,22 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 <div v-else>
 	<component :is="self ? 'MkA' : 'a'" :class="[$style.link, { [$style.compact]: compact }]" :[attr]="maybeRelativeUrl" rel="nofollow noopener" :target="target" :title="url">
-		<div v-if="thumbnail && !sensitive" :class="$style.thumbnail" :style="prefer.s.dataSaver.urlPreviewThumbnail ? '' : { backgroundImage: `url('${thumbnail}')` }">
+		<div v-if="summalyResult?.thumbnail && !summalyResult?.sensitive" :class="$style.thumbnail" :style="prefer.s.dataSaver.urlPreviewThumbnail ? '' : { backgroundImage: `url('${summalyResult.thumbnail}')` }">
 		</div>
 		<article :class="$style.body">
 			<header :class="$style.header">
 				<h1 v-if="unknownUrl" :class="$style.title">{{ url }}</h1>
 				<h1 v-else-if="fetching" :class="$style.title"><MkEllipsis/></h1>
-				<h1 v-else :class="$style.title" :title="title ?? undefined">{{ title }}</h1>
+				<h1 v-else :class="$style.title" :title="summalyResult?.title ?? undefined">{{ summalyResult?.title ?? null }}</h1>
 			</header>
 			<p v-if="unknownUrl" :class="$style.text">{{ i18n.ts.failedToPreviewUrl }}</p>
 			<p v-else-if="fetching" :class="$style.text"><MkEllipsis/></p>
-			<p v-else-if="description" :class="$style.text" :title="description">{{ description.length > 85 ? description.slice(0, 85) + '…' : description }}</p>
+			<p v-else-if="summalyResult?.description" :class="$style.text" :title="summalyResult.description">{{ summalyResult.description.length > 85 ? summalyResult.description.slice(0, 85) + '…' : summalyResult.description }}</p>
 			<footer :class="$style.footer">
-				<img v-if="icon" :class="$style.siteIcon" :src="icon"/>
+				<img v-if="summalyResult?.icon" :class="$style.siteIcon" :src="summalyResult.icon" loading="lazy" decoding="async"/>
 				<p v-if="unknownUrl" :class="$style.siteName">{{ requestUrl.host }}</p>
 				<p v-else-if="fetching" :class="$style.siteName"><MkEllipsis/></p>
-				<p v-else :class="$style.siteName" :title="sitename ?? requestUrl.host">{{ sitename ?? requestUrl.host }}</p>
+				<p v-else :class="$style.siteName" :title="summalyResult?.sitename ?? requestUrl.host">{{ summalyResult?.sitename ?? requestUrl.host }}</p>
 			</footer>
 		</article>
 	</component>
@@ -96,7 +96,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, defineAsyncComponent, onActivated, onDeactivated, onUnmounted, ref } from 'vue';
+import { computed, defineAsyncComponent, onActivated, onDeactivated, onUnmounted, ref, shallowRef } from 'vue';
 import * as Misskey from 'misskey-js';
 import { url as local } from '@@/js/config.js';
 import { versatileLang } from '@@/js/intl-const.js';
@@ -109,9 +109,12 @@ import * as os from '@/os.js';
 import { deviceKind } from '@/utility/device-kind.js';
 import MkButton from '@/components/MkButton.vue';
 import { transformPlayerUrl } from '@/utility/url-preview.js';
+import { fetchUrlPreviewCached } from '@/utility/url-preview-cache.js';
 import { store } from '@/store.js';
 import { prefer } from '@/preferences.js';
 import { $i } from '@/i.js';
+
+const EMPTY_PLAYER: NonNullable<SummalyResult['player']> = { url: null, width: null, height: null, allow: [] };
 
 const props = withDefaults(defineProps<{
 	url: string;
@@ -132,14 +135,8 @@ const self = maybeRelativeUrl !== props.url;
 const attr = self ? 'to' : 'href';
 const target = self ? null : '_blank';
 const fetching = ref(true);
-const summalyResult = ref<SummalyResult | null>(null);
-const title = computed(() => summalyResult.value?.title ?? null);
-const description = computed(() => summalyResult.value?.description ?? null);
-const thumbnail = computed(() => summalyResult.value?.thumbnail ?? null);
-const icon = computed(() => summalyResult.value?.icon ?? null);
-const sitename = computed(() => summalyResult.value?.sitename ?? null);
-const sensitive = computed(() => summalyResult.value?.sensitive ?? false);
-const player = computed(() => summalyResult.value?.player ?? { url: null, width: null, height: null });
+const summalyResult = shallowRef<SummalyResult | null>(null);
+const player = computed(() => summalyResult.value?.player ?? EMPTY_PLAYER);
 const playerEnabled = ref(false); // 初期値はsummaly取り終わったあとに設定
 const tweetId = ref<string | null>(null);
 const tweetExpanded = ref(false); // 初期値はsummaly取り終わったあとに設定
@@ -175,7 +172,9 @@ if (requestUrl.hostname === 'music.youtube.com' && requestUrl.pathname.match('^/
 
 requestUrl.hash = '';
 
-window.fetch(`/url?url=${encodeURIComponent(requestUrl.href)}&lang=${versatileLang}`)
+const cacheKey = `${requestUrl.href}\0${versatileLang}`;
+
+fetchUrlPreviewCached(cacheKey, () => window.fetch(`/url?url=${encodeURIComponent(requestUrl.href)}&lang=${versatileLang}`)
 	.then(res => {
 		if (!res.ok) {
 			if (_DEV_) {
@@ -191,7 +190,7 @@ window.fetch(`/url?url=${encodeURIComponent(requestUrl.href)}&lang=${versatileLa
 			console.warn('Failed to fetch url preview', err);
 		}
 		return null;
-	})
+	}))
 	.then((info: SummalyResult | null) => {
 		if (!info || info.url == null) {
 			fetching.value = false;

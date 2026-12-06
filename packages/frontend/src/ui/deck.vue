@@ -84,7 +84,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { defineAsyncComponent, ref, useTemplateRef } from 'vue';
+import { defineAsyncComponent, onUnmounted, ref, useTemplateRef } from 'vue';
 import XCommon from './_common_/common.vue';
 import { genId } from '@/utility/id.js';
 import XSidebar from '@/ui/_common_/navbar.vue';
@@ -150,8 +150,15 @@ mainRouter.navHook = (path, flag): boolean => {
 };
 
 const isMobile = ref(window.innerWidth <= 500);
-window.addEventListener('resize', () => {
+
+function onWindowResize() {
 	isMobile.value = window.innerWidth <= 500;
+}
+
+window.addEventListener('resize', onWindowResize, { passive: true });
+
+onUnmounted(() => {
+	window.removeEventListener('resize', onWindowResize);
 });
 
 const snapScroll = ref(deviceKind === 'smartphone' || deviceKind === 'tablet');

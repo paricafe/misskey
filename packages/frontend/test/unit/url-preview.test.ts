@@ -9,6 +9,7 @@ import type { SummalyResult } from '@misskey-dev/summaly';
 import { components } from '@/components/index.js';
 import { directives } from '@/directives/index.js';
 import MkUrlPreview from '@/components/MkUrlPreview.vue';
+import { clearUrlPreviewCache } from '@/utility/url-preview-cache.js';
 
 describe('MkUrlPreview', () => {
 	const renderPreviewBy = async (summary: Partial<SummalyResult>): Promise<RenderResult> => {
@@ -57,6 +58,7 @@ describe('MkUrlPreview', () => {
 	};
 
 	afterEach(() => {
+		clearUrlPreviewCache();
 		fetchMock.resetMocks();
 		cleanup();
 	});

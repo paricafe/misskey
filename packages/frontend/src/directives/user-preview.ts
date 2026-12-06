@@ -9,6 +9,44 @@ import * as Misskey from 'misskey-js';
 import { popup } from '@/os.js';
 import { isTouchUsing } from '@/utility/touch.js';
 
+const states = new WeakMap<HTMLElement, UserPreview>();
+let delegatedInitialized = false;
+let activePreview: UserPreview | null = null;
+
+function findPreviewState(target: EventTarget | null): UserPreview | null {
+	let cur = target instanceof Element ? target : null;
+	while (cur) {
+		const st = states.get(cur as HTMLElement);
+		if (st) return st;
+		cur = cur.parentElement;
+	}
+	return null;
+}
+
+function ensureDelegation() {
+	if (delegatedInitialized || typeof window === 'undefined') return;
+	delegatedInitialized = true;
+	const doc = window.document;
+	doc.addEventListener('mouseover', (ev) => {
+		const st = findPreviewState(ev.target);
+		if (st === activePreview) return;
+		if (activePreview) activePreview.onMouseleave();
+		activePreview = st;
+		if (activePreview) activePreview.onMouseover();
+	}, { passive: true });
+	doc.addEventListener('mouseout', (ev) => {
+		if (!activePreview) return;
+		const nextSt = findPreviewState(ev.relatedTarget);
+		if (nextSt === activePreview) return;
+		activePreview.onMouseleave();
+		activePreview = null;
+	}, { passive: true });
+	doc.addEventListener('click', (ev) => {
+		const st = findPreviewState(ev.target);
+		if (st) st.onClick();
+	}, { passive: true });
+}
+
 export class UserPreview {
 	private el: HTMLElement;
 	private user: string | Misskey.entities.UserDetailed;
@@ -33,7 +71,7 @@ export class UserPreview {
 	}
 
 	private show() {
-		if (!window.document.body.contains(this.el)) return;
+		if (!this.el.isConnected) return;
 		if (this.promise) return;
 
 		const showing = ref(true);
@@ -60,7 +98,7 @@ export class UserPreview {
 		};
 
 		this.checkTimer = window.setInterval(() => {
-			if (!window.document.body.contains(this.el)) {
+			if (!this.el.isConnected) {
 				if (this.showTimer) window.clearTimeout(this.showTimer);
 				if (this.hideTimer) window.clearTimeout(this.hideTimer);
 				this.close();
@@ -76,19 +114,19 @@ export class UserPreview {
 		}
 	}
 
-	private onMouseover() {
+	public onMouseover() {
 		if (this.showTimer) window.clearTimeout(this.showTimer);
 		if (this.hideTimer) window.clearTimeout(this.hideTimer);
 		this.showTimer = window.setTimeout(this.show, 500);
 	}
 
-	private onMouseleave() {
+	public onMouseleave() {
 		if (this.showTimer) window.clearTimeout(this.showTimer);
 		if (this.hideTimer) window.clearTimeout(this.hideTimer);
 		this.hideTimer = window.setTimeout(this.close, 500);
 	}
 
-	private onClick() {
+	public onClick() {
 		if (this.showTimer) window.clearTimeout(this.showTimer);
 		this.close();
 	}
@@ -106,24 +144,19 @@ export class UserPreview {
 		this.showTimer = null;
 		this.hideTimer = null;
 		this.checkTimer = null;
+		if (activePreview === this) activePreview = null;
 		this.close();
 		this.detach();
 	}
 
 	public attach() {
-		this.el.addEventListener('mouseover', this.onMouseover);
-		this.el.addEventListener('mouseleave', this.onMouseleave);
-		this.el.addEventListener('click', this.onClick);
+		ensureDelegation();
 	}
 
 	public detach() {
-		this.el.removeEventListener('mouseover', this.onMouseover);
-		this.el.removeEventListener('mouseleave', this.onMouseleave);
-		this.el.removeEventListener('click', this.onClick);
+		// Handled by document delegation via WeakMap removal
 	}
 }
-
-const states = new WeakMap<HTMLElement, UserPreview>();
 
 export const userPreviewDirective = {
 	mounted(el, binding) {

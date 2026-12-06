@@ -4,6 +4,7 @@
  */
 
 import { ref, readonly, computed } from 'vue';
+import type { Ref } from 'vue';
 import { createVisibilityAwareInterval } from './interval.js';
 
 const time = ref(Date.now());
@@ -12,11 +13,25 @@ export const TIME_UPDATE_INTERVAL = 10000;
 
 export const lowresTime = readonly(time);
 
-export function useLowresTime() {
+let cachedBucketMs = -1;
+let cachedBucketRef: Ref<number> | null = null;
+
+export function useLowresTime(): Ref<number> {
 	const now = Date.now();
-	return computed(() => Math.max(time.value, now));
+	if (time.value >= now) return lowresTime;
+	if (now === cachedBucketMs && cachedBucketRef != null) {
+		return cachedBucketRef;
+	}
+	cachedBucketMs = now;
+	cachedBucketRef = computed(() => (time.value >= now ? time.value : now));
+	return cachedBucketRef;
 }
 
 createVisibilityAwareInterval(() => {
-	time.value = Date.now();
+	const now = Date.now();
+	time.value = now;
+	if (now >= cachedBucketMs) {
+		cachedBucketRef = null;
+		cachedBucketMs = -1;
+	}
 }, TIME_UPDATE_INTERVAL);
