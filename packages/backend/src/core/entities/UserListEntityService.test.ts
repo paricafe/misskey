@@ -5,7 +5,7 @@
 
 import { describe, expect, test, vi } from 'vitest';
 import type { MiUserList } from '@/models/UserList.js';
-import { UserListEntityService } from './UserListEntityService.js';
+import { UserListEntityService } from './user-relation-entities.js';
 
 describe('UserListEntityService.packMany', () => {
 	function createService() {

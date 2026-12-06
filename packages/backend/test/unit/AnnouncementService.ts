@@ -11,7 +11,7 @@ import { mockDeep } from 'vitest-mock-extended';
 import { Test } from '@nestjs/testing';
 import { GlobalModule } from '@/GlobalModule.js';
 import { AnnouncementService } from '@/core/AnnouncementService.js';
-import { AnnouncementEntityService } from '@/core/entities/AnnouncementEntityService.js';
+import { AnnouncementEntityService } from '@/core/entities/moderation-entities.js';
 import type {
 	AnnouncementReadsRepository,
 	AnnouncementsRepository,

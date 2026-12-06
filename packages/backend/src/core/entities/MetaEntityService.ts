@@ -6,42 +6,34 @@
 import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
 import JSON5 from 'json5';
 import type * as Redis from 'ioredis';
+import type { Config } from '@/config.js';
+import { MAX_NOTE_TEXT_LENGTH } from '@/const.js';
+import { DEFAULT_POLICIES } from '@/core/RoleService.js';
+import { SystemAccountService } from '@/core/SystemAccountService.js';
+import type { GlobalEvents } from '@/core/GlobalEventService.js';
+import { bindThis } from '@/decorators.js';
+import { DI } from '@/di-symbols.js';
+import { MemorySingleCache } from '@/misc/cache.js';
 import type { Packed } from '@/misc/json-schema.js';
+import { subscribeInternalEvent } from '@/misc/redis-pubsub-bus.js';
+import type { AdsRepository } from '@/models/_.js';
 import type { MiAd } from '@/models/Ad.js';
 import type { MiMeta } from '@/models/Meta.js';
-import type { AdsRepository } from '@/models/_.js';
-import { MAX_NOTE_TEXT_LENGTH } from '@/const.js';
-import { bindThis } from '@/decorators.js';
-import { SystemAccountService } from '@/core/SystemAccountService.js';
-import { MemorySingleCache } from '@/misc/cache.js';
-import { subscribeInternalEvent } from '@/misc/redis-pubsub-bus.js';
-import type { GlobalEvents } from '@/core/GlobalEventService.js';
-import type { Config } from '@/config.js';
-import { DI } from '@/di-symbols.js';
-import { DEFAULT_POLICIES } from '@/core/RoleService.js';
 
 @Injectable()
 export class MetaEntityService implements OnApplicationShutdown {
 	private readonly nonExpiredAdsCache = new MemorySingleCache<MiAd[]>(1000 * 60 * 5);
 	private unsubscribeInternal: (() => void) | undefined;
-	private lastLightThemeRaw: string | null | undefined;
-	private lastLightThemeParsed: string | null = null;
-	private lastDarkThemeRaw: string | null | undefined;
-	private lastDarkThemeParsed: string | null = null;
+	private themeCache: Record<'light' | 'dark', { raw: string | null | undefined; parsed: string | null }> = {
+		light: { raw: undefined, parsed: null },
+		dark: { raw: undefined, parsed: null },
+	};
 
 	constructor(
-		@Inject(DI.config)
-		private config: Config,
-
-		@Inject(DI.meta)
-		private meta: MiMeta,
-
-		@Inject(DI.adsRepository)
-		private adsRepository: AdsRepository,
-
-		@Inject(DI.redisForSub)
-		private redisForSub: Redis.Redis,
-
+		@Inject(DI.config) private config: Config,
+		@Inject(DI.meta) private meta: MiMeta,
+		@Inject(DI.adsRepository) private adsRepository: AdsRepository,
+		@Inject(DI.redisForSub) private redisForSub: Redis.Redis,
 		private systemAccountService: SystemAccountService,
 	) {
 		this.unsubscribeInternal = subscribeInternalEvent(this.redisForSub, this.onInternalEvent);
@@ -49,70 +41,39 @@ export class MetaEntityService implements OnApplicationShutdown {
 
 	@bindThis
 	private onInternalEvent(event: GlobalEvents['internal']['payload']): void {
-		if (event.type === 'adUpdated') {
-			this.nonExpiredAdsCache.delete();
-		}
+		if (event.type === 'adUpdated') this.nonExpiredAdsCache.delete();
 	}
 
 	private parseTheme(raw: string | null | undefined, slot: 'light' | 'dark'): string | null {
-		if (slot === 'light' && raw === this.lastLightThemeRaw) {
-			return this.lastLightThemeParsed;
-		}
-		if (slot === 'dark' && raw === this.lastDarkThemeRaw) {
-			return this.lastDarkThemeParsed;
-		}
-
+		if (raw === this.themeCache[slot].raw) return this.themeCache[slot].parsed;
 		let parsed: string | null = null;
 		if (raw) {
 			try {
 				parsed = JSON.stringify(JSON5.parse(raw));
-			} catch {
-			}
+			} catch {}
 		}
-
-		if (slot === 'light') {
-			this.lastLightThemeRaw = raw;
-			this.lastLightThemeParsed = parsed;
-		} else {
-			this.lastDarkThemeRaw = raw;
-			this.lastDarkThemeParsed = parsed;
-		}
+		this.themeCache[slot] = { raw, parsed };
 		return parsed;
 	}
 
 	@bindThis
 	public async pack(meta?: MiMeta): Promise<Packed<'MetaLite'>> {
-		let instance = meta;
-
-		if (!instance) {
-			instance = this.meta;
-		}
-
+		const instance = meta ?? this.meta;
 		const now = new Date();
 		const nowMs = now.getTime();
 		const dayBit = 1 << now.getDay();
-
 		const nonExpiredAds = await this.nonExpiredAdsCache.fetch(() =>
-			this.adsRepository.createQueryBuilder('ads')
-				.where('ads.expiresAt > :now', { now: new Date() })
-				.getMany(),
+			this.adsRepository.createQueryBuilder('ads').where('ads.expiresAt > :now', { now: new Date() }).getMany(),
 		);
 		const ads = nonExpiredAds.filter(ad =>
-			ad.expiresAt.getTime() > nowMs &&
-			ad.startsAt.getTime() <= nowMs &&
-			(ad.dayOfWeek === 0 || (ad.dayOfWeek & dayBit) > 0),
+			ad.expiresAt.getTime() > nowMs && ad.startsAt.getTime() <= nowMs && (ad.dayOfWeek === 0 || (ad.dayOfWeek & dayBit) > 0),
 		);
 
-		const defaultLightTheme = this.parseTheme(instance.defaultLightTheme, 'light');
-		const defaultDarkTheme = this.parseTheme(instance.defaultDarkTheme, 'dark');
-
-		const packed: Packed<'MetaLite'> = {
+		return {
 			maintainerName: instance.maintainerName,
 			maintainerEmail: instance.maintainerEmail,
-
 			version: this.config.version,
 			providesTarball: this.config.publishTarballInsteadOfProvideRepositoryUrl,
-
 			name: instance.name,
 			shortName: instance.shortName,
 			uri: this.config.url,
@@ -149,8 +110,8 @@ export class MetaEntityService implements OnApplicationShutdown {
 			backgroundImageUrl: instance.backgroundImageUrl,
 			logoImageUrl: instance.logoImageUrl,
 			maxNoteTextLength: MAX_NOTE_TEXT_LENGTH,
-			defaultLightTheme,
-			defaultDarkTheme,
+			defaultLightTheme: this.parseTheme(instance.defaultLightTheme, 'light'),
+			defaultDarkTheme: this.parseTheme(instance.defaultDarkTheme, 'dark'),
 			clientOptions: instance.clientOptions,
 			ads: ads.map(ad => ({
 				id: ad.id,
@@ -164,13 +125,9 @@ export class MetaEntityService implements OnApplicationShutdown {
 			notesPerOneAd: instance.notesPerOneAd,
 			enableEmail: instance.enableEmail,
 			enableServiceWorker: instance.enableServiceWorker,
-
 			translatorAvailable: instance.deeplAuthKey != null,
-
 			serverRules: instance.serverRules,
-
 			policies: { ...DEFAULT_POLICIES, ...instance.policies },
-
 			sentryForFrontend: this.config.sentryForFrontend ?? null,
 			mediaProxy: this.config.mediaProxy,
 			enableUrlPreview: instance.urlPreviewEnabled,
@@ -178,23 +135,13 @@ export class MetaEntityService implements OnApplicationShutdown {
 			maxFileSize: this.config.maxFileSize,
 			federation: this.meta.federation,
 		};
-
-		return packed;
 	}
 
 	@bindThis
 	public async packDetailed(meta?: MiMeta): Promise<Packed<'MetaDetailed'>> {
-		let instance = meta;
-
-		if (!instance) {
-			instance = this.meta;
-		}
-
-		const packed = await this.pack(instance);
-
-		const proxyAccount = await this.systemAccountService.fetch('proxy');
-
-		const packDetailed: Packed<'MetaDetailed'> = {
+		const instance = meta ?? this.meta;
+		const [packed, proxyAccount] = await Promise.all([this.pack(instance), this.systemAccountService.fetch('proxy')]);
+		return {
 			...packed,
 			cacheRemoteFiles: instance.cacheRemoteFiles,
 			cacheRemoteSensitiveFiles: instance.cacheRemoteSensitiveFiles,
@@ -213,8 +160,6 @@ export class MetaEntityService implements OnApplicationShutdown {
 				miauth: true,
 			},
 		};
-
-		return packDetailed;
 	}
 
 	@bindThis
@@ -228,4 +173,3 @@ export class MetaEntityService implements OnApplicationShutdown {
 		this.dispose();
 	}
 }
-

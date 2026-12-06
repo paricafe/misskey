@@ -6,10 +6,6 @@
 import { Module } from '@nestjs/common';
 import { FanoutTimelineEndpointService } from '@/core/FanoutTimelineEndpointService.js';
 import { AbuseReportService } from '@/core/AbuseReportService.js';
-import { SystemWebhookEntityService } from '@/core/entities/SystemWebhookEntityService.js';
-import {
-	AbuseReportNotificationRecipientEntityService,
-} from '@/core/entities/AbuseReportNotificationRecipientEntityService.js';
 import { AbuseReportNotificationService } from '@/core/AbuseReportNotificationService.js';
 import { SystemWebhookService } from '@/core/SystemWebhookService.js';
 import { UserSearchService } from '@/core/UserSearchService.js';
@@ -86,43 +82,16 @@ import { ChartLoggerService } from './chart/ChartLoggerService.js';
 import { PRODUCTION_CHART_MAP } from './chart/charts.js';
 import { ChartManagementService } from './chart/ChartManagementService.js';
 
-import { AbuseUserReportEntityService } from './entities/AbuseUserReportEntityService.js';
-import { AnnouncementEntityService } from './entities/AnnouncementEntityService.js';
-import { AntennaEntityService } from './entities/AntennaEntityService.js';
-import { AppEntityService } from './entities/AppEntityService.js';
-import { AuthSessionEntityService } from './entities/AuthSessionEntityService.js';
-import { BlockingEntityService } from './entities/BlockingEntityService.js';
-import { ChannelEntityService } from './entities/ChannelEntityService.js';
 import { ChatEntityService } from './entities/ChatEntityService.js';
-import { ClipEntityService } from './entities/ClipEntityService.js';
-import { DriveFileEntityService } from './entities/DriveFileEntityService.js';
-import { DriveFolderEntityService } from './entities/DriveFolderEntityService.js';
-import { EmojiEntityService } from './entities/EmojiEntityService.js';
-import { FollowingEntityService } from './entities/FollowingEntityService.js';
-import { FollowRequestEntityService } from './entities/FollowRequestEntityService.js';
-import { GalleryLikeEntityService } from './entities/GalleryLikeEntityService.js';
-import { GalleryPostEntityService } from './entities/GalleryPostEntityService.js';
-import { HashtagEntityService } from './entities/HashtagEntityService.js';
-import { InstanceEntityService } from './entities/InstanceEntityService.js';
-import { InviteCodeEntityService } from './entities/InviteCodeEntityService.js';
-import { ModerationLogEntityService } from './entities/ModerationLogEntityService.js';
-import { MutingEntityService } from './entities/MutingEntityService.js';
-import { RenoteMutingEntityService } from './entities/RenoteMutingEntityService.js';
-import { NoteEntityService } from './entities/NoteEntityService.js';
-import { NoteFavoriteEntityService } from './entities/NoteFavoriteEntityService.js';
-import { NoteReactionEntityService } from './entities/NoteReactionEntityService.js';
-import { NoteDraftEntityService } from './entities/NoteDraftEntityService.js';
-import { NotificationEntityService } from './entities/NotificationEntityService.js';
-import { PageEntityService } from './entities/PageEntityService.js';
-import { PageLikeEntityService } from './entities/PageLikeEntityService.js';
-import { SigninEntityService } from './entities/SigninEntityService.js';
-import { UserEntityService } from './entities/UserEntityService.js';
-import { UserListEntityService } from './entities/UserListEntityService.js';
-import { FlashEntityService } from './entities/FlashEntityService.js';
-import { FlashLikeEntityService } from './entities/FlashLikeEntityService.js';
-import { RoleEntityService } from './entities/RoleEntityService.js';
-import { ReversiGameEntityService } from './entities/ReversiGameEntityService.js';
+import { DriveFileEntityService, DriveFolderEntityService } from './entities/DriveFileEntityService.js';
 import { MetaEntityService } from './entities/MetaEntityService.js';
+import { NoteEntityService } from './entities/NoteEntityService.js';
+import { NotificationEntityService } from './entities/NotificationEntityService.js';
+import { UserEntityService } from './entities/UserEntityService.js';
+import { CREATIVE_CONTENT_ENTITY_SERVICES } from './entities/creative-content-entities.js';
+import { MODERATION_ENTITY_SERVICES } from './entities/moderation-entities.js';
+import { SOCIAL_CONTENT_ENTITY_SERVICES } from './entities/social-content-entities.js';
+import { USER_RELATION_ENTITY_SERVICES } from './entities/user-relation-entities.js';
 
 import { ApAudienceService } from './activitypub/ApAudienceService.js';
 import { ApDbResolverService } from './activitypub/ApDbResolverService.js';
@@ -227,45 +196,19 @@ const ALIASED_SERVICES = {
 	ChartLoggerService,
 	...PRODUCTION_CHART_MAP,
 	ChartManagementService,
-	AbuseUserReportEntityService,
-	AnnouncementEntityService,
-	AbuseReportNotificationRecipientEntityService,
-	AntennaEntityService,
-	AppEntityService,
-	AuthSessionEntityService,
-	BlockingEntityService,
-	ChannelEntityService,
 	ChatEntityService,
-	ClipEntityService,
 	DriveFileEntityService,
 	DriveFolderEntityService,
-	EmojiEntityService,
-	FollowingEntityService,
-	FollowRequestEntityService,
-	GalleryLikeEntityService,
-	GalleryPostEntityService,
-	HashtagEntityService,
-	InstanceEntityService,
-	InviteCodeEntityService,
-	ModerationLogEntityService,
-	MutingEntityService,
-	RenoteMutingEntityService,
-	NoteEntityService,
-	NoteFavoriteEntityService,
-	NoteReactionEntityService,
-	NoteDraftEntityService,
-	NotificationEntityService,
-	PageEntityService,
-	PageLikeEntityService,
-	SigninEntityService,
-	UserEntityService,
-	UserListEntityService,
-	FlashEntityService,
-	FlashLikeEntityService,
-	RoleEntityService,
-	ReversiGameEntityService,
 	MetaEntityService,
-	SystemWebhookEntityService,
+	NoteEntityService,
+	NotificationEntityService,
+	UserEntityService,
+	...Object.fromEntries([
+		...USER_RELATION_ENTITY_SERVICES,
+		...MODERATION_ENTITY_SERVICES,
+		...SOCIAL_CONTENT_ENTITY_SERVICES,
+		...CREATIVE_CONTENT_ENTITY_SERVICES,
+	].map(cls => [cls.name, cls])),
 	ApAudienceService,
 	ApDbResolverService,
 	ApDeliverManagerService,

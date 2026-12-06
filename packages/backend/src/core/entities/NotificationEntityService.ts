@@ -3,36 +3,28 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { In } from 'typeorm';
 import { DI } from '@/di-symbols.js';
-import type { FollowRequestsRepository, NotesRepository, MiUser, UsersRepository } from '@/models/_.js';
-import { awaitAll } from '@/misc/prelude/await-all.js';
-import type { MiGroupedNotification, MiNotification } from '@/models/Notification.js';
-import type { MiNote } from '@/models/Note.js';
-import type { Packed } from '@/misc/json-schema.js';
 import { bindThis } from '@/decorators.js';
-import { FilterUnionByProperty, groupedNotificationTypes } from '@/types.js';
-import { isDirectMessageNote } from '@/misc/is-direct-message-note.js';
 import { CacheService } from '@/core/CacheService.js';
-import { RoleEntityService } from './RoleEntityService.js';
-import { ChatEntityService } from './ChatEntityService.js';
-import type { OnModuleInit } from '@nestjs/common';
-import type { UserEntityService } from './UserEntityService.js';
+import { isDirectMessageNote } from '@/misc/is-direct-message-note.js';
+import type { Packed } from '@/misc/json-schema.js';
+import { awaitAll } from '@/misc/prelude/await-all.js';
+import type { FollowRequestsRepository, MiUser, NotesRepository, UsersRepository } from '@/models/_.js';
+import type { MiNote } from '@/models/Note.js';
+import type { MiGroupedNotification, MiNotification } from '@/models/Notification.js';
+import { FilterUnionByProperty, groupedNotificationTypes } from '@/types.js';
+import type { ChatEntityService } from './ChatEntityService.js';
 import type { NoteEntityService } from './NoteEntityService.js';
+import type { RoleEntityService } from './moderation-entities.js';
+import type { UserEntityService } from './UserEntityService.js';
+import { indexBy, packUsersToMap } from './entity-helpers.js';
 
 const NOTE_REQUIRED_NOTIFICATION_TYPES = new Set([
-	'note',
-	'mention',
-	'reply',
-	'renote',
-	'renote:grouped',
-	'quote',
-	'reaction',
-	'reaction:grouped',
-	'pollEnded',
-	'scheduledNotePosted',
+	'note', 'mention', 'reply', 'renote', 'renote:grouped',
+	'quote', 'reaction', 'reaction:grouped', 'pollEnded', 'scheduledNotePosted',
 ] as (typeof groupedNotificationTypes[number])[]);
 
 @Injectable()
@@ -44,19 +36,11 @@ export class NotificationEntityService implements OnModuleInit {
 
 	constructor(
 		private moduleRef: ModuleRef,
-
-		@Inject(DI.notesRepository)
-		private notesRepository: NotesRepository,
-
-		@Inject(DI.usersRepository)
-		private usersRepository: UsersRepository,
-
-		@Inject(DI.followRequestsRepository)
-		private followRequestsRepository: FollowRequestsRepository,
-
+		@Inject(DI.notesRepository) private notesRepository: NotesRepository,
+		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
+		@Inject(DI.followRequestsRepository) private followRequestsRepository: FollowRequestsRepository,
 		private cacheService: CacheService,
-	) {
-	}
+	) {}
 
 	onModuleInit() {
 		this.userEntityService = this.moduleRef.get('UserEntityService');
@@ -65,294 +49,155 @@ export class NotificationEntityService implements OnModuleInit {
 		this.chatEntityService = this.moduleRef.get('ChatEntityService');
 	}
 
-	async #packInternal <T extends MiNotification | MiGroupedNotification> (
-		src: T,
+	async #packInternal<T extends MiNotification | MiGroupedNotification>(
+		notification: T,
 		meId: MiUser['id'],
-		options: {
-			checkValidNotifier?: boolean;
-		},
-		hint?: {
-			packedNotes: Map<MiNote['id'], Packed<'Note'>>;
-			packedUsers: Map<MiUser['id'], Packed<'UserLite'>>;
-		},
+		options: { checkValidNotifier?: boolean },
+		hint?: { packedNotes: Map<MiNote['id'], Packed<'Note'>>; packedUsers: Map<MiUser['id'], Packed<'UserLite'>> },
 	): Promise<Packed<'Notification'> | null> {
-		const notification = src;
-
 		if (options.checkValidNotifier !== false && !(await this.#isValidNotifier(notification, meId))) return null;
 
 		const needsNote = NOTE_REQUIRED_NOTIFICATION_TYPES.has(notification.type) && 'noteId' in notification;
-		const noteIfNeed = needsNote ? await (
-			hint?.packedNotes != null
+		const noteIfNeed = needsNote
+			? (hint?.packedNotes != null
 				? hint.packedNotes.get(notification.noteId)
-				: this.noteEntityService.pack(notification.noteId, { id: meId }, {
-					detail: true,
-				})
-		) : undefined;
+				: await this.noteEntityService.pack(notification.noteId, { id: meId }, { detail: true }))
+			: undefined;
 		if (needsNote && !noteIfNeed) return null;
 		if (hint == null && noteIfNeed && isDirectMessageNote(noteIfNeed)) return null;
 
 		const needsUser = 'notifierId' in notification;
-		const userIfNeed = needsUser ? (
-			hint?.packedUsers != null
-				? hint.packedUsers.get(notification.notifierId)
-				: this.userEntityService.pack(notification.notifierId, { id: meId })
-		) : undefined;
+		const userIfNeed = needsUser
+			? (hint?.packedUsers != null ? hint.packedUsers.get(notification.notifierId) : this.userEntityService.pack(notification.notifierId, { id: meId }))
+			: undefined;
 		if (needsUser && !userIfNeed) return null;
 
+		const createdAt = new Date(notification.createdAt).toISOString();
+		const resolveUser = (userId: string) => hint?.packedUsers != null ? Promise.resolve(hint.packedUsers.get(userId)) : this.userEntityService.pack(userId, { id: meId });
+
 		if (notification.type === 'reaction:grouped') {
-			const reactions = (await Promise.all(notification.reactions.map(async reaction => {
-				const user = hint?.packedUsers != null
-					? hint.packedUsers.get(reaction.userId)!
-					: await this.userEntityService.pack(reaction.userId, { id: meId });
-				return {
-					user,
-					reaction: reaction.reaction,
-				};
-			}))).filter(r => r.user != null);
-			if (reactions.length === 0) {
-				return null;
-			}
-
-			return await awaitAll({
-				id: notification.id,
-				createdAt: new Date(notification.createdAt).toISOString(),
-				type: notification.type,
-				note: noteIfNeed,
-				reactions,
-			});
-		} else if (notification.type === 'renote:grouped') {
-			const users = (await Promise.all(notification.userIds.map(userId => {
-				const packedUser = hint?.packedUsers != null ? hint.packedUsers.get(userId) : null;
-				if (packedUser) {
-					return packedUser;
-				}
-
-				return this.userEntityService.pack(userId, { id: meId });
-			}))).filter(x => x != null);
-			if (users.length === 0) {
-				return null;
-			}
-
-			return await awaitAll({
-				id: notification.id,
-				createdAt: new Date(notification.createdAt).toISOString(),
-				type: notification.type,
-				note: noteIfNeed,
-				users,
-			});
+			const reactions = (await Promise.all(notification.reactions.map(async r => ({ user: await resolveUser(r.userId), reaction: r.reaction }))))
+				.filter((r): r is { user: Packed<'UserLite'>; reaction: string } => r.user != null);
+			if (reactions.length === 0) return null;
+			return awaitAll({ id: notification.id, createdAt, type: notification.type, note: noteIfNeed, reactions });
+		}
+		if (notification.type === 'renote:grouped') {
+			const users = (await Promise.all(notification.userIds.map(resolveUser))).filter((x): x is Packed<'UserLite'> => x != null);
+			if (users.length === 0) return null;
+			return awaitAll({ id: notification.id, createdAt, type: notification.type, note: noteIfNeed, users });
 		}
 
-		const needsRole = notification.type === 'roleAssigned';
-		const role = needsRole ? await this.roleEntityService.pack(notification.roleId) : undefined;
-		if (needsRole && !role) {
-			return null;
-		}
+		const role = notification.type === 'roleAssigned' ? await this.roleEntityService.pack(notification.roleId) : undefined;
+		if (notification.type === 'roleAssigned' && !role) return null;
 
-		const needsChatRoomInvitation = notification.type === 'chatRoomInvitationReceived';
-		const chatRoomInvitation = needsChatRoomInvitation ? await this.chatEntityService.packRoomInvitation(notification.invitationId, { id: meId }).catch(() => null) : undefined;
-		if (needsChatRoomInvitation && !chatRoomInvitation) {
-			return null;
-		}
+		const chatRoomInvitation = notification.type === 'chatRoomInvitationReceived'
+			? await this.chatEntityService.packRoomInvitation(notification.invitationId, { id: meId }).catch(() => null)
+			: undefined;
+		if (notification.type === 'chatRoomInvitationReceived' && !chatRoomInvitation) return null;
 
-		return await awaitAll({
+		return awaitAll({
 			id: notification.id,
-			createdAt: new Date(notification.createdAt).toISOString(),
+			createdAt,
 			type: notification.type,
 			userId: 'notifierId' in notification ? notification.notifierId : undefined,
 			...(userIfNeed != null ? { user: userIfNeed } : {}),
 			...(noteIfNeed != null ? { note: noteIfNeed } : {}),
-			...(notification.type === 'reaction' ? {
-				reaction: notification.reaction,
-			} : {}),
-			...(notification.type === 'roleAssigned' ? {
-				role: role,
-			} : {}),
-			...(notification.type === 'chatRoomInvitationReceived' ? {
-				invitation: chatRoomInvitation,
-			} : {}),
-			...(notification.type === 'followRequestAccepted' ? {
-				message: notification.message,
-			} : {}),
-			...(notification.type === 'achievementEarned' ? {
-				achievement: notification.achievement,
-			} : {}),
-			...(notification.type === 'exportCompleted' ? {
-				exportedEntity: notification.exportedEntity,
-				fileId: notification.fileId,
-			} : {}),
-			...(notification.type === 'app' ? {
-				body: notification.customBody,
-				header: notification.customHeader,
-				icon: notification.customIcon,
-			} : {}),
+			...(notification.type === 'reaction' ? { reaction: notification.reaction } : {}),
+			...(notification.type === 'roleAssigned' ? { role } : {}),
+			...(notification.type === 'chatRoomInvitationReceived' ? { invitation: chatRoomInvitation } : {}),
+			...(notification.type === 'followRequestAccepted' ? { message: notification.message } : {}),
+			...(notification.type === 'achievementEarned' ? { achievement: notification.achievement } : {}),
+			...(notification.type === 'exportCompleted' ? { exportedEntity: notification.exportedEntity, fileId: notification.fileId } : {}),
+			...(notification.type === 'app' ? { body: notification.customBody, header: notification.customHeader, icon: notification.customIcon } : {}),
 		});
 	}
 
-	async #packManyInternal <T extends MiNotification | MiGroupedNotification>	(
-		notifications: T[],
-		meId: MiUser['id'],
-	): Promise<T[]> {
+	async #packManyInternal<T extends MiNotification | MiGroupedNotification>(notifications: T[], meId: MiUser['id']): Promise<T[]> {
 		if (notifications.length === 0) return [];
-
 		const filtered = await this.#filterValidNotifier(notifications, meId);
 		let validNotifications = filtered.notifications;
 		const usersById = filtered.usersById;
 
 		const followRequestNotifications = validNotifications.filter((x): x is FilterUnionByProperty<T, 'type', 'receiveFollowRequest'> => x.type === 'receiveFollowRequest');
-		const requesterIds = followRequestNotifications.length > 0
-			? [...new Set(followRequestNotifications.map(x => x.notifierId))]
-			: [];
+		const requesterIds = followRequestNotifications.length > 0 ? [...new Set(followRequestNotifications.map(x => x.notifierId))] : [];
+		const noteIds = [...new Set(validNotifications.map(x => 'noteId' in x ? x.noteId : null).filter((x): x is string => x != null))];
 
-		const noteIds = [...new Set(validNotifications.map(x => 'noteId' in x ? x.noteId : null).filter(x => x != null))];
 		const [notes, activeReqs] = await Promise.all([
-			noteIds.length > 0 ? this.notesRepository.find({
-				where: { id: In(noteIds) },
-				relations: {
-					user: true,
-					reply: {
-						user: true,
-					},
-					renote: {
-						user: true,
-					},
-				},
-			}) : Promise.resolve([]),
-			requesterIds.length > 0 ? this.followRequestsRepository.find({
-				where: {
-					followeeId: meId,
-					followerId: In(requesterIds),
-				},
-				select: { followerId: true },
-			}) : Promise.resolve([]),
+			noteIds.length > 0
+				? this.notesRepository.find({ where: { id: In(noteIds) }, relations: { user: true, reply: { user: true }, renote: { user: true } } })
+				: Promise.resolve([]),
+			requesterIds.length > 0
+				? this.followRequestsRepository.find({ where: { followeeId: meId, followerId: In(requesterIds) }, select: { followerId: true } })
+				: Promise.resolve([]),
 		]);
-		const visibleNotes = notes.filter(note => !isDirectMessageNote(note));
-		const packedNotesArray = await this.noteEntityService.packMany(visibleNotes, { id: meId }, {
-			detail: true,
-		});
-		const packedNotes = new Map(packedNotesArray.map(p => [p.id, p]));
-
+		const packedNotes = indexBy(await this.noteEntityService.packMany(notes.filter(n => !isDirectMessageNote(n)), { id: meId }, { detail: true }), p => p.id);
 		validNotifications = validNotifications.filter(x => !('noteId' in x) || packedNotes.has(x.noteId));
 		if (followRequestNotifications.length > 0) {
 			const activeRequesterIds = new Set(activeReqs.map(r => r.followerId));
-			validNotifications = validNotifications.filter(x => (x.type !== 'receiveFollowRequest') || activeRequesterIds.has(x.notifierId));
+			validNotifications = validNotifications.filter(x => x.type !== 'receiveFollowRequest' || activeRequesterIds.has(x.notifierId));
 		}
 
 		const userIdSet = new Set<MiUser['id']>();
-		for (const notification of validNotifications) {
-			if ('notifierId' in notification) userIdSet.add(notification.notifierId);
-			if (notification.type === 'reaction:grouped') {
-				for (const reaction of notification.reactions) userIdSet.add(reaction.userId);
-			}
-			if (notification.type === 'renote:grouped') {
-				for (const userId of notification.userIds) userIdSet.add(userId);
-			}
+		for (const n of validNotifications) {
+			if ('notifierId' in n) userIdSet.add(n.notifierId);
+			if (n.type === 'reaction:grouped') for (const r of n.reactions) userIdSet.add(r.userId);
+			if (n.type === 'renote:grouped') for (const uid of n.userIds) userIdSet.add(uid);
 		}
 		const missingUserIds = [...userIdSet].filter(id => !usersById.has(id));
 		if (missingUserIds.length > 0) {
-			const fetchedUsers = await this.usersRepository.find({
-				where: { id: In(missingUserIds) },
-			});
-			for (const user of fetchedUsers) usersById.set(user.id, user);
+			for (const user of await this.usersRepository.find({ where: { id: In(missingUserIds) } })) usersById.set(user.id, user);
 		}
-		const users = [...userIdSet].map(id => usersById.get(id)).filter((u): u is MiUser => u != null);
-		const packedUsersArray = await this.userEntityService.packMany(users, { id: meId });
-		const packedUsers = new Map(packedUsersArray.map(p => [p.id, p]));
-
-		const packPromises = validNotifications.map(x => {
-			return this.pack(
-				x,
-				meId,
-				{ checkValidNotifier: false },
-				{ packedNotes, packedUsers },
-			);
-		});
-
-		return (await Promise.all(packPromises)).filter(x => x != null);
+		const packedUsers = await packUsersToMap(
+			this.userEntityService,
+			[...userIdSet].map(id => usersById.get(id)),
+			{ id: meId },
+		);
+		return (await Promise.all(validNotifications.map(x => this.pack(x, meId, { checkValidNotifier: false }, { packedNotes, packedUsers })))).filter(x => x != null);
 	}
 
 	@bindThis
-	public async pack(
+	public pack(
 		src: MiNotification | MiGroupedNotification,
 		meId: MiUser['id'],
-
-		options: {
-			checkValidNotifier?: boolean;
-		},
-		hint?: {
-			packedNotes: Map<MiNote['id'], Packed<'Note'>>;
-			packedUsers: Map<MiUser['id'], Packed<'UserLite'>>;
-		},
+		options: { checkValidNotifier?: boolean },
+		hint?: { packedNotes: Map<MiNote['id'], Packed<'Note'>>; packedUsers: Map<MiUser['id'], Packed<'UserLite'>> },
 	): Promise<Packed<'Notification'> | null> {
-		return await this.#packInternal(src, meId, options, hint);
+		return this.#packInternal(src, meId, options, hint);
 	}
 
-	@bindThis
-	public async packMany(
-		notifications: MiNotification[],
-		meId: MiUser['id'],
-	): Promise<MiNotification[]> {
-		return await this.#packManyInternal(notifications, meId);
-	}
+	@bindThis public packMany(notifications: MiNotification[], meId: MiUser['id']): Promise<MiNotification[]> { return this.#packManyInternal(notifications, meId); }
+	@bindThis public packGroupedMany(notifications: MiGroupedNotification[], meId: MiUser['id']): Promise<MiGroupedNotification[]> { return this.#packManyInternal(notifications, meId); }
 
-	@bindThis
-	public async packGroupedMany(
-		notifications: MiGroupedNotification[],
-		meId: MiUser['id'],
-	): Promise<MiGroupedNotification[]> {
-		return await this.#packManyInternal(notifications, meId);
-	}
-
-	#validateNotifier <T extends MiNotification | MiGroupedNotification> (
+	#validateNotifier<T extends MiNotification | MiGroupedNotification>(
 		notification: T,
-		userIdsWhoMeMuting: Set<MiUser['id']>,
-		userMutedInstances: Set<string>,
+		mutedUsers: Set<MiUser['id']>,
+		mutedInstances: Set<string>,
 		notifiersById: Map<MiUser['id'], MiUser>,
 	): boolean {
 		if (!('notifierId' in notification)) return true;
-		if (userIdsWhoMeMuting.has(notification.notifierId)) return false;
-
-		const notifier = notifiersById.get(notification.notifierId) ?? null;
-
-		if (notifier == null) return false;
-		if (notifier.host && userMutedInstances.has(notifier.host)) return false;
-
-		if (notifier.isSuspended) return false;
-
-		return true;
+		if (mutedUsers.has(notification.notifierId)) return false;
+		const notifier = notifiersById.get(notification.notifierId);
+		return notifier != null && !(notifier.host && mutedInstances.has(notifier.host)) && !notifier.isSuspended;
 	}
 
-	async #isValidNotifier(
-		notification: MiNotification | MiGroupedNotification,
-		meId: MiUser['id'],
-	): Promise<boolean> {
+	async #isValidNotifier(notification: MiNotification | MiGroupedNotification, meId: MiUser['id']): Promise<boolean> {
 		return (await this.#filterValidNotifier([notification], meId)).notifications.length === 1;
 	}
 
-	async #filterValidNotifier <T extends MiNotification | MiGroupedNotification> (
+	async #filterValidNotifier<T extends MiNotification | MiGroupedNotification>(
 		notifications: T[],
 		meId: MiUser['id'],
-	): Promise<{ notifications: T[]; usersById: Map<MiUser['id'], MiUser>; }> {
-		const notifierIds = [...new Set(
-			notifications.map(notification => 'notifierId' in notification ? notification.notifierId : null).filter(x => x != null),
-		)];
-
-		const [
-			userIdsWhoMeMuting,
-			userMutedInstances,
-			notifiers,
-		] = await Promise.all([
+	): Promise<{ notifications: T[]; usersById: Map<MiUser['id'], MiUser> }> {
+		const notifierIds = [...new Set(notifications.map(n => 'notifierId' in n ? n.notifierId : null).filter((x): x is string => x != null))];
+		const [mutedUsers, mutedInstances, notifiers] = await Promise.all([
 			this.cacheService.userMutingsCache.fetch(meId),
 			this.cacheService.userProfileCache.fetch(meId).then(p => new Set(p.mutedInstances)),
-			notifierIds.length > 0 ? this.usersRepository.find({
-				where: { id: In(notifierIds) },
-			}) : Promise.resolve([]),
+			notifierIds.length > 0 ? this.usersRepository.find({ where: { id: In(notifierIds) } }) : Promise.resolve([]),
 		]);
-		const usersById = new Map(notifiers.map(u => [u.id, u]));
-
-		const filteredNotifications = notifications.filter(notification =>
-			this.#validateNotifier(notification, userIdsWhoMeMuting, userMutedInstances, usersById),
-		);
-
-		return { notifications: filteredNotifications, usersById };
+		const usersById = indexBy(notifiers, u => u.id);
+		return {
+			notifications: notifications.filter(n => this.#validateNotifier(n, mutedUsers, mutedInstances, usersById)),
+			usersById,
+		};
 	}
 }
