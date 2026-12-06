@@ -1,0 +1,521 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.pageRoot {
+	overflow-x: hidden;
+	min-width: 0;
+}
+
+.filterBar {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	min-width: 0;
+}
+
+.filterField {
+	flex: 1 1 180px;
+	min-width: 0;
+}
+
+.toolbarRow {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	min-width: 0;
+}
+
+.usersGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
+	gap: 12px;
+	min-width: 0;
+}
+
+.userCardLink {
+	display: block;
+	min-width: 0;
+	text-decoration: none;
+
+	&:hover {
+		text-decoration: none;
+	}
+}
+
+/* File list (1:1 MkFileListForAdmin) */
+@keyframes sensitive-blink {
+	0% { opacity: 1; }
+	50% { opacity: 0; }
+}
+
+.fileGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(130px, 100%), 1fr));
+	gap: 12px;
+	min-width: 0;
+}
+
+.fileGridItem {
+	position: relative;
+	display: block;
+	aspect-ratio: 1;
+	min-width: 0;
+	text-decoration: none;
+}
+
+.fileGridThumb {
+	width: 100%;
+	height: 100%;
+}
+
+.fileList {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+}
+
+.fileListItem {
+	position: relative;
+	display: flex;
+	width: 100%;
+	box-sizing: border-box;
+	text-align: left;
+	align-items: center;
+	gap: 8px;
+	padding: 6px;
+	border-radius: 8px;
+	background: var(--MI_THEME-panel);
+	color: var(--MI_THEME-fg);
+	text-decoration: none;
+	min-width: 0;
+
+	&:hover {
+		color: var(--MI_THEME-accent);
+		text-decoration: none;
+	}
+}
+
+.fileListThumb {
+	width: 96px;
+	height: 96px;
+	flex-shrink: 0;
+}
+
+.fileListBody {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.fileListName {
+	opacity: 0.75;
+	font-size: 0.85rem;
+	word-break: break-all;
+}
+
+.fileListMeta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	font-size: 0.85rem;
+}
+
+.sensitiveLabel {
+	position: absolute;
+	z-index: 2;
+	top: 8px;
+	left: 8px;
+	padding: 2px 6px;
+	background: color-mix(in srgb, var(--MI_THEME-error, #ef4444) 85%, #000);
+	color: #fff;
+	border-radius: 4px;
+	font-size: 0.75rem;
+	font-weight: 600;
+	animation: sensitive-blink 1s infinite;
+	pointer-events: none;
+}
+
+/* Admin user inspector */
+.userHero {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+	min-width: 0;
+}
+
+.userHeroAvatar {
+	display: block;
+	width: 64px;
+	height: 64px;
+	flex-shrink: 0;
+}
+
+.userHeroBody {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+}
+
+.userHeroName {
+	display: block;
+	font-weight: 700;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.userHeroSub {
+	display: block;
+	font-size: 0.85rem;
+	opacity: 0.72;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.userStateRow {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+	margin-top: 6px;
+}
+
+.stateBadge {
+	display: inline-block;
+	border: solid 1px currentColor;
+	border-radius: 6px;
+	padding: 2px 6px;
+	font-size: 0.78rem;
+}
+
+.stateError {
+	color: var(--MI_THEME-error, #ef4444);
+}
+
+.stateWarn {
+	color: var(--MI_THEME-warn, #f59e0b);
+}
+
+.stateSuccess {
+	color: var(--MI_THEME-success, #22c55e);
+}
+
+.buttonRow {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+}
+
+.ipRow {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	justify-content: space-between;
+	word-break: break-all;
+	padding: 4px 0;
+}
+
+.ipDate {
+	opacity: 0.72;
+}
+
+.roleItemMain {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.rolePreviewWrap {
+	flex: 1;
+	min-width: 0;
+}
+
+.roleIconBtn {
+	width: 32px;
+	height: 32px;
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 8px;
+}
+
+.roleItemSub {
+	padding: 6px 12px;
+	font-size: 0.85rem;
+	opacity: 0.78;
+}
+
+.announcementRow {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	padding: 10px 12px;
+	border-radius: 8px;
+	text-align: left;
+	cursor: pointer;
+	color: var(--MI_THEME-fg);
+	background: var(--MI_THEME-panel);
+	border: 1px solid var(--MI_THEME-divider);
+}
+
+.announcementReadTag {
+	margin-left: auto;
+	opacity: 0.7;
+	font-size: 0.85rem;
+}
+
+.chartSectionLabel {
+	margin-bottom: 8px;
+	font-weight: 700;
+}
+
+.chartPanel {
+	padding: 12px;
+	border-radius: 10px;
+}
+
+/* Admin file inspector */
+.filePreviewLink {
+	display: block;
+	max-width: 100%;
+}
+
+.filePreviewThumb {
+	height: 300px;
+	max-width: 100%;
+}
+
+/* Detail grids (Invites, Approvals) */
+.detailGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+	gap: 12px;
+	min-width: 0;
+}
+
+.detailLabel {
+	font-size: 0.85em;
+	padding-bottom: 6px;
+	user-select: none;
+	opacity: 0.7;
+}
+
+.inlineUserRow {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	min-width: 0;
+}
+
+.inlineUserAvatar {
+	width: 24px;
+	height: 24px;
+	flex-shrink: 0;
+}
+
+/* Embedded compact user summary inside Abuse Report */
+.compactUserCard {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 12px;
+	border-radius: 8px;
+	background: var(--MI_THEME-panel);
+	border: 1px solid var(--MI_THEME-divider);
+	min-width: 0;
+}
+
+.compactUserHeader {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	flex-wrap: wrap;
+	min-width: 0;
+}
+
+/* Abuse notification recipients */
+.divider {
+	height: 1px;
+	width: 100%;
+	background: var(--MI_THEME-divider);
+}
+
+.recipientCard {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px;
+	border-radius: 8px;
+	min-width: 0;
+}
+
+.recipientColMethod {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 90px;
+	padding-right: 8px;
+	border-right: 1px solid var(--MI_THEME-divider);
+}
+
+.recipientColName {
+	flex: 0.6 1 120px;
+	min-width: 0;
+	padding-right: 8px;
+	border-right: 1px solid var(--MI_THEME-divider);
+	word-break: break-word;
+}
+
+.recipientColTarget {
+	flex: 1 1 160px;
+	min-width: 0;
+	word-break: break-word;
+}
+
+.recipientActions {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	margin-left: auto;
+}
+
+.recipientIconBtn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 34px;
+	height: 34px;
+	border-radius: 999px;
+	border: none;
+	background: transparent;
+	color: var(--MI_THEME-fg);
+	cursor: pointer;
+
+	&:hover {
+		background: var(--MI_THEME-buttonBg, color-mix(in srgb, var(--MI_THEME-fg) 8%, transparent));
+	}
+}
+
+.webhookPickerRow {
+	display: flex;
+	align-items: flex-end;
+	gap: 8px;
+	min-width: 0;
+}
+
+.webhookPickerSelect {
+	flex: 1;
+	min-width: 0;
+}
+
+.modalBody {
+	padding: 16px;
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.modalFooter {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 8px;
+	padding: 12px 16px;
+	border-top: 1px solid var(--MI_THEME-divider);
+	background: var(--MI_THEME-bg);
+}
+
+/* Modlog */
+.modlogGreen {
+	color: var(--MI_THEME-success, #22c55e);
+}
+
+.modlogYellow {
+	color: var(--MI_THEME-warn, #f59e0b);
+}
+
+.modlogRed {
+	color: var(--MI_THEME-error, #ef4444);
+}
+
+.modlogMetaRow {
+	display: flex;
+	gap: 12px;
+	flex-wrap: wrap;
+	margin-bottom: 8px;
+}
+
+.modlogMetaCell {
+	flex: 1 1 180px;
+	min-width: 0;
+}
+
+.modlogDiffWrap {
+	margin: 8px 0;
+	border-radius: 8px;
+	overflow: clip;
+}
+
+.modlogRawDetails {
+	margin-top: 8px;
+}
+
+.modlogRawPre {
+	margin: 8px 0 0 0;
+	padding: 10px 12px;
+	border-radius: 8px;
+	border: 1px solid var(--MI_THEME-divider);
+	background: var(--MI_THEME-panel);
+	color: var(--MI_THEME-fg);
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	font-size: 12px;
+	line-height: 1.45;
+	overflow-x: auto;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+.loadMoreWrap {
+	display: flex;
+	justify-content: center;
+	padding-top: 8px;
+}
+
+.helpBtn {
+	width: 34px;
+	height: 34px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 999px;
+}
+
+@media (max-width: 500px) {
+	.recipientColMethod,
+	.recipientColName {
+		border-right: none;
+		padding-right: 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.sensitiveLabel {
+		animation: none;
+	}
+}
