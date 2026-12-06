@@ -7,20 +7,64 @@ export type Promiseable<T> = {
 	[K in keyof T]: Promise<T[K]> | T[K];
 };
 
-export async function awaitAll<T>(obj: Promiseable<T>): Promise<T> {
-	const target = {} as T;
-	const keys = Object.keys(obj) as unknown as (keyof T)[];
-	const values = Object.values(obj) as any[];
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+	return value != null
+		&& (typeof value === 'object' || typeof value === 'function')
+		&& typeof (value as PromiseLike<unknown>).then === 'function';
+}
 
-	const resolvedValues = await Promise.all(values.map(value =>
-		(!value || !value.constructor || value.constructor.name !== 'Object')
-			? value
-			: awaitAll(value),
-	));
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+	if (value == null || typeof value !== 'object') return false;
+	const ctor = (value as { constructor?: unknown }).constructor;
+	return ctor === Object;
+}
 
-	for (let i = 0; i < keys.length; i++) {
-		target[keys[i]] = resolvedValues[i];
+function resolvePlainObject(obj: Record<string, unknown>): Record<string, unknown> | Promise<Record<string, unknown>> {
+	let promiseKeys: string[] | undefined;
+	let promises: unknown[] | undefined;
+
+	for (const key in obj) {
+		if (!Object.hasOwn(obj, key)) continue;
+		const value = obj[key];
+		if (isThenable(value)) {
+			if (promiseKeys == null) {
+				promiseKeys = [key];
+				promises = [value];
+			} else {
+				promiseKeys.push(key);
+				promises!.push(value);
+			}
+		} else if (isPlainObject(value)) {
+			const resolved = resolvePlainObject(value);
+			if (resolved !== value) {
+				if (promiseKeys == null) {
+					promiseKeys = [key];
+					promises = [resolved];
+				} else {
+					promiseKeys.push(key);
+					promises!.push(resolved);
+				}
+			}
+		}
 	}
 
-	return target;
+	if (promises == null) {
+		return obj;
+	}
+
+	return Promise.all(promises).then(resolvedValues => {
+		const target: Record<string, unknown> = { ...obj };
+		for (let i = 0; i < promiseKeys!.length; i++) {
+			target[promiseKeys![i]] = resolvedValues[i];
+		}
+		return target;
+	});
+}
+
+export function awaitAll<T>(obj: Promiseable<T>): Promise<T> {
+	const resolved = resolvePlainObject(obj as Record<string, unknown>);
+	if (resolved === (obj as unknown)) {
+		return Promise.resolve({ ...obj } as T);
+	}
+	return resolved as Promise<T>;
 }

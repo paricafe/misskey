@@ -133,11 +133,82 @@ export class RedisKVCache<T> {
 	}
 
 	@bindThis
+	public getFromMemory(key: string): T | undefined {
+		return this.memoryCache.get(key);
+	}
+
+	@bindThis
 	public async get(key: string): Promise<T | undefined> {
 		return this.memoryCache.fetchMaybe(key, async () => {
 			const cached = await this.redisClient.get(this.dataKey(key));
 			return cached == null ? undefined : this.fromRedisConverter(cached);
 		});
+	}
+
+	@bindThis
+	public async prefetchMany(
+		keys: readonly string[],
+		batchFetcher: (missingKeys: string[]) => Promise<Map<string, T>>,
+	): Promise<void> {
+		const l1MissKeys: string[] = [];
+		const seen = new Set<string>();
+		for (const key of keys) {
+			if (seen.has(key)) continue;
+			seen.add(key);
+			if (this.memoryCache.get(key) !== undefined || this.pendingFetches.has(key)) continue;
+			l1MissKeys.push(key);
+		}
+		if (l1MissKeys.length === 0) return;
+
+		let redisMissKeys: string[];
+		if (typeof this.redisClient.mget === 'function') {
+			const rawValues = await this.redisClient.mget(...l1MissKeys.map(k => this.dataKey(k)));
+			redisMissKeys = [];
+			for (let i = 0; i < l1MissKeys.length; i++) {
+				const raw = rawValues[i];
+				if (raw != null) {
+					const parsed = this.fromRedisConverter(raw);
+					if (parsed !== undefined) {
+						this.memoryCache.set(l1MissKeys[i], parsed);
+						continue;
+					}
+				}
+				redisMissKeys.push(l1MissKeys[i]);
+			}
+		} else {
+			redisMissKeys = l1MissKeys;
+		}
+		if (redisMissKeys.length === 0) return;
+
+		let startVersions: string[];
+		if (typeof this.redisClient.mget === 'function') {
+			const rawVers = await this.redisClient.mget(...redisMissKeys.map(k => this.versionKey(k)));
+			startVersions = rawVers.map(v => v ?? '0');
+		} else if (typeof this.redisClient.get === 'function') {
+			startVersions = await Promise.all(
+				redisMissKeys.map(k => this.redisClient.get(this.versionKey(k)).then(v => v ?? '0')),
+			);
+		} else {
+			startVersions = redisMissKeys.map(() => '0');
+		}
+
+		const fetched = await batchFetcher(redisMissKeys);
+		const ttl = this.ttlSec();
+		await Promise.all(redisMissKeys.map(async (key, idx) => {
+			const value = fetched.get(key);
+			if (value === undefined) return;
+			const committed = await casSetRedisVersionedKey(
+				this.redisClient,
+				this.versionKey(key),
+				this.dataKey(key),
+				startVersions[idx],
+				this.toRedisConverter(value),
+				ttl,
+			);
+			if (committed && !this.pendingFetches.has(key) && this.memoryCache.get(key) === undefined) {
+				this.memoryCache.set(key, value);
+			}
+		}));
 	}
 
 	@bindThis
