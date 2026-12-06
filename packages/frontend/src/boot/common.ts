@@ -236,6 +236,23 @@ export async function common(createVue: () => Promise<App<Element>>) {
 		applyTextAutospacePreference(v);
 	}, { immediate: true });
 
+	const reducedMotionQuery = typeof window.matchMedia === 'function'
+		? window.matchMedia('(prefers-reduced-motion: reduce)')
+		: null;
+	const syncAnimationAttribute = () => {
+		const userAllowsAnimation = prefer.s.animation !== false;
+		const systemPrefersReduced = reducedMotionQuery?.matches ?? false;
+		window.document.documentElement.dataset.miAnimate = (userAllowsAnimation && !systemPrefersReduced) ? 'true' : 'false';
+	};
+	if (prefer.r?.animation != null) {
+		watch(prefer.r.animation, syncAnimationAttribute, { immediate: true });
+	} else {
+		syncAnimationAttribute();
+	}
+	if (reducedMotionQuery != null && typeof reducedMotionQuery.addEventListener === 'function') {
+		reducedMotionQuery.addEventListener('change', syncAnimationAttribute);
+	}
+
 	const onVisibilityChange = () => window.document.addEventListener('visibilitychange', () => {
 		if (window.document.visibilityState === 'visible') {
 			navigator.wakeLock.request('screen');

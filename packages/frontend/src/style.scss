@@ -25,9 +25,69 @@
 	--MI-minBottomSpacingMobile: calc(72px + max(12px, env(safe-area-inset-bottom, 0px)));
 	--MI-minBottomSpacing: var(--MI-minBottomSpacingMobile);
 
+	--MI-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+	--MI-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+	--MI-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+	--MI-dur-instant: 90ms;
+	--MI-dur-fast: 150ms;
+	--MI-dur-normal: 240ms;
+	--MI-dur-slow: 360ms;
+
 	@media (max-width: 500px) {
 		--MI-margin: var(--MI-marginHalf);
 	}
+}
+
+html[data-mi-animate='false'] *,
+html[data-mi-animate='false'] *::before,
+html[data-mi-animate='false'] *::after {
+	animation-duration: 0.01ms !important;
+	animation-iteration-count: 1 !important;
+	transition-duration: 0.01ms !important;
+	scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+		scroll-behavior: auto !important;
+	}
+}
+
+@keyframes mi-fade-in {
+	from { opacity: 0; }
+	to { opacity: 1; }
+}
+
+@keyframes mi-pop-in {
+	from {
+		opacity: 0;
+		transform: scale(0.94);
+	}
+	to {
+		opacity: 1;
+		transform: scale(1);
+	}
+}
+
+@keyframes mi-slide-up {
+	from {
+		opacity: 0;
+		transform: translate3d(0, 8px, 0);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0);
+	}
+}
+
+@keyframes mi-shimmer {
+	from { transform: translate3d(-100%, 0, 0); }
+	to { transform: translate3d(100%, 0, 0); }
 }
 
 html {
@@ -349,6 +409,11 @@ rt {
 	font-family: inherit;
 	line-height: inherit;
 	max-width: 100%;
+	transition: transform var(--MI-dur-instant) var(--MI-ease-out), opacity var(--MI-dur-instant) var(--MI-ease-out);
+
+	&:active:not(:disabled) {
+		transform: scale(0.97);
+	}
 
 	&:disabled {
 		cursor: default;

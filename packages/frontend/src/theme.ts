@@ -104,7 +104,7 @@ class ThemeManager extends EventEmitter<ThemeManagerEvents> {
 	private applyTheme(animate = true) {
 		if (this.currentTheme == null || this.currentCompiledTheme == null) return;
 
-		if (animate && window.document.startViewTransition != null && window.document.visibilityState === 'visible') {
+		if (animate && prefer.s.animation !== false && window.document.startViewTransition != null && window.document.visibilityState === 'visible') {
 			window.document.documentElement.classList.add('_themeChanging_');
 			try {
 				window.document.startViewTransition(async () => {

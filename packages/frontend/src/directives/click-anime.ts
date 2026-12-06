@@ -6,7 +6,7 @@
 import type { Directive } from 'vue';
 import { prefer } from '@/preferences.js';
 
-const abortControllers = new WeakMap<HTMLElement, AbortController>();
+const cleanups = new WeakMap<HTMLElement, () => void>();
 
 const bounceKeyframes: Keyframe[] = [
 	{ offset: 0, transform: 'scale(0.9)', easing: 'ease' },
@@ -17,16 +17,21 @@ const bounceKeyframes: Keyframe[] = [
 
 export const clickAnimeDirective = {
 	mounted(el) {
-		if (!prefer.s.animation) return;
+		if (prefer.s.animation === false) return;
 
 		const target = el.children[0];
 
 		if (target == null) return;
 
 		const abortController = new AbortController();
-		abortControllers.set(el, abortController);
-
 		let bounceAnimation: Animation | null = null;
+		const cancel = () => {
+			abortController.abort();
+			bounceAnimation?.cancel();
+			bounceAnimation = null;
+			target.classList.remove('_anime_bounce_standBy', '_anime_bounce_ready');
+		};
+		cleanups.set(el, cancel);
 
 		target.classList.add('_anime_bounce_standBy');
 
@@ -45,17 +50,17 @@ export const clickAnimeDirective = {
 			target.classList.remove('_anime_bounce_ready');
 
 			bounceAnimation?.cancel();
-			bounceAnimation = target.animate(bounceKeyframes, { duration: 700 });
+			if (typeof target.animate === 'function') {
+				bounceAnimation = target.animate(bounceKeyframes, { duration: 480 });
+			}
 		}, { signal: abortController.signal });
 	},
 
 	beforeUnmount(el) {
-		if (!prefer.s.animation) return;
-
-		const abortController = abortControllers.get(el);
-		if (abortController) {
-			abortController.abort();
-			abortControllers.delete(el);
+		const cancel = cleanups.get(el);
+		if (cancel) {
+			cancel();
+			cleanups.delete(el);
 		}
 	},
 } as Directive<HTMLElement>;

@@ -21,8 +21,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { onMounted, onBeforeUnmount, onActivated, onDeactivated, ref, useTemplateRef } from 'vue';
+import { onMounted, onBeforeUnmount, onActivated, onDeactivated, ref, useTemplateRef, watch } from 'vue';
 import { genId } from '@/utility/id.js';
+import { prefer } from '@/preferences.js';
 
 type Particle = {
 	id: string,
@@ -43,6 +44,7 @@ let visible = false;
 let running = false;
 let ro: ResizeObserver | null = null;
 let intersection: IntersectionObserver | null = null;
+let stopAnimationWatch: (() => void) | null = null;
 const timers = new Set<number>();
 const animatedEls = new WeakSet<SVGPathElement>();
 const animations = new Set<Animation>();
@@ -100,7 +102,7 @@ function pause() {
 }
 
 function syncVisibility() {
-	const shouldRun = active && visible && window.document.visibilityState === 'visible';
+	const shouldRun = prefer.s.animation !== false && active && visible && window.document.visibilityState === 'visible';
 	if (shouldRun && !running) {
 		running = true;
 		add();
@@ -124,6 +126,9 @@ function start() {
 	ro.observe(el.value);
 	intersection.observe(el.value);
 	window.document.addEventListener('visibilitychange', syncVisibility);
+	if (prefer.r?.animation != null) {
+		stopAnimationWatch = watch(prefer.r.animation, syncVisibility);
+	}
 }
 
 function stop() {
@@ -131,7 +136,11 @@ function stop() {
 	visible = false;
 	pause();
 	ro?.disconnect();
+	ro = null;
 	intersection?.disconnect();
+	intersection = null;
+	stopAnimationWatch?.();
+	stopAnimationWatch = null;
 	window.document.removeEventListener('visibilitychange', syncVisibility);
 }
 
