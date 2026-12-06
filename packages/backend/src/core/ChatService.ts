@@ -5,7 +5,7 @@
 
 import { Inject, Injectable } from '@nestjs/common';
 import * as Redis from 'ioredis';
-import { Brackets } from 'typeorm';
+import { Brackets, type ObjectLiteral, type SelectQueryBuilder } from 'typeorm';
 import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
 import { QueueService } from '@/core/QueueService.js';
@@ -33,48 +33,31 @@ export class ChatMessageAccessError extends Error {}
 const MAX_ROOM_MEMBERS = 50;
 const MAX_REACTIONS_PER_MESSAGE = 100;
 const isCustomEmojiRegexp = /^:([\w+-]+)(?:@\.)?:$/;
+const CHAT_AVAILABILITY_MAP = {
+	available: { read: true, write: true },
+	readonly: { read: true, write: false },
+	unavailable: { read: false, write: false },
+} as const;
 
 function normalizeEmojiString(x: string) {
 	const match = emojiRegex.exec(x);
-	if (match) {
-		const unicode = match[0];
-
-		return unicode.match('\u200d') ? unicode : unicode.replace(/\ufe0f/g, '');
-	} else {
-		throw new Error('invalid emoji');
-	}
+	if (!match) throw new Error('invalid emoji');
+	const unicode = match[0];
+	return unicode.match('\u200d') ? unicode : unicode.replace(/\ufe0f/g, '');
 }
 
 @Injectable()
 export class ChatService {
 	constructor(
-		@Inject(DI.config)
-		private config: Config,
-
-		@Inject(DI.redis)
-		private redisClient: Redis.Redis,
-
-		@Inject(DI.usersRepository)
-		private usersRepository: UsersRepository,
-
-		@Inject(DI.chatMessagesRepository)
-		private chatMessagesRepository: ChatMessagesRepository,
-
-		@Inject(DI.chatApprovalsRepository)
-		private chatApprovalsRepository: ChatApprovalsRepository,
-
-		@Inject(DI.chatRoomsRepository)
-		private chatRoomsRepository: ChatRoomsRepository,
-
-		@Inject(DI.chatRoomInvitationsRepository)
-		private chatRoomInvitationsRepository: ChatRoomInvitationsRepository,
-
-		@Inject(DI.chatRoomMembershipsRepository)
-		private chatRoomMembershipsRepository: ChatRoomMembershipsRepository,
-
-		@Inject(DI.mutingsRepository)
-		private mutingsRepository: MutingsRepository,
-
+		@Inject(DI.config) private config: Config,
+		@Inject(DI.redis) private redisClient: Redis.Redis,
+		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
+		@Inject(DI.chatMessagesRepository) private chatMessagesRepository: ChatMessagesRepository,
+		@Inject(DI.chatApprovalsRepository) private chatApprovalsRepository: ChatApprovalsRepository,
+		@Inject(DI.chatRoomsRepository) private chatRoomsRepository: ChatRoomsRepository,
+		@Inject(DI.chatRoomInvitationsRepository) private chatRoomInvitationsRepository: ChatRoomInvitationsRepository,
+		@Inject(DI.chatRoomMembershipsRepository) private chatRoomMembershipsRepository: ChatRoomMembershipsRepository,
+		@Inject(DI.mutingsRepository) private mutingsRepository: MutingsRepository,
 		private userEntityService: UserEntityService,
 		private chatEntityService: ChatEntityService,
 		private idService: IdService,
@@ -88,311 +71,186 @@ export class ChatService {
 		private userFollowingService: UserFollowingService,
 		private customEmojiService: CustomEmojiService,
 		private moderationLogService: ModerationLogService,
-	) {
+	) {}
+
+	private apply1on1Where(qb: SelectQueryBuilder<MiChatMessage>, meId: MiUser['id'], otherId: MiUser['id']) {
+		return qb.andWhere(new Brackets(b => {
+			b.where(new Brackets(q => q.where('message.fromUserId = :meId').andWhere('message.toUserId = :otherId')))
+				.orWhere(new Brackets(q => q.where('message.fromUserId = :otherId').andWhere('message.toUserId = :meId')));
+		})).setParameter('meId', meId).setParameter('otherId', otherId);
+	}
+
+	private setUnreadMarker(userId: MiUser['id'], key: string, setMember: string, value: string) {
+		const p = this.redisClient.pipeline();
+		p.set(key, value);
+		p.sadd(`newChatMessagesExists:${userId}`, setMember);
+		return p.exec();
+	}
+
+	private clearUnreadMarker(userId: MiUser['id'], key: string, setMember: string) {
+		const p = this.redisClient.pipeline();
+		p.del(key);
+		p.srem(`newChatMessagesExists:${userId}`, setMember);
+		return p.exec();
+	}
+
+	private async getReadStateMap(prefix: string, userId: MiUser['id'], ids: string[]) {
+		const p = this.redisClient.pipeline();
+		for (const id of ids) p.get(`${prefix}:${userId}:${id}`);
+		const markers = await p.exec();
+		if (markers == null) throw new Error('redis error');
+		const map: Record<string, boolean> = {};
+		for (let i = 0; i < ids.length; i++) map[ids[i]] = markers[i][1] == null;
+		return map;
+	}
+
+	private async getRoomMembersWithOwner(room: MiChatRoom) {
+		const memberships = await this.chatRoomMembershipsRepository.findBy({ roomId: room.id });
+		return memberships.map(m => ({ userId: m.userId, isMuted: m.isMuted })).concat({ userId: room.ownerId, isMuted: false });
+	}
+
+	private paginate<T extends ObjectLiteral>(qb: SelectQueryBuilder<T>, limit: number, sinceId?: string | null, untilId?: string | null) {
+		return this.queryService.makePaginationQuery(qb, sinceId, untilId).take(limit).getMany();
 	}
 
 	@bindThis
-	public async getChatAvailability(userId: MiUser['id']): Promise<{ read: boolean; write: boolean; }> {
+	public async getChatAvailability(userId: MiUser['id']): Promise<{ read: boolean; write: boolean }> {
 		const policies = await this.roleService.getUserPolicies(userId);
-
-		switch (policies.chatAvailability) {
-			case 'available':
-				return {
-					read: true,
-					write: true,
-				};
-			case 'readonly':
-				return {
-					read: true,
-					write: false,
-				};
-			case 'unavailable':
-				return {
-					read: false,
-					write: false,
-				};
-			default:
-				throw new Error('invalid chat availability (unreachable)');
-		}
+		const entry = CHAT_AVAILABILITY_MAP[policies.chatAvailability];
+		if (!entry) throw new Error('invalid chat availability (unreachable)');
+		return { ...entry };
 	}
 
 	@bindThis
 	public async checkChatAvailability(userId: MiUser['id'], permission: 'read' | 'write') {
-		const policy = await this.getChatAvailability(userId);
-		if (policy[permission] === false) {
+		if ((await this.getChatAvailability(userId))[permission] === false) {
 			throw new Error('ROLE_PERMISSION_DENIED');
 		}
 	}
 
 	@bindThis
-	public async createMessageToUser(fromUser: { id: MiUser['id']; host: MiUser['host']; }, toUser: MiUser, params: {
-		text?: string | null;
-		file?: MiDriveFile | null;
-		uri?: string | null;
-	}): Promise<Packed<'ChatMessageLiteFor1on1'>> {
-		if (fromUser.id === toUser.id) {
-			throw new Error('yourself');
-		}
+	public async createMessageToUser(
+		fromUser: { id: MiUser['id']; host: MiUser['host'] },
+		toUser: MiUser,
+		params: { text?: string | null; file?: MiDriveFile | null; uri?: string | null },
+	): Promise<Packed<'ChatMessageLiteFor1on1'>> {
+		if (fromUser.id === toUser.id) throw new Error('yourself');
 
 		const approvals = await this.chatApprovalsRepository.createQueryBuilder('approval')
-			.where(new Brackets(qb => {
-				qb.where('approval.userId = :fromUserId', { fromUserId: fromUser.id })
-					.andWhere('approval.otherId = :toUserId', { toUserId: toUser.id });
-			}))
-			.orWhere(new Brackets(qb => {
-				qb.where('approval.userId = :toUserId', { toUserId: toUser.id })
-					.andWhere('approval.otherId = :fromUserId', { fromUserId: fromUser.id });
-			}))
+			.where(new Brackets(qb => qb.where('approval.userId = :fromUserId', { fromUserId: fromUser.id }).andWhere('approval.otherId = :toUserId', { toUserId: toUser.id })))
+			.orWhere(new Brackets(qb => qb.where('approval.userId = :toUserId', { toUserId: toUser.id }).andWhere('approval.otherId = :fromUserId', { fromUserId: fromUser.id })))
 			.take(2)
 			.getMany();
 
-		const otherApprovedMe = approvals.some(approval => approval.userId === toUser.id);
-		const iApprovedOther = approvals.some(approval => approval.userId === fromUser.id);
+		const otherApprovedMe = approvals.some(a => a.userId === toUser.id);
+		const iApprovedOther = approvals.some(a => a.userId === fromUser.id);
 
 		if (!otherApprovedMe) {
-			if (toUser.chatScope === 'none') {
-				throw new Error('recipient is cannot chat (none)');
-			} else if (toUser.chatScope === 'followers') {
-				const isFollower = await this.userFollowingService.isFollowing(fromUser.id, toUser.id);
-				if (!isFollower) {
-					throw new Error('recipient is cannot chat (followers)');
-				}
-			} else if (toUser.chatScope === 'following') {
-				const isFollowing = await this.userFollowingService.isFollowing(toUser.id, fromUser.id);
-				if (!isFollowing) {
-					throw new Error('recipient is cannot chat (following)');
-				}
-			} else if (toUser.chatScope === 'mutual') {
-				const isMutual = await this.userFollowingService.isMutual(fromUser.id, toUser.id);
-				if (!isMutual) {
-					throw new Error('recipient is cannot chat (mutual)');
-				}
-			}
+			if (toUser.chatScope === 'none') throw new Error('recipient is cannot chat (none)');
+			if (toUser.chatScope === 'followers' && !(await this.userFollowingService.isFollowing(fromUser.id, toUser.id))) throw new Error('recipient is cannot chat (followers)');
+			if (toUser.chatScope === 'following' && !(await this.userFollowingService.isFollowing(toUser.id, fromUser.id))) throw new Error('recipient is cannot chat (following)');
+			if (toUser.chatScope === 'mutual' && !(await this.userFollowingService.isMutual(fromUser.id, toUser.id))) throw new Error('recipient is cannot chat (mutual)');
 		}
-
-		if (!(await this.getChatAvailability(toUser.id)).write) {
-			throw new Error('recipient is cannot chat (policy)');
-		}
-
-		const blocked = await this.userBlockingService.checkBlocked(toUser.id, fromUser.id);
-		if (blocked) {
-			throw new Error('blocked');
-		}
+		if (!(await this.getChatAvailability(toUser.id)).write) throw new Error('recipient is cannot chat (policy)');
+		if (await this.userBlockingService.checkBlocked(toUser.id, fromUser.id)) throw new Error('blocked');
 
 		const message = {
-			id: this.idService.gen(),
-			fromUserId: fromUser.id,
-			toUserId: toUser.id,
-			text: params.text ? params.text.trim() : null,
-			fileId: params.file ? params.file.id : null,
-			reads: [],
-			uri: params.uri ?? null,
+			id: this.idService.gen(), fromUserId: fromUser.id, toUserId: toUser.id,
+			text: params.text ? params.text.trim() : null, fileId: params.file ? params.file.id : null,
+			reads: [], uri: params.uri ?? null,
 		} satisfies Partial<MiChatMessage>;
 
 		const inserted = await this.chatMessagesRepository.insertOne(message);
-
 		if (!iApprovedOther) {
-			this.chatApprovalsRepository.insertOne({
-				id: this.idService.gen(),
-				userId: fromUser.id,
-				otherId: toUser.id,
-			});
+			this.chatApprovalsRepository.insertOne({ id: this.idService.gen(), userId: fromUser.id, otherId: toUser.id });
 		}
 
 		const packedMessage = await this.chatEntityService.packMessageLiteFor1on1(inserted);
-
-		if (this.userEntityService.isLocalUser(toUser)) {
-			const redisPipeline = this.redisClient.pipeline();
-			redisPipeline.set(`newUserChatMessageExists:${toUser.id}:${fromUser.id}`, message.id);
-			redisPipeline.sadd(`newChatMessagesExists:${toUser.id}`, `user:${fromUser.id}`);
-			redisPipeline.exec();
-		}
-
-		if (this.userEntityService.isLocalUser(fromUser)) {
-			this.globalEventService.publishChatUserStream(fromUser.id, toUser.id, 'message', packedMessage);
-		}
-
-		if (this.userEntityService.isLocalUser(toUser)) {
+		const toIsLocal = this.userEntityService.isLocalUser(toUser);
+		if (toIsLocal) this.setUnreadMarker(toUser.id, `newUserChatMessageExists:${toUser.id}:${fromUser.id}`, `user:${fromUser.id}`, message.id);
+		if (this.userEntityService.isLocalUser(fromUser)) this.globalEventService.publishChatUserStream(fromUser.id, toUser.id, 'message', packedMessage);
+		if (toIsLocal) {
 			this.globalEventService.publishChatUserStream(toUser.id, fromUser.id, 'message', packedMessage);
-		}
-
-		if (this.userEntityService.isLocalUser(toUser)) {
 			setTimeout(async () => {
-				const marker = await this.redisClient.get(`newUserChatMessageExists:${toUser.id}:${fromUser.id}`);
-
-				if (marker == null) return;
-
-				const packedMessageForTo = await this.chatEntityService.packMessageDetailed(inserted, toUser);
-				this.globalEventService.publishMainStream(toUser.id, 'newChatMessage', packedMessageForTo);
-				this.pushNotificationService.pushNotification(toUser.id, 'newChatMessage', packedMessageForTo);
+				if ((await this.redisClient.get(`newUserChatMessageExists:${toUser.id}:${fromUser.id}`)) == null) return;
+				const packedForTo = await this.chatEntityService.packMessageDetailed(inserted, toUser);
+				this.globalEventService.publishMainStream(toUser.id, 'newChatMessage', packedForTo);
+				this.pushNotificationService.pushNotification(toUser.id, 'newChatMessage', packedForTo);
 			}, 3000);
 		}
-
 		return packedMessage;
 	}
 
 	@bindThis
-	public async createMessageToRoom(fromUser: { id: MiUser['id']; host: MiUser['host']; }, toRoom: MiChatRoom, params: {
-		text?: string | null;
-		file?: MiDriveFile | null;
-		uri?: string | null;
-	}): Promise<Packed<'ChatMessageLiteForRoom'>> {
-		const memberships = (await this.chatRoomMembershipsRepository.findBy({ roomId: toRoom.id })).map(m => ({
-			userId: m.userId,
-			isMuted: m.isMuted,
-		})).concat({
-			userId: toRoom.ownerId,
-			isMuted: false,
-		});
-
-		if (!memberships.some(member => member.userId === fromUser.id)) {
-			throw new Error('you are not a member of the room');
-		}
-
-		const membershipsOtherThanMe = memberships.filter(member => member.userId !== fromUser.id);
+	public async createMessageToRoom(
+		fromUser: { id: MiUser['id']; host: MiUser['host'] },
+		toRoom: MiChatRoom,
+		params: { text?: string | null; file?: MiDriveFile | null; uri?: string | null },
+	): Promise<Packed<'ChatMessageLiteForRoom'>> {
+		const memberships = await this.getRoomMembersWithOwner(toRoom);
+		if (!memberships.some(m => m.userId === fromUser.id)) throw new Error('you are not a member of the room');
+		const others = memberships.filter(m => m.userId !== fromUser.id);
 
 		const message = {
-			id: this.idService.gen(),
-			fromUserId: fromUser.id,
-			toRoomId: toRoom.id,
-			text: params.text ? params.text.trim() : null,
-			fileId: params.file ? params.file.id : null,
-			reads: [],
-			uri: params.uri ?? null,
+			id: this.idService.gen(), fromUserId: fromUser.id, toRoomId: toRoom.id,
+			text: params.text ? params.text.trim() : null, fileId: params.file ? params.file.id : null,
+			reads: [], uri: params.uri ?? null,
 		} satisfies Partial<MiChatMessage>;
 
 		const inserted = await this.chatMessagesRepository.insertOne(message);
-
 		const packedMessage = await this.chatEntityService.packMessageLiteForRoom(inserted);
-
 		this.globalEventService.publishChatRoomStream(toRoom.id, 'message', packedMessage);
 
-		const redisPipeline = this.redisClient.pipeline();
-		for (const membership of membershipsOtherThanMe) {
-			if (membership.isMuted) continue;
-
-			redisPipeline.set(`newRoomChatMessageExists:${membership.userId}:${toRoom.id}`, message.id);
-			redisPipeline.sadd(`newChatMessagesExists:${membership.userId}`, `room:${toRoom.id}`);
+		const p = this.redisClient.pipeline();
+		for (const m of others) {
+			if (m.isMuted) continue;
+			p.set(`newRoomChatMessageExists:${m.userId}:${toRoom.id}`, message.id);
+			p.sadd(`newChatMessagesExists:${m.userId}`, `room:${toRoom.id}`);
 		}
-		redisPipeline.exec();
+		p.exec();
 
 		setTimeout(async () => {
-			const redisPipeline = this.redisClient.pipeline();
-			for (const membership of membershipsOtherThanMe) {
-				redisPipeline.get(`newRoomChatMessageExists:${membership.userId}:${toRoom.id}`);
-			}
-			const markers = await redisPipeline.exec();
+			const check = this.redisClient.pipeline();
+			for (const m of others) check.get(`newRoomChatMessageExists:${m.userId}:${toRoom.id}`);
+			const markers = await check.exec();
 			if (markers == null) throw new Error('redis error');
+			if (markers.every(m => m[1] == null)) return;
 
-			if (markers.every(marker => marker[1] == null)) return;
-
-			const packedMessageForTo = await this.chatEntityService.packMessageDetailed(inserted);
-
-			for (let i = 0; i < membershipsOtherThanMe.length; i++) {
-				const marker = markers[i][1];
-				if (marker == null) continue;
-
-				this.globalEventService.publishMainStream(membershipsOtherThanMe[i].userId, 'newChatMessage', packedMessageForTo);
-				this.pushNotificationService.pushNotification(membershipsOtherThanMe[i].userId, 'newChatMessage', packedMessageForTo);
+			const packedForTo = await this.chatEntityService.packMessageDetailed(inserted);
+			for (let i = 0; i < others.length; i++) {
+				if (markers[i][1] == null) continue;
+				this.globalEventService.publishMainStream(others[i].userId, 'newChatMessage', packedForTo);
+				this.pushNotificationService.pushNotification(others[i].userId, 'newChatMessage', packedForTo);
 			}
 		}, 3000);
 
 		return packedMessage;
 	}
 
-	@bindThis
-	public async readUserChatMessage(
-		readerId: MiUser['id'],
-		senderId: MiUser['id'],
-	): Promise<void> {
-		const redisPipeline = this.redisClient.pipeline();
-		redisPipeline.del(`newUserChatMessageExists:${readerId}:${senderId}`);
-		redisPipeline.srem(`newChatMessagesExists:${readerId}`, `user:${senderId}`);
-		await redisPipeline.exec();
-	}
+	@bindThis public async readUserChatMessage(readerId: MiUser['id'], senderId: MiUser['id']): Promise<void> { await this.clearUnreadMarker(readerId, `newUserChatMessageExists:${readerId}:${senderId}`, `user:${senderId}`); }
+	@bindThis public async readRoomChatMessage(readerId: MiUser['id'], roomId: MiChatRoom['id']): Promise<void> { await this.clearUnreadMarker(readerId, `newRoomChatMessageExists:${readerId}:${roomId}`, `room:${roomId}`); }
+	@bindThis public async readAllChatMessages(readerId: MiUser['id']): Promise<void> { await this.redisClient.del(`newChatMessagesExists:${readerId}`); }
+	@bindThis public async markDirectMessageUnread(recipientId: MiUser['id'], conversationKey: string, noteId: MiNote['id']): Promise<void> { await this.setUnreadMarker(recipientId, `newDirectMessageExists:${recipientId}:${conversationKey}`, conversationKey, noteId); }
+	@bindThis public async readDirectMessage(readerId: MiUser['id'], conversationKey: string): Promise<void> { await this.clearUnreadMarker(readerId, `newDirectMessageExists:${readerId}:${conversationKey}`, conversationKey); }
 
-	@bindThis
-	public async readRoomChatMessage(
-		readerId: MiUser['id'],
-		roomId: MiChatRoom['id'],
-	): Promise<void> {
-		const redisPipeline = this.redisClient.pipeline();
-		redisPipeline.del(`newRoomChatMessageExists:${readerId}:${roomId}`);
-		redisPipeline.srem(`newChatMessagesExists:${readerId}`, `room:${roomId}`);
-		await redisPipeline.exec();
-	}
-
-	@bindThis
-	public async readAllChatMessages(
-		readerId: MiUser['id'],
-	): Promise<void> {
-		const redisPipeline = this.redisClient.pipeline();
-		redisPipeline.del(`newChatMessagesExists:${readerId}`);
-		await redisPipeline.exec();
-	}
-
-	@bindThis
-	public async markDirectMessageUnread(
-		recipientId: MiUser['id'],
-		conversationKey: string,
-		noteId: MiNote['id'],
-	): Promise<void> {
-		const redisPipeline = this.redisClient.pipeline();
-		redisPipeline.set(`newDirectMessageExists:${recipientId}:${conversationKey}`, noteId);
-		redisPipeline.sadd(`newChatMessagesExists:${recipientId}`, conversationKey);
-		await redisPipeline.exec();
-	}
-
-	@bindThis
-	public async readDirectMessage(
-		readerId: MiUser['id'],
-		conversationKey: string,
-	): Promise<void> {
-		const redisPipeline = this.redisClient.pipeline();
-		redisPipeline.del(`newDirectMessageExists:${readerId}:${conversationKey}`);
-		redisPipeline.srem(`newChatMessagesExists:${readerId}`, conversationKey);
-		await redisPipeline.exec();
-	}
-
-	@bindThis
-	public findMessageById(messageId: MiChatMessage['id']) {
-		return this.chatMessagesRepository.findOneBy({ id: messageId });
-	}
-
-	@bindThis
-	public findMyMessageById(userId: MiUser['id'], messageId: MiChatMessage['id']) {
-		return this.chatMessagesRepository.findOneBy({ id: messageId, fromUserId: userId });
-	}
+	@bindThis public findMessageById(messageId: MiChatMessage['id']) { return this.chatMessagesRepository.findOneBy({ id: messageId }); }
+	@bindThis public findMyMessageById(userId: MiUser['id'], messageId: MiChatMessage['id']) { return this.chatMessagesRepository.findOneBy({ id: messageId, fromUserId: userId }); }
 
 	@bindThis
 	public async hasPermissionToViewRoomTimeline(meId: MiUser['id'], room: MiChatRoom) {
-		if (await this.isRoomMember(room, meId)) {
-			return true;
-		} else {
-			const iAmModerator = await this.roleService.isModerator({ id: meId });
-			if (iAmModerator) {
-				return true;
-			}
-
-			return false;
-		}
+		return (await this.isRoomMember(room, meId)) || (await this.roleService.isModerator({ id: meId }));
 	}
 
 	@bindThis
 	public async deleteMessage(message: MiChatMessage) {
 		await this.chatMessagesRepository.delete(message.id);
-
 		if (message.toUserId) {
 			const [fromUser, toUser] = await Promise.all([
 				this.usersRepository.findOneByOrFail({ id: message.fromUserId }),
 				this.usersRepository.findOneByOrFail({ id: message.toUserId }),
 			]);
-
 			if (this.userEntityService.isLocalUser(fromUser)) this.globalEventService.publishChatUserStream(message.fromUserId, message.toUserId, 'deleted', message.id);
 			if (this.userEntityService.isLocalUser(toUser)) this.globalEventService.publishChatUserStream(message.toUserId, message.fromUserId, 'deleted', message.id);
-
-			if (this.userEntityService.isLocalUser(fromUser) && this.userEntityService.isRemoteUser(toUser)) {
-			}
 		} else if (message.toRoomId) {
 			this.globalEventService.publishChatRoomStream(message.toRoomId, 'deleted', message.id);
 		}
@@ -400,393 +258,153 @@ export class ChatService {
 
 	@bindThis
 	public async userTimeline(meId: MiUser['id'], otherId: MiUser['id'], limit: number, sinceId?: MiChatMessage['id'] | null, untilId?: MiChatMessage['id'] | null) {
-		const query = this.queryService.makePaginationQuery(this.chatMessagesRepository.createQueryBuilder('message'), sinceId, untilId)
-			.andWhere(new Brackets(qb => {
-				qb
-					.where(new Brackets(qb => {
-						qb
-							.where('message.fromUserId = :meId')
-							.andWhere('message.toUserId = :otherId');
-					}))
-					.orWhere(new Brackets(qb => {
-						qb
-							.where('message.fromUserId = :otherId')
-							.andWhere('message.toUserId = :meId');
-					}));
-			}))
-			.setParameter('meId', meId)
-			.setParameter('otherId', otherId);
-
-		const messages = await query.take(limit).getMany();
-
-		return messages;
+		const q = this.apply1on1Where(this.queryService.makePaginationQuery(this.chatMessagesRepository.createQueryBuilder('message'), sinceId, untilId), meId, otherId);
+		return await q.take(limit).getMany();
 	}
 
 	@bindThis
 	public async roomTimeline(roomId: MiChatRoom['id'], limit: number, sinceId?: MiChatMessage['id'] | null, untilId?: MiChatMessage['id'] | null) {
-		const query = this.queryService.makePaginationQuery(this.chatMessagesRepository.createQueryBuilder('message'), sinceId, untilId)
+		return await this.queryService.makePaginationQuery(this.chatMessagesRepository.createQueryBuilder('message'), sinceId, untilId)
 			.andWhere('message.toRoomId = :roomId', { roomId })
 			.leftJoinAndSelect('message.file', 'file')
-			.leftJoinAndSelect('message.fromUser', 'fromUser');
-
-		const messages = await query.take(limit).getMany();
-
-		return messages;
+			.leftJoinAndSelect('message.fromUser', 'fromUser')
+			.take(limit)
+			.getMany();
 	}
 
 	@bindThis
 	public async userHistory(meId: MiUser['id'], limit: number): Promise<MiChatMessage[]> {
 		const history: MiChatMessage[] = [];
-
-		const mutingQuery = this.mutingsRepository.createQueryBuilder('muting')
-			.select('muting.muteeId')
-			.where('muting.muterId = :muterId', { muterId: meId });
+		const mutingQuery = this.mutingsRepository.createQueryBuilder('muting').select('muting.muteeId').where('muting.muterId = :muterId', { muterId: meId });
 
 		for (let i = 0; i < limit; i++) {
 			const found = history.map(m => (m.fromUserId === meId) ? m.toUserId! : m.fromUserId!);
-
-			const query = this.chatMessagesRepository.createQueryBuilder('message')
+			const q = this.chatMessagesRepository.createQueryBuilder('message')
 				.orderBy('message.id', 'DESC')
-				.where(new Brackets(qb => {
-					qb
-						.where('message.fromUserId = :meId', { meId: meId })
-						.orWhere('message.toUserId = :meId', { meId: meId });
-				}))
+				.where(new Brackets(qb => qb.where('message.fromUserId = :meId', { meId }).orWhere('message.toUserId = :meId', { meId })))
 				.andWhere('message.toRoomId IS NULL')
-				.andWhere(`message.fromUserId NOT IN (${ mutingQuery.getQuery() })`)
-				.andWhere(`message.toUserId NOT IN (${ mutingQuery.getQuery() })`);
-
+				.andWhere(`message.fromUserId NOT IN (${mutingQuery.getQuery()})`)
+				.andWhere(`message.toUserId NOT IN (${mutingQuery.getQuery()})`);
 			if (found.length > 0) {
-				query.andWhere('message.fromUserId NOT IN (:...found)', { found: found });
-				query.andWhere('message.toUserId NOT IN (:...found)', { found: found });
+				q.andWhere('message.fromUserId NOT IN (:...found)', { found });
+				q.andWhere('message.toUserId NOT IN (:...found)', { found });
 			}
-
-			query.setParameters(mutingQuery.getParameters());
-
-			const message = await query.limit(1).getOne();
-
-			if (message) {
-				history.push(message);
-			} else {
-				break;
-			}
+			q.setParameters(mutingQuery.getParameters());
+			const msg = await q.limit(1).getOne();
+			if (!msg) break;
+			history.push(msg);
 		}
-
 		return history;
 	}
 
 	@bindThis
 	public async roomHistory(meId: MiUser['id'], limit: number): Promise<MiChatMessage[]> {
 		const [memberRoomIds, ownedRoomIds] = await Promise.all([
-			this.chatRoomMembershipsRepository.findBy({
-				userId: meId,
-			}).then(xs => xs.map(x => x.roomId)),
-			this.chatRoomsRepository.findBy({
-				ownerId: meId,
-			}).then(xs => xs.map(x => x.id)),
+			this.chatRoomMembershipsRepository.findBy({ userId: meId }).then(xs => xs.map(x => x.roomId)),
+			this.chatRoomsRepository.findBy({ ownerId: meId }).then(xs => xs.map(x => x.id)),
 		]);
-
 		const roomIds = memberRoomIds.concat(ownedRoomIds);
-
-		if (memberRoomIds.length === 0 && ownedRoomIds.length === 0) {
-			return [];
-		}
+		if (roomIds.length === 0) return [];
 
 		const history: MiChatMessage[] = [];
-
 		for (let i = 0; i < limit; i++) {
 			const found = history.map(m => m.toRoomId!);
-
-			const query = this.chatMessagesRepository.createQueryBuilder('message')
-				.orderBy('message.id', 'DESC')
-				.where('message.toRoomId IN (:...roomIds)', { roomIds });
-
-			if (found.length > 0) {
-				query.andWhere('message.toRoomId NOT IN (:...found)', { found: found });
-			}
-
-			const message = await query.limit(1).getOne();
-
-			if (message) {
-				history.push(message);
-			} else {
-				break;
-			}
+			const q = this.chatMessagesRepository.createQueryBuilder('message').orderBy('message.id', 'DESC').where('message.toRoomId IN (:...roomIds)', { roomIds });
+			if (found.length > 0) q.andWhere('message.toRoomId NOT IN (:...found)', { found });
+			const msg = await q.limit(1).getOne();
+			if (!msg) break;
+			history.push(msg);
 		}
-
 		return history;
 	}
 
-	@bindThis
-	public async getUserReadStateMap(userId: MiUser['id'], otherIds: MiUser['id'][]) {
-		const readStateMap: Record<MiUser['id'], boolean> = {};
-
-		const redisPipeline = this.redisClient.pipeline();
-
-		for (const otherId of otherIds) {
-			redisPipeline.get(`newUserChatMessageExists:${userId}:${otherId}`);
-		}
-
-		const markers = await redisPipeline.exec();
-		if (markers == null) throw new Error('redis error');
-
-		for (let i = 0; i < otherIds.length; i++) {
-			const marker = markers[i][1];
-			readStateMap[otherIds[i]] = marker == null;
-		}
-
-		return readStateMap;
-	}
+	@bindThis public getUserReadStateMap(userId: MiUser['id'], otherIds: MiUser['id'][]) { return this.getReadStateMap('newUserChatMessageExists', userId, otherIds); }
+	@bindThis public getRoomReadStateMap(userId: MiUser['id'], roomIds: MiChatRoom['id'][]) { return this.getReadStateMap('newRoomChatMessageExists', userId, roomIds); }
+	@bindThis public async hasUnreadMessages(userId: MiUser['id']) { return (await this.redisClient.scard(`newChatMessagesExists:${userId}`)) > 0; }
 
 	@bindThis
-	public async getRoomReadStateMap(userId: MiUser['id'], roomIds: MiChatRoom['id'][]) {
-		const readStateMap: Record<MiChatRoom['id'], boolean> = {};
-
-		const redisPipeline = this.redisClient.pipeline();
-
-		for (const roomId of roomIds) {
-			redisPipeline.get(`newRoomChatMessageExists:${userId}:${roomId}`);
-		}
-
-		const markers = await redisPipeline.exec();
-		if (markers == null) throw new Error('redis error');
-
-		for (let i = 0; i < roomIds.length; i++) {
-			const marker = markers[i][1];
-			readStateMap[roomIds[i]] = marker == null;
-		}
-
-		return readStateMap;
-	}
-
-	@bindThis
-	public async hasUnreadMessages(userId: MiUser['id']) {
-		const card = await this.redisClient.scard(`newChatMessagesExists:${userId}`);
-		return card > 0;
-	}
-
-	@bindThis
-	public async createRoom(owner: MiUser, params: Partial<{
-		name: string;
-		description: string;
-	}>) {
-		const room = {
-			id: this.idService.gen(),
-			name: params.name,
-			description: params.description,
-			ownerId: owner.id,
-		} satisfies Partial<MiChatRoom>;
-
-		const created = await this.chatRoomsRepository.insertOne(room);
-
-		return created;
+	public async createRoom(owner: MiUser, params: Partial<{ name: string; description: string }>) {
+		return await this.chatRoomsRepository.insertOne({ id: this.idService.gen(), name: params.name, description: params.description, ownerId: owner.id } satisfies Partial<MiChatRoom>);
 	}
 
 	@bindThis
 	public async hasPermissionToViewRoomInfo(meId: MiUser['id'], room: MiChatRoom) {
-		if (room.ownerId === meId) {
-			return true;
-		}
-
-		if (await this.isRoomMember(room, meId)) {
-			return true;
-		}
-
-		if (await this.chatRoomInvitationsRepository.findOneBy({ roomId: room.id, userId: meId })) {
-			return true;
-		}
-
-		if (await this.roleService.isModerator({ id: meId })) {
-			return true;
-		}
-
-		return false;
+		if (room.ownerId === meId) return true;
+		if (await this.isRoomMember(room, meId)) return true;
+		if (await this.chatRoomInvitationsRepository.findOneBy({ roomId: room.id, userId: meId })) return true;
+		return await this.roleService.isModerator({ id: meId });
 	}
 
 	@bindThis
 	public async hasPermissionToDeleteRoom(meId: MiUser['id'], room: MiChatRoom) {
-		if (room.ownerId === meId) {
-			return true;
-		}
-
-		const iAmModerator = await this.roleService.isModerator({ id: meId });
-		if (iAmModerator) {
-			return true;
-		}
-
-		return false;
+		return room.ownerId === meId || await this.roleService.isModerator({ id: meId });
 	}
 
 	@bindThis
 	public async deleteRoom(room: MiChatRoom, deleter?: MiUser) {
-		const memberships = (await this.chatRoomMembershipsRepository.findBy({ roomId: room.id })).map(m => ({
-			userId: m.userId,
-		})).concat({
-			userId: room.ownerId,
-		});
-		const invitations = await this.chatRoomInvitationsRepository.findBy({ roomId: room.id });
-
-		const redisPipeline = this.redisClient.pipeline();
-		for (const membership of memberships) {
-			redisPipeline.del(`newRoomChatMessageExists:${membership.userId}:${room.id}`);
-			redisPipeline.srem(`newChatMessagesExists:${membership.userId}`, `room:${room.id}`);
+		const [memberships, invitations] = await Promise.all([
+			this.getRoomMembersWithOwner(room),
+			this.chatRoomInvitationsRepository.findBy({ roomId: room.id }),
+		]);
+		const p = this.redisClient.pipeline();
+		for (const m of memberships) {
+			p.del(`newRoomChatMessageExists:${m.userId}:${room.id}`);
+			p.srem(`newChatMessagesExists:${m.userId}`, `room:${room.id}`);
 		}
-		for (const invitation of invitations) {
-			redisPipeline.del(`newChatRoomInvitationExists:${invitation.userId}:${room.id}`);
-			redisPipeline.srem(`newChatMessagesExists:${invitation.userId}`, `invite:${room.id}`);
+		for (const inv of invitations) {
+			p.del(`newChatRoomInvitationExists:${inv.userId}:${room.id}`);
+			p.srem(`newChatMessagesExists:${inv.userId}`, `invite:${room.id}`);
 		}
-		await redisPipeline.exec();
-
+		await p.exec();
 		await this.chatRoomsRepository.delete(room.id);
-
-		if (deleter) {
-			const deleterIsModerator = await this.roleService.isModerator(deleter);
-
-			if (deleterIsModerator) {
-				this.moderationLogService.log(deleter, 'deleteChatRoom', {
-					roomId: room.id,
-					room: room,
-				});
-			}
+		if (deleter && await this.roleService.isModerator(deleter)) {
+			this.moderationLogService.log(deleter, 'deleteChatRoom', { roomId: room.id, room });
 		}
 	}
 
-	@bindThis
-	public async findMyRoomById(ownerId: MiUser['id'], roomId: MiChatRoom['id']) {
-		return this.chatRoomsRepository.findOneBy({ id: roomId, ownerId: ownerId });
-	}
-
-	@bindThis
-	public async findRoomById(roomId: MiChatRoom['id']) {
-		return this.chatRoomsRepository.findOne({
-			where: { id: roomId },
-			relations: { owner: true },
-		});
-	}
-
-	@bindThis
-	public async isRoomMember(room: MiChatRoom, userId: MiUser['id']) {
-		if (room.ownerId === userId) return true;
-		const membership = await this.chatRoomMembershipsRepository.findOneBy({ roomId: room.id, userId });
-		return membership != null;
-	}
+	@bindThis public findMyRoomById(ownerId: MiUser['id'], roomId: MiChatRoom['id']) { return this.chatRoomsRepository.findOneBy({ id: roomId, ownerId }); }
+	@bindThis public findRoomById(roomId: MiChatRoom['id']) { return this.chatRoomsRepository.findOne({ where: { id: roomId }, relations: { owner: true } }); }
+	@bindThis public async isRoomMember(room: MiChatRoom, userId: MiUser['id']) { return room.ownerId === userId || (await this.chatRoomMembershipsRepository.findOneBy({ roomId: room.id, userId })) != null; }
 
 	@bindThis
 	public async createRoomInvitation(inviterId: MiUser['id'], roomId: MiChatRoom['id'], inviteeId: MiUser['id']) {
-		if (inviterId === inviteeId) {
-			throw new Error('yourself');
-		}
-
+		if (inviterId === inviteeId) throw new Error('yourself');
 		const room = await this.chatRoomsRepository.findOneByOrFail({ id: roomId, ownerId: inviterId });
-
-		if (await this.isRoomMember(room, inviteeId)) {
-			throw new Error('already member');
-		}
-
-		const existingInvitation = await this.chatRoomInvitationsRepository.findOneBy({ roomId, userId: inviteeId });
-		if (existingInvitation) {
-			throw new Error('already invited');
-		}
-
-		const membershipsCount = await this.chatRoomMembershipsRepository.countBy({ roomId });
-		if (membershipsCount >= MAX_ROOM_MEMBERS) {
-			throw new Error('room is full');
-		}
+		if (await this.isRoomMember(room, inviteeId)) throw new Error('already member');
+		if (await this.chatRoomInvitationsRepository.findOneBy({ roomId, userId: inviteeId })) throw new Error('already invited');
+		if ((await this.chatRoomMembershipsRepository.countBy({ roomId })) >= MAX_ROOM_MEMBERS) throw new Error('room is full');
 
 		const [blocked, blocking] = await Promise.all([
 			this.userBlockingService.checkBlocked(inviteeId, inviterId),
 			this.userBlockingService.checkBlocked(inviterId, inviteeId),
 		]);
-		if (blocked) {
-			throw new Error('blocked');
-		}
-		if (blocking) {
-			throw new Error('blocking');
-		}
+		if (blocked) throw new Error('blocked');
+		if (blocking) throw new Error('blocking');
 
-		const invitation = {
-			id: this.idService.gen(),
-			roomId: room.id,
-			userId: inviteeId,
-		} satisfies Partial<MiChatRoomInvitation>;
-
-		const created = await this.chatRoomInvitationsRepository.insertOne(invitation);
-
-		const redisPipeline = this.redisClient.pipeline();
-		redisPipeline.set(`newChatRoomInvitationExists:${inviteeId}:${room.id}`, created.id);
-		redisPipeline.sadd(`newChatMessagesExists:${inviteeId}`, `invite:${room.id}`);
-		await redisPipeline.exec();
-
-		const packedInvitation = await this.chatEntityService.packRoomInvitation(created, { id: inviteeId });
-		this.globalEventService.publishMainStream(inviteeId, 'chatRoomInvitationReceived', packedInvitation);
-
+		const created = await this.chatRoomInvitationsRepository.insertOne({ id: this.idService.gen(), roomId: room.id, userId: inviteeId } satisfies Partial<MiChatRoomInvitation>);
+		await this.setUnreadMarker(inviteeId, `newChatRoomInvitationExists:${inviteeId}:${room.id}`, `invite:${room.id}`, created.id);
+		this.globalEventService.publishMainStream(inviteeId, 'chatRoomInvitationReceived', await this.chatEntityService.packRoomInvitation(created, { id: inviteeId }));
 		return created;
 	}
 
-	@bindThis
-	public async getSentRoomInvitationsWithPagination(roomId: MiChatRoom['id'], limit: number, sinceId?: MiChatRoomInvitation['id'] | null, untilId?: MiChatRoomInvitation['id'] | null) {
-		const query = this.queryService.makePaginationQuery(this.chatRoomInvitationsRepository.createQueryBuilder('invitation'), sinceId, untilId)
-			.andWhere('invitation.roomId = :roomId', { roomId });
-
-		const invitations = await query.take(limit).getMany();
-
-		return invitations;
-	}
-
-	@bindThis
-	public async getOwnedRoomsWithPagination(ownerId: MiUser['id'], limit: number, sinceId?: MiChatRoom['id'] | null, untilId?: MiChatRoom['id'] | null) {
-		const query = this.queryService.makePaginationQuery(this.chatRoomsRepository.createQueryBuilder('room'), sinceId, untilId)
-			.andWhere('room.ownerId = :ownerId', { ownerId });
-
-		const rooms = await query.take(limit).getMany();
-
-		return rooms;
-	}
-
-	@bindThis
-	public async getReceivedRoomInvitationsWithPagination(userId: MiUser['id'], limit: number, sinceId?: MiChatRoomInvitation['id'] | null, untilId?: MiChatRoomInvitation['id'] | null) {
-		const query = this.queryService.makePaginationQuery(this.chatRoomInvitationsRepository.createQueryBuilder('invitation'), sinceId, untilId)
-			.andWhere('invitation.userId = :userId', { userId })
-			.andWhere('invitation.ignored = FALSE');
-
-		const invitations = await query.take(limit).getMany();
-
-		return invitations;
-	}
+	@bindThis public getSentRoomInvitationsWithPagination(roomId: MiChatRoom['id'], limit: number, sinceId?: MiChatRoomInvitation['id'] | null, untilId?: MiChatRoomInvitation['id'] | null) { return this.paginate(this.chatRoomInvitationsRepository.createQueryBuilder('invitation').andWhere('invitation.roomId = :roomId', { roomId }), limit, sinceId, untilId); }
+	@bindThis public getOwnedRoomsWithPagination(ownerId: MiUser['id'], limit: number, sinceId?: MiChatRoom['id'] | null, untilId?: MiChatRoom['id'] | null) { return this.paginate(this.chatRoomsRepository.createQueryBuilder('room').andWhere('room.ownerId = :ownerId', { ownerId }), limit, sinceId, untilId); }
+	@bindThis public getReceivedRoomInvitationsWithPagination(userId: MiUser['id'], limit: number, sinceId?: MiChatRoomInvitation['id'] | null, untilId?: MiChatRoomInvitation['id'] | null) { return this.paginate(this.chatRoomInvitationsRepository.createQueryBuilder('invitation').andWhere('invitation.userId = :userId', { userId }).andWhere('invitation.ignored = FALSE'), limit, sinceId, untilId); }
 
 	@bindThis
 	public async joinToRoom(userId: MiUser['id'], roomId: MiChatRoom['id']) {
 		const invitation = await this.chatRoomInvitationsRepository.findOneByOrFail({ roomId, userId });
-
-		const membershipsCount = await this.chatRoomMembershipsRepository.countBy({ roomId });
-		if (membershipsCount >= MAX_ROOM_MEMBERS) {
-			throw new Error('room is full');
-		}
-
-		const membership = {
-			id: this.idService.gen(),
-			roomId: roomId,
-			userId: userId,
-		} satisfies Partial<MiChatRoomMembership>;
-
-		await this.chatRoomMembershipsRepository.insertOne(membership);
+		if ((await this.chatRoomMembershipsRepository.countBy({ roomId })) >= MAX_ROOM_MEMBERS) throw new Error('room is full');
+		await this.chatRoomMembershipsRepository.insertOne({ id: this.idService.gen(), roomId, userId } satisfies Partial<MiChatRoomMembership>);
 		await this.chatRoomInvitationsRepository.delete(invitation.id);
-
-		const redisPipeline = this.redisClient.pipeline();
-		redisPipeline.del(`newChatRoomInvitationExists:${userId}:${roomId}`);
-		redisPipeline.srem(`newChatMessagesExists:${userId}`, `invite:${roomId}`);
-		await redisPipeline.exec();
+		await this.clearUnreadMarker(userId, `newChatRoomInvitationExists:${userId}:${roomId}`, `invite:${roomId}`);
 	}
 
 	@bindThis
 	public async ignoreRoomInvitation(userId: MiUser['id'], roomId: MiChatRoom['id']) {
 		const invitation = await this.chatRoomInvitationsRepository.findOneByOrFail({ roomId, userId });
 		await this.chatRoomInvitationsRepository.update(invitation.id, { ignored: true });
-
-		const redisPipeline = this.redisClient.pipeline();
-		redisPipeline.del(`newChatRoomInvitationExists:${userId}:${roomId}`);
-		redisPipeline.srem(`newChatMessagesExists:${userId}`, `invite:${roomId}`);
-		await redisPipeline.exec();
+		await this.clearUnreadMarker(userId, `newChatRoomInvitationExists:${userId}:${roomId}`, `invite:${roomId}`);
 	}
 
 	@bindThis
@@ -794,11 +412,7 @@ export class ChatService {
 		const membership = await this.chatRoomMembershipsRepository.findOneByOrFail({ roomId, userId });
 		await this.chatRoomMembershipsRepository.delete(membership.id);
 		await this.globalEventService.publishInternalEvent('chatRoomMemberLeft', { roomId, userId });
-
-		const redisPipeline = this.redisClient.pipeline();
-		redisPipeline.del(`newRoomChatMessageExists:${userId}:${roomId}`);
-		redisPipeline.srem(`newChatMessagesExists:${userId}`, `room:${roomId}`);
-		await redisPipeline.exec();
+		await this.clearUnreadMarker(userId, `newRoomChatMessageExists:${userId}:${roomId}`, `room:${roomId}`);
 	}
 
 	@bindThis
@@ -808,216 +422,97 @@ export class ChatService {
 	}
 
 	@bindThis
-	public async updateRoom(room: MiChatRoom, params: {
-		name?: string;
-		description?: string;
-	}): Promise<MiChatRoom> {
-		return this.chatRoomsRepository.createQueryBuilder().update()
-			.set(params)
-			.where('id = :id', { id: room.id })
-			.returning('*')
-			.execute()
-			.then((response) => {
-				return response.raw[0];
-			});
+	public async updateRoom(room: MiChatRoom, params: { name?: string; description?: string }): Promise<MiChatRoom> {
+		return this.chatRoomsRepository.createQueryBuilder().update().set(params).where('id = :id', { id: room.id }).returning('*').execute().then(r => r.raw[0]);
 	}
 
-	@bindThis
-	public async getRoomMembershipsWithPagination(roomId: MiChatRoom['id'], limit: number, sinceId?: MiChatRoomMembership['id'] | null, untilId?: MiChatRoomMembership['id'] | null) {
-		const query = this.queryService.makePaginationQuery(this.chatRoomMembershipsRepository.createQueryBuilder('membership'), sinceId, untilId)
-			.andWhere('membership.roomId = :roomId', { roomId });
-
-		const memberships = await query.take(limit).getMany();
-
-		return memberships;
-	}
+	@bindThis public getRoomMembershipsWithPagination(roomId: MiChatRoom['id'], limit: number, sinceId?: MiChatRoomMembership['id'] | null, untilId?: MiChatRoomMembership['id'] | null) { return this.paginate(this.chatRoomMembershipsRepository.createQueryBuilder('membership').andWhere('membership.roomId = :roomId', { roomId }), limit, sinceId, untilId); }
 
 	@bindThis
-	public async searchMessages(meId: MiUser['id'], query: string, limit: number, params: {
-		userId?: MiUser['id'] | null;
-		roomId?: MiChatRoom['id'] | null;
-	}) {
+	public async searchMessages(meId: MiUser['id'], query: string, limit: number, params: { userId?: MiUser['id'] | null; roomId?: MiChatRoom['id'] | null }) {
 		const q = this.chatMessagesRepository.createQueryBuilder('message');
-
 		if (params.userId) {
-			q.andWhere(new Brackets(qb => {
-				qb
-					.where(new Brackets(qb => {
-						qb
-							.where('message.fromUserId = :meId')
-							.andWhere('message.toUserId = :otherId');
-					}))
-					.orWhere(new Brackets(qb => {
-						qb
-							.where('message.fromUserId = :otherId')
-							.andWhere('message.toUserId = :meId');
-					}));
-			}))
-				.setParameter('meId', meId)
-				.setParameter('otherId', params.userId);
+			this.apply1on1Where(q, meId, params.userId);
 		} else if (params.roomId) {
 			q.where('message.toRoomId = :roomId', { roomId: params.roomId });
 		} else {
-			const membershipsQuery = this.chatRoomMembershipsRepository.createQueryBuilder('membership')
-				.select('membership.roomId')
-				.where('membership.userId = :meId', { meId: meId });
-
-			const ownedRoomsQuery = this.chatRoomsRepository.createQueryBuilder('room')
-				.select('room.id')
-				.where('room.ownerId = :meId', { meId });
-
-			q.andWhere(new Brackets(qb => {
-				qb
-					.where('message.fromUserId = :meId')
-					.orWhere('message.toUserId = :meId')
-					.orWhere(`message.toRoomId IN (${membershipsQuery.getQuery()})`)
-					.orWhere(`message.toRoomId IN (${ownedRoomsQuery.getQuery()})`);
-			}));
-
+			const membershipsQuery = this.chatRoomMembershipsRepository.createQueryBuilder('membership').select('membership.roomId').where('membership.userId = :meId', { meId });
+			const ownedRoomsQuery = this.chatRoomsRepository.createQueryBuilder('room').select('room.id').where('room.ownerId = :meId', { meId });
+			q.andWhere(new Brackets(qb => qb
+				.where('message.fromUserId = :meId')
+				.orWhere('message.toUserId = :meId')
+				.orWhere(`message.toRoomId IN (${membershipsQuery.getQuery()})`)
+				.orWhere(`message.toRoomId IN (${ownedRoomsQuery.getQuery()})`)));
 			q.setParameters(membershipsQuery.getParameters());
 			q.setParameters(ownedRoomsQuery.getParameters());
 		}
+		return await q.andWhere('LOWER(message.text) LIKE :q', { q: `%${sqlLikeEscape(query.toLowerCase())}%` })
+			.leftJoinAndSelect('message.file', 'file')
+			.leftJoinAndSelect('message.fromUser', 'fromUser')
+			.leftJoinAndSelect('message.toUser', 'toUser')
+			.leftJoinAndSelect('message.toRoom', 'toRoom')
+			.leftJoinAndSelect('toRoom.owner', 'toRoomOwner')
+			.orderBy('message.id', 'DESC')
+			.take(limit)
+			.getMany();
+	}
 
-		q.andWhere('LOWER(message.text) LIKE :q', { q: `%${ sqlLikeEscape(query.toLowerCase()) }%` });
+	private async parseChatReaction(reaction_: string, verifyLocalEmoji: boolean): Promise<string> {
+		const custom = reaction_.match(isCustomEmojiRegexp);
+		if (custom == null) return normalizeEmojiString(reaction_);
+		if (verifyLocalEmoji && (await this.customEmojiService.localEmojisCache.fetch()).get(custom[1]) == null) {
+			throw new Error('no such emoji');
+		}
+		return `:${custom[1]}:`;
+	}
 
-		q.leftJoinAndSelect('message.file', 'file');
-		q.leftJoinAndSelect('message.fromUser', 'fromUser');
-		q.leftJoinAndSelect('message.toUser', 'toUser');
-		q.leftJoinAndSelect('message.toRoom', 'toRoom');
-		q.leftJoinAndSelect('toRoom.owner', 'toRoomOwner');
-
-		const messages = await q.orderBy('message.id', 'DESC').take(limit).getMany();
-
-		return messages;
+	private async publishReactionEvent(room: MiChatRoom | null, message: MiChatMessage, userId: MiUser['id'], type: 'react' | 'unreact', reaction: string): Promise<void> {
+		if (room) {
+			this.globalEventService.publishChatRoomStream(room.id, type, { messageId: message.id, user: await this.userEntityService.pack(userId), reaction });
+		} else {
+			this.globalEventService.publishChatUserStream(message.fromUserId, message.toUserId!, type, { messageId: message.id, reaction });
+			this.globalEventService.publishChatUserStream(message.toUserId!, message.fromUserId, type, { messageId: message.id, reaction });
+		}
 	}
 
 	@bindThis
 	public async react(messageId: MiChatMessage['id'], userId: MiUser['id'], reaction_: string) {
-		let reaction;
-
-		const custom = reaction_.match(isCustomEmojiRegexp);
-
-		if (custom == null) {
-			reaction = normalizeEmojiString(reaction_);
-		} else {
-			const name = custom[1];
-			const emoji = (await this.customEmojiService.localEmojisCache.fetch()).get(name);
-
-			if (emoji == null) {
-				throw new Error('no such emoji');
-			} else {
-				reaction = `:${name}:`;
-			}
-		}
-
+		const reaction = await this.parseChatReaction(reaction_, true);
 		const message = await this.chatMessagesRepository.findOneBy({ id: messageId });
 		if (message == null) throw new ChatMessageAccessError('no such message');
-
-		if (message.fromUserId === userId) {
-			throw new ChatMessageAccessError('cannot react to own message');
-		}
-
-		if (message.toRoomId === null && message.toUserId !== userId) {
-			throw new ChatMessageAccessError('cannot react to others message');
-		}
+		if (message.fromUserId === userId) throw new ChatMessageAccessError('cannot react to own message');
+		if (message.toRoomId === null && message.toUserId !== userId) throw new ChatMessageAccessError('cannot react to others message');
 
 		const room = message.toRoomId ? await this.chatRoomsRepository.findOneByOrFail({ id: message.toRoomId }) : null;
-
-		if (room) {
-			if (!(await this.isRoomMember(room, userId))) {
-				throw new ChatMessageAccessError('cannot react to others message');
-			}
-		}
-
-		if (message.reactions.length >= MAX_REACTIONS_PER_MESSAGE) {
-			throw new Error('too many reactions');
-		}
+		if (room && !(await this.isRoomMember(room, userId))) throw new ChatMessageAccessError('cannot react to others message');
+		if (message.reactions.length >= MAX_REACTIONS_PER_MESSAGE) throw new Error('too many reactions');
 
 		await this.chatMessagesRepository.createQueryBuilder().update()
-			.set({
-				reactions: () => `array_append("reactions", :pair)`,
-			})
+			.set({ reactions: () => 'array_append("reactions", :pair)' })
 			.where('id = :id', { id: message.id })
 			.setParameter('pair', `${userId}/${reaction}`)
 			.execute();
-
-		if (room) {
-			this.globalEventService.publishChatRoomStream(room.id, 'react', {
-				messageId: message.id,
-				user: await this.userEntityService.pack(userId),
-				reaction,
-			});
-		} else {
-			this.globalEventService.publishChatUserStream(message.fromUserId, message.toUserId!, 'react', {
-				messageId: message.id,
-				reaction,
-			});
-			this.globalEventService.publishChatUserStream(message.toUserId!, message.fromUserId, 'react', {
-				messageId: message.id,
-				reaction,
-			});
-		}
+		await this.publishReactionEvent(room, message, userId, 'react', reaction);
 	}
 
 	@bindThis
 	public async unreact(messageId: MiChatMessage['id'], userId: MiUser['id'], reaction_: string) {
-		let reaction;
-
-		const custom = reaction_.match(isCustomEmojiRegexp);
-
-		if (custom == null) {
-			reaction = normalizeEmojiString(reaction_);
-		} else {
-			const name = custom[1];
-			reaction = `:${name}:`;
-		}
-
+		const reaction = await this.parseChatReaction(reaction_, false);
 		const message = await this.chatMessagesRepository.findOneBy({ id: messageId });
 		if (message == null) throw new ChatMessageAccessError('no such message');
 
 		const room = message.toRoomId ? await this.chatRoomsRepository.findOneByOrFail({ id: message.toRoomId }) : null;
-
-		if (room) {
-			if (!(await this.isRoomMember(room, userId))) {
-				throw new ChatMessageAccessError('cannot unreact to others message');
-			}
-		} else if (message.fromUserId !== userId && message.toUserId !== userId) {
+		if (room ? !(await this.isRoomMember(room, userId)) : (message.fromUserId !== userId && message.toUserId !== userId)) {
 			throw new ChatMessageAccessError('cannot unreact to others message');
 		}
 
 		await this.chatMessagesRepository.createQueryBuilder().update()
-			.set({
-				reactions: () => `array_remove("reactions", :pair)`,
-			})
+			.set({ reactions: () => 'array_remove("reactions", :pair)' })
 			.where('id = :id', { id: message.id })
 			.setParameter('pair', `${userId}/${reaction}`)
 			.execute();
-
-		if (room) {
-			this.globalEventService.publishChatRoomStream(room.id, 'unreact', {
-				messageId: message.id,
-				user: await this.userEntityService.pack(userId),
-				reaction,
-			});
-		} else {
-			this.globalEventService.publishChatUserStream(message.fromUserId, message.toUserId!, 'unreact', {
-				messageId: message.id,
-				reaction,
-			});
-			this.globalEventService.publishChatUserStream(message.toUserId!, message.fromUserId, 'unreact', {
-				messageId: message.id,
-				reaction,
-			});
-		}
+		await this.publishReactionEvent(room, message, userId, 'unreact', reaction);
 	}
 
-	@bindThis
-	public async getMyMemberships(userId: MiUser['id'], limit: number, sinceId?: MiChatRoomMembership['id'] | null, untilId?: MiChatRoomMembership['id'] | null) {
-		const query = this.queryService.makePaginationQuery(this.chatRoomMembershipsRepository.createQueryBuilder('membership'), sinceId, untilId)
-			.andWhere('membership.userId = :userId', { userId });
-
-		const memberships = await query.take(limit).getMany();
-
-		return memberships;
-	}
+	@bindThis public getMyMemberships(userId: MiUser['id'], limit: number, sinceId?: MiChatRoomMembership['id'] | null, untilId?: MiChatRoomMembership['id'] | null) { return this.paginate(this.chatRoomMembershipsRepository.createQueryBuilder('membership').andWhere('membership.userId = :userId', { userId }), limit, sinceId, untilId); }
 }
