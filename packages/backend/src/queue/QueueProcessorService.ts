@@ -7,94 +7,103 @@ import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
 import * as Bull from 'bullmq';
 import type { Config } from '@/config.js';
 import { DI } from '@/di-symbols.js';
-import type Logger from '@/logger.js';
 import { bindThis } from '@/decorators.js';
 import { TelemetryService } from '@/core/telemetry/TelemetryService.js';
-import { CheckModeratorsActivityProcessorService } from '@/queue/processors/CheckModeratorsActivityProcessorService.js';
 import { runQueueJob } from './queue-job-runner.js';
-import { UserWebhookDeliverProcessorService } from './processors/UserWebhookDeliverProcessorService.js';
-import { SystemWebhookDeliverProcessorService } from './processors/SystemWebhookDeliverProcessorService.js';
-import { EndedPollNotificationProcessorService } from './processors/EndedPollNotificationProcessorService.js';
-import { PostScheduledNoteProcessorService } from './processors/PostScheduledNoteProcessorService.js';
-import { DeliverProcessorService } from './processors/DeliverProcessorService.js';
-import { InboxProcessorService } from './processors/InboxProcessorService.js';
-import { DeleteDriveFilesProcessorService } from './processors/DeleteDriveFilesProcessorService.js';
-import { ExportAccountDataProcessorService } from './processors/ExportAccountDataProcessorService.js';
-import { ExportCustomEmojisProcessorService } from './processors/ExportCustomEmojisProcessorService.js';
-import { ExportNotesProcessorService } from './processors/ExportNotesProcessorService.js';
-import { ExportClipsProcessorService } from './processors/ExportClipsProcessorService.js';
-import { ExportFollowingProcessorService } from './processors/ExportFollowingProcessorService.js';
-import { ExportMutingProcessorService } from './processors/ExportMutingProcessorService.js';
-import { ExportBlockingProcessorService } from './processors/ExportBlockingProcessorService.js';
-import { ExportUserListsProcessorService } from './processors/ExportUserListsProcessorService.js';
-import { ExportAntennasProcessorService } from './processors/ExportAntennasProcessorService.js';
-import { ImportFollowingProcessorService } from './processors/ImportFollowingProcessorService.js';
-import { ImportMutingProcessorService } from './processors/ImportMutingProcessorService.js';
-import { ImportBlockingProcessorService } from './processors/ImportBlockingProcessorService.js';
-import { ImportUserListsProcessorService } from './processors/ImportUserListsProcessorService.js';
-import { ImportCustomEmojisProcessorService } from './processors/ImportCustomEmojisProcessorService.js';
-import { ImportAntennasProcessorService } from './processors/ImportAntennasProcessorService.js';
-import { DeleteAccountProcessorService } from './processors/DeleteAccountProcessorService.js';
-import { ExportFavoritesProcessorService } from './processors/ExportFavoritesProcessorService.js';
-import { CleanRemoteFilesProcessorService } from './processors/CleanRemoteFilesProcessorService.js';
-import { DeleteFileProcessorService } from './processors/DeleteFileProcessorService.js';
-import { RelationshipProcessorService } from './processors/RelationshipProcessorService.js';
-import { TickChartsProcessorService } from './processors/TickChartsProcessorService.js';
-import { ResyncChartsProcessorService } from './processors/ResyncChartsProcessorService.js';
-import { CleanChartsProcessorService } from './processors/CleanChartsProcessorService.js';
-import { CheckExpiredMutingsProcessorService } from './processors/CheckExpiredMutingsProcessorService.js';
-import { ArchiveAnnouncementProcessorService } from './processors/ArchiveAnnouncementProcessorService.js';
-import type { ArchiveAnnouncementJobData } from './types.js';
-import { BakeBufferedReactionsProcessorService } from './processors/BakeBufferedReactionsProcessorService.js';
-import { CleanProcessorService } from './processors/CleanProcessorService.js';
-import { AggregateRetentionProcessorService } from './processors/AggregateRetentionProcessorService.js';
-import { CleanRemoteNotesProcessorService } from './processors/CleanRemoteNotesProcessorService.js';
 import { QueueLoggerService } from './QueueLoggerService.js';
-import { ImportNotesProcessorService } from './processors/ImportNotesProcessorService.js';
 import { QUEUE, baseWorkerOptions } from './const.js';
+import type { ArchiveAnnouncementJobData } from './types.js';
+
+type QueueName = (typeof QUEUE)[keyof typeof QUEUE];
+import { CheckModeratorsActivityProcessorService } from './processors/CheckModeratorsActivityProcessorService.js';
+import { CleanRemoteNotesProcessorService } from './processors/CleanRemoteNotesProcessorService.js';
+import { DeleteAccountProcessorService } from './processors/DeleteAccountProcessorService.js';
+import { DeliverProcessorService } from './processors/DeliverProcessorService.js';
+import { ExportAccountDataProcessorService } from './processors/ExportAccountDataProcessorService.js';
+import { ImportNotesProcessorService } from './processors/ImportNotesProcessorService.js';
+import { InboxProcessorService } from './processors/InboxProcessorService.js';
+import { PostScheduledNoteProcessorService } from './processors/PostScheduledNoteProcessorService.js';
+import { RelationshipProcessorService } from './processors/RelationshipProcessorService.js';
+import {
+	ExportAntennasProcessorService,
+	ExportBlockingProcessorService,
+	ExportClipsProcessorService,
+	ExportCustomEmojisProcessorService,
+	ExportFavoritesProcessorService,
+	ExportFollowingProcessorService,
+	ExportMutingProcessorService,
+	ExportNotesProcessorService,
+	ExportUserListsProcessorService,
+} from './processors/export-processors.js';
+import {
+	ImportAntennasProcessorService,
+	ImportBlockingProcessorService,
+	ImportCustomEmojisProcessorService,
+	ImportFollowingProcessorService,
+	ImportMutingProcessorService,
+	ImportUserListsProcessorService,
+} from './processors/import-processors.js';
+import {
+	AggregateRetentionProcessorService,
+	ArchiveAnnouncementProcessorService,
+	BakeBufferedReactionsProcessorService,
+	CheckExpiredMutingsProcessorService,
+	CleanChartsProcessorService,
+	CleanProcessorService,
+	CleanRemoteFilesProcessorService,
+	DeleteDriveFilesProcessorService,
+	DeleteFileProcessorService,
+	EndedPollNotificationProcessorService,
+	ResyncChartsProcessorService,
+	TickChartsProcessorService,
+} from './processors/maintenance-processors.js';
+import {
+	SystemWebhookDeliverProcessorService,
+	UserWebhookDeliverProcessorService,
+} from './processors/webhook-processors.js';
 
 function httpRelatedBackoff(attemptsMade: number) {
 	const baseDelay = 60 * 1000;
 	const maxBackoff = 8 * 60 * 60 * 1000;
-	let backoff = (Math.pow(2, attemptsMade) - 1) * baseDelay;
-	backoff = Math.min(backoff, maxBackoff);
+	let backoff = Math.min((Math.pow(2, attemptsMade) - 1) * baseDelay, maxBackoff);
 	backoff += Math.round(backoff * Math.random() * 0.2);
 	return backoff;
 }
 
 function getJobInfo(job: Bull.Job | undefined, increment = false): string {
 	if (job == null) return '-';
-
 	const age = Date.now() - job.timestamp;
-
 	const formated = age > 60000 ? `${Math.floor(age / 1000 / 60)}m`
 		: age > 10000 ? `${Math.floor(age / 1000)}s`
 		: `${age}ms`;
-
 	const currentAttempts = job.attemptsMade + (increment ? 1 : 0);
 	const maxAttempts = job.opts ? job.opts.attempts : 0;
-
 	return `id=${job.id} attempts=${currentAttempts}/${maxAttempts} age=${formated}`;
+}
+
+function renderError(e?: Error) {
+	if (!e) return '?';
+	if (e instanceof Bull.UnrecoverableError || e.name === 'AbortError') return `${e.name}: ${e.message}`;
+	return { stack: e.stack, message: e.message, name: e.name };
+}
+
+function renderJob(job?: Bull.Job) {
+	if (!job) return '?';
+	return {
+		name: job.name || undefined,
+		info: getJobInfo(job),
+		failedReason: job.failedReason || undefined,
+		data: job.data,
+	};
 }
 
 @Injectable()
 export class QueueProcessorService implements OnApplicationShutdown {
-	private logger: Logger;
-	private systemQueueWorker: Bull.Worker;
-	private dbQueueWorker: Bull.Worker;
-	private deliverQueueWorker: Bull.Worker;
-	private inboxQueueWorker: Bull.Worker;
-	private userWebhookDeliverQueueWorker: Bull.Worker;
-	private systemWebhookDeliverQueueWorker: Bull.Worker;
-	private relationshipQueueWorker: Bull.Worker;
-	private objectStorageQueueWorker: Bull.Worker;
-	private endedPollNotificationQueueWorker: Bull.Worker;
-	private postScheduledNoteQueueWorker: Bull.Worker;
+	private workers: Bull.Worker[];
 
 	constructor(
 		@Inject(DI.config)
 		private config: Config,
-
 		private queueLoggerService: QueueLoggerService,
 		private telemetryService: TelemetryService,
 		private userWebhookDeliverProcessorService: UserWebhookDeliverProcessorService,
@@ -136,439 +145,196 @@ export class QueueProcessorService implements OnApplicationShutdown {
 		private cleanProcessorService: CleanProcessorService,
 		private cleanRemoteNotesProcessorService: CleanRemoteNotesProcessorService,
 	) {
-		this.logger = this.queueLoggerService.logger;
+		const dispatch = (
+			queueLabel: string,
+			handlers: Record<string, (job: Bull.Job) => Promise<unknown>>,
+		) => (job: Bull.Job) => {
+			const fn = handlers[job.name];
+			if (!fn) throw new Error(`unrecognized job type ${job.name} for ${queueLabel}`);
+			return fn(job);
+		};
 
-		function renderError(e?: Error) {
-			if (!e) return '?';
+		const createDispatchWorker = (
+			queueName: QueueName,
+			subLogger: string,
+			telemetryLabel: string,
+			handlers: Record<string, (job: Bull.Job) => Promise<unknown>>,
+			extraOpts: Partial<Bull.WorkerOptions> = {},
+		) => this.createWorker(queueName, subLogger, telemetryLabel, {
+			processor: dispatch(subLogger, handlers),
+			includeJobNameInTelemetry: true,
+			extraOpts,
+		});
 
-			if (e instanceof Bull.UnrecoverableError || e.name === 'AbortError') {
-				return `${e.name}: ${e.message}`;
-			}
+		const createHttpWorker = (
+			queueName: QueueName,
+			subLogger: string,
+			telemetryLabel: string,
+			processor: (job: Bull.Job) => Promise<unknown>,
+			concurrency: number,
+			limiterMax: number,
+			redactTelemetry = false,
+		) => this.createWorker(queueName, subLogger, telemetryLabel, {
+			processor,
+			httpStyleLog: true,
+			redactTelemetry,
+			extraOpts: {
+				concurrency,
+				limiter: { max: limiterMax, duration: 1000 },
+				settings: { backoffStrategy: httpRelatedBackoff },
+			},
+		});
 
-			return {
-				stack: e.stack,
-				message: e.message,
-				name: e.name,
-			};
-		}
-
-		function renderJob(job?: Bull.Job) {
-			if (!job) return '?';
-
-			return {
-				name: job.name || undefined,
-				info: getJobInfo(job),
-				failedReason: job.failedReason || undefined,
-				data: job.data,
-			};
-		}
-
-		{
-			const processer = (job: Bull.Job) => {
-				switch (job.name) {
-					case 'tickCharts': return this.tickChartsProcessorService.process();
-					case 'resyncCharts': return this.resyncChartsProcessorService.process();
-					case 'cleanCharts': return this.cleanChartsProcessorService.process();
-					case 'aggregateRetention': return this.aggregateRetentionProcessorService.process();
-					case 'checkExpiredMutings': return this.checkExpiredMutingsProcessorService.process();
-					case 'recoverScheduledNotes': return this.postScheduledNoteProcessorService.recover();
-					case 'archiveAnnouncement': return this.archiveAnnouncementProcessorService.process(job as Bull.Job<ArchiveAnnouncementJobData>);
-					case 'bakeBufferedReactions': return this.bakeBufferedReactionsProcessorService.process();
-					case 'checkModeratorsActivity': return this.checkModeratorsActivityProcessorService.process();
-					case 'clean': return this.cleanProcessorService.process();
-					case 'cleanRemoteNotes': return this.cleanRemoteNotesProcessorService.process(job);
-					default: throw new Error(`unrecognized job type ${job.name} for system`);
-				}
-			};
-			const logger = this.logger.createSubLogger('system');
-
-			this.systemQueueWorker = new Bull.Worker(QUEUE.SYSTEM, (job) => {
-				return runQueueJob(
-					this.telemetryService,
-					'Queue: System: ' + job.name,
-					() => processer(job) as Promise<void>,
-					err => {
-						logger.error(`failed(${err.name}: ${err.message}) id=${job.id}`, { job: renderJob(job), e: renderError(err) });
-						this.telemetryService.captureMessage(`Queue: System: ${job.name}: ${err.name}: ${err.message}`, {
-							level: 'error',
-							extra: { job, err },
-						});
-					},
-				);
+		this.workers = [
+			createDispatchWorker(QUEUE.SYSTEM, 'system', 'System', {
+				tickCharts: () => this.tickChartsProcessorService.process(),
+				resyncCharts: () => this.resyncChartsProcessorService.process(),
+				cleanCharts: () => this.cleanChartsProcessorService.process(),
+				aggregateRetention: () => this.aggregateRetentionProcessorService.process(),
+				checkExpiredMutings: () => this.checkExpiredMutingsProcessorService.process(),
+				recoverScheduledNotes: () => this.postScheduledNoteProcessorService.recover(),
+				archiveAnnouncement: (job) => this.archiveAnnouncementProcessorService.process(job as Bull.Job<ArchiveAnnouncementJobData>),
+				bakeBufferedReactions: () => this.bakeBufferedReactionsProcessorService.process(),
+				checkModeratorsActivity: () => this.checkModeratorsActivityProcessorService.process(),
+				clean: () => this.cleanProcessorService.process(),
+				cleanRemoteNotes: (job) => this.cleanRemoteNotesProcessorService.process(job),
+			}),
+			createDispatchWorker(QUEUE.DB, 'db', 'DB', {
+				deleteDriveFiles: (job) => this.deleteDriveFilesProcessorService.process(job),
+				exportCustomEmojis: (job) => this.exportCustomEmojisProcessorService.process(job),
+				exportNotes: (job) => this.exportNotesProcessorService.process(job),
+				exportClips: (job) => this.exportClipsProcessorService.process(job),
+				exportFavorites: (job) => this.exportFavoritesProcessorService.process(job),
+				exportFollowing: (job) => this.exportFollowingProcessorService.process(job),
+				exportMuting: (job) => this.exportMutingProcessorService.process(job),
+				exportBlocking: (job) => this.exportBlockingProcessorService.process(job),
+				exportUserLists: (job) => this.exportUserListsProcessorService.process(job),
+				exportAntennas: (job) => this.exportAntennasProcessorService.process(job),
+				exportAccountData: (job) => this.exportAccountDataProcessorService.process(job),
+				importFollowing: (job) => this.importFollowingProcessorService.process(job),
+				importFollowingToDb: (job) => this.importFollowingProcessorService.processDb(job),
+				importMuting: (job) => this.importMutingProcessorService.process(job),
+				importBlocking: (job) => this.importBlockingProcessorService.process(job),
+				importBlockingToDb: (job) => this.importBlockingProcessorService.processDb(job),
+				importUserLists: (job) => this.importUserListsProcessorService.process(job),
+				importCustomEmojis: (job) => this.importCustomEmojisProcessorService.process(job),
+				importAntennas: (job) => this.importAntennasProcessorService.process(job),
+				importNotes: (job) => this.importNotesProcessorService.process(job),
+				importTweetsToDb: (job) => this.importNotesProcessorService.processTwitterDb(job),
+				importIGToDb: (job) => this.importNotesProcessorService.processIGDb(job),
+				importFBToDb: (job) => this.importNotesProcessorService.processFBDb(job),
+				importMastoToDb: (job) => this.importNotesProcessorService.processMastoToDb(job),
+				importPleroToDb: (job) => this.importNotesProcessorService.processPleroToDb(job),
+				importKeyNotesToDb: (job) => this.importNotesProcessorService.processKeyNotesToDb(job),
+				deleteAccount: (job) => this.deleteAccountProcessorService.process(job),
+			}),
+			createHttpWorker(
+				QUEUE.DELIVER, 'deliver', 'Deliver',
+				(job) => this.deliverProcessorService.process(job),
+				this.config.deliverJobConcurrency ?? 128,
+				this.config.deliverJobPerSec ?? 128,
+			),
+			createHttpWorker(
+				QUEUE.INBOX, 'inbox', 'Inbox',
+				(job) => this.inboxProcessorService.process(job),
+				this.config.inboxJobConcurrency ?? 16,
+				this.config.inboxJobPerSec ?? 32,
+			),
+			createHttpWorker(
+				QUEUE.USER_WEBHOOK_DELIVER, 'user-webhook', 'UserWebhookDeliver',
+				(job) => this.userWebhookDeliverProcessorService.process(job),
+				64, 64, true,
+			),
+			createHttpWorker(
+				QUEUE.SYSTEM_WEBHOOK_DELIVER, 'system-webhook', 'SystemWebhookDeliver',
+				(job) => this.systemWebhookDeliverProcessorService.process(job),
+				16, 16, true,
+			),
+			createDispatchWorker(QUEUE.RELATIONSHIP, 'relationship', 'Relationship', {
+				follow: (job) => this.relationshipProcessorService.processFollow(job),
+				unfollow: (job) => this.relationshipProcessorService.processUnfollow(job),
+				block: (job) => this.relationshipProcessorService.processBlock(job),
+				unblock: (job) => this.relationshipProcessorService.processUnblock(job),
 			}, {
-				...baseWorkerOptions(this.config, QUEUE.SYSTEM),
-				autorun: false,
-			});
-
-			this.systemQueueWorker
-				.on('active', (job) => logger.debug(`active id=${job.id}`))
-				.on('completed', (job, result) => logger.debug(`completed(${result}) id=${job.id}`))
-				.on('error', (err: Error) => logger.error(`error ${err.name}: ${err.message}`, { e: renderError(err) }))
-				.on('stalled', (jobId) => logger.warn(`stalled id=${jobId}`));
-		}
-
-		{
-			const processer = (job: Bull.Job) => {
-				switch (job.name) {
-					case 'deleteDriveFiles': return this.deleteDriveFilesProcessorService.process(job);
-					case 'exportCustomEmojis': return this.exportCustomEmojisProcessorService.process(job);
-					case 'exportNotes': return this.exportNotesProcessorService.process(job);
-					case 'exportClips': return this.exportClipsProcessorService.process(job);
-					case 'exportFavorites': return this.exportFavoritesProcessorService.process(job);
-					case 'exportFollowing': return this.exportFollowingProcessorService.process(job);
-					case 'exportMuting': return this.exportMutingProcessorService.process(job);
-					case 'exportBlocking': return this.exportBlockingProcessorService.process(job);
-					case 'exportUserLists': return this.exportUserListsProcessorService.process(job);
-					case 'exportAntennas': return this.exportAntennasProcessorService.process(job);
-					case 'exportAccountData': return this.exportAccountDataProcessorService.process(job);
-					case 'importFollowing': return this.importFollowingProcessorService.process(job);
-					case 'importFollowingToDb': return this.importFollowingProcessorService.processDb(job);
-					case 'importMuting': return this.importMutingProcessorService.process(job);
-					case 'importBlocking': return this.importBlockingProcessorService.process(job);
-					case 'importBlockingToDb': return this.importBlockingProcessorService.processDb(job);
-					case 'importUserLists': return this.importUserListsProcessorService.process(job);
-					case 'importCustomEmojis': return this.importCustomEmojisProcessorService.process(job);
-					case 'importAntennas': return this.importAntennasProcessorService.process(job);
-					case 'importNotes': return this.importNotesProcessorService.process(job);
-					case 'importTweetsToDb': return this.importNotesProcessorService.processTwitterDb(job);
-					case 'importIGToDb': return this.importNotesProcessorService.processIGDb(job);
-					case 'importFBToDb': return this.importNotesProcessorService.processFBDb(job);
-					case 'importMastoToDb': return this.importNotesProcessorService.processMastoToDb(job);
-					case 'importPleroToDb': return this.importNotesProcessorService.processPleroToDb(job);
-					case 'importKeyNotesToDb': return this.importNotesProcessorService.processKeyNotesToDb(job);
-					case 'deleteAccount': return this.deleteAccountProcessorService.process(job);
-					default: throw new Error(`unrecognized job type ${job.name} for db`);
-				}
-			};
-			const logger = this.logger.createSubLogger('db');
-
-			this.dbQueueWorker = new Bull.Worker(QUEUE.DB, (job) => {
-				return runQueueJob(
-					this.telemetryService,
-					'Queue: DB: ' + job.name,
-					() => processer(job),
-					err => {
-						logger.error(`failed(${err.name}: ${err.message}) id=${job.id}`, { job: renderJob(job), e: renderError(err) });
-						this.telemetryService.captureMessage(`Queue: DB: ${job.name}: ${err.name}: ${err.message}`, {
-							level: 'error',
-							extra: { job, err },
-						});
-					},
-				);
-			}, {
-				...baseWorkerOptions(this.config, QUEUE.DB),
-				autorun: false,
-			});
-
-			this.dbQueueWorker
-				.on('active', (job) => logger.debug(`active id=${job.id}`))
-				.on('completed', (job, result) => logger.debug(`completed(${result}) id=${job.id}`))
-				.on('error', (err: Error) => logger.error(`error ${err.name}: ${err.message}`, { e: renderError(err) }))
-				.on('stalled', (jobId) => logger.warn(`stalled id=${jobId}`));
-		}
-
-		{
-			const logger = this.logger.createSubLogger('deliver');
-
-			this.deliverQueueWorker = new Bull.Worker(QUEUE.DELIVER, (job) => {
-				return runQueueJob(
-					this.telemetryService,
-					'Queue: Deliver',
-					() => this.deliverProcessorService.process(job),
-					err => {
-						logger.error(`failed(${err.name}: ${err.message}) ${getJobInfo(job)} to=${job.data.to}`, { e: renderError(err) });
-						this.telemetryService.captureMessage(`Queue: Deliver: ${err.name}: ${err.message}`, {
-							level: 'error',
-							extra: { job, err },
-						});
-					},
-				);
-			}, {
-				...baseWorkerOptions(this.config, QUEUE.DELIVER),
-				autorun: false,
-				concurrency: this.config.deliverJobConcurrency ?? 128,
-				limiter: {
-					max: this.config.deliverJobPerSec ?? 128,
-					duration: 1000,
-				},
-				settings: {
-					backoffStrategy: httpRelatedBackoff,
-				},
-			});
-
-			this.deliverQueueWorker
-				.on('active', (job) => logger.debug(`active ${getJobInfo(job, true)} to=${job.data.to}`))
-				.on('completed', (job, result) => logger.debug(`completed(${result}) ${getJobInfo(job, true)} to=${job.data.to}`))
-				.on('error', (err: Error) => logger.error(`error ${err.name}: ${err.message}`, { e: renderError(err) }))
-				.on('stalled', (jobId) => logger.warn(`stalled id=${jobId}`));
-		}
-
-		{
-			const logger = this.logger.createSubLogger('inbox');
-
-			this.inboxQueueWorker = new Bull.Worker(QUEUE.INBOX, (job) => {
-				return runQueueJob(
-					this.telemetryService,
-					'Queue: Inbox',
-					() => this.inboxProcessorService.process(job),
-					err => {
-						const activityId = job.data.activity ? job.data.activity.id : 'none';
-						logger.error(`failed(${err.name}: ${err.message}) ${getJobInfo(job)} activity=${activityId}`, { job: renderJob(job), e: renderError(err) });
-						this.telemetryService.captureMessage(`Queue: Inbox: ${err.name}: ${err.message}`, {
-							level: 'error',
-							extra: { job, err },
-						});
-					},
-				);
-			}, {
-				...baseWorkerOptions(this.config, QUEUE.INBOX),
-				autorun: false,
-				concurrency: this.config.inboxJobConcurrency ?? 16,
-				limiter: {
-					max: this.config.inboxJobPerSec ?? 32,
-					duration: 1000,
-				},
-				settings: {
-					backoffStrategy: httpRelatedBackoff,
-				},
-			});
-
-			this.inboxQueueWorker
-				.on('active', (job) => logger.debug(`active ${getJobInfo(job, true)}`))
-				.on('completed', (job, result) => logger.debug(`completed(${result}) ${getJobInfo(job, true)}`))
-				.on('error', (err: Error) => logger.error(`error ${err.name}: ${err.message}`, { e: renderError(err) }))
-				.on('stalled', (jobId) => logger.warn(`stalled id=${jobId}`));
-		}
-
-		{
-			const logger = this.logger.createSubLogger('user-webhook');
-
-			this.userWebhookDeliverQueueWorker = new Bull.Worker(QUEUE.USER_WEBHOOK_DELIVER, (job) => {
-				return runQueueJob(
-					this.telemetryService,
-					'Queue: UserWebhookDeliver',
-					() => this.userWebhookDeliverProcessorService.process(job),
-					err => {
-						logger.error(`failed(${err.name}: ${err.message}) ${getJobInfo(job)} to=${job.data.to}`, { e: renderError(err) });
-						this.telemetryService.captureMessage(`Queue: UserWebhookDeliver: ${err.name}: ${err.message}`, {
-							level: 'error',
-							extra: { jobId: job.id, attemptsMade: job.attemptsMade },
-						});
-					},
-				);
-			}, {
-				...baseWorkerOptions(this.config, QUEUE.USER_WEBHOOK_DELIVER),
-				autorun: false,
-				concurrency: 64,
-				limiter: {
-					max: 64,
-					duration: 1000,
-				},
-				settings: {
-					backoffStrategy: httpRelatedBackoff,
-				},
-			});
-
-			this.userWebhookDeliverQueueWorker
-				.on('active', (job) => logger.debug(`active ${getJobInfo(job, true)} to=${job.data.to}`))
-				.on('completed', (job, result) => logger.debug(`completed(${result}) ${getJobInfo(job, true)} to=${job.data.to}`))
-				.on('error', (err: Error) => logger.error(`error ${err.name}: ${err.message}`, { e: renderError(err) }))
-				.on('stalled', (jobId) => logger.warn(`stalled id=${jobId}`));
-		}
-
-		{
-			const logger = this.logger.createSubLogger('system-webhook');
-
-			this.systemWebhookDeliverQueueWorker = new Bull.Worker(QUEUE.SYSTEM_WEBHOOK_DELIVER, (job) => {
-				return runQueueJob(
-					this.telemetryService,
-					'Queue: SystemWebhookDeliver',
-					() => this.systemWebhookDeliverProcessorService.process(job),
-					err => {
-						logger.error(`failed(${err.name}: ${err.message}) ${getJobInfo(job)} to=${job.data.to}`, { e: renderError(err) });
-						this.telemetryService.captureMessage(`Queue: SystemWebhookDeliver: ${err.name}: ${err.message}`, {
-							level: 'error',
-							extra: { jobId: job.id, attemptsMade: job.attemptsMade },
-						});
-					},
-				);
-			}, {
-				...baseWorkerOptions(this.config, QUEUE.SYSTEM_WEBHOOK_DELIVER),
-				autorun: false,
-				concurrency: 16,
-				limiter: {
-					max: 16,
-					duration: 1000,
-				},
-				settings: {
-					backoffStrategy: httpRelatedBackoff,
-				},
-			});
-
-			this.systemWebhookDeliverQueueWorker
-				.on('active', (job) => logger.debug(`active ${getJobInfo(job, true)} to=${job.data.to}`))
-				.on('completed', (job, result) => logger.debug(`completed(${result}) ${getJobInfo(job, true)} to=${job.data.to}`))
-				.on('error', (err: Error) => logger.error(`error ${err.name}: ${err.message}`, { e: renderError(err) }))
-				.on('stalled', (jobId) => logger.warn(`stalled id=${jobId}`));
-		}
-
-		{
-			const processer = (job: Bull.Job) => {
-				switch (job.name) {
-					case 'follow': return this.relationshipProcessorService.processFollow(job);
-					case 'unfollow': return this.relationshipProcessorService.processUnfollow(job);
-					case 'block': return this.relationshipProcessorService.processBlock(job);
-					case 'unblock': return this.relationshipProcessorService.processUnblock(job);
-					default: throw new Error(`unrecognized job type ${job.name} for relationship`);
-				}
-			};
-			const logger = this.logger.createSubLogger('relationship');
-
-			this.relationshipQueueWorker = new Bull.Worker(QUEUE.RELATIONSHIP, (job) => {
-				return runQueueJob(
-					this.telemetryService,
-					'Queue: Relationship: ' + job.name,
-					() => processer(job),
-					err => {
-						logger.error(`failed(${err.name}: ${err.message}) id=${job.id}`, { job: renderJob(job), e: renderError(err) });
-						this.telemetryService.captureMessage(`Queue: Relationship: ${job.name}: ${err.name}: ${err.message}`, {
-							level: 'error',
-							extra: { job, err },
-						});
-					},
-				);
-			}, {
-				...baseWorkerOptions(this.config, QUEUE.RELATIONSHIP),
-				autorun: false,
 				concurrency: this.config.relationshipJobConcurrency ?? 16,
-				limiter: {
-					max: this.config.relationshipJobPerSec ?? 64,
-					duration: 1000,
+				limiter: { max: this.config.relationshipJobPerSec ?? 64, duration: 1000 },
+			}),
+			createDispatchWorker(QUEUE.OBJECT_STORAGE, 'objectStorage', 'ObjectStorage', {
+				deleteFile: (job) => this.deleteFileProcessorService.process(job),
+				cleanRemoteFiles: (job) => this.cleanRemoteFilesProcessorService.process(job),
+			}, { concurrency: 16 }),
+			this.createWorker(QUEUE.ENDED_POLL_NOTIFICATION, 'ended-poll-notification', 'EndedPollNotification', {
+				processor: (job) => this.endedPollNotificationProcessorService.process(job),
+				attachEvents: false,
+			}),
+			this.createWorker(QUEUE.POST_SCHEDULED_NOTE, 'post-scheduled-note', 'PostScheduledNote', {
+				processor: (job) => this.postScheduledNoteProcessorService.process(job),
+				attachEvents: false,
+			}),
+		];
+	}
+
+	private createWorker(
+		queueName: QueueName,
+		subLogger: string,
+		telemetryLabel: string,
+		opts: {
+			processor: (job: Bull.Job) => Promise<unknown>;
+			includeJobNameInTelemetry?: boolean;
+			httpStyleLog?: boolean;
+			redactTelemetry?: boolean;
+			attachEvents?: boolean;
+			extraOpts?: Partial<Bull.WorkerOptions>;
+		},
+	): Bull.Worker {
+		const logger = this.queueLoggerService.logger.createSubLogger(subLogger);
+		const worker = new Bull.Worker(queueName, (job) => {
+			const prefix = opts.includeJobNameInTelemetry ? `Queue: ${telemetryLabel}: ${job.name}` : `Queue: ${telemetryLabel}`;
+			return runQueueJob(
+				this.telemetryService,
+				prefix,
+				() => opts.processor(job),
+				err => {
+					if (opts.httpStyleLog) {
+						logger.error(`failed(${err.name}: ${err.message}) ${getJobInfo(job)} to=${job.data.to}`, { e: renderError(err) });
+					} else {
+						logger.error(`failed(${err.name}: ${err.message}) id=${job.id}`, { job: renderJob(job), e: renderError(err) });
+					}
+					this.telemetryService.captureMessage(`${prefix}: ${err.name}: ${err.message}`, {
+						level: 'error',
+						extra: opts.redactTelemetry ? { jobId: job.id, attemptsMade: job.attemptsMade } : { job, err },
+					});
 				},
-			});
+			);
+		}, {
+			...baseWorkerOptions(this.config, queueName),
+			autorun: false,
+			...opts.extraOpts,
+		});
 
-			this.relationshipQueueWorker
-				.on('active', (job) => logger.debug(`active id=${job.id}`))
-				.on('completed', (job, result) => logger.debug(`completed(${result}) id=${job.id}`))
+		if (opts.attachEvents !== false) {
+			worker
+				.on('active', (job) => logger.debug(opts.httpStyleLog ? `active ${getJobInfo(job, true)} to=${job.data.to}` : `active id=${job.id}`))
+				.on('completed', (job, result) => logger.debug(opts.httpStyleLog ? `completed(${result}) ${getJobInfo(job, true)} to=${job.data.to}` : `completed(${result}) id=${job.id}`))
 				.on('error', (err: Error) => logger.error(`error ${err.name}: ${err.message}`, { e: renderError(err) }))
 				.on('stalled', (jobId) => logger.warn(`stalled id=${jobId}`));
 		}
 
-		{
-			const processer = (job: Bull.Job) => {
-				switch (job.name) {
-					case 'deleteFile': return this.deleteFileProcessorService.process(job);
-					case 'cleanRemoteFiles': return this.cleanRemoteFilesProcessorService.process(job);
-					default: throw new Error(`unrecognized job type ${job.name} for objectStorage`);
-				}
-			};
-			const logger = this.logger.createSubLogger('objectStorage');
-
-			this.objectStorageQueueWorker = new Bull.Worker(QUEUE.OBJECT_STORAGE, (job) => {
-				return runQueueJob(
-					this.telemetryService,
-					'Queue: ObjectStorage: ' + job.name,
-					() => processer(job) as Promise<void>,
-					err => {
-						logger.error(`failed(${err.name}: ${err.message}) id=${job.id}`, { job: renderJob(job), e: renderError(err) });
-						this.telemetryService.captureMessage(`Queue: ObjectStorage: ${job.name}: ${err.name}: ${err.message}`, {
-							level: 'error',
-							extra: { job, err },
-						});
-					},
-				);
-			}, {
-				...baseWorkerOptions(this.config, QUEUE.OBJECT_STORAGE),
-				autorun: false,
-				concurrency: 16,
-			});
-
-			this.objectStorageQueueWorker
-				.on('active', (job) => logger.debug(`active id=${job.id}`))
-				.on('completed', (job, result) => logger.debug(`completed(${result}) id=${job.id}`))
-				.on('error', (err: Error) => logger.error(`error ${err.name}: ${err.message}`, { e: renderError(err) }))
-				.on('stalled', (jobId) => logger.warn(`stalled id=${jobId}`));
-		}
-
-		{
-			const logger = this.logger.createSubLogger('ended-poll-notification');
-
-			this.endedPollNotificationQueueWorker = new Bull.Worker(QUEUE.ENDED_POLL_NOTIFICATION, (job) => {
-				return runQueueJob(
-					this.telemetryService,
-					'Queue: EndedPollNotification',
-					() => this.endedPollNotificationProcessorService.process(job),
-					err => {
-						logger.error(`failed(${err.name}: ${err.message}) id=${job.id}`, { job: renderJob(job), e: renderError(err) });
-						this.telemetryService.captureMessage(`Queue: EndedPollNotification: ${err.name}: ${err.message}`, {
-							level: 'error',
-							extra: { job, err },
-						});
-					},
-				);
-			}, {
-				...baseWorkerOptions(this.config, QUEUE.ENDED_POLL_NOTIFICATION),
-				autorun: false,
-			});
-		}
-
-		{
-			const logger = this.logger.createSubLogger('post-scheduled-note');
-
-			this.postScheduledNoteQueueWorker = new Bull.Worker(QUEUE.POST_SCHEDULED_NOTE, (job) => {
-				return runQueueJob(
-					this.telemetryService,
-					'Queue: PostScheduledNote',
-					() => this.postScheduledNoteProcessorService.process(job),
-					err => {
-						logger.error(`failed(${err.name}: ${err.message}) id=${job.id}`, { job: renderJob(job), e: renderError(err) });
-						this.telemetryService.captureMessage(`Queue: PostScheduledNote: ${err.name}: ${err.message}`, {
-							level: 'error',
-							extra: { job, err },
-						});
-					},
-				);
-			}, {
-				...baseWorkerOptions(this.config, QUEUE.POST_SCHEDULED_NOTE),
-				autorun: false,
-			});
-		}
+		return worker;
 	}
 
 	@bindThis
 	public async start(): Promise<void> {
-		await Promise.all([
-			this.systemQueueWorker.run(),
-			this.dbQueueWorker.run(),
-			this.deliverQueueWorker.run(),
-			this.inboxQueueWorker.run(),
-			this.userWebhookDeliverQueueWorker.run(),
-			this.systemWebhookDeliverQueueWorker.run(),
-			this.relationshipQueueWorker.run(),
-			this.objectStorageQueueWorker.run(),
-			this.endedPollNotificationQueueWorker.run(),
-			this.postScheduledNoteQueueWorker.run(),
-		]);
+		await Promise.all(this.workers.map(w => w.run()));
 	}
 
 	@bindThis
 	public async stop(): Promise<void> {
-		await Promise.all([
-			this.systemQueueWorker.close(),
-			this.dbQueueWorker.close(),
-			this.deliverQueueWorker.close(),
-			this.inboxQueueWorker.close(),
-			this.userWebhookDeliverQueueWorker.close(),
-			this.systemWebhookDeliverQueueWorker.close(),
-			this.relationshipQueueWorker.close(),
-			this.objectStorageQueueWorker.close(),
-			this.endedPollNotificationQueueWorker.close(),
-			this.postScheduledNoteQueueWorker.close(),
-		]);
+		await Promise.all(this.workers.map(w => w.close()));
 	}
 
 	@bindThis
-	public async onApplicationShutdown(signal?: string | undefined): Promise<void> {
+	public async onApplicationShutdown(_signal?: string | undefined): Promise<void> {
 		await this.stop();
 	}
 }

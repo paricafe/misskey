@@ -5,7 +5,7 @@
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { IsNull, MoreThan, QueryFailedError } from 'typeorm';
-import { AggregateRetentionProcessorService } from './AggregateRetentionProcessorService.js';
+import { AggregateRetentionProcessorService } from './maintenance-processors.js';
 
 const now = new Date('2026-09-12T00:00:00Z');
 const dayAgo = new Date(now.getTime() - 1000 * 60 * 60 * 24);

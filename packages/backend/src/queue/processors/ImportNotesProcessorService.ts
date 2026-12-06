@@ -9,24 +9,24 @@ import * as fsp from 'node:fs/promises';
 import * as crypto from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { Inject, Injectable } from '@nestjs/common';
-import { DI } from '@/di-symbols.js';
-import type { UsersRepository, DriveFilesRepository, MiDriveFile, MiNote, NotesRepository, MiUser, DriveFoldersRepository, MiDriveFolder } from '@/models/_.js';
+import type * as Bull from 'bullmq';
+import type { Config } from '@/config.js';
 import type Logger from '@/logger.js';
-import { DownloadService } from '@/core/DownloadService.js';
+import type { DriveFilesRepository, DriveFoldersRepository, MiDriveFile, MiDriveFolder, MiNote, MiUser, NotesRepository, UsersRepository } from '@/models/_.js';
+import { DI } from '@/di-symbols.js';
 import { bindThis } from '@/decorators.js';
-import { QueueService } from '@/core/QueueService.js';
 import { createTemp, createTempDir } from '@/misc/create-temp.js';
-import { NoteCreateService } from '@/core/NoteCreateService.js';
+import { ZipExtractError, ZipFile } from '@/misc/zip.js';
+import { DownloadService } from '@/core/DownloadService.js';
 import { DriveService } from '@/core/DriveService.js';
+import { IdService } from '@/core/IdService.js';
 import { MfmService } from '@/core/MfmService.js';
+import { NoteCreateService } from '@/core/NoteCreateService.js';
+import { QueueService } from '@/core/QueueService.js';
 import { ApNoteService } from '@/core/activitypub/models/ApNoteService.js';
 import { extractApHashtagObjects } from '@/core/activitypub/models/tag.js';
-import { IdService } from '@/core/IdService.js';
-import { ZipExtractError, ZipFile } from '@/misc/zip.js';
-import type { Config } from '@/config.js';
 import { QueueLoggerService } from '../QueueLoggerService.js';
-import type * as Bull from 'bullmq';
-import type { DbNoteImportToDbJobData, DbNoteImportJobData, DbNoteWithParentImportToDbJobData } from '../types.js';
+import type { DbNoteImportJobData, DbNoteImportToDbJobData, DbNoteWithParentImportToDbJobData } from '../types.js';
 
 const MAX_ZIP_ENTRIES = 100_000;
 const MAX_ZIP_ENTRY_SIZE = 256 * 1024 * 1024;
@@ -35,48 +35,33 @@ const MAX_IMPORT_NOTES = 50_000;
 const MAX_IMPORT_REPLY_DEPTH = 200;
 const MAX_IMPORT_ATTACHMENTS_PER_NOTE = 16;
 const ALLOWED_IMPORT_VISIBILITIES = new Set(['public', 'home', 'followers']);
-
-function isHttpUrl(value: unknown): value is string {
-	if (typeof value !== 'string') return false;
-	try {
-		const parsed = new URL(value);
-		return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-	} catch {
-		return false;
-	}
-}
-
-function safeImportDate(value: unknown): Date {
-	const d = value instanceof Date ? value : new Date(value as string | number);
-	return Number.isNaN(d.getTime()) ? new Date() : d;
-}
-
 const FACEBOOK_POSTS_PATH = 'your_activity_across_facebook/posts/your_posts__check_ins__photos_and_videos_1.json';
 const FACEBOOK_MEDIA_DIR = 'your_activity_across_facebook/posts/media/';
 const INSTAGRAM_POSTS_PATH = 'content/posts_1.json';
 const INSTAGRAM_MEDIA_DIR = 'media/posts/';
 const MASTODON_MEDIA_DIR = 'media_attachments/files/';
 
+const isHttpUrl = (v: unknown): v is string => {
+	if (typeof v !== 'string') return false;
+	try { const u = new URL(v); return u.protocol === 'http:' || u.protocol === 'https:'; } catch { return false; }
+};
+const safeImportDate = (v: unknown): Date => {
+	const d = v instanceof Date ? v : new Date(v as string | number);
+	return Number.isNaN(d.getTime()) ? new Date() : d;
+};
+const isIterable = (obj: any) => obj != null && typeof obj[Symbol.iterator] === 'function';
+const decodeLatin1Utf8 = (str: string) => Buffer.from(Array.from({ length: str.length }, (_, i) => str.charCodeAt(i))).toString('utf8');
+
 @Injectable()
 export class ImportNotesProcessorService {
 	private logger: Logger;
 
 	constructor(
-		@Inject(DI.config)
-		private config: Config,
-
-		@Inject(DI.usersRepository)
-		private usersRepository: UsersRepository,
-
-		@Inject(DI.driveFilesRepository)
-		private driveFilesRepository: DriveFilesRepository,
-
-		@Inject(DI.driveFoldersRepository)
-		private driveFoldersRepository: DriveFoldersRepository,
-
-		@Inject(DI.notesRepository)
-		private notesRepository: NotesRepository,
-
+		@Inject(DI.config) private config: Config,
+		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
+		@Inject(DI.driveFilesRepository) private driveFilesRepository: DriveFilesRepository,
+		@Inject(DI.driveFoldersRepository) private driveFoldersRepository: DriveFoldersRepository,
+		@Inject(DI.notesRepository) private notesRepository: NotesRepository,
 		private queueService: QueueService,
 		private noteCreateService: NoteCreateService,
 		private mfmService: MfmService,
@@ -84,96 +69,104 @@ export class ImportNotesProcessorService {
 		private driveService: DriveService,
 		private downloadService: DownloadService,
 		private idService: IdService,
-		private queueLoggerService: QueueLoggerService,
+		queueLoggerService: QueueLoggerService,
 	) {
-		this.logger = this.queueLoggerService.logger.createSubLogger('import-notes');
+		this.logger = queueLoggerService.logger.createSubLogger('import-notes');
+	}
+
+	private async ensureFolder(name: string, userId: MiUser['id'], parentId?: MiDriveFolder['id']): Promise<MiDriveFolder | null> {
+		const where = parentId != null ? { name, userId, parentId } : { name, userId };
+		const existing = await this.driveFoldersRepository.findOneBy(where);
+		if (existing != null) return existing;
+		await this.driveFoldersRepository.insert({ id: this.idService.gen(), ...where });
+		return await this.driveFoldersRepository.findOneBy(where);
+	}
+
+	private downloadUrl(url: string, path: string): Promise<{ filename: string }> {
+		return this.downloadService.downloadUrl(url, path, {
+			operationTimeout: this.config.import?.downloadTimeout,
+			maxSize: this.config.import?.maxFileSize,
+		});
+	}
+
+	private async downloadArchiveToTemp(url: string, destPath: string, encoding: 'binary' | 'utf-8' = 'binary'): Promise<void> {
+		try {
+			await fsp.writeFile(destPath, '', encoding);
+			await this.downloadUrl(url, destPath);
+		} catch (e) {
+			if (e instanceof Error || typeof e === 'string') this.logger.error(e);
+			throw e;
+		}
+	}
+
+	private async downloadMediaAttachment(
+		user: MiUser,
+		url: string,
+		name: string,
+		folderId?: MiDriveFolder['id'],
+		comment?: string,
+		checkGlobalExisting = false,
+	): Promise<MiDriveFile | null> {
+		const [filePath, cleanup] = await createTemp();
+		try {
+			const existing = (checkGlobalExisting ? await this.driveFilesRepository.findOneBy({ name, userId: user.id }) : null)
+				?? (folderId != null ? await this.driveFilesRepository.findOneBy({ name, userId: user.id, folderId }) : null);
+			if (existing) return existing;
+
+			try {
+				await this.downloadUrl(url, filePath);
+			} catch (e) {
+				if (e instanceof Error || typeof e === 'string') this.logger.error(e);
+				return null;
+			}
+			return await this.driveService.addFile({ user, path: filePath, name, ...(comment ? { comment } : {}), folderId });
+		} finally {
+			cleanup();
+		}
 	}
 
 	@bindThis
 	private async uploadFiles(dir: string, user: MiUser, folder?: MiDriveFolder['id']) {
-		const fileList = await fsp.readdir(dir);
-		for await (const file of fileList) {
+		for (const file of await fsp.readdir(dir)) {
 			const name = `${dir}/${file}`;
 			if (fs.statSync(name).isDirectory()) {
 				await this.uploadFiles(name, user, folder);
-			} else {
+			} else if (!file.endsWith('.srt')) {
 				const exists = await this.driveFilesRepository.findOneBy({ name: file, userId: user.id, folderId: folder });
-
-				if (file.endsWith('.srt')) continue;
-
-				if (!exists) {
-					await this.driveService.addFile({
-						user: user,
-						path: name,
-						name: file,
-						folderId: folder,
-					});
-				}
+				if (!exists) await this.driveService.addFile({ user, path: name, name: file, folderId: folder });
 			}
 		}
 	}
 
-	@bindThis
-	private downloadUrl(url: string, path: string): Promise<{ filename: string }> {
-		return this.downloadService.downloadUrl(url, path, { operationTimeout: this.config.import?.downloadTimeout, maxSize: this.config.import?.maxFileSize });
-	}
+	private recreateChain(idPath: string[], replyPath: string[], arr: any[], includeOrphans: boolean): any[] {
+		const tree: any[] = [];
+		const byId = new Map<string, any>();
+		const waiting = new Map<string, any[]>();
+		const read = (obj: any, path: string[]) => path.reduce((acc, k) => acc?.[k], obj);
 
-	@bindThis
-	private async recreateChain(idFieldPath: string[], replyFieldPath: string[], arr: any[], includeOrphans: boolean): Promise<any[]> {
-		const notesTree: any[] = [];
-		const noteById = new Map<string, any>();
-		const notesWaitingForParent = new Map<string, any[]>();
+		for (const note of arr) {
+			const rawId = read(note, idPath);
+			if (rawId == null) continue;
+			const id = String(rawId);
+			byId.set(id, note);
+			note.childNotes = waiting.get(id) ?? [];
+			waiting.delete(id);
 
-		for await (const note of arr) {
-			const rawNoteId = idFieldPath.reduce(
-				(obj, step) => obj?.[step],
-				note,
-			);
-			if (rawNoteId == null) continue;
-			const noteId = String(rawNoteId);
-
-			noteById.set(noteId, note);
-			note.childNotes = [];
-
-			const children = notesWaitingForParent.get(noteId);
-			if (children) {
-				note.childNotes.push(...children);
-				notesWaitingForParent.delete(noteId);
-			}
-
-			const rawReplyId = replyFieldPath.reduce(
-				(obj, step) => obj?.[step],
-				note,
-			);
-			const noteReplyId = rawReplyId == null ? null : String(rawReplyId);
-			if (noteReplyId == null || noteReplyId === noteId) {
-				notesTree.push(note);
-				continue;
-			}
-
-			const parent = noteById.get(noteReplyId);
-			if (parent) {
-				parent.childNotes.push(note);
+			const rawReply = read(note, replyPath);
+			const replyId = rawReply == null ? null : String(rawReply);
+			if (replyId == null || replyId === id) {
+				tree.push(note);
+			} else if (byId.has(replyId)) {
+				byId.get(replyId).childNotes.push(note);
 			} else {
-				const waiting = notesWaitingForParent.get(noteReplyId);
-				if (waiting) {
-					waiting.push(note);
-				} else {
-					notesWaitingForParent.set(noteReplyId, [note]);
-				}
+				const list = waiting.get(replyId);
+				if (list) list.push(note); else waiting.set(replyId, [note]);
 			}
 		}
-
-		if (includeOrphans) {
-			for (const orphans of notesWaitingForParent.values()) {
-				notesTree.push(...orphans);
-			}
-		}
-
-		return notesTree;
+		if (includeOrphans) for (const orphans of waiting.values()) tree.push(...orphans);
+		return tree;
 	}
 
-	@bindThis
 	private async extractZip(zipPath: string, outputPath: string, include: (name: string) => boolean): Promise<string[]> {
 		const names: string[] = [];
 		let totalSize = 0;
@@ -181,11 +174,8 @@ export class ImportNotesProcessorService {
 		try {
 			for await (const entry of zip.entries()) {
 				names.push(entry.filename);
-				if (names.length > MAX_ZIP_ENTRIES) {
-					throw new ZipExtractError(`too many entries (> ${MAX_ZIP_ENTRIES})`);
-				}
+				if (names.length > MAX_ZIP_ENTRIES) throw new ZipExtractError(`too many entries (> ${MAX_ZIP_ENTRIES})`);
 				if (!include(entry.filename)) continue;
-
 				const destPath = join(outputPath, entry.filename);
 				await fsp.mkdir(dirname(destPath), { recursive: true });
 				await zip.extractToFile(entry, destPath, { maxBytes: Math.min(MAX_ZIP_ENTRY_SIZE, MAX_ZIP_TOTAL_SIZE - totalSize) });
@@ -197,233 +187,113 @@ export class ImportNotesProcessorService {
 		return names;
 	}
 
-	@bindThis
 	private assertImportSize(roots: any[]): void {
 		let count = 0;
 		const stack: [any, number][] = roots.map(note => [note, 1]);
 		while (stack.length > 0) {
 			const [note, depth] = stack.pop()!;
-			if (++count > MAX_IMPORT_NOTES) {
-				throw new Error(`too many notes to import (> ${MAX_IMPORT_NOTES})`);
-			}
-			if (depth > MAX_IMPORT_REPLY_DEPTH) {
-				throw new Error(`reply chain is too deep to import (> ${MAX_IMPORT_REPLY_DEPTH})`);
-			}
-			for (const child of note.childNotes ?? []) {
-				stack.push([child, depth + 1]);
-			}
+			if (++count > MAX_IMPORT_NOTES) throw new Error(`too many notes to import (> ${MAX_IMPORT_NOTES})`);
+			if (depth > MAX_IMPORT_REPLY_DEPTH) throw new Error(`reply chain is too deep to import (> ${MAX_IMPORT_REPLY_DEPTH})`);
+			for (const child of note.childNotes ?? []) stack.push([child, depth + 1]);
 		}
 	}
 
-	@bindThis
-	private isIterable(obj: any) {
-		if (obj == null) {
-			return false;
+	private async resolveReplyAndContent(job: Bull.Job<DbNoteWithParentImportToDbJobData>, obj: any): Promise<{ reply: MiNote | null; text: string | undefined }> {
+		let reply: MiNote | null = null;
+		if (obj.inReplyTo != null) {
+			reply = job.data.note ? await this.notesRepository.findOneBy({ id: job.data.note }) : null;
+			if (!reply) {
+				try { reply = await this.apNoteService.resolveNote(obj.inReplyTo); } catch { reply = null; }
+			}
 		}
-		return typeof obj[Symbol.iterator] === 'function';
-	}
-
-	@bindThis
-	private parseTwitterFile(str : string) : { tweet: object }[] {
-		const jsonStr = str.replace(/^\s*window\.YTD\.tweets\.part0\s*=\s*/, '');
-
-		try {
-			return JSON.parse(jsonStr);
-		} catch (error) {
-			this.logger.warn('Failed to import twitter notes due to malformed file');
-			throw error;
-		}
+		const hashtags = extractApHashtagObjects(obj.tag).map(x => x.name).filter((x): x is string => x != null);
+		let text: string | undefined;
+		try { text = await this.mfmService.fromHtml(obj.content, { hashtagNames: hashtags }); } catch { text = undefined; }
+		return { reply, text };
 	}
 
 	@bindThis
 	public async process(job: Bull.Job<DbNoteImportJobData>): Promise<void> {
 		this.logger.info(`Starting note import of ${job.data.user.id} ...`);
-
 		const user = await this.usersRepository.findOneBy({ id: job.data.user.id });
-		if (user == null) {
-			return;
-		}
+		const file = user && await this.driveFilesRepository.findOneBy({ id: job.data.fileId });
+		if (user == null || file == null) return;
 
-		const file = await this.driveFilesRepository.findOneBy({
-			id: job.data.fileId,
-		});
-		if (file == null) {
-			return;
-		}
-
-		let folder = await this.driveFoldersRepository.findOneBy({ name: 'Imports', userId: job.data.user.id });
-		if (folder == null) {
-			await this.driveFoldersRepository.insert({ id: this.idService.gen(), name: 'Imports', userId: job.data.user.id });
-			folder = await this.driveFoldersRepository.findOneBy({ name: 'Imports', userId: job.data.user.id });
-		}
-
+		const folder = await this.ensureFolder('Imports', user.id);
 		const type = job.data.type;
 
-		if (type === 'Twitter' || file.name.startsWith('twitter') && file.name.endsWith('.zip')) {
+		if (type === 'Twitter' || (file.name.startsWith('twitter') && file.name.endsWith('.zip'))) {
 			const [path, cleanup] = await createTempDir();
-
-			this.logger.info(`Temp dir is ${path}`);
-
-			const destPath = path + '/twitter.zip';
-			const outputPath = path + '/twitter';
 			try {
-				try {
-					await fsp.writeFile(destPath, '', 'binary');
-					await this.downloadUrl(file.url, destPath);
-				} catch (e) {
-					if (e instanceof Error || typeof e === 'string') {
-						this.logger.error(e);
-					}
-					throw e;
-				}
-
-				this.logger.succ(`Unzipping to ${outputPath}`);
-				await this.extractZip(destPath, outputPath, name => name === 'data/tweets.js');
-
-				const unprocessedTweets = this.parseTwitterFile(await fsp.readFile(outputPath + '/data/tweets.js', 'utf-8'));
-
-				const tweets = unprocessedTweets.map(e => e.tweet);
-				const processedTweets = await this.recreateChain(['id_str'], ['in_reply_to_status_id_str'], tweets, false);
-				this.assertImportSize(processedTweets);
-				await this.queueService.createImportTweetsToDbJob({ id: job.data.user.id }, processedTweets, null);
-			} finally {
-				cleanup();
-			}
-		} else if (type === 'Facebook' || file.name.startsWith('facebook-') && file.name.endsWith('.zip')) {
+				const dest = `${path}/twitter.zip`;
+				const out = `${path}/twitter`;
+				await this.downloadArchiveToTemp(file.url, dest);
+				await this.extractZip(dest, out, name => name === 'data/tweets.js');
+				const jsonStr = (await fsp.readFile(`${out}/data/tweets.js`, 'utf-8')).replace(/^\s*window\.YTD\.tweets\.part0\s*=\s*/, '');
+				let unprocessed: { tweet: object }[];
+				try { unprocessed = JSON.parse(jsonStr); } catch (e) { this.logger.warn('Failed to import twitter notes due to malformed file'); throw e; }
+				const processed = this.recreateChain(['id_str'], ['in_reply_to_status_id_str'], unprocessed.map(e => e.tweet), false);
+				this.assertImportSize(processed);
+				await this.queueService.createImportTweetsToDbJob({ id: user.id }, processed, null);
+			} finally { cleanup(); }
+		} else if (type === 'Facebook' || (file.name.startsWith('facebook-') && file.name.endsWith('.zip'))) {
 			const [path, cleanup] = await createTempDir();
-
-			this.logger.info(`Temp dir is ${path}`);
-
-			const destPath = path + '/facebook.zip';
-			const outputPath = path + '/facebook';
 			try {
-				try {
-					await fsp.writeFile(destPath, '', 'binary');
-					await this.downloadUrl(file.url, destPath);
-				} catch (e) {
-					if (e instanceof Error || typeof e === 'string') {
-						this.logger.error(e);
-					}
-					throw e;
-				}
-
-				this.logger.succ(`Unzipping to ${outputPath}`);
-				await this.extractZip(destPath, outputPath, name => name === FACEBOOK_POSTS_PATH || name.startsWith(FACEBOOK_MEDIA_DIR));
-				const postsJson = await fsp.readFile(`${outputPath}/${FACEBOOK_POSTS_PATH}`, 'utf-8');
-				const posts = JSON.parse(postsJson);
+				const dest = `${path}/facebook.zip`;
+				const out = `${path}/facebook`;
+				await this.downloadArchiveToTemp(file.url, dest);
+				await this.extractZip(dest, out, name => name === FACEBOOK_POSTS_PATH || name.startsWith(FACEBOOK_MEDIA_DIR));
+				const posts = JSON.parse(await fsp.readFile(`${out}/${FACEBOOK_POSTS_PATH}`, 'utf-8'));
 				this.assertImportSize(posts);
-				let facebookFolder = await this.driveFoldersRepository.findOneBy({ name: 'Facebook', userId: job.data.user.id, parentId: folder?.id });
-				if (facebookFolder == null && folder) {
-					await this.driveFoldersRepository.insert({ id: this.idService.gen(), name: 'Facebook', userId: job.data.user.id, parentId: folder.id });
-					facebookFolder = await this.driveFoldersRepository.findOneBy({ name: 'Facebook', userId: job.data.user.id, parentId: folder.id });
+				const fbFolder = folder ? await this.ensureFolder('Facebook', user.id, folder.id) : null;
+				if (fbFolder && fs.existsSync(`${out}/your_activity_across_facebook/posts/media`)) {
+					await this.uploadFiles(`${out}/your_activity_across_facebook/posts/media`, user, fbFolder.id);
 				}
-				if (facebookFolder && fs.existsSync(outputPath + '/your_activity_across_facebook/posts/media')) {
-					await this.uploadFiles(outputPath + '/your_activity_across_facebook/posts/media', user, facebookFolder.id);
-				}
-				await this.queueService.createImportFBToDbJob({ id: job.data.user.id }, posts);
-			} finally {
-				cleanup();
-			}
+				await this.queueService.createImportFBToDbJob({ id: user.id }, posts);
+			} finally { cleanup(); }
 		} else if (file.name.endsWith('.zip')) {
 			const [path, cleanup] = await createTempDir();
-
-			this.logger.info(`Temp dir is ${path}`);
-
-			const destPath = path + '/unknown.zip';
-			const outputPath = path + '/unknown';
 			try {
-				try {
-					await fsp.writeFile(destPath, '', 'binary');
-					await this.downloadUrl(file.url, destPath);
-				} catch (e) {
-					if (e instanceof Error || typeof e === 'string') {
-						this.logger.error(e);
-					}
-					throw e;
-				}
-
-				this.logger.succ(`Unzipping to ${outputPath}`);
-				const entryNames = await this.extractZip(destPath, outputPath, name =>
+				const dest = `${path}/unknown.zip`;
+				const out = `${path}/unknown`;
+				await this.downloadArchiveToTemp(file.url, dest);
+				const entryNames = await this.extractZip(dest, out, name =>
 					name === INSTAGRAM_POSTS_PATH || name.startsWith(INSTAGRAM_MEDIA_DIR) ||
 					name === 'actor.json' || name === 'outbox.json' || name.startsWith(MASTODON_MEDIA_DIR));
-				const isInstagram = type === 'Instagram' || entryNames.some(name => name.startsWith('instagram_live/') || name.startsWith('instagram_ads_and_businesses/'));
-				const isOutbox = type === 'Mastodon' || entryNames.includes('outbox.json');
+				const isInstagram = type === 'Instagram' || entryNames.some(n => n.startsWith('instagram_live/') || n.startsWith('instagram_ads_and_businesses/'));
 				if (isInstagram) {
-					const postsJson = await fsp.readFile(`${outputPath}/${INSTAGRAM_POSTS_PATH}`, 'utf-8');
-					const posts = JSON.parse(postsJson);
+					const posts = JSON.parse(await fsp.readFile(`${out}/${INSTAGRAM_POSTS_PATH}`, 'utf-8'));
 					this.assertImportSize(posts);
-					let igFolder = await this.driveFoldersRepository.findOneBy({ name: 'Instagram', userId: job.data.user.id, parentId: folder?.id });
-					if (igFolder == null && folder) {
-						await this.driveFoldersRepository.insert({ id: this.idService.gen(), name: 'Instagram', userId: job.data.user.id, parentId: folder.id });
-						igFolder = await this.driveFoldersRepository.findOneBy({ name: 'Instagram', userId: job.data.user.id, parentId: folder.id });
-					}
-					if (igFolder && fs.existsSync(outputPath + '/media/posts')) {
-						await this.uploadFiles(outputPath + '/media/posts', user, igFolder.id);
-					}
-					await this.queueService.createImportIGToDbJob({ id: job.data.user.id }, posts);
-				} else if (isOutbox) {
-					const actorJson = await fsp.readFile(outputPath + '/actor.json', 'utf-8');
-					const actor = JSON.parse(actorJson);
-					const isPleroma = Array.isArray(actor['@context']) && actor['@context'].some((v: any) => typeof v === 'string' && v.match(/litepub(.*)/));
+					const igFolder = folder ? await this.ensureFolder('Instagram', user.id, folder.id) : null;
+					if (igFolder && fs.existsSync(`${out}/media/posts`)) await this.uploadFiles(`${out}/media/posts`, user, igFolder.id);
+					await this.queueService.createImportIGToDbJob({ id: user.id }, posts);
+				} else if (type === 'Mastodon' || entryNames.includes('outbox.json')) {
+					const actor = JSON.parse(await fsp.readFile(`${out}/actor.json`, 'utf-8'));
+					const isPleroma = Array.isArray(actor['@context']) && actor['@context'].some((v: any) => typeof v === 'string' && /litepub(.*)/.test(v));
+					const outbox = JSON.parse(await fsp.readFile(`${out}/outbox.json`, 'utf-8'));
+					const toots = this.recreateChain(['object', 'id'], ['object', 'inReplyTo'], outbox.orderedItems.filter((x: any) => x.type === 'Create' && x.object.type === 'Note'), true);
+					this.assertImportSize(toots);
 					if (isPleroma) {
-						const outboxJson = await fsp.readFile(outputPath + '/outbox.json', 'utf-8');
-						const outbox = JSON.parse(outboxJson);
-						const processedToots = await this.recreateChain(['object', 'id'], ['object', 'inReplyTo'], outbox.orderedItems.filter((x: any) => x.type === 'Create' && x.object.type === 'Note'), true);
-						this.assertImportSize(processedToots);
-						await this.queueService.createImportPleroToDbJob({ id: job.data.user.id }, processedToots, null);
+						await this.queueService.createImportPleroToDbJob({ id: user.id }, toots, null);
 					} else {
-						const outboxJson = await fsp.readFile(outputPath + '/outbox.json', 'utf-8');
-						const outbox = JSON.parse(outboxJson);
-						let mastoFolder = await this.driveFoldersRepository.findOneBy({ name: 'Mastodon', userId: job.data.user.id, parentId: folder?.id });
-						if (mastoFolder == null && folder) {
-							await this.driveFoldersRepository.insert({ id: this.idService.gen(), name: 'Mastodon', userId: job.data.user.id, parentId: folder.id });
-							mastoFolder = await this.driveFoldersRepository.findOneBy({ name: 'Mastodon', userId: job.data.user.id, parentId: folder.id });
-						}
-						if (fs.existsSync(outputPath + '/media_attachments/files') && mastoFolder) {
-							await this.uploadFiles(outputPath + '/media_attachments/files', user, mastoFolder.id);
-						}
-						const processedToots = await this.recreateChain(['object', 'id'], ['object', 'inReplyTo'], outbox.orderedItems.filter((x: any) => x.type === 'Create' && x.object.type === 'Note'), true);
-						this.assertImportSize(processedToots);
-						await this.queueService.createImportMastoToDbJob({ id: job.data.user.id }, processedToots, null);
+						const mastoFolder = folder ? await this.ensureFolder('Mastodon', user.id, folder.id) : null;
+						if (mastoFolder && fs.existsSync(`${out}/media_attachments/files`)) await this.uploadFiles(`${out}/media_attachments/files`, user, mastoFolder.id);
+						await this.queueService.createImportMastoToDbJob({ id: user.id }, toots, null);
 					}
 				}
-			} finally {
-				cleanup();
-			}
-		} else if (job.data.type === 'Misskey' || file.name.startsWith('notes-') && file.name.endsWith('.json')) {
+			} finally { cleanup(); }
+		} else if (type === 'Misskey' || (file.name.startsWith('notes-') && file.name.endsWith('.json'))) {
 			const [path, cleanup] = await createTemp();
-
-			this.logger.info(`Temp dir is ${path}`);
-
 			try {
-				try {
-					await fsp.writeFile(path, '', 'utf-8');
-					await this.downloadUrl(file.url, path);
-				} catch (e) {
-					if (e instanceof Error || typeof e === 'string') {
-						this.logger.error(e);
-					}
-					throw e;
-				}
-
-				const notesJson = await fsp.readFile(path, 'utf-8');
-				const parsedNotes = JSON.parse(notesJson);
-				let notes: any[];
-				if (Array.isArray(parsedNotes)) {
-					notes = parsedNotes;
-				} else if (parsedNotes != null && typeof parsedNotes === 'object' && Array.isArray(parsedNotes.notes)) {
-					notes = parsedNotes.notes;
-				} else {
-					throw new Error('Malformed Misskey notes archive: expected an array or an object with a notes array');
-				}
-				const processedNotes = await this.recreateChain(['id'], ['replyId'], notes, false);
-				this.assertImportSize(processedNotes);
-				await this.queueService.createImportKeyNotesToDbJob({ id: job.data.user.id }, processedNotes, null);
-			} finally {
-				cleanup();
-			}
+				await this.downloadArchiveToTemp(file.url, path, 'utf-8');
+				const parsed = JSON.parse(await fsp.readFile(path, 'utf-8'));
+				const notes = Array.isArray(parsed) ? parsed : (parsed && typeof parsed === 'object' && Array.isArray(parsed.notes) ? parsed.notes : null);
+				if (!notes) throw new Error('Malformed Misskey notes archive: expected an array or an object with a notes array');
+				const processed = this.recreateChain(['id'], ['replyId'], notes, false);
+				this.assertImportSize(processed);
+				await this.queueService.createImportKeyNotesToDbJob({ id: user.id }, processed, null);
+			} finally { cleanup(); }
 		}
-
 		this.logger.succ('Import jobs created');
 	}
 
@@ -431,445 +301,188 @@ export class ImportNotesProcessorService {
 	public async processKeyNotesToDb(job: Bull.Job<DbNoteWithParentImportToDbJobData>): Promise<void> {
 		const note = job.data.target;
 		const user = await this.usersRepository.findOneBy({ id: job.data.user.id });
-		if (user == null) {
-			return;
-		}
-
-		if (note.renoteId) return;
-
+		if (user == null || note.renoteId) return;
 		const parentNote = job.data.note ? await this.notesRepository.findOneBy({ id: job.data.note }) : null;
-
-		const folder = await this.driveFoldersRepository.findOneBy({ name: 'Imports', userId: job.data.user.id });
+		const folder = await this.driveFoldersRepository.findOneBy({ name: 'Imports', userId: user.id });
 		if (folder == null) return;
 
-		const files: MiDriveFile[] = [];
-		const date = safeImportDate(note.createdAt);
-		let visibility: 'public' | 'home' | 'followers';
 		if (note.visibility === 'specified') {
 			this.logger.warn(`Skipping imported specified note ${note.id ?? ''}: recipient identities cannot be verified from archive`);
 			if (Array.isArray(note.childNotes) && note.childNotes.length > 0) {
 				await this.queueService.createImportKeyNotesToDbJob({ id: user.id }, note.childNotes, null);
 			}
 			return;
-		} else if (note.visibility == null) {
-			visibility = 'home';
-		} else if (ALLOWED_IMPORT_VISIBILITIES.has(note.visibility)) {
-			visibility = note.visibility;
-		} else {
-			this.logger.warn(`Skipping imported note ${note.id ?? ''}: unsupported visibility ${String(note.visibility)}`);
-			return;
 		}
-		const localOnly = Boolean(note.localOnly);
-
-		if (note.files && this.isIterable(note.files)) {
-			let keyFolder = await this.driveFoldersRepository.findOneBy({ name: 'Misskey', userId: job.data.user.id, parentId: folder.id });
-			if (keyFolder == null) {
-				await this.driveFoldersRepository.insert({ id: this.idService.gen(), name: 'Misskey', userId: job.data.user.id, parentId: folder.id });
-				keyFolder = await this.driveFoldersRepository.findOneBy({ name: 'Misskey', userId: job.data.user.id, parentId: folder.id });
+		let visibility: 'public' | 'home' | 'followers' = 'home';
+		if (note.visibility != null) {
+			if (!ALLOWED_IMPORT_VISIBILITIES.has(note.visibility)) {
+				this.logger.warn(`Skipping imported note ${note.id ?? ''}: unsupported visibility ${String(note.visibility)}`);
+				return;
 			}
+			visibility = note.visibility;
+		}
 
+		const files: MiDriveFile[] = [];
+		if (note.files && isIterable(note.files)) {
+			const keyFolder = await this.ensureFolder('Misskey', user.id, folder.id);
 			for await (const file of note.files) {
 				if (files.length >= MAX_IMPORT_ATTACHMENTS_PER_NOTE) break;
 				if (!isHttpUrl(file?.url)) continue;
-				const [filePath, cleanup] = await createTemp();
-				try {
-					const slashdex = file.url.lastIndexOf('/');
-					const name = file.url.substring(slashdex + 1);
-
-					const exists = keyFolder != null
-						? await this.driveFilesRepository.findOneBy({ name: name, userId: user.id, folderId: keyFolder.id })
-						: null;
-
-					if (!exists) {
-						try {
-							await this.downloadUrl(file.url, filePath);
-						} catch (e) {
-							this.logger.error(e instanceof Error ? e : new Error(e as string));
-							continue;
-						}
-						const driveFile = await this.driveService.addFile({
-							user: user,
-							path: filePath,
-							name: name,
-							folderId: keyFolder?.id,
-						});
-						files.push(driveFile);
-					} else {
-						files.push(exists);
-					}
-				} finally {
-					cleanup();
-				}
+				const uploaded = await this.downloadMediaAttachment(user, file.url, file.url.substring(file.url.lastIndexOf('/') + 1), keyFolder?.id);
+				if (uploaded) files.push(uploaded);
 			}
 		}
 
-		const createdNote = await this.noteCreateService.import(user, { createdAt: date, reply: parentNote, text: note.text, apMentions: new Array(0), visibility, localOnly, files: files, cw: note.cw });
-		if (note.childNotes) await this.queueService.createImportKeyNotesToDbJob({ id: user.id }, note.childNotes, createdNote.id);
+		const created = await this.noteCreateService.import(user, {
+			createdAt: safeImportDate(note.createdAt),
+			reply: parentNote,
+			text: note.text,
+			apMentions: [],
+			visibility,
+			localOnly: Boolean(note.localOnly),
+			files,
+			cw: note.cw,
+		});
+		if (note.childNotes) await this.queueService.createImportKeyNotesToDbJob({ id: user.id }, note.childNotes, created.id);
 	}
 
 	@bindThis
 	public async processMastoToDb(job: Bull.Job<DbNoteWithParentImportToDbJobData>): Promise<void> {
 		const toot = job.data.target;
 		const user = await this.usersRepository.findOneBy({ id: job.data.user.id });
-		if (user == null) {
-			return;
-		}
-
+		if (user == null) return;
 		const followers = toot.to.some((str: string) => str.includes('/followers'));
+		if (toot.directMessage || (!toot.to.includes('https://www.w3.org/ns/activitystreams#Public') && !followers)) return;
 
-		if (toot.directMessage || !toot.to.includes('https://www.w3.org/ns/activitystreams#Public') && !followers) return;
-
-		const visibility = followers ? toot.cc.includes('https://www.w3.org/ns/activitystreams#Public') ? 'home' : 'followers' : 'public';
-
-		const date = new Date(toot.object.published);
-		let text = undefined;
+		const visibility = followers ? (toot.cc.includes('https://www.w3.org/ns/activitystreams#Public') ? 'home' : 'followers') : 'public';
+		const { reply, text } = await this.resolveReplyAndContent(job, toot.object);
 		const files: MiDriveFile[] = [];
-		let reply: MiNote | null = null;
-
-		if (toot.object.inReplyTo != null) {
-			const parentNote = job.data.note ? await this.notesRepository.findOneBy({ id: job.data.note }) : null;
-			if (parentNote) {
-				reply = parentNote;
-			} else {
-				try {
-					reply = await this.apNoteService.resolveNote(toot.object.inReplyTo);
-				} catch (error) {
-					reply = null;
-				}
-			}
-		}
-
-		const hashtags = extractApHashtagObjects(toot.object.tag).map((x) => x.name).filter((x): x is string => x != null);
-
-		try {
-			text = await this.mfmService.fromHtml(toot.object.content, { hashtagNames: hashtags });
-		} catch (error) {
-			text = undefined;
-		}
-
-		if (toot.object.attachment && this.isIterable(toot.object.attachment)) {
+		if (toot.object.attachment && isIterable(toot.object.attachment)) {
 			for await (const file of toot.object.attachment) {
-				const slashdex = file.url.lastIndexOf('/');
-				const name = file.url.substring(slashdex + 1);
-				const exists = await this.driveFilesRepository.findOneBy({ name: name, userId: user.id });
+				const exists = await this.driveFilesRepository.findOneBy({ name: file.url.substring(file.url.lastIndexOf('/') + 1), userId: user.id });
 				if (exists) {
-					if (file.name) {
-						this.driveService.updateFile(exists, { comment: file.name }, user);
-					}
-
+					if (file.name) void this.driveService.updateFile(exists, { comment: file.name }, user);
 					files.push(exists);
 				}
 			}
 		}
-
-		const createdNote = await this.noteCreateService.import(user, { createdAt: date, text: text, files: files, visibility: visibility, apMentions: new Array(0), cw: toot.object.sensitive ? toot.object.summary : null, reply: reply });
-		if (toot.childNotes) await this.queueService.createImportMastoToDbJob({ id: user.id }, toot.childNotes, createdNote.id);
+		const created = await this.noteCreateService.import(user, {
+			createdAt: new Date(toot.object.published), text, files, visibility, apMentions: [], cw: toot.object.sensitive ? toot.object.summary : null, reply,
+		});
+		if (toot.childNotes) await this.queueService.createImportMastoToDbJob({ id: user.id }, toot.childNotes, created.id);
 	}
 
 	@bindThis
 	public async processPleroToDb(job: Bull.Job<DbNoteWithParentImportToDbJobData>): Promise<void> {
 		const post = job.data.target;
 		const user = await this.usersRepository.findOneBy({ id: job.data.user.id });
-		if (user == null) {
-			return;
-		}
+		if (user == null || post.directMessage) return;
 
-		if (post.directMessage) return;
-		const audience = post.object.to ?? post.to ?? [];
-		const cc = post.object.cc ?? post.cc ?? [];
-		const recipients = Array.isArray(audience) ? audience : [audience];
-		const copiedRecipients = Array.isArray(cc) ? cc : [cc];
-		const publicAddress = 'https://www.w3.org/ns/activitystreams#Public';
-		const visibility = recipients.includes(publicAddress) ? 'public'
-			: copiedRecipients.includes(publicAddress) ? 'home'
-				: recipients.some((uri: unknown) => typeof uri === 'string' && uri.endsWith('/followers')) ? 'followers' : null;
-		if (visibility == null) return;
+		const pub = 'https://www.w3.org/ns/activitystreams#Public';
+		const to = Array.isArray(post.object.to ?? post.to ?? []) ? (post.object.to ?? post.to ?? []) : [post.object.to ?? post.to];
+		const cc = Array.isArray(post.object.cc ?? post.cc ?? []) ? (post.object.cc ?? post.cc ?? []) : [post.object.cc ?? post.cc];
+		const visibility = to.includes(pub) ? 'public'
+			: cc.includes(pub) ? 'home'
+			: to.some((u: unknown) => typeof u === 'string' && u.endsWith('/followers')) ? 'followers' : null;
+		const folder = visibility != null ? await this.driveFoldersRepository.findOneBy({ name: 'Imports', userId: user.id }) : null;
+		if (visibility == null || folder == null) return;
 
-		const date = new Date(post.object.published);
-		let text = undefined;
+		const { reply, text } = await this.resolveReplyAndContent(job, post.object);
 		const files: MiDriveFile[] = [];
-		let reply: MiNote | null = null;
-
-		const folder = await this.driveFoldersRepository.findOneBy({ name: 'Imports', userId: job.data.user.id });
-		if (folder == null) return;
-
-		if (post.object.inReplyTo != null) {
-			const parentNote = job.data.note ? await this.notesRepository.findOneBy({ id: job.data.note }) : null;
-			if (parentNote) {
-				reply = parentNote;
-			} else {
-				try {
-					reply = await this.apNoteService.resolveNote(post.object.inReplyTo);
-				} catch (error) {
-					reply = null;
-				}
-			}
-		}
-
-		const hashtags = extractApHashtagObjects(post.object.tag).map((x) => x.name).filter((x): x is string => x != null);
-
-		try {
-			text = await this.mfmService.fromHtml(post.object.content, { hashtagNames: hashtags });
-		} catch (error) {
-			text = undefined;
-		}
-
-		if (post.object.attachment && this.isIterable(post.object.attachment)) {
-			let pleroFolder = await this.driveFoldersRepository.findOneBy({ name: 'Pleroma', userId: job.data.user.id, parentId: folder.id });
-			if (pleroFolder == null) {
-				await this.driveFoldersRepository.insert({ id: this.idService.gen(), name: 'Pleroma', userId: job.data.user.id, parentId: folder.id });
-				pleroFolder = await this.driveFoldersRepository.findOneBy({ name: 'Pleroma', userId: job.data.user.id, parentId: folder.id });
-			}
-
+		if (post.object.attachment && isIterable(post.object.attachment)) {
+			const pleroFolder = await this.ensureFolder('Pleroma', user.id, folder.id);
 			for await (const file of post.object.attachment) {
 				if (files.length >= MAX_IMPORT_ATTACHMENTS_PER_NOTE) break;
 				if (!isHttpUrl(file?.url)) continue;
-				const slashdex = file.url.lastIndexOf('/');
-				const filename = file.url.substring(slashdex + 1);
 				const hash = crypto.createHash('md5').update(file.url).digest('base64url');
-				const name = `${hash}-${filename}`;
-				const [filePath, cleanup] = await createTemp();
-
-				try {
-					const exists = await this.driveFilesRepository.findOneBy({ name: name, userId: user.id }) ?? await this.driveFilesRepository.findOneBy({ name: name, userId: user.id, folderId: pleroFolder?.id });
-
-					if (!exists) {
-						try {
-							await this.downloadUrl(file.url, filePath);
-						} catch (e) {
-							this.logger.error(e instanceof Error ? e : new Error(e as string));
-							continue;
-						}
-						const driveFile = await this.driveService.addFile({
-							user: user,
-							path: filePath,
-							name: name,
-							comment: file.name,
-							folderId: pleroFolder?.id,
-						});
-						files.push(driveFile);
-					} else {
-						files.push(exists);
-					}
-				} finally {
-					cleanup();
-				}
+				const name = `${hash}-${file.url.substring(file.url.lastIndexOf('/') + 1)}`;
+				const uploaded = await this.downloadMediaAttachment(user, file.url, name, pleroFolder?.id, file.name, true);
+				if (uploaded) files.push(uploaded);
 			}
 		}
-
-		const createdNote = await this.noteCreateService.import(user, { createdAt: date, text: text, files: files, visibility, apMentions: new Array(0), cw: post.object.sensitive ? post.object.summary : null, reply: reply });
-		if (post.childNotes) await this.queueService.createImportPleroToDbJob({ id: user.id }, post.childNotes, createdNote.id);
+		const created = await this.noteCreateService.import(user, {
+			createdAt: new Date(post.object.published), text, files, visibility, apMentions: [], cw: post.object.sensitive ? post.object.summary : null, reply,
+		});
+		if (post.childNotes) await this.queueService.createImportPleroToDbJob({ id: user.id }, post.childNotes, created.id);
 	}
 
 	@bindThis
 	public async processIGDb(job: Bull.Job<DbNoteImportToDbJobData>): Promise<void> {
 		const post = job.data.target;
 		const user = await this.usersRepository.findOneBy({ id: job.data.user.id });
-		if (user == null) {
-			return;
-		}
+		if (user == null) return;
 
-		let date;
-		let title;
 		const files: MiDriveFile[] = [];
-
-		function decodeIGString(str: string) {
-			const arr = [];
-			for (let i = 0; i < str.length; i++) {
-				arr.push(str.charCodeAt(i));
-			}
-			return Buffer.from(arr).toString('utf8');
-		}
-
-		if (post.media && this.isIterable(post.media) && post.media.length > 1) {
-			date = new Date(post.creation_timestamp * 1000);
-			title = decodeIGString(post.title);
-			for await (const file of post.media) {
-				const slashdex = file.uri.lastIndexOf('/');
-				const name = file.uri.substring(slashdex + 1);
-				const exists = await this.driveFilesRepository.findOneBy({ name: name, userId: user.id }) ?? await this.driveFilesRepository.findOneBy({ name: `${name}.jpg`, userId: user.id }) ?? await this.driveFilesRepository.findOneBy({ name: `${name}.mp4`, userId: user.id });
-				if (exists) {
-					files.push(exists);
-				}
-			}
-		} else if (post.media && this.isIterable(post.media) && !(post.media.length > 1)) {
-			date = new Date(post.media[0].creation_timestamp * 1000);
-			title = decodeIGString(post.media[0].title);
-			const slashdex = post.media[0].uri.lastIndexOf('/');
-			const name = post.media[0].uri.substring(slashdex + 1);
-			const exists = await this.driveFilesRepository.findOneBy({ name: name, userId: user.id }) ?? await this.driveFilesRepository.findOneBy({ name: `${name}.jpg`, userId: user.id }) ?? await this.driveFilesRepository.findOneBy({ name: `${name}.mp4`, userId: user.id });
-			if (exists) {
-				files.push(exists);
+		const findMedia = async (uri: string) => {
+			const name = uri.substring(uri.lastIndexOf('/') + 1);
+			return await this.driveFilesRepository.findOneBy({ name, userId: user.id })
+				?? await this.driveFilesRepository.findOneBy({ name: `${name}.jpg`, userId: user.id })
+				?? await this.driveFilesRepository.findOneBy({ name: `${name}.mp4`, userId: user.id });
+		};
+		let date: Date | undefined;
+		let title: string | undefined;
+		if (post.media && isIterable(post.media)) {
+			const multi = post.media.length > 1;
+			date = new Date((multi ? post.creation_timestamp : post.media[0].creation_timestamp) * 1000);
+			title = decodeLatin1Utf8(multi ? post.title : post.media[0].title);
+			for (const item of multi ? post.media : [post.media[0]]) {
+				const exists = await findMedia(item.uri);
+				if (exists) files.push(exists);
 			}
 		}
-
-		await this.noteCreateService.import(user, { createdAt: date, text: title, files: files });
+		await this.noteCreateService.import(user, { createdAt: date, text: title, files });
 	}
 
 	@bindThis
 	public async processTwitterDb(job: Bull.Job<DbNoteWithParentImportToDbJobData>): Promise<void> {
 		const tweet = job.data.target;
 		const user = await this.usersRepository.findOneBy({ id: job.data.user.id });
-		if (user == null) {
-			return;
-		}
-
-		const folder = await this.driveFoldersRepository.findOneBy({ name: 'Imports', userId: job.data.user.id });
-		if (folder == null) return;
+		const folder = user && await this.driveFoldersRepository.findOneBy({ name: 'Imports', userId: user.id });
+		if (user == null || folder == null) return;
 
 		const parentNote = job.data.note ? await this.notesRepository.findOneBy({ id: job.data.note }) : null;
-
-		async function replaceTwitterUrls(full_text: string, urls: any) {
-			let full_textedit = full_text;
-			urls.forEach((url: any) => {
-				full_textedit = full_textedit.replaceAll(url.url, url.expanded_url);
-			});
-			return full_textedit;
-		}
-
-		async function replaceTwitterMentions(full_text: string, mentions: any) {
-			let full_textedit = full_text;
-			mentions.forEach((mention: any) => {
-				full_textedit = full_textedit.replaceAll(`@${mention.screen_name}`, `[@${mention.screen_name}](https://twitter.com/${mention.screen_name})`);
-			});
-			return full_textedit;
-		}
-
 		let createdNote: MiNote | null = null;
 		try {
-			const date = safeImportDate(tweet.created_at);
-			const decodedText = tweet.full_text.replaceAll('&gt;', '>').replaceAll('&lt;', '<').replaceAll('&amp;', '&');
-			const textReplaceURLs = tweet.entities.urls && tweet.entities.urls.length > 0 ? await replaceTwitterUrls(decodedText, tweet.entities.urls) : decodedText;
-			const text = tweet.entities.user_mentions && tweet.entities.user_mentions.length > 0 ? await replaceTwitterMentions(textReplaceURLs, tweet.entities.user_mentions) : textReplaceURLs;
+			let text = tweet.full_text.replaceAll('&gt;', '>').replaceAll('&lt;', '<').replaceAll('&amp;', '&');
+			for (const url of tweet.entities.urls ?? []) text = text.replaceAll(url.url, url.expanded_url);
+			for (const m of tweet.entities.user_mentions ?? []) text = text.replaceAll(`@${m.screen_name}`, `[@${m.screen_name}](https://twitter.com/${m.screen_name})`);
+
 			const files: MiDriveFile[] = [];
-
-			if (tweet.extended_entities && this.isIterable(tweet.extended_entities.media)) {
-				let twitFolder = await this.driveFoldersRepository.findOneBy({ name: 'Twitter', userId: job.data.user.id, parentId: folder.id });
-				if (twitFolder == null) {
-					await this.driveFoldersRepository.insert({ id: this.idService.gen(), name: 'Twitter', userId: job.data.user.id, parentId: folder.id });
-					twitFolder = await this.driveFoldersRepository.findOneBy({ name: 'Twitter', userId: job.data.user.id, parentId: folder.id });
-				}
-
-				for await (const file of tweet.extended_entities.media) {
+			if (tweet.extended_entities && isIterable(tweet.extended_entities.media)) {
+				const twitFolder = await this.ensureFolder('Twitter', user.id, folder.id);
+				for await (const media of tweet.extended_entities.media) {
 					if (files.length >= MAX_IMPORT_ATTACHMENTS_PER_NOTE) break;
-					if (file.video_info && Array.isArray(file.video_info.variants)) {
-						const videos = file.video_info.variants.filter((x: any) => x?.content_type === 'video/mp4' && isHttpUrl(x.url));
-						const targetVideoUrl = videos[0]?.url;
-						if (!targetVideoUrl) continue;
-
-						const [filePath, cleanup] = await createTemp();
-						try {
-							const slashdex = targetVideoUrl.lastIndexOf('/');
-							const name = targetVideoUrl.substring(slashdex + 1);
-
-							const exists = twitFolder != null
-								? await this.driveFilesRepository.findOneBy({ name: name, userId: user.id, folderId: twitFolder.id })
-								: null;
-
-							if (!exists) {
-								try {
-									await this.downloadUrl(targetVideoUrl, filePath);
-								} catch (e) {
-									this.logger.error(e instanceof Error ? e : new Error(e as string));
-									continue;
-								}
-								const driveFile = await this.driveService.addFile({
-									user: user,
-									path: filePath,
-									name: name,
-									folderId: twitFolder?.id,
-								});
-								files.push(driveFile);
-							} else {
-								files.push(exists);
-							}
-						} finally {
-							cleanup();
-						}
-					} else if (isHttpUrl(file.media_url_https)) {
-						const [filePath, cleanup] = await createTemp();
-						try {
-							const slashdex = file.media_url_https.lastIndexOf('/');
-							const name = file.media_url_https.substring(slashdex + 1);
-
-							const exists = twitFolder != null
-								? await this.driveFilesRepository.findOneBy({ name: name, userId: user.id, folderId: twitFolder.id })
-								: null;
-
-							if (!exists) {
-								try {
-									await this.downloadUrl(file.media_url_https, filePath);
-								} catch (e) {
-									this.logger.error(e instanceof Error ? e : new Error(e as string));
-									continue;
-								}
-
-								const driveFile = await this.driveService.addFile({
-									user: user,
-									path: filePath,
-									name: name,
-									folderId: twitFolder?.id,
-								});
-								files.push(driveFile);
-							} else {
-								files.push(exists);
-							}
-						} finally {
-							cleanup();
-						}
-					}
+					const url = media.video_info && Array.isArray(media.video_info.variants)
+						? media.video_info.variants.find((x: any) => x?.content_type === 'video/mp4' && isHttpUrl(x.url))?.url
+						: (isHttpUrl(media.media_url_https) ? media.media_url_https : null);
+					if (!url) continue;
+					const uploaded = await this.downloadMediaAttachment(user, url, url.substring(url.lastIndexOf('/') + 1), twitFolder?.id);
+					if (uploaded) files.push(uploaded);
 				}
 			}
-			createdNote = await this.noteCreateService.import(user, { createdAt: date, reply: parentNote, text: text, files: files });
+			createdNote = await this.noteCreateService.import(user, { createdAt: safeImportDate(tweet.created_at), reply: parentNote, text, files });
 		} catch (e) {
 			this.logger.warn(`Error: ${e}`);
 			return;
 		}
-		if (createdNote && tweet.childNotes) {
-			await this.queueService.createImportTweetsToDbJob({ id: user.id }, tweet.childNotes, createdNote.id);
-		}
+		if (createdNote && tweet.childNotes) await this.queueService.createImportTweetsToDbJob({ id: user.id }, tweet.childNotes, createdNote.id);
 	}
 
 	@bindThis
 	public async processFBDb(job: Bull.Job<DbNoteImportToDbJobData>): Promise<void> {
 		const post = job.data.target;
 		const user = await this.usersRepository.findOneBy({ id: job.data.user.id });
-		if (user == null) {
-			return;
-		}
+		if (user == null || !isIterable(post.data) || post.data[0].post === undefined) return;
 
-		if (!this.isIterable(post.data) || this.isIterable(post.data) && post.data[0].post === undefined) return;
-
-		const date = new Date(post.timestamp * 1000);
-		const title = decodeFBString(post.data[0].post);
 		const files: MiDriveFile[] = [];
-
-		function decodeFBString(str: string) {
-			const arr = [];
-			for (let i = 0; i < str.length; i++) {
-				arr.push(str.charCodeAt(i));
-			}
-			return Buffer.from(arr).toString('utf8');
-		}
-
-		if (post.attachments && this.isIterable(post.attachments)) {
-			const media = [];
-			for await (const data of post.attachments[0].data) {
-				if (data.media) {
-					media.push(data.media);
-				}
-			}
-
-			for await (const file of media) {
-				const slashdex = file.uri.lastIndexOf('/');
-				const name = file.uri.substring(slashdex + 1);
-				const exists = await this.driveFilesRepository.findOneBy({ name: name, userId: user.id });
-				if (exists) {
-					files.push(exists);
-				}
+		if (post.attachments && isIterable(post.attachments)) {
+			for (const data of post.attachments[0].data) {
+				if (!data.media) continue;
+				const name = data.media.uri.substring(data.media.uri.lastIndexOf('/') + 1);
+				const exists = await this.driveFilesRepository.findOneBy({ name, userId: user.id });
+				if (exists) files.push(exists);
 			}
 		}
-
-		await this.noteCreateService.import(user, { createdAt: date, text: title, files: files });
+		await this.noteCreateService.import(user, { createdAt: new Date(post.timestamp * 1000), text: decodeLatin1Utf8(post.data[0].post), files });
 	}
 }
