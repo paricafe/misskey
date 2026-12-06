@@ -5,6 +5,7 @@
 
 import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
 import * as Redis from 'ioredis';
+import { In } from 'typeorm';
 import type { InstancesRepository } from '@/models/_.js';
 import type { MiInstance } from '@/models/Instance.js';
 import { RedisKVCache } from '@/misc/cache.js';
@@ -44,6 +45,24 @@ export class FederatedInstanceService implements OnApplicationShutdown {
 					notRespondingSince: parsed.notRespondingSince ? new Date(parsed.notRespondingSince) : null,
 				};
 			},
+		});
+	}
+
+	@bindThis
+	public async prefetchHosts(hosts: readonly string[]): Promise<void> {
+		const uniqueHosts = [...new Set(hosts.filter(h => h.length > 0))];
+		if (uniqueHosts.length === 0) return;
+
+		await this.federatedInstanceCache.prefetchMany(uniqueHosts, async missingHosts => {
+			const rows = await this.instancesRepository.findBy({ host: In(missingHosts) });
+			const result = new Map<string, MiInstance | null>();
+			for (const host of missingHosts) {
+				result.set(host, null);
+			}
+			for (const row of rows) {
+				result.set(row.host, row);
+			}
+			return result;
 		});
 	}
 

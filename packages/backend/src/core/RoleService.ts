@@ -132,6 +132,16 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 	private roleAssignmentByUserIdCache: MemoryKVCache<MiRoleAssignment[]>;
 	private notificationService: NotificationService;
 	private unsubscribeInternal?: () => void;
+	private assignInvalidationGen = 0;
+	private rolesIndex?: {
+		roles: MiRole[];
+		byId: Map<MiRole['id'], MiRole>;
+		hasConditional: boolean;
+		condRoles: MiRole[];
+		badgeCondRoles: MiRole[];
+		modCondRoles: MiRole[];
+		adminCondRoles: MiRole[];
+	};
 
 	public static AlreadyAssignedError = class extends Error {};
 	public static NotAssignedError = class extends Error {};
@@ -184,17 +194,55 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 			case 'roleCreated':
 			case 'roleUpdated':
 			case 'roleDeleted': {
+				this.rolesIndex = undefined;
 				this.rolesCache.delete();
 				break;
 			}
 			case 'userRoleAssigned':
 			case 'userRoleUnassigned': {
+				this.assignInvalidationGen++;
 				this.roleAssignmentByUserIdCache.delete(body.userId);
 				break;
 			}
 			default:
 				break;
 		}
+	}
+
+	private getRolesIndex(roles: MiRole[]) {
+		if (this.rolesIndex?.roles === roles) {
+			return this.rolesIndex;
+		}
+		const byId = new Map<MiRole['id'], MiRole>();
+		const condRoles: MiRole[] = [];
+		const badgeCondRoles: MiRole[] = [];
+		const modCondRoles: MiRole[] = [];
+		const adminCondRoles: MiRole[] = [];
+		for (const role of roles) {
+			byId.set(role.id, role);
+			if (role.target === 'conditional') {
+				condRoles.push(role);
+				if (role.asBadge) {
+					badgeCondRoles.push(role);
+				}
+				if (role.isModerator || role.isAdministrator) {
+					modCondRoles.push(role);
+				}
+				if (role.isAdministrator) {
+					adminCondRoles.push(role);
+				}
+			}
+		}
+		this.rolesIndex = {
+			roles,
+			byId,
+			hasConditional: condRoles.length > 0,
+			condRoles,
+			badgeCondRoles,
+			modCondRoles,
+			adminCondRoles,
+		};
+		return this.rolesIndex;
 	}
 
 	@bindThis
@@ -273,41 +321,97 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 	}
 
 	@bindThis
+	public async prefetchUserAssigns(userIds: readonly MiUser['id'][]): Promise<void> {
+		const missingIds: MiUser['id'][] = [];
+		const seen = new Set<MiUser['id']>();
+		for (const userId of userIds) {
+			if (seen.has(userId)) continue;
+			seen.add(userId);
+			if (this.roleAssignmentByUserIdCache.get(userId) === undefined) {
+				missingIds.push(userId);
+			}
+		}
+		if (missingIds.length === 0) return;
+
+		const genBefore = this.assignInvalidationGen;
+		const [rows] = await Promise.all([
+			this.roleAssignmentsRepository.findBy({ userId: In(missingIds) }),
+			this.rolesCache.get() === undefined
+				? this.rolesCache.fetch(() => this.rolesRepository.findBy({}))
+				: undefined,
+		]);
+		if (this.assignInvalidationGen !== genBefore) return;
+
+		const grouped = new Map<MiUser['id'], MiRoleAssignment[]>();
+		for (const row of rows) {
+			let list = grouped.get(row.userId);
+			if (list == null) {
+				list = [row];
+				grouped.set(row.userId, list);
+			} else {
+				list.push(row);
+			}
+		}
+		for (const userId of missingIds) {
+			if (this.roleAssignmentByUserIdCache.get(userId) === undefined) {
+				this.roleAssignmentByUserIdCache.set(userId, grouped.get(userId) ?? []);
+			}
+		}
+	}
+
+	@bindThis
 	public async getUserAssigns(userId: MiUser['id']) {
 		const now = Date.now();
 		let assigns = await this.roleAssignmentByUserIdCache.fetch(userId, () => this.roleAssignmentsRepository.findBy({ userId }));
+		if (assigns.length === 0) return assigns;
 		assigns = assigns.filter(a => a.expiresAt == null || (a.expiresAt.getTime() > now));
 		return assigns;
 	}
 
+	private resolveAssignedRoles(roles: MiRole[], assigns: MiRoleAssignment[]): MiRole[] {
+		if (assigns.length === 0) return [];
+		const index = this.getRolesIndex(roles);
+		const assignedRoles: MiRole[] = [];
+		const seenRoleIds = new Set<MiRole['id']>();
+		for (const assign of assigns) {
+			if (seenRoleIds.has(assign.roleId)) continue;
+			seenRoleIds.add(assign.roleId);
+			const role = index.byId.get(assign.roleId);
+			if (role != null) assignedRoles.push(role);
+		}
+		return assignedRoles;
+	}
+
 	@bindThis
-	public async getUserRoles(userId: MiUser['id']) {
-		const roles = await this.rolesCache.fetch(() => this.rolesRepository.findBy({}));
-		const assigns = await this.getUserAssigns(userId);
-		const assignedRoleIds = new Set(assigns.map(x => x.roleId));
-		const assignedRoles = roles.filter(r => assignedRoleIds.has(r.id));
-		const user = roles.some(r => r.target === 'conditional') ? await this.cacheService.findUserById(userId) : null;
-		const matchedCondRoles = roles.filter(r => r.target === 'conditional' && this.evalCond(user!, assignedRoles, r.condFormula));
+	public async getUserRoles(userId: MiUser['id'], prefetchedUser?: MiUser) {
+		const [roles, assigns] = await Promise.all([
+			this.rolesCache.fetch(() => this.rolesRepository.findBy({})),
+			this.getUserAssigns(userId),
+		]);
+		const index = this.getRolesIndex(roles);
+		const assignedRoles = this.resolveAssignedRoles(roles, assigns);
+		if (!index.hasConditional) return assignedRoles;
+
+		const user = prefetchedUser ?? await this.cacheService.findUserById(userId);
+		const matchedCondRoles = index.condRoles.filter(r => this.evalCond(user, assignedRoles, r.condFormula));
 		return [...assignedRoles, ...matchedCondRoles];
 	}
 
 	@bindThis
-	public async getUserBadgeRoles(userId: MiUser['id']) {
-		const now = Date.now();
-		let assigns = await this.roleAssignmentByUserIdCache.fetch(userId, () => this.roleAssignmentsRepository.findBy({ userId }));
-		assigns = assigns.filter(a => a.expiresAt == null || (a.expiresAt.getTime() > now));
-		const roles = await this.rolesCache.fetch(() => this.rolesRepository.findBy({}));
-		const assignedRoleIds = new Set(assigns.map(x => x.roleId));
-		const assignedRoles = roles.filter(r => assignedRoleIds.has(r.id));
-		const assignedBadgeRoles = assignedRoles.filter(r => r.asBadge);
-		const badgeCondRoles = roles.filter(r => r.asBadge && (r.target === 'conditional'));
-		if (badgeCondRoles.length > 0) {
-			const user = roles.some(r => r.target === 'conditional') ? await this.cacheService.findUserById(userId) : null;
-			const matchedBadgeCondRoles = badgeCondRoles.filter(r => this.evalCond(user!, assignedRoles, r.condFormula));
+	public async getUserBadgeRoles(userId: MiUser['id'], prefetchedUser?: MiUser) {
+		const [roles, assigns] = await Promise.all([
+			this.rolesCache.fetch(() => this.rolesRepository.findBy({})),
+			this.getUserAssigns(userId),
+		]);
+		const index = this.getRolesIndex(roles);
+		const assignedRoles = this.resolveAssignedRoles(roles, assigns);
+		const assignedBadgeRoles = assignedRoles.length === 0 ? [] : assignedRoles.filter(r => r.asBadge);
+		if (index.badgeCondRoles.length > 0) {
+			const user = prefetchedUser ?? await this.cacheService.findUserById(userId);
+			const matchedBadgeCondRoles = index.badgeCondRoles.filter(r => this.evalCond(user, assignedRoles, r.condFormula));
 			return [...assignedBadgeRoles, ...matchedBadgeCondRoles];
-		} else {
-			return assignedBadgeRoles;
 		}
+		return assignedBadgeRoles;
 	}
 
 	private getBasePolicyValue<K extends keyof RolePolicies>(name: K): RolePolicies[K] {
@@ -367,19 +471,19 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 	}
 
 	@bindThis
-	public async getUserPolicy<K extends keyof RolePolicies>(userId: MiUser['id'] | null, name: K): Promise<RolePolicies[K]> {
+	public async getUserPolicy<K extends keyof RolePolicies>(userId: MiUser['id'] | null, name: K, prefetchedUser?: MiUser): Promise<RolePolicies[K]> {
 		if (userId == null) return this.getBasePolicyValue(name);
-		const roles = await this.getUserRoles(userId);
+		const roles = await this.getUserRoles(userId, prefetchedUser);
 		return this.getUserPolicyFromRoles(roles, name);
 	}
 
 	@bindThis
-	public async getUserPolicies(userId: MiUser['id'] | null): Promise<RolePolicies> {
+	public async getUserPolicies(userId: MiUser['id'] | null, prefetchedUser?: MiUser): Promise<RolePolicies> {
 		const basePolicies = { ...DEFAULT_POLICIES, ...this.meta.policies };
 
 		if (userId == null) return basePolicies;
 
-		const roles = await this.getUserRoles(userId);
+		const roles = await this.getUserRoles(userId, prefetchedUser);
 
 		const calc = <T extends keyof RolePolicies>(name: T, aggregate: (values: RolePolicies[T][]) => RolePolicies[T]) =>
 			this.calcPolicyFromRoles(roles, name, basePolicies[name], aggregate);
@@ -449,13 +553,33 @@ export class RoleService implements OnApplicationShutdown, OnModuleInit {
 	@bindThis
 	public async isModerator(user: { id: MiUser['id'] } | null): Promise<boolean> {
 		if (user == null) return false;
-		return (this.meta.rootUserId === user.id) || (await this.getUserRoles(user.id)).some(r => r.isModerator || r.isAdministrator);
+		if (this.meta.rootUserId === user.id) return true;
+		const [roles, assigns] = await Promise.all([
+			this.rolesCache.fetch(() => this.rolesRepository.findBy({})),
+			this.getUserAssigns(user.id),
+		]);
+		const index = this.getRolesIndex(roles);
+		const assignedRoles = this.resolveAssignedRoles(roles, assigns);
+		if (assignedRoles.some(r => r.isModerator || r.isAdministrator)) return true;
+		if (index.modCondRoles.length === 0) return false;
+		const fullUser = await this.cacheService.findUserById(user.id);
+		return index.modCondRoles.some(r => this.evalCond(fullUser, assignedRoles, r.condFormula));
 	}
 
 	@bindThis
 	public async isAdministrator(user: { id: MiUser['id'] } | null): Promise<boolean> {
 		if (user == null) return false;
-		return (this.meta.rootUserId === user.id) || (await this.getUserRoles(user.id)).some(r => r.isAdministrator);
+		if (this.meta.rootUserId === user.id) return true;
+		const [roles, assigns] = await Promise.all([
+			this.rolesCache.fetch(() => this.rolesRepository.findBy({})),
+			this.getUserAssigns(user.id),
+		]);
+		const index = this.getRolesIndex(roles);
+		const assignedRoles = this.resolveAssignedRoles(roles, assigns);
+		if (assignedRoles.some(r => r.isAdministrator)) return true;
+		if (index.adminCondRoles.length === 0) return false;
+		const fullUser = await this.cacheService.findUserById(user.id);
+		return index.adminCondRoles.some(r => this.evalCond(fullUser, assignedRoles, r.condFormula));
 	}
 
 	@bindThis

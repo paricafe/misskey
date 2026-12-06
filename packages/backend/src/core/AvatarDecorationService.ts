@@ -19,6 +19,7 @@ import { ModerationLogService } from '@/core/ModerationLogService.js';
 export class AvatarDecorationService implements OnApplicationShutdown {
 	public cache: MemorySingleCache<MiAvatarDecoration[]>;
 	private unsubscribeInternal?: () => void;
+	private decorationsMap?: { list: MiAvatarDecoration[]; map: Map<MiAvatarDecoration['id'], MiAvatarDecoration> };
 
 	constructor(
 		@Inject(DI.redisForSub)
@@ -42,6 +43,7 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 			case 'avatarDecorationCreated':
 			case 'avatarDecorationUpdated':
 			case 'avatarDecorationDeleted': {
+				this.decorationsMap = undefined;
 				this.cache.delete();
 				break;
 			}
@@ -109,9 +111,24 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 	@bindThis
 	public async getAll(noCache = false): Promise<MiAvatarDecoration[]> {
 		if (noCache) {
+			this.decorationsMap = undefined;
 			this.cache.delete();
 		}
 		return this.cache.fetch(() => this.avatarDecorationsRepository.find());
+	}
+
+	@bindThis
+	public async getAllMap(noCache = false): Promise<Map<MiAvatarDecoration['id'], MiAvatarDecoration>> {
+		const list = await this.getAll(noCache);
+		if (this.decorationsMap?.list === list) {
+			return this.decorationsMap.map;
+		}
+		const map = new Map<MiAvatarDecoration['id'], MiAvatarDecoration>();
+		for (const item of list) {
+			map.set(item.id, item);
+		}
+		this.decorationsMap = { list, map };
+		return map;
 	}
 
 	@bindThis

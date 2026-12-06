@@ -423,8 +423,7 @@ export class CustomEmojiService implements OnApplicationShutdown {
 		if (!match) return { name: null, host: null };
 
 		const name = match[1];
-
-		const host = this.utilityService.toPunyNullable(this.normalizeHost(match[2], noteUserHost));
+		const host = this.normalizeHost(match[2], noteUserHost);
 
 		return { name, host };
 	}
@@ -459,14 +458,47 @@ export class CustomEmojiService implements OnApplicationShutdown {
 
 	@bindThis
 	public async populateEmojis(emojiNames: string[], noteUserHost: string | null, missingKeys?: ReadonlySet<string>): Promise<Record<string, string>> {
-		const emojis = await Promise.all(emojiNames.map(x => this.populateEmoji(x, noteUserHost, missingKeys)));
+		if (emojiNames.length === 0) return {};
+
 		const res = {} as Record<string, string>;
+		let misses: { rawName: string; promise: Promise<string | null> }[] | undefined;
+
 		for (let i = 0; i < emojiNames.length; i++) {
-			const resolvedEmoji = emojis[i];
-			if (resolvedEmoji != null) {
-				res[emojiNames[i]] = resolvedEmoji;
+			const emojiName = emojiNames[i];
+			const { name, host } = this.parseEmojiStr(emojiName, noteUserHost);
+			if (name == null || host == null) continue;
+
+			const cacheKey = `${name} ${host}`;
+			if (missingKeys?.has(cacheKey)) continue;
+			if (this.missingSingleEmojiCache.get(cacheKey) !== undefined) continue;
+
+			const cached = this.emojisCache.get(cacheKey);
+			if (cached !== undefined) {
+				const url = cached.publicUrl || cached.originalUrl;
+				if (/^https?:\/\//i.test(url)) {
+					res[emojiName] = url;
+				}
+				continue;
+			}
+
+			const promise = this.populateEmoji(emojiName, noteUserHost, missingKeys);
+			if (misses == null) {
+				misses = [{ rawName: emojiName, promise }];
+			} else {
+				misses.push({ rawName: emojiName, promise });
 			}
 		}
+
+		if (misses != null) {
+			const resolved = await Promise.all(misses.map(m => m.promise));
+			for (let i = 0; i < misses.length; i++) {
+				const resolvedEmoji = resolved[i];
+				if (resolvedEmoji != null) {
+					res[misses[i].rawName] = resolvedEmoji;
+				}
+			}
+		}
+
 		return res;
 	}
 
