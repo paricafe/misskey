@@ -15,228 +15,87 @@ import { QueueService } from '@/core/QueueService.js';
 import { ModeratorInactivityRemainingTime } from '@/queue/processors/CheckModeratorsActivityProcessorService.js';
 
 const oneDayMillis = 24 * 60 * 60 * 1000;
+const daysAgo = (days: number) => new Date(Date.now() - oneDayMillis * days);
 
 function generateDummyUser(override?: Partial<MiUser>): MiUser {
 	return {
-		id: 'dummy-user-1',
-		updatedAt: new Date(Date.now() - oneDayMillis * 7),
-		lastFetchedAt: new Date(Date.now() - oneDayMillis * 5),
-		lastActiveDate: new Date(Date.now() - oneDayMillis * 3),
-		hideOnlineStatus: false,
-		username: 'dummy1',
-		usernameLower: 'dummy1',
-		name: 'DummyUser1',
-		followersCount: 10,
-		followingCount: 5,
-		movedToUri: null,
-		movedAt: null,
-		alsoKnownAs: null,
-		notesCount: 30,
-		avatarId: null,
-		avatar: null,
-		bannerId: null,
-		banner: null,
-		avatarUrl: null,
-		bannerUrl: null,
-		avatarBlurhash: null,
-		bannerBlurhash: null,
-		avatarDecorations: [],
-		tags: [],
-		isSuspended: false,
-		isLocked: false,
-		isBot: false,
-		isCat: true,
-		isExplorable: true,
-		isHibernated: false,
-		isDeleted: false,
-		requireSigninToViewContents: false,
-		makeNotesFollowersOnlyBefore: null,
-		makeNotesHiddenBefore: null,
-		chatScope: 'mutual',
-		emojis: [],
-		score: 0,
-		host: null,
-		inbox: null,
-		sharedInbox: null,
-		featured: null,
-		uri: null,
-		followersUri: null,
-		token: null,
-		approved: true,
-		signupReason: null,
+		id: 'dummy-user-1', updatedAt: daysAgo(7), lastFetchedAt: daysAgo(5), lastActiveDate: daysAgo(3),
+		hideOnlineStatus: false, username: 'dummy1', usernameLower: 'dummy1', name: 'DummyUser1',
+		followersCount: 10, followingCount: 5, movedToUri: null, movedAt: null, alsoKnownAs: null, notesCount: 30,
+		avatarId: null, avatar: null, bannerId: null, banner: null, avatarUrl: null, bannerUrl: null,
+		avatarBlurhash: null, bannerBlurhash: null, avatarDecorations: [], tags: [],
+		isSuspended: false, isLocked: false, isBot: false, isCat: true, isExplorable: true,
+		isHibernated: false, isDeleted: false, requireSigninToViewContents: false,
+		makeNotesFollowersOnlyBefore: null, makeNotesHiddenBefore: null, chatScope: 'mutual',
+		emojis: [], score: 0, host: null, inbox: null, sharedInbox: null, featured: null,
+		uri: null, followersUri: null, token: null, approved: true, signupReason: null,
 		...override,
 	};
 }
 
 function generateDummyNote(override?: Partial<MiNote>): MiNote {
 	return {
-		id: 'dummy-note-1',
-		lastReactionsBufferId: null,
-		updatedAt: null,
-		history: null,
-		replyId: null,
-		reply: null,
-		renoteId: null,
-		renote: null,
-		threadId: null,
-		text: 'This is a dummy note for testing purposes.',
-		name: null,
-		cw: null,
-		userId: 'dummy-user-1',
-		user: null,
-		localOnly: true,
-		reactionAcceptance: 'likeOnly',
-		renoteCount: 10,
-		repliesCount: 5,
-		clippedCount: 0,
-		pageCount: 0,
-		reactions: {},
-		visibility: 'public',
-		uri: null,
-		url: null,
-		fileIds: [],
-		attachedFileTypes: [],
-		visibleUserIds: [],
-		mentions: [],
-		mentionedRemoteUsers: '[]',
-		reactionAndUserPairCache: [],
-		emojis: [],
-		tags: [],
-		hasPoll: false,
-		channelId: null,
-		channel: null,
-		userHost: null,
-		replyUserId: null,
-		replyUserHost: null,
-		renoteUserId: null,
-		renoteUserHost: null,
-		renoteChannelId: null,
+		id: 'dummy-note-1', lastReactionsBufferId: null, updatedAt: null, history: null,
+		replyId: null, reply: null, renoteId: null, renote: null, threadId: null,
+		text: 'This is a dummy note for testing purposes.', name: null, cw: null,
+		userId: 'dummy-user-1', user: null, localOnly: true, reactionAcceptance: 'likeOnly',
+		renoteCount: 10, repliesCount: 5, clippedCount: 0, pageCount: 0, reactions: {},
+		visibility: 'public', uri: null, url: null, fileIds: [], attachedFileTypes: [],
+		visibleUserIds: [], mentions: [], mentionedRemoteUsers: '[]', reactionAndUserPairCache: [],
+		emojis: [], tags: [], hasPoll: false, channelId: null, channel: null, userHost: null,
+		replyUserId: null, replyUserHost: null, renoteUserId: null, renoteUserHost: null, renoteChannelId: null,
 		...override,
 	};
 }
 
 const dummyUser1 = generateDummyUser();
 const dummyUser2 = generateDummyUser({
-	id: 'dummy-user-2',
-	updatedAt: new Date(Date.now() - oneDayMillis * 30),
-	lastFetchedAt: new Date(Date.now() - oneDayMillis),
-	lastActiveDate: new Date(Date.now() - oneDayMillis),
-	username: 'dummy2',
-	usernameLower: 'dummy2',
-	name: 'DummyUser2',
-	followersCount: 40,
-	followingCount: 50,
-	notesCount: 900,
+	id: 'dummy-user-2', updatedAt: daysAgo(30), lastFetchedAt: daysAgo(1), lastActiveDate: daysAgo(1),
+	username: 'dummy2', usernameLower: 'dummy2', name: 'DummyUser2', followersCount: 40, followingCount: 50, notesCount: 900,
 });
 const dummyUser3 = generateDummyUser({
-	id: 'dummy-user-3',
-	updatedAt: new Date(Date.now() - oneDayMillis * 15),
-	lastFetchedAt: new Date(Date.now() - oneDayMillis * 2),
-	lastActiveDate: new Date(Date.now() - oneDayMillis * 2),
-	username: 'dummy3',
-	usernameLower: 'dummy3',
-	name: 'DummyUser3',
-	followersCount: 60,
-	followingCount: 70,
-	notesCount: 15900,
+	id: 'dummy-user-3', updatedAt: daysAgo(15), lastFetchedAt: daysAgo(2), lastActiveDate: daysAgo(2),
+	username: 'dummy3', usernameLower: 'dummy3', name: 'DummyUser3', followersCount: 60, followingCount: 70, notesCount: 15900,
 });
 
 @Injectable()
 export class WebhookTestService {
-	public static NoSuchWebhookError = class extends Error {
-	};
+	public static NoSuchWebhookError = class extends Error {};
 
 	constructor(
 		private customEmojiService: CustomEmojiService,
 		private userWebhookService: UserWebhookService,
 		private systemWebhookService: SystemWebhookService,
 		private queueService: QueueService,
-	) {
-	}
+	) {}
 
 	@bindThis
 	public async testUserWebhook<T extends WebhookEventTypes>(
-		params: {
-			webhookId: MiWebhook['id'],
-			type: T,
-			override?: Partial<Omit<MiWebhook, 'id'>>,
-		},
+		params: { webhookId: MiWebhook['id']; type: T; override?: Partial<Omit<MiWebhook, 'id'>> },
 		sender: MiUser | null,
 	) {
-		const webhooks = await this.userWebhookService.fetchWebhooks({ ids: [params.webhookId] })
-			.then(it => it.filter(it => it.userId === sender?.id));
-		if (webhooks.length === 0) {
-			throw new WebhookTestService.NoSuchWebhookError();
-		}
+		const webhooks = (await this.userWebhookService.fetchWebhooks({ ids: [params.webhookId] })).filter(it => it.userId === sender?.id);
+		if (webhooks.length === 0) throw new WebhookTestService.NoSuchWebhookError();
 
-		const webhook = webhooks[0];
+		const merged = { ...webhooks[0], ...params.override };
 		const send = <U extends WebhookEventTypes>(type: U, contents: UserWebhookPayload<U>) => {
-			const merged = {
-				...webhook,
-				...params.override,
-			};
-
 			this.queueService.userWebhookDeliver(merged, type, contents, { attempts: 1 });
 		};
 
-		const dummyNote1 = generateDummyNote({
-			userId: dummyUser1.id,
-			user: dummyUser1,
-		});
-		const dummyReply1 = generateDummyNote({
-			id: 'dummy-reply-1',
-			replyId: dummyNote1.id,
-			reply: dummyNote1,
-			userId: dummyUser1.id,
-			user: dummyUser1,
-		});
-		const dummyRenote1 = generateDummyNote({
-			id: 'dummy-renote-1',
-			renoteId: dummyNote1.id,
-			renote: dummyNote1,
-			userId: dummyUser2.id,
-			user: dummyUser2,
-			text: null,
-		});
-		const dummyMention1 = generateDummyNote({
-			id: 'dummy-mention-1',
-			userId: dummyUser1.id,
-			user: dummyUser1,
-			text: `@${dummyUser2.username} This is a mention to you.`,
-			mentions: [dummyUser2.id],
-		});
+		const dummyNote1 = generateDummyNote({ userId: dummyUser1.id, user: dummyUser1 });
+		const dummyReply1 = generateDummyNote({ id: 'dummy-reply-1', replyId: dummyNote1.id, reply: dummyNote1, userId: dummyUser1.id, user: dummyUser1 });
+		const dummyRenote1 = generateDummyNote({ id: 'dummy-renote-1', renoteId: dummyNote1.id, renote: dummyNote1, userId: dummyUser2.id, user: dummyUser2, text: null });
+		const dummyMention1 = generateDummyNote({ id: 'dummy-mention-1', userId: dummyUser1.id, user: dummyUser1, text: `@${dummyUser2.username} This is a mention to you.`, mentions: [dummyUser2.id] });
 
 		switch (params.type) {
-			case 'note': {
-				send('note', { note: await this.toPackedNote(dummyNote1) });
-				break;
-			}
-			case 'reply': {
-				send('reply', { note: await this.toPackedNote(dummyReply1) });
-				break;
-			}
-			case 'renote': {
-				send('renote', { note: await this.toPackedNote(dummyRenote1) });
-				break;
-			}
-			case 'mention': {
-				send('mention', { note: await this.toPackedNote(dummyMention1) });
-				break;
-			}
-			case 'follow': {
-				send('follow', { user: await this.toPackedUserDetailedNotMe(dummyUser1) });
-				break;
-			}
-			case 'followed': {
-				send('followed', { user: await this.toPackedUserLite(dummyUser2) });
-				break;
-			}
-			case 'unfollow': {
-				send('unfollow', { user: await this.toPackedUserDetailedNotMe(dummyUser3) });
-				break;
-			}
-			case 'reaction':
-				return;
+			case 'note': send('note', { note: await this.toPackedNote(dummyNote1) }); break;
+			case 'reply': send('reply', { note: await this.toPackedNote(dummyReply1) }); break;
+			case 'renote': send('renote', { note: await this.toPackedNote(dummyRenote1) }); break;
+			case 'mention': send('mention', { note: await this.toPackedNote(dummyMention1) }); break;
+			case 'follow': send('follow', { user: await this.toPackedUserDetailedNotMe(dummyUser1) }); break;
+			case 'followed': send('followed', { user: await this.toPackedUserLite(dummyUser2) }); break;
+			case 'unfollow': send('unfollow', { user: await this.toPackedUserDetailedNotMe(dummyUser3) }); break;
+			case 'reaction': return;
 			default: {
 				const _exhaustiveAssertion: never = params.type;
 				return;
@@ -246,69 +105,34 @@ export class WebhookTestService {
 
 	@bindThis
 	public async testSystemWebhook<T extends SystemWebhookEventType>(
-		params: {
-			webhookId: MiSystemWebhook['id'],
-			type: T,
-			override?: Partial<Omit<MiSystemWebhook, 'id'>>,
-		},
+		params: { webhookId: MiSystemWebhook['id']; type: T; override?: Partial<Omit<MiSystemWebhook, 'id'>> },
 	) {
 		const webhooks = await this.systemWebhookService.fetchSystemWebhooks({ ids: [params.webhookId] });
-		if (webhooks.length === 0) {
-			throw new WebhookTestService.NoSuchWebhookError();
-		}
+		if (webhooks.length === 0) throw new WebhookTestService.NoSuchWebhookError();
 
-		const webhook = webhooks[0];
+		const merged = { ...webhooks[0], ...params.override };
 		const send = <U extends SystemWebhookEventType>(type: U, contents: SystemWebhookPayload<U>) => {
-			const merged = {
-				...webhook,
-				...params.override,
-			};
-
 			this.queueService.systemWebhookDeliver(merged, type, contents, { attempts: 1 });
 		};
 
 		switch (params.type) {
-			case 'abuseReport': {
-				send('abuseReport', await this.generateAbuseReport({
-					targetUserId: dummyUser1.id,
-					targetUser: dummyUser1,
-					reporterId: dummyUser2.id,
-					reporter: dummyUser2,
-				}));
+			case 'abuseReport':
+				send('abuseReport', await this.generateAbuseReport({ targetUserId: dummyUser1.id, targetUser: dummyUser1, reporterId: dummyUser2.id, reporter: dummyUser2 }));
 				break;
-			}
-			case 'abuseReportResolved': {
-				send('abuseReportResolved', await this.generateAbuseReport({
-					targetUserId: dummyUser1.id,
-					targetUser: dummyUser1,
-					reporterId: dummyUser2.id,
-					reporter: dummyUser2,
-					assigneeId: dummyUser3.id,
-					assignee: dummyUser3,
-					resolved: true,
-				}));
+			case 'abuseReportResolved':
+				send('abuseReportResolved', await this.generateAbuseReport({ targetUserId: dummyUser1.id, targetUser: dummyUser1, reporterId: dummyUser2.id, reporter: dummyUser2, assigneeId: dummyUser3.id, assignee: dummyUser3, resolved: true }));
 				break;
-			}
-			case 'userCreated': {
+			case 'userCreated':
 				send('userCreated', await this.toPackedUserLite(dummyUser1));
 				break;
-			}
 			case 'inactiveModeratorsWarning': {
-				const dummyTime: ModeratorInactivityRemainingTime = {
-					time: 100000,
-					asDays: 1,
-					asHours: 24,
-				};
-
-				send('inactiveModeratorsWarning', {
-					remainingTime: dummyTime,
-				});
+				const remainingTime: ModeratorInactivityRemainingTime = { time: 100000, asDays: 1, asHours: 24 };
+				send('inactiveModeratorsWarning', { remainingTime });
 				break;
 			}
-			case 'inactiveModeratorsInvitationOnlyChanged': {
+			case 'inactiveModeratorsInvitationOnlyChanged':
 				send('inactiveModeratorsInvitationOnlyChanged', {});
 				break;
-			}
 			default: {
 				const _exhaustiveAssertion: never = params.type;
 				return;
@@ -319,23 +143,12 @@ export class WebhookTestService {
 	@bindThis
 	private async generateAbuseReport(override?: Partial<MiAbuseUserReport>): Promise<AbuseReportPayload> {
 		const result: MiAbuseUserReport = {
-			id: 'dummy-abuse-report1',
-			targetUserId: 'dummy-target-user',
-			targetUser: null,
-			reporterId: 'dummy-reporter-user',
-			reporter: null,
-			assigneeId: null,
-			assignee: null,
-			resolved: false,
-			forwarded: false,
-			comment: 'This is a dummy report for testing purposes.',
-			targetUserHost: null,
-			reporterHost: null,
-			resolvedAs: null,
-			moderationNote: 'foo',
+			id: 'dummy-abuse-report1', targetUserId: 'dummy-target-user', targetUser: null,
+			reporterId: 'dummy-reporter-user', reporter: null, assigneeId: null, assignee: null,
+			resolved: false, forwarded: false, comment: 'This is a dummy report for testing purposes.',
+			targetUserHost: null, reporterHost: null, resolvedAs: null, moderationNote: 'foo',
 			...override,
 		};
-
 		return {
 			...result,
 			targetUser: result.targetUser ? await this.toPackedUserLite(result.targetUser) : null,
@@ -347,36 +160,15 @@ export class WebhookTestService {
 	@bindThis
 	private async toPackedNote(note: MiNote, detail = true, override?: Packed<'Note'>): Promise<Packed<'Note'>> {
 		return {
-			id: note.id,
-			createdAt: new Date().toISOString(),
-			deletedAt: null,
-			text: note.text,
-			cw: note.cw,
-			userId: note.userId,
-			user: await this.toPackedUserLite(note.user ?? generateDummyUser()),
-			replyId: note.replyId,
-			renoteId: note.renoteId,
-			isHidden: false,
-			visibility: note.visibility,
-			mentions: note.mentions,
-			visibleUserIds: note.visibleUserIds,
-			fileIds: note.fileIds,
-			files: [],
-			tags: note.tags,
-			poll: null,
-			emojis: await this.customEmojiService.populateEmojis(note.emojis, note.userHost),
-			channelId: note.channelId,
-			channel: note.channel,
-			localOnly: note.localOnly,
-			reactionAcceptance: note.reactionAcceptance,
-			reactionEmojis: {},
-			reactions: {},
-			reactionCount: 0,
-			renoteCount: note.renoteCount,
-			repliesCount: note.repliesCount,
-			uri: note.uri ?? undefined,
-			url: note.url ?? undefined,
-			reactionAndUserPairCache: note.reactionAndUserPairCache,
+			id: note.id, createdAt: new Date().toISOString(), deletedAt: null, text: note.text, cw: note.cw,
+			userId: note.userId, user: await this.toPackedUserLite(note.user ?? generateDummyUser()),
+			replyId: note.replyId, renoteId: note.renoteId, isHidden: false, visibility: note.visibility,
+			mentions: note.mentions, visibleUserIds: note.visibleUserIds, fileIds: note.fileIds, files: [],
+			tags: note.tags, poll: null, emojis: await this.customEmojiService.populateEmojis(note.emojis, note.userHost),
+			channelId: note.channelId, channel: note.channel, localOnly: note.localOnly,
+			reactionAcceptance: note.reactionAcceptance, reactionEmojis: {}, reactions: {}, reactionCount: 0,
+			renoteCount: note.renoteCount, repliesCount: note.repliesCount,
+			uri: note.uri ?? undefined, url: note.url ?? undefined, reactionAndUserPairCache: note.reactionAndUserPairCache,
 			...(detail ? {
 				clippedCount: note.clippedCount,
 				reply: note.reply ? await this.toPackedNote(note.reply, false) : null,
@@ -390,26 +182,15 @@ export class WebhookTestService {
 	@bindThis
 	private async toPackedUserLite(user: MiUser, override?: Packed<'UserLite'>): Promise<Packed<'UserLite'>> {
 		return {
-			id: user.id,
-			name: user.name,
-			username: user.username,
-			host: user.host,
+			id: user.id, name: user.name, username: user.username, host: user.host,
 			avatarUrl: (user.avatarId == null ? null : user.avatarUrl) ?? '',
 			avatarBlurhash: user.avatarId == null ? null : user.avatarBlurhash,
 			avatarDecorations: user.avatarDecorations.map(it => ({
-				id: it.id,
-				angle: it.angle,
-				flipH: it.flipH,
-				url: 'https://example.com/dummy-image001.png',
-				offsetX: it.offsetX,
-				offsetY: it.offsetY,
+				id: it.id, angle: it.angle, flipH: it.flipH, url: 'https://example.com/dummy-image001.png', offsetX: it.offsetX, offsetY: it.offsetY,
 			})),
-			isBot: user.isBot,
-			isCat: user.isCat,
+			isBot: user.isBot, isCat: user.isCat,
 			emojis: await this.customEmojiService.populateEmojis(user.emojis, user.host),
-			onlineStatus: 'active',
-			badgeRoles: [],
-			...override,
+			onlineStatus: 'active', badgeRoles: [], ...override,
 		};
 	}
 
@@ -417,52 +198,18 @@ export class WebhookTestService {
 	private async toPackedUserDetailedNotMe(user: MiUser, override?: Packed<'UserDetailedNotMe'>): Promise<Packed<'UserDetailedNotMe'>> {
 		return {
 			...await this.toPackedUserLite(user),
-			url: null,
-			uri: null,
-			movedTo: null,
-			alsoKnownAs: [],
-			createdAt: new Date().toISOString(),
-			updatedAt: user.updatedAt?.toISOString() ?? null,
-			lastFetchedAt: user.lastFetchedAt?.toISOString() ?? null,
-			bannerUrl: user.bannerId == null ? null : user.bannerUrl,
-			bannerBlurhash: user.bannerId == null ? null : user.bannerBlurhash,
-			isLocked: user.isLocked,
-			isSilenced: false,
-			isSuspended: user.isSuspended,
-			description: null,
-			location: null,
-			birthday: null,
-			lang: null,
-			fields: [],
-			verifiedLinks: [],
-			followersCount: user.followersCount,
-			followingCount: user.followingCount,
-			notesCount: user.notesCount,
-			pinnedNoteIds: [],
-			pinnedNotes: [],
-			pinnedPageId: null,
-			pinnedPage: null,
-			publicReactions: true,
-			followersVisibility: 'public',
-			followingVisibility: 'public',
-			chatScope: 'mutual',
-			canChat: true,
-			twoFactorEnabled: false,
-			usePasswordLessLogin: false,
-			securityKeys: false,
-			roles: [],
-			memo: null,
-			moderationNote: undefined,
-			isFollowing: false,
-			isFollowed: false,
-			hasPendingFollowRequestFromYou: false,
-			hasPendingFollowRequestToYou: false,
-			isBlocking: false,
-			isBlocked: false,
-			isMuted: false,
-			isRenoteMuted: false,
-			notify: 'none',
-			withReplies: true,
+			url: null, uri: null, movedTo: null, alsoKnownAs: [], createdAt: new Date().toISOString(),
+			updatedAt: user.updatedAt?.toISOString() ?? null, lastFetchedAt: user.lastFetchedAt?.toISOString() ?? null,
+			bannerUrl: user.bannerId == null ? null : user.bannerUrl, bannerBlurhash: user.bannerId == null ? null : user.bannerBlurhash,
+			isLocked: user.isLocked, isSilenced: false, isSuspended: user.isSuspended,
+			description: null, location: null, birthday: null, lang: null, fields: [], verifiedLinks: [],
+			followersCount: user.followersCount, followingCount: user.followingCount, notesCount: user.notesCount,
+			pinnedNoteIds: [], pinnedNotes: [], pinnedPageId: null, pinnedPage: null,
+			publicReactions: true, followersVisibility: 'public', followingVisibility: 'public',
+			chatScope: 'mutual', canChat: true, twoFactorEnabled: false, usePasswordLessLogin: false, securityKeys: false,
+			roles: [], memo: null, moderationNote: undefined,
+			isFollowing: false, isFollowed: false, hasPendingFollowRequestFromYou: false, hasPendingFollowRequestToYou: false,
+			isBlocking: false, isBlocked: false, isMuted: false, isRenoteMuted: false, notify: 'none', withReplies: true,
 			...override,
 		};
 	}

@@ -26,23 +26,10 @@ export type CaptchaErrorCode = typeof captchaErrorCodes[keyof typeof captchaErro
 
 export type CaptchaSetting = {
 	provider: CaptchaProvider;
-	hcaptcha: {
-		siteKey: string | null;
-		secretKey: string | null;
-	}
-	mcaptcha: {
-		siteKey: string | null;
-		secretKey: string | null;
-		instanceUrl: string | null;
-	}
-	recaptcha: {
-		siteKey: string | null;
-		secretKey: string | null;
-	}
-	turnstile: {
-		siteKey: string | null;
-		secretKey: string | null;
-	}
+	hcaptcha: { siteKey: string | null; secretKey: string | null };
+	mcaptcha: { siteKey: string | null; secretKey: string | null; instanceUrl: string | null };
+	recaptcha: { siteKey: string | null; secretKey: string | null };
+	turnstile: { siteKey: string | null; secretKey: string | null };
 };
 
 export class CaptchaError extends Error {
@@ -57,19 +44,19 @@ export class CaptchaError extends Error {
 	}
 }
 
-export type CaptchaSaveSuccess = {
-	success: true;
-};
-export type CaptchaSaveFailure = {
-	success: false;
-	error: CaptchaError;
-};
+export type CaptchaSaveSuccess = { success: true };
+export type CaptchaSaveFailure = { success: false; error: CaptchaError };
 export type CaptchaSaveResult = CaptchaSaveSuccess | CaptchaSaveFailure;
 
-type CaptchaResponse = {
-	success: boolean;
-	'error-codes'?: string[];
-};
+type CaptchaResponse = { success: boolean; 'error-codes'?: string[] };
+
+const PROVIDER_META_FLAGS: readonly [keyof MiMeta, CaptchaProvider][] = [
+	['enableHcaptcha', 'hcaptcha'],
+	['enableMcaptcha', 'mcaptcha'],
+	['enableRecaptcha', 'recaptcha'],
+	['enableTurnstile', 'turnstile'],
+	['enableTestcaptcha', 'testcaptcha'],
+];
 
 @Injectable()
 export class CaptchaService {
@@ -83,58 +70,35 @@ export class CaptchaService {
 		this.logger = loggerService.getLogger('captcha');
 	}
 
-	@bindThis
-	private async getCaptchaResponse(url: string, secret: string, response: string): Promise<CaptchaResponse> {
-		const params = new URLSearchParams({
-			secret,
-			response,
-		});
-
-		const res = await this.httpRequestService.send(url, {
+	private async verifyStandard(provider: 'recaptcha' | 'hcaptcha' | 'turnstile', url: string, secret: string, response: string | null | undefined): Promise<void> {
+		if (response == null) {
+			throw new CaptchaError(captchaErrorCodes.noResponseProvided, `${provider}-failed: no response provided`);
+		}
+		const result = await this.httpRequestService.send(url, {
 			method: 'POST',
-			body: params.toString(),
-			headers: {
-				'Content-Type': 'application/x-www-form-urlencoded',
-			},
-		}, { throwErrorWhenResponseNotOk: false });
-
-		if (!res.ok) {
-			throw new Error(`${res.status}`);
-		}
-
-		return await res.json() as CaptchaResponse;
-	}
-
-	@bindThis
-	public async verifyRecaptcha(secret: string, response: string | null | undefined): Promise<void> {
-		if (response == null) {
-			throw new CaptchaError(captchaErrorCodes.noResponseProvided, 'recaptcha-failed: no response provided');
-		}
-
-		const result = await this.getCaptchaResponse('https://www.recaptcha.net/recaptcha/api/siteverify', secret, response).catch(err => {
-			throw new CaptchaError(captchaErrorCodes.requestFailed, `recaptcha-request-failed: ${err}`);
+			body: new URLSearchParams({ secret, response }).toString(),
+			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+		}, { throwErrorWhenResponseNotOk: false }).then(async res => {
+			if (!res.ok) throw new Error(`${res.status}`);
+			return await res.json() as CaptchaResponse;
+		}).catch(err => {
+			throw new CaptchaError(captchaErrorCodes.requestFailed, `${provider}-request-failed: ${err}`);
 		});
-
 		if (result.success !== true) {
-			const errorCodes = result['error-codes'] ? result['error-codes'].join(', ') : '';
-			throw new CaptchaError(captchaErrorCodes.verificationFailed, `recaptcha-failed: ${errorCodes}`);
+			throw new CaptchaError(captchaErrorCodes.verificationFailed, `${provider}-failed: ${result['error-codes']?.join(', ') ?? ''}`);
 		}
 	}
 
-	@bindThis
-	public async verifyHcaptcha(secret: string, response: string | null | undefined): Promise<void> {
-		if (response == null) {
-			throw new CaptchaError(captchaErrorCodes.noResponseProvided, 'hcaptcha-failed: no response provided');
-		}
+	@bindThis public verifyRecaptcha(secret: string, response: string | null | undefined): Promise<void> {
+		return this.verifyStandard('recaptcha', 'https://www.recaptcha.net/recaptcha/api/siteverify', secret, response);
+	}
 
-		const result = await this.getCaptchaResponse('https://hcaptcha.com/siteverify', secret, response).catch(err => {
-			throw new CaptchaError(captchaErrorCodes.requestFailed, `hcaptcha-request-failed: ${err}`);
-		});
+	@bindThis public verifyHcaptcha(secret: string, response: string | null | undefined): Promise<void> {
+		return this.verifyStandard('hcaptcha', 'https://hcaptcha.com/siteverify', secret, response);
+	}
 
-		if (result.success !== true) {
-			const errorCodes = result['error-codes'] ? result['error-codes'].join(', ') : '';
-			throw new CaptchaError(captchaErrorCodes.verificationFailed, `hcaptcha-failed: ${errorCodes}`);
-		}
+	@bindThis public verifyTurnstile(secret: string, response: string | null | undefined): Promise<void> {
+		return this.verifyStandard('turnstile', 'https://challenges.cloudflare.com/turnstile/v0/siteverify', secret, response);
 	}
 
 	@bindThis
@@ -142,44 +106,17 @@ export class CaptchaService {
 		if (response == null) {
 			throw new CaptchaError(captchaErrorCodes.noResponseProvided, 'mcaptcha-failed: no response provided');
 		}
-
-		const endpointUrl = new URL('/api/v1/pow/siteverify', instanceHost);
-		const result = await this.httpRequestService.send(endpointUrl.toString(), {
+		const result = await this.httpRequestService.send(new URL('/api/v1/pow/siteverify', instanceHost).toString(), {
 			method: 'POST',
-			body: JSON.stringify({
-				key: siteKey,
-				secret: secret,
-				token: response,
-			}),
-			headers: {
-				'Content-Type': 'application/json',
-			},
+			body: JSON.stringify({ key: siteKey, secret, token: response }),
+			headers: { 'Content-Type': 'application/json' },
 		}, { throwErrorWhenResponseNotOk: false });
-
 		if (result.status !== 200) {
 			throw new CaptchaError(captchaErrorCodes.requestFailed, 'mcaptcha-failed: mcaptcha didn\'t return 200 OK');
 		}
-
 		const resp = (await result.json()) as { valid: boolean };
-
 		if (!resp.valid) {
 			throw new CaptchaError(captchaErrorCodes.verificationFailed, 'mcaptcha-request-failed');
-		}
-	}
-
-	@bindThis
-	public async verifyTurnstile(secret: string, response: string | null | undefined): Promise<void> {
-		if (response == null) {
-			throw new CaptchaError(captchaErrorCodes.noResponseProvided, 'turnstile-failed: no response provided');
-		}
-
-		const result = await this.getCaptchaResponse('https://challenges.cloudflare.com/turnstile/v0/siteverify', secret, response).catch(err => {
-			throw new CaptchaError(captchaErrorCodes.requestFailed, `turnstile-request-failed: ${err}`);
-		});
-
-		if (result.success !== true) {
-			const errorCodes = result['error-codes'] ? result['error-codes'].join(', ') : '';
-			throw new CaptchaError(captchaErrorCodes.verificationFailed, `turnstile-failed: ${errorCodes}`);
 		}
 	}
 
@@ -188,10 +125,7 @@ export class CaptchaService {
 		if (response == null) {
 			throw new CaptchaError(captchaErrorCodes.noResponseProvided, 'testcaptcha-failed: no response provided');
 		}
-
-		const success = response === 'testcaptcha-passed';
-
-		if (!success) {
+		if (response !== 'testcaptcha-passed') {
 			throw new CaptchaError(captchaErrorCodes.verificationFailed, 'testcaptcha-failed');
 		}
 	}
@@ -199,190 +133,89 @@ export class CaptchaService {
 	@bindThis
 	public async get(): Promise<CaptchaSetting> {
 		const meta = await this.metaService.fetch(true);
-
-		let provider: CaptchaProvider;
-		switch (true) {
-			case meta.enableHcaptcha: {
-				provider = 'hcaptcha';
-				break;
-			}
-			case meta.enableMcaptcha: {
-				provider = 'mcaptcha';
-				break;
-			}
-			case meta.enableRecaptcha: {
-				provider = 'recaptcha';
-				break;
-			}
-			case meta.enableTurnstile: {
-				provider = 'turnstile';
-				break;
-			}
-			case meta.enableTestcaptcha: {
-				provider = 'testcaptcha';
-				break;
-			}
-			default: {
-				provider = 'none';
-				break;
-			}
-		}
-
+		const provider = PROVIDER_META_FLAGS.find(([key]) => Boolean(meta[key]))?.[1] ?? 'none';
 		return {
-			provider: provider,
-			hcaptcha: {
-				siteKey: meta.hcaptchaSiteKey,
-				secretKey: meta.hcaptchaSecretKey,
-			},
-			mcaptcha: {
-				siteKey: meta.mcaptchaSitekey,
-				secretKey: meta.mcaptchaSecretKey,
-				instanceUrl: meta.mcaptchaInstanceUrl,
-			},
-			recaptcha: {
-				siteKey: meta.recaptchaSiteKey,
-				secretKey: meta.recaptchaSecretKey,
-			},
-			turnstile: {
-				siteKey: meta.turnstileSiteKey,
-				secretKey: meta.turnstileSecretKey,
-			},
+			provider,
+			hcaptcha: { siteKey: meta.hcaptchaSiteKey, secretKey: meta.hcaptchaSecretKey },
+			mcaptcha: { siteKey: meta.mcaptchaSitekey, secretKey: meta.mcaptchaSecretKey, instanceUrl: meta.mcaptchaInstanceUrl },
+			recaptcha: { siteKey: meta.recaptchaSiteKey, secretKey: meta.recaptchaSecretKey },
+			turnstile: { siteKey: meta.turnstileSiteKey, secretKey: meta.turnstileSecretKey },
 		};
 	}
 
 	@bindThis
 	public async save(
 		provider: CaptchaProvider,
-		params?: {
-			sitekey?: string | null;
-			secret?: string | null;
-			instanceUrl?: string | null;
-			captchaResult?: string | null;
-		},
+		params?: { sitekey?: string | null; secret?: string | null; instanceUrl?: string | null; captchaResult?: string | null },
 	): Promise<CaptchaSaveResult> {
 		if (!supportedCaptchaProviders.includes(provider)) {
-			return {
-				success: false,
-				error: new CaptchaError(captchaErrorCodes.invalidProvider, `Invalid captcha provider: ${provider}`),
-			};
+			return { success: false, error: new CaptchaError(captchaErrorCodes.invalidProvider, `Invalid captcha provider: ${provider}`) };
 		}
-
-		const operation = {
-			none: async () => {
-				await this.updateMeta(provider, params);
-			},
-			hcaptcha: async () => {
-				if (!params?.secret || !params.captchaResult) {
-					throw new CaptchaError(captchaErrorCodes.invalidParameters, 'hcaptcha-failed: secret and captureResult are required');
-				}
-
-				await this.verifyHcaptcha(params.secret, params.captchaResult);
-				await this.updateMeta(provider, params);
-			},
-			mcaptcha: async () => {
+		const verify = async () => {
+			if (provider === 'none') return;
+			if (provider === 'testcaptcha') {
+				if (!params?.captchaResult) throw new CaptchaError(captchaErrorCodes.invalidParameters, 'testcaptcha-failed: captureResult are required');
+				await this.verifyTestcaptcha(params.captchaResult);
+			} else if (provider === 'mcaptcha') {
 				if (!params?.secret || !params.sitekey || !params.instanceUrl || !params.captchaResult) {
 					throw new CaptchaError(captchaErrorCodes.invalidParameters, 'mcaptcha-failed: secret, sitekey, instanceUrl and captureResult are required');
 				}
-
 				await this.verifyMcaptcha(params.secret, params.sitekey, params.instanceUrl, params.captchaResult);
-				await this.updateMeta(provider, params);
-			},
-			recaptcha: async () => {
+			} else {
 				if (!params?.secret || !params.captchaResult) {
-					throw new CaptchaError(captchaErrorCodes.invalidParameters, 'recaptcha-failed: secret and captureResult are required');
+					throw new CaptchaError(captchaErrorCodes.invalidParameters, `${provider}-failed: secret and captureResult are required`);
 				}
+				await this.verifyStandard(provider, provider === 'hcaptcha' ? 'https://hcaptcha.com/siteverify' : provider === 'recaptcha' ? 'https://www.recaptcha.net/recaptcha/api/siteverify' : 'https://challenges.cloudflare.com/turnstile/v0/siteverify', params.secret, params.captchaResult);
+			}
+		};
 
-				await this.verifyRecaptcha(params.secret, params.captchaResult);
-				await this.updateMeta(provider, params);
-			},
-			turnstile: async () => {
-				if (!params?.secret || !params.captchaResult) {
-					throw new CaptchaError(captchaErrorCodes.invalidParameters, 'turnstile-failed: secret and captureResult are required');
-				}
-
-				await this.verifyTurnstile(params.secret, params.captchaResult);
-				await this.updateMeta(provider, params);
-			},
-			testcaptcha: async () => {
-				if (!params?.captchaResult) {
-					throw new CaptchaError(captchaErrorCodes.invalidParameters, 'turnstile-failed: captureResult are required');
-				}
-
-				await this.verifyTestcaptcha(params.captchaResult);
-				await this.updateMeta(provider, params);
-			},
-		}[provider];
-
-		return operation()
-			.then(() => ({ success: true }) as CaptchaSaveSuccess)
-			.catch(err => {
-				this.logger.info(err);
-				const error = err instanceof CaptchaError
-					? err
-					: new CaptchaError(captchaErrorCodes.unknown, `unknown error: ${err}`);
-				return {
-					success: false,
-					error,
-				};
-			});
+		try {
+			await verify();
+			await this.updateMeta(provider, params);
+			return { success: true };
+		} catch (err) {
+			if (err instanceof Error) this.logger.info(err);
+			else this.logger.info(String(err));
+			return { success: false, error: err instanceof CaptchaError ? err : new CaptchaError(captchaErrorCodes.unknown, `unknown error: ${err}`) };
+		}
 	}
 
 	@bindThis
 	private async updateMeta(
 		provider: CaptchaProvider,
-		params?: {
-			sitekey?: string | null;
-			secret?: string | null;
-			instanceUrl?: string | null;
-		},
+		params?: { sitekey?: string | null; secret?: string | null; instanceUrl?: string | null },
 	) {
-		const metaPartial: Partial<
-			Pick<
-				MiMeta,
-				('enableHcaptcha' | 'hcaptchaSiteKey' | 'hcaptchaSecretKey') |
-				('enableMcaptcha' | 'mcaptchaSitekey' | 'mcaptchaSecretKey' | 'mcaptchaInstanceUrl') |
-				('enableRecaptcha' | 'recaptchaSiteKey' | 'recaptchaSecretKey') |
-				('enableTurnstile' | 'turnstileSiteKey' | 'turnstileSecretKey') |
-				('enableTestcaptcha')
-			>
-		> = {
+		const metaPartial: Partial<Pick<
+			MiMeta,
+			'enableHcaptcha' | 'hcaptchaSiteKey' | 'hcaptchaSecretKey' |
+			'enableMcaptcha' | 'mcaptchaSitekey' | 'mcaptchaSecretKey' | 'mcaptchaInstanceUrl' |
+			'enableRecaptcha' | 'recaptchaSiteKey' | 'recaptchaSecretKey' |
+			'enableTurnstile' | 'turnstileSiteKey' | 'turnstileSecretKey' |
+			'enableTestcaptcha'
+		>> = {
 			enableHcaptcha: provider === 'hcaptcha',
 			enableMcaptcha: provider === 'mcaptcha',
 			enableRecaptcha: provider === 'recaptcha',
 			enableTurnstile: provider === 'turnstile',
 			enableTestcaptcha: provider === 'testcaptcha',
 		};
-
-		const updateIfNotUndefined = <K extends keyof typeof metaPartial>(key: K, value: typeof metaPartial[K]) => {
-			if (value !== undefined) {
-				metaPartial[key] = value;
-			}
+		const setIfDefined = <K extends keyof typeof metaPartial>(k: K, v: typeof metaPartial[K]) => {
+			if (v !== undefined) metaPartial[k] = v;
 		};
-		switch (provider) {
-			case 'hcaptcha': {
-				updateIfNotUndefined('hcaptchaSiteKey', params?.sitekey);
-				updateIfNotUndefined('hcaptchaSecretKey', params?.secret);
-				break;
-			}
-			case 'mcaptcha': {
-				updateIfNotUndefined('mcaptchaSitekey', params?.sitekey);
-				updateIfNotUndefined('mcaptchaSecretKey', params?.secret);
-				updateIfNotUndefined('mcaptchaInstanceUrl', params?.instanceUrl);
-				break;
-			}
-			case 'recaptcha': {
-				updateIfNotUndefined('recaptchaSiteKey', params?.sitekey);
-				updateIfNotUndefined('recaptchaSecretKey', params?.secret);
-				break;
-			}
-			case 'turnstile': {
-				updateIfNotUndefined('turnstileSiteKey', params?.sitekey);
-				updateIfNotUndefined('turnstileSecretKey', params?.secret);
-				break;
-			}
+		if (provider === 'hcaptcha') {
+			setIfDefined('hcaptchaSiteKey', params?.sitekey);
+			setIfDefined('hcaptchaSecretKey', params?.secret);
+		} else if (provider === 'mcaptcha') {
+			setIfDefined('mcaptchaSitekey', params?.sitekey);
+			setIfDefined('mcaptchaSecretKey', params?.secret);
+			setIfDefined('mcaptchaInstanceUrl', params?.instanceUrl);
+		} else if (provider === 'recaptcha') {
+			setIfDefined('recaptchaSiteKey', params?.sitekey);
+			setIfDefined('recaptchaSecretKey', params?.secret);
+		} else if (provider === 'turnstile') {
+			setIfDefined('turnstileSiteKey', params?.sitekey);
+			setIfDefined('turnstileSecretKey', params?.secret);
 		}
-
 		await this.metaService.update(metaPartial);
 	}
 }
-
