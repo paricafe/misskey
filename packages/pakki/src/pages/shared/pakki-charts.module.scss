@@ -74,6 +74,12 @@
 	stroke-dasharray: 3 3;
 }
 
+.zeroLine {
+	stroke: var(--MI_THEME-fg);
+	stroke-opacity: 0.22;
+	stroke-width: 1;
+}
+
 .guideLine {
 	stroke: var(--MI_THEME-fg);
 	stroke-opacity: 0.25;

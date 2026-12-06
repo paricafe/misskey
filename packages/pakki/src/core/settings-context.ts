@@ -126,6 +126,7 @@ export type PakkiSettingsHostBridge = {
 	langs: readonly (readonly [string, string])[];
 	navbarItems: Readonly<Record<string, { title: string; icon: string }>>;
 	loadSettingsSearchIndex: () => Promise<readonly PakkiSettingsSearchIndexItem[]>;
+	loadAdminSearchIndex?: () => Promise<readonly PakkiSettingsSearchIndexItem[]>;
 	suggestReload: () => void;
 	unisonReload: (path?: string) => void;
 	signout: (showWaiting?: boolean) => Promise<void>;

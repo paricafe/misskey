@@ -114,12 +114,31 @@ const explicitFallbackTsx: Record<string, unknown> = {
 		chars: ({ count }: { readonly count: string | number }) => `${count} chars`,
 		files: ({ count }: { readonly count: string | number }) => `${count} files`,
 	},
+	_customEmojisManager: {
+		_local: {
+			_list: {
+				confirmDeleteEmojisDescription: ({ count }: { readonly count: string | number }) => `Delete ${count} emojis?`,
+				confirmUpdateEmojisDescription: ({ count }: { readonly count: string | number }) => `Update ${count} emojis?`,
+			},
+			_register: {
+				confirmRegisterEmojisDescription: ({ count }: { readonly count: string | number }) => `Register up to ${count} emojis?`,
+			},
+		},
+		_remote: {
+			confirmImportEmojisDescription: ({ count }: { readonly count: string | number }) => `Import ${count} emojis?`,
+		},
+	},
 	_dialog: {
 		charactersExceeded: ({ current, max }: { readonly current: string | number; readonly max: string | number }) => `${current} / ${max}`,
 		charactersBelow: ({ current, min }: { readonly current: string | number; readonly min: string | number }) => `${current} / ${min}`,
 	},
 	_drafts: {
 		postTo: ({ channel }: { readonly channel: string | number }) => `Post to ${channel}`,
+	},
+	_gridComponent: {
+		_error: {
+			patternNotMatch: ({ pattern }: { readonly pattern: string | number }) => `Does not match ${pattern}`,
+		},
 	},
 	_notification: {
 		exportOfXCompleted: ({ x }: { readonly x: string | number }) => `Export of ${x} completed`,
@@ -139,6 +158,16 @@ const explicitFallbackTsx: Record<string, unknown> = {
 	},
 	_qr: {
 		shareTitle: ({ name, acct }: { readonly name: string | number; readonly acct: string | number }) => `${name} (${acct})`,
+	},
+	_role: {
+		_options: {
+			maxFileSize_caption2: ({ max }: { readonly max: string | number }) => `Max ${max} MB`,
+			uploadableFileTypes_caption2: ({ x }: { readonly x: string | number }) => `Warning: ${x}`,
+		},
+	},
+	_serverSettings: {
+		appIconDescription: ({ host }: { readonly host: string | number }) => `App icon for ${host}`,
+		appIconResolutionMustBe: ({ resolution }: { readonly resolution: string | number }) => `Resolution must be ${resolution}`,
 	},
 	_signup: {
 		emailSent: ({ email }: { readonly email: string | number }) => `Confirmation email sent to ${email}`,
@@ -167,6 +196,8 @@ const explicitFallbackTsx: Record<string, unknown> = {
 	nNotes: ({ n }: { readonly n: string | number }) => `${n} notes`,
 	nUsers: ({ n }: { readonly n: string | number }) => `${n} users`,
 	nUsersMentioned: ({ n }: { readonly n: string | number }) => `${n}`,
+	nUsersRead: ({ n }: { readonly n: string | number }) => `${n} read`,
+	newPasswordIs: ({ password }: { readonly password: string | number }) => `New password: ${password}`,
 	noteOf: ({ user }: { readonly user: string | number }) => `Note by ${user}`,
 	poweredByMisskeyDescription: ({ name }: { readonly name: string | number }) => `${name} is powered by Misskey`,
 	reactAreYouSure: ({ emoji }: { readonly emoji: string | number }) => `React with "${emoji}"?`,
@@ -175,11 +206,14 @@ const explicitFallbackTsx: Record<string, unknown> = {
 	rejectFollowRequestConfirm: ({ name }: { readonly name: string | number }) => `Reject follow request from ${name}?`,
 	remainingN: ({ n }: { readonly n: string | number }) => `Remaining: ${n}`,
 	removeAreYouSure: ({ x }: { readonly x: string | number }) => `Remove "${x}"?`,
+	thereAreNChanges: ({ n }: { readonly n: string | number }) => `${n} changes`,
 	translatedFrom: ({ x }: { readonly x: string | number }) => `Translated from ${x}`,
+	typeToConfirm: ({ x }: { readonly x: string | number }) => `Type "${x}" to confirm`,
 	unfollowConfirm: ({ name }: { readonly name: string | number }) => `Unfollow ${name}?`,
 	unmuteX: ({ x }: { readonly x: string | number }) => `Unmute ${x}?`,
 	uploadNFiles: ({ n }: { readonly n: string | number }) => `Upload ${n} files`,
 	voteConfirm: ({ choice }: { readonly choice: string | number }) => `Vote for "${choice}"?`,
+	welcomeBackWithName: ({ name }: { readonly name: string | number }) => `Welcome back, ${name}`,
 	withNFiles: ({ n }: { readonly n: string | number }) => `${n} files`,
 	yearsOld: ({ age }: { readonly age: string | number }) => `(${age})`,
 };

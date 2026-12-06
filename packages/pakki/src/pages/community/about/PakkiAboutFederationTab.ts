@@ -3,13 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import type * as Misskey from 'misskey-js';
-import { pakkiApiGet } from '../../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
-import { usePakkiMfmContext } from '../../../mfm/mfm-context.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiFormSplit } from '../../../ui/PakkiFormPrimitives.js';
@@ -17,7 +15,7 @@ import { PakkiInput } from '../../../ui/PakkiInput.js';
 import { PakkiLoading } from '../../../ui/PakkiLoading.js';
 import { PakkiSelect } from '../../../ui/PakkiSelect.js';
 import type { PakkiSelectItem } from '../../../ui/PakkiSelect.js';
-import { PakkiMiniChart } from '../../shared/PakkiCharts.js';
+import { getPakkiInstanceStatusText, PakkiInstanceCardMini } from '../../shared/PakkiInstanceCardMini.js';
 import { PakkiResult } from '../../shared/PakkiResult.js';
 import { usePakkiPaginator } from '../../shared/use-pakki-paginator.js';
 import styles from '../pakki-community.module.scss';
@@ -46,14 +44,6 @@ type FederationSort =
 	| '+firstRetrievedAt'
 	| '-firstRetrievedAt';
 
-function getInstanceStatusText(instance: Misskey.entities.FederationInstance): string {
-	if (instance.isSuspended) return 'Suspended';
-	if (instance.isBlocked) return 'Blocked';
-	if (instance.isSilenced) return 'Silenced';
-	if (instance.isNotResponding) return 'Error';
-	return 'Alive';
-}
-
 function getStateFlags(state: FederationState): Record<string, boolean> {
 	switch (state) {
 		case 'federating':
@@ -73,66 +63,6 @@ function getStateFlags(state: FederationState): Record<string, boolean> {
 		default:
 			return {};
 	}
-}
-
-function InstanceCardMini({ instance }: { instance: Misskey.entities.FederationInstance }) {
-	const mfmCtx = usePakkiMfmContext();
-	const [chartValues, setChartValues] = useState<number[] | null>(null);
-
-	useEffect(() => {
-		let cancelled = false;
-		void pakkiApiGet<Misskey.entities.ChartsInstanceResponse>('charts/instance', {
-			host: instance.host,
-			limit: 17,
-			span: 'day',
-		}).then((res) => {
-			if (cancelled) return;
-			const received = Array.isArray(res?.requests?.received) ? res.requests.received.slice(1) : [];
-			setChartValues(received);
-		}).catch(() => {});
-		return () => {
-			cancelled = true;
-		};
-	}, [instance.host]);
-
-	const iconSrc = useMemo(() => {
-		if (instance.iconUrl) {
-			return mfmCtx?.getProxiedImageUrl ? mfmCtx.getProxiedImageUrl(instance.iconUrl, 'preview') : instance.iconUrl;
-		}
-		if (instance.faviconUrl) {
-			return mfmCtx?.getProxiedImageUrl ? mfmCtx.getProxiedImageUrl(instance.faviconUrl, 'preview') : instance.faviconUrl;
-		}
-		return '/client-assets/dummy.png';
-	}, [instance.faviconUrl, instance.iconUrl, mfmCtx]);
-
-	return h('div', {
-		className: cx(
-			styles.instanceCard,
-			instance.isNotResponding && styles.instanceCardYellow,
-			instance.isBlocked && styles.instanceCardRed,
-			instance.isSuspended && styles.instanceCardGray,
-			instance.isSilenced && styles.instanceCardBlue,
-		),
-		'data-pakki-instance-card': instance.host,
-	},
-	h('img', {
-		src: iconSrc,
-		alt: '',
-		loading: 'lazy',
-		className: styles.instanceCardIcon,
-	}),
-	h('div', { className: styles.instanceCardBody },
-		h('span', { className: styles.instanceCardHost }, instance.name ?? instance.host),
-		h('span', { className: cx('_monospace', styles.instanceCardSub) },
-			h('b', null, instance.host),
-			` / ${instance.softwareName || '?'} ${instance.softwareVersion ?? ''}`,
-		),
-	),
-	chartValues && h(PakkiMiniChart, {
-		src: chartValues,
-		className: styles.instanceCardChart,
-	}),
-	);
 }
 
 export function PakkiAboutFederationTab() {
@@ -226,7 +156,7 @@ export function PakkiAboutFederationTab() {
 								return h('a', {
 									key: inst.id,
 									href,
-									title: `Status: ${getInstanceStatusText(inst)}`,
+									title: `Status: ${getPakkiInstanceStatusText(inst)}`,
 									className: styles.federationLink,
 									onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => {
 										if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey && ev.button === 0 && bridge) {
@@ -234,7 +164,7 @@ export function PakkiAboutFederationTab() {
 											bridge.actions.navigate(href);
 										}
 									},
-								}, h(InstanceCardMini, { instance: inst }));
+								}, h(PakkiInstanceCardMini, { instance: inst }));
 							}),
 						),
 						paginator.canFetchOlder && h('div', { style: { display: 'flex', justifyContent: 'center' } },

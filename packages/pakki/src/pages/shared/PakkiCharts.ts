@@ -100,6 +100,20 @@ export type PakkiLineChartProps = {
 	height?: number;
 	emptyText?: string;
 	formatValue?: (value: number) => string;
+	allowNegative?: boolean;
+	absTickLabels?: boolean;
+	hideXAxis?: boolean;
+	hideLegend?: boolean;
+	className?: string;
+};
+
+export type PakkiBarChartProps = {
+	series: readonly PakkiLineChartSeries[];
+	loading?: boolean;
+	height?: number;
+	emptyText?: string;
+	formatValue?: (value: number) => string;
+	hideLegend?: boolean;
 	className?: string;
 };
 
@@ -113,6 +127,10 @@ export function PakkiLineChart({
 	height = 240,
 	emptyText,
 	formatValue = defaultFormatNumber,
+	allowNegative = false,
+	absTickLabels = false,
+	hideXAxis = false,
+	hideLegend = false,
 	className,
 }: PakkiLineChartProps) {
 	const [hiddenKeys, setHiddenKeys] = useState<ReadonlySet<string>>(() => new Set());
@@ -129,15 +147,23 @@ export function PakkiLineChart({
 		[hiddenKeys, series],
 	);
 
-	const maxVal = useMemo(() => {
+	const { minVal, maxVal } = useMemo(() => {
 		let peak = 0;
+		let trough = 0;
 		for (const item of visibleSeries) {
 			for (const pt of item.points) {
 				if (pt.value > peak) peak = pt.value;
+				if (allowNegative && pt.value < trough) trough = pt.value;
 			}
 		}
-		return peak > 0 ? peak : 1;
-	}, [visibleSeries]);
+		if (!allowNegative) {
+			return { minVal: 0, maxVal: peak > 0 ? peak : 1 };
+		}
+		if (peak === 0 && trough === 0) {
+			return { minVal: -1, maxVal: 1 };
+		}
+		return { minVal: trough, maxVal: peak };
+	}, [allowNegative, visibleSeries]);
 
 	if (loading) {
 		return h(PakkiLoading);
@@ -147,18 +173,23 @@ export function PakkiLineChart({
 	}
 
 	const vbWidth = 640;
-	const vbHeight = Math.max(160, height);
+	const vbHeight = Math.max(120, height);
 	const padLeft = 44;
 	const padRight = 14;
 	const padTop = 14;
-	const padBottom = 26;
+	const padBottom = hideXAxis ? 10 : 26;
 	const plotW = vbWidth - padLeft - padRight;
 	const plotH = vbHeight - padTop - padBottom;
+	const valSpan = Math.max(1e-6, maxVal - minVal);
 
 	const xForIndex = (idx: number, total: number): number => (
 		total <= 1 ? padLeft + (plotW / 2) : padLeft + ((idx / (total - 1)) * plotW)
 	);
-	const yForValue = (val: number): number => padTop + ((1 - Math.max(0, Math.min(1, val / maxVal))) * plotH);
+	const yForValue = (val: number): number => {
+		const norm = (val - minVal) / valSpan;
+		return padTop + ((1 - Math.max(0, Math.min(1, norm))) * plotH);
+	};
+	const zeroLineY = yForValue(0);
 
 	const toggleSeries = (key: string) => {
 		setHiddenKeys((prev) => {
@@ -185,7 +216,7 @@ export function PakkiLineChart({
 	const endLabel = refSeries?.points[refSeries.points.length - 1]?.label ?? '';
 
 	return h('div', { className: cx(styles.chartRoot, className), 'data-pakki-line-chart': 'true' },
-		series.length > 1 && h('div', { className: styles.legendRow },
+		!hideLegend && series.length > 1 && h('div', { className: styles.legendRow },
 			...series.map((s, idx) => {
 				const color = s.color ?? DEFAULT_PALETTE[idx % DEFAULT_PALETTE.length];
 				const hidden = hiddenKeys.has(s.key);
@@ -226,9 +257,10 @@ export function PakkiLineChart({
 				}),
 			),
 			...[0, 0.25, 0.5, 0.75, 1].map((step) => {
+				const rawTick = minVal + (valSpan * step);
 				const y = padTop + ((1 - step) * plotH);
-				const tickVal = Math.round(maxVal * step);
-				return svgTag('g', { key: step },
+				const tickVal = Math.round(absTickLabels ? Math.abs(rawTick) : rawTick);
+				return svgTag('g', { key: `y_${step}` },
 					svgTag('line', { x1: padLeft, x2: vbWidth - padRight, y1: y, y2: y, className: styles.gridLine }),
 					svgTag('text', {
 						x: padLeft - 6,
@@ -238,9 +270,16 @@ export function PakkiLineChart({
 					}, formatValue(tickVal)),
 				);
 			}),
-			startLabel && svgTag('text', { x: padLeft, y: vbHeight - 6, textAnchor: 'start', className: styles.axisText }, startLabel),
-			midLabel && maxPoints > 2 && svgTag('text', { x: padLeft + (plotW / 2), y: vbHeight - 6, textAnchor: 'middle', className: styles.axisText }, midLabel),
-			endLabel && maxPoints > 1 && svgTag('text', { x: vbWidth - padRight, y: vbHeight - 6, textAnchor: 'end', className: styles.axisText }, endLabel),
+			allowNegative && svgTag('line', {
+				x1: padLeft,
+				x2: vbWidth - padRight,
+				y1: zeroLineY,
+				y2: zeroLineY,
+				className: styles.zeroLine,
+			}),
+			!hideXAxis && startLabel && svgTag('text', { x: padLeft, y: vbHeight - 6, textAnchor: 'start', className: styles.axisText }, startLabel),
+			!hideXAxis && midLabel && maxPoints > 2 && svgTag('text', { x: padLeft + (plotW / 2), y: vbHeight - 6, textAnchor: 'middle', className: styles.axisText }, midLabel),
+			!hideXAxis && endLabel && maxPoints > 1 && svgTag('text', { x: vbWidth - padRight, y: vbHeight - 6, textAnchor: 'end', className: styles.axisText }, endLabel),
 			...visibleSeries.map((s, idx) => {
 				const color = s.color ?? DEFAULT_PALETTE[idx % DEFAULT_PALETTE.length];
 				const coords = s.points.map((pt, pIdx) => ({
@@ -248,7 +287,7 @@ export function PakkiLineChart({
 					y: yForValue(pt.value),
 				}));
 				const linePts = coords.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ');
-				const baseLineY = padTop + plotH;
+				const baseLineY = allowNegative ? zeroLineY : padTop + plotH;
 				const areaPts = coords.length > 0
 					? `${coords[0]!.x.toFixed(1)},${baseLineY} ${linePts} ${coords[coords.length - 1]!.x.toFixed(1)},${baseLineY}`
 					: '';
@@ -278,6 +317,167 @@ export function PakkiLineChart({
 				y1: padTop,
 				y2: padTop + plotH,
 				className: styles.guideLine,
+			}),
+			),
+		),
+		activeIdx != null && h('div', { className: styles.readoutCard, 'aria-live': 'polite' },
+			h('span', { className: styles.readoutLabel }, refSeries?.points[activeIdx]?.label ?? ''),
+			...visibleSeries.map((s, idx) => {
+				const color = s.color ?? DEFAULT_PALETTE[idx % DEFAULT_PALETTE.length];
+				const val = s.points[activeIdx]?.value ?? 0;
+				return h('span', { key: s.key, className: styles.readoutItem },
+					h('span', { className: styles.legendSwatch, style: { background: color } }),
+					h('span', null, `${s.label}: ${formatValue(absTickLabels ? Math.abs(val) : val)}`),
+				);
+			}),
+		),
+	);
+}
+
+export function PakkiBarChart({
+	series,
+	loading = false,
+	height = 220,
+	emptyText,
+	formatValue = defaultFormatNumber,
+	hideLegend = false,
+	className,
+}: PakkiBarChartProps) {
+	const [hiddenKeys, setHiddenKeys] = useState<ReadonlySet<string>>(() => new Set());
+	const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+
+	const maxPoints = useMemo(
+		() => series.reduce((acc, s) => Math.max(acc, s.points.length), 0),
+		[series],
+	);
+
+	const visibleSeries = useMemo(
+		() => series.filter((s) => !hiddenKeys.has(s.key)),
+		[hiddenKeys, series],
+	);
+
+	const maxVal = useMemo(() => {
+		let peak = 0;
+		for (const item of visibleSeries) {
+			for (const pt of item.points) {
+				if (pt.value > peak) peak = pt.value;
+			}
+		}
+		return peak > 0 ? peak : 1;
+	}, [visibleSeries]);
+
+	if (loading) {
+		return h(PakkiLoading);
+	}
+	if (series.length === 0 || maxPoints === 0) {
+		return h('div', { className: styles.emptyBox }, emptyText ?? pakkiI18n.ts.nothing);
+	}
+
+	const vbWidth = 640;
+	const vbHeight = Math.max(140, height);
+	const padLeft = 44;
+	const padRight = 14;
+	const padTop = 14;
+	const padBottom = 26;
+	const plotW = vbWidth - padLeft - padRight;
+	const plotH = vbHeight - padTop - padBottom;
+	const groupWidth = plotW / maxPoints;
+	const seriesCount = Math.max(1, visibleSeries.length);
+	const innerWidth = Math.max(4, groupWidth * 0.72);
+	const barGap = seriesCount > 1 ? 2 : 0;
+	const barWidth = Math.max(2, (innerWidth - ((seriesCount - 1) * barGap)) / seriesCount);
+
+	const toggleSeries = (key: string) => {
+		setHiddenKeys((prev) => {
+			const next = new Set(prev);
+			if (next.has(key)) next.delete(key);
+			else next.add(key);
+			return next;
+		});
+	};
+
+	const handlePointerMove = (ev: ReactPointerEvent<SVGSVGElement>) => {
+		const rect = ev.currentTarget.getBoundingClientRect();
+		if (rect.width <= 0 || maxPoints === 0) return;
+		const relX = ((ev.clientX - rect.left) / rect.width) * vbWidth;
+		const ratio = Math.max(0, Math.min(0.9999, (relX - padLeft) / plotW));
+		setHoverIndex(Math.min(maxPoints - 1, Math.max(0, Math.floor(ratio * maxPoints))));
+	};
+
+	const activeIdx = hoverIndex != null ? Math.min(maxPoints - 1, Math.max(0, hoverIndex)) : null;
+	const refSeries = series[0];
+	const labelStride = Math.max(1, Math.ceil(maxPoints / 7));
+
+	return h('div', { className: cx(styles.chartRoot, className), 'data-pakki-bar-chart': 'true' },
+		!hideLegend && series.length > 1 && h('div', { className: styles.legendRow },
+			...series.map((s, idx) => {
+				const color = s.color ?? DEFAULT_PALETTE[idx % DEFAULT_PALETTE.length];
+				const hidden = hiddenKeys.has(s.key);
+				return h('button', {
+					key: s.key,
+					type: 'button',
+					className: cx(styles.legendBtn, hidden && styles.legendBtnHidden),
+					'aria-pressed': !hidden,
+					onClick: () => toggleSeries(s.key),
+				},
+				h('span', { className: styles.legendSwatch, style: { background: color } }),
+				h('span', null, s.label),
+				);
+			}),
+		),
+		h('div', { className: styles.svgWrap },
+			h('svg', {
+				viewBox: `0 0 ${vbWidth} ${vbHeight}`,
+				className: styles.lineSvg,
+				role: 'img',
+				onPointerMove: handlePointerMove,
+				onPointerLeave: () => setHoverIndex(null),
+			},
+			...[0, 0.25, 0.5, 0.75, 1].map((step) => {
+				const y = padTop + ((1 - step) * plotH);
+				return svgTag('g', { key: `y_${step}` },
+					svgTag('line', { x1: padLeft, x2: vbWidth - padRight, y1: y, y2: y, className: styles.gridLine }),
+					svgTag('text', { x: padLeft - 6, y: y + 4, textAnchor: 'end', className: styles.axisText }, formatValue(Math.round(maxVal * step))),
+				);
+			}),
+			activeIdx != null && svgTag('rect', {
+				x: padLeft + (activeIdx * groupWidth),
+				y: padTop,
+				width: groupWidth,
+				height: plotH,
+				fill: 'var(--MI_THEME-accent)',
+				fillOpacity: 0.08,
+			}),
+			...Array.from({ length: maxPoints }, (_, pointIdx) => {
+				const groupStart = padLeft + (pointIdx * groupWidth) + ((groupWidth - innerWidth) / 2);
+				const showLabel = pointIdx % labelStride === 0 || pointIdx === maxPoints - 1;
+				return svgTag('g', { key: `grp_${pointIdx}` },
+					...visibleSeries.map((s, sIdx) => {
+						const color = s.color ?? DEFAULT_PALETTE[sIdx % DEFAULT_PALETTE.length];
+						const rawVal = Math.max(0, s.points[pointIdx]?.value ?? 0);
+						const barH = (rawVal / maxVal) * plotH;
+						const x = groupStart + (sIdx * (barWidth + barGap));
+						const y = padTop + (plotH - barH);
+						return svgTag('rect', {
+							key: s.key,
+							x,
+							y,
+							width: barWidth,
+							height: Math.max(0, barH),
+							rx: Math.min(3, barWidth / 2),
+							fill: color,
+							fillOpacity: activeIdx === null || activeIdx === pointIdx ? 0.92 : 0.65,
+						});
+					}),
+					showLabel && refSeries?.points[pointIdx]?.label
+						? svgTag('text', {
+							x: padLeft + (pointIdx * groupWidth) + (groupWidth / 2),
+							y: vbHeight - 6,
+							textAnchor: 'middle',
+							className: styles.axisText,
+						}, refSeries.points[pointIdx]!.label)
+						: null,
+				);
 			}),
 			),
 		),

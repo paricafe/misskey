@@ -12,4 +12,6 @@ export * from './PakkiPaginationControl.js';
 export * from './PakkiNotesTimeline.js';
 export * from './PakkiStreamingNotesTimeline.js';
 export * from './PakkiUserCard.js';
+export * from './PakkiInstanceCardMini.js';
+export * from './PakkiAdPreview.js';
 export * from './PakkiCharts.js';

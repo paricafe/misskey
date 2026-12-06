@@ -144,6 +144,7 @@ export function createFrontendPakkiSettingsBridge(): FrontendPakkiSettingsBridge
 		: null;
 
 	let cachedSearchIndexPromise: Promise<readonly PakkiSettingsSearchIndexItem[]> | null = null;
+	let cachedAdminSearchIndexPromise: Promise<readonly PakkiSettingsSearchIndexItem[]> | null = null;
 
 	const getNavbarItemsMap = (): Readonly<Record<string, { title: string; icon: string }>> => {
 		const mapped: Record<string, { title: string; icon: string }> = {};
@@ -309,6 +310,14 @@ export function createFrontendPakkiSettingsBridge(): FrontendPakkiSettingsBridge
 				});
 			}
 			return cachedSearchIndexPromise;
+		},
+		loadAdminSearchIndex: () => {
+			if (!cachedAdminSearchIndexPromise) {
+				cachedAdminSearchIndexPromise = import('search-index:admin').then(({ searchIndexes }) => (
+					genSearchIndexes(searchIndexes)
+				));
+			}
+			return cachedAdminSearchIndexPromise;
 		},
 		suggestReload: () => {
 			suggestReload();

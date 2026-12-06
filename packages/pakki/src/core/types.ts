@@ -95,6 +95,8 @@ export type PakkiUserSummary = {
 	followersCount: number;
 	isAdmin?: boolean;
 	isModerator?: boolean;
+	canManageCustomEmojis?: boolean;
+	canManageAvatarDecorations?: boolean;
 	chatAvailable: boolean;
 	chatAvailability?: 'available' | 'readonly' | 'unavailable';
 	hasUnreadNotification: boolean;
@@ -169,6 +171,9 @@ export type PakkiSnapshot = {
 	serverRules?: readonly string[];
 	tosUrl?: string | null;
 	privacyPolicyUrl?: string | null;
+	providesTarball?: boolean;
+	maintainerEmail?: string | null;
+	customEmojisCount?: number;
 	captcha?: PakkiCaptchaConfig;
 };
 
@@ -355,7 +360,7 @@ export type PakkiBridgeActions = {
 	triggerConfetti?: (options?: { duration?: number }) => void;
 	claimAchievement?: (name: string) => void;
 	triggerHaptic?: () => void;
-	invalidateCache?: (name: 'userLists' | 'clips' | 'antennas' | 'favoritedClips' | 'favoritedChannels') => void;
+	invalidateCache?: (name: 'userLists' | 'clips' | 'antennas' | 'favoritedClips' | 'favoritedChannels' | 'roles') => void;
 	getServerContextClip?: (clipId: string) => Misskey.entities.Clip | null;
 	loginWithToken?: (token: string, redirect?: string) => Promise<void>;
 	refreshInstanceMeta?: (force?: boolean) => Promise<Misskey.entities.MetaDetailed>;

@@ -38,10 +38,10 @@ type EditingDecorationState = {
 	offsetY: number;
 };
 
-function groupDecorationsByCategory(
-	decorations: readonly AvatarDecorationCatalogItem[],
-): Array<[string, AvatarDecorationCatalogItem[]]> {
-	const grouped = new Map<string, AvatarDecorationCatalogItem[]>();
+export function groupDecorationsByCategory<T extends { category?: string | null }>(
+	decorations: readonly T[],
+): Array<[string, T[]]> {
+	const grouped = new Map<string, T[]>();
 	for (const item of decorations) {
 		const category = item.category ?? '';
 		const bucket = grouped.get(category);

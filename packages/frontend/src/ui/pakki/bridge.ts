@@ -67,6 +67,7 @@ import {
 	clipsCache,
 	favoritedChannelsCache,
 	favoritedClipsCache,
+	rolesCache,
 	userListsCache,
 } from '@/cache.js';
 import { clearCache } from '@/utility/clear-cache.js';
@@ -158,6 +159,8 @@ export function createPakkiBridge(options: {
 					followersCount: $i.followersCount,
 					isAdmin: Boolean($i.isAdmin),
 					isModerator: Boolean($i.isModerator),
+					canManageCustomEmojis: Boolean($i.policies.canManageCustomEmojis),
+					canManageAvatarDecorations: Boolean($i.policies.canManageAvatarDecorations),
 					chatAvailable: canAccessDirectMessages($i, instance.federation),
 					chatAvailability: $i.policies.chatAvailability,
 					hasUnreadNotification: Boolean($i.hasUnreadNotification),
@@ -228,6 +231,8 @@ export function createPakkiBridge(options: {
 			serverRules: instance.serverRules ?? [],
 			tosUrl: instance.tosUrl ?? null,
 			privacyPolicyUrl: instance.privacyPolicyUrl ?? null,
+			providesTarball: Boolean(instance.providesTarball),
+			maintainerEmail: instance.maintainerEmail ?? null,
 			captcha: {
 				enableHcaptcha: Boolean(instance.enableHcaptcha),
 				hcaptchaSiteKey: instance.hcaptchaSiteKey ?? null,
@@ -861,6 +866,9 @@ export function createPakkiBridge(options: {
 					return;
 				case 'favoritedChannels':
 					favoritedChannelsCache.delete();
+					return;
+				case 'roles':
+					rolesCache.delete();
 					return;
 			}
 		},

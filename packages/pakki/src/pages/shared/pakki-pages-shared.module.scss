@@ -405,6 +405,12 @@
 	text-overflow: ellipsis;
 }
 
+.userMiniChart {
+	width: 50px;
+	height: 30px;
+	flex-shrink: 0;
+}
+
 /* ============================================================
  * PakkiUserList (1:1 MkUserList)
  * ============================================================ */

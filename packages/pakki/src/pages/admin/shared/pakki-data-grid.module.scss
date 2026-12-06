@@ -1,0 +1,119 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.gridWrap {
+	width: 100%;
+	overflow: auto;
+	border: 1px solid var(--MI_THEME-divider);
+	border-radius: 10px;
+	background: var(--MI_THEME-panel);
+}
+
+.gridTable {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 0.86rem;
+	font-variant-numeric: tabular-nums;
+}
+
+.gridTh {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	padding: 8px 10px;
+	text-align: left;
+	font-weight: 700;
+	white-space: nowrap;
+	background: var(--MI_THEME-bg);
+	border-bottom: 1px solid var(--MI_THEME-divider);
+	border-right: 1px solid var(--MI_THEME-divider);
+
+	&:last-child {
+		border-right: none;
+	}
+}
+
+.gridRow {
+	border-bottom: 1px solid var(--MI_THEME-divider);
+
+	&:last-child {
+		border-bottom: none;
+	}
+}
+
+.gridRowDirty {
+	background: color-mix(in srgb, var(--MI_THEME-accent) 7%, transparent);
+}
+
+.gridRowError {
+	background: color-mix(in srgb, var(--MI_THEME-error, #ef4444) 8%, transparent);
+}
+
+.gridTd {
+	padding: 5px 8px;
+	border-right: 1px solid var(--MI_THEME-divider);
+	vertical-align: middle;
+	min-width: 90px;
+	max-width: 260px;
+	cursor: cell;
+
+	&:last-child {
+		border-right: none;
+	}
+}
+
+.gridTdSelected {
+	outline: 2px solid var(--MI_THEME-accent);
+	outline-offset: -2px;
+}
+
+.gridTdError {
+	outline: 2px solid var(--MI_THEME-error, #ef4444);
+	outline-offset: -2px;
+}
+
+.gridCellInput {
+	width: 100%;
+	min-width: 80px;
+	padding: 4px 6px;
+	border-radius: 6px;
+	border: 1px solid var(--MI_THEME-divider);
+	background: var(--MI_THEME-bg);
+	color: var(--MI_THEME-fg);
+	font: inherit;
+	box-sizing: border-box;
+}
+
+.gridThumb {
+	width: 32px;
+	height: 32px;
+	object-fit: contain;
+	display: block;
+}
+
+.gridCustomBtn {
+	width: 100%;
+	text-align: left;
+	padding: 4px 6px;
+	border-radius: 6px;
+	border: 1px solid transparent;
+	background: transparent;
+	color: var(--MI_THEME-fg);
+	font: inherit;
+	cursor: pointer;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+
+	&:hover {
+		border-color: var(--MI_THEME-divider);
+	}
+}
+
+.gridErrNote {
+	margin-top: 2px;
+	font-size: 0.75rem;
+	color: var(--MI_THEME-error, #ef4444);
+}

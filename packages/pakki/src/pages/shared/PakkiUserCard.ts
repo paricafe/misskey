@@ -8,7 +8,7 @@ import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 're
 import type * as Misskey from 'misskey-js';
 import { host as configHost } from '@@/js/config.js';
 import { acct as formatSharedAcct, userPage } from '@@/js/user.js';
-import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
+import { connectPakkiChannel, pakkiApi, pakkiApiGet } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiAcct } from '../../mfm/PakkiAcct.js';
@@ -22,6 +22,7 @@ import { cx, h } from '../../shell/h.js';
 import { PakkiAvatar } from '../../ui/PakkiAvatar.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
+import { PakkiMiniChart } from './PakkiCharts.js';
 import { PakkiResult } from './PakkiResult.js';
 import type { PakkiPaginatorHandle } from './use-pakki-paginator.js';
 import styles from './pakki-pages-shared.module.scss';
@@ -442,6 +443,9 @@ export type PakkiUserCardMiniProps = {
 	sub?: ReactNode;
 	children?: ReactNode;
 	link?: boolean;
+	withChart?: boolean;
+	href?: string;
+	title?: string;
 	className?: string;
 	style?: CSSProperties;
 	onClick?: (ev: ReactMouseEvent<HTMLElement>) => void;
@@ -453,14 +457,38 @@ export function PakkiUserCardMini({
 	sub,
 	children,
 	link = false,
+	withChart = false,
+	href: hrefOverride,
+	title,
 	className,
 	style,
 	onClick,
 	onNavigate,
 }: PakkiUserCardMiniProps) {
 	const bridge = useOptionalPakkiBridge();
-	const href = userPage(user);
+	const href = hrefOverride ?? userPage(user);
 	const subContent = sub ?? children ?? h('span', { className: '_monospace' }, `@${formatSharedAcct(user)}`);
+	const [chartValues, setChartValues] = useState<number[] | null>(null);
+
+	useEffect(() => {
+		if (!withChart) {
+			setChartValues(null);
+			return undefined;
+		}
+		let cancelled = false;
+		void pakkiApiGet<Misskey.entities.ChartsUserNotesResponse>('charts/user/notes', {
+			userId: user.id,
+			limit: 17,
+			span: 'day',
+		}).then((res) => {
+			if (cancelled) return;
+			const inc = Array.isArray(res?.inc) ? res.inc.slice(1) : [];
+			setChartValues(inc);
+		}).catch(() => {});
+		return () => {
+			cancelled = true;
+		};
+	}, [user.id, withChart]);
 
 	const body = [
 		h(PakkiAvatar, {
@@ -473,11 +501,17 @@ export function PakkiUserCardMini({
 			h('span', { className: styles.userMiniName }, h(PakkiUserName, { user })),
 			h('span', { className: styles.userMiniSub }, subContent),
 		),
+		withChart && chartValues && h(PakkiMiniChart, {
+			key: 'chart',
+			src: chartValues,
+			className: styles.userMiniChart,
+		}),
 	];
 
 	if (link) {
 		return h('a', {
 			href,
+			title,
 			className: cx(styles.userMiniRoot, styles.userMiniClickable, className),
 			style,
 			'data-pakki-user-card-mini': user.id,
@@ -496,6 +530,7 @@ export function PakkiUserCardMini({
 	}
 
 	return h('div', {
+		title,
 		className: cx(styles.userMiniRoot, onClick && styles.userMiniClickable, className),
 		style,
 		'data-pakki-user-card-mini': user.id,

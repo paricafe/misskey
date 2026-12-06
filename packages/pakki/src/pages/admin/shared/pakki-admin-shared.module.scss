@@ -1,0 +1,346 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/* Foldable section (sticky divider header matching MkFoldableSection) */
+.foldableRoot {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.foldableHeader {
+	position: sticky;
+	top: var(--MI-stickyTop, 0px);
+	z-index: 2;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	padding: 8px 4px;
+	border: none;
+	border-bottom: 1px solid var(--MI_THEME-divider);
+	background: var(--MI_THEME-bg);
+	color: var(--MI_THEME-fg);
+	font-size: 0.95rem;
+	font-weight: 700;
+	text-align: left;
+	cursor: pointer;
+	transition: opacity 140ms var(--pakki-ease-out, ease-out);
+
+	&:hover {
+		opacity: 0.85;
+	}
+}
+
+.foldableTitle {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.foldableCaret {
+	font-size: 1rem;
+	opacity: 0.7;
+	transition: transform 180ms var(--pakki-ease-out, ease-out);
+}
+
+.foldableCaretOpen {
+	transform: rotate(180deg);
+}
+
+.foldableBody {
+	padding-top: 12px;
+	min-width: 0;
+}
+
+/* Number diff */
+.numberDiffPositive {
+	color: var(--MI_THEME-success, #22c55e);
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+}
+
+.numberDiffNegative {
+	color: var(--MI_THEME-error, #ef4444);
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+}
+
+.numberDiffNeutral {
+	opacity: 0.65;
+	font-variant-numeric: tabular-nums;
+}
+
+/* Event timeline (MkTl 3-column layout) */
+.tlList {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.tlSeparator {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin: 10px 0 6px 56px;
+	padding: 3px 10px;
+	border-radius: 999px;
+	background: var(--MI_THEME-panel);
+	border: 1px solid var(--MI_THEME-divider);
+	font-size: 0.78rem;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	color: var(--pakki-fg-muted, var(--MI_THEME-fg));
+	width: max-content;
+}
+
+.tlRow {
+	display: grid;
+	grid-template-columns: 36px 14px minmax(0, 1fr);
+	gap: 8px;
+	align-items: start;
+	padding: 6px 0;
+	min-width: 0;
+}
+
+.tlLeft {
+	display: flex;
+	justify-content: center;
+	padding-top: 2px;
+}
+
+.tlAxis {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	align-self: stretch;
+}
+
+.tlDot {
+	width: 10px;
+	height: 10px;
+	border-radius: 999px;
+	background: var(--MI_THEME-accent);
+	border: 2px solid var(--MI_THEME-bg);
+	box-sizing: border-box;
+	margin-top: 6px;
+	flex-shrink: 0;
+}
+
+.tlLine {
+	width: 2px;
+	flex: 1 1 auto;
+	min-height: 14px;
+	margin-top: 4px;
+	background: var(--MI_THEME-divider);
+}
+
+.tlRight {
+	min-width: 0;
+}
+
+/* Code diff viewer */
+.codeDiffWrap {
+	overflow: auto;
+	border-radius: 8px;
+	border: 1px solid var(--MI_THEME-divider);
+	background: var(--MI_THEME-panel);
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	font-size: 12px;
+	line-height: 1.5;
+	font-variant-numeric: tabular-nums;
+}
+
+.codeDiffLine {
+	display: grid;
+	grid-template-columns: 38px 38px 18px minmax(0, 1fr);
+	gap: 6px;
+	padding: 1px 10px;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+.codeDiffAdd {
+	background: color-mix(in srgb, var(--MI_THEME-success, #22c55e) 14%, transparent);
+}
+
+.codeDiffDel {
+	background: color-mix(in srgb, var(--MI_THEME-error, #ef4444) 14%, transparent);
+}
+
+.codeDiffHunk {
+	padding: 4px 10px;
+	color: var(--pakki-fg-muted, var(--MI_THEME-fg));
+	background: color-mix(in srgb, var(--MI_THEME-fg) 4%, transparent);
+	font-size: 11px;
+}
+
+.codeDiffNum {
+	text-align: right;
+	opacity: 0.55;
+	user-select: none;
+}
+
+/* Form footer */
+.formFooter {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 10px 14px;
+	border-radius: 10px;
+	background: var(--MI_THEME-panel);
+	border: 1px solid var(--MI_THEME-divider);
+}
+
+.formFooterSticky {
+	position: sticky;
+	bottom: var(--MI-minBottomSpacing, 12px);
+	z-index: 5;
+	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+}
+
+.formFooterStatus {
+	font-size: 0.88rem;
+	font-weight: 600;
+	color: var(--MI_THEME-accent);
+	font-variant-numeric: tabular-nums;
+}
+
+.formFooterActions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-left: auto;
+}
+
+/* Paging buttons & Sort order pills */
+.pagingBar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+}
+
+.pagingBtn {
+	min-width: 34px;
+	height: 34px;
+	padding: 0 10px;
+	border-radius: 8px;
+	border: 1px solid var(--MI_THEME-divider);
+	background: var(--MI_THEME-panel);
+	color: var(--MI_THEME-fg);
+	font-variant-numeric: tabular-nums;
+	cursor: pointer;
+	transition: background-color 140ms var(--pakki-ease-out, ease-out), border-color 140ms var(--pakki-ease-out, ease-out);
+
+	&:hover:not(:disabled) {
+		border-color: var(--MI_THEME-accent);
+	}
+
+	&:disabled {
+		opacity: 0.45;
+		cursor: default;
+	}
+}
+
+.pagingBtnActive {
+	background: var(--MI_THEME-accent);
+	color: var(--MI_THEME-fgOnAccent, #fff);
+	border-color: var(--MI_THEME-accent);
+}
+
+.sortEditorRow {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.sortPill {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 8px;
+	border-radius: 999px;
+	background: var(--MI_THEME-panel);
+	border: 1px solid var(--MI_THEME-divider);
+	font-size: 0.85rem;
+}
+
+.sortPillBtn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	background: transparent;
+	border: none;
+	color: inherit;
+	padding: 0;
+	cursor: pointer;
+	font: inherit;
+}
+
+/* Modals (role picker & system webhook editor) */
+.dialogBody {
+	padding: 16px;
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.dialogFooter {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 8px;
+	padding: 12px 16px;
+	border-top: 1px solid var(--MI_THEME-divider);
+}
+
+.roleList {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	max-height: 300px;
+	overflow-y: auto;
+}
+
+.roleRow {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	padding: 8px 10px;
+	border-radius: 8px;
+	border: 1px solid var(--MI_THEME-divider);
+	background: var(--MI_THEME-panel);
+	color: var(--MI_THEME-fg);
+	text-align: left;
+	cursor: pointer;
+}
+
+.roleRowSelected {
+	border-color: var(--MI_THEME-accent);
+	background: color-mix(in srgb, var(--MI_THEME-accent) 10%, var(--MI_THEME-panel));
+}
+
+.webhookEventRow {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.foldableHeader,
+	.foldableCaret,
+	.pagingBtn {
+		transition: none;
+	}
+}
