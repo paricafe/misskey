@@ -24,7 +24,10 @@ type AccountWithToken = Misskey.entities.MeDetailed & { token: string };
 export async function initializeAccountStorage() {
 	await store.ready;
 	const state = await get(ACCOUNT_DEVICE_STATE_KEY);
-	const legacyAccounts = await readLegacyStoredAccounts(get, host);
+	const rawLegacy = await get('accounts');
+	const legacyAccounts = rawLegacy !== undefined
+		? await readLegacyStoredAccounts(async () => rawLegacy, host)
+		: [];
 	const knownIds = new Set(prefer.s.accounts.filter(([accountHost]) => accountHost === host).map(([, user]) => user.id));
 	const missingLegacyEntries = legacyAccounts
 		.filter(account => state?.accountTokens == null || knownIds.has(account.id))
@@ -37,7 +40,9 @@ export async function initializeAccountStorage() {
 		});
 	}
 	if (state?.accountHost !== host) await store.set('accountHost', host);
-	await del('accounts');
+	if (rawLegacy !== undefined) {
+		await del('accounts');
+	}
 }
 
 export async function getAccounts(): Promise<{

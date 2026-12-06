@@ -29,13 +29,6 @@ export type RouteDef = RouteDefWithComponent | RouteDefWithRedirect;
 
 export type RouterFlag = 'forcePage';
 
-type ParsedPath = (string | {
-	name: string;
-	startsWith?: string;
-	wildcard?: boolean;
-	optional?: boolean;
-})[];
-
 export type RouterEvents = {
 	change: (ctx: {
 		beforeFullPath: string;
@@ -179,33 +172,107 @@ function buildFullPath(args: {
 	return fullPath;
 }
 
-function parsePath(path: string): ParsedPath {
-	const res = [] as ParsedPath;
+type CompiledSegment =
+	| { kind: 'static'; value: string }
+	| { kind: 'wildcard'; name: string; optional: boolean }
+	| { kind: 'param'; name: string; startsWith?: string; startsWithLen: number; optional: boolean };
 
-	path = path.substring(1);
+type CompiledRoute = {
+	route: RouteDef;
+	order: number;
+	segments: CompiledSegment[];
+	children: CompiledRouteTable | null;
+};
 
-	for (const part of path.split('/')) {
-		if (part.includes(':')) {
-			const prefix = part.substring(0, part.indexOf(':'));
-			const placeholder = part.substring(part.indexOf(':') + 1);
+type CompiledRouteTable = {
+	byFirst: Map<string, CompiledRoute[]>;
+	dynamic: CompiledRoute[];
+};
+
+function compileSegments(path: string): CompiledSegment[] {
+	const res: CompiledSegment[] = [];
+	const trimmed = path.startsWith('/') ? path.substring(1) : path;
+	if (trimmed.length === 0) return res;
+
+	const rawParts = trimmed.split('/');
+	for (let i = 0; i < rawParts.length; i++) {
+		const part = rawParts[i];
+		if (part.length === 0) continue;
+		const colonIdx = part.indexOf(':');
+		if (colonIdx !== -1) {
+			const prefix = part.substring(0, colonIdx);
+			const placeholder = part.substring(colonIdx + 1);
 			const wildcard = placeholder.includes('(*)');
 			const optional = placeholder.endsWith('?');
-			res.push({
-				name: placeholder.replace('(*)', '').replace('?', ''),
-				startsWith: prefix !== '' ? prefix : undefined,
-				wildcard,
-				optional,
-			});
-		} else if (part.length !== 0) {
-			res.push(part);
+			const name = placeholder.replace('(*)', '').replace('?', '');
+			if (wildcard) {
+				res.push({ kind: 'wildcard', name, optional });
+			} else {
+				res.push({
+					kind: 'param',
+					name,
+					startsWith: prefix !== '' ? prefix : undefined,
+					startsWithLen: prefix.length,
+					optional,
+				});
+			}
+		} else {
+			res.push({ kind: 'static', value: part });
 		}
 	}
 
 	return res;
 }
 
+function compileRouteTable(routes: RouteDef[]): CompiledRouteTable {
+	const byFirst = new Map<string, CompiledRoute[]>();
+	const dynamic: CompiledRoute[] = [];
+
+	for (let i = 0; i < routes.length; i++) {
+		const route = routes[i];
+		const segments = compileSegments(route.path);
+		const children = route.children ? compileRouteTable(route.children) : null;
+		const compiled: CompiledRoute = {
+			route,
+			order: i,
+			segments,
+			children,
+		};
+
+		const first = segments[0];
+		if (first && first.kind === 'static') {
+			let list = byFirst.get(first.value);
+			if (!list) {
+				list = [];
+				byFirst.set(first.value, list);
+			}
+			list.push(compiled);
+		} else {
+			dynamic.push(compiled);
+		}
+	}
+
+	return { byFirst, dynamic };
+}
+
+function splitNonEmptyPathParts(path: string): string[] {
+	const parts: string[] = [];
+	const len = path.length;
+	let start = 0;
+	while (start < len) {
+		const slash = path.indexOf('/', start);
+		if (slash === -1) {
+			if (start < len) parts.push(path.substring(start));
+			break;
+		}
+		if (slash > start) parts.push(path.substring(start, slash));
+		start = slash + 1;
+	}
+	return parts;
+}
+
 export class Nirax<DEF extends RouteDef[]> extends EventEmitter<RouterEvents> {
-	private routes: DEF;
+	private compiledRoutes: CompiledRouteTable;
 	public current: PathResolvedResult;
 	public currentRef: ShallowRef<PathResolvedResult>;
 	public currentRoute: ShallowRef<RouteDef>;
@@ -218,7 +285,7 @@ export class Nirax<DEF extends RouteDef[]> extends EventEmitter<RouterEvents> {
 	constructor(routes: DEF, currentFullPath: Nirax<DEF>['currentFullPath'], isLoggedIn: boolean, notFoundPageComponent: Component) {
 		super();
 
-		this.routes = routes;
+		this.compiledRoutes = compileRouteTable(routes);
 		this.current = this.resolve(currentFullPath)!;
 		this.currentRef = shallowRef(this.current);
 		this.currentRoute = shallowRef(this.current.route);
@@ -248,13 +315,17 @@ export class Nirax<DEF extends RouteDef[]> extends EventEmitter<RouterEvents> {
 		let queryString: string | null = null;
 		let hash: string | null = null;
 		if (path[0] === '/') path = path.substring(1);
-		if (path.includes('#')) {
-			hash = path.substring(path.indexOf('#') + 1);
-			path = path.substring(0, path.indexOf('#'));
+
+		const hashIdx = path.indexOf('#');
+		if (hashIdx !== -1) {
+			hash = path.substring(hashIdx + 1);
+			path = path.substring(0, hashIdx);
 		}
-		if (path.includes('?')) {
-			queryString = path.substring(path.indexOf('?') + 1);
-			path = path.substring(0, path.indexOf('?'));
+
+		const queryIdx = path.indexOf('?');
+		if (queryIdx !== -1) {
+			queryString = path.substring(queryIdx + 1);
+			path = path.substring(0, queryIdx);
 		}
 
 		const _parsedRoute = {
@@ -263,107 +334,151 @@ export class Nirax<DEF extends RouteDef[]> extends EventEmitter<RouterEvents> {
 			hash,
 		};
 
-		function check(routes: RouteDef[], _parts: string[]): PathResolvedResult | null {
-			forEachRouteLoop:
-			for (const route of routes) {
-				let parts = [..._parts];
-				const props = new Map<string, string>();
+		const _parts = splitNonEmptyPathParts(path);
+		const partsLen = _parts.length;
 
-				pathMatchLoop:
-				for (const p of parsePath(route.path)) {
-					if (typeof p === 'string') {
-						if (p === parts[0]) {
-							parts.shift();
-						} else {
-							continue forEachRouteLoop;
-						}
+		function matchSingle(compiled: CompiledRoute, startIdx: number): PathResolvedResult | null {
+			const segments = compiled.segments;
+			let idx = startIdx;
+			let capKeys: string[] | null = null;
+			let capVals: string[] | null = null;
+
+			for (let i = 0; i < segments.length; i++) {
+				const seg = segments[i];
+				if (seg.kind === 'static') {
+					if (idx < partsLen && seg.value === _parts[idx]) {
+						idx++;
 					} else {
-						if (!parts[0] && !p.optional) {
-							continue forEachRouteLoop;
+						return null;
+					}
+				} else {
+					const hasPart = idx < partsLen;
+					if (!hasPart && !seg.optional) {
+						return null;
+					}
+					if (seg.kind === 'wildcard') {
+						if (hasPart) {
+							const rest = idx === 0 && partsLen === 1
+								? _parts[0]
+								: _parts.slice(idx).join('/');
+							(capKeys ??= []).push(seg.name);
+							(capVals ??= []).push(safeURIDecode(rest));
+							idx = partsLen;
 						}
-						if (p.wildcard) {
-							if (parts.length !== 0) {
-								props.set(p.name, safeURIDecode(parts.join('/')));
-								parts = [];
-							}
-							break pathMatchLoop;
-						} else {
-							if (p.startsWith) {
-								if (!parts[0] || !parts[0].startsWith(p.startsWith)) continue forEachRouteLoop;
+						break;
+					} else if (seg.startsWith !== undefined) {
+						if (!hasPart || !_parts[idx].startsWith(seg.startsWith)) {
+							return null;
+						}
+						(capKeys ??= []).push(seg.name);
+						(capVals ??= []).push(safeURIDecode(_parts[idx].substring(seg.startsWithLen)));
+						idx++;
+					} else {
+						if (hasPart) {
+							(capKeys ??= []).push(seg.name);
+							(capVals ??= []).push(safeURIDecode(_parts[idx]));
+						}
+						idx++;
+					}
+				}
+			}
 
-								props.set(p.name, safeURIDecode(parts[0].substring(p.startsWith.length)));
-								parts.shift();
-							} else {
-								if (parts[0]) {
-									props.set(p.name, safeURIDecode(parts[0]));
-								}
-								parts.shift();
-							}
+			const route = compiled.route;
+			if (idx >= partsLen) {
+				const props = new Map<string, string>();
+				if (capKeys && capVals) {
+					for (let k = 0; k < capKeys.length; k++) {
+						props.set(capKeys[k], capVals[k]);
+					}
+				}
+
+				if (compiled.children) {
+					const child = checkTable(compiled.children, partsLen);
+					if (child) {
+						return {
+							route,
+							props,
+							child,
+							_parsedRoute,
+						};
+					}
+					return null;
+				}
+
+				if (route.hash != null && hash != null) {
+					props.set(route.hash, safeURIDecode(hash));
+				}
+
+				if (route.query != null && queryString != null) {
+					const params = new URLSearchParams(queryString);
+					for (const [qKey, qVal] of params) {
+						const as = route.query[qKey];
+						if (as != null) {
+							props.set(as, safeURIDecode(qVal));
 						}
 					}
 				}
 
-				if (parts.length === 0) {
-					if (route.children) {
-						const child = check(route.children, []);
-						if (child) {
-							return {
-								route,
-								props,
-								child,
-								_parsedRoute,
-							};
-						} else {
-							continue forEachRouteLoop;
+				return {
+					route,
+					props,
+					_parsedRoute,
+				};
+			} else if (compiled.children) {
+				const child = checkTable(compiled.children, idx);
+				if (child) {
+					const props = new Map<string, string>();
+					if (capKeys && capVals) {
+						for (let k = 0; k < capKeys.length; k++) {
+							props.set(capKeys[k], capVals[k]);
 						}
 					}
-
-					if (route.hash != null && hash != null) {
-						props.set(route.hash, safeURIDecode(hash));
-					}
-
-					if (route.query != null && queryString != null) {
-						const queryObject = [...new URLSearchParams(queryString).entries()]
-							.reduce((obj, entry) => ({ ...obj, [entry[0]]: entry[1] }), {}) as Record<string, string>;
-
-						for (const q in route.query) {
-							const as = route.query[q];
-							if (queryObject[q] != null) {
-								props.set(as, safeURIDecode(queryObject[q]));
-							}
-						}
-					}
-
 					return {
 						route,
 						props,
+						child,
 						_parsedRoute,
 					};
-				} else {
-					if (route.children) {
-						const child = check(route.children, parts);
-						if (child) {
-							return {
-								route,
-								props,
-								child,
-								_parsedRoute,
-							};
-						} else {
-							continue forEachRouteLoop;
-						}
-					} else {
-						continue forEachRouteLoop;
-					}
 				}
 			}
 
 			return null;
 		}
 
-		const _parts = path.split('/').filter(part => part.length !== 0);
+		function checkTable(table: CompiledRouteTable, startIdx: number): PathResolvedResult | null {
+			const staticCandidates = startIdx < partsLen ? table.byFirst.get(_parts[startIdx]) : undefined;
+			const dynamicCandidates = table.dynamic;
+			if (!staticCandidates || staticCandidates.length === 0) {
+				for (let i = 0; i < dynamicCandidates.length; i++) {
+					const matched = matchSingle(dynamicCandidates[i], startIdx);
+					if (matched) return matched;
+				}
+				return null;
+			}
 
-		return check(this.routes, _parts);
+			let si = 0;
+			let di = 0;
+			const sLen = staticCandidates.length;
+			const dLen = dynamicCandidates.length;
+			while (si < sLen && di < dLen) {
+				const candidate = staticCandidates[si].order < dynamicCandidates[di].order
+					? staticCandidates[si++]
+					: dynamicCandidates[di++];
+				const matched = matchSingle(candidate, startIdx);
+				if (matched) return matched;
+			}
+			while (si < sLen) {
+				const matched = matchSingle(staticCandidates[si++], startIdx);
+				if (matched) return matched;
+			}
+			while (di < dLen) {
+				const matched = matchSingle(dynamicCandidates[di++], startIdx);
+				if (matched) return matched;
+			}
+			return null;
+		}
+
+		return checkTable(this.compiledRoutes, 0);
 	}
 
 	private resolveForNavigation(fullPath: string, _redirectCount = 0): PathResolvedResult {

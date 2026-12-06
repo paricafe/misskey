@@ -307,7 +307,7 @@ function flushPendingPrepends() {
 	pendingPrependNotes = [];
 
 	if (isTop() && !isPausingUpdate) {
-		paginator.unshiftItems(batch.length === 1 ? batch : batch.toReversed(), true);
+		paginator.unshiftItems(batch.length === 1 ? batch : batch.toReversed());
 	} else {
 		for (let i = 0; i < batch.length; i++) {
 			paginator.enqueue(batch[i]);

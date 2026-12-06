@@ -24,7 +24,6 @@ import { reloadChannel } from '@/utility/unison-reload.js';
 import { suggestReload } from '@/utility/reload-suggest.js';
 import { getUrlWithoutLoginId } from '@/utility/login-id.js';
 import { getAccountFromId } from '@/utility/get-account-from-id.js';
-import '@/ui/deck/deck-store.js';
 import { analytics, initAnalytics } from '@/analytics.js';
 import { miLocalStorage } from '@/local-storage.js';
 import { fetchCustomEmojisForBoot } from '@/custom-emojis.js';

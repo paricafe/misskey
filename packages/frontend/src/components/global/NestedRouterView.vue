@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <Suspense :timeout="0">
-	<component :is="currentPageComponent" :key="key" v-bind="Object.fromEntries(currentPageProps)"/>
+	<component :is="currentPageComponent" :key="key" v-bind="currentPagePropsObj"/>
 
 	<template #fallback>
 		<MkLoading/>
@@ -14,7 +14,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { inject, provide, ref, shallowRef } from 'vue';
+import { computed, inject, provide, ref, shallowRef } from 'vue';
 import type { Router } from '@/router.js';
 import type { PathResolvedResult } from '@/lib/nirax.js';
 import MkLoadingPage from '@/pages/_loading_.vue';
@@ -47,7 +47,8 @@ function resolveNested(current: PathResolvedResult, d = 0): PathResolvedResult |
 
 const current = resolveNested(router.current)!;
 const currentPageComponent = shallowRef('component' in current.route ? current.route.component : MkLoadingPage);
-const currentPageProps = ref(current.props);
+const currentPageProps = shallowRef(current.props);
+const currentPagePropsObj = computed(() => Object.fromEntries(currentPageProps.value));
 const key = ref(router.getCurrentFullPath());
 
 router.useListener('change', ({ resolved }) => {

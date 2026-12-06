@@ -14,5 +14,6 @@ const boot = subBootPaths.some(path => window.location.pathname === path || wind
 const icons = import.meta.env.DEV
 	? import('@tabler/icons-webfont/dist/tabler-icons.scss')
 	: import('icons-subsetter/built/tabler-icons-frontend.css');
-const [start] = await Promise.all([boot, icons]);
+void icons.catch(() => {});
+const start = await boot;
 await start();

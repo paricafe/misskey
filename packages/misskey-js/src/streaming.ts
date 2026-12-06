@@ -43,9 +43,9 @@ export interface IStream extends EventEmitter<StreamEvents> {
 export default class Stream extends EventEmitter<StreamEvents> implements IStream {
 	private stream: ReconnectingWebSocket;
 	public state: 'initializing' | 'reconnecting' | 'connected' = 'initializing';
-	private sharedConnectionPools: Pool[] = [];
-	private sharedConnections: SharedConnection[] = [];
-	private nonSharedConnections: NonSharedConnection[] = [];
+	private sharedConnectionPoolsByChannel = new Map<string, Pool>();
+	private sharedConnectionsById = new Map<string, SharedConnection[]>();
+	private nonSharedConnectionsById = new Map<string, NonSharedConnection>();
 	private idCounter = 0;
 
 	constructor(origin: string, user: { token: string; } | null, options?: {
@@ -103,34 +103,48 @@ export default class Stream extends EventEmitter<StreamEvents> implements IStrea
 	}
 
 	private useSharedConnection<C extends keyof Channels>(channel: C, name?: string): SharedConnection<Channels[C]> {
-		let pool = this.sharedConnectionPools.find(p => p.channel === channel);
+		let pool = this.sharedConnectionPoolsByChannel.get(channel);
 
 		if (pool == null) {
 			pool = new Pool(this, channel, this.genId());
-			this.sharedConnectionPools.push(pool);
+			this.sharedConnectionPoolsByChannel.set(channel, pool);
 		}
 
 		const connection = new SharedConnection<Channels[C]>(this, channel, pool, name);
-		this.sharedConnections.push(connection as unknown as SharedConnection);
+		const sharedConn = connection as unknown as SharedConnection;
+		const existing = this.sharedConnectionsById.get(pool.id);
+		if (existing) {
+			existing.push(sharedConn);
+		} else {
+			this.sharedConnectionsById.set(pool.id, [sharedConn]);
+		}
 		return connection;
 	}
 
 	public removeSharedConnection(connection: SharedConnection): void {
-		this.sharedConnections = this.sharedConnections.filter(c => c !== connection);
+		const list = this.sharedConnectionsById.get(connection.id);
+		if (!list) return;
+		const next = list.filter(c => c !== connection);
+		if (next.length > 0) {
+			this.sharedConnectionsById.set(connection.id, next);
+		} else {
+			this.sharedConnectionsById.delete(connection.id);
+		}
 	}
 
 	public removeSharedConnectionPool(pool: Pool): void {
-		this.sharedConnectionPools = this.sharedConnectionPools.filter(p => p !== pool);
+		this.sharedConnectionPoolsByChannel.delete(pool.channel);
 	}
 
 	private connectToChannel<C extends keyof Channels>(channel: C, params: Channels[C]['params']): NonSharedConnection<Channels[C]> {
-		const connection = new NonSharedConnection(this, channel, this.genId(), params);
-		this.nonSharedConnections.push(connection as unknown as NonSharedConnection);
+		const id = this.genId();
+		const connection = new NonSharedConnection(this, channel, id, params);
+		this.nonSharedConnectionsById.set(id, connection as unknown as NonSharedConnection);
 		return connection;
 	}
 
 	public disconnectToChannel(connection: NonSharedConnection): void {
-		this.nonSharedConnections = this.nonSharedConnections.filter(c => c !== connection);
+		this.nonSharedConnectionsById.delete(connection.id);
 	}
 
 	private onOpen(): void {
@@ -140,8 +154,8 @@ export default class Stream extends EventEmitter<StreamEvents> implements IStrea
 		this.emit('_connected_');
 
 		if (isReconnect) {
-			for (const p of this.sharedConnectionPools) p.connect();
-			for (const c of this.nonSharedConnections) c.connect();
+			for (const p of this.sharedConnectionPoolsByChannel.values()) p.connect();
+			for (const c of this.nonSharedConnectionsById.values()) c.connect();
 		}
 	}
 
@@ -157,21 +171,19 @@ export default class Stream extends EventEmitter<StreamEvents> implements IStrea
 
 		if (type === 'channel') {
 			const id = body.id;
-
-			let connections: Connection[];
-
-			connections = this.sharedConnections.filter(c => c.id === id);
-
-			if (connections.length === 0) {
-				const found = this.nonSharedConnections.find(c => c.id === id);
-				if (found) {
-					connections = [found];
+			const shared = this.sharedConnectionsById.get(id);
+			if (shared !== undefined && shared.length > 0) {
+				for (let i = 0; i < shared.length; i++) {
+					const c = shared[i];
+					c.emit(body.type, body.body);
+					c.inCount++;
 				}
-			}
-
-			for (const c of connections) {
-				c.emit(body.type, body.body);
-				c.inCount++;
+			} else {
+				const found = this.nonSharedConnectionsById.get(id);
+				if (found) {
+					found.emit(body.type, body.body);
+					found.inCount++;
+				}
 			}
 		} else {
 			this.emit(type, body);

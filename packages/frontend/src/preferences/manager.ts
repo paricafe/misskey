@@ -238,14 +238,14 @@ export class PreferencesManager extends EventEmitter<PreferencesManagerEvents> {
 		this.cloudReady = this.fetchCloudValues();
 	}
 
-	private rewriteRawState<K extends keyof PREF>(key: K, value: ValueOf<K>) {
-		const v = JSON.parse(JSON.stringify(value));
+	private rewriteRawState<K extends keyof PREF>(key: K, value: ValueOf<K>, clone = true) {
+		const v = clone ? deepClone(value) : value;
 		this.r[key].value = this.s[key] = v;
 	}
 
 	public commit<K extends keyof PREF>(key: K, value: ValueOf<K>) {
 		const currentAccount = this.currentAccount;
-		const v = JSON.parse(JSON.stringify(value));
+		const v = deepClone(value);
 
 		if (deepEqual(this.s[key], v)) {
 			if (_DEV_) console.log('(skip) prefer:commit', key, v);
@@ -254,7 +254,8 @@ export class PreferencesManager extends EventEmitter<PreferencesManagerEvents> {
 
 		if (_DEV_) console.log('prefer:commit', key, v);
 
-		this.rewriteRawState(key, v);
+		const oldValue = this.s[key];
+		this.rewriteRawState(key, v, false);
 
 		const record = this.getMatchedRecordOf(key);
 
@@ -263,7 +264,7 @@ export class PreferencesManager extends EventEmitter<PreferencesManagerEvents> {
 			this.emit('committed', {
 				key,
 				value: v,
-				oldValue: this.s[key],
+				oldValue,
 			});
 		};
 
@@ -353,6 +354,7 @@ export class PreferencesManager extends EventEmitter<PreferencesManagerEvents> {
 		}
 
 		const cloudValues = await this.io.cloudGetBulk({ needs });
+		let changed = false;
 
 		for (const _key in PREF_DEF) {
 			const key = _key as keyof PREF;
@@ -362,12 +364,15 @@ export class PreferencesManager extends EventEmitter<PreferencesManagerEvents> {
 				if (!deepEqual(cloudValue, record[1])) {
 					this.rewriteRawState(key, cloudValue);
 					record[1] = cloudValue;
+					changed = true;
 					if (_DEV_) console.log('cloud fetched', key, cloudValue);
 				}
 			}
 		}
 
-		this.save();
+		if (changed) {
+			this.save();
+		}
 		if (_DEV_) console.log('cloud fetch completed');
 	}
 

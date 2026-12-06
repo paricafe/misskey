@@ -45,6 +45,10 @@ class ThemeManager extends EventEmitter<ThemeManagerEvents> {
 		}
 	}
 
+	private appliedThemeProps = new Map<string, string>();
+	private appliedColorScheme: string | null = null;
+	private appliedHtmlThemeColor: string | null = null;
+
 	constructor() {
 		super();
 	}
@@ -60,7 +64,7 @@ class ThemeManager extends EventEmitter<ThemeManagerEvents> {
 		this._compiledTheme = compiled;
 
 		this._currentTheme = deepClone(this.theme);
-		this._currentCompiledTheme = deepClone(compiled);
+		this._currentCompiledTheme = { ...compiled };
 
 		this.applyTheme(!isInitialApply);
 	}
@@ -78,20 +82,23 @@ class ThemeManager extends EventEmitter<ThemeManagerEvents> {
 		this.isPreviewMode = false;
 
 		this._currentTheme = deepClone(this.theme);
-		this._currentCompiledTheme = deepClone(this.compiledTheme);
+		this._currentCompiledTheme = this.compiledTheme ? { ...this.compiledTheme } : null;
 
 		this.applyTheme();
 	}
 
 	private compile(theme: Theme) {
-		const _theme = deepClone(theme);
-
-		if (_theme.base != null) {
-			const base = [lightTheme, darkTheme].find(x => x.id === _theme.base);
-			if (base) _theme.props = Object.assign({}, base.props, _theme.props);
+		if (theme.base != null) {
+			const base = theme.base === darkTheme.id ? darkTheme : theme.base === lightTheme.id ? lightTheme : null;
+			if (base) {
+				return compile({
+					...theme,
+					props: { ...base.props, ...theme.props },
+				});
+			}
 		}
 
-		return compile(_theme);
+		return compile(theme);
 	}
 
 	private applyTheme(animate = true) {
@@ -127,26 +134,41 @@ class ThemeManager extends EventEmitter<ThemeManagerEvents> {
 	private updateAttributes() {
 		if (!this.currentTheme || !this.currentCompiledTheme) return;
 
+		const root = window.document.documentElement;
+		const rootStyle = root.style;
 		const colorScheme = this.currentTheme.base === 'dark' ? 'dark' : 'light';
-		window.document.documentElement.dataset.colorScheme = colorScheme;
-
-		for (const tag of window.document.head.children) {
-			if (tag.tagName === 'META' && tag.getAttribute('name') === 'theme-color') {
-				tag.setAttribute('content', this.currentCompiledTheme['htmlThemeColor']);
-				break;
-			}
+		if (this.appliedColorScheme !== colorScheme) {
+			root.dataset.colorScheme = colorScheme;
+			rootStyle.setProperty('color-scheme', colorScheme);
+			this.appliedColorScheme = colorScheme;
 		}
 
-		for (const key of themeProps) {
+		const nextHtmlThemeColor = this.currentCompiledTheme['htmlThemeColor'];
+		if (nextHtmlThemeColor !== this.appliedHtmlThemeColor) {
+			for (const tag of window.document.head.children) {
+				if (tag.tagName === 'META' && tag.getAttribute('name') === 'theme-color') {
+					tag.setAttribute('content', nextHtmlThemeColor);
+					break;
+				}
+			}
+			this.appliedHtmlThemeColor = nextHtmlThemeColor;
+		}
+
+		for (let i = 0; i < themeProps.length; i++) {
+			const key = themeProps[i];
 			const value = this.currentCompiledTheme[key];
-			if (value) {
-				window.document.documentElement.style.setProperty(`--MI_THEME-${key}`, value.toString());
-			} else {
-				window.document.documentElement.style.removeProperty(`--MI_THEME-${key}`);
+			const nextVal = value ? value.toString() : '';
+			const prevVal = this.appliedThemeProps.get(key) ?? '';
+			if (nextVal !== prevVal) {
+				if (nextVal !== '') {
+					rootStyle.setProperty(`--MI_THEME-${key}`, nextVal);
+					this.appliedThemeProps.set(key, nextVal);
+				} else {
+					rootStyle.removeProperty(`--MI_THEME-${key}`);
+					this.appliedThemeProps.delete(key);
+				}
 			}
 		}
-
-		window.document.documentElement.style.setProperty('color-scheme', colorScheme);
 
 		this.emit('themeChanging');
 	}

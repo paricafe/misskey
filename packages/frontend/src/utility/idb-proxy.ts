@@ -16,6 +16,8 @@ const PREFIX = 'idbfallback::';
 const hasIndexedDbApi = typeof window !== 'undefined' ? !!(window.indexedDB && typeof window.indexedDB.open === 'function') : true;
 let idbAvailable = hasIndexedDbApi;
 const writtenFallbackKeys = new Set<string>();
+const memoryCache = new Map<string, unknown>();
+const inFlightReads = new Map<string, Promise<unknown>>();
 
 if (!idbAvailable) {
 	console.error('indexedDB is unavailable. It will use localStorage.');
@@ -38,28 +40,55 @@ function handleIdbError(err: unknown): void {
 }
 
 export async function get(key: string) {
-	const fallbackKey = `${PREFIX}${key}` as const;
-	if (miLocalStorage.getItem(fallbackKey) !== null) {
-		return miLocalStorage.getItemAsJson(fallbackKey);
+	if (memoryCache.has(key)) {
+		return memoryCache.get(key);
 	}
-	if (idbAvailable) {
-		try {
-			return await iget(key);
-		} catch (err) {
-			handleIdbError(err);
+	const pending = inFlightReads.get(key);
+	if (pending) {
+		return pending;
+	}
+
+	const readPromise = (async () => {
+		const fallbackKey = `${PREFIX}${key}` as const;
+		if (miLocalStorage.getItem(fallbackKey) !== null) {
+			const val = miLocalStorage.getItemAsJson(fallbackKey);
+			memoryCache.set(key, val);
+			return val;
 		}
-	}
-	return miLocalStorage.getItemAsJson(fallbackKey);
+		if (idbAvailable) {
+			try {
+				const val = await iget(key);
+				memoryCache.set(key, val);
+				return val;
+			} catch (err) {
+				handleIdbError(err);
+			}
+		}
+		const hasFallback = miLocalStorage.getItem(fallbackKey) !== null;
+		const fallbackVal = miLocalStorage.getItemAsJson(fallbackKey);
+		if (hasFallback) {
+			memoryCache.set(key, fallbackVal);
+		}
+		return fallbackVal;
+	})().finally(() => {
+		inFlightReads.delete(key);
+	});
+
+	inFlightReads.set(key, readPromise);
+	return readPromise;
 }
 
 export async function set(key: string, val: any) {
 	const fallbackKey = `${PREFIX}${key}` as const;
 	let shouldClearStaleIdb = false;
+	memoryCache.delete(key);
+	inFlightReads.delete(key);
 	if (idbAvailable) {
 		try {
 			await iset(key, val);
 			writtenFallbackKeys.delete(fallbackKey);
 			miLocalStorage.removeItem(fallbackKey);
+			memoryCache.set(key, val);
 			return;
 		} catch (err) {
 			handleIdbError(err);
@@ -68,6 +97,7 @@ export async function set(key: string, val: any) {
 	}
 	miLocalStorage.setItemAsJson(fallbackKey, val);
 	writtenFallbackKeys.add(fallbackKey);
+	memoryCache.set(key, val);
 	if (shouldClearStaleIdb) {
 		try {
 			await idel(key);
@@ -77,6 +107,8 @@ export async function set(key: string, val: any) {
 }
 
 export async function del(key: string) {
+	memoryCache.delete(key);
+	inFlightReads.delete(key);
 	if (hasIndexedDbApi) {
 		try {
 			await idel(key);
@@ -89,6 +121,8 @@ export async function del(key: string) {
 }
 
 export async function clear() {
+	memoryCache.clear();
+	inFlightReads.clear();
 	if (hasIndexedDbApi) {
 		try {
 			await iclear();

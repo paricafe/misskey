@@ -29,8 +29,11 @@ export type Theme = {
 export type CompiledTheme = Record<string, string>;
 
 const MAX_THEME_REFERENCE_DEPTH = 8;
+const MAX_COMPILED_THEME_CACHE = 32;
 
 export const themeProps = Object.keys(lightTheme.props).filter(key => !key.startsWith('X'));
+const themePropsSet = new Set(themeProps);
+const compiledThemeCache = new Map<string, CompiledTheme>();
 
 export const getBuiltinThemes = () => Promise.all(
 	[
@@ -57,7 +60,18 @@ export const getBuiltinThemes = () => Promise.all(
 	].map(name => import(`@@/themes/${name}.json5`).then(({ default: _default }): Theme => _default)),
 );
 
-function getThemeReferenceColor(theme: Theme, key: string, stack: string[], depth: number): tinycolor.Instance {
+function getThemeReferenceColor(
+	theme: Theme,
+	key: string,
+	stack: string[],
+	depth: number,
+	resolvedCache: Map<string, tinycolor.Instance>,
+): tinycolor.Instance {
+	const cached = resolvedCache.get(key);
+	if (cached) {
+		return cached.clone();
+	}
+
 	if (depth >= MAX_THEME_REFERENCE_DEPTH) {
 		throw new Error('Theme reference limit exceeded');
 	}
@@ -71,27 +85,33 @@ function getThemeReferenceColor(theme: Theme, key: string, stack: string[], dept
 		throw new Error(`Theme references missing property: ${key}`);
 	}
 
-	return getColor(theme, nextValue, [...stack, key], depth + 1);
+	const resolved = getColor(theme, nextValue, [...stack, key], depth + 1, resolvedCache);
+	resolvedCache.set(key, resolved);
+	return resolved.clone();
 }
 
-function getColor(theme: Theme, val: string, stack: string[] = [], depth = 0): tinycolor.Instance {
+function getColor(
+	theme: Theme,
+	val: string,
+	stack: string[],
+	depth: number,
+	resolvedCache: Map<string, tinycolor.Instance>,
+): tinycolor.Instance {
 	if (val[0] === '@') {
-		return getThemeReferenceColor(theme, val.substring(1), stack, depth);
+		return getThemeReferenceColor(theme, val.substring(1), stack, depth, resolvedCache);
 	} else if (val[0] === '$') {
-		return getThemeReferenceColor(theme, val, stack, depth);
+		return getThemeReferenceColor(theme, val, stack, depth, resolvedCache);
 	} else if (val[0] === ':') {
 		if (depth >= MAX_THEME_REFERENCE_DEPTH) {
 			throw new Error('Theme reference limit exceeded');
 		}
 
-		const parts = val.split('<');
-		const funcTxt = parts.shift();
-		const argTxt = parts.shift();
-
-		if (funcTxt && argTxt) {
-			const func = funcTxt.substring(1);
-			const arg = parseFloat(argTxt);
-			const color = getColor(theme, parts.join('<'), stack, depth + 1);
+		const firstLt = val.indexOf('<');
+		const secondLt = firstLt >= 0 ? val.indexOf('<', firstLt + 1) : -1;
+		if (firstLt > 1 && secondLt > firstLt + 1) {
+			const func = val.substring(1, firstLt);
+			const arg = parseFloat(val.substring(firstLt + 1, secondLt));
+			const color = getColor(theme, val.substring(secondLt + 1), stack, depth + 1, resolvedCache);
 
 			switch (func) {
 				case 'darken': return color.darken(arg);
@@ -106,18 +126,43 @@ function getColor(theme: Theme, val: string, stack: string[] = [], depth = 0): t
 	return tinycolor(val);
 }
 
+function getThemeCacheKey(theme: Theme): string {
+	const keys = Object.keys(theme.props);
+	keys.sort();
+	let key = theme.id;
+	for (let i = 0; i < keys.length; i++) {
+		const k = keys[i];
+		key += `\0${k}=${theme.props[k]}`;
+	}
+	return key;
+}
+
 export function compile(theme: Theme): CompiledTheme {
-	const props = {} as CompiledTheme;
-
-	for (const [k, v] of Object.entries(theme.props)) {
-		if (k.startsWith('$')) continue;
-
-		props[k] = v.startsWith('"') ? v.replace(/^"\s*/, '') : genValue(getColor(theme, v));
+	const cacheKey = getThemeCacheKey(theme);
+	const cached = compiledThemeCache.get(cacheKey);
+	if (cached) {
+		compiledThemeCache.delete(cacheKey);
+		compiledThemeCache.set(cacheKey, cached);
+		return { ...cached };
 	}
 
-	return Object.fromEntries(
-		Object.entries(props).filter(([key]) => themeProps.includes(key)),
-	) as CompiledTheme;
+	const resolvedCache = new Map<string, tinycolor.Instance>();
+	const props = {} as CompiledTheme;
+
+	for (const k in theme.props) {
+		if (!Object.prototype.hasOwnProperty.call(theme.props, k)) continue;
+		if (k.startsWith('$') || !themePropsSet.has(k)) continue;
+
+		const v = theme.props[k];
+		props[k] = v.startsWith('"') ? v.replace(/^"\s*/, '') : genValue(getColor(theme, v, [], 0, resolvedCache));
+	}
+
+	if (compiledThemeCache.size >= MAX_COMPILED_THEME_CACHE) {
+		const oldest = compiledThemeCache.keys().next().value;
+		if (oldest !== undefined) compiledThemeCache.delete(oldest);
+	}
+	compiledThemeCache.set(cacheKey, props);
+	return { ...props };
 }
 
 function genValue(c: tinycolor.Instance): string {

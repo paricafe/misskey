@@ -59,6 +59,24 @@ export class HtmlTemplateService {
 		const cssFiles = new Set<string>();
 		const modulePreloads = new Set<string>();
 
+		function collectImports(imports: string[]) {
+			for (const importId of imports) {
+				if (seenChunkIds.has(importId)) continue;
+				seenChunkIds.add(importId);
+
+				const importedChunk = manifest[importId];
+				if (!importedChunk) continue;
+
+				if (importedChunk.css) {
+					importedChunk.css.forEach((css) => cssFiles.add(css));
+				}
+
+				if (importedChunk.imports != null && Array.isArray(importedChunk.imports)) {
+					collectImports(importedChunk.imports);
+				}
+			}
+		}
+
 		if (entryFile.css) {
 			entryFile.css.forEach((css) => cssFiles.add(css));
 		}
@@ -71,25 +89,26 @@ export class HtmlTemplateService {
 				}
 			}
 
-			function collectImports(imports: string[]) {
-				for (const importId of imports) {
-					if (seenChunkIds.has(importId)) continue;
-					seenChunkIds.add(importId);
+			collectImports(entryFile.imports);
+		}
 
-					const importedChunk = manifest[importId];
-					if (!importedChunk) continue;
-
-					if (importedChunk.css) {
-						importedChunk.css.forEach((css) => cssFiles.add(css));
-					}
-
-					if (importedChunk.imports != null && Array.isArray(importedChunk.imports)) {
-						collectImports(importedChunk.imports);
+		const mainBootChunk = manifest['src/boot/main-boot.ts'];
+		if (mainBootChunk) {
+			if (mainBootChunk.file) {
+				modulePreloads.add(mainBootChunk.file);
+			}
+			if (mainBootChunk.css) {
+				mainBootChunk.css.forEach((css) => cssFiles.add(css));
+			}
+			if (mainBootChunk.imports != null && Array.isArray(mainBootChunk.imports)) {
+				for (const importId of mainBootChunk.imports) {
+					const directChunk = manifest[importId];
+					if (directChunk?.file) {
+						modulePreloads.add(directChunk.file);
 					}
 				}
+				collectImports(mainBootChunk.imports);
 			}
-
-			collectImports(entryFile.imports);
 		}
 
 		return {

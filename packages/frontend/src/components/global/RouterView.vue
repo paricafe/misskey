@@ -7,7 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <div class="_pageContainer" :class="$style.root">
 	<KeepAlive :max="prefer.s.numberOfPageCache">
 		<Suspense :timeout="0">
-			<component :is="currentPageComponent" :key="key" v-bind="Object.fromEntries(currentPageProps)"/>
+			<component :is="currentPageComponent" :key="key" v-bind="currentPagePropsObj"/>
 
 			<template #fallback>
 				<MkLoading/>
@@ -18,7 +18,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { inject, nextTick, onMounted, provide, ref, shallowRef, useTemplateRef } from 'vue';
+import { computed, inject, provide, ref, shallowRef } from 'vue';
 import type { Router } from '@/router.js';
 import { prefer } from '@/preferences.js';
 import MkLoadingPage from '@/pages/_loading_.vue';
@@ -46,7 +46,8 @@ provide(DI.routerCurrentDepth, currentDepth + 1);
 
 const current = router.current;
 const currentPageComponent = shallowRef('component' in current.route ? current.route.component : MkLoadingPage);
-const currentPageProps = ref(current.props);
+const currentPageProps = shallowRef(current.props);
+const currentPagePropsObj = computed(() => Object.fromEntries(currentPageProps.value));
 let currentRoutePath = current.route.path;
 const key = ref(router.getCurrentFullPath());
 
