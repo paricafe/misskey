@@ -728,7 +728,7 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 		expect(el.textContent).toContain('Middle B');
 	});
 
-	it('writes compositor transforms for thread morph slots and switches line borderRadius at height > 6', () => {
+	it('writes compositor transforms for thread morph avatars and real pill geometry for morph lines', () => {
 		const morphLayerEl = window.document.createElement('div');
 		const morphAvEls = [0, 1, 2].map(() => window.document.createElement('div'));
 		const morphDotEls = [0, 1, 2].map(() => window.document.createElement('span'));
@@ -769,12 +769,12 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 		const ln0 = morphLnEls[0]!;
 		expect(ln0.style.display).toBe('block');
 		expect(morphLnEls[1]!.style.display).toBe('none');
-		expect(ln0.style.borderRadius).toBe('999px');
+		expect(ln0.style.borderRadius).toBe('');
+		expect(Number.parseFloat(ln0.style.left)).toBeCloseTo(40.25, 2);
+		expect(Number.parseFloat(ln0.style.width)).toBeCloseTo(3.5, 2);
+		expect(Number.parseFloat(ln0.style.height)).toBeCloseTo(3.5, 2);
 		expect(ln0.style.transform).toContain('translate3d(');
-		expect(ln0.style.transform).toContain('scale(');
-		expect(ln0.style.width).toBe('');
-		expect(ln0.style.height).toBe('');
-		expect(ln0.style.left).toBe('');
+		expect(ln0.style.transform).not.toContain('scale(');
 
 		writePakkiMorphSlotsToDom({
 			morphLayerEl,
@@ -810,12 +810,12 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 			],
 		});
 		expect(ln0.style.display).toBe('block');
-		expect(ln0.style.borderRadius).toBe('0px');
+		expect(ln0.style.borderRadius).toBe('');
+		expect(Number.parseFloat(ln0.style.left)).toBeCloseTo(40.25, 2);
+		expect(Number.parseFloat(ln0.style.width)).toBeCloseTo(2, 2);
+		expect(Number.parseFloat(ln0.style.height)).toBeCloseTo(40, 2);
 		expect(ln0.style.transform).toContain('translate3d(');
-		expect(ln0.style.transform).toContain('scale(');
-		expect(ln0.style.width).toBe('');
-		expect(ln0.style.height).toBe('');
-		expect(ln0.style.left).toBe('');
+		expect(ln0.style.transform).not.toContain('scale(');
 		expect(morphAvEls[0]!.style.left).toBe('');
 		expect(morphAvEls[0]!.style.transform).toContain('translate3d(');
 		expect(morphAvEls[0]!.style.transform).toContain('scale(0.8500)');
