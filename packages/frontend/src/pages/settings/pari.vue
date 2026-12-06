@@ -28,7 +28,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<MkRange v-model="fontSizeNumber" :min="0" :max="10" :step="1" continuousUpdate>
 					<template #label>{{ i18n.ts.fontSize }}</template>
 					<template #caption>
-						<div :style="`font-size: ${fontSizePx}px;`" data-pakki-keep-caption="true">
+						<div :style="`font-size: ${fontSizePx}px;`">
 							<span>
 								A quick brown fox jumps over the lazy dog<br>
 								一只敏捷的棕色狐狸跳过那只懒狗<br>

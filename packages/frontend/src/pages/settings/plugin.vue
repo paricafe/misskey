@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <SearchMarker path="/settings/plugin" :label="i18n.ts.plugins" :keywords="['plugin', 'addon', 'extension']" icon="ti ti-plug">
-	<div v-if="!isPakkiUi" class="_gaps_m">
+	<div class="_gaps_m">
 		<MkFeatureBanner icon="/fluent-emoji/1f50c.png" color="#ffbb00">
 			<SearchText>{{ i18n.ts._settings.pluginBanner }}</SearchText>
 		</MkFeatureBanner>
@@ -96,9 +96,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { nextTick, ref, computed } from 'vue';
-import { isSafeMode, ui } from '@@/js/config.js';
-import { isPakkiUiMode } from '@/ui/ui-modes.js';
-import { useRouter } from '@/router.js';
+import { isSafeMode } from '@@/js/config.js';
 import type { Plugin } from '@/plugin.js';
 import FormLink from '@/components/form/link.vue';
 import MkSwitch from '@/components/MkSwitch.vue';
@@ -114,11 +112,6 @@ import { definePage } from '@/page.js';
 import { changePluginActive, configPlugin, pluginLogs, uninstallPlugin, reloadPlugin } from '@/plugin.js';
 import { prefer } from '@/preferences.js';
 import * as os from '@/os.js';
-
-const isPakkiUi = isPakkiUiMode(ui);
-if (isPakkiUi) {
-	useRouter().replace('/settings/preferences');
-}
 
 const plugins = prefer.r.plugins;
 

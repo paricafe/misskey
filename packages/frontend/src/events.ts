@@ -9,13 +9,10 @@ import { onBeforeUnmount } from 'vue';
 
 type Events = {
 	clientNotification: (notification: Misskey.entities.Notification) => void;
-	openDrawerMenu: () => void;
 	notePosted: (note: Misskey.entities.Note) => void;
 	noteUpdated: (note: Misskey.entities.Note) => void;
 	noteDeleted: (noteId: Misskey.entities.Note['id']) => void;
-	noteUnrenoted: (ctx: { noteId: Misskey.entities.Note['id']; userId: Misskey.entities.User['id'] }) => void;
 	noteRemovedFromAntenna: (antennaId: Misskey.entities.Antenna['id'], noteId: Misskey.entities.Note['id']) => void;
-	reloadTimeline: () => void;
 	driveFileCreated: (file: Misskey.entities.DriveFile) => void;
 	driveFilesUpdated: (files: Misskey.entities.DriveFile[]) => void;
 	driveFilesDeleted: (files: Misskey.entities.DriveFile[]) => void;

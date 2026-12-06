@@ -201,7 +201,7 @@ function cancelAnimations() {
 }
 
 function animateElement(el: HTMLElement, keyframes: Keyframe[]) {
-	const animation = el.animate(keyframes, { duration: 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+	const animation = el.animate(keyframes, { duration: 700, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
 	animations.set(el, animation);
 	animation.onfinish = animation.oncancel = () => {
 		if (animations.get(el) === animation) animations.delete(el);

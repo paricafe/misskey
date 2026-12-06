@@ -5,13 +5,13 @@
 
 import type { MenuItem } from '@/types/menu.js';
 import type { UiMode } from './ui-mode-detect.js';
-import { getCurrentUiMode, isPakkiModeActive, isPakkiUiMode, UI_MODES } from './ui-mode-detect.js';
+import { getCurrentUiMode, UI_MODES } from './ui-mode-detect.js';
 import { i18n } from '@/i18n.js';
 import { miLocalStorage } from '@/local-storage.js';
 import { unisonReload } from '@/utility/unison-reload.js';
 
 export type { UiMode };
-export { UI_MODES, getCurrentUiMode, isPakkiUiMode, isPakkiModeActive };
+export { UI_MODES, getCurrentUiMode };
 
 export function switchUiMode(target: UiMode): void {
 	miLocalStorage.setItem('ui', target);

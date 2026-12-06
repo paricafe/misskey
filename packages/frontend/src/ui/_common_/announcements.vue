@@ -77,33 +77,4 @@ import { $i } from '@/i.js';
 	white-space: nowrap;
 	text-overflow: ellipsis;
 }
-
-:global(body[data-ui='pakki']) {
-	.root {
-		background: transparent;
-	}
-
-	.item {
-		--height: 30px;
-		font-size: 12.5px;
-		padding: 0 14px;
-		box-sizing: border-box;
-		background: var(--pakki-surface);
-		color: var(--pakki-fg-muted);
-		border-bottom: none;
-		border-radius: var(--pakki-radius-md);
-		corner-shape: var(--pakki-corner);
-	}
-
-	.icon {
-		margin-left: 0;
-		margin-right: 6px;
-	}
-
-	.title {
-		padding: 0 8px 0 0;
-		color: var(--MI_THEME-fg);
-		font-weight: 600;
-	}
-}
 </style>

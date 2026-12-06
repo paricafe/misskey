@@ -275,11 +275,6 @@ defineExpose({
 	cursor: zoom-in;
 }
 
-:global(body[data-ui='pakki']) .media {
-	border-radius: var(--pakki-radius-md);
-	corner-shape: var(--pakki-corner);
-}
-
 @container (min-width: 500px) {
 	.medias.gridInWideArea {
 		display: grid;

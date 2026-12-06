@@ -5,8 +5,6 @@
 
 import { computed, reactive } from 'vue';
 import { ui } from '@@/js/config.js';
-import { instance } from '@/instance.js';
-import { canAccessDirectMessages } from '@/utility/direct-message.js';
 import { clearCache } from './utility/clear-cache.js';
 import type { ComputedRef } from 'vue';
 import { $i } from '@/i.js';
@@ -132,7 +130,7 @@ export const navbarItemDef = reactive<{
 		title: i18n.ts.directMessage_short,
 		icon: 'ti ti-messages',
 		to: '/chat',
-		show: computed(() => canAccessDirectMessages($i, instance.federation)),
+		show: computed(() => $i != null && $i.policies.chatAvailability !== 'unavailable'),
 		indicated: computed(() => $i != null && $i.hasUnreadChatMessages),
 	},
 	achievements: {

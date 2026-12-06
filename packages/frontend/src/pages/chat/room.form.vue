@@ -46,18 +46,10 @@ import { prefer } from '@/preferences.js';
 import { Autocomplete } from '@/utility/autocomplete.js';
 import { emojiPicker } from '@/utility/emoji-picker.js';
 import { checkDragDataType, getDragData } from '@/drag-and-drop.js';
-import { formatFederatedDirectMessageText, formatGroupDirectMessageText, getDirectMessageTransport } from '@/utility/direct-message.js';
-import { $i } from '@/i.js';
 
 const props = defineProps<{
 	user?: Misskey.entities.UserDetailed | null;
 	room?: Misskey.entities.ChatRoom | null;
-	participants?: Misskey.entities.UserLite[];
-	replyToId?: string | null;
-}>();
-
-const emit = defineEmits<{
-	(ev: 'sentFederatedNote', note: Misskey.entities.Note): void;
 }>();
 
 const textareaEl = shallowRef<HTMLTextAreaElement>();
@@ -72,9 +64,6 @@ let autocompleteInstance: Autocomplete | null = null;
 const canSend = computed(() => (text.value != null && text.value !== '') || file.value != null);
 
 function getDraftKey() {
-	if (props.participants && props.participants.length > 0) {
-		return 'direct:' + props.participants.map(u => u.id).sort().join(',');
-	}
 	return props.user ? 'user:' + props.user.id : 'room:' + props.room?.id;
 }
 
@@ -200,53 +189,6 @@ function send() {
 
 	sending.value = true;
 
-	if (props.participants && props.participants.length >= 2) {
-		const isLocalOnly = props.participants.every((u) => u.host == null);
-		misskeyApi('notes/create', {
-			visibility: 'specified',
-			visibleUserIds: props.participants.map((u) => u.id),
-			replyId: props.replyToId ?? undefined,
-			localOnly: isLocalOnly,
-			text: formatGroupDirectMessageText(text.value, props.participants),
-			fileIds: file.value ? [file.value.id] : undefined,
-		}).then((res) => {
-			emit('sentFederatedNote', res.createdNote);
-			clear();
-		}).catch(err => {
-			console.error(err);
-			os.alert({
-				type: 'error',
-				text: err instanceof Error ? err.message : i18n.ts.somethingHappened,
-			});
-		}).then(() => {
-			sending.value = false;
-		});
-		return;
-	}
-
-	if (props.user && (getDirectMessageTransport(props.user) === 'federated' || $i?.policies.chatAvailability !== 'available')) {
-		misskeyApi('notes/create', {
-			visibility: 'specified',
-			visibleUserIds: [props.user.id],
-			replyId: props.replyToId ?? undefined,
-			localOnly: props.user.host == null,
-			text: formatFederatedDirectMessageText(text.value, props.user),
-			fileIds: file.value ? [file.value.id] : undefined,
-		}).then((res) => {
-			emit('sentFederatedNote', res.createdNote);
-			clear();
-		}).catch(err => {
-			console.error(err);
-			os.alert({
-				type: 'error',
-				text: err instanceof Error ? err.message : i18n.ts.somethingHappened,
-			});
-		}).then(() => {
-			sending.value = false;
-		});
-		return;
-	}
-
 	if (props.user) {
 		misskeyApi('chat/messages/create-to-user', {
 			toUserId: props.user.id,
@@ -351,11 +293,6 @@ onBeforeUnmount(() => {
 	border-bottom: none;
 	border-radius: 14px 14px 0 0;
 	overflow: clip;
-}
-
-:global(body[data-ui='pakki']) .root {
-	border-radius: var(--pakki-radius-md) var(--pakki-radius-md) 0 0;
-	corner-shape: var(--pakki-corner);
 }
 
 .textarea {

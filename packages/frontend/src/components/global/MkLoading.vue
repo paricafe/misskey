@@ -4,17 +4,25 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div :class="[$style.root, { [$style.inline]: inline, [$style.colored]: colored, [$style.mini]: mini, [$style.em]: em }]" role="status" aria-live="polite">
+<div :class="[$style.root, { [$style.inline]: inline, [$style.colored]: colored, [$style.mini]: mini, [$style.em]: em }]">
 	<div :class="$style.container">
-		<svg :class="[$style.svg, { [$style.static]: static }]" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-			<circle :class="$style.track" cx="12" cy="12" r="9.25"/>
-			<circle :class="$style.arc" cx="12" cy="12" r="9.25"/>
+		<svg :class="[$style.spinner, $style.bg]" viewBox="0 0 168 168" xmlns="http://www.w3.org/2000/svg">
+			<g transform="matrix(1.125,0,0,1.125,12,12)">
+				<circle cx="64" cy="64" r="64" style="fill:none;stroke:currentColor;stroke-width:21.33px;"/>
+			</g>
+		</svg>
+		<svg :class="[$style.spinner, $style.fg, { [$style.static]: static }]" viewBox="0 0 168 168" xmlns="http://www.w3.org/2000/svg">
+			<g transform="matrix(1.125,0,0,1.125,12,12)">
+				<path d="M128,64C128,28.654 99.346,0 64,0C99.346,0 128,28.654 128,64Z" style="fill:none;stroke:currentColor;stroke-width:21.33px;"/>
+			</g>
 		</svg>
 	</div>
 </div>
 </template>
 
 <script lang="ts" setup>
+import { } from 'vue';
+
 const props = withDefaults(defineProps<{
 	static?: boolean;
 	inline?: boolean;
@@ -31,7 +39,7 @@ const props = withDefaults(defineProps<{
 </script>
 
 <style lang="scss" module>
-@keyframes pakkiSpinnerRotate {
+@keyframes spinner {
 	0% {
 		transform: rotate(0deg);
 	}
@@ -41,45 +49,33 @@ const props = withDefaults(defineProps<{
 }
 
 .root {
-	padding: 28px;
+	padding: 32px;
 	text-align: center;
 	cursor: wait;
 
-	--size: 26px;
-	--stroke: 1.35;
+	--size: 38px;
 
 	&.colored {
 		color: var(--MI_THEME-accent);
 	}
 
 	&.inline {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
+		display: inline;
 		padding: 0;
-		--size: 22px;
-		--stroke: 1.5;
+		--size: 32px;
 	}
 
 	&.mini {
-		padding: 14px;
-		--size: 22px;
-		--stroke: 1.5;
+		padding: 16px;
+		--size: 32px;
 	}
 
 	&.em {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
+		display: inline-block;
 		vertical-align: middle;
 		padding: 0;
 		--size: 1em;
-		--stroke: 1.65;
 	}
-}
-
-:global(body[data-ui='pakki']) .root.colored {
-	color: var(--pakki-fg-muted, var(--MI_THEME-accent));
 }
 
 .container {
@@ -89,35 +85,28 @@ const props = withDefaults(defineProps<{
 	margin: 0 auto;
 }
 
-.svg {
-	display: block;
+.spinner {
+	position: absolute;
+	top: 0;
+	left: 0;
 	width: var(--size);
 	height: var(--size);
-	transform-origin: 50% 50%;
-	will-change: transform;
-	animation: pakkiSpinnerRotate 0.85s linear infinite;
+	fill-rule: evenodd;
+	clip-rule: evenodd;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-miterlimit: 1.5;
+}
+
+.bg {
+	opacity: 0.275;
+}
+
+.fg {
+	animation: spinner 0.5s linear infinite;
 
 	&.static {
 		animation-play-state: paused;
-
-		.arc {
-			stroke-dasharray: 28 58;
-			stroke-dashoffset: -4;
-		}
 	}
-}
-
-.track {
-	stroke: currentColor;
-	stroke-width: var(--stroke);
-	opacity: 0.14;
-}
-
-.arc {
-	stroke: currentColor;
-	stroke-width: var(--stroke);
-	stroke-linecap: round;
-	stroke-dasharray: 28 58;
-	stroke-dashoffset: -4;
 }
 </style>

@@ -39,7 +39,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { ref, computed } from 'vue';
-import { url as local, host, ui } from '@@/js/config.js';
+import { url as local, host } from '@@/js/config.js';
 import { i18n } from '@/i18n.js';
 import { instance } from '@/instance.js';
 import MkButton from '@/components/MkButton.vue';
@@ -47,7 +47,6 @@ import { store } from '@/store.js';
 import * as os from '@/os.js';
 import { $i } from '@/i.js';
 import { prefer } from '@/preferences.js';
-import { isPakkiUiMode } from '@/ui/ui-modes.js';
 
 type Ad = (typeof instance)['ads'][number];
 
@@ -103,12 +102,11 @@ const choseAd = (): Ad | null => {
 	return null;
 };
 
-const isPakkiUi = isPakkiUiMode(ui);
-const chosen = ref(isPakkiUi ? null : choseAd());
+const chosen = ref(choseAd());
 
 const self = computed(() => chosen.value?.url.startsWith(local));
 
-const shouldHide = ref(isPakkiUi ? true : (!prefer.s.forceShowAds && $i && $i.policies.canHideAds && (props.specify == null)));
+const shouldHide = ref(!prefer.s.forceShowAds && $i && $i.policies.canHideAds && (props.specify == null));
 
 function reduceFrequency(): void {
 	if (chosen.value == null) return;

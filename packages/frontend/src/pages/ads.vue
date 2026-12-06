@@ -6,7 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
 <PageWithHeader>
 	<div class="_spacer" style="--MI_SPACER-w: 500px;">
-		<div v-if="!isPakkiUi && instance.ads.length > 0" class="_gaps">
+		<div v-if="instance.ads.length > 0" class="_gaps">
 			<MkAd v-for="ad in instance.ads" :key="ad.id" :specify="ad"/>
 		</div>
 		<MkResult v-else type="empty"/>
@@ -16,12 +16,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import { definePage } from '@/page.js';
-import { ui } from '@@/js/config.js';
 import { i18n } from '@/i18n.js';
 import { instance } from '@/instance.js';
-import { isPakkiUiMode } from '@/ui/ui-modes.js';
-
-const isPakkiUi = isPakkiUiMode(ui);
 
 definePage(() => ({
 	title: i18n.ts.ads,

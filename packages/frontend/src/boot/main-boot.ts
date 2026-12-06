@@ -27,7 +27,6 @@ import { makeHotkey } from '@/utility/hotkey.js';
 import { addCustomEmoji, removeCustomEmojis, updateCustomEmojis } from '@/custom-emojis.js';
 import { prefer } from '@/preferences.js';
 import { updateCurrentAccount } from '@/accounts.js';
-import { getDirectMessageOtherIds, makeDirectConversationPath } from '@/utility/direct-message.js';
 import { unisonReload } from '@/utility/unison-reload.js';
 import { isBirthday } from '@/utility/is-birthday.js';
 import { preloadInteractiveComponents } from '@/utility/interactive-components.js';
@@ -344,21 +343,6 @@ export async function mainBoot() {
 			});
 
 			main.on('newChatMessage', () => {
-				updateCurrentAccount({ hasUnreadChatMessages: true });
-				sound.playMisskeySfx('chatMessage');
-			});
-
-			main.on('chatRoomInvitationReceived', () => {
-				updateCurrentAccount({ hasUnreadChatMessages: true });
-				sound.playMisskeySfx('chatMessage');
-			});
-
-			main.on('mention', (note) => {
-				if ($i == null || note.userId === $i.id) return;
-				const otherIds = getDirectMessageOtherIds(note, $i.id);
-				if (otherIds.length === 0) return;
-				const currentPath = mainRouter.currentRef.value._parsedRoute.fullPath.split('?')[0];
-				if (!window.document.hidden && currentPath === makeDirectConversationPath(otherIds)) return;
 				updateCurrentAccount({ hasUnreadChatMessages: true });
 				sound.playMisskeySfx('chatMessage');
 			});

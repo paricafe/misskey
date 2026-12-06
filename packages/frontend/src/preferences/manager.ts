@@ -16,12 +16,11 @@ import * as os from '@/os.js';
 import { deepEqual } from '@/utility/deep-equal.js';
 import { deepClone } from '@/utility/clone.js';
 
-export type PREF = typeof PREF_DEF;
+type PREF = typeof PREF_DEF;
 type DefaultValues = {
 	[K in keyof PREF]: PREF[K]['default'] extends (...args: any) => infer R ? R : PREF[K]['default'];
 };
-export type ValueOf<K extends keyof PREF> = DefaultValues[K];
-export type PreferencesLockPolicy = Partial<{ [K in keyof PREF]: () => ValueOf<K> }>;
+type ValueOf<K extends keyof PREF> = DefaultValues[K];
 
 type Scope = Partial<{
 	server: string | null;
@@ -202,7 +201,6 @@ function normalizePreferences(preferences: PossiblyNonNormalizedPreferencesProfi
 export class PreferencesManager extends EventEmitter<PreferencesManagerEvents> {
 	private io: StorageProvider;
 	private currentAccount: { id: string } | null;
-	private locks: PreferencesLockPolicy;
 	public profile: PreferencesProfile;
 	public cloudReady: Promise<void>;
 
@@ -214,21 +212,17 @@ export class PreferencesManager extends EventEmitter<PreferencesManagerEvents> {
 		[K in keyof PREF]: Ref<ValueOf<K>>;
 	};
 
-	constructor(io: StorageProvider, currentAccount: { id: string } | null, locks: PreferencesLockPolicy = {}) {
+	constructor(io: StorageProvider, currentAccount: { id: string } | null) {
 		super();
 
 		this.io = io;
 		this.currentAccount = currentAccount;
-		this.locks = locks;
 
-		const rawLoadedProfile = this.io.load();
-		const loadedSnapshot = rawLoadedProfile ? deepClone(rawLoadedProfile) : null;
-		const loadedProfile = rawLoadedProfile ?? createEmptyProfile();
+		const loadedProfile = this.io.load() ?? createEmptyProfile();
 		this.profile = {
 			...loadedProfile,
 			preferences: normalizePreferences(loadedProfile.preferences, currentAccount),
 		};
-		this.applyLocksToProfile();
 
 		const states = this.genStates();
 
@@ -237,57 +231,11 @@ export class PreferencesManager extends EventEmitter<PreferencesManagerEvents> {
 			(this.r[key as keyof PREF] as Ref<any>) = ref(this.s[key as keyof PREF]);
 		}
 
-		if (loadedSnapshot == null || !deepEqual(loadedSnapshot, this.profile)) {
+		if (!deepEqual(loadedProfile, this.profile)) {
 			this.save();
 		}
 
 		this.cloudReady = this.fetchCloudValues();
-	}
-
-	private isLockedKey<K extends keyof PREF>(key: K): boolean {
-		return typeof this.locks[key] === 'function';
-	}
-
-	private getLockedValue<K extends keyof PREF>(key: K): ValueOf<K> {
-		return deepClone(this.locks[key]!());
-	}
-
-	private applyLocksToProfile() {
-		for (const _key in this.locks) {
-			const key = _key as keyof PREF;
-			const getter = this.locks[key];
-			if (typeof getter !== 'function') continue;
-			const lockedValue = deepClone(getter());
-			for (const record of this.profile.preferences[key]) {
-				record[1] = deepClone(lockedValue);
-				if (record[2].sync) {
-					delete record[2].sync;
-				}
-			}
-		}
-	}
-
-	public refreshDynamicLocks() {
-		let dirty = false;
-		for (const _key in this.locks) {
-			const key = _key as keyof PREF;
-			const getter = this.locks[key];
-			if (typeof getter !== 'function') continue;
-			const lockedValue = deepClone(getter());
-			if (!deepEqual(this.s[key], lockedValue)) {
-				this.rewriteRawState(key, lockedValue);
-				dirty = true;
-			}
-			for (const record of this.profile.preferences[key]) {
-				if (!deepEqual(record[1], lockedValue)) {
-					record[1] = deepClone(lockedValue);
-					dirty = true;
-				}
-			}
-		}
-		if (dirty) {
-			this.save();
-		}
 	}
 
 	private rewriteRawState<K extends keyof PREF>(key: K, value: ValueOf<K>) {
@@ -296,14 +244,6 @@ export class PreferencesManager extends EventEmitter<PreferencesManagerEvents> {
 	}
 
 	public commit<K extends keyof PREF>(key: K, value: ValueOf<K>) {
-		if (this.isLockedKey(key)) {
-			const lockedValue = this.getLockedValue(key);
-			if (!deepEqual(this.s[key], lockedValue)) {
-				this.rewriteRawState(key, lockedValue);
-			}
-			return;
-		}
-
 		const currentAccount = this.currentAccount;
 		const v = JSON.parse(JSON.stringify(value));
 
@@ -403,7 +343,6 @@ export class PreferencesManager extends EventEmitter<PreferencesManagerEvents> {
 		const needs = [] as { key: keyof PREF; scope: Scope; }[];
 		for (const _key in PREF_DEF) {
 			const key = _key as keyof PREF;
-			if (this.isLockedKey(key)) continue;
 			const record = this.getMatchedRecordOf(key);
 			if (record[2].sync) {
 				needs.push({
@@ -413,13 +352,10 @@ export class PreferencesManager extends EventEmitter<PreferencesManagerEvents> {
 			}
 		}
 
-		if (needs.length === 0) return;
-
 		const cloudValues = await this.io.cloudGetBulk({ needs });
 
 		for (const _key in PREF_DEF) {
 			const key = _key as keyof PREF;
-			if (this.isLockedKey(key)) continue;
 			const record = this.getMatchedRecordOf(key);
 			if (record[2].sync && Object.hasOwn(cloudValues, key) && cloudValues[key] !== undefined) {
 				const cloudValue = cloudValues[key];
@@ -474,7 +410,6 @@ export class PreferencesManager extends EventEmitter<PreferencesManagerEvents> {
 	}
 
 	public setAccountOverride<K extends keyof PREF>(key: K) {
-		if (this.isLockedKey(key)) return;
 		const currentAccount = this.currentAccount;
 		if (currentAccount == null) return;
 		if (isAccountDependentKey(key)) throw new Error('already account-dependent');
@@ -511,7 +446,6 @@ export class PreferencesManager extends EventEmitter<PreferencesManagerEvents> {
 	}
 
 	public async enableSync<K extends keyof PREF>(key: K): Promise<{ enabled: boolean; } | null> {
-		if (this.isLockedKey(key)) return { enabled: false };
 		if (this.isSyncEnabled(key)) return Promise.resolve(null);
 
 		async function resolveConflict(local: ValueOf<K>, remote: ValueOf<K>): Promise<ValueOf<K> | undefined> {
@@ -611,7 +545,6 @@ export class PreferencesManager extends EventEmitter<PreferencesManagerEvents> {
 			...newProfile,
 			preferences: normalizePreferences(newProfile.preferences, this.currentAccount),
 		};
-		this.applyLocksToProfile();
 		const states = this.genStates();
 		for (const _key in states) {
 			const key = _key as keyof PREF;

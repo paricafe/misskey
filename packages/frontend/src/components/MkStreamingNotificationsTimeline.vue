@@ -4,10 +4,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<component :is="prefer.s.enablePullToRefresh ? MkPullToRefresh : 'div'" :refresher="prefer.s.enablePullToRefresh ? onPullRefresh : undefined">
-	<MkLoading v-if="paginator.fetching.value && !pullRefreshing"/>
-
-	<div v-else-if="paginator.fetching.value"></div>
+<component :is="prefer.s.enablePullToRefresh ? MkPullToRefresh : 'div'" :refresher="() => reload()">
+	<MkLoading v-if="paginator.fetching.value"/>
 
 	<MkError v-else-if="paginator.error.value" @retry="paginator.init()"/>
 
@@ -17,16 +15,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 	<div v-else ref="rootEl" :class="$style.root">
 		<MkVirtualList v-slot="{ item: notification, index: i }" :items="virtualItems" :estimatedHeight="120" :animate="prefer.s.animation" :class="$style.notifications">
-			<div :data-scroll-anchor="notification.id" :class="i > 0 && isSeparatorNeeded(paginator.items.value[i - 1].createdAt, notification.createdAt) ? $style.sepGroup : undefined">
+			<div :data-scroll-anchor="notification.id" :class="$style.item">
 				<div v-if="i > 0 && isSeparatorNeeded(paginator.items.value[i - 1].createdAt, notification.createdAt)" :class="$style.date">
 					<span><i class="ti ti-chevron-up"></i> {{ getSeparatorInfo(paginator.items.value[i - 1].createdAt, notification.createdAt)?.prevText }}</span>
 					<span style="height: 1em; width: 1px; background: var(--MI_THEME-divider);"></span>
 					<span>{{ getSeparatorInfo(paginator.items.value[i - 1].createdAt, notification.createdAt)?.nextText }} <i class="ti ti-chevron-down"></i></span>
 				</div>
-				<div :class="$style.item">
-					<MkNote v-if="['reply', 'quote', 'mention'].includes(notification.type) && 'note' in notification" :class="$style.content" :note="notification.note" :withHardMute="true"/>
-					<XNotification v-else :class="$style.content" :notification="notification" :withTime="true" :full="true"/>
-				</div>
+				<MkNote v-if="['reply', 'quote', 'mention'].includes(notification.type) && 'note' in notification" :class="$style.content" :note="notification.note" :withHardMute="true"/>
+				<XNotification v-else :class="$style.content" :notification="notification" :withTime="true" :full="true"/>
 			</div>
 		</MkVirtualList>
 		<div
@@ -36,18 +32,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 			aria-hidden="true"
 			style="height: 1px"
 		></div>
-		<div v-if="paginator.fetchingOlder.value" key="_more_loading_" :class="$style.moreLoading">
-			<MkLoading :mini="true"/>
-		</div>
-		<button v-else-if="paginator.canFetchOlder.value" key="_more_" class="_button" :class="$style.more" @click="paginator.fetchOlder">
-			{{ i18n.ts.loadMore }}
+		<button v-show="paginator.canFetchOlder.value" key="_more_" :disabled="paginator.fetchingOlder.value" class="_button" :class="$style.more" @click="paginator.fetchOlder">
+			<div v-if="!paginator.fetchingOlder.value">{{ i18n.ts.loadMore }}</div>
+			<MkLoading v-else/>
 		</button>
 	</div>
 </component>
 </template>
 
 <script lang="ts" setup>
-import { onUnmounted, onMounted, computed, provide, ref, useTemplateRef, markRaw, watch } from 'vue';
+import { onUnmounted, onMounted, computed, provide, useTemplateRef, markRaw, watch } from 'vue';
 import * as Misskey from 'misskey-js';
 import { notificationTypes } from 'misskey-js';
 import { useInterval } from '@@/js/use-interval.js';
@@ -171,17 +165,6 @@ function onNotification(notification: Misskey.entities.Notification) {
 	}
 }
 
-const pullRefreshing = ref(false);
-
-async function onPullRefresh(): Promise<void> {
-	pullRefreshing.value = true;
-	try {
-		await reload();
-	} finally {
-		pullRefreshing.value = false;
-	}
-}
-
 function reload() {
 	return paginator.reload();
 }
@@ -226,19 +209,12 @@ defineExpose({
 	background: var(--MI_THEME-panel);
 }
 
-.sepGroup {
-	display: flex;
-	flex-direction: column;
-}
-
 .item {
 	border-bottom: solid 0.5px var(--MI_THEME-divider);
 }
 
 .date {
 	display: flex;
-	width: 100%;
-	box-sizing: border-box;
 	font-size: 85%;
 	align-items: center;
 	justify-content: center;
@@ -255,74 +231,5 @@ defineExpose({
 	padding: 16px;
 	background: var(--MI_THEME-panel);
 	border-top: solid 0.5px var(--MI_THEME-divider);
-}
-
-.moreLoading {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	width: 100%;
-	padding: 8px 0;
-	background: transparent;
-}
-
-:global(body[data-ui='pakki']) {
-	.notifications {
-		background: transparent;
-		padding: 4px 0;
-	}
-
-	.notifications :global([data-virtual-item]) {
-		padding-bottom: 10px !important;
-	}
-
-	.sepGroup {
-		gap: 10px;
-	}
-
-	.item {
-		border-bottom: none;
-		border-radius: var(--pakki-radius-lg);
-		corner-shape: var(--pakki-corner);
-		background: var(--pakki-surface);
-		overflow: clip;
-	}
-
-	.content {
-		content-visibility: visible;
-	}
-
-	.date {
-		border-bottom: none;
-		border-radius: var(--pakki-radius-sm);
-		corner-shape: var(--pakki-corner);
-		background: var(--pakki-surface-control);
-		width: fit-content;
-		margin: 2px auto 0;
-		padding: 5px 14px;
-		color: var(--pakki-fg-muted);
-	}
-
-	.more {
-		border: none;
-		border-radius: var(--pakki-radius-md);
-		corner-shape: var(--pakki-corner);
-		background: transparent;
-		color: var(--pakki-fg-muted);
-		-webkit-tap-highlight-color: transparent;
-		transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out);
-
-		@media (hover: hover) and (pointer: fine) {
-			&:hover {
-				background: var(--pakki-surface-control);
-				color: var(--MI_THEME-fg);
-			}
-		}
-
-		&:active {
-			background: var(--pakki-surface-control);
-			color: var(--MI_THEME-fg);
-		}
-	}
 }
 </style>

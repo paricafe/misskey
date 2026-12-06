@@ -32,11 +32,9 @@ export type Keys = (
 	'pakkiBootTheme' |
 	'customCss' |
 	'chatMessageDrafts' |
-	'federatedDmLastRead' |
 	'scratchpad' |
 	'debug' |
 	'preferences' |
-	'preferences:pakki' |
 	'latestPreferencesUpdate' |
 	'hidePreferencesRestoreSuggestion' |
 	'isSafeMode' |

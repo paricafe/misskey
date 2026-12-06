@@ -166,7 +166,7 @@ export async function playUrl(url: string, opts: {
 	pan?: number;
 	playbackRate?: number;
 }) {
-	if (isMute() || opts.volume === 0) {
+	if (opts.volume === 0) {
 		return;
 	}
 	const buffer = await loadAudio(url);

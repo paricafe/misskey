@@ -4,14 +4,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<component :is="prefer.s.enablePullToRefresh ? MkPullToRefresh : 'div'" :refresher="prefer.s.enablePullToRefresh ? onPullRefresh : undefined">
-	<MkLoading v-if="paginator.fetching.value && !pullRefreshing"/>
-
-	<div v-else-if="paginator.fetching.value"></div>
+<component :is="prefer.s.enablePullToRefresh ? MkPullToRefresh : 'div'" :refresher="() => reloadTimeline()">
+	<MkLoading v-if="paginator.fetching.value"/>
 
 	<MkError v-else-if="paginator.error.value" @retry="paginator.init()"/>
 
-	<div v-else-if="virtualItems.length === 0" key="_empty_">
+	<div v-else-if="paginator.items.value.length === 0" key="_empty_">
 		<slot name="empty"><MkResult type="empty" :text="i18n.ts.noNotes"/></slot>
 	</div>
 
@@ -21,24 +19,22 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<div :class="$style.newBg2"></div>
 			<button class="_button" :class="$style.newButton" @click="releaseQueue()"><i class="ti ti-circle-arrow-up"></i> {{ i18n.ts.newNote }}</button>
 		</div>
-		<MkVirtualList v-slot="{ item: entry, index: i }" :items="virtualItems" :animate="prefer.s.animation" :class="$style.notes">
-				<div v-if="i > 0 && isSeparatorNeeded(virtualItems[i - 1].note.createdAt, entry.note.createdAt)" :data-scroll-anchor="entry.id">
+		<MkVirtualList v-slot="{ item: note, index: i }" :items="virtualItems" :animate="prefer.s.animation" :class="$style.notes">
+				<div v-if="i > 0 && isSeparatorNeeded(paginator.items.value[i -1].createdAt, note.createdAt)" :data-scroll-anchor="note.id">
 					<div :class="$style.date">
-						<span><i class="ti ti-chevron-up"></i> {{ getSeparatorInfo(virtualItems[i - 1].note.createdAt, entry.note.createdAt)?.prevText }}</span>
+						<span><i class="ti ti-chevron-up"></i> {{ getSeparatorInfo(paginator.items.value[i -1].createdAt, note.createdAt)?.prevText }}</span>
 						<span style="height: 1em; width: 1px; background: var(--MI_THEME-divider);"></span>
-						<span>{{ getSeparatorInfo(virtualItems[i - 1].note.createdAt, entry.note.createdAt)?.nextText }} <i class="ti ti-chevron-down"></i></span>
+						<span>{{ getSeparatorInfo(paginator.items.value[i -1].createdAt, note.createdAt)?.nextText }} <i class="ti ti-chevron-down"></i></span>
 					</div>
-					<MkPakkiThreadCard v-if="isPakkiUi && entry.threadTree" :tree="entry.threadTree"/>
-					<MkNote v-else :class="$style.note" :note="entry.note" :withHardMute="true"/>
+					<MkNote :class="$style.note" :note="note" :withHardMute="true"/>
 				</div>
-				<div v-else-if="!isPakkiUi && entry.note._shouldInsertAd_" :data-scroll-anchor="entry.id">
-					<MkNote :class="$style.note" :note="entry.note" :withHardMute="true"/>
+				<div v-else-if="note._shouldInsertAd_" :data-scroll-anchor="note.id">
+					<MkNote :class="$style.note" :note="note" :withHardMute="true"/>
 					<div :class="$style.ad">
 						<MkAd :preferForms="['horizontal', 'horizontal-big']"/>
 					</div>
 				</div>
-				<MkPakkiThreadCard v-else-if="isPakkiUi && entry.threadTree" :tree="entry.threadTree" :data-scroll-anchor="entry.id"/>
-				<MkNote v-else :class="$style.note" :note="entry.note" :withHardMute="true" :data-scroll-anchor="entry.id"/>
+				<MkNote v-else :class="$style.note" :note="note" :withHardMute="true" :data-scroll-anchor="note.id"/>
 		</MkVirtualList>
 		<div
 			v-if="prefer.s.enableInfiniteScroll && paginator.canFetchOlder.value"
@@ -47,11 +43,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 			aria-hidden="true"
 			style="height: 1px"
 		></div>
-		<div v-if="paginator.fetchingOlder.value" key="_more_loading_" :class="$style.moreLoading">
-			<MkLoading :mini="true"/>
-		</div>
-		<button v-else-if="paginator.canFetchOlder.value" key="_more_" class="_button" :class="$style.more" @click="paginator.fetchOlder">
-			{{ i18n.ts.loadMore }}
+		<button v-show="paginator.canFetchOlder.value" key="_more_" :disabled="paginator.fetchingOlder.value" class="_button" :class="$style.more" @click="paginator.fetchOlder">
+			<div v-if="!paginator.fetchingOlder.value">{{ i18n.ts.loadMore }}</div>
+			<MkLoading v-else :inline="true"/>
 		</button>
 	</div>
 </component>
@@ -74,20 +68,13 @@ import { instance } from '@/instance.js';
 import { prefer } from '@/preferences.js';
 import { store } from '@/store.js';
 import MkNote from '@/components/MkNote.vue';
-import MkPakkiThreadCard from '@/components/MkPakkiThreadCard.vue';
 import MkVirtualList from '@/components/MkVirtualList.vue';
 import MkButton from '@/components/MkButton.vue';
 import { i18n } from '@/i18n.js';
 import { DI } from '@/di.js';
 import { useNoteViewStateCache } from '@/composables/use-note-view-cache.js';
 import { globalEvents, useGlobalEvent } from '@/events.js';
-import { ui } from '@@/js/config.js';
-import { isPakkiUiMode } from '@/ui/ui-modes.js';
-import { getDirectMessageOtherIds } from '@/utility/direct-message.js';
 import { isSeparatorNeeded, getSeparatorInfo } from '@/utility/timeline-date-separate.js';
-import { invalidateThreadConversationNote } from '@/utility/thread-conversation-cache.js';
-import { buildTimelineThreadEntries } from '@/utility/timeline-thread.js';
-import type { PakkiTimelineEntry } from '@/utility/timeline-thread.js';
 import { Paginator } from '@/utility/paginator.js';
 
 const props = withDefaults(defineProps<{
@@ -196,24 +183,7 @@ if (props.src === 'antenna') {
 	throw new Error('Unrecognized timeline type: ' + props.src);
 }
 
-const isPakkiUi = isPakkiUiMode(ui);
-const HIDE_DM_SRCS = new Set(['home', 'local', 'social', 'global', 'list', 'antenna', 'mentions']);
-
-function isHiddenDirectMessage(note: Misskey.entities.Note): boolean {
-	if (!HIDE_DM_SRCS.has(props.src)) return false;
-	if (note.visibility !== 'specified') return false;
-	return getDirectMessageOtherIds(note, $i?.id ?? '').length >= 1;
-}
-
-type TimelineRenderEntry = PakkiTimelineEntry<Misskey.entities.Note & MisskeyEntity>;
-
-const virtualItems = computed<TimelineRenderEntry[]>(() => {
-	const visible = paginator.items.value.filter((note) => !isHiddenDirectMessage(note));
-	if (isPakkiUi) {
-		return buildTimelineThreadEntries(visible);
-	}
-	return visible.map((note) => ({ id: note.id, note, threadTree: null }));
-});
+const virtualItems = computed(() => [...paginator.items.value]);
 provide(DI.noteViewStateCache, useNoteViewStateCache(paginator.items));
 
 onMounted(() => {
@@ -293,7 +263,6 @@ if (!store.s.realtimeMode) {
 	});
 
 	useGlobalEvent('notePosted', (note) => {
-		if (isHiddenDirectMessage(note)) return;
 		paginator.fetchNewer({
 			toQueue: () => !isTop() || isPausingUpdate,
 			trim: true,
@@ -306,12 +275,7 @@ useGlobalEvent('noteUpdated', (note) => {
 });
 
 useGlobalEvent('noteDeleted', (noteId) => {
-	invalidateThreadConversationNote(noteId);
 	paginator.removeItem(noteId);
-});
-
-useGlobalEvent('noteUnrenoted', ({ noteId, userId }) => {
-	paginator.removeItemsBy((item) => item.userId === userId && item.renoteId === noteId && Misskey.note.isPureRenote(item));
 });
 
 useGlobalEvent('noteRemovedFromAntenna', (antennaId, noteId) => {
@@ -326,13 +290,10 @@ function releaseQueue() {
 }
 
 function prepend(note: Misskey.entities.Note & MisskeyEntity) {
-	if (isHiddenDirectMessage(note)) return;
-	if (!isPakkiUi) {
-		adInsertionCounter++;
+	adInsertionCounter++;
 
-		if (instance.notesPerOneAd > 0 && adInsertionCounter % instance.notesPerOneAd === 0) {
-			note._shouldInsertAd_ = true;
-		}
+	if (instance.notesPerOneAd > 0 && adInsertionCounter % instance.notesPerOneAd === 0) {
+		note._shouldInsertAd_ = true;
 	}
 
 	if (isTop() && !isPausingUpdate) {
@@ -457,17 +418,6 @@ watch(() => props.withSensitive, reloadTimeline);
 onUnmounted(() => {
 	disconnectChannel();
 });
-
-const pullRefreshing = ref(false);
-
-async function onPullRefresh(): Promise<void> {
-	pullRefreshing.value = true;
-	try {
-		await reloadTimeline();
-	} finally {
-		pullRefreshing.value = false;
-	}
-}
 
 function reloadTimeline() {
 	return new Promise<void>((res) => {
@@ -599,93 +549,5 @@ defineExpose({
 	box-sizing: border-box;
 	padding: 16px;
 	background: var(--MI_THEME-panel);
-}
-
-.moreLoading {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	width: 100%;
-	padding: 8px 0;
-	background: transparent;
-}
-
-:global(body[data-ui='pakki']) {
-	.notes {
-		background: transparent;
-	}
-
-	.notes :global([data-virtual-item]) {
-		padding-bottom: 12px !important;
-	}
-
-	.note:not(:empty) {
-		border-bottom: none;
-		border-radius: var(--pakki-radius-lg);
-		corner-shape: var(--pakki-corner);
-		background: var(--pakki-surface);
-		overflow: clip;
-	}
-
-	.newButton {
-		background: var(--pakki-cta-bg);
-		color: var(--pakki-cta-fg);
-		border: none;
-		border-radius: var(--pakki-radius-md);
-		corner-shape: var(--pakki-corner);
-		box-shadow: var(--pakki-shadow-floating);
-		font-weight: 700;
-		-webkit-tap-highlight-color: transparent;
-
-		@media (hover: hover) and (pointer: fine) {
-			&:hover {
-				background: var(--pakki-cta-hover);
-			}
-		}
-
-		&:active {
-			background: var(--pakki-cta-hover);
-		}
-	}
-
-	.newBg1,
-	.newBg2 {
-		display: none;
-	}
-
-	.date {
-		border-bottom: none;
-		border-radius: var(--pakki-radius-sm);
-		corner-shape: var(--pakki-corner);
-		background: var(--pakki-surface-control);
-		width: fit-content;
-		margin: 2px auto 12px;
-		padding: 5px 14px;
-		color: var(--pakki-fg-muted);
-		font-size: 0.8rem;
-	}
-
-	.more {
-		border: none;
-		border-radius: var(--pakki-radius-md);
-		corner-shape: var(--pakki-corner);
-		background: transparent;
-		color: var(--pakki-fg-muted);
-		margin-top: 2px;
-		-webkit-tap-highlight-color: transparent;
-		transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out);
-
-		@media (hover: hover) and (pointer: fine) {
-			&:hover {
-				background: var(--pakki-surface-control);
-				color: var(--MI_THEME-fg);
-			}
-		}
-
-		&:active {
-			background: var(--pakki-surface-control);
-			color: var(--MI_THEME-fg);
-		}
-	}
 }
 </style>
