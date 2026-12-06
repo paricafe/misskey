@@ -40,36 +40,23 @@ import { ApImageService } from './ApImageService.js';
 import type { Resolver } from '../ApResolverService.js';
 import type { IObject, IPost } from '../type.js';
 
+const INVALID_NOTE_ID = 'd450b8a9-48e4-4dab-ae36-f4db763fda7c';
+
 @Injectable()
 export class ApNoteService {
 	private logger: Logger;
 
 	constructor(
-		@Inject(DI.config)
-		private config: Config,
-
-		@Inject(DI.meta)
-		private meta: MiMeta,
-
-		@Inject(DI.redis)
-		private redisClient: Redis.Redis,
-
-		@Inject(DI.pollsRepository)
-		private pollsRepository: PollsRepository,
-
-		@Inject(DI.emojisRepository)
-		private emojisRepository: EmojisRepository,
-
-		@Inject(DI.notesRepository)
-		private notesRepository: NotesRepository,
-
+		@Inject(DI.config) private config: Config,
+		@Inject(DI.meta) private meta: MiMeta,
+		@Inject(DI.redis) private redisClient: Redis.Redis,
+		@Inject(DI.pollsRepository) private pollsRepository: PollsRepository,
+		@Inject(DI.emojisRepository) private emojisRepository: EmojisRepository,
+		@Inject(DI.notesRepository) private notesRepository: NotesRepository,
 		private idService: IdService,
 		private apMfmService: ApMfmService,
 		private apResolverService: ApResolverService,
-
-		@Inject(forwardRef(() => ApPersonService))
-		private apPersonService: ApPersonService,
-
+		@Inject(forwardRef(() => ApPersonService)) private apPersonService: ApPersonService,
 		private utilityService: UtilityService,
 		private apAudienceService: ApAudienceService,
 		private apMentionService: ApMentionService,
@@ -85,36 +72,57 @@ export class ApNoteService {
 		this.logger = this.apLoggerService.logger;
 	}
 
+	private extractNoteText(note: IPost): string | null {
+		if (note.source?.mediaType === 'text/x.misskeymarkdown' && typeof note.source.content === 'string') return note.source.content;
+		if (typeof note._misskey_content !== 'undefined') return note._misskey_content;
+		if (typeof note.content === 'string') {
+			return this.apMfmService.htmlToMfm(note.content, { tag: note.tag, hasQuote: !!(note._misskey_quote ?? note.quoteUrl) });
+		}
+		return null;
+	}
+
+	private async resolveAttachments(actor: MiRemoteUser, note: IPost): Promise<MiDriveFile[]> {
+		const files: MiDriveFile[] = [];
+		for (const attach of toArray(note.attachment)) {
+			attach.sensitive ??= note.sensitive;
+			const file = await this.apImageService.resolveImage(actor, attach);
+			if (file) files.push(file);
+		}
+		return files;
+	}
+
+	private async extractEmojiNames(tags: IObject | IObject[] | undefined, host: string): Promise<string[]> {
+		try {
+			return (await this.extractEmojis(tags ?? [], host)).map(e => e.name);
+		} catch (e) {
+			this.logger.info(`extractEmojis: ${e}`);
+			return [];
+		}
+	}
+
 	@bindThis
 	public validateNote(object: IObject, uri: string, actor?: MiRemoteUser): Error | null {
 		const expectHost = this.utilityService.extractDbHost(uri);
 		const apType = getApType(object);
-
 		if (apType == null || !validPost.includes(apType)) {
-			return new IdentifiableError('d450b8a9-48e4-4dab-ae36-f4db763fda7c', `invalid Note: invalid object type ${apType ?? 'undefined'}`);
+			return new IdentifiableError(INVALID_NOTE_ID, `invalid Note: invalid object type ${apType ?? 'undefined'}`);
 		}
-
 		if (object.id && this.utilityService.extractDbHost(object.id) !== expectHost) {
-			return new IdentifiableError('d450b8a9-48e4-4dab-ae36-f4db763fda7c', `invalid Note: id has different host. expected: ${expectHost}, actual: ${this.utilityService.extractDbHost(object.id)}`);
+			return new IdentifiableError(INVALID_NOTE_ID, `invalid Note: id has different host. expected: ${expectHost}, actual: ${this.utilityService.extractDbHost(object.id)}`);
 		}
-
 		const actualHost = object.attributedTo && this.utilityService.extractDbHost(getOneApId(object.attributedTo));
 		if (object.attributedTo && actualHost !== expectHost) {
-			return new IdentifiableError('d450b8a9-48e4-4dab-ae36-f4db763fda7c', `invalid Note: attributedTo has different host. expected: ${expectHost}, actual: ${actualHost}`);
+			return new IdentifiableError(INVALID_NOTE_ID, `invalid Note: attributedTo has different host. expected: ${expectHost}, actual: ${actualHost}`);
 		}
-
 		if (object.published && !this.idService.isSafeT(new Date(object.published).valueOf())) {
-			return new IdentifiableError('d450b8a9-48e4-4dab-ae36-f4db763fda7c', 'invalid Note: published timestamp is malformed');
+			return new IdentifiableError(INVALID_NOTE_ID, 'invalid Note: published timestamp is malformed');
 		}
-
 		if (actor) {
-			const attribution = (object.attributedTo) ? getOneApId(object.attributedTo) : actor.uri;
-
+			const attribution = object.attributedTo ? getOneApId(object.attributedTo) : actor.uri;
 			if (attribution !== actor.uri) {
-				return new IdentifiableError('d450b8a9-48e4-4dab-ae36-f4db763fda7c', `invalid Note: attribution does not match the actor that send it. attribution: ${attribution}, actor: ${actor.uri}`);
+				return new IdentifiableError(INVALID_NOTE_ID, `invalid Note: attribution does not match the actor that send it. attribution: ${attribution}, actor: ${actor.uri}`);
 			}
 		}
-
 		return null;
 	}
 
@@ -126,99 +134,53 @@ export class ApNoteService {
 	@bindThis
 	public async createNote(value: string | IObject, actor?: MiRemoteUser, resolver?: Resolver, silent = false): Promise<MiNote | null> {
 		// eslint-disable-next-line no-param-reassign
-		if (resolver == null) resolver = await this.apResolverService.createResolver();
-
+		resolver ??= await this.apResolverService.createResolver();
 		const object = await resolver.resolve(value);
 
-		const entryUri = getApId(value);
-		const err = this.validateNote(object, entryUri, actor);
+		const err = this.validateNote(object, getApId(value), actor);
 		if (err) {
-			this.logger.error(err.message, {
-				resolver: { history: resolver.getHistory() },
-				value,
-				object,
-			});
+			this.logger.error(err.message, { resolver: { history: resolver.getHistory() }, value, object });
 			throw err;
 		}
 
 		const note = object as IPost;
-
 		this.logger.debug(`Note fetched: ${JSON.stringify(note, null, 2)}`);
-
-		if (note.id == null) {
-			throw new Error('Refusing to create note without id');
-		}
-
-		if (!checkHttps(note.id)) {
-			throw new Error('unexpected schema of note.id: ' + note.id);
-		}
+		if (note.id == null) throw new Error('Refusing to create note without id');
+		if (!checkHttps(note.id)) throw new Error('unexpected schema of note.id: ' + note.id);
 
 		const url = getOneApHrefNullable(note.url);
-
-		if (url && !checkHttps(url)) {
-			throw new Error('unexpected schema of note url: ' + url);
-		}
+		if (url && !checkHttps(url)) throw new Error('unexpected schema of note url: ' + url);
+		if (note.attributedTo == null) throw new Error('invalid note.attributedTo: ' + note.attributedTo);
 
 		this.logger.info(`Creating the Note: ${note.id}`);
-
-		if (note.attributedTo == null) {
-			throw new Error('invalid note.attributedTo: ' + note.attributedTo);
-		}
-
 		const uri = getOneApId(note.attributedTo);
 
 		// eslint-disable-next-line no-param-reassign
 		actor ??= await this.apPersonService.fetchPerson(uri) as MiRemoteUser | undefined;
-		if (actor && actor.isSuspended) {
-			throw new IdentifiableError('85ab9bd7-3a41-4530-959d-f07073900109', 'actor has been suspended');
-		}
+		if (actor?.isSuspended) throw new IdentifiableError('85ab9bd7-3a41-4530-959d-f07073900109', 'actor has been suspended');
 
 		const apMentionRawCount = new Set(this.apMentionService.extractApMentionObjects(note.tag).map(x => x.href)).size;
 		const apMentions = await this.apMentionService.extractApMentions(note.tag, resolver);
 		const apHashtags = extractApHashtags(note.tag);
-
 		const cw = note.summary === '' ? null : note.summary;
-
-		let text: string | null = null;
-		if (note.source?.mediaType === 'text/x.misskeymarkdown' && typeof note.source.content === 'string') {
-			text = note.source.content;
-		} else if (typeof note._misskey_content !== 'undefined') {
-			text = note._misskey_content;
-		} else if (typeof note.content === 'string') {
-			text = this.apMfmService.htmlToMfm(note.content, { tag: note.tag, hasQuote: !!(note._misskey_quote ?? note.quoteUrl) });
-		}
-
+		const text = this.extractNoteText(note);
 		const poll = await this.apQuestionService.extractPollFromQuestion(note, resolver).catch(() => undefined);
 
-		const hasProhibitedWords = this.noteCreateService.checkProhibitedWordsContain({ cw, text, pollChoices: poll?.choices });
-		if (hasProhibitedWords) {
+		if (this.noteCreateService.checkProhibitedWordsContain({ cw, text, pollChoices: poll?.choices })) {
 			throw new IdentifiableError('689ee33f-f97c-479a-ac49-1b9f8140af99', 'Note contains prohibited words');
 		}
 
 		// eslint-disable-next-line no-param-reassign
 		actor ??= await this.apPersonService.resolvePerson(uri, resolver) as MiRemoteUser;
-
-		if (actor.isSuspended) {
-			throw new IdentifiableError('85ab9bd7-3a41-4530-959d-f07073900109', 'actor has been suspended');
-		}
+		if (actor.isSuspended) throw new IdentifiableError('85ab9bd7-3a41-4530-959d-f07073900109', 'actor has been suspended');
 
 		const noteAudience = await this.apAudienceService.parseAudience(actor, note.to, note.cc, resolver);
-		let visibility = noteAudience.visibility;
 		const visibleUsers = noteAudience.visibleUsers;
+		const visibility = noteAudience.visibility === 'specified' && visibleUsers.length === 0 && typeof value === 'string'
+			? 'public'
+			: noteAudience.visibility;
 
-		if (visibility === 'specified' && visibleUsers.length === 0) {
-			if (typeof value === 'string') {
-				visibility = 'public';
-			}
-		}
-
-		const files: MiDriveFile[] = [];
-
-		for (const attach of toArray(note.attachment)) {
-			attach.sensitive ??= note.sensitive;
-			const file = await this.apImageService.resolveImage(actor, attach);
-			if (file) files.push(file);
-		}
+		const files = await this.resolveAttachments(actor, note);
 
 		const reply: MiNote | null = note.inReplyTo
 			? await this.resolveNote(note.inReplyTo, { resolver })
@@ -227,15 +189,10 @@ export class ApNoteService {
 						this.logger.warn('Specified inReplyTo, but not found');
 						throw new Error('inReplyTo not found');
 					}
-
-					// ローカルのリプライ先(および投票先)をactorが閲覧できない場合は存在しないものとして扱う
-					// (localOnlyのノートはリモートユーザーからは参照できない)
-					// リモートのノートの公開範囲は配送元サーバーが判断するため、ここではチェックしない
 					if (x.userHost === null && (x.localOnly || !(await this.noteEntityService.isVisibleForMe(x, actor.id)))) {
 						this.logger.warn('Specified inReplyTo, but not visible to the actor');
 						throw new StatusError('inReplyTo not found', 404, 'inReplyTo not found');
 					}
-
 					return x;
 				})
 				.catch(async err => {
@@ -245,60 +202,36 @@ export class ApNoteService {
 			: null;
 
 		let quote: MiNote | undefined | null = null;
-
 		if (note._misskey_quote ?? note.quoteUrl) {
-			const tryResolveNote = async (uri: string): Promise<
-				| { status: 'ok'; res: MiNote }
-				| { status: 'permerror' | 'temperror' }
-			> => {
-				if (!/^https?:/.test(uri)) return { status: 'permerror' };
+			const uris = unique([note._misskey_quote, note.quoteUrl].filter(x => x != null));
+			const results = await Promise.all(uris.map(async (qUri): Promise<{ status: 'ok'; res: MiNote } | { status: 'permerror' | 'temperror' }> => {
+				if (!/^https?:/.test(qUri)) return { status: 'permerror' };
 				try {
-					const res = await this.resolveNote(uri);
-					if (res == null) return { status: 'permerror' };
-					if (res.userHost === null && res.localOnly) return { status: 'permerror' };
+					const res = await this.resolveNote(qUri);
+					if (res == null || (res.userHost === null && res.localOnly)) return { status: 'permerror' };
 					return { status: 'ok', res };
 				} catch (e) {
-					return {
-						status: (e instanceof StatusError && !e.isRetryable) ? 'permerror' : 'temperror',
-					};
+					return { status: (e instanceof StatusError && !e.isRetryable) ? 'permerror' : 'temperror' };
 				}
-			};
+			}));
 
-			const uris = unique([note._misskey_quote, note.quoteUrl].filter(x => x != null));
-			const results = await Promise.all(uris.map(tryResolveNote));
-
-			quote = results.filter((x): x is { status: 'ok', res: MiNote } => x.status === 'ok').map(x => x.res).at(0);
-			if (!quote) {
-				if (results.some(x => x.status === 'temperror')) {
-					throw new Error('quote resolve failed');
-				}
-			}
+			quote = results.filter((x): x is { status: 'ok'; res: MiNote } => x.status === 'ok').map(x => x.res).at(0);
+			if (!quote && results.some(x => x.status === 'temperror')) throw new Error('quote resolve failed');
 		}
 
-		if (reply && reply.hasPoll) {
-			const poll = await this.pollsRepository.findOneByOrFail({ noteId: reply.id });
-
-			const tryCreateVote = async (name: string, index: number): Promise<null> => {
-				if (poll.expiresAt && Date.now() > new Date(poll.expiresAt).getTime()) {
-					this.logger.warn(`vote to expired poll from AP: actor=${actor.username}@${actor.host}, note=${note.id}, choice=${name}`);
-				} else if (index >= 0) {
-					this.logger.info(`vote from AP: actor=${actor.username}@${actor.host}, note=${note.id}, choice=${name}`);
-					await this.pollVoteService.vote(reply.id, [index], actor);
-				}
-				return null;
-			};
-
-			if (note.name) {
-				return await tryCreateVote(note.name, poll.choices.findIndex(x => x === note.name));
+		if (reply?.hasPoll && note.name) {
+			const replyPoll = await this.pollsRepository.findOneByOrFail({ noteId: reply.id });
+			const index = replyPoll.choices.findIndex(x => x === note.name);
+			if (replyPoll.expiresAt && Date.now() > new Date(replyPoll.expiresAt).getTime()) {
+				this.logger.warn(`vote to expired poll from AP: actor=${actor.username}@${actor.host}, note=${note.id}, choice=${note.name}`);
+			} else if (index >= 0) {
+				this.logger.info(`vote from AP: actor=${actor.username}@${actor.host}, note=${note.id}, choice=${note.name}`);
+				await this.pollVoteService.vote(reply.id, [index], actor);
 			}
+			return null;
 		}
 
-		const emojis = await this.extractEmojis(note.tag ?? [], actor.host).catch(e => {
-			this.logger.info(`extractEmojis: ${e}`);
-			return [];
-		});
-
-		const apEmojis = emojis.map(emoji => emoji.name);
+		const apEmojis = await this.extractEmojiNames(note.tag, actor.host);
 
 		try {
 			return await this.noteCreateService.create(actor, {
@@ -318,17 +251,13 @@ export class ApNoteService {
 				apEmojis,
 				poll,
 				uri: note.id,
-				url: url,
+				url,
 			}, silent);
 		} catch (err: any) {
-			if (err.name !== 'duplicated') {
-				throw err;
-			}
+			if (err.name !== 'duplicated') throw err;
 			this.logger.info('The note is already inserted while creating itself, reading again');
 			const duplicate = await this.fetchNote(value);
-			if (!duplicate) {
-				throw new Error('The note creation failed with duplication error even when there is no duplication');
-			}
+			if (!duplicate) throw new Error('The note creation failed with duplication error even when there is no duplication');
 			return duplicate;
 		}
 	}
@@ -337,7 +266,6 @@ export class ApNoteService {
 	public async updateNote(value: string | IObject, resolver?: Resolver, silent = false): Promise<string | undefined> {
 		const uri = typeof value === 'string' ? value : value.id;
 		if (uri == null) throw new Error('uri is null');
-
 		if (uri.startsWith(`${this.config.url}/`)) throw new Error('uri points local');
 
 		const unlock = await acquireApObjectLock(this.redisClient, uri);
@@ -350,73 +278,45 @@ export class ApNoteService {
 
 	private async updateNoteLocked(
 		value: string | IObject,
-		uri: string,
+		_uri: string,
 		resolver: Resolver | undefined,
 		silent: boolean,
 		assertLockOwned: () => Promise<void>,
 	): Promise<string | undefined> {
-		const registeredNote = await this.notesRepository.findOneBy({ uri });
+		const registeredNote = await this.notesRepository.findOneBy({ uri: _uri });
 		if (registeredNote === null) return 'skip: note is not registered';
 		const originNote = await this.noteUpdateService.withHistory(registeredNote);
-
 		const note = value as IPost;
 
 		const updatedAt = typeof note.updated === 'string' ? new Date(note.updated) : null;
 		if (updatedAt == null || Number.isNaN(updatedAt.getTime())) {
-			throw new IdentifiableError('d450b8a9-48e4-4dab-ae36-f4db763fda7c', 'invalid Note: updated timestamp is missing or malformed');
+			throw new IdentifiableError(INVALID_NOTE_ID, 'invalid Note: updated timestamp is missing or malformed');
 		}
-
 		if (!note.attributedTo) {
-			throw new IdentifiableError('d450b8a9-48e4-4dab-ae36-f4db763fda7c', 'invalid Note: attributedTo is missing');
+			throw new IdentifiableError(INVALID_NOTE_ID, 'invalid Note: attributedTo is missing');
 		}
 		const actor = await this.apPersonService.resolvePerson(getOneApId(note.attributedTo), resolver) as MiRemoteUser;
 		if (actor.id !== originNote.userId) {
-			throw new IdentifiableError('d450b8a9-48e4-4dab-ae36-f4db763fda7c', 'invalid Note: note author does not match the cached note owner');
+			throw new IdentifiableError(INVALID_NOTE_ID, 'invalid Note: note author does not match the cached note owner');
 		}
-
 		if (this.noteUpdateService.isUpdateAlreadyApplied(originNote, updatedAt)) return;
 
 		const apHashtags = extractApHashtags(note.tag);
-
 		const cw = note.summary || null;
-
-		let text: string | null = null;
-		if (note.source?.mediaType === 'text/x.misskeymarkdown' && typeof note.source.content === 'string') {
-			text = note.source.content;
-		} else if (typeof note._misskey_content !== 'undefined') {
-			text = note._misskey_content;
-		} else if (typeof note.content === 'string') {
-			text = this.apMfmService.htmlToMfm(note.content, { tag: note.tag, hasQuote: !!(note._misskey_quote ?? note.quoteUrl) });
-		}
-
+		const text = this.extractNoteText(note);
 		const apMentionRawCount = new Set(this.apMentionService.extractApMentionObjects(note.tag).map(x => x.href)).size;
 		await this.noteUpdateService.assertMentionLimit(actor.id, apMentionRawCount);
-
 		await this.noteUpdateService.prepareUpdate(actor, originNote);
 
-		let files: MiDriveFile[] | undefined;
-		if (Object.hasOwn(note, 'attachment')) {
-			files = [];
-			for (const attach of toArray(note.attachment)) {
-				attach.sensitive ??= note.sensitive;
-				const file = await this.apImageService.resolveImage(actor, attach);
-				if (file) files.push(file);
-			}
-		}
+		const files = Object.hasOwn(note, 'attachment') ? await this.resolveAttachments(actor, note) : undefined;
+		const apEmojis = await this.extractEmojiNames(note.tag, actor.host);
 
-		const emojis = await this.extractEmojis(note.tag ?? [], actor.host).catch(e => {
-			this.logger.info(`extractEmojis: ${e}`);
-			return [];
-		});
-
-		const apEmojis = emojis.map(emoji => emoji.name);
-
+		// eslint-disable-next-line no-param-reassign
 		resolver ??= await this.apResolverService.createResolver();
 		const hasAudience = Object.hasOwn(note, 'to') || Object.hasOwn(note, 'cc');
-		const noteAudience = hasAudience
-			? await this.apAudienceService.parseAudience(actor, note.to, note.cc, resolver)
-			: null;
+		const noteAudience = hasAudience ? await this.apAudienceService.parseAudience(actor, note.to, note.cc, resolver) : null;
 		const apMentions = await this.apMentionService.extractApMentions(note.tag, resolver);
+
 		await assertLockOwned();
 		await this.noteUpdateService.update(actor, originNote, {
 			files,
@@ -436,22 +336,15 @@ export class ApNoteService {
 	}
 
 	@bindThis
-	public async resolveNote(value: string | IObject, options: { sentFrom?: URL, resolver?: Resolver } = {}): Promise<MiNote | null> {
+	public async resolveNote(value: string | IObject, options: { sentFrom?: URL; resolver?: Resolver } = {}): Promise<MiNote | null> {
 		const uri = getApId(value);
-
-		if (!this.utilityService.isFederationAllowedUri(uri)) {
-			throw new StatusError('blocked host', 451);
-		}
+		if (!this.utilityService.isFederationAllowedUri(uri)) throw new StatusError('blocked host', 451);
 
 		const unlock = await acquireApObjectLock(this.redisClient, uri);
-
 		try {
 			const exist = await this.fetchNote(uri);
 			if (exist) return exist;
-
-			if (this.utilityService.isUriLocal(uri)) {
-				throw new StatusError('cannot resolve local note', 400, 'cannot resolve local note');
-			}
+			if (this.utilityService.isUriLocal(uri)) throw new StatusError('cannot resolve local note', 400, 'cannot resolve local note');
 
 			const createFrom = options.sentFrom?.origin === new URL(uri).origin ? value : uri;
 			return await this.createNote(createFrom, undefined, options.resolver, true);
@@ -465,49 +358,39 @@ export class ApNoteService {
 		// eslint-disable-next-line no-param-reassign
 		host = this.utilityService.toPuny(host);
 
-		const eomjiTags = toArray(tags).filter(isEmoji).filter(tag => {
+		const emojiTags = toArray(tags).filter(isEmoji).filter(tag => {
 			const url = toSingle(tag.icon)?.url;
 			return typeof url === 'string' && checkHttps(url);
 		});
 
 		const existingEmojis = await this.emojisRepository.findBy({
 			host,
-			name: In(eomjiTags.map(tag => tag.name.replaceAll(':', ''))),
+			name: In(emojiTags.map(tag => tag.name.replaceAll(':', ''))),
 		});
 
-		return await Promise.all(eomjiTags.map(async tag => {
+		return await Promise.all(emojiTags.map(async tag => {
 			const name = tag.name.replaceAll(':', '');
 			tag.icon = toSingle(tag.icon);
-
 			const exists = existingEmojis.find(x => x.name === name);
+			const license = tag._misskey_license?.freeText ?? null;
 
 			if (exists) {
-				if ((exists.updatedAt == null)
-					|| (tag.id != null && exists.uri == null)
-					|| (new Date(tag.updated) > exists.updatedAt)
-					|| (tag.icon.url !== exists.originalUrl)
-				) {
-					await this.emojisRepository.update({
-						host,
-						name,
-					}, {
+				if (exists.updatedAt == null || (tag.id != null && exists.uri == null) || new Date(tag.updated) > exists.updatedAt || tag.icon.url !== exists.originalUrl) {
+					await this.emojisRepository.update({ host, name }, {
 						uri: tag.id,
 						originalUrl: tag.icon.url,
 						publicUrl: tag.icon.url,
 						updatedAt: new Date(),
-						license: (tag._misskey_license?.freeText ?? null)
+						license,
 					});
-
 					const emoji = await this.emojisRepository.findOneBy({ host, name });
 					if (emoji == null) throw new Error('emoji update failed');
 					return emoji;
 				}
-
 				return exists;
 			}
 
 			this.logger.info(`register emoji host=${host}, name=${name}`);
-
 			return await this.emojisRepository.insertOne({
 				id: this.idService.gen(),
 				host,
@@ -517,7 +400,7 @@ export class ApNoteService {
 				publicUrl: tag.icon.url,
 				updatedAt: new Date(),
 				aliases: [],
-				license: (tag._misskey_license?.freeText ?? null)
+				license,
 			});
 		}));
 	}

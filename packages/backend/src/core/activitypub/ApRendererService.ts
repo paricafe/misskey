@@ -32,30 +32,18 @@ import { ApMfmService } from './ApMfmService.js';
 import { CONTEXT } from './misc/contexts.js';
 import type { IAccept, IActivity, IAdd, IAnnounce, IApDocument, IApEmoji, IApHashtag, IApImage, IApMention, IBlock, ICreate, IDelete, IFlag, IFollow, IKey, ILike, IMove, IObject, IPost, IQuestion, IReject, IRemove, ITombstone, IUndo, IUpdate } from './type.js';
 
+const AS_PUBLIC = 'https://www.w3.org/ns/activitystreams#Public';
+
 @Injectable()
 export class ApRendererService {
 	constructor(
-		@Inject(DI.config)
-		private config: Config,
-
-		@Inject(DI.meta)
-		private meta: MiMeta,
-
-		@Inject(DI.usersRepository)
-		private usersRepository: UsersRepository,
-
-		@Inject(DI.userProfilesRepository)
-		private userProfilesRepository: UserProfilesRepository,
-
-		@Inject(DI.notesRepository)
-		private notesRepository: NotesRepository,
-
-		@Inject(DI.driveFilesRepository)
-		private driveFilesRepository: DriveFilesRepository,
-
-		@Inject(DI.pollsRepository)
-		private pollsRepository: PollsRepository,
-
+		@Inject(DI.config) private config: Config,
+		@Inject(DI.meta) private meta: MiMeta,
+		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
+		@Inject(DI.userProfilesRepository) private userProfilesRepository: UserProfilesRepository,
+		@Inject(DI.notesRepository) private notesRepository: NotesRepository,
+		@Inject(DI.driveFilesRepository) private driveFilesRepository: DriveFilesRepository,
+		@Inject(DI.pollsRepository) private pollsRepository: PollsRepository,
 		private customEmojiService: CustomEmojiService,
 		private userEntityService: UserEntityService,
 		private driveFileEntityService: DriveFileEntityService,
@@ -68,48 +56,42 @@ export class ApRendererService {
 	) {
 	}
 
+	private buildAudience(visibility: MiNote['visibility'], attributedTo: string, mentions: string[] = [], allowSpecified = true): { to: string[]; cc: string[] } {
+		const followers = `${attributedTo}/followers`;
+		if (visibility === 'public') return { to: [AS_PUBLIC], cc: [followers, ...mentions] };
+		if (visibility === 'home') return { to: [followers], cc: [AS_PUBLIC, ...mentions] };
+		if (visibility === 'followers') return { to: [followers], cc: mentions };
+		if (!allowSpecified) throw new Error('renderAnnounce: cannot render non-public note');
+		return { to: mentions, cc: [] };
+	}
+
+	private simpleImage(url: string): IApImage {
+		return { type: 'Image', url, sensitive: false, name: null };
+	}
+
+	private withAudience<T extends IActivity>(activity: T, object: IObject): T {
+		if (object.to) activity.to = object.to;
+		if (object.cc) activity.cc = object.cc;
+		return activity;
+	}
+
 	@bindThis
 	public renderAccept(object: string | IObject, user: { id: MiUser['id']; host: null }): IAccept {
-		return {
-			type: 'Accept',
-			actor: this.userEntityService.genLocalUserUri(user.id),
-			object,
-		};
+		return { type: 'Accept', actor: this.userEntityService.genLocalUserUri(user.id), object };
 	}
 
 	@bindThis
 	public renderAdd(user: MiLocalUser, target: string | IObject | undefined, object: string | IObject): IAdd {
-		return {
-			type: 'Add',
-			actor: this.userEntityService.genLocalUserUri(user.id),
-			target,
-			object,
-		};
+		return { type: 'Add', actor: this.userEntityService.genLocalUserUri(user.id), target, object };
 	}
 
 	@bindThis
 	public renderAnnounce(object: string | IObject, note: MiNote): IAnnounce {
-		const attributedTo = this.userEntityService.genLocalUserUri(note.userId);
-
-		let to: string[] = [];
-		let cc: string[] = [];
-
-		if (note.visibility === 'public') {
-			to = ['https://www.w3.org/ns/activitystreams#Public'];
-			cc = [`${attributedTo}/followers`];
-		} else if (note.visibility === 'home') {
-			to = [`${attributedTo}/followers`];
-			cc = ['https://www.w3.org/ns/activitystreams#Public'];
-		} else if (note.visibility === 'followers') {
-			to = [`${attributedTo}/followers`];
-			cc = [];
-		} else {
-			throw new Error('renderAnnounce: cannot render non-public note');
-		}
-
+		const actor = this.userEntityService.genLocalUserUri(note.userId);
+		const { to, cc } = this.buildAudience(note.visibility, actor, [], false);
 		return {
 			id: `${this.config.url}/notes/${note.id}/activity`,
-			actor: this.userEntityService.genLocalUserUri(note.userId),
+			actor,
 			type: 'Announce',
 			published: this.idService.parse(note.id).date.toISOString(),
 			to,
@@ -120,10 +102,7 @@ export class ApRendererService {
 
 	@bindThis
 	public renderBlock(block: MiBlocking): IBlock {
-		if (block.blockee?.uri == null) {
-			throw new Error('renderBlock: missing blockee uri');
-		}
-
+		if (block.blockee?.uri == null) throw new Error('renderBlock: missing blockee uri');
 		return {
 			type: 'Block',
 			id: `${this.config.url}/blocks/${block.id}`,
@@ -134,18 +113,13 @@ export class ApRendererService {
 
 	@bindThis
 	public renderCreate(object: IObject, note: MiNote): ICreate {
-		const activity: ICreate = {
+		return this.withAudience({
 			id: `${this.config.url}/notes/${note.id}/activity`,
 			actor: this.userEntityService.genLocalUserUri(note.userId),
 			type: 'Create',
 			published: this.idService.parse(note.id).date.toISOString(),
 			object,
-		};
-
-		if (object.to) activity.to = object.to;
-		if (object.cc) activity.cc = object.cc;
-
-		return activity;
+		}, object);
 	}
 
 	@bindThis
@@ -177,26 +151,15 @@ export class ApRendererService {
 			id: `${this.config.url}/emojis/${emoji.name}`,
 			type: 'Emoji',
 			name: `:${emoji.name}:`,
-			updated: emoji.updatedAt != null ? emoji.updatedAt.toISOString() : new Date().toISOString(),
-			icon: {
-				type: 'Image',
-				mediaType: emoji.type ?? 'image/png',
-				url: emoji.publicUrl || emoji.originalUrl,
-			},
-			_misskey_license: {
-				freeText: emoji.license,
-			},
+			updated: (emoji.updatedAt ?? new Date()).toISOString(),
+			icon: { type: 'Image', mediaType: emoji.type ?? 'image/png', url: emoji.publicUrl || emoji.originalUrl },
+			_misskey_license: { freeText: emoji.license },
 		};
 	}
 
 	@bindThis
 	public renderFlag(user: MiLocalUser, object: IObject | string, content: string): IFlag {
-		return {
-			type: 'Flag',
-			actor: this.userEntityService.genLocalUserUri(user.id),
-			content,
-			object,
-		};
+		return { type: 'Flag', actor: this.userEntityService.genLocalUserUri(user.id), content, object };
 	}
 
 	@bindThis
@@ -205,22 +168,18 @@ export class ApRendererService {
 			id: `${this.config.url}/activities/follow-relay/${relay.id}`,
 			type: 'Follow',
 			actor: this.userEntityService.genLocalUserUri(relayActor.id),
-			object: 'https://www.w3.org/ns/activitystreams#Public',
+			object: AS_PUBLIC,
 		};
 	}
 
 	@bindThis
 	public async renderFollowUser(id: MiUser['id']): Promise<string> {
-		const user = await this.usersRepository.findOneByOrFail({ id: id }) as MiPartialLocalUser | MiPartialRemoteUser;
+		const user = await this.usersRepository.findOneByOrFail({ id }) as MiPartialLocalUser | MiPartialRemoteUser;
 		return this.userEntityService.getUserUri(user);
 	}
 
 	@bindThis
-	public renderFollow(
-		follower: MiPartialLocalUser | MiPartialRemoteUser,
-		followee: MiPartialLocalUser | MiPartialRemoteUser,
-		requestId?: string,
-	): IFollow {
+	public renderFollow(follower: MiPartialLocalUser | MiPartialRemoteUser, followee: MiPartialLocalUser | MiPartialRemoteUser, requestId?: string): IFollow {
 		return {
 			id: requestId ?? `${this.config.url}/follows/${follower.id}/${followee.id}`,
 			type: 'Follow',
@@ -236,53 +195,27 @@ export class ApRendererService {
 
 	@bindThis
 	public renderHashtag(tag: string): IApHashtag {
-		return {
-			type: 'Hashtag',
-			href: `${this.config.url}/tags/${encodeURIComponent(tag)}`,
-			name: `#${tag}`,
-		};
+		return { type: 'Hashtag', href: `${this.config.url}/tags/${encodeURIComponent(tag)}`, name: `#${tag}` };
 	}
 
 	@bindThis
 	public renderImage(file: MiDriveFile): IApImage {
-		return {
-			type: 'Image',
-			url: this.driveFileEntityService.getPublicUrl(file),
-			sensitive: file.isSensitive,
-			name: file.comment,
-		};
+		return { type: 'Image', url: this.driveFileEntityService.getPublicUrl(file), sensitive: file.isSensitive, name: file.comment };
 	}
 
 	@bindThis
 	public renderIdenticon(user: MiLocalUser): IApImage {
-		return {
-			type: 'Image',
-			url: this.userEntityService.getIdenticonUrl(user),
-			sensitive: false,
-			name: null,
-		};
+		return this.simpleImage(this.userEntityService.getIdenticonUrl(user));
 	}
 
 	@bindThis
 	public renderSystemAvatar(user: MiLocalUser): IApImage {
-		if (this.meta.iconUrl == null) return this.renderIdenticon(user);
-		return {
-			type: 'Image',
-			url: this.meta.iconUrl,
-			sensitive: false,
-			name: null,
-		};
+		return this.meta.iconUrl == null ? this.renderIdenticon(user) : this.simpleImage(this.meta.iconUrl);
 	}
 
 	@bindThis
 	public renderSystemBanner(): IApImage | null {
-		if (this.meta.bannerUrl == null) return null;
-		return {
-			type: 'Image',
-			url: this.meta.bannerUrl,
-			sensitive: false,
-			name: null,
-		};
+		return this.meta.bannerUrl == null ? null : this.simpleImage(this.meta.bannerUrl);
 	}
 
 	@bindThis
@@ -291,33 +224,25 @@ export class ApRendererService {
 			id: `${this.config.url}/users/${user.id}${postfix ?? '/publickey'}`,
 			type: 'Key',
 			owner: this.userEntityService.genLocalUserUri(user.id),
-			publicKeyPem: createPublicKey(key.publicKey).export({
-				type: 'spki',
-				format: 'pem',
-			}),
+			publicKeyPem: createPublicKey(key.publicKey).export({ type: 'spki', format: 'pem' }),
 		};
 	}
 
 	@bindThis
 	public async renderLike(noteReaction: MiNoteReaction, note: { uri: string | null }): Promise<ILike> {
 		const reaction = noteReaction.reaction;
-
 		const object: ILike = {
 			type: 'Like',
 			id: `${this.config.url}/likes/${noteReaction.id}`,
 			actor: `${this.config.url}/users/${noteReaction.userId}`,
-			object: note.uri ? note.uri : `${this.config.url}/notes/${noteReaction.noteId}`,
+			object: note.uri || `${this.config.url}/notes/${noteReaction.noteId}`,
 			content: reaction,
 			_misskey_reaction: reaction,
 		};
-
 		if (reaction.startsWith(':')) {
-			const name = reaction.replaceAll(':', '');
-			const emoji = (await this.customEmojiService.localEmojisCache.fetch()).get(name);
-
+			const emoji = (await this.customEmojiService.localEmojisCache.fetch()).get(reaction.replaceAll(':', ''));
 			if (emoji && !emoji.localOnly) object.tag = [this.renderEmoji(emoji)];
 		}
-
 		return object;
 	}
 
@@ -331,129 +256,60 @@ export class ApRendererService {
 	}
 
 	@bindThis
-	public renderMove(
-		src: MiPartialLocalUser | MiPartialRemoteUser,
-		dst: MiPartialLocalUser | MiPartialRemoteUser,
-	): IMove {
+	public renderMove(src: MiPartialLocalUser | MiPartialRemoteUser, dst: MiPartialLocalUser | MiPartialRemoteUser): IMove {
 		const actor = this.userEntityService.getUserUri(src);
-		const target = this.userEntityService.getUserUri(dst);
-		return {
-			id: `${this.config.url}/moves/${src.id}/${dst.id}`,
-			actor,
-			type: 'Move',
-			object: actor,
-			target,
-		};
+		return { id: `${this.config.url}/moves/${src.id}/${dst.id}`, actor, type: 'Move', object: actor, target: this.userEntityService.getUserUri(dst) };
 	}
 
 	@bindThis
 	public async renderNote(note: MiNote, dive = true): Promise<IPost> {
-		const getPromisedFiles = async (ids: string[]): Promise<MiDriveFile[]> => {
-			if (ids.length === 0) return [];
-			const items = await this.driveFilesRepository.findBy({ id: In(ids) });
-			return ids.map(id => items.find(item => item.id === id)).filter(x => x != null);
-		};
-
-		let inReplyTo;
-		let inReplyToNote: MiNote | null;
-
+		let inReplyTo: any;
 		if (note.replyId) {
-			inReplyToNote = await this.notesRepository.findOneBy({ id: note.replyId });
-
-			if (inReplyToNote != null) {
-				const inReplyToUserExist = await this.usersRepository.exists({ where: { id: inReplyToNote.userId } });
-
-				if (inReplyToUserExist) {
-					if (inReplyToNote.uri) {
-						inReplyTo = inReplyToNote.uri;
-					} else {
-						if (dive) {
-							inReplyTo = await this.renderNote(inReplyToNote, false);
-						} else {
-							inReplyTo = `${this.config.url}/notes/${inReplyToNote.id}`;
-						}
-					}
-				}
+			const parent = await this.notesRepository.findOneBy({ id: note.replyId });
+			if (parent != null && await this.usersRepository.exists({ where: { id: parent.userId } })) {
+				inReplyTo = parent.uri ?? (dive ? await this.renderNote(parent, false) : `${this.config.url}/notes/${parent.id}`);
 			}
 		} else {
 			inReplyTo = null;
 		}
 
 		let quote: string | undefined;
-
 		if (note.renoteId) {
 			const renote = await this.notesRepository.findOneBy({ id: note.renoteId });
-
-			if (renote) {
-				quote = renote.uri ? renote.uri : `${this.config.url}/notes/${renote.id}`;
-			}
+			if (renote) quote = renote.uri || `${this.config.url}/notes/${renote.id}`;
 		}
 
 		const attributedTo = this.userEntityService.genLocalUserUri(note.userId);
-
 		const mentions = (JSON.parse(note.mentionedRemoteUsers) as IMentionedRemoteUsers).map(x => x.uri);
+		const { to, cc } = this.buildAudience(note.visibility, attributedTo, mentions);
 
-		let to: string[] = [];
-		let cc: string[] = [];
-
-		if (note.visibility === 'public') {
-			to = ['https://www.w3.org/ns/activitystreams#Public'];
-			cc = [`${attributedTo}/followers`].concat(mentions);
-		} else if (note.visibility === 'home') {
-			to = [`${attributedTo}/followers`];
-			cc = ['https://www.w3.org/ns/activitystreams#Public'].concat(mentions);
-		} else if (note.visibility === 'followers') {
-			to = [`${attributedTo}/followers`];
-			cc = mentions;
-		} else {
-			to = mentions;
-		}
-
-		const mentionedUsers = note.mentions.length > 0 ? await this.usersRepository.findBy({
-			id: In(note.mentions),
-		}) : [];
-
-		const hashtagTags = note.tags.map(tag => this.renderHashtag(tag));
-		const mentionTags = mentionedUsers.map(u => this.renderMention(u as MiLocalUser | MiRemoteUser));
-
-		const files = await getPromisedFiles(note.fileIds);
+		const [mentionedUsers, files, poll, emojis] = await Promise.all([
+			note.mentions.length > 0 ? this.usersRepository.findBy({ id: In(note.mentions) }) : [],
+			note.fileIds.length > 0
+				? this.driveFilesRepository.findBy({ id: In(note.fileIds) }).then(items => note.fileIds.map(id => items.find(i => i.id === id)).filter(x => x != null))
+				: [] as MiDriveFile[],
+			note.hasPoll ? this.pollsRepository.findOneBy({ noteId: note.id }) : null,
+			this.getEmojis(note.emojis),
+		]);
 
 		const text = note.text ?? '';
-		let poll: MiPoll | null = null;
-
-		if (note.hasPoll) {
-			poll = await this.pollsRepository.findOneBy({ noteId: note.id });
-		}
-
-		let extraHtml: string | null = null;
-
-		if (quote != null) {
-			extraHtml = `<br><br><span class="quote-inline">RE: <a href="${escapeHtml(quote)}">${escapeHtml(quote)}</a></span>`;
-		}
-
+		const extraHtml = quote != null ? `<br><br><span class="quote-inline">RE: <a href="${escapeHtml(quote)}">${escapeHtml(quote)}</a></span>` : null;
 		const summary = note.cw === '' ? String.fromCharCode(0x200B) : note.cw;
-
 		const { content, noMisskeyContent } = this.apMfmService.getNoteHtml(note, extraHtml);
 
-		const emojis = await this.getEmojis(note.emojis);
-		const apemojis = emojis.filter(emoji => !emoji.localOnly).map(emoji => this.renderEmoji(emoji));
-
 		const tag = [
-			...hashtagTags,
-			...mentionTags,
-			...apemojis,
+			...note.tags.map(tag => this.renderHashtag(tag)),
+			...mentionedUsers.map(u => this.renderMention(u as MiLocalUser | MiRemoteUser)),
+			...emojis.filter(e => !e.localOnly).map(e => this.renderEmoji(e)),
 		];
 
 		const asPoll = poll ? {
 			type: 'Question',
 			[poll.expiresAt && poll.expiresAt < new Date() ? 'closed' : 'endTime']: poll.expiresAt,
-			[poll.multiple ? 'anyOf' : 'oneOf']: poll.choices.map((text, i) => ({
+			[poll.multiple ? 'anyOf' : 'oneOf']: poll.choices.map((name, i) => ({
 				type: 'Note',
-				name: text,
-				replies: {
-					type: 'Collection',
-					totalItems: poll!.votes[i],
-				},
+				name,
+				replies: { type: 'Collection', totalItems: poll.votes[i] },
 			})),
 		} as const : {};
 
@@ -466,10 +322,7 @@ export class ApRendererService {
 			content: content ?? undefined,
 			...(noMisskeyContent ? {} : {
 				_misskey_content: text,
-				source: {
-					content: text,
-					mediaType: 'text/x.misskeymarkdown',
-				},
+				source: { content: text, mediaType: 'text/x.misskeymarkdown' },
 			}),
 			_misskey_quote: quote,
 			quoteUrl: quote,
@@ -488,26 +341,22 @@ export class ApRendererService {
 	public async renderPerson(user: MiLocalUser) {
 		const id = this.userEntityService.genLocalUserUri(user.id);
 		const isSystem = user.username.includes('.');
-
-		const [avatar, banner, profile] = await Promise.all([
+		const [avatar, banner, profile, emojis, keypair] = await Promise.all([
 			user.avatarId ? this.driveFilesRepository.findOneBy({ id: user.avatarId }) : undefined,
 			user.bannerId ? this.driveFilesRepository.findOneBy({ id: user.bannerId }) : undefined,
 			this.userProfilesRepository.findOneByOrFail({ userId: user.id }),
+			this.getEmojis(user.emojis),
+			this.userKeypairService.getUserKeypair(user.id),
 		]);
 
+		const urlSafeRegex = /^(?:http[s]?:\/\/.)?(?:www\.)?[-a-zA-Z0-9@%._\+~#=]{2,256}\.[a-z]{2,6}\b(?:[-a-zA-Z0-9@:%_\+.~#?&\/\/=]*)/;
 		const tryRewriteUrl = (maybeUrl: string) => {
-			const urlSafeRegex = /^(?:http[s]?:\/\/.)?(?:www\.)?[-a-zA-Z0-9@%._\+~#=]{2,256}\.[a-z]{2,6}\b(?:[-a-zA-Z0-9@:%_\+.~#?&\/\/=]*)/;
 			try {
 				const match = maybeUrl.match(urlSafeRegex);
-				if (!match) {
-					return maybeUrl;
-				}
-				const urlPart = match[0];
-				const urlPartParsed = new URL(urlPart);
-				const restPart = maybeUrl.slice(match[0].length);
-
-				return `<a href="${urlPartParsed.href}" rel="me nofollow noopener" target="_blank">${urlPart}</a>${restPart}`;
-			} catch (_) {
+				if (!match) return maybeUrl;
+				const urlPartParsed = new URL(match[0]);
+				return `<a href="${urlPartParsed.href}" rel="me nofollow noopener" target="_blank">${match[0]}</a>${maybeUrl.slice(match[0].length)}`;
+			} catch {
 				return maybeUrl;
 			}
 		};
@@ -515,22 +364,8 @@ export class ApRendererService {
 		const attachment = profile.fields.map(field => ({
 			type: 'PropertyValue',
 			name: field.name,
-			value: (field.value.startsWith('http://') || field.value.startsWith('https://'))
-				? tryRewriteUrl(field.value)
-				: field.value,
+			value: (field.value.startsWith('http://') || field.value.startsWith('https://')) ? tryRewriteUrl(field.value) : field.value,
 		}));
-
-		const emojis = await this.getEmojis(user.emojis);
-		const apemojis = emojis.filter(emoji => !emoji.localOnly).map(emoji => this.renderEmoji(emoji));
-
-		const hashtagTags = user.tags.map(tag => this.renderHashtag(tag));
-
-		const tag = [
-			...apemojis,
-			...hashtagTags,
-		];
-
-		const keypair = await this.userKeypairService.getUserKeypair(user.id);
 
 		const person: any = {
 			type: isSystem ? 'Application' : user.isBot ? 'Service' : 'Person',
@@ -553,7 +388,7 @@ export class ApRendererService {
 			_misskey_makeNotesHiddenBefore: user.makeNotesHiddenBefore,
 			icon: avatar ? this.renderImage(avatar) : isSystem ? this.renderSystemAvatar(user) : this.renderIdenticon(user),
 			image: banner ? this.renderImage(banner) : isSystem ? this.renderSystemBanner() : null,
-			tag,
+			tag: [...emojis.filter(e => !e.localOnly).map(e => this.renderEmoji(e)), ...user.tags.map(t => this.renderHashtag(t))],
 			manuallyApprovesFollowers: user.isLocked,
 			discoverable: user.isExplorable,
 			publicKey: this.renderKey(user, keypair, '#main-key'),
@@ -561,22 +396,10 @@ export class ApRendererService {
 			attachment: attachment.length ? attachment : undefined,
 		};
 
-		if (user.movedToUri) {
-			person.movedTo = user.movedToUri;
-		}
-
-		if (user.alsoKnownAs) {
-			person.alsoKnownAs = user.alsoKnownAs;
-		}
-
-		if (profile.birthday) {
-			person['vcard:bday'] = profile.birthday;
-		}
-
-		if (profile.location) {
-			person['vcard:Address'] = profile.location;
-		}
-
+		if (user.movedToUri) person.movedTo = user.movedToUri;
+		if (user.alsoKnownAs) person.alsoKnownAs = user.alsoKnownAs;
+		if (profile.birthday) person['vcard:bday'] = profile.birthday;
+		if (profile.location) person['vcard:Address'] = profile.location;
 		return person;
 	}
 
@@ -587,48 +410,32 @@ export class ApRendererService {
 			id: `${this.config.url}/questions/${note.id}`,
 			actor: this.userEntityService.genLocalUserUri(user.id),
 			content: note.text ?? '',
-			[poll.multiple ? 'anyOf' : 'oneOf']: poll.choices.map((text, i) => ({
-				name: text,
+			[poll.multiple ? 'anyOf' : 'oneOf']: poll.choices.map((name, i) => ({
+				name,
 				_misskey_votes: poll.votes[i],
-				replies: {
-					type: 'Collection',
-					totalItems: poll.votes[i],
-				},
+				replies: { type: 'Collection', totalItems: poll.votes[i] },
 			})),
 		};
 	}
 
 	@bindThis
 	public renderReject(object: string | IObject, user: { id: MiUser['id'] }): IReject {
-		return {
-			type: 'Reject',
-			actor: this.userEntityService.genLocalUserUri(user.id),
-			object,
-		};
+		return { type: 'Reject', actor: this.userEntityService.genLocalUserUri(user.id), object };
 	}
 
 	@bindThis
 	public renderRemove(user: { id: MiUser['id'] }, target: string | IObject | undefined, object: string | IObject): IRemove {
-		return {
-			type: 'Remove',
-			actor: this.userEntityService.genLocalUserUri(user.id),
-			target,
-			object,
-		};
+		return { type: 'Remove', actor: this.userEntityService.genLocalUserUri(user.id), target, object };
 	}
 
 	@bindThis
 	public renderTombstone(id: string): ITombstone {
-		return {
-			id,
-			type: 'Tombstone',
-		};
+		return { id, type: 'Tombstone' };
 	}
 
 	@bindThis
 	public renderUndo(object: string | IObject, user: { id: MiUser['id'] }): IUndo {
 		const id = typeof object !== 'string' && typeof object.id === 'string' && this.utilityService.isUriLocal(object.id) ? `${object.id}/undo` : undefined;
-
 		return {
 			type: 'Undo',
 			...(id ? { id } : {}),
@@ -641,43 +448,39 @@ export class ApRendererService {
 	@bindThis
 	public renderUpdate(object: string | IObject, user: { id: MiUser['id'] }): IUpdate {
 		return {
-			id: `${this.config.url}/users/${user.id}#updates/${new Date().getTime()}`,
+			id: `${this.config.url}/users/${user.id}#updates/${Date.now()}`,
 			actor: this.userEntityService.genLocalUserUri(user.id),
 			type: 'Update',
-			to: ['https://www.w3.org/ns/activitystreams#Public'],
+			to: [AS_PUBLIC],
 			object,
 			published: new Date().toISOString(),
 		};
 	}
 
 	@bindThis
-	public renderUpdateNote(object: IPost, note: { id: MiNote['id'], userId: MiNote['userId'] }): IUpdate {
-		const activity: IUpdate = {
-			id: `${this.config.url}/notes/${note.id}#updates/${new Date().getTime()}`,
+	public renderUpdateNote(object: IPost, note: { id: MiNote['id']; userId: MiNote['userId'] }): IUpdate {
+		return this.withAudience({
+			id: `${this.config.url}/notes/${note.id}#updates/${Date.now()}`,
 			actor: this.userEntityService.genLocalUserUri(note.userId),
 			type: 'Update',
 			published: new Date().toISOString(),
 			object,
-		};
-
-		if (object.to) activity.to = object.to;
-		if (object.cc) activity.cc = object.cc;
-
-		return activity;
+		}, object);
 	}
 
 	@bindThis
 	public renderVote(user: { id: MiUser['id'] }, vote: MiPollVote, note: MiNote, poll: MiPoll, pollOwner: MiRemoteUser): ICreate {
+		const actor = this.userEntityService.genLocalUserUri(user.id);
 		return {
 			id: `${this.config.url}/users/${user.id}#votes/${vote.id}/activity`,
-			actor: this.userEntityService.genLocalUserUri(user.id),
+			actor,
 			type: 'Create',
 			to: [pollOwner.uri],
 			published: new Date().toISOString(),
 			object: {
 				id: `${this.config.url}/users/${user.id}#votes/${vote.id}`,
 				type: 'Note',
-				attributedTo: this.userEntityService.genLocalUserUri(user.id),
+				attributedTo: actor,
 				to: [pollOwner.uri],
 				inReplyTo: note.uri,
 				name: poll.choices[vote.choice],
@@ -686,63 +489,33 @@ export class ApRendererService {
 	}
 
 	@bindThis
-	public addContext<T extends IObject>(x: T): T & { '@context': any; id: string; } {
-		if (typeof x === 'object' && x.id == null) {
-			x.id = `${this.config.url}/${randomUUID()}`;
-		}
-
+	public addContext<T extends IObject>(x: T): T & { '@context': any; id: string } {
+		if (typeof x === 'object' && x.id == null) x.id = `${this.config.url}/${randomUUID()}`;
 		return Object.assign({ '@context': CONTEXT }, x as T & { id: string });
 	}
 
 	@bindThis
-	public async attachLdSignature(activity: any, user: { id: MiUser['id']; host: null; }): Promise<IActivity> {
+	public async attachLdSignature(activity: any, user: { id: MiUser['id']; host: null }): Promise<IActivity> {
 		const keypair = await this.userKeypairService.getUserKeypair(user.id);
-
 		const jsonLd = this.jsonLdService.use();
 		jsonLd.debug = false;
-		activity = await jsonLd.signRsaSignature2017(activity, keypair.privateKey, `${this.config.url}/users/${user.id}#main-key`);
-
-		return activity;
+		return await jsonLd.signRsaSignature2017(activity, keypair.privateKey, `${this.config.url}/users/${user.id}#main-key`);
 	}
 
 	@bindThis
 	public renderOrderedCollectionPage(id: string, totalItems: any, orderedItems: any, partOf: string, prev?: string, next?: string) {
-		const page: any = {
-			id,
-			partOf,
-			type: 'OrderedCollectionPage',
-			totalItems,
-			orderedItems,
-		};
-
-		if (prev) page.prev = prev;
-		if (next) page.next = next;
-
-		return page;
+		return { id, partOf, type: 'OrderedCollectionPage', totalItems, orderedItems, ...(prev ? { prev } : {}), ...(next ? { next } : {}) };
 	}
 
 	@bindThis
 	public renderOrderedCollection(id: string, totalItems: number, first?: string, last?: string, orderedItems?: IObject[]) {
-		const page: any = {
-			id,
-			type: 'OrderedCollection',
-			totalItems,
-		};
-
-		if (first) page.first = first;
-		if (last) page.last = last;
-		if (orderedItems) page.orderedItems = orderedItems;
-
-		return page;
+		return { id, type: 'OrderedCollection', totalItems, ...(first ? { first } : {}), ...(last ? { last } : {}), ...(orderedItems ? { orderedItems } : {}) };
 	}
 
 	@bindThis
 	private async getEmojis(names: string[]): Promise<MiEmoji[]> {
 		if (names.length === 0) return [];
-
 		const allEmojis = await this.customEmojiService.localEmojisCache.fetch();
-		const emojis = names.map(name => allEmojis.get(name)).filter(x => x != null);
-
-		return emojis;
+		return names.map(name => allEmojis.get(name)).filter(x => x != null);
 	}
 }
