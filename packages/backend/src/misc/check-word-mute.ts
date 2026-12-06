@@ -8,59 +8,33 @@ import RE2 from 're2';
 import type { MiNote } from '@/models/Note.js';
 import type { MiUser } from '@/models/User.js';
 
-type NoteLike = {
-	userId: MiNote['userId'];
-	text: MiNote['text'];
-	cw?: MiNote['cw'];
-};
-
-type UserLike = {
-	id: MiUser['id'];
-};
-
+type NoteLike = { userId: MiNote['userId']; text: MiNote['text']; cw?: MiNote['cw'] };
 const acCache = new Map<string, AhoCorasick>();
 
-export async function checkWordMute(note: NoteLike, me: UserLike | null | undefined, mutedWords: Array<string | string[]>): Promise<boolean> {
-	if (me && (note.userId === me.id)) return false;
+export async function checkWordMute(note: NoteLike, me: { id: MiUser['id'] } | null | undefined, mutedWords: Array<string | string[]>): Promise<boolean> {
+	if ((me && note.userId === me.id) || mutedWords.length === 0) return false;
+	const text = ((note.cw ?? '') + '\n' + (note.text ?? '')).trim();
+	if (text === '') return false;
 
-	if (mutedWords.length > 0) {
-		const text = ((note.cw ?? '') + '\n' + (note.text ?? '')).trim();
-
-		if (text === '') return false;
-
-		const acable = mutedWords.filter(filter => Array.isArray(filter) && filter.length === 1).map(filter => filter[0]).sort();
-		const unacable = mutedWords.filter(filter => !Array.isArray(filter) || filter.length !== 1);
-		const acCacheKey = acable.join('\n');
-		const ac = acCache.get(acCacheKey) ?? AhoCorasick.withPatterns(acable);
-		acCache.delete(acCacheKey);
-		for (const obsoleteKeys of acCache.keys()) {
-			if (acCache.size > 1000) {
-				acCache.delete(obsoleteKeys);
-			}
-		}
-		acCache.set(acCacheKey, ac);
-		if (ac.isMatch(text)) {
-			return true;
-		}
-
-		const matched = unacable.some(filter => {
-			if (Array.isArray(filter)) {
-				return filter.every(keyword => text.includes(keyword));
-			} else {
-				const regexp = filter.match(/^\/(.+)\/(.*)$/);
-
-				if (!regexp) return false;
-
-				try {
-					return new RE2(regexp[1], regexp[2]).test(text);
-				} catch (_) {
-					return false;
-				}
-			}
-		});
-
-		if (matched) return true;
+	const acable = mutedWords.filter((f): f is string[] => Array.isArray(f) && f.length === 1).map(f => f[0]).sort();
+	const unacable = mutedWords.filter(f => !Array.isArray(f) || f.length !== 1);
+	const key = acable.join('\n');
+	const ac = acCache.get(key) ?? AhoCorasick.withPatterns(acable);
+	acCache.delete(key);
+	for (const k of acCache.keys()) {
+		if (acCache.size > 1000) acCache.delete(k);
 	}
+	acCache.set(key, ac);
+	if (ac.isMatch(text)) return true;
 
-	return false;
+	return unacable.some(filter => {
+		if (Array.isArray(filter)) return filter.every(kw => text.includes(kw));
+		const m = filter.match(/^\/(.+)\/(.*)$/);
+		if (!m) return false;
+		try {
+			return new RE2(m[1], m[2]).test(text);
+		} catch {
+			return false;
+		}
+	});
 }

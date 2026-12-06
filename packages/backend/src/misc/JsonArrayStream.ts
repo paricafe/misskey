@@ -8,21 +8,12 @@ import { TransformStream } from 'node:stream/web';
 export class JsonArrayStream extends TransformStream<unknown, string> {
 	constructor() {
 		let isFirst = true;
-
 		super({
-			start(controller) {
-				controller.enqueue('[');
-			},
-			flush(controller) {
-				controller.enqueue(']');
-			},
+			start: controller => controller.enqueue('['),
+			flush: controller => controller.enqueue(']'),
 			transform(chunk, controller) {
-				if (isFirst) {
-					isFirst = false;
-				} else {
-					controller.enqueue(',\n');
-				}
-
+				if (isFirst) isFirst = false;
+				else controller.enqueue(',\n');
 				controller.enqueue(JSON.stringify(chunk));
 			},
 		});

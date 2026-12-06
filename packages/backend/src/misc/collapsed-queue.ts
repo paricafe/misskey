@@ -3,25 +3,16 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-type Job<V> = {
-	value: V;
-	timer: NodeJS.Timeout;
-};
+type Job<V> = { value: V; timer: NodeJS.Timeout };
 
 export class CollapsedQueue<K, V> {
-	private jobs: Map<K, Job<V>> = new Map();
-
-	constructor(
-		private timeout: number,
-		private collapse: (oldValue: V, newValue: V) => V,
-		private perform: (key: K, value: V) => Promise<void>,
-	) {}
+	private jobs = new Map<K, Job<V>>();
+	constructor(private timeout: number, private collapse: (oldValue: V, newValue: V) => V, private perform: (key: K, value: V) => Promise<void>) {}
 
 	enqueue(key: K, value: V) {
-		if (this.jobs.has(key)) {
-			const old = this.jobs.get(key)!;
-			const merged = this.collapse(old.value, value);
-			this.jobs.set(key, { ...old, value: merged });
+		const old = this.jobs.get(key);
+		if (old) {
+			this.jobs.set(key, { ...old, value: this.collapse(old.value, value) });
 		} else {
 			const timer = setTimeout(() => {
 				const job = this.jobs.get(key)!;
@@ -35,9 +26,7 @@ export class CollapsedQueue<K, V> {
 	async performAllNow() {
 		const entries = [...this.jobs.entries()];
 		this.jobs.clear();
-		for (const [_key, job] of entries) {
-			clearTimeout(job.timer);
-		}
-		await Promise.allSettled(entries.map(([key, job]) => this.perform(key, job.value)));
+		for (const [, job] of entries) clearTimeout(job.timer);
+		await Promise.allSettled(entries.map(([k, job]) => this.perform(k, job.value)));
 	}
 }

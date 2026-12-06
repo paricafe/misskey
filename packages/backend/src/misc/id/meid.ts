@@ -6,47 +6,16 @@
 import { parseBigInt16 } from '@/misc/bigint.js';
 
 const CHARS = '0123456789abcdef';
-
+const MEID_OFFSET = 0x800000000000;
 export const meidRegExp = /^[0-9a-f]{24}$/;
 
-function getTime(time: number) {
-	if (time < 0) time = 0;
-	if (time === 0) {
-		return CHARS[0];
-	}
+const randHex = (len: number) => Array.from({ length: len }, () => CHARS[Math.floor(Math.random() * 16)]).join('');
 
-	time += 0x800000000000;
-
-	return time.toString(16).padStart(12, CHARS[0]);
-}
-
-function getRandom() {
-	let str = '';
-
-	for (let i = 0; i < 12; i++) {
-		str += CHARS[Math.floor(Math.random() * CHARS.length)];
-	}
-
-	return str;
-}
-
-export function genMeid(t: number): string {
-	return getTime(t) + getRandom();
-}
-
-export function parseMeid(id: string): { date: Date; } {
-	return {
-		date: new Date(parseInt(id.slice(0, 12), 16) - 0x800000000000),
-	};
-}
-
-export function parseMeidFull(id: string): { date: number; additional: bigint; } {
-	return {
-		date: parseInt(id.slice(0, 12), 16) - 0x800000000000,
-		additional: parseBigInt16(id.slice(12, 24)),
-	};
-}
-
-export function isSafeMeidT(t: number): boolean {
-	return t > 0;
-}
+export const genMeid = (t: number): string =>
+	(t <= 0 ? '0' : (t + MEID_OFFSET).toString(16).padStart(12, '0')) + randHex(12);
+export const parseMeid = (id: string): { date: Date } => ({ date: new Date(parseInt(id.slice(0, 12), 16) - MEID_OFFSET) });
+export const parseMeidFull = (id: string): { date: number; additional: bigint } => ({
+	date: parseInt(id.slice(0, 12), 16) - MEID_OFFSET,
+	additional: parseBigInt16(id.slice(12, 24)),
+});
+export const isSafeMeidT = (t: number): boolean => t > 0;

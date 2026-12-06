@@ -6,45 +6,12 @@
 import type { Packed } from './json-schema.js';
 
 export const getNoteSummary = (note: Packed<'Note'>): string => {
-	if (note.deletedAt) {
-		return '(❌⛔)';
-	}
-
-	if (note.isHidden) {
-		return '(⛔)';
-	}
-
-	let summary = '';
-
-	if (note.cw != null) {
-		summary += `CW: ${note.cw}`;
-	} else if (note.text) {
-		summary += note.text;
-	}
-
-	if (note.files && note.files.length !== 0) {
-		summary += ` (📎${note.files.length})`;
-	}
-
-	if (note.poll) {
-		summary += ' (📊)';
-	}
-
-	if (note.replyId) {
-		if (note.reply && !note.cw) {
-			summary += `\n\nRE: ${getNoteSummary(note.reply)}`;
-		} else {
-			summary += '\n\nRE: ...';
-		}
-	}
-
-	if (note.renoteId) {
-		if (note.renote && !note.cw) {
-			summary += `\n\nRN: ${getNoteSummary(note.renote)}`;
-		} else {
-			summary += '\n\nRN: ...';
-		}
-	}
-
+	if (note.deletedAt) return '(❌⛔)';
+	if (note.isHidden) return '(⛔)';
+	let summary = note.cw != null ? `CW: ${note.cw}` : (note.text ?? '');
+	if (note.files?.length) summary += ` (📎${note.files.length})`;
+	if (note.poll) summary += ' (📊)';
+	if (note.replyId) summary += `\n\nRE: ${note.reply && !note.cw ? getNoteSummary(note.reply) : '...'}`;
+	if (note.renoteId) summary += `\n\nRN: ${note.renote && !note.cw ? getNoteSummary(note.renote) : '...'}`;
 	return summary.trim();
 };

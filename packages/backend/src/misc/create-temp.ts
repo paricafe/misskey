@@ -5,25 +5,12 @@
 
 import * as tmp from 'tmp';
 
-export function createTemp(): Promise<[string, () => void]> {
-	return new Promise<[string, () => void]>((res, rej) => {
-		tmp.file((e, path, fd, cleanup) => {
-			if (e) return rej(e);
-			res([path, process.env.NODE_ENV === 'production' ? cleanup : () => {}]);
-		});
-	});
-}
+const prodCleanup = (cleanup: () => void) => (process.env.NODE_ENV === 'production' ? cleanup : () => {});
 
-export function createTempDir(): Promise<[string, () => void]> {
-	return new Promise<[string, () => void]>((res, rej) => {
-		tmp.dir(
-			{
-				unsafeCleanup: true,
-			},
-			(e, path, cleanup) => {
-				if (e) return rej(e);
-				res([path, process.env.NODE_ENV === 'production' ? cleanup : () => {}]);
-			},
-		);
-	});
-}
+export const createTemp = (): Promise<[string, () => void]> => new Promise((res, rej) =>
+	tmp.file((e, p, _fd, cleanup) => (e ? rej(e) : res([p, prodCleanup(cleanup)]))),
+);
+
+export const createTempDir = (): Promise<[string, () => void]> => new Promise((res, rej) =>
+	tmp.dir({ unsafeCleanup: true }, (e, p, cleanup) => (e ? rej(e) : res([p, prodCleanup(cleanup)]))),
+);

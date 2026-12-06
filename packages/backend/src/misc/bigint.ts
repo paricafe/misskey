@@ -3,32 +3,18 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-function parseBigIntChunked(str: string, base: number, chunkSize: number, powerOfChunkSize: bigint): bigint {
-	const chunks = [];
-	while (str.length > 0) {
-		chunks.unshift(str.slice(-chunkSize));
-		str = str.slice(0, -chunkSize);
-	}
+function parseBigIntChunked(str: string, base: number, chunkSize: number, power: bigint): bigint {
+	const chunks: string[] = [];
+	for (let s = str; s.length > 0; s = s.slice(0, -chunkSize)) chunks.unshift(s.slice(-chunkSize));
 	let result = 0n;
 	for (const chunk of chunks) {
-		result *= powerOfChunkSize;
-		const int = parseInt(chunk, base);
-		if (Number.isNaN(int)) {
-			throw new Error('Invalid base36 string');
-		}
-		result += BigInt(int);
+		const n = parseInt(chunk, base);
+		if (Number.isNaN(n)) throw new Error('Invalid base36 string');
+		result = result * power + BigInt(n);
 	}
 	return result;
 }
 
-export function parseBigInt36(str: string): bigint {
-	return parseBigIntChunked(str, 36, 10, 36n ** 10n);
-}
-
-export function parseBigInt16(str: string): bigint {
-	return parseBigIntChunked(str, 16, 13, 16n ** 13n);
-}
-
-export function parseBigInt32(str: string): bigint {
-	return parseBigIntChunked(str, 32, 10, 32n ** 10n);
-}
+export const parseBigInt36 = (str: string): bigint => parseBigIntChunked(str, 36, 10, 36n ** 10n);
+export const parseBigInt16 = (str: string): bigint => parseBigIntChunked(str, 16, 13, 16n ** 13n);
+export const parseBigInt32 = (str: string): bigint => parseBigIntChunked(str, 32, 10, 32n ** 10n);

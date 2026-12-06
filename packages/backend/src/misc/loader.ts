@@ -4,13 +4,7 @@
  */
 
 export type FetchFunction<K, V> = (key: K) => Promise<V>;
-
-type ResolveReject<V> = Parameters<ConstructorParameters<typeof Promise<V>>[0]>;
-
-type ResolverPair<V> = {
-	resolve: ResolveReject<V>[0];
-	reject: ResolveReject<V>[1];
-};
+type ResolverPair<V> = { resolve: (value: V | PromiseLike<V>) => void; reject: (reason?: unknown) => void };
 
 export class DebounceLoader<K, V> {
 	private resolverMap = new Map<K, ResolverPair<V>>();
@@ -19,39 +13,20 @@ export class DebounceLoader<K, V> {
 	constructor(private loadFn: FetchFunction<K, V>) {}
 
 	public load(key: K): Promise<V> {
-		const promise = this.promiseMap.get(key);
-		if (typeof promise !== 'undefined') {
-			return promise;
-		}
+		const existing = this.promiseMap.get(key);
+		if (existing !== undefined) return existing;
 
 		const isFirst = this.promiseMap.size === 0;
-		const newPromise = new Promise<V>((resolve, reject) => {
-			this.resolverMap.set(key, { resolve, reject });
-		});
-		this.promiseMap.set(key, newPromise);
-
+		const promise = new Promise<V>((resolve, reject) => { this.resolverMap.set(key, { resolve, reject }); });
+		this.promiseMap.set(key, promise);
 		if (isFirst) {
-			this.enqueueDebouncedLoadJob();
+			this.resolvedPromise.then(() => process.nextTick(() => {
+				const resolvers = [...this.resolverMap];
+				this.resolverMap.clear();
+				this.promiseMap.clear();
+				for (const [k, { resolve, reject }] of resolvers) this.loadFn(k).then(resolve, reject);
+			}));
 		}
-
-		return newPromise;
-	}
-
-	private runDebouncedLoad(): void {
-		const resolvers = [...this.resolverMap];
-		this.resolverMap.clear();
-		this.promiseMap.clear();
-
-		for (const [key, { resolve, reject }] of resolvers) {
-			this.loadFn(key).then(resolve, reject);
-		}
-	}
-
-	private enqueueDebouncedLoadJob(): void {
-		this.resolvedPromise.then(() => {
-			process.nextTick(() => {
-				this.runDebouncedLoad();
-			});
-		});
+		return promise;
 	}
 }

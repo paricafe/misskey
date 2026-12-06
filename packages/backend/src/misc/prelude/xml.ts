@@ -3,44 +3,20 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-const map: Record<string, string> = {
-	'&': '&amp;',
-	'<': '&lt;',
-	'>': '&gt;',
-	'"': '&quot;',
-	'\'': '&apos;',
-};
-
-const beginingOfCDATA = '<![CDATA[';
-const endOfCDATA = ']]>';
+const MAP: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&apos;' };
+const CDATA_END = ']]>';
 
 export function escapeValue(x: string): string {
-	let insideOfCDATA = false;
-	let builder = '';
-	for (
-		let i = 0;
-		i < x.length;
-	) {
-		if (insideOfCDATA) {
-			if (x.slice(i, i + beginingOfCDATA.length) === beginingOfCDATA) {
-				insideOfCDATA = true;
-				i += beginingOfCDATA.length;
-			} else {
-				builder += x[i++];
-			}
+	let out = '';
+	for (let i = 0; i < x.length;) {
+		if (x.startsWith(CDATA_END, i)) {
+			i += CDATA_END.length;
 		} else {
-			if (x.slice(i, i + endOfCDATA.length) === endOfCDATA) {
-				insideOfCDATA = false;
-				i += endOfCDATA.length;
-			} else {
-				const b = x[i++];
-				builder += map[b] || b;
-			}
+			const c = x[i++];
+			out += MAP[c] || c;
 		}
 	}
-	return builder;
+	return out;
 }
 
-export function escapeAttribute(x: string): string {
-	return Object.entries(map).reduce((a, [k, v]) => a.replace(k, v), x);
-}
+export const escapeAttribute = (x: string): string => Object.entries(MAP).reduce((a, [k, v]) => a.replace(k, v), x);

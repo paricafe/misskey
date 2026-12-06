@@ -5,39 +5,18 @@
 
 import { Brackets, type SelectQueryBuilder } from 'typeorm';
 
-export function getSpecifiedOtherRecipientIds(note: {
-	userId: string;
-	visibleUserIds?: readonly string[] | null;
-}): string[] {
-	const result: string[] = [];
+type NoteVisibility = { visibility: string; userId: string; visibleUserIds?: readonly string[] | null };
+
+export function getSpecifiedOtherRecipientIds(note: Pick<NoteVisibility, 'userId' | 'visibleUserIds'>): string[] {
 	const seen = new Set<string>();
-	for (const id of note.visibleUserIds ?? []) {
-		if (id === note.userId || seen.has(id)) continue;
-		seen.add(id);
-		result.push(id);
-	}
-	return result;
+	return (note.visibleUserIds ?? []).filter(id => id !== note.userId && !seen.has(id) && !!seen.add(id));
 }
 
-export function getDirectMessageParticipantIds(note: {
-	userId: string;
-	visibleUserIds?: readonly string[] | null;
-}): string[] {
-	const seen = new Set<string>([note.userId]);
-	for (const id of note.visibleUserIds ?? []) {
-		seen.add(id);
-	}
-	return [...seen].sort();
+export function getDirectMessageParticipantIds(note: Pick<NoteVisibility, 'userId' | 'visibleUserIds'>): string[] {
+	return [...new Set([note.userId, ...(note.visibleUserIds ?? [])])].sort();
 }
 
-export function getDirectMessageConversationKey(
-	note: {
-		visibility: string;
-		userId: string;
-		visibleUserIds?: readonly string[] | null;
-	},
-	viewerId: string,
-): string | null {
+export function getDirectMessageConversationKey(note: NoteVisibility, viewerId: string): string | null {
 	if (note.visibility !== 'specified') return null;
 	const participants = getDirectMessageParticipantIds(note);
 	if (participants.length < 2 || !participants.includes(viewerId)) return null;
@@ -48,19 +27,11 @@ export function getDirectMessageConversationKey(
 	return `fedGroup:${participants.join(',')}`;
 }
 
-export function isDirectMessageNote(note: {
-	visibility: string;
-	userId: string;
-	visibleUserIds?: readonly string[] | null;
-}): boolean {
-	if (note.visibility !== 'specified') return false;
-	return getSpecifiedOtherRecipientIds(note).length >= 1;
-}
+export const isDirectMessageNote = (note: NoteVisibility): boolean =>
+	note.visibility === 'specified' && getSpecifiedOtherRecipientIds(note).length >= 1;
 
 export function excludeDirectMessages(query: SelectQueryBuilder<any>, alias = 'note'): void {
 	query.andWhere(new Brackets(qb => {
-		qb
-			.where(`${alias}.visibility != 'specified'`)
-			.orWhere(`cardinality(array_remove(${alias}.visibleUserIds, ${alias}.userId)) = 0`);
+		qb.where(`${alias}.visibility != 'specified'`).orWhere(`cardinality(array_remove(${alias}.visibleUserIds, ${alias}.userId)) = 0`);
 	}));
 }

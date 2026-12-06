@@ -14,24 +14,10 @@ interface NoteLike {
 }
 
 export function isUserRelated(note: NoteLike | null | undefined, userIds: Set<string>, ignoreAuthor = false): boolean {
-	if (!note) {
-		return false;
-	}
-
-	if (userIds.has(note.userId) && !ignoreAuthor) {
-		return true;
-	}
-
-	const replyUserId = note.replyUserId ?? note.reply?.userId;
-	if (replyUserId != null && replyUserId !== note.userId && userIds.has(replyUserId)) {
-		return true;
-	}
-
-	const renoteUserId = note.renoteUserId ?? note.renote?.userId;
-	if (renoteUserId != null && renoteUserId !== note.userId && userIds.has(renoteUserId)) {
-		return true;
-	}
-
-	return false;
+	if (!note) return false;
+	if (!ignoreAuthor && userIds.has(note.userId)) return true;
+	const replyUid = note.replyUserId ?? note.reply?.userId;
+	if (replyUid != null && replyUid !== note.userId && userIds.has(replyUid)) return true;
+	const renoteUid = note.renoteUserId ?? note.renote?.userId;
+	return renoteUid != null && renoteUid !== note.userId && userIds.has(renoteUid);
 }
-
