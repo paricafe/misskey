@@ -15,27 +15,13 @@ import { LoggerService } from '@/core/LoggerService.js';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
 import { bindThis } from '@/decorators.js';
 import { FederatedInstanceService } from '@/core/FederatedInstanceService.js';
-import { acquireDistributedLock, DistributedLockNotAcquiredError } from '@/misc/distributed-lock.js';
-import type { DistributedLock } from '@/misc/distributed-lock.js';
+import { acquireDistributedLock, DistributedLockNotAcquiredError, type DistributedLock } from '@/misc/distributed-lock.js';
 import { parseUntrustedHtml } from '@/misc/parse-untrusted-html.js';
 
 type NodeInfo = {
 	openRegistrations?: unknown;
-	software?: {
-		name?: unknown;
-		version?: unknown;
-	};
-	metadata?: {
-		name?: unknown;
-		nodeName?: unknown;
-		nodeDescription?: unknown;
-		description?: unknown;
-		maintainer?: {
-			name?: unknown;
-			email?: unknown;
-		};
-		themeColor?: unknown;
-	};
+	software?: { name?: unknown; version?: unknown };
+	metadata?: { name?: unknown; nodeName?: unknown; nodeDescription?: unknown; description?: unknown; maintainer?: { name?: unknown; email?: unknown }; themeColor?: unknown };
 };
 
 @Injectable()
@@ -46,8 +32,7 @@ export class FetchInstanceMetadataService {
 		private httpRequestService: HttpRequestService,
 		private loggerService: LoggerService,
 		private federatedInstanceService: FederatedInstanceService,
-		@Inject(DI.redis)
-		private redisClient: Redis.Redis,
+		@Inject(DI.redis) private redisClient: Redis.Redis,
 	) {
 		this.logger = this.loggerService.getLogger('metadata', 'cyan');
 	}
@@ -66,49 +51,38 @@ export class FetchInstanceMetadataService {
 	public async fetchInstanceMetadata(instance: MiInstance, force = false): Promise<void> {
 		const host = instance.host;
 		let lock: DistributedLock | null = null;
-
 		try {
 			if (!force) {
 				lock = await this.tryLock(host);
 				if (lock == null) return;
-
-				const _instance = await this.federatedInstanceService.fetchOrRegister(host);
-				const now = Date.now();
-				if (_instance && _instance.infoUpdatedAt && (now - _instance.infoUpdatedAt.getTime() < 1000 * 60 * 60 * 24)) {
-					return;
-				}
+				const current = await this.federatedInstanceService.fetchOrRegister(host);
+				if (current?.infoUpdatedAt && (Date.now() - current.infoUpdatedAt.getTime() < 1000 * 60 * 60 * 24)) return;
 			}
 
-			this.logger.info(`Fetching metadata of ${instance.host} ...`);
-
+			this.logger.info(`Fetching metadata of ${host} ...`);
+			const baseUrl = `https://${host}`;
 			const [info, dom, manifest] = await Promise.all([
-				this.fetchNodeinfo(instance).catch(() => null),
-				this.fetchDom(instance).catch(() => null),
-				this.fetchManifest(instance).catch(() => null),
+				this.fetchNodeinfo(host).catch(() => null),
+				(this.logger.info(`Fetching HTML of ${host} ...`), this.httpRequestService.getHtml(baseUrl).then(parseUntrustedHtml)).catch(() => null),
+				this.httpRequestService.getJson<Record<string, any>>(`${baseUrl}/manifest.json`).catch(() => null),
 			]);
-
 			const [favicon, icon, themeColor, name, description] = await Promise.all([
-				this.fetchFaviconUrl(instance, dom).catch(() => null),
-				this.fetchIconUrl(instance, dom, manifest).catch(() => null),
+				this.fetchFaviconUrl(baseUrl, dom).catch(() => null),
+				this.fetchIconUrl(baseUrl, dom, manifest).catch(() => null),
 				this.getThemeColor(info, dom, manifest).catch(() => null),
 				this.getSiteName(info, dom, manifest).catch(() => null),
 				this.getDescription(info, dom, manifest).catch(() => null),
 			]);
+			this.logger.succ(`Successfuly fetched metadata of ${host}`);
 
-			this.logger.succ(`Successfuly fetched metadata of ${instance.host}`);
-
-			const updates = {
-				infoUpdatedAt: new Date(),
-			} as Record<string, any>;
-
+			const updates: Record<string, any> = { infoUpdatedAt: new Date() };
 			if (info) {
 				updates.softwareName = typeof info.software?.name === 'string' ? info.software.name.toLowerCase() : '?';
 				updates.softwareVersion = info.software?.version;
 				updates.openRegistrations = info.openRegistrations;
-				updates.maintainerName = info.metadata ? info.metadata.maintainer ? (info.metadata.maintainer.name ?? null) : null : null;
-				updates.maintainerEmail = info.metadata ? info.metadata.maintainer ? (info.metadata.maintainer.email ?? null) : null : null;
+				updates.maintainerName = info.metadata?.maintainer?.name ?? null;
+				updates.maintainerEmail = info.metadata?.maintainer?.email ?? null;
 			}
-
 			if (name) updates.name = name;
 			if (description) updates.description = description;
 			if (icon ?? favicon) updates.iconUrl = (icon && !icon.includes('data:image/png;base64')) ? icon : favicon;
@@ -117,200 +91,72 @@ export class FetchInstanceMetadataService {
 
 			await lock?.assertOwned();
 			await this.federatedInstanceService.update(instance.id, updates);
-
-			this.logger.succ(`Successfuly updated metadata of ${instance.host}`);
+			this.logger.succ(`Successfuly updated metadata of ${host}`);
 		} catch (e) {
-			this.logger.error(`Failed to update metadata of ${instance.host}: ${e}`);
+			this.logger.error(`Failed to update metadata of ${host}: ${e}`);
 		} finally {
-			if (lock != null) {
-				await lock().catch(error => this.logger.error(`Failed to release metadata lock for ${host}: ${error}`));
-			}
+			if (lock != null) await lock().catch(error => this.logger.error(`Failed to release metadata lock for ${host}: ${error}`));
 		}
 	}
 
 	@bindThis
-	private async fetchNodeinfo(instance: MiInstance): Promise<NodeInfo> {
-		this.logger.info(`Fetching nodeinfo of ${instance.host} ...`);
-
+	private async fetchNodeinfo(host: string): Promise<NodeInfo> {
+		this.logger.info(`Fetching nodeinfo of ${host} ...`);
 		try {
-			const wellknown = await this.httpRequestService.getJson('https://' + instance.host + '/.well-known/nodeinfo')
-				.catch(err => {
-					if (err.statusCode === 404) {
-						throw new Error('No nodeinfo provided');
-					} else {
-						throw err.statusCode ?? err.message;
-					}
-				}) as Record<string, unknown>;
-
-			if (wellknown.links == null || !Array.isArray(wellknown.links)) {
-				throw new Error('No wellknown links');
-			}
-
-			const links = wellknown.links as ({ rel: string, href: string; })[];
-
-			const link1_0 = links.find(link => link.rel === 'http://nodeinfo.diaspora.software/ns/schema/1.0');
-			const link2_0 = links.find(link => link.rel === 'http://nodeinfo.diaspora.software/ns/schema/2.0');
-			const link2_1 = links.find(link => link.rel === 'http://nodeinfo.diaspora.software/ns/schema/2.1');
-			const link = link2_1 ?? link2_0 ?? link1_0;
-
-			if (link == null) {
-				throw new Error('No nodeinfo link provided');
-			}
-
-			const info = await this.httpRequestService.getJson(link.href)
-				.catch(err => {
-					throw err.statusCode ?? err.message;
-				});
-
-			this.logger.succ(`Successfuly fetched nodeinfo of ${instance.host}`);
-
+			const wellknown = await this.httpRequestService.getJson(`https://${host}/.well-known/nodeinfo`)
+				.catch(err => { if (err.statusCode === 404) throw new Error('No nodeinfo provided'); throw err.statusCode ?? err.message; }) as Record<string, unknown>;
+			if (!Array.isArray(wellknown.links)) throw new Error('No wellknown links');
+			const links = wellknown.links as { rel: string; href: string }[];
+			const link = ['2.1', '2.0', '1.0'].map(v => links.find(l => l.rel === `http://nodeinfo.diaspora.software/ns/schema/${v}`)).find(Boolean);
+			if (link == null) throw new Error('No nodeinfo link provided');
+			const info = await this.httpRequestService.getJson(link.href).catch(err => { throw err.statusCode ?? err.message; });
+			this.logger.succ(`Successfuly fetched nodeinfo of ${host}`);
 			return info as NodeInfo;
 		} catch (err) {
-			this.logger.error(`Failed to fetch nodeinfo of ${instance.host}: ${err}`);
-
+			this.logger.error(`Failed to fetch nodeinfo of ${host}: ${err}`);
 			throw err;
 		}
 	}
 
 	@bindThis
-	private async fetchDom(instance: MiInstance): Promise<htmlParser.HTMLElement> {
-		this.logger.info(`Fetching HTML of ${instance.host} ...`);
-
-		const url = 'https://' + instance.host;
-
-		const html = await this.httpRequestService.getHtml(url);
-
-		const doc = parseUntrustedHtml(html);
-
-		return doc;
+	private async fetchFaviconUrl(baseUrl: string, doc: htmlParser.HTMLElement | null): Promise<string | null> {
+		const href = doc && Array.from(doc.getElementsByTagName('link')).reverse().find(l => l.attributes.rel === 'icon')?.attributes.href;
+		if (href) return new URL(href, baseUrl).href;
+		const faviconUrl = `${baseUrl}/favicon.ico`;
+		const favicon = await this.httpRequestService.send(faviconUrl, { method: 'HEAD' }, { throwErrorWhenResponseNotOk: false });
+		return favicon.ok ? faviconUrl : null;
 	}
 
 	@bindThis
-	private async fetchManifest(instance: MiInstance): Promise<Record<string, unknown> | null> {
-		const url = 'https://' + instance.host;
-
-		const manifestUrl = url + '/manifest.json';
-
-		const manifest = await this.httpRequestService.getJson(manifestUrl) as Record<string, unknown>;
-
-		return manifest;
-	}
-
-	@bindThis
-	private async fetchFaviconUrl(instance: MiInstance, doc: htmlParser.HTMLElement | null): Promise<string | null> {
-		const url = 'https://' + instance.host;
-
+	private async fetchIconUrl(baseUrl: string, doc: htmlParser.HTMLElement | null, manifest: Record<string, any> | null): Promise<string | null> {
+		if (manifest?.icons?.length && manifest.icons[0].src) return new URL(manifest.icons[0].src, baseUrl).href;
 		if (doc) {
-			const href = Array.from(doc.getElementsByTagName('link')).reverse().find(link => link.attributes.rel === 'icon')?.attributes.href;
-
-			if (href) {
-				return (new URL(href, url)).href;
-			}
-		}
-
-		const faviconUrl = url + '/favicon.ico';
-
-		const favicon = await this.httpRequestService.send(faviconUrl, {
-			method: 'HEAD',
-		}, { throwErrorWhenResponseNotOk: false });
-
-		if (favicon.ok) {
-			return faviconUrl;
-		}
-
-		return null;
-	}
-
-	@bindThis
-	private async fetchIconUrl(instance: MiInstance, doc: htmlParser.HTMLElement | null, manifest: Record<string, any> | null): Promise<string | null> {
-		if (manifest && manifest.icons && manifest.icons.length > 0 && manifest.icons[0].src) {
-			const url = 'https://' + instance.host;
-			return (new URL(manifest.icons[0].src, url)).href;
-		}
-
-		if (doc) {
-			const url = 'https://' + instance.host;
-
 			const links = Array.from(doc.getElementsByTagName('link')).reverse();
-			const href =
-				[
-					links.find(link => link.attributes.rel?.split(/\s+/).includes('apple-touch-icon-precomposed'))?.attributes.href,
-					links.find(link => link.attributes.rel?.split(/\s+/).includes('apple-touch-icon'))?.attributes.href,
-					links.find(link => link.attributes.rel?.split(/\s+/).includes('icon'))?.attributes.href,
-				]
-					.find(href => href);
-
-			if (href) {
-				return (new URL(href, url)).href;
-			}
+			const href = ['apple-touch-icon-precomposed', 'apple-touch-icon', 'icon']
+				.map(rel => links.find(l => l.attributes.rel?.split(/\s+/).includes(rel))?.attributes.href).find(Boolean);
+			if (href) return new URL(href, baseUrl).href;
 		}
-
 		return null;
 	}
 
-	@bindThis
 	private async getThemeColor(info: NodeInfo | null, doc: htmlParser.HTMLElement | null, manifest: Record<string, any> | null): Promise<string | null> {
-		const themeColor = info?.metadata?.themeColor ?? doc?.querySelector('meta[name="theme-color"]')?.getAttribute('content') ?? manifest?.theme_color;
-
-		if (themeColor) {
-			const color = new tinycolor(themeColor);
-			if (color.isValid()) return color.toHexString();
-		}
-
-		return null;
+		const raw = info?.metadata?.themeColor ?? doc?.querySelector('meta[name="theme-color"]')?.getAttribute('content') ?? manifest?.theme_color;
+		if (!raw) return null;
+		const color = new tinycolor(raw);
+		return color.isValid() ? color.toHexString() : null;
 	}
 
-	@bindThis
 	private async getSiteName(info: NodeInfo | null, doc: htmlParser.HTMLElement | null, manifest: Record<string, any> | null): Promise<string | null> {
-		if (info && info.metadata) {
-			if (typeof info.metadata.nodeName === 'string') {
-				return info.metadata.nodeName;
-			} else if (typeof info.metadata.name === 'string') {
-				return info.metadata.name;
-			}
-		}
-
-		if (doc) {
-			const og = doc.querySelector('meta[property="og:title"]')?.getAttribute('content');
-
-			if (og) {
-				return og;
-			}
-		}
-
-		if (manifest) {
-			return manifest.name ?? manifest.short_name;
-		}
-
-		return null;
+		if (typeof info?.metadata?.nodeName === 'string') return info.metadata.nodeName;
+		if (typeof info?.metadata?.name === 'string') return info.metadata.name;
+		return doc?.querySelector('meta[property="og:title"]')?.getAttribute('content') ?? (manifest ? (manifest.name ?? manifest.short_name) : null);
 	}
 
-	@bindThis
 	private async getDescription(info: NodeInfo | null, doc: htmlParser.HTMLElement | null, manifest: Record<string, any> | null): Promise<string | null> {
-		if (info && info.metadata) {
-			if (typeof info.metadata.nodeDescription === 'string') {
-				return info.metadata.nodeDescription;
-			} else if (typeof info.metadata.description === 'string') {
-				return info.metadata.description;
-			}
-		}
-
-		if (doc) {
-			const meta = doc.querySelector('meta[name="description"]')?.getAttribute('content');
-			if (meta) {
-				return meta;
-			}
-
-			const og = doc.querySelector('meta[property="og:description"]')?.getAttribute('content');
-			if (og) {
-				return og;
-			}
-		}
-
-		if (manifest) {
-			return manifest.name ?? manifest.short_name;
-		}
-
-		return null;
+		if (typeof info?.metadata?.nodeDescription === 'string') return info.metadata.nodeDescription;
+		if (typeof info?.metadata?.description === 'string') return info.metadata.description;
+		return doc?.querySelector('meta[name="description"]')?.getAttribute('content')
+			?? doc?.querySelector('meta[property="og:description"]')?.getAttribute('content')
+			?? (manifest ? (manifest.name ?? manifest.short_name) : null);
 	}
 }

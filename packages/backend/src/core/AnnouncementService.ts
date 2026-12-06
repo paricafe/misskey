@@ -19,69 +19,62 @@ import { QueueService } from '@/core/QueueService.js';
 @Injectable()
 export class AnnouncementService implements OnModuleInit {
 	constructor(
-		@Inject(DI.announcementsRepository)
-		private announcementsRepository: AnnouncementsRepository,
-
-		@Inject(DI.announcementReadsRepository)
-		private announcementReadsRepository: AnnouncementReadsRepository,
-
-		@Inject(DI.usersRepository)
-		private usersRepository: UsersRepository,
-
+		@Inject(DI.announcementsRepository) private announcementsRepository: AnnouncementsRepository,
+		@Inject(DI.announcementReadsRepository) private announcementReadsRepository: AnnouncementReadsRepository,
+		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
 		private idService: IdService,
 		private globalEventService: GlobalEventService,
 		private moderationLogService: ModerationLogService,
 		private announcementEntityService: AnnouncementEntityService,
 		private queueService: QueueService,
-	) {
-	}
+	) {}
 
 	@bindThis
 	public async onModuleInit(): Promise<void> {
-		const announcements = await this.announcementsRepository.findBy({
-			isActive: true,
-			autoArchiveAt: Not(IsNull()),
-		});
-
-		await Promise.all(announcements.map(announcement =>
-			this.queueService.scheduleAnnouncementArchive(announcement.id, announcement.autoArchiveAt!),
-		));
+		const announcements = await this.announcementsRepository.findBy({ isActive: true, autoArchiveAt: Not(IsNull()) });
+		await Promise.all(announcements.map(a => this.queueService.scheduleAnnouncementArchive(a.id, a.autoArchiveAt!)));
 	}
 
 	@bindThis
 	public async getReads(userId: MiUser['id']): Promise<MiAnnouncementRead[]> {
-		return this.announcementReadsRepository.findBy({
-			userId: userId,
-		});
+		return this.announcementReadsRepository.findBy({ userId });
 	}
 
 	@bindThis
 	public async getUnreadAnnouncements(user: MiUser): Promise<MiAnnouncement[]> {
 		const now = new Date();
 		const readsQuery = this.announcementReadsRepository.createQueryBuilder('read')
-			.select('read.announcementId')
-			.where('read.userId = :userId', { userId: user.id });
+			.select('read.announcementId').where('read.userId = :userId', { userId: user.id });
 
-		const q = this.announcementsRepository.createQueryBuilder('announcement')
+		return this.announcementsRepository.createQueryBuilder('announcement')
 			.where('announcement.isActive = true')
-			.andWhere(new Brackets(qb => {
-				qb.where('announcement.autoArchiveAt IS NULL');
-				qb.orWhere('announcement.autoArchiveAt > :now', { now });
-			}))
+			.andWhere(new Brackets(qb => qb.where('announcement.autoArchiveAt IS NULL').orWhere('announcement.autoArchiveAt > :now', { now })))
 			.andWhere('announcement.silence = false')
-			.andWhere(new Brackets(qb => {
-				qb.orWhere('announcement.userId = :userId', { userId: user.id });
-				qb.orWhere('announcement.userId IS NULL');
-			}))
-			.andWhere(new Brackets(qb => {
-				qb.orWhere('announcement.forExistingUsers = false');
-				qb.orWhere('announcement.id > :userId', { userId: user.id });
-			}))
-			.andWhere(`announcement.id NOT IN (${ readsQuery.getQuery() })`);
+			.andWhere(new Brackets(qb => qb.orWhere('announcement.userId = :userId', { userId: user.id }).orWhere('announcement.userId IS NULL')))
+			.andWhere(new Brackets(qb => qb.orWhere('announcement.forExistingUsers = false').orWhere('announcement.id > :userId', { userId: user.id })))
+			.andWhere(`announcement.id NOT IN (${readsQuery.getQuery()})`)
+			.setParameters(readsQuery.getParameters())
+			.getMany();
+	}
 
-		q.setParameters(readsQuery.getParameters());
-
-		return q.getMany();
+	private async logModeration(
+		moderator: MiUser | undefined,
+		targetUserId: MiUser['id'] | null,
+		kind: 'create' | 'update' | 'delete',
+		announcementId: MiAnnouncement['id'],
+		announcement: MiAnnouncement,
+		after?: MiAnnouncement,
+	): Promise<void> {
+		if (!moderator) return;
+		if (targetUserId) {
+			const user = await this.usersRepository.findOneByOrFail({ id: targetUserId });
+			const base = { announcementId, userId: targetUserId, userUsername: user.username, userHost: user.host };
+			if (kind === 'update') this.moderationLogService.log(moderator, 'updateUserAnnouncement', { ...base, before: announcement, after: after! });
+			else this.moderationLogService.log(moderator, kind === 'create' ? 'createUserAnnouncement' : 'deleteUserAnnouncement', { ...base, announcement });
+		} else {
+			if (kind === 'update') this.moderationLogService.log(moderator, 'updateGlobalAnnouncement', { announcementId, before: announcement, after: after! });
+			else this.moderationLogService.log(moderator, kind === 'create' ? 'createGlobalAnnouncement' : 'deleteGlobalAnnouncement', { announcementId, announcement });
+		}
 	}
 
 	@bindThis
@@ -91,7 +84,7 @@ export class AnnouncementService implements OnModuleInit {
 			updatedAt: null,
 			title: values.title,
 			text: values.text,
-			imageUrl: values.imageUrl || null,
+			imageUrl: values.imageUrl ? values.imageUrl : null,
 			icon: values.icon,
 			display: values.display,
 			forExistingUsers: values.forExistingUsers,
@@ -101,49 +94,16 @@ export class AnnouncementService implements OnModuleInit {
 			autoArchiveAt: values.autoArchiveAt ?? null,
 			isActive: values.isActive ?? (values.autoArchiveAt == null || values.autoArchiveAt > new Date()),
 		});
-
 		const packed = await this.announcementEntityService.pack(announcement);
-
 		if (announcement.isActive && announcement.autoArchiveAt != null) {
 			await this.queueService.scheduleAnnouncementArchive(announcement.id, announcement.autoArchiveAt);
 		}
-
-		if (values.userId) {
-			if (announcement.isActive) {
-				this.globalEventService.publishMainStream(values.userId, 'announcementCreated', {
-					announcement: packed,
-				});
-			}
-
-			if (moderator) {
-				const user = await this.usersRepository.findOneByOrFail({ id: values.userId });
-				this.moderationLogService.log(moderator, 'createUserAnnouncement', {
-					announcementId: announcement.id,
-					announcement: announcement,
-					userId: values.userId,
-					userUsername: user.username,
-					userHost: user.host,
-				});
-			}
-		} else {
-			if (announcement.isActive) {
-				this.globalEventService.publishBroadcastStream('announcementCreated', {
-					announcement: packed,
-				});
-			}
-
-			if (moderator) {
-				this.moderationLogService.log(moderator, 'createGlobalAnnouncement', {
-					announcementId: announcement.id,
-					announcement: announcement,
-				});
-			}
+		if (announcement.isActive) {
+			if (values.userId) this.globalEventService.publishMainStream(values.userId, 'announcementCreated', { announcement: packed });
+			else this.globalEventService.publishBroadcastStream('announcementCreated', { announcement: packed });
 		}
-
-		return {
-			raw: announcement,
-			packed: packed,
-		};
+		await this.logModeration(moderator, values.userId ?? null, 'create', announcement.id, announcement);
+		return { raw: announcement, packed };
 	}
 
 	@bindThis
@@ -153,8 +113,7 @@ export class AnnouncementService implements OnModuleInit {
 				updatedAt: new Date(),
 				title: values.title,
 				text: values.text,
-				/* eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- 空の文字列の場合、nullを渡すようにするため */
-				imageUrl: values.imageUrl || null,
+				imageUrl: values.imageUrl ? values.imageUrl : null,
 				display: values.display,
 				icon: values.icon,
 				forExistingUsers: values.forExistingUsers,
@@ -163,132 +122,56 @@ export class AnnouncementService implements OnModuleInit {
 				isActive: values.isActive,
 				autoArchiveAt: values.autoArchiveAt,
 			})
-			.where('id = :id', { id: announcement.id })
-			.returning('*')
-			.execute()
-			.then((response) => response.raw[0]);
-
-		if (after == null) {
-			throw new EntityNotFoundError(this.announcementsRepository.metadata.target, { id: announcement.id });
-		}
+			.where('id = :id', { id: announcement.id }).returning('*').execute().then(r => r.raw[0]);
+		if (after == null) throw new EntityNotFoundError(this.announcementsRepository.metadata.target, { id: announcement.id });
 
 		if (announcement.autoArchiveAt?.getTime() !== after.autoArchiveAt?.getTime() || announcement.isActive !== after.isActive) {
-			if (announcement.autoArchiveAt != null) {
-				await this.queueService.clearAnnouncementArchive(announcement.id, announcement.autoArchiveAt);
-			}
-
-			if (after.isActive && after.autoArchiveAt != null) {
-				await this.queueService.scheduleAnnouncementArchive(after.id, after.autoArchiveAt);
-			}
+			if (announcement.autoArchiveAt != null) await this.queueService.clearAnnouncementArchive(announcement.id, announcement.autoArchiveAt);
+			if (after.isActive && after.autoArchiveAt != null) await this.queueService.scheduleAnnouncementArchive(after.id, after.autoArchiveAt);
 		}
-
-		if (moderator) {
-			if (announcement.userId) {
-				const user = await this.usersRepository.findOneByOrFail({ id: announcement.userId });
-				this.moderationLogService.log(moderator, 'updateUserAnnouncement', {
-					announcementId: announcement.id,
-					before: announcement,
-					after: after,
-					userId: announcement.userId,
-					userUsername: user.username,
-					userHost: user.host,
-				});
-			} else {
-				this.moderationLogService.log(moderator, 'updateGlobalAnnouncement', {
-					announcementId: announcement.id,
-					before: announcement,
-					after: after,
-				});
-			}
-		}
+		await this.logModeration(moderator, announcement.userId, 'update', announcement.id, announcement, after);
 	}
 
 	@bindThis
 	public async archiveAnnouncement(announcementId: MiAnnouncement['id'], autoArchiveAt: Date): Promise<boolean> {
 		const now = new Date();
-
-		const result = await this.announcementsRepository.createQueryBuilder()
-			.update()
-			.set({
-				isActive: false,
-				updatedAt: now,
-			})
+		const res = await this.announcementsRepository.createQueryBuilder().update()
+			.set({ isActive: false, updatedAt: now })
 			.where('id = :announcementId', { announcementId })
 			.andWhere('isActive = true')
 			.andWhere('autoArchiveAt = :autoArchiveAt', { autoArchiveAt })
 			.andWhere('autoArchiveAt <= :now', { now })
 			.execute();
-
-		return (result.affected ?? 0) > 0;
+		return (res.affected ?? 0) > 0;
 	}
 
 	@bindThis
 	public async delete(announcement: MiAnnouncement, moderator?: MiUser): Promise<void> {
 		await this.announcementsRepository.delete(announcement.id);
-
-		if (announcement.autoArchiveAt != null) {
-			await this.queueService.clearAnnouncementArchive(announcement.id, announcement.autoArchiveAt);
-		}
-
-		if (moderator) {
-			if (announcement.userId) {
-				const user = await this.usersRepository.findOneByOrFail({ id: announcement.userId });
-				this.moderationLogService.log(moderator, 'deleteUserAnnouncement', {
-					announcementId: announcement.id,
-					announcement: announcement,
-					userId: announcement.userId,
-					userUsername: user.username,
-					userHost: user.host,
-				});
-			} else {
-				this.moderationLogService.log(moderator, 'deleteGlobalAnnouncement', {
-					announcementId: announcement.id,
-					announcement: announcement,
-				});
-			}
-		}
+		if (announcement.autoArchiveAt != null) await this.queueService.clearAnnouncementArchive(announcement.id, announcement.autoArchiveAt);
+		await this.logModeration(moderator, announcement.userId, 'delete', announcement.id, announcement);
 	}
 
 	@bindThis
 	public async getAnnouncement(announcementId: MiAnnouncement['id'], me: MiUser | null): Promise<Packed<'Announcement'>> {
 		const announcement = await this.announcementsRepository.findOneByOrFail({ id: announcementId });
-
 		if (announcement.userId && (me == null || announcement.userId !== me.id)) {
 			throw new EntityNotFoundError(this.announcementsRepository.metadata.target, { id: announcementId });
 		}
-
 		if (me) {
-			const read = await this.announcementReadsRepository.findOneBy({
-				announcementId: announcement.id,
-				userId: me.id,
-			});
+			const read = await this.announcementReadsRepository.findOneBy({ announcementId: announcement.id, userId: me.id });
 			return this.announcementEntityService.pack({ ...announcement, isRead: read !== null }, me);
-		} else {
-			return this.announcementEntityService.pack(announcement, null);
 		}
+		return this.announcementEntityService.pack(announcement, null);
 	}
 
 	@bindThis
 	public async read(user: MiUser, announcementId: MiAnnouncement['id']): Promise<void> {
 		try {
-			await this.announcementReadsRepository.insert({
-				id: this.idService.gen(),
-				announcementId: announcementId,
-				userId: user.id,
-			});
-		} catch (_) {
-			return;
-		}
-
+			await this.announcementReadsRepository.insert({ id: this.idService.gen(), announcementId, userId: user.id });
+		} catch { return; }
 		const announcement = await this.announcementsRepository.findOneBy({ id: announcementId });
-		if (announcement != null && announcement.userId === user.id) {
-			await this.announcementsRepository.update(announcementId, {
-				isActive: false,
-			});
-		}
-
-		if ((await this.getUnreadAnnouncements(user)).length === 0) {
-			this.globalEventService.publishMainStream(user.id, 'readAllAnnouncements');
-		}
+		if (announcement != null && announcement.userId === user.id) await this.announcementsRepository.update(announcementId, { isActive: false });
+		if ((await this.getUnreadAnnouncements(user)).length === 0) this.globalEventService.publishMainStream(user.id, 'readAllAnnouncements');
 	}
 }

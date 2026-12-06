@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Module } from '@nestjs/common';
+import { Module, type Provider } from '@nestjs/common';
 import { FanoutTimelineEndpointService } from '@/core/FanoutTimelineEndpointService.js';
 import { AbuseReportService } from '@/core/AbuseReportService.js';
 import { AbuseReportNotificationService } from '@/core/AbuseReportNotificationService.js';
@@ -77,11 +77,9 @@ import { ChatService } from './ChatService.js';
 import { RegistryApiService } from './RegistryApiService.js';
 import { ReversiService } from './ReversiService.js';
 import { PageService } from './PageService.js';
-
 import { ChartLoggerService } from './chart/ChartLoggerService.js';
 import { PRODUCTION_CHART_MAP } from './chart/charts.js';
 import { ChartManagementService } from './chart/ChartManagementService.js';
-
 import { ChatEntityService } from './entities/ChatEntityService.js';
 import { DriveFileEntityService, DriveFolderEntityService } from './entities/DriveFileEntityService.js';
 import { MetaEntityService } from './entities/MetaEntityService.js';
@@ -92,7 +90,6 @@ import { CREATIVE_CONTENT_ENTITY_SERVICES } from './entities/creative-content-en
 import { MODERATION_ENTITY_SERVICES } from './entities/moderation-entities.js';
 import { SOCIAL_CONTENT_ENTITY_SERVICES } from './entities/social-content-entities.js';
 import { USER_RELATION_ENTITY_SERVICES } from './entities/user-relation-entities.js';
-
 import { ApAudienceService } from './activitypub/ApAudienceService.js';
 import { ApDbResolverService } from './activitypub/ApDbResolverService.js';
 import { ApDeliverManagerService } from './activitypub/ApDeliverManagerService.js';
@@ -115,127 +112,32 @@ import { QueueModule } from './QueueModule.js';
 import { QueueService } from './QueueService.js';
 import { LoggerService } from './LoggerService.js';
 import { TelemetryService } from './telemetry/TelemetryService.js';
-import type { Provider } from '@nestjs/common';
 
 const ALIASED_SERVICES = {
-	LoggerService,
-	TelemetryService,
-	AbuseReportService,
-	AbuseReportNotificationService,
-	AccountMoveService,
-	AccountUpdateService,
-	SensitiveMediaDetectionService,
-	AnnouncementService,
-	AntennaService,
-	AchievementService,
-	AvatarDecorationService,
-	CaptchaService,
-	CustomEmojiService,
-	DeleteAccountService,
-	DownloadService,
-	DriveService,
-	EmailService,
-	FederatedInstanceService,
-	FetchInstanceMetadataService,
-	GlobalEventService,
-	HashtagService,
-	HttpRequestService,
-	IdService,
-	ImageProcessingService,
-	InternalStorageService,
-	MetaService,
-	MfmService,
-	ModerationLogService,
-	NoteCreateService,
-	NoteUpdateService,
-	NoteDeleteService,
-	NotePiningService,
-	NoteDraftService,
-	NotificationService,
-	PollService,
-	PollVoteService,
-	SystemAccountService,
-	PushNotificationService,
-	QueryService,
-	ReactionService,
-	ReactionsBufferingService,
-	RelayService,
-	RoleService,
-	S3Service,
-	SignupService,
-	WebAuthnService,
-	UserBlockingService,
-	CacheService,
-	UserService,
-	UserFollowingService,
-	UserKeypairService,
-	UserListService,
-	UserMutingService,
-	UserRenoteMutingService,
-	UserSearchService,
-	UserSuspendService,
-	UserAuthService,
-	VideoProcessingService,
-	UserWebhookService,
-	SystemWebhookService,
-	WebhookTestService,
-	UtilityService,
-	FileInfoService,
-	FlashService,
-	SearchService,
-	ClipService,
-	FeaturedService,
-	FanoutTimelineService,
-	FanoutTimelineEndpointService,
-	ChannelFollowingService,
-	ChannelMutingService,
-	ChatService,
-	RegistryApiService,
-	ReversiService,
-	PageService,
-	ChartLoggerService,
-	...PRODUCTION_CHART_MAP,
-	ChartManagementService,
-	ChatEntityService,
-	DriveFileEntityService,
-	DriveFolderEntityService,
-	MetaEntityService,
-	NoteEntityService,
-	NotificationEntityService,
-	UserEntityService,
-	...Object.fromEntries([
-		...USER_RELATION_ENTITY_SERVICES,
-		...MODERATION_ENTITY_SERVICES,
-		...SOCIAL_CONTENT_ENTITY_SERVICES,
-		...CREATIVE_CONTENT_ENTITY_SERVICES,
-	].map(cls => [cls.name, cls])),
-	ApAudienceService,
-	ApDbResolverService,
-	ApDeliverManagerService,
-	ApInboxService,
-	ApLoggerService,
-	ApMfmService,
-	ApRendererService,
-	ApRequestService,
-	ApResolverService,
-	JsonLdService,
-	RemoteLoggerService,
-	RemoteUserResolveService,
-	WebfingerService,
-	ApImageService,
-	ApMentionService,
-	ApNoteService,
-	ApPersonService,
-	ApQuestionService,
+	LoggerService, TelemetryService, AbuseReportService, AbuseReportNotificationService, AccountMoveService, AccountUpdateService,
+	SensitiveMediaDetectionService, AnnouncementService, AntennaService, AchievementService, AvatarDecorationService, CaptchaService,
+	CustomEmojiService, DeleteAccountService, DownloadService, DriveService, EmailService, FederatedInstanceService, FetchInstanceMetadataService,
+	GlobalEventService, HashtagService, HttpRequestService, IdService, ImageProcessingService, InternalStorageService, MetaService, MfmService,
+	ModerationLogService, NoteCreateService, NoteUpdateService, NoteDeleteService, NotePiningService, NoteDraftService, NotificationService,
+	PollService, PollVoteService, SystemAccountService, PushNotificationService, QueryService, ReactionService, ReactionsBufferingService,
+	RelayService, RoleService, S3Service, SignupService, WebAuthnService, UserBlockingService, CacheService, UserService, UserFollowingService,
+	UserKeypairService, UserListService, UserMutingService, UserRenoteMutingService, UserSearchService, UserSuspendService, UserAuthService,
+	VideoProcessingService, UserWebhookService, SystemWebhookService, WebhookTestService, UtilityService, FileInfoService, FlashService,
+	SearchService, ClipService, FeaturedService, FanoutTimelineService, FanoutTimelineEndpointService, ChannelFollowingService,
+	ChannelMutingService, ChatService, RegistryApiService, ReversiService, PageService, ChartLoggerService, ...PRODUCTION_CHART_MAP,
+	ChartManagementService, ChatEntityService, DriveFileEntityService, DriveFolderEntityService, MetaEntityService, NoteEntityService,
+	NotificationEntityService, UserEntityService,
+	...Object.fromEntries([...USER_RELATION_ENTITY_SERVICES, ...MODERATION_ENTITY_SERVICES, ...SOCIAL_CONTENT_ENTITY_SERVICES, ...CREATIVE_CONTENT_ENTITY_SERVICES].map(c => [c.name, c])),
+	ApAudienceService, ApDbResolverService, ApDeliverManagerService, ApInboxService, ApLoggerService, ApMfmService, ApRendererService,
+	ApRequestService, ApResolverService, JsonLdService, RemoteLoggerService, RemoteUserResolveService, WebfingerService, ApImageService,
+	ApMentionService, ApNoteService, ApPersonService, ApQuestionService,
 };
 
 const SERVICE_CLASSES = Object.values(ALIASED_SERVICES);
-const SERVICE_ALIASES: Provider[] = Object.entries(ALIASED_SERVICES).map(([provide, useExisting]) => ({ provide, useExisting }));
-const CORE_PROVIDERS: Provider[] = [...SERVICE_CLASSES, Resolver, QueueService, ...SERVICE_ALIASES];
+const CORE_PROVIDERS: Provider[] = [
+	...SERVICE_CLASSES, Resolver, QueueService,
+	...Object.entries(ALIASED_SERVICES).map(([provide, useExisting]) => ({ provide, useExisting })),
+];
 
-@Module({
-	imports: [QueueModule],
-	providers: CORE_PROVIDERS,
-	exports: [QueueModule, ...CORE_PROVIDERS],
-})
+@Module({ imports: [QueueModule], providers: CORE_PROVIDERS, exports: [QueueModule, ...CORE_PROVIDERS] })
 export class CoreModule {}

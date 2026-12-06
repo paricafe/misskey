@@ -60,26 +60,14 @@ export interface MainEventTypes {
 }
 
 export interface DriveEventTypes {
-	fileCreated: Packed<'DriveFile'>;
-	fileDeleted: MiDriveFile['id'];
-	fileUpdated: Packed<'DriveFile'>;
-	folderCreated: Packed<'DriveFolder'>;
-	folderDeleted: MiDriveFolder['id'];
-	folderUpdated: Packed<'DriveFolder'>;
+	fileCreated: Packed<'DriveFile'>; fileDeleted: MiDriveFile['id']; fileUpdated: Packed<'DriveFile'>;
+	folderCreated: Packed<'DriveFolder'>; folderDeleted: MiDriveFolder['id']; folderUpdated: Packed<'DriveFolder'>;
 }
 
 export interface NoteEventTypes {
 	pollVoted: { choice: number; userId: MiUser['id'] };
 	deleted: { deletedAt: Date };
-	updated: {
-		cw: string | null;
-		text: string;
-		updatedAt: string;
-		tags?: string[];
-		emojis?: Record<string, string>;
-		fileIds?: string[];
-		files?: Packed<'DriveFile'>[];
-	};
+	updated: { cw: string | null; text: string; updatedAt: string; tags?: string[]; emojis?: Record<string, string>; fileIds?: string[]; files?: Packed<'DriveFile'>[] };
 	reacted: { reaction: string; emoji?: { name: string; url: string } | null; userId: MiUser['id'] };
 	unreacted: { reaction: string; userId: MiUser['id'] };
 	repliesCountChanged: { delta: 1 | -1 };
@@ -88,52 +76,24 @@ export interface NoteEventTypes {
 }
 
 type NoteStreamEventTypes = {
-	[key in keyof NoteEventTypes]: {
-		id: MiNote['id'];
-		userId: MiNote['userId'];
-		visibility: MiNote['visibility'];
-		visibleUserIds: MiNote['visibleUserIds'];
-		body: NoteEventTypes[key];
-	};
+	[key in keyof NoteEventTypes]: { id: MiNote['id']; userId: MiNote['userId']; visibility: MiNote['visibility']; visibleUserIds: MiNote['visibleUserIds']; body: NoteEventTypes[key] };
 };
 
 export interface UserListEventTypes {
-	userAdded: Packed<'UserLite'>;
-	userRemoved: Packed<'UserLite'>;
-	// internal なイベントはクライアントには転送しない
-	internalMembershipUpdated: { userId: MiUser['id'] };
-	internalListDeleted: undefined;
+	userAdded: Packed<'UserLite'>; userRemoved: Packed<'UserLite'>;
+	internalMembershipUpdated: { userId: MiUser['id'] }; internalListDeleted: undefined;
 }
 
-export interface ClipEventTypes {
-	updated: undefined;
-	deleted: undefined;
-}
-
-export interface AntennaEventTypes {
-	note: Packed<'Note'>;
-}
-
-export interface RoleTimelineEventTypes {
-	note: Packed<'Note'>;
-}
-
-export interface AdminEventTypes {
-	newAbuseUserReport: { id: MiAbuseUserReport['id']; targetUserId: MiUser['id']; reporterId: MiUser['id']; comment: string };
-}
-
+export interface ClipEventTypes { updated: undefined; deleted: undefined; }
+export interface AntennaEventTypes { note: Packed<'Note'>; }
+export interface RoleTimelineEventTypes { note: Packed<'Note'>; }
+export interface AdminEventTypes { newAbuseUserReport: { id: MiAbuseUserReport['id']; targetUserId: MiUser['id']; reporterId: MiUser['id']; comment: string }; }
 export interface ChatEventTypes {
-	message: Packed<'ChatMessageLite'>;
-	deleted: Packed<'ChatMessageLite'>['id'];
+	message: Packed<'ChatMessageLite'>; deleted: Packed<'ChatMessageLite'>['id'];
 	react: { reaction: string; user?: Packed<'UserLite'>; messageId: MiChatMessage['id'] };
 	unreact: { reaction: string; user?: Packed<'UserLite'>; messageId: MiChatMessage['id'] };
 }
-
-export interface ReversiEventTypes {
-	matched: { game: Packed<'ReversiGameDetailed'> };
-	invited: { user: Packed<'User'> };
-}
-
+export interface ReversiEventTypes { matched: { game: Packed<'ReversiGameDetailed'> }; invited: { user: Packed<'User'> }; }
 export interface ReversiGameEventTypes {
 	changeReadyStates: { user1: boolean; user2: boolean };
 	updateSettings: { userId: MiUser['id']; key: string; value: any };
@@ -143,9 +103,7 @@ export interface ReversiGameEventTypes {
 	canceled: { userId: MiUser['id'] };
 }
 
-type Events<T extends object> = { [K in keyof T]: { type: K; body: T[K] } };
-type EventUnionFromDictionary<T extends object, U = Events<T>> = U[keyof U];
-type SerializedAll<T> = { [K in keyof T]: Serialized<T[K]> };
+type EventUnionFromDictionary<T extends object, U = { [K in keyof T]: { type: K; body: T[K] } }> = U[keyof U];
 type UndefinedAsNullAll<T> = { [K in keyof T]: T[K] extends undefined ? null : T[K] };
 
 export interface InternalEventTypes {
@@ -154,47 +112,26 @@ export interface InternalEventTypes {
 	userChangeSuspendedState: { id: MiUser['id']; isSuspended: MiUser['isSuspended'] };
 	userChangeDeletedState: { id: MiUser['id']; isDeleted: MiUser['isDeleted'] };
 	userTokenRegenerated: { id: MiUser['id']; oldToken: string; newToken: string };
-	remoteUserUpdated: { id: MiUser['id'] };
-	localUserUpdated: { id: MiUser['id'] };
-	follow: { followerId: MiUser['id']; followeeId: MiUser['id'] };
-	unfollow: { followerId: MiUser['id']; followeeId: MiUser['id'] };
-	blockingCreated: { blockerId: MiUser['id']; blockeeId: MiUser['id'] };
-	blockingDeleted: { blockerId: MiUser['id']; blockeeId: MiUser['id'] };
-	policiesUpdated: MiRole['policies'];
-	roleCreated: MiRole;
-	roleDeleted: MiRole;
-	roleUpdated: MiRole;
-	userRoleAssigned: MiRoleAssignment;
-	userRoleUnassigned: MiRoleAssignment;
-	webhookCreated: MiWebhook;
-	webhookDeleted: MiWebhook;
-	webhookUpdated: MiWebhook;
-	systemWebhookCreated: MiSystemWebhook;
-	systemWebhookDeleted: MiSystemWebhook;
-	systemWebhookUpdated: MiSystemWebhook;
-	antennaCreated: MiAntenna;
-	antennaDeleted: MiAntenna;
-	antennaUpdated: MiAntenna;
-	avatarDecorationCreated: MiAvatarDecoration;
-	avatarDecorationDeleted: MiAvatarDecoration;
-	avatarDecorationUpdated: MiAvatarDecoration;
+	remoteUserUpdated: { id: MiUser['id'] }; localUserUpdated: { id: MiUser['id'] };
+	follow: { followerId: MiUser['id']; followeeId: MiUser['id'] }; unfollow: { followerId: MiUser['id']; followeeId: MiUser['id'] };
+	blockingCreated: { blockerId: MiUser['id']; blockeeId: MiUser['id'] }; blockingDeleted: { blockerId: MiUser['id']; blockeeId: MiUser['id'] };
+	policiesUpdated: MiRole['policies']; roleCreated: MiRole; roleDeleted: MiRole; roleUpdated: MiRole;
+	userRoleAssigned: MiRoleAssignment; userRoleUnassigned: MiRoleAssignment;
+	webhookCreated: MiWebhook; webhookDeleted: MiWebhook; webhookUpdated: MiWebhook;
+	systemWebhookCreated: MiSystemWebhook; systemWebhookDeleted: MiSystemWebhook; systemWebhookUpdated: MiSystemWebhook;
+	antennaCreated: MiAntenna; antennaDeleted: MiAntenna; antennaUpdated: MiAntenna;
+	avatarDecorationCreated: MiAvatarDecoration; avatarDecorationDeleted: MiAvatarDecoration; avatarDecorationUpdated: MiAvatarDecoration;
 	metaUpdated: { before?: MiMeta; after: MiMeta };
-	followChannel: { userId: MiUser['id']; channelId: MiChannel['id'] };
-	unfollowChannel: { userId: MiUser['id']; channelId: MiChannel['id'] };
-	muteChannel: { userId: MiUser['id']; channelId: MiChannel['id'] };
-	unmuteChannel: { userId: MiUser['id']; channelId: MiChannel['id'] };
+	followChannel: { userId: MiUser['id']; channelId: MiChannel['id'] }; unfollowChannel: { userId: MiUser['id']; channelId: MiChannel['id'] };
+	muteChannel: { userId: MiUser['id']; channelId: MiChannel['id'] }; unmuteChannel: { userId: MiUser['id']; channelId: MiChannel['id'] };
 	updateUserProfile: MiUserProfile;
-	mute: { muterId: MiUser['id']; muteeId: MiUser['id'] };
-	unmute: { muterId: MiUser['id']; muteeId: MiUser['id'] };
-	renoteMute: { muterId: MiUser['id']; muteeId: MiUser['id'] };
-	renoteUnmute: { muterId: MiUser['id']; muteeId: MiUser['id'] };
-	localEmojisUpdated: Record<string, never>;
-	adUpdated: Record<string, never>;
-	userListMemberAdded: { userListId: MiUserList['id']; memberId: MiUser['id'] };
-	userListMemberRemoved: { userListId: MiUserList['id']; memberId: MiUser['id'] };
+	mute: { muterId: MiUser['id']; muteeId: MiUser['id'] }; unmute: { muterId: MiUser['id']; muteeId: MiUser['id'] };
+	renoteMute: { muterId: MiUser['id']; muteeId: MiUser['id'] }; renoteUnmute: { muterId: MiUser['id']; muteeId: MiUser['id'] };
+	localEmojisUpdated: Record<string, never>; adUpdated: Record<string, never>;
+	userListMemberAdded: { userListId: MiUserList['id']; memberId: MiUser['id'] }; userListMemberRemoved: { userListId: MiUserList['id']; memberId: MiUser['id'] };
 }
 
-export type EventTypesToEventPayload<T> = EventUnionFromDictionary<UndefinedAsNullAll<SerializedAll<T>>>;
+export type EventTypesToEventPayload<T> = EventUnionFromDictionary<UndefinedAsNullAll<{ [K in keyof T]: Serialized<T[K]> }>>;
 
 export type GlobalEvents = {
 	internal: { name: 'internal'; payload: EventTypesToEventPayload<InternalEventTypes> };
@@ -222,30 +159,26 @@ export type StreamChannels = GlobalEvents[keyof GlobalEvents]['name'];
 
 @Injectable()
 export class GlobalEventService {
-	constructor(
-		@Inject(DI.config) private config: Config,
-		@Inject(DI.redisForPub) private redisForPub: Redis.Redis,
-	) {}
+	constructor(@Inject(DI.config) private config: Config, @Inject(DI.redisForPub) private redisForPub: Redis.Redis) {}
 
 	@bindThis
 	private publish(channel: StreamChannels, type: string | null, value?: any): Promise<number> {
-		const message = type == null ? value : { type, body: value ?? null };
-		return this.redisForPub.publish(this.config.host, JSON.stringify({ channel, message }));
+		return this.redisForPub.publish(this.config.host, JSON.stringify({ channel, message: type == null ? value : { type, body: value ?? null } }));
 	}
 
 	@bindThis public publishInternalEvent<K extends keyof InternalEventTypes>(type: K, value?: InternalEventTypes[K]): Promise<number> { return this.publish('internal', type, value); }
-	@bindThis public publishBroadcastStream<K extends keyof BroadcastTypes>(type: K, value?: BroadcastTypes[K]): void { this.publish('broadcast', type, value); }
-	@bindThis public publishMainStream<K extends keyof MainEventTypes>(userId: MiUser['id'], type: K, value?: MainEventTypes[K]): void { this.publish(`mainStream:${userId}`, type, value); }
-	@bindThis public publishDriveStream<K extends keyof DriveEventTypes>(userId: MiUser['id'], type: K, value?: DriveEventTypes[K]): void { this.publish(`driveStream:${userId}`, type, value); }
-	@bindThis public publishNoteStream<K extends keyof NoteEventTypes>(note: MiNote, type: K, value?: NoteEventTypes[K]): void { this.publish(`noteStream:${note.id}`, type, { id: note.id, userId: note.userId, visibility: note.visibility, visibleUserIds: note.visibleUserIds, body: value }); }
-	@bindThis public publishUserListStream<K extends keyof UserListEventTypes>(listId: MiUserList['id'], type: K, value?: UserListEventTypes[K]): void { this.publish(`userListStream:${listId}`, type, value); }
-	@bindThis public publishClipStream<K extends keyof ClipEventTypes>(clipId: MiClip['id'], type: K, value?: ClipEventTypes[K]): void { this.publish(`clipStream:${clipId}`, type, value); }
-	@bindThis public publishAntennaStream<K extends keyof AntennaEventTypes>(antennaId: MiAntenna['id'], type: K, value?: AntennaEventTypes[K]): void { this.publish(`antennaStream:${antennaId}`, type, value); }
-	@bindThis public publishRoleTimelineStream<K extends keyof RoleTimelineEventTypes>(roleId: MiRole['id'], type: K, value?: RoleTimelineEventTypes[K]): void { this.publish(`roleTimelineStream:${roleId}`, type, value); }
-	@bindThis public publishNotesStream(note: Packed<'Note'>): void { this.publish('notesStream', null, note); }
-	@bindThis public publishAdminStream<K extends keyof AdminEventTypes>(userId: MiUser['id'], type: K, value?: AdminEventTypes[K]): void { this.publish(`adminStream:${userId}`, type, value); }
-	@bindThis public publishChatUserStream<K extends keyof ChatEventTypes>(fromUserId: MiUser['id'], toUserId: MiUser['id'], type: K, value?: ChatEventTypes[K]): void { this.publish(`chatUserStream:${fromUserId}-${toUserId}`, type, value); }
-	@bindThis public publishChatRoomStream<K extends keyof ChatEventTypes>(toRoomId: MiChatRoom['id'], type: K, value?: ChatEventTypes[K]): void { this.publish(`chatRoomStream:${toRoomId}`, type, value); }
-	@bindThis public publishReversiStream<K extends keyof ReversiEventTypes>(userId: MiUser['id'], type: K, value?: ReversiEventTypes[K]): void { this.publish(`reversiStream:${userId}`, type, value); }
-	@bindThis public publishReversiGameStream<K extends keyof ReversiGameEventTypes>(gameId: MiReversiGame['id'], type: K, value?: ReversiGameEventTypes[K]): void { this.publish(`reversiGameStream:${gameId}`, type, value); }
+	@bindThis public publishBroadcastStream<K extends keyof BroadcastTypes>(type: K, value?: BroadcastTypes[K]): void { void this.publish('broadcast', type, value); }
+	@bindThis public publishMainStream<K extends keyof MainEventTypes>(userId: MiUser['id'], type: K, value?: MainEventTypes[K]): void { void this.publish(`mainStream:${userId}`, type, value); }
+	@bindThis public publishDriveStream<K extends keyof DriveEventTypes>(userId: MiUser['id'], type: K, value?: DriveEventTypes[K]): void { void this.publish(`driveStream:${userId}`, type, value); }
+	@bindThis public publishNoteStream<K extends keyof NoteEventTypes>(note: MiNote, type: K, value?: NoteEventTypes[K]): void { void this.publish(`noteStream:${note.id}`, type, { id: note.id, userId: note.userId, visibility: note.visibility, visibleUserIds: note.visibleUserIds, body: value }); }
+	@bindThis public publishUserListStream<K extends keyof UserListEventTypes>(listId: MiUserList['id'], type: K, value?: UserListEventTypes[K]): void { void this.publish(`userListStream:${listId}`, type, value); }
+	@bindThis public publishClipStream<K extends keyof ClipEventTypes>(clipId: MiClip['id'], type: K, value?: ClipEventTypes[K]): void { void this.publish(`clipStream:${clipId}`, type, value); }
+	@bindThis public publishAntennaStream<K extends keyof AntennaEventTypes>(antennaId: MiAntenna['id'], type: K, value?: AntennaEventTypes[K]): void { void this.publish(`antennaStream:${antennaId}`, type, value); }
+	@bindThis public publishRoleTimelineStream<K extends keyof RoleTimelineEventTypes>(roleId: MiRole['id'], type: K, value?: RoleTimelineEventTypes[K]): void { void this.publish(`roleTimelineStream:${roleId}`, type, value); }
+	@bindThis public publishNotesStream(note: Packed<'Note'>): void { void this.publish('notesStream', null, note); }
+	@bindThis public publishAdminStream<K extends keyof AdminEventTypes>(userId: MiUser['id'], type: K, value?: AdminEventTypes[K]): void { void this.publish(`adminStream:${userId}`, type, value); }
+	@bindThis public publishChatUserStream<K extends keyof ChatEventTypes>(fromUserId: MiUser['id'], toUserId: MiUser['id'], type: K, value?: ChatEventTypes[K]): void { void this.publish(`chatUserStream:${fromUserId}-${toUserId}`, type, value); }
+	@bindThis public publishChatRoomStream<K extends keyof ChatEventTypes>(toRoomId: MiChatRoom['id'], type: K, value?: ChatEventTypes[K]): void { void this.publish(`chatRoomStream:${toRoomId}`, type, value); }
+	@bindThis public publishReversiStream<K extends keyof ReversiEventTypes>(userId: MiUser['id'], type: K, value?: ReversiEventTypes[K]): void { void this.publish(`reversiStream:${userId}`, type, value); }
+	@bindThis public publishReversiGameStream<K extends keyof ReversiGameEventTypes>(gameId: MiReversiGame['id'], type: K, value?: ReversiGameEventTypes[K]): void { void this.publish(`reversiGameStream:${gameId}`, type, value); }
 }

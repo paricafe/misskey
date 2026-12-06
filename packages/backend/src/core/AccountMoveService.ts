@@ -5,13 +5,11 @@
 
 import { Inject, Injectable } from '@nestjs/common';
 import { IsNull, In, MoreThan, Not } from 'typeorm';
-
 import { bindThis } from '@/decorators.js';
 import { DI } from '@/di-symbols.js';
 import type { MiLocalUser, MiRemoteUser, MiUser } from '@/models/User.js';
 import type { BlockingsRepository, FollowingsRepository, InstancesRepository, MiMeta, MutingsRepository, UsersRepository } from '@/models/_.js';
 import type { RelationshipJobData, ThinUser } from '@/queue/types.js';
-
 import { IdService } from '@/core/IdService.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { QueueService } from '@/core/QueueService.js';
@@ -30,24 +28,12 @@ import { UserListService } from '@/core/UserListService.js';
 @Injectable()
 export class AccountMoveService {
 	constructor(
-		@Inject(DI.meta)
-		private meta: MiMeta,
-
-		@Inject(DI.usersRepository)
-		private usersRepository: UsersRepository,
-
-		@Inject(DI.followingsRepository)
-		private followingsRepository: FollowingsRepository,
-
-		@Inject(DI.blockingsRepository)
-		private blockingsRepository: BlockingsRepository,
-
-		@Inject(DI.mutingsRepository)
-		private mutingsRepository: MutingsRepository,
-
-		@Inject(DI.instancesRepository)
-		private instancesRepository: InstancesRepository,
-
+		@Inject(DI.meta) private meta: MiMeta,
+		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
+		@Inject(DI.followingsRepository) private followingsRepository: FollowingsRepository,
+		@Inject(DI.blockingsRepository) private blockingsRepository: BlockingsRepository,
+		@Inject(DI.mutingsRepository) private mutingsRepository: MutingsRepository,
+		@Inject(DI.instancesRepository) private instancesRepository: InstancesRepository,
 		private userEntityService: UserEntityService,
 		private idService: IdService,
 		private apPersonService: ApPersonService,
@@ -63,145 +49,81 @@ export class AccountMoveService {
 		private roleService: RoleService,
 		private antennaService: AntennaService,
 		private userListService: UserListService,
-	) {
-	}
+	) {}
 
 	@bindThis
 	public async moveFromLocal(src: MiLocalUser, dst: MiLocalUser | MiRemoteUser): Promise<unknown> {
-		const _srcUri = this.userEntityService.getUserUri(src);
+		this.userEntityService.getUserUri(src);
 		const dstUri = this.userEntityService.getUserUri(dst);
-
-		const update = {} as Partial<MiLocalUser>;
-		update.alsoKnownAs = src.alsoKnownAs?.includes(dstUri) ? src.alsoKnownAs : src.alsoKnownAs?.concat([dstUri]) ?? [dstUri];
-		update.movedToUri = dstUri;
-		update.movedAt = new Date();
+		const update: Partial<MiLocalUser> = {
+			alsoKnownAs: src.alsoKnownAs?.includes(dstUri) ? src.alsoKnownAs : src.alsoKnownAs?.concat([dstUri]) ?? [dstUri],
+			movedToUri: dstUri,
+			movedAt: new Date(),
+		};
 		await this.usersRepository.update(src.id, update);
 		Object.assign(src, update);
-
 		this.globalEventService.publishInternalEvent('localUserUpdated', src);
 
-		const srcPerson = await this.apRendererService.renderPerson(src);
-		const updateAct = this.apRendererService.addContext(this.apRendererService.renderUpdate(srcPerson, src));
+		const updateAct = this.apRendererService.addContext(this.apRendererService.renderUpdate(await this.apRendererService.renderPerson(src), src));
 		await this.apDeliverManagerService.deliverToFollowers(src, updateAct);
 		this.relayService.deliverToRelays(src, updateAct);
-
-		const moveAct = this.apRendererService.addContext(this.apRendererService.renderMove(src, dst));
-		await this.apDeliverManagerService.deliverToFollowers(src, moveAct);
+		await this.apDeliverManagerService.deliverToFollowers(src, this.apRendererService.addContext(this.apRendererService.renderMove(src, dst)));
 
 		const iObj = await this.userEntityService.pack(src.id, src, { schema: 'MeDetailed', includeSecrets: true });
 		this.globalEventService.publishMainStream(src.id, 'meUpdated', iObj);
 
-		const followings = await this.followingsRepository.findBy({
-			followerId: src.id,
-		});
-		this.queueService.createDelayedUnfollowJob(followings.map(following => ({
-			from: { id: src.id },
-			to: { id: following.followeeId },
-		})), process.env.NODE_ENV === 'test' ? 10000 : 1000 * 60 * 60 * 24);
-
+		const followings = await this.followingsRepository.findBy({ followerId: src.id });
+		this.queueService.createDelayedUnfollowJob(
+			followings.map(f => ({ from: { id: src.id }, to: { id: f.followeeId } })),
+			process.env.NODE_ENV === 'test' ? 10000 : 1000 * 60 * 60 * 24,
+		);
 		await this.postMoveProcess(src, dst);
-
 		return iObj;
 	}
 
 	@bindThis
 	public async postMoveProcess(src: MiUser, dst: MiUser): Promise<void> {
 		try {
-			await Promise.all([
-				this.copyBlocking(src, dst),
-				this.copyMutings(src, dst),
-				this.copyRoles(src, dst),
-				this.updateLists(src, dst),
-				this.antennaService.onMoveAccount(src, dst),
-			]);
-		} catch {
-		}
-
+			await Promise.all([this.copyBlocking(src, dst), this.copyMutings(src, dst), this.copyRoles(src, dst), this.updateLists(src, dst), this.antennaService.onMoveAccount(src, dst)]);
+		} catch {}
 		const proxy = await this.systemAccountService.fetch('proxy');
-		const followings = await this.followingsRepository.findBy({
-			followeeId: src.id,
-			followerHost: IsNull(),
-			followerId: Not(proxy.id),
-		});
-		const followJobs = followings.map(following => ({
-			from: { id: following.followerId },
-			to: { id: dst.id },
-		})) as RelationshipJobData[];
-
-		try {
-			await this.adjustFollowingCounts(followJobs.map(job => job.from.id), src);
-		} catch {
-		}
-
+		const followings = await this.followingsRepository.findBy({ followeeId: src.id, followerHost: IsNull(), followerId: Not(proxy.id) });
+		const followJobs: RelationshipJobData[] = followings.map(f => ({ from: { id: f.followerId }, to: { id: dst.id } }));
+		try { await this.adjustFollowingCounts(followJobs.map(j => j.from.id), src); } catch {}
 		this.queueService.createFollowJob(followJobs);
 	}
 
 	@bindThis
 	public async copyBlocking(src: ThinUser, dst: ThinUser): Promise<void> {
-		const srcBlockings = await this.blockingsRepository.findBy({ blockeeId: src.id });
-		const dstBlockings = await this.blockingsRepository.findBy({ blockeeId: dst.id });
-		const blockerIds = dstBlockings.map(blocking => blocking.blockerId);
-		const blockJobs: RelationshipJobData[] = [];
-		for (const blocking of srcBlockings) {
-			if (blockerIds.includes(blocking.blockerId)) continue;
-			blockJobs.push({ from: { id: blocking.blockerId }, to: { id: dst.id } });
-		}
-		this.queueService.createBlockJob(blockJobs);
+		const [srcBlockings, dstBlockings] = await Promise.all([
+			this.blockingsRepository.findBy({ blockeeId: src.id }),
+			this.blockingsRepository.findBy({ blockeeId: dst.id }),
+		]);
+		const existing = new Set(dstBlockings.map(b => b.blockerId));
+		this.queueService.createBlockJob(srcBlockings.filter(b => !existing.has(b.blockerId)).map(b => ({ from: { id: b.blockerId }, to: { id: dst.id } })));
 	}
 
 	@bindThis
 	public async copyMutings(src: ThinUser, dst: ThinUser): Promise<void> {
-		const oldMutings = await this.mutingsRepository.findBy([
-			{ muteeId: src.id, expiresAt: IsNull() },
-			{ muteeId: src.id, expiresAt: MoreThan(new Date()) },
-		]);
+		const oldMutings = await this.mutingsRepository.findBy([{ muteeId: src.id, expiresAt: IsNull() }, { muteeId: src.id, expiresAt: MoreThan(new Date()) }]);
 		if (oldMutings.length === 0) return;
-
-		const existingMutingsMuterUserIds = await this.mutingsRepository.findBy(
-			{ muteeId: dst.id, expiresAt: IsNull() },
-		).then(mutings => mutings.map(muting => muting.muterId));
-
-		const newMutings: Map<string, { muterId: string; muteeId: string; expiresAt: Date | null; }> = new Map();
-
-		const genId = (): string => {
+		const existing = new Set((await this.mutingsRepository.findBy({ muteeId: dst.id, expiresAt: IsNull() })).map(m => m.muterId));
+		const usedIds = new Set<string>();
+		const rows = oldMutings.filter(m => !existing.has(m.muterId)).map(m => {
 			let id: string;
-			do {
-				id = this.idService.gen();
-			} while (newMutings.has(id));
-			return id;
-		};
-		for (const muting of oldMutings) {
-			if (existingMutingsMuterUserIds.includes(muting.muterId)) continue;
-			newMutings.set(genId(), {
-				...muting,
-				muteeId: dst.id,
-			});
-		}
-
-		const arrayToInsert = Array.from(newMutings.entries()).map(entry => ({ ...entry[1], id: entry[0] }));
-		await this.mutingsRepository.insert(arrayToInsert);
+			do { id = this.idService.gen(); } while (usedIds.has(id));
+			usedIds.add(id);
+			return { ...m, id, muteeId: dst.id };
+		});
+		await this.mutingsRepository.insert(rows);
 	}
 
 	@bindThis
 	public async copyRoles(src: ThinUser, dst: ThinUser): Promise<void> {
-		const [oldRoleAssignments, roles] = await Promise.all([
-			this.roleService.getUserAssigns(src.id),
-			this.roleService.getRoles(),
-		]);
-
-		if (oldRoleAssignments.length === 0) return;
-
-		for (const oldRoleAssignment of oldRoleAssignments) {
-			const role = roles.find(x => x.id === oldRoleAssignment.roleId);
-			if (role == null) continue;
-			if (!role.preserveAssignmentOnMoveAccount) continue;
-
-			try {
-				await this.roleService.assign(dst.id, role.id, oldRoleAssignment.expiresAt);
-			} catch (e) {
-				if (e instanceof RoleService.AlreadyAssignedError) continue;
-				throw e;
-			}
+		const [assigns, roles] = await Promise.all([this.roleService.getUserAssigns(src.id), this.roleService.getRoles()]);
+		for (const a of assigns) {
+			if (!roles.find(r => r.id === a.roleId)?.preserveAssignmentOnMoveAccount) continue;
+			try { await this.roleService.assign(dst.id, a.roleId, a.expiresAt); } catch (e) { if (!(e instanceof RoleService.AlreadyAssignedError)) throw e; }
 		}
 	}
 
@@ -213,30 +135,18 @@ export class AccountMoveService {
 	@bindThis
 	private async adjustFollowingCounts(localFollowerIds: string[], oldAccount: MiUser): Promise<void> {
 		if (localFollowerIds.length === 0) return;
-
 		await this.usersRepository.update({ id: oldAccount.id }, { followersCount: 0, followingCount: 0 });
-
 		await this.usersRepository.decrement({ id: In(localFollowerIds) }, 'followingCount', 1);
-
 		const oldFollowings = await this.followingsRepository.findBy({ followerId: oldAccount.id });
-		if (oldFollowings.length > 0) {
-			await this.usersRepository.decrement({ id: In(oldFollowings.map(following => following.followeeId)) }, 'followersCount', 1);
-		}
+		if (oldFollowings.length > 0) await this.usersRepository.decrement({ id: In(oldFollowings.map(f => f.followeeId)) }, 'followersCount', 1);
 
-		if (this.meta.enableStatsForFederatedInstances) {
-			if (this.userEntityService.isRemoteUser(oldAccount)) {
-				this.federatedInstanceService.fetchOrRegister(oldAccount.host).then(async i => {
-					this.instancesRepository.decrement({ id: i.id }, 'followersCount', localFollowerIds.length);
-					if (this.meta.enableChartsForFederatedInstances) {
-						this.instanceChart.updateFollowers(i.host, false);
-					}
-				});
-			}
+		if (this.meta.enableStatsForFederatedInstances && this.userEntityService.isRemoteUser(oldAccount)) {
+			void this.federatedInstanceService.fetchOrRegister(oldAccount.host).then(i => {
+				this.instancesRepository.decrement({ id: i.id }, 'followersCount', localFollowerIds.length);
+				if (this.meta.enableChartsForFederatedInstances) this.instanceChart.updateFollowers(i.host, false);
+			});
 		}
-
-		for (const followerId of localFollowerIds) {
-			this.perUserFollowingChart.update({ id: followerId, host: null }, oldAccount, false);
-		}
+		for (const followerId of localFollowerIds) this.perUserFollowingChart.update({ id: followerId, host: null }, oldAccount, false);
 	}
 
 	@bindThis
@@ -246,41 +156,28 @@ export class AccountMoveService {
 		instant = false,
 	): Promise<MiLocalUser | MiRemoteUser | null> {
 		let resultUser: MiLocalUser | MiRemoteUser | null = null;
-
+		const isRemoteDst = this.userEntityService.isRemoteUser(dst);
 		if (this.userEntityService.isRemoteUser(dst)) {
-			if (Date.now() - (dst.lastFetchedAt?.getTime() ?? 0) > 10 * 1000) {
-				await this.apPersonService.updatePerson(dst.uri);
-			}
+			if (Date.now() - (dst.lastFetchedAt?.getTime() ?? 0) > 10 * 1000) await this.apPersonService.updatePerson(dst.uri);
 			dst = await this.apPersonService.fetchPerson(dst.uri) ?? dst;
 		}
-
-		if (!dst.alsoKnownAs || dst.alsoKnownAs.length === 0) return null;
-
+		if (!dst.alsoKnownAs?.length) return null;
 		const dstUri = this.userEntityService.getUserUri(dst);
 
 		for (const srcUri of dst.alsoKnownAs) {
 			try {
 				let src = await this.apPersonService.fetchPerson(srcUri);
 				if (!src) continue;
-
-				if (this.userEntityService.isRemoteUser(dst)) {
-					if (Date.now() - (src.lastFetchedAt?.getTime() ?? 0) > 10 * 1000) {
-						await this.apPersonService.updatePerson(srcUri);
-					}
-
+				if (isRemoteDst) {
+					if (Date.now() - (src.lastFetchedAt?.getTime() ?? 0) > 10 * 1000) await this.apPersonService.updatePerson(srcUri);
 					src = await this.apPersonService.fetchPerson(srcUri) ?? src;
 				}
-
 				if (src.movedToUri === dstUri) {
-					if (await check(resultUser, src)) {
-						resultUser = src;
-					}
+					if (await check(resultUser, src)) resultUser = src;
 					if (instant && resultUser) return resultUser;
 				}
-			} catch {
-			}
+			} catch {}
 		}
-
 		return resultUser;
 	}
 }

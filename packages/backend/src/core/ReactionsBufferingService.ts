@@ -4,7 +4,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import * as Redis from 'ioredis';
 import { DI } from '@/di-symbols.js';
 import type { MiNote } from '@/models/Note.js';
@@ -16,7 +16,6 @@ import type { GlobalEvents } from '@/core/GlobalEventService.js';
 import { subscribeInternalEvent } from '@/misc/redis-pubsub-bus.js';
 import { LoggerService } from '@/core/LoggerService.js';
 import type Logger from '@/logger.js';
-import type { OnApplicationShutdown } from '@nestjs/common';
 
 const REDIS_DELTA_PREFIX = 'reactionsBufferDeltas';
 const REDIS_PAIR_PREFIX = 'reactionsBufferPairs';
@@ -40,14 +39,7 @@ end
 return 1
 `;
 
-const READ_SCRIPT = `
-return {
-	redis.call('hgetall', KEYS[1]),
-	redis.call('zrange', KEYS[2], 0, -1),
-	redis.call('hgetall', KEYS[3]),
-	redis.call('get', KEYS[4]) or ''
-}
-`;
+const READ_SCRIPT = `return { redis.call('hgetall', KEYS[1]), redis.call('zrange', KEYS[2], 0, -1), redis.call('hgetall', KEYS[3]), redis.call('get', KEYS[4]) or '' }`;
 
 const PREPARE_SCRIPT = `
 local pending = redis.call('get', KEYS[4])
@@ -56,9 +48,7 @@ local entries = redis.call('hgetall', KEYS[1])
 if #entries == 0 then return '' end
 local deltas = {}
 for i = 1, #entries, 2 do deltas[entries[i]] = tonumber(entries[i + 1]) end
-local changes = redis.call('hgetall', KEYS[3])
-local pairs = redis.call('zrange', KEYS[2], 0, -1)
-local batch = cjson.encode({ id = ARGV[1], deltas = deltas, pairs = pairs, changes = changes })
+local batch = cjson.encode({ id = ARGV[1], deltas = deltas, pairs = redis.call('zrange', KEYS[2], 0, -1), changes = redis.call('hgetall', KEYS[3]) })
 redis.call('set', KEYS[4], batch)
 redis.call('del', KEYS[1], KEYS[2], KEYS[3])
 return batch
@@ -66,26 +56,12 @@ return batch
 
 const ACK_SCRIPT = `
 local pending = redis.call('get', KEYS[1])
-if pending and cjson.decode(pending).id == ARGV[1] then
-	return redis.call('del', KEYS[1])
-end
+if pending and cjson.decode(pending).id == ARGV[1] then return redis.call('del', KEYS[1]) end
 return 0
 `;
 
-type ReactionBatch = {
-	id: string;
-	deltas: Record<string, number>;
-	pairs: string[];
-	changes: string[];
-};
-
-export type BufferedReactions = {
-	deltas: Record<string, number>;
-	pairs: [MiUser['id'], string][];
-	pairChanges: Map<MiUser['id'], string>;
-	pending?: ReactionBatch;
-};
-
+type ReactionBatch = { id: string; deltas: Record<string, number>; pairs: string[]; changes: string[] };
+export type BufferedReactions = { deltas: Record<string, number>; pairs: [MiUser['id'], string][]; pairChanges: Map<MiUser['id'], string>; pending?: ReactionBatch };
 type RedisReadResult = [string[], string[], string[], string];
 
 function parseBatch(value: string): ReactionBatch {
@@ -97,9 +73,7 @@ function parseBatch(value: string): ReactionBatch {
 
 function pairsToMap(entries: string[]): Map<string, string> {
 	const map = new Map<string, string>();
-	for (let i = 0; i < entries.length; i += 2) {
-		map.set(entries[i], entries[i + 1]);
-	}
+	for (let i = 0; i < entries.length; i += 2) map.set(entries[i], entries[i + 1]);
 	return map;
 }
 
@@ -110,18 +84,10 @@ export class ReactionsBufferingService implements OnApplicationShutdown {
 	private unsubscribeInternal?: () => void;
 
 	constructor(
-		@Inject(DI.config)
-		private config: Config,
-
-		@Inject(DI.redisForSub)
-		private redisForSub: Redis.Redis,
-
-		@Inject(DI.redisForReactions)
-		private redisForReactions: Redis.Redis,
-
-		@Inject(DI.notesRepository)
-		private notesRepository: NotesRepository,
-
+		@Inject(DI.config) private config: Config,
+		@Inject(DI.redisForSub) private redisForSub: Redis.Redis,
+		@Inject(DI.redisForReactions) private redisForReactions: Redis.Redis,
+		@Inject(DI.notesRepository) private notesRepository: NotesRepository,
 		private loggerService: LoggerService,
 	) {
 		this.logger = this.loggerService.getLogger('reactions-buffer');
@@ -130,36 +96,29 @@ export class ReactionsBufferingService implements OnApplicationShutdown {
 
 	@bindThis
 	private async onInternalEvent(event: GlobalEvents['internal']['payload']) {
-		const { type, body } = event;
-		if (type === 'metaUpdated' && body.before?.enableReactionsBuffering && !body.after.enableReactionsBuffering) {
+		if (event.type === 'metaUpdated' && event.body.before?.enableReactionsBuffering && !event.body.after.enableReactionsBuffering) {
 			await this.bake().catch(error => this.logger.error('Failed to bake buffered reactions', error));
 		}
 	}
 
 	@bindThis
 	public async create(noteId: MiNote['id'], userId: MiUser['id'], reaction: string): Promise<void> {
-		await this.redisForReactions.eval(MUTATE_SCRIPT, 2,
-			REDIS_DELTA_PREFIX + ':' + noteId, REDIS_CHANGES_PREFIX + ':' + noteId,
-			reaction, '1', userId, reaction, PER_NOTE_REACTION_USER_PAIR_CACHE_MAX);
+		await this.redisForReactions.eval(MUTATE_SCRIPT, 2, `${REDIS_DELTA_PREFIX}:${noteId}`, `${REDIS_CHANGES_PREFIX}:${noteId}`, reaction, '1', userId, reaction, PER_NOTE_REACTION_USER_PAIR_CACHE_MAX);
 	}
 
 	@bindThis
 	public async delete(noteId: MiNote['id'], userId: MiUser['id'], reaction: string): Promise<void> {
-		await this.redisForReactions.eval(MUTATE_SCRIPT, 2,
-			REDIS_DELTA_PREFIX + ':' + noteId, REDIS_CHANGES_PREFIX + ':' + noteId,
-			reaction, '-1', userId, '', PER_NOTE_REACTION_USER_PAIR_CACHE_MAX);
+		await this.redisForReactions.eval(MUTATE_SCRIPT, 2, `${REDIS_DELTA_PREFIX}:${noteId}`, `${REDIS_CHANGES_PREFIX}:${noteId}`, reaction, '-1', userId, '', PER_NOTE_REACTION_USER_PAIR_CACHE_MAX);
 	}
 
 	private keys(noteId: MiNote['id']): [string, string, string, string] {
-		return [REDIS_DELTA_PREFIX, REDIS_PAIR_PREFIX, REDIS_CHANGES_PREFIX, REDIS_PENDING_PREFIX]
-			.map(prefix => prefix + ':' + noteId) as [string, string, string, string];
+		return [REDIS_DELTA_PREFIX, REDIS_PAIR_PREFIX, REDIS_CHANGES_PREFIX, REDIS_PENDING_PREFIX].map(p => `${p}:${noteId}`) as [string, string, string, string];
 	}
 
-	private parseReadResult(result: RedisReadResult): BufferedReactions {
-		const [entries, pairs, changes, pending] = result;
+	private parseReadResult([entries, pairs, changes, pending]: RedisReadResult): BufferedReactions {
 		return {
-			deltas: Object.fromEntries([...pairsToMap(entries)].map(([reaction, count]) => [reaction, Number(count)])),
-			pairs: pairs.map(pair => pair.split('/') as [MiUser['id'], string]),
+			deltas: Object.fromEntries([...pairsToMap(entries)].map(([r, c]) => [r, Number(c)])),
+			pairs: pairs.map(p => p.split('/') as [MiUser['id'], string]),
 			pairChanges: pairsToMap(changes),
 			pending: pending ? parseBatch(pending) : undefined,
 		};
@@ -167,8 +126,7 @@ export class ReactionsBufferingService implements OnApplicationShutdown {
 
 	@bindThis
 	public async get(noteId: MiNote['id']): Promise<BufferedReactions> {
-		const result = await this.redisForReactions.eval(READ_SCRIPT, 4, ...this.keys(noteId));
-		return this.parseReadResult(result as RedisReadResult);
+		return this.parseReadResult(await this.redisForReactions.eval(READ_SCRIPT, 4, ...this.keys(noteId)) as RedisReadResult);
 	}
 
 	@bindThis
@@ -176,9 +134,7 @@ export class ReactionsBufferingService implements OnApplicationShutdown {
 		const ids = [...new Set(noteIds)];
 		if (ids.length === 0) return new Map();
 		const pipeline = this.redisForReactions.pipeline();
-		for (const noteId of ids) {
-			pipeline.eval(READ_SCRIPT, 4, ...this.keys(noteId));
-		}
+		for (const noteId of ids) pipeline.eval(READ_SCRIPT, 4, ...this.keys(noteId));
 		const results = await pipeline.exec();
 		if (results == null) throw new Error('Failed to read buffered reactions');
 		return new Map(ids.map((noteId, index) => {
@@ -192,21 +148,15 @@ export class ReactionsBufferingService implements OnApplicationShutdown {
 	public getDeltas(note: Pick<MiNote, 'lastReactionsBufferId'>, buffered?: BufferedReactions): Record<string, number> {
 		if (buffered == null) return {};
 		const pending = buffered.pending;
-		return pending && pending.id !== note.lastReactionsBufferId
-			? this.mergeReactions(pending.deltas, buffered.deltas)
-			: buffered.deltas;
+		return pending && pending.id !== note.lastReactionsBufferId ? this.mergeReactions(pending.deltas, buffered.deltas) : buffered.deltas;
 	}
 
 	@bindThis
 	public getPairs(note: Pick<MiNote, 'lastReactionsBufferId' | 'reactionAndUserPairCache'>, buffered?: BufferedReactions): string[] {
 		let pairs = note.reactionAndUserPairCache;
 		const pending = buffered?.pending;
-		if (pending && pending.id !== note.lastReactionsBufferId) {
-			pairs = this.applyPairChanges(pairs, pending.pairs, pairsToMap(pending.changes));
-		}
-		return buffered
-			? this.applyPairChanges(pairs, buffered.pairs.map(pair => pair.join('/')), buffered.pairChanges)
-			: pairs;
+		if (pending && pending.id !== note.lastReactionsBufferId) pairs = this.applyPairChanges(pairs, pending.pairs, pairsToMap(pending.changes));
+		return buffered ? this.applyPairChanges(pairs, buffered.pairs.map(p => p.join('/')), buffered.pairChanges) : pairs;
 	}
 
 	private applyPairChanges(pairs: string[], legacyPairs: string[], changes: Map<string, string>): string[] {
@@ -220,7 +170,7 @@ export class ReactionsBufferingService implements OnApplicationShutdown {
 			map.delete(userId);
 			if (reaction !== '') map.set(userId, reaction);
 		}
-		return [...map].slice(-PER_NOTE_REACTION_USER_PAIR_CACHE_MAX).map(pair => pair.join('/'));
+		return [...map].slice(-PER_NOTE_REACTION_USER_PAIR_CACHE_MAX).map(p => p.join('/'));
 	}
 
 	@bindThis
@@ -228,11 +178,7 @@ export class ReactionsBufferingService implements OnApplicationShutdown {
 		if (this.pendingBake) return this.pendingBake;
 		const pendingBake = this.bakeAll();
 		this.pendingBake = pendingBake;
-		try {
-			await pendingBake;
-		} finally {
-			if (this.pendingBake === pendingBake) this.pendingBake = undefined;
-		}
+		try { await pendingBake; } finally { if (this.pendingBake === pendingBake) this.pendingBake = undefined; }
 	}
 
 	private async bakeAll(): Promise<void> {
@@ -240,11 +186,9 @@ export class ReactionsBufferingService implements OnApplicationShutdown {
 		for (const prefix of [REDIS_PENDING_PREFIX, REDIS_DELTA_PREFIX]) {
 			let cursor = '0';
 			do {
-				const result = await this.redisForReactions.scan(cursor, 'MATCH', keyPrefix + prefix + ':*', 'COUNT', 100);
-				cursor = result[0];
-				for (const key of new Set(result[1])) {
-					await this.bakeNote(key.slice((keyPrefix + prefix + ':').length));
-				}
+				const [nextCursor, keys] = await this.redisForReactions.scan(cursor, 'MATCH', `${keyPrefix}${prefix}:*`, 'COUNT', 100);
+				cursor = nextCursor;
+				for (const key of new Set(keys)) await this.bakeNote(key.slice(`${keyPrefix}${prefix}:`.length));
 			} while (cursor !== '0');
 		}
 	}
@@ -258,10 +202,7 @@ export class ReactionsBufferingService implements OnApplicationShutdown {
 				select: { id: true, reactions: true, reactionAndUserPairCache: true, lastReactionsBufferId: true },
 				lock: { mode: 'pessimistic_write' },
 			});
-			if (note == null) {
-				await this.redisForReactions.del(...keys);
-				return null;
-			}
+			if (note == null) { await this.redisForReactions.del(...keys); return null; }
 			const raw = await this.redisForReactions.eval(PREPARE_SCRIPT, 4, ...keys, randomUUID()) as string;
 			if (raw === '') return null;
 			const batch = parseBatch(raw);
@@ -280,9 +221,7 @@ export class ReactionsBufferingService implements OnApplicationShutdown {
 	@bindThis
 	public mergeReactions(src: MiNote['reactions'], delta: Record<string, number>): MiNote['reactions'] {
 		const reactions = { ...src };
-		for (const [name, count] of Object.entries(delta)) {
-			reactions[name] = (reactions[name] ?? 0) + count;
-		}
+		for (const [name, count] of Object.entries(delta)) reactions[name] = (reactions[name] ?? 0) + count;
 		return reactions;
 	}
 

@@ -6,10 +6,10 @@
 import { setTimeout } from 'node:timers/promises';
 import * as Redis from 'ioredis';
 import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
-import { In } from 'typeorm';
 import { ReplyError } from 'ioredis';
 import { DI } from '@/di-symbols.js';
 import type { MiUser } from '@/models/User.js';
+import type { MiUserProfile } from '@/models/UserProfile.js';
 import type { MiNotification } from '@/models/Notification.js';
 import { bindThis } from '@/decorators.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
@@ -19,7 +19,7 @@ import { IdService } from '@/core/IdService.js';
 import { CacheService } from '@/core/CacheService.js';
 import type { Config } from '@/config.js';
 import { UserListService } from '@/core/UserListService.js';
-import { FilterUnionByProperty, groupedNotificationTypes, obsoleteNotificationTypes } from '@/types.js';
+import type { FilterUnionByProperty } from '@/types.js';
 import { trackPromise } from '@/misc/promise-tracker.js';
 
 @Injectable()
@@ -27,48 +27,26 @@ export class NotificationService implements OnApplicationShutdown {
 	#shutdownController = new AbortController();
 
 	constructor(
-		@Inject(DI.config)
-		private config: Config,
-
-		@Inject(DI.redis)
-		private redisClient: Redis.Redis,
-
+		@Inject(DI.config) private config: Config,
+		@Inject(DI.redis) private redisClient: Redis.Redis,
 		private notificationEntityService: NotificationEntityService,
 		private idService: IdService,
 		private globalEventService: GlobalEventService,
 		private pushNotificationService: PushNotificationService,
 		private cacheService: CacheService,
 		private userListService: UserListService,
-	) {
-	}
+	) {}
 
 	@bindThis
-	public async readAllNotification(
-		userId: MiUser['id'],
-		force = false,
-	) {
+	public async readAllNotification(userId: MiUser['id'], force = false) {
 		const latestReadNotificationId = await this.redisClient.get(`latestReadNotification:${userId}`);
-
-		const latestNotificationIdsRes = await this.redisClient.xrevrange(
-			`notificationTimeline:${userId}`,
-			'+',
-			'-',
-			'COUNT', 1);
-		const latestNotificationId = latestNotificationIdsRes[0]?.[0];
-
+		const latestNotificationId = (await this.redisClient.xrevrange(`notificationTimeline:${userId}`, '+', '-', 'COUNT', 1))[0]?.[0];
 		if (latestNotificationId == null) return;
-
 		this.redisClient.set(`latestReadNotification:${userId}`, latestNotificationId);
-
-		if (force || latestReadNotificationId == null || (latestReadNotificationId < latestNotificationId)) {
-			return this.postReadAllNotifications(userId);
+		if (force || latestReadNotificationId == null || latestReadNotificationId < latestNotificationId) {
+			this.globalEventService.publishMainStream(userId, 'readAllNotifications');
+			this.pushNotificationService.pushNotification(userId, 'readAllNotifications', undefined);
 		}
-	}
-
-	@bindThis
-	private postReadAllNotifications(userId: MiUser['id']) {
-		this.globalEventService.publishMainStream(userId, 'readAllNotifications');
-		this.pushNotificationService.pushNotification(userId, 'readAllNotifications', undefined);
 	}
 
 	@bindThis
@@ -78,9 +56,25 @@ export class NotificationService implements OnApplicationShutdown {
 		data: Omit<FilterUnionByProperty<MiNotification, 'type', T>, 'type' | 'id' | 'createdAt' | 'notifierId'>,
 		notifierId?: MiUser['id'] | null,
 	) {
-		trackPromise(
-			this.#createNotificationInternal(notifieeId, type, data, notifierId),
-		);
+		trackPromise(this.#createNotificationInternal(notifieeId, type, data, notifierId));
+	}
+
+	private async matchesReceiveFilter(
+		notifieeId: MiUser['id'],
+		notifierId: MiUser['id'],
+		recieveConfig: MiUserProfile['notificationRecieveConfig'][MiNotification['type']] | undefined,
+	): Promise<boolean> {
+		if (notifieeId === notifierId || (await this.cacheService.userMutingsCache.fetch(notifieeId)).has(notifierId)) return false;
+		const isFollowing = () => this.cacheService.userFollowingsCache.fetch(notifieeId).then(f => Object.hasOwn(f, notifierId));
+		const isFollower = () => this.cacheService.userFollowingsCache.fetch(notifierId).then(f => Object.hasOwn(f, notifieeId));
+		switch (recieveConfig?.type) {
+			case 'following': return isFollowing();
+			case 'follower': return isFollower();
+			case 'mutualFollow': return Promise.all([isFollowing(), isFollower()]).then(([a, b]) => a && b);
+			case 'followingOrFollower': return Promise.all([isFollowing(), isFollower()]).then(([a, b]) => a || b);
+			case 'list': return this.userListService.membersCache.fetch(recieveConfig.userListId).then(m => m.has(notifierId));
+			default: return true;
+		}
 	}
 
 	async #createNotificationInternal<T extends MiNotification['type']>(
@@ -90,202 +84,86 @@ export class NotificationService implements OnApplicationShutdown {
 		notifierId?: MiUser['id'] | null,
 	): Promise<MiNotification | null> {
 		const profile = await this.cacheService.userProfileCache.fetch(notifieeId);
-
-		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-		const recieveConfig = (profile.notificationRecieveConfig ?? {})[type];
-		if (recieveConfig?.type === 'never') {
-			return null;
-		}
-
-		if (notifierId) {
-			if (notifieeId === notifierId) {
-				return null;
-			}
-
-			const mutings = await this.cacheService.userMutingsCache.fetch(notifieeId);
-			if (mutings.has(notifierId)) {
-				return null;
-			}
-
-			if (recieveConfig?.type === 'following') {
-				const isFollowing = await this.cacheService.userFollowingsCache.fetch(notifieeId).then(followings => Object.hasOwn(followings, notifierId));
-				if (!isFollowing) {
-					return null;
-				}
-			} else if (recieveConfig?.type === 'follower') {
-				const isFollower = await this.cacheService.userFollowingsCache.fetch(notifierId).then(followings => Object.hasOwn(followings, notifieeId));
-				if (!isFollower) {
-					return null;
-				}
-			} else if (recieveConfig?.type === 'mutualFollow') {
-				const [isFollowing, isFollower] = await Promise.all([
-					this.cacheService.userFollowingsCache.fetch(notifieeId).then(followings => Object.hasOwn(followings, notifierId)),
-					this.cacheService.userFollowingsCache.fetch(notifierId).then(followings => Object.hasOwn(followings, notifieeId)),
-				]);
-				if (!(isFollowing && isFollower)) {
-					return null;
-				}
-			} else if (recieveConfig?.type === 'followingOrFollower') {
-				const [isFollowing, isFollower] = await Promise.all([
-					this.cacheService.userFollowingsCache.fetch(notifieeId).then(followings => Object.hasOwn(followings, notifierId)),
-					this.cacheService.userFollowingsCache.fetch(notifierId).then(followings => Object.hasOwn(followings, notifieeId)),
-				]);
-				if (!isFollowing && !isFollower) {
-					return null;
-				}
-			} else if (recieveConfig?.type === 'list') {
-				const isMember = await this.userListService.membersCache.fetch(recieveConfig.userListId).then(members => members.has(notifierId));
-				if (!isMember) {
-					return null;
-				}
-			}
-		}
+		const recieveConfig = (profile.notificationRecieveConfig as MiUserProfile['notificationRecieveConfig'] | undefined)?.[type];
+		if (recieveConfig?.type === 'never') return null;
+		if (notifierId && !(await this.matchesReceiveFilter(notifieeId, notifierId, recieveConfig))) return null;
 
 		const createdAt = new Date();
 		let notification: FilterUnionByProperty<MiNotification, 'type', T>;
 		let redisId: string;
-
-		do {
-			notification = {
-				id: this.idService.gen(),
-				createdAt,
-				type: type,
-				...(notifierId ? {
-					notifierId,
-				} : {}),
-				...data,
-			} as unknown as FilterUnionByProperty<MiNotification, 'type', T>;
-
+		for (;;) {
+			notification = { id: this.idService.gen(), createdAt, type, ...(notifierId ? { notifierId } : {}), ...data } as unknown as FilterUnionByProperty<MiNotification, 'type', T>;
 			try {
 				redisId = (await this.redisClient.xadd(
-					`notificationTimeline:${notifieeId}`,
-					'MAXLEN', '~', this.config.perUserNotificationsMaxCount.toString(),
-					this.toXListId(notification.id),
-					'data', JSON.stringify(notification)))!;
-			} catch (e) {
-				if (e instanceof ReplyError) continue;
-				throw e;
-			}
-
-			break;
-			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-		} while (true);
+					`notificationTimeline:${notifieeId}`, 'MAXLEN', '~', this.config.perUserNotificationsMaxCount.toString(),
+					this.toXListId(notification.id), 'data', JSON.stringify(notification)))!;
+				break;
+			} catch (e) { if (!(e instanceof ReplyError)) throw e; }
+		}
 
 		const packed = await this.notificationEntityService.pack(notification, notifieeId, {});
-
 		if (packed == null) return null;
-
 		this.globalEventService.publishMainStream(notifieeId, 'notification', packed);
 
-		const interval = notification.type === 'test' ? 0 : 2000;
-		setTimeout(interval, 'unread notification', { signal: this.#shutdownController.signal }).then(async () => {
-			const latestReadNotificationId = await this.redisClient.get(`latestReadNotification:${notifieeId}`);
-			if (latestReadNotificationId && (latestReadNotificationId >= redisId)) return;
-
+		setTimeout(notification.type === 'test' ? 0 : 2000, 'unread notification', { signal: this.#shutdownController.signal }).then(async () => {
+			const latestRead = await this.redisClient.get(`latestReadNotification:${notifieeId}`);
+			if (latestRead && latestRead >= redisId) return;
 			this.globalEventService.publishMainStream(notifieeId, 'unreadNotification', packed);
 			this.pushNotificationService.pushNotification(notifieeId, 'notification', packed);
-		}, () => { });
-
+		}, () => {});
 		return notification;
 	}
 
 	@bindThis
 	public async flushAllNotifications(userId: MiUser['id']) {
-		await Promise.all([
-			this.redisClient.del(`notificationTimeline:${userId}`),
-			this.redisClient.del(`latestReadNotification:${userId}`),
-		]);
+		await Promise.all([this.redisClient.del(`notificationTimeline:${userId}`), this.redisClient.del(`latestReadNotification:${userId}`)]);
 		this.globalEventService.publishMainStream(userId, 'notificationFlushed');
 	}
 
 	@bindThis
-	public dispose(): void {
-		this.#shutdownController.abort();
-	}
+	public dispose(): void { this.#shutdownController.abort(); }
 
 	private toXListId(id: string): string {
 		const { date, additional } = this.idService.parseFull(id);
-		return date.toString() + '-' + BigInt.asUintN(64, additional).toString();
+		return `${date}-${BigInt.asUintN(64, additional)}`;
 	}
 
 	@bindThis
 	public async getNotifications(
 		userId: MiUser['id'],
-		{
-			sinceId,
-			untilId,
-			limit = 20,
-			includeTypes,
-			excludeTypes,
-		}: {
-			sinceId?: string,
-			untilId?: string,
-			limit?: number,
-			includeTypes?: (MiNotification['type'] | string)[],
-			excludeTypes?: (MiNotification['type'] | string)[],
+		{ sinceId, untilId, limit = 20, includeTypes, excludeTypes }: {
+			sinceId?: string; untilId?: string; limit?: number;
+			includeTypes?: (MiNotification['type'] | string)[]; excludeTypes?: (MiNotification['type'] | string)[];
 		},
 	): Promise<MiNotification[]> {
 		if (limit <= 0) return [];
-
 		let sinceTime = sinceId ? this.toXListId(sinceId) : null;
 		let untilTime = untilId ? this.toXListId(untilId) : null;
-
-		const includeTypeSet = includeTypes && includeTypes.length > 0 ? new Set(includeTypes) : null;
-		const excludeTypeSet = includeTypeSet == null && excludeTypes && excludeTypes.length > 0 ? new Set(excludeTypes) : null;
-		const hasTypeFilter = includeTypeSet != null || excludeTypeSet != null;
-		const scanCount = hasTypeFilter ? Math.max(limit, 64) : limit;
+		const includeSet = includeTypes?.length ? new Set(includeTypes) : null;
+		const excludeSet = includeSet == null && excludeTypes?.length ? new Set(excludeTypes) : null;
+		const hasFilter = includeSet != null || excludeSet != null;
+		const scanCount = hasFilter ? Math.max(limit, 64) : limit;
 		const collected: MiNotification[] = [];
 
-		for (; ;) {
-			let notificationsRes: [id: string, fields: string[]][];
+		for (;;) {
+			const res = (sinceTime && !untilTime)
+				? await this.redisClient.xrange(`notificationTimeline:${userId}`, `(${sinceTime}`, '+', 'COUNT', scanCount)
+				: await this.redisClient.xrevrange(`notificationTimeline:${userId}`, untilTime ? `(${untilTime}` : '+', sinceTime ? `(${sinceTime}` : '-', 'COUNT', scanCount);
+			if (res.length === 0) break;
 
-			if (sinceTime && !untilTime) {
-				notificationsRes = await this.redisClient.xrange(
-					`notificationTimeline:${userId}`,
-					'(' + sinceTime,
-					'+',
-					'COUNT', scanCount);
-			} else {
-				notificationsRes = await this.redisClient.xrevrange(
-					`notificationTimeline:${userId}`,
-					untilTime ? '(' + untilTime : '+',
-					sinceTime ? '(' + sinceTime : '-',
-					'COUNT', scanCount);
+			for (const entry of res) {
+				const n = JSON.parse(entry[1][1]) as MiNotification;
+				if (includeSet ? !includeSet.has(n.type) : excludeSet?.has(n.type)) continue;
+				collected.push(n);
+				if (collected.length >= limit) return collected;
 			}
-
-			if (notificationsRes.length === 0) {
-				break;
-			}
-
-			for (const entry of notificationsRes) {
-				const notification = JSON.parse(entry[1][1]) as MiNotification;
-				if (includeTypeSet != null) {
-					if (!includeTypeSet.has(notification.type)) continue;
-				} else if (excludeTypeSet != null) {
-					if (excludeTypeSet.has(notification.type)) continue;
-				}
-				collected.push(notification);
-				if (collected.length >= limit) {
-					return collected;
-				}
-			}
-
-			if (!hasTypeFilter || notificationsRes.length < scanCount) {
-				break;
-			}
-
-			if (sinceId && !untilId) {
-				sinceTime = notificationsRes[notificationsRes.length - 1][0];
-			} else {
-				untilTime = notificationsRes[notificationsRes.length - 1][0];
-			}
+			if (!hasFilter || res.length < scanCount) break;
+			if (sinceId && !untilId) sinceTime = res[res.length - 1][0];
+			else untilTime = res[res.length - 1][0];
 		}
-
 		return collected;
 	}
 
 	@bindThis
-	public onApplicationShutdown(signal?: string | undefined): void {
-		this.dispose();
-	}
+	public onApplicationShutdown(): void { this.dispose(); }
 }

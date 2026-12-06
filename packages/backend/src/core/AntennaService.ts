@@ -3,12 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import * as Redis from 'ioredis';
 import { In } from 'typeorm';
 import { FanoutTimelineService } from '@/core/FanoutTimelineService.js';
-import type { GlobalEvents } from '@/core/GlobalEventService.js';
-import { GlobalEventService } from '@/core/GlobalEventService.js';
+import { GlobalEventService, type GlobalEvents } from '@/core/GlobalEventService.js';
 import { subscribeInternalEvent } from '@/misc/redis-pubsub-bus.js';
 import { UtilityService } from '@/core/UtilityService.js';
 import { bindThis } from '@/decorators.js';
@@ -19,8 +18,8 @@ import type { AntennasRepository, UserListMembershipsRepository } from '@/models
 import type { MiAntenna } from '@/models/social-models.js';
 import type { MiNote } from '@/models/Note.js';
 import type { MiUser } from '@/models/User.js';
+import type { Serialized } from '@/types.js';
 import { CacheService } from './CacheService.js';
-import type { OnApplicationShutdown } from '@nestjs/common';
 
 type CompiledAntenna = {
 	src: MiAntenna['src'];
@@ -33,301 +32,160 @@ type CompiledAntenna = {
 	excludeKeywords: string[][];
 };
 
-type AntennaNoteMatchContext = {
-	noteText: string | null;
-	noteTextLower: string | null;
-	matchUser?: string;
-	matchWildcard?: string;
-};
+type AntennaNoteMatchContext = { noteText: string | null; noteTextLower: string | null; matchUser?: string; matchWildcard?: string };
+type NoteAuthor = { id: MiUser['id']; username: string; host: string | null; isBot: boolean };
+
+const hydrateAntenna = (body: Serialized<MiAntenna>): MiAntenna => ({ ...body, lastUsedAt: new Date(body.lastUsedAt), user: null, userList: null });
 
 @Injectable()
 export class AntennaService implements OnApplicationShutdown {
-	private antennasFetched: boolean;
-	private antennas: MiAntenna[];
+	private antennasFetched = false;
+	private antennas: MiAntenna[] = [];
 	private unsubscribeInternal?: () => void;
 	private compiledAntennas = new WeakMap<MiAntenna, CompiledAntenna>();
 
 	constructor(
-		@Inject(DI.redisForTimelines)
-		private redisForTimelines: Redis.Redis,
-
-		@Inject(DI.redisForSub)
-		private redisForSub: Redis.Redis,
-
-		@Inject(DI.antennasRepository)
-		private antennasRepository: AntennasRepository,
-
-		@Inject(DI.userListMembershipsRepository)
-		private userListMembershipsRepository: UserListMembershipsRepository,
-
+		@Inject(DI.redisForTimelines) private redisForTimelines: Redis.Redis,
+		@Inject(DI.redisForSub) private redisForSub: Redis.Redis,
+		@Inject(DI.antennasRepository) private antennasRepository: AntennasRepository,
+		@Inject(DI.userListMembershipsRepository) private userListMembershipsRepository: UserListMembershipsRepository,
 		private cacheService: CacheService,
 		private utilityService: UtilityService,
 		private globalEventService: GlobalEventService,
 		private fanoutTimelineService: FanoutTimelineService,
 	) {
-		this.antennasFetched = false;
-		this.antennas = [];
-
 		this.unsubscribeInternal = subscribeInternalEvent(this.redisForSub, this.onInternalEvent);
 	}
 
 	@bindThis
 	private async onInternalEvent(event: GlobalEvents['internal']['payload']): Promise<void> {
-		const { type, body } = event;
-		switch (type) {
-			case 'antennaCreated':
-				this.antennas.push({
-					...body,
-					lastUsedAt: new Date(body.lastUsedAt),
-					user: null,
-					userList: null,
-				});
-				break;
-			case 'antennaUpdated': {
-				const idx = this.antennas.findIndex(a => a.id === body.id);
-				if (idx >= 0) {
-					this.antennas[idx] = {
-						...body,
-						lastUsedAt: new Date(body.lastUsedAt),
-						user: null,
-						userList: null,
-					};
-				} else {
-					this.antennas.push({
-						...body,
-						lastUsedAt: new Date(body.lastUsedAt),
-						user: null,
-						userList: null,
-					});
-				}
-			}
-				break;
-			case 'antennaDeleted':
-				this.antennas = this.antennas.filter(a => a.id !== body.id);
-				break;
-			default:
-				break;
+		if (event.type === 'antennaCreated') {
+			this.antennas.push(hydrateAntenna(event.body));
+		} else if (event.type === 'antennaUpdated') {
+			const idx = this.antennas.findIndex(a => a.id === event.body.id);
+			const next = hydrateAntenna(event.body);
+			if (idx >= 0) this.antennas[idx] = next; else this.antennas.push(next);
+		} else if (event.type === 'antennaDeleted') {
+			this.antennas = this.antennas.filter(a => a.id !== event.body.id);
 		}
 	}
 
 	private compileAntenna(antenna: MiAntenna): CompiledAntenna {
 		const cached = this.compiledAntennas.get(antenna);
-		if (
-			cached != null &&
-			cached.src === antenna.src &&
-			cached.caseSensitive === antenna.caseSensitive &&
-			cached.usersRef === antenna.users &&
-			cached.keywordsRef === antenna.keywords &&
-			cached.excludeKeywordsRef === antenna.excludeKeywords
-		) {
+		if (cached && cached.src === antenna.src && cached.caseSensitive === antenna.caseSensitive
+			&& cached.usersRef === antenna.users && cached.keywordsRef === antenna.keywords && cached.excludeKeywordsRef === antenna.excludeKeywords) {
 			return cached;
 		}
-
+		const normGroups = (groups: string[][]) => groups.map(xs => xs.filter(Boolean).map(x => antenna.caseSensitive ? x : x.toLowerCase())).filter(xs => xs.length > 0);
 		const users = (antenna.src === 'users' || antenna.src === 'users_blacklist')
-			? new Set(antenna.users.map(x => {
-				const { username, host } = Acct.parse(x);
-				return this.utilityService.getFullApAccount(username, host).toLowerCase();
-			}))
+			? new Set(antenna.users.map(x => { const { username, host } = Acct.parse(x); return this.utilityService.getFullApAccount(username, host).toLowerCase(); }))
 			: null;
-
-		const normalizeGroups = (groups: string[][]): string[][] => groups
-			.map(xs => xs.filter(x => x !== '').map(x => antenna.caseSensitive ? x : x.toLowerCase()))
-			.filter(xs => xs.length > 0);
-
 		const compiled: CompiledAntenna = {
-			src: antenna.src,
-			caseSensitive: antenna.caseSensitive,
-			usersRef: antenna.users,
-			keywordsRef: antenna.keywords,
-			excludeKeywordsRef: antenna.excludeKeywords,
-			users,
-			keywords: normalizeGroups(antenna.keywords),
-			excludeKeywords: normalizeGroups(antenna.excludeKeywords),
+			src: antenna.src, caseSensitive: antenna.caseSensitive,
+			usersRef: antenna.users, keywordsRef: antenna.keywords, excludeKeywordsRef: antenna.excludeKeywords,
+			users, keywords: normGroups(antenna.keywords), excludeKeywords: normGroups(antenna.excludeKeywords),
 		};
 		this.compiledAntennas.set(antenna, compiled);
 		return compiled;
 	}
 
 	private createMatchContext(note: MiNote | Packed<'Note'>): AntennaNoteMatchContext {
-		const noteText = (note.text == null && note.cw == null) ? null : ((note.text ?? '') + '\n' + (note.cw ?? ''));
-		return {
-			noteText,
-			noteTextLower: null,
-		};
+		return { noteText: (note.text == null && note.cw == null) ? null : ((note.text ?? '') + '\n' + (note.cw ?? '')), noteTextLower: null };
 	}
 
-	private checkSyncFilters(
-		antenna: MiAntenna,
-		note: MiNote | Packed<'Note'>,
-		noteUser: { id: MiUser['id']; username: string; host: string | null; isBot: boolean; },
-		ctx: AntennaNoteMatchContext,
-	): boolean {
+	private matchKeywords(groups: string[][], caseSensitive: boolean, ctx: AntennaNoteMatchContext): boolean {
+		if (ctx.noteText == null) return false;
+		const text = caseSensitive ? ctx.noteText : (ctx.noteTextLower ??= ctx.noteText.toLowerCase());
+		return groups.some(and => and.every(k => text.includes(k)));
+	}
+
+	private checkSyncFilters(antenna: MiAntenna, note: MiNote | Packed<'Note'>, noteUser: NoteAuthor, ctx: AntennaNoteMatchContext): boolean {
 		if (antenna.excludeNotesInSensitiveChannel && note.channel?.isSensitive) return false;
 		if (antenna.excludeBots && noteUser.isBot) return false;
 		if (antenna.localOnly && noteUser.host != null) return false;
 		if (!antenna.withReplies && note.replyId != null) return false;
-
-		if (note.visibility === 'specified') {
-			if (note.userId !== antenna.userId) {
-				if (note.visibleUserIds == null) return false;
-				if (!note.visibleUserIds.includes(antenna.userId)) return false;
-			}
-		}
-
-		if (antenna.withFile) {
-			if (note.fileIds && note.fileIds.length === 0) return false;
-		}
-
+		if (note.visibility === 'specified' && note.userId !== antenna.userId && !note.visibleUserIds?.includes(antenna.userId)) return false;
+		if (antenna.withFile && note.fileIds && note.fileIds.length === 0) return false;
 		if (antenna.src === 'list' && antenna.userListId == null) return false;
 
 		const compiled = this.compileAntenna(antenna);
-
 		if (compiled.users != null) {
 			ctx.matchUser ??= this.utilityService.getFullApAccount(noteUser.username, noteUser.host).toLowerCase();
 			ctx.matchWildcard ??= this.utilityService.getFullApAccount('*', noteUser.host).toLowerCase();
 			const inUsers = compiled.users.has(ctx.matchUser) || compiled.users.has(ctx.matchWildcard);
-			if (antenna.src === 'users' && !inUsers) return false;
-			if (antenna.src === 'users_blacklist' && inUsers) return false;
+			if ((antenna.src === 'users' && !inUsers) || (antenna.src === 'users_blacklist' && inUsers)) return false;
 		}
-
-		if (compiled.keywords.length > 0) {
-			if (ctx.noteText == null) return false;
-			const targetText = antenna.caseSensitive
-				? ctx.noteText
-				: (ctx.noteTextLower ??= ctx.noteText.toLowerCase());
-			const matched = compiled.keywords.some(and => and.every(keyword => targetText.includes(keyword)));
-			if (!matched) return false;
-		}
-
-		if (compiled.excludeKeywords.length > 0) {
-			if (ctx.noteText == null) return false;
-			const targetText = antenna.caseSensitive
-				? ctx.noteText
-				: (ctx.noteTextLower ??= ctx.noteText.toLowerCase());
-			const matched = compiled.excludeKeywords.some(and => and.every(keyword => targetText.includes(keyword)));
-			if (matched) return false;
-		}
-
+		if (compiled.keywords.length > 0 && !this.matchKeywords(compiled.keywords, antenna.caseSensitive, ctx)) return false;
+		if (compiled.excludeKeywords.length > 0 && this.matchKeywords(compiled.excludeKeywords, antenna.caseSensitive, ctx)) return false;
 		return true;
 	}
 
 	@bindThis
-	public async addNoteToAntennas(note: MiNote, noteUser: { id: MiUser['id']; username: string; host: string | null; isBot: boolean; }): Promise<MiAntenna[]> {
+	public async addNoteToAntennas(note: MiNote, noteUser: NoteAuthor): Promise<MiAntenna[]> {
 		const antennas = await this.getAntennas();
 		if (antennas.length === 0) return [];
-
 		const ctx = this.createMatchContext(note);
-		let candidates = antennas.filter(antenna => this.checkSyncFilters(antenna, note, noteUser, ctx));
+		let candidates = antennas.filter(a => this.checkSyncFilters(a, note, noteUser, ctx));
 		if (candidates.length === 0) return [];
 
-		const candidateListIds = [...new Set(
-			candidates
-				.filter(antenna => antenna.src === 'list' && antenna.userListId != null)
-				.map(antenna => antenna.userListId!),
-		)];
-
-		if (candidateListIds.length > 0) {
-			const memberships = await this.userListMembershipsRepository.find({
-				where: {
-					userId: note.userId,
-					userListId: In(candidateListIds),
-				},
-				select: { userListId: true },
-			});
-			const matchedListIds = new Set(memberships.map(m => m.userListId));
-			candidates = candidates.filter(antenna => antenna.src !== 'list' || matchedListIds.has(antenna.userListId!));
+		const listIds = [...new Set(candidates.filter(a => a.src === 'list' && a.userListId != null).map(a => a.userListId!))];
+		if (listIds.length > 0) {
+			const matched = new Set((await this.userListMembershipsRepository.find({ where: { userId: note.userId, userListId: In(listIds) }, select: { userListId: true } })).map(m => m.userListId));
+			candidates = candidates.filter(a => a.src !== 'list' || matched.has(a.userListId!));
 			if (candidates.length === 0) return [];
 		}
 
-		let matchedAntennas = candidates;
+		let matched = candidates;
 		if (note.visibility === 'followers') {
 			const ownerIds = [...new Set(candidates.filter(a => a.userId !== note.userId).map(a => a.userId))];
 			const followingOwners = new Set<MiUser['id']>();
-			await Promise.all(ownerIds.map(async ownerId => {
-				const followings = await this.cacheService.userFollowingsCache.fetch(ownerId);
-				if (Object.hasOwn(followings, note.userId)) {
-					followingOwners.add(ownerId);
-				}
+			await Promise.all(ownerIds.map(async id => {
+				if (Object.hasOwn(await this.cacheService.userFollowingsCache.fetch(id), note.userId)) followingOwners.add(id);
 			}));
-			matchedAntennas = candidates.filter(antenna => antenna.userId === note.userId || followingOwners.has(antenna.userId));
+			matched = candidates.filter(a => a.userId === note.userId || followingOwners.has(a.userId));
 		}
+		if (matched.length === 0) return [];
 
-		if (matchedAntennas.length === 0) return [];
-
-		const redisPipeline = this.redisForTimelines.pipeline();
-
-		for (const antenna of matchedAntennas) {
-			this.fanoutTimelineService.push(`antennaTimeline:${antenna.id}`, note.id, 200, redisPipeline);
-		}
-
-		redisPipeline.exec();
-
-		return matchedAntennas;
+		const pipeline = this.redisForTimelines.pipeline();
+		for (const antenna of matched) this.fanoutTimelineService.push(`antennaTimeline:${antenna.id}`, note.id, 200, pipeline);
+		pipeline.exec();
+		return matched;
 	}
 
 	@bindThis
-	public async checkHitAntenna(antenna: MiAntenna, note: (MiNote | Packed<'Note'>), noteUser: { id: MiUser['id']; username: string; host: string | null; isBot: boolean; }): Promise<boolean> {
-		const ctx = this.createMatchContext(note);
-		if (!this.checkSyncFilters(antenna, note, noteUser, ctx)) return false;
-
-		if (note.visibility === 'followers' && antenna.userId !== note.userId) {
-			const isFollowing = Object.hasOwn(await this.cacheService.userFollowingsCache.fetch(antenna.userId), note.userId);
-			if (!isFollowing) return false;
-		}
-
-		if (antenna.src === 'list') {
-			if (antenna.userListId == null) return false;
-			const exists = await this.userListMembershipsRepository.exists({
-				where: {
-					userListId: antenna.userListId,
-					userId: note.userId,
-				},
-			});
-			if (!exists) return false;
-		}
-
+	public async checkHitAntenna(antenna: MiAntenna, note: MiNote | Packed<'Note'>, noteUser: NoteAuthor): Promise<boolean> {
+		if (!this.checkSyncFilters(antenna, note, noteUser, this.createMatchContext(note))) return false;
+		if (note.visibility === 'followers' && antenna.userId !== note.userId
+			&& !Object.hasOwn(await this.cacheService.userFollowingsCache.fetch(antenna.userId), note.userId)) return false;
+		if (antenna.src === 'list' && (antenna.userListId == null
+			|| !await this.userListMembershipsRepository.exists({ where: { userListId: antenna.userListId, userId: note.userId } }))) return false;
 		return true;
 	}
 
 	@bindThis
 	public async getAntennas() {
 		if (!this.antennasFetched) {
-			this.antennas = await this.antennasRepository.findBy({
-				isActive: true,
-			});
+			this.antennas = await this.antennasRepository.findBy({ isActive: true });
 			this.antennasFetched = true;
 		}
-
 		return this.antennas;
 	}
 
 	@bindThis
 	public async onMoveAccount(src: MiUser, dst: MiUser): Promise<void> {
-		const srcUserAcct = this.utilityService.getFullApAccount(src.username, src.host).toLowerCase();
-		const antennasToMigrate = (await this.getAntennas()).filter(antenna => {
-			return antenna.users.some(user => {
-				const { username, host } = Acct.parse(user);
-				return this.utilityService.getFullApAccount(username, host).toLowerCase() === srcUserAcct;
-			});
-		});
-
-		if (antennasToMigrate.length === 0) return;
-
-		const antennaIds = antennasToMigrate.map(x => x.id);
+		const srcAcct = this.utilityService.getFullApAccount(src.username, src.host).toLowerCase();
+		const ids = (await this.getAntennas()).filter(a => a.users.some(u => {
+			const { username, host } = Acct.parse(u);
+			return this.utilityService.getFullApAccount(username, host).toLowerCase() === srcAcct;
+		})).map(x => x.id);
+		if (ids.length === 0) return;
 
 		const dstUserAcct = '@' + Acct.toString({ username: dst.username, host: dst.host });
-
-		await this.antennasRepository.createQueryBuilder('antenna')
-			.update()
-			.set({
-				users: () => 'array_append(antenna.users, :dstUserAcct)',
-			})
-			.where('antenna.id IN (:...antennaIds)', { antennaIds })
-			.setParameters({ dstUserAcct })
-			.execute();
-
-		for (const newAntenna of await this.antennasRepository.findBy({ id: In(antennaIds) })) {
-			this.globalEventService.publishInternalEvent('antennaUpdated', newAntenna);
+		await this.antennasRepository.createQueryBuilder('antenna').update()
+			.set({ users: () => 'array_append(antenna.users, :dstUserAcct)' })
+			.where('antenna.id IN (:...antennaIds)', { antennaIds: ids }).setParameters({ dstUserAcct }).execute();
+		for (const updated of await this.antennasRepository.findBy({ id: In(ids) })) {
+			this.globalEventService.publishInternalEvent('antennaUpdated', updated);
 		}
 	}
 
@@ -338,7 +196,7 @@ export class AntennaService implements OnApplicationShutdown {
 	}
 
 	@bindThis
-	public onApplicationShutdown(signal?: string | undefined): void {
+	public onApplicationShutdown(): void {
 		this.dispose();
 	}
 }

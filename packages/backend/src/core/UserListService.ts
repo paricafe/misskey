@@ -11,8 +11,7 @@ import type { UserListMembershipsRepository } from '@/models/_.js';
 import type { MiUser } from '@/models/User.js';
 import type { MiUserList, MiUserListMembership } from '@/models/social-models.js';
 import { IdService } from '@/core/IdService.js';
-import type { GlobalEvents } from '@/core/GlobalEventService.js';
-import { GlobalEventService } from '@/core/GlobalEventService.js';
+import { GlobalEventService, type GlobalEvents } from '@/core/GlobalEventService.js';
 import { subscribeInternalEvent } from '@/misc/redis-pubsub-bus.js';
 import { DI } from '@/di-symbols.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
@@ -32,16 +31,9 @@ export class UserListService implements OnApplicationShutdown, OnModuleInit {
 
 	constructor(
 		private moduleRef: ModuleRef,
-
-		@Inject(DI.redis)
-		private redisClient: Redis.Redis,
-
-		@Inject(DI.redisForSub)
-		private redisForSub: Redis.Redis,
-
-		@Inject(DI.userListMembershipsRepository)
-		private userListMembershipsRepository: UserListMembershipsRepository,
-
+		@Inject(DI.redis) private redisClient: Redis.Redis,
+		@Inject(DI.redisForSub) private redisForSub: Redis.Redis,
+		@Inject(DI.userListMembershipsRepository) private userListMembershipsRepository: UserListMembershipsRepository,
 		private userEntityService: UserEntityService,
 		private idService: IdService,
 		private globalEventService: GlobalEventService,
@@ -51,14 +43,10 @@ export class UserListService implements OnApplicationShutdown, OnModuleInit {
 		this.membersCache = new RedisKVCache<Set<string>>(this.redisClient, 'userListMembers', {
 			lifetime: 1000 * 60 * 30,
 			memoryCacheLifetime: 1000 * 60,
-			fetcher: (key) => this.userListMembershipsRepository.find({
-				where: { userListId: key },
-				select: { userId: true },
-			}).then(xs => new Set(xs.map(x => x.userId))),
-			toRedisConverter: (value) => JSON.stringify(Array.from(value)),
-			fromRedisConverter: (value) => new Set(JSON.parse(value)),
+			fetcher: key => this.userListMembershipsRepository.find({ where: { userListId: key }, select: { userId: true } }).then(xs => new Set(xs.map(x => x.userId))),
+			toRedisConverter: value => JSON.stringify(Array.from(value)),
+			fromRedisConverter: value => new Set(JSON.parse(value)),
 		});
-
 		this.unsubscribeInternal = subscribeInternalEvent(this.redisForSub, this.onInternalEvent);
 	}
 
@@ -68,39 +56,24 @@ export class UserListService implements OnApplicationShutdown, OnModuleInit {
 
 	@bindThis
 	private async onInternalEvent(event: GlobalEvents['internal']['payload']): Promise<void> {
-		const { type, body } = event;
-		switch (type) {
-			case 'userListMemberAdded':
-			case 'userListMemberRemoved': {
-				await this.membersCache.delete(body.userListId);
-				break;
-			}
-			default:
-				break;
-		}
+		if (event.type === 'userListMemberAdded' || event.type === 'userListMemberRemoved') await this.membersCache.delete(event.body.userListId);
+	}
+
+	private emitListMembership(type: 'userListMemberAdded' | 'userListMemberRemoved', userListId: string, memberId: string) {
+		this.globalEventService.publishInternalEvent(type, { userListId, memberId });
+		this.globalEventService.publishUserListStream(userListId, 'internalMembershipUpdated', { userId: memberId });
 	}
 
 	@bindThis
 	public async addMember(target: MiUser, list: MiUserList, me: MiUser, options: { withReplies?: boolean } = {}) {
-		const currentCount = await this.userListMembershipsRepository.countBy({
-			userListId: list.id,
-		});
-		if (currentCount >= (await this.roleService.getUserPolicies(me.id)).userEachUserListsLimit) {
+		if (await this.userListMembershipsRepository.countBy({ userListId: list.id }) >= (await this.roleService.getUserPolicies(me.id)).userEachUserListsLimit) {
 			throw new UserListService.TooManyUsersError();
 		}
-
 		await this.userListMembershipsRepository.insert({
-			id: this.idService.gen(),
-			userId: target.id,
-			userListId: list.id,
-			userListUserId: list.userId,
-			withReplies: options.withReplies ?? false,
+			id: this.idService.gen(), userId: target.id, userListId: list.id, userListUserId: list.userId, withReplies: options.withReplies ?? false,
 		} as MiUserListMembership);
-
-		this.globalEventService.publishInternalEvent('userListMemberAdded', { userListId: list.id, memberId: target.id });
-		this.globalEventService.publishUserListStream(list.id, 'internalMembershipUpdated', { userId: target.id });
+		this.emitListMembership('userListMemberAdded', list.id, target.id);
 		this.globalEventService.publishUserListStream(list.id, 'userAdded', await this.userEntityService.pack(target));
-
 		if (this.userEntityService.isRemoteUser(target)) {
 			const proxy = await this.systemAccountService.fetch('proxy');
 			this.queueService.createFollowJob([{ from: { id: proxy.id }, to: { id: target.id } }]);
@@ -109,135 +82,64 @@ export class UserListService implements OnApplicationShutdown, OnModuleInit {
 
 	@bindThis
 	public async removeMember(target: MiUser, list: MiUserList) {
-		await this.userListMembershipsRepository.delete({
-			userId: target.id,
-			userListId: list.id,
-		});
-
-		this.globalEventService.publishInternalEvent('userListMemberRemoved', { userListId: list.id, memberId: target.id });
-		this.globalEventService.publishUserListStream(list.id, 'internalMembershipUpdated', { userId: target.id });
+		await this.userListMembershipsRepository.delete({ userId: target.id, userListId: list.id });
+		this.emitListMembership('userListMemberRemoved', list.id, target.id);
 		this.globalEventService.publishUserListStream(list.id, 'userRemoved', await this.userEntityService.pack(target));
 	}
 
 	@bindThis
 	public async updateMembership(target: MiUser, list: MiUserList, options: { withReplies?: boolean }) {
-		const membership = await this.userListMembershipsRepository.findOneBy({
-			userId: target.id,
-			userListId: list.id,
-		});
-
-		if (membership == null) {
-			throw new Error('User is not a member of the list');
-		}
-
-		await this.userListMembershipsRepository.update({
-			id: membership.id,
-		}, {
-			withReplies: options.withReplies,
-		});
-
+		const membership = await this.userListMembershipsRepository.findOneBy({ userId: target.id, userListId: list.id });
+		if (membership == null) throw new Error('User is not a member of the list');
+		await this.userListMembershipsRepository.update({ id: membership.id }, { withReplies: options.withReplies });
 		this.globalEventService.publishUserListStream(list.id, 'internalMembershipUpdated', { userId: target.id });
 	}
 
 	@bindThis
 	public async removeMemberFromAllLists(listOwner: { id: MiUser['id'] }, target: MiUser, options: { notifyClients?: boolean } = {}) {
-		const removed = await this.userListMembershipsRepository.createQueryBuilder()
-			.delete()
-			.where({
-				userId: target.id,
-				userListUserId: listOwner.id,
-			})
-			.returning(['userListId'])
-			.execute()
-			.then(result => result.raw as Pick<MiUserListMembership, 'userListId'>[]);
-
+		const removed = await this.userListMembershipsRepository.createQueryBuilder().delete()
+			.where({ userId: target.id, userListUserId: listOwner.id }).returning(['userListId']).execute()
+			.then(r => r.raw as Pick<MiUserListMembership, 'userListId'>[]);
 		if (removed.length === 0) return;
-
-		for (const { userListId } of removed) {
-			this.globalEventService.publishInternalEvent('userListMemberRemoved', { userListId, memberId: target.id });
-			this.globalEventService.publishUserListStream(userListId, 'internalMembershipUpdated', { userId: target.id });
-		}
-
+		for (const { userListId } of removed) this.emitListMembership('userListMemberRemoved', userListId, target.id);
 		if (!(options.notifyClients ?? true)) return;
-
 		const packedTarget = await this.userEntityService.pack(target);
-		for (const { userListId } of removed) {
-			this.globalEventService.publishUserListStream(userListId, 'userRemoved', packedTarget);
-		}
+		for (const { userListId } of removed) this.globalEventService.publishUserListStream(userListId, 'userRemoved', packedTarget);
 	}
 
-	/**
-	 * src が入っているリストに dst を追加する (アカウント移行用)
-	 * - src はリストから外さない
-	 * - リストのメンバー数の上限は確認しない
-	 */
 	@bindThis
 	public async copyMemberships(src: { id: MiUser['id'] }, dst: MiUser) {
-		// Return if there is no list to be updated.
-		const oldMemberships = await this.userListMembershipsRepository.find({
-			where: {
-				userId: src.id,
-			},
-			select: { userListId: true, userListUserId: true },
-		});
+		const oldMemberships = await this.userListMembershipsRepository.find({ where: { userId: src.id }, select: { userListId: true, userListUserId: true } });
 		if (oldMemberships.length === 0) return;
-
-		const existingUserListIds = await this.userListMembershipsRepository.find({
-			where: {
-				userId: dst.id,
-				userListId: In(oldMemberships.map(membership => membership.userListId)),
-			},
+		const existing = new Set((await this.userListMembershipsRepository.find({
+			where: { userId: dst.id, userListId: In(oldMemberships.map(m => m.userListId)) },
 			select: { userListId: true },
-		}).then(memberships => new Set(memberships.map(membership => membership.userListId)));
+		})).map(m => m.userListId));
 
-		const newMemberships: Map<string, { userId: string; userListId: string; userListUserId: string; }> = new Map();
-
-		// 重複しないようにIDを生成
-		const genId = (): string => {
+		const usedIds = new Set<string>();
+		const rows = oldMemberships.filter(m => !existing.has(m.userListId)).map(m => {
 			let id: string;
-			do {
-				id = this.idService.gen();
-			} while (newMemberships.has(id));
-			return id;
-		};
-		for (const membership of oldMemberships) {
-			if (existingUserListIds.has(membership.userListId)) continue; // skip if dst exists in this user's list
-			newMemberships.set(genId(), {
-				userId: dst.id,
-				userListId: membership.userListId,
-				userListUserId: membership.userListUserId,
-			});
+			do { id = this.idService.gen(); } while (usedIds.has(id));
+			usedIds.add(id);
+			return { id, userId: dst.id, userListId: m.userListId, userListUserId: m.userListUserId };
+		});
+		if (rows.length > 0) {
+			await this.userListMembershipsRepository.insert(rows);
+			for (const { userListId } of rows) this.emitListMembership('userListMemberAdded', userListId, dst.id);
 		}
-
-		const arrayToInsert = Array.from(newMemberships.entries()).map(entry => ({ ...entry[1], id: entry[0] }));
-		if (arrayToInsert.length > 0) {
-			await this.userListMembershipsRepository.insert(arrayToInsert);
-
-			for (const { userListId } of arrayToInsert) {
-				this.globalEventService.publishInternalEvent('userListMemberAdded', { userListId, memberId: dst.id });
-				this.globalEventService.publishUserListStream(userListId, 'internalMembershipUpdated', { userId: dst.id });
-			}
-		}
-
-		// クライアントへの通知とプロキシのフォローは、一方が失敗しても他方を行う
 		const results = await Promise.allSettled([
 			(async () => {
-				if (arrayToInsert.length === 0) return;
+				if (rows.length === 0) return;
 				const packedDst = await this.userEntityService.pack(dst);
-				for (const { userListId } of arrayToInsert) {
-					this.globalEventService.publishUserListStream(userListId, 'userAdded', packedDst);
-				}
+				for (const { userListId } of rows) this.globalEventService.publishUserListStream(userListId, 'userAdded', packedDst);
 			})(),
 			(async () => {
-				// Have the proxy account follow the new account in the same way as addMember
 				if (!this.userEntityService.isRemoteUser(dst)) return;
 				const proxy = await this.systemAccountService.fetch('proxy');
 				await this.queueService.createFollowJob([{ from: { id: proxy.id }, to: { id: dst.id } }]);
 			})(),
 		]);
-		for (const result of results) {
-			if (result.status === 'rejected') throw result.reason;
-		}
+		for (const result of results) if (result.status === 'rejected') throw result.reason;
 	}
 
 	@bindThis
@@ -248,7 +150,5 @@ export class UserListService implements OnApplicationShutdown, OnModuleInit {
 	}
 
 	@bindThis
-	public onApplicationShutdown(signal?: string | undefined): void {
-		this.dispose();
-	}
+	public onApplicationShutdown(): void { this.dispose(); }
 }
