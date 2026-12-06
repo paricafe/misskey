@@ -30,7 +30,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script lang="ts" setup>
 import * as Misskey from 'misskey-js';
-import { inject, watch, ref } from 'vue';
+import { inject, watch, ref, shallowRef } from 'vue';
 import { TransitionGroup } from 'vue';
 import { isSupportedEmoji } from '@@/js/emojilist.js';
 import { getEmojiNameFromReaction, isLocalCustomEmojiReaction } from '@@/js/emoji-name.js';
@@ -46,8 +46,10 @@ const props = withDefaults(defineProps<{
 	reactionEmojis: Misskey.entities.Note['reactionEmojis'];
 	myReaction: Misskey.entities.Note['myReaction'];
 	maxNumber?: number;
+	hasInitial?: boolean;
 }>(), {
 	maxNumber: Infinity,
+	hasInitial: true,
 });
 
 const mock = inject(DI.mock, false);
@@ -56,13 +58,13 @@ const emit = defineEmits<{
 	(ev: 'mockUpdateMyReaction', emoji: string, delta: number): void;
 }>();
 
-const initialReactions = new Set(Object.keys(props.reactions));
+const initialReactions = props.hasInitial ? new Set(Object.keys(props.reactions)) : new Set<string>();
 
-const _reactions = ref<[string, number][]>([]);
+const _reactions = shallowRef<[string, number][]>([]);
 const hasMoreReactions = ref(false);
 
 if (props.myReaction != null && !(props.myReaction in props.reactions)) {
-	_reactions.value.push([props.myReaction, props.reactions[props.myReaction]]);
+	_reactions.value = [[props.myReaction, props.reactions[props.myReaction]]];
 }
 
 function onMockToggleReaction(emoji: string, count: number) {
@@ -82,19 +84,39 @@ function canReact(reaction: string) {
 }
 
 watch([() => props.reactions, () => props.maxNumber], ([newSource, maxNumber]) => {
-	hasMoreReactions.value = Object.keys(newSource).length > maxNumber;
-
-	const newReactions: [string, number][] = [];
-	for (const [reaction] of _reactions.value) {
-		if (reaction in newSource && newSource[reaction] !== 0) {
-			newReactions.push([reaction, newSource[reaction]]);
+	const sorted: [string, number][] = [];
+	let totalKeys = 0;
+	for (const k in newSource) {
+		if (!Object.prototype.hasOwnProperty.call(newSource, k)) continue;
+		totalKeys++;
+		const count = newSource[k];
+		if (count !== 0) {
+			sorted.push([k, count]);
 		}
 	}
 
-	const sorted = Object.entries(newSource).filter(([, count]) => count !== 0);
+	hasMoreReactions.value = totalKeys > maxNumber;
+
+	if (sorted.length === 0) {
+		_reactions.value = [];
+		return;
+	}
+
+	const newReactions: [string, number][] = [];
+	const shownNames = new Set<string>();
+	const prev = _reactions.value;
+	for (let i = 0; i < prev.length; i++) {
+		const reaction = prev[i][0];
+		if (reaction in newSource && newSource[reaction] !== 0) {
+			newReactions.push([reaction, newSource[reaction]]);
+			shownNames.add(reaction);
+		}
+	}
+
 	if (prefer.s.showAvailableReactionsFirstInNote) {
 		const canReactCache = new Map<string, boolean>();
-		for (const [emoji] of sorted) {
+		for (let i = 0; i < sorted.length; i++) {
+			const emoji = sorted[i][0];
 			canReactCache.set(emoji, canReact(emoji));
 		}
 		sorted.sort(([emojiA, countA], [emojiB, countB]) => {
@@ -107,11 +129,18 @@ watch([() => props.reactions, () => props.maxNumber], ([newSource, maxNumber]) =
 		sorted.sort(([, countA], [, countB]) => countB - countA);
 	}
 
-	const shownNames = new Set(newReactions.map(([x]) => x));
-	newReactions.push(...sorted.filter(([y], i) => i < maxNumber && !shownNames.has(y)));
-	newReactions.splice(maxNumber);
+	for (let i = 0; i < sorted.length && i < maxNumber; i++) {
+		const entry = sorted[i];
+		if (!shownNames.has(entry[0])) {
+			newReactions.push(entry);
+			shownNames.add(entry[0]);
+		}
+	}
+	if (newReactions.length > maxNumber) {
+		newReactions.length = maxNumber;
+	}
 
-	if (props.myReaction && !newReactions.some(([x]) => x === props.myReaction) && props.myReaction in newSource && newSource[props.myReaction] > 0) {
+	if (props.myReaction && !shownNames.has(props.myReaction) && props.myReaction in newSource && newSource[props.myReaction] > 0) {
 		newReactions.push([props.myReaction, newSource[props.myReaction]]);
 	}
 

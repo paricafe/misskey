@@ -15,12 +15,47 @@ export class VirtualListLayout {
 	constructor(private estimatedHeight = 200) {}
 
 	public update(ids: readonly string[]): void {
+		const prevIds = this.ids;
+		const prevLen = prevIds.length;
+		const nextLen = ids.length;
+		const minLen = prevLen < nextLen ? prevLen : nextLen;
+
+		let firstDiff = 0;
+		while (firstDiff < minLen && prevIds[firstDiff] === ids[firstDiff]) {
+			firstDiff++;
+		}
+
+		if (firstDiff === prevLen && nextLen === prevLen) {
+			return;
+		}
+
 		this.ids = [...ids];
-		this.indices = new Map(ids.map((id, i) => [id, i]));
+
+		// Fast path for pure append (common infinite scroll loadMore)
+		if (firstDiff === prevLen && nextLen > prevLen) {
+			for (let i = prevLen; i < nextLen; i++) {
+				this.indices.set(ids[i], i);
+			}
+			if (prevLen < this.dirtyFrom) {
+				this.dirtyFrom = prevLen;
+			}
+			return;
+		}
+
+		this.indices.clear();
+		for (let i = 0; i < nextLen; i++) {
+			this.indices.set(ids[i], i);
+		}
 		for (const id of this.heights.keys()) {
 			if (!this.indices.has(id)) this.heights.delete(id);
 		}
-		this.dirtyFrom = 0;
+		if (firstDiff < this.dirtyFrom) {
+			this.dirtyFrom = firstDiff;
+		}
+	}
+
+	public indexOf(id: string): number {
+		return this.indices.get(id) ?? -1;
 	}
 
 	public measure(id: string, height: number): boolean {
@@ -33,14 +68,14 @@ export class VirtualListLayout {
 
 	private rebuild(): void {
 		if (this.dirtyFrom === Infinity) return;
-		const start = this.dirtyFrom;
+		const start = Math.min(this.dirtyFrom, this.ids.length);
+		const len = this.ids.length;
+		this.offsets.length = len + 1;
 		if (start === 0) {
-			this.offsets = [0];
-		} else {
-			this.offsets.length = start + 1;
+			this.offsets[0] = 0;
 		}
-		for (let i = start; i < this.ids.length; i++) {
-			this.offsets.push(this.offsets[i] + (this.heights.get(this.ids[i]) ?? this.estimatedHeight));
+		for (let i = start; i < len; i++) {
+			this.offsets[i + 1] = this.offsets[i] + (this.heights.get(this.ids[i]) ?? this.estimatedHeight);
 		}
 		this.dirtyFrom = Infinity;
 	}
@@ -70,7 +105,8 @@ export class VirtualListLayout {
 		const start = this.indexAt(Math.max(0, top - overscan));
 		const endPosition = top + viewportHeight + overscan;
 		const end = endPosition <= 0 ? 0 : Math.min(this.ids.length, this.indexAt(endPosition) + 1);
-		return { start: Math.min(start, end), end, top: this.offset(Math.min(start, end)), bottom: this.totalHeight - this.offset(end) };
+		const clampedStart = Math.min(start, end);
+		return { start: clampedStart, end, top: this.offset(clampedStart), bottom: this.totalHeight - this.offset(end) };
 	}
 
 	public anchor(top: number): VirtualListAnchor | null {

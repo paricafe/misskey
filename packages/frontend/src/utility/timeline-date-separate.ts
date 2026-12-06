@@ -6,6 +6,37 @@
 import { computed } from 'vue';
 import type { Ref, ShallowRef } from 'vue';
 
+type DayStamp = {
+	date: Date;
+	year: number;
+	month: number;
+	day: number;
+	text: string;
+};
+
+const MAX_DAY_STAMP_CACHE = 2048;
+const dayStampCache = new Map<string, DayStamp>();
+
+function getDayStamp(iso: string): DayStamp {
+	const cached = dayStampCache.get(iso);
+	if (cached !== undefined) return cached;
+	const date = new Date(iso);
+	const month = date.getMonth();
+	const day = date.getDate();
+	const stamp: DayStamp = {
+		date,
+		year: date.getFullYear(),
+		month,
+		day,
+		text: `${(month + 1).toString()}/${day.toString()}`,
+	};
+	if (dayStampCache.size >= MAX_DAY_STAMP_CACHE) {
+		dayStampCache.clear();
+	}
+	dayStampCache.set(iso, stamp);
+	return stamp;
+}
+
 export function getDateText(dateInstance: Date) {
 	const date = dateInstance.getDate();
 	const month = dateInstance.getMonth() + 1;
@@ -17,12 +48,12 @@ export function isSeparatorNeeded(
 	next: string | null,
 ) {
 	if (prev == null || next == null) return false;
-	const prevDate = new Date(prev);
-	const nextDate = new Date(next);
+	const prevStamp = getDayStamp(prev);
+	const nextStamp = getDayStamp(next);
 	return (
-		prevDate.getFullYear() !== nextDate.getFullYear() ||
-		prevDate.getMonth() !== nextDate.getMonth() ||
-		prevDate.getDate() !== nextDate.getDate()
+		prevStamp.year !== nextStamp.year ||
+		prevStamp.month !== nextStamp.month ||
+		prevStamp.day !== nextStamp.day
 	);
 }
 
@@ -31,13 +62,13 @@ export function getSeparatorInfo(
 	next: string | null,
 ) {
 	if (prev == null || next == null) return null;
-	const prevDate = new Date(prev);
-	const nextDate = new Date(next);
+	const prevStamp = getDayStamp(prev);
+	const nextStamp = getDayStamp(next);
 	return {
-		prevDate,
-		prevText: getDateText(prevDate),
-		nextDate,
-		nextText: getDateText(nextDate),
+		prevDate: prevStamp.date,
+		prevText: prevStamp.text,
+		nextDate: nextStamp.date,
+		nextText: nextStamp.text,
 	};
 }
 

@@ -39,13 +39,22 @@ type FetchNewerOptions = {
 	trim?: boolean;
 };
 
-function getNewItems<T extends MisskeyEntity>(items: T[], existingItems: readonly Pick<MisskeyEntity, 'id'>[]): T[] {
-	const ids = new Set(existingItems.map(item => item.id));
-	return items.filter(item => {
-		if (ids.has(item.id)) return false;
-		ids.add(item.id);
-		return true;
-	});
+function filterUniqueNewItems<T extends MisskeyEntity>(
+	items: T[],
+	primaryIds: Set<string>,
+	secondaryIds?: Set<string>,
+): T[] {
+	const unique: T[] = [];
+	const batchSeen = new Set<string>();
+	for (let i = 0; i < items.length; i++) {
+		const item = items[i];
+		if (primaryIds.has(item.id) || (secondaryIds?.has(item.id) ?? false) || batchSeen.has(item.id)) {
+			continue;
+		}
+		batchSeen.add(item.id);
+		unique.push(item);
+	}
+	return unique;
 }
 
 export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
@@ -111,6 +120,8 @@ export class Paginator<
 	private searchParamName: keyof E['req'] | 'search';
 	private canFetchDetection: 'safe' | 'limit' | null = null;
 	private aheadQueue: T[] = [];
+	private itemIds = new Set<string>();
+	private aheadIds = new Set<string>();
 	private useShallowRef: SRef;
 	private requestGeneration = 0;
 	private requestController = new AbortController();
@@ -177,14 +188,25 @@ export class Paginator<
 	}
 
 	private getNewestId(): string | null | undefined {
-		if (this.aheadQueue.length > 0) {
-			return this.aheadQueue.map(x => x.id).sort().at(-1);
+		const source = this.aheadQueue.length > 0 ? this.aheadQueue : this.items.value;
+		if (source.length === 0) return undefined;
+		let newest = source[0].id;
+		for (let i = 1; i < source.length; i++) {
+			const id = source[i].id;
+			if (id > newest) newest = id;
 		}
-		return this.items.value.map(x => x.id).sort().at(-1);
+		return newest;
 	}
 
 	private getOldestId(): string | null | undefined {
-		return this.items.value.map(x => x.id).sort().at(0);
+		const source = this.items.value;
+		if (source.length === 0) return undefined;
+		let oldest = source[0].id;
+		for (let i = 1; i < source.length; i++) {
+			const id = source[i].id;
+			if (id < oldest) oldest = id;
+		}
+		return oldest;
 	}
 
 	public async init(): Promise<void> {
@@ -193,6 +215,8 @@ export class Paginator<
 		this.requestController = new AbortController();
 		this.items.value = [];
 		this.aheadQueue = [];
+		this.itemIds.clear();
+		this.aheadIds.clear();
 		this.queuedAheadItemsCount.value = 0;
 		this.fetchNewerPromise = null;
 		this.fetchingOlder.value = false;
@@ -373,32 +397,52 @@ export class Paginator<
 		}
 	}
 
-	public trim(trigger = true): void {
-		if (this.items.value.length >= MAX_ITEMS) this.canFetchOlder.value = true;
+	private trimInternal(trigger = true): boolean {
+		const len = this.items.value.length;
+		if (len >= MAX_ITEMS) this.canFetchOlder.value = true;
+		if (len <= MAX_ITEMS) {
+			if (this.useShallowRef && trigger) triggerRef(this.items);
+			return false;
+		}
+		for (let i = MAX_ITEMS; i < len; i++) {
+			this.itemIds.delete(this.items.value[i].id);
+		}
 		this.items.value = this.items.value.slice(0, MAX_ITEMS);
 		if (this.useShallowRef && trigger) triggerRef(this.items);
+		return true;
+	}
+
+	public trim(trigger = true): void {
+		this.trimInternal(trigger);
 	}
 
 	public unshiftItems(newItems: T[], trim = true): void {
-		const uniqueItems = getNewItems(newItems, this.items.value);
+		const uniqueItems = filterUniqueNewItems(newItems, this.itemIds);
 		if (uniqueItems.length === 0) return;
+		for (let i = 0; i < uniqueItems.length; i++) {
+			this.itemIds.add(uniqueItems[i].id);
+		}
 		this.items.value.unshift(...uniqueItems);
-		if (trim) this.trim(true);
-		if (this.useShallowRef) triggerRef(this.items);
+		const trimmed = trim ? this.trimInternal(true) : false;
+		if (this.useShallowRef && !trimmed) triggerRef(this.items);
 	}
 
 	public pushItems(oldItems: T[]): void {
-		const uniqueItems = getNewItems(oldItems, this.items.value);
+		const uniqueItems = filterUniqueNewItems(oldItems, this.itemIds);
 		if (uniqueItems.length === 0) return;
+		for (let i = 0; i < uniqueItems.length; i++) {
+			this.itemIds.add(uniqueItems[i].id);
+		}
 		this.items.value.push(...uniqueItems);
 		if (this.useShallowRef) triggerRef(this.items);
 	}
 
 	public prepend(item: T): void {
-		if (this.items.value.some(x => x.id === item.id)) return;
+		if (this.itemIds.has(item.id)) return;
+		this.itemIds.add(item.id);
 		this.items.value.unshift(item);
-		this.trim(false);
-		if (this.useShallowRef) triggerRef(this.items);
+		const trimmed = this.trimInternal(false);
+		if (this.useShallowRef && !trimmed) triggerRef(this.items);
 	}
 
 	public enqueue(item: T): void {
@@ -406,32 +450,54 @@ export class Paginator<
 	}
 
 	private enqueueItems(items: T[]): void {
-		const uniqueItems = getNewItems(items, [...this.items.value, ...this.aheadQueue]);
+		const uniqueItems = filterUniqueNewItems(items, this.itemIds, this.aheadIds);
 		if (uniqueItems.length === 0) return;
-		this.aheadQueue = [...uniqueItems, ...this.aheadQueue].slice(0, MAX_QUEUE_ITEMS);
+		const combined = [...uniqueItems, ...this.aheadQueue];
+		if (combined.length > MAX_QUEUE_ITEMS) {
+			this.aheadQueue = combined.slice(0, MAX_QUEUE_ITEMS);
+			this.aheadIds.clear();
+			for (let i = 0; i < this.aheadQueue.length; i++) {
+				this.aheadIds.add(this.aheadQueue[i].id);
+			}
+		} else {
+			this.aheadQueue = combined;
+			for (let i = 0; i < uniqueItems.length; i++) {
+				this.aheadIds.add(uniqueItems[i].id);
+			}
+		}
 		this.queuedAheadItemsCount.value = this.aheadQueue.length;
 	}
 
 	public releaseQueue(): void {
 		if (this.aheadQueue.length === 0) return;
-		this.unshiftItems(this.aheadQueue);
+		const queued = this.aheadQueue;
 		this.aheadQueue = [];
+		this.aheadIds.clear();
+		this.unshiftItems(queued);
 		this.queuedAheadItemsCount.value = 0;
 	}
 
 	public removeItem(id: string): void {
+		if (!this.itemIds.has(id)) return;
 		const index = this.items.value.findIndex(x => x.id === id);
 		if (index !== -1) {
 			this.items.value.splice(index, 1);
+			this.itemIds.delete(id);
 			if (this.useShallowRef) triggerRef(this.items);
 		}
 	}
 
 	public updateItem(id: string, updater: (item: T) => T): void {
+		if (!this.itemIds.has(id)) return;
 		const index = this.items.value.findIndex(x => x.id === id);
 		if (index !== -1) {
 			const item = this.items.value[index]!;
-			this.items.value[index] = updater(item);
+			const updated = updater(item);
+			if (updated.id !== id) {
+				this.itemIds.delete(id);
+				this.itemIds.add(updated.id);
+			}
+			this.items.value[index] = updated;
 			if (this.useShallowRef) triggerRef(this.items);
 		}
 	}

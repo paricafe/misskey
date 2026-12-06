@@ -20,11 +20,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<button class="_button" :class="$style.newButton" @click="releaseQueue()"><i class="ti ti-circle-arrow-up"></i> {{ i18n.ts.newNote }}</button>
 		</div>
 		<MkVirtualList v-slot="{ item: note, index: i }" :items="virtualItems" :animate="prefer.s.animation" :class="$style.notes">
-				<div v-if="i > 0 && isSeparatorNeeded(paginator.items.value[i -1].createdAt, note.createdAt)" :data-scroll-anchor="note.id">
+				<div v-if="rowSeparators[i]" :data-scroll-anchor="note.id">
 					<div :class="$style.date">
-						<span><i class="ti ti-chevron-up"></i> {{ getSeparatorInfo(paginator.items.value[i -1].createdAt, note.createdAt)?.prevText }}</span>
+						<span><i class="ti ti-chevron-up"></i> {{ rowSeparators[i]!.prevText }}</span>
 						<span style="height: 1em; width: 1px; background: var(--MI_THEME-divider);"></span>
-						<span>{{ getSeparatorInfo(paginator.items.value[i -1].createdAt, note.createdAt)?.nextText }} <i class="ti ti-chevron-down"></i></span>
+						<span>{{ rowSeparators[i]!.nextText }} <i class="ti ti-chevron-down"></i></span>
 					</div>
 					<MkNote :class="$style.note" :note="note" :withHardMute="true"/>
 				</div>
@@ -184,6 +184,19 @@ if (props.src === 'antenna') {
 }
 
 const virtualItems = computed(() => [...paginator.items.value]);
+const rowSeparators = computed(() => {
+	const items = virtualItems.value;
+	const list = new Array<ReturnType<typeof getSeparatorInfo>>(items.length);
+	list[0] = null;
+	for (let i = 1; i < items.length; i++) {
+		const prevCreatedAt = items[i - 1].createdAt;
+		const currCreatedAt = items[i].createdAt;
+		list[i] = isSeparatorNeeded(prevCreatedAt, currCreatedAt)
+			? getSeparatorInfo(prevCreatedAt, currCreatedAt)
+			: null;
+	}
+	return list;
+});
 provide(DI.noteViewStateCache, useNoteViewStateCache(paginator.items));
 
 onMounted(() => {
@@ -200,6 +213,7 @@ function isTop() {
 	if (scrollContainer == null) return true;
 	if (rootEl.value == null) return true;
 	const scrollTop = scrollContainer.scrollTop;
+	if (scrollTop <= 0) return true;
 	const tlTop = rootEl.value.offsetTop - scrollContainer.offsetTop;
 	return scrollTop <= tlTop;
 }
@@ -221,12 +235,6 @@ watch(rootEl, (el) => {
 		scrollContainer.addEventListener('scroll', onScrollContainerScroll, { passive: true });
 	}
 }, { immediate: true });
-
-onUnmounted(() => {
-	if (scrollContainer) {
-		scrollContainer.removeEventListener('scroll', onScrollContainerScroll);
-	}
-});
 
 const visibility = useDocumentVisibility();
 let isPausingUpdate = false;
@@ -289,6 +297,33 @@ function releaseQueue() {
 	scrollToTop(rootEl.value!);
 }
 
+let pendingPrependNotes: (Misskey.entities.Note & MisskeyEntity)[] = [];
+let prependFrame: number | null = null;
+
+function flushPendingPrepends() {
+	prependFrame = null;
+	if (pendingPrependNotes.length === 0) return;
+	const batch = pendingPrependNotes;
+	pendingPrependNotes = [];
+
+	if (isTop() && !isPausingUpdate) {
+		paginator.unshiftItems(batch.length === 1 ? batch : batch.toReversed(), true);
+	} else {
+		for (let i = 0; i < batch.length; i++) {
+			paginator.enqueue(batch[i]);
+		}
+	}
+
+	if (props.sound) {
+		const lastNote = batch[batch.length - 1];
+		if (props.customSound) {
+			sound.playMisskeySfxFile(props.customSound);
+		} else {
+			sound.playMisskeySfx($i && (lastNote.userId === $i.id) ? 'noteMy' : 'note');
+		}
+	}
+}
+
 function prepend(note: Misskey.entities.Note & MisskeyEntity) {
 	adInsertionCounter++;
 
@@ -296,18 +331,9 @@ function prepend(note: Misskey.entities.Note & MisskeyEntity) {
 		note._shouldInsertAd_ = true;
 	}
 
-	if (isTop() && !isPausingUpdate) {
-		paginator.prepend(note);
-	} else {
-		paginator.enqueue(note);
-	}
-
-	if (props.sound) {
-		if (props.customSound) {
-			sound.playMisskeySfxFile(props.customSound);
-		} else {
-			sound.playMisskeySfx($i && (note.userId === $i.id) ? 'noteMy' : 'note');
-		}
+	pendingPrependNotes.push(note);
+	if (prependFrame == null) {
+		prependFrame = window.requestAnimationFrame(flushPendingPrepends);
 	}
 }
 
@@ -338,7 +364,6 @@ function connectChannel() {
 			withRenotes: props.withRenotes,
 			withFiles: props.onlyFiles ? true : undefined,
 		});
-		connections.main = stream.useChannel('main');
 		connections.homeTimeline.on('note', prepend);
 	} else if (props.src === 'local') {
 		connections.localTimeline = stream.useChannel('localTimeline', {
@@ -417,6 +442,14 @@ watch(() => props.withSensitive, reloadTimeline);
 
 onUnmounted(() => {
 	disconnectChannel();
+	if (prependFrame != null) {
+		window.cancelAnimationFrame(prependFrame);
+		prependFrame = null;
+	}
+	pendingPrependNotes = [];
+	if (scrollContainer) {
+		scrollContainer.removeEventListener('scroll', onScrollContainerScroll);
+	}
 });
 
 function reloadTimeline() {

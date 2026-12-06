@@ -123,13 +123,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</div>
 			</div>
 			<MkReactionsViewer
-				v-if="appearNote.reactionAcceptance !== 'likeOnly' && !disableReactionsViewer"
+				v-if="appearNote.reactionAcceptance !== 'likeOnly' && !disableReactionsViewer && hasReactions"
 				style="margin-top: 6px;"
 				:reactions="$appearNote.reactions"
 				:reactionEmojis="$appearNote.reactionEmojis"
 				:myReaction="$appearNote.myReaction"
 				:noteId="appearNote.id"
 				:maxNumber="16"
+				:hasInitial="hadInitialReactions"
 				@mockUpdateMyReaction="emitUpdReaction"
 			>
 				<template #more>
@@ -314,6 +315,20 @@ provide(DI.mfmEmojiReactCallback, reactViaMfmEmoji);
 const showSoftWordMutedWord = computed(() => prefer.s.showSoftWordMutedWord);
 const disableReactionsViewer = ref(prefer.s.disableReactionsViewer);
 const enableTranslateButton = ref(prefer.s.enableTranslateButton);
+const hasNonZeroReactions = (reactions: Record<string, number> | null | undefined): boolean => {
+	if (!reactions) return false;
+	for (const k in reactions) {
+		if (Object.prototype.hasOwnProperty.call(reactions, k) && reactions[k] !== 0) {
+			return true;
+		}
+	}
+	return false;
+};
+const hadInitialReactions = hasNonZeroReactions(appearNote.reactions);
+const hasReactions = computed(() => {
+	if ($appearNote.reactionCount > 0 || $appearNote.myReaction != null) return true;
+	return hasNonZeroReactions($appearNote.reactions);
+});
 
 function handleToggleReact() {
 	toggleReact((reaction) => {

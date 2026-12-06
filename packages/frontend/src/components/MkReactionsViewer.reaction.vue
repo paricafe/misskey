@@ -9,7 +9,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	v-ripple="canToggle"
 	class="_button"
 	:class="[$style.root, {
-		[$style.reacted]: myReaction ? myReaction.replace(/@\./g, '') === reaction.replace(/@\./g, '') : false,
+		[$style.reacted]: isReacted,
 		[$style.canToggle]: canToggle,
 		[$style.small]: prefer.s.reactionsDisplaySize === 'small',
 		[$style.large]: prefer.s.reactionsDisplaySize === 'large'
@@ -45,6 +45,8 @@ import { mute as muteEmoji, unmute as unmuteEmoji, checkMuted as isEmojiMuted } 
 import { addToEmojiPalette } from '@/utility/emoji-palette.js';
 import { haptic } from '@/utility/haptic.js';
 
+const AT_DOT_RE = /@\./g;
+
 const props = defineProps<{
 	noteId: Misskey.entities.Note['id'];
 	reaction: string;
@@ -63,6 +65,13 @@ const emit = defineEmits<{
 const buttonEl = useTemplateRef('buttonEl');
 
 const emojiName = computed(() => getEmojiNameFromReaction(props.reaction));
+const normalizedReaction = computed(() => props.reaction.includes('@.') ? props.reaction.replace(AT_DOT_RE, '') : props.reaction);
+const isReacted = computed(() => {
+	const mine = props.myReaction;
+	if (!mine) return false;
+	const normMine = mine.includes('@.') ? mine.replace(AT_DOT_RE, '') : mine;
+	return normMine === normalizedReaction.value;
+});
 
 const isLocalCustomEmoji = computed(() => isLocalCustomEmojiReaction(props.reaction));
 
@@ -80,7 +89,7 @@ async function toggleReaction() {
 
 	const oldReaction = props.myReaction;
 	if (oldReaction) {
-		const isSameReaction = oldReaction.replace(/@\./g, '') === props.reaction.replace(/@\./g, '');
+		const isSameReaction = isReacted.value;
 		const confirm = await os.confirm({
 			type: 'warning',
 			text: isSameReaction ? i18n.ts.cancelReactionConfirm : i18n.ts.changeReactionConfirm,

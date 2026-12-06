@@ -5,11 +5,11 @@
 
 import { ref, computed, shallowReactive, inject, provide, onBeforeUnmount, watch } from 'vue';
 import type { Ref } from 'vue';
-import * as mfm from 'mfm-js';
 import * as Misskey from 'misskey-js';
 import { isLink } from '@@/js/is-link.js';
 import { shouldCollapsed } from '@@/js/collapsed.js';
 import { host } from '@@/js/config.js';
+import { parseMfmCached } from '@@/js/mfm-renderer.js';
 import { pleaseLogin } from '@/utility/please-login.js';
 import type { OpenOnRemoteOptions } from '@/utility/please-login.js';
 import { checkWordMute } from '@/utility/check-word-mute.js';
@@ -31,7 +31,7 @@ import { $i } from '@/i.js';
 import { instance } from '@/instance.js';
 import { miLocalStorage } from '@/local-storage.js';
 import { i18n } from '@/i18n.js';
-import { globalEvents, useGlobalEvent } from '@/events.js';
+import { globalEvents } from '@/events.js';
 import MkUsersTooltip from '@/components/MkUsersTooltip.vue';
 import MkReactionsViewerDetails from '@/components/MkReactionsViewer.details.vue';
 import MkRippleEffect from '@/components/MkRippleEffect.vue';
@@ -42,6 +42,24 @@ import type { NoteCapture } from '@/composables/use-note-capture.js';
 import type { ExtractInjectedType } from '@/types/misc.js';
 import type { MenuItem } from '@/types/menu.js';
 import type { WordMuteResult } from '@/utility/check-word-mute.js';
+
+function sameStringArray(a: readonly string[] | null | undefined, b: readonly string[] | null | undefined): boolean {
+	const lenA = a?.length ?? 0;
+	const lenB = b?.length ?? 0;
+	if (lenA !== lenB) return false;
+	for (let i = 0; i < lenA; i++) {
+		if (a![i] !== b![i]) return false;
+	}
+	return true;
+}
+
+function shallowCopyNote(target: Misskey.entities.Note): Misskey.entities.Note {
+	const copy: Misskey.entities.Note = { ...target };
+	if (copy.renote != null) {
+		copy.renote = { ...copy.renote };
+	}
+	return copy;
+}
 
 export interface UseNoteProps {
 	note: Misskey.entities.Note;
@@ -130,13 +148,14 @@ export function useNote(
 	const providedCache = inject(DI.noteViewStateCache, null);
 	const viewStateCache = options.onChildrenChanged ? null : providedCache;
 	const savedState = viewStateCache?.get(props.note.id);
-	let rawNote = savedState?.note ?? deepClone(props.note);
+	const noteViewInterruptors = getPluginHandlers('note_view_interruptor');
+	let rawNote = savedState?.note ?? (noteViewInterruptors.length === 0 ? shallowCopyNote(props.note) : deepClone(props.note));
 	const hideByPlugin = ref(savedState?.hideByPlugin ?? false);
-	const applyNoteViewInterruptors = (target: Misskey.entities.Note): Misskey.entities.Note | null => {
-		const noteViewInterruptors = getPluginHandlers('note_view_interruptor');
-		if (noteViewInterruptors.length === 0) return target;
-		let result: Misskey.entities.Note | null = deepClone(target);
-		for (const interruptor of noteViewInterruptors) {
+	const applyNoteViewInterruptors = (target: Misskey.entities.Note, cloneBeforeApply = true): Misskey.entities.Note | null => {
+		const handlers = getPluginHandlers('note_view_interruptor');
+		if (handlers.length === 0) return target;
+		let result: Misskey.entities.Note | null = cloneBeforeApply ? deepClone(target) : target;
+		for (const interruptor of handlers) {
 			try {
 				result = interruptor.handler(result!) as Misskey.entities.Note | null;
 				if (result == null) break;
@@ -146,8 +165,8 @@ export function useNote(
 		}
 		return result;
 	};
-	if (!savedState) {
-		const result = applyNoteViewInterruptors(rawNote);
+	if (!savedState && noteViewInterruptors.length > 0) {
+		const result = applyNoteViewInterruptors(rawNote, false);
 		if (result == null) {
 			hideByPlugin.value = true;
 		} else {
@@ -162,7 +181,7 @@ export function useNote(
 	let syncedEditedFromProps = false;
 	if (savedState) {
 		const nextAppear = getAppearNote(props.note) ?? props.note;
-		const fileIdsChanged = JSON.stringify(nextAppear.fileIds ?? []) !== JSON.stringify(appearNote.fileIds ?? []);
+		const fileIdsChanged = !sameStringArray(nextAppear.fileIds, appearNote.fileIds);
 		const contentChanged = nextAppear.id === appearNote.id && (
 			nextAppear.updatedAt !== appearNote.updatedAt
 			|| nextAppear.text !== appearNote.text
@@ -200,7 +219,7 @@ export function useNote(
 	const translating = savedState?.translating ?? ref(false);
 	const translation = savedState?.translation ?? ref<Misskey.entities.NotesTranslateResponse | null>(null);
 	const translationVersion = savedState?.translationVersion ?? ref<string | null>(null);
-	const getTranslationVersion = () => JSON.stringify([appearNote.updatedAt ?? null, appearNote.text ?? null, appearNote.cw ?? null]);
+	const getTranslationVersion = () => `${appearNote.updatedAt ?? ''}\0${appearNote.text ?? ''}\0${appearNote.cw ?? ''}`;
 	if (translation.value != null && translationVersion.value !== getTranslationVersion()) {
 		translation.value = null;
 		translationVersion.value = null;
@@ -220,7 +239,7 @@ export function useNote(
 		hardMuted.value = computeHardMute();
 		const interruptors = getPluginHandlers('note_view_interruptor');
 		if (interruptors.length > 0) {
-			const result = applyNoteViewInterruptors(rawNote);
+			const result = applyNoteViewInterruptors(rawNote, true);
 			if (result == null) {
 				hideByPlugin.value = true;
 			} else {
@@ -234,7 +253,7 @@ export function useNote(
 	if (syncedEditedFromProps) reapplyContentGuards();
 
 	const isMyRenote = $i != null && ($i.id === rawNote.userId);
-	const parsed = computed(() => appearNote.text ? mfm.parse(appearNote.text) : null);
+	const parsed = computed(() => appearNote.text ? parseMfmCached(appearNote.text) : null);
 	const urls = computed(() => parsed.value ? extractUrlFromMfm(parsed.value).filter((url) => appearNote.renote?.url !== url && appearNote.renote?.uri !== url) : null);
 	const isLong = computed(() => shouldCollapsed(appearNote, urls.value ?? []));
 	const collapsed = ref(savedState?.collapsed ?? (appearNote.cw == null && isLong.value));
@@ -262,7 +281,7 @@ export function useNote(
 		appearNote.tags = nextAppear.tags;
 	});
 
-	watch(() => [appearNote.text, appearNote.cw, appearNote.updatedAt, JSON.stringify(appearNote.fileIds ?? []), appearNote.files?.some(f => f.isSensitive) ?? false], () => {
+	watch(() => [appearNote.text, appearNote.cw, appearNote.updatedAt, appearNote.fileIds?.join('\0') ?? '', appearNote.files?.some(f => f.isSensitive) ?? false], () => {
 		translation.value = null;
 		translationVersion.value = null;
 		reapplyContentGuards();
@@ -293,9 +312,17 @@ export function useNote(
 		url: `https://${host}/notes/${appearNote.id}`,
 	};
 
-	useGlobalEvent('noteDeleted', (noteId) => {
-		if (noteId === rawNote.id || noteId === appearNote.id) {
-			isDeleted.value = true;
+	const markDeleted = () => {
+		isDeleted.value = true;
+	};
+	noteEvents.on(`deleted:${rawNote.id}`, markDeleted);
+	if (appearNote.id !== rawNote.id) {
+		noteEvents.on(`deleted:${appearNote.id}`, markDeleted);
+	}
+	onBeforeUnmount(() => {
+		noteEvents.off(`deleted:${rawNote.id}`, markDeleted);
+		if (appearNote.id !== rawNote.id) {
+			noteEvents.off(`deleted:${appearNote.id}`, markDeleted);
 		}
 	});
 

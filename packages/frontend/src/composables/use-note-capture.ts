@@ -16,6 +16,18 @@ import { misskeyApi } from '@/utility/misskey-api.js';
 import { prefer } from '@/preferences.js';
 import { globalEvents } from '@/events.js';
 
+const LOCAL_REACTION_RE = /^:(\w+):$/;
+const FE0F_RE = /\ufe0f/g;
+
+function normalizeReactionName(name: string): string {
+	return name.replace(LOCAL_REACTION_RE, ':$1@.:');
+}
+
+function normalizeLiveReaction(name: string): string {
+	const normalized = normalizeReactionName(name);
+	return normalized.includes('\u200d') ? normalized : normalized.replace(FE0F_RE, '');
+}
+
 export const noteEvents = new EventEmitter<{
 	[ev: `reacted:${string}`]: (ctx: { userId: Misskey.entities.User['id']; reaction: string; emoji?: { name: string; url: string; } | null; }) => void;
 	[ev: `unreacted:${string}`]: (ctx: { userId: Misskey.entities.User['id']; reaction: string; emoji?: { name: string; url: string; } | null; }) => void;
@@ -23,6 +35,7 @@ export const noteEvents = new EventEmitter<{
 	[ev: `repliesCountChanged:${string}`]: (ctx: { delta: 1 | -1 }) => void;
 	[ev: `renoteCountChanged:${string}`]: (ctx: { delta: 1 | -1 }) => void;
 	[ev: `childrenChanged:${string}`]: (ctx: { action: 'added' | 'removed'; childId: Misskey.entities.Note['id'] }) => void;
+	[ev: `deleted:${string}`]: () => void;
 	[ev: `updated:${string}`]: (ctx: {
 		cw: string | null;
 		text: string;
@@ -33,6 +46,10 @@ export const noteEvents = new EventEmitter<{
 		files?: Misskey.entities.DriveFile[];
 	}) => void;
 }>();
+
+globalEvents.on('noteDeleted', (noteId) => {
+	noteEvents.emit(`deleted:${noteId}`);
+});
 
 const fetchEvent = new EventEmitter<{
 	[id: string]: NoteCaptureDiff;
@@ -256,7 +273,13 @@ type NoteCaptureDiff = Pick<
 
 export function applyNoteCaptureDiff($note: ReactiveNoteData, data: NoteCaptureDiff): void {
 	$note.reactions = data.reactions;
-	$note.reactionCount = Object.values(data.reactions).reduce((a, b) => a + b, 0);
+	let total = 0;
+	for (const k in data.reactions) {
+		if (Object.prototype.hasOwnProperty.call(data.reactions, k)) {
+			total += data.reactions[k];
+		}
+	}
+	$note.reactionCount = total;
 	$note.reactionEmojis = data.reactionEmojis;
 	$note.repliesCount = data.repliesCount;
 	$note.renoteCount = data.renoteCount;
@@ -281,16 +304,16 @@ export function useNoteCapture(props: {
 	const { note, parentNote, mock } = props;
 	let unsubscribeCapture: (() => void) | null = null;
 
+	const initialReactions: Misskey.entities.Note['reactions'] = {};
+	for (const name in note.reactions) {
+		if (!Object.prototype.hasOwnProperty.call(note.reactions, name)) continue;
+		const normalizedName = normalizeReactionName(name);
+		const count = note.reactions[name];
+		initialReactions[normalizedName] = (initialReactions[normalizedName] ?? 0) + count;
+	}
+
 	const $note = reactive<ReactiveNoteData>({
-		reactions: Object.entries(note.reactions).reduce((acc, [name, count]) => {
-			const normalizedName = name.replace(/^:(\w+):$/, ':$1@.:');
-			if (acc[normalizedName] == null) {
-				acc[normalizedName] = count;
-			} else {
-				acc[normalizedName] += count;
-			}
-			return acc;
-		}, {} as Misskey.entities.Note['reactions']),
+		reactions: initialReactions,
 		reactionCount: note.reactionCount,
 		reactionEmojis: note.reactionEmojis,
 		repliesCount: note.repliesCount,
@@ -311,8 +334,7 @@ export function useNoteCapture(props: {
 	let latestPollVotedKey: string | null = null;
 
 	function onReacted(ctx: { userId: Misskey.entities.User['id']; reaction: string; emoji?: { name: string; url: string; } | null; }): void {
-		let normalizedName = ctx.reaction.replace(/^:(\w+):$/, ':$1@.:');
-		normalizedName = normalizedName.match('\u200d') ? normalizedName : normalizedName.replace(/\ufe0f/g, '');
+		const normalizedName = normalizeLiveReaction(ctx.reaction);
 		if (reactionUserMap.has(ctx.userId) && reactionUserMap.get(ctx.userId) === normalizedName) return;
 		reactionUserMap.set(ctx.userId, normalizedName);
 
@@ -331,8 +353,7 @@ export function useNoteCapture(props: {
 	}
 
 	function onUnreacted(ctx: { userId: Misskey.entities.User['id']; reaction: string; emoji?: { name: string; url: string; } | null; }): void {
-		let normalizedName = ctx.reaction.replace(/^:(\w+):$/, ':$1@.:');
-		normalizedName = normalizedName.match('\u200d') ? normalizedName : normalizedName.replace(/\ufe0f/g, '');
+		const normalizedName = normalizeLiveReaction(ctx.reaction);
 
 		if (reactionUserMap.has(ctx.userId) && reactionUserMap.get(ctx.userId) === noReaction) return;
 		reactionUserMap.set(ctx.userId, noReaction);

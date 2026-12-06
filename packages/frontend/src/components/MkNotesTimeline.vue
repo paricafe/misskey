@@ -10,14 +10,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<template #default>
 		<MkVirtualList v-slot="{ item: note, index: i }" :items="virtualItems" :gap="noGap ? 0 : 16" :class="[$style.root, { [$style.noGap]: noGap }]">
 				<div
-					v-if="i > 0 && isSeparatorNeeded(paginator.items.value[i - 1].createdAt, note.createdAt)"
+					v-if="rowSeparators[i]"
 					:data-scroll-anchor="note.id"
 					:class="{ '_gaps': !noGap }"
 				>
 					<div :class="[$style.date, { [$style.noGap]: noGap }]">
-						<span><i class="ti ti-chevron-up"></i> {{ getSeparatorInfo(paginator.items.value[i - 1].createdAt, note.createdAt)?.prevText }}</span>
+						<span><i class="ti ti-chevron-up"></i> {{ rowSeparators[i]!.prevText }}</span>
 						<span style="height: 1em; width: 1px; background: var(--MI_THEME-divider);"></span>
-						<span>{{ getSeparatorInfo(paginator.items.value[i - 1].createdAt, note.createdAt)?.nextText }} <i class="ti ti-chevron-down"></i></span>
+						<span>{{ rowSeparators[i]!.nextText }} <i class="ti ti-chevron-down"></i></span>
 					</div>
 					<MkNote :class="$style.note" :note="note" :withHardMute="true"/>
 					<div v-if="note._shouldInsertAd_" :class="$style.ad">
@@ -62,6 +62,19 @@ const props = withDefaults(defineProps<MkPaginationOptions & {
 });
 
 const virtualItems = computed(() => [...props.paginator.items.value]);
+const rowSeparators = computed(() => {
+	const items = virtualItems.value;
+	const list = new Array<ReturnType<typeof getSeparatorInfo>>(items.length);
+	list[0] = null;
+	for (let i = 1; i < items.length; i++) {
+		const prevCreatedAt = items[i - 1].createdAt;
+		const currCreatedAt = items[i].createdAt;
+		list[i] = isSeparatorNeeded(prevCreatedAt, currCreatedAt)
+			? getSeparatorInfo(prevCreatedAt, currCreatedAt)
+			: null;
+	}
+	return list;
+});
 provide(DI.noteViewStateCache, useNoteViewStateCache(props.paginator.items));
 
 useGlobalEvent('noteDeleted', (noteId) => {

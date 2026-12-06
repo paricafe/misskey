@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<template v-for="{ item, index, gapBefore } in visibleItems" :key="item.id">
 		<div v-if="gapBefore > 0" aria-hidden="true" :style="{ height: `${gapBefore}px` }"></div>
 		<div
-		:ref="el => setItemElement(item.id, el)"
+		:ref="getItemRefCallback(item.id)"
 		:data-virtual-item="item.id"
 		:data-scroll-anchor="item.id"
 		:class="$style.item"
@@ -61,19 +61,45 @@ const range = computed<{ start: number; end: number; revision: number }>((previo
 });
 const focusedId = ref<string | null>(null);
 const visibleItems = computed(() => {
-	const indices = new Set(Array.from({ length: range.value.end - range.value.start }, (_, i) => range.value.start + i));
-	if (focusedId.value != null) {
-		const index = props.items.findIndex(item => item.id === focusedId.value);
-		if (index >= 0) indices.add(index);
-	}
+	const start = range.value.start;
+	const end = range.value.end;
+	const extraFocusIdx = focusedId.value != null ? layout.indexOf(focusedId.value) : -1;
+	const hasExtraFocus = extraFocusIdx >= 0 && (extraFocusIdx < start || extraFocusIdx >= end);
+	const count = end - start + (hasExtraFocus ? 1 : 0);
+	const result = new Array<{ item: T; index: number; gapBefore: number }>(count);
+
+	let cursor = 0;
 	let previousEnd = 0;
-	return [...indices].sort((a, b) => a - b).map(index => {
-		const gapBefore = layout.offset(index) - previousEnd;
-		previousEnd = layout.offset(index + 1);
-		return { item: props.items[index], index, gapBefore };
-	});
+
+	if (hasExtraFocus && extraFocusIdx < start) {
+		const offsetStart = layout.offset(extraFocusIdx);
+		const offsetEnd = layout.offset(extraFocusIdx + 1);
+		result[cursor++] = { item: props.items[extraFocusIdx], index: extraFocusIdx, gapBefore: offsetStart - previousEnd };
+		previousEnd = offsetEnd;
+	}
+
+	if (end > start) {
+		let curOffset = layout.offset(start);
+		for (let index = start; index < end; index++) {
+			const nextOffset = layout.offset(index + 1);
+			result[cursor++] = { item: props.items[index], index, gapBefore: curOffset - previousEnd };
+			previousEnd = nextOffset;
+			curOffset = nextOffset;
+		}
+	}
+
+	if (hasExtraFocus && extraFocusIdx >= end) {
+		const offsetStart = layout.offset(extraFocusIdx);
+		result[cursor++] = { item: props.items[extraFocusIdx], index: extraFocusIdx, gapBefore: offsetStart - previousEnd };
+	}
+
+	return result;
 });
-const bottom = computed(() => layout.totalHeight - layout.offset((visibleItems.value.at(-1)?.index ?? -1) + 1));
+const bottom = computed(() => {
+	const items = visibleItems.value;
+	const lastIndex = items.length > 0 ? items[items.length - 1].index : -1;
+	return layout.totalHeight - layout.offset(lastIndex + 1);
+});
 
 function onFocusOut(event: FocusEvent) {
 	if (event.relatedTarget instanceof Node && (event.currentTarget as HTMLElement).contains(event.relatedTarget)) return;
@@ -92,7 +118,7 @@ async function onVirtualListFocus(event: Event) {
 	const customEvent = event as CustomEvent<{ fromId: string; direction: -1 | 1; scroll: boolean }>;
 	const detail = customEvent.detail;
 	if (!detail) return;
-	const currentIndex = props.items.findIndex(item => item.id === detail.fromId);
+	const currentIndex = layout.indexOf(detail.fromId);
 	if (currentIndex < 0) return;
 
 	for (let index = currentIndex + detail.direction; index >= 0 && index < props.items.length; index += detail.direction) {
@@ -114,11 +140,21 @@ async function onVirtualListFocus(event: Event) {
 
 const elements = new Map<string, HTMLElement>();
 const animations = new Map<HTMLElement, Animation>();
+const itemRefCallbacks = new Map<string, (el: Element | ComponentPublicInstance | null) => void>();
 let scrollContainer: HTMLElement | null = null;
 let observer: ResizeObserver | null = null;
 let frame: number | null = null;
 let active = false;
 let activated = false;
+
+function getItemRefCallback(id: string) {
+	let cb = itemRefCallbacks.get(id);
+	if (cb === undefined) {
+		cb = (el: Element | ComponentPublicInstance | null) => setItemElement(id, el);
+		itemRefCallbacks.set(id, cb);
+	}
+	return cb;
+}
 
 function updateViewport(knownRootRect?: DOMRect) {
 	if (!rootEl.value || !active) return;
@@ -209,28 +245,58 @@ function animateElement(el: HTMLElement, keyframes: Keyframe[]) {
 }
 
 watch(() => props.items, (items, previous = []) => {
+	const ids = new Array<string>(items.length);
+	let sameIds = items.length === previous.length && (items.length > 0 || revision.value > 0);
+	for (let i = 0; i < items.length; i++) {
+		const id = items[i].id;
+		ids[i] = id;
+		if (sameIds && previous[i]?.id !== id) {
+			sameIds = false;
+		}
+	}
+	if (sameIds) return;
+
+	if (itemRefCallbacks.size > items.length) {
+		const activeIds = new Set(ids);
+		for (const id of itemRefCallbacks.keys()) {
+			if (!activeIds.has(id)) itemRefCallbacks.delete(id);
+		}
+	}
+
 	const previousHead = previous[0]?.id;
 	const prependCount = previousHead == null ? 0 : items.findIndex(item => item.id === previousHead);
-	const positions = active && props.animate && prependCount > 0
-		? new Map([...elements].map(([id, el]) => [id, el.getBoundingClientRect().top]))
-		: null;
-	if (positions) cancelAnimations();
-	changeLayout(() => layout.update(items.map(item => item.id)));
+	let positions: Map<string, number> | null = null;
+	if (active && props.animate && prependCount > 0) {
+		positions = new Map<string, number>();
+		for (const [id, el] of elements) {
+			positions.set(id, el.getBoundingClientRect().top);
+		}
+		cancelAnimations();
+	}
+	changeLayout(() => layout.update(ids));
 	if (!positions) return;
-	const prepended = new Set(items.slice(0, prependCount).map(item => item.id));
+	const prepended = new Set<string>();
+	for (let i = 0; i < prependCount; i++) {
+		prepended.add(ids[i]);
+	}
 	nextTick(() => {
 		if (!active || !props.animate) return;
+		const measured: { id: string; el: HTMLElement; top: number; height: number }[] = [];
 		for (const [id, el] of elements) {
 			const rect = el.getBoundingClientRect();
+			measured.push({ id, el, top: rect.top, height: rect.height });
+		}
+		for (let i = 0; i < measured.length; i++) {
+			const { id, el, top, height } = measured[i];
 			if (prepended.has(id)) {
 				animateElement(el, [
-					{ opacity: 0, transform: `translateY(${-Math.min(64, rect.height)}px)` },
+					{ opacity: 0, transform: `translateY(${-Math.min(64, height)}px)` },
 					{ opacity: 1, transform: 'translateY(0)' },
 				]);
 			} else {
 				const before = positions.get(id);
-				if (before != null && before !== rect.top) {
-					animateElement(el, [{ transform: `translateY(${before - rect.top}px)` }, { transform: 'translateY(0)' }]);
+				if (before != null && before !== top) {
+					animateElement(el, [{ transform: `translateY(${before - top}px)` }, { transform: 'translateY(0)' }]);
 				}
 			}
 		}
@@ -253,6 +319,7 @@ function setItemElement(id: string, el: Element | ComponentPublicInstance | null
 		if (active) observer?.observe(el);
 	} else {
 		elements.delete(id);
+		itemRefCallbacks.delete(id);
 	}
 }
 
@@ -334,5 +401,6 @@ onBeforeUnmount(() => {
 .item {
 	display: flow-root;
 	box-sizing: border-box;
+	contain: style;
 }
 </style>

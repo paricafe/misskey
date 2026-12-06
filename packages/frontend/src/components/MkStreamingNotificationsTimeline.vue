@@ -16,10 +16,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<div v-else ref="rootEl" :class="$style.root">
 		<MkVirtualList v-slot="{ item: notification, index: i }" :items="virtualItems" :estimatedHeight="120" :animate="prefer.s.animation" :class="$style.notifications">
 			<div :data-scroll-anchor="notification.id" :class="$style.item">
-				<div v-if="i > 0 && isSeparatorNeeded(paginator.items.value[i - 1].createdAt, notification.createdAt)" :class="$style.date">
-					<span><i class="ti ti-chevron-up"></i> {{ getSeparatorInfo(paginator.items.value[i - 1].createdAt, notification.createdAt)?.prevText }}</span>
+				<div v-if="rowSeparators[i]" :class="$style.date">
+					<span><i class="ti ti-chevron-up"></i> {{ rowSeparators[i]!.prevText }}</span>
 					<span style="height: 1em; width: 1px; background: var(--MI_THEME-divider);"></span>
-					<span>{{ getSeparatorInfo(paginator.items.value[i - 1].createdAt, notification.createdAt)?.nextText }} <i class="ti ti-chevron-down"></i></span>
+					<span>{{ rowSeparators[i]!.nextText }} <i class="ti ti-chevron-down"></i></span>
 				</div>
 				<MkNote v-if="['reply', 'quote', 'mention'].includes(notification.type) && 'note' in notification" :class="$style.content" :note="notification.note" :withHardMute="true"/>
 				<XNotification v-else :class="$style.content" :notification="notification" :withTime="true" :full="true"/>
@@ -81,6 +81,19 @@ const paginator = prefer.s.useGroupedNotifications ? markRaw(new Paginator('i/no
 }));
 
 const virtualItems = computed(() => [...paginator.items.value]);
+const rowSeparators = computed(() => {
+	const items = virtualItems.value;
+	const list = new Array<ReturnType<typeof getSeparatorInfo>>(items.length);
+	list[0] = null;
+	for (let i = 1; i < items.length; i++) {
+		const prevCreatedAt = items[i - 1].createdAt;
+		const currCreatedAt = items[i].createdAt;
+		list[i] = isSeparatorNeeded(prevCreatedAt, currCreatedAt)
+			? getSeparatorInfo(prevCreatedAt, currCreatedAt)
+			: null;
+	}
+	return list;
+});
 const notificationNotes = computed(() =>
 	paginator.items.value.flatMap(notification => (['reply', 'quote', 'mention'].includes(notification.type) && 'note' in notification ? [notification.note] : [])),
 );
@@ -108,6 +121,7 @@ function isTop() {
 	if (scrollContainer == null) return true;
 	if (rootEl.value == null) return true;
 	const scrollTop = scrollContainer.scrollTop;
+	if (scrollTop <= 0) return true;
 	const tlTop = rootEl.value.offsetTop - scrollContainer.offsetTop;
 	return scrollTop <= tlTop;
 }
@@ -148,6 +162,23 @@ watch(visibility, () => {
 	}
 });
 
+let pendingNotifications: Misskey.entities.Notification[] = [];
+let notificationFrame: number | null = null;
+
+function flushNotifications() {
+	notificationFrame = null;
+	if (pendingNotifications.length === 0) return;
+	const batch = pendingNotifications;
+	pendingNotifications = [];
+	if (isTop() && !isPausingUpdate) {
+		paginator.unshiftItems(batch.length === 1 ? batch : batch.toReversed());
+	} else {
+		for (let i = 0; i < batch.length; i++) {
+			paginator.enqueue(batch[i]);
+		}
+	}
+}
+
 function onNotification(notification: Misskey.entities.Notification) {
 	const isMuted = props.excludeTypes ? props.excludeTypes.includes(notification.type as typeof notificationTypes[number]) : false;
 	if (isMuted || window.document.visibilityState === 'visible') {
@@ -157,10 +188,9 @@ function onNotification(notification: Misskey.entities.Notification) {
 	}
 
 	if (!isMuted) {
-		if (isTop() && !isPausingUpdate) {
-			paginator.prepend(notification);
-		} else {
-			paginator.enqueue(notification);
+		pendingNotifications.push(notification);
+		if (notificationFrame == null) {
+			notificationFrame = window.requestAnimationFrame(flushNotifications);
 		}
 	}
 }
@@ -189,6 +219,11 @@ onMounted(() => {
 
 onUnmounted(() => {
 	if (connection) connection.dispose();
+	if (notificationFrame != null) {
+		window.cancelAnimationFrame(notificationFrame);
+		notificationFrame = null;
+	}
+	pendingNotifications = [];
 	if (scrollContainer != null) {
 		scrollContainer.removeEventListener('scroll', onScrollContainerScroll);
 	}
