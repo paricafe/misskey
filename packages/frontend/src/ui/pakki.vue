@@ -61,6 +61,7 @@ import {
 	registerPakkiBatch4Routes,
 	registerPakkiBatch5BRoutes,
 	registerPakkiBatch5Routes,
+	registerPakkiBatch6Routes,
 } from '@pakki/pages/index.js';
 import { setPakkiI18n, setPakkiThreadConversationLookup } from '@pakki/core/runtime.js';
 import { h } from '@pakki/shell/h.js';
@@ -259,6 +260,12 @@ const disposeBatch5BRoutes = registerPakkiBatch5BRoutes({
 		mainRouter.pushByPath(path);
 	},
 });
+const disposeBatch6Routes = registerPakkiBatch6Routes({
+	isSignedIn: () => $i != null,
+	onNavigate: (path: string) => {
+		mainRouter.pushByPath(path);
+	},
+});
 
 const isReactManagedRoute = ref(isPakkiReactRoute(mainRouter.getCurrentFullPath()));
 
@@ -320,6 +327,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+	disposeBatch6Routes();
 	disposeBatch5BRoutes();
 	disposeBatch5Routes();
 	disposeBatch4Routes();

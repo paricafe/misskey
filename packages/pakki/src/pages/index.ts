@@ -37,10 +37,18 @@ export * from './admin/overview/index.js';
 export * from './admin/moderation/index.js';
 export * from './admin/content/index.js';
 export * from './admin/config/index.js';
+export * from './gallery/index.js';
+export * from './achievements/index.js';
+export * from './pages/index.js';
+export * from './play/index.js';
+export * from './creative/index.js';
+export * from './games/index.js';
 export { registerPakkiBatch5Routes } from './batch5-routes.js';
 export type { PakkiBatch5RouteOptions } from './batch5-routes.js';
 export { registerPakkiBatch5BRoutes } from './batch5b-routes.js';
 export type { PakkiBatch5BRouteOptions } from './batch5b-routes.js';
+export { registerPakkiBatch6Routes } from './batch6-routes.js';
+export type { PakkiBatch6RouteOptions } from './batch6-routes.js';
 
 export type PakkiBatch3RouteOptions = {
 	isSignedIn?: () => boolean;
