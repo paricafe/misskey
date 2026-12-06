@@ -198,19 +198,33 @@ export class NotificationEntityService implements OnModuleInit {
 		let validNotifications = filtered.notifications;
 		const usersById = filtered.usersById;
 
+		const followRequestNotifications = validNotifications.filter((x): x is FilterUnionByProperty<T, 'type', 'receiveFollowRequest'> => x.type === 'receiveFollowRequest');
+		const requesterIds = followRequestNotifications.length > 0
+			? [...new Set(followRequestNotifications.map(x => x.notifierId))]
+			: [];
+
 		const noteIds = [...new Set(validNotifications.map(x => 'noteId' in x ? x.noteId : null).filter(x => x != null))];
-		const notes = noteIds.length > 0 ? await this.notesRepository.find({
-			where: { id: In(noteIds) },
-			relations: {
-				user: true,
-				reply: {
+		const [notes, activeReqs] = await Promise.all([
+			noteIds.length > 0 ? this.notesRepository.find({
+				where: { id: In(noteIds) },
+				relations: {
 					user: true,
+					reply: {
+						user: true,
+					},
+					renote: {
+						user: true,
+					},
 				},
-				renote: {
-					user: true,
+			}) : Promise.resolve([]),
+			requesterIds.length > 0 ? this.followRequestsRepository.find({
+				where: {
+					followeeId: meId,
+					followerId: In(requesterIds),
 				},
-			},
-		}) : [];
+				select: { followerId: true },
+			}) : Promise.resolve([]),
+		]);
 		const visibleNotes = notes.filter(note => !isDirectMessageNote(note));
 		const packedNotesArray = await this.noteEntityService.packMany(visibleNotes, { id: meId }, {
 			detail: true,
@@ -218,6 +232,10 @@ export class NotificationEntityService implements OnModuleInit {
 		const packedNotes = new Map(packedNotesArray.map(p => [p.id, p]));
 
 		validNotifications = validNotifications.filter(x => !('noteId' in x) || packedNotes.has(x.noteId));
+		if (followRequestNotifications.length > 0) {
+			const activeRequesterIds = new Set(activeReqs.map(r => r.followerId));
+			validNotifications = validNotifications.filter(x => (x.type !== 'receiveFollowRequest') || activeRequesterIds.has(x.notifierId));
+		}
 
 		const userIdSet = new Set<MiUser['id']>();
 		for (const notification of validNotifications) {
@@ -239,20 +257,6 @@ export class NotificationEntityService implements OnModuleInit {
 		const users = [...userIdSet].map(id => usersById.get(id)).filter((u): u is MiUser => u != null);
 		const packedUsersArray = await this.userEntityService.packMany(users, { id: meId });
 		const packedUsers = new Map(packedUsersArray.map(p => [p.id, p]));
-
-		const followRequestNotifications = validNotifications.filter((x): x is FilterUnionByProperty<T, 'type', 'receiveFollowRequest'> => x.type === 'receiveFollowRequest');
-		if (followRequestNotifications.length > 0) {
-			const requesterIds = [...new Set(followRequestNotifications.map(x => x.notifierId))];
-			const reqs = await this.followRequestsRepository.find({
-				where: {
-					followeeId: meId,
-					followerId: In(requesterIds),
-				},
-				select: { followerId: true },
-			});
-			const activeRequesterIds = new Set(reqs.map(r => r.followerId));
-			validNotifications = validNotifications.filter(x => (x.type !== 'receiveFollowRequest') || activeRequesterIds.has(x.notifierId));
-		}
 
 		const packPromises = validNotifications.map(x => {
 			return this.pack(
@@ -328,20 +332,21 @@ export class NotificationEntityService implements OnModuleInit {
 		notifications: T[],
 		meId: MiUser['id'],
 	): Promise<{ notifications: T[]; usersById: Map<MiUser['id'], MiUser>; }> {
-		const [
-			userIdsWhoMeMuting,
-			userMutedInstances,
-		] = await Promise.all([
-			this.cacheService.userMutingsCache.fetch(meId),
-			this.cacheService.userProfileCache.fetch(meId).then(p => new Set(p.mutedInstances)),
-		]);
-
 		const notifierIds = [...new Set(
 			notifications.map(notification => 'notifierId' in notification ? notification.notifierId : null).filter(x => x != null),
 		)];
-		const notifiers = notifierIds.length > 0 ? await this.usersRepository.find({
-			where: { id: In(notifierIds) },
-		}) : [];
+
+		const [
+			userIdsWhoMeMuting,
+			userMutedInstances,
+			notifiers,
+		] = await Promise.all([
+			this.cacheService.userMutingsCache.fetch(meId),
+			this.cacheService.userProfileCache.fetch(meId).then(p => new Set(p.mutedInstances)),
+			notifierIds.length > 0 ? this.usersRepository.find({
+				where: { id: In(notifierIds) },
+			}) : Promise.resolve([]),
+		]);
 		const usersById = new Map(notifiers.map(u => [u.id, u]));
 
 		const filteredNotifications = notifications.filter(notification =>

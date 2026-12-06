@@ -282,30 +282,38 @@ export class UserEntityService implements OnModuleInit {
 				.andWhere('f.followerId IN (:...targets)', { targets })
 				.getRawMany<{ f_followerId: string }>()
 				.then(it => new Set(it.map(it => it.f_followerId))),
-			this.blockingsRepository.createQueryBuilder('b')
-				.select('b.blockeeId')
-				.where('b.blockerId = :me', { me })
-				.andWhere('b.blockeeId IN (:...targets)', { targets })
-				.getRawMany<{ b_blockeeId: string }>()
-				.then(it => new Set(it.map(it => it.b_blockeeId))),
-			this.blockingsRepository.createQueryBuilder('b')
-				.select('b.blockerId')
-				.where('b.blockeeId = :me', { me })
-				.andWhere('b.blockerId IN (:...targets)', { targets })
-				.getRawMany<{ b_blockerId: string }>()
-				.then(it => new Set(it.map(it => it.b_blockerId))),
-			this.mutingsRepository.createQueryBuilder('m')
-				.select('m.muteeId')
-				.where('m.muterId = :me', { me })
-				.andWhere('m.muteeId IN (:...targets)', { targets })
-				.getRawMany<{ m_muteeId: string }>()
-				.then(it => new Set(it.map(it => it.m_muteeId))),
-			this.renoteMutingsRepository.createQueryBuilder('m')
-				.select('m.muteeId')
-				.where('m.muterId = :me', { me })
-				.andWhere('m.muteeId IN (:...targets)', { targets })
-				.getRawMany<{ m_muteeId: string }>()
-				.then(it => new Set(it.map(it => it.m_muteeId))),
+			this.cacheService?.userBlockingCache
+				? this.cacheService.userBlockingCache.fetch(me)
+				: this.blockingsRepository.createQueryBuilder('b')
+					.select('b.blockeeId')
+					.where('b.blockerId = :me', { me })
+					.andWhere('b.blockeeId IN (:...targets)', { targets })
+					.getRawMany<{ b_blockeeId: string }>()
+					.then(it => new Set(it.map(it => it.b_blockeeId))),
+			this.cacheService?.userBlockedCache
+				? this.cacheService.userBlockedCache.fetch(me)
+				: this.blockingsRepository.createQueryBuilder('b')
+					.select('b.blockerId')
+					.where('b.blockeeId = :me', { me })
+					.andWhere('b.blockerId IN (:...targets)', { targets })
+					.getRawMany<{ b_blockerId: string }>()
+					.then(it => new Set(it.map(it => it.b_blockerId))),
+			this.cacheService?.userMutingsCache
+				? this.cacheService.userMutingsCache.fetch(me)
+				: this.mutingsRepository.createQueryBuilder('m')
+					.select('m.muteeId')
+					.where('m.muterId = :me', { me })
+					.andWhere('m.muteeId IN (:...targets)', { targets })
+					.getRawMany<{ m_muteeId: string }>()
+					.then(it => new Set(it.map(it => it.m_muteeId))),
+			this.cacheService?.renoteMutingsCache
+				? this.cacheService.renoteMutingsCache.fetch(me)
+				: this.renoteMutingsRepository.createQueryBuilder('m')
+					.select('m.muteeId')
+					.where('m.muterId = :me', { me })
+					.andWhere('m.muteeId IN (:...targets)', { targets })
+					.getRawMany<{ m_muteeId: string }>()
+					.then(it => new Set(it.map(it => it.m_muteeId))),
 		]);
 
 		return new Map(
@@ -417,6 +425,8 @@ export class UserEntityService implements OnModuleInit {
 	private async getRemoteUserDecorations(user: { id: MiUser['id']; host: string }) {
 		if (!this.config.avatarDecorationAllowedHosts?.includes(user.host)) return [];
 		const cache = this.cacheService.pariRemoteUserDecorationsCache;
+		const memCached = cache.getFromMemory?.(user.id);
+		if (memCached !== undefined) return memCached;
 		const cached = await cache.get(user.id);
 		if (cached !== undefined) return cached;
 		cache.fetch(user.id).catch(() => {});
@@ -434,6 +444,7 @@ export class UserEntityService implements OnModuleInit {
 			userMemos?: Map<MiUser['id'], string | null>,
 			pinNotes?: Map<MiUser['id'], MiUserNotePining[]>,
 			iAmModerator?: boolean,
+			_missingEmojiKeys?: ReadonlySet<string>,
 		},
 	): Promise<Packed<S>> {
 		const opts = {
@@ -447,42 +458,65 @@ export class UserEntityService implements OnModuleInit {
 		const isDetailed = opts.schema !== 'UserLite';
 		const meId = me ? me.id : null;
 		const isMe = meId === user.id;
-		const iAmModerator = opts.iAmModerator ?? (me ? await this.roleService.isModerator(me as MiUser) : false);
 
-		const profile = isDetailed
-			? (opts.userProfile ?? await this.userProfilesRepository.findOneByOrFail({ userId: user.id }))
+		let iAmModerator = opts.iAmModerator;
+		let profile: MiUserProfile | null = isDetailed ? (opts.userProfile ?? null) : null;
+		let relation: UserRelation | null = (meId && !isMe && isDetailed && opts.userRelations)
+			? (opts.userRelations.get(user.id) ?? null)
 			: null;
+		let memo: string | null = (isDetailed && meId && opts.userMemos)
+			? (opts.userMemos.get(user.id) ?? null)
+			: null;
+		let pins: MiUserNotePining[] = (isDetailed && opts.pinNotes)
+			? (opts.pinNotes.get(user.id) ?? [])
+			: [];
+		let unreadAnnouncements: Array<{ createdAt: string; [key: string]: any }> | null = null;
+		let notificationsInfo: { hasUnread: boolean; unreadCount: number } | null = null;
+		let pendingReceivedFollowRequestsCountPromise: Promise<number> | null = null;
 
-		let relation: UserRelation | null = null;
-		if (meId && !isMe && isDetailed) {
-			if (opts.userRelations) {
-				relation = opts.userRelations.get(user.id) ?? null;
-			} else {
-				relation = await this.getRelation(meId, user.id);
-			}
+		const needModerator = iAmModerator === undefined;
+		const needProfile = isDetailed && profile == null;
+		const needRelation = meId != null && !isMe && isDetailed && opts.userRelations == null;
+		const needMemo = isDetailed && meId != null && opts.userMemos == null;
+		const needPins = isDetailed && opts.pinNotes == null;
+		const needMeExtra = isMe && isDetailed;
+
+		if (needMeExtra) {
+			pendingReceivedFollowRequestsCountPromise = this.getPendingReceivedFollowRequestsCount(user.id);
 		}
 
-		let memo: string | null = null;
-		if (isDetailed && meId) {
-			if (opts.userMemos) {
-				memo = opts.userMemos.get(user.id) ?? null;
-			} else {
-				memo = await this.userMemosRepository.findOneBy({ userId: meId, targetUserId: user.id })
-					.then(row => row?.memo ?? null);
-			}
-		}
-
-		let pins: MiUserNotePining[] = [];
-		if (isDetailed) {
-			if (opts.pinNotes) {
-				pins = opts.pinNotes.get(user.id) ?? [];
-			} else {
-				pins = await this.userNotePiningsRepository.createQueryBuilder('pin')
+		if (needModerator || needProfile || needRelation || needMemo || needPins || needMeExtra) {
+			const [
+				modRes,
+				profRes,
+				relRes,
+				memoRes,
+				pinsRes,
+				unreadRes,
+				notifRes,
+			] = await Promise.all([
+				needModerator ? (me ? this.roleService.isModerator(me as MiUser) : false) : iAmModerator,
+				needProfile ? this.userProfilesRepository.findOneByOrFail({ userId: user.id }) : profile,
+				needRelation ? this.getRelation(meId!, user.id) : relation,
+				needMemo ? this.userMemosRepository.findOneBy({ userId: meId!, targetUserId: user.id }).then(row => row?.memo ?? null) : memo,
+				needPins ? this.userNotePiningsRepository.createQueryBuilder('pin')
 					.where('pin.userId = :userId', { userId: user.id })
 					.innerJoinAndSelect('pin.note', 'note')
 					.orderBy('pin.id', 'DESC')
-					.getMany();
-			}
+					.getMany() : pins,
+				needMeExtra ? this.announcementService.getUnreadAnnouncements(user).then(xs => xs.map((announcement) => ({
+					createdAt: this.idService.parse(announcement.id).date.toISOString(),
+					...announcement,
+				}))) : null,
+				needMeExtra ? this.getNotificationsInfo(user.id) : null,
+			]);
+			iAmModerator = modRes;
+			profile = profRes;
+			relation = relRes;
+			memo = memoRes;
+			pins = pinsRes;
+			unreadAnnouncements = unreadRes;
+			notificationsInfo = notifRes;
 		}
 
 		const followingCount = profile == null ? null :
@@ -497,29 +531,40 @@ export class UserEntityService implements OnModuleInit {
 
 		const isModerator = isMe && isDetailed ? this.roleService.isModerator(user) : undefined;
 		const isAdmin = isMe && isDetailed ? this.roleService.isAdministrator(user) : undefined;
-		const unreadAnnouncements = isMe && isDetailed ?
-			(await this.announcementService.getUnreadAnnouncements(user)).map((announcement) => ({
-				createdAt: this.idService.parse(announcement.id).date.toISOString(),
-				...announcement,
-			})) : null;
+		const userPoliciesPromise = isDetailed ? this.roleService.getUserPolicies(user.id, user) : undefined;
 
-		const notificationsInfo = isMe && isDetailed ? await this.getNotificationsInfo(user.id) : null;
-		const pendingReceivedFollowRequestsCountPromise = isMe && isDetailed ? this.getPendingReceivedFollowRequestsCount(user.id) : null;
-
-		const getLocalUserDecorations = () =>
-			user.avatarDecorations.length > 0
-				? this.avatarDecorationService.getAll().then(
-					decorations => user.avatarDecorations.filter(
-						ud => decorations.some(d => d.id === ud.id))
-						.map(ud => ({
+		const getLocalUserDecorations = () => {
+			if (user.avatarDecorations.length === 0) return [];
+			if (typeof this.avatarDecorationService.getAllMap === 'function') {
+				return this.avatarDecorationService.getAllMap().then(decorationsMap => {
+					const out = [];
+					for (const ud of user.avatarDecorations) {
+						const d = decorationsMap.get(ud.id);
+						if (d == null) continue;
+						out.push({
 							id: ud.id,
 							angle: ud.angle || undefined,
 							flipH: ud.flipH || undefined,
 							offsetX: ud.offsetX || undefined,
 							offsetY: ud.offsetY || undefined,
-							url: decorations.find(d => d.id === ud.id)!.url,
-						})))
-				: [];
+							url: d.url,
+						});
+					}
+					return out;
+				});
+			}
+			return this.avatarDecorationService.getAll().then(
+				decorations => user.avatarDecorations.filter(
+					ud => decorations.some(d => d.id === ud.id))
+					.map(ud => ({
+						id: ud.id,
+						angle: ud.angle || undefined,
+						flipH: ud.flipH || undefined,
+						offsetX: ud.offsetX || undefined,
+						offsetY: ud.offsetY || undefined,
+						url: decorations.find(d => d.id === ud.id)!.url,
+					})));
+		};
 		const avatarDecorations = user.host == null
 			? getLocalUserDecorations()
 			: this.getRemoteUserDecorations(user as MiUser & { host: string }).then(res => res.map(ad => ({
@@ -528,6 +573,36 @@ export class UserEntityService implements OnModuleInit {
 					? `${this.config.mediaProxy}/static.webp?url=${(encodeURIComponent(ad.url))}`
 					: ad.url,
 			})));
+
+		let instance: Promise<Packed<'UserLite'>['instance']> | Packed<'UserLite'>['instance'] | undefined;
+		if (user.host) {
+			const memInstance = this.federatedInstanceService.federatedInstanceCache.getFromMemory?.(user.host);
+			if (memInstance !== undefined) {
+				instance = memInstance ? {
+					name: memInstance.name,
+					softwareName: memInstance.softwareName,
+					softwareVersion: memInstance.softwareVersion,
+					iconUrl: memInstance.iconUrl,
+					faviconUrl: memInstance.faviconUrl,
+					themeColor: memInstance.themeColor,
+				} : undefined;
+			} else {
+				instance = this.federatedInstanceService.federatedInstanceCache.fetch(user.host).then(inst => inst ? {
+					name: inst.name,
+					softwareName: inst.softwareName,
+					softwareVersion: inst.softwareVersion,
+					iconUrl: inst.iconUrl,
+					faviconUrl: inst.faviconUrl,
+					themeColor: inst.themeColor,
+				} : undefined);
+			}
+		}
+
+		const emojis = user.emojis.length === 0
+			? {}
+			: (opts._missingEmojiKeys && opts._missingEmojiKeys.size > 0)
+				? this.customEmojiService.populateEmojis(user.emojis, user.host, opts._missingEmojiKeys)
+				: this.customEmojiService.populateEmojis(user.emojis, user.host);
 
 		const packed = {
 			id: user.id,
@@ -543,17 +618,10 @@ export class UserEntityService implements OnModuleInit {
 			makeNotesFollowersOnlyBefore: user.makeNotesFollowersOnlyBefore ?? undefined,
 			makeNotesHiddenBefore: user.makeNotesHiddenBefore ?? undefined,
 			approved: user.approved,
-			instance: user.host ? this.federatedInstanceService.federatedInstanceCache.fetch(user.host).then(instance => instance ? {
-				name: instance.name,
-				softwareName: instance.softwareName,
-				softwareVersion: instance.softwareVersion,
-				iconUrl: instance.iconUrl,
-				faviconUrl: instance.faviconUrl,
-				themeColor: instance.themeColor,
-			} : undefined) : undefined,
-			emojis: this.customEmojiService.populateEmojis(user.emojis, user.host),
+			instance,
+			emojis,
 			onlineStatus: this.getOnlineStatus(user),
-			badgeRoles: (this.meta.showRoleBadgesOfRemoteUsers || user.host == null) ? this.roleService.getUserBadgeRoles(user.id).then((rs) => rs
+			badgeRoles: (this.meta.showRoleBadgesOfRemoteUsers || user.host == null) ? this.roleService.getUserBadgeRoles(user.id, user).then((rs) => rs
 				.filter((r) => r.isPublic || iAmModerator)
 				.sort((a, b) => b.displayOrder - a.displayOrder)
 				.map((r) => ({
@@ -577,7 +645,7 @@ export class UserEntityService implements OnModuleInit {
 				bannerUrl: user.bannerId == null ? null : user.bannerUrl,
 				bannerBlurhash: user.bannerId == null ? null : user.bannerBlurhash,
 				isLocked: user.isLocked,
-				isSilenced: this.roleService.getUserPolicies(user.id).then(r => !r.canPublicNote),
+				isSilenced: userPoliciesPromise!.then(r => !r.canPublicNote),
 				isSuspended: user.isSuspended,
 				description: profile!.description,
 				location: profile!.location,
@@ -589,17 +657,17 @@ export class UserEntityService implements OnModuleInit {
 				followingCount: followingCount ?? 0,
 				notesCount: user.notesCount,
 				pinnedNoteIds: pins.map(pin => pin.noteId),
-				pinnedNotes: this.noteEntityService.packMany(pins.map(pin => pin.note!), me, {
+				pinnedNotes: pins.length > 0 ? this.noteEntityService.packMany(pins.map(pin => pin.note!), me, {
 					detail: true,
-				}),
+				}) : [],
 				pinnedPageId: profile!.pinnedPageId,
 				pinnedPage: profile!.pinnedPageId ? this.pageEntityService.pack(profile!.pinnedPageId, me) : null,
 				publicReactions: this.isLocalUser(user) ? profile!.publicReactions : false,
 				followersVisibility: profile!.followersVisibility,
 				followingVisibility: profile!.followingVisibility,
 				chatScope: user.chatScope,
-				canChat: this.roleService.getUserPolicies(user.id).then(r => r.chatAvailability === 'available'),
-				roles: this.roleService.getUserRoles(user.id).then(roles => roles.filter(role => role.isPublic).sort((a, b) => b.displayOrder - a.displayOrder).map(role => ({
+				canChat: userPoliciesPromise!.then(r => r.chatAvailability === 'available'),
+				roles: this.roleService.getUserRoles(user.id, user).then(roles => roles.filter(role => role.isPublic).sort((a, b) => b.displayOrder - a.displayOrder).map(role => ({
 					id: role.id,
 					name: role.name,
 					color: role.color,
@@ -660,7 +728,7 @@ export class UserEntityService implements OnModuleInit {
 				emailNotificationTypes: profile!.emailNotificationTypes,
 				achievements: profile!.achievements,
 				loggedInDays: profile!.loggedInDates.length,
-				policies: this.roleService.getUserPolicies(user.id),
+				policies: userPoliciesPromise!,
 			} : {}),
 
 			...(opts.includeSecrets ? {
@@ -705,6 +773,7 @@ export class UserEntityService implements OnModuleInit {
 		options?: {
 			schema?: S,
 			includeSecrets?: boolean,
+			_missingEmojiKeys?: ReadonlySet<string>,
 		},
 	): Promise<Packed<S>[]> {
 		if (users.length === 0) return [];
@@ -722,54 +791,98 @@ export class UserEntityService implements OnModuleInit {
 			}
 		}
 		const _users = [...loadedById.values()];
-		if (missingIds.size > 0) {
-			_users.push(
-				...await this.usersRepository.findBy({
-					id: In([...missingIds]),
-				}),
-			);
+		const [fetchedMissingUsers, iAmModerator] = await Promise.all([
+			missingIds.size > 0
+				? this.usersRepository.findBy({ id: In([...missingIds]) })
+				: Promise.resolve([]),
+			me ? this.roleService.isModerator(me as MiUser) : Promise.resolve(false),
+		]);
+		if (fetchedMissingUsers.length > 0) {
+			_users.push(...fetchedMissingUsers);
 		}
+
 		const _userIds = _users.map(u => u.id);
-		const iAmModerator = me ? await this.roleService.isModerator(me as MiUser) : false;
+		const badgeUserIds: MiUser['id'][] = [];
+		const remoteHostSet = new Set<string>();
+		const remoteUserEmojis: { name: string; host: string }[] = [];
+		const shouldPrefetchEmojis = options?._missingEmojiKeys == null
+			&& typeof this.customEmojiService?.parseEmojiStr === 'function'
+			&& typeof this.customEmojiService?.prefetchEmojis === 'function';
 
-		let profilesMap: Map<MiUser['id'], MiUserProfile> = new Map();
-		let userRelations: Map<MiUser['id'], UserRelation> = new Map();
-		let userMemos: Map<MiUser['id'], string | null> = new Map();
-		let pinNotes: Map<MiUser['id'], MiUserNotePining[]> = new Map();
-
-		if (schema !== 'UserLite') {
-			profilesMap = await this.userProfilesRepository.findBy({ userId: In(_userIds) })
-				.then(profiles => new Map(profiles.map(p => [p.userId, p])));
-
-			const meId = me ? me.id : null;
-			if (meId) {
-				if (_userIds.length > 0) {
-					userMemos = await this.userMemosRepository.findBy({ userId: meId, targetUserId: In(_userIds) })
-						.then(memos => new Map(memos.map(memo => [memo.targetUserId, memo.memo])));
-
-					userRelations = await this.getRelations(meId, _userIds);
+		for (const u of _users) {
+			if (this.meta.showRoleBadgesOfRemoteUsers || u.host == null) {
+				badgeUserIds.push(u.id);
+			}
+			if (u.host != null) {
+				remoteHostSet.add(u.host);
+			}
+			if (shouldPrefetchEmojis && u.emojis.length > 0) {
+				for (const e of u.emojis) {
+					const parsed = this.customEmojiService.parseEmojiStr(e, u.host);
+					if (parsed.name != null && parsed.host != null) {
+						remoteUserEmojis.push({ name: parsed.name, host: parsed.host });
+					}
 				}
 			}
+		}
 
-			if (_userIds.length > 0) {
-				pinNotes = await this.userNotePiningsRepository.createQueryBuilder('pin')
+		const meId = me ? me.id : null;
+		const isDetailed = schema !== 'UserLite';
+
+		const [
+			,
+			,
+			prefetchedMissingEmojiKeys,
+			profilesMap,
+			userMemos,
+			userRelations,
+			pinNotes,
+		] = await Promise.all([
+			typeof this.roleService?.prefetchUserAssigns === 'function' && badgeUserIds.length > 0
+				? this.roleService.prefetchUserAssigns(badgeUserIds)
+				: undefined,
+			typeof this.federatedInstanceService?.prefetchHosts === 'function' && remoteHostSet.size > 0
+				? this.federatedInstanceService.prefetchHosts([...remoteHostSet])
+				: undefined,
+			remoteUserEmojis.length > 0
+				? this.customEmojiService.prefetchEmojis(remoteUserEmojis)
+				: undefined,
+			isDetailed
+				? this.userProfilesRepository.findBy({ userId: In(_userIds) })
+					.then(profiles => new Map(profiles.map(p => [p.userId, p])))
+				: new Map<MiUser['id'], MiUserProfile>(),
+			isDetailed && meId && _userIds.length > 0
+				? this.userMemosRepository.findBy({ userId: meId, targetUserId: In(_userIds) })
+					.then(memos => new Map(memos.map(memo => [memo.targetUserId, memo.memo])))
+				: new Map<MiUser['id'], string | null>(),
+			isDetailed && meId && _userIds.length > 0
+				? this.getRelations(meId, _userIds)
+				: new Map<MiUser['id'], UserRelation>(),
+			isDetailed && _userIds.length > 0
+				? this.userNotePiningsRepository.createQueryBuilder('pin')
 					.where('pin.userId IN (:...userIds)', { userIds: _userIds })
 					.innerJoinAndSelect('pin.note', 'note')
 					.getMany()
 					.then(pinsNotes => {
 						const map = new Map<MiUser['id'], MiUserNotePining[]>();
 						for (const note of pinsNotes) {
-							const notes = map.get(note.userId) ?? [];
-							notes.push(note);
-							map.set(note.userId, notes);
+							let notes = map.get(note.userId);
+							if (notes == null) {
+								notes = [note];
+								map.set(note.userId, notes);
+							} else {
+								notes.push(note);
+							}
 						}
 						for (const [, notes] of map.entries()) {
 							notes.sort((a, b) => b.id.localeCompare(a.id));
 						}
 						return map;
-					});
-			}
-		}
+					})
+				: new Map<MiUser['id'], MiUserNotePining[]>(),
+		]);
+
+		const missingEmojiKeys = options?._missingEmojiKeys ?? prefetchedMissingEmojiKeys;
 
 		return Promise.all(
 			_users.map(u => this.pack(
@@ -783,6 +896,7 @@ export class UserEntityService implements OnModuleInit {
 					userMemos: userMemos,
 					pinNotes: pinNotes,
 					iAmModerator,
+					_missingEmojiKeys: missingEmojiKeys,
 				},
 			)),
 		);

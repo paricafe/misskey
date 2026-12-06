@@ -256,4 +256,208 @@ describe('NoteEntityService batching and visibility optimizations', () => {
 		const hint = packSpy.mock.calls[0][2]._hint_;
 		expect(hint.threadRoots.get('root-1')).toBe(rootNote);
 	});
+
+	function createPerfNoteHarness(notesInDb: any[] = []) {
+		const followingsMap = { 'author-1': { withReplies: true } };
+		const cacheService = {
+			userFollowingsCache: {
+				isInitialized: () => true,
+				fetch: vi.fn(async () => followingsMap),
+				getFromMemory: vi.fn(() => followingsMap),
+			},
+			userBlockingCache: { isInitialized: () => true, fetch: vi.fn(async () => new Set<string>()), getFromMemory: vi.fn(() => new Set<string>()) },
+			userBlockedCache: { isInitialized: () => true, fetch: vi.fn(async () => new Set<string>()), getFromMemory: vi.fn(() => new Set<string>()) },
+			userMutingsCache: { isInitialized: () => true, fetch: vi.fn(async () => new Set<string>()), getFromMemory: vi.fn(() => new Set<string>()) },
+			renoteMutingsCache: { isInitialized: () => true, fetch: vi.fn(async () => new Set<string>()), getFromMemory: vi.fn(() => new Set<string>()) },
+		};
+		const customEmojiService = {
+			parseEmojiStr: vi.fn((str: string, defaultHost: string | null) => {
+				const [name, host] = str.split('@');
+				return { name, host: host ?? defaultHost };
+			}),
+			prefetchEmojis: vi.fn(async () => new Set<string>()),
+			populateEmojis: vi.fn(async () => ({})),
+		};
+		const driveFileEntityService = {
+			pack: vi.fn(async () => null),
+			packManyByIdsMap: vi.fn(async (ids: string[]) => new Map(ids.map(id => [id, { id }]))),
+		};
+		const userEntityService = {
+			pack: vi.fn(async (u: any) => ({ id: typeof u === 'string' ? u : u.id })),
+			packMany: vi.fn(async (users: any[]) => users.map(u => ({ id: u.id }))),
+			packManyAsMap: vi.fn(async (users: any[]) => new Map(users.map(u => [u.id, { id: u.id }]))),
+		};
+		const federatedInstanceService = {
+			prefetchHosts: vi.fn(async () => {}),
+			fetch: vi.fn(async () => null),
+			getCached: vi.fn(() => undefined),
+		};
+		const reactionsBufferingService = {
+			get: vi.fn(async () => ({ deltas: {}, pairs: [], pairChanges: new Map() })),
+			getMany: vi.fn(async (ids: string[]) => new Map(ids.map(id => [id, { deltas: {}, pairs: [], pairChanges: new Map() }]))),
+			getDeltas: vi.fn(() => ({})),
+			mergeReactions: vi.fn((src: Record<string, number>) => src),
+			getPairs: vi.fn((note: any) => note.reactionAndUserPairCache ?? []),
+		};
+		const reactionService = {
+			convertLegacyReaction: (r: string) => r,
+			convertLegacyReactions: (r: Record<string, number>) => r,
+			decodeReaction: (str: string) => {
+				const m = str.match(/^:([\w+-]+)(?:@([\w.-]+))?:$/);
+				return m ? { reaction: `:${m[1]}@${m[2] ?? '.'}:`, name: m[1], host: m[2] ?? null } : { reaction: str };
+			},
+		};
+		const services: Record<string, any> = {
+			UserEntityService: userEntityService,
+			DriveFileEntityService: driveFileEntityService,
+			CacheService: cacheService,
+			CustomEmojiService: customEmojiService,
+			FederatedInstanceService: federatedInstanceService,
+			IdService: { parse: () => ({ date: new Date() }), gen: vi.fn((t: number) => String(t)) },
+			ReactionService: reactionService,
+			ReactionsBufferingService: reactionsBufferingService,
+			RoleService: { getUserBadgeRoles: vi.fn(async () => []) },
+		};
+		const notesRepository = {
+			find: vi.fn(async () => notesInDb),
+			findBy: vi.fn(async () => notesInDb),
+			findOneBy: vi.fn(async ({ id }: any) => notesInDb.find(n => n.id === id) ?? null),
+		};
+		const followingsRepository = {
+			findBy: vi.fn(async () => []),
+			findOneBy: vi.fn(async () => null),
+		};
+		const pollsRepository = {
+			findBy: vi.fn(async () => []),
+			findOneBy: vi.fn(async () => null),
+		};
+		const pollVotesRepository = {
+			findBy: vi.fn(async () => []),
+			findOneBy: vi.fn(async () => null),
+		};
+		const noteReactionsRepository = {
+			findBy: vi.fn(async () => []),
+			findOneBy: vi.fn(async () => null),
+		};
+		const channelsRepository = {
+			findBy: vi.fn(async () => []),
+			findOneBy: vi.fn(async () => null),
+		};
+
+		const svc = new NoteEntityService(
+			{ get: (name: string) => services[name] } as any,
+			{} as any,
+			{ findBy: vi.fn(async () => []), findOneBy: vi.fn(async () => null) } as any,
+			notesRepository as any,
+			followingsRepository as any,
+			pollsRepository as any,
+			pollVotesRepository as any,
+			noteReactionsRepository as any,
+			channelsRepository as any,
+		);
+		svc.onModuleInit();
+
+		return {
+			svc,
+			followingsMap,
+			cacheService,
+			customEmojiService,
+			driveFileEntityService,
+			followingsRepository,
+			noteReactionsRepository,
+		};
+	}
+
+	function makeSampleNote(overrides: Record<string, any>) {
+		return {
+			id: 'n1',
+			createdAt: new Date('2025-01-01T00:00:00Z'),
+			userId: 'author-1',
+			userHost: null,
+			user: { id: 'author-1', username: 'author1', host: null },
+			text: 'hello',
+			cw: null,
+			visibility: 'public',
+			localOnly: false,
+			reactionAcceptance: null,
+			renoteCount: 0,
+			repliesCount: 0,
+			clippedCount: 0,
+			reactions: {},
+			reactionAndUserPairCache: [],
+			lastReactionsBufferId: null,
+			emojis: [],
+			tags: [],
+			fileIds: [],
+			visibleUserIds: [],
+			mentions: [],
+			mentionedRemoteUsers: '[]',
+			hasPoll: false,
+			replyId: null,
+			reply: null,
+			replyUserId: null,
+			replyUserHost: null,
+			renoteId: null,
+			renote: null,
+			renoteUserId: null,
+			renoteUserHost: null,
+			channelId: null,
+			channel: null,
+			threadId: null,
+			uri: null,
+			url: null,
+			updatedAt: null,
+			...overrides,
+		};
+	}
+
+	test('packMany deduplicates repeated fileIds passed to driveFileEntityService.packManyByIdsMap', async () => {
+		const { svc, driveFileEntityService } = createPerfNoteHarness();
+		const notes = [
+			makeSampleNote({ id: 'n1', fileIds: ['file-a', 'file-b'] }),
+			makeSampleNote({ id: 'n2', fileIds: ['file-b', 'file-c', 'file-a'] }),
+		];
+
+		await svc.packMany(notes as any, { id: 'viewer' } as any);
+
+		expect(driveFileEntityService.packManyByIdsMap).toHaveBeenCalledTimes(1);
+		const passedIds = driveFileEntityService.packManyByIdsMap.mock.calls[0][0];
+		expect(passedIds).toHaveLength(3);
+		expect(new Set(passedIds)).toEqual(new Set(['file-a', 'file-b', 'file-c']));
+	});
+
+	test('packMany preloads myFollowings once for shouldHideNote without per-note cache lookups', async () => {
+		const { svc, followingsMap, cacheService, followingsRepository } = createPerfNoteHarness();
+		const shouldHideSpy = vi.spyOn(svc, 'shouldHideNote');
+		const notes = [
+			makeSampleNote({ id: 'n1', visibility: 'followers', userId: 'author-1' }),
+			makeSampleNote({ id: 'n2', visibility: 'followers', userId: 'author-2', user: { id: 'author-2', username: 'author2', host: null } }),
+			makeSampleNote({ id: 'n3', visibility: 'followers', userId: 'author-1' }),
+			makeSampleNote({ id: 'n4', visibility: 'specified', userId: 'author-2', visibleUserIds: ['viewer'], user: { id: 'author-2', username: 'author2', host: null } }),
+		];
+
+		await svc.packMany(notes as any, { id: 'viewer' } as any);
+
+		expect(cacheService.userFollowingsCache.fetch).toHaveBeenCalledTimes(1);
+		expect(followingsRepository.findBy).not.toHaveBeenCalled();
+		expect(shouldHideSpy).toHaveBeenCalledTimes(4);
+		for (const call of shouldHideSpy.mock.calls) {
+			expect(call[2]).toBe(followingsMap);
+		}
+	});
+
+	test('fetchDiffs batches emoji prefetching once and avoids serial isVisibleForMe lookups', async () => {
+		const n1 = makeSampleNote({ id: 'd1', visibility: 'public', reactions: { ':wave@remote.example:': 1 } });
+		const n2 = makeSampleNote({ id: 'd2', visibility: 'public', reactions: { ':cat@remote.example:': 2 } });
+		const { svc, cacheService, customEmojiService } = createPerfNoteHarness([n1, n2]);
+		const visibleSpy = vi.spyOn(svc, 'isVisibleForMe').mockResolvedValue(true);
+
+		const diffs = await svc.fetchDiffs(['d1', 'd2'], 'viewer');
+
+		expect(diffs).toHaveLength(2);
+		expect(visibleSpy).not.toHaveBeenCalled();
+		expect(cacheService.userBlockedCache.fetch).toHaveBeenCalledTimes(1);
+		expect(customEmojiService.prefetchEmojis).toHaveBeenCalledTimes(1);
+	});
 });
+

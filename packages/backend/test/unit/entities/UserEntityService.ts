@@ -59,6 +59,7 @@ describe('UserEntityService', () => {
 	describe('pack/packMany', () => {
 		let app: TestingModule;
 		let service: UserEntityService;
+		let cacheService: CacheService;
 		let usersRepository: UsersRepository;
 		let userProfileRepository: UserProfilesRepository;
 		let userMemosRepository: UserMemoRepository;
@@ -118,6 +119,10 @@ describe('UserEntityService', () => {
 				blockerId: blocker.id,
 				blockeeId: blockee.id,
 			});
+			await Promise.all([
+				cacheService.userBlockingCache.delete(blocker.id),
+				cacheService.userBlockedCache.delete(blockee.id),
+			]);
 		}
 
 		async function mute(mutant: MiUser, mutee: MiUser) {
@@ -126,6 +131,7 @@ describe('UserEntityService', () => {
 				muterId: mutant.id,
 				muteeId: mutee.id,
 			});
+			await cacheService.userMutingsCache.delete(mutant.id);
 		}
 
 		async function muteRenote(mutant: MiUser, mutee: MiUser) {
@@ -134,6 +140,7 @@ describe('UserEntityService', () => {
 				muterId: mutant.id,
 				muteeId: mutee.id,
 			});
+			await cacheService.renoteMutingsCache.delete(mutant.id);
 		}
 
 		function randomIntRange(weight = 10) {
@@ -188,6 +195,7 @@ describe('UserEntityService', () => {
 			app.enableShutdownHooks();
 
 			service = app.get<UserEntityService>(UserEntityService);
+			cacheService = app.get<CacheService>(CacheService);
 			usersRepository = app.get<UsersRepository>(DI.usersRepository);
 			userProfileRepository = app.get<UserProfilesRepository>(DI.userProfilesRepository);
 			userMemosRepository = app.get<UserMemoRepository>(DI.userMemosRepository);
