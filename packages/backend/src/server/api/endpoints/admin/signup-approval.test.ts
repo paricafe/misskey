@@ -5,33 +5,34 @@
 
 import { describe, expect, test, vi } from 'vitest';
 import type { MiLocalUser } from '@/models/User.js';
-import ApproveUserEndpoint, { meta as approveMeta } from './approve-user.js';
-import DeclineUserEndpoint, { meta as declineMeta } from './decline-user.js';
+import { endpointRegistry } from '@/server/api/endpoint-list.js';
 
+const { meta: approveMeta } = endpointRegistry['admin/approve-user'];
+const { meta: declineMeta } = endpointRegistry['admin/decline-user'];
 const moderator = { id: 'moderator-id' } as MiLocalUser;
 
 function createApproveEndpoint(user: Record<string, unknown> | null, email: string | null = null) {
 	const sendEmail = vi.fn();
-	const endpoint = new ApproveUserEndpoint(
-		{ findOneBy: vi.fn().mockResolvedValue(user), update: vi.fn().mockResolvedValue({ affected: 1 }) } as never,
-		{ findOneBy: vi.fn().mockResolvedValue(email ? { email } : null) } as never,
-		{ log: vi.fn() } as never,
-		{ sendEmail } as never,
-		{ url: 'https://example.com' } as never,
-	);
+	const endpoint = endpointRegistry['admin/approve-user'].create({
+		usersRepository: { findOneBy: vi.fn().mockResolvedValue(user), update: vi.fn().mockResolvedValue({ affected: 1 }) },
+		userProfilesRepository: { findOneBy: vi.fn().mockResolvedValue(email ? { email } : null) },
+		moderationLogService: { log: vi.fn() },
+		emailService: { sendEmail },
+		config: { url: 'https://example.com' },
+	} as never);
 	return { endpoint, sendEmail };
 }
 
 function createDeclineEndpoint(user: Record<string, unknown> | null, email: string | null = null) {
 	const sendEmail = vi.fn();
-	const endpoint = new DeclineUserEndpoint(
-		{ findOneBy: vi.fn().mockResolvedValue(user), update: vi.fn().mockResolvedValue({ affected: 1 }) } as never,
-		{ findOneBy: vi.fn().mockResolvedValue(email ? { email } : null) } as never,
-		{ delete: vi.fn() } as never,
-		{ log: vi.fn() } as never,
-		{ sendEmail } as never,
-		{ deleteAccount: vi.fn() } as never,
-	);
+	const endpoint = endpointRegistry['admin/decline-user'].create({
+		usersRepository: { findOneBy: vi.fn().mockResolvedValue(user), update: vi.fn().mockResolvedValue({ affected: 1 }) },
+		userProfilesRepository: { findOneBy: vi.fn().mockResolvedValue(email ? { email } : null) },
+		usedUsernamesRepository: { delete: vi.fn() },
+		moderationLogService: { log: vi.fn() },
+		emailService: { sendEmail },
+		deleteAccountService: { deleteAccount: vi.fn() },
+	} as never);
 	return { endpoint, sendEmail };
 }
 

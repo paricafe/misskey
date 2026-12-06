@@ -5,7 +5,7 @@
 
 import { describe, expect, test, vi } from 'vitest';
 import type { MiMeta } from '@/models/_.js';
-import UsernameAvailableEndpoint from './available.js';
+import { endpointRegistry } from '@/server/api/endpoint-list.js';
 
 function createEndpoint(prohibitedWords: string[]) {
 	const meta = {
@@ -13,16 +13,16 @@ function createEndpoint(prohibitedWords: string[]) {
 		prohibitedWordsForNameOfUser: prohibitedWords,
 	} as unknown as MiMeta;
 
-	return new UsernameAvailableEndpoint(
-		meta,
-		{ countBy: vi.fn().mockResolvedValue(0) } as never,
-		{ countBy: vi.fn().mockResolvedValue(0) } as never,
-		{
+	return endpointRegistry['username/available'].create({
+		serverSettings: meta,
+		usersRepository: { countBy: vi.fn().mockResolvedValue(0) },
+		usedUsernamesRepository: { countBy: vi.fn().mockResolvedValue(0) },
+		utilityService: {
 			isKeyWordIncluded: vi.fn((target: string, words: string[]) =>
 				words.some(w => target.includes(w.toLowerCase())),
 			),
-		} as never,
-	);
+		},
+	} as never);
 }
 
 describe('username/available endpoint', () => {

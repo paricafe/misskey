@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, test, vi } from 'vitest';
-import UnrenoteEndpoint from './unrenote.js';
+import { endpointRegistry } from '@/server/api/endpoint-list.js';
 
 describe('notes/unrenote', () => {
 	test('deletes only pure renotes and awaits completion while preserving quote notes', async () => {
@@ -23,12 +23,12 @@ describe('notes/unrenote', () => {
 			deletionFinished = true;
 		});
 
-		const endpoint = new UnrenoteEndpoint(
-			{ findOneByOrFail: vi.fn().mockResolvedValue(actor) } as never,
-			{ findBy: vi.fn().mockResolvedValue([pureRenote, quoteWithText, quoteWithFile, quoteWithPoll, quoteWithCw, replyRenote]) } as never,
-			{ getNote: vi.fn().mockResolvedValue({ id: targetId }) } as never,
-			{ delete: deleteMock } as never,
-		);
+		const endpoint = endpointRegistry['notes/unrenote'].create({
+			usersRepository: { findOneByOrFail: vi.fn().mockResolvedValue(actor) },
+			notesRepository: { findBy: vi.fn().mockResolvedValue([pureRenote, quoteWithText, quoteWithFile, quoteWithPoll, quoteWithCw, replyRenote]) },
+			getterService: { getNote: vi.fn().mockResolvedValue({ id: targetId }) },
+			noteDeleteService: { delete: deleteMock },
+		} as never);
 
 		await endpoint.exec({ noteId: targetId }, actor as never, null);
 

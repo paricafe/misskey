@@ -6,19 +6,21 @@
 import { describe, expect, test, vi } from 'vitest';
 import { NOTE_FILE_NOT_FOUND_ERROR_ID, NOTE_HISTORY_LIMIT_ERROR_ID } from '@/core/NoteUpdateService.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
-import NoteUpdateEndpoint, { meta } from './update.js';
+import { endpointRegistry } from '@/server/api/endpoint-list.js';
+
+const { meta } = endpointRegistry['notes/update'];
 
 function createEndpoint(
 	note: { id: string; userId: string; text: string | null; cw: string | null; fileIds: string[]; hasPoll?: boolean },
 	noteUpdateService: { update: ReturnType<typeof vi.fn> },
 ) {
-	return new NoteUpdateEndpoint(
-		{ findOneByOrFail: vi.fn().mockResolvedValue({ id: note.userId }) } as never,
-		{} as never,
-		{ getNote: vi.fn().mockResolvedValue(note) } as never,
-		{ pack: vi.fn() } as never,
-		noteUpdateService as never,
-	);
+	return endpointRegistry['notes/update'].create({
+		usersRepository: { findOneByOrFail: vi.fn().mockResolvedValue({ id: note.userId }) },
+		driveFilesRepository: {},
+		getterService: { getNote: vi.fn().mockResolvedValue(note) },
+		noteEntityService: { pack: vi.fn() },
+		noteUpdateService,
+	} as never);
 }
 
 describe('api:notes/update', () => {
@@ -145,13 +147,13 @@ describe('api:notes/update', () => {
 		const noteUpdateService = {
 			update: vi.fn().mockResolvedValue(note),
 		};
-		const endpoint = new NoteUpdateEndpoint(
-			{ findOneByOrFail: vi.fn().mockResolvedValue({ id: note.userId }) } as never,
-			{ createQueryBuilder: vi.fn().mockReturnValue(driveQuery) } as never,
-			{ getNote: vi.fn().mockResolvedValue(note) } as never,
-			{ pack: vi.fn().mockResolvedValue({ id: note.id }) } as never,
-			noteUpdateService as never,
-		);
+		const endpoint = endpointRegistry['notes/update'].create({
+			usersRepository: { findOneByOrFail: vi.fn().mockResolvedValue({ id: note.userId }) },
+			driveFilesRepository: { createQueryBuilder: vi.fn().mockReturnValue(driveQuery) },
+			getterService: { getNote: vi.fn().mockResolvedValue(note) },
+			noteEntityService: { pack: vi.fn().mockResolvedValue({ id: note.id }) },
+			noteUpdateService,
+		} as never);
 
 		await endpoint.exec({
 			noteId: note.id,

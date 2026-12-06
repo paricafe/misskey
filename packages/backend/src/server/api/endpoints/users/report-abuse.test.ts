@@ -4,16 +4,16 @@
  */
 
 import { describe, expect, test, vi } from 'vitest';
-import ReportAbuseEndpoint from './report-abuse.js';
+import { endpointRegistry } from '@/server/api/endpoint-list.js';
 
 describe('users/report-abuse', () => {
 	test('returns the created abuse report ID', async () => {
 		const report = vi.fn().mockResolvedValue([{ id: '9x00000099' }]);
-		const endpoint = new ReportAbuseEndpoint(
-			{ getUser: vi.fn().mockResolvedValue({ id: '9x00000002', host: null }) } as never,
-			{ isAdministrator: vi.fn().mockResolvedValue(false) } as never,
-			{ report } as never,
-		);
+		const endpoint = endpointRegistry['users/report-abuse'].create({
+			getterService: { getUser: vi.fn().mockResolvedValue({ id: '9x00000002', host: null }) },
+			roleService: { isAdministrator: vi.fn().mockResolvedValue(false) },
+			abuseReportService: { report },
+		} as never);
 
 		const res = await endpoint.exec(
 			{ userId: '9x00000002', comment: 'spam' },

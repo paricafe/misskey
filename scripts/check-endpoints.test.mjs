@@ -13,71 +13,54 @@ import {
 	parseMisskeyJsEndpoints,
 } from './check-endpoints.mjs';
 
-const VALID_ENDPOINT = `
-import { Inject, Injectable } from '@nestjs/common';
-import { Endpoint } from '@/server/api/endpoint-base.js';
+const VALID_DOMAIN_MODULE = `
+import { defineEndpoint } from '@/server/api/endpoint-base.js';
+import { err, p, s } from '@/misc/schema-dsl.js';
 
-export const meta = {
-	tags: ['clips'],
-	requireCredential: true,
-	kind: 'read:account',
-	errors: {
-		noSuchClip: {
-			message: 'No such clip.',
-			code: 'NO_SUCH_CLIP',
-			id: '5b4e1e6c-6c9f-4e1a-9a3f-1234567890ab',
+export const clipsEndpoints = {
+	'clips/state': defineEndpoint({
+		tags: ['clips'],
+		requireCredential: true,
+		kind: 'read:account',
+		errors: {
+			noSuchClip: err('NO_SUCH_CLIP', 'No such clip.', '5b4e1e6c-6c9f-4e1a-9a3f-1234567890ab'),
 		},
-	},
-	res: {
-		type: 'object',
-		optional: false,
-		nullable: false,
-		properties: {
-			isFavorited: { type: 'boolean', optional: false, nullable: false },
-		},
-	},
-} as const;
-
-export const paramDef = {
-	type: 'object',
-	properties: {
-		clipId: { type: 'string', format: 'misskey:id' },
-	},
-	required: ['clipId'],
-} as const;
-
-@Injectable()
-export default class extends Endpoint<typeof meta, typeof paramDef> {
-	constructor(@Inject('x') private x: unknown) {
-		super(meta, paramDef, async () => ({ isFavorited: true }));
-	}
-}
+		res: s.obj({
+			isFavorited: s.bool(),
+		}),
+	}, p.obj({
+		clipId: p.id(),
+	}, ['clipId']), async () => ({ isFavorited: true })),
+};
 `;
 
-test('parseEndpointList extracts namespace exports', () => {
+test('parseEndpointList extracts domain module spreads', () => {
 	const parsed = parseEndpointList(`
-export * as 'clips/show' from './endpoints/clips/show.js';
-export * as 'notes/state' from './endpoints/notes/state.js';
+import { clipsEndpoints } from './endpoints/clips.js';
+import { notesCoreEndpoints } from './endpoints/notes-core.js';
+
+export const endpointRegistry = {
+	...clipsEndpoints,
+	...notesCoreEndpoints,
+};
 `);
 	assert.deepEqual(parsed.errors, []);
 	assert.deepEqual(parsed.exported, [
-		{ name: 'clips/show', target: './endpoints/clips/show.js' },
-		{ name: 'notes/state', target: './endpoints/notes/state.js' },
+		{ name: 'clips', target: './endpoints/clips.js', ident: 'clipsEndpoints' },
+		{ name: 'notes-core', target: './endpoints/notes-core.js', ident: 'notesCoreEndpoints' },
 	]);
 });
 
-test('inspectEndpointSource passes valid endpoint and detects violations', () => {
-	assert.deepEqual(inspectEndpointSource('clips/state.ts', VALID_ENDPOINT, new Map()), []);
+test('inspectEndpointSource passes valid domain endpoint and detects violations', () => {
+	assert.deepEqual(inspectEndpointSource('clips.ts', VALID_DOMAIN_MODULE, new Map()), []);
 
-	const bad = VALID_ENDPOINT
-		.replace('@Injectable()\n', '')
-		.replace("id: '5b4e1e6c-6c9f-4e1a-9a3f-1234567890ab'", "id: 'not-a-uuid'")
-		.replace("code: 'NO_SUCH_CLIP'", "code: 'no_such_clip'")
-		.replace('optional: false, nullable: false', 'nullable: false')
-		.replace("format: 'misskey:id'", "minLength: 1");
+	const bad = VALID_DOMAIN_MODULE
+		.replace("'5b4e1e6c-6c9f-4e1a-9a3f-1234567890ab'", "'not-a-uuid'")
+		.replace("'NO_SUCH_CLIP'", "'no_such_clip'")
+		.replace('s.obj(', 's.bareObj(')
+		.replace('p.id()', 'p.str()');
 
-	const errs = inspectEndpointSource('clips/bad.ts', bad, new Map());
-	assert.ok(errs.some((e) => e.includes('@Injectable()')));
+	const errs = inspectEndpointSource('clips.ts', bad, new Map());
 	assert.ok(errs.some((e) => e.includes('UUID v4')));
 	assert.ok(errs.some((e) => e.includes('SCREAMING_SNAKE_CASE')));
 	assert.ok(errs.some((e) => e.includes('missing explicit `optional`')));
@@ -85,11 +68,11 @@ test('inspectEndpointSource passes valid endpoint and detects violations', () =>
 });
 
 test('inspectEndpointSource detects error UUID collisions across endpoints', () => {
-	const entries = extractErrorEntries(VALID_ENDPOINT, 'clips/state.ts');
+	const entries = extractErrorEntries(VALID_DOMAIN_MODULE, 'clips.ts');
 	assert.equal(entries.length, 1);
-	const owners = new Map([[entries[0].id, ['clips/other.ts']]]);
-	const errs = inspectEndpointSource('clips/state.ts', VALID_ENDPOINT, owners);
-	assert.ok(errs.some((e) => e.includes('collides with clips/other.ts')));
+	const owners = new Map([[entries[0].id, ['clips/other']]]);
+	const errs = inspectEndpointSource('clips.ts', VALID_DOMAIN_MODULE, owners);
+	assert.ok(errs.some((e) => e.includes('collides with clips/other')));
 });
 
 test('parseMisskeyJsEndpoints & checkMisskeyJsAutogenParity detect missing or stale endpoints', () => {

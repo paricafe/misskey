@@ -6,7 +6,8 @@
 import { permissions } from 'misskey-js';
 import type { KeyOf, Schema } from '@/misc/json-schema.js';
 
-import * as endpointsObject from './endpoint-list.js';
+import { endpointRegistry } from './endpoint-list.js';
+import type { EndpointDef } from './endpoint-base.js';
 
 interface IEndpointMetaBase {
 	readonly stability?: 'deprecated' | 'experimental' | 'stable';
@@ -81,19 +82,15 @@ export interface IEndpoint {
 	name: string;
 	meta: IEndpointMeta;
 	params: Schema;
+	create?: EndpointDef['create'];
 }
 
-const endpoints: IEndpoint[] = Object.entries(endpointsObject).map(([name, ep]) => {
-	return {
-		name: name,
-		get meta() {
-			return ep.meta ?? {};
-		},
-		get params() {
-			return ep.paramDef;
-		},
-	};
-});
+const endpoints: IEndpoint[] = Object.entries(endpointRegistry).map(([name, ep]) => ({
+	name,
+	meta: ep.meta ?? {},
+	params: ep.paramDef,
+	create: ep.create,
+}));
 
 // eslint-disable-next-line import/no-default-export
 export default endpoints;

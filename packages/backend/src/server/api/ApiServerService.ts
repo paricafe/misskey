@@ -15,6 +15,7 @@ import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { bindThis } from '@/decorators.js';
 import endpoints from './endpoints.js';
 import { ApiCallService } from './ApiCallService.js';
+import { BackendContextProvider } from './endpoint-context.js';
 import { SignupApiService } from './SignupApiService.js';
 import { SigninApiService } from './SigninApiService.js';
 import { SigninWithPasskeyApiService } from './SigninWithPasskeyApiService.js';
@@ -60,8 +61,13 @@ export class ApiServerService {
 			done();
 		});
 
+		const ctxProvider = this.moduleRef.get(BackendContextProvider, { strict: false }) as BackendContextProvider | undefined;
+		const resolvedCtx = typeof ctxProvider?.ensureInitialized === 'function' ? ctxProvider.ensureInitialized() : undefined;
+
 		for (const endpoint of endpoints) {
-			const endpointInstance = this.moduleRef.get('ep:' + endpoint.name, { strict: false });
+			const endpointInstance = resolvedCtx && endpoint.create
+				? endpoint.create(resolvedCtx)
+				: this.moduleRef.get('ep:' + endpoint.name, { strict: false });
 			const ep = {
 				name: endpoint.name,
 				meta: endpoint.meta,

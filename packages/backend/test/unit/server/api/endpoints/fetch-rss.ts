@@ -5,10 +5,13 @@
 
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
-import FetchRssEndpoint, { meta } from '@/server/api/endpoints/fetch-rss.js';
+import { endpointRegistry } from '@/server/api/endpoint-list.js';
 import { ApiError } from '@/server/api/error.js';
+import type { EndpointInstance } from '@/server/api/endpoint-base.js';
 import type { Mocked } from 'vitest';
 import type { Response } from 'node-fetch';
+
+const { meta } = endpointRegistry['fetch-rss'];
 
 const rssParserMocks = vi.hoisted(() => ({
 	constructor: vi.fn(),
@@ -48,7 +51,7 @@ function response(url: string, text = RSS): Response {
 
 describe('fetch-rss endpoint', () => {
 	let httpRequestService: Mocked<HttpRequestService>;
-	let endpoint: FetchRssEndpoint;
+	let endpoint: EndpointInstance;
 
 	beforeEach(() => {
 		rssParserMocks.constructor.mockReset();
@@ -57,7 +60,7 @@ describe('fetch-rss endpoint', () => {
 		httpRequestService = {
 			send: vi.fn(),
 		} as unknown as Mocked<HttpRequestService>;
-		endpoint = new FetchRssEndpoint(httpRequestService);
+		endpoint = endpointRegistry['fetch-rss'].create({ httpRequestService } as never);
 	});
 
 	async function exec(url: string) {

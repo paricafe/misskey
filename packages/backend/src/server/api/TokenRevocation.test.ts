@@ -4,12 +4,19 @@
  */
 
 import { describe, expect, test, vi } from 'vitest';
-import RevokeTokenEndpoint from './endpoints/i/revoke-token.js';
+import { endpointRegistry } from './endpoint-list.js';
 
 function setup() {
 	const tokens = { findOneBy: vi.fn().mockResolvedValue({ id: 'target', userId: 'alice' }), delete: vi.fn().mockResolvedValue({ affected: 1 }) };
 	const events = { publishInternalEvent: vi.fn() };
-	return { endpoint: new RevokeTokenEndpoint(tokens as never, events as never), tokens, events };
+	return {
+		endpoint: endpointRegistry['i/revoke-token'].create({
+			accessTokensRepository: tokens,
+			globalEventService: events,
+		} as never),
+		tokens,
+		events,
+	};
 }
 
 describe('access token revocation events', () => {

@@ -55,17 +55,4 @@ export default [
 			}],
 		},
 	},
-	{
-		files: ['src/server/api/endpoints/**/*.ts'],
-		ignores: ['**/*.test.ts'],
-		rules: {
-			'no-restricted-syntax': ['error', {
-				selector: 'CallExpression[callee.name="Not"] > Literal[value=null]',
-				message: 'Use `Not(IsNull())` instead of `Not(null)` in TypeORM queries.',
-			}, {
-				selector: 'ExportNamedDeclaration > VariableDeclaration > VariableDeclarator[id.name=/^(meta|paramDef)$/]:not([init.type="TSAsExpression"][init.typeAnnotation.type="TSTypeReference"][init.typeAnnotation.typeName.name="const"])',
-				message: 'API endpoint `meta` and `paramDef` must end with `as const`.',
-			}],
-		},
-	},
 ];

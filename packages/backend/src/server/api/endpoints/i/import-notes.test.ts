@@ -5,8 +5,9 @@
 
 import { describe, expect, test, vi } from 'vitest';
 import type { MiLocalUser } from '@/models/User.js';
-import ImportNotesEndpoint, { meta } from './import-notes.js';
+import { endpointRegistry } from '@/server/api/endpoint-list.js';
 
+const { meta } = endpointRegistry['i/import-notes'];
 const me = { id: 'user-id' } as MiLocalUser;
 
 function createEndpoint(file: { id: string; size: number } | null) {
@@ -19,11 +20,11 @@ function createEndpoint(file: { id: string; size: number } | null) {
 	const roleService = {
 		getUserPolicies: vi.fn().mockResolvedValue({ canImportNotes: true }),
 	};
-	const endpoint = new ImportNotesEndpoint(
-		driveFilesRepository as never,
-		queueService as never,
-		roleService as never,
-	);
+	const endpoint = endpointRegistry['i/import-notes'].create({
+		driveFilesRepository,
+		queueService,
+		roleService,
+	} as never);
 
 	return { endpoint, driveFilesRepository, queueService };
 }

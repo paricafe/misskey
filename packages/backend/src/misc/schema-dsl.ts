@@ -123,6 +123,15 @@ const mkP = <const T extends string, const Pr extends object = Empty>(type: T, p
 	<const E extends Extra = Empty>(extra?: E) =>
 		merge({ type, ...preset } as { readonly type: T } & Pr, extra);
 
+type PageProps<D extends number = 10, M extends number = 100> = {
+	readonly limit: { readonly type: 'integer'; readonly minimum: 1; readonly maximum: M; readonly default: D };
+	readonly sinceId: { readonly type: 'string'; readonly format: 'misskey:id' };
+	readonly untilId: { readonly type: 'string'; readonly format: 'misskey:id' };
+	readonly sinceDate: { readonly type: 'integer' };
+	readonly untilDate: { readonly type: 'integer' };
+};
+type PageKey = keyof PageProps;
+
 export const p = {
 	id: mkP('string', { format: 'misskey:id' as const }),
 	idN: mkP('string', { format: 'misskey:id' as const, nullable: true as const }),
@@ -152,6 +161,24 @@ export const p = {
 			: { readonly type: 'object'; readonly properties: P }
 	) & E =>
 		merge(required !== undefined ? { type: 'object' as const, properties, required } : { type: 'object' as const, properties }, extra) as never,
+	page: <const D extends number = 10, const M extends number = 100>(def = 10 as D, maximum = 100 as M): PageProps<D, M> => ({
+		limit: { type: 'integer', minimum: 1, maximum, default: def },
+		sinceId: { type: 'string', format: 'misskey:id' },
+		untilId: { type: 'string', format: 'misskey:id' },
+		sinceDate: { type: 'integer' },
+		untilDate: { type: 'integer' },
+	}),
+	paged: <
+		const P extends Record<string, SchemaNode> = Empty,
+		const R extends ReadonlyArray<Extract<keyof P, string> | PageKey> | undefined = undefined,
+		const D extends number = 10,
+		const M extends number = 100,
+	>(extra?: P, required?: R, def?: D, maximum?: M): (
+		R extends ReadonlyArray<Extract<keyof P, string> | PageKey>
+			? { readonly type: 'object'; readonly properties: P & PageProps<D, M>; readonly required: R }
+			: { readonly type: 'object'; readonly properties: P & PageProps<D, M> }
+	) =>
+		p.obj({ ...(extra ?? ({} as P)), ...p.page((def ?? 10) as D, (maximum ?? 100) as M) }, required as never) as never,
 };
 
 export const err = <const C extends string, const M extends string, const I extends string>(code: C, message: M, id: I) =>

@@ -7,7 +7,7 @@ import { describe, expect, test, vi } from 'vitest';
 import type { MiLocalUser } from '@/models/User.js';
 import type { MutingsRepository, NotesRepository, PollsRepository, PollVotesRepository } from '@/models/_.js';
 import type { NoteEntityService } from '@/core/entities/NoteEntityService.js';
-import PollRecommendationEndpoint from '@/server/api/endpoints/notes/polls/recommendation.js';
+import { endpointRegistry } from '@/server/api/endpoint-list.js';
 
 describe('notes/polls/recommendation', () => {
 	test('passes the selected polls to note packing for reuse', async () => {
@@ -27,13 +27,13 @@ describe('notes/polls/recommendation', () => {
 		};
 		const repository = { createQueryBuilder: () => query };
 		const packMany = vi.fn().mockResolvedValue([{ id: 'poll', poll: { choices: [] } }]);
-		const endpoint = new PollRecommendationEndpoint(
-			{ find: vi.fn().mockResolvedValue(notes) } as unknown as NotesRepository,
-			repository as unknown as PollsRepository,
-			repository as unknown as PollVotesRepository,
-			repository as unknown as MutingsRepository,
-			{ packMany } as unknown as NoteEntityService,
-		);
+		const endpoint = endpointRegistry['notes/polls/recommendation'].create({
+			notesRepository: { find: vi.fn().mockResolvedValue(notes) } as unknown as NotesRepository,
+			pollsRepository: repository as unknown as PollsRepository,
+			pollVotesRepository: repository as unknown as PollVotesRepository,
+			mutingsRepository: repository as unknown as MutingsRepository,
+			noteEntityService: { packMany } as unknown as NoteEntityService,
+		} as never);
 		const me = { id: 'viewer' } as MiLocalUser;
 		const result = await endpoint.exec({ limit: 10, offset: 0, excludeChannels: false }, me, null);
 

@@ -5,8 +5,10 @@
 
 import { DataSource } from 'typeorm';
 import { describe, expect, test, vi } from 'vitest';
-import DirectMessagesEndpoint, { meta } from './direct-messages.js';
+import { endpointRegistry } from '@/server/api/endpoint-list.js';
 import { ApiError } from '@/server/api/error.js';
+
+const { meta } = endpointRegistry['notes/direct-messages'];
 
 function createQueryServiceMock(baseQuery: ReturnType<DataSource['createQueryBuilder']>) {
 	return {
@@ -28,13 +30,13 @@ describe('notes/direct-messages', () => {
 			readDirectMessage: vi.fn().mockResolvedValue(undefined),
 		};
 		const queryService = createQueryServiceMock(query);
-		const endpoint = new DirectMessagesEndpoint(
-			{ createQueryBuilder: () => query } as never,
-			{ packMany: vi.fn().mockResolvedValue([]) } as never,
-			queryService as never,
-			{ getUser: vi.fn().mockResolvedValue({ id: '9x00000002', host: null }) } as never,
-			chatService as never,
-		);
+		const endpoint = endpointRegistry['notes/direct-messages'].create({
+			notesRepository: { createQueryBuilder: () => query },
+			noteEntityService: { packMany: vi.fn().mockResolvedValue([]) },
+			queryService,
+			getterService: { getUser: vi.fn().mockResolvedValue({ id: '9x00000002', host: null }) },
+			chatService,
+		} as never);
 
 		await endpoint.exec({ userId: '9x00000002', query: '100%_test', limit: 20 }, { id: '9x00000001' } as never, null);
 
@@ -57,13 +59,13 @@ describe('notes/direct-messages', () => {
 		const chatService = {
 			readDirectMessage: vi.fn().mockResolvedValue(undefined),
 		};
-		const endpoint = new DirectMessagesEndpoint(
-			{ createQueryBuilder: () => query } as never,
-			{ packMany: vi.fn().mockResolvedValue([]) } as never,
-			createQueryServiceMock(query) as never,
-			{ getUser: vi.fn() } as never,
-			chatService as never,
-		);
+		const endpoint = endpointRegistry['notes/direct-messages'].create({
+			notesRepository: { createQueryBuilder: () => query },
+			noteEntityService: { packMany: vi.fn().mockResolvedValue([]) },
+			queryService: createQueryServiceMock(query),
+			getterService: { getUser: vi.fn() },
+			chatService,
+		} as never);
 
 		await endpoint.exec({ participantIds: ['u3', 'u2'], limit: 20 }, { id: 'u1' } as never, null);
 
@@ -75,13 +77,13 @@ describe('notes/direct-messages', () => {
 	});
 
 	test('maps unknown target user to noSuchUser ApiError', async () => {
-		const endpoint = new DirectMessagesEndpoint(
-			{ createQueryBuilder: vi.fn() } as never,
-			{ packMany: vi.fn() } as never,
-			createQueryServiceMock(new DataSource({ type: 'postgres' }).createQueryBuilder()) as never,
-			{ getUser: vi.fn().mockRejectedValue({ id: '15348ddd-432d-49c2-8a5a-8069753becff' }) } as never,
-			{ readDirectMessage: vi.fn() } as never,
-		);
+		const endpoint = endpointRegistry['notes/direct-messages'].create({
+			notesRepository: { createQueryBuilder: vi.fn() },
+			noteEntityService: { packMany: vi.fn() },
+			queryService: createQueryServiceMock(new DataSource({ type: 'postgres' }).createQueryBuilder()),
+			getterService: { getUser: vi.fn().mockRejectedValue({ id: '15348ddd-432d-49c2-8a5a-8069753becff' }) },
+			chatService: { readDirectMessage: vi.fn() },
+		} as never);
 
 		await expect(
 			endpoint.exec({ userId: '9x00000009', limit: 20 }, { id: '9x00000001' } as never, null),
@@ -108,13 +110,13 @@ describe('notes/direct-messages', () => {
 			.mockReturnValueOnce(fetchQuery);
 
 		const packMany = vi.fn().mockResolvedValue(packedRows);
-		const endpoint = new DirectMessagesEndpoint(
-			{ createQueryBuilder } as never,
-			{ packMany } as never,
-			createQueryServiceMock(latestQuery) as never,
-			{ getUser: vi.fn() } as never,
-			{ readDirectMessage: vi.fn() } as never,
-		);
+		const endpoint = endpointRegistry['notes/direct-messages'].create({
+			notesRepository: { createQueryBuilder },
+			noteEntityService: { packMany },
+			queryService: createQueryServiceMock(latestQuery),
+			getterService: { getUser: vi.fn() },
+			chatService: { readDirectMessage: vi.fn() },
+		} as never);
 
 		const result = await endpoint.exec({ history: true, limit: 15 }, { id: 'me-1' } as never, null);
 		const [latestSql] = latestQuery.getQueryAndParameters();
@@ -136,13 +138,13 @@ describe('notes/direct-messages', () => {
 		vi.spyOn(query, 'leftJoinAndSelect').mockReturnValue(query);
 		vi.spyOn(query, 'getMany').mockResolvedValue([]);
 
-		const endpoint = new DirectMessagesEndpoint(
-			{ createQueryBuilder: () => query } as never,
-			{ packMany: vi.fn().mockResolvedValue([]) } as never,
-			createQueryServiceMock(query) as never,
-			{ getUser: vi.fn() } as never,
-			{ readDirectMessage: vi.fn() } as never,
-		);
+		const endpoint = endpointRegistry['notes/direct-messages'].create({
+			notesRepository: { createQueryBuilder: () => query },
+			noteEntityService: { packMany: vi.fn().mockResolvedValue([]) },
+			queryService: createQueryServiceMock(query),
+			getterService: { getUser: vi.fn() },
+			chatService: { readDirectMessage: vi.fn() },
+		} as never);
 
 		await endpoint.exec({ query: 'hello', limit: 10 }, { id: 'me-1' } as never, null);
 		const [sql, params] = query.getQueryAndParameters();

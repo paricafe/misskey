@@ -9,7 +9,9 @@ import type { MiLocalUser } from '@/models/User.js';
 import { GetterService } from '@/server/api/GetterService.js';
 import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { NoteUpdateService } from '@/core/NoteUpdateService.js';
-import NotesUpdateEndpoint, { meta } from '@/server/api/endpoints/notes/update.js';
+import { endpointRegistry } from '@/server/api/endpoint-list.js';
+
+const { meta } = endpointRegistry['notes/update'];
 
 describe('notes/update', () => {
 	test('requires the note editing role policy', () => {
@@ -36,13 +38,13 @@ describe('notes/update', () => {
 			id: note.id,
 			text: note.text,
 		}));
-		const endpoint = new NotesUpdateEndpoint(
-			{ findOneByOrFail: vi.fn().mockResolvedValue(me) } as unknown as UsersRepository,
-			{} as DriveFilesRepository,
-			{ getNote } as unknown as GetterService,
-			{ pack } as unknown as NoteEntityService,
-			{ update } as unknown as NoteUpdateService,
-		);
+		const endpoint = endpointRegistry['notes/update'].create({
+			usersRepository: { findOneByOrFail: vi.fn().mockResolvedValue(me) } as unknown as UsersRepository,
+			driveFilesRepository: {} as DriveFilesRepository,
+			getterService: { getNote } as unknown as GetterService,
+			noteEntityService: { pack } as unknown as NoteEntityService,
+			noteUpdateService: { update } as unknown as NoteUpdateService,
+		} as never);
 
 		const result = await endpoint.exec({
 			noteId: originalNote.id,

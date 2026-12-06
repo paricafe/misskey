@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { Antenna } from '@/server/api/endpoints/i/import-antennas.js';
+import type { MiAntenna } from '@/models/Antenna.js';
+export type Antenna = (MiAntenna & { userListAccts: string[] | null })[];
 import type { MiDriveFile } from '@/models/DriveFile.js';
 import type { MiAnnouncement } from '@/models/Announcement.js';
 import type { MiNote } from '@/models/Note.js';

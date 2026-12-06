@@ -5,8 +5,7 @@
 
 import { describe, expect, test, vi } from 'vitest';
 import { DeleteAccountService } from '@/core/DeleteAccountService.js';
-import ApproveUserEndpoint from './approve-user.js';
-import DeclineUserEndpoint from './decline-user.js';
+import { endpointRegistry } from '@/server/api/endpoint-list.js';
 
 interface FakeUser {
 	id: string;
@@ -83,20 +82,20 @@ function createFixture() {
 	};
 	const usedUsernamesRepository = { delete: vi.fn().mockResolvedValue(undefined) };
 
-	const declineEndpoint = new DeclineUserEndpoint(
-		usersRepository as never,
-		userProfilesRepository as never,
-		usedUsernamesRepository as never,
-		moderationLogService as never,
-		emailService as never,
+	const declineEndpoint = endpointRegistry['admin/decline-user'].create({
+		usersRepository,
+		userProfilesRepository,
+		usedUsernamesRepository,
+		moderationLogService,
+		emailService,
 		deleteAccountService,
-	);
-	const approveEndpoint = new ApproveUserEndpoint(
-		usersRepository as never,
-		userProfilesRepository as never,
-		moderationLogService as never,
-		emailService as never,
-	);
+	} as never);
+	const approveEndpoint = endpointRegistry['admin/approve-user'].create({
+		usersRepository,
+		userProfilesRepository,
+		moderationLogService,
+		emailService,
+	} as never);
 	const me = { id: 'admin', isModerator: true } as never;
 
 	return {

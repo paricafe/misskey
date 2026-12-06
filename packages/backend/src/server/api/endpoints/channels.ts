@@ -1,0 +1,481 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import ms from 'ms';
+import { Brackets } from 'typeorm';
+import { IdentifiableError } from '@/misc/identifiable-error.js';
+import { err, p, s } from '@/misc/schema-dsl.js';
+import { sqlLikeEscape } from '@/misc/sql-like-escape.js';
+import { MiLocalUser } from '@/models/User.js';
+import { defineEndpoint, defineEndpointWith } from '@/server/api/endpoint-base.js';
+import { ApiError } from '@/server/api/error.js';
+import type { MiChannel } from '@/models/Channel.js';
+
+export const channelsEndpoints = {
+	'channels/create': defineEndpoint({
+		tags: ['channels'],
+		requireCredential: true,
+		prohibitMoved: true,
+		kind: 'write:channels',
+		requiredRolePolicy: 'canCreateChannel',
+		limit: {
+			duration: ms('1hour'),
+			max: 10,
+		},
+		res: s.ref('Channel'),
+		errors: { noSuchFile: err('NO_SUCH_FILE', 'No such file.', 'cd1e9f3e-5a12-4ab4-96f6-5d0a2cc32050') },
+	}, p.obj({
+		name: p.str({ minLength: 1, maxLength: 128 }),
+		description: p.strN({ maxLength: 2048 }),
+		bannerId: p.idN(),
+		color: p.str({ minLength: 1, maxLength: 16 }),
+		isSensitive: p.boolN(),
+		allowRenoteToExternal: p.boolN(),
+	}, ['name']), async (ps, me, ctx, ext) => {
+		let banner = null;
+		if (ps.bannerId != null) {
+			banner = await ctx.driveFilesRepository.findOneBy({
+				id: ps.bannerId,
+				userId: me.id,
+			});
+
+			if (banner == null) {
+				throw new ApiError(ext.errors.noSuchFile);
+			}
+		}
+
+		const channel = await ctx.channelsRepository.insertOne({
+			id: ctx.idService.gen(),
+			userId: me.id,
+			name: ps.name,
+			description: ps.description ?? null,
+			bannerId: banner ? banner.id : null,
+			isSensitive: ps.isSensitive ?? false,
+			...(ps.color !== undefined ? { color: ps.color } : {}),
+			allowRenoteToExternal: ps.allowRenoteToExternal ?? true,
+		} as MiChannel);
+
+		return await ctx.channelEntityService.pack(channel, me);
+	}),
+	'channels/favorite': defineEndpoint({
+		tags: ['channels'],
+		requireCredential: true,
+		prohibitMoved: true,
+		kind: 'write:channels',
+		errors: {
+			noSuchChannel: err('NO_SUCH_CHANNEL', 'No such channel.', '4938f5f3-6167-4c04-9149-6607b7542861'),
+		},
+	}, p.obj({ channelId: p.id() }, ['channelId']), async (ps, me, ctx, ext) => {
+		const channel = await ctx.channelsRepository.findOneBy({
+			id: ps.channelId,
+		});
+
+		if (channel == null) {
+			throw new ApiError(ext.errors.noSuchChannel);
+		}
+
+		await ctx.channelFavoritesRepository.insert({
+			id: ctx.idService.gen(),
+			userId: me.id,
+			channelId: channel.id,
+		});
+	}),
+	'channels/featured': defineEndpoint({ tags: ['channels'], requireCredential: false, res: s.arr(s.ref('Channel')) }, p.obj({}, []), async (_ps, me, ctx) => {
+		const query = ctx.channelsRepository.createQueryBuilder('channel')
+			.where('channel.lastNotedAt IS NOT NULL')
+			.andWhere('channel.isArchived = FALSE')
+			.orderBy('channel.lastNotedAt', 'DESC');
+
+		const channels = await query.limit(10).getMany();
+
+		return await Promise.all(channels.map(x => ctx.channelEntityService.pack(x, me)));
+	}),
+	'channels/follow': defineEndpoint({
+		tags: ['channels'],
+		requireCredential: true,
+		prohibitMoved: true,
+		kind: 'write:channels',
+		errors: {
+			noSuchChannel: err('NO_SUCH_CHANNEL', 'No such channel.', 'c0031718-d573-4e85-928e-10039f1fbb68'),
+			alreadyFollowing: err('ALREADY_FOLLOWING', 'You are already following that channel.', '7db31665-651e-40c1-8e6e-28e9ad829a2d'),
+		},
+	}, p.obj({ channelId: p.id() }, ['channelId']), async (ps, me, ctx, ext) => {
+		const channel = await ctx.channelsRepository.findOneBy({
+			id: ps.channelId,
+		});
+
+		if (channel == null) {
+			throw new ApiError(ext.errors.noSuchChannel);
+		}
+
+		try {
+			await ctx.channelFollowingService.follow(me, channel);
+		} catch (e) {
+			if (e instanceof IdentifiableError) {
+				if (e.id === '6e335e39-0203-4418-a936-b3f2dc987845') throw new ApiError(ext.errors.alreadyFollowing);
+			}
+			throw e;
+		}
+	}),
+	'channels/followed': defineEndpoint({
+		tags: ['channels', 'account'],
+		requireCredential: true,
+		kind: 'read:channels',
+		res: s.arr(s.ref('Channel')),
+	}, p.paged({}, [], 5), async (ps, me, ctx) => {
+		const query = ctx.queryService
+			.makePaginationQuery(
+				ctx.channelFollowingsRepository.createQueryBuilder(),
+				ps.sinceId,
+				ps.untilId,
+				ps.sinceDate,
+				ps.untilDate,
+				'followeeId',
+			)
+			.andWhere({ followerId: me.id });
+
+		const followings = await query
+			.limit(ps.limit)
+			.getMany();
+
+		return await Promise.all(followings.map(x => ctx.channelEntityService.pack(x.followeeId, me)));
+	}),
+	'channels/mute/create': defineEndpoint({
+		tags: ['channels', 'mute'],
+		requireCredential: true,
+		prohibitMoved: true,
+		kind: 'write:channels',
+		errors: {
+			noSuchChannel: err('NO_SUCH_CHANNEL', 'No such Channel.', '7174361e-d58f-31d6-2e7c-6fb830786a3f'),
+			alreadyMuting: err('ALREADY_MUTING_CHANNEL', 'You are already muting that user.', '5a251978-769a-da44-3e89-3931e43bb592'),
+			expiresAtIsPast: err('EXPIRES_AT_IS_PAST', 'Cannot set past date to "expiresAt".', '42b32236-df2c-a45f-fdbf-def67268f749'),
+		},
+	}, p.obj({
+		channelId: p.id(),
+		expiresAt: p.intN({
+			description: 'A Unix Epoch timestamp that must lie in the future. `null` means an indefinite mute.',
+		}),
+	}, ['channelId']), async (ps, me, ctx, ext) => {
+		const targetChannel = await ctx.channelsRepository.findOneBy({ id: ps.channelId });
+		if (!targetChannel) {
+			throw new ApiError(ext.errors.noSuchChannel);
+		}
+
+		const exist = await ctx.channelMutingService.isMuted({
+			requestUserId: me.id,
+			targetChannelId: targetChannel.id,
+		});
+		if (exist) {
+			throw new ApiError(ext.errors.alreadyMuting);
+		}
+
+		if (ps.expiresAt && ps.expiresAt <= Date.now()) {
+			throw new ApiError(ext.errors.expiresAtIsPast);
+		}
+
+		await ctx.channelMutingService.mute({
+			requestUserId: me.id,
+			targetChannelId: targetChannel.id,
+			expiresAt: ps.expiresAt ? new Date(ps.expiresAt) : null,
+		});
+	}),
+	'channels/mute/delete': defineEndpoint({
+		tags: ['channels', 'mute'],
+		requireCredential: true,
+		prohibitMoved: true,
+		kind: 'write:channels',
+		errors: {
+			noSuchChannel: err('NO_SUCH_CHANNEL', 'No such Channel.', 'e7998769-6e94-d9c2-6b8f-94a527314aba'),
+			notMuting: err('NOT_MUTING_CHANNEL', 'You are not muting that channel.', '14d55962-6ea8-d990-1333-d6bef78dc2ab'),
+		},
+	}, p.obj({ channelId: p.id() }, ['channelId']), async (ps, me, ctx, ext) => {
+		const targetChannel = await ctx.channelsRepository.findOneBy({ id: ps.channelId });
+		if (!targetChannel) {
+			throw new ApiError(ext.errors.noSuchChannel);
+		}
+
+		const exist = await ctx.channelMutingService.isMuted({
+			requestUserId: me.id,
+			targetChannelId: targetChannel.id,
+		});
+		if (!exist) {
+			throw new ApiError(ext.errors.notMuting);
+		}
+
+		await ctx.channelMutingService.unmute({
+			requestUserId: me.id,
+			targetChannelId: targetChannel.id,
+		});
+	}),
+	'channels/mute/list': defineEndpoint({
+		tags: ['channels', 'mute'],
+		requireCredential: true,
+		prohibitMoved: true,
+		kind: 'read:channels',
+		res: s.arr(s.ref('Channel')),
+	}, p.obj({}, []), async (_ps, me, ctx) => {
+		const mutings = await ctx.channelMutingService.list({
+			requestUserId: me.id,
+		});
+		return await ctx.channelEntityService.packMany(mutings, me);
+	}),
+	'channels/my-favorites': defineEndpoint({
+		tags: ['channels', 'account'],
+		requireCredential: true,
+		kind: 'read:channels',
+		res: s.arr(s.ref('Channel')),
+	}, p.obj({}, []), async (_ps, me, ctx) => {
+		const query = ctx.channelFavoritesRepository.createQueryBuilder('favorite')
+			.andWhere('favorite.userId = :meId', { meId: me.id })
+			.leftJoinAndSelect('favorite.channel', 'channel');
+
+		const favorites = await query
+			.getMany();
+
+		return await Promise.all(favorites.map(x => ctx.channelEntityService.pack(x.channel!, me)));
+	}),
+	'channels/owned': defineEndpoint({
+		tags: ['channels', 'account'],
+		requireCredential: true,
+		kind: 'read:channels',
+		res: s.arr(s.ref('Channel')),
+	}, p.paged({}, [], 5), async (ps, me, ctx) => {
+		const query = ctx.queryService.makePaginationQuery(ctx.channelsRepository.createQueryBuilder('channel'), ps.sinceId, ps.untilId, ps.sinceDate, ps.untilDate)
+			.andWhere('channel.isArchived = FALSE')
+			.andWhere({ userId: me.id });
+
+		const channels = await query
+			.limit(ps.limit)
+			.getMany();
+
+		return await Promise.all(channels.map(x => ctx.channelEntityService.pack(x, me)));
+	}),
+	'channels/search': defineEndpoint({ tags: ['channels'], requireCredential: false, res: s.arr(s.ref('Channel')) }, p.paged({
+		query: p.str(),
+		type: p.en(['nameAndDescription', 'nameOnly'], { default: 'nameAndDescription' }),
+	}, ['query'], 5), async (ps, me, ctx) => {
+		const query = ctx.queryService.makePaginationQuery(ctx.channelsRepository.createQueryBuilder('channel'), ps.sinceId, ps.untilId, ps.sinceDate, ps.untilDate)
+			.andWhere('channel.isArchived = FALSE');
+
+		if (ps.query !== '') {
+			if (ps.type === 'nameAndDescription') {
+				query.andWhere(new Brackets(qb => {
+					qb
+						.where('channel.name ILIKE :q', { q: `%${ sqlLikeEscape(ps.query) }%` })
+						.orWhere('channel.description ILIKE :q', { q: `%${ sqlLikeEscape(ps.query) }%` });
+				}));
+			} else {
+				query.andWhere('channel.name ILIKE :q', { q: `%${ sqlLikeEscape(ps.query) }%` });
+			}
+		}
+
+		const channels = await query
+			.limit(ps.limit)
+			.getMany();
+
+		return await Promise.all(channels.map(x => ctx.channelEntityService.pack(x, me)));
+	}),
+	'channels/show': defineEndpoint({
+		tags: ['channels'],
+		requireCredential: false,
+		res: s.ref('Channel'),
+		errors: {
+			noSuchChannel: err('NO_SUCH_CHANNEL', 'No such channel.', '6f6c314b-7486-4897-8966-c04a66a02923'),
+		},
+	}, p.obj({ channelId: p.id() }, ['channelId']), async (ps, me, ctx, ext) => {
+		const channel = await ctx.channelsRepository.findOneBy({
+			id: ps.channelId,
+		});
+
+		if (channel == null) {
+			throw new ApiError(ext.errors.noSuchChannel);
+		}
+
+		return await ctx.channelEntityService.pack(channel, me, true);
+	}),
+	'channels/timeline': defineEndpointWith({
+		tags: ['notes', 'channels'],
+		requireCredential: false,
+		res: s.arr(s.ref('Note')),
+		errors: {
+			noSuchChannel: err('NO_SUCH_CHANNEL', 'No such channel.', '4d0eeeba-a02c-4c3c-9966-ef60d38d2e7f'),
+		},
+	}, p.paged({
+		channelId: p.id(),
+		allowPartial: p.bool({ default: false }),
+	}, ['channelId']), (ctx, errors) => {
+		async function getFromDb(ps: {
+			untilId: string | null,
+			sinceId: string | null,
+			limit: number,
+			channelId: string
+		}, me: MiLocalUser | null) {
+			const query = ctx.queryService.makePaginationQuery(ctx.notesRepository.createQueryBuilder('note'), ps.sinceId, ps.untilId)
+				.andWhere('note.channelId = :channelId', { channelId: ps.channelId })
+				.innerJoinAndSelect('note.user', 'user')
+				.leftJoinAndSelect('note.reply', 'reply')
+				.leftJoinAndSelect('note.renote', 'renote')
+				.leftJoinAndSelect('reply.user', 'replyUser')
+				.leftJoinAndSelect('renote.user', 'renoteUser')
+				.leftJoinAndSelect('note.channel', 'channel');
+
+			ctx.queryService.generateBaseNoteFilteringQuery(query, me);
+			if (me == null) ctx.queryService.generateUgcVisibilityQueryForVisitor(query);
+
+			if (me) {
+				const mutingChannelIds = await ctx.channelMutingService
+					.list({ requestUserId: me.id }, { idOnly: true })
+					.then(x => x.map(x => x.id).filter(x => x !== ps.channelId));
+				if (mutingChannelIds.length > 0) {
+					query.andWhere('note.channelId NOT IN (:...mutingChannelIds)', { mutingChannelIds });
+					query.andWhere(new Brackets(qb => {
+						qb.orWhere('note.renoteChannelId IS NULL');
+						qb.orWhere('note.renoteChannelId NOT IN (:...mutingChannelIds)', { mutingChannelIds });
+					}));
+				}
+			}
+
+			return await query.limit(ps.limit).getMany();
+		}
+
+		return {
+			exec: async (ps, me) => {
+				const untilId = ps.untilId ?? (ps.untilDate ? ctx.idService.gen(ps.untilDate!) : null);
+				const sinceId = ps.sinceId ?? (ps.sinceDate ? ctx.idService.gen(ps.sinceDate!) : null);
+
+				const channel = await ctx.channelsRepository.findOneBy({
+					id: ps.channelId,
+				});
+
+				if (channel == null) {
+					throw new ApiError(errors.noSuchChannel);
+				}
+
+				if (me) ctx.activeUsersChart.read(me);
+
+				if (!ctx.serverSettings.enableFanoutTimeline) {
+					return await ctx.noteEntityService.packMany(await getFromDb({ untilId, sinceId, limit: ps.limit, channelId: channel.id }, me), me);
+				}
+
+				return await ctx.fanoutTimelineEndpointService.timeline({
+					untilId,
+					sinceId,
+					limit: ps.limit,
+					allowPartial: ps.allowPartial,
+					me,
+					useDbFallback: true,
+					redisTimelines: [`channelTimeline:${channel.id}`],
+					excludePureRenotes: false,
+					ignoreAuthorChannelFromMute: true,
+					dbFallback: async (untilId, sinceId, limit) => {
+						return await getFromDb({ untilId, sinceId, limit, channelId: channel.id }, me);
+					},
+				});
+			},
+		};
+	}),
+	'channels/unfavorite': defineEndpoint({
+		tags: ['channels'],
+		requireCredential: true,
+		prohibitMoved: true,
+		kind: 'write:channels',
+		errors: {
+			noSuchChannel: err('NO_SUCH_CHANNEL', 'No such channel.', '353c68dd-131a-476c-aa99-88a345e83668'),
+		},
+	}, p.obj({ channelId: p.id() }, ['channelId']), async (ps, me, ctx, ext) => {
+		const channel = await ctx.channelsRepository.findOneBy({
+			id: ps.channelId,
+		});
+
+		if (channel == null) {
+			throw new ApiError(ext.errors.noSuchChannel);
+		}
+
+		await ctx.channelFavoritesRepository.delete({
+			userId: me.id,
+			channelId: channel.id,
+		});
+	}),
+	'channels/unfollow': defineEndpoint({
+		tags: ['channels'],
+		requireCredential: true,
+		prohibitMoved: true,
+		kind: 'write:channels',
+		errors: {
+			noSuchChannel: err('NO_SUCH_CHANNEL', 'No such channel.', '19959ee9-0153-4c51-bbd9-a98c49dc59d6'),
+		},
+	}, p.obj({ channelId: p.id() }, ['channelId']), async (ps, me, ctx, ext) => {
+		const channel = await ctx.channelsRepository.findOneBy({
+			id: ps.channelId,
+		});
+
+		if (channel == null) {
+			throw new ApiError(ext.errors.noSuchChannel);
+		}
+
+		await ctx.channelFollowingService.unfollow(me, channel);
+	}),
+	'channels/update': defineEndpoint({
+		tags: ['channels'],
+		requireCredential: true,
+		kind: 'write:channels',
+		res: s.ref('Channel'),
+		errors: {
+			noSuchChannel: err('NO_SUCH_CHANNEL', 'No such channel.', 'f9c5467f-d492-4c3c-9a8d-a70dacc86512'),
+			accessDenied: err('ACCESS_DENIED', 'You do not have edit privilege of the channel.', '1fb7cb09-d46a-4fdf-b8df-057788cce513'),
+			noSuchFile: err('NO_SUCH_FILE', 'No such file.', 'e86c14a4-0da2-4032-8df3-e737a04c7f3b'),
+		},
+	}, p.obj({
+		channelId: p.id(),
+		name: p.str({ minLength: 1, maxLength: 128 }),
+		description: p.strN({ maxLength: 2048 }),
+		bannerId: p.idN(),
+		isArchived: p.boolN(),
+		pinnedNoteIds: p.arr(p.id()),
+		color: p.str({ minLength: 1, maxLength: 16 }),
+		isSensitive: p.boolN(),
+		allowRenoteToExternal: p.boolN(),
+	}, ['channelId']), async (ps, me, ctx, ext) => {
+		const channel = await ctx.channelsRepository.findOneBy({
+			id: ps.channelId,
+		});
+
+		if (channel == null) {
+			throw new ApiError(ext.errors.noSuchChannel);
+		}
+
+		const iAmModerator = await ctx.roleService.isModerator(me);
+		if (channel.userId !== me.id && !iAmModerator) {
+			throw new ApiError(ext.errors.accessDenied);
+		}
+
+		let banner = undefined;
+		if (ps.bannerId != null) {
+			banner = await ctx.driveFilesRepository.findOneBy({
+				id: ps.bannerId,
+				userId: me.id,
+			});
+
+			if (banner == null) {
+				throw new ApiError(ext.errors.noSuchFile);
+			}
+		} else if (ps.bannerId === null) {
+			banner = null;
+		}
+
+		await ctx.channelsRepository.update(channel.id, {
+			...(ps.name !== undefined ? { name: ps.name } : {}),
+			...(ps.description !== undefined ? { description: ps.description } : {}),
+			...(ps.pinnedNoteIds !== undefined ? { pinnedNoteIds: ps.pinnedNoteIds } : {}),
+			...(ps.color !== undefined ? { color: ps.color } : {}),
+			...(typeof ps.isArchived === 'boolean' ? { isArchived: ps.isArchived } : {}),
+			...(banner ? { bannerId: banner.id } : {}),
+			...(typeof ps.isSensitive === 'boolean' ? { isSensitive: ps.isSensitive } : {}),
+			...(typeof ps.allowRenoteToExternal === 'boolean' ? { allowRenoteToExternal: ps.allowRenoteToExternal } : {}),
+		});
+
+		return await ctx.channelEntityService.pack(channel.id, me);
+	}),
+};

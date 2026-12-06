@@ -5,7 +5,7 @@
 
 import { describe, expect, test, vi } from 'vitest';
 import type { MiLocalUser } from '@/models/User.js';
-import RecommendationEndpoint from './recommendation.js';
+import { endpointRegistry } from '@/server/api/endpoint-list.js';
 
 const me = { id: 'user-id' } as MiLocalUser;
 
@@ -40,12 +40,12 @@ function createEndpoint() {
 		generateBlockQueryForUsers: vi.fn(),
 		generateBlockedUserQueryForNotes: vi.fn(),
 	};
-	const endpoint = new RecommendationEndpoint(
-		{ createQueryBuilder: vi.fn().mockReturnValue(query) } as never,
-		{ createQueryBuilder: vi.fn().mockReturnValue(followingQuery) } as never,
-		{ packMany: vi.fn().mockResolvedValue([]) } as never,
-		queryService as never,
-	);
+	const endpoint = endpointRegistry['users/recommendation'].create({
+		usersRepository: { createQueryBuilder: vi.fn().mockReturnValue(query) },
+		followingsRepository: { createQueryBuilder: vi.fn().mockReturnValue(followingQuery) },
+		userEntityService: { packMany: vi.fn().mockResolvedValue([]) },
+		queryService,
+	} as never);
 
 	return { endpoint, query, queryService };
 }

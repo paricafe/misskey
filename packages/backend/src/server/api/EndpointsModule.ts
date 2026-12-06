@@ -4,27 +4,14 @@
  */
 
 import { Module } from '@nestjs/common';
-
 import { CoreModule } from '@/core/CoreModule.js';
-import * as endpointsObject from './endpoint-list.js';
+import { BackendContextProvider } from './endpoint-context.js';
 import { GetterService } from './GetterService.js';
 import { ApiLoggerService } from './ApiLoggerService.js';
-import type { Provider } from '@nestjs/common';
-
-const endpoints = Object.entries(endpointsObject);
-const endpointProviders = endpoints.map(([path, endpoint]): Provider => ({ provide: `ep:${path}`, useClass: endpoint.default }));
 
 @Module({
-	imports: [
-		CoreModule,
-	],
-	providers: [
-		GetterService,
-		ApiLoggerService,
-		...endpointProviders,
-	],
-	exports: [
-		...endpointProviders,
-	],
+	imports: [CoreModule],
+	providers: [GetterService, ApiLoggerService, BackendContextProvider],
+	exports: [BackendContextProvider],
 })
 export class EndpointsModule {}

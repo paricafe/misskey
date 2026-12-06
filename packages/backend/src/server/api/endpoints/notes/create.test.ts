@@ -10,7 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
 import { describe, test, expect } from 'vitest';
 import { getValidator } from '../../../../../test/prelude/get-api-validator.js';
-import { paramDef } from './create.js';
+import { endpointRegistry } from '@/server/api/endpoint-list.js';
+
+const { paramDef } = endpointRegistry['notes/create'];
 
 const _filename = fileURLToPath(import.meta.url);
 const _dirname = dirname(_filename);

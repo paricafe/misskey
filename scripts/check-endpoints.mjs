@@ -4,8 +4,9 @@
  */
 
 // @ts-check
-/** Validate backend endpoint registry parity and contract invariants on changed endpoints. */
+/** Validate backend endpoint registry parity and contract invariants on domain modules. */
 
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +25,25 @@ const CAMEL_CASE_RE = /^[a-z][a-zA-Z0-9]*$/;
 const SCREAMING_SNAKE_RE = /^[A-Z][A-Z0-9_]*$/;
 const ASCII_PRINTABLE_RE = /^[\x20-\x7e]+$/;
 const ID_KEY_RE = /^(?:id|.+Ids?)$/;
+
+const DSL_RES_EXPLICIT_FLAGS = new Set([
+	'str', 'strN', 'strO', 'strON',
+	'id', 'idN', 'idO', 'idON',
+	'url', 'urlN', 'urlO', 'urlON',
+	'date', 'dateN', 'dateO', 'dateON',
+	'bool', 'boolN', 'boolO', 'boolON',
+	'int', 'intN', 'intO', 'intON',
+	'num', 'numN', 'numO', 'numON',
+	'any',
+	'ref', 'refN', 'refO', 'refON',
+	'arr', 'arrN', 'arrO', 'arrON',
+	'obj', 'objN', 'objO', 'objON',
+	'en', 'enN', 'enO', 'enON',
+	'rec', 'recO',
+]);
+const DSL_RES_OBJ = new Set(['obj', 'objN', 'objO', 'objON', 'bareObj']);
+const DSL_RES_ARR = new Set(['arr', 'arrN', 'arrO', 'arrON', 'bareArr']);
+const DSL_RES_REC = new Set(['rec', 'recO']);
 
 /**
  * @param {string} dir
@@ -48,30 +68,100 @@ export function listEndpointFiles(dir, root = dir) {
 }
 
 /**
+ * Parse domain module imports and spreads from `endpoint-list.ts`.
  * @param {string} sourceText
- * @returns {{ exported: Array<{ name: string, target: string }>, errors: string[] }}
+ * @returns {{ exported: Array<{ name: string, target: string, ident: string }>, errors: string[] }}
  */
 export function parseEndpointList(sourceText) {
 	const sf = ts.createSourceFile('endpoint-list.ts', sourceText, ts.ScriptTarget.Latest, true);
-	/** @type {Array<{ name: string, target: string }>} */
+	/** @type {Map<string, string>} */
+	const importedByIdent = new Map();
+	/** @type {Array<{ name: string, target: string, ident: string }>} */
 	const exported = [];
 	/** @type {string[]} */
 	const errors = [];
 
 	for (const stmt of sf.statements) {
-		if (!ts.isExportDeclaration(stmt)) continue;
-		if (!stmt.moduleSpecifier || !ts.isStringLiteral(stmt.moduleSpecifier)) continue;
-		const modulePath = stmt.moduleSpecifier.text;
-		if (!stmt.exportClause || !ts.isNamespaceExport(stmt.exportClause)) {
-			errors.push(`endpoint-list.ts: unexpected export shape for ${modulePath}`);
+		if (ts.isImportDeclaration(stmt) && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
+			const modulePath = stmt.moduleSpecifier.text;
+			const clause = stmt.importClause;
+			if (!clause || clause.isTypeOnly || !clause.namedBindings || !ts.isNamedImports(clause.namedBindings)) continue;
+			if (!modulePath.startsWith('./endpoints/') || !modulePath.endsWith('.js')) continue;
+			for (const el of clause.namedBindings.elements) {
+				if (el.isTypeOnly) continue;
+				importedByIdent.set(el.name.text, modulePath);
+			}
 			continue;
 		}
-		const exportName = ts.isStringLiteral(stmt.exportClause.name) || ts.isIdentifier(stmt.exportClause.name)
-			? stmt.exportClause.name.text
-			: stmt.exportClause.name.getText(sf);
-		exported.push({ name: exportName, target: modulePath });
+
+		if (ts.isVariableStatement(stmt)) {
+			for (const decl of stmt.declarationList.declarations) {
+				if (!ts.isIdentifier(decl.name) || decl.name.text !== 'endpointRegistry') continue;
+				const init = unwrapExpression(decl.initializer);
+				if (!init || !ts.isObjectLiteralExpression(init)) {
+					errors.push('endpoint-list.ts: endpointRegistry must be an object literal');
+					continue;
+				}
+				for (const prop of init.properties) {
+					if (!ts.isSpreadAssignment(prop) || !ts.isIdentifier(prop.expression)) {
+						errors.push(`endpoint-list.ts: unexpected property in endpointRegistry: ${prop.getText(sf)}`);
+						continue;
+					}
+					const ident = prop.expression.text;
+					const target = importedByIdent.get(ident);
+					if (!target) {
+						errors.push(`endpoint-list.ts: spread '${ident}' has no matching ./endpoints/*.js import`);
+						continue;
+					}
+					const name = target.slice('./endpoints/'.length, -'.js'.length);
+					exported.push({ name, target, ident });
+				}
+			}
+		}
+	}
+
+	if (exported.length === 0 && errors.length === 0) {
+		errors.push('endpoint-list.ts: missing endpointRegistry export');
 	}
 	return { exported, errors };
+}
+
+/**
+ * @param {string} sourceText
+ * @param {string} filePath
+ * @returns {Array<{ name: string, metaExpr?: ts.Expression, paramDefExpr?: ts.Expression, isChart: boolean, sf: ts.SourceFile }>}
+ */
+function parseDomainEndpoints(sourceText, filePath = 'domain.ts') {
+	const sf = ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.Latest, true);
+	/** @type {Array<{ name: string, metaExpr?: ts.Expression, paramDefExpr?: ts.Expression, isChart: boolean, sf: ts.SourceFile }>} */
+	const defs = [];
+
+	for (const stmt of sf.statements) {
+		if (!ts.isVariableStatement(stmt) || !stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
+		for (const decl of stmt.declarationList.declarations) {
+			const obj = unwrapExpression(decl.initializer);
+			if (!obj || !ts.isObjectLiteralExpression(obj)) continue;
+			for (const prop of obj.properties) {
+				if (!ts.isPropertyAssignment(prop)) continue;
+				const epName = propNameText(prop.name, sf);
+				const call = unwrapExpression(prop.initializer);
+				if (!call || !ts.isCallExpression(call) || !ts.isIdentifier(call.expression)) continue;
+				const fn = call.expression.text;
+				if (fn === 'defineEndpoint' || fn === 'defineEndpointWith') {
+					defs.push({
+						name: epName,
+						metaExpr: call.arguments[0],
+						paramDefExpr: call.arguments[1],
+						isChart: false,
+						sf,
+					});
+				} else if (fn === 'chartEndpoint') {
+					defs.push({ name: epName, isChart: true, sf });
+				}
+			}
+		}
+	}
+	return defs;
 }
 
 /**
@@ -85,32 +175,71 @@ export function checkEndpointRegistry(endpointsDir, endpointListPath) {
 
 	const fileSet = new Set(files);
 	/** @type {Map<string, number>} */
-	const exportCounts = new Map();
+	const moduleCounts = new Map();
+	/** @type {Map<string, string[]>} */
+	const endpointOwners = new Map();
 
 	for (const entry of exported) {
-		exportCounts.set(entry.name, (exportCounts.get(entry.name) ?? 0) + 1);
+		moduleCounts.set(entry.name, (moduleCounts.get(entry.name) ?? 0) + 1);
 		const expectedTarget = `./endpoints/${entry.name}.js`;
 		if (entry.target !== expectedTarget) {
 			errors.push(`endpoint-list.ts: '${entry.name}' points to '${entry.target}', expected '${expectedTarget}'`);
 		}
 		if (!fileSet.has(entry.name)) {
-			errors.push(`endpoint-list.ts: registered endpoint '${entry.name}' has no file ${ENDPOINTS_DIR_REL}/${entry.name}.ts`);
+			errors.push(`endpoint-list.ts: registered module '${entry.name}' has no file ${ENDPOINTS_DIR_REL}/${entry.name}.ts`);
+			continue;
+		}
+		const modText = readFileSync(resolve(endpointsDir, `${entry.name}.ts`), 'utf8');
+		for (const ep of parseDomainEndpoints(modText, `${entry.name}.ts`)) {
+			const owners = endpointOwners.get(ep.name) ?? [];
+			owners.push(`${entry.name}.ts`);
+			endpointOwners.set(ep.name, owners);
 		}
 	}
 
-	for (const [name, count] of exportCounts.entries()) {
+	for (const [name, count] of moduleCounts.entries()) {
 		if (count > 1) {
-			errors.push(`endpoint-list.ts: duplicate registration '${name}' (${count} times)`);
+			errors.push(`endpoint-list.ts: duplicate module registration '${name}' (${count} times)`);
 		}
 	}
 
 	for (const fileName of files) {
-		if (!exportCounts.has(fileName)) {
+		if (!moduleCounts.has(fileName)) {
 			errors.push(`endpoint-list.ts: missing registration for ${ENDPOINTS_DIR_REL}/${fileName}.ts`);
 		}
 	}
 
+	for (const [epName, owners] of endpointOwners.entries()) {
+		if (owners.length > 1) {
+			errors.push(`endpoint-list.ts: duplicate endpoint '${epName}' across ${owners.join(', ')}`);
+		}
+	}
+
 	return errors;
+}
+
+/**
+ * @param {string} endpointsDir
+ * @param {string} endpointListPath
+ * @returns {string[]}
+ */
+function collectRegisteredEndpointNames(endpointsDir, endpointListPath) {
+	const { exported } = parseEndpointList(readFileSync(endpointListPath, 'utf8'));
+	/** @type {string[]} */
+	const names = [];
+	const seen = new Set();
+	for (const entry of exported) {
+		const modPath = resolve(endpointsDir, `${entry.name}.ts`);
+		if (!existsSync(modPath)) continue;
+		const modText = readFileSync(modPath, 'utf8');
+		for (const ep of parseDomainEndpoints(modText, `${entry.name}.ts`)) {
+			if (!seen.has(ep.name)) {
+				seen.add(ep.name);
+				names.push(ep.name);
+			}
+		}
+	}
+	return names.sort();
 }
 
 /**
@@ -166,40 +295,58 @@ function readStringLiteral(expr) {
 }
 
 /**
+ * @param {ts.Expression | undefined} expr
+ * @param {ts.SourceFile} sf
+ * @returns {{ code: string | null, message: string | null, id: string | null } | null}
+ */
+function readErrorFields(expr, sf) {
+	const inner = unwrapExpression(expr);
+	if (!inner) return null;
+	if (ts.isCallExpression(inner) && ts.isIdentifier(inner.expression) && inner.expression.text === 'err') {
+		return {
+			code: readStringLiteral(inner.arguments[0]),
+			message: readStringLiteral(inner.arguments[1]),
+			id: readStringLiteral(inner.arguments[2]),
+		};
+	}
+	if (ts.isObjectLiteralExpression(inner)) {
+		const fields = getObjectProps(inner, sf);
+		return {
+			code: readStringLiteral(fields.get('code')),
+			message: readStringLiteral(fields.get('message')),
+			id: readStringLiteral(fields.get('id')),
+		};
+	}
+	return null;
+}
+
+/**
  * @param {string} sourceText
  * @param {string} filePath
- * @returns {Array<{ key: string, id: string, code: string | null, message: string | null }>}
+ * @returns {Array<{ endpointName: string, key: string, id: string, code: string | null, message: string | null }>}
  */
 export function extractErrorEntries(sourceText, filePath = 'endpoint.ts') {
-	const sf = ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.Latest, true);
-	/** @type {Array<{ key: string, id: string, code: string | null, message: string | null }>} */
+	/** @type {Array<{ endpointName: string, key: string, id: string, code: string | null, message: string | null }>} */
 	const out = [];
 
-	for (const stmt of sf.statements) {
-		if (!ts.isVariableStatement(stmt)) continue;
-		for (const decl of stmt.declarationList.declarations) {
-			if (!ts.isIdentifier(decl.name) || decl.name.text !== 'meta') continue;
-			const metaObj = unwrapExpression(decl.initializer);
-			if (!metaObj || !ts.isObjectLiteralExpression(metaObj)) continue;
-			const errorsExpr = getObjectProps(metaObj, sf).get('errors');
-			const errorsObj = unwrapExpression(errorsExpr);
-			if (!errorsObj || !ts.isObjectLiteralExpression(errorsObj)) continue;
+	for (const def of parseDomainEndpoints(sourceText, filePath)) {
+		const metaObj = unwrapExpression(def.metaExpr);
+		if (!metaObj || !ts.isObjectLiteralExpression(metaObj)) continue;
+		const errorsObj = unwrapExpression(getObjectProps(metaObj, def.sf).get('errors'));
+		if (!errorsObj || !ts.isObjectLiteralExpression(errorsObj)) continue;
 
-			for (const errProp of errorsObj.properties) {
-				if (!ts.isPropertyAssignment(errProp)) continue;
-				const errKey = propNameText(errProp.name, sf);
-				const errVal = unwrapExpression(errProp.initializer);
-				if (!errVal || !ts.isObjectLiteralExpression(errVal)) continue;
-				const fields = getObjectProps(errVal, sf);
-				const id = readStringLiteral(fields.get('id'));
-				if (id !== null) {
-					out.push({
-						key: errKey,
-						id,
-						code: readStringLiteral(fields.get('code')),
-						message: readStringLiteral(fields.get('message')),
-					});
-				}
+		for (const errProp of errorsObj.properties) {
+			if (!ts.isPropertyAssignment(errProp)) continue;
+			const errKey = propNameText(errProp.name, def.sf);
+			const parsed = readErrorFields(errProp.initializer, def.sf);
+			if (parsed && parsed.id !== null) {
+				out.push({
+					endpointName: def.name,
+					key: errKey,
+					id: parsed.id,
+					code: parsed.code,
+					message: parsed.message,
+				});
 			}
 		}
 	}
@@ -207,13 +354,52 @@ export function extractErrorEntries(sourceText, filePath = 'endpoint.ts') {
 }
 
 /**
- * @param {ts.ObjectLiteralExpression} schemaObj
+ * @param {ts.Expression | undefined} expr
+ * @returns {string | null}
+ */
+function getSchemaDslCallName(expr) {
+	const inner = unwrapExpression(expr);
+	if (!inner || !ts.isCallExpression(inner) || !ts.isPropertyAccessExpression(inner.expression)) return null;
+	if (!ts.isIdentifier(inner.expression.expression)) return null;
+	return `${inner.expression.expression.text}.${inner.expression.name.text}`;
+}
+
+/**
+ * @param {ts.Expression | undefined} schemaExpr
  * @param {ts.SourceFile} sf
  * @param {string} pathLabel
  * @param {string[]} errors
  */
-function checkResSchemaNode(schemaObj, sf, pathLabel, errors) {
-	const props = getObjectProps(schemaObj, sf);
+function checkResSchemaExpr(schemaExpr, sf, pathLabel, errors) {
+	const inner = unwrapExpression(schemaExpr);
+	if (!inner) return;
+
+	const dslName = getSchemaDslCallName(inner);
+	if (dslName && dslName.startsWith('s.') && ts.isCallExpression(inner)) {
+		const method = dslName.slice(2);
+		if (!DSL_RES_EXPLICIT_FLAGS.has(method)) {
+			errors.push(`${pathLabel}: meta.res node is missing explicit \`optional\``);
+			errors.push(`${pathLabel}: meta.res node is missing explicit \`nullable\``);
+		}
+		if (DSL_RES_OBJ.has(method)) {
+			const propsObj = unwrapExpression(inner.arguments[0]);
+			if (propsObj && ts.isObjectLiteralExpression(propsObj)) {
+				for (const prop of propsObj.properties) {
+					if (!ts.isPropertyAssignment(prop)) continue;
+					const key = propNameText(prop.name, sf);
+					checkResSchemaExpr(prop.initializer, sf, `${pathLabel}.properties.${key}`, errors);
+				}
+			}
+		} else if (DSL_RES_ARR.has(method)) {
+			checkResSchemaExpr(inner.arguments[0], sf, `${pathLabel}.items`, errors);
+		} else if (DSL_RES_REC.has(method)) {
+			checkResSchemaExpr(inner.arguments[0], sf, `${pathLabel}.additionalProperties`, errors);
+		}
+		return;
+	}
+
+	if (!ts.isObjectLiteralExpression(inner)) return;
+	const props = getObjectProps(inner, sf);
 	if (!props.has('optional')) {
 		errors.push(`${pathLabel}: meta.res node is missing explicit \`optional\``);
 	}
@@ -229,16 +415,13 @@ function checkResSchemaNode(schemaObj, sf, pathLabel, errors) {
 		for (const prop of nestedPropsExpr.properties) {
 			if (!ts.isPropertyAssignment(prop)) continue;
 			const key = propNameText(prop.name, sf);
-			const child = unwrapExpression(prop.initializer);
-			if (child && ts.isObjectLiteralExpression(child)) {
-				checkResSchemaNode(child, sf, `${pathLabel}.properties.${key}`, errors);
-			}
+			checkResSchemaExpr(prop.initializer, sf, `${pathLabel}.properties.${key}`, errors);
 		}
 	}
 
 	const itemsExpr = unwrapExpression(props.get('items'));
-	if (itemsExpr && ts.isObjectLiteralExpression(itemsExpr)) {
-		checkResSchemaNode(itemsExpr, sf, `${pathLabel}.items`, errors);
+	if (itemsExpr) {
+		checkResSchemaExpr(itemsExpr, sf, `${pathLabel}.items`, errors);
 	}
 }
 
@@ -258,73 +441,131 @@ function readTypeValues(typeExpr) {
 }
 
 /**
+ * @param {ts.Expression | undefined} schemaExpr
+ * @param {ts.SourceFile} sf
+ * @param {string} label
+ * @param {string[]} errors
+ */
+function checkParamDefExpr(schemaExpr, sf, label, errors) {
+	const inner = unwrapExpression(schemaExpr);
+	if (!inner) return;
+
+	if (ts.isCallExpression(inner)) {
+		const dslName = getSchemaDslCallName(inner);
+		if (dslName === 'p.obj' || dslName === 'p.paged') {
+			const propsObj = unwrapExpression(inner.arguments[0]);
+			if (propsObj && ts.isObjectLiteralExpression(propsObj)) {
+				checkParamProperties(propsObj, sf, label, errors);
+			}
+		}
+		return;
+	}
+
+	if (!ts.isObjectLiteralExpression(inner)) return;
+	const paramProps = getObjectProps(inner, sf);
+	const propsObj = unwrapExpression(paramProps.get('properties'));
+	if (propsObj && ts.isObjectLiteralExpression(propsObj)) {
+		checkParamProperties(propsObj, sf, label, errors);
+	}
+	for (const comboKey of ['allOf', 'anyOf', 'oneOf']) {
+		const comboExpr = unwrapExpression(paramProps.get(comboKey));
+		if (comboExpr && ts.isArrayLiteralExpression(comboExpr)) {
+			for (const el of comboExpr.elements) {
+				checkParamDefExpr(el, sf, label, errors);
+			}
+		}
+	}
+}
+
+/**
+ * @param {ts.ObjectLiteralExpression} propsObj
+ * @param {ts.SourceFile} sf
+ * @param {string} label
+ * @param {string[]} errors
+ */
+function checkParamProperties(propsObj, sf, label, errors) {
+	for (const p of propsObj.properties) {
+		if (!ts.isPropertyAssignment(p)) continue;
+		const key = propNameText(p.name, sf);
+		if (!ID_KEY_RE.test(key)) continue;
+		const schemaVal = unwrapExpression(p.initializer);
+		if (!schemaVal) continue;
+
+		const dslName = getSchemaDslCallName(schemaVal);
+		if (dslName === 'p.id' || dslName === 'p.idN') continue;
+		if (dslName === 'p.str' || dslName === 'p.strN') {
+			errors.push(`${label}: paramDef.properties.${key} must specify \`format: 'misskey:id'\``);
+			continue;
+		}
+		if ((dslName === 'p.arr' || dslName === 'p.arrN') && ts.isCallExpression(schemaVal)) {
+			const itemDsl = getSchemaDslCallName(schemaVal.arguments[0]);
+			if (itemDsl === 'p.id' || itemDsl === 'p.idN') continue;
+			if (itemDsl === 'p.str' || itemDsl === 'p.strN') {
+				errors.push(`${label}: paramDef.properties.${key}.items must specify \`format: 'misskey:id'\``);
+				continue;
+			}
+			const itemObj = unwrapExpression(schemaVal.arguments[0]);
+			if (itemObj && ts.isObjectLiteralExpression(itemObj)) {
+				const itemFields = getObjectProps(itemObj, sf);
+				if (readTypeValues(itemFields.get('type')).includes('string') && readStringLiteral(itemFields.get('format')) !== 'misskey:id') {
+					errors.push(`${label}: paramDef.properties.${key}.items must specify \`format: 'misskey:id'\``);
+				}
+			}
+			continue;
+		}
+
+		if (!ts.isObjectLiteralExpression(schemaVal)) continue;
+		const fields = getObjectProps(schemaVal, sf);
+		const types = readTypeValues(fields.get('type'));
+
+		if (types.includes('string')) {
+			if (readStringLiteral(fields.get('format')) !== 'misskey:id') {
+				errors.push(`${label}: paramDef.properties.${key} must specify \`format: 'misskey:id'\``);
+			}
+		} else if (types.includes('array')) {
+			const itemDsl = getSchemaDslCallName(fields.get('items'));
+			if (itemDsl === 'p.id' || itemDsl === 'p.idN') continue;
+			if (itemDsl === 'p.str' || itemDsl === 'p.strN') {
+				errors.push(`${label}: paramDef.properties.${key}.items must specify \`format: 'misskey:id'\``);
+				continue;
+			}
+			const itemsObj = unwrapExpression(fields.get('items'));
+			if (itemsObj && ts.isObjectLiteralExpression(itemsObj)) {
+				const itemFields = getObjectProps(itemsObj, sf);
+				if (readTypeValues(itemFields.get('type')).includes('string') && readStringLiteral(itemFields.get('format')) !== 'misskey:id') {
+					errors.push(`${label}: paramDef.properties.${key}.items must specify \`format: 'misskey:id'\``);
+				}
+			}
+		}
+	}
+}
+
+/**
+ * Inspect endpoint metadata, errors, and paramDef contracts in a domain module.
  * @param {string} filePath
  * @param {string} sourceText
  * @param {Map<string, string[]>} allErrorIdOwners
+ * @param {{ endpointFilter?: Set<string> }} [options]
  * @returns {string[]}
  */
-export function inspectEndpointSource(filePath, sourceText, allErrorIdOwners = new Map()) {
-	const sf = ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.Latest, true);
+export function inspectEndpointSource(filePath, sourceText, allErrorIdOwners = new Map(), options = {}) {
 	/** @type {string[]} */
 	const errors = [];
+	const defs = parseDomainEndpoints(sourceText, filePath);
 
-	/** @type {ts.Expression | undefined} */
-	let metaInit;
-	/** @type {ts.Expression | undefined} */
-	let paramDefInit;
-	let hasDefaultEndpointClass = false;
-	let hasInjectableDecorator = false;
+	for (const def of defs) {
+		if (options.endpointFilter && !options.endpointFilter.has(def.name)) continue;
+		if (def.isChart) continue;
+		const label = `${filePath}#${def.name}`;
 
-	for (const stmt of sf.statements) {
-		if (ts.isVariableStatement(stmt) && stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) {
-			for (const decl of stmt.declarationList.declarations) {
-				if (ts.isIdentifier(decl.name) && decl.name.text === 'meta') metaInit = decl.initializer;
-				if (ts.isIdentifier(decl.name) && decl.name.text === 'paramDef') paramDefInit = decl.initializer;
-			}
-		}
-
-		if (ts.isClassDeclaration(stmt)) {
-			const mods = stmt.modifiers ?? [];
-			const isDefaultExport = mods.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
-				&& mods.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword);
-			const extendsEndpoint = stmt.heritageClauses?.some((hc) =>
-				hc.token === ts.SyntaxKind.ExtendsKeyword
-				&& hc.types.some((t) => t.expression.getText(sf) === 'Endpoint'),
-			) ?? false;
-
-			if (isDefaultExport && extendsEndpoint) {
-				hasDefaultEndpointClass = true;
-				hasInjectableDecorator = mods.some((m) => {
-					if (!ts.isDecorator(m)) return false;
-					const expr = m.expression;
-					return ts.isCallExpression(expr) && expr.expression.getText(sf) === 'Injectable';
-				});
-			}
-		}
-	}
-
-	if (!metaInit) {
-		errors.push(`${filePath}: missing \`export const meta\``);
-	}
-	if (!paramDefInit) {
-		errors.push(`${filePath}: missing \`export const paramDef\``);
-	}
-	if (!hasDefaultEndpointClass) {
-		errors.push(`${filePath}: missing \`export default class extends Endpoint\``);
-	} else if (!hasInjectableDecorator) {
-		errors.push(`${filePath}: default Endpoint class must have \`@Injectable()\` decorator`);
-	}
-
-	if (metaInit) {
-		const metaObj = unwrapExpression(metaInit);
+		const metaObj = unwrapExpression(def.metaExpr);
 		if (!metaObj || !ts.isObjectLiteralExpression(metaObj)) {
-			errors.push(`${filePath}: meta must be an object literal`);
+			errors.push(`${label}: meta must be an object literal`);
 		} else {
-			const metaProps = getObjectProps(metaObj, sf);
-
-			const resObj = unwrapExpression(metaProps.get('res'));
-			if (resObj && ts.isObjectLiteralExpression(resObj)) {
-				checkResSchemaNode(resObj, sf, `${filePath} (meta.res)`, errors);
+			const metaProps = getObjectProps(metaObj, def.sf);
+			const resExpr = unwrapExpression(metaProps.get('res'));
+			if (resExpr) {
+				checkResSchemaExpr(resExpr, def.sf, `${label} (meta.res)`, errors);
 			}
 
 			const errorsObj = unwrapExpression(metaProps.get('errors'));
@@ -333,77 +574,38 @@ export function inspectEndpointSource(filePath, sourceText, allErrorIdOwners = n
 				const localIds = new Set();
 				for (const errProp of errorsObj.properties) {
 					if (!ts.isPropertyAssignment(errProp)) continue;
-					const errKey = propNameText(errProp.name, sf);
+					const errKey = propNameText(errProp.name, def.sf);
 					if (!CAMEL_CASE_RE.test(errKey)) {
-						errors.push(`${filePath}: meta.errors.${errKey} key must be camelCase`);
+						errors.push(`${label}: meta.errors.${errKey} key must be camelCase`);
 					}
-					const errVal = unwrapExpression(errProp.initializer);
-					if (!errVal || !ts.isObjectLiteralExpression(errVal)) continue;
-					const fields = getObjectProps(errVal, sf);
-					const code = readStringLiteral(fields.get('code'));
-					const id = readStringLiteral(fields.get('id'));
-					const message = readStringLiteral(fields.get('message'));
+					const parsed = readErrorFields(errProp.initializer, def.sf);
+					if (!parsed) continue;
+					const { code, id, message } = parsed;
 
 					if (code === null || !SCREAMING_SNAKE_RE.test(code)) {
-						errors.push(`${filePath}: meta.errors.${errKey}.code (${String(code)}) must be SCREAMING_SNAKE_CASE`);
+						errors.push(`${label}: meta.errors.${errKey}.code (${String(code)}) must be SCREAMING_SNAKE_CASE`);
 					}
 					if (id === null || !UUID_V4_RE.test(id)) {
-						errors.push(`${filePath}: meta.errors.${errKey}.id (${String(id)}) must be a valid UUID v4`);
+						errors.push(`${label}: meta.errors.${errKey}.id (${String(id)}) must be a valid UUID v4`);
 					} else {
 						if (localIds.has(id.toLowerCase())) {
-							errors.push(`${filePath}: duplicate error UUID ${id} within endpoint`);
+							errors.push(`${label}: duplicate error UUID ${id} within endpoint`);
 						}
 						localIds.add(id.toLowerCase());
 						const owners = allErrorIdOwners.get(id.toLowerCase()) ?? [];
-						const otherOwners = owners.filter((o) => o !== filePath);
+						const otherOwners = owners.filter((o) => o !== def.name && o !== label);
 						if (otherOwners.length > 0) {
-							errors.push(`${filePath}: meta.errors.${errKey}.id (${id}) collides with ${otherOwners.join(', ')}`);
+							errors.push(`${label}: meta.errors.${errKey}.id (${id}) collides with ${otherOwners.join(', ')}`);
 						}
 					}
 					if (message === null || message.trim() === '' || !ASCII_PRINTABLE_RE.test(message)) {
-						errors.push(`${filePath}: meta.errors.${errKey}.message must be non-empty ASCII English`);
+						errors.push(`${label}: meta.errors.${errKey}.message must be non-empty ASCII English`);
 					}
 				}
 			}
 		}
-	}
 
-	if (paramDefInit) {
-		const paramObj = unwrapExpression(paramDefInit);
-		if (paramObj && ts.isObjectLiteralExpression(paramObj)) {
-			const paramProps = getObjectProps(paramObj, sf);
-			const propsObj = unwrapExpression(paramProps.get('properties'));
-			if (propsObj && ts.isObjectLiteralExpression(propsObj)) {
-				for (const p of propsObj.properties) {
-					if (!ts.isPropertyAssignment(p)) continue;
-					const key = propNameText(p.name, sf);
-					if (!ID_KEY_RE.test(key)) continue;
-					const schemaVal = unwrapExpression(p.initializer);
-					if (!schemaVal || !ts.isObjectLiteralExpression(schemaVal)) continue;
-					const fields = getObjectProps(schemaVal, sf);
-					const types = readTypeValues(fields.get('type'));
-
-					if (types.includes('string')) {
-						const fmt = readStringLiteral(fields.get('format'));
-						if (fmt !== 'misskey:id') {
-							errors.push(`${filePath}: paramDef.properties.${key} must specify \`format: 'misskey:id'\``);
-						}
-					} else if (types.includes('array')) {
-						const itemsObj = unwrapExpression(fields.get('items'));
-						if (itemsObj && ts.isObjectLiteralExpression(itemsObj)) {
-							const itemFields = getObjectProps(itemsObj, sf);
-							const itemTypes = readTypeValues(itemFields.get('type'));
-							if (itemTypes.includes('string')) {
-								const fmt = readStringLiteral(itemFields.get('format'));
-								if (fmt !== 'misskey:id') {
-									errors.push(`${filePath}: paramDef.properties.${key}.items must specify \`format: 'misskey:id'\``);
-								}
-							}
-						}
-					}
-				}
-			}
-		}
+		checkParamDefExpr(def.paramDefExpr, def.sf, label, errors);
 	}
 
 	return errors;
@@ -463,7 +665,7 @@ export function checkMisskeyJsAutogenParity(
 	}
 
 	for (const epName of changedEndpointNames) {
-		if (!mjsSet.has(epName)) continue; // already reported above
+		if (!mjsSet.has(epName)) continue;
 		const operationId = `${epName.replaceAll('/', '___')}:`;
 		if (!misskeyJsTypesText.includes(operationId)) {
 			errors.push(
@@ -482,11 +684,28 @@ export function checkMisskeyJsAutogenParity(
 }
 
 /**
+ * @param {string} ref
+ * @param {string} relPath
+ * @returns {string | null}
+ */
+function gitShowFile(ref, relPath) {
+	try {
+		return execFileSync('git', ['show', `${ref}:${relPath}`], {
+			maxBuffer: 16 * 1024 * 1024,
+			stdio: ['ignore', 'pipe', 'ignore'],
+			encoding: 'utf8',
+		});
+	} catch {
+		return null;
+	}
+}
+
+/**
  * @param {string} repoRoot
  * @param {string} base
  * @returns {string[]}
  */
-function listChangedEndpoints(repoRoot, base) {
+function listChangedModuleFiles(repoRoot, base) {
 	const changed = new Set([
 		...gitPaths(['diff', '--name-only', '--diff-filter=d', '-z', `${base}...HEAD`]),
 		...gitPaths(['diff', '--name-only', '--diff-filter=d', '-z', 'HEAD']),
@@ -510,17 +729,32 @@ function collectAllErrorIds(repoRoot) {
 	/** @type {Map<string, string[]>} */
 	const idOwners = new Map();
 	const endpointsDir = resolve(repoRoot, ENDPOINTS_DIR_REL);
-	for (const epName of listEndpointFiles(endpointsDir)) {
-		const relPath = posix.join(ENDPOINTS_DIR_REL, `${epName}.ts`);
+	for (const modName of listEndpointFiles(endpointsDir)) {
+		const relPath = posix.join(ENDPOINTS_DIR_REL, `${modName}.ts`);
 		const text = readFileSync(resolve(repoRoot, relPath), 'utf8');
 		for (const entry of extractErrorEntries(text, relPath)) {
 			const lower = entry.id.toLowerCase();
 			const list = idOwners.get(lower) ?? [];
-			list.push(relPath);
+			list.push(entry.endpointName);
 			idOwners.set(lower, list);
 		}
 	}
 	return idOwners;
+}
+
+/**
+ * @param {string} text
+ * @returns {Map<string, string>}
+ */
+function contractFingerprints(text) {
+	/** @type {Map<string, string>} */
+	const map = new Map();
+	for (const def of parseDomainEndpoints(text)) {
+		const m = def.metaExpr ? def.metaExpr.getText(def.sf).replace(/\s+/g, ' ') : '';
+		const p = def.paramDefExpr ? def.paramDefExpr.getText(def.sf).replace(/\s+/g, ' ') : '';
+		map.set(def.name, `${m}|${p}`);
+	}
+	return map;
 }
 
 /**
@@ -548,39 +782,61 @@ function main() {
 	process.chdir(repoRoot);
 
 	const base = baseRef !== null ? gitMergeBase(baseRef) : findClosestMergeBase(DEFAULT_INTEGRATION_REFS);
-	const registryErrors = checkEndpointRegistry(
-		resolve(repoRoot, ENDPOINTS_DIR_REL),
-		resolve(repoRoot, ENDPOINT_LIST_REL),
-	);
+	const endpointsDir = resolve(repoRoot, ENDPOINTS_DIR_REL);
+	const endpointListPath = resolve(repoRoot, ENDPOINT_LIST_REL);
 
-	const changedEndpoints = listChangedEndpoints(repoRoot, base);
-	const contractErrors = [];
-	if (changedEndpoints.length > 0) {
-		const allErrorIds = collectAllErrorIds(repoRoot);
-		for (const relPath of changedEndpoints) {
-			const text = readFileSync(resolve(repoRoot, relPath), 'utf8');
-			contractErrors.push(...inspectEndpointSource(relPath, text, allErrorIds));
+	const registryErrors = checkEndpointRegistry(endpointsDir, endpointListPath);
+	const registeredNames = collectRegisteredEndpointNames(endpointsDir, endpointListPath);
+
+	const baseMjsText = gitShowFile(base, MISSKEY_JS_ENDPOINT_REL) ?? '';
+	const baseEndpointSet = new Set(parseMisskeyJsEndpoints(baseMjsText));
+	const baseListText = gitShowFile(base, ENDPOINT_LIST_REL) ?? '';
+	const baseUsedDomainModules = baseListText.includes('endpointRegistry');
+
+	const changedFiles = listChangedModuleFiles(repoRoot, base);
+	/** @type {Set<string>} */
+	const endpointsToInspect = new Set();
+	/** @type {string[]} */
+	const changedEndpointNames = [];
+	let existingContractModified = false;
+
+	for (const relPath of changedFiles) {
+		const text = readFileSync(resolve(repoRoot, relPath), 'utf8');
+		const baseText = baseUsedDomainModules ? gitShowFile(base, relPath) : null;
+		const baseContracts = baseText ? contractFingerprints(baseText) : new Map();
+		for (const def of parseDomainEndpoints(text, relPath)) {
+			const isNew = !baseEndpointSet.has(def.name);
+			if (isNew) {
+				endpointsToInspect.add(def.name);
+				changedEndpointNames.push(def.name);
+				continue;
+			}
+			if (baseText !== null) {
+				const curFp = `${def.metaExpr ? def.metaExpr.getText(def.sf).replace(/\s+/g, ' ') : ''}|${def.paramDefExpr ? def.paramDefExpr.getText(def.sf).replace(/\s+/g, ' ') : ''}`;
+				if (baseContracts.get(def.name) !== curFp) {
+					endpointsToInspect.add(def.name);
+					changedEndpointNames.push(def.name);
+					existingContractModified = true;
+				}
+			}
 		}
 	}
 
-	const registeredNames = parseEndpointList(readFileSync(resolve(repoRoot, ENDPOINT_LIST_REL), 'utf8')).exported.map((e) => e.name);
+	const contractErrors = [];
+	if (endpointsToInspect.size > 0) {
+		const allErrorIds = collectAllErrorIds(repoRoot);
+		for (const relPath of changedFiles) {
+			const text = readFileSync(resolve(repoRoot, relPath), 'utf8');
+			contractErrors.push(...inspectEndpointSource(relPath, text, allErrorIds, { endpointFilter: endpointsToInspect }));
+		}
+	}
+
 	const allChangedFiles = [
 		...gitPaths(['diff', '--name-only', '-z', `${base}...HEAD`]),
 		...gitPaths(['diff', '--name-only', '-z', 'HEAD']),
 		...gitPaths(['ls-files', '--others', '--exclude-standard', '-z']),
 	];
 	const hasAutogenDiff = allChangedFiles.some((f) => f.startsWith(MISSKEY_JS_AUTOGEN_DIR_REL));
-	const changedEndpointNames = changedEndpoints.map((p) => p.slice(ENDPOINTS_DIR_REL.length + 1, -3));
-	const trackedExistingEndpointModified = changedEndpoints.some((relPath) => {
-		const added = new Set([
-			...gitPaths(['diff', '--name-only', '--diff-filter=A', '-z', `${base}...HEAD`]),
-			...gitPaths(['diff', '--name-only', '--diff-filter=A', '-z', 'HEAD']),
-			...gitPaths(['ls-files', '--others', '--exclude-standard', '-z']),
-		]);
-		if (added.has(relPath)) return false;
-		const patch = gitLines(['diff', base, '--', relPath]).join('\n');
-		return /\bexport const (?:meta|paramDef)\b|^\+\s*(?:requireCredential|kind|res|properties|required|errors)\b/m.test(patch);
-	});
 	const misskeyJsEndpointText = readFileSync(resolve(repoRoot, MISSKEY_JS_ENDPOINT_REL), 'utf8');
 	const misskeyJsTypesText = readFileSync(resolve(repoRoot, MISSKEY_JS_TYPES_REL), 'utf8');
 	const autogenErrors = checkMisskeyJsAutogenParity(
@@ -589,7 +845,7 @@ function main() {
 		misskeyJsTypesText,
 		changedEndpointNames,
 		hasAutogenDiff,
-		trackedExistingEndpointModified,
+		existingContractModified,
 	);
 
 	const allErrors = [...registryErrors, ...contractErrors, ...autogenErrors];
@@ -598,7 +854,7 @@ function main() {
 		return 1;
 	}
 
-	console.log(`Endpoints: PASS (registry parity OK; ${changedEndpoints.length} changed endpoints checked)`);
+	console.log(`Endpoints: PASS (${registeredNames.length} registered; ${endpointsToInspect.size} new/changed endpoints checked)`);
 	return 0;
 }
 
