@@ -404,7 +404,6 @@ export function PakkiStreamingNotificationsTimeline({
 		h(PakkiVirtualList<Misskey.entities.Notification>, {
 			items: paginator.items,
 			estimatedHeight: 120,
-			animate: snapshot?.animation ?? false,
 			gap: isPakkiUi ? 10 : 0,
 			className: styles.notifications,
 			renderItem: (notification, index) => {

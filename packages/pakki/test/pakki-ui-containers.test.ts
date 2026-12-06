@@ -618,4 +618,55 @@ describe('PakkiVirtualListLayout & PakkiVirtualList', () => {
 		});
 		expect(listRoot.querySelector('[data-virtual-item="row-26"]')).not.toBeNull();
 	});
+
+	it('synchronously compensates scrollTop inside ResizeObserver when an above-viewport row grows', () => {
+		const OriginalResizeObserver = window.ResizeObserver;
+		let roCallback: ResizeObserverCallback | null = null;
+		class MockResizeObserver {
+			constructor(cb: ResizeObserverCallback) {
+				roCallback = cb;
+			}
+			public observe(): void {}
+			public unobserve(): void {}
+			public disconnect(): void {}
+		}
+		window.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+
+		try {
+			const items = Array.from({ length: 20 }, (_, i) => ({ id: `row-${i}`, label: `Row ${i}` }));
+			const container = mount(
+				createElement('div', { style: { overflowY: 'auto', height: '400px' } },
+					createElement(PakkiVirtualList<{ id: string; label: string }>, {
+						items,
+						estimatedHeight: 100,
+						overscan: 600,
+						renderItem: (item) => createElement('div', null, item.label),
+					}),
+				),
+			);
+
+			const scroller = container.firstElementChild as HTMLDivElement;
+			scroller.scrollTop = 350;
+
+			const row0 = container.querySelector('[data-virtual-item="row-0"]') as HTMLDivElement;
+			expect(row0).not.toBeNull();
+			expect(roCallback).not.toBeNull();
+
+			let scrollTopRightAfterRo = -1;
+			act(() => {
+				roCallback!([{
+					target: row0,
+					borderBoxSize: [{ inlineSize: 320, blockSize: 200 }],
+					contentBoxSize: [],
+					devicePixelContentBoxSize: [],
+					contentRect: { x: 0, y: 0, width: 320, height: 200, top: 0, left: 0, right: 320, bottom: 200, toJSON: () => ({}) },
+				}], {} as ResizeObserver);
+				scrollTopRightAfterRo = scroller.scrollTop;
+			});
+
+			expect(scrollTopRightAfterRo).toBe(450);
+		} finally {
+			window.ResizeObserver = OriginalResizeObserver;
+		}
+	});
 });

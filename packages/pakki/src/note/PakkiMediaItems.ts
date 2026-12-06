@@ -162,9 +162,15 @@ export function PakkiMediaImage({
 			marker,
 		});
 	} else if (dataSaverMedia || hide) {
+		const intrinsicRatio = image.properties.width && image.properties.height
+			? `${image.properties.width} / ${image.properties.height}`
+			: undefined;
 		innerImage = h('div', {
 			title: image.comment || image.name,
-			style: hide ? { background: '#888' } : undefined,
+			style: {
+				...(intrinsicRatio ? { aspectRatio: intrinsicRatio } : {}),
+				...(hide ? { background: '#888' } : {}),
+			},
 			className: styles.imageEl,
 		});
 	} else {
@@ -172,6 +178,8 @@ export function PakkiMediaImage({
 			src: url,
 			alt: image.comment || image.name,
 			title: image.comment || image.name,
+			width: image.properties.width,
+			height: image.properties.height,
 			className: styles.imageEl,
 			'data-marker': marker,
 		});

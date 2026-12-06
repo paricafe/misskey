@@ -706,6 +706,10 @@
  * PakkiVirtualList (1:1 MkVirtualList)
  * ============================================================ */
 .virtualListRoot {
+	overflow-anchor: auto;
+}
+
+.virtualListSpacer {
 	overflow-anchor: none;
 }
 

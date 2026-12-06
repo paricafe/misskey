@@ -308,6 +308,30 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 		expect(window.document.body.querySelector('[role="dialog"]')).not.toBeNull();
 	});
 
+	it('reserves single-image aspect ratio in default layout and sets intrinsic img dimensions', () => {
+		const singleImg = makeFile({
+			id: 'single-img',
+			type: 'image/png',
+			isSensitive: false,
+			properties: { width: 800, height: 600 },
+		});
+
+		const el = mount(createElement(PakkiNoteProvider, {
+			value: {
+				nsfw: 'ignore',
+				enableHighQualityImagePlaceholders: false,
+			},
+		}, createElement(PakkiMediaList, { mediaList: [singleImg] })));
+
+		const imgEl = el.querySelector('img[data-marker]') as HTMLImageElement | null;
+		expect(imgEl).not.toBeNull();
+		expect(imgEl?.getAttribute('width')).toBe('800');
+		expect(imgEl?.getAttribute('height')).toBe('600');
+
+		const gallery = imgEl?.closest('[class*="n1"]') as HTMLElement | null;
+		expect(gallery?.style.aspectRatio).toBe('800 / 600');
+	});
+
 	it('renders PakkiPoll countdown, show-result toggle, and confirmation-backed vote flow', async () => {
 		const voteSpy = vi.fn().mockResolvedValue(undefined);
 		const futureIso = new Date(Date.now() + 90_000).toISOString();

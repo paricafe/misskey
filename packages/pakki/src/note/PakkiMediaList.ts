@@ -20,7 +20,7 @@ import {
 import styles from './pakki-media-list.module.scss';
 import type { PakkiLightboxContent } from '../overlays/PakkiMediaLightbox.js';
 import type * as Misskey from 'misskey-js';
-import type { MouseEvent as ReactMouseEvent, MutableRefObject } from 'react';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, MutableRefObject } from 'react';
 
 export type PakkiMediaListProps = {
 	mediaList: Misskey.entities.DriveFile[];
@@ -62,30 +62,25 @@ export function PakkiMediaList({
 	const count = previewable.length;
 	const oneAppearance = noteCtx?.mediaListLayout ?? 'default';
 
-	useEffect(() => {
-		const gallery = galleryRef.current;
-		if (!gallery) return;
-		const img = mediaList[0];
-		if (mediaList.length !== 1 || !img?.properties.width || !img.properties.height) {
-			gallery.style.aspectRatio = '';
-			return;
+	const galleryStyle = useMemo<CSSProperties | undefined>(() => {
+		const img = previewable[0];
+		if (count !== 1 || !img || img.type.startsWith('audio') || !img.properties.width || !img.properties.height) {
+			return undefined;
 		}
-		const ratioMax = (ratio: number) => `${Math.max(ratio, img.properties.width! / img.properties.height!)} / 1`;
+		const w = img.properties.width;
+		const hVal = img.properties.height;
+		const ratioMax = (ratio: number) => `${Math.max(ratio, w / hVal)} / 1`;
 		switch (oneAppearance) {
 			case '16_9':
-				gallery.style.aspectRatio = ratioMax(16 / 9);
-				break;
+				return { aspectRatio: ratioMax(16 / 9) };
 			case '1_1':
-				gallery.style.aspectRatio = ratioMax(1);
-				break;
+				return { aspectRatio: ratioMax(1) };
 			case '2_3':
-				gallery.style.aspectRatio = ratioMax(2 / 3);
-				break;
+				return { aspectRatio: ratioMax(2 / 3) };
 			default:
-				gallery.style.aspectRatio = '';
-				break;
+				return { aspectRatio: `${w} / ${hVal}` };
 		}
-	}, [mediaList, oneAppearance]);
+	}, [count, oneAppearance, previewable]);
 
 	const handleRevealedChange = useCallback((fileId: string, revealed: boolean) => {
 		revealedMapRef.current.set(fileId, revealed);
@@ -182,6 +177,7 @@ export function PakkiMediaList({
 	count > 0 && h('div', { className: styles.container },
 		h('div', {
 			ref: galleryRef,
+			style: galleryStyle,
 			className: cx(
 				styles.medias,
 				noteCtx?.showMediaListByGridInWideArea && styles.gridInWideArea,

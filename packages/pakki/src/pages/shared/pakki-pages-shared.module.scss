@@ -91,7 +91,7 @@
  * PakkiNotesTimeline (1:1 MkNotesTimeline + MkPagination)
  * ============================================================ */
 .timelinePagination {
-	overflow-anchor: none;
+	overflow-anchor: auto;
 }
 
 .timelineRoot {
