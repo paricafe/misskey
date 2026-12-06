@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as stream from 'node:stream/promises';
 import { Inject, Injectable } from '@nestjs/common';
+import type { OnApplicationShutdown } from '@nestjs/common';
 import { DI } from '@/di-symbols.js';
 import { getIpHash } from '@/misc/get-ip-hash.js';
 import type { MiLocalUser, MiUser } from '@/models/User.js';
@@ -24,42 +25,20 @@ import { ApiLoggerService } from './ApiLoggerService.js';
 import { AuthenticateService, AuthenticationError } from './AuthenticateService.js';
 import type { Readable } from 'node:stream';
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import type { OnApplicationShutdown } from '@nestjs/common';
 import type { IEndpointMeta, IEndpoint } from './endpoints.js';
 
-const accessDenied = {
-	message: 'Access denied.',
-	code: 'ACCESS_DENIED',
-	id: '56f35758-7dd5-468b-8439-5d6fb8ec9b8e',
-};
+const accessDenied = { message: 'Access denied.', code: 'ACCESS_DENIED', id: '56f35758-7dd5-468b-8439-5d6fb8ec9b8e' };
 
 async function writeMultipartFileToTemp(file: Readable, path: string): Promise<Error | null> {
 	const dest = fs.createWriteStream(path);
-
 	let failed = false;
-	const reading = stream.finished(file, { writable: false }).then(() => null, (err: Error) => {
-		if (failed) return null;
-		failed = true;
-		return err;
-	});
-	const writing = stream.finished(dest, { readable: false }).then(() => null, (err: Error) => {
-		if (failed) return null;
-		failed = true;
-		file.destroy();
-		return err;
-	});
-
+	const reading = stream.finished(file, { writable: false }).then(() => null, (err: Error) => (failed ? null : (failed = true, err)));
+	const writing = stream.finished(dest, { readable: false }).then(() => null, (err: Error) => (failed ? null : (failed = true, file.destroy(), err)));
 	file.pipe(dest, { end: false });
 
 	const readError = await reading;
-	if (failed) {
-		file.destroy();
-		dest.destroy();
-	} else {
-		dest.end();
-	}
+	if (failed) { file.destroy(); dest.destroy(); } else { dest.end(); }
 	const writeError = await writing;
-
 	if (readError != null) return readError;
 	if (writeError != null) throw writeError;
 	return null;
@@ -68,19 +47,13 @@ async function writeMultipartFileToTemp(file: Readable, path: string): Promise<E
 @Injectable()
 export class ApiCallService implements OnApplicationShutdown {
 	private logger: Logger;
-	private userIpHistories: Map<MiUser['id'], Set<string>>;
+	private userIpHistories = new Map<MiUser['id'], Set<string>>();
 	private userIpHistoriesClearIntervalId: NodeJS.Timeout;
 
 	constructor(
-		@Inject(DI.meta)
-		private meta: MiMeta,
-
-		@Inject(DI.config)
-		private config: Config,
-
-		@Inject(DI.userIpsRepository)
-		private userIpsRepository: UserIpsRepository,
-
+		@Inject(DI.meta) private meta: MiMeta,
+		@Inject(DI.config) private config: Config,
+		@Inject(DI.userIpsRepository) private userIpsRepository: UserIpsRepository,
 		private authenticateService: AuthenticateService,
 		private rateLimiterService: RateLimiterService,
 		private roleService: RoleService,
@@ -88,11 +61,7 @@ export class ApiCallService implements OnApplicationShutdown {
 		private telemetryService: TelemetryService,
 	) {
 		this.logger = this.apiLoggerService.logger;
-		this.userIpHistories = new Map<MiUser['id'], Set<string>>();
-
-		this.userIpHistoriesClearIntervalId = setInterval(() => {
-			this.userIpHistories.clear();
-		}, 1000 * 60 * 60);
+		this.userIpHistoriesClearIntervalId = setInterval(() => { this.userIpHistories.clear(); }, 1000 * 60 * 60);
 	}
 
 	#sendApiError(reply: FastifyReply, err: ApiError): void {
@@ -101,21 +70,19 @@ export class ApiCallService implements OnApplicationShutdown {
 			reply.header('WWW-Authenticate', 'Bearer realm="Misskey"');
 		} else if (err.code === 'RATE_LIMIT_EXCEEDED') {
 			const info: unknown = err.info;
-			const unixEpochInSeconds = Date.now();
-			if (typeof(info) === 'object' && info && 'resetMs' in info && typeof(info.resetMs) === 'number') {
-				const cooldownInSeconds = Math.ceil((info.resetMs - unixEpochInSeconds) / 1000);
-				reply.header('Retry-After', Math.max(cooldownInSeconds, 0).toString(10));
+			if (typeof info === 'object' && info && 'resetMs' in info && typeof info.resetMs === 'number') {
+				reply.header('Retry-After', Math.max(Math.ceil((info.resetMs - Date.now()) / 1000), 0).toString(10));
 			} else {
-				this.logger.warn(`rate limit information has unexpected type ${typeof(err.info?.reset)}`);
+				this.logger.warn(`rate limit information has unexpected type ${typeof err.info?.reset}`);
 			}
 		} else if (err.kind === 'client') {
 			reply.header('WWW-Authenticate', `Bearer realm="Misskey", error="invalid_request", error_description="${err.message}"`);
-			statusCode = statusCode ?? 400;
+			statusCode ??= 400;
 		} else if (err.kind === 'permission') {
 			if (err.code === 'PERMISSION_DENIED') {
 				reply.header('WWW-Authenticate', `Bearer realm="Misskey", error="insufficient_scope", error_description="${err.message}"`);
 			}
-			statusCode = statusCode ?? 403;
+			statusCode ??= 403;
 		} else if (!statusCode) {
 			statusCode = 500;
 		}
@@ -126,54 +93,36 @@ export class ApiCallService implements OnApplicationShutdown {
 		if (err instanceof AuthenticationError) {
 			const message = 'Authentication failed. Please ensure your token is correct.';
 			reply.header('WWW-Authenticate', `Bearer realm="Misskey", error="invalid_token", error_description="${message}"`);
-			this.send(reply, 401, new ApiError({
-				message: 'Authentication failed. Please ensure your token is correct.',
-				code: 'AUTHENTICATION_FAILED',
-				id: 'b0a7f5f8-dc2f-4171-b91f-de88ad238e14',
-			}));
+			this.send(reply, 401, new ApiError({ message, code: 'AUTHENTICATION_FAILED', id: 'b0a7f5f8-dc2f-4171-b91f-de88ad238e14' }));
 		} else {
 			this.send(reply, 500, new ApiError());
 		}
 	}
 
 	#onExecError(ep: IEndpoint, data: any, err: Error, userId?: MiUser['id']): void {
-		if (err instanceof ApiError || err instanceof AuthenticationError) {
-			throw err;
-		} else {
-			const errId = randomUUID();
-			this.logger.write({
-				level: 'error',
-				eventName: 'api.endpoint.failed',
-				message: `Internal error occurred in ${ep.name}: ${err.message}`,
-				attributes: {
-					'api.endpoint': ep.name,
-					'error.id': errId,
-					'api.params': data,
-				},
-				error: err,
-			});
+		if (err instanceof ApiError || err instanceof AuthenticationError) throw err;
+		const errId = randomUUID();
+		this.logger.write({
+			level: 'error',
+			eventName: 'api.endpoint.failed',
+			message: `Internal error occurred in ${ep.name}: ${err.message}`,
+			attributes: { 'api.endpoint': ep.name, 'error.id': errId, 'api.params': data },
+			error: err,
+		});
+		this.telemetryService.captureMessage(`Internal error occurred in ${ep.name}: ${err.message}`, {
+			level: 'error',
+			userId,
+			extra: { ep: ep.name, e: { message: err.message, code: err.name, stack: err.stack, id: errId } },
+		});
+		throw new ApiError(null, { e: { message: err.message, code: err.name, id: errId } });
+	}
 
-			this.telemetryService.captureMessage(`Internal error occurred in ${ep.name}: ${err.message}`, {
-				level: 'error',
-				userId,
-				extra: {
-					ep: ep.name,
-					e: {
-						message: err.message,
-						code: err.name,
-						stack: err.stack,
-						id: errId,
-					},
-				},
-			});
-
-			throw new ApiError(null, {
-				e: {
-					message: err.message,
-					code: err.name,
-					id: errId,
-				},
-			});
+	private assertAccountActive(user: MiLocalUser): void {
+		if (user.isSuspended) {
+			throw new ApiError({ message: 'Your account has been suspended.', code: 'YOUR_ACCOUNT_SUSPENDED', kind: 'permission', id: 'a8c724b3-6e9c-4b46-b1a8-bc3ed6258370' });
+		}
+		if (user.isDeleted) {
+			throw new ApiError({ message: 'Your account has been deleted.', code: 'YOUR_ACCOUNT_DELETED', kind: 'permission', id: 'c4a1d6f2-9b83-4c7e-8a21-5f9e3d2b7a10' });
 		}
 	}
 
@@ -182,128 +131,84 @@ export class ApiCallService implements OnApplicationShutdown {
 		const normalize = (tag: string) => tag.trim().replace(/^W\//, '');
 		const target = normalize(etag);
 		const raw = Array.isArray(ifNoneMatch) ? ifNoneMatch.join(',') : ifNoneMatch;
-		for (const part of raw.split(',')) {
+		return raw.split(',').some(part => {
 			const trimmed = part.trim();
-			if (trimmed === '*' || normalize(trimmed) === target) {
-				return true;
+			return trimmed === '*' || normalize(trimmed) === target;
+		});
+	}
+
+	private extractToken(request: FastifyRequest, data: Record<string, unknown> | undefined, reply: FastifyReply): string | undefined | false {
+		const token = request.headers.authorization?.startsWith('Bearer ') ? request.headers.authorization.slice(7) : data?.['i'];
+		if (token != null && typeof token !== 'string') { reply.code(400); return false; }
+		return token ?? undefined;
+	}
+
+	private dispatchAuthenticated(
+		endpoint: IEndpoint & { exec: any; getEtag?: () => Promise<string | null> | string | null },
+		token: string | undefined,
+		data: Record<string, unknown> | undefined,
+		file: { name: string; path: string } | null,
+		request: FastifyRequest<{ Body: Record<string, unknown> | undefined; Querystring: Record<string, unknown> }>,
+		reply: FastifyReply,
+		checkEtag: boolean,
+	): Promise<void> {
+		return this.telemetryService.startSpan('API: ' + endpoint.name, () => this.authenticateService.authenticate(token).then(async ([user, app]) => {
+			if (checkEtag && request.method === 'GET' && endpoint.meta.cacheSec && !token && !user && endpoint.getEtag) {
+				const etag = await endpoint.getEtag();
+				if (etag) {
+					reply.header('ETag', etag);
+					reply.header('Cache-Control', `public, max-age=${endpoint.meta.cacheSec}`);
+					if (this.isIfNoneMatchHit(request.headers['if-none-match'], etag)) { reply.code(304); reply.send(); return; }
+				}
 			}
-		}
-		return false;
+
+			const call = this.call(endpoint, user, app, data, file, request).then(res => {
+				if (checkEtag && request.method === 'GET' && endpoint.meta.cacheSec && !token && !user) {
+					reply.header('Cache-Control', `public, max-age=${endpoint.meta.cacheSec}`);
+				}
+				this.send(reply, res);
+			}).catch((err: ApiError) => this.#sendApiError(reply, err));
+
+			if (user) this.logIp(request, user);
+			return call;
+		}).catch(err => this.#sendAuthenticationError(reply, err)));
 	}
 
 	@bindThis
 	public handleRequest(
 		endpoint: IEndpoint & { exec: any; getEtag?: () => Promise<string | null> | string | null },
-		request: FastifyRequest<{ Body: Record<string, unknown> | undefined, Querystring: Record<string, unknown> }>,
+		request: FastifyRequest<{ Body: Record<string, unknown> | undefined; Querystring: Record<string, unknown> }>,
 		reply: FastifyReply,
 	): Promise<void> {
-		const body = request.method === 'GET'
-			? request.query
-			: request.body;
-
-		const token = request.headers.authorization?.startsWith('Bearer ')
-			? request.headers.authorization.slice(7)
-			: body?.['i'];
-		if (token != null && typeof token !== 'string') {
-			reply.code(400);
-			return Promise.resolve();
-		}
-
-		return this.telemetryService.startSpan('API: ' + endpoint.name, () => this.authenticateService.authenticate(token).then(async ([user, app]) => {
-			if (request.method === 'GET' && endpoint.meta.cacheSec && !token && !user && endpoint.getEtag) {
-				const etag = await endpoint.getEtag();
-				if (etag) {
-					reply.header('ETag', etag);
-					reply.header('Cache-Control', `public, max-age=${endpoint.meta.cacheSec}`);
-					if (this.isIfNoneMatchHit(request.headers['if-none-match'], etag)) {
-						reply.code(304);
-						reply.send();
-						return;
-					}
-				}
-			}
-
-			const call = this.call(endpoint, user, app, body, null, request).then((res) => {
-				if (request.method === 'GET' && endpoint.meta.cacheSec && !token && !user) {
-					reply.header('Cache-Control', `public, max-age=${endpoint.meta.cacheSec}`);
-				}
-				this.send(reply, res);
-			}).catch((err: ApiError) => {
-				this.#sendApiError(reply, err);
-			});
-
-			if (user) {
-				this.logIp(request, user);
-			}
-
-			return call;
-		}).catch(err => {
-			this.#sendAuthenticationError(reply, err);
-		}));
+		const data = request.method === 'GET' ? request.query : request.body;
+		const token = this.extractToken(request, data, reply);
+		if (token === false) return Promise.resolve();
+		return this.dispatchAuthenticated(endpoint, token, data, null, request, reply, true);
 	}
 
 	@bindThis
 	public async handleMultipartRequest(
 		endpoint: IEndpoint & { exec: any },
-		request: FastifyRequest<{ Body: Record<string, unknown>, Querystring: Record<string, unknown> }>,
+		request: FastifyRequest<{ Body: Record<string, unknown>; Querystring: Record<string, unknown> }>,
 		reply: FastifyReply,
 	): Promise<void> {
-		const multipartData = await request.file().catch(() => {
-		});
-		if (multipartData == null) {
-			reply.code(400);
-			reply.send();
-			return;
-		}
+		const multipartData = await request.file().catch(() => {});
+		if (multipartData == null) { reply.code(400); reply.send(); return; }
 		const [path, cleanup] = await createTemp();
-
 		try {
 			const multipartError = await writeMultipartFileToTemp(multipartData.file, path);
-
 			if (multipartError != null) {
 				this.logger.debug(`Failed to read the multipart request body: ${multipartError.message}`);
-				reply.code(400);
-				reply.send();
-				return;
+				reply.code(400); reply.send(); return;
 			}
+			if (multipartData.file.truncated) { reply.code(413); reply.send(); return; }
 
-			if (multipartData.file.truncated) {
-				reply.code(413);
-				reply.send();
-				return;
-			}
+			const fields: Record<string, unknown> = {};
+			for (const [k, v] of Object.entries(multipartData.fields)) fields[k] = typeof v === 'object' && 'value' in v ? v.value : undefined;
 
-			const fields = {} as Record<string, unknown>;
-			for (const [k, v] of Object.entries(multipartData.fields)) {
-				fields[k] = typeof v === 'object' && 'value' in v ? v.value : undefined;
-			}
-
-			const token = request.headers.authorization?.startsWith('Bearer ')
-				? request.headers.authorization.slice(7)
-				: fields['i'];
-			if (token != null && typeof token !== 'string') {
-				reply.code(400);
-				return;
-			}
-
-			return await this.telemetryService.startSpan('API: ' + endpoint.name, () => this.authenticateService.authenticate(token).then(([user, app]) => {
-				const call = this.call(endpoint, user, app, fields, {
-					name: multipartData.filename,
-					path: path,
-				}, request).then((res) => {
-					this.send(reply, res);
-				}).catch((err: ApiError) => {
-					this.#sendApiError(reply, err);
-				});
-
-				if (user) {
-					this.logIp(request, user);
-				}
-
-				return call;
-			}).catch(err => {
-				this.#sendAuthenticationError(reply, err);
-			}));
+			const token = this.extractToken(request, fields, reply);
+			if (token === false) return;
+			return await this.dispatchAuthenticated(endpoint, token, fields, { name: multipartData.filename, path }, request, reply, false);
 		} finally {
 			cleanup();
 		}
@@ -316,15 +221,7 @@ export class ApiCallService implements OnApplicationShutdown {
 			reply.send();
 		} else if (typeof x === 'number' && y) {
 			reply.code(x);
-			reply.send({
-				error: {
-					message: y!.message,
-					code: y!.code,
-					id: y!.id,
-					kind: y!.kind,
-					...(y!.info ? { info: y!.info } : {}),
-				},
-			});
+			reply.send({ error: { message: y.message, code: y.code, id: y.id, kind: y.kind, ...(y.info ? { info: y.info } : {}) } });
 		} else {
 			reply.send(typeof x === 'string' ? JSON.stringify(x) : x);
 		}
@@ -336,20 +233,11 @@ export class ApiCallService implements OnApplicationShutdown {
 		const ip = request.ip;
 		const ips = this.userIpHistories.get(user.id);
 		if (ips == null || !ips.has(ip)) {
-			if (ips == null) {
-				this.userIpHistories.set(user.id, new Set([ip]));
-			} else {
-				ips.add(ip);
-			}
-
+			if (ips == null) this.userIpHistories.set(user.id, new Set([ip]));
+			else ips.add(ip);
 			try {
-				this.userIpsRepository.createQueryBuilder().insert().values({
-					createdAt: new Date(),
-					userId: user.id,
-					ip: ip,
-				}).orIgnore(true).execute();
-			} catch {
-			}
+				this.userIpsRepository.createQueryBuilder().insert().values({ createdAt: new Date(), userId: user.id, ip }).orIgnore(true).execute();
+			} catch {}
 		}
 	}
 
@@ -359,17 +247,10 @@ export class ApiCallService implements OnApplicationShutdown {
 		user: MiLocalUser | null | undefined,
 		token: MiAccessToken | null | undefined,
 		data: any,
-		file: {
-			name: string;
-			path: string;
-		} | null,
-		request: FastifyRequest<{ Body: Record<string, unknown> | undefined, Querystring: Record<string, unknown> }>,
+		file: { name: string; path: string } | null,
+		request: FastifyRequest<{ Body: Record<string, unknown> | undefined; Querystring: Record<string, unknown> }>,
 	) {
-		const isSecure = user != null && token == null;
-
-		if (ep.meta.secure && !isSecure) {
-			throw new ApiError(accessDenied);
-		}
+		if (ep.meta.secure && !(user != null && token == null)) throw new ApiError(accessDenied);
 
 		if (ep.meta.limit) {
 			let limitActor: string | null = null;
@@ -379,102 +260,38 @@ export class ApiCallService implements OnApplicationShutdown {
 				if (process.env.NODE_ENV === 'production' && (request.ip === '::1' || request.ip === '127.0.0.1')) {
 					this.logger.warn('Recieved API request from localhost IP address for rate limiting in production environment. This is likely due to an improper trustProxy setting in the config file.');
 				}
-
 				limitActor = getIpHash(request.ip);
 			}
-
-			const limit = Object.assign({}, ep.meta.limit);
-
-			if (limit.key == null) {
-				(limit as any).key = ep.name;
-			}
-
+			const limit = { ...ep.meta.limit, key: ep.meta.limit.key ?? ep.name } as IEndpointMeta['limit'] & { key: string };
 			const factor = user ? await this.roleService.getUserPolicy(user.id, 'rateLimitFactor') : 1;
-
 			if (limitActor != null && factor > 0) {
-				const rateLimit = await this.rateLimiterService.limit(limit as IEndpointMeta['limit'] & { key: NonNullable<string> }, limitActor, factor);
+				const rateLimit = await this.rateLimiterService.limit(limit, limitActor, factor);
 				if (rateLimit != null) {
-					throw new ApiError({
-						message: 'Rate limit exceeded. Please try again later.',
-						code: 'RATE_LIMIT_EXCEEDED',
-						id: 'd5826d14-3982-4d2e-8011-b9e9f02499ef',
-						httpStatusCode: 429,
-					}, rateLimit.info);
+					throw new ApiError({ message: 'Rate limit exceeded. Please try again later.', code: 'RATE_LIMIT_EXCEEDED', id: 'd5826d14-3982-4d2e-8011-b9e9f02499ef', httpStatusCode: 429 }, rateLimit.info);
 				}
 			}
 		}
 
-		if (user != null && token != null && ep.meta.allowWhenSuspended !== true) {
-			if (user.isSuspended) {
-				throw new ApiError({
-					message: 'Your account has been suspended.',
-					code: 'YOUR_ACCOUNT_SUSPENDED',
-					kind: 'permission',
-					id: 'a8c724b3-6e9c-4b46-b1a8-bc3ed6258370',
-				});
-			} else if (user.isDeleted) {
-				throw new ApiError({
-					message: 'Your account has been deleted.',
-					code: 'YOUR_ACCOUNT_DELETED',
-					kind: 'permission',
-					id: 'c4a1d6f2-9b83-4c7e-8a21-5f9e3d2b7a10',
-				});
-			}
-		}
+		if (user != null && token != null && ep.meta.allowWhenSuspended !== true) this.assertAccountActive(user);
 
 		if (ep.meta.requireCredential || ep.meta.requireModerator || ep.meta.requireAdmin) {
 			if (user == null) {
-				throw new ApiError({
-					message: 'Credential required.',
-					code: 'CREDENTIAL_REQUIRED',
-					id: '1384574d-a912-4b81-8601-c7b1c4085df1',
-					httpStatusCode: 401,
-				});
-			} else if (user!.isSuspended) {
-				throw new ApiError({
-					message: 'Your account has been suspended.',
-					code: 'YOUR_ACCOUNT_SUSPENDED',
-					kind: 'permission',
-					id: 'a8c724b3-6e9c-4b46-b1a8-bc3ed6258370',
-				});
-			} else if (user!.isDeleted) {
-				throw new ApiError({
-					message: 'Your account has been deleted.',
-					code: 'YOUR_ACCOUNT_DELETED',
-					kind: 'permission',
-					id: 'c4a1d6f2-9b83-4c7e-8a21-5f9e3d2b7a10',
-				});
+				throw new ApiError({ message: 'Credential required.', code: 'CREDENTIAL_REQUIRED', id: '1384574d-a912-4b81-8601-c7b1c4085df1', httpStatusCode: 401 });
 			}
+			this.assertAccountActive(user);
 		}
 
-		if (ep.meta.prohibitMoved) {
-			if (user?.movedToUri) {
-				throw new ApiError({
-					message: 'You have moved your account.',
-					code: 'YOUR_ACCOUNT_MOVED',
-					kind: 'permission',
-					id: '56f20ec9-fd06-4fa5-841b-edd6d7d4fa31',
-				});
-			}
+		if (ep.meta.prohibitMoved && user?.movedToUri) {
+			throw new ApiError({ message: 'You have moved your account.', code: 'YOUR_ACCOUNT_MOVED', kind: 'permission', id: '56f20ec9-fd06-4fa5-841b-edd6d7d4fa31' });
 		}
 
-		if ((ep.meta.requireModerator || ep.meta.requireAdmin) && (this.meta.rootUserId !== user!.id)) {
+		if ((ep.meta.requireModerator || ep.meta.requireAdmin) && this.meta.rootUserId !== user!.id) {
 			const myRoles = await this.roleService.getUserRoles(user!.id);
 			if (ep.meta.requireModerator && !myRoles.some(r => r.isModerator || r.isAdministrator)) {
-				throw new ApiError({
-					message: 'You are not assigned to a moderator role.',
-					code: 'ROLE_PERMISSION_DENIED',
-					kind: 'permission',
-					id: 'd33d5333-db36-423d-a8f9-1a2b9549da41',
-				});
+				throw new ApiError({ message: 'You are not assigned to a moderator role.', code: 'ROLE_PERMISSION_DENIED', kind: 'permission', id: 'd33d5333-db36-423d-a8f9-1a2b9549da41' });
 			}
 			if (ep.meta.requireAdmin && !myRoles.some(r => r.isAdministrator)) {
-				throw new ApiError({
-					message: 'You are not assigned to an administrator role.',
-					code: 'ROLE_PERMISSION_DENIED',
-					kind: 'permission',
-					id: 'c3d38592-54c0-429d-be96-5636b0431a61',
-				});
+				throw new ApiError({ message: 'You are not assigned to an administrator role.', code: 'ROLE_PERMISSION_DENIED', kind: 'permission', id: 'c3d38592-54c0-429d-be96-5636b0431a61' });
 			}
 		}
 
@@ -484,40 +301,21 @@ export class ApiCallService implements OnApplicationShutdown {
 				? this.roleService.getUserPolicyFromRoles(myRoles, ep.meta.requiredRolePolicy)
 				: await this.roleService.getUserPolicy(null, ep.meta.requiredRolePolicy);
 			if (!allowed && !myRoles.some(r => r.isAdministrator)) {
-				throw new ApiError({
-					message: 'You are not assigned to a required role.',
-					code: 'ROLE_PERMISSION_DENIED',
-					kind: 'permission',
-					id: '7f86f06f-7e15-4057-8561-f4b6d4ac755a',
-				});
+				throw new ApiError({ message: 'You are not assigned to a required role.', code: 'ROLE_PERMISSION_DENIED', kind: 'permission', id: '7f86f06f-7e15-4057-8561-f4b6d4ac755a' });
 			}
 		}
 
 		if (token && ((ep.meta.kind && !token.permission.some(p => p === ep.meta.kind))
 			|| (!ep.meta.kind && (ep.meta.requireCredential || ep.meta.requireModerator || ep.meta.requireAdmin)))) {
-			throw new ApiError({
-				message: 'Your app does not have the necessary permissions to use this endpoint.',
-				code: 'PERMISSION_DENIED',
-				kind: 'permission',
-				id: '1370e5b7-d4eb-4566-bb1d-7748ee6a1838',
-			});
+			throw new ApiError({ message: 'Your app does not have the necessary permissions to use this endpoint.', code: 'PERMISSION_DENIED', kind: 'permission', id: '1370e5b7-d4eb-4566-bb1d-7748ee6a1838' });
 		}
 
 		if ((ep.meta.requireFile || request.method === 'GET') && ep.params.properties) {
 			for (const k of Object.keys(ep.params.properties)) {
-				const param = ep.params.properties![k];
+				const param = ep.params.properties[k];
 				if (['boolean', 'number', 'integer'].includes(param.type ?? '') && typeof data[k] === 'string') {
-					try {
-						data[k] = JSON.parse(data[k]);
-					} catch (_) {
-						throw new ApiError({
-							message: 'Invalid param.',
-							code: 'INVALID_PARAM',
-							id: '0b5f1631-7c1a-41a6-b399-cce335f34d85',
-						}, {
-							param: k,
-							reason: `cannot cast to ${param.type}`,
-						});
+					try { data[k] = JSON.parse(data[k]); } catch {
+						throw new ApiError({ message: 'Invalid param.', code: 'INVALID_PARAM', id: '0b5f1631-7c1a-41a6-b399-cce335f34d85' }, { param: k, reason: `cannot cast to ${param.type}` });
 					}
 				}
 			}
@@ -527,13 +325,6 @@ export class ApiCallService implements OnApplicationShutdown {
 			.catch((err: Error) => this.#onExecError(ep, data, err, user?.id));
 	}
 
-	@bindThis
-	public dispose(): void {
-		clearInterval(this.userIpHistoriesClearIntervalId);
-	}
-
-	@bindThis
-	public onApplicationShutdown(signal?: string | undefined): void {
-		this.dispose();
-	}
+	@bindThis public dispose(): void { clearInterval(this.userIpHistoriesClearIntervalId); }
+	@bindThis public onApplicationShutdown(_signal?: string): void { this.dispose(); }
 }
