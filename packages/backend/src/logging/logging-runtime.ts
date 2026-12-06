@@ -3,11 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { LogManager } from './LogManager.js';
+import { LogManager, type LogManagerConfiguration } from './LogManager.js';
 import { BootstrapConsoleBackend } from './BootstrapConsoleBackend.js';
 import { JsonConsoleBackend } from './JsonConsoleBackend.js';
 import { PrettyConsoleBackend } from './PrettyConsoleBackend.js';
-import type { LogManagerConfiguration } from './LogManager.js';
 import type { LogTraceContextProvider, LogFormat } from './types.js';
 import type { LogBackend } from './LogBackend.js';
 
@@ -23,19 +22,8 @@ export function configureLogging(configuration?: LogManagerConfiguration & { rea
 	const backend = createLoggingBackend(configuration?.format);
 	const warnings = logManager.configure(configuration);
 	logManager.setBackend(backend);
-	for (const message of warnings) {
-		logManager.write({
-			level: 'warn',
-			message,
-			context: [{ name: 'logging' }],
-		});
-	}
+	for (const message of warnings) logManager.write({ level: 'warn', message, context: [{ name: 'logging' }] });
 }
 
-export function setLogTraceContextProvider(provider?: LogTraceContextProvider): void {
-	logManager.setTraceContextProvider(provider);
-}
-
-export function shutdownLogging(): Promise<void> {
-	return logManager.shutdown();
-}
+export const setLogTraceContextProvider = (provider?: LogTraceContextProvider): void => logManager.setTraceContextProvider(provider);
+export const shutdownLogging = (): Promise<void> => logManager.shutdown();

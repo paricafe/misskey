@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Global, Inject, Module } from '@nestjs/common';
+import { Global, Inject, Module, type OnApplicationShutdown, type Provider } from '@nestjs/common';
 import * as Redis from 'ioredis';
 import { DataSource } from 'typeorm';
 import { Meilisearch } from 'meilisearch';
@@ -14,21 +14,18 @@ import { createPostgresDataSource } from './postgres.js';
 import { RepositoryModule } from './models/RepositoryModule.js';
 import { allSettled } from './misc/promise-tracker.js';
 import { subscribeInternalEvent } from './misc/redis-pubsub-bus.js';
-import type { Provider, OnApplicationShutdown } from '@nestjs/common';
 
 type RedisConfigKey = 'redis' | 'redisForPubsub' | 'redisForTimelines' | 'redisForReactions';
 
-function redisProvider(provide: symbol, configKey: RedisConfigKey, onCreate?: (client: Redis.Redis, config: Config) => void): Provider {
-	return {
-		provide,
-		useFactory: (config: Config) => {
-			const client = new Redis.Redis(config[configKey]);
-			onCreate?.(client, config);
-			return client;
-		},
-		inject: [DI.config],
-	};
-}
+const redisProvider = (provide: symbol, configKey: RedisConfigKey, onCreate?: (c: Redis.Redis, cfg: Config) => void): Provider => ({
+	provide,
+	useFactory: (config: Config) => {
+		const client = new Redis.Redis(config[configKey]);
+		onCreate?.(client, config);
+		return client;
+	},
+	inject: [DI.config],
+});
 
 const CORE_PROVIDERS: Provider[] = [
 	{ provide: DI.config, useValue: loadConfig() },
@@ -66,9 +63,7 @@ const CORE_PROVIDERS: Provider[] = [
 		useFactory: async (db: DataSource, redisForSub: Redis.Redis) => {
 			const meta = await db.transaction(async em => {
 				const [existing] = await em.find(MiMeta, { order: { id: 'DESC' } });
-				if (existing) return existing;
-				return await em.upsert(MiMeta, { id: 'x' }, ['id'])
-					.then(x => em.findOneByOrFail(MiMeta, x.identifiers[0]));
+				return existing ?? await em.upsert(MiMeta, { id: 'x' }, ['id']).then(x => em.findOneByOrFail(MiMeta, x.identifiers[0]));
 			});
 			subscribeInternalEvent(redisForSub, ({ type, body }) => {
 				if (type === 'metaUpdated') {
@@ -83,11 +78,7 @@ const CORE_PROVIDERS: Provider[] = [
 ];
 
 @Global()
-@Module({
-	imports: [RepositoryModule],
-	providers: CORE_PROVIDERS,
-	exports: [...CORE_PROVIDERS, RepositoryModule],
-})
+@Module({ imports: [RepositoryModule], providers: CORE_PROVIDERS, exports: [...CORE_PROVIDERS, RepositoryModule] })
 export class GlobalModule implements OnApplicationShutdown {
 	constructor(
 		@Inject(DI.db) private db: DataSource,
@@ -106,7 +97,5 @@ export class GlobalModule implements OnApplicationShutdown {
 		]);
 	}
 
-	async onApplicationShutdown(_signal: string): Promise<void> {
-		await this.dispose();
-	}
+	async onApplicationShutdown(_signal: string): Promise<void> { await this.dispose(); }
 }

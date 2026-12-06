@@ -5,11 +5,7 @@
 
 import { isShutdownInProgress } from './shutdown-handler.js';
 
-type ManagedApplication = {
-	drain(): Promise<void>;
-	close(): Promise<void>;
-};
-
+type ManagedApplication = { drain(): Promise<void>; close(): Promise<void> };
 const applications = new Set<Promise<ManagedApplication>>();
 let shutdown: Promise<void> | undefined;
 
@@ -24,12 +20,12 @@ export function shutdownApplications(): Promise<void> {
 	shutdown ??= (async () => {
 		const running: ManagedApplication[] = [];
 		const drained = await Promise.allSettled([...applications].map(async initializing => {
-			const application = await initializing;
-			running.push(application);
-			await application.drain();
+			const app = await initializing;
+			running.push(app);
+			await app.drain();
 		}));
-		const closed = await Promise.allSettled(running.map(application => application.close()));
-		const errors = [...drained, ...closed].flatMap(result => result.status === 'rejected' ? [result.reason] : []);
+		const closed = await Promise.allSettled(running.map(app => app.close()));
+		const errors = [...drained, ...closed].flatMap(r => (r.status === 'rejected' ? [r.reason] : []));
 		if (errors.length > 0) throw new AggregateError(errors, 'Application shutdown failed');
 	})();
 	return shutdown;

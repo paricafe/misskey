@@ -10,66 +10,45 @@ import { envOption } from '@/env.js';
 import type { LogBackend } from './LogBackend.js';
 import type { AccessLogRecord, LogAttributeValue, LogRecord } from './types.js';
 
-export type PrettyConsoleBackendDependencies = {
-	readonly output: (...args: unknown[]) => void;
-	readonly withLogTime: () => boolean;
-};
-
-const defaultDependencies: PrettyConsoleBackendDependencies = {
-	output: (...args) => console.log(...args),
-	withLogTime: () => envOption.withLogTime,
-};
+export type PrettyConsoleBackendDependencies = { readonly output: (...args: unknown[]) => void; readonly withLogTime: () => boolean };
+const defaultDeps: PrettyConsoleBackendDependencies = { output: (...args) => console.log(...args), withLogTime: () => envOption.withLogTime };
 
 function toPrettyLogValue(value: LogAttributeValue): LogAttributeValue {
-	if (Array.isArray(value)) return value.map(item => toPrettyLogValue(item));
+	if (Array.isArray(value)) return value.map(toPrettyLogValue);
 	if (value !== null && typeof value === 'object') {
-		return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, toPrettyLogValue(child)]));
+		return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toPrettyLogValue(v)]));
 	}
 	return value;
 }
 
 export class PrettyConsoleBackend implements LogBackend {
 	private readonly dependencies: PrettyConsoleBackendDependencies;
-
 	constructor(dependencies: Partial<PrettyConsoleBackendDependencies> = {}) {
-		this.dependencies = {
-			...defaultDependencies,
-			...dependencies,
-		};
+		this.dependencies = { ...defaultDeps, ...dependencies };
+	}
+
+	private formatLine(timestamp: string, worker: string | number | null, label: string | null, scope: string, body: string | null): string {
+		const line = `${label} ${worker}\t[${scope}]\t${body}`;
+		return this.dependencies.withLogTime() ? `${chalk.gray(dateFormat(new Date(timestamp), 'HH:mm:ss'))} ${line}` : line;
 	}
 
 	public write(record: LogRecord): void {
-		const legacyLevel = record.compatibility?.legacyLevel;
 		const important = record.level === 'fatal' || (record.compatibility?.important ?? false);
-		const presentationLevel = record.level === 'fatal' ? 'error' : (legacyLevel ?? record.level);
+		const lvl = record.level === 'fatal' ? 'error' : (record.compatibility?.legacyLevel ?? record.level);
 		const label =
-			presentationLevel === 'error' ? important ? chalk.bgRed.white('ERR ') : chalk.red('ERR ') :
-			presentationLevel === 'warn' ? chalk.yellow('WARN') :
-			presentationLevel === 'success' ? important ? chalk.bgGreen.white('DONE') : chalk.green('DONE') :
-			presentationLevel === 'debug' ? chalk.gray('VERB') :
-			presentationLevel === 'info' ? chalk.blue('INFO') :
-			null;
-		const contexts = record.context.map(context => context.color
-			? chalk.rgb(...convertColor.keyword.rgb(context.color))(context.name)
-			: chalk.white(context.name));
+			lvl === 'error' ? (important ? chalk.bgRed.white('ERR ') : chalk.red('ERR ')) :
+			lvl === 'warn' ? chalk.yellow('WARN') :
+			lvl === 'success' ? (important ? chalk.bgGreen.white('DONE') : chalk.green('DONE')) :
+			lvl === 'debug' ? chalk.gray('VERB') : lvl === 'info' ? chalk.blue('INFO') : null;
+		const contexts = record.context.map(c => (c.color ? chalk.rgb(...convertColor.keyword.rgb(c.color))(c.name) : chalk.white(c.name)));
 		const message =
-			presentationLevel === 'error' ? chalk.red(record.message) :
-			presentationLevel === 'warn' ? chalk.yellow(record.message) :
-			presentationLevel === 'success' ? chalk.green(record.message) :
-			presentationLevel === 'debug' ? chalk.gray(record.message) :
-			presentationLevel === 'info' ? record.message :
-			null;
-		const worker = record.isPrimary ? '*' : record.workerId;
-
-		let log = `${label} ${worker}\t[${contexts.join(' ')}]\t${message}`;
-		if (this.dependencies.withLogTime()) {
-			log = chalk.gray(dateFormat(new Date(record.timestamp), 'HH:mm:ss')) + ' ' + log;
-		}
-
+			lvl === 'error' ? chalk.red(record.message) : lvl === 'warn' ? chalk.yellow(record.message) :
+			lvl === 'success' ? chalk.green(record.message) : lvl === 'debug' ? chalk.gray(record.message) :
+			lvl === 'info' ? record.message : null;
+		const log = this.formatLine(record.timestamp, record.isPrimary ? '*' : record.workerId, label, contexts.join(' '), message);
 		const args: unknown[] = [important ? chalk.bold(log) : log];
-		if (record.compatibility?.data != null) {
-			args.push(record.compatibility.data);
-		} else if (record.eventName != null || record.attributes != null || record.error != null) {
+		if (record.compatibility?.data != null) args.push(record.compatibility.data);
+		else if (record.eventName != null || record.attributes != null || record.error != null) {
 			args.push({
 				...(record.eventName != null ? { eventName: record.eventName } : {}),
 				...(record.attributes != null ? { attributes: record.attributes } : {}),
@@ -79,28 +58,17 @@ export class PrettyConsoleBackend implements LogBackend {
 		this.dependencies.output(...args);
 	}
 
-	public writeAccess(record: AccessLogRecord): void {
-		const statusLevel = record.statusCode >= 500 ? 'error' : record.statusCode >= 400 ? 'warn' : 'info';
-		const label =
-			statusLevel === 'error' ? chalk.red('ERR ') :
-			statusLevel === 'warn' ? chalk.yellow('WARN') :
-			chalk.blue('INFO');
-		const worker = record.isPrimary ? '*' : record.workerId;
-		const route = record.route ?? '-';
-		const size = record.responseSizeBytes == null ? '-' : `${record.responseSizeBytes}B`;
-		const message = `${record.method} ${route} ${record.statusCode} ${record.durationMs.toFixed(2)}ms ${size}`;
-		let log = `${label} ${worker}\t[access]\t${message}`;
-		if (this.dependencies.withLogTime()) {
-			log = chalk.gray(dateFormat(new Date(record.timestamp), 'HH:mm:ss')) + ' ' + log;
-		}
-
+	public writeAccess(r: AccessLogRecord): void {
+		const label = r.statusCode >= 500 ? chalk.red('ERR ') : r.statusCode >= 400 ? chalk.yellow('WARN') : chalk.blue('INFO');
+		const log = this.formatLine(
+			r.timestamp, r.isPrimary ? '*' : r.workerId, label, 'access',
+			`${r.method} ${r.route ?? '-'} ${r.statusCode} ${r.durationMs.toFixed(2)}ms ${r.responseSizeBytes == null ? '-' : `${r.responseSizeBytes}B`}`,
+		);
 		const details = {
-			...(record.errorType != null ? { errorType: record.errorType } : {}),
-			...(record.requestBody !== undefined ? { requestBody: toPrettyLogValue(record.requestBody) } : {}),
-			...(record.responseBody !== undefined ? { responseBody: toPrettyLogValue(record.responseBody) } : {}),
+			...(r.errorType != null ? { errorType: r.errorType } : {}),
+			...(r.requestBody !== undefined ? { requestBody: toPrettyLogValue(r.requestBody) } : {}),
+			...(r.responseBody !== undefined ? { responseBody: toPrettyLogValue(r.responseBody) } : {}),
 		};
-		const args: unknown[] = [log];
-		if (Object.keys(details).length > 0) args.push(details);
-		this.dependencies.output(...args);
+		this.dependencies.output(...(Object.keys(details).length > 0 ? [log, details] : [log]));
 	}
 }

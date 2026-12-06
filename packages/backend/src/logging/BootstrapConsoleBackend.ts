@@ -6,29 +6,18 @@
 import type { LogBackend } from './LogBackend.js';
 import type { AccessLogRecord, LogRecord } from './types.js';
 
-export type BootstrapConsoleBackendDependencies = {
-	readonly output: (...args: unknown[]) => void;
-};
-
-const defaultDependencies: BootstrapConsoleBackendDependencies = {
-	output: (...args) => console.log(...args),
-};
+export type BootstrapConsoleBackendDependencies = { readonly output: (...args: unknown[]) => void };
+const defaultDeps: BootstrapConsoleBackendDependencies = { output: (...args) => console.log(...args) };
 
 export class BootstrapConsoleBackend implements LogBackend {
 	private readonly dependencies: BootstrapConsoleBackendDependencies;
-
 	constructor(dependencies: Partial<BootstrapConsoleBackendDependencies> = {}) {
-		this.dependencies = {
-			...defaultDependencies,
-			...dependencies,
-		};
+		this.dependencies = { ...defaultDeps, ...dependencies };
 	}
 
 	public write(record: LogRecord): void {
 		const worker = record.isPrimary ? '*' : record.workerId ?? '?';
-		const line = `${record.timestamp} ${record.level.toUpperCase()} ${worker}\t[${record.loggerName}]\t${record.message}`;
-		const args: unknown[] = [line];
-
+		const args: unknown[] = [`${record.timestamp} ${record.level.toUpperCase()} ${worker}\t[${record.loggerName}]\t${record.message}`];
 		if (record.compatibility?.data != null) {
 			args.push(record.compatibility.data);
 		} else if (record.eventName != null || record.attributes != null || record.error != null) {
@@ -38,7 +27,6 @@ export class BootstrapConsoleBackend implements LogBackend {
 				...(record.error != null ? { error: record.error } : {}),
 			});
 		}
-
 		this.dependencies.output(...args);
 	}
 

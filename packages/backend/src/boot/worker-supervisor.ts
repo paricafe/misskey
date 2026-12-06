@@ -11,48 +11,28 @@ const STABLE_WORKER_MS = 60_000;
 const MAX_STARTUP_FAILURES = 5;
 
 type WorkerSupervisorOptions = {
-	fork(): Worker;
-	isStopping(): boolean;
-	onRestart(workerId: number, delayMs: number): void;
-	onFatal(error: Error): void;
+	fork(): Worker; isStopping(): boolean; onRestart(workerId: number, delayMs: number): void; onFatal(error: Error): void;
 };
 
 export function superviseWorker(options: WorkerSupervisorOptions): Promise<void> {
 	return new Promise((resolve, reject) => {
-		let ready = false;
-		let stopped = false;
-		let startupFailures = 0;
-		let restartDelay = INITIAL_RESTART_DELAY_MS;
-
-		const fail = (error: Error) => {
-			stopped = true;
-			reject(error);
-			options.onFatal(error);
-		};
+		let ready = false, stopped = false, startupFailures = 0, restartDelay = INITIAL_RESTART_DELAY_MS;
+		const fail = (error: Error) => { stopped = true; reject(error); options.onFatal(error); };
 
 		const spawn = () => {
-			if (stopped || options.isStopping()) { resolve(); return; }
+			if (stopped || options.isStopping()) return resolve();
 			let worker: Worker;
-			try {
-				worker = options.fork();
-			} catch (error) {
-				fail(new Error('Failed to fork a worker', { cause: error }));
-				return;
-			}
+			try { worker = options.fork(); } catch (error) { fail(new Error('Failed to fork a worker', { cause: error })); return; }
 			const startedAt = Date.now();
 			const onMessage = (message: unknown) => {
 				if (stopped || options.isStopping()) return;
-				if (message === 'listenFailed') {
-					fail(new Error(`Worker ${worker.id} could not listen; see the preceding server error.`));
-				} else if (message === 'ready') {
-					ready = true;
-					resolve();
-				}
+				if (message === 'listenFailed') fail(new Error(`Worker ${worker.id} could not listen; see the preceding server error.`));
+				else if (message === 'ready') { ready = true; resolve(); }
 			};
 			worker.on('message', onMessage);
 			worker.once('exit', () => {
 				worker.off('message', onMessage);
-				if (stopped || options.isStopping()) { resolve(); return; }
+				if (stopped || options.isStopping()) return resolve();
 				if (!ready && ++startupFailures >= MAX_STARTUP_FAILURES) {
 					fail(new Error(`Worker startup failed ${startupFailures} times before becoming ready.`));
 					return;

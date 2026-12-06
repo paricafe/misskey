@@ -5,29 +5,18 @@
 
 import { readyRef } from './ready.js';
 
-type ShutdownSignalProcess = {
-	on(event: 'SIGTERM' | 'SIGINT', listener: () => Promise<void>): unknown;
-};
-
-const SHUTDOWN_TIMEOUT_MS = 10_000;
-const FINALIZATION_TIMEOUT_MS = 2_000;
-
+type ShutdownSignalProcess = { on(event: 'SIGTERM' | 'SIGINT', listener: () => Promise<void>): unknown };
 export type ShutdownTask = () => Promise<void>;
-
 export type ShutdownHandlerOptions = {
-	process?: ShutdownSignalProcess;
-	shutdownTasks: readonly ShutdownTask[];
-	finalizeTasks?: readonly ShutdownTask[];
-	timeoutMs?: number;
-	onTimeout?: () => void;
-	exit?: (code: number) => void;
-	onRegistered?: (message: string) => void;
+	process?: ShutdownSignalProcess; shutdownTasks: readonly ShutdownTask[]; finalizeTasks?: readonly ShutdownTask[];
+	timeoutMs?: number; onTimeout?: () => void; exit?: (code: number) => void; onRegistered?: (message: string) => void;
 };
 
 let shuttingDown = false;
+export const isShutdownInProgress = (): boolean => shuttingDown;
 
 export function installShutdownSignalHandlers(options: ShutdownHandlerOptions): void {
-	const processLike = options.process ?? process;
+	const proc = options.process ?? process;
 	const exit = options.exit ?? ((code: number) => process.exit(code));
 
 	const handleSignal = async () => {
@@ -38,56 +27,34 @@ export function installShutdownSignalHandlers(options: ShutdownHandlerOptions): 
 		let failed = false;
 		const runTasks = async (tasks: readonly ShutdownTask[], timeoutMs: number) => {
 			let timedOut = false;
-			let timeout: NodeJS.Timeout | undefined;
+			let timer: NodeJS.Timeout | undefined;
 			try {
 				await Promise.race([
 					(async () => {
-						for (const shutdownTask of tasks) {
+						for (const task of tasks) {
 							if (timedOut) return;
-							try {
-								await shutdownTask();
-							} catch (error) {
-								failed = true;
-								try {
-									console.error('Shutdown task failed:', error);
-								} catch {
-								}
-							}
+							try { await task(); } catch (e) { failed = true; try { console.error('Shutdown task failed:', e); } catch {} }
 						}
 					})(),
 					new Promise<void>(resolve => {
-						timeout = setTimeout(() => {
-							timedOut = true;
-							failed = true;
-							try {
-								console.error(`Shutdown tasks timed out after ${timeoutMs}ms.`);
-							} catch {
-							}
-							try {
-								options.onTimeout?.();
-							} catch {
-							}
+						timer = setTimeout(() => {
+							timedOut = failed = true;
+							try { console.error(`Shutdown tasks timed out after ${timeoutMs}ms.`); } catch {}
+							try { options.onTimeout?.(); } catch {}
 							resolve();
 						}, timeoutMs);
 					}),
 				]);
-			} finally {
-				if (timeout != null) clearTimeout(timeout);
-			}
+			} finally { if (timer != null) clearTimeout(timer); }
 		};
-		const finalizers = options.finalizeTasks ?? [];
-		await runTasks(options.shutdownTasks, (options.timeoutMs ?? SHUTDOWN_TIMEOUT_MS) - (finalizers.length > 0 ? FINALIZATION_TIMEOUT_MS : 0));
-		if (finalizers.length > 0) await runTasks(finalizers, FINALIZATION_TIMEOUT_MS);
 
+		const finalizers = options.finalizeTasks ?? [];
+		await runTasks(options.shutdownTasks, (options.timeoutMs ?? 10_000) - (finalizers.length > 0 ? 2_000 : 0));
+		if (finalizers.length > 0) await runTasks(finalizers, 2_000);
 		exit(failed ? 1 : 0);
 	};
 
-	processLike.on('SIGTERM', handleSignal);
-	processLike.on('SIGINT', handleSignal);
-
+	proc.on('SIGTERM', handleSignal);
+	proc.on('SIGINT', handleSignal);
 	options.onRegistered?.('Registered coordinated SIGTERM/SIGINT graceful shutdown handler.');
-}
-
-export function isShutdownInProgress(): boolean {
-	return shuttingDown;
 }

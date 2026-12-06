@@ -8,13 +8,11 @@ import { lstat, unlink } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 
 const socketError = (message: string, code: string) => Object.assign(new Error(message), { code });
+const statSocket = (p: string) => lstat(p).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return undefined; throw e; });
 
 export async function prepareUnixSocket(socketPath: string): Promise<void> {
 	if (cluster.isWorker) return;
-	const stat = await lstat(socketPath).catch((error: NodeJS.ErrnoException) => {
-		if (error.code === 'ENOENT') return undefined;
-		throw error;
-	});
+	const stat = await statSocket(socketPath);
 	if (!stat) return;
 	if (!stat.isSocket()) throw socketError('The configured socket path is not a socket', 'EEXIST');
 
@@ -22,10 +20,7 @@ export async function prepareUnixSocket(socketPath: string): Promise<void> {
 	try {
 		const active = await new Promise<boolean>((resolve, reject) => {
 			connection.once('connect', () => resolve(true));
-			connection.once('error', (error: NodeJS.ErrnoException) => {
-				if (error.code === 'ECONNREFUSED' || error.code === 'ENOENT') resolve(false);
-				else reject(error);
-			});
+			connection.once('error', (e: NodeJS.ErrnoException) => (e.code === 'ECONNREFUSED' || e.code === 'ENOENT' ? resolve(false) : reject(e)));
 			connection.setTimeout(1_000, () => reject(socketError('Timed out checking the configured socket', 'ETIMEDOUT')));
 		});
 		if (active) throw socketError('The configured socket is already accepting connections', 'EADDRINUSE');
@@ -33,10 +28,7 @@ export async function prepareUnixSocket(socketPath: string): Promise<void> {
 		connection.destroy();
 	}
 
-	const current = await lstat(socketPath).catch((error: NodeJS.ErrnoException) => {
-		if (error.code === 'ENOENT') return undefined;
-		throw error;
-	});
+	const current = await statSocket(socketPath);
 	if (!current) return;
 	if (stat.ino !== current.ino || stat.dev !== current.dev) throw socketError('The configured socket changed during startup', 'EADDRINUSE');
 	await unlink(socketPath);
