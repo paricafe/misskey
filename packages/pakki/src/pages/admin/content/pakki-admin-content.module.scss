@@ -80,10 +80,13 @@
 	align-items: center;
 	justify-content: center;
 	border-radius: 8px;
+	corner-shape: var(--pakki-corner);
 	color: var(--MI_THEME-fg);
 
-	&:hover {
-		background: var(--pakki-surface-hover, var(--MI_THEME-panelHighlight));
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover, var(--MI_THEME-panelHighlight));
+		}
 	}
 }
 
@@ -138,10 +141,13 @@
 	align-items: center;
 	justify-content: center;
 	border-radius: 8px;
+	corner-shape: var(--pakki-corner);
 	color: var(--MI_THEME-fg);
 
-	&:hover {
-		background: var(--pakki-surface-hover, var(--MI_THEME-panelHighlight));
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover, var(--MI_THEME-panelHighlight));
+		}
 	}
 }
 
@@ -152,12 +158,15 @@
 .formulaNodeCard {
 	border: 2px solid var(--MI_THEME-divider);
 	border-radius: var(--MI-radius, 12px);
+	corner-shape: var(--pakki-corner);
 	padding: 12px;
 	min-width: 0;
 	background: var(--pakki-surface-nested, var(--MI_THEME-bg));
 
-	&:hover {
-		border-color: var(--MI_THEME-accent);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			border-color: var(--MI_THEME-accent);
+		}
 	}
 }
 
@@ -200,6 +209,7 @@
 .swatchBox {
 	padding: 8px;
 	border-radius: 6px;
+	corner-shape: var(--pakki-corner);
 }
 
 .swatchImg {
@@ -237,6 +247,7 @@
 	align-items: center;
 	justify-content: center;
 	border-radius: var(--MI-radius, 12px);
+	corner-shape: var(--pakki-corner);
 }
 
 .decoPreviewLight {
@@ -273,6 +284,7 @@
 	align-items: center;
 	justify-content: center;
 	border-radius: 8px;
+	corner-shape: var(--pakki-corner);
 }
 
 /* Custom Emojis v1 */
@@ -294,8 +306,10 @@
 	cursor: pointer;
 	color: var(--MI_THEME-fg);
 
-	&:hover {
-		border-color: var(--MI_THEME-inputBorderHover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			border-color: var(--MI_THEME-inputBorderHover);
+		}
 	}
 }
 
@@ -357,6 +371,7 @@
 	gap: 8px;
 	padding: 10px 12px;
 	border-radius: var(--pakki-radius-md, 12px);
+	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface, var(--MI_THEME-panel));
 	border: 1px solid var(--MI_THEME-divider);
 }
@@ -375,6 +390,7 @@
 	gap: 10px;
 	padding: 10px 12px;
 	border-radius: var(--pakki-radius-md, 12px);
+	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface, var(--MI_THEME-panel));
 	border: 1px solid var(--MI_THEME-divider);
 }
@@ -419,6 +435,7 @@
 	cursor: pointer;
 	padding: 16px 16px 32px;
 	border-radius: 10px;
+	corner-shape: var(--pakki-corner);
 	text-align: center;
 	font-size: 0.9em;
 	color: var(--MI_THEME-fg);

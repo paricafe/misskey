@@ -377,7 +377,7 @@ export function PakkiSettingsDrivePage({ onNavigate }: PakkiSettingsDrivePagePro
 						h('div', {
 							className: styles.meterFill,
 							style: {
-								width: `${usagePercent}%`,
+								transform: `scaleX(${Math.max(0, Math.min(1, usagePercent / 100)).toFixed(4)})`,
 								backgroundColor: getMeterColor(usage, capacity),
 							},
 						}),

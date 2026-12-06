@@ -51,7 +51,33 @@
 	border-radius: 24px;
 	corner-shape: round;
 	background: transparent;
-	will-change: transform;
+
+	&[data-morph-state='opening'],
+	&[data-morph-state='closing'] {
+		will-change: transform;
+
+		.surfaceLayer {
+			will-change: opacity, clip-path;
+		}
+
+		.clipFrame {
+			will-change: clip-path;
+		}
+
+		.surfaceBorder {
+			will-change: transform, opacity;
+		}
+
+		.morphAtGlyph,
+		.morphHostGhost,
+		.heroLink,
+		.nameText,
+		.externalIconWrap,
+		.softwareRow,
+		.infoLink {
+			will-change: transform, opacity;
+		}
+	}
 
 	&[data-morph-state='measuring'] {
 		width: max-content;
@@ -77,7 +103,6 @@
 	backdrop-filter: saturate(140%) blur(24px);
 	box-sizing: border-box;
 	pointer-events: none;
-	will-change: opacity, clip-path;
 }
 
 .clipFrame {
@@ -89,7 +114,6 @@
 	corner-shape: inherit;
 	background: transparent;
 	overflow: hidden;
-	will-change: clip-path;
 }
 
 .surfaceBorder {
@@ -106,7 +130,6 @@
 	box-shadow: inset 0 0.5px 0 var(--inst-specular), 0 14px 36px rgb(15 23 42 / calc(0.16 * var(--morph-surface, 0)));
 	pointer-events: none;
 	transform-origin: 0 0;
-	will-change: transform, width, height, opacity;
 }
 
 .morphAtGlyph,
@@ -117,7 +140,6 @@
 	z-index: 3;
 	pointer-events: none;
 	white-space: nowrap;
-	will-change: transform, opacity;
 }
 
 .morphAtGlyph {
@@ -160,7 +182,6 @@
 	text-decoration: none;
 	color: var(--MI_THEME-fg);
 	transform-origin: center center;
-	will-change: transform, opacity;
 }
 
 .heroLogoWrap {
@@ -227,12 +248,16 @@
 	font-weight: 700;
 	line-height: 1.25;
 	text-decoration: none;
-	transition: background-color 120ms ease;
+	transition: background-color var(--pakki-dur-fast, 140ms) var(--pakki-ease-out, ease-out), transform var(--pakki-dur-press, 110ms) var(--pakki-ease-press, ease-out);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--inst-hover-bg);
 		}
+	}
+
+	&:active {
+		transform: scale(var(--pakki-press-scale-card, 0.985));
 	}
 }
 
@@ -242,14 +267,12 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	transform-origin: left center;
-	will-change: transform, opacity;
 }
 
 .externalIconWrap {
 	display: inline-flex;
 	align-items: center;
 	flex-shrink: 0;
-	will-change: transform, opacity;
 }
 
 .externalIcon {
@@ -266,7 +289,6 @@
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	will-change: transform, opacity;
 }
 
 .infoLink {
@@ -284,13 +306,16 @@
 	font-weight: 600;
 	line-height: 1.25;
 	text-decoration: none;
-	transition: background-color 120ms ease;
-	will-change: transform, opacity;
+	transition: background-color var(--pakki-dur-fast, 140ms) var(--pakki-ease-out, ease-out), transform var(--pakki-dur-press, 110ms) var(--pakki-ease-press, ease-out);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--inst-hover-bg-strong);
 		}
+	}
+
+	&:active {
+		transform: scale(var(--pakki-press-scale-card, 0.985));
 	}
 }
 

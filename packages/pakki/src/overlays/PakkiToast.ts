@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
-import { shouldAnimatePakki } from '../core/pakki-motion.js';
+import { schedulePakkiEnterFrame, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
 import { claimPakkiZIndex } from './overlay-stack.js';
@@ -38,11 +38,9 @@ export function PakkiToast({
 	useEffect(() => {
 		if (!animated) {
 			setEntered(true);
-		} else {
-			const rafId = window.requestAnimationFrame(() => setEntered(true));
-			return () => window.cancelAnimationFrame(rafId);
+			return undefined;
 		}
-		return undefined;
+		return schedulePakkiEnterFrame(() => setEntered(true));
 	}, [animated]);
 
 	useEffect(() => {
@@ -52,7 +50,7 @@ export function PakkiToast({
 
 	useEffect(() => {
 		if (showing) return undefined;
-		const closeTimer = window.setTimeout(() => onClosedRef.current?.(), animated ? 300 : 0);
+		const closeTimer = window.setTimeout(() => onClosedRef.current?.(), animated ? 240 : 0);
 		return () => window.clearTimeout(closeTimer);
 	}, [animated, showing]);
 

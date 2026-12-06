@@ -596,4 +596,31 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 			await Promise.resolve();
 		});
 	});
+
+	it('drives PakkiPoll result fill bars using scaleX compositor transforms rather than width', () => {
+		const futureIso = new Date(Date.now() + 90_000).toISOString();
+		const el = mount(createElement(PakkiNoteProvider, { value: {} },
+			createElement(PakkiPoll, {
+				noteId: 'poll-scale',
+				multiple: false,
+				expiresAt: futureIso,
+				choices: [
+					{ text: 'Alpha', votes: 2, isVoted: false },
+					{ text: 'Beta', votes: 6, isVoted: false },
+				],
+			}),
+		));
+
+		const toggleLink = el.querySelector('a');
+		act(() => {
+			toggleLink?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+		});
+
+		const bars = Array.from(el.querySelectorAll<HTMLDivElement>('li > div'));
+		expect(bars).toHaveLength(2);
+		expect(bars[0]!.style.transform).toBe('scaleX(0.2500)');
+		expect(bars[1]!.style.transform).toBe('scaleX(0.7500)');
+		expect(bars[0]!.style.width).toBe('');
+		expect(bars[1]!.style.width).toBe('');
+	});
 });

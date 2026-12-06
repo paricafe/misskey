@@ -32,9 +32,11 @@
 				box-shadow: 0 2px 6px rgb(0 0 0 / 20%);
 			}
 
-			&:hover {
-				> .fadeLabel {
-					background: var(--MI_THEME-panelHighlight);
+			@media (hover: hover) and (pointer: fine) {
+				&:hover {
+					> .fadeLabel {
+						background: var(--MI_THEME-panelHighlight);
+					}
 				}
 			}
 		}
@@ -63,8 +65,10 @@
 	cursor: pointer;
 	transition: background-color 140ms ease, border-color 140ms ease;
 
-	&:hover {
-		background: var(--MI_THEME-buttonHoverBg);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--MI_THEME-buttonHoverBg);
+		}
 	}
 }
 
@@ -164,8 +168,10 @@
 		background: var(--pakki-surface-control);
 		padding: 5px 11px;
 
-		&:hover {
-			background: var(--pakki-surface-control-hover);
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				background: var(--pakki-surface-control-hover);
+			}
 		}
 	}
 
@@ -175,6 +181,6 @@
 		color: var(--MI_THEME-fgHighlighted, var(--MI_THEME-fg));
 		box-shadow: var(--pakki-shadow-floating);
 		border-radius: var(--pakki-radius-pill, 999px);
-		corner-shape: var(--pakki-corner, round);
+		corner-shape: round;
 	}
 }

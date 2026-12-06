@@ -42,8 +42,10 @@
 	min-width: 0;
 	text-decoration: none;
 
-	&:hover {
-		text-decoration: none;
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			text-decoration: none;
+		}
 	}
 }
 
@@ -90,14 +92,17 @@
 	gap: 8px;
 	padding: 6px;
 	border-radius: 8px;
+	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-panel);
 	color: var(--MI_THEME-fg);
 	text-decoration: none;
 	min-width: 0;
 
-	&:hover {
-		color: var(--MI_THEME-accent);
-		text-decoration: none;
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			color: var(--MI_THEME-accent);
+			text-decoration: none;
+		}
 	}
 }
 
@@ -138,6 +143,7 @@
 	background: color-mix(in srgb, var(--MI_THEME-error, #ef4444) 85%, #000);
 	color: #fff;
 	border-radius: 4px;
+	corner-shape: var(--pakki-corner);
 	font-size: 0.75rem;
 	font-weight: 600;
 	animation: sensitive-blink 1s infinite;
@@ -193,6 +199,7 @@
 	display: inline-block;
 	border: solid 1px currentColor;
 	border-radius: 6px;
+	corner-shape: var(--pakki-corner);
 	padding: 2px 6px;
 	font-size: 0.78rem;
 }
@@ -249,6 +256,7 @@
 	align-items: center;
 	justify-content: center;
 	border-radius: 8px;
+	corner-shape: var(--pakki-corner);
 }
 
 .roleItemSub {
@@ -264,6 +272,7 @@
 	width: 100%;
 	padding: 10px 12px;
 	border-radius: 8px;
+	corner-shape: var(--pakki-corner);
 	text-align: left;
 	cursor: pointer;
 	color: var(--MI_THEME-fg);
@@ -285,6 +294,7 @@
 .chartPanel {
 	padding: 12px;
 	border-radius: 10px;
+	corner-shape: var(--pakki-corner);
 }
 
 /* Admin file inspector */
@@ -334,6 +344,7 @@
 	gap: 10px;
 	padding: 12px;
 	border-radius: 8px;
+	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-panel);
 	border: 1px solid var(--MI_THEME-divider);
 	min-width: 0;
@@ -362,6 +373,7 @@
 	gap: 8px;
 	padding: 8px 12px;
 	border-radius: 8px;
+	corner-shape: var(--pakki-corner);
 	min-width: 0;
 }
 
@@ -407,8 +419,10 @@
 	color: var(--MI_THEME-fg);
 	cursor: pointer;
 
-	&:hover {
-		background: var(--MI_THEME-buttonBg, color-mix(in srgb, var(--MI_THEME-fg) 8%, transparent));
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--MI_THEME-buttonBg, color-mix(in srgb, var(--MI_THEME-fg) 8%, transparent));
+		}
 	}
 }
 
@@ -469,6 +483,7 @@
 .modlogDiffWrap {
 	margin: 8px 0;
 	border-radius: 8px;
+	corner-shape: var(--pakki-corner);
 	overflow: clip;
 }
 
@@ -480,6 +495,7 @@
 	margin: 8px 0 0 0;
 	padding: 10px 12px;
 	border-radius: 8px;
+	corner-shape: var(--pakki-corner);
 	border: 1px solid var(--MI_THEME-divider);
 	background: var(--MI_THEME-panel);
 	color: var(--MI_THEME-fg);

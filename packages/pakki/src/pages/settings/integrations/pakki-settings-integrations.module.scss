@@ -71,11 +71,13 @@
 }
 
 .meterFill {
+	width: 100%;
 	height: 100%;
+	transform-origin: left center;
 	border-radius: var(--pakki-radius-pill, 999px);
 	transition:
-		width 220ms var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
-		background-color 220ms var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+		transform var(--pakki-dur-panel, 220ms) var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+		background-color var(--pakki-dur-panel, 220ms) var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .presetPreviewWrap {
@@ -216,13 +218,16 @@
 	height: 8px;
 	background: var(--pakki-surface-control, rgba(128, 128, 128, 0.16));
 	border-radius: var(--pakki-radius-pill, 999px);
+	corner-shape: round;
 	overflow: hidden;
 }
 
 .cleanerMeterFill {
+	width: 100%;
 	height: 100%;
 	border-radius: var(--pakki-radius-pill, 999px);
-	transition: width 200ms var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+	transform-origin: left center;
+	transition: transform var(--pakki-dur-base, 180ms) var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .loadMoreWrap {

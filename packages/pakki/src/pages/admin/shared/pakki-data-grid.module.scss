@@ -8,6 +8,7 @@
 	overflow: auto;
 	border: 1px solid var(--MI_THEME-divider);
 	border-radius: 10px;
+	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-panel);
 }
 
@@ -79,6 +80,7 @@
 	min-width: 80px;
 	padding: 4px 6px;
 	border-radius: 6px;
+	corner-shape: var(--pakki-corner);
 	border: 1px solid var(--MI_THEME-divider);
 	background: var(--MI_THEME-bg);
 	color: var(--MI_THEME-fg);
@@ -98,6 +100,7 @@
 	text-align: left;
 	padding: 4px 6px;
 	border-radius: 6px;
+	corner-shape: var(--pakki-corner);
 	border: 1px solid transparent;
 	background: transparent;
 	color: var(--MI_THEME-fg);
@@ -107,8 +110,10 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 
-	&:hover {
-		border-color: var(--MI_THEME-divider);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			border-color: var(--MI_THEME-divider);
+		}
 	}
 }
 

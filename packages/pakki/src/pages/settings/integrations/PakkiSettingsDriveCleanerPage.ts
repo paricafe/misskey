@@ -336,7 +336,7 @@ export function PakkiSettingsDriveCleanerPage() {
 									h('div', {
 										className: styles.cleanerMeterFill,
 										style: {
-											width: `${ratioPercent}%`,
+											transform: `scaleX(${Math.max(0, Math.min(1, ratioPercent / 100)).toFixed(4)})`,
 											backgroundColor: getFileMeterColor(file.size, usage),
 										},
 									}),

@@ -33,16 +33,30 @@
 	corner-shape: var(--pakki-corner);
 	overflow: clip;
 	box-sizing: border-box;
-	transition: background-color 140ms var(--pakki-ease-out), opacity 140ms var(--pakki-ease-out);
+	transition:
+		background-color var(--pakki-dur-fast) var(--pakki-ease-out),
+		opacity var(--pakki-dur-fast) var(--pakki-ease-out),
+		transform var(--pakki-dur-press) var(--pakki-ease-press);
 
-	&:hover {
-		text-decoration: none;
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			text-decoration: none;
+		}
+	}
+
+	&:not(:disabled):active {
+		transform: scale(var(--pakki-press-scale));
 	}
 
 	&:not(.btnTransparent):not(.btnPrimary):not(.btnGradate):not(.btnAsLike):not(.btnActive) {
 		background: var(--pakki-surface-control, var(--MI_THEME-buttonBg));
 
-		&:not(:disabled):hover,
+		@media (hover: hover) and (pointer: fine) {
+			&:not(:disabled):hover {
+				background: var(--pakki-surface-control-hover, var(--MI_THEME-buttonHoverBg));
+			}
+		}
+
 		&:not(:disabled):active {
 			background: var(--pakki-surface-control-hover, var(--MI_THEME-buttonHoverBg));
 		}
@@ -80,7 +94,12 @@
 	&.btnTransparent {
 		background: transparent;
 
-		&:not(:disabled):hover,
+		@media (hover: hover) and (pointer: fine) {
+			&:not(:disabled):hover {
+				background: var(--pakki-surface-control-hover, var(--MI_THEME-buttonHoverBg));
+			}
+		}
+
 		&:not(:disabled):active {
 			background: var(--pakki-surface-control-hover, var(--MI_THEME-buttonHoverBg));
 		}
@@ -98,7 +117,12 @@
 		color: var(--pakki-cta-fg, var(--MI_THEME-fgOnAccent)) !important;
 		border: none;
 
-		&:not(:disabled):hover,
+		@media (hover: hover) and (pointer: fine) {
+			&:not(:disabled):hover {
+				background: var(--pakki-cta-hover, var(--MI_THEME-accent));
+			}
+		}
+
 		&:not(:disabled):active {
 			background: var(--pakki-cta-hover, var(--MI_THEME-accent));
 		}
@@ -108,8 +132,10 @@
 		background: rgba(255, 86, 125, 0.07);
 		color: var(--MI_THEME-love, #ff002f);
 
-		&:not(.btnPrimary):not(:disabled):hover {
-			background: color-mix(in srgb, var(--MI_THEME-love, #ff002f) 10%, transparent);
+		@media (hover: hover) and (pointer: fine) {
+			&:not(.btnPrimary):not(:disabled):hover {
+				background: color-mix(in srgb, var(--MI_THEME-love, #ff002f) 10%, transparent);
+			}
 		}
 
 		&:not(.btnPrimary):not(:disabled):active {
@@ -120,7 +146,12 @@
 			background: var(--MI_THEME-love, rgb(241 97 132));
 			color: #ffffff !important;
 
-			&:not(:disabled):hover,
+			@media (hover: hover) and (pointer: fine) {
+				&:not(:disabled):hover {
+					background: color-mix(in srgb, var(--MI_THEME-love, rgb(241 92 128)) 88%, var(--MI_THEME-bg, #ffffff));
+				}
+			}
+
 			&:not(:disabled):active {
 				background: color-mix(in srgb, var(--MI_THEME-love, rgb(241 92 128)) 88%, var(--MI_THEME-bg, #ffffff));
 			}
@@ -185,7 +216,7 @@
 .switchRoot {
 	position: relative;
 	display: flex;
-	transition: all 0.2s ease;
+	transition: opacity var(--pakki-dur-base) var(--pakki-ease-out);
 	user-select: none;
 
 	&.switchDisabled {
@@ -222,7 +253,7 @@
 	border: solid 1px var(--MI_THEME-switchOffBg);
 	border-radius: 999px;
 	cursor: pointer;
-	transition: inherit;
+	transition: background-color var(--pakki-dur-base) var(--pakki-ease-out), border-color var(--pakki-dur-base) var(--pakki-ease-out);
 	user-select: none;
 
 	&.switchTrackChecked {
@@ -244,10 +275,11 @@
 	height: calc(var(--height) - 6px);
 	border-radius: 999px;
 	background: var(--MI_THEME-switchOffFg);
-	transition: all 0.2s ease;
+	transform: translate3d(0, 0, 0);
+	transition: transform var(--pakki-dur-base) var(--pakki-ease-spring), background-color var(--pakki-dur-base) var(--pakki-ease-out);
 
 	&.switchKnobChecked {
-		left: calc(calc(100% - var(--height)) + 3px);
+		transform: translate3d(calc(var(--height) * 0.6 - 2px), 0, 0);
 		background: var(--MI_THEME-switchOnFg);
 	}
 }
@@ -256,7 +288,6 @@
 	margin-left: 12px;
 	margin-top: 2px;
 	display: block;
-	transition: inherit;
 	color: var(--MI_THEME-fg);
 }
 
@@ -264,7 +295,6 @@
 	display: block;
 	line-height: 20px;
 	cursor: pointer;
-	transition: inherit;
 }
 
 .switchDisabled > .switchBody > .switchLabel {
@@ -643,7 +673,16 @@
 	}
 
 	&:not(:disabled) {
-		&:hover,
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				color: var(--menuHoverFg, var(--MI_THEME-fg));
+
+				&::before {
+					background-color: var(--menuHoverBg, var(--pakki-surface-hover));
+				}
+			}
+		}
+
 		&:focus-visible:active,
 		&:focus-visible.menuItemActive {
 			color: var(--menuHoverFg, var(--MI_THEME-fg));
@@ -741,13 +780,24 @@
 	background-color: var(--MI_THEME-panel);
 	background-clip: padding-box !important;
 	border: solid 1px var(--MI_THEME-panel);
-	border-radius: 6px;
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
 	font-size: 90%;
-	transition: all 0.2s;
+	transition:
+		background-color var(--pakki-dur-fast) var(--pakki-ease-out),
+		border-color var(--pakki-dur-fast) var(--pakki-ease-out),
+		color var(--pakki-dur-fast) var(--pakki-ease-out),
+		transform var(--pakki-dur-press) var(--pakki-ease-press);
 	user-select: none;
 
-	&:hover {
-		border-color: var(--MI_THEME-inputBorderHover) !important;
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			border-color: var(--MI_THEME-inputBorderHover) !important;
+		}
+	}
+
+	&:not(.radioOptionDisabled):not(.radioOptionChecked):active {
+		transform: scale(var(--pakki-press-scale));
 	}
 
 	&:focus-within {
@@ -796,9 +846,9 @@
 	width: 14px;
 	height: 14px;
 	background: none;
-	border: solid 2px var(--MI_THEME-inputBorder);
+	border: solid 1.5px var(--pakki-border-strong);
 	border-radius: 100%;
-	transition: inherit;
+	transition: border-color var(--pakki-dur-fast) var(--pakki-ease-out);
 
 	&::after {
 		content: '';
@@ -811,7 +861,7 @@
 		border-radius: 100%;
 		opacity: 0;
 		transform: scale(0);
-		transition: 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
+		transition: transform var(--pakki-dur-base) var(--pakki-ease-spring), opacity var(--pakki-dur-fast) var(--pakki-ease-out);
 	}
 }
 
@@ -826,7 +876,7 @@
 	font-size: 0.85em;
 	padding: 2px 0 0 0;
 	color: color(from var(--MI_THEME-fg) srgb r g b / 0.75);
-	transition: all 0.2s;
+	transition: color var(--pakki-dur-fast) var(--pakki-ease-out);
 }
 
 .radioOptionIcon {
@@ -842,11 +892,11 @@
 	&.rangeEasing {
 		> .rangeBody > .rangeContainer {
 			> .rangeTrack > .rangeHighlight {
-				transition: width 0.2s cubic-bezier(0, 0, 0, 1);
+				transition: width var(--pakki-dur-base) var(--pakki-ease-out), left var(--pakki-dur-base) var(--pakki-ease-out);
 			}
 
 			> .rangeThumb {
-				transition: left 0.2s cubic-bezier(0, 0, 0, 1);
+				transition: transform var(--pakki-dur-base) var(--pakki-ease-out);
 			}
 		}
 	}
@@ -935,12 +985,15 @@
 
 .rangeThumb {
 	position: absolute;
+	left: 0;
 	width: 32px;
 	height: 32px;
 	cursor: grab;
 
-	&:hover > .rangeThumbInner {
-		background: hsl(from var(--MI_THEME-accent) h s calc(l + 10));
+	@media (hover: hover) and (pointer: fine) {
+		&:hover > .rangeThumbInner {
+			background: hsl(from var(--MI_THEME-accent) h s calc(l + 10));
+		}
 	}
 
 	&:focus-visible {
@@ -990,9 +1043,11 @@
 	corner-shape: var(--pakki-corner);
 	transition: border-radius 0.3s, background-color 140ms var(--pakki-ease-out);
 
-	&:hover {
-		text-decoration: none;
-		background: var(--pakki-surface-hover, var(--MI_THEME-folderHeaderHoverBg));
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			text-decoration: none;
+			background: var(--pakki-surface-hover, var(--MI_THEME-folderHeaderHoverBg));
+		}
 	}
 
 	&:focus-within {
@@ -1068,16 +1123,25 @@
 	container-type: inline-size;
 }
 
-.folderBodyAnimated {
-	overflow-y: hidden;
-	transition: opacity 0.3s, height 0.3s;
+.folderBodyAccordion {
+	display: grid;
+	grid-template-rows: 0fr;
+	opacity: 0;
+	pointer-events: none;
+	transition:
+		grid-template-rows var(--pakki-dur-panel, 240ms) var(--pakki-ease-out, ease-out),
+		opacity var(--pakki-dur-base, 180ms) var(--pakki-ease-out, ease-out);
+
+	&.folderBodyAccordionOpen {
+		grid-template-rows: 1fr;
+		opacity: 1;
+		pointer-events: auto;
+	}
 }
 
-.folderBodyClosed {
-	height: 0 !important;
-	opacity: 0;
+.folderBodyInner {
 	overflow: hidden;
-	pointer-events: none;
+	min-height: 0;
 }
 
 .folderInBodyHeader {

@@ -55,6 +55,7 @@
 	gap: 12px;
 	padding: 18px;
 	border-radius: var(--MI-radius);
+	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-panel);
 	border: solid 0.5px var(--MI_THEME-divider);
 	color: inherit;
@@ -63,15 +64,18 @@
 	transition: border-color 0.2s ease;
 }
 
-.hubCard:hover {
-	border-color: var(--MI_THEME-accent);
-	text-decoration: none;
+@media (hover: hover) and (pointer: fine) {
+	.hubCard:hover {
+		border-color: var(--MI_THEME-accent);
+		text-decoration: none;
+	}
 }
 
 .hubIcon {
 	width: 40px;
 	height: 40px;
 	border-radius: 10px;
+	corner-shape: var(--pakki-corner);
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -86,6 +90,7 @@
 	position: relative;
 	padding: 28px 18px;
 	border-radius: var(--MI-radius);
+	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-panel);
 	border: solid 0.5px var(--MI_THEME-divider);
 	text-align: center;
@@ -144,6 +149,7 @@
 .panel {
 	padding: 16px;
 	border-radius: var(--MI-radius);
+	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-panel);
 	border: solid 0.5px var(--MI_THEME-divider);
 	display: flex;
@@ -200,6 +206,7 @@
 	max-width: 520px;
 	margin: 0 auto;
 	border-radius: var(--MI-radius);
+	corner-shape: var(--pakki-corner);
 	overflow: hidden;
 	background: var(--MI_THEME-bg);
 	border: solid 1px var(--MI_THEME-divider);
@@ -247,6 +254,7 @@
 .replayProgressTrack {
 	height: 8px;
 	border-radius: 4px;
+	corner-shape: var(--pakki-corner);
 	background: rgba(128, 128, 128, 0.25);
 	overflow: hidden;
 }
@@ -283,6 +291,7 @@
 	width: 100%;
 	padding: 12px 14px;
 	border-radius: var(--MI-radius);
+	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-bg);
 	border: solid 0.5px var(--MI_THEME-divider);
 	text-align: left;
@@ -306,14 +315,17 @@
 	color: inherit;
 	font-size: 0.9rem;
 	border-radius: 8px;
+	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-bg);
 	border: solid 0.5px var(--MI_THEME-divider);
 	overflow: clip;
 }
 
-.gamePreview:hover {
-	border-color: var(--MI_THEME-accent);
-	text-decoration: none;
+@media (hover: hover) and (pointer: fine) {
+	.gamePreview:hover {
+		border-color: var(--MI_THEME-accent);
+		text-decoration: none;
+	}
 }
 
 .gamePreviewActive {
@@ -382,6 +394,7 @@
 	background: transparent;
 	border: solid 2px var(--MI_THEME-divider);
 	border-radius: 6px;
+	corner-shape: var(--pakki-corner);
 	cursor: pointer;
 	padding: 0;
 }
@@ -430,6 +443,7 @@
 	background: var(--MI_THEME-panel);
 	border: solid 1px var(--MI_THEME-divider);
 	border-radius: 8px;
+	corner-shape: var(--pakki-corner);
 }
 
 .labelsX {
@@ -495,8 +509,10 @@
 	cursor: pointer;
 }
 
-.boardCellMyTurnCan:hover {
-	background: var(--MI_THEME-accentedBg);
+@media (hover: hover) and (pointer: fine) {
+	.boardCellMyTurnCan:hover {
+		background: var(--MI_THEME-accentedBg);
+	}
 }
 
 .boardCellPrev {

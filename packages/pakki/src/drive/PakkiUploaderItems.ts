@@ -59,9 +59,9 @@ export function PakkiUploaderItems({
 	return h('div', { className: cx('_gaps_s', styles.itemsRoot) },
 		items.map((item) => {
 			const nameParts = getPakkiUploadNameParts(item);
-			const progressPct = item.progress != null && item.progress.max > 0
-				? `${(item.progress.value / item.progress.max) * 100}%`
-				: '0%';
+			const progressScale = item.progress != null && item.progress.max > 0
+				? Math.max(0, Math.min(1, item.progress.value / item.progress.max))
+				: 0;
 			const preprocessPct = item.preprocessProgress != null
 				? `${item.preprocessProgress * 100}%`
 				: '100%';
@@ -77,7 +77,7 @@ export function PakkiUploaderItems({
 					item.uploadFailed && styles.itemFailed,
 				),
 				style: {
-					'--p': progressPct,
+					'--p-scale': `${progressScale}`,
 					'--pp': preprocessPct,
 				} as CSSProperties,
 				onContextMenu: (ev: ReactMouseEvent<HTMLDivElement>) => handleContextMenu(item, ev),

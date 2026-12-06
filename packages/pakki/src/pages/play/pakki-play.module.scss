@@ -46,6 +46,7 @@
 	padding: 16px;
 	gap: 10px;
 	border-radius: var(--MI-radius);
+	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-panel);
 	border: solid 0.5px var(--MI_THEME-divider);
 	color: inherit;
@@ -53,9 +54,11 @@
 	transition: border-color 0.2s ease;
 }
 
-.card:hover {
-	border-color: var(--MI_THEME-accent);
-	text-decoration: none;
+@media (hover: hover) and (pointer: fine) {
+	.card:hover {
+		border-color: var(--MI_THEME-accent);
+		text-decoration: none;
+	}
 }
 
 .cardLinkOverlay {
@@ -77,6 +80,7 @@
 	width: 28px;
 	height: 28px;
 	border-radius: 6px;
+	corner-shape: var(--pakki-corner);
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -148,6 +152,7 @@
 .stagePanel {
 	padding: 24px;
 	border-radius: var(--MI-radius);
+	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-panel);
 	border: solid 0.5px var(--MI_THEME-divider);
 	display: flex;
@@ -218,7 +223,14 @@
 	justify-content: center;
 }
 
-.generalActionButton:hover,
+@media (hover: hover) and (pointer: fine) {
+	.generalActionButton:hover {
+		background-color: var(--MI_THEME-accentedBg);
+		color: var(--MI_THEME-accent);
+		text-decoration: none;
+	}
+}
+
 .generalActionButton:focus-visible {
 	background-color: var(--MI_THEME-accentedBg);
 	color: var(--MI_THEME-accent);
@@ -233,6 +245,7 @@
 	gap: 12px;
 	padding: 16px;
 	border-radius: var(--MI-radius);
+	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-panel);
 	border: solid 0.5px var(--MI_THEME-divider);
 }

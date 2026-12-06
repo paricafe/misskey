@@ -119,7 +119,7 @@ export function PakkiPoll({
 	return h('div', { className: cx((closed || isVoted) && styles.done) },
 		h('ul', { className: styles.choices },
 			localChoices.map((choice, i) => {
-				const percent = showResult && total > 0 ? (choice.votes / total) * 100 : 0;
+				const ratio = showResult && total > 0 ? Math.max(0, Math.min(1, choice.votes / total)) : 0;
 				return h('li', {
 					key: i,
 					className: styles.choice,
@@ -128,7 +128,7 @@ export function PakkiPoll({
 						void handleVote(i);
 					},
 				},
-				h('div', { className: styles.bg, style: { width: `${percent}%` } }),
+				h('div', { className: styles.bg, style: { transform: `scaleX(${ratio.toFixed(4)})` } }),
 				h('span', { className: styles.fg },
 					choice.isVoted && h('i', {
 						className: 'ti ti-check',

@@ -90,8 +90,10 @@
 	-webkit-user-drag: none;
 	transition: transform 0.2s ease;
 
-	&:hover {
-		transform: scale(1.2);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			transform: scale(1.2);
+		}
 	}
 }
 
@@ -99,8 +101,10 @@
 	height: 1.25em;
 	vertical-align: -0.25em;
 
-	&:hover {
-		transform: none;
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			transform: none;
+		}
 	}
 }
 
@@ -115,6 +119,7 @@
 	background: var(--MI_THEME-bg);
 	padding: .1em;
 	border-radius: .3em;
+	corner-shape: var(--pakki-corner);
 }
 
 .codeBlockRoot {
@@ -132,8 +137,10 @@
 		right: 8px;
 	}
 
-	&:hover {
-		opacity: 0.8;
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			opacity: 0.8;
+		}
 	}
 }
 
@@ -148,6 +155,7 @@
 	padding: 1em;
 	margin: .5em 0;
 	border-radius: 8px;
+	corner-shape: var(--pakki-corner);
 	border: 1px solid var(--MI_THEME-divider);
 }
 
@@ -165,6 +173,7 @@
 
 	box-sizing: border-box;
 	border-radius: 8px;
+	corner-shape: var(--pakki-corner);
 	padding: 24px;
 	margin-top: 4px;
 	color: var(--MI_THEME-fg);
@@ -195,6 +204,7 @@
 	padding: 1em;
 	margin: 0;
 	border-radius: 8px;
+	corner-shape: var(--pakki-corner);
 	border: 1px solid var(--MI_THEME-divider);
 	background-color: var(--shiki-fallback-bg);
 }
@@ -236,6 +246,7 @@
 	font-size: 16px;
 	border: solid 1px var(--MI_THEME-divider);
 	border-radius: 4px 0 0 4px;
+	corner-shape: var(--pakki-corner);
 	-webkit-appearance: textfield;
 }
 
@@ -246,6 +257,7 @@
 	border: solid 1px var(--MI_THEME-divider);
 	border-left: none;
 	border-radius: 0 4px 4px 0;
+	corner-shape: var(--pakki-corner);
 
 	&:active {
 		box-shadow: 0 2px 4px rgba(#000, 0.15) inset;
@@ -268,8 +280,10 @@
 		filter: blur(6px);
 		transition: filter 0.3s;
 
-		&:hover {
-			filter: blur(0px);
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				filter: blur(0px);
+			}
 		}
 	}
 

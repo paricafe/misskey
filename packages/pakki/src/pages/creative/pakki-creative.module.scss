@@ -36,6 +36,7 @@
 .panel {
 	padding: 18px;
 	border-radius: var(--MI-radius);
+	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-panel);
 	border: solid 0.5px var(--MI_THEME-divider);
 	display: flex;
@@ -79,6 +80,7 @@
 	width: 56px;
 	height: 56px;
 	border-radius: 8px;
+	corner-shape: var(--pakki-corner);
 	border: solid 1px var(--MI_THEME-divider);
 	background: var(--MI_THEME-bg);
 	cursor: pointer;
@@ -98,6 +100,7 @@
 	width: 38px;
 	height: 38px;
 	border-radius: 5px;
+	corner-shape: var(--pakki-corner);
 	box-shadow: 0 2px 4px rgb(0 0 0 / 28%);
 	display: inline-flex;
 	align-items: center;
@@ -123,6 +126,7 @@
 	gap: 8px;
 	padding: 8px 10px;
 	border-radius: 6px;
+	corner-shape: var(--pakki-corner);
 	border: solid 0.5px var(--MI_THEME-divider);
 	font-size: 0.82rem;
 }
@@ -131,6 +135,7 @@
 	width: 16px;
 	height: 16px;
 	border-radius: 4px;
+	corner-shape: var(--pakki-corner);
 	border: solid 0.5px var(--MI_THEME-divider);
 	flex-shrink: 0;
 }
@@ -149,6 +154,7 @@
 .logEntry {
 	padding: 6px 10px;
 	border-radius: 6px;
+	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-bg);
 	border: solid 0.5px var(--MI_THEME-divider);
 	word-break: break-word;
@@ -167,6 +173,7 @@
 .inspectorItem {
 	padding: 10px 12px;
 	border-radius: 6px;
+	corner-shape: var(--pakki-corner);
 	border: solid 0.5px var(--MI_THEME-divider);
 	background: var(--MI_THEME-bg);
 	display: flex;
@@ -200,6 +207,7 @@
 /* Install Extensions */
 .extInstallerRoot {
 	border-radius: var(--MI-radius);
+	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-panel);
 	border: solid 0.5px var(--MI_THEME-divider);
 	padding: 20px;

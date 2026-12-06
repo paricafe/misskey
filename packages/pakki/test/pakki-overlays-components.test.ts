@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { setPakkiI18n, setPakkiMotionEnabledGetter } from '../src/index.js';
+import { schedulePakkiEnterFrame } from '../src/core/pakki-motion.js';
 import {
 	PakkiAnnouncementDialog,
 	PakkiContextMenu,
@@ -633,5 +634,109 @@ describe('Batch 1.2 overlay React components', () => {
 			vi.advanceTimersByTime(10);
 		});
 		expect(appRoot.hasAttribute('inert')).toBe(false);
+	});
+
+	it('schedulePakkiEnterFrame waits two rAF frames and cancels pending frames cleanly', () => {
+		const queue: Array<{ id: number; cb: FrameRequestCallback }> = [];
+		let nextId = 1;
+		const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+			const id = nextId++;
+			queue.push({ id, cb });
+			return id;
+		});
+		const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+			const idx = queue.findIndex((item) => item.id === id);
+			if (idx >= 0) queue.splice(idx, 1);
+		});
+
+		const onEnter = vi.fn();
+		schedulePakkiEnterFrame(onEnter);
+		expect(onEnter).not.toHaveBeenCalled();
+		expect(queue).toHaveLength(1);
+
+		queue.shift()!.cb(16);
+		expect(onEnter).not.toHaveBeenCalled();
+		expect(queue).toHaveLength(1);
+
+		queue.shift()!.cb(32);
+		expect(onEnter).toHaveBeenCalledTimes(1);
+
+		const canceledBeforeFrame1 = vi.fn();
+		const cancel1 = schedulePakkiEnterFrame(canceledBeforeFrame1);
+		expect(queue).toHaveLength(1);
+		cancel1();
+		expect(cancelSpy).toHaveBeenCalledTimes(1);
+		expect(queue).toHaveLength(0);
+		expect(canceledBeforeFrame1).not.toHaveBeenCalled();
+
+		const canceledAfterFrame1 = vi.fn();
+		const cancel2 = schedulePakkiEnterFrame(canceledAfterFrame1);
+		queue.shift()!.cb(48);
+		expect(queue).toHaveLength(1);
+		const secondFrameId = queue[0]!.id;
+		cancel2();
+		expect(cancelSpy).toHaveBeenLastCalledWith(secondFrameId);
+		expect(canceledAfterFrame1).not.toHaveBeenCalled();
+
+		rafSpy.mockRestore();
+		cancelSpy.mockRestore();
+	});
+
+	it('keeps PakkiTooltip idle without polling rAF loop and coalesces scroll reposition requests', () => {
+		vi.useFakeTimers();
+		const queue: Array<{ id: number; cb: FrameRequestCallback }> = [];
+		let nextId = 1;
+		const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+			const id = nextId++;
+			queue.push({ id, cb });
+			return id;
+		});
+		const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+			const idx = queue.findIndex((item) => item.id === id);
+			if (idx >= 0) queue.splice(idx, 1);
+		});
+
+		const anchor = window.document.createElement('button');
+		window.document.body.appendChild(anchor);
+		const rectSpy = vi.spyOn(anchor, 'getBoundingClientRect').mockReturnValue({
+			left: 20,
+			top: 80,
+			width: 40,
+			height: 20,
+			right: 60,
+			bottom: 100,
+			x: 20,
+			y: 80,
+			toJSON: () => ({}),
+		} as DOMRect);
+
+		mount(createElement(PakkiTooltip, {
+			showing: true,
+			anchorElement: anchor,
+			text: 'Tip text',
+			portal: false,
+		}));
+
+		expect(rafSpy).not.toHaveBeenCalled();
+		act(() => {
+			vi.advanceTimersByTime(500);
+		});
+		expect(rafSpy).not.toHaveBeenCalled();
+
+		const rectCallsBeforeScroll = rectSpy.mock.calls.length;
+		act(() => {
+			window.dispatchEvent(new Event('scroll'));
+			window.dispatchEvent(new Event('scroll'));
+		});
+		expect(rafSpy).toHaveBeenCalledTimes(1);
+
+		act(() => {
+			queue.shift()!.cb(16);
+		});
+		expect(rectSpy.mock.calls.length).toBeGreaterThan(rectCallsBeforeScroll);
+		expect(rafSpy).toHaveBeenCalledTimes(1);
+
+		rafSpy.mockRestore();
+		cancelSpy.mockRestore();
 	});
 });

@@ -46,6 +46,10 @@ html {
 	color: var(--MI_THEME-fg);
 	accent-color: var(--MI_THEME-accent);
 
+	@media (prefers-reduced-motion: reduce) {
+		scroll-behavior: auto;
+	}
+
 	&.f-0 {
 		font-size: 14px;
 	}
@@ -416,6 +420,7 @@ rt {
 ._panel {
 	background: var(--MI_THEME-panel);
 	border-radius: var(--MI-radius);
+	corner-shape: var(--pakki-corner);
 	overflow: clip;
 }
 
@@ -456,6 +461,7 @@ rt {
 ._popup {
 	background: var(--MI_THEME-popup);
 	border-radius: var(--MI-radius);
+	corner-shape: var(--pakki-corner);
 	contain: content;
 }
 
@@ -478,6 +484,7 @@ rt {
 	color: var(--MI_THEME-accent);
 	border: solid 1px var(--MI_THEME-accent);
 	border-radius: 4px;
+	corner-shape: var(--pakki-corner);
 	vertical-align: top;
 }
 
@@ -488,271 +495,6 @@ rt {
 	color: var(--MI_THEME-warn);
 	border: solid 1px var(--MI_THEME-warn);
 	border-radius: 4px;
+	corner-shape: var(--pakki-corner);
 	vertical-align: top;
-}
-
-._table {
-	> ._row {
-		display: flex;
-
-		&:not(:last-child) {
-			margin-bottom: 16px;
-
-			@media (max-width: 500px) {
-				margin-bottom: 8px;
-			}
-		}
-
-		> ._cell {
-			flex: 1;
-
-			> ._label {
-				font-size: 80%;
-				opacity: 0.7;
-
-				> ._icon {
-					margin-right: 4px;
-					display: none;
-				}
-			}
-		}
-	}
-}
-
-._link {
-	color: var(--MI_THEME-link);
-}
-
-._love {
-	color: var(--MI_THEME-love);
-}
-
-._caption {
-	font-size: 0.8em;
-	opacity: 0.7;
-}
-
-._monospace {
-	font-family: Fira code, Fira Mono, Consolas, Menlo, Courier, monospace !important;
-}
-
-._woodenFrame {
-	padding: 7px;
-	background: #8C4F26;
-	box-shadow: 0 6px 16px #0007, 0 0 1px 1px #693410, inset 0 0 2px 1px #ce8a5c;
-	border-radius: 10px;
-
-	--MI_THEME-bg: #F1E8DC;
-	--MI_THEME-fg: #693410;
-}
-
-html[data-color-scheme=dark] ._woodenFrame {
-	--MI_THEME-bg: #1d0c02;
-	--MI_THEME-fg: #F1E8DC;
-	--MI_THEME-panel: #192320;
-}
-
-._woodenFrameH {
-	display: flex;
-	gap: 6px;
-}
-
-._woodenFrameInner {
-	padding: 8px;
-	margin-top: 8px;
-	background: var(--MI_THEME-bg);
-	box-shadow: 0 0 2px 1px #ce8a5c, inset 0 0 1px 1px #693410;
-	border-radius: 6px;
-	color: var(--MI_THEME-fg);
-
-	&:first-child {
-		margin-top: 0;
-	}
-}
-
-._transition_zoom-enter-active, ._transition_zoom-leave-active {
-	transition: opacity 0.5s, transform 0.5s !important;
-}
-._transition_zoom-enter-from, ._transition_zoom-leave-to {
-	opacity: 0;
-	transform: scale(0.9);
-}
-
-._blink {
-	animation: blink 1s infinite;
-}
-
-@keyframes blink {
-	0% { opacity: 1; transform: scale(1); }
-	30% { opacity: 1; transform: scale(1); }
-	90% { opacity: 0; transform: scale(0.5); }
-}
-
-@keyframes global-tada {
-	from {
-		transform: scale3d(1, 1, 1);
-	}
-
-	10%,
-	20% {
-		transform: scale3d(0.91, 0.91, 0.91) rotate3d(0, 0, 1, -2deg);
-	}
-
-	30%,
-	70% {
-		transform: scale3d(1.09, 1.09, 1.09) rotate3d(0, 0, 1, 2deg);
-	}
-
-	50%,
-	90% {
-		transform: scale3d(1.09, 1.09, 1.09) rotate3d(0, 0, 1, -2deg);
-	}
-
-	to {
-		transform: scale3d(1, 1, 1);
-	}
-}
-
-._anime_bounce_ready {
-	will-change: transform;
-	transform: scaleX(0.90) scaleY(0.90);
-}
-._anime_bounce_standBy {
-	transition: transform 0.1s ease;
-}
-
-bdi.block { display: block }
-
-._mfm_blur_ {
-	filter: blur(6px);
-	transition: filter 0.3s;
-
-	&:hover {
-		filter: blur(0px);
-	}
-}
-
-.mfm-x2 {
-	--mfm-zoom-size: 200%;
-}
-
-.mfm-x3 {
-	--mfm-zoom-size: 400%;
-}
-
-.mfm-x4 {
-	--mfm-zoom-size: 600%;
-}
-
-.mfm-x2, .mfm-x3, .mfm-x4 {
-	font-size: var(--mfm-zoom-size);
-
-	.mfm-x2, .mfm-x3, .mfm-x4 {
-		font-size: calc(var(--mfm-zoom-size) / 2 + 50%);
-
-		.mfm-x2, .mfm-x3, .mfm-x4 {
-			font-size: 100%;
-		}
-	}
-}
-
-._mfm_rainbow_fallback_ {
-	background-image: linear-gradient(to right, rgb(255, 0, 0) 0%, rgb(255, 165, 0) 17%, rgb(255, 255, 0) 33%, rgb(0, 255, 0) 50%, rgb(0, 255, 255) 67%, rgb(0, 0, 255) 83%, rgb(255, 0, 255) 100%);
-	-webkit-background-clip: text;
-	background-clip: text;
-	color: transparent;
-}
-
-@keyframes mfm-spin {
-	0% { transform: rotate(0deg); }
-	100% { transform: rotate(360deg); }
-}
-
-@keyframes mfm-spinX {
-	0% { transform: perspective(128px) rotateX(0deg); }
-	100% { transform: perspective(128px) rotateX(360deg); }
-}
-
-@keyframes mfm-spinY {
-	0% { transform: perspective(128px) rotateY(0deg); }
-	100% { transform: perspective(128px) rotateY(360deg); }
-}
-
-@keyframes mfm-jump {
-	0% { transform: translateY(0); }
-	25% { transform: translateY(-16px); }
-	50% { transform: translateY(0); }
-	75% { transform: translateY(-8px); }
-	100% { transform: translateY(0); }
-}
-
-@keyframes mfm-bounce {
-	0% { transform: translateY(0) scale(1, 1); }
-	25% { transform: translateY(-16px) scale(1, 1); }
-	50% { transform: translateY(0) scale(1, 1); }
-	75% { transform: translateY(0) scale(1.5, 0.75); }
-	100% { transform: translateY(0) scale(1, 1); }
-}
-
-@keyframes mfm-twitch {
-	0% { transform: translate(7px, -2px) }
-	5% { transform: translate(-3px, 1px) }
-	10% { transform: translate(-7px, -1px) }
-	15% { transform: translate(0px, -1px) }
-	20% { transform: translate(-8px, 6px) }
-	25% { transform: translate(-4px, -3px) }
-	30% { transform: translate(-4px, -6px) }
-	35% { transform: translate(-8px, -8px) }
-	40% { transform: translate(4px, 6px) }
-	45% { transform: translate(-3px, 1px) }
-	50% { transform: translate(2px, -10px) }
-	55% { transform: translate(-7px, 0px) }
-	60% { transform: translate(-2px, 4px) }
-	65% { transform: translate(3px, -8px) }
-	70% { transform: translate(6px, 7px) }
-	75% { transform: translate(-7px, -2px) }
-	80% { transform: translate(-7px, -8px) }
-	85% { transform: translate(9px, 3px) }
-	90% { transform: translate(-3px, -2px) }
-	95% { transform: translate(-10px, 2px) }
-	100% { transform: translate(-2px, -6px) }
-}
-
-@keyframes mfm-shake {
-	0% { transform: translate(-3px, -1px) rotate(-8deg) }
-	5% { transform: translate(0px, -1px) rotate(-10deg) }
-	10% { transform: translate(1px, -3px) rotate(0deg) }
-	15% { transform: translate(1px, 1px) rotate(11deg) }
-	20% { transform: translate(-2px, 1px) rotate(1deg) }
-	25% { transform: translate(-1px, -2px) rotate(-2deg) }
-	30% { transform: translate(-1px, 2px) rotate(-3deg) }
-	35% { transform: translate(2px, 1px) rotate(6deg) }
-	40% { transform: translate(-2px, -3px) rotate(-9deg) }
-	45% { transform: translate(0px, -1px) rotate(-12deg) }
-	50% { transform: translate(1px, 2px) rotate(10deg) }
-	55% { transform: translate(0px, -3px) rotate(8deg) }
-	60% { transform: translate(1px, -1px) rotate(8deg) }
-	65% { transform: translate(0px, -1px) rotate(-7deg) }
-	70% { transform: translate(-1px, -3px) rotate(6deg) }
-	75% { transform: translate(0px, -2px) rotate(4deg) }
-	80% { transform: translate(-2px, -1px) rotate(3deg) }
-	85% { transform: translate(1px, -3px) rotate(-10deg) }
-	90% { transform: translate(1px, 0px) rotate(3deg) }
-	95% { transform: translate(-2px, 0px) rotate(-3deg) }
-	100% { transform: translate(2px, 1px) rotate(2deg) }
-}
-
-@keyframes mfm-rubberBand {
-	from { transform: scale3d(1, 1, 1); }
-	30% { transform: scale3d(1.25, 0.75, 1); }
-	40% { transform: scale3d(0.75, 1.25, 1); }
-	50% { transform: scale3d(1.15, 0.85, 1); }
-	65% { transform: scale3d(0.95, 1.05, 1); }
-	75% { transform: scale3d(1.05, 0.95, 1); }
-	to { transform: scale3d(1, 1, 1); }
-}
-
-@keyframes mfm-rainbow {
-	0% { filter: hue-rotate(0deg) contrast(150%) saturate(150%); }
-	100% { filter: hue-rotate(360deg) contrast(150%) saturate(150%); }
 }

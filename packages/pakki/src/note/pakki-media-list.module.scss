@@ -21,7 +21,7 @@
 	&.n1 {
 		grid-template-rows: 1fr;
 		min-height: 64px;
-		max-height: clamp(64px, 50cqh, min(360px, 50vh));
+		max-height: clamp(64px, 50cqh, min(360px, 50dvh));
 
 		&.n116_9 {
 			min-height: initial;
@@ -231,9 +231,11 @@
 		outline: none;
 	}
 
-	&:hover {
-		.playIcon {
-			scale: 1.2;
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			.playIcon {
+				scale: 1.2;
+			}
 		}
 	}
 }

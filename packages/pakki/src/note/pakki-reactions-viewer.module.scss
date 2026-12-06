@@ -82,6 +82,7 @@
 	font-size: 0.7em;
 	line-height: 42px;
 	margin: 0 0 0 4px;
+	font-variant-numeric: tabular-nums;
 }
 
 :global(body[data-ui='pakki']) {
@@ -91,15 +92,26 @@
 		font-size: 1.05rem;
 		border-radius: var(--pakki-radius-xs);
 		corner-shape: var(--pakki-corner);
-		border: none;
+		border: 1px solid transparent;
+		box-sizing: border-box;
 		background: var(--pakki-surface-nested);
-		transition: background-color 140ms var(--pakki-ease-out), color 140ms var(--pakki-ease-out);
+		transition:
+			background-color var(--pakki-dur-fast) var(--pakki-ease-out),
+			color var(--pakki-dur-fast) var(--pakki-ease-out),
+			border-color var(--pakki-dur-fast) var(--pakki-ease-out),
+			transform var(--pakki-dur-press) var(--pakki-ease-press);
 
 		&.canToggle {
 			background: var(--pakki-surface-nested);
 
-			&:hover {
-				background: var(--pakki-surface-hover);
+			@media (hover: hover) and (pointer: fine) {
+				&:not(.reacted):hover {
+					background: var(--pakki-surface-hover);
+				}
+			}
+
+			&:active {
+				transform: scale(var(--pakki-press-scale-sm, 0.95));
 			}
 		}
 
@@ -124,10 +136,10 @@
 		}
 
 		&.reacted,
-		&.reacted:hover {
+		&.reacted:active {
 			background: var(--pakki-reaction-active-bg, var(--pakki-cta-bg));
 			color: var(--pakki-reaction-active-fg, var(--pakki-cta-fg));
-			border: 1px solid var(--pakki-reaction-active-border, transparent);
+			border-color: var(--pakki-reaction-active-border, transparent);
 			box-shadow: none;
 
 			> .count {
@@ -184,7 +196,7 @@
 	line-height: 24px;
 	padding-top: 4px;
 	white-space: nowrap;
-	overflow: visible;
+	overflow: hidden;
 	text-overflow: ellipsis;
 }
 

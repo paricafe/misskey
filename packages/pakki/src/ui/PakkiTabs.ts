@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { schedulePakkiEnterFrame } from '../core/pakki-motion.js';
 import { cx, h } from '../shell/h.js';
 import styles from './pakki-ui-layout.module.scss';
 import type { CSSProperties, MouseEvent, WheelEvent } from 'react';
@@ -39,7 +40,49 @@ export function PakkiTabs<K extends string = string>({
 	style,
 }: PakkiTabsProps<K>) {
 	const rootRef = useRef<HTMLDivElement | null>(null);
+	const tabsInnerRef = useRef<HTMLDivElement | null>(null);
 	const tabButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+	const [indicatorBox, setIndicatorBox] = useState<{ x: number; w: number }>({ x: 0, w: 0 });
+	const [indicatorReady, setIndicatorReady] = useState(false);
+	const hasIndicator = indicatorBox.w > 0;
+	const tabsSignature = tabs.map((item) => `${item.key}:${item.title}:${item.iconOnly ? 1 : 0}`).join('|');
+
+	const measureIndicator = useCallback(() => {
+		const activeEl = tab != null ? tabButtonRefs.current[tab] : null;
+		if (!activeEl || activeEl.offsetWidth <= 0) {
+			setIndicatorBox((prev) => (prev.w === 0 ? prev : { x: 0, w: 0 }));
+			return;
+		}
+		const nextX = activeEl.offsetLeft;
+		const nextW = activeEl.offsetWidth;
+		setIndicatorBox((prev) => (prev.x === nextX && prev.w === nextW ? prev : { x: nextX, w: nextW }));
+	}, [tab]);
+
+	useLayoutEffect(() => {
+		measureIndicator();
+		const innerEl = tabsInnerRef.current;
+		const cleanups: (() => void)[] = [];
+		if (innerEl && typeof ResizeObserver !== 'undefined') {
+			const observer = new ResizeObserver(() => measureIndicator());
+			observer.observe(innerEl);
+			cleanups.push(() => observer.disconnect());
+		}
+		if (typeof window !== 'undefined') {
+			window.addEventListener('resize', measureIndicator);
+			cleanups.push(() => window.removeEventListener('resize', measureIndicator));
+		}
+		return () => {
+			for (const cleanup of cleanups) cleanup();
+		};
+	}, [measureIndicator, tabsSignature]);
+
+	useEffect(() => {
+		if (!hasIndicator) {
+			setIndicatorReady(false);
+			return undefined;
+		}
+		return schedulePakkiEnterFrame(() => setIndicatorReady(true));
+	}, [hasIndicator]);
 
 	useEffect(() => {
 		const container = rootRef.current;
@@ -79,7 +122,10 @@ export function PakkiTabs<K extends string = string>({
 		style,
 		onWheel: variant === 'header' ? handleWheel : undefined,
 	},
-	h('div', { className: styles.tabsInner },
+	h('div', {
+		ref: tabsInnerRef,
+		className: cx(styles.tabsInner, hasIndicator && styles.tabsHasIndicator),
+	},
 		tabs.map((item) => {
 			const isActive = item.key === tab;
 			const hideLabel = Boolean(item.iconOnly && !isActive);
@@ -112,6 +158,15 @@ export function PakkiTabs<K extends string = string>({
 				!hideLabel && h('div', { className: cx(styles.tabTitle, styles.tabTitleAnimate) }, item.title),
 			),
 			);
+		}),
+		tabs.length > 0 && h('div', {
+			className: cx(styles.tabIndicator, !indicatorReady && styles.tabIndicatorInstant),
+			'aria-hidden': true,
+			'data-pakki-tab-indicator': 'true',
+			style: {
+				opacity: hasIndicator ? 1 : 0,
+				transform: `translate3d(${indicatorBox.x}px, 0, 0) scaleX(${(indicatorBox.w / 100).toFixed(4)})`,
+			},
 		}),
 	),
 	);

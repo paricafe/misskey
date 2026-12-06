@@ -40,7 +40,8 @@
 	margin-top: 5px;
 	padding: 16px;
 	border: solid 1px var(--MI_THEME-renote);
-	border-radius: var(--MI-radius-sm, 8px);
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
 	overflow: clip;
 }
 

@@ -17,7 +17,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
-import { shouldAnimatePakki } from '../core/pakki-motion.js';
+import { schedulePakkiEnterFrame, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { cx, h } from '../shell/h.js';
 import {
 	computePakkiModalPopupPosition,
@@ -37,6 +37,13 @@ import type { PakkiZPriority } from './overlay-stack.js';
 import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 const PakkiInModalContext = createContext(false);
+
+function getPakkiModalDurationMs(modalType: PakkiModalType, useSendAnimation = false): number {
+	if (useSendAnimation) return 280;
+	if (modalType === 'popup') return 160;
+	if (modalType === 'drawer') return 240;
+	return 220;
+}
 
 export function usePakkiInModal(): boolean {
 	return useContext(PakkiInModalContext);
@@ -263,15 +270,15 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 			setEntered(true);
 		} else {
 			setEntered(false);
-			const rafId = window.requestAnimationFrame(() => {
+			const cancelEnter = schedulePakkiEnterFrame(() => {
 				setEntered(true);
 			});
-			const openMs = modalType === 'popup' ? 100 : 200;
+			const openMs = getPakkiModalDurationMs(modalType);
 			const openTimer = window.setTimeout(() => {
 				onOpenedRef.current?.();
 			}, openMs);
 			return () => {
-				window.cancelAnimationFrame(rafId);
+				cancelEnter();
 				window.clearTimeout(openTimer);
 			};
 		}
@@ -284,13 +291,7 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 		if (isShown || !wasShownRef.current) {
 			return;
 		}
-		const durationMs = !animated
-			? 0
-			: useSendAnimation
-				? 300
-				: modalType === 'popup'
-					? 100
-					: 200;
+		const durationMs = !animated ? 0 : getPakkiModalDurationMs(modalType, useSendAnimation);
 
 		const timer = window.setTimeout(() => {
 			setRendered(false);

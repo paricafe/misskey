@@ -305,7 +305,7 @@ export function PakkiRange({
 			'aria-valuetext': tooltipText,
 			'aria-disabled': Boolean(disabled),
 			className: styles.rangeThumb,
-			style: { left: `${thumbPosition}px` },
+			style: { transform: `translate3d(${thumbPosition}px, 0, 0)` },
 			onMouseEnter: handleMouseEnter,
 			onMouseDown: handlePressStart,
 			onTouchStart: handlePressStart,

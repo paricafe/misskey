@@ -172,14 +172,14 @@
 
 .historyHeaderUsername {
 	margin: 0 4px;
-	color: var(--pakki-fg-muted, var(--MI_THEME-fgTransparentWeak));
+	color: var(--pakki-fg-muted);
 }
 
 .historyHeaderTime {
 	margin-left: auto;
 	flex-shrink: 0;
 	font-size: 0.85em;
-	color: var(--pakki-fg-muted, var(--MI_THEME-fgTransparentWeak));
+	color: var(--pakki-fg-muted);
 }
 
 .historyUnreadBadge {
@@ -269,7 +269,7 @@
 .emptyScope {
 	text-align: center;
 	padding: 20px 8px;
-	color: var(--pakki-fg-muted, var(--MI_THEME-fgTransparentWeak));
+	color: var(--pakki-fg-muted);
 }
 
 .messageWrap {
@@ -330,7 +330,7 @@
 	min-height: 4px;
 	font-size: 80%;
 	margin-bottom: 2px;
-	color: var(--pakki-fg-muted, var(--MI_THEME-fgTransparentWeak));
+	color: var(--pakki-fg-muted);
 }
 
 .fukidashi {
@@ -597,7 +597,7 @@
 
 .modalHint {
 	font-size: 0.85em;
-	color: var(--pakki-fg-muted, var(--MI_THEME-fgTransparentWeak));
+	color: var(--pakki-fg-muted);
 }
 
 .selectedList {
@@ -645,11 +645,14 @@
 	gap: 10px;
 	width: 100%;
 	padding: 8px 10px;
-	border-radius: 10px;
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
 	text-align: left;
 
-	&:hover {
-		background: var(--pakki-surface-hover, var(--MI_THEME-X5));
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-hover);
+		}
 	}
 
 	&.modalUserSelected {

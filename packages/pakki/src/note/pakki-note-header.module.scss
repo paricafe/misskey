@@ -44,9 +44,11 @@
 	text-decoration: none;
 	text-overflow: ellipsis;
 
-	&:hover {
-		text-decoration: none;
-		opacity: 0.8;
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			text-decoration: none;
+			opacity: 0.8;
+		}
 	}
 }
 
@@ -58,6 +60,7 @@
 	font-size: 80%;
 	border: solid 0.5px var(--MI_THEME-divider);
 	border-radius: 3px;
+	corner-shape: var(--pakki-corner);
 }
 
 .username {

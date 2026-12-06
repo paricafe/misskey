@@ -38,16 +38,20 @@
 	line-height: 42px;
 	cursor: pointer;
 
-	&:hover {
-		text-decoration: underline;
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			text-decoration: underline;
+		}
 	}
 
 	&.navCurrent {
 		font-weight: bold;
 		cursor: default;
 
-		&:hover {
-			text-decoration: none;
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				text-decoration: none;
+			}
 		}
 	}
 
@@ -57,8 +61,10 @@
 		opacity: 0.5;
 		cursor: default;
 
-		&:hover {
-			text-decoration: none;
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				text-decoration: none;
+			}
 		}
 	}
 }
@@ -78,6 +84,7 @@
 	align-items: center;
 	justify-content: center;
 	border-radius: var(--pakki-radius-sm, 8px);
+	corner-shape: var(--pakki-corner);
 
 	&.navActionActive {
 		color: var(--MI_THEME-accent);
@@ -209,6 +216,7 @@
 			left: -4px;
 			border: 2px dashed var(--MI_THEME-focus);
 			border-radius: 4px;
+			corner-shape: var(--pakki-corner);
 		}
 	}
 }
@@ -236,6 +244,7 @@
 		background: #fff;
 		border: solid 2px var(--MI_THEME-divider);
 		border-radius: 4px;
+		corner-shape: var(--pakki-corner);
 		box-sizing: border-box;
 
 		&.folderCheckboxChecked {
@@ -254,8 +263,10 @@
 		}
 	}
 
-	&:hover {
-		background: var(--MI_THEME-accentedBg);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--MI_THEME-accentedBg);
+		}
 	}
 }
 
@@ -277,21 +288,24 @@
 	padding: 8px 0 0 0;
 	min-height: 180px;
 	border-radius: 8px;
+	corner-shape: var(--pakki-corner);
 	cursor: pointer;
 
-	&:hover {
-		background: rgba(#000, 0.05);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: rgba(#000, 0.05);
 
-		.fileLabel {
-			&::before,
-			&::after {
-				background: #0b65a5;
-			}
-
-			&.fileLabelRed {
+			.fileLabel {
 				&::before,
 				&::after {
-					background: #c12113;
+					background: #0b65a5;
+				}
+
+				&.fileLabelRed {
+					&::before,
+					&::after {
+						background: #c12113;
+					}
 				}
 			}
 		}
@@ -318,8 +332,10 @@
 	&.fileIsSelected {
 		background: var(--MI_THEME-accent);
 
-		&:hover {
-			background: hsl(from var(--MI_THEME-accent) h s calc(l + 10));
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				background: hsl(from var(--MI_THEME-accent) h s calc(l + 10));
+			}
 		}
 
 		&:active {
@@ -353,7 +369,12 @@
 			opacity: 0.5;
 		}
 
-		&:hover,
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				background: none;
+			}
+		}
+
 		&:active {
 			background: none;
 		}
@@ -375,6 +396,7 @@
 		background: #fff;
 		border: solid 2px var(--MI_THEME-divider);
 		border-radius: 4px;
+		corner-shape: var(--pakki-corner);
 		box-sizing: border-box;
 
 		&.folderCheckboxChecked {
@@ -521,8 +543,10 @@
 	font-size: 14px;
 	box-sizing: border-box;
 
-	&:hover {
-		background: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.05));
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.05));
+		}
 	}
 
 	&.userSelectItemSelected {

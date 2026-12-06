@@ -417,28 +417,34 @@ export function applyPopoverDomBox(opts: {
 	const geom = computeMorphFrameGeometry(curBox, targetBox, cbOrigin);
 
 	if (!popEl) return geom.contentBox;
-	popEl.style.left = '0px';
-	popEl.style.top = '0px';
-	popEl.style.width = `${targetBox.width.toFixed(2)}px`;
-	popEl.style.height = `${targetBox.height.toFixed(2)}px`;
+	if (popEl.style.left !== '0px') popEl.style.left = '0px';
+	if (popEl.style.top !== '0px') popEl.style.top = '0px';
+	const widthPx = `${targetBox.width.toFixed(2)}px`;
+	const heightPx = `${targetBox.height.toFixed(2)}px`;
+	const targetRadiusStr = `${targetRadiusPx.toFixed(2)}px`;
+	if (popEl.style.width !== widthPx) popEl.style.width = widthPx;
+	if (popEl.style.height !== heightPx) popEl.style.height = heightPx;
 	popEl.style.transform = `translate3d(${geom.translateX.toFixed(2)}px, ${geom.translateY.toFixed(2)}px, 0px)`;
-	popEl.style.borderRadius = `${targetRadiusPx.toFixed(2)}px`;
-	popEl.style.pointerEvents = pointerEvents;
+	if (popEl.style.borderRadius !== targetRadiusStr) popEl.style.borderRadius = targetRadiusStr;
+	if (popEl.style.pointerEvents !== pointerEvents) popEl.style.pointerEvents = pointerEvents;
 
 	const clipCss = clearClip
 		? ''
 		: `inset(${geom.inT.toFixed(2)}px ${geom.inR.toFixed(2)}px ${geom.inB.toFixed(2)}px ${geom.inL.toFixed(2)}px round ${curRadiusPx.toFixed(2)}px)`;
-	if (surfaceEl) {
+	if (surfaceEl && surfaceEl.style.clipPath !== clipCss) {
 		surfaceEl.style.clipPath = clipCss;
 	}
-	if (clipEl) {
+	if (clipEl && clipEl.style.clipPath !== clipCss) {
 		clipEl.style.clipPath = clipCss;
 	}
 	if (borderEl) {
-		borderEl.style.width = `${curBox.width.toFixed(2)}px`;
-		borderEl.style.height = `${curBox.height.toFixed(2)}px`;
+		const borderWidthPx = `${curBox.width.toFixed(2)}px`;
+		const borderHeightPx = `${curBox.height.toFixed(2)}px`;
+		const borderRadiusStr = `${curRadiusPx.toFixed(2)}px`;
+		if (borderEl.style.width !== borderWidthPx) borderEl.style.width = borderWidthPx;
+		if (borderEl.style.height !== borderHeightPx) borderEl.style.height = borderHeightPx;
 		borderEl.style.transform = `translate3d(${geom.inL.toFixed(2)}px, ${geom.inT.toFixed(2)}px, 0px)`;
-		borderEl.style.borderRadius = `${curRadiusPx.toFixed(2)}px`;
+		if (borderEl.style.borderRadius !== borderRadiusStr) borderEl.style.borderRadius = borderRadiusStr;
 	}
 
 	return geom.contentBox;

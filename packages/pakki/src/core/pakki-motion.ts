@@ -88,6 +88,32 @@ export function shouldAnimatePakki(): boolean {
 	return !isSystemPrefersReducedMotion();
 }
 
+export function schedulePakkiEnterFrame(onEnter: () => void): () => void {
+	if (typeof window === 'undefined') {
+		onEnter();
+		return () => {};
+	}
+	let raf1: number | null = null;
+	let raf2: number | null = null;
+	raf1 = window.requestAnimationFrame(() => {
+		raf1 = null;
+		raf2 = window.requestAnimationFrame(() => {
+			raf2 = null;
+			onEnter();
+		});
+	});
+	return () => {
+		if (raf1 != null) {
+			window.cancelAnimationFrame(raf1);
+			raf1 = null;
+		}
+		if (raf2 != null) {
+			window.cancelAnimationFrame(raf2);
+			raf2 = null;
+		}
+	};
+}
+
 export function runPakkiSpring(opts: {
 	from: number;
 	to: number;

@@ -244,7 +244,7 @@
 .qrReadViewport {
 	position: relative;
 	width: 100%;
-	height: clamp(220px, 34vh, 420px);
+	height: clamp(220px, 34dvh, 420px);
 	border-radius: var(--pakki-radius-lg, 20px);
 	corner-shape: var(--pakki-corner);
 	overflow: hidden;
@@ -426,7 +426,7 @@
  * Not Found
  * ============================================================ */
 .notFoundRoot {
-	min-height: min(68vh, 560px);
+	min-height: min(68dvh, 560px);
 	display: flex;
 	flex-direction: column;
 	align-items: center;

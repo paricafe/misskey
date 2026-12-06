@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
-import { shouldAnimatePakki } from '../core/pakki-motion.js';
+import { schedulePakkiEnterFrame, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiAvatar, formatPakkiAcct, getPakkiUserPagePath } from '../ui/PakkiAvatar.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
@@ -143,7 +143,7 @@ export function PakkiUserPopup({
 			const timer = window.setTimeout(() => {
 				setRendered(false);
 				onClosedRef.current?.();
-			}, animated ? 150 : 0);
+			}, animated ? 160 : 0);
 			return () => window.clearTimeout(timer);
 		}
 		wasShownRef.current = true;
@@ -153,8 +153,7 @@ export function PakkiUserPopup({
 			return undefined;
 		}
 		setEntered(false);
-		const rafId = window.requestAnimationFrame(() => setEntered(true));
-		return () => window.cancelAnimationFrame(rafId);
+		return schedulePakkiEnterFrame(() => setEntered(true));
 	}, [animated, showing]);
 
 	const navigatePath = useCallback((path: string) => {

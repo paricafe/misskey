@@ -14,6 +14,10 @@
 		[data-pakki-morph-mask='true'] [data-pakki-thread-avatar='true'] {
 			opacity: 0;
 		}
+
+		.threadFoldSpine {
+			will-change: transform, opacity;
+		}
 	}
 }
 
@@ -62,7 +66,6 @@
 	opacity: 0;
 	transform-origin: top center;
 	pointer-events: none;
-	will-change: transform, opacity;
 }
 
 .threadFoldSpineSettled {
@@ -126,7 +129,7 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	min-height: 24px;
+	min-height: 28px;
 	padding: 0;
 	border: none;
 	background: transparent;
@@ -144,6 +147,7 @@
 .morphAvatarItem {
 	display: none;
 	position: absolute;
+	left: 0;
 	top: 0;
 	transform-origin: center center;
 	overflow: hidden;
@@ -168,7 +172,10 @@
 .morphLineItem {
 	display: none;
 	position: absolute;
+	left: 0;
 	top: 0;
+	width: 3.5px;
+	height: 1px;
 	border-radius: 999px;
 	background: var(--pakki-thread-line);
 	transform-origin: top center;

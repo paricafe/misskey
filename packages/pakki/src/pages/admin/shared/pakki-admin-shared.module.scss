@@ -29,8 +29,10 @@
 	cursor: pointer;
 	transition: opacity 140ms var(--pakki-ease-out, ease-out);
 
-	&:hover {
-		opacity: 0.85;
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			opacity: 0.85;
+		}
 	}
 }
 
@@ -147,6 +149,7 @@
 .codeDiffWrap {
 	overflow: auto;
 	border-radius: 8px;
+	corner-shape: var(--pakki-corner);
 	border: 1px solid var(--MI_THEME-divider);
 	background: var(--MI_THEME-panel);
 	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -194,6 +197,7 @@
 	gap: 10px;
 	padding: 10px 14px;
 	border-radius: 10px;
+	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-panel);
 	border: 1px solid var(--MI_THEME-divider);
 }
@@ -233,6 +237,7 @@
 	height: 34px;
 	padding: 0 10px;
 	border-radius: 8px;
+	corner-shape: var(--pakki-corner);
 	border: 1px solid var(--MI_THEME-divider);
 	background: var(--MI_THEME-panel);
 	color: var(--MI_THEME-fg);
@@ -240,8 +245,10 @@
 	cursor: pointer;
 	transition: background-color 140ms var(--pakki-ease-out, ease-out), border-color 140ms var(--pakki-ease-out, ease-out);
 
-	&:hover:not(:disabled) {
-		border-color: var(--MI_THEME-accent);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover:not(:disabled) {
+			border-color: var(--MI_THEME-accent);
+		}
 	}
 
 	&:disabled {
@@ -318,6 +325,7 @@
 	width: 100%;
 	padding: 8px 10px;
 	border-radius: 8px;
+	corner-shape: var(--pakki-corner);
 	border: 1px solid var(--MI_THEME-divider);
 	background: var(--MI_THEME-panel);
 	color: var(--MI_THEME-fg);

@@ -376,7 +376,10 @@ export function applyPakkiThreadLineDomStyle(el: HTMLElement, scale: number): vo
 	if (clamped >= 0.999) {
 		el.style.transform = '';
 		el.style.opacity = '';
+		if (el.style.willChange) el.style.willChange = '';
 	} else {
+		const nextWillChange = clamped <= 0.005 ? '' : 'transform, opacity';
+		if (el.style.willChange !== nextWillChange) el.style.willChange = nextWillChange;
 		el.style.transform = `scaleY(${clamped.toFixed(4)})`;
 		el.style.opacity = clamped <= 0.005 ? '0' : Math.min(1, clamped / 0.35).toFixed(3);
 	}

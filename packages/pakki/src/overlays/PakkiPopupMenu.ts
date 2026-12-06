@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
-import { shouldAnimatePakki } from '../core/pakki-motion.js';
+import { schedulePakkiEnterFrame, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiMenu } from './PakkiMenu.js';
 import { PakkiModal } from './PakkiModal.js';
@@ -175,8 +175,7 @@ export function PakkiContextMenu({
 			setEntered(true);
 			return undefined;
 		}
-		const rafId = window.requestAnimationFrame(() => setEntered(true));
-		return () => window.cancelAnimationFrame(rafId);
+		return schedulePakkiEnterFrame(() => setEntered(true));
 	}, [animated]);
 
 	useEffect(() => {
@@ -194,7 +193,7 @@ export function PakkiContextMenu({
 
 	useEffect(() => {
 		if (showing) return;
-		const timer = window.setTimeout(() => onClosedRef.current?.(), animated ? 300 : 0);
+		const timer = window.setTimeout(() => onClosedRef.current?.(), animated ? 160 : 0);
 		return () => window.clearTimeout(timer);
 	}, [animated, showing]);
 

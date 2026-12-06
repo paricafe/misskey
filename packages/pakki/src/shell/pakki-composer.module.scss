@@ -11,7 +11,7 @@
 	border: none;
 	border-radius: var(--pakki-radius-lg);
 	background: var(--pakki-surface);
-	transition: padding 140ms var(--pakki-ease-out), background-color 140ms var(--pakki-ease-out);
+	transition: background-color var(--pakki-dur-fast) var(--pakki-ease-out);
 
 	&.composerIdle {
 		align-items: center;
@@ -36,7 +36,6 @@
 	border-radius: var(--pakki-radius-avatar);
 	object-fit: cover;
 	flex-shrink: 0;
-	transition: width 140ms var(--pakki-ease-out), height 140ms var(--pakki-ease-out);
 }
 
 .composerBody {

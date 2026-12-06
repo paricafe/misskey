@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
-import { shouldAnimatePakki } from '../core/pakki-motion.js';
+import { schedulePakkiEnterFrame, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
 import { PakkiPopupMenu } from './PakkiPopupMenu.js';
@@ -187,7 +187,7 @@ export function PakkiTooltip({
 			const timer = window.setTimeout(() => {
 				setRendered(false);
 				onClosedRef.current?.();
-			}, animated ? 200 : 0);
+			}, animated ? 140 : 0);
 			return () => window.clearTimeout(timer);
 		}
 		wasShownRef.current = true;
@@ -197,23 +197,47 @@ export function PakkiTooltip({
 			return undefined;
 		}
 		setEntered(false);
-		const rafId = window.requestAnimationFrame(() => setEntered(true));
-		return () => window.cancelAnimationFrame(rafId);
+		return schedulePakkiEnterFrame(() => setEntered(true));
 	}, [animated, showing]);
 
 	useLayoutEffect(() => {
-		if (!rendered || !showing) return;
+		if (!rendered || !showing || typeof window === 'undefined') return;
 		updatePosition();
 		let rafId: number | null = null;
-		const tick = () => {
-			updatePosition();
-			rafId = window.requestAnimationFrame(tick);
+		const scheduleUpdate = () => {
+			if (rafId != null) return;
+			rafId = window.requestAnimationFrame(() => {
+				rafId = null;
+				updatePosition();
+			});
 		};
-		rafId = window.requestAnimationFrame(tick);
+		window.addEventListener('scroll', scheduleUpdate, { capture: true, passive: true });
+		window.addEventListener('resize', scheduleUpdate, { passive: true });
+
+		let resizeObserver: ResizeObserver | null = null;
+		if (typeof window.ResizeObserver === 'function') {
+			resizeObserver = new window.ResizeObserver(scheduleUpdate);
+			if (rootElRef.current) resizeObserver.observe(rootElRef.current);
+			if (anchorElement?.isConnected) resizeObserver.observe(anchorElement);
+		}
+
+		let mutationObserver: MutationObserver | null = null;
+		if (anchorElement && typeof window.MutationObserver === 'function') {
+			mutationObserver = new window.MutationObserver(scheduleUpdate);
+			mutationObserver.observe(anchorElement, {
+				attributes: true,
+				attributeFilter: ['style', 'class'],
+			});
+		}
+
 		return () => {
 			if (rafId != null) window.cancelAnimationFrame(rafId);
+			window.removeEventListener('scroll', scheduleUpdate, true);
+			window.removeEventListener('resize', scheduleUpdate);
+			resizeObserver?.disconnect();
+			mutationObserver?.disconnect();
 		};
-	}, [rendered, showing, updatePosition]);
+	}, [anchorElement, rendered, showing, text, updatePosition]);
 
 	if (!rendered) {
 		return null;

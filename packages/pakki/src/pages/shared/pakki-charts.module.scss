@@ -28,7 +28,7 @@
 	align-items: center;
 	gap: 6px;
 	padding: 4px 10px;
-	border: 1px solid var(--pakki-hairline, var(--MI_THEME-divider));
+	border: 1px solid var(--pakki-border);
 	border-radius: 999px;
 	background: var(--pakki-surface, var(--MI_THEME-panel));
 	color: var(--MI_THEME-fg);
@@ -38,8 +38,10 @@
 	cursor: pointer;
 	transition: opacity 140ms ease, border-color 140ms ease, background-color 140ms ease;
 
-	&:hover {
-		border-color: var(--MI_THEME-accent);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			border-color: var(--MI_THEME-accent);
+		}
 	}
 }
 
@@ -69,7 +71,7 @@
 }
 
 .gridLine {
-	stroke: var(--pakki-hairline, var(--MI_THEME-divider));
+	stroke: var(--pakki-border);
 	stroke-width: 1;
 	stroke-dasharray: 3 3;
 }
@@ -99,8 +101,9 @@
 	gap: 8px 14px;
 	padding: 8px 12px;
 	border-radius: var(--pakki-radius-sm, 8px);
+	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface, var(--MI_THEME-panel));
-	border: 1px solid var(--pakki-hairline, var(--MI_THEME-divider));
+	border: 1px solid var(--pakki-border);
 	font-size: 12px;
 	font-variant-numeric: tabular-nums;
 }
@@ -162,6 +165,7 @@
 	width: 11px;
 	height: 11px;
 	border-radius: 3px;
+	corner-shape: var(--pakki-corner);
 }
 
 .doughnutWrap {
@@ -226,6 +230,7 @@
 	padding: 6px 10px;
 	border: 1px solid transparent;
 	border-radius: var(--pakki-radius-sm, 8px);
+	corner-shape: var(--pakki-corner);
 	background: transparent;
 	color: var(--MI_THEME-fg);
 	font-size: 13px;
@@ -233,10 +238,16 @@
 	cursor: pointer;
 	transition: background-color 140ms ease, border-color 140ms ease;
 
-	&:hover,
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface, var(--MI_THEME-panel));
+			border-color: var(--pakki-border);
+		}
+	}
+
 	&:focus-visible {
 		background: var(--pakki-surface, var(--MI_THEME-panel));
-		border-color: var(--pakki-hairline, var(--MI_THEME-divider));
+		border-color: var(--pakki-border);
 		outline: none;
 	}
 }

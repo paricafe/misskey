@@ -11,7 +11,7 @@ import {
 	useState,
 } from 'react';
 import { cx, h } from '../shell/h.js';
-import { shouldAnimatePakki } from '../core/pakki-motion.js';
+import { schedulePakkiEnterFrame, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { PakkiStickyContainer } from './PakkiStickyContainer.js';
 import styles from './pakki-ui-form.module.scss';
 import type { CSSProperties, ReactNode } from 'react';
@@ -57,12 +57,9 @@ export function PakkiFolder({
 }: PakkiFolderProps) {
 	const [opened, setOpened] = useState(defaultOpen);
 	const [openedAtLeastOnce, setOpenedAtLeastOnce] = useState(defaultOpen);
-	const [animHeight, setAnimHeight] = useState<string | undefined>(undefined);
-	const [isTransitioning, setIsTransitioning] = useState(false);
+	const [accordionOpen, setAccordionOpen] = useState(defaultOpen);
 
-	const bodyContentRef = useRef<HTMLDivElement | null>(null);
 	const firstRenderRef = useRef(true);
-	const timerRef = useRef<number | null>(null);
 
 	useEffect(() => {
 		if (firstRenderRef.current) {
@@ -77,39 +74,15 @@ export function PakkiFolder({
 	}, [onClosed, onOpened, opened]);
 
 	useLayoutEffect(() => {
-		if (firstRenderRef.current) return;
-		const el = bodyContentRef.current;
-		if (!el || !shouldAnimatePakki()) {
-			setIsTransitioning(false);
-			setAnimHeight(undefined);
-			return;
+		if (!openedAtLeastOnce) return undefined;
+		if (!opened || !shouldAnimatePakki()) {
+			setAccordionOpen(opened);
+			return undefined;
 		}
-		if (timerRef.current != null) window.clearTimeout(timerRef.current);
-
-		const measured = Math.min(el.scrollHeight, maxHeight ?? Infinity);
-		setIsTransitioning(true);
-		if (opened) {
-			setAnimHeight('0px');
-			void el.offsetHeight;
-			setAnimHeight(`${measured}px`);
-			timerRef.current = window.setTimeout(() => {
-				setIsTransitioning(false);
-				setAnimHeight(undefined);
-			}, 300);
-		} else {
-			setAnimHeight(`${measured}px`);
-			void el.offsetHeight;
-			setAnimHeight('0px');
-			timerRef.current = window.setTimeout(() => {
-				setIsTransitioning(false);
-				setAnimHeight(undefined);
-			}, 300);
-		}
-	}, [maxHeight, opened]);
-
-	useEffect(() => () => {
-		if (timerRef.current != null) window.clearTimeout(timerRef.current);
-	}, []);
+		return schedulePakkiEnterFrame(() => {
+			setAccordionOpen(true);
+		});
+	}, [opened, openedAtLeastOnce]);
 
 	const toggle = useCallback(() => {
 		if (!opened) {
@@ -162,23 +135,24 @@ export function PakkiFolder({
 	openedAtLeastOnce && h('div', {
 		className: styles.folderBody,
 		'aria-hidden': !opened,
+		inert: !opened ? true : undefined,
 		style: maxHeight ? { maxHeight: `${maxHeight}px`, overflow: 'auto' } : undefined,
 	},
 	h('div', {
-		ref: bodyContentRef,
 		className: cx(
-			isTransitioning && styles.folderBodyAnimated,
-			!opened && !isTransitioning && styles.folderBodyClosed,
+			styles.folderBodyAccordion,
+			accordionOpen && styles.folderBodyAccordionOpen,
 		),
-		style: animHeight != null ? { height: animHeight } : undefined,
 	},
-	h(PakkiStickyContainer, {
-		header: header ? h('div', { className: styles.folderInBodyHeader }, header) : undefined,
-		footer: footer ? h('div', { className: styles.folderInBodyFooter }, footer) : undefined,
-	},
-	withSpacer
-		? h('div', { className: '_spacer', style: spacerStyle }, children)
-		: h('div', null, children),
+	h('div', { className: styles.folderBodyInner },
+		h(PakkiStickyContainer, {
+			header: header ? h('div', { className: styles.folderInBodyHeader }, header) : undefined,
+			footer: footer ? h('div', { className: styles.folderInBodyFooter }, footer) : undefined,
+		},
+		withSpacer
+			? h('div', { className: '_spacer', style: spacerStyle }, children)
+			: h('div', null, children),
+		),
 	),
 	),
 	),

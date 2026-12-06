@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { acct } from '@@/js/user.js';
 import { pakkiApi } from '../core/api-client.js';
+import { schedulePakkiEnterFrame } from '../core/pakki-motion.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { pakkiStorage } from '../core/storage.js';
 import { getDefaultPakkiDriveLaunchers } from '../drive/drive-types.js';
@@ -109,6 +110,8 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 	const emojiRuntime = usePakkiEmojiPickerRuntime();
 	const rootElRef = useRef<HTMLDivElement | null>(null);
 	const suggestsRef = useRef<HTMLOListElement | null>(null);
+	const hasPositionedRef = useRef(false);
+	const enterCancelRef = useRef<(() => void) | null>(null);
 	const [zIndex] = useState(() => claimPakkiZIndex('high'));
 
 	const [users, setUsers] = useState<Misskey.entities.User[]>(() => (
@@ -270,20 +273,34 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 		type,
 	]);
 
+	useEffect(() => () => {
+		enterCancelRef.current?.();
+		enterCancelRef.current = null;
+	}, []);
+
 	useLayoutEffect(() => {
 		const root = rootElRef.current;
 		if (!root || typeof window === 'undefined') return;
-		if (x + root.offsetWidth > window.innerWidth) {
-			root.style.left = `${Math.max(0, window.innerWidth - root.offsetWidth)}px`;
-		} else {
-			root.style.left = `${x}px`;
-		}
+		const left = x + root.offsetWidth > window.innerWidth
+			? Math.max(0, window.innerWidth - root.offsetWidth)
+			: x;
+		let top: number;
 		if (y + root.offsetHeight + 24 > window.innerHeight) {
-			root.style.top = `${Math.max(0, y - root.offsetHeight)}px`;
+			top = Math.max(0, y - root.offsetHeight);
 			root.style.marginTop = '0';
 		} else {
-			root.style.top = `${y}px`;
+			top = y;
 			root.style.marginTop = 'calc(1em + 8px)';
+		}
+		root.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
+		if (!hasPositionedRef.current) {
+			hasPositionedRef.current = true;
+			enterCancelRef.current?.();
+			enterCancelRef.current = schedulePakkiEnterFrame(() => {
+				if (rootElRef.current === root && root.isConnected) {
+					root.dataset.positioned = 'true';
+				}
+			});
 		}
 	});
 

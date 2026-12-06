@@ -220,8 +220,10 @@
 				font-size: 12px;
 				cursor: pointer;
 
-				&:hover {
-					color: var(--MI_THEME-accent);
+				@media (hover: hover) and (pointer: fine) {
+					&:hover {
+						color: var(--MI_THEME-accent);
+					}
 				}
 			}
 
@@ -245,10 +247,13 @@
 					height: var(--eachSize);
 					contain: strict;
 					border-radius: 4px;
+					corner-shape: var(--pakki-corner);
 					font-size: 24px;
 
-					&:hover {
-						background: rgba(0, 0, 0, 0.05);
+					@media (hover: hover) and (pointer: fine) {
+						&:hover {
+							background: rgba(0, 0, 0, 0.05);
+						}
 					}
 
 					&:active {
@@ -300,6 +305,7 @@
 
 .drawer {
 	border-radius: 24px !important;
+	corner-shape: var(--pakki-corner);
 	border-bottom-right-radius: 0 !important;
 	border-bottom-left-radius: 0 !important;
 }

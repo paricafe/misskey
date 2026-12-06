@@ -235,6 +235,75 @@ describe('PakkiTabs, PakkiPageHeader & PakkiStickyContainer', () => {
 		expect(scrollByMock).toHaveBeenCalledWith({ left: 40, behavior: 'instant' });
 	});
 
+	it('positions PakkiTabs sliding indicator with aria-hidden, scaleX transform, and post-enter-frame transition enablement', () => {
+		const rafQueue: Array<{ id: number; cb: FrameRequestCallback }> = [];
+		let nextId = 1;
+		const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+			const id = nextId++;
+			rafQueue.push({ id, cb });
+			return id;
+		});
+		const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+			const idx = rafQueue.findIndex((item) => item.id === id);
+			if (idx >= 0) rafQueue.splice(idx, 1);
+		});
+		const leftSpy = vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) {
+			const title = this.getAttribute('title');
+			if (title === 'Alpha') return 4;
+			if (title === 'Beta') return 72;
+			return 0;
+		});
+		const widthSpy = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+			const title = this.getAttribute('title');
+			if (title === 'Alpha') return 64;
+			if (title === 'Beta') return 88;
+			return 0;
+		});
+
+		const el = window.document.createElement('div');
+		window.document.body.appendChild(el);
+		const root = createRoot(el);
+		roots.push(root);
+		containers.push(el);
+		const tabs: PakkiTab[] = [
+			{ key: 'a', title: 'Alpha' },
+			{ key: 'b', title: 'Beta' },
+		];
+
+		try {
+			act(() => {
+				root.render(createElement(PakkiTabs, { tabs, tab: 'a' }));
+			});
+
+			const indicator = el.querySelector<HTMLDivElement>('[data-pakki-tab-indicator="true"]')!;
+			expect(indicator).not.toBeNull();
+			expect(indicator.getAttribute('aria-hidden')).toBe('true');
+			expect(indicator.style.opacity).toBe('1');
+			expect(indicator.style.transform).toBe('translate3d(4px, 0, 0) scaleX(0.6400)');
+			expect(indicator.className).toContain('tabIndicatorInstant');
+
+			act(() => {
+				rafQueue.shift()!.cb(16);
+			});
+			expect(indicator.className).toContain('tabIndicatorInstant');
+
+			act(() => {
+				rafQueue.shift()!.cb(32);
+			});
+			expect(indicator.className).not.toContain('tabIndicatorInstant');
+
+			act(() => {
+				root.render(createElement(PakkiTabs, { tabs, tab: 'b' }));
+			});
+			expect(indicator.style.transform).toBe('translate3d(72px, 0, 0) scaleX(0.8800)');
+		} finally {
+			leftSpy.mockRestore();
+			widthSpy.mockRestore();
+			rafSpy.mockRestore();
+			cancelSpy.mockRestore();
+		}
+	});
+
 	it('renders desktop back button and mobile drawer trigger per PakkiPageHeader rules', () => {
 		installContainerI18n();
 		const { bridge: desktopBridge, goBack } = makeContainerBridge({ fullPath: '/explore', viewport: 'desktop' });

@@ -20,7 +20,8 @@
 	vertical-align: bottom;
 	height: 128px;
 	margin: 0 auto 16px;
-	border-radius: 16px;
+	border-radius: var(--pakki-radius-md);
+	corner-shape: var(--pakki-corner);
 }
 
 .resultIcon {
@@ -45,9 +46,10 @@
 	justify-content: center;
 	gap: 1em;
 	border-radius: var(--pakki-radius-pill, 999px);
-	corner-shape: var(--pakki-corner);
+	corner-shape: round;
 	background: var(--pakki-surface-control);
 	color: var(--pakki-fg-muted);
+	font-variant-numeric: tabular-nums;
 	font-size: 0.8rem;
 }
 
@@ -284,7 +286,8 @@
 	color: #fff;
 	background: rgba(0, 0, 0, 0.7);
 	font-size: 0.7em;
-	border-radius: 6px;
+	border-radius: var(--pakki-radius-xs);
+	corner-shape: var(--pakki-corner);
 }
 
 .userCardDescription {
@@ -334,6 +337,7 @@
 	font-size: 1em;
 	color: var(--MI_THEME-accent);
 	font-weight: 700;
+	font-variant-numeric: tabular-nums;
 }
 
 /* ============================================================

@@ -128,6 +128,8 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 	const openedAtMsRef = useRef(0);
 	const anchorTrackerRef = useRef<PakkiScrollAnchorTracker | null>(null);
 	const portalContainingBlockRef = useRef<HTMLElement | null>(null);
+	const cbOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+	const cbOriginScrollDeltaRef = useRef(-1);
 	const safeBoundsRef = useRef<PopoverSafeArea>({ top: padding, bottom: 9999, left: padding, right: 9999, isInsideModal: false, fabRect: null });
 	const currentVelocityRef = useRef(0);
 	const liveStateRef = useRef<{ box: MorphRectBox; targetBox: MorphRectBox; progress: number }>({
@@ -162,6 +164,11 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 		trigger.style.pointerEvents = 'none';
 	}, []);
 
+	const refreshContainingBlockOrigin = useCallback(() => {
+		cbOriginRef.current = readFixedContainingBlockOrigin(portalContainingBlockRef.current);
+		cbOriginScrollDeltaRef.current = anchorTrackerRef.current?.getMaxScrollDelta() ?? 0;
+	}, []);
+
 	const writeBoxFrame = useCallback((
 		curBox: MorphRectBox,
 		anchorBox: MorphRectBox,
@@ -173,7 +180,15 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 		liveStateRef.current = { box: curBox, targetBox, progress };
 		const startR = resolveStartRadius(anchorBox);
 		const curR = lerp(startR, radiusPx, clamp(progress, 0, 1));
-		const cbOrigin = readFixedContainingBlockOrigin(portalContainingBlockRef.current);
+		if (portalContainingBlockRef.current) {
+			const delta = anchorTrackerRef.current?.getMaxScrollDelta() ?? 0;
+			if (delta !== cbOriginScrollDeltaRef.current) {
+				cbOriginRef.current = readFixedContainingBlockOrigin(portalContainingBlockRef.current);
+				cbOriginScrollDeltaRef.current = delta;
+			}
+		} else if (cbOriginRef.current.x !== 0 || cbOriginRef.current.y !== 0) {
+			cbOriginRef.current = { x: 0, y: 0 };
+		}
 		const contentBox = applyPopoverDomBox({
 			popEl: optionsRef.current.popoverEl.current,
 			surfaceEl: optionsRef.current.surfaceEl?.current,
@@ -184,7 +199,7 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 			curRadiusPx: curR,
 			targetRadiusPx: radiusPx,
 			pointerEvents: curPhase === 'open' ? 'auto' : 'none',
-			cbOrigin,
+			cbOrigin: cbOriginRef.current,
 			clearClip: curPhase === 'open',
 		});
 		applyTriggerFade(curPhase);
@@ -231,6 +246,8 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 		openBaseRef.current = null;
 		anchorTrackerRef.current = null;
 		portalContainingBlockRef.current = null;
+		cbOriginRef.current = { x: 0, y: 0 };
+		cbOriginScrollDeltaRef.current = -1;
 		currentVelocityRef.current = 0;
 		liveStateRef.current = { box: ZERO_BOX, targetBox: ZERO_BOX, progress: 0 };
 		isOpenRef.current = false;
@@ -300,6 +317,7 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 		}
 
 		safeBoundsRef.current = measurePopoverSafeArea(optionsRef.current.anchorEl.current, padding);
+		refreshContainingBlockOrigin();
 		const startSnapshot = {
 			box: { ...liveStateRef.current.box },
 			targetBox: { ...liveStateRef.current.targetBox },
@@ -368,7 +386,7 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 				}
 			},
 		});
-	}, [cancelMotion, closeSpring, detachListeners, finishClose, padding, writeBoxFrame]);
+	}, [cancelMotion, closeSpring, detachListeners, finishClose, padding, refreshContainingBlockOrigin, writeBoxFrame]);
 
 	collapseRef.current = collapse;
 
@@ -446,6 +464,7 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 		const portal = resolveMorphPortalHost(anchor, () => claimPakkiZIndex('middle'));
 		portalContainingBlockRef.current = portal.containingBlock;
 		anchorTrackerRef.current = tracker;
+		refreshContainingBlockOrigin();
 		openedAtMsRef.current = window.performance.now();
 		currentVelocityRef.current = 0;
 		setPortalHost(portal.host);
@@ -491,7 +510,7 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 			inner.style.width = `${measured.width}px`;
 			inner.style.maxHeight = `${measuredRes.maxHeight}px`;
 		}
-		const cbOrigin = readFixedContainingBlockOrigin(portalContainingBlockRef.current);
+		refreshContainingBlockOrigin();
 		applyPopoverDomBox({
 			popEl,
 			surfaceEl: surface,
@@ -502,7 +521,7 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 			curRadiusPx: radiusPx,
 			targetRadiusPx: radiusPx,
 			pointerEvents: 'none',
-			cbOrigin,
+			cbOrigin: cbOriginRef.current,
 			clearClip: true,
 		});
 		optionsRef.current.onAfterMeasure?.({ anchorBox: liveStart, targetBox: measured });
@@ -565,7 +584,7 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 				writeBoxFrame(targetBox, curAnchor, targetBox, 1, 1, 'open');
 			},
 		});
-	}, [cancelMotion, computeLiveBox, finishClose, isOpen, measureTargetBox, openSpring, phase, radiusPx, writeBoxFrame]);
+	}, [cancelMotion, computeLiveBox, finishClose, isOpen, measureTargetBox, openSpring, phase, radiusPx, refreshContainingBlockOrigin, writeBoxFrame]);
 
 	const recomputeSize = useCallback(() => {
 		if (!isOpenRef.current || !openBaseRef.current || typeof window === 'undefined') return;
@@ -582,6 +601,7 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 			optionsRef.current.onBeforeMeasure?.();
 			const safe = measurePopoverSafeArea(anchor, padding);
 			safeBoundsRef.current = safe;
+			refreshContainingBlockOrigin();
 			const resized = computeResizedMorphBox({
 				curAnchor,
 				innerEl: inner,
@@ -602,7 +622,7 @@ export function useMorphPopover(options: UseMorphPopoverOptions) {
 				optionsRef.current.onAfterMeasure?.({ anchorBox: curAnchor, targetBox: resized.box });
 			}
 		});
-	}, [maxHeightOpt, maxWidthOpt, padding, writeBoxFrame]);
+	}, [maxHeightOpt, maxWidthOpt, padding, refreshContainingBlockOrigin, writeBoxFrame]);
 
 	useEffect(() => () => {
 		finishClose();

@@ -280,46 +280,58 @@ export function writePakkiMorphSlotsToDom(params: {
 }): void {
 	const { morphLayerEl, morphAvEls, morphDotEls, morphImgEls, morphLnEls, plan, curP, curH, precomputedItems } = params;
 	const frames = precomputedItems ?? buildPakkiMorphFrame(plan, curP, curH);
-	if (morphLayerEl) {
+	if (morphLayerEl && morphLayerEl.style.display !== 'block') {
 		morphLayerEl.style.display = 'block';
 	}
-	for (const i of PAKKI_THREAD_MORPH_SLOTS) {
-		const av = morphAvEls[i];
-		const ln = morphLnEls[i];
-		if (av) av.style.display = 'none';
-		if (ln) ln.style.display = 'none';
-	}
+	const usedAv = [false, false, false];
+	const usedLn = [false, false, false];
 	for (const item of frames) {
 		if (item.kind === 'avatar') {
+			usedAv[item.index] = true;
 			const av = morphAvEls[item.index];
 			const dot = morphDotEls[item.index];
 			const img = morphImgEls[item.index];
 			if (!av) continue;
-			av.style.display = 'block';
-			av.style.width = `${item.targetSize}px`;
-			av.style.height = `${item.targetSize}px`;
-			av.style.left = `${item.centerX - item.targetSize / 2}px`;
-			av.style.borderRadius = item.borderRadius;
-			av.style.transform = `translate3d(0, ${(item.currentCenterY - item.targetSize / 2).toFixed(2)}px, 0) scale(${item.scale.toFixed(4)})`;
+			if (av.style.display !== 'block') av.style.display = 'block';
+			const sizePx = `${item.targetSize}px`;
+			if (av.style.width !== sizePx) av.style.width = sizePx;
+			if (av.style.height !== sizePx) av.style.height = sizePx;
+			if (av.style.left) av.style.left = '';
+			if (av.style.borderRadius !== item.borderRadius) av.style.borderRadius = item.borderRadius;
+			const tx = (item.centerX - item.targetSize / 2).toFixed(2);
+			const ty = (item.currentCenterY - item.targetSize / 2).toFixed(2);
+			av.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${item.scale.toFixed(4)})`;
 			if (dot) dot.style.opacity = item.dotOpacity.toFixed(3);
 			if (img) {
 				if (item.avatarUrl) {
-					img.style.display = 'block';
+					if (img.style.display !== 'block') img.style.display = 'block';
 					img.style.opacity = item.imgOpacity.toFixed(3);
-					img.style.borderRadius = item.borderRadius;
-				} else {
+					if (img.style.borderRadius !== item.borderRadius) img.style.borderRadius = item.borderRadius;
+				} else if (img.style.display !== 'none') {
 					img.style.display = 'none';
 				}
 			}
 		} else {
+			usedLn[item.index] = true;
 			const ln = morphLnEls[item.index];
 			if (!ln) continue;
-			ln.style.display = 'block';
-			ln.style.left = `${item.centerX - 1.75}px`;
-			ln.style.width = `${item.width.toFixed(2)}px`;
-			ln.style.height = `${item.height.toFixed(2)}px`;
-			ln.style.transform = `translate3d(${((3.5 - item.width) / 2).toFixed(2)}px, ${item.top.toFixed(2)}px, 0)`;
+			if (ln.style.display !== 'block') ln.style.display = 'block';
+			const nextRadius = item.height <= 6 ? '999px' : '0px';
+			if (ln.style.borderRadius !== nextRadius) ln.style.borderRadius = nextRadius;
+			const sx = Math.max(0.01, item.width / 3.5);
+			const sy = Math.max(1, item.height);
+			ln.style.transform = `translate3d(${(item.centerX - 1.75).toFixed(2)}px, ${item.top.toFixed(2)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(2)})`;
 			ln.style.opacity = item.opacity.toFixed(3);
+		}
+	}
+	for (const i of PAKKI_THREAD_MORPH_SLOTS) {
+		if (!usedAv[i]) {
+			const av = morphAvEls[i];
+			if (av && av.style.display !== 'none') av.style.display = 'none';
+		}
+		if (!usedLn[i]) {
+			const ln = morphLnEls[i];
+			if (ln && ln.style.display !== 'none') ln.style.display = 'none';
 		}
 	}
 }

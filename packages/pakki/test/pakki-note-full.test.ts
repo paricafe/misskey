@@ -29,6 +29,7 @@ import {
 	PakkiThreadFold,
 	resetPakkiRenoteTracker,
 	smallerPakkiRenoteVisibility,
+	writePakkiMorphSlotsToDom,
 } from '../src/note/index.js';
 import { clearPakkiOverlaysForTest, PakkiOverlayHost } from '../src/overlays/PakkiOverlayHost.js';
 import { createTestPakkiI18n } from './test-i18n.js';
@@ -725,5 +726,98 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 		expect(middleNotes).toHaveLength(2);
 		expect(el.textContent).toContain('Middle A');
 		expect(el.textContent).toContain('Middle B');
+	});
+
+	it('writes compositor transforms for thread morph slots and switches line borderRadius at height > 6', () => {
+		const morphLayerEl = window.document.createElement('div');
+		const morphAvEls = [0, 1, 2].map(() => window.document.createElement('div'));
+		const morphDotEls = [0, 1, 2].map(() => window.document.createElement('span'));
+		const morphImgEls = [0, 1, 2].map(() => window.document.createElement('img'));
+		const morphLnEls = [0, 1, 2].map(() => window.document.createElement('div'));
+
+		const plan: PakkiMeasuredDotsPlan = {
+			foldRowHeight: 24,
+			totalHeight: 160,
+			dotCenters: [
+				{ x: 42, y: 6 },
+				{ x: 42, y: 12 },
+				{ x: 42, y: 18 },
+			],
+			targets: [{ x: 42, centerY: 48, size: 40, avatarUrl: TINY_IMG_DATA }],
+			lineTargets: [{ top: 72, height: 24 }],
+		};
+
+		writePakkiMorphSlotsToDom({
+			morphLayerEl,
+			morphAvEls,
+			morphDotEls,
+			morphImgEls,
+			morphLnEls,
+			plan,
+			curP: 0,
+			curH: 0,
+			precomputedItems: [{
+				kind: 'line',
+				index: 0,
+				centerX: 42,
+				top: 10,
+				width: 3.5,
+				height: 3.5,
+				opacity: 1,
+			}],
+		});
+		const ln0 = morphLnEls[0]!;
+		expect(ln0.style.display).toBe('block');
+		expect(morphLnEls[1]!.style.display).toBe('none');
+		expect(ln0.style.borderRadius).toBe('999px');
+		expect(ln0.style.transform).toContain('translate3d(');
+		expect(ln0.style.transform).toContain('scale(');
+		expect(ln0.style.width).toBe('');
+		expect(ln0.style.height).toBe('');
+		expect(ln0.style.left).toBe('');
+
+		writePakkiMorphSlotsToDom({
+			morphLayerEl,
+			morphAvEls,
+			morphDotEls,
+			morphImgEls,
+			morphLnEls,
+			plan,
+			curP: 0.6,
+			curH: 160,
+			precomputedItems: [
+				{
+					kind: 'avatar',
+					index: 0,
+					centerX: 42,
+					currentCenterY: 48,
+					targetSize: 40,
+					scale: 0.85,
+					borderRadius: '26%',
+					dotOpacity: 0.2,
+					imgOpacity: 0.8,
+					avatarUrl: TINY_IMG_DATA,
+				},
+				{
+					kind: 'line',
+					index: 0,
+					centerX: 42,
+					top: 72,
+					width: 2,
+					height: 40,
+					opacity: 0.9,
+				},
+			],
+		});
+		expect(ln0.style.display).toBe('block');
+		expect(ln0.style.borderRadius).toBe('0px');
+		expect(ln0.style.transform).toContain('translate3d(');
+		expect(ln0.style.transform).toContain('scale(');
+		expect(ln0.style.width).toBe('');
+		expect(ln0.style.height).toBe('');
+		expect(ln0.style.left).toBe('');
+		expect(morphAvEls[0]!.style.left).toBe('');
+		expect(morphAvEls[0]!.style.transform).toContain('translate3d(');
+		expect(morphAvEls[0]!.style.transform).toContain('scale(0.8500)');
 	});
 });

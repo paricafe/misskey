@@ -47,6 +47,7 @@
 	position: relative;
 	overflow: hidden;
 	border-radius: var(--MI-radius);
+	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-panel);
 	border: solid 0.5px var(--MI_THEME-divider);
 	color: inherit;
@@ -54,9 +55,11 @@
 	transition: border-color 0.2s ease, transform 0.2s ease;
 }
 
-.card:hover {
-	border-color: var(--MI_THEME-accent);
-	text-decoration: none;
+@media (hover: hover) and (pointer: fine) {
+	.card:hover {
+		border-color: var(--MI_THEME-accent);
+		text-decoration: none;
+	}
 }
 
 .cardLinkOverlay {
@@ -163,6 +166,7 @@
 
 .pageMain {
 	border-radius: var(--MI-radius);
+	corner-shape: var(--pakki-corner);
 	padding: 2rem;
 	background: var(--MI_THEME-panel);
 	border: solid 0.5px var(--MI_THEME-divider);
@@ -179,6 +183,7 @@
 	width: calc(100% + 4rem);
 	margin: -2rem -2rem 1.5rem;
 	border-radius: var(--MI-radius) var(--MI-radius) 0 0;
+	corner-shape: var(--pakki-corner);
 	overflow: hidden;
 	position: relative;
 }
@@ -304,12 +309,14 @@
 .noteBlock {
 	border: solid 0.5px var(--MI_THEME-divider);
 	border-radius: var(--MI-radius);
+	corner-shape: var(--pakki-corner);
 	overflow: hidden;
 }
 
 .dynamicWarning {
 	border: dashed 1px var(--MI_THEME-divider);
 	border-radius: var(--MI-radius);
+	corner-shape: var(--pakki-corner);
 	padding: 16px;
 	background: var(--MI_THEME-accentedBg);
 	text-align: left;
@@ -356,7 +363,14 @@
 	justify-content: center;
 }
 
-.generalActionButton:hover,
+@media (hover: hover) and (pointer: fine) {
+	.generalActionButton:hover {
+		background-color: var(--MI_THEME-accentedBg);
+		color: var(--MI_THEME-accent);
+		text-decoration: none;
+	}
+}
+
 .generalActionButton:focus-visible {
 	background-color: var(--MI_THEME-accentedBg);
 	color: var(--MI_THEME-accent);
@@ -370,6 +384,7 @@
 	gap: 12px;
 	padding: 16px;
 	border-radius: var(--MI-radius);
+	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-panel);
 	border: solid 0.5px var(--MI_THEME-divider);
 }
@@ -406,6 +421,7 @@
 	gap: 10px;
 	padding: 14px;
 	border-radius: var(--MI-radius);
+	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-panel);
 	border: solid 0.5px var(--MI_THEME-divider);
 }
@@ -414,12 +430,14 @@
 	max-width: 320px;
 	max-height: 180px;
 	border-radius: calc(var(--MI-radius) - 2px);
+	corner-shape: var(--pakki-corner);
 	object-fit: cover;
 }
 
 .blockCard {
 	padding: 14px;
 	border-radius: var(--MI-radius);
+	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-panel);
 	border: solid 0.5px var(--MI_THEME-divider);
 	display: flex;

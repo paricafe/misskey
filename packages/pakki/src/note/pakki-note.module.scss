@@ -41,8 +41,10 @@
 		max-width: 400px;
 	}
 
-	:global(body:not([data-ui='pakki'])) &:hover > .article > .main > .footer > .footerButton {
-		color: var(--MI_THEME-fg);
+	@media (hover: hover) and (pointer: fine) {
+		:global(body:not([data-ui='pakki'])) &:hover > .article > .main > .footer > .footerButton {
+			color: var(--MI_THEME-fg);
+		}
 	}
 
 	&.showActionsOnlyHover {
@@ -67,9 +69,11 @@
 		}
 	}
 
-	&.showActionsOnlyHover:hover {
-		.footer {
-			visibility: visible;
+	@media (hover: hover) and (pointer: fine) {
+		&.showActionsOnlyHover:hover {
+			.footer {
+				visibility: visible;
+			}
 		}
 	}
 }
@@ -182,8 +186,10 @@
 	opacity: 0.7;
 	cursor: pointer;
 
-	&:hover {
-		text-decoration: underline;
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			text-decoration: underline;
+		}
 	}
 }
 
@@ -262,8 +268,10 @@
 	pointer-events: none;
 	background: linear-gradient(0deg, var(--MI_THEME-panel), color(from var(--MI_THEME-panel) srgb r g b / 0));
 
-	&:hover > .collapsedLabel {
-		background: var(--MI_THEME-panelHighlight);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover > .collapsedLabel {
+			background: var(--MI_THEME-panelHighlight);
+		}
 	}
 }
 
@@ -334,8 +342,10 @@
 		margin-right: 1.5em;
 	}
 
-	&:hover {
-		color: var(--MI_THEME-fgHighlighted);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			color: var(--MI_THEME-fgHighlighted);
+		}
 	}
 }
 
@@ -500,6 +510,7 @@
 		background: var(--pakki-surface);
 		overflow: clip;
 		-webkit-tap-highlight-color: transparent;
+		transition: transform var(--pakki-dur-base) var(--pakki-ease-out);
 
 		&:not(.embeddedRoot) {
 			--pakki-thread-px: 22px;
@@ -513,6 +524,10 @@
 		border-radius: 0;
 		background: transparent;
 		overflow: visible;
+
+		> .embeddedArticle {
+			transition: transform var(--pakki-dur-base) var(--pakki-ease-out);
+		}
 	}
 
 	.muted {
@@ -575,7 +590,6 @@
 		border-radius: 999px;
 		background: var(--pakki-thread-line);
 		transform-origin: top center;
-		will-change: transform, opacity;
 	}
 
 	.root .replyTo {
@@ -631,7 +645,7 @@
 		color: var(--MI_THEME-fgHighlighted, var(--MI_THEME-fg));
 		box-shadow: var(--pakki-shadow-floating);
 		border-radius: var(--pakki-radius-pill, 999px);
-		corner-shape: var(--pakki-corner, round);
+		corner-shape: round;
 	}
 
 	.footer {
@@ -693,6 +707,7 @@
 	.footerButtonCount {
 		margin: 0 0 0 5px;
 		font-size: 0.86em;
+		font-variant-numeric: tabular-nums;
 	}
 
 	.pakkiRenoteActive {

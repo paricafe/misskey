@@ -60,7 +60,7 @@
 	-webkit-appearance: none;
 	border: none;
 	border-radius: var(--pakki-radius-pill, 999px);
-	corner-shape: var(--pakki-corner);
+	corner-shape: round;
 	background: var(--pakki-cta-bg);
 	color: var(--pakki-cta-fg);
 	box-shadow: var(--pakki-shadow-floating);

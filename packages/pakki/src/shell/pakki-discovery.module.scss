@@ -136,6 +136,7 @@
 
 .trendCount {
 	font-family: var(--pakki-font-mono);
+	font-variant-numeric: tabular-nums;
 	font-size: 11.5px;
 	color: var(--pakki-fg-muted);
 	flex-shrink: 0;
@@ -188,7 +189,7 @@
 	display: flex;
 	align-items: flex-start;
 	justify-content: center;
-	padding: min(14vh, 96px) 16px 24px;
+	padding: min(14dvh, 96px) 16px 24px;
 	background: var(--MI_THEME-modalBg);
 	animation: pakkiFadeOverlay 140ms var(--pakki-ease-out);
 }

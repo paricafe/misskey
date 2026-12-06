@@ -250,7 +250,7 @@ export function PakkiUploaderDialog({
 	h('div', { className: styles.root },
 		h('div', {
 			className: cx(styles.overallProgress, canRetry && styles.overallProgressError),
-			style: { '--op': `${overallProgress}%` } as CSSProperties,
+			style: { '--op-scale': Math.max(0, Math.min(1, overallProgress / 100)) } as CSSProperties,
 		}),
 		h('div', { className: '_gaps_s _spacer' },
 			h(PakkiTip, {

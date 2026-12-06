@@ -151,8 +151,7 @@
 	margin-top: 0;
 	transition:
 		grid-template-rows 220ms var(--pakki-ease-out),
-		opacity 180ms var(--pakki-ease-out),
-		margin-top 220ms var(--pakki-ease-out);
+		opacity 180ms var(--pakki-ease-out);
 }
 
 .accountAccordionOpen {
@@ -167,15 +166,10 @@
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
-	padding: 0 4px;
+	padding: 4px;
 	border-radius: var(--pakki-radius-md);
 	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface-nested);
-	transition: padding 220ms var(--pakki-ease-out);
-
-	.accountAccordionOpen & {
-		padding: 4px;
-	}
 }
 
 .accountRow {
@@ -299,6 +293,7 @@
 
 .drawerStatNum {
 	font-family: var(--pakki-font-mono);
+	font-variant-numeric: tabular-nums;
 	font-weight: 700;
 	margin-right: 4px;
 }
@@ -338,7 +333,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
-	transition: transform 220ms cubic-bezier(0.22, 1.12, 0.36, 1);
+	transition: transform 220ms var(--pakki-ease-overshoot);
 
 	& + & {
 		border-top: none;
@@ -388,7 +383,7 @@
 	user-select: none;
 	-webkit-user-select: none;
 	-webkit-touch-callout: none;
-	transition: background-color 120ms var(--pakki-ease-out), transform 220ms cubic-bezier(0.22, 1.12, 0.36, 1);
+	transition: background-color 120ms var(--pakki-ease-out), transform 220ms var(--pakki-ease-overshoot);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
@@ -408,7 +403,7 @@
 
 .popoverItemShiftActive {
 	will-change: transform;
-	transition: transform 260ms cubic-bezier(0.22, 1.12, 0.36, 1), opacity 140ms var(--pakki-ease-out);
+	transition: transform 260ms var(--pakki-ease-overshoot), opacity 140ms var(--pakki-ease-out);
 }
 
 .popoverItemSettling {

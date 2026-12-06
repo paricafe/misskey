@@ -4,6 +4,7 @@
  */
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { schedulePakkiEnterFrame } from '../core/pakki-motion.js';
 import { i18n } from '../core/runtime.js';
 import { cx, h } from './h.js';
 import { PakkiTimelineCustomizer } from './PakkiTimelineCustomizer.js';
@@ -31,6 +32,8 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	const tabElsRef = useRef<Record<string, HTMLButtonElement | null>>({});
 	const filterButtonRef = useRef<HTMLButtonElement | null>(null);
 	const [indicatorBox, setIndicatorBox] = useState<{ x: number; w: number }>({ x: 0, w: 0 });
+	const [indicatorReady, setIndicatorReady] = useState(false);
+	const hasIndicator = indicatorBox.w > 0;
 	const filterOpen = overlay.kind === 'timelineFilter';
 	const customizeOpen = overlay.kind === 'timelineCustomize';
 	const drawerOpen = overlay.kind === 'drawer';
@@ -69,6 +72,14 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		observer.observe(listEl);
 		return () => observer.disconnect();
 	}, [measureIndicator, snapshot.isTimelineRoute, tabsSignature, isMobile]);
+
+	useEffect(() => {
+		if (!hasIndicator) {
+			setIndicatorReady(false);
+			return undefined;
+		}
+		return schedulePakkiEnterFrame(() => setIndicatorReady(true));
+	}, [hasIndicator]);
 
 	useEffect(() => {
 		const el = headerRef.current;
@@ -228,9 +239,10 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 			);
 		}),
 		h('div', {
-			className: styles.tabIndicator,
+			className: cx(styles.tabIndicator, !indicatorReady && styles.tabIndicatorInstant),
+			'aria-hidden': true,
 			style: {
-				opacity: indicatorBox.w > 0 ? 1 : 0,
+				opacity: hasIndicator ? 1 : 0,
 				transform: `translate3d(${indicatorBox.x}px, 0, 0) scaleX(${(indicatorBox.w / 100).toFixed(4)})`,
 			},
 		}),

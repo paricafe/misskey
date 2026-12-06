@@ -34,17 +34,19 @@
 	padding: 8px 12px;
 	box-sizing: border-box;
 	text-align: center;
-	border-radius: 4px;
+	border-radius: var(--pakki-radius-xs);
+	corner-shape: var(--pakki-corner);
 	border: solid 0.5px var(--MI_THEME-divider);
+	box-shadow: var(--pakki-shadow-segment);
 	pointer-events: none;
 	transform-origin: center center;
 	opacity: 1;
 	transform: scale(1);
-	transition: opacity 200ms cubic-bezier(0.23, 1, 0.32, 1), transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+	transition: opacity var(--pakki-dur-fast) var(--pakki-ease-out), transform var(--pakki-dur-fast) var(--pakki-ease-out);
 
 	&.tooltipHidden {
 		opacity: 0;
-		transform: scale(0.75);
+		transform: scale(0.92);
 	}
 }
 
@@ -57,12 +59,12 @@
 	overflow: clip;
 	transform-origin: center top;
 	opacity: 1;
-	transform: scale(1);
-	transition: opacity 0.15s, transform 0.15s;
+	transform: translate3d(0, 0, 0) scale(1);
+	transition: opacity var(--pakki-dur-fast) var(--pakki-ease-out), transform 160ms var(--pakki-ease-out);
 
 	&.userPopupHidden {
 		opacity: 0;
-		transform: scale(0.9);
+		transform: translate3d(0, -4px, 0) scale(0.96);
 		pointer-events: none;
 	}
 }
@@ -83,7 +85,8 @@
 	color: #fff;
 	background: rgba(0, 0, 0, 0.7);
 	font-size: 0.7em;
-	border-radius: 6px;
+	border-radius: var(--pakki-radius-xs);
+	corner-shape: var(--pakki-corner);
 }
 
 .userPopupAvatarBack {
@@ -148,12 +151,16 @@
 }
 
 .userPopupStatus {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 8px;
 	padding: 16px 26px;
+	font-variant-numeric: tabular-nums;
 }
 
 .userPopupStatusItem {
-	display: inline-block;
-	width: 33%;
+	display: block;
+	min-width: 0;
 	text-align: center;
 	color: inherit;
 	text-decoration: none;
@@ -164,39 +171,54 @@
 	color: color(from var(--MI_THEME-fg) srgb r g b / 0.75);
 }
 
-.userPopupMenuBtn {
+%userPopupActionBtn {
 	position: absolute;
 	top: 8px;
-	right: 44px;
-	padding: 6px;
-	background: var(--MI_THEME-panel);
-	border-radius: 999px;
-}
-
-.userPopupFollowBtn {
-	position: absolute;
-	top: 8px;
-	right: 8px;
 	width: 31px;
 	height: 31px;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
+	padding: 0;
 	border: none;
-	border-radius: var(--pakki-radius-md, 999px);
+	border-radius: var(--pakki-radius-sm);
 	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface-control);
 	color: var(--MI_THEME-fg);
+	transition:
+		background-color var(--pakki-dur-fast) var(--pakki-ease-out),
+		transform var(--pakki-dur-press) var(--pakki-ease-press);
 
-	&:hover {
-		background: var(--pakki-surface-control-hover);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			background: var(--pakki-surface-control-hover);
+		}
 	}
+
+	&:active {
+		transform: scale(var(--pakki-press-scale-sm));
+	}
+}
+
+.userPopupMenuBtn {
+	@extend %userPopupActionBtn;
+	right: 44px;
+}
+
+.userPopupFollowBtn {
+	@extend %userPopupActionBtn;
+	right: 8px;
 
 	&.userPopupFollowActive {
 		background: var(--pakki-cta-bg);
 		color: var(--pakki-cta-fg);
 
-		&:hover,
+		@media (hover: hover) and (pointer: fine) {
+			&:hover {
+				background: var(--pakki-cta-hover);
+			}
+		}
+
 		&:active {
 			background: var(--pakki-cta-hover);
 		}
@@ -226,18 +248,19 @@
 	min-width: 300px;
 	max-width: calc(100% - 32px);
 	width: min-content;
-	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
-	border-radius: 8px;
+	box-shadow: var(--pakki-shadow-floating);
+	border-radius: var(--pakki-radius-md);
+	corner-shape: var(--pakki-corner);
 	overflow: clip;
 	text-align: center;
 	pointer-events: none;
 	opacity: 1;
-	transform: translateY(0);
-	transition: opacity 0.3s, transform 0.3s;
+	transform: translate3d(0, 0, 0) scale(1);
+	transition: opacity var(--pakki-dur-base) var(--pakki-ease-out), transform var(--pakki-dur-panel) var(--pakki-ease-spring);
 
 	&.toastHidden {
 		opacity: 0;
-		transform: translateY(-100%);
+		transform: translate3d(0, -14px, 0) scale(0.96);
 	}
 }
 
@@ -267,10 +290,23 @@
 	padding: 10px 12px;
 	box-sizing: border-box;
 	border: 1px solid var(--pakki-border-strong);
-	border-radius: 14px;
+	border-radius: var(--pakki-radius-md);
+	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-popup);
-	box-shadow: 0 10px 28px var(--MI_THEME-shadow);
+	box-shadow: var(--pakki-shadow-floating);
 	font-size: 0.9em;
+	animation: pakkiNotifIn var(--pakki-dur-base) var(--pakki-ease-out);
+}
+
+@keyframes pakkiNotifIn {
+	from {
+		opacity: 0;
+		transform: translate3d(0, 8px, 0) scale(0.97);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0) scale(1);
+	}
 }
 
 .streamDisconnectToast {

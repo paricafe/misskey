@@ -100,7 +100,8 @@
 
 .uploadItem {
 	position: relative;
-	border-radius: 10px;
+	border-radius: var(--pakki-radius-sm, 10px);
+	corner-shape: var(--pakki-corner);
 	overflow: clip;
 
 	&::before {
@@ -109,10 +110,12 @@
 		position: absolute;
 		top: 0;
 		left: 0;
-		width: var(--p, 0%);
+		width: 100%;
 		height: 100%;
 		background: color-mix(in srgb, var(--MI_THEME-accent) 25%, transparent);
-		transition: width 0.2s ease, left 0.2s ease;
+		transform-origin: left center;
+		transform: scaleX(var(--p-scale, 0));
+		transition: transform var(--pakki-dur-base, 180ms) var(--pakki-ease-out, ease-out);
 	}
 
 	&.uploadItemWaiting::after {
@@ -140,7 +143,7 @@
 
 	&.uploadItemCompleted {
 		&::before {
-			left: 100%;
+			transform: translate3d(100%, 0, 0) scaleX(var(--p-scale, 1));
 		}
 
 		.uploadItemBody {
@@ -176,7 +179,8 @@
 	background-size: contain;
 	background-position: center;
 	background-repeat: no-repeat;
-	border-radius: 6px;
+	border-radius: var(--pakki-radius-xs, 6px);
+	corner-shape: var(--pakki-corner);
 	display: flex;
 	align-items: center;
 	justify-content: center;
