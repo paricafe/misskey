@@ -119,9 +119,9 @@
 
 .heatmapSvg {
 	display: block;
-	width: 100%;
+	width: auto;
 	height: auto;
-	min-width: 280px;
+	max-width: none;
 }
 
 .heatmapCell {

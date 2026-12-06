@@ -196,11 +196,11 @@ export function PakkiWelcomePage() {
 	const statsCard = showActivities && stats && h('div', { className: styles.welcomeStatsGrid, 'data-testid': 'welcome-stats' },
 		h('div', { className: styles.welcomeStatCard },
 			h('div', { className: styles.welcomeStatLabel }, pakkiI18n.ts.users),
-			h('div', { className: styles.welcomeStatValue }, stats.originalUsersCount.toLocaleString()),
+			h('div', { className: styles.welcomeStatValue }, (stats.originalUsersCount ?? 0).toLocaleString()),
 		),
 		h('div', { className: styles.welcomeStatCard },
 			h('div', { className: styles.welcomeStatLabel }, pakkiI18n.ts.notes),
-			h('div', { className: styles.welcomeStatValue }, stats.originalNotesCount.toLocaleString()),
+			h('div', { className: styles.welcomeStatValue }, (stats.originalNotesCount ?? 0).toLocaleString()),
 		),
 	);
 

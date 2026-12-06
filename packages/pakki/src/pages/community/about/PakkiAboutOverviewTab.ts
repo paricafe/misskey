@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import { host as configHost, version as configVersion } from '@@/js/config.js';
+import { useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { pakkiApi } from '../../../core/api-client.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { formatPakkiNumber } from '../../../note/pakki-note-actions.js';
@@ -29,6 +30,7 @@ type InstanceStatsResponse = {
 };
 
 export function PakkiAboutOverviewTab() {
+	const snapshot = useOptionalPakkiSnapshot();
 	const { meta } = usePakkiInstanceMeta();
 	const [stats, setStats] = useState<InstanceStatsResponse | null>(null);
 	const [statsLoading, setStatsLoading] = useState(true);
@@ -59,11 +61,11 @@ export function PakkiAboutOverviewTab() {
 	return h('div', { className: '_gaps_m', 'data-pakki-about-tab': 'overview' },
 		h('div', {
 			className: styles.aboutBanner,
-			style: meta?.bannerUrl ? { backgroundImage: `url(${meta.bannerUrl})` } : undefined,
+			style: meta?.bannerUrl ? { backgroundImage: `url("${meta.bannerUrl}")` } : undefined,
 		},
 		h('div', { style: { overflow: 'clip' } },
 			h('img', {
-				src: meta?.iconUrl ?? '/favicon.ico',
+				src: meta?.iconUrl || snapshot?.instanceIconUrl || '/favicon.ico',
 				alt: '',
 				className: styles.aboutBannerIcon,
 			}),

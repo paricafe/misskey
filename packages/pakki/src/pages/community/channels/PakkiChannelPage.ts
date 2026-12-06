@@ -92,6 +92,13 @@ export function PakkiChannelPage({
 	const explicitTabRef = useRef(initialTab != null);
 
 	useEffect(() => {
+		explicitTabRef.current = initialTab != null;
+		if (initialTab != null) {
+			setTab(normalizeChannelTab(initialTab));
+		}
+	}, [initialTab]);
+
+	useEffect(() => {
 		let cancelled = false;
 		setLoading(true);
 		setError(false);
@@ -360,14 +367,14 @@ export function PakkiChannelPage({
 						rounded: true,
 						title: pakkiI18n.ts.favorite,
 						ariaLabel: pakkiI18n.ts.favorite,
-						className: styles.channelFavoriteFloating,
+						className: cx(styles.channelFavoriteFloating, styles.channelFavoriteFloatingIdle),
 						onClick: () => {
 							void handleFavorite();
 						},
 					}, h('i', { className: 'ti ti-star', 'aria-hidden': true })),
 				h('div', {
 					className: styles.channelDetailBanner,
-					style: channel.bannerUrl ? { backgroundImage: `url(${channel.bannerUrl})` } : undefined,
+					style: channel.bannerUrl ? { backgroundImage: `url("${channel.bannerUrl}")` } : undefined,
 				},
 				h('div', { className: styles.channelDetailStats },
 					h('div', null,
@@ -390,7 +397,7 @@ export function PakkiChannelPage({
 					h(PakkiMfm, { text: channel.description, isNote: false }),
 				),
 			),
-			h(PakkiFolder, {
+			pinnedNotes.length > 0 && h(PakkiFolder, {
 				defaultOpen: true,
 				icon: h('i', { className: 'ti ti-pin ti-fw', 'aria-hidden': true }),
 				label: pakkiI18n.ts.pinnedNotes,

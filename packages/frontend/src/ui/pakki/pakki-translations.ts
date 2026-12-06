@@ -4,11 +4,16 @@
  */
 
 import type { PakkiI18nProvider } from '@pakki/core/runtime.js';
+import {
+	createExtendedPakkiTsTranslations,
+	createExtendedPakkiTsxTranslations,
+} from './pakki-translations-ext.js';
 import { i18n } from '@/i18n.js';
 
 export function createFrontendPakkiI18n(): PakkiI18nProvider {
 	return {
 		ts: {
+			...createExtendedPakkiTsTranslations(),
 			"2fa": i18n.ts["2fa"],
 			_2fa: i18n.ts._2fa,
 			_accountDelete: i18n.ts._accountDelete,
@@ -626,6 +631,7 @@ export function createFrontendPakkiI18n(): PakkiI18nProvider {
 			yourNameContainsProhibitedWordsDescription: i18n.ts.yourNameContainsProhibitedWordsDescription,
 		},
 		tsx: {
+			...createExtendedPakkiTsxTranslations(),
 			_2fa: {
 				removeKeyConfirm: i18n.tsx._2fa.removeKeyConfirm,
 				step1: i18n.tsx._2fa.step1,

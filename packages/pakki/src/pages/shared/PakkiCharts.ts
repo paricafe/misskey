@@ -336,14 +336,18 @@ export function PakkiMatrixHeatmap({
 	const cellSize = 14;
 	const gap = 3;
 	const padTop = 18;
-	const svgW = labelWidth + (cols.length * (cellSize + gap));
+	const padRight = 18;
+	const svgW = labelWidth + (cols.length * (cellSize + gap)) + padRight;
 	const svgH = padTop + (rows.length * (cellSize + gap)) + 6;
-	const labelStride = Math.max(1, Math.ceil(cols.length / 8));
+	const minLabelStep = Math.ceil(48 / (cellSize + gap));
+	const labelStride = Math.max(minLabelStep, Math.ceil(cols.length / 8));
 
 	return h('div', { className: cx(styles.chartRoot, className), 'data-pakki-matrix-heatmap': 'true' },
 		h('div', { className: styles.heatmapGridWrap },
 			h('svg', {
 				viewBox: `0 0 ${svgW} ${svgH}`,
+				width: svgW,
+				height: svgH,
 				className: styles.heatmapSvg,
 				role: 'img',
 			},

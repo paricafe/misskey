@@ -49,9 +49,15 @@ export function PakkiAboutPage({
 		return ctx.query.get('tab') ?? (ctx.hash || undefined);
 	}, [snapshot?.fullPath]);
 
+	const requestedTab = initialTab ?? urlTab;
 	const [internalTab, setInternalTab] = useState<PakkiAboutTab>(() => (
-		normalizeAboutTab(controlledTab ?? initialTab ?? urlTab, allowFederation)
+		normalizeAboutTab(controlledTab ?? requestedTab, allowFederation)
 	));
+
+	useEffect(() => {
+		if (controlledTab !== undefined || requestedTab == null) return;
+		setInternalTab(normalizeAboutTab(requestedTab, allowFederation));
+	}, [allowFederation, controlledTab, requestedTab]);
 
 	const activeTab = normalizeAboutTab(controlledTab ?? internalTab, allowFederation);
 	const claimedChartsRef = useRef(false);

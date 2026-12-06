@@ -28,6 +28,12 @@ export * from './chat/index.js';
 export * from './discovery/index.js';
 export * from './user/index.js';
 export * from './settings/index.js';
+export * from './my/index.js';
+export * from './community/index.js';
+export * from './auth/index.js';
+export * from './tools/index.js';
+export { registerPakkiBatch5Routes } from './batch5-routes.js';
+export type { PakkiBatch5RouteOptions } from './batch5-routes.js';
 
 export type PakkiBatch3RouteOptions = {
 	isSignedIn?: () => boolean;

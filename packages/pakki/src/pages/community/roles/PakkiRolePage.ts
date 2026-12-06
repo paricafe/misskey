@@ -50,11 +50,17 @@ export function PakkiRolePage({
 		return ctx.query.get('tab') ?? (ctx.hash || undefined);
 	}, [roleId, snapshot?.fullPath]);
 
-	const [tab, setTab] = useState<PakkiRoleTab>(() => normalizeRoleTab(initialTab ?? urlTab));
+	const requestedTab = initialTab ?? urlTab;
+	const [tab, setTab] = useState<PakkiRoleTab>(() => normalizeRoleTab(requestedTab));
 	const [role, setRole] = useState<Misskey.entities.Role | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 	const [visible, setVisible] = useState(false);
+
+	useEffect(() => {
+		if (requestedTab == null) return;
+		setTab(normalizeRoleTab(requestedTab));
+	}, [requestedTab]);
 
 	useEffect(() => {
 		let cancelled = false;

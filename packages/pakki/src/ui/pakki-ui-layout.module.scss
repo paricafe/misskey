@@ -335,7 +335,7 @@
 
 	&.pageHeaderHasCenteredTitle {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+		grid-template-columns: minmax(40px, auto) minmax(0, 1fr) minmax(40px, auto);
 		align-items: center;
 		gap: 8px;
 
@@ -350,7 +350,9 @@
 		> .pageHeaderTitleContainer {
 			grid-column: 2;
 			justify-self: center;
+			justify-content: center;
 			margin: 0 auto;
+			min-width: 0;
 			max-width: 100%;
 		}
 
@@ -358,6 +360,7 @@
 			grid-column: 3;
 			justify-self: end;
 			margin-left: 0;
+			flex-shrink: 0;
 		}
 	}
 }

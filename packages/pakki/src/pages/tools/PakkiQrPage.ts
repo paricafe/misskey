@@ -268,6 +268,10 @@ export function PakkiQrPage({
 }: PakkiQrPageProps) {
 	const [tab, setTab] = useState<PakkiQrTab>(initialTab);
 
+	useEffect(() => {
+		setTab(initialTab);
+	}, [initialTab]);
+
 	const metadata = useMemo(() => ({
 		title: pakkiI18n.ts.qr,
 		icon: 'ti ti-qrcode',

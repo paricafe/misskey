@@ -216,6 +216,23 @@
 	z-index: 2;
 	top: 16px;
 	right: 16px;
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+}
+
+button.channelFavoriteFloating.channelFavoriteFloatingIdle {
+	background: rgba(255, 255, 255, 0.92);
+	border: 1px solid rgba(17, 24, 39, 0.14);
+	color: var(--MI_THEME-love, #ff002f);
+
+	&:not(:disabled):hover,
+	&:not(:disabled):active {
+		background: #ffffff;
+	}
+}
+
+.channelAdminFlag {
+	color: #fbbf24;
+	font-weight: 600;
 }
 
 .channelDetailBanner {

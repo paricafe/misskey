@@ -70,7 +70,7 @@ export function PakkiChannelPreview({
 	}, [bridge, channel.lastNotedAt, onNavigate, targetPath]);
 
 	const bannerStyle = channel.bannerUrl
-		? { backgroundImage: `url(${channel.bannerUrl})` }
+		? { backgroundImage: `url("${channel.bannerUrl}")` }
 		: { backgroundColor: '#4c5e6d' };
 
 	const truncatedDescription = channel.description

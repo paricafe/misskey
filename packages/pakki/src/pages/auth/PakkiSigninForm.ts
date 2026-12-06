@@ -66,11 +66,13 @@ const SIGNIN_ERROR_KEY_BY_ID: Record<string, string> = {
 
 const SUSPENDED_ERROR_ID = 'e03a5f46-d309-4865-9b69-56282d94e1eb';
 
-function renderWelcomeBackMessage(template: string, nameNode: ReactNode): ReactNode {
-	const token = '{name}';
-	const idx = template.indexOf(token);
-	if (idx < 0) return h(Fragment, null, template, ' ', nameNode);
-	return h(Fragment, null, template.slice(0, idx), nameNode, template.slice(idx + token.length));
+const WELCOME_NAME_TOKEN = '__PAKKI_WELCOME_NAME__';
+
+function renderWelcomeBackMessage(nameNode: ReactNode): ReactNode {
+	const rendered = pakkiI18n.tsx.welcomeBackWithName({ name: WELCOME_NAME_TOKEN });
+	const idx = rendered.indexOf(WELCOME_NAME_TOKEN);
+	if (idx < 0) return h(Fragment, null, rendered, ' ', nameNode);
+	return h(Fragment, null, rendered.slice(0, idx), nameNode, rendered.slice(idx + WELCOME_NAME_TOKEN.length));
 }
 
 function openRemoteUrl(options: PakkiOpenOnRemoteOptions, targetHost?: string): void {
@@ -487,7 +489,6 @@ export function PakkiSigninForm({
 		}),
 		h('div', { className: styles.stepTitle },
 			renderWelcomeBackMessage(
-				pakkiI18n.ts.welcomeBackWithName,
 				h(PakkiMfm, {
 					text: userInfo?.name ?? userInfo?.username ?? submittedUsername,
 					author: userInfo ?? undefined,
