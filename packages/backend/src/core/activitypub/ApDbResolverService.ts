@@ -18,141 +18,79 @@ import { getApId } from './type.js';
 import { ApPersonService } from './models/ApPersonService.js';
 import type { IObject } from './type.js';
 
-export type UriParseResult = {
-	local: true;
-	id: string;
-	type: string;
-	rest?: string;
-} | {
-	local: false;
-	uri: string;
-};
+export type UriParseResult =
+	| { local: true; id: string; type: string; rest?: string }
+	| { local: false; uri: string };
 
 @Injectable()
 export class ApDbResolverService implements OnApplicationShutdown {
-	private publicKeyCache: MemoryKVCache<MiUserPublickey | null>;
-	private publicKeyByUserIdCache: MemoryKVCache<MiUserPublickey | null>;
+	private publicKeyCache = new MemoryKVCache<MiUserPublickey | null>(1000 * 60 * 60 * 12);
+	private publicKeyByUserIdCache = new MemoryKVCache<MiUserPublickey | null>(1000 * 60 * 60 * 12);
 
 	constructor(
-		@Inject(DI.config)
-		private config: Config,
-
-		@Inject(DI.usersRepository)
-		private usersRepository: UsersRepository,
-
-		@Inject(DI.notesRepository)
-		private notesRepository: NotesRepository,
-
-		@Inject(DI.userPublickeysRepository)
-		private userPublickeysRepository: UserPublickeysRepository,
-
+		@Inject(DI.config) private config: Config,
+		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
+		@Inject(DI.notesRepository) private notesRepository: NotesRepository,
+		@Inject(DI.userPublickeysRepository) private userPublickeysRepository: UserPublickeysRepository,
 		private cacheService: CacheService,
 		private apPersonService: ApPersonService,
 		private utilityService: UtilityService,
-	) {
-		this.publicKeyCache = new MemoryKVCache<MiUserPublickey | null>(1000 * 60 * 60 * 12);
-		this.publicKeyByUserIdCache = new MemoryKVCache<MiUserPublickey | null>(1000 * 60 * 60 * 12);
-	}
+	) {}
 
 	@bindThis
 	public parseUri(value: string | IObject): UriParseResult {
-		const separator = '/';
-
 		const uri = new URL(getApId(value));
 		if (this.utilityService.toPuny(uri.host) !== this.utilityService.toPuny(this.config.host)) {
 			return { local: false, uri: uri.href };
 		}
-
-		const [, type, id, ...rest] = uri.pathname.split(separator);
-		return {
-			local: true,
-			type,
-			id,
-			rest: rest.length === 0 ? undefined : rest.join(separator),
-		};
+		const [, type, id, ...rest] = uri.pathname.split('/');
+		return { local: true, type, id, rest: rest.length === 0 ? undefined : rest.join('/') };
 	}
 
 	@bindThis
 	public async getNoteFromApId(value: string | IObject): Promise<MiNote | null> {
 		const parsed = this.parseUri(value);
-
 		if (parsed.local) {
-			if (parsed.type !== 'notes') return null;
-
-			return await this.notesRepository.findOneBy({
-				id: parsed.id,
-			});
-		} else {
-			return await this.notesRepository.findOneBy({
-				uri: parsed.uri,
-			});
+			return parsed.type === 'notes' ? await this.notesRepository.findOneBy({ id: parsed.id }) : null;
 		}
+		return await this.notesRepository.findOneBy({ uri: parsed.uri });
 	}
 
 	@bindThis
 	public async getUserFromApId(value: string | IObject): Promise<MiLocalUser | MiRemoteUser | null> {
 		const parsed = this.parseUri(value);
-
 		if (parsed.local) {
 			if (parsed.type !== 'users') return null;
-
 			return await this.cacheService.userByIdCache.fetchMaybe(
 				parsed.id,
 				() => this.usersRepository.findOneBy({ id: parsed.id, isDeleted: false }).then(x => x ?? undefined),
 			) as MiLocalUser | undefined ?? null;
-		} else {
-			return await this.cacheService.uriPersonCache.fetch(
-				parsed.uri,
-				() => this.usersRepository.findOneBy({ uri: parsed.uri, isDeleted: false }),
-			) as MiRemoteUser | null;
 		}
+		return await this.cacheService.uriPersonCache.fetch(
+			parsed.uri,
+			() => this.usersRepository.findOneBy({ uri: parsed.uri, isDeleted: false }),
+		) as MiRemoteUser | null;
 	}
 
 	@bindThis
-	public async getAuthUserFromKeyId(keyId: string): Promise<{
-		user: MiRemoteUser;
-		key: MiUserPublickey;
-	} | null> {
-		const key = await this.publicKeyCache.fetch(keyId, async () => {
-			const key = await this.userPublickeysRepository.findOneBy({
-				keyId,
-			});
-
-			if (key == null) return null;
-
-			return key;
-		}, key => key != null);
-
+	public async getAuthUserFromKeyId(keyId: string): Promise<{ user: MiRemoteUser; key: MiUserPublickey } | null> {
+		const key = await this.publicKeyCache.fetch(keyId, () => this.userPublickeysRepository.findOneBy({ keyId }), k => k != null);
 		if (key == null) return null;
-
 		const user = await this.cacheService.findUserById(key.userId).catch(() => null) as MiRemoteUser | null;
-		if (user == null) return null;
-		if (user.isDeleted) return null;
-
-		return {
-			user,
-			key,
-		};
+		if (user == null || user.isDeleted) return null;
+		return { user, key };
 	}
 
 	@bindThis
-	public async getAuthUserFromApId(uri: string): Promise<{
-		user: MiRemoteUser;
-		key: MiUserPublickey | null;
-	} | null> {
+	public async getAuthUserFromApId(uri: string): Promise<{ user: MiRemoteUser; key: MiUserPublickey | null } | null> {
 		const user = await this.apPersonService.resolvePerson(uri) as MiRemoteUser;
 		if (user.isDeleted) return null;
-
 		const key = await this.publicKeyByUserIdCache.fetch(
 			user.id,
 			() => this.userPublickeysRepository.findOneBy({ userId: user.id }),
 			v => v != null,
 		);
-
-		return {
-			user,
-			key,
-		};
+		return { user, key };
 	}
 
 	@bindThis
@@ -162,7 +100,7 @@ export class ApDbResolverService implements OnApplicationShutdown {
 	}
 
 	@bindThis
-	public onApplicationShutdown(signal?: string | undefined): void {
+	public onApplicationShutdown(_signal?: string): void {
 		this.dispose();
 	}
 }

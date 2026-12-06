@@ -14,99 +14,47 @@ import type { ApObject } from './type.js';
 import type { Resolver } from './ApResolverService.js';
 
 type Visibility = 'public' | 'home' | 'followers' | 'specified';
-
-type AudienceInfo = {
-	visibility: Visibility,
-	mentionedUsers: MiUser[],
-	visibleUsers: MiUser[],
-};
-
+type AudienceInfo = { visibility: Visibility; mentionedUsers: MiUser[]; visibleUsers: MiUser[] };
 type GroupedAudience = Record<'public' | 'followers' | 'other', string[]>;
+
+const PUBLIC_URIS = new Set(['https://www.w3.org/ns/activitystreams#Public', 'as:Public', 'Public']);
 
 @Injectable()
 export class ApAudienceService {
-	constructor(
-		private apPersonService: ApPersonService,
-	) {
-	}
+	constructor(private apPersonService: ApPersonService) {}
 
 	@bindThis
 	public async parseAudience(actor: MiRemoteUser, to?: ApObject, cc?: ApObject, resolver?: Resolver): Promise<AudienceInfo> {
 		const toGroups = this.groupingAudience(getApIds(to), actor);
 		const ccGroups = this.groupingAudience(getApIds(cc), actor);
-
 		const others = unique(concat([toGroups.other, ccGroups.other]));
-
 		const limit = promiseLimit<MiUser | null>(2);
 		const mentionedUsers = (await Promise.all(
 			others.map(id => limit(() => this.apPersonService.resolvePerson(id, resolver).catch(() => null))),
 		)).filter(x => x != null);
 
-		if (toGroups.public.length > 0) {
-			return {
-				visibility: 'public',
-				mentionedUsers,
-				visibleUsers: [],
-			};
-		}
-
-		if (ccGroups.public.length > 0) {
-			return {
-				visibility: 'home',
-				mentionedUsers,
-				visibleUsers: [],
-			};
-		}
-
-		if (toGroups.followers.length > 0 || ccGroups.followers.length > 0) {
-			return {
-				visibility: 'followers',
-				mentionedUsers,
-				visibleUsers: [],
-			};
-		}
+		const visibility: Visibility = toGroups.public.length > 0 ? 'public'
+			: ccGroups.public.length > 0 ? 'home'
+				: (toGroups.followers.length > 0 || ccGroups.followers.length > 0) ? 'followers'
+					: 'specified';
 
 		return {
-			visibility: 'specified',
+			visibility,
 			mentionedUsers,
-			visibleUsers: mentionedUsers,
+			visibleUsers: visibility === 'specified' ? mentionedUsers : [],
 		};
 	}
 
 	@bindThis
 	private groupingAudience(ids: string[], actor: MiRemoteUser): GroupedAudience {
-		const groups: GroupedAudience = {
-			public: [],
-			followers: [],
-			other: [],
-		};
-
+		const groups: GroupedAudience = { public: [], followers: [], other: [] };
+		const followersUri = actor.followersUri ?? `${actor.uri}/followers`;
 		for (const id of ids) {
-			if (this.isPublic(id)) {
-				groups.public.push(id);
-			} else if (this.isFollowers(id, actor)) {
-				groups.followers.push(id);
-			} else {
-				groups.other.push(id);
-			}
+			if (PUBLIC_URIS.has(id)) groups.public.push(id);
+			else if (id === followersUri) groups.followers.push(id);
+			else groups.other.push(id);
 		}
-
 		groups.other = unique(groups.other);
-
 		return groups;
-	}
-
-	@bindThis
-	private isPublic(id: string): boolean {
-		return [
-			'https://www.w3.org/ns/activitystreams#Public',
-			'as:Public',
-			'Public',
-		].includes(id);
-	}
-
-	@bindThis
-	private isFollowers(id: string, actor: MiRemoteUser): boolean {
-		return id === (actor.followersUri ?? `${actor.uri}/followers`);
 	}
 }

@@ -15,22 +15,14 @@ import { validateContentTypeSetAsJsonLD } from './misc/validator.js';
 import type { JsonLdDocument } from 'jsonld';
 import type { JsonLd as JsonLdObject, RemoteDocument } from 'jsonld/jsonld-spec.js';
 
-export class JsonLdError extends IdentifiableError {
-	constructor(id: string, message?: string) {
-		super(id, message);
-	}
-}
+export class JsonLdError extends IdentifiableError {}
 
 export class JsonLdCacheOverflowError extends JsonLdError {
-	constructor() {
-		super('42fb039c-69fb-4f75-8187-d3aee412423e', 'context cache overflow');
-	}
+	constructor() { super('42fb039c-69fb-4f75-8187-d3aee412423e', 'context cache overflow'); }
 }
 
 export class JsonLdCacheFrozenError extends JsonLdError {
-	constructor() {
-		super('202c41fa-72d5-4e22-95af-94a8ac83346f', 'attempt to insert into frozen context cache');
-	}
+	constructor() { super('202c41fa-72d5-4e22-95af-94a8ac83346f', 'attempt to insert into frozen context cache'); }
 }
 
 export class JsonLdForbiddenDirectiveError extends JsonLdError {
@@ -40,123 +32,75 @@ export class JsonLdForbiddenDirectiveError extends JsonLdError {
 }
 
 export class JsonLd {
-	private static forbiddenDirectives = new Set([
-		'@included',
-		'@graph',
-		'@reverse',
-	]);
-
+	private static forbiddenDirectives = new Set(['@included', '@graph', '@reverse']);
 	private frozen = false;
-	private cache: Map<string, RemoteDocument> = new Map();
-
+	private cache = new Map<string, RemoteDocument>();
 	public debug = false;
 	public preLoad = true;
 	public loderTimeout = 5000;
 
-	constructor(
-		private httpRequestService: HttpRequestService,
-	) {
-	}
+	constructor(private httpRequestService: HttpRequestService) {}
 
 	@bindThis
 	public async signRsaSignature2017(data: any, privateKey: string, creator: string, domain?: string, created?: Date): Promise<any> {
-		const options: {
-			type: string;
-			creator: string;
-			domain?: string;
-			nonce: string;
-			created: string;
-		} = {
+		const options = {
 			type: 'RsaSignature2017',
 			creator,
+			...(domain ? { domain } : {}),
 			nonce: crypto.randomBytes(16).toString('hex'),
 			created: (created ?? new Date()).toISOString(),
 		};
-
-		if (domain) {
-			options.domain = domain;
-		}
-
 		const toBeSigned = await this.createVerifyData(data, options);
-
 		const sign = promisify(RsaKeyPair.prototype.sign).bind(RsaKeyPair.fromPem(privateKey));
-
 		const signature = await sign(Buffer.from(toBeSigned));
-
-		return {
-			...data,
-			signature: {
-				...options,
-				signatureValue: signature.toString('base64'),
-			},
-		};
+		return { ...data, signature: { ...options, signatureValue: signature.toString('base64') } };
 	}
 
 	@bindThis
 	public async verifyRsaSignature2017(data: any, publicKey: string): Promise<boolean> {
 		const toBeSigned = await this.createVerifyData(data, data.signature);
-		const verifier = crypto.createVerify('sha256');
-		verifier.update(toBeSigned);
-		return verifier.verify(publicKey, data.signature.signatureValue, 'base64');
+		return crypto.createVerify('sha256').update(toBeSigned).verify(publicKey, data.signature.signatureValue, 'base64');
 	}
 
 	@bindThis
 	public async createVerifyData(data: any, options: any): Promise<string> {
-		const transformedOptions = {
-			...options,
-			'@context': 'https://w3id.org/identity/v1',
-		};
+		const transformedOptions: Record<string, any> = { ...options, '@context': 'https://w3id.org/identity/v1' };
 		delete transformedOptions['type'];
 		delete transformedOptions['id'];
 		delete transformedOptions['signatureValue'];
-		const canonizedOptions = await this.normalize(transformedOptions);
-		const optionsHash = this.sha256(canonizedOptions.toString());
+		const optionsHash = this.sha256((await this.normalize(transformedOptions)).toString());
 		const transformedData = { ...data };
 		delete transformedData['signature'];
 		const cannonizedData = await this.normalize(transformedData);
 		if (this.debug) console.debug(`cannonizedData: ${cannonizedData}`);
-		const documentHash = this.sha256(cannonizedData.toString());
-		const verifyData = `${optionsHash}${documentHash}`;
-		return verifyData;
+		return `${optionsHash}${this.sha256(cannonizedData.toString())}`;
 	}
 
 	@bindThis
 	public async compact(data: any, context: any = CONTEXT): Promise<JsonLdDocument> {
-		const customLoader = this.getLoader();
-		return (await import('jsonld')).default.compact(data, context, {
-			documentLoader: customLoader,
-		});
+		return (await import('jsonld')).default.compact(data, context, { documentLoader: this.getLoader() });
 	}
 
 	@bindThis
 	public async normalize(data: JsonLdDocument): Promise<string> {
-		const customLoader = this.getLoader();
-		return (await import('jsonld')).default.normalize(data, {
-			documentLoader: customLoader,
-		});
+		return (await import('jsonld')).default.normalize(data, { documentLoader: this.getLoader() });
 	}
 
 	@bindThis
-	public freeze(): void { this.frozen = true; }
+	public freeze(): void {
+		this.frozen = true;
+	}
 
 	@bindThis
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any
-	public checkForForbiddenDirectives(value: any): void {
-		if (typeof value === 'object' && value !== null) {
-			if (Array.isArray(value)) {
-				for (const item of value) this.checkForForbiddenDirectives(item);
-			} else {
-				const object = value;
-				for (const [key, value] of Object.entries(object)) {
-					if (JsonLd.forbiddenDirectives.has(key)) {
-						throw new JsonLdForbiddenDirectiveError(key);
-					}
-
-					if (typeof value === 'object' && value !== null) {
-						this.checkForForbiddenDirectives(value);
-					}
-				}
-			}
+	public checkForForbiddenDirectives(value: unknown): void {
+		if (typeof value !== 'object' || value === null) return;
+		if (Array.isArray(value)) {
+			for (const item of value) this.checkForForbiddenDirectives(item);
+			return;
+		}
+		for (const [key, val] of Object.entries(value)) {
+			if (JsonLd.forbiddenDirectives.has(key)) throw new JsonLdForbiddenDirectiveError(key);
+			this.checkForForbiddenDirectives(val);
 		}
 	}
 
@@ -164,36 +108,21 @@ export class JsonLd {
 	private getLoader() {
 		return async (url: string): Promise<RemoteDocument> => {
 			if (!/^https?:\/\//.test(url)) throw new Error(`Invalid URL ${url}`);
-
-			if (this.preLoad) {
-				if (url in PRELOADED_CONTEXTS) {
-					if (this.debug) console.debug(`HIT: ${url}`);
-					return {
-						contextUrl: undefined,
-						document: PRELOADED_CONTEXTS[url],
-						documentUrl: url,
-					};
-				}
+			if (this.preLoad && url in PRELOADED_CONTEXTS) {
+				if (this.debug) console.debug(`HIT: ${url}`);
+				return { contextUrl: undefined, document: PRELOADED_CONTEXTS[url], documentUrl: url };
 			}
-
 			const cached = this.cache.get(url);
 			if (cached) {
 				if (this.debug) console.debug(`HIT: ${url}`);
 				return cached;
 			}
-
 			if (this.debug) console.debug(`MISS: ${url}`);
-
 			if (this.frozen) throw new JsonLdCacheFrozenError();
 
 			const document = await this.fetchDocument(url);
 			this.checkForForbiddenDirectives(document);
-
-			const remoteDocument = {
-				contextUrl: undefined,
-				document: document,
-				documentUrl: url,
-			};
+			const remoteDocument: RemoteDocument = { contextUrl: undefined, document, documentUrl: url };
 			this.cache.set(url, remoteDocument);
 			if (this.cache.size > 256) throw new JsonLdCacheOverflowError();
 			return remoteDocument;
@@ -202,43 +131,23 @@ export class JsonLd {
 
 	@bindThis
 	private async fetchDocument(url: string): Promise<JsonLdObject> {
-		const json = await this.httpRequestService.send(
-			url,
-			{
-				headers: {
-					Accept: 'application/ld+json, application/json',
-				},
-				timeout: this.loderTimeout,
-			},
-			{
-				throwErrorWhenResponseNotOk: false,
-				validators: [validateContentTypeSetAsJsonLD],
-			},
-		).then(res => {
-			if (!res.ok) {
-				throw new Error(`${res.status} ${res.statusText}`);
-			} else {
-				return res.json();
-			}
-		});
-
-		return json as JsonLdObject;
+		const res = await this.httpRequestService.send(url, {
+			headers: { Accept: 'application/ld+json, application/json' },
+			timeout: this.loderTimeout,
+		}, { throwErrorWhenResponseNotOk: false, validators: [validateContentTypeSetAsJsonLD] });
+		if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+		return await res.json() as JsonLdObject;
 	}
 
 	@bindThis
 	public sha256(data: string): string {
-		const hash = crypto.createHash('sha256');
-		hash.update(data);
-		return hash.digest('hex');
+		return crypto.createHash('sha256').update(data).digest('hex');
 	}
 }
 
 @Injectable()
 export class JsonLdService {
-	constructor(
-		private httpRequestService: HttpRequestService,
-	) {
-	}
+	constructor(private httpRequestService: HttpRequestService) {}
 
 	@bindThis
 	public use(): JsonLd {

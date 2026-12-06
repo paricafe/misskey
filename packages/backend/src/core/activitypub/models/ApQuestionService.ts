@@ -23,18 +23,10 @@ export class ApQuestionService {
 	private logger: Logger;
 
 	constructor(
-		@Inject(DI.config)
-		private config: Config,
-
-		@Inject(DI.usersRepository)
-		private usersRepository: UsersRepository,
-
-		@Inject(DI.notesRepository)
-		private notesRepository: NotesRepository,
-
-		@Inject(DI.pollsRepository)
-		private pollsRepository: PollsRepository,
-
+		@Inject(DI.config) private config: Config,
+		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
+		@Inject(DI.notesRepository) private notesRepository: NotesRepository,
+		@Inject(DI.pollsRepository) private pollsRepository: PollsRepository,
 		private apResolverService: ApResolverService,
 		private apLoggerService: ApLoggerService,
 		private utilityService: UtilityService,
@@ -45,8 +37,7 @@ export class ApQuestionService {
 	@bindThis
 	public async extractPollFromQuestion(source: string | IObject, resolver?: Resolver): Promise<IPoll> {
 		// eslint-disable-next-line no-param-reassign
-		if (resolver == null) resolver = await this.apResolverService.createResolver();
-
+		resolver ??= await this.apResolverService.createResolver();
 		const question = await resolver.resolve(source);
 		if (!isQuestion(question)) throw new Error('invalid type');
 
@@ -54,14 +45,9 @@ export class ApQuestionService {
 		if (multiple && question.anyOf === undefined) throw new Error('invalid question');
 
 		const expiresAt = question.endTime ? new Date(question.endTime) : question.closed ? new Date(question.closed) : null;
-
-		const choices = question[multiple ? 'anyOf' : 'oneOf']
-			?.map((x) => x.name)
-			.filter(x => x != null)
-			?? [];
-
-		const votes = question[multiple ? 'anyOf' : 'oneOf']?.map((x) => x.replies?.totalItems ?? x._misskey_votes ?? 0);
-
+		const items = question[multiple ? 'anyOf' : 'oneOf'];
+		const choices = items?.map(x => x.name).filter(x => x != null) ?? [];
+		const votes = items?.map(x => x.replies?.totalItems ?? x._misskey_votes ?? 0);
 		return { choices, votes, multiple, expiresAt };
 	}
 
@@ -69,30 +55,21 @@ export class ApQuestionService {
 	public async updateQuestion(value: string | IObject, actor?: MiRemoteUser, resolver?: Resolver): Promise<boolean> {
 		const uri = typeof value === 'string' ? value : value.id;
 		if (uri == null) throw new Error('uri is null');
-
 		if (this.utilityService.isUriLocal(uri)) throw new Error('uri points local');
 
 		const note = await this.notesRepository.findOneBy({ uri });
-		if (note == null) throw new Error('Question is not registered');
-
-		const poll = await this.pollsRepository.findOneBy({ noteId: note.id });
-		if (poll == null) throw new Error('Question is not registered');
-
-		const user = await this.usersRepository.findOneBy({ id: poll.userId });
-		if (user == null) throw new Error('Question is not registered');
+		const poll = note ? await this.pollsRepository.findOneBy({ noteId: note.id }) : null;
+		const user = poll ? await this.usersRepository.findOneBy({ id: poll.userId }) : null;
+		if (note == null || poll == null || user == null) throw new Error('Question is not registered');
 
 		// eslint-disable-next-line no-param-reassign
-		if (resolver == null) resolver = await this.apResolverService.createResolver();
+		resolver ??= await this.apResolverService.createResolver();
 		const question = await resolver.resolve(value);
 		this.logger.debug(`fetched question: ${JSON.stringify(question, null, 2)}`);
-
 		if (!isQuestion(question)) throw new Error('object is not a Question');
 
-		const attribution = (question.attributedTo) ? getOneApId(question.attributedTo) : user.uri;
-		const attributionMatchesExisting = attribution === user.uri;
-		const actorMatchesAttribution = (actor) ? attribution === actor.uri : true;
-
-		if (!attributionMatchesExisting || !actorMatchesAttribution) {
+		const attribution = question.attributedTo ? getOneApId(question.attributedTo) : user.uri;
+		if (attribution !== user.uri || (actor && attribution !== actor.uri)) {
 			throw new Error('Refusing to ingest update for poll by different user');
 		}
 
@@ -100,20 +77,17 @@ export class ApQuestionService {
 		if (apChoices == null) throw new Error('invalid apChoices: ' + apChoices);
 
 		let changed = false;
-
 		for (const choice of poll.choices) {
-			const oldCount = poll.votes[poll.choices.indexOf(choice)];
-			const newCount = apChoices.filter(ap => ap.name === choice).at(0)?.replies?.totalItems;
+			const idx = poll.choices.indexOf(choice);
+			const newCount = apChoices.find(ap => ap.name === choice)?.replies?.totalItems;
 			if (newCount == null || !(Number.isInteger(newCount) && newCount >= 0)) throw new Error('invalid newCount: ' + newCount);
-
-			if (oldCount !== newCount) {
+			if (poll.votes[idx] !== newCount) {
 				changed = true;
-				poll.votes[poll.choices.indexOf(choice)] = newCount;
+				poll.votes[idx] = newCount;
 			}
 		}
 
 		await this.pollsRepository.update({ noteId: note.id }, { votes: poll.votes });
-
 		return changed;
 	}
 }
