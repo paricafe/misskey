@@ -18,141 +18,79 @@ import { IdService } from './IdService.js';
 @Injectable()
 export class AbuseReportService {
 	constructor(
-		@Inject(DI.abuseUserReportsRepository)
-		private abuseUserReportsRepository: AbuseUserReportsRepository,
-
-		@Inject(DI.usersRepository)
-		private usersRepository: UsersRepository,
-
+		@Inject(DI.abuseUserReportsRepository) private abuseUserReportsRepository: AbuseUserReportsRepository,
+		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
 		private idService: IdService,
 		private abuseReportNotificationService: AbuseReportNotificationService,
 		private queueService: QueueService,
 		private systemAccountService: SystemAccountService,
 		private apRendererService: ApRendererService,
 		private moderationLogService: ModerationLogService,
-	) {
-	}
+	) {}
 
 	@bindThis
 	public async report(params: {
-		targetUserId: MiAbuseUserReport['targetUserId'],
-		targetUserHost: MiAbuseUserReport['targetUserHost'],
-		reporterId: MiAbuseUserReport['reporterId'],
-		reporterHost: MiAbuseUserReport['reporterHost'],
-		comment: string,
+		targetUserId: MiAbuseUserReport['targetUserId'];
+		targetUserHost: MiAbuseUserReport['targetUserHost'];
+		reporterId: MiAbuseUserReport['reporterId'];
+		reporterHost: MiAbuseUserReport['reporterHost'];
+		comment: string;
 	}[]) {
-		const entities = params.map(param => {
-			return {
+		const reports: MiAbuseUserReport[] = [];
+		for (const p of params) {
+			reports.push(await this.abuseUserReportsRepository.insertOne({
 				id: this.idService.gen(),
-				targetUserId: param.targetUserId,
-				targetUserHost: param.targetUserHost,
-				reporterId: param.reporterId,
-				reporterHost: param.reporterHost,
-				comment: param.comment,
-			};
-		});
-
-		const reports = Array.of<MiAbuseUserReport>();
-		for (const entity of entities) {
-			const report = await this.abuseUserReportsRepository.insertOne(entity);
-			reports.push(report);
+				targetUserId: p.targetUserId,
+				targetUserHost: p.targetUserHost,
+				reporterId: p.reporterId,
+				reporterHost: p.reporterHost,
+				comment: p.comment,
+			}));
 		}
-
 		await Promise.all([
 			this.abuseReportNotificationService.notifyAdminStream(reports),
 			this.abuseReportNotificationService.notifySystemWebhook(reports, 'abuseReport'),
 			this.abuseReportNotificationService.notifyMail(reports),
 		]);
-
 		return reports;
 	}
 
 	@bindThis
-	public async resolve(
-		params: {
-			reportId: string;
-			resolvedAs: MiAbuseUserReport['resolvedAs'];
-		}[],
-		moderator: MiUser,
-	) {
+	public async resolve(params: { reportId: string; resolvedAs: MiAbuseUserReport['resolvedAs'] }[], moderator: MiUser) {
 		const paramsMap = new Map(params.map(it => [it.reportId, it]));
-		const reports = await this.abuseUserReportsRepository.findBy({
-			id: In(params.map(it => it.reportId)),
-		});
-
+		const reports = await this.abuseUserReportsRepository.findBy({ id: In(params.map(it => it.reportId)) });
 		for (const report of reports) {
-			// eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-			const ps = paramsMap.get(report.id)!;
-
-			await this.abuseUserReportsRepository.update(report.id, {
-				resolved: true,
-				assigneeId: moderator.id,
-				resolvedAs: ps.resolvedAs,
-			});
-
-			this.moderationLogService
-				.log(moderator, 'resolveAbuseReport', {
-					reportId: report.id,
-					report: report,
-					resolvedAs: ps.resolvedAs,
-				});
+			const ps = paramsMap.get(report.id);
+			if (!ps) continue;
+			await this.abuseUserReportsRepository.update(report.id, { resolved: true, assigneeId: moderator.id, resolvedAs: ps.resolvedAs });
+			this.moderationLogService.log(moderator, 'resolveAbuseReport', { reportId: report.id, report, resolvedAs: ps.resolvedAs });
 		}
-
 		return this.abuseUserReportsRepository.findBy({ id: In(reports.map(it => it.id)) })
-			.then(reports => this.abuseReportNotificationService.notifySystemWebhook(reports, 'abuseReportResolved'));
+			.then(rows => this.abuseReportNotificationService.notifySystemWebhook(rows, 'abuseReportResolved'));
 	}
 
 	@bindThis
-	public async forward(
-		reportId: MiAbuseUserReport['id'],
-		moderator: MiUser,
-	) {
+	public async forward(reportId: MiAbuseUserReport['id'], moderator: MiUser) {
 		const report = await this.abuseUserReportsRepository.findOneByOrFail({ id: reportId });
+		if (report.targetUserHost == null) throw new Error('The target user host is null.');
+		if (report.forwarded) throw new Error('The report has already been forwarded.');
 
-		if (report.targetUserHost == null) {
-			throw new Error('The target user host is null.');
-		}
-
-		if (report.forwarded) {
-			throw new Error('The report has already been forwarded.');
-		}
-
-		await this.abuseUserReportsRepository.update(report.id, {
-			forwarded: true,
-		});
-
+		await this.abuseUserReportsRepository.update(report.id, { forwarded: true });
 		const actor = await this.systemAccountService.fetch('actor');
 		const targetUser = await this.usersRepository.findOneByOrFail({ id: report.targetUserId });
-
-		const flag = this.apRendererService.renderFlag(actor, targetUser.uri!, report.comment);
-		const contextAssignedFlag = this.apRendererService.addContext(flag);
-		this.queueService.deliver(actor, contextAssignedFlag, targetUser.inbox, false);
-
-		this.moderationLogService
-			.log(moderator, 'forwardAbuseReport', {
-				reportId: report.id,
-				report: report,
-			});
+		const flag = this.apRendererService.addContext(this.apRendererService.renderFlag(actor, targetUser.uri!, report.comment));
+		this.queueService.deliver(actor, flag, targetUser.inbox, false);
+		this.moderationLogService.log(moderator, 'forwardAbuseReport', { reportId: report.id, report });
 	}
 
 	@bindThis
-	public async update(
-		reportId: MiAbuseUserReport['id'],
-		params: {
-			moderationNote?: MiAbuseUserReport['moderationNote'];
-		},
-		moderator: MiUser,
-	) {
+	public async update(reportId: MiAbuseUserReport['id'], params: { moderationNote?: MiAbuseUserReport['moderationNote'] }, moderator: MiUser) {
 		const report = await this.abuseUserReportsRepository.findOneByOrFail({ id: reportId });
-
-		await this.abuseUserReportsRepository.update(report.id, {
-			moderationNote: params.moderationNote,
-		});
-
+		await this.abuseUserReportsRepository.update(report.id, { moderationNote: params.moderationNote });
 		if (params.moderationNote != null && report.moderationNote !== params.moderationNote) {
 			this.moderationLogService.log(moderator, 'updateAbuseReportNote', {
 				reportId: report.id,
-				report: report,
+				report,
 				before: report.moderationNote,
 				after: params.moderationNote,
 			});

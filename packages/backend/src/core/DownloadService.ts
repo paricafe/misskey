@@ -24,79 +24,52 @@ export class DownloadService {
 	private logger: Logger;
 
 	constructor(
-		@Inject(DI.config)
-		private config: Config,
-
+		@Inject(DI.config) private config: Config,
 		private httpRequestService: HttpRequestService,
 		private loggerService: LoggerService,
 	) {
 		this.logger = this.loggerService.getLogger('download');
 	}
 
-	@bindThis
-	public async downloadUrl(url: string, path: string, options: { timeout?: number, operationTimeout?: number, maxSize?: number } = {}): Promise<{
-		filename: string;
-	}> {
-		this.logger.info(`Downloading ${chalk.cyan(url)} to ${chalk.cyanBright(path)} ...`);
+	private getAgents(url: URL) {
+		return {
+			http: this.httpRequestService.getAgentForHttp(url),
+			https: this.httpRequestService.getAgentForHttps(url),
+		};
+	}
 
+	@bindThis
+	public async downloadUrl(url: string, path: string, options: { timeout?: number; operationTimeout?: number; maxSize?: number } = {}): Promise<{ filename: string }> {
+		this.logger.info(`Downloading ${chalk.cyan(url)} to ${chalk.cyanBright(path)} ...`);
 		const timeout = options.timeout ?? 30 * 1000;
 		const operationTimeout = options.operationTimeout ?? 60 * 1000;
 		const maxSize = options.maxSize ?? this.config.maxFileSize ?? 262144000;
-
 		const urlObj = new URL(url);
 		let filename = urlObj.pathname.split('/').pop() ?? 'untitled';
 
 		const req = got.stream(url, {
-			headers: {
-				'User-Agent': this.config.userAgent,
-			},
-			timeout: {
-				lookup: timeout,
-				connect: timeout,
-				secureConnect: timeout,
-				socket: timeout,
-				response: timeout,
-				send: timeout,
-				request: operationTimeout,
-			},
-			agent: {
-				http: this.httpRequestService.getAgentForHttp(urlObj),
-				https: this.httpRequestService.getAgentForHttps(urlObj),
-			},
+			headers: { 'User-Agent': this.config.userAgent },
+			timeout: { lookup: timeout, connect: timeout, secureConnect: timeout, socket: timeout, response: timeout, send: timeout, request: operationTimeout },
+			agent: this.getAgents(urlObj),
 			hooks: {
-				beforeRedirect: [
-					(options) => {
-						const redirectUrl = options.url;
-						if (redirectUrl == null) return;
-						options.agent = {
-							http: this.httpRequestService.getAgentForHttp(redirectUrl),
-							https: this.httpRequestService.getAgentForHttps(redirectUrl),
-						};
-					},
-				],
+				beforeRedirect: [(opts) => {
+					if (opts.url != null) opts.agent = this.getAgents(opts.url);
+				}],
 			},
 			http2: false,
-			retry: {
-				limit: 0,
-			},
+			retry: { limit: 0 },
 			enableUnixSockets: false,
 		}).on('response', (res: Got.Response) => {
 			const contentLength = res.headers['content-length'];
-			if (contentLength != null) {
-				const size = Number(contentLength);
-				if (size > maxSize) {
-					this.logger.warn(`maxSize exceeded (${size} > ${maxSize}) on response`);
-					req.destroy();
-				}
+			if (contentLength != null && Number(contentLength) > maxSize) {
+				this.logger.warn(`maxSize exceeded (${Number(contentLength)} > ${maxSize}) on response`);
+				req.destroy();
 			}
-
 			const contentDisposition = res.headers['content-disposition'];
 			if (contentDisposition != null) {
 				try {
 					const parsed = parse(contentDisposition);
-					if (parsed.parameters.filename) {
-						filename = parsed.parameters.filename;
-					}
+					if (parsed.parameters.filename) filename = parsed.parameters.filename;
 				} catch (e) {
 					this.logger.warn(`Failed to parse content-disposition: ${contentDisposition}`, { stack: e });
 				}
@@ -111,32 +84,21 @@ export class DownloadService {
 		try {
 			await stream.pipeline(req, fs.createWriteStream(path));
 		} catch (e) {
-			if (e instanceof Got.HTTPError) {
-				throw new StatusError(`${e.response.statusCode} ${e.response.statusMessage}`, e.response.statusCode, e.response.statusMessage);
-			} else {
-				throw e;
-			}
+			if (e instanceof Got.HTTPError) throw new StatusError(`${e.response.statusCode} ${e.response.statusMessage}`, e.response.statusCode, e.response.statusMessage);
+			throw e;
 		}
 
 		this.logger.succ(`Download finished: ${chalk.cyan(url)}`);
-
-		return {
-			filename,
-		};
+		return { filename };
 	}
 
 	@bindThis
 	public async downloadTextFile(url: string): Promise<string> {
 		const [path, cleanup] = await createTemp();
-
 		this.logger.info(`text file: Temp file is ${path}`);
-
 		try {
 			await this.downloadUrl(url, path);
-
-			const text = await fs.promises.readFile(path, 'utf8');
-
-			return text;
+			return await fs.promises.readFile(path, 'utf8');
 		} finally {
 			cleanup();
 		}

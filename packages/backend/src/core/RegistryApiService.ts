@@ -6,7 +6,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { DI } from '@/di-symbols.js';
 import type { MiRegistryItem, RegistryItemsRepository } from '@/models/_.js';
-import { IdentifiableError } from '@/misc/identifiable-error.js';
 import type { MiUser } from '@/models/User.js';
 import { IdService } from '@/core/IdService.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
@@ -15,130 +14,72 @@ import { bindThis } from '@/decorators.js';
 @Injectable()
 export class RegistryApiService {
 	constructor(
-		@Inject(DI.registryItemsRepository)
-		private registryItemsRepository: RegistryItemsRepository,
-
+		@Inject(DI.registryItemsRepository) private registryItemsRepository: RegistryItemsRepository,
 		private idService: IdService,
 		private globalEventService: GlobalEventService,
-	) {
+	) {}
+
+	private scopedQuery(userId: MiUser['id'], domain: string | null, scope: string[], key?: string) {
+		const q = this.registryItemsRepository.createQueryBuilder('item')
+			.where(domain != null ? 'item.domain = :domain' : 'item.domain IS NULL', domain != null ? { domain } : {})
+			.andWhere('item.userId = :userId', { userId })
+			.andWhere('item.scope = :scope', { scope });
+		if (key !== undefined) q.andWhere('item.key = :key', { key });
+		return q;
 	}
 
 	@bindThis
 	public async set(userId: MiUser['id'], domain: string | null, scope: string[], key: string, value: any) {
-		const query = this.registryItemsRepository.createQueryBuilder('item');
-		if (domain) {
-			query.where('item.domain = :domain', { domain: domain });
+		const existing = await this.scopedQuery(userId, domain, scope, key).limit(1).getOne();
+		if (existing) {
+			await this.registryItemsRepository.update(existing.id, { updatedAt: new Date(), value });
 		} else {
-			query.where('item.domain IS NULL');
+			await this.registryItemsRepository.insert({ id: this.idService.gen(), updatedAt: new Date(), userId, domain, scope, key, value });
 		}
-		query.andWhere('item.userId = :userId', { userId: userId });
-		query.andWhere('item.key = :key', { key: key });
-		query.andWhere('item.scope = :scope', { scope: scope });
-
-		const existingItem = await query.limit(1).getOne();
-
-		if (existingItem) {
-			await this.registryItemsRepository.update(existingItem.id, {
-				updatedAt: new Date(),
-				value: value,
-			});
-		} else {
-			await this.registryItemsRepository.insert({
-				id: this.idService.gen(),
-				updatedAt: new Date(),
-				userId: userId,
-				domain: domain,
-				scope: scope,
-				key: key,
-				value: value,
-			});
-		}
-
-		if (domain == null) {
-			this.globalEventService.publishMainStream(userId, 'registryUpdated', {
-				scope: scope,
-				key: key,
-				value: value,
-			});
-		}
+		if (domain == null) this.globalEventService.publishMainStream(userId, 'registryUpdated', { scope, key, value });
 	}
 
 	@bindThis
 	public async getItem(userId: MiUser['id'], domain: string | null, scope: string[], key: string): Promise<MiRegistryItem | null> {
-		const query = this.registryItemsRepository.createQueryBuilder('item')
-			.where(domain == null ? 'item.domain IS NULL' : 'item.domain = :domain', { domain: domain })
-			.andWhere('item.userId = :userId', { userId: userId })
-			.andWhere('item.key = :key', { key: key })
-			.andWhere('item.scope = :scope', { scope: scope });
-
-		const item = await query.limit(1).getOne();
-
-		return item;
+		return this.scopedQuery(userId, domain, scope, key).limit(1).getOne();
 	}
 
 	@bindThis
 	public async getAllItemsOfScope(userId: MiUser['id'], domain: string | null, scope: string[]): Promise<MiRegistryItem[]> {
-		const query = this.registryItemsRepository.createQueryBuilder('item');
-		query.where(domain == null ? 'item.domain IS NULL' : 'item.domain = :domain', { domain: domain });
-		query.andWhere('item.userId = :userId', { userId: userId });
-		query.andWhere('item.scope = :scope', { scope: scope });
-
-		const items = await query.getMany();
-
-		return items;
+		return this.scopedQuery(userId, domain, scope).getMany();
 	}
 
 	@bindThis
 	public async getAllKeysOfScope(userId: MiUser['id'], domain: string | null, scope: string[]): Promise<string[]> {
-		const query = this.registryItemsRepository.createQueryBuilder('item');
-		query.select('item.key');
-		query.where(domain == null ? 'item.domain IS NULL' : 'item.domain = :domain', { domain: domain });
-		query.andWhere('item.userId = :userId', { userId: userId });
-		query.andWhere('item.scope = :scope', { scope: scope });
-
-		const items = await query.getMany();
-
-		return items.map(x => x.key);
+		return (await this.scopedQuery(userId, domain, scope).select('item.key').getMany()).map(x => x.key);
 	}
 
 	@bindThis
 	public async getAllScopeAndDomains(userId: MiUser['id']): Promise<{ domain: string | null; scopes: string[][] }[]> {
-		const query = this.registryItemsRepository.createQueryBuilder('item')
+		const items = await this.registryItemsRepository.createQueryBuilder('item')
 			.select(['item.scope', 'item.domain'])
-			.where('item.userId = :userId', { userId: userId });
+			.where('item.userId = :userId', { userId })
+			.getMany();
 
-		const items = await query.getMany();
-
-		const res = [] as { domain: string | null; scopes: string[][] }[];
-
+		const res: { domain: string | null; scopes: string[][] }[] = [];
 		for (const item of items) {
 			const target = res.find(x => x.domain === item.domain);
-			if (target) {
-				if (target.scopes.some(scope => scope.join('.') === item.scope.join('.'))) continue;
+			if (!target) {
+				res.push({ domain: item.domain, scopes: [item.scope] });
+			} else if (!target.scopes.some(s => s.join('.') === item.scope.join('.'))) {
 				target.scopes.push(item.scope);
-			} else {
-				res.push({
-					domain: item.domain,
-					scopes: [item.scope],
-				});
 			}
 		}
-
 		return res;
 	}
 
 	@bindThis
 	public async remove(userId: MiUser['id'], domain: string | null, scope: string[], key: string) {
-		const query = this.registryItemsRepository.createQueryBuilder().delete();
-		if (domain) {
-			query.where('domain = :domain', { domain: domain });
-		} else {
-			query.where('domain IS NULL');
-		}
-		query.andWhere('userId = :userId', { userId: userId });
-		query.andWhere('key = :key', { key: key });
-		query.andWhere('scope = :scope', { scope: scope });
-
-		await query.execute();
+		await this.registryItemsRepository.createQueryBuilder().delete()
+			.where(domain ? 'domain = :domain' : 'domain IS NULL', domain ? { domain } : {})
+			.andWhere('userId = :userId', { userId })
+			.andWhere('key = :key', { key })
+			.andWhere('scope = :scope', { scope })
+			.execute();
 	}
 }

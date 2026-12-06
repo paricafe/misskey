@@ -25,18 +25,10 @@ import { MetaService } from '@/core/MetaService.js';
 @Injectable()
 export class SignupService {
 	constructor(
-		@Inject(DI.db)
-		private db: DataSource,
-
-		@Inject(DI.meta)
-		private meta: MiMeta,
-
-		@Inject(DI.usersRepository)
-		private usersRepository: UsersRepository,
-
-		@Inject(DI.usedUsernamesRepository)
-		private usedUsernamesRepository: UsedUsernamesRepository,
-
+		@Inject(DI.db) private db: DataSource,
+		@Inject(DI.meta) private meta: MiMeta,
+		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
+		@Inject(DI.usedUsernamesRepository) private usedUsernamesRepository: UsedUsernamesRepository,
 		private utilityService: UtilityService,
 		private userService: UserService,
 		private userEntityService: UserEntityService,
@@ -44,8 +36,7 @@ export class SignupService {
 		private systemAccountService: SystemAccountService,
 		private metaService: MetaService,
 		private usersChart: UsersChart,
-	) {
-	}
+	) {}
 
 	@bindThis
 	public async signup(opts: {
@@ -58,109 +49,54 @@ export class SignupService {
 		approved?: boolean;
 	}) {
 		const { username, password, passwordHash, host, reason } = opts;
+		const usernameLower = username.toLowerCase();
 		let hash = passwordHash;
 
-		if (!this.userEntityService.validateLocalUsername(username)) {
-			throw new Error('INVALID_USERNAME');
-		}
-
+		if (!this.userEntityService.validateLocalUsername(username)) throw new Error('INVALID_USERNAME');
 		if (password != null && passwordHash == null) {
-			if (!this.userEntityService.validatePassword(password)) {
-				throw new Error('INVALID_PASSWORD');
-			}
-
-			const salt = await bcrypt.genSalt(8);
-			hash = await bcrypt.hash(password, salt);
+			if (!this.userEntityService.validatePassword(password)) throw new Error('INVALID_PASSWORD');
+			hash = await bcrypt.hash(password, await bcrypt.genSalt(8));
 		}
 
 		const secret = generateNativeUserToken();
-
-		if (await this.usersRepository.exists({ where: { usernameLower: username.toLowerCase(), host: IsNull() } })) {
-			throw new Error('DUPLICATED_USERNAME');
-		}
-
-		if (await this.usedUsernamesRepository.exists({ where: { username: username.toLowerCase() } })) {
-			throw new Error('USED_USERNAME');
-		}
+		if (await this.usersRepository.exists({ where: { usernameLower, host: IsNull() } })) throw new Error('DUPLICATED_USERNAME');
+		if (await this.usedUsernamesRepository.exists({ where: { username: usernameLower } })) throw new Error('USED_USERNAME');
 
 		if (!opts.ignorePreservedUsernames && this.meta.rootUserId != null) {
-			const isPreserved = this.meta.preservedUsernames.map(x => x.toLowerCase()).includes(username.toLowerCase());
-			if (isPreserved) {
-				throw new Error('USED_USERNAME');
-			}
-
-			const hasProhibitedWords = this.utilityService.isKeyWordIncluded(username.toLowerCase(), this.meta.prohibitedWordsForNameOfUser);
-			if (hasProhibitedWords) {
+			if (this.meta.preservedUsernames.some(x => x.toLowerCase() === usernameLower) ||
+				this.utilityService.isKeyWordIncluded(usernameLower, this.meta.prohibitedWordsForNameOfUser)) {
 				throw new Error('USED_USERNAME');
 			}
 		}
 
-		const keyPair = await new Promise<string[]>((res, rej) =>
-			generateKeyPair('rsa', {
-				modulusLength: 2048,
-				publicKeyEncoding: {
-					type: 'spki',
-					format: 'pem',
-				},
-				privateKeyEncoding: {
-					type: 'pkcs8',
-					format: 'pem',
-					cipher: undefined,
-					passphrase: undefined,
-				},
-			}, (err, publicKey, privateKey) =>
-				err ? rej(err) : res([publicKey, privateKey]),
-			));
+		const keyPair = await new Promise<string[]>((res, rej) => generateKeyPair('rsa', {
+			modulusLength: 2048,
+			publicKeyEncoding: { type: 'spki', format: 'pem' },
+			privateKeyEncoding: { type: 'pkcs8', format: 'pem', cipher: undefined, passphrase: undefined },
+		}, (err, publicKey, privateKey) => err ? rej(err) : res([publicKey, privateKey])));
 
 		let account!: MiUser;
+		await this.db.transaction(async em => {
+			await em.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`signup:username:${usernameLower}`]);
+			if (await em.findOneBy(MiUser, { usernameLower, host: IsNull() })) throw new Error(' the username is already used');
 
-		await this.db.transaction(async transactionalEntityManager => {
-			await transactionalEntityManager.query(
-				'SELECT pg_advisory_xact_lock(hashtext($1))',
-				[`signup:username:${username.toLowerCase()}`],
-			);
-
-			const exist = await transactionalEntityManager.findOneBy(MiUser, {
-				usernameLower: username.toLowerCase(),
-				host: IsNull(),
-			});
-
-			if (exist) throw new Error(' the username is already used');
-
-			account = await transactionalEntityManager.save(new MiUser({
+			account = await em.save(new MiUser({
 				id: this.idService.gen(),
-				username: username,
-				usernameLower: username.toLowerCase(),
+				username,
+				usernameLower,
 				host: this.utilityService.toPunyNullable(host),
 				token: secret,
 				approved: opts.approved ?? !this.meta.approvalRequiredForSignup,
 				signupReason: reason,
 			}));
-
-			await transactionalEntityManager.save(new MiUserKeypair({
-				publicKey: keyPair[0],
-				privateKey: keyPair[1],
-				userId: account.id,
-			}));
-
-			await transactionalEntityManager.save(new MiUserProfile({
-				userId: account.id,
-				autoAcceptFollowed: true,
-				password: hash,
-			}));
-
-			await transactionalEntityManager.save(new MiUsedUsername({
-				createdAt: new Date(),
-				username: username.toLowerCase(),
-			}));
+			await em.save(new MiUserKeypair({ publicKey: keyPair[0], privateKey: keyPair[1], userId: account.id }));
+			await em.save(new MiUserProfile({ userId: account.id, autoAcceptFollowed: true, password: hash }));
+			await em.save(new MiUsedUsername({ createdAt: new Date(), username: usernameLower }));
 		});
 
 		this.usersChart.update(account, true);
 		this.userService.notifySystemWebhook(account, 'userCreated');
-
-		if (this.meta.rootUserId == null) {
-			await this.metaService.update({ rootUserId: account.id });
-		}
+		if (this.meta.rootUserId == null) await this.metaService.update({ rootUserId: account.id });
 
 		return { account, secret };
 	}

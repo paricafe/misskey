@@ -14,35 +14,18 @@ import { ACHIEVEMENT_TYPES } from '@/models/UserProfile.js';
 @Injectable()
 export class AchievementService {
 	constructor(
-		@Inject(DI.userProfilesRepository)
-		private userProfilesRepository: UserProfilesRepository,
-
+		@Inject(DI.userProfilesRepository) private userProfilesRepository: UserProfilesRepository,
 		private notificationService: NotificationService,
-	) {
-	}
+	) {}
 
 	@bindThis
-	public async create(
-		userId: MiUser['id'],
-		type: typeof ACHIEVEMENT_TYPES[number],
-	): Promise<void> {
+	public async create(userId: MiUser['id'], type: typeof ACHIEVEMENT_TYPES[number]): Promise<void> {
 		if (!ACHIEVEMENT_TYPES.includes(type)) return;
-
 		const date = Date.now();
-
-		const profile = await this.userProfilesRepository.findOneByOrFail({ userId: userId });
-
+		const profile = await this.userProfilesRepository.findOneByOrFail({ userId });
 		if (profile.achievements.some(a => a.name === type)) return;
 
-		await this.userProfilesRepository.update(userId, {
-			achievements: [...profile.achievements, {
-				name: type,
-				unlockedAt: date,
-			}],
-		});
-
-		this.notificationService.createNotification(userId, 'achievementEarned', {
-			achievement: type,
-		});
+		await this.userProfilesRepository.update(userId, { achievements: [...profile.achievements, { name: type, unlockedAt: date }] });
+		this.notificationService.createNotification(userId, 'achievementEarned', { achievement: type });
 	}
 }

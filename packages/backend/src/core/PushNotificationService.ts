@@ -16,25 +16,20 @@ import { RedisKVCache } from '@/misc/cache.js';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
 
 type PushNotificationsTypes = {
-	'notification': Packed<'Notification'>;
-	'unreadAntennaNote': {
-		antenna: { id: string, name: string };
-		note: Packed<'Note'>;
-	};
-	'readAllNotifications': undefined;
+	notification: Packed<'Notification'>;
+	unreadAntennaNote: { antenna: { id: string; name: string }; note: Packed<'Note'> };
+	readAllNotifications: undefined;
 	newChatMessage: Packed<'ChatMessage'>;
 };
 
 function truncateBody<T extends keyof PushNotificationsTypes>(type: T, body: PushNotificationsTypes[T]): PushNotificationsTypes[T] {
 	if (typeof body !== 'object') return body;
-
 	return {
 		...body,
 		...(('note' in body && body.note) ? {
 			note: {
 				...body.note,
 				text: getNoteSummary(('type' in body && body.type === 'renote') ? body.note.renote as Packed<'Note'> : body.note),
-
 				cw: undefined,
 				reply: undefined,
 				renote: undefined,
@@ -49,22 +44,14 @@ export class PushNotificationService implements OnApplicationShutdown {
 	private subscriptionsCache: RedisKVCache<MiSwSubscription[]>;
 
 	constructor(
-		@Inject(DI.config)
-		private config: Config,
-
-		@Inject(DI.meta)
-		private meta: MiMeta,
-
-		@Inject(DI.redis)
-		private redisClient: Redis.Redis,
-
-		@Inject(DI.swSubscriptionsRepository)
-		private swSubscriptionsRepository: SwSubscriptionsRepository,
-
+		@Inject(DI.config) private config: Config,
+		@Inject(DI.meta) private meta: MiMeta,
+		@Inject(DI.redis) private redisClient: Redis.Redis,
+		@Inject(DI.swSubscriptionsRepository) private swSubscriptionsRepository: SwSubscriptionsRepository,
 		private httpRequestService: HttpRequestService,
 	) {
 		this.subscriptionsCache = new RedisKVCache<MiSwSubscription[]>(this.redisClient, 'userSwSubscriptions', {
-			lifetime: 1000 * 60 * 60 * 1,
+			lifetime: 1000 * 60 * 60,
 			memoryCacheLifetime: 1000 * 60 * 3,
 			fetcher: (key) => this.swSubscriptionsRepository.findBy({ userId: key }),
 			toRedisConverter: (value) => JSON.stringify(value),
@@ -74,61 +61,35 @@ export class PushNotificationService implements OnApplicationShutdown {
 
 	@bindThis
 	public isValidEndpoint(endpoint: string): boolean {
-		let url: URL;
 		try {
-			url = new URL(endpoint);
+			const url = new URL(endpoint);
+			return url.protocol === 'https:' && url.username === '' && url.password === '';
 		} catch {
 			return false;
 		}
-
-		if (url.protocol !== 'https:') return false;
-		if (url.username !== '' || url.password !== '') return false;
-
-		return true;
 	}
 
 	@bindThis
 	public async pushNotification<T extends keyof PushNotificationsTypes>(userId: string, type: T, body: PushNotificationsTypes[T]) {
 		if (!this.meta.enableServiceWorker || this.meta.swPublicKey == null || this.meta.swPrivateKey == null) return;
+		push.setVapidDetails(this.config.url, this.meta.swPublicKey, this.meta.swPrivateKey);
 
-		push.setVapidDetails(this.config.url,
-			this.meta.swPublicKey,
-			this.meta.swPrivateKey);
-
-		const subscriptions = await this.subscriptionsCache.fetch(userId);
-
-		for (const subscription of subscriptions) {
-			if ([
-				'readAllNotifications',
-			].includes(type) && !subscription.sendReadMessage) continue;
-
-			if (!this.isValidEndpoint(subscription.endpoint)) continue;
-
-			const pushSubscription = {
-				endpoint: subscription.endpoint,
-				keys: {
-					auth: subscription.auth,
-					p256dh: subscription.publickey,
-				},
-			};
-
-			push.sendNotification(pushSubscription, JSON.stringify({
-				type,
-				body: (type === 'notification' || type === 'unreadAntennaNote') ? truncateBody(type, body) : body,
-				userId,
-				dateTime: Date.now(),
-			}), {
-				agent: this.httpRequestService.getAgentForHttps(new URL(subscription.endpoint)),
-			}).catch((err: any) => {
+		for (const sub of await this.subscriptionsCache.fetch(userId)) {
+			if (type === 'readAllNotifications' && !sub.sendReadMessage) continue;
+			if (!this.isValidEndpoint(sub.endpoint)) continue;
+			push.sendNotification(
+				{ endpoint: sub.endpoint, keys: { auth: sub.auth, p256dh: sub.publickey } },
+				JSON.stringify({
+					type,
+					body: (type === 'notification' || type === 'unreadAntennaNote') ? truncateBody(type, body) : body,
+					userId,
+					dateTime: Date.now(),
+				}),
+				{ agent: this.httpRequestService.getAgentForHttps(new URL(sub.endpoint)) },
+			).catch((err: any) => {
 				if (err.statusCode === 410 || err.statusCode === 404) {
-					this.swSubscriptionsRepository.delete({
-						userId: userId,
-						endpoint: subscription.endpoint,
-						auth: subscription.auth,
-						publickey: subscription.publickey,
-					}).then(() => {
-						this.refreshCache(userId);
-					});
+					this.swSubscriptionsRepository.delete({ userId, endpoint: sub.endpoint, auth: sub.auth, publickey: sub.publickey })
+						.then(() => this.refreshCache(userId));
 				}
 			});
 		}
@@ -145,7 +106,7 @@ export class PushNotificationService implements OnApplicationShutdown {
 	}
 
 	@bindThis
-	public onApplicationShutdown(signal?: string | undefined): void {
+	public onApplicationShutdown(_signal?: string): void {
 		this.dispose();
 	}
 }

@@ -15,68 +15,54 @@ import { genObjectId, isSafeObjectIdT, parseObjectId, parseObjectIdFull } from '
 import { bindThis } from '@/decorators.js';
 import { parseUlid, parseUlidFull } from '@/misc/id/ulid.js';
 
+type IdDriver = {
+	isSafeT: (t: number) => boolean;
+	gen: (t: number) => string;
+	parse: (id: string) => { date: Date };
+	parseFull: (id: string) => { date: number; additional: bigint };
+};
+
+const ID_DRIVERS: Record<string, IdDriver> = {
+	aid: { isSafeT: isSafeAidT, gen: genAid, parse: parseAid, parseFull: parseAidFull },
+	aidx: { isSafeT: isSafeAidxT, gen: genAidx, parse: parseAidx, parseFull: parseAidxFull },
+	meid: { isSafeT: isSafeMeidT, gen: genMeid, parse: parseMeid, parseFull: parseMeidFull },
+	meidg: { isSafeT: isSafeMeidgT, gen: genMeidg, parse: parseMeidg, parseFull: parseMeidgFull },
+	ulid: { isSafeT: (t) => t > 0, gen: ulid, parse: parseUlid, parseFull: parseUlidFull },
+	objectid: { isSafeT: isSafeObjectIdT, gen: genObjectId, parse: parseObjectId, parseFull: parseObjectIdFull },
+};
+
 @Injectable()
 export class IdService {
 	private method: string;
 
-	constructor(
-		@Inject(DI.config)
-		private config: Config,
-	) {
+	constructor(@Inject(DI.config) private config: Config) {
 		this.method = config.id.toLowerCase();
+	}
+
+	private getDriver(): IdDriver {
+		const driver = ID_DRIVERS[this.method];
+		if (!driver) throw new Error('unrecognized id generation method');
+		return driver;
 	}
 
 	@bindThis
 	public isSafeT(t: number): boolean {
-		switch (this.method) {
-			case 'aid': return isSafeAidT(t);
-			case 'aidx': return isSafeAidxT(t);
-			case 'meid': return isSafeMeidT(t);
-			case 'meidg': return isSafeMeidgT(t);
-			case 'ulid': return t > 0;
-			case 'objectid': return isSafeObjectIdT(t);
-			default: throw new Error('unrecognized id generation method');
-		}
+		return this.getDriver().isSafeT(t);
 	}
 
 	@bindThis
 	public gen(time?: number): string {
-		const t = (!time || (time > Date.now())) ? Date.now() : time;
-
-		switch (this.method) {
-			case 'aid': return genAid(t);
-			case 'aidx': return genAidx(t);
-			case 'meid': return genMeid(t);
-			case 'meidg': return genMeidg(t);
-			case 'ulid': return ulid(t);
-			case 'objectid': return genObjectId(t);
-			default: throw new Error('unrecognized id generation method');
-		}
+		const t = (!time || time > Date.now()) ? Date.now() : time;
+		return this.getDriver().gen(t);
 	}
 
 	@bindThis
-	public parse(id: string): { date: Date; } {
-		switch (this.method) {
-			case 'aid': return parseAid(id);
-			case 'aidx': return parseAidx(id);
-			case 'objectid': return parseObjectId(id);
-			case 'meid': return parseMeid(id);
-			case 'meidg': return parseMeidg(id);
-			case 'ulid': return parseUlid(id);
-			default: throw new Error('unrecognized id generation method');
-		}
+	public parse(id: string): { date: Date } {
+		return this.getDriver().parse(id);
 	}
 
 	@bindThis
-	public parseFull(id: string): { date: number; additional: bigint; } {
-		switch (this.method) {
-			case 'aid': return parseAidFull(id);
-			case 'aidx': return parseAidxFull(id);
-			case 'objectid': return parseObjectIdFull(id);
-			case 'meid': return parseMeidFull(id);
-			case 'meidg': return parseMeidgFull(id);
-			case 'ulid': return parseUlidFull(id);
-			default: throw new Error('unrecognized id generation method');
-		}
+	public parseFull(id: string): { date: number; additional: bigint } {
+		return this.getDriver().parseFull(id);
 	}
 }

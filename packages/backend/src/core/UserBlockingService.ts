@@ -30,19 +30,10 @@ export class UserBlockingService implements OnModuleInit {
 
 	constructor(
 		private moduleRef: ModuleRef,
-
-		@Inject(DI.followRequestsRepository)
-		private followRequestsRepository: FollowRequestsRepository,
-
-		@Inject(DI.blockingsRepository)
-		private blockingsRepository: BlockingsRepository,
-
-		@Inject(DI.chatRoomsRepository)
-		private chatRoomsRepository: ChatRoomsRepository,
-
-		@Inject(DI.chatRoomInvitationsRepository)
-		private chatRoomInvitationsRepository: ChatRoomInvitationsRepository,
-
+		@Inject(DI.followRequestsRepository) private followRequestsRepository: FollowRequestsRepository,
+		@Inject(DI.blockingsRepository) private blockingsRepository: BlockingsRepository,
+		@Inject(DI.chatRoomsRepository) private chatRoomsRepository: ChatRoomsRepository,
+		@Inject(DI.chatRoomInvitationsRepository) private chatRoomInvitationsRepository: ChatRoomInvitationsRepository,
 		private cacheService: CacheService,
 		private userEntityService: UserEntityService,
 		private userListService: UserListService,
@@ -60,6 +51,15 @@ export class UserBlockingService implements OnModuleInit {
 		this.userFollowingService = this.moduleRef.get('UserFollowingService');
 	}
 
+	private refreshBlockingCache(blockerId: string, blockeeId: string, event: 'blockingCreated' | 'blockingDeleted'): Promise<unknown> {
+		return Promise.all([
+			this.cacheService.userBlockingCache.refresh(blockerId),
+			this.cacheService.userBlockedCache.refresh(blockeeId),
+		]).finally(() => {
+			this.globalEventService.publishInternalEvent(event, { blockerId, blockeeId });
+		});
+	}
+
 	@bindThis
 	public async block(blocker: MiUser, blockee: MiUser, silent = false) {
 		await Promise.all([
@@ -67,74 +67,41 @@ export class UserBlockingService implements OnModuleInit {
 			this.cancelRequest(blockee, blocker, silent),
 			this.userFollowingService.unfollow(blocker, blockee, silent),
 			this.userFollowingService.unfollow(blockee, blocker, silent),
-			// ブロックされたことがリアルタイムで伝わってしまうため、クライアントには通知しない
 			this.userListService.removeMemberFromAllLists(blockee, blocker, { notifyClients: false }),
 			this.removeRoomInvitations(blocker, blockee),
 			this.removeRoomInvitations(blockee, blocker),
 		]);
 
-		const blocking = {
-			id: this.idService.gen(),
-			blocker,
-			blockerId: blocker.id,
-			blockee,
-			blockeeId: blockee.id,
-		} as MiBlocking;
-
+		const blocking = { id: this.idService.gen(), blocker, blockerId: blocker.id, blockee, blockeeId: blockee.id } as MiBlocking;
 		await this.blockingsRepository.insert(blocking);
-
-		await Promise.all([
-			this.cacheService.userBlockingCache.refresh(blocker.id),
-			this.cacheService.userBlockedCache.refresh(blockee.id),
-		]).finally(() => {
-			this.globalEventService.publishInternalEvent('blockingCreated', {
-				blockerId: blocker.id,
-				blockeeId: blockee.id,
-			});
-		});
+		await this.refreshBlockingCache(blocker.id, blockee.id, 'blockingCreated');
 
 		if (this.userEntityService.isLocalUser(blocker) && this.userEntityService.isRemoteUser(blockee)) {
-			const content = this.apRendererService.addContext(this.apRendererService.renderBlock(blocking));
-			this.queueService.deliver(blocker, content, blockee.inbox, false);
+			this.queueService.deliver(blocker, this.apRendererService.addContext(this.apRendererService.renderBlock(blocking)), blockee.inbox, false);
 		}
 	}
 
 	@bindThis
 	private async cancelRequest(follower: MiUser, followee: MiUser, silent = false) {
-		const request = await this.followRequestsRepository.findOneBy({
-			followeeId: followee.id,
-			followerId: follower.id,
-		});
+		const request = await this.followRequestsRepository.findOneBy({ followeeId: followee.id, followerId: follower.id });
+		if (request == null) return;
 
-		if (request == null) {
-			return;
-		}
-
-		await this.followRequestsRepository.delete({
-			followeeId: followee.id,
-			followerId: follower.id,
-		});
+		await this.followRequestsRepository.delete({ followeeId: followee.id, followerId: follower.id });
 
 		if (this.userEntityService.isLocalUser(followee)) {
-			this.userEntityService.pack(followee, followee, {
-				schema: 'MeDetailed',
-			}).then(packed => this.globalEventService.publishMainStream(followee.id, 'meUpdated', packed));
+			this.userEntityService.pack(followee, followee, { schema: 'MeDetailed' })
+				.then(packed => this.globalEventService.publishMainStream(followee.id, 'meUpdated', packed));
 		}
-
 		if (this.userEntityService.isLocalUser(follower) && !silent) {
-			this.userEntityService.pack(followee, follower, {
-				schema: 'UserDetailedNotMe',
-			}).then(async packed => {
+			this.userEntityService.pack(followee, follower, { schema: 'UserDetailedNotMe' }).then(async packed => {
 				this.globalEventService.publishMainStream(follower.id, 'unfollow', packed);
 				this.webhookService.enqueueUserWebhook(follower.id, 'unfollow', { user: packed });
 			});
 		}
-
 		if (this.userEntityService.isLocalUser(follower) && this.userEntityService.isRemoteUser(followee)) {
 			const content = this.apRendererService.addContext(this.apRendererService.renderUndo(this.apRendererService.renderFollow(follower, followee, this.apRendererService.getLocalFollowRequestActivityId(request)), follower));
 			this.queueService.deliver(follower, content, followee.inbox, false);
 		}
-
 		if (this.userEntityService.isRemoteUser(follower) && this.userEntityService.isLocalUser(followee)) {
 			const content = this.apRendererService.addContext(this.apRendererService.renderReject(this.apRendererService.renderFollow(follower, followee, request.requestId!), followee));
 			this.queueService.deliver(followee, content, follower.inbox, false);
@@ -143,47 +110,23 @@ export class UserBlockingService implements OnModuleInit {
 
 	@bindThis
 	private async removeRoomInvitations(roomOwner: MiUser, user: MiUser) {
-		const rooms = await this.chatRoomsRepository.find({
-			select: { id: true },
-			where: { ownerId: roomOwner.id },
-		});
-
-		if (rooms.length === 0) {
-			return;
-		}
-
-		await this.chatRoomInvitationsRepository.delete({
-			roomId: In(rooms.map(room => room.id)),
-			userId: user.id,
-		});
+		const rooms = await this.chatRoomsRepository.find({ select: { id: true }, where: { ownerId: roomOwner.id } });
+		if (rooms.length === 0) return;
+		await this.chatRoomInvitationsRepository.delete({ roomId: In(rooms.map(room => room.id)), userId: user.id });
 	}
 
 	@bindThis
 	public async unblock(blocker: MiUser, blockee: MiUser) {
-		const blocking = await this.blockingsRepository.findOneBy({
-			blockerId: blocker.id,
-			blockeeId: blockee.id,
-		});
-
+		const blocking = await this.blockingsRepository.findOneBy({ blockerId: blocker.id, blockeeId: blockee.id });
 		if (blocking == null) {
 			this.logger.warn('ブロック解除がリクエストされましたがブロックしていませんでした');
 			return;
 		}
-
 		blocking.blocker = blocker;
 		blocking.blockee = blockee;
 
 		await this.blockingsRepository.delete(blocking.id);
-
-		await Promise.all([
-			this.cacheService.userBlockingCache.refresh(blocker.id),
-			this.cacheService.userBlockedCache.refresh(blockee.id),
-		]).finally(() => {
-			this.globalEventService.publishInternalEvent('blockingDeleted', {
-				blockerId: blocker.id,
-				blockeeId: blockee.id,
-			});
-		});
+		await this.refreshBlockingCache(blocker.id, blockee.id, 'blockingDeleted');
 
 		if (this.userEntityService.isLocalUser(blocker) && this.userEntityService.isRemoteUser(blockee)) {
 			const content = this.apRendererService.addContext(this.apRendererService.renderUndo(this.apRendererService.renderBlock(blocking), blocker));

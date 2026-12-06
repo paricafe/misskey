@@ -16,32 +16,18 @@ import { appendQuery, query } from '@/misc/prelude/url.js';
 @Injectable()
 export class VideoProcessingService {
 	constructor(
-		@Inject(DI.config)
-		private config: Config,
-
+		@Inject(DI.config) private config: Config,
 		private imageProcessingService: ImageProcessingService,
-	) {
-	}
+	) {}
 
 	@bindThis
 	public async generateVideoThumbnail(source: string): Promise<IImage> {
 		const [dir, cleanup] = await createTempDir();
-
 		try {
 			await new Promise((res, rej) => {
-				FFmpeg({
-					source,
-				})
-					.on('end', res)
-					.on('error', rej)
-					.screenshot({
-						folder: dir,
-						filename: 'out.png',
-						count: 1,
-						timestamps: ['5%'],
-					});
+				FFmpeg({ source }).on('end', res).on('error', rej)
+					.screenshot({ folder: dir, filename: 'out.png', count: 1, timestamps: ['5%'] });
 			});
-
 			return await this.imageProcessingService.convertToWebp(`${dir}/out.png`, 498, 422);
 		} finally {
 			cleanup();
@@ -51,14 +37,6 @@ export class VideoProcessingService {
 	@bindThis
 	public getExternalVideoThumbnailUrl(url: string): string | null {
 		if (this.config.videoThumbnailGenerator == null) return null;
-
-		return appendQuery(
-			`${this.config.videoThumbnailGenerator}/thumbnail.webp`,
-			query({
-				thumbnail: '1',
-				url,
-			}),
-		);
+		return appendQuery(`${this.config.videoThumbnailGenerator}/thumbnail.webp`, query({ thumbnail: '1', url }));
 	}
 }
-

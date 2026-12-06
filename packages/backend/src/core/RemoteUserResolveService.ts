@@ -24,12 +24,8 @@ export class RemoteUserResolveService {
 	private logger: Logger;
 
 	constructor(
-		@Inject(DI.config)
-		private config: Config,
-
-		@Inject(DI.usersRepository)
-		private usersRepository: UsersRepository,
-
+		@Inject(DI.config) private config: Config,
+		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
 		private utilityService: UtilityService,
 		private webfingerService: WebfingerService,
 		private remoteLoggerService: RemoteLoggerService,
@@ -39,97 +35,57 @@ export class RemoteUserResolveService {
 		this.logger = this.remoteLoggerService.logger.createSubLogger('resolve-user');
 	}
 
+	private async findLocalUserOrFail(usernameLower: string): Promise<MiLocalUser> {
+		this.logger.info(`return local user: ${usernameLower}`);
+		const user = await this.usersRepository.findOneBy({ usernameLower, host: IsNull() });
+		if (user == null) throw new Error('user not found');
+		return user as MiLocalUser;
+	}
+
 	@bindThis
 	public async resolveUser(username: string, host: string | null): Promise<MiLocalUser | MiRemoteUser> {
 		const usernameLower = username.toLowerCase();
-
-		if (host == null) {
-			this.logger.info(`return local user: ${usernameLower}`);
-			return await this.usersRepository.findOneBy({ usernameLower, host: IsNull() }).then(u => {
-				if (u == null) {
-					throw new Error('user not found');
-				} else {
-					return u;
-				}
-			}) as MiLocalUser;
-		}
+		if (host == null) return this.findLocalUserOrFail(usernameLower);
 
 		host = this.utilityService.toPuny(host);
-
-		if (host === this.utilityService.toPuny(this.config.host)) {
-			this.logger.info(`return local user: ${usernameLower}`);
-			return await this.usersRepository.findOneBy({ usernameLower, host: IsNull() }).then(u => {
-				if (u == null) {
-					throw new Error('user not found');
-				} else {
-					return u;
-				}
-			}) as MiLocalUser;
-		}
+		if (host === this.utilityService.toPuny(this.config.host)) return this.findLocalUserOrFail(usernameLower);
 
 		const user = await this.usersRepository.findOneBy({ usernameLower, host }) as MiRemoteUser | null;
-
 		const acctLower = `${usernameLower}@${host}`;
 
 		if (user == null) {
 			const self = await this.resolveSelf(acctLower);
-
 			if (this.utilityService.isUriLocal(self.href)) {
 				const local = this.apDbResolverService.parseUri(self.href);
 				if (local.local && local.type === 'users') {
-					return (await this.apDbResolverService
-						.getUserFromApId(self.href)
-						.then((u) => {
-							if (u == null) {
-								throw new Error('local user not found');
-							} else {
-								return u;
-							}
-						})) as MiLocalUser;
+					const localUser = await this.apDbResolverService.getUserFromApId(self.href);
+					if (localUser == null) throw new Error('local user not found');
+					return localUser as MiLocalUser;
 				}
 			}
-
 			this.logger.succ(`return new remote user: ${chalk.magenta(acctLower)}`);
-			return await this.apPersonService.createPerson(self.href);
+			return this.apPersonService.createPerson(self.href);
 		}
 
 		if (user.lastFetchedAt == null || Date.now() - user.lastFetchedAt.getTime() > 1000 * 60 * 60 * 24) {
-			await this.usersRepository.update(user.id, {
-				lastFetchedAt: new Date(),
-			});
-
+			await this.usersRepository.update(user.id, { lastFetchedAt: new Date() });
 			this.logger.info(`try resync: ${acctLower}`);
 			const self = await this.resolveSelf(acctLower);
 
 			if (user.uri !== self.href) {
 				this.logger.info(`uri missmatch: ${acctLower}`);
 				this.logger.info(`recovery missmatch uri for (username=${username}, host=${host}) from ${user.uri} to ${self.href}`);
-
-				const uri = new URL(self.href);
-				if (uri.hostname !== host) {
-					throw new Error('Invalid uri');
-				}
-
-				await this.usersRepository.update({
-					usernameLower,
-					host: host,
-				}, {
-					uri: self.href,
-				});
+				if (new URL(self.href).hostname !== host) throw new Error('Invalid uri');
+				await this.usersRepository.update({ usernameLower, host }, { uri: self.href });
 			} else {
 				this.logger.info(`uri is fine: ${acctLower}`);
 			}
 
 			await this.apPersonService.updatePerson(self.href);
-
 			this.logger.info(`return resynced remote user: ${acctLower}`);
-			return await this.usersRepository.findOneBy({ uri: self.href }).then(u => {
-				if (u == null) {
-					throw new Error('user not found');
-				} else {
-					return u as MiLocalUser | MiRemoteUser;
-				}
-			});
+			const updated = await this.usersRepository.findOneBy({ uri: self.href });
+			if (updated == null) throw new Error('user not found');
+			return updated as MiLocalUser | MiRemoteUser;
 		}
 
 		this.logger.info(`return existing remote user: ${acctLower}`);
@@ -140,10 +96,10 @@ export class RemoteUserResolveService {
 	private async resolveSelf(acctLower: string): Promise<ILink> {
 		this.logger.info(`WebFinger for ${chalk.yellow(acctLower)}`);
 		const finger = await this.webfingerService.webfinger(acctLower).catch(err => {
-			this.logger.error(`Failed to WebFinger for ${chalk.yellow(acctLower)}: ${ err.statusCode ?? err.message }`);
-			throw new Error(`Failed to WebFinger for ${acctLower}: ${ err.statusCode ?? err.message }`);
+			this.logger.error(`Failed to WebFinger for ${chalk.yellow(acctLower)}: ${err.statusCode ?? err.message}`);
+			throw new Error(`Failed to WebFinger for ${acctLower}: ${err.statusCode ?? err.message}`);
 		});
-		const self = finger.links.find(link => link.rel != null && link.rel.toLowerCase() === 'self');
+		const self = finger.links.find(link => link.rel?.toLowerCase() === 'self');
 		if (!self) {
 			this.logger.error(`Failed to WebFinger for ${chalk.yellow(acctLower)}: self link not found`);
 			throw new Error('self link not found');

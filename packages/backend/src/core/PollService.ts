@@ -16,29 +16,22 @@ import { bindThis } from '@/decorators.js';
 @Injectable()
 export class PollService {
 	constructor(
-		@Inject(DI.usersRepository)
-		private usersRepository: UsersRepository,
-
-		@Inject(DI.notesRepository)
-		private notesRepository: NotesRepository,
-
+		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
+		@Inject(DI.notesRepository) private notesRepository: NotesRepository,
 		private userEntityService: UserEntityService,
 		private relayService: RelayService,
 		private apRendererService: ApRendererService,
 		private apDeliverManagerService: ApDeliverManagerService,
-	) {
-	}
+	) {}
 
 	@bindThis
 	public async deliverQuestionUpdate(noteId: MiNote['id']) {
 		const note = await this.notesRepository.findOneBy({ id: noteId });
 		if (note == null) throw new Error('note not found');
-
 		if (note.localOnly) return;
 
 		const user = await this.usersRepository.findOneBy({ id: note.userId });
 		if (user == null) throw new Error('note not found');
-
 		if (this.userEntityService.isLocalUser(user)) {
 			const content = this.apRendererService.addContext(this.apRendererService.renderUpdate(await this.apRendererService.renderNote(note, false), user));
 			this.apDeliverManagerService.deliverToFollowers(user, content);

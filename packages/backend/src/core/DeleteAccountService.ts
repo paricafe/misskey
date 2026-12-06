@@ -18,91 +18,51 @@ import { SystemAccountService } from '@/core/SystemAccountService.js';
 @Injectable()
 export class DeleteAccountService {
 	constructor(
-		@Inject(DI.meta)
-		private meta: MiMeta,
-
-		@Inject(DI.usersRepository)
-		private usersRepository: UsersRepository,
-
-		@Inject(DI.followingsRepository)
-		private followingsRepository: FollowingsRepository,
-
+		@Inject(DI.meta) private meta: MiMeta,
+		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
+		@Inject(DI.followingsRepository) private followingsRepository: FollowingsRepository,
 		private userEntityService: UserEntityService,
 		private apRendererService: ApRendererService,
 		private queueService: QueueService,
 		private globalEventService: GlobalEventService,
 		private moderationLogService: ModerationLogService,
 		private systemAccountService: SystemAccountService,
-	) {
-	}
+	) {}
 
 	@bindThis
-	public async deleteAccount(user: {
-		id: string;
-		host: string | null;
-	}, moderator?: MiUser): Promise<void> {
+	public async deleteAccount(user: { id: string; host: string | null }, moderator?: MiUser): Promise<void> {
 		if (this.meta.rootUserId === user.id) throw new Error('cannot delete a root account');
-
-		const _user = await this.usersRepository.findOneByOrFail({ id: user.id });
-
-		if (user.host === null && _user.username.includes('.')) {
-			throw new Error('cannot delete a system account');
-		}
+		const target = await this.usersRepository.findOneByOrFail({ id: user.id });
+		if (user.host === null && target.username.includes('.')) throw new Error('cannot delete a system account');
 
 		if (moderator != null) {
-			this.moderationLogService.log(moderator, 'deleteAccount', {
-				userId: user.id,
-				userUsername: _user.username,
-				userHost: user.host,
-			});
+			this.moderationLogService.log(moderator, 'deleteAccount', { userId: user.id, userUsername: target.username, userHost: user.host });
 		}
 
 		let jobEnqueued = false;
 		if (this.userEntityService.isLocalUser(user)) {
 			const content = this.apRendererService.addContext(this.apRendererService.renderDelete(this.userEntityService.genLocalUserUri(user.id), user));
-
-			const queue: string[] = [];
-
 			const followings = await this.followingsRepository.find({
-				where: [
-					{ followerSharedInbox: Not(IsNull()) },
-					{ followeeSharedInbox: Not(IsNull()) },
-				],
-				select: {
-					followerSharedInbox: true,
-					followeeSharedInbox: true,
-				},
+				where: [{ followerSharedInbox: Not(IsNull()) }, { followeeSharedInbox: Not(IsNull()) }],
+				select: { followerSharedInbox: true, followeeSharedInbox: true },
 			});
-
-			const inboxes = followings.map(x => x.followerSharedInbox ?? x.followeeSharedInbox);
-
-			for (const inbox of inboxes) {
-				if (inbox != null && !queue.includes(inbox)) queue.push(inbox);
+			const inboxes = new Set<string>();
+			for (const f of followings) {
+				const inbox = f.followerSharedInbox ?? f.followeeSharedInbox;
+				if (inbox != null) inboxes.add(inbox);
 			}
-
-			for (const inbox of queue) {
-				await this.queueService.deliver(user, content, inbox, true);
-			}
-
-			await this.queueService.createDeleteAccountJob(user, {
-				soft: false,
-			});
+			for (const inbox of inboxes) await this.queueService.deliver(user, content, inbox, true);
+			await this.queueService.createDeleteAccountJob(user, { soft: false });
 			jobEnqueued = true;
 		} else {
-			await this.queueService.createDeleteAccountJob(user, {
-				soft: true,
-			});
+			await this.queueService.createDeleteAccountJob(user, { soft: true });
 			jobEnqueued = true;
 		}
 
 		try {
-			await this.usersRepository.update(user.id, {
-				isDeleted: true,
-			});
+			await this.usersRepository.update(user.id, { isDeleted: true });
 		} catch (error) {
-			if (jobEnqueued && error != null && typeof error === 'object') {
-				Object.assign(error, { deleteJobEnqueued: true });
-			}
+			if (jobEnqueued && error != null && typeof error === 'object') Object.assign(error, { deleteJobEnqueued: true });
 			throw error;
 		}
 

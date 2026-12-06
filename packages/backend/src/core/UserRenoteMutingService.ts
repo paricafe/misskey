@@ -18,23 +18,15 @@ import { GlobalEventService } from '@/core/GlobalEventService.js';
 @Injectable()
 export class UserRenoteMutingService {
 	constructor(
-		@Inject(DI.renoteMutingsRepository)
-		private renoteMutingsRepository: RenoteMutingsRepository,
-
+		@Inject(DI.renoteMutingsRepository) private renoteMutingsRepository: RenoteMutingsRepository,
 		private idService: IdService,
 		private cacheService: CacheService,
 		private globalEventService: GlobalEventService,
-	) {
-	}
+	) {}
 
 	@bindThis
-	public async mute(user: MiUser, target: MiUser, expiresAt: Date | null = null): Promise<void> {
-		await this.renoteMutingsRepository.insert({
-			id: this.idService.gen(),
-			muterId: user.id,
-			muteeId: target.id,
-		});
-
+	public async mute(user: MiUser, target: MiUser, _expiresAt: Date | null = null): Promise<void> {
+		await this.renoteMutingsRepository.insert({ id: this.idService.gen(), muterId: user.id, muteeId: target.id });
 		await this.cacheService.renoteMutingsCache.delete(user.id).catch(() => {});
 		this.globalEventService.publishInternalEvent('renoteMute', { muterId: user.id, muteeId: target.id });
 	}
@@ -42,15 +34,8 @@ export class UserRenoteMutingService {
 	@bindThis
 	public async unmute(mutings: MiRenoteMuting[]): Promise<void> {
 		if (mutings.length === 0) return;
-
-		await this.renoteMutingsRepository.delete({
-			id: In(mutings.map(m => m.id)),
-		});
-
-		const muterIds = [...new Set(mutings.map(m => m.muterId))];
-		await Promise.all(muterIds.map(muterId => this.cacheService.renoteMutingsCache.delete(muterId).catch(() => {})));
-		for (const muting of mutings) {
-			this.globalEventService.publishInternalEvent('renoteUnmute', { muterId: muting.muterId, muteeId: muting.muteeId });
-		}
+		await this.renoteMutingsRepository.delete({ id: In(mutings.map(m => m.id)) });
+		await Promise.all([...new Set(mutings.map(m => m.muterId))].map(id => this.cacheService.renoteMutingsCache.delete(id).catch(() => {})));
+		for (const m of mutings) this.globalEventService.publishInternalEvent('renoteUnmute', { muterId: m.muterId, muteeId: m.muteeId });
 	}
 }

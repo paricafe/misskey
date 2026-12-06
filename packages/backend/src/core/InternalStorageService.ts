@@ -14,10 +14,7 @@ import { bindThis } from '@/decorators.js';
 export class InternalStorageService {
 	private readonly path: string;
 
-	constructor(
-		@Inject(DI.config)
-		private config: Config,
-	) {
+	constructor(@Inject(DI.config) private config: Config) {
 		this.path = Path.resolve(this.config.rootDir, 'files');
 	}
 

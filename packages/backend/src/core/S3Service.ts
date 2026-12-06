@@ -17,32 +17,23 @@ import type { DeleteObjectCommandInput, PutObjectCommandInput } from '@aws-sdk/c
 
 @Injectable()
 export class S3Service {
-	constructor(
-		private httpRequestService: HttpRequestService,
-	) {
-	}
+	constructor(private httpRequestService: HttpRequestService) {}
 
 	@bindThis
 	public getS3Client(meta: MiMeta): S3Client {
-		const u = meta.objectStorageEndpoint
-			? `${meta.objectStorageUseSSL ? 'https' : 'http'}://${meta.objectStorageEndpoint}`
-			: `${meta.objectStorageUseSSL ? 'https' : 'http'}://example.net`;
-
+		const proto = meta.objectStorageUseSSL ? 'https' : 'http';
+		const u = `${proto}://${meta.objectStorageEndpoint || 'example.net'}`;
 		const agent = this.httpRequestService.getAgentByUrl(new URL(u), !meta.objectStorageUseProxy, true);
-		const handlerOption: NodeHttpHandlerOptions = {};
-		if (meta.objectStorageUseSSL) {
-			handlerOption.httpsAgent = agent as https.Agent;
-		} else {
-			handlerOption.httpAgent = agent as http.Agent;
-		}
+		const handlerOption: NodeHttpHandlerOptions = meta.objectStorageUseSSL
+			? { httpsAgent: agent as https.Agent }
+			: { httpAgent: agent as http.Agent };
 
 		return new S3Client({
 			endpoint: meta.objectStorageEndpoint ? u : undefined,
-			credentials: (meta.objectStorageAccessKey !== null && meta.objectStorageSecretKey !== null) ? {
-				accessKeyId: meta.objectStorageAccessKey,
-				secretAccessKey: meta.objectStorageSecretKey,
-			} : undefined,
-			region: meta.objectStorageRegion ? meta.objectStorageRegion : undefined,
+			credentials: (meta.objectStorageAccessKey !== null && meta.objectStorageSecretKey !== null)
+				? { accessKeyId: meta.objectStorageAccessKey, secretAccessKey: meta.objectStorageSecretKey }
+				: undefined,
+			region: meta.objectStorageRegion || undefined,
 			tls: meta.objectStorageUseSSL,
 			forcePathStyle: meta.objectStorageEndpoint ? meta.objectStorageS3ForcePathStyle : false,
 			requestHandler: new NodeHttpHandler(handlerOption),
@@ -65,7 +56,6 @@ export class S3Service {
 
 	@bindThis
 	public delete(meta: MiMeta, input: DeleteObjectCommandInput) {
-		const client = this.getS3Client(meta);
-		return client.send(new DeleteObjectCommand(input));
+		return this.getS3Client(meta).send(new DeleteObjectCommand(input));
 	}
 }

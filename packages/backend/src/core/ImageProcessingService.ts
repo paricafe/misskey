@@ -3,28 +3,15 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { Readable } from 'node:stream';
 import { Injectable } from '@nestjs/common';
 import sharp from 'sharp';
 import type { Sharp, WebpOptions, AvifOptions } from 'sharp';
+import { bindThis } from '@/decorators.js';
 
-export type IImage = {
-	data: Buffer;
-	ext: string | null;
-	type: string;
-};
-
-export type IImageStream = {
-	data: Readable;
-	ext: string | null;
-	type: string;
-};
-
-export type IImageSharp = {
-	data: Sharp;
-	ext: string | null;
-	type: string;
-};
-
+export type IImage = { data: Buffer; ext: string | null; type: string };
+export type IImageStream = { data: Readable; ext: string | null; type: string };
+export type IImageSharp = { data: Sharp; ext: string | null; type: string };
 export type IImageStreamable = IImage | IImageStream | IImageSharp;
 
 export const webpDefault: WebpOptions = {
@@ -44,13 +31,14 @@ export const avifDefault: AvifOptions = {
 	effort: 2,
 };
 
-import { bindThis } from '@/decorators.js';
-import { Readable } from 'node:stream';
-
 @Injectable()
 export class ImageProcessingService {
-	constructor(
-	) {
+	private resizeAndRotate(input: Sharp, width: number, height: number): Sharp {
+		return input.resize(width, height, { fit: 'inside', withoutEnlargement: true }).rotate();
+	}
+
+	private async finalizeBuffer(streamed: IImageSharp): Promise<IImage> {
+		return { data: await streamed.data.toBuffer(), ext: streamed.ext, type: streamed.type };
 	}
 
 	@bindThis
@@ -59,14 +47,8 @@ export class ImageProcessingService {
 	}
 
 	@bindThis
-	public async convertSharpToWebp(sharp: Sharp, width: number, height: number, options: WebpOptions = webpDefault): Promise<IImage> {
-		const result = this.convertSharpToWebpStream(sharp, width, height, options);
-
-		return {
-			data: await result.data.toBuffer(),
-			ext: result.ext,
-			type: result.type,
-		};
+	public async convertSharpToWebp(s: Sharp, width: number, height: number, options: WebpOptions = webpDefault): Promise<IImage> {
+		return this.finalizeBuffer(this.convertSharpToWebpStream(s, width, height, options));
 	}
 
 	@bindThis
@@ -75,20 +57,8 @@ export class ImageProcessingService {
 	}
 
 	@bindThis
-	public convertSharpToWebpStream(sharp: Sharp, width: number, height: number, options: WebpOptions = webpDefault): IImageSharp {
-		const data = sharp
-			.resize(width, height, {
-				fit: 'inside',
-				withoutEnlargement: true,
-			})
-			.rotate()
-			.webp(options);
-
-		return {
-			data,
-			ext: 'webp',
-			type: 'image/webp',
-		};
+	public convertSharpToWebpStream(s: Sharp, width: number, height: number, options: WebpOptions = webpDefault): IImageSharp {
+		return { data: this.resizeAndRotate(s, width, height).webp(options), ext: 'webp', type: 'image/webp' };
 	}
 
 	@bindThis
@@ -97,14 +67,8 @@ export class ImageProcessingService {
 	}
 
 	@bindThis
-	public async convertSharpToAvif(sharp: Sharp, width: number, height: number, options: AvifOptions = avifDefault): Promise<IImage> {
-		const result = this.convertSharpToAvifStream(sharp, width, height, options);
-
-		return {
-			data: await result.data.toBuffer(),
-			ext: result.ext,
-			type: result.type,
-		};
+	public async convertSharpToAvif(s: Sharp, width: number, height: number, options: AvifOptions = avifDefault): Promise<IImage> {
+		return this.finalizeBuffer(this.convertSharpToAvifStream(s, width, height, options));
 	}
 
 	@bindThis
@@ -113,20 +77,8 @@ export class ImageProcessingService {
 	}
 
 	@bindThis
-	public convertSharpToAvifStream(sharp: Sharp, width: number, height: number, options: AvifOptions = avifDefault): IImageSharp {
-		const data = sharp
-			.resize(width, height, {
-				fit: 'inside',
-				withoutEnlargement: true,
-			})
-			.rotate()
-			.avif(options);
-
-		return {
-			data,
-			ext: 'avif',
-			type: 'image/avif',
-		};
+	public convertSharpToAvifStream(s: Sharp, width: number, height: number, options: AvifOptions = avifDefault): IImageSharp {
+		return { data: this.resizeAndRotate(s, width, height).avif(options), ext: 'avif', type: 'image/avif' };
 	}
 
 	@bindThis
@@ -135,20 +87,7 @@ export class ImageProcessingService {
 	}
 
 	@bindThis
-	public async convertSharpToPng(sharp: Sharp, width: number, height: number): Promise<IImage> {
-		const data = await sharp
-			.resize(width, height, {
-				fit: 'inside',
-				withoutEnlargement: true,
-			})
-			.rotate()
-			.png()
-			.toBuffer();
-
-		return {
-			data,
-			ext: 'png',
-			type: 'image/png',
-		};
+	public async convertSharpToPng(s: Sharp, width: number, height: number): Promise<IImage> {
+		return { data: await this.resizeAndRotate(s, width, height).png().toBuffer(), ext: 'png', type: 'image/png' };
 	}
 }

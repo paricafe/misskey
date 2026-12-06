@@ -18,111 +18,82 @@ import { SystemAccountService } from '@/core/SystemAccountService.js';
 
 @Injectable()
 export class RelayService {
-	private relaysCache: MemorySingleCache<MiRelay[]>;
+	private relaysCache = new MemorySingleCache<MiRelay[]>(1000 * 60 * 10);
 
 	constructor(
-		@Inject(DI.relaysRepository)
-		private relaysRepository: RelaysRepository,
-
+		@Inject(DI.relaysRepository) private relaysRepository: RelaysRepository,
 		private idService: IdService,
 		private queueService: QueueService,
 		private systemAccountService: SystemAccountService,
 		private apRendererService: ApRendererService,
-	) {
-		this.relaysCache = new MemorySingleCache<MiRelay[]>(1000 * 60 * 10);
+	) {}
+
+	private async deliverRelayFollow(relay: MiRelay, undo: boolean): Promise<void> {
+		const relayActor = await this.systemAccountService.fetch('relay');
+		const follow = this.apRendererService.renderFollowRelay(relay, relayActor);
+		const activity = this.apRendererService.addContext(undo ? this.apRendererService.renderUndo(follow, relayActor) : follow);
+		this.queueService.deliver(relayActor, activity, relay.inbox, false);
 	}
 
 	@bindThis
 	public async addRelay(inbox: string): Promise<MiRelay> {
-		const relay = await this.relaysRepository.insertOne({
-			id: this.idService.gen(),
-			inbox,
-			status: 'requesting',
-		});
-
-		const relayActor = await this.systemAccountService.fetch('relay');
-		const follow = this.apRendererService.renderFollowRelay(relay, relayActor);
-		const activity = this.apRendererService.addContext(follow);
-		this.queueService.deliver(relayActor, activity, relay.inbox, false);
-
+		const relay = await this.relaysRepository.insertOne({ id: this.idService.gen(), inbox, status: 'requesting' });
+		await this.deliverRelayFollow(relay, false);
 		return relay;
 	}
 
 	@bindThis
 	public async removeRelay(inbox: string): Promise<void> {
-		const relay = await this.relaysRepository.findOneBy({
-			inbox,
-		});
-
-		if (relay == null) {
-			throw new Error('relay not found');
-		}
-
-		const relayActor = await this.systemAccountService.fetch('relay');
-		const follow = this.apRendererService.renderFollowRelay(relay, relayActor);
-		const undo = this.apRendererService.renderUndo(follow, relayActor);
-		const activity = this.apRendererService.addContext(undo);
-		this.queueService.deliver(relayActor, activity, relay.inbox, false);
-
+		const relay = await this.relaysRepository.findOneBy({ inbox });
+		if (relay == null) throw new Error('relay not found');
+		await this.deliverRelayFollow(relay, true);
 		await this.relaysRepository.delete(relay.id);
 	}
 
 	@bindThis
 	public async listRelay(): Promise<MiRelay[]> {
-		const relays = await this.relaysRepository.find();
-		return relays;
+		return this.relaysRepository.find();
 	}
 
 	@bindThis
-	public async relayAccepted(id: string, actor: { inbox: string | null; sharedInbox: string | null; }): Promise<string> {
+	public async relayAccepted(id: string, actor: { inbox: string | null; sharedInbox: string | null }): Promise<string> {
 		return JSON.stringify(await this.updateRequestingRelayStatus(id, actor, 'accepted'));
 	}
 
 	@bindThis
-	public async relayRejected(id: string, actor: { inbox: string | null; sharedInbox: string | null; }): Promise<string> {
+	public async relayRejected(id: string, actor: { inbox: string | null; sharedInbox: string | null }): Promise<string> {
 		return JSON.stringify(await this.updateRequestingRelayStatus(id, actor, 'rejected'));
 	}
 
 	@bindThis
-	private async updateRequestingRelayStatus(id: string, actor: { inbox: string | null; sharedInbox: string | null; }, status: 'accepted' | 'rejected') {
+	private async updateRequestingRelayStatus(id: string, actor: { inbox: string | null; sharedInbox: string | null }, status: 'accepted' | 'rejected') {
 		const relay = await this.relaysRepository.findOneBy({ id });
-		if (relay == null) return { affected: 0 };
-		if (actor.inbox !== relay.inbox && actor.sharedInbox !== relay.inbox) return { affected: 0 };
-
+		if (relay == null || (actor.inbox !== relay.inbox && actor.sharedInbox !== relay.inbox)) return { affected: 0 };
 		const result = await this.relaysRepository.update({ id, status: 'requesting' }, { status });
 		return { affected: result.affected ?? 0 };
 	}
 
 	@bindThis
 	private getAcceptedRelays(): Promise<MiRelay[]> {
-		return this.relaysCache.fetch(() => this.relaysRepository.findBy({
-			status: 'accepted',
-		}));
+		return this.relaysCache.fetch(() => this.relaysRepository.findBy({ status: 'accepted' }));
 	}
 
 	@bindThis
 	public async isRelayActor(actor: { inbox: string | null; sharedInbox: string | null }): Promise<boolean> {
-		const relays = await this.getAcceptedRelays();
-		return relays.some(relay =>
-			(actor.inbox != null && relay.inbox === actor.inbox)
-			|| (actor.sharedInbox != null && relay.inbox === actor.sharedInbox),
+		return (await this.getAcceptedRelays()).some(relay =>
+			(actor.inbox != null && relay.inbox === actor.inbox) || (actor.sharedInbox != null && relay.inbox === actor.sharedInbox),
 		);
 	}
 
 	@bindThis
-	public async deliverToRelays(user: { id: MiUser['id']; host: null; }, activity: any): Promise<void> {
+	public async deliverToRelays(user: { id: MiUser['id']; host: null }, activity: any): Promise<void> {
 		if (activity == null) return;
-
 		const relays = await this.getAcceptedRelays();
 		if (relays.length === 0) return;
 
 		const copy = deepClone(activity);
 		if (!copy.to) copy.to = ['https://www.w3.org/ns/activitystreams#Public'];
-
 		const signed = await this.apRendererService.attachLdSignature(copy, user);
-
-		for (const relay of relays) {
-			this.queueService.deliver(user, signed, relay.inbox, false);
-		}
+		for (const relay of relays) this.queueService.deliver(user, signed, relay.inbox, false);
 	}
 }

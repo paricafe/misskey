@@ -11,52 +11,31 @@ import { LoggerService } from '@/core/LoggerService.js';
 import type { MiMeta } from '@/models/_.js';
 import type Logger from '@/logger.js';
 
-export type Prediction = {
-	className: string;
-	probability: number;
+export type Prediction = { className: string; probability: number };
+type BatchItemResult = { success: true; predictions: Prediction[] } | { success: false; error: { code: string; message: string } };
+type DetectImagesResponse = { success: true; result: { results: BatchItemResult[] } } | { success: false; error: { code: string; message: string } };
+
+const asRecord = (v: unknown): Record<string, unknown> | null => (typeof v === 'object' && v !== null ? v as Record<string, unknown> : null);
+const hasErrorCode = (obj: Record<string, unknown>): boolean => typeof asRecord(obj['error'])?.['code'] === 'string';
+const isPrediction = (v: unknown): v is Prediction => {
+	const obj = asRecord(v);
+	return obj != null && typeof obj['className'] === 'string' && typeof obj['probability'] === 'number';
+};
+const isBatchItemResult = (v: unknown): v is BatchItemResult => {
+	const obj = asRecord(v);
+	if (!obj) return false;
+	if (obj['success'] === true) return Array.isArray(obj['predictions']) && obj['predictions'].every(isPrediction);
+	return obj['success'] === false && hasErrorCode(obj);
 };
 
-type BatchItemResult =
-	| { success: true; predictions: Prediction[] }
-	| { success: false; error: { code: string; message: string } };
-
-type DetectImagesResponse =
-	| { success: true; result: { results: BatchItemResult[] } }
-	| { success: false; error: { code: string; message: string } };
-
-function isPrediction(v: unknown): v is Prediction {
-	if (typeof v !== 'object' || v === null) return false;
-	const obj = v as Record<string, unknown>;
-	return typeof obj['className'] === 'string' && typeof obj['probability'] === 'number';
-}
-
-function isBatchItemResult(v: unknown): v is BatchItemResult {
-	if (typeof v !== 'object' || v === null) return false;
-	const obj = v as Record<string, unknown>;
-	if (obj['success'] === true) {
-		return Array.isArray(obj['predictions']) && (obj['predictions'] as unknown[]).every(isPrediction);
-	}
-	if (obj['success'] === false) {
-		const error = obj['error'];
-		return typeof error === 'object' && error !== null && typeof (error as Record<string, unknown>)['code'] === 'string';
-	}
-	return false;
-}
-
 function isDetectImagesResponse(v: unknown): v is DetectImagesResponse {
-	if (typeof v !== 'object' || v === null) return false;
-	const obj = v as Record<string, unknown>;
+	const obj = asRecord(v);
+	if (!obj) return false;
 	if (obj['success'] === true) {
-		const result = obj['result'];
-		if (typeof result !== 'object' || result === null) return false;
-		const results = (result as Record<string, unknown>)['results'];
-		return Array.isArray(results) && (results as unknown[]).every(isBatchItemResult);
+		const results = asRecord(obj['result'])?.['results'];
+		return Array.isArray(results) && results.every(isBatchItemResult);
 	}
-	if (obj['success'] === false) {
-		const error = obj['error'];
-		return typeof error === 'object' && error !== null && typeof (error as Record<string, unknown>)['code'] === 'string';
-	}
-	return false;
+	return obj['success'] === false && hasErrorCode(obj);
 }
 
 const DETECT_IMAGES_PATH = 'v1/detect-images';
@@ -66,9 +45,7 @@ export class SensitiveMediaDetectionService {
 	private logger: Logger;
 
 	constructor(
-		@Inject(DI.meta)
-		private meta: MiMeta,
-
+		@Inject(DI.meta) private meta: MiMeta,
 		private httpRequestService: HttpRequestService,
 		private loggerService: LoggerService,
 	) {
@@ -83,20 +60,15 @@ export class SensitiveMediaDetectionService {
 	@bindThis
 	public async detectSensitiveMany(sources: Buffer[]): Promise<(Prediction[] | null)[]> {
 		if (sources.length === 0) return [];
-
 		const baseUrl = this.meta.sensitiveMediaDetectionApiUrl;
-		if (baseUrl == null || baseUrl.trim() === '') {
-			return sources.map(() => null);
-		}
+		if (baseUrl == null || baseUrl.trim() === '') return sources.map(() => null);
 
 		const apiKey = this.meta.sensitiveMediaDetectionApiKey;
 		const timeout = this.meta.sensitiveMediaDetectionTimeout;
 		const chunkSize = Math.max(1, this.meta.sensitiveMediaDetectionMaxImagesPerRequest);
-
-		const base = baseUrl.endsWith('/') ? baseUrl : baseUrl + '/';
 		let url: string;
 		try {
-			url = new URL(DETECT_IMAGES_PATH, base).href;
+			url = new URL(DETECT_IMAGES_PATH, baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`).href;
 		} catch {
 			this.logger.warn(`invalid sensitiveMediaDetectionApiUrl: ${baseUrl}`);
 			return sources.map(() => null);
@@ -104,8 +76,7 @@ export class SensitiveMediaDetectionService {
 
 		const results: (Prediction[] | null)[] = [];
 		for (let i = 0; i < sources.length; i += chunkSize) {
-			const chunk = sources.slice(i, i + chunkSize);
-			results.push(...await this.detectChunk(url, apiKey, timeout, chunk));
+			results.push(...await this.detectChunk(url, apiKey, timeout, sources.slice(i, i + chunkSize)));
 		}
 		return results;
 	}
@@ -114,30 +85,13 @@ export class SensitiveMediaDetectionService {
 	private async detectChunk(url: string, apiKey: string | null, timeout: number, chunk: Buffer[]): Promise<(Prediction[] | null)[]> {
 		try {
 			const form = new FormData();
-			for (let i = 0; i < chunk.length; i++) {
-				const image = Uint8Array.from(chunk[i]);
-				form.append(`image${i}`, new Blob([image], { type: 'image/png' }), `${i}.png`);
-			}
-
-			const headers: Record<string, string> = {};
-			if (apiKey != null && apiKey !== '') {
-				headers['Authorization'] = `Bearer ${apiKey}`;
-			}
-
-			const res = await this.httpRequestService.send(url, {
-				method: 'POST',
-				headers,
-				body: form,
-				timeout,
-			}, {
-				throwErrorWhenResponseNotOk: false,
-			});
-
+			chunk.forEach((buf, i) => form.append(`image${i}`, new Blob([Uint8Array.from(buf)], { type: 'image/png' }), `${i}.png`));
+			const headers: Record<string, string> = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+			const res = await this.httpRequestService.send(url, { method: 'POST', headers, body: form, timeout }, { throwErrorWhenResponseNotOk: false });
 			if (!res.ok) {
 				this.logger.warn(`sensitive detection request failed: ${res.status} ${res.statusText}`);
 				return chunk.map(() => null);
 			}
-
 			const body = await res.json();
 			if (!isDetectImagesResponse(body)) {
 				this.logger.warn(`sensitive detection responded with unexpected shape: ${JSON.stringify(body)}`);
@@ -147,12 +101,7 @@ export class SensitiveMediaDetectionService {
 				this.logger.warn(`sensitive detection responded with failure: ${body.error.code}`);
 				return chunk.map(() => null);
 			}
-
-			const items = body.result.results;
-			return chunk.map((_, i) => {
-				const item = items[i];
-				return (item.success) ? item.predictions : null;
-			});
+			return chunk.map((_, i) => body.result.results[i]?.success ? body.result.results[i].predictions : null);
 		} catch (err) {
 			this.logger.warn(`sensitive detection error: ${err instanceof Error ? err.message : String(err)}`);
 			return chunk.map(() => null);

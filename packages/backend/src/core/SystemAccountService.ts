@@ -25,59 +25,33 @@ export const SYSTEM_ACCOUNT_TYPES = ['actor', 'relay', 'proxy'] as const;
 
 @Injectable()
 export class SystemAccountService implements OnApplicationShutdown {
-	private cache: MemoryKVCache<MiLocalUser>;
+	private cache = new MemoryKVCache<MiLocalUser>(1000 * 60 * 10);
 	private unsubscribeInternal?: () => void;
 
 	constructor(
-		@Inject(DI.redisForSub)
-		private redisForSub: Redis.Redis,
-
-		@Inject(DI.db)
-		private db: DataSource,
-
-		@Inject(DI.meta)
-		private meta: MiMeta,
-
-		@Inject(DI.systemAccountsRepository)
-		private systemAccountsRepository: SystemAccountsRepository,
-
-		@Inject(DI.usersRepository)
-		private usersRepository: UsersRepository,
-
-		@Inject(DI.userProfilesRepository)
-		private userProfilesRepository: UserProfilesRepository,
-
+		@Inject(DI.redisForSub) private redisForSub: Redis.Redis,
+		@Inject(DI.db) private db: DataSource,
+		@Inject(DI.meta) private meta: MiMeta,
+		@Inject(DI.systemAccountsRepository) private systemAccountsRepository: SystemAccountsRepository,
+		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
+		@Inject(DI.userProfilesRepository) private userProfilesRepository: UserProfilesRepository,
 		private idService: IdService,
 	) {
-		this.cache = new MemoryKVCache<MiLocalUser>(1000 * 60 * 10);
-
 		this.unsubscribeInternal = subscribeInternalEvent(this.redisForSub, this.onInternalEvent);
 	}
 
 	@bindThis
 	private async onInternalEvent(event: GlobalEvents['internal']['payload']): Promise<void> {
-		const { type, body } = event;
-		switch (type) {
-			case 'metaUpdated': {
-				if (body.before != null && body.before.name !== body.after.name) {
-					for (const account of SYSTEM_ACCOUNT_TYPES) {
-						await this.updateCorrespondingUserProfile(account, {
-							name: body.after.name,
-						});
-					}
-				}
-				break;
+		if (event.type === 'metaUpdated' && event.body.before != null && event.body.before.name !== event.body.after.name) {
+			for (const account of SYSTEM_ACCOUNT_TYPES) {
+				await this.updateCorrespondingUserProfile(account, { name: event.body.after.name });
 			}
-			default:
-				break;
 		}
 	}
 
 	@bindThis
 	public async list(): Promise<MiSystemAccount[]> {
-		const accounts = await this.systemAccountsRepository.findBy({});
-
-		return accounts;
+		return this.systemAccountsRepository.findBy({});
 	}
 
 	@bindThis
@@ -85,22 +59,12 @@ export class SystemAccountService implements OnApplicationShutdown {
 		const cached = this.cache.get(type);
 		if (cached) return cached;
 
-		const systemAccount = await this.systemAccountsRepository.findOne({
-			where: { type: type },
-			relations: { user: true },
-		});
-
-		if (systemAccount) {
-			this.cache.set(type, systemAccount.user as MiLocalUser);
-			return systemAccount.user as MiLocalUser;
-		} else {
-			const created = await this.createCorrespondingUser(type, {
-				username: `system.${type}`,
-				name: this.meta.name,
-			});
-			this.cache.set(type, created);
-			return created;
-		}
+		const systemAccount = await this.systemAccountsRepository.findOne({ where: { type }, relations: { user: true } });
+		const user = systemAccount
+			? (systemAccount.user as MiLocalUser)
+			: await this.createCorrespondingUser(type, { username: `system.${type}`, name: this.meta.name });
+		this.cache.set(type, user);
+		return user;
 	}
 
 	@bindThis
@@ -108,62 +72,34 @@ export class SystemAccountService implements OnApplicationShutdown {
 		username: MiUser['username'];
 		name?: MiUser['name'];
 	}): Promise<MiLocalUser> {
-		const password = randomUUID();
-
-		const salt = await bcrypt.genSalt(8);
-		const hash = await bcrypt.hash(password, salt);
-
+		const hash = await bcrypt.hash(randomUUID(), await bcrypt.genSalt(8));
 		const secret = generateNativeUserToken();
-
 		const keyPair = await genRsaKeyPair();
-
+		const usernameLower = extra.username.toLowerCase();
 		let account!: MiUser;
 
-		await this.db.transaction(async transactionalEntityManager => {
-			const exist = await transactionalEntityManager.findOneBy(MiUser, {
-				usernameLower: extra.username.toLowerCase(),
-				host: IsNull(),
-			});
-
+		await this.db.transaction(async em => {
+			const exist = await em.findOneBy(MiUser, { usernameLower, host: IsNull() });
 			if (exist) {
 				account = exist;
 				return;
 			}
-
-			account = await transactionalEntityManager.insert(MiUser, {
+			account = await em.insert(MiUser, {
 				id: this.idService.gen(),
 				username: extra.username,
-				usernameLower: extra.username.toLowerCase(),
+				usernameLower,
 				host: null,
 				token: secret,
 				isLocked: true,
 				isExplorable: false,
 				isBot: true,
 				name: extra.name,
-			}).then(x => transactionalEntityManager.findOneByOrFail(MiUser, x.identifiers[0]));
+			}).then(x => em.findOneByOrFail(MiUser, x.identifiers[0]));
 
-			await transactionalEntityManager.insert(MiUserKeypair, {
-				publicKey: keyPair.publicKey,
-				privateKey: keyPair.privateKey,
-				userId: account.id,
-			});
-
-			await transactionalEntityManager.insert(MiUserProfile, {
-				userId: account.id,
-				autoAcceptFollowed: false,
-				password: hash,
-			});
-
-			await transactionalEntityManager.insert(MiUsedUsername, {
-				createdAt: new Date(),
-				username: extra.username.toLowerCase(),
-			});
-
-			await transactionalEntityManager.insert(MiSystemAccount, {
-				id: this.idService.gen(),
-				userId: account.id,
-				type: type,
-			});
+			await em.insert(MiUserKeypair, { publicKey: keyPair.publicKey, privateKey: keyPair.privateKey, userId: account.id });
+			await em.insert(MiUserProfile, { userId: account.id, autoAcceptFollowed: false, password: hash });
+			await em.insert(MiUsedUsername, { createdAt: new Date(), username: usernameLower });
+			await em.insert(MiSystemAccount, { id: this.idService.gen(), userId: account.id, type });
 		});
 
 		return account as MiLocalUser;
@@ -175,24 +111,11 @@ export class SystemAccountService implements OnApplicationShutdown {
 		description?: MiUserProfile['description'];
 	}): Promise<MiLocalUser> {
 		const user = await this.fetch(type);
-
-		const updates = {} as Partial<MiUser>;
-		if (extra.name !== undefined) updates.name = extra.name;
-
-		if (Object.keys(updates).length > 0) {
-			await this.usersRepository.update(user.id, updates);
-		}
-
-		const profileUpdates = {} as Partial<MiUserProfile>;
-		if (extra.description !== undefined) profileUpdates.description = extra.description;
-
-		if (Object.keys(profileUpdates).length > 0) {
-			await this.userProfilesRepository.update(user.id, profileUpdates);
-		}
+		if (extra.name !== undefined) await this.usersRepository.update(user.id, { name: extra.name });
+		if (extra.description !== undefined) await this.userProfilesRepository.update(user.id, { description: extra.description });
 
 		const updated = await this.usersRepository.findOneByOrFail({ id: user.id }) as MiLocalUser;
 		this.cache.set(type, updated);
-
 		return updated;
 	}
 
@@ -204,7 +127,7 @@ export class SystemAccountService implements OnApplicationShutdown {
 	}
 
 	@bindThis
-	public onApplicationShutdown(signal?: string): void {
+	public onApplicationShutdown(_signal?: string): void {
 		this.dispose();
 	}
 }

@@ -13,69 +13,43 @@ import { sqlLikeEscape } from '@/misc/sql-like-escape.js';
 @Injectable()
 export class FlashService {
 	constructor(
-		@Inject(DI.flashsRepository)
-		private flashRepository: FlashsRepository,
-
-		@Inject(DI.flashLikesRepository)
-		private flashLikesRepository: FlashLikesRepository,
-
+		@Inject(DI.flashsRepository) private flashRepository: FlashsRepository,
+		@Inject(DI.flashLikesRepository) private flashLikesRepository: FlashLikesRepository,
 		private queryService: QueryService,
-	) {
-	}
+	) {}
 
-	public async featured(opts?: { offset?: number, limit: number }) {
-		const builder = this.flashRepository.createQueryBuilder('flash')
-			.andWhere('flash.likedCount > 0')
-			.andWhere('flash.visibility = :visibility', { visibility: 'public' })
-			.addOrderBy('flash.likedCount', 'DESC')
-			.addOrderBy('flash.updatedAt', 'DESC')
-			.addOrderBy('flash.id', 'DESC');
-
-		if (opts?.offset) {
-			builder.skip(opts.offset);
-		}
-
-		builder.take(opts?.limit ?? 10);
-
-		return await builder.getMany();
-	}
-
-	public async myLikes(meId: MiUser['id'], opts: { sinceId?: string, untilId?: string, sinceDate?: number, untilDate?: number, limit?: number, search?: string | null }) {
-		const query = this.queryService.makePaginationQuery(this.flashLikesRepository.createQueryBuilder('like'), opts.sinceId, opts.untilId, opts.sinceDate, opts.untilDate)
-			.andWhere('like.userId = :meId', { meId })
-			.leftJoinAndSelect('like.flash', 'flash');
-
-		if (opts.search != null) {
-			for (const word of opts.search.trim().split(' ')) {
-				query.andWhere(new Brackets(qb => {
-					qb.orWhere('flash.title ILIKE :search', { search: `%${sqlLikeEscape(word)}%` });
-					qb.orWhere('flash.summary ILIKE :search', { search: `%${sqlLikeEscape(word)}%` });
-				}));
-			}
-		}
-
-		const likes = await query
-			.limit(opts.limit)
-			.getMany();
-
-		return likes;
-	}
-
-	public async search(searchQuery: string, opts: { sinceId?: string, untilId?: string, sinceDate?: number, untilDate?: number, limit?: number }) {
-		const query = this.queryService.makePaginationQuery(this.flashRepository.createQueryBuilder('flash'), opts.sinceId, opts.untilId, opts.sinceDate, opts.untilDate)
-			.andWhere('flash.visibility = \'public\'');
-
+	private applySearch(query: { andWhere: (cb: Brackets) => unknown }, searchQuery: string): void {
 		for (const word of searchQuery.trim().split(' ')) {
 			query.andWhere(new Brackets(qb => {
 				qb.orWhere('flash.title ILIKE :search', { search: `%${sqlLikeEscape(word)}%` });
 				qb.orWhere('flash.summary ILIKE :search', { search: `%${sqlLikeEscape(word)}%` });
 			}));
 		}
+	}
 
-		const result = await query
-			.limit(opts.limit)
-			.getMany();
+	public async featured(opts?: { offset?: number; limit: number }) {
+		const builder = this.flashRepository.createQueryBuilder('flash')
+			.andWhere('flash.likedCount > 0')
+			.andWhere('flash.visibility = :visibility', { visibility: 'public' })
+			.addOrderBy('flash.likedCount', 'DESC')
+			.addOrderBy('flash.updatedAt', 'DESC')
+			.addOrderBy('flash.id', 'DESC');
+		if (opts?.offset) builder.skip(opts.offset);
+		return builder.take(opts?.limit ?? 10).getMany();
+	}
 
-		return result;
+	public async myLikes(meId: MiUser['id'], opts: { sinceId?: string; untilId?: string; sinceDate?: number; untilDate?: number; limit?: number; search?: string | null }) {
+		const query = this.queryService.makePaginationQuery(this.flashLikesRepository.createQueryBuilder('like'), opts.sinceId, opts.untilId, opts.sinceDate, opts.untilDate)
+			.andWhere('like.userId = :meId', { meId })
+			.leftJoinAndSelect('like.flash', 'flash');
+		if (opts.search != null) this.applySearch(query, opts.search);
+		return query.limit(opts.limit).getMany();
+	}
+
+	public async search(searchQuery: string, opts: { sinceId?: string; untilId?: string; sinceDate?: number; untilDate?: number; limit?: number }) {
+		const query = this.queryService.makePaginationQuery(this.flashRepository.createQueryBuilder('flash'), opts.sinceId, opts.untilId, opts.sinceDate, opts.untilDate)
+			.andWhere('flash.visibility = \'public\'');
+		this.applySearch(query, searchQuery);
+		return query.limit(opts.limit).getMany();
 	}
 }

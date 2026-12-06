@@ -18,11 +18,8 @@ export class UserKeypairService implements OnApplicationShutdown {
 	private cache: RedisKVCache<MiUserKeypair>;
 
 	constructor(
-		@Inject(DI.redis)
-		private redisClient: Redis.Redis,
-
-		@Inject(DI.userKeypairsRepository)
-		private userKeypairsRepository: UserKeypairsRepository,
+		@Inject(DI.redis) private redisClient: Redis.Redis,
+		@Inject(DI.userKeypairsRepository) private userKeypairsRepository: UserKeypairsRepository,
 	) {
 		this.cache = new RedisKVCache<MiUserKeypair>(this.redisClient, 'userKeypair:v2', {
 			lifetime: 1000 * 60 * 60 * 24,
@@ -35,7 +32,7 @@ export class UserKeypairService implements OnApplicationShutdown {
 
 	@bindThis
 	public async getUserKeypair(userId: MiUser['id']): Promise<MiUserKeypair> {
-		return await this.cache.fetch(userId);
+		return this.cache.fetch(userId);
 	}
 
 	@bindThis
@@ -44,20 +41,18 @@ export class UserKeypairService implements OnApplicationShutdown {
 	}
 
 	@bindThis
-	public onApplicationShutdown(signal?: string | undefined): void {
+	public onApplicationShutdown(_signal?: string): void {
 		this.dispose();
 	}
 
 	@bindThis
 	public async fetcher(userId: MiUser['id']): Promise<MiUserKeypair> {
 		const keyPair = await this.userKeypairsRepository.findOneByOrFail({ userId });
-
 		if (keyPair.privateKey.includes('-----BEGIN RSA PRIVATE KEY-----')) {
 			const pkcs8Key = nodeCrypto.createPrivateKey({ key: keyPair.privateKey, format: 'pem', type: 'pkcs1' }).export({ format: 'pem', type: 'pkcs8' });
 			keyPair.privateKey = pkcs8Key;
 			void this.userKeypairsRepository.update(userId, { privateKey: pkcs8Key });
 		}
-
 		return keyPair;
 	}
 }
