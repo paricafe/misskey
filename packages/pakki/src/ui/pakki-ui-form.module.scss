@@ -364,6 +364,21 @@
 	box-sizing: border-box;
 	transition: box-shadow 0.1s ease-out;
 
+	&[type='color'] {
+		width: 84px;
+		padding: 4px 6px;
+		cursor: pointer;
+
+		&::-webkit-color-swatch-wrapper {
+			padding: 0;
+		}
+
+		&::-webkit-color-swatch {
+			border: 1px solid var(--MI_THEME-divider);
+			border-radius: calc(var(--pakki-radius-md) - 4px);
+		}
+	}
+
 	:global(._panel) & {
 		background: var(--pakki-surface-nested);
 	}
@@ -484,6 +499,21 @@
 	box-shadow: none;
 	box-sizing: border-box;
 	transition: box-shadow 0.1s ease-out;
+
+	&[type='color'] {
+		width: 84px;
+		padding: 4px 6px;
+		cursor: pointer;
+
+		&::-webkit-color-swatch-wrapper {
+			padding: 0;
+		}
+
+		&::-webkit-color-swatch {
+			border: 1px solid var(--MI_THEME-divider);
+			border-radius: calc(var(--pakki-radius-md) - 4px);
+		}
+	}
 
 	:global(._panel) & {
 		background: var(--pakki-surface-nested);
@@ -995,6 +1025,9 @@
 }
 
 .folderHeaderText {
+	flex: 1 1 auto;
+	min-width: 0;
+	text-align: left;
 	white-space: nowrap;
 	text-overflow: ellipsis;
 	overflow: hidden;
@@ -1003,8 +1036,11 @@
 
 .folderHeaderMain,
 .folderHeaderSub {
-	width: fit-content;
+	display: block;
 	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .folderHeaderSub {
@@ -1014,6 +1050,9 @@
 
 .folderHeaderRight {
 	margin-left: auto;
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
 	color: color(from var(--MI_THEME-fg) srgb r g b / 0.75);
 	white-space: nowrap;
 }
@@ -1073,10 +1112,18 @@
 }
 
 .infoIcon {
-	margin-right: 4px;
+	flex-shrink: 0;
+	margin-right: 8px;
+}
+
+.infoBody {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
 .infoCloseBtn {
+	flex-shrink: 0;
 	margin-left: auto;
 	padding: 4px;
 }

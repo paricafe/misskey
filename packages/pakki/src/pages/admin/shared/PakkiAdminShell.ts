@@ -140,12 +140,13 @@ export function PakkiAdminShell({
 	}, [settingsBridge]);
 
 	useEffect(() => {
+		if (!isAdminRoot) return;
 		hostBridge?.actions.setPageMetadata?.({
 			title: pakkiI18n.ts.controlPanel,
 			icon: 'ti ti-settings',
 			needWideArea,
 		});
-	}, [hostBridge, needWideArea]);
+	}, [hostBridge, isAdminRoot, needWideArea]);
 
 	const openAdminLookup = useCallback((anchorEl: HTMLElement | null) => {
 		void pakkiPopupMenu([
@@ -526,7 +527,7 @@ export function PakkiAdminShell({
 		),
 		),
 		showMain && h('main', { className: shellStyles.mainCol },
-			narrow && h('div', { className: shellStyles.settingsHeader },
+			narrow && pathname === '/admin/overview' && h('div', { className: shellStyles.settingsHeader },
 				h('a', {
 					href: '/admin',
 					className: shellStyles.settingsHeaderBack,
@@ -538,8 +539,8 @@ export function PakkiAdminShell({
 					},
 				}, h('i', { className: 'ti ti-arrow-left', 'aria-hidden': true })),
 				h('div', { className: shellStyles.settingsTitleWrap },
-					h('i', { className: cx(shellStyles.settingsTitleIcon, 'ti ti-settings'), 'aria-hidden': true }),
-					h('h1', { className: shellStyles.settingsTitle }, pakkiI18n.ts.controlPanel),
+					h('i', { className: cx(shellStyles.settingsTitleIcon, 'ti ti-dashboard'), 'aria-hidden': true }),
+					h('h1', { className: shellStyles.settingsTitle }, pakkiI18n.ts.dashboard),
 				),
 			),
 			h('div', { className: shellStyles.mainContent }, children),

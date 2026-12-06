@@ -29,7 +29,7 @@ export function PakkiInfo({
 		style,
 	},
 	h('i', { className: cx(warn ? 'ti ti-alert-triangle' : 'ti ti-info-circle', styles.infoIcon) }),
-	h('div', null, children),
+	h('div', { className: styles.infoBody }, children),
 	closable && h('button', {
 		type: 'button',
 		className: cx('_button', styles.infoCloseBtn),

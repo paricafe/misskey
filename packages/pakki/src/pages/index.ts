@@ -32,8 +32,15 @@ export * from './my/index.js';
 export * from './community/index.js';
 export * from './auth/index.js';
 export * from './tools/index.js';
+export * from './admin/shared/index.js';
+export * from './admin/overview/index.js';
+export * from './admin/moderation/index.js';
+export * from './admin/content/index.js';
+export * from './admin/config/index.js';
 export { registerPakkiBatch5Routes } from './batch5-routes.js';
 export type { PakkiBatch5RouteOptions } from './batch5-routes.js';
+export { registerPakkiBatch5BRoutes } from './batch5b-routes.js';
+export type { PakkiBatch5BRouteOptions } from './batch5b-routes.js';
 
 export type PakkiBatch3RouteOptions = {
 	isSignedIn?: () => boolean;
