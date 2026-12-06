@@ -32,6 +32,7 @@ import { isQuote, isRenote } from '@/misc/is-renote.js';
 import { ReactionsBufferingService } from '@/core/ReactionsBufferingService.js';
 import { PER_NOTE_REACTION_USER_PAIR_CACHE_MAX } from '@/const.js';
 import { isDirectMessageNote } from '@/misc/is-direct-message-note.js';
+import type { IActivity } from '@/core/activitypub/type.js';
 
 const FALLBACK = '\u2764';
 
@@ -372,9 +373,9 @@ export class ReactionService {
 	}
 
 	private async deliverReactionActivity(
-		user: { id: MiUser['id']; host: MiUser['host']; isBot: MiUser['isBot']; },
+		user: { id: MiUser['id']; host: null; isBot: MiUser['isBot']; },
 		note: MiNote,
-		content: Record<string, any>,
+		content: IActivity,
 	): Promise<void> {
 		const dm = this.apDeliverManagerService.createDeliverManager(user, content);
 		if (note.userHost !== null) {
