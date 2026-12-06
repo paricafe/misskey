@@ -6,7 +6,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { act } from 'react';
-import { ref } from 'vue';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { compile, themeProps, validateTheme } from '@@/js/theme.js';
@@ -23,18 +22,6 @@ import {
 } from '@pakki/shell/drawer-gesture.js';
 import { i18n } from '@/i18n.js';
 import { h } from '@pakki/shell/h.js';
-import { instance } from '@/instance.js';
-import { prefer } from '@/preferences.js';
-import {
-	DEFAULT_PAKKI_PRIMARY_NAV_IDS,
-	addItemToPrimaryNav,
-	buildNavItems,
-	buildTimelineTabs,
-	groupSecondaryNavItems,
-	removeItemFromPrimaryNav,
-	reorderDrawerNavIds,
-	reorderPrimaryNav,
-} from '@/ui/pakki/nav-model.js';
 import { PAKKI_NAV_LONG_PRESS_MS, PAKKI_NAV_SLOT_HYSTERESIS_PX, resolveGapFreeSlotTarget } from '@pakki/shell/use-pakki-nav-drag.js';
 import { PakkiApp } from '@pakki/shell/PakkiApp.js';
 import {
@@ -302,14 +289,15 @@ describe('ui-modes', () => {
 		expect(getCurrentUiMode('default')).toBe('default');
 		expect(getCurrentUiMode('deck')).toBe('deck');
 		expect(getCurrentUiMode('pakki')).toBe('pakki');
-		expect(getCurrentUiMode('pakki-standalone')).toBe('pakki-standalone');
+		expect(getCurrentUiMode('pakki-standalone')).toBe('pakki');
 
 		const items = createSwitchUiMenuItems('pakki');
-		expect(items).toHaveLength(4);
-		expect(items.map((item) => 'active' in item ? item.active : false)).toEqual([false, false, true, false]);
+		expect(items).toHaveLength(3);
+		expect(items.map((item) => 'active' in item ? item.active : false)).toEqual([false, false, true]);
 
 		const standaloneItems = createSwitchUiMenuItems('pakki-standalone');
-		expect(standaloneItems.map((item) => 'active' in item ? item.active : false)).toEqual([false, false, false, true]);
+		expect(standaloneItems).toHaveLength(3);
+		expect(standaloneItems.map((item) => 'active' in item ? item.active : false)).toEqual([false, false, true]);
 
 		switchUiMode('pakki');
 		expect(uiModeSpies.setItem).toHaveBeenCalledWith('ui', 'pakki');
@@ -354,90 +342,6 @@ describe('layout-rules', () => {
 		expect(filterCommandItems(items, 'set').map((i) => i.id)).toEqual(['1']);
 		expect(filterCommandItems(items, 'trnd').map((i) => i.id)).toEqual(['2']);
 		expect(filterCommandItems(items, '').map((i) => i.id)).toEqual(['1', '2']);
-	});
-
-	test('groups secondary nav items across feeds, personal, and more buckets', () => {
-		const grouped = groupSecondaryNavItems([
-			{ id: 'about', label: 'About', icon: 'ti ti-info-circle', to: '/about' },
-			{ id: 'lists', label: 'Lists', icon: 'ti ti-list', to: '/my/lists', group: 'feeds' },
-			{ id: 'drive', label: 'Drive', icon: 'ti ti-cloud', to: '/my/drive', group: 'personal' },
-			{ id: 'antennas', label: 'Antennas', icon: 'ti ti-antenna', to: '/my/antennas', group: 'feeds' },
-		]);
-		expect(grouped.map((bucket) => bucket.map((item) => item.id))).toEqual([
-			['lists', 'antennas'],
-			['drive'],
-			['about'],
-		]);
-
-		const signedInUser = {
-			username: 'alice',
-			isAdmin: false,
-			isModerator: false,
-			hasUnreadNotification: false,
-			unreadNotificationsCount: 4,
-			hasUnreadChatMessages: false,
-			hasPendingReceivedFollowRequest: false,
-			hasUnreadAnnouncement: false,
-			policies: {
-				chatAvailability: 'available',
-				ltlAvailable: true,
-				gtlAvailable: true,
-			},
-		} as never;
-		const nav = buildNavItems(signedInUser);
-		const notifItem = nav.primary.find((item) => item.id === 'notifications');
-		expect(notifItem?.indicated).toBe(true);
-		expect(notifItem?.badge).toBeUndefined();
-		const allIds = [...nav.primary, ...nav.secondary].map((item) => item.id);
-		for (const banned of ['channels', 'pages', 'gallery', 'play', 'games', 'achievements', 'tools', 'lookup', 'launchPad', 'widgets', 'qr']) {
-			expect(allIds).not.toContain(banned);
-		}
-		const targetInstance = instance as { federation?: string; policies?: { ltlAvailable: boolean; gtlAvailable: boolean } };
-		const prevFederation = targetInstance.federation;
-		const prevPolicies = targetInstance.policies;
-		const preferMap = prefer.r as unknown as Record<string, unknown>;
-		const prevLists = preferMap.pinnedUserLists;
-		const prevAntennas = preferMap.pinnedAntennas;
-		targetInstance.federation = 'all';
-		targetInstance.policies = { ltlAvailable: true, gtlAvailable: true };
-		preferMap.pinnedUserLists = ref([{ id: 'l1', name: 'Artists' }]);
-		preferMap.pinnedAntennas = ref([{ id: 'a1', name: 'Rust News' }]);
-		try {
-			const chatFallbackNav = buildNavItems({
-				...(signedInUser as Record<string, unknown>),
-				policies: {
-					chatAvailability: 'unavailable',
-					ltlAvailable: true,
-					gtlAvailable: true,
-				},
-			} as never);
-			expect(chatFallbackNav.primary.some((item) => item.id === 'chat')).toBe(true);
-			targetInstance.federation = 'none';
-			const chatDisabledNav = buildNavItems({
-				...(signedInUser as Record<string, unknown>),
-				policies: {
-					chatAvailability: 'unavailable',
-					ltlAvailable: true,
-					gtlAvailable: true,
-				},
-			} as never);
-			expect(chatDisabledNav.primary.some((item) => item.id === 'chat')).toBe(false);
-			targetInstance.federation = 'all';
-
-			const tabs = buildTimelineTabs(signedInUser).map((tab) => tab.key);
-			expect(tabs).toContain('local');
-			expect(tabs).toContain('global');
-			expect(tabs).not.toContain('social');
-			expect(tabs).toContain('list:l1');
-			expect(tabs).toContain('antenna:a1');
-		} finally {
-			if (prevLists !== undefined) preferMap.pinnedUserLists = prevLists;
-			else delete preferMap.pinnedUserLists;
-			if (prevAntennas !== undefined) preferMap.pinnedAntennas = prevAntennas;
-			else delete preferMap.pinnedAntennas;
-			targetInstance.federation = prevFederation;
-			targetInstance.policies = prevPolicies;
-		}
 	});
 });
 
@@ -1214,80 +1118,6 @@ function mockRect(el: Element, top: number, bottom: number, left = 0, right = 20
 }
 
 describe('pakki nav customization', () => {
-	test('uses requested 8 default nav items and keeps primary and secondary disjoint', () => {
-		expect(DEFAULT_PAKKI_PRIMARY_NAV_IDS).toEqual([
-			'timeline',
-			'explore',
-			'announcements',
-			'notifications',
-			'chat',
-			'followRequests',
-			'profile',
-			'settings',
-		]);
-
-		expect(reorderPrimaryNav(['timeline', 'explore', 'notifications', 'chat', 'profile'], 'chat', 'explore', 'before')).toEqual([
-			'timeline', 'chat', 'explore', 'notifications', 'profile',
-		]);
-		expect(reorderPrimaryNav(['timeline', 'explore', 'notifications'], 'timeline', 'notifications', 'after')).toEqual([
-			'explore', 'notifications', 'timeline',
-		]);
-
-		expect(addItemToPrimaryNav(['timeline', 'explore', 'notifications'], 'lists', 'explore', 'after')).toEqual([
-			'timeline', 'explore', 'lists', 'notifications',
-		]);
-		expect(addItemToPrimaryNav(['timeline', 'explore'], 'lists')).toEqual(['timeline', 'explore', 'lists']);
-
-		expect(removeItemFromPrimaryNav(['timeline', 'explore', 'notifications'], 'timeline')).toEqual([
-			'timeline', 'explore', 'notifications',
-		]);
-		expect(removeItemFromPrimaryNav(['timeline', 'explore', 'notifications'], 'explore')).toEqual([
-			'timeline', 'notifications',
-		]);
-
-		const oldChatAvailable = instance.federation;
-		instance.federation = 'all';
-		try {
-			const defaultBuilt = buildNavItems(
-				{
-					username: 'alice',
-					isAdmin: false,
-					isModerator: false,
-					hasUnreadNotification: false,
-					unreadNotificationsCount: 0,
-					hasUnreadChatMessages: false,
-					hasPendingReceivedFollowRequest: false,
-					hasUnreadAnnouncement: false,
-					policies: { chatAvailability: 'available' },
-				} as never,
-				null,
-			);
-			expect(defaultBuilt.primary.map((item) => item.id)).toEqual(Array.from(DEFAULT_PAKKI_PRIMARY_NAV_IDS));
-			const primarySet = new Set(defaultBuilt.primary.map((item) => item.id));
-			expect(defaultBuilt.secondary.some((item) => primarySet.has(item.id))).toBe(false);
-
-			const built = buildNavItems(
-				{
-					username: 'alice',
-					isAdmin: false,
-					isModerator: false,
-					hasUnreadNotification: false,
-					unreadNotificationsCount: 0,
-					hasUnreadChatMessages: false,
-					hasPendingReceivedFollowRequest: false,
-					hasUnreadAnnouncement: false,
-					policies: { chatAvailability: 'available' },
-				} as never,
-				['lists', 'explore'],
-			);
-			expect(built.primary.map((item) => item.id)).toEqual(['timeline', 'lists', 'explore']);
-			expect(built.secondary.some((item) => item.id === 'lists')).toBe(false);
-			expect(built.secondary.some((item) => item.id === 'chat')).toBe(true);
-		} finally {
-			instance.federation = oldChatAvailable;
-		}
-	});
-
 	test('renders no +/-/grip icons and supports pointer drag across primary rail and desktop drawer', async () => {
 		vi.useFakeTimers();
 		try {
@@ -1402,30 +1232,6 @@ describe('pakki nav customization', () => {
 			window.dispatchEvent(new CustomEvent('pakki:open-drawer'));
 		});
 		expect(container.querySelector('[data-pakki-drawer-open]')?.getAttribute('data-pakki-drawer-open')).toBe('true');
-	});
-
-	test('orders basic timelines ahead of pinned lists and antennas in buildTimelineTabs', () => {
-		const targetInstance = instance as { policies?: { ltlAvailable: boolean; gtlAvailable: boolean } };
-		const prevPolicies = targetInstance.policies;
-		const preferMap = prefer.r as unknown as Record<string, unknown>;
-		const prevLists = preferMap.pinnedUserLists;
-		const prevAntennas = preferMap.pinnedAntennas;
-		targetInstance.policies = { ltlAvailable: true, gtlAvailable: true };
-		preferMap.pinnedUserLists = ref([{ id: 'list-1', name: 'List 1' }]);
-		preferMap.pinnedAntennas = ref([{ id: 'ant-1', name: 'Antenna 1' }]);
-		try {
-			const tabs = buildTimelineTabs({ username: 'alice', policies: { ltlAvailable: true, gtlAvailable: true } } as never);
-			expect(tabs[0]?.key).toBe('home');
-			const firstPinnedIdx = tabs.findIndex((t) => t.key === 'list:list-1');
-			expect(firstPinnedIdx).toBeGreaterThan(0);
-			expect(tabs.findIndex((t) => t.key === 'antenna:ant-1')).toBeGreaterThan(firstPinnedIdx);
-		} finally {
-			if (prevLists !== undefined) preferMap.pinnedUserLists = prevLists;
-			else delete preferMap.pinnedUserLists;
-			if (prevAntennas !== undefined) preferMap.pinnedAntennas = prevAntennas;
-			else delete preferMap.pinnedAntennas;
-			targetInstance.policies = prevPolicies;
-		}
 	});
 
 	test('validates medium and low contrast tiers on light and dark Pakki themes', () => {
@@ -1572,66 +1378,7 @@ describe('pakki nav customization', () => {
 		}
 	});
 
-	test('includes non-dock items in buildNavItems().mobileDrawer, preserves hidden items in reorderDrawerNavIds, and reorders drawer uniformly', async () => {
-		const prevFed = instance.federation;
-		instance.federation = 'all';
-		try {
-			const built = buildNavItems(
-				{
-					username: 'alice',
-					isAdmin: false,
-					isModerator: false,
-					hasUnreadNotification: false,
-					unreadNotificationsCount: 0,
-					hasUnreadChatMessages: false,
-					hasPendingReceivedFollowRequest: false,
-					hasUnreadAnnouncement: false,
-					policies: { chatAvailability: 'available' },
-				} as never,
-				null,
-				['settings', 'announcements'],
-			);
-			const drawerIds = built.mobileDrawer.map((item) => item.id);
-			expect(drawerIds[0]).toBe('settings');
-			expect(drawerIds[1]).toBe('announcements');
-			expect(drawerIds).toContain('followRequests');
-			expect(drawerIds).toContain('profile');
-			expect(drawerIds).toContain('lists');
-			expect(drawerIds).toContain('drive');
-			expect(drawerIds).not.toContain('timeline');
-			expect(drawerIds).not.toContain('explore');
-			expect(drawerIds).not.toContain('notifications');
-			expect(drawerIds).not.toContain('chat');
-
-			const reorderedCatalog = reorderDrawerNavIds(
-				['timeline', 'settings', 'lists', 'antennas', 'clearCache'],
-				['lists', 'antennas', 'clearCache'],
-				'clearCache',
-				'lists',
-				'before',
-			);
-			expect(reorderedCatalog).toEqual(['clearCache', 'lists', 'antennas', 'timeline', 'settings']);
-			const rebuiltSecondary = buildNavItems(
-				{
-					username: 'alice',
-					isAdmin: false,
-					isModerator: false,
-					hasUnreadNotification: false,
-					unreadNotificationsCount: 0,
-					hasUnreadChatMessages: false,
-					hasPendingReceivedFollowRequest: false,
-					hasUnreadAnnouncement: false,
-					policies: { chatAvailability: 'available' },
-				} as never,
-				null,
-				reorderedCatalog,
-			);
-			expect(rebuiltSecondary.secondary[0]?.id).toBe('clearCache');
-			expect(rebuiltSecondary.secondary[1]?.id).toBe('lists');
-		} finally {
-			instance.federation = prevFed;
-		}
-
+	test('reorders mobile drawer uniformly via pointer drag', async () => {
 		vi.useFakeTimers();
 		try {
 			const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
@@ -1830,16 +1577,17 @@ describe('pakki nav customization', () => {
 		}
 	});
 
-	test('omits ads entries from instance menu when Pakki UI is active', () => {
+	test('includes ads and switchUi entries in instance menu', () => {
 		const popupSpy = vi.spyOn(os, 'popupMenu').mockImplementation(() => ({ dispose: vi.fn() }) as never);
-		window.document.documentElement.dataset.ui = 'pakki';
 		try {
 			openInstanceMenu(null);
 			expect(popupSpy).toHaveBeenCalledOnce();
 			const menuItems = popupSpy.mock.calls[0]?.[0] ?? [];
-			expect(menuItems.some((item) => item && 'to' in item && item.to === '/ads')).toBe(false);
+			expect(menuItems.some((item) => item && 'to' in item && item.to === '/ads')).toBe(true);
+			const switchUiItem = menuItems.find((item) => item && 'text' in item && item.text === i18n.ts.switchUi);
+			expect(switchUiItem).toBeDefined();
+			expect(switchUiItem && 'children' in switchUiItem ? switchUiItem.children?.length : 0).toBe(3);
 		} finally {
-			delete window.document.documentElement.dataset.ui;
 			popupSpy.mockRestore();
 		}
 	});

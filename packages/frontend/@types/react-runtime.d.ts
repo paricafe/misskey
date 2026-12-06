@@ -34,8 +34,26 @@ declare module 'react' {
 
 	export type Ref<T> = RefCallback<T> | RefObject<T | null> | null;
 
+	export interface ErrorInfo {
+		componentStack?: string | null;
+	}
+
+	export class Component<P = Record<string, never>, S = Record<string, never>> {
+		props: Readonly<P>;
+		state: Readonly<S>;
+		constructor(props: P);
+		setState(state: S | Partial<S> | ((prevState: Readonly<S>, props: Readonly<P>) => S | Partial<S> | null)): void;
+		render(): ReactNode;
+	}
+
+	export interface ComponentClass<P = Record<string, never>, S = any> {
+		new (props: P): Component<P, S>;
+		getDerivedStateFromError?(error: Error): Partial<S> | null;
+		displayName?: string;
+	}
+
 	export type FC<P = Record<string, never>> = (props: P) => ReactNode;
-	export type ComponentType<P = Record<string, never>> = FC<P>;
+	export type ComponentType<P = Record<string, never>> = FC<P> | ComponentClass<P>;
 
 	export type CSSProperties = Record<string, string | number | undefined>;
 

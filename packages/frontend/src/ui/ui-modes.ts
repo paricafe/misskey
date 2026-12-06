@@ -47,9 +47,5 @@ export function createSwitchUiMenuItems(rawUi: string | null | undefined = null)
 		text: i18n.ts.pakki,
 		active: current === 'pakki',
 		action: () => switchUiMode('pakki'),
-	}, {
-		text: i18n.ts.pakkiStandalone,
-		active: current === 'pakki-standalone',
-		action: () => switchUiMode('pakki-standalone'),
 	}];
 }

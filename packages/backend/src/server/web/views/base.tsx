@@ -49,12 +49,6 @@ export function Layout(props: PropsWithChildren<CommonProps<{
 					<link rel="manifest" href="/manifest.json" />
 					<link rel="search" type="application/opensearchdescription+xml" title={props.title || 'Misskey'} href={`${props.config.url}/opensearch.xml`} />
 
-					{props.frontendViteFiles == null ? <script type="module" src="/vite/@vite/client"></script> : null}
-
-					{(props.frontendViteFiles?.css ?? []).map((href) => (
-						<link rel="stylesheet" href={`/vite/${href}`} />
-					))}
-
 					{props.titleSlot ?? <title safe>{props.title || 'Misskey'}</title>}
 
 					{props.noindex ? <meta name="robots" content="noindex" /> : null}
@@ -78,6 +72,7 @@ export function Layout(props: PropsWithChildren<CommonProps<{
 						const VERSION = '{props.version}';
 						const CLIENT_ENTRY = {JSON.stringify(props.frontendViteFiles?.entryJs ?? null)};
 						const CLIENT_PRELOADS = {JSON.stringify(props.frontendViteFiles?.modulePreloads ?? [])};
+						const CLIENT_CSS = {JSON.stringify(props.frontendViteFiles?.css ?? [])};
 						const PAKKI_ENTRY = {JSON.stringify(props.pakkiViteFiles?.entryJs ?? null)};
 						const PAKKI_PRELOADS = {JSON.stringify(props.pakkiViteFiles?.modulePreloads ?? [])};
 						const PAKKI_CSS = {JSON.stringify(props.pakkiViteFiles?.css ?? [])};

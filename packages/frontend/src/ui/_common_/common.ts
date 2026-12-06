@@ -10,7 +10,7 @@ import * as os from '@/os.js';
 import { instance } from '@/instance.js';
 import { i18n } from '@/i18n.js';
 import { $i } from '@/i.js';
-import { isPakkiUiMode } from '@/ui/ui-modes.js';
+import { createSwitchUiMenuItems } from '@/ui/ui-modes.js';
 
 function toolsMenuItems(): MenuItem[] {
 	const items: MenuItem[] = [{
@@ -91,14 +91,12 @@ export function openInstanceMenu(ev: PointerEvent | HTMLElement | null) {
 		to: '/about#charts',
 	}, { type: 'divider' });
 
-	if (!isPakkiUiMode(ui)) {
-		menuItems.push({
-			type: 'link',
-			text: i18n.ts.ads,
-			icon: 'ti ti-ad',
-			to: '/ads',
-		});
-	}
+	menuItems.push({
+		type: 'link',
+		text: i18n.ts.ads,
+		icon: 'ti ti-ad',
+		to: '/ads',
+	});
 
 	if ($i && ($i.isAdmin || $i.policies.canInvite) && instance.disableRegistration) {
 		menuItems.push({
@@ -176,6 +174,11 @@ export function openInstanceMenu(ev: PointerEvent | HTMLElement | null) {
 	}
 
 	menuItems.push({
+		type: 'parent',
+		text: i18n.ts.switchUi,
+		icon: 'ti ti-devices',
+		children: createSwitchUiMenuItems(ui),
+	}, {
 		type: 'link',
 		text: i18n.ts.aboutMisskey,
 		to: '/about-misskey',

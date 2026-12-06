@@ -17,6 +17,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<img :src="instance.iconUrl || '/favicon.ico'" alt="" :class="$style.headerIcon"/>
 			<MkA to="/" :class="$style.headerTitle">{{ instanceName }}</MkA>
 			<div :class="$style.headerActions">
+				<MkButton rounded @click="switchToPakki">{{ i18n.ts.pakki }}</MkButton>
 				<MkButton rounded @click="signin">{{ i18n.ts.login }}</MkButton>
 				<MkButton primary rounded @click="signup">{{ i18n.ts.signup }}</MkButton>
 			</div>
@@ -41,6 +42,7 @@ import { mainRouter } from '@/router.js';
 import { DI } from '@/di.js';
 import MkButton from '@/components/MkButton.vue';
 import * as os from '@/os.js';
+import { switchUiMode } from '@/ui/ui-modes.js';
 
 const MkVisitorDashboard = defineAsyncComponent(() => import('@/components/MkVisitorDashboard.vue'));
 
@@ -66,6 +68,10 @@ const narrow = ref(window.innerWidth < 1280);
 
 function updateNarrow() {
 	narrow.value = window.innerWidth < 1280;
+}
+
+function switchToPakki() {
+	switchUiMode('pakki');
 }
 
 async function signin() {

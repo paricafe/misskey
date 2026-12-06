@@ -27,6 +27,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<div class="_gaps_s" :class="$style.mainActions">
 				<MkButton :class="$style.mainAction" full rounded gradate data-testid="signup" style="margin-right: 12px;" @click="signup()">{{ i18n.ts.joinThisServer }}</MkButton>
 				<MkButton :class="$style.mainAction" full rounded data-testid="signin" @click="signin()">{{ i18n.ts.login }}</MkButton>
+				<MkButton :class="$style.mainAction" full rounded data-testid="switch-pakki" @click="switchToPakki()">{{ i18n.ts.switchUi }}: {{ i18n.ts.pakki }}</MkButton>
 			</div>
 		</div>
 	</div>
@@ -65,6 +66,7 @@ import { i18n } from '@/i18n.js';
 import { instance } from '@/instance.js';
 import MkNumber from '@/components/MkNumber.vue';
 import { openInstanceMenu } from '@/ui/_common_/common.js';
+import { switchUiMode } from '@/ui/ui-modes.js';
 
 const XActiveUsersChart = defineAsyncComponent(() => import('@/components/MkVisitorDashboard.ActiveUsersChart.vue'));
 
@@ -90,6 +92,10 @@ async function signup() {
 	}, {
 		closed: () => dispose(),
 	});
+}
+
+function switchToPakki() {
+	switchUiMode('pakki');
 }
 
 function showMenu(ev: PointerEvent) {

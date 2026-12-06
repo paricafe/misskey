@@ -58,31 +58,28 @@
 	const hasAccount = localStorage.getItem('account') != null;
 	const paramUi = searchParams.get('ui');
 	const paramPakki = searchParams.get('pakki');
-	const storedUi = localStorage.getItem('ui');
-	const activeUi = (paramUi === 'default' || paramUi === 'deck' || paramUi === 'pakki' || paramUi === 'pakki-standalone')
-		? paramUi
-		: ((hasAccount || storedUi === 'pakki' || storedUi === 'pakki-standalone') ? storedUi : null);
+	const rawStoredUi = localStorage.getItem('ui');
+	const storedUi = rawStoredUi === 'pakki-standalone' ? 'pakki' : rawStoredUi;
+	if (rawStoredUi === 'pakki-standalone') {
+		localStorage.setItem('ui', 'pakki');
+	}
+	const normalizedParamUi = paramUi === 'pakki-standalone' ? 'pakki' : paramUi;
+	const activeUi = (normalizedParamUi === 'default' || normalizedParamUi === 'deck' || normalizedParamUi === 'pakki')
+		? normalizedParamUi
+		: ((hasAccount || storedUi === 'pakki') ? storedUi : null);
 	const explicitLegacyUi = paramUi === 'default' || paramUi === 'deck' || paramUi === 'universal' || searchParams.has('zen');
 	const pakkiEntry = (typeof PAKKI_ENTRY !== 'undefined' && typeof PAKKI_ENTRY === 'string' && PAKKI_ENTRY.length > 0) ? PAKKI_ENTRY : null;
 	const pakkiPreloads = (typeof PAKKI_PRELOADS !== 'undefined' && Array.isArray(PAKKI_PRELOADS)) ? PAKKI_PRELOADS : [];
 	const pakkiCss = (typeof PAKKI_CSS !== 'undefined' && Array.isArray(PAKKI_CSS)) ? PAKKI_CSS : [];
+	const clientCss = (typeof CLIENT_CSS !== 'undefined' && Array.isArray(CLIENT_CSS)) ? CLIENT_CSS : [];
 	const pakkiAvailable = pakkiEntry != null || !CLIENT_ENTRY;
-	const isPakkiStandaloneBoot = !isSafeMode && !explicitLegacyUi && pakkiAvailable
-		&& (activeUi === 'pakki-standalone' || paramPakki === 'standalone');
-	const isPakkiHybridBoot = !isSafeMode && !isPakkiStandaloneBoot && !explicitLegacyUi && activeUi === 'pakki';
-	const isPakkiBoot = isPakkiStandaloneBoot || isPakkiHybridBoot;
+	const isPakkiRequested = activeUi === 'pakki' || paramPakki === 'standalone';
+	const isPakkiBoot = !isSafeMode && !explicitLegacyUi && pakkiAvailable && isPakkiRequested;
 
 	let appEntryUrl;
-	if (isPakkiStandaloneBoot) {
+	if (isPakkiBoot) {
 		appEntryUrl = pakkiEntry ? `/pakki_vite/${pakkiEntry}` : '/pakki_vite/src/boot.tsx';
 		if (document.head) {
-			for (const el of Array.from(document.head.querySelectorAll('link[rel="stylesheet"]'))) {
-				const href = el.getAttribute('href') || '';
-				if (href.startsWith('/vite/')) {
-					el.disabled = true;
-					el.remove();
-				}
-			}
 			for (const cssHref of pakkiCss) {
 				if (typeof cssHref !== 'string' || cssHref.length === 0) continue;
 				const link = document.createElement('link');
@@ -113,21 +110,35 @@
 		}
 	} else {
 		appEntryUrl = toLocalizedViteUrl(CLIENT_ENTRY) || (CLIENT_ENTRY ? `/vite/${CLIENT_ENTRY}` : '/vite/src/_boot_.ts');
-		if (CLIENT_ENTRY && document.head) {
-			const preloadUrls = [appEntryUrl];
-			if (typeof CLIENT_PRELOADS !== 'undefined' && Array.isArray(CLIENT_PRELOADS)) {
-				for (const file of CLIENT_PRELOADS) {
-					const url = toLocalizedViteUrl(file);
-					if (url && !preloadUrls.includes(url)) {
-						preloadUrls.push(url);
+		if (document.head) {
+			for (const cssHref of clientCss) {
+				if (typeof cssHref !== 'string' || cssHref.length === 0) continue;
+				const link = document.createElement('link');
+				link.rel = 'stylesheet';
+				link.href = `/vite/${cssHref}`;
+				document.head.appendChild(link);
+			}
+			if (!CLIENT_ENTRY) {
+				const viteClient = document.createElement('script');
+				viteClient.type = 'module';
+				viteClient.src = '/vite/@vite/client';
+				document.head.appendChild(viteClient);
+			} else {
+				const preloadUrls = [appEntryUrl];
+				if (typeof CLIENT_PRELOADS !== 'undefined' && Array.isArray(CLIENT_PRELOADS)) {
+					for (const file of CLIENT_PRELOADS) {
+						const url = toLocalizedViteUrl(file);
+						if (url && !preloadUrls.includes(url)) {
+							preloadUrls.push(url);
+						}
 					}
 				}
-			}
-			for (const url of preloadUrls) {
-				const preload = document.createElement('link');
-				preload.rel = 'modulepreload';
-				preload.href = url;
-				document.head.appendChild(preload);
+				for (const url of preloadUrls) {
+					const preload = document.createElement('link');
+					preload.rel = 'modulepreload';
+					preload.href = url;
+					document.head.appendChild(preload);
+				}
 			}
 		}
 	}
@@ -150,7 +161,7 @@
 	}
 
 	async function tryRecoverFromBuildMismatch() {
-		if (!(isPakkiStandaloneBoot ? pakkiEntry : CLIENT_ENTRY)) return false;
+		if (!(isPakkiBoot ? pakkiEntry : CLIENT_ENTRY)) return false;
 		const key = 'misskey_boot_reload_at';
 		const now = Date.now();
 		try {
