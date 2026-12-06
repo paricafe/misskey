@@ -554,10 +554,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 		if (prevPathRef.current === snapshot.fullPath) return;
 		prevPathRef.current = snapshot.fullPath;
 		finishStageDrag({ kind: 'none' });
-		if (isMobile) {
-			shellElRef.current?.scrollTo({ top: 0, behavior: 'instant' });
-		}
-	}, [finishStageDrag, isMobile, snapshot.fullPath]);
+	}, [finishStageDrag, snapshot.fullPath]);
 
 	const wrapWithProviders = (children: ReactNode): ReactNode => (
 		renderRouteProviders ? renderRouteProviders(children) : children

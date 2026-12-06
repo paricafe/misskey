@@ -13,8 +13,12 @@ const routeListeners = new Set<() => void>();
 const scrollCache = new Map<string, number>();
 const MAX_SCROLL_CACHE_ENTRIES = 200;
 
+const SCROLL_ABORT_EVENTS = ['wheel', 'touchstart', 'pointerdown'] as const;
+const SCROLL_ABORT_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+
 let shellElement: HTMLElement | null = null;
 let pendingScrollTarget: number | null = null;
+let activeRestoreCleanup: (() => void) | null = null;
 let popstateBound = false;
 let currentFullPath = typeof window !== 'undefined'
 	? `${window.location.pathname}${window.location.search}${window.location.hash}`
@@ -54,8 +58,21 @@ function notifyRouteListeners(): void {
 	for (const fn of [...routeListeners]) fn();
 }
 
+function cancelPendingRestore(): void {
+	if (activeRestoreCleanup) {
+		const fn = activeRestoreCleanup;
+		activeRestoreCleanup = null;
+		fn();
+	}
+	pendingScrollTarget = null;
+}
+
 export function bindShellScrollElement(el: HTMLElement | null): void {
-	shellElement = el;
+	const resolved = el ? (el.closest<HTMLElement>('[data-pakki-shell="true"]') ?? el) : null;
+	if (resolved !== shellElement) {
+		cancelPendingRestore();
+		shellElement = resolved;
+	}
 }
 
 export function updateDocumentTitle(pageTitle?: string | null): void {
@@ -107,29 +124,138 @@ function finalizePeerUnwind(): void {
 	currentHistoryIdx = queuedPushes.length;
 }
 
+function scheduleScrollRestore(el: HTMLElement, y: number): void {
+	if (y <= 0) {
+		pendingScrollTarget = null;
+		el.scrollTop = 0;
+		return;
+	}
+	if (el.scrollHeight - el.clientHeight >= y - 2) {
+		pendingScrollTarget = null;
+		el.scrollTop = y;
+		return;
+	}
+
+	let settled = false;
+	let rafId: number | null = null;
+	let timerId: number | null = null;
+	let ro: ResizeObserver | null = null;
+	let mo: MutationObserver | null = null;
+	const observed = new Set<Element>();
+
+	const cleanup = () => {
+		if (settled) return;
+		settled = true;
+		if (rafId !== null) {
+			window.cancelAnimationFrame(rafId);
+			rafId = null;
+		}
+		if (timerId !== null) {
+			window.clearTimeout(timerId);
+			timerId = null;
+		}
+		ro?.disconnect();
+		ro = null;
+		mo?.disconnect();
+		mo = null;
+		observed.clear();
+		for (const evt of SCROLL_ABORT_EVENTS) {
+			window.removeEventListener(evt, onUserAbort, true);
+		}
+		window.removeEventListener('keydown', onKeyAbort, true);
+		if (activeRestoreCleanup === cleanup) {
+			activeRestoreCleanup = null;
+		}
+	};
+
+	const tryWrite = (forceClamped: boolean) => {
+		if (settled || shellElement !== el || pendingScrollTarget !== y) {
+			cleanup();
+			return;
+		}
+		const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+		if (maxScroll >= y - 2 || forceClamped) {
+			cleanup();
+			pendingScrollTarget = null;
+			el.scrollTop = forceClamped && el.scrollHeight > 0 ? Math.min(y, maxScroll) : y;
+		}
+	};
+
+	const observeTargets = () => {
+		if (!ro) return;
+		const candidates: Array<Element | null> = [
+			el,
+			el.firstElementChild,
+			el.querySelector('main'),
+			el.querySelector('[data-pakki-react-route]'),
+		];
+		for (const node of candidates) {
+			if (node && !observed.has(node)) {
+				observed.add(node);
+				ro.observe(node);
+			}
+		}
+	};
+
+	const onUserAbort = () => {
+		cleanup();
+		if (pendingScrollTarget === y) {
+			pendingScrollTarget = null;
+		}
+	};
+
+	const onKeyAbort = (ev: KeyboardEvent) => {
+		if (SCROLL_ABORT_KEYS.has(ev.key)) {
+			onUserAbort();
+		}
+	};
+
+	activeRestoreCleanup = cleanup;
+	for (const evt of SCROLL_ABORT_EVENTS) {
+		window.addEventListener(evt, onUserAbort, { capture: true, passive: true });
+	}
+	window.addEventListener('keydown', onKeyAbort, true);
+
+	if (typeof window.ResizeObserver === 'function') {
+		ro = new window.ResizeObserver(() => {
+			tryWrite(false);
+		});
+		observeTargets();
+	}
+	if (typeof window.MutationObserver === 'function') {
+		mo = new window.MutationObserver(() => {
+			observeTargets();
+			tryWrite(false);
+		});
+		mo.observe(el, { childList: true, subtree: true });
+	}
+
+	rafId = window.requestAnimationFrame(() => {
+		rafId = null;
+		observeTargets();
+		tryWrite(false);
+	});
+	timerId = window.setTimeout(() => {
+		timerId = null;
+		tryWrite(true);
+	}, 1500);
+}
+
 function syncFromWindow(restoreScroll: boolean): void {
 	if (pendingPeerUnwind) {
 		finalizePeerUnwind();
 		return;
 	}
+	cancelPendingRestore();
 	currentFullPath = readWindowFullPath();
 	const rawIdx = (window.history.state as { pakkiNavIdx?: unknown } | null)?.pakkiNavIdx;
 	currentHistoryIdx = typeof rawIdx === 'number' && Number.isFinite(rawIdx) ? rawIdx : 0;
-	pendingScrollTarget = restoreScroll ? (scrollCache.get(getHistoryKey()) ?? 0) : null;
+	const targetY = restoreScroll ? (scrollCache.get(getHistoryKey()) ?? 0) : null;
+	pendingScrollTarget = targetY;
 	updateDocumentTitle();
 	notifyRouteListeners();
-	if (restoreScroll && shellElement && pendingScrollTarget != null) {
-		const y = pendingScrollTarget;
-		const tryRestore = (attemptsLeft: number) => {
-			if (!shellElement || pendingScrollTarget !== y) return;
-			shellElement.scrollTop = y;
-			if (y === 0 || shellElement.scrollTop >= y - 2 || attemptsLeft <= 0) {
-				pendingScrollTarget = null;
-				return;
-			}
-			window.setTimeout(() => tryRestore(attemptsLeft - 1), 60);
-		};
-		window.requestAnimationFrame(() => tryRestore(12));
+	if (restoreScroll && shellElement && targetY != null) {
+		scheduleScrollRestore(shellElement, targetY);
 	}
 }
 
@@ -163,6 +289,7 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 	}
 	const mode = opts.mode ?? 'push';
 	if (mode === 'push' || mode === 'peer') saveCurrentScroll();
+	cancelPendingRestore();
 
 	if (pendingPeerUnwind) {
 		if (mode === 'peer') {
@@ -210,13 +337,9 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 	currentFullPath = normalized;
 	updateDocumentTitle();
 	notifyRouteListeners();
-	if (mode !== 'replace') {
-		window.requestAnimationFrame(() => {
-			if (shellElement && pendingScrollTarget === 0) {
-				pendingScrollTarget = null;
-				shellElement.scrollTop = 0;
-			}
-		});
+	if (mode !== 'replace' && shellElement && pendingScrollTarget === 0) {
+		pendingScrollTarget = null;
+		shellElement.scrollTop = 0;
 	}
 }
 

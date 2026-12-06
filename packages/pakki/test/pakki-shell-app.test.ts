@@ -20,6 +20,7 @@ import {
 import { h } from '../src/shell/h.js';
 import { PAKKI_NAV_LONG_PRESS_MS, PAKKI_NAV_SLOT_HYSTERESIS_PX, resolveGapFreeSlotTarget } from '../src/shell/use-pakki-nav-drag.js';
 import { PakkiApp } from '../src/shell/PakkiApp.js';
+import { bindShellScrollElement, initRouter, navigateTo } from '../src/runtime/router.js';
 import {
 	canPublishQuickNote,
 	classifyViewport,
@@ -1400,6 +1401,99 @@ describe('pakki nav customization', () => {
 				const cp = Number.parseInt(hex, 16);
 				expect(cp).toBeGreaterThanOrEqual(0x2E80);
 			}
+		}
+	});
+
+	test('binds [data-pakki-shell] from main, avoids mobile scroll-to-0 on back nav, restores once on content growth, and aborts on user input', async () => {
+		initRouter();
+		navigateTo('/feed-a', { mode: 'replace' });
+
+		const { container, getScrollContainer, updateSnapshot } = await mountPakkiApp(makeSnapshot({
+			viewport: 'mobile',
+			fullPath: '/feed-a',
+		}));
+		const mainEl = getScrollContainer()!;
+		const shellEl = container.querySelector<HTMLElement>('[data-pakki-shell="true"]')!;
+		expect(mainEl.tagName).toBe('MAIN');
+		bindShellScrollElement(mainEl);
+
+		let currentScrollTop = 920;
+		let currentScrollHeight = 2400;
+		const scrollWrites: number[] = [];
+		Object.defineProperty(shellEl, 'clientHeight', { get: () => 800, configurable: true });
+		Object.defineProperty(shellEl, 'scrollHeight', { get: () => currentScrollHeight, configurable: true });
+		Object.defineProperty(shellEl, 'scrollTop', {
+			get: () => currentScrollTop,
+			set: (val: number) => {
+				currentScrollTop = val;
+				scrollWrites.push(val);
+			},
+			configurable: true,
+		});
+
+		const roCallbacks: ResizeObserverCallback[] = [];
+		const OrigRO = window.ResizeObserver;
+		window.ResizeObserver = class MockRO {
+			private cb: ResizeObserverCallback;
+			public constructor(cb: ResizeObserverCallback) {
+				this.cb = cb;
+				roCallbacks.push(cb);
+			}
+			public observe(): void {}
+			public unobserve(): void {}
+			public disconnect(): void {
+				const idx = roCallbacks.indexOf(this.cb);
+				if (idx >= 0) roCallbacks.splice(idx, 1);
+			}
+		} as unknown as typeof ResizeObserver;
+
+		try {
+			await act(async () => {
+				navigateTo('/feed-b', { mode: 'push' });
+				updateSnapshot({ fullPath: '/feed-b', isTimelineRoute: false });
+			});
+			expect(scrollWrites).toEqual([0]);
+			scrollWrites.length = 0;
+
+			currentScrollHeight = 600;
+			await act(async () => {
+				window.history.back();
+				window.dispatchEvent(new window.PopStateEvent('popstate', { state: window.history.state }));
+				updateSnapshot({ fullPath: '/feed-a', isTimelineRoute: true });
+			});
+			expect(scrollWrites).toEqual([]);
+
+			currentScrollHeight = 2400;
+			for (const cb of [...roCallbacks]) {
+				cb([], {} as ResizeObserver);
+			}
+			expect(scrollWrites).toEqual([920]);
+
+			scrollWrites.length = 0;
+			currentScrollTop = 760;
+			await act(async () => {
+				navigateTo('/feed-c', { mode: 'push' });
+				updateSnapshot({ fullPath: '/feed-c', isTimelineRoute: false });
+			});
+			scrollWrites.length = 0;
+			currentScrollHeight = 500;
+			await act(async () => {
+				window.history.back();
+				window.dispatchEvent(new window.PopStateEvent('popstate', { state: window.history.state }));
+				updateSnapshot({ fullPath: '/feed-a', isTimelineRoute: true });
+			});
+			expect(scrollWrites).toEqual([]);
+
+			window.dispatchEvent(new window.Event('wheel', { bubbles: true }));
+			currentScrollHeight = 2400;
+			for (const cb of [...roCallbacks]) {
+				cb([], {} as ResizeObserver);
+			}
+			expect(scrollWrites).toEqual([]);
+		} finally {
+			window.ResizeObserver = OrigRO;
+			bindShellScrollElement(null);
+			navigateTo('/', { mode: 'replace' });
 		}
 	});
 });
