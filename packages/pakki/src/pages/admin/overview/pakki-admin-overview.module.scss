@@ -1,0 +1,444 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/* ============================================================
+ * Admin Overview Dashboard
+ * ============================================================ */
+.overviewRoot {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
+	gap: 16px;
+	min-width: 0;
+}
+
+.widgetPanel {
+	padding: 20px;
+	min-width: 0;
+}
+
+.selectRow {
+	margin-bottom: 12px;
+}
+
+.tabularValue {
+	font-variant-numeric: tabular-nums;
+}
+
+.mutedText {
+	opacity: 0.6;
+}
+
+/* Stats & Federation metric cards */
+.statsGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr));
+	gap: 12px;
+	min-width: 0;
+}
+
+.statCard {
+	display: flex;
+	align-items: center;
+	box-sizing: border-box;
+	padding: 12px;
+	min-width: 0;
+}
+
+.statIcon {
+	display: grid;
+	place-items: center;
+	width: 42px;
+	height: 42px;
+	flex-shrink: 0;
+	margin-right: 12px;
+	background: var(--MI_THEME-accentedBg);
+	color: var(--MI_THEME-accent);
+	border-radius: 10px;
+	font-size: 1.1rem;
+}
+
+.statUsers .statIcon {
+	background: #0088d726;
+	color: #3d96c1;
+}
+
+.statNotes .statIcon {
+	background: #86b30026;
+	color: #86b300;
+}
+
+.statInstances .statIcon {
+	background: #e96b0026;
+	color: #d76d00;
+}
+
+.statEmojis .statIcon {
+	background: #d5ba0026;
+	color: #dfc300;
+}
+
+.statOnline .statIcon {
+	background: #8a00d126;
+	color: #c01ac3;
+}
+
+.statSub .statIcon {
+	background: #d5ba0026;
+	color: #dfc300;
+}
+
+.statPub .statIcon {
+	background: #00cf2326;
+	color: #00cd5b;
+}
+
+.statBody {
+	min-width: 0;
+	padding: 2px 0;
+}
+
+.statValue {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 0.45em;
+	font-size: 1.2em;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+}
+
+.statDiff {
+	font-size: 0.65em;
+	font-weight: 400;
+}
+
+.statLabel {
+	font-size: 0.8em;
+	opacity: 0.6;
+}
+
+/* Moderators */
+.moderatorsGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(30px, 40px));
+	gap: 12px;
+	place-content: center;
+	padding: 12px;
+}
+
+.moderatorLink {
+	display: block;
+	width: 100%;
+	height: 100%;
+	aspect-ratio: 1;
+}
+
+.moderatorAvatar {
+	width: 100%;
+	height: 100%;
+}
+
+/* Federation widget pies */
+.piesGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
+	gap: 12px;
+	margin-bottom: 12px;
+}
+
+.pieCard {
+	padding: 12px;
+	min-width: 0;
+}
+
+.pieHeader {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 8px;
+}
+
+.pieTitle {
+	font-size: 0.9em;
+	font-weight: 700;
+}
+
+.pieSubTitle {
+	font-size: 0.85em;
+	opacity: 0.65;
+}
+
+/* Instances & Federation directory */
+.instancesGridCompact {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
+	gap: 12px;
+}
+
+.federationInstancesGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+	gap: 12px;
+}
+
+.instanceLink {
+	display: block;
+	min-width: 0;
+	text-decoration: none;
+	color: inherit;
+
+	&:hover {
+		text-decoration: none;
+	}
+}
+
+/* AP requests */
+.apRequestsPanel {
+	min-width: 0;
+	overflow: hidden;
+}
+
+.apRequestsChart {
+	padding: 16px;
+	min-width: 0;
+
+	&:first-child {
+		border-bottom: solid 1px var(--MI_THEME-divider);
+	}
+}
+
+/* New users */
+.usersGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+	gap: 12px;
+}
+
+/* Realtime queue stats (Overview & Federation Job Queue) */
+.queueMonitorRoot {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	min-width: 0;
+}
+
+.queueStatusBar {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 75px), 1fr));
+	gap: 8px;
+	padding-bottom: 4px;
+}
+
+.queueStatusCell {
+	text-align: center;
+	min-width: 0;
+}
+
+.queueStatusLabel {
+	font-size: 0.8em;
+	opacity: 0.7;
+}
+
+.queueStatusValue {
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.fedQueueStatus {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr));
+	gap: 10px;
+}
+
+.fedQueueStatusItem {
+	padding: 12px 16px;
+	min-width: 0;
+}
+
+.queueChartsGrid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 12px;
+
+	@media (max-width: 480px) {
+		grid-template-columns: 1fr;
+	}
+}
+
+.queueChartCard {
+	min-width: 0;
+	padding: 14px;
+	background: var(--MI_THEME-panel);
+	border-radius: var(--MI-radius, 8px);
+}
+
+.queueChartTitle {
+	font-size: 0.85em;
+	margin-bottom: 8px;
+}
+
+.erroredInstancesList {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.erroredInstanceRow {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.erroredInstanceCount {
+	opacity: 0.7;
+	font-variant-numeric: tabular-nums;
+}
+
+/* Job Queue page */
+.queuesGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+	gap: 14px;
+}
+
+.queueCard {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	width: 100%;
+	padding: 14px 18px;
+	border: 1px solid transparent;
+	background-color: var(--MI_THEME-panel);
+	color: var(--MI_THEME-fg);
+	border-radius: var(--MI-radius, 8px);
+	text-align: left;
+	cursor: pointer;
+	min-width: 0;
+	transition: border-color 140ms var(--pakki-ease-out, ease-out), background-color 140ms var(--pakki-ease-out, ease-out);
+
+	&:hover,
+	&:focus-visible {
+		border-color: var(--MI_THEME-accent);
+		outline: none;
+	}
+}
+
+.queueCardHeader {
+	display: flex;
+	align-items: center;
+	width: 100%;
+	font-weight: 700;
+	gap: 8px;
+}
+
+.queueCardActiveIcon {
+	color: var(--MI_THEME-success);
+	margin-left: auto;
+}
+
+.queueCountsGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 80px), 1fr));
+	gap: 8px;
+	width: 100%;
+	font-size: 0.85em;
+}
+
+.jobInfoGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+	gap: 12px;
+}
+
+.sectionDivider {
+	height: 1px;
+	width: 100%;
+	background: var(--MI_THEME-divider);
+}
+
+.jobSearchWrap {
+	margin-bottom: 16px;
+}
+
+.jobItemWrap {
+	margin: 4px 0;
+	min-width: 0;
+}
+
+.jobLabelRepeat {
+	margin-right: 0.8em;
+}
+
+.jobLabelId {
+	margin-right: 0.8em;
+	font-variant-numeric: tabular-nums;
+}
+
+.jobSuffixItem {
+	margin-left: 0.8em;
+	font-variant-numeric: tabular-nums;
+}
+
+.jobSuffixAttempts {
+	margin-left: 0.8em;
+	color: var(--MI_THEME-warn);
+	font-variant-numeric: diagonal-fractions;
+}
+
+.jobTimelineItem {
+	margin: 6px 0;
+}
+
+.jobTimelineMeta {
+	font-size: 0.9em;
+	opacity: 0.7;
+	font-variant-numeric: tabular-nums;
+}
+
+.jobTimeline > div:has(> :nth-child(3)) {
+	grid-template-columns: max-content 14px minmax(0, 1fr);
+
+	> :first-child {
+		justify-content: flex-end;
+		white-space: nowrap;
+	}
+}
+
+.queueJobsTimeline > div:has(> :nth-child(3)) {
+	grid-template-columns: 0 14px minmax(0, 1fr);
+	gap: 6px;
+
+	> :first-child {
+		display: none;
+	}
+}
+
+.queueJobsTimeline > div:not(:has(> :nth-child(3))) {
+	margin-left: 16px;
+}
+
+.jobLogsList {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin-top: 10px;
+	font-size: 0.88em;
+	word-break: break-word;
+}
+
+/* Database page */
+.dbTableList {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.queueCard {
+		transition: none;
+	}
+}
