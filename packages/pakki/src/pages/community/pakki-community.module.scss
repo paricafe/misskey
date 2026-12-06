@@ -1,0 +1,546 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/* ============================================================
+ * About Overview / Emojis / Federation / Charts
+ * ============================================================ */
+.aboutBanner {
+	text-align: center;
+	border-radius: 10px;
+	overflow: clip;
+	background-color: var(--MI_THEME-panel);
+	background-size: cover;
+	background-position: center center;
+}
+
+.aboutBannerIcon {
+	display: block;
+	margin: 16px auto 0 auto;
+	height: 64px;
+	border-radius: 8px;
+}
+
+.aboutBannerName {
+	display: block;
+	padding: 16px;
+	color: #fff;
+	text-shadow: 0 0 8px #000;
+	background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
+}
+
+.mutedNone {
+	opacity: 0.7;
+}
+
+.tabularStats {
+	font-variant-numeric: tabular-nums;
+}
+
+.rulesList {
+	counter-reset: item;
+	list-style: none;
+	padding: 0;
+	margin: 0;
+}
+
+.ruleItem {
+	display: flex;
+	gap: 8px;
+	word-break: break-word;
+
+	&::before {
+		flex-shrink: 0;
+		display: flex;
+		position: sticky;
+		top: calc(var(--MI-stickyTop, 0px) + 8px);
+		counter-increment: item;
+		content: counter(item);
+		width: 32px;
+		height: 32px;
+		line-height: 32px;
+		background-color: var(--MI_THEME-accentedBg);
+		color: var(--MI_THEME-accent);
+		font-size: 13px;
+		font-weight: bold;
+		align-items: center;
+		justify-content: center;
+		border-radius: 999px;
+	}
+}
+
+.ruleText {
+	padding-top: 6px;
+}
+
+.emojisGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+	gap: 12px;
+}
+
+.emojiCard {
+	display: flex;
+	align-items: center;
+	padding: 12px;
+	text-align: left;
+	background: var(--MI_THEME-panel);
+	border-radius: 8px;
+	content-visibility: auto;
+	contain-intrinsic-size: auto 66px;
+
+	&:hover {
+		border-color: var(--MI_THEME-accent);
+	}
+}
+
+.emojiCardImg {
+	width: 42px;
+	height: 42px;
+	object-fit: contain;
+	flex-shrink: 0;
+}
+
+.emojiCardBody {
+	padding: 0 0 0 8px;
+	white-space: nowrap;
+	overflow: hidden;
+	min-width: 0;
+}
+
+.emojiCardName {
+	text-overflow: ellipsis;
+	overflow: hidden;
+}
+
+.emojiCardInfo {
+	opacity: 0.5;
+	font-size: 0.9em;
+	text-overflow: ellipsis;
+	overflow: hidden;
+}
+
+.emojiModalWrap {
+	display: flex;
+	flex-direction: column;
+	gap: 1em;
+}
+
+.emojiModalImgBox {
+	max-width: 100%;
+	height: 180px;
+	padding: 12px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background-image: repeating-linear-gradient(
+		45deg,
+		transparent,
+		transparent 8px,
+		light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.05)) 8px,
+		light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.05)) 14px
+	);
+	border-radius: var(--MI-radius, 8px);
+	margin: auto;
+	overflow: hidden;
+}
+
+.emojiModalImg {
+	max-width: 100%;
+	max-height: 100%;
+	object-fit: contain;
+}
+
+.emojiAliases {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.emojiAlias {
+	display: inline-block;
+	word-break: break-all;
+	padding: 3px 10px;
+	background-color: light-dark(rgba(0, 0, 0, 0.05), rgba(255, 255, 255, 0.05));
+	border: solid 1px var(--MI_THEME-divider);
+	border-radius: var(--MI-radius, 6px);
+}
+
+/* ============================================================
+ * Federation Cards & Mini Chart
+ * ============================================================ */
+.federationItems {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+	gap: 12px;
+}
+
+.federationLink {
+	text-decoration: none;
+	color: inherit;
+
+	&:hover {
+		text-decoration: none;
+	}
+}
+
+.instanceCard {
+	display: flex;
+	align-items: center;
+	padding: 16px;
+	background: var(--MI_THEME-panel);
+	border-radius: 8px;
+}
+
+.instanceCardBlue {
+	--c: rgba(0, 42, 255, 0.15);
+	background-image: linear-gradient(45deg, var(--c) 16.67%, transparent 16.67%, transparent 50%, var(--c) 50%, var(--c) 66.67%, transparent 66.67%, transparent 100%);
+	background-size: 16px 16px;
+}
+
+.instanceCardYellow {
+	--c: rgb(255 196 0 / 15%);
+	background-image: linear-gradient(45deg, var(--c) 16.67%, transparent 16.67%, transparent 50%, var(--c) 50%, var(--c) 66.67%, transparent 66.67%, transparent 100%);
+	background-size: 16px 16px;
+}
+
+.instanceCardRed {
+	--c: rgb(255 0 0 / 15%);
+	background-image: linear-gradient(45deg, var(--c) 16.67%, transparent 16.67%, transparent 50%, var(--c) 50%, var(--c) 66.67%, transparent 66.67%, transparent 100%);
+	background-size: 16px 16px;
+}
+
+.instanceCardGray {
+	--c: var(--MI_THEME-bg);
+	background-image: linear-gradient(45deg, var(--c) 16.67%, transparent 16.67%, transparent 50%, var(--c) 50%, var(--c) 66.67%, transparent 66.67%, transparent 100%);
+	background-size: 16px 16px;
+}
+
+.instanceCardIcon {
+	display: block;
+	width: 34px;
+	height: 34px;
+	object-fit: cover;
+	border-radius: 4px;
+	margin-right: 10px;
+	flex-shrink: 0;
+}
+
+.instanceCardBody {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	font-size: 0.9em;
+	color: var(--MI_THEME-fg);
+	padding-right: 8px;
+}
+
+.instanceCardHost {
+	display: block;
+	width: 100%;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	line-height: 18px;
+}
+
+.instanceCardSub {
+	display: block;
+	width: 100%;
+	font-size: 80%;
+	opacity: 0.7;
+	line-height: 16px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.instanceCardChart {
+	height: 30px;
+	width: 50px;
+	flex-shrink: 0;
+}
+
+/* ============================================================
+ * Charts Tab & Instance Info & About Misskey & Invite & Ads
+ * ============================================================ */
+.chartControls {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-bottom: 12px;
+}
+
+.chartControlGrow {
+	flex: 1 1 220px;
+	min-width: 0;
+}
+
+.chartPanel {
+	padding: 16px;
+	border-radius: var(--MI-radius, 8px);
+}
+
+.piesGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+	gap: 16px;
+}
+
+.pieCard {
+	background: var(--MI_THEME-panel);
+	border-radius: var(--MI-radius, 8px);
+	padding: 16px;
+}
+
+.pieTitle {
+	font-weight: 700;
+	margin-bottom: 8px;
+}
+
+.aboutMisskeyCard {
+	position: relative;
+	border-radius: var(--MI-radius, 8px);
+	overflow: hidden;
+}
+
+.aboutMisskeyContainer {
+	position: relative;
+	text-align: center;
+	padding: 16px;
+	min-height: 180px;
+	box-sizing: border-box;
+}
+
+.aboutMisskeyPlaying {
+	user-select: none;
+
+	* {
+		will-change: transform;
+	}
+}
+
+.aboutMisskeyIcon {
+	display: block;
+	width: 80px;
+	height: 80px;
+	margin: 0 auto;
+	border-radius: 16px;
+	position: relative;
+	z-index: 2;
+	cursor: pointer;
+}
+
+.aboutMisskeyTitle {
+	margin: 0.75em auto 0 auto;
+	width: max-content;
+	position: relative;
+	z-index: 1;
+	font-weight: 700;
+}
+
+.aboutMisskeyVersion {
+	margin: 0 auto;
+	width: max-content;
+	opacity: 0.5;
+	position: relative;
+	z-index: 1;
+}
+
+.aboutMisskeyTreasureBtn {
+	position: absolute;
+	top: 60px;
+	left: 0;
+	right: 0;
+	margin: 0 auto;
+	width: min-content;
+	z-index: 1;
+}
+
+.aboutMisskeyTreasureImg {
+	width: 25px;
+	vertical-align: bottom;
+}
+
+.aboutMisskeyFallingEmoji {
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 1;
+	pointer-events: none;
+	font-size: 24px;
+	width: 24px;
+	height: 24px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.contributorsGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+	gap: 12px;
+}
+
+.contributorCard {
+	display: flex;
+	align-items: center;
+	padding: 12px;
+	background: var(--MI_THEME-buttonBg);
+	border-radius: 6px;
+	text-decoration: none;
+	color: inherit;
+
+	&:hover {
+		text-decoration: none;
+		background: var(--MI_THEME-buttonHoverBg);
+	}
+}
+
+.contributorAvatar {
+	width: 30px;
+	height: 30px;
+	border-radius: 100%;
+}
+
+.contributorName {
+	margin-left: 12px;
+}
+
+.sponsorsGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+	gap: 24px;
+	align-items: center;
+}
+
+.sponsorLink {
+	display: inline-block;
+}
+
+.sponsorImg {
+	width: 100%;
+	display: block;
+}
+
+.patronCard {
+	display: flex;
+	align-items: center;
+	padding: 12px;
+	background: var(--MI_THEME-buttonBg);
+	border-radius: 6px;
+}
+
+.patronAvatar {
+	width: 24px;
+	height: 24px;
+	border-radius: 100%;
+}
+
+.patronName {
+	margin-left: 12px;
+}
+
+.patronsTextGrid {
+	margin-top: 16px;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+	gap: 12px;
+}
+
+.instanceHeaderRow {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+}
+
+.instanceFavicon {
+	display: block;
+	height: 64px;
+	border-radius: 8px;
+}
+
+.instanceTitleName {
+	word-break: break-all;
+	font-weight: 700;
+	font-size: 1.15em;
+}
+
+.chartSectionLabel {
+	margin-bottom: 12px;
+	font-weight: 700;
+}
+
+.inviteRoot {
+	text-align: center;
+}
+
+.inviteDetailsGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+	gap: 12px;
+	text-align: left;
+}
+
+.inviteDetailLabel {
+	font-size: 0.85em;
+	padding-bottom: 8px;
+	user-select: none;
+	opacity: 0.7;
+}
+
+.inviteUserRow {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.inviteUserAvatar {
+	width: 24px;
+	height: 24px;
+}
+
+.adBox {
+	text-align: center;
+}
+
+.adLink {
+	display: inline-block;
+	position: relative;
+	vertical-align: bottom;
+}
+
+.adImg {
+	display: block;
+	object-fit: contain;
+	margin: auto;
+	border-radius: 5px;
+	max-width: min(600px, 100%);
+	max-height: 300px;
+}
+
+.adInfoBtn {
+	position: absolute;
+	top: 4px;
+	right: 4px;
+	display: grid;
+	place-content: center;
+	background: var(--MI_THEME-panel);
+	border-radius: 100%;
+	padding: 4px;
+}
+
+.adMenu {
+	text-align: center;
+	padding: 12px;
+	margin: 0 auto;
+	max-width: 400px;
+	background: var(--MI_THEME-panel);
+	border: solid 1px var(--MI_THEME-divider);
+	border-radius: 8px;
+}
+
+.adMenuButton {
+	margin: 8px auto;
+}
