@@ -409,11 +409,6 @@ rt {
 	font-family: inherit;
 	line-height: inherit;
 	max-width: 100%;
-	transition: transform var(--MI-dur-instant) var(--MI-ease-out), opacity var(--MI-dur-instant) var(--MI-ease-out);
-
-	&:active:not(:disabled) {
-		transform: scale(0.97);
-	}
 
 	&:disabled {
 		cursor: default;

@@ -205,6 +205,7 @@ onUnmounted(() => {
 	display: inline-block;
 	height: var(--height);
 	white-space: nowrap;
+	vertical-align: top;
 }
 
 .tab {
@@ -214,6 +215,7 @@ onUnmounted(() => {
 	height: 100%;
 	font-weight: normal;
 	opacity: 0.7;
+	vertical-align: top;
 
 	&:hover {
 		opacity: 1;
@@ -231,6 +233,11 @@ onUnmounted(() => {
 .tabInner {
 	display: flex;
 	align-items: center;
+	height: 100%;
+}
+
+.tabIcon {
+	flex-shrink: 0;
 }
 
 .tabIcon + .tabTitle {
