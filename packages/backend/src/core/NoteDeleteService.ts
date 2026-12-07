@@ -114,7 +114,11 @@ export class NoteDeleteService {
 				} else if (isRenote(note) && isQuote(note)) renoteTargetExists = await em.existsBy(MiNote, { id: renoteTarget.id });
 				if (renoteTargetExists && isRenote(note) && isQuote(note)) childTargetIds.add(renoteTarget.id);
 			}
-			return { deleted: true, deletedNote: { ...note, ...snapshot }, replyCountChanged, renoteCountChanged, childTargetIds: [...childTargetIds] };
+			return {
+				deleted: true,
+				deletedNote: { ...note, text: snapshot.text, cw: snapshot.cw, mentions: snapshot.mentions, mentionedRemoteUsers: snapshot.mentionedRemoteUsers, history: snapshot.history },
+				replyCountChanged, renoteCountChanged, childTargetIds: [...childTargetIds],
+			};
 		});
 	}
 
