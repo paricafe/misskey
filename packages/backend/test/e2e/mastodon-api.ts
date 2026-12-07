@@ -189,7 +189,7 @@ describe('Mastodon gateway against real Misskey HTTP and streaming APIs', () => 
 		assert.ok((await ok('/api/v1/bookmarks', bobToken)).some((item: Json) => item.id === note.id));
 		await ok(`/api/v1/statuses/${note.id}/unbookmark`, bobToken, 'POST', {});
 		assert.equal((await api('notes/state', { noteId: note.id }, bob)).body.isFavorited, false);
-		const boosted = await ok(`/api/v1/statuses/${note.id}/reblog`, bobToken, 'POST', {}); assert.equal(boosted.reblogged, true);
+		const boosted = await ok(`/api/v1/statuses/${note.id}/reblog`, bobToken, 'POST', {}); assert.equal(boosted.reblog?.reblogged, true);
 		await ok(`/api/v1/statuses/${note.id}/unreblog`, bobToken, 'POST', {});
 	});
 
@@ -251,7 +251,7 @@ describe('Mastodon gateway against real Misskey HTTP and streaming APIs', () => 
 		const body = { status: '@gateway_bob only one direct write', visibility: 'direct' };
 		const requests = await Promise.all([request('/api/v1/statuses', aliceToken, 'POST', body, { 'idempotency-key': 'parallel-direct' }), request('/api/v1/statuses', aliceToken, 'POST', body, { 'idempotency-key': 'parallel-direct' })]);
 		assert.ok(requests.some(item => item.status === 200)); assert.ok(requests.every(item => [200, 409].includes(item.status)));
-		const directNotes = await api('users/notes', { userId: alice.id, limit: 100 }, alice); assert.equal(directNotes.body.filter(note => note.text === body.status).length, 1);
+		const directNotes = await api('notes/direct-messages', { userId: bob.id, limit: 100 }, alice); assert.equal(directNotes.body.filter((note: Json) => note.text === body.status).length, 1);
 		const root = await ok('/api/v1/statuses', aliceToken, 'POST', { status: 'context root' });
 		const child = await ok('/api/v1/statuses', bobToken, 'POST', { status: 'context reply', in_reply_to_id: root.id });
 		const grandchild = await ok('/api/v1/statuses', aliceToken, 'POST', { status: 'context nested reply', in_reply_to_id: child.id });

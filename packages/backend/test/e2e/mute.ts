@@ -52,6 +52,10 @@ describe('Mute', () => {
 	});
 
 	test('ミュートしているユーザーからメンションされても、ストリームに unreadNotification イベントが流れてこない', async () => {
+		await vi.waitFor(async () => {
+			const res = await api('i/notifications', {}, alice);
+			assert.strictEqual(res.body.some((n: { type: string; userId?: string }) => n.type === 'mention' && n.userId === bob.id), true);
+		}, waitForPushToTlOptions);
 		await api('notifications/mark-all-as-read', {}, alice);
 
 		const fired = await waitFire(alice, 'main', () => post(carol, { text: '@alice hi' }), msg => msg.type === 'unreadNotification');

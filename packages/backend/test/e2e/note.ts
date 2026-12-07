@@ -8,7 +8,7 @@ import type { Repository } from "typeorm";
 process.env.NODE_ENV = 'test';
 
 import * as assert from 'assert';
-import { describe, beforeAll, afterAll, test } from 'vitest';
+import { describe, beforeAll, afterAll, test, vi } from 'vitest';
 import { MiNote } from '@/models/Note.js';
 import { MAX_NOTE_TEXT_LENGTH } from '@/const.js';
 import { api, castAsError, initTestDb, post, role, signup, uploadFile, uploadUrl } from '../utils.js';
@@ -1023,11 +1023,13 @@ describe('Note', () => {
 		await post(bob, { text: 'partial reply', replyId: target.id });
 		await post(bob, { text: 'partial quote', renoteId: target.id });
 
-		const response = await api('notes/show-partial-bulk', { noteIds: [target.id] }, alice);
-		assert.strictEqual(response.status, 200);
-		assert.strictEqual(response.body.length, 1);
-		assert.strictEqual(response.body[0].repliesCount, 1);
-		assert.strictEqual(response.body[0].renoteCount, 1);
+		await vi.waitFor(async () => {
+			const response = await api('notes/show-partial-bulk', { noteIds: [target.id] }, alice);
+			assert.strictEqual(response.status, 200);
+			assert.strictEqual(response.body.length, 1);
+			assert.strictEqual(response.body[0].repliesCount, 1);
+			assert.strictEqual(response.body[0].renoteCount, 1);
+		}, { timeout: 3000, interval: 25 });
 	});
 
 	describe('notes/delete', () => {
@@ -1067,8 +1069,11 @@ describe('Note', () => {
 			const target = await post(alice, { text: 'renote target' });
 			const renote = await post(bob, { renoteId: target.id });
 
-			let storedTarget = await Notes.findOneByOrFail({ id: target.id });
-			assert.strictEqual(storedTarget.renoteCount, 1);
+			let storedTarget: MiNote;
+			await vi.waitFor(async () => {
+				storedTarget = await Notes.findOneByOrFail({ id: target.id });
+				assert.strictEqual(storedTarget.renoteCount, 1);
+			}, { timeout: 3000, interval: 25 });
 
 			const deleteRenote = await api('notes/delete', { noteId: renote.id }, bob);
 			assert.strictEqual(deleteRenote.status, 204);
@@ -1076,8 +1081,10 @@ describe('Note', () => {
 			assert.strictEqual(storedTarget.renoteCount, 0);
 
 			const quote = await post(bob, { text: 'quote body', renoteId: target.id });
-			storedTarget = await Notes.findOneByOrFail({ id: target.id });
-			assert.strictEqual(storedTarget.renoteCount, 1);
+			await vi.waitFor(async () => {
+				storedTarget = await Notes.findOneByOrFail({ id: target.id });
+				assert.strictEqual(storedTarget.renoteCount, 1);
+			}, { timeout: 3000, interval: 25 });
 
 			const deleteQuote = await api('notes/delete', { noteId: quote.id }, bob);
 			assert.strictEqual(deleteQuote.status, 204);
@@ -1094,10 +1101,14 @@ describe('Note', () => {
 				renoteId: renoteTarget.id,
 			});
 
-			let storedReplyTarget = await Notes.findOneByOrFail({ id: replyTarget.id });
-			let storedRenoteTarget = await Notes.findOneByOrFail({ id: renoteTarget.id });
-			assert.strictEqual(storedReplyTarget.repliesCount, 1);
-			assert.strictEqual(storedRenoteTarget.renoteCount, 1);
+			let storedReplyTarget: MiNote;
+			let storedRenoteTarget: MiNote;
+			await vi.waitFor(async () => {
+				storedReplyTarget = await Notes.findOneByOrFail({ id: replyTarget.id });
+				storedRenoteTarget = await Notes.findOneByOrFail({ id: renoteTarget.id });
+				assert.strictEqual(storedReplyTarget.repliesCount, 1);
+				assert.strictEqual(storedRenoteTarget.renoteCount, 1);
+			}, { timeout: 3000, interval: 25 });
 
 			const deleted = await api('notes/delete', { noteId: child.id }, bob);
 			assert.strictEqual(deleted.status, 204);

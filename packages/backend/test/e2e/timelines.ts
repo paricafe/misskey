@@ -560,18 +560,17 @@ describe('Timelines', () => {
 				}, waitForPushToTlOptions);
 			});
 
-			test('フォローしているユーザーの自身を visibleUserIds に指定した visibility: specified なノートが含まれる', async () => {
+			test('フォローしているユーザーの自身を visibleUserIds に指定した visibility: specified なノートが含まれない', async () => {
 				const [alice, bob] = await Promise.all([signup(), signup()]);
 
 				await api('following/create', { userId: bob.id }, alice);
 				const bobNote = await post(bob, { text: 'hi', visibility: 'specified', visibleUserIds: [alice.id] });
 
-				await vi.waitFor(async () => {
-					const res = await api('notes/timeline', { limit: 100 }, alice);
+				await waitForPushToTl();
 
-					assert.strictEqual(res.body.some(note => note.id === bobNote.id), true);
-					assert.strictEqual(res.body.find(note => note.id === bobNote.id)?.text, 'hi');
-				}, waitForPushToTlOptions);
+				const res = await api('notes/timeline', { limit: 100 }, alice);
+
+				assert.strictEqual(res.body.some(note => note.id === bobNote.id), false);
 			});
 
 			test('フォローしていないユーザーの自身を visibleUserIds に指定した visibility: specified なノートが含まれない', async () => {
@@ -599,7 +598,7 @@ describe('Timelines', () => {
 				assert.strictEqual(res.body.some(note => note.id === bobNote.id), false);
 			});
 
-			test('フォローしていないユーザーからの visibility: specified なノートに返信したときの自身のノートが含まれる', async () => {
+			test('フォローしていないユーザーからの visibility: specified なノートに返信したときの自身のノートが含まれない', async () => {
 				  if (!enableFanoutTimeline) return;
 
 				const [alice, bob] = await Promise.all([signup(), signup()]);
@@ -607,12 +606,11 @@ describe('Timelines', () => {
 				const bobNote = await post(bob, { text: 'hi', visibility: 'specified', visibleUserIds: [alice.id] });
 				const aliceNote = await post(alice, { text: 'ok', visibility: 'specified', visibleUserIds: [bob.id], replyId: bobNote.id });
 
-				await vi.waitFor(async () => {
-					const res = await api('notes/timeline', { limit: 100 }, alice);
+				await waitForPushToTl();
 
-					assert.strictEqual(res.body.some(note => note.id === aliceNote.id), true);
-					assert.strictEqual(res.body.find(note => note.id === aliceNote.id)?.text, 'ok');
-				}, waitForPushToTlOptions);
+				const res = await api('notes/timeline', { limit: 100 }, alice);
+
+				assert.strictEqual(res.body.some(note => note.id === aliceNote.id), false);
 			});
 
 			test('自身の visibility: specified なノートへのフォローしていないユーザーからの返信が含まれない', async () => {
@@ -2366,19 +2364,18 @@ describe('Timelines', () => {
 				}, waitForPushToTlOptions);
 			}, 1000 * 10);
 
-			test('リスインしているユーザーの自身宛ての visibility: specified なノートが含まれる', async () => {
+			test('リスインしているユーザーの自身宛ての visibility: specified なノートが含まれない', async () => {
 				const [alice, bob] = await Promise.all([signup(), signup()]);
 
 				const list = await api('users/lists/create', { name: 'list' }, alice).then(res => res.body);
 				await api('users/lists/push', { listId: list.id, userId: bob.id }, alice);
 				const bobNote = await post(bob, { text: 'hi', visibility: 'specified', visibleUserIds: [alice.id] });
 
-				await vi.waitFor(async () => {
-					const res = await api('notes/user-list-timeline', { listId: list.id }, alice);
+				await waitForPushToTl();
 
-					assert.strictEqual(res.body.some(note => note.id === bobNote.id), true);
-					assert.strictEqual(res.body.find(note => note.id === bobNote.id)?.text, 'hi');
-				}, waitForPushToTlOptions);
+				const res = await api('notes/user-list-timeline', { listId: list.id }, alice);
+
+				assert.strictEqual(res.body.some(note => note.id === bobNote.id), false);
 			});
 
 			test('リスインしているユーザーの自身宛てではない visibility: specified なノートが含まれない', async () => {

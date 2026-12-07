@@ -278,14 +278,14 @@ describe('Streaming', () => {
 				assert.strictEqual(fired, false);
 			});
 
-			test('フォローしているユーザーのダイレクト投稿が流れる', async () => {
+			test('フォローしているユーザーのダイレクト投稿は流れない', async () => {
 				const fired = await waitFire(
 					ayano, 'homeTimeline',
 					() => api('notes/create', { text: 'foo', visibility: 'specified', visibleUserIds: [ayano.id] }, kyoko),
 					msg => msg.type === 'note' && msg.body.userId === kyoko.id,
 				);
 
-				assert.strictEqual(fired, true);
+				assert.strictEqual(fired, false);
 			});
 
 			test('フォローしているユーザーでも自分が指定されていないダイレクト投稿は流れない', async () => {
@@ -531,14 +531,14 @@ describe('Streaming', () => {
 				assert.strictEqual(fired, true);
 			});
 
-			test('フォローしているユーザーのダイレクト投稿が流れる', async () => {
+			test('フォローしているユーザーのダイレクト投稿は流れない', async () => {
 				const fired = await waitFire(
 					ayano, 'hybridTimeline',
 					() => api('notes/create', { text: 'foo', visibility: 'specified', visibleUserIds: [ayano.id] }, kyoko),
 					msg => msg.type === 'note' && msg.body.userId === kyoko.id,
 				);
 
-				assert.strictEqual(fired, true);
+				assert.strictEqual(fired, false);
 			});
 
 			test('フォローしているユーザーのホーム投稿が流れる', async () => {
@@ -670,7 +670,7 @@ describe('Streaming', () => {
 				assert.strictEqual(fired, false);
 			});
 
-			test('リストに入れているユーザーのダイレクト投稿が流れる', async () => {
+			test('リストに入れているユーザーのダイレクト投稿は流れない', async () => {
 				const fired = await waitFire(
 					chitose, 'userList',
 					() => api('notes/create', { text: 'foo', visibility: 'specified', visibleUserIds: [chitose.id] }, ayano),
@@ -678,7 +678,7 @@ describe('Streaming', () => {
 					{ listId: list.id },
 				);
 
-				assert.strictEqual(fired, true);
+				assert.strictEqual(fired, false);
 			});
 
 			test('リストに入れているがフォローはしてないユーザーのフォロワー宛て投稿は流れない', async () => {

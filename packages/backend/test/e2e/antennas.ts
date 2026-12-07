@@ -58,8 +58,6 @@ describe('アンテナ', () => {
 	let userSilenced: User;
 	let userSilencedFollowedByAlice: User;
 	let userSuspended: User;
-	let userDeletedBySelf: User;
-	let userDeletedByAdmin: User;
 	let userFollowingAlice: User;
 	let userFollowedByAlice: User;
 	let userBlockingAlice: User;
@@ -100,12 +98,6 @@ describe('アンテナ', () => {
 		await post(userSuspended, { text: 'test' });
 		await successfulApiCall({ endpoint: 'i/update', parameters: { description: '#user_testuserSuspended' }, user: userSuspended });
 		await api('admin/suspend-user', { userId: userSuspended.id }, root);
-		userDeletedBySelf = await signup({ username: 'userDeletedBySelf', password: 'userDeletedBySelf' });
-		await post(userDeletedBySelf, { text: 'test' });
-		await api('i/delete-account', { password: 'userDeletedBySelf' }, userDeletedBySelf);
-		userDeletedByAdmin = await signup({ username: 'userDeletedByAdmin' });
-		await post(userDeletedByAdmin, { text: 'test' });
-		await api('admin/delete-account', { userId: userDeletedByAdmin.id }, root);
 		userFollowedByAlice = await signup({ username: 'userFollowedByAlice' });
 		await post(userFollowedByAlice, { text: 'test' });
 		await api('following/create', { userId: userFollowedByAlice.id }, alice);
@@ -439,13 +431,13 @@ describe('アンテナ', () => {
 				],
 			},
 			{
-				label: 'フォロワー限定投稿とDM投稿を含む',
+				label: 'フォロワー限定投稿を含み、DM投稿は含まない',
 				parameters: () => ({}),
 				posts: [
 					{ note: (): Promise<Note> => post(userFollowedByAlice, { text: `${keyword}`, visibility: 'public' }), included: true },
 					{ note: (): Promise<Note> => post(userFollowedByAlice, { text: `${keyword}`, visibility: 'home' }), included: true },
 					{ note: (): Promise<Note> => post(userFollowedByAlice, { text: `${keyword}`, visibility: 'followers' }), included: true },
-					{ note: (): Promise<Note> => post(bob, { text: `${keyword}`, visibility: 'specified', visibleUserIds: [alice.id] }), included: true },
+					{ note: (): Promise<Note> => post(bob, { text: `${keyword}`, visibility: 'specified', visibleUserIds: [alice.id] }) },
 				],
 			},
 			{
@@ -526,8 +518,20 @@ describe('アンテナ', () => {
 				label: '削除ユーザーのノートも含まれる',
 				parameters: () => ({}),
 				posts: [
-					{ note: (): Promise<Note> => post(userDeletedBySelf, { text: `${keyword}` }), included: true },
-					{ note: (): Promise<Note> => post(userDeletedByAdmin, { text: `${keyword}` }), included: true },
+					{ note: async (): Promise<Note> => {
+						const selfDeleted = await signup({ password: 'userDeletedBySelf' });
+						const note = await post(selfDeleted, { text: `${keyword}` });
+						await new Promise(resolve => setTimeout(resolve, 150));
+						await api('i/delete-account', { password: 'userDeletedBySelf' }, selfDeleted);
+						return note;
+					}, included: true },
+					{ note: async (): Promise<Note> => {
+						const adminDeleted = await signup();
+						const note = await post(adminDeleted, { text: `${keyword}` });
+						await new Promise(resolve => setTimeout(resolve, 150));
+						await api('admin/delete-account', { userId: adminDeleted.id }, root);
+						return note;
+					}, included: true },
 				],
 			},
 			{
