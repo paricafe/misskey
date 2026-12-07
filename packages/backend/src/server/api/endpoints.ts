@@ -46,12 +46,14 @@ export interface IEndpoint {
 	create?: EndpointDef['create'];
 }
 
-const endpoints: IEndpoint[] = Object.entries(endpointRegistry).map(([name, ep]) => ({
-	name,
-	meta: ep.meta ?? {},
-	params: ep.paramDef,
-	create: ep.create,
-}));
+const endpoints: IEndpoint[] = Object.entries(endpointRegistry)
+	.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+	.map(([name, ep]) => ({
+		name,
+		meta: ep.meta ?? {},
+		params: ep.paramDef,
+		create: ep.create,
+	}));
 
 // eslint-disable-next-line import/no-default-export
 export default endpoints;

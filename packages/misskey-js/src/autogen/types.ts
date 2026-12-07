@@ -6171,14 +6171,6 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
-                    /** @default 10 */
-                    limit?: number;
-                    /** Format: misskey:id */
-                    sinceId?: string;
-                    /** Format: misskey:id */
-                    untilId?: string;
-                    sinceDate?: number;
-                    untilDate?: number;
                     /** @default null */
                     state?: string | null;
                     /**
@@ -6191,6 +6183,14 @@ export interface operations {
                      * @enum {string}
                      */
                     targetUserOrigin?: 'combined' | 'local' | 'remote';
+                    /** @default 10 */
+                    limit?: number;
+                    /** Format: misskey:id */
+                    sinceId?: string;
+                    /** Format: misskey:id */
+                    untilId?: string;
+                    sinceDate?: number;
+                    untilDate?: number;
                 };
             };
         };
@@ -6613,6 +6613,8 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    /** @default null */
+                    publishing?: boolean | null;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -6621,8 +6623,6 @@ export interface operations {
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default null */
-                    publishing?: boolean | null;
                 };
             };
         };
@@ -6926,6 +6926,13 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    /** Format: misskey:id */
+                    userId?: string | null;
+                    /**
+                     * @default active
+                     * @enum {string}
+                     */
+                    status?: 'all' | 'active' | 'archived';
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -6934,13 +6941,6 @@ export interface operations {
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** Format: misskey:id */
-                    userId?: string | null;
-                    /**
-                     * @default active
-                     * @enum {string}
-                     */
-                    status?: 'all' | 'active' | 'archived';
                 };
             };
         };
@@ -7312,6 +7312,8 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    /** Format: misskey:id */
+                    userId?: string | null;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -7320,8 +7322,6 @@ export interface operations {
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** Format: misskey:id */
-                    userId?: string | null;
                 };
             };
         };
@@ -7913,14 +7913,6 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
-                    /** @default 10 */
-                    limit?: number;
-                    /** Format: misskey:id */
-                    sinceId?: string;
-                    /** Format: misskey:id */
-                    untilId?: string;
-                    sinceDate?: number;
-                    untilDate?: number;
                     /** Format: misskey:id */
                     userId?: string | null;
                     type?: string | null;
@@ -7934,6 +7926,14 @@ export interface operations {
                      * @default null
                      */
                     hostname?: string | null;
+                    /** @default 10 */
+                    limit?: number;
+                    /** Format: misskey:id */
+                    sinceId?: string;
+                    /** Format: misskey:id */
+                    untilId?: string;
+                    sinceDate?: number;
+                    untilDate?: number;
                 };
             };
         };
@@ -11735,14 +11735,14 @@ export interface operations {
                 'application/json': {
                     /** Format: misskey:id */
                     roleId: string;
+                    /** @default 10 */
+                    limit?: number;
                     /** Format: misskey:id */
                     sinceId?: string;
                     /** Format: misskey:id */
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default 10 */
-                    limit?: number;
                 };
             };
         };
@@ -11961,6 +11961,10 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    type?: string | null;
+                    /** Format: misskey:id */
+                    userId?: string | null;
+                    search?: string | null;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -11969,10 +11973,6 @@ export interface operations {
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    type?: string | null;
-                    /** Format: misskey:id */
-                    userId?: string | null;
-                    search?: string | null;
                 };
             };
         };
@@ -13514,6 +13514,8 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    /** @default true */
+                    isActive?: boolean;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -13522,8 +13524,6 @@ export interface operations {
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default true */
-                    isActive?: boolean;
                 };
             };
         };
@@ -15329,14 +15329,14 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    /** @default 5 */
+                    limit?: number;
                     /** Format: misskey:id */
                     sinceId?: string;
                     /** Format: misskey:id */
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default 5 */
-                    limit?: number;
                 };
             };
         };
@@ -15645,14 +15645,14 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    /** @default 5 */
+                    limit?: number;
                     /** Format: misskey:id */
                     sinceId?: string;
                     /** Format: misskey:id */
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default 5 */
-                    limit?: number;
                 };
             };
         };
@@ -15723,14 +15723,14 @@ export interface operations {
                      * @enum {string}
                      */
                     type?: 'nameAndDescription' | 'nameOnly';
+                    /** @default 5 */
+                    limit?: number;
                     /** Format: misskey:id */
                     sinceId?: string;
                     /** Format: misskey:id */
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default 5 */
-                    limit?: number;
                 };
             };
         };
@@ -15863,6 +15863,8 @@ export interface operations {
                 'application/json': {
                     /** Format: misskey:id */
                     channelId: string;
+                    /** @default false */
+                    allowPartial?: boolean;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -15871,8 +15873,6 @@ export interface operations {
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default false */
-                    allowPartial?: boolean;
                 };
             };
         };
@@ -17507,6 +17507,8 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    /** Format: misskey:id */
+                    roomId: string;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -17515,8 +17517,6 @@ export interface operations {
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** Format: misskey:id */
-                    roomId: string;
                 };
             };
         };
@@ -17782,6 +17782,8 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    /** Format: misskey:id */
+                    userId: string;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -17790,8 +17792,6 @@ export interface operations {
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** Format: misskey:id */
-                    userId: string;
                 };
             };
         };
@@ -19277,6 +19277,7 @@ export interface operations {
                 'application/json': {
                     /** Format: misskey:id */
                     clipId: string;
+                    search?: string | null;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -19285,7 +19286,6 @@ export interface operations {
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    search?: string | null;
                 };
             };
         };
@@ -19674,14 +19674,6 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
-                    /** @default 10 */
-                    limit?: number;
-                    /** Format: misskey:id */
-                    sinceId?: string;
-                    /** Format: misskey:id */
-                    untilId?: string;
-                    sinceDate?: number;
-                    untilDate?: number;
                     /**
                      * Format: misskey:id
                      * @default null
@@ -19690,6 +19682,14 @@ export interface operations {
                     type?: string | null;
                     /** @enum {string|null} */
                     sort?: '+createdAt' | '-createdAt' | '+name' | '-name' | '+size' | '-size' | null;
+                    /** @default 10 */
+                    limit?: number;
+                    /** Format: misskey:id */
+                    sinceId?: string;
+                    /** Format: misskey:id */
+                    untilId?: string;
+                    sinceDate?: number;
+                    untilDate?: number;
                 };
             };
         };
@@ -19755,15 +19755,15 @@ export interface operations {
             content: {
                 'application/json': {
                     /** Format: misskey:id */
+                    fileId: string;
+                    /** @default 10 */
+                    limit?: number;
+                    /** Format: misskey:id */
                     sinceId?: string;
                     /** Format: misskey:id */
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default 10 */
-                    limit?: number;
-                    /** Format: misskey:id */
-                    fileId: string;
                 };
             };
         };
@@ -19829,15 +19829,15 @@ export interface operations {
             content: {
                 'application/json': {
                     /** Format: misskey:id */
+                    fileId: string;
+                    /** @default 10 */
+                    limit?: number;
+                    /** Format: misskey:id */
                     sinceId?: string;
                     /** Format: misskey:id */
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default 10 */
-                    limit?: number;
-                    /** Format: misskey:id */
-                    fileId: string;
                 };
             };
         };
@@ -20543,6 +20543,11 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    /**
+                     * Format: misskey:id
+                     * @default null
+                     */
+                    folderId?: string | null;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -20551,11 +20556,6 @@ export interface operations {
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /**
-                     * Format: misskey:id
-                     * @default null
-                     */
-                    folderId?: string | null;
                 };
             };
         };
@@ -20965,6 +20965,7 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    type?: string;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -20973,7 +20974,6 @@ export interface operations {
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    type?: string;
                 };
             };
         };
@@ -21430,14 +21430,14 @@ export interface operations {
             content: {
                 'application/json': {
                     host: string;
+                    /** @default 10 */
+                    limit?: number;
                     /** Format: misskey:id */
                     sinceId?: string;
                     /** Format: misskey:id */
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default 10 */
-                    limit?: number;
                 };
             };
         };
@@ -21503,14 +21503,14 @@ export interface operations {
             content: {
                 'application/json': {
                     host: string;
+                    /** @default 10 */
+                    limit?: number;
                     /** Format: misskey:id */
                     sinceId?: string;
                     /** Format: misskey:id */
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default 10 */
-                    limit?: number;
                 };
             };
         };
@@ -21869,14 +21869,14 @@ export interface operations {
             content: {
                 'application/json': {
                     host: string;
+                    /** @default 10 */
+                    limit?: number;
                     /** Format: misskey:id */
                     sinceId?: string;
                     /** Format: misskey:id */
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default 10 */
-                    limit?: number;
                 };
             };
         };
@@ -22489,6 +22489,7 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    search?: string | null;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -22497,7 +22498,6 @@ export interface operations {
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    search?: string | null;
                 };
             };
         };
@@ -22567,14 +22567,14 @@ export interface operations {
             content: {
                 'application/json': {
                     query: string;
+                    /** @default 5 */
+                    limit?: number;
                     /** Format: misskey:id */
                     sinceId?: string;
                     /** Format: misskey:id */
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default 5 */
-                    limit?: number;
                 };
             };
         };
@@ -23074,14 +23074,14 @@ export interface operations {
                 'application/json': {
                     /** @default false */
                     notification?: boolean;
+                    /** @default 10 */
+                    limit?: number;
                     /** Format: misskey:id */
                     sinceId?: string;
                     /** Format: misskey:id */
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default 10 */
-                    limit?: number;
                 };
             };
         };
@@ -23275,14 +23275,14 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    /** @default 10 */
+                    limit?: number;
                     /** Format: misskey:id */
                     sinceId?: string;
                     /** Format: misskey:id */
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default 10 */
-                    limit?: number;
                 };
             };
         };
@@ -23415,14 +23415,14 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    /** @default 10 */
+                    limit?: number;
                     /** Format: misskey:id */
                     sinceId?: string;
                     /** Format: misskey:id */
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default 10 */
-                    limit?: number;
                 };
             };
         };
@@ -26980,6 +26980,10 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    /** @default true */
+                    markAsRead?: boolean;
+                    includeTypes?: ('note' | 'follow' | 'mention' | 'reply' | 'renote' | 'quote' | 'reaction' | 'pollEnded' | 'scheduledNotePosted' | 'scheduledNotePostFailed' | 'receiveFollowRequest' | 'followRequestAccepted' | 'roleAssigned' | 'chatRoomInvitationReceived' | 'achievementEarned' | 'exportCompleted' | 'login' | 'createToken' | 'app' | 'test' | 'pollVote' | 'groupInvited')[];
+                    excludeTypes?: ('note' | 'follow' | 'mention' | 'reply' | 'renote' | 'quote' | 'reaction' | 'pollEnded' | 'scheduledNotePosted' | 'scheduledNotePostFailed' | 'receiveFollowRequest' | 'followRequestAccepted' | 'roleAssigned' | 'chatRoomInvitationReceived' | 'achievementEarned' | 'exportCompleted' | 'login' | 'createToken' | 'app' | 'test' | 'pollVote' | 'groupInvited')[];
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -26988,10 +26992,6 @@ export interface operations {
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default true */
-                    markAsRead?: boolean;
-                    includeTypes?: ('note' | 'follow' | 'mention' | 'reply' | 'renote' | 'quote' | 'reaction' | 'pollEnded' | 'scheduledNotePosted' | 'scheduledNotePostFailed' | 'receiveFollowRequest' | 'followRequestAccepted' | 'roleAssigned' | 'chatRoomInvitationReceived' | 'achievementEarned' | 'exportCompleted' | 'login' | 'createToken' | 'app' | 'test' | 'pollVote' | 'groupInvited')[];
-                    excludeTypes?: ('note' | 'follow' | 'mention' | 'reply' | 'renote' | 'quote' | 'reaction' | 'pollEnded' | 'scheduledNotePosted' | 'scheduledNotePostFailed' | 'receiveFollowRequest' | 'followRequestAccepted' | 'roleAssigned' | 'chatRoomInvitationReceived' | 'achievementEarned' | 'exportCompleted' | 'login' | 'createToken' | 'app' | 'test' | 'pollVote' | 'groupInvited')[];
                 };
             };
         };
@@ -27065,6 +27065,10 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    /** @default true */
+                    markAsRead?: boolean;
+                    includeTypes?: ('note' | 'follow' | 'mention' | 'reply' | 'renote' | 'quote' | 'reaction' | 'pollEnded' | 'scheduledNotePosted' | 'scheduledNotePostFailed' | 'receiveFollowRequest' | 'followRequestAccepted' | 'roleAssigned' | 'chatRoomInvitationReceived' | 'achievementEarned' | 'exportCompleted' | 'login' | 'createToken' | 'app' | 'test' | 'pollVote' | 'groupInvited')[];
+                    excludeTypes?: ('note' | 'follow' | 'mention' | 'reply' | 'renote' | 'quote' | 'reaction' | 'pollEnded' | 'scheduledNotePosted' | 'scheduledNotePostFailed' | 'receiveFollowRequest' | 'followRequestAccepted' | 'roleAssigned' | 'chatRoomInvitationReceived' | 'achievementEarned' | 'exportCompleted' | 'login' | 'createToken' | 'app' | 'test' | 'pollVote' | 'groupInvited')[];
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -27073,10 +27077,6 @@ export interface operations {
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default true */
-                    markAsRead?: boolean;
-                    includeTypes?: ('note' | 'follow' | 'mention' | 'reply' | 'renote' | 'quote' | 'reaction' | 'pollEnded' | 'scheduledNotePosted' | 'scheduledNotePostFailed' | 'receiveFollowRequest' | 'followRequestAccepted' | 'roleAssigned' | 'chatRoomInvitationReceived' | 'achievementEarned' | 'exportCompleted' | 'login' | 'createToken' | 'app' | 'test' | 'pollVote' | 'groupInvited')[];
-                    excludeTypes?: ('note' | 'follow' | 'mention' | 'reply' | 'renote' | 'quote' | 'reaction' | 'pollEnded' | 'scheduledNotePosted' | 'scheduledNotePostFailed' | 'receiveFollowRequest' | 'followRequestAccepted' | 'roleAssigned' | 'chatRoomInvitationReceived' | 'achievementEarned' | 'exportCompleted' | 'login' | 'createToken' | 'app' | 'test' | 'pollVote' | 'groupInvited')[];
                 };
             };
         };
@@ -30443,6 +30443,7 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    scheduled?: boolean | null;
                     /** @default 30 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -30451,7 +30452,6 @@ export interface operations {
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    scheduled?: boolean | null;
                 };
             };
         };
@@ -30898,14 +30898,6 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
-                    /** @default 10 */
-                    limit?: number;
-                    /** Format: misskey:id */
-                    sinceId?: string;
-                    /** Format: misskey:id */
-                    untilId?: string;
-                    sinceDate?: number;
-                    untilDate?: number;
                     /** @default false */
                     allowPartial?: boolean;
                     /** @default true */
@@ -30920,6 +30912,14 @@ export interface operations {
                     withRenotes?: boolean;
                     /** @default false */
                     withReplies?: boolean;
+                    /** @default 10 */
+                    limit?: number;
+                    /** Format: misskey:id */
+                    sinceId?: string;
+                    /** Format: misskey:id */
+                    untilId?: string;
+                    sinceDate?: number;
+                    untilDate?: number;
                 };
             };
         };
@@ -30990,14 +30990,14 @@ export interface operations {
                     withRenotes?: boolean;
                     /** @default false */
                     withReplies?: boolean;
+                    /** @default false */
+                    allowPartial?: boolean;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
                     sinceId?: string;
                     /** Format: misskey:id */
                     untilId?: string;
-                    /** @default false */
-                    allowPartial?: boolean;
                     sinceDate?: number;
                     untilDate?: number;
                 };
@@ -31066,6 +31066,7 @@ export interface operations {
                 'application/json': {
                     /** @default false */
                     following?: boolean;
+                    visibility?: string;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -31074,7 +31075,6 @@ export interface operations {
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    visibility?: string;
                 };
             };
         };
@@ -31568,14 +31568,14 @@ export interface operations {
                 'application/json': {
                     /** Format: misskey:id */
                     noteId: string;
+                    /** @default 10 */
+                    limit?: number;
                     /** Format: misskey:id */
                     sinceId?: string;
                     /** Format: misskey:id */
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default 10 */
-                    limit?: number;
                 };
             };
         };
@@ -31643,14 +31643,6 @@ export interface operations {
                     query: string;
                     rangeStartAt?: number | null;
                     rangeEndAt?: number | null;
-                    /** Format: misskey:id */
-                    sinceId?: string;
-                    /** Format: misskey:id */
-                    untilId?: string;
-                    sinceDate?: number;
-                    untilDate?: number;
-                    /** @default 10 */
-                    limit?: number;
                     /** @default 0 */
                     offset?: number;
                     /** @description The local host is represented with `.`. */
@@ -31665,6 +31657,14 @@ export interface operations {
                      * @default null
                      */
                     channelId?: string | null;
+                    /** @default 10 */
+                    limit?: number;
+                    /** Format: misskey:id */
+                    sinceId?: string;
+                    /** Format: misskey:id */
+                    untilId?: string;
+                    sinceDate?: number;
+                    untilDate?: number;
                 };
             };
         };
@@ -31749,14 +31749,14 @@ export interface operations {
                     withFiles?: boolean;
                     /** @default null */
                     poll?: boolean | null;
+                    /** @default 10 */
+                    limit?: number;
                     /** Format: misskey:id */
                     sinceId?: string;
                     /** Format: misskey:id */
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default 10 */
-                    limit?: number;
                 };
             };
         };
@@ -32170,14 +32170,6 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
-                    /** @default 10 */
-                    limit?: number;
-                    /** Format: misskey:id */
-                    sinceId?: string;
-                    /** Format: misskey:id */
-                    untilId?: string;
-                    sinceDate?: number;
-                    untilDate?: number;
                     /** @default false */
                     allowPartial?: boolean;
                     /** @default true */
@@ -32190,6 +32182,14 @@ export interface operations {
                     withFiles?: boolean;
                     /** @default true */
                     withRenotes?: boolean;
+                    /** @default 10 */
+                    limit?: number;
+                    /** Format: misskey:id */
+                    sinceId?: string;
+                    /** Format: misskey:id */
+                    untilId?: string;
+                    sinceDate?: number;
+                    untilDate?: number;
                 };
             };
         };
@@ -32490,14 +32490,6 @@ export interface operations {
                 'application/json': {
                     /** Format: misskey:id */
                     listId: string;
-                    /** @default 10 */
-                    limit?: number;
-                    /** Format: misskey:id */
-                    sinceId?: string;
-                    /** Format: misskey:id */
-                    untilId?: string;
-                    sinceDate?: number;
-                    untilDate?: number;
                     /** @default false */
                     allowPartial?: boolean;
                     /** @default true */
@@ -32513,6 +32505,14 @@ export interface operations {
                      * @default false
                      */
                     withFiles?: boolean;
+                    /** @default 10 */
+                    limit?: number;
+                    /** Format: misskey:id */
+                    sinceId?: string;
+                    /** Format: misskey:id */
+                    untilId?: string;
+                    sinceDate?: number;
+                    untilDate?: number;
                 };
             };
         };
@@ -34093,6 +34093,8 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': {
+                    /** @default false */
+                    my?: boolean;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -34101,8 +34103,6 @@ export interface operations {
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default false */
-                    my?: boolean;
                 };
             };
         };
@@ -34700,14 +34700,14 @@ export interface operations {
                 'application/json': {
                     /** Format: misskey:id */
                     roleId: string;
+                    /** @default 10 */
+                    limit?: number;
                     /** Format: misskey:id */
                     sinceId?: string;
                     /** Format: misskey:id */
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default 10 */
-                    limit?: number;
                 };
             };
         };
@@ -35732,14 +35732,14 @@ export interface operations {
                     /** @description The local host is represented with `null`. */
                     host: string | null;
                 }) & {
+                    /** @default 10 */
+                    limit?: number;
                     /** Format: misskey:id */
                     sinceId?: string;
                     /** Format: misskey:id */
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default 10 */
-                    limit?: number;
                 };
             };
         };
@@ -35811,16 +35811,16 @@ export interface operations {
                     /** @description The local host is represented with `null`. */
                     host: string | null;
                 }) & {
+                    /** @description @deprecated use get-following-users-by-birthday instead. */
+                    birthday?: string | null;
+                    /** @default 10 */
+                    limit?: number;
                     /** Format: misskey:id */
                     sinceId?: string;
                     /** Format: misskey:id */
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default 10 */
-                    limit?: number;
-                    /** @description @deprecated use get-following-users-by-birthday instead. */
-                    birthday?: string | null;
                 };
             };
         };
@@ -36940,6 +36940,10 @@ export interface operations {
                     withRenotes?: boolean;
                     /** @default false */
                     withChannelNotes?: boolean;
+                    /** @default false */
+                    allowPartial?: boolean;
+                    /** @default false */
+                    withFiles?: boolean;
                     /** @default 10 */
                     limit?: number;
                     /** Format: misskey:id */
@@ -36948,10 +36952,6 @@ export interface operations {
                     untilId?: string;
                     sinceDate?: number;
                     untilDate?: number;
-                    /** @default false */
-                    allowPartial?: boolean;
-                    /** @default false */
-                    withFiles?: boolean;
                 };
             };
         };
@@ -37697,14 +37697,6 @@ export interface operations {
                         hostType?: 'local' | 'remote' | 'all';
                         roleIds?: string[];
                     } | null;
-                    /** Format: misskey:id */
-                    sinceId?: string;
-                    /** Format: misskey:id */
-                    untilId?: string;
-                    sinceDate?: number;
-                    untilDate?: number;
-                    /** @default 10 */
-                    limit?: number;
                     page?: number;
                     /**
                      * @default [
@@ -37712,6 +37704,14 @@ export interface operations {
                      *     ]
                      */
                     sortKeys?: ('+id' | '-id' | '+updatedAt' | '-updatedAt' | '+name' | '-name' | '+host' | '-host' | '+uri' | '-uri' | '+publicUrl' | '-publicUrl' | '+type' | '-type' | '+aliases' | '-aliases' | '+category' | '-category' | '+license' | '-license' | '+isSensitive' | '-isSensitive' | '+localOnly' | '-localOnly' | '+roleIdsThatCanBeUsedThisEmojiAsReaction' | '-roleIdsThatCanBeUsedThisEmojiAsReaction')[];
+                    /** @default 10 */
+                    limit?: number;
+                    /** Format: misskey:id */
+                    sinceId?: string;
+                    /** Format: misskey:id */
+                    untilId?: string;
+                    sinceDate?: number;
+                    untilDate?: number;
                 };
             };
         };
