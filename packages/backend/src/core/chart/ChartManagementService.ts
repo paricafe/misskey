@@ -5,7 +5,6 @@
 
 import { Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import { bindThis } from '@/decorators.js';
-import type Chart from './core.js';
 import {
 	ActiveUsersChart,
 	ApRequestChart,
@@ -62,9 +61,7 @@ export class ChartManagementService implements OnApplicationShutdown {
 
 	@bindThis
 	public async start() {
-		this.saveIntervalId = setInterval(() => {
-			void this.saveAll();
-		}, 1000 * 60 * 20);
+		this.saveIntervalId = setInterval(() => { void this.saveAll(); }, 1000 * 60 * 20);
 	}
 
 	@bindThis

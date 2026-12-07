@@ -23,10 +23,7 @@ export const DEFAULT_SENTRY_DATA_COLLECTION: SentryDataCollection = {
 	userInfo: false,
 	cookies: false,
 	urlQueryParams: false,
-	httpHeaders: {
-		request: { deny: PEER_IDENTIFYING_HEADER_SNIPPETS },
-		response: { deny: PEER_IDENTIFYING_HEADER_SNIPPETS },
-	},
+	httpHeaders: { request: { deny: PEER_IDENTIFYING_HEADER_SNIPPETS }, response: { deny: PEER_IDENTIFYING_HEADER_SNIPPETS } },
 	httpBodies: [],
 	databaseQueryData: false,
 	genAI: { inputs: false, outputs: false },
@@ -41,16 +38,14 @@ type BuildSentryIntegrationsOptions = {
 
 export function buildSentryIntegrations(options: BuildSentryIntegrationsOptions): SentryIntegrationFactory {
 	return (defaults) => {
-		const disabledIntegrations = new Set(options.disabledIntegrations ?? []);
-		const defaultIntegrationNames = new Set(defaults.map((integration) => integration.name));
-		const unknownIntegrations = [...disabledIntegrations].filter((name) => !defaultIntegrationNames.has(name));
-
-		if (unknownIntegrations.length > 0) {
-			(options.warn ?? console.warn)(`Unknown Sentry integration configured in sentryForBackend.disabledIntegrations: ${unknownIntegrations.join(', ')}`);
+		const disabled = new Set(options.disabledIntegrations ?? []);
+		const defaultNames = new Set(defaults.map(i => i.name));
+		const unknown = [...disabled].filter(name => !defaultNames.has(name));
+		if (unknown.length > 0) {
+			(options.warn ?? console.warn)(`Unknown Sentry integration configured in sentryForBackend.disabledIntegrations: ${unknown.join(', ')}`);
 		}
-
 		return [
-			...defaults.filter((integration) => !disabledIntegrations.has(integration.name)),
+			...defaults.filter(i => !disabled.has(i.name)),
 			...(options.enableNodeProfiling && options.nodeProfilingIntegration != null ? [options.nodeProfilingIntegration()] : []),
 		];
 	};
@@ -64,21 +59,14 @@ export function buildSentryNodeOptions(
 	if ('sendDefaultPii' in config.options) {
 		(warn ?? console.warn)('sentryForBackend.options.sendDefaultPii was removed in Sentry SDK v11 and is ignored. Use sentryForBackend.options.dataCollection instead (`dataCollection: {}` collects everything, as `sendDefaultPii: true` did).');
 	}
-
 	return {
 		tracePropagationTargets: [],
-
 		tracesSampleRate: 1.0,
-
 		profileSessionSampleRate: 1.0,
 		profileLifecycle: 'trace',
-
 		maxBreadcrumbs: 0,
-
 		dataCollection: DEFAULT_SENTRY_DATA_COLLECTION,
-
 		...config.options,
-
 		integrations: buildSentryIntegrations({
 			disabledIntegrations: config.disabledIntegrations,
 			enableNodeProfiling: config.enableNodeProfiling,
@@ -89,17 +77,12 @@ export function buildSentryNodeOptions(
 }
 
 export class SentryTelemetryAdapter implements TelemetryAdapter {
-	private constructor(
-		private readonly Sentry: typeof SentryNode,
-	) {
-	}
+	private constructor(private readonly Sentry: typeof SentryNode) {}
 
 	public static async create(config: SentryBackendConfig, warn?: (message: string) => void): Promise<SentryTelemetryAdapter> {
 		const Sentry = await import('@sentry/node');
 		const { nodeProfilingIntegration } = await import('@sentry/profiling-node');
-
 		Sentry.init(buildSentryNodeOptions(config, nodeProfilingIntegration, warn));
-
 		return new SentryTelemetryAdapter(Sentry);
 	}
 
@@ -112,10 +95,9 @@ export class SentryTelemetryAdapter implements TelemetryAdapter {
 	}
 
 	public getActiveTraceContext(): LogTraceContext | undefined {
-		const activeSpan = this.Sentry.getActiveSpan();
-		if (activeSpan == null) return undefined;
-
-		const { traceId, spanId, traceFlags } = activeSpan.spanContext();
+		const span = this.Sentry.getActiveSpan();
+		if (span == null) return undefined;
+		const { traceId, spanId, traceFlags } = span.spanContext();
 		return { traceId, spanId, traceFlags };
 	}
 

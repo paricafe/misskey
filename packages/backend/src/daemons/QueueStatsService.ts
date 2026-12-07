@@ -21,66 +21,34 @@ const interval = 10000;
 export class QueueStatsService implements OnApplicationShutdown {
 	private intervalId: NodeJS.Timeout;
 
-	constructor(
-		@Inject(DI.config)
-		private config: Config,
-
-		private queueService: QueueService,
-	) {
-	}
+	constructor(@Inject(DI.config) private config: Config, private queueService: QueueService) {}
 
 	@bindThis
 	public start(): void {
 		const log = [] as any[];
-
-		ev.on('requestQueueStatsLog', x => {
-			ev.emit(`queueStatsLog:${x.id}`, log.slice(0, x.length ?? 50));
-		});
+		ev.on('requestQueueStatsLog', x => { ev.emit(`queueStatsLog:${x.id}`, log.slice(0, x.length ?? 50)); });
 
 		let activeDeliverJobs = 0;
 		let activeInboxJobs = 0;
-
-		const deliverQueueEvents = new Bull.QueueEvents(QUEUE.DELIVER, baseQueueOptions(this.config, QUEUE.DELIVER));
-		const inboxQueueEvents = new Bull.QueueEvents(QUEUE.INBOX, baseQueueOptions(this.config, QUEUE.INBOX));
-
-		deliverQueueEvents.on('active', () => {
-			activeDeliverJobs++;
-		});
-
-		inboxQueueEvents.on('active', () => {
-			activeInboxJobs++;
-		});
+		new Bull.QueueEvents(QUEUE.DELIVER, baseQueueOptions(this.config, QUEUE.DELIVER)).on('active', () => { activeDeliverJobs++; });
+		new Bull.QueueEvents(QUEUE.INBOX, baseQueueOptions(this.config, QUEUE.INBOX)).on('active', () => { activeInboxJobs++; });
 
 		const tick = async () => {
-			const deliverJobCounts = await this.queueService.deliverQueue.getJobCounts();
-			const inboxJobCounts = await this.queueService.inboxQueue.getJobCounts();
-
+			const [deliver, inbox] = await Promise.all([
+				this.queueService.deliverQueue.getJobCounts(),
+				this.queueService.inboxQueue.getJobCounts(),
+			]);
 			const stats = {
-				deliver: {
-					activeSincePrevTick: activeDeliverJobs,
-					active: deliverJobCounts.active,
-					waiting: deliverJobCounts.waiting,
-					delayed: deliverJobCounts.delayed,
-				},
-				inbox: {
-					activeSincePrevTick: activeInboxJobs,
-					active: inboxJobCounts.active,
-					waiting: inboxJobCounts.waiting,
-					delayed: inboxJobCounts.delayed,
-				},
+				deliver: { activeSincePrevTick: activeDeliverJobs, active: deliver.active, waiting: deliver.waiting, delayed: deliver.delayed },
+				inbox: { activeSincePrevTick: activeInboxJobs, active: inbox.active, waiting: inbox.waiting, delayed: inbox.delayed },
 			};
-
 			ev.emit('queueStats', stats);
-
 			log.unshift(stats);
 			if (log.length > 200) log.pop();
-
 			activeDeliverJobs = 0;
 			activeInboxJobs = 0;
 		};
-
 		tick();
-
 		this.intervalId = setInterval(tick, interval);
 	}
 
@@ -90,7 +58,7 @@ export class QueueStatsService implements OnApplicationShutdown {
 	}
 
 	@bindThis
-	public onApplicationShutdown(signal?: string | undefined): void {
+	public onApplicationShutdown(_signal?: string): void {
 		this.dispose();
 	}
 }

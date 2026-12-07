@@ -22,20 +22,13 @@ export async function initTelemetry(config: Config): Promise<void> {
 }
 
 export function captureMessage(message: string, opts: TelemetryCaptureMessageOptions): void {
-	for (const adapter of adapters) {
-		adapter.captureMessage(message, opts);
-	}
+	for (const adapter of adapters) adapter.captureMessage(message, opts);
 }
 
 export function startSpan<T>(name: string, fn: () => T): T {
 	if (adapters.length === 0) return fn();
 	if (adapters.length === 1) return adapters[0].startSpan(name, fn);
-
-	const wrapped = adapters.reduceRight<() => T>(
-		(inner, adapter) => () => adapter.startSpan(name, inner),
-		fn,
-	);
-	return wrapped();
+	return adapters.reduceRight<() => T>((inner, adapter) => () => adapter.startSpan(name, inner), fn)();
 }
 
 export async function shutdownTelemetry(): Promise<void> {

@@ -22,88 +22,43 @@ const round = (num: number) => Math.round(num * 10) / 10;
 export class ServerStatsService implements OnApplicationShutdown {
 	private intervalId: NodeJS.Timeout | null = null;
 
-	constructor(
-		@Inject(DI.meta)
-		private meta: MiMeta,
-	) {
-	}
+	constructor(@Inject(DI.meta) private meta: MiMeta) {}
 
 	@bindThis
 	public async start(): Promise<void> {
 		if (!this.meta.enableServerMachineStats) return;
-
 		const log = [] as any[];
-
-		ev.on('requestServerStatsLog', x => {
-			ev.emit(`serverStatsLog:${x.id}`, log.slice(0, x.length));
-		});
+		ev.on('requestServerStatsLog', x => { ev.emit(`serverStatsLog:${x.id}`, log.slice(0, x.length)); });
 
 		const tick = async () => {
-			const cpu = await cpuUsage();
-			const memStats = await mem();
-			const netStats = await net();
-			const fsStats = await fs();
-
+			const si = await import('systeminformation');
+			const [cpu, memStats, iface, fsStats] = await Promise.all([
+				new Promise<number>(res => osUtils.cpuUsage(res)),
+				si.mem(),
+				si.networkInterfaceDefault().then(i => si.networkStats(i)).then(d => d[0]),
+				si.disksIO().catch(() => ({ rIO_sec: 0, wIO_sec: 0 })),
+			]);
 			const stats = {
 				cpu: roundCpu(cpu),
-				mem: {
-					used: round(memStats.total - memStats.available),
-					active: round(memStats.active),
-				},
-				net: {
-					rx: round(Math.max(0, netStats.rx_sec)),
-					tx: round(Math.max(0, netStats.tx_sec)),
-				},
-				fs: {
-					r: round(Math.max(0, fsStats.rIO_sec ?? 0)),
-					w: round(Math.max(0, fsStats.wIO_sec ?? 0)),
-				},
+				mem: { used: round(memStats.total - memStats.available), active: round(memStats.active) },
+				net: { rx: round(Math.max(0, iface.rx_sec)), tx: round(Math.max(0, iface.tx_sec)) },
+				fs: { r: round(Math.max(0, fsStats.rIO_sec ?? 0)), w: round(Math.max(0, fsStats.wIO_sec ?? 0)) },
 			};
 			ev.emit('serverStats', stats);
 			log.unshift(stats);
 			if (log.length > 200) log.pop();
 		};
-
 		tick();
-
 		this.intervalId = setInterval(tick, interval);
 	}
 
 	@bindThis
 	public dispose(): void {
-		if (this.intervalId) {
-			clearInterval(this.intervalId);
-		}
+		if (this.intervalId) clearInterval(this.intervalId);
 	}
 
 	@bindThis
-	public onApplicationShutdown(signal?: string | undefined): void {
+	public onApplicationShutdown(_signal?: string): void {
 		this.dispose();
 	}
-}
-
-function cpuUsage(): Promise<number> {
-	return new Promise((res, rej) => {
-		osUtils.cpuUsage((cpuUsage) => {
-			res(cpuUsage);
-		});
-	});
-}
-
-async function mem() {
-	const si = await import('systeminformation');
-	const data = await si.mem();
-	return data;
-}
-
-async function net() {
-	const si = await import('systeminformation');
-	const iface = await si.networkInterfaceDefault();
-	const data = await si.networkStats(iface);
-	return data[0];
-}
-
-async function fs() {
-	const si = await import('systeminformation');
-	return await si.disksIO().catch(() => ({ rIO_sec: 0, wIO_sec: 0 }));
 }

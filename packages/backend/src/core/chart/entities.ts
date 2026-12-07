@@ -166,41 +166,25 @@ export const testIntersectionSchema = {
 	'aAndB': { intersection: ['a', 'b'] },
 } as const;
 
-const federationEntity = Chart.schemaToEntity('federation', federationSchema);
-const notesEntity = Chart.schemaToEntity('notes', notesSchema);
-const usersEntity = Chart.schemaToEntity('users', usersSchema);
-const activeUsersEntity = Chart.schemaToEntity('activeUsers', activeUsersSchema);
-const instanceEntity = Chart.schemaToEntity('instance', instanceSchema, true);
-const perUserNotesEntity = Chart.schemaToEntity('perUserNotes', perUserNotesSchema, true);
-const perUserPvEntity = Chart.schemaToEntity('perUserPv', perUserPvSchema, true);
-const driveEntity = Chart.schemaToEntity('drive', driveSchema);
-const perUserReactionsEntity = Chart.schemaToEntity('perUserReaction', perUserReactionsSchema, true);
-const perUserFollowingEntity = Chart.schemaToEntity('perUserFollowing', perUserFollowingSchema, true);
-const perUserDriveEntity = Chart.schemaToEntity('perUserDrive', perUserDriveSchema, true);
-const apRequestEntity = Chart.schemaToEntity('apRequest', apRequestSchema);
-
 export const testChartEntity = Chart.schemaToEntity('test', testSchema);
 export const testGroupedChartEntity = Chart.schemaToEntity('testGrouped', testGroupedSchema, true);
 export const testUniqueChartEntity = Chart.schemaToEntity('testUnique', testUniqueSchema);
 export const testIntersectionChartEntity = Chart.schemaToEntity('testIntersection', testIntersectionSchema);
 
 export const entities = [
-	federationEntity.hour, federationEntity.day,
-	notesEntity.hour, notesEntity.day,
-	usersEntity.hour, usersEntity.day,
-	activeUsersEntity.hour, activeUsersEntity.day,
-	instanceEntity.hour, instanceEntity.day,
-	perUserNotesEntity.hour, perUserNotesEntity.day,
-	perUserPvEntity.hour, perUserPvEntity.day,
-	driveEntity.hour, driveEntity.day,
-	perUserReactionsEntity.hour, perUserReactionsEntity.day,
-	perUserFollowingEntity.hour, perUserFollowingEntity.day,
-	perUserDriveEntity.hour, perUserDriveEntity.day,
-	apRequestEntity.hour, apRequestEntity.day,
-	...(process.env.NODE_ENV === 'test' ? [
-		testChartEntity.hour, testChartEntity.day,
-		testGroupedChartEntity.hour, testGroupedChartEntity.day,
-		testUniqueChartEntity.hour, testUniqueChartEntity.day,
-		testIntersectionChartEntity.hour, testIntersectionChartEntity.day,
-	] : []),
-];
+	Chart.schemaToEntity('federation', federationSchema),
+	Chart.schemaToEntity('notes', notesSchema),
+	Chart.schemaToEntity('users', usersSchema),
+	Chart.schemaToEntity('activeUsers', activeUsersSchema),
+	Chart.schemaToEntity('instance', instanceSchema, true),
+	Chart.schemaToEntity('perUserNotes', perUserNotesSchema, true),
+	Chart.schemaToEntity('perUserPv', perUserPvSchema, true),
+	Chart.schemaToEntity('drive', driveSchema),
+	Chart.schemaToEntity('perUserReaction', perUserReactionsSchema, true),
+	Chart.schemaToEntity('perUserFollowing', perUserFollowingSchema, true),
+	Chart.schemaToEntity('perUserDrive', perUserDriveSchema, true),
+	Chart.schemaToEntity('apRequest', apRequestSchema),
+	...(process.env.NODE_ENV === 'test'
+		? [testChartEntity, testGroupedChartEntity, testUniqueChartEntity, testIntersectionChartEntity]
+		: []),
+].flatMap(e => [e.hour, e.day]);

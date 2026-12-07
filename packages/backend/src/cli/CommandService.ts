@@ -6,21 +6,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Config } from '@/config.js';
 import { DI } from '@/di-symbols.js';
-import type Logger from '@/logger.js';
 import { bindThis } from '@/decorators.js';
 import { MetaService } from '@/core/MetaService.js';
 
 @Injectable()
 export class CommandService {
-	private logger: Logger;
-
-	constructor(
-		@Inject(DI.config)
-		private config: Config,
-
-		private metaService: MetaService,
-	) {
-	}
+	constructor(@Inject(DI.config) private config: Config, private metaService: MetaService) {}
 
 	@bindThis
 	public async ping() {
