@@ -163,6 +163,7 @@ describe('Undo / Reject が元の Follow アクティビティの ID を参照�
 		users.findOneByOrFail.mockResolvedValue({ movedToUri: null } as MiUser);
 		followings.insert.mockResolvedValue({} as never);
 		cache.userProfileCache.fetch.mockResolvedValue({ followedMessage: null } as never);
+		cache.userFollowingsCache.delete.mockResolvedValue();
 	});
 
 	describe('フォロー関係の成立', () => {

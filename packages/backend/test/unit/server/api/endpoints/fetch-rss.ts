@@ -138,7 +138,7 @@ describe('fetch-rss endpoint', () => {
 
 		const first = exec('HTTPS://EXAMPLE.COM:443/feed.xml#first');
 		const second = exec('https://example.com/feed.xml#second');
-		expect(httpRequestService.send).toHaveBeenCalledTimes(1);
+		await vi.waitFor(() => expect(httpRequestService.send).toHaveBeenCalledTimes(1));
 
 		pending.resolve(response('https://example.com/feed.xml'));
 		await expect(Promise.all([first, second])).resolves.toHaveLength(2);
@@ -150,7 +150,7 @@ describe('fetch-rss endpoint', () => {
 		httpRequestService.send.mockReturnValue(pending.promise);
 
 		const requests = Array.from({ length: 32 }, (_, i) => exec(`https://example.com/${i}.xml`));
-		expect(httpRequestService.send).toHaveBeenCalledTimes(32);
+		await vi.waitFor(() => expect(httpRequestService.send).toHaveBeenCalledTimes(32));
 		await expectApiError(exec('https://example.com/overflow.xml'), 'FETCH_RSS_UNAVAILABLE', 503);
 		expect(httpRequestService.send).toHaveBeenCalledTimes(32);
 

@@ -19,6 +19,7 @@ function setup(lists: string[][]) {
 	})]));
 	const query = {
 		where: vi.fn((_condition: string, parameters: { noteIds: string[] }) => { ids = parameters.noteIds; return query; }),
+		andWhere: vi.fn(() => query),
 		innerJoinAndSelect: vi.fn(() => query),
 		leftJoinAndSelect: vi.fn(() => query),
 		getMany: vi.fn(async () => ids.map(id => notes.get(id)!).reverse()),

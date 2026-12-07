@@ -35,15 +35,19 @@ describe('completed account deletion', () => {
 	test('invalidates the cached actor after removing its database row', async () => {
 		const { user, usersRepository, publishInternalEvent, service } = createService();
 		const userByIdCache = new MemoryKVCache<typeof user>(300_000);
+		const localUserByNativeTokenCache = new MemoryKVCache<typeof user>(300_000);
 		const localUserByIdCache = new MemoryKVCache<typeof user>(300_000);
 		const uriPersonCache = new MemoryKVCache<typeof user>(300_000);
 		userByIdCache.set(user.id, user);
 		uriPersonCache.set(user.uri, user);
 		const cache = Object.create(CacheService.prototype) as CacheService;
-		Object.assign(cache, { usersRepository, userByIdCache, localUserByIdCache, uriPersonCache });
+		Object.assign(cache, {
+			usersRepository, userByIdCache, localUserByNativeTokenCache, localUserByIdCache, uriPersonCache,
+			userProfileCache: { delete: vi.fn().mockResolvedValue(undefined) },
+		});
 		let invalidation: Promise<void> | undefined;
 		publishInternalEvent.mockImplementation((type, body) => {
-			invalidation = (cache as unknown as { onMessage(channel: string, data: string): Promise<void> }).onMessage('', JSON.stringify({ channel: 'internal', message: { type, body } }));
+			invalidation = (cache as unknown as { onInternalEvent(event: { type: string; body: unknown }): Promise<void> }).onInternalEvent({ type, body });
 		});
 		try {
 			await service.process({ data: { user: { id: user.id } } } as never);
@@ -57,6 +61,7 @@ describe('completed account deletion', () => {
 			await expect(apPerson.resolvePerson(user.uri, {} as never)).resolves.toBe(restored);
 		} finally {
 			userByIdCache.dispose();
+			localUserByNativeTokenCache.dispose();
 			localUserByIdCache.dispose();
 			uriPersonCache.dispose();
 		}

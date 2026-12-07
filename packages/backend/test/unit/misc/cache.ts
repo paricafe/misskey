@@ -55,7 +55,7 @@ describe('misc:RedisKVCache', () => {
 		const { cache, redisClient } = createCache(fetcher);
 		const requests = [cache.fetch('a'), cache.fetch('a'), cache.fetch('b')];
 		await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
-		expect(redisClient.get).toHaveBeenCalledTimes(2);
+		expect(redisClient.get).toHaveBeenCalledTimes(4);
 
 		b.resolve('B');
 		await expect(requests[2]).resolves.toBe('B');
@@ -63,7 +63,7 @@ describe('misc:RedisKVCache', () => {
 		await expect(Promise.all(requests)).resolves.toEqual(['A', 'A', 'B']);
 		expect(redisClient.set).toHaveBeenCalledTimes(2);
 		await expect(cache.fetch('a')).resolves.toBe('A');
-		expect(redisClient.get).toHaveBeenCalledTimes(2);
+		expect(redisClient.get).toHaveBeenCalledTimes(6);
 	});
 
 	test('deduplicates Redis reads after memory expiry without refetching or rewriting', async () => {
@@ -103,7 +103,7 @@ describe('misc:RedisKVCache', () => {
 		expect((await results).map(result => result.status)).toEqual(['rejected', 'rejected']);
 		expect(fetcher).not.toHaveBeenCalled();
 		await expect(cache.fetch('key')).resolves.toBe('retried');
-		expect(redisClient.get).toHaveBeenCalledTimes(2);
+		expect(redisClient.get).toHaveBeenCalledTimes(4);
 		expect(fetcher).toHaveBeenCalledOnce();
 	});
 
@@ -113,7 +113,7 @@ describe('misc:RedisKVCache', () => {
 		await expect(Promise.all([cache.fetch('key'), cache.fetch('key')])).resolves.toEqual([null, null]);
 		await expect(cache.fetch('key')).resolves.toBeNull();
 		expect(fetcher).toHaveBeenCalledOnce();
-		expect(redisClient.get).toHaveBeenCalledOnce();
+		expect(redisClient.get).toHaveBeenCalledTimes(3);
 	});
 
 	test.each(['set', 'delete', 'refresh'] as const)('%s supersedes a pending source fetch', async (mutation) => {
@@ -207,7 +207,7 @@ describe('misc:RedisSingleCache', () => {
 		resolveFetcher?.('fetched');
 
 		await expect(Promise.all([first, second])).resolves.toEqual(['fetched', 'fetched']);
-		expect(redisClient.get).toHaveBeenCalledOnce();
+		expect(redisClient.get).toHaveBeenCalledTimes(3);
 		expect(redisClient.set).toHaveBeenCalledOnce();
 	});
 

@@ -111,8 +111,8 @@ describe('SigninWithPasskeyApiService', () => {
 		vi.spyOn(webAuthnService, 'verifySignInWithPasskeyAuthentication').mockImplementation(FakeWebauthnVerify);
 
 		const dummyUser = {
-			id: uid, username: uid, usernameLower: uid.toLowerCase(), uri: null, host: null,
-		 };
+			id: uid, username: uid, usernameLower: uid.toLowerCase(), uri: null, host: null, approved: true,
+		};
 		const dummyProfile = {
 			userId: uid,
 			password: 'qwerty',
