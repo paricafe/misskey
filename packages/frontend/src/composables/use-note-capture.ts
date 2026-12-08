@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { onUnmounted, reactive } from 'vue';
+import { inject, onUnmounted, reactive, watch } from 'vue';
 import * as Misskey from 'misskey-js';
 import { EventEmitter } from 'eventemitter3';
 import { createVisibilityAwareInterval } from '@@/js/interval.js';
@@ -15,6 +15,7 @@ import { store } from '@/store.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { prefer } from '@/preferences.js';
 import { globalEvents } from '@/events.js';
+import { DI } from '@/di.js';
 
 const LOCAL_REACTION_RE = /^:(\w+):$/;
 const FE0F_RE = /\ufe0f/g;
@@ -467,7 +468,19 @@ export function useNoteCapture(props: {
 		}
 	}
 
-	subscribe();
+	const panelVisible = inject(DI.timelinePanelVisible, null);
+	if (panelVisible != null) {
+		watch(panelVisible, (visible) => {
+			if (visible) {
+				subscribe();
+			} else if (unsubscribeCapture != null) {
+				unsubscribeCapture();
+				unsubscribeCapture = null;
+			}
+		}, { immediate: true });
+	} else {
+		subscribe();
+	}
 
 	return {
 		$note,

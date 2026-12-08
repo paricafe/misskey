@@ -8,15 +8,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 	ref="viewportEl"
 	:class="$style.viewport"
 	@touchstart.passive="onTouchStart"
-	@touchmove.passive="onTouchMove"
 	@touchend.passive="onTouchEnd"
 	@touchcancel.passive="onTouchCancel"
 >
 	<div
 		ref="trackEl"
-		:class="[$style.track, { [$style.animate]: shouldAnimateTrack }]"
-		:style="{ transform: trackTransform }"
-		@transitionend="onTrackTransitionEnd"
+		:class="$style.track"
+		:style="fallbackTrackStyle"
 	>
 		<div
 			v-for="(t, index) in tabs"
@@ -31,6 +29,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				name="slide"
 				:tabKey="t.key"
 				:isActive="t.key === tab"
+				:isRevealed="t.key === tab || t.key === revealedKey"
 				:scrollEl="slideEls[t.key] ?? null"
 			></slot>
 		</div>
@@ -39,13 +38,19 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, nextTick, onDeactivated, onUnmounted, ref, shallowReactive, useTemplateRef, useCssModule, watch } from 'vue';
+import { computed, nextTick, onDeactivated, onMounted, onUnmounted, ref, shallowReactive, useCssModule, useTemplateRef, watch } from 'vue';
 import type { ComponentPublicInstance } from 'vue';
 import { isHorizontalSwipeSwiping } from '@/utility/touch.js';
 import { prefer } from '@/preferences.js';
 
 export type SwipeableTimelineTab = {
 	key: string;
+};
+
+export type TimelineSwipeHint = {
+	fromKey: string;
+	toKey: string;
+	progress: number;
 };
 
 const props = withDefaults(defineProps<{
@@ -58,12 +63,13 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
 	(ev: 'scrollChange', key: string, scrollTop: number): void;
+	(ev: 'swipeHint', hint: TimelineSwipeHint | null): void;
 }>();
 
 const tab = defineModel<string>('tab', { required: true });
 
 defineSlots<{
-	slide?: (props: { tabKey: string; isActive: boolean; scrollEl: HTMLElement | null }) => void;
+	slide?: (props: { tabKey: string; isActive: boolean; isRevealed: boolean; scrollEl: HTMLElement | null }) => void;
 }>();
 
 const style = useCssModule();
@@ -71,63 +77,162 @@ const viewportEl = useTemplateRef('viewportEl');
 const trackEl = useTemplateRef('trackEl');
 const slideEls = shallowReactive<Record<string, HTMLElement | null>>({});
 
-const DIRECTION_LOCK_PX = 10;
-const HORIZONTAL_RATIO = 1.15;
-const SWITCH_RATIO = 0.32;
-const FLICK_VELOCITY_PX_PER_MS = 0.35;
-const FLICK_MIN_DISTANCE_PX = 24;
-const EDGE_RESISTANCE = 0.28;
-const MAX_EDGE_OFFSET_RATIO = 0.25;
-const TRANSITION_FALLBACK_MS = 320;
+const DIRECTION_LOCK_PX = 8;
+const HORIZONTAL_RATIO = 1.1;
+const SWITCH_RATIO = 0.28;
+const FLICK_VELOCITY_PX_PER_SEC = 320;
+const FLICK_CANCEL_VELOCITY_PX_PER_SEC = 250;
+const FLICK_MIN_DISTANCE_PX = 18;
+const VELOCITY_WINDOW_MS = 90;
+const MAX_FLICK_VELOCITY = 3200;
+const RUBBER_BAND_COEFF = 0.55;
+const SPRING_OMEGA = 24;
+const MULTI_TAB_GLIDE_MAX_PX = 54;
+const MULTI_TAB_GLIDE_RATIO = 0.14;
 
 const activeIndex = computed(() => {
 	const idx = props.tabs.findIndex(t => t.key === tab.value);
 	return idx >= 0 ? idx : 0;
 });
 
-const isDragging = ref(false);
-const dragOffsetPx = ref(0);
-const suppressTrackTransition = ref(false);
+const settledIndex = ref(activeIndex.value);
+const revealedKey = ref<string | null>(null);
 const transitionKeepKey = ref<string | null>(null);
 const restoringKeys = new Set<string>();
 const mountedKeys = new Set<string>();
 
-let transitionFallbackTimer: number | null = null;
+let containerWidth = 0;
+let trackX = 0;
+let hasPixelTrack = false;
+let isDragging = false;
+let caughtMidSpring = false;
+let springFrame: number | null = null;
+let springToken = 0;
+let internalTabChange = false;
+let lastTrackedIndex = activeIndex.value;
+let emitHintForSpring = true;
+
 let startX: number | null = null;
 let startY: number | null = null;
-let containerWidth = 0;
+let lockOriginX = 0;
+let dragStartTrackX = 0;
+let dragAnchorIndex = 0;
 let directionLock: 'horizontal' | 'vertical' | null = null;
 let blockedByChild = false;
-let lastSampleX = 0;
-let lastSampleTime = 0;
-let prevSampleX = 0;
-let prevSampleTime = 0;
+const samples: { x: number; t: number }[] = [];
+let resizeObserver: ResizeObserver | null = null;
 
-const shouldAnimateTrack = computed(() => !isDragging.value && !suppressTrackTransition.value && prefer.r.animation.value);
+const fallbackTrackStyle = computed(() => {
+	if (hasPixelTrack) return undefined;
+	return { transform: `translate3d(${-activeIndex.value * 100}%, 0, 0)` };
+});
 
-const trackTransform = computed(() => `translate3d(calc(${-activeIndex.value * 100}% + ${dragOffsetPx.value}px), 0, 0)`);
+function setTrackDom(x: number): void {
+	trackX = x;
+	if (trackEl.value) {
+		trackEl.value.style.transform = `translate3d(${x}px, 0, 0)`;
+	}
+}
 
 function shouldMountSlide(index: number, key: string): boolean {
-	if (Math.abs(index - activeIndex.value) <= 1) return true;
+	if (Math.abs(index - settledIndex.value) <= 1) return true;
+	if (key === tab.value) return true;
+	if (revealedKey.value === key) return true;
 	if (transitionKeepKey.value === key) return true;
 	return false;
 }
 
-function clearTransitionTimer(): void {
-	if (transitionFallbackTimer != null) {
-		window.clearTimeout(transitionFallbackTimer);
-		transitionFallbackTimer = null;
+function emitHintFromTrackX(x: number, width: number): void {
+	if (width <= 0 || props.tabs.length <= 1) {
+		emit('swipeHint', null);
+		return;
+	}
+	const floatIndex = Math.max(0, Math.min(props.tabs.length - 1, -x / width));
+	const low = Math.floor(floatIndex);
+	const high = Math.min(props.tabs.length - 1, low + 1);
+	const frac = floatIndex - low;
+	if (low === high || frac < 0.002 || frac > 0.998) {
+		const exactIdx = Math.round(floatIndex);
+		const key = props.tabs[exactIdx]?.key;
+		if (key) {
+			emit('swipeHint', { fromKey: key, toKey: key, progress: 0 });
+		}
+		return;
+	}
+	const fromKey = props.tabs[low]?.key;
+	const toKey = props.tabs[high]?.key;
+	if (fromKey && toKey) {
+		emit('swipeHint', { fromKey, toKey, progress: frac });
 	}
 }
 
-function finishTransitionKeep(): void {
-	clearTransitionTimer();
-	transitionKeepKey.value = null;
+function stopSpring(): void {
+	springToken++;
+	if (springFrame != null) {
+		window.cancelAnimationFrame(springFrame);
+		springFrame = null;
+	}
 }
 
-function onTrackTransitionEnd(ev: TransitionEvent): void {
-	if (ev.target !== trackEl.value || ev.propertyName !== 'transform') return;
-	finishTransitionKeep();
+function settleNow(): void {
+	stopSpring();
+	settledIndex.value = activeIndex.value;
+	revealedKey.value = null;
+	transitionKeepKey.value = null;
+	lastTrackedIndex = activeIndex.value;
+	emit('swipeHint', null);
+}
+
+function runSpring(targetIndex: number, initialVelocityPxPerSec: number, syncHeaderHint: boolean): void {
+	stopSpring();
+	const width = containerWidth || viewportEl.value?.clientWidth || window.innerWidth || 0;
+	if (width <= 0 || !prefer.r.animation.value) {
+		if (width > 0) {
+			hasPixelTrack = true;
+			setTrackDom(-targetIndex * width);
+		}
+		settleNow();
+		return;
+	}
+
+	hasPixelTrack = true;
+	const targetX = -targetIndex * width;
+	emitHintForSpring = syncHeaderHint;
+
+	if (Math.abs(targetX - trackX) < 0.5 && Math.abs(initialVelocityPxPerSec) < 12) {
+		setTrackDom(targetX);
+		settleNow();
+		return;
+	}
+
+	const myToken = ++springToken;
+	const x0 = trackX - targetX;
+	const v0 = initialVelocityPxPerSec;
+	const b = v0 + SPRING_OMEGA * x0;
+	const startTime = performance.now();
+
+	const step = (now: number) => {
+		if (springToken !== myToken) return;
+		const t = Math.max(0, (now - startTime) / 1000);
+		const exp = Math.exp(-SPRING_OMEGA * t);
+		const disp = (x0 + b * t) * exp;
+		const v = (v0 - SPRING_OMEGA * b * t) * exp;
+		trackX = targetX + disp;
+
+		setTrackDom(trackX);
+		if (emitHintForSpring) {
+			emitHintFromTrackX(trackX, width);
+		}
+
+		if (Math.abs(disp) < 0.5 && Math.abs(v) < 12) {
+			setTrackDom(targetX);
+			settleNow();
+			return;
+		}
+		springFrame = window.requestAnimationFrame(step);
+	};
+
+	springFrame = window.requestAnimationFrame(step);
 }
 
 function restoreSlideScroll(key: string): void {
@@ -180,16 +285,49 @@ watch(
 	{ immediate: true },
 );
 
-watch(tab, (_newTab, oldTab) => {
-	if (oldTab && oldTab !== _newTab) {
-		const oldIndex = props.tabs.findIndex(t => t.key === oldTab);
-		if (oldIndex >= 0 && Math.abs(oldIndex - activeIndex.value) > 1) {
-			clearTransitionTimer();
-			transitionKeepKey.value = oldTab;
-			transitionFallbackTimer = window.setTimeout(finishTransitionKeep, TRANSITION_FALLBACK_MS);
+watch(
+	() => activeIndex.value,
+	(newIdx, oldIdx) => {
+		if (internalTabChange) {
+			internalTabChange = false;
+			lastTrackedIndex = newIdx;
+			return;
 		}
-	}
-});
+		const prevIdx = oldIdx ?? lastTrackedIndex;
+		lastTrackedIndex = newIdx;
+		if (newIdx === prevIdx) return;
+
+		const width = containerWidth || viewportEl.value?.clientWidth || 0;
+		const dist = Math.abs(newIdx - prevIdx);
+		const oldKey = props.tabs[prevIdx]?.key ?? null;
+		const newKey = props.tabs[newIdx]?.key ?? null;
+
+		if (width <= 0 || !prefer.r.animation.value) {
+			if (width > 0) {
+				hasPixelTrack = true;
+				setTrackDom(-newIdx * width);
+			}
+			settleNow();
+			return;
+		}
+
+		hasPixelTrack = true;
+		if (dist === 1) {
+			transitionKeepKey.value = oldKey;
+			revealedKey.value = newKey;
+			runSpring(newIdx, 0, true);
+		} else {
+			// Short directional nudge for multi-tab jumps so intermediate blank slots never flash by.
+			settledIndex.value = newIdx;
+			transitionKeepKey.value = null;
+			revealedKey.value = newKey;
+			const dir = Math.sign(prevIdx - newIdx);
+			const offset = dir * Math.min(width * MULTI_TAB_GLIDE_RATIO, MULTI_TAB_GLIDE_MAX_PX);
+			setTrackDom(-newIdx * width + offset);
+			runSpring(newIdx, 0, false);
+		}
+	},
+);
 
 function onSlideScroll(key: string, ev: Event): void {
 	if (restoringKeys.has(key) || !mountedKeys.has(key)) return;
@@ -222,48 +360,99 @@ function hasHorizontalConflict(target: HTMLElement | null): boolean {
 	return false;
 }
 
+function rubberBand(overshoot: number, dimension: number): number {
+	const d = Math.abs(overshoot);
+	const res = (d * RUBBER_BAND_COEFF * dimension) / (dimension + RUBBER_BAND_COEFF * d);
+	return Math.sign(overshoot) * res;
+}
+
+function clampDragTrackX(rawTrackX: number, anchorIdx: number, width: number): number {
+	const maxEdge = 0;
+	const minEdge = -(props.tabs.length - 1) * width;
+	const minForSwipe = Math.max(minEdge, -(anchorIdx + 1) * width);
+	const maxForSwipe = Math.min(maxEdge, -(anchorIdx - 1) * width);
+
+	if (rawTrackX > maxEdge) {
+		return maxEdge + rubberBand(rawTrackX - maxEdge, width);
+	}
+	if (rawTrackX < minEdge) {
+		return minEdge + rubberBand(rawTrackX - minEdge, width);
+	}
+	return Math.max(minForSwipe, Math.min(maxForSwipe, rawTrackX));
+}
+
+function pushVelocitySample(x: number, now: number): void {
+	samples.push({ x, t: now });
+	const cutoff = now - VELOCITY_WINDOW_MS;
+	while (samples.length > 2 && samples[0].t < cutoff) {
+		samples.shift();
+	}
+}
+
+function computeReleaseVelocity(endX: number, now: number): number {
+	pushVelocitySample(endX, now);
+	if (samples.length < 2) return 0;
+	const first = samples[0];
+	const last = samples[samples.length - 1];
+	const dtSec = (last.t - first.t) / 1000;
+	if (dtSec < 0.008) return 0;
+	const raw = (last.x - first.x) / dtSec;
+	return Math.max(-MAX_FLICK_VELOCITY, Math.min(MAX_FLICK_VELOCITY, raw));
+}
+
 function resetTouchTracking(): void {
 	startX = null;
 	startY = null;
 	directionLock = null;
 	blockedByChild = false;
+	samples.length = 0;
 }
 
-function computeEffectiveOffset(dx: number): number {
-	const width = containerWidth || window.innerWidth || 1;
-	const isAtFirstEdge = activeIndex.value <= 0 && dx > 0;
-	const isAtLastEdge = activeIndex.value >= props.tabs.length - 1 && dx < 0;
-	if (isAtFirstEdge || isAtLastEdge) {
-		const maxEdge = width * MAX_EDGE_OFFSET_RATIO;
-		return Math.sign(dx) * Math.min(Math.abs(dx) * EDGE_RESISTANCE, maxEdge);
+function updateRevealedDuringDrag(x: number, anchorIdx: number, width: number): void {
+	const resting = -anchorIdx * width;
+	const offset = x - resting;
+	if (offset < -2 && anchorIdx < props.tabs.length - 1) {
+		revealedKey.value = props.tabs[anchorIdx + 1]?.key ?? null;
+	} else if (offset > 2 && anchorIdx > 0) {
+		revealedKey.value = props.tabs[anchorIdx - 1]?.key ?? null;
+	} else {
+		revealedKey.value = null;
 	}
-	return Math.max(-width, Math.min(width, dx));
 }
 
 function onTouchStart(ev: TouchEvent): void {
 	if (!props.enabled || props.tabs.length <= 1 || ev.touches.length !== 1) {
+		caughtMidSpring = false;
 		resetTouchTracking();
 		return;
 	}
 	const target = ev.target instanceof HTMLElement ? ev.target : null;
 	blockedByChild = hasHorizontalConflict(target);
 	if (blockedByChild) {
+		caughtMidSpring = false;
 		resetTouchTracking();
 		return;
 	}
 
+	const width = viewportEl.value?.clientWidth || window.innerWidth || 1;
+	containerWidth = width;
+	const wasAnimating = springFrame != null;
+	caughtMidSpring = wasAnimating;
+	stopSpring();
+
 	const touch = ev.touches[0];
 	startX = touch.clientX;
 	startY = touch.clientY;
-	containerWidth = viewportEl.value?.clientWidth || window.innerWidth || 1;
+	lockOriginX = touch.clientX;
+	dragAnchorIndex = activeIndex.value;
+	hasPixelTrack = true;
+	dragStartTrackX = wasAnimating ? trackX : -dragAnchorIndex * width;
+	if (!wasAnimating) {
+		setTrackDom(dragStartTrackX);
+	}
 	directionLock = null;
-	suppressTrackTransition.value = false;
-
-	const now = performance.now();
-	lastSampleX = touch.clientX;
-	lastSampleTime = now;
-	prevSampleX = touch.clientX;
-	prevSampleTime = now;
+	samples.length = 0;
+	pushVelocitySample(touch.clientX, performance.now());
 }
 
 function onTouchMove(ev: TouchEvent): void {
@@ -272,85 +461,124 @@ function onTouchMove(ev: TouchEvent): void {
 	}
 
 	const touch = ev.touches[0];
-	const dx = touch.clientX - startX;
-	const dy = touch.clientY - startY;
+	const dxTotal = touch.clientX - startX;
+	const dyTotal = touch.clientY - startY;
 
 	if (directionLock == null) {
-		if (Math.hypot(dx, dy) < DIRECTION_LOCK_PX) return;
-		if (Math.abs(dx) > Math.abs(dy) * HORIZONTAL_RATIO) {
+		if (Math.hypot(dxTotal, dyTotal) < DIRECTION_LOCK_PX) return;
+		if (Math.abs(dxTotal) > Math.abs(dyTotal) * HORIZONTAL_RATIO) {
 			directionLock = 'horizontal';
+			caughtMidSpring = false;
+			lockOriginX = touch.clientX;
+			isDragging = true;
+			isHorizontalSwipeSwiping.value = true;
+			samples.length = 0;
+			pushVelocitySample(touch.clientX, performance.now());
 		} else {
 			directionLock = 'vertical';
+			if (caughtMidSpring) {
+				caughtMidSpring = false;
+				runSpring(activeIndex.value, 0, true);
+			}
 			return;
 		}
 	}
 
 	if (directionLock !== 'horizontal') return;
+	if (ev.cancelable) {
+		ev.preventDefault();
+	}
 
-	isDragging.value = true;
-	isHorizontalSwipeSwiping.value = true;
-	dragOffsetPx.value = computeEffectiveOffset(dx);
+	const width = containerWidth || viewportEl.value?.clientWidth || window.innerWidth || 1;
+	const dxFromLock = touch.clientX - lockOriginX;
+	const nextX = clampDragTrackX(dragStartTrackX + dxFromLock, dragAnchorIndex, width);
 
-	const now = performance.now();
-	if (now - lastSampleTime >= 16) {
-		prevSampleX = lastSampleX;
-		prevSampleTime = lastSampleTime;
-		lastSampleX = touch.clientX;
-		lastSampleTime = now;
-	} else {
-		lastSampleX = touch.clientX;
+	setTrackDom(nextX);
+	updateRevealedDuringDrag(nextX, dragAnchorIndex, width);
+	emitHintFromTrackX(nextX, width);
+	pushVelocitySample(touch.clientX, performance.now());
+}
+
+function finishCancelledDrag(): void {
+	const wasDragging = isDragging;
+	const needsSnap = wasDragging || caughtMidSpring;
+	isDragging = false;
+	caughtMidSpring = false;
+	isHorizontalSwipeSwiping.value = false;
+	resetTouchTracking();
+	if (needsSnap) {
+		runSpring(activeIndex.value, 0, true);
 	}
 }
 
-function finishDrag(nextTabKey: string | null): void {
-	const wasDragging = isDragging.value;
-	resetTouchTracking();
+function onTouchEnd(ev: TouchEvent): void {
+	const wasDragging = isDragging;
+	const wasCaught = caughtMidSpring;
+	isDragging = false;
+	caughtMidSpring = false;
 	isHorizontalSwipeSwiping.value = false;
 
-	if (!wasDragging) return;
-
-	isDragging.value = false;
-	void nextTick(() => {
-		// Commit non-dragging `.animate` transition rule before changing target transform so CSS transitions smoothly from the finger offset.
-		void trackEl.value?.offsetWidth;
-		dragOffsetPx.value = 0;
-		if (nextTabKey != null && nextTabKey !== tab.value) {
-			tab.value = nextTabKey;
-		}
-	});
-}
-
-function onTouchEnd(ev: TouchEvent): void {
-	if (!props.enabled || !isDragging.value || startX == null || ev.touches.length !== 0) {
-		if (ev.touches.length === 0) {
-			finishDrag(null);
+	if (!props.enabled || !wasDragging || ev.touches.length !== 0) {
+		resetTouchTracking();
+		if ((wasDragging || wasCaught) && ev.touches.length === 0) {
+			runSpring(activeIndex.value, 0, true);
 		}
 		return;
 	}
 
+	const width = containerWidth || viewportEl.value?.clientWidth || window.innerWidth || 1;
 	const endTouch = ev.changedTouches[0];
-	const endX = endTouch ? endTouch.clientX : lastSampleX;
-	const dx = endX - startX;
-	const width = containerWidth || window.innerWidth || 1;
-	const dt = Math.max(1, performance.now() - prevSampleTime);
-	const vx = (endX - prevSampleX) / dt;
+	const endX = endTouch ? endTouch.clientX : (samples.at(-1)?.x ?? lockOriginX);
+	const vx = computeReleaseVelocity(endX, performance.now());
+	const anchorIdx = dragAnchorIndex;
+	const restingX = -anchorIdx * width;
+	const draggedFromRest = trackX - restingX;
 
-	let targetTabKey: string | null = null;
-	if (dx > 0 && activeIndex.value > 0) {
-		if (dx > width * SWITCH_RATIO || (vx > FLICK_VELOCITY_PX_PER_MS && dx > FLICK_MIN_DISTANCE_PX)) {
-			targetTabKey = props.tabs[activeIndex.value - 1]?.key ?? null;
-		}
-	} else if (dx < 0 && activeIndex.value < props.tabs.length - 1) {
-		if (-dx > width * SWITCH_RATIO || (vx < -FLICK_VELOCITY_PX_PER_MS && -dx > FLICK_MIN_DISTANCE_PX)) {
-			targetTabKey = props.tabs[activeIndex.value + 1]?.key ?? null;
-		}
+	let targetIdx = anchorIdx;
+	if (
+		anchorIdx < props.tabs.length - 1
+		&& (
+			(draggedFromRest < -width * SWITCH_RATIO && vx <= FLICK_CANCEL_VELOCITY_PX_PER_SEC)
+			|| (vx < -FLICK_VELOCITY_PX_PER_SEC && draggedFromRest < -FLICK_MIN_DISTANCE_PX)
+		)
+	) {
+		targetIdx = anchorIdx + 1;
+	} else if (
+		anchorIdx > 0
+		&& (
+			(draggedFromRest > width * SWITCH_RATIO && vx >= -FLICK_CANCEL_VELOCITY_PX_PER_SEC)
+			|| (vx > FLICK_VELOCITY_PX_PER_SEC && draggedFromRest > FLICK_MIN_DISTANCE_PX)
+		)
+	) {
+		targetIdx = anchorIdx - 1;
 	}
 
-	finishDrag(targetTabKey);
+	resetTouchTracking();
+
+	const targetKey = props.tabs[targetIdx]?.key;
+	if (targetKey && targetKey !== tab.value) {
+		transitionKeepKey.value = props.tabs[anchorIdx]?.key ?? null;
+		revealedKey.value = targetKey;
+		internalTabChange = true;
+		tab.value = targetKey;
+	}
+	runSpring(targetIdx, vx, true);
 }
 
 function onTouchCancel(): void {
-	finishDrag(null);
+	finishCancelledDrag();
+}
+
+function syncViewportSize(): void {
+	const width = viewportEl.value?.clientWidth || 0;
+	if (width <= 0) return;
+	const changed = width !== containerWidth;
+	containerWidth = width;
+	hasPixelTrack = true;
+	if (changed && !isDragging) {
+		setTrackDom(-activeIndex.value * width);
+		settleNow();
+	}
 }
 
 function getActiveScrollEl(): HTMLElement | null {
@@ -364,14 +592,39 @@ function scrollActiveToTop(behavior: ScrollBehavior = 'smooth'): void {
 	}
 }
 
+onMounted(() => {
+	syncViewportSize();
+	if (viewportEl.value) {
+		viewportEl.value.addEventListener('touchmove', onTouchMove, { passive: false });
+		if (typeof ResizeObserver !== 'undefined') {
+			resizeObserver = new ResizeObserver(syncViewportSize);
+			resizeObserver.observe(viewportEl.value);
+		}
+	}
+});
+
 onDeactivated(() => {
-	finishDrag(null);
-	finishTransitionKeep();
+	isDragging = false;
+	caughtMidSpring = false;
+	isHorizontalSwipeSwiping.value = false;
+	resetTouchTracking();
+	const width = containerWidth || viewportEl.value?.clientWidth || 0;
+	if (width > 0) {
+		setTrackDom(-activeIndex.value * width);
+	}
+	settleNow();
 });
 
 onUnmounted(() => {
-	finishDrag(null);
-	finishTransitionKeep();
+	viewportEl.value?.removeEventListener('touchmove', onTouchMove);
+	resizeObserver?.disconnect();
+	resizeObserver = null;
+	isDragging = false;
+	caughtMidSpring = false;
+	isHorizontalSwipeSwiping.value = false;
+	resetTouchTracking();
+	stopSpring();
+	emit('swipeHint', null);
 });
 
 defineExpose({
@@ -394,10 +647,6 @@ defineExpose({
 	width: 100%;
 	height: 100%;
 	will-change: transform;
-
-	&.animate {
-		transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
-	}
 }
 
 .slide {

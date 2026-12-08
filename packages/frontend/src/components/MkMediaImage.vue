@@ -38,13 +38,19 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:class="$style.image"
 		></div>
 		<img
-			v-else
+			v-else-if="allowNonBlurhashImg"
 			:src="url"
 			:alt="image.comment || image.name"
 			:title="image.comment || image.name"
 			:class="$style.image"
 			:data-marker="marker"
+			loading="lazy"
+			decoding="async"
 		/>
+		<div
+			v-else
+			:class="$style.image"
+		></div>
 	</component>
 	<template v-if="hide">
 		<div :class="$style.hiddenText">
@@ -80,6 +86,7 @@ import { prefer } from '@/preferences.js';
 import { shouldHideFileByDefault, canRevealFile } from '@/utility/sensitive-file.js';
 import { getFileMenu } from '@/utility/get-file-menu.js';
 import { DI } from '@/di.js';
+import { hasDecodedImage } from '@/utility/decoded-image-cache.js';
 
 const props = withDefaults(defineProps<{
 	image: Misskey.entities.DriveFile;
@@ -98,6 +105,7 @@ const emit = defineEmits<{
 	(event: 'mediaClick', ev: PointerEvent): void;
 }>();
 
+const panelVisible = inject(DI.timelinePanelVisible, null);
 const cachedMediaHidden = inject(DI.noteMediaHidden, null);
 const hide = ref(true);
 
@@ -112,6 +120,7 @@ const url = computed(() => (props.raw || prefer.s.loadRawImages)
 		? getStaticImageUrl(props.image.url)
 		: props.image.thumbnailUrl!,
 );
+const allowNonBlurhashImg = computed(() => panelVisible == null || panelVisible.value || hasDecodedImage(url.value));
 
 async function onClick(ev: PointerEvent) {
 	if (!props.controls) {

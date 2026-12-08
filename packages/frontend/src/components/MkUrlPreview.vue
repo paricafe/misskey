@@ -53,7 +53,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 <div v-else>
 	<component :is="self ? 'MkA' : 'a'" :class="[$style.link, { [$style.compact]: compact }]" :[attr]="maybeRelativeUrl" rel="nofollow noopener" :target="target" :title="url">
-		<div v-if="summalyResult?.thumbnail && !summalyResult?.sensitive" :class="$style.thumbnail" :style="prefer.s.dataSaver.urlPreviewThumbnail ? '' : { backgroundImage: `url('${summalyResult.thumbnail}')` }">
+		<div v-if="summalyResult?.thumbnail && !summalyResult?.sensitive" :class="$style.thumbnail" :style="thumbnailStyle">
 		</div>
 		<article :class="$style.body">
 			<header :class="$style.header">
@@ -65,7 +65,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<p v-else-if="fetching" :class="$style.text"><MkEllipsis/></p>
 			<p v-else-if="summalyResult?.description" :class="$style.text" :title="summalyResult.description">{{ summalyResult.description.length > 85 ? summalyResult.description.slice(0, 85) + '…' : summalyResult.description }}</p>
 			<footer :class="$style.footer">
-				<img v-if="summalyResult?.icon" :class="$style.siteIcon" :src="summalyResult.icon" loading="lazy" decoding="async"/>
+				<img v-if="summalyResult?.icon && isPanelActive" :class="$style.siteIcon" :src="summalyResult.icon" loading="lazy" decoding="async"/>
 				<p v-if="unknownUrl" :class="$style.siteName">{{ requestUrl.host }}</p>
 				<p v-else-if="fetching" :class="$style.siteName"><MkEllipsis/></p>
 				<p v-else :class="$style.siteName" :title="summalyResult?.sitename ?? requestUrl.host">{{ summalyResult?.sitename ?? requestUrl.host }}</p>
@@ -96,7 +96,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, defineAsyncComponent, onActivated, onDeactivated, onUnmounted, ref, shallowRef } from 'vue';
+import { computed, defineAsyncComponent, inject, onActivated, onDeactivated, onUnmounted, ref, shallowRef, watch } from 'vue';
 import * as Misskey from 'misskey-js';
 import { url as local } from '@@/js/config.js';
 import { versatileLang } from '@@/js/intl-const.js';
@@ -106,6 +106,7 @@ import type { SummalyResult } from '@misskey-dev/summaly';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import { i18n } from '@/i18n.js';
 import * as os from '@/os.js';
+import { DI } from '@/di.js';
 import { deviceKind } from '@/utility/device-kind.js';
 import MkButton from '@/components/MkButton.vue';
 import { transformPlayerUrl } from '@/utility/url-preview.js';
@@ -127,6 +128,9 @@ const props = withDefaults(defineProps<{
 	showActions: true,
 });
 
+const panelVisible = inject(DI.timelinePanelVisible, null);
+const isPanelActive = computed(() => panelVisible == null || panelVisible.value);
+
 const MOBILE_THRESHOLD = 500;
 const isMobile = ref(deviceKind === 'smartphone' || window.innerWidth <= MOBILE_THRESHOLD);
 
@@ -136,6 +140,13 @@ const attr = self ? 'to' : 'href';
 const target = self ? null : '_blank';
 const fetching = ref(true);
 const summalyResult = shallowRef<SummalyResult | null>(null);
+const thumbnailStyle = computed(() => {
+	const thumb = summalyResult.value?.thumbnail;
+	if (!thumb || prefer.s.dataSaver.urlPreviewThumbnail || (panelVisible != null && !panelVisible.value)) {
+		return '';
+	}
+	return { backgroundImage: `url('${thumb}')` };
+});
 const player = computed(() => summalyResult.value?.player ?? EMPTY_PLAYER);
 const playerEnabled = ref(false); // 初期値はsummaly取り終わったあとに設定
 const tweetId = ref<string | null>(null);
@@ -174,43 +185,59 @@ requestUrl.hash = '';
 
 const cacheKey = `${requestUrl.href}\0${versatileLang}`;
 
-fetchUrlPreviewCached(cacheKey, () => window.fetch(`/url?url=${encodeURIComponent(requestUrl.href)}&lang=${versatileLang}`)
-	.then(res => {
-		if (!res.ok) {
+let fetchStarted = false;
+
+function startFetch() {
+	if (fetchStarted) return;
+	fetchStarted = true;
+	fetchUrlPreviewCached(cacheKey, () => window.fetch(`/url?url=${encodeURIComponent(requestUrl.href)}&lang=${versatileLang}`)
+		.then(res => {
+			if (!res.ok) {
+				if (_DEV_) {
+					console.warn(`[HTTP${res.status}] Failed to fetch url preview`);
+				}
+				return null;
+			}
+
+			return res.json();
+		})
+		.catch(err => {
 			if (_DEV_) {
-				console.warn(`[HTTP${res.status}] Failed to fetch url preview`);
+				console.warn('Failed to fetch url preview', err);
 			}
 			return null;
-		}
-
-		return res.json();
-	})
-	.catch(err => {
-		if (_DEV_) {
-			console.warn('Failed to fetch url preview', err);
-		}
-		return null;
-	}))
-	.then((info: SummalyResult | null) => {
-		if (!info || info.url == null) {
-			fetching.value = false;
-			unknownUrl.value = true;
-			autoExpandTweet();
-			return;
-		}
-
-		fetching.value = false;
-		unknownUrl.value = false;
-
-		summalyResult.value = info;
-
-		if (!info.sensitive) {
-			autoExpandTweet();
-			if (!isDeactivated) {
-				playerEnabled.value = (props.showActions && prefer.s.expandUrlPreviewAutomatically);
+		}))
+		.then((info: SummalyResult | null) => {
+			if (!info || info.url == null) {
+				fetching.value = false;
+				unknownUrl.value = true;
+				autoExpandTweet();
+				return;
 			}
+
+			fetching.value = false;
+			unknownUrl.value = false;
+
+			summalyResult.value = info;
+
+			if (!info.sensitive) {
+				autoExpandTweet();
+				if (!isDeactivated) {
+					playerEnabled.value = (props.showActions && prefer.s.expandUrlPreviewAutomatically);
+				}
+			}
+		});
+}
+
+watch(
+	() => panelVisible == null || panelVisible.value,
+	(visible) => {
+		if (visible && !fetchStarted) {
+			startFetch();
 		}
-	});
+	},
+	{ immediate: true },
+);
 
 const canExpandApNote = computed(() => {
 	const apUrl = summalyResult.value?.activityPub;

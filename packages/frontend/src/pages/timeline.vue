@@ -21,8 +21,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 		:enabled="prefer.r.enableHorizontalSwipe.value"
 		:getSavedScrollTop="(k) => timelineCachePool.getSavedScrollTop(k as TimelinePageSrc)"
 		@scrollChange="(k, top) => timelineCachePool.saveScrollTop(k as TimelinePageSrc, top)"
+		@swipeHint="(h) => { swipeHint = h; }"
 	>
-		<template #slide="{ tabKey, isActive, scrollEl }">
+		<template #slide="{ tabKey, isActive, isRevealed, scrollEl }">
 			<div class="_spacer" style="--MI_SPACER-w: 800px;">
 				<MkTip v-if="isBasicTimeline(tabKey)" :k="`tl.${tabKey}`" style="margin-bottom: var(--MI-margin);">
 					{{ i18n.ts._timelineDescription[tabKey] }}
@@ -33,6 +34,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					:class="$style.tl"
 					:cacheEntry="getSlideCacheEntry(tabKey as TimelinePageSrc)"
 					:active="isActive"
+					:revealed="isRevealed"
 					:scrollContainerEl="scrollEl"
 					:src="(tabKey.split(':')[0] as (BasicTimelineType | 'list'))"
 					:list="tabKey.split(':')[1]"
@@ -59,12 +61,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, defineAsyncComponent, watch, useTemplateRef, ref, onMounted, onActivated, onDeactivated, onUnmounted } from 'vue';
+import { computed, defineAsyncComponent, provide, shallowRef, watch, useTemplateRef, ref, onMounted, onActivated, onDeactivated, onUnmounted } from 'vue';
 import type { Tab } from '@/components/global/MkPageHeader.tabs.vue';
 import type { MenuItem } from '@/types/menu.js';
 import type { BasicTimelineType } from '@/timelines.js';
 import type { PageHeaderItem } from '@/types/page-header.js';
 import type { TimelineFilter } from '@/utility/timeline-cache.js';
+import type { TimelineSwipeHint } from '@/components/MkTimelineSwiper.vue';
 import MkStreamingNotesTimeline from '@/components/MkStreamingNotesTimeline.vue';
 import MkTimelineSwiper from '@/components/MkTimelineSwiper.vue';
 const MkPostForm = defineAsyncComponent(() => import('@/components/MkPostForm.vue'));
@@ -81,8 +84,11 @@ import { miLocalStorage } from '@/local-storage.js';
 import { availableBasicTimelines, hasWithReplies, isAvailableBasicTimeline, isBasicTimeline, basicTimelineIconClass } from '@/timelines.js';
 import { prefer } from '@/preferences.js';
 import { timelineCachePool } from '@/utility/timeline-cache.js';
+import { DI } from '@/di.js';
 
 const swiperRef = useTemplateRef('swiperRef');
+const swipeHint = shallowRef<TimelineSwipeHint | null>(null);
+provide(DI.timelineSwipeHint, swipeHint);
 
 type TimelinePageSrc = BasicTimelineType | `list:${string}`;
 
@@ -408,10 +414,12 @@ onActivated(() => {
 });
 
 onDeactivated(() => {
+	swipeHint.value = null;
 	timelineCachePool.setViewActive(false);
 });
 
 onUnmounted(() => {
+	swipeHint.value = null;
 	timelineCachePool.setViewActive(false);
 });
 

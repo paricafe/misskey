@@ -64,7 +64,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, watch, onUnmounted, provide, useTemplateRef, onMounted, shallowRef, ref, markRaw } from 'vue';
+import { computed, watch, watchEffect, onUnmounted, provide, useTemplateRef, onMounted, shallowRef, ref, markRaw } from 'vue';
 import * as Misskey from 'misskey-js';
 import { useInterval } from '@@/js/use-interval.js';
 import { useDocumentVisibility } from '@@/js/use-document-visibility.js';
@@ -105,6 +105,7 @@ const props = withDefaults(defineProps<{
 	onlyFiles?: boolean;
 	cacheEntry?: TimelineCacheEntry | null;
 	active?: boolean;
+	revealed?: boolean;
 	scrollContainerEl?: HTMLElement | null;
 }>(), {
 	withRenotes: true,
@@ -115,12 +116,16 @@ const props = withDefaults(defineProps<{
 	customSound: null,
 	cacheEntry: null,
 	active: true,
+	revealed: false,
 	scrollContainerEl: null,
 });
 
 provide('inTimeline', true);
 provide('tl_withSensitive', computed(() => props.withSensitive));
 provide(DI.inChannel, computed(() => props.src === 'channel' ? props.channel ?? null : null));
+
+const isPanelVisible = computed(() => props.active || props.revealed);
+provide(DI.timelinePanelVisible, isPanelVisible);
 
 const hasCacheEntry = props.cacheEntry != null;
 let paginator: IPaginator<Misskey.entities.Note>;
@@ -206,7 +211,20 @@ if (props.cacheEntry != null) {
 	throw new Error('Unrecognized timeline type: ' + props.src);
 }
 
-const virtualItems = computed(() => [...paginator.items.value]);
+const displayedItems = hasCacheEntry ? shallowRef<(Misskey.entities.Note & MisskeyEntity)[]>([...paginator.items.value]) : null;
+if (displayedItems != null) {
+	let hasInitialSnapshot = displayedItems.value.length > 0;
+	watchEffect(() => {
+		const items = paginator.items.value;
+		const visible = isPanelVisible.value;
+		if (visible || (!hasInitialSnapshot && items.length > 0)) {
+			displayedItems.value = [...items];
+			hasInitialSnapshot = items.length > 0;
+		}
+	});
+}
+
+const virtualItems = computed(() => (displayedItems != null ? displayedItems.value : [...paginator.items.value]));
 const rowSeparators = computed(() => {
 	const items = virtualItems.value;
 	const list = new Array<ReturnType<typeof getSeparatorInfo>>(items.length);
@@ -220,7 +238,7 @@ const rowSeparators = computed(() => {
 	}
 	return list;
 });
-provide(DI.noteViewStateCache, useNoteViewStateCache(paginator.items));
+provide(DI.noteViewStateCache, useNoteViewStateCache(displayedItems ?? paginator.items));
 
 const SYNC_SHOW_DELAY_MS = 150;
 const SYNC_MIN_VISIBLE_MS = 250;

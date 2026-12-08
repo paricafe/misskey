@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { InjectionKey, Ref, ComputedRef } from 'vue';
+import type { InjectionKey, Ref, ComputedRef, ShallowRef } from 'vue';
 import type { PageMetadata } from '@/page.js';
 import type { Router } from '@/router.js';
 import type { NoteViewState } from '@/composables/use-note.js';
@@ -24,4 +24,6 @@ export const DI = {
 	inAppSearchMarkerId: Symbol() as InjectionKey<Ref<string | null>>,
 	inChannel: Symbol() as InjectionKey<ComputedRef<string | null> | null>,
 	mkLightboxItemMediaEl: Symbol() as InjectionKey<Ref<HTMLVideoElement | HTMLAudioElement | null>>,
+	timelinePanelVisible: Symbol() as InjectionKey<ComputedRef<boolean>>,
+	timelineSwipeHint: Symbol() as InjectionKey<ShallowRef<{ fromKey: string; toKey: string; progress: number } | null>>,
 };

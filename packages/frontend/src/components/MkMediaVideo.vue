@@ -23,19 +23,22 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 	<div v-else :class="$style.videoRoot" @click="emit('mediaClick', $event)">
 		<img
-			v-if="video.thumbnailUrl"
+			v-if="video.thumbnailUrl && mediaAllowed"
 			:class="$style.video"
 			:src="video.thumbnailUrl"
 			:alt="video.comment ?? undefined"
+			loading="lazy"
+			decoding="async"
 		/>
 		<video
-			v-else
+			v-else-if="mediaAllowed"
 			:class="$style.video"
 			:alt="video.comment"
 			preload="metadata"
 		>
 			<source :src="video.url">
 		</video>
+		<div v-else :class="$style.video"></div>
 		<div :class="$style.playIconWrapper">
 			<div :class="$style.playIcon">
 				<i class="ti ti-player-play"></i>
@@ -48,13 +51,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { ref } from 'vue';
+import { computed, inject, ref } from 'vue';
 import * as Misskey from 'misskey-js';
 import type { MediaComponentExposes } from '@/types/media-component.js';
 import bytes from '@/filters/bytes.js';
 import { i18n } from '@/i18n.js';
 import { prefer } from '@/preferences.js';
 import * as os from '@/os.js';
+import { DI } from '@/di.js';
 import { getFileMenu } from '@/utility/get-file-menu.js';
 import { shouldHideFileByDefault, canRevealFile } from '@/utility/sensitive-file.js';
 
@@ -65,6 +69,9 @@ const props = defineProps<{
 const emit = defineEmits<{
 	(event: 'mediaClick', ev: PointerEvent): void;
 }>();
+
+const panelVisible = inject(DI.timelinePanelVisible, null);
+const mediaAllowed = computed(() => panelVisible == null || panelVisible.value);
 
 // eslint-disable-next-line vue/no-setup-props-reactivity-loss
 const hide = ref(shouldHideFileByDefault(props.video));

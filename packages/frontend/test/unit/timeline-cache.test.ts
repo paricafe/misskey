@@ -114,7 +114,7 @@ let visibilityState: DocumentVisibilityState = 'visible';
 let currentNow = 1_000_000;
 let pool: TimelineCachePool;
 
-function createPool(): TimelineCachePool {
+function createPool(highTrafficDisconnectDelayMs = 5_000): TimelineCachePool {
 	return new TimelineCachePool({
 		getStream: () => fakeStream,
 		isRealtimeMode: () => realtimeModeRef.value,
@@ -126,6 +126,7 @@ function createPool(): TimelineCachePool {
 		prewarmFallbackDelayMs: 500,
 		prewarmStaggerMs: 200,
 		reconnectStaggerMs: 100,
+		highTrafficDisconnectDelayMs,
 	});
 }
 
@@ -196,7 +197,7 @@ describe('TimelineCachePool caching and 2A prewarm', () => {
 		expect(requests).toHaveLength(requestCountBeforeSwitch);
 	});
 
-	test('caps background prewarmed entries at 8 (up to 4 pinned lists + basic timelines) and evicts LRU non-neighbor', async () => {
+	test('caps background prewarmed entries at 8 (up to 4 pinned lists + eligible basic timelines) and evicts LRU non-neighbor', async () => {
 		const tabs = [
 			'list:1',
 			'list:2',
@@ -213,16 +214,19 @@ describe('TimelineCachePool caching and 2A prewarm', () => {
 		pool.setViewActive(true);
 		pool.syncTabs([...tabs], 'home', DEFAULT_FILTER);
 
-		// Active + 7 background = 8 max entries
-		for (let i = 0; i < MAX_BACKGROUND_ENTRIES; i++) {
-			expect(pool.hasEntry(tabs[i]) || i === 4 || i === 5).toBeTruthy();
-		}
+		// Up to 4 lists + eligible basic timelines (home/local/social; global excluded from auto-prewarm) = 7 entries
 		const initialEndpoints = new Set(tabs.filter(t => pool.hasEntry(t)));
-		expect(initialEndpoints.size).toBe(MAX_BACKGROUND_ENTRIES);
+		expect(initialEndpoints.size).toBe(MAX_BACKGROUND_ENTRIES - 1);
+		expect(pool.hasEntry('global')).toBe(false);
 		expect(pool.hasEntry('list:5')).toBe(false);
 		expect(pool.hasEntry('list:6')).toBe(false);
 
-		// Switching to list:5 creates it while staying capped at MAX_BACKGROUND_ENTRIES and protecting neighbors
+		// Visiting global reaches MAX_BACKGROUND_ENTRIES (8)
+		currentNow += 10_000;
+		pool.setActive('global');
+		expect(new Set(tabs.filter(t => pool.hasEntry(t))).size).toBe(MAX_BACKGROUND_ENTRIES);
+
+		// Switching to list:5 stays capped at MAX_BACKGROUND_ENTRIES and protects neighbor list:4 while evicting LRU non-neighbor
 		currentNow += 10_000;
 		pool.setActive('list:5');
 		expect(pool.hasEntry('list:5')).toBe(true);
@@ -380,4 +384,95 @@ describe('TimelineCachePool reconnect, polling, filter, and global note events',
 		expect(localEntry.paginator.refreshing.value).toBe(false);
 		expect(localEntry.paginator.items.value.map(n => n.id)).toEqual(['00250']);
 	});
+
+	test('excludes inactive global timeline from background prewarm, reconnect catch-up, and inactive polling', async () => {
+		pool.setViewActive(true);
+		pool.syncTabs(['home', 'local', 'global'], 'home', DEFAULT_FILTER);
+
+		expect(requests.map(r => r.endpoint)).toEqual(['notes/timeline']);
+		requests[0].resolve([makeNote(100)]);
+		await flushMicrotasks();
+
+		// Wait long enough for fallback prewarm & stagger across all eligible tabs
+		await vi.advanceTimersByTimeAsync(2_000);
+		expect(requests.map(r => r.endpoint)).toEqual(['notes/timeline', 'notes/local-timeline']);
+		requests[1].resolve([makeNote(200)]);
+		await flushMicrotasks();
+
+		// globalTimeline WebSocket must not be connected while inactive
+		expect(fakeStream.channels.map(c => c.channel)).not.toContain('globalTimeline');
+
+		// Reconnect catch-up refreshes stale home/local if elapsed, never unvisited global
+		currentNow += 60_000;
+		const beforeReconnect = requests.length;
+		fakeStream.emitEvent('_connected_');
+		await vi.advanceTimersByTimeAsync(500);
+		expect(requests.slice(beforeReconnect).every(r => r.endpoint !== 'notes/global-timeline')).toBe(true);
+		for (const req of requests.slice(beforeReconnect)) {
+			req.resolve([]);
+		}
+		await flushMicrotasks();
+
+		// Non-realtime inactive polling skips global while on home
+		realtimeModeRef.value = false;
+		const beforePoll = requests.length;
+		await vi.advanceTimersByTimeAsync(20_000);
+		expect(requests.slice(beforePoll).some(r => r.endpoint === 'notes/global-timeline')).toBe(false);
+	});
+
+	test('disconnects globalTimeline WS after idle delay offscreen while keeping cached items & scroll, and silently syncNewer on return', async () => {
+		pool.disposeAll();
+		pool = createPool(1_000);
+		pool.setViewActive(true);
+		pool.syncTabs(['home', 'global'], 'home', DEFAULT_FILTER);
+
+		requests[0].resolve([makeNote(100)]);
+		await flushMicrotasks();
+
+		// User visits global: initializes HTTP + connects globalTimeline WS
+		pool.setActive('global');
+		const globalInitReq = requests.find(r => r.endpoint === 'notes/global-timeline');
+		expect(globalInitReq).toBeDefined();
+		globalInitReq!.resolve([makeNote(500), makeNote(499)]);
+		await flushMicrotasks();
+
+		const firstGlobalChannel = fakeStream.channels.find(c => c.channel === 'globalTimeline');
+		expect(firstGlobalChannel).toBeDefined();
+		expect(firstGlobalChannel!.disposed).toBe(false);
+		pool.saveScrollTop('global', 420);
+
+		// Switching back to home does not disconnect immediately
+		pool.setActive('home');
+		await vi.advanceTimersByTimeAsync(500);
+		expect(firstGlobalChannel!.disposed).toBe(false);
+
+		// Returning before idle timeout keeps existing channel alive
+		pool.setActive('global');
+		await vi.advanceTimersByTimeAsync(800);
+		expect(firstGlobalChannel!.disposed).toBe(false);
+
+		// Leaving for longer than highTrafficDisconnectDelayMs disposes WS while preserving cache
+		pool.setActive('home');
+		await vi.advanceTimersByTimeAsync(1_100);
+		expect(firstGlobalChannel!.disposed).toBe(true);
+
+		const globalEntry = pool.getEntry('global');
+		expect(globalEntry.paginator.items.value.map(n => n.id)).toEqual(['00500', '00499']);
+		expect(pool.getSavedScrollTop('global')).toBe(420);
+
+		// Returning to global reconnects WS and silently fetches newer notes
+		const reqCountBeforeReturn = requests.length;
+		pool.setActive('global');
+		const activeGlobalChannels = fakeStream.channels.filter(c => c.channel === 'globalTimeline' && !c.disposed);
+		expect(activeGlobalChannels).toHaveLength(1);
+		expect(activeGlobalChannels[0]).not.toBe(firstGlobalChannel);
+
+		const syncReq = requests.slice(reqCountBeforeReturn).find(r => r.endpoint === 'notes/global-timeline');
+		expect(syncReq).toBeDefined();
+		syncReq!.resolve([makeNote(505)]);
+		await flushMicrotasks();
+
+		expect(globalEntry.paginator.items.value.map(n => n.id)).toEqual(['00505', '00500', '00499']);
+	});
 });
+

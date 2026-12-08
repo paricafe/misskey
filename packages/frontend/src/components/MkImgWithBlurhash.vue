@@ -30,11 +30,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:height="props.height || undefined"
 			:width="props.width || undefined"
 			:class="$style.img"
-			:src="src ?? undefined"
+			:src="effectiveSrc ?? undefined"
 			:title="title ?? undefined"
 			:alt="alt ?? undefined"
 			:data-marker="marker ?? undefined"
-			loading="lazy"
+			loading="eager"
 			decoding="async"
 			draggable="false"
 			tabindex="-1"
@@ -45,8 +45,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, nextTick, useTemplateRef, watch, ref } from 'vue';
+import { computed, inject, nextTick, useTemplateRef, watch, ref } from 'vue';
 import { prefer } from '@/preferences.js';
+import { DI } from '@/di.js';
 import { hasDecodedImage, markImageDecoded } from '@/utility/decoded-image-cache.js';
 import MkBlurhash from '@/components/MkBlurhash.vue';
 
@@ -82,12 +83,19 @@ const props = withDefaults(defineProps<{
 	onlyAvgColor: false,
 });
 
+const panelVisible = inject(DI.timelinePanelVisible, null);
+const effectiveSrc = computed(() => (
+	panelVisible != null && !panelVisible.value && !(props.src && hasDecodedImage(props.src))
+		? null
+		: props.src
+));
+
 const img = useTemplateRef('img');
-const loaded = ref(Boolean(props.src && hasDecodedImage(props.src)));
+const loaded = ref(Boolean(effectiveSrc.value && hasDecodedImage(effectiveSrc.value)));
 const hide = computed(() => !loaded.value || props.forceBlurhash);
 
 function waitForDecode() {
-	const src = props.src;
+	const src = effectiveSrc.value;
 	if (src != null && src !== '') {
 		if (hasDecodedImage(src) || (img.value?.complete && img.value.naturalWidth > 0)) {
 			markImageDecoded(src);
@@ -96,21 +104,23 @@ function waitForDecode() {
 		}
 		loaded.value = false;
 		nextTick()
-			.then(() => img.value?.decode())
+			.then(() => (img.value && img.value.getAttribute('src') ? img.value.decode() : undefined))
 			.then(() => {
-				if (props.src === src) {
+				if (effectiveSrc.value === src && img.value?.complete && img.value.naturalWidth > 0) {
 					markImageDecoded(src);
 					loaded.value = true;
 				}
 			}, error => {
-				console.log('Error occurred during decoding image', img.value, error);
+				if (effectiveSrc.value === src) {
+					console.log('Error occurred during decoding image', img.value, error);
+				}
 			});
 	} else {
 		loaded.value = false;
 	}
 }
 
-watch(() => props.src, () => {
+watch(effectiveSrc, () => {
 	waitForDecode();
 }, {
 	immediate: true,

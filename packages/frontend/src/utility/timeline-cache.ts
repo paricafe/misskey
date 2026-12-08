@@ -36,11 +36,16 @@ export type TimelineSoundHandler = (note: Misskey.entities.Note) => void;
 export const MAX_BACKGROUND_ENTRIES = 8;
 export const MAX_PREWARM_PINNED_LISTS = 4;
 
+export function isHighTrafficTimeline(src: TimelineCacheSrc): boolean {
+	return src === 'global';
+}
+
 const PREWARM_FALLBACK_DELAY_MS = 500;
 const PREWARM_STAGGER_MS = 300;
 const RECONNECT_STAGGER_MS = 200;
 const STALE_SYNC_THRESHOLD_MS = 30_000;
 const SWITCH_STALE_THRESHOLD_MS = 15_000;
+const HIGH_TRAFFIC_IDLE_DISCONNECT_MS = 5_000;
 const BACKGROUND_POLL_MULTIPLIER = 2;
 const BACKGROUND_PREPEND_DELAY_MS = 120;
 
@@ -66,6 +71,7 @@ export type TimelineCacheDeps = {
 	prewarmFallbackDelayMs: number;
 	prewarmStaggerMs: number;
 	reconnectStaggerMs: number;
+	highTrafficDisconnectDelayMs: number;
 };
 
 export function resolveEffectiveFilter(src: TimelineCacheSrc, filter: TimelineFilter): EffectiveTimelineFilter {
@@ -161,6 +167,7 @@ function createDefaultDeps(): TimelineCacheDeps {
 		prewarmFallbackDelayMs: PREWARM_FALLBACK_DELAY_MS,
 		prewarmStaggerMs: PREWARM_STAGGER_MS,
 		reconnectStaggerMs: RECONNECT_STAGGER_MS,
+		highTrafficDisconnectDelayMs: HIGH_TRAFFIC_IDLE_DISCONNECT_MS,
 	};
 }
 
@@ -171,10 +178,12 @@ export class TimelineCacheEntry {
 	public readonly isActive: Ref<boolean> = ref(false);
 	public readonly isAtTop: Ref<boolean> = ref(true);
 	public readonly isSyncing: ComputedRef<boolean>;
+	public readonly highTraffic: boolean;
 	public scrollTop = 0;
 	public lastSyncedAt = 0;
 	public lastUsedAt = 0;
 	public needsRefresh = false;
+	public disconnectedWhileInactive = false;
 
 	private readonly deps: TimelineCacheDeps;
 	private readonly filterRef: ShallowRef<EffectiveTimelineFilter>;
@@ -184,6 +193,7 @@ export class TimelineCacheEntry {
 	private prependRafId: number | null = null;
 	private prependTimeoutId: number | null = null;
 	private pollTimeoutId: number | null = null;
+	private idleDisconnectTimer: number | null = null;
 	private initPromise: Promise<void> | null = null;
 	private soundHandler: TimelineSoundHandler | null = null;
 	private channelConn: { dispose: () => void } | null = null;
@@ -192,6 +202,7 @@ export class TimelineCacheEntry {
 
 	constructor(src: TimelineCacheSrc, initialFilter: TimelineFilter, deps: TimelineCacheDeps) {
 		this.src = src;
+		this.highTraffic = isHighTrafficTimeline(src);
 		this.deps = deps;
 		const effective = resolveEffectiveFilter(src, initialFilter);
 		this.filterRef = shallowRef(effective);
@@ -283,14 +294,41 @@ export class TimelineCacheEntry {
 		return true;
 	}
 
+	private clearIdleDisconnectTimer(): void {
+		if (this.idleDisconnectTimer != null) {
+			globalThis.clearTimeout(this.idleDisconnectTimer);
+			this.idleDisconnectTimer = null;
+		}
+	}
+
+	private scheduleIdleDisconnect(): void {
+		if (this.idleDisconnectTimer != null || this.channelConn == null) return;
+		this.idleDisconnectTimer = globalThis.setTimeout(() => {
+			this.idleDisconnectTimer = null;
+			if (this.disposed || this.isActive.value) return;
+			if (this.channelConn != null) {
+				this.disconnectChannel();
+				this.disconnectedWhileInactive = true;
+			}
+		}, Math.max(0, this.deps.highTrafficDisconnectDelayMs)) as unknown as number;
+	}
+
 	public syncTransport(): void {
 		if (this.disposed) return;
 		if (this.deps.isRealtimeMode()) {
 			this.stopPolling();
+			if (this.highTraffic && !this.isActive.value) {
+				if (this.channelConn != null) {
+					this.scheduleIdleDisconnect();
+				}
+				return;
+			}
+			this.clearIdleDisconnectTimer();
 			if (this.channelConn == null) {
 				this.connectChannel();
 			}
 		} else {
+			this.clearIdleDisconnectTimer();
 			this.disconnectChannel();
 			this.schedulePolling();
 		}
@@ -446,6 +484,7 @@ export class TimelineCacheEntry {
 	private schedulePolling(initialDelayOverride?: number): void {
 		this.stopPolling();
 		if (this.disposed || this.deps.isRealtimeMode()) return;
+		if (this.highTraffic && !this.isActive.value) return;
 		if (this.deps.getVisibilityState() === 'hidden') return;
 
 		const baseInterval = Math.max(1_000, this.deps.getPollingIntervalMs());
@@ -468,6 +507,7 @@ export class TimelineCacheEntry {
 		this.disposed = true;
 		this.isActive.value = false;
 		this.soundHandler = null;
+		this.clearIdleDisconnectTimer();
 		this.cancelPrependFlush();
 		this.pendingPrependNotes = [];
 		this.stopPolling();
@@ -613,6 +653,7 @@ export class TimelineCachePool {
 
 		for (const entry of this.entries.values()) {
 			if (entry === active || !entry.initialized.value) continue;
+			if (entry.highTraffic && !entry.isActive.value) continue;
 			if (!forceCatchup && now - entry.lastSyncedAt < STALE_SYNC_THRESHOLD_MS) continue;
 			const delay = ++staggerIndex * this.deps.reconnectStaggerMs;
 			this.scheduleTimeout(() => {
@@ -628,6 +669,9 @@ export class TimelineCachePool {
 		let pinnedListCount = 0;
 
 		for (const tab of allTabs) {
+			if (isHighTrafficTimeline(tab) && tab !== activeSrc) {
+				continue;
+			}
 			if (isBasicTimeline(tab)) {
 				eligible.add(tab);
 			} else if (tab.startsWith('list:') && pinnedListCount < MAX_PREWARM_PINNED_LISTS) {
@@ -793,21 +837,26 @@ export class TimelineCachePool {
 
 		for (const entry of this.entries.values()) {
 			entry.isActive.value = this.viewActive && entry.src === src;
-			if (!this.deps.isRealtimeMode() && entry.initialized.value) {
+			if ((!this.deps.isRealtimeMode() && entry.initialized.value) || entry.highTraffic) {
 				entry.syncTransport();
 			}
 		}
 
 		const activeEntry = this.getOrCreateEntry(src, this.resolveFilterFor(src));
+		const wasDisconnectedIdle = activeEntry.disconnectedWhileInactive;
 		activeEntry.isActive.value = this.viewActive;
 		activeEntry.lastUsedAt = now;
+		activeEntry.disconnectedWhileInactive = false;
 		activeEntry.syncTransport();
 
 		if (!activeEntry.initialized.value || activeEntry.paginator.error.value) {
 			void activeEntry.ensureInitialized();
 		} else if (activeEntry.needsRefresh) {
 			void activeEntry.softRefresh();
-		} else if (!this.deps.isRealtimeMode() && now - activeEntry.lastSyncedAt >= SWITCH_STALE_THRESHOLD_MS) {
+		} else if (
+			wasDisconnectedIdle
+			|| ((!this.deps.isRealtimeMode() || activeEntry.highTraffic) && now - activeEntry.lastSyncedAt >= SWITCH_STALE_THRESHOLD_MS)
+		) {
 			void activeEntry.syncNewer();
 		}
 
@@ -822,6 +871,9 @@ export class TimelineCachePool {
 		this.viewActive = visible;
 		for (const entry of this.entries.values()) {
 			entry.isActive.value = visible && entry.src === this.activeSrc;
+			if (!visible && entry.highTraffic) {
+				entry.syncTransport();
+			}
 		}
 		if (visible && this.activeSrc != null) {
 			this.setActive(this.activeSrc);

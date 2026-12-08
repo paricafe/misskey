@@ -58,9 +58,10 @@ export type Tab<K = string> = {
 </script>
 
 <script lang="ts" setup generic="const T extends Tab">
-import { nextTick, onMounted, onUnmounted, useTemplateRef, watch } from 'vue';
+import { inject, nextTick, onMounted, onUnmounted, useTemplateRef, watch } from 'vue';
 import { prefer } from '@/preferences.js';
 import { genId } from '@/utility/id.js';
+import { DI } from '@/di.js';
 
 const cssAnchorSupported = CSS.supports('position-anchor', '--anchor-name');
 const tabAnchorName = `--${genId()}-currentTab`;
@@ -82,6 +83,44 @@ const tab = defineModel<T['key']>('tab');
 const tabHighlightEl = useTemplateRef('tabHighlightEl');
 const tabRefs: Record<string, HTMLElement | null> = {};
 let mousedownWasActive: boolean | null = null;
+const swipeHint = inject(DI.timelineSwipeHint, null);
+
+function applySwipeHint(hint: { fromKey: string; toKey: string; progress: number } | null): void {
+	const hl = tabHighlightEl.value;
+	if (!hl) return;
+	if (!hint) {
+		hl.style.left = '';
+		hl.style.width = '';
+		hl.style.transition = '';
+		hl.style.removeProperty('position-anchor');
+		if (!cssAnchorSupported) {
+			nextTick(() => renderTab());
+		}
+		return;
+	}
+	const parent = hl.parentElement;
+	const fromEl = tabRefs[hint.fromKey];
+	const toEl = tabRefs[hint.toKey];
+	if (!parent || !fromEl || !toEl) return;
+	const parentRect = parent.getBoundingClientRect();
+	const fromRect = fromEl.getBoundingClientRect();
+	const toRect = toEl.getBoundingClientRect();
+	const p = Math.max(0, Math.min(1, hint.progress));
+	const fromLeft = fromRect.left - parentRect.left + parent.scrollLeft;
+	const toLeft = toRect.left - parentRect.left + parent.scrollLeft;
+	const left = fromLeft + (toLeft - fromLeft) * p;
+	const width = fromRect.width + (toRect.width - fromRect.width) * p;
+	hl.style.setProperty('position-anchor', 'none');
+	hl.style.transition = 'none';
+	hl.style.left = `${left}px`;
+	hl.style.width = `${width}px`;
+}
+
+if (swipeHint) {
+	watch(swipeHint, (hint) => {
+		applySwipeHint(hint);
+	}, { flush: 'sync' });
+}
 
 function getTabStyle(t: Tab): Record<string, string> {
 	if (!cssAnchorSupported) return {};
