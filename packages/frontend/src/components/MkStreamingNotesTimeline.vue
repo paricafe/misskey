@@ -7,7 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <component :is="prefer.s.enablePullToRefresh ? MkPullToRefresh : 'div'" :refresher="() => reloadTimeline()">
 	<MkSkeletonNote v-if="paginator.fetching.value" :count="5"/>
 
-	<MkError v-else-if="paginator.error.value" @retry="paginator.init()"/>
+	<MkError v-else-if="paginator.error.value" @retry="props.cacheEntry ? props.cacheEntry.ensureInitialized() : paginator.init()"/>
 
 	<div v-else-if="paginator.items.value.length === 0" key="_empty_">
 		<slot name="empty"><MkResult type="empty" :text="i18n.ts.noNotes"/></slot>
@@ -19,7 +19,19 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<div :class="$style.newBg2"></div>
 			<button class="_button" :class="$style.newButton" @click="releaseQueue()"><i class="ti ti-circle-arrow-up"></i> {{ i18n.ts.newNote }}</button>
 		</div>
-		<MkVirtualList v-slot="{ item: note, index: i }" :items="virtualItems" :animate="prefer.s.animation" :class="$style.notes">
+		<div :class="[$style.syncAnchor, { [$style.withNewButton]: paginator.queuedAheadItemsCount.value > 0 }]">
+			<Transition
+				:enterActiveClass="$style.syncPillEnterActive"
+				:leaveActiveClass="$style.syncPillLeaveActive"
+				:enterFromClass="$style.syncPillHidden"
+				:leaveToClass="$style.syncPillHidden"
+			>
+				<div v-if="showSyncOverlay" :class="$style.syncPill" role="status" :aria-label="i18n.ts.loading">
+					<MkLoading :em="true"/>
+				</div>
+			</Transition>
+		</div>
+		<MkVirtualList v-slot="{ item: note, index: i }" :items="virtualItems" :animate="prefer.s.animation && props.active" :class="$style.notes">
 				<div v-if="rowSeparators[i]" :data-scroll-anchor="note.id">
 					<div :class="$style.date">
 						<span><i class="ti ti-chevron-up"></i> {{ rowSeparators[i]!.prevText }}</span>
@@ -77,6 +89,7 @@ import { useNoteViewStateCache } from '@/composables/use-note-view-cache.js';
 import { globalEvents, useGlobalEvent } from '@/events.js';
 import { isSeparatorNeeded, getSeparatorInfo } from '@/utility/timeline-date-separate.js';
 import { Paginator } from '@/utility/paginator.js';
+import type { TimelineCacheEntry } from '@/utility/timeline-cache.js';
 
 const props = withDefaults(defineProps<{
 	src: BasicTimelineType | 'mentions' | 'directs' | 'list' | 'antenna' | 'channel' | 'role';
@@ -90,6 +103,9 @@ const props = withDefaults(defineProps<{
 	withReplies?: boolean;
 	withSensitive?: boolean;
 	onlyFiles?: boolean;
+	cacheEntry?: TimelineCacheEntry | null;
+	active?: boolean;
+	scrollContainerEl?: HTMLElement | null;
 }>(), {
 	withRenotes: true,
 	withReplies: false,
@@ -97,15 +113,21 @@ const props = withDefaults(defineProps<{
 	onlyFiles: false,
 	sound: false,
 	customSound: null,
+	cacheEntry: null,
+	active: true,
+	scrollContainerEl: null,
 });
 
 provide('inTimeline', true);
 provide('tl_withSensitive', computed(() => props.withSensitive));
 provide(DI.inChannel, computed(() => props.src === 'channel' ? props.channel ?? null : null));
 
+const hasCacheEntry = props.cacheEntry != null;
 let paginator: IPaginator<Misskey.entities.Note>;
 
-if (props.src === 'antenna') {
+if (props.cacheEntry != null) {
+	paginator = props.cacheEntry.paginator;
+} else if (props.src === 'antenna') {
 	paginator = markRaw(new Paginator('antennas/notes', {
 		computedParams: computed(() => ({
 			antennaId: props.antenna!,
@@ -200,260 +222,356 @@ const rowSeparators = computed(() => {
 });
 provide(DI.noteViewStateCache, useNoteViewStateCache(paginator.items));
 
-onMounted(() => {
-	paginator.init();
+const SYNC_SHOW_DELAY_MS = 150;
+const SYNC_MIN_VISIBLE_MS = 250;
+const isSyncingOverlay = computed(() => (
+	(props.cacheEntry ? props.cacheEntry.isSyncing.value : (paginator.fetchingNewer.value || paginator.refreshing.value))
+	&& paginator.items.value.length > 0
+));
+const showSyncOverlay = ref(false);
+let syncDelayTimer: number | null = null;
+let syncHideTimer: number | null = null;
+let syncShownAt = 0;
 
-	if (paginator.computedParams) {
-		watch(paginator.computedParams, () => {
-			paginator.reload();
-		}, { immediate: false, deep: true });
+function clearSyncTimers() {
+	if (syncDelayTimer != null) {
+		window.clearTimeout(syncDelayTimer);
+		syncDelayTimer = null;
 	}
-});
+	if (syncHideTimer != null) {
+		window.clearTimeout(syncHideTimer);
+		syncHideTimer = null;
+	}
+}
+
+watch(isSyncingOverlay, (syncing) => {
+	clearSyncTimers();
+	if (syncing) {
+		if (showSyncOverlay.value) return;
+		syncDelayTimer = window.setTimeout(() => {
+			syncDelayTimer = null;
+			syncShownAt = Date.now();
+			showSyncOverlay.value = true;
+		}, SYNC_SHOW_DELAY_MS);
+	} else if (showSyncOverlay.value) {
+		const elapsed = Date.now() - syncShownAt;
+		const remaining = Math.max(0, SYNC_MIN_VISIBLE_MS - elapsed);
+		if (remaining === 0) {
+			showSyncOverlay.value = false;
+		} else {
+			syncHideTimer = window.setTimeout(() => {
+				syncHideTimer = null;
+				showSyncOverlay.value = false;
+			}, remaining);
+		}
+	}
+}, { immediate: true });
+
+const rootEl = useTemplateRef('rootEl');
+let scrollContainer: HTMLElement | null = null;
 
 function isTop() {
 	if (scrollContainer == null) return true;
-	if (rootEl.value == null) return true;
 	const scrollTop = scrollContainer.scrollTop;
-	if (scrollTop <= 0) return true;
+	if (scrollTop <= 16) return true;
+	if (rootEl.value == null) return false;
+	if (props.scrollContainerEl != null) {
+		return rootEl.value.getBoundingClientRect().top >= scrollContainer.getBoundingClientRect().top;
+	}
 	const tlTop = rootEl.value.offsetTop - scrollContainer.offsetTop;
 	return scrollTop <= tlTop;
 }
 
-let scrollContainer: HTMLElement | null = null;
-
-function onScrollContainerScroll() {
-	if (paginator.queuedAheadItemsCount.value === 0) return;
-	if (isTop()) {
+function syncScrollTopState() {
+	const topNow = isTop();
+	if (props.cacheEntry) {
+		props.cacheEntry.isAtTop.value = topNow;
+	}
+	if (props.active && topNow && paginator.queuedAheadItemsCount.value > 0) {
 		paginator.releaseQueue();
 	}
 }
 
-const rootEl = useTemplateRef('rootEl');
-watch(rootEl, (el) => {
-	if (el && scrollContainer == null) {
-		scrollContainer = getScrollContainer(el);
-		if (scrollContainer == null) return;
+function onScrollContainerScroll() {
+	if (paginator.queuedAheadItemsCount.value === 0 && !props.cacheEntry) return;
+	syncScrollTopState();
+}
+
+function bindScrollContainer(next: HTMLElement | null) {
+	if (scrollContainer === next) return;
+	if (scrollContainer != null) {
+		scrollContainer.removeEventListener('scroll', onScrollContainerScroll);
+	}
+	scrollContainer = next;
+	if (scrollContainer != null) {
 		scrollContainer.addEventListener('scroll', onScrollContainerScroll, { passive: true });
+		syncScrollTopState();
+	}
+}
+
+watch(() => [props.scrollContainerEl, rootEl.value] as const, ([explicitContainer, el]) => {
+	const target = explicitContainer ?? (el ? getScrollContainer(el) : null);
+	if (target) {
+		bindScrollContainer(target);
 	}
 }, { immediate: true });
 
-const visibility = useDocumentVisibility();
-let isPausingUpdate = false;
-
-watch(visibility, () => {
-	if (visibility.value === 'hidden') {
-		isPausingUpdate = true;
-	} else {
-		isPausingUpdate = false;
-		if (isTop()) {
-			releaseQueue();
-		}
+watch(() => props.active, (isActiveNow) => {
+	if (isActiveNow) {
+		syncScrollTopState();
 	}
 });
 
 let adInsertionCounter = 0;
 
-const MIN_POLLING_INTERVAL = 1000 * 10;
-const POLLING_INTERVAL =
-	prefer.s.pollingInterval === 1 ? MIN_POLLING_INTERVAL * 1.5 * 1.5 :
-	prefer.s.pollingInterval === 2 ? MIN_POLLING_INTERVAL * 1.5 :
-	prefer.s.pollingInterval === 3 ? MIN_POLLING_INTERVAL :
-	MIN_POLLING_INTERVAL;
-
-if (!store.s.realtimeMode) {
-	useInterval(async () => {
-		paginator.fetchNewer({
-			toQueue: () => !isTop() || isPausingUpdate,
-			trim: true,
-		});
-	}, POLLING_INTERVAL, {
-		immediate: false,
-		afterMounted: true,
-	});
-
-	useGlobalEvent('notePosted', (note) => {
-		paginator.fetchNewer({
-			toQueue: () => !isTop() || isPausingUpdate,
-			trim: true,
-		});
-	});
-}
-
-useGlobalEvent('noteUpdated', (note) => {
-	paginator.updateItem(note.id, () => note);
-});
-
-useGlobalEvent('noteDeleted', (noteId) => {
-	paginator.removeItem(noteId);
-});
-
-useGlobalEvent('noteRemovedFromAntenna', (antennaId, noteId) => {
-	if (props.src === 'antenna' && props.antenna === antennaId) {
-		paginator.removeItem(noteId);
+function playNoteSound(lastNote: Misskey.entities.Note) {
+	if (!props.sound) return;
+	if (props.customSound) {
+		sound.playMisskeySfxFile(props.customSound);
+	} else {
+		sound.playMisskeySfx($i && (lastNote.userId === $i.id) ? 'noteMy' : 'note');
 	}
-});
-
-function releaseQueue() {
-	paginator.releaseQueue();
-	scrollToTop(rootEl.value!);
 }
 
 let pendingPrependNotes: (Misskey.entities.Note & MisskeyEntity)[] = [];
 let prependFrame: number | null = null;
+let disconnectLegacyChannel: (() => void) | null = null;
 
-function flushPendingPrepends() {
-	prependFrame = null;
-	if (pendingPrependNotes.length === 0) return;
-	const batch = pendingPrependNotes;
-	pendingPrependNotes = [];
+if (hasCacheEntry) {
+	watch(() => [props.sound, props.active] as const, ([soundEnabled, activeNow]) => {
+		props.cacheEntry?.setSoundHandler(soundEnabled && activeNow ? playNoteSound : null);
+	}, { immediate: true });
+} else {
+	onMounted(() => {
+		paginator.init();
 
-	if (isTop() && !isPausingUpdate) {
-		paginator.unshiftItems(batch.length === 1 ? batch : batch.toReversed());
-	} else {
-		for (let i = 0; i < batch.length; i++) {
-			paginator.enqueue(batch[i]);
+		if (paginator.computedParams) {
+			watch(paginator.computedParams, () => {
+				paginator.reload();
+			}, { immediate: false, deep: true });
 		}
-	}
+	});
 
-	if (props.sound) {
-		const lastNote = batch[batch.length - 1];
-		if (props.customSound) {
-			sound.playMisskeySfxFile(props.customSound);
+	const visibility = useDocumentVisibility();
+	let isPausingUpdate = false;
+
+	watch(visibility, () => {
+		if (visibility.value === 'hidden') {
+			isPausingUpdate = true;
 		} else {
-			sound.playMisskeySfx($i && (lastNote.userId === $i.id) ? 'noteMy' : 'note');
-		}
-	}
-}
-
-function prepend(note: Misskey.entities.Note & MisskeyEntity) {
-	adInsertionCounter++;
-
-	if (instance.notesPerOneAd > 0 && adInsertionCounter % instance.notesPerOneAd === 0) {
-		note._shouldInsertAd_ = true;
-	}
-
-	pendingPrependNotes.push(note);
-	if (prependFrame == null) {
-		prependFrame = window.requestAnimationFrame(flushPendingPrepends);
-	}
-}
-
-const stream = store.s.realtimeMode ? useStream() : null;
-
-const connections = {
-	antenna: null as Misskey.IChannelConnection<Misskey.Channels['antenna']> | null,
-	homeTimeline: null as Misskey.IChannelConnection<Misskey.Channels['homeTimeline']> | null,
-	localTimeline: null as Misskey.IChannelConnection<Misskey.Channels['localTimeline']> | null,
-	hybridTimeline: null as Misskey.IChannelConnection<Misskey.Channels['hybridTimeline']> | null,
-	globalTimeline: null as Misskey.IChannelConnection<Misskey.Channels['globalTimeline']> | null,
-	main: null as Misskey.IChannelConnection<Misskey.Channels['main']> | null,
-	userList: null as Misskey.IChannelConnection<Misskey.Channels['userList']> | null,
-	channel: null as Misskey.IChannelConnection<Misskey.Channels['channel']> | null,
-	roleTimeline: null as Misskey.IChannelConnection<Misskey.Channels['roleTimeline']> | null,
-};
-
-function connectChannel() {
-	if (stream == null) return;
-	if (props.src === 'antenna') {
-		if (props.antenna == null) return;
-		connections.antenna = stream.useChannel('antenna', {
-			antennaId: props.antenna,
-		});
-		connections.antenna.on('note', prepend);
-	} else if (props.src === 'home') {
-		connections.homeTimeline = stream.useChannel('homeTimeline', {
-			withRenotes: props.withRenotes,
-			withFiles: props.onlyFiles ? true : undefined,
-		});
-		connections.homeTimeline.on('note', prepend);
-	} else if (props.src === 'local') {
-		connections.localTimeline = stream.useChannel('localTimeline', {
-			withRenotes: props.withRenotes,
-			withReplies: props.withReplies,
-			withFiles: props.onlyFiles ? true : undefined,
-		});
-		connections.localTimeline.on('note', prepend);
-	} else if (props.src === 'social') {
-		connections.hybridTimeline = stream.useChannel('hybridTimeline', {
-			withRenotes: props.withRenotes,
-			withReplies: props.withReplies,
-			withFiles: props.onlyFiles ? true : undefined,
-		});
-		connections.hybridTimeline.on('note', prepend);
-	} else if (props.src === 'global') {
-		connections.globalTimeline = stream.useChannel('globalTimeline', {
-			withRenotes: props.withRenotes,
-			withFiles: props.onlyFiles ? true : undefined,
-		});
-		connections.globalTimeline.on('note', prepend);
-	} else if (props.src === 'mentions') {
-		connections.main = stream.useChannel('main');
-		connections.main.on('mention', prepend);
-	} else if (props.src === 'directs') {
-		connections.main = stream.useChannel('main');
-		connections.main.on('mention', note => {
-			if (note.visibility === 'specified') {
-				prepend(note);
+			isPausingUpdate = false;
+			if (isTop()) {
+				releaseQueue();
 			}
-		});
-	} else if (props.src === 'list') {
-		if (props.list == null) return;
-		connections.userList = stream.useChannel('userList', {
-			withRenotes: props.withRenotes,
-			withFiles: props.onlyFiles ? true : undefined,
-			listId: props.list,
-		});
-		connections.userList.on('note', prepend);
-	} else if (props.src === 'channel') {
-		if (props.channel == null) return;
-		connections.channel = stream.useChannel('channel', {
-			channelId: props.channel,
-		});
-		connections.channel.on('note', prepend);
-	} else if (props.src === 'role') {
-		if (props.role == null) return;
-		connections.roleTimeline = stream.useChannel('roleTimeline', {
-			roleId: props.role,
-		});
-		connections.roleTimeline.on('note', prepend);
-	}
-}
-
-function disconnectChannel() {
-	for (const key in connections) {
-		const conn = connections[key as keyof typeof connections];
-		if (conn != null) {
-			conn.dispose();
-			connections[key as keyof typeof connections] = null;
 		}
+	});
+
+	const MIN_POLLING_INTERVAL = 1000 * 10;
+	const POLLING_INTERVAL =
+		prefer.s.pollingInterval === 1 ? MIN_POLLING_INTERVAL * 1.5 * 1.5 :
+		prefer.s.pollingInterval === 2 ? MIN_POLLING_INTERVAL * 1.5 :
+		prefer.s.pollingInterval === 3 ? MIN_POLLING_INTERVAL :
+		MIN_POLLING_INTERVAL;
+
+	if (!store.s.realtimeMode) {
+		useInterval(async () => {
+			paginator.fetchNewer({
+				toQueue: () => !isTop() || isPausingUpdate,
+				trim: true,
+			});
+		}, POLLING_INTERVAL, {
+			immediate: false,
+			afterMounted: true,
+		});
+
+		useGlobalEvent('notePosted', () => {
+			paginator.fetchNewer({
+				toQueue: () => !isTop() || isPausingUpdate,
+				trim: true,
+			});
+		});
 	}
-}
 
-if (store.s.realtimeMode) {
-	connectChannel();
-}
+	useGlobalEvent('noteUpdated', (note) => {
+		paginator.updateItem(note.id, () => note);
+	});
 
-watch(() => [props.list, props.antenna, props.channel, props.role, props.withRenotes], () => {
+	useGlobalEvent('noteDeleted', (noteId) => {
+		paginator.removeItem(noteId);
+	});
+
+	useGlobalEvent('noteRemovedFromAntenna', (antennaId, noteId) => {
+		if (props.src === 'antenna' && props.antenna === antennaId) {
+			paginator.removeItem(noteId);
+		}
+	});
+
+	const flushPendingPrepends = () => {
+		prependFrame = null;
+		if (pendingPrependNotes.length === 0) return;
+		const batch = pendingPrependNotes;
+		pendingPrependNotes = [];
+
+		if (isTop() && !isPausingUpdate) {
+			paginator.unshiftItems(batch.length === 1 ? batch : batch.toReversed());
+		} else {
+			for (let i = 0; i < batch.length; i++) {
+				paginator.enqueue(batch[i]);
+			}
+		}
+
+		const lastNote = batch[batch.length - 1];
+		if (lastNote) {
+			playNoteSound(lastNote);
+		}
+	};
+
+	const prepend = (note: Misskey.entities.Note & MisskeyEntity) => {
+		adInsertionCounter++;
+
+		if (instance.notesPerOneAd > 0 && adInsertionCounter % instance.notesPerOneAd === 0) {
+			note._shouldInsertAd_ = true;
+		}
+
+		pendingPrependNotes.push(note);
+		if (prependFrame == null) {
+			prependFrame = window.requestAnimationFrame(flushPendingPrepends);
+		}
+	};
+
+	const stream = store.s.realtimeMode ? useStream() : null;
+
+	const connections = {
+		antenna: null as Misskey.IChannelConnection<Misskey.Channels['antenna']> | null,
+		homeTimeline: null as Misskey.IChannelConnection<Misskey.Channels['homeTimeline']> | null,
+		localTimeline: null as Misskey.IChannelConnection<Misskey.Channels['localTimeline']> | null,
+		hybridTimeline: null as Misskey.IChannelConnection<Misskey.Channels['hybridTimeline']> | null,
+		globalTimeline: null as Misskey.IChannelConnection<Misskey.Channels['globalTimeline']> | null,
+		main: null as Misskey.IChannelConnection<Misskey.Channels['main']> | null,
+		userList: null as Misskey.IChannelConnection<Misskey.Channels['userList']> | null,
+		channel: null as Misskey.IChannelConnection<Misskey.Channels['channel']> | null,
+		roleTimeline: null as Misskey.IChannelConnection<Misskey.Channels['roleTimeline']> | null,
+	};
+
+	const connectChannel = () => {
+		if (stream == null) return;
+		if (props.src === 'antenna') {
+			if (props.antenna == null) return;
+			connections.antenna = stream.useChannel('antenna', {
+				antennaId: props.antenna,
+			});
+			connections.antenna.on('note', prepend);
+		} else if (props.src === 'home') {
+			connections.homeTimeline = stream.useChannel('homeTimeline', {
+				withRenotes: props.withRenotes,
+				withFiles: props.onlyFiles ? true : undefined,
+			});
+			connections.homeTimeline.on('note', prepend);
+		} else if (props.src === 'local') {
+			connections.localTimeline = stream.useChannel('localTimeline', {
+				withRenotes: props.withRenotes,
+				withReplies: props.withReplies,
+				withFiles: props.onlyFiles ? true : undefined,
+			});
+			connections.localTimeline.on('note', prepend);
+		} else if (props.src === 'social') {
+			connections.hybridTimeline = stream.useChannel('hybridTimeline', {
+				withRenotes: props.withRenotes,
+				withReplies: props.withReplies,
+				withFiles: props.onlyFiles ? true : undefined,
+			});
+			connections.hybridTimeline.on('note', prepend);
+		} else if (props.src === 'global') {
+			connections.globalTimeline = stream.useChannel('globalTimeline', {
+				withRenotes: props.withRenotes,
+				withFiles: props.onlyFiles ? true : undefined,
+			});
+			connections.globalTimeline.on('note', prepend);
+		} else if (props.src === 'mentions') {
+			connections.main = stream.useChannel('main');
+			connections.main.on('mention', prepend);
+		} else if (props.src === 'directs') {
+			connections.main = stream.useChannel('main');
+			connections.main.on('mention', note => {
+				if (note.visibility === 'specified') {
+					prepend(note);
+				}
+			});
+		} else if (props.src === 'list') {
+			if (props.list == null) return;
+			connections.userList = stream.useChannel('userList', {
+				withRenotes: props.withRenotes,
+				withFiles: props.onlyFiles ? true : undefined,
+				listId: props.list,
+			});
+			connections.userList.on('note', prepend);
+		} else if (props.src === 'channel') {
+			if (props.channel == null) return;
+			connections.channel = stream.useChannel('channel', {
+				channelId: props.channel,
+			});
+			connections.channel.on('note', prepend);
+		} else if (props.src === 'role') {
+			if (props.role == null) return;
+			connections.roleTimeline = stream.useChannel('roleTimeline', {
+				roleId: props.role,
+			});
+			connections.roleTimeline.on('note', prepend);
+		}
+	};
+
+	const disconnectChannel = () => {
+		for (const key in connections) {
+			const conn = connections[key as keyof typeof connections];
+			if (conn != null) {
+				conn.dispose();
+				connections[key as keyof typeof connections] = null;
+			}
+		}
+	};
+	disconnectLegacyChannel = disconnectChannel;
+
 	if (store.s.realtimeMode) {
-		disconnectChannel();
 		connectChannel();
 	}
-});
-watch(() => props.withSensitive, reloadTimeline);
+
+	watch(() => [props.list, props.antenna, props.channel, props.role, props.withRenotes], () => {
+		if (store.s.realtimeMode) {
+			disconnectChannel();
+			connectChannel();
+		}
+	});
+	watch(() => props.withSensitive, reloadTimeline);
+}
+
+function releaseQueue() {
+	paginator.releaseQueue();
+	if (props.scrollContainerEl) {
+		props.scrollContainerEl.scrollTo({ top: 0, behavior: 'smooth' });
+	} else if (rootEl.value) {
+		scrollToTop(rootEl.value);
+	}
+}
 
 onUnmounted(() => {
-	disconnectChannel();
-	if (prependFrame != null) {
-		window.cancelAnimationFrame(prependFrame);
-		prependFrame = null;
-	}
-	pendingPrependNotes = [];
-	if (scrollContainer) {
-		scrollContainer.removeEventListener('scroll', onScrollContainerScroll);
+	clearSyncTimers();
+	bindScrollContainer(null);
+	if (hasCacheEntry) {
+		props.cacheEntry?.setSoundHandler(null);
+	} else {
+		disconnectLegacyChannel?.();
+		if (prependFrame != null) {
+			window.cancelAnimationFrame(prependFrame);
+			prependFrame = null;
+		}
+		pendingPrependNotes = [];
 	}
 });
 
 function reloadTimeline() {
+	if (props.cacheEntry) {
+		return props.cacheEntry.softRefresh();
+	}
 	return new Promise<void>((res) => {
 		adInsertionCounter = 0;
 
@@ -583,5 +701,48 @@ defineExpose({
 	box-sizing: border-box;
 	padding: 16px;
 	background: var(--MI_THEME-panel);
+}
+
+.syncAnchor {
+	position: sticky;
+	top: calc(var(--MI-stickyTop, 0px) + 10px);
+	z-index: 1001;
+	height: 0;
+	overflow: visible;
+	pointer-events: none;
+	display: flex;
+	justify-content: center;
+	align-items: flex-start;
+
+	&.withNewButton {
+		top: calc(var(--MI-stickyTop, 0px) + 56px);
+	}
+}
+
+.syncPill {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 28px;
+	min-width: 44px;
+	padding: 0 12px;
+	border-radius: 999px;
+	background: color(from var(--MI_THEME-panel) srgb r g b / 0.88);
+	-webkit-backdrop-filter: var(--MI-blur, blur(12px));
+	backdrop-filter: var(--MI-blur, blur(12px));
+	border: solid 0.5px var(--MI_THEME-divider);
+	box-shadow: 0 4px 14px var(--MI_THEME-shadow);
+	color: var(--MI_THEME-accent);
+	font-size: 14px;
+}
+
+.syncPillEnterActive,
+.syncPillLeaveActive {
+	transition: opacity 180ms var(--MI-ease-out, ease-out), transform 180ms var(--MI-ease-out, ease-out);
+}
+
+.syncPillHidden {
+	opacity: 0;
+	transform: translate3d(0, -6px, 0);
 }
 </style>

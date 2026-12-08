@@ -4,7 +4,44 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div ref="rootEl" :class="reversed ? '_pageScrollableReversed' : '_pageScrollable'">
+<div
+	v-if="independentScroll"
+	ref="independentRootEl"
+	:class="$style.independentRoot"
+	:style="{ '--MI-stickyTop': `${stickyTopPx}px`, '--MI-stickyBottom': `${stickyBottomPx}px` }"
+>
+	<div ref="overlayHeaderEl" :class="$style.overlayHeader">
+		<MkPageHeader
+			v-if="prefer.s.showPageTabBarBottom && (props.tabs?.length ?? 0) > 0"
+			v-bind="pageHeaderPropsWithoutTabs"
+			:manualScrollToTop="true"
+			@scrollToTop="emit('scrollToTop')"
+		/>
+		<MkPageHeader
+			v-else
+			v-model:tab="tab"
+			v-bind="pageHeaderProps"
+			:manualScrollToTop="true"
+			@scrollToTop="emit('scrollToTop')"
+		/>
+	</div>
+	<div :class="$style.independentBody">
+		<slot></slot>
+	</div>
+	<div ref="overlayFooterEl" :class="$style.overlayFooter">
+		<slot name="footer"></slot>
+		<div v-if="prefer.s.showPageTabBarBottom && (props.tabs?.length ?? 0) > 0" :class="$style.footerTabs">
+			<MkTabs
+				v-model:tab="tab"
+				:tabs="props.tabs"
+				:centered="true"
+				:tabHighlightUpper="true"
+				@tabClick="(_k, alreadyActive) => { if (alreadyActive) emit('scrollToTop'); }"
+			/>
+		</div>
+	</div>
+</div>
+<div v-else ref="rootEl" :class="reversed ? '_pageScrollableReversed' : '_pageScrollable'">
 	<MkStickyContainer>
 		<template #header>
 			<MkPageHeader v-if="prefer.s.showPageTabBarBottom && (props.tabs?.length ?? 0) > 0" v-bind="pageHeaderPropsWithoutTabs"/>
@@ -27,35 +64,82 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, useTemplateRef } from 'vue';
+import { computed, inject, onMounted, onUnmounted, provide, ref, useTemplateRef, watch } from 'vue';
 import { scrollInContainer } from '@@/js/scroll.js';
 import type { PageHeaderProps } from './MkPageHeader.vue';
 import { useScrollPositionKeeper } from '@/composables/use-scroll-position-keeper.js';
 import MkSwiper from '@/components/MkSwiper.vue';
 import { useRouter } from '@/router.js';
 import { prefer } from '@/preferences.js';
+import { DI } from '@/di.js';
 import MkTabs from '@/components/MkTabs.vue';
 
 const props = withDefaults(defineProps<PageHeaderProps & {
 	reversed?: boolean;
 	swipable?: boolean;
+	independentScroll?: boolean;
 }>(), {
 	reversed: false,
 	swipable: true,
+	independentScroll: false,
 });
 
+const emit = defineEmits<{
+	(ev: 'scrollToTop'): void;
+}>();
+
 const pageHeaderProps = computed(() => {
-	const { reversed, tab, ...rest } = props;
+	const { reversed, independentScroll, tab, ...rest } = props;
 	return rest;
 });
 
 const pageHeaderPropsWithoutTabs = computed(() => {
-	const { reversed, tabs, ...rest } = props;
+	const { reversed, independentScroll, tabs, ...rest } = props;
 	return rest;
 });
 
 const tab = defineModel<string>('tab');
 const rootEl = useTemplateRef('rootEl');
+const overlayHeaderEl = useTemplateRef('overlayHeaderEl');
+const overlayFooterEl = useTemplateRef('overlayFooterEl');
+
+const stickyTopPx = ref(0);
+const stickyBottomPx = ref(0);
+let overlayResizeObserver: ResizeObserver | null = null;
+
+if (props.independentScroll) {
+	const parentStickyTop = inject(DI.currentStickyTop, ref(0));
+	const childStickyTop = ref(0);
+	provide(DI.currentStickyTop, childStickyTop);
+
+	const parentStickyBottom = inject(DI.currentStickyBottom, ref(0));
+	const childStickyBottom = ref(0);
+	provide(DI.currentStickyBottom, childStickyBottom);
+
+	const calcOverlayMetrics = () => {
+		const headerHeight = overlayHeaderEl.value?.offsetHeight ?? 0;
+		const footerHeight = overlayFooterEl.value?.offsetHeight ?? 0;
+		stickyTopPx.value = headerHeight;
+		stickyBottomPx.value = footerHeight;
+		childStickyTop.value = parentStickyTop.value + headerHeight;
+		childStickyBottom.value = parentStickyBottom.value + footerHeight;
+	};
+
+	onMounted(() => {
+		calcOverlayMetrics();
+		watch([parentStickyTop, parentStickyBottom], calcOverlayMetrics);
+		if (typeof ResizeObserver !== 'undefined') {
+			overlayResizeObserver = new ResizeObserver(calcOverlayMetrics);
+			if (overlayHeaderEl.value) overlayResizeObserver.observe(overlayHeaderEl.value);
+			if (overlayFooterEl.value) overlayResizeObserver.observe(overlayFooterEl.value);
+		}
+	});
+
+	onUnmounted(() => {
+		overlayResizeObserver?.disconnect();
+		overlayResizeObserver = null;
+	});
+}
 
 useScrollPositionKeeper(rootEl);
 
@@ -66,6 +150,10 @@ router.useListener('same', () => {
 });
 
 function scrollToTop() {
+	if (props.independentScroll) {
+		emit('scrollToTop');
+		return;
+	}
 	if (rootEl.value) scrollInContainer(rootEl.value, { top: 0, behavior: 'smooth' });
 }
 
@@ -77,6 +165,36 @@ defineExpose({
 <style lang="scss" module>
 .body, .swiper {
 	min-height: calc(100cqh - (var(--MI-stickyTop, 0px) + var(--MI-stickyBottom, 0px)));
+}
+
+.independentRoot {
+	position: relative;
+	width: 100%;
+	height: 100%;
+	overflow: hidden;
+	background: var(--MI_THEME-bg);
+}
+
+.overlayHeader {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	z-index: 20;
+}
+
+.independentBody {
+	width: 100%;
+	height: 100%;
+	overflow: hidden;
+}
+
+.overlayFooter {
+	position: absolute;
+	bottom: 0;
+	left: 0;
+	right: 0;
+	z-index: 20;
 }
 
 .footerTabs {

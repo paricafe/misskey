@@ -240,3 +240,48 @@ describe('Paginator streaming trim', () => {
 		expect(paginator.queuedAheadItemsCount.value).toBe(15);
 	});
 });
+
+describe('Paginator softReload and dispose', () => {
+	test('keeps existing items visible while refreshing and replaces them atomically on resolve', async () => {
+		const paginator = new Paginator('notes/timeline', { useShallowRef: true });
+		await initialize(paginator, notes(100, 3).toReversed());
+
+		const refreshLoad = paginator.softReload();
+		expect(paginator.refreshing.value).toBe(true);
+		expect(paginator.fetching.value).toBe(false);
+		expect(paginator.items.value.map(item => item.id)).toEqual(['0102', '0101', '0100']);
+
+		requests.at(-1)!.resolve(notes(200, 2).toReversed());
+		await refreshLoad;
+		expect(paginator.refreshing.value).toBe(false);
+		expect(paginator.error.value).toBe(false);
+		expect(paginator.items.value.map(item => item.id)).toEqual(['0201', '0200']);
+	});
+
+	test('preserves cached items when softReload fails', async () => {
+		const paginator = new Paginator('notes/timeline', { useShallowRef: true });
+		await initialize(paginator, notes(100, 2).toReversed());
+
+		const refreshLoad = paginator.softReload();
+		requests.at(-1)!.reject(new Error('Network timeout'));
+		await refreshLoad;
+
+		expect(paginator.refreshing.value).toBe(false);
+		expect(paginator.error.value).toBe(false);
+		expect(paginator.items.value.map(item => item.id)).toEqual(['0101', '0100']);
+	});
+
+	test('aborts in-flight request when dispose is called', async () => {
+		const paginator = new Paginator('notes/timeline', { useShallowRef: true });
+		const initLoad = paginator.init();
+		const signal = requests[0].signal!;
+		expect(signal.aborted).toBe(false);
+
+		paginator.dispose();
+		expect(signal.aborted).toBe(true);
+		expect(paginator.fetching.value).toBe(false);
+		requests[0].resolve(notes(300));
+		await initLoad;
+		expect(paginator.items.value).toEqual([]);
+	});
+});

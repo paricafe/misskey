@@ -54,6 +54,7 @@ export type PageHeaderProps = {
 	hideTitle?: boolean;
 	canOmitTitle?: boolean;
 	displayMyAvatar?: boolean;
+	manualScrollToTop?: boolean;
 };
 </script>
 
@@ -69,10 +70,12 @@ import * as os from '@/os.js';
 
 const props = withDefaults(defineProps<PageHeaderProps>(), {
 	tabs: () => ([] as Tab[]),
+	manualScrollToTop: false,
 });
 
 const emit = defineEmits<{
 	(ev: 'update:tab', key: string): void;
+	(ev: 'scrollToTop'): void;
 }>();
 
 const injectedPageMetadata = inject(DI.pageMetadata, ref(null));
@@ -94,6 +97,10 @@ const preventDrag = (ev: TouchEvent) => {
 };
 
 const top = () => {
+	if (props.manualScrollToTop) {
+		emit('scrollToTop');
+		return;
+	}
 	if (el.value) {
 		scrollToTop(el.value as HTMLElement, { behavior: 'smooth' });
 	}
@@ -107,7 +114,13 @@ async function openAccountMenu(ev: PointerEvent) {
 	os.popupMenu(menuItems, ev.currentTarget ?? ev.target);
 }
 
-function onTabClick(): void {
+function onTabClick(_key: string, alreadyActive: boolean): void {
+	if (props.manualScrollToTop) {
+		if (alreadyActive) {
+			emit('scrollToTop');
+		}
+		return;
+	}
 	top();
 }
 

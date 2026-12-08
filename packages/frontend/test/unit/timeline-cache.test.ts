@@ -1,0 +1,383 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { ref, watch } from 'vue';
+import type * as Misskey from 'misskey-js';
+import { misskeyApi } from '@/utility/misskey-api.js';
+import { globalEvents } from '@/events.js';
+import {
+	MAX_BACKGROUND_ENTRIES,
+	TimelineCachePool,
+	type TimelineFilter,
+	type TimelineStreamLike,
+} from '@/utility/timeline-cache.js';
+
+vi.mock('@/utility/misskey-api.js', () => ({
+	misskeyApi: vi.fn(),
+}));
+
+type Note = Misskey.entities.Note;
+
+type RecordedRequest = {
+	endpoint: string;
+	data: Record<string, unknown>;
+	resolve: (items: Note[]) => void;
+	reject: (err: Error) => void;
+	signal: AbortSignal | undefined;
+};
+
+class FakeChannel {
+	public listeners = new Map<string, Set<(payload: unknown) => void>>();
+	public disposed = false;
+
+	constructor(
+		public readonly channel: string,
+		public readonly params: Record<string, unknown> | undefined,
+	) {}
+
+	public on(event: string, fn: (payload: unknown) => void): void {
+		let set = this.listeners.get(event);
+		if (!set) {
+			set = new Set();
+			this.listeners.set(event, set);
+		}
+		set.add(fn);
+	}
+
+	public emit(event: string, payload: unknown): void {
+		const set = this.listeners.get(event);
+		if (!set) return;
+		for (const fn of set) fn(payload);
+	}
+
+	public dispose(): void {
+		this.disposed = true;
+		this.listeners.clear();
+	}
+}
+
+class FakeStream implements TimelineStreamLike {
+	public channels: FakeChannel[] = [];
+	private streamListeners = new Map<string, Set<() => void>>();
+
+	public useChannel<C extends keyof Misskey.Channels>(
+		channel: C,
+		params?: Misskey.Channels[C]['params'],
+	): Misskey.IChannelConnection<Misskey.Channels[C]> {
+		const ch = new FakeChannel(channel, params as Record<string, unknown> | undefined);
+		this.channels.push(ch);
+		return ch as unknown as Misskey.IChannelConnection<Misskey.Channels[C]>;
+	}
+
+	public on(event: '_connected_' | '_disconnected_', fn: () => void): void {
+		let set = this.streamListeners.get(event);
+		if (!set) {
+			set = new Set();
+			this.streamListeners.set(event, set);
+		}
+		set.add(fn);
+	}
+
+	public off(event: '_connected_' | '_disconnected_', fn: () => void): void {
+		this.streamListeners.get(event)?.delete(fn);
+	}
+
+	public emitEvent(event: '_connected_' | '_disconnected_'): void {
+		const set = this.streamListeners.get(event);
+		if (!set) return;
+		for (const fn of set) fn();
+	}
+}
+
+function makeNote(num: number): Note {
+	return {
+		id: String(num).padStart(5, '0'),
+		createdAt: new Date(1_700_000_000_000 + num * 1000).toISOString(),
+		userId: 'user-1',
+	} as Note;
+}
+
+const DEFAULT_FILTER: TimelineFilter = {
+	withRenotes: true,
+	withReplies: true,
+	withSensitive: true,
+	onlyFiles: false,
+};
+
+let requests: RecordedRequest[];
+let fakeStream: FakeStream;
+let realtimeModeRef = ref(true);
+let visibilityState: DocumentVisibilityState = 'visible';
+let currentNow = 1_000_000;
+let pool: TimelineCachePool;
+
+function createPool(): TimelineCachePool {
+	return new TimelineCachePool({
+		getStream: () => fakeStream,
+		isRealtimeMode: () => realtimeModeRef.value,
+		watchRealtimeMode: (cb) => watch(realtimeModeRef, (val) => cb(val)),
+		getPollingIntervalMs: () => 5_000,
+		getNotesPerOneAd: () => 0,
+		getVisibilityState: () => visibilityState,
+		now: () => currentNow,
+		prewarmFallbackDelayMs: 500,
+		prewarmStaggerMs: 200,
+		reconnectStaggerMs: 100,
+	});
+}
+
+async function flushMicrotasks(): Promise<void> {
+	await Promise.resolve();
+	await Promise.resolve();
+	await Promise.resolve();
+}
+
+beforeEach(() => {
+	vi.useFakeTimers();
+	requests = [];
+	fakeStream = new FakeStream();
+	realtimeModeRef = ref(true);
+	visibilityState = 'visible';
+	currentNow = 1_000_000;
+	vi.mocked(misskeyApi).mockReset();
+	vi.mocked(misskeyApi).mockImplementation((endpoint, data, _token, signal) => new Promise((resolve, reject) => {
+		requests.push({
+			endpoint: endpoint as string,
+			data: (data ?? {}) as Record<string, unknown>,
+			resolve: resolve as (items: Note[]) => void,
+			reject,
+			signal,
+		});
+	}));
+	pool = createPool();
+});
+
+afterEach(() => {
+	pool.disposeAll();
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+});
+
+describe('TimelineCachePool caching and 2A prewarm', () => {
+	test('reuses cached timeline data across tab switches without re-initializing', async () => {
+		pool.setViewActive(true);
+		pool.syncTabs(['home', 'local', 'social'], 'home', DEFAULT_FILTER);
+
+		expect(requests).toHaveLength(1);
+		expect(requests[0].endpoint).toBe('notes/timeline');
+		requests[0].resolve([makeNote(100), makeNote(99)]);
+		await flushMicrotasks();
+
+		// Staggered prewarm for local (+0ms after init) and social (+200ms)
+		await vi.advanceTimersByTimeAsync(0);
+		expect(requests.map(r => r.endpoint)).toEqual(['notes/timeline', 'notes/local-timeline']);
+		requests[1].resolve([makeNote(200)]);
+		await flushMicrotasks();
+
+		await vi.advanceTimersByTimeAsync(200);
+		expect(requests.map(r => r.endpoint)).toEqual([
+			'notes/timeline',
+			'notes/local-timeline',
+			'notes/hybrid-timeline',
+		]);
+		requests[2].resolve([makeNote(300)]);
+		await flushMicrotasks();
+
+		const requestCountBeforeSwitch = requests.length;
+		pool.setActive('local');
+		await flushMicrotasks();
+		expect(pool.getEntry('local').paginator.items.value.map(n => n.id)).toEqual(['00200']);
+		pool.setActive('home');
+		await flushMicrotasks();
+		expect(pool.getEntry('home').paginator.items.value.map(n => n.id)).toEqual(['00100', '00099']);
+		expect(requests).toHaveLength(requestCountBeforeSwitch);
+	});
+
+	test('caps background prewarmed entries at 8 (up to 4 pinned lists + basic timelines) and evicts LRU non-neighbor', async () => {
+		const tabs = [
+			'list:1',
+			'list:2',
+			'list:3',
+			'list:4',
+			'list:5',
+			'list:6',
+			'home',
+			'local',
+			'social',
+			'global',
+		] as const;
+
+		pool.setViewActive(true);
+		pool.syncTabs([...tabs], 'home', DEFAULT_FILTER);
+
+		// Active + 7 background = 8 max entries
+		for (let i = 0; i < MAX_BACKGROUND_ENTRIES; i++) {
+			expect(pool.hasEntry(tabs[i]) || i === 4 || i === 5).toBeTruthy();
+		}
+		const initialEndpoints = new Set(tabs.filter(t => pool.hasEntry(t)));
+		expect(initialEndpoints.size).toBe(MAX_BACKGROUND_ENTRIES);
+		expect(pool.hasEntry('list:5')).toBe(false);
+		expect(pool.hasEntry('list:6')).toBe(false);
+
+		// Switching to list:5 creates it while staying capped at MAX_BACKGROUND_ENTRIES and protecting neighbors
+		currentNow += 10_000;
+		pool.setActive('list:5');
+		expect(pool.hasEntry('list:5')).toBe(true);
+		const cachedTabs = tabs.filter(t => pool.hasEntry(t));
+		expect(cachedTabs.length).toBe(MAX_BACKGROUND_ENTRIES);
+		expect(pool.hasEntry('list:4')).toBe(true);
+		expect(pool.hasEntry('list:6')).toBe(false);
+	});
+});
+
+describe('TimelineCacheEntry 1A background updates and sound suppression', () => {
+	test('merges incoming notes silently into top for background timelines at top, queues for scrolled timelines, and suppresses background sound', async () => {
+		pool.setViewActive(true);
+		pool.syncTabs(['home', 'local', 'social'], 'home', DEFAULT_FILTER);
+		requests[0].resolve([makeNote(100)]);
+		await flushMicrotasks();
+		await vi.advanceTimersByTimeAsync(250);
+		requests[1].resolve([makeNote(200)]);
+		requests[2].resolve([makeNote(300)]);
+		await flushMicrotasks();
+
+		const homeEntry = pool.getEntry('home');
+		const localEntry = pool.getEntry('local');
+		const socialEntry = pool.getEntry('social');
+
+		const playedOn: string[] = [];
+		homeEntry.setSoundHandler(() => playedOn.push('home'));
+		localEntry.setSoundHandler(() => playedOn.push('local'));
+		socialEntry.setSoundHandler(() => playedOn.push('social'));
+
+		localEntry.isAtTop.value = true;
+		socialEntry.isAtTop.value = false;
+
+		const homeCh = fakeStream.channels.find(c => c.channel === 'homeTimeline')!;
+		const localCh = fakeStream.channels.find(c => c.channel === 'localTimeline')!;
+		const socialCh = fakeStream.channels.find(c => c.channel === 'hybridTimeline')!;
+
+		homeCh.emit('note', makeNote(101));
+		localCh.emit('note', makeNote(201));
+		socialCh.emit('note', makeNote(301));
+
+		await vi.advanceTimersByTimeAsync(200);
+		await flushMicrotasks();
+
+		expect(homeEntry.paginator.items.value.map(n => n.id)).toEqual(['00101', '00100']);
+		// Inactive background timeline at top merges silently into items
+		expect(localEntry.paginator.items.value.map(n => n.id)).toEqual(['00201', '00200']);
+		expect(localEntry.paginator.queuedAheadItemsCount.value).toBe(0);
+		// Inactive background timeline scrolled down preserves reading position via queue
+		expect(socialEntry.paginator.items.value.map(n => n.id)).toEqual(['00300']);
+		expect(socialEntry.paginator.queuedAheadItemsCount.value).toBe(1);
+		// Only active visible timeline triggers SFX
+		expect(playedOn).toEqual(['home']);
+	});
+});
+
+describe('TimelineCachePool reconnect, polling, filter, and global note events', () => {
+	test('triggers staggered fetchNewer catch-up on websocket reconnect and applies global noteUpdated/noteDeleted across caches', async () => {
+		pool.setViewActive(true);
+		pool.syncTabs(['home', 'local'], 'home', DEFAULT_FILTER);
+		requests[0].resolve([makeNote(100)]);
+		await flushMicrotasks();
+		await vi.advanceTimersByTimeAsync(50);
+		requests[1].resolve([makeNote(200)]);
+		await flushMicrotasks();
+
+		const countBeforeReconnect = requests.length;
+		fakeStream.emitEvent('_disconnected_');
+		fakeStream.emitEvent('_connected_');
+
+		expect(requests.length).toBe(countBeforeReconnect + 1);
+		expect(requests[countBeforeReconnect].endpoint).toBe('notes/timeline');
+		requests[countBeforeReconnect].resolve([makeNote(105)]);
+		await flushMicrotasks();
+
+		await vi.advanceTimersByTimeAsync(120);
+		expect(requests.length).toBe(countBeforeReconnect + 2);
+		expect(requests[countBeforeReconnect + 1].endpoint).toBe('notes/local-timeline');
+		requests[countBeforeReconnect + 1].resolve([makeNote(205)]);
+		await flushMicrotasks();
+
+		expect(pool.getEntry('home').paginator.items.value.map(n => n.id)).toEqual(['00105', '00100']);
+		expect(pool.getEntry('local').paginator.items.value.map(n => n.id)).toEqual(['00205', '00200']);
+
+		globalEvents.emit('noteUpdated', { ...makeNote(205), text: 'edited' } as Note);
+		globalEvents.emit('noteDeleted', '00100');
+		expect((pool.getEntry('local').paginator.items.value[0] as Note).text).toBe('edited');
+		expect(pool.getEntry('home').paginator.items.value.map(n => n.id)).toEqual(['00105']);
+	});
+
+	test('polls active and inactive timelines at staggered intervals when realtimeMode is false and pauses when hidden', async () => {
+		realtimeModeRef.value = false;
+		pool.setViewActive(true);
+		pool.syncTabs(['home', 'local'], 'home', DEFAULT_FILTER);
+		requests[0].resolve([makeNote(100)]);
+		await flushMicrotasks();
+		await vi.advanceTimersByTimeAsync(50);
+		requests[1].resolve([makeNote(200)]);
+		await flushMicrotasks();
+
+		// Active polling at 5000ms
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(requests.map(r => r.endpoint)).toEqual([
+			'notes/timeline',
+			'notes/local-timeline',
+			'notes/timeline',
+		]);
+		requests[2].resolve([makeNote(102)]);
+		await flushMicrotasks();
+
+		// Background polling at 2x (10000ms) + stagger
+		await vi.advanceTimersByTimeAsync(5_500);
+		const localPollReq = requests.slice(3).find(r => r.endpoint === 'notes/local-timeline');
+		expect(localPollReq).toBeDefined();
+		localPollReq!.resolve([makeNote(202)]);
+		await flushMicrotasks();
+
+		expect(pool.getEntry('local').paginator.items.value.map(n => n.id)).toEqual(['00202', '00200']);
+
+		const beforeHiddenCount = requests.length;
+		visibilityState = 'hidden';
+		document.dispatchEvent(new Event('visibilitychange'));
+		await vi.advanceTimersByTimeAsync(20_000);
+		expect(requests).toHaveLength(beforeHiddenCount);
+	});
+
+	test('toggling withReplies only soft-refreshes local/social and keeps home intact', async () => {
+		pool.setViewActive(true);
+		pool.syncTabs(['home', 'local'], 'home', DEFAULT_FILTER);
+		requests[0].resolve([makeNote(100)]);
+		await flushMicrotasks();
+		await vi.advanceTimersByTimeAsync(50);
+		requests[1].resolve([makeNote(200)]);
+		await flushMicrotasks();
+
+		const beforeFilterCount = requests.length;
+		pool.syncTabs(['home', 'local'], 'home', {
+			...DEFAULT_FILTER,
+			withReplies: false,
+		});
+
+		expect(pool.getEntry('home').needsRefresh).toBe(false);
+		expect(pool.getEntry('local').needsRefresh).toBe(true);
+
+		// Switching to local triggers non-destructive softReload while preserving old note until resolved
+		pool.setActive('local');
+		const localEntry = pool.getEntry('local');
+		expect(localEntry.paginator.refreshing.value).toBe(true);
+		expect(localEntry.paginator.items.value.map(n => n.id)).toEqual(['00200']);
+		expect(requests.length).toBe(beforeFilterCount + 1);
+		expect(requests.at(-1)!.endpoint).toBe('notes/local-timeline');
+
+		requests.at(-1)!.resolve([makeNote(250)]);
+		await flushMicrotasks();
+		expect(localEntry.paginator.refreshing.value).toBe(false);
+		expect(localEntry.paginator.items.value.map(n => n.id)).toEqual(['00250']);
+	});
+});

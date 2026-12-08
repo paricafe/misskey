@@ -71,12 +71,13 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
 	(ev: 'update:tab', key: string): void;
-	(ev: 'tabClick', key: string): void;
+	(ev: 'tabClick', key: string, alreadyActive: boolean): void;
 }>();
 
 const el = useTemplateRef('el');
 const tabHighlightEl = useTemplateRef('tabHighlightEl');
 const tabRefs: Record<string, HTMLElement | null> = {};
+let mousedownWasActive: boolean | null = null;
 
 function getTabStyle(t: Tab) {
 	if (!cssAnchorSupported) return {};
@@ -89,14 +90,17 @@ function getTabStyle(t: Tab) {
 	}
 }
 
-function onTabMousedown(tab: Tab, ev: MouseEvent): void {
+function onTabMousedown(tab: Tab, _ev: MouseEvent): void {
+	mousedownWasActive = tab.key != null && tab.key === props.tab;
 	if (tab.key) {
 		emit('update:tab', tab.key);
 	}
 }
 
 function onTabClick(t: Tab, ev: PointerEvent): void {
-	emit('tabClick', t.key);
+	const alreadyActive = mousedownWasActive ?? (t.key != null && t.key === props.tab);
+	mousedownWasActive = null;
+	emit('tabClick', t.key, alreadyActive);
 
 	if (t.onClick) {
 		ev.preventDefault();

@@ -63,6 +63,7 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 	fetching: Ref<boolean>;
 	fetchingOlder: Ref<boolean>;
 	fetchingNewer: Ref<boolean>;
+	refreshing: Ref<boolean>;
 	canFetchOlder: Ref<boolean>;
 	canFetchNewer: Ref<boolean>;
 	canSearch: boolean;
@@ -77,16 +78,18 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 
 	init(): Promise<void>;
 	reload(): Promise<void>;
+	softReload(): Promise<void>;
 	fetchOlder(): Promise<void>;
 	fetchNewer(options?: FetchNewerOptions): Promise<void>;
 	trim(trigger?: boolean): void;
-	unshiftItems(newItems: (_T)[]): void;
+	unshiftItems(newItems: (_T)[], trim?: boolean): void;
 	pushItems(oldItems: (_T)[]): void;
 	prepend(item: _T): void;
 	enqueue(item: _T): void;
 	releaseQueue(): void;
 	removeItem(id: string): void;
 	updateItem(id: string, updater: (item: _T) => _T): void;
+	dispose?(): void;
 }
 
 export class Paginator<
@@ -101,6 +104,7 @@ export class Paginator<
 	public fetching = ref(true);
 	public fetchingOlder = ref(false);
 	public fetchingNewer = ref(false);
+	public refreshing = ref(false);
 	public canFetchOlder = ref(false);
 	public canFetchNewer = ref(false);
 	public canSearch = false;
@@ -176,6 +180,7 @@ export class Paginator<
 		this.getOldestId = this.getOldestId.bind(this);
 		this.init = this.init.bind(this);
 		this.reload = this.reload.bind(this);
+		this.softReload = this.softReload.bind(this);
 		this.fetchOlder = this.fetchOlder.bind(this);
 		this.fetchNewer = this.fetchNewer.bind(this);
 		this.unshiftItems = this.unshiftItems.bind(this);
@@ -185,6 +190,7 @@ export class Paginator<
 		this.releaseQueue = this.releaseQueue.bind(this);
 		this.removeItem = this.removeItem.bind(this);
 		this.updateItem = this.updateItem.bind(this);
+		this.dispose = this.dispose.bind(this);
 	}
 
 	private getNewestId(): string | null | undefined {
@@ -209,23 +215,8 @@ export class Paginator<
 		return oldest;
 	}
 
-	public async init(): Promise<void> {
-		const generation = ++this.requestGeneration;
-		this.requestController.abort();
-		this.requestController = new AbortController();
-		this.items.value = [];
-		this.aheadQueue = [];
-		this.itemIds.clear();
-		this.aheadIds.clear();
-		this.queuedAheadItemsCount.value = 0;
-		this.fetchNewerPromise = null;
-		this.fetchingOlder.value = false;
-		this.fetchingNewer.value = false;
-		this.canFetchOlder.value = false;
-		this.canFetchNewer.value = false;
-		this.fetching.value = true;
-
-		const data: E['req'] = {
+	private buildInitialRequestData(): E['req'] {
+		return {
 			...(typeof this.params === 'function' ? this.params() : this.params),
 			...(this.computedParams ? this.computedParams.value : {}),
 			...(this.searchQuery.value != null && this.searchQuery.value.trim() !== '' ? { [this.searchParamName]: this.searchQuery.value } : {}),
@@ -241,6 +232,34 @@ export class Paginator<
 				untilDate: this.initialDate ?? undefined,
 			} : {}),
 		};
+	}
+
+	private updateInitialCanFetch(length: number): void {
+		if (this.canFetchDetection === 'limit') {
+			(this.initialDirection === 'older' ? this.canFetchOlder : this.canFetchNewer).value = length >= FIRST_FETCH_LIMIT;
+		} else if (this.canFetchDetection === 'safe' || this.canFetchDetection == null) {
+			(this.initialDirection === 'older' ? this.canFetchOlder : this.canFetchNewer).value = length > 0 && !this.noPaging;
+		}
+	}
+
+	public async init(): Promise<void> {
+		const generation = ++this.requestGeneration;
+		this.requestController.abort();
+		this.requestController = new AbortController();
+		this.items.value = [];
+		this.aheadQueue = [];
+		this.itemIds.clear();
+		this.aheadIds.clear();
+		this.queuedAheadItemsCount.value = 0;
+		this.fetchNewerPromise = null;
+		this.fetchingOlder.value = false;
+		this.fetchingNewer.value = false;
+		this.refreshing.value = false;
+		this.canFetchOlder.value = false;
+		this.canFetchNewer.value = false;
+		this.fetching.value = true;
+
+		const data = this.buildInitialRequestData();
 
 		const apiRes = (await misskeyApi(this.endpoint, data, undefined, this.requestController.signal).catch(() => null)) as T[] | null;
 
@@ -262,20 +281,7 @@ export class Paginator<
 		}
 
 		this.pushItems(apiRes);
-
-		if (this.canFetchDetection === 'limit') {
-			if (apiRes.length < FIRST_FETCH_LIMIT) {
-				(this.initialDirection === 'older' ? this.canFetchOlder : this.canFetchNewer).value = false;
-			} else {
-				(this.initialDirection === 'older' ? this.canFetchOlder : this.canFetchNewer).value = true;
-			}
-		} else if (this.canFetchDetection === 'safe' || this.canFetchDetection == null) {
-			if (apiRes.length === 0 || this.noPaging) {
-				(this.initialDirection === 'older' ? this.canFetchOlder : this.canFetchNewer).value = false;
-			} else {
-				(this.initialDirection === 'older' ? this.canFetchOlder : this.canFetchNewer).value = true;
-			}
-		}
+		this.updateInitialCanFetch(apiRes.length);
 
 		this.error.value = false;
 		this.fetching.value = false;
@@ -285,8 +291,56 @@ export class Paginator<
 		return this.init();
 	}
 
+	public async softReload(): Promise<void> {
+		if (this.items.value.length === 0) {
+			return this.init();
+		}
+
+		const generation = ++this.requestGeneration;
+		this.requestController.abort();
+		this.requestController = new AbortController();
+		this.fetchNewerPromise = null;
+		this.fetchingOlder.value = false;
+		this.fetchingNewer.value = false;
+		this.refreshing.value = true;
+
+		const data = this.buildInitialRequestData();
+
+		const apiRes = (await misskeyApi(this.endpoint, data, undefined, this.requestController.signal).catch(() => null)) as T[] | null;
+
+		if (generation !== this.requestGeneration) return;
+
+		if (apiRes == null) {
+			this.refreshing.value = false;
+			return;
+		}
+
+		if ((this.initialId || this.initialDate) && this.initialDirection === 'newer') {
+			apiRes.reverse();
+		}
+
+		for (let i = 0; i < apiRes.length; i++) {
+			const item = apiRes[i];
+			if (i === 3) item._shouldInsertAd_ = true;
+		}
+
+		this.aheadQueue = [];
+		this.aheadIds.clear();
+		this.queuedAheadItemsCount.value = 0;
+		this.itemIds.clear();
+		const uniqueItems = filterUniqueNewItems(apiRes, this.itemIds);
+		for (let i = 0; i < uniqueItems.length; i++) {
+			this.itemIds.add(uniqueItems[i].id);
+		}
+		this.items.value = uniqueItems;
+		this.updateInitialCanFetch(apiRes.length);
+
+		this.error.value = false;
+		this.refreshing.value = false;
+	}
+
 	public async fetchOlder(): Promise<void> {
-		if (!this.canFetchOlder.value || this.fetching.value || this.fetchingOlder.value || this.items.value.length === 0) return;
+		if (!this.canFetchOlder.value || this.fetching.value || this.refreshing.value || this.fetchingOlder.value || this.items.value.length === 0) return;
 		const generation = this.requestGeneration;
 		this.fetchingOlder.value = true;
 
@@ -341,7 +395,7 @@ export class Paginator<
 	}
 
 	public fetchNewer(options: FetchNewerOptions = {}): Promise<void> {
-		if (this.fetching.value) return Promise.resolve();
+		if (this.fetching.value || this.refreshing.value) return Promise.resolve();
 		if (this.fetchNewerPromise != null) return this.fetchNewerPromise;
 
 		const generation = this.requestGeneration;
@@ -500,5 +554,18 @@ export class Paginator<
 			this.items.value[index] = updated;
 			if (this.useShallowRef) triggerRef(this.items);
 		}
+	}
+
+	public dispose(): void {
+		this.requestGeneration++;
+		this.requestController.abort();
+		this.fetchNewerPromise = null;
+		this.fetching.value = false;
+		this.fetchingOlder.value = false;
+		this.fetchingNewer.value = false;
+		this.refreshing.value = false;
+		this.aheadQueue = [];
+		this.aheadIds.clear();
+		this.queuedAheadItemsCount.value = 0;
 	}
 }

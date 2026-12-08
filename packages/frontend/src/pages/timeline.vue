@@ -4,45 +4,69 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<PageWithHeader v-model:tab="src" :actions="headerActions" :tabs="$i ? headerTabs : headerTabsWhenNotLogin" :swipable="true" :displayMyAvatar="true" :canOmitTitle="true">
-	<div class="_spacer" style="--MI_SPACER-w: 800px;">
-		<MkTip v-if="isBasicTimeline(src)" :k="`tl.${src}`" style="margin-bottom: var(--MI-margin);">
-			{{ i18n.ts._timelineDescription[src] }}
-		</MkTip>
-		<MkPostForm v-if="prefer.r.showFixedPostForm.value" :class="$style.postForm" class="_panel" fixed style="margin-bottom: var(--MI-margin);"/>
-		<MkStreamingNotesTimeline
-			ref="tlComponent"
-			:key="src + withRenotes + withReplies + onlyFiles + withSensitive"
-			:class="$style.tl"
-			:src="(src.split(':')[0] as (BasicTimelineType | 'list'))"
-			:list="src.split(':')[1]"
-			:withRenotes="withRenotes"
-			:withReplies="withReplies"
-			:withSensitive="withSensitive"
-			:onlyFiles="onlyFiles"
-			:sound="true"
-		>
-			<template v-if="$i && src === 'home'" #empty>
-				<div :class="$style.emptyHome">
-					<MkResult type="empty" :text="i18n.ts._signup.homeTimelineEmptyHint"/>
-					<div class="_buttonsCenter">
-						<MkButton v-if="isAvailableBasicTimeline('local')" rounded primary gradate @click="src = 'local'">{{ i18n.ts._signup.viewLocalTimeline }}</MkButton>
-						<MkButton rounded link to="/explore">{{ i18n.ts.explore }}</MkButton>
-					</div>
-				</div>
-			</template>
-		</MkStreamingNotesTimeline>
-	</div>
+<PageWithHeader
+	v-model:tab="src"
+	:actions="headerActions"
+	:tabs="activeHeaderTabs"
+	:swipable="false"
+	:independentScroll="true"
+	:displayMyAvatar="true"
+	:canOmitTitle="true"
+	@scrollToTop="onScrollToTop"
+>
+	<MkTimelineSwiper
+		ref="swiperRef"
+		v-model:tab="src"
+		:tabs="swipeableTabs"
+		:enabled="prefer.r.enableHorizontalSwipe.value"
+		:getSavedScrollTop="(k) => timelineCachePool.getSavedScrollTop(k as TimelinePageSrc)"
+		@scrollChange="(k, top) => timelineCachePool.saveScrollTop(k as TimelinePageSrc, top)"
+	>
+		<template #slide="{ tabKey, isActive, scrollEl }">
+			<div class="_spacer" style="--MI_SPACER-w: 800px;">
+				<MkTip v-if="isBasicTimeline(tabKey)" :k="`tl.${tabKey}`" style="margin-bottom: var(--MI-margin);">
+					{{ i18n.ts._timelineDescription[tabKey] }}
+				</MkTip>
+				<MkPostForm v-if="prefer.r.showFixedPostForm.value && isActive" :class="$style.postForm" class="_panel" fixed style="margin-bottom: var(--MI-margin);"/>
+				<MkStreamingNotesTimeline
+					:key="tabKey"
+					:class="$style.tl"
+					:cacheEntry="getSlideCacheEntry(tabKey as TimelinePageSrc)"
+					:active="isActive"
+					:scrollContainerEl="scrollEl"
+					:src="(tabKey.split(':')[0] as (BasicTimelineType | 'list'))"
+					:list="tabKey.split(':')[1]"
+					:withRenotes="getFilterForTab(tabKey as TimelinePageSrc).withRenotes"
+					:withReplies="getFilterForTab(tabKey as TimelinePageSrc).withReplies"
+					:withSensitive="withSensitive"
+					:onlyFiles="getFilterForTab(tabKey as TimelinePageSrc).onlyFiles"
+					:sound="true"
+				>
+					<template v-if="$i && tabKey === 'home'" #empty>
+						<div :class="$style.emptyHome">
+							<MkResult type="empty" :text="i18n.ts._signup.homeTimelineEmptyHint"/>
+							<div class="_buttonsCenter">
+								<MkButton v-if="isAvailableBasicTimeline('local')" rounded primary gradate @click="src = 'local'">{{ i18n.ts._signup.viewLocalTimeline }}</MkButton>
+								<MkButton rounded link to="/explore">{{ i18n.ts.explore }}</MkButton>
+							</div>
+						</div>
+					</template>
+				</MkStreamingNotesTimeline>
+			</div>
+		</template>
+	</MkTimelineSwiper>
 </PageWithHeader>
 </template>
 
 <script lang="ts" setup>
-import { computed, defineAsyncComponent, watch, provide, useTemplateRef, ref, onMounted, onActivated } from 'vue';
+import { computed, defineAsyncComponent, watch, useTemplateRef, ref, onMounted, onActivated, onDeactivated, onUnmounted } from 'vue';
 import type { Tab } from '@/components/global/MkPageHeader.tabs.vue';
 import type { MenuItem } from '@/types/menu.js';
 import type { BasicTimelineType } from '@/timelines.js';
 import type { PageHeaderItem } from '@/types/page-header.js';
+import type { TimelineFilter } from '@/utility/timeline-cache.js';
 import MkStreamingNotesTimeline from '@/components/MkStreamingNotesTimeline.vue';
+import MkTimelineSwiper from '@/components/MkTimelineSwiper.vue';
 const MkPostForm = defineAsyncComponent(() => import('@/components/MkPostForm.vue'));
 import MkButton from '@/components/MkButton.vue';
 import * as os from '@/os.js';
@@ -56,8 +80,9 @@ import { deepMerge } from '@/utility/merge.js';
 import { miLocalStorage } from '@/local-storage.js';
 import { availableBasicTimelines, hasWithReplies, isAvailableBasicTimeline, isBasicTimeline, basicTimelineIconClass } from '@/timelines.js';
 import { prefer } from '@/preferences.js';
+import { timelineCachePool } from '@/utility/timeline-cache.js';
 
-const tlComponent = useTemplateRef('tlComponent');
+const swiperRef = useTemplateRef('swiperRef');
 
 type TimelinePageSrc = BasicTimelineType | `list:${string}`;
 
@@ -113,6 +138,43 @@ const withSensitive = computed<boolean>({
 	get: () => store.r.tl.value.filter.withSensitive,
 	set: (x) => saveTlFilter('withSensitive', x),
 });
+
+function getFilterForTab(tabKey: TimelinePageSrc): TimelineFilter {
+	const baseWithRenotes = store.r.tl.value.filter.withRenotes;
+	const baseWithSensitive = store.r.tl.value.filter.withSensitive;
+	const baseOnlyFiles = store.r.tl.value.filter.onlyFiles;
+	const baseWithReplies = $i ? store.r.tl.value.filter.withReplies : false;
+
+	if (tabKey === 'local' || tabKey === 'social') {
+		if (localSocialTLFilterSwitchStore.value === 'onlyFiles') {
+			return {
+				withRenotes: baseWithRenotes,
+				withReplies: false,
+				withSensitive: baseWithSensitive,
+				onlyFiles: baseOnlyFiles,
+			};
+		}
+		if (localSocialTLFilterSwitchStore.value === 'withReplies') {
+			return {
+				withRenotes: baseWithRenotes,
+				withReplies: baseWithReplies,
+				withSensitive: baseWithSensitive,
+				onlyFiles: false,
+			};
+		}
+	}
+
+	return {
+		withRenotes: baseWithRenotes,
+		withReplies: isBasicTimeline(tabKey) && hasWithReplies(tabKey) ? baseWithReplies : false,
+		withSensitive: baseWithSensitive,
+		onlyFiles: baseOnlyFiles,
+	};
+}
+
+function getSlideCacheEntry(tabKey: TimelinePageSrc) {
+	return timelineCachePool.getEntry(tabKey, getFilterForTab(tabKey));
+}
 
 const showFixedPostForm = prefer.model('showFixedPostForm');
 
@@ -207,13 +269,6 @@ function switchTlIfNeeded() {
 	}
 }
 
-onMounted(() => {
-	switchTlIfNeeded();
-});
-onActivated(() => {
-	switchTlIfNeeded();
-});
-
 const headerActions = computed<PageHeaderItem[]>(() => {
 	const items: PageHeaderItem[] = [{
 		icon: 'ti ti-dots',
@@ -266,7 +321,7 @@ const headerActions = computed<PageHeaderItem[]>(() => {
 			icon: 'ti ti-refresh',
 			text: i18n.ts.reload,
 			handler: () => {
-				tlComponent.value?.reloadTimeline();
+				void timelineCachePool.refreshEntry(src.value);
 			},
 		});
 	}
@@ -307,6 +362,58 @@ const headerTabsWhenNotLogin = computed(() => [...availableBasicTimelines().map(
 	icon: basicTimelineIconClass(tl),
 	iconOnly: true,
 }))] as Tab[]);
+
+const activeHeaderTabs = computed(() => ($i ? headerTabs.value : headerTabsWhenNotLogin.value));
+const swipeableTabs = computed(() => activeHeaderTabs.value.filter(
+	(t): t is Tab & { key: TimelinePageSrc } => Boolean(t.key) && !t.onClick,
+));
+const swipeableKeys = computed(() => swipeableTabs.value.map(t => t.key));
+
+watch(
+	() => [
+		swipeableKeys.value,
+		store.r.tl.value.filter.withRenotes,
+		store.r.tl.value.filter.withReplies,
+		store.r.tl.value.filter.onlyFiles,
+		localSocialTLFilterSwitchStore.value,
+	] as const,
+	([keys]) => {
+		timelineCachePool.syncTabs(keys, src.value, getFilterForTab);
+	},
+	{ immediate: true },
+);
+
+watch(src, (nextSrc) => {
+	timelineCachePool.setActive(nextSrc);
+});
+
+function onScrollToTop(): void {
+	swiperRef.value?.scrollActiveToTop('smooth');
+	const entry = timelineCachePool.getEntry(src.value, getFilterForTab(src.value));
+	if (entry.paginator.queuedAheadItemsCount.value > 0) {
+		entry.paginator.releaseQueue();
+	}
+}
+
+onMounted(() => {
+	switchTlIfNeeded();
+	timelineCachePool.setViewActive(true);
+	timelineCachePool.setActive(src.value);
+});
+
+onActivated(() => {
+	switchTlIfNeeded();
+	timelineCachePool.setViewActive(true);
+	timelineCachePool.setActive(src.value);
+});
+
+onDeactivated(() => {
+	timelineCachePool.setViewActive(false);
+});
+
+onUnmounted(() => {
+	timelineCachePool.setViewActive(false);
+});
 
 definePage(() => ({
 	title: i18n.ts.timeline,
