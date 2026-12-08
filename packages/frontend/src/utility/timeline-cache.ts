@@ -40,7 +40,7 @@ export function isHighTrafficTimeline(src: TimelineCacheSrc): boolean {
 	return src === 'global';
 }
 
-const PREWARM_FALLBACK_DELAY_MS = 500;
+const PREWARM_AFTER_INIT_DELAY_MS = 120;
 const PREWARM_STAGGER_MS = 300;
 const RECONNECT_STAGGER_MS = 200;
 const STALE_SYNC_THRESHOLD_MS = 30_000;
@@ -68,7 +68,7 @@ export type TimelineCacheDeps = {
 	getVisibilityState: () => DocumentVisibilityState;
 	createPaginator: (src: TimelineCacheSrc, filterRef: ShallowRef<EffectiveTimelineFilter>) => IPaginator<Misskey.entities.Note>;
 	now: () => number;
-	prewarmFallbackDelayMs: number;
+	prewarmAfterInitDelayMs: number;
 	prewarmStaggerMs: number;
 	reconnectStaggerMs: number;
 	highTrafficDisconnectDelayMs: number;
@@ -164,7 +164,7 @@ function createDefaultDeps(): TimelineCacheDeps {
 		getVisibilityState: () => (typeof window !== 'undefined' && typeof window.document !== 'undefined' ? window.document.visibilityState : 'visible'),
 		createPaginator: defaultCreatePaginator,
 		now: () => Date.now(),
-		prewarmFallbackDelayMs: PREWARM_FALLBACK_DELAY_MS,
+		prewarmAfterInitDelayMs: PREWARM_AFTER_INIT_DELAY_MS,
 		prewarmStaggerMs: PREWARM_STAGGER_MS,
 		reconnectStaggerMs: RECONNECT_STAGGER_MS,
 		highTrafficDisconnectDelayMs: HIGH_TRAFFIC_IDLE_DISCONNECT_MS,
@@ -778,7 +778,7 @@ export class TimelineCachePool {
 			if (token !== this.prewarmToken) return;
 			pendingBackground.forEach((src, idx) => {
 				const delay = idx * this.deps.prewarmStaggerMs;
-				this.scheduleTimeout(() => {
+				const runEntryPrewarm = () => {
 					if (token !== this.prewarmToken) return;
 					const entry = this.entries.get(src);
 					if (!entry) return;
@@ -788,7 +788,12 @@ export class TimelineCachePool {
 						void entry.ensureInitialized();
 					}
 					entry.syncTransport();
-				}, delay);
+				};
+				if (delay <= 0) {
+					runEntryPrewarm();
+				} else {
+					this.scheduleTimeout(runEntryPrewarm, delay);
+				}
 			});
 		};
 
@@ -798,14 +803,11 @@ export class TimelineCachePool {
 			return;
 		}
 
-		let started = false;
-		const launchOnce = () => {
-			if (started) return;
-			started = true;
-			startQueue();
-		};
-		void activeEntry.ensureInitialized().finally(launchOnce);
-		this.scheduleTimeout(launchOnce, this.deps.prewarmFallbackDelayMs);
+		void activeEntry.ensureInitialized().finally(() => {
+			if (token !== this.prewarmToken) return;
+			if (!activeEntry.initialized.value || activeEntry.paginator.error.value) return;
+			this.scheduleTimeout(startQueue, this.deps.prewarmAfterInitDelayMs);
+		});
 	}
 
 	private getOrCreateEntry(src: TimelineCacheSrc, filter: TimelineFilter): TimelineCacheEntry {

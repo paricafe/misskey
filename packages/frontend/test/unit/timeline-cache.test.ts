@@ -123,7 +123,7 @@ function createPool(highTrafficDisconnectDelayMs = 5_000): TimelineCachePool {
 		getNotesPerOneAd: () => 0,
 		getVisibilityState: () => visibilityState,
 		now: () => currentNow,
-		prewarmFallbackDelayMs: 500,
+		prewarmAfterInitDelayMs: 120,
 		prewarmStaggerMs: 200,
 		reconnectStaggerMs: 100,
 		highTrafficDisconnectDelayMs,
@@ -172,8 +172,10 @@ describe('TimelineCachePool caching and 2A prewarm', () => {
 		requests[0].resolve([makeNote(100), makeNote(99)]);
 		await flushMicrotasks();
 
-		// Staggered prewarm for local (+0ms after init) and social (+200ms)
-		await vi.advanceTimersByTimeAsync(0);
+		// Staggered prewarm waits 120ms after init before starting local, then +200ms social
+		await vi.advanceTimersByTimeAsync(119);
+		expect(requests).toHaveLength(1);
+		await vi.advanceTimersByTimeAsync(1);
 		expect(requests.map(r => r.endpoint)).toEqual(['notes/timeline', 'notes/local-timeline']);
 		requests[1].resolve([makeNote(200)]);
 		await flushMicrotasks();
@@ -235,6 +237,50 @@ describe('TimelineCachePool caching and 2A prewarm', () => {
 		expect(pool.hasEntry('list:4')).toBe(true);
 		expect(pool.hasEntry('list:6')).toBe(false);
 	});
+
+	test('strictly waits for active first-screen timeline completion even on slow networks (>5000ms) before starting staggered prewarm', async () => {
+		pool.setViewActive(true);
+		pool.syncTabs(['home', 'local', 'social'], 'home', DEFAULT_FILTER);
+
+		expect(requests.map(r => r.endpoint)).toEqual(['notes/timeline']);
+
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(requests).toHaveLength(1);
+
+		requests[0].resolve([makeNote(100)]);
+		await flushMicrotasks();
+
+		await vi.advanceTimersByTimeAsync(100);
+		expect(requests).toHaveLength(1);
+
+		await vi.advanceTimersByTimeAsync(20);
+		expect(requests.map(r => r.endpoint)).toEqual(['notes/timeline', 'notes/local-timeline']);
+		requests[1].resolve([makeNote(200)]);
+		await flushMicrotasks();
+
+		await vi.advanceTimersByTimeAsync(200);
+		expect(requests.map(r => r.endpoint)).toEqual([
+			'notes/timeline',
+			'notes/local-timeline',
+			'notes/hybrid-timeline',
+		]);
+		requests[2].resolve([makeNote(300)]);
+		await flushMicrotasks();
+	});
+
+	test('does not start background prewarm if active first-screen timeline fails', async () => {
+		pool.setViewActive(true);
+		pool.syncTabs(['home', 'local', 'social'], 'home', DEFAULT_FILTER);
+
+		expect(requests.map(r => r.endpoint)).toEqual(['notes/timeline']);
+		requests[0].reject(new Error('network error'));
+		await flushMicrotasks();
+
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(requests).toHaveLength(1);
+		expect(pool.getEntry('home').paginator.error.value).toBe(true);
+		expect(pool.getEntry('local').initialized.value).toBe(false);
+	});
 });
 
 describe('TimelineCacheEntry 1A background updates and sound suppression', () => {
@@ -243,7 +289,7 @@ describe('TimelineCacheEntry 1A background updates and sound suppression', () =>
 		pool.syncTabs(['home', 'local', 'social'], 'home', DEFAULT_FILTER);
 		requests[0].resolve([makeNote(100)]);
 		await flushMicrotasks();
-		await vi.advanceTimersByTimeAsync(250);
+		await vi.advanceTimersByTimeAsync(350);
 		requests[1].resolve([makeNote(200)]);
 		requests[2].resolve([makeNote(300)]);
 		await flushMicrotasks();
@@ -289,7 +335,7 @@ describe('TimelineCachePool reconnect, polling, filter, and global note events',
 		pool.syncTabs(['home', 'local'], 'home', DEFAULT_FILTER);
 		requests[0].resolve([makeNote(100)]);
 		await flushMicrotasks();
-		await vi.advanceTimersByTimeAsync(50);
+		await vi.advanceTimersByTimeAsync(120);
 		requests[1].resolve([makeNote(200)]);
 		await flushMicrotasks();
 
@@ -323,7 +369,7 @@ describe('TimelineCachePool reconnect, polling, filter, and global note events',
 		pool.syncTabs(['home', 'local'], 'home', DEFAULT_FILTER);
 		requests[0].resolve([makeNote(100)]);
 		await flushMicrotasks();
-		await vi.advanceTimersByTimeAsync(50);
+		await vi.advanceTimersByTimeAsync(120);
 		requests[1].resolve([makeNote(200)]);
 		await flushMicrotasks();
 
@@ -358,7 +404,7 @@ describe('TimelineCachePool reconnect, polling, filter, and global note events',
 		pool.syncTabs(['home', 'local'], 'home', DEFAULT_FILTER);
 		requests[0].resolve([makeNote(100)]);
 		await flushMicrotasks();
-		await vi.advanceTimersByTimeAsync(50);
+		await vi.advanceTimersByTimeAsync(120);
 		requests[1].resolve([makeNote(200)]);
 		await flushMicrotasks();
 
