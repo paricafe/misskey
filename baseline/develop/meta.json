@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "commitSha": "a999470c8a56211ab30434a229fa307630a9357b",
+  "branch": "baseline-develop-backend-tla",
+  "version": "2026.12.0-beta.1",
+  "nodeVersion": "v26.13.1",
+  "pgVersion": "PostgreSQL 18.6",
+  "redisVersion": "Redis 8.10.1",
+  "ffprobeVersion": "ffprobe 9.0.2",
+  "backendSrcFileCount": 983,
+  "backendSrcLines": 112965,
+  "endpointCount": 438,
+  "meilisearchEnabled": false,
+  "excluded": [
+    "meilisearch"
+  ],
+  "scope": "full",
+  "capturedAt": "2026-12-08T13:27:43.076Z"
+}

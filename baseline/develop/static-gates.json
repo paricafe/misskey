@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "buildPre": {
+    "exitCode": 0,
+    "durationMs": 173,
+    "stdoutTail": "",
+    "stderrTail": ""
+  },
+  "i18nBuild": {
+    "exitCode": 0,
+    "durationMs": 831,
+    "stdoutTail": "[i18n] start building...\n[i18n] build succeeded.\n[i18n] locales copied (42 files).\n[i18n] frontend locales JSON written to ./built/_frontend_dist_/locales\n[i18n] finish building.\n",
+    "stderrTail": ""
+  },
+  "reversiBuild": {
+    "exitCode": 0,
+    "durationMs": 261,
+    "stdoutTail": "[misskey-reversi] start building...\n[misskey-reversi] build succeeded.\n[misskey-reversi] finish building.\n",
+    "stderrTail": ""
+  },
+  "misskeyJsBuild": {
+    "exitCode": 0,
+    "durationMs": 403,
+    "stdoutTail": "[misskey-js] start building...\n[misskey-js] build succeeded.\n[misskey-js] finish building.\n",
+    "stderrTail": ""
+  },
+  "backendBuild": {
+    "exitCode": 0,
+    "durationMs": 1622,
+    "stdoutTail": "size:     0.08 kB\n<DIR>/zip-reader-CRWU7NgO.js              chunk │ size:     0.09 kB\n<DIR>/postgres.js                         chunk │ size:     0.09 kB\n<DIR>/event-streams-BnlJ_vcS.js           chunk │ size:     0.13 kB\n<DIR>/QueueProcessorModule-DOIp1ksI.js    chunk │ size:     0.69 kB\n<DIR>/const-DwHxFI6x.js                   chunk │ size:     0.72 kB\n<DIR>/TelemetryService-CXHDzkwy.js        chunk │ size:     0.76 kB\n<DIR>/NestLogger-D8YE_-hf.js              chunk │ size:     0.80 kB\n<DIR>/shutdown-handler-BCLGgoVG.js        chunk │ size:     0.83 kB\n<DIR>/worker-CtM4cBHS.js                  chunk │ size:     0.85 kB\n<DIR>/decorate-ByI2pDBO.js                chunk │ size:     0.90 kB\n<DIR>/MainModule-BNOr7tP8.js              chunk │ size:     1.19 kB\n<DIR>/rolldown-runtime-DQ2bl8s9.js        chunk │ size:     1.24 kB\n<DIR>/common-DX7iYAHP.js                  chunk │ size:     1.31 kB\n<DIR>/QueueStatsService-DPL_St4-.js       chunk │ size:     1.68 kB\n<DIR>/cli.js                              chunk │ size:     1.95 kB\n<DIR>/built-4cnj-N_1.js                   chunk │ size:     2.17 kB\n<DIR>/ChartManagementService-DJb9xL5a.js  chunk │ size:     2.30 kB\n<DIR>/entry.js                            chunk │ size:     2.43 kB\n<DIR>/telemetry-registry-4NScT9OI.js      chunk │ size:     2.57 kB\n<DIR>/ServerStatsService-nkfDm2SJ.js      chunk │ size:     2.81 kB\n<DIR>/decorateParam-BebccVD0.js           chunk │ size:     4.65 kB\n<DIR>/multipart-parser-hHUrHwCo.js        chunk │ size:     4.72 kB\n<DIR>/postgres-BTaUW32Q.js                chunk │ size:     5.14 kB\n<DIR>/tslib.es6-Db45OgMw.js               chunk │ size:    12.61 kB\n<DIR>/master-CKD-SZgu.js                  chunk │ size:    13.98 kB\n<DIR>/distribution-BCXkgUGV.js            chunk │ size:    15.36 kB\n<DIR>/slacc-DESbvb84.js                   chunk │ size:    17.17 kB\n<DIR>/ApInboxService-CSIwIsnp.js          chunk │ size:    19.07 kB\n<DIR>/ap-request-Ba8UjeXa.js              chunk │ size:    20.14 kB\n<DIR>/LoggerService-CwYn5x1-.js           chunk │ size:    35.68 kB\n<DIR>/bowser-Cfn12fI9.js                  chunk │ size:    36.51 kB\n<DIR>/http-proxy-CToEfeRB.js              chunk │ size:    40.06 kB\n<DIR>/GlobalModule-CTyPmS8h.js            chunk │ size:    55.41 kB\n<DIR>/config-bIEueuHm.js                  chunk │ size:    55.80 kB\n<DIR>/gen-spec-CYiTdjlF.js                chunk │ size:    57.08 kB\n<DIR>/logger-BPgnthy_.js                  chunk │ size:    65.31 kB\n<DIR>/zip-reader-1BqXQXRx.js              chunk │ size:    72.29 kB\n<DIR>/websocket-server-D5W_alHA.js        chunk │ size:    72.33 kB\n<DIR>/_-D24tbErB.js                       chunk │ size:    81.72 kB\n<DIR>/from-BozdeT4W.js                    chunk │ size:   102.42 kB\n<DIR>/event-streams-Bri7hdQm.js           chunk │ size:   134.33 kB\n<DIR>/core-C_kRMp68.js                    chunk │ size:   222.29 kB\n<DIR>/common-DD0uYwfb.js                  chunk │ size:   228.95 kB\n<DIR>/lib-BIjk2inV.js                     chunk │ size:   235.17 kB\n<DIR>/ap-request-CyI-hxt6.js              chunk │ size:   247.44 kB\n<DIR>/source-DzdWiTcF.js                  chunk │ size:   325.20 kB\n<DIR>/lib-CRJVie8T.js                     chunk │ size:   328.72 kB\n<DIR>/QueueProcessorService-D6lxf0I8.js   chunk │ size:   364.69 kB\n<DIR>/undici-l07l68Hj.js                  chunk │ size:   544.08 kB\n<DIR>/lib-b45ktXH5.js                     chunk │ size:   556.61 kB\n<DIR>/MetaEntityService-NVlxc-wp.js       chunk │ size:   637.43 kB\n<DIR>/built-B3yXsqUZ.js                   chunk │ size:   798.09 kB\n<DIR>/endpoints-ClRzp03Y.js               chunk │ size:   808.67 kB\n<DIR>/QueueService-B4FODTe0.js            chunk │ size:   935.24 kB\n<DIR>/Meta-DA3ahmNy.js                    chunk │ size: 1,402.60 kB\n<DIR>/ServerService-DuDbP7xK.js           chunk │ size: 1,655.12 kB\n<DIR>/dist-BTKD-w37.js                    chunk │ size: 1,861.41 kB\n<DIR>/ApNoteService-Cn-QWuyL.js           chunk │ size: 2,490.18 kB\n\n✔ rolldown v1.3.4 Finished in 1.20 s\n",
+    "stderrTail": ""
+  },
+  "backendBuildE2e": {
+    "exitCode": 0,
+    "durationMs": 382,
+    "stdoutTail": "<DIR>/entry.js.map                  asset │ size:    18.05 kB\n<DIR>/server-Ongs4jKI.js.map        asset │ size: 4,837.79 kB\n<DIR>/endpoints-BesIo7Pz.js         chunk │ size:     0.05 kB\n<DIR>/rolldown-runtime-BYyVTPww.js  chunk │ size:     0.52 kB\n<DIR>/entry.js                      chunk │ size:    10.16 kB\n<DIR>/server-Ongs4jKI.js            chunk │ size: 2,889.28 kB\n\n✔ rolldown v1.3.4 Finished in 90.14 ms\n",
+    "stderrTail": ""
+  },
+  "backendBuildUnit": {
+    "exitCode": 0,
+    "durationMs": 1719,
+    "stdoutTail": "B\n<DIR>/QueueProcessorModule-CZ-d8cKU.js        chunk │ size:     0.74 kB\n<DIR>/const-DhGQbm-W.js                       chunk │ size:     0.76 kB\n<DIR>/TelemetryService-BlyEa3IT.js            chunk │ size:     0.82 kB\n<DIR>/NestLogger-DRl4lNaf.js                  chunk │ size:     0.85 kB\n<DIR>/shutdown-handler-BZebBIrI.js            chunk │ size:     0.89 kB\n<DIR>/worker-BlIJGLVG.js                      chunk │ size:     0.90 kB\n<DIR>/decorate-BxOoHoGO.js                    chunk │ size:     0.94 kB\n<DIR>/rolldown-runtime-DQ2bl8s9.js            chunk │ size:     1.24 kB\n<DIR>/MainModule-Cn_sp9CM.js                  chunk │ size:     1.24 kB\n<DIR>/common-BQol_f8G.js                      chunk │ size:     1.35 kB\n<DIR>/QueueStatsService-Bzah7tb1.js           chunk │ size:     1.73 kB\n<DIR>/cli.js                                  chunk │ size:     1.99 kB\n<DIR>/built-Ctiil19V.js                       chunk │ size:     2.21 kB\n<DIR>/ChartManagementService-geZ5trNo.js      chunk │ size:     2.36 kB\n<DIR>/entry.js                                chunk │ size:     2.47 kB\n<DIR>/telemetry-registry-BxUvQ2h4.js          chunk │ size:     2.63 kB\n<DIR>/ServerStatsService-DuJ4wucH.js          chunk │ size:     2.87 kB\n<DIR>/decorateParam-Bd2dmdsX.js               chunk │ size:     4.70 kB\n<DIR>/multipart-parser-CA304sfJ.js            chunk │ size:     4.77 kB\n<DIR>/postgres-5oBAGw9x.js                    chunk │ size:     5.19 kB\n<DIR>/tslib.es6-YaOjoOHB.js                   chunk │ size:    12.66 kB\n<DIR>/master-CrVswinU.js                      chunk │ size:    14.02 kB\n<DIR>/distribution-YkabArun.js                chunk │ size:    15.41 kB\n<DIR>/slacc-BCl9ZCNF.js                       chunk │ size:    17.21 kB\n<DIR>/ApInboxService-D2J_xSky.js              chunk │ size:    19.12 kB\n<DIR>/ap-request-BM1Kxuei.js                  chunk │ size:    20.19 kB\n<DIR>/LoggerService-qwsq147I.js               chunk │ size:    35.73 kB\n<DIR>/bowser-D_PXCPMW.js                      chunk │ size:    36.56 kB\n<DIR>/http-proxy-BrTJRGPO.js                  chunk │ size:    40.11 kB\n<DIR>/GlobalModule-Bq1c97Gr.js                chunk │ size:    55.46 kB\n<DIR>/config-C6u0bV8z.js                      chunk │ size:    55.85 kB\n<DIR>/gen-spec-H_Xy5fmI.js                    chunk │ size:    57.12 kB\n<DIR>/logger-D3iz9cZW.js                      chunk │ size:    65.36 kB\n<DIR>/zip-reader-U-6AoD66.js                  chunk │ size:    72.34 kB\n<DIR>/websocket-server-11I0_hPE.js            chunk │ size:    72.39 kB\n<DIR>/_-mE_FccVX.js                           chunk │ size:    81.76 kB\n<DIR>/from-BQvIaK-C.js                        chunk │ size:   102.46 kB\n<DIR>/event-streams-Ex-YtEuN.js               chunk │ size:   134.38 kB\n<DIR>/core-qnuAAp1X.js                        chunk │ size:   222.34 kB\n<DIR>/common-Cmq3p_p6.js                      chunk │ size:   228.99 kB\n<DIR>/lib-B5h5AEx3.js                         chunk │ size:   235.21 kB\n<DIR>/ap-request-CRhdLjGb.js                  chunk │ size:   247.49 kB\n<DIR>/source-UF15ft5Y.js                      chunk │ size:   325.25 kB\n<DIR>/lib-Bp2CF87d.js                         chunk │ size:   328.76 kB\n<DIR>/QueueProcessorService-Cm4pbp0S.js       chunk │ size:   364.75 kB\n<DIR>/undici-DYkyldVj.js                      chunk │ size:   544.13 kB\n<DIR>/lib-C795QGch.js                         chunk │ size:   556.65 kB\n<DIR>/MetaEntityService-D4xSCQk_.js           chunk │ size:   637.49 kB\n<DIR>/built-CFuJK21c.js                       chunk │ size:   798.13 kB\n<DIR>/endpoints-BGKcEfLZ.js                   chunk │ size:   808.72 kB\n<DIR>/QueueService-C9impA4W.js                chunk │ size:   935.29 kB\n<DIR>/Meta-BhLLqNzK.js                        chunk │ size: 1,402.64 kB\n<DIR>/ServerService-DmMZGjCv.js               chunk │ size: 1,655.17 kB\n<DIR>/dist-D2ot7GWI.js                        chunk │ size: 1,861.46 kB\n<DIR>/ApNoteService-D_C8LIcO.js               chunk │ size: 2,490.23 kB\n\n✔ rolldown v1.3.4 Finished in 1.37 s\n",
+    "stderrTail": ""
+  },
+  "tscProd": {
+    "exitCode": 0,
+    "durationMs": 785,
+    "errors": []
+  },
+  "tscFed": {
+    "exitCode": 0,
+    "durationMs": 343,
+    "errors": []
+  },
+  "tscTest": {
+    "exitCode": 0,
+    "durationMs": 1175,
+    "errors": []
+  },
+  "backendEslint": {
+    "exitCode": 0,
+    "durationMs": 5790,
+    "stdoutTail": "",
+    "stderrTail": ""
+  },
+  "contractEslint": {
+    "exitCode": 0,
+    "durationMs": 1937,
+    "stdoutTail": "",
+    "stderrTail": ""
+  },
+  "checkSpdx": {
+    "exitCode": 0,
+    "durationMs": 209,
+    "stdoutTail": "SPDX: OK — CI 判定と HTML コメント形式を対象 2517 ファイルが通過した。追加確認は不要。\n",
+    "stderrTail": ""
+  },
+  "generateApiJson": {
+    "exitCode": 0,
+    "durationMs": 414,
+    "stdoutTail": "",
+    "stderrTail": ""
+  },
+  "misskeyJsAutogenParity": {
+    "exists": false,
+    "matchesCanonicalSha": false,
+    "pathCountDiff": 0
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "runId": "develop-proof",
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:56347/api/notes/show",
+    "endpoint": "notes/show",
+    "bearer": false,
+    "hasToken": true
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-origin": "*",
+      "cache-control": "private, max-age=0, must-revalidate",
+      "connection": "keep-alive",
+      "content-length": "637",
+      "content-type": "application/json; charset=utf-8",
+      "date": "Tue, 08 Dec 2026 13:18:46 GMT",
+      "keep-alive": "timeout=72"
+    },
+    "body": {
+      "id": "auiahr7ue0qh0009",
+      "createdAt": "2026-12-08T13:18:46.794Z",
+      "userId": "auiahqsde0qh0001",
+      "user": {
+        "id": "auiahqsde0qh0001",
+        "name": null,
+        "username": "proof_admin",
+        "host": null,
+        "avatarUrl": "http://127.0.0.1:56347/identicon/proof_admin@127.0.0.1:56347",
+        "avatarBlurhash": null,
+        "avatarDecorations": [],
+        "isBot": false,
+        "isCat": false,
+        "emojis": {},
+        "onlineStatus": "unknown",
+        "badgeRoles": []
+      },
+      "text": "verify-public-note",
+      "cw": null,
+      "visibility": "public",
+      "localOnly": false,
+      "reactionAcceptance": null,
+      "renoteCount": 0,
+      "repliesCount": 0,
+      "reactionCount": 0,
+      "reactions": {},
+      "reactionEmojis": {},
+      "fileIds": [],
+      "files": [],
+      "replyId": null,
+      "renoteId": null,
+      "clippedCount": 0
+    }
+  }
+}

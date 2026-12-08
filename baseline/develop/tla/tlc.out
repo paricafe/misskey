@@ -1,0 +1,60 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Warning: Please run the Java VM which executes TLC with a throughput optimized garbage collector by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed 939195373571376601 with 1 worker on 10 cores with 4096MB heap and 64MB offheap memory [pid: <redacted>] (<host-os-arch>).
+Parsing file ./.claude/skills/verify-cache-invalidation-tla/spec/CacheAuthInvalidation.tla
+Parsing file ./statechart-hkpMRb/statechart-hUy2tN/tmp-verdict-1/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module CacheAuthInvalidation
+Starting... (2026-12-08 21:20:56)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-08 21:20:56.
+Error: Invariant NoRevokedOrStaleAuthAfterQuiescence is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ dbDeleted = FALSE
+/\ fetchState = "IDLE"
+/\ soloRotation = FALSE
+/\ cache1 = "NONE"
+/\ cache2 = "NONE"
+/\ rotSuspended = FALSE
+/\ evSuspended = FALSE
+/\ dbSuspended = FALSE
+/\ evPc = "IDLE"
+/\ rotPc = "IDLE"
+/\ dbToken = "t1"
+/\ evToken = "t1"
+
+State 2: <SuspendUser line 122, col 9 to line 132, col 118 of module CacheAuthInvalidation>
+/\ dbDeleted = FALSE
+/\ fetchState = "IDLE"
+/\ soloRotation = FALSE
+/\ cache1 = "SUSPENDED"
+/\ cache2 = "NONE"
+/\ rotSuspended = FALSE
+/\ evSuspended = FALSE
+/\ dbSuspended = TRUE
+/\ evPc = "IDLE"
+/\ rotPc = "IDLE"
+/\ dbToken = "t1"
+/\ evToken = "t1"
+
+State 3: <DeleteUserHard line 136, col 9 to line 139, col 136 of module CacheAuthInvalidation>
+/\ dbDeleted = TRUE
+/\ fetchState = "IDLE"
+/\ soloRotation = FALSE
+/\ cache1 = "SUSPENDED"
+/\ cache2 = "NONE"
+/\ rotSuspended = FALSE
+/\ evSuspended = FALSE
+/\ dbSuspended = TRUE
+/\ evPc = "IDLE"
+/\ rotPc = "IDLE"
+/\ dbToken = "t1"
+/\ evToken = "t1"
+
+19 states generated, 18 distinct states found, 12 states left on queue.
+The depth of the complete state graph search is 3.
+The average outdegree of the complete state graph is 4 (minimum is 3, the maximum 4 and the 95th percentile is 4).
+Finished in 00s at (2026-12-08 21:20:56)
+

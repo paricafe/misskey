@@ -1,0 +1,7 @@
+{
+  "runId": "develop-proof",
+  "sql": "SELECT id, text, visibility FROM note WHERE id = 'auiahr7ue0qh0009'",
+  "rows": [
+    "auiahr7ue0qh0009|verify-public-note|public"
+  ]
+}

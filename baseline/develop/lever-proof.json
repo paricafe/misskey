@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "verifiedAt": "2026-12-08T13:35:22.928Z",
+  "commitSha": "a999470c8a56211ab30434a229fa307630a9357b",
+  "commands": {
+    "selfCompare": {
+      "command": "node scripts/backend-baseline.mjs compare --baseline baseline/develop --current baseline/develop",
+      "exitCode": 0,
+      "ok": true,
+      "failures": [],
+      "warnings": []
+    },
+    "contractVerify": {
+      "command": "node scripts/backend-baseline.mjs verify --baseline baseline/develop --scope contract --skip-tla",
+      "exitCode": 0,
+      "outDir": "(ephemeral-cleaned)",
+      "ok": true,
+      "failures": [],
+      "warnings": []
+    },
+    "hygiene": {
+      "command": "node scripts/backend-baseline.mjs hygiene",
+      "exitCode": 0,
+      "ok": true,
+      "scannedFiles": 65,
+      "violations": []
+    }
+  }
+}

@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 1,
+  "tlaJar": "tla2tools.jar",
+  "specPath": ".claude/skills/verify-cache-invalidation-tla/spec/CacheAuthInvalidation.tla",
+  "cfgPath": ".claude/skills/verify-cache-invalidation-tla/spec/CacheAuthInvalidation.cfg",
+  "combined": {
+    "passed": false,
+    "exitCode": 12,
+    "violatedInvariant": "NoRevokedOrStaleAuthAfterQuiescence",
+    "deadlock": false,
+    "statesGenerated": 19,
+    "distinctStates": 18,
+    "counterexampleSteps": [
+      {
+        "state": 1,
+        "action": "Initial predicate"
+      },
+      {
+        "state": 2,
+        "action": "SuspendUser line 122, col 9 to line 132, col 118 of module CacheAuthInvalidation"
+      },
+      {
+        "state": 3,
+        "action": "DeleteUserHard line 136, col 9 to line 139, col 136 of module CacheAuthInvalidation"
+      }
+    ]
+  },
+  "invariants": {
+    "NoOldTokenAfterSoloRotation": {
+      "passed": true,
+      "exitCode": 0,
+      "violatedInvariant": null,
+      "deadlock": false,
+      "statesGenerated": 951,
+      "distinctStates": 380,
+      "counterexampleSteps": [],
+      "outputTail": "TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)\nRunning breadth-first search Model-Checking with fp 42 and seed -2594817775473711447 with 1 worker on 10 cores with 3641MB heap and 64MB offheap memory [pid: <redacted>] (<host-os-arch>).\nParsing file ./CacheAuthInvalidation.tla\nParsing file ./Naturals.tla\nSemantic processing of module Naturals\nSemantic processing of module CacheAuthInvalidation\nStarting... (2026-12-08 21:34:49)\nComputing initial states...\nFinished computing initial states: 1 distinct state generated at 2026-12-08 21:34:49.\nModel checking completed. No error has been found.\n  Estimates of the probability that TLC did not check all reachable states\n  because two distinct states had the same fingerprint:\n  calculated (optimistic):  val = 1.2E-14\n951 states generated, 380 distinct states found, 0 states left on queue.\nThe depth of the complete state graph search is 9.\nThe average outdegree of the complete state graph is 1 (minimum is 0, the maximum 4 and the 95th percentile is 3).\nFinished in 00s at (2026-12-08 21:34:49)\n"
+    },
+    "NoStaleFetchResurrectionAfterInvalidation": {
+      "passed": false,
+      "exitCode": 12,
+      "violatedInvariant": "NoStaleFetchResurrectionAfterInvalidation",
+      "deadlock": false,
+      "statesGenerated": 93,
+      "distinctStates": 76,
+      "counterexampleSteps": [
+        {
+          "state": 1,
+          "action": "Initial predicate"
+        },
+        {
+          "state": 2,
+          "action": "AuthFetchReadT1 line 65, col 9 to line 70, col 135 of module CacheAuthInvalidation"
+        },
+        {
+          "state": 3,
+          "action": "RotateTokenStart line 103, col 9 to line 110, col 103 of module CacheAuthInvalidation"
+        },
+        {
+          "state": 4,
+          "action": "RotateTokenCommit line 114, col 9 to line 118, col 124 of module CacheAuthInvalidation"
+        },
+        {
+          "state": 5,
+          "action": "AuthFetchCommitT1 line 74, col 9 to line 77, col 127 of module CacheAuthInvalidation"
+        }
+      ],
+      "outputTail": "this point is:\nState 1: <Initial predicate>\n/\\ dbDeleted = FALSE\n/\\ fetchState = \"IDLE\"\n/\\ soloRotation = FALSE\n/\\ cache1 = \"NONE\"\n/\\ cache2 = \"NONE\"\n/\\ rotSuspended = FALSE\n/\\ evSuspended = FALSE\n/\\ dbSuspended = FALSE\n/\\ evPc = \"IDLE\"\n/\\ rotPc = \"IDLE\"\n/\\ dbToken = \"t1\"\n/\\ evToken = \"t1\"\n\nState 2: <AuthFetchReadT1 line 65, col 9 to line 70, col 135 of module CacheAuthInvalidation>\n/\\ dbDeleted = FALSE\n/\\ fetchState = \"READING_T1_ACTIVE\"\n/\\ soloRotation = FALSE\n/\\ cache1 = \"NONE\"\n/\\ cache2 = \"NONE\"\n/\\ rotSuspended = FALSE\n/\\ evSuspended = FALSE\n/\\ dbSuspended = FALSE\n/\\ evPc = \"IDLE\"\n/\\ rotPc = \"IDLE\"\n/\\ dbToken = \"t1\"\n/\\ evToken = \"t1\"\n\nState 3: <RotateTokenStart line 103, col 9 to line 110, col 103 of module CacheAuthInvalidation>\n/\\ dbDeleted = FALSE\n/\\ fetchState = \"READING_T1_ACTIVE\"\n/\\ soloRotation = FALSE\n/\\ cache1 = \"NONE\"\n/\\ cache2 = \"NONE\"\n/\\ rotSuspended = FALSE\n/\\ evSuspended = FALSE\n/\\ dbSuspended = FALSE\n/\\ evPc = \"IDLE\"\n/\\ rotPc = \"READING_DB\"\n/\\ dbToken = \"t2\"\n/\\ evToken = \"t1\"\n\nState 4: <RotateTokenCommit line 114, col 9 to line 118, col 124 of module CacheAuthInvalidation>\n/\\ dbDeleted = FALSE\n/\\ fetchState = \"READING_T1_ACTIVE\"\n/\\ soloRotation = FALSE\n/\\ cache1 = \"NONE\"\n/\\ cache2 = \"ACTIVE\"\n/\\ rotSuspended = FALSE\n/\\ evSuspended = FALSE\n/\\ dbSuspended = FALSE\n/\\ evPc = \"IDLE\"\n/\\ rotPc = \"DONE\"\n/\\ dbToken = \"t2\"\n/\\ evToken = \"t1\"\n\nState 5: <AuthFetchCommitT1 line 74, col 9 to line 77, col 127 of module CacheAuthInvalidation>\n/\\ dbDeleted = FALSE\n/\\ fetchState = \"IDLE\"\n/\\ soloRotation = FALSE\n/\\ cache1 = \"ACTIVE\"\n/\\ cache2 = \"ACTIVE\"\n/\\ rotSuspended = FALSE\n/\\ evSuspended = FALSE\n/\\ dbSuspended = FALSE\n/\\ evPc = \"IDLE\"\n/\\ rotPc = \"DONE\"\n/\\ dbToken = \"t2\"\n/\\ evToken = \"t1\"\n\n93 states generated, 76 distinct states found, 48 states left on queue.\nThe depth of the complete state graph search is 5.\nThe average outdegree of the complete state graph is 3 (minimum is 0, the maximum 4 and the 95th percentile is 4).\nFinished in 00s at (2026-12-08 21:34:50)\n\n"
+    },
+    "NoRevokedOrStaleAuthAfterQuiescence": {
+      "passed": false,
+      "exitCode": 12,
+      "violatedInvariant": "NoRevokedOrStaleAuthAfterQuiescence",
+      "deadlock": false,
+      "statesGenerated": 19,
+      "distinctStates": 18,
+      "counterexampleSteps": [
+        {
+          "state": 1,
+          "action": "Initial predicate"
+        },
+        {
+          "state": 2,
+          "action": "SuspendUser line 122, col 9 to line 132, col 118 of module CacheAuthInvalidation"
+        },
+        {
+          "state": 3,
+          "action": "DeleteUserHard line 136, col 9 to line 139, col 136 of module CacheAuthInvalidation"
+        }
+      ],
+      "outputTail": "TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)\nRunning breadth-first search Model-Checking with fp 27 and seed 7389535418125473246 with 1 worker on 10 cores with 3641MB heap and 64MB offheap memory [pid: <redacted>] (<host-os-arch>).\nParsing file ./CacheAuthInvalidation.tla\nParsing file ./Naturals.tla\nSemantic processing of module Naturals\nSemantic processing of module CacheAuthInvalidation\nStarting... (2026-12-08 21:34:50)\nComputing initial states...\nFinished computing initial states: 1 distinct state generated at 2026-12-08 21:34:50.\nError: Invariant NoRevokedOrStaleAuthAfterQuiescence is violated.\nError: The behavior up to this point is:\nState 1: <Initial predicate>\n/\\ dbDeleted = FALSE\n/\\ fetchState = \"IDLE\"\n/\\ soloRotation = FALSE\n/\\ cache1 = \"NONE\"\n/\\ cache2 = \"NONE\"\n/\\ rotSuspended = FALSE\n/\\ evSuspended = FALSE\n/\\ dbSuspended = FALSE\n/\\ evPc = \"IDLE\"\n/\\ rotPc = \"IDLE\"\n/\\ dbToken = \"t1\"\n/\\ evToken = \"t1\"\n\nState 2: <SuspendUser line 122, col 9 to line 132, col 118 of module CacheAuthInvalidation>\n/\\ dbDeleted = FALSE\n/\\ fetchState = \"IDLE\"\n/\\ soloRotation = FALSE\n/\\ cache1 = \"SUSPENDED\"\n/\\ cache2 = \"NONE\"\n/\\ rotSuspended = FALSE\n/\\ evSuspended = FALSE\n/\\ dbSuspended = TRUE\n/\\ evPc = \"IDLE\"\n/\\ rotPc = \"IDLE\"\n/\\ dbToken = \"t1\"\n/\\ evToken = \"t1\"\n\nState 3: <DeleteUserHard line 136, col 9 to line 139, col 136 of module CacheAuthInvalidation>\n/\\ dbDeleted = TRUE\n/\\ fetchState = \"IDLE\"\n/\\ soloRotation = FALSE\n/\\ cache1 = \"SUSPENDED\"\n/\\ cache2 = \"NONE\"\n/\\ rotSuspended = FALSE\n/\\ evSuspended = FALSE\n/\\ dbSuspended = TRUE\n/\\ evPc = \"IDLE\"\n/\\ rotPc = \"IDLE\"\n/\\ dbToken = \"t1\"\n/\\ evToken = \"t1\"\n\n19 states generated, 18 distinct states found, 12 states left on queue.\nThe depth of the complete state graph search is 3.\nThe average outdegree of the complete state graph is 4 (minimum is 3, the maximum 4 and the 95th percentile is 4).\nFinished in 00s at (2026-12-08 21:34:50)\n\n"
+    }
+  },
+  "ableToFailModelCheck": {
+    "targetInvariant": "NoOldTokenAfterSoloRotation",
+    "brokenSpecRejected": true,
+    "violatedInvariant": "NoOldTokenAfterSoloRotation",
+    "counterexampleSteps": [
+      {
+        "state": 1,
+        "action": "Initial predicate"
+      },
+      {
+        "state": 2,
+        "action": "SuspendUser line 122, col 9 to line 132, col 118 of module BrokenSpec"
+      },
+      {
+        "state": 3,
+        "action": "RotateTokenStart line 103, col 9 to line 110, col 103 of module BrokenSpec"
+      },
+      {
+        "state": 4,
+        "action": "RotateTokenCommit line 114, col 9 to line 118, col 124 of module BrokenSpec"
+      }
+    ]
+  },
+  "liveReplay": {
+    "soloRotationEviction": {
+      "guardHeld": true,
+      "oldCached": false,
+      "newCached": true,
+      "postRotationRejected": true
+    },
+    "inFlightFetchResurrection": {
+      "reproduced": true,
+      "rejected": false,
+      "authedUserId": "u1"
+    },
+    "staleUpdateTokenResurrection": {
+      "reproduced": true,
+      "rejected": false,
+      "authedUserId": "u1"
+    },
+    "staleUpdateSuspensionOverwrite": {
+      "cachedSuspendedAfterSuspendEvent": true,
+      "reproduced": true,
+      "finalCachedIsSuspended": false
+    },
+    "hardDeleteMissingTokenEviction": {
+      "reproduced": true,
+      "idCacheEvicted": true,
+      "rejected": false,
+      "authedUserId": "u1"
+    }
+  }
+}

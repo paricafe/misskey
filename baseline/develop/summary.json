@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "commitSha": "a999470c8a56211ab30434a229fa307630a9357b",
+  "version": "2026.12.0-beta.1",
+  "scope": "full",
+  "excluded": [
+    "meilisearch"
+  ],
+  "gates": {
+    "buildAndStatic": "PASS",
+    "tscTest": "PASS",
+    "migrations": "PASS",
+    "baselineContract": "PASS",
+    "unit": "BASELINE_KNOWN_FAIL",
+    "e2e": "PASS",
+    "federationE2E": {
+      "status": "NOT_VERIFIED",
+      "reason": "Docker daemon not required/available in baseline runner; tsc -p test-federation passed"
+    },
+    "tlaAuthCache": {
+      "NoOldTokenAfterSoloRotation": "PASS",
+      "NoStaleFetchResurrectionAfterInvalidation": "BASELINE_KNOWN_FINDING",
+      "NoRevokedOrStaleAuthAfterQuiescence": "BASELINE_KNOWN_FINDING",
+      "liveReplayReproduced": true
+    }
+  },
+  "counts": {
+    "endpoints": 438,
+    "schemas": 70,
+    "openapiSha256": "0f01098f0bb2b024da38ae7f3b4489c59255549aed1df7498a1c11d60cb5910d",
+    "unitAudit": {
+      "total": 85,
+      "implementation-coupled": 35,
+      "mixed": 25,
+      "behavior-focused": 25,
+      "usesMeilisearch": 1
+    },
+    "unitTests": {
+      "passed": 987,
+      "failed": 1,
+      "skipped": 18,
+      "pending": 18,
+      "todo": 0
+    },
+    "e2eTests": {
+      "passed": 1379,
+      "failed": 0,
+      "skipped": 22,
+      "pending": 2,
+      "todo": 20
+    },
+    "baselineContractTests": {
+      "passed": 8,
+      "failed": 0
+    }
+  }
+}

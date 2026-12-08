@@ -1,0 +1,31 @@
+{
+  "runId": "develop-proof",
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:56347/api/notes/show",
+    "endpoint": "notes/show",
+    "bearer": false,
+    "hasToken": true
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "access-control-allow-origin": "*",
+      "cache-control": "private, max-age=0, must-revalidate",
+      "connection": "keep-alive",
+      "content-length": "119",
+      "content-type": "application/json; charset=utf-8",
+      "date": "Tue, 08 Dec 2026 13:18:47 GMT",
+      "keep-alive": "timeout=72",
+      "www-authenticate": "Bearer realm=\"Misskey\", error=\"invalid_request\", error_description=\"No such note.\""
+    },
+    "body": {
+      "error": {
+        "message": "No such note.",
+        "code": "NO_SUCH_NOTE",
+        "id": "24fcbfc6-2e37-42b6-8388-c29b3861a08d",
+        "kind": "client"
+      }
+    }
+  }
+}

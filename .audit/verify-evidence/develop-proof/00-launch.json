@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "runId": "develop-proof",
+  "runtimeDir": ".",
+  "baseUrl": "http://127.0.0.1:56347",
+  "httpPort": 56347,
+  "serverPid": 93414,
+  "serverLog": "./logs/misskey.log",
+  "launchedAt": "2026-12-08T13:18:46.077Z",
+  "iso": {
+    "runId": "verify-develop-proof",
+    "dir": ".",
+    "dbName": "test-misskey",
+    "pgPort": 56348,
+    "redisPort": 56349,
+    "httpPort": 56347,
+    "url": "http://127.0.0.1:56347",
+    "configPath": "./config.yml",
+    "statePath": "./state.json",
+    "pgdata": "./pgdata",
+    "pgLog": "./logs/postgres.log",
+    "pgPid": 93316,
+    "redisDir": "./redis",
+    "redisLog": "./logs/redis.log",
+    "redisPidFile": "./redis/redis.pid",
+    "redisPid": 93332,
+    "pgroongaEnabled": false,
+    "meilisearchEnabled": false,
+    "startedAt": "2026-12-08T13:18:43.289Z"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "targetFile": "packages/backend/src/core/CacheService.ts",
+  "scratchBreakLine": 174,
+  "scratchBreakDescription": "Temporarily disabled localUserByNativeTokenCache.delete(body.oldToken) in userTokenRegenerated handler",
+  "beforeGuardHeld": true,
+  "duringBreakGuardHeld": false,
+  "duringBreakOldCached": true,
+  "duringBreakPostRotationRejected": false,
+  "afterRevertGuardHeld": true,
+  "ableToFailConfirmed": true
+}

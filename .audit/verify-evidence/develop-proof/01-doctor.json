@@ -1,0 +1,17 @@
+{
+  "ok": true,
+  "runId": "develop-proof",
+  "baseUrl": "http://127.0.0.1:56347",
+  "serverPid": 93414,
+  "serverAlive": true,
+  "pgAlive": true,
+  "redisAlive": true,
+  "pgSelect1": true,
+  "redisPing": true,
+  "healthy": true,
+  "healthzStatus": 200,
+  "metaStatus": 200,
+  "expectedVersion": "2026.12.0-beta.1",
+  "serverVersion": "2026.12.0-beta.1",
+  "versionMatchesPackageJson": true
+}

@@ -1,0 +1,702 @@
+---
+title: "Misskey develop native-token L1 cache invalidation"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Active
+    lg1: Rotated
+    lg2: Suspended
+    lg3: Deleted
+    lg4: Breaks NoRevokedOrStaleAuthAfterQuiescence or NoStaleFetchResurrectionAfterInvalidation
+    lg5: Path to the NoRevokedOrStaleAuthAfterQuiescence or NoStaleFetchResurrectionAfterInvalidation bug
+  }
+  class lg0 blue
+  class lg1 purple
+  class lg2 orange
+  class lg3 pink
+  class lg4 breaks
+  class lg5 bugPath
+  state "DB t1 active" as s0 {
+    s1: old token uncached, new token uncached
+    s2: old token uncached, new token uncached while update event holds old token snapshot
+    s3: old token uncached, new token uncached while auth lookup active snapshot
+    s4: old token cached active, new token uncached
+    s5: old token uncached, new token uncached while auth lookup active snapshot#59; update event holds old token snapshot
+    s6: old token cached active, new token uncached while update event holds old token snapshot
+    s7: old token cached active, new token uncached while auth lookup active snapshot
+    [*] --> s1
+  }
+  state "DB t2 active" as s8 {
+    s9: old token uncached, new token uncached while rotation awaiting DB read
+    s10: old token uncached, new token cached active
+    s11: old token uncached, new token uncached while update event holds old token snapshot#59; rotation awaiting DB read
+    s12: old token uncached, new token uncached while auth lookup active snapshot#59; rotation awaiting DB read
+    s13: old token uncached, new token uncached while update event holds new token snapshot#59; rotation awaiting DB read
+    s14: old token cached active, new token uncached while rotation awaiting DB read
+    s15: old token uncached, new token cached active while update event holds old token snapshot
+    s16: old token uncached, new token cached active while auth lookup active snapshot
+    s17: old token uncached, new token uncached while auth lookup active snapshot#59; update event holds old token snapshot#59; rotation awaiting DB read
+    s18: old token uncached, new token cached active while update event holds new token snapshot
+    s19: old token uncached, new token cached active while rotation awaiting DB read
+    s20: old token uncached, new token uncached while auth lookup active snapshot#59; update event holds new token snapshot#59; rotation awaiting DB read
+    s21: old token cached active, new token cached active
+    s22: old token cached active, new token uncached while update event holds old token snapshot#59; rotation awaiting DB read
+    s23: old token cached active, new token uncached while auth lookup active snapshot#59; rotation awaiting DB read
+    s24: old token uncached, new token cached active while auth lookup active snapshot#59; update event holds old token snapshot
+    s25: old token cached active, new token uncached while update event holds new token snapshot#59; rotation awaiting DB read
+    s26: old token uncached, new token cached active while auth lookup active snapshot#59; update event holds new token snapshot
+    s27: old token uncached, new token cached active while auth lookup active snapshot#59; rotation awaiting DB read
+    s28: old token cached active, new token cached active while update event holds old token snapshot
+    s29: old token cached active, new token cached active while auth lookup active snapshot
+    s30: old token cached active, new token cached active while update event holds new token snapshot
+    s31: old token cached active, new token cached active while rotation awaiting DB read
+  }
+  state "DB t1 suspended" as s32 {
+    s33: old token cached suspended, new token uncached
+    s34: old token cached suspended, new token uncached while update event holds old token snapshot
+    s35: old token cached suspended, new token uncached while auth lookup active snapshot
+    s36: old token cached active, new token uncached
+    s37: old token cached suspended, new token uncached while auth lookup active snapshot#59; update event holds old token snapshot
+    s38: old token cached active, new token uncached while update event holds old token snapshot
+    s39: old token cached active, new token uncached while auth lookup active snapshot
+  }
+  state "DB t2 suspended" as s40 {
+    s41: old token uncached, new token cached suspended while rotation awaiting DB read
+    s42: old token cached suspended, new token uncached while rotation awaiting DB read
+    s43: old token uncached, new token cached active
+    s44: old token uncached, new token cached suspended while update event holds old token snapshot#59; rotation awaiting DB read
+    s45: old token uncached, new token cached suspended while auth lookup active snapshot#59; rotation awaiting DB read
+    s46: old token uncached, new token cached suspended
+    s47: old token uncached, new token cached suspended while update event holds new token snapshot#59; rotation awaiting DB read
+    s48: old token cached suspended, new token uncached while update event holds old token snapshot#59; rotation awaiting DB read
+    s49: old token cached suspended, new token uncached while auth lookup active snapshot#59; rotation awaiting DB read
+    s50: old token cached suspended, new token uncached while update event holds new token snapshot#59; rotation awaiting DB read
+    s51: old token cached active, new token cached suspended while rotation awaiting DB read
+    s52: old token uncached, new token cached active while update event holds old token snapshot
+    s53: old token uncached, new token cached active while auth lookup active snapshot
+    s54: old token uncached, new token cached suspended while update event holds old token snapshot
+    s55: old token uncached, new token cached suspended while auth lookup active snapshot
+    s56: old token uncached, new token cached suspended while auth lookup active snapshot#59; update event holds old token snapshot#59; rotation awaiting DB read
+    s57: old token uncached, new token cached active while update event holds new token snapshot
+    s58: old token uncached, new token cached active while rotation awaiting DB read
+    s59: old token uncached, new token cached suspended while auth lookup active snapshot#59; update event holds new token snapshot#59; rotation awaiting DB read
+    s60: old token uncached, new token cached suspended while update event holds new token snapshot
+    s61: old token cached active, new token uncached while rotation awaiting DB read
+    s62: old token cached suspended, new token uncached while auth lookup active snapshot#59; update event holds old token snapshot#59; rotation awaiting DB read
+    s63: old token cached suspended, new token uncached while auth lookup active snapshot#59; update event holds new token snapshot#59; rotation awaiting DB read
+    s64: old token cached suspended, new token cached suspended while rotation awaiting DB read
+    s65: old token cached active, new token cached active
+    s66: old token cached active, new token cached suspended
+    s67: old token cached active, new token cached suspended while update event holds old token snapshot#59; rotation awaiting DB read
+    s68: old token cached active, new token cached suspended while auth lookup active snapshot#59; rotation awaiting DB read
+    s69: old token uncached, new token cached active while auth lookup active snapshot#59; update event holds old token snapshot
+    s70: old token uncached, new token cached suspended while auth lookup active snapshot#59; update event holds old token snapshot
+    s71: old token cached active, new token cached suspended while update event holds new token snapshot#59; rotation awaiting DB read
+    s72: old token uncached, new token cached active while auth lookup active snapshot#59; update event holds new token snapshot
+    s73: old token uncached, new token cached active while auth lookup active snapshot#59; rotation awaiting DB read
+    s74: old token uncached, new token cached suspended while auth lookup active snapshot#59; update event holds new token snapshot
+    s75: old token cached active, new token uncached while update event holds old token snapshot#59; rotation awaiting DB read
+    s76: old token cached active, new token uncached while auth lookup active snapshot#59; rotation awaiting DB read
+    s77: old token cached suspended, new token cached suspended
+    s78: old token cached active, new token uncached while update event holds new token snapshot#59; rotation awaiting DB read
+    s79: old token cached suspended, new token cached suspended while auth lookup active snapshot#59; rotation awaiting DB read
+    s80: old token cached active, new token cached active while update event holds old token snapshot
+    s81: old token cached active, new token cached active while auth lookup active snapshot
+    s82: old token cached active, new token cached suspended while update event holds old token snapshot
+    s83: old token cached active, new token cached suspended while auth lookup active snapshot
+    s84: old token cached active, new token cached active while update event holds new token snapshot
+    s85: old token cached active, new token cached active while rotation awaiting DB read
+    s86: old token cached active, new token cached suspended while update event holds new token snapshot
+    s87: old token cached suspended, new token cached suspended while auth lookup active snapshot
+  }
+  state "Account hard-deleted" as s88 {
+    s89: old token cached suspended, new token uncached
+    s90: old token cached active, new token uncached
+    s91: old token uncached, new token cached active
+    s92: old token cached suspended, new token uncached while update event holds old token snapshot
+    s93: old token cached suspended, new token uncached while auth lookup active snapshot
+    s94: old token uncached, new token cached suspended while rotation awaiting DB read
+    s95: old token cached suspended, new token uncached while rotation awaiting DB read
+    s96: old token cached active, new token uncached while update event holds old token snapshot
+    s97: old token cached active, new token uncached while auth lookup active snapshot
+    s98: old token cached active, new token uncached while rotation awaiting DB read
+    s99: old token uncached, new token cached active while update event holds old token snapshot
+    s100: old token uncached, new token cached active while auth lookup active snapshot
+    s101: old token uncached, new token cached active while update event holds new token snapshot
+    s102: old token uncached, new token cached active while rotation awaiting DB read
+    s103: old token cached suspended, new token uncached while auth lookup active snapshot#59; update event holds old token snapshot
+    s104: old token uncached, new token cached suspended while update event holds old token snapshot#59; rotation awaiting DB read
+    s105: old token uncached, new token cached suspended while auth lookup active snapshot#59; rotation awaiting DB read
+    s106: old token uncached, new token cached suspended
+    s107: old token uncached, new token cached suspended while update event holds new token snapshot#59; rotation awaiting DB read
+    s108: old token cached suspended, new token uncached while update event holds old token snapshot#59; rotation awaiting DB read
+    s109: old token cached suspended, new token uncached while auth lookup active snapshot#59; rotation awaiting DB read
+    s110: old token cached suspended, new token uncached while update event holds new token snapshot#59; rotation awaiting DB read
+    s111: old token cached active, new token cached active
+    s112: old token cached active, new token uncached while update event holds old token snapshot#59; rotation awaiting DB read
+    s113: old token cached active, new token uncached while auth lookup active snapshot#59; rotation awaiting DB read
+    s114: old token uncached, new token cached active while auth lookup active snapshot#59; update event holds old token snapshot
+    s115: old token cached active, new token uncached while update event holds new token snapshot#59; rotation awaiting DB read
+    s116: old token uncached, new token cached active while auth lookup active snapshot#59; update event holds new token snapshot
+    s117: old token uncached, new token cached active while auth lookup active snapshot#59; rotation awaiting DB read
+    s118: old token cached active, new token cached suspended while rotation awaiting DB read
+    s119: old token uncached, new token cached suspended while update event holds old token snapshot
+    s120: old token uncached, new token cached suspended while auth lookup active snapshot
+    s121: old token uncached, new token cached suspended while auth lookup active snapshot#59; update event holds old token snapshot#59; rotation awaiting DB read
+    s122: old token uncached, new token cached suspended while auth lookup active snapshot#59; update event holds new token snapshot#59; rotation awaiting DB read
+    s123: old token uncached, new token cached suspended while update event holds new token snapshot
+    s124: old token cached suspended, new token uncached while auth lookup active snapshot#59; update event holds old token snapshot#59; rotation awaiting DB read
+    s125: old token cached suspended, new token uncached while auth lookup active snapshot#59; update event holds new token snapshot#59; rotation awaiting DB read
+    s126: old token cached suspended, new token cached suspended while rotation awaiting DB read
+    s127: old token cached active, new token cached active while update event holds old token snapshot
+    s128: old token cached active, new token cached active while auth lookup active snapshot
+    s129: old token cached active, new token cached active while update event holds new token snapshot
+    s130: old token cached active, new token cached active while rotation awaiting DB read
+    s131: old token cached active, new token cached suspended
+    s132: old token cached active, new token cached suspended while update event holds old token snapshot#59; rotation awaiting DB read
+    s133: old token cached active, new token cached suspended while auth lookup active snapshot#59; rotation awaiting DB read
+    s134: old token uncached, new token cached suspended while auth lookup active snapshot#59; update event holds old token snapshot
+    s135: old token cached active, new token cached suspended while update event holds new token snapshot#59; rotation awaiting DB read
+    s136: old token uncached, new token cached suspended while auth lookup active snapshot#59; update event holds new token snapshot
+    s137: old token cached suspended, new token cached suspended
+    s138: old token cached suspended, new token cached suspended while auth lookup active snapshot#59; rotation awaiting DB read
+    s139: old token cached active, new token cached suspended while update event holds old token snapshot
+    s140: old token cached active, new token cached suspended while auth lookup active snapshot
+    s141: old token cached active, new token cached suspended while update event holds new token snapshot
+    s142: old token cached suspended, new token cached suspended while auth lookup active snapshot
+  }
+  [*] --> s0
+  s1 --> s2: user update reads old token snapshot
+  s1 --> s3: auth reads old token from DB
+  s1 --> s9: token rotates to new token
+  s1 --> s33: admin suspends user
+  s2 --> s4: user update writes old token to cache
+  s2 --> s5: auth reads old token from DB
+  s2 --> s11: token rotates to new token
+  s2 --> s34: admin suspends user
+  s3 --> s4: in-flight auth writes old token to cache
+  s3 --> s5: user update reads old token snapshot
+  s3 --> s12: token rotates to new token
+  s3 --> s35: admin suspends user
+  s9 --> s10: rotation evicts old token and caches new token
+  s9 --> s13: user update reads new token snapshot
+  s9 --> s41: admin suspends user
+  s33 --> s34: user update reads old token snapshot
+  s33 --> s89: account hard-deleted (token cache untouched)
+  s33 --> s42: token rotates to new token
+  s4 --> s14: token rotates to new token
+  s4 --> s90: account hard-deleted (token cache untouched)
+  s4 --> s33: admin suspends user
+  s4 --> s6: user update reads old token snapshot
+  s5 --> s6: in-flight auth writes old token to cache
+  s5 --> s7: user update writes old token to cache
+  s5 --> s17: token rotates to new token
+  s5 --> s37: admin suspends user
+  s10 --> s91: account hard-deleted (token cache untouched)
+  s10 --> s18: user update reads new token snapshot
+  s10 --> s46: admin suspends user
+  s11 --> s14: user update writes old token to cache
+  s11 --> s15: rotation evicts old token and caches new token
+  s11 --> s44: admin suspends user
+  s12 --> s14: in-flight auth writes old token to cache
+  s12 --> s16: rotation evicts old token and caches new token
+  s12 --> s20: user update reads new token snapshot
+  s12 --> s45: admin suspends user
+  s13 --> s18: rotation evicts old token and caches new token
+  s13 --> s19: user update writes new token to cache
+  s13 --> s47: admin suspends user
+  s34 --> s36: user update writes old token to cache
+  s34 --> s92: account hard-deleted (token cache untouched)
+  s34 --> s48: token rotates to new token
+  s34 --> s33: user update writes old token to cache
+  s35 --> s36: in-flight auth writes old token to cache
+  s35 --> s37: user update reads old token snapshot
+  s35 --> s93: account hard-deleted (token cache untouched)
+  s35 --> s49: token rotates to new token
+  s41 --> s43: rotation evicts old token and caches new token
+  s41 --> s94: account hard-deleted (token cache untouched)
+  s41 --> s47: user update reads new token snapshot
+  s42 --> s46: rotation evicts old token and caches new token
+  s42 --> s95: account hard-deleted (token cache untouched)
+  s42 --> s50: user update reads new token snapshot
+  s6 --> s4: user update writes old token to cache
+  s6 --> s34: admin suspends user
+  s6 --> s22: token rotates to new token
+  s6 --> s96: account hard-deleted (token cache untouched)
+  s7 --> s4: in-flight auth writes old token to cache
+  s7 --> s23: token rotates to new token
+  s7 --> s97: account hard-deleted (token cache untouched)
+  s7 --> s35: admin suspends user
+  s14 --> s10: rotation evicts old token and caches new token
+  s14 --> s98: account hard-deleted (token cache untouched)
+  s14 --> s51: admin suspends user
+  s14 --> s25: user update reads new token snapshot
+  s15 --> s21: user update writes old token to cache
+  s15 --> s99: account hard-deleted (token cache untouched)
+  s15 --> s54: admin suspends user
+  s16 --> s21: in-flight auth writes old token to cache
+  s16 --> s100: account hard-deleted (token cache untouched)
+  s16 --> s26: user update reads new token snapshot
+  s16 --> s55: admin suspends user
+  s17 --> s22: in-flight auth writes old token to cache
+  s17 --> s23: user update writes old token to cache
+  s17 --> s24: rotation evicts old token and caches new token
+  s17 --> s56: admin suspends user
+  s18 --> s10: user update writes new token to cache
+  s18 --> s101: account hard-deleted (token cache untouched)
+  s18 --> s60: admin suspends user
+  s19 --> s10: rotation evicts old token and caches new token
+  s19 --> s102: account hard-deleted (token cache untouched)
+  s19 --> s41: admin suspends user
+  s20 --> s25: in-flight auth writes old token to cache
+  s20 --> s26: rotation evicts old token and caches new token
+  s20 --> s27: user update writes new token to cache
+  s20 --> s59: admin suspends user
+  s36 --> s90: account hard-deleted (token cache untouched)
+  s36 --> s61: token rotates to new token
+  s36 --> s38: user update reads old token snapshot
+  s37 --> s38: in-flight auth writes old token to cache
+  s37 --> s39: user update writes old token to cache
+  s37 --> s103: account hard-deleted (token cache untouched)
+  s37 --> s62: token rotates to new token
+  s37 --> s35: user update writes old token to cache
+  s43 --> s91: account hard-deleted (token cache untouched)
+  s43 --> s57: user update reads new token snapshot
+  s44 --> s51: user update writes old token to cache
+  s44 --> s52: rotation evicts old token and caches new token
+  s44 --> s104: account hard-deleted (token cache untouched)
+  s45 --> s51: in-flight auth writes old token to cache
+  s45 --> s53: rotation evicts old token and caches new token
+  s45 --> s105: account hard-deleted (token cache untouched)
+  s45 --> s59: user update reads new token snapshot
+  s46 --> s106: account hard-deleted (token cache untouched)
+  s46 --> s60: user update reads new token snapshot
+  s92 --> s90: user update writes old token to cache
+  s92 --> s89: user update writes old token to cache
+  s93 --> s90: in-flight auth writes old token to cache
+  s94 --> s91: rotation evicts old token and caches new token
+  s47 --> s57: rotation evicts old token and caches new token
+  s47 --> s58: user update writes new token to cache
+  s47 --> s107: account hard-deleted (token cache untouched)
+  s47 --> s41: user update writes new token to cache
+  s48 --> s61: user update writes old token to cache
+  s48 --> s54: rotation evicts old token and caches new token
+  s48 --> s108: account hard-deleted (token cache untouched)
+  s48 --> s42: user update writes old token to cache
+  s49 --> s61: in-flight auth writes old token to cache
+  s49 --> s55: rotation evicts old token and caches new token
+  s49 --> s109: account hard-deleted (token cache untouched)
+  s49 --> s63: user update reads new token snapshot
+  s95 --> s106: rotation evicts old token and caches new token
+  s50 --> s60: rotation evicts old token and caches new token
+  s50 --> s64: user update writes new token to cache
+  s50 --> s110: account hard-deleted (token cache untouched)
+  s21 --> s111: account hard-deleted (token cache untouched)
+  s21 --> s66: admin suspends user
+  s21 --> s30: user update reads new token snapshot
+  s22 --> s14: user update writes old token to cache
+  s22 --> s15: rotation evicts old token and caches new token
+  s22 --> s112: account hard-deleted (token cache untouched)
+  s22 --> s67: admin suspends user
+  s23 --> s14: in-flight auth writes old token to cache
+  s23 --> s16: rotation evicts old token and caches new token
+  s23 --> s113: account hard-deleted (token cache untouched)
+  s23 --> s68: admin suspends user
+  s24 --> s28: in-flight auth writes old token to cache
+  s24 --> s29: user update writes old token to cache
+  s24 --> s114: account hard-deleted (token cache untouched)
+  s24 --> s70: admin suspends user
+  s96 --> s90: user update writes old token to cache
+  s97 --> s90: in-flight auth writes old token to cache
+  s98 --> s91: rotation evicts old token and caches new token
+  s99 --> s111: user update writes old token to cache
+  s100 --> s111: in-flight auth writes old token to cache
+  s25 --> s31: user update writes new token to cache
+  s25 --> s18: rotation evicts old token and caches new token
+  s25 --> s115: account hard-deleted (token cache untouched)
+  s25 --> s71: admin suspends user
+  s26 --> s30: in-flight auth writes old token to cache
+  s26 --> s16: user update writes new token to cache
+  s26 --> s116: account hard-deleted (token cache untouched)
+  s26 --> s74: admin suspends user
+  s27 --> s31: in-flight auth writes old token to cache
+  s27 --> s16: rotation evicts old token and caches new token
+  s27 --> s117: account hard-deleted (token cache untouched)
+  s27 --> s45: admin suspends user
+  s101 --> s91: user update writes new token to cache
+  s102 --> s91: rotation evicts old token and caches new token
+  s38 --> s36: user update writes old token to cache
+  s38 --> s96: account hard-deleted (token cache untouched)
+  s38 --> s75: token rotates to new token
+  s38 --> s33: user update writes old token to cache
+  s39 --> s36: in-flight auth writes old token to cache
+  s39 --> s97: account hard-deleted (token cache untouched)
+  s39 --> s76: token rotates to new token
+  s51 --> s43: rotation evicts old token and caches new token
+  s51 --> s118: account hard-deleted (token cache untouched)
+  s51 --> s71: user update reads new token snapshot
+  s52 --> s65: user update writes old token to cache
+  s52 --> s99: account hard-deleted (token cache untouched)
+  s53 --> s65: in-flight auth writes old token to cache
+  s53 --> s100: account hard-deleted (token cache untouched)
+  s53 --> s72: user update reads new token snapshot
+  s54 --> s66: user update writes old token to cache
+  s54 --> s119: account hard-deleted (token cache untouched)
+  s55 --> s66: in-flight auth writes old token to cache
+  s55 --> s120: account hard-deleted (token cache untouched)
+  s55 --> s74: user update reads new token snapshot
+  s56 --> s67: in-flight auth writes old token to cache
+  s56 --> s68: user update writes old token to cache
+  s56 --> s69: rotation evicts old token and caches new token
+  s56 --> s121: account hard-deleted (token cache untouched)
+  s103 --> s96: in-flight auth writes old token to cache
+  s103 --> s97: user update writes old token to cache
+  s103 --> s93: user update writes old token to cache
+  s104 --> s118: user update writes old token to cache
+  s104 --> s99: rotation evicts old token and caches new token
+  s105 --> s118: in-flight auth writes old token to cache
+  s105 --> s100: rotation evicts old token and caches new token
+  s57 --> s43: user update writes new token to cache
+  s57 --> s101: account hard-deleted (token cache untouched)
+  s57 --> s46: user update writes new token to cache
+  s58 --> s43: rotation evicts old token and caches new token
+  s58 --> s102: account hard-deleted (token cache untouched)
+  s59 --> s71: in-flight auth writes old token to cache
+  s59 --> s72: rotation evicts old token and caches new token
+  s59 --> s73: user update writes new token to cache
+  s59 --> s122: account hard-deleted (token cache untouched)
+  s59 --> s45: user update writes new token to cache
+  s60 --> s43: user update writes new token to cache
+  s60 --> s123: account hard-deleted (token cache untouched)
+  s60 --> s46: user update writes new token to cache
+  s107 --> s101: rotation evicts old token and caches new token
+  s107 --> s102: user update writes new token to cache
+  s107 --> s94: user update writes new token to cache
+  s61 --> s46: rotation evicts old token and caches new token
+  s61 --> s98: account hard-deleted (token cache untouched)
+  s61 --> s78: user update reads new token snapshot
+  s54 --> s77: user update writes old token to cache
+  s62 --> s75: in-flight auth writes old token to cache
+  s62 --> s76: user update writes old token to cache
+  s62 --> s70: rotation evicts old token and caches new token
+  s62 --> s124: account hard-deleted (token cache untouched)
+  s62 --> s49: user update writes old token to cache
+  s108 --> s98: user update writes old token to cache
+  s108 --> s119: rotation evicts old token and caches new token
+  s108 --> s95: user update writes old token to cache
+  s109 --> s98: in-flight auth writes old token to cache
+  s109 --> s120: rotation evicts old token and caches new token
+  s63 --> s78: in-flight auth writes old token to cache
+  s63 --> s74: rotation evicts old token and caches new token
+  s63 --> s79: user update writes new token to cache
+  s63 --> s125: account hard-deleted (token cache untouched)
+  s64 --> s46: rotation evicts old token and caches new token
+  s64 --> s126: account hard-deleted (token cache untouched)
+  s110 --> s123: rotation evicts old token and caches new token
+  s110 --> s126: user update writes new token to cache
+  s28 --> s21: user update writes old token to cache
+  s28 --> s127: account hard-deleted (token cache untouched)
+  s28 --> s82: admin suspends user
+  s29 --> s21: in-flight auth writes old token to cache
+  s29 --> s128: account hard-deleted (token cache untouched)
+  s29 --> s83: admin suspends user
+  s112 --> s98: user update writes old token to cache
+  s112 --> s99: rotation evicts old token and caches new token
+  s113 --> s98: in-flight auth writes old token to cache
+  s113 --> s100: rotation evicts old token and caches new token
+  s114 --> s127: in-flight auth writes old token to cache
+  s114 --> s128: user update writes old token to cache
+  s30 --> s21: user update writes new token to cache
+  s30 --> s129: account hard-deleted (token cache untouched)
+  s30 --> s86: admin suspends user
+  s31 --> s10: rotation evicts old token and caches new token
+  s31 --> s130: account hard-deleted (token cache untouched)
+  s31 --> s51: admin suspends user
+  s115 --> s130: user update writes new token to cache
+  s115 --> s101: rotation evicts old token and caches new token
+  s116 --> s129: in-flight auth writes old token to cache
+  s116 --> s100: user update writes new token to cache
+  s117 --> s130: in-flight auth writes old token to cache
+  s117 --> s100: rotation evicts old token and caches new token
+  s65 --> s111: account hard-deleted (token cache untouched)
+  s65 --> s84: user update reads new token snapshot
+  s66 --> s131: account hard-deleted (token cache untouched)
+  s66 --> s86: user update reads new token snapshot
+  s67 --> s51: user update writes old token to cache
+  s67 --> s52: rotation evicts old token and caches new token
+  s67 --> s132: account hard-deleted (token cache untouched)
+  s68 --> s51: in-flight auth writes old token to cache
+  s68 --> s53: rotation evicts old token and caches new token
+  s68 --> s133: account hard-deleted (token cache untouched)
+  s69 --> s80: in-flight auth writes old token to cache
+  s69 --> s81: user update writes old token to cache
+  s69 --> s114: account hard-deleted (token cache untouched)
+  s70 --> s82: in-flight auth writes old token to cache
+  s70 --> s83: user update writes old token to cache
+  s70 --> s134: account hard-deleted (token cache untouched)
+  s96 --> s89: user update writes old token to cache
+  s118 --> s91: rotation evicts old token and caches new token
+  s119 --> s131: user update writes old token to cache
+  s120 --> s131: in-flight auth writes old token to cache
+  s121 --> s132: in-flight auth writes old token to cache
+  s121 --> s133: user update writes old token to cache
+  s121 --> s114: rotation evicts old token and caches new token
+  s71 --> s85: user update writes new token to cache
+  s71 --> s57: rotation evicts old token and caches new token
+  s71 --> s135: account hard-deleted (token cache untouched)
+  s71 --> s51: user update writes new token to cache
+  s72 --> s84: in-flight auth writes old token to cache
+  s72 --> s53: user update writes new token to cache
+  s72 --> s116: account hard-deleted (token cache untouched)
+  s72 --> s55: user update writes new token to cache
+  s73 --> s85: in-flight auth writes old token to cache
+  s73 --> s53: rotation evicts old token and caches new token
+  s73 --> s117: account hard-deleted (token cache untouched)
+  s74 --> s86: in-flight auth writes old token to cache
+  s74 --> s53: user update writes new token to cache
+  s74 --> s136: account hard-deleted (token cache untouched)
+  s74 --> s55: user update writes new token to cache
+  s101 --> s106: user update writes new token to cache
+  s122 --> s135: in-flight auth writes old token to cache
+  s122 --> s116: rotation evicts old token and caches new token
+  s122 --> s117: user update writes new token to cache
+  s122 --> s105: user update writes new token to cache
+  s123 --> s91: user update writes new token to cache
+  s123 --> s106: user update writes new token to cache
+  s75 --> s61: user update writes old token to cache
+  s75 --> s54: rotation evicts old token and caches new token
+  s75 --> s112: account hard-deleted (token cache untouched)
+  s75 --> s42: user update writes old token to cache
+  s76 --> s61: in-flight auth writes old token to cache
+  s76 --> s55: rotation evicts old token and caches new token
+  s76 --> s113: account hard-deleted (token cache untouched)
+  s70 --> s87: user update writes old token to cache
+  s77 --> s137: account hard-deleted (token cache untouched)
+  s98 --> s106: rotation evicts old token and caches new token
+  s119 --> s137: user update writes old token to cache
+  s124 --> s112: in-flight auth writes old token to cache
+  s124 --> s113: user update writes old token to cache
+  s124 --> s134: rotation evicts old token and caches new token
+  s124 --> s109: user update writes old token to cache
+  s78 --> s51: user update writes new token to cache
+  s78 --> s60: rotation evicts old token and caches new token
+  s78 --> s115: account hard-deleted (token cache untouched)
+  s79 --> s51: in-flight auth writes old token to cache
+  s79 --> s55: rotation evicts old token and caches new token
+  s79 --> s138: account hard-deleted (token cache untouched)
+  s125 --> s115: in-flight auth writes old token to cache
+  s125 --> s136: rotation evicts old token and caches new token
+  s125 --> s138: user update writes new token to cache
+  s126 --> s106: rotation evicts old token and caches new token
+  s127 --> s111: user update writes old token to cache
+  s128 --> s111: in-flight auth writes old token to cache
+  s129 --> s111: user update writes new token to cache
+  s130 --> s91: rotation evicts old token and caches new token
+  s80 --> s65: user update writes old token to cache
+  s80 --> s127: account hard-deleted (token cache untouched)
+  s81 --> s65: in-flight auth writes old token to cache
+  s81 --> s128: account hard-deleted (token cache untouched)
+  s82 --> s66: user update writes old token to cache
+  s82 --> s139: account hard-deleted (token cache untouched)
+  s83 --> s66: in-flight auth writes old token to cache
+  s83 --> s140: account hard-deleted (token cache untouched)
+  s132 --> s118: user update writes old token to cache
+  s132 --> s99: rotation evicts old token and caches new token
+  s133 --> s118: in-flight auth writes old token to cache
+  s133 --> s100: rotation evicts old token and caches new token
+  s134 --> s139: in-flight auth writes old token to cache
+  s134 --> s140: user update writes old token to cache
+  s84 --> s65: user update writes new token to cache
+  s84 --> s129: account hard-deleted (token cache untouched)
+  s84 --> s66: user update writes new token to cache
+  s85 --> s43: rotation evicts old token and caches new token
+  s85 --> s130: account hard-deleted (token cache untouched)
+  s86 --> s65: user update writes new token to cache
+  s86 --> s141: account hard-deleted (token cache untouched)
+  s86 --> s66: user update writes new token to cache
+  s135 --> s130: user update writes new token to cache
+  s135 --> s101: rotation evicts old token and caches new token
+  s135 --> s118: user update writes new token to cache
+  s116 --> s120: user update writes new token to cache
+  s136 --> s141: in-flight auth writes old token to cache
+  s136 --> s100: user update writes new token to cache
+  s136 --> s120: user update writes new token to cache
+  s82 --> s77: user update writes old token to cache
+  s87 --> s66: in-flight auth writes old token to cache
+  s87 --> s142: account hard-deleted (token cache untouched)
+  s112 --> s119: rotation evicts old token and caches new token
+  s112 --> s95: user update writes old token to cache
+  s113 --> s120: rotation evicts old token and caches new token
+  s134 --> s142: user update writes old token to cache
+  s51 --> s46: rotation evicts old token and caches new token
+  s115 --> s118: user update writes new token to cache
+  s115 --> s123: rotation evicts old token and caches new token
+  s138 --> s118: in-flight auth writes old token to cache
+  s138 --> s120: rotation evicts old token and caches new token
+  s139 --> s131: user update writes old token to cache
+  s140 --> s131: in-flight auth writes old token to cache
+  s129 --> s131: user update writes new token to cache
+  s141 --> s111: user update writes new token to cache
+  s141 --> s131: user update writes new token to cache
+  s139 --> s137: user update writes old token to cache
+  s142 --> s131: in-flight auth writes old token to cache
+  s118 --> s106: rotation evicts old token and caches new token
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s1 blue
+  class s1 bugPath
+  class s2 blue
+  class s3 blue
+  class s3 bugPath
+  class s4 blue
+  class s5 blue
+  class s6 blue
+  class s7 blue
+  class s9 purple
+  class s10 purple
+  class s11 purple
+  class s12 purple
+  class s12 bugPath
+  class s13 purple
+  class s14 purple
+  class s15 purple
+  class s16 purple
+  class s16 bugPath
+  class s17 purple
+  class s18 purple
+  class s19 purple
+  class s20 purple
+  class s21 purple
+  class s21 breaks
+  class s21 bugPath
+  class s22 purple
+  class s23 purple
+  class s24 purple
+  class s25 purple
+  class s26 purple
+  class s27 purple
+  class s28 purple
+  class s29 purple
+  class s30 purple
+  class s31 purple
+  class s33 orange
+  class s33 bugPath
+  class s34 orange
+  class s35 orange
+  class s36 orange
+  class s36 breaks
+  class s37 orange
+  class s38 orange
+  class s39 orange
+  class s41 orange
+  class s42 orange
+  class s43 orange
+  class s43 breaks
+  class s44 orange
+  class s45 orange
+  class s46 orange
+  class s47 orange
+  class s48 orange
+  class s49 orange
+  class s50 orange
+  class s51 orange
+  class s52 orange
+  class s53 orange
+  class s54 orange
+  class s55 orange
+  class s56 orange
+  class s57 orange
+  class s58 orange
+  class s59 orange
+  class s60 orange
+  class s61 orange
+  class s62 orange
+  class s63 orange
+  class s64 orange
+  class s65 orange
+  class s65 breaks
+  class s66 orange
+  class s66 breaks
+  class s67 orange
+  class s68 orange
+  class s69 orange
+  class s70 orange
+  class s71 orange
+  class s72 orange
+  class s73 orange
+  class s74 orange
+  class s75 orange
+  class s76 orange
+  class s77 orange
+  class s77 breaks
+  class s78 orange
+  class s79 orange
+  class s80 orange
+  class s81 orange
+  class s82 orange
+  class s83 orange
+  class s84 orange
+  class s85 orange
+  class s86 orange
+  class s87 orange
+  class s89 pink
+  class s89 breaks
+  class s89 bugPath
+  class s90 pink
+  class s90 breaks
+  class s91 pink
+  class s91 breaks
+  class s92 pink
+  class s93 pink
+  class s94 pink
+  class s95 pink
+  class s96 pink
+  class s97 pink
+  class s98 pink
+  class s99 pink
+  class s100 pink
+  class s101 pink
+  class s102 pink
+  class s103 pink
+  class s104 pink
+  class s105 pink
+  class s106 pink
+  class s106 breaks
+  class s107 pink
+  class s108 pink
+  class s109 pink
+  class s110 pink
+  class s111 pink
+  class s111 breaks
+  class s112 pink
+  class s113 pink
+  class s114 pink
+  class s115 pink
+  class s116 pink
+  class s117 pink
+  class s118 pink
+  class s119 pink
+  class s120 pink
+  class s121 pink
+  class s122 pink
+  class s123 pink
+  class s124 pink
+  class s125 pink
+  class s126 pink
+  class s127 pink
+  class s128 pink
+  class s129 pink
+  class s130 pink
+  class s131 pink
+  class s131 breaks
+  class s132 pink
+  class s133 pink
+  class s134 pink
+  class s135 pink
+  class s136 pink
+  class s137 pink
+  class s137 breaks
+  class s138 pink
+  class s139 pink
+  class s140 pink
+  class s141 pink
+  class s142 pink

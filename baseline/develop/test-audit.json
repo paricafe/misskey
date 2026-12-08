@@ -1,0 +1,1733 @@
+{
+  "schemaVersion": 1,
+  "counts": {
+    "total": 85,
+    "implementation-coupled": 35,
+    "mixed": 25,
+    "behavior-focused": 25,
+    "usesMeilisearch": 1
+  },
+  "entries": [
+    {
+      "file": "src/server/api/endpoints/notes/create.test.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "src/server/api/endpoints/users/show.test.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/AbuseReportNotificationService.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "requires-global-module-pg-redis",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/AnnouncementService.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis",
+        "nestjs-auto-mocker",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": true,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/ApDbResolverService.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "positional-service-constructor-mocks"
+      ],
+      "signals": {
+        "positionalServiceCtor": true,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/ApInboxService.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "prototype-internal-field-injection",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": true,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/ApMfmService.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/CaptchaService.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/ChannelFollowingService.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/ChannelMutingService.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/ClipService.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "positional-service-constructor-mocks",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": true,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/CustomEmojiService.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "requires-global-module-pg-redis"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/DriveService.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/FetchInstanceMetadataService.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "requires-global-module-pg-redis",
+        "nestjs-auto-mocker",
+        "vi-spyOn",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": true,
+        "usesAutoMocker": true,
+        "internalSpyOn": true,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/FileInfoService.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis",
+        "nestjs-auto-mocker"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": true,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/FlashService.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/InboxProcessorService.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "positional-service-constructor-mocks",
+        "vi-spyOn",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": true,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": true,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/MetaService.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis",
+        "vi-spyOn",
+        "mock-call-assertions",
+        "http-or-fastify-inject-boundary"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": true,
+        "mockCallAssertions": true,
+        "httpBoundary": true,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/MfmService.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/NoteCreateService.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/PageService.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/ReactionService.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "positional-service-constructor-mocks",
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis"
+      ],
+      "signals": {
+        "positionalServiceCtor": true,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/RelayService.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis",
+        "nestjs-auto-mocker",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": true,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/RoleService.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis",
+        "nestjs-auto-mocker",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": true,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/S3Service.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/SearchService.ts",
+      "category": "mixed",
+      "usesMeilisearch": true,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis",
+        "includes-meilisearch-suite"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": true
+      }
+    },
+    {
+      "file": "test/unit/SensitiveMediaDetectionService.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/SigninWithPasskeyApiService.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis",
+        "nestjs-auto-mocker",
+        "vi-spyOn"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": true,
+        "internalSpyOn": true,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/SystemWebhookService.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "requires-global-module-pg-redis",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/UserFollowingService.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "nestjs-auto-mocker",
+        "vi-spyOn",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": false,
+        "usesAutoMocker": true,
+        "internalSpyOn": true,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/UserSearchService.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "requires-global-module-pg-redis"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/UserWebhookService.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "requires-global-module-pg-redis",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/WebhookTestService.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/activitypub.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis",
+        "vi-spyOn"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": true,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/ap-request.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/boot/process-error-handler.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/boot/shutdown-handler.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "vi-spyOn",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": true,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/chart.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/core/telemetry/adapters/SentryTelemetryAdapter.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/entities/ChannelEntityService.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/entities/DriveFileEntityService.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis",
+        "vi-spyOn",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": true,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/entities/DriveFolderEntityService.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/entities/PageEntityService.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "positional-service-constructor-mocks",
+        "vi-spyOn",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": true,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": true,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/entities/UserEntityService.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "nestjs-testing-module",
+        "requires-global-module-pg-redis"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": true,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/extract-mentions.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/html-to-plain-text.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "positional-service-constructor-mocks",
+        "http-or-fastify-inject-boundary"
+      ],
+      "signals": {
+        "positionalServiceCtor": true,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": true,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/http-response-body.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "vi-spyOn",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": true,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/insert-one.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "vi-spyOn",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": true,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/logging/BootstrapConsoleBackend.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/logging/JsonConsoleBackend.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/logging/LogManager.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/logging/LogNormalizer.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/logging/Logger.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/logging/NestLogger.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "vi-spyOn",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": true,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/logging/PrettyConsoleBackend.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/logging/logging-runtime.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "vi-spyOn",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": true,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/misc/cache.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "mock-call-assertions",
+        "http-or-fastify-inject-boundary"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": true,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/misc/check-word-mute.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/misc/correct-filename.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/misc/extract-custom-emojis-from-mfm.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/misc/extract-urls-for-keyword-check.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/misc/gen-identicon.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/misc/hpagent-proxy.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/misc/id.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/misc/is-renote.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/misc/loader.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/misc/others.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/misc/parse-untrusted-html.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/misc/re2-cache.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/misc/safe-decode-uri-component.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/misc/should-hide-note-by-time.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/misc/should-require-follow-approval-by-account-age.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/misc/slice-code-points.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/misc/ulid.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/misc/zip.ts",
+      "category": "behavior-focused",
+      "usesMeilisearch": false,
+      "reasons": [],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": false,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/queue/processors/CheckModeratorsActivityProcessorService.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "requires-global-module-pg-redis",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/queue/processors/CleanRemoteNotesProcessorService.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "requires-global-module-pg-redis",
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": true,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/queue/queue-job-runner.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/server/ApiCallService.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "positional-service-constructor-mocks",
+        "prototype-internal-field-injection",
+        "mock-call-assertions",
+        "http-or-fastify-inject-boundary"
+      ],
+      "signals": {
+        "positionalServiceCtor": true,
+        "prototypeInjection": true,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": true,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/server/FileServerService.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "positional-service-constructor-mocks",
+        "vi-spyOn",
+        "mock-call-assertions",
+        "http-or-fastify-inject-boundary"
+      ],
+      "signals": {
+        "positionalServiceCtor": true,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": true,
+        "mockCallAssertions": true,
+        "httpBoundary": true,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/server/api/endpoints/channels/update.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/server/api/endpoints/fetch-rss.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/server/api/stream/StreamingChannelFanout.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/server/http-access-log.ts",
+      "category": "mixed",
+      "usesMeilisearch": false,
+      "reasons": [
+        "mock-call-assertions",
+        "http-or-fastify-inject-boundary"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": true,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    },
+    {
+      "file": "test/unit/telemetry-registry.ts",
+      "category": "implementation-coupled",
+      "usesMeilisearch": false,
+      "reasons": [
+        "mock-call-assertions"
+      ],
+      "signals": {
+        "positionalServiceCtor": false,
+        "prototypeInjection": false,
+        "usesTestingModule": false,
+        "usesGlobalModule": false,
+        "usesAutoMocker": false,
+        "internalSpyOn": false,
+        "mockCallAssertions": true,
+        "httpBoundary": false,
+        "wsBoundary": false,
+        "usesMeilisearch": false
+      }
+    }
+  ]
+}

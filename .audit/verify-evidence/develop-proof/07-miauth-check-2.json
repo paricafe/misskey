@@ -1,0 +1,23 @@
+{
+  "runId": "develop-proof",
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:56347/api/miauth/proof-sess-1/check",
+    "headers": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-origin": "*",
+      "cache-control": "private, max-age=0, must-revalidate",
+      "connection": "keep-alive",
+      "content-length": "12",
+      "content-type": "application/json; charset=utf-8",
+      "date": "Tue, 08 Dec 2026 13:18:46 GMT",
+      "keep-alive": "timeout=72"
+    },
+    "body": {
+      "ok": false
+    }
+  }
+}

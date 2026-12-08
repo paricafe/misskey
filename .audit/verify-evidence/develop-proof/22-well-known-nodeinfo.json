@@ -1,0 +1,34 @@
+{
+  "runId": "develop-proof",
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:56347/.well-known/nodeinfo",
+    "headers": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-headers": "Accept",
+      "access-control-allow-methods": "GET, OPTIONS",
+      "access-control-allow-origin": "*",
+      "access-control-expose-headers": "Vary",
+      "connection": "keep-alive",
+      "content-length": "217",
+      "content-type": "application/json; charset=utf-8",
+      "date": "Tue, 08 Dec 2026 13:18:47 GMT",
+      "keep-alive": "timeout=72"
+    },
+    "body": {
+      "links": [
+        {
+          "rel": "http://nodeinfo.diaspora.software/ns/schema/2.1",
+          "href": "http://127.0.0.1:56347/nodeinfo/2.1"
+        },
+        {
+          "rel": "http://nodeinfo.diaspora.software/ns/schema/2.0",
+          "href": "http://127.0.0.1:56347/nodeinfo/2.0"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,85 @@
+{
+  "runId": "develop-proof",
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:56347/nodeinfo/2.0",
+    "headers": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-headers": "Accept",
+      "access-control-allow-methods": "GET, OPTIONS",
+      "access-control-allow-origin": "*",
+      "access-control-expose-headers": "Vary",
+      "cache-control": "public, max-age=600",
+      "connection": "keep-alive",
+      "content-length": "1014",
+      "content-type": "application/json; profile=\"http://nodeinfo.diaspora.software/ns/schema/2.0#\"; charset=utf-8",
+      "date": "Tue, 08 Dec 2026 13:18:47 GMT",
+      "keep-alive": "timeout=72"
+    },
+    "body": {
+      "version": "2.0",
+      "software": {
+        "name": "misskey",
+        "version": "2026.12.0-beta.1",
+        "homepage": "https://misskey-hub.net"
+      },
+      "protocols": [
+        "activitypub"
+      ],
+      "services": {
+        "inbound": [],
+        "outbound": [
+          "atom1.0",
+          "rss2.0"
+        ]
+      },
+      "openRegistrations": true,
+      "usage": {
+        "users": {
+          "total": 0,
+          "activeHalfyear": null,
+          "activeMonth": null
+        },
+        "localPosts": 0,
+        "localComments": 0
+      },
+      "metadata": {
+        "nodeName": null,
+        "nodeDescription": null,
+        "nodeAdmins": [
+          {
+            "name": null,
+            "email": null
+          }
+        ],
+        "maintainer": {
+          "name": null,
+          "email": null
+        },
+        "langs": [],
+        "tosUrl": null,
+        "privacyPolicyUrl": null,
+        "inquiryUrl": null,
+        "impressumUrl": null,
+        "repositoryUrl": "https://github.com/misskey-dev/misskey",
+        "feedbackUrl": "https://github.com/misskey-dev/misskey/issues/new",
+        "disableRegistration": false,
+        "disableLocalTimeline": false,
+        "disableGlobalTimeline": false,
+        "emailRequiredForSignup": false,
+        "enableHcaptcha": false,
+        "enableRecaptcha": false,
+        "enableMcaptcha": false,
+        "enableTurnstile": false,
+        "maxNoteTextLength": 3000,
+        "enableEmail": false,
+        "enableServiceWorker": false,
+        "proxyAccountName": "system.proxy",
+        "themeColor": "#86b300"
+      }
+    }
+  }
+}
