@@ -8,7 +8,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 	v-if="independentScroll"
 	ref="independentRootEl"
 	:class="$style.independentRoot"
-	:style="{ '--MI-stickyTop': `${stickyTopPx}px`, '--MI-stickyBottom': `${stickyBottomPx}px` }"
 >
 	<div ref="overlayHeaderEl" :class="$style.overlayHeader">
 		<MkPageHeader
@@ -25,7 +24,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 			@scrollToTop="emit('scrollToTop')"
 		/>
 	</div>
-	<div :class="$style.independentBody">
+	<div
+		:class="$style.independentBody"
+		:style="{ '--MI-stickyTop': `${stickyTopPx}px`, '--MI-stickyBottom': `${stickyBottomPx}px` }"
+	>
 		<slot></slot>
 	</div>
 	<div ref="overlayFooterEl" :class="$style.overlayFooter">
@@ -169,32 +171,49 @@ defineExpose({
 
 .independentRoot {
 	position: relative;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: minmax(0, 1fr);
 	width: 100%;
 	height: 100%;
-	overflow: hidden;
+	overflow: clip;
 	background: var(--MI_THEME-bg);
 }
 
 .overlayHeader {
-	position: absolute;
+	grid-area: 1 / 1;
+	align-self: start;
+	position: sticky;
 	top: 0;
-	left: 0;
-	right: 0;
 	z-index: 20;
+	width: 100%;
+	min-width: 0;
 }
 
 .independentBody {
+	grid-area: 1 / 1;
+	position: relative;
+	z-index: 0;
 	width: 100%;
 	height: 100%;
-	overflow: hidden;
+	min-width: 0;
+	min-height: 0;
+	overflow: clip;
 }
 
 .overlayFooter {
-	position: absolute;
+	grid-area: 1 / 1;
+	align-self: end;
+	position: sticky;
 	bottom: 0;
-	left: 0;
-	right: 0;
 	z-index: 20;
+	width: 100%;
+	min-width: 0;
+	pointer-events: none;
+
+	> * {
+		pointer-events: auto;
+	}
 }
 
 .footerTabs {

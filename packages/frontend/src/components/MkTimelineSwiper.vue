@@ -24,14 +24,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:class="$style.slide"
 			@scroll.passive="onSlideScroll(t.key, $event)"
 		>
-			<slot
-				v-if="shouldMountSlide(index, t.key)"
-				name="slide"
-				:tabKey="t.key"
-				:isActive="t.key === tab"
-				:isRevealed="t.key === tab || t.key === revealedKey"
-				:scrollEl="slideEls[t.key] ?? null"
-			></slot>
+			<div :class="$style.slideInner">
+				<slot
+					v-if="shouldMountSlide(index, t.key)"
+					name="slide"
+					:tabKey="t.key"
+					:isActive="t.key === tab"
+					:isRevealed="t.key === tab || t.key === revealedKey"
+					:scrollEl="slideEls[t.key] ?? null"
+				></slot>
+			</div>
 		</div>
 	</div>
 </div>
@@ -658,9 +660,13 @@ defineExpose({
 	overflow-x: clip;
 	overflow-y: scroll;
 	overscroll-behavior: contain;
+	background: var(--MI_THEME-bg);
+}
+
+.slideInner {
 	box-sizing: border-box;
+	min-height: 100%;
 	padding-top: var(--MI-stickyTop, 0px);
 	padding-bottom: var(--MI-stickyBottom, 0px);
-	background: var(--MI_THEME-bg);
 }
 </style>
