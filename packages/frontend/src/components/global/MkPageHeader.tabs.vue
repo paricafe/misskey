@@ -81,24 +81,10 @@ const tabRefs: Record<string, HTMLElement | null> = {};
 let mousedownWasActive: boolean | null = null;
 const swipeHint = inject(DI.timelineSwipeHint, null);
 
-let cachedSwipeMetrics: {
-	fromKey: string;
-	toKey: string;
-	fromLeft: number;
-	fromWidth: number;
-	toLeft: number;
-	toWidth: number;
-	baseWidth: number;
-} | null = null;
-
 function applySwipeHint(hint: { fromKey: string; toKey: string; progress: number } | null): void {
 	const hl = tabHighlightEl.value;
 	if (!hl) return;
 	if (!hint) {
-		cachedSwipeMetrics = null;
-		hl.style.transform = '';
-		hl.style.transformOrigin = '';
-		hl.style.willChange = '';
 		hl.style.left = '';
 		hl.style.width = '';
 		hl.style.transition = '';
@@ -108,53 +94,23 @@ function applySwipeHint(hint: { fromKey: string; toKey: string; progress: number
 		}
 		return;
 	}
-
-	if (
-		cachedSwipeMetrics == null
-		|| cachedSwipeMetrics.fromKey !== hint.fromKey
-		|| cachedSwipeMetrics.toKey !== hint.toKey
-	) {
-		const parent = hl.parentElement;
-		const fromEl = tabRefs[hint.fromKey];
-		const toEl = tabRefs[hint.toKey];
-		if (!parent || !fromEl || !toEl) return;
-		const parentRect = parent.getBoundingClientRect();
-		const fromRect = fromEl.getBoundingClientRect();
-		const toRect = toEl.getBoundingClientRect();
-		const fromLeft = fromRect.left - parentRect.left + parent.scrollLeft;
-		const toLeft = toRect.left - parentRect.left + parent.scrollLeft;
-		const fromWidth = fromRect.width;
-		const toWidth = toRect.width;
-		const baseWidth = Math.max(1, fromWidth, toWidth);
-
-		cachedSwipeMetrics = {
-			fromKey: hint.fromKey,
-			toKey: hint.toKey,
-			fromLeft,
-			fromWidth,
-			toLeft,
-			toWidth,
-			baseWidth,
-		};
-
-		hl.style.setProperty('position-anchor', 'none');
-		hl.style.transition = 'none';
-		hl.style.left = '0px';
-		hl.style.width = `${baseWidth}px`;
-		hl.style.transformOrigin = 'left center';
-		hl.style.willChange = 'transform';
-	}
-
+	const parent = hl.parentElement;
+	const fromEl = tabRefs[hint.fromKey];
+	const toEl = tabRefs[hint.toKey];
+	if (!parent || !fromEl || !toEl) return;
+	const parentRect = parent.getBoundingClientRect();
+	const fromRect = fromEl.getBoundingClientRect();
+	const toRect = toEl.getBoundingClientRect();
 	const p = Math.max(0, Math.min(1, hint.progress));
-	const left = cachedSwipeMetrics.fromLeft + (cachedSwipeMetrics.toLeft - cachedSwipeMetrics.fromLeft) * p;
-	const width = cachedSwipeMetrics.fromWidth + (cachedSwipeMetrics.toWidth - cachedSwipeMetrics.fromWidth) * p;
-	const scaleX = width / cachedSwipeMetrics.baseWidth;
-	hl.style.transform = `translate3d(${left.toFixed(2)}px, 0, 0) scaleX(${scaleX.toFixed(4)})`;
+	const fromLeft = fromRect.left - parentRect.left + parent.scrollLeft;
+	const toLeft = toRect.left - parentRect.left + parent.scrollLeft;
+	const left = fromLeft + (toLeft - fromLeft) * p;
+	const width = fromRect.width + (toRect.width - fromRect.width) * p;
+	hl.style.setProperty('position-anchor', 'none');
+	hl.style.transition = 'none';
+	hl.style.left = `${left}px`;
+	hl.style.width = `${width}px`;
 }
-
-watch(() => props.tabs, () => {
-	cachedSwipeMetrics = null;
-});
 
 if (swipeHint) {
 	watch(swipeHint, (hint) => {
@@ -282,7 +238,6 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
-	cachedSwipeMetrics = null;
 	if (ro2) ro2.disconnect();
 });
 </script>
