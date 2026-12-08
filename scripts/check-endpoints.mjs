@@ -666,8 +666,10 @@ export function checkMisskeyJsAutogenParity(
 
 	for (const epName of changedEndpointNames) {
 		if (!mjsSet.has(epName)) continue;
-		const operationId = `${epName.replaceAll('/', '___')}:`;
-		if (!misskeyJsTypesText.includes(operationId)) {
+		const opKey = epName.replaceAll('/', '___');
+		const escapedOpKey = opKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+		const opPattern = new RegExp(`(?:^|[\\s,{])(?:'${escapedOpKey}'|"${escapedOpKey}"|${escapedOpKey}):`, 'm');
+		if (!opPattern.test(misskeyJsTypesText)) {
 			errors.push(
 				`${MISSKEY_JS_TYPES_REL}: missing OpenAPI operation for changed endpoint '${epName}' (run \`pnpm build-misskey-js-with-types\`)`,
 			);

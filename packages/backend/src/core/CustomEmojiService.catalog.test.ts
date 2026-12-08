@@ -95,7 +95,14 @@ describe('CustomEmojiService local catalog snapshot and cross-worker invalidatio
 
 	test('cross-worker localEmojisUpdated clears L1 cache so worker B reads updated rules from Redis', async () => {
 		const redisStore = new Map<string, string>();
-		const dbEmojis = [
+		const dbEmojis: Array<{
+			id: string;
+			name: string;
+			category: string;
+			publicUrl: string;
+			roleIdsThatCanBeUsedThisEmojiAsReaction: string[];
+			aliases: string[];
+		}> = [
 			{ id: 'e1', name: 'blob', category: 'cat', publicUrl: 'https://e/blob.png', roleIdsThatCanBeUsedThisEmojiAsReaction: [], aliases: [] },
 		];
 		const workerA = createService(redisStore, dbEmojis);

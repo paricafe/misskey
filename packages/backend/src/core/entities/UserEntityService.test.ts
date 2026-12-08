@@ -343,8 +343,6 @@ describe(UserEntityService, () => {
 				loggedInDates: [],
 			}) } as never,
 			{ findOneBy: vi.fn().mockResolvedValue(null) } as never,
-			{ find: vi.fn().mockResolvedValue([]), createQueryBuilder: vi.fn().mockReturnValue(createQuery()) } as never,
-			{ countBy: vi.fn().mockResolvedValue(0) } as never,
 		);
 		service.onModuleInit();
 

@@ -95,4 +95,29 @@ export type Endpoints = {
 
 	const modNoAutogen = checkMisskeyJsAutogenParity(['clips/show'], mjsEp, mjsTypes, ['clips/show'], false, true);
 	assert.ok(modNoAutogen.some((e) => e.includes('without regenerating misskey-js autogen')));
+
+	const hyphenatedEp = `
+export type Endpoints = {
+	'notes/direct-messages': { req: NotesDirectMessagesRequest; res: NotesDirectMessagesResponse };
+};
+`;
+	const hyphenatedTypes = `
+    'notes___direct-messages': { responses: {} };
+`;
+	assert.deepEqual(
+		checkMisskeyJsAutogenParity(['notes/direct-messages'], hyphenatedEp, hyphenatedTypes, ['notes/direct-messages'], true, false),
+		[],
+	);
+	const partialCollisionTypes = `
+    'x_notes___direct-messages': { responses: {} };
+`;
+	const missingHyphenated = checkMisskeyJsAutogenParity(
+		['notes/direct-messages'],
+		hyphenatedEp,
+		partialCollisionTypes,
+		['notes/direct-messages'],
+		true,
+		false,
+	);
+	assert.ok(missingHyphenated.some((e) => e.includes("missing OpenAPI operation for changed endpoint 'notes/direct-messages'")));
 });
