@@ -24,6 +24,7 @@ import { SystemAccountService } from '@/core/SystemAccountService.js';
 import { RoleService } from '@/core/RoleService.js';
 import { AntennaService } from '@/core/AntennaService.js';
 import { UserListService } from '@/core/UserListService.js';
+import { CacheService } from '@/core/CacheService.js';
 
 @Injectable()
 export class AccountMoveService {
@@ -49,6 +50,7 @@ export class AccountMoveService {
 		private roleService: RoleService,
 		private antennaService: AntennaService,
 		private userListService: UserListService,
+		private cacheService?: CacheService,
 	) {}
 
 	@bindThis
@@ -115,7 +117,15 @@ export class AccountMoveService {
 			usedIds.add(id);
 			return { ...m, id, muteeId: dst.id };
 		});
+		if (rows.length === 0) return;
 		await this.mutingsRepository.insert(rows);
+		const muterIds = [...new Set(rows.map(r => r.muterId))];
+		if (this.cacheService?.userMutingsCache) {
+			await Promise.all(muterIds.map(id => this.cacheService!.userMutingsCache.delete(id).catch(() => {})));
+		}
+		for (const r of rows) {
+			this.globalEventService.publishInternalEvent('mute', { muterId: r.muterId, muteeId: dst.id });
+		}
 	}
 
 	@bindThis

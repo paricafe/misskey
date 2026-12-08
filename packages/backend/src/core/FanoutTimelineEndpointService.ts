@@ -86,6 +86,7 @@ export class FanoutTimelineEndpointService {
 				this.channelMutingService.mutingChannelsCache.fetch(ps.me.id),
 			])
 			: null;
+		userFiltersPromise?.catch(() => {});
 
 		const redisResult = await this.fanoutTimelineService.getMulti(ps.redisTimelines, ps.untilId, ps.sinceId);
 

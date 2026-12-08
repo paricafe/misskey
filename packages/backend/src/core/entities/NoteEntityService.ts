@@ -657,7 +657,7 @@ export class NoteEntityService implements OnModuleInit {
 		return Promise.all(prepared.map(async ({ note, reactions, reactionEmojiNames }) => ({
 			id: note.id,
 			reactions,
-			reactionEmojis: this.populateEmojis(reactionEmojiNames, note.userHost, missingEmojiKeys),
+			reactionEmojis: await this.populateEmojis(reactionEmojiNames, note.userHost, missingEmojiKeys),
 			repliesCount: note.repliesCount,
 			renoteCount: note.renoteCount,
 		})));

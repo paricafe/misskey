@@ -181,6 +181,158 @@ describe('misc:RedisKVCache', () => {
 		await expect(cache.get('key')).resolves.toBe(mutation === 'delete' ? undefined : 'new');
 		expect(redisClient.set.mock.calls.some(([, value]) => value === '"old"')).toBe(false);
 	});
+
+	describe('prefetchMany concurrency', () => {
+		const createVersionedCache = () => {
+			const values = new Map<string, string>();
+			const evalMock = vi.fn(async (script: string, _numKeys: number, versionKey: string, dataKey: string, ...argv: string[]) => {
+				if (script.includes("redis.call('DEL', KEYS[2])")) {
+					const next = Number.parseInt(values.get(versionKey) ?? '0', 10) + 1;
+					values.set(versionKey, String(next));
+					values.delete(dataKey);
+					return 1;
+				}
+				if (script.includes("if cur ~= ARGV[1]")) {
+					const cur = values.get(versionKey) ?? '0';
+					if (cur !== argv[0]) return 0;
+					values.set(dataKey, argv[1]);
+					return 1;
+				}
+				const next = Number.parseInt(values.get(versionKey) ?? '0', 10) + 1;
+				values.set(versionKey, String(next));
+				values.set(dataKey, argv[0]);
+				return 1;
+			});
+			const redisClient = {
+				get: vi.fn(async (key: string) => values.get(key) ?? null),
+				mget: vi.fn(async (...keys: string[]) => keys.map(k => values.get(k) ?? null)),
+				set: vi.fn(async (key: string, value: string) => {
+					values.set(key, value);
+					return 'OK';
+				}),
+				del: vi.fn(async (key: string) => Number(values.delete(key))),
+				eval: evalMock,
+			};
+			const fetcher = vi.fn(async () => 'fresh-from-db');
+			const cache = new RedisKVCache<string | null>(redisClient as never, 'test', {
+				lifetime: 10000,
+				memoryCacheLifetime: 1000,
+				fetcher,
+				toRedisConverter: value => JSON.stringify(value),
+				fromRedisConverter: value => JSON.parse(value),
+			});
+			caches.push(cache);
+			return { cache, redisClient, values, evalMock };
+		};
+
+		test.each(['set', 'delete', 'refresh'] as const)('%s during in-flight prefetchMany mget prevents stale L1 overwrite/resurrection', async (mutation) => {
+			const { cache, redisClient, values } = createVersionedCache();
+			values.set('kvcache:test:k1', JSON.stringify('stale'));
+			const mgetDeferred = deferred<(string | null)[]>();
+			redisClient.mget.mockReturnValueOnce(mgetDeferred.promise);
+
+			const pending = cache.prefetchMany(['k1'], async () => new Map());
+			await vi.waitFor(() => expect(redisClient.mget).toHaveBeenCalledOnce());
+
+			if (mutation === 'set') await cache.set('k1', 'fresh');
+			if (mutation === 'delete') await cache.delete('k1');
+			if (mutation === 'refresh') await cache.refresh('k1');
+
+			mgetDeferred.resolve([JSON.stringify('stale')]);
+			await pending;
+
+			const expected = mutation === 'delete' ? undefined : (mutation === 'refresh' ? 'fresh-from-db' : 'fresh');
+			expect(cache.getFromMemory('k1')).toBe(expected);
+			await expect(cache.get('k1')).resolves.toBe(expected);
+		});
+
+		test('concurrent set during in-flight batchFetcher does not overwrite Redis or L1 with stale snapshot', async () => {
+			const { cache, values } = createVersionedCache();
+			const fetchDeferred = deferred<Map<string, string | null>>();
+			const pending = cache.prefetchMany(['k1'], () => fetchDeferred.promise);
+			await vi.waitFor(() => expect(values.size).toBe(0));
+
+			await cache.set('k1', 'fresh');
+			fetchDeferred.resolve(new Map([['k1', 'stale']]));
+			await pending;
+
+			expect(cache.getFromMemory('k1')).toBe('fresh');
+			expect(JSON.parse(values.get('kvcache:test:k1')!)).toBe('fresh');
+		});
+
+		test('cross-worker set increments versionKey so another worker prefetchMany cannot overwrite Redis', async () => {
+			const values = new Map<string, string>();
+			const makeWorker = () => {
+				const client = {
+					get: vi.fn(async (key: string) => values.get(key) ?? null),
+					mget: vi.fn(async (...keys: string[]) => keys.map(k => values.get(k) ?? null)),
+					set: vi.fn(async (key: string, value: string) => { values.set(key, value); return 'OK'; }),
+					del: vi.fn(async (key: string) => Number(values.delete(key))),
+					eval: vi.fn(async (script: string, _n: number, vKey: string, dKey: string, ...argv: string[]) => {
+						if (script.includes("if cur ~= ARGV[1]")) {
+							if ((values.get(vKey) ?? '0') !== argv[0]) return 0;
+							values.set(dKey, argv[1]);
+							return 1;
+						}
+						const next = Number.parseInt(values.get(vKey) ?? '0', 10) + 1;
+						values.set(vKey, String(next));
+						values.set(dKey, argv[0]);
+						return 1;
+					}),
+				};
+				const c = new RedisKVCache<string | null>(client as never, 'test', {
+					lifetime: 10000,
+					memoryCacheLifetime: 1000,
+					fetcher: async () => 'db-latest',
+					toRedisConverter: value => JSON.stringify(value),
+					fromRedisConverter: value => JSON.parse(value),
+				});
+				caches.push(c);
+				return c;
+			};
+
+			const workerA = makeWorker();
+			const workerB = makeWorker();
+			const fetchDeferred = deferred<Map<string, string | null>>();
+			const pending = workerA.prefetchMany(['k1'], () => fetchDeferred.promise);
+			await vi.waitFor(() => expect(fetchDeferred).toBeDefined());
+
+			await workerB.set('k1', 'fresh');
+			fetchDeferred.resolve(new Map([['k1', 'stale']]));
+			await pending;
+
+			expect(JSON.parse(values.get('kvcache:test:k1')!)).toBe('fresh');
+			await expect(workerB.get('k1')).resolves.toBe('fresh');
+		});
+
+		test('delete racing after CAS reply starts does not resurrect deleted entry in L1', async () => {
+			const { cache, values, evalMock } = createVersionedCache();
+			const casDeferred = deferred<0 | 1>();
+			let deletedAfterCas = false;
+			evalMock.mockImplementation(async (script: string, _n: number, vKey: string, dKey: string, ...argv: string[]) => {
+				if (script.includes("if cur ~= ARGV[1]")) {
+					values.set(dKey, argv[1]);
+					return casDeferred.promise;
+				}
+				const next = Number.parseInt(values.get(vKey) ?? '0', 10) + 1;
+				values.set(vKey, String(next));
+				values.delete(dKey);
+				deletedAfterCas = true;
+				return 1;
+			});
+
+			const pending = cache.prefetchMany(['k1'], async () => new Map([['k1', 'stale']]));
+			await vi.waitFor(() => expect(evalMock).toHaveBeenCalledOnce());
+
+			await cache.delete('k1');
+			expect(deletedAfterCas).toBe(true);
+			casDeferred.resolve(1);
+			await pending;
+
+			expect(cache.getFromMemory('k1')).toBeUndefined();
+			await expect(cache.fetch('k1')).resolves.toBe('fresh-from-db');
+		});
+	});
 });
 
 describe('misc:RedisSingleCache', () => {

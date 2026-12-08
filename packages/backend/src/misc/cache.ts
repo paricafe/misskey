@@ -26,6 +26,39 @@ redis.call('DEL', KEYS[2])
 return 1
 `;
 
+const SET_VERSIONED_SCRIPT = `
+redis.call('INCR', KEYS[1])
+redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3]))
+if tonumber(ARGV[2]) > 0 then
+	redis.call('SET', KEYS[2], ARGV[1], 'EX', tonumber(ARGV[2]))
+else
+	redis.call('SET', KEYS[2], ARGV[1])
+end
+return 1
+`;
+
+async function setRedisVersionedKey(
+	redisClient: Redis.Redis,
+	versionKey: string,
+	dataKey: string,
+	serialized: string,
+	ttlSec: number,
+	versionTtlSec: number,
+): Promise<void> {
+	if (typeof redisClient.eval === 'function') {
+		await redisClient.eval(SET_VERSIONED_SCRIPT, 2, versionKey, dataKey, serialized, String(ttlSec), String(versionTtlSec));
+		return;
+	}
+	if (typeof redisClient.incr === 'function') {
+		await redisClient.incr(versionKey);
+	}
+	if (ttlSec === 0) {
+		await redisClient.set(dataKey, serialized);
+	} else {
+		await redisClient.set(dataKey, serialized, 'EX', ttlSec);
+	}
+}
+
 async function invalidateRedisVersionedKey(
 	redisClient: Redis.Redis,
 	versionKey: string,
@@ -76,6 +109,7 @@ export class RedisKVCache<T> {
 	private readonly toRedisConverter: (value: T) => string;
 	private readonly fromRedisConverter: (value: string) => T | undefined;
 	private readonly pendingFetches = new Map<string, Promise<T>>();
+	private readonly activePrefetchTokens = new Map<string, Set<symbol>>();
 
 	constructor(
 		private redisClient: Redis.Redis,
@@ -116,20 +150,16 @@ export class RedisKVCache<T> {
 	@bindThis
 	public async set(key: string, value: T): Promise<void> {
 		this.pendingFetches.delete(key);
+		this.activePrefetchTokens.delete(key);
 		this.memoryCache.set(key, value);
-		const ttl = this.ttlSec();
-		if (ttl === 0) {
-			await this.redisClient.set(
-				this.dataKey(key),
-				this.toRedisConverter(value),
-			);
-		} else {
-			await this.redisClient.set(
-				this.dataKey(key),
-				this.toRedisConverter(value),
-				'EX', ttl,
-			);
-		}
+		await setRedisVersionedKey(
+			this.redisClient,
+			this.versionKey(key),
+			this.dataKey(key),
+			this.toRedisConverter(value),
+			this.ttlSec(),
+			this.versionTtlSec(),
+		);
 	}
 
 	@bindThis
@@ -160,60 +190,88 @@ export class RedisKVCache<T> {
 		}
 		if (l1MissKeys.length === 0) return;
 
-		let redisMissKeys: string[];
-		if (typeof this.redisClient.mget === 'function') {
-			const rawValues = await this.redisClient.mget(...l1MissKeys.map(k => this.dataKey(k)));
-			redisMissKeys = [];
-			for (let i = 0; i < l1MissKeys.length; i++) {
-				const raw = rawValues[i];
-				if (raw != null) {
-					const parsed = this.fromRedisConverter(raw);
-					if (parsed !== undefined) {
-						this.memoryCache.set(l1MissKeys[i], parsed);
-						continue;
+		const batchToken = Symbol();
+		for (const key of l1MissKeys) {
+			let tokens = this.activePrefetchTokens.get(key);
+			if (!tokens) {
+				tokens = new Set();
+				this.activePrefetchTokens.set(key, tokens);
+			}
+			tokens.add(batchToken);
+		}
+		const isStillValid = (key: string) => this.activePrefetchTokens.get(key)?.has(batchToken) === true;
+
+		try {
+			let redisMissKeys: string[];
+			if (typeof this.redisClient.mget === 'function') {
+				const rawValues = await this.redisClient.mget(...l1MissKeys.map(k => this.dataKey(k)));
+				redisMissKeys = [];
+				for (let i = 0; i < l1MissKeys.length; i++) {
+					const key = l1MissKeys[i];
+					if (!isStillValid(key)) continue;
+					const raw = rawValues[i];
+					if (raw != null) {
+						const parsed = this.fromRedisConverter(raw);
+						if (parsed !== undefined) {
+							if (!this.pendingFetches.has(key)) {
+								this.memoryCache.set(key, parsed);
+							}
+							continue;
+						}
 					}
+					redisMissKeys.push(key);
 				}
-				redisMissKeys.push(l1MissKeys[i]);
+			} else {
+				redisMissKeys = l1MissKeys.filter(isStillValid);
 			}
-		} else {
-			redisMissKeys = l1MissKeys;
-		}
-		if (redisMissKeys.length === 0) return;
+			if (redisMissKeys.length === 0) return;
 
-		let startVersions: string[];
-		if (typeof this.redisClient.mget === 'function') {
-			const rawVers = await this.redisClient.mget(...redisMissKeys.map(k => this.versionKey(k)));
-			startVersions = rawVers.map(v => v ?? '0');
-		} else if (typeof this.redisClient.get === 'function') {
-			startVersions = await Promise.all(
-				redisMissKeys.map(k => this.redisClient.get(this.versionKey(k)).then(v => v ?? '0')),
-			);
-		} else {
-			startVersions = redisMissKeys.map(() => '0');
-		}
-
-		const fetched = await batchFetcher(redisMissKeys);
-		const ttl = this.ttlSec();
-		await Promise.all(redisMissKeys.map(async (key, idx) => {
-			const value = fetched.get(key);
-			if (value === undefined) return;
-			const committed = await casSetRedisVersionedKey(
-				this.redisClient,
-				this.versionKey(key),
-				this.dataKey(key),
-				startVersions[idx],
-				this.toRedisConverter(value),
-				ttl,
-			);
-			if (committed && !this.pendingFetches.has(key) && this.memoryCache.get(key) === undefined) {
-				this.memoryCache.set(key, value);
+			let startVersions: string[];
+			if (typeof this.redisClient.mget === 'function') {
+				const rawVers = await this.redisClient.mget(...redisMissKeys.map(k => this.versionKey(k)));
+				startVersions = rawVers.map(v => v ?? '0');
+			} else if (typeof this.redisClient.get === 'function') {
+				startVersions = await Promise.all(
+					redisMissKeys.map(k => this.redisClient.get(this.versionKey(k)).then(v => v ?? '0')),
+				);
+			} else {
+				startVersions = redisMissKeys.map(() => '0');
 			}
-		}));
+
+			const fetched = await batchFetcher(redisMissKeys);
+			const ttl = this.ttlSec();
+			await Promise.all(redisMissKeys.map(async (key, idx) => {
+				if (!isStillValid(key)) return;
+				const value = fetched.get(key);
+				if (value === undefined) return;
+				const committed = await casSetRedisVersionedKey(
+					this.redisClient,
+					this.versionKey(key),
+					this.dataKey(key),
+					startVersions[idx],
+					this.toRedisConverter(value),
+					ttl,
+				);
+				if (committed && isStillValid(key) && !this.pendingFetches.has(key) && this.memoryCache.get(key) === undefined) {
+					this.memoryCache.set(key, value);
+				}
+			}));
+		} finally {
+			for (const key of l1MissKeys) {
+				const tokens = this.activePrefetchTokens.get(key);
+				if (!tokens) continue;
+				tokens.delete(batchToken);
+				if (tokens.size === 0) {
+					this.activePrefetchTokens.delete(key);
+				}
+			}
+		}
 	}
 
 	@bindThis
 	public async delete(key: string): Promise<void> {
 		this.pendingFetches.delete(key);
+		this.activePrefetchTokens.delete(key);
 		this.memoryCache.delete(key);
 		await invalidateRedisVersionedKey(this.redisClient, this.versionKey(key), this.dataKey(key), this.versionTtlSec());
 	}
@@ -268,6 +326,7 @@ export class RedisKVCache<T> {
 	@bindThis
 	public async refresh(key: string) {
 		this.pendingFetches.delete(key);
+		this.activePrefetchTokens.delete(key);
 		this.memoryCache.delete(key);
 		await this.fetchAndCache(key, true);
 	}

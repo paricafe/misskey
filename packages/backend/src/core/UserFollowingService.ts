@@ -406,6 +406,7 @@ export class UserFollowingService implements OnModuleInit {
 		const following = await this.followingsRepository.findOne({ relations: { followee: true, follower: true }, where: { followeeId: followee.id, followerId: follower.id } });
 		if (!following?.followee || !following.follower) return;
 		await this.followingsRepository.delete(following.id);
+		await this.cacheService.userFollowingsCache.delete(following.follower.id).catch(() => {});
 		this.decrementFollowing(following.follower, following.followee);
 	}
 

@@ -116,8 +116,8 @@ export class ChannelMutingService {
 		requestUserId: MiUser['id'],
 		targetChannelId: MiChannel['id'],
 	}): Promise<boolean> {
-		const mutedChannels = await this.mutingChannelsCache.get(params.requestUserId);
-		return (mutedChannels?.has(params.targetChannelId) ?? false);
+		const mutedChannels = await this.mutingChannelsCache.fetch(params.requestUserId);
+		return mutedChannels.has(params.targetChannelId);
 	}
 
 	@bindThis
@@ -133,6 +133,7 @@ export class ChannelMutingService {
 			expiresAt: params.expiresAt,
 		});
 
+		await this.mutingChannelsCache.delete(params.requestUserId).catch(() => {});
 		this.globalEventService.publishInternalEvent('muteChannel', {
 			userId: params.requestUserId,
 			channelId: params.targetChannelId,
@@ -149,6 +150,7 @@ export class ChannelMutingService {
 			channelId: params.targetChannelId,
 		});
 
+		await this.mutingChannelsCache.delete(params.requestUserId).catch(() => {});
 		this.globalEventService.publishInternalEvent('unmuteChannel', {
 			userId: params.requestUserId,
 			channelId: params.targetChannelId,
@@ -158,11 +160,16 @@ export class ChannelMutingService {
 	@bindThis
 	public async eraseExpiredMutings(): Promise<void> {
 		const expiredMutings = await this.findExpiredMutings();
+		if (expiredMutings.length === 0) return;
 		await this.channelMutingRepository.delete({ id: In(expiredMutings.map(x => x.id)) });
 
 		const userIds = [...new Set(expiredMutings.map(x => x.userId))];
-		for (const userId of userIds) {
-			this.mutingChannelsCache.refresh(userId).then();
+		await Promise.all(userIds.map(userId => this.mutingChannelsCache.delete(userId).catch(() => {})));
+		for (const muting of expiredMutings) {
+			this.globalEventService.publishInternalEvent('unmuteChannel', {
+				userId: muting.userId,
+				channelId: muting.channelId,
+			});
 		}
 	}
 
@@ -170,12 +177,9 @@ export class ChannelMutingService {
 	private async onInternalEvent(event: GlobalEvents['internal']['payload']): Promise<void> {
 		const { type, body } = event;
 		switch (type) {
-			case 'muteChannel': {
-				this.mutingChannelsCache.refresh(body.userId).then();
-				break;
-			}
+			case 'muteChannel':
 			case 'unmuteChannel': {
-				this.mutingChannelsCache.delete(body.userId).then();
+				await this.mutingChannelsCache.delete(body.userId).catch(() => {});
 				break;
 			}
 		}

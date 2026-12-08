@@ -252,9 +252,22 @@ describe('Undo / Reject が元の Follow アクティビティの ID を参照�
 
 		await service.rejectFollow(localUser, remoteUser);
 
+		expect(cache.userFollowingsCache.delete).toHaveBeenCalledWith(remoteUser.id);
 		// Reject の配送は await されないため、配送されるまで待つ
 		await vi.waitFor(() => expect(queue.deliver).toHaveBeenCalled());
 		expect(lastDelivered()?.type).toBe('Reject');
 		expect(lastDelivered()?.object.id).toBe(REMOTE_FOLLOW_ID);
+	});
+
+	test('リモートから Reject を受信したとき、フォロワーの userFollowingsCache を同期的に削除する', async () => {
+		requests.findOneBy.mockResolvedValue(null);
+		followings.findOne.mockResolvedValue({
+			id: 'following1', follower: localUser, followee: remoteUser, requestId: REMOTE_FOLLOW_ID,
+		} as MiFollowing);
+
+		await service.remoteReject(remoteUser, localUser);
+
+		expect(followings.delete).toHaveBeenCalledWith('following1');
+		expect(cache.userFollowingsCache.delete).toHaveBeenCalledWith(localUser.id);
 	});
 });

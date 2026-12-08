@@ -37,17 +37,20 @@ export type FileInfo = {
 
 const TYPE_OCTET_STREAM = { mime: 'application/octet-stream', ext: null };
 const TYPE_SVG = { mime: 'image/svg+xml', ext: 'svg' };
-const FALLBACK_EXT_TYPES: Record<string, { mime: string; ext: string }> = {
-	txt: { mime: 'text/plain', ext: 'txt' },
-	csv: { mime: 'text/csv', ext: 'csv' },
-	json: { mime: 'application/json', ext: 'json' },
-};
+const FALLBACK_EXT_TYPES = new Map<string, { mime: string; ext: string }>([
+	['txt', { mime: 'text/plain', ext: 'txt' }],
+	['csv', { mime: 'text/csv', ext: 'csv' }],
+	['json', { mime: 'application/json', ext: 'json' }],
+]);
 const IMAGE_SIZE_MIMES = new Set([
 	'image/png', 'image/gif', 'image/jpeg', 'image/webp', 'image/avif',
 	'image/apng', 'image/bmp', 'image/tiff', 'image/svg+xml', 'image/vnd.adobe.photoshop',
 ]);
 const BLURHASH_MIMES = new Set(['image/jpeg', 'image/gif', 'image/png', 'image/apng', 'image/webp', 'image/avif', 'image/svg+xml']);
-const MIME_FIXES: Record<string, string> = { 'audio/x-flac': 'audio/flac', 'audio/vnd.wave': 'audio/wav' };
+const MIME_FIXES = new Map<string, string>([
+	['audio/x-flac', 'audio/flac'],
+	['audio/vnd.wave', 'audio/wav'],
+]);
 
 @Injectable()
 export class FileInfoService {
@@ -73,7 +76,7 @@ export class FileInfoService {
 		let type = await this.detectType(path);
 
 		if (type.mime === TYPE_OCTET_STREAM.mime && opts.fileName != null) {
-			type = FALLBACK_EXT_TYPES[opts.fileName.split('.').pop() ?? ''] ?? type;
+			type = FALLBACK_EXT_TYPES.get(opts.fileName.split('.').pop() ?? '') ?? type;
 		}
 
 		let width: number | undefined;
@@ -195,7 +198,7 @@ export class FileInfoService {
 	}
 
 	@bindThis private exists(path: string): Promise<boolean> { return fs.promises.access(path).then(() => true, () => false); }
-	@bindThis public fixMime(mime: string): string { return MIME_FIXES[mime] ?? mime; }
+	@bindThis public fixMime(mime: string): string { return MIME_FIXES.get(mime) ?? mime; }
 
 	@bindThis
 	private hasVideoTrackOnVideoFile(path: string): Promise<boolean> {

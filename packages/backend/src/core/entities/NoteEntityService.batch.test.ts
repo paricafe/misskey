@@ -276,7 +276,7 @@ describe('NoteEntityService batching and visibility optimizations', () => {
 				return { name, host: host ?? defaultHost };
 			}),
 			prefetchEmojis: vi.fn(async () => new Set<string>()),
-			populateEmojis: vi.fn(async () => ({})),
+			populateEmojis: vi.fn(async (_names: string[], _defaultHost?: string | null, _missingKeys?: Set<string>): Promise<Record<string, string>> => ({})),
 		};
 		const driveFileEntityService = {
 			pack: vi.fn(async () => null),
@@ -446,10 +446,15 @@ describe('NoteEntityService batching and visibility optimizations', () => {
 		}
 	});
 
-	test('fetchDiffs batches emoji prefetching once and avoids serial isVisibleForMe lookups', async () => {
+	test('fetchDiffs batches emoji prefetching once, resolves reactionEmojis instead of Promises, and avoids serial isVisibleForMe lookups', async () => {
 		const n1 = makeSampleNote({ id: 'd1', visibility: 'public', reactions: { ':wave@remote.example:': 1 } });
 		const n2 = makeSampleNote({ id: 'd2', visibility: 'public', reactions: { ':cat@remote.example:': 2 } });
 		const { svc, cacheService, customEmojiService } = createPerfNoteHarness([n1, n2]);
+		customEmojiService.populateEmojis.mockImplementation(async (names: string[]) => {
+			const map: Record<string, string> = {};
+			for (const n of names) map[n] = `https://remote.example/emoji/${n}.png`;
+			return map;
+		});
 		const visibleSpy = vi.spyOn(svc, 'isVisibleForMe').mockResolvedValue(true);
 
 		const diffs = await svc.fetchDiffs(['d1', 'd2'], 'viewer');
@@ -458,6 +463,13 @@ describe('NoteEntityService batching and visibility optimizations', () => {
 		expect(visibleSpy).not.toHaveBeenCalled();
 		expect(cacheService.userBlockedCache.fetch).toHaveBeenCalledTimes(1);
 		expect(customEmojiService.prefetchEmojis).toHaveBeenCalledTimes(1);
+		expect(diffs[0].reactionEmojis).not.toBeInstanceOf(Promise);
+		expect(JSON.parse(JSON.stringify(diffs[0])).reactionEmojis).toEqual({
+			'wave@remote.example': 'https://remote.example/emoji/wave@remote.example.png',
+		});
+		expect(JSON.parse(JSON.stringify(diffs[1])).reactionEmojis).toEqual({
+			'cat@remote.example': 'https://remote.example/emoji/cat@remote.example.png',
+		});
 	});
 });
 

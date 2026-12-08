@@ -74,19 +74,22 @@ export class ChannelFollowingService implements OnModuleDestroy {
 			if (isDuplicateKeyValueError(e)) throw new IdentifiableError('6e335e39-0203-4418-a936-b3f2dc987845', 'already following');
 			throw e;
 		}
+		await this.userFollowingChannelsCache.delete(requestUser.id).catch(() => {});
 		this.globalEventService.publishInternalEvent('followChannel', { userId: requestUser.id, channelId: targetChannel.id });
 	}
 
 	@bindThis
 	public async unfollow(requestUser: MiLocalUser, targetChannel: MiChannel): Promise<void> {
 		await this.channelFollowingsRepository.delete({ followerId: requestUser.id, followeeId: targetChannel.id });
+		await this.userFollowingChannelsCache.delete(requestUser.id).catch(() => {});
 		this.globalEventService.publishInternalEvent('unfollowChannel', { userId: requestUser.id, channelId: targetChannel.id });
 	}
 
 	@bindThis
 	private async onInternalEvent(event: GlobalEvents['internal']['payload']): Promise<void> {
-		if (event.type === 'followChannel') trackPromise(this.userFollowingChannelsCache.refresh(event.body.userId));
-		else if (event.type === 'unfollowChannel') trackPromise(this.userFollowingChannelsCache.delete(event.body.userId));
+		if (event.type === 'followChannel' || event.type === 'unfollowChannel') {
+			trackPromise(this.userFollowingChannelsCache.delete(event.body.userId).catch(() => {}));
+		}
 	}
 
 	@bindThis
