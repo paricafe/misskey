@@ -68,7 +68,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 						/>
 						<MkCwButton v-model="showContent" :text="appearNote.text" :renote="appearNote.renote" :files="appearNote.files" :poll="appearNote.poll" style="margin: 4px 0;" @click.stop/>
 					</p>
-					<div v-if="appearNote.cw == null || showContent" :class="[{ [$style.contentCollapsed]: isLong && collapsed }]">
+					<div v-if="appearNote.cw == null || showContent" ref="collapsibleEl" :class="[{ [$style.collapsible]: isLong, [$style.contentCollapsed]: isLong && collapsed }]">
 						<div :class="$style.text">
 							<span v-if="appearNote.isHidden" style="opacity: 0.5">({{ i18n.ts.private }})</span>
 							<MkA v-if="appearNote.replyId" :class="$style.replyIcon" :to="`/notes/${appearNote.replyId}`"><i class="ti ti-arrow-back-up"></i></MkA>
@@ -112,10 +112,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 							<MkUrlPreview v-for="url in urls" :key="url" :url="url" :compact="true" :detail="false" :class="$style.urlPreview"/>
 						</div>
 						<div v-if="appearNote.renoteId" :class="$style.quote"><MkNoteSimple :note="appearNote?.renote ?? null" :class="$style.quoteNote"/></div>
-						<button v-if="isLong && collapsed" :class="$style.collapsed" class="_button" @click.stop="collapsed = false">
+						<button v-if="isLong && (collapsed || isCollapseAnimating)" :class="[$style.collapsed, { [$style.collapsedHidden]: !collapsed }]" class="_button" :aria-hidden="!collapsed" :tabindex="collapsed ? 0 : -1" @click.stop="collapsed = false">
 							<span :class="$style.collapsedLabel">{{ i18n.ts.showMore }}</span>
 						</button>
-						<button v-else-if="isLong && !collapsed" :class="$style.showLess" class="_button" @click.stop="collapsed = true">
+						<button v-if="isLong && !collapsed" :class="$style.showLess" class="_button" @click.stop="collapsed = true">
 							<span :class="$style.showLessLabel">{{ i18n.ts.showLess }}</span>
 						</button>
 					</div>
@@ -211,6 +211,7 @@ import * as Misskey from 'misskey-js';
 import type { Ref } from 'vue';
 import type { Keymap } from '@/utility/hotkey.js';
 import { useNote } from '@/composables/use-note.js';
+import { useCollapseAnimation } from '@/composables/use-collapse-animation.js';
 import { prefer } from '@/preferences.js';
 import { i18n } from '@/i18n.js';
 import { userPage } from '@@/js/user.js';
@@ -255,6 +256,7 @@ const currentClip = inject<Ref<Misskey.entities.Clip> | null>('currentClip', nul
 const currentAntenna = inject<Ref<Misskey.entities.Antenna | null> | null>('currentAntenna', null);
 
 const rootEl = useTemplateRef('rootEl');
+const collapsibleEl = useTemplateRef('collapsibleEl');
 const menuButton = useTemplateRef('menuButton');
 const renoteButton = useTemplateRef('renoteButton');
 const renoteTime = useTemplateRef('renoteTime');
@@ -309,6 +311,8 @@ const {
 	currentClip,
 	currentAntenna,
 });
+
+const { isAnimating: isCollapseAnimating } = useCollapseAnimation(collapsibleEl, collapsed, isLong);
 
 provide(DI.mfmEmojiReactCallback, reactViaMfmEmoji);
 
@@ -638,11 +642,16 @@ const keymap = {
 	overflow-wrap: break-word;
 }
 
+.collapsible {
+	position: relative;
+}
+
 .showLess {
 	width: 100%;
 	margin-top: 14px;
 	position: sticky;
 	bottom: calc(var(--MI-stickyBottom, 0px) + 14px);
+	animation: mi-fade-in var(--MI-dur-fast) var(--MI-ease-out);
 }
 
 .showLessLabel {
@@ -655,7 +664,6 @@ const keymap = {
 }
 
 .contentCollapsed {
-	position: relative;
 	max-height: 9em;
 	overflow: clip;
 }
@@ -669,9 +677,15 @@ const keymap = {
 	width: 100%;
 	height: 64px;
 	background: linear-gradient(0deg, var(--MI_THEME-panel), color(from var(--MI_THEME-panel) srgb r g b / 0));
+	transition: opacity var(--MI-dur-fast) var(--MI-ease-out);
 
 	&:hover > .collapsedLabel {
 		background: var(--MI_THEME-panelHighlight);
+	}
+
+	&.collapsedHidden {
+		opacity: 0;
+		pointer-events: none;
 	}
 }
 

@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<div :class="[$style.root, { [$style.collapsed]: collapsed }]">
+<div ref="rootEl" :class="[$style.root, { [$style.collapsible]: isLong, [$style.collapsed]: isLong && collapsed }]">
 	<div :class="[{ [$style.noteClickToOpen]: prefer.s.noteClickToOpen }]" @click.stop="prefer.s.noteClickToOpen ? noteClickToOpen(note.id, $event) : undefined">
 		<span v-if="note.isHidden" style="opacity: 0.5">({{ i18n.ts.private }})</span>
 		<span v-if="note.deletedAt" style="opacity: 0.5">({{ i18n.ts.deletedNote }})</span>
@@ -28,21 +28,22 @@ SPDX-License-Identifier: AGPL-3.0-only
 		/>
 	</details>
 	<MkA v-if="note.hasPoll && note.poll == null" :to="`/notes/${note.id}`">({{ i18n.ts.poll }})</MkA>
-	<button v-if="isLong && collapsed" :class="$style.fade" class="_button" @click.stop="collapsed = false">
+	<button v-if="isLong && (collapsed || isCollapseAnimating)" :class="[$style.fade, { [$style.fadeHidden]: !collapsed }]" class="_button" :aria-hidden="!collapsed" :tabindex="collapsed ? 0 : -1" @click.stop="collapsed = false">
 		<span :class="$style.fadeLabel">{{ i18n.ts.showMore }}</span>
 	</button>
-	<button v-else-if="isLong && !collapsed" :class="$style.showLess" class="_button" @click.stop="collapsed = true">
+	<button v-if="isLong && !collapsed" :class="$style.showLess" class="_button" @click.stop="collapsed = true">
 		<span :class="$style.showLessLabel">{{ i18n.ts.showLess }}</span>
 	</button>
 </div>
 </template>
 
 <script lang="ts" setup>
-import { ref } from 'vue';
+import { ref, useTemplateRef } from 'vue';
 import * as Misskey from 'misskey-js';
 import { shouldCollapsed } from '@@/js/collapsed.js';
 import MkMediaList from '@/components/MkMediaList.vue';
 import MkPoll from '@/components/MkPoll.vue';
+import { useCollapseAnimation } from '@/composables/use-collapse-animation.js';
 import { i18n } from '@/i18n.js';
 import { prefer } from '@/preferences.js';
 import { useRouter } from '@/router.js';
@@ -52,6 +53,7 @@ const props = defineProps<{
 }>();
 
 const router = useRouter();
+const rootEl = useTemplateRef('rootEl');
 
 function noteClickToOpen(id: string, ev: MouseEvent) {
 	if (ev.target instanceof Element && ev.target.closest('a, button, [role="button"], input, textarea, summary, label') != null) return;
@@ -68,41 +70,51 @@ function noteClickToOpen(id: string, ev: MouseEvent) {
 const isLong = shouldCollapsed(props.note, []);
 
 const collapsed = ref(isLong);
+const { isAnimating: isCollapseAnimating } = useCollapseAnimation(rootEl, collapsed, () => isLong);
 </script>
 
 <style lang="scss" module>
 .root {
 	overflow-wrap: break-word;
 
-	&.collapsed {
+	&.collapsible {
 		position: relative;
+	}
+
+	&.collapsed {
 		max-height: 9em;
 		overflow: clip;
+	}
+}
 
-		> .fade {
-			display: block;
-			position: absolute;
-			bottom: 0;
-			left: 0;
-			width: 100%;
-			height: 64px;
-			background: linear-gradient(0deg, var(--MI_THEME-panel), color(from var(--MI_THEME-panel) srgb r g b / 0));
+.fade {
+	display: block;
+	position: absolute;
+	bottom: 0;
+	left: 0;
+	width: 100%;
+	height: 64px;
+	background: linear-gradient(0deg, var(--MI_THEME-panel), color(from var(--MI_THEME-panel) srgb r g b / 0));
+	transition: opacity var(--MI-dur-fast) var(--MI-ease-out);
 
-			> .fadeLabel {
-				display: inline-block;
-				background: var(--MI_THEME-panel);
-				padding: 6px 10px;
-				font-size: 0.8em;
-				border-radius: 999px;
-				box-shadow: 0 2px 6px rgb(0 0 0 / 20%);
-			}
+	> .fadeLabel {
+		display: inline-block;
+		background: var(--MI_THEME-panel);
+		padding: 6px 10px;
+		font-size: 0.8em;
+		border-radius: 999px;
+		box-shadow: 0 2px 6px var(--MI_THEME-shadow);
+	}
 
-			&:hover {
-				> .fadeLabel {
-					background: var(--MI_THEME-panelHighlight);
-				}
-			}
+	&:hover {
+		> .fadeLabel {
+			background: var(--MI_THEME-panelHighlight);
 		}
+	}
+
+	&.fadeHidden {
+		opacity: 0;
+		pointer-events: none;
 	}
 }
 
@@ -122,6 +134,7 @@ const collapsed = ref(isLong);
 	margin-top: 14px;
 	position: sticky;
 	bottom: calc(var(--MI-stickyBottom, 0px) + 14px);
+	animation: mi-fade-in var(--MI-dur-fast) var(--MI-ease-out);
 }
 
 .showLessLabel {
