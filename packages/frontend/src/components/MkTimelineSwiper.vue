@@ -30,7 +30,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					name="slide"
 					:tabKey="t.key"
 					:isActive="t.key === tab"
-					:isRevealed="t.key === tab || t.key === revealedKey"
+					:isRevealed="t.key === tab"
 					:scrollEl="slideEls[t.key] ?? null"
 				></slot>
 			</div>
@@ -88,7 +88,7 @@ const FLICK_MIN_DISTANCE_PX = 18;
 const VELOCITY_WINDOW_MS = 90;
 const MAX_FLICK_VELOCITY = 3200;
 const RUBBER_BAND_COEFF = 0.55;
-const SPRING_OMEGA = 24;
+const SPRING_OMEGA = 28;
 const MULTI_TAB_GLIDE_MAX_PX = 54;
 const MULTI_TAB_GLIDE_RATIO = 0.14;
 
@@ -98,7 +98,7 @@ const activeIndex = computed(() => {
 });
 
 const settledIndex = ref(activeIndex.value);
-const revealedKey = ref<string | null>(null);
+const dragMountKey = ref<string | null>(null);
 const transitionKeepKey = ref<string | null>(null);
 const restoringKeys = new Set<string>();
 const mountedKeys = new Set<string>();
@@ -113,6 +113,12 @@ let springToken = 0;
 let internalTabChange = false;
 let lastTrackedIndex = activeIndex.value;
 let emitHintForSpring = true;
+let pendingTargetKey: string | null = null;
+let pendingTargetIndex: number | null = null;
+
+let lastHintFrom: string | null = null;
+let lastHintTo: string | null = null;
+let lastHintProgress = -1;
 
 let startX: number | null = null;
 let startY: number | null = null;
@@ -129,43 +135,68 @@ const fallbackTrackStyle = computed(() => {
 	return { transform: `translate3d(${-activeIndex.value * 100}%, 0, 0)` };
 });
 
+function setSwipingClass(active: boolean): void {
+	viewportEl.value?.classList.toggle(style.swiping, active);
+}
+
 function setTrackDom(x: number): void {
 	trackX = x;
 	if (trackEl.value) {
-		trackEl.value.style.transform = `translate3d(${x}px, 0, 0)`;
+		trackEl.value.style.transform = `translate3d(${Math.round(x * 2) / 2}px, 0, 0)`;
 	}
 }
 
 function shouldMountSlide(index: number, key: string): boolean {
 	if (Math.abs(index - settledIndex.value) <= 1) return true;
 	if (key === tab.value) return true;
-	if (revealedKey.value === key) return true;
+	if (dragMountKey.value === key) return true;
 	if (transitionKeepKey.value === key) return true;
 	return false;
 }
 
+function resetHintTracking(): void {
+	lastHintFrom = null;
+	lastHintTo = null;
+	lastHintProgress = -1;
+}
+
 function emitHintFromTrackX(x: number, width: number): void {
 	if (width <= 0 || props.tabs.length <= 1) {
-		emit('swipeHint', null);
+		if (lastHintFrom !== null || lastHintTo !== null) {
+			resetHintTracking();
+			emit('swipeHint', null);
+		}
 		return;
 	}
 	const floatIndex = Math.max(0, Math.min(props.tabs.length - 1, -x / width));
 	const low = Math.floor(floatIndex);
 	const high = Math.min(props.tabs.length - 1, low + 1);
 	const frac = floatIndex - low;
+	let nextFrom: string | undefined;
+	let nextTo: string | undefined;
+	let nextProgress = 0;
 	if (low === high || frac < 0.002 || frac > 0.998) {
 		const exactIdx = Math.round(floatIndex);
-		const key = props.tabs[exactIdx]?.key;
-		if (key) {
-			emit('swipeHint', { fromKey: key, toKey: key, progress: 0 });
-		}
+		nextFrom = props.tabs[exactIdx]?.key;
+		nextTo = nextFrom;
+		nextProgress = 0;
+	} else {
+		nextFrom = props.tabs[low]?.key;
+		nextTo = props.tabs[high]?.key;
+		nextProgress = frac;
+	}
+	if (!nextFrom || !nextTo) return;
+	if (
+		lastHintFrom === nextFrom
+		&& lastHintTo === nextTo
+		&& Math.abs(nextProgress - lastHintProgress) < 0.002
+	) {
 		return;
 	}
-	const fromKey = props.tabs[low]?.key;
-	const toKey = props.tabs[high]?.key;
-	if (fromKey && toKey) {
-		emit('swipeHint', { fromKey, toKey, progress: frac });
-	}
+	lastHintFrom = nextFrom;
+	lastHintTo = nextTo;
+	lastHintProgress = nextProgress;
+	emit('swipeHint', { fromKey: nextFrom, toKey: nextTo, progress: nextProgress });
 }
 
 function stopSpring(): void {
@@ -176,13 +207,28 @@ function stopSpring(): void {
 	}
 }
 
+function commitPendingTarget(): void {
+	const commitKey = pendingTargetKey;
+	pendingTargetKey = null;
+	pendingTargetIndex = null;
+	if (commitKey && commitKey !== tab.value && props.tabs.some(t => t.key === commitKey)) {
+		internalTabChange = true;
+		tab.value = commitKey;
+	}
+}
+
 function settleNow(): void {
 	stopSpring();
+	setSwipingClass(false);
+	commitPendingTarget();
 	settledIndex.value = activeIndex.value;
-	revealedKey.value = null;
+	dragMountKey.value = null;
 	transitionKeepKey.value = null;
 	lastTrackedIndex = activeIndex.value;
-	emit('swipeHint', null);
+	if (lastHintFrom !== null || lastHintTo !== null) {
+		resetHintTracking();
+		emit('swipeHint', null);
+	}
 }
 
 function runSpring(targetIndex: number, initialVelocityPxPerSec: number, syncHeaderHint: boolean): void {
@@ -201,12 +247,13 @@ function runSpring(targetIndex: number, initialVelocityPxPerSec: number, syncHea
 	const targetX = -targetIndex * width;
 	emitHintForSpring = syncHeaderHint;
 
-	if (Math.abs(targetX - trackX) < 0.5 && Math.abs(initialVelocityPxPerSec) < 12) {
+	if (Math.abs(targetX - trackX) < 0.75 && Math.abs(initialVelocityPxPerSec) < 20) {
 		setTrackDom(targetX);
 		settleNow();
 		return;
 	}
 
+	setSwipingClass(true);
 	const myToken = ++springToken;
 	const x0 = trackX - targetX;
 	const v0 = initialVelocityPxPerSec;
@@ -226,7 +273,7 @@ function runSpring(targetIndex: number, initialVelocityPxPerSec: number, syncHea
 			emitHintFromTrackX(trackX, width);
 		}
 
-		if (Math.abs(disp) < 0.5 && Math.abs(v) < 12) {
+		if (Math.abs(disp) < 0.75 && Math.abs(v) < 20) {
 			setTrackDom(targetX);
 			settleNow();
 			return;
@@ -295,14 +342,20 @@ watch(
 			lastTrackedIndex = newIdx;
 			return;
 		}
+		pendingTargetKey = null;
+		pendingTargetIndex = null;
 		const prevIdx = oldIdx ?? lastTrackedIndex;
 		lastTrackedIndex = newIdx;
 		if (newIdx === prevIdx) return;
 
+		if (lastHintFrom !== null || lastHintTo !== null) {
+			resetHintTracking();
+			emit('swipeHint', null);
+		}
+
 		const width = containerWidth || viewportEl.value?.clientWidth || 0;
 		const dist = Math.abs(newIdx - prevIdx);
 		const oldKey = props.tabs[prevIdx]?.key ?? null;
-		const newKey = props.tabs[newIdx]?.key ?? null;
 
 		if (width <= 0 || !prefer.r.animation.value) {
 			if (width > 0) {
@@ -314,15 +367,14 @@ watch(
 		}
 
 		hasPixelTrack = true;
+		dragMountKey.value = null;
 		if (dist === 1) {
 			transitionKeepKey.value = oldKey;
-			revealedKey.value = newKey;
-			runSpring(newIdx, 0, true);
+			runSpring(newIdx, 0, false);
 		} else {
 			// Short directional nudge for multi-tab jumps so intermediate blank slots never flash by.
 			settledIndex.value = newIdx;
 			transitionKeepKey.value = null;
-			revealedKey.value = newKey;
 			const dir = Math.sign(prevIdx - newIdx);
 			const offset = dir * Math.min(width * MULTI_TAB_GLIDE_RATIO, MULTI_TAB_GLIDE_MAX_PX);
 			setTrackDom(-newIdx * width + offset);
@@ -410,15 +462,19 @@ function resetTouchTracking(): void {
 	samples.length = 0;
 }
 
-function updateRevealedDuringDrag(x: number, anchorIdx: number, width: number): void {
+function updateDragMount(x: number, anchorIdx: number, width: number): void {
 	const resting = -anchorIdx * width;
 	const offset = x - resting;
+	let neighborIdx = -1;
 	if (offset < -2 && anchorIdx < props.tabs.length - 1) {
-		revealedKey.value = props.tabs[anchorIdx + 1]?.key ?? null;
+		neighborIdx = anchorIdx + 1;
 	} else if (offset > 2 && anchorIdx > 0) {
-		revealedKey.value = props.tabs[anchorIdx - 1]?.key ?? null;
-	} else {
-		revealedKey.value = null;
+		neighborIdx = anchorIdx - 1;
+	}
+	if (neighborIdx >= 0 && Math.abs(neighborIdx - settledIndex.value) > 1) {
+		dragMountKey.value = props.tabs[neighborIdx]?.key ?? null;
+	} else if (dragMountKey.value !== null) {
+		dragMountKey.value = null;
 	}
 }
 
@@ -446,7 +502,9 @@ function onTouchStart(ev: TouchEvent): void {
 	startX = touch.clientX;
 	startY = touch.clientY;
 	lockOriginX = touch.clientX;
-	dragAnchorIndex = activeIndex.value;
+	dragAnchorIndex = wasAnimating
+		? Math.max(0, Math.min(props.tabs.length - 1, Math.round(-trackX / width)))
+		: activeIndex.value;
 	hasPixelTrack = true;
 	dragStartTrackX = wasAnimating ? trackX : -dragAnchorIndex * width;
 	if (!wasAnimating) {
@@ -474,13 +532,14 @@ function onTouchMove(ev: TouchEvent): void {
 			lockOriginX = touch.clientX;
 			isDragging = true;
 			isHorizontalSwipeSwiping.value = true;
+			setSwipingClass(true);
 			samples.length = 0;
 			pushVelocitySample(touch.clientX, performance.now());
 		} else {
 			directionLock = 'vertical';
 			if (caughtMidSpring) {
 				caughtMidSpring = false;
-				runSpring(activeIndex.value, 0, true);
+				runSpring(pendingTargetIndex ?? activeIndex.value, 0, true);
 			}
 			return;
 		}
@@ -496,7 +555,7 @@ function onTouchMove(ev: TouchEvent): void {
 	const nextX = clampDragTrackX(dragStartTrackX + dxFromLock, dragAnchorIndex, width);
 
 	setTrackDom(nextX);
-	updateRevealedDuringDrag(nextX, dragAnchorIndex, width);
+	updateDragMount(nextX, dragAnchorIndex, width);
 	emitHintFromTrackX(nextX, width);
 	pushVelocitySample(touch.clientX, performance.now());
 }
@@ -509,7 +568,9 @@ function finishCancelledDrag(): void {
 	isHorizontalSwipeSwiping.value = false;
 	resetTouchTracking();
 	if (needsSnap) {
-		runSpring(activeIndex.value, 0, true);
+		runSpring(pendingTargetIndex ?? activeIndex.value, 0, true);
+	} else {
+		setSwipingClass(false);
 	}
 }
 
@@ -523,7 +584,7 @@ function onTouchEnd(ev: TouchEvent): void {
 	if (!props.enabled || !wasDragging || ev.touches.length !== 0) {
 		resetTouchTracking();
 		if ((wasDragging || wasCaught) && ev.touches.length === 0) {
-			runSpring(activeIndex.value, 0, true);
+			runSpring(pendingTargetIndex ?? activeIndex.value, 0, true);
 		}
 		return;
 	}
@@ -560,9 +621,18 @@ function onTouchEnd(ev: TouchEvent): void {
 	const targetKey = props.tabs[targetIdx]?.key;
 	if (targetKey && targetKey !== tab.value) {
 		transitionKeepKey.value = props.tabs[anchorIdx]?.key ?? null;
-		revealedKey.value = targetKey;
-		internalTabChange = true;
-		tab.value = targetKey;
+		if (!prefer.r.animation.value) {
+			pendingTargetKey = null;
+			pendingTargetIndex = null;
+			internalTabChange = true;
+			tab.value = targetKey;
+		} else {
+			pendingTargetKey = targetKey;
+			pendingTargetIndex = targetIdx;
+		}
+	} else {
+		pendingTargetKey = null;
+		pendingTargetIndex = null;
 	}
 	runSpring(targetIdx, vx, true);
 }
@@ -578,6 +648,7 @@ function syncViewportSize(): void {
 	containerWidth = width;
 	hasPixelTrack = true;
 	if (changed && !isDragging) {
+		commitPendingTarget();
 		setTrackDom(-activeIndex.value * width);
 		settleNow();
 	}
@@ -609,7 +680,9 @@ onDeactivated(() => {
 	isDragging = false;
 	caughtMidSpring = false;
 	isHorizontalSwipeSwiping.value = false;
+	setSwipingClass(false);
 	resetTouchTracking();
+	commitPendingTarget();
 	const width = containerWidth || viewportEl.value?.clientWidth || 0;
 	if (width > 0) {
 		setTrackDom(-activeIndex.value * width);
@@ -624,9 +697,14 @@ onUnmounted(() => {
 	isDragging = false;
 	caughtMidSpring = false;
 	isHorizontalSwipeSwiping.value = false;
+	setSwipingClass(false);
 	resetTouchTracking();
+	commitPendingTarget();
 	stopSpring();
-	emit('swipeHint', null);
+	if (lastHintFrom !== null || lastHintTo !== null) {
+		resetHintTracking();
+		emit('swipeHint', null);
+	}
 });
 
 defineExpose({
@@ -641,7 +719,12 @@ defineExpose({
 	width: 100%;
 	height: 100%;
 	overflow: hidden;
+	contain: strict;
 	touch-action: pan-y pinch-zoom;
+
+	&.swiping .slide {
+		pointer-events: none;
+	}
 }
 
 .track {
@@ -649,6 +732,7 @@ defineExpose({
 	width: 100%;
 	height: 100%;
 	will-change: transform;
+	backface-visibility: hidden;
 }
 
 .slide {
@@ -660,6 +744,7 @@ defineExpose({
 	overflow-x: clip;
 	overflow-y: scroll;
 	overscroll-behavior: contain;
+	contain: layout style paint;
 	background: var(--MI_THEME-bg);
 }
 
