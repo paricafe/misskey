@@ -160,4 +160,96 @@ describe('Streaming', () => {
 		server.close();
 	});
 
+	test('emits _pong_ and updates lastActivityAt on pong message without JSON parse error', async () => {
+		const server = new WS('wss://misskey.test/streaming');
+		const stream = new Stream('https://misskey.test', { token: 'TOKEN' });
+		let pongCount = 0;
+		stream.on('_pong_', () => {
+			pongCount++;
+		});
+
+		await server.connected;
+		const before = stream.lastActivityAt;
+		expect(before).toBeGreaterThan(0);
+
+		server.send('pong');
+		expect(pongCount).toBe(1);
+		expect(stream.lastActivityAt).toBeGreaterThanOrEqual(before);
+
+		// Ignores malformed non-JSON messages safely
+		server.send('not-json{{{');
+		expect(pongCount).toBe(1);
+
+		stream.close();
+		server.close();
+	});
+
+	test('ping() and heartbeat() only send when socket is OPEN', async () => {
+		const server = new WS('wss://misskey.test/streaming');
+		const stream = new Stream('https://misskey.test', { token: 'TOKEN' });
+
+		// Sent before handshake completes -> must not enqueue
+		stream.ping();
+		stream.heartbeat();
+
+		await server.connected;
+		const main = stream.useChannel('main');
+		const connectMsg = JSON.parse(await server.nextMessage as string);
+		expect(connectMsg.type).toBe('connect');
+
+		stream.ping();
+		expect(await server.nextMessage).toBe('ping');
+		stream.heartbeat();
+		expect(await server.nextMessage).toBe('h');
+
+		main.dispose();
+		stream.close();
+		server.close();
+	});
+
+	test('reconnect() immediately replaces socket, emits _disconnected_, and resubscribes shared & non-shared channels once', async () => {
+		const server = new WS('wss://misskey.test/streaming');
+		const stream = new Stream('https://misskey.test', {
+			token: 'TOKEN',
+			minReconnectionDelay: 5_000,
+		});
+
+		const shared = stream.useChannel('homeTimeline');
+		const nonShared = stream.useChannel('userList', { listId: 'list-1' });
+		let disconnectedCount = 0;
+		let connectedCount = 0;
+		let resolveSecondConnect!: () => void;
+		const secondConnected = new Promise<void>(resolve => {
+			resolveSecondConnect = resolve;
+		});
+		stream.on('_disconnected_', () => { disconnectedCount++; });
+		stream.on('_connected_', () => {
+			connectedCount++;
+			if (connectedCount === 2) resolveSecondConnect();
+		});
+
+		await server.connected;
+		const firstMsg1 = JSON.parse(await server.nextMessage as string);
+		const firstMsg2 = JSON.parse(await server.nextMessage as string);
+		expect([firstMsg1.body.channel, firstMsg2.body.channel].sort()).toEqual(['homeTimeline', 'userList']);
+		expect(connectedCount).toBe(1);
+
+		stream.reconnect();
+		expect(disconnectedCount).toBe(1);
+		expect(stream.state).toBe('reconnecting');
+
+		await secondConnected;
+		expect(connectedCount).toBe(2);
+		expect(stream.state).toBe('connected');
+
+		const resyncMsg1 = JSON.parse(await server.nextMessage as string);
+		const resyncMsg2 = JSON.parse(await server.nextMessage as string);
+		expect([resyncMsg1.body.channel, resyncMsg2.body.channel].sort()).toEqual(['homeTimeline', 'userList']);
+
+		shared.dispose();
+		nonShared.dispose();
+		stream.close();
+		server.close();
+	});
+
 });

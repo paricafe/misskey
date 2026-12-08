@@ -183,6 +183,11 @@ export class StreamingApiServerService {
 				if (user) this.onUserDisconnected(user);
 			});
 			connection.on('pong', () => { this.#connections.set(connection, Date.now()); });
+			connection.on('message', () => {
+				if (this.#connections.has(connection)) {
+					this.#connections.set(connection, Date.now());
+				}
+			});
 			await stream.listen(ev, connection);
 		});
 

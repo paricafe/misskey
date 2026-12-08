@@ -102,8 +102,14 @@ export default class Connection {
 	@bindThis
 	private async onWsConnectionMessage(data: WebSocket.RawData) {
 		if (this.wsConnection.readyState !== WebSocket.WebSocket.OPEN) return;
+		const raw = data.toString();
+		if (raw === 'ping') {
+			this.wsConnection.send('pong');
+			return;
+		}
+		if (raw === 'h') return;
 		let obj: JsonObject;
-		try { obj = JSON.parse(data.toString()); } catch { return; }
+		try { obj = JSON.parse(raw); } catch { return; }
 		const { type, body } = obj;
 		switch (type) {
 			case 'readNotification': await this.onReadNotification(body); break;

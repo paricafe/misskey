@@ -63,6 +63,44 @@ describe('streaming connection authorization', () => {
 	});
 });
 
+describe('streaming connection heartbeat ping/pong', () => {
+	test("replies with 'pong' to 'ping' and does not terminate", async () => {
+		const { connection, socket } = await setup(null, false);
+		try {
+			socket.emit('message', Buffer.from('ping'));
+			await setImmediate();
+			expect(socket.send).toHaveBeenCalledWith('pong');
+			expect(socket.terminate).not.toHaveBeenCalled();
+		} finally {
+			connection.dispose();
+		}
+	});
+
+	test("ignores legacy 'h' heartbeat without replying or terminating", async () => {
+		const { connection, socket } = await setup(null, false);
+		try {
+			socket.emit('message', Buffer.from('h'));
+			await setImmediate();
+			expect(socket.send).not.toHaveBeenCalled();
+			expect(socket.terminate).not.toHaveBeenCalled();
+		} finally {
+			connection.dispose();
+		}
+	});
+
+	test("does not reply to 'ping' when socket is not OPEN", async () => {
+		const { connection, socket } = await setup(null, false);
+		try {
+			socket.readyState = WebSocket.CLOSING;
+			socket.emit('message', Buffer.from('ping'));
+			await setImmediate();
+			expect(socket.send).not.toHaveBeenCalled();
+		} finally {
+			connection.dispose();
+		}
+	});
+});
+
 describe('Connection userMutedInstances Set reuse', () => {
 	test('reuses the Set reference when mutedInstances is unchanged and updates it on changes', async () => {
 		let currentMuted = ['a.example', 'b.example'];
