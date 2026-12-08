@@ -1,0 +1,137 @@
+{
+  "schemaVersion": 1,
+  "node": "v26.13.1",
+  "sourceRevision": "working-tree",
+  "parameters": {
+    "scenario": "timeline",
+    "samples": 5,
+    "size": 1000,
+    "iterations": 2000
+  },
+  "results": {
+    "pageSize": 20,
+    "medianMs": 496.13300000000027,
+    "measurements": [
+      {
+        "durationMs": 598.767208,
+        "cpuMs": 503.883,
+        "eventLoopUtilization": 0.847260717582139,
+        "eventLoopDelayP95Ms": 11.190271,
+        "gc": {
+          "count": 22,
+          "durationMs": 11.565952971577644
+        },
+        "memoryBefore": {
+          "rss": 237895680,
+          "heapTotal": 116047872,
+          "heapUsed": 41832640,
+          "external": 5590652,
+          "arrayBuffers": 441004
+        },
+        "memoryAfter": {
+          "rss": 238714880,
+          "heapTotal": 113426432,
+          "heapUsed": 56998328,
+          "external": 6265992,
+          "arrayBuffers": 1706405
+        }
+      },
+      {
+        "durationMs": 501.4071249999997,
+        "cpuMs": 463.056,
+        "eventLoopUtilization": 0.832836571878334,
+        "eventLoopDelayP95Ms": 10.158079,
+        "gc": {
+          "count": 22,
+          "durationMs": 8.774586021900177
+        },
+        "memoryBefore": {
+          "rss": 238845952,
+          "heapTotal": 107921408,
+          "heapUsed": 40936344,
+          "external": 6265992,
+          "arrayBuffers": 418013
+        },
+        "memoryAfter": {
+          "rss": 239058944,
+          "heapTotal": 113426432,
+          "heapUsed": 59837792,
+          "external": 6265992,
+          "arrayBuffers": 1706405
+        }
+      },
+      {
+        "durationMs": 493.4082920000001,
+        "cpuMs": 450.355,
+        "eventLoopUtilization": 0.8304181316441009,
+        "eventLoopDelayP95Ms": 10.166271,
+        "gc": {
+          "count": 23,
+          "durationMs": 9.291081994771957
+        },
+        "memoryBefore": {
+          "rss": 239058944,
+          "heapTotal": 108707840,
+          "heapUsed": 40911288,
+          "external": 6265992,
+          "arrayBuffers": 418013
+        },
+        "memoryAfter": {
+          "rss": 237223936,
+          "heapTotal": 107413504,
+          "heapUsed": 47869776,
+          "external": 5752665,
+          "arrayBuffers": 1200251
+        }
+      },
+      {
+        "durationMs": 495.91479200000003,
+        "cpuMs": 450.388,
+        "eventLoopUtilization": 0.8305648121559066,
+        "eventLoopDelayP95Ms": 10.149887,
+        "gc": {
+          "count": 22,
+          "durationMs": 8.66116601228714
+        },
+        "memoryBefore": {
+          "rss": 237223936,
+          "heapTotal": 102432768,
+          "heapUsed": 37719848,
+          "external": 5752665,
+          "arrayBuffers": 418013
+        },
+        "memoryAfter": {
+          "rss": 237256704,
+          "heapTotal": 106889216,
+          "heapUsed": 55232400,
+          "external": 6212805,
+          "arrayBuffers": 1660391
+        }
+      },
+      {
+        "durationMs": 496.13300000000027,
+        "cpuMs": 448.392,
+        "eventLoopUtilization": 0.8279611376563056,
+        "eventLoopDelayP95Ms": 10.190847,
+        "gc": {
+          "count": 22,
+          "durationMs": 8.217334002256393
+        },
+        "memoryBefore": {
+          "rss": 237256704,
+          "heapTotal": 103481344,
+          "heapUsed": 37718968,
+          "external": 6212805,
+          "arrayBuffers": 418013
+        },
+        "memoryAfter": {
+          "rss": 237256704,
+          "heapTotal": 107675648,
+          "heapUsed": 52710016,
+          "external": 5890707,
+          "arrayBuffers": 1338293
+        }
+      }
+    ]
+  }
+}

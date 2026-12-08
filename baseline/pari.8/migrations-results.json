@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "pgroongaEnabled": true,
+  "migrate": {
+    "exitCode": 0,
+    "durationMs": 1057,
+    "stderrTail": ""
+  },
+  "checkMigrations": {
+    "exitCode": 0,
+    "durationMs": 436,
+    "stdout": "All migrations are clean.",
+    "stderrTail": ""
+  }
+}

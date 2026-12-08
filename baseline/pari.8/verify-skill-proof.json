@@ -1,0 +1,23 @@
+{
+  "runId": "pari8-proof",
+  "doctorOk": true,
+  "healthzStatus": 200,
+  "serverVersion": "2026.11.1-pari.8",
+  "adminBootstrapStatus": 200,
+  "openRegistrationStatus": 204,
+  "bobSignupStatus": 200,
+  "bearerAuthStatus": 200,
+  "miauthFirstCheckOk": true,
+  "miauthSecondCheckOk": false,
+  "revokeStatus": 204,
+  "postRevokeStatus": 401,
+  "reactionKeyNormalizedCount": 1,
+  "dbReadbackRows": [
+    "aui8famc0ajo0009|live-proof-public|public"
+  ],
+  "wsReceivedEvents": 1,
+  "postDeleteShowStatus": 400,
+  "postDeleteShowCode": "NO_SUCH_NOTE",
+  "followersNoteIdCreated": "aui8fanp0ajo000a",
+  "evidenceFilesCount": 21
+}

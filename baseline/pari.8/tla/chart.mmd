@@ -1,0 +1,64 @@
+---
+title: "Misskey Native Auth L1 Cache Invalidation"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: inflight
+    lg1: safe
+    lg2: broken
+    lg3: Breaks NoRevokedOrStaleAuthAfterQuiescence
+    lg4: Path to the NoRevokedOrStaleAuthAfterQuiescence bug
+  }
+  class lg0 yellow
+  class lg1 teal
+  class lg2 orange
+  class lg3 breaks
+  class lg4 bugPath
+  s0: Active account, normal operation
+  s1: Token rotated, old token cleared
+  s2: Update event holds active snapshot
+  s3: Account suspended, cache marked suspended
+  s4: Token rotated while update snapshot pending
+  s5: Rotated and suspended, cache safe
+  s6: Suspended while update snapshot pending
+  s7: Revoked token resurrected in cache
+  s8: Suspended account cached active
+  s9: Suspended after rotation while update snapshot pending
+  [*] --> s0
+  s0 --> s1: user rotates token and clears old cache
+  s0 --> s2: update event reads active snapshot
+  s0 --> s3: admin suspends account
+  s1 --> s4: update event reads active snapshot
+  s1 --> s5: admin suspends account
+  s2 --> s0: update event writes stale cache entry
+  s2 --> s4: user rotates token and clears old cache
+  s2 --> s6: admin suspends account
+  s3 --> s5: user rotates token and clears old cache
+  s3 --> s6: update event reads active snapshot
+  s4 --> s7: update event writes stale cache entry
+  s4 --> s9: admin suspends account
+  s4 --> s1: update event writes stale cache entry
+  s5 --> s9: update event reads active snapshot
+  s6 --> s8: update event writes stale cache entry
+  s6 --> s9: user rotates token and clears old cache
+  s6 --> s3: update event writes stale cache entry
+  s8 --> s5: user rotates token and clears old cache
+  s9 --> s7: update event writes stale cache entry
+  s9 --> s5: update event writes stale cache entry
+  s9 --> s8: update event writes stale cache entry
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 teal
+  class s2 yellow
+  class s2 bugPath
+  class s3 teal
+  class s4 yellow
+  class s4 bugPath
+  class s5 teal
+  class s6 yellow
+  class s7 orange
+  class s7 breaks
+  class s7 bugPath
+  class s8 orange
+  class s8 breaks
+  class s9 yellow

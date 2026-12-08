@@ -1,0 +1,21 @@
+{
+  "runId": "pari8-proof",
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:63518/api/notes/delete",
+    "endpoint": "notes/delete",
+    "bearer": false,
+    "hasToken": true
+  },
+  "response": {
+    "status": 204,
+    "headers": {
+      "access-control-allow-origin": "*",
+      "cache-control": "private, max-age=0, must-revalidate",
+      "connection": "keep-alive",
+      "date": "Tue, 08 Dec 2026 12:20:53 GMT",
+      "keep-alive": "timeout=72"
+    },
+    "body": null
+  }
+}

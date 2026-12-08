@@ -1,0 +1,31 @@
+{
+  "runId": "pari8-proof",
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:63518/api/i",
+    "endpoint": "i",
+    "bearer": false,
+    "hasToken": true
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "access-control-allow-origin": "*",
+      "cache-control": "private, max-age=0, must-revalidate",
+      "connection": "keep-alive",
+      "content-length": "174",
+      "content-type": "application/json; charset=utf-8",
+      "date": "Tue, 08 Dec 2026 12:20:52 GMT",
+      "keep-alive": "timeout=72",
+      "www-authenticate": "Bearer realm=\"Misskey\", error=\"invalid_token\", error_description=\"Authentication failed. Please ensure your token is correct.\""
+    },
+    "body": {
+      "error": {
+        "message": "Authentication failed. Please ensure your token is correct.",
+        "code": "AUTHENTICATION_FAILED",
+        "id": "b0a7f5f8-dc2f-4171-b91f-de88ad238e14",
+        "kind": "client"
+      }
+    }
+  }
+}

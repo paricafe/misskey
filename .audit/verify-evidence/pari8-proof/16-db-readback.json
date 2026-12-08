@@ -1,0 +1,7 @@
+{
+  "runId": "pari8-proof",
+  "sql": "SELECT id, text, visibility FROM note WHERE id = 'aui8famc0ajo0009';",
+  "rows": [
+    "aui8famc0ajo0009|live-proof-public|public"
+  ]
+}

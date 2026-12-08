@@ -1,0 +1,105 @@
+{
+  "runId": "pari8-proof",
+  "channel": "homeTimeline",
+  "triggerResponse": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-origin": "*",
+      "cache-control": "private, max-age=0, must-revalidate",
+      "connection": "keep-alive",
+      "content-length": "669",
+      "content-type": "application/json; charset=utf-8",
+      "date": "Tue, 08 Dec 2026 12:20:53 GMT",
+      "keep-alive": "timeout=72"
+    },
+    "body": {
+      "createdNote": {
+        "id": "aui8favy0ajo000d",
+        "createdAt": "2026-12-08T12:20:53.086Z",
+        "userId": "aui8fa4x0ajo0001",
+        "user": {
+          "id": "aui8fa4x0ajo0001",
+          "name": null,
+          "username": "proof_admin",
+          "host": null,
+          "avatarUrl": "http://127.0.0.1:63518/identicon/proof_admin@127.0.0.1:63518",
+          "avatarBlurhash": null,
+          "avatarDecorations": [],
+          "isBot": false,
+          "isCat": false,
+          "approved": true,
+          "emojis": {},
+          "onlineStatus": "unknown",
+          "badgeRoles": []
+        },
+        "text": "live-ws-proof-note",
+        "cw": null,
+        "visibility": "public",
+        "localOnly": false,
+        "reactionAcceptance": null,
+        "renoteCount": 0,
+        "repliesCount": 0,
+        "reactionCount": 0,
+        "reactions": {},
+        "reactionEmojis": {},
+        "fileIds": [],
+        "files": [],
+        "replyId": null,
+        "renoteId": null,
+        "clippedCount": 0
+      }
+    }
+  },
+  "frames": [
+    {
+      "type": "connected",
+      "body": {
+        "id": "probe-1796732453071"
+      }
+    },
+    {
+      "type": "channel",
+      "body": {
+        "id": "probe-1796732453071",
+        "type": "note",
+        "body": {
+          "id": "aui8favy0ajo000d",
+          "createdAt": "2026-12-08T12:20:53.086Z",
+          "userId": "aui8fa4x0ajo0001",
+          "user": {
+            "id": "aui8fa4x0ajo0001",
+            "name": null,
+            "username": "proof_admin",
+            "host": null,
+            "avatarUrl": "http://127.0.0.1:63518/identicon/proof_admin@127.0.0.1:63518",
+            "avatarBlurhash": null,
+            "avatarDecorations": [],
+            "isBot": false,
+            "isCat": false,
+            "approved": true,
+            "emojis": {},
+            "onlineStatus": "unknown",
+            "badgeRoles": []
+          },
+          "text": "live-ws-proof-note",
+          "cw": null,
+          "visibility": "public",
+          "localOnly": false,
+          "reactionAcceptance": null,
+          "renoteCount": 0,
+          "repliesCount": 0,
+          "reactionCount": 0,
+          "reactions": {},
+          "reactionEmojis": {},
+          "reactionAndUserPairCache": [],
+          "fileIds": [],
+          "files": [],
+          "replyId": null,
+          "renoteId": null,
+          "clippedCount": 0
+        }
+      }
+    }
+  ],
+  "receivedChannelEvents": 1
+}

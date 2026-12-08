@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "commitSha": "5bb7004af8c69d219aea6ecd831453c2b7c2c609",
+  "version": "2026.11.1-pari.8",
+  "scope": "full",
+  "gates": {
+    "buildAndStatic": "PASS",
+    "tscTest": "BASELINE_KNOWN_FAIL",
+    "mastodonCompat": "PASS",
+    "migrations": "PASS",
+    "baselineContract": "PASS",
+    "unit": "BASELINE_KNOWN_FAIL",
+    "e2e": "BASELINE_KNOWN_FAIL",
+    "federationE2E": {
+      "status": "NOT_VERIFIED",
+      "reason": "Docker unavailable on host; tsc -p test-federation passed"
+    },
+    "tlaAuthCache": {
+      "NoStaleFetchCommitAfterSyncDelete": "PASS",
+      "NoRevokedOrStaleAuthAfterQuiescence": "BASELINE_KNOWN_FINDING",
+      "liveReplayReproduced": true
+    }
+  },
+  "counts": {
+    "endpoints": 443,
+    "schemas": 70,
+    "openapiSha256": "4443c47821f494222c7cf13fc3a72d9b9fa288fb11b6949ad4ce1613baae2feb",
+    "unitAudit": {
+      "total": 152,
+      "implementation-coupled": 95,
+      "mixed": 25,
+      "behavior-focused": 32
+    },
+    "unitTests": {
+      "passed": 1366,
+      "failed": 13,
+      "skipped": 59,
+      "pending": 59,
+      "todo": 0
+    },
+    "e2eTests": {
+      "passed": 1337,
+      "failed": 72,
+      "skipped": 22,
+      "pending": 2,
+      "todo": 20
+    },
+    "baselineContractTests": {
+      "passed": 9,
+      "failed": 0
+    }
+  }
+}

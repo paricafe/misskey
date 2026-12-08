@@ -1,0 +1,17 @@
+{
+  "ok": true,
+  "runId": "pari8-proof",
+  "baseUrl": "http://127.0.0.1:63518",
+  "serverPid": 51518,
+  "serverAlive": true,
+  "pgAlive": true,
+  "redisAlive": true,
+  "pgReady": true,
+  "pgSelect1": true,
+  "redisPing": true,
+  "healthzStatus": 200,
+  "metaStatus": 200,
+  "expectedVersion": "2026.11.1-pari.8",
+  "serverVersion": "2026.11.1-pari.8",
+  "versionMatchesPackageJson": true
+}

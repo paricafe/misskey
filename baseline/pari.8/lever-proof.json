@@ -1,0 +1,18 @@
+{
+  "experimentA_breakObservableBehavior": {
+    "mutation": "Commented out export * as \"emojis\" in packages/backend/src/server/api/endpoint-list.ts",
+    "exitCode": 1,
+    "ok": false,
+    "failures": [
+      "OpenAPI endpoint removed: /emojis",
+      "baseline-contract.ts failed ({\"file\":\"test/e2e/baseline-contract.ts\",\"category\":null,\"status\":\"failed\",\"total\":9,\"passed\":8,\"failed\":1,\"skipped\":0,\"failedTitles\":[\"Pre-refactor backend behavioral contract baseline 6. Public protocol, OpenAPI, and ETag contract serves OpenAPI api.json, NodeInfo 2.0, WebFinger, and ETag 304 on /api/emojis\"],\"message\":\"\"})"
+    ]
+  },
+  "experimentB_internalOnlyRefactor": {
+    "mutation": "Renamed private IdService.method -> private readonly idAlgorithm in packages/backend/src/core/IdService.ts",
+    "exitCode": 0,
+    "ok": true,
+    "failures": [],
+    "warnings": []
+  }
+}

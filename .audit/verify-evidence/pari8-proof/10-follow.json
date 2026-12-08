@@ -1,0 +1,37 @@
+{
+  "runId": "pari8-proof",
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:63518/api/following/create",
+    "endpoint": "following/create",
+    "bearer": false,
+    "hasToken": true
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-origin": "*",
+      "cache-control": "private, max-age=0, must-revalidate",
+      "connection": "keep-alive",
+      "content-length": "291",
+      "content-type": "application/json; charset=utf-8",
+      "date": "Tue, 08 Dec 2026 12:20:52 GMT",
+      "keep-alive": "timeout=72"
+    },
+    "body": {
+      "id": "aui8fa4x0ajo0001",
+      "name": null,
+      "username": "proof_admin",
+      "host": null,
+      "avatarUrl": "http://127.0.0.1:63518/identicon/proof_admin@127.0.0.1:63518",
+      "avatarBlurhash": null,
+      "avatarDecorations": [],
+      "isBot": false,
+      "isCat": false,
+      "approved": true,
+      "emojis": {},
+      "onlineStatus": "unknown",
+      "badgeRoles": []
+    }
+  }
+}

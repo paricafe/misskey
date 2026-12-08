@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "syncCommit": "5bb7004af8c69d219aea6ecd831453c2b7c2c609",
+  "tlc": {
+    "schemaVersion": 1,
+    "tlaJar": "tla2tools.jar",
+    "specPath": ".claude/skills/verify-cache-invalidation-tla/spec/CacheAuthInvalidation.tla",
+    "cfgPath": ".claude/skills/verify-cache-invalidation-tla/spec/CacheAuthInvalidation.cfg",
+    "combined": {
+      "passed": false,
+      "exitCode": 12,
+      "violatedInvariant": "NoRevokedOrStaleAuthAfterQuiescence",
+      "deadlock": false,
+      "statesGenerated": 35,
+      "distinctStates": 27,
+      "counterexampleSteps": [
+        {
+          "state": 1,
+          "action": "Initial predicate"
+        },
+        {
+          "state": 2,
+          "action": "UpdateEventReadSnapshot line 76, col 9 to line 82, col 92 of module CacheAuthInvalidation"
+        },
+        {
+          "state": 3,
+          "action": "RotateToken line 100, col 9 to line 105, col 83 of module CacheAuthInvalidation"
+        },
+        {
+          "state": 4,
+          "action": "UpdateEventWriteCache line 86, col 9 to line 96, col 86 of module CacheAuthInvalidation"
+        }
+      ]
+    },
+    "invariants": {
+      "NoStaleFetchCommitAfterSyncDelete": {
+        "passed": true,
+        "exitCode": 0,
+        "violatedInvariant": null,
+        "deadlock": false,
+        "statesGenerated": 139,
+        "distinctStates": 66,
+        "counterexampleSteps": [],
+        "outputTail": "TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)\nRunning breadth-first search Model-Checking with fp 124 and seed -1969461909468993977 with 1 worker on 10 cores with 3641MB heap and 64MB offheap memory [pid: 53039] (Mac OS X 27.2.1 aarch64, Oracle Corporation 26.0.2.1 x86_64, MSBDiskFPSet, DiskStateQueue).\nParsing file ./CacheAuthInvalidation.tla\nParsing file ./Naturals.tla\nSemantic processing of module Naturals\nSemantic processing of module CacheAuthInvalidation\nStarting... (2026-12-08 20:22:04)\nComputing initial states...\nFinished computing initial states: 1 distinct state generated at 2026-12-08 20:22:04.\nModel checking completed. No error has been found.\n  Estimates of the probability that TLC did not check all reachable states\n  because two distinct states had the same fingerprint:\n  calculated (optimistic):  val = 2.6E-16\n139 states generated, 66 distinct states found, 0 states left on queue.\nThe depth of the complete state graph search is 6.\nThe average outdegree of the complete state graph is 1 (minimum is 0, the maximum 4 and the 95th percentile is 3).\nFinished in 00s at (2026-12-08 20:22:04)\n"
+      },
+      "NoRevokedOrStaleAuthAfterQuiescence": {
+        "passed": false,
+        "exitCode": 12,
+        "violatedInvariant": "NoRevokedOrStaleAuthAfterQuiescence",
+        "deadlock": false,
+        "statesGenerated": 35,
+        "distinctStates": 27,
+        "counterexampleSteps": [
+          {
+            "state": 1,
+            "action": "Initial predicate"
+          },
+          {
+            "state": 2,
+            "action": "UpdateEventReadSnapshot line 76, col 9 to line 82, col 92 of module CacheAuthInvalidation"
+          },
+          {
+            "state": 3,
+            "action": "RotateToken line 100, col 9 to line 105, col 83 of module CacheAuthInvalidation"
+          },
+          {
+            "state": 4,
+            "action": "UpdateEventWriteCache line 86, col 9 to line 96, col 86 of module CacheAuthInvalidation"
+          }
+        ],
+        "outputTail": "rch64, Oracle Corporation 26.0.2.1 x86_64, MSBDiskFPSet, DiskStateQueue).\nParsing file ./CacheAuthInvalidation.tla\nParsing file ./Naturals.tla\nSemantic processing of module Naturals\nSemantic processing of module CacheAuthInvalidation\nStarting... (2026-12-08 20:22:04)\nComputing initial states...\nFinished computing initial states: 1 distinct state generated at 2026-12-08 20:22:04.\nError: Invariant NoRevokedOrStaleAuthAfterQuiescence is violated.\nError: The behavior up to this point is:\nState 1: <Initial predicate>\n/\\ fetchState = \"IDLE\"\n/\\ fetchPendingValid = FALSE\n/\\ cache1 = \"NONE\"\n/\\ cache2 = \"NONE\"\n/\\ evSuspended = FALSE\n/\\ dbSuspended = FALSE\n/\\ evSeq = 0\n/\\ evPc = \"IDLE\"\n/\\ dbToken = \"t1\"\n/\\ evToken = \"t1\"\n\nState 2: <UpdateEventReadSnapshot line 76, col 9 to line 82, col 92 of module CacheAuthInvalidation>\n/\\ fetchState = \"IDLE\"\n/\\ fetchPendingValid = FALSE\n/\\ cache1 = \"NONE\"\n/\\ cache2 = \"NONE\"\n/\\ evSuspended = FALSE\n/\\ dbSuspended = FALSE\n/\\ evSeq = 1\n/\\ evPc = \"SNAPSHOT\"\n/\\ dbToken = \"t1\"\n/\\ evToken = \"t1\"\n\nState 3: <RotateToken line 100, col 9 to line 105, col 83 of module CacheAuthInvalidation>\n/\\ fetchState = \"IDLE\"\n/\\ fetchPendingValid = FALSE\n/\\ cache1 = \"NONE\"\n/\\ cache2 = \"NONE\"\n/\\ evSuspended = FALSE\n/\\ dbSuspended = FALSE\n/\\ evSeq = 1\n/\\ evPc = \"SNAPSHOT\"\n/\\ dbToken = \"t2\"\n/\\ evToken = \"t1\"\n\nState 4: <UpdateEventWriteCache line 86, col 9 to line 96, col 86 of module CacheAuthInvalidation>\n/\\ fetchState = \"IDLE\"\n/\\ fetchPendingValid = FALSE\n/\\ cache1 = \"ACTIVE\"\n/\\ cache2 = \"NONE\"\n/\\ evSuspended = FALSE\n/\\ dbSuspended = FALSE\n/\\ evSeq = 1\n/\\ evPc = \"DONE\"\n/\\ dbToken = \"t2\"\n/\\ evToken = \"t1\"\n\n35 states generated, 27 distinct states found, 15 states left on queue.\nThe depth of the complete state graph search is 4.\nThe average outdegree of the complete state graph is 3 (minimum is 1, the maximum 4 and the 95th percentile is 4).\nFinished in 00s at (2026-12-08 20:22:04)\n\n"
+      }
+    }
+  },
+  "liveReplay": {
+    "syncDeleteGuard": {
+      "guardHeld": true,
+      "cachedAfterSlowRead": null,
+      "postRotationRejected": true
+    },
+    "revokedTokenResurrection": {
+      "reproducedRevokedTokenAuth": true,
+      "rejected": false,
+      "authedUserId": "u1"
+    },
+    "suspensionOverwrite": {
+      "cachedSuspendedAfterSuspendEvent": true,
+      "reproducedStaleActiveAfterUpdate": true,
+      "finalCachedIsSuspended": false
+    }
+  },
+  "ableToFailProof": {
+    "codeScratchBreakCaught": true,
+    "tlaScratchBreakCaught": true,
+    "revertedCleanly": true
+  }
+}

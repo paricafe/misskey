@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "runId": "pari8-proof",
+  "runtimeDir": ".",
+  "baseUrl": "http://127.0.0.1:63518",
+  "httpPort": 63518,
+  "serverPid": 51518,
+  "serverLog": "./logs/misskey.log",
+  "launchedAt": "2026-12-08T12:20:51.906Z",
+  "iso": {
+    "runId": "verify-pari8-proof",
+    "dir": ".",
+    "dbName": "test-misskey",
+    "pgPort": 63519,
+    "redisPort": 63520,
+    "httpPort": 63518,
+    "url": "http://127.0.0.1:63518",
+    "configPath": "./config.yml",
+    "statePath": "./state.json",
+    "pgdata": "./pgdata",
+    "pgsock": "./pgsock",
+    "pgLog": "./logs/postgres.log",
+    "pgPid": 51481,
+    "redisDir": "./redis",
+    "redisLog": "./logs/redis.log",
+    "redisPidFile": "./redis/redis.pid",
+    "redisPid": 51499,
+    "pgroongaEnabled": true,
+    "startedAt": "2026-12-08T12:20:49.445Z"
+  }
+}
