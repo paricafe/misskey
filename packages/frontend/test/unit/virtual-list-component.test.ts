@@ -436,4 +436,60 @@ describe('MkVirtualList', () => {
 			reversedContainer.remove();
 		}
 	});
+
+	test('expands overscan in scroll direction on fast scroll and decays back when idle', async () => {
+		const { app } = mountList(200);
+		try {
+			await flush();
+			scrollContainer.scrollTop = 2000;
+			scrollContainer.dispatchEvent(new Event('scroll'));
+			await nextTick();
+			expect(renderedIds()).toContain('note-26');
+			await vi.advanceTimersByTimeAsync(350);
+			await nextTick();
+			expect(renderedIds()).not.toContain('note-26');
+		} finally {
+			app.unmount();
+		}
+	});
+
+	test('skips child item re-rendering when ResizeObserver updates an item height within an unchanged range', async () => {
+		let childRenderCalls = 0;
+		const { defineComponent } = await import('vue');
+		const RowProbe = defineComponent({
+			props: { id: { type: String, required: true } },
+			render() {
+				childRenderCalls++;
+				return h('button', this.id);
+			},
+		});
+		const items = ref(Array.from({ length: 50 }, (_, i) => ({ id: `note-${i}` })));
+		const app = createApp({
+			render: () => h(MkVirtualList, { items: items.value, estimatedHeight: 100, overscan: 650 }, {
+				default: ({ item }: { item: { id: string } }) => h(RowProbe, { id: item.id }),
+			}),
+		});
+		app.mount(scrollContainer);
+		try {
+			await flush();
+			const beforeIds = renderedIds();
+			const initialChildCalls = childRenderCalls;
+			const root = scrollContainer.querySelector<HTMLElement>('[data-virtual-list]')!;
+			const bottomSpacer = () => root.lastElementChild as HTMLElement;
+			const beforeBottom = parseFloat(bottomSpacer().style.height);
+			const first = scrollContainer.querySelector<HTMLElement>('[data-virtual-item="note-0"]')!;
+			heights.set('note-0', 140);
+			const observer = observers.at(-1)!;
+			(observer as unknown as { callback: ResizeObserverCallback }).callback(
+				[{ target: first, borderBoxSize: [{ inlineSize: 100, blockSize: 140 }] } as unknown as ResizeObserverEntry],
+				observer as unknown as ResizeObserver,
+			);
+			await flush();
+			expect(renderedIds()).toEqual(beforeIds);
+			expect(parseFloat(bottomSpacer().style.height)).toBe(beforeBottom);
+			expect(childRenderCalls).toBe(initialChildCalls);
+		} finally {
+			app.unmount();
+		}
+	});
 });

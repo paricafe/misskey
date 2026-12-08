@@ -5,6 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <div ref="rootEl" data-virtual-list :data-total-items="items.length" :class="$style.root" @virtual-list-focus="onVirtualListFocus">
+	<div v-if="topSpacer > 0" aria-hidden="true" :style="{ height: `${topSpacer}px` }"></div>
 	<template v-for="{ item, index, gapBefore } in visibleItems" :key="item.id">
 		<div v-if="gapBefore > 0" aria-hidden="true" :style="{ height: `${gapBefore}px` }"></div>
 		<div
@@ -39,7 +40,7 @@ const props = withDefaults(defineProps<{
 	reversed?: boolean;
 }>(), {
 	estimatedHeight: 200,
-	overscan: 600,
+	overscan: 1400,
 	gap: 0,
 	animate: false,
 	reversed: false,
@@ -49,53 +50,86 @@ defineSlots<{ default?: (props: { item: T; index: number }) => void }>();
 
 const rootEl = useTemplateRef('rootEl');
 const layout = new VirtualListLayout(props.estimatedHeight + props.gap);
-const revision = ref(0);
+const listRevision = ref(0);
+const measureRevision = ref(0);
 const viewport = shallowRef({ top: 0, height: 800 });
-const range = computed<{ start: number; end: number; revision: number }>((previous) => {
-	const rev = revision.value;
-	const next = layout.range(viewport.value.top, viewport.value.height, props.overscan);
-	if (previous && previous.start === next.start && previous.end === next.end && previous.revision === rev) {
+const fastScrollDir = ref<-1 | 0 | 1>(0);
+const range = computed<{ start: number; end: number; listRev: number }>((previous) => {
+	const listRev = listRevision.value;
+	void measureRevision.value;
+	const extra = fastScrollDir.value !== 0 ? Math.round(props.overscan * 1.25) : 0;
+	const overscanBefore = props.overscan + (fastScrollDir.value === -1 ? extra : 0);
+	const overscanAfter = props.overscan + (fastScrollDir.value === 1 ? extra : 0);
+	const next = layout.range(viewport.value.top, viewport.value.height, overscanBefore, overscanAfter);
+	if (previous && previous.start === next.start && previous.end === next.end && previous.listRev === listRev) {
 		return previous;
 	}
-	return { start: next.start, end: next.end, revision: rev };
+	return { start: next.start, end: next.end, listRev };
 });
 const focusedId = ref<string | null>(null);
+const extraFocusIdx = computed(() => {
+	void listRevision.value;
+	return focusedId.value != null ? layout.indexOf(focusedId.value) : -1;
+});
+const hasExtraFocusBefore = computed(() => extraFocusIdx.value >= 0 && extraFocusIdx.value < range.value.start);
+const hasExtraFocusAfter = computed(() => extraFocusIdx.value >= 0 && extraFocusIdx.value >= range.value.end);
+
+const topSpacer = computed(() => {
+	void listRevision.value;
+	void measureRevision.value;
+	if (hasExtraFocusBefore.value) {
+		return layout.offset(extraFocusIdx.value);
+	}
+	return range.value.start < range.value.end ? layout.offset(range.value.start) : 0;
+});
+
 const visibleItems = computed(() => {
 	const start = range.value.start;
 	const end = range.value.end;
-	const extraFocusIdx = focusedId.value != null ? layout.indexOf(focusedId.value) : -1;
-	const hasExtraFocus = extraFocusIdx >= 0 && (extraFocusIdx < start || extraFocusIdx >= end);
-	const count = end - start + (hasExtraFocus ? 1 : 0);
+	const focusIdx = extraFocusIdx.value;
+	const extraBefore = hasExtraFocusBefore.value;
+	const extraAfter = hasExtraFocusAfter.value;
+	if (extraBefore || extraAfter) {
+		void measureRevision.value;
+	}
+	const count = end - start + (extraBefore || extraAfter ? 1 : 0);
 	const result = new Array<{ item: T; index: number; gapBefore: number }>(count);
 
 	let cursor = 0;
 	let previousEnd = 0;
 
-	if (hasExtraFocus && extraFocusIdx < start) {
-		const offsetStart = layout.offset(extraFocusIdx);
-		const offsetEnd = layout.offset(extraFocusIdx + 1);
-		result[cursor++] = { item: props.items[extraFocusIdx], index: extraFocusIdx, gapBefore: offsetStart - previousEnd };
-		previousEnd = offsetEnd;
+	if (extraBefore) {
+		previousEnd = layout.offset(focusIdx + 1);
+		result[cursor++] = { item: props.items[focusIdx], index: focusIdx, gapBefore: 0 };
 	}
 
 	if (end > start) {
-		let curOffset = layout.offset(start);
+		const rangeStartOffset = layout.offset(start);
+		const firstGap = extraBefore ? Math.max(0, rangeStartOffset - previousEnd) : 0;
 		for (let index = start; index < end; index++) {
-			const nextOffset = layout.offset(index + 1);
-			result[cursor++] = { item: props.items[index], index, gapBefore: curOffset - previousEnd };
-			previousEnd = nextOffset;
-			curOffset = nextOffset;
+			result[cursor++] = {
+				item: props.items[index],
+				index,
+				gapBefore: index === start ? firstGap : 0,
+			};
 		}
+		previousEnd = layout.offset(end);
 	}
 
-	if (hasExtraFocus && extraFocusIdx >= end) {
-		const offsetStart = layout.offset(extraFocusIdx);
-		result[cursor++] = { item: props.items[extraFocusIdx], index: extraFocusIdx, gapBefore: offsetStart - previousEnd };
+	if (extraAfter) {
+		const offsetStart = layout.offset(focusIdx);
+		result[cursor++] = {
+			item: props.items[focusIdx],
+			index: focusIdx,
+			gapBefore: Math.max(0, offsetStart - previousEnd),
+		};
 	}
 
 	return result;
 });
 const bottom = computed(() => {
+	void listRevision.value;
+	void measureRevision.value;
 	const items = visibleItems.value;
 	const lastIndex = items.length > 0 ? items[items.length - 1].index : -1;
 	return layout.totalHeight - layout.offset(lastIndex + 1);
@@ -144,8 +178,12 @@ const itemRefCallbacks = new Map<string, (el: Element | ComponentPublicInstance 
 let scrollContainer: HTMLElement | null = null;
 let observer: ResizeObserver | null = null;
 let frame: number | null = null;
+let scrollDirty = false;
 let active = false;
 let activated = false;
+let lastViewportTop: number | null = null;
+let lastViewportTime = 0;
+let fastScrollResetTimer: number | null = null;
 
 function getItemRefCallback(id: string) {
 	let cb = itemRefCallbacks.get(id);
@@ -165,16 +203,42 @@ function updateViewport(knownRootRect?: DOMRect) {
 	const nextTop = containerTop - top;
 	const nextHeight = scrollContainer?.clientHeight ?? window.innerHeight;
 	if (viewport.value.top !== nextTop || viewport.value.height !== nextHeight) {
+		const now = performance.now();
+		if (lastViewportTop != null && nextTop !== lastViewportTop) {
+			const delta = nextTop - lastViewportTop;
+			const dt = Math.max(1, now - lastViewportTime);
+			const speedPxPerSec = (Math.abs(delta) / dt) * 1000;
+			if (Math.abs(delta) >= 60 && (speedPxPerSec >= 600 || Math.abs(delta) >= 140)) {
+				fastScrollDir.value = delta > 0 ? 1 : -1;
+				if (fastScrollResetTimer != null) {
+					window.clearTimeout(fastScrollResetTimer);
+				}
+				fastScrollResetTimer = window.setTimeout(() => {
+					fastScrollResetTimer = null;
+					fastScrollDir.value = 0;
+				}, 300);
+			}
+		}
+		lastViewportTop = nextTop;
+		lastViewportTime = now;
 		viewport.value = { top: nextTop, height: nextHeight };
 	}
 }
 
 function scheduleViewport() {
-	if (frame != null || !active) return;
-	frame = window.requestAnimationFrame(() => {
-		frame = null;
+	if (!active) return;
+	if (frame == null) {
 		updateViewport();
-	});
+		frame = window.requestAnimationFrame(() => {
+			frame = null;
+			if (scrollDirty) {
+				scrollDirty = false;
+				updateViewport();
+			}
+		});
+	} else {
+		scrollDirty = true;
+	}
 }
 
 function changeLayout(change: () => boolean | void, knownRootRect?: DOMRect) {
@@ -190,7 +254,7 @@ function changeLayout(change: () => boolean | void, knownRootRect?: DOMRect) {
 		? (!pinnedAtReversedEdge ? layout.anchor(Math.max(0, top)) : null)
 		: (top > 0 ? layout.anchor(top) : null);
 	if (change() === false) return;
-	revision.value++;
+	measureRevision.value++;
 	if (props.reversed) {
 		if (pinnedAtReversedEdge) {
 			const heightDelta = layout.totalHeight - beforeTotalHeight;
@@ -246,7 +310,7 @@ function animateElement(el: HTMLElement, keyframes: Keyframe[]) {
 
 watch(() => props.items, (items, previous = []) => {
 	const ids = new Array<string>(items.length);
-	let sameIds = items.length === previous.length && (items.length > 0 || revision.value > 0);
+	let sameIds = items.length === previous.length && (items.length > 0 || listRevision.value > 0);
 	for (let i = 0; i < items.length; i++) {
 		const id = items[i].id;
 		ids[i] = id;
@@ -273,7 +337,10 @@ watch(() => props.items, (items, previous = []) => {
 		}
 		cancelAnimations();
 	}
-	changeLayout(() => layout.update(ids));
+	changeLayout(() => {
+		layout.update(ids);
+		listRevision.value++;
+	});
 	if (!positions) return;
 	const prepended = new Set<string>();
 	for (let i = 0; i < prependCount; i++) {
@@ -364,6 +431,13 @@ function start() {
 
 function stop() {
 	active = false;
+	scrollDirty = false;
+	lastViewportTop = null;
+	if (fastScrollResetTimer != null) {
+		window.clearTimeout(fastScrollResetTimer);
+		fastScrollResetTimer = null;
+	}
+	fastScrollDir.value = 0;
 	cancelAnimations();
 	observer?.disconnect();
 	observer = null;

@@ -51,7 +51,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<div
 			v-if="prefer.s.enableInfiniteScroll && paginator.canFetchOlder.value"
 			:key="paginator.items.value.at(-1)?.id"
-			v-appear="paginator.fetchOlder"
+			v-appear="onReachBottom"
 			aria-hidden="true"
 			style="height: 1px"
 		></div>
@@ -287,6 +287,13 @@ watch(isSyncingOverlay, (syncing) => {
 
 const rootEl = useTemplateRef('rootEl');
 let scrollContainer: HTMLElement | null = null;
+let scrollStateFrame: number | null = null;
+let cachedRootOffsetTop = 0;
+
+function onReachBottom() {
+	if (!props.active) return;
+	void paginator.fetchOlder();
+}
 
 function isTop() {
 	if (scrollContainer == null) return true;
@@ -294,7 +301,11 @@ function isTop() {
 	if (scrollTop <= 16) return true;
 	if (rootEl.value == null) return false;
 	if (props.scrollContainerEl != null) {
-		return rootEl.value.getBoundingClientRect().top >= scrollContainer.getBoundingClientRect().top;
+		if (scrollTop > Math.max(400, cachedRootOffsetTop + 64)) return false;
+		const rootRect = rootEl.value.getBoundingClientRect();
+		const containerRect = scrollContainer.getBoundingClientRect();
+		cachedRootOffsetTop = Math.max(0, rootRect.top - containerRect.top + scrollTop);
+		return rootRect.top >= containerRect.top;
 	}
 	const tlTop = rootEl.value.offsetTop - scrollContainer.offsetTop;
 	return scrollTop <= tlTop;
@@ -312,11 +323,20 @@ function syncScrollTopState() {
 
 function onScrollContainerScroll() {
 	if (paginator.queuedAheadItemsCount.value === 0 && !props.cacheEntry) return;
-	syncScrollTopState();
+	if (scrollStateFrame != null) return;
+	scrollStateFrame = window.requestAnimationFrame(() => {
+		scrollStateFrame = null;
+		syncScrollTopState();
+	});
 }
 
 function bindScrollContainer(next: HTMLElement | null) {
 	if (scrollContainer === next) return;
+	if (scrollStateFrame != null) {
+		window.cancelAnimationFrame(scrollStateFrame);
+		scrollStateFrame = null;
+	}
+	cachedRootOffsetTop = 0;
 	if (scrollContainer != null) {
 		scrollContainer.removeEventListener('scroll', onScrollContainerScroll);
 	}
@@ -573,6 +593,10 @@ function releaseQueue() {
 
 onUnmounted(() => {
 	clearSyncTimers();
+	if (scrollStateFrame != null) {
+		window.cancelAnimationFrame(scrollStateFrame);
+		scrollStateFrame = null;
+	}
 	bindScrollContainer(null);
 	if (hasCacheEntry) {
 		props.cacheEntry?.setSoundHandler(null);

@@ -101,9 +101,14 @@ export class VirtualListLayout {
 		return low;
 	}
 
-	public range(top: number, viewportHeight: number, overscan = 600): { start: number; end: number; top: number; bottom: number } {
-		const start = this.indexAt(Math.max(0, top - overscan));
-		const endPosition = top + viewportHeight + overscan;
+	public range(
+		top: number,
+		viewportHeight: number,
+		overscanBefore = 600,
+		overscanAfter = overscanBefore,
+	): { start: number; end: number; top: number; bottom: number } {
+		const start = this.indexAt(Math.max(0, top - overscanBefore));
+		const endPosition = top + viewportHeight + overscanAfter;
 		const end = endPosition <= 0 ? 0 : Math.min(this.ids.length, this.indexAt(endPosition) + 1);
 		const clampedStart = Math.min(start, end);
 		return { start: clampedStart, end, top: this.offset(clampedStart), bottom: this.totalHeight - this.offset(end) };

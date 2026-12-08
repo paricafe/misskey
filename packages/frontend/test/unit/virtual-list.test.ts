@@ -79,4 +79,15 @@ describe('VirtualListLayout', () => {
 		expect([0, 1, 2, 3, 4, 5].map(i => layout.offset(i))).toEqual([0, 100, 140, 240, 490, 550]);
 		expect(layout.totalHeight).toBe(550);
 	});
+
+	test('supports asymmetric overscanBefore and overscanAfter for directional scrolling', () => {
+		const layout = new VirtualListLayout(100);
+		layout.update(Array.from({ length: 50 }, (_, i) => `note-${i}`));
+		const downRange = layout.range(1000, 300, 100, 600);
+		expect(downRange.start).toBe(9);
+		expect(downRange.end).toBe(20);
+		const upRange = layout.range(1000, 300, 600, 100);
+		expect(upRange.start).toBe(4);
+		expect(upRange.end).toBe(15);
+	});
 });

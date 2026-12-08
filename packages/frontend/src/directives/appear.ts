@@ -23,7 +23,7 @@ function getSharedObserver(): IntersectionObserver {
 				const item = callbacks.get(entry.target);
 				if (item) item.fn();
 			}
-		});
+		}, { rootMargin: '800px 0px' });
 	}
 	return sharedObserver;
 }
