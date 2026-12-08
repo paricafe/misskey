@@ -1,0 +1,55 @@
+---
+title: "Misskey backend token cache, WebSocket auth, and Redis KV write paths"
+---
+stateDiagram-v2
+  direction LR
+  state "Legend" as legend {
+    lg0: StaleBug
+    lg1: Breaks NoDeletedUserResurrectedInTokenCache or NoRevokedNativeTokenCached or NoStaleRedisOverwrite
+    lg2: Path to the NoDeletedUserResurrectedInTokenCache or NoRevokedNativeTokenCached or NoStaleRedisOverwrite bug
+  }
+  class lg0 pink
+  class lg1 breaks
+  class lg2 bugPath
+  state "At the same time" as all {
+    state "Auth" as r0 {
+      s0: Token active
+      s1: Token rotated
+      s2: Deleted and evicted
+      s3: Revoked token cached
+      s4: Deleted user cached
+      [*] --> s0
+      s0 --> s1: workers clear old token and close stream
+      s0 --> s2: workers clear deleted user and close stream
+      s1 --> s3: profile update writes cache
+      s1 --> s2: workers clear deleted user and close stream
+      s2 --> s4: profile update writes cache
+      s3 --> s2: workers clear deleted user and close stream
+      s4 --> s2: workers clear old token and close stream
+    }
+    --
+    state "RedisKV" as r1 {
+      s5: KV clean
+      s6: KV fetch pending
+      s7: Stale KV overwrite
+      [*] --> s5
+      s5 --> s6: cache miss begins loading
+      s6 --> s5: slow miss commits value
+      s6 --> s7: slow miss commits value
+    }
+  }
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s3 pink
+  class s3 breaks
+  class s3 bugPath
+  class s4 pink
+  class s4 breaks
+  class s4 bugPath
+  class s5 bugPath
+  class s6 bugPath
+  class s7 pink
+  class s7 breaks
+  class s7 bugPath

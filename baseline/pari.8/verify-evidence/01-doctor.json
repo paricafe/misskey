@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "runId": "pari8live",
+  "healthy": true,
+  "pidAlive": {
+    "server": true,
+    "postgres": true,
+    "redis": true
+  },
+  "healthzStatus": 200,
+  "metaVersion": "2026.11.1-pari.8",
+  "expectedVersion": "2026.11.1-pari.8",
+  "mastodonInstanceStatus": 200,
+  "mastodonReportedVersion": "4.3.0 (compatible; Misskey 2026.11.1-pari.8)",
+  "postgresOk": true,
+  "redisOk": true,
+  "pgroongaAvailable": true,
+  "meilisearchConfigured": false
+}

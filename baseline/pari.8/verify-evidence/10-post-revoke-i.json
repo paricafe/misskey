@@ -1,0 +1,14 @@
+{
+  "method": "POST",
+  "path": "/api/i",
+  "status": 401,
+  "location": null,
+  "body": {
+    "error": {
+      "message": "Authentication failed. Please ensure your token is correct.",
+      "code": "AUTHENTICATION_FAILED",
+      "id": "b0a7f5f8-dc2f-4171-b91f-de88ad238e14",
+      "kind": "client"
+    }
+  }
+}

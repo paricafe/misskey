@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "runId": "pari8live",
+  "expectedVersion": "2026.11.1-pari.8",
+  "pgroongaAvailable": true,
+  "meilisearchConfigured": false,
+  "adminUser": {
+    "id": "auiat7lvufr50001",
+    "username": "verify_admin",
+    "isAdmin": true
+  },
+  "readyEndpoints": {
+    "healthz": 200,
+    "meta": 200
+  }
+}

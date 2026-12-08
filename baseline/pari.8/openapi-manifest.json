@@ -1,0 +1,3663 @@
+{
+  "schemaVersion": 1,
+  "openapi": "3.1.0",
+  "infoVersion": "2026.11.1-pari.8",
+  "apiJsonSha256": "bdcf5a9e9ed0557ff2212c551467e7eaac05626fa9ae70de48a94fe22c98365d",
+  "endpointCount": 443,
+  "operationCount": 467,
+  "componentSchemaCount": 70,
+  "tagCounts": {
+    "account": 34,
+    "admin": 102,
+    "antennas": 7,
+    "app": 2,
+    "auth": 5,
+    "channels": 15,
+    "charts": 24,
+    "chat": 25,
+    "clip": 2,
+    "clips": 6,
+    "drive": 20,
+    "federation": 11,
+    "flash": 6,
+    "flashs": 2,
+    "following": 10,
+    "gallery": 9,
+    "hashtags": 6,
+    "lists": 9,
+    "meta": 23,
+    "non-productive": 2,
+    "notes": 39,
+    "notifications": 4,
+    "pages": 7,
+    "reactions": 2,
+    "reset password": 2,
+    "role": 4,
+    "users": 25,
+    "webhooks": 7
+  },
+  "endpoints": [
+    {
+      "path": "/admin/abuse-report/notification-recipient/create",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/abuse-report/notification-recipient/delete",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/abuse-report/notification-recipient/list",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/abuse-report/notification-recipient/show",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/abuse-report/notification-recipient/update",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/abuse-user-reports",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/accounts/create",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/admin/accounts/delete",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/accounts/find-by-email",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/ad/create",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/ad/delete",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/ad/list",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/ad/update",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/announcements/create",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/announcements/delete",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/announcements/list",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/announcements/update",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/approve-user",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/avatar-decorations/create",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/avatar-decorations/delete",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/avatar-decorations/list",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/avatar-decorations/update",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/captcha/current",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/captcha/save",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/decline-user",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/delete-account",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/delete-all-files-of-a-user",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/drive/clean-remote-files",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/drive/cleanup",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/drive/files",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/drive/show-file",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/emoji/add",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/emoji/add-aliases-bulk",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/emoji/copy",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/emoji/delete",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/emoji/delete-bulk",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/emoji/import-zip",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/emoji/list",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/emoji/list-remote",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/emoji/remove-aliases-bulk",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/emoji/set-aliases-bulk",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/emoji/set-category-bulk",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/emoji/set-license-bulk",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/emoji/update",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/federation/delete-all-files",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/federation/refresh-remote-instance-metadata",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/federation/remove-all-following",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/federation/update-instance",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/forward-abuse-user-report",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/get-index-stats",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/get-table-stats",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/get-user-ips",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/invite/create",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/invite/list",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/meta",
+      "method": "POST",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/promo/create",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/queue/clear",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/queue/deliver-delayed",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/queue/inbox-delayed",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/queue/jobs",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/queue/pause",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/queue/promote-jobs",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/queue/queue-stats",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/queue/queues",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/queue/remove-job",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/queue/resume",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/queue/retry-job",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/queue/show-job",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/queue/show-job-logs",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/queue/stats",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/relays/add",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/relays/list",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/relays/remove",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/reset-password",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/resolve-abuse-user-report",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/roles/assign",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/roles/create",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/roles/delete",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/roles/list",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/roles/show",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/roles/unassign",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/roles/update",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/roles/update-default-policies",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/roles/users",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/admin/send-email",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/server-info",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/show-moderation-logs",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/show-user",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/show-users",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/suspend-user",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/system-webhook/create",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/system-webhook/delete",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/system-webhook/list",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/system-webhook/show",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/system-webhook/test",
+      "method": "POST",
+      "tags": [
+        "webhooks"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/system-webhook/update",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/unset-mfa",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/unset-user-avatar",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/unset-user-banner",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/unsuspend-user",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/update-abuse-user-report",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/update-meta",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/update-proxy-account",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/admin/update-user-note",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/announcements",
+      "method": "POST",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/announcements/show",
+      "method": "POST",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/antennas/create",
+      "method": "POST",
+      "tags": [
+        "antennas"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/antennas/delete",
+      "method": "POST",
+      "tags": [
+        "antennas"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/antennas/list",
+      "method": "POST",
+      "tags": [
+        "antennas"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/antennas/notes",
+      "method": "POST",
+      "tags": [
+        "antennas"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/antennas/remove-note",
+      "method": "POST",
+      "tags": [
+        "antennas"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/antennas/show",
+      "method": "POST",
+      "tags": [
+        "antennas"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/antennas/update",
+      "method": "POST",
+      "tags": [
+        "antennas"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/ap/get",
+      "method": "POST",
+      "tags": [
+        "federation"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/ap/show",
+      "method": "POST",
+      "tags": [
+        "federation"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/app/create",
+      "method": "POST",
+      "tags": [
+        "app"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/app/show",
+      "method": "POST",
+      "tags": [
+        "app"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/auth/accept",
+      "method": "POST",
+      "tags": [
+        "auth"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/auth/session/generate",
+      "method": "POST",
+      "tags": [
+        "auth"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/auth/session/show",
+      "method": "POST",
+      "tags": [
+        "auth"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/auth/session/userkey",
+      "method": "POST",
+      "tags": [
+        "auth"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/blocking/create",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/blocking/delete",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/blocking/list",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/bubble-game/ranking",
+      "method": "GET",
+      "tags": [],
+      "requiresAuth": false
+    },
+    {
+      "path": "/bubble-game/ranking",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": false
+    },
+    {
+      "path": "/bubble-game/register",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/channels/create",
+      "method": "POST",
+      "tags": [
+        "channels"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/channels/favorite",
+      "method": "POST",
+      "tags": [
+        "channels"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/channels/featured",
+      "method": "POST",
+      "tags": [
+        "channels"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/channels/follow",
+      "method": "POST",
+      "tags": [
+        "channels"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/channels/followed",
+      "method": "POST",
+      "tags": [
+        "channels"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/channels/mute/create",
+      "method": "POST",
+      "tags": [
+        "channels"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/channels/mute/delete",
+      "method": "POST",
+      "tags": [
+        "channels"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/channels/mute/list",
+      "method": "POST",
+      "tags": [
+        "channels"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/channels/my-favorites",
+      "method": "POST",
+      "tags": [
+        "channels"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/channels/owned",
+      "method": "POST",
+      "tags": [
+        "channels"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/channels/search",
+      "method": "POST",
+      "tags": [
+        "channels"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/channels/show",
+      "method": "POST",
+      "tags": [
+        "channels"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/channels/timeline",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/channels/unfavorite",
+      "method": "POST",
+      "tags": [
+        "channels"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/channels/unfollow",
+      "method": "POST",
+      "tags": [
+        "channels"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/channels/update",
+      "method": "POST",
+      "tags": [
+        "channels"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/charts/active-users",
+      "method": "GET",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/active-users",
+      "method": "POST",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/ap-request",
+      "method": "GET",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/ap-request",
+      "method": "POST",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/drive",
+      "method": "GET",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/drive",
+      "method": "POST",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/federation",
+      "method": "GET",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/federation",
+      "method": "POST",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/instance",
+      "method": "GET",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/instance",
+      "method": "POST",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/notes",
+      "method": "GET",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/notes",
+      "method": "POST",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/user/drive",
+      "method": "GET",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/user/drive",
+      "method": "POST",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/user/following",
+      "method": "GET",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/user/following",
+      "method": "POST",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/user/notes",
+      "method": "GET",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/user/notes",
+      "method": "POST",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/user/pv",
+      "method": "GET",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/user/pv",
+      "method": "POST",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/user/reactions",
+      "method": "GET",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/user/reactions",
+      "method": "POST",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/users",
+      "method": "GET",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/charts/users",
+      "method": "POST",
+      "tags": [
+        "charts"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/chat/history",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/messages/create-to-room",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/messages/create-to-user",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/messages/delete",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/messages/react",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/messages/room-timeline",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/messages/search",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/messages/show",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/messages/unreact",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/messages/user-timeline",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/read-all",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/rooms/create",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/rooms/delete",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/rooms/invitations/create",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/rooms/invitations/ignore",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/rooms/invitations/inbox",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/rooms/invitations/outbox",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/rooms/join",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/rooms/joining",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/rooms/leave",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/rooms/members",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/rooms/mute",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/rooms/owned",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/rooms/show",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/chat/rooms/update",
+      "method": "POST",
+      "tags": [
+        "chat"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/clips/add-note",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/clips/create",
+      "method": "POST",
+      "tags": [
+        "clips"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/clips/delete",
+      "method": "POST",
+      "tags": [
+        "clips"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/clips/favorite",
+      "method": "POST",
+      "tags": [
+        "clip"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/clips/list",
+      "method": "POST",
+      "tags": [
+        "clips"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/clips/my-favorites",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/clips/notes",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/clips/remove-note",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/clips/show",
+      "method": "POST",
+      "tags": [
+        "clips"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/clips/unfavorite",
+      "method": "POST",
+      "tags": [
+        "clip"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/clips/update",
+      "method": "POST",
+      "tags": [
+        "clips"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/drive",
+      "method": "POST",
+      "tags": [
+        "drive"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/drive/files",
+      "method": "POST",
+      "tags": [
+        "drive"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/drive/files/attached-chat-messages",
+      "method": "POST",
+      "tags": [
+        "drive"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/drive/files/attached-notes",
+      "method": "POST",
+      "tags": [
+        "drive"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/drive/files/check-existence",
+      "method": "POST",
+      "tags": [
+        "drive"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/drive/files/create",
+      "method": "POST",
+      "tags": [
+        "drive"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/drive/files/delete",
+      "method": "POST",
+      "tags": [
+        "drive"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/drive/files/find",
+      "method": "POST",
+      "tags": [
+        "drive"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/drive/files/find-by-hash",
+      "method": "POST",
+      "tags": [
+        "drive"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/drive/files/move-bulk",
+      "method": "POST",
+      "tags": [
+        "drive"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/drive/files/show",
+      "method": "POST",
+      "tags": [
+        "drive"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/drive/files/update",
+      "method": "POST",
+      "tags": [
+        "drive"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/drive/files/upload-from-url",
+      "method": "POST",
+      "tags": [
+        "drive"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/drive/folders",
+      "method": "POST",
+      "tags": [
+        "drive"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/drive/folders/create",
+      "method": "POST",
+      "tags": [
+        "drive"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/drive/folders/delete",
+      "method": "POST",
+      "tags": [
+        "drive"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/drive/folders/find",
+      "method": "POST",
+      "tags": [
+        "drive"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/drive/folders/show",
+      "method": "POST",
+      "tags": [
+        "drive"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/drive/folders/update",
+      "method": "POST",
+      "tags": [
+        "drive"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/drive/stream",
+      "method": "POST",
+      "tags": [
+        "drive"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/email-address/available",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/emoji",
+      "method": "GET",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/emoji",
+      "method": "POST",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/emojis",
+      "method": "GET",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/emojis",
+      "method": "POST",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/endpoint",
+      "method": "POST",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/endpoints",
+      "method": "POST",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/export-custom-emojis",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/federation/followers",
+      "method": "POST",
+      "tags": [
+        "federation"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/federation/following",
+      "method": "POST",
+      "tags": [
+        "federation"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/federation/instances",
+      "method": "GET",
+      "tags": [
+        "federation"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/federation/instances",
+      "method": "POST",
+      "tags": [
+        "federation"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/federation/show-instance",
+      "method": "POST",
+      "tags": [
+        "federation"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/federation/stats",
+      "method": "GET",
+      "tags": [
+        "federation"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/federation/stats",
+      "method": "POST",
+      "tags": [
+        "federation"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/federation/update-remote-user",
+      "method": "POST",
+      "tags": [
+        "federation"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/federation/users",
+      "method": "POST",
+      "tags": [
+        "federation"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/fetch-external-resources",
+      "method": "POST",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/fetch-rss",
+      "method": "GET",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/fetch-rss",
+      "method": "POST",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/flash/create",
+      "method": "POST",
+      "tags": [
+        "flash"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/flash/delete",
+      "method": "POST",
+      "tags": [
+        "flashs"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/flash/featured",
+      "method": "POST",
+      "tags": [
+        "flash"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/flash/like",
+      "method": "POST",
+      "tags": [
+        "flash"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/flash/my",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/flash/my-likes",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/flash/search",
+      "method": "POST",
+      "tags": [
+        "flash"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/flash/show",
+      "method": "POST",
+      "tags": [
+        "flashs"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/flash/unlike",
+      "method": "POST",
+      "tags": [
+        "flash"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/flash/update",
+      "method": "POST",
+      "tags": [
+        "flash"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/following/create",
+      "method": "POST",
+      "tags": [
+        "following"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/following/delete",
+      "method": "POST",
+      "tags": [
+        "following"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/following/invalidate",
+      "method": "POST",
+      "tags": [
+        "following"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/following/list",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/following/requests/accept",
+      "method": "POST",
+      "tags": [
+        "following"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/following/requests/cancel",
+      "method": "POST",
+      "tags": [
+        "following"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/following/requests/list",
+      "method": "POST",
+      "tags": [
+        "following"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/following/requests/reject",
+      "method": "POST",
+      "tags": [
+        "following"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/following/requests/sent",
+      "method": "POST",
+      "tags": [
+        "following"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/following/update",
+      "method": "POST",
+      "tags": [
+        "following"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/following/update-all",
+      "method": "POST",
+      "tags": [
+        "following"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/gallery/featured",
+      "method": "POST",
+      "tags": [
+        "gallery"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/gallery/popular",
+      "method": "POST",
+      "tags": [
+        "gallery"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/gallery/posts",
+      "method": "POST",
+      "tags": [
+        "gallery"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/gallery/posts/create",
+      "method": "POST",
+      "tags": [
+        "gallery"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/gallery/posts/delete",
+      "method": "POST",
+      "tags": [
+        "gallery"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/gallery/posts/like",
+      "method": "POST",
+      "tags": [
+        "gallery"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/gallery/posts/show",
+      "method": "POST",
+      "tags": [
+        "gallery"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/gallery/posts/unlike",
+      "method": "POST",
+      "tags": [
+        "gallery"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/gallery/posts/update",
+      "method": "POST",
+      "tags": [
+        "gallery"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/get-avatar-decorations",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/get-online-users-count",
+      "method": "GET",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/get-online-users-count",
+      "method": "POST",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/hashtags/list",
+      "method": "POST",
+      "tags": [
+        "hashtags"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/hashtags/search",
+      "method": "POST",
+      "tags": [
+        "hashtags"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/hashtags/show",
+      "method": "POST",
+      "tags": [
+        "hashtags"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/hashtags/trend",
+      "method": "GET",
+      "tags": [
+        "hashtags"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/hashtags/trend",
+      "method": "POST",
+      "tags": [
+        "hashtags"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/hashtags/users",
+      "method": "POST",
+      "tags": [
+        "hashtags"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/i",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/2fa/done",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/2fa/key-done",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/2fa/password-less",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/2fa/register",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/2fa/register-key",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/2fa/remove-key",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/2fa/unregister",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/2fa/update-key",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/apps",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/authorized-apps",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/change-password",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/claim-achievement",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/delete-account",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/export-antennas",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/export-blocking",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/export-clips",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/export-data",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/export-favorites",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/export-following",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/export-mute",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/export-notes",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/export-user-lists",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/favorites",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/gallery/likes",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/gallery/posts",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/import-antennas",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/import-blocking",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/import-following",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/import-muting",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/import-notes",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/import-user-lists",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/move",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/notifications",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/notifications-grouped",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/page-likes",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/pages",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/pin",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/read-announcement",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/regenerate-token",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/registry/get",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/registry/get-all",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/registry/get-detail",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/registry/keys",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/registry/keys-with-type",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/registry/remove",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/registry/scopes-with-domain",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/registry/set",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/revoke-token",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": false
+    },
+    {
+      "path": "/i/signin-history",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/unpin",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/update",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/update-email",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/webhooks/create",
+      "method": "POST",
+      "tags": [
+        "webhooks"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/webhooks/delete",
+      "method": "POST",
+      "tags": [
+        "webhooks"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/webhooks/list",
+      "method": "POST",
+      "tags": [
+        "webhooks"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/webhooks/show",
+      "method": "POST",
+      "tags": [
+        "webhooks"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/webhooks/test",
+      "method": "POST",
+      "tags": [
+        "webhooks"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/i/webhooks/update",
+      "method": "POST",
+      "tags": [
+        "webhooks"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/invite/create",
+      "method": "POST",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/invite/delete",
+      "method": "POST",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/invite/limit",
+      "method": "POST",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/invite/list",
+      "method": "POST",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/meta",
+      "method": "POST",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/miauth/gen-token",
+      "method": "POST",
+      "tags": [
+        "auth"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/mute/create",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/mute/delete",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/mute/list",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/my/apps",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/notes/children",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/notes/clips",
+      "method": "POST",
+      "tags": [
+        "clips"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/notes/conversation",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/notes/create",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/delete",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/drafts/count",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/drafts/create",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/drafts/delete",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/drafts/list",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/drafts/update",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/favorites/create",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/favorites/delete",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/featured",
+      "method": "GET",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/notes/featured",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/notes/global-timeline",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/notes/hybrid-timeline",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/local-timeline",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/notes/mentions",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/polls/recommendation",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/polls/vote",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/reactions",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/notes/reactions/create",
+      "method": "POST",
+      "tags": [
+        "reactions"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/reactions/delete",
+      "method": "POST",
+      "tags": [
+        "reactions"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/renotes",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/notes/replies",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/notes/search",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/notes/search-by-tag",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/notes/show",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/notes/show-partial-bulk",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/notes/state",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/thread-muting/create",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/thread-muting/delete",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/timeline",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/translate",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/unrenote",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/update",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notes/user-list-timeline",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notifications/create",
+      "method": "POST",
+      "tags": [
+        "notifications"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notifications/flush",
+      "method": "POST",
+      "tags": [
+        "notifications"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notifications/mark-all-as-read",
+      "method": "POST",
+      "tags": [
+        "notifications"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/notifications/test-notification",
+      "method": "POST",
+      "tags": [
+        "notifications"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/page-push",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/pages/create",
+      "method": "POST",
+      "tags": [
+        "pages"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/pages/delete",
+      "method": "POST",
+      "tags": [
+        "pages"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/pages/featured",
+      "method": "POST",
+      "tags": [
+        "pages"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/pages/like",
+      "method": "POST",
+      "tags": [
+        "pages"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/pages/show",
+      "method": "POST",
+      "tags": [
+        "pages"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/pages/unlike",
+      "method": "POST",
+      "tags": [
+        "pages"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/pages/update",
+      "method": "POST",
+      "tags": [
+        "pages"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/ping",
+      "method": "POST",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/pinned-users",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/promo/read",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/renote-mute/create",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/renote-mute/delete",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/renote-mute/list",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/request-reset-password",
+      "method": "POST",
+      "tags": [
+        "reset password"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/reset-db",
+      "method": "POST",
+      "tags": [
+        "non-productive"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/reset-password",
+      "method": "POST",
+      "tags": [
+        "reset password"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/retention",
+      "method": "GET",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/retention",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/reversi/cancel-match",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/reversi/games",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": false
+    },
+    {
+      "path": "/reversi/invitations",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/reversi/match",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/reversi/show-game",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": false
+    },
+    {
+      "path": "/reversi/surrender",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/reversi/verify",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": false
+    },
+    {
+      "path": "/roles/list",
+      "method": "POST",
+      "tags": [
+        "role"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/roles/notes",
+      "method": "POST",
+      "tags": [
+        "role"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/roles/show",
+      "method": "POST",
+      "tags": [
+        "role"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/roles/users",
+      "method": "POST",
+      "tags": [
+        "role"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/server-info",
+      "method": "GET",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/server-info",
+      "method": "POST",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/stats",
+      "method": "POST",
+      "tags": [
+        "meta"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/sw/register",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/sw/show-registration",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/sw/unregister",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/sw/update-registration",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/test",
+      "method": "POST",
+      "tags": [
+        "non-productive"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/username/available",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/users",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/users/achievements",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": false
+    },
+    {
+      "path": "/users/clips",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/users/featured-notes",
+      "method": "GET",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/users/featured-notes",
+      "method": "POST",
+      "tags": [
+        "notes"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/users/flashs",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/users/followers",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/users/following",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/users/gallery/posts",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/users/get-following-users-by-birthday",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/users/get-frequently-replied-users",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/users/lists/create",
+      "method": "POST",
+      "tags": [
+        "lists"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/users/lists/create-from-public",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/users/lists/delete",
+      "method": "POST",
+      "tags": [
+        "lists"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/users/lists/favorite",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/users/lists/get-memberships",
+      "method": "POST",
+      "tags": [
+        "lists"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/users/lists/list",
+      "method": "POST",
+      "tags": [
+        "lists"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/users/lists/pull",
+      "method": "POST",
+      "tags": [
+        "lists"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/users/lists/push",
+      "method": "POST",
+      "tags": [
+        "lists"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/users/lists/show",
+      "method": "POST",
+      "tags": [
+        "lists"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/users/lists/unfavorite",
+      "method": "POST",
+      "tags": [],
+      "requiresAuth": true
+    },
+    {
+      "path": "/users/lists/update",
+      "method": "POST",
+      "tags": [
+        "lists"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/users/lists/update-membership",
+      "method": "POST",
+      "tags": [
+        "lists"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/users/notes",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/users/pages",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/users/reactions",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/users/recommendation",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/users/relation",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/users/report-abuse",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/users/search",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/users/search-by-username-and-host",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/users/show",
+      "method": "POST",
+      "tags": [
+        "users"
+      ],
+      "requiresAuth": false
+    },
+    {
+      "path": "/users/update-memo",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/v2/admin/emoji/list",
+      "method": "POST",
+      "tags": [
+        "admin"
+      ],
+      "requiresAuth": true
+    },
+    {
+      "path": "/verify-email",
+      "method": "POST",
+      "tags": [
+        "account"
+      ],
+      "requiresAuth": false
+    }
+  ]
+}

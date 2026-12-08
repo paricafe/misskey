@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "checks": {
+    "backendTscSrc": {
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 743,
+      "errors": []
+    },
+    "backendTscTest": {
+      "status": "BASELINE",
+      "exitCode": 1,
+      "durationMs": 985,
+      "newFileErrors": [],
+      "baselineErrors": [
+        "src/core/CustomEmojiService.catalog.test.ts(111,47): error TS2322: Type 'string' is not assignable to type 'never'.",
+        "src/core/entities/UserEntityService.test.ts(346,4): error TS2554: Expected 14 arguments, but got 16."
+      ]
+    },
+    "backendTscFederation": {
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 325
+    },
+    "backendEslint": {
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 5921
+    },
+    "baselineContractEslint": {
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 2766
+    },
+    "compatTypecheck": {
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 923
+    },
+    "compatLint": {
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 841
+    },
+    "spdx": {
+      "status": "PASS",
+      "exitCode": 0,
+      "summary": "SPDX: OK — CI 判定と HTML コメント形式を対象 2716 ファイルが通過した。追加確認は不要。"
+    }
+  }
+}

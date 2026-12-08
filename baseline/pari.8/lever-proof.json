@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "behaviorMutationProof": {
+    "targetFile": "packages/backend/src/server/api/ApiServerService.ts",
+    "targetTest": "packages/backend/test/e2e/baseline-contract.ts",
+    "mutationDescription": "Temporarily disabled fetched=true update on MiAuth check claim to simulate non-atomic session claim",
+    "mutatedExitCode": 1,
+    "mutatedFailure": "Contract 1 caught 2 ok=true responses instead of 1",
+    "restoredExitCode": 0,
+    "gitDiffClean": true
+  },
+  "formalReplayMutationProof": {
+    "targetFile": "packages/backend/src/server/api/StreamingApiServerService.ts",
+    "targetScript": ".claude/skills/verify-backend-invariants-tla/scripts/replay-invariants.mjs",
+    "mutationDescription": "Temporarily removed userTokenRegenerated listener check from StreamingApiServerService WebSocket authorization",
+    "mutatedExitCode": 1,
+    "mutatedFailure": "[FAILED] NoRevokedWsSurvives: WebSocket closed=false, readyState=1",
+    "restoredExitCode": 0,
+    "gitDiffClean": true
+  }
+}

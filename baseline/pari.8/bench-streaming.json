@@ -1,0 +1,244 @@
+{
+  "schemaVersion": 1,
+  "node": "v26.13.1",
+  "sourceRevision": "5bb7004af8",
+  "parameters": {
+    "scenario": "streaming",
+    "samples": 3,
+    "size": 100,
+    "iterations": 200
+  },
+  "results": {
+    "benchmark:0": {
+      "medianMs": 0.17029100000002018,
+      "measurements": [
+        {
+          "durationMs": 0.16916700000001583,
+          "cpuMs": 0.167,
+          "eventLoopUtilization": 1,
+          "eventLoopDelayP95Ms": null,
+          "gc": {
+            "count": 0,
+            "durationMs": 0
+          },
+          "memoryBefore": {
+            "rss": 287801344,
+            "heapTotal": 141492224,
+            "heapUsed": 68119736,
+            "external": 12088535,
+            "arrayBuffers": 756436
+          },
+          "memoryAfter": {
+            "rss": 287801344,
+            "heapTotal": 141492224,
+            "heapUsed": 68326232,
+            "external": 9068003,
+            "arrayBuffers": 756452
+          }
+        },
+        {
+          "durationMs": 0.17029100000002018,
+          "cpuMs": 0.27,
+          "eventLoopUtilization": 1,
+          "eventLoopDelayP95Ms": null,
+          "gc": {
+            "count": 0,
+            "durationMs": 0
+          },
+          "memoryBefore": {
+            "rss": 287883264,
+            "heapTotal": 136773632,
+            "heapUsed": 68039960,
+            "external": 9068003,
+            "arrayBuffers": 756452
+          },
+          "memoryAfter": {
+            "rss": 287916032,
+            "heapTotal": 136773632,
+            "heapUsed": 68236256,
+            "external": 9068003,
+            "arrayBuffers": 756452
+          }
+        },
+        {
+          "durationMs": 0.1940829999999778,
+          "cpuMs": 0.315,
+          "eventLoopUtilization": 1,
+          "eventLoopDelayP95Ms": null,
+          "gc": {
+            "count": 0,
+            "durationMs": 0
+          },
+          "memoryBefore": {
+            "rss": 287916032,
+            "heapTotal": 136773632,
+            "heapUsed": 68042696,
+            "external": 9068003,
+            "arrayBuffers": 756452
+          },
+          "memoryAfter": {
+            "rss": 287916032,
+            "heapTotal": 136773632,
+            "heapUsed": 68236992,
+            "external": 9068003,
+            "arrayBuffers": 756452
+          }
+        }
+      ]
+    },
+    "unsubscribed": {
+      "medianMs": 0.16170799999997598,
+      "measurements": [
+        {
+          "durationMs": 0.15604099999995924,
+          "cpuMs": 0.144,
+          "eventLoopUtilization": 1,
+          "eventLoopDelayP95Ms": null,
+          "gc": {
+            "count": 0,
+            "durationMs": 0
+          },
+          "memoryBefore": {
+            "rss": 287916032,
+            "heapTotal": 136773632,
+            "heapUsed": 68028176,
+            "external": 9068003,
+            "arrayBuffers": 756452
+          },
+          "memoryAfter": {
+            "rss": 287916032,
+            "heapTotal": 136773632,
+            "heapUsed": 68164920,
+            "external": 9068003,
+            "arrayBuffers": 756452
+          }
+        },
+        {
+          "durationMs": 0.16583300000002055,
+          "cpuMs": 0.291,
+          "eventLoopUtilization": 1,
+          "eventLoopDelayP95Ms": null,
+          "gc": {
+            "count": 0,
+            "durationMs": 0
+          },
+          "memoryBefore": {
+            "rss": 287916032,
+            "heapTotal": 136773632,
+            "heapUsed": 68029392,
+            "external": 9068003,
+            "arrayBuffers": 756452
+          },
+          "memoryAfter": {
+            "rss": 287916032,
+            "heapTotal": 136773632,
+            "heapUsed": 68200416,
+            "external": 9068003,
+            "arrayBuffers": 756452
+          }
+        },
+        {
+          "durationMs": 0.16170799999997598,
+          "cpuMs": 0.149,
+          "eventLoopUtilization": 1,
+          "eventLoopDelayP95Ms": null,
+          "gc": {
+            "count": 0,
+            "durationMs": 0
+          },
+          "memoryBefore": {
+            "rss": 287916032,
+            "heapTotal": 136773632,
+            "heapUsed": 68052992,
+            "external": 9068003,
+            "arrayBuffers": 756452
+          },
+          "memoryAfter": {
+            "rss": 287916032,
+            "heapTotal": 136773632,
+            "heapUsed": 68208336,
+            "external": 9068003,
+            "arrayBuffers": 756452
+          }
+        }
+      ]
+    },
+    "broadcast": {
+      "medianMs": 0.7764170000000377,
+      "measurements": [
+        {
+          "durationMs": 0.7397499999999582,
+          "cpuMs": 0.73,
+          "eventLoopUtilization": 1,
+          "eventLoopDelayP95Ms": null,
+          "gc": {
+            "count": 0,
+            "durationMs": 0
+          },
+          "memoryBefore": {
+            "rss": 287916032,
+            "heapTotal": 136773632,
+            "heapUsed": 68064440,
+            "external": 9068003,
+            "arrayBuffers": 756452
+          },
+          "memoryAfter": {
+            "rss": 287916032,
+            "heapTotal": 136773632,
+            "heapUsed": 70321328,
+            "external": 9068003,
+            "arrayBuffers": 756452
+          }
+        },
+        {
+          "durationMs": 0.7764170000000377,
+          "cpuMs": 0.765,
+          "eventLoopUtilization": 1,
+          "eventLoopDelayP95Ms": null,
+          "gc": {
+            "count": 0,
+            "durationMs": 0
+          },
+          "memoryBefore": {
+            "rss": 287916032,
+            "heapTotal": 136773632,
+            "heapUsed": 68073432,
+            "external": 9068003,
+            "arrayBuffers": 756452
+          },
+          "memoryAfter": {
+            "rss": 287916032,
+            "heapTotal": 136773632,
+            "heapUsed": 70312368,
+            "external": 9068003,
+            "arrayBuffers": 756452
+          }
+        },
+        {
+          "durationMs": 0.8798750000000837,
+          "cpuMs": 1.394,
+          "eventLoopUtilization": 1,
+          "eventLoopDelayP95Ms": null,
+          "gc": {
+            "count": 0,
+            "durationMs": 0
+          },
+          "memoryBefore": {
+            "rss": 287932416,
+            "heapTotal": 137035776,
+            "heapUsed": 68077488,
+            "external": 9068003,
+            "arrayBuffers": 756452
+          },
+          "memoryAfter": {
+            "rss": 287932416,
+            "heapTotal": 137035776,
+            "heapUsed": 70326536,
+            "external": 9068003,
+            "arrayBuffers": 756452
+          }
+        }
+      ]
+    }
+  }
+}

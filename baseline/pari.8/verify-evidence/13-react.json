@@ -1,0 +1,7 @@
+{
+  "method": "POST",
+  "path": "/api/notes/reactions/create",
+  "status": 204,
+  "location": null,
+  "body": ""
+}

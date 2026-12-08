@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "pgroongaAvailable": true,
+  "appliedMigrationCount": 366,
+  "migrateStatus": "PASS",
+  "migrateDurationMs": 1066,
+  "checkMigrationsStatus": "PASS",
+  "checkMigrationsOutput": "All migrations are clean."
+}

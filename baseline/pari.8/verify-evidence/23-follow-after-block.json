@@ -1,0 +1,14 @@
+{
+  "method": "POST",
+  "path": "/api/following/create",
+  "status": 400,
+  "location": null,
+  "body": {
+    "error": {
+      "message": "You are blocked by that user.",
+      "code": "BLOCKED",
+      "id": "c4ab57cc-4e41-45e9-bfd9-584f61e35ce0",
+      "kind": "client"
+    }
+  }
+}

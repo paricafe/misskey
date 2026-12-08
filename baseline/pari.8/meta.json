@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "branch": "baseline-pari-backend-tla",
+  "baseBranch": "pari",
+  "baseCommit": "5bb7004af8c69d219aea6ecd831453c2b7c2c609",
+  "testedRevision": "5bb7004af8c69d219aea6ecd831453c2b7c2c609",
+  "version": "2026.11.1-pari.8",
+  "nodeVersion": "v26.13.1",
+  "meilisearch": "EXCLUDED",
+  "dockerFederation": "SKIPPED (non-Docker isolated host)"
+}

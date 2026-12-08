@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "passed": true,
+  "results": [
+    {
+      "id": "NoRevokedNativeTokenCached",
+      "kind": "finding",
+      "reproduced": true,
+      "evidence": "authenticate(T1) after userTokenRegenerated returned revoked T1 while dbToken rotated to T2"
+    },
+    {
+      "id": "NoDeletedUserResurrectedInTokenCache",
+      "kind": "finding",
+      "reproduced": true,
+      "evidence": "authenticate(T1) after userChangeDeletedState returned isDeleted=false while dbDeleted=true"
+    },
+    {
+      "id": "NoStaleRedisOverwrite",
+      "kind": "finding",
+      "reproduced": true,
+      "evidence": "Cross-worker Redis dataKey became \"v0_stale\" after Worker B set(\"v1_fresh\") (versionKey=null)"
+    },
+    {
+      "id": "BlockFollowExclusion",
+      "kind": "finding",
+      "reproduced": true,
+      "evidence": "raceA: dbBlocked=true dbFollowing=true; raceB: concurrent unfollow left followersCount=-1"
+    },
+    {
+      "id": "NoRevokedWsSurvives",
+      "kind": "invariant",
+      "passed": true,
+      "evidence": "WebSocket closed=true, readyState=3"
+    }
+  ]
+}

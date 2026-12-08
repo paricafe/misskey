@@ -1,0 +1,21 @@
+{
+  "method": "POST",
+  "path": "/api/v1/apps",
+  "status": 200,
+  "location": null,
+  "body": {
+    "id": "mc_kStvCa2RG_j1K1v84D22JXVZ7TVEEuAX8I5ItuESX-M",
+    "name": "VerifyCompat",
+    "website": null,
+    "scopes": [
+      "read",
+      "write"
+    ],
+    "redirect_uris": [
+      "urn:ietf:wg:oauth:2.0:oob"
+    ],
+    "redirect_uri": "urn:ietf:wg:oauth:2.0:oob",
+    "client_id": "mc_kStvCa2RG_j1K1v84D22JXVZ7TVEEuAX8I5ItuESX-M",
+    "client_secret": "<REDACTED_CLIENT_SECRET>"
+  }
+}

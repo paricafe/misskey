@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "node": "v26.13.1",
+  "sourceRevision": "5bb7004af8",
+  "parameters": {
+    "scenario": "timeline",
+    "samples": 3,
+    "size": 1000,
+    "iterations": 50
+  },
+  "results": {
+    "pageSize": 20,
+    "medianMs": 14.104291999999987,
+    "measurements": [
+      {
+        "durationMs": 14.104291999999987,
+        "cpuMs": 11.395,
+        "eventLoopUtilization": 0.7824654369940798,
+        "eventLoopDelayP95Ms": 9.863167,
+        "gc": {
+          "count": 0,
+          "durationMs": 0
+        },
+        "memoryBefore": {
+          "rss": 287490048,
+          "heapTotal": 141492224,
+          "heapUsed": 67220776,
+          "external": 13233918,
+          "arrayBuffers": 779443
+        },
+        "memoryAfter": {
+          "rss": 287555584,
+          "heapTotal": 141492224,
+          "heapUsed": 80445336,
+          "external": 10272715,
+          "arrayBuffers": 1929809
+        }
+      },
+      {
+        "durationMs": 13.931708000000071,
+        "cpuMs": 10.783,
+        "eventLoopUtilization": 0.7668664856598589,
+        "eventLoopDelayP95Ms": null,
+        "gc": {
+          "count": 0,
+          "durationMs": 0
+        },
+        "memoryBefore": {
+          "rss": 287621120,
+          "heapTotal": 135987200,
+          "heapUsed": 67180968,
+          "external": 10272715,
+          "arrayBuffers": 756452
+        },
+        "memoryAfter": {
+          "rss": 287621120,
+          "heapTotal": 135987200,
+          "heapUsed": 80393432,
+          "external": 10249708,
+          "arrayBuffers": 1906802
+        }
+      },
+      {
+        "durationMs": 14.195666999999958,
+        "cpuMs": 11.176,
+        "eventLoopUtilization": 0.7681917777591685,
+        "eventLoopDelayP95Ms": null,
+        "gc": {
+          "count": 0,
+          "durationMs": 0
+        },
+        "memoryBefore": {
+          "rss": 287621120,
+          "heapTotal": 135987200,
+          "heapUsed": 67193872,
+          "external": 10249708,
+          "arrayBuffers": 756452
+        },
+        "memoryAfter": {
+          "rss": 287621120,
+          "heapTotal": 135987200,
+          "heapUsed": 80399304,
+          "external": 10249708,
+          "arrayBuffers": 1906802
+        }
+      }
+    ]
+  }
+}

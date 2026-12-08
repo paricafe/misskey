@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "version": "2026.11.1-pari.8",
+  "baseBranch": "pari",
+  "gates": {
+    "static": {
+      "backendEslint": "PASS",
+      "compatLint": "PASS",
+      "compatTypecheck": "PASS",
+      "spdx": "PASS",
+      "backendTscSrc": "PASS",
+      "backendTscTest": "BASELINE"
+    },
+    "migrations": {
+      "status": "PASS",
+      "appliedMigrationCount": 366,
+      "pgroongaAvailable": true
+    },
+    "mastodonCompat": {
+      "memoryMode": "PASS",
+      "postgresMode": "PASS"
+    },
+    "unit": {
+      "status": "FAIL",
+      "exitCode": 1,
+      "searchExitCode": 0,
+      "totalFiles": 152,
+      "passedFiles": 147,
+      "failedFiles": 5,
+      "failedFileList": [
+        "packages/backend/src/queue/processors/DeleteAccountProcessorService.test.ts",
+        "packages/backend/test/unit/SigninWithPasskeyApiService.ts",
+        "packages/backend/test/unit/UserFollowingService.ts",
+        "packages/backend/test/unit/entities/UserEntityService.ts",
+        "packages/backend/test/unit/misc/cache.ts"
+      ],
+      "passedTests": 1399,
+      "failedTests": 13,
+      "pendingTests": 26,
+      "meilisearch": "EXCLUDED",
+      "sqlPgroonga": "VERIFIED"
+    },
+    "e2e": {
+      "status": "FAIL",
+      "exitCode": 1,
+      "totalFiles": 35,
+      "passedFiles": 32,
+      "failedFiles": 3,
+      "failedFileList": [
+        "packages/backend/test/e2e/antennas.ts",
+        "packages/backend/test/e2e/mastodon-api.ts",
+        "packages/backend/test/e2e/users.ts"
+      ],
+      "describeBlocks": 235,
+      "passedTests": 1333,
+      "failedTests": 72,
+      "pendingTests": 2,
+      "baselineContractStatus": "PASS"
+    },
+    "openapi": {
+      "endpointCount": 443,
+      "operationCount": 467,
+      "componentSchemaCount": 70,
+      "apiJsonSha256": "bdcf5a9e9ed0557ff2212c551467e7eaac05626fa9ae70de48a94fe22c98365d"
+    },
+    "benchmarks": {
+      "streamingChannel0MedianMs": 0.17029100000002018,
+      "streamingUnsubscribedMedianMs": 0.16170799999997598,
+      "streamingBroadcastMedianMs": 0.7764170000000377,
+      "timelineMedianMs": 14.104291999999987
+    },
+    "testAudit": {
+      "totalFiles": 199,
+      "totalTests": 2259,
+      "bySuite": {
+        "src-colocated": {
+          "files": 68,
+          "tests": 355,
+          "behaviorHeavy": 6,
+          "mixed": 5,
+          "mockHeavy": 57
+        },
+        "e2e": {
+          "files": 35,
+          "tests": 813,
+          "behaviorHeavy": 34,
+          "mixed": 1,
+          "mockHeavy": 0
+        },
+        "unit": {
+          "files": 84,
+          "tests": 901,
+          "behaviorHeavy": 40,
+          "mixed": 5,
+          "mockHeavy": 39
+        },
+        "mastodon-compat": {
+          "files": 12,
+          "tests": 190,
+          "behaviorHeavy": 12,
+          "mixed": 0,
+          "mockHeavy": 0
+        }
+      }
+    },
+    "tla": {
+      "specsChecked": 2,
+      "violatedInvariants": [
+        "spec/CacheAuthInvalidation.tla:NoRevokedNativeTokenCached",
+        "spec/CacheAuthInvalidation.tla:NoDeletedUserResurrectedInTokenCache",
+        "spec/CacheAuthInvalidation.tla:NoStaleRedisOverwrite",
+        "spec/BlockFollowExclusion.tla:BlockExcludesFollowing",
+        "spec/BlockFollowExclusion.tla:FollowCounterNonNegative",
+        "spec/BlockFollowExclusion.tla:FollowCounterExact"
+      ],
+      "holdingInvariants": [
+        "spec/CacheAuthInvalidation.tla:TypeOK",
+        "spec/CacheAuthInvalidation.tla:NoRevokedWsSurvives",
+        "spec/BlockFollowExclusion.tla:TypeOK"
+      ],
+      "replayPassed": true
+    },
+    "liveVerificationSkill": {
+      "launchedAndDrainedCleanly": true,
+      "evidenceCount": 24
+    },
+    "leverProof": {
+      "behaviorMutationCaught": true,
+      "formalReplayMutationCaught": true
+    }
+  }
+}

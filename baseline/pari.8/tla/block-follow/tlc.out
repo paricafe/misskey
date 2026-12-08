@@ -1,0 +1,65 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Warning: Please run the Java VM which executes TLC with a throughput optimized garbage collector by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed -259708052644874391 with 1 worker on 10 cores with 4096MB heap and 64MB offheap memory [pid: 96840] (Mac OS X 27.2.1 aarch64, Eclipse Adoptium 25.0.5.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file ./.claude/skills/verify-backend-invariants-tla/spec/BlockFollowExclusion.tla
+Parsing file <SPEC_WORK_DIR>/Integers.tla
+Parsing file <SPEC_WORK_DIR>/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module BlockFollowExclusion
+Starting... (2026-12-08 21:22:20)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-08 21:22:20.
+Error: Invariant BlockExcludesFollowing is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ followPc = "idle"
+/\ unfollow1Pc = "idle"
+/\ unfollow2Pc = "idle"
+/\ followersCount = 1
+/\ blockPc = "idle"
+/\ dbBlocked = FALSE
+/\ dbFollowing = TRUE
+
+State 2: <BlockUnfollowStep line 44, col 5 to line 51, col 66 of module BlockFollowExclusion>
+/\ followPc = "idle"
+/\ unfollow1Pc = "idle"
+/\ unfollow2Pc = "idle"
+/\ followersCount = 0
+/\ blockPc = "unfollowed"
+/\ dbBlocked = FALSE
+/\ dbFollowing = FALSE
+
+State 3: <FollowCheckNotBlocked line 62, col 5 to line 66, col 94 of module BlockFollowExclusion>
+/\ followPc = "checked_ok"
+/\ unfollow1Pc = "idle"
+/\ unfollow2Pc = "idle"
+/\ followersCount = 0
+/\ blockPc = "unfollowed"
+/\ dbBlocked = FALSE
+/\ dbFollowing = FALSE
+
+State 4: <BlockInsertStep line 55, col 5 to line 58, col 84 of module BlockFollowExclusion>
+/\ followPc = "checked_ok"
+/\ unfollow1Pc = "idle"
+/\ unfollow2Pc = "idle"
+/\ followersCount = 0
+/\ blockPc = "done"
+/\ dbBlocked = TRUE
+/\ dbFollowing = FALSE
+
+State 5: <FollowInsertRow line 70, col 5 to line 74, col 65 of module BlockFollowExclusion>
+/\ followPc = "done"
+/\ unfollow1Pc = "idle"
+/\ unfollow2Pc = "idle"
+/\ followersCount = 1
+/\ blockPc = "done"
+/\ dbBlocked = TRUE
+/\ dbFollowing = TRUE
+
+32 states generated, 29 distinct states found, 16 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 3 and the 95th percentile is 3).
+Finished in 00s at (2026-12-08 21:22:20)
+

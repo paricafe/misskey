@@ -1,0 +1,244 @@
+{
+  "schemaVersion": 1,
+  "tool": "tlc2.TLC",
+  "javaVersion": "openjdk version \"25.0.5.1\" 2026-11-17 LTS",
+  "specs": [
+    {
+      "spec": "spec/CacheAuthInvalidation.tla",
+      "config": "spec/CacheAuthInvalidation.cfg",
+      "distinctStates": 224,
+      "statesGenerated": 549,
+      "noDeadlock": "HOLDS",
+      "invariants": [
+        {
+          "invariant": "TypeOK",
+          "status": "HOLDS",
+          "distinctStates": 224,
+          "traceLength": 0,
+          "trace": []
+        },
+        {
+          "invariant": "NoRevokedNativeTokenCached",
+          "status": "VIOLATED",
+          "distinctStates": 57,
+          "traceLength": 4,
+          "trace": [
+            {
+              "step": 1,
+              "action": "Initial predicate",
+              "state": "/\\ dbDeleted = FALSE\n/\\ tokenCache = \"T1_active\"\n/\\ wsState = \"open_T1\"\n/\\ delEv = \"none\"\n/\\ fetchPc = \"idle\"\n/\\ regenEv = \"none\"\n/\\ updPc = \"idle\"\n/\\ dbToken = \"T1\"\n/\\ redisWriteFresh = FALSE\n/\\ redisVal = \"empty\""
+            },
+            {
+              "step": 2,
+              "action": "StartLocalUserUpdate line 61, col 5 to line 65, col 112 of module CacheAuthInvalidation",
+              "state": "/\\ dbDeleted = FALSE\n/\\ tokenCache = \"T1_active\"\n/\\ wsState = \"open_T1\"\n/\\ delEv = \"none\"\n/\\ fetchPc = \"idle\"\n/\\ regenEv = \"none\"\n/\\ updPc = \"read_t1\"\n/\\ dbToken = \"T1\"\n/\\ redisWriteFresh = FALSE\n/\\ redisVal = \"empty\""
+            },
+            {
+              "step": 3,
+              "action": "RegenerateToken line 76, col 5 to line 81, col 101 of module CacheAuthInvalidation",
+              "state": "/\\ dbDeleted = FALSE\n/\\ tokenCache = \"T1_active\"\n/\\ wsState = \"open_T1\"\n/\\ delEv = \"none\"\n/\\ fetchPc = \"idle\"\n/\\ regenEv = \"pending\"\n/\\ updPc = \"read_t1\"\n/\\ dbToken = \"T2\"\n/\\ redisWriteFresh = FALSE\n/\\ redisVal = \"empty\""
+            },
+            {
+              "step": 4,
+              "action": "ProcessRegenerateEvent line 85, col 5 to line 89, col 89 of module CacheAuthInvalidation",
+              "state": "/\\ dbDeleted = FALSE\n/\\ tokenCache = \"none\"\n/\\ wsState = \"closed_revoked\"\n/\\ delEv = \"none\"\n/\\ fetchPc = \"idle\"\n/\\ regenEv = \"processed\"\n/\\ updPc = \"read_t1\"\n/\\ dbToken = \"T2\"\n/\\ redisWriteFresh = FALSE\n/\\ redisVal = \"empty\""
+            },
+            {
+              "step": 5,
+              "action": "FinishLocalUserUpdate line 69, col 5 to line 72, col 100 of module CacheAuthInvalidation",
+              "state": "/\\ dbDeleted = FALSE\n/\\ tokenCache = \"T1_active\"\n/\\ wsState = \"closed_revoked\"\n/\\ delEv = \"none\"\n/\\ fetchPc = \"idle\"\n/\\ regenEv = \"processed\"\n/\\ updPc = \"done\"\n/\\ dbToken = \"T2\"\n/\\ redisWriteFresh = FALSE\n/\\ redisVal = \"empty\""
+            }
+          ]
+        },
+        {
+          "invariant": "NoDeletedUserResurrectedInTokenCache",
+          "status": "VIOLATED",
+          "distinctStates": 66,
+          "traceLength": 4,
+          "trace": [
+            {
+              "step": 1,
+              "action": "Initial predicate",
+              "state": "/\\ dbDeleted = FALSE\n/\\ tokenCache = \"T1_active\"\n/\\ wsState = \"open_T1\"\n/\\ delEv = \"none\"\n/\\ fetchPc = \"idle\"\n/\\ regenEv = \"none\"\n/\\ updPc = \"idle\"\n/\\ dbToken = \"T1\"\n/\\ redisWriteFresh = FALSE\n/\\ redisVal = \"empty\""
+            },
+            {
+              "step": 2,
+              "action": "StartLocalUserUpdate line 61, col 5 to line 65, col 112 of module CacheAuthInvalidation",
+              "state": "/\\ dbDeleted = FALSE\n/\\ tokenCache = \"T1_active\"\n/\\ wsState = \"open_T1\"\n/\\ delEv = \"none\"\n/\\ fetchPc = \"idle\"\n/\\ regenEv = \"none\"\n/\\ updPc = \"read_t1\"\n/\\ dbToken = \"T1\"\n/\\ redisWriteFresh = FALSE\n/\\ redisVal = \"empty\""
+            },
+            {
+              "step": 3,
+              "action": "DeleteAccount line 93, col 5 to line 97, col 101 of module CacheAuthInvalidation",
+              "state": "/\\ dbDeleted = TRUE\n/\\ tokenCache = \"T1_active\"\n/\\ wsState = \"open_T1\"\n/\\ delEv = \"pending\"\n/\\ fetchPc = \"idle\"\n/\\ regenEv = \"none\"\n/\\ updPc = \"read_t1\"\n/\\ dbToken = \"T1\"\n/\\ redisWriteFresh = FALSE\n/\\ redisVal = \"empty\""
+            },
+            {
+              "step": 4,
+              "action": "ProcessDeleteEvent line 101, col 5 to line 105, col 91 of module CacheAuthInvalidation",
+              "state": "/\\ dbDeleted = TRUE\n/\\ tokenCache = \"none\"\n/\\ wsState = \"closed_revoked\"\n/\\ delEv = \"processed\"\n/\\ fetchPc = \"idle\"\n/\\ regenEv = \"none\"\n/\\ updPc = \"read_t1\"\n/\\ dbToken = \"T1\"\n/\\ redisWriteFresh = FALSE\n/\\ redisVal = \"empty\""
+            },
+            {
+              "step": 5,
+              "action": "FinishLocalUserUpdate line 69, col 5 to line 72, col 100 of module CacheAuthInvalidation",
+              "state": "/\\ dbDeleted = TRUE\n/\\ tokenCache = \"T1_active\"\n/\\ wsState = \"closed_revoked\"\n/\\ delEv = \"processed\"\n/\\ fetchPc = \"idle\"\n/\\ regenEv = \"none\"\n/\\ updPc = \"done\"\n/\\ dbToken = \"T1\"\n/\\ redisWriteFresh = FALSE\n/\\ redisVal = \"empty\""
+            }
+          ]
+        },
+        {
+          "invariant": "NoStaleRedisOverwrite",
+          "status": "VIOLATED",
+          "distinctStates": 46,
+          "traceLength": 3,
+          "trace": [
+            {
+              "step": 1,
+              "action": "Initial predicate",
+              "state": "/\\ dbDeleted = FALSE\n/\\ tokenCache = \"T1_active\"\n/\\ wsState = \"open_T1\"\n/\\ delEv = \"none\"\n/\\ fetchPc = \"idle\"\n/\\ regenEv = \"none\"\n/\\ updPc = \"idle\"\n/\\ dbToken = \"T1\"\n/\\ redisWriteFresh = FALSE\n/\\ redisVal = \"empty\""
+            },
+            {
+              "step": 2,
+              "action": "StartRedisFetch line 109, col 5 to line 112, col 110 of module CacheAuthInvalidation",
+              "state": "/\\ dbDeleted = FALSE\n/\\ tokenCache = \"T1_active\"\n/\\ wsState = \"open_T1\"\n/\\ delEv = \"none\"\n/\\ fetchPc = \"read_v0\"\n/\\ regenEv = \"none\"\n/\\ updPc = \"idle\"\n/\\ dbToken = \"T1\"\n/\\ redisWriteFresh = FALSE\n/\\ redisVal = \"empty\""
+            },
+            {
+              "step": 3,
+              "action": "RedisDirectSet line 117, col 5 to line 120, col 92 of module CacheAuthInvalidation",
+              "state": "/\\ dbDeleted = FALSE\n/\\ tokenCache = \"T1_active\"\n/\\ wsState = \"open_T1\"\n/\\ delEv = \"none\"\n/\\ fetchPc = \"read_v0\"\n/\\ regenEv = \"none\"\n/\\ updPc = \"idle\"\n/\\ dbToken = \"T1\"\n/\\ redisWriteFresh = TRUE\n/\\ redisVal = \"v1_fresh\""
+            },
+            {
+              "step": 4,
+              "action": "FinishRedisFetch line 124, col 5 to line 127, col 100 of module CacheAuthInvalidation",
+              "state": "/\\ dbDeleted = FALSE\n/\\ tokenCache = \"T1_active\"\n/\\ wsState = \"open_T1\"\n/\\ delEv = \"none\"\n/\\ fetchPc = \"done\"\n/\\ regenEv = \"none\"\n/\\ updPc = \"idle\"\n/\\ dbToken = \"T1\"\n/\\ redisWriteFresh = TRUE\n/\\ redisVal = \"v0_stale\""
+            }
+          ]
+        },
+        {
+          "invariant": "NoRevokedWsSurvives",
+          "status": "HOLDS",
+          "distinctStates": 224,
+          "traceLength": 0,
+          "trace": []
+        }
+      ]
+    },
+    {
+      "spec": "spec/BlockFollowExclusion.tla",
+      "config": "spec/BlockFollowExclusion.cfg",
+      "distinctStates": 244,
+      "statesGenerated": 555,
+      "noDeadlock": "HOLDS",
+      "invariants": [
+        {
+          "invariant": "TypeOK",
+          "status": "HOLDS",
+          "distinctStates": 244,
+          "traceLength": 0,
+          "trace": []
+        },
+        {
+          "invariant": "BlockExcludesFollowing",
+          "status": "VIOLATED",
+          "distinctStates": 29,
+          "traceLength": 4,
+          "trace": [
+            {
+              "step": 1,
+              "action": "Initial predicate",
+              "state": "/\\ followPc = \"idle\"\n/\\ unfollow1Pc = \"idle\"\n/\\ unfollow2Pc = \"idle\"\n/\\ followersCount = 1\n/\\ blockPc = \"idle\"\n/\\ dbBlocked = FALSE\n/\\ dbFollowing = TRUE"
+            },
+            {
+              "step": 2,
+              "action": "BlockUnfollowStep line 44, col 5 to line 51, col 66 of module BlockFollowExclusion",
+              "state": "/\\ followPc = \"idle\"\n/\\ unfollow1Pc = \"idle\"\n/\\ unfollow2Pc = \"idle\"\n/\\ followersCount = 0\n/\\ blockPc = \"unfollowed\"\n/\\ dbBlocked = FALSE\n/\\ dbFollowing = FALSE"
+            },
+            {
+              "step": 3,
+              "action": "FollowCheckNotBlocked line 62, col 5 to line 66, col 94 of module BlockFollowExclusion",
+              "state": "/\\ followPc = \"checked_ok\"\n/\\ unfollow1Pc = \"idle\"\n/\\ unfollow2Pc = \"idle\"\n/\\ followersCount = 0\n/\\ blockPc = \"unfollowed\"\n/\\ dbBlocked = FALSE\n/\\ dbFollowing = FALSE"
+            },
+            {
+              "step": 4,
+              "action": "BlockInsertStep line 55, col 5 to line 58, col 84 of module BlockFollowExclusion",
+              "state": "/\\ followPc = \"checked_ok\"\n/\\ unfollow1Pc = \"idle\"\n/\\ unfollow2Pc = \"idle\"\n/\\ followersCount = 0\n/\\ blockPc = \"done\"\n/\\ dbBlocked = TRUE\n/\\ dbFollowing = FALSE"
+            },
+            {
+              "step": 5,
+              "action": "FollowInsertRow line 70, col 5 to line 74, col 65 of module BlockFollowExclusion",
+              "state": "/\\ followPc = \"done\"\n/\\ unfollow1Pc = \"idle\"\n/\\ unfollow2Pc = \"idle\"\n/\\ followersCount = 1\n/\\ blockPc = \"done\"\n/\\ dbBlocked = TRUE\n/\\ dbFollowing = TRUE"
+            }
+          ]
+        },
+        {
+          "invariant": "FollowCounterNonNegative",
+          "status": "VIOLATED",
+          "distinctStates": 35,
+          "traceLength": 4,
+          "trace": [
+            {
+              "step": 1,
+              "action": "Initial predicate",
+              "state": "/\\ followPc = \"idle\"\n/\\ unfollow1Pc = \"idle\"\n/\\ unfollow2Pc = \"idle\"\n/\\ followersCount = 1\n/\\ blockPc = \"idle\"\n/\\ dbBlocked = FALSE\n/\\ dbFollowing = TRUE"
+            },
+            {
+              "step": 2,
+              "action": "Unfollow1Find line 78, col 5 to line 81, col 91 of module BlockFollowExclusion",
+              "state": "/\\ followPc = \"idle\"\n/\\ unfollow1Pc = \"found\"\n/\\ unfollow2Pc = \"idle\"\n/\\ followersCount = 1\n/\\ blockPc = \"idle\"\n/\\ dbBlocked = FALSE\n/\\ dbFollowing = TRUE"
+            },
+            {
+              "step": 3,
+              "action": "BlockUnfollowStep line 44, col 5 to line 51, col 66 of module BlockFollowExclusion",
+              "state": "/\\ followPc = \"idle\"\n/\\ unfollow1Pc = \"found\"\n/\\ unfollow2Pc = \"idle\"\n/\\ followersCount = 0\n/\\ blockPc = \"unfollowed\"\n/\\ dbBlocked = FALSE\n/\\ dbFollowing = FALSE"
+            },
+            {
+              "step": 4,
+              "action": "Unfollow1Delete line 85, col 5 to line 88, col 78 of module BlockFollowExclusion",
+              "state": "/\\ followPc = \"idle\"\n/\\ unfollow1Pc = \"deleted\"\n/\\ unfollow2Pc = \"idle\"\n/\\ followersCount = 0\n/\\ blockPc = \"unfollowed\"\n/\\ dbBlocked = FALSE\n/\\ dbFollowing = FALSE"
+            },
+            {
+              "step": 5,
+              "action": "Unfollow1Decrement line 92, col 5 to line 95, col 75 of module BlockFollowExclusion",
+              "state": "/\\ followPc = \"idle\"\n/\\ unfollow1Pc = \"done\"\n/\\ unfollow2Pc = \"idle\"\n/\\ followersCount = -1\n/\\ blockPc = \"unfollowed\"\n/\\ dbBlocked = FALSE\n/\\ dbFollowing = FALSE"
+            }
+          ]
+        },
+        {
+          "invariant": "FollowCounterExact",
+          "status": "VIOLATED",
+          "distinctStates": 66,
+          "traceLength": 5,
+          "trace": [
+            {
+              "step": 1,
+              "action": "Initial predicate",
+              "state": "/\\ followPc = \"idle\"\n/\\ unfollow1Pc = \"idle\"\n/\\ unfollow2Pc = \"idle\"\n/\\ followersCount = 1\n/\\ blockPc = \"idle\"\n/\\ dbBlocked = FALSE\n/\\ dbFollowing = TRUE"
+            },
+            {
+              "step": 2,
+              "action": "Unfollow1Find line 78, col 5 to line 81, col 91 of module BlockFollowExclusion",
+              "state": "/\\ followPc = \"idle\"\n/\\ unfollow1Pc = \"found\"\n/\\ unfollow2Pc = \"idle\"\n/\\ followersCount = 1\n/\\ blockPc = \"idle\"\n/\\ dbBlocked = FALSE\n/\\ dbFollowing = TRUE"
+            },
+            {
+              "step": 3,
+              "action": "BlockUnfollowStep line 44, col 5 to line 51, col 66 of module BlockFollowExclusion",
+              "state": "/\\ followPc = \"idle\"\n/\\ unfollow1Pc = \"found\"\n/\\ unfollow2Pc = \"idle\"\n/\\ followersCount = 0\n/\\ blockPc = \"unfollowed\"\n/\\ dbBlocked = FALSE\n/\\ dbFollowing = FALSE"
+            },
+            {
+              "step": 4,
+              "action": "BlockInsertStep line 55, col 5 to line 58, col 84 of module BlockFollowExclusion",
+              "state": "/\\ followPc = \"idle\"\n/\\ unfollow1Pc = \"found\"\n/\\ unfollow2Pc = \"idle\"\n/\\ followersCount = 0\n/\\ blockPc = \"done\"\n/\\ dbBlocked = TRUE\n/\\ dbFollowing = FALSE"
+            },
+            {
+              "step": 5,
+              "action": "Unfollow1Delete line 85, col 5 to line 88, col 78 of module BlockFollowExclusion",
+              "state": "/\\ followPc = \"idle\"\n/\\ unfollow1Pc = \"deleted\"\n/\\ unfollow2Pc = \"idle\"\n/\\ followersCount = 0\n/\\ blockPc = \"done\"\n/\\ dbBlocked = TRUE\n/\\ dbFollowing = FALSE"
+            },
+            {
+              "step": 6,
+              "action": "Unfollow1Decrement line 92, col 5 to line 95, col 75 of module BlockFollowExclusion",
+              "state": "/\\ followPc = \"idle\"\n/\\ unfollow1Pc = \"done\"\n/\\ unfollow2Pc = \"idle\"\n/\\ followersCount = -1\n/\\ blockPc = \"done\"\n/\\ dbBlocked = TRUE\n/\\ dbFollowing = FALSE"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

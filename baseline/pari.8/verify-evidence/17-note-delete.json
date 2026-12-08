@@ -1,0 +1,7 @@
+{
+  "method": "POST",
+  "path": "/api/notes/delete",
+  "status": 204,
+  "location": null,
+  "body": ""
+}

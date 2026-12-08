@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "skillPath": ".claude/skills/verify-misskey-backend/SKILL.md",
+  "runId": "pari8live",
+  "launchedAndDrainedCleanly": true,
+  "evidenceSurvivesCleanup": true,
+  "evidenceCount": 24,
+  "evidenceDir": "baseline/pari.8/verify-evidence",
+  "coveredJourneys": [
+    "admin bootstrap via setupPassword & open registration via admin/update-meta",
+    "user signup (verify_alice, verify_bob) and Bearer /api/i authentication",
+    "MiAuth gen-token + atomic single-use /api/miauth/:session/check (ok=true then ok=false)",
+    "token revocation via i/revoke-token followed by 401 enforcement",
+    "follow -> public note -> reaction -> API readback & direct PostgreSQL db-check -> WS localTimeline delivery -> delete & NO_SUCH_NOTE",
+    "Mastodon /api/v1/instance, /api/v1/apps mc_ registration, and native token rejection (401)",
+    "blocking/create teardown and subsequent following/create 400 rejection"
+  ],
+  "exclusions": [
+    "Meilisearch excluded from isolated configuration"
+  ]
+}

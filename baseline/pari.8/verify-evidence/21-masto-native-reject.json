@@ -1,0 +1,9 @@
+{
+  "method": "GET",
+  "path": "/api/v1/accounts/verify_credentials",
+  "status": 401,
+  "location": null,
+  "body": {
+    "error": "A valid compatibility access token is required"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "method": "POST",
+  "path": "/api/i/revoke-token",
+  "status": 204,
+  "location": null,
+  "body": ""
+}

@@ -1,0 +1,1494 @@
+{
+  "schemaVersion": 1,
+  "meilisearch": "EXCLUDED",
+  "sqlPgroonga": "VERIFIED",
+  "mainExitCode": 1,
+  "searchExitCode": 0,
+  "numTotalTestSuites": 498,
+  "numPassedTestSuites": 481,
+  "numFailedTestSuites": 16,
+  "numTotalTests": 1438,
+  "numPassedTests": 1399,
+  "numFailedTests": 13,
+  "numPendingTests": 26,
+  "success": false,
+  "suites": [
+    {
+      "file": "packages/backend/src/core/activitypub/ApDeliverManagerService.test.ts",
+      "status": "passed",
+      "durationMs": 7.22265625,
+      "numPassed": 6,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/activitypub/ApInboxService.test.ts",
+      "status": "passed",
+      "durationMs": 58.103271484375,
+      "numPassed": 23,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/activitypub/models/ApNoteService.test.ts",
+      "status": "passed",
+      "durationMs": 212.380859375,
+      "numPassed": 21,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/activitypub/models/ApPersonService.test.ts",
+      "status": "passed",
+      "durationMs": 105.728271484375,
+      "numPassed": 4,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/AntennaService.test.ts",
+      "status": "passed",
+      "durationMs": 1.549560546875,
+      "numPassed": 3,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/CacheService.invalidation.test.ts",
+      "status": "passed",
+      "durationMs": 105.991943359375,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/CustomEmojiService.catalog.test.ts",
+      "status": "passed",
+      "durationMs": 2.603515625,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/CustomEmojiService.prefetch.test.ts",
+      "status": "passed",
+      "durationMs": 1.515869140625,
+      "numPassed": 1,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/entities/ChatEntityService.test.ts",
+      "status": "passed",
+      "durationMs": 2.487548828125,
+      "numPassed": 3,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/entities/MetaEntityService.test.ts",
+      "status": "passed",
+      "durationMs": 2.370361328125,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/entities/NoteEntityService.batch.test.ts",
+      "status": "passed",
+      "durationMs": 2.78271484375,
+      "numPassed": 3,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/entities/NotificationEntityService.test.ts",
+      "status": "passed",
+      "durationMs": 2.229248046875,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/entities/UserEntityService.decorations.test.ts",
+      "status": "passed",
+      "durationMs": 1.18701171875,
+      "numPassed": 3,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/entities/UserEntityService.test.ts",
+      "status": "passed",
+      "durationMs": 17.323486328125,
+      "numPassed": 13,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/entities/UserListEntityService.test.ts",
+      "status": "passed",
+      "durationMs": 2.401611328125,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/FanoutTimelineService.test.ts",
+      "status": "passed",
+      "durationMs": 2.172119140625,
+      "numPassed": 4,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/NoteCreateService.perf.test.ts",
+      "status": "passed",
+      "durationMs": 2.643310546875,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/NoteCreateService.scheduled.test.ts",
+      "status": "passed",
+      "durationMs": 57.527587890625,
+      "numPassed": 6,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/NoteCreateService.silent.test.ts",
+      "status": "passed",
+      "durationMs": 4.26806640625,
+      "numPassed": 8,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/NoteDeleteService.test.ts",
+      "status": "passed",
+      "durationMs": 161.068115234375,
+      "numPassed": 3,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/NoteDraftService.test.ts",
+      "status": "passed",
+      "durationMs": 57.19287109375,
+      "numPassed": 10,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/NoteUpdateService.test.ts",
+      "status": "passed",
+      "durationMs": 654.813720703125,
+      "numPassed": 32,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/NotificationService.test.ts",
+      "status": "passed",
+      "durationMs": 3.27197265625,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/PollVoteService.test.ts",
+      "status": "passed",
+      "durationMs": 6.222900390625,
+      "numPassed": 23,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/QueueService.test.ts",
+      "status": "passed",
+      "durationMs": 1.106201171875,
+      "numPassed": 1,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/ReactionsBufferingService.test.ts",
+      "status": "passed",
+      "durationMs": 5.193603515625,
+      "numPassed": 12,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/ReactionService.test.ts",
+      "status": "passed",
+      "durationMs": 6.272705078125,
+      "numPassed": 9,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/RoleService.cache.test.ts",
+      "status": "passed",
+      "durationMs": 105.009033203125,
+      "numPassed": 1,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/core/RoleService.policy.test.ts",
+      "status": "passed",
+      "durationMs": 3.256103515625,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/misc/cache.test.ts",
+      "status": "passed",
+      "durationMs": 106.7890625,
+      "numPassed": 5,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/misc/distributed-lock.test.ts",
+      "status": "passed",
+      "durationMs": 6.087158203125,
+      "numPassed": 5,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/misc/redis-pubsub-bus.test.ts",
+      "status": "passed",
+      "durationMs": 2.3525390625,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/queue/processors/AggregateRetentionProcessorService.test.ts",
+      "status": "passed",
+      "durationMs": 3.331298828125,
+      "numPassed": 3,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/queue/processors/DeleteAccountProcessorService.test.ts",
+      "status": "failed",
+      "durationMs": 2.727783203125,
+      "numPassed": 1,
+      "numFailed": 1,
+      "numSkipped": 0,
+      "failures": [
+        {
+          "fullName": "completed account deletion invalidates the cached actor after removing its database row",
+          "status": "failed",
+          "durationMs": 2.2765840000000708,
+          "failureMessages": [
+            "TypeError: cache.onMessage is not a function\n    at Object.<anonymous> (./packages/backend/src/queue/processors/DeleteAccountProcessorService.test.ts:46:101)\n    at Object.Mock [as publishInternalEvent] (file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/spy.DDMXghXv.js:353:40)\n    at DeleteAccountProcessorService.process (./packages/backend/src/queue/processors/DeleteAccountProcessorService.ts:195:28)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at ./packages/backend/src/queue/processors/DeleteAccountProcessorService.test.ts:49:4\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/backend/src/queue/processors/DeliverProcessorService.test.ts",
+      "status": "passed",
+      "durationMs": 2.2607421875,
+      "numPassed": 3,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/queue/processors/ExportAccountDataProcessorService.test.ts",
+      "status": "passed",
+      "durationMs": 145.423583984375,
+      "numPassed": 5,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/queue/processors/ImportNotesProcessorService.test.ts",
+      "status": "passed",
+      "durationMs": 18.572265625,
+      "numPassed": 9,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/queue/processors/InboxProcessorService.test.ts",
+      "status": "passed",
+      "durationMs": 36.191650390625,
+      "numPassed": 25,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/queue/processors/PostScheduledNoteProcessorService.test.ts",
+      "status": "passed",
+      "durationMs": 3.13134765625,
+      "numPassed": 8,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/queue/QueueProcessorService.test.ts",
+      "status": "passed",
+      "durationMs": 2.411376953125,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/ActivityPubServerService.test.ts",
+      "status": "passed",
+      "durationMs": 67.68505859375,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/ApiCallService.etag.test.ts",
+      "status": "passed",
+      "durationMs": 1.294921875,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/ApiCallService.test.ts",
+      "status": "passed",
+      "durationMs": 2.4189453125,
+      "numPassed": 3,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/ApiServerService.test.ts",
+      "status": "passed",
+      "durationMs": 40.616455078125,
+      "numPassed": 1,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/AuthenticateService.test.ts",
+      "status": "passed",
+      "durationMs": 4.300537109375,
+      "numPassed": 5,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/endpoints/admin/decline-user.test.ts",
+      "status": "passed",
+      "durationMs": 10.2119140625,
+      "numPassed": 3,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/endpoints/admin/signup-approval.test.ts",
+      "status": "passed",
+      "durationMs": 14.11865234375,
+      "numPassed": 4,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/endpoints/i/import-notes.test.ts",
+      "status": "passed",
+      "durationMs": 8.465576171875,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/endpoints/notes/create.test.ts",
+      "status": "passed",
+      "durationMs": 3.033935546875,
+      "numPassed": 47,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/endpoints/notes/reactions.test.ts",
+      "status": "passed",
+      "durationMs": 13.802734375,
+      "numPassed": 1,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/endpoints/notes/search-by-tag.test.ts",
+      "status": "passed",
+      "durationMs": 17.41259765625,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/endpoints/notes/state.test.ts",
+      "status": "passed",
+      "durationMs": 15.162109375,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/endpoints/notes/unrenote.test.ts",
+      "status": "passed",
+      "durationMs": 18.599609375,
+      "numPassed": 1,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/endpoints/notes/update.test.ts",
+      "status": "passed",
+      "durationMs": 10.32421875,
+      "numPassed": 6,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/endpoints/stats.test.ts",
+      "status": "passed",
+      "durationMs": 11.73974609375,
+      "numPassed": 1,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/endpoints/users/reactions.test.ts",
+      "status": "passed",
+      "durationMs": 14.466796875,
+      "numPassed": 1,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/endpoints/users/recommendation.test.ts",
+      "status": "passed",
+      "durationMs": 8.673583984375,
+      "numPassed": 1,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/endpoints/users/report-abuse.test.ts",
+      "status": "passed",
+      "durationMs": 8.91259765625,
+      "numPassed": 1,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/endpoints/users/show.test.ts",
+      "status": "passed",
+      "durationMs": 1.072021484375,
+      "numPassed": 4,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/stream/ChannelEventBus.test.ts",
+      "status": "passed",
+      "durationMs": 1.213623046875,
+      "numPassed": 4,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/stream/channels/chat-room.test.ts",
+      "status": "passed",
+      "durationMs": 55.3466796875,
+      "numPassed": 5,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/stream/channels/role-timeline.test.ts",
+      "status": "passed",
+      "durationMs": 377.42724609375,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/stream/Connection.test.ts",
+      "status": "passed",
+      "durationMs": 2.49755859375,
+      "numPassed": 7,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/StreamingApiServerService.test.ts",
+      "status": "passed",
+      "durationMs": 1193.5546875,
+      "numPassed": 14,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/api/TokenRevocation.test.ts",
+      "status": "passed",
+      "durationMs": 62.8603515625,
+      "numPassed": 3,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/file/FileServerUtils.test.ts",
+      "status": "passed",
+      "durationMs": 10.245361328125,
+      "numPassed": 17,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/oauth/OAuth2ProviderService.test.ts",
+      "status": "passed",
+      "durationMs": 1.31787109375,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/src/server/web/HtmlTemplateService.test.ts",
+      "status": "passed",
+      "durationMs": 10.23583984375,
+      "numPassed": 3,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/AbuseReportNotificationService.ts",
+      "status": "passed",
+      "durationMs": 85.156982421875,
+      "numPassed": 15,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/activitypub.ts",
+      "status": "passed",
+      "durationMs": 1435.8837890625,
+      "numPassed": 22,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/AnnouncementService.ts",
+      "status": "passed",
+      "durationMs": 3437.052734375,
+      "numPassed": 13,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/ap-request.ts",
+      "status": "passed",
+      "durationMs": 201.068115234375,
+      "numPassed": 10,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/ApMfmService.ts",
+      "status": "passed",
+      "durationMs": 3.32275390625,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/boot/application-lifecycle.ts",
+      "status": "passed",
+      "durationMs": 59.200439453125,
+      "numPassed": 3,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/boot/cluster-shutdown.ts",
+      "status": "passed",
+      "durationMs": 1.524169921875,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/boot/common.ts",
+      "status": "passed",
+      "durationMs": 463.33447265625,
+      "numPassed": 5,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/boot/performance-preload.ts",
+      "status": "passed",
+      "durationMs": 127.28125,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/boot/process-error-handler.ts",
+      "status": "passed",
+      "durationMs": 1.33544921875,
+      "numPassed": 3,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/boot/shutdown-handler.ts",
+      "status": "passed",
+      "durationMs": 3.450439453125,
+      "numPassed": 4,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/boot/shutdown-process.ts",
+      "status": "passed",
+      "durationMs": 42.730712890625,
+      "numPassed": 1,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/boot/unix-socket.ts",
+      "status": "passed",
+      "durationMs": 153.198974609375,
+      "numPassed": 4,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/boot/worker-supervisor.ts",
+      "status": "passed",
+      "durationMs": 3263.72412109375,
+      "numPassed": 7,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/CacheService.ts",
+      "status": "passed",
+      "durationMs": 2.330322265625,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/CaptchaService.ts",
+      "status": "passed",
+      "durationMs": 4.06689453125,
+      "numPassed": 46,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/ChannelFollowingService.ts",
+      "status": "passed",
+      "durationMs": 45.902099609375,
+      "numPassed": 6,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/ChannelMutingService.ts",
+      "status": "passed",
+      "durationMs": 1140.272216796875,
+      "numPassed": 12,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/chart.ts",
+      "status": "passed",
+      "durationMs": 727.951171875,
+      "numPassed": 17,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/ClipService.ts",
+      "status": "passed",
+      "durationMs": 2.23046875,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/core/telemetry/adapters/SentryTelemetryAdapter.ts",
+      "status": "passed",
+      "durationMs": 4.408935546875,
+      "numPassed": 13,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/CustomEmojiService.ts",
+      "status": "passed",
+      "durationMs": 36.84326171875,
+      "numPassed": 42,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/DriveService.ts",
+      "status": "passed",
+      "durationMs": 3.287109375,
+      "numPassed": 3,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/entities/DriveFileEntityService.ts",
+      "status": "passed",
+      "durationMs": 23.607666015625,
+      "numPassed": 7,
+      "numFailed": 0,
+      "numSkipped": 1,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/entities/DriveFolderEntityService.ts",
+      "status": "passed",
+      "durationMs": 36.372314453125,
+      "numPassed": 4,
+      "numFailed": 0,
+      "numSkipped": 1,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/entities/NoteEntityService.ts",
+      "status": "passed",
+      "durationMs": 9.13623046875,
+      "numPassed": 15,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/entities/UserEntityService.ts",
+      "status": "failed",
+      "durationMs": 94.572998046875,
+      "numPassed": 5,
+      "numFailed": 1,
+      "numSkipped": 0,
+      "failures": [
+        {
+          "fullName": "UserEntityService pack/packMany packManyによるpreloadがある時、preloadが無い時とpackの結果が同じになるか見たい no-preload",
+          "status": "failed",
+          "durationMs": 41.8235830000001,
+          "failureMessages": [
+            "AssertionError: expected false to be true // Object.is equality\n    at ./packages/backend/test/unit/entities/UserEntityService.ts:320:32\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/backend/test/unit/extract-mentions.ts",
+      "status": "passed",
+      "durationMs": 2.1943359375,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/FetchInstanceMetadataService.ts",
+      "status": "passed",
+      "durationMs": 7.201416015625,
+      "numPassed": 9,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/FileInfoService.ts",
+      "status": "passed",
+      "durationMs": 110.69482421875,
+      "numPassed": 15,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/FlashService.ts",
+      "status": "passed",
+      "durationMs": 1130.136474609375,
+      "numPassed": 4,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/html-to-plain-text.ts",
+      "status": "passed",
+      "durationMs": 71.80712890625,
+      "numPassed": 28,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/logging/BootstrapConsoleBackend.ts",
+      "status": "passed",
+      "durationMs": 1.152099609375,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/logging/JsonConsoleBackend.ts",
+      "status": "passed",
+      "durationMs": 3.318359375,
+      "numPassed": 5,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/logging/Logger.ts",
+      "status": "passed",
+      "durationMs": 3.1796875,
+      "numPassed": 12,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/logging/logging-runtime.ts",
+      "status": "passed",
+      "durationMs": 1.412841796875,
+      "numPassed": 3,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/logging/LogManager.ts",
+      "status": "passed",
+      "durationMs": 6.161865234375,
+      "numPassed": 25,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/logging/LogNormalizer.ts",
+      "status": "passed",
+      "durationMs": 4.12353515625,
+      "numPassed": 12,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/logging/NestLogger.ts",
+      "status": "passed",
+      "durationMs": 3.32666015625,
+      "numPassed": 10,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/logging/PrettyConsoleBackend.ts",
+      "status": "passed",
+      "durationMs": 3.4130859375,
+      "numPassed": 13,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/MetaService.ts",
+      "status": "passed",
+      "durationMs": 1.995361328125,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/MfmService.ts",
+      "status": "passed",
+      "durationMs": 4.46435546875,
+      "numPassed": 27,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/misc/cache.ts",
+      "status": "failed",
+      "durationMs": 1601.326904296875,
+      "numPassed": 50,
+      "numFailed": 4,
+      "numSkipped": 0,
+      "failures": [
+        {
+          "fullName": "misc:RedisKVCache deduplicates misses per key while different keys load in parallel",
+          "status": "failed",
+          "durationMs": 55.01520800000001,
+          "failureMessages": [
+            "AssertionError: expected \"vi.fn()\" to be called 2 times, but got 4 times\n    at ./packages/backend/test/unit/misc/cache.ts:58:27\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "misc:RedisKVCache retries after a shared Redis read fails",
+          "status": "failed",
+          "durationMs": 53.329375,
+          "failureMessages": [
+            "AssertionError: expected \"vi.fn()\" to be called 2 times, but got 4 times\n    at ./packages/backend/test/unit/misc/cache.ts:106:27\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "misc:RedisKVCache preserves null as a cached value",
+          "status": "failed",
+          "durationMs": 0.7765419999999779,
+          "failureMessages": [
+            "AssertionError: expected \"vi.fn()\" to be called once, but got 3 times\n    at ./packages/backend/test/unit/misc/cache.ts:116:27\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "misc:RedisSingleCache deduplicates concurrent cache misses",
+          "status": "failed",
+          "durationMs": 54.17958299999998,
+          "failureMessages": [
+            "AssertionError: expected \"vi.fn()\" to be called once, but got 3 times\n    at ./packages/backend/test/unit/misc/cache.ts:210:27\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/backend/test/unit/misc/check-word-mute.ts",
+      "status": "passed",
+      "durationMs": 3.079345703125,
+      "numPassed": 13,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/misc/correct-filename.ts",
+      "status": "passed",
+      "durationMs": 1.072509765625,
+      "numPassed": 13,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/misc/extract-urls-for-keyword-check.ts",
+      "status": "passed",
+      "durationMs": 10.15380859375,
+      "numPassed": 12,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/misc/gen-identicon.ts",
+      "status": "passed",
+      "durationMs": 563.55712890625,
+      "numPassed": 7,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/misc/hpagent-proxy.ts",
+      "status": "passed",
+      "durationMs": 0.801513671875,
+      "numPassed": 3,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/misc/id.ts",
+      "status": "passed",
+      "durationMs": 2.191650390625,
+      "numPassed": 6,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/misc/is-renote.ts",
+      "status": "passed",
+      "durationMs": 1.078857421875,
+      "numPassed": 7,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/misc/loader.ts",
+      "status": "passed",
+      "durationMs": 1.095947265625,
+      "numPassed": 5,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/misc/others.ts",
+      "status": "passed",
+      "durationMs": 1.09326171875,
+      "numPassed": 3,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/misc/parse-untrusted-html.ts",
+      "status": "passed",
+      "durationMs": 161.90185546875,
+      "numPassed": 16,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/misc/promise-tracker.ts",
+      "status": "passed",
+      "durationMs": 1.19970703125,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/misc/safe-decode-uri-component.ts",
+      "status": "passed",
+      "durationMs": 1.10302734375,
+      "numPassed": 4,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/misc/should-count-renote.ts",
+      "status": "passed",
+      "durationMs": 1.05615234375,
+      "numPassed": 3,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/misc/should-hide-note-by-time.ts",
+      "status": "passed",
+      "durationMs": 3.098388671875,
+      "numPassed": 17,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/misc/should-require-follow-approval-by-account-age.ts",
+      "status": "passed",
+      "durationMs": 2.0849609375,
+      "numPassed": 6,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/misc/ulid.ts",
+      "status": "passed",
+      "durationMs": 2.108154296875,
+      "numPassed": 4,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/misc/zip.ts",
+      "status": "passed",
+      "durationMs": 530.128662109375,
+      "numPassed": 16,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/note-counter-mutations.ts",
+      "status": "passed",
+      "durationMs": 2.144775390625,
+      "numPassed": 6,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/NoteCreateService.ts",
+      "status": "passed",
+      "durationMs": 1.0791015625,
+      "numPassed": 7,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/notes-polls-recommendation.ts",
+      "status": "passed",
+      "durationMs": 9.083251953125,
+      "numPassed": 1,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/notes-update.ts",
+      "status": "passed",
+      "durationMs": 10.059814453125,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/queue/processors/CheckModeratorsActivityProcessorService.ts",
+      "status": "passed",
+      "durationMs": 71.397216796875,
+      "numPassed": 12,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/queue/processors/CleanRemoteNotesProcessorService.ts",
+      "status": "passed",
+      "durationMs": 956.103515625,
+      "numPassed": 43,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/queue/queue-job-runner.ts",
+      "status": "passed",
+      "durationMs": 1.267822265625,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/ReactionService.ts",
+      "status": "passed",
+      "durationMs": 4.9052734375,
+      "numPassed": 25,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/RelayService.ts",
+      "status": "passed",
+      "durationMs": 56.616943359375,
+      "numPassed": 4,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/RoleService.ts",
+      "status": "passed",
+      "durationMs": 12863.454833984375,
+      "numPassed": 49,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/S3Service.ts",
+      "status": "passed",
+      "durationMs": 7.81689453125,
+      "numPassed": 4,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/SearchService.ts",
+      "status": "passed",
+      "durationMs": 743.8505859375,
+      "numPassed": 56,
+      "numFailed": 0,
+      "numSkipped": 16,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/SensitiveMediaDetectionService.ts",
+      "status": "passed",
+      "durationMs": 2.359375,
+      "numPassed": 9,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/server/api/endpoints/fetch-rss.ts",
+      "status": "passed",
+      "durationMs": 12.092041015625,
+      "numPassed": 16,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/server/ApiCallService.ts",
+      "status": "passed",
+      "durationMs": 3.066162109375,
+      "numPassed": 1,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/server/FileServerService.ts",
+      "status": "passed",
+      "durationMs": 94.13623046875,
+      "numPassed": 40,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/server/http-access-log.ts",
+      "status": "passed",
+      "durationMs": 35.582275390625,
+      "numPassed": 11,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/SigninWithPasskeyApiService.ts",
+      "status": "failed",
+      "durationMs": 19.55615234375,
+      "numPassed": 4,
+      "numFailed": 2,
+      "numSkipped": 0,
+      "failures": [
+        {
+          "fullName": "SigninWithPasskeyApiService Try Passkey Auth Should Success",
+          "status": "failed",
+          "durationMs": 3.6879169999999704,
+          "failureMessages": [
+            "AssertionError: expected undefined to be defined\n    at ./packages/backend/test/unit/SigninWithPasskeyApiService.ts:146:45\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "SigninWithPasskeyApiService Try Passkey Auth Should return 403 When The user not Enabled Passwordless login",
+          "status": "failed",
+          "durationMs": 3.556250000000091,
+          "failureMessages": [
+            "AssertionError: expected '5d1c0b3e-8f2a-4c6d-9e7b-3a4f1b2c8d90' to strictly equal '2d84773e-f7b7-4d0b-8f72-bb69b584c912'\n    at ./packages/backend/test/unit/SigninWithPasskeyApiService.ts:185:40\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/backend/test/unit/SystemWebhookService.ts",
+      "status": "passed",
+      "durationMs": 6817.699951171875,
+      "numPassed": 21,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/telemetry-registry.ts",
+      "status": "passed",
+      "durationMs": 5.48583984375,
+      "numPassed": 6,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/UserFollowingService.ts",
+      "status": "failed",
+      "durationMs": 19.98486328125,
+      "numPassed": 7,
+      "numFailed": 5,
+      "numSkipped": 0,
+      "failures": [
+        {
+          "fullName": "Undo / Reject が元の Follow アクティビティの ID を参照する フォロー関係の成立 ローカル → リモートのフォローリクエストが承認されたとき、送信した Follow の ID を保存する",
+          "status": "failed",
+          "durationMs": 2.7463750000000573,
+          "failureMessages": [
+            "TypeError: Cannot read properties of undefined (reading 'catch')\n    at UserFollowingService.insertFollowingDoc (./packages/backend/src/core/UserFollowingService.ts:260:66)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at UserFollowingService.acceptFollowRequest (./packages/backend/src/core/UserFollowingService.ts:574:3)\n    at ./packages/backend/test/unit/UserFollowingService.ts:172:4\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "Undo / Reject が元の Follow アクティビティの ID を参照する フォロー関係の成立 リモート → ローカルのフォローリクエストを承認したとき、受信した Follow の ID を保存する",
+          "status": "failed",
+          "durationMs": 0.9310830000000578,
+          "failureMessages": [
+            "TypeError: Cannot read properties of undefined (reading 'catch')\n    at UserFollowingService.insertFollowingDoc (./packages/backend/src/core/UserFollowingService.ts:260:66)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at UserFollowingService.acceptFollowRequest (./packages/backend/src/core/UserFollowingService.ts:574:3)\n    at ./packages/backend/test/unit/UserFollowingService.ts:180:4\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "Undo / Reject が元の Follow アクティビティの ID を参照する フォロー解除 リモートユーザーのフォローを解除したときの Undo は、送信した Follow の ID を参照する",
+          "status": "failed",
+          "durationMs": 0.8922919999999976,
+          "failureMessages": [
+            "TypeError: Cannot read properties of undefined (reading 'catch')\n    at UserFollowingService.unfollow (./packages/backend/src/core/UserFollowingService.ts:368:66)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at ./packages/backend/test/unit/UserFollowingService.ts:205:4\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "Undo / Reject が元の Follow アクティビティの ID を参照する フォロー解除 Follow の ID が保存されていないフォロー関係では、従来の ID にフォールバックする",
+          "status": "failed",
+          "durationMs": 0.893833000000086,
+          "failureMessages": [
+            "TypeError: Cannot read properties of undefined (reading 'catch')\n    at UserFollowingService.unfollow (./packages/backend/src/core/UserFollowingService.ts:368:66)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at ./packages/backend/test/unit/UserFollowingService.ts:218:4\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "Undo / Reject が元の Follow アクティビティの ID を参照する フォロー解除 リモートユーザーからのフォロー関係を解除したときの Reject は、受信した Follow の ID を参照する",
+          "status": "failed",
+          "durationMs": 0.860541000000012,
+          "failureMessages": [
+            "TypeError: Cannot read properties of undefined (reading 'catch')\n    at UserFollowingService.unfollow (./packages/backend/src/core/UserFollowingService.ts:368:66)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at ./packages/backend/test/unit/UserFollowingService.ts:229:4\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/backend/test/unit/UserSearchService.ts",
+      "status": "passed",
+      "durationMs": 106.76025390625,
+      "numPassed": 9,
+      "numFailed": 0,
+      "numSkipped": 8,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/UserWebhookService.ts",
+      "status": "passed",
+      "durationMs": 1317.62451171875,
+      "numPassed": 11,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/unit/WebhookTestService.ts",
+      "status": "passed",
+      "durationMs": 35.7607421875,
+      "numPassed": 11,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    }
+  ]
+}

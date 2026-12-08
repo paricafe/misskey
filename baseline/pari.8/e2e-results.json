@@ -1,0 +1,910 @@
+{
+  "schemaVersion": 1,
+  "meilisearch": "EXCLUDED",
+  "exitCode": 1,
+  "durationMs": 296182,
+  "numTotalTestSuites": 235,
+  "numPassedTestSuites": 228,
+  "numFailedTestSuites": 7,
+  "numTotalTests": 1427,
+  "numPassedTests": 1333,
+  "numFailedTests": 72,
+  "numPendingTests": 2,
+  "success": false,
+  "suites": [
+    {
+      "file": "packages/backend/test/e2e/2fa.ts",
+      "status": "passed",
+      "durationMs": 641.7353515625,
+      "numPassed": 7,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/announcements.ts",
+      "status": "passed",
+      "durationMs": 12.229736328125,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/antennas.ts",
+      "status": "failed",
+      "durationMs": 777.992431640625,
+      "numPassed": 87,
+      "numFailed": 1,
+      "numSkipped": 5,
+      "failures": [
+        {
+          "fullName": "アンテナ のノート が取得できること（削除ユーザーのノートも含まれる）",
+          "status": "failed",
+          "durationMs": 6.065583000000061,
+          "failureMessages": [
+            "TypeError: Cannot read properties of undefined (reading 'id')\n    at ./packages/backend/test/e2e/antennas.ts:717:29\n    at Array.map (<anonymous>)\n    at ./packages/backend/test/e2e/antennas.ts:715:55\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/backend/test/e2e/api-visibility.ts",
+      "status": "passed",
+      "durationMs": 165.576171875,
+      "numPassed": 78,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/api.ts",
+      "status": "passed",
+      "durationMs": 72.325439453125,
+      "numPassed": 20,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/baseline-contract.ts",
+      "status": "passed",
+      "durationMs": 220.113525390625,
+      "numPassed": 5,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/block.ts",
+      "status": "passed",
+      "durationMs": 100.482421875,
+      "numPassed": 6,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/channel.ts",
+      "status": "passed",
+      "durationMs": 2.410400390625,
+      "numPassed": 1,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/clips.ts",
+      "status": "passed",
+      "durationMs": 640.370361328125,
+      "numPassed": 97,
+      "numFailed": 0,
+      "numSkipped": 2,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/drive.ts",
+      "status": "passed",
+      "durationMs": 439.150390625,
+      "numPassed": 5,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/endpoints.ts",
+      "status": "passed",
+      "durationMs": 668.587890625,
+      "numPassed": 94,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/exports.ts",
+      "status": "passed",
+      "durationMs": 639.036376953125,
+      "numPassed": 5,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/federation-consistency.ts",
+      "status": "passed",
+      "durationMs": 365.83349609375,
+      "numPassed": 6,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/fetch-resource.ts",
+      "status": "passed",
+      "durationMs": 178.44287109375,
+      "numPassed": 84,
+      "numFailed": 0,
+      "numSkipped": 4,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/fetch-validate-ap-deny.ts",
+      "status": "passed",
+      "durationMs": 36.60302734375,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/ff-visibility.ts",
+      "status": "passed",
+      "durationMs": 239.492919921875,
+      "numPassed": 20,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/follow-approval.ts",
+      "status": "passed",
+      "durationMs": 2467.37841796875,
+      "numPassed": 18,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/mastodon-api.ts",
+      "status": "failed",
+      "durationMs": 1490.259033203125,
+      "numPassed": 13,
+      "numFailed": 1,
+      "numSkipped": 0,
+      "failures": [
+        {
+          "fullName": "Mastodon gateway against real Misskey HTTP and streaming APIs follows, bookmarks and favourites use native state without replacing an emoji",
+          "status": "failed",
+          "durationMs": 76.25216600000022,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\nfalse !== true\n\n    at ./packages/backend/test/e2e/mastodon-api.ts:192:96\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/backend/test/e2e/move.ts",
+      "status": "passed",
+      "durationMs": 10575.207763671875,
+      "numPassed": 62,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/mute.ts",
+      "status": "passed",
+      "durationMs": 3324.9892578125,
+      "numPassed": 19,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/nodeinfo.ts",
+      "status": "passed",
+      "durationMs": 58.728515625,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/note-edit.ts",
+      "status": "passed",
+      "durationMs": 73.30322265625,
+      "numPassed": 5,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/note-notify.ts",
+      "status": "passed",
+      "durationMs": 170.53466796875,
+      "numPassed": 8,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/note.ts",
+      "status": "passed",
+      "durationMs": 1135.217529296875,
+      "numPassed": 58,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/oauth.ts",
+      "status": "passed",
+      "durationMs": 238.484619140625,
+      "numPassed": 52,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/renote-mute.ts",
+      "status": "passed",
+      "durationMs": 3358.499267578125,
+      "numPassed": 7,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/reversi-game.ts",
+      "status": "passed",
+      "durationMs": 5.9150390625,
+      "numPassed": 1,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/streaming.ts",
+      "status": "passed",
+      "durationMs": 81124.12109375,
+      "numPassed": 62,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/synalio/abuse-report.ts",
+      "status": "passed",
+      "durationMs": 27243.818359375,
+      "numPassed": 8,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/synalio/user-create.ts",
+      "status": "passed",
+      "durationMs": 8094.183837890625,
+      "numPassed": 3,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/thread-mute.ts",
+      "status": "passed",
+      "durationMs": 44.970947265625,
+      "numPassed": 2,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/timelines.ts",
+      "status": "passed",
+      "durationMs": 92874.88916015625,
+      "numPassed": 378,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/user-notes.ts",
+      "status": "passed",
+      "durationMs": 15.742919921875,
+      "numPassed": 1,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    },
+    {
+      "file": "packages/backend/test/e2e/users.ts",
+      "status": "failed",
+      "durationMs": 1495.08935546875,
+      "numPassed": 110,
+      "numFailed": 70,
+      "numSkipped": 11,
+      "failures": [
+        {
+          "fullName": "ユーザー を読み取ることができること（自分）、キーが過不足なく入っていること。",
+          "status": "failed",
+          "durationMs": 10.775166999999783,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:397:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 8.348459000000275,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { name: null }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.927958999999646,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { name: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.724874999999884,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { name: 'x' }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.927415999999994,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { name: 'My name' }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.957292000000052,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { description: null }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.9095830000001115,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: {\n  description: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'\n}\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.54016700000011,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { description: 'x' }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 10.187832999999955,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { description: 'My description' }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.30633300000045,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { followedMessage: null }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 6.825417000000016,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { followedMessage: 'Thank you' }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.213500000000295,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { location: null }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 6.815540999999939,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { location: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 6.880875000000287,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { location: 'x' }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 6.984166999999616,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { location: 'My location' }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 6.909874999999829,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { birthday: '0000-00-00' }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.565540999999939,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { birthday: '9999-99-99' }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.277208999999857,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { lang: 'en-US' }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.220666999999594,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { fields: [] }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.701915999999983,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { fields: [ { name: 'x', value: 'x' } ] }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.7906669999997575,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: {\n  fields: [\n    {\n      name: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',\n      value: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'\n    }\n  ]\n}\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 10.950792000000092,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: {\n  fields: [\n    { name: 'x', value: 'y' },\n    { name: 'x', value: 'y' },\n    { name: 'x', value: 'y' },\n    { name: 'x', value: 'y' },\n    { name: 'x', value: 'y' },\n    { name: 'x', value: 'y' },\n    { name: 'x', value: 'y' },\n    { name: 'x', value: 'y' },\n    { name: 'x', value: 'y' },\n    { name: 'x', value: 'y' },\n    { name: 'x', value: 'y' },\n    { name: 'x', value: 'y' },\n    { name: 'x', value: 'y' },\n    { name: 'x', value: 'y' },\n    { name: 'x', value: 'y' },\n    { name: 'x', value: 'y' }\n  ]\n}\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 8.104874999999993,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { isLocked: true }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.949624999999742,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { isLocked: false }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 8.04300000000012,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { isExplorable: false }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.40258300000005,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { isExplorable: true }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 8.45620800000006,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { hideOnlineStatus: true }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.470833000000312,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { hideOnlineStatus: false }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.890208000000257,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { publicReactions: false }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.804374999999709,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { publicReactions: true }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.969916999999896,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { autoAcceptFollowed: true }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.619666999999936,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { autoAcceptFollowed: false }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.74737499999992,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { noCrawle: true }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.818458999999621,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { noCrawle: false }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 13.599832999999762,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { preventAiLearning: false }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.442791999999827,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { preventAiLearning: true }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.813125000000127,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { isBot: true }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.384625000000142,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { isBot: false }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.640875000000051,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { isCat: true }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.9429589999999735,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { isCat: false }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 8.064916999999696,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { injectFeaturedNote: true }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.5678750000001855,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { injectFeaturedNote: false }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.414875000000393,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { receiveAnnouncementEmail: true }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.514250000000175,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { receiveAnnouncementEmail: false }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 8.113749999999982,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { alwaysMarkNsfw: true }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: true,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.485874999999851,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { alwaysMarkNsfw: false }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 11.269792000000052,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { autoSensitive: true }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.9895839999999225,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { autoSensitive: false }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.736583999999766,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { followingVisibility: 'private' }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 8.012458000000152,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { followingVisibility: 'followers' }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.447165999999925,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { followingVisibility: 'public' }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.551167000000078,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { followersVisibility: 'private' }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.174750000000131,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { followersVisibility: 'followers' }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.739334000000326,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { followersVisibility: 'public' }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.995582999999897,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: {\n  mutedWords: [\n    [ 'xxxxx' ], [ 'xxxxx' ],\n    [ 'xxxxx' ], [ 'xxxxx' ],\n    [ 'xxxxx' ], [ 'xxxxx' ],\n    [ 'xxxxx' ], [ 'xxxxx' ],\n    [ 'xxxxx' ], [ 'xxxxx' ],\n    [ 'xxxxx' ], [ 'xxxxx' ],\n    [ 'xxxxx' ], [ 'xxxxx' ],\n    [ 'xxxxx' ], [ 'xxxxx' ],\n    [ 'xxxxx' ], [ 'xxxxx' ],\n    [ 'xxxxx' ]\n  ]\n}\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 8.121499999999742,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: {\n  mutedWords: [\n    [\n      'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'\n    ]\n  ]\n}\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.270375000000058,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { mutedWords: [] }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.444416999999703,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { mutedInstances: [ 'xxxx.xxxxx' ] }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.566457999999784,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { mutedInstances: [] }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 10.638500000000022,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { notificationRecieveConfig: { mention: { type: 'following' } } }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 8.035624999999982,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { notificationRecieveConfig: {} }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.940292000000227,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: {\n  emailNotificationTypes: [ 'mention', 'reply', 'quote', 'follow', 'receiveFollowRequest' ]\n}\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる($#)",
+          "status": "failed",
+          "durationMs": 7.904167000000143,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { emailNotificationTypes: [] }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:466:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる(Avatar)",
+          "status": "failed",
+          "durationMs": 25.475792000000183,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { avatarId: 'auib0ounh81f02gy' }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:481:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる(Banner)",
+          "status": "failed",
+          "durationMs": 19.914291999999932,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: { bannerId: 'auib0ov9h81f02gz' }\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [],\n    pinnedNotes: [],\n    pinnedPage: null,\n    pinnedPageId: null,\n    policies: {\n\n    at ./packages/backend/test/e2e/users.ts:506:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を書き換えることができる(ピン止めノート)",
+          "status": "failed",
+          "durationMs": 9.215749999999844,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [\n      'auib0nieh81f029w'\n    ],\n    pinnedNotes: [\n      {\n\n    at ./packages/backend/test/e2e/users.ts:523:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を取得することができる（ID指定で自分自身を）",
+          "status": "failed",
+          "durationMs": 6.871208000000024,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [\n      'auib0nieh81f029w'\n    ],\n    pinnedNotes: [\n      {\n\n    at ./packages/backend/test/e2e/users.ts:589:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー を取得することができる（@指定で自分自身を）",
+          "status": "failed",
+          "durationMs": 6.53879199999983,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n... Skipped lines\n\n  {\n    achievements: [],\n    alsoKnownAs: null,\n    alwaysMarkNsfw: false,\n    approved: true,\n...\n    onlineStatus: 'unknown',\n+   pendingReceivedFollowRequestsCount: 0,\n    pinnedNoteIds: [\n      'auib0nieh81f029w'\n    ],\n    pinnedNotes: [\n      {\n\n    at ./packages/backend/test/e2e/users.ts:589:10\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー をハッシュタグ指定で取得することができ、結果に削除済ユーザーが含まれる",
+          "status": "failed",
+          "durationMs": 5.3417090000002645,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: {\n  error: {\n    message: \u001b[32m'Your account has been deleted.'\u001b[39m,\n    code: \u001b[32m'YOUR_ACCOUNT_DELETED'\u001b[39m,\n    id: \u001b[32m'c4a1d6f2-9b83-4c7e-8a21-5f9e3d2b7a10'\u001b[39m,\n    kind: \u001b[32m'permission'\u001b[39m\n  }\n}\n\n403 !== 200\n\n    at successfulApiCall (./packages/backend/test/utils.ts:60:9)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at ./packages/backend/test/e2e/users.ts:816:4\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        },
+        {
+          "fullName": "ユーザー をハッシュタグ指定で取得することができ、結果に削除済(byAdmin)ユーザーが含まれる",
+          "status": "failed",
+          "durationMs": 4.2375419999998485,
+          "failureMessages": [
+            "AssertionError [ERR_ASSERTION]: {\n  error: {\n    message: \u001b[32m'Your account has been deleted.'\u001b[39m,\n    code: \u001b[32m'YOUR_ACCOUNT_DELETED'\u001b[39m,\n    id: \u001b[32m'c4a1d6f2-9b83-4c7e-8a21-5f9e3d2b7a10'\u001b[39m,\n    kind: \u001b[32m'permission'\u001b[39m\n  }\n}\n\n403 !== 200\n\n    at successfulApiCall (./packages/backend/test/utils.ts:60:9)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at ./packages/backend/test/e2e/users.ts:816:4\n    at async file://./node_modules/.pnpm/vitest@5.1.0_@opentelemetry+api@1.10.0_@types+node@26.6.6_@vitest+browser-playwright@5._040f722308b2a149be45ecf3b5cb4cc2/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:20"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/backend/test/e2e/well-known.ts",
+      "status": "passed",
+      "durationMs": 3.4306640625,
+      "numPassed": 5,
+      "numFailed": 0,
+      "numSkipped": 0,
+      "failures": []
+    }
+  ]
+}

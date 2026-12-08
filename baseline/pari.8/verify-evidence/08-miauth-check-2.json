@@ -1,0 +1,9 @@
+{
+  "method": "POST",
+  "path": "/api/miauth/verify-sess-1/check",
+  "status": 200,
+  "location": null,
+  "body": {
+    "ok": false
+  }
+}

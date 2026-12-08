@@ -1,0 +1,7 @@
+{
+  "method": "POST",
+  "path": "/api/admin/update-meta",
+  "status": 204,
+  "location": null,
+  "body": ""
+}

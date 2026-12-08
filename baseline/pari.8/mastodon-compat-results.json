@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "memoryMode": {
+    "status": "PASS",
+    "durationMs": 2872,
+    "summary": {
+      "tests": 190,
+      "suites": 0,
+      "pass": 179,
+      "fail": 0,
+      "skipped": 11
+    }
+  },
+  "postgresMode": {
+    "status": "PASS",
+    "durationMs": 3018,
+    "summary": {
+      "tests": 190,
+      "suites": 0,
+      "pass": 190,
+      "fail": 0,
+      "skipped": 0
+    }
+  }
+}

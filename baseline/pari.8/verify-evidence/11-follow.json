@@ -1,0 +1,21 @@
+{
+  "method": "POST",
+  "path": "/api/following/create",
+  "status": 200,
+  "location": null,
+  "body": {
+    "id": "auiat7sxufr50005",
+    "name": null,
+    "username": "verify_alice",
+    "host": null,
+    "avatarUrl": "http://127.0.0.1:19202/identicon/verify_alice@127.0.0.1:19202",
+    "avatarBlurhash": null,
+    "avatarDecorations": [],
+    "isBot": false,
+    "isCat": false,
+    "approved": true,
+    "emojis": {},
+    "onlineStatus": "unknown",
+    "badgeRoles": []
+  }
+}

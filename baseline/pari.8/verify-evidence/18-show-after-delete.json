@@ -1,0 +1,14 @@
+{
+  "method": "POST",
+  "path": "/api/notes/show",
+  "status": 400,
+  "location": null,
+  "body": {
+    "error": {
+      "message": "No such note.",
+      "code": "NO_SUCH_NOTE",
+      "id": "24fcbfc6-2e37-42b6-8388-c29b3861a08d",
+      "kind": "client"
+    }
+  }
+}
