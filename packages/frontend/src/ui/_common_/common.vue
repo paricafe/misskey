@@ -5,10 +5,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <Transition
-	:enterActiveClass="prefer.s.animation ? $style.transition_menuDrawerBg_enterActive : ''"
-	:leaveActiveClass="prefer.s.animation ? $style.transition_menuDrawerBg_leaveActive : ''"
-	:enterFromClass="prefer.s.animation ? $style.transition_menuDrawerBg_enterFrom : ''"
-	:leaveToClass="prefer.s.animation ? $style.transition_menuDrawerBg_leaveTo : ''"
+	:enterActiveClass="prefer.r.animation.value ? $style.transition_menuDrawerBg_enterActive : ''"
+	:leaveActiveClass="prefer.r.animation.value ? $style.transition_menuDrawerBg_leaveActive : ''"
+	:enterFromClass="prefer.r.animation.value ? $style.transition_menuDrawerBg_enterFrom : ''"
+	:leaveToClass="prefer.r.animation.value ? $style.transition_menuDrawerBg_leaveTo : ''"
 >
 	<div
 		v-if="drawerMenuShowing"
@@ -20,10 +20,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 </Transition>
 
 <Transition
-	:enterActiveClass="prefer.s.animation ? $style.transition_menuDrawer_enterActive : ''"
-	:leaveActiveClass="prefer.s.animation ? $style.transition_menuDrawer_leaveActive : ''"
-	:enterFromClass="prefer.s.animation ? $style.transition_menuDrawer_enterFrom : ''"
-	:leaveToClass="prefer.s.animation ? $style.transition_menuDrawer_leaveTo : ''"
+	:enterActiveClass="prefer.r.animation.value ? $style.transition_menuDrawer_enterActive : ''"
+	:leaveActiveClass="prefer.r.animation.value ? $style.transition_menuDrawer_leaveActive : ''"
+	:enterFromClass="prefer.r.animation.value ? $style.transition_menuDrawer_enterFrom : ''"
+	:leaveToClass="prefer.r.animation.value ? $style.transition_menuDrawer_leaveTo : ''"
 >
 	<div v-if="drawerMenuShowing" :class="$style.menuDrawer">
 		<XNavbar style="height: 100%;" :asDrawer="true" :showWidgetButton="false"/>
@@ -31,10 +31,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 </Transition>
 
 <Transition
-	:enterActiveClass="prefer.s.animation ? $style.transition_widgetsDrawerBg_enterActive : ''"
-	:leaveActiveClass="prefer.s.animation ? $style.transition_widgetsDrawerBg_leaveActive : ''"
-	:enterFromClass="prefer.s.animation ? $style.transition_widgetsDrawerBg_enterFrom : ''"
-	:leaveToClass="prefer.s.animation ? $style.transition_widgetsDrawerBg_leaveTo : ''"
+	:enterActiveClass="prefer.r.animation.value ? $style.transition_widgetsDrawerBg_enterActive : ''"
+	:leaveActiveClass="prefer.r.animation.value ? $style.transition_widgetsDrawerBg_leaveActive : ''"
+	:enterFromClass="prefer.r.animation.value ? $style.transition_widgetsDrawerBg_enterFrom : ''"
+	:leaveToClass="prefer.r.animation.value ? $style.transition_widgetsDrawerBg_leaveTo : ''"
 >
 	<div
 		v-if="widgetsShowing"
@@ -46,10 +46,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 </Transition>
 
 <Transition
-	:enterActiveClass="prefer.s.animation ? $style.transition_widgetsDrawer_enterActive : ''"
-	:leaveActiveClass="prefer.s.animation ? $style.transition_widgetsDrawer_leaveActive : ''"
-	:enterFromClass="prefer.s.animation ? $style.transition_widgetsDrawer_enterFrom : ''"
-	:leaveToClass="prefer.s.animation ? $style.transition_widgetsDrawer_leaveTo : ''"
+	:enterActiveClass="prefer.r.animation.value ? $style.transition_widgetsDrawer_enterActive : ''"
+	:leaveActiveClass="prefer.r.animation.value ? $style.transition_widgetsDrawer_leaveActive : ''"
+	:enterFromClass="prefer.r.animation.value ? $style.transition_widgetsDrawer_enterFrom : ''"
+	:leaveToClass="prefer.r.animation.value ? $style.transition_widgetsDrawer_leaveTo : ''"
 >
 	<div v-if="widgetsShowing" :class="$style.widgetsDrawer">
 		<button class="_button" :class="$style.widgetsCloseButton" @click="widgetsShowing = false"><i class="ti ti-x"></i></button>
@@ -181,50 +181,6 @@ function getPointerEvents() {
 </script>
 
 <style lang="scss" module>
-.transition_menuDrawerBg_enterActive,
-.transition_menuDrawerBg_leaveActive {
-	opacity: 1;
-	transition: opacity var(--MI-dur-normal) var(--MI-ease-out);
-}
-.transition_menuDrawerBg_enterFrom,
-.transition_menuDrawerBg_leaveTo {
-	opacity: 0;
-}
-
-.transition_menuDrawer_enterActive,
-.transition_menuDrawer_leaveActive {
-	opacity: 1;
-	transform: translate3d(0, 0, 0);
-	transition: transform var(--MI-dur-normal) var(--MI-ease-out), opacity var(--MI-dur-fast) var(--MI-ease-out);
-}
-.transition_menuDrawer_enterFrom,
-.transition_menuDrawer_leaveTo {
-	opacity: 0;
-	transform: translate3d(-240px, 0, 0);
-}
-
-.transition_widgetsDrawerBg_enterActive,
-.transition_widgetsDrawerBg_leaveActive {
-	opacity: 1;
-	transition: opacity var(--MI-dur-normal) var(--MI-ease-out);
-}
-.transition_widgetsDrawerBg_enterFrom,
-.transition_widgetsDrawerBg_leaveTo {
-	opacity: 0;
-}
-
-.transition_widgetsDrawer_enterActive,
-.transition_widgetsDrawer_leaveActive {
-	opacity: 1;
-	transform: translate3d(0, 0, 0);
-	transition: transform var(--MI-dur-normal) var(--MI-ease-out), opacity var(--MI-dur-fast) var(--MI-ease-out);
-}
-.transition_widgetsDrawer_enterFrom,
-.transition_widgetsDrawer_leaveTo {
-	opacity: 0;
-	transform: translate3d(310px, 0, 0);
-}
-
 .transition_notification_move,
 .transition_notification_enterActive,
 .transition_notification_leaveActive {
@@ -249,6 +205,9 @@ function getPointerEvents() {
 	left: 0;
 	z-index: 1001;
 	height: 100dvh;
+	transform: translate3d(0, 0, 0);
+	will-change: transform;
+	backface-visibility: hidden;
 }
 
 .widgetsDrawerBg {
@@ -267,6 +226,55 @@ function getPointerEvents() {
 	overflow: auto;
 	overscroll-behavior: contain;
 	background: var(--MI_THEME-bg);
+	transform: translate3d(0, 0, 0);
+	will-change: transform;
+	backface-visibility: hidden;
+}
+
+.transition_menuDrawerBg_enterActive {
+	transition: opacity var(--MI-dur-normal) var(--MI-ease-out);
+}
+.transition_menuDrawerBg_leaveActive {
+	transition: opacity 220ms var(--MI-ease-in-out);
+}
+.transition_menuDrawerBg_enterFrom,
+.transition_menuDrawerBg_leaveTo {
+	opacity: 0;
+}
+
+.transition_menuDrawer_enterActive {
+	transition: transform 260ms var(--MI-ease-out);
+}
+.transition_menuDrawer_leaveActive {
+	pointer-events: none;
+	transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.menuDrawer.transition_menuDrawer_enterFrom,
+.menuDrawer.transition_menuDrawer_leaveTo {
+	transform: translate3d(calc(-100% - 28px), 0, 0);
+}
+
+.transition_widgetsDrawerBg_enterActive {
+	transition: opacity var(--MI-dur-normal) var(--MI-ease-out);
+}
+.transition_widgetsDrawerBg_leaveActive {
+	transition: opacity 220ms var(--MI-ease-in-out);
+}
+.transition_widgetsDrawerBg_enterFrom,
+.transition_widgetsDrawerBg_leaveTo {
+	opacity: 0;
+}
+
+.transition_widgetsDrawer_enterActive {
+	transition: transform 260ms var(--MI-ease-out);
+}
+.transition_widgetsDrawer_leaveActive {
+	pointer-events: none;
+	transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.widgetsDrawer.transition_widgetsDrawer_enterFrom,
+.widgetsDrawer.transition_widgetsDrawer_leaveTo {
+	transform: translate3d(100%, 0, 0);
 }
 
 .widgetsCloseButton {

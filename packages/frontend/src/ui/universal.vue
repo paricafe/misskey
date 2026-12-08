@@ -94,6 +94,7 @@ const drawerMenuShowing = ref(false);
 
 mainRouter.on('change', () => {
 	drawerMenuShowing.value = false;
+	widgetsShowing.value = false;
 });
 
 if (window.innerWidth > 1024) {
