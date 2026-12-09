@@ -192,7 +192,7 @@ export class DeleteAccountProcessorService {
 
 		if (!job.data.soft) {
 			await this.usersRepository.delete(job.data.user.id);
-			this.globalEventService.publishInternalEvent('userChangeDeletedState', { id: user.id, isDeleted: true });
+			await this.globalEventService.publishInternalEvent('userChangeDeletedState', { id: user.id, isDeleted: true });
 		}
 
 		return 'Account deleted';

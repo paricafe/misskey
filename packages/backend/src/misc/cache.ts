@@ -502,6 +502,7 @@ export class RedisSingleCache<T> {
 export class MemoryKVCache<T> {
 	private readonly cache = new Map<string, { date: number; value: T; }>();
 	private readonly pendingFetches = new Map<string, Promise<T | undefined>>();
+	private invalidationEpoch = 0;
 	private readonly gcIntervalHandle = setInterval(() => this.gc(), 1000 * 60 * 3);
 
 	constructor(
@@ -559,6 +560,22 @@ export class MemoryKVCache<T> {
 	}
 
 	@bindThis
+	public invalidateWhere(predicate: (value: T) => boolean): void {
+		// 冷缓存下的并发 fetch 尚未落入 cache，需递增 epoch 并清空 in-flight 请求以阻断旧值回填
+		this.invalidationEpoch++;
+		this.pendingFetches.clear();
+		const keys: string[] = [];
+		for (const [key, entry] of this.cache.entries()) {
+			if (predicate(entry.value)) {
+				keys.push(key);
+			}
+		}
+		for (const key of keys) {
+			this.cache.delete(key);
+		}
+	}
+
+	@bindThis
 	public async fetch(key: string, fetcher: () => Promise<T>, validator?: (cachedValue: T) => boolean): Promise<T> {
 		const cachedValue = this.get(key);
 		if (cachedValue !== undefined) {
@@ -602,8 +619,9 @@ export class MemoryKVCache<T> {
 
 	@bindThis
 	private async fetchAndCache<V extends T | undefined>(key: string, fetcher: () => Promise<V>): Promise<V> {
+		const startEpoch = this.invalidationEpoch;
 		const pendingFetch = Promise.resolve().then(fetcher).then(value => {
-			if (value !== undefined && this.pendingFetches.get(key) === pendingFetch) {
+			if (value !== undefined && this.invalidationEpoch === startEpoch && this.pendingFetches.get(key) === pendingFetch) {
 				this.set(key, value);
 			}
 			return value;

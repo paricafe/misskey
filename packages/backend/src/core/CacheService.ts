@@ -44,6 +44,8 @@ export class CacheService implements OnApplicationShutdown {
 	public renoteMutingsCache: RedisKVCache<Set<string>>;
 	public userFollowingsCache: RedisKVCache<Record<string, Pick<MiFollowing, 'withReplies'> | undefined>>;
 	public pariRemoteUserDecorationsCache: RedisKVCache<PariRemoteUserDecorationsCacheType>;
+	private nextUserUpdateGeneration?: number;
+	private activeUserUpdates?: Map<MiUser['id'], { generation: number; activeCount: number }>;
 	private unsubscribeInternal?: () => void;
 
 	constructor(
@@ -131,6 +133,62 @@ export class CacheService implements OnApplicationShutdown {
 		}
 	}
 
+	private getActiveUserUpdates(): Map<MiUser['id'], { generation: number; activeCount: number }> {
+		return this.activeUserUpdates ??= new Map();
+	}
+
+	private nextUpdateGeneration(): number {
+		this.nextUserUpdateGeneration = (this.nextUserUpdateGeneration ?? 0) + 1;
+		return this.nextUserUpdateGeneration;
+	}
+
+	private beginUserUpdate(userId: MiUser['id']): number {
+		const activeUpdates = this.getActiveUserUpdates();
+		const generation = this.nextUpdateGeneration();
+		const current = activeUpdates.get(userId);
+		activeUpdates.set(userId, {
+			generation,
+			activeCount: (current?.activeCount ?? 0) + 1,
+		});
+		return generation;
+	}
+
+	private bumpUserUpdateGeneration(userId: MiUser['id']): void {
+		const current = this.activeUserUpdates?.get(userId);
+		if (current != null) {
+			current.generation = this.nextUpdateGeneration();
+		}
+	}
+
+	private isUserUpdateCurrent(userId: MiUser['id'], generation: number): boolean {
+		return this.activeUserUpdates?.get(userId)?.generation === generation;
+	}
+
+	private endUserUpdate(userId: MiUser['id']): void {
+		const activeUpdates = this.activeUserUpdates;
+		const current = activeUpdates?.get(userId);
+		if (current == null || activeUpdates == null) return;
+		if (--current.activeCount <= 0) {
+			activeUpdates.delete(userId);
+		}
+	}
+
+	@bindThis
+	public invalidateUserLocalCaches(userId: MiUser['id']): void {
+		this.bumpUserUpdateGeneration(userId);
+		this.userByIdCache.delete(userId);
+		this.localUserByIdCache.delete(userId);
+		this.localUserByNativeTokenCache.invalidateWhere(v => v?.id === userId);
+		this.uriPersonCache.invalidateWhere(v => v?.id === userId);
+	}
+
+	@bindThis
+	public invalidateUserToken(userId: MiUser['id'], oldToken: string, newToken: string): void {
+		this.localUserByNativeTokenCache.delete(oldToken);
+		this.localUserByNativeTokenCache.delete(newToken);
+		this.invalidateUserLocalCaches(userId);
+	}
+
 	@bindThis
 	private async onInternalEvent(event: GlobalEvents['internal']['payload']): Promise<void> {
 		const { type, body } = event;
@@ -141,23 +199,37 @@ export class CacheService implements OnApplicationShutdown {
 				break;
 			case 'userChangeSuspendedState':
 			case 'userChangeDeletedState':
+				// 必须在首个 await 之前同步驱逐认证缓存并作废在途更新，与 WS 断连保持同 tick 生效
+				this.invalidateUserLocalCaches(body.id);
+				await this.userProfileCache.delete(body.id).catch(() => {});
+				break;
 			case 'remoteUserUpdated':
 			case 'localUserUpdated': {
-				await this.userProfileCache.delete(body.id).catch(() => {});
-				const user = await this.usersRepository.findOneBy({ id: body.id });
-				if (user == null) {
-					this.userByIdCache.delete(body.id);
-					this.localUserByIdCache.delete(body.id);
-					this.syncMemoryCacheByUserId(this.localUserByNativeTokenCache, body.id);
-					this.syncMemoryCacheByUserId(this.uriPersonCache, body.id);
-				} else {
-					this.userByIdCache.set(user.id, user);
-					this.syncMemoryCacheByUserId(this.uriPersonCache, user.id, user);
-					if (this.userEntityService.isLocalUser(user)) {
-						if (user.isDeleted) this.syncMemoryCacheByUserId(this.localUserByNativeTokenCache, user.id);
-						else this.localUserByNativeTokenCache.set(user.token!, user);
-						this.localUserByIdCache.set(user.id, user);
+				const generation = this.beginUserUpdate(body.id);
+				try {
+					await this.userProfileCache.delete(body.id).catch(() => {});
+					const user = await this.usersRepository.findOneBy({ id: body.id });
+					if (!this.isUserUpdateCurrent(body.id, generation)) break;
+					if (user == null) {
+						this.invalidateUserLocalCaches(body.id);
+					} else {
+						this.userByIdCache.set(user.id, user);
+						this.syncMemoryCacheByUserId(this.uriPersonCache, user.id, user);
+						if (this.userEntityService.isLocalUser(user)) {
+							if (user.isDeleted) {
+								this.localUserByIdCache.delete(user.id);
+								this.localUserByNativeTokenCache.invalidateWhere(v => v?.id === user.id);
+							} else {
+								this.syncMemoryCacheByUserId(this.localUserByNativeTokenCache, user.id);
+								if (user.token != null) {
+									this.localUserByNativeTokenCache.set(user.token, user);
+								}
+								this.localUserByIdCache.set(user.id, user);
+							}
+						}
 					}
+				} finally {
+					this.endUserUpdate(body.id);
 				}
 				break;
 			}
@@ -167,11 +239,7 @@ export class CacheService implements OnApplicationShutdown {
 			case 'renoteMute':
 			case 'renoteUnmute': await this.renoteMutingsCache.delete(body.muterId).catch(() => {}); break;
 			case 'userTokenRegenerated':
-				this.localUserByNativeTokenCache.delete(body.oldToken);
-				this.localUserByNativeTokenCache.delete(body.newToken);
-				this.syncMemoryCacheByUserId(this.localUserByNativeTokenCache, body.id);
-				this.userByIdCache.delete(body.id);
-				this.localUserByIdCache.delete(body.id);
+				this.invalidateUserToken(body.id, body.oldToken, body.newToken);
 				break;
 			case 'follow': {
 				const follower = this.userByIdCache.get(body.followerId);

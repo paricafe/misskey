@@ -141,4 +141,92 @@ describe('CacheService cross-worker L1 invalidation', () => {
 			service.dispose();
 		}
 	});
+
+	test('synchronously evicts auth caches on suspend/delete/token-rotation before async awaits and blocks stale localUserUpdated writebacks', async () => {
+		let resolveRedisGet!: (v: string | null) => void;
+		const redisGetPromise = new Promise<string | null>(res => { resolveRedisGet = res; });
+		const redisClient = {
+			get: vi.fn().mockReturnValue(redisGetPromise),
+			set: vi.fn().mockResolvedValue('OK'),
+			del: vi.fn().mockResolvedValue(1),
+		};
+		let onMessage: ((channel: string, message: string) => void) | undefined;
+		const redisForSub = {
+			on: vi.fn((event: string, listener: (channel: string, message: string) => void) => {
+				if (event === 'message') onMessage = listener;
+			}),
+			off: vi.fn(),
+			subscribe: vi.fn(),
+		};
+
+		let resolveFindUser!: (u: unknown) => void;
+		const findUserPromise = new Promise(res => { resolveFindUser = res; });
+		const usersRepo = { findOneBy: vi.fn().mockReturnValue(findUserPromise) };
+
+		const service = new CacheService(
+			redisClient as never,
+			redisForSub as never,
+			usersRepo as never,
+			{ findOneByOrFail: vi.fn() } as never,
+			{ find: vi.fn().mockResolvedValue([]) } as never,
+			{ find: vi.fn().mockResolvedValue([]) } as never,
+			{ find: vi.fn().mockResolvedValue([]) } as never,
+			{ find: vi.fn().mockResolvedValue([]) } as never,
+			{} as never,
+			{ isLocalUser: () => true } as never,
+			{} as never,
+		);
+
+		const emit = (type: string, body: unknown) => {
+			onMessage?.('misskey:internal', JSON.stringify({
+				channel: 'internal',
+				message: { type, body },
+			}));
+		};
+
+		try {
+			const aliceOld = { id: 'u1', token: 'old-tok', isSuspended: false, isDeleted: false } as never;
+			service.userByIdCache.set('u1', aliceOld);
+			service.localUserByIdCache.set('u1', aliceOld);
+			service.localUserByNativeTokenCache.set('old-tok', aliceOld);
+
+			// 1) localUserUpdated 挂起等待 DB 返回旧快照，期间发生 userTokenRegenerated
+			emit('localUserUpdated', { id: 'u1' });
+			resolveRedisGet(null);
+			await vi.waitFor(() => expect(usersRepo.findOneBy).toHaveBeenCalledTimes(1));
+
+			emit('userTokenRegenerated', { id: 'u1', oldToken: 'old-tok', newToken: 'new-tok' });
+			expect(service.localUserByNativeTokenCache.get('old-tok')).toBeUndefined();
+			expect(service.localUserByIdCache.get('u1')).toBeUndefined();
+
+			// 旧快照到达，不可复活 old-tok 或覆盖失效状态
+			resolveFindUser(aliceOld);
+			await Promise.resolve();
+			await Promise.resolve();
+			expect(service.localUserByNativeTokenCache.get('old-tok')).toBeUndefined();
+			expect(service.localUserByIdCache.get('u1')).toBeUndefined();
+
+			// 2) userChangeSuspendedState 在异步 profile 失效完成前即同步驱逐认证缓存
+			service.localUserByNativeTokenCache.set('cur-tok', aliceOld);
+			service.localUserByIdCache.set('u1', aliceOld);
+			redisClient.get.mockReturnValueOnce(new Promise(() => {}));
+			emit('userChangeSuspendedState', { id: 'u1', isSuspended: true });
+			expect(service.localUserByNativeTokenCache.get('cur-tok')).toBeUndefined();
+			expect(service.localUserByIdCache.get('u1')).toBeUndefined();
+
+			// 3) 冷缓存并发 fetch 期间发生删号，未完成的 fetch 不可回填 isDeleted: false
+			let resolveColdFetch!: (u: unknown) => void;
+			const coldFetchPromise = new Promise(res => { resolveColdFetch = res; });
+			const inflight = service.localUserByNativeTokenCache.fetch('cold-tok', () => coldFetchPromise as never);
+			await Promise.resolve();
+
+			redisClient.get.mockResolvedValueOnce(null);
+			emit('userChangeDeletedState', { id: 'u1', isDeleted: true });
+			resolveColdFetch({ id: 'u1', token: 'cold-tok', isSuspended: false, isDeleted: false });
+			await inflight;
+			expect(service.localUserByNativeTokenCache.get('cold-tok')).toBeUndefined();
+		} finally {
+			service.dispose();
+		}
+	});
 });

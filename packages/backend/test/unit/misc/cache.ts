@@ -671,6 +671,32 @@ describe('misc:MemoryKVCache', () => {
 			expect(result).toBe('fetched');
 			cache.dispose();
 		});
+
+		test('invalidateWhere cancels cold-cache pending fetches so stale results cannot populate L1 or coalesce future callers', async () => {
+			const cache = new MemoryKVCache<{ id: string; isDeleted: boolean } | null>(1000);
+			const stale = deferred<{ id: string; isDeleted: boolean } | null>();
+			const fresh = deferred<{ id: string; isDeleted: boolean } | null>();
+			const fetcher = vi.fn()
+				.mockReturnValueOnce(stale.promise)
+				.mockReturnValueOnce(fresh.promise);
+
+			const first = cache.fetch('tok-alice', fetcher);
+			await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+
+			cache.invalidateWhere(v => v?.id === 'alice');
+
+			const second = cache.fetch('tok-alice', fetcher);
+			await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+
+			stale.resolve({ id: 'alice', isDeleted: false });
+			await expect(first).resolves.toEqual({ id: 'alice', isDeleted: false });
+			expect(cache.get('tok-alice')).toBeUndefined();
+
+			fresh.resolve(null);
+			await expect(second).resolves.toBeNull();
+			expect(cache.get('tok-alice')).toBeNull();
+			cache.dispose();
+		});
 	});
 
 	describe('fetchMaybe()', () => {

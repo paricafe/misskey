@@ -457,6 +457,7 @@ export const i2faEndpoints = {
 			return freshUser.token;
 		});
 
+		ctx.cacheService.invalidateUserToken(me.id, oldToken, newToken);
 		await ctx.globalEventService.publishInternalEvent('userTokenRegenerated', { id: me.id, oldToken, newToken });
 		ctx.globalEventService.publishMainStream(me.id, 'myTokenRegenerated');
 	}),
