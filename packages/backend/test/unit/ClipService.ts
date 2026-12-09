@@ -64,6 +64,24 @@ describe('ClipService', () => {
 		expect(globalEventService.publishClipStream).toHaveBeenCalledTimes(2);
 		expect(globalEventService.publishClipStream).toHaveBeenLastCalledWith('clip-1', 'updated');
 	});
+
+	test('cancels pending trailing update timers on shutdown and module destroy', async () => {
+		await clipService.update({ id: 'user-1' } as any, 'clip-1', 'name-1', undefined, undefined);
+		vi.advanceTimersByTime(1000);
+		await clipService.update({ id: 'user-1' } as any, 'clip-1', 'name-2', undefined, undefined);
+
+		clipService.onApplicationShutdown();
+		vi.advanceTimersByTime(5000);
+		expect(globalEventService.publishClipStream).toHaveBeenCalledTimes(1);
+
+		await clipService.update({ id: 'user-1' } as any, 'clip-1', 'name-3', undefined, undefined);
+		vi.advanceTimersByTime(500);
+		await clipService.update({ id: 'user-1' } as any, 'clip-1', 'name-4', undefined, undefined);
+
+		clipService.onModuleDestroy();
+		vi.advanceTimersByTime(5000);
+		expect(globalEventService.publishClipStream).toHaveBeenCalledTimes(2);
+	});
 });
 
 describe('ClipChannel', () => {

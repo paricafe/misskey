@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, type OnApplicationShutdown, type OnModuleDestroy } from '@nestjs/common';
 import { QueryFailedError } from 'typeorm';
 import { DI } from '@/di-symbols.js';
 import type { ClipsRepository, MiNote, MiClip, ClipNotesRepository, NotesRepository } from '@/models/_.js';
@@ -15,7 +15,7 @@ import { GlobalEventService } from '@/core/GlobalEventService.js';
 import type { MiLocalUser } from '@/models/User.js';
 
 @Injectable()
-export class ClipService {
+export class ClipService implements OnModuleDestroy, OnApplicationShutdown {
 	public static NoSuchNoteError = class extends Error {};
 	public static NoSuchClipError = class extends Error {};
 	public static AlreadyAddedError = class extends Error {};
@@ -119,5 +119,23 @@ export class ClipService {
 		if (result.affected === 0) throw new ClipService.NoSuchNoteError();
 		this.notesRepository.decrement({ id: noteId }, 'clippedCount', 1);
 		this.publishUpdated(clip.id);
+	}
+
+	@bindThis
+	public dispose(): void {
+		for (const { timer } of this.pendingUpdated.values()) {
+			clearTimeout(timer);
+		}
+		this.pendingUpdated.clear();
+	}
+
+	@bindThis
+	public onModuleDestroy(): void {
+		this.dispose();
+	}
+
+	@bindThis
+	public onApplicationShutdown(_signal?: string): void {
+		this.dispose();
 	}
 }
