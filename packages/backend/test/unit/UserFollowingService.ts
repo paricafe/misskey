@@ -6,8 +6,10 @@
 import { Test } from '@nestjs/testing';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { mockDeep, mockReset } from 'vitest-mock-extended';
-import type { FollowingsRepository, FollowRequestsRepository, MiFollowing, MiFollowRequest, MiMeta, UserProfilesRepository, UsersRepository } from '@/models/_.js';
-import type { MiLocalUser, MiRemoteUser, MiUser } from '@/models/User.js';
+import type { BlockingsRepository, FollowingsRepository, FollowRequestsRepository, MiMeta, UserProfilesRepository, UsersRepository } from '@/models/_.js';
+import { MiBlocking, MiFollowing, MiFollowRequest } from '@/models/social-models.js';
+import { MiUser, type MiLocalUser, type MiRemoteUser } from '@/models/User.js';
+import { IdentifiableError } from '@/misc/identifiable-error.js';
 import type { Config } from '@/config.js';
 import { UserFollowingService } from '@/core/UserFollowingService.js';
 import { DI } from '@/di-symbols.js';
@@ -104,13 +106,17 @@ describe('Undo / Reject が元の Follow アクティビティの ID を参照�
 
 	let service: UserFollowingService;
 	const users = mockDeep<UsersRepository>();
+	const profiles = mockDeep<UserProfilesRepository>();
 	const requests = mockDeep<FollowRequestsRepository>();
 	const followings = mockDeep<FollowingsRepository>();
+	const blockings = mockDeep<BlockingsRepository>();
 	const userEntity = mockDeep<UserEntityService>();
+	const idService = mockDeep<IdService>();
 	const utility = mockDeep<UtilityService>();
 	const queue = mockDeep<QueueService>();
 	const cache = mockDeep<CacheService>();
 	const blocking = mockDeep<UserBlockingService>();
+	const txQuery = vi.fn();
 
 	const localUser = {
 		id: 'local', host: null, uri: null, inbox: null, sharedInbox: null, movedToUri: null,
@@ -127,13 +133,36 @@ describe('Undo / Reject が元の Follow アクティビティの ID を参照�
 
 	beforeEach(async () => {
 		mockReset(users);
+		mockReset(profiles);
 		mockReset(requests);
 		mockReset(followings);
+		mockReset(blockings);
 		mockReset(userEntity);
+		mockReset(idService);
 		mockReset(utility);
 		mockReset(queue);
 		mockReset(cache);
 		mockReset(blocking);
+		txQuery.mockReset();
+
+		const em = {
+			query: txQuery,
+			getRepository: (entity: unknown): unknown => {
+				if (entity === MiFollowing) return followings;
+				if (entity === MiFollowRequest) return requests;
+				if (entity === MiBlocking) return blockings;
+				if (entity === MiUser) return users;
+				throw new Error(`Unexpected repository: ${String(entity)}`);
+			},
+		};
+		const runTx = async (cb: (m: typeof em) => Promise<unknown>) => await cb(em);
+		(followings.manager as unknown as { transaction: typeof runTx }).transaction = vi.fn(runTx) as never;
+		(requests.manager as unknown as { transaction: typeof runTx }).transaction = vi.fn(runTx) as never;
+		txQuery.mockResolvedValue([]);
+		blockings.exists.mockResolvedValue(false);
+		followings.exists.mockResolvedValue(false);
+		followings.delete.mockResolvedValue({ raw: [], affected: 1 } as never);
+		requests.delete.mockResolvedValue({ raw: [], affected: 1 } as never);
 
 		const module = await Test.createTestingModule({
 			providers: [
@@ -142,9 +171,11 @@ describe('Undo / Reject が元の Follow アクティビティの ID を参照�
 				{ provide: DI.config, useValue: { url: LOCAL_URL } as Config },
 				{ provide: DI.meta, useValue: { enableStatsForFederatedInstances: false } as MiMeta },
 				{ provide: DI.usersRepository, useValue: users },
+				{ provide: DI.userProfilesRepository, useValue: profiles },
 				{ provide: DI.followRequestsRepository, useValue: requests },
 				{ provide: DI.followingsRepository, useValue: followings as unknown }, // 型推論が TS2590 (union type too complex) になるため unknown にする
 				{ provide: UserEntityService, useValue: userEntity },
+				{ provide: IdService, useValue: idService },
 				{ provide: UtilityService, useValue: utility },
 				{ provide: QueueService, useValue: queue },
 				{ provide: CacheService, useValue: cache },
@@ -161,6 +192,13 @@ describe('Undo / Reject が元の Follow アクティビティの ID を参照�
 		userEntity.pack.mockResolvedValue({} as never);
 		utility.isUriLocal.mockImplementation(uri => uri.startsWith(`${LOCAL_URL}/`));
 		users.findOneByOrFail.mockResolvedValue({ movedToUri: null } as MiUser);
+		profiles.findOneByOrFail.mockResolvedValue({
+			followApprovalLocalSeconds: 0,
+			followApprovalRemoteSeconds: 0,
+			carefulBot: false,
+			autoAcceptFollowed: false,
+		} as never);
+		idService.parse.mockReturnValue({ date: new Date() } as never);
 		followings.insert.mockResolvedValue({} as never);
 		cache.userProfileCache.fetch.mockResolvedValue({ followedMessage: null } as never);
 		cache.userFollowingsCache.delete.mockResolvedValue();
@@ -229,6 +267,56 @@ describe('Undo / Reject が元の Follow アクティビティの ID を参照�
 
 			await service.unfollow(remoteUser, localUser);
 
+			expect(lastDelivered()?.type).toBe('Reject');
+			expect(lastDelivered()?.object.id).toBe(REMOTE_FOLLOW_ID);
+		});
+
+		test('並行 unblock/unfollow 等で affected === 0 のときはカウンタを減算しない', async () => {
+			followings.findOne.mockResolvedValue({
+				id: 'following1', follower: localUser, followee: remoteUser, requestId: null,
+			} as MiFollowing);
+			followings.delete.mockResolvedValue({ raw: [], affected: 0 } as never);
+
+			await service.unfollow(localUser, remoteUser);
+
+			expect(txQuery).toHaveBeenCalledTimes(1); // advisory lock のみ
+			expect(txQuery).toHaveBeenCalledWith(expect.stringContaining('pg_advisory_xact_lock'), [expect.any(String)]);
+			expect(cache.userFollowingsCache.delete).not.toHaveBeenCalled();
+			expect(queue.deliver).not.toHaveBeenCalled();
+		});
+
+		test('deleted row が affected === 1 のときは GREATEST(..., 0) で非負減算する', async () => {
+			followings.findOne.mockResolvedValue({
+				id: 'following1', follower: localUser, followee: remoteUser, requestId: null,
+			} as MiFollowing);
+
+			await service.unfollow(localUser, remoteUser);
+
+			expect(txQuery).toHaveBeenCalledWith(expect.stringContaining('GREATEST("followingCount" - 1, 0)'), [localUser.id]);
+			expect(txQuery).toHaveBeenCalledWith(expect.stringContaining('GREATEST("followersCount" - 1, 0)'), [remoteUser.id]);
+		});
+
+		test('キャッシュ未反映のブロックが DB トランザクション内で検出された場合はフォローを拒否する', async () => {
+			const otherLocal = { ...localUser, id: 'local2' } as MiLocalUser;
+			users.findOneByOrFail.mockResolvedValueOnce(localUser).mockResolvedValueOnce(otherLocal);
+			blocking.checkBlocked.mockResolvedValue(false);
+			blockings.exists.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+			await expect(service.follow(localUser, otherLocal)).rejects.toMatchObject({
+				constructor: IdentifiableError,
+				id: '3338392a-f764-498d-8855-db939dcf8c48',
+			});
+			expect(followings.insert).not.toHaveBeenCalled();
+		});
+
+		test('リモートからの Follow が DB トランザクション内で被ブロックを検出した場合は Reject を配送する', async () => {
+			users.findOneByOrFail.mockResolvedValueOnce(remoteUser).mockResolvedValueOnce(localUser);
+			blocking.checkBlocked.mockResolvedValue(false);
+			blockings.exists.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+			await service.follow(remoteUser, localUser, { requestId: REMOTE_FOLLOW_ID });
+
+			expect(followings.insert).not.toHaveBeenCalled();
 			expect(lastDelivered()?.type).toBe('Reject');
 			expect(lastDelivered()?.object.id).toBe(REMOTE_FOLLOW_ID);
 		});

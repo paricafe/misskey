@@ -8,11 +8,12 @@ import { ModuleRef } from '@nestjs/core';
 import { In } from 'typeorm';
 import { IdService } from '@/core/IdService.js';
 import type { MiUser } from '@/models/User.js';
-import type { MiBlocking } from '@/models/social-models.js';
+import { MiBlocking, MiFollowing, MiFollowRequest } from '@/models/social-models.js';
 import { QueueService } from '@/core/QueueService.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { DI } from '@/di-symbols.js';
-import type { FollowRequestsRepository, BlockingsRepository, ChatRoomsRepository, ChatRoomInvitationsRepository } from '@/models/_.js';
+import type { BlockingsRepository, ChatRoomsRepository, ChatRoomInvitationsRepository } from '@/models/_.js';
+import { acquireUserPairLock, decrementFollowCountersTx } from '@/misc/user-pair-lock.js';
 import Logger from '@/logger.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { ApRendererService } from '@/core/activitypub/ApRendererService.js';
@@ -30,7 +31,6 @@ export class UserBlockingService implements OnModuleInit {
 
 	constructor(
 		private moduleRef: ModuleRef,
-		@Inject(DI.followRequestsRepository) private followRequestsRepository: FollowRequestsRepository,
 		@Inject(DI.blockingsRepository) private blockingsRepository: BlockingsRepository,
 		@Inject(DI.chatRoomsRepository) private chatRoomsRepository: ChatRoomsRepository,
 		@Inject(DI.chatRoomInvitationsRepository) private chatRoomInvitationsRepository: ChatRoomInvitationsRepository,
@@ -62,32 +62,68 @@ export class UserBlockingService implements OnModuleInit {
 
 	@bindThis
 	public async block(blocker: MiUser, blockee: MiUser, silent = false) {
+		const { insertedBlocking, cancelledRequests, removedFollowings } = await this.blockingsRepository.manager.transaction(async em => {
+			await acquireUserPairLock(em, blocker.id, blockee.id);
+			const reqRepo = em.getRepository(MiFollowRequest);
+			const followingRepo = em.getRepository(MiFollowing);
+			const blockingRepo = em.getRepository(MiBlocking);
+
+			const cancelled: { follower: MiUser; followee: MiUser; request: MiFollowRequest }[] = [];
+			for (const [followerUser, followeeUser] of [[blocker, blockee], [blockee, blocker]] as const) {
+				const request = await reqRepo.findOneBy({ followeeId: followeeUser.id, followerId: followerUser.id });
+				if (request != null) {
+					const delRes = await reqRepo.delete({ followeeId: followeeUser.id, followerId: followerUser.id });
+					if (delRes.affected === 1) {
+						cancelled.push({ follower: followerUser, followee: followeeUser, request });
+					}
+				}
+			}
+
+			const removed: { following: MiFollowing; follower: MiUser; followee: MiUser; statsUpdated: boolean }[] = [];
+			for (const [followerUser, followeeUser] of [[blocker, blockee], [blockee, blocker]] as const) {
+				const following = await followingRepo.findOne({
+					relations: { follower: true, followee: true },
+					where: { followerId: followerUser.id, followeeId: followeeUser.id },
+				});
+				if (following != null && following.follower && following.followee) {
+					const delRes = await followingRepo.delete(following.id);
+					if (delRes.affected === 1) {
+						const statsUpdated = await decrementFollowCountersTx(em, following.follower, following.followee);
+						removed.push({ following, follower: following.follower, followee: following.followee, statsUpdated });
+					}
+				}
+			}
+
+			let createdBlocking: MiBlocking | null = null;
+			if (!await blockingRepo.exists({ where: { blockerId: blocker.id, blockeeId: blockee.id } })) {
+				const blocking = { id: this.idService.gen(), blocker, blockerId: blocker.id, blockee, blockeeId: blockee.id } as MiBlocking;
+				await blockingRepo.insert(blocking);
+				createdBlocking = blocking;
+			}
+
+			return { insertedBlocking: createdBlocking, cancelledRequests: cancelled, removedFollowings: removed };
+		});
+
 		await Promise.all([
-			this.cancelRequest(blocker, blockee, silent),
-			this.cancelRequest(blockee, blocker, silent),
-			this.userFollowingService.unfollow(blocker, blockee, silent),
-			this.userFollowingService.unfollow(blockee, blocker, silent),
+			...cancelledRequests.map(item => this.notifyCancelledRequest(item.follower, item.followee, item.request, silent)),
+			...removedFollowings.map(item => this.userFollowingService.finalizeUnfollow(item.following, item.follower, item.followee, {
+				statsUpdated: item.statsUpdated,
+				notify: true,
+				silent,
+			})),
 			this.userListService.removeMemberFromAllLists(blockee, blocker, { notifyClients: false }),
 			this.removeRoomInvitations(blocker, blockee),
 			this.removeRoomInvitations(blockee, blocker),
 		]);
-
-		const blocking = { id: this.idService.gen(), blocker, blockerId: blocker.id, blockee, blockeeId: blockee.id } as MiBlocking;
-		await this.blockingsRepository.insert(blocking);
 		await this.refreshBlockingCache(blocker.id, blockee.id, 'blockingCreated');
 
-		if (this.userEntityService.isLocalUser(blocker) && this.userEntityService.isRemoteUser(blockee)) {
-			this.queueService.deliver(blocker, this.apRendererService.addContext(this.apRendererService.renderBlock(blocking)), blockee.inbox, false);
+		if (insertedBlocking != null && this.userEntityService.isLocalUser(blocker) && this.userEntityService.isRemoteUser(blockee)) {
+			this.queueService.deliver(blocker, this.apRendererService.addContext(this.apRendererService.renderBlock(insertedBlocking)), blockee.inbox, false);
 		}
 	}
 
 	@bindThis
-	private async cancelRequest(follower: MiUser, followee: MiUser, silent = false) {
-		const request = await this.followRequestsRepository.findOneBy({ followeeId: followee.id, followerId: follower.id });
-		if (request == null) return;
-
-		await this.followRequestsRepository.delete({ followeeId: followee.id, followerId: follower.id });
-
+	private async notifyCancelledRequest(follower: MiUser, followee: MiUser, request: MiFollowRequest, silent = false) {
 		if (this.userEntityService.isLocalUser(followee)) {
 			this.userEntityService.pack(followee, followee, { schema: 'MeDetailed' })
 				.then(packed => this.globalEventService.publishMainStream(followee.id, 'meUpdated', packed));
@@ -103,7 +139,7 @@ export class UserBlockingService implements OnModuleInit {
 			this.queueService.deliver(follower, content, followee.inbox, false);
 		}
 		if (this.userEntityService.isRemoteUser(follower) && this.userEntityService.isLocalUser(followee)) {
-			const content = this.apRendererService.addContext(this.apRendererService.renderReject(this.apRendererService.renderFollow(follower, followee, request.requestId!), followee));
+			const content = this.apRendererService.addContext(this.apRendererService.renderReject(this.apRendererService.renderFollow(follower, followee, request.requestId ?? undefined), followee));
 			this.queueService.deliver(followee, content, follower.inbox, false);
 		}
 	}
@@ -117,7 +153,15 @@ export class UserBlockingService implements OnModuleInit {
 
 	@bindThis
 	public async unblock(blocker: MiUser, blockee: MiUser) {
-		const blocking = await this.blockingsRepository.findOneBy({ blockerId: blocker.id, blockeeId: blockee.id });
+		const blocking = await this.blockingsRepository.manager.transaction(async em => {
+			await acquireUserPairLock(em, blocker.id, blockee.id);
+			const blockingRepo = em.getRepository(MiBlocking);
+			const found = await blockingRepo.findOneBy({ blockerId: blocker.id, blockeeId: blockee.id });
+			if (found == null) return null;
+			const delRes = await blockingRepo.delete(found.id);
+			if (delRes.affected !== 1) return null;
+			return found;
+		});
 		if (blocking == null) {
 			this.logger.warn('ブロック解除がリクエストされましたがブロックしていませんでした');
 			return;
@@ -125,7 +169,6 @@ export class UserBlockingService implements OnModuleInit {
 		blocking.blocker = blocker;
 		blocking.blockee = blockee;
 
-		await this.blockingsRepository.delete(blocking.id);
 		await this.refreshBlockingCache(blocker.id, blockee.id, 'blockingDeleted');
 
 		if (this.userEntityService.isLocalUser(blocker) && this.userEntityService.isRemoteUser(blockee)) {
