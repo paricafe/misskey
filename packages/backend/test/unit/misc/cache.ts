@@ -383,6 +383,56 @@ describe('misc:RedisSingleCache', () => {
 		await expect(cache.fetch()).resolves.toBe('fetched');
 		expect(fetcher).toHaveBeenCalledTimes(2);
 	});
+
+	test('cross-worker set increments singlecache version key so concurrent fetch cannot overwrite fresh Redis value', async () => {
+		const values = new Map<string, string>();
+		const makeWorker = (fetcher: () => Promise<string>) => {
+			const redisClient = {
+				get: vi.fn(async (key: string) => values.get(key) ?? null),
+				set: vi.fn(async (key: string, value: string) => {
+					values.set(key, value);
+					return 'OK';
+				}),
+				del: vi.fn(async (key: string) => Number(values.delete(key))),
+				eval: vi.fn(async (script: string, _numKeys: number, versionKey: string, dataKey: string, ...argv: string[]) => {
+					if (script.includes('if cur ~= ARGV[1]')) {
+						if ((values.get(versionKey) ?? '0') !== argv[0]) return 0;
+						values.set(dataKey, argv[1]);
+						return 1;
+					}
+					const next = Number.parseInt(values.get(versionKey) ?? '0', 10) + 1;
+					values.set(versionKey, String(next));
+					values.set(dataKey, argv[0]);
+					return 1;
+				}),
+			};
+			return new RedisSingleCache<string>(redisClient as never, 'test', {
+				lifetime: 1000,
+				memoryCacheLifetime: 1000,
+				fetcher,
+				toRedisConverter: value => value,
+				fromRedisConverter: value => value,
+			});
+		};
+
+		const pendingFetch = deferred<string>();
+		const fetcherA = vi.fn(() => pendingFetch.promise);
+		const workerA = makeWorker(fetcherA);
+		const workerB = makeWorker(async () => 'db-fresh');
+
+		const inFlight = workerA.fetch();
+		await vi.waitFor(() => expect(fetcherA).toHaveBeenCalledOnce());
+
+		await workerB.set('fresh');
+		expect(values.get('singlecache:v:test')).toBe('1');
+		expect(values.get('singlecache:test')).toBe('fresh');
+
+		pendingFetch.resolve('stale');
+		await expect(inFlight).resolves.toBe('stale');
+
+		expect(values.get('singlecache:test')).toBe('fresh');
+		await expect(workerB.get()).resolves.toBe('fresh');
+	});
 });
 
 describe('misc:MemoryKVCache', () => {

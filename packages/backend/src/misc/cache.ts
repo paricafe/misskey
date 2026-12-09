@@ -391,19 +391,14 @@ export class RedisSingleCache<T> {
 		this.version++;
 		this.pendingFetch = undefined;
 		this.memoryCache.set(value);
-		const ttl = this.ttlSec();
-		if (ttl === 0) {
-			await this.redisClient.set(
-				this.dataKey(),
-				this.toRedisConverter(value),
-			);
-		} else {
-			await this.redisClient.set(
-				this.dataKey(),
-				this.toRedisConverter(value),
-				'EX', ttl,
-			);
-		}
+		await setRedisVersionedKey(
+			this.redisClient,
+			this.versionKey(),
+			this.dataKey(),
+			this.toRedisConverter(value),
+			this.ttlSec(),
+			this.versionTtlSec(),
+		);
 	}
 
 	@bindThis
