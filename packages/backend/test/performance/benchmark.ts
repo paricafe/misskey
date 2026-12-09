@@ -165,6 +165,7 @@ async function timeline() {
 	let queryIds: string[] = [];
 	const query = {
 		where(_condition: string, parameters: { noteIds: string[] }) { queryIds = parameters.noteIds; return query; },
+		andWhere() { return query; },
 		innerJoinAndSelect() { return query; },
 		leftJoinAndSelect() { return query; },
 		async getMany() { return queryIds.map(id => notes.get(id)!); },
