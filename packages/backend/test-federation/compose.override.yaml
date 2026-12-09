@@ -11,6 +11,9 @@ services:
         source: node_modules_misskey-js
         target: /misskey/packages/misskey-js/node_modules
       - type: volume
+        source: node_modules_mastodon-compat
+        target: /misskey/packages/mastodon-compat/node_modules
+      - type: volume
         source: node_modules_misskey-reversi
         target: /misskey/packages/misskey-reversi/node_modules
 
@@ -29,6 +32,9 @@ services:
       - type: volume
         source: node_modules_misskey-js_dev
         target: /misskey/packages/misskey-js/node_modules
+      - type: volume
+        source: node_modules_mastodon-compat_dev
+        target: /misskey/packages/mastodon-compat/node_modules
 
   daemon:
     networks:
@@ -42,6 +48,9 @@ services:
       - type: volume
         source: node_modules_backend_dev
         target: /misskey/packages/backend/node_modules
+      - type: volume
+        source: node_modules_mastodon-compat_dev
+        target: /misskey/packages/mastodon-compat/node_modules
 
   redis.test:
     networks:
@@ -67,6 +76,9 @@ services:
         source: node_modules_misskey-js
         target: /misskey/packages/misskey-js/node_modules
       - type: volume
+        source: node_modules_mastodon-compat
+        target: /misskey/packages/mastodon-compat/node_modules
+      - type: volume
         source: node_modules_misskey-reversi
         target: /misskey/packages/misskey-reversi/node_modules
 
@@ -88,6 +100,9 @@ services:
       - type: volume
         source: node_modules_misskey-js
         target: /misskey/packages/misskey-js/node_modules
+      - type: volume
+        source: node_modules_mastodon-compat
+        target: /misskey/packages/mastodon-compat/node_modules
       - type: volume
         source: node_modules_misskey-reversi
         target: /misskey/packages/misskey-reversi/node_modules
@@ -114,4 +129,6 @@ volumes:
   node_modules_backend_dev:
   node_modules_misskey-js:
   node_modules_misskey-js_dev:
+  node_modules_mastodon-compat:
+  node_modules_mastodon-compat_dev:
   node_modules_misskey-reversi:

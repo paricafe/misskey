@@ -9,7 +9,9 @@ services:
       service: misskey
     command: >
       bash -c "
+        set -e
         npm install -g pnpm
+        pnpm -F @pari/mastodon-compat i
         pnpm -F backend i
         pnpm -F misskey-js i
         pnpm -F misskey-reversi i
@@ -67,6 +69,14 @@ services:
         target: /misskey/packages/i18n/package.json
         read_only: true
       - type: bind
+        source: ../../mastodon-compat/dist
+        target: /misskey/packages/mastodon-compat/dist
+        read_only: true
+      - type: bind
+        source: ../../mastodon-compat/package.json
+        target: /misskey/packages/mastodon-compat/package.json
+        read_only: true
+      - type: bind
         source: ../../../package.json
         target: /misskey/package.json
         read_only: true
@@ -89,7 +99,9 @@ services:
     working_dir: /misskey
     entrypoint: >
       bash -c '
+        set -e
         npm install -g pnpm
+        pnpm -F @pari/mastodon-compat i --frozen-lockfile
         pnpm -F misskey-js i --frozen-lockfile
         pnpm -F backend i --frozen-lockfile
         exec "$0" "$@"
@@ -115,6 +127,14 @@ services:
         target: /misskey/packages/backend/test-federation/tsconfig.json
         read_only: true
       - type: bind
+        source: ../../mastodon-compat/dist
+        target: /misskey/packages/mastodon-compat/dist
+        read_only: true
+      - type: bind
+        source: ../../mastodon-compat/package.json
+        target: /misskey/packages/mastodon-compat/package.json
+        read_only: true
+      - type: bind
         source: ../../../package.json
         target: /misskey/package.json
         read_only: true
@@ -133,7 +153,9 @@ services:
     working_dir: /misskey
     command: >
       bash -c "
+        set -e
         npm install -g pnpm
+        pnpm -F @pari/mastodon-compat i --frozen-lockfile
         pnpm -F backend i --frozen-lockfile
         pnpm exec tsc -p ./packages/backend/test-federation
         node ./packages/backend/test-federation/built/daemon.js
