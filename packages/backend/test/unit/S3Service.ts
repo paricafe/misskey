@@ -17,7 +17,7 @@ import {
 import { mockClient } from 'aws-sdk-client-mock';
 import { GlobalModule } from '@/GlobalModule.js';
 import { CoreModule } from '@/core/CoreModule.js';
-import { S3Service } from '@/core/S3Service.js';
+import { S3Service, resolveObjectStorageEndpointUrl } from '@/core/S3Service.js';
 import { MiMeta } from '@/models/_.js';
 import type { TestingModule } from '@nestjs/testing';
 
@@ -84,6 +84,48 @@ describe('S3Service', () => {
 				Key: 'fake',
 				Body: 'x'.repeat(8 * 1024 * 1024 + 1),
 			})).rejects.toThrow(Error);
+		});
+	});
+
+	describe('getS3Client endpoint port resolution', () => {
+		test('objectStorageEndpoint にポートが無ければ objectStoragePort を付与する', async () => {
+			const client = s3Service.getS3Client({
+				objectStorageEndpoint: '127.0.0.1',
+				objectStoragePort: 19000,
+				objectStorageUseSSL: false,
+				objectStorageUseProxy: false,
+				objectStorageAccessKey: null,
+				objectStorageSecretKey: null,
+			} as MiMeta);
+
+			const endpoint = await client.config.endpoint?.();
+			expect(endpoint?.hostname).toBe('127.0.0.1');
+			expect(endpoint?.port).toBe(19000);
+			expect(resolveObjectStorageEndpointUrl({
+				objectStorageEndpoint: 'minio.local',
+				objectStoragePort: 9000,
+				objectStorageUseSSL: true,
+			} as MiMeta).href).toBe('https://minio.local:9000/');
+		});
+
+		test('objectStorageEndpoint に明示ポートがある場合は objectStoragePort を重複付与しない', async () => {
+			const client = s3Service.getS3Client({
+				objectStorageEndpoint: '127.0.0.1:19001',
+				objectStoragePort: 9000,
+				objectStorageUseSSL: false,
+				objectStorageUseProxy: false,
+				objectStorageAccessKey: null,
+				objectStorageSecretKey: null,
+			} as MiMeta);
+
+			const endpoint = await client.config.endpoint?.();
+			expect(endpoint?.hostname).toBe('127.0.0.1');
+			expect(endpoint?.port).toBe(19001);
+			expect(resolveObjectStorageEndpointUrl({
+				objectStorageEndpoint: '[::1]',
+				objectStoragePort: 19000,
+				objectStorageUseSSL: false,
+			} as MiMeta).href).toBe('http://[::1]:19000/');
 		});
 	});
 });

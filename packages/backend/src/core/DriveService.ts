@@ -29,7 +29,7 @@ import type { MiDriveFolder } from '@/models/content-models.js';
 import { createTemp } from '@/misc/create-temp.js';
 import { DriveChart, InstanceChart, PerUserDriveChart } from '@/core/chart/charts.js';
 import { DownloadService } from '@/core/DownloadService.js';
-import { S3Service } from '@/core/S3Service.js';
+import { resolveObjectStorageEndpointUrl, S3Service } from '@/core/S3Service.js';
 import { InternalStorageService } from '@/core/InternalStorageService.js';
 import { DriveFileEntityService } from '@/core/entities/DriveFileEntityService.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
@@ -154,18 +154,25 @@ export class DriveService {
 		file.md5 = hash;
 		file.size = size;
 
+		const uploadedKeys: string[] = [];
+
 		if (this.meta.useObjectStorage) {
 			let [ext] = name.match(/\.([a-zA-Z0-9_-]+)$/) ?? [''];
 			if (ext === '') ext = MIME_TO_EXT[type] ?? '';
 			if (!FILE_TYPE_BROWSERSAFE.includes(type)) ext = '';
 
 			const baseUrl = this.meta.objectStorageBaseUrl
-				?? `${this.meta.objectStorageUseSSL ? 'https' : 'http'}://${this.meta.objectStorageEndpoint}${this.meta.objectStoragePort ? `:${this.meta.objectStoragePort}` : ''}/${this.meta.objectStorageBucket}`;
+				?? `${resolveObjectStorageEndpointUrl(this.meta).href.replace(/\/$/, '')}/${this.meta.objectStorageBucket}`;
 			const prefix = this.meta.objectStoragePrefix ? `${this.meta.objectStoragePrefix}/` : '';
 			const key = `${prefix}${randomUUID()}${ext}`;
 
+			const trackUpload = async (objectKey: string, stream: fs.ReadStream | Buffer, objectType: string, objectExt?: string | null, filename?: string) => {
+				await this.upload(objectKey, stream, objectType, objectExt, filename);
+				uploadedKeys.push(objectKey);
+			};
+
 			this.registerLogger.info(`uploading original: ${key}`);
-			const uploads = [this.upload(key, fs.createReadStream(path), type, null, name)];
+			const uploads = [trackUpload(key, fs.createReadStream(path), type, null, name)];
 			let webpublicKey: string | null = null;
 			let webpublicUrl: string | null = null;
 			let thumbnailKey: string | null = null;
@@ -175,15 +182,21 @@ export class DriveService {
 				webpublicKey = `${prefix}webpublic-${randomUUID()}.${alts.webpublic.ext}`;
 				webpublicUrl = `${baseUrl}/${webpublicKey}`;
 				this.registerLogger.info(`uploading webpublic: ${webpublicKey}`);
-				uploads.push(this.upload(webpublicKey, alts.webpublic.data, alts.webpublic.type, alts.webpublic.ext, name));
+				uploads.push(trackUpload(webpublicKey, alts.webpublic.data, alts.webpublic.type, alts.webpublic.ext, name));
 			}
 			if (alts.thumbnail) {
 				thumbnailKey = `${prefix}thumbnail-${randomUUID()}.${alts.thumbnail.ext}`;
 				thumbnailUrl = `${baseUrl}/${thumbnailKey}`;
 				this.registerLogger.info(`uploading thumbnail: ${thumbnailKey}`);
-				uploads.push(this.upload(thumbnailKey, alts.thumbnail.data, alts.thumbnail.type, alts.thumbnail.ext, `${name}.thumbnail`));
+				uploads.push(trackUpload(thumbnailKey, alts.thumbnail.data, alts.thumbnail.type, alts.thumbnail.ext, `${name}.thumbnail`));
 			}
-			await Promise.all(uploads);
+
+			const results = await Promise.allSettled(uploads);
+			const rejected = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+			if (rejected) {
+				await Promise.allSettled(uploadedKeys.map(uploadedKey => this.deleteObjectStorageFile(uploadedKey)));
+				throw rejected.reason;
+			}
 
 			file.storedInternal = false;
 			file.url = `${baseUrl}/${key}`;
@@ -207,7 +220,14 @@ export class DriveService {
 			file.webpublicAccessKey = webpublicAccessKey;
 		}
 
-		return await this.driveFilesRepository.insertOne(file);
+		try {
+			return await this.driveFilesRepository.insertOne(file);
+		} catch (err) {
+			if (uploadedKeys.length > 0) {
+				await Promise.allSettled(uploadedKeys.map(uploadedKey => this.deleteObjectStorageFile(uploadedKey)));
+			}
+			throw err;
+		}
 	}
 
 	@bindThis
@@ -285,13 +305,18 @@ export class DriveService {
 			...(this.meta.objectStorageSetPublicRead ? { ACL: 'public-read' } : {}),
 		};
 
-		await this.s3Service.upload(this.meta, params).then(
-			res => {
-				if ('Bucket' in res) this.registerLogger.debug(`Uploaded: ${res.Bucket}/${res.Key} => ${res.Location}`);
-				else this.registerLogger.error(`Upload Result Aborted: key = ${key}, filename = ${filename}`);
-			},
-			err => this.registerLogger.error(`Upload Failed: key = ${key}, filename = ${filename}`, err),
-		);
+		try {
+			const res = await this.s3Service.upload(this.meta, params);
+			if ('Bucket' in res) {
+				this.registerLogger.debug(`Uploaded: ${res.Bucket}/${res.Key} => ${res.Location}`);
+			} else {
+				this.registerLogger.error(`Upload Result Aborted: key = ${key}, filename = ${filename}`);
+				throw new Error(`Upload Result Aborted: key = ${key}, filename = ${filename}`);
+			}
+		} catch (err) {
+			this.registerLogger.error(`Upload Failed: key = ${key}, filename = ${filename}`, err instanceof Error ? err : { err });
+			throw err;
+		}
 	}
 
 	@bindThis
