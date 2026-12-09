@@ -154,13 +154,13 @@ export const notesCoreEndpoints = {
 		limit: { duration: ms('1hour'), max: 10, minInterval: ms('1sec') }, res: s.obj({ updatedNote: s.ref('Note') }),
 		errors: {
 			noSuchNote: err('NO_SUCH_NOTE', 'No such note.', 'a6584e14-6e01-4ad3-b566-851e7bf0d474'),
-			noSuchFile: err('NO_SUCH_FILE', 'Some files are not found.', 'b6992544-63e7-67f0-fa7f-32444b1b5306'),
-			historyLimitExceeded: { message: 'Note edit history limit exceeded.', code: 'NOTE_HISTORY_LIMIT_EXCEEDED', id: NOTE_HISTORY_LIMIT_ERROR_ID, kind: 'client', httpStatusCode: 422 },
+			noSuchFile: err('NO_SUCH_FILE', 'Some files are not found.', 'fe168dbf-8ce6-4451-8325-979f385d4142'),
+			historyLimitExceeded: { message: 'Note edit history limit exceeded.', code: 'NOTE_HISTORY_LIMIT_EXCEEDED', id: '8a2c5b6f-8e2b-4f1d-a5d9-f2b96c5b0d34', kind: 'client', httpStatusCode: 422 },
 			containsProhibitedWords: err('CONTAINS_PROHIBITED_WORDS', 'Cannot update because it contains prohibited words.', 'b2f1c6a4-7d3e-4e8b-9c5a-1f6d2e8a4b70'),
 			containsSensitiveWords: err('CONTAINS_SENSITIVE_WORDS', 'Cannot add sensitive words to a public note.', 'c4e7a2b9-1f5d-4a3c-8e6b-2d9f7a1c5e38'),
 			noContent: { message: 'A note must have text, files, or a poll.', code: 'NO_CONTENT', id: '0bee35b5-4dfa-4a0b-a9b7-34d69c4938e1', kind: 'client', httpStatusCode: 400 },
-			cannotEditRenote: { message: 'Cannot edit a pure renote.', code: 'CANNOT_EDIT_RENOTE', id: NOTE_CANNOT_EDIT_RENOTE_ERROR_ID, kind: 'client', httpStatusCode: 400 },
-			tooManyMentions: { message: 'Too many mentions.', code: 'TOO_MANY_MENTIONS', id: NOTE_TOO_MANY_MENTIONS_ERROR_ID, kind: 'client', httpStatusCode: 400 },
+			cannotEditRenote: { message: 'Cannot edit a pure renote.', code: 'CANNOT_EDIT_RENOTE', id: 'a1b94f1c-4d23-4b88-9c10-2c3f6a7d8e11', kind: 'client', httpStatusCode: 400 },
+			tooManyMentions: { message: 'Too many mentions.', code: 'TOO_MANY_MENTIONS', id: 'b7e34a90-2e12-4a61-8f5d-9b0c1d2e3f44', kind: 'client', httpStatusCode: 400 },
 		},
 	}, p.obj({
 		noteId: p.id(), text: p.strN({ minLength: 1, maxLength: MAX_NOTE_TEXT_LENGTH }),

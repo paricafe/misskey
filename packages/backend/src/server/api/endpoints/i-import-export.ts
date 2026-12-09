@@ -260,8 +260,8 @@ export const iImportExportEndpoints = {
 			max: 2,
 		},
 		errors: {
-			noSuchFile: err('NO_SUCH_FILE', 'No such file.', 'b98644cf-a5ac-4277-a502-0b8054a709a3'),
-			emptyFile: err('EMPTY_FILE', 'That file is empty.', '31a1b42c-06f7-42ae-8a38-a661c5c9f691'),
+			noSuchFile: err('NO_SUCH_FILE', 'No such file.', '4663d8ba-af9b-47f0-90df-a1bf5c60c2da'),
+			emptyFile: err('EMPTY_FILE', 'That file is empty.', 'f2746393-e76a-4def-87c9-f9519ffd934e'),
 			notPermitted: err('NO_PERMISSION', 'You are not allowed to import notes.', '31a1b42c-06f7-42ae-8a38-a661c5c9f692'),
 		},
 	}, p.obj({ fileId: p.id(), type: p.strN() }, ['fileId']), async (ps, me, ctx, ext) => {
