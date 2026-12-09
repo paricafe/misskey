@@ -351,4 +351,24 @@ describe(UserEntityService, () => {
 		expect(packed.pendingReceivedFollowRequestsCount).toBe(4);
 		expect(followRequests.countBy).toHaveBeenCalledExactlyOnceWith({ followeeId: user.id });
 	});
+
+	test('caps read user emojis at MAX_USER_EMOJIS (128) in pack and packMany', async () => {
+		const { service, services } = createService();
+		const customEmoji = services.CustomEmojiService as {
+			populateEmojis: ReturnType<typeof vi.fn>;
+			prefetchEmojis: ReturnType<typeof vi.fn>;
+			parseEmojiStr?: (e: string, host: string | null) => { name: string; host: string };
+		};
+		customEmoji.parseEmojiStr = vi.fn((name: string) => ({ name, host: 'example.com' }));
+		const manyEmojis = Array.from({ length: 200 }, (_, i) => `emoji_${i}`);
+		const overLimitUser = { ...user, emojis: manyEmojis } as unknown as MiUser;
+
+		await service.pack(overLimitUser, null, { schema: 'UserLite' });
+		expect(customEmoji.populateEmojis).toHaveBeenCalledWith(manyEmojis.slice(0, 128), null);
+
+		await service.packMany([overLimitUser], null, { schema: 'UserLite' });
+		expect(customEmoji.prefetchEmojis).toHaveBeenCalledWith(
+			manyEmojis.slice(0, 128).map(name => ({ name, host: 'example.com' })),
+		);
+	});
 });

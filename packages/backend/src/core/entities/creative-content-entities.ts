@@ -4,6 +4,8 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
+import { In } from 'typeorm';
+import { MAX_PAGE_BLOCK_DEPTH, MAX_PAGE_BLOCKS } from '@/const.js';
 import { DI } from '@/di-symbols.js';
 import { bindThis } from '@/decorators.js';
 import { IdService } from '@/core/IdService.js';
@@ -188,26 +190,57 @@ export class PageEntityService {
 	): Promise<Packed<'Page'>> {
 		const meId = me ? me.id : null;
 		const page = await loadEntity(this.pagesRepository, src);
-		const attachedFiles: Promise<MiDriveFile | null>[] = [];
-		let migrated = false;
-		const walk = (xs: Record<string, unknown>[]) => {
+		// 上限導入前に保存されたものがあるため、ここでも制限する
+		const attachedFileIds = new Set<MiDriveFile['id']>();
+		let visitedBlocks = 0;
+		let truncated = false;
+		const legacyInputs: Record<string, unknown>[] = [];
+		const walk = (xs: unknown, depth: number) => {
+			if (!Array.isArray(xs) || xs.length === 0) return;
+			if (depth > MAX_PAGE_BLOCK_DEPTH) {
+				truncated = true;
+				return;
+			}
 			for (const x of xs) {
-				if (x.type === 'image') {
-					attachedFiles.push(this.driveFilesRepository.findOneBy({ id: String(x.fileId), userId: page.userId }));
+				if (visitedBlocks >= MAX_PAGE_BLOCKS) {
+					truncated = true;
+					return;
 				}
-				if (x.type === 'input') {
-					if (x.inputType === 'text') x.type = 'textInput';
-					if (x.inputType === 'number') {
-						x.type = 'numberInput';
-						if (x.default) x.default = parseInt(String(x.default), 10);
-					}
-					migrated = true;
+				visitedBlocks++;
+				if (x == null || typeof x !== 'object') continue;
+				const rec = x as Record<string, unknown>;
+				if (rec.type === 'image' && typeof rec.fileId === 'string') {
+					attachedFileIds.add(rec.fileId);
 				}
-				if (Array.isArray(x.children)) walk(x.children as Record<string, unknown>[]);
+				if (rec.type === 'input' && (rec.inputType === 'text' || rec.inputType === 'number')) {
+					legacyInputs.push(rec);
+				}
+				walk(rec.children, depth + 1);
 			}
 		};
-		walk(page.content);
-		if (migrated) void this.pagesRepository.update(page.id, { content: page.content });
+		walk(page.content, 1);
+
+		// 後方互換性のため。途中で打ち切った場合は、応答と保存されている本文を揃えるため変換しない
+		if (legacyInputs.length > 0 && !truncated) {
+			for (const x of legacyInputs) {
+				if (x.inputType === 'text') x.type = 'textInput';
+				if (x.inputType === 'number') {
+					x.type = 'numberInput';
+					if (x.default) x.default = parseInt(String(x.default), 10);
+				}
+			}
+			void this.pagesRepository.update(page.id, { content: page.content });
+		}
+
+		const attachedFiles = attachedFileIds.size > 0
+			? this.driveFilesRepository.findBy({
+				id: In([...attachedFileIds]),
+				userId: page.userId,
+			}).then(files => {
+				const order = new Map([...attachedFileIds].map((id, i) => [id, i]));
+				return files.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+			})
+			: Promise.resolve([]);
 
 		return awaitAll({
 			id: page.id,
@@ -226,7 +259,7 @@ export class PageEntityService {
 			script: page.script,
 			eyeCatchingImageId: page.eyeCatchingImageId,
 			eyeCatchingImage: page.eyeCatchingImageId ? await this.driveFileEntityService.pack(page.eyeCatchingImageId) : null,
-			attachedFiles: this.driveFileEntityService.packMany((await Promise.all(attachedFiles)).filter((x): x is MiDriveFile => x != null)),
+			attachedFiles: this.driveFileEntityService.packMany(await attachedFiles),
 			likedCount: page.likedCount,
 			isLiked: meId ? await this.pageLikesRepository.exists({ where: { pageId: page.id, userId: meId } }) : undefined,
 		});

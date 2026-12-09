@@ -78,8 +78,10 @@ export class MfmService {
 					text += txt;
 				} else if (txt.startsWith('@') && !(rel != null && rel.startsWith('me '))) {
 					const part = txt.split('@');
-					if (part.length === 2 && href) text += `${txt}@${new URL(href).hostname}`;
-					else if (part.length === 3) text += txt;
+					if (part.length === 2 && href) {
+						const hostname = URL.parse(href)?.hostname;
+						text += hostname ? `${txt}@${hostname}` : txt;
+					} else if (part.length === 3) text += txt;
 				} else if (href || txt) {
 					if (!href) text += txt;
 					else if (!txt || txt === href) text += href.match(urlRegexFull) ? href : `<${href}>`;
@@ -92,7 +94,8 @@ export class MfmService {
 				for (const child of node.childNodes) {
 					if (child instanceof htmlParser.TextNode && !/\s|\[|\]/.test(child.textContent)) { ruby.push([child.textContent, '']); continue; }
 					if (!(child instanceof htmlParser.HTMLElement) || child.tagName === 'RP') continue;
-					if (child.tagName === 'RT' && ruby.length > 0) {
+					// 要素を含むrtは、部分木の走査を避けるため通常のテキストとして扱う
+					if (child.tagName === 'RT' && ruby.length > 0 && !child.childNodes.some(n => n instanceof htmlParser.HTMLElement)) {
 						const rt = getText(child);
 						if (!/\s|\[|\]/.test(rt)) { ruby.at(-1)![1] = rt; continue; }
 					}

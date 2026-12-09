@@ -4,6 +4,7 @@
  */
 
 import ms from 'ms';
+import { MAX_CHANNEL_PINNED_NOTES } from '@/const.js';
 import { Brackets } from 'typeorm';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
@@ -433,7 +434,7 @@ export const channelsEndpoints = {
 		description: p.strN({ maxLength: 2048 }),
 		bannerId: p.idN(),
 		isArchived: p.boolN(),
-		pinnedNoteIds: p.arr(p.id()),
+		pinnedNoteIds: p.arr(p.id(), { maxItems: MAX_CHANNEL_PINNED_NOTES, uniqueItems: true }),
 		color: p.str({ minLength: 1, maxLength: 16 }),
 		isSensitive: p.boolN(),
 		allowRenoteToExternal: p.boolN(),

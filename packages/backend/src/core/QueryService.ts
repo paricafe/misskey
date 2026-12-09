@@ -408,7 +408,6 @@ export class QueryService {
 					}))
 					.orWhere('note.userId = :meId')
 					.orWhere(':meIdAsList <@ note.visibleUserIds')
-					.orWhere(':meIdAsList <@ note.mentions')
 					.orWhere(new Brackets(qb => {
 						qb
 							.where('note.visibility = \'followers\'')
@@ -417,14 +416,19 @@ export class QueryService {
 									if (followingUserIds.length > 0) {
 										qb
 											.where('note.userId = ANY(:followingUserIds::varchar[])')
-											.orWhere('note.replyUserId = :meId');
+											.orWhere('note.replyUserId = :meId')
+											// specified の場合はメンションされていても visibleUserIds に含まれていなければ見れない
+											.orWhere(':meIdAsList <@ note.mentions');
 									} else {
-										qb.where('note.replyUserId = :meId');
+										qb
+											.where('note.replyUserId = :meId')
+											.orWhere(':meIdAsList <@ note.mentions');
 									}
 								} else {
 									qb
 										.where(`note.userId IN (${ followingQuery!.getQuery() })`)
-										.orWhere('note.replyUserId = :meId');
+										.orWhere('note.replyUserId = :meId')
+										.orWhere(':meIdAsList <@ note.mentions');
 								}
 							}));
 					}));

@@ -10,7 +10,7 @@ import _Ajv from 'ajv';
 import { In } from 'typeorm';
 import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
-import { USER_ACTIVE_THRESHOLD, USER_ONLINE_THRESHOLD } from '@/const.js';
+import { MAX_USER_EMOJIS, USER_ACTIVE_THRESHOLD, USER_ONLINE_THRESHOLD } from '@/const.js';
 import { bindThis } from '@/decorators.js';
 import type { AnnouncementService } from '@/core/AnnouncementService.js';
 import { AvatarDecorationService } from '@/core/AvatarDecorationService.js';
@@ -368,11 +368,12 @@ export class UserEntityService implements OnModuleInit {
 				: this.federatedInstanceService.federatedInstanceCache.fetch(user.host).then(inst => this.formatInstance(inst));
 		}
 
-		const emojis = user.emojis.length === 0
+		const limitedEmojis = user.emojis.slice(0, MAX_USER_EMOJIS);
+		const emojis = limitedEmojis.length === 0
 			? {}
 			: (opts._missingEmojiKeys && opts._missingEmojiKeys.size > 0)
-				? this.customEmojiService.populateEmojis(user.emojis, user.host, opts._missingEmojiKeys)
-				: this.customEmojiService.populateEmojis(user.emojis, user.host);
+				? this.customEmojiService.populateEmojis(limitedEmojis, user.host, opts._missingEmojiKeys)
+				: this.customEmojiService.populateEmojis(limitedEmojis, user.host);
 
 		return awaitAll({
 			id: user.id,
@@ -548,7 +549,7 @@ export class UserEntityService implements OnModuleInit {
 			if (this.meta.showRoleBadgesOfRemoteUsers || u.host == null) badgeUserIds.push(u.id);
 			if (u.host != null) remoteHosts.add(u.host);
 			if (shouldPrefetchEmojis) {
-				for (const e of u.emojis) {
+				for (const e of u.emojis.slice(0, MAX_USER_EMOJIS)) {
 					const parsed = this.customEmojiService.parseEmojiStr(e, u.host);
 					if (parsed.name != null && parsed.host != null) remoteEmojis.push({ name: parsed.name, host: parsed.host });
 				}

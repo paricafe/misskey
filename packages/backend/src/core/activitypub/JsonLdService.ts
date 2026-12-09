@@ -17,6 +17,8 @@ import type { JsonLd as JsonLdObject, RemoteDocument } from 'jsonld/jsonld-spec.
 
 export class JsonLdError extends IdentifiableError {}
 
+const LD_SIGNATURE_CANONICALIZATION_TIMEOUT_MS = 5000;
+
 export class JsonLdCacheOverflowError extends JsonLdError {
 	constructor() { super('42fb039c-69fb-4f75-8187-d3aee412423e', 'context cache overflow'); }
 }
@@ -28,6 +30,12 @@ export class JsonLdCacheFrozenError extends JsonLdError {
 export class JsonLdForbiddenDirectiveError extends JsonLdError {
 	constructor(public directive: string) {
 		super('0297f79b-0ed9-4b6c-875f-b0a82ff96781', `${directive} is forbidden by Misskey in ActivityPub documents`);
+	}
+}
+
+class JsonLdCanonicalizationTimeoutError extends JsonLdError {
+	constructor() {
+		super('8562cce7-8f40-4d38-9198-617015073251', 'LD signature canonicalization timed out');
 	}
 }
 
@@ -58,20 +66,27 @@ export class JsonLd {
 
 	@bindThis
 	public async verifyRsaSignature2017(data: any, publicKey: string): Promise<boolean> {
-		const toBeSigned = await this.createVerifyData(data, data.signature);
+		const signal = AbortSignal.timeout(LD_SIGNATURE_CANONICALIZATION_TIMEOUT_MS);
+		let toBeSigned: string;
+		try {
+			toBeSigned = await this.createVerifyData(data, data.signature, signal);
+		} catch (error) {
+			if (signal.aborted) throw new JsonLdCanonicalizationTimeoutError();
+			throw error;
+		}
 		return crypto.createVerify('sha256').update(toBeSigned).verify(publicKey, data.signature.signatureValue, 'base64');
 	}
 
 	@bindThis
-	public async createVerifyData(data: any, options: any): Promise<string> {
+	public async createVerifyData(data: any, options: any, signal?: AbortSignal): Promise<string> {
 		const transformedOptions: Record<string, any> = { ...options, '@context': 'https://w3id.org/identity/v1' };
 		delete transformedOptions['type'];
 		delete transformedOptions['id'];
 		delete transformedOptions['signatureValue'];
-		const optionsHash = this.sha256((await this.normalize(transformedOptions)).toString());
+		const optionsHash = this.sha256((await this.normalize(transformedOptions, signal)).toString());
 		const transformedData = { ...data };
 		delete transformedData['signature'];
-		const cannonizedData = await this.normalize(transformedData);
+		const cannonizedData = await this.normalize(transformedData, signal);
 		if (this.debug) console.debug(`cannonizedData: ${cannonizedData}`);
 		return `${optionsHash}${this.sha256(cannonizedData.toString())}`;
 	}
@@ -82,8 +97,15 @@ export class JsonLd {
 	}
 
 	@bindThis
-	public async normalize(data: JsonLdDocument): Promise<string> {
-		return (await import('jsonld')).default.normalize(data, { documentLoader: this.getLoader() });
+	public async normalize(data: JsonLdDocument, signal?: AbortSignal): Promise<string> {
+		signal?.throwIfAborted();
+		const options = {
+			documentLoader: this.getLoader(),
+			canonizeOptions: { signal },
+		};
+		const normalized = await (await import('jsonld')).default.normalize(data, options);
+		signal?.throwIfAborted();
+		return normalized;
 	}
 
 	@bindThis

@@ -8,7 +8,8 @@ import ms from 'ms';
 import RE2 from 're2';
 import { RolePolicies } from '@/core/RoleService.js';
 import * as Acct from '@/misc/acct.js';
-import { extractCustomEmojisFromMfm } from '@/misc/extract-custom-emojis-from-mfm.js';
+import { extractCustomEmojisFromMfm, extractCustomEmojisFromProfileFields } from '@/misc/extract-custom-emojis-from-mfm.js';
+import { MAX_USER_EMOJIS } from '@/const.js';
 import { extractHashtags } from '@/misc/extract-hashtags.js';
 import { langmap } from '@/misc/langmap.js';
 import { normalizeTag } from '@/misc/normalize-tag.js';
@@ -16,7 +17,7 @@ import { parseUntrustedHtml } from '@/misc/parse-untrusted-html.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
 import { notificationRecieveConfig } from '@/models/json-schema/user.js';
 import { MiGroupedNotification } from '@/models/Notification.js';
-import { birthdaySchema, descriptionSchema, followedMessageSchema, locationSchema, MiRemoteUser, nameSchema, type MiLocalUser, type MiUser } from '@/models/User.js';
+import { birthdaySchema, descriptionSchema, fieldNameSchema, fieldValueSchema, followedMessageSchema, locationSchema, MiRemoteUser, nameSchema, type MiLocalUser, type MiUser } from '@/models/User.js';
 import { ACHIEVEMENT_TYPES } from '@/models/UserProfile.js';
 import { defineEndpoint, defineEndpointWith } from '@/server/api/endpoint-base.js';
 import { ApiError } from '@/server/api/error.js';
@@ -202,7 +203,7 @@ export const iCoreEndpoints = {
 		avatarId: p.idN(),
 		avatarDecorations: p.arr(p.obj({ id: p.id(), angle: p.numN({ maximum: 0.5, minimum: -0.5 }), flipH: p.boolN(), offsetX: p.numN({ maximum: 0.25, minimum: -0.25 }), offsetY: p.numN({ maximum: 0.25, minimum: -0.25 }) }, ['id']), { maxItems: 16 }),
 		bannerId: p.idN(),
-		fields: p.arr(p.obj({ name: p.str(), value: p.str() }, ['name', 'value']), { minItems: 0, maxItems: 16 }),
+		fields: p.arr(p.obj({ name: fieldNameSchema, value: fieldValueSchema }, ['name', 'value']), { minItems: 0, maxItems: 16 }),
 		isLocked: p.bool(), isExplorable: p.bool(), hideOnlineStatus: p.bool(), publicReactions: p.bool(), carefulBot: p.bool(), autoAcceptFollowed: p.bool(),
 		followApprovalLocalSeconds: p.intN({ minimum: 0, maximum: FOLLOW_APPROVAL_MAX_SECONDS }),
 		followApprovalRemoteSeconds: p.intN({ minimum: 0, maximum: FOLLOW_APPROVAL_MAX_SECONDS }),
@@ -354,10 +355,10 @@ export const iCoreEndpoints = {
 					emojis = emojis.concat(extractCustomEmojisFromMfm(tokens));
 					tags = extractHashtags(tokens).map(normalizeTag).splice(0, 32);
 				}
-				for (const f of newFields) emojis = emojis.concat([...extractCustomEmojisFromMfm(mfm.parseSimple(f.name)), ...extractCustomEmojisFromMfm(mfm.parseSimple(f.value))]);
+				emojis = emojis.concat(extractCustomEmojisFromProfileFields(newFields));
 				if (newFollowedMsg != null) emojis = emojis.concat(extractCustomEmojisFromMfm(mfm.parse(newFollowedMsg)));
 
-				updates.emojis = emojis;
+				updates.emojis = [...new Set(emojis)].slice(0, MAX_USER_EMOJIS);
 				updates.tags = tags;
 				ctx.hashtagService.updateUsertags(user, tags);
 				if (Object.keys(updates).length > 0) {

@@ -6,6 +6,7 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { In } from 'typeorm';
+import { MAX_CHANNEL_PINNED_NOTES } from '@/const.js';
 import { DI } from '@/di-symbols.js';
 import { bindThis } from '@/decorators.js';
 import { IdService } from '@/core/IdService.js';
@@ -72,6 +73,11 @@ export class AntennaEntityService {
 	}
 }
 
+function getPinnedNoteIds(channel: MiChannel): string[] {
+	// 上限の導入前に保存されたチャンネルでは、ピン留めされたノートの件数が上限を超えている場合がある。
+	return [...new Set(channel.pinnedNoteIds.slice(0, MAX_CHANNEL_PINNED_NOTES))];
+}
+
 @Injectable()
 export class ChannelEntityService {
 	constructor(
@@ -119,11 +125,16 @@ export class ChannelEntityService {
 			isMuting = opts?.muting?.has(channel.id) ?? await this.channelMutingRepository.exists({ where: { userId: me.id, channelId: channel.id } });
 		}
 
-		const pinnedNotes: MiNote[] = channel.pinnedNoteIds.length > 0
-			? (opts?.pinnedNotes
-				? channel.pinnedNoteIds.map(id => opts.pinnedNotes!.get(id)).filter((x): x is MiNote => x != null)
-				: await this.notesRepository.findBy({ id: In(channel.pinnedNoteIds) }))
-			: [];
+		const pinnedNoteIds = getPinnedNoteIds(channel);
+		let pinnedNotes: Packed<'Note'>[] | undefined;
+		if (detailed) {
+			const notesById = opts?.pinnedNotes ?? new Map(
+				(pinnedNoteIds.length > 0 ? await this.notesRepository.findBy({ id: In(pinnedNoteIds) }) : [])
+					.map(note => [note.id, note]),
+			);
+			const orderedNotes = pinnedNoteIds.map(id => notesById.get(id)).filter((note): note is MiNote => note != null);
+			pinnedNotes = await this.noteEntityService.packMany(orderedNotes, me);
+		}
 
 		return {
 			id: channel.id,
@@ -134,7 +145,7 @@ export class ChannelEntityService {
 			userId: channel.userId,
 			bannerUrl: bannerFile ? this.driveFileEntityService.getPublicUrl(bannerFile) : null,
 			bannerId: channel.bannerId,
-			pinnedNoteIds: channel.pinnedNoteIds,
+			pinnedNoteIds,
 			color: channel.color,
 			isArchived: channel.isArchived,
 			usersCount: channel.usersCount,
@@ -142,10 +153,7 @@ export class ChannelEntityService {
 			isSensitive: channel.isSensitive,
 			allowRenoteToExternal: channel.allowRenoteToExternal,
 			...(me ? { isFollowing, isFavorited, isMuting, hasUnreadNote: false } : {}),
-			...(detailed ? {
-				pinnedNotes: (await this.noteEntityService.packMany(pinnedNotes, me))
-					.sort((a, b) => channel.pinnedNoteIds.indexOf(a.id) - channel.pinnedNoteIds.indexOf(b.id)),
-			} : {}),
+			...(pinnedNotes !== undefined ? { pinnedNotes } : {}),
 		};
 	}
 
@@ -159,14 +167,14 @@ export class ChannelEntityService {
 		if (channels.length === 0) return [];
 		const channelIds = channels.map(it => it.id);
 		const bannerIds = channels.map(it => it.bannerId).filter((id): id is string => id != null);
-		const pinnedIds = channels.flatMap(it => it.pinnedNoteIds);
+		const pinnedIds = detailed ? [...new Set(channels.flatMap(getPinnedNoteIds))] : [];
 
 		const [bannerFiles, followings, favorites, muting, pinnedNotes] = await Promise.all([
 			bannerIds.length > 0 ? this.driveFilesRepository.findBy({ id: In(bannerIds) }).then(xs => indexBy(xs, x => x.id)) : new Map<string, MiDriveFile>(),
 			me ? this.channelFollowingsRepository.findBy({ followerId: me.id, followeeId: In(channelIds) }).then(xs => new Set(xs.map(x => x.followeeId))) : new Set<string>(),
 			me ? this.channelFavoritesRepository.findBy({ userId: me.id, channelId: In(channelIds) }).then(xs => new Set(xs.map(x => x.channelId))) : new Set<string>(),
 			me ? this.channelMutingRepository.findBy({ userId: me.id, channelId: In(channelIds) }).then(xs => new Set(xs.map(x => x.channelId))) : new Set<string>(),
-			pinnedIds.length > 0 ? this.notesRepository.find({ where: { id: In(pinnedIds) } }).then(xs => indexBy(xs, x => x.id)) : new Map<string, MiNote>(),
+			pinnedIds.length > 0 ? this.notesRepository.find({ where: { id: In(pinnedIds) } }).then(xs => indexBy(xs, x => x.id)) : undefined,
 		]);
 
 		return Promise.all(channels.map(it => this.pack(it, me, detailed, { bannerFiles, followings, favorites, muting, pinnedNotes })));

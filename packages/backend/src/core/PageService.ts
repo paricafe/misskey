@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource, In, Not } from 'typeorm';
 import { DI } from '@/di-symbols.js';
@@ -15,11 +16,40 @@ import {
 	MiNote,
 } from '@/models/_.js';
 import { bindThis } from '@/decorators.js';
+import { MAX_PAGE_BLOCK_DEPTH, MAX_PAGE_BLOCKS } from '@/const.js';
 import { RoleService } from '@/core/RoleService.js';
 import { IdService } from '@/core/IdService.js';
 import type { MiUser } from '@/models/User.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
 import { ModerationLogService } from '@/core/ModerationLogService.js';
+
+export type PageContentCheckResult = 'ok' | 'invalid' | 'tooManyBlocks';
+
+export function checkPageContent(content: unknown[]): PageContentCheckResult {
+	let count = 0;
+	const walk = (blocks: unknown[], depth: number): PageContentCheckResult => {
+		if (depth > MAX_PAGE_BLOCK_DEPTH) return 'tooManyBlocks';
+		for (const block of blocks) {
+			count++;
+			if (count > MAX_PAGE_BLOCKS) return 'tooManyBlocks';
+			if (typeof block !== 'object' || block === null || Array.isArray(block)) return 'invalid';
+			// 最も深い位置のセクションは見出しがh7になってしまう
+			if ('type' in block && block.type === 'section' && depth >= MAX_PAGE_BLOCK_DEPTH) return 'tooManyBlocks';
+			if (!('children' in block) || block.children == null) continue;
+			if (!Array.isArray(block.children)) return 'invalid';
+			const result = walk(block.children, depth + 1);
+			if (result !== 'ok') return result;
+		}
+		return 'ok';
+	};
+	return walk(content, 1);
+}
+
+function assertValidPageContent(content: unknown[]): void {
+	const result = checkPageContent(content);
+	if (result === 'invalid') throw new IdentifiableError('d5d17424-9781-4cdc-976e-0768d78d1c96');
+	if (result === 'tooManyBlocks') throw new IdentifiableError('95fdfd37-1495-4d58-818b-eccec274f999');
+}
 
 export interface PageBody {
 	title: string;
@@ -48,6 +78,7 @@ export class PageService {
 
 	@bindThis
 	public async create(me: MiUser, body: PageBody): Promise<MiPage> {
+		assertValidPageContent(body.content);
 		if ((await this.pagesRepository.findBy({ userId: me.id, name: body.name })).length > 0) {
 			throw new IdentifiableError('1a79e38e-3d83-4423-845b-a9d83ff93b61');
 		}
@@ -78,6 +109,15 @@ export class PageService {
 			const page = await tx.findOne(MiPage, { where: { id: pageId }, lock: { mode: 'for_no_key_update' } });
 			if (page == null) throw new IdentifiableError('66aefd3c-fdb2-4a71-85ae-cc18bea85d3f');
 			if (page.userId !== me.id) throw new IdentifiableError('d0017699-8256-46f1-aed4-bc03bed73616');
+			// 上限導入前に保存された本文が未変更のまま送られた場合は、検査も更新もしない
+			let content = body.content;
+			if (content != null) {
+				if (isDeepStrictEqual(content, page.content)) {
+					content = undefined;
+				} else {
+					assertValidPageContent(content);
+				}
+			}
 			if (body.name != null && (await tx.findBy(MiPage, { id: Not(pageId), userId: me.id, name: body.name })).length > 0) {
 				throw new IdentifiableError('d05bfe24-24b6-4ea2-a3ec-87cc9bf4daa4');
 			}
@@ -86,7 +126,7 @@ export class PageService {
 				title: body.title,
 				name: body.name,
 				summary: body.summary === undefined ? page.summary : body.summary,
-				content: body.content,
+				content,
 				variables: body.variables,
 				script: body.script,
 				alignCenter: body.alignCenter,
@@ -94,9 +134,9 @@ export class PageService {
 				font: body.font,
 				eyeCatchingImageId: body.eyeCatchingImage === undefined ? undefined : (body.eyeCatchingImage?.id ?? null),
 			});
-			if (body.content != null) {
+			if (content != null) {
 				const before = this.collectReferencedNotes(page.content);
-				const after = this.collectReferencedNotes(body.content);
+				const after = this.collectReferencedNotes(content);
 				const removed = before.filter(id => !after.includes(id));
 				const added = after.filter(id => !before.includes(id));
 				if (removed.length > 0) await tx.decrement(MiNote, { id: In(removed) }, 'pageCount', 1);

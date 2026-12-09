@@ -5,6 +5,7 @@
 
 import ms from 'ms';
 import { IsNull } from 'typeorm';
+import { MAX_PAGE_BLOCKS } from '@/const.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
 import { pageNameSchema } from '@/models/content-models.js';
@@ -27,6 +28,8 @@ export const pagesEndpoints = {
 		errors: {
 			noSuchFile: err('NO_SUCH_FILE', 'No such file.', 'b7b97489-0f66-4b12-a5ff-b21bd63f6e1c'),
 			nameAlreadyExists: err('NAME_ALREADY_EXISTS', 'Specified name already exists.', '4650348e-301c-499a-83c9-6aa988c66bc1'),
+			tooManyBlocks: err('TOO_MANY_BLOCKS', 'The page has too many blocks or they are nested too deeply.', '882bec8b-adc7-4e73-898e-ece40be6a00a'),
+			invalidContent: err('INVALID_CONTENT', 'The page content is invalid.', 'eb2230d1-2f65-4bdf-9c18-c40b9ede4216'),
 		},
 	}, p.obj({
 		title: p.str(),
@@ -35,7 +38,7 @@ export const pagesEndpoints = {
 			minLength: 1,
 		},
 		summary: p.strN(),
-		content: p.arr({ type: 'object', additionalProperties: true }),
+		content: p.arr({ type: 'object', additionalProperties: true }, { maxItems: MAX_PAGE_BLOCKS }),
 		variables: p.arr({ type: 'object', additionalProperties: true }),
 		script: p.str(),
 		eyeCatchingImageId: p.idN(),
@@ -75,6 +78,12 @@ export const pagesEndpoints = {
 		} catch (err) {
 			if (err instanceof IdentifiableError && err.id === '1a79e38e-3d83-4423-845b-a9d83ff93b61') {
 				throw new ApiError(ext.errors.nameAlreadyExists);
+			}
+			if (err instanceof IdentifiableError && err.id === '95fdfd37-1495-4d58-818b-eccec274f999') {
+				throw new ApiError(ext.errors.tooManyBlocks);
+			}
+			if (err instanceof IdentifiableError && err.id === 'd5d17424-9781-4cdc-976e-0768d78d1c96') {
+				throw new ApiError(ext.errors.invalidContent);
 			}
 			throw err;
 		}
@@ -223,6 +232,8 @@ export const pagesEndpoints = {
 			accessDenied: err('ACCESS_DENIED', 'Access denied.', '3c15cd52-3b4b-4274-967d-6456fc4f792b'),
 			noSuchFile: err('NO_SUCH_FILE', 'No such file.', 'cfc23c7c-3887-490e-af30-0ed576703c82'),
 			nameAlreadyExists: err('NAME_ALREADY_EXISTS', 'Specified name already exists.', '2298a392-d4a1-44c5-9ebb-ac1aeaa5a9ab'),
+			tooManyBlocks: err('TOO_MANY_BLOCKS', 'The page has too many blocks or they are nested too deeply.', 'c39ec121-38e1-4eb2-be34-f706224df4df'),
+			invalidContent: err('INVALID_CONTENT', 'The page content is invalid.', 'bf44daaf-4105-438e-868c-7ad10d1ae6ac'),
 		},
 	}, p.obj({
 		pageId: p.id(),
@@ -262,6 +273,8 @@ export const pagesEndpoints = {
 				if (err.id === '66aefd3c-fdb2-4a71-85ae-cc18bea85d3f') throw new ApiError(ext.errors.noSuchPage);
 				if (err.id === 'd0017699-8256-46f1-aed4-bc03bed73616') throw new ApiError(ext.errors.accessDenied);
 				if (err.id === 'd05bfe24-24b6-4ea2-a3ec-87cc9bf4daa4') throw new ApiError(ext.errors.nameAlreadyExists);
+				if (err.id === '95fdfd37-1495-4d58-818b-eccec274f999') throw new ApiError(ext.errors.tooManyBlocks);
+				if (err.id === 'd5d17424-9781-4cdc-976e-0768d78d1c96') throw new ApiError(ext.errors.invalidContent);
 			}
 			throw err;
 		}

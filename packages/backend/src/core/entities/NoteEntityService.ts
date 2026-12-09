@@ -6,6 +6,7 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { In } from 'typeorm';
+import { MAX_USER_EMOJIS } from '@/const.js';
 import { DI } from '@/di-symbols.js';
 import { bindThis } from '@/decorators.js';
 import { CacheService } from '@/core/CacheService.js';
@@ -570,6 +571,12 @@ export class NoteEntityService implements OnModuleInit {
 				if (parsed.name != null && parsed.host != null) emojis.push({ name: parsed.name, host: parsed.host });
 			}
 		};
+		const processedUserIds = new Set<MiUser['id']>();
+		const pushUserEmojis = (user: MiUser, host: string | null) => {
+			if (processedUserIds.has(user.id)) return;
+			processedUserIds.add(user.id);
+			pushParsed(user.emojis?.slice(0, MAX_USER_EMOJIS), host);
+		};
 		const visit = (note: MiNote, recurse: boolean) => {
 			const prev = visited.get(note.id);
 			if (prev === true || (prev === false && !recurse)) return;
@@ -584,7 +591,7 @@ export class NoteEntityService implements OnModuleInit {
 					const decoded = this.reactionService.decodeReaction(reaction);
 					if (decoded.name != null && decoded.host != null) emojis.push({ name: decoded.name, host: decoded.host });
 				}
-				if (note.user) pushParsed(note.user.emojis, note.userHost);
+				if (note.user) pushUserEmojis(note.user, note.userHost);
 			}
 			if (recurse) {
 				if (note.reply) visit(note.reply, false);

@@ -25,9 +25,17 @@ import { ApiLoggerService } from './ApiLoggerService.js';
 import { AuthenticateService, AuthenticationError } from './AuthenticateService.js';
 import type { Readable } from 'node:stream';
 import type { FastifyRequest, FastifyReply } from 'fastify';
+import type { MultipartFile } from '@fastify/multipart';
 import type { IEndpointMeta, IEndpoint } from './endpoints.js';
 
 const accessDenied = { message: 'Access denied.', code: 'ACCESS_DENIED', id: '56f35758-7dd5-468b-8439-5d6fb8ec9b8e' };
+
+const MULTIPART_LIMIT_ERROR_CODES = new Set(['FST_PARTS_LIMIT', 'FST_FIELDS_LIMIT', 'FST_FILES_LIMIT']);
+
+function getMultipartErrorStatusCode(err: unknown): 400 | 413 {
+	const code = typeof err === 'object' && err != null && 'code' in err ? err.code : null;
+	return typeof code === 'string' && MULTIPART_LIMIT_ERROR_CODES.has(code) ? 413 : 400;
+}
 
 async function writeMultipartFileToTemp(file: Readable, path: string): Promise<Error | null> {
 	const dest = fs.createWriteStream(path);
@@ -192,8 +200,21 @@ export class ApiCallService implements OnApplicationShutdown {
 		request: FastifyRequest<{ Body: Record<string, unknown>; Querystring: Record<string, unknown> }>,
 		reply: FastifyReply,
 	): Promise<void> {
-		const multipartData = await request.file().catch(() => {});
-		if (multipartData == null) { reply.code(400); reply.send(); return; }
+		const files = request.files();
+		let first: IteratorResult<MultipartFile>;
+		try {
+			first = await files.next();
+		} catch (err) {
+			reply.code(getMultipartErrorStatusCode(err));
+			reply.send();
+			return;
+		}
+		if (first.done) {
+			reply.code(400);
+			reply.send();
+			return;
+		}
+		const multipartData = first.value;
 		const [path, cleanup] = await createTemp();
 		try {
 			const multipartError = await writeMultipartFileToTemp(multipartData.file, path);
@@ -202,6 +223,31 @@ export class ApiCallService implements OnApplicationShutdown {
 				reply.code(400); reply.send(); return;
 			}
 			if (multipartData.file.truncated) { reply.code(413); reply.send(); return; }
+
+			// ファイルの後に送られたフィールドも受信してから検査する
+			try {
+				const rest = await files.next();
+				if (!rest.done) {
+					rest.value.file.resume();
+					reply.code(413);
+					reply.send();
+					return;
+				}
+			} catch (err) {
+				reply.code(getMultipartErrorStatusCode(err));
+				reply.send();
+				return;
+			}
+
+			// フィールド名・値がサイズ制限を超えて切り詰められていた場合
+			const truncatedField = Object.values(multipartData.fields)
+				.flatMap(v => v == null ? [] : Array.isArray(v) ? v : [v])
+				.some(v => v.type === 'field' && (v.fieldnameTruncated || v.valueTruncated));
+			if (truncatedField) {
+				reply.code(413);
+				reply.send();
+				return;
+			}
 
 			const fields: Record<string, unknown> = {};
 			for (const [k, v] of Object.entries(multipartData.fields)) fields[k] = typeof v === 'object' && 'value' in v ? v.value : undefined;
