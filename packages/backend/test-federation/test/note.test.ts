@@ -63,6 +63,7 @@ describe('Note', () => {
 				'emojis',
 				'replyId',
 				'reply',
+				'threadId',
 				'userId',
 				'user',
 				'uri',

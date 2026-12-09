@@ -627,37 +627,49 @@ export function castAsError(obj: Record<string, unknown>): { error: ApiError } {
 }
 
 export async function captureWebhook<T = SystemWebhookPayload>(postAction: () => Promise<void>, port = WEBHOOK_PORT): Promise<T> {
-	const fastify = Fastify();
+	const fastify = Fastify({ forceCloseConnections: true });
 
 	let timeoutHandle: NodeJS.Timeout | null = null;
-	const result = await new Promise<string>(async (resolve, reject) => {
-		fastify.all('/', async (req, res) => {
-			if (timeoutHandle) {
-				clearTimeout(timeoutHandle);
-			}
+	let result: string;
+	try {
+		result = await new Promise<string>((resolve, reject) => {
+			let settled = false;
+			let handled = false;
+			let capturedBody = 'null';
+			const finish = (err?: Error) => {
+				if (settled) return;
+				settled = true;
+				if (timeoutHandle) {
+					clearTimeout(timeoutHandle);
+					timeoutHandle = null;
+				}
+				if (err) reject(err);
+				else resolve(capturedBody);
+			};
 
-			const body = JSON.stringify(req.body);
-			res.status(200).send('ok');
-			await fastify.close();
-			resolve(body);
+			fastify.addHook('onResponse', (_req, _res, done) => {
+				if (handled) finish();
+				done();
+			});
+
+			fastify.all('/', async (req, res) => {
+				handled = true;
+				capturedBody = JSON.stringify(req.body ?? null);
+				res.header('connection', 'close').status(200).send('ok');
+			});
+
+			fastify.listen({ port }).then(() => {
+				timeoutHandle = setTimeout(() => {
+					finish(new Error('timeout'));
+				}, 3000);
+				return postAction();
+			}).catch(err => {
+				finish(err instanceof Error ? err : new Error(String(err)));
+			});
 		});
-
-		await fastify.listen({ port });
-
-		timeoutHandle = setTimeout(async () => {
-			await fastify.close();
-			reject(new Error('timeout'));
-		}, 3000);
-
-		try {
-			await postAction();
-		} catch (e) {
-			await fastify.close();
-			reject(e);
-		}
-	});
-
-	await fastify.close();
+	} finally {
+		await fastify.close();
+	}
 
 	return JSON.parse(result) as T;
 }
