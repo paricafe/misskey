@@ -20,7 +20,7 @@ const status = { id: 'opaque-note', userId: 'alice', user: alice, visibility: 'p
 const event = (index: number, extra: Json = {}): Json => ({ id: `notification-${String(index).padStart(4, '0')}`, type: 'follow', user: bob, createdAt: '2026-01-02T00:00:00Z', ...extra });
 const ids = (response: { json: () => Json }) => response.json().notification_groups.map((group: Json) => group.most_recent_notification_id);
 
-async function fixture(t: TestContext, events: Json[]) {
+async function fixture(t: TestContext, events: Json[], groupedEvents?: Json[]) {
 	const app = Fastify();
 	app.addHook('preValidation', async request => { request.query = parameters(request.query); request.body = parameters(request.body); });
 	app.setErrorHandler((error, _request, reply) => reply.code(error instanceof NativeError ? error.status : (error as { statusCode?: number }).statusCode ?? 500).send({ error: (error as Error).message }));
@@ -38,15 +38,16 @@ async function fixture(t: TestContext, events: Json[]) {
 		if (endpoint === 'notes/state') return { status: 200, body: '{"isFavorited":false,"isMutedThread":false}' };
 		if (endpoint === 'users/show') {
 			if (Array.isArray(body.userIds)) {
-				return { status: 200, body: JSON.stringify(body.userIds.map((id: string) => ({ ...(id === 'alice' ? alice : { ...bob, id }), pinnedNoteIds: [] }))) };
+				return { status: 200, body: JSON.stringify(body.userIds.map((id: string) => ({ ...(id === 'alice' ? alice : { ...bob, id, username: id, name: id }), pinnedNoteIds: [] }))) };
 			}
 			return { status: 200, body: JSON.stringify({ ...(body.userId === 'alice' ? alice : bob), pinnedNoteIds: [] }) };
 		}
-		assert.equal(endpoint, 'i/notifications');
+		assert.ok(endpoint === 'i/notifications' || endpoint === 'i/notifications-grouped', `Unexpected endpoint: ${endpoint}`);
 		assert.equal(body.markAsRead, false, 'Listing must not mark native notifications as read');
 		assert.ok(body.limit >= 1 && body.limit <= 100);
 		const ascending = body.sinceId && !body.untilId;
-		const rows = events.filter(item => (!body.sinceId || item.id > body.sinceId) && (!body.untilId || item.id < body.untilId))
+		const source = endpoint === 'i/notifications-grouped' && groupedEvents ? groupedEvents : events;
+		const rows = source.filter(item => (!body.sinceId || item.id > body.sinceId) && (!body.untilId || item.id < body.untilId))
 			.sort((a, b) => (ascending ? 1 : -1) * (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).slice(0, body.limit);
 		return { status: 200, body: JSON.stringify(rows) };
 	} });
@@ -55,24 +56,35 @@ async function fixture(t: TestContext, events: Json[]) {
 	return { app, store, events, calls, token, authorization: `Bearer ${await token()}`, markedRead: () => markedRead };
 }
 
-test('returns stable singleton groups with deduplicated accounts and statuses and string IDs', async t => {
+test('returns stable singleton groups when grouped_types is omitted and groups same-status items when requested', async t => {
 	const f = await fixture(t, [event(1, { type: 'reaction', reaction: '❤', note: status }), event(2, { type: 'reaction', reaction: '❤️', note: status }), event(3)]);
-	const response = await f.app.inject({ url: '/api/v2/notifications?expand_accounts=partial_avatars&grouped_types[]=favourite', headers: { authorization: f.authorization } });
-	assert.equal(response.statusCode, 200, response.body);
-	const body = response.json();
-	assert.equal(body.notification_groups.length, 3);
-	assert.equal(body.accounts.length, 1);
-	assert.equal(body.statuses.length, 1);
-	assert.deepEqual(body.partial_accounts, []);
-	assert.deepEqual(body.notification_groups.map((group: Json) => group.group_key), ['ungrouped-notification-0003', 'ungrouped-notification-0002', 'ungrouped-notification-0001']);
-	for (const group of body.notification_groups) {
+	const singletonResponse = await f.app.inject({ url: '/api/v2/notifications?expand_accounts=partial_avatars', headers: { authorization: f.authorization } });
+	assert.equal(singletonResponse.statusCode, 200, singletonResponse.body);
+	const singletonBody = singletonResponse.json();
+	assert.equal(singletonBody.notification_groups.length, 3);
+	assert.equal(singletonBody.accounts.length, 1);
+	assert.equal(singletonBody.statuses.length, 1);
+	assert.deepEqual(singletonBody.partial_accounts, []);
+	assert.deepEqual(singletonBody.notification_groups.map((group: Json) => group.group_key), ['ungrouped-notification-0003', 'ungrouped-notification-0002', 'ungrouped-notification-0001']);
+	for (const group of singletonBody.notification_groups) {
 		assert.equal(group.notifications_count, 1);
 		assert.equal(typeof group.most_recent_notification_id, 'string');
 		assert.equal(group.page_min_id, group.most_recent_notification_id);
 		assert.equal(group.page_max_id, group.most_recent_notification_id);
 		assert.deepEqual(group.sample_account_ids, ['bob']);
 	}
-	assert.equal(body.notification_groups[0].status_id, undefined);
+	assert.equal(singletonBody.notification_groups[0].status_id, undefined);
+	assert.equal(f.calls.some(call => call.endpoint === 'i/notifications-grouped'), false);
+
+	const groupedResponse = await f.app.inject({ url: '/api/v2/notifications?expand_accounts=partial_avatars&grouped_types[]=favourite', headers: { authorization: f.authorization } });
+	assert.equal(groupedResponse.statusCode, 200, groupedResponse.body);
+	const groupedBody = groupedResponse.json();
+	assert.equal(groupedBody.notification_groups.length, 2);
+	assert.deepEqual(groupedBody.notification_groups.map((group: Json) => group.group_key), ['ungrouped-notification-0003', 'grouped-favourite-notification-0002']);
+	assert.equal(groupedBody.notification_groups[1].notifications_count, 2);
+	assert.equal(groupedBody.notification_groups[1].page_min_id, 'notification-0001');
+	assert.equal(groupedBody.notification_groups[1].page_max_id, 'notification-0002');
+	assert.deepEqual(groupedBody.notification_groups[1].sample_account_ids, ['bob']);
 	assert.equal(f.markedRead(), 0);
 });
 
@@ -386,4 +398,97 @@ test('notifications backfill UserDetailed accounts and unwrap renote notificatio
 	assert.equal(grouped.notification_groups.find((item: Json) => item.type === 'reblog').status_id, 'original-note');
 	assert.equal(grouped.statuses[0].id, 'original-note');
 	assert.equal(grouped.accounts.find((item: Json) => item.id === 'bob').followers_count, 21);
+});
+
+test('v2 notifications consume native reaction:grouped and renote:grouped, filter custom reactions, unwrap target notes, and support detail/accounts/dismiss/unread_count', async t => {
+	const carol = { id: 'carol', username: 'carol', createdAt: '2026-01-01T00:00:00Z' };
+	const dave = { id: 'dave', username: 'dave', createdAt: '2026-01-01T00:00:00Z' };
+	const renoteTarget = { ...status, id: 'renote-target', text: 'Reblog target' };
+	const renoteWrapper = { id: 'wrapper-1', userId: 'bob', user: bob, visibility: 'public', text: null, renoteId: 'renote-target', renote: renoteTarget, createdAt: '2026-01-02T00:00:00Z', files: [] };
+	const groupedRows: Json[] = [
+		{
+			id: 'notif-only-custom',
+			type: 'reaction:grouped',
+			createdAt: '2026-01-05T00:00:00Z',
+			note: status,
+			reactions: [{ user: bob, reaction: '🎉' }, { user: carol, reaction: '👍' }],
+		},
+		{
+			id: 'notif-mixed-fav',
+			type: 'reaction:grouped',
+			createdAt: '2026-01-04T00:00:00Z',
+			note: status,
+			reactions: [
+				{ user: dave, reaction: '❤' },
+				{ user: bob, reaction: '🎉' },
+				{ user: carol, reaction: '❤️' },
+			],
+		},
+		{
+			id: 'notif-renotes',
+			type: 'renote:grouped',
+			createdAt: '2026-01-03T00:00:00Z',
+			note: renoteWrapper,
+			users: [bob, carol],
+		},
+	];
+	const f = await fixture(t, [], groupedRows);
+	const list = await f.app.inject({
+		url: '/api/v2/notifications?grouped_types[]=favourite&grouped_types[]=reblog',
+		headers: { authorization: f.authorization },
+	});
+	assert.equal(list.statusCode, 200, list.body);
+	const body = list.json();
+	assert.equal(body.notification_groups.length, 2);
+
+	const favGroup = body.notification_groups[0];
+	assert.equal(favGroup.type, 'favourite');
+	assert.equal(favGroup.group_key, 'grouped-favourite-notif-mixed-fav');
+	assert.equal(favGroup.notifications_count, 2);
+	assert.deepEqual(favGroup.sample_account_ids, ['dave', 'carol']);
+	assert.equal(favGroup.status_id, status.id);
+
+	const reblogGroup = body.notification_groups[1];
+	assert.equal(reblogGroup.type, 'reblog');
+	assert.equal(reblogGroup.group_key, 'grouped-reblog-notif-renotes');
+	assert.equal(reblogGroup.notifications_count, 2);
+	assert.deepEqual(reblogGroup.sample_account_ids, ['bob', 'carol']);
+	assert.equal(reblogGroup.status_id, 'renote-target');
+	assert.ok(body.statuses.some((item: Json) => item.id === 'renote-target'));
+
+	const unread = await f.app.inject({
+		url: '/api/v2/notifications/unread_count?grouped_types[]=favourite&grouped_types[]=reblog',
+		headers: { authorization: f.authorization },
+	});
+	assert.equal(unread.statusCode, 200, unread.body);
+	assert.deepEqual(unread.json(), { count: 2 });
+
+	const detail = await f.app.inject({
+		url: `/api/v2/notifications/${favGroup.group_key}`,
+		headers: { authorization: f.authorization },
+	});
+	assert.equal(detail.statusCode, 200, detail.body);
+	assert.equal(detail.json().notification_groups[0].notifications_count, 2);
+	assert.equal(detail.json().notification_groups[0].page_min_id, undefined);
+	assert.deepEqual(detail.json().accounts.map((a: Json) => a.id), ['dave', 'carol']);
+
+	const groupAccounts = await f.app.inject({
+		url: `/api/v2/notifications/${reblogGroup.group_key}/accounts`,
+		headers: { authorization: f.authorization },
+	});
+	assert.equal(groupAccounts.statusCode, 200, groupAccounts.body);
+	assert.deepEqual(groupAccounts.json().map((a: Json) => a.id), ['bob', 'carol']);
+
+	const dismissed = await f.app.inject({
+		method: 'POST',
+		url: `/api/v2/notifications/${favGroup.group_key}/dismiss`,
+		headers: { authorization: f.authorization },
+	});
+	assert.equal(dismissed.statusCode, 200, dismissed.body);
+	assert.equal((await f.app.inject({ url: `/api/v2/notifications/${favGroup.group_key}`, headers: { authorization: f.authorization } })).statusCode, 404);
+	const afterDismiss = await f.app.inject({
+		url: '/api/v2/notifications?grouped_types[]=favourite&grouped_types[]=reblog',
+		headers: { authorization: f.authorization },
+	});
+	assert.deepEqual(afterDismiss.json().notification_groups.map((g: Json) => g.group_key), ['grouped-reblog-notif-renotes']);
 });
