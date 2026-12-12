@@ -492,4 +492,76 @@ describe('MkVirtualList', () => {
 			app.unmount();
 		}
 	});
+
+	test('suppresses scrollTop anchoring during smooth scroll to top on prepend and ResizeObserver', async () => {
+		const items = ref(Array.from({ length: 500 }, (_, i) => ({ id: `note-${i}` })));
+		const suppressAnchoring = ref(false);
+		const app = createApp({
+			render: () => h(MkVirtualList, {
+				items: items.value,
+				estimatedHeight: 100,
+				overscan: 200,
+				suppressAnchoring: suppressAnchoring.value,
+			}, {
+				default: ({ item }: { item: { id: string } }) => h('button', item.id),
+			}),
+		});
+		app.mount(scrollContainer);
+		try {
+			scrollContainer.scrollTop = 500;
+			scrollContainer.dispatchEvent(new Event('scroll'));
+			await flush();
+
+			suppressAnchoring.value = true;
+			await nextTick();
+
+			items.value = [{ id: 'new-1' }, { id: 'new-2' }, ...items.value];
+			await flush();
+			expect(scrollContainer.scrollTop).toBe(500);
+
+			const first = scrollContainer.querySelector<HTMLElement>('[data-virtual-item="note-0"]')!;
+			expect(first).toBeTruthy();
+			heights.set('note-0', 180);
+			observers.at(-1)!.notify(first);
+			await flush();
+			expect(scrollContainer.scrollTop).toBe(500);
+
+			suppressAnchoring.value = false;
+			await flush();
+			items.value = [{ id: 'new-3' }, ...items.value];
+			await flush();
+			expect(scrollContainer.scrollTop).toBe(600);
+		} finally {
+			app.unmount();
+		}
+	});
+
+	test('setAnchoringSuppressed cancels already-queued nextTick scroll adjustment', async () => {
+		const items = ref(Array.from({ length: 500 }, (_, i) => ({ id: `note-${i}` })));
+		const listRef = ref<{ setAnchoringSuppressed: (suppressed: boolean) => void } | null>(null);
+		const app = createApp({
+			render: () => h(MkVirtualList, {
+				ref: listRef,
+				items: items.value,
+				estimatedHeight: 100,
+				overscan: 200,
+			}, {
+				default: ({ item }: { item: { id: string } }) => h('button', item.id),
+			}),
+		});
+		app.mount(scrollContainer);
+		try {
+			scrollContainer.scrollTop = 500;
+			scrollContainer.dispatchEvent(new Event('scroll'));
+			await flush();
+
+			items.value = [{ id: 'new-1' }, { id: 'new-2' }, ...items.value];
+			await nextTick();
+			listRef.value!.setAnchoringSuppressed(true);
+			await flush();
+			expect(scrollContainer.scrollTop).toBe(500);
+		} finally {
+			app.unmount();
+		}
+	});
 });

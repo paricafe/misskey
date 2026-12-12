@@ -23,19 +23,21 @@ SPDX-License-Identifier: AGPL-3.0-only
 		@scrollChange="(k, top) => timelineCachePool.saveScrollTop(k as TimelinePageSrc, top)"
 		@swipeHint="(h) => { swipeHint = h; }"
 	>
-		<template #slide="{ tabKey, isActive, isRevealed, scrollEl }">
+		<template #slide="{ tabKey, isActive, isRevealed, scrollEl, restoringScroll }">
 			<div class="_spacer" style="--MI_SPACER-w: 800px;">
 				<MkTip v-if="isBasicTimeline(tabKey)" :k="`tl.${tabKey}`" style="margin-bottom: var(--MI-margin);">
 					{{ i18n.ts._timelineDescription[tabKey] }}
 				</MkTip>
 				<MkPostForm v-if="prefer.r.showFixedPostForm.value && isActive" :class="$style.postForm" class="_panel" fixed style="margin-bottom: var(--MI-margin);"/>
 				<MkStreamingNotesTimeline
+					:ref="(el) => setTimelineRef(tabKey, el)"
 					:key="tabKey"
 					:class="$style.tl"
 					:cacheEntry="getSlideCacheEntry(tabKey as TimelinePageSrc)"
 					:active="isActive"
 					:revealed="isRevealed"
 					:scrollContainerEl="scrollEl"
+					:restoringScroll="restoringScroll"
 					:src="(tabKey.split(':')[0] as (BasicTimelineType | 'list'))"
 					:list="tabKey.split(':')[1]"
 					:withRenotes="getFilterForTab(tabKey as TimelinePageSrc).withRenotes"
@@ -86,9 +88,22 @@ import { prefer } from '@/preferences.js';
 import { timelineCachePool } from '@/utility/timeline-cache.js';
 import { DI } from '@/di.js';
 
+type StreamingTimelineHandle = {
+	scrollToTopAndReleaseQueue: () => void;
+};
+
 const swiperRef = useTemplateRef('swiperRef');
 const swipeHint = shallowRef<TimelineSwipeHint | null>(null);
+const timelineRefs = new Map<string, StreamingTimelineHandle>();
 provide(DI.timelineSwipeHint, swipeHint);
+
+function setTimelineRef(tabKey: string, el: unknown): void {
+	if (el != null && typeof el === 'object' && 'scrollToTopAndReleaseQueue' in el && typeof (el as StreamingTimelineHandle).scrollToTopAndReleaseQueue === 'function') {
+		timelineRefs.set(tabKey, el as StreamingTimelineHandle);
+	} else {
+		timelineRefs.delete(tabKey);
+	}
+}
 
 type TimelinePageSrc = BasicTimelineType | `list:${string}`;
 
@@ -394,6 +409,11 @@ watch(src, (nextSrc) => {
 });
 
 function onScrollToTop(): void {
+	const activeTimeline = timelineRefs.get(src.value);
+	if (activeTimeline) {
+		activeTimeline.scrollToTopAndReleaseQueue();
+		return;
+	}
 	swiperRef.value?.scrollActiveToTop('smooth');
 	const entry = timelineCachePool.getEntry(src.value, getFilterForTab(src.value));
 	if (entry.paginator.queuedAheadItemsCount.value > 0) {
@@ -420,6 +440,7 @@ onDeactivated(() => {
 
 onUnmounted(() => {
 	swipeHint.value = null;
+	timelineRefs.clear();
 	timelineCachePool.setViewActive(false);
 });
 

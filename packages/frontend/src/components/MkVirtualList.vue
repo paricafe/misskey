@@ -38,12 +38,14 @@ const props = withDefaults(defineProps<{
 	gap?: number;
 	animate?: boolean;
 	reversed?: boolean;
+	suppressAnchoring?: boolean;
 }>(), {
 	estimatedHeight: 200,
 	overscan: 1400,
 	gap: 0,
 	animate: false,
 	reversed: false,
+	suppressAnchoring: false,
 });
 
 defineSlots<{ default?: (props: { item: T; index: number }) => void }>();
@@ -184,6 +186,18 @@ let activated = false;
 let lastViewportTop: number | null = null;
 let lastViewportTime = 0;
 let fastScrollResetTimer: number | null = null;
+let anchoringSuppressed = false;
+
+function isAnchoringSuppressed(): boolean {
+	return props.suppressAnchoring || anchoringSuppressed;
+}
+
+function setAnchoringSuppressed(suppressed: boolean): void {
+	anchoringSuppressed = suppressed;
+	if (!suppressed) {
+		updateViewport();
+	}
+}
 
 function getItemRefCallback(id: string) {
 	let cb = itemRefCallbacks.get(id);
@@ -243,18 +257,22 @@ function scheduleViewport() {
 
 function changeLayout(change: () => boolean | void, knownRootRect?: DOMRect) {
 	updateViewport(knownRootRect);
+	const suppress = isAnchoringSuppressed();
 	const top = viewport.value.top;
 	const beforeTotalHeight = layout.totalHeight;
-	const pinnedAtReversedEdge = props.reversed && (
+	const pinnedAtReversedEdge = !suppress && props.reversed && (
 		scrollContainer != null
 			? -scrollContainer.scrollTop <= 0
 			: beforeTotalHeight - (top + viewport.value.height) <= 0
 	);
-	const anchor = props.reversed
-		? (!pinnedAtReversedEdge ? layout.anchor(Math.max(0, top)) : null)
-		: (top > 0 ? layout.anchor(top) : null);
+	const anchor = suppress
+		? null
+		: (props.reversed
+			? (!pinnedAtReversedEdge ? layout.anchor(Math.max(0, top)) : null)
+			: (top > 0 ? layout.anchor(top) : null));
 	if (change() === false) return;
 	measureRevision.value++;
+	if (suppress) return;
 	if (props.reversed) {
 		if (pinnedAtReversedEdge) {
 			const heightDelta = layout.totalHeight - beforeTotalHeight;
@@ -274,7 +292,7 @@ function changeLayout(change: () => boolean | void, knownRootRect?: DOMRect) {
 		}
 		if (deltaFromBottom !== 0) {
 			nextTick(() => {
-				if (!active) return;
+				if (!active || isAnchoringSuppressed()) return;
 				if (scrollContainer) scrollContainer.scrollTop -= deltaFromBottom;
 				else window.scrollBy(0, -deltaFromBottom);
 				updateViewport();
@@ -287,7 +305,7 @@ function changeLayout(change: () => boolean | void, knownRootRect?: DOMRect) {
 	if (delta !== 0) {
 		viewport.value = { ...viewport.value, top: top + delta };
 		nextTick(() => {
-			if (!active) return;
+			if (!active || isAnchoringSuppressed()) return;
 			if (scrollContainer) scrollContainer.scrollTop += delta;
 			else window.scrollBy(0, delta);
 			updateViewport();
@@ -372,6 +390,10 @@ watch(() => props.items, (items, previous = []) => {
 
 watch(() => props.animate, enabled => {
 	if (!enabled) cancelAnimations();
+});
+
+watch(() => props.suppressAnchoring, suppressed => {
+	if (!suppressed) updateViewport();
 });
 
 function setItemElement(id: string, el: Element | ComponentPublicInstance | null) {
@@ -464,6 +486,10 @@ onDeactivated(() => {
 onBeforeUnmount(() => {
 	activated = false;
 	stop();
+});
+
+defineExpose({
+	setAnchoringSuppressed,
 });
 </script>
 

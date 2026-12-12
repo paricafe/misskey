@@ -1,0 +1,800 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { createApp, defineComponent, h, nextTick, ref, type Ref } from 'vue';
+import type * as Misskey from 'misskey-js';
+import { DI } from '@/di.js';
+import { prefer } from '@/preferences.js';
+import { Paginator } from '@/utility/paginator.js';
+import { misskeyApi } from '@/utility/misskey-api.js';
+import { TimelineCacheEntry } from '@/utility/timeline-cache.js';
+
+const mockChannels: MockChannel[] = [];
+const mockSoundPlay = vi.fn();
+
+class MockChannel {
+	public listeners = new Map<string, Set<(payload: unknown) => void>>();
+	public disposed = false;
+
+	constructor(
+		public readonly channel: string,
+		public readonly params: Record<string, unknown> | undefined,
+	) {}
+
+	public on(event: string, fn: (payload: unknown) => void): void {
+		let set = this.listeners.get(event);
+		if (!set) {
+			set = new Set();
+			this.listeners.set(event, set);
+		}
+		set.add(fn);
+	}
+
+	public emit(event: string, payload: unknown): void {
+		const set = this.listeners.get(event);
+		if (!set) return;
+		for (const fn of set) fn(payload);
+	}
+
+	public dispose(): void {
+		this.disposed = true;
+		this.listeners.clear();
+	}
+}
+
+const mockStream = {
+	useChannel: vi.fn((channel: string, params?: Record<string, unknown>) => {
+		const ch = new MockChannel(channel, params);
+		mockChannels.push(ch);
+		return ch;
+	}),
+	on: vi.fn(),
+	off: vi.fn(),
+};
+
+vi.mock('@/utility/misskey-api.js', () => ({
+	misskeyApi: vi.fn(),
+}));
+
+vi.mock('@/stream.js', () => ({
+	useStream: () => mockStream,
+}));
+
+vi.mock('@/store.js', () => ({
+	store: {
+		s: { realtimeMode: true },
+		r: { realtimeMode: ref(true) },
+	},
+}));
+
+vi.mock('@/instance.js', () => ({
+	instance: { notesPerOneAd: 0 },
+}));
+
+vi.mock('@/i.js', () => ({
+	$i: {
+		id: 'me',
+		policies: {
+			chatAvailability: 'available',
+		},
+	},
+	iAmModerator: false,
+	iAmAdmin: false,
+	ensureSignin: vi.fn(),
+	notesCount: 0,
+	incNotesCount: vi.fn(),
+}));
+
+vi.mock('@/utility/sound.js', () => ({
+	playMisskeySfx: (...args: unknown[]) => mockSoundPlay(...args),
+	playMisskeySfxFile: (...args: unknown[]) => mockSoundPlay(...args),
+}));
+
+vi.mock('@/components/MkNote.vue', () => ({
+	default: defineComponent({
+		name: 'MkNote',
+		props: {
+			note: { type: Object, required: true },
+		},
+		setup(props) {
+			return () => h('div', { 'data-mock-note': (props.note as { id: string }).id }, (props.note as { id: string }).id);
+		},
+	}),
+}));
+
+vi.mock('@/components/MkSkeletonNote.vue', () => ({
+	default: defineComponent({
+		name: 'MkSkeletonNote',
+		setup() {
+			return () => h('div', { 'data-mock-skeleton': 'true' });
+		},
+	}),
+}));
+
+vi.mock('@/components/MkPullToRefresh.vue', () => ({
+	default: defineComponent({
+		name: 'MkPullToRefresh',
+		setup(_props, { slots }) {
+			return () => h('div', { 'data-mock-ptr': 'true' }, slots.default?.());
+		},
+	}),
+}));
+
+const { default: MkStreamingNotesTimeline } = await import('@/components/MkStreamingNotesTimeline.vue');
+const { default: MkTimelineSwiper } = await import('@/components/MkTimelineSwiper.vue');
+
+type Note = Misskey.entities.Note;
+
+class TestResizeObserver {
+	public observed = new Set<Element>();
+	public disconnected = false;
+	constructor(private callback: ResizeObserverCallback) {
+		observers.push(this);
+	}
+	public observe(el: Element): void {
+		this.observed.add(el);
+	}
+	public unobserve(el: Element): void {
+		this.observed.delete(el);
+	}
+	public disconnect(): void {
+		this.disconnected = true;
+		this.observed.clear();
+	}
+	public notify(el: Element): void {
+		this.callback([{ target: el } as ResizeObserverEntry], this as unknown as ResizeObserver);
+	}
+}
+
+const observers: TestResizeObserver[] = [];
+const originalAnimate = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate');
+const originalPreferSnapshot = {
+	s: { ...prefer.s },
+	rKeys: Object.keys(prefer.r),
+	animationRef: (prefer.r as Record<string, Ref<unknown> | undefined>).animation,
+};
+
+function getNewNoteButton(root: ParentNode): HTMLButtonElement | null {
+	return root.querySelector<HTMLElement>('button i.ti-circle-arrow-up')?.closest('button') ?? null;
+}
+
+function createTouchEvent(
+	type: 'touchstart' | 'touchmove' | 'touchend',
+	touches: { clientX: number; clientY: number }[],
+	changedTouches: { clientX: number; clientY: number }[] = touches,
+): TouchEvent {
+	const ev = new Event(type, { cancelable: true }) as TouchEvent;
+	Object.defineProperty(ev, 'touches', { value: touches });
+	Object.defineProperty(ev, 'changedTouches', { value: changedTouches });
+	return ev;
+}
+
+function makeNote(num: number): Note {
+	return {
+		id: String(num).padStart(5, '0'),
+		createdAt: new Date(1_700_000_000_000 + num * 1000).toISOString(),
+		userId: 'user-1',
+	} as Note;
+}
+
+function createTestCacheEntry(notes: Note[]): TimelineCacheEntry {
+	let nowMs = 1_000;
+	const entry = new TimelineCacheEntry(
+		'home',
+		{ withRenotes: true, withReplies: false, withSensitive: true, onlyFiles: false },
+		{
+			getStream: () => mockStream as unknown as ReturnType<typeof import('@/stream.js').useStream>,
+			isRealtimeMode: () => true,
+			watchRealtimeMode: () => () => {},
+			getPollingIntervalMs: () => 10_000,
+			getNotesPerOneAd: () => 0,
+			getVisibilityState: () => 'visible',
+			createPaginator: () => new Paginator('notes/timeline', { useShallowRef: true }),
+			now: () => nowMs++,
+			prewarmAfterInitDelayMs: 120,
+			prewarmStaggerMs: 300,
+			reconnectStaggerMs: 200,
+			highTrafficDisconnectDelayMs: 5_000,
+		},
+	);
+	entry.paginator.fetching.value = false;
+	entry.paginator.pushItems(notes);
+	entry.initialized.value = true;
+	return entry;
+}
+
+async function flush() {
+	await nextTick();
+	await vi.advanceTimersByTimeAsync(32);
+	await nextTick();
+}
+
+function setPreferAnimation(enabled: boolean) {
+	(prefer.s as Record<string, unknown>).animation = enabled;
+	const r = prefer.r as Record<string, Ref<unknown> | undefined>;
+	if (r.animation) {
+		r.animation.value = enabled;
+	} else {
+		r.animation = ref(enabled);
+	}
+}
+
+beforeEach(() => {
+	vi.useFakeTimers();
+	observers.length = 0;
+	mockChannels.length = 0;
+	mockSoundPlay.mockClear();
+	vi.mocked(misskeyApi).mockReset();
+	vi.mocked(misskeyApi).mockResolvedValue([] as never);
+
+	(prefer.s as Record<string, unknown>).enablePullToRefresh = false;
+	(prefer.s as Record<string, unknown>).enableInfiniteScroll = false;
+	(prefer.s as Record<string, unknown>).pollingInterval = 3;
+	setPreferAnimation(true);
+
+	vi.stubGlobal('ResizeObserver', TestResizeObserver);
+	Object.defineProperty(HTMLElement.prototype, 'animate', {
+		configurable: true,
+		value: vi.fn(() => ({ cancel: vi.fn(), onfinish: null, oncancel: null })),
+	});
+	vi.stubGlobal('matchMedia', vi.fn(() => ({
+		matches: false,
+		media: '(prefers-reduced-motion: reduce)',
+		addEventListener: vi.fn(),
+		removeEventListener: vi.fn(),
+	})));
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
+	if (originalAnimate) Object.defineProperty(HTMLElement.prototype, 'animate', originalAnimate);
+	else Reflect.deleteProperty(HTMLElement.prototype, 'animate');
+	vi.unstubAllGlobals();
+	vi.useRealTimers();
+	for (const key of Object.keys(prefer.s)) {
+		if (!(key in originalPreferSnapshot.s)) {
+			delete (prefer.s as Record<string, unknown>)[key];
+		}
+	}
+	Object.assign(prefer.s, originalPreferSnapshot.s);
+	const r = prefer.r as Record<string, Ref<unknown> | undefined>;
+	if (originalPreferSnapshot.animationRef) {
+		r.animation = originalPreferSnapshot.animationRef;
+	} else {
+		delete r.animation;
+	}
+});
+
+describe('MkStreamingNotesTimeline & MkTimelineSwiper fixes', () => {
+	test('renders zero-height floating .new anchor without .newBg1/.newBg2 blur layers', async () => {
+		const entry = createTestCacheEntry([makeNote(1), makeNote(2), makeNote(3)]);
+		const container = document.createElement('div');
+		container.style.overflowY = 'auto';
+		document.body.append(container);
+
+		const scrollToSpy = vi.fn();
+		Object.defineProperty(container, 'scrollTo', { value: scrollToSpy, configurable: true });
+		Object.defineProperty(container, 'clientHeight', { value: 400, configurable: true });
+		container.scrollTop = 500;
+
+		const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+			if (this === container) {
+				return { x: 0, y: 0, top: 0, bottom: 400, left: 0, right: 360, width: 360, height: 400, toJSON: () => ({}) } as DOMRect;
+			}
+			const top = 60 - container.scrollTop;
+			return { x: 0, y: top, top, bottom: top + 600, left: 0, right: 360, width: 360, height: 600, toJSON: () => ({}) } as DOMRect;
+		});
+
+		const app = createApp({
+			render: () => h(MkStreamingNotesTimeline, {
+				src: 'home',
+				cacheEntry: entry,
+				active: true,
+				scrollContainerEl: container,
+			}),
+		});
+		app.config.globalProperties = {};
+		app.directive('appear', {});
+		app.component('MkError', defineComponent({ setup: () => () => h('div') }));
+		app.component('MkResult', defineComponent({ setup: () => () => h('div') }));
+		app.component('MkAd', defineComponent({ setup: () => () => h('div') }));
+		app.component('MkLoading', defineComponent({ setup: () => () => h('div') }));
+		app.provide(DI.currentStickyTop, ref(51));
+
+		const host = document.createElement('div');
+		container.append(host);
+		app.mount(host);
+		await flush();
+
+		try {
+			entry.enqueueIncomingNote(makeNote(4) as Note & { id: string; createdAt: string });
+			await flush();
+
+			const btn = getNewNoteButton(container)!;
+			expect(btn).toBeTruthy();
+			const newAnchor = btn.parentElement!;
+			expect(newAnchor.children).toHaveLength(1);
+			expect(newAnchor.firstElementChild).toBe(btn);
+			expect(container.innerHTML).not.toContain('newBg1');
+			expect(container.innerHTML).not.toContain('newBg2');
+
+			const sfc = readFileSync(
+				resolve(import.meta.dirname, '../../src/components/MkStreamingNotesTimeline.vue'),
+				'utf8',
+			);
+			expect(sfc).not.toContain('newBg1');
+			expect(sfc).not.toContain('newBg2');
+			expect(sfc).toMatch(/\.new\s*\{[\s\S]*height:\s*0;[\s\S]*overflow:\s*visible;[\s\S]*pointer-events:\s*none;/);
+			expect(sfc).toMatch(/\.newButton\s*\{[\s\S]*pointer-events:\s*auto;/);
+		} finally {
+			app.unmount();
+			rectSpy.mockRestore();
+			container.remove();
+			entry.dispose();
+		}
+	});
+
+	test('isTop subtracts stickyTop for both scrollContainerEl and non-scrollContainerEl paths', async () => {
+		const stickyTop = ref(51);
+
+		// 1) scrollContainerEl path (e.g. PageWithHeader independentScroll)
+		const entry = createTestCacheEntry([makeNote(1), makeNote(2)]);
+		const container = document.createElement('div');
+		container.style.overflowY = 'auto';
+		document.body.append(container);
+		Object.defineProperty(container, 'clientHeight', { value: 400, configurable: true });
+		Object.defineProperty(container, 'clientTop', { value: 0, configurable: true });
+
+		const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+			if (this === container) {
+				return { x: 0, y: 10, top: 10, bottom: 410, left: 0, right: 360, width: 360, height: 400, toJSON: () => ({}) } as DOMRect;
+			}
+			// Simulate top spacer of 19px below sticky header: at scrollTop=0, rootTop = 10 + 51 + 19 = 80
+			const rootTop = 80 - container.scrollTop;
+			return { x: 0, y: rootTop, top: rootTop, bottom: rootTop + 500, left: 0, right: 360, width: 360, height: 500, toJSON: () => ({}) } as DOMRect;
+		});
+
+		const app = createApp({
+			render: () => h(MkStreamingNotesTimeline, {
+				src: 'home',
+				cacheEntry: entry,
+				active: true,
+				scrollContainerEl: container,
+			}),
+		});
+		app.directive('appear', {});
+		app.component('MkError', defineComponent({ setup: () => () => h('div') }));
+		app.component('MkResult', defineComponent({ setup: () => () => h('div') }));
+		app.component('MkAd', defineComponent({ setup: () => () => h('div') }));
+		app.component('MkLoading', defineComponent({ setup: () => () => h('div') }));
+		app.provide(DI.currentStickyTop, stickyTop);
+
+		const host = document.createElement('div');
+		container.append(host);
+		app.mount(host);
+		await flush();
+
+		try {
+			// scrollTop = 25 -> rootTop = 55; container visibleTop = 10 + 51 = 61 -> below stickyTop threshold (57) => NOT at top
+			container.scrollTop = 25;
+			container.dispatchEvent(new Event('scroll'));
+			await flush();
+			expect(entry.isAtTop.value).toBe(false);
+
+			entry.enqueueIncomingNote(makeNote(3) as Note & { id: string; createdAt: string });
+			await flush();
+			expect(entry.paginator.queuedAheadItemsCount.value).toBe(1);
+
+			// scrollTop = 10 -> rootTop = 70 >= 61 - 4 (57) => AT top, releases queue
+			container.scrollTop = 10;
+			container.dispatchEvent(new Event('scroll'));
+			await flush();
+			expect(entry.isAtTop.value).toBe(true);
+			expect(entry.paginator.queuedAheadItemsCount.value).toBe(0);
+		} finally {
+			app.unmount();
+			rectSpy.mockRestore();
+			container.remove();
+			entry.dispose();
+		}
+
+		// 2) non-scrollContainerEl path (e.g. MkStickyContainer inside _pageScrollable with mismatched offsetParent)
+		vi.mocked(misskeyApi).mockResolvedValue([makeNote(1), makeNote(2)] as never);
+		const legacyScroll = document.createElement('div');
+		legacyScroll.style.overflowY = 'auto';
+		document.body.append(legacyScroll);
+		Object.defineProperty(legacyScroll, 'clientHeight', { value: 400, configurable: true });
+		Object.defineProperty(legacyScroll, 'clientTop', { value: 0, configurable: true });
+		Object.defineProperty(legacyScroll, 'offsetTop', { value: 100, configurable: true });
+
+		const stickyBody = document.createElement('div');
+		stickyBody.style.position = 'relative';
+		legacyScroll.append(stickyBody);
+
+		const legacyRectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+			if (this === legacyScroll) {
+				return { x: 0, y: 100, top: 100, bottom: 500, left: 0, right: 360, width: 360, height: 400, toJSON: () => ({}) } as DOMRect;
+			}
+			// rootEl sits 19px below sticky header inside legacyScroll: at scrollTop=0, rootTop = 100 + 51 + 19 = 170
+			const rootTop = 170 - legacyScroll.scrollTop;
+			return { x: 0, y: rootTop, top: rootTop, bottom: rootTop + 500, left: 0, right: 360, width: 360, height: 500, toJSON: () => ({}) } as DOMRect;
+		});
+
+		const legacyApp = createApp({
+			render: () => h(MkStreamingNotesTimeline, {
+				src: 'antenna',
+				antenna: 'ant-1',
+				active: true,
+			}),
+		});
+		legacyApp.directive('appear', {});
+		legacyApp.component('MkError', defineComponent({ setup: () => () => h('div') }));
+		legacyApp.component('MkResult', defineComponent({ setup: () => () => h('div') }));
+		legacyApp.component('MkAd', defineComponent({ setup: () => () => h('div') }));
+		legacyApp.component('MkLoading', defineComponent({ setup: () => () => h('div') }));
+		legacyApp.provide(DI.currentStickyTop, stickyTop);
+
+		legacyApp.mount(stickyBody);
+		await flush();
+		await flush();
+
+		try {
+			const antennaChannel = mockChannels.find(c => c.channel === 'antenna')!;
+			expect(antennaChannel).toBeTruthy();
+
+			// Emulate offsetTop mismatch from nested offsetParent
+			const tlRoot = stickyBody.querySelector<HTMLElement>('div')!;
+			Object.defineProperty(tlRoot, 'offsetTop', { value: 20, configurable: true });
+
+			// scrollTop = 25 -> rootTop = 145 < visibleTop - 4 (100 + 51 - 4 = 147) => NOT at top, note should enqueue
+			legacyScroll.scrollTop = 25;
+			legacyScroll.dispatchEvent(new Event('scroll'));
+			await flush();
+
+			antennaChannel.emit('note', makeNote(3));
+			await flush();
+			const legacyNewBtn = getNewNoteButton(legacyScroll)!;
+			expect(legacyNewBtn).toBeTruthy();
+
+			// Clicking .newButton on non-scrollContainerEl path also scrolls to top and releases queue on scrollend
+			const legacyScrollToCalls: ScrollToOptions[] = [];
+			Object.defineProperty(legacyScroll, 'scrollTo', {
+				configurable: true,
+				value: vi.fn((opts: ScrollToOptions) => {
+					legacyScrollToCalls.push(opts);
+				}),
+			});
+			legacyNewBtn.click();
+			await nextTick();
+			expect(legacyScrollToCalls.at(-1)).toEqual({ top: 0, behavior: 'smooth' });
+			expect(getNewNoteButton(legacyScroll)).toBeNull();
+			legacyScroll.scrollTop = 10;
+			legacyScroll.dispatchEvent(new Event('scrollend'));
+			await flush();
+			expect(legacyScroll.scrollTop).toBe(0);
+			expect(getNewNoteButton(legacyScroll)).toBeNull();
+		} finally {
+			legacyApp.unmount();
+			legacyRectSpy.mockRestore();
+			legacyScroll.remove();
+		}
+	});
+
+	test('scrolls to top before releasing queue, suppresses anchoring mid-scroll, and cancels on user touch/wheel', async () => {
+		const initialNotes = Array.from({ length: 10 }, (_, i) => makeNote(100 - i));
+		const mountTimeline = async (options?: {
+			smoothBehavior?: 'defer' | 'instant';
+			useReducedMotion?: boolean;
+		}) => {
+			const entry = createTestCacheEntry(initialNotes);
+			const container = document.createElement('div');
+			container.style.overflowY = 'auto';
+			document.body.append(container);
+			Object.defineProperty(container, 'clientHeight', { value: 300, configurable: true });
+			Object.defineProperty(container, 'clientTop', { value: 0, configurable: true });
+			container.scrollTop = 800;
+
+			let scrollToCalls: ScrollToOptions[] = [];
+			Object.defineProperty(container, 'scrollTo', {
+				configurable: true,
+				value: vi.fn((opts: ScrollToOptions) => {
+					scrollToCalls.push(opts);
+					if (opts.behavior === 'instant' || options?.smoothBehavior === 'instant') {
+						container.scrollTop = opts.top ?? 0;
+						container.dispatchEvent(new Event('scroll'));
+					}
+				}),
+			});
+
+			const itemHeights = new Map<string, number>();
+			const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+				if (this === container) {
+					return { x: 0, y: 0, top: 0, bottom: 300, left: 0, right: 360, width: 360, height: 300, toJSON: () => ({}) } as DOMRect;
+				}
+				if (this.hasAttribute('data-virtual-item')) {
+					let y = 60 - container.scrollTop;
+					for (const sibling of Array.from(this.parentElement!.children)) {
+						if (sibling === this) break;
+						const sib = sibling as HTMLElement;
+						y += sib.hasAttribute('data-virtual-item')
+							? (itemHeights.get(sib.dataset.virtualItem!) ?? 200)
+							: (Number.parseFloat(sib.style.height) || 0);
+					}
+					const hPx = itemHeights.get(this.dataset.virtualItem!) ?? 200;
+					return { x: 0, y, top: y, bottom: y + hPx, left: 0, right: 360, width: 360, height: hPx, toJSON: () => ({}) } as DOMRect;
+				}
+				const top = 60 - container.scrollTop;
+				return { x: 0, y: top, top, bottom: top + 2000, left: 0, right: 360, width: 360, height: 2000, toJSON: () => ({}) } as DOMRect;
+			});
+
+			if (options?.useReducedMotion) {
+				vi.stubGlobal('matchMedia', vi.fn(() => ({
+					matches: true,
+					media: '(prefers-reduced-motion: reduce)',
+					addEventListener: vi.fn(),
+					removeEventListener: vi.fn(),
+				})));
+			}
+
+			const tlRef = ref<{ scrollToTopAndReleaseQueue: () => void } | null>(null);
+			const app = createApp({
+				render: () => h(MkStreamingNotesTimeline, {
+					ref: tlRef,
+					src: 'home',
+					cacheEntry: entry,
+					active: true,
+					scrollContainerEl: container,
+				}),
+			});
+			app.directive('appear', {});
+			app.component('MkError', defineComponent({ setup: () => () => h('div') }));
+			app.component('MkResult', defineComponent({ setup: () => () => h('div') }));
+			app.component('MkAd', defineComponent({ setup: () => () => h('div') }));
+			app.component('MkLoading', defineComponent({ setup: () => () => h('div') }));
+			app.provide(DI.currentStickyTop, ref(51));
+
+			const host = document.createElement('div');
+			container.append(host);
+			app.mount(host);
+			await flush();
+
+			entry.enqueueIncomingNote(makeNote(201) as Note & { id: string; createdAt: string });
+			entry.enqueueIncomingNote(makeNote(202) as Note & { id: string; createdAt: string });
+			await flush();
+
+			return {
+				entry,
+				container,
+				itemHeights,
+				scrollToCalls,
+				tlRef,
+				cleanup: () => {
+					app.unmount();
+					rectSpy.mockRestore();
+					container.remove();
+					entry.dispose();
+				},
+			};
+		};
+
+		// A) Smooth scroll arrives at top -> suppresses ResizeObserver pushback -> releases queue at top
+		const ctxA = await mountTimeline({ smoothBehavior: 'defer' });
+		try {
+			expect(ctxA.entry.paginator.queuedAheadItemsCount.value).toBe(2);
+			const btn = getNewNoteButton(ctxA.container)!;
+			expect(btn).toBeTruthy();
+			btn.click();
+			await nextTick();
+
+			expect(ctxA.scrollToCalls.at(-1)).toEqual({ top: 0, behavior: 'smooth' });
+			expect(ctxA.entry.paginator.queuedAheadItemsCount.value).toBe(2);
+			expect(getNewNoteButton(ctxA.container)).toBeNull();
+
+			// Mid-scroll ResizeObserver height change must not push scrollTop back down
+			ctxA.container.scrollTop = 300;
+			const firstRendered = ctxA.container.querySelector<HTMLElement>('[data-virtual-item]')!;
+			ctxA.itemHeights.set(firstRendered.dataset.virtualItem!, 320);
+			observers.at(-1)!.notify(firstRendered);
+			await flush();
+			expect(ctxA.container.scrollTop).toBe(300);
+			expect(ctxA.entry.paginator.queuedAheadItemsCount.value).toBe(2);
+
+			// Arrival at top
+			ctxA.container.scrollTop = 0;
+			ctxA.container.dispatchEvent(new Event('scroll'));
+			await flush();
+
+			expect(ctxA.container.scrollTop).toBe(0);
+			expect(ctxA.entry.paginator.queuedAheadItemsCount.value).toBe(0);
+			expect(ctxA.entry.paginator.items.value[0].id).toBe('00202');
+			expect(ctxA.entry.paginator.items.value[1].id).toBe('00201');
+		} finally {
+			ctxA.cleanup();
+		}
+
+		// B) User touchstart / wheel mid-scroll cancels smoothly and preserves aheadQueue
+		for (const interruptEvent of ['touchstart', 'wheel'] as const) {
+			const ctxB = await mountTimeline({ smoothBehavior: 'defer' });
+			try {
+				ctxB.tlRef.value!.scrollToTopAndReleaseQueue();
+				await nextTick();
+				expect(getNewNoteButton(ctxB.container)).toBeNull();
+
+				ctxB.container.scrollTop = 420;
+				ctxB.container.dispatchEvent(new Event(interruptEvent));
+				await flush();
+
+				expect(ctxB.container.scrollTop).toBe(420);
+				expect(ctxB.entry.paginator.queuedAheadItemsCount.value).toBe(2);
+				expect(getNewNoteButton(ctxB.container)).toBeTruthy();
+			} finally {
+				ctxB.cleanup();
+			}
+		}
+
+		// C) Fallback timer completes scrollToTop when neither scroll <= 1 nor scrollend fires
+		const ctxC = await mountTimeline({ smoothBehavior: 'defer' });
+		try {
+			getNewNoteButton(ctxC.container)!.click();
+			await nextTick();
+			ctxC.container.scrollTop = 250;
+			await vi.advanceTimersByTimeAsync(1200);
+			await flush();
+
+			expect(ctxC.container.scrollTop).toBe(0);
+			expect(ctxC.entry.paginator.queuedAheadItemsCount.value).toBe(0);
+			expect(ctxC.entry.paginator.items.value[0].id).toBe('00202');
+		} finally {
+			ctxC.cleanup();
+		}
+
+		// D) Disabled animation / reduced motion snaps to top synchronously and releases queue immediately
+		setPreferAnimation(false);
+		const ctxD = await mountTimeline({ smoothBehavior: 'defer' });
+		try {
+			getNewNoteButton(ctxD.container)!.click();
+			await flush();
+			expect(ctxD.scrollToCalls.at(-1)).toEqual({ top: 0, behavior: 'instant' });
+			expect(ctxD.container.scrollTop).toBe(0);
+			expect(ctxD.entry.paginator.queuedAheadItemsCount.value).toBe(0);
+			expect(ctxD.entry.paginator.items.value[0].id).toBe('00202');
+		} finally {
+			ctxD.cleanup();
+		}
+	});
+
+	test('MkTimelineSwiper guards tab scroll restoration race and tightens .track compositing', async () => {
+		const tabs = [
+			{ key: 'home' },
+			{ key: 'social' },
+			{ key: 'global' },
+			{ key: 'local' },
+		];
+		const activeTab = ref('home');
+		const savedScroll = new Map<string, number>([['local', 800]]);
+		const localEntry = createTestCacheEntry(Array.from({ length: 15 }, (_, i) => makeNote(50 - i)));
+		localEntry.isAtTop.value = false;
+		localEntry.scrollTop = 800;
+		localEntry.enqueueIncomingNote(makeNote(99) as Note & { id: string; createdAt: string });
+		await flush();
+		expect(localEntry.paginator.queuedAheadItemsCount.value).toBe(1);
+
+		const viewportRectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+			if (this.dataset.timelineSlide) {
+				return { x: 0, y: 0, top: 0, bottom: 400, left: 0, right: 360, width: 360, height: 400, toJSON: () => ({}) } as DOMRect;
+			}
+			const slide = this.closest('[data-timeline-slide]') as HTMLElement | null;
+			const st = slide?.scrollTop ?? 0;
+			const top = 60 - st;
+			return { x: 0, y: top, top, bottom: top + 1200, left: 0, right: 360, width: 360, height: 1200, toJSON: () => ({}) } as DOMRect;
+		});
+
+		const wrapper = document.createElement('div');
+		document.body.append(wrapper);
+
+		let swiperHostEl: HTMLElement | null = null;
+		const app = createApp({
+			render: () => h(MkTimelineSwiper, {
+				tab: activeTab.value,
+				'onUpdate:tab': (val: string) => { activeTab.value = val; },
+				tabs,
+				enabled: true,
+				getSavedScrollTop: (k: string) => savedScroll.get(k) ?? 0,
+			}, {
+				slide: ({ tabKey, isActive, isRevealed, scrollEl, restoringScroll }: {
+					tabKey: string;
+					isActive: boolean;
+					isRevealed: boolean;
+					scrollEl: HTMLElement | null;
+					restoringScroll: boolean;
+				}) => {
+					if (scrollEl) {
+						Object.defineProperty(scrollEl, 'scrollHeight', { value: 2000, configurable: true });
+						Object.defineProperty(scrollEl, 'clientHeight', { value: 400, configurable: true });
+					}
+					if (tabKey === 'local') {
+						return h(MkStreamingNotesTimeline, {
+							src: 'local',
+							cacheEntry: localEntry,
+							active: isActive,
+							revealed: isRevealed,
+							scrollContainerEl: scrollEl,
+							restoringScroll,
+						});
+					}
+					return h('div', { 'data-tab-placeholder': tabKey }, tabKey);
+				},
+			}),
+		});
+		app.directive('appear', {});
+		app.component('MkError', defineComponent({ setup: () => () => h('div') }));
+		app.component('MkResult', defineComponent({ setup: () => () => h('div') }));
+		app.component('MkAd', defineComponent({ setup: () => () => h('div') }));
+		app.component('MkLoading', defineComponent({ setup: () => () => h('div') }));
+		app.provide(DI.currentStickyTop, ref(51));
+
+		app.mount(wrapper);
+		swiperHostEl = wrapper.firstElementChild as HTMLElement;
+		await flush();
+
+		try {
+			const trackEl = swiperHostEl.firstElementChild as HTMLElement;
+			Object.defineProperty(swiperHostEl, 'clientWidth', { value: 360, configurable: true });
+			const baseTrackClass = trackEl.className;
+
+			// Idle at tab 0: no trackAnimating class and empty transform
+			expect(trackEl.className.split(/\s+/).filter(Boolean)).toHaveLength(1);
+			expect(trackEl.style.transform).toBe('');
+
+			// Vertical scroll gesture must not promote trackAnimating
+			swiperHostEl.dispatchEvent(createTouchEvent('touchstart', [{ clientX: 100, clientY: 100 }]));
+			swiperHostEl.dispatchEvent(createTouchEvent('touchmove', [{ clientX: 101, clientY: 140 }]));
+			await nextTick();
+			expect(trackEl.className).toBe(baseTrackClass);
+			swiperHostEl.dispatchEvent(createTouchEvent('touchend', [], [{ clientX: 101, clientY: 140 }]));
+
+			// Horizontal drag promotes trackAnimating and uses translate3d
+			swiperHostEl.dispatchEvent(createTouchEvent('touchstart', [{ clientX: 200, clientY: 100 }]));
+			swiperHostEl.dispatchEvent(createTouchEvent('touchmove', [{ clientX: 150, clientY: 101 }]));
+			await nextTick();
+
+			expect(trackEl.className).not.toBe(baseTrackClass);
+			expect(trackEl.style.transform).toContain('translate3d(');
+
+			// Cancel horizontal drag with small distance -> settles back to tab 0 cleanly
+			swiperHostEl.dispatchEvent(createTouchEvent('touchend', [], [{ clientX: 195, clientY: 100 }]));
+			await vi.advanceTimersByTimeAsync(1200);
+			await flush();
+			expect(trackEl.className).toBe(baseTrackClass);
+			expect(trackEl.style.transform).toBe('');
+
+			// Switch to previously unmounted 'local' tab with savedScrollTop=800 & queued note
+			setPreferAnimation(false);
+			activeTab.value = 'local';
+			await nextTick();
+			// Immediately after mount, before rAF restoration finishes, queue and isAtTop must be preserved
+			expect(localEntry.isAtTop.value).toBe(false);
+			expect(localEntry.paginator.queuedAheadItemsCount.value).toBe(1);
+
+			await flush();
+			const localSlide = swiperHostEl.querySelector<HTMLElement>('[data-timeline-slide="local"]')!;
+			expect(localSlide.scrollTop).toBe(800);
+			expect(localEntry.isAtTop.value).toBe(false);
+			expect(localEntry.paginator.queuedAheadItemsCount.value).toBe(1);
+
+			// Static settled tab > 0 uses translateX without trackAnimating
+			expect(trackEl.className).toBe(baseTrackClass);
+			expect(trackEl.style.transform).toMatch(/^translateX\(/);
+		} finally {
+			app.unmount();
+			viewportRectSpy.mockRestore();
+			wrapper.remove();
+			localEntry.dispose();
+		}
+	});
+});

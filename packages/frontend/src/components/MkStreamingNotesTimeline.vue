@@ -14,12 +14,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 
 	<div v-else ref="rootEl" :class="$style.root">
-		<div v-if="paginator.queuedAheadItemsCount.value > 0" :class="$style.new">
-			<div :class="$style.newBg1"></div>
-			<div :class="$style.newBg2"></div>
+		<div v-if="showNewButton" :class="$style.new">
 			<button class="_button" :class="$style.newButton" @click="releaseQueue()"><i class="ti ti-circle-arrow-up"></i> {{ i18n.ts.newNote }}</button>
 		</div>
-		<div :class="[$style.syncAnchor, { [$style.withNewButton]: paginator.queuedAheadItemsCount.value > 0 }]">
+		<div :class="[$style.syncAnchor, { [$style.withNewButton]: showNewButton }]">
 			<Transition
 				:enterActiveClass="$style.syncPillEnterActive"
 				:leaveActiveClass="$style.syncPillLeaveActive"
@@ -31,7 +29,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</div>
 			</Transition>
 		</div>
-		<MkVirtualList v-slot="{ item: note, index: i }" :items="virtualItems" :animate="prefer.s.animation && props.active" :class="$style.notes">
+		<MkVirtualList ref="virtualListRef" v-slot="{ item: note, index: i }" :items="virtualItems" :animate="prefer.s.animation && props.active" :suppressAnchoring="isScrollingToTop" :class="$style.notes">
 				<div v-if="rowSeparators[i]" :data-scroll-anchor="note.id">
 					<div :class="$style.date">
 						<span><i class="ti ti-chevron-up"></i> {{ rowSeparators[i]!.prevText }}</span>
@@ -64,11 +62,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, watch, watchEffect, onUnmounted, provide, useTemplateRef, onMounted, shallowRef, ref, markRaw } from 'vue';
+import { computed, inject, watch, watchEffect, onUnmounted, provide, useTemplateRef, onMounted, shallowRef, ref, markRaw } from 'vue';
 import * as Misskey from 'misskey-js';
 import { useInterval } from '@@/js/use-interval.js';
 import { useDocumentVisibility } from '@@/js/use-document-visibility.js';
-import { getScrollContainer, scrollToTop } from '@@/js/scroll.js';
+import { getScrollContainer } from '@@/js/scroll.js';
 import type { BasicTimelineType } from '@/timelines.js';
 import type { SoundStore } from '@/preferences/def.js';
 import type { IPaginator, MisskeyEntity } from '@/utility/paginator.js';
@@ -107,6 +105,7 @@ const props = withDefaults(defineProps<{
 	active?: boolean;
 	revealed?: boolean;
 	scrollContainerEl?: HTMLElement | null;
+	restoringScroll?: boolean;
 }>(), {
 	withRenotes: true,
 	withReplies: false,
@@ -118,6 +117,7 @@ const props = withDefaults(defineProps<{
 	active: true,
 	revealed: false,
 	scrollContainerEl: null,
+	restoringScroll: false,
 });
 
 provide('inTimeline', true);
@@ -285,33 +285,62 @@ watch(isSyncingOverlay, (syncing) => {
 	}
 }, { immediate: true });
 
+const TOP_TOLERANCE_PX = 4;
+const SCROLL_TO_TOP_ARRIVAL_PX = 1;
+const SCROLL_TO_TOP_FALLBACK_MS = 1200;
+
 const rootEl = useTemplateRef('rootEl');
+const virtualListRef = useTemplateRef('virtualListRef');
+const injectedStickyTop = inject(DI.currentStickyTop, null);
+const isScrollingToTop = ref(false);
+const showNewButton = computed(() => paginator.queuedAheadItemsCount.value > 0 && !isScrollingToTop.value);
 let scrollContainer: HTMLElement | null = null;
 let scrollStateFrame: number | null = null;
 let cachedRootOffsetTop = 0;
+let scrollToTopToken = 0;
+let cleanupScrollToTop: (() => void) | null = null;
 
 function onReachBottom() {
 	if (!props.active) return;
 	void paginator.fetchOlder();
 }
 
-function isTop() {
-	if (scrollContainer == null) return true;
-	const scrollTop = scrollContainer.scrollTop;
-	if (scrollTop <= 16) return true;
-	if (rootEl.value == null) return false;
-	if (props.scrollContainerEl != null) {
-		if (scrollTop > Math.max(400, cachedRootOffsetTop + 64)) return false;
+function getStickyTopOffset(): number {
+	const injected = injectedStickyTop?.value ?? 0;
+	if (Number.isFinite(injected) && injected > 0) return injected;
+	if (rootEl.value == null) return 0;
+	const raw = window.getComputedStyle(rootEl.value).getPropertyValue('--MI-stickyTop');
+	const parsed = Number.parseFloat(raw);
+	return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function isTop(): boolean {
+	if (scrollContainer == null) {
+		if (window.scrollY <= TOP_TOLERANCE_PX) return true;
+		if (rootEl.value == null) return false;
 		const rootRect = rootEl.value.getBoundingClientRect();
-		const containerRect = scrollContainer.getBoundingClientRect();
-		cachedRootOffsetTop = Math.max(0, rootRect.top - containerRect.top + scrollTop);
-		return rootRect.top >= containerRect.top;
+		if (rootRect.width === 0 && rootRect.height === 0) return false;
+		return rootRect.top >= getStickyTopOffset() - TOP_TOLERANCE_PX;
 	}
-	const tlTop = rootEl.value.offsetTop - scrollContainer.offsetTop;
-	return scrollTop <= tlTop;
+	const scrollTop = scrollContainer.scrollTop;
+	if (scrollTop <= TOP_TOLERANCE_PX) return true;
+	if (rootEl.value == null) return false;
+	if (scrollTop > Math.max(400, cachedRootOffsetTop + 64)) return false;
+	const containerRect = scrollContainer.getBoundingClientRect();
+	const rootRect = rootEl.value.getBoundingClientRect();
+	if (
+		(containerRect.width === 0 && containerRect.height === 0)
+		|| (rootRect.width === 0 && rootRect.height === 0)
+	) {
+		return false;
+	}
+	const visibleTop = containerRect.top + scrollContainer.clientTop + getStickyTopOffset();
+	cachedRootOffsetTop = Math.max(0, rootRect.top - visibleTop + scrollTop);
+	return rootRect.top >= visibleTop - TOP_TOLERANCE_PX;
 }
 
 function syncScrollTopState() {
+	if (props.restoringScroll || isScrollingToTop.value) return;
 	const topNow = isTop();
 	if (props.cacheEntry) {
 		props.cacheEntry.isAtTop.value = topNow;
@@ -343,7 +372,16 @@ function bindScrollContainer(next: HTMLElement | null) {
 	scrollContainer = next;
 	if (scrollContainer != null) {
 		scrollContainer.addEventListener('scroll', onScrollContainerScroll, { passive: true });
-		syncScrollTopState();
+		const shouldDeferInitialSync = props.restoringScroll
+			|| (
+				props.cacheEntry != null
+				&& props.cacheEntry.scrollTop > TOP_TOLERANCE_PX
+				&& !props.cacheEntry.isAtTop.value
+				&& scrollContainer.scrollTop <= TOP_TOLERANCE_PX
+			);
+		if (!shouldDeferInitialSync) {
+			syncScrollTopState();
+		}
 	}
 }
 
@@ -354,8 +392,16 @@ watch(() => [props.scrollContainerEl, rootEl.value] as const, ([explicitContaine
 	}
 }, { immediate: true });
 
+watch(() => props.restoringScroll, (restoring) => {
+	if (!restoring) {
+		syncScrollTopState();
+	}
+});
+
 watch(() => props.active, (isActiveNow) => {
-	if (isActiveNow) {
+	if (!isActiveNow) {
+		cancelScrollToTop(false);
+	} else {
 		syncScrollTopState();
 	}
 });
@@ -398,8 +444,8 @@ if (hasCacheEntry) {
 			isPausingUpdate = true;
 		} else {
 			isPausingUpdate = false;
-			if (isTop()) {
-				releaseQueue();
+			if (isTop() && paginator.queuedAheadItemsCount.value > 0) {
+				paginator.releaseQueue();
 			}
 		}
 	});
@@ -582,16 +628,142 @@ if (hasCacheEntry) {
 	watch(() => props.withSensitive, reloadTimeline);
 }
 
-function releaseQueue() {
-	paginator.releaseQueue();
-	if (props.scrollContainerEl) {
-		props.scrollContainerEl.scrollTo({ top: 0, behavior: 'smooth' });
-	} else if (rootEl.value) {
-		scrollToTop(rootEl.value);
+function clearScrollToTopListeners(): void {
+	scrollToTopToken++;
+	if (cleanupScrollToTop != null) {
+		cleanupScrollToTop();
+		cleanupScrollToTop = null;
 	}
 }
 
+function cancelScrollToTop(unmounting = false): void {
+	const hadSession = isScrollingToTop.value || cleanupScrollToTop != null;
+	clearScrollToTopListeners();
+	isScrollingToTop.value = false;
+	virtualListRef.value?.setAnchoringSuppressed(false);
+	if (!unmounting && hadSession) {
+		syncScrollTopState();
+	}
+}
+
+function shouldUseSmoothScroll(): boolean {
+	if (prefer.s.animation === false) return false;
+	if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+		return false;
+	}
+	return true;
+}
+
+function resolveScrollTarget(): HTMLElement | null {
+	return props.scrollContainerEl ?? scrollContainer ?? (rootEl.value ? getScrollContainer(rootEl.value) : null);
+}
+
+function getTargetScrollTop(target: HTMLElement | null): number {
+	return target ? target.scrollTop : window.scrollY;
+}
+
+function snapTargetToTop(target: HTMLElement | null): void {
+	if (target != null) {
+		if (typeof target.scrollTo === 'function') {
+			target.scrollTo({ top: 0, behavior: 'instant' });
+		}
+		target.scrollTop = 0;
+	} else {
+		window.scrollTo({ top: 0, behavior: 'instant' });
+	}
+}
+
+function scrollToTopAndReleaseQueue(): void {
+	clearScrollToTopListeners();
+	const target = resolveScrollTarget();
+	const currentTop = getTargetScrollTop(target);
+
+	if (currentTop <= SCROLL_TO_TOP_ARRIVAL_PX || !shouldUseSmoothScroll()) {
+		isScrollingToTop.value = false;
+		virtualListRef.value?.setAnchoringSuppressed(false);
+		snapTargetToTop(target);
+		if (paginator.queuedAheadItemsCount.value > 0) {
+			paginator.releaseQueue();
+		}
+		syncScrollTopState();
+		return;
+	}
+
+	const myToken = ++scrollToTopToken;
+	isScrollingToTop.value = true;
+	virtualListRef.value?.setAnchoringSuppressed(true);
+
+	const eventTarget: HTMLElement | Window = target ?? window;
+	const finish = (complete: boolean) => {
+		if (scrollToTopToken !== myToken) return;
+		scrollToTopToken++;
+		if (cleanupScrollToTop != null) {
+			cleanupScrollToTop();
+			cleanupScrollToTop = null;
+		}
+		if (complete) {
+			snapTargetToTop(target);
+		}
+		isScrollingToTop.value = false;
+		virtualListRef.value?.setAnchoringSuppressed(false);
+		if (complete && paginator.queuedAheadItemsCount.value > 0) {
+			paginator.releaseQueue();
+		}
+		syncScrollTopState();
+	};
+
+	const onScroll = () => {
+		if (getTargetScrollTop(target) <= SCROLL_TO_TOP_ARRIVAL_PX) {
+			finish(true);
+		}
+	};
+	const onScrollEnd = () => {
+		finish(true);
+	};
+	const onUserInterrupt = () => {
+		finish(false);
+	};
+
+	eventTarget.addEventListener('scroll', onScroll, { passive: true });
+	eventTarget.addEventListener('scrollend', onScrollEnd, { passive: true });
+	eventTarget.addEventListener('touchstart', onUserInterrupt, { passive: true });
+	eventTarget.addEventListener('wheel', onUserInterrupt, { passive: true });
+	eventTarget.addEventListener('pointerdown', onUserInterrupt, { passive: true });
+
+	const fallbackTimer = window.setTimeout(() => {
+		finish(true);
+	}, SCROLL_TO_TOP_FALLBACK_MS);
+
+	cleanupScrollToTop = () => {
+		eventTarget.removeEventListener('scroll', onScroll);
+		eventTarget.removeEventListener('scrollend', onScrollEnd);
+		eventTarget.removeEventListener('touchstart', onUserInterrupt);
+		eventTarget.removeEventListener('wheel', onUserInterrupt);
+		eventTarget.removeEventListener('pointerdown', onUserInterrupt);
+		window.clearTimeout(fallbackTimer);
+	};
+
+	if (target != null) {
+		if (typeof target.scrollTo === 'function') {
+			target.scrollTo({ top: 0, behavior: 'smooth' });
+		} else {
+			target.scrollTop = 0;
+		}
+	} else {
+		window.scrollTo({ top: 0, behavior: 'smooth' });
+	}
+
+	if (getTargetScrollTop(target) <= SCROLL_TO_TOP_ARRIVAL_PX) {
+		finish(true);
+	}
+}
+
+function releaseQueue() {
+	scrollToTopAndReleaseQueue();
+}
+
 onUnmounted(() => {
+	cancelScrollToTop(true);
 	clearSyncTimers();
 	if (scrollStateFrame != null) {
 		window.cancelAnimationFrame(scrollStateFrame);
@@ -625,6 +797,7 @@ function reloadTimeline() {
 
 defineExpose({
 	reloadTimeline,
+	scrollToTopAndReleaseQueue,
 });
 </script>
 
@@ -643,68 +816,30 @@ defineExpose({
 }
 
 .new {
-	--gapFill: 0.5px;
-
 	position: sticky;
-	top: calc(var(--MI-stickyTop, 0px) - var(--gapFill));
+	top: calc(var(--MI-stickyTop, 0px) + 10px);
 	z-index: 1000;
-	width: 100%;
-	box-sizing: border-box;
-	padding: calc(10px + var(--gapFill)) 0 10px 0;
-}
-
-.newBg1, .newBg2 {
-	position: absolute;
-	top: 0;
-	left: 0;
-	right: 0;
-	bottom: 0;
-}
-
-.newBg1 {
-	height: 100%;
-	-webkit-backdrop-filter: var(--MI-blur, blur(2px));
-	backdrop-filter: var(--MI-blur, blur(2px));
-	mask-image: linear-gradient( /* 疑似Easing Linear Gradients */
-		to top,
-		rgb(0 0 0 / 0%) 0%,
-		rgb(0 0 0 / 4.9%) 7.75%,
-		rgb(0 0 0 / 10.4%) 11.25%,
-		rgb(0 0 0 / 45%) 23.55%,
-		rgb(0 0 0 / 55%) 26.45%,
-		rgb(0 0 0 / 89.6%) 38.75%,
-		rgb(0 0 0 / 95.1%) 42.25%,
-		rgb(0 0 0 / 100%) 50%
-	);
-}
-
-.newBg2 {
-	height: 75%;
-	-webkit-backdrop-filter: var(--MI-blur, blur(4px));
-	backdrop-filter: var(--MI-blur, blur(4px));
-	mask-image: linear-gradient( /* 疑似Easing Linear Gradients */
-		to top,
-		rgb(0 0 0 / 0%) 0%,
-		rgb(0 0 0 / 4.9%) 15.5%,
-		rgb(0 0 0 / 10.4%) 22.5%,
-		rgb(0 0 0 / 45%) 47.1%,
-		rgb(0 0 0 / 55%) 52.9%,
-		rgb(0 0 0 / 89.6%) 77.5%,
-		rgb(0 0 0 / 95.1%) 91.9%,
-		rgb(0 0 0 / 100%) 100%
-	);
+	height: 0;
+	overflow: visible;
+	pointer-events: none;
+	display: flex;
+	justify-content: center;
+	align-items: flex-start;
 }
 
 .newButton {
 	position: relative;
-	display: block;
+	pointer-events: auto;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
 	padding: 6px 12px;
 	border-radius: 999px;
 	width: max-content;
-	margin: auto;
 	background: var(--MI_THEME-accent);
 	color: var(--MI_THEME-fgOnAccent);
 	font-size: 90%;
+	box-shadow: 0 4px 14px var(--MI_THEME-shadow);
 
 	&:hover {
 		background: hsl(from var(--MI_THEME-accent) h s calc(l + 5));
@@ -757,7 +892,7 @@ defineExpose({
 	align-items: flex-start;
 
 	&.withNewButton {
-		top: calc(var(--MI-stickyTop, 0px) + 56px);
+		top: calc(var(--MI-stickyTop, 0px) + 52px);
 	}
 }
 

@@ -13,7 +13,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 >
 	<div
 		ref="trackEl"
-		:class="$style.track"
+		:class="[$style.track, { [$style.trackAnimating]: isTrackAnimating }]"
 		:style="fallbackTrackStyle"
 	>
 		<div
@@ -32,6 +32,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 					:isActive="t.key === tab"
 					:isRevealed="t.key === tab || t.key === revealedKey"
 					:scrollEl="slideEls[t.key] ?? null"
+					:restoringScroll="Boolean(restoringKeys[t.key])"
 				></slot>
 			</div>
 		</div>
@@ -71,7 +72,7 @@ const emit = defineEmits<{
 const tab = defineModel<string>('tab', { required: true });
 
 defineSlots<{
-	slide?: (props: { tabKey: string; isActive: boolean; isRevealed: boolean; scrollEl: HTMLElement | null }) => void;
+	slide?: (props: { tabKey: string; isActive: boolean; isRevealed: boolean; scrollEl: HTMLElement | null; restoringScroll: boolean }) => void;
 }>();
 
 const style = useCssModule();
@@ -100,12 +101,15 @@ const activeIndex = computed(() => {
 const settledIndex = ref(activeIndex.value);
 const revealedKey = ref<string | null>(null);
 const transitionKeepKey = ref<string | null>(null);
-const restoringKeys = new Set<string>();
+const restoringKeys = shallowReactive<Record<string, boolean>>({});
+const restoreTokens = new Map<string, number>();
+const restoreFrames = new Map<string, number>();
 const mountedKeys = new Set<string>();
 
 let containerWidth = 0;
 let trackX = 0;
-let hasPixelTrack = false;
+const hasPixelTrack = ref(false);
+const isTrackAnimating = ref(false);
 let isDragging = false;
 let caughtMidSpring = false;
 let springFrame: number | null = null;
@@ -125,16 +129,27 @@ const samples: { x: number; t: number }[] = [];
 let resizeObserver: ResizeObserver | null = null;
 
 const fallbackTrackStyle = computed(() => {
-	if (hasPixelTrack) return undefined;
-	return { transform: `translate3d(${-activeIndex.value * 100}%, 0, 0)` };
+	if (hasPixelTrack.value || activeIndex.value === 0) return undefined;
+	return { transform: `translateX(${-activeIndex.value * 100}%)` };
 });
 
-function setTrackDom(x: number): void {
+function setTrackDom(x: number, animating = isTrackAnimating.value): void {
 	trackX = x;
-	if (trackEl.value) {
+	if (!trackEl.value) return;
+	if (!animating && Math.abs(x) < 0.5) {
+		trackEl.value.style.transform = '';
+	} else if (animating) {
 		trackEl.value.style.transform = `translate3d(${x}px, 0, 0)`;
+	} else {
+		trackEl.value.style.transform = `translateX(${x}px)`;
 	}
 }
+
+watch(hasPixelTrack, (enabled) => {
+	if (enabled) {
+		setTrackDom(trackX, isTrackAnimating.value);
+	}
+}, { flush: 'post' });
 
 function shouldMountSlide(index: number, key: string): boolean {
 	if (Math.abs(index - settledIndex.value) <= 1) return true;
@@ -178,6 +193,10 @@ function stopSpring(): void {
 
 function settleNow(): void {
 	stopSpring();
+	isTrackAnimating.value = false;
+	if (hasPixelTrack.value) {
+		setTrackDom(trackX, false);
+	}
 	settledIndex.value = activeIndex.value;
 	revealedKey.value = null;
 	transitionKeepKey.value = null;
@@ -190,23 +209,24 @@ function runSpring(targetIndex: number, initialVelocityPxPerSec: number, syncHea
 	const width = containerWidth || viewportEl.value?.clientWidth || window.innerWidth || 0;
 	if (width <= 0 || !prefer.r.animation.value) {
 		if (width > 0) {
-			hasPixelTrack = true;
-			setTrackDom(-targetIndex * width);
+			hasPixelTrack.value = true;
+			trackX = -targetIndex * width;
 		}
 		settleNow();
 		return;
 	}
 
-	hasPixelTrack = true;
+	hasPixelTrack.value = true;
 	const targetX = -targetIndex * width;
 	emitHintForSpring = syncHeaderHint;
 
 	if (Math.abs(targetX - trackX) < 0.5 && Math.abs(initialVelocityPxPerSec) < 12) {
-		setTrackDom(targetX);
+		trackX = targetX;
 		settleNow();
 		return;
 	}
 
+	isTrackAnimating.value = true;
 	const myToken = ++springToken;
 	const x0 = trackX - targetX;
 	const v0 = initialVelocityPxPerSec;
@@ -221,13 +241,13 @@ function runSpring(targetIndex: number, initialVelocityPxPerSec: number, syncHea
 		const v = (v0 - SPRING_OMEGA * b * t) * exp;
 		trackX = targetX + disp;
 
-		setTrackDom(trackX);
+		setTrackDom(trackX, true);
 		if (emitHintForSpring) {
 			emitHintFromTrackX(trackX, width);
 		}
 
 		if (Math.abs(disp) < 0.5 && Math.abs(v) < 12) {
-			setTrackDom(targetX);
+			trackX = targetX;
 			settleNow();
 			return;
 		}
@@ -237,23 +257,46 @@ function runSpring(targetIndex: number, initialVelocityPxPerSec: number, syncHea
 	springFrame = window.requestAnimationFrame(step);
 }
 
+function cancelRestore(key: string): void {
+	const frameId = restoreFrames.get(key);
+	if (frameId != null) {
+		window.cancelAnimationFrame(frameId);
+		restoreFrames.delete(key);
+	}
+	restoreTokens.set(key, (restoreTokens.get(key) ?? 0) + 1);
+	restoringKeys[key] = false;
+}
+
+function cancelAllRestores(): void {
+	for (const key of new Set([...restoreTokens.keys(), ...restoreFrames.keys(), ...Object.keys(restoringKeys)])) {
+		cancelRestore(key);
+	}
+}
+
 function restoreSlideScroll(key: string): void {
+	cancelRestore(key);
 	const target = props.getSavedScrollTop?.(key) ?? 0;
 	if (target <= 0) return;
 
-	restoringKeys.add(key);
+	const token = (restoreTokens.get(key) ?? 0) + 1;
+	restoreTokens.set(key, token);
+	restoringKeys[key] = true;
 	const apply = () => {
 		const el = slideEls[key];
-		if (el && el.scrollHeight >= target && Math.abs(el.scrollTop - target) > 1) {
+		if (el && el.scrollHeight > el.clientHeight && Math.abs(el.scrollTop - target) > 1) {
 			el.scrollTop = target;
 		}
 	};
 	void nextTick(() => {
+		if (restoreTokens.get(key) !== token) return;
 		apply();
-		window.requestAnimationFrame(() => {
+		const frameId = window.requestAnimationFrame(() => {
+			restoreFrames.delete(key);
+			if (restoreTokens.get(key) !== token) return;
 			apply();
-			restoringKeys.delete(key);
+			restoringKeys[key] = false;
 		});
+		restoreFrames.set(key, frameId);
 	});
 }
 
@@ -273,11 +316,15 @@ watch(
 		for (const key of mountedKeys) {
 			if (!nextSet.has(key)) {
 				mountedKeys.delete(key);
+				cancelRestore(key);
 			}
 		}
 		for (const key of nextMounted) {
 			if (!mountedKeys.has(key)) {
 				mountedKeys.add(key);
+				if ((props.getSavedScrollTop?.(key) ?? 0) > 0) {
+					restoringKeys[key] = true;
+				}
 				if (slideEls[key]) {
 					restoreSlideScroll(key);
 				}
@@ -306,14 +353,14 @@ watch(
 
 		if (width <= 0 || !prefer.r.animation.value) {
 			if (width > 0) {
-				hasPixelTrack = true;
-				setTrackDom(-newIdx * width);
+				hasPixelTrack.value = true;
+				trackX = -newIdx * width;
 			}
 			settleNow();
 			return;
 		}
 
-		hasPixelTrack = true;
+		hasPixelTrack.value = true;
 		if (dist === 1) {
 			transitionKeepKey.value = oldKey;
 			revealedKey.value = newKey;
@@ -325,14 +372,15 @@ watch(
 			revealedKey.value = newKey;
 			const dir = Math.sign(prevIdx - newIdx);
 			const offset = dir * Math.min(width * MULTI_TAB_GLIDE_RATIO, MULTI_TAB_GLIDE_MAX_PX);
-			setTrackDom(-newIdx * width + offset);
+			isTrackAnimating.value = true;
+			setTrackDom(-newIdx * width + offset, true);
 			runSpring(newIdx, 0, false);
 		}
 	},
 );
 
 function onSlideScroll(key: string, ev: Event): void {
-	if (restoringKeys.has(key) || !mountedKeys.has(key)) return;
+	if (Boolean(restoringKeys[key]) || !mountedKeys.has(key)) return;
 	const el = ev.currentTarget as HTMLElement | null;
 	if (!el) return;
 	const saved = props.getSavedScrollTop?.(key) ?? 0;
@@ -441,16 +489,17 @@ function onTouchStart(ev: TouchEvent): void {
 	const wasAnimating = springFrame != null;
 	caughtMidSpring = wasAnimating;
 	stopSpring();
+	isTrackAnimating.value = wasAnimating;
 
 	const touch = ev.touches[0];
 	startX = touch.clientX;
 	startY = touch.clientY;
 	lockOriginX = touch.clientX;
 	dragAnchorIndex = activeIndex.value;
-	hasPixelTrack = true;
+	hasPixelTrack.value = true;
 	dragStartTrackX = wasAnimating ? trackX : -dragAnchorIndex * width;
 	if (!wasAnimating) {
-		setTrackDom(dragStartTrackX);
+		setTrackDom(dragStartTrackX, false);
 	}
 	directionLock = null;
 	samples.length = 0;
@@ -473,6 +522,7 @@ function onTouchMove(ev: TouchEvent): void {
 			caughtMidSpring = false;
 			lockOriginX = touch.clientX;
 			isDragging = true;
+			isTrackAnimating.value = true;
 			isHorizontalSwipeSwiping.value = true;
 			samples.length = 0;
 			pushVelocitySample(touch.clientX, performance.now());
@@ -495,7 +545,7 @@ function onTouchMove(ev: TouchEvent): void {
 	const dxFromLock = touch.clientX - lockOriginX;
 	const nextX = clampDragTrackX(dragStartTrackX + dxFromLock, dragAnchorIndex, width);
 
-	setTrackDom(nextX);
+	setTrackDom(nextX, true);
 	updateRevealedDuringDrag(nextX, dragAnchorIndex, width);
 	emitHintFromTrackX(nextX, width);
 	pushVelocitySample(touch.clientX, performance.now());
@@ -510,6 +560,11 @@ function finishCancelledDrag(): void {
 	resetTouchTracking();
 	if (needsSnap) {
 		runSpring(activeIndex.value, 0, true);
+	} else {
+		isTrackAnimating.value = false;
+		if (hasPixelTrack.value) {
+			setTrackDom(trackX, false);
+		}
 	}
 }
 
@@ -524,6 +579,11 @@ function onTouchEnd(ev: TouchEvent): void {
 		resetTouchTracking();
 		if ((wasDragging || wasCaught) && ev.touches.length === 0) {
 			runSpring(activeIndex.value, 0, true);
+		} else if (ev.touches.length === 0) {
+			isTrackAnimating.value = false;
+			if (hasPixelTrack.value) {
+				setTrackDom(trackX, false);
+			}
 		}
 		return;
 	}
@@ -576,9 +636,9 @@ function syncViewportSize(): void {
 	if (width <= 0) return;
 	const changed = width !== containerWidth;
 	containerWidth = width;
-	hasPixelTrack = true;
+	hasPixelTrack.value = true;
 	if (changed && !isDragging) {
-		setTrackDom(-activeIndex.value * width);
+		trackX = -activeIndex.value * width;
 		settleNow();
 	}
 }
@@ -610,9 +670,11 @@ onDeactivated(() => {
 	caughtMidSpring = false;
 	isHorizontalSwipeSwiping.value = false;
 	resetTouchTracking();
+	cancelAllRestores();
 	const width = containerWidth || viewportEl.value?.clientWidth || 0;
 	if (width > 0) {
-		setTrackDom(-activeIndex.value * width);
+		hasPixelTrack.value = true;
+		trackX = -activeIndex.value * width;
 	}
 	settleNow();
 });
@@ -625,6 +687,8 @@ onUnmounted(() => {
 	caughtMidSpring = false;
 	isHorizontalSwipeSwiping.value = false;
 	resetTouchTracking();
+	cancelAllRestores();
+	isTrackAnimating.value = false;
 	stopSpring();
 	emit('swipeHint', null);
 });
@@ -648,6 +712,9 @@ defineExpose({
 	display: flex;
 	width: 100%;
 	height: 100%;
+}
+
+.trackAnimating {
 	will-change: transform;
 }
 
