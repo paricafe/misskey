@@ -239,10 +239,33 @@ test('conversation root traversal stops at inaccessible or public parents and ha
 	assert.equal(await conversationRootId(cycle, call), '100');
 });
 
-test('unavailable tag following, scheduled writes and push delivery do not claim success', async t => {
+test('tag following persists per user in CompatStore and unavailable scheduled/push stay explicit', async t => {
 	const f = await fixture(t);
 	assert.deepEqual((await f.request('GET', '/api/v1/followed_tags')).json(), []);
-	assert.equal((await f.request('POST', '/api/v1/tags/cats/follow')).statusCode, 501);
+	assert.equal((await f.request('GET', '/api/v1/tags/Cats')).json().following, false);
+
+	const followed = await f.request('POST', '/api/v1/tags/%23Cats/follow');
+	assert.equal(followed.statusCode, 200, followed.body);
+	assert.equal(followed.json().name, 'Cats');
+	assert.equal(followed.json().following, true);
+
+	assert.equal((await f.request('GET', '/api/v1/tags/cats')).json().following, true);
+	const list = await f.request('GET', '/api/v1/followed_tags');
+	assert.equal(list.statusCode, 200, list.body);
+	assert.equal(list.json().length, 1);
+	assert.equal(list.json()[0].name, 'Cats');
+	assert.equal(list.json()[0].following, true);
+
+	const bobToken = await f.token('bob', ['read', 'write', 'follow']);
+	assert.deepEqual((await f.request('GET', '/api/v1/followed_tags', undefined, bobToken)).json(), []);
+	assert.equal((await f.request('GET', '/api/v1/tags/cats', undefined, bobToken)).json().following, false);
+
+	const unfollowed = await f.request('POST', '/api/v1/tags/CATS/unfollow');
+	assert.equal(unfollowed.statusCode, 200, unfollowed.body);
+	assert.equal(unfollowed.json().following, false);
+	assert.deepEqual((await f.request('GET', '/api/v1/followed_tags')).json(), []);
+	assert.equal((await f.request('GET', '/api/v1/tags/cats')).json().following, false);
+
 	assert.deepEqual((await f.request('GET', '/api/v1/scheduled_statuses')).json(), []);
 	assert.equal((await f.request('PUT', '/api/v1/scheduled_statuses/123', { scheduled_at: '2027-01-01T00:00:00Z' })).statusCode, 422);
 	assert.equal((await f.request('GET', '/api/v1/push/subscription')).statusCode, 404);

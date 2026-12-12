@@ -123,7 +123,7 @@ test('timeline pages batch metadata and authors with bounded state reads and fre
 	assert.equal(first.json()[0].language, 'ja');
 	assert.equal(batch.mock.callCount(), 1);
 	assert.equal(single.mock.callCount(), 0);
-	assert.equal(lists.mock.callCount(), 1);
+	assert.equal(lists.mock.callCount(), 2);
 	assert.equal(f.calls.filter(call => call.endpoint === 'users/show').length, 1);
 	assert.equal(f.calls.filter(call => call.endpoint === 'notes/state').length, 20);
 	assert.equal(f.calls.length, 23);
@@ -739,15 +739,32 @@ test('following a locked account with explicit notify skips following/update whi
 	assert.equal(f.calls.some(call => call.endpoint === 'following/update'), false);
 });
 
-test('list creation and update share policy validation for JSON and form strings', async t => {
-	const f = await fixture(t, { handler: async endpoint => {
-		if (endpoint === 'users/lists/create' || endpoint === 'users/lists/update') return response({ id: 'list-1', name: 'Friends' });
+test('list creation and update persist exclusive and replies_policy and validate invalid policies', async t => {
+	let listTitle = 'Friends';
+	const f = await fixture(t, { handler: async (endpoint, body) => {
+		if (endpoint === 'users/lists/create') { listTitle = body.name; return response({ id: 'list-1', name: listTitle, userIds: ['bob'] }); }
+		if (endpoint === 'users/lists/update') { listTitle = body.name; return response({ id: body.listId, name: listTitle, userIds: ['bob'] }); }
+		if (endpoint === 'users/lists/show') return response({ id: body.listId, name: listTitle, userIds: ['bob'] });
+		if (endpoint === 'users/lists/list') return response([{ id: 'list-1', name: listTitle, userIds: ['bob'] }]);
+		if (endpoint === 'users/lists/delete') return response({}, 204);
 		return undefined;
 	} });
-	assert.equal((await f.request('POST', '/api/v1/lists', { title: 'Friends', exclusive: true })).statusCode, 422);
-	assert.equal((await f.request('POST', '/api/v1/lists', { title: 'Friends', replies_policy: 'none' })).statusCode, 422);
-	assert.equal((await f.request('PUT', '/api/v1/lists/list-1', { title: 'Friends', exclusive: 'true' })).statusCode, 422);
-	assert.equal((await f.request('POST', '/api/v1/lists', { title: 'Friends', exclusive: false, replies_policy: 'list' })).statusCode, 200);
+	const created = await f.request('POST', '/api/v1/lists', { title: 'Friends', exclusive: true, replies_policy: 'followed' });
+	assert.equal(created.statusCode, 200, created.body);
+	assert.deepEqual(created.json(), { id: 'list-1', title: 'Friends', exclusive: true, replies_policy: 'followed' });
+
+	assert.equal((await f.request('POST', '/api/v1/lists', { title: 'Bad', replies_policy: 'invalid' })).statusCode, 422);
+
+	const patched = await f.request('PUT', '/api/v1/lists/list-1', { replies_policy: 'none' });
+	assert.equal(patched.statusCode, 200, patched.body);
+	assert.deepEqual(patched.json(), { id: 'list-1', title: 'Friends', exclusive: true, replies_policy: 'none' });
+
+	assert.deepEqual((await f.request('GET', '/api/v1/lists/list-1')).json(), { id: 'list-1', title: 'Friends', exclusive: true, replies_policy: 'none' });
+	assert.deepEqual((await f.request('GET', '/api/v1/lists')).json()[0], { id: 'list-1', title: 'Friends', exclusive: true, replies_policy: 'none' });
+	assert.deepEqual((await f.request('GET', '/api/v1/accounts/bob/lists')).json()[0], { id: 'list-1', title: 'Friends', exclusive: true, replies_policy: 'none' });
+
+	assert.equal((await f.request('DELETE', '/api/v1/lists/list-1')).statusCode, 200);
+	assert.equal(await f.store.get('list-policy', 'alice', 'list-1'), undefined);
 });
 
 test('hashtag timeline requests publicOnly and excludes unlisted statuses', async t => {
@@ -862,8 +879,10 @@ test('accounts/lookup normalizes uppercase local host and direct status tolerate
 	const createCall = f.calls.find(call => call.endpoint === 'notes/create')!;
 	assert.deepEqual(createCall.body.visibleUserIds, ['bob']);
 
-	const emptyDm = await f.request('POST', '/api/v1/statuses', { status: '@missing hi', visibility: 'direct' });
-	assert.equal(emptyDm.statusCode, 422, emptyDm.body);
+	const selfDm = await f.request('POST', '/api/v1/statuses', { status: '@missing self note', visibility: 'direct' });
+	assert.equal(selfDm.statusCode, 200, selfDm.body);
+	const selfCreateCall = f.calls.filter(call => call.endpoint === 'notes/create').at(-1)!;
+	assert.deepEqual(selfCreateCall.body.visibleUserIds, []);
 });
 
 test('POST /api/v1/reports returns native report ID and rejects oversized evidence with 422', async t => {
@@ -1230,4 +1249,52 @@ test('timelines/tag/:tag supports any[], all[], and none[] with DNF query and cr
 
 	const invalid = await f.request('GET', '/api/v1/timelines/tag/cats?none[]=bad%20tag');
 	assert.equal(invalid.statusCode, 422);
+});
+
+test('direct replies inherit original DM participants and author while keeping quote safety', async t => {
+	const f = await fixture(t);
+	f.notes.push(
+		note('100', { userId: 'bob', user: user('bob'), visibility: 'specified', visibleUserIds: ['alice', 'carol'] }),
+		note('150', { userId: 'dave', user: user('dave'), visibility: 'public', text: 'Public quote target' }),
+	);
+	const reply = await f.request('POST', '/api/v1/statuses', {
+		status: 'Replying without re-mentioning carol',
+		in_reply_to_id: '100',
+		visibility: 'direct',
+	});
+	assert.equal(reply.statusCode, 200, reply.body);
+	const created = f.calls.filter(call => call.endpoint === 'notes/create').at(-1)!;
+	assert.deepEqual([...created.body.visibleUserIds].sort(), ['bob', 'carol']);
+
+	const unsafeQuote = await f.request('POST', '/api/v1/statuses', {
+		status: 'Direct quote reply missing quoted author mention',
+		in_reply_to_id: '100',
+		quoted_status_id: '150',
+		visibility: 'direct',
+	});
+	assert.equal(unsafeQuote.statusCode, 422);
+});
+
+test('home timeline excludes members of exclusive lists across pages and prunes deleted lists', async t => {
+	const lists = new Map<string, Json>([
+		['list-excl', { id: 'list-excl', name: 'Quiet', userIds: ['bob'] }],
+	]);
+	const f = await fixture(t, { handler: async (endpoint, body) => {
+		if (endpoint === 'users/lists/show') {
+			const found = lists.get(body.listId);
+			return found ? response(found) : response({ error: { code: 'NO_SUCH_USER_LIST', message: 'Missing' } }, 404);
+		}
+		return undefined;
+	} });
+	await f.store.put('list-policy', 'alice', 'list-excl', { exclusive: true, replies_policy: 'list' });
+	await f.store.put('list-policy', 'alice', 'list-deleted', { exclusive: true, replies_policy: 'list' });
+
+	for (let i = 0; i < 45; i++) {
+		const id = String(2000 - i);
+		f.notes.push(i < 42 ? note(id, { userId: 'bob', user: user('bob') }) : note(id, { userId: 'carol', user: user('carol') }));
+	}
+	const home = await f.request('GET', '/api/v1/timelines/home?limit=2');
+	assert.equal(home.statusCode, 200, home.body);
+	assert.deepEqual(home.json().map((item: Json) => item.id), ['1958', '1957']);
+	assert.equal(await f.store.get('list-policy', 'alice', 'list-deleted'), undefined);
 });

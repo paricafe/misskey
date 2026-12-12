@@ -9,8 +9,8 @@ import { decorateStatus } from './metadata.js';
 import { NativeError } from './native-client.js';
 import { mergeUser, type EntityConverter } from './entities.js';
 import type { LocalEmojiCache } from './emoji-cache.js';
-import { array, boolean, HttpError, integer, string, strings } from './parameters.js';
-import type { Routes, RequestContext } from './routes.js';
+import { array, boolean, HttpError, integer, pageRows, string, strings } from './parameters.js';
+import { normalizeSingleTag, type Routes, type RequestContext } from './routes.js';
 import type { CompatStore } from './store.js';
 import type { Json } from './types.js';
 
@@ -496,9 +496,42 @@ export function registerFeatures(routes: Routes): void {
 		return {};
 	});
 
-	add('GET', '/api/v1/tags/:name', undefined, c => ({ name: c.params.name, url: `${publicUrl}/tags/${encodeURIComponent(c.params.name)}`, history: [] }), true);
-	add('GET', '/api/v1/followed_tags', 'read:follows', () => []);
-	for (const action of ['follow', 'unfollow']) add('POST', `/api/v1/tags/:name/${action}`, 'write:follows', () => { throw new HttpError(501, 'Following tags is not supported by the native server'); });
+	const tagEntity = (name: string, following?: boolean): Json => ({
+		name,
+		url: `${publicUrl}/tags/${encodeURIComponent(name)}`,
+		history: [],
+		...(following === undefined ? {} : { following }),
+	});
+	add('GET', '/api/v1/tags/:name', undefined, async c => {
+		const normalized = normalizeSingleTag(c.params.name);
+		const following = c.userId ? Boolean(await store.get('followed-tag', c.userId, normalized.key)) : undefined;
+		return tagEntity(normalized.name, following);
+	}, true);
+	add('GET', '/api/v1/followed_tags', 'read:follows', async c => {
+		const entries = (await store.list<{ id: string; name: string; followedAt: string }>('followed-tag', c.userId)).map(entry => entry.value);
+		const paged = pageRows(entries, c.query, item => string(item.id), 100, 200);
+		return routes.page(c, paged, paged.map(item => tagEntity(item.name, true)), item => string(item.id));
+	});
+	add('POST', '/api/v1/tags/:name/follow', 'write:follows', async c => {
+		const { name, key } = normalizeSingleTag(c.params.name);
+		await store.transaction(async () => {
+			const existing = await store.get<{ id: string; name: string; followedAt: string }>('followed-tag', c.userId, key);
+			if (!existing && (await store.list('followed-tag', c.userId)).length >= 200) {
+				throw new HttpError(422, 'The followed tag limit has been reached');
+			}
+			await store.put('followed-tag', c.userId, key, {
+				id: existing?.id ?? newId(),
+				name,
+				followedAt: existing?.followedAt ?? new Date().toISOString(),
+			});
+		});
+		return tagEntity(name, true);
+	});
+	add('POST', '/api/v1/tags/:name/unfollow', 'write:follows', async c => {
+		const { name, key } = normalizeSingleTag(c.params.name);
+		await store.delete('followed-tag', c.userId, key);
+		return tagEntity(name, false);
+	});
 	add('GET', '/api/v1/scheduled_statuses', 'read:statuses', () => []);
 	add('GET', '/api/v1/scheduled_statuses/:id', 'read:statuses', () => { throw new HttpError(404, 'Record not found'); });
 	for (const method of ['PUT', 'DELETE'] as const) add(method, '/api/v1/scheduled_statuses/:id', 'write:statuses', () => { throw new HttpError(422, 'Scheduled posts are not supported by this gateway'); });

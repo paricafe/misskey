@@ -260,6 +260,22 @@ const DEEPL_LANGUAGES = [
 	'fr', 'hu', 'id', 'it', 'ja', 'ko', 'lt', 'lv', 'nb', 'nl',
 	'pl', 'pt', 'ro', 'ru', 'sk', 'sl', 'sv', 'tr', 'uk', 'zh',
 ] as const;
+type ListRepliesPolicy = 'followed' | 'list' | 'none';
+interface ListPolicy { exclusive: boolean; replies_policy: ListRepliesPolicy; }
+
+function parseListPolicy(body: Json, existing?: Partial<ListPolicy>): ListPolicy {
+	const exclusive = body.exclusive !== undefined && body.exclusive !== ''
+		? boolean(body.exclusive)
+		: existing?.exclusive === true;
+	let repliesPolicy: ListRepliesPolicy = existing?.replies_policy ?? 'list';
+	if (body.replies_policy !== undefined && body.replies_policy !== '') {
+		const raw = string(body.replies_policy);
+		if (raw !== 'followed' && raw !== 'list' && raw !== 'none') throw new HttpError(422, 'Invalid replies_policy');
+		repliesPolicy = raw;
+	}
+	return { exclusive, replies_policy: repliesPolicy };
+}
+
 const MAX_ALL_LIST_ACCOUNTS = 1000;
 
 export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): Routes {
@@ -267,7 +283,12 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 	const { native, entities, store, publicUrl } = deps;
 	const add = routes.add.bind(routes);
 	const tag = (name: string) => ({ name, url: `${publicUrl}/tags/${encodeURIComponent(name)}`, history: [] });
-	const list = (item: Json) => ({ id: item.id, title: item.name, replies_policy: 'list', exclusive: false });
+	const list = (item: Json, policy?: ListPolicy) => ({
+		id: item.id,
+		title: item.name,
+		replies_policy: policy?.replies_policy ?? 'list',
+		exclusive: policy?.exclusive === true,
+	});
 	const meta = () => native.call<Json>('meta', { detail: true });
 	for (const version of [1, 2] as const) add('GET', `/api/v${version}/instance`, undefined, async c => {
 		const vary = c.reply.getHeader('Vary');
@@ -447,15 +468,46 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 	for (const [action, endpoint] of [['authorize', 'accept'], ['reject', 'reject']]) add('POST', `/api/v1/follow_requests/:id/${action}`, 'write:follows', async c => { await c.call(`following/requests/${endpoint}`, { userId: c.params.id }); return routes.relationship(c); });
 	for (const [path, endpoint, scope, field] of [['blocks', 'blocking/list', 'blocks', 'blockee'], ['mutes', 'mute/list', 'mutes', 'mutee']]) add('GET', `/api/v1/${path}`, `read:${scope}`, async c => { const rows = await routes.readPage(c, endpoint); return routes.page(c, rows, await routes.accountList(rows.map(row => row[field]), c)); });
 
-	for (const [path, endpoint, scope] of [['home', 'notes/timeline', 'statuses'], ['list/:id', 'notes/user-list-timeline', 'lists']]) {
-		add('GET', `/api/v1/timelines/${path}`, `read:${scope}`, async c => {
-			const onlyMedia = boolean(c.query.only_media);
-			const parameters = { ...(path.startsWith('list') ? { listId: c.params.id } : {}), withFiles: onlyMedia };
-			const notes = await routes.readPage(c, endpoint, parameters);
-			const filtered = notes.filter(note => (!boolean(c.query.remote) || note.user?.host) && (!onlyMedia || array(note.files).length));
+	add('GET', '/api/v1/timelines/home', 'read:statuses', async c => {
+		const onlyMedia = boolean(c.query.only_media);
+		const remote = boolean(c.query.remote);
+		const policies = await store.list<ListPolicy>('list-policy', c.userId);
+		const exclusiveListIds = policies.filter(entry => entry.value?.exclusive === true).map(entry => entry.key);
+		if (!exclusiveListIds.length) {
+			const notes = await routes.readPage(c, 'notes/timeline', { withFiles: onlyMedia });
+			const filtered = notes.filter(note => (!remote || note.user?.host) && (!onlyMedia || array(note.files).length));
 			return routes.page(c, notes, await routes.statuses(filtered, c));
-		});
-	}
+		}
+		const excludedUserIds = new Set<string>();
+		let nextList = 0;
+		await Promise.all(Array.from({ length: Math.min(4, exclusiveListIds.length) }, async () => {
+			for (let index = nextList++; index < exclusiveListIds.length; index = nextList++) {
+				const listId = exclusiveListIds[index];
+				try {
+					const detail = await c.call<Json>('users/lists/show', { listId });
+					for (const uid of strings(detail.userIds)) {
+						if (uid && uid !== c.userId) excludedUserIds.add(uid);
+					}
+				} catch (error) {
+					if (error instanceof NativeError && (error.status === 400 || error.status === 404 || error.code === 'NO_SUCH_USER_LIST')) {
+						await store.delete('list-policy', c.userId, listId);
+					} else throw error;
+				}
+			}
+		}));
+		const matches = (note: Json) => {
+			const authorId = typeof note.userId === 'string' ? note.userId : typeof note.user?.id === 'string' ? note.user.id : '';
+			return !excludedUserIds.has(authorId) && (!remote || Boolean(note.user?.host)) && (!onlyMedia || array(note.files).length > 0);
+		};
+		const { scanned, matched } = await routes.scanTimelinePages(c, 'notes/timeline', { withFiles: onlyMedia }, matches);
+		return routes.page(c, scanned, await routes.statuses(matched, c));
+	});
+	add('GET', '/api/v1/timelines/list/:id', 'read:lists', async c => {
+		const onlyMedia = boolean(c.query.only_media);
+		const notes = await routes.readPage(c, 'notes/user-list-timeline', { listId: c.params.id, withFiles: onlyMedia });
+		const filtered = notes.filter(note => (!boolean(c.query.remote) || note.user?.host) && (!onlyMedia || array(note.files).length));
+		return routes.page(c, notes, await routes.statuses(filtered, c));
+	});
 	add('GET', '/api/v1/timelines/public', 'read:statuses', async c => {
 		const local = boolean(c.query.local);
 		const remote = boolean(c.query.remote);
@@ -695,16 +747,42 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 		const localEmojis = await routes.localEmojis.forNotes([updated], undefined, { ip: c.request.ip, userAgent: c.request.headers['user-agent'] });
 		return entities.poll(updated, undefined, { localEmojis });
 	});
-	const validateListPolicy = (body: Json): void => {
-		if ((body.exclusive !== undefined && body.exclusive !== '' && boolean(body.exclusive)) || (body.replies_policy !== undefined && body.replies_policy !== '' && string(body.replies_policy) !== 'list')) {
-			throw new HttpError(422, 'This list policy is unavailable');
-		}
-	};
-	add('GET', '/api/v1/lists', 'read:lists', async c => (await c.call<Json[]>('users/lists/list')).map(list));
-	add('POST', '/api/v1/lists', 'write:lists', async c => { validateListPolicy(c.body); return list(await c.call('users/lists/create', { name: string(c.body.title) })); });
-	add('GET', '/api/v1/lists/:id', 'read:lists', async c => list(await c.call('users/lists/show', { listId: c.params.id })));
-	add('PUT', '/api/v1/lists/:id', 'write:lists', async c => { validateListPolicy(c.body); return list(await c.call('users/lists/update', { listId: c.params.id, name: string(c.body.title) })); });
-	add('DELETE', '/api/v1/lists/:id', 'write:lists', async c => { await c.call('users/lists/delete', { listId: c.params.id }); return {}; });
+	add('GET', '/api/v1/lists', 'read:lists', async c => {
+		const [items, policyEntries] = await Promise.all([
+			c.call<Json[]>('users/lists/list'),
+			store.list<ListPolicy>('list-policy', c.userId),
+		]);
+		const policies = new Map(policyEntries.map(entry => [entry.key, entry.value]));
+		return items.map(item => list(item, policies.get(string(item.id))));
+	});
+	add('POST', '/api/v1/lists', 'write:lists', async c => {
+		const policy = parseListPolicy(c.body);
+		const created = await c.call('users/lists/create', { name: string(c.body.title) });
+		await store.put('list-policy', c.userId, string(created.id), policy);
+		return list(created, policy);
+	});
+	add('GET', '/api/v1/lists/:id', 'read:lists', async c => {
+		const [item, policy] = await Promise.all([
+			c.call('users/lists/show', { listId: c.params.id }),
+			store.get<ListPolicy>('list-policy', c.userId, string(c.params.id)),
+		]);
+		return list(item, policy);
+	});
+	add('PUT', '/api/v1/lists/:id', 'write:lists', async c => {
+		const listId = string(c.params.id);
+		const existing = await store.get<ListPolicy>('list-policy', c.userId, listId);
+		const policy = parseListPolicy(c.body, existing);
+		const item = c.body.title !== undefined
+			? await c.call('users/lists/update', { listId, name: string(c.body.title) })
+			: await c.call('users/lists/show', { listId });
+		await store.put('list-policy', c.userId, string(item.id), policy);
+		return list(item, policy);
+	});
+	add('DELETE', '/api/v1/lists/:id', 'write:lists', async c => {
+		await c.call('users/lists/delete', { listId: c.params.id });
+		await store.delete('list-policy', c.userId, string(c.params.id));
+		return {};
+	});
 	add('GET', '/api/v1/lists/:id/accounts', 'read:lists', async c => {
 		const item = await c.call('users/lists/show', { listId: c.params.id });
 		const limit = integer(c.query.limit, 40, 0, 80);
@@ -743,7 +821,14 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 		}
 		return {};
 	});
-	add('GET', '/api/v1/accounts/:id/lists', 'read:lists', async c => (await c.call<Json[]>('users/lists/list')).filter(item => array(item.userIds).includes(c.params.id)).map(list));
+	add('GET', '/api/v1/accounts/:id/lists', 'read:lists', async c => {
+		const [items, policyEntries] = await Promise.all([
+			c.call<Json[]>('users/lists/list'),
+			store.list<ListPolicy>('list-policy', c.userId),
+		]);
+		const policies = new Map(policyEntries.map(entry => [entry.key, entry.value]));
+		return items.filter(item => array(item.userIds).includes(c.params.id)).map(item => list(item, policies.get(string(item.id))));
+	});
 	registerMarkers(routes);
 	return routes;
 }
@@ -917,9 +1002,14 @@ async function createStatus(routes: Routes, c: RequestContext): Promise<Json> {
 		}));
 		const ids = resolvedMentions.filter((id): id is string => id !== null);
 		if (quoted && quoted.account.id !== c.userId && !ids.includes(quoted.account.id)) throw new HttpError(422, 'A direct quote must explicitly mention the quoted author');
-		if (body.replyId) { const reply = await routes.note(c, body.replyId); ids.push(reply.userId); }
+		if (body.replyId) {
+			const reply = await routes.note(c, body.replyId);
+			if (typeof reply.userId === 'string' && reply.userId) ids.push(reply.userId);
+			if (reply.visibility === 'specified') {
+				for (const uid of strings(reply.visibleUserIds)) ids.push(uid);
+			}
+		}
 		body.visibleUserIds = [...new Set(ids)].filter(id => id !== c.userId);
-		if (!body.visibleUserIds.length) throw new HttpError(422, 'A direct status needs a recipient mention');
 	}
 	const claimedReplay = key ? await (async () => {
 		const claim = await store.claimIdempotency(c.userId, key, { digest, expiresAt: Date.now() + 86400000 });
