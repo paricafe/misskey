@@ -62,9 +62,9 @@ export async function savePostFormServerDraft(
 		isActuallyScheduled?: boolean;
 		onCreatedId?: (id: string) => void;
 	} = {},
-): Promise<{ id?: string } | undefined> {
+): Promise<void> {
 	const endpoint = state.serverDraftId == null ? 'notes/drafts/create' : 'notes/drafts/update';
-	const res = await pakkiApi<{ id?: string }>(endpoint, {
+	const res = await pakkiApi<Misskey.entities.NotesDraftsCreateResponse | Misskey.entities.NotesDraftsUpdateResponse>(endpoint, {
 		...(state.serverDraftId == null ? {} : { draftId: state.serverDraftId }),
 		text: state.text,
 		cw: state.useCw ? state.cw || null : null,
@@ -80,11 +80,9 @@ export async function savePostFormServerDraft(
 		reactionAcceptance: state.reactionAcceptance,
 		scheduledAt: state.scheduledAt,
 		isActuallyScheduled: opts.isActuallyScheduled ?? false,
-	});
-	if (res?.id) {
-		opts.onCreatedId?.(res.id);
-	}
-	return res;
+	}, undefined, state.postAccount?.token);
+	const draft = 'createdDraft' in res ? res.createdDraft : res.updatedDraft;
+	opts.onCreatedId?.(draft.id);
 }
 
 export async function executePostFormSubmit(params: {
@@ -144,20 +142,32 @@ export async function executePostFormSubmit(params: {
 		return !uploader.items.some((i) => i.uploaded == null);
 	};
 
+	if (mock) return;
+
 	if (s.scheduledAt != null) {
-		if (uploader.items.some((x) => x.uploaded == null)) {
-			const ok = await uploadPendingFiles();
-			if (!ok) return;
+		setPosting(true);
+		try {
+			if (uploader.items.some((x) => x.uploaded == null) && !await uploadPendingFiles()) return;
+			const latestScheduled = getLatestState();
+			const files = [...latestScheduled.files];
+			for (const { uploaded } of uploader.items) {
+				if (uploaded && !files.some(file => file.id === uploaded.id)) files.push(uploaded);
+			}
+			await savePostFormServerDraft({ ...latestScheduled, files }, { isActuallyScheduled: true });
+		} catch (err) {
+			await showPostFormError(err);
+			return;
+		} finally {
+			setPosting(false);
 		}
-		await savePostFormServerDraft(getLatestState(), {
-			isActuallyScheduled: true,
-			onCreatedId: (id) => setServerDraftId(id),
-		});
-		clear();
+		deleteDraft();
+		setServerDraftId(null);
+		setPostAccount(null);
+		if (freezeAfterPosted) setPosted(true);
+		else clear();
+		onPosted?.();
 		return;
 	}
-
-	if (mock) return;
 
 	let finalVisibility = s.visibility;
 	if (!updateMode && finalVisibility === 'public' && (
@@ -243,8 +253,8 @@ export async function executePostFormSubmit(params: {
 				text: postData.text,
 				cw: postData.cw,
 				fileIds: (postData.fileIds as string[] | undefined) ?? [],
-			})
-			: await pakkiApi<{ createdNote: Misskey.entities.Note }>('notes/create', postData);
+			}, undefined, latestAfterUpload.postAccount?.token)
+			: await pakkiApi<{ createdNote: Misskey.entities.Note }>('notes/create', postData, undefined, latestAfterUpload.postAccount?.token);
 
 		if (freezeAfterPosted) {
 			setPosted(true);
@@ -273,17 +283,21 @@ export async function executePostFormSubmit(params: {
 		setPostAccount(null);
 
 		if (!updateMode && latestAfterUpload.serverDraftId != null) {
-			void pakkiApi('notes/drafts/delete', { draftId: latestAfterUpload.serverDraftId }).catch(() => {});
+			void pakkiApi('notes/drafts/delete', { draftId: latestAfterUpload.serverDraftId }, undefined, latestAfterUpload.postAccount?.token).catch(showPostFormError);
 		}
 		onPosted?.(resultingNote);
 	} catch (err) {
 		setPosting(false);
-		const errObj = err as { message?: string; id?: string } | undefined;
-		await pakkiAlert({
-			type: 'error',
-			text: errObj?.message ? `${errObj.message}${errObj.id ? `\n${errObj.id}` : ''}` : pakkiI18n.ts.somethingHappened,
-		});
+		await showPostFormError(err);
 	}
+}
+
+export async function showPostFormError(err: unknown) {
+	const errObj = err as { message?: string; id?: string } | undefined;
+	await pakkiAlert({
+		type: 'error',
+		text: errObj?.message ? `${errObj.message}${errObj.id ? `\n${errObj.id}` : ''}` : pakkiI18n.ts.somethingHappened,
+	});
 }
 
 export async function handlePostFormPasteEvent(

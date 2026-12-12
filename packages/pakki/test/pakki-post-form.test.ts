@@ -7,6 +7,9 @@ import { act, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setPakkiMotionEnabledGetter } from '../src/index.js';
+import * as overlays from '../src/overlays/PakkiOverlayHost.js';
+import * as menus from '../src/composer/post-form-menus.js';
+import { usePakkiPostFormState } from '../src/composer/use-pakki-post-form-state.js';
 import { h } from '../src/shell/h.js';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
@@ -281,7 +284,7 @@ describe('Pakki Composer suite', () => {
 				return undefined;
 			}
 			if (endpoint === 'notes/drafts/create') {
-				return { id: 'draft-created' };
+				return { createdDraft: { id: 'draft-created' } };
 			}
 			if (endpoint === 'notes/drafts/count') {
 				return 1;
@@ -293,7 +296,7 @@ describe('Pakki Composer suite', () => {
 				return undefined;
 			}
 			if (endpoint === 'notes/drafts/update') {
-				return undefined;
+				return { updatedDraft: { id: params?.draftId } };
 			}
 			return null;
 		});
@@ -1142,6 +1145,63 @@ describe('Pakki Composer suite', () => {
 			});
 			await flushTimers();
 			expect(onChangeSensitive).toHaveBeenCalledWith(file, true);
+		});
+	});
+
+	describe('server draft lifecycle', () => {
+		let form: ReturnType<typeof usePakkiPostFormState>;
+		let save: () => void;
+		let restore: (draft: Misskey.entities.NoteDraft) => void;
+		const onPosted = vi.fn();
+
+		beforeEach(async () => {
+			onPosted.mockClear();
+			vi.spyOn(menus, 'openPostFormOtherSettingsMenu').mockImplementation(params => { save = params.onSaveServerDraft; });
+			vi.spyOn(menus, 'openPostFormAccountMenu').mockImplementation(async params => { restore = params.onRestoreServerDraft; });
+
+			function Form() {
+				form = usePakkiPostFormState({ initialText: 'draft', autofocus: false, onPosted }, null);
+				return null;
+			}
+
+			await act(async () => { root.render(h(Form)); });
+			form.showOtherSettings();
+		});
+
+		afterEach(() => { vi.restoreAllMocks(); });
+
+		it('serializes saves and updates the existing server draft', async () => {
+			await act(async () => { save(); save(); });
+			await act(async () => { form.setText('new version'); });
+			await act(async () => { save(); });
+			expect(apiMock.mock.calls.filter(([endpoint]) => endpoint === 'notes/drafts/create')).toHaveLength(1);
+			expect(apiMock).toHaveBeenCalledWith('notes/drafts/update', expect.objectContaining({ draftId: 'draft-created', text: 'new version' }), undefined);
+		});
+
+		it('keeps the content and allows retry when scheduling fails', async () => {
+			const alert = vi.spyOn(overlays, 'pakkiAlert').mockResolvedValue();
+			await act(async () => { form.setScheduledAt(Date.now() + 86400000); });
+			apiMock.mockRejectedValueOnce(new Error('offline'));
+			await act(async () => { await form.post(); });
+			expect(alert).toHaveBeenCalledWith({ type: 'error', text: 'offline' });
+			expect(form.text).toBe('draft');
+			expect(form.posting).toBe(false);
+			expect(onPosted).not.toHaveBeenCalled();
+			await act(async () => { await form.post(); });
+			expect(onPosted).toHaveBeenCalledTimes(1);
+		});
+
+		it('detaches a restored schedule before the next post', async () => {
+			await act(async () => { await form.openAccountMenu(); });
+			await act(async () => { restore({ id: 'D', visibility: 'public', text: 'scheduled content' } as Misskey.entities.NoteDraft); });
+			await act(async () => { form.setScheduledAt(Date.now() + 86400000); });
+			await act(async () => { await form.post(); });
+			expect(apiMock).toHaveBeenCalledWith('notes/drafts/update', expect.objectContaining({ draftId: 'D', isActuallyScheduled: true }), undefined);
+			expect(onPosted).toHaveBeenCalledTimes(1);
+			await act(async () => { form.setText('unrelated'); });
+			await act(async () => { await form.post(); });
+			expect(apiMock).toHaveBeenCalledWith('notes/create', expect.objectContaining({ text: 'unrelated' }), undefined);
+			expect(apiMock.mock.calls.some(([endpoint]) => endpoint === 'notes/drafts/delete')).toBe(false);
 		});
 	});
 

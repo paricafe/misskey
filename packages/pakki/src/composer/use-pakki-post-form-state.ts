@@ -54,6 +54,7 @@ import {
 	resolveInitialPostFormPoll,
 	resolveInitialPostFormVisibility,
 	resolveInitialPostFormVisibleUsers,
+	showPostFormError,
 } from './post-form-submit.js';
 import { usePakkiPostFormDrafts } from './use-pakki-post-form-drafts.js';
 import { usePakkiPostFormEditorBindings } from './use-pakki-post-form-editor-bindings.js';
@@ -210,6 +211,7 @@ export function usePakkiPostFormState(
 
 	const justEndedCompositionRef = useRef(false);
 	const emojiPickerRequestIdRef = useRef(0);
+	const submittingRef = useRef(false);
 
 	const textareaElRef = useRef<HTMLTextAreaElement | null>(null);
 	const emojiEditorRef = useRef<PakkiPostFormEmojiEditorHandle | null>(null);
@@ -420,6 +422,7 @@ export function usePakkiPostFormState(
 	});
 
 	const clear = useCallback(() => {
+		setServerDraftId(null);
 		setText('');
 		setCw(null);
 		setUseCw(false);
@@ -457,28 +460,34 @@ export function usePakkiPostFormState(
 		focus: () => focusTextEditor(text.length, text.length),
 	}), [canClose, clear, focusTextEditor, text.length, uploader]);
 
-	const post = useCallback(async (ev?: ReactMouseEvent<HTMLButtonElement>) => (
-		executePostFormSubmit({
-			ev,
-			useAnimation,
-			mock,
-			updateMode,
-			freezeAfterPosted,
-			initialNote,
-			runtime,
-			uploader,
-			getLatestState: () => latestStateRef.current,
-			setVisibility,
-			setServerDraftId,
-			setPosting,
-			setPosted,
-			setPostAccount,
-			setRecentHashtags,
-			clear,
-			deleteDraft,
-			onPosted,
-		})
-	), [clear, deleteDraft, freezeAfterPosted, initialNote, mock, onPosted, runtime, updateMode, uploader, useAnimation]);
+	const post = useCallback(async (ev?: ReactMouseEvent<HTMLButtonElement>) => {
+		if (submittingRef.current) return;
+		submittingRef.current = true;
+		try {
+			await executePostFormSubmit({
+				ev,
+				useAnimation,
+				mock,
+				updateMode,
+				freezeAfterPosted,
+				initialNote,
+				runtime,
+				uploader,
+				getLatestState: () => latestStateRef.current,
+				setVisibility,
+				setServerDraftId,
+				setPosting,
+				setPosted,
+				setPostAccount,
+				setRecentHashtags,
+				clear,
+				deleteDraft,
+				onPosted,
+			});
+		} finally {
+			submittingRef.current = false;
+		}
+	}, [clear, deleteDraft, freezeAfterPosted, initialNote, mock, onPosted, runtime, updateMode, uploader, useAnimation]);
 
 	const openVisibilityMenu = useCallback(() => {
 		if (updateMode) return;
@@ -529,7 +538,19 @@ export function usePakkiPostFormState(
 			scheduledNoteLimit: currentUser?.policies?.scheduledNoteLimit,
 			showPreview,
 			onToggleReactionAcceptance: () => { void promptReactionAcceptance(reactionAcceptance, setReactionAcceptance); },
-			onSaveServerDraft: () => { void saveServerDraft(); },
+			onSaveServerDraft: async () => {
+				if (submittingRef.current) return;
+				submittingRef.current = true;
+				setPosting(true);
+				try {
+					await saveServerDraft();
+				} catch (err) {
+					await showPostFormError(err);
+				} finally {
+					setPosting(false);
+					submittingRef.current = false;
+				}
+			},
 			onSchedulePost: () => { void promptSchedulePost(setScheduledAt); },
 			onTogglePreview: setShowPreview,
 			onReset: clear,
@@ -554,8 +575,16 @@ export function usePakkiPostFormState(
 			currentUser,
 			postAccount,
 			anchorElement: accountMenuElRef.current,
-			onSelectPostAccount: setPostAccount,
-			onRestoreServerDraft: restoreServerDraft,
+			onSelectPostAccount: account => {
+				if (submittingRef.current) return;
+				if (account?.id !== postAccount?.id) setServerDraftId(null);
+				setPostAccount(account);
+			},
+			onRestoreServerDraft: draft => {
+				if (submittingRef.current) return;
+				setPostAccount(null);
+				restoreServerDraft(draft);
+			},
 		});
 	}, [currentUser, mock, postAccount, restoreServerDraft, runtime, updateMode]);
 
