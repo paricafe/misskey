@@ -335,3 +335,26 @@ test('revocation still deletes compatibility grant when native server reports su
 		assert.equal(await f.store.getGrant(userToken), undefined);
 	}
 });
+
+test('POST /api/v1/apps includes client_secret_expires_at and vapid_key', async t => {
+	const f = await fixture(t);
+	const defaultApp = await f.server.inject({ method: 'POST', url: '/api/v1/apps', payload: { client_name: 'Default', redirect_uris: 'test://cb' } });
+	assert.equal(defaultApp.statusCode, 200);
+	assert.equal(defaultApp.json().client_secret_expires_at, 0);
+	assert.equal(defaultApp.json().vapid_key, '');
+
+	const server = Fastify();
+	const deps = {
+		store: f.store,
+		publicUrl: 'https://social.example',
+		nativeUrl: 'http://127.0.0.1:3000',
+		getVapidKey: async () => 'BVapidPublicKeyFromMeta',
+		native: { async call<T>(): Promise<T> { return {} as T; } },
+	};
+	server.route({ method: 'POST', url: '/api/v1/apps', handler: (req, rep) => dispatchHandler(req, rep, deps) });
+	t.after(() => server.close());
+	const withVapid = await server.inject({ method: 'POST', url: '/api/v1/apps', payload: { client_name: 'WithVapid', redirect_uris: 'test://cb' } });
+	assert.equal(withVapid.statusCode, 200);
+	assert.equal(withVapid.json().client_secret_expires_at, 0);
+	assert.equal(withVapid.json().vapid_key, 'BVapidPublicKeyFromMeta');
+});

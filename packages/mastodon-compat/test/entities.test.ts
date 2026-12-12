@@ -338,3 +338,46 @@ test('populates local custom emojis on statuses, accounts, and polls without aff
 	assert.deepEqual(remoteStatus.emojis.map((item: Json) => item.shortcode), ['remote_wave']);
 	assert.deepEqual(remoteStatus.account.emojis, []);
 });
+
+test('maps swPublickey, translatorAvailable, media limits/MIME types, api_versions=2, and safe video/audio preview_url & meta.size', () => {
+	const meta = {
+		name: 'Pari',
+		version: 'test',
+		swPublickey: 'BTestVapidKey123',
+		translatorAvailable: true,
+		maxFileSize: 50 * 1024 * 1024,
+	};
+	const v2 = entities.instance(meta, {}, 2);
+	assert.equal(v2.configuration.vapid.public_key, 'BTestVapidKey123');
+	assert.deepEqual(v2.configuration.translation, { enabled: true });
+	assert.deepEqual(v2.api_versions, { mastodon: 2 });
+	assert.equal(v2.configuration.media_attachments.description_limit, 512);
+	assert.equal(v2.configuration.media_attachments.image_matrix_limit, 33177600);
+	assert.equal(v2.configuration.media_attachments.video_frame_rate_limit, 120);
+	assert.equal(v2.configuration.media_attachments.video_matrix_limit, 8294400);
+	for (const mime of ['image/avif', 'video/quicktime', 'audio/mp4', 'audio/aac', 'audio/wav', 'audio/flac']) {
+		assert.ok(v2.configuration.media_attachments.supported_mime_types.includes(mime), mime);
+	}
+	const v2NoTrans = entities.instance({ ...meta, translatorAvailable: false }, {}, 2);
+	assert.deepEqual(v2NoTrans.configuration.translation, { enabled: false });
+
+	const videoNoThumb = entities.attachment({ id: 'v1', type: 'video/mp4', url: 'https://cdn.example/clip.mp4', properties: { duration: 12 } });
+	assert.equal(videoNoThumb.type, 'video');
+	assert.equal(videoNoThumb.preview_url, null);
+	assert.equal('size' in videoNoThumb.meta.original, false);
+
+	const audioNoThumb = entities.attachment({ id: 'a1', type: 'audio/mpeg', url: 'https://cdn.example/track.mp3', properties: {} });
+	assert.equal(audioNoThumb.type, 'audio');
+	assert.equal(audioNoThumb.preview_url, null);
+	assert.equal('size' in audioNoThumb.meta.original, false);
+
+	const videoWithThumbAndSize = entities.attachment({
+		id: 'v2',
+		type: 'video/mp4',
+		url: 'https://cdn.example/clip.mp4',
+		thumbnailUrl: 'https://cdn.example/thumb.jpg',
+		properties: { width: 1920, height: 1080 },
+	});
+	assert.equal(videoWithThumbAndSize.preview_url, 'https://cdn.example/thumb.jpg');
+	assert.equal(videoWithThumbAndSize.meta.original.size, '1920x1080');
+});

@@ -190,18 +190,24 @@ export class EntityConverter {
 		const mime = text(file.type);
 		const type = mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : 'unknown';
 		const url = this.safeUrl(file.url);
+		const thumbnail = this.safeUrl(file.thumbnailUrl);
 		return {
 			id: fileId,
 			type,
 			url,
-			preview_url: this.safeUrl(file.thumbnailUrl) ?? url,
+			preview_url: thumbnail ?? (type === 'image' ? url : null),
 			remote_url: null,
 			preview_remote_url: null,
 			text_url: null,
 			description: typeof file.comment === 'string' ? file.comment : null,
 			blurhash: typeof file.blurhash === 'string' ? file.blurhash : null,
 			meta: {
-				original: { width, height, aspect, size: width == null || height == null ? '' : `${width}x${height}` },
+				original: {
+					width,
+					height,
+					aspect,
+					...(width == null || height == null ? {} : { size: `${width}x${height}` }),
+				},
 				small: { width, height, aspect },
 				...(dimension(properties.duration) == null ? {} : { duration: properties.duration }),
 			},
@@ -258,15 +264,24 @@ export class EntityConverter {
 		const rules = Array.isArray(meta.serverRules) ? meta.serverRules.filter((rule: unknown): rule is string => typeof rule === 'string').map((rule: string, index: number) => ({ id: `${index + 1}`, text: rule, hint: '' })) : [];
 		const configuration = {
 			urls: { streaming: streamingUrl },
-			vapid: { public_key: text(meta.vapidPublicKey) },
+			vapid: { public_key: text(meta.swPublickey) || text(meta.vapidPublicKey) },
 			accounts: { max_featured_tags: 0, max_pinned_statuses: count(meta.policies?.pinLimit) || 5 },
 			statuses: { max_characters: count(meta.maxNoteTextLength) || 3000, max_media_attachments: count(meta.maxNoteFiles) || 16, characters_reserved_per_url: 23 },
 			media_attachments: {
-				supported_mime_types: ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'audio/mpeg', 'audio/ogg', 'video/mp4', 'video/webm'],
+				supported_mime_types: [
+					'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif',
+					'video/mp4', 'video/webm', 'video/quicktime', 'video/ogg',
+					'audio/mpeg', 'audio/ogg', 'audio/mp4', 'audio/aac', 'audio/wav', 'audio/flac', 'audio/opus', 'audio/webm',
+				],
+				description_limit: 512,
 				image_size_limit: count(meta.maxFileSize) || 10 * 1024 * 1024,
+				image_matrix_limit: 33177600,
 				video_size_limit: count(meta.maxFileSize) || 10 * 1024 * 1024,
+				video_frame_rate_limit: 120,
+				video_matrix_limit: 8294400,
 			},
 			polls: { max_options: 10, max_characters_per_option: 50, min_expiration: 300, max_expiration: 2629746 },
+			translation: { enabled: meta.translatorAvailable === true },
 		};
 		const nativeVersion = text(meta.version, 'unknown');
 		const neodbVersion = nativeVersion && !/\(compatible;|sharkey|firefish|pixelfed|friendica|mitra|neodb\//i.test(nativeVersion) ? nativeVersion : 'unknown';
@@ -296,7 +311,7 @@ export class EntityConverter {
 		return {
 			...common,
 			domain: this.host,
-			api_versions: { mastodon: 1 },
+			api_versions: { mastodon: 2 },
 			source_url: this.safeUrl(meta.repositoryUrl) ?? 'https://github.com/misskey-dev/misskey',
 			usage: { users: { active_month: count(stats.activeUsersCount) } },
 			thumbnail: { url: image },

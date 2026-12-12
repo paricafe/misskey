@@ -38,7 +38,29 @@ function dependencies(options: GatewayOptions) {
 	const store = options.store;
 	const native = new NativeClient({ baseUrl: options.nativeUrl, publicUrl: options.publicUrl, socketPath: options.nativeSocketPath, transport: options.transport });
 	const localEmojis = new LocalEmojiCache(native, options.publicUrl);
-	return { store, native, localEmojis, entities: new EntityConverter(options.publicUrl), publicUrl: options.publicUrl, nativeUrl: options.nativeUrl };
+	let vapidCache: { expiresAt: number; key: string } | undefined;
+	let vapidInFlight: Promise<string> | undefined;
+	const getVapidKey = async (): Promise<string> => {
+		const now = Date.now();
+		if (vapidCache && now < vapidCache.expiresAt) return vapidCache.key;
+		if (vapidInFlight) return vapidInFlight;
+		let promise: Promise<string> | undefined;
+		promise = (async (): Promise<string> => {
+			try {
+				const meta = await native.call<Record<string, unknown>>('meta', { detail: false });
+				const key = typeof meta?.swPublickey === 'string' ? meta.swPublickey : typeof meta?.vapidPublicKey === 'string' ? meta.vapidPublicKey : '';
+				vapidCache = { expiresAt: Date.now() + 5 * 60 * 1000, key };
+				return key;
+			} catch {
+				return vapidCache?.key ?? '';
+			} finally {
+				if (vapidInFlight === promise) vapidInFlight = undefined;
+			}
+		})();
+		vapidInFlight = promise;
+		return promise;
+	};
+	return { store, native, localEmojis, getVapidKey, entities: new EntityConverter(options.publicUrl), publicUrl: options.publicUrl, nativeUrl: options.nativeUrl };
 }
 
 function registerPruning(app: FastifyInstance, store: CompatStore): () => Promise<void> {

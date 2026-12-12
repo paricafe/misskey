@@ -20,6 +20,7 @@ export interface OAuthDependencies {
 	native: { call<T>(endpoint: string, body: Record<string, unknown>, token?: string): Promise<T> };
 	publicUrl: string;
 	nativeUrl: string;
+	getVapidKey?: () => Promise<string>;
 	now?: () => number;
 }
 
@@ -144,7 +145,8 @@ async function registerApplication(body: Parameters, deps: OAuthDependencies): P
 	const website = field(body, 'website');
 	if (website && (website.length > 2048 || !/^https?:\/\//iu.test(website))) throw new OAuthError(422, 'invalid_request', 'Invalid application website');
 	const { client, clientSecret } = await deps.store.createClient({ name, website, redirectUris: redirectUris(body.redirect_uris ?? body['redirect_uris[]']), scopes: scopes(body.scopes) }, deps.now?.());
-	return { ...application(client), client_id: client.id, client_secret: clientSecret };
+	const vapidKey = deps.getVapidKey ? await deps.getVapidKey().catch(() => '') : '';
+	return { ...application(client), client_id: client.id, client_secret: clientSecret, client_secret_expires_at: 0, vapid_key: vapidKey };
 }
 
 async function beginAuthorization(query: Parameters, reply: FastifyReply, deps: OAuthDependencies): Promise<unknown> {

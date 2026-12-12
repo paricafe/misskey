@@ -1144,3 +1144,39 @@ test('caches local emojis across status, account, and poll responses and skips f
 	assert.equal(emojiCalls, 1);
 	assert.equal(poll.json().emojis[0].shortcode, 'poll_star');
 });
+
+test('serves instance translation_languages based on translatorAvailable', async t => {
+	let enabled = false;
+	const { app } = await fixture(t, { handler: async endpoint => {
+		if (endpoint === 'meta') return response({ version: '2026.11.0-pari.0', translatorAvailable: enabled });
+		return undefined;
+	} });
+	const disabled = await app.inject({ method: 'GET', url: '/api/v1/instance/translation_languages' });
+	assert.equal(disabled.statusCode, 200);
+	assert.deepEqual(disabled.json(), {});
+
+	enabled = true;
+	const active = await app.inject({ method: 'GET', url: '/api/v1/instance/translation_languages' });
+	assert.equal(active.statusCode, 200);
+	const body = active.json();
+	assert.ok(Array.isArray(body.en) && body.en.includes('ja') && !body.en.includes('en'));
+	assert.ok(Array.isArray(body.zh) && body.zh.includes('en') && !body.zh.includes('zh'));
+});
+
+test('GET /api/v1/lists/:id/accounts?limit=0 fetches all members in batches without Link header', async t => {
+	const memberIds = Array.from({ length: 125 }, (_, i) => `member-${String(i).padStart(3, '0')}`);
+	const f = await fixture(t, { handler: async endpoint => {
+		if (endpoint === 'users/lists/show') return response({ id: 'list-all', name: 'All', userIds: memberIds });
+		return undefined;
+	} });
+	const all = await f.request('GET', '/api/v1/lists/list-all/accounts?limit=0');
+	assert.equal(all.statusCode, 200, all.body);
+	assert.equal(all.json().length, 125);
+	assert.equal(all.headers.link, undefined);
+	assert.equal(all.json()[0].id, 'member-124');
+	assert.equal(all.json().at(-1).id, 'member-000');
+	assert.equal(f.calls.filter(call => call.endpoint === 'users/show').length, 2);
+
+	const invalid = await f.request('GET', '/api/v1/lists/list-all/accounts?limit=-1');
+	assert.equal(invalid.statusCode, 422);
+});

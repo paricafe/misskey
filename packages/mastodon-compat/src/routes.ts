@@ -199,6 +199,13 @@ export class Routes {
 	}
 }
 
+const DEEPL_LANGUAGES = [
+	'ar', 'bg', 'cs', 'da', 'de', 'el', 'en', 'es', 'et', 'fi',
+	'fr', 'hu', 'id', 'it', 'ja', 'ko', 'lt', 'lv', 'nb', 'nl',
+	'pl', 'pt', 'ro', 'ru', 'sk', 'sl', 'sv', 'tr', 'uk', 'zh',
+] as const;
+const MAX_ALL_LIST_ACCOUNTS = 1000;
+
 export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): Routes {
 	const routes = new Routes(app, deps);
 	const { native, entities, store, publicUrl } = deps;
@@ -213,6 +220,11 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 		return entities.instance(await meta(), await native.call('stats', {}), version, versionStyle);
 	}, true);
 	add('GET', '/api/v1/instance/rules', undefined, async () => array((await meta()).serverRules).map((text, index) => ({ id: String(index + 1), text, hint: '' })), true);
+	add('GET', '/api/v1/instance/translation_languages', undefined, async () => {
+		const m = await meta();
+		if (m.translatorAvailable !== true) return {};
+		return Object.fromEntries(DEEPL_LANGUAGES.map(source => [source, DEEPL_LANGUAGES.filter(target => target !== source)]));
+	}, true);
 	add('GET', '/api/v1/custom_emojis', undefined, async () => array((await native.call<Json>('emojis', {})).emojis).map(item => ({ shortcode: item.name, url: item.url, static_url: item.url, visible_in_picker: true, category: item.category ?? '' })), true);
 	if (!app.hasRoute({ method: 'GET', url: '/api/v1/instance/peers' })) add('GET', '/api/v1/instance/peers', undefined, async c => (await c.call<Json[]>('federation/instances', { limit: 100 })).map(item => item.host), true);
 	add('GET', '/api/v1/streaming/health', undefined, () => 'OK', true);
@@ -596,6 +608,22 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 	add('DELETE', '/api/v1/lists/:id', 'write:lists', async c => { await c.call('users/lists/delete', { listId: c.params.id }); return {}; });
 	add('GET', '/api/v1/lists/:id/accounts', 'read:lists', async c => {
 		const item = await c.call('users/lists/show', { listId: c.params.id });
+		const limit = integer(c.query.limit, 40, 0, 80);
+		if (limit === 0) {
+			const maxId = c.query.max_id ? string(c.query.max_id) : '';
+			const lower = c.query.min_id ? string(c.query.min_id) : c.query.since_id ? string(c.query.since_id) : '';
+			const targetIds = [...new Set(strings(item.userIds).filter(Boolean))]
+				.filter(id => (!maxId || compareIds(id, maxId) < 0) && (!lower || compareIds(id, lower) > 0))
+				.sort((a, b) => compareIds(b, a))
+				.slice(0, MAX_ALL_LIST_ACCOUNTS);
+			if (!targetIds.length) return [];
+			const detailed = await routes.prefetchUsers(c, targetIds);
+			const orderedUsers = targetIds.flatMap(id => {
+				const user = detailed.get(id);
+				return user ? [user] : [];
+			});
+			return routes.accountList(orderedUsers, c);
+		}
 		const pagedRows = pageRows(strings(item.userIds).map(id => ({ id })), c.query, row => string(row.id), 40, 80);
 		const pagedIds = pagedRows.map(row => string(row.id));
 		if (!pagedIds.length) return [];
