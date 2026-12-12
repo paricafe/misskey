@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import { Inject, Injectable } from '@nestjs/common';
 import sharp, { type Sharp } from 'sharp';
 import { sharpBmp } from '@misskey-dev/sharp-read-bmp';
-import { In, IsNull } from 'typeorm';
+import { In, IsNull, QueryFailedError } from 'typeorm';
 import type { DeleteObjectCommandInput, PutObjectCommandInput } from '@aws-sdk/client-s3';
 import { DI } from '@/di-symbols.js';
 import type { DriveFilesRepository, UsersRepository, DriveFoldersRepository, UserProfilesRepository, MiMeta } from '@/models/_.js';
@@ -194,7 +194,7 @@ export class DriveService {
 			const results = await Promise.allSettled(uploads);
 			const rejected = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
 			if (rejected) {
-				await Promise.allSettled(uploadedKeys.map(uploadedKey => this.deleteObjectStorageFile(uploadedKey)));
+				await this.cleanupUploads(uploadedKeys);
 				throw rejected.reason;
 			}
 
@@ -220,13 +220,26 @@ export class DriveService {
 			file.webpublicAccessKey = webpublicAccessKey;
 		}
 
+		if (uploadedKeys.length === 0) return this.driveFilesRepository.insertOne(file);
+
 		try {
-			return await this.driveFilesRepository.insertOne(file);
+			const result = await this.driveFilesRepository.createQueryBuilder().insert().values(file).returning('*').execute();
+			return result.raw[0];
 		} catch (err) {
-			if (uploadedKeys.length > 0) {
-				await Promise.allSettled(uploadedKeys.map(uploadedKey => this.deleteObjectStorageFile(uploadedKey)));
+			// A lost response can mean the row was committed. Only clean up confirmed data/constraint failures.
+			if (err instanceof QueryFailedError && /^(22|23)[0-9A-Z]{3}$/.test(err.driverError.code)) {
+				await this.cleanupUploads(uploadedKeys);
+			} else {
+				this.registerLogger.error(`Unconfirmed drive_file insert for ${file.id}, retained objects: ${uploadedKeys.join(', ')}`, err instanceof Error ? err : { err });
 			}
 			throw err;
+		}
+	}
+
+	private async cleanupUploads(keys: string[]) {
+		const results = await Promise.allSettled(keys.map(key => this.deleteObjectStorageFile(key)));
+		for (const result of results) {
+			if (result.status === 'rejected') this.deleteLogger.error(result.reason);
 		}
 	}
 

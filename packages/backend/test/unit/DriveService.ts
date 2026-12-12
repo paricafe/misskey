@@ -9,6 +9,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, test, expect, vi } from 'vitest';
+import { QueryFailedError } from 'typeorm';
 import { mockDeep } from 'vitest-mock-extended';
 import { Test } from '@nestjs/testing';
 import {
@@ -19,9 +20,7 @@ import {
 	S3Client,
 } from '@aws-sdk/client-s3';
 import { mockClient } from 'aws-sdk-client-mock';
-import { GlobalModule } from '@/GlobalModule.js';
 import { DriveService } from '@/core/DriveService.js';
-import { CoreModule } from '@/core/CoreModule.js';
 import { MiDriveFile } from '@/models/DriveFile.js';
 import type { DriveFilesRepository, MiMeta } from '@/models/_.js';
 import type { S3Service } from '@/core/S3Service.js';
@@ -32,24 +31,26 @@ describe('DriveService', () => {
 	let driveService: DriveService;
 	const s3Mock = mockClient(S3Client);
 
-	beforeAll(async () => {
-		app = await Test.createTestingModule({
-			imports: [GlobalModule, CoreModule],
-			providers: [DriveService],
-		}).compile();
-		app.enableShutdownHooks();
-		driveService = app.get<DriveService>(DriveService);
-	});
-
-	beforeEach(async () => {
-		s3Mock.reset();
-	});
-
-	afterAll(async () => {
-		await app.close();
-	});
-
 	describe('Object storage', () => {
+		beforeAll(async () => {
+			const { GlobalModule } = await import('@/GlobalModule.js');
+			const { CoreModule } = await import('@/core/CoreModule.js');
+			app = await Test.createTestingModule({
+				imports: [GlobalModule, CoreModule],
+				providers: [DriveService],
+			}).compile();
+			app.enableShutdownHooks();
+			driveService = app.get<DriveService>(DriveService);
+		});
+
+		beforeEach(async () => {
+			s3Mock.reset();
+		});
+
+		afterAll(async () => {
+			await app.close();
+		});
+
 		test('delete a file', async () => {
 			s3Mock.on(DeleteObjectCommand)
 				.resolves({} as DeleteObjectCommandOutput);
@@ -107,7 +108,12 @@ describe('DriveService', () => {
 				writable: true,
 			});
 
-			return { instance, s3Service, driveFilesRepository, generateAlts };
+			const insert = { insert: vi.fn().mockReturnThis(), values: vi.fn().mockReturnThis(), returning: vi.fn().mockReturnThis(), execute: vi.fn() };
+			driveFilesRepository.createQueryBuilder.mockReturnValue(insert as never);
+			const save = () => (instance as unknown as {
+				save: (file: MiDriveFile, filePath: string, name: string, type: string, hash: string, size: number) => Promise<MiDriveFile>;
+			}).save({ id: 'df4', uri: null } as MiDriveFile, import.meta.filename, 'hello.txt', 'text/plain', 'abc', 5);
+			return { instance, s3Service, driveFilesRepository, generateAlts, save, insert, logger };
 		}
 
 		test('S3 アップロード失敗時はエラーを伝播し drive_file を DB へ保存しない', async () => {
@@ -121,7 +127,7 @@ describe('DriveService', () => {
 					save: (file: MiDriveFile, filePath: string, name: string, type: string, hash: string, size: number) => Promise<MiDriveFile>;
 				}).save({ id: 'df1', uri: null } as MiDriveFile, tmpFile, 'hello.txt', 'text/plain', 'abc', 5))
 					.rejects.toThrow('S3 connection refused');
-				expect(driveFilesRepository.insertOne).not.toHaveBeenCalled();
+				expect(driveFilesRepository.createQueryBuilder).not.toHaveBeenCalled();
 				expect(s3Service.delete).not.toHaveBeenCalled();
 			} finally {
 				await fs.rm(tmpFile, { force: true });
@@ -139,7 +145,7 @@ describe('DriveService', () => {
 					save: (file: MiDriveFile, filePath: string, name: string, type: string, hash: string, size: number) => Promise<MiDriveFile>;
 				}).save({ id: 'df2', uri: null } as MiDriveFile, tmpFile, 'hello.txt', 'text/plain', 'abc', 5))
 					.rejects.toThrow('Upload Result Aborted');
-				expect(driveFilesRepository.insertOne).not.toHaveBeenCalled();
+				expect(driveFilesRepository.createQueryBuilder).not.toHaveBeenCalled();
 			} finally {
 				await fs.rm(tmpFile, { force: true });
 			}
@@ -163,30 +169,43 @@ describe('DriveService', () => {
 					save: (file: MiDriveFile, filePath: string, name: string, type: string, hash: string, size: number) => Promise<MiDriveFile>;
 				}).save({ id: 'df3', uri: null } as MiDriveFile, tmpFile, 'a.png', 'image/png', 'abc', 7))
 					.rejects.toThrow('thumbnail upload failed');
-				expect(driveFilesRepository.insertOne).not.toHaveBeenCalled();
+				expect(driveFilesRepository.createQueryBuilder).not.toHaveBeenCalled();
 				expect(s3Service.delete).toHaveBeenCalledTimes(1);
 			} finally {
 				await fs.rm(tmpFile, { force: true });
 			}
 		});
 
-		test('S3 アップロード成功後に insertOne が失敗した場合はアップロード済み S3 オブジェクトを削除する', async () => {
-			const { instance, s3Service, driveFilesRepository } = createIsolatedDriveService();
-			s3Service.upload.mockResolvedValue({ Bucket: 'misskey-bucket', Key: 'orig', Location: 'http://127.0.0.1:19000/misskey-bucket/orig' } as never);
-			s3Service.delete.mockResolvedValue({} as DeleteObjectCommandOutput);
-			driveFilesRepository.insertOne.mockRejectedValue(new Error('db insert failed'));
-			const tmpFile = path.join(os.tmpdir(), `misskey-drive-test-${Date.now()}-db.txt`);
-			await fs.writeFile(tmpFile, 'hello');
+		test('returns the inserted row without a replica read', async () => {
+			const { save, insert, s3Service, driveFilesRepository } = createIsolatedDriveService();
+			s3Service.upload.mockResolvedValue({ Bucket: 'misskey-bucket' } as never);
+			driveFilesRepository.insertOne.mockRejectedValue(new Error('replica lag'));
+			insert.execute.mockResolvedValue({ raw: [{ id: 'df4', isLink: false }] });
+			await expect(save()).resolves.toMatchObject({ id: 'df4', isLink: false });
+			expect(insert.returning).toHaveBeenCalledWith('*');
+			expect(s3Service.delete).not.toHaveBeenCalled();
+		});
 
-			try {
-				await expect((instance as unknown as {
-					save: (file: MiDriveFile, filePath: string, name: string, type: string, hash: string, size: number) => Promise<MiDriveFile>;
-				}).save({ id: 'df4', uri: null } as MiDriveFile, tmpFile, 'hello.txt', 'text/plain', 'abc', 5))
-					.rejects.toThrow('db insert failed');
-				expect(s3Service.delete).toHaveBeenCalledTimes(1);
-			} finally {
-				await fs.rm(tmpFile, { force: true });
-			}
+		test('preserves uploaded objects if the insert outcome is unknown', async () => {
+			const { save, insert, s3Service, driveFilesRepository, logger } = createIsolatedDriveService();
+			s3Service.upload.mockResolvedValue({ Bucket: 'misskey-bucket' } as never);
+			const error = new Error('connection lost');
+			driveFilesRepository.insertOne.mockRejectedValue(error);
+			insert.execute.mockRejectedValue(error);
+			await expect(save()).rejects.toBe(error);
+			expect(s3Service.delete).not.toHaveBeenCalled();
+			expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('df4'), error);
+		});
+
+		test('deletes uploaded objects on a rejected insert and reports cleanup errors', async () => {
+			const { save, insert, s3Service, logger } = createIsolatedDriveService();
+			s3Service.upload.mockResolvedValue({ Bucket: 'misskey-bucket' } as never);
+			s3Service.delete.mockRejectedValue(new Error('storage unavailable'));
+			const error = new QueryFailedError('insert', undefined, Object.assign(new Error('duplicate'), { code: '23505' }));
+			insert.execute.mockRejectedValue(error);
+			await expect(save()).rejects.toBe(error);
+			expect(s3Service.delete).toHaveBeenCalledTimes(1);
+			expect(logger.error).toHaveBeenCalled();
 		});
 	});
 });
