@@ -30,6 +30,7 @@
 		"test-and-coverage": "pnpm build:unit && vitest --coverage --config vitest.config.unit.ts",
 		"test-and-coverage:e2e": "pnpm build:e2e && vitest --coverage --config vitest.config.e2e.ts",
 		"check-migrations": "node scripts/check_migrations_clean.js",
+		"ensure-pgroonga-indexes": "node scripts/ensure_pgroonga_indexes.js",
 		"generate-api-json": "node ./scripts/generate_api_json.js"
 	},
 	"optionalDependencies": {

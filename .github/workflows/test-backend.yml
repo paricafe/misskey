@@ -150,6 +150,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
+        pgroonga: [true, false]
         node-version-file:
           - .node-version
           #- .github/min.node-version
@@ -182,8 +183,18 @@ jobs:
       - name: Build
         run: pnpm build-pre && pnpm --filter backend... build
       - name: Enable PGroonga in the migration database
+        if: matrix.pgroonga
         run: psql -h 127.0.0.1 -p 54312 -U postgres -d test-misskey -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS pgroonga"
       - name: Run migrations
         run: MISSKEY_CONFIG_YML=test.yml pnpm --filter backend migrate
       - name: Check no migrations are remaining
         run: MISSKEY_CONFIG_YML=test.yml pnpm --filter backend check-migrations
+      - name: Enable PGroonga after migrating without it
+        if: ${{ !matrix.pgroonga }}
+        run: psql -h 127.0.0.1 -p 54312 -U postgres -d test-misskey -v ON_ERROR_STOP=1 -c "CREATE EXTENSION pgroonga"
+      - name: Verify search indexes and repeatable setup
+        env:
+          MISSKEY_CONFIG_YML: test.yml
+        run: |
+          pnpm --filter backend ensure-pgroonga-indexes
+          pnpm --filter backend ensure-pgroonga-indexes
