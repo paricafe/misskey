@@ -100,7 +100,7 @@ definePage(() => ({
 	position: relative;
 	z-index: 10;
 	border-radius: var(--MI-radius);
-	box-shadow: 0 8px 16px rgba(0, 0, 0, 0.1);
+	box-shadow: 0 8px 16px var(--MI_THEME-shadow);
 	overflow: clip;
 	width: 100%;
 	max-width: 500px;
