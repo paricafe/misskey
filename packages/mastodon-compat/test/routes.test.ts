@@ -1088,3 +1088,59 @@ test('timeline, status, follow_requests, favourited_by, and reblogged_by backfil
 	assert.equal(boostedBy.statusCode, 200, boostedBy.body);
 	assertDetailed(boostedBy.json()[0]);
 });
+
+test('caches local emojis across status, account, and poll responses and skips fetch when no shortcodes exist', async t => {
+	let emojiCalls = 0;
+	const f = await fixture(t, { handler: async (endpoint, body) => {
+		if (endpoint === 'emojis') {
+			emojiCalls++;
+			return response({
+				emojis: [
+					{ name: 'pari_cat', url: '/emoji/pari_cat.webp', category: 'Custom' },
+					{ name: 'poll_star', url: 'https://social.test/emoji/poll_star.png', category: null },
+				],
+			});
+		}
+		if (endpoint === 'users/show') {
+			const makeUser = (id: string) => user(id, {
+				name: id === 'emoji_user' ? 'User :pari_cat:' : 'Plain User',
+				description: id === 'emoji_user' ? 'Bio :pari_cat:' : 'Plain bio',
+				pinnedNotes: [],
+			});
+			return response(Array.isArray(body.userIds) ? body.userIds.map(makeUser) : makeUser(body.userId ?? body.username));
+		}
+		return undefined;
+	} });
+	f.notes.push(
+		note('101', { text: 'Plain status without shortcodes', cw: null }),
+		note('102', {
+			userId: 'emoji_user',
+			user: user('emoji_user', { name: 'User :pari_cat:' }),
+			text: 'Hello :pari_cat:',
+			cw: 'Warning :poll_star:',
+			poll: { multiple: false, expiresAt: '2030-01-01T00:00:00Z', choices: [{ text: 'Choice :poll_star:', votes: 2, isVoted: false }] },
+		}),
+	);
+
+	const plain = await f.request('GET', '/api/v1/statuses/101');
+	assert.equal(plain.statusCode, 200, plain.body);
+	assert.equal(emojiCalls, 0);
+
+	const first = await f.request('GET', '/api/v1/statuses/102');
+	assert.equal(first.statusCode, 200, first.body);
+	assert.equal(emojiCalls, 1);
+	assert.deepEqual(first.json().emojis.map((e: Json) => e.shortcode).sort(), ['pari_cat', 'poll_star']);
+	assert.equal(first.json().emojis[0].url, 'https://social.test/emoji/pari_cat.webp');
+	assert.equal(first.json().account.emojis[0].shortcode, 'pari_cat');
+	assert.equal(first.json().poll.emojis[0].shortcode, 'poll_star');
+
+	const profile = await f.request('GET', '/api/v1/accounts/emoji_user');
+	assert.equal(profile.statusCode, 200, profile.body);
+	assert.equal(emojiCalls, 1);
+	assert.equal(profile.json().emojis[0].shortcode, 'pari_cat');
+
+	const poll = await f.request('GET', '/api/v1/polls/102');
+	assert.equal(poll.statusCode, 200, poll.body);
+	assert.equal(emojiCalls, 1);
+	assert.equal(poll.json().emojis[0].shortcode, 'poll_star');
+});

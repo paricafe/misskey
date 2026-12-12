@@ -8,6 +8,7 @@ import { resolveAccountLanguage } from './media-search.js';
 import { decorateStatus } from './metadata.js';
 import { NativeError } from './native-client.js';
 import { mergeUser, type EntityConverter } from './entities.js';
+import type { LocalEmojiCache } from './emoji-cache.js';
 import { array, boolean, HttpError, integer, string, strings } from './parameters.js';
 import type { Routes, RequestContext } from './routes.js';
 import type { CompatStore } from './store.js';
@@ -212,7 +213,7 @@ export async function conversationState(store: CompatStore, userId: string, root
 	};
 }
 
-export async function conversationFromNote(store: CompatStore, userId: string, note: Json, call: NativeCall, entities: EntityConverter, options: { rootId?: string; status?: Json } = {}): Promise<Json | null> {
+export async function conversationFromNote(store: CompatStore, userId: string, note: Json, call: NativeCall, entities: EntityConverter, options: { rootId?: string; status?: Json; localEmojiCache?: LocalEmojiCache } = {}): Promise<Json | null> {
 	if (note.visibility !== 'specified' || note.isHidden === true) return null;
 	const id = options.rootId ?? await conversationRootId(note, call);
 	const previous = await store.get<ConversationState>('conversation', userId, id);
@@ -248,17 +249,24 @@ export async function conversationFromNote(store: CompatStore, userId: string, n
 			if (!(error instanceof NativeError && (error.status === 404 || error.code === 'NO_SUCH_USER'))) throw error;
 		}
 	}
-	const accounts = participantIds.map(participantId => {
+	const participantUsers = participantIds.map(participantId => {
 		const found = detailedUsers.get(participantId);
-		if (found) return entities.account(participantId === latest.user?.id ? mergeUser(latest.user, found) : found);
-		if (participantId === latest.user?.id && object(latest.user)) return entities.account(latest.user);
+		if (found) return participantId === latest.user?.id ? mergeUser(latest.user, found) : found;
+		if (participantId === latest.user?.id && object(latest.user)) return latest.user;
 		return null;
 	}).filter((item): item is Json => item !== null);
-	let finalStatus = options.status && options.status.id === lastStatus.id
+	const localEmojis = options.localEmojiCache
+		? await options.localEmojiCache.forNotes([latest], participantUsers)
+		: undefined;
+	const finalLastStatus = latest === note && options.status
+		? lastStatus
+		: (entities.status(latest, { viewerId: userId, allowLocalOnly: true, localEmojis }) ?? lastStatus);
+	const accounts = participantUsers.map(user => entities.account(user, false, { localEmojis }));
+	let finalStatus = options.status && options.status.id === finalLastStatus.id
 		? options.status
-		: await applyFilters(store, userId, await decorateStatus(store, lastStatus, userId), 'home');
+		: await applyFilters(store, userId, await decorateStatus(store, finalLastStatus, userId), 'home');
 	if (!options.status && finalStatus.account?.id && detailedUsers.has(finalStatus.account.id)) {
-		finalStatus = { ...finalStatus, account: entities.account(mergeUser(latest.user, detailedUsers.get(finalStatus.account.id))) };
+		finalStatus = { ...finalStatus, account: entities.account(mergeUser(latest.user, detailedUsers.get(finalStatus.account.id)), false, { localEmojis }) };
 	}
 	return { id, accounts, unread: state.unread, last_status: finalStatus };
 }
@@ -300,7 +308,7 @@ export async function latestConversationNote(store: CompatStore, userId: string,
 }
 
 async function asConversation(routes: Routes, context: RequestContext, note: Json, rootId?: string): Promise<Json> {
-	const result = await conversationFromNote(routes.deps.store, context.userId, note, context.call, routes.deps.entities, { rootId, status: await routes.status(note, context) });
+	const result = await conversationFromNote(routes.deps.store, context.userId, note, context.call, routes.deps.entities, { rootId, status: await routes.status(note, context), localEmojiCache: routes.localEmojis });
 	if (!result) throw new HttpError(404, 'Record not found');
 	return result;
 }

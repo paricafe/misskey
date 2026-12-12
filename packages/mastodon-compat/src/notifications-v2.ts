@@ -38,7 +38,8 @@ async function convert(routes: Routes, c: RequestContext, row: Json, hydrate = t
 	}
 	const users = await routes.prefetchUsers(c, [...ids]);
 	if (rawActor && typeof result.account?.id === 'string') {
-		result.account = routes.deps.entities.account(mergeUser(rawActor, users.get(result.account.id)));
+		const mergedActor = mergeUser(rawActor, users.get(result.account.id));
+		result.account = await routes.account(mergedActor, c);
 	}
 	if (result.status && targetNote) {
 		try { result.status = await routes.status(targetNote, c); } catch (error) {
@@ -138,12 +139,19 @@ async function readPage(routes: Routes, c: RequestContext, limit: number, query 
 				const noteList = [...uniqueNotes.values()];
 				const noteUsers = collectNoteUserIds(noteList);
 				const prefetched = await routes.prefetchUsers(c, [...new Set([...actorIds, ...noteUsers.authors, ...noteUsers.mentions])]);
+				const mergedActors: Json[] = [];
+				for (const item of matched) {
+					const actorId = string(item.preview.account.id);
+					const rawActor = item.row.user && typeof item.row.user === 'object' ? item.row.user : notificationNote(item.row)?.user;
+					if (rawActor) mergedActors.push(mergeUser(rawActor, prefetched.get(actorId)));
+				}
+				const actorLocalEmojis = await routes.localEmojis.forUsers(mergedActors, { ip: c.request.ip, userAgent: c.request.headers['user-agent'] });
 				const hydratedList = noteList.length ? await routes.statuses(noteList, c) : [];
 				const hydratedById = new Map(hydratedList.map(status => [string(status.id), status]));
 				for (const item of matched) {
 					const actorId = string(item.preview.account.id);
 					const rawActor = item.row.user && typeof item.row.user === 'object' ? item.row.user : notificationNote(item.row)?.user;
-					const account = rawActor ? routes.deps.entities.account(mergeUser(rawActor, prefetched.get(actorId))) : item.preview.account;
+					const account = rawActor ? routes.deps.entities.account(mergeUser(rawActor, prefetched.get(actorId)), false, { localEmojis: actorLocalEmojis }) : item.preview.account;
 					if (!item.preview.status) {
 						notifications.push({ ...item.preview, account });
 						continue;

@@ -287,3 +287,54 @@ test('backfills embedded UserLite accounts from options.users and unwraps renote
 		createdAt: '2026-09-11T00:00:00Z',
 	}), null);
 });
+
+test('populates local custom emojis on statuses, accounts, and polls without affecting remote notes', () => {
+	const localEmojis = new Map<string, Json>([
+		['blob_cat', { shortcode: 'blob_cat', url: 'https://social.example/emoji/blob_cat.png', static_url: 'https://social.example/emoji/blob_cat.png', visible_in_picker: true, category: 'Cats' }],
+		['sparkle', { shortcode: 'sparkle', url: 'https://social.example/emoji/sparkle.png', static_url: 'https://social.example/emoji/sparkle.png', visible_in_picker: true }],
+	]);
+	const localAuthor = {
+		...user,
+		host: null,
+		name: 'Alice :blob_cat:',
+		description: 'Hi :sparkle:',
+		fields: [{ name: 'Mood :blob_cat:', value: 'Happy :sparkle:' }],
+		emojis: { blob_cat: 'https://social.example/emoji/blob_cat.png' },
+	};
+	const account = entities.account(localAuthor, false, { localEmojis });
+	assert.deepEqual(account.emojis.map((item: Json) => item.shortcode).sort(), ['blob_cat', 'sparkle']);
+
+	const localNote = {
+		...baseNote,
+		user: localAuthor,
+		text: 'Check :blob_cat: out',
+		cw: 'CW :sparkle:',
+		emojis: { blob_cat: 'https://social.example/emoji/blob_cat.png' },
+		poll: {
+			multiple: false,
+			expiresAt: '2030-01-01T00:00:00Z',
+			choices: [{ text: 'Vote :sparkle:', votes: 1, isVoted: false }],
+		},
+	};
+	const status = entities.status(localNote, { localEmojis })!;
+	assert.deepEqual(status.emojis.map((item: Json) => item.shortcode).sort(), ['blob_cat', 'sparkle']);
+	assert.deepEqual(status.poll.emojis.map((item: Json) => item.shortcode).sort(), ['blob_cat', 'sparkle']);
+
+	const pollOnlyLocal = entities.poll({
+		...baseNote,
+		user: { ...user, host: null },
+		poll: { multiple: false, expiresAt: '2030-01-01T00:00:00Z', choices: [{ text: 'Vote :sparkle:', votes: 1, isVoted: false }] },
+	}, undefined, { localEmojis })!;
+	assert.deepEqual(pollOnlyLocal.emojis.map((item: Json) => item.shortcode), ['sparkle']);
+
+	const remoteNote = {
+		...baseNote,
+		userId: 'remote',
+		user: { id: 'remote', username: 'bob', name: 'Bob :blob_cat:', host: 'remote.example' },
+		text: 'Remote :sparkle:',
+		emojis: { remote_wave: 'https://remote.example/emoji/wave.png' },
+	};
+	const remoteStatus = entities.status(remoteNote, { localEmojis })!;
+	assert.deepEqual(remoteStatus.emojis.map((item: Json) => item.shortcode), ['remote_wave']);
+	assert.deepEqual(remoteStatus.account.emojis, []);
+});

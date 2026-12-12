@@ -9,6 +9,7 @@ import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import { NativeClient, NativeError } from './native-client.js';
 import { EntityConverter } from './entities.js';
+import { LocalEmojiCache } from './emoji-cache.js';
 import { CompatStore } from './store.js';
 import { dispatchHandler, handlesOAuth } from './oauth.js';
 import { appendFormField, formParameters, HttpError, parameters } from './parameters.js';
@@ -36,7 +37,8 @@ export interface GatewayOptions {
 function dependencies(options: GatewayOptions) {
 	const store = options.store;
 	const native = new NativeClient({ baseUrl: options.nativeUrl, publicUrl: options.publicUrl, socketPath: options.nativeSocketPath, transport: options.transport });
-	return { store, native, entities: new EntityConverter(options.publicUrl), publicUrl: options.publicUrl, nativeUrl: options.nativeUrl };
+	const localEmojis = new LocalEmojiCache(native, options.publicUrl);
+	return { store, native, localEmojis, entities: new EntityConverter(options.publicUrl), publicUrl: options.publicUrl, nativeUrl: options.nativeUrl };
 }
 
 function registerPruning(app: FastifyInstance, store: CompatStore): () => Promise<void> {

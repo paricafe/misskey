@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto';
 import * as mfm from 'mfm-js';
 import type { FastifyInstance, FastifyReply, FastifyRequest, HTTPMethods } from 'fastify';
+import { LocalEmojiCache } from './emoji-cache.js';
 import { EntityConverter, isFavouriteReaction, mergeUser } from './entities.js';
 import { NativeClient, NativeError } from './native-client.js';
 import { getAuthorization } from './oauth.js';
@@ -22,6 +23,7 @@ export interface RouteDependencies {
 	entities: EntityConverter;
 	store: CompatStore;
 	publicUrl: string;
+	localEmojis?: LocalEmojiCache;
 	onDirectMessage?: (userId: string, note: Json) => void;
 }
 export interface RequestContext {
@@ -32,7 +34,10 @@ export type RouteHandler = (context: RequestContext) => unknown | Promise<unknow
 
 export class Routes {
 	private readonly readCache = new WeakMap<RequestContext, Map<string, Promise<Json>>>();
-	constructor(readonly app: FastifyInstance, readonly deps: RouteDependencies) {}
+	readonly localEmojis: LocalEmojiCache;
+	constructor(readonly app: FastifyInstance, readonly deps: RouteDependencies) {
+		this.localEmojis = deps.localEmojis ?? new LocalEmojiCache(deps.native, deps.publicUrl);
+	}
 	add(method: HTTPMethods, url: string, scope: string | undefined, handler: RouteHandler, optional = false): void {
 		this.app.route({ method, url, handler: async (request, reply) => {
 			const grant = await getAuthorization(request, this.deps.store);
@@ -56,7 +61,8 @@ export class Routes {
 	async status(note: Json, context: RequestContext): Promise<Json> {
 		const { authors, mentions } = collectNoteUserIds([note]);
 		const users = await this.prefetchUsers(context, [...new Set([...authors, ...mentions])]);
-		const status = this.deps.entities.status(note, { viewerId: context.userId || null, allowLocalOnly: true, mentionUsers: users, users });
+		const localEmojis = await this.localEmojis.forNotes([note], users.values(), { ip: context.request.ip, userAgent: context.request.headers['user-agent'] });
+		const status = this.deps.entities.status(note, { viewerId: context.userId || null, allowLocalOnly: true, mentionUsers: users, users, localEmojis });
 		if (!status) throw new HttpError(404, 'Record not found');
 		return this.completeStatus(status, context, this.deps.store);
 	}
@@ -71,8 +77,9 @@ export class Routes {
 	async statuses(notes: Json[], context: RequestContext): Promise<Json[]> {
 		const { authors: rawAuthors, mentions } = collectNoteUserIds(notes);
 		const users = await this.prefetchUsers(context, [...new Set([...rawAuthors, ...mentions])]);
+		const localEmojis = await this.localEmojis.forNotes(notes, users.values(), { ip: context.request.ip, userAgent: context.request.headers['user-agent'] });
 		const statuses = notes.flatMap(note => {
-			const status = this.deps.entities.status(note, { viewerId: context.userId || null, allowLocalOnly: true, mentionUsers: users, users });
+			const status = this.deps.entities.status(note, { viewerId: context.userId || null, allowLocalOnly: true, mentionUsers: users, users, localEmojis });
 			return status ? [status] : [];
 		});
 		if (statuses.length === 0) return [];
@@ -97,11 +104,21 @@ export class Routes {
 		}));
 		return result.filter((status): status is Json => status !== null);
 	}
+	async account(user: Json, context: RequestContext, credential = false): Promise<Json> {
+		const localEmojis = await this.localEmojis.forUsers([user], { ip: context.request.ip, userAgent: context.request.headers['user-agent'] });
+		return this.deps.entities.account(user, credential, { localEmojis });
+	}
+	async accountList(users: Json[], context: RequestContext): Promise<Json[]> {
+		if (!users.length) return [];
+		const localEmojis = await this.localEmojis.forUsers(users, { ip: context.request.ip, userAgent: context.request.headers['user-agent'] });
+		return users.map(user => this.deps.entities.account(user, false, { localEmojis }));
+	}
 	async accounts(users: Json[], context: RequestContext): Promise<Json[]> {
 		if (!users.length) return [];
 		const ids = users.map(item => (typeof item?.id === 'string' ? item.id : '')).filter(Boolean);
 		const detailed = await this.prefetchUsers(context, ids);
-		return users.map(item => this.deps.entities.account(mergeUser(item, typeof item?.id === 'string' ? detailed.get(item.id) : undefined)));
+		const merged = users.map(item => mergeUser(item, typeof item?.id === 'string' ? detailed.get(item.id) : undefined));
+		return this.accountList(merged, context);
 	}
 	async prefetchUsers(context: RequestContext, ids: string[]): Promise<Map<string, Json>> {
 		const resolved = new Map<string, Json>();
@@ -186,7 +203,6 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 	const routes = new Routes(app, deps);
 	const { native, entities, store, publicUrl } = deps;
 	const add = routes.add.bind(routes);
-	const account = (user: Json) => entities.account(user);
 	const tag = (name: string) => ({ name, url: `${publicUrl}/tags/${encodeURIComponent(name)}`, history: [] });
 	const list = (item: Json) => ({ id: item.id, title: item.name, replies_policy: 'list', exclusive: false });
 	const meta = () => native.call<Json>('meta', { detail: true });
@@ -200,16 +216,19 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 	add('GET', '/api/v1/custom_emojis', undefined, async () => array((await native.call<Json>('emojis', {})).emojis).map(item => ({ shortcode: item.name, url: item.url, static_url: item.url, visible_in_picker: true, category: item.category ?? '' })), true);
 	if (!app.hasRoute({ method: 'GET', url: '/api/v1/instance/peers' })) add('GET', '/api/v1/instance/peers', undefined, async c => (await c.call<Json[]>('federation/instances', { limit: 100 })).map(item => item.host), true);
 	add('GET', '/api/v1/streaming/health', undefined, () => 'OK', true);
-	add('GET', '/api/v1/directory', undefined, async c => (await c.call<Json[]>('users', { limit: integer(c.query.limit, 40, 1, 80), offset: integer(c.query.offset, 0), sort: c.query.order === 'new' ? '+createdAt' : '+updatedAt', state: 'alive', origin: boolean(c.query.local) ? 'local' : 'combined' })).map(account), true);
+	add('GET', '/api/v1/directory', undefined, async c => routes.accountList(await c.call<Json[]>('users', { limit: integer(c.query.limit, 40, 1, 80), offset: integer(c.query.offset, 0), sort: c.query.order === 'new' ? '+createdAt' : '+updatedAt', state: 'alive', origin: boolean(c.query.local) ? 'local' : 'combined' }), c), true);
 	for (const path of ['/api/v1/trends', '/api/v1/trends/tags']) add('GET', path, undefined, async c => (await c.call<Json[]>('hashtags/trend')).map(item => tag(item.tag)), true);
 	add('GET', '/api/v1/trends/statuses', 'read:statuses', async c => routes.statuses(await c.call('notes/featured', { limit: integer(c.query.limit, 20, 1, 40) }), c), true);
-	for (const version of [1, 2] as const) add('GET', `/api/v${version}/suggestions`, 'read:accounts', async c => (await c.call<Json[]>('users/recommendation', { limit: integer(c.query.limit, 40, 1, 80), offset: 0 })).map(user => version === 1 ? account(user) : { source: 'global', sources: ['most_followed'], account: account(user) }));
+	for (const version of [1, 2] as const) add('GET', `/api/v${version}/suggestions`, 'read:accounts', async c => {
+		const users = await routes.accountList(await c.call<Json[]>('users/recommendation', { limit: integer(c.query.limit, 40, 1, 80), offset: 0 }), c);
+		return version === 1 ? users : users.map(user => ({ source: 'global', sources: ['most_followed'], account: user }));
+	});
 	add('GET', '/api/v1/accounts/verify_credentials', 'read:accounts', async c => {
 		const [user, defaults] = await Promise.all([
 			c.call('i'),
 			store.get<Json>('account-source', c.userId, 'defaults'),
 		]);
-		const result = entities.account(user, true);
+		const result = await routes.account(user, c, true);
 		if (typeof defaults?.privacy === 'string') result.source.privacy = defaults.privacy;
 		result.source.language = resolveAccountLanguage(user, defaults);
 		return result;
@@ -248,7 +267,7 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 		if (resolve && /^https?:\/\//iu.test(q)) {
 			if (offset > 0) return [];
 			const resolved = await resolveSafe(() => c.call('ap/show', { uri: q }));
-			return resolved?.type === 'User' && (!following || resolved.object.isFollowing === true) ? [account(resolved.object)] : [];
+			return resolved?.type === 'User' && (!following || resolved.object.isFollowing === true) ? [await routes.account(resolved.object, c)] : [];
 		}
 		let users = await c.call<Json[]>('users/search', { query: q, offset, limit, origin: 'combined', detail: true });
 		if (resolve && offset === 0 && /^@?[^@\s]+@[^@\s]+$/u.test(q)) {
@@ -258,14 +277,14 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 			if (resolved && !users.some(item => item.id === resolved.id)) users = [resolved, ...users].slice(0, limit);
 		}
 		if (following) users = users.filter(item => item.isFollowing === true);
-		return users.map(account);
+		return routes.accountList(users, c);
 	});
 	add('GET', '/api/v1/accounts/lookup', 'read:accounts', async c => {
 		const [username, host] = string(c.query.acct).replace(/^@/u, '').split('@');
 		const localHost = new URL(publicUrl).host.toLowerCase();
-		return account(await c.call('users/show', { username, host: host && host.toLowerCase() !== localHost ? host : null }));
+		return routes.account(await c.call('users/show', { username, host: host && host.toLowerCase() !== localHost ? host : null }), c);
 	}, true);
-	add('GET', '/api/v1/accounts/:id', 'read:accounts', async c => account(await c.call('users/show', { userId: c.params.id })), true);
+	add('GET', '/api/v1/accounts/:id', 'read:accounts', async c => routes.account(await c.call('users/show', { userId: c.params.id }), c), true);
 	add('GET', '/api/v1/accounts/:id/statuses', 'read:statuses', async c => {
 		const onlyMedia = boolean(c.query.only_media), excludeReplies = boolean(c.query.exclude_replies), excludeReblogs = boolean(c.query.exclude_reblogs);
 		const tagged = c.query.tagged ? string(c.query.tagged).replace(/^#/u, '').normalize('NFKC').toLowerCase() : '';
@@ -320,7 +339,7 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 	}, true);
 	for (const direction of ['followers', 'following']) add('GET', `/api/v1/accounts/:id/${direction}`, 'read:follows', async c => {
 		const rows = await routes.readPage(c, `users/${direction}`, { userId: c.params.id });
-		return routes.page(c, rows, rows.map(row => account(row[direction === 'followers' ? 'follower' : 'followee'])));
+		return routes.page(c, rows, await routes.accountList(rows.map(row => row[direction === 'followers' ? 'follower' : 'followee']), c));
 	}, true);
 	for (const [action, endpoint, scope] of [
 		['follow', 'following/create', 'follows'], ['unfollow', 'following/delete', 'follows'], ['block', 'blocking/create', 'blocks'], ['unblock', 'blocking/delete', 'blocks'], ['mute', 'mute/create', 'mutes'], ['unmute', 'mute/delete', 'mutes'], ['remove_from_followers', 'following/invalidate', 'follows'],
@@ -358,7 +377,7 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 		const rows = await routes.readPage(c, 'following/requests/list'); return routes.page(c, rows, await routes.accounts(rows.map(item => item.follower), c));
 	});
 	for (const [action, endpoint] of [['authorize', 'accept'], ['reject', 'reject']]) add('POST', `/api/v1/follow_requests/:id/${action}`, 'write:follows', async c => { await c.call(`following/requests/${endpoint}`, { userId: c.params.id }); return routes.relationship(c); });
-	for (const [path, endpoint, scope, field] of [['blocks', 'blocking/list', 'blocks', 'blockee'], ['mutes', 'mute/list', 'mutes', 'mutee']]) add('GET', `/api/v1/${path}`, `read:${scope}`, async c => { const rows = await routes.readPage(c, endpoint); return routes.page(c, rows, rows.map(row => account(row[field]))); });
+	for (const [path, endpoint, scope, field] of [['blocks', 'blocking/list', 'blocks', 'blockee'], ['mutes', 'mute/list', 'mutes', 'mutee']]) add('GET', `/api/v1/${path}`, `read:${scope}`, async c => { const rows = await routes.readPage(c, endpoint); return routes.page(c, rows, await routes.accountList(rows.map(row => row[field]), c)); });
 
 	for (const [path, endpoint, scope] of [['home', 'notes/timeline', 'statuses'], ['public', 'notes/global-timeline', 'statuses'], ['tag/:tag', 'notes/search-by-tag', 'statuses'], ['list/:id', 'notes/user-list-timeline', 'lists']]) {
 		add('GET', `/api/v1/timelines/${path}`, `read:${scope}`, async c => {
@@ -546,17 +565,24 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 			created_at: new Date().toISOString(),
 			status_ids: statusIds.length ? statusIds : null,
 			rule_ids: ruleIds.length ? ruleIds : null,
-			target_account: account(target),
+			target_account: await routes.account(target, c),
 		};
 	});
-	add('GET', '/api/v1/polls/:id', 'read:statuses', async c => { const note = await routes.note(c); if (!note.poll) throw new HttpError(404, 'Record not found'); return entities.poll(note); }, true);
+	add('GET', '/api/v1/polls/:id', 'read:statuses', async c => {
+		const note = await routes.note(c);
+		if (!note.poll) throw new HttpError(404, 'Record not found');
+		const localEmojis = await routes.localEmojis.forNotes([note], undefined, { ip: c.request.ip, userAgent: c.request.headers['user-agent'] });
+		return entities.poll(note, undefined, { localEmojis });
+	}, true);
 	add('POST', '/api/v1/polls/:id/votes', 'write:statuses', async c => {
 		const note = await routes.note(c); if (!note.poll) throw new HttpError(404, 'Record not found');
 		const choices = strings(c.body.choices).map(value => integer(value, -1, 0, note.poll.choices.length - 1));
 		if (!choices.length || new Set(choices).size !== choices.length || (!note.poll.multiple && choices.length !== 1)) throw new HttpError(422, 'Invalid poll choices');
 		const pending = choices.filter(choice => !note.poll.choices[choice].isVoted);
 		if (pending.length) await c.call('notes/polls/vote', { noteId: note.id, choices: pending });
-		return entities.poll(await routes.note(c));
+		const updated = await routes.note(c);
+		const localEmojis = await routes.localEmojis.forNotes([updated], undefined, { ip: c.request.ip, userAgent: c.request.headers['user-agent'] });
+		return entities.poll(updated, undefined, { localEmojis });
 	});
 	const validateListPolicy = (body: Json): void => {
 		if ((body.exclusive !== undefined && body.exclusive !== '' && boolean(body.exclusive)) || (body.replies_policy !== undefined && body.replies_policy !== '' && string(body.replies_policy) !== 'list')) {
@@ -575,11 +601,11 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 		if (!pagedIds.length) return [];
 		const users = await c.call<Json[]>('users/show', { userIds: pagedIds });
 		const userMap = new Map(users.map(user => [string(user.id), user]));
-		const accounts = pagedIds.flatMap(id => {
+		const orderedUsers = pagedIds.flatMap(id => {
 			const user = userMap.get(id);
-			return user ? [account(user)] : [];
+			return user ? [user] : [];
 		});
-		return routes.page(c, pagedRows, accounts);
+		return routes.page(c, pagedRows, await routes.accountList(orderedUsers, c));
 	});
 	for (const method of ['POST', 'DELETE'] as const) add(method, '/api/v1/lists/:id/accounts', 'write:lists', async c => {
 		const rawIds = method === 'DELETE' ? (c.body.account_ids ?? c.query.account_ids) : c.body.account_ids;

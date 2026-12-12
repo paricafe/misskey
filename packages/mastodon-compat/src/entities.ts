@@ -5,7 +5,8 @@
 
 import { parse as parseMfm } from 'mfm-js';
 import type { MfmNode } from 'mfm-js';
-import type { Json, StatusOptions } from './types.js';
+import { SHORTCODE_SCAN_RE } from './emoji-cache.js';
+import type { AccountOptions, Json, StatusOptions } from './types.js';
 
 const epoch = new Date(0).toISOString();
 
@@ -78,7 +79,7 @@ export class EntityConverter {
 		this.host = url.host;
 	}
 
-	account(user: Json, credential = false): Json {
+	account(user: Json, credential = false, options: AccountOptions = {}): Json {
 		const userId = id(user.id);
 		const username = text(user.username, userId);
 		const host = this.validHost(user.host);
@@ -116,7 +117,12 @@ export class EntityConverter {
 			last_status_at: date(user.lastPostedAt)?.slice(0, 10) ?? null,
 			hide_collections: user.followersVisibility === 'private' || user.followingVisibility === 'private',
 			noindex: user.noCrawle === true,
-			emojis: this.emojis(user.emojis),
+			emojis: this.mergeEmojis(
+				user.emojis,
+				host == null,
+				[user.name, user.description, ...fields.flatMap(field => [field.name, field.value])],
+				options.localEmojis,
+			),
 			roles: [],
 			fields: fields.map(field => ({ name: field.name, value: this.render(field.value, host), verified_at: verifiedLinks?.has(field.value) ? verifiedAt : null })),
 		};
@@ -170,7 +176,7 @@ export class EntityConverter {
 			id: id(notification.id),
 			type,
 			created_at: date(notification.createdAt, epoch),
-			account: this.account(actor),
+			account: this.account(actor, false, options),
 			...(status == null ? {} : { status }),
 		};
 	}
@@ -202,13 +208,14 @@ export class EntityConverter {
 		};
 	}
 
-	poll(note: Json, votersCount?: number): Json | null {
+	poll(note: Json, votersCount?: number, options: StatusOptions = {}): Json | null {
 		if (!object(note.poll)) return null;
 		const poll = note.poll;
 		const choices = Array.isArray(poll.choices) ? poll.choices.filter(object) : [];
 		const votes = choices.reduce((total, choice) => total + count(choice.votes), 0);
 		const ownVotes = choices.flatMap((choice, index) => choice.isVoted === true ? [index] : []);
 		const expiresAt = date(poll.expiresAt);
+		const isLocal = object(note.user) ? this.validHost(note.user.host) == null : true;
 		return {
 			id: id(note.id),
 			expires_at: expiresAt,
@@ -219,7 +226,7 @@ export class EntityConverter {
 			voted: ownVotes.length > 0,
 			own_votes: ownVotes,
 			options: choices.map(choice => ({ title: text(choice.text), votes_count: count(choice.votes) })),
-			emojis: this.emojis(note.emojis),
+			emojis: this.mergeEmojis(note.emojis, isLocal, choices.map(choice => choice.text), options.localEmojis),
 		};
 	}
 
@@ -385,13 +392,13 @@ export class EntityConverter {
 			reblog: pure ? renote : null,
 			quote: !pure && renote != null ? { state: 'accepted', quoted_status: renote } : null,
 			application: null,
-			account: this.account(author),
+			account: this.account(author, false, options),
 			media_attachments: files.map(file => this.attachment(file)),
 			mentions: this.mentions(note, options),
 			tags: Array.isArray(note.tags) ? note.tags.filter((tag: unknown): tag is string => typeof tag === 'string').map((tag: string) => ({ name: tag, url: new URL(`/tags/${encodeURIComponent(tag)}`, this.publicUrl).toString() })) : [],
-			emojis: this.emojis(note.emojis),
+			emojis: this.mergeEmojis(note.emojis, this.validHost(author.host) == null, [note.text, note.cw], options.localEmojis),
 			card: null,
-			poll: this.poll(note, voterCount),
+			poll: this.poll(note, voterCount, options),
 			favourited: isFavouriteReaction(note.myReaction),
 			reblogged: note.myRenoteId != null || note.isRenoted === true,
 			muted: note.isThreadMuted === true,
@@ -440,6 +447,26 @@ export class EntityConverter {
 			const url = this.safeUrl(typeof source === 'string' ? source : source?.url);
 			return url == null ? [] : [{ shortcode, url, static_url: url, visible_in_picker: false }];
 		});
+	}
+
+	private mergeEmojis(raw: unknown, isLocal: boolean, texts: Array<unknown>, localEmojis?: ReadonlyMap<string, Json>): Json[] {
+		const merged = new Map<string, Json>();
+		for (const item of this.emojis(raw)) merged.set(item.shortcode, item);
+		if (isLocal && localEmojis && localEmojis.size > 0) {
+			for (const entry of texts) {
+				if (typeof entry !== 'string' || !entry) continue;
+				SHORTCODE_SCAN_RE.lastIndex = 0;
+				let match: RegExpExecArray | null;
+				while ((match = SHORTCODE_SCAN_RE.exec(entry)) !== null) {
+					const shortcode = match[1];
+					if (!merged.has(shortcode)) {
+						const local = localEmojis.get(shortcode);
+						if (local) merged.set(shortcode, local);
+					}
+				}
+			}
+		}
+		return [...merged.values()];
 	}
 
 	private anchor(url: string, content: string, className?: string): string {

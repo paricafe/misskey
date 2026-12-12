@@ -8,7 +8,8 @@ import { createConnection } from 'node:net';
 import type { Duplex } from 'node:stream';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import WebSocket, { WebSocketServer } from 'ws';
-import { notificationNote, type EntityConverter } from './entities.js';
+import { LocalEmojiCache } from './emoji-cache.js';
+import { mergeUser, notificationNote, type EntityConverter } from './entities.js';
 import { applyFilters, conversationFromNote, conversationState, isDirectMessageNote, latestConversationNote } from './features.js';
 import { collectNoteUserIds, decorateStatus, hydrateStatus, preloadedStatusStore, statusStoreKeys, type StatusStore } from './metadata.js';
 import { NativeError } from './native-client.js';
@@ -23,6 +24,7 @@ export interface StreamingDependencies {
 	entities: EntityConverter;
 	store: CompatStore;
 	publicUrl: string;
+	localEmojis?: LocalEmojiCache;
 }
 
 type UserGrant = Grant & { kind: 'user'; userId: string; nativeToken: string };
@@ -216,15 +218,19 @@ class StreamingSession {
 	private readonly heartbeat: NodeJS.Timeout;
 	private readonly controller = new AbortController();
 
+	private filterRevision: unknown;
+	private readonly localEmojis: LocalEmojiCache;
 	constructor(
 		private readonly sink: ClientSink,
 		private readonly upstream: WebSocket,
 		private readonly deps: StreamingDependencies,
 		private readonly token: string,
 		private readonly grant: UserGrant,
-		private filterRevision: unknown,
+		filterRevision: unknown,
 		private readonly onClosed: () => void,
 	) {
+		this.filterRevision = filterRevision;
+		this.localEmojis = deps.localEmojis ?? new LocalEmojiCache(deps.native, deps.publicUrl);
 		upstream.on('message', (data, binary) => {
 			if (!binary) this.enqueue(() => this.nativeFrame(data.toString()));
 		});
@@ -530,7 +536,8 @@ class StreamingSession {
 		if (missing.length) {
 			for (const [uid, user] of await this.fetchUsers(missing)) users.set(uid, user);
 		}
-		return this.deps.entities.status(note, { viewerId: this.grant.userId, mentionUsers: users, users });
+		const localEmojis = await this.localEmojis.forNotes([note], users.values(), { signal: AbortSignal.any([this.controller.signal, AbortSignal.timeout(10_000)]) });
+		return this.deps.entities.status(note, { viewerId: this.grant.userId, mentionUsers: users, users, localEmojis });
 	}
 
 	private async deliverNote(note: Json, keys: string[], event: 'update' | 'status.update'): Promise<void> {
@@ -586,7 +593,10 @@ class StreamingSession {
 			for (const uid of [...noteUsers.authors, ...noteUsers.mentions]) ids.add(uid);
 		}
 		const users = await this.fetchUsers([...ids]);
-		const converted = this.deps.entities.notification({ ...source, ...(note ? { note } : {}) }, { viewerId: this.grant.userId, users, mentionUsers: users });
+		const rawActor = object(source.user) ? source.user : targetNote?.user;
+		const actor = rawActor && typeof rawActor.id === 'string' ? mergeUser(rawActor, users.get(rawActor.id)) : rawActor;
+		const localEmojis = await this.localEmojis.forNotes(targetNote ? [targetNote] : [], actor ? [actor] : undefined, { signal: AbortSignal.any([this.controller.signal, AbortSignal.timeout(10_000)]) });
+		const converted = this.deps.entities.notification({ ...source, ...(note ? { note } : {}) }, { viewerId: this.grant.userId, users, mentionUsers: users, localEmojis });
 		if (!converted) return;
 		if (targetNote) {
 			const status = await this.convertStatus(targetNote, users);
@@ -698,7 +708,7 @@ class StreamingSession {
 	}
 
 	private async conversation(note: Json, status: Json): Promise<Json | null> {
-		const conversation = await conversationFromNote(this.deps.store, this.grant.userId, note, this.native.bind(this), this.deps.entities, { status: await decorateStatus(this.deps.store, status, this.grant.userId) });
+		const conversation = await conversationFromNote(this.deps.store, this.grant.userId, note, this.native.bind(this), this.deps.entities, { status: await decorateStatus(this.deps.store, status, this.grant.userId), localEmojiCache: this.localEmojis });
 		if (conversation?.last_status) {
 			const store = await this.statusStore(conversation.last_status);
 			const hydrated = await this.hydratedStatus(conversation.last_status, store);

@@ -34,6 +34,10 @@ export type NativeClientOptions = {
 	transport?: NativeTransport;
 };
 
+export type AccountOptions = {
+	localEmojis?: ReadonlyMap<string, Json>;
+};
+
 export type StatusOptions = {
 	viewerId?: string | null;
 	allowLocalOnly?: boolean;
@@ -41,4 +45,5 @@ export type StatusOptions = {
 	maxDepth?: number;
 	mentionUsers?: ReadonlyMap<string, Json>;
 	users?: ReadonlyMap<string, Json>;
+	localEmojis?: ReadonlyMap<string, Json>;
 };

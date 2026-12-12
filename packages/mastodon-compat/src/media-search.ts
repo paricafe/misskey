@@ -213,7 +213,7 @@ async function updateProfile(routes: Routes, c: RequestContext): Promise<Json> {
 			return merged;
 		})
 		: await routes.deps.store.get<Json>('account-source', c.userId, 'defaults') ?? {};
-	const result = routes.deps.entities.account(user, true);
+	const result = await routes.account(user, c, true);
 	if (typeof defaults.privacy === 'string') result.source.privacy = defaults.privacy;
 	result.source.language = resolveAccountLanguage(user, defaults);
 	return result;
@@ -235,7 +235,7 @@ async function search(routes: Routes, c: RequestContext, version: number): Promi
 	if (resolve && /^https?:\/\//iu.test(query)) {
 		if (offset > 0) return result;
 		const resolved = await resolveOrEmpty(() => c.call('ap/show', { uri: query }));
-		if (resolved?.type === 'User' && (!type || type === 'accounts') && (!following || resolved.object.isFollowing)) result.accounts = [routes.deps.entities.account(resolved.object)];
+		if (resolved?.type === 'User' && (!type || type === 'accounts') && (!following || resolved.object.isFollowing)) result.accounts = [await routes.account(resolved.object, c)];
 		if (resolved?.type === 'Note' && (!type || type === 'statuses') && (!c.query.account_id || resolved.object.userId === c.query.account_id)) result.statuses = await routes.statuses([resolved.object], c);
 		return result;
 	}
@@ -248,7 +248,7 @@ async function search(routes: Routes, c: RequestContext, version: number): Promi
 			if (user && !users.some(item => item.id === user.id)) users = [user, ...users].slice(0, limit);
 		}
 		if (following) users = users.filter(user => user.isFollowing === true);
-		result.accounts = users.map(user => routes.deps.entities.account(user));
+		result.accounts = await routes.accountList(users, c);
 	})());
 	if ((!type || type === 'statuses') && c.grant?.kind === 'user') tasks.push((async () => {
 		const notes: Json[] = [];
@@ -304,9 +304,11 @@ async function history(routes: Routes, c: RequestContext): Promise<Json[]> {
 	const authorId = typeof note.user?.id === 'string' ? note.user.id : typeof note.userId === 'string' ? note.userId : '';
 	const users = authorId ? await routes.prefetchUsers(c, [authorId]) : undefined;
 	const revisions = [...array(note.history), { ...note, createdAt: note.updatedAt ?? note.createdAt }];
-	return revisions.map(revision => {
-		const version = { ...note, ...revision, text: revision.text ?? null, cw: revision.cw ?? null, history: undefined, renote: undefined, renoteId: null, files: array(revision.files), poll: revision.poll ?? null, emojis: revision.emojiUrls ?? revision.emojis };
-		const status = routes.deps.entities.status(version, { viewerId: c.userId || null, users, mentionUsers: users });
+	const versions = revisions.map(revision => ({ ...note, ...revision, text: revision.text ?? null, cw: revision.cw ?? null, history: undefined, renote: undefined, renoteId: null, files: array(revision.files), poll: revision.poll ?? null, emojis: revision.emojiUrls ?? revision.emojis }));
+	const localEmojis = await routes.localEmojis.forNotes(versions, users?.values(), { ip: c.request.ip, userAgent: c.request.headers['user-agent'] });
+	return versions.map((version, index) => {
+		const revision = revisions[index];
+		const status = routes.deps.entities.status(version, { viewerId: c.userId || null, users, mentionUsers: users, localEmojis });
 		if (!status) throw new HttpError(404, 'Record not found');
 		return { content: status.content, spoiler_text: string(revision.cw), sensitive: revision.sensitive ?? status.sensitive, created_at: status.created_at, account: status.account, poll: status.poll ? { options: status.poll.options.map((option: Json) => ({ title: option.title })) } : null, media_attachments: status.media_attachments, emojis: status.emojis };
 	}).sort((a, b) => a.created_at.localeCompare(b.created_at));
