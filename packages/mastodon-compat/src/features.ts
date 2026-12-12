@@ -176,6 +176,13 @@ export async function applyFilters(store: Pick<CompatStore, 'list'>, userId: str
 	return visit(status, 0);
 }
 
+export function isDirectMessageNote(note: Json): boolean {
+	if (note.visibility !== 'specified') return false;
+	const authorId = typeof note.userId === 'string' ? note.userId : typeof note.user?.id === 'string' ? note.user.id : '';
+	return Array.isArray(note.visibleUserIds)
+		&& note.visibleUserIds.some((id: unknown) => typeof id === 'string' && id !== '' && id !== authorId);
+}
+
 export async function conversationRootId(note: Json, call: NativeCall): Promise<string> {
 	let current = note;
 	const seen = new Set<string>();
@@ -254,27 +261,23 @@ export async function latestConversationNote(store: CompatStore, userId: string,
 			if (!(error instanceof NativeError && [403, 404].includes(error.status))) throw error;
 		}
 	}
-	let incomingCursor: string | undefined;
-	let outgoingCursor: string | undefined;
-	let incomingDone = false;
-	let outgoingDone = false;
+	let cursor: string | undefined;
 	let latest: Json | null = null;
 	const seen = new Set<string>();
-	for (let page = 0; page < 10 && !(incomingDone && outgoingDone); page++) {
-		const [incoming, outgoing]: [Json[], Json[]] = await Promise.all([
-			incomingDone ? [] : call<Json[]>('notes/mentions', { limit: 100, visibility: 'specified', ...(incomingCursor ? { untilId: incomingCursor } : {}) }),
-			outgoingDone ? [] : call<Json[]>('users/notes', { userId, limit: 100, withReplies: true, withRenotes: false, ...(outgoingCursor ? { untilId: outgoingCursor } : {}) }),
-		]);
-		incomingDone ||= incoming.length < 100 || incoming.at(-1)?.id === incomingCursor;
-		outgoingDone ||= outgoing.length < 100 || outgoing.at(-1)?.id === outgoingCursor;
-		incomingCursor = incoming.at(-1)?.id;
-		outgoingCursor = outgoing.at(-1)?.id;
-		for (const candidate of [...incoming, ...outgoing].sort((a, b) => compareIds(b.id, a.id))) {
-			if (seen.has(candidate.id) || candidate.id === removedId || candidate.visibility !== 'specified' || candidate.isHidden === true || (latest && compareIds(candidate.id, latest.id) <= 0)) continue;
+	for (let page = 0; page < 10; page++) {
+		const rows = await call<Json[]>('notes/direct-messages', { limit: 100, ...(cursor ? { untilId: cursor } : {}) });
+		if (!rows.length) break;
+		const lastId = rows.at(-1)?.id;
+		for (const candidate of [...rows].sort((a, b) => compareIds(b.id, a.id))) {
+			if (seen.has(candidate.id) || candidate.id === removedId || !isDirectMessageNote(candidate) || candidate.isHidden === true) continue;
 			seen.add(candidate.id);
-			if (await conversationRootId(candidate, call) === rootId) latest = candidate;
+			if (await conversationRootId(candidate, call) === rootId) {
+				latest = candidate;
+				break;
+			}
 		}
-		if (latest && (incomingDone || compareIds(latest.id, incomingCursor!) >= 0) && (outgoingDone || compareIds(latest.id, outgoingCursor!) >= 0)) break;
+		if (latest || rows.length < 100 || !lastId || lastId === cursor) break;
+		cursor = lastId;
 	}
 	const latestId = latest?.id;
 	await store.transaction(async () => {
@@ -301,20 +304,12 @@ async function conversations(routes: Routes, context: RequestContext): Promise<J
 		if (endpoint === 'notes/show' && object(value)) cache.set(value.id, value);
 		return value;
 	};
-	let incomingCursor: string | undefined;
-	let outgoingCursor: string | undefined;
-	let incomingDone = false;
-	let outgoingDone = false;
-	for (let page = 0; page < 10 && !(incomingDone && outgoingDone); page++) {
-		const [incoming, outgoing]: [Json[], Json[]] = await Promise.all([
-			incomingDone ? [] : context.call<Json[]>('notes/mentions', { limit: 100, visibility: 'specified', ...(incomingCursor ? { untilId: incomingCursor } : {}) }),
-			outgoingDone ? [] : context.call<Json[]>('users/notes', { userId: context.userId, limit: 100, withReplies: true, withRenotes: false, ...(outgoingCursor ? { untilId: outgoingCursor } : {}) }),
-		]);
-		incomingDone ||= incoming.length < 100 || incoming.at(-1)?.id === incomingCursor;
-		outgoingDone ||= outgoing.length < 100 || outgoing.at(-1)?.id === outgoingCursor;
-		incomingCursor = incoming.at(-1)?.id;
-		outgoingCursor = outgoing.at(-1)?.id;
-		const notes = [...incoming, ...outgoing].filter(note => note.visibility === 'specified' && note.isHidden !== true).sort((a, b) => compareIds(b.id, a.id));
+	let cursor: string | undefined;
+	for (let page = 0; page < 10; page++) {
+		const rows = await context.call<Json[]>('notes/direct-messages', { limit: 100, ...(cursor ? { untilId: cursor } : {}) });
+		if (!rows.length) break;
+		const lastId = rows.at(-1)?.id;
+		const notes = rows.filter(note => isDirectMessageNote(note) && note.isHidden !== true).sort((a, b) => compareIds(b.id, a.id));
 		for (const note of notes) cache.set(note.id, note);
 		for (const note of notes) {
 			if (seenNotes.has(note.id)) continue;
@@ -325,7 +320,8 @@ async function conversations(routes: Routes, context: RequestContext): Promise<J
 			if ((await conversationState(routes.deps.store, context.userId, id, note)).hidden) continue;
 			if (!groups.has(id) || compareIds(note.id, groups.get(id)!.id) > 0) groups.set(id, note);
 		}
-		if (groups.size >= limit) break;
+		if (groups.size >= limit || rows.length < 100 || !lastId || lastId === cursor) break;
+		cursor = lastId;
 	}
 	const selected = [...groups.entries()].sort(([a], [b]) => compareIds(b, a)).slice(0, limit);
 	const result = await Promise.all(selected.map(async ([id, note]) => asConversation(routes, context, note, id)));
@@ -442,10 +438,20 @@ export function registerFeatures(routes: Routes): void {
 	for (const method of ['PUT', 'DELETE'] as const) add(method, '/api/v1/announcements/:id/reactions/:name', 'write:notifications', () => { throw new HttpError(422, 'Announcement reactions are not supported by the native server'); });
 
 	add('GET', '/api/v1/conversations', 'read:statuses', c => conversations(routes, c));
+	const resolveConversationNote = async (c: RequestContext, id: string): Promise<Json> => {
+		const previous = await store.get<ConversationState>('conversation', c.userId, id);
+		if (previous?.latestId && previous.latestId !== id) {
+			try {
+				return await routes.note(c, previous.latestId);
+			} catch (error) {
+				if (!(error instanceof NativeError && (error.status === 404 || error.code === 'NO_SUCH_NOTE'))) throw error;
+			}
+		}
+		return routes.note(c, id);
+	};
 	add('POST', '/api/v1/conversations/:id/read', 'write:conversations', async c => {
 		const id = string(c.params.id);
-		const previous = await store.get<ConversationState>('conversation', c.userId, id);
-		const note = await routes.note(c, previous?.latestId ?? id);
+		const note = await resolveConversationNote(c, id);
 		if (note.visibility !== 'specified' || await conversationRootId(note, c.call) !== id) throw new HttpError(404, 'Record not found');
 		await routes.status(note, c);
 		await store.transaction(async () => {
@@ -458,8 +464,7 @@ export function registerFeatures(routes: Routes): void {
 	});
 	add('DELETE', '/api/v1/conversations/:id', 'write:conversations', async c => {
 		const id = string(c.params.id);
-		const previous = await store.get<ConversationState>('conversation', c.userId, id);
-		const note = await routes.note(c, previous?.latestId ?? id);
+		const note = await resolveConversationNote(c, id);
 		if (note.visibility !== 'specified' || await conversationRootId(note, c.call) !== id) throw new HttpError(404, 'Record not found');
 		await routes.status(note, c);
 		await store.transaction(async () => {

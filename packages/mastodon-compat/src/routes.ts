@@ -13,11 +13,17 @@ import { allowsScope, assertScope, toNativePermissions } from './scopes.js';
 import { CompatStore, type Grant } from './store.js';
 import { array, boolean, compareIds, HttpError, integer, pageRows, pagination, string, strings } from './parameters.js';
 import type { Json } from './types.js';
-import { applyFilters, type FilterContext } from './features.js';
+import { applyFilters, isDirectMessageNote, type FilterContext } from './features.js';
 import { description as mediaDescription, focalPoint as mediaFocalPoint, resolveAccountLanguage } from './media-search.js';
 import { collectNoteUserIds, decorateStatus, hydrateStatus, liveReblog, preloadedStatusStore, statusStoreKeys, type StatusStore } from './metadata.js';
 
-export interface RouteDependencies { native: NativeClient; entities: EntityConverter; store: CompatStore; publicUrl: string; }
+export interface RouteDependencies {
+	native: NativeClient;
+	entities: EntityConverter;
+	store: CompatStore;
+	publicUrl: string;
+	onDirectMessage?: (userId: string, note: Json) => void;
+}
 export interface RequestContext {
 	request: FastifyRequest; reply: FastifyReply; grant?: Grant; userId: string; query: Json; body: Json; params: Json;
 	call: <T = Json>(endpoint: string, body?: Json) => Promise<T>;
@@ -761,7 +767,9 @@ async function createStatus(routes: Routes, c: RequestContext): Promise<Json> {
 		await store.put('status', c.userId, note.id, prepared.metadata);
 		if (key) await store.putIdempotency(c.userId, key, { id: note.id, digest, expiresAt: Date.now() + 86400000 });
 	});
-	return routes.status(note, c);
+	const createdStatus = await routes.status(note, c);
+	if (isDirectMessageNote(note)) routes.deps.onDirectMessage?.(c.userId, note);
+	return createdStatus;
 }
 
 async function replyDescendants(routes: Routes, context: RequestContext, rootId: string): Promise<Json[]> {

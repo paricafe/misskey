@@ -9,7 +9,7 @@ import type { Duplex } from 'node:stream';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import WebSocket, { WebSocketServer } from 'ws';
 import type { EntityConverter } from './entities.js';
-import { applyFilters, conversationFromNote, conversationState, latestConversationNote } from './features.js';
+import { applyFilters, conversationFromNote, conversationState, isDirectMessageNote, latestConversationNote } from './features.js';
 import { collectNoteUserIds, decorateStatus, hydrateStatus, preloadedStatusStore, statusStoreKeys, type StatusStore } from './metadata.js';
 import { NativeError } from './native-client.js';
 import type { NativeClient } from './native-client.js';
@@ -249,6 +249,18 @@ class StreamingSession {
 		this.heartbeat.unref();
 	}
 
+	get userId(): string { return this.grant.userId; }
+
+	deliverLocalDirectMessage(note: Json): void {
+		if (this.ended || !isDirectMessageNote(note)) return;
+		this.enqueue(async () => {
+			const keys = [...this.subscriptions.values()]
+				.filter(target => target.stream === 'direct' || (target.stream === 'user' && allowsScope(this.grant.scopes, 'read:statuses')))
+				.map(target => target.key);
+			if (keys.length > 0) await this.deliverNote(note, keys, 'update');
+		});
+	}
+
 	attachWebSocket(client: WebSocket): void {
 		client.on('error', () => this.close());
 		client.on('close', () => this.close());
@@ -292,10 +304,15 @@ class StreamingSession {
 			}
 			if (this.ended || this.desiredSubscriptions.get(target.key) !== target) return;
 			this.subscriptions.set(target.key, target);
-			if (target.stream === 'user' || target.stream === 'direct') {
-				if (allowsScope(grant.scopes, 'read:statuses')) this.connect(target, 'homeTimeline');
-				if (target.stream === 'direct' || allowsScope(grant.scopes, 'read:notifications')) this.connect(target, 'main');
-			} else if (target.stream === 'user:notification') this.connect(target, 'main');
+			if (target.stream === 'user') {
+				if (allowsScope(grant.scopes, 'read:statuses')) {
+					this.connect(target, 'homeTimeline');
+					this.connect(target, 'main');
+				} else if (allowsScope(grant.scopes, 'read:notifications')) {
+					this.connect(target, 'main');
+				}
+			} else if (target.stream === 'direct') this.connect(target, 'main');
+			else if (target.stream === 'user:notification') this.connect(target, 'main');
 			else if (target.stream.startsWith('hashtag')) this.connect(target, 'hashtag', { q: [[target.tag]] });
 			else if (target.list) this.connect(target, 'userList', { listId: target.list, withRenotes: true });
 			else this.connect(target, target.stream.startsWith('public:local') ? 'localTimeline' : 'globalTimeline', { withRenotes: true, withFiles: false });
@@ -442,17 +459,26 @@ class StreamingSession {
 		if (frame.body.type === 'notification') await this.notification(channel, frame.body.body);
 		else if (['note', 'mention', 'reply', 'renote'].includes(frame.body.type) && identifier(frame.body.body.id)) {
 			const candidate = frame.body.body;
-			const keys = (frame.body.type !== 'note'
-				? [...channel.targets].filter(key => this.subscriptions.get(key)?.stream === 'direct')
+			const isMainNoteEvent = frame.body.type !== 'note';
+			if (isMainNoteEvent && typeof candidate.visibility === 'string' && candidate.visibility !== 'specified') return;
+			const keys = (isMainNoteEvent
+				? [...channel.targets].filter(key => {
+					const target = this.subscriptions.get(key);
+					return target?.stream === 'direct' || (target?.stream === 'user' && allowsScope(this.grant.scopes, 'read:statuses'));
+				})
 				: [...channel.targets]
 			).filter(key => {
 				const target = this.subscriptions.get(key);
 				if (!target) return false;
-				return typeof candidate.visibility === 'string' ? this.matches(target, candidate) : true;
+				if (typeof candidate.visibility !== 'string') return true;
+				if (target.stream === 'direct' && !Array.isArray(candidate.visibleUserIds)) return candidate.visibility === 'specified';
+				return this.matches(target, candidate);
 			});
 			if (!keys.length) return;
 			const note = await this.visibleNote(candidate.id);
-			if (note) await this.deliverNote(note, keys, 'update');
+			if (!note) return;
+			if (isMainNoteEvent && !isDirectMessageNote(note)) return;
+			await this.deliverNote(note, keys, 'update');
 		}
 	}
 
@@ -468,7 +494,10 @@ class StreamingSession {
 
 	private matches(target: Subscription, note: Json): boolean {
 		if (target.stream === 'user:notification') return false;
-		if (target.stream === 'direct') return note.visibility === 'specified';
+		const direct = isDirectMessageNote(note);
+		if (target.stream === 'direct') return direct;
+		if (target.stream === 'user') return true;
+		if (direct) return false;
 		if (target.stream.startsWith('public') || target.stream.startsWith('hashtag')) {
 			if (note.visibility !== 'public' || note.channelId != null) return false;
 		}
@@ -495,26 +524,34 @@ class StreamingSession {
 	private async deliverNote(note: Json, keys: string[], event: 'update' | 'status.update'): Promise<void> {
 		const status = await this.convertStatus(note);
 		if (!status) return;
+		const direct = isDirectMessageNote(note);
 		let store: StatusStore | undefined;
 		let hydrated: Json | undefined;
+		let cachedConversation: Json | null | undefined;
+		const conversations: Array<[Subscription, Json]> = [];
 		const updates: Array<[Subscription, Json]> = [];
 		for (const key of keys) {
 			const target = this.subscriptions.get(key);
 			if (!target || !this.matches(target, note)) continue;
 			if (event === 'update' && this.delivered.get(note.id)?.targets.has(key)) continue;
-			if (target.stream === 'direct') {
-				const conversation = await this.conversation(note, status);
-				if (conversation && await this.send(target, 'conversation', conversation)) this.remember(note, target, conversation);
-			} else {
+			const asConversation = target.stream === 'direct' || (target.stream === 'user' && direct);
+			if (asConversation) {
+				if (!allowsScope(this.grant.scopes, 'read:statuses')) continue;
+				if (cachedConversation === undefined) cachedConversation = await this.conversation(note, status);
+				if (cachedConversation) conversations.push([target, cachedConversation]);
+			} else if (!direct) {
 				const context = target.stream.startsWith('public') || target.stream.startsWith('hashtag') ? 'public' : 'home';
 				store ??= await this.statusStore(status);
 				hydrated ??= await this.hydratedStatus(status, store);
 				updates.push([target, await applyFilters(store, this.grant.userId, hydrated, context)]);
 			}
 		}
-		if (updates.length === 0) return;
+		if (conversations.length === 0 && updates.length === 0) return;
 		const grant = await this.currentGrant();
 		if (!grant) return;
+		for (const [target, payload] of conversations) {
+			if (this.emit(grant, target, 'conversation', payload)) this.remember(note, target, payload);
+		}
 		for (const [target, payload] of updates) {
 			if (this.emit(grant, target, event, payload)) this.remember(note, target);
 		}
@@ -608,7 +645,7 @@ class StreamingSession {
 			if (!note) {
 				for (const key of delivery.targets) {
 					const target = this.subscriptions.get(key);
-					if (target?.stream === 'direct') await this.refreshConversation(target, delivery, noteId);
+					if (target?.stream === 'direct' || (target?.stream === 'user' && delivery.conversation != null)) await this.refreshConversation(target, delivery, noteId);
 					else if (target) await this.send(target, 'delete', noteId);
 				}
 				this.forget(noteId);
@@ -617,7 +654,7 @@ class StreamingSession {
 			for (const key of [...delivery.targets]) {
 				const target = this.subscriptions.get(key);
 				if (!target || this.matches(target, note)) continue;
-				if (target.stream === 'direct') await this.refreshConversation(target, delivery, noteId);
+				if (target.stream === 'direct' || (target.stream === 'user' && delivery.conversation != null)) await this.refreshConversation(target, delivery, noteId);
 				else await this.send(target, 'delete', noteId);
 				delivery.targets.delete(key);
 			}
@@ -664,6 +701,7 @@ class StreamingSession {
 export interface StreamingController {
 	close(): Promise<void>;
 	registerHttp(app: FastifyInstance): void;
+	notifyDirectMessage(userId: string, note: Json): void;
 }
 
 export function attachStreaming(server: Server, deps: StreamingDependencies): StreamingController {
@@ -818,6 +856,12 @@ export function attachStreaming(server: Server, deps: StreamingDependencies): St
 						reply.raw.off('close', disconnect);
 					}
 				});
+			}
+		},
+		notifyDirectMessage(userId: string, note: Json) {
+			if (closed) return;
+			for (const session of sessions) {
+				if (session.userId === userId) session.deliverLocalDirectMessage(note);
 			}
 		},
 		async close() {

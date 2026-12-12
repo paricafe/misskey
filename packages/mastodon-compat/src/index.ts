@@ -105,7 +105,7 @@ async function setup(app: FastifyInstance, options: GatewayOptions, deps: Return
 	});
 	for (const [method, url] of [['POST', '/api/v1/apps'], ['GET', '/api/v1/apps/verify_credentials'], ['GET', '/mastodon/oauth/callback'], ['POST', '/oauth/revoke']] as const) app.route({ method, url, handler: (request, reply) => dispatchHandler(request, reply, deps) });
 	app.options('/oauth/revoke', async (_request, reply) => reply.code(204).header('Allow', 'POST, OPTIONS').send());
-	const routes = registerRoutes(app, deps);
+	const routes = registerRoutes(app, { ...deps, onDirectMessage: (userId, note) => streaming.notifyDirectMessage(userId, note) });
 	registerMediaSearch(routes);
 	registerFeatures(routes);
 	registerNotifications(routes);

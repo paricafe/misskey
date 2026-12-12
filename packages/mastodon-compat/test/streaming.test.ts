@@ -108,7 +108,12 @@ async function fixture() {
 					if (current) ancestors.push(current);
 				}
 				result = ancestors;
-			} else if (endpoint === 'notes/mentions' || endpoint === 'users/notes') result = [...notes.values()].filter(value => value.visibility === 'specified' && (!body.untilId || value.id < body.untilId)).sort((a, b) => b.id.localeCompare(a.id)).slice(0, body.limit ?? 100);
+			} else if (endpoint === 'notes/direct-messages') {
+				result = [...notes.values()]
+					.filter(value => value.visibility === 'specified' && Array.isArray(value.visibleUserIds) && value.visibleUserIds.some((id: string) => id && id !== value.userId) && (value.userId === alice.id || value.visibleUserIds.includes(alice.id)) && (!body.untilId || value.id < body.untilId))
+					.sort((a, b) => b.id.localeCompare(a.id))
+					.slice(0, body.limit ?? 100);
+			} else if (endpoint === 'notes/mentions' || endpoint === 'users/notes') result = [];
 			if (result == null) {
 				response.statusCode = endpoint === 'users/lists/show' ? 400 : 404;
 				response.end(JSON.stringify({ error: { code: endpoint === 'notes/show' ? 'NO_SUCH_NOTE' : 'NO_SUCH_LIST', message: 'Not found' } }));
@@ -278,12 +283,14 @@ test('keeps notification-only grants scoped when subscribing and receiving nativ
 	c.socket.send(JSON.stringify({ type: 'subscribe', stream: 'public' }));
 	assert.equal((await c.messages.take(message => message.status === 403)).status, 403);
 	f.notes.set('private', note('private'));
+	f.notes.set('dm-restricted', note('dm-restricted', { visibility: 'specified', visibleUserIds: [alice.id], text: '@alice restricted dm' }));
 	emit(c.native, main, 'mention', note('private'));
+	emit(c.native, main, 'mention', { id: 'dm-restricted', visibility: 'specified' });
 	emit(c.native, main, 'notification', { id: 'follow-notification', type: 'follow', user: bob, createdAt: '2026-09-11T00:00:00.000Z' });
 	const received = await c.messages.take(message => message.event === 'notification');
 	assert.deepEqual(received.stream, ['user']);
 	assert.equal(JSON.parse(received.payload).type, 'follow');
-	assert.equal(c.messages.received.filter(message => message.event === 'update').length, 0);
+	assert.equal(c.messages.received.filter(message => message.event === 'update' || message.event === 'conversation').length, 0);
 	assert.equal([...c.native.channels.values()].some(value => value.name === 'homeTimeline'), false);
 });
 
@@ -433,39 +440,42 @@ test('closes an active connection before emitting after compatibility grant revo
 	assert.equal(c.messages.received.length, 0);
 });
 
-test('emits direct conversations with the visible root identity and deduplicates native channels', async t => {
+test('emits direct conversations from main channel without subscribing homeTimeline and deduplicates native channels', async t => {
 	const f = await fixture();
 	t.after(() => f.close());
 	const c = await f.connect({ stream: 'direct' });
-	const home = await channel(c.native, 'homeTimeline');
 	const main = await channel(c.native, 'main');
+	assert.equal([...c.native.channels.values()].some(value => value.name === 'homeTimeline'), false);
+	c.socket.send(JSON.stringify({ type: 'subscribe', stream: 'user' }));
+	await channel(c.native, 'homeTimeline');
+	assert.equal([...c.native.channels.values()].filter(value => value.name === 'main').length, 1);
 	f.notes.set('100', note('100', { visibility: 'specified', visibleUserIds: [alice.id] }));
 	f.notes.set('200', note('200', { visibility: 'specified', visibleUserIds: [alice.id], replyId: '100' }));
-	emit(c.native, home, 'note', { id: '200' });
-	emit(c.native, main, 'mention', { id: '200' });
-	const received = await c.messages.take(message => message.event === 'conversation');
-	assert.deepEqual(received.stream, ['direct']);
-	const conversation = JSON.parse(received.payload);
-	assert.equal(conversation.id, '100');
-	assert.equal(conversation.last_status.id, '200');
-	assert.deepEqual(conversation.accounts.map((account: Json) => account.id), [bob.id]);
+	emit(c.native, main, 'mention', { id: '200', visibility: 'specified' });
+	const directMsg = await c.messages.take(message => message.event === 'conversation' && message.stream[0] === 'direct');
+	const userMsg = await c.messages.take(message => message.event === 'conversation' && message.stream[0] === 'user');
+	assert.equal(JSON.parse(directMsg.payload).id, '100');
+	assert.equal(JSON.parse(userMsg.payload).last_status.id, '200');
+	assert.deepEqual(JSON.parse(directMsg.payload).accounts.map((account: Json) => account.id), [bob.id]);
 	f.notes.set('300', note('300', { visibility: 'specified', visibleUserIds: [alice.id], replyId: '100' }));
-	emit(c.native, main, 'mention', { id: '300' });
-	await c.messages.take(message => message.event === 'conversation');
-	assert.equal(c.messages.received.filter(message => message.event === 'conversation' && JSON.parse(message.payload).last_status.id === '200').length, 1);
+	emit(c.native, main, 'reply', { id: '300', visibility: 'specified' });
+	await c.messages.take(message => message.event === 'conversation' && message.stream[0] === 'direct');
+	await c.messages.take(message => message.event === 'conversation' && message.stream[0] === 'user');
+	assert.equal(c.messages.received.filter(message => message.event === 'update').length, 0);
+	assert.equal(c.messages.received.filter(message => message.stream[0] === 'direct' && message.event === 'conversation' && JSON.parse(message.payload).last_status.id === '200').length, 1);
 });
 
 test('keeps the newest direct status after older edits and refreshes its visible predecessor on deletion', async t => {
 	const f = await fixture();
 	t.after(() => f.close());
 	const c = await f.connect({ stream: 'direct' });
-	const home = await channel(c.native, 'homeTimeline');
+	const main = await channel(c.native, 'main');
 	for (const id of ['100', '200', '300']) f.notes.set(id, note(id, { visibility: 'specified', visibleUserIds: [alice.id], ...(id === '100' ? {} : { replyId: '100' }) }));
 	f.states.set('300', { isFavorited: true, isMutedThread: true });
 	f.users.get(bob.id)!.pinnedNoteIds = ['300'];
-	emit(c.native, home, 'note', { id: '100' });
+	emit(c.native, main, 'mention', { id: '100', visibility: 'specified' });
 	await c.messages.take(message => message.event === 'conversation');
-	emit(c.native, home, 'note', { id: '300' });
+	emit(c.native, main, 'reply', { id: '300', visibility: 'specified' });
 	await c.messages.take(message => message.event === 'conversation');
 	f.notes.set('100', note('100', { visibility: 'specified', visibleUserIds: [alice.id], text: 'Older status edited' }));
 	change(c.native, '100', 'updated');
@@ -648,16 +658,74 @@ test('HTTP SSE streaming endpoints authenticate, emit events, and close on shutd
 	listAbort.abort();
 });
 
-test('user stream delivers visible direct notes from homeTimeline matching home REST', async t => {
+test('user stream emits main DMs as conversation without timeline updates and echoes sent DMs to sender streams', async t => {
 	const f = await fixture();
 	t.after(() => f.close());
 	const c = await f.connect({ stream: 'user' });
 	const home = await channel(c.native, 'homeTimeline');
-	f.notes.set('dm-home', note('dm-home', { visibility: 'specified', visibleUserIds: [alice.id], text: '@alice direct on home' }));
-	emit(c.native, home, 'note', { id: 'dm-home', visibility: 'specified' });
-	const received = await c.messages.take(message => message.event === 'update');
-	assert.deepEqual(received.stream, ['user']);
-	assert.equal(JSON.parse(received.payload).id, 'dm-home');
+	const main = await channel(c.native, 'main');
+	f.notes.set('dm-main', note('dm-main', { visibility: 'specified', visibleUserIds: [alice.id], text: '@alice direct via main' }));
+	emit(c.native, main, 'mention', { id: 'dm-main', visibility: 'specified' });
+	const convFrame = await c.messages.take(message => message.event === 'conversation');
+	assert.deepEqual(convFrame.stream, ['user']);
+	const conv = JSON.parse(convFrame.payload);
+	assert.equal(conv.last_status.id, 'dm-main');
+	assert.equal(conv.unread, true);
+	// Even if a DM arrives via homeTimeline or a public mention arrives on main, neither emits an update on user
+	f.notes.set('dm-unexpected-home', note('dm-unexpected-home', { visibility: 'specified', visibleUserIds: [alice.id], text: '@alice home dm' }));
+	emit(c.native, home, 'note', { id: 'dm-unexpected-home', visibility: 'specified' });
+	f.notes.set('pub-mention', note('pub-mention', { visibility: 'public', text: '@alice hello' }));
+	emit(c.native, main, 'mention', { id: 'pub-mention', visibility: 'public' });
+	await c.messages.take(message => message.event === 'conversation' && JSON.parse(message.payload).last_status.id === 'dm-unexpected-home');
+	assert.equal(c.messages.received.filter(message => message.event === 'update').length, 0);
+
+	// Sender echo via POST /api/v1/statuses through installGateway
+	const { default: Fastify } = await import('fastify');
+	const { installGateway } = await import('../src/index.js');
+	const gatewayApp = Fastify();
+	const createdDm = note('dm-sent', { userId: alice.id, user: alice, visibility: 'specified', visibleUserIds: [bob.id], text: '@bob sent dm' });
+	installGateway(gatewayApp, {
+		publicUrl: 'https://social.example',
+		nativeUrl: f.nativeUrl,
+		store: f.store,
+		transport: async request => {
+			const endpoint = new URL(request.url).pathname.slice('/api/'.length);
+			const body: Json = JSON.parse(String(request.body));
+			if (endpoint === 'ping') return { status: 200, body: '{"pong":1}' };
+			if (endpoint === 'i') return { status: 200, body: JSON.stringify(alice) };
+			if (endpoint === 'users/show') {
+				if (body.username === 'bob') return { status: 200, body: JSON.stringify(bob) };
+				return { status: 200, body: JSON.stringify(Array.isArray(body.userIds) ? body.userIds.map((id: string) => f.users.get(id) ?? bob) : f.users.get(body.userId) ?? alice) };
+			}
+			if (endpoint === 'notes/create') {
+				f.notes.set(createdDm.id, createdDm);
+				return { status: 200, body: JSON.stringify({ createdNote: createdDm }) };
+			}
+			if (endpoint === 'notes/state') return { status: 200, body: JSON.stringify({ isFavorited: false, isMutedThread: false }) };
+			return { status: 404, body: '{}' };
+		},
+	});
+	await gatewayApp.listen({ host: '127.0.0.1', port: 0 });
+	t.after(() => gatewayApp.close());
+	const writeToken = (await f.grant(['read', 'write'])).token;
+	const senderWs = new WebSocket(`ws://127.0.0.1:${(gatewayApp.server.address() as AddressInfo).port}/api/v1/streaming?access_token=${encodeURIComponent(writeToken)}&stream=user`);
+	t.after(() => senderWs.terminate());
+	const senderInbox = new Inbox(senderWs);
+	await once(senderWs, 'open');
+	await channel(f.nativeSessions.at(-1)!, 'main');
+	const postRes = await gatewayApp.inject({
+		method: 'POST',
+		url: '/api/v1/statuses',
+		headers: { authorization: `Bearer ${writeToken}` },
+		payload: { status: '@bob sent dm', visibility: 'direct' },
+	});
+	assert.equal(postRes.statusCode, 200, postRes.body);
+	const echo = await senderInbox.take(message => message.event === 'conversation');
+	assert.deepEqual(echo.stream, ['user']);
+	const echoPayload = JSON.parse(echo.payload);
+	assert.equal(echoPayload.last_status.id, 'dm-sent');
+	assert.equal(echoPayload.unread, false);
+	assert.equal(senderInbox.received.filter(message => message.event === 'update').length, 0);
 });
 
 test('native note subscriptions never exceed Misskey 1536 cap when tracking boosted notes', async t => {

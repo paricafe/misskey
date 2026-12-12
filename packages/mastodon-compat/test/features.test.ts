@@ -42,7 +42,15 @@ async function fixture(t: TestContext) {
 			return notes.some(note => note.id === body.noteId) ? response({ isFavorited: false, isMutedThread: false }) : response({ error: { code: 'NO_SUCH_NOTE', message: 'Missing' } }, 404);
 		}
 		if (endpoint === 'notes/mentions' || endpoint === 'users/notes') {
-			return response(notes.filter(note => endpoint === 'notes/mentions' ? note.visibility === 'specified' && note.visibleUserIds.includes('alice') : note.userId === body.userId)
+			return response(notes.filter(note => note.visibility !== 'specified')
+				.filter(note => endpoint === 'notes/mentions' ? false : note.userId === body.userId)
+				.filter(note => !body.untilId || note.id < body.untilId).sort((a, b) => b.id.localeCompare(a.id)).slice(0, body.limit));
+		}
+		if (endpoint === 'notes/direct-messages') {
+			return response(notes.filter(note => note.visibility === 'specified'
+				&& Array.isArray(note.visibleUserIds)
+				&& note.visibleUserIds.some((id: string) => id && id !== note.userId)
+				&& (note.userId === 'alice' || note.visibleUserIds.includes('alice')))
 				.filter(note => !body.untilId || note.id < body.untilId).sort((a, b) => b.id.localeCompare(a.id)).slice(0, body.limit));
 		}
 		if (endpoint === 'announcements') return response(announcements);
@@ -189,17 +197,35 @@ test('conversations group incoming and sent direct notes by root and share read/
 	assert.equal(event?.id, '100');
 	assert.equal(event?.unread, true);
 	assert.equal((await f.request('GET', '/api/v1/conversations')).json().find((item: Json) => item.id === '100').last_status.id, '500');
-	assert.equal(f.calls.some(item => ['notes/delete', 'notifications/mark-all-as-read'].includes(item.endpoint)), false);
+	assert.equal(f.calls.some(item => ['notes/delete', 'notifications/mark-all-as-read', 'notes/mentions', 'users/notes'].includes(item.endpoint)), false);
+	assert.ok(f.calls.some(item => item.endpoint === 'notes/direct-messages'));
 });
 
-test('sent direct conversations are discovered after a full page of public posts and pagination uses root IDs', async t => {
+test('conversation read falls back to root note when cached latestId was deleted', async t => {
 	const f = await fixture(t);
-	for (let index = 0; index < 105; index++) f.notes.push(nativeNote(String(1000 + index), 'alice', { visibility: 'public' }));
+	const root = nativeNote('100');
+	f.notes.push(root);
+	await f.store.put('conversation', 'alice', '100', { latestId: '150' });
+	const read = await f.request('POST', '/api/v1/conversations/100/read');
+	assert.equal(read.statusCode, 200, read.body);
+	assert.equal(read.json().id, '100');
+	assert.equal(read.json().last_status.id, '100');
+	assert.equal(read.json().unread, false);
+});
+
+test('sent direct conversations are discovered via notes/direct-messages across pages and pagination uses root IDs', async t => {
+	const f = await fixture(t);
+	for (let index = 0; index < 105; index++) {
+		const id = String(1000 + index);
+		f.notes.push(nativeNote(id, 'alice', { visibleUserIds: ['dave'] }));
+		await f.store.put('conversation', 'alice', id, { hiddenThrough: id });
+	}
 	f.notes.push(nativeNote('0900', 'alice', { visibleUserIds: ['bob'] }), nativeNote('0800', 'carol'));
 	const result = await f.request('GET', '/api/v1/conversations?limit=10');
 	assert.equal(result.statusCode, 200);
 	assert.deepEqual(result.json().map((item: Json) => item.id), ['0900', '0800']);
-	assert.ok(f.calls.filter(item => item.endpoint === 'users/notes').length >= 2);
+	assert.ok(f.calls.filter(item => item.endpoint === 'notes/direct-messages').length >= 2);
+	assert.equal(f.calls.some(item => ['notes/mentions', 'users/notes'].includes(item.endpoint)), false);
 	const page = await f.request('GET', '/api/v1/conversations?max_id=0900');
 	assert.deepEqual(page.json().map((item: Json) => item.id), ['0800']);
 });
