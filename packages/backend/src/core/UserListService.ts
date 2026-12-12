@@ -6,10 +6,10 @@
 import { Inject, Injectable, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import * as Redis from 'ioredis';
 import { ModuleRef } from '@nestjs/core';
-import { In } from 'typeorm';
+import { type EntityManager, In } from 'typeorm';
 import type { UserListMembershipsRepository } from '@/models/_.js';
 import type { MiUser } from '@/models/User.js';
-import type { MiUserList, MiUserListMembership } from '@/models/social-models.js';
+import { type MiUserList, MiUserListMembership } from '@/models/social-models.js';
 import { IdService } from '@/core/IdService.js';
 import { GlobalEventService, type GlobalEvents } from '@/core/GlobalEventService.js';
 import { subscribeInternalEvent } from '@/misc/redis-pubsub-bus.js';
@@ -17,9 +17,13 @@ import { DI } from '@/di-symbols.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { bindThis } from '@/decorators.js';
 import { QueueService } from '@/core/QueueService.js';
+import Logger from '@/logger.js';
+import { runPostCommit } from '@/misc/post-commit.js';
 import { RedisKVCache } from '@/misc/cache.js';
 import { RoleService } from '@/core/RoleService.js';
 import { SystemAccountService } from '@/core/SystemAccountService.js';
+
+const logger = new Logger('user-list');
 
 @Injectable()
 export class UserListService implements OnApplicationShutdown, OnModuleInit {
@@ -60,8 +64,11 @@ export class UserListService implements OnApplicationShutdown, OnModuleInit {
 	}
 
 	private emitListMembership(type: 'userListMemberAdded' | 'userListMemberRemoved', userListId: string, memberId: string) {
-		this.globalEventService.publishInternalEvent(type, { userListId, memberId });
-		this.globalEventService.publishUserListStream(userListId, 'internalMembershipUpdated', { userId: memberId });
+		const action = `${type} ${userListId} ${memberId}`;
+		return Promise.all([
+			runPostCommit(logger, `${action} event`, () => this.globalEventService.publishInternalEvent(type, { userListId, memberId }), true),
+			runPostCommit(logger, `${action} stream`, () => this.globalEventService.publishUserListStream(userListId, 'internalMembershipUpdated', { userId: memberId }), true),
+		]);
 	}
 
 	@bindThis
@@ -72,19 +79,23 @@ export class UserListService implements OnApplicationShutdown, OnModuleInit {
 		await this.userListMembershipsRepository.insert({
 			id: this.idService.gen(), userId: target.id, userListId: list.id, userListUserId: list.userId, withReplies: options.withReplies ?? false,
 		} as MiUserListMembership);
-		this.emitListMembership('userListMemberAdded', list.id, target.id);
-		this.globalEventService.publishUserListStream(list.id, 'userAdded', await this.userEntityService.pack(target));
+		await this.emitListMembership('userListMemberAdded', list.id, target.id);
+		await runPostCommit(logger, `userAdded ${list.id} ${target.id}`, async () =>
+			this.globalEventService.publishUserListStream(list.id, 'userAdded', await this.userEntityService.pack(target)));
 		if (this.userEntityService.isRemoteUser(target)) {
-			const proxy = await this.systemAccountService.fetch('proxy');
-			this.queueService.createFollowJob([{ from: { id: proxy.id }, to: { id: target.id } }]);
+			await runPostCommit(logger, `proxy follow ${target.id}`, async () => {
+				const proxy = await this.systemAccountService.fetch('proxy');
+				await this.queueService.createFollowJob([{ from: { id: proxy.id }, to: { id: target.id } }]);
+			});
 		}
 	}
 
 	@bindThis
 	public async removeMember(target: MiUser, list: MiUserList) {
 		await this.userListMembershipsRepository.delete({ userId: target.id, userListId: list.id });
-		this.emitListMembership('userListMemberRemoved', list.id, target.id);
-		this.globalEventService.publishUserListStream(list.id, 'userRemoved', await this.userEntityService.pack(target));
+		await this.emitListMembership('userListMemberRemoved', list.id, target.id);
+		await runPostCommit(logger, `userRemoved ${list.id} ${target.id}`, async () =>
+			this.globalEventService.publishUserListStream(list.id, 'userRemoved', await this.userEntityService.pack(target)));
 	}
 
 	@bindThis
@@ -92,19 +103,24 @@ export class UserListService implements OnApplicationShutdown, OnModuleInit {
 		const membership = await this.userListMembershipsRepository.findOneBy({ userId: target.id, userListId: list.id });
 		if (membership == null) throw new Error('User is not a member of the list');
 		await this.userListMembershipsRepository.update({ id: membership.id }, { withReplies: options.withReplies });
-		this.globalEventService.publishUserListStream(list.id, 'internalMembershipUpdated', { userId: target.id });
+		await runPostCommit(logger, `membership ${list.id} ${target.id}`,
+			() => this.globalEventService.publishUserListStream(list.id, 'internalMembershipUpdated', { userId: target.id }), true);
 	}
 
 	@bindThis
-	public async removeMemberFromAllLists(listOwner: { id: MiUser['id'] }, target: MiUser, options: { notifyClients?: boolean } = {}) {
-		const removed = await this.userListMembershipsRepository.createQueryBuilder().delete()
+	public async removeMemberFromAllLists(em: EntityManager, listOwner: Pick<MiUser, 'id'>, target: Pick<MiUser, 'id'>) {
+		const removed = await em.getRepository(MiUserListMembership).createQueryBuilder().delete()
 			.where({ userId: target.id, userListUserId: listOwner.id }).returning(['userListId']).execute()
 			.then(r => r.raw as Pick<MiUserListMembership, 'userListId'>[]);
-		if (removed.length === 0) return;
-		for (const { userListId } of removed) this.emitListMembership('userListMemberRemoved', userListId, target.id);
-		if (!(options.notifyClients ?? true)) return;
-		const packedTarget = await this.userEntityService.pack(target);
-		for (const { userListId } of removed) this.globalEventService.publishUserListStream(userListId, 'userRemoved', packedTarget);
+		return removed.map(row => row.userListId);
+	}
+
+	@bindThis
+	public async notifyMemberRemoved(userListId: string, memberId: string) {
+		await Promise.all([
+			this.membersCache.delete(userListId),
+			this.emitListMembership('userListMemberRemoved', userListId, memberId),
+		]);
 	}
 
 	@bindThis
@@ -125,13 +141,14 @@ export class UserListService implements OnApplicationShutdown, OnModuleInit {
 		});
 		if (rows.length > 0) {
 			await this.userListMembershipsRepository.insert(rows);
-			for (const { userListId } of rows) this.emitListMembership('userListMemberAdded', userListId, dst.id);
+			await Promise.all(rows.map(({ userListId }) => this.emitListMembership('userListMemberAdded', userListId, dst.id)));
 		}
 		const results = await Promise.allSettled([
 			(async () => {
 				if (rows.length === 0) return;
 				const packedDst = await this.userEntityService.pack(dst);
-				for (const { userListId } of rows) this.globalEventService.publishUserListStream(userListId, 'userAdded', packedDst);
+				await Promise.all(rows.map(({ userListId }) => runPostCommit(logger, `userAdded ${userListId} ${dst.id}`,
+					() => this.globalEventService.publishUserListStream(userListId, 'userAdded', packedDst))));
 			})(),
 			(async () => {
 				if (!this.userEntityService.isRemoteUser(dst)) return;

@@ -7,6 +7,7 @@ import { Test } from '@nestjs/testing';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { mockDeep, mockReset } from 'vitest-mock-extended';
 import type { BlockingsRepository, ChatRoomInvitationsRepository, ChatRoomsRepository, FollowingsRepository, FollowRequestsRepository } from '@/models/_.js';
+import { MiChatRoom, MiChatRoomInvitation } from '@/models/chat-game-models.js';
 import { MiBlocking, MiFollowing, MiFollowRequest } from '@/models/social-models.js';
 import type { MiLocalUser, MiUser } from '@/models/User.js';
 import { UserBlockingService } from '@/core/UserBlockingService.js';
@@ -66,14 +67,16 @@ describe('UserBlockingService', () => {
 		userEntity.isLocalUser.mockReturnValue(true);
 		userEntity.isRemoteUser.mockReturnValue(false);
 		userEntity.pack.mockResolvedValue({} as never);
-		cache.userBlockingCache.refresh.mockResolvedValue();
-		cache.userBlockedCache.refresh.mockResolvedValue();
-		userList.removeMemberFromAllLists.mockResolvedValue();
+		cache.userBlockingCache.delete.mockResolvedValue();
+		cache.userBlockedCache.delete.mockResolvedValue();
+		userList.removeMemberFromAllLists.mockResolvedValue([]);
 		txQuery.mockResolvedValue([]);
 
 		const em = {
 			query: txQuery,
 			getRepository: (entity: unknown): unknown => {
+				if (entity === MiChatRoom) return chatRooms;
+				if (entity === MiChatRoomInvitation) return chatRoomInvitations;
 				if (entity === MiBlocking) return blockings;
 				if (entity === MiFollowing) return followings;
 				if (entity === MiFollowRequest) return requests;
@@ -86,7 +89,7 @@ describe('UserBlockingService', () => {
 		const module = await Test.createTestingModule({
 			providers: [
 				UserBlockingService,
-				ApRendererService,
+				{ provide: ApRendererService, useValue: mockDeep<ApRendererService>() },
 				{ provide: DI.blockingsRepository, useValue: blockings },
 				{ provide: DI.chatRoomsRepository, useValue: chatRooms },
 				{ provide: DI.chatRoomInvitationsRepository, useValue: chatRoomInvitations },
@@ -129,8 +132,8 @@ describe('UserBlockingService', () => {
 			notify: true,
 			silent: false,
 		});
-		expect(cache.userBlockingCache.refresh).toHaveBeenCalledWith(blocker.id);
-		expect(cache.userBlockedCache.refresh).toHaveBeenCalledWith(blockee.id);
+		expect(cache.userBlockingCache.delete).toHaveBeenCalledWith(blocker.id);
+		expect(cache.userBlockedCache.delete).toHaveBeenCalledWith(blockee.id);
 	});
 
 	test('block 時に並行削除で following.delete が affected === 0 ならカウンタを減算しない', async () => {
@@ -154,7 +157,30 @@ describe('UserBlockingService', () => {
 
 		await service.unblock(blocker, blockee);
 
-		expect(cache.userBlockingCache.refresh).not.toHaveBeenCalled();
+		expect(cache.userBlockingCache.delete).not.toHaveBeenCalled();
 		expect(queue.deliver).not.toHaveBeenCalled();
+	});
+
+	test('rolls back without cache changes or notifications when room cleanup fails', async () => {
+		chatRooms.find.mockResolvedValueOnce([{ id: 'room' }] as never);
+		chatRoomInvitations.delete.mockRejectedValueOnce(new Error('invitation cleanup failed'));
+		await expect(service.block(blocker, blockee)).rejects.toThrow('invitation cleanup failed');
+		await expect(blockings.manager.transaction.mock.results[0].value).rejects.toThrow('invitation cleanup failed');
+		expect(cache.userBlockingCache.delete).not.toHaveBeenCalled();
+		expect(globalEvent.publishInternalEvent).not.toHaveBeenCalled();
+		expect(userList.notifyMemberRemoved).not.toHaveBeenCalled();
+	});
+
+	test('keeps cache invalidation and federation independent after commit', async () => {
+		userList.removeMemberFromAllLists.mockResolvedValue(['list']);
+		userList.notifyMemberRemoved.mockRejectedValue(new Error('list event failed'));
+		cache.userBlockingCache.delete.mockRejectedValue(new Error('cache unavailable'));
+		globalEvent.publishInternalEvent.mockRejectedValueOnce(new Error('disconnected')).mockResolvedValueOnce(1);
+		userEntity.isRemoteUser.mockReturnValue(true);
+		await expect(service.block(blocker, { ...blockee, host: 'remote.test', inbox: 'https://remote.test/inbox' } as MiUser)).resolves.toBeUndefined();
+		expect(cache.userBlockedCache.delete).toHaveBeenCalledWith(blockee.id);
+		expect(globalEvent.publishInternalEvent).toHaveBeenCalledTimes(2);
+		expect(queue.deliver).toHaveBeenCalledTimes(1);
+		expect(loggerService.getLogger.mock.results[0].value.error).toHaveBeenCalled();
 	});
 });

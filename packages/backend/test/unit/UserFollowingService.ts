@@ -249,6 +249,15 @@ describe('Undo / Reject が元の Follow アクティビティの ID を参照�
 			expect(lastDelivered()?.id).toBe(`${LOCAL_URL}/follows/req1/undo`);
 		});
 
+		test('does not report a committed unfollow as failed if delivery cannot be queued', async () => {
+			followings.findOne.mockResolvedValue({
+				id: 'following1', follower: localUser, followee: remoteUser, requestId: null,
+			} as MiFollowing);
+			queue.deliver.mockRejectedValueOnce(new Error('queue unavailable'));
+			await expect(service.unfollow(localUser, remoteUser)).resolves.toBeUndefined();
+			expect(queue.deliver).toHaveBeenCalledTimes(1);
+		});
+
 		test('Follow の ID が保存されていないフォロー関係では、従来の ID にフォールバックする', async () => {
 			followings.findOne.mockResolvedValue({
 				id: 'following1', follower: localUser, followee: remoteUser, requestId: null,

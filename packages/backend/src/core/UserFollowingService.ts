@@ -14,6 +14,7 @@ import { InstanceChart, PerUserFollowingChart } from '@/core/chart/charts.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { IdService } from '@/core/IdService.js';
 import { shouldRequireFollowApprovalByAccountAge } from '@/misc/should-require-follow-approval-by-account-age.js';
+import { runPostCommit } from '@/misc/post-commit.js';
 import { acquireUserPairLock, decrementFollowCountersTx, incrementFollowCountersTx } from '@/misc/user-pair-lock.js';
 import { FederatedInstanceService } from '@/core/FederatedInstanceService.js';
 import { UserWebhookService } from '@/core/UserWebhookService.js';
@@ -77,18 +78,18 @@ export class UserFollowingService implements OnModuleInit {
 
 	private updateFederatedFollowStats(follower: Pick<MiUser, 'host'>, followee: Pick<MiUser, 'host'>, isAdd: boolean) {
 		if (!this.meta.enableStatsForFederatedInstances) return;
-		const applyStat = (host: string, field: 'followingCount' | 'followersCount') => {
-			this.federatedInstanceService.fetchOrRegister(host).then(i => {
-				if (isAdd) this.instancesRepository.increment({ id: i.id }, field, 1);
-				else this.instancesRepository.decrement({ id: i.id }, field, 1);
-				if (this.meta.enableChartsForFederatedInstances) {
-					if (field === 'followingCount') this.instanceChart.updateFollowing(i.host, isAdd);
-					else this.instanceChart.updateFollowers(i.host, isAdd);
-				}
-			});
-		};
-		if (this.userEntityService.isRemoteUser(follower) && this.userEntityService.isLocalUser(followee)) applyStat(follower.host, 'followingCount');
-		else if (this.userEntityService.isLocalUser(follower) && this.userEntityService.isRemoteUser(followee)) applyStat(followee.host, 'followersCount');
+		const applyStat = (host: string, field: 'followingCount' | 'followersCount') => runPostCommit(logger, `update ${host} ${field}`, async () => {
+			const i = await this.federatedInstanceService.fetchOrRegister(host);
+			if (isAdd) await this.instancesRepository.increment({ id: i.id }, field, 1);
+			else await this.instancesRepository.decrement({ id: i.id }, field, 1);
+			if (this.meta.enableChartsForFederatedInstances) {
+				if (field === 'followingCount') await this.instanceChart.updateFollowing(i.host, isAdd);
+				else await this.instanceChart.updateFollowers(i.host, isAdd);
+			}
+		});
+		if (this.userEntityService.isRemoteUser(follower) && this.userEntityService.isLocalUser(followee)) return applyStat(follower.host, 'followingCount');
+		if (this.userEntityService.isLocalUser(follower) && this.userEntityService.isRemoteUser(followee)) return applyStat(followee.host, 'followersCount');
+		return;
 	}
 
 	@bindThis
@@ -294,29 +295,41 @@ export class UserFollowingService implements OnModuleInit {
 		followee: UserRef,
 		{ statsUpdated, notify, silent }: { statsUpdated: boolean; notify: boolean; silent: boolean },
 	): Promise<void> {
-		await this.cacheService.userFollowingsCache.delete(follower.id).catch(() => {});
-		this.globalEventService.publishInternalEvent('unfollow', { followerId: follower.id, followeeId: followee.id });
+		const action = `unfollow ${following.id} ${follower.id} -> ${followee.id}`;
+		await Promise.all([
+			runPostCommit(logger, `${action} cache`, () => this.cacheService.userFollowingsCache.delete(follower.id), true),
+			runPostCommit(logger, `${action} event`, () => this.globalEventService.publishInternalEvent('unfollow', { followerId: follower.id, followeeId: followee.id }), true),
+		]);
 		if (statsUpdated) {
-			this.updateFederatedFollowStats(follower, followee, false);
-			this.perUserFollowingChart.update(follower, followee, false);
+			await Promise.all([
+				this.updateFederatedFollowStats(follower, followee, false),
+				runPostCommit(logger, `${action} chart`, () => this.perUserFollowingChart.update(follower, followee, false)),
+			]);
 		}
 		if (!notify) return;
 
 		if (!silent && this.userEntityService.isLocalUser(follower)) {
-			this.userEntityService.pack(followee.id, follower, { schema: 'UserDetailedNotMe' }).then(packed => {
-				this.globalEventService.publishMainStream(follower.id, 'unfollow', packed);
-				this.webhookService.enqueueUserWebhook(follower.id, 'unfollow', { user: packed });
+			await runPostCommit(logger, `${action} notifications`, async () => {
+				const packed = await this.userEntityService.pack(followee.id, follower, { schema: 'UserDetailedNotMe' });
+				await Promise.all([
+					this.globalEventService.publishMainStream(follower.id, 'unfollow', packed),
+					this.webhookService.enqueueUserWebhook(follower.id, 'unfollow', { user: packed }),
+				]);
 			});
 		}
 		if (this.userEntityService.isLocalUser(follower) && this.userEntityService.isRemoteUser(followee)) {
 			const content = this.apRendererService.addContext(this.apRendererService.renderUndo(
 				this.apRendererService.renderFollow(follower as MiPartialLocalUser, followee as MiPartialRemoteUser, following.requestId ?? undefined), follower));
-			this.queueService.deliver(follower, content, followee.inbox, false);
+			await runPostCommit(logger, `${action} delivery`, async () => {
+				await this.queueService.deliver(follower, content, followee.inbox, false);
+			});
 		}
 		if (this.userEntityService.isLocalUser(followee) && this.userEntityService.isRemoteUser(follower)) {
 			const content = this.apRendererService.addContext(this.apRendererService.renderReject(
 				this.apRendererService.renderFollow(follower as MiPartialRemoteUser, followee as MiPartialLocalUser, following.requestId ?? undefined), followee));
-			this.queueService.deliver(followee, content, follower.inbox, false);
+			await runPostCommit(logger, `${action} delivery`, async () => {
+				await this.queueService.deliver(followee, content, follower.inbox, false);
+			});
 		}
 	}
 

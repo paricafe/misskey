@@ -168,10 +168,10 @@ export class GlobalEventService {
 
 	@bindThis public publishInternalEvent<K extends keyof InternalEventTypes>(type: K, value?: InternalEventTypes[K]): Promise<number> { return this.publish('internal', type, value); }
 	@bindThis public publishBroadcastStream<K extends keyof BroadcastTypes>(type: K, value?: BroadcastTypes[K]): void { void this.publish('broadcast', type, value); }
-	@bindThis public publishMainStream<K extends keyof MainEventTypes>(userId: MiUser['id'], type: K, value?: MainEventTypes[K]): void { void this.publish(`mainStream:${userId}`, type, value); }
+	@bindThis public publishMainStream<K extends keyof MainEventTypes>(userId: MiUser['id'], type: K, value?: MainEventTypes[K]): Promise<number> { return this.publish(`mainStream:${userId}`, type, value); }
 	@bindThis public publishDriveStream<K extends keyof DriveEventTypes>(userId: MiUser['id'], type: K, value?: DriveEventTypes[K]): void { void this.publish(`driveStream:${userId}`, type, value); }
 	@bindThis public publishNoteStream<K extends keyof NoteEventTypes>(note: MiNote, type: K, value?: NoteEventTypes[K]): void { void this.publish(`noteStream:${note.id}`, type, { id: note.id, userId: note.userId, visibility: note.visibility, visibleUserIds: note.visibleUserIds, body: value }); }
-	@bindThis public publishUserListStream<K extends keyof UserListEventTypes>(listId: MiUserList['id'], type: K, value?: UserListEventTypes[K]): void { void this.publish(`userListStream:${listId}`, type, value); }
+	@bindThis public publishUserListStream<K extends keyof UserListEventTypes>(listId: MiUserList['id'], type: K, value?: UserListEventTypes[K]): Promise<number> { return this.publish(`userListStream:${listId}`, type, value); }
 	@bindThis public publishClipStream<K extends keyof ClipEventTypes>(clipId: MiClip['id'], type: K, value?: ClipEventTypes[K]): void { void this.publish(`clipStream:${clipId}`, type, value); }
 	@bindThis public publishAntennaStream<K extends keyof AntennaEventTypes>(antennaId: MiAntenna['id'], type: K, value?: AntennaEventTypes[K]): void { void this.publish(`antennaStream:${antennaId}`, type, value); }
 	@bindThis public publishRoleTimelineStream<K extends keyof RoleTimelineEventTypes>(roleId: MiRole['id'], type: K, value?: RoleTimelineEventTypes[K]): void { void this.publish(`roleTimelineStream:${roleId}`, type, value); }

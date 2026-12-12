@@ -5,14 +5,16 @@
 
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import { In } from 'typeorm';
+import { type EntityManager, In } from 'typeorm';
 import { IdService } from '@/core/IdService.js';
 import type { MiUser } from '@/models/User.js';
 import { MiBlocking, MiFollowing, MiFollowRequest } from '@/models/social-models.js';
 import { QueueService } from '@/core/QueueService.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { DI } from '@/di-symbols.js';
-import type { BlockingsRepository, ChatRoomsRepository, ChatRoomInvitationsRepository } from '@/models/_.js';
+import { MiChatRoom, MiChatRoomInvitation } from '@/models/chat-game-models.js';
+import { runPostCommit } from '@/misc/post-commit.js';
+import type { BlockingsRepository } from '@/models/_.js';
 import { acquireUserPairLock, decrementFollowCountersTx } from '@/misc/user-pair-lock.js';
 import Logger from '@/logger.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
@@ -32,8 +34,6 @@ export class UserBlockingService implements OnModuleInit {
 	constructor(
 		private moduleRef: ModuleRef,
 		@Inject(DI.blockingsRepository) private blockingsRepository: BlockingsRepository,
-		@Inject(DI.chatRoomsRepository) private chatRoomsRepository: ChatRoomsRepository,
-		@Inject(DI.chatRoomInvitationsRepository) private chatRoomInvitationsRepository: ChatRoomInvitationsRepository,
 		private cacheService: CacheService,
 		private userEntityService: UserEntityService,
 		private userListService: UserListService,
@@ -51,18 +51,18 @@ export class UserBlockingService implements OnModuleInit {
 		this.userFollowingService = this.moduleRef.get('UserFollowingService');
 	}
 
-	private refreshBlockingCache(blockerId: string, blockeeId: string, event: 'blockingCreated' | 'blockingDeleted'): Promise<unknown> {
-		return Promise.all([
-			this.cacheService.userBlockingCache.refresh(blockerId),
-			this.cacheService.userBlockedCache.refresh(blockeeId),
-		]).finally(() => {
-			this.globalEventService.publishInternalEvent(event, { blockerId, blockeeId });
-		});
+	private async invalidateBlockingCache(blockerId: string, blockeeId: string, event: 'blockingCreated' | 'blockingDeleted') {
+		const key = `${event} ${blockerId} -> ${blockeeId}`;
+		await Promise.all([
+			runPostCommit(this.logger, `${key} blocking cache`, () => this.cacheService.userBlockingCache.delete(blockerId), true),
+			runPostCommit(this.logger, `${key} blocked cache`, () => this.cacheService.userBlockedCache.delete(blockeeId), true),
+			runPostCommit(this.logger, `${key} notification`, () => this.globalEventService.publishInternalEvent(event, { blockerId, blockeeId }), true),
+		]);
 	}
 
 	@bindThis
 	public async block(blocker: MiUser, blockee: MiUser, silent = false) {
-		const { insertedBlocking, cancelledRequests, removedFollowings } = await this.blockingsRepository.manager.transaction(async em => {
+		const { insertedBlocking, cancelledRequests, removedFollowings, removedListIds } = await this.blockingsRepository.manager.transaction(async em => {
 			await acquireUserPairLock(em, blocker.id, blockee.id);
 			const reqRepo = em.getRepository(MiFollowRequest);
 			const followingRepo = em.getRepository(MiFollowing);
@@ -101,54 +101,65 @@ export class UserBlockingService implements OnModuleInit {
 				createdBlocking = blocking;
 			}
 
-			return { insertedBlocking: createdBlocking, cancelledRequests: cancelled, removedFollowings: removed };
+			const removedListIds = await this.userListService.removeMemberFromAllLists(em, blockee, blocker);
+			await this.removeRoomInvitations(em, blocker, blockee);
+			await this.removeRoomInvitations(em, blockee, blocker);
+			return { insertedBlocking: createdBlocking, cancelledRequests: cancelled, removedFollowings: removed, removedListIds };
 		});
 
 		await Promise.all([
-			...cancelledRequests.map(item => this.notifyCancelledRequest(item.follower, item.followee, item.request, silent)),
-			...removedFollowings.map(item => this.userFollowingService.finalizeUnfollow(item.following, item.follower, item.followee, {
-				statsUpdated: item.statsUpdated,
-				notify: true,
-				silent,
-			})),
-			this.userListService.removeMemberFromAllLists(blockee, blocker, { notifyClients: false }),
-			this.removeRoomInvitations(blocker, blockee),
-			this.removeRoomInvitations(blockee, blocker),
+			this.invalidateBlockingCache(blocker.id, blockee.id, 'blockingCreated'),
+			...removedListIds.map(listId => runPostCommit(this.logger, `remove ${blocker.id} from list ${listId}`,
+				() => this.userListService.notifyMemberRemoved(listId, blocker.id), true)),
+			...cancelledRequests.map(item => runPostCommit(this.logger, `cancel request ${item.request.id}`,
+				() => this.notifyCancelledRequest(item.follower, item.followee, item.request, silent))),
+			...removedFollowings.map(item => runPostCommit(this.logger, `unfollow ${item.following.id}`,
+				() => this.userFollowingService.finalizeUnfollow(item.following, item.follower, item.followee, {
+					statsUpdated: item.statsUpdated,
+					notify: true,
+					silent,
+				}))),
 		]);
-		await this.refreshBlockingCache(blocker.id, blockee.id, 'blockingCreated');
 
 		if (insertedBlocking != null && this.userEntityService.isLocalUser(blocker) && this.userEntityService.isRemoteUser(blockee)) {
-			this.queueService.deliver(blocker, this.apRendererService.addContext(this.apRendererService.renderBlock(insertedBlocking)), blockee.inbox, false);
+			await runPostCommit(this.logger, `deliver block ${insertedBlocking.id}`, async () => {
+				await this.queueService.deliver(blocker, this.apRendererService.addContext(this.apRendererService.renderBlock(insertedBlocking)), blockee.inbox, false);
+			});
 		}
 	}
 
 	@bindThis
 	private async notifyCancelledRequest(follower: MiUser, followee: MiUser, request: MiFollowRequest, silent = false) {
 		if (this.userEntityService.isLocalUser(followee)) {
-			this.userEntityService.pack(followee, followee, { schema: 'MeDetailed' })
-				.then(packed => this.globalEventService.publishMainStream(followee.id, 'meUpdated', packed));
+			await runPostCommit(this.logger, `update followee ${followee.id}`, async () => {
+				const packed = await this.userEntityService.pack(followee, followee, { schema: 'MeDetailed' });
+				await this.globalEventService.publishMainStream(followee.id, 'meUpdated', packed);
+			});
 		}
 		if (this.userEntityService.isLocalUser(follower) && !silent) {
-			this.userEntityService.pack(followee, follower, { schema: 'UserDetailedNotMe' }).then(async packed => {
-				this.globalEventService.publishMainStream(follower.id, 'unfollow', packed);
-				this.webhookService.enqueueUserWebhook(follower.id, 'unfollow', { user: packed });
+			await runPostCommit(this.logger, `notify follower ${follower.id}`, async () => {
+				const packed = await this.userEntityService.pack(followee, follower, { schema: 'UserDetailedNotMe' });
+				await Promise.all([
+					this.globalEventService.publishMainStream(follower.id, 'unfollow', packed),
+					this.webhookService.enqueueUserWebhook(follower.id, 'unfollow', { user: packed }),
+				]);
 			});
 		}
 		if (this.userEntityService.isLocalUser(follower) && this.userEntityService.isRemoteUser(followee)) {
 			const content = this.apRendererService.addContext(this.apRendererService.renderUndo(this.apRendererService.renderFollow(follower, followee, this.apRendererService.getLocalFollowRequestActivityId(request)), follower));
-			this.queueService.deliver(follower, content, followee.inbox, false);
+			await this.queueService.deliver(follower, content, followee.inbox, false);
 		}
 		if (this.userEntityService.isRemoteUser(follower) && this.userEntityService.isLocalUser(followee)) {
 			const content = this.apRendererService.addContext(this.apRendererService.renderReject(this.apRendererService.renderFollow(follower, followee, request.requestId ?? undefined), followee));
-			this.queueService.deliver(followee, content, follower.inbox, false);
+			await this.queueService.deliver(followee, content, follower.inbox, false);
 		}
 	}
 
 	@bindThis
-	private async removeRoomInvitations(roomOwner: MiUser, user: MiUser) {
-		const rooms = await this.chatRoomsRepository.find({ select: { id: true }, where: { ownerId: roomOwner.id } });
+	private async removeRoomInvitations(em: EntityManager, roomOwner: MiUser, user: MiUser) {
+		const rooms = await em.getRepository(MiChatRoom).find({ select: { id: true }, where: { ownerId: roomOwner.id } });
 		if (rooms.length === 0) return;
-		await this.chatRoomInvitationsRepository.delete({ roomId: In(rooms.map(room => room.id)), userId: user.id });
+		await em.getRepository(MiChatRoomInvitation).delete({ roomId: In(rooms.map(room => room.id)), userId: user.id });
 	}
 
 	@bindThis
@@ -169,11 +180,13 @@ export class UserBlockingService implements OnModuleInit {
 		blocking.blocker = blocker;
 		blocking.blockee = blockee;
 
-		await this.refreshBlockingCache(blocker.id, blockee.id, 'blockingDeleted');
+		await this.invalidateBlockingCache(blocker.id, blockee.id, 'blockingDeleted');
 
 		if (this.userEntityService.isLocalUser(blocker) && this.userEntityService.isRemoteUser(blockee)) {
-			const content = this.apRendererService.addContext(this.apRendererService.renderUndo(this.apRendererService.renderBlock(blocking), blocker));
-			this.queueService.deliver(blocker, content, blockee.inbox, false);
+			await runPostCommit(this.logger, `deliver unblock ${blocking.id}`, async () => {
+				const content = this.apRendererService.addContext(this.apRendererService.renderUndo(this.apRendererService.renderBlock(blocking), blocker));
+				await this.queueService.deliver(blocker, content, blockee.inbox, false);
+			});
 		}
 	}
 
