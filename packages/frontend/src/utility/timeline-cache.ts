@@ -188,6 +188,7 @@ export class TimelineCacheEntry {
 	private readonly deps: TimelineCacheDeps;
 	private readonly filterRef: ShallowRef<EffectiveTimelineFilter>;
 	private filterSignature: string;
+	private filterGeneration = 0;
 	private adInsertionCounter = 0;
 	private pendingPrependNotes: (Misskey.entities.Note & MisskeyEntity)[] = [];
 	private prependRafId: number | null = null;
@@ -229,7 +230,7 @@ export class TimelineCacheEntry {
 			return this.initPromise;
 		}
 		const run = this.paginator.init().then(() => {
-			if (this.disposed) return;
+			if (this.disposed || this.initPromise !== run) return;
 			this.lastSyncedAt = this.deps.now();
 			this.initialized.value = !this.paginator.error.value;
 			this.needsRefresh = false;
@@ -247,11 +248,14 @@ export class TimelineCacheEntry {
 		if (!this.initialized.value || this.paginator.fetching.value || this.paginator.error.value) {
 			return Promise.resolve();
 		}
+		if (this.needsRefresh) return this.softRefresh();
+		const generation = this.filterGeneration;
 		return this.paginator.fetchNewer({
+			catchUp: true,
 			toQueue: () => this.shouldQueueIncoming(),
 			trim: true,
 		}).then(() => {
-			if (!this.disposed) {
+			if (!this.disposed && generation === this.filterGeneration) {
 				this.lastSyncedAt = this.deps.now();
 			}
 		});
@@ -261,8 +265,9 @@ export class TimelineCacheEntry {
 		if (this.disposed) return Promise.resolve();
 		this.adInsertionCounter = 0;
 		this.needsRefresh = false;
+		const generation = this.filterGeneration;
 		return this.paginator.softReload().then(() => {
-			if (this.disposed) return;
+			if (this.disposed || generation !== this.filterGeneration) return;
 			this.lastSyncedAt = this.deps.now();
 			this.initialized.value = !this.paginator.error.value;
 		});
@@ -275,6 +280,9 @@ export class TimelineCacheEntry {
 		if (nextSig === this.filterSignature) {
 			return false;
 		}
+		this.filterGeneration++;
+		this.cancelPrependFlush();
+		this.pendingPrependNotes = [];
 		this.filterSignature = nextSig;
 		this.filterRef.value = effective;
 
@@ -284,11 +292,12 @@ export class TimelineCacheEntry {
 		}
 
 		if (this.initialized.value || this.initPromise != null) {
+			this.initPromise = null;
+			this.paginator.cancelPending?.();
+			this.needsRefresh = true;
 			if (this.isActive.value) {
-				this.needsRefresh = false;
-				void this.softRefresh();
-			} else {
-				this.needsRefresh = true;
+				if (this.initialized.value) void this.softRefresh();
+				else void this.ensureInitialized();
 			}
 		}
 		return true;

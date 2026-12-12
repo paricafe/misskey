@@ -520,5 +520,94 @@ describe('TimelineCachePool reconnect, polling, filter, and global note events',
 
 		expect(globalEntry.paginator.items.value.map(n => n.id)).toEqual(['00505', '00500', '00499']);
 	});
-});
 
+	test('ignores stale prewarm responses after a filter change', async () => {
+		pool.setViewActive(true);
+		const filter = { ...DEFAULT_FILTER, withReplies: false };
+		pool.syncTabs(['home', 'local'], 'home', filter);
+		requests[0].resolve([makeNote(100)]);
+		await vi.advanceTimersByTimeAsync(150);
+		const stale = requests[1];
+		pool.syncTabs(['home', 'local'], 'home', { ...filter, onlyFiles: true });
+		stale.resolve([makeNote(200)]);
+		requests[2].resolve([makeNote(101)]);
+		await vi.advanceTimersByTimeAsync(250);
+		const entry = pool.setActive('local');
+		expect(stale.signal?.aborted).toBe(true);
+		expect(entry.paginator.items.value).toEqual([]);
+		expect(requests.at(-1)!.data.withFiles).toBe(true);
+		requests.at(-1)!.resolve([makeNote(201)]);
+		await flushMicrotasks();
+		expect(entry.paginator.items.value.map(note => note.id)).toEqual(['00201']);
+	});
+
+	test.each(['top', 'scrolled', 'scroll-during-sync'])('catches up from the last HTTP page while live notes arrive (%s)', async position => {
+		pool.setViewActive(true);
+		pool.syncTabs(['home', 'global'], 'home', DEFAULT_FILTER);
+		requests[0].resolve([makeNote(98)]);
+		await flushMicrotasks();
+		const entry = pool.setActive('global');
+		requests[1].resolve([makeNote(100)]);
+		await flushMicrotasks();
+		entry.isAtTop.value = position !== 'scrolled';
+		pool.setActive('home');
+		await vi.advanceTimersByTimeAsync(5100);
+		pool.setActive('global');
+		const request = requests.at(-1)!;
+		expect(request.data.sinceId).toBe('00100');
+		request.resolve(Array.from({ length: 30 }, (_, i) => makeNote(101 + i)));
+		await vi.advanceTimersByTimeAsync(100);
+		fakeStream.channels.find(c => c.channel === 'globalTimeline' && !c.disposed)!.emit('note', makeNote(146));
+		await vi.advanceTimersByTimeAsync(200);
+		if (position === 'scroll-during-sync') entry.isAtTop.value = false;
+		expect(requests.at(-1)!.data.sinceId).toBe('00130');
+		requests.at(-1)!.resolve(Array.from({ length: 16 }, (_, i) => makeNote(131 + i)));
+		await vi.advanceTimersByTimeAsync(100);
+		if (position !== 'top') {
+			expect(entry.paginator.items.value[0].id).toBe(position === 'scrolled' ? '00100' : '00146');
+			expect(entry.paginator.queuedAheadItemsCount.value).toBe(position === 'scrolled' ? 46 : 45);
+			entry.paginator.releaseQueue();
+		}
+		expect(entry.paginator.items.value.map(note => note.id)).toEqual(Array.from({ length: 30 }, (_, i) => makeNote(146 - i).id));
+		expect(entry.paginator.canFetchOlder.value).toBe(true);
+	});
+
+	test('bounds catch-up and keeps older posts reachable after a long disconnect', async () => {
+		pool.setViewActive(true);
+		pool.syncTabs(['home'], 'home', DEFAULT_FILTER);
+		requests[0].resolve([makeNote(100)]);
+		await flushMicrotasks();
+		const entry = pool.getEntry('home');
+		const sync = entry.syncNewer();
+		for (let page = 0; page < 4; page++) {
+			requests.at(-1)!.resolve(Array.from({ length: 30 }, (_, i) => makeNote(101 + page * 30 + i)));
+			await flushMicrotasks();
+		}
+		expect(requests.at(-1)!.data.sinceId).toBeUndefined();
+		requests.at(-1)!.resolve(Array.from({ length: 30 }, (_, i) => makeNote(500 - i)));
+		await sync;
+		expect(requests).toHaveLength(6);
+		expect(entry.paginator.items.value.at(0)?.id).toBe('00500');
+		expect(entry.paginator.items.value.at(-1)?.id).toBe('00471');
+		expect(entry.paginator.canFetchOlder.value).toBe(true);
+	});
+
+	test('retries a failed page from the last complete sync despite newer live posts', async () => {
+		pool.setViewActive(true);
+		pool.syncTabs(['home'], 'home', DEFAULT_FILTER);
+		requests[0].resolve([makeNote(100)]);
+		await flushMicrotasks();
+		const entry = pool.getEntry('home');
+		const sync = entry.syncNewer();
+		requests[1].resolve(Array.from({ length: 30 }, (_, i) => makeNote(101 + i)));
+		await flushMicrotasks();
+		entry.enqueueIncomingNote(makeNote(146));
+		entry.flushPendingPrepends();
+		requests[2].reject(new Error('offline'));
+		await sync;
+		const retry = entry.syncNewer();
+		expect(requests[3].data.sinceId).toBe('00100');
+		requests[3].resolve([]);
+		await retry;
+	});
+});

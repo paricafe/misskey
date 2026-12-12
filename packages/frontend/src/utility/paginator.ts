@@ -12,6 +12,7 @@ const MAX_ITEMS = 30;
 const MAX_QUEUE_ITEMS = 100;
 const FIRST_FETCH_LIMIT = 15;
 const SECOND_FETCH_LIMIT = 30;
+const MAX_CATCH_UP_PAGES = Math.ceil(MAX_QUEUE_ITEMS / SECOND_FETCH_LIMIT);
 
 export type MisskeyEntity = {
 	id: string;
@@ -35,9 +36,14 @@ export type PaginatorCompatibleEndpoints = {
 export type ExtractorFunction<P extends IPaginator, T> = (item: UnwrapRef<P['items']>[number]) => T;
 
 type FetchNewerOptions = {
+	catchUp?: boolean;
 	toQueue?: boolean | (() => boolean);
 	trim?: boolean;
 };
+
+function newestFirst(a: MisskeyEntity, b: MisskeyEntity): number {
+	return a.id === b.id ? 0 : a.id > b.id ? -1 : 1;
+}
 
 function filterUniqueNewItems<T extends MisskeyEntity>(
 	items: T[],
@@ -89,6 +95,7 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 	releaseQueue(): void;
 	removeItem(id: string): void;
 	updateItem(id: string, updater: (item: _T) => _T): void;
+	cancelPending?(): void;
 	dispose?(): void;
 }
 
@@ -124,10 +131,12 @@ export class Paginator<
 	private searchParamName: keyof E['req'] | 'search';
 	private canFetchDetection: 'safe' | 'limit' | null = null;
 	private aheadQueue: T[] = [];
+	private sortQueueById = false;
 	private itemIds = new Set<string>();
 	private aheadIds = new Set<string>();
 	private useShallowRef: SRef;
 	private requestGeneration = 0;
+	private retrySinceId: string | undefined;
 	private requestController = new AbortController();
 	private fetchNewerPromise: Promise<void> | null = null;
 
@@ -243,11 +252,13 @@ export class Paginator<
 	}
 
 	public async init(): Promise<void> {
+		this.retrySinceId = undefined;
 		const generation = ++this.requestGeneration;
 		this.requestController.abort();
 		this.requestController = new AbortController();
 		this.items.value = [];
 		this.aheadQueue = [];
+		this.sortQueueById = false;
 		this.itemIds.clear();
 		this.aheadIds.clear();
 		this.queuedAheadItemsCount.value = 0;
@@ -296,6 +307,7 @@ export class Paginator<
 			return this.init();
 		}
 
+		this.retrySinceId = undefined;
 		const generation = ++this.requestGeneration;
 		this.requestController.abort();
 		this.requestController = new AbortController();
@@ -325,6 +337,7 @@ export class Paginator<
 		}
 
 		this.aheadQueue = [];
+		this.sortQueueById = false;
 		this.aheadIds.clear();
 		this.queuedAheadItemsCount.value = 0;
 		this.itemIds.clear();
@@ -409,36 +422,52 @@ export class Paginator<
 	}
 
 	private async fetchNewerPage(options: FetchNewerOptions, generation: number): Promise<void> {
-		const data: E['req'] = {
-			...(typeof this.params === 'function' ? this.params() : this.params),
-			...(this.computedParams ? this.computedParams.value : {}),
-			...(this.searchQuery.value != null && this.searchQuery.value.trim() !== '' ? { [this.searchParamName]: this.searchQuery.value } : {}),
-			limit: SECOND_FETCH_LIMIT,
-			...(this.offsetMode ? {
-				offset: this.items.value.length,
-			} : {
-				sinceId: this.getNewestId(),
-			}),
-		};
+		const catchUp = options.catchUp && !this.offsetMode && this.order.value === 'newest';
+		const start = this.retrySinceId ?? this.getNewestId();
+		let sinceId = start;
+		const apiRes: T[] = [];
 
-		const apiRes = (await misskeyApi<T[]>(this.endpoint, data, undefined, this.requestController.signal).catch(_ => {
-			return null;
-		})) as T[] | null;
+		for (let page = 0; ; page++) {
+			const data: E['req'] = {
+				...(typeof this.params === 'function' ? this.params() : this.params),
+				...(this.computedParams ? this.computedParams.value : {}),
+				...(this.searchQuery.value != null && this.searchQuery.value.trim() !== '' ? { [this.searchParamName]: this.searchQuery.value } : {}),
+				limit: SECOND_FETCH_LIMIT,
+				...(this.offsetMode ? { offset: this.items.value.length } : { sinceId }),
+			};
+			const batch = await misskeyApi<T[]>(this.endpoint, data, undefined, this.requestController.signal).catch(() => null);
+			if (generation !== this.requestGeneration) return;
+			if (batch == null) {
+				if (catchUp) this.retrySinceId = start ?? undefined;
+				return;
+			}
+			apiRes.push(...batch);
+			if (!catchUp || sinceId == null || batch.length < SECOND_FETCH_LIMIT) break;
 
-		if (generation !== this.requestGeneration) return;
+			// The live stream can already be ahead of this page. Advance only from HTTP results.
+			const next = batch.reduce((id, note) => note.id > id ? note.id : id, sinceId);
+			if (next === sinceId) break;
+			if (page + 1 >= MAX_CATCH_UP_PAGES) {
+				// Beyond the queue capacity, load the newest window and allow paging backwards.
+				sinceId = undefined;
+			} else {
+				sinceId = next;
+			}
+		}
+		this.retrySinceId = undefined;
 
-		if (apiRes == null || apiRes.length === 0) {
+		if (apiRes.length === 0) {
 			this.canFetchNewer.value = false;
 			return;
 		}
 
 		if (typeof options.toQueue === 'function' ? options.toQueue() : options.toQueue) {
-			this.enqueueItems(apiRes.toReversed());
+			this.enqueueItems(apiRes.toReversed(), catchUp);
 		} else {
 			if (this.order.value === 'oldest') {
 				this.pushItems(apiRes);
 			} else {
-				this.unshiftItems(apiRes.toReversed(), options.trim ?? false);
+				this.unshiftItems(apiRes.toReversed(), options.trim ?? false, catchUp);
 			}
 		}
 
@@ -470,13 +499,14 @@ export class Paginator<
 		this.trimInternal(trigger);
 	}
 
-	public unshiftItems(newItems: T[], trim = true): void {
+	public unshiftItems(newItems: T[], trim = true, sortById = false): void {
 		const uniqueItems = filterUniqueNewItems(newItems, this.itemIds);
 		if (uniqueItems.length === 0) return;
 		for (let i = 0; i < uniqueItems.length; i++) {
 			this.itemIds.add(uniqueItems[i].id);
 		}
 		this.items.value.unshift(...uniqueItems);
+		if (sortById) this.items.value.sort(newestFirst);
 		const trimmed = trim ? this.trimInternal(true) : false;
 		if (this.useShallowRef && !trimmed) triggerRef(this.items);
 	}
@@ -503,10 +533,12 @@ export class Paginator<
 		this.enqueueItems([item]);
 	}
 
-	private enqueueItems(items: T[]): void {
+	private enqueueItems(items: T[], sortById = false): void {
 		const uniqueItems = filterUniqueNewItems(items, this.itemIds, this.aheadIds);
 		if (uniqueItems.length === 0) return;
 		const combined = [...uniqueItems, ...this.aheadQueue];
+		this.sortQueueById ||= sortById;
+		if (this.sortQueueById) combined.sort(newestFirst);
 		if (combined.length > MAX_QUEUE_ITEMS) {
 			this.aheadQueue = combined.slice(0, MAX_QUEUE_ITEMS);
 			this.aheadIds.clear();
@@ -525,9 +557,11 @@ export class Paginator<
 	public releaseQueue(): void {
 		if (this.aheadQueue.length === 0) return;
 		const queued = this.aheadQueue;
+		const sortById = this.sortQueueById;
 		this.aheadQueue = [];
+		this.sortQueueById = false;
 		this.aheadIds.clear();
-		this.unshiftItems(queued);
+		this.unshiftItems(queued, true, sortById);
 		this.queuedAheadItemsCount.value = 0;
 	}
 
@@ -556,7 +590,8 @@ export class Paginator<
 		}
 	}
 
-	public dispose(): void {
+	public cancelPending(): void {
+		this.retrySinceId = undefined;
 		this.requestGeneration++;
 		this.requestController.abort();
 		this.fetchNewerPromise = null;
@@ -565,7 +600,12 @@ export class Paginator<
 		this.fetchingNewer.value = false;
 		this.refreshing.value = false;
 		this.aheadQueue = [];
+		this.sortQueueById = false;
 		this.aheadIds.clear();
 		this.queuedAheadItemsCount.value = 0;
+	}
+
+	public dispose(): void {
+		this.cancelPending();
 	}
 }
