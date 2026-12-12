@@ -97,6 +97,7 @@ export type NoteViewState = {
 	renoteCollapsed: boolean;
 	inReplyToCollapsed: boolean;
 	muted: WordMuteResult | 'sensitiveMute' | false;
+	sensitiveMute: ReturnType<typeof checkBuiltinSoftMute>;
 	translation: Ref<Misskey.entities.NotesTranslateResponse | null>;
 	translationVersion: Ref<string | null>;
 	translating: Ref<boolean>;
@@ -229,9 +230,15 @@ export function useNote(
 	const mediaHidden = savedState?.mediaHidden ?? new Map<string, boolean>();
 	provide(DI.noteMediaHidden, mediaHidden);
 
-	const computeSoftMute = () => ($i ? checkNoteWordMute(appearNote, $i, $i.mutedWords) || checkBuiltinSoftMute(appearNote, inTimeline && !tl_withSensitive.value) : false);
+	const sensitiveMute = computed(() => checkBuiltinSoftMute(appearNote, inTimeline && !tl_withSensitive.value));
+	const computeSoftMute = () => ($i ? checkNoteWordMute(appearNote, $i, $i.mutedWords) || sensitiveMute.value : false);
 	const computeHardMute = () => (props.withHardMute && $i ? checkNoteWordMute(appearNote, $i, $i.hardMutedWords) : false);
-	const muted = ref(savedState && !syncedEditedFromProps ? savedState.muted : computeSoftMute());
+	const muted = ref(savedState && !syncedEditedFromProps && savedState.sensitiveMute === sensitiveMute.value ? savedState.muted : computeSoftMute());
+	if (inTimeline) {
+		watch(sensitiveMute, () => {
+			muted.value = computeSoftMute();
+		}, { flush: 'sync' });
+	}
 	const hardMuted = ref(computeHardMute());
 	const inReplyToCollapsed = ref(savedState?.inReplyToCollapsed ?? prefer.s.collapseNotesRepliedTo);
 	const reapplyContentGuards = () => {
@@ -297,6 +304,7 @@ export function useNote(
 			renoteCollapsed: renoteCollapsed.value,
 			inReplyToCollapsed: inReplyToCollapsed.value,
 			muted: muted.value,
+			sensitiveMute: sensitiveMute.value,
 			translation,
 			translationVersion,
 			translating,

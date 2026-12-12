@@ -321,6 +321,60 @@ describe('useNote edit updates', () => {
 	});
 });
 
+describe('timeline sensitive media filter', () => {
+	function mountSensitiveNote() {
+		const note = editableNote('sensitive', { files: [{ id: 'photo', isSensitive: true } as Misskey.entities.DriveFile] });
+		const visible = ref(true);
+		const withSensitive = ref(true);
+		let view!: ReturnType<typeof useNote>;
+		const child = defineComponent({
+			setup() {
+				view = useNote({ note, mock: true }, {}, { inTimeline: true, tl_withSensitive: withSensitive });
+				return () => h('div', String(view.muted.value));
+			},
+		});
+		const app = createApp(defineComponent({
+			setup() {
+				provide(DI.noteViewStateCache, useNoteViewStateCache(shallowRef([note])));
+				return () => visible.value ? h(child) : null;
+			},
+		}));
+		app.mount(document.createElement('div'));
+		mountedApps.push(app);
+		return { visible, withSensitive, getView: () => view };
+	}
+
+	test('applies the current filter to a mounted note without discarding the translation', async () => {
+		const { withSensitive, getView } = mountSensitiveNote();
+		const view = getView();
+		view.translation.value = { text: 'translated', sourceLang: 'en' } as Misskey.entities.NotesTranslateResponse;
+		expect(view.muted.value).toBe(false);
+		withSensitive.value = false;
+		await nextTick();
+		expect(view.muted.value).toBe('sensitiveMute');
+		expect(view.translation.value?.text).toBe('translated');
+		withSensitive.value = true;
+		await nextTick();
+		expect(view.muted.value).toBe(false);
+	});
+
+	test('refreshes a cached mute on filter changes but retains a manual reveal for the same filter', async () => {
+		const { visible, withSensitive, getView } = mountSensitiveNote();
+		visible.value = false;
+		await nextTick();
+		withSensitive.value = false;
+		visible.value = true;
+		await nextTick();
+		expect(getView().muted.value).toBe('sensitiveMute');
+		getView().muted.value = false;
+		visible.value = false;
+		await nextTick();
+		visible.value = true;
+		await nextTick();
+		expect(getView().muted.value).toBe(false);
+	});
+});
+
 test('retains note capture and translation across remount, then disposes entries with their owner', async () => {
 	const first = editableNote('first-cache');
 	const second = editableNote('second-cache');
