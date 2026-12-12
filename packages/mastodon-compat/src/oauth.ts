@@ -155,8 +155,12 @@ async function beginAuthorization(query: Parameters, reply: FastifyReply, deps: 
 	if (query.response_type !== 'code') throw new OAuthError(400, 'unsupported_response_type', 'Only authorization_code is supported');
 	const requested = scopes(query.scope, client.scopes);
 	requireSubset(requested, client.scopes);
-	const forceLogin = field(query, 'force_login');
-	if (forceLogin && !['0', 'false', 'f', 'off'].includes(forceLogin.toLowerCase())) throw new OAuthError(400, 'unsupported_parameter', 'force_login is not supported by the native MiAuth consent page');
+	if (query.force_login !== undefined) {
+		const forceLogin = field(query, 'force_login');
+		if (forceLogin === undefined || !['', '0', '1', 'true', 'false', 't', 'f', 'on', 'off'].includes(forceLogin.toLowerCase())) {
+			throw new OAuthError(400, 'invalid_request', 'Invalid force_login parameter');
+		}
+	}
 	const challenge = field(query, 'code_challenge');
 	if ((query.code_challenge !== undefined && !challenge) || (challenge && (!/^[A-Za-z\d_-]{43}$/u.test(challenge) || query.code_challenge_method !== 'S256')) || (!challenge && query.code_challenge_method !== undefined)) {
 		throw new OAuthError(400, 'invalid_request', 'PKCE requires an S256 code challenge');

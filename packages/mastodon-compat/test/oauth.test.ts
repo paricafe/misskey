@@ -217,12 +217,17 @@ test('OOB displays the code without redirecting to a URN and denied MiAuth retur
 	assert.equal(uri.searchParams.get('state'), 'preserved');
 });
 
-test('force-login fails explicitly, optional language is a hint, and native tokens never authenticate the gateway', async t => {
+test('force_login accepts valid booleans while rejecting invalid values, optional language is a hint, and native tokens never authenticate the gateway', async t => {
 	const f = await fixture(t);
 	const client = await f.app();
-	assert.equal((await f.begin(client.client_id, { force_login: 'true' })).json().error, 'unsupported_parameter');
+	for (const forceLogin of ['true', '1', 'false', '0', '']) {
+		const authorized = await f.begin(client.client_id, { force_login: forceLogin });
+		assert.equal(authorized.statusCode, 302, forceLogin);
+	}
+	const invalidForceLogin = await f.begin(client.client_id, { force_login: 'invalid' });
+	assert.equal(invalidForceLogin.statusCode, 400);
+	assert.equal(invalidForceLogin.json().error, 'invalid_request');
 	assert.equal((await f.begin(client.client_id, { lang: 'ja-JP' })).statusCode, 302);
-	assert.equal((await f.begin(client.client_id, { force_login: 'false' })).statusCode, 302);
 	assert.equal((await f.server.inject({ method: 'GET', url: '/api/v1/apps/verify_credentials', headers: { authorization: 'Bearer native-application-token' } })).statusCode, 401);
 	assert.equal((await f.server.inject({ method: 'GET', url: '/api/v1/apps/verify_credentials' })).statusCode, 401);
 });
