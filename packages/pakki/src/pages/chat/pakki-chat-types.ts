@@ -54,8 +54,13 @@ export type PakkiParsedChatRoute =
 	| { kind: 'room'; mode: 'room'; roomId: string }
 	| { kind: 'room'; mode: 'messages'; messageId: string };
 
-export const CHAT_MESSAGE_DRAFTS_STORAGE_KEY = 'chatMessageDrafts';
-export const FEDERATED_DM_LAST_READ_STORAGE_KEY = 'federatedDmLastRead';
+function chatDraftsStorageKey(viewerId: string): string {
+	return `chatMessageDrafts:${viewerId}`;
+}
+
+function lastReadStorageKey(viewerId: string): string {
+	return `federatedDmLastRead:${viewerId}`;
+}
 
 export function resolvePakkiChatAvailability(
 	user: Pick<PakkiUserSummary, 'chatAvailable' | 'chatAvailability'> | null | undefined,
@@ -295,7 +300,7 @@ export function noteToUnifiedMessage(
 		reactions,
 		reactionEmojis: note.reactionEmojis,
 		transport: 'federated',
-		isRead: isMe || isFederatedDmRead(readKey, note.createdAt),
+		isRead: isMe || isFederatedDmRead(me.id, readKey, note.createdAt),
 	};
 }
 
@@ -328,25 +333,27 @@ export function applyChatReactionUpdate(
 	return { ...message, reactions: [...message.reactions.slice(0, idx), ...message.reactions.slice(idx + 1)] };
 }
 
-function readLastReadMap(): Record<string, number> {
-	const parsed = pakkiStorage.getJson<unknown>(FEDERATED_DM_LAST_READ_STORAGE_KEY);
+function readLastReadMap(viewerId: string): Record<string, number> {
+	const parsed = pakkiStorage.getJson<unknown>(lastReadStorageKey(viewerId));
 	return parsed != null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, number> : {};
 }
 
-export function markFederatedDmRead(conversationKey: string, createdAt: string | number): void {
+export function markFederatedDmRead(viewerId: string, conversationKey: string, createdAt: string | number): void {
+	if (!viewerId) return;
 	const ms = typeof createdAt === 'number' ? createdAt : new Date(createdAt).getTime();
 	if (!Number.isFinite(ms)) return;
-	const map = readLastReadMap();
+	const map = readLastReadMap(viewerId);
 	const nextMs = Math.max(map[conversationKey] ?? 0, ms);
 	if (map[conversationKey] === nextMs) return;
 	map[conversationKey] = nextMs;
-	pakkiStorage.setJson(FEDERATED_DM_LAST_READ_STORAGE_KEY, map);
+	pakkiStorage.setJson(lastReadStorageKey(viewerId), map);
 }
 
-export function isFederatedDmRead(conversationKey: string, createdAt: string | number): boolean {
+export function isFederatedDmRead(viewerId: string, conversationKey: string, createdAt: string | number): boolean {
+	if (!viewerId) return false;
 	const ms = typeof createdAt === 'number' ? createdAt : new Date(createdAt).getTime();
 	if (!Number.isFinite(ms)) return true;
-	return (readLastReadMap()[conversationKey] ?? 0) >= ms;
+	return (readLastReadMap(viewerId)[conversationKey] ?? 0) >= ms;
 }
 
 export function mergeChatMessagesAscending(list: readonly PakkiUnifiedChatMessage[]): PakkiUnifiedChatMessage[] {
@@ -358,26 +365,26 @@ export function mergeChatMessagesAscending(list: readonly PakkiUnifiedChatMessag
 	});
 }
 
-export function readChatDraft(draftKey: string): PakkiChatDraftEntry['data'] | null {
-	if (!draftKey) return null;
-	const entry = pakkiStorage.getJson<Record<string, PakkiChatDraftEntry>>(CHAT_MESSAGE_DRAFTS_STORAGE_KEY)?.[draftKey];
+export function readChatDraft(viewerId: string, draftKey: string): PakkiChatDraftEntry['data'] | null {
+	if (!viewerId || !draftKey) return null;
+	const entry = pakkiStorage.getJson<Record<string, PakkiChatDraftEntry>>(chatDraftsStorageKey(viewerId))?.[draftKey];
 	return entry?.data ? { text: typeof entry.data.text === 'string' ? entry.data.text : '', file: entry.data.file ?? null } : null;
 }
 
-export function writeChatDraft(draftKey: string, text: string, file: Misskey.entities.DriveFile | null): void {
-	if (!draftKey) return;
-	const drafts = pakkiStorage.getJson<Record<string, PakkiChatDraftEntry>>(CHAT_MESSAGE_DRAFTS_STORAGE_KEY) ?? {};
+export function writeChatDraft(viewerId: string, draftKey: string, text: string, file: Misskey.entities.DriveFile | null): void {
+	if (!viewerId || !draftKey) return;
+	const drafts = pakkiStorage.getJson<Record<string, PakkiChatDraftEntry>>(chatDraftsStorageKey(viewerId)) ?? {};
 	if (!text && !file) delete drafts[draftKey];
 	else drafts[draftKey] = { updatedAt: new Date().toISOString(), data: { text, file } };
-	pakkiStorage.setJson(CHAT_MESSAGE_DRAFTS_STORAGE_KEY, drafts);
+	pakkiStorage.setJson(chatDraftsStorageKey(viewerId), drafts);
 }
 
-export function deleteChatDraft(draftKey: string): void {
-	if (!draftKey) return;
-	const drafts = pakkiStorage.getJson<Record<string, PakkiChatDraftEntry>>(CHAT_MESSAGE_DRAFTS_STORAGE_KEY);
+export function deleteChatDraft(viewerId: string, draftKey: string): void {
+	if (!viewerId || !draftKey) return;
+	const drafts = pakkiStorage.getJson<Record<string, PakkiChatDraftEntry>>(chatDraftsStorageKey(viewerId));
 	if (drafts && draftKey in drafts) {
 		delete drafts[draftKey];
-		pakkiStorage.setJson(CHAT_MESSAGE_DRAFTS_STORAGE_KEY, drafts);
+		pakkiStorage.setJson(chatDraftsStorageKey(viewerId), drafts);
 	}
 }
 
@@ -604,7 +611,7 @@ export async function loadChatRoomConversation(opts: {
 		if (!notesRes.ok) return { kind: 'error', errorType: notesRes.errorType };
 		const map = new Map<string, Misskey.entities.UserLite>(others.map((u) => [u.id, u]));
 		const ordered = notesRes.value.map((n) => noteToUnifiedMessage(n, viewerEntity, map)).reverse();
-		if (ordered.length > 0) markFederatedDmRead(getReadStateKeyForOtherIds(otherIds), ordered[ordered.length - 1]!.createdAt);
+		if (ordered.length > 0) markFederatedDmRead(viewerEntity.id, getReadStateKeyForOtherIds(otherIds), ordered[ordered.length - 1]!.createdAt);
 		return { kind: 'loaded', user: null, directPeers: others, room: null, messages: ordered, directNotesToSubscribe: ordered, canFetchMore: notesRes.value.length === limit, highlightedMessageId };
 	}
 
@@ -616,7 +623,7 @@ export async function loadChatRoomConversation(opts: {
 			const notesRes = await safeFetchChat(pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', { userId: targetUser.id, limit }));
 			if (!notesRes.ok) return { kind: 'error', errorType: notesRes.errorType };
 			const ordered = notesRes.value.map((n) => noteToUnifiedMessage(n, viewerEntity, targetUser)).reverse();
-			if (ordered.length > 0) markFederatedDmRead(targetUser.id, ordered[ordered.length - 1]!.createdAt);
+			if (ordered.length > 0) markFederatedDmRead(viewerEntity.id, targetUser.id, ordered[ordered.length - 1]!.createdAt);
 			return { kind: 'loaded', user: targetUser, directPeers: [], room: null, messages: ordered, directNotesToSubscribe: ordered, canFetchMore: notesRes.value.length === limit, highlightedMessageId };
 		}
 		const [chatRes, directRes] = await Promise.allSettled([
@@ -628,7 +635,7 @@ export async function loadChatRoomConversation(opts: {
 		const directList = directRes.status === 'fulfilled' && Array.isArray(directRes.value) ? directRes.value.map((n) => noteToUnifiedMessage(n, viewerEntity, targetUser)) : [];
 		if (directList.length > 0) {
 			const latestDirect = directList.reduce((a, b) => (new Date(b.createdAt).getTime() > new Date(a.createdAt).getTime() ? b : a));
-			markFederatedDmRead(targetUser.id, latestDirect.createdAt);
+			markFederatedDmRead(viewerEntity.id, targetUser.id, latestDirect.createdAt);
 		}
 		const mergedBase = anchorChatMessage ? [...chatList, ...directList, normalizeChatMessage(anchorChatMessage, viewerEntity, targetUser)] : [...chatList, ...directList];
 		const canMore = (chatRes.status === 'fulfilled' && Array.isArray(chatRes.value) && chatRes.value.length === limit)
@@ -762,7 +769,7 @@ export function subscribeChatRoomRealtime(opts: {
 				if (!matchedGroup && !matchedUser) return;
 				const unified = noteToUnifiedMessage(note, viewerEntity, isDirectGroup ? directPeersMap : user!);
 				onMessage(unified, true);
-				markFederatedDmRead(isDirectGroup ? getReadStateKeyForOtherIds(directPeerIds) : user!.id, unified.createdAt);
+				markFederatedDmRead(viewerEntity.id, isDirectGroup ? getReadStateKeyForOtherIds(directPeerIds) : user!.id, unified.createdAt);
 				if (note.userId !== viewerEntity.id && !window.document.hidden) {
 					bridge?.actions.markChatMessagesReadLocally?.();
 					void pakkiApi('notes/direct-messages', isDirectGroup ? { participantIds: directPeerIds, limit: 1 } : { userId: user!.id, limit: 1 }).then(() => bridge?.actions.refreshCurrentAccount?.()).catch(() => {});

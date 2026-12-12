@@ -26,6 +26,7 @@ import {
 	formatGroupDirectMessageText,
 	isFederatedDmRead,
 	markFederatedDmRead,
+	noteToUnifiedMessage,
 	parsePakkiChatRoute,
 	readChatDraft,
 	registerPakkiChatRoutes,
@@ -159,7 +160,11 @@ function makeTestBridge(
 		dispose: vi.fn(),
 	};
 
-	return { bridge, actions, navigate };
+	const switchViewer = (id: string) => {
+		snapshot = { ...snapshot, user: { ...snapshot.user!, id } };
+		for (const listener of [...listeners]) listener();
+	};
+	return { bridge, actions, navigate, switchViewer };
 }
 
 function withProviders(node: React.ReactElement, bridge?: PakkiBridge): React.ReactElement {
@@ -411,11 +416,11 @@ describe('pakki-chat helpers & route wrappers', () => {
 		expect(formatGroupDirectMessageText('group msg', [local, remote])).toBe('@alice @bob@remote.example group msg');
 		expect(stripLeadingDirectMentions('@alice @bob@remote.example clean text', [local, remote])).toBe('clean text');
 
-		writeChatDraft('user:u1', 'draft text', null);
-		expect(readChatDraft('user:u1')?.text).toBe('draft text');
-		markFederatedDmRead('u-remote', '2026-03-15T11:00:00.000Z');
-		expect(isFederatedDmRead('u-remote', '2026-03-15T10:00:00.000Z')).toBe(true);
-		expect(isFederatedDmRead('u-remote', '2026-03-15T12:00:00.000Z')).toBe(false);
+		writeChatDraft('me-1', 'user:u1', 'draft text', null);
+		expect(readChatDraft('me-1', 'user:u1')?.text).toBe('draft text');
+		markFederatedDmRead('me-1', 'u-remote', '2026-03-15T11:00:00.000Z');
+		expect(isFederatedDmRead('me-1', 'u-remote', '2026-03-15T10:00:00.000Z')).toBe(true);
+		expect(isFederatedDmRead('me-1', 'u-remote', '2026-03-15T12:00:00.000Z')).toBe(false);
 	});
 });
 
@@ -593,6 +598,65 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 		setPakkiMotionEnabledGetter(null);
 	});
 
+	it('keeps drafts and attachments separate when switching accounts in an open direct group', async () => {
+		const peers = [makeUserDetailed({ id: 'c' }), makeUserDetailed({ id: 'd' })];
+		makeApiRuntime(async (endpoint) => endpoint === 'users/show' ? peers : []);
+		const file = { id: 'file-1', name: 'private.png', type: 'image/png', url: TINY_IMG, thumbnailUrl: TINY_IMG, isSensitive: false, comment: null };
+		const { bridge, switchViewer } = makeTestBridge({}, { pickDriveFiles: async () => [file] });
+		const el = mount(withProviders(createElement(PakkiChatRoomPage, { participants: 'd,c' }), bridge));
+		const input = () => el.querySelector<HTMLTextAreaElement>('[data-testid="chat-composer-textarea"]')!;
+		const attachment = () => el.querySelector('[data-testid="chat-attached-file"]');
+		await flushMicrotasks();
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set?.call(input(), 'A only');
+			input().dispatchEvent(new window.Event('input', { bubbles: true }));
+			el.querySelector<HTMLButtonElement>('[data-testid="chat-drive-button"]')!.click();
+		});
+		expect(attachment()?.textContent).toContain(file.name);
+		await act(async () => { switchViewer('me-2'); });
+		expect(input().value).toBe('');
+		expect(attachment()).toBeNull();
+		await act(async () => { switchViewer('me-1'); });
+		expect(input().value).toBe('A only');
+		expect(attachment()?.textContent).toContain(file.name);
+	});
+
+	it('ignores an attachment picked for the previous account while the same room is open', async () => {
+		const room = makeRoom();
+		makeApiRuntime(async (endpoint) => endpoint === 'chat/rooms/show' ? room : []);
+		const pick = Promise.withResolvers<PakkiAttachedFile[]>();
+		const { bridge, switchViewer } = makeTestBridge({}, { pickDriveFiles: () => pick.promise });
+		const el = mount(withProviders(createElement(PakkiChatRoomPage, { roomId: room.id }), bridge));
+		await flushMicrotasks();
+		await act(async () => { el.querySelector<HTMLButtonElement>('[data-testid="chat-drive-button"]')!.click(); });
+		await act(async () => { switchViewer('me-2'); });
+		await act(async () => {
+			pick.resolve([{ id: 'private', name: 'private.png', type: 'image/png', url: TINY_IMG, thumbnailUrl: TINY_IMG, isSensitive: false, comment: null }]);
+		});
+		expect(el.querySelector('[data-testid="chat-attached-file"]')).toBeNull();
+		expect(readChatDraft('me-2', `room:${room.id}`)).toBeNull();
+	});
+
+	it('leaves unowned legacy drafts and read marks untouched and does not restore them', async () => {
+		const drafts = JSON.stringify({ 'user:u-remote': { data: { text: 'legacy', file: null } } });
+		const reads = JSON.stringify({ 'u-remote': Date.parse('2026-03-16T00:00:00Z') });
+		window.localStorage.setItem('chatMessageDrafts', drafts);
+		window.localStorage.setItem('federatedDmLastRead', reads);
+		const peer = makeUserDetailed({ id: 'u-remote', host: 'remote.example' });
+		const note = makeDirectNote();
+		const me = makeUserLite({ id: 'me-1' });
+		expect(noteToUnifiedMessage(note, me, peer).isRead).toBe(false);
+		makeApiRuntime(async (endpoint) => endpoint === 'users/show' ? peer : [note]);
+		const el = mount(withProviders(createElement(PakkiChatRoomPage, { userId: peer.id })));
+		await flushMicrotasks();
+		expect(el.querySelector<HTMLTextAreaElement>('[data-testid="chat-composer-textarea"]')!.value).toBe('');
+		expect(noteToUnifiedMessage(note, me, peer).isRead).toBe(true);
+		const other = makeUserLite({ id: 'me-2' });
+		expect(noteToUnifiedMessage({ ...note, visibleUserIds: [other.id, peer.id] }, other, peer).isRead).toBe(false);
+		expect(window.localStorage.getItem('chatMessageDrafts')).toBe(drafts);
+		expect(window.localStorage.getItem('federatedDmLastRead')).toBe(reads);
+	});
+
 	it('gates /chat/room and /chat/messages when chatAvailability is unavailable and warns on federation none', async () => {
 		const { request } = makeApiRuntime(async (endpoint) => {
 			if (endpoint === 'users/show') return makeUserDetailed({ id: 'u-remote', username: 'bob', host: 'remote.example' });
@@ -714,7 +778,7 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 			fileId: 'file-drive-1',
 		}, undefined);
 		expect(el.textContent).toContain('Hello from Enter');
-		expect(readChatDraft('user:u-alice')).toBeNull();
+		expect(readChatDraft('me-1', 'user:u-alice')).toBeNull();
 	});
 
 	it('respects chatSendOnEnter false (Ctrl+Enter sends) and enforces single file attachment on upload', async () => {

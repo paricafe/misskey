@@ -184,7 +184,6 @@ function renderRoomGuardShell(child: ReactNode) {
 export function PakkiChatRoomPage({
 	userId: userIdProp, participants: participantsProp, roomId: roomIdProp, messageId: messageIdProp, onNavigate: onNavigateProp,
 }: PakkiChatRoomPageProps) {
-	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
 	const parsedRoute = useMemo(() => (userIdProp || participantsProp || roomIdProp || messageIdProp ? null : parsePakkiChatRoute(snapshot?.fullPath ?? '')), [messageIdProp, participantsProp, roomIdProp, snapshot?.fullPath, userIdProp]);
 
@@ -193,7 +192,18 @@ export function PakkiChatRoomPage({
 	const rawRoomId = roomIdProp ?? (parsedRoute?.kind === 'room' && parsedRoute.mode === 'room' ? parsedRoute.roomId : undefined);
 	const rawMessageId = messageIdProp ?? (parsedRoute?.kind === 'room' && parsedRoute.mode === 'messages' ? parsedRoute.messageId : undefined);
 
+	return h(ChatRoom, {
+		key: JSON.stringify([snapshot?.user?.id, rawUserId, rawParticipants, rawRoomId, rawMessageId]),
+		snapshot, userId: rawUserId, participants: rawParticipants, roomId: rawRoomId, messageId: rawMessageId, onNavigate: onNavigateProp,
+	});
+}
+
+function ChatRoom({
+	snapshot, userId: rawUserId, participants: rawParticipants, roomId: rawRoomId, messageId: rawMessageId, onNavigate: onNavigateProp,
+}: PakkiChatRoomPageProps & { snapshot: ReturnType<typeof useOptionalPakkiSnapshot> }) {
+	const bridge = useOptionalPakkiBridge();
 	const viewer = snapshot?.user ?? null;
+	const viewerId = viewer?.id;
 	const viewerEntity = useMemo(() => (viewer ? viewerToUserLite(viewer) : null), [viewer]);
 	const chatAvailability = resolvePakkiChatAvailability(viewer);
 	const canLocalChat = chatAvailability !== 'unavailable';
@@ -212,6 +222,7 @@ export function PakkiChatRoomPage({
 	const [room, setRoom] = useState<Misskey.entities.ChatRoom | null>(null);
 	const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
 	const [showIndicator, setShowIndicator] = useState(false);
+	const [draftKey, setDraftKey] = useState('');
 	const [text, setText] = useState('');
 	const [file, setFile] = useState<Misskey.entities.DriveFile | null>(null);
 	const [sending, setSending] = useState(false);
@@ -253,8 +264,6 @@ export function PakkiChatRoomPage({
 	userRef.current = user;
 	const viewerEntityRef = useRef(viewerEntity);
 	viewerEntityRef.current = viewerEntity;
-
-	const draftKey = directPeers.length > 0 ? `direct:${directPeerIds.join(',')}` : (user ? `user:${user.id}` : (room ? `room:${room.id}` : ''));
 
 	const navigate = useCallback((path: string) => {
 		if (onNavigateProp) onNavigateProp(path);
@@ -342,6 +351,12 @@ export function PakkiChatRoomPage({
 			if (reqGenRef.current === gen) void loadConversation();
 			return;
 		}
+		const key = res.directPeers.length > 0 ? `direct:${serializeDirectParticipantsParam(res.directPeers.map(peer => peer.id))}`
+			: res.user ? `user:${res.user.id}` : res.room ? `room:${res.room.id}` : '';
+		const draft = readChatDraft(viewerEntity.id, key);
+		setDraftKey(key);
+		setText(draft?.text ?? '');
+		setFile(draft?.file ?? null);
 		setUser(res.user); setDirectPeers(res.directPeers); setRoom(res.room); setMessages(res.messages);
 		setCanFetchMore(res.canFetchMore); setHighlightedMessageId(res.highlightedMessageId);
 		captureDirectNotes(res.directNotesToSubscribe);
@@ -359,13 +374,8 @@ export function PakkiChatRoomPage({
 	}, [clearNoteSubscriptions, loadConversation]);
 
 	useEffect(() => {
-		if (!draftKey) return;
-		const draft = readChatDraft(draftKey);
-		setText(draft?.text ?? '');
-		setFile(draft?.file ?? null);
-	}, [draftKey]);
-
-	useEffect(() => { if (draftKey) writeChatDraft(draftKey, text, file); }, [draftKey, file, text]);
+		if (viewerId && draftKey) writeChatDraft(viewerId, draftKey, text, file);
+	}, [draftKey, file, text, viewerId]);
 
 	useEffect(() => {
 		const textarea = textareaElRef.current;
@@ -533,7 +543,7 @@ export function PakkiChatRoomPage({
 				if (sent.shouldSubscribeNote) captureDirectNotes([sent.message]);
 				appendLiveMessage(sent.message, false);
 			}
-			setText(''); setFile(null); deleteChatDraft(draftKey); setEmojiPopoverOpen(false);
+			setText(''); setFile(null); deleteChatDraft(viewerEntity.id, draftKey); setEmojiPopoverOpen(false);
 		} catch (err: unknown) {
 			void pakkiAlert({ type: 'error', text: toChatErrorMessage(err, pakkiI18n.ts.somethingHappened) });
 		} finally {
