@@ -1298,3 +1298,11 @@ test('home timeline excludes members of exclusive lists across pages and prunes 
 	assert.deepEqual(home.json().map((item: Json) => item.id), ['1958', '1957']);
 	assert.equal(await f.store.get('list-policy', 'alice', 'list-deleted'), undefined);
 });
+
+test('profile scope only authorizes GET /api/v1/accounts/verify_credentials', async t => {
+	const f = await fixture(t);
+	const profileToken = await f.token(['profile']);
+	assert.equal((await f.request('GET', '/api/v1/accounts/verify_credentials', undefined, profileToken)).statusCode, 200);
+	assert.equal((await f.request('GET', '/api/v1/accounts/alice', undefined, profileToken)).statusCode, 403);
+	assert.equal((await f.request('GET', '/api/v1/accounts/search?q=alice', undefined, profileToken)).statusCode, 403);
+});

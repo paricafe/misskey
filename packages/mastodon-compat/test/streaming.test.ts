@@ -646,16 +646,32 @@ test('HTTP SSE streaming endpoints authenticate, emit events, and close on shutd
 	const statusesToken = (await f.grant(['read:statuses'])).token;
 	const listsOnlyToken = (await f.grant(['read:lists'])).token;
 	const listDenied = await fetch(`${base}/api/v1/streaming/list?list=list-one`, {
-		headers: { authorization: `Bearer ${listsOnlyToken}` },
+		headers: { authorization: `Bearer ${statusesToken}` },
 	});
 	assert.equal(listDenied.status, 403);
 	const listAbort = new AbortController();
 	t.after(() => listAbort.abort());
 	const listAllowed = await fetch(`${base}/api/v1/streaming/list?list=list-one`, {
-		headers: { authorization: `Bearer ${statusesToken}` },
+		headers: { authorization: `Bearer ${listsOnlyToken}` },
 		signal: listAbort.signal,
 	});
 	assert.equal(listAllowed.status, 200);
+	const listReader = listAllowed.body!.getReader();
+	let listBuffer = '';
+	const readListUntil = async (pattern: string) => {
+		while (!listBuffer.includes(pattern)) {
+			const { value, done } = await listReader.read();
+			if (done) break;
+			listBuffer += decoder.decode(value, { stream: true });
+		}
+	};
+	await readListUntil(':thump\n\n');
+	const listNative = f.nativeSessions.at(-1)!;
+	const listChannel = await channel(listNative, 'userList');
+	f.notes.set('list-scope-note', note('list-scope-note'));
+	emit(listNative, listChannel, 'note', { id: 'list-scope-note' });
+	await readListUntil('event: update\n');
+	assert.ok(listBuffer.includes('"id":"list-scope-note"'));
 	listAbort.abort();
 });
 

@@ -405,7 +405,7 @@ test('status edit history backfills UserDetailed on revision accounts', async t 
 		const endpoint = new URL(request.url).pathname.slice(5);
 		if (endpoint === 'ping') return { status: 200, body: '{"pong":0}' };
 		if (endpoint === 'notes/state') return { status: 200, body: '{"isFavorited":false,"isMutedThread":false}' };
-		if (endpoint === 'notes/show') return { status: 200, body: JSON.stringify({ id: 'h1', userId: 'alice', user: liteAlice, text: 'New', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-02T00:00:00Z', visibility: 'public', files: [], history: [{ createdAt: '2026-01-01T00:00:00Z', text: 'Old' }] }) };
+		if (endpoint === 'notes/show') return { status: 200, body: JSON.stringify({ id: 'h1', userId: 'alice', user: liteAlice, text: 'New', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-02T00:00:00Z', visibility: 'public', files: [], history: [{ createdAt: '2026-01-01T00:00:00Z', text: 'Old', sensitive: false }] }) };
 		if (endpoint === 'users/show') {
 			const body = JSON.parse(String(request.body));
 			return { status: 200, body: JSON.stringify(Array.isArray(body.userIds) ? [detailedAlice] : detailedAlice) };
@@ -415,6 +415,7 @@ test('status edit history backfills UserDetailed on revision accounts', async t 
 	registerMediaSearch(new Routes(app, { native, entities: new EntityConverter('https://social.example'), store, publicUrl: 'https://social.example' }));
 	t.after(async () => { await app.close(); await store.close(); });
 
+	await store.put('status', 'alice', 'h1', { sensitive: true });
 	const res = await app.inject({ method: 'GET', url: '/api/v1/statuses/h1/history', headers: { authorization: `Bearer ${token}` } });
 	assert.equal(res.statusCode, 200, res.body);
 	const items = res.json();
@@ -423,5 +424,6 @@ test('status edit history backfills UserDetailed on revision accounts', async t 
 		assert.equal(rev.account.created_at, '2024-08-09T10:11:12.000Z');
 		assert.equal(rev.account.locked, true);
 		assert.equal(rev.account.followers_count, 15);
+		assert.equal(rev.sensitive, true);
 	}
 });

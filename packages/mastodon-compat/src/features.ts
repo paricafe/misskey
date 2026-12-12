@@ -443,7 +443,7 @@ export function registerFeatures(routes: Routes): void {
 			store.get<Json>('account-source', c.userId, 'defaults'),
 		]);
 		return {
-			'posting:default:visibility': defaults?.privacy ?? ({ public: 'public', home: 'unlisted', followers: 'private', specified: 'direct' } as Json)[user.defaultNoteVisibility] ?? 'public',
+			'posting:default:visibility': defaults?.privacy ?? 'public',
 			'posting:default:sensitive': user.alwaysMarkNsfw === true,
 			'posting:default:language': resolveAccountLanguage(user, defaults),
 			'reading:expand:media': 'default',

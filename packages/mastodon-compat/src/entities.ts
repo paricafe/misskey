@@ -114,7 +114,7 @@ export class EntityConverter {
 			followers_count: count(user.followersCount),
 			following_count: count(user.followingCount),
 			statuses_count: count(user.notesCount),
-			last_status_at: date(user.lastPostedAt)?.slice(0, 10) ?? null,
+			last_status_at: null,
 			hide_collections: user.followersVisibility === 'private' || user.followingVisibility === 'private',
 			noindex: user.noCrawle === true,
 			emojis: this.mergeEmojis(

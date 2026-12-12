@@ -37,10 +37,12 @@ export async function postgresFixture(t: TestContext): Promise<string> {
 				['1784113507739-mastodon-oauth-application-tokens.js', 'MastodonOAuthApplicationTokens1784113507739'],
 				['1784221450402-mastodon-user-state.js', 'MastodonUserState1784221450402'],
 				['1789183519130-MastodonCompatEntry.js', 'MastodonCompatEntry1789183519130'],
+				['1795492074423-MastodonCompatEntryPartialExpiresIndex.js', 'MastodonCompatEntryPartialExpiresIndex1795492074423'],
 			];
+			const scopedRunner = { query: (sql: string) => client.query(sql.replace(/"public"\./gu, `"${schema}".`)) };
 			for (const [file, name] of migrations) {
 				const migration = await import(new URL(`../../../backend/migration/${file}`, import.meta.url).href);
-				await new migration[name]().up({ query: (sql: string) => client.query(sql) });
+				await new migration[name]().up(scopedRunner);
 			}
 			await client.query('COMMIT');
 		} catch (error) {

@@ -17,8 +17,10 @@ type Json = Record<string, any>;
 describe('Mastodon gateway against real Misskey HTTP and streaming APIs', () => {
 	let alice: misskey.entities.SignupResponse;
 	let bob: misskey.entities.SignupResponse;
+	let carol: misskey.entities.SignupResponse;
 	let aliceToken: string;
 	let bobToken: string;
+	let carolToken: string;
 	const sockets: WebSocket[] = [];
 
 	async function request(path: string, token?: string, method = 'GET', body?: unknown, headers: Record<string, string> = {}) {
@@ -58,9 +60,11 @@ describe('Mastodon gateway against real Misskey HTTP and streaming APIs', () => 
 	beforeAll(async () => {
 		alice = await signup({ username: 'gateway_alice' });
 		bob = await signup({ username: 'gateway_bob' });
-		assert.ok(alice?.id); assert.ok(bob?.id);
+		carol = await signup({ username: 'gateway_carol' });
+		assert.ok(alice.id); assert.ok(bob.id); assert.ok(carol.id);
 		aliceToken = (await authorize(alice)).token;
 		bobToken = (await authorize(bob)).token;
+		carolToken = (await authorize(carol)).token;
 	});
 	afterEach(() => { for (const socket of sockets.splice(0)) socket.terminate(); });
 
@@ -275,6 +279,228 @@ describe('Mastodon gateway against real Misskey HTTP and streaming APIs', () => 
 		assert.equal((await request('/api/v1/accounts/verify_credentials', appToken.access_token)).status, 401);
 		await ok('/oauth/revoke', undefined, 'POST', { client_id: application.client_id, client_secret: application.client_secret, token: appToken.access_token });
 		assert.equal((await request('/api/v1/apps/verify_credentials', appToken.access_token)).status, 401);
+	});
+
+	test('handles DM conversations, streaming conversation events, sender echo, and force_login=true end-to-end', async () => {
+		const app = await ok('/api/v1/apps', undefined, 'POST', { client_name: 'OAuth Params', redirect_uris: 'gateway-test://oauth', scopes: 'read' });
+		assert.equal(app.client_secret_expires_at, 0);
+		assert.equal(typeof app.vapid_key, 'string');
+		const forceParams = new URLSearchParams({ client_id: app.client_id, response_type: 'code', redirect_uri: 'gateway-test://oauth', scope: 'read', force_login: 'true' });
+		const forceRes = await relativeFetch(`/oauth/authorize?${forceParams}`, { redirect: 'manual' });
+		assert.equal(forceRes.status, 302);
+		const forceLocation = forceRes.headers.get('location');
+		assert.ok(forceLocation);
+		assert.match(new URL(forceLocation).pathname, /^\/miauth\//u);
+		const invalidParams = new URLSearchParams({ client_id: app.client_id, response_type: 'code', redirect_uri: 'gateway-test://oauth', scope: 'read', force_login: 'maybe' });
+		assert.equal((await relativeFetch(`/oauth/authorize?${invalidParams}`, { redirect: 'manual' })).status, 400);
+
+		const collect = (socket: WebSocket): Json[] => {
+			const frames: Json[] = [];
+			socket.on('message', data => {
+				try { frames.push(JSON.parse(data.toString())); } catch { return; }
+			});
+			return frames;
+		};
+		const bobUserWs = new WebSocket(`ws://127.0.0.1:${port}/api/v1/streaming?access_token=${encodeURIComponent(bobToken)}&stream=user`);
+		const bobDirectWs = new WebSocket(`ws://127.0.0.1:${port}/api/v1/streaming?access_token=${encodeURIComponent(bobToken)}&stream=direct`);
+		const aliceUserWs = new WebSocket(`ws://127.0.0.1:${port}/api/v1/streaming?access_token=${encodeURIComponent(aliceToken)}&stream=user`);
+		sockets.push(bobUserWs, bobDirectWs, aliceUserWs);
+		const bobUserFrames = collect(bobUserWs);
+		const bobDirectFrames = collect(bobDirectWs);
+		const aliceUserFrames = collect(aliceUserWs);
+		await Promise.all([once(bobUserWs, 'open'), once(bobDirectWs, 'open'), once(aliceUserWs, 'open')]);
+		await new Promise(resolve => setTimeout(resolve, 200));
+
+		const dmText = 'gateway-e2e-dm-conversation';
+		const dm = await ok('/api/v1/statuses', aliceToken, 'POST', { status: `@gateway_bob ${dmText}`, visibility: 'direct' });
+		const waitConversation = async (frames: Json[], label: string) => {
+			for (let i = 0; i < 40; i++) {
+				const hit = frames.find(frame => frame.event === 'conversation' && JSON.parse(frame.payload).last_status?.id === dm.id);
+				if (hit) return JSON.parse(hit.payload) as Json;
+				await new Promise(resolve => setTimeout(resolve, 100));
+			}
+			throw new Error(`Timed out waiting for conversation frame on ${label}: ${JSON.stringify(frames)}`);
+		};
+		const [bobUserConv, bobDirectConv, aliceUserConv] = await Promise.all([
+			waitConversation(bobUserFrames, 'bob user'),
+			waitConversation(bobDirectFrames, 'bob direct'),
+			waitConversation(aliceUserFrames, 'alice user echo'),
+		]);
+		assert.equal(bobUserConv.id, dm.id);
+		assert.equal(bobUserConv.unread, true);
+		assert.equal(bobDirectConv.id, dm.id);
+		assert.equal(aliceUserConv.id, dm.id);
+		await new Promise(resolve => setTimeout(resolve, 150));
+		for (const frames of [bobUserFrames, bobDirectFrames, aliceUserFrames]) {
+			assert.equal(frames.some(frame => frame.event === 'update' && JSON.parse(frame.payload).id === dm.id), false);
+		}
+
+		const bobConvs = await ok('/api/v1/conversations', bobToken) as Json[];
+		const targetConv = bobConvs.find(item => item.last_status?.id === dm.id);
+		assert.ok(targetConv);
+		assert.equal(targetConv.unread, true);
+		const readConv = await ok(`/api/v1/conversations/${targetConv.id}/read`, bobToken, 'POST', {});
+		assert.equal(readConv.unread, false);
+		await ok(`/api/v1/conversations/${targetConv.id}`, bobToken, 'DELETE');
+		assert.equal(((await ok('/api/v1/conversations', bobToken)) as Json[]).some(item => item.id === targetConv.id), false);
+		const aliceConvs = await ok('/api/v1/conversations', aliceToken) as Json[];
+		assert.ok(aliceConvs.some(item => item.id === targetConv.id && item.unread === false));
+	});
+
+	test('backfills UserDetailed, unwraps reblog notifications, populates local emojis, and serves complete instance/list metadata', async () => {
+		await ok('/api/v1/accounts/update_credentials', carolToken, 'PATCH', { locked: true, display_name: 'Carol Locked' });
+		const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jzBkAAAAASUVORK5CYII=', 'base64');
+		const emojiForm = new FormData();
+		emojiForm.append('file', new Blob([png], { type: 'image/png' }), 'emoji.png');
+		const uploadedRes = await relativeFetch('/api/v2/media', { method: 'POST', headers: { authorization: `Bearer ${aliceToken}` }, body: emojiForm });
+		assert.equal(uploadedRes.status, 200, await uploadedRes.clone().text());
+		const uploaded = await uploadedRes.json() as Json;
+		const emojiAdded = await api('admin/emoji/add', { name: 'pari_e2e_cat', fileId: uploaded.id, category: 'E2E' }, alice);
+		assert.equal(emojiAdded.status, 200, JSON.stringify(emojiAdded.body));
+
+		await ok('/api/v1/accounts/update_credentials', aliceToken, 'PATCH', {
+			display_name: 'Alice :pari_e2e_cat:',
+			note: 'Bio :pari_e2e_cat:',
+		});
+		const emojiPost = await ok('/api/v1/statuses', aliceToken, 'POST', {
+			status: 'Emoji check :pari_e2e_cat:',
+			poll: { options: ['Yes :pari_e2e_cat:', 'No'], expires_in: 3600 },
+		});
+		assert.ok(emojiPost.emojis.some((e: Json) => e.shortcode === 'pari_e2e_cat'));
+		assert.ok(emojiPost.account.emojis.some((e: Json) => e.shortcode === 'pari_e2e_cat'));
+		assert.ok(emojiPost.poll.emojis.some((e: Json) => e.shortcode === 'pari_e2e_cat'));
+
+		await ok(`/api/v1/accounts/${bob.id}/follow`, aliceToken, 'POST', {});
+		await ok(`/api/v1/statuses/${emojiPost.id}/favourite`, bobToken, 'POST', {});
+		await ok(`/api/v1/statuses/${emojiPost.id}/reblog`, bobToken, 'POST', {});
+		await ok(`/api/v1/statuses/${emojiPost.id}`, aliceToken, 'PUT', { status: 'Edited emoji :pari_e2e_cat:', sensitive: true });
+		await ok(`/api/v1/accounts/${carol.id}/follow`, aliceToken, 'POST', {});
+
+		const assertDetailedAccount = (account: Json) => {
+			assert.notEqual(account.created_at, '1970-01-01T00:00:00.000Z');
+			assert.equal(typeof account.statuses_count, 'number');
+		};
+		const favBy = await ok(`/api/v1/statuses/${emojiPost.id}/favourited_by`, aliceToken) as Json[];
+		const bobFav = favBy.find(acc => acc.id === bob.id);
+		assert.ok(bobFav);
+		assertDetailedAccount(bobFav);
+
+		const requests = await ok('/api/v1/follow_requests', carolToken) as Json[];
+		const aliceReq = requests.find(acc => acc.id === alice.id);
+		assert.ok(aliceReq);
+		assertDetailedAccount(aliceReq);
+
+		const history = await ok(`/api/v1/statuses/${emojiPost.id}/history`, aliceToken) as Json[];
+		assert.ok(history.length >= 2);
+		for (const rev of history) {
+			assertDetailedAccount(rev.account);
+			assert.equal(rev.sensitive, true);
+		}
+
+		let reblogNotif: Json | undefined;
+		for (let i = 0; i < 30; i++) {
+			const notifs = await ok('/api/v1/notifications', aliceToken) as Json[];
+			reblogNotif = notifs.find(item => item.type === 'reblog' && item.status?.id === emojiPost.id);
+			if (reblogNotif) break;
+			await new Promise(resolve => setTimeout(resolve, 100));
+		}
+		assert.ok(reblogNotif);
+		assert.equal(reblogNotif.account.id, bob.id);
+		assertDetailedAccount(reblogNotif.account);
+		assert.equal(reblogNotif.status.id, emojiPost.id);
+		assert.equal(reblogNotif.status.reblog, null);
+
+		const v2Instance = await ok('/api/v2/instance');
+		assert.deepEqual(v2Instance.api_versions, { mastodon: 2 });
+		assert.equal(v2Instance.configuration.media_attachments.description_limit, 512);
+		assert.ok(v2Instance.configuration.media_attachments.supported_mime_types.includes('video/quicktime'));
+		assert.ok(v2Instance.configuration.media_attachments.supported_mime_types.includes('image/avif'));
+		assert.equal(typeof v2Instance.configuration.translation.enabled, 'boolean');
+		const transLangs = await ok('/api/v1/instance/translation_languages');
+		assert.equal(typeof transLangs, 'object');
+
+		const list = await ok('/api/v1/lists', aliceToken, 'POST', { title: 'LimitZero' });
+		await ok(`/api/v1/lists/${list.id}/accounts`, aliceToken, 'POST', { account_ids: [bob.id] });
+		const allListRes = await relativeFetch(`/api/v1/lists/${list.id}/accounts?limit=0`, { headers: { authorization: `Bearer ${aliceToken}` } });
+		assert.equal(allListRes.status, 200);
+		assert.equal(allListRes.headers.get('link'), null);
+		const allList = await allListRes.json() as Json[];
+		assert.ok(allList.some(acc => acc.id === bob.id));
+	});
+
+	test('supports grouped v2 notifications, multi-tag filters, self/inherited DMs, followed tags, exclusive lists, and strict scopes', async () => {
+		const carolId = carol.id;
+
+		const targetNote = await ok('/api/v1/statuses', aliceToken, 'POST', { status: 'Group notification target e2e' });
+		await ok(`/api/v1/statuses/${targetNote.id}/favourite`, bobToken, 'POST', {});
+		await ok(`/api/v1/statuses/${targetNote.id}/favourite`, carolToken, 'POST', {});
+		await ok(`/api/v1/statuses/${targetNote.id}/reblog`, bobToken, 'POST', {});
+		await ok(`/api/v1/statuses/${targetNote.id}/reblog`, carolToken, 'POST', {});
+
+		let favGroup: Json | undefined;
+		let reblogGroup: Json | undefined;
+		for (let i = 0; i < 30; i++) {
+			const v2 = await ok('/api/v2/notifications?grouped_types[]=favourite&grouped_types[]=reblog', aliceToken);
+			favGroup = v2.notification_groups.find((g: Json) => g.type === 'favourite' && g.status_id === targetNote.id && g.notifications_count >= 2);
+			reblogGroup = v2.notification_groups.find((g: Json) => g.type === 'reblog' && g.status_id === targetNote.id && g.notifications_count >= 2);
+			if (favGroup && reblogGroup) break;
+			await new Promise(resolve => setTimeout(resolve, 100));
+		}
+		assert.ok(favGroup && favGroup.group_key.startsWith('grouped-favourite-'));
+		assert.ok(favGroup.sample_account_ids.includes(bob.id) && favGroup.sample_account_ids.includes(carolId));
+		assert.ok(reblogGroup && reblogGroup.group_key.startsWith('grouped-reblog-'));
+		const favGroupAccounts = await ok(`/api/v2/notifications/${favGroup.group_key}/accounts`, aliceToken) as Json[];
+		assert.ok(favGroupAccounts.some(a => a.id === bob.id) && favGroupAccounts.some(a => a.id === carolId));
+
+		const tagA = await ok('/api/v1/statuses', aliceToken, 'POST', { status: 'Tag match A #e2etag_a #e2etag_req' });
+		const tagB = await ok('/api/v1/statuses', aliceToken, 'POST', { status: 'Tag match B #e2etag_b #e2etag_req' });
+		const tagSkip = await ok('/api/v1/statuses', aliceToken, 'POST', { status: 'Tag skip #e2etag_a #e2etag_req #e2etag_skip' });
+		const tagged = await ok('/api/v1/timelines/tag/e2etag_a?any[]=e2etag_b&all[]=e2etag_req&none[]=e2etag_skip', aliceToken) as Json[];
+		assert.ok(tagged.some(item => item.id === tagA.id));
+		assert.ok(tagged.some(item => item.id === tagB.id));
+		assert.equal(tagged.some(item => item.id === tagSkip.id), false);
+
+		const selfDm = await ok('/api/v1/statuses', aliceToken, 'POST', { status: 'E2E self note without recipients', visibility: 'direct' });
+		assert.equal(selfDm.visibility, 'direct');
+		const multiDm = await ok('/api/v1/statuses', aliceToken, 'POST', { status: '@gateway_bob @gateway_carol group DM root', visibility: 'direct' });
+		const inheritedReply = await ok('/api/v1/statuses', bobToken, 'POST', { status: 'Reply without explicit carol mention', in_reply_to_id: multiDm.id, visibility: 'direct' });
+		assert.equal((await ok(`/api/v1/statuses/${inheritedReply.id}`, carolToken)).id, inheritedReply.id);
+
+		const followedTag = await ok('/api/v1/tags/e2efollow/follow', aliceToken, 'POST', {});
+		assert.equal(followedTag.following, true);
+		assert.equal((await ok('/api/v1/tags/e2efollow', aliceToken)).following, true);
+		assert.ok(((await ok('/api/v1/followed_tags', aliceToken)) as Json[]).some(t => t.name.toLowerCase() === 'e2efollow'));
+		const unfollowedTag = await ok('/api/v1/tags/e2efollow/unfollow', aliceToken, 'POST', {});
+		assert.equal(unfollowedTag.following, false);
+
+		await ok(`/api/v1/accounts/${carolId}/follow`, bobToken, 'POST', {});
+		await ok(`/api/v1/follow_requests/${bob.id}/authorize`, carolToken, 'POST', {});
+		await ok(`/api/v1/accounts/${bob.id}/follow`, carolToken, 'POST', {});
+		const exclList = await ok('/api/v1/lists', bobToken, 'POST', { title: 'Exclusive', exclusive: true, replies_policy: 'followed' });
+		assert.equal(exclList.exclusive, true);
+		assert.equal(exclList.replies_policy, 'followed');
+		await ok(`/api/v1/lists/${exclList.id}/accounts`, bobToken, 'POST', { account_ids: [carolId] });
+		const carolPost = await ok('/api/v1/statuses', carolToken, 'POST', { status: 'Exclusive hidden from home timeline' });
+		assert.ok(((await ok(`/api/v1/timelines/list/${exclList.id}`, bobToken)) as Json[]).some(item => item.id === carolPost.id));
+		assert.equal(((await ok('/api/v1/timelines/home', bobToken)) as Json[]).some(item => item.id === carolPost.id), false);
+
+		const profileScoped = await authorize(alice, 'profile');
+		assert.equal((await ok('/api/v1/accounts/verify_credentials', profileScoped.token)).id, alice.id);
+		assert.equal((await request('/api/v1/preferences', profileScoped.token)).status, 403);
+		assert.equal((await request(`/api/v1/accounts/${bob.id}`, profileScoped.token)).status, 403);
+
+		const statusesOnly = await authorize(bob, 'read:statuses');
+		const listsOnly = await authorize(bob, 'read:lists');
+		const deniedListWs = new WebSocket(`ws://127.0.0.1:${port}/api/v1/streaming?access_token=${encodeURIComponent(statusesOnly.token)}&stream=list&list=${exclList.id}`);
+		sockets.push(deniedListWs);
+		deniedListWs.on('error', () => undefined);
+		const deniedCode = await new Promise<number>(resolve => {
+			deniedListWs.once('unexpected-response', (_req, res) => { res.resume(); resolve(res.statusCode ?? 0); });
+		});
+		assert.equal(deniedCode, 403);
+		const allowedListWs = new WebSocket(`ws://127.0.0.1:${port}/api/v1/streaming?access_token=${encodeURIComponent(listsOnly.token)}&stream=list&list=${exclList.id}`);
+		sockets.push(allowedListWs);
+		await once(allowedListWs, 'open');
 	});
 
 	test('restarts the embedded host with an active compatibility stream', async () => {

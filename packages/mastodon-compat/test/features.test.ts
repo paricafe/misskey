@@ -285,6 +285,12 @@ test('concurrent keyword edits keep both changes and commit a visible filter rev
 	assert.equal((await applyFilters(f.store, 'alice', { id: 'new', content: 'first second' }, 'home')).filtered[0].keyword_matches.length, 2);
 });
 
+test('profile scope does not authorize GET /api/v1/preferences', async t => {
+	const f = await fixture(t);
+	const profileToken = await f.token('alice', ['profile']);
+	assert.equal((await f.request('GET', '/api/v1/preferences', undefined, profileToken)).statusCode, 403);
+});
+
 
 test('conversation refresh replaces a removed latest note without losing its read state', async t => {
 	const f = await fixture(t);

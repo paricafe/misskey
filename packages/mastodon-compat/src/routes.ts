@@ -42,7 +42,7 @@ export class Routes {
 		this.app.route({ method, url, handler: async (request, reply) => {
 			const grant = await getAuthorization(request, this.deps.store);
 			if (!optional && (!grant || grant.kind !== 'user')) throw new HttpError(401, 'A user access token is required');
-			if (grant && scope && !(scope === 'read:accounts' && allowsScope(grant.scopes, 'profile'))) assertScope(grant.scopes, scope);
+			if (grant && scope && !(method === 'GET' && url === '/api/v1/accounts/verify_credentials' && allowsScope(grant.scopes, 'profile'))) assertScope(grant.scopes, scope);
 			const verified = grant?.nativeToken ? this.deps.native.call('ping', {}, grant.nativeToken, { ip: request.ip }) : undefined;
 			const run = () => handler({ request, reply, grant, userId: grant?.userId ?? '', query: request.query as Json, body: (request.body ?? {}) as Json, params: request.params as Json,
 				call: <T>(endpoint: string, body: Json = {}) => this.deps.native.call<T>(endpoint, body, grant?.nativeToken, { ip: request.ip, userAgent: request.headers['user-agent'] }),

@@ -253,6 +253,11 @@ test('PostgreSQL startup requires the native migration and never recreates a mis
 	const connectionString = await postgresFixture(t);
 	const pool = new Pool({ connectionString });
 	try {
+		const partialIndex = await pool.query(
+			`SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'mastodon_compat_entry' AND indexname = 'IDX_mastodon_compat_entry_expires_at'`,
+		);
+		assert.equal(partialIndex.rows.length, 1);
+		assert.match(String(partialIndex.rows[0].indexdef), /WHERE\s*\("expiresAt"\s+IS\s+NOT\s+NULL\)/iu);
 		const migration = await import(new URL('../../../backend/migration/1789183519130-MastodonCompatEntry.js', import.meta.url).href);
 		const queryRunner = { query: (sql: string) => pool.query(sql) };
 		await new migration.MastodonCompatEntry1789183519130().down(queryRunner);

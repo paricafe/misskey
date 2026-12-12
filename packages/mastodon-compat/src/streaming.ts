@@ -82,12 +82,12 @@ function subscription(input: Json): Subscription {
 async function authorizedGrant(store: StreamingDependencies['store'], token: string): Promise<UserGrant> {
 	const grant = await store.getGrant(token);
 	if (!grant || grant.kind !== 'user' || !identifier(grant.userId) || !grant.nativeToken) throw new StreamError(401, 'The access token is invalid');
-	if (!allowsScope(grant.scopes, 'read:statuses') && !allowsScope(grant.scopes, 'read:notifications')) throw new StreamError(403, 'A read scope is required');
+	if (!allowsScope(grant.scopes, 'read:statuses') && !allowsScope(grant.scopes, 'read:notifications') && !allowsScope(grant.scopes, 'read:lists')) throw new StreamError(403, 'A read scope is required');
 	return grant as UserGrant;
 }
 
 function authorizeSubscription(grant: UserGrant, target: Subscription): void {
-	const required = target.stream === 'user:notification' ? 'read:notifications' : 'read:statuses';
+	const required = target.stream === 'user:notification' ? 'read:notifications' : target.stream === 'list' ? 'read:lists' : 'read:statuses';
 	if (target.stream === 'user') {
 		if (allowsScope(grant.scopes, 'read:statuses') || allowsScope(grant.scopes, 'read:notifications')) return;
 	}
@@ -444,7 +444,7 @@ class StreamingSession {
 
 	private emit(grant: UserGrant, target: Subscription, event: string, payload?: Json | string): boolean {
 		if (this.ended || this.desiredSubscriptions.get(target.key) !== target || this.subscriptions.get(target.key) !== target || !this.sink.isOpen()) return false;
-		const required = event === 'notification' ? 'read:notifications' : 'read:statuses';
+		const required = event === 'notification' ? 'read:notifications' : target.stream === 'list' ? 'read:lists' : 'read:statuses';
 		if (event !== 'filters_changed' && !allowsScope(grant.scopes, required)) return false;
 		if (this.sink.isOverloaded()) { this.close(1013, 'The streaming client is too slow'); return false; }
 		this.sink.sendEvent(target, event, payload);
