@@ -5,8 +5,11 @@
 
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { Not, IsNull } from 'typeorm';
-import type { FollowingsRepository, FollowRequestsRepository, UsersRepository } from '@/models/_.js';
-import type { MiUser } from '@/models/User.js';
+import type { FollowingsRepository, UsersRepository } from '@/models/_.js';
+import Logger from '@/logger.js';
+import { runPostCommit } from '@/misc/post-commit.js';
+import { MiFollowRequest } from '@/models/social-models.js';
+import { MiUser } from '@/models/User.js';
 import { QueueService } from '@/core/QueueService.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { DI } from '@/di-symbols.js';
@@ -17,12 +20,13 @@ import { RelationshipJobData } from '@/queue/types.js';
 import { ModerationLogService } from '@/core/ModerationLogService.js';
 import { CacheService } from '@/core/CacheService.js';
 
+const logger = new Logger('user-suspend');
+
 @Injectable()
 export class UserSuspendService {
 	constructor(
 		@Inject(DI.usersRepository) private usersRepository: UsersRepository,
 		@Inject(DI.followingsRepository) private followingsRepository: FollowingsRepository,
-		@Inject(DI.followRequestsRepository) private followRequestsRepository: FollowRequestsRepository,
 		private userEntityService: UserEntityService,
 		private queueService: QueueService,
 		private globalEventService: GlobalEventService,
@@ -39,47 +43,49 @@ export class UserSuspendService {
 			where: [{ followerSharedInbox: Not(IsNull()) }, { followeeSharedInbox: Not(IsNull()) }],
 			select: { followerSharedInbox: true, followeeSharedInbox: true },
 		});
-		const inboxes = new Set<string>();
+		const inboxes = new Map<string, boolean>();
 		for (const f of followings) {
 			const inbox = f.followerSharedInbox ?? f.followeeSharedInbox;
-			if (inbox != null) inboxes.add(inbox);
+			if (inbox != null) inboxes.set(inbox, true);
 		}
-		for (const inbox of inboxes) this.queueService.deliver(user, content, inbox, true);
+		if (inboxes.size > 0) await this.queueService.deliverMany(user, content, inboxes);
 	}
 
 	@bindThis
 	public async suspend(user: MiUser, moderator: MiUser): Promise<void> {
-		await this.usersRepository.update(user.id, { isSuspended: true });
-		this.cacheService?.invalidateUserLocalCaches(user.id);
-		await this.globalEventService.publishInternalEvent('userChangeSuspendedState', { id: user.id, isSuspended: true });
-		this.moderationLogService.log(moderator, 'suspend', { userId: user.id, userUsername: user.username, userHost: user.host });
-		(async () => {
-			await this.postSuspend(user).catch(() => {});
-			await this.unFollowAll(user).catch(() => {});
-		})();
+		await this.changeSuspension(user, moderator, true);
 	}
 
 	@bindThis
 	public async unsuspend(user: MiUser, moderator: MiUser): Promise<void> {
-		await this.usersRepository.update(user.id, { isSuspended: false });
-		this.cacheService?.invalidateUserLocalCaches(user.id);
-		await this.globalEventService.publishInternalEvent('userChangeSuspendedState', { id: user.id, isSuspended: false });
-		this.moderationLogService.log(moderator, 'unsuspend', { userId: user.id, userUsername: user.username, userHost: user.host });
-		(async () => {
-			await this.postUnsuspend(user).catch(() => {});
-		})();
+		await this.changeSuspension(user, moderator, false);
 	}
 
-	@bindThis
-	private async postSuspend(user: { id: MiUser['id']; host: MiUser['host'] }): Promise<void> {
-		this.followRequestsRepository.delete({ followeeId: user.id });
-		this.followRequestsRepository.delete({ followerId: user.id });
-		await this.deliverStateChangeToSharedInboxes(user, false);
-	}
+	private async changeSuspension(user: MiUser, moderator: MiUser, isSuspended: boolean): Promise<void> {
+		const action = isSuspended ? 'suspend' : 'unsuspend';
+		const changed = await this.usersRepository.manager.transaction(async em => {
+			const result = await em.update(MiUser, { id: user.id, isSuspended: !isSuspended }, { isSuspended });
+			if (result.affected !== 1) return false;
+			if (isSuspended) {
+				await em.delete(MiFollowRequest, [{ followeeId: user.id }, { followerId: user.id }]);
+			}
+			await this.moderationLogService.log(moderator, action, {
+				userId: user.id, userUsername: user.username, userHost: user.host,
+			}, em);
+			return true;
+		});
+		if (!changed) return;
 
-	@bindThis
-	private async postUnsuspend(user: MiUser): Promise<void> {
-		await this.deliverStateChangeToSharedInboxes(user, true);
+		const state = { id: user.id, isSuspended };
+		const label = `${action} ${user.id}`;
+		await Promise.all([
+			runPostCommit(logger, `${label} local cache`, () => this.cacheService?.invalidateUserLocalCaches(user.id)),
+			runPostCommit(logger, `${label} internal event`,
+				() => this.globalEventService.publishInternalEvent('userChangeSuspendedState', state),
+				() => this.usersRepository.manager.transaction(em => em.existsBy(MiUser, state))),
+			runPostCommit(logger, `${label} shared inboxes`, () => this.deliverStateChangeToSharedInboxes(user, !isSuspended)),
+			isSuspended && runPostCommit(logger, `${label} unfollow`, () => this.unFollowAll(user)),
+		]);
 	}
 
 	@bindThis
@@ -89,6 +95,6 @@ export class UserSuspendService {
 		for (const f of followings) {
 			if (f.followeeId && f.followerId) jobs.push({ from: { id: f.followerId }, to: { id: f.followeeId }, silent: true });
 		}
-		this.queueService.createUnfollowJob(jobs);
+		if (jobs.length > 0) await this.queueService.createUnfollowJob(jobs);
 	}
 }

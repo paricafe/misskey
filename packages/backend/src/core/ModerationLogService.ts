@@ -4,6 +4,8 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
+import type { EntityManager } from 'typeorm';
+import { MiModerationLog } from '@/models/moderation-models.js';
 import { DI } from '@/di-symbols.js';
 import type { ModerationLogsRepository } from '@/models/_.js';
 import type { MiUser } from '@/models/User.js';
@@ -23,8 +25,9 @@ export class ModerationLogService {
 	}
 
 	@bindThis
-	public async log<T extends typeof moderationLogTypes[number]>(moderator: { id: MiUser['id'] }, type: T, info?: ModerationLogPayloads[T]) {
-		await this.moderationLogsRepository.insert({
+	public async log<T extends typeof moderationLogTypes[number]>(moderator: { id: MiUser['id'] }, type: T, info?: ModerationLogPayloads[T], manager?: EntityManager) {
+		const logs = manager?.getRepository(MiModerationLog) ?? this.moderationLogsRepository;
+		await logs.insert({
 			id: this.idService.gen(),
 			userId: moderator.id,
 			type: type,
