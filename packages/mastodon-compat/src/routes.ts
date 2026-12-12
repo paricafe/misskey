@@ -180,6 +180,49 @@ export class Routes {
 		const rows = await context.call<Json[]>(endpoint, { ...pagination(context.query, limit, maximum), ...body });
 		return pageRows(rows, context.query, item => string(item.id), limit, maximum);
 	}
+	async scanTimelinePages(
+		context: RequestContext,
+		endpoint: string,
+		baseParams: Json,
+		matches: (note: Json) => boolean,
+		maxPages = 5,
+		defaultLimit = 20,
+	): Promise<{ scanned: Json[]; matched: Json[] }> {
+		const targetLimit = integer(context.query.limit, defaultLimit, 1, 80);
+		const forwardOnly = Boolean(context.query.min_id);
+		let cursorQuery: Json = { ...context.query };
+		const scanned: Json[] = [];
+		const matched: Json[] = [];
+		const seenIds = new Set<string>();
+		for (let page = 0; page < maxPages && matched.length < targetLimit; page++) {
+			const batchSize = Math.min(80, Math.max(targetLimit - matched.length, 40));
+			const rows = await context.call<Json[]>(endpoint, {
+				...pagination({ ...cursorQuery, limit: batchSize }, batchSize, 80),
+				...baseParams,
+			});
+			if (!rows.length) break;
+			const ordered = pageRows(rows, { ...cursorQuery, limit: batchSize }, item => string(item.id), batchSize, 80);
+			if (!ordered.length) break;
+			const stream = forwardOnly ? [...ordered].reverse() : ordered;
+			for (const item of stream) {
+				const itemId = string(item.id);
+				if (seenIds.has(itemId)) continue;
+				seenIds.add(itemId);
+				scanned.push(item);
+				if (matches(item)) {
+					matched.push(item);
+					if (matched.length >= targetLimit) break;
+				}
+			}
+			if (matched.length >= targetLimit || rows.length < batchSize) break;
+			const boundary = string(stream.at(-1)!.id);
+			const previousBoundary = forwardOnly ? string(cursorQuery.min_id) : string(cursorQuery.max_id);
+			if (previousBoundary && (forwardOnly ? compareIds(boundary, previousBoundary) <= 0 : compareIds(boundary, previousBoundary) >= 0)) break;
+			cursorQuery = forwardOnly ? { ...cursorQuery, min_id: boundary } : { ...cursorQuery, max_id: boundary };
+		}
+		matched.sort((a, b) => compareIds(string(b.id), string(a.id)));
+		return { scanned, matched };
+	}
 	private cachedRead(context: RequestContext, endpoint: string, body: Json): Promise<Json> {
 		let cache = this.readCache.get(context);
 		if (!cache) { cache = new Map(); this.readCache.set(context, cache); }
@@ -198,6 +241,19 @@ export class Routes {
 		return { ...relation, note: relation.note || legacyNote || '' };
 	}
 }
+
+export const normalizeSingleTag = (raw: unknown): { name: string; key: string } => {
+	const cleaned = string(raw).trim().replace(/^#/u, '');
+	if (!cleaned || cleaned.length > 128 || /[\s/]/u.test(cleaned)) throw new HttpError(422, 'Invalid hashtag');
+	return { name: cleaned, key: cleaned.normalize('NFKC').toLowerCase() };
+};
+
+const normalizeTagList = (raw: unknown): string[] => {
+	if (raw === undefined) return [];
+	const entries = strings(raw);
+	if (entries.length > 20) throw new HttpError(422, 'Too many tag filters');
+	return [...new Set(entries.map(item => normalizeSingleTag(item).key))];
+};
 
 const DEEPL_LANGUAGES = [
 	'ar', 'bg', 'cs', 'da', 'de', 'el', 'en', 'es', 'et', 'fi',
@@ -391,15 +447,58 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 	for (const [action, endpoint] of [['authorize', 'accept'], ['reject', 'reject']]) add('POST', `/api/v1/follow_requests/:id/${action}`, 'write:follows', async c => { await c.call(`following/requests/${endpoint}`, { userId: c.params.id }); return routes.relationship(c); });
 	for (const [path, endpoint, scope, field] of [['blocks', 'blocking/list', 'blocks', 'blockee'], ['mutes', 'mute/list', 'mutes', 'mutee']]) add('GET', `/api/v1/${path}`, `read:${scope}`, async c => { const rows = await routes.readPage(c, endpoint); return routes.page(c, rows, await routes.accountList(rows.map(row => row[field]), c)); });
 
-	for (const [path, endpoint, scope] of [['home', 'notes/timeline', 'statuses'], ['public', 'notes/global-timeline', 'statuses'], ['tag/:tag', 'notes/search-by-tag', 'statuses'], ['list/:id', 'notes/user-list-timeline', 'lists']]) {
+	for (const [path, endpoint, scope] of [['home', 'notes/timeline', 'statuses'], ['list/:id', 'notes/user-list-timeline', 'lists']]) {
 		add('GET', `/api/v1/timelines/${path}`, `read:${scope}`, async c => {
-			const parameters = { ...(path.startsWith('tag') ? { tag: c.params.tag, localHostOnly: boolean(c.query.local), publicOnly: true } : {}), ...(path.startsWith('list') ? { listId: c.params.id } : {}), withFiles: boolean(c.query.only_media) };
-			const selected = path === 'public' && boolean(c.query.local) ? 'notes/local-timeline' : endpoint;
-			const notes = await routes.readPage(c, selected, parameters);
-			const filtered = notes.filter(note => (!path.startsWith('tag') || note.visibility === 'public') && (!boolean(c.query.remote) || note.user?.host) && (!boolean(c.query.only_media) || array(note.files).length));
+			const onlyMedia = boolean(c.query.only_media);
+			const parameters = { ...(path.startsWith('list') ? { listId: c.params.id } : {}), withFiles: onlyMedia };
+			const notes = await routes.readPage(c, endpoint, parameters);
+			const filtered = notes.filter(note => (!boolean(c.query.remote) || note.user?.host) && (!onlyMedia || array(note.files).length));
 			return routes.page(c, notes, await routes.statuses(filtered, c));
-		}, path === 'public' || path.startsWith('tag'));
+		});
 	}
+	add('GET', '/api/v1/timelines/public', 'read:statuses', async c => {
+		const local = boolean(c.query.local);
+		const remote = boolean(c.query.remote);
+		const onlyMedia = boolean(c.query.only_media);
+		if (local && remote) return [];
+		const endpoint = local ? 'notes/local-timeline' : 'notes/global-timeline';
+		const matches = (note: Json) => (!remote || Boolean(note.user?.host)) && (!onlyMedia || array(note.files).length > 0);
+		if (remote) {
+			const { scanned, matched } = await routes.scanTimelinePages(c, endpoint, { withFiles: onlyMedia }, matches);
+			return routes.page(c, scanned, await routes.statuses(matched, c));
+		}
+		const notes = await routes.readPage(c, endpoint, { withFiles: onlyMedia });
+		return routes.page(c, notes, await routes.statuses(notes.filter(matches), c));
+	}, true);
+	add('GET', '/api/v1/timelines/tag/:tag', 'read:statuses', async c => {
+		const local = boolean(c.query.local);
+		const remote = boolean(c.query.remote);
+		const onlyMedia = boolean(c.query.only_media);
+		const primary = normalizeSingleTag(c.params.tag);
+		const anyTags = normalizeTagList(c.query.any ?? c.query['any[]']);
+		const allTags = normalizeTagList(c.query.all ?? c.query['all[]']);
+		const noneTags = normalizeTagList(c.query.none ?? c.query['none[]']);
+		if (local && remote) return [];
+		const noneSet = new Set(noneTags);
+		const queryParams: Json = anyTags.length === 0 && allTags.length === 0
+			? { tag: c.params.tag, localHostOnly: local, publicOnly: true, withFiles: onlyMedia }
+			: {
+				query: [...new Set([primary.key, ...anyTags])].map(branch => [...new Set([branch, ...allTags])]),
+				localHostOnly: local,
+				publicOnly: true,
+				withFiles: onlyMedia,
+			};
+		const matches = (note: Json) => note.visibility === 'public'
+			&& (!remote || Boolean(note.user?.host))
+			&& (!onlyMedia || array(note.files).length > 0)
+			&& (noneSet.size === 0 || !array(note.tags).some((value: unknown) => typeof value === 'string' && noneSet.has(value.normalize('NFKC').toLowerCase())));
+		if (remote || noneSet.size > 0) {
+			const { scanned, matched } = await routes.scanTimelinePages(c, 'notes/search-by-tag', queryParams, matches);
+			return routes.page(c, scanned, await routes.statuses(matched, c));
+		}
+		const notes = await routes.readPage(c, 'notes/search-by-tag', queryParams);
+		return routes.page(c, notes, await routes.statuses(notes.filter(matches), c));
+	}, true);
 	add('GET', '/api/v1/statuses', 'read:statuses', async c => {
 		const ids = [...new Set(strings(c.query.id))];
 		if (ids.length > 100) throw new HttpError(422, 'Too many status IDs');

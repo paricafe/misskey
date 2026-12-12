@@ -68,7 +68,7 @@ type NativeSession = {
 	channels: Map<string, { name: string; params: Json }>;
 };
 
-async function fixture() {
+async function fixture(options: { heartbeatMs?: number } = {}) {
 	const store = new CompatStore(':memory:');
 	const { client } = await store.createClient({ name: 'Streaming test', redirectUris: ['https://client.example/callback'], scopes: ['read', 'write'] });
 	const grant = (scopes = ['read'], userId = alice.id, nativeToken = 'native-alice') => store.createGrant({ clientId: client.id, kind: 'user', userId, nativeToken, scopes });
@@ -96,6 +96,7 @@ async function fixture() {
 			}
 			let result: unknown;
 			if (endpoint === 'i') result = alice;
+			else if (endpoint === 'ping') result = { pong: 1 };
 			else if (endpoint === 'notes/show') result = notes.get(body.noteId);
 			else if (endpoint === 'notes/state') result = notes.has(body.noteId) ? states.get(body.noteId) ?? { isFavorited: false, isMutedThread: false } : undefined;
 			else if (endpoint === 'users/lists/show') result = body.listId === 'foreign' ? undefined : { id: body.listId, userId: alice.id };
@@ -137,7 +138,7 @@ async function fixture() {
 	await once(nativeServer, 'listening');
 	const nativeUrl = `http://127.0.0.1:${(nativeServer.address() as AddressInfo).port}`;
 	const gateway = createServer((_request, response) => { response.statusCode = 404; response.end(); });
-	const bridge = attachStreaming(gateway, { native: new NativeClient({ baseUrl: nativeUrl, publicUrl: 'https://social.example' }), entities: new EntityConverter('https://social.example'), store, publicUrl: 'https://social.example' });
+	const bridge = attachStreaming(gateway, { native: new NativeClient({ baseUrl: nativeUrl, publicUrl: 'https://social.example' }), entities: new EntityConverter('https://social.example'), store, publicUrl: 'https://social.example', ...(options.heartbeatMs !== undefined ? { heartbeatMs: options.heartbeatMs } : {}) });
 	gateway.listen(0, '127.0.0.1');
 	await once(gateway, 'listening');
 	const gatewayUrl = `ws://127.0.0.1:${(gateway.address() as AddressInfo).port}/api/v1/streaming`;
@@ -797,4 +798,24 @@ test('streaming updates and renote notifications backfill UserDetailed accounts 
 	assert.equal(notifPayload.account.followers_count, 88);
 	assert.equal(notifPayload.status.id, 'orig-1');
 	assert.equal(notifPayload.status.content, '<p>Original post</p>');
+});
+
+test('heartbeat validates sessions with lightweight ping instead of i and closes with 1008 on 401/403', async t => {
+	const f = await fixture({ heartbeatMs: 40 });
+	t.after(() => f.close());
+	const c = await f.connect({ stream: 'public' });
+	const initialICount = f.calls.filter(call => call.endpoint === 'i').length;
+	assert.equal(initialICount, 1);
+
+	const started = Date.now();
+	while (f.calls.filter(call => call.endpoint === 'ping').length < 2 && Date.now() - started < 1500) {
+		await new Promise(resolve => setTimeout(resolve, 15));
+	}
+	assert.ok(f.calls.filter(call => call.endpoint === 'ping').length >= 2);
+	assert.equal(f.calls.filter(call => call.endpoint === 'i').length, initialICount);
+
+	const closed = once(c.socket, 'close') as Promise<[number, Buffer]>;
+	f.revokeNative();
+	const [code] = await closed;
+	assert.equal(code, 1008);
 });

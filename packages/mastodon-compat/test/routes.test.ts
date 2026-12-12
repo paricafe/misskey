@@ -1180,3 +1180,54 @@ test('GET /api/v1/lists/:id/accounts?limit=0 fetches all members in batches with
 	const invalid = await f.request('GET', '/api/v1/lists/list-all/accounts?limit=-1');
 	assert.equal(invalid.statusCode, 422);
 });
+
+test('timelines/public?remote=true scans across local-only pages and rejects local+remote intersection cleanly', async t => {
+	const remoteUser = user('bob', { host: 'remote.example' });
+	const f = await fixture(t);
+	for (let index = 0; index < 45; index++) {
+		const id = String(2000 - index);
+		f.notes.push(index >= 40 ? note(id, { userId: 'bob', user: remoteUser }) : note(id));
+	}
+	const combined = await f.request('GET', '/api/v1/timelines/public?local=true&remote=true');
+	assert.equal(combined.statusCode, 200);
+	assert.deepEqual(combined.json(), []);
+
+	const remote = await f.request('GET', '/api/v1/timelines/public?remote=true&limit=3');
+	assert.equal(remote.statusCode, 200, remote.body);
+	assert.deepEqual(remote.json().map((item: Json) => item.id), ['1960', '1959', '1958']);
+	assert.equal(f.calls.filter(call => call.endpoint === 'notes/global-timeline').length, 2);
+	assert.match(String(remote.headers.link), /rel="next"/u);
+});
+
+test('timelines/tag/:tag supports any[], all[], and none[] with DNF query and cross-page exclusion', async t => {
+	const searchCalls: Json[] = [];
+	const rows = Array.from({ length: 45 }, (_, index) => {
+		const id = String(3000 - index);
+		return index < 42
+			? note(id, { tags: ['cats', 'news', 'spoiler'] })
+			: note(id, { tags: ['cats', 'news'] });
+	});
+	const f = await fixture(t, { handler: async (endpoint, body) => {
+		if (endpoint !== 'notes/search-by-tag') return;
+		searchCalls.push(body);
+		const filtered = rows
+			.filter(row => (!body.untilId || compareIds(row.id, body.untilId) < 0) && (!body.sinceId || compareIds(row.id, body.sinceId) > 0))
+			.filter(row => {
+				if (Array.isArray(body.query)) {
+					return body.query.some((andGroup: string[]) => andGroup.every(tName => row.tags.includes(tName)));
+				}
+				return !body.tag || row.tags.includes(String(body.tag).toLowerCase());
+			})
+			.sort((a, b) => compareIds(b.id, a.id))
+			.slice(0, body.limit ?? 20);
+		return response(filtered);
+	} });
+	const res = await f.request('GET', '/api/v1/timelines/tag/Cats?any[]=dogs&all[]=news&none[]=%23spoiler&limit=2');
+	assert.equal(res.statusCode, 200, res.body);
+	assert.deepEqual(res.json().map((item: Json) => item.id), ['2958', '2957']);
+	assert.deepEqual(searchCalls[0].query, [['cats', 'news'], ['dogs', 'news']]);
+	assert.equal(searchCalls.length, 2);
+
+	const invalid = await f.request('GET', '/api/v1/timelines/tag/cats?none[]=bad%20tag');
+	assert.equal(invalid.statusCode, 422);
+});

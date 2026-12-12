@@ -25,6 +25,7 @@ export interface StreamingDependencies {
 	store: CompatStore;
 	publicUrl: string;
 	localEmojis?: LocalEmojiCache;
+	heartbeatMs?: number;
 }
 
 type UserGrant = Grant & { kind: 'user'; userId: string; nativeToken: string };
@@ -246,12 +247,11 @@ class StreamingSession {
 				this.enqueue(() => Promise.resolve());
 				this.alive = this.sink.ping();
 				if (this.upstream.readyState === WebSocket.OPEN) this.upstream.ping();
-				const user = await this.native<Json>('i');
-				if (user.id !== this.grant.userId || user.isSuspended === true || user.isDeleted === true) this.close(1008, 'The access token is invalid');
+				await this.native('ping');
 			})().catch(error => {
 				if (error instanceof NativeError && (error.status === 401 || error.status === 403)) this.close(1008, 'The native authorization is unavailable');
 			}).finally(() => { this.validating = false; });
-		}, HEARTBEAT_MS);
+		}, deps.heartbeatMs ?? HEARTBEAT_MS);
 		this.heartbeat.unref();
 	}
 
