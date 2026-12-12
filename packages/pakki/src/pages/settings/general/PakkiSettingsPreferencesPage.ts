@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { h } from '../../../shell/h.js';
+import { Fragment, h } from '../../../shell/h.js';
 import {
 	useOptionalPakkiSettingsBridge,
 	usePakkiPref,
@@ -22,7 +22,6 @@ import {
 import {
 	PakkiButton,
 	PakkiFolder,
-	PakkiFormLink,
 	PakkiFormSection,
 	PakkiFormSlot,
 	PakkiInfo,
@@ -34,11 +33,7 @@ import {
 import { PakkiSearchMarker } from '../shell/PakkiSearchMarker.js';
 import styles from './pakki-settings-general.module.scss';
 import type { PakkiSelectItem } from '../../../ui/index.js';
-import type { ReactNode } from 'react';
-
-export type PakkiSettingsPreferencesPageProps = {
-	onNavigate?: (path: string) => void;
-};
+import type { ReactElement, ReactNode } from 'react';
 
 type DataSaverState = {
 	media: boolean;
@@ -64,111 +59,49 @@ const EMOJI_INDEX_LANGS: readonly { lang: EmojiIndexLang; label: string }[] = [
 	{ lang: 'en-US', label: 'English' },
 ];
 
-function useIsPrefLocked(prefKey: string): boolean {
+export function usePreferenceVisibility() {
 	const bridge = useOptionalPakkiSettingsBridge();
-	return isPakkiLockedPrefKey(prefKey) || Boolean(bridge?.prefs.isLocked(prefKey));
+	return (prefKey: string) => !isPakkiLockedPrefKey(prefKey) && !bridge?.prefs.isLocked(prefKey);
 }
 
-function PrefWrapper({
-	prefKey,
-	children,
-}: {
-	prefKey: string;
-	children: (state: { isLocked: boolean }) => ReactNode;
-}) {
-	const isLocked = useIsPrefLocked(prefKey);
-
-	return h(
-		'div',
-		{
-			'data-pakki-pref-key': prefKey,
-			'data-pakki-locked': isLocked ? 'true' : undefined,
-		},
-		h(
-			PakkiPreferenceContainer,
-			{ prefKey },
-			children({ isLocked }),
-		),
-	);
+function preferenceRows(visible: (key: string) => boolean, ...rows: ReactElement<{ prefKey: string }>[]) {
+	return rows.filter(row => visible(row.props.prefKey)).map(row => {
+		const { prefKey } = row.props;
+		return h(PakkiSearchMarker, { key: prefKey, markerId: prefKey },
+			h('div', { 'data-pakki-pref-key': prefKey },
+				h(PakkiPreferenceContainer, { prefKey }, row),
+			),
+		);
+	});
 }
 
-function PrefSwitchRow({
-	prefKey,
-	defaultValue = false,
-	invert = false,
-	label,
-	caption,
-	keywords,
-}: {
+function PrefSwitchRow({ prefKey, defaultValue, label, caption }: {
 	prefKey: string;
-	defaultValue?: boolean;
-	invert?: boolean;
+	defaultValue: boolean;
 	label: ReactNode;
 	caption?: ReactNode;
-	keywords?: readonly string[];
 }) {
 	const [value, setValue] = usePakkiPref<boolean | undefined>(prefKey, defaultValue);
-	const raw = value === undefined ? defaultValue : Boolean(value);
-	const checked = invert ? !raw : raw;
-
-	return h(
-		PakkiSearchMarker,
-		{ keywords: keywords ? [...keywords, prefKey] : [prefKey] },
-		h(PrefWrapper, {
-			prefKey,
-			children: ({ isLocked }) =>
-				h(
-					PakkiSwitch,
-					{
-						checked,
-						disabled: isLocked,
-						onChange: (next) => {
-							if (!isLocked) setValue(invert ? !next : next);
-						},
-						caption,
-					},
-					label,
-				),
-		}),
-	);
+	return h(PakkiSwitch, {
+		checked: value ?? defaultValue,
+		onChange: setValue,
+		caption,
+	}, label);
 }
 
-function PrefSelectRow<T extends string | null>({
-	prefKey,
-	defaultValue,
-	label,
-	caption,
-	items,
-	keywords,
-}: {
+function PrefSelectRow<T extends string>({ prefKey, defaultValue, label, items }: {
 	prefKey: string;
 	defaultValue: T;
 	label: ReactNode;
-	caption?: ReactNode;
 	items: readonly PakkiSelectItem<T>[];
-	keywords?: readonly string[];
 }) {
 	const [value, setValue] = usePakkiPref<T | undefined>(prefKey, defaultValue);
-	const resolvedValue = value === undefined ? defaultValue : value;
-
-	return h(
-		PakkiSearchMarker,
-		{ keywords: keywords ? [...keywords, prefKey] : [prefKey] },
-		h(PrefWrapper, {
-			prefKey,
-			children: ({ isLocked }) =>
-				h(PakkiSelect<T>, {
-					value: resolvedValue,
-					items: [...items],
-					disabled: isLocked,
-					onChange: (next) => {
-						if (!isLocked) setValue(next);
-					},
-					label,
-					caption,
-				}),
-		}),
-	);
+	return h(PakkiSelect<T>, {
+		value: value ?? defaultValue,
+		items,
+		onChange: setValue,
+		label,
+	});
 }
 
 function PrefNumberRow({
@@ -178,7 +111,6 @@ function PrefNumberRow({
 	caption,
 	min,
 	max,
-	keywords,
 }: {
 	prefKey: string;
 	defaultValue: number;
@@ -186,7 +118,6 @@ function PrefNumberRow({
 	caption?: ReactNode;
 	min?: number;
 	max?: number;
-	keywords?: readonly string[];
 }) {
 	const [value, setValue] = usePakkiPref<number | undefined>(prefKey, defaultValue);
 	const resolvedValue =
@@ -197,33 +128,20 @@ function PrefNumberRow({
 		setDraft(resolvedValue);
 	}, [resolvedValue]);
 
-	return h(
-		PakkiSearchMarker,
-		{ keywords: keywords ? [...keywords, prefKey] : [prefKey] },
-		h(PrefWrapper, {
-			prefKey,
-			children: ({ isLocked }) =>
-				h(PakkiInput, {
-					value: draft,
-					type: 'number',
-					min,
-					max,
-					disabled: isLocked,
-					label,
-					caption,
-					onChange: (next) => {
-						const parsed = Number(next);
-						setDraft(Number.isFinite(parsed) ? parsed : 0);
-						if (isLocked || !Number.isFinite(parsed)) return;
-						const clamped = Math.max(
-							min ?? -Infinity,
-							Math.min(max ?? Infinity, Math.round(parsed)),
-						);
-						setValue(clamped);
-					},
-				}),
-		}),
-	);
+	return h(PakkiInput, {
+		value: draft,
+		type: 'number',
+		min,
+		max,
+		label,
+		caption,
+		onChange: (next) => {
+			const parsed = Number(next);
+			setDraft(Number.isFinite(parsed) ? parsed : 0);
+			if (!Number.isFinite(parsed)) return;
+			setValue(Math.max(min ?? -Infinity, Math.min(max ?? Infinity, Math.round(parsed))));
+		},
+	});
 }
 
 function DataSaverSwitch({
@@ -236,7 +154,6 @@ function DataSaverSwitch({
 	caption?: ReactNode;
 }) {
 	const [dataSaver, setDataSaver] = usePakkiPref<DataSaverState>('dataSaver', DEFAULT_DATA_SAVER);
-	const isLocked = useIsPrefLocked('dataSaver');
 	const current = { ...DEFAULT_DATA_SAVER, ...(dataSaver ?? {}) };
 
 	return h(
@@ -246,10 +163,8 @@ function DataSaverSwitch({
 			PakkiSwitch,
 			{
 				checked: Boolean(current[field]),
-				disabled: isLocked,
 				caption,
 				onChange: (next) => {
-					if (isLocked) return;
 					setDataSaver({
 						...current,
 						[field]: next,
@@ -261,11 +176,90 @@ function DataSaverSwitch({
 	);
 }
 
-export function PakkiSettingsPreferencesPage({
-	onNavigate,
-}: PakkiSettingsPreferencesPageProps) {
-	const bridge = useOptionalPakkiSettingsBridge();
+export function PakkiSettingsDisplayOptions() {
+	const visible = usePreferenceVisibility();
 	const [emojiStyle] = usePakkiPref<string>('emojiStyle', 'twemoji');
+	const emojiStyleItems: PakkiSelectItem<'native' | 'twemoji' | 'fluent'>[] = [
+		{ label: pakkiI18n.ts.native, value: 'native' },
+		{ label: 'Twemoji', value: 'twemoji' },
+		{ label: 'Fluent Emoji', value: 'fluent' },
+	];
+
+	const reactionSizeItems: PakkiSelectItem<'small' | 'medium' | 'large'>[] = [
+		{ label: pakkiI18n.ts.small, value: 'small' },
+		{ label: pakkiI18n.ts.medium, value: 'medium' },
+		{ label: pakkiI18n.ts.large, value: 'large' },
+	];
+
+	const displayRows = preferenceRows(visible,
+		h(PrefSwitchRow, {
+			prefKey: 'disableShowingAnimatedImages',
+			defaultValue: false,
+			label: pakkiI18n.ts.disableShowingAnimatedImages,
+			caption: pakkiI18n.ts.disableShowingAnimatedImages_caption,
+		}),
+		h(PrefSwitchRow, {
+			prefKey: 'animatedMfm',
+			defaultValue: true,
+			label: pakkiI18n.ts.enableAnimatedMfm,
+		}),
+		h(PrefSwitchRow, {
+			prefKey: 'useBlurEffect',
+			defaultValue: true,
+			label: pakkiI18n.ts.useBlurEffect,
+		}),
+		h(PrefSwitchRow, {
+			prefKey: 'useBlurEffectForModal',
+			defaultValue: true,
+			label: pakkiI18n.ts.useBlurEffectForModal,
+		}),
+	);
+	const emojiRows = preferenceRows(visible,
+		h(PrefSelectRow, {
+			prefKey: 'reactionsDisplaySize',
+			defaultValue: 'medium',
+			label: pakkiI18n.ts.reactionsDisplaySize,
+			items: reactionSizeItems,
+		}),
+		h(PrefSwitchRow, {
+			prefKey: 'limitWidthOfReaction',
+			defaultValue: false,
+			label: pakkiI18n.ts.limitWidthOfReaction,
+		}),
+		h(PrefSelectRow, {
+			prefKey: 'emojiStyle',
+			defaultValue: 'twemoji',
+			label: pakkiI18n.ts.emojiStyle,
+			items: emojiStyleItems,
+		}),
+	);
+
+	return h(Fragment, null,
+		displayRows.length > 0 && h(PakkiSearchMarker, { markerId: 'display' },
+			h(PakkiFormSection, { label: pakkiI18n.ts.display },
+				h('div', { className: styles.sectionContent }, displayRows),
+			),
+		),
+		emojiRows.length > 0 && h(PakkiSearchMarker, { markerId: 'emoji-style' },
+			h(PakkiFormSection, { label: pakkiI18n.ts.emoji },
+				h('div', { className: styles.sectionContent },
+					emojiRows,
+					visible('emojiStyle') && h(PakkiFormSlot, { label: pakkiI18n.ts.preview },
+						h(PakkiMfmProvider, { value: { emojiStyle: emojiStyle || 'twemoji' } },
+							h('div', { className: styles.emojiPreviewRow, 'data-pakki-emoji-style': emojiStyle },
+								h(PakkiMfm, { text: '👍 ❤️ 😆 🤔 🎉' }),
+							),
+						),
+					),
+				),
+			),
+		),
+	);
+}
+
+export function PakkiSettingsPreferencesPage() {
+	const bridge = useOptionalPakkiSettingsBridge();
+	const visible = usePreferenceVisibility();
 	const [additionalIndexes] = usePakkiStoreValue<Record<string, unknown>>(
 		'additionalUnicodeEmojiIndexes',
 		{},
@@ -289,38 +283,6 @@ export function PakkiSettingsPreferencesPage({
 		[bridge],
 	);
 
-	const deviceItems: PakkiSelectItem<'auto' | 'desktop' | 'tablet' | 'smartphone'>[] = [
-		{ label: pakkiI18n.ts.auto, value: 'auto' },
-		{ label: pakkiI18n.ts.desktop, value: 'desktop' },
-		{ label: pakkiI18n.ts.tablet, value: 'tablet' },
-		{ label: pakkiI18n.ts.smartphone, value: 'smartphone' },
-	];
-
-	const emojiStyleItems: PakkiSelectItem<'native' | 'twemoji' | 'fluent'>[] = [
-		{ label: pakkiI18n.ts.native, value: 'native' },
-		{ label: 'Twemoji', value: 'twemoji' },
-		{ label: 'Fluent Emoji', value: 'fluent' },
-	];
-
-	const fontSizeItems: PakkiSelectItem<'0.9' | '1' | '1.1' | '1.2'>[] = [
-		{ label: pakkiI18n.ts.small, value: '0.9' },
-		{ label: pakkiI18n.ts.medium, value: '1' },
-		{ label: pakkiI18n.ts.large, value: '1.1' },
-		{ label: `${pakkiI18n.ts.large}+`, value: '1.2' },
-	];
-
-	const instanceTickerItems: PakkiSelectItem<'none' | 'remote' | 'always'>[] = [
-		{ label: pakkiI18n.ts._instanceTicker.none, value: 'none' },
-		{ label: pakkiI18n.ts._instanceTicker.remote, value: 'remote' },
-		{ label: pakkiI18n.ts._instanceTicker.always, value: 'always' },
-	];
-
-	const reactionSizeItems: PakkiSelectItem<'small' | 'medium' | 'large'>[] = [
-		{ label: pakkiI18n.ts.small, value: 'small' },
-		{ label: pakkiI18n.ts.medium, value: 'medium' },
-		{ label: pakkiI18n.ts.large, value: 'large' },
-	];
-
 	const visibilityItems: PakkiSelectItem<'public' | 'home' | 'followers' | 'specified'>[] = [
 		{ label: pakkiI18n.ts._visibility.public, value: 'public' },
 		{ label: pakkiI18n.ts._visibility.home, value: 'home' },
@@ -334,398 +296,147 @@ export function PakkiSettingsPreferencesPage({
 		{ label: pakkiI18n.ts._displayOfSensitiveMedia.ignore, value: 'ignore' },
 	];
 
-	return h(
-		'div',
-		{ className: styles.pageStack, 'data-pakki-page': 'preferences' },
-		h(PakkiSearchMarker, {
-			keywords: ['general', 'device', 'display'],
-			children: ({ isParentOfTarget }) =>
-				h(
-					PakkiFolder,
-					{
-						key: isParentOfTarget ? 'general-match' : 'general',
-						label: pakkiI18n.ts.general,
-						icon: h('i', { className: 'ti ti-adjustments', 'aria-hidden': true }),
-						defaultOpen: true,
-					},
-					h(
-						PakkiFormSection,
-						null,
-						h(
-							'div',
-							{ className: styles.sectionContent },
-							h(PrefSelectRow, {
-								prefKey: 'overridedDeviceKind',
-								defaultValue: 'auto',
-								label: pakkiI18n.ts.overridedDeviceKind,
-								items: deviceItems,
-								keywords: ['device', 'mobile', 'desktop'],
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'showTitlebar',
-								defaultValue: true,
-								label: pakkiI18n.ts.showTitlebar,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'showAvatarDecorations',
-								defaultValue: true,
-								label: pakkiI18n.ts.showAvatarDecorations,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'alwaysConfirmFollow',
-								defaultValue: false,
-								label: pakkiI18n.ts.alwaysConfirmFollow,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'highlightSensitiveMedia',
-								defaultValue: true,
-								label: pakkiI18n.ts.highlightSensitiveMedia,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'confirmWhenRevealingSensitiveMedia',
-								defaultValue: false,
-								label: pakkiI18n.ts.confirmWhenRevealingSensitiveMedia,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'advancedMfm',
-								defaultValue: true,
-								label: pakkiI18n.ts.enableAdvancedMfm,
-							}),
-							onNavigate
-								? h(
-									PakkiFormLink,
-									{
-										icon: h('i', { className: 'ti ti-list-details', 'aria-hidden': true }),
-										onClick: () => onNavigate('/settings/navbar'),
-									},
-									pakkiI18n.ts.navbar,
-								)
-								: null,
-						),
-					),
-				),
+	const behaviorRows = preferenceRows(visible,
+		h(PrefSelectRow, {
+			prefKey: 'defaultNoteVisibility',
+			defaultValue: 'public',
+			label: pakkiI18n.ts.defaultNoteVisibility,
+			items: visibilityItems,
 		}),
-		h(PakkiSearchMarker, {
-			keywords: ['appearance', 'font', 'blur', 'avatar', 'emoji', 'animation'],
-			children: ({ isParentOfTarget }) =>
+		h(PrefSwitchRow, {
+			prefKey: 'rememberNoteVisibility',
+			defaultValue: false,
+			label: pakkiI18n.ts.rememberNoteVisibility,
+		}),
+		h(PrefSwitchRow, {
+			prefKey: 'defaultNoteLocalOnly',
+			defaultValue: false,
+			label: pakkiI18n.ts._visibility.disableFederation,
+		}),
+		h(PrefSwitchRow, {
+			prefKey: 'keepCw',
+			defaultValue: false,
+			label: pakkiI18n.ts.keepCw,
+		}),
+		h(PrefSelectRow, {
+			prefKey: 'nsfw',
+			defaultValue: 'respect',
+			label: pakkiI18n.ts.displayOfSensitiveMedia,
+			items: sensitiveMediaItems,
+		}),
+	);
+	const timelineRows = preferenceRows(visible,
+		h(PrefSwitchRow, {
+			prefKey: 'showClipButtonInNoteFooter',
+			defaultValue: false,
+			label: pakkiI18n.ts.showClipButtonInNoteFooter,
+		}),
+		h(PrefSwitchRow, {
+			prefKey: 'showReactionsCount',
+			defaultValue: false,
+			label: pakkiI18n.ts.showReactionsCount,
+		}),
+	);
+	const cacheRows = preferenceRows(visible,
+		h(PrefNumberRow, {
+			prefKey: 'numberOfPageCache',
+			defaultValue: 5,
+			min: 0,
+			max: 20,
+			label: pakkiI18n.ts.numberOfPageCache,
+			caption: pakkiI18n.ts.numberOfPageCacheDescription,
+		}),
+	);
+
+	return h('div', { className: styles.pageStack, 'data-pakki-page': 'preferences' },
+		behaviorRows.length > 0 && h(PakkiFolder, {
+			label: pakkiI18n.ts.behavior,
+			icon: h('i', { className: 'ti ti-click', 'aria-hidden': true }),
+			defaultOpen: true,
+		}, h('div', { className: styles.sectionContent }, behaviorRows)),
+		timelineRows.length > 0 && h(PakkiFolder, {
+			label: pakkiI18n.ts._settings.timelineAndNote,
+			icon: h('i', { className: 'ti ti-timeline', 'aria-hidden': true }),
+		}, h('div', { className: styles.sectionContent }, timelineRows)),
+		(cacheRows.length > 0 || visible('dataSaver') || bridge) && h(PakkiFolder, {
+			label: pakkiI18n.ts.performance,
+			icon: h('i', { className: 'ti ti-bolt', 'aria-hidden': true }),
+		},
+		h('div', { className: styles.sectionContent },
+			cacheRows,
+			visible('dataSaver') && h(Fragment, null,
+				cacheRows.length > 0 && h('div', { role: 'separator', className: styles.divider }),
 				h(
-					PakkiFolder,
-					{
-						key: isParentOfTarget ? 'appearance-match' : 'appearance',
-						label: pakkiI18n.ts.appearance,
-						icon: h('i', { className: 'ti ti-sparkles', 'aria-hidden': true }),
-						defaultOpen: isParentOfTarget,
-					},
+					PakkiInfo,
+					null,
+					pakkiI18n.ts.dataSaver,
+				),
+				h(DataSaverSwitch, {
+					field: 'media',
+					label: pakkiI18n.ts._dataSaver._media.title,
+					caption: pakkiI18n.ts._dataSaver._media.description,
+				}),
+				h(DataSaverSwitch, {
+					field: 'avatar',
+					label: pakkiI18n.ts._dataSaver._avatar.title,
+					caption: pakkiI18n.ts._dataSaver._avatar.description,
+				}),
+				h(DataSaverSwitch, {
+					field: 'urlPreviewThumbnail',
+					label: pakkiI18n.ts._dataSaver._urlPreviewThumbnail.title,
+					caption: pakkiI18n.ts._dataSaver._urlPreviewThumbnail.description,
+				}),
+				h(DataSaverSwitch, {
+					field: 'disableUrlPreview',
+					label: pakkiI18n.ts._dataSaver._disableUrlPreview.title,
+					caption: pakkiI18n.ts._dataSaver._disableUrlPreview.description,
+				}),
+				h(DataSaverSwitch, {
+					field: 'code',
+					label: pakkiI18n.ts._dataSaver._code.title,
+					caption: pakkiI18n.ts._dataSaver._code.description,
+				}),
+			),
+			bridge
+				? h(
+					PakkiFormSlot,
+					{ label: pakkiI18n.ts.additionalEmojiDictionary },
 					h(
-						PakkiFormSection,
-						null,
-						h(
-							'div',
-							{ className: styles.sectionContent },
-							h(PrefSwitchRow, {
-								prefKey: 'useSystemFont',
-								defaultValue: false,
-								label: pakkiI18n.ts.useSystemFont,
-							}),
-							h(PrefSelectRow, {
-								prefKey: 'fontSize',
-								defaultValue: '1',
-								label: pakkiI18n.ts.fontSize,
-								items: fontSizeItems,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'squareAvatars',
-								defaultValue: false,
-								label: pakkiI18n.ts.squareAvatars,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'disableShowingAnimatedImages',
-								defaultValue: false,
-								label: pakkiI18n.ts.disableShowingAnimatedImages,
-								caption: pakkiI18n.ts.disableShowingAnimatedImages_caption,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'animation',
-								defaultValue: true,
-								invert: true,
-								label: pakkiI18n.ts.reduceUiAnimation,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'animatedMfm',
-								defaultValue: true,
-								label: pakkiI18n.ts.enableAnimatedMfm,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'useBlurEffect',
-								defaultValue: true,
-								label: pakkiI18n.ts.useBlurEffect,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'useBlurEffectForModal',
-								defaultValue: true,
-								label: pakkiI18n.ts.useBlurEffectForModal,
-							}),
-							h(PrefSelectRow, {
-								prefKey: 'instanceTicker',
-								defaultValue: 'remote',
-								label: pakkiI18n.ts.instanceTicker,
-								items: instanceTickerItems,
-							}),
-							h(PrefSelectRow, {
-								prefKey: 'reactionsDisplaySize',
-								defaultValue: 'medium',
-								label: pakkiI18n.ts.reactionsDisplaySize,
-								items: reactionSizeItems,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'limitWidthOfReaction',
-								defaultValue: false,
-								label: pakkiI18n.ts.limitWidthOfReaction,
-							}),
-							h(PrefSelectRow, {
-								prefKey: 'emojiStyle',
-								defaultValue: 'twemoji',
-								label: pakkiI18n.ts.emojiStyle,
-								items: emojiStyleItems,
-							}),
-							h(
-								PakkiFormSlot,
-								{ label: pakkiI18n.ts.preview },
-								h(
-									PakkiMfmProvider,
-									{ value: { emojiStyle: emojiStyle || 'twemoji' } },
-									h(
-										'div',
-										{
-											className: styles.emojiPreviewRow,
-											'data-pakki-emoji-style': emojiStyle,
+						'div',
+						{ className: styles.rowActions },
+						EMOJI_INDEX_LANGS.map(({ lang, label }) => {
+							const installed = Boolean(additionalIndexes?.[lang]);
+							return installed
+								? h(
+									PakkiButton,
+									{
+										key: lang,
+										danger: true,
+										onClick: () => {
+											void handleRemoveEmojiIndex(lang);
 										},
-										h(PakkiMfm, { text: '👍 ❤️ 😆 🤔 🎉' }),
-									),
-								),
-							),
-							onNavigate
-								? h(
-									PakkiFormLink,
-									{
-										icon: h('i', { className: 'ti ti-code', 'aria-hidden': true }),
-										onClick: () => onNavigate('/settings/custom-css'),
 									},
-									pakkiI18n.ts.customCss,
+									h('i', { className: 'ti ti-trash', 'aria-hidden': true }),
+									' ',
+									`${pakkiI18n.ts.remove} (${label})`,
 								)
-								: null,
-						),
+								: h(
+									PakkiButton,
+									{
+										key: lang,
+										onClick: () => {
+											void handleDownloadEmojiIndex(lang);
+										},
+									},
+									h('i', { className: 'ti ti-download', 'aria-hidden': true }),
+									' ',
+									label,
+								);
+						}),
 					),
-				),
-		}),
-		h(PakkiSearchMarker, {
-			keywords: ['behavior', 'postForm', 'visibility', 'sensitive'],
-			children: ({ isParentOfTarget }) =>
-				h(
-					PakkiFolder,
-					{
-						key: isParentOfTarget ? 'behavior-match' : 'behavior',
-						label: pakkiI18n.ts.behavior,
-						icon: h('i', { className: 'ti ti-click', 'aria-hidden': true }),
-						defaultOpen: isParentOfTarget,
-					},
-					h(
-						PakkiFormSection,
-						null,
-						h(
-							'div',
-							{ className: styles.sectionContent },
-							h(PrefSelectRow, {
-								prefKey: 'defaultNoteVisibility',
-								defaultValue: 'public',
-								label: pakkiI18n.ts.defaultNoteVisibility,
-								items: visibilityItems,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'rememberNoteVisibility',
-								defaultValue: false,
-								label: pakkiI18n.ts.rememberNoteVisibility,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'defaultNoteLocalOnly',
-								defaultValue: false,
-								label: pakkiI18n.ts._visibility.disableFederation,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'keepCw',
-								defaultValue: false,
-								label: pakkiI18n.ts.keepCw,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'confirmOnReact',
-								defaultValue: false,
-								label: pakkiI18n.ts.confirmOnReact,
-							}),
-							h(PrefSelectRow, {
-								prefKey: 'nsfw',
-								defaultValue: 'respect',
-								label: pakkiI18n.ts.displayOfSensitiveMedia,
-								items: sensitiveMediaItems,
-							}),
-						),
-					),
-				),
-		}),
-		h(PakkiSearchMarker, {
-			keywords: ['timeline', 'scroll', 'postForm', 'notes'],
-			children: ({ isParentOfTarget }) =>
-				h(
-					PakkiFolder,
-					{
-						key: isParentOfTarget ? 'timeline-match' : 'timeline',
-						label: pakkiI18n.ts._settings.timelineAndNote,
-						icon: h('i', { className: 'ti ti-timeline', 'aria-hidden': true }),
-						defaultOpen: isParentOfTarget,
-					},
-					h(
-						PakkiFormSection,
-						null,
-						h(
-							'div',
-							{ className: styles.sectionContent },
-							h(PrefSwitchRow, {
-								prefKey: 'enableInfiniteScroll',
-								defaultValue: true,
-								label: pakkiI18n.ts.enableInfiniteScroll,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'showFixedPostForm',
-								defaultValue: false,
-								label: pakkiI18n.ts.showFixedPostForm,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'showFixedPostFormInChannel',
-								defaultValue: true,
-								label: pakkiI18n.ts.showFixedPostFormInChannel,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'collapseRenotes',
-								defaultValue: true,
-								label: pakkiI18n.ts.collapseRenotes,
-								caption: pakkiI18n.ts.collapseRenotesDescription,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'showNoteActionsOnlyHover',
-								defaultValue: true,
-								label: pakkiI18n.ts.showNoteActionsOnlyHover,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'showClipButtonInNoteFooter',
-								defaultValue: false,
-								label: pakkiI18n.ts.showClipButtonInNoteFooter,
-							}),
-							h(PrefSwitchRow, {
-								prefKey: 'showReactionsCount',
-								defaultValue: false,
-								label: pakkiI18n.ts.showReactionsCount,
-							}),
-						),
-					),
-				),
-		}),
-		h(PakkiSearchMarker, {
-			keywords: ['performance', 'cache', 'dataSaver', 'emojiDictionary'],
-			children: ({ isParentOfTarget }) =>
-				h(
-					PakkiFolder,
-					{
-						key: isParentOfTarget ? 'performance-match' : 'performance',
-						label: pakkiI18n.ts.performance,
-						icon: h('i', { className: 'ti ti-bolt', 'aria-hidden': true }),
-						defaultOpen: isParentOfTarget,
-					},
-					h(
-						PakkiFormSection,
-						null,
-						h(
-							'div',
-							{ className: styles.sectionContent },
-							h(PrefNumberRow, {
-								prefKey: 'numberOfPageCache',
-								defaultValue: 5,
-								min: 0,
-								max: 20,
-								label: pakkiI18n.ts.numberOfPageCache,
-								caption: pakkiI18n.ts.numberOfPageCacheDescription,
-							}),
-							h('div', { role: 'separator', className: styles.divider }),
-							h(
-								PakkiInfo,
-								null,
-								pakkiI18n.ts.dataSaver,
-							),
-							h(DataSaverSwitch, {
-								field: 'media',
-								label: pakkiI18n.ts._dataSaver._media.title,
-								caption: pakkiI18n.ts._dataSaver._media.description,
-							}),
-							h(DataSaverSwitch, {
-								field: 'avatar',
-								label: pakkiI18n.ts._dataSaver._avatar.title,
-								caption: pakkiI18n.ts._dataSaver._avatar.description,
-							}),
-							h(DataSaverSwitch, {
-								field: 'urlPreviewThumbnail',
-								label: pakkiI18n.ts._dataSaver._urlPreviewThumbnail.title,
-								caption: pakkiI18n.ts._dataSaver._urlPreviewThumbnail.description,
-							}),
-							h(DataSaverSwitch, {
-								field: 'disableUrlPreview',
-								label: pakkiI18n.ts._dataSaver._disableUrlPreview.title,
-								caption: pakkiI18n.ts._dataSaver._disableUrlPreview.description,
-							}),
-							h(DataSaverSwitch, {
-								field: 'code',
-								label: pakkiI18n.ts._dataSaver._code.title,
-								caption: pakkiI18n.ts._dataSaver._code.description,
-							}),
-							bridge
-								? h(
-									PakkiFormSlot,
-									{ label: pakkiI18n.ts.additionalEmojiDictionary },
-									h(
-										'div',
-										{ className: styles.rowActions },
-										EMOJI_INDEX_LANGS.map(({ lang, label }) => {
-											const installed = Boolean(additionalIndexes?.[lang]);
-											return installed
-												? h(
-													PakkiButton,
-													{
-														key: lang,
-														danger: true,
-														onClick: () => {
-															void handleRemoveEmojiIndex(lang);
-														},
-													},
-													h('i', { className: 'ti ti-trash', 'aria-hidden': true }),
-													' ',
-													`${pakkiI18n.ts.remove} (${label})`,
-												)
-												: h(
-													PakkiButton,
-													{
-														key: lang,
-														onClick: () => {
-															void handleDownloadEmojiIndex(lang);
-														},
-													},
-													h('i', { className: 'ti ti-download', 'aria-hidden': true }),
-													' ',
-													label,
-												);
-										}),
-									),
-								)
-								: null,
-						),
-					),
-				),
-		}),
+				)
+				: null,
+		),
+		),
 	);
 }

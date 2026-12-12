@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import type { PakkiHaptic } from './pakki-haptics.js';
 import type * as Misskey from 'misskey-js';
 
 export type UiMode = 'default' | 'deck' | 'pakki';
@@ -13,7 +14,7 @@ export type PakkiTimelineSrc = BasicTimelineType | `list:${string}` | `antenna:$
 
 export type PakkiViewportMode = 'desktop' | 'compact' | 'mobile';
 
-export type PakkiFontPreset = 'serif' | 'sans' | 'system';
+export type PakkiFontPreset = 'serif' | 'sans' | 'system' | 'rcmd';
 
 export type PakkiContrastLevel = 'high' | 'medium' | 'low';
 
@@ -22,7 +23,7 @@ export type PakkiOverlayState =
 	| { kind: 'timelineFilter' }
 	| { kind: 'timelineCustomize' }
 	| { kind: 'drawer' }
-	| { kind: 'commandPalette' };
+	| { kind: 'commandPalette'; origin?: HTMLElement };
 
 export type PakkiNoteVisibility = 'public' | 'home' | 'followers' | 'specified';
 
@@ -66,7 +67,7 @@ export type PakkiCommandItem = {
 };
 
 export type PakkiGlobalEventMap = {
-	reloadTimeline: undefined;
+	reloadTimeline: 'reconnect' | undefined;
 	notePosted: Misskey.entities.Note;
 	noteUpdated: Misskey.entities.Note;
 	noteDeleted: string;
@@ -198,6 +199,7 @@ export type PakkiAttachedFile = {
 };
 
 export type PakkiPollDraft = {
+	expiresAt: number | null;
 	choices: string[];
 	multiple: boolean;
 	expiredAfter: number | null;
@@ -228,6 +230,7 @@ export type PakkiQuickNotePayload = {
 		choices: string[];
 		multiple: boolean;
 		expiredAfter?: number;
+		expiresAt?: number;
 	};
 	visibleUserIds?: string[];
 	reactionAcceptance?: PakkiReactionAcceptance;
@@ -259,17 +262,54 @@ export type PakkiStoredAccount = {
 	needsSignin: boolean;
 };
 
+export type PakkiPostFormChannel = {
+	id: string;
+	name: string;
+	color: string;
+	isSensitive: boolean;
+	allowRenoteToExternal: boolean;
+	userId: string | null;
+};
+
+export type PakkiPostFormAccount = Misskey.entities.UserDetailed & {
+	token?: string;
+};
+
+export type PakkiComposeDraft = {
+	text: string;
+	cw: string | null;
+	useCw: boolean;
+	visibility: PakkiNoteVisibility;
+	localOnly: boolean;
+	files: Misskey.entities.DriveFile[];
+	poll: PakkiPollDraft | null;
+	visibleUsers: Misskey.entities.UserLite[];
+	quoteId: string | null;
+	reactionAcceptance: PakkiReactionAcceptance;
+	scheduledAt: number | null;
+	hashtags: string;
+	withHashtags: boolean;
+	replyTargetNote: Misskey.entities.Note | null;
+	renoteTargetNote: Misskey.entities.Note | null;
+	targetChannel: PakkiPostFormChannel | null;
+	serverDraftId: string | null;
+	postAccount: PakkiPostFormAccount | null;
+};
+
+export type PakkiTextSelection = { start: number; end: number };
+
 export type PakkiPostFormOptions = {
+	composeButton?: HTMLButtonElement;
+	quickCompose?: {
+		anchor: HTMLElement;
+		draft: PakkiComposeDraft;
+		selection: PakkiTextSelection;
+		onReturn: (draft: PakkiComposeDraft, selection: PakkiTextSelection) => void;
+		onPosted: () => void;
+	};
 	reply?: Misskey.entities.Note | null;
 	renote?: Misskey.entities.Note | null;
-	channel?: {
-		id: string;
-		name: string;
-		color: string;
-		isSensitive: boolean;
-		allowRenoteToExternal: boolean;
-		userId: string | null;
-	} | null;
+	channel?: PakkiPostFormChannel | null;
 	mention?: Misskey.entities.User;
 	specified?: Misskey.entities.UserLite;
 	initialText?: string;
@@ -613,8 +653,8 @@ export type PakkiBridgeActions = {
 	goBack: () => void;
 	openCompose: (opts?: PakkiPostFormOptions) => Promise<void>;
 	publishQuickNote: (payload: PakkiQuickNotePayload) => Promise<boolean>;
-	uploadFiles: (files: File[]) => Promise<PakkiAttachedFile[]>;
-	pickDriveFiles: () => Promise<PakkiAttachedFile[]>;
+	uploadFiles: (files: File[]) => Promise<Misskey.entities.DriveFile[]>;
+	pickDriveFiles: () => Promise<Misskey.entities.DriveFile[]>;
 	toggleFileSensitive: (fileId: string, isSensitive: boolean) => Promise<boolean>;
 	editFileCaption: (fileId: string, currentCaption: string | null) => Promise<string | null | undefined>;
 	pickEmoji: (anchorEl: HTMLElement | null, onChosen: (emoji: string) => void) => void;
@@ -623,12 +663,13 @@ export type PakkiBridgeActions = {
 		current: { visibility: Misskey.entities.Note['visibility']; localOnly: boolean },
 		onChange: (next: { visibility: Misskey.entities.Note['visibility']; localOnly: boolean }) => void,
 	) => void;
-	pickUser: () => Promise<PakkiUserLite | null>;
+	pickUser: () => Promise<Misskey.entities.UserLite | null>;
 	switchUi: (target: UiMode) => void;
-	toggleDarkMode: () => Promise<void>;
+	toggleDarkMode: (origin?: HTMLElement) => Promise<void>;
 	setPakkiContrast: (level: PakkiContrastLevel) => void;
 	toggleTimelineFilter: (key: keyof PakkiTimelineFilter) => void;
 	setTimelineSrc: (src: PakkiTimelineSrc) => void;
+	setTimelineTabOrder?: (keys: PakkiTimelineSrc[]) => void;
 	reloadTimeline: () => void;
 	loadTimelineSources: () => Promise<PakkiTimelineSources>;
 	togglePinnedList: (listId: string) => Promise<void>;
@@ -679,6 +720,7 @@ export type PakkiBridgeActions = {
 		anchorEl: HTMLElement | null,
 		user: Misskey.entities.UserDetailed,
 		onMutated?: (patch: Partial<Misskey.entities.UserDetailed>) => void,
+		headerAction?: 'editProfile' | 'chat',
 	) => Promise<void>;
 	triggerConfetti?: (options?: { duration?: number }) => void;
 	claimAchievement?: (name: string) => void | Promise<void>;
@@ -688,7 +730,7 @@ export type PakkiBridgeActions = {
 	runScratchpadSession?: (code: string, opts?: { onHelloWorld?: () => void }) => PakkiScratchpadSession;
 	theme?: PakkiThemeHostBridge;
 	games?: PakkiGamesHostBridge;
-	triggerHaptic?: () => void;
+	triggerHaptic?: (kind: PakkiHaptic) => void;
 	invalidateCache?: (name: 'userLists' | 'clips' | 'antennas' | 'favoritedClips' | 'favoritedChannels' | 'roles') => void;
 	getServerContextClip?: (clipId: string) => Misskey.entities.Clip | null;
 	loginWithToken?: (token: string, redirect?: string) => Promise<void>;

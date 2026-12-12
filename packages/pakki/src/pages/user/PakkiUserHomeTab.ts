@@ -19,8 +19,10 @@ import { PakkiNote } from '../../note/PakkiNote.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
 import { usePakkiNoteContext } from '../../note/note-context.js';
 import { formatPakkiNumber } from '../../note/pakki-note-actions.js';
+import { handleExternalLinkClick, openExternalLinkMenu } from '../../overlays/PakkiExternalLink.js';
 import { pakkiApiWithDialog, pakkiPopupMenu, pakkiToast } from '../../overlays/PakkiOverlayHost.js';
-import { cx, h } from '../../shell/h.js';
+import { sanitizeSameOriginPath } from '../../runtime/safe-url.js';
+import { cx, Fragment, h } from '../../shell/h.js';
 import { PakkiAvatar } from '../../ui/PakkiAvatar.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiOmit, PakkiRolePreview } from '../../ui/PakkiDisplayPrimitives.js';
@@ -43,7 +45,48 @@ import styles from './pakki-user.module.scss';
 import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
 import type { PakkiSnapshot, PakkiUserSummary } from '../../core/types.js';
 import type * as Misskey from 'misskey-js';
-import type { ChangeEvent, CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
+import type { ChangeEvent, CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+
+type ProfileHeadingUser = Misskey.entities.UserLite | (Pick<Misskey.entities.UserLite, 'username' | 'host' | 'name'> & { avatarUrl: string | null });
+
+export function PakkiProfileHeading({ user, bannerSrc, renderFlags, children }: {
+	user: ProfileHeadingUser;
+	bannerSrc?: string | null;
+	renderFlags?: (mobile: boolean) => ReactNode;
+	children?: ReactNode;
+}) {
+	const heading = (mobile: boolean) => h('div', { className: mobile ? styles.mobileTitle : styles.bannerTitle },
+		h('h1', {
+			className: mobile ? styles.mobileDisplayName : styles.displayName,
+			'data-pakki-profile-part': 'name',
+		}, 'id' in user ? h(PakkiUserName, { user, nowrap: !mobile }) : user.name || user.username),
+		h('div', { className: mobile ? styles.mobileTitleMetaRow : styles.titleMetaRow },
+			h('span', { className: styles.username },
+				h(PakkiAcct, { user, detail: true, interactiveHost: Boolean(renderFlags) }),
+			),
+			renderFlags?.(mobile),
+		),
+	);
+
+	return h(Fragment, null,
+		h('div', { className: styles.bannerContainer },
+			h('div', {
+				className: styles.banner,
+				'data-pakki-user-banner': 'true',
+				style: bannerSrc ? { backgroundImage: `url("${bannerSrc.replaceAll('"', '\\"')}")` } : undefined,
+			}, h('div', { className: styles.bannerFade })),
+			children,
+			heading(false),
+		),
+		h(PakkiAvatar, {
+			user,
+			indicator: true,
+			forceShowDecoration: true,
+			className: styles.profileAvatar,
+		}),
+		heading(true),
+	);
+}
 
 export type PakkiBirthdayParts = {
 	year: number;
@@ -104,7 +147,7 @@ export function isPakkiUserBirthday(birthday: string | null | undefined, now = n
 
 export function canPakkiDirectMessageUser(
 	target: Pick<Misskey.entities.UserDetailed, 'id' | 'host'> & { canChat?: boolean },
-	me: PakkiUserSummary | null | undefined,
+	me: Pick<PakkiUserSummary, 'id' | 'chatAvailability' | 'chatAvailable'> | null | undefined,
 	federation: PakkiSnapshot['federation'],
 ): boolean {
 	if (me == null) return false;
@@ -301,13 +344,18 @@ export function PakkiUserHomeTab({
 		}
 	}, [bridge, onNavigate]);
 
+	const canMessage = canPakkiDirectMessageUser(
+		user,
+		snapshot?.user ?? (noteCtx?.currentUser ? { id: noteCtx.currentUser.id, chatAvailable: true } : null),
+		snapshot?.federation,
+	);
+	const headerAction = viewer?.id === user.id ? 'editProfile' : canMessage ? 'chat' : undefined;
+
 	const handleOpenMenu = useCallback((ev: ReactMouseEvent<HTMLButtonElement>) => {
 		ev.stopPropagation();
 		const anchorEl = ev.currentTarget;
 		if (bridge?.actions.openUserMenu) {
-			void bridge.actions.openUserMenu(anchorEl, user, (patch) => {
-				applyUserPatch(patch);
-			});
+			void bridge.actions.openUserMenu(anchorEl, user, applyUserPatch, headerAction);
 			return;
 		}
 		const remoteHref = user.url ?? user.uri;
@@ -334,14 +382,14 @@ export function PakkiUserHomeTab({
 			items.push({
 				icon: 'ti ti-external-link',
 				text: pakkiI18n.ts.showOnRemote,
-				action: () => {
-					if (typeof window !== 'undefined') {
-						window.open(remoteHref, '_blank', 'noopener');
-					}
+				action: (event) => {
+					if (openExternalLinkMenu(remoteHref, event.currentTarget)) return;
+					const path = sanitizeSameOriginPath(remoteHref);
+					if (path) (onNavigate ?? bridge?.actions.navigate)?.(path);
 				},
 			});
 		}
-		if (isSelf) {
+		if (isSelf && headerAction !== 'editProfile') {
 			items.push({
 				icon: 'ti ti-pencil',
 				text: pakkiI18n.ts.editProfile,
@@ -351,7 +399,7 @@ export function PakkiUserHomeTab({
 			});
 		}
 		void pakkiPopupMenu(items, anchorEl);
-	}, [applyUserPatch, bridge, isSelf, localHost, user]);
+	}, [applyUserPatch, bridge, headerAction, isSelf, localHost, onNavigate, user]);
 
 	const showMemoEditor = useCallback(() => {
 		setIsEditingMemo(true);
@@ -368,26 +416,6 @@ export function PakkiUserHomeTab({
 		? (disableAnim && resolveStatic ? resolveStatic(user.bannerUrl) : user.bannerUrl)
 		: null;
 
-	const showDmButton = canPakkiDirectMessageUser(
-		user,
-		snapshot?.user ?? (noteCtx?.currentUser
-			? {
-				id: noteCtx.currentUser.id,
-				username: noteCtx.currentUser.username,
-				name: noteCtx.currentUser.name,
-				avatarUrl: noteCtx.currentUser.avatarUrl,
-				followingCount: 0,
-				followersCount: 0,
-				chatAvailable: true,
-				chatAvailability: 'available',
-				hasUnreadNotification: false,
-				unreadNotificationsCount: 0,
-				hasUnreadChatMessages: false,
-			}
-			: null),
-		snapshot?.federation,
-	);
-	const showEditProfileLink = viewer?.id != null && viewer.id === user.id;
 	const followingVisible = isPakkiUserFollowingVisibleForMe(user, viewer);
 	const followersVisible = isPakkiUserFollowersVisibleForMe(user, viewer);
 
@@ -399,7 +427,6 @@ export function PakkiUserHomeTab({
 	const birthdayAge = user.birthday ? calcPakkiUserAge(user.birthday) : Number.NaN;
 	const joinedDateMs = user.createdAt ? new Date(user.createdAt).getTime() : Number.NaN;
 	const hasValidJoinedDate = Number.isFinite(joinedDateMs);
-	const hasDecorations = Boolean(user.avatarDecorations && user.avatarDecorations.length > 0);
 	const notesPath = userPage(user, 'notes');
 	const followingPath = userPage(user, 'following');
 	const followersPath = userPage(user, 'followers');
@@ -408,6 +435,7 @@ export function PakkiUserHomeTab({
 		if (!remoteHostDisplay || !remoteProfileHref) return null;
 		return h('a', {
 			href: remoteProfileHref,
+			onClick: handleExternalLinkClick,
 			target: '_blank',
 			rel: 'nofollow noopener noreferrer',
 			className: cx(styles.remoteHostLink, surfaceVariant && styles.remoteHostLinkSurface),
@@ -415,17 +443,12 @@ export function PakkiUserHomeTab({
 			title: remoteHostDisplay,
 		},
 		h('i', { className: 'ti ti-world', 'aria-hidden': true }),
-		h('span', null, remoteHostDisplay),
+		h('span', { className: '_pakkiExternalLink' }, remoteHostDisplay),
 		h('i', { className: 'ti ti-external-link', 'aria-hidden': true }),
 		);
 	};
 
-	const renderMetaFlags = (surfaceVariant: boolean) => h('div', {
-		className: surfaceVariant ? styles.mobileTitleMetaRow : styles.titleMetaRow,
-	},
-	h('span', { className: styles.username },
-		h(PakkiAcct, { user, detail: true, interactiveHost: true }),
-	),
+	const renderMetaFlags = (surfaceVariant: boolean) => h(Fragment, null,
 	renderRemoteHostPill(surfaceVariant),
 	user.isLocked && h('span', { className: styles.metaFlagIcon, title: pakkiI18n.ts.private },
 		h('i', { className: 'ti ti-lock', 'aria-hidden': true }),
@@ -479,66 +502,46 @@ export function PakkiUserHomeTab({
 				isSystemAccount && h(PakkiInfo, null, pakkiI18n.ts.isSystemAccount),
 			),
 			h('div', { className: styles.profileCard, 'data-pakki-user-profile-card': user.id },
-				h('div', { className: styles.bannerContainer },
-					h('div', {
-						className: styles.banner,
-						'data-pakki-user-banner': 'true',
-						style: bannerSrc ? { backgroundImage: `url("${bannerSrc.replaceAll('"', '\\"')}")` } : undefined,
-					}),
-					h('div', { className: styles.bannerFade }),
-					isSignedIn && !isSelf && user.isFollowed && h('span', {
-						className: styles.followedPill,
-						'data-pakki-user-follows-you': 'true',
-					}, pakkiI18n.ts.followsYou),
-					h('div', { className: styles.bannerActions },
-						h('button', {
-							type: 'button',
-							className: cx('_button', styles.actionIconBtn, styles.menuBtn),
-							'data-pakki-user-menu-button': 'true',
-							'aria-label': pakkiI18n.ts.menu,
-							title: pakkiI18n.ts.menu,
-							onClick: handleOpenMenu,
-						}, h('i', { className: 'ti ti-dots', 'aria-hidden': true })),
-						showEditProfileLink && h('a', {
-							href: '/settings/profile',
-							className: cx('_button', styles.actionIconBtn),
-							'data-pakki-user-edit-profile': 'true',
-							'aria-label': pakkiI18n.ts.editProfile,
-							title: pakkiI18n.ts.editProfile,
-							onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => navigateTo(ev, '/settings/profile'),
-						}, h('i', { className: 'ti ti-pencil', 'aria-hidden': true })),
-						showDmButton && h('a', {
-							href: `/chat/user/${user.id}`,
-							className: cx('_button', styles.actionIconBtn),
-							'data-pakki-user-dm-button': 'true',
-							'aria-label': pakkiI18n.ts._chat.chatWithThisUser,
-							title: pakkiI18n.ts._chat.chatWithThisUser,
-							onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => navigateTo(ev, `/chat/user/${user.id}`),
-						}, h('i', { className: 'ti ti-messages', 'aria-hidden': true })),
-						!isSelf && h(PakkiFollowButton, {
-							user,
-							full: true,
-							onUpdateUser: handleUpdateUser,
-						}),
-					),
-					h('div', { className: styles.bannerTitle },
-						h('h1', { className: styles.displayName },
-							h(PakkiUserName, { user, nowrap: true }),
-						),
-						renderMetaFlags(false),
-					),
-				),
-				h(PakkiAvatar, {
+				h(PakkiProfileHeading, {
 					user,
-					indicator: true,
-					forceShowDecoration: hasDecorations,
-					className: styles.profileAvatar,
-				}),
-				h('div', { className: styles.mobileTitle },
-					h('h1', { className: styles.mobileDisplayName },
-						h(PakkiUserName, { user, nowrap: false }),
-					),
-					renderMetaFlags(true),
+					bannerSrc,
+					renderFlags: renderMetaFlags,
+				},
+				isSignedIn && !isSelf && user.isFollowed && h('span', {
+					className: styles.followedPill,
+					'data-pakki-user-follows-you': 'true',
+				}, pakkiI18n.ts.followsYou),
+				h('div', { className: styles.bannerActions },
+					h('button', {
+						type: 'button',
+						className: cx('_button', styles.actionIconBtn, styles.menuBtn),
+						'data-pakki-user-menu-button': 'true',
+						'aria-label': pakkiI18n.ts.menu,
+						title: pakkiI18n.ts.menu,
+						onClick: handleOpenMenu,
+					}, h('i', { className: 'ti ti-dots', 'aria-hidden': true })),
+					headerAction === 'editProfile' && h('a', {
+						href: '/settings/profile',
+						className: cx('_button', styles.actionIconBtn),
+						'data-pakki-user-edit-profile': 'true',
+						'aria-label': pakkiI18n.ts.editProfile,
+						title: pakkiI18n.ts.editProfile,
+						onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => navigateTo(ev, '/settings/profile'),
+					}, h('i', { className: 'ti ti-pencil', 'aria-hidden': true })),
+					headerAction === 'chat' && h('a', {
+						href: `/chat/user/${user.id}`,
+						className: cx('_button', styles.actionIconBtn),
+						'data-pakki-user-dm-button': 'true',
+						'aria-label': pakkiI18n.ts._chat.chatWithThisUser,
+						title: pakkiI18n.ts._chat.chatWithThisUser,
+						onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => navigateTo(ev, `/chat/user/${user.id}`),
+					}, h('i', { className: 'ti ti-messages', 'aria-hidden': true })),
+					!isSelf && h(PakkiFollowButton, {
+						user,
+						full: true,
+						onUpdateUser: handleUpdateUser,
+					}),
+				),
 				),
 				user.followedMessage != null && user.followedMessage !== '' && h('div', {
 					className: styles.followedMessageBox,

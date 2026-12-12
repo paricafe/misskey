@@ -18,7 +18,6 @@ import {
 	pakkiToast,
 } from '../overlays/PakkiOverlayHost.js';
 import { PakkiSystemIcon } from '../overlays/PakkiSystemIcon.js';
-import { PakkiTip } from '../overlays/PakkiTip.js';
 import { cx, Fragment, h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
 import { PakkiCondensedLine } from '../ui/PakkiCondensedLine.js';
@@ -45,9 +44,6 @@ export type PakkiPostFormAttachesProps = {
 	onFileDeleted?: (file: Misskey.entities.DriveFile) => void;
 	uploadItems?: readonly PakkiUploadItem[];
 	uploader?: PakkiUploaderController | null;
-	uploaderTipDismissed?: boolean;
-	onCloseUploaderTip?: () => void;
-	onHideAllTips?: () => void;
 	devMode?: boolean;
 	mock?: boolean;
 	className?: string;
@@ -89,9 +85,6 @@ export function PakkiPostFormAttaches({
 	onFileDeleted,
 	uploadItems = [],
 	uploader = null,
-	uploaderTipDismissed = false,
-	onCloseUploaderTip,
-	onHideAllTips,
 	devMode = false,
 	mock = false,
 	className,
@@ -482,11 +475,6 @@ export function PakkiPostFormAttaches({
 			}, `${files.length}/16`),
 		),
 		uploadItems.length > 0 && h('div', { className: styles.uploadQueueWrap, 'data-pakki-upload-queue': 'true' },
-			!uploaderTipDismissed && h(PakkiTip, {
-				k: 'postFormUploader',
-				onClose: () => onCloseUploaderTip?.(),
-				onHideAll: onHideAllTips,
-			}, pakkiI18n.ts._postForm.uploaderTip),
 			h('div', { className: styles.uploadItems },
 				uploadItems.map((item) => {
 					const parts = getUploadNameParts(item);

@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { cx, h } from '../../../shell/h.js';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { cx, Fragment, h } from '../../../shell/h.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { PakkiUiSwitcher } from '../../../shell/PakkiUiSwitcher.js';
 import {
@@ -13,6 +13,7 @@ import {
 	getPakkiFontSize,
 	MAX_PAKKI_FONT_SIZE,
 	MIN_PAKKI_FONT_SIZE,
+	subscribePakkiFontSize,
 } from '../../../core/font-size.js';
 import { getPakkiCopy } from '../../../core/pakki-copy.js';
 import { PAKKI_DARK_THEME, PAKKI_LIGHT_THEME } from '../../../core/pakki-palette.js';
@@ -32,6 +33,7 @@ import {
 import {
 	PakkiButton,
 	PakkiCodeEditor,
+	PakkiFormLink,
 	PakkiFormSection,
 	PakkiFormSlot,
 	PakkiInfo,
@@ -39,6 +41,7 @@ import {
 	PakkiSwitch,
 } from '../../../ui/index.js';
 import { PakkiSearchMarker } from '../shell/PakkiSearchMarker.js';
+import { PakkiSettingsDisplayOptions, usePreferenceVisibility } from './PakkiSettingsPreferencesPage.js';
 import styles from './pakki-settings-general.module.scss';
 import type { PakkiContrastLevel, PakkiFontPreset } from '../../../core/types.js';
 import type { Theme } from '@@/js/theme.js';
@@ -118,7 +121,32 @@ function dedupeThemes(list: readonly Theme[]): Theme[] {
 	return result;
 }
 
-export function PakkiSettingsThemePage() {
+export function PakkiSettingsAppearancePage() {
+	const bridge = useOptionalPakkiBridge();
+	const snapshot = useOptionalPakkiSnapshot();
+	const visible = usePreferenceVisibility();
+
+	return h('div', { className: styles.pageStack, 'data-pakki-page': 'appearance' },
+		h(ThemeOptions),
+		h(ReadingOptions),
+		h(PakkiSettingsDisplayOptions),
+		visible('customCss') && h(PakkiFormLink, {
+			to: '/settings/custom-css',
+			icon: h('i', { className: 'ti ti-code', 'aria-hidden': true }),
+		}, pakkiI18n.ts.customCss),
+		bridge && snapshot && h(PakkiSearchMarker, { markerId: 'switch-ui' },
+			h(PakkiFormSection, { label: pakkiI18n.ts.switchUi },
+				h(PakkiUiSwitcher, {
+					currentMode: snapshot.uiMode,
+					onSelect: bridge.actions.switchUi,
+				}),
+			),
+		),
+	);
+}
+
+function ThemeOptions() {
+	const visible = usePreferenceVisibility();
 	const bridge = useOptionalPakkiSettingsBridge();
 	const [storeSyncDeviceDarkMode, setStoreSyncDeviceDarkMode] = usePakkiStoreValue<
 		boolean | undefined
@@ -266,18 +294,18 @@ export function PakkiSettingsThemePage() {
 	const previewFg = getThemeProp(activeTheme, 'fg', viewMode === 'dark' ? '#dadada' : '#5f5f5f');
 
 	return h(
-		'div',
-		{ className: styles.pageStack, 'data-pakki-page': 'theme' },
+		Fragment,
+		null,
 		h(
 			PakkiSearchMarker,
-			{ keywords: ['syncDeviceDarkMode', 'darkMode', 'theme'] },
+			{ markerId: 'theme' },
 			h(
 				PakkiFormSection,
 				{ label: pakkiI18n.ts.theme },
 				h(
 					'div',
 					{ className: styles.sectionContent },
-					h(
+					visible('syncDeviceDarkMode') && h(
 						PakkiSwitch,
 						{
 							checked: syncDeviceDarkMode,
@@ -287,7 +315,7 @@ export function PakkiSettingsThemePage() {
 						},
 						pakkiI18n.ts.syncDeviceDarkMode,
 					),
-					!syncDeviceDarkMode
+					!syncDeviceDarkMode && visible('darkMode')
 						? h(
 							PakkiSwitch,
 							{
@@ -363,7 +391,7 @@ export function PakkiSettingsThemePage() {
 								className: styles.themePreviewBadge,
 								style: {
 									background: previewAccent,
-									color: '#ffffff',
+									color: getThemeProp(activeTheme, 'fgOnAccent', '#ffffff'),
 								},
 							},
 							viewMode === 'light' ? pakkiI18n.ts.light : pakkiI18n.ts.dark,
@@ -375,7 +403,8 @@ export function PakkiSettingsThemePage() {
 							style: {
 								background: previewPanel,
 								padding: '10px 12px',
-								borderRadius: '8px',
+								borderRadius: 'var(--pakki-radius-xs)',
+								cornerShape: 'var(--pakki-corner)',
 							},
 						},
 						h('span', null, activeTheme.author ? `@${activeTheme.author}` : activeTheme.id),
@@ -466,10 +495,9 @@ export function PakkiSettingsThemePage() {
 	);
 }
 
-export function PakkiSettingsPariPage() {
-	const hostBridge = useOptionalPakkiBridge();
-	const hostSnapshot = useOptionalPakkiSnapshot();
-	const [fontSizeLevel, setFontSizeLevel] = useState<number>(() => getPakkiFontSize());
+function ReadingOptions() {
+	const visible = usePreferenceVisibility();
+	const fontSizeLevel = useSyncExternalStore(subscribePakkiFontSize, getPakkiFontSize);
 	const [rawFontPreset, setFontPreset] = usePakkiPref<PakkiFontPreset | undefined>('pakkiFont', 'serif');
 	const [rawContrastLevel, setContrastLevel] = usePakkiPref<PakkiContrastLevel | undefined>(
 		'pakkiContrast',
@@ -478,27 +506,13 @@ export function PakkiSettingsPariPage() {
 	const fontPreset = rawFontPreset ?? 'serif';
 	const contrastLevel = rawContrastLevel ?? 'medium';
 
-	const previewFontFamily = useMemo(() => {
-		switch (fontPreset) {
-			case 'sans':
-				return '"Hiragino Sans", "Noto Sans JP", system-ui, sans-serif';
-			case 'system':
-				return 'system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
-			case 'serif':
-			default:
-				return '"Shippori Mincho", "Noto Serif JP", Georgia, serif';
-		}
-	}, [fontPreset]);
-
-	const handleFontSizeChange = useCallback((next: number) => {
-		const applied = applyPakkiFontSize(next);
-		setFontSizeLevel(applied);
-	}, []);
-
-	const fontOptions: readonly { value: PakkiFontPreset; label: string }[] = [
-		{ value: 'serif', label: getPakkiCopy('pakkiFontSerif') },
-		{ value: 'sans', label: getPakkiCopy('pakkiFontSans') },
-		{ value: 'system', label: getPakkiCopy('pakkiFontSystem') },
+	const serif = 'New York + Noto Serif CJK';
+	const sans = 'Lexend + Noto Sans CJK';
+	const fontOptions: readonly { value: PakkiFontPreset; label: string; families: string[] }[] = [
+		{ value: 'rcmd', label: getPakkiCopy('pakkiFontRcmd'), families: [serif, sans] },
+		{ value: 'serif', label: getPakkiCopy('pakkiFontSerif'), families: [serif] },
+		{ value: 'sans', label: getPakkiCopy('pakkiFontSans'), families: [sans] },
+		{ value: 'system', label: getPakkiCopy('pakkiFontSystem'), families: [getPakkiCopy('pakkiFontSystemStack')] },
 	];
 
 	const contrastOptions: readonly { value: PakkiContrastLevel; label: string }[] = [
@@ -509,34 +523,20 @@ export function PakkiSettingsPariPage() {
 
 	const fontLabel = getPakkiCopy('pakkiFontSetting');
 	const contrastLabel = getPakkiCopy('pakkiContrastSetting');
-	const previewText =
-		'Misskey Pakki — Aa Bb Cc 0123456789 読みやすさと文字組のプレビューです。';
 
 	return h(
-		'div',
-		{ className: styles.pageStack, 'data-pakki-page': 'pari' },
-		hostBridge && hostSnapshot && h(
+		Fragment,
+		null,
+		(visible('fontSize') || visible('pakkiFont')) && h(
 			PakkiSearchMarker,
-			{ keywords: ['ui', 'switchUi', 'default', 'deck', 'pakki'] },
+			{ markerId: 'pari' },
 			h(
 				PakkiFormSection,
-				{ label: pakkiI18n.ts.switchUi },
-				h(PakkiUiSwitcher, {
-					currentMode: hostSnapshot.uiMode,
-					onSelect: hostBridge.actions.switchUi,
-				}),
-			),
-		),
-		h(
-			PakkiSearchMarker,
-			{ keywords: ['pari', 'font', 'fontSize', 'contrast'] },
-			h(
-				PakkiFormSection,
-				{ label: fontLabel },
+				{ label: h('span', { className: styles.readingHeading }, fontLabel, h('small', null, 'Pari Plus!')) },
 				h(
 					'div',
 					{ className: styles.sectionContent },
-					h(
+					visible('fontSize') && h(
 						PakkiFormSlot,
 						{
 							label: pakkiI18n.ts.fontSize,
@@ -545,13 +545,14 @@ export function PakkiSettingsPariPage() {
 								'div',
 								{
 									className: styles.pariPreviewCard,
-									style: {
-										fontFamily: previewFontFamily,
-										fontSize: `${14 + fontSizeLevel}px`,
-									},
+									'data-pakki-font-preview': fontPreset,
+									style: { fontSize: `${14 + fontSizeLevel}px` },
 								},
-								h('div', { className: styles.pariPreviewTitle }, pakkiI18n.ts.preview),
-								h('p', { className: styles.pariPreviewText }, previewText),
+								h('div', { className: styles.pariPreviewByline },
+									h('strong', { className: styles.pariPreviewTitle }, pakkiI18n.ts.preview),
+									h('span', { className: styles.pariPreviewMeta }, '@pakki · 18:24'),
+								),
+								h('p', { className: styles.pariPreviewText }, getPakkiCopy('pakkiFontSample')),
 							),
 						},
 						h(
@@ -566,7 +567,7 @@ export function PakkiSettingsPariPage() {
 									max: MAX_PAKKI_FONT_SIZE,
 									step: 1,
 									showTicks: true,
-									onChange: handleFontSizeChange,
+									onChange: applyPakkiFontSize,
 								}),
 							),
 							h(
@@ -577,65 +578,51 @@ export function PakkiSettingsPariPage() {
 							h(
 								PakkiButton,
 								{
-									onClick: () => handleFontSizeChange(DEFAULT_PAKKI_FONT_SIZE),
+									onClick: () => applyPakkiFontSize(DEFAULT_PAKKI_FONT_SIZE),
 								},
 								pakkiI18n.ts.reset,
 							),
 						),
 					),
-					h(
-						PakkiFormSlot,
-						{ label: fontLabel },
-						h(
-							'div',
-							{ className: styles.pariOptionGrid },
-							fontOptions.map((option) => {
-								const active = fontPreset === option.value;
-								return h(
-									'button',
-									{
-										key: option.value,
-										type: 'button',
-										className: cx(
-											styles.pariOptionCard,
-											active && styles.pariOptionCardActive,
-										),
-										'aria-pressed': active,
-										onClick: () => setFontPreset(option.value),
-									},
-									h('span', { className: styles.pariOptionTitle }, option.label),
-									h('span', { className: styles.mutedText }, option.value),
-								);
-							}),
-						),
+					visible('pakkiFont') && h('div', { className: styles.pariFontGrid, role: 'group', 'aria-label': fontLabel },
+						fontOptions.map(option => {
+							const active = fontPreset === option.value;
+							return h('button', {
+								key: option.value,
+								type: 'button',
+								className: cx(styles.pariOptionCard, styles.pariFontOption, active && styles.pariOptionCardActive),
+								'data-pakki-font-option': option.value,
+								'aria-pressed': active,
+								onClick: () => setFontPreset(option.value),
+							},
+							h('span', { className: styles.pariOptionTitle }, option.label),
+							h('span', { className: styles.pariFontFamilies },
+								option.families.map((family, index) => h('span', { key: family },
+									option.value === 'rcmd' && h('span', { className: styles.pariFontRole },
+										getPakkiCopy(index === 0 ? 'pakkiFontReading' : 'pakkiFontInterface'),
+									),
+									family,
+								)),
+							),
+							h('i', { className: cx('ti ti-check', styles.pariFontCheck), 'aria-hidden': true }),
+							);
+						}),
 					),
+					visible('pakkiFont') && h('p', { className: styles.pariFontFallback }, getPakkiCopy('pakkiFontFallback')),
 				),
 			),
 		),
-		h(
-			PakkiFormSection,
-			{ label: contrastLabel },
-			h(
-				'div',
-				{ className: styles.pariOptionGrid },
-				contrastOptions.map((option) => {
-					const active = contrastLevel === option.value;
-					return h(
-						'button',
-						{
-							key: option.value,
-							type: 'button',
-							className: cx(
-								styles.pariOptionCard,
-								active && styles.pariOptionCardActive,
-							),
-							'aria-pressed': active,
-							onClick: () => setContrastLevel(option.value),
-						},
-						h('span', { className: styles.pariOptionTitle }, option.label),
-						h('span', { className: styles.mutedText }, option.value),
-					);
-				}),
+		visible('pakkiContrast') && h(PakkiSearchMarker, { markerId: 'contrast' },
+			h(PakkiFormSection, { label: contrastLabel },
+				h('div', { className: styles.pariOptionGrid, role: 'group', 'aria-label': contrastLabel },
+					contrastOptions.map(option => h('button', {
+						key: option.value,
+						type: 'button',
+						className: cx(styles.pariOptionCard, contrastLevel === option.value && styles.pariOptionCardActive),
+						'aria-pressed': contrastLevel === option.value,
+						onClick: () => setContrastLevel(option.value),
+					}, h('span', { className: styles.pariOptionTitle }, option.label))),
+				),
 			),
 		),
 	);

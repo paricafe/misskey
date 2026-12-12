@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+@use '../styles/pakki-glass' as glass;
+
 .rightRailStack {
 	display: flex;
 	flex-direction: column;
@@ -191,14 +193,23 @@
 	justify-content: center;
 	padding: min(14dvh, 96px) 16px 24px;
 	background: var(--MI_THEME-modalBg);
+	transition: background-color 180ms var(--pakki-ease-out);
+
+	&[inert] {
+		background: transparent;
+	}
+
+	@starting-style {
+		background: transparent;
+	}
 }
 
 .palettePanel {
+	@include glass.popup;
 	width: min(560px, 100%);
 	max-height: min(70dvh, 520px);
 	display: flex;
 	flex-direction: column;
-	background: var(--MI_THEME-popup);
 	border: none;
 	border-radius: var(--pakki-radius-xl);
 	corner-shape: var(--pakki-corner);

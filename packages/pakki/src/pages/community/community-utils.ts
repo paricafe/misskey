@@ -8,6 +8,8 @@ import { url as localUrl } from '@@/js/config.js';
 import { maybeMakeRelative } from '@@/js/url.js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { renderPakkiTsxWithSlots } from '../../core/runtime.js';
+import { handleExternalLinkClick } from '../../overlays/PakkiExternalLink.js';
+import { resolveExternalLink } from '../../runtime/external-link.js';
 import { formatPakkiNumber } from '../../note/pakki-note-actions.js';
 import { Fragment, h } from '../../shell/h.js';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
@@ -92,7 +94,8 @@ function convertDomNodeToReact(
 			return h('span', { key }, ...children);
 		}
 		const relPath = safeHref.startsWith('/') ? safeHref : maybeMakeRelative(safeHref, localUrl);
-		const isInternal = relPath !== '' && (safeHref.startsWith('/') || relPath !== safeHref);
+		const offsite = resolveExternalLink(safeHref, localUrl);
+		const isInternal = !offsite && relPath !== '' && (safeHref.startsWith('/') || relPath !== safeHref);
 		if (isInternal) {
 			return h('a', {
 				key,
@@ -109,10 +112,11 @@ function convertDomNodeToReact(
 		return h('a', {
 			key,
 			href: safeHref,
-			className: '_link',
+			className: offsite ? '_pakkiExternalLink' : '_link',
+			onClick: offsite ? handleExternalLinkClick : undefined,
 			target: '_blank',
 			rel: 'nofollow noopener noreferrer',
-		}, ...children);
+		}, ...children, offsite && h('i', { className: 'ti ti-external-link', 'aria-hidden': true }));
 	}
 
 	return h(tag, { key }, ...children);

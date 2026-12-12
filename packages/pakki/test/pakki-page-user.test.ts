@@ -26,6 +26,8 @@ import {
 	parsePakkiUserAcct,
 	resolvePakkiUserTab,
 } from '../src/pages/user/index.js';
+import { initRouter, subscribeRoute } from '../src/runtime/router.js';
+import { capturePakkiProfile } from '../src/ui/pakki-profile-motion.js';
 import { createTestPakkiI18n } from './test-i18n.js';
 import type { PakkiNoteContextValue } from '../src/note/index.js';
 import type { PakkiMfmContextValue } from '../src/mfm/index.js';
@@ -248,6 +250,161 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
+describe('PakkiUserPage profile transition', () => {
+	const sourceLeft: Record<string, number> = { avatar: 20, name: 72, acct: 75 };
+
+	function openProfile({ motion = true, ctrlKey = false, acct = 'alice', drawer = false, navigate = () => {} } = {}) {
+		setPakkiMotionEnabledGetter(() => motion);
+		const show = Promise.withResolvers<Misskey.entities.UserDetailed>();
+		installRuntimeMock(endpoint => endpoint === 'users/show' ? show.promise : []);
+		const { bridge } = makeTestBridge({ fullPath: `/@${acct}`, animation: true });
+		const moves: { el: HTMLElement; part: string; frames: Keyframe[]; animation: Animation }[] = [];
+		const rect = window.HTMLElement.prototype.getBoundingClientRect;
+		vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+			if (this.hasAttribute('data-pakki-stage')) return new DOMRect(296, 0, 390, 844);
+			if (!this.dataset.pakkiProfilePart) return rect.call(this);
+			const source = this.closest<HTMLElement>('article, aside');
+			return source ? new DOMRect(sourceLeft[this.dataset.pakkiProfilePart], parseFloat(source.style.top) || 360, 40, 40) : new DOMRect(100, 80, 96, 96);
+		});
+		vi.spyOn(window.HTMLElement.prototype, 'animate').mockImplementation(function (this: HTMLElement, frames) {
+			const animation = Object.assign(new EventTarget(), { cancel: vi.fn() }) as unknown as Animation;
+			const part = this.dataset.pakkiProfilePart;
+			if (part) moves.push({ el: this, part, frames: frames as Keyframe[], animation });
+			return animation;
+		});
+		const identity = [
+			createElement('img', { key: 'avatar', 'data-pakki-profile-part': 'avatar', src: TINY_IMG }),
+			createElement('span', { key: 'name', 'data-pakki-profile-part': 'name' }, 'Alice'),
+			createElement('span', { key: 'acct', 'data-pakki-profile-part': 'acct' }, '@alice'),
+		];
+		const post = (id: string, top: number) => createElement('article', { key: id, 'data-pakki-profile-note': id, style: { top } },
+			createElement('a', { href: '/@alice', onClick: ev => ev.preventDefault() }, identity),
+		);
+		const el = mount(createElement('div', { onClickCapture: capturePakkiProfile },
+			drawer
+				? createElement('aside', { 'data-pakki-drawer': '' },
+					createElement('div', { 'data-pakki-profile-self': 'alice' }, identity),
+					createElement('button', { 'data-pakki-drawer-nav-id': 'profile' }),
+				)
+				: post('source', 360),
+		));
+		el.style.fontSize = '16px';
+		const root = roots.at(-1)!;
+		act(() => {
+			el.querySelector(drawer ? 'button' : 'img')!.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey }));
+			navigate();
+			root.render(createElement('div', { 'data-pakki-stage': '' },
+				withProviders(createElement(PakkiUserPage, { acct }), { bridge }),
+			));
+		});
+		return { el, root, moves, show, post };
+	}
+
+	it('moves avatar, name and account together across the preview and delayed user response', async () => {
+		const { el, moves, show } = openProfile();
+		const preview = el.querySelector('[data-pakki-user-profile-card="preview"]');
+		expect(preview?.textContent).toContain('Alice');
+		expect(moves.map(move => move.part).sort()).toEqual(['acct', 'avatar', 'name']);
+		const initial = moves.splice(0);
+		await act(async () => { show.resolve(makeUserDetailed()); });
+		const profile = el.querySelector('[data-pakki-user-profile-card="u-alice"]');
+		expect(profile?.hasAttribute('data-pakki-profile-entering')).toBe(true);
+		expect(moves.map(move => move.part).sort()).toEqual(['acct', 'avatar', 'name']);
+		expect(initial[0]!.animation.startTime).toEqual(expect.any(Number));
+		for (const { animation, frames, part } of [...initial, ...moves]) {
+			expect(animation.startTime).toBe(initial[0]!.animation.startTime);
+			const from = new DOMMatrix(String(frames[0]?.transform));
+			expect(from.m41).toBe(sourceLeft[part] - 100);
+			expect(from.m42).toBeGreaterThan(0);
+			expect(new DOMMatrix(String(frames.at(-1)?.transform)).isIdentity).toBe(true);
+		}
+		for (const { animation } of initial) expect(animation.cancel).toHaveBeenCalledOnce();
+		for (const { animation } of moves) animation.dispatchEvent(new Event('finish'));
+		expect(profile?.hasAttribute('data-pakki-profile-entering')).toBe(false);
+	});
+
+	it('moves outside the translating drawer stage and removes its copies on exit', () => {
+		const { root, moves } = openProfile({ drawer: true });
+		const copies = () => window.document.querySelectorAll('body > [data-pakki-profile-part][aria-hidden="true"]');
+		expect(copies()).toHaveLength(3);
+		const avatar = moves.find(move => move.part === 'avatar')!;
+		const first = new DOMMatrix(String(avatar.frames[0].transform));
+		expect(first.m41).toBe(sourceLeft.avatar - (100 - 296));
+		act(() => root.render(null));
+		expect(copies()).toHaveLength(0);
+	});
+
+	it.each(['finish', 'pointerdown', 'different history entry'])('returns only to the original post and cleans up on %s', async end => {
+		const previous = window.history.state;
+		const copies = () => window.document.querySelectorAll('body > [data-pakki-profile-return]');
+		try {
+			initRouter();
+			window.history.replaceState({ pakkiKey: 'feed' }, '');
+			const { root, moves, show, post } = openProfile({
+				navigate: () => window.history.replaceState({ pakkiKey: 'profile' }, ''),
+			});
+			await act(async () => { show.resolve(makeUserDetailed()); });
+			for (const { animation } of moves.splice(0)) animation.dispatchEvent(new Event('finish'));
+
+			const frames: FrameRequestCallback[] = [];
+			vi.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => frames.push(cb));
+			const mismatch = end === 'different history entry';
+			window.history.replaceState({ pakkiKey: mismatch ? 'other-feed' : 'feed' }, '');
+			let copiedBeforeRender = 0;
+			const unsubscribe = subscribeRoute(() => {
+				copiedBeforeRender = copies().length;
+				root.render(createElement('div', null, post('another', 60), post('source', 220)));
+			});
+			try {
+				act(() => { window.dispatchEvent(new window.PopStateEvent('popstate')); });
+			} finally {
+				unsubscribe();
+			}
+			expect(copiedBeforeRender).toBe(mismatch ? 0 : 3);
+			expect(copies()).toHaveLength(mismatch ? 0 : 3);
+			act(() => { for (const frame of frames.splice(0)) frame(performance.now()); });
+			if (mismatch) {
+				expect(moves).toHaveLength(0);
+				return;
+			}
+			const targets = moves.filter(move => move.el.closest('article'));
+			expect(targets.map(move => move.part).sort()).toEqual(['acct', 'avatar', 'name']);
+			for (const { el, frames: keyframes } of targets) {
+				expect(el.closest('article')?.dataset.pakkiProfileNote).toBe('source');
+				expect(keyframes[0].opacity).toBe(0);
+			}
+			const avatar = moves.find(move => move.el.dataset.pakkiProfileReturn === 'avatar' && move.frames[0].transform)!;
+			const final = new DOMMatrix(String(avatar.frames.at(-1)?.transform));
+			expect(parseFloat(avatar.el.style.top) + parseFloat(avatar.el.style.height) / 2 + final.m42).toBeCloseTo(220 + 40 / 2);
+			if (end === 'pointerdown') window.dispatchEvent(new window.Event('pointerdown'));
+			else for (const { animation } of moves) animation.dispatchEvent(new Event('finish'));
+			expect(copies()).toHaveLength(0);
+			for (const { animation } of targets) expect(animation.cancel).toHaveBeenCalledOnce();
+		} finally {
+			window.dispatchEvent(new window.Event('pointerdown'));
+			window.history.replaceState(previous, '');
+		}
+	});
+
+	it('cancels the preview on a quick exit and ignores a late response', async () => {
+		const { el, root, moves, show } = openProfile();
+		const preview = el.querySelector('[data-pakki-user-profile-card="preview"]');
+		act(() => root.render(null));
+		expect(preview?.hasAttribute('data-pakki-profile-entering')).toBe(false);
+		await act(async () => { show.resolve(makeUserDetailed()); });
+		expect(moves).toHaveLength(3);
+		for (const { animation } of moves) expect(animation.cancel).toHaveBeenCalledOnce();
+	});
+
+	it.each([{ motion: false }, { ctrlKey: true }, { acct: 'bob' }])('ignores an ineligible source %o', async opts => {
+		const { el, moves, show } = openProfile(opts);
+		expect(el.querySelector('[data-pakki-user-profile-card="preview"]')).toBeNull();
+		await act(async () => { show.resolve(makeUserDetailed({ username: opts.acct ?? 'alice' })); });
+		expect(el.querySelector('[data-pakki-user-profile-card]')).not.toBeNull();
+		expect(moves).toHaveLength(0);
+	});
+});
+
 describe('PakkiUserPage core loading, errors, and notices', () => {
 	it('parses local and remote acct strings accurately', () => {
 		expect(parsePakkiUserAcct('alice')).toEqual({ username: 'alice', host: null });
@@ -296,6 +453,10 @@ describe('PakkiUserPage core loading, errors, and notices', () => {
 		expect(el.querySelector('[data-pakki-avatar-decoration="true"]')).not.toBeNull();
 		const remoteHostLink = el.querySelector('[data-pakki-user-remote-host="true"]') as HTMLAnchorElement | null;
 		expect(remoteHostLink?.getAttribute('href')).toBe('https://remote.example/@bob');
+		act(() => { remoteHostLink!.click(); });
+		expect(window.document.querySelector('[data-pakki-external="menu"] a')?.getAttribute('href')).toBe('https://remote.example/@bob');
+		act(() => { window.document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+		expect(window.document.querySelector('[data-pakki-external]')).toBeNull();
 
 		await act(async () => {
 			resolveShow(freshUser);
@@ -457,8 +618,23 @@ describe('PakkiUserHomeTab profile header, memo, moderation, bio, birthday, stat
 		expect(openUserMenu).toHaveBeenCalledTimes(1);
 		expect(openUserMenu.mock.calls[0]?.[0]).toBe(menuBtn);
 		expect(openUserMenu.mock.calls[0]?.[1]?.id).toBe('u-target');
+		expect(openUserMenu).toHaveBeenCalledWith(menuBtn, targetUser, expect.any(Function), 'chat');
 		expect(el.querySelector('[data-pakki-user-follows-you="true"]')).not.toBeNull();
 		expect(tb.triggerConfetti).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps the menu chat fallback when the local chat shortcut is unavailable', async () => {
+		installRuntimeMock(() => []);
+		const openUserMenu = vi.fn(async () => {});
+		const tb = makeTestBridge({
+			user: { ...DEFAULT_SNAPSHOT_USER, chatAvailable: false, chatAvailability: 'unavailable' },
+		}, { openUserMenu });
+		const user = makeUserDetailed();
+		const el = mount(withProviders(createElement(PakkiUserHomeTab, { user, disableNotes: true }), { bridge: tb.bridge }));
+		expect(el.querySelector('[data-pakki-user-dm-button]')).toBeNull();
+		const menu = el.querySelector('[data-pakki-user-menu-button]');
+		await act(async () => { clickEl(menu); });
+		expect(openUserMenu).toHaveBeenCalledWith(menu, user, expect.any(Function), undefined);
 	});
 
 	it('renders edit profile link for self and guards memo save/revert & moderator note saving', async () => {
@@ -480,7 +656,8 @@ describe('PakkiUserHomeTab profile header, memo, moderation, bio, birthday, stat
 			return [];
 		});
 
-		const tb = makeTestBridge({ user: { ...DEFAULT_SNAPSHOT_USER, isModerator: true } });
+		const openUserMenu = vi.fn(async () => {});
+		const tb = makeTestBridge({ user: { ...DEFAULT_SNAPSHOT_USER, isModerator: true } }, { openUserMenu });
 		const el = mount(withProviders(
 			createElement(PakkiUserHomeTab, { user: selfUser, disableNotes: true }),
 			{ bridge: tb.bridge },
@@ -491,6 +668,9 @@ describe('PakkiUserHomeTab profile header, memo, moderation, bio, birthday, stat
 		expect(editLink?.getAttribute('href')).toBe('/settings/profile');
 		act(() => { clickEl(editLink); });
 		expect(tb.navigate).toHaveBeenCalledWith('/settings/profile');
+		const menu = el.querySelector('[data-pakki-user-menu-button="true"]');
+		await act(async () => { clickEl(menu); });
+		expect(openUserMenu).toHaveBeenCalledWith(menu, selfUser, expect.any(Function), 'editProfile');
 		expect(el.querySelector('[data-pakki-user-dm-button="true"]')).toBeNull();
 		expect(el.querySelector('[data-pakki-follow-btn="true"]')).toBeNull();
 

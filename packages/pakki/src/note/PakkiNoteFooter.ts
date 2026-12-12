@@ -7,13 +7,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getEmojiNameFromReaction } from '@@/js/emoji-name.js';
 import { pakkiApi } from '../core/api-client.js';
 import { pakkiI18n } from '../core/runtime.js';
-import { PakkiTooltip } from '../overlays/PakkiTip.js';
+import { PakkiTooltip } from '../overlays/PakkiTooltip.js';
 import { cx, Fragment, h } from '../shell/h.js';
 import { PakkiAvatar } from '../ui/PakkiAvatar.js';
 import { PakkiReactionIcon } from './PakkiReactionIcon.js';
 import { PakkiUserName } from './PakkiUserName.js';
-import { usePakkiNoteContext } from './note-context.js';
+import { PakkiNoteFooterBar } from './PakkiNoteFooterBar.js';
+import { usePakkiNoteContext, usePakkiShouldAnimate } from './note-context.js';
 import { formatPakkiNumber, isPakkiHeartReaction } from './pakki-note-actions.js';
+import { heartIcon, likedIcon, playFooterIcon, quoteIcon, reactionPickerIcon, renoteIcon, replyIcon } from './pakki-note-footer-icons.js';
 import styles from './pakki-note.module.scss';
 import footerStyles from './pakki-note-footer.module.scss';
 import type * as Misskey from 'misskey-js';
@@ -56,6 +58,12 @@ export type PakkiReactButtonHandlers = {
 	onContextMenu: (ev: ReactMouseEvent<HTMLElement>) => void;
 	onClick: (ev: ReactMouseEvent<HTMLElement>) => void;
 };
+
+function footerCount(count: number) {
+	return h('p', {
+		className: cx(styles.footerButtonCount, count < 100 && styles.shortCount),
+	}, formatPakkiNumber(count));
+}
 
 export type PakkiNoteFooterProps = {
 	appearNote: Misskey.entities.Note;
@@ -127,6 +135,7 @@ export function PakkiNoteFooter({
 	onShowMenu,
 }: PakkiNoteFooterProps) {
 	const noteCtx = usePakkiNoteContext();
+	const animate = usePakkiShouldAnimate();
 
 	const renoteHoverTimerRef = useRef<number | null>(null);
 	const [renoteTipRendered, setRenoteTipRendered] = useState(false);
@@ -213,17 +222,24 @@ export function PakkiNoteFooter({
 		&& reactionCount > 0
 	);
 
-	return h('footer', { className: styles.footer },
+	const canPick = appearNote.reactionAcceptance !== 'likeOnly' && !disableReactionsViewer;
+	return h(PakkiNoteFooterBar, {
+		noteId: appearNote.id,
+		animate: isPakkiUi && animate && canPick,
+		merged: myReaction != null,
+	},
 		h('button', {
 			type: 'button',
+			'aria-label': pakkiI18n.ts.reply,
+			onPointerEnter: isPakkiUi ? playFooterIcon : undefined,
 			className: cx('_button', styles.footerButton),
 			onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
 				ev.stopPropagation();
 				onReply();
 			},
 		},
-		h('i', { className: 'ti ti-arrow-back-up' }),
-		repliesCount > 0 && h('p', { className: styles.footerButtonCount }, formatPakkiNumber(repliesCount)),
+		isPakkiUi ? replyIcon : h('i', { className: 'ti ti-arrow-back-up' }),
+		repliesCount > 0 && footerCount(repliesCount),
 		),
 		isPakkiUi
 			? h(Fragment, null,
@@ -238,6 +254,7 @@ export function PakkiNoteFooter({
 						title: isRenoted ? pakkiI18n.ts.unrenote : pakkiI18n.ts.renote,
 						disabled: renoteBusy,
 						className: cx('_button', styles.footerButton, isRenoted && styles.pakkiRenoteActive),
+						onPointerEnter: playFooterIcon,
 						onMouseEnter: openRenoteTooltip,
 						onMouseLeave: closeRenoteTooltip,
 						onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
@@ -245,8 +262,8 @@ export function PakkiNoteFooter({
 							onTogglePakkiRenote();
 						},
 					},
-					h('i', { className: 'ti ti-repeat' }),
-					renoteCount > 0 && h('p', { className: styles.footerButtonCount }, formatPakkiNumber(renoteCount)),
+					renoteIcon,
+					renoteCount > 0 && footerCount(renoteCount),
 					)
 					: h('button', {
 						type: 'button',
@@ -259,12 +276,13 @@ export function PakkiNoteFooter({
 					'aria-label': pakkiI18n.ts.quote,
 					title: pakkiI18n.ts.quote,
 					disabled: !canPakkiRenote,
+					onPointerEnter: playFooterIcon,
 					className: cx('_button', styles.footerButton),
 					onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
 						ev.stopPropagation();
 						onQuote();
 					},
-				}, h('i', { className: 'ti ti-quote' })),
+				}, quoteIcon),
 			)
 			: (
 				canRenote
@@ -294,24 +312,29 @@ export function PakkiNoteFooter({
 				type: 'button',
 				'data-pakki-react-button': 'true',
 				'data-pakki-react-state': reactState,
+				'aria-label': reactState === 'custom'
+					? `${pakkiI18n.ts.cancel} ${pakkiI18n.ts.reaction} ${myReaction}`
+					: myReaction == null ? pakkiI18n.ts.like : pakkiI18n.ts.unlike,
+				'aria-pressed': myReaction != null,
+				'aria-keyshortcuts': canPick ? 'E' : undefined,
+				onPointerEnter: reactState === 'custom' ? undefined : playFooterIcon,
 				className: cx(
 					'_button',
 					styles.footerButton,
 					styles.pakkiReactButton,
-					myReaction != null && styles.pakkiReactButtonActive,
 				),
 				onMouseEnter: openLikeOnlyTooltip,
 				onMouseLeave: closeLikeOnlyTooltip,
 				onClick: reactBtnHandlers.onClick,
 			},
 			myReaction == null
-				? h('i', { className: 'ti ti-heart' })
+				? heartIcon
 				: isPakkiHeartReaction(myReaction)
-					? h('i', { className: cx('ti ti-heart-filled', styles.pakkiHeartFilled) })
+					? likedIcon
 					: h('span', { className: styles.pakkiCustomReactionWrap },
 						h(PakkiReactionIcon, { reaction: myReaction, emojiUrl: myReactionEmojiUrl }),
 					),
-			showReactionCountText && h('p', { className: styles.footerButtonCount }, formatPakkiNumber(reactionCount)),
+			showReactionCountText && footerCount(reactionCount),
 			)
 			: h(Fragment, null,
 				enableFallbackReactButton && myReaction == null && appearNote.reactionAcceptance !== 'likeOnly' && !disableReactionsViewer && h('button', {
@@ -344,6 +367,19 @@ export function PakkiNoteFooter({
 				showReactionCountText && h('p', { className: styles.footerButtonCount }, formatPakkiNumber(reactionCount)),
 				),
 			),
+		isPakkiUi && canPick && myReaction == null && h('button', {
+			ref: reactionPickerButtonRef,
+			type: 'button',
+			'data-pakki-reaction-picker-button': 'true',
+			'aria-label': pakkiI18n.ts.doReaction,
+			title: pakkiI18n.ts.doReaction,
+			onPointerEnter: playFooterIcon,
+			className: cx('_button', styles.footerButton),
+			onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
+				ev.stopPropagation();
+				onOpenReactionPicker(ev.currentTarget);
+			},
+		}, reactionPickerIcon),
 		showClipButtonInNoteFooter && h('button', {
 			ref: clipButtonRef,
 			type: 'button',
@@ -353,29 +389,15 @@ export function PakkiNoteFooter({
 				onClip();
 			},
 		}, h('i', { className: 'ti ti-paperclip' })),
-		isPakkiUi
-			? h('button', {
-				ref: reactionPickerButtonRef,
-				type: 'button',
-				'data-pakki-reaction-picker-button': 'true',
-				'aria-label': pakkiI18n.ts.doReaction,
-				title: pakkiI18n.ts.doReaction,
-				disabled: appearNote.reactionAcceptance === 'likeOnly' || disableReactionsViewer,
-				className: cx('_button', styles.footerButton),
-				onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
-					ev.stopPropagation();
-					onOpenReactionPicker(ev.currentTarget);
-				},
-			}, h('i', { className: 'ti ti-mood-plus' }))
-			: h('button', {
-				ref: menuButtonRef,
-				type: 'button',
-				className: cx('_button', styles.footerButton),
-				onMouseDown: (ev: ReactMouseEvent<HTMLButtonElement>) => {
-					ev.preventDefault();
-					onShowMenu();
-				},
-			}, h('i', { className: 'ti ti-dots' })),
+		!isPakkiUi && h('button', {
+			ref: menuButtonRef,
+			type: 'button',
+			className: cx('_button', styles.footerButton),
+			onMouseDown: (ev: ReactMouseEvent<HTMLButtonElement>) => {
+				ev.preventDefault();
+				onShowMenu();
+			},
+		}, h('i', { className: 'ti ti-dots' })),
 		renoteTipRendered && renoteUsers && renoteButtonRef.current && h(PakkiUsersTooltip, {
 			showing: renoteTipShowing,
 			users: renoteUsers,

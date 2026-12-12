@@ -431,6 +431,8 @@ describe('Pakki Note Detail Page & PakkiNoteDetailed', () => {
 		const remoteCaution = el.querySelector('[data-pakki-remote-caution="true"]');
 		expect(remoteCaution).not.toBeNull();
 		expect(remoteCaution?.querySelector('a')?.getAttribute('href')).toBe('https://remote.example/notes/n-ctx');
+		act(() => { remoteCaution!.querySelector('a')!.click(); });
+		expect(window.document.querySelector('[data-pakki-external="menu"] a')?.getAttribute('href')).toBe('https://remote.example/notes/n-ctx');
 
 		const clipsSection = el.querySelector('[data-pakki-note-clips-section="true"]');
 		expect(clipsSection?.querySelector('[data-pakki-clip-preview="clip-a"]')?.textContent).toContain('Bookmarks');
@@ -610,6 +612,11 @@ describe('Pakki Note Detail Page & PakkiNoteDetailed', () => {
 		expect(noteSubs.has(targetNote.id)).toBe(true);
 		expect(el.textContent).toContain('Dave');
 		expect(el.textContent).toContain('Carol');
+		expect(el.querySelector('header a[data-pakki-note-time][href="/notes/n-target"]')).not.toBeNull();
+		expect(el.querySelector('footer time')).toBeNull();
+		const renoteTime = el.querySelector('a[data-pakki-note-time][href="/notes/n-rn"]');
+		expect(renoteTime).not.toBeNull();
+		expect(renoteTime?.closest('button')).toBeNull();
 		expect(el.textContent).toContain('bot');
 		expect(el.querySelector('img[alt="Moderator"]')).not.toBeNull();
 		expect(el.textContent).toContain('Spoiler alert');

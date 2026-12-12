@@ -48,22 +48,7 @@ export async function pickPostFormUserWithFallback(params: {
 	}
 	if (bridge) {
 		const picked = await bridge.actions.pickUser();
-		if (picked) {
-			return {
-				id: picked.id,
-				username: picked.username,
-				host: picked.host,
-				name: picked.name,
-				avatarUrl: picked.avatarUrl,
-				avatarBlurhash: null,
-				avatarDecorations: [],
-				isBot: false,
-				isCat: false,
-				onlineStatus: 'online',
-				badgeRoles: [],
-				emojis: {},
-			};
-		}
+		if (picked) return picked;
 	}
 	const { canceled, result } = await pakkiInputText({
 		title: pakkiI18n.ts.selectUser,
@@ -151,11 +136,9 @@ export function openPostFormOtherSettingsMenu(params: {
 	reactionAcceptance: PakkiReactionAcceptance;
 	canSaveAsServerDraft: boolean;
 	scheduledNoteLimit?: number;
-	showPreview: boolean;
 	onToggleReactionAcceptance: () => void;
 	onSaveServerDraft: () => void;
 	onSchedulePost: () => void;
-	onTogglePreview: (next: boolean) => void;
 	onReset: () => void;
 }): void {
 	let reactionIcon = 'ti ti-icons';
@@ -220,16 +203,6 @@ export function openPostFormOtherSettingsMenu(params: {
 
 	menuItems.push(
 		{ type: 'divider' },
-		{
-			type: 'switch',
-			icon: 'ti ti-eye',
-			text: pakkiI18n.ts.preview,
-			checked: params.showPreview,
-			onChange: (next) => {
-				params.onTogglePreview(next);
-				pakkiStorage.setJson('postForm:showPreview', next);
-			},
-		},
 		{
 			icon: 'ti ti-trash',
 			text: pakkiI18n.ts.reset,
@@ -440,7 +413,6 @@ export async function choosePostFormFilesFromPc(params: {
 export async function choosePostFormFilesFromDrive(params: {
 	mock: boolean;
 	bridge: PakkiBridge | null;
-	currentUserId?: string;
 	onAppendFiles: (files: Misskey.entities.DriveFile[]) => void;
 }): Promise<void> {
 	if (params.mock) return;
@@ -455,18 +427,7 @@ export async function choosePostFormFilesFromDrive(params: {
 	if (params.bridge) {
 		const picked = await params.bridge.actions.pickDriveFiles();
 		if (picked.length > 0) {
-			params.onAppendFiles(picked.map((f) => ({
-				...f,
-				createdAt: '',
-				size: 0,
-				md5: '',
-				blurhash: null,
-				properties: {},
-				folderId: null,
-				folder: null,
-				userId: params.currentUserId ?? '',
-				user: null,
-			} as unknown as Misskey.entities.DriveFile)));
+			params.onAppendFiles(picked);
 		}
 	}
 }

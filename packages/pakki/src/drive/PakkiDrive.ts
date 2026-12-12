@@ -3,10 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Fragment, forwardRef, useImperativeHandle } from 'react';
+import { forwardRef, useImperativeHandle } from 'react';
 import { pakkiI18n } from '../core/runtime.js';
 import { pakkiContextMenu, pakkiPopupMenu } from '../overlays/PakkiOverlayHost.js';
-import { PakkiTip } from '../overlays/PakkiTip.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
 import { PakkiInput } from '../ui/PakkiInput.js';
@@ -18,7 +17,7 @@ import { PakkiDriveNavFolder } from './PakkiDriveNavFolder.js';
 import { usePakkiDriveState } from './use-pakki-drive-state.js';
 import styles from './pakki-drive.module.scss';
 import type * as Misskey from 'misskey-js';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 
 export type { PakkiDriveSortMode } from './use-pakki-drive-state.js';
 
@@ -47,26 +46,6 @@ export type PakkiDriveProps = {
 	onSelectedFolder?: (folder: Misskey.entities.DriveFolder | null) => void;
 	onCd?: (folder: Misskey.entities.DriveFolder | null) => void;
 };
-
-function renderDriveTipContent(raw: string): ReactNode {
-	const lines = raw.split(/<br\s*\/?>/i);
-	const nodes: ReactNode[] = [];
-	lines.forEach((line, lineIdx) => {
-		if (lineIdx > 0) {
-			nodes.push(h('br', { key: `br-${lineIdx}` }));
-		}
-		const segments = line.split(/(<b>.*?<\/b>)/gi);
-		segments.forEach((seg, segIdx) => {
-			const boldMatch = /^<b>([\s\S]*)<\/b>$/i.exec(seg);
-			if (boldMatch) {
-				nodes.push(h('strong', { key: `b-${lineIdx}-${segIdx}` }, boldMatch[1]));
-			} else if (seg.length > 0) {
-				nodes.push(h(Fragment, { key: `t-${lineIdx}-${segIdx}` }, seg));
-			}
-		});
-	});
-	return nodes;
-}
 
 export const PakkiDrive = forwardRef<PakkiDriveHandle, PakkiDriveProps>((props, ref) => {
 	const {
@@ -269,14 +248,6 @@ export const PakkiDrive = forwardRef<PakkiDriveHandle, PakkiDriveProps>((props, 
 				void pakkiContextMenu(state.getMenu(), { pageX: ev.pageX, pageY: ev.pageY });
 			},
 		},
-		h('div', { className: styles.tipContainer },
-			h(PakkiTip, {
-				k: 'drive',
-				dismissed: state.tipDismissed,
-				onClose: state.handleDismissTip,
-				onHideAll: state.handleHideAllTips,
-			}, h('div', null, renderDriveTipContent(pakkiI18n.ts.driveAboutTip))),
-		),
 		h('div', { className: styles.folders },
 			state.folders.map((f) => h(PakkiDriveFolder, {
 				key: f.id,

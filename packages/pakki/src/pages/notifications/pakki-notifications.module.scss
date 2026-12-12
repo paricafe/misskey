@@ -72,7 +72,8 @@
 }
 
 .icon_app {
-	border-radius: 6px;
+	border-radius: var(--pakki-radius-icon);
+	corner-shape: var(--pakki-corner);
 }
 
 .subIcon {
@@ -274,7 +275,8 @@
  * PakkiStreamingNotificationsTimeline & PakkiNotificationsPage
  * ============================================================ */
 .pageNotifications {
-	border-radius: var(--MI-radius);
+	border-radius: var(--pakki-radius-lg);
+	corner-shape: var(--pakki-corner);
 	overflow: clip;
 }
 

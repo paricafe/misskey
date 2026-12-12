@@ -133,8 +133,9 @@ function buildGroupThreadTree(
 	pageReplyIds: ReadonlySet<string>,
 	noteById: Map<string, Misskey.entities.Note>,
 	parentIdById: Map<string, string>,
-): PakkiThreadNode | null {
-	const includedIds = new Set<string>();
+	extraIncludedIds?: ReadonlySet<string>,
+): PakkiThreadNode[] {
+	const includedIds = new Set<string>(extraIncludedIds);
 	const rootNote = noteById.get(rootId) ?? null;
 	if (rootNote) {
 		includedIds.add(rootNote.id);
@@ -151,7 +152,7 @@ function buildGroupThreadTree(
 	}
 
 	if (rootNote && includedIds.size === 1) {
-		return null;
+		return [];
 	}
 
 	const nodeMap = new Map<string, PakkiThreadNode>();
@@ -228,6 +229,27 @@ function buildGroupThreadTree(
 		}
 	}
 
+	const reachable = new Set<string>();
+	const markReachable = (start: PakkiThreadNode) => {
+		const stack = [start];
+		while (stack.length > 0) {
+			const cur = stack.pop()!;
+			if (reachable.has(cur.note.id)) continue;
+			reachable.add(cur.note.id);
+			for (const child of cur.children) {
+				stack.push(child);
+			}
+		}
+	};
+	for (const top of rootCandidates) {
+		markReachable(top);
+	}
+	for (const [id, node] of nodeMap.entries()) {
+		if (reachable.has(id)) continue;
+		rootCandidates.push(node);
+		markReachable(node);
+	}
+
 	const sortChildren = (node: PakkiThreadNode): void => {
 		if (node.children.length > 1) {
 			node.children.sort((a, b) => compareNotesOldestFirst(a.note, b.note));
@@ -241,7 +263,15 @@ function buildGroupThreadTree(
 		sortChildren(top);
 	}
 
-	return rootCandidates[0] ?? null;
+	return rootCandidates;
+}
+
+function collectThreadTreeIds(node: PakkiThreadNode, out = new Set<string>()): Set<string> {
+	out.add(node.note.id);
+	for (const child of node.children) {
+		collectThreadTreeIds(child, out);
+	}
+	return out;
 }
 
 export function buildTimelineThreadEntries<T extends Misskey.entities.Note>(
@@ -257,14 +287,14 @@ export function buildTimelineThreadEntries<T extends Misskey.entities.Note>(
 			registerKnownNote(single, noteById, parentIdById, visited);
 			const rootId = resolveGroupRootId(single, noteById, parentIdById);
 			if (rootId) {
-				const tree = buildGroupThreadTree(
+				const trees = buildGroupThreadTree(
 					[single],
 					rootId,
 					new Set([single.id]),
 					noteById,
 					parentIdById,
 				);
-				return [{ id: single.id, note: single, threadTree: tree }];
+				return [{ id: single.id, note: single, threadTree: trees[0] ?? null }];
 			}
 		}
 		return [{ id: single.id, note: single, threadTree: null }];
@@ -305,6 +335,7 @@ export function buildTimelineThreadEntries<T extends Misskey.entities.Note>(
 		headNote: T;
 		notes: T[];
 		pageReplyIds: Set<string>;
+		extraIncludedIds: Set<string>;
 	};
 
 	const clustersByRoot = new Map<string, ReplyCluster>();
@@ -325,6 +356,7 @@ export function buildTimelineThreadEntries<T extends Misskey.entities.Note>(
 				headNote: note,
 				notes: [],
 				pageReplyIds: new Set<string>(),
+				extraIncludedIds: new Set<string>(),
 			};
 			clustersByRoot.set(rootId, cluster);
 		}
@@ -348,8 +380,9 @@ export function buildTimelineThreadEntries<T extends Misskey.entities.Note>(
 				const ancIdx = indexById.get(ancId);
 				if (ancIdx == null) continue;
 				const ancNote = notes[ancIdx];
-				if (isWithinSamePageBounds(ancIdx, memberIdx, ancNote.createdAt, member.createdAt)) {
+				if (noteById.has(ancId) && isWithinSamePageBounds(ancIdx, memberIdx, ancNote.createdAt, member.createdAt)) {
 					absorbedStandaloneIds.add(ancId);
+					cluster.extraIncludedIds.add(ancId);
 				}
 			}
 		}
@@ -375,18 +408,40 @@ export function buildTimelineThreadEntries<T extends Misskey.entities.Note>(
 			}
 			emittedClusterRoots.add(clusterRoot);
 			const cluster = clustersByRoot.get(clusterRoot)!;
-			const tree = buildGroupThreadTree(
+			const trees = buildGroupThreadTree(
 				cluster.notes,
 				cluster.rootId,
 				cluster.pageReplyIds,
 				noteById,
 				parentIdById,
+				cluster.extraIncludedIds,
 			);
-			entries.push({
-				id: cluster.headNote.id,
-				note: cluster.headNote,
-				threadTree: tree,
-			});
+			if (trees.length === 0) {
+				for (const item of cluster.notes) {
+					entries.push({ id: item.id, note: item, threadTree: null });
+				}
+			} else if (trees.length === 1) {
+				entries.push({
+					id: cluster.headNote.id,
+					note: cluster.headNote,
+					threadTree: trees[0]!,
+				});
+			} else {
+				const mappedTrees = trees.map((tree) => {
+					const treeIds = collectThreadTreeIds(tree);
+					const headNote = cluster.notes.find((item) => treeIds.has(item.id)) ?? (tree.note as T);
+					const headIdx = indexById.get(headNote.id) ?? i;
+					return { headNote, headIdx, tree };
+				});
+				mappedTrees.sort((a, b) => a.headIdx - b.headIdx);
+				for (const mapped of mappedTrees) {
+					entries.push({
+						id: mapped.headNote.id,
+						note: mapped.headNote,
+						threadTree: mapped.tree,
+					});
+				}
+			}
 			continue;
 		}
 

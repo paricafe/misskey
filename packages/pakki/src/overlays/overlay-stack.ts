@@ -47,11 +47,54 @@ export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
 
 type TrapEntry = {
 	rootEl: HTMLElement;
-	siblingEls: HTMLElement[];
+	inertReleases: Array<() => void>;
 	returnFocusTo: HTMLElement | null;
 };
 
+type InertLockState = {
+	count: number;
+	hadPreexistingInert: boolean;
+};
+
 const activeTraps = new Set<TrapEntry>();
+const inertLocks = new Map<HTMLElement, InertLockState>();
+
+export function acquirePakkiInert(el: HTMLElement): () => void {
+	let state = inertLocks.get(el);
+	if (!state) {
+		state = {
+			count: 0,
+			hadPreexistingInert: el.hasAttribute('inert') || Boolean(el.inert),
+		};
+		inertLocks.set(el, state);
+		el.setAttribute('inert', 'true');
+	}
+	state.count += 1;
+
+	let released = false;
+	return () => {
+		if (released) return;
+		released = true;
+		const current = inertLocks.get(el);
+		if (!current) return;
+		current.count = Math.max(0, current.count - 1);
+		if (current.count === 0) {
+			inertLocks.delete(el);
+			if (!current.hadPreexistingInert) {
+				el.removeAttribute('inert');
+			}
+		}
+	};
+}
+
+export function resetPakkiInertForTest(): void {
+	for (const [el, state] of inertLocks.entries()) {
+		if (!state.hadPreexistingInert) {
+			el.removeAttribute('inert');
+		}
+	}
+	inertLocks.clear();
+}
 
 function getComputedZIndex(el: HTMLElement): number {
 	const raw = window.getComputedStyle(el).zIndex;
@@ -80,20 +123,26 @@ function collectTrapSiblings(rootEl: HTMLElement): HTMLElement[] {
 
 function applyInertToTopTrap(): void {
 	if (typeof window === 'undefined') return;
+	const prevReleases: Array<() => void> = [];
 	for (const trap of activeTraps) {
-		for (const el of trap.siblingEls) {
-			el.inert = false;
+		if (trap.inertReleases.length > 0) {
+			prevReleases.push(...trap.inertReleases);
+			trap.inertReleases = [];
 		}
 	}
-	if (activeTraps.size === 0) return;
 
-	const sorted = Array.from(activeTraps).sort(
-		(a, b) => getComputedZIndex(b.rootEl) - getComputedZIndex(a.rootEl),
-	);
-	const top = sorted[0];
-	if (!top) return;
-	for (const el of top.siblingEls) {
-		el.inert = true;
+	if (activeTraps.size > 0) {
+		const sorted = Array.from(activeTraps).sort(
+			(a, b) => getComputedZIndex(b.rootEl) - getComputedZIndex(a.rootEl),
+		);
+		const top = sorted[0];
+		if (top) {
+			top.inertReleases = collectTrapSiblings(top.rootEl).map((el) => acquirePakkiInert(el));
+		}
+	}
+
+	for (const release of prevReleases) {
+		release();
 	}
 }
 
@@ -120,30 +169,35 @@ export function acquirePakkiFocusTrap(
 
 	const entry: TrapEntry = {
 		rootEl,
-		siblingEls: collectTrapSiblings(rootEl),
+		inertReleases: [],
 		returnFocusTo: options?.returnFocusTo ?? (window.document.activeElement instanceof HTMLElement ? window.document.activeElement : null),
 	};
 	activeTraps.add(entry);
 	applyInertToTopTrap();
 
 	return () => {
-		for (const el of entry.siblingEls) {
-			el.inert = false;
-		}
+		const ownReleases = entry.inertReleases;
+		entry.inertReleases = [];
 		activeTraps.delete(entry);
 		if (entry.returnFocusTo && entry.returnFocusTo.isConnected) {
 			for (const remaining of activeTraps) {
 				if (
-					!remaining.returnFocusTo
-					|| remaining.returnFocusTo === window.document.body
-					|| !remaining.returnFocusTo.isConnected
-					|| entry.rootEl.contains(remaining.returnFocusTo)
+					!remaining.rootEl.contains(entry.returnFocusTo)
+					&& (
+						!remaining.returnFocusTo
+						|| remaining.returnFocusTo === window.document.body
+						|| !remaining.returnFocusTo.isConnected
+						|| entry.rootEl.contains(remaining.returnFocusTo)
+					)
 				) {
 					remaining.returnFocusTo = entry.returnFocusTo;
 				}
 			}
 		}
 		applyInertToTopTrap();
+		for (const release of ownReleases) {
+			release();
+		}
 		if (entry.returnFocusTo && entry.returnFocusTo.isConnected && !entry.returnFocusTo.inert) {
 			entry.returnFocusTo.focus({ preventScroll: true });
 		}

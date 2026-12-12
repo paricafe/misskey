@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { PakkiSystemIcon } from '../overlays/PakkiSystemIcon.js';
 import { cx, h } from '../shell/h.js';
 import styles from './pakki-ui-form.module.scss';
 import type { CSSProperties } from 'react';
@@ -40,15 +41,7 @@ export function PakkiLoading({
 		'aria-live': 'polite',
 	},
 	h('div', { className: styles.loadingContainer },
-		h('svg', {
-			className: cx(styles.loadingSvg, isStatic && styles.loadingStatic),
-			viewBox: '0 0 24 24',
-			fill: 'none',
-			'aria-hidden': true,
-		},
-		h('circle', { className: styles.loadingTrack, cx: 12, cy: 12, r: 9.25 }),
-		h('circle', { className: styles.loadingArc, cx: 12, cy: 12, r: 9.25 }),
-		),
+		h(PakkiSystemIcon, { type: 'waiting', className: styles.loadingSvg, isStatic }),
 	),
 	);
 }

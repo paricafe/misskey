@@ -133,6 +133,99 @@ describe('Batch 1.3 React MFM & Morph Popover components', () => {
 		setPakkiMotionEnabledGetter(null);
 	});
 
+	it.each(['mobile', 'compact', 'desktop'] as const)('keeps the external link in a dialog on %s, destroys the frame and returns focus', viewport => {
+		const snapshot = { ...makeSnapshot(), viewport };
+		const bridge: PakkiBridge = {
+			getSnapshot: () => snapshot,
+			subscribe: () => () => {},
+			actions: {} as PakkiBridge['actions'],
+			dispose: () => {},
+		};
+		const href = 'https://remote.example/path?lang=en#title';
+		const navigate = vi.spyOn(HTMLIFrameElement.prototype, 'src', 'set').mockImplementation(function (this: HTMLIFrameElement, value) {
+			expect(this.getAttribute('sandbox')).toBe('');
+			expect(this.referrerPolicy || this.getAttribute('referrerpolicy')).toBe('no-referrer');
+			expect(this.allow || this.getAttribute('allow')).toContain("camera 'none'");
+			expect(value).toBe(href);
+		});
+		const container = mount(createElement(PakkiHostProvider, { bridge },
+			createElement(PakkiMfm, { text: href }),
+			createElement(PakkiOverlayHost),
+		));
+		const anchor = container.querySelector<HTMLAnchorElement>('a')!;
+		act(() => anchor.click());
+		const menu = window.document.querySelector<HTMLElement>('[data-pakki-external="menu"]')!;
+		const dialog = menu.closest('[data-pakki-modal-type]');
+		expect(dialog?.getAttribute('data-pakki-modal-type')).toBe('dialog');
+		const direct = menu.querySelector('a')!;
+		expect(direct.target).toBe('_blank');
+		expect(direct.rel).toContain('noreferrer');
+		expect(navigate).not.toHaveBeenCalled();
+		act(() => { (window.document.activeElement as HTMLElement).click(); });
+		expect(navigate).toHaveBeenCalledOnce();
+		expect(window.document.querySelector('[data-pakki-external="browser"]')).toBe(menu);
+		expect(menu.closest('[data-pakki-modal-type]')).toBe(dialog);
+		expect(menu.textContent).toContain(snapshot.instanceName);
+		expect(menu.querySelector('iframe')?.getAttribute('sandbox')).toBe('');
+		expect(menu.querySelector('a')?.href).toBe(href);
+		act(() => { window.document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' })); });
+		expect(window.document.querySelector('[data-pakki-external]')).toBeNull();
+		expect(window.document.querySelector('iframe')).toBeNull();
+		expect(window.document.activeElement).toBe(anchor);
+	});
+
+	it('copies the complete link without loading a document', async () => {
+		const href = 'https://remote.example/posts?q=one#two';
+		const copy = vi.spyOn(window.navigator.clipboard, 'writeText').mockResolvedValue();
+		const container = mount(createElement('div', null, createElement(PakkiMfm, { text: href }), createElement(PakkiOverlayHost)));
+		act(() => container.querySelector('a')!.click());
+		await act(async () => {
+			window.document.querySelector<HTMLButtonElement>('[data-pakki-external] .ti-copy')?.closest('button')?.click();
+		});
+		expect(copy).toHaveBeenCalledWith(href);
+		expect(window.document.querySelector('[data-pakki-external]')).toBeNull();
+		expect(window.document.querySelector('iframe')).toBeNull();
+	});
+
+	it('keeps internal navigation and opens one menu for bare and labeled external URLs', () => {
+		const onNavigate = vi.fn();
+		const onClick = vi.fn();
+		const container = mount(createElement(PakkiMfmProvider, { value: { localUrl: 'https://local.test', onNavigate } },
+			createElement('div', { onClick }, createElement(PakkiMfm, {
+				text: 'https://local.test/notes/1 https://remote.example/post [More](https://remote.example/next#part)',
+			})),
+			createElement(PakkiOverlayHost),
+		));
+		const [local, bare, labeled] = container.querySelectorAll<HTMLAnchorElement>('a');
+		expect(local.querySelector('.ti-external-link')).toBeNull();
+		act(() => local.click());
+		expect(onNavigate).toHaveBeenCalledWith('/notes/1', undefined);
+		const nativeClick = vi.fn((ev: MouseEvent) => {
+			expect(ev.defaultPrevented).toBe(false);
+			ev.preventDefault();
+		});
+		container.addEventListener('click', nativeClick, { once: true });
+		act(() => { bare.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true })); });
+		expect(nativeClick).toHaveBeenCalledOnce();
+		expect(window.document.querySelector('[data-pakki-external]')).toBeNull();
+		for (const link of [bare, labeled]) {
+			expect(link.querySelector('.ti-external-link[aria-hidden="true"]')).not.toBeNull();
+			const options = { bubbles: true, cancelable: true };
+			const click = link === bare
+				? new window.PointerEvent('click', { ...options, pointerType: 'touch' })
+				: new window.MouseEvent('click', { ...options, detail: 0 });
+			act(() => { link.dispatchEvent(click); });
+			expect(click.defaultPrevented).toBe(true);
+			const menus = window.document.querySelectorAll('[data-pakki-external="menu"]');
+			expect(menus).toHaveLength(1);
+			expect(menus[0].querySelector('a')?.href).toBe(link.href);
+			expect(window.document.querySelector('iframe')).toBeNull();
+			act(() => clearPakkiOverlaysForTest());
+		}
+		expect(onNavigate).toHaveBeenCalledTimes(1);
+		expect(onClick).not.toHaveBeenCalled();
+	});
+
 	it('renders rich MFM AST nodes, mention groups, nyaize, clickEv, and data-saver code reveal', () => {
 		const navigateSpy = vi.fn();
 		const clickEvSpy = vi.fn();
@@ -314,6 +407,121 @@ describe('Batch 1.3 React MFM & Morph Popover components', () => {
 			window.document.dispatchEvent(new Event('pointerdown', { bubbles: true }));
 		});
 		expect(window.document.body.querySelector('[data-instance-morph-popover="true"]')).toBeNull();
+	});
+
+	it.each(['mention', 'instance'])('consumes only the outside gesture dismissing a %s popover', (kind) => {
+		const host = mount(kind === 'mention'
+			? createElement(PakkiMentionGroup, { members: [{ username: 'alice', host: 'local.test' }] })
+			: createElement(PakkiInstanceMorphPopover, { host: 'local.test', isLocal: true }));
+		const trigger = host.querySelector('button')!;
+		const outside = window.document.createElement('button');
+		window.document.body.appendChild(outside);
+		const action = vi.fn();
+		for (const type of ['pointerdown', 'touchstart', 'mousedown', 'pointerup', 'mouseup', 'touchend', 'click']) {
+			outside.addEventListener(type, action);
+		}
+		const fire = (type: string) => outside.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true }));
+		act(() => { trigger.click(); });
+		act(() => { fire('pointerdown'); });
+		expect(trigger.getAttribute('aria-expanded')).toBe('false');
+		for (const type of ['touchstart', 'pointerup', 'touchend', 'mousedown', 'mouseup']) fire(type);
+		expect(fire('click')).toBe(false);
+		expect(action).not.toHaveBeenCalled();
+		expect(fire('pointerdown')).toBe(true);
+		expect(fire('click')).toBe(true);
+		expect(action).toHaveBeenCalledTimes(2);
+	});
+
+	it('dismisses without opening a neighboring popover, and releases canceled or clickless presses', () => {
+		const host = mount(createElement('div', null,
+			createElement(PakkiMentionGroup, { members: [{ username: 'alice', host: 'local.test' }] }),
+			createElement(PakkiInstanceMorphPopover, { host: 'local.test', isLocal: true }),
+		));
+		const [mentions, instance] = host.querySelectorAll('button');
+		act(() => { mentions.click(); });
+		act(() => { instance.click(); });
+		expect(window.document.querySelector('[data-morph-state]')).toBeNull();
+		const fire = (type: string) => instance.dispatchEvent(new window.PointerEvent(type, { bubbles: true, cancelable: true }));
+		for (const end of ['pointercancel', 'pointerup']) {
+			act(() => { mentions.click(); });
+			act(() => { fire('pointerdown'); fire(end); });
+			expect(window.document.querySelector('[data-morph-state]')).toBeNull();
+			act(() => { fire('pointerdown'); fire('pointerup'); instance.click(); });
+			expect(instance.getAttribute('aria-expanded')).toBe('true');
+			act(() => { window.document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+		}
+	});
+
+	it('keeps late instance details inside the original card and removes its outside listeners', async () => {
+		const deferred = Promise.withResolvers<Misskey.entities.FederationInstance>();
+		const container = mount(createElement(PakkiInstanceMorphPopover, {
+			host: 'remote.example',
+			fetchRemoteInstance: () => deferred.promise,
+		}));
+		const listen = vi.spyOn(window.document, 'addEventListener');
+		const remove = vi.spyOn(window.document, 'removeEventListener');
+		const trigger = container.querySelector('button')!;
+		act(() => { trigger.click(); });
+		const pop = window.document.querySelector<HTMLElement>('[data-instance-morph-popover]')!;
+		const width = pop.style.width;
+		const origin = pop.style.transform;
+		const name = 'A remote instance with a much longer name than the domain';
+		vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(420);
+		await act(async () => {
+			deferred.resolve({ name, host: 'remote.example' } as Misskey.entities.FederationInstance);
+			await deferred.promise;
+		});
+		expect(pop.textContent).toContain(name);
+		expect(pop.style.width).toBe(width);
+		expect(pop.style.transform).toBe(origin);
+		act(() => { window.document.dispatchEvent(new Event('pointerdown')); });
+		for (const type of ['keydown', 'pointerdown']) {
+			const handler = listen.mock.calls.find(args => args[0] === type && args[2] === true)?.[1];
+			expect(handler).toBeDefined();
+			expect(remove).toHaveBeenCalledWith(type, handler, true);
+		}
+	});
+
+	it('keeps names beside their avatars and reverses a partially unfolded group without resetting the clip', () => {
+		setPakkiMotionEnabledGetter(() => true);
+		let tick: FrameRequestCallback;
+		let now = 0;
+		vi.spyOn(window.performance, 'now').mockImplementation(() => now);
+		vi.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => {
+			tick = cb;
+			return 1;
+		});
+		const advance = () => act(() => { tick(now += 16); });
+		const container = mount(createElement(PakkiMentionGroup, {
+			members: Array.from({ length: 7 }, (_, i) => ({ username: 'user' + i, host: 'local.test' })),
+		}));
+		const trigger = container.querySelector('button')!;
+		act(() => { trigger.click(); });
+		const pop = window.document.querySelector<HTMLElement>('[data-mention-group-popover]')!;
+		const border = pop.lastElementChild as HTMLElement;
+		const targetWidth = border.style.width;
+		const start = border.style.transform;
+		for (let i = 0; i < 7; i++) advance();
+		const partial = border.style.transform;
+		expect(partial).not.toBe(start);
+		expect(border.style.width).toBe(targetWidth);
+		const lastAvatar = pop.querySelector<HTMLElement>('a:last-child img')!;
+		const lastName = lastAvatar.nextElementSibling as HTMLElement;
+		expect(Number(lastName.style.opacity)).toBeGreaterThan(0);
+		expect(lastAvatar.style.transform.startsWith(lastName.style.transform)).toBe(true);
+		act(() => { window.document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+		expect(pop.dataset.morphState).toBe('closing');
+		expect(border.style.transform).toBe(partial);
+		advance();
+		expect(border.style.transform).not.toBe(partial);
+		act(() => {
+			for (let i = 0; i < 20 && trigger.style.opacity === '0'; i++) tick(now += 16);
+			// React can commit the portal removal after the return frame has already painted.
+			expect(trigger.style.opacity).toBe('');
+			expect(pop.style.opacity).toBe('0');
+		});
+		expect(pop.isConnected).toBe(false);
+		expect(trigger.style.opacity).toBe('');
 	});
 
 	it('renders PakkiMentionGroup pills, overflow +N badge, member list popover, navigation, and route close', () => {

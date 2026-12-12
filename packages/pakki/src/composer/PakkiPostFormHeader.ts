@@ -12,6 +12,7 @@ import type { PakkiNoteVisibility } from '../core/types.js';
 import type { MouseEvent as ReactMouseEvent, RefObject } from 'react';
 
 export type PakkiPostFormHeaderProps = {
+	canCollapse?: boolean;
 	fixed: boolean;
 	updateMode: boolean;
 	posting: boolean;
@@ -37,6 +38,7 @@ export type PakkiPostFormHeaderProps = {
 
 export function PakkiPostFormHeader(props: PakkiPostFormHeaderProps) {
 	const {
+		canCollapse,
 		fixed,
 		updateMode,
 		posting,
@@ -65,9 +67,10 @@ export function PakkiPostFormHeader(props: PakkiPostFormHeaderProps) {
 			!fixed && h('button', {
 				type: 'button',
 				className: cx('_button', styles.cancel),
-				'aria-label': pakkiI18n.ts.close,
+				'aria-label': canCollapse ? pakkiI18n.ts.goBack : pakkiI18n.ts.close,
+				title: canCollapse ? pakkiI18n.ts.goBack : pakkiI18n.ts.close,
 				onClick: () => onCancel?.(),
-			}, h('i', { className: 'ti ti-x' })),
+			}, h('i', { className: canCollapse ? 'ti ti-arrow-left' : 'ti ti-x' })),
 			h('button', {
 				ref: accountMenuElRef,
 				type: 'button',
@@ -137,8 +140,10 @@ export function PakkiPostFormHeader(props: PakkiPostFormHeaderProps) {
 			h('button', {
 				ref: submitButtonElRef,
 				type: 'button',
-				className: cx('_button', styles.submit, posting && styles.posting),
+				className: cx('_button', styles.submit, posting && styles.posting, posted && styles.posted),
 				disabled: !canPost,
+				'aria-label': submitText,
+				'aria-busy': posting,
 				'data-testid': 'post-form-submit',
 				onClick: onSubmit,
 			},
@@ -148,7 +153,7 @@ export function PakkiPostFormHeader(props: PakkiPostFormHeaderProps) {
 					: posting
 						? h(PakkiEllipsis)
 						: submitText,
-				h('i', { className: submitIcon, style: { marginLeft: '6px' } }),
+				h('i', { className: submitIcon, 'aria-hidden': true }),
 			),
 			),
 		),

@@ -15,11 +15,11 @@ import {
 import { DEFAULT_EMOJIS } from '@@/js/const.js';
 import { emojiCharByCategory, getEmojiName, unicodeEmojiCategories } from '@@/js/emojilist.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { isPakkiTouchClick, playPakkiHaptic } from '../core/pakki-haptics.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiCustomEmoji, PakkiEmoji } from '../mfm/PakkiMfmEmojiNodes.js';
-import { triggerPakkiLightHaptic } from '../note/pakki-note-drawer-utils.js';
-import { PakkiTooltip } from '../overlays/PakkiTip.js';
+import { PakkiTooltip } from '../overlays/PakkiTooltip.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiEmojiPickerSection } from './PakkiEmojiPickerSection.js';
 import {
@@ -53,6 +53,7 @@ export type PakkiEmojiPickerHandle = {
 
 export type PakkiEmojiPickerProps = {
 	showPinned?: boolean;
+	inNoteDrawer?: boolean;
 	pinnedEmojis?: readonly string[];
 	maxHeight?: number;
 	asDrawer?: boolean;
@@ -62,6 +63,7 @@ export type PakkiEmojiPickerProps = {
 	className?: string;
 	style?: CSSProperties;
 	onChosen?: (emoji: string) => void;
+	isClosing?: () => boolean;
 	onEsc?: () => void;
 };
 
@@ -92,6 +94,7 @@ function resolveCustomEmojiUrl(
 
 export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPickerProps>(({
 	showPinned = true,
+	inNoteDrawer = false,
 	pinnedEmojis: pinnedEmojisProp,
 	maxHeight,
 	asDrawer = false,
@@ -101,6 +104,7 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 	className,
 	style,
 	onChosen,
+	isClosing,
 	onEsc,
 }, ref) => {
 	const runtime = usePakkiEmojiPickerRuntime();
@@ -122,8 +126,8 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 	const size = runtime.emojiPickerScale ?? 2;
 	const width = runtime.emojiPickerWidth ?? 2;
 	const height = runtime.emojiPickerHeight ?? 4;
-	const animationEnabled = runtime.animation ?? snapshot?.animation ?? shouldAnimatePakki();
-	const enableHapticFeedback = runtime.enableHapticFeedback ?? false;
+	const animationEnabled = (runtime.animation ?? snapshot?.animation ?? true) && shouldAnimatePakki();
+	const enableHapticFeedback = runtime.enableHapticFeedback ?? true;
 
 	const pinned = useMemo(() => {
 		if (pinnedEmojisProp !== undefined) return pinnedEmojisProp;
@@ -136,6 +140,7 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		[runtime.recentlyUsedEmojis],
 	);
 	const recentlyUsedEmojis = runtime.recentlyUsedEmojis ?? persistedRecentFallback;
+	const [showDefaults] = useState(() => inNoteDrawer && showPinned && pinned.length === 0 && recentlyUsedEmojis.length === 0);
 
 	const customEmojiCatalog = useMemo(
 		() => buildPakkiCustomEmojiCatalog(runtime.customEmojis),
@@ -163,8 +168,8 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 	);
 
 	const pinnedEmojisDef = useMemo(
-		() => pinned.map((emoji) => getPakkiEmojiDef(emoji, customEmojiCatalog.customEmojisMap)),
-		[customEmojiCatalog.customEmojisMap, pinned],
+		() => (showDefaults ? DEFAULT_EMOJIS : pinned).map((emoji) => getPakkiEmojiDef(emoji, customEmojiCatalog.customEmojisMap)),
+		[customEmojiCatalog.customEmojisMap, pinned, showDefaults],
 	);
 
 	const { custom: searchResultCustom, unicode: searchResultUnicode } = useMemo(() => {
@@ -227,7 +232,7 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		emoji: string | Misskey.entities.EmojiSimple | UnicodeEmojiDef,
 		ev?: ReactMouseEvent<HTMLElement>,
 	) => {
-		if (!canReact(emoji)) return;
+		if (isClosing?.() || !canReact(emoji)) return;
 
 		const el = ev ? ((ev.currentTarget ?? ev.target) as HTMLElement | null | undefined) : null;
 		if (el && animationEnabled) {
@@ -238,16 +243,15 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		}
 
 		const key = getPakkiEmojiKey(emoji);
-		onChosen?.(key);
-
-		if (enableHapticFeedback) {
-			triggerPakkiLightHaptic();
+		if (ev && isPakkiTouchClick(ev.nativeEvent)) {
+			playPakkiHaptic('confirm', enableHapticFeedback);
 		}
+		onChosen?.(key);
 
 		if (!pinned.includes(key)) {
 			recordPakkiRecentlyUsedEmoji(key, pinned, runtime);
 		}
-	}, [animationEnabled, canReact, enableHapticFeedback, onChosen, pinned, runtime]);
+	}, [animationEnabled, canReact, enableHapticFeedback, isClosing, onChosen, pinned, runtime]);
 
 	const done = useCallback((query?: string): boolean => {
 		const effectiveQuery = query ?? q;
@@ -356,17 +360,20 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 			widthClass,
 			heightClass,
 			asDrawer && styles.asDrawer,
+			inNoteDrawer && styles.notePicker,
 			asWindow && styles.asWindow,
 			className,
 		),
 		style: rootStyle,
 	},
+	inNoteDrawer && h('i', { className: cx('ti ti-search', styles.noteSearchIcon), 'aria-hidden': true }),
 	h('input', {
 		ref: searchElRef,
 		value: inputValue,
 		className: cx(styles.search, q !== '' && styles.filled),
 		'data-prevent-emoji-insert': '',
 		placeholder: pakkiI18n.ts.search,
+		'aria-label': pakkiI18n.ts.search,
 		type: 'search',
 		autoCapitalize: 'off',
 		onChange: (ev) => setInputValue(ev.target.value),
@@ -414,7 +421,7 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 		),
 	),
 	tab === 'index' && h('div', { className: cx(styles.group, styles.index) },
-		showPinned && pinned.length > 0 && h('section', { className: styles.section },
+		showPinned && pinnedEmojisDef.length > 0 && h('section', { className: styles.section },
 			h('div', { className: styles.body },
 				pinnedEmojisDef.map((emoji, idx) => {
 					const key = getPakkiEmojiKey(emoji);
@@ -422,6 +429,7 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 						key: `${idx}:${key}`,
 						type: 'button',
 						'data-emoji': key,
+						'aria-label': getEmojiName(key),
 						className: cx('_button', styles.item),
 						disabled: !canReact(emoji),
 						tabIndex: 0,
@@ -449,7 +457,7 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 				}),
 			),
 		),
-		h('section', { className: styles.section },
+		(!inNoteDrawer || (!showDefaults && recentlyUsedEmojisDef.length > 0)) && h('section', { className: styles.section },
 			h('header', { className: cx('_acrylic', styles.sectionHeader) },
 				h('i', { className: 'ti ti-clock ti-fw' }),
 				' ',
@@ -464,6 +472,7 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 						className: cx('_button', styles.item),
 						disabled: !canReact(emoji),
 						'data-emoji': key,
+						'aria-label': getEmojiName(key),
 						onPointerEnter: computeButtonTitle,
 						onMouseEnter: computeButtonTitle,
 						onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => chosen(emoji, ev),
@@ -472,9 +481,11 @@ export const PakkiEmojiPicker = forwardRef<PakkiEmojiPickerHandle, PakkiEmojiPic
 			),
 		),
 	),
-	h('div', { className: styles.group },
+	(!inNoteDrawer || customEmojiCatalog.customEmojisMap.size > 0) && h('div', { className: styles.group },
 		h('header', { className: cx('_acrylic', styles.groupHeader) }, pakkiI18n.ts.customEmojis),
-		customEmojiCatalog.customEmojiFolderRoot.children.map((child) => h(PakkiEmojiPickerSection, {
+		customEmojiCatalog.customEmojiFolderRoot.children.map((child) => (
+			!inNoteDrawer || child.children.length > 0 || getCategoryEmojiNames(child.category).length > 0
+		) && h(PakkiEmojiPickerSection, {
 			key: `custom:${child.category || child.value}`,
 			initialShown: false,
 			emojis: getCategoryEmojiNames(child.category),

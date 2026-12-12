@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { cx, h } from '../shell/h.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { isPakkiMobile } from '../core/viewport.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { isPakkiPeerRoute } from '../shell/layout-rules.js';
 import { PakkiAvatar } from './PakkiAvatar.js';
@@ -72,12 +73,10 @@ export function PakkiPageHeader<K extends string = string>({
 	const snapshot = useOptionalPakkiSnapshot();
 	const rootRef = useRef<HTMLDivElement | null>(null);
 
-	const [narrow, setNarrow] = useState<boolean>(() => {
-		if (snapshot?.viewport === 'mobile') return true;
-		return typeof window !== 'undefined' ? window.innerWidth < 720 : false;
-	});
+	const isMobileViewport = isPakkiMobile(snapshot?.viewport);
+	const [narrow, setNarrow] = useState(isMobileViewport);
 
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const el = rootRef.current;
 		const parent = el?.parentElement;
 		if (!el || !parent || typeof window.ResizeObserver !== 'function') return;
@@ -104,14 +103,13 @@ export function PakkiPageHeader<K extends string = string>({
 	const showHeader = !effectiveHideTitle || tabs.length > 0 || (actions != null && actions.length > 0);
 	const resolvedPath = currentPath ?? snapshot?.fullPath ?? '/';
 	const normalizedPath = resolvedPath.split('?')[0]?.split('#')[0] ?? '/';
-	const isMobileViewport = snapshot?.viewport === 'mobile';
 	const isSignedIn = Boolean(snapshot?.user);
 	const chatAvailable = Boolean(snapshot?.user?.chatAvailable);
 	const isRootPath = normalizedPath === '/' || normalizedPath === '' || normalizedPath === '/timeline';
 
 	const showMobileDrawerTrigger = Boolean(
 		!thin
-		&& (narrow || isMobileViewport)
+		&& isMobileViewport
 		&& !isRootPath
 		&& isPakkiPeerRoute(resolvedPath, isSignedIn, chatAvailable),
 	);

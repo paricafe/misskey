@@ -6,13 +6,18 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { schedulePakkiEnterFrame } from '../core/pakki-motion.js';
 import { i18n } from '../core/runtime.js';
+import { rememberPakkiAnchor } from '../overlays/popup-anchor.js';
+import { useAnchoredPanel } from '../ui/use-anchored-panel.js';
+import { useTabIndicator } from '../ui/use-tab-indicator.js';
 import { cx, h } from './h.js';
 import { PakkiTimelineCustomizer } from './PakkiTimelineCustomizer.js';
 import styles from './pakki-components.module.scss';
+import { usePakkiTimelineSort } from './use-pakki-timeline-sort.js';
 import type { PakkiBridgeActions, PakkiOverlayState, PakkiSnapshot } from '../core/types.js';
 
 type PakkiTopBarProps = {
 	snapshot: PakkiSnapshot;
+	showSearch: boolean;
 	actions: PakkiBridgeActions;
 	overlay: PakkiOverlayState;
 	onSetOverlay: (next: PakkiOverlayState) => void;
@@ -21,6 +26,7 @@ type PakkiTopBarProps = {
 
 export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	snapshot,
+	showSearch,
 	actions,
 	overlay,
 	onSetOverlay,
@@ -31,47 +37,76 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	const tabListRef = useRef<HTMLDivElement | null>(null);
 	const tabElsRef = useRef<Record<string, HTMLButtonElement | null>>({});
 	const filterButtonRef = useRef<HTMLButtonElement | null>(null);
+	const filterPanel = useRef<HTMLDivElement>(null);
+	const addButton = useRef<HTMLButtonElement>(null);
 	const [indicatorBox, setIndicatorBox] = useState<{ x: number; w: number }>({ x: 0, w: 0 });
 	const [indicatorReady, setIndicatorReady] = useState(false);
+	const indicatorRef = useTabIndicator(indicatorBox.w, indicatorReady && snapshot.animation);
 	const hasIndicator = indicatorBox.w > 0;
 	const filterOpen = overlay.kind === 'timelineFilter';
+	const showFilter = useAnchoredPanel(filterPanel, filterButtonRef, filterOpen, snapshot.animation);
 	const customizeOpen = overlay.kind === 'timelineCustomize';
 	const drawerOpen = overlay.kind === 'drawer';
 	const isMobile = snapshot.viewport === 'mobile';
+	const sort = usePakkiTimelineSort(snapshot, actions, overlay.kind === 'none');
 	const tabsSignature = snapshot.timelineTabs.map((tab) => `${tab.key}:${tab.label}`).join('|');
 
 	const measureIndicator = useCallback(() => {
 		const activeEl = tabElsRef.current[snapshot.timelineSrc];
-		if (!activeEl) {
-			setIndicatorBox({ x: 0, w: 0 });
-			return;
-		}
+		const x = activeEl?.offsetLeft ?? 0;
+		const w = activeEl?.offsetWidth ?? 0;
+		setIndicatorBox((prev) => prev.x === x && prev.w === w ? prev : { x, w });
 		const wrapEl = tabListWrapRef.current;
-		if (wrapEl && !drawerOpen) {
-			const left = activeEl.offsetLeft;
-			const right = left + activeEl.offsetWidth;
+		if (activeEl && wrapEl && !drawerOpen) {
+			const right = x + w;
 			const viewLeft = wrapEl.scrollLeft;
 			const viewRight = viewLeft + wrapEl.clientWidth;
-			if (left < viewLeft) {
-				wrapEl.scrollLeft = left;
+			if (x < viewLeft) {
+				wrapEl.scrollLeft = x;
 			} else if (right > viewRight) {
 				wrapEl.scrollLeft = right - wrapEl.clientWidth;
 			}
 		}
-		setIndicatorBox({
-			x: activeEl.offsetLeft,
-			w: activeEl.offsetWidth,
-		});
 	}, [drawerOpen, snapshot.timelineSrc]);
+
+	useLayoutEffect(() => {
+		const main = tabListRef.current?.closest('main');
+		const indicator = indicatorRef.current;
+		if (!main || !indicator) return;
+		const reset = () => {
+			indicator.removeAttribute('data-panning');
+			indicator.style.removeProperty('--pan-left');
+			indicator.style.removeProperty('--pan-width');
+		};
+		const index = snapshot.timelineTabs.findIndex(tab => tab.key === snapshot.timelineSrc);
+		const follow = (ev: Event) => {
+			const progress = (ev as CustomEvent<number>).detail;
+			const current = tabElsRef.current[snapshot.timelineSrc];
+			const next = snapshot.timelineTabs[index + Math.sign(progress)];
+			const adjacent = next && tabElsRef.current[next.key];
+			if (!progress || !current || !adjacent) return reset();
+			const t = Math.min(1, Math.abs(progress));
+			indicator.setAttribute('data-panning', '');
+			indicator.style.setProperty('--pan-left', (current.offsetLeft + (adjacent.offsetLeft - current.offsetLeft) * t) + 'px');
+			indicator.style.setProperty('--pan-width', (current.offsetWidth + (adjacent.offsetWidth - current.offsetWidth) * t) + 'px');
+		};
+		main.addEventListener('pakki:timeline-pan', follow);
+		return () => {
+			main.removeEventListener('pakki:timeline-pan', follow);
+			reset();
+		};
+	}, [indicatorRef, isMobile, snapshot.isTimelineRoute, snapshot.timelineSrc, snapshot.timelineTabs]);
 
 	useLayoutEffect(() => {
 		measureIndicator();
 		const listEl = tabListRef.current;
-		if (!listEl || typeof ResizeObserver === 'undefined') return;
+		const wrapEl = tabListWrapRef.current;
+		if (!listEl || !wrapEl || typeof ResizeObserver === 'undefined') return;
 		const observer = new ResizeObserver(() => measureIndicator());
 		observer.observe(listEl);
+		observer.observe(wrapEl);
 		return () => observer.disconnect();
-	}, [measureIndicator, snapshot.isTimelineRoute, tabsSignature, isMobile]);
+	}, [measureIndicator, snapshot.isTimelineRoute, tabsSignature, isMobile, snapshot.user != null]);
 
 	useEffect(() => {
 		if (!hasIndicator) {
@@ -88,13 +123,14 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 			if (!ev.cancelable) return;
 			const target = ev.target;
 			if (target instanceof Node && tabListWrapRef.current?.contains(target)) return;
+			if (target instanceof Element && target.closest('[data-pakki-timeline-customizer], [data-pakki-timeline-filter-menu]')) return;
 			ev.preventDefault();
 		};
 		el.addEventListener('touchmove', guardTouchMove, { passive: false });
 		return () => {
 			el.removeEventListener('touchmove', guardTouchMove);
 		};
-	}, [isMobile]);
+	}, [isMobile, snapshot.isTimelineRoute]);
 
 	if (!snapshot.isTimelineRoute) {
 		return null;
@@ -103,11 +139,13 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	const filter = snapshot.timelineFilter;
 	const hasActiveFilter = !filter.withRenotes || !filter.withSensitive || filter.onlyFiles || (snapshot.canFilterReplies && !filter.withReplies);
 
-	const filterPopoverEl = filterOpen && h('div', {
+	const filterPopoverEl = showFilter && h('div', {
+		ref: filterPanel,
+		inert: !filterOpen,
 		className: styles.filterPopover,
 		role: 'menu',
 		'aria-label': i18n.ts.filter,
-		'data-pakki-timeline-filter-menu': 'true',
+		'data-pakki-timeline-filter-menu': String(filterOpen),
 	},
 	h('button', {
 		type: 'button',
@@ -168,9 +206,9 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		type: 'button',
 		role: 'menuitem',
 		className: styles.filterRow,
-		onClick: () => {
+		onClick: ev => {
+			void actions.openListsMenu(isMobile ? rememberPakkiAnchor(ev.currentTarget) : filterButtonRef.current);
 			onSetOverlay({ kind: 'none' });
-			void actions.openListsMenu(filterButtonRef.current);
 		},
 	},
 	h('span', { className: styles.filterRowLeft },
@@ -182,9 +220,9 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		type: 'button',
 		role: 'menuitem',
 		className: styles.filterRow,
-		onClick: () => {
+		onClick: ev => {
+			void actions.openAntennasMenu(isMobile ? rememberPakkiAnchor(ev.currentTarget) : filterButtonRef.current);
 			onSetOverlay({ kind: 'none' });
-			void actions.openAntennasMenu(filterButtonRef.current);
 		},
 	},
 	h('span', { className: styles.filterRowLeft },
@@ -209,42 +247,63 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 	),
 	);
 
+	const tabButtons = snapshot.timelineTabs.map((tab) => {
+		const active = tab.key === snapshot.timelineSrc;
+		return h('button', {
+			key: tab.key,
+			ref: (node: HTMLButtonElement | null) => {
+				tabElsRef.current[tab.key] = node;
+			},
+			type: 'button',
+			role: 'tab',
+			'aria-selected': active,
+			'aria-keyshortcuts': sort.canSort ? 'Alt+Shift+ArrowLeft Alt+Shift+ArrowRight' : undefined,
+			'data-pakki-timeline-tab': tab.key,
+			onPointerDown: sort.start,
+			onKeyDown: ev => sort.onKeyDown(ev, tab.key),
+			className: cx(styles.tabButton, active && styles.tabButtonActive),
+			onClick: () => {
+				if (active) {
+					onScrollToTop();
+				} else {
+					actions.setTimelineSrc(tab.key);
+				}
+			},
+		},
+		h('i', { className: cx(tab.icon, styles.tabIcon), 'aria-hidden': true }),
+		h('span', null, tab.label),
+		);
+	});
+
+	const add = snapshot.user && h('button', {
+		type: 'button',
+		ref: addButton,
+		className: cx(styles.iconBtn, styles.tabAddBtn, customizeOpen && styles.iconBtnActive),
+		'aria-label': i18n.ts.add,
+		'aria-expanded': customizeOpen,
+		'aria-haspopup': 'menu',
+		'data-pakki-timeline-add': 'true',
+		title: i18n.ts.add,
+		onClick: () => onSetOverlay(customizeOpen ? { kind: 'none' } : { kind: 'timelineCustomize' }),
+	}, h('i', { className: 'ti ti-plus' }));
+
 	const tabListEl = h('div', { ref: tabListWrapRef, className: styles.tabListWrap },
 		h('div', {
 			ref: tabListRef,
 			className: styles.tabList,
 			role: 'tablist',
+			onClickCapture: sort.onClickCapture,
 			'aria-label': i18n.ts.timeline,
 		},
-		snapshot.timelineTabs.map((tab) => {
-			const active = tab.key === snapshot.timelineSrc;
-			return h('button', {
-				key: tab.key,
-				ref: (node: HTMLButtonElement | null) => {
-					tabElsRef.current[tab.key] = node;
-				},
-				type: 'button',
-				role: 'tab',
-				'aria-selected': active,
-				className: cx(styles.tabButton, active && styles.tabButtonActive),
-				onClick: () => {
-					if (active) {
-						onScrollToTop();
-					} else {
-						actions.setTimelineSrc(tab.key);
-					}
-				},
-			},
-			h('span', null, tab.label),
-			);
-		}),
+		tabButtons,
 		h('div', {
+			ref: indicatorRef,
 			className: cx(styles.tabIndicator, !indicatorReady && styles.tabIndicatorInstant),
 			'aria-hidden': true,
 			style: {
 				opacity: hasIndicator ? 1 : 0,
-				width: `${indicatorBox.w}px`,
-				transform: `translate3d(${indicatorBox.x}px, 0, 0)`,
+				width: `var(--pan-width, ${indicatorBox.w}px)`,
+				translate: `var(--pan-left, ${indicatorBox.x}px) 0`,
 			},
 		}),
 		),
@@ -252,103 +311,62 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 
 	const tabBarEl = h('div', { className: styles.tabBarRow },
 		tabListEl,
-		snapshot.user && h('div', { className: styles.tabAddWrap },
-			h('button', {
-				type: 'button',
-				className: cx(styles.iconBtn, styles.tabAddBtn, customizeOpen && styles.iconBtnActive),
-				'aria-label': i18n.ts.add,
-				'aria-expanded': customizeOpen,
-				'aria-haspopup': 'menu',
-				'data-pakki-timeline-add': 'true',
-				title: i18n.ts.add,
-				onClick: () => onSetOverlay(customizeOpen ? { kind: 'none' } : { kind: 'timelineCustomize' }),
-			}, h('i', { className: 'ti ti-plus' })),
-			h(PakkiTimelineCustomizer, {
-				isOpen: customizeOpen,
-				snapshot,
-				actions,
-				onDismiss: () => onSetOverlay({ kind: 'none' }),
-			}),
-		),
+		add,
+		snapshot.user && h(PakkiTimelineCustomizer, {
+			key: snapshot.user.id ?? snapshot.user.username,
+			isOpen: customizeOpen,
+			anchor: addButton,
+			snapshot,
+			actions,
+			onDismiss: () => onSetOverlay({ kind: 'none' }),
+		}),
 	);
 
-	if (isMobile) {
-		return h('header', { ref: headerRef, className: styles.topBar, 'data-pakki-topbar': 'true', 'data-pakki-mobile-topbar': 'true' },
-			h('div', { className: styles.mobileTopRow },
-				h('button', {
-					type: 'button',
-					className: styles.mobileAvatarBtn,
-					'aria-label': i18n.ts.menu,
-					'aria-expanded': drawerOpen,
-					'data-pakki-drawer-trigger': 'true',
-					onClick: () => onSetOverlay(drawerOpen ? { kind: 'none' } : { kind: 'drawer' }),
-				},
-				snapshot.user
-					? h('img', {
-						src: snapshot.user.avatarUrl,
-						alt: snapshot.user.name ?? snapshot.user.username,
-						className: styles.mobileAvatarImg,
-					})
-					: h('i', { className: 'ti ti-menu-2' }),
-				),
-				h('button', {
-					type: 'button',
-					className: styles.mobileBrandBtn,
-					onClick: onScrollToTop,
-				},
-				h('span', { className: styles.mobileBrandName }, snapshot.instanceName),
-				),
-				h('div', { className: styles.topBarActions },
-					h('button', {
-						type: 'button',
-						className: styles.iconBtn,
-						'aria-label': i18n.ts._pakki.quickJump,
-						title: i18n.ts._pakki.quickJump,
-						onClick: () => onSetOverlay({ kind: 'commandPalette' }),
-					}, h('i', { className: 'ti ti-search' })),
-					h('button', {
-						ref: filterButtonRef,
-						type: 'button',
-						className: cx(styles.iconBtn, (filterOpen || hasActiveFilter) && styles.iconBtnActive),
-						'aria-label': i18n.ts.filter,
-						'aria-expanded': filterOpen,
-						'aria-haspopup': 'menu',
-						'data-pakki-timeline-filter-trigger': 'true',
-						title: i18n.ts.filter,
-						onClick: () => onSetOverlay(filterOpen ? { kind: 'none' } : { kind: 'timelineFilter' }),
-					}, h('i', { className: 'ti ti-adjustments' })),
-					filterPopoverEl,
-				),
-			),
-			h('div', { className: styles.mobileTabRow }, tabBarEl),
-		);
-	}
-
-	return h('header', { className: styles.topBar, 'data-pakki-topbar': 'true' },
-		h('div', { className: styles.topBarRow },
-			tabBarEl,
-
-			h('div', { className: styles.topBarActions },
-				snapshot.viewport === 'compact' && h('button', {
-					type: 'button',
-					className: styles.iconBtn,
-					'aria-label': i18n.ts._pakki.quickJump,
-					title: i18n.ts._pakki.quickJump,
-					onClick: () => onSetOverlay({ kind: 'commandPalette' }),
-				}, h('i', { className: 'ti ti-search' })),
-				h('button', {
-					ref: filterButtonRef,
-					type: 'button',
-					className: cx(styles.iconBtn, (filterOpen || hasActiveFilter) && styles.iconBtnActive),
-					'aria-label': i18n.ts.filter,
-					'aria-expanded': filterOpen,
-					'aria-haspopup': 'menu',
-					'data-pakki-timeline-filter-trigger': 'true',
-					title: i18n.ts.filter,
-					onClick: () => onSetOverlay(filterOpen ? { kind: 'none' } : { kind: 'timelineFilter' }),
-				}, h('i', { className: 'ti ti-adjustments' })),
-				filterPopoverEl,
-			),
+	return h('header', {
+		ref: headerRef,
+		className: styles.topBar,
+		'data-pakki-topbar': 'true',
+		'data-pakki-mobile-topbar': isMobile || undefined,
+	},
+	h('div', { className: cx(styles.topBarRow, isMobile && styles.mobileTopRow) },
+		isMobile && h('button', {
+			type: 'button',
+			className: styles.mobileAvatarBtn,
+			'aria-label': i18n.ts.menu,
+			'aria-expanded': drawerOpen,
+			'data-pakki-drawer-trigger': 'true',
+			onClick: () => onSetOverlay(drawerOpen ? { kind: 'none' } : { kind: 'drawer' }),
+		},
+		snapshot.user
+			? h('img', {
+				src: snapshot.user.avatarUrl,
+				alt: snapshot.user.name ?? snapshot.user.username,
+				className: styles.mobileAvatarImg,
+			})
+			: h('i', { className: 'ti ti-menu-2' }),
 		),
+		tabBarEl,
+		h('div', { className: styles.topBarActions },
+			showSearch && h('button', {
+				type: 'button',
+				className: styles.iconBtn,
+				'aria-label': i18n.ts._pakki.quickJump,
+				title: i18n.ts._pakki.quickJump,
+				onClick: ev => onSetOverlay({ kind: 'commandPalette', origin: ev.currentTarget }),
+			}, h('i', { className: 'ti ti-search' })),
+			h('button', {
+				ref: filterButtonRef,
+				type: 'button',
+				className: cx(styles.iconBtn, (filterOpen || hasActiveFilter) && styles.iconBtnActive),
+				'aria-label': i18n.ts.filter,
+				'aria-expanded': filterOpen,
+				'aria-haspopup': 'menu',
+				'data-pakki-timeline-filter-trigger': 'true',
+				title: i18n.ts.filter,
+				onClick: () => onSetOverlay(filterOpen ? { kind: 'none' } : { kind: 'timelineFilter' }),
+			}, h('i', { className: 'ti ti-adjustments' })),
+			filterPopoverEl,
+		),
+	),
 	);
 });

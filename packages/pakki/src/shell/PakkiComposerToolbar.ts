@@ -4,6 +4,8 @@
  */
 
 import { memo } from 'react';
+import { PakkiAttachmentButton } from '../composer/PakkiAttachmentButton.js';
+import { PakkiPostFormTextCounter } from '../composer/PakkiPostFormTextCounter.js';
 import { i18n } from '../core/runtime.js';
 import { cx, h } from './h.js';
 import composerStyles from './pakki-composer.module.scss';
@@ -12,9 +14,6 @@ import type {
 	PakkiNoteVisibility,
 	PakkiReactionAcceptance,
 } from '../core/types.js';
-
-const RING_RADIUS = 10;
-const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 function getVisibilityInfo(visibility: PakkiNoteVisibility): { icon: string; label: string } {
 	switch (visibility) {
@@ -34,6 +33,8 @@ type PakkiComposerToolbarProps = {
 	hasPoll: boolean;
 	cwOpen: boolean;
 	showAdvancedTools: boolean;
+	canExpand: boolean;
+	needsFullEditor: boolean;
 	visibility: PakkiNoteVisibility;
 	localOnly: boolean;
 	reactionAcceptance: PakkiReactionAcceptance;
@@ -41,7 +42,8 @@ type PakkiComposerToolbarProps = {
 	textLength: number;
 	canSubmit: boolean;
 	onClickUpload: () => void;
-	onPickDrive: () => void;
+	onPickDrive: () => void | Promise<void>;
+	onAttachmentOpenChange?: (open: boolean) => void;
 	onTogglePoll: () => void;
 	onPickEmoji: (anchorEl: HTMLElement | null) => void;
 	onToggleCw: () => void;
@@ -58,6 +60,8 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 	hasPoll,
 	cwOpen,
 	showAdvancedTools,
+	canExpand,
+	needsFullEditor,
 	visibility,
 	localOnly,
 	reactionAcceptance,
@@ -66,6 +70,7 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 	canSubmit,
 	onClickUpload,
 	onPickDrive,
+	onAttachmentOpenChange,
 	onTogglePoll,
 	onPickEmoji,
 	onToggleCw,
@@ -76,27 +81,18 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 	onOpenFullEditor,
 	onSubmit,
 }) => {
-	const remaining = maxLength - textLength;
-	const ratio = Math.min(1, textLength / Math.max(1, maxLength));
-	const dashOffset = RING_CIRCUMFERENCE * (1 - ratio);
 	const visInfo = getVisibilityInfo(visibility);
-	const ringColor = remaining < 0
-		? 'var(--MI_THEME-error)'
-		: remaining <= 50
-			? 'var(--MI_THEME-warn)'
-			: 'var(--MI_THEME-fg)';
 
 	return h('div', { className: composerStyles.composerToolbarStack },
 		h('div', { className: composerStyles.composerToolbar },
 			h('div', { className: composerStyles.composerTools },
-				h('button', {
-					type: 'button',
+				h(PakkiAttachmentButton, {
 					disabled: submitting,
 					className: composerStyles.pillToggle,
-					title: `${i18n.ts.attachFile} (${i18n.ts.upload})`,
-					'aria-label': `${i18n.ts.attachFile} (${i18n.ts.upload})`,
-					onClick: onClickUpload,
-				}, h('i', { className: 'ti ti-upload' })),
+					onUpload: onClickUpload,
+					onPickDrive,
+					onOpenChange: onAttachmentOpenChange,
+				}),
 				h('button', {
 					type: 'button',
 					disabled: submitting,
@@ -113,23 +109,25 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 					title: i18n.ts.emoji,
 					'aria-label': i18n.ts.emoji,
 					onClick: (ev) => onPickEmoji(ev.currentTarget),
-				}, h('i', { className: 'ti ti-mood-smile' })),
+				}, h('i', { className: 'ti ti-mood-happy' })),
 				h('button', {
 					type: 'button',
 					disabled: submitting,
 					className: cx(composerStyles.pillToggle, composerStyles.pillToggleActive),
 					'aria-haspopup': 'menu',
-					'aria-label': `${i18n.ts.visibility}: ${visInfo.label}`,
+					'aria-label': `${i18n.ts.visibility}: ${visInfo.label}${localOnly ? ' ' + i18n.ts._visibility.disableFederation : ''}`,
 					title: i18n.ts.visibility,
 					onClick: (ev) => onPickVisibility(ev.currentTarget),
 				},
 				h('i', { className: visInfo.icon }),
 				h('span', null, visInfo.label),
+				localOnly && h('i', { className: 'ti ti-rocket-off', title: i18n.ts._visibility.disableFederation }),
 				),
 				h('button', {
 					type: 'button',
 					disabled: submitting,
-					className: cx(composerStyles.pillToggle, showAdvancedTools && composerStyles.pillToggleActive),
+					className: cx(composerStyles.pillToggle, showAdvancedTools && composerStyles.pillToggleActive,
+						!showAdvancedTools && (cwOpen || reactionAcceptance != null) && composerStyles.hasOptions),
 					'aria-expanded': showAdvancedTools,
 					'aria-label': i18n.ts.options,
 					title: i18n.ts.options,
@@ -139,61 +137,26 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 			),
 
 			h('div', { className: composerStyles.composerSubmitGroup },
-				textLength > 0 && h('div', { className: composerStyles.charRingWrap },
-					remaining <= 120 && h('span', {
-						className: cx(
-							composerStyles.charCount,
-							remaining <= 50 && remaining >= 0 && composerStyles.charCountWarn,
-							remaining < 0 && composerStyles.charCountOver,
-						),
-					}, String(remaining)),
-					h('svg', {
-						width: 24,
-						height: 24,
-						viewBox: '0 0 24 24',
-						'aria-hidden': true,
-					},
-					h('circle', {
-						cx: 12,
-						cy: 12,
-						r: RING_RADIUS,
-						fill: 'none',
-						stroke: 'var(--pakki-border-strong)',
-						strokeWidth: 2,
-					}),
-					h('circle', {
-						cx: 12,
-						cy: 12,
-						r: RING_RADIUS,
-						fill: 'none',
-						stroke: ringColor,
-						strokeWidth: 2,
-						strokeLinecap: 'round',
-						strokeDasharray: String(RING_CIRCUMFERENCE),
-						strokeDashoffset: String(dashOffset),
-						transform: 'rotate(-90 12 12)',
-					}),
-					),
-				),
+				h(PakkiPostFormTextCounter, { textLength, maxLength, variant: 'compact' }),
 				h('button', {
+					type: 'button',
+					disabled: !canExpand,
+					className: needsFullEditor ? composerStyles.postButton : composerStyles.pillToggle,
+					title: i18n.ts._pakki.openFullComposer,
+					'aria-label': i18n.ts._pakki.openFullComposer,
+					onClick: onOpenFullEditor,
+				}, h('i', { className: 'ti ti-maximize' }), needsFullEditor && i18n.ts._pakki.openFullComposer),
+				!needsFullEditor && h('button', {
 					type: 'button',
 					disabled: !canSubmit,
 					className: composerStyles.postButton,
 					'data-pakki-quick-submit': 'true',
 					onClick: onSubmit,
-				}, i18n.ts.note),
+				}, i18n.ts.note, h('i', { className: 'ti ti-send', 'aria-hidden': true })),
 			),
 		),
 
 		showAdvancedTools && h('div', { className: composerStyles.composerAdvancedRow },
-			h('button', {
-				type: 'button',
-				disabled: submitting,
-				className: composerStyles.pillToggle,
-				title: `${i18n.ts.attachFile} (${i18n.ts.fromDrive})`,
-				'aria-label': `${i18n.ts.attachFile} (${i18n.ts.fromDrive})`,
-				onClick: onPickDrive,
-			}, h('i', { className: 'ti ti-cloud' })),
 			h('button', {
 				type: 'button',
 				disabled: submitting,
@@ -229,13 +192,6 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 			h('option', { value: 'nonSensitiveOnlyForLocalLikeOnlyForRemote' }, i18n.ts.nonSensitiveOnlyForLocalLikeOnlyForRemote),
 			h('option', { value: 'likeOnly' }, i18n.ts.likeOnly),
 			),
-			h('button', {
-				type: 'button',
-				className: composerStyles.pillToggle,
-				title: i18n.ts._pakki.openFullComposer,
-				'aria-label': i18n.ts._pakki.openFullComposer,
-				onClick: onOpenFullEditor,
-			}, h('i', { className: 'ti ti-maximize' })),
 		),
 	);
 });

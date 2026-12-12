@@ -8,6 +8,8 @@ import { useOptionalPakkiBridge } from '../core/host-context.js';
 import { isPakkiLockedPrefKey } from '../core/pakki-locks.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../core/runtime.js';
 import { useOptionalPakkiSettingsBridge, usePakkiPrefMeta } from '../core/settings-context.js';
+import { handleExternalLinkClick } from '../overlays/PakkiExternalLink.js';
+import { resolveExternalLink } from '../runtime/external-link.js';
 import { pakkiToast } from '../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiButton } from './PakkiButton.js';
@@ -82,25 +84,30 @@ export function PakkiFormLink({
 	onClick,
 }: PakkiFormLinkProps) {
 	const bridge = useOptionalPakkiBridge();
+	const offsite = Boolean(to && resolveExternalLink(to));
 
 	const handleClick = useCallback((ev: ReactMouseEvent<HTMLElement>) => {
 		onClick?.(ev);
+		if (offsite) {
+			handleExternalLinkClick(ev);
+			return;
+		}
 		if (ev.defaultPrevented || !to || external || behavior === 'browser') return;
 		if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
 		if (bridge) {
 			ev.preventDefault();
 			bridge.actions.navigate(to);
 		}
-	}, [behavior, bridge, external, onClick, to]);
+	}, [behavior, bridge, external, offsite, onClick, to]);
 
 	const inner = h(Fragment, null,
 		icon != null && h('span', { className: styles.linkIcon }, icon),
-		h('div', { className: styles.linkHeaderText },
+		h('div', { className: cx(styles.linkHeaderText, offsite && '_pakkiExternalLink') },
 			h(PakkiCondensedLine, { minScale: 2 / 3 }, children),
 		),
 		h('span', { className: styles.linkSuffix },
 			suffix != null && h('span', { className: styles.linkSuffixText }, suffix),
-			h('i', { className: to && (external || behavior === 'browser') ? 'ti ti-external-link' : 'ti ti-chevron-right', 'aria-hidden': true }),
+			h('i', { className: to && (offsite || external || behavior === 'browser') ? 'ti ti-external-link' : 'ti ti-chevron-right', 'aria-hidden': true }),
 		),
 	);
 
@@ -111,8 +118,8 @@ export function PakkiFormLink({
 		},
 		h('a', {
 			href: to,
-			target: external || behavior === 'browser' ? '_blank' : undefined,
-			rel: external || behavior === 'browser' ? 'noopener noreferrer' : undefined,
+			target: offsite || external || behavior === 'browser' ? '_blank' : undefined,
+			rel: offsite || external || behavior === 'browser' ? 'noopener noreferrer' : undefined,
 			className: cx('_button', styles.linkMain, active && styles.linkActive),
 			onClick: handleClick,
 		}, inner),
@@ -569,7 +576,7 @@ export function PakkiPreferenceContainer({
 	h('div', { className: styles.prefContainerBody }, children),
 	bridge && h('div', { className: styles.prefContainerMenu },
 		meta.isSyncEnabled && h('i', { className: cx('ti ti-cloud-cog', styles.prefContainerBadge), 'aria-hidden': true }),
-		meta.isAccountOverrided && h('i', { className: cx('ti ti-user-cog', styles.prefContainerBadge), 'aria-hidden': true }),
+		meta.isAccountOverrided && !meta.isSyncEnabled && h('i', { className: cx('ti ti-user-cog', styles.prefContainerBadge), 'aria-hidden': true }),
 		h('button', {
 			type: 'button',
 			className: cx('_button', styles.prefContainerDotsBtn),

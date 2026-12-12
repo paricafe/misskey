@@ -8,6 +8,7 @@ import { i18n } from '../core/runtime.js';
 import { cx, h } from './h.js';
 import { isPakkiPeerRoute, isRouteActive, runPakkiNavAction } from './layout-rules.js';
 import styles from './pakki-shell.module.scss';
+import { usePakkiNavIndicator } from './use-pakki-nav-indicator.js';
 import type { MouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import type { PakkiNavDragController } from './use-pakki-nav-drag.js';
 import type { PakkiBridgeActions, PakkiNavItem, PakkiOverlayState, PakkiSnapshot } from '../core/types.js';
@@ -37,6 +38,12 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 	const primaryMotion = navDrag.motion.primary;
 	const trailingShiftY = primaryMotion.trailingShift.offsetY;
 	const trailingDelayMs = primaryMotion.trailingShift.delayMs;
+	const activeIndex = snapshot.navPrimary.findIndex((item) => item.to && isRouteActive(snapshot.fullPath, item.to, item.exact));
+	const indicatorRef = usePakkiNavIndicator({
+		transform: activeIndex < 0 ? null : `translate3d(0, calc((100% + var(--nav-gap)) * ${activeIndex}), 0)`,
+		animated: snapshot.animation,
+		layoutKey: `${snapshot.viewport}:${snapshot.navPrimary.map(item => item.id).join(',')}`,
+	});
 
 	const handleItemClick = useCallback((item: PakkiNavItem, anchorEl: HTMLElement | null) => {
 		onSetOverlay({ kind: 'none' });
@@ -88,8 +95,16 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 		'aria-label': i18n.ts.menu,
 		'data-pakki-nav-list': 'true',
 	},
-	snapshot.navPrimary.map((item) => {
-		const active = item.to ? isRouteActive(snapshot.fullPath, item.to, item.exact) : false;
+	h('div', {
+		ref: indicatorRef,
+		className: styles.navIndicator,
+		'aria-hidden': true,
+		'data-pakki-nav-indicator': 'true',
+		hidden: isDragging || navDrag.isSettling,
+		style: { height: `calc((100% + var(--nav-gap)) / ${Math.max(1, snapshot.navPrimary.length)} - var(--nav-gap))` },
+	}),
+	snapshot.navPrimary.map((item, index) => {
+		const active = activeIndex === index;
 		const shift = primaryMotion.shifts[item.id];
 		const isPlaceholder = Boolean(shift?.isPlaceholder);
 		const shiftY = shift?.offsetY ?? 0;
@@ -133,7 +148,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 			},
 		},
 		h('span', { className: styles.navIconWrap },
-			h('i', { className: item.icon }),
+			h('i', { className: cx(item.icon, styles.navGlyph, active && styles.navGlyphActive) }),
 			item.badge
 				? h('span', { className: styles.navBadge }, item.badge)
 				: item.indicated
@@ -166,7 +181,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 		'aria-label': i18n.ts.note,
 		'data-testid': 'open-post-form',
 		title: compact ? i18n.ts.note : undefined,
-		onClick: () => void actions.openCompose(),
+		onClick: (ev: MouseEvent<HTMLButtonElement>) => void actions.openCompose({ composeButton: ev.currentTarget }),
 	},
 	h('i', { className: 'ti ti-feather' }),
 	!compact && h('span', null, i18n.ts.note),
@@ -177,6 +192,7 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 		snapshot.user
 			? h('button', {
 				type: 'button',
+				'data-pakki-profile-self': snapshot.user.username,
 				className: cx(styles.accountPill, compact && styles.accountPillCompact, drawerOpen && styles.accountPillActive),
 				'aria-label': `${i18n.ts.account}: @${snapshot.user.username}`,
 				'aria-expanded': drawerOpen,
@@ -187,13 +203,14 @@ export const PakkiNavRail = memo<PakkiNavRailProps>(({
 				h('img', {
 					src: snapshot.user.avatarUrl,
 					alt: snapshot.user.name ?? snapshot.user.username,
+					'data-pakki-profile-part': 'avatar',
 					className: styles.accountAvatar,
 				}),
 				snapshot.hasSecondaryUnread && h('span', { className: styles.navDot }),
 			),
 			!compact && h('div', { className: styles.accountMeta },
-				h('span', { className: styles.accountName }, snapshot.user.name && snapshot.user.name !== '' ? snapshot.user.name : snapshot.user.username),
-				h('span', { className: styles.accountHandle }, `@${snapshot.user.username}`),
+				h('span', { className: styles.accountName, 'data-pakki-profile-part': 'name' }, snapshot.user.name && snapshot.user.name !== '' ? snapshot.user.name : snapshot.user.username),
+				h('span', { className: styles.accountHandle, 'data-pakki-profile-part': 'acct' }, `@${snapshot.user.username}`),
 			),
 			)
 			: h('div', { className: styles.visitorAuthActions },

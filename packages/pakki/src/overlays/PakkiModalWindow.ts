@@ -10,6 +10,7 @@ import {
 	useRef,
 } from 'react';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { isPakkiMobile } from '../core/viewport.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
@@ -56,7 +57,7 @@ export const PakkiModalWindow = forwardRef<PakkiModalWindowHandle, PakkiModalWin
 	onEsc,
 }, ref) => {
 	const snapshot = useOptionalPakkiSnapshot();
-	const isSmartphone = isSmartphoneProp ?? (snapshot ? snapshot.viewport === 'mobile' : (typeof window !== 'undefined' && window.innerWidth < 600));
+	const isSmartphone = isSmartphoneProp ?? isPakkiMobile(snapshot?.viewport);
 	const modalRef = useRef<PakkiModalHandle | null>(null);
 
 	const close = useCallback(() => {
@@ -67,18 +68,19 @@ export const PakkiModalWindow = forwardRef<PakkiModalWindowHandle, PakkiModalWin
 
 	return h(PakkiModal, {
 		ref: modalRef,
-		preferType: isSmartphone ? 'drawer' : 'dialog',
+		preferType: isSmartphone ? 'auto' : 'dialog',
+		popupMinHeight: Math.min(300, height),
 		isSmartphone,
 		onClick,
 		onClosed,
 		onEsc,
 		renderContent: ({ type }) => {
-			const asDrawer = type === 'drawer';
+			const anchored = type === 'popup';
 			return h('div', {
-				className: cx(styles.modalWindowRoot, asDrawer && styles.modalWindowAsDrawer),
+				className: cx(styles.modalWindowRoot, anchored && styles.modalWindowAnchored),
 				role: 'dialog',
 				'aria-modal': true,
-				style: asDrawer ? undefined : { width: `${width}px`, height: `min(${height}px, 100%)` },
+				style: { width: `${width}px`, height: anchored ? `${height}px` : `min(${height}px, 100%)` },
 			},
 			h('div', { className: styles.modalWindowHeader },
 				withCloseButton && h('button', {

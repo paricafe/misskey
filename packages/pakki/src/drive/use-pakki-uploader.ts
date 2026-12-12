@@ -838,6 +838,8 @@ export function usePakkiUploader(options: UsePakkiUploaderOptions = {}): UsePakk
 		[hasUnuploadedFiles, items],
 	);
 
+	const getItems = useCallback(() => itemsRef.current, []);
+
 	return {
 		items,
 		hasUnuploadedFiles,
@@ -860,6 +862,7 @@ export function usePakkiUploader(options: UsePakkiUploaderOptions = {}): UsePakk
 		abortAll,
 		dispose,
 		reset,
+		getItems,
 		getMenu,
 	};
 }

@@ -15,10 +15,11 @@ import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiInfo } from '../../ui/PakkiInfo.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
+import { usePakkiProfileArrival } from '../../ui/pakki-profile-motion.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
 import { acct as formatAcct, decodePathSegment, stripQueryAndHash, usePakkiPageMetadata } from '../shared/route-url.js';
-import { PakkiUserHomeTab } from './PakkiUserHomeTab.js';
+import { PakkiProfileHeading, PakkiUserHomeTab } from './PakkiUserHomeTab.js';
 import {
 	PakkiUserTabs,
 	isPakkiUserDeleted,
@@ -251,7 +252,7 @@ export function buildPakkiUserHeaderTabs({
 	activeTab,
 	devMode,
 }: {
-	user: Misskey.entities.UserDetailed;
+	user: Misskey.entities.UserDetailed | null;
 	viewer: PakkiUserPageViewer | null;
 	activeTab: PakkiUserTabKey;
 	devMode?: boolean;
@@ -269,7 +270,7 @@ export function buildPakkiUserHeaderTabs({
 		},
 	];
 
-	if (isPakkiUserReactionsVisibleForMe(user, viewer)) {
+	if (user && isPakkiUserReactionsVisibleForMe(user, viewer)) {
 		tabs.push({
 			key: 'reactions',
 			title: pakkiI18n.ts.reaction,
@@ -382,8 +383,14 @@ function PakkiUserPageInner({
 		}
 	}, [snapshot?.fullPath]);
 
+	const { pageRef, arrival } = usePakkiProfileArrival(canonicalAcct, activeTab === 'overview' && !errorKind && snapshot?.animation !== false, user?.id);
+
+	const preview = useMemo(() => loading && arrival
+		? arrival.user ?? { ...parsedAcct, name: arrival.name, avatarUrl: arrival.avatarUrl }
+		: null, [arrival, loading, parsedAcct]);
+
 	const headerTabs = useMemo(() => (
-		user
+		user || preview
 			? buildPakkiUserHeaderTabs({
 				user,
 				viewer,
@@ -391,7 +398,7 @@ function PakkiUserPageInner({
 				devMode: snapshot?.devMode,
 			})
 			: []
-	), [activeTab, snapshot?.devMode, user, viewer]);
+	), [activeTab, preview, snapshot?.devMode, user, viewer]);
 
 	const handleTabChange = useCallback((nextRaw: string) => {
 		const nextTab = resolvePakkiUserTab(nextRaw);
@@ -441,11 +448,14 @@ function PakkiUserPageInner({
 				userName: h(PakkiUserName, { user }),
 				avatar: user,
 			}
-			: {
-				title: pageTitle,
-				icon: 'ti ti-user',
-			}
-	), [pageSubtitle, pageTitle, user]);
+			: preview
+				? {
+					avatar: preview,
+					title: preview.name || preview.username,
+					subtitle: `@${canonicalAcct}`,
+				}
+				: { title: pageTitle, icon: 'ti ti-user' }
+	), [canonicalAcct, pageSubtitle, pageTitle, preview, user]);
 
 	const renderBody = () => {
 		if (user) {
@@ -498,8 +508,17 @@ function PakkiUserPageInner({
 			);
 		}
 
-		if (loading) {
-			return h(PakkiLoading);
+		if (preview) {
+			return h('div', { className: cx('_spacer', styles.pageSpacer), 'aria-busy': true },
+				h('div', { className: styles.profileRoot },
+					h('div', { className: styles.profileMain },
+						h('div', { className: styles.profileCard, 'data-pakki-user-profile-card': 'preview' },
+							h(PakkiProfileHeading, { user: preview }),
+						),
+						h(PakkiLoading),
+					),
+				),
+			);
 		}
 
 		return h(PakkiLoading);
@@ -517,6 +536,8 @@ function PakkiUserPageInner({
 		onTabChange: handleTabChange,
 	},
 	h('div', {
+		ref: pageRef,
+		className: arrival ? (preview ? styles.arrivalPending : styles.arrivalReady) : undefined,
 		'data-pakki-user-page': canonicalAcct,
 	}, renderBody()),
 	);

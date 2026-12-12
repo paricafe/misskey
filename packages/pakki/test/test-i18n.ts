@@ -147,20 +147,6 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 				voted: 'Voted',
 			},
 			_postForm: {
-				_howToUse: {
-					account_description: 'Switch account or open drafts.',
-					account_title: 'Account',
-					content_description: 'Write your note.',
-					content_title: 'Body',
-					menu_description: 'More post options.',
-					menu_title: 'Menu',
-					submit_description: 'Post your note.',
-					submit_title: 'Submit',
-					toolbar_description: 'Attach files, polls, hashtags, or emojis.',
-					toolbar_title: 'Toolbar',
-					visibility_description: 'Choose visibility.',
-					visibility_title: 'Visibility',
-				},
 				_placeholders: {
 					a: 'What is happening?',
 					b: 'Anything new?',
@@ -173,8 +159,6 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 				quitInspiteOfThereAreUnuploadedFilesConfirm: 'Discard unuploaded files?',
 				quotePlaceholder: 'Quote this note...',
 				replyPlaceholder: 'Reply to this note...',
-				showHowToUse: 'How to use post form',
-				uploaderTip: 'Files are not uploaded until posted.',
 			},
 			_preferencesBackup: {
 				backupFound: 'Backup found',
@@ -225,7 +209,6 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 				abortConfirm: 'Abort upload?',
 				doneConfirm: 'Unuploaded files remain. Finish anyway?',
 				editImage: 'Edit image',
-				tip: 'Configure files before uploading.',
 			},
 			_visibility: {
 				disableFederation: 'Local only',
@@ -376,7 +359,6 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 			somethingHappened: 'Something happened',
 			switchUi: 'Switch UI',
 			timeline: 'Timeline',
-			tip: 'Tip',
 			translate: 'Translate',
 			unmarkAsSensitive: 'Unmark sensitive',
 			unrenote: 'Undo renote',
@@ -426,7 +408,6 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 			drafts: 'Drafts',
 			draftsAndScheduledNotes: 'Drafts and scheduled notes',
 			drive: 'Drive',
-			driveAboutTip: 'Manage uploaded drive files.',
 			dropHereToUpload: 'Drop files here to upload',
 			emptyDrive: 'Drive is empty',
 			emptyFolder: 'Folder is empty',

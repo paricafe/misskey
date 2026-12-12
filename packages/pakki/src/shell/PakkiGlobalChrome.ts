@@ -61,6 +61,7 @@ export function PakkiGlobalChrome({
 				void bridge?.actions.openCompose();
 			} else if (key === 'd') {
 				ev.preventDefault();
+				if (ev.repeat) return;
 				if (onToggleTheme) {
 					onToggleTheme();
 				} else {

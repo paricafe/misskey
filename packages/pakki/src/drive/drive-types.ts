@@ -71,6 +71,7 @@ export type PakkiUploaderController = {
 	uploadOne: (item: PakkiUploadItem) => Promise<void>;
 	abortAll: () => void;
 	dispose: () => void;
+	getItems?: () => readonly PakkiUploadItem[];
 };
 
 export type PakkiDriveUserLike = {

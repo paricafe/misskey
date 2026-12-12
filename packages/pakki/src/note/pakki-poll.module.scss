@@ -16,7 +16,6 @@
 	margin: 4px 0;
 	padding: 4px;
 	background: var(--MI_THEME-accentedBg);
-	border-radius: 4px;
 	overflow: clip;
 	cursor: pointer;
 }
@@ -39,7 +38,8 @@
 	display: inline-block;
 	padding: 3px 5px;
 	background: var(--MI_THEME-panel);
-	border-radius: 3px;
+	border-radius: var(--pakki-radius-xxs);
+	corner-shape: var(--pakki-corner);
 }
 
 .info {

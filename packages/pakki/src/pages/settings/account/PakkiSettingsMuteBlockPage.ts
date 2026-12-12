@@ -238,7 +238,7 @@ function MutedUserTabList<T extends { id: string; createdAt: string }>({
 					}, pakkiI18n.ts.retry),
 				)
 				: paginator.items.length === 0
-					? h(PakkiResult, { type: 'empty', text: pakkiI18n.ts.noUsers })
+					? h(PakkiResult, { type: 'empty', emptyIcon: 'people', text: pakkiI18n.ts.noUsers })
 					: h('div', { className: styles.sectionGapSm },
 						paginator.items.map((item) => {
 							const user = extractUser(item);

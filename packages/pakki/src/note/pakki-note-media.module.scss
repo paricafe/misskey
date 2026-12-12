@@ -7,7 +7,8 @@
 	position: relative;
 	display: flex;
 	background: var(--MI_THEME-panel);
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-sm);
+	corner-shape: var(--pakki-corner);
 	overflow: clip;
 }
 
@@ -20,6 +21,7 @@
 	height: 100%;
 	pointer-events: none;
 	border-radius: inherit;
+	corner-shape: inherit;
 	box-shadow: inset 0 0 0 4px var(--MI_THEME-warn);
 }
 
@@ -56,7 +58,6 @@
 .filePreview {
 	position: relative;
 	height: 128px;
-	border-radius: calc(var(--MI-radius) / 2);
 	overflow: clip;
 
 	&:hover {
@@ -71,7 +72,6 @@
 .file {
 	width: 100%;
 	height: 100%;
-	border-radius: calc(var(--MI-radius) / 2);
 }
 
 .sensitive {
@@ -85,7 +85,6 @@
 	font-size: 0.8em;
 	text-align: center;
 	padding: 8px;
-	border-radius: calc(var(--MI-radius) / 2);
 	box-sizing: border-box;
 	color: #fff;
 	background: rgba(0, 0, 0, 0.5);

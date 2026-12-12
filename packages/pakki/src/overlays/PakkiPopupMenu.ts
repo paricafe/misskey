@@ -44,82 +44,38 @@ export function PakkiPopupMenu({
 	onClosed,
 }: PakkiPopupMenuProps): ReactNode {
 	const modalRef = useRef<PakkiModalHandle | null>(null);
-	const [manualShowing, setManualShowing] = useState(true);
-	const [hiding, setHiding] = useState(false);
-	const [drawerStack, setDrawerStack] = useState<readonly PakkiMenuItemInput[] | null>(null);
+	const closing = useRef(false);
 
 	const handleClose = useCallback(() => {
-		if (!manualShowing) return;
-		onClosing?.();
-		setManualShowing(false);
-		modalRef.current?.close();
-	}, [manualShowing, onClosing]);
-
-	const handleHide = useCallback(() => {
-		setManualShowing(false);
-		setHiding(true);
+		if (closing.current) return;
+		closing.current = true;
 		modalRef.current?.close();
 	}, []);
 
-	const handleModalClosed = useCallback(() => {
-		if (hiding) return;
-		onClosed?.();
-	}, [hiding, onClosed]);
-
-	const handleMenuClose = useCallback(() => {
-		if (hiding) {
-			setHiding(false);
-			setDrawerStack(null);
-			onClosed?.();
-			return;
-		}
-		handleClose();
-	}, [handleClose, hiding, onClosed]);
-
-	return h('div', null,
-		h(PakkiModal, {
-			ref: modalRef,
-			manualShowing,
-			zPriority: 'high',
-			anchorElement,
-			returnFocusTo,
-			isTouchUsing,
-			isSmartphone,
-			transparentBg: true,
-			onClick: handleClose,
-			onClose: () => {
-				if (!hiding) onClosing?.();
-			},
-			onClosed: handleModalClosed,
-			renderContent: ({ maxHeight, type }) => h(PakkiMenu, {
-				items,
-				align,
-				width,
-				maxHeight,
-				asDrawer: type === 'drawer',
-				isTouchUsing,
-				debugDisablePredictionCone,
-				debugShowPredictionCone,
-				onClose: handleMenuClose,
-				onHide: handleHide,
-				onOpenDrawerSubmenu: (subItems) => {
-					setDrawerStack(subItems);
-				},
-			}),
-		}),
-		drawerStack && h(PakkiPopupMenu, {
-			items: drawerStack,
-			isTouchUsing,
-			isSmartphone,
+	return h(PakkiModal, {
+		ref: modalRef,
+		zPriority: 'high',
+		anchorElement,
+		returnFocusTo,
+		isTouchUsing,
+		isSmartphone,
+		transparentBg: true,
+		onClick: handleClose,
+		onEsc: handleClose,
+		onClose: onClosing,
+		onClosed,
+		renderContent: ({ maxHeight, type }) => h(PakkiMenu, {
+			items,
+			align,
+			width,
+			maxHeight,
+			asDrawer: type === 'drawer',
+			isTouchUsing: isSmartphone || isTouchUsing,
 			debugDisablePredictionCone,
 			debugShowPredictionCone,
-			onClosed: () => {
-				setDrawerStack(null);
-				setHiding(false);
-				onClosed?.();
-			},
+			onClose: handleClose,
 		}),
-	);
+	});
 }
 
 export type PakkiContextMenuProps = {
@@ -157,17 +113,19 @@ export function PakkiContextMenu({
 	useLayoutEffect(() => {
 		if (!rootRef.current || typeof window === 'undefined') return;
 		const el = rootRef.current;
-		let left = x + 1;
-		let top = y + 1;
-		if (left + el.offsetWidth > window.innerWidth - 16) {
-			left = window.innerWidth - 16 - el.offsetWidth;
-		}
-		if (top + el.offsetHeight > window.innerHeight - 16) {
-			top = window.innerHeight - 16 - el.offsetHeight;
-		}
-		if (left < 0) left = 0;
-		if (top < 0) top = 0;
-		setPos((prev) => (prev.left === left && prev.top === top ? prev : { left, top }));
+		const align = () => {
+			const left = Math.max(0, Math.min(x + 1, window.innerWidth - 16 - el.offsetWidth));
+			const top = Math.max(0, Math.min(y + 1, window.innerHeight - 16 - el.offsetHeight));
+			setPos((prev) => (prev.left === left && prev.top === top ? prev : { left, top }));
+		};
+		align();
+		const observer = typeof window.ResizeObserver === 'function' ? new window.ResizeObserver(align) : null;
+		observer?.observe(el);
+		window.addEventListener('resize', align);
+		return () => {
+			window.removeEventListener('resize', align);
+			observer?.disconnect();
+		};
 	}, [x, y]);
 
 	useEffect(() => {

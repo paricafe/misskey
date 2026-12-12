@@ -444,7 +444,6 @@ export function PakkiSettingsDrivePage({ onNavigate }: PakkiSettingsDrivePagePro
 				defaultOpen: true,
 				icon: h('i', { className: 'ti ti-copyright', 'aria-hidden': true }),
 				label: pakkiI18n.ts.watermark,
-				caption: pakkiI18n.ts._watermarkEditor.tip,
 			},
 			h('div', { className: styles.sectionStack },
 				h('div', { className: styles.tightStack },
@@ -496,7 +495,6 @@ export function PakkiSettingsDrivePage({ onNavigate }: PakkiSettingsDrivePagePro
 				defaultOpen: true,
 				icon: h('i', { className: 'ti ti-device-ipad-horizontal', 'aria-hidden': true }),
 				label: pakkiI18n.ts.frame,
-				caption: pakkiI18n.ts._imageFrameEditor.tip,
 			},
 			h('div', { className: styles.tightStack },
 				safeFrames.map((preset) => h(PresetItemCard, {

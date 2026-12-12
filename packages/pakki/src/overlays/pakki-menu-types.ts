@@ -54,6 +54,7 @@ export type PakkiMenuUserItem = {
 
 export type PakkiMenuSwitchItem = {
 	type: 'switch';
+	closeOnChange?: boolean;
 	text: string;
 	caption?: string | null;
 	icon?: string;

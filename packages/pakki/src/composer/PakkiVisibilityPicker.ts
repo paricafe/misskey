@@ -4,8 +4,10 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { pakkiStorage } from '../core/storage.js';
+import { isPakkiMobile } from '../core/viewport.js';
 import { PakkiModal } from '../overlays/PakkiModal.js';
 import { pakkiActions } from '../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../shell/h.js';
@@ -94,6 +96,7 @@ export function PakkiVisibilityPicker({
 	onClosed,
 }: PakkiVisibilityPickerProps) {
 	const modalRef = useRef<PakkiModalHandle | null>(null);
+	const mobile = isPakkiMobile(useOptionalPakkiSnapshot()?.viewport);
 	const [selected, setSelected] = useState<PakkiNoteVisibility>(currentVisibility);
 	const [localOnlyState, setLocalOnlyState] = useState<boolean>(localOnly);
 
@@ -165,8 +168,9 @@ export function PakkiVisibilityPicker({
 
 	const shouldShowLocalOnly = showLocalOnly ?? (onChangeLocalOnly != null);
 
-	const renderBody = (asDrawer: boolean) => h('div', {
-		className: cx('_popup', styles.root, asDrawer && styles.asDrawer),
+	const renderBody = (asDrawer: boolean, maxHeight?: number) => h('div', {
+		className: cx('_popup', styles.root, asDrawer && styles.asDrawer, mobile && !inline && !asDrawer && styles.mobilePopup),
+		style: maxHeight == null ? undefined : { maxHeight },
 	},
 	h('div', { className: cx(styles.label, styles.item) }, pakkiI18n.ts.visibility),
 	h('div', { role: 'radiogroup', 'aria-label': pakkiI18n.ts.visibility },
@@ -206,10 +210,11 @@ export function PakkiVisibilityPicker({
 	return h(PakkiModal, {
 		ref: modalRef,
 		zPriority: 'high',
+		transparentBg: true,
 		anchorElement,
 		onClick: () => modalRef.current?.close(),
 		onEsc: () => modalRef.current?.close(),
 		onClosed,
-		renderContent: ({ type }) => renderBody(type === 'drawer'),
+		renderContent: ({ type, maxHeight }) => renderBody(type === 'drawer', maxHeight),
 	});
 }

@@ -1,0 +1,159 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import './setup-runtime-i18n.js';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PakkiHostProvider } from '@/core/host-context.js';
+import { setPakkiMotionEnabledGetter } from '@/core/pakki-motion.js';
+import { createStandalonePakkiBridge } from '@/host/create-pakki-bridge.js';
+import * as overlays from '@/overlays/PakkiOverlayHost.js';
+import { getPref, getStoreVal, setStoreVal, subscribeStoreKey } from '@/runtime/preferences.js';
+import { initThemeRuntime, togglePakkiDarkMode } from '@/runtime/theme.js';
+import { PakkiGlobalChrome } from '@/shell/PakkiGlobalChrome.js';
+import { revealPakkiTheme } from '@/ui/pakki-theme-motion.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const doc = window.document;
+const html = doc.documentElement;
+const originalTransition = Object.getOwnPropertyDescriptor(doc, 'startViewTransition');
+const originalFollow = getStoreVal('syncDeviceDarkMode');
+const originalDark = getStoreVal('darkMode');
+const media = Object.assign(new window.EventTarget(), { matches: false });
+const start = vi.fn((update: () => Promise<void>) => ({
+	finished: Promise.resolve().then(update),
+	skipTransition: vi.fn(),
+}));
+let stop: () => void;
+
+function systemMode(matches: boolean) {
+	media.matches = matches;
+	media.dispatchEvent(Object.assign(new window.Event('change'), { matches }));
+}
+
+describe('Pakki theme changes', () => {
+	beforeEach(() => {
+		media.matches = false;
+		const matchMedia = window.matchMedia.bind(window);
+		vi.spyOn(window, 'matchMedia').mockImplementation(query => query === '(prefers-color-scheme: dark)' ? media as MediaQueryList : matchMedia(query));
+		Object.defineProperty(doc, 'startViewTransition', { configurable: true, value: start });
+		setPakkiMotionEnabledGetter(() => true);
+		setStoreVal('syncDeviceDarkMode', true);
+		setStoreVal('darkMode', false);
+		stop = initThemeRuntime(() => true);
+	});
+
+	afterEach(() => {
+		stop();
+		vi.restoreAllMocks();
+		start.mockClear();
+		if (originalTransition) Object.defineProperty(doc, 'startViewTransition', originalTransition);
+		else Reflect.deleteProperty(doc, 'startViewTransition');
+		setStoreVal('syncDeviceDarkMode', originalFollow);
+		setStoreVal('darkMode', originalDark);
+		setPakkiMotionEnabledGetter(null);
+	});
+
+	it('starts without animating and sweeps only actual changes, including resuming system mode', async () => {
+		systemMode(false);
+		expect(start).not.toHaveBeenCalled();
+		systemMode(true);
+		expect(html.dataset.colorScheme).toBe('light');
+		expect(html.dataset.pakkiThemeSweep).toBe('true');
+		await start.mock.results[0]!.value.finished;
+		expect(html.dataset.colorScheme).toBe('dark');
+		expect(html.dataset.pakkiThemeSweep).toBeUndefined();
+		expect(html.classList.contains('_themeChanging_')).toBe(false);
+		setStoreVal('syncDeviceDarkMode', false);
+		systemMode(false);
+		expect(start).toHaveBeenCalledTimes(1);
+		setStoreVal('syncDeviceDarkMode', true);
+		await start.mock.results[1]!.value.finished;
+		expect(html.dataset.colorScheme).toBe('light');
+	});
+
+	it('discards a system change superseded before its update callback runs', async () => {
+		const changed = vi.fn();
+		const unsubscribe = subscribeStoreKey('darkMode', changed);
+		try {
+			systemMode(true);
+			systemMode(false);
+			await start.mock.results[0]!.value.finished;
+			expect(changed).not.toHaveBeenCalled();
+			expect(html.dataset.colorScheme).toBe('light');
+		} finally {
+			unsubscribe();
+		}
+	});
+
+	it('keeps d confirmation, disabling system sync only when accepted and updating both settings sources', async () => {
+		const bridge = createStandalonePakkiBridge();
+		const el = doc.body.appendChild(doc.createElement('div'));
+		const root = createRoot(el);
+		const confirm = vi.spyOn(overlays, 'pakkiConfirm').mockResolvedValueOnce({ canceled: true }).mockResolvedValueOnce({ canceled: false });
+		const press = (repeat = false) => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'd', repeat }));
+		try {
+			act(() => root.render(createElement(PakkiHostProvider, { bridge }, createElement(PakkiGlobalChrome))));
+			await act(async () => { press(); press(); });
+			expect(confirm).toHaveBeenCalledTimes(1);
+			expect(start).not.toHaveBeenCalled();
+			expect(getPref('syncDeviceDarkMode')).toBe(true);
+			await act(async () => { press(); });
+			expect(confirm).toHaveBeenCalledTimes(2);
+			expect(start).toHaveBeenCalledTimes(1);
+			expect(getStoreVal('syncDeviceDarkMode')).toBe(false);
+			expect(getPref('syncDeviceDarkMode')).toBe(false);
+			expect(html.dataset.colorScheme).toBe('dark');
+			await act(async () => { press(true); });
+			expect(start).toHaveBeenCalledTimes(1);
+			await act(async () => { press(); });
+			expect(confirm).toHaveBeenCalledTimes(2);
+			expect(start).toHaveBeenCalledTimes(2);
+			expect(html.dataset.colorScheme).toBe('light');
+		} finally {
+			act(() => root.unmount());
+			el.remove();
+			bridge.dispose();
+		}
+	});
+
+	it('preserves a clicked button origin and orders rapid reversals before removing the transition styles', async () => {
+		const button = doc.body.appendChild(doc.createElement('button'));
+		vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(56, 104, 40, 40));
+		const first = togglePakkiDarkMode(button);
+		expect(html.style.getPropertyValue('--pakki-theme-point')).toBe('76px 124px');
+		expect(html.dataset.pakkiThemeSweep).toBeUndefined();
+		const second = togglePakkiDarkMode();
+		expect(start.mock.results[0]!.value.skipTransition).toHaveBeenCalledOnce();
+		await Promise.all([first, second]);
+		expect(getStoreVal('darkMode')).toBe(false);
+		expect(html.style.getPropertyValue('--pakki-theme-point')).toBe('');
+		expect(html.dataset.pakkiThemeSweep).toBeUndefined();
+		button.remove();
+	});
+
+	it('applies immediately with reduced motion, in hidden tabs and without view transitions', async () => {
+		setPakkiMotionEnabledGetter(() => false);
+		systemMode(true);
+		expect(html.dataset.colorScheme).toBe('dark');
+		setPakkiMotionEnabledGetter(() => true);
+		const hidden = vi.spyOn(doc, 'hidden', 'get').mockReturnValue(true);
+		await togglePakkiDarkMode();
+		expect(html.dataset.colorScheme).toBe('light');
+		hidden.mockRestore();
+		Object.defineProperty(doc, 'startViewTransition', { value: undefined });
+		await togglePakkiDarkMode();
+		expect(html.dataset.colorScheme).toBe('dark');
+		expect(start).not.toHaveBeenCalled();
+	});
+
+	it('restores transition state if the theme update itself fails', async () => {
+		await expect(revealPakkiTheme(undefined, () => { throw new Error('apply'); })).rejects.toThrow('apply');
+		expect(html.classList.contains('_themeChanging_')).toBe(false);
+		expect(html.dataset.pakkiThemeSweep).toBeUndefined();
+	});
+});

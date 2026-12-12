@@ -5,6 +5,7 @@
 
 .root {
 	display: flex;
+	container-type: inline-size;
 	align-items: baseline;
 	white-space: nowrap;
 }
@@ -59,7 +60,7 @@
 	padding: 1px 6px;
 	font-size: 80%;
 	border: solid 0.5px var(--MI_THEME-divider);
-	border-radius: 3px;
+	border-radius: var(--pakki-radius-xxs);
 	corner-shape: var(--pakki-corner);
 }
 
@@ -83,6 +84,11 @@
 	display: flex;
 	align-items: center;
 	gap: 4px;
+
+	@container (max-width: 22em) {
+		align-items: flex-start;
+		line-height: 1.25;
+	}
 
 	&:first-child {
 		margin-top: 0;

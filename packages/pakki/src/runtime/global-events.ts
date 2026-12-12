@@ -6,7 +6,19 @@
 import type * as Misskey from 'misskey-js';
 import type { PakkiGlobalEventMap } from '@/runtime/types.js';
 
+export type PakkiNavMove = {
+	kind: 'primary' | 'add' | 'remove' | 'drawer';
+	itemId: string;
+	targetId: string | null;
+	position: 'before' | 'after';
+};
+
 export type HostGlobalEventMap = PakkiGlobalEventMap & {
+	mainStreamConnected: void;
+	timelineLayoutEdited: void;
+	preferenceSyncEdited: void;
+	navLayoutEdited: PakkiNavMove;
+	registryUpdated: { scope?: string[]; key: string; value: unknown };
 	clientNotification: Misskey.entities.Notification;
 	announcementCreated: { announcement: Misskey.entities.Announcement };
 	driveFileCreated: Misskey.entities.DriveFile;

@@ -174,11 +174,18 @@ export async function getPakkiViteConfig(isProduction = process.env.NODE_ENV ===
 						groups: [
 							{
 								name: 'vendor-react',
+								priority: 20,
 								test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
 							},
 							{
 								name: 'vendor-misskey',
+								priority: 15,
 								test: /(?:misskey-js|mfm-js)/,
+							},
+							{
+								name: 'pakki-core',
+								priority: 10,
+								tags: ['$initial'],
 							},
 						],
 					},

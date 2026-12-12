@@ -5,6 +5,7 @@
 
 // @vitest-environment happy-dom
 
+import { createMockDriveFile } from './drive-file-fixture.js';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -112,7 +113,7 @@ function createBridge(
 			openCompose: vi.fn(async () => {}),
 			publishQuickNote: vi.fn(async () => true),
 			uploadFiles: vi.fn(async () => []),
-			pickDriveFiles: vi.fn(async () => [{
+			pickDriveFiles: vi.fn(async () => [createMockDriveFile({
 				id: 'file-1',
 				name: 'banner.png',
 				type: 'image/png',
@@ -120,7 +121,7 @@ function createBridge(
 				thumbnailUrl: 'https://example.com/banner-thumb.png',
 				isSensitive: false,
 				comment: null,
-			}]),
+			})]),
 			toggleFileSensitive: vi.fn(async () => true),
 			editFileCaption: vi.fn(async () => null),
 			pickEmoji: vi.fn(),
@@ -476,5 +477,53 @@ describe('Batch 6.2: Pages, Page Editor, Play, Play Editor', () => {
 			visibility: 'public',
 		}));
 		expect(navigate).toHaveBeenCalledWith('/play/play-new/edit');
+	});
+
+	it('preserves existing Play permissions and prevents concurrent duplicate saves', async () => {
+		let resolveUpdate!: (val: unknown) => void;
+		const request = vi.fn(async (endpoint: string, _params?: Record<string, unknown>) => {
+			if (endpoint === 'flash/show') {
+				return {
+					...SAMPLE_FLASH,
+					permissions: ['read:account', 'write:notes'],
+				};
+			}
+			if (endpoint === 'flash/update') {
+				return await new Promise((resolve) => {
+					resolveUpdate = resolve;
+				});
+			}
+			return {};
+		});
+		setPakkiApiRuntime(createTestApiRuntime(request));
+		const bridge = createBridge();
+
+		activeRoot = createRoot(container!);
+		await act(async () => {
+			activeRoot!.render(
+				h(PakkiHostProvider, { bridge },
+					h(PakkiOverlayHost),
+					h(PakkiPlayEditPage, { flashId: 'play-1' }),
+				),
+			);
+		});
+		await flushMicrotasks();
+
+		const saveBtn = Array.from(container!.querySelectorAll('button')).find((b) => b.querySelector('.ti-check'))!;
+		await act(async () => {
+			saveBtn.click();
+			saveBtn.click();
+		});
+		await flushMicrotasks();
+
+		const updateCalls = request.mock.calls.filter(([ep]) => ep === 'flash/update');
+		expect(updateCalls).toHaveLength(1);
+		expect(updateCalls[0]?.[1]).toEqual(expect.objectContaining({
+			flashId: 'play-1',
+			permissions: ['read:account', 'write:notes'],
+		}));
+
+		resolveUpdate({});
+		await flushMicrotasks();
 	});
 });

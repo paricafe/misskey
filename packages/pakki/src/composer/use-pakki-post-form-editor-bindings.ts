@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PakkiAutocompleteController } from './autocomplete-controller.js';
 import { insertTextAtCaret } from './post-form-emoji-editor.js';
 import type { MutableRefObject, RefObject } from 'react';
@@ -23,6 +23,7 @@ export function usePakkiPostFormEditorBindings(params: {
 	updateMode: boolean;
 	withHashtags: boolean;
 	autofocus: boolean;
+	initialSelection?: { start: number; end: number };
 	renderEmojiInPostForm: boolean;
 	emojiAutoSpacing: boolean;
 	recentUsers?: readonly Misskey.entities.User[];
@@ -83,10 +84,10 @@ export function usePakkiPostFormEditorBindings(params: {
 		return { start: text.length, end: text.length };
 	}, [emojiEditorRef, renderEmojiInPostForm, text.length, textareaElRef]);
 
-	const focusTextEditor = useCallback((start?: number, end?: number) => {
+	const focusTextEditor = useCallback((start?: number, end?: number, options?: FocusOptions) => {
 		const target = getTextTarget();
 		if (!target) return;
-		target.focus();
+		target.focus(options);
 		if (start != null && end != null) {
 			target.setSelectionRange(start, end);
 		}
@@ -105,9 +106,9 @@ export function usePakkiPostFormEditorBindings(params: {
 		setText((prev) => `${prev}${inserted}`);
 	}, [emojiEditorRef, renderEmojiInPostForm, setText, textareaElRef]);
 
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (autofocus) {
-			focusTextEditor(text.length, text.length);
+			focusTextEditor(params.initialSelection?.start ?? text.length, params.initialSelection?.end ?? text.length, { preventScroll: true });
 		}
 	}, []);
 

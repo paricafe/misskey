@@ -9,6 +9,7 @@ import { isLink } from '@@/js/is-link.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
+import { isPakkiMobile } from '../../core/viewport.js';
 import { pakkiReactionPicker } from '../../emoji/index.js';
 import {
 	PakkiMfm,
@@ -29,6 +30,7 @@ import {
 	pakkiPopupMenu,
 	pakkiToast,
 } from '../../overlays/index.js';
+import { rememberPakkiAnchor } from '../../overlays/popup-anchor.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiAvatar } from '../../ui/index.js';
 import {
@@ -88,6 +90,7 @@ export function PakkiChatMessageItem({
 }: PakkiChatMessageItemProps) {
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
+	const isMobile = isPakkiMobile(snapshot?.viewport);
 	const parentMfmCtx = usePakkiMfmContext();
 
 	const viewerId = snapshot?.user?.id ?? null;
@@ -211,7 +214,7 @@ export function PakkiChatMessageItem({
 				{
 					text: pakkiI18n.ts.reaction,
 					icon: 'ti ti-mood-plus',
-					action: () => openReactionPicker(anchorEl),
+					action: event => openReactionPicker(isMobile ? rememberPakkiAnchor(event.currentTarget) : anchorEl),
 				},
 				{ type: 'divider' },
 			);
@@ -275,6 +278,7 @@ export function PakkiChatMessageItem({
 		canReact,
 		isFederated,
 		isMe,
+		isMobile,
 		message.fromUser,
 		message.id,
 		message.text,
@@ -304,6 +308,7 @@ export function PakkiChatMessageItem({
 			highlighted && styles.highlightedMessage,
 		),
 		'data-pakki-chat-message': message.id,
+		'data-pakki-profile-source': '',
 		'data-highlighted-message': highlighted ? 'true' : undefined,
 	},
 	h(PakkiAvatar, {
@@ -317,7 +322,7 @@ export function PakkiChatMessageItem({
 		className: cx(styles.messageBody, mediaFiles.length > 0 && styles.messageBodyFullWidth),
 		onContextMenu: handleContextMenu,
 	},
-	h('div', { className: styles.messageHeader },
+	h('div', { className: styles.messageHeader, 'data-pakki-profile-part': 'name' },
 		!isMe && shouldShowSenderName && message.fromUser != null && h(PakkiUserName, { user: message.fromUser }),
 	),
 	h('div', {

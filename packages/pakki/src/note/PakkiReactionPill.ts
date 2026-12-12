@@ -7,15 +7,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getEmojiNameFromReaction, isLocalCustomEmojiReaction } from '@@/js/emoji-name.js';
 import { getEmojiName, getUnicodeEmojiOrNull } from '@@/js/emojilist.js';
 import { pakkiApi } from '../core/api-client.js';
+import { isPakkiTouchClick } from '../core/pakki-haptics.js';
+import { shouldAnimatePakki } from '../core/pakki-motion.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { usePakkiMfmContext } from '../mfm/mfm-context.js';
-import { pakkiConfirm, pakkiPopupMenu } from '../overlays/PakkiOverlayHost.js';
-import { PakkiTooltip } from '../overlays/PakkiTip.js';
+import { pakkiAlert, pakkiConfirm, pakkiPopupMenu } from '../overlays/PakkiOverlayHost.js';
+import { PakkiTooltip } from '../overlays/PakkiTooltip.js';
 import { cx, Fragment, h } from '../shell/h.js';
 import { PakkiAvatar } from '../ui/PakkiAvatar.js';
 import { PakkiReactionIcon } from './PakkiReactionIcon.js';
 import { PakkiUserName } from './PakkiUserName.js';
 import { usePakkiNoteContext } from './note-context.js';
+import { sameReactionKey } from './pakki-note-actions.js';
 import styles from './pakki-reactions-viewer.module.scss';
 import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
 import type * as Misskey from 'misskey-js';
@@ -38,6 +41,7 @@ export type PakkiReactionPillProps = {
 	isInitial: boolean;
 	mock?: boolean;
 	onReactionToggled?: (emoji: string, newCount: number) => void;
+	onReactionDeleted?: (emoji: string) => void;
 };
 
 export function PakkiReactionPill({
@@ -49,12 +53,16 @@ export function PakkiReactionPill({
 	isInitial,
 	mock = false,
 	onReactionToggled,
+	onReactionDeleted,
 }: PakkiReactionPillProps) {
 	const noteCtx = usePakkiNoteContext();
 	const mfmCtx = usePakkiMfmContext();
 	const buttonElRef = useRef<HTMLButtonElement | null>(null);
-	const prevCountRef = useRef(count);
+	const isReacted = sameReactionKey(myReaction, reaction);
+	const prevCountRef = useRef(isInitial ? count : 0);
+	const wasReacted = useRef(isInitial && isReacted);
 	const hoverTimerRef = useRef<number | null>(null);
+	const inFlightRef = useRef(false);
 
 	const [tooltipShowing, setTooltipShowing] = useState(false);
 	const [tooltipRendered, setTooltipRendered] = useState(false);
@@ -78,21 +86,14 @@ export function PakkiReactionPill({
 		return getUnicodeEmojiOrNull(reaction) != null;
 	}, [emojiName, emojiUrl, isLocalCustomEmoji, mfmCtx, noteCtx, reaction]);
 
-	const triggerAnime = useCallback(() => {
-		if (typeof window === 'undefined' || window.document.hidden || !buttonElRef.current) return;
-		noteCtx?.onPlayReactionEffect?.(reaction, buttonElRef.current);
-	}, [noteCtx, reaction]);
-
 	useEffect(() => {
-		if (!isInitial) triggerAnime();
-	}, [isInitial, triggerAnime]);
-
-	useEffect(() => {
-		if (prevCountRef.current < count) {
-			triggerAnime();
+		const ownPick = isReacted && !wasReacted.current;
+		if (count > prevCountRef.current && !ownPick && buttonElRef.current && !window.document.hidden && shouldAnimatePakki()) {
+			noteCtx?.onPlayReactionEffect?.(reaction, buttonElRef.current);
 		}
 		prevCountRef.current = count;
-	}, [count, triggerAnime]);
+		wasReacted.current = isReacted;
+	}, [count, isReacted, noteCtx, reaction]);
 
 	useEffect(() => () => {
 		if (hoverTimerRef.current != null && typeof window !== 'undefined') {
@@ -102,54 +103,77 @@ export function PakkiReactionPill({
 
 	const handleToggle = useCallback(async (ev: ReactMouseEvent<HTMLButtonElement>) => {
 		ev.stopPropagation();
-		if (!canToggle) return;
+		if (!canToggle || inFlightRef.current) return;
 		const oldReaction = myReaction;
+		const touch = !mock && isPakkiTouchClick(ev.nativeEvent);
+		inFlightRef.current = true;
+		try {
+			if (oldReaction) {
+				const isSameReaction = isReacted;
+				if (noteCtx?.confirmWhenChangingReaction ?? true) {
+					const { canceled } = await pakkiConfirm({
+						type: 'warning',
+						text: isSameReaction ? pakkiI18n.ts.cancelReactionConfirm : pakkiI18n.ts.changeReactionConfirm,
+					});
+					if (canceled) return;
+				}
+				if (touch && !isSameReaction) {
+					noteCtx?.onReactFeedback?.(true);
+				}
+				if (mock) {
+					onReactionToggled?.(reaction, isSameReaction ? count - 1 : count + 1);
+					return;
+				}
+				if (noteCtx?.onToggleReaction) {
+					await noteCtx.onToggleReaction(noteId, reaction, oldReaction);
+					onReactionToggled?.(reaction, isSameReaction ? count - 1 : count + 1);
+					return;
+				}
+				let deletedOld = false;
+				try {
+					await pakkiApi('notes/reactions/delete', { noteId });
+					deletedOld = true;
+					if (!isSameReaction) {
+						await pakkiApi('notes/reactions/create', { noteId, reaction });
+					}
+					onReactionToggled?.(reaction, isSameReaction ? count - 1 : count + 1);
+				} catch (err) {
+					if (deletedOld) {
+						onReactionDeleted?.(oldReaction);
+					}
+					throw err;
+				}
+				return;
+			}
 
-		if (oldReaction) {
-			const isSameReaction = oldReaction.replace(/@\./g, '') === reaction.replace(/@\./g, '');
-			if (noteCtx?.confirmWhenChangingReaction ?? true) {
+			if (noteCtx?.confirmWhenReacting) {
 				const { canceled } = await pakkiConfirm({
-					type: 'warning',
-					text: isSameReaction ? pakkiI18n.ts.cancelReactionConfirm : pakkiI18n.ts.changeReactionConfirm,
+					type: 'question',
+					text: pakkiI18n.tsx.reactAreYouSure({ emoji: reaction.replace('@.', '') }),
 				});
 				if (canceled) return;
 			}
-			if (!isSameReaction) {
-				noteCtx?.onReactFeedback?.(true);
-			}
-			if (mock || onReactionToggled) {
-				onReactionToggled?.(reaction, isSameReaction ? count - 1 : count + 1);
-				if (mock) return;
-			}
-			if (noteCtx?.onToggleReaction) {
-				await noteCtx.onToggleReaction(noteId, reaction, oldReaction);
+			if (touch) noteCtx?.onReactFeedback?.(true);
+			if (mock) {
+				onReactionToggled?.(reaction, count + 1);
 				return;
 			}
-			await pakkiApi('notes/reactions/delete', { noteId });
-			if (!isSameReaction) {
-				await pakkiApi('notes/reactions/create', { noteId, reaction });
+			if (noteCtx?.onToggleReaction) {
+				await noteCtx.onToggleReaction(noteId, reaction, null);
+				onReactionToggled?.(reaction, count + 1);
+				return;
 			}
-			return;
-		}
-
-		if (noteCtx?.confirmWhenReacting) {
-			const { canceled } = await pakkiConfirm({
-				type: 'question',
-				text: pakkiI18n.tsx.reactAreYouSure({ emoji: reaction.replace('@.', '') }),
-			});
-			if (canceled) return;
-		}
-		noteCtx?.onReactFeedback?.(true);
-		if (mock || onReactionToggled) {
+			await pakkiApi('notes/reactions/create', { noteId, reaction });
 			onReactionToggled?.(reaction, count + 1);
-			if (mock) return;
+		} catch (err) {
+			void pakkiAlert({
+				type: 'error',
+				text: err instanceof Error ? err.message : pakkiI18n.ts.somethingHappened,
+			});
+		} finally {
+			inFlightRef.current = false;
 		}
-		if (noteCtx?.onToggleReaction) {
-			await noteCtx.onToggleReaction(noteId, reaction, null);
-			return;
-		}
-		await pakkiApi('notes/reactions/create', { noteId, reaction });
-	}, [canToggle, count, mock, myReaction, noteCtx, noteId, onReactionToggled, reaction]);
+	}, [canToggle, count, isReacted, mock, myReaction, noteCtx, noteId, onReactionDeleted, onReactionToggled, reaction]);
 
 	const handleContextMenu = useCallback((ev: ReactMouseEvent<HTMLButtonElement>) => {
 		ev.preventDefault();
@@ -242,7 +266,6 @@ export function PakkiReactionPill({
 		setTooltipShowing(false);
 	}, []);
 
-	const isReacted = myReaction ? myReaction.replace(/@\./g, '') === reaction.replace(/@\./g, '') : false;
 	const size = noteCtx?.reactionDisplaySize ?? 'medium';
 
 	return h(Fragment, null,

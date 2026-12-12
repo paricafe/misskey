@@ -7,7 +7,7 @@ import './setup-runtime-i18n.js';
 import { createElement, act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { forbidVuePlugin } from '../vite.config.js';
+import { forbidVuePlugin, getPakkiViteConfig } from '../vite.config.js';
 import type { Root } from 'react-dom/client';
 import {
 	registerPakkiBatch3Routes,
@@ -18,6 +18,7 @@ import { pakkiStorage } from '@/runtime/storage.js';
 import { switchUiMode } from '@/runtime/session.js';
 import { PakkiStandaloneProviders } from '@/host/PakkiStandaloneProviders.js';
 import { createStandalonePakkiBridge } from '@/host/create-pakki-bridge.js';
+import { buildAdminSearchIndex, buildSettingsSearchIndex } from '@/host/search-indexes.js';
 import { createStandalonePakkiSettingsBridge } from '@/host/create-settings-bridge.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -36,6 +37,23 @@ describe('pakki zero-Vue host and bridge', () => {
 		mountedEl?.remove();
 		mountedEl = null;
 		vi.restoreAllMocks();
+	});
+
+	it('routes search results to the Pakki pages that actually contain each option', () => {
+		const settings = buildSettingsSearchIndex();
+		const pathFor = (term: string) => {
+			const item = settings.find(entry => entry.keywords.includes(term));
+			return item?.path ?? settings.find(parent => parent.id === item?.parentId)?.path;
+		};
+		expect(pathFor('reaction')).toBe('/settings/emoji-palette');
+		expect(pathFor('word mute')).toBe('/settings/mute-block');
+		expect(pathFor('general')).toBe('/settings/preferences');
+		expect(pathFor('language')).toBe('/settings/other');
+		expect(pathFor('账号信息')).toBe('/settings/other');
+		expect(pathFor('export')).toBe('/settings/account-data');
+		expect(pathFor('backup')).toBe('/settings/profiles');
+		expect(pathFor('custom css')).toBe('/settings/custom-css');
+		expect(buildAdminSearchIndex().find(item => item.id === 'moderation-logs')?.path).toBe('/admin/modlog');
 	});
 
 	it('forbidVuePlugin rejects Vue specifiers and .vue modules', () => {
@@ -146,6 +164,271 @@ describe('pakki zero-Vue host and bridge', () => {
 		} finally {
 			bridge.dispose();
 			for (const dispose of disposers) dispose();
+		}
+	});
+
+	it('getPakkiViteConfig groups initial static modules into pakki-core to preserve CSS cascade order', async () => {
+		const config = await getPakkiViteConfig(true);
+		expect(config.build?.cssCodeSplit).toBe(true);
+
+		const output = config.build?.rolldownOptions?.output;
+		expect(output && !Array.isArray(output)).toBe(true);
+		if (!output || Array.isArray(output)) return;
+
+		const codeSplitting = output.codeSplitting;
+		expect(codeSplitting && typeof codeSplitting === 'object' && 'groups' in codeSplitting).toBe(true);
+		if (!codeSplitting || typeof codeSplitting !== 'object' || !('groups' in codeSplitting)) return;
+
+		const groups = codeSplitting.groups ?? [];
+		const vendorReact = groups.find((g) => g.name === 'vendor-react');
+		const vendorMisskey = groups.find((g) => g.name === 'vendor-misskey');
+		const pakkiCore = groups.find((g) => g.name === 'pakki-core');
+
+		expect(vendorReact?.priority).toBe(20);
+		expect(vendorMisskey?.priority).toBe(15);
+		expect(pakkiCore?.priority).toBe(10);
+		expect(pakkiCore?.tags).toEqual(['$initial']);
+	});
+});
+
+describe('pakki multi-account sign-in integrity (Unit 5)', () => {
+	it('fetches MeDetailed via /i, enforces autoSet: false, and stores under instance host across bridges', async () => {
+		const signinCalls: Array<{ autoSet?: boolean; initialUsername?: string }> = [];
+		let nextSigninResult: { id: string; i: string } = { id: 'u-add', i: 'tok-add' };
+
+		vi.resetModules();
+		vi.doMock('@/overlays/PakkiAuthDialogs.js', async (importActual) => {
+			const actual = await importActual<typeof import('@/overlays/PakkiAuthDialogs.js')>();
+			return {
+				...actual,
+				pakkiOpenSigninDialog: vi.fn(async (opts?: { autoSet?: boolean; initialUsername?: string; onDone?: (res: { id: string; i: string }) => Promise<void> | void }) => {
+					signinCalls.push({ autoSet: opts?.autoSet, initialUsername: opts?.initialUsername });
+					await opts?.onDone?.(nextSigninResult);
+					return nextSigninResult;
+				}),
+			};
+		});
+		vi.doMock('@/overlays/PakkiOverlayHost.js', async (importActual) => {
+			const actual = await importActual<typeof import('@/overlays/PakkiOverlayHost.js')>();
+			return {
+				...actual,
+				pakkiSuccess: vi.fn(async () => {}),
+			};
+		});
+
+		const originalLocation = window.location;
+		Object.defineProperty(window, 'location', {
+			configurable: true,
+			writable: true,
+			value: {
+				origin: originalLocation.origin,
+				pathname: '/',
+				search: '',
+				hash: '',
+				assign: () => {},
+				reload: () => {},
+				href: `${originalLocation.origin}/`,
+			},
+		});
+
+		const fetchCalls: Array<{ url: string; token?: string }> = [];
+		const fetchSpy = vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
+			const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as { i?: string }) : {};
+			const token = body.i ?? '';
+			fetchCalls.push({ url: String(input), token });
+			const profiles: Record<string, Record<string, unknown>> = {
+				'tok-add': { id: 'u-add', username: 'alice_real', name: 'Alice', avatarUrl: 'https://example.com/a.png' },
+				'tok-sw1': { id: 'u-sw1', username: 'bob_real', name: 'Bob', avatarUrl: 'https://example.com/b.png' },
+				'tok-sw2': { id: 'u-sw2', username: 'carol_real', name: 'Carol', avatarUrl: 'https://example.com/c.png' },
+			};
+			return {
+				ok: true,
+				status: 200,
+				json: async () => profiles[token] ?? { id: 'unknown', username: 'unknown', avatarUrl: null },
+			} as unknown as Response;
+		});
+
+		try {
+			await import('./setup-runtime-i18n.js');
+			const { host: instanceHost } = await import('@@/js/config.js');
+			const { loadAuthAccountEntries } = await import('@/runtime/session.js');
+			const { createStandalonePakkiSettingsBridge } = await import('@/host/create-settings-bridge.js');
+			const { createStandalonePakkiBridge } = await import('@/host/create-pakki-bridge.js');
+
+			const settingsHandle = createStandalonePakkiSettingsBridge();
+			const pakkiBridge = createStandalonePakkiBridge();
+			try {
+				nextSigninResult = { id: 'u-add', i: 'tok-add' };
+				await settingsHandle.bridge.accounts.addExisting();
+
+				nextSigninResult = { id: 'u-sw1', i: 'tok-sw1' };
+				await settingsHandle.bridge.accounts.switchAccount('stale.example.com', 'u-sw1', true, 'bob');
+
+				nextSigninResult = { id: 'u-sw2', i: 'tok-sw2' };
+				await pakkiBridge.actions.switchStoredAccount('stale.example.com', 'u-sw2', true, 'carol');
+
+				expect(signinCalls[0]?.autoSet).toBe(false);
+				expect(signinCalls[1]).toEqual({ autoSet: false, initialUsername: 'bob' });
+				expect(signinCalls[2]).toEqual({ autoSet: false, initialUsername: 'carol' });
+
+				const entries = await loadAuthAccountEntries();
+				const added = entries.find((e) => e.id === 'u-add');
+				const sw1 = entries.find((e) => e.id === 'u-sw1');
+				const sw2 = entries.find((e) => e.id === 'u-sw2');
+
+				expect(added?.host).toBe(instanceHost);
+				expect(added?.username).toBe('alice_real');
+				expect(added?.user?.avatarUrl).toBe('https://example.com/a.png');
+
+				expect(sw1?.host).toBe(instanceHost);
+				expect(sw1?.username).toBe('bob_real');
+				expect(sw1?.user?.avatarUrl).toBe('https://example.com/b.png');
+
+				expect(sw2?.host).toBe(instanceHost);
+				expect(sw2?.username).toBe('carol_real');
+				expect(sw2?.user?.avatarUrl).toBe('https://example.com/c.png');
+				expect(fetchCalls.some((c) => c.url.endsWith('/i') && c.token === 'tok-add')).toBe(true);
+			} finally {
+				settingsHandle.dispose();
+				pakkiBridge.dispose();
+			}
+		} finally {
+			fetchSpy.mockRestore();
+			vi.doUnmock('@/overlays/PakkiAuthDialogs.js');
+			vi.doUnmock('@/overlays/PakkiOverlayHost.js');
+			vi.resetModules();
+			Object.defineProperty(window, 'location', {
+				configurable: true,
+				writable: true,
+				value: originalLocation,
+			});
+		}
+	});
+});
+
+describe('pakki Web Push unregister (Unit 6)', () => {
+	it('sends endpoint, auth, and publickey to sw/unregister and returns false when backend fails', async () => {
+		const authBytes = new Uint8Array([1, 2, 3, 4]).buffer;
+		const p256dhBytes = new Uint8Array([5, 6, 7, 8]).buffer;
+		const unsubSpy = vi.fn(async () => true);
+		const subscription = {
+			endpoint: 'https://push.example/sub-1',
+			getKey: vi.fn((name: 'auth' | 'p256dh') => (name === 'auth' ? authBytes : p256dhBytes)),
+			unsubscribe: unsubSpy,
+		};
+		const originalServiceWorker = navigator.serviceWorker;
+		Object.defineProperty(navigator, 'serviceWorker', {
+			configurable: true,
+			value: {
+				ready: Promise.resolve({
+					pushManager: {
+						getSubscription: vi.fn(async () => subscription),
+					},
+				}),
+			},
+		});
+
+		let shouldFailUnregister = false;
+		const unregisterBodies: Array<Record<string, unknown>> = [];
+		const fetchSpy = vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
+			if (String(input).endsWith('/sw/unregister')) {
+				const parsed = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+				unregisterBodies.push(parsed);
+				if (shouldFailUnregister) {
+					return {
+						ok: false,
+						status: 500,
+						json: async () => ({ error: { code: 'INTERNAL_ERROR', message: 'fail' } }),
+					} as unknown as Response;
+				}
+				return {
+					ok: true,
+					status: 204,
+					json: async () => undefined,
+				} as unknown as Response;
+			}
+			return { ok: true, status: 200, json: async () => ({}) } as unknown as Response;
+		});
+
+		const handle = createStandalonePakkiSettingsBridge();
+		try {
+			const okResult = await handle.bridge.pushNotification.unsubscribe();
+			expect(okResult).toBe(true);
+			expect(unregisterBodies[0]).toMatchObject({
+				endpoint: 'https://push.example/sub-1',
+				auth: expect.any(String),
+				publickey: expect.any(String),
+			});
+			expect(String(unregisterBodies[0]?.auth).length).toBeGreaterThan(0);
+			expect(String(unregisterBodies[0]?.publickey).length).toBeGreaterThan(0);
+			expect(unregisterBodies[0]?.auth).not.toBe(unregisterBodies[0]?.publickey);
+			expect(unsubSpy).toHaveBeenCalledTimes(1);
+
+			shouldFailUnregister = true;
+			const failResult = await handle.bridge.pushNotification.unsubscribe();
+			expect(failResult).toBe(false);
+		} finally {
+			handle.dispose();
+			fetchSpy.mockRestore();
+			Object.defineProperty(navigator, 'serviceWorker', {
+				configurable: true,
+				value: originalServiceWorker,
+			});
+		}
+	});
+});
+
+describe('pakki standalone context slice isolation (Unit 3)', () => {
+	it('keeps PakkiNoteContext and PakkiMfmContext references stable on unrelated store updates', async () => {
+		const { PakkiStandaloneProviders: FreshProviders } = await import('@/host/PakkiStandaloneProviders.js');
+		const { usePakkiMfmContext } = await import('@/mfm/mfm-context.js');
+		const { usePakkiNoteContext } = await import('@/note/note-context.js');
+		const { getPref, commitPref, setStoreVal } = await import('@/runtime/preferences.js');
+
+		const mfmRefs: unknown[] = [];
+		const noteRefs: unknown[] = [];
+
+		function Probe() {
+			mfmRefs.push(usePakkiMfmContext());
+			noteRefs.push(usePakkiNoteContext());
+			return createElement('div', null, 'probe');
+		}
+
+		const el = window.document.createElement('div');
+		window.document.body.appendChild(el);
+		const root = createRoot(el);
+		const prevNsfw = getPref('nsfw');
+		try {
+			await act(async () => {
+				root.render(createElement(FreshProviders, null, createElement(Probe)));
+			});
+			const initialMfmCount = mfmRefs.length;
+			const initialNoteCount = noteRefs.length;
+			const firstMfm = mfmRefs.at(-1);
+			const firstNote = noteRefs.at(-1);
+			expect(firstMfm).not.toBeNull();
+			expect(firstNote).not.toBeNull();
+
+			await act(async () => {
+				setStoreVal('recentlyUsedEmojis', ['🔥']);
+			});
+
+			expect(mfmRefs.length).toBe(initialMfmCount);
+			expect(noteRefs.length).toBe(initialNoteCount);
+			expect(mfmRefs.at(-1)).toBe(firstMfm);
+			expect(noteRefs.at(-1)).toBe(firstNote);
+
+			await act(async () => {
+				commitPref('nsfw', prevNsfw === 'force' ? 'respect' : 'force');
+			});
+			expect(noteRefs.at(-1)).not.toBe(firstNote);
+			expect(mfmRefs.at(-1)).toBe(firstMfm);
+		} finally {
+			commitPref('nsfw', prevNsfw);
+			await act(async () => {
+				root.unmount();
+			});
+			el.remove();
 		}
 	});
 });

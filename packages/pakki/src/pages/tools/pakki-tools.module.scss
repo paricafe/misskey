@@ -130,7 +130,8 @@
 	max-width: 230px;
 	aspect-ratio: 1;
 	margin: 0 auto;
-	border-radius: 12px;
+	border-radius: var(--pakki-radius-md);
+	corner-shape: var(--pakki-corner);
 	overflow: clip;
 	background: var(--pakki-surface, var(--MI_THEME-panel));
 	box-shadow: var(--pakki-shadow-floating, 0 8px 24px rgba(0, 0, 0, 0.08));
@@ -204,6 +205,7 @@
 	padding: 4px;
 	cursor: pointer;
 	border-radius: var(--pakki-radius-md, 14px);
+	corner-shape: var(--pakki-corner);
 }
 
 .qrLogo {
@@ -328,6 +330,7 @@
 	text-align: left;
 	padding: 4px 6px;
 	border-radius: var(--pakki-radius-xs, 8px);
+	corner-shape: var(--pakki-corner);
 	transition: background-color 140ms var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 
 	@media (hover: hover) and (pointer: fine) {
@@ -358,6 +361,7 @@
 	margin: 0;
 	padding: 12px 14px;
 	border-radius: var(--pakki-radius-sm, 10px);
+	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface, var(--MI_THEME-panel));
 	font-family: var(--pakki-font-mono, monospace);
 	font-size: 0.88rem;

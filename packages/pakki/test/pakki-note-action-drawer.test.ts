@@ -10,6 +10,7 @@ import { computeSpringDampingRatio, setPakkiMotionEnabledGetter } from '../src/c
 import { setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
 import { resolveMorphPortalHost } from '../src/mfm/morph-popover-portal.js';
+import * as drawerUtils from '../src/note/pakki-note-drawer-utils.js';
 import {
 	PAKKI_NOTE_DRAWER_SPRINGS,
 	PakkiNote,
@@ -45,6 +46,12 @@ function mount(node: ReturnType<typeof createElement>): HTMLDivElement {
 		root.render(node);
 	});
 	return host;
+}
+
+function mockTextRects(rects: Record<string, DOMRect[]>) {
+	vi.spyOn(window.Range.prototype, 'getClientRects').mockImplementation(function (this: Range) {
+		return (rects[this.toString()] ?? []) as unknown as DOMRectList;
+	});
 }
 
 describe('pakki note action drawer & gesture logic', () => {
@@ -123,7 +130,7 @@ describe('pakki note action drawer & gesture logic', () => {
 			viewportHeight: 800,
 			measuredDrawerHeight: 280,
 		});
-		expect(normal.cardDeltaY).toBeLessThan(0);
+		expect(normal.cardDeltaY).toBe(0);
 		expect(normal.cardClipped).toBe(false);
 		expect(normal.maxDrawerHeight).toBeLessThanOrEqual(340);
 		expect(normal.maxDrawerHeight).toBeLessThanOrEqual(Math.round(800 * 0.44));
@@ -139,6 +146,48 @@ describe('pakki note action drawer & gesture logic', () => {
 		expect(tall.maxDrawerHeight).toBeLessThanOrEqual(340);
 		expect(tall.effectiveDrawerHeight).toBeLessThanOrEqual(tall.maxDrawerHeight);
 		expect(tall.drawerTop + tall.effectiveDrawerHeight).toBeLessThanOrEqual(844);
+	});
+
+	it('keeps an edge-to-edge mobile note at its original text width and insets both edges evenly', () => {
+		const layout = computePakkiNoteDrawerLayout({
+			originRect: { left: 0, top: 96, width: 390, height: 220 },
+			viewportWidth: 390, viewportHeight: 844, measuredDrawerHeight: 280,
+			cardCollar: { top: 14, right: 16, bottom: 14, left: 16 },
+		});
+		for (const progress of [0, 0.25, 0.5, 1]) {
+			const frame = computePakkiNoteDrawerFrame({
+				layout, cardProgress: progress, drawerProgress: progress, originRadius: 0, liftedRadius: 20, panelHeight: 280,
+			});
+			expect(frame.stageX + layout.collarLeft).toBe(0);
+			expect(frame.stageY + layout.collarTop).toBe(96);
+			expect(frame.stageX + frame.clipLeft).toBe(10 * progress);
+			expect(frame.stageX + layout.stageWidth - frame.clipRight).toBe(390 - 10 * progress);
+			expect(frame.stageX + layout.drawerRelLeft).toBe(layout.drawerLeft);
+		}
+	});
+
+	it('unveils the menu from the pressed side without sliding labels the full panel height', () => {
+		const layout = computePakkiNoteDrawerLayout({
+			originRect: { left: 150, top: 400, width: 620, height: 180 },
+			viewportWidth: 1280, viewportHeight: 720, measuredDrawerHeight: 310, anchorX: 740,
+		});
+		const sample = (progress: number, panelHeight = 310) => computePakkiNoteDrawerFrame({
+			layout, cardProgress: progress, drawerProgress: progress, originRadius: 0, liftedRadius: 20, panelHeight,
+		});
+		const start = sample(0);
+		const early = sample(0.2);
+		const end = sample(1);
+		expect(start.drawerOpacity).toBe(0);
+		expect(start.drawerReveal).toBe(0);
+		expect(early.drawerReveal).toBeGreaterThan(0);
+		expect(early.drawerReveal).toBeLessThan(1);
+		expect(early.drawerClipLeft).toBeGreaterThan(early.drawerClipRight);
+		expect(early.drawerSlideY).toBeGreaterThanOrEqual(-8);
+		expect(early.drawerSlideY).toBe(sample(0.2, 145).drawerSlideY);
+		expect(end.drawerSlideY).toBe(0);
+		expect(end.drawerReveal).toBe(1);
+		expect(end.drawerClipLeft + end.drawerClipRight).toBe(0);
+		expect(end.stageY + end.curVisualCardBottomRel + 310).toBeLessThanOrEqual(720);
 	});
 
 	it('swallows residual clicks globally while respecting ignoreSelector and expiring cleanly', () => {
@@ -171,6 +220,58 @@ describe('pakki note action drawer & gesture logic', () => {
 		vi.advanceTimersByTime(320);
 		outsideBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
 		expect(outsideClick).toHaveBeenCalledTimes(1);
+	});
+
+	it('applies both spring positions once per display frame even when closing mid-lift', () => {
+		vi.useFakeTimers();
+		setPakkiMotionEnabledGetter(() => true);
+		const pending = new Map<number, FrameRequestCallback>();
+		let id = 0;
+		let now = 100;
+		vi.spyOn(window.performance, 'now').mockImplementation(() => now);
+		vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+			pending.set(++id, cb);
+			return id;
+		});
+		vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((key) => {
+			pending.delete(key);
+		});
+		const frame = () => {
+			const callbacks = [...pending.values()];
+			pending.clear();
+			now += 1000 / 120;
+			for (const cb of callbacks) cb(now);
+		};
+
+		const origin = window.document.createElement('div');
+		vi.spyOn(origin, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 220, 480, 160));
+		window.document.body.appendChild(origin);
+		containers.push(origin);
+		const onClose = vi.fn();
+		const host = mount(createElement(PakkiNoteActionDrawer, {
+			originEl: origin, items: [], onClose, renderPortal: false,
+		}));
+		const slide = host.querySelector<HTMLElement>('[data-pakki-drawer-slide]');
+		const clip = host.querySelector<HTMLElement>('[data-pakki-drawer-card-clip]');
+		if (!slide || !clip) throw new Error('Expected both the drawer and the lifted card');
+		const initialSlide = slide.style.transform;
+		const initialClip = clip.style.clipPath;
+		const writes = vi.spyOn(drawerUtils, 'applyPakkiNoteDrawerFrameDom');
+		act(() => { frame(); frame(); });
+		expect(writes).toHaveBeenCalledTimes(2);
+		expect(slide.style.transform).not.toBe(initialSlide);
+		expect(slide.style.opacity).toBe('');
+		expect(slide.style.getPropertyValue('--pakki-drawer-opacity')).toBe(writes.mock.lastCall![1].drawerOpacity.toFixed(3));
+		expect(clip.style.clipPath).not.toBe(initialClip);
+		act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+		act(() => { frame(); });
+		expect(writes).toHaveBeenCalledTimes(3);
+		act(() => {
+			for (let i = 0; i < 100 && pending.size; i++) frame();
+		});
+		expect(pending.size).toBe(0);
+		expect(onClose).toHaveBeenCalledOnce();
+		expect(origin.style.opacity).toBe('');
 	});
 
 	it('lifts cloned card without duplicate ids, drills into submenus, blocks backdrop bleed, and restores origin visibility', () => {
@@ -255,7 +356,36 @@ describe('pakki note action drawer & gesture logic', () => {
 		expect(originCard.style.pointerEvents).toBe('');
 	});
 
-	it('opens drawer via right-click and touch blank-area long-press on rendered PakkiNote', () => {
+	it('extends touch holds 24px inside each edge without covering body text, live selections or form fields', () => {
+		const card = window.document.createElement('article');
+		vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 40, 360, 180));
+		const button = card.appendChild(window.document.createElement('button'));
+		const image = card.appendChild(window.document.createElement('img'));
+		const link = card.appendChild(window.document.createElement('a'));
+		link.href = '/@alice';
+		const body = card.appendChild(window.document.createElement('span'));
+		body.className = '_selectable';
+		body.textContent = 'last word';
+		const input = card.appendChild(window.document.createElement('input'));
+		vi.spyOn(window.Range.prototype, 'getClientRects').mockReturnValue([
+			new DOMRect(300, 120, 52, 20),
+		] as unknown as DOMRectList);
+		for (const [x, y] of [[34, 130], [346, 130], [180, 64], [180, 196]]) {
+			for (const target of [button, image, link]) {
+				expect(canTriggerPakkiNoteLongPress(target, x, y, card)).toBe(true);
+			}
+		}
+		expect(canTriggerPakkiNoteLongPress(body, 350, 130, card)).toBe(false);
+		expect(canTriggerPakkiNoteLongPress(input, 350, 130, card)).toBe(false);
+		expect(canTriggerPakkiNoteLongPress(button, 345, 130, card)).toBe(false);
+		expect(canTriggerPakkiNoteLongPress(button, 371, 130, card)).toBe(false);
+		button.dataset.noNoteMenu = 'true';
+		expect(canTriggerPakkiNoteLongPress(button, 350, 130, card)).toBe(false);
+		vi.spyOn(window.getSelection()!, 'toString').mockReturnValue('word');
+		expect(canTriggerPakkiNoteLongPress(image, 350, 130, card)).toBe(false);
+	});
+
+	it.each(['right-click', 'touch hold', 'footer edge'])('opens the menu at the %s position and restores focus with reduced motion', (gesture) => {
 		vi.useFakeTimers();
 		const note: Misskey.entities.Note = {
 			id: 'note-drawer-e2e',
@@ -292,23 +422,107 @@ describe('pakki note action drawer & gesture logic', () => {
 			emojis: {},
 		};
 
+		const onReply = vi.fn();
 		const host = mount(
 			createElement(
 				PakkiMfmProvider,
 				{ value: { localHost: 'example.com', localUrl: 'https://example.com' } },
 				createElement(
 					PakkiNoteProvider,
-					{ value: { localHost: 'example.com' } },
+					{ value: { localHost: 'example.com', onReply } },
 					createElement(PakkiNote, { note, mock: false }),
 				),
 			),
 		);
 
-		const article = host.querySelector('article')!;
-		act(() => {
-			article.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-		});
-		expect(window.document.body.querySelector('[data-pakki-drawer-panel="true"]')).not.toBeNull();
+		const article = host.querySelector('article');
+		const origin = article?.parentElement;
+		if (!article || !origin) throw new Error('Expected a note');
+		vi.spyOn(origin, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 120, 390, 150));
+		const reply = origin.querySelector<HTMLButtonElement>('footer button')!;
+		origin.focus();
+		if (gesture === 'right-click') {
+			act(() => {
+				article.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 42 }));
+			});
+		} else if (gesture === 'footer edge') {
+			const touch = (type: string, clientX = 100, clientY = 250) => {
+				reply.dispatchEvent(new window.PointerEvent(type, {
+					bubbles: true, pointerType: 'touch', isPrimary: true, pointerId: 1, clientX, clientY,
+				}));
+			};
+			act(() => {
+				touch('pointerdown');
+				vi.advanceTimersByTime(70);
+				touch('pointerup');
+				reply.click();
+			});
+			expect(onReply).toHaveBeenCalledOnce();
+			for (const cancel of [() => touch('pointermove', 126), () => touch('pointermove', 100, 210), () => touch('pointercancel'), () => window.dispatchEvent(new Event('scroll'))]) {
+				act(() => {
+					touch('pointerdown');
+					cancel();
+					vi.advanceTimersByTime(400);
+				});
+				expect(window.document.querySelector('[data-pakki-drawer-panel]')).toBeNull();
+				expect(window.document.documentElement.dataset.pakkiSuppressSelect).toBeUndefined();
+			}
+			act(() => {
+				touch('pointerdown');
+				vi.advanceTimersByTime(379);
+			});
+			expect(window.document.querySelector('[data-pakki-drawer-panel]')).toBeNull();
+			act(() => { vi.advanceTimersByTime(1); });
+			act(() => {
+				touch('pointerup');
+				reply.click();
+			});
+			expect(onReply).toHaveBeenCalledOnce();
+			const text = window.document.querySelector<HTMLElement>('[data-pakki-drawer-live-root] ._selectable')!;
+			act(() => {
+				text.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', pointerId: 2 }));
+			});
+			for (const type of ['selectstart', 'contextmenu', 'copy']) {
+				expect(text.dispatchEvent(new window.Event(type, { bubbles: true, cancelable: true }))).toBe(true);
+			}
+			expect(window.document.documentElement.dataset.pakkiSuppressSelect).toBeUndefined();
+		} else {
+			const measure = vi.spyOn(origin, 'offsetWidth', 'get');
+			act(() => {
+				article.dispatchEvent(new window.PointerEvent('pointerdown', {
+					bubbles: true, pointerType: 'touch', isPrimary: true, pointerId: 1, clientX: 42, clientY: 130,
+				}));
+				vi.advanceTimersByTime(150);
+			});
+			expect(origin.dataset.pakkiPressHolding).toBe('menu');
+			act(() => { vi.advanceTimersByTime(230); });
+			expect(origin.dataset.pakkiPressHolding).toBeUndefined();
+			expect(measure).not.toHaveBeenCalled();
+		}
+		const panel = window.document.querySelector<HTMLElement>('[data-pakki-drawer-panel]');
+		const surface = window.document.querySelector<HTMLElement>('[data-pakki-drawer-surface]');
+		expect(window.document.activeElement).toBe(panel);
+		expect(origin.hasAttribute('inert')).toBe(true);
+		const replyCount = onReply.mock.calls.length;
+		act(() => { panel!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'r', bubbles: true })); });
+		expect(onReply).toHaveBeenCalledTimes(replyCount);
+		expect(panel?.style.clipPath).toBe('none');
+		if (gesture !== 'footer edge') expect(surface?.style.transformOrigin).toBe('28px 12px');
+		if (gesture === 'footer edge') {
+			const previewFooter = window.document.querySelector<HTMLElement>('[data-pakki-drawer-live-root] footer')!;
+			act(() => { previewFooter.click(); });
+			expect(onReply).toHaveBeenCalledTimes(replyCount);
+		} else {
+			act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+		}
+		expect(window.document.querySelector('[data-pakki-drawer-panel]')).toBeNull();
+		expect(window.document.activeElement).toBe(origin);
+		expect(origin.hasAttribute('inert')).toBe(false);
+		if (gesture === 'footer edge') {
+			act(() => { reply.click(); });
+			expect(onReply).toHaveBeenCalledTimes(2);
+		}
+		act(() => { vi.advanceTimersByTime(700); });
 	});
 
 	it('aligns widescreen drawer midpoint with anchorX, eliminates card-drawer gap, and moves grabber handle to bottom', () => {
@@ -510,7 +724,188 @@ describe('pakki note action drawer & gesture logic', () => {
 		expect(stageEl.style.transform).toBe(initialStageTransform);
 	});
 
-	it('renders interactive floating card at low drawer z-index band and releases selection suppression on pointerup', () => {
+	it('uses the latest observed live card height without measuring the card again', () => {
+		vi.useFakeTimers();
+		const resize = vi.spyOn(window, 'ResizeObserver');
+		const origin = window.document.createElement('div');
+		vi.spyOn(origin, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 200, 460, 150));
+		window.document.body.appendChild(origin);
+		containers.push(origin);
+		const host = mount(createElement(PakkiNoteActionDrawer, {
+			originEl: origin, items: [], onClose: vi.fn(), renderPortal: false,
+			renderFloatingCard: () => createElement('div', { 'data-pakki-drawer-live-root': 'true' }),
+		}));
+		const card = host.querySelector<HTMLElement>('[data-pakki-drawer-floating-card]');
+		const live = host.querySelector<HTMLElement>('[data-pakki-drawer-live-root]')?.parentElement;
+		const notify = resize.mock.calls.at(-1)?.[0];
+		const observer = resize.mock.instances.at(-1);
+		if (!card || !live || !notify || !observer) throw new Error('Expected an observed live card');
+		const startHeight = Number.parseFloat(card.style.height);
+		const measure = vi.spyOn(live, 'offsetHeight', 'get');
+		act(() => {
+			for (const blockSize of [170, 200]) {
+				const size = [{ inlineSize: 460, blockSize }];
+				notify([{
+					target: live,
+					borderBoxSize: size,
+					contentBoxSize: size,
+					devicePixelContentBoxSize: size,
+					contentRect: new DOMRect(0, 0, 460, blockSize),
+				}], observer);
+			}
+			vi.advanceTimersToNextFrame();
+		});
+		expect(measure).not.toHaveBeenCalled();
+		expect(Number.parseFloat(card.style.height)).toBe(startHeight + 50);
+	});
+
+	it('isolates links, media and late content in a menu preview while preserving text copy and menu actions', async () => {
+		const origin = window.document.body.appendChild(window.document.createElement('article'));
+		containers.push(origin);
+		vi.spyOn(origin, 'getBoundingClientRect').mockReturnValue(new DOMRect(12, 140, 360, 200));
+		const originalLink = origin.appendChild(window.document.createElement('a'));
+		originalLink.setAttribute('href', '/@alice');
+		const menuAction = vi.fn();
+		const close = vi.fn();
+		const activate = vi.fn();
+		const host = mount(createElement(PakkiNoteActionDrawer, {
+			originEl: origin,
+			items: [{ text: 'Copy link', action: menuAction }],
+			onClose: close,
+			renderPortal: false,
+			renderFloatingCard: () => createElement('article', { onClick: activate },
+				createElement('p', { className: '_selectable' }, 'Hello ',
+					createElement('a', { href: '/@alice', tabIndex: 0, onClick: activate, onMouseEnter: activate, onPointerDown: activate }, '@alice'),
+				),
+				createElement('div', { role: 'button', tabIndex: 0, onClick: activate, onContextMenu: activate },
+					createElement('img', { src: 'data:,', onClick: activate }),
+				),
+			),
+		}));
+		const preview = host.querySelector<HTMLElement>('[data-pakki-drawer-floating-card] article')!;
+		const body = preview.querySelector('p')!;
+		const mention = preview.querySelector('a')!;
+		const image = preview.querySelector('img')!;
+		mockTextRects({ Hello: [new DOMRect(40, 200, 50, 20)], '@alice': [new DOMRect(94, 200, 60, 20)] });
+		expect(mention.hasAttribute('href')).toBe(false);
+		expect(mention.closest('[inert]')).toBeNull();
+		expect(preview.querySelector('[tabindex]')).toBeNull();
+		act(() => {
+			mention.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
+			mention.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
+			mention.dispatchEvent(new window.MouseEvent('click', { bubbles: true, clientX: 120, clientY: 210 }));
+			image.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true }));
+			body.dispatchEvent(new window.MouseEvent('click', { bubbles: true, clientX: 52, clientY: 210 }));
+			body.dispatchEvent(new window.MouseEvent('click', { bubbles: true, clientX: 120, clientY: 210 }));
+		});
+		expect(activate).not.toHaveBeenCalled();
+		expect(close).not.toHaveBeenCalled();
+		expect(originalLink.getAttribute('href')).toBe('/@alice');
+		const range = window.document.createRange();
+		range.selectNodeContents(body);
+		window.getSelection()!.addRange(range);
+		expect(window.getSelection()!.toString()).toBe('Hello @alice');
+		expect(body.dispatchEvent(new window.Event('copy', { bubbles: true, cancelable: true }))).toBe(true);
+
+		const lateButton = preview.appendChild(window.document.createElement('button'));
+		mention.setAttribute('href', '/@another');
+		await vi.waitFor(() => {
+			expect(lateButton.hasAttribute('inert')).toBe(true);
+			expect(mention.hasAttribute('href')).toBe(false);
+		});
+		act(() => { host.querySelector<HTMLButtonElement>('[role=menuitem]')!.click(); });
+		expect(menuAction).toHaveBeenCalledOnce();
+		expect(close).toHaveBeenCalledOnce();
+		expect(origin.style.pointerEvents).toBe('');
+	});
+
+	it('protects a touch hold between words but treats that gap as a blank tap in the preview', () => {
+		const body = window.document.body.appendChild(window.document.createElement('p'));
+		containers.push(body);
+		body.textContent = 'a     b';
+		mockTextRects({
+			'a     b': [new DOMRect(10, 20, 60, 20)],
+			a: [new DOMRect(10, 20, 10, 20)],
+			b: [new DOMRect(60, 20, 10, 20)],
+		});
+		expect(canTriggerPakkiNoteLongPress(body, 40, 30)).toBe(false);
+		expect(isPointOnSelectableText(body, 40, 30, 0)).toBe(false);
+	});
+
+	it.each([
+		['avatar', 'header img', 20, 40],
+		['photo', 'figure img', 120, 210],
+		['caption button', '[role="button"]', 120, 210],
+		['footer controls', 'footer', 120, 210],
+		['trailing space', 'p', 151, 80],
+		['word gap', 'p', 85, 80],
+		['space between lines', 'p', 65, 95],
+	] as const)('dismisses on the preview %s without activating its contents', (_part, selector, x, y) => {
+		const origin = window.document.body.appendChild(window.document.createElement('article'));
+		containers.push(origin);
+		vi.spyOn(origin, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 20, 390, 1200));
+		const close = vi.fn();
+		const activate = vi.fn();
+		const host = mount(createElement(PakkiNoteActionDrawer, {
+			originEl: origin, items: [{ text: 'Copy link', action: activate }], onClose: close, renderPortal: false,
+			renderFloatingCard: () => createElement('article', { onClick: activate, onPointerDown: activate },
+				createElement('header', null, createElement('a', { href: '/user' }, createElement('img', { src: 'data:,' }))),
+				createElement('p', { className: '_selectable' }, 'Hello   everyone'),
+				createElement('figure', null, createElement('img', { src: 'data:,', onClick: activate })),
+				createElement('span', { role: 'button', onClick: activate }, 'Play'),
+				createElement('footer', null, createElement('button', { onClick: activate }, '42')),
+			),
+		}));
+		mockTextRects({
+			Hello: [new DOMRect(30, 70, 50, 20)],
+			everyone: [new DOMRect(90, 70, 60, 20), new DOMRect(30, 100, 40, 20)],
+			Play: [new DOMRect(100, 200, 50, 20)],
+			'42': [new DOMRect(100, 200, 50, 20)],
+		});
+		const target = host.querySelector<HTMLElement>(`[data-pakki-drawer-floating-card] ${selector}`)!;
+		const click = new window.MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y });
+		act(() => {
+			target.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, clientX: x, clientY: y }));
+			expect(close).not.toHaveBeenCalled();
+			target.dispatchEvent(click);
+		});
+		expect(click.defaultPrevented).toBe(true);
+		expect(activate).not.toHaveBeenCalled();
+		expect(close).toHaveBeenCalledOnce();
+		expect(origin.style.opacity).toBe('');
+		expect(origin.style.pointerEvents).toBe('');
+	});
+
+	it('keeps a selection dragged into the margin, then dismisses on a separate blank tap', () => {
+		const origin = window.document.body.appendChild(window.document.createElement('article'));
+		containers.push(origin);
+		const close = vi.fn();
+		const host = mount(createElement(PakkiNoteActionDrawer, {
+			originEl: origin, items: [], onClose: close, renderPortal: false,
+			renderFloatingCard: () => createElement('p', { className: '_selectable' }, '正文'),
+		}));
+		const text = host.querySelector('p')!;
+		mockTextRects({ 正文: [new DOMRect(40, 50, 20, 20)] });
+		const down = (x: number) => text.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', clientX: x, clientY: 60 }));
+		const clickMargin = () => text.dispatchEvent(new window.MouseEvent('click', { bubbles: true, clientX: 200, clientY: 60 }));
+		act(() => {
+			down(50);
+			const range = window.document.createRange();
+			range.selectNodeContents(text);
+			window.getSelection()!.addRange(range);
+			clickMargin();
+		});
+		expect(close).not.toHaveBeenCalled();
+		expect(window.getSelection()!.toString()).toBe('正文');
+		expect(text.dispatchEvent(new window.Event('copy', { bubbles: true, cancelable: true }))).toBe(true);
+		act(() => {
+			down(200);
+			clickMargin();
+		});
+		expect(close).toHaveBeenCalledOnce();
+	});
+
+	it('keeps the live menu preview read-only and releases selection suppression on pointerup', () => {
 		vi.useFakeTimers();
 
 		const originCard = window.document.createElement('div');
@@ -543,16 +938,15 @@ describe('pakki note action drawer & gesture logic', () => {
 
 		const liveBtn = window.document.body.querySelector<HTMLButtonElement>('[data-test-live-react="true"]')!;
 		expect(liveBtn).not.toBeNull();
-		act(() => {
-			liveBtn.click();
-		});
-		expect(onFloatingBtnClick).toHaveBeenCalledTimes(1);
+		expect(liveBtn.hasAttribute('inert')).toBe(true);
 
 		expect(window.document.documentElement.dataset.pakkiSuppressSelect).toBe('true');
 		act(() => {
 			window.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true }));
 		});
 		expect(window.document.documentElement.dataset.pakkiSuppressSelect).toBeUndefined();
+		act(() => { liveBtn.click(); });
+		expect(onFloatingBtnClick).not.toHaveBeenCalled();
 
 		const parentModal = window.document.createElement('div');
 		parentModal.setAttribute('data-pakki-layer-z', '2000100');

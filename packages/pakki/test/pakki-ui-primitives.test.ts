@@ -24,6 +24,7 @@ import {
 	PakkiTextarea,
 	usePakkiSelect,
 } from '../src/ui/index.js';
+import { PakkiModal } from '../src/overlays/PakkiModal.js';
 import { createTestPakkiI18n } from './test-i18n.js';
 import type { Root } from 'react-dom/client';
 import type {
@@ -371,6 +372,90 @@ describe('PakkiSelect, PakkiRadios, PakkiRange', () => {
 		expect(window.document.body.querySelector('[role="listbox"]')).toBeNull();
 	});
 
+	it('layers PakkiSelect above a high-priority PakkiModal, keeps options clickable, and intercepts Escape without closing the modal', () => {
+		const { bridge } = makeTestBridge('desktop');
+		const items: PakkiSelectItem<string>[] = [
+			{ value: 'a', label: 'Option Alpha' },
+			{ value: 'b', label: 'Option Beta' },
+		];
+		const onModalEsc = vi.fn();
+		const onSelectChange = vi.fn();
+
+		function ModalWithSelect() {
+			const state = usePakkiSelect(items, 'a');
+			return createElement(PakkiHostProvider, { bridge },
+				createElement(PakkiModal, {
+					zPriority: 'high',
+					preferType: 'dialog',
+					onEsc: onModalEsc,
+				},
+				createElement(PakkiSelect<string>, {
+					items: state.def,
+					value: state.value,
+					onChange: (next) => {
+						state.setValue(next);
+						onSelectChange(next);
+					},
+				})),
+			);
+		}
+
+		mount(createElement(ModalWithSelect));
+		const modalRoot = window.document.body.querySelector('[data-pakki-modal-type="dialog"]') as HTMLDivElement | null;
+		expect(modalRoot).not.toBeNull();
+		const modalZ = Number.parseInt(
+			modalRoot!.style.zIndex || window.getComputedStyle(modalRoot!).zIndex || '0',
+			10,
+		);
+		expect(modalZ).toBeGreaterThanOrEqual(3_000_000);
+
+		const combo = modalRoot!.querySelector('[role="combobox"]') as HTMLDivElement;
+		act(() => {
+			combo.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+		});
+
+		const listbox = window.document.body.querySelector('[role="listbox"]') as HTMLDivElement | null;
+		expect(listbox).not.toBeNull();
+		const backdrop = listbox!.parentElement as HTMLDivElement;
+		const selectZ = Number.parseInt(
+			backdrop.style.zIndex || window.getComputedStyle(backdrop).zIndex || '0',
+			10,
+		);
+		expect(selectZ).toBeGreaterThan(modalZ);
+		expect(backdrop.inert).toBeFalsy();
+		expect(backdrop.hasAttribute('inert')).toBe(false);
+
+		const options = listbox!.querySelectorAll<HTMLButtonElement>('[role="option"]');
+		expect(options.length).toBe(2);
+		expect(options[1]!.inert).toBeFalsy();
+
+		act(() => {
+			options[1]!.click();
+		});
+		expect(onSelectChange).toHaveBeenCalledWith('b');
+		expect(window.document.body.querySelector('[role="listbox"]')).toBeNull();
+		expect(window.document.body.querySelector('[data-pakki-modal-type="dialog"]')).not.toBeNull();
+
+		// Re-open inside modal and verify Escape closes only PakkiSelect and restores modal interactivity
+		act(() => {
+			combo.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+		});
+		const reopenedListbox = window.document.body.querySelector('[role="listbox"]') as HTMLDivElement | null;
+		expect(reopenedListbox).not.toBeNull();
+		const dispatchTarget = window.document.activeElement instanceof window.HTMLElement
+			? window.document.activeElement
+			: reopenedListbox!;
+
+		act(() => {
+			dispatchTarget.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+		});
+
+		expect(window.document.body.querySelector('[role="listbox"]')).toBeNull();
+		expect(onModalEsc).not.toHaveBeenCalled();
+		expect(modalRoot!.inert).toBeFalsy();
+		expect(modalRoot!.hasAttribute('inert')).toBe(false);
+	});
+
 	it('updates PakkiRadios selection, honors disabled options, and renders custom slot', () => {
 		const onChange = vi.fn();
 		const container = mount(
@@ -492,7 +577,7 @@ describe('PakkiFolder, PakkiInfo, PakkiLoading', () => {
 			),
 		);
 
-		expect(container.querySelector('i.ti-alert-triangle')).not.toBeNull();
+		expect(container.querySelector('[data-pakki-system-icon="warn"][aria-hidden="true"]')).not.toBeNull();
 		expect(container.textContent).toContain('Caution text');
 		act(() => {
 			(container.querySelector('button') as HTMLButtonElement).click();
@@ -501,6 +586,6 @@ describe('PakkiFolder, PakkiInfo, PakkiLoading', () => {
 
 		const status = container.querySelector('[role="status"]');
 		expect(status?.getAttribute('aria-live')).toBe('polite');
-		expect(container.querySelectorAll('svg circle').length).toBe(2);
+		expect(status?.querySelector('[data-pakki-system-icon="waiting"][aria-hidden="true"]')).not.toBeNull();
 	});
 });

@@ -146,12 +146,12 @@ function makeSnapshot(overrides: Partial<PakkiSnapshot> = {}): PakkiSnapshot {
 	};
 }
 
-function makeBridge(overrides: { viewport?: 'desktop' | 'compact' | 'mobile'; navigate?: ReturnType<typeof vi.fn> } = {}): {
+function makeBridge(overrides: { viewport?: 'desktop' | 'compact' | 'mobile'; animation?: boolean; navigate?: ReturnType<typeof vi.fn> } = {}): {
 	bridge: PakkiBridge;
 	navigate: ReturnType<typeof vi.fn>;
 } {
 	const navigate = overrides.navigate ?? vi.fn();
-	const snapshot = makeSnapshot({ viewport: overrides.viewport ?? 'desktop' });
+	const snapshot = makeSnapshot({ viewport: overrides.viewport ?? 'desktop', animation: overrides.animation ?? false });
 	return {
 		navigate,
 		bridge: {
@@ -164,6 +164,22 @@ function makeBridge(overrides: { viewport?: 'desktop' | 'compact' | 'mobile'; na
 			dispose: () => {},
 		},
 	};
+}
+
+function makeReactionOrigin() {
+	const origin = window.document.body.appendChild(window.document.createElement('article'));
+	origin.dataset.pakkiReactionOrigin = 'true';
+	vi.spyOn(origin, 'getBoundingClientRect').mockReturnValue(new DOMRect(8, 380, 374, 220));
+	const trigger = origin.appendChild(window.document.createElement('button'));
+	trigger.textContent = 'React';
+	return { origin, trigger };
+}
+
+function mountPickerHost(viewport: 'desktop' | 'mobile', animation = false) {
+	setPakkiMotionEnabledGetter(() => animation);
+	setPakkiEmojiPickerRuntime({ pinnedEmojisForReaction: ['🎉', '😮'] });
+	const { bridge } = makeBridge({ viewport, animation });
+	mount(createElement(PakkiHostProvider, { bridge }, createElement(PakkiOverlayHost)));
 }
 
 function setInputVal(input: HTMLInputElement, value: string): void {
@@ -184,6 +200,7 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 	afterEach(() => {
 		vi.useRealTimers();
 		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
 		for (const root of roots.splice(0)) {
 			act(() => {
 				root.unmount();
@@ -291,7 +308,7 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 			createElement(PakkiEmojiPicker, { onChosen }),
 		));
 
-		const customHeaders = Array.from(host.querySelectorAll('section header'));
+		const customHeaders = Array.from(host.querySelectorAll('section > button[aria-expanded]'));
 		const zetaHeader = customHeaders.find((hEl) => hEl.textContent?.includes('Zeta') && !hEl.textContent?.includes('Sub')) as HTMLElement;
 		const alphaHeader = customHeaders.find((hEl) => hEl.textContent?.includes('Alpha')) as HTMLElement;
 		const otherHeader = customHeaders.find((hEl) => hEl.textContent?.includes('Other')) as HTMLElement;
@@ -309,15 +326,17 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 		// Parent folder summary displays child folder count (:2) and direct emojis count (:1)
 		expect(zetaHeader.textContent).toContain(':2');
 		expect(zetaHeader.textContent).toContain(':1');
+		expect(zetaHeader.getAttribute('aria-expanded')).toBe('false');
 
 		act(() => {
 			zetaHeader.click();
 		});
+		expect(zetaHeader.getAttribute('aria-expanded')).toBe('true');
 
 		const directBtn = host.querySelector('button[data-emoji=":zeta_direct:"]') as HTMLButtonElement;
 		expect(directBtn).toBeTruthy();
 
-		const subHeader = Array.from(host.querySelectorAll('section header')).find((hEl) => hEl.textContent?.includes('Sub')) as HTMLElement;
+		const subHeader = Array.from(host.querySelectorAll('section > button[aria-expanded]')).find((hEl) => hEl.textContent?.includes('Sub')) as HTMLElement;
 		expect(subHeader).toBeTruthy();
 		expect(subHeader.querySelector('img')).toBeTruthy();
 
@@ -331,6 +350,26 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 			leafBtn.click();
 		});
 		expect(onChosen).toHaveBeenCalledWith(':zeta_leaf:');
+	});
+
+	it('pulses for touch picks by default and respects an explicit opt-out', () => {
+		const vibrate = vi.fn();
+		vi.stubGlobal('navigator', { vibrate });
+		const pick = (enableHapticFeedback?: boolean) => {
+			const host = mount(createElement(PakkiEmojiPickerProvider, { value: { enableHapticFeedback } },
+				createElement(PakkiEmojiPicker, { pinnedEmojis: ['👍'] }),
+			));
+			const button = host.querySelector<HTMLButtonElement>('button[data-emoji="👍"]')!;
+			return (pointerType: string) => act(() => {
+				button.dispatchEvent(new window.PointerEvent('click', { bubbles: true, pointerType }));
+			});
+		};
+		pick(false)('touch');
+		const enabled = pick();
+		enabled('mouse');
+		expect(vibrate).not.toHaveBeenCalled();
+		enabled('touch');
+		expect(vibrate).toHaveBeenCalledExactlyOnceWith(10);
 	});
 
 	it('enforces checkPakkiReactionPermissions across localOnly, sensitive, and roles and disables forbidden UI buttons', () => {
@@ -431,7 +470,7 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 		expect(window.localStorage.getItem('pakki:recentlyUsedEmojis')).toBeNull();
 
 		// Expand a unicode category and click non-pinned emoji -> updates recent + persists
-		const faceHeader = Array.from(host1.querySelectorAll('section header')).find((hEl) => hEl.textContent?.includes('face')) as HTMLElement;
+		const faceHeader = Array.from(host1.querySelectorAll('section > button[aria-expanded]')).find((hEl) => hEl.textContent?.includes('face')) as HTMLElement;
 		act(() => {
 			faceHeader.click();
 		});
@@ -645,7 +684,7 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 		await expect(pickedPromise).resolves.toBe('😮');
 		expect(window.document.body.querySelector('input[type="search"]')).toBeNull();
 
-		// Drawer mode applies drawer styling on mobile/drawer preference
+		// Desktop still honors an explicit drawer preference.
 		setPakkiEmojiPickerRuntime({ emojiPickerStyle: 'drawer' });
 		mount(createElement(PakkiEmojiPickerDialog, {
 			anchorElement: anchorA,
@@ -655,6 +694,210 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 		expect(drawerModal?.innerHTML).toContain('drawer');
 		expect(drawerModal?.innerHTML).toContain('asDrawer');
 		expect(DEFAULT_EMOJIS.length).toBe(10);
+	});
+
+	it('anchors mobile editor emoji even with a saved drawer style, resizing for a short keyboard viewport', () => {
+		const viewport = Object.assign(new window.EventTarget(), { width: 300, height: 520, offsetTop: 0 });
+		vi.stubGlobal('visualViewport', viewport);
+		mountPickerHost('mobile');
+		setPakkiEmojiPickerRuntime({ emojiPickerStyle: 'drawer', menuStyle: 'drawer', emojiPickerWidth: 5, emojiPickerScale: 5 });
+		const anchor = window.document.body.appendChild(window.document.createElement('button'));
+		vi.spyOn(anchor, 'getBoundingClientRect').mockReturnValue(new DOMRect(255, 460, 36, 36));
+		const onChosen = vi.fn();
+		act(() => pakkiEmojiPicker.show(anchor, onChosen));
+		const popup = window.document.querySelector<HTMLElement>('[data-pakki-modal-type="popup"]')!;
+		const search = popup.querySelector<HTMLInputElement>('input[type="search"]')!;
+		expect(window.document.activeElement).not.toBe(search);
+		expect(window.document.querySelector('[data-pakki-modal-type="drawer"]')).toBeNull();
+		act(() => {
+			viewport.height = 192;
+			viewport.dispatchEvent(new window.Event('resize'));
+		});
+		const height = parseFloat(search.parentElement!.style.maxHeight);
+		expect(height).toBeGreaterThan(0);
+		expect(height).toBeLessThanOrEqual(viewport.height);
+		act(() => popup.querySelector<HTMLButtonElement>('button[data-emoji="👍"]')!.click());
+		expect(onChosen).toHaveBeenCalledWith('👍');
+		expect(search.isConnected).toBe(true);
+	});
+
+	it('lifts the mobile note and commits only the first reaction after restoring it', () => {
+		vi.useFakeTimers();
+		mountPickerHost('mobile', true);
+		const { origin, trigger } = makeReactionOrigin();
+		trigger.focus();
+		const chosen = vi.fn((_reaction: string) => {
+			expect(origin.style.opacity).toBe('');
+			expect(window.document.activeElement).toBe(trigger);
+		});
+		const closed = vi.fn();
+		act(() => pakkiReactionPicker.show(trigger, makeNote(), chosen, closed));
+		act(() => { vi.advanceTimersByTime(600); });
+
+		const panel = window.document.querySelector<HTMLElement>('[data-pakki-drawer-panel][role="dialog"]')!;
+		expect(panel.getAttribute('aria-modal')).toBe('true');
+		expect(window.document.activeElement).toBe(panel);
+		expect(window.document.querySelector('[data-pakki-drawer-floating-card]')?.textContent).toContain('React');
+		expect(origin.style.opacity).toBe('0');
+		expect(window.document.body.style.overflow).toBe('hidden');
+		act(() => {
+			panel.querySelector<HTMLButtonElement>('[data-emoji="🎉"]')!.click();
+			panel.querySelector<HTMLButtonElement>('[data-emoji="😮"]')!.click();
+		});
+		expect(chosen).not.toHaveBeenCalled();
+		expect(origin.style.opacity).toBe('0');
+		act(() => { vi.advanceTimersByTime(420); });
+		expect(chosen).toHaveBeenCalledExactlyOnceWith('🎉');
+		expect(closed).toHaveBeenCalledExactlyOnceWith(false);
+		expect(window.document.body.style.overflow).toBe('');
+		expect(panel.isConnected).toBe(false);
+	});
+
+	it('keeps a pending reaction when another picker supersedes an exiting drawer', () => {
+		vi.useFakeTimers();
+		mountPickerHost('mobile', true);
+		const first = makeReactionOrigin();
+		const next = makeReactionOrigin();
+		const chosen = vi.fn();
+		const closed = vi.fn();
+		act(() => pakkiReactionPicker.show(first.trigger, makeNote(), chosen, closed));
+		act(() => { vi.advanceTimersByTime(600); });
+		act(() => { window.document.querySelector<HTMLButtonElement>('[data-emoji="🎉"]')!.click(); });
+		expect(chosen).not.toHaveBeenCalled();
+		act(() => pakkiReactionPicker.show(next.trigger, makeNote({ id: 'note-2' })));
+		expect(closed).toHaveBeenCalledExactlyOnceWith(true);
+		expect(first.origin.style.opacity).toBe('');
+		expect(next.origin.style.opacity).toBe('0');
+		expect(chosen).toHaveBeenCalledExactlyOnceWith('🎉');
+		act(() => { vi.advanceTimersByTime(600); });
+		expect(chosen).toHaveBeenCalledOnce();
+	});
+
+	it('preserves search on soft keyboard resize, handles IME and restores focus without motion', () => {
+		vi.useFakeTimers();
+		const viewport = Object.assign(new window.EventTarget(), { height: 790, offsetTop: 0 });
+		vi.stubGlobal('visualViewport', viewport);
+		mountPickerHost('mobile');
+		const { origin, trigger } = makeReactionOrigin();
+		const chosen = vi.fn();
+		const closed = vi.fn();
+		act(() => pakkiReactionPicker.show(trigger, makeNote(), chosen, closed));
+		const panel = window.document.querySelector<HTMLElement>('[data-pakki-drawer-panel]')!;
+		const initialHeight = parseFloat(panel.style.height);
+		const input = panel.querySelector('input')!;
+		act(() => {
+			input.focus();
+			setInputVal(input, 'smile');
+			input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true }));
+			viewport.height = 400;
+			viewport.offsetTop = 50;
+			viewport.dispatchEvent(new window.Event('resize'));
+			vi.advanceTimersByTime(32);
+		});
+		expect(closed).not.toHaveBeenCalled();
+		expect(input.value).toBe('smile');
+		expect(parseFloat(panel.style.height)).toBeLessThan(initialHeight);
+		act(() => { input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+		expect(origin.style.opacity).toBe('');
+		expect(window.document.activeElement).toBe(trigger);
+		expect(closed).toHaveBeenCalledExactlyOnceWith(false);
+		expect(chosen).not.toHaveBeenCalled();
+	});
+
+	it('dismisses instead of collapsing to a zero-sized note after the timeline unmounts it', () => {
+		vi.useFakeTimers();
+		mountPickerHost('mobile');
+		const { origin, trigger } = makeReactionOrigin();
+		const chosen = vi.fn();
+		const closed = vi.fn();
+		act(() => pakkiReactionPicker.show(trigger, makeNote(), chosen, closed));
+		act(() => {
+			origin.remove();
+			window.dispatchEvent(new window.Event('resize'));
+			vi.advanceTimersByTime(35);
+		});
+		expect(closed).toHaveBeenCalledExactlyOnceWith(false);
+		expect(chosen).not.toHaveBeenCalled();
+		expect(window.document.body.style.overflow).toBe('');
+	});
+
+	it('swallows the outside tap on dismissal and leaves the editor picker independent', () => {
+		vi.useFakeTimers();
+		mountPickerHost('mobile');
+		const { origin, trigger } = makeReactionOrigin();
+		const clicked = vi.fn();
+		trigger.addEventListener('click', clicked);
+		act(() => pakkiReactionPicker.show(trigger, makeNote()));
+		act(() => {
+			window.document.querySelector('[data-pakki-drawer-backdrop]')!
+				.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+		});
+		trigger.click();
+		expect(clicked).not.toHaveBeenCalled();
+		expect(origin.style.opacity).toBe('');
+		act(() => { vi.advanceTimersByTime(400); });
+		trigger.click();
+		expect(clicked).toHaveBeenCalledOnce();
+		act(() => pakkiEmojiPicker.show(trigger));
+		expect(window.document.querySelector('[data-pakki-drawer-panel]')).toBeNull();
+		expect(window.document.querySelector('[data-pakki-modal-type] input[type=search]')).toBeTruthy();
+	});
+
+	it('can close a mobile reaction drawer through the labeled bottom handle', () => {
+		mountPickerHost('mobile');
+		const { origin, trigger } = makeReactionOrigin();
+		const chosen = vi.fn();
+		const closed = vi.fn();
+		act(() => pakkiReactionPicker.show(trigger, makeNote(), chosen, closed));
+		const dismiss = window.document.querySelector<HTMLButtonElement>('[role=dialog] button[aria-label="Close"]')!;
+		act(() => { dismiss.click(); });
+		expect(closed).toHaveBeenCalledExactlyOnceWith(false);
+		expect(chosen).not.toHaveBeenCalled();
+		expect(origin.style.opacity).toBe('');
+		expect(window.document.activeElement).toBe(trigger);
+	});
+
+	it('offers default reactions on a fresh mobile account without treating them as pinned', () => {
+		mountPickerHost('mobile');
+		const onUpdateRecentlyUsedEmojis = vi.fn();
+		setPakkiEmojiPickerRuntime({ pinnedEmojisForReaction: [], recentlyUsedEmojis: [], onUpdateRecentlyUsedEmojis });
+		const { trigger } = makeReactionOrigin();
+		const chosen = vi.fn();
+		act(() => pakkiReactionPicker.show(trigger, makeNote(), chosen));
+		const choices = window.document.querySelectorAll<HTMLButtonElement>('[data-pakki-drawer-panel] button[data-emoji]');
+		expect(Array.from(choices, button => button.dataset.emoji)).toEqual(DEFAULT_EMOJIS);
+		act(() => {
+			choices[0].click();
+			choices[1].click();
+		});
+		expect(chosen).toHaveBeenCalledExactlyOnceWith(DEFAULT_EMOJIS[0]);
+		expect(onUpdateRecentlyUsedEmojis).toHaveBeenCalledExactlyOnceWith([DEFAULT_EMOJIS[0]]);
+	});
+
+	it('returns the desktop popup to its anchor before letting the note replace that button', () => {
+		vi.useFakeTimers();
+		mountPickerHost('desktop', true);
+		const { origin, trigger } = makeReactionOrigin();
+		const chosen = vi.fn((_emoji: string) => {
+			expect(window.document.activeElement).toBe(trigger);
+			trigger.remove();
+		});
+		const closed = vi.fn();
+		act(() => pakkiReactionPicker.show(trigger, makeNote(), chosen, closed));
+		act(() => { vi.advanceTimersByTime(500); });
+		expect(origin.style.opacity).toBe('');
+		expect(window.document.querySelector('[data-pakki-drawer-panel]')).toBeNull();
+		expect(window.document.querySelector('[data-pakki-modal-type] input[type=search]')).toBeTruthy();
+		act(() => {
+			window.document.querySelector<HTMLButtonElement>('[data-emoji="🎉"]')!.click();
+			window.document.querySelector<HTMLButtonElement>('[data-emoji="😮"]')!.click();
+		});
+		expect(chosen).not.toHaveBeenCalled();
+		expect(trigger.isConnected).toBe(true);
+		act(() => { vi.advanceTimersByTime(500); });
+		expect(chosen).toHaveBeenCalledExactlyOnceWith('🎉');
+		expect(closed).toHaveBeenCalledExactlyOnceWith(false);
+		expect(trigger.isConnected).toBe(false);
 	});
 
 	it('renders PakkiRippleEffect, PakkiReactionEffect, PakkiReactionTooltip, and PakkiReactionIcon withTooltip', async () => {
@@ -838,5 +1081,31 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 			vi.advanceTimersByTime(10);
 		});
 		expect(window.document.body.querySelectorAll('[role="tooltip"]')).toHaveLength(1);
+	});
+
+	it('clears autoHidingTimer interval when PakkiReactionIcon is clicked while tooltip is open', () => {
+		vi.useFakeTimers();
+		const iconHost = mount(createElement(PakkiMfmProvider, {
+			value: {
+				getLocalCustomEmojiUrl: () => TINY_IMG_DATA,
+			},
+		}, createElement(PakkiReactionIcon, { reaction: ':blobcat:', withTooltip: true })));
+
+		const iconEl = iconHost.querySelector('img') as HTMLElement;
+		expect(iconEl).not.toBeNull();
+
+		const setIntervalSpy = vi.spyOn(window, 'setInterval');
+		const clearIntervalSpy = vi.spyOn(window, 'clearInterval');
+		act(() => {
+			iconEl.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
+			vi.advanceTimersByTime(300);
+		});
+		const createdIntervalId = setIntervalSpy.mock.results.at(-1)?.value as number | undefined;
+		expect(createdIntervalId).toBeDefined();
+
+		act(() => {
+			iconEl.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+		});
+		expect(clearIntervalSpy).toHaveBeenCalledWith(createdIntervalId);
 	});
 });

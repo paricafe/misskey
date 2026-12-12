@@ -11,6 +11,8 @@ export type PakkiPrefScope = {
 
 export type PakkiPrefMeta = {
 	sync?: boolean;
+	syncUpdatedAt?: number;
+	syncPendingAt?: number;
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

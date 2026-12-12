@@ -26,6 +26,7 @@ import { PakkiNoteFooter } from '../../note/PakkiNoteFooter.js';
 import { PakkiNoteMutedView, PakkiNoteRenoteHeader } from '../../note/PakkiNoteParts.js';
 import { PakkiNoteSimple } from '../../note/PakkiNoteSimple.js';
 import { PakkiNoteSub } from '../../note/PakkiNoteSub.js';
+import { PakkiNoteTimestamp } from '../../note/PakkiNoteTimestamp.js';
 import { PakkiPoll } from '../../note/PakkiPoll.js';
 import { PakkiReactionIcon } from '../../note/PakkiReactionIcon.js';
 import { PakkiReactionsViewer } from '../../note/PakkiReactionsViewer.js';
@@ -454,6 +455,7 @@ function PakkiNoteDetailedBody({
 
 	const renderThreadStack = (floating: boolean) => h('div', {
 		ref: floating ? undefined : ctrl.rootElRef,
+		'data-pakki-reaction-origin': floating ? undefined : 'true',
 		tabIndex: floating ? undefined : 0,
 		className: styles.threadStack,
 		'data-pakki-thread-stack': 'true',
@@ -546,6 +548,7 @@ function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread, isFloatingDrawerC
 	const visibility = ctrl.appearNote.visibility;
 	return h('article', {
 		ref: isFloatingDrawerCard ? undefined : ctrl.articleElRef,
+		'data-pakki-note-article': isFloatingDrawerCard ? undefined : ctrl.appearNote.id,
 		className: cx(styles.note, ctrl.isPakkiUi && hasParentThread && styles.noteWithParentThread),
 		onContextMenu: isFloatingDrawerCard ? undefined : ctrl.handleContextMenu,
 	},
@@ -554,23 +557,32 @@ function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread, isFloatingDrawerC
 			className: styles.noteHeaderAvatar, user: ctrl.appearNote.user, indicator: true, link: !mock, preview: !mock,
 			onNavigate: (p) => ctrl.navigatePath(p), onPreviewEnter: ctrl.noteCtx?.onUserPreviewEnter, onPreviewLeave: ctrl.noteCtx?.onUserPreviewLeave,
 		}),
-		h('div', { className: styles.noteHeaderBody },
-			h('div', null,
+		h('div', { className: styles.noteHeaderBody, 'data-pakki-note-byline': '' },
+			h('div', { className: styles.noteHeaderAuthor },
 				mock
-					? h('span', { className: styles.noteHeaderName }, h(PakkiUserName, { user: ctrl.appearNote.user, nowrap: false }))
+					? h('span', { className: styles.noteHeaderName }, h(PakkiUserName, { user: ctrl.appearNote.user }))
 					: h('a', {
 						className: styles.noteHeaderName, href: userPath,
+						'data-pakki-profile-part': 'name',
 						onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => ctrl.navigatePath(userPath, ev),
 						onMouseEnter: ctrl.noteCtx?.onUserPreviewEnter
 							? (ev: ReactMouseEvent<HTMLAnchorElement>) => ctrl.noteCtx?.onUserPreviewEnter?.(ctrl.appearNote.user.id, ev.currentTarget)
 							: undefined,
 						onMouseLeave: ctrl.noteCtx?.onUserPreviewLeave ? () => ctrl.noteCtx?.onUserPreviewLeave?.() : undefined,
-					}, h(PakkiUserName, { user: ctrl.appearNote.user, nowrap: false })),
+					}, h(PakkiUserName, { user: ctrl.appearNote.user })),
 				ctrl.appearNote.user.isBot && h('span', { className: styles.isBot }, 'bot'),
-				h('div', { className: styles.noteHeaderInfo },
-					visibility !== 'public' && h('span', { style: { marginLeft: '0.5em' }, title: pakkiI18n.ts._visibility[visibility] }, renderVisibilityIcon(visibility)),
-					ctrl.appearNote.localOnly && h('span', { style: { marginLeft: '0.5em' }, title: pakkiI18n.ts._visibility.disableFederation }, h('i', { className: 'ti ti-rocket-off' })),
-				),
+			),
+			h('div', { className: styles.noteHeaderInfo },
+				h(PakkiNoteTimestamp, {
+					key: ctrl.appearNote.id,
+					href: noteUrl,
+					time: ctrl.appearNote.createdAt,
+					mock,
+					showOnHover: ctrl.noteCtx?.showDetailTimeWhenHover,
+					onNavigate: (ev) => ctrl.navigatePath(noteUrl, ev),
+				}),
+				visibility !== 'public' && h('span', { style: { marginLeft: '0.5em' }, title: pakkiI18n.ts._visibility[visibility] }, renderVisibilityIcon(visibility)),
+				ctrl.appearNote.localOnly && h('span', { style: { marginLeft: '0.5em' }, title: pakkiI18n.ts._visibility.disableFederation }, h('i', { className: 'ti ti-rocket-off' })),
 			),
 			h('div', { className: styles.noteHeaderUsernameAndBadgeRoles },
 				h('div', { className: styles.noteHeaderUsername }, h(PakkiAcct, { user: ctrl.appearNote.user, interactiveHost: !mock })),
@@ -583,7 +595,7 @@ function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread, isFloatingDrawerC
 			),
 		),
 	),
-	h('div', { className: styles.noteContent },
+	h('div', { className: styles.noteContent, 'data-pakki-note-body': '' },
 		ctrl.appearNote.cw != null && h('p', { className: styles.cw },
 			ctrl.appearNote.cw !== '' && h(PakkiMfm, {
 				text: ctrl.appearNote.cw, author: ctrl.appearNote.user, nyaize: 'respect',
@@ -649,17 +661,8 @@ function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread, isFloatingDrawerC
 	h('footer', { className: styles.noteFooter },
 		h('div', { className: styles.noteFooterInfo },
 			ctrl.appearNote.updatedAt && h('span', { style: { marginRight: '0.5em' }, title: pakkiI18n.ts.edited }, h('i', { className: 'ti ti-pencil' })),
-			mock
-				? h(PakkiTime, { time: ctrl.appearNote.createdAt, mode: 'detail', colored: true })
-				: h('a', {
-					href: noteUrl, className: styles.noteFooterTimeLink,
-					onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => ctrl.navigatePath(noteUrl, ev),
-				}, h(PakkiTime, { time: ctrl.appearNote.createdAt, mode: 'detail', colored: true })),
-			h('span', { style: { marginLeft: '0.5em' } },
-				h('span', { className: styles.noteFooterDivider }),
-				renderVisibilityIcon(visibility, true),
-				h('span', { style: { marginLeft: '0.3em' } }, pakkiI18n.ts._visibility[visibility]),
-			),
+			renderVisibilityIcon(visibility, true),
+			h('span', { style: { marginLeft: '0.3em' } }, pakkiI18n.ts._visibility[visibility]),
 		),
 		ctrl.appearNote.reactionAcceptance !== 'likeOnly' && !ctrl.disableReactionsViewer && h(PakkiReactionsViewer, {
 			className: styles.reactionsViewer, noteId: ctrl.appearNote.id, reactions: ctrl.reactions,

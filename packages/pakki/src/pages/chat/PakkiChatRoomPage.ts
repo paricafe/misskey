@@ -22,7 +22,7 @@ import {
 	formatPastedChatFilename, getDirectMessageTransport, loadChatRoomConversation, mergeChatMessagesAscending,
 	parseDirectParticipantsParam, parsePakkiChatRoute, readChatDraft, resolvePakkiChatAvailability,
 	resolvePickedChatUser, searchUnifiedChatMessages, sendChatRoomMessage, serializeDirectParticipantsParam,
-	subscribeChatRoomRealtime, toChatErrorMessage, viewerToUserLite, writeChatDraft,
+	subscribeChatRoomRealtime, toChatErrorMessage, toChatFetchErrorType, viewerToUserLite, writeChatDraft,
 } from './pakki-chat-types.js';
 import styles from './pakki-chat.module.scss';
 import type { PakkiChatRoomTab, PakkiUnifiedChatMessage } from './pakki-chat-types.js';
@@ -203,11 +203,24 @@ function ChatRoom({
 }: PakkiChatRoomPageProps & { snapshot: ReturnType<typeof useOptionalPakkiSnapshot> }) {
 	const bridge = useOptionalPakkiBridge();
 	const viewer = snapshot?.user ?? null;
-	const viewerId = viewer?.id;
-	const viewerEntity = useMemo(() => (viewer ? viewerToUserLite(viewer) : null), [viewer]);
+	const viewerId = viewer?.id ?? null;
+	const viewerName = viewer?.name ?? null;
+	const viewerUsername = viewer?.username ?? '';
+	const viewerAvatarUrl = viewer?.avatarUrl ?? '';
+	const viewerHasUnreadChatMessages = Boolean(viewer?.hasUnreadChatMessages);
+	const viewerEntity = useMemo(() => (
+		viewerId != null
+			? viewerToUserLite({
+				id: viewerId,
+				name: viewerName,
+				username: viewerUsername,
+				avatarUrl: viewerAvatarUrl,
+			})
+			: null
+	), [viewerAvatarUrl, viewerId, viewerName, viewerUsername]);
 	const chatAvailability = resolvePakkiChatAvailability(viewer);
 	const canLocalChat = chatAvailability !== 'unavailable';
-	const parsedParticipantIds = useMemo(() => (viewerEntity ? parseDirectParticipantsParam(rawParticipants, viewerEntity.id) : []), [rawParticipants, viewerEntity]);
+	const parsedParticipantIds = useMemo(() => (viewerId ? parseDirectParticipantsParam(rawParticipants, viewerId) : []), [rawParticipants, viewerId]);
 	const resolvedSingleUserId = rawUserId ?? (parsedParticipantIds.length === 1 ? parsedParticipantIds[0] : undefined);
 
 	const [tab, setTab] = useState<PakkiChatRoomTab>('chat');
@@ -239,6 +252,8 @@ function ChatRoom({
 	messagesRef.current = messages;
 	const canFetchMoreRef = useRef(canFetchMore);
 	canFetchMoreRef.current = canFetchMore;
+	const canFetchMoreChatRef = useRef(false);
+	const canFetchMoreDirectRef = useRef(false);
 	const moreFetchingRef = useRef(moreFetching);
 	moreFetchingRef.current = moreFetching;
 
@@ -264,6 +279,8 @@ function ChatRoom({
 	userRef.current = user;
 	const viewerEntityRef = useRef(viewerEntity);
 	viewerEntityRef.current = viewerEntity;
+	const viewerHasUnreadChatMessagesRef = useRef(viewerHasUnreadChatMessages);
+	viewerHasUnreadChatMessagesRef.current = viewerHasUnreadChatMessages;
 
 	const navigate = useCallback((path: string) => {
 		if (onNavigateProp) onNavigateProp(path);
@@ -271,12 +288,12 @@ function ChatRoom({
 	}, [bridge, onNavigateProp]);
 
 	useEffect(() => {
-		if (!viewer) {
+		if (!viewerId) {
 			if (!signinPromptedRef.current) { signinPromptedRef.current = true; void bridge?.actions.openSignin(); }
 			return;
 		}
 		signinPromptedRef.current = false;
-	}, [bridge, viewer]);
+	}, [bridge, viewerId]);
 
 	const clearNoteSubscriptions = useCallback(() => {
 		for (const unsub of noteUnsubMapRef.current.values()) unsub();
@@ -319,24 +336,27 @@ function ChatRoom({
 			return mergeChatMessagesAscending([...prev, incoming]);
 		});
 		if (alreadyPresent) return;
-		if (playSound && viewerEntity && incoming.fromUserId !== viewerEntity.id) bridge?.actions.playSfx?.('chatMessage');
+		if (playSound && viewerId && incoming.fromUserId !== viewerId) bridge?.actions.playSfx?.('chatMessage');
 		const scrollContainer = timelineElRef.current ? getPakkiScrollContainer(timelineElRef.current) : null;
 		if (!scrollContainer || -scrollContainer.scrollTop < SCROLL_HEAD_THRESHOLD) window.requestAnimationFrame(() => scrollToBottomIfNearHead());
-		else if (viewerEntity && incoming.fromUserId !== viewerEntity.id) setShowIndicator(true);
-	}, [bridge, scrollToBottomIfNearHead, viewerEntity]);
+		else if (viewerId && incoming.fromUserId !== viewerId) setShowIndicator(true);
+	}, [bridge, scrollToBottomIfNearHead, viewerId]);
 
 	const isRoutePolicyGated = (rawRoomId != null || rawMessageId != null) && !canLocalChat;
 
 	const loadConversation = useCallback(async () => {
-		if (!viewer || !viewerEntity || isRoutePolicyGated) { setInitializing(false); return; }
+		const currentViewerEntity = viewerEntityRef.current;
+		if (!viewerId || !currentViewerEntity || isRoutePolicyGated) { setInitializing(false); return; }
 		const gen = ++reqGenRef.current;
 		clearNoteSubscriptions();
 		setUser(null); setDirectPeers([]); setRoom(null); setMessages([]);
+		canFetchMoreChatRef.current = false;
+		canFetchMoreDirectRef.current = false;
 		setCanFetchMore(false); setFetchError(null); setHighlightedMessageId(null);
 		setShowIndicator(false); setInitializing(true); setInitialized(false); setTab('chat');
 
 		const res = await loadChatRoomConversation({
-			viewerEntity, canLocalChat, resolvedSingleUserId, parsedParticipantIds, rawRoomId, rawMessageId, limit: INITIAL_LIMIT,
+			viewerEntity: currentViewerEntity, canLocalChat, resolvedSingleUserId, parsedParticipantIds, rawRoomId, rawMessageId, limit: INITIAL_LIMIT,
 		});
 		if (reqGenRef.current !== gen) return;
 		if (res.kind === 'error') { setFetchError(res.errorType); setInitializing(false); return; }
@@ -347,25 +367,35 @@ function ChatRoom({
 			});
 			if (reqGenRef.current !== gen) return;
 			if (canceled) { setInitializing(false); navigate('/chat'); return; }
-			await pakkiApi('chat/rooms/join', { roomId: res.room.id });
+			try {
+				await pakkiApi('chat/rooms/join', { roomId: res.room.id });
+			} catch (err: unknown) {
+				if (reqGenRef.current === gen) {
+					setFetchError(toChatFetchErrorType(err));
+					setInitializing(false);
+				}
+				return;
+			}
 			if (reqGenRef.current === gen) void loadConversation();
 			return;
 		}
 		const key = res.directPeers.length > 0 ? `direct:${serializeDirectParticipantsParam(res.directPeers.map(peer => peer.id))}`
 			: res.user ? `user:${res.user.id}` : res.room ? `room:${res.room.id}` : '';
-		const draft = readChatDraft(viewerEntity.id, key);
+		const draft = readChatDraft(viewerId, key);
 		setDraftKey(key);
 		setText(draft?.text ?? '');
 		setFile(draft?.file ?? null);
 		setUser(res.user); setDirectPeers(res.directPeers); setRoom(res.room); setMessages(res.messages);
+		canFetchMoreChatRef.current = res.canFetchMoreChat ?? res.canFetchMore;
+		canFetchMoreDirectRef.current = res.canFetchMoreDirect ?? res.canFetchMore;
 		setCanFetchMore(res.canFetchMore); setHighlightedMessageId(res.highlightedMessageId);
 		captureDirectNotes(res.directNotesToSubscribe);
 		setInitialized(true); setInitializing(false);
 		bridge?.actions.markChatMessagesReadLocally?.();
-		if (viewer.hasUnreadChatMessages) void bridge?.actions.refreshCurrentAccount?.();
+		if (viewerHasUnreadChatMessagesRef.current) void bridge?.actions.refreshCurrentAccount?.();
 	}, [
 		bridge, canLocalChat, captureDirectNotes, clearNoteSubscriptions, isRoutePolicyGated, navigate,
-		parsedParticipantIds, rawMessageId, rawRoomId, resolvedSingleUserId, viewer, viewerEntity,
+		parsedParticipantIds, rawMessageId, rawRoomId, resolvedSingleUserId, viewerId,
 	]);
 
 	useEffect(() => {
@@ -416,14 +446,20 @@ function ChatRoom({
 	const fetchMore = useCallback(async () => {
 		const oldest = messagesRef.current[0];
 		if (!viewerEntity || !oldest || !canFetchMoreRef.current || moreFetchingRef.current) return;
+		const oldestChat = messagesRef.current.find((m) => m.transport === 'chat');
+		const oldestDirect = messagesRef.current.find((m) => m.transport === 'federated');
 		moreFetchingRef.current = true;
 		setMoreFetching(true);
 		try {
 			const page = await fetchOlderChatMessagesPage({
 				viewerEntity, canLocalChat, isDirectGroup, isFederated, directPeerIds, directPeersMap, user, room, untilId: oldest.id, limit: MORE_LIMIT,
+				chatUntilId: oldestChat?.id, directUntilId: oldestDirect?.id,
+				canFetchMoreChat: canFetchMoreChatRef.current, canFetchMoreDirect: canFetchMoreDirectRef.current,
 			});
 			captureDirectNotes(page.directNotesToSubscribe);
 			if (page.older.length > 0) setMessages((prev) => mergeChatMessagesAscending([...page.older, ...prev]));
+			canFetchMoreChatRef.current = page.canFetchMoreChat ?? page.canFetchMore;
+			canFetchMoreDirectRef.current = page.canFetchMoreDirect ?? page.canFetchMore;
 			setCanFetchMore(page.canFetchMore);
 		} finally {
 			moreFetchingRef.current = false;

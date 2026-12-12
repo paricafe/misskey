@@ -11,6 +11,12 @@
 	overscroll-behavior: none;
 	background: var(--pakki-drawer-bg);
 	--pakki-drawer-w: 300px;
+	--pakki-safe-left: env(safe-area-inset-left, 0px);
+	--pakki-safe-right: env(safe-area-inset-right, 0px);
+
+	&[data-pakki-viewport='mobile'] {
+		--pakki-drawer-w: min(296px, 80vw);
+	}
 }
 
 .chromelessRoot {
@@ -29,12 +35,6 @@
 	box-sizing: border-box;
 }
 
-@media (max-width: 719.98px) {
-	.viewportRoot {
-		--pakki-drawer-w: min(296px, 80vw);
-	}
-}
-
 .stage {
 	position: relative;
 	z-index: 20;
@@ -45,8 +45,7 @@
 	transform: translate3d(0, 0, 0);
 	transition: transform 280ms var(--pakki-ease-spring, var(--pakki-ease-out));
 
-	&::before {
-		content: '';
+	> .stageShadow {
 		position: absolute;
 		top: 0;
 		bottom: 0;
@@ -54,16 +53,16 @@
 		width: 24px;
 		pointer-events: none;
 		background: linear-gradient(to left, var(--pakki-stage-edge-shadow, rgba(0, 0, 0, 0.14)), transparent);
-		opacity: var(--pakki-stage-shadow-opacity, 0);
+		opacity: 0;
 		transition: opacity 220ms var(--pakki-ease-out);
 	}
 
 	&.stageDrawerOpen {
 		will-change: transform;
 		transform: translate3d(var(--pakki-drawer-w), 0, 0);
-		--pakki-stage-shadow-opacity: 1;
 
-		&::before {
+		> .stageShadow {
+			opacity: 1;
 			will-change: opacity;
 		}
 	}
@@ -72,7 +71,7 @@
 		will-change: transform;
 		transition: none;
 
-		&::before {
+		> .stageShadow {
 			transition: none;
 			will-change: opacity;
 		}
@@ -107,21 +106,24 @@
 }
 
 .layout {
+	overflow-x: clip;
 	display: flex;
 	justify-content: center;
 	align-items: flex-start;
-	gap: 24px;
+	--frame-gutter: clamp(10px, 1.25vw, 16px);
+	gap: clamp(12px, 1.5vw, 24px);
 	width: 100%;
 	max-width: 1300px;
 	min-height: 100dvh;
 	margin: 0 auto;
-	padding: 0 16px;
+	padding-left: max(var(--frame-gutter), var(--pakki-safe-left));
+	padding-right: max(var(--frame-gutter), var(--pakki-safe-right));
 	box-sizing: border-box;
 }
 
-@media (max-width: 719.98px) {
-	.layout { gap: 0; padding: 0; }
-	.bannersSlot { padding: 0 10px 6px; }
+.viewportRoot[data-pakki-viewport='mobile'] {
+	.layout { gap: 0; --frame-gutter: 0px; }
+	.bannersSlot { padding-inline: var(--pakki-page-inline-gutter); }
 }
 
 .layoutWide {
@@ -132,7 +134,7 @@
 	position: sticky;
 	top: 0;
 	flex: 0 0 204px;
-	width: 204px;
+	min-width: 0;
 	height: 100dvh;
 	box-sizing: border-box;
 	padding: 12px 0 20px;
@@ -146,9 +148,8 @@
 }
 
 .leftRailCompact {
-	flex: 0 0 76px;
-	width: 76px;
-	padding: 12px 10px 16px;
+	flex-basis: 64px;
+	padding: 12px 8px 16px;
 	align-items: center;
 
 	.railTop {
@@ -183,6 +184,7 @@
 
 .brandButton {
 	display: inline-flex;
+	min-width: 0;
 	align-items: center;
 	gap: 10px;
 	padding: 8px 10px;
@@ -228,11 +230,22 @@
 }
 
 .navList {
+	--nav-gap: 2px;
 	position: relative;
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
+	gap: var(--nav-gap);
 	flex-shrink: 0;
+}
+
+.navIndicator {
+	position: absolute;
+	inset: 0 0 auto;
+	border-radius: var(--pakki-radius-md);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface);
+	pointer-events: none;
+	transition: opacity 160ms var(--pakki-ease-out), transform 280ms var(--pakki-ease-spring);
 }
 
 .navItem {
@@ -274,9 +287,14 @@
 	}
 
 	&.navItemActive {
-		background: var(--pakki-surface);
+		background: transparent;
 		font-weight: 700;
 		color: var(--MI_THEME-fgHighlighted);
+
+		&.navItemShiftActive,
+		&.navItemSettling {
+			background: var(--pakki-surface);
+		}
 	}
 }
 
@@ -325,6 +343,15 @@
 	height: 22px;
 	font-size: 20px;
 	flex-shrink: 0;
+}
+
+.navGlyph {
+	transition: transform 180ms var(--pakki-ease-out);
+}
+
+.navGlyphActive {
+	transform: scale(1.07);
+	transition: transform 260ms var(--pakki-ease-spring);
 }
 
 .navDot {
@@ -550,12 +577,18 @@
 	text-overflow: ellipsis;
 }
 
+.viewportRoot[data-pakki-viewport='desktop'] .layout:not(.layoutWide) {
+	.leftRail { flex-shrink: 1; }
+	.centerColumn { flex: 1 0 var(--reading-width); }
+}
+
 .centerColumn {
+	--reading-width: 740px;
 	display: flex;
 	flex-direction: column;
 	flex: 1 1 auto;
 	width: 100%;
-	max-width: 740px;
+	max-width: var(--reading-width);
 	min-width: 0;
 	min-height: 100dvh;
 	box-sizing: border-box;
@@ -565,8 +598,9 @@
 .centerColumnWide { max-width: 1120px; }
 
 .centerColumnMobile {
+	--pakki-mobile-topbar-height: 52px;
 	max-width: 100%;
-	padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+	padding-bottom: var(--MI-minBottomSpacing);
 }
 
 .bannersSlot {
@@ -636,8 +670,8 @@
 	position: sticky;
 	top: 0;
 	z-index: 25;
-	flex: 0 0 276px;
-	width: 276px;
+	flex: 0 1 276px;
+	min-width: 0;
 	height: 100dvh;
 	overflow-y: auto;
 	overflow-x: hidden;
@@ -650,6 +684,7 @@
 
 .rightRailHidden {
 	position: fixed;
+	padding: 0;
 	width: 0;
 	height: 0;
 	overflow: hidden;

@@ -4,29 +4,55 @@
  */
 
 .composer {
-	display: flex;
-	gap: 12px;
+	container-type: inline-size;
+	overflow: clip;
 	margin: 2px 0 12px;
-	padding: 14px 16px;
-	border: none;
 	border-radius: var(--pakki-radius-lg);
 	background: var(--pakki-surface);
-	transition: background-color var(--pakki-dur-fast) var(--pakki-ease-out);
+	box-shadow: inset 0 0 0 1px var(--pakki-border), 0 5px 18px color-mix(in srgb, var(--MI_THEME-fg) 4%, transparent);
 
 	&.composerIdle {
-		align-items: center;
-		padding: 10px 14px;
+		box-shadow: none;
 
 		@media (hover: hover) and (pointer: fine) {
 			&:hover {
-				background: var(--pakki-surface-hover);
+				box-shadow: inset 0 0 0 1px var(--pakki-border-strong);
 			}
 		}
+	}
+}
 
-		.composerAvatar {
-			width: 34px;
-			height: 34px;
+.composerInner {
+	display: flex;
+	gap: 14px;
+	padding: 12px 22px;
+}
+
+.composerInDialog {
+	opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.composerAnimated {
+		transition:
+			height var(--pakki-dur-panel) cubic-bezier(.25,.8,.28,1),
+			box-shadow 180ms var(--pakki-ease-out),
+			opacity 130ms ease-out 90ms;
+
+		&.composerInDialog {
+			transition-delay: 0ms;
 		}
+
+		.composerToolbarStack, .composerAdvancedRow, .cwInput, .pollEditor, .attachmentsStrip, .composerMetaRow {
+			animation: revealTools 200ms var(--pakki-ease-out);
+		}
+	}
+}
+
+@keyframes revealTools {
+	from {
+		opacity: 0;
+		transform: translateY(-5px);
 	}
 }
 
@@ -39,29 +65,12 @@
 }
 
 .composerBody {
+	position: relative;
 	flex: 1;
 	min-width: 0;
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-}
-
-.cwReveal {
-	display: grid;
-	grid-template-rows: 0fr;
-	opacity: 0;
-	visibility: hidden;
-	transition: grid-template-rows 180ms var(--pakki-ease-out), opacity 160ms var(--pakki-ease-out), visibility 160ms var(--pakki-ease-out);
-
-	&.cwRevealOpen {
-		grid-template-rows: 1fr;
-		opacity: 1;
-		visibility: visible;
-	}
-}
-
-.cwInner {
-	overflow: hidden;
 }
 
 .cwInput {
@@ -74,7 +83,7 @@
 	font-family: inherit;
 	font-size: 14px;
 	box-sizing: border-box;
-	margin-bottom: 4px;
+	margin: 0;
 
 	&:focus {
 		outline: none;
@@ -84,24 +93,18 @@
 
 .composerTextarea {
 	width: 100%;
-	min-height: 44px;
+	min-height: 40px;
 	max-height: 280px;
 	resize: none;
 	border: none;
 	background: transparent;
 	color: var(--MI_THEME-fg);
 	font-family: inherit;
-	font-size: 16px;
-	line-height: 1.5;
-	padding: 4px 0;
+	font-size: 1rem;
+	line-height: 1.65;
+	padding: 7px 0;
 	box-sizing: border-box;
-
-	&.composerTextareaIdle {
-		min-height: 28px;
-		font-size: 15px;
-		line-height: 1.4;
-		padding: 2px 0;
-	}
+	caret-color: var(--MI_THEME-accent);
 
 	&:focus {
 		outline: none;
@@ -116,7 +119,8 @@
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-	padding-top: 4px;
+	padding-top: 8px;
+	border-top: 1px solid var(--pakki-border);
 }
 
 .composerToolbar {
@@ -132,13 +136,14 @@
 	align-items: center;
 	flex-wrap: wrap;
 	gap: 6px;
-	padding-top: 4px;
+	padding-top: 2px;
 }
 
 .composerTools {
 	display: flex;
 	align-items: center;
-	gap: 3px;
+	gap: 4px;
+	margin-left: -7px;
 	flex: 1 1 auto;
 	flex-wrap: wrap;
 	min-width: 0;
@@ -148,7 +153,9 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 5px;
-	height: 30px;
+	justify-content: center;
+	height: 34px;
+	min-width: 34px;
 	padding: 0 8px;
 	border: none;
 	border-radius: var(--pakki-radius-sm);
@@ -173,9 +180,27 @@
 		color: var(--MI_THEME-fg);
 	}
 
+	i {
+		font-size: 17px;
+	}
+
+	&.hasOptions {
+		position: relative;
+
+		&::after {
+			content: '';
+			position: absolute;
+			top: 5px;
+			right: 5px;
+			width: 5px;
+			height: 5px;
+			background: var(--MI_THEME-accent);
+			border-radius: 50%;
+		}
+	}
+
 	&.pillToggleActive {
-		background: var(--pakki-surface-nested);
-		box-shadow: var(--pakki-shadow-segment);
+		background: var(--pakki-surface-control);
 		color: var(--MI_THEME-fg);
 	}
 }
@@ -188,32 +213,15 @@
 	margin-left: auto;
 }
 
-.charRingWrap {
+.postButton {
 	display: inline-flex;
 	align-items: center;
+	justify-content: center;
 	gap: 6px;
-}
-
-.charCount {
-	font-family: var(--pakki-font-mono);
-	font-size: 12px;
-	color: var(--pakki-fg-muted);
-
-	&.charCountWarn {
-		color: var(--MI_THEME-warn);
-	}
-
-	&.charCountOver {
-		color: var(--MI_THEME-error);
-		font-weight: 700;
-	}
-}
-
-.postButton {
 	height: 36px;
 	padding: 0 18px;
 	border: none;
-	border-radius: var(--pakki-radius-sm);
+	border-radius: var(--pakki-radius-md);
 	background: var(--pakki-cta-bg);
 	color: var(--pakki-cta-fg);
 	font-family: inherit;
@@ -240,7 +248,7 @@
 	}
 }
 
-@media (max-width: 720px) {
+@container (max-width: 720px) {
 	.composerToolbar {
 		align-items: stretch;
 	}
@@ -415,7 +423,7 @@
 }
 
 .pollEditor {
-	border: none;
+	border: 1px solid var(--pakki-border);
 	border-radius: var(--pakki-radius-sm);
 	padding: 12px;
 	background: var(--pakki-surface-nested);
@@ -475,6 +483,7 @@
 	align-items: center;
 	flex-wrap: wrap;
 	gap: 8px;
+	justify-content: space-between;
 }
 
 .pollCheckLabel {
@@ -488,12 +497,13 @@
 
 .compactSelect {
 	height: 30px;
-	max-width: 104px;
+	field-sizing: content;
+	max-width: 100%;
 	padding: 0 10px;
 	border: none;
 	border-radius: var(--pakki-radius-sm);
-	background: var(--pakki-surface-nested);
-	color: var(--pakki-fg-muted);
+	background: var(--pakki-surface-control);
+	color: var(--MI_THEME-fg);
 	font-family: inherit;
 	font-size: 12px;
 	font-weight: 600;

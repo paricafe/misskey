@@ -391,6 +391,7 @@ export function PakkiStreamingNotificationsTimeline({
 		if (paginator.items.length === 0) {
 			return h(PakkiResult, {
 				type: 'empty',
+				emptyIcon: 'notifications',
 				text: pakkiI18n.ts.noNotifications,
 			});
 		}

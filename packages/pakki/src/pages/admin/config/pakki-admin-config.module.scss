@@ -20,7 +20,7 @@
 	padding: 2px 4px;
 	color: var(--MI_THEME-warn);
 	border: solid 1px var(--MI_THEME-warn);
-	border-radius: 4px;
+	border-radius: var(--pakki-radius-xxs);
 	corner-shape: var(--pakki-corner);
 	vertical-align: top;
 }
@@ -31,7 +31,7 @@
 	padding: 2px 4px;
 	color: var(--MI_THEME-accent);
 	border: solid 1px var(--MI_THEME-accent);
-	border-radius: 4px;
+	border-radius: var(--pakki-radius-xxs);
 	corner-shape: var(--pakki-corner);
 	vertical-align: top;
 }
@@ -46,7 +46,7 @@
 	padding: 10px;
 	align-items: flex-end;
 	gap: 8px;
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-sm);
 	corner-shape: var(--pakki-corner);
 	min-width: 0;
 
@@ -63,7 +63,7 @@
 	height: 32px;
 	flex-shrink: 0;
 	border: none;
-	border-radius: 6px;
+	border-radius: var(--pakki-radius-xs);
 	corner-shape: var(--pakki-corner);
 	background: transparent;
 	color: var(--MI_THEME-error, #ff2a2a);
@@ -139,7 +139,7 @@
 	height: 40px;
 	color: var(--MI_THEME-error, #ef4444);
 	margin-left: auto;
-	border-radius: 6px;
+	border-radius: var(--pakki-radius-xs);
 	corner-shape: var(--pakki-corner);
 	flex-shrink: 0;
 

@@ -8,7 +8,7 @@ import { connectPakkiChannel } from '../../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../../core/host-context.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import { formatPakkiNumber } from '../../../note/pakki-note-actions.js';
-import { PakkiTooltip } from '../../../overlays/PakkiTip.js';
+import { PakkiTooltip } from '../../../overlays/PakkiTooltip.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiLineChart } from '../../shared/index.js';
 import { genAdminLocalId } from '../shared/index.js';

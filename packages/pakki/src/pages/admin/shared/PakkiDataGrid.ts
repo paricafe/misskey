@@ -25,7 +25,7 @@ export type PakkiGridColumn<T extends Record<string, unknown>> = {
 	width?: string;
 	formatDisplay?: (value: unknown, row: T) => string;
 	parsePaste?: (raw: string, row: T) => unknown;
-	onCustomClick?: (rowIndex: number, row: T, col: PakkiGridColumn<T>) => void;
+	onCustomClick?: (rowIndex: number, row: T, col: PakkiGridColumn<T>, anchor: HTMLElement) => void;
 };
 
 export type PakkiGridSelectionRange = {
@@ -120,7 +120,7 @@ export function PakkiDataGrid<T extends Record<string, unknown>>({
 			setSelection({ startRow: rowIndex, endRow: rowIndex, colKey: col.key });
 		}
 		if (col.type === 'custom' && col.editable && col.onCustomClick) {
-			col.onCustomClick(rowIndex, rows[rowIndex]!, col);
+			col.onCustomClick(rowIndex, rows[rowIndex]!, col, ev.currentTarget);
 		} else if (col.type === 'string' && col.editable) {
 			setEditingCell({ rowIndex, colKey: col.key });
 		}
@@ -169,7 +169,7 @@ export function PakkiDataGrid<T extends Record<string, unknown>>({
 					className: styles.gridCustomBtn,
 					onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
 						ev.stopPropagation();
-						col.onCustomClick?.(rowIndex, row, col);
+						col.onCustomClick?.(rowIndex, row, col, ev.currentTarget);
 					},
 				}, imgNode);
 			}
@@ -186,7 +186,7 @@ export function PakkiDataGrid<T extends Record<string, unknown>>({
 				disabled: !col.editable,
 				onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
 					ev.stopPropagation();
-					col.onCustomClick?.(rowIndex, row, col);
+					col.onCustomClick?.(rowIndex, row, col, ev.currentTarget);
 				},
 			}, display || '\u00a0');
 		}

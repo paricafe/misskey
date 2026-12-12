@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { h } from '../../../shell/h.js';
+import { getPakkiCopy } from '../../../core/pakki-copy.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import {
 	useOptionalPakkiSettingsBridge,
@@ -284,7 +285,7 @@ export function PakkiSettingsOtherPage() {
 	);
 	const [enableHapticFeedback, setEnableHapticFeedback] = usePakkiPref<boolean>(
 		'experimental.enableHapticFeedback',
-		false,
+		true,
 	);
 	const [enableWebTranslatorApi, setEnableWebTranslatorApi] = usePakkiPref<boolean>(
 		'experimental.enableWebTranslatorApi',
@@ -366,28 +367,6 @@ export function PakkiSettingsOtherPage() {
 		[bridge],
 	);
 
-	const handleResetTips = useCallback(async () => {
-		if (!bridge) return;
-		const confirmed = await pakkiConfirm({
-			type: 'question',
-			text: pakkiI18n.ts.resetAreYouSure,
-		});
-		if (confirmed.canceled) return;
-		bridge.resetAllTips();
-		pakkiSuccess();
-	}, [bridge]);
-
-	const handleHideTips = useCallback(async () => {
-		if (!bridge) return;
-		const confirmed = await pakkiConfirm({
-			type: 'question',
-			text: pakkiI18n.ts.areYouSure,
-		});
-		if (confirmed.canceled) return;
-		bridge.hideAllTips();
-		pakkiSuccess();
-	}, [bridge]);
-
 	const handleReload = useCallback(() => {
 		if (bridge?.unisonReload) {
 			bridge.unisonReload();
@@ -416,7 +395,7 @@ export function PakkiSettingsOtherPage() {
 		{ className: styles.pageStack, 'data-pakki-page': 'other' },
 		h(
 			PakkiSearchMarker,
-			{ keywords: ['lang', 'language', 'emojiDictionary'] },
+			{ markerId: 'language', keywords: ['lang', 'language', 'emojiDictionary'] },
 			h(
 				PakkiFormSection,
 				{ label: pakkiI18n.ts.language },
@@ -475,47 +454,51 @@ export function PakkiSettingsOtherPage() {
 		),
 		accountId || username
 			? h(
-				PakkiFormSection,
-				{ label: pakkiI18n.ts.accountInfo },
+				PakkiSearchMarker,
+				{ markerId: 'account-info' },
 				h(
-					'div',
-					{ className: styles.sectionContent },
-					username
-						? h(PakkiKeyValue, {
-							keyLabel: pakkiI18n.ts.username,
-							value: `@${username}`,
-						})
-						: null,
-					accountId
-						? h(PakkiKeyValue, {
-							keyLabel: 'ID',
-							value: accountId,
-							copy: accountId,
-						})
-						: null,
-					roles.length > 0
-						? h(
-							PakkiFormSlot,
-							{ label: pakkiI18n.ts.rolesAssignedToMe },
-							h(
-								'div',
-								{ className: styles.rolesGrid },
-								roles.map((role) =>
-									h(PakkiRolePreview, {
-										key: role.id,
-										role,
-									}),
+					PakkiFormSection,
+					{ label: pakkiI18n.ts.accountInfo },
+					h(
+						'div',
+						{ className: styles.sectionContent },
+						username
+							? h(PakkiKeyValue, {
+								keyLabel: pakkiI18n.ts.username,
+								value: `@${username}`,
+							})
+							: null,
+						accountId
+							? h(PakkiKeyValue, {
+								keyLabel: 'ID',
+								value: accountId,
+								copy: accountId,
+							})
+							: null,
+						roles.length > 0
+							? h(
+								PakkiFormSlot,
+								{ label: pakkiI18n.ts.rolesAssignedToMe },
+								h(
+									'div',
+									{ className: styles.rolesGrid },
+									roles.map((role) =>
+										h(PakkiRolePreview, {
+											key: role.id,
+											role,
+										}),
+									),
 								),
-							),
-						)
-						: null,
+							)
+							: null,
+					),
 				),
 			)
 			: null,
 		h(PakkiSettingsMigrationSection),
 		h(
 			PakkiSearchMarker,
-			{ keywords: ['devMode', 'safeMode', 'storage', 'tips', 'reload', 'signout'] },
+			{ keywords: ['devMode', 'safeMode', 'storage', 'reload', 'signout'] },
 			h(
 				PakkiFormSection,
 				{ label: pakkiI18n.ts.other },
@@ -567,38 +550,16 @@ export function PakkiSettingsOtherPage() {
 							),
 						)
 						: null,
-					bridge
-						? h(
-							PakkiFormSlot,
-							null,
-							h(
-								'div',
-								{ className: styles.rowActions },
-								h(
-									PakkiButton,
-									{
-										onClick: () => {
-											void handleResetTips();
-										},
-									},
-									h('i', { className: 'ti ti-bulb', 'aria-hidden': 'true' }),
-									' ',
-									pakkiI18n.ts.redisplayAllTips,
-								),
-								h(
-									PakkiButton,
-									{
-										onClick: () => {
-											void handleHideTips();
-										},
-									},
-									h('i', { className: 'ti ti-bulb-off', 'aria-hidden': 'true' }),
-									' ',
-									pakkiI18n.ts.hideAllTips,
-								),
-							),
-						)
-						: null,
+					h(
+						PakkiSearchMarker,
+						{ markerId: 'haptics' },
+						h(PakkiSwitch, {
+							checked: enableHapticFeedback ?? true,
+							onChange: setEnableHapticFeedback,
+							ariaLabel: getPakkiCopy('hapticFeedback'),
+							caption: getPakkiCopy('hapticFeedbackHint'),
+						}, getPakkiCopy('hapticFeedback')),
+					),
 					h(
 						PakkiFolder,
 						{ label: pakkiI18n.ts.experimentalFeatures, defaultOpen: false },
@@ -620,14 +581,6 @@ export function PakkiSettingsOtherPage() {
 									onChange: setEnableFolderPageView,
 								},
 								'Enable folder page view',
-							),
-							h(
-								PakkiSwitch,
-								{
-									checked: Boolean(enableHapticFeedback),
-									onChange: setEnableHapticFeedback,
-								},
-								'Enable haptic feedback',
 							),
 							h(
 								PakkiSwitch,

@@ -3,14 +3,17 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { i18n } from '../core/runtime.js';
+import { useAnchoredPanel } from '../ui/use-anchored-panel.js';
 import { cx, Fragment, h } from './h.js';
 import styles from './pakki-components.module.scss';
+import type { RefObject } from 'react';
 import type { PakkiBridgeActions, PakkiSnapshot, PakkiTimelineSourceItem, PakkiTimelineSources } from '../core/types.js';
 
 type PakkiTimelineCustomizerProps = {
 	isOpen: boolean;
+	anchor: RefObject<HTMLButtonElement | null>;
 	snapshot: PakkiSnapshot;
 	actions: PakkiBridgeActions;
 	onDismiss: () => void;
@@ -29,10 +32,13 @@ type SourceSectionConfig = {
 
 export const PakkiTimelineCustomizer = memo<PakkiTimelineCustomizerProps>(({
 	isOpen,
+	anchor,
 	snapshot,
 	actions,
 	onDismiss,
 }) => {
+	const panel = useRef<HTMLDivElement>(null);
+	const visible = useAnchoredPanel(panel, anchor, isOpen, snapshot.animation);
 	const [sources, setSources] = useState<PakkiTimelineSources | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState(false);
@@ -56,7 +62,7 @@ export const PakkiTimelineCustomizer = memo<PakkiTimelineCustomizerProps>(({
 		};
 	}, [actions, isOpen]);
 
-	if (!isOpen) return null;
+	if (!visible) return null;
 
 	const sections: SourceSectionConfig[] = [
 		{
@@ -82,51 +88,51 @@ export const PakkiTimelineCustomizer = memo<PakkiTimelineCustomizerProps>(({
 	];
 
 	return h('div', {
+		ref: panel,
+		inert: !isOpen,
 		className: styles.customizePopover,
 		role: 'menu',
 		'aria-label': i18n.ts.add,
-		'data-pakki-timeline-customizer': 'true',
+		'data-pakki-timeline-customizer': String(isOpen),
 	},
-	loading && sources == null
-		? h('div', { className: styles.customizeEmpty }, i18n.ts.loading)
-		: error && sources == null
-			? h('div', { className: styles.customizeEmpty }, i18n.ts.somethingHappened)
-			: sections.map((section, sectionIndex) => h(Fragment, { key: section.id },
-				sectionIndex > 0 && h('div', { className: styles.popoverDivider }),
-				h('div', { className: styles.customizeHeading }, section.title),
-				section.items.length === 0
-					? h('div', { className: styles.customizeEmpty }, i18n.ts.nothing)
-					: section.items.map((item) => {
-						const pinned = section.pinnedIds.includes(item.id);
-						return h('button', {
-							key: `${section.id}-${item.id}`,
-							type: 'button',
-							role: 'menuitemcheckbox',
-							'aria-checked': pinned,
-							className: cx(styles.filterRow, pinned && styles.customizeRowActive),
-							onClick: () => section.onToggle(item.id),
-						},
-						h('span', { className: styles.filterRowLeft },
-							h('i', { className: section.icon }),
-							h('span', { className: styles.customizeItemLabel }, item.name),
-						),
-						pinned && h('i', { className: 'ti ti-check' }),
-						);
-					}),
-				h('button', {
-					type: 'button',
-					role: 'menuitem',
-					className: cx(styles.filterRow, styles.customizeManageRow),
-					onClick: () => {
-						onDismiss();
-						actions.navigate(section.managePath);
+	error && sources == null
+		? h('div', { className: styles.customizeEmpty }, i18n.ts.somethingHappened)
+		: sections.map((section, sectionIndex) => h(Fragment, { key: section.id },
+			sectionIndex > 0 && h('div', { className: styles.popoverDivider }),
+			h('div', { className: styles.customizeHeading }, section.title),
+			section.items.length === 0
+				? h('div', { className: styles.customizeEmpty }, loading && !sources ? i18n.ts.loading : i18n.ts.nothing)
+				: section.items.map((item) => {
+					const pinned = section.pinnedIds.includes(item.id);
+					return h('button', {
+						key: `${section.id}-${item.id}`,
+						type: 'button',
+						role: 'menuitemcheckbox',
+						'aria-checked': pinned,
+						className: cx(styles.filterRow, pinned && styles.customizeRowActive),
+						onClick: () => section.onToggle(item.id),
 					},
+					h('span', { className: styles.filterRowLeft },
+						h('i', { className: section.icon }),
+						h('span', { className: styles.customizeItemLabel }, item.name),
+					),
+					pinned && h('i', { className: 'ti ti-check' }),
+					);
+				}),
+			h('button', {
+				type: 'button',
+				role: 'menuitem',
+				className: cx(styles.filterRow, styles.customizeManageRow),
+				onClick: () => {
+					onDismiss();
+					actions.navigate(section.managePath);
 				},
-				h('span', { className: styles.filterRowLeft },
-					h('i', { className: 'ti ti-plus' }),
-					h('span', null, section.manageLabel),
-				),
-				),
-			)),
+			},
+			h('span', { className: styles.filterRowLeft },
+				h('i', { className: 'ti ti-plus' }),
+				h('span', null, section.manageLabel),
+			),
+			),
+		)),
 	);
 });

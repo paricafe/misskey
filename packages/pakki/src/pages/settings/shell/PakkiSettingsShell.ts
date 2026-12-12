@@ -22,6 +22,7 @@ import {
 } from '../../../core/settings-context.js';
 import { pakkiConfirm } from '../../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../../shell/h.js';
+import { revealPakkiTheme } from '../../../ui/pakki-theme-motion.js';
 import { PakkiInfo } from '../../../ui/PakkiInfo.js';
 import { PakkiInput } from '../../../ui/PakkiInput.js';
 import {
@@ -40,13 +41,14 @@ import type {
 	PakkiSettingsShellNavItem,
 } from './use-adaptive-split-nav.js';
 import type { PakkiSettingsSearchIndexItem } from '../../../core/settings-context.js';
+import type { PakkiBridgeActions } from '../../../core/types.js';
 import type { KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 export type PakkiSettingsShellProps = {
 	activePath: string;
 	title?: string;
 	icon?: string;
-	onNavigate: (path: string) => void;
+	onNavigate: PakkiBridgeActions['navigate'];
 	children?: ReactNode;
 	groups?: readonly PakkiSettingsShellNavGroup[];
 	narrowThreshold?: number;
@@ -159,8 +161,7 @@ export function PakkiSettingsShell({
 			id: 'client',
 			items: [
 				{ id: 'preferences', icon: 'ti ti-adjustments', text: pakkiI18n.ts.preferences, to: '/settings/preferences', active: isNavItemActive('/settings/preferences', pathname) },
-				{ id: 'theme', icon: 'ti ti-palette', text: pakkiI18n.ts.theme, to: '/settings/theme', active: isNavItemActive('/settings/theme', pathname) },
-				{ id: 'pari', icon: 'ti ti-plus', text: 'Pari Plus!', to: '/settings/pari', active: isNavItemActive('/settings/pari', pathname) },
+				{ id: 'theme', icon: 'ti ti-palette', text: pakkiI18n.ts.appearance, to: '/settings/theme', active: isNavItemActive('/settings/theme', pathname) },
 				{ id: 'emoji-palette', icon: 'ti ti-mood-happy', text: pakkiI18n.ts.emojiPalette, to: '/settings/emoji-palette', active: isNavItemActive('/settings/emoji-palette', pathname) },
 			],
 		},
@@ -230,22 +231,19 @@ export function PakkiSettingsShell({
 
 	const {
 		layout: splitLayout,
-		narrow: rawNarrow,
+		narrow,
 		iconOnly,
 	} = useAdaptiveSplitNav(rootElRef, menuGroups, {
 		gapWidth: 20,
-		extraChromePx: 0,
-		iconNavWidth: 56,
-		minMainWidth: 450,
+		forceNarrow: snapshot?.viewport === 'mobile',
+		animation: snapshot?.animation,
+		font: snapshot?.pakkiFont,
 		narrowThreshold,
-		fallbackNarrowWidth: narrowThreshold ?? 768,
 	});
-
-	const narrow = rawNarrow || snapshot?.viewport === 'mobile';
 
 	useEffect(() => {
 		if (!narrow && isSettingsRoot) {
-			onNavigate('/settings/profile');
+			onNavigate('/settings/profile', { mode: 'replace' });
 		}
 	}, [isSettingsRoot, narrow, onNavigate]);
 
@@ -418,9 +416,9 @@ export function PakkiSettingsShell({
 		? Boolean(storeSyncDeviceDarkMode)
 		: Boolean(prefSyncDeviceDarkMode);
 
-	const handleToggleDarkMode = useCallback(async () => {
+	const handleToggleDarkMode = useCallback(async (origin: HTMLElement) => {
 		if (!settingsBridge) {
-			await hostBridge?.actions.toggleDarkMode();
+			await hostBridge?.actions.toggleDarkMode(origin);
 			return;
 		}
 		if (isSyncDeviceDarkMode) {
@@ -436,7 +434,7 @@ export function PakkiSettingsShell({
 				settingsBridge.prefs.commit('syncDeviceDarkMode', false);
 			}
 		}
-		await setDarkMode(!darkMode);
+		await revealPakkiTheme(origin, () => setDarkMode(!darkMode));
 	}, [darkMode, hostBridge, isSyncDeviceDarkMode, prefSyncDeviceDarkMode, setDarkMode, settingsBridge, storeSyncDeviceDarkMode]);
 
 	const activeTargetId = hashId ?? (manualMarker?.pathname === pathname ? manualMarker.id : null);
@@ -458,8 +456,8 @@ export function PakkiSettingsShell({
 		'data-testid': 'settings-darkmode-toggle',
 		title: pakkiI18n.ts._pakki.toggleTheme,
 		'aria-label': pakkiI18n.ts._pakki.toggleTheme,
-		onClick: () => {
-			void handleToggleDarkMode();
+		onClick: ev => {
+			void handleToggleDarkMode(ev.currentTarget);
 		},
 	},
 	h('i', { className: darkMode ? 'ti ti-sun' : 'ti ti-moon', 'aria-hidden': true }),
@@ -719,11 +717,11 @@ export function PakkiSettingsShell({
 			className: cx(styles.shellRoot, !narrow && styles.shellRootWide),
 			'data-pakki-settings': 'true',
 			'data-pakki-split-layout': 'true',
-			'data-pakki-split-mode': narrow ? 'narrow' : splitLayout.mode,
+			'data-pakki-split-mode': splitLayout.mode,
 		},
 		h('div', { className: styles.shellBody },
 			showNav && renderNavColumn(narrow),
-			showMain && h('div', { className: styles.mainCol },
+			showMain && h('div', { className: styles.mainCol, 'data-pakki-split-content': 'true' },
 				h('header', {
 					className: styles.settingsHeader,
 					'data-pakki-settings-header': 'true',

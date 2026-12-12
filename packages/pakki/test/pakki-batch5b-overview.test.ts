@@ -134,13 +134,13 @@ function createSettingsBridge(): PakkiSettingsHostBridge {
 		store: { get: <T = unknown>() => undefined as T, set: vi.fn(noopAsync), subscribe: () => () => {} },
 		account: { get: () => null, subscribe: () => () => {}, updateLocally: vi.fn(), replaceLocally: vi.fn() },
 		instanceInfo: { name: 'Misskey', hostname: 'example.com', port: '443', enableEmail: false, enableUrlPreview: true, federation: 'all', swPublickey: null },
-		isPakkiUi: true, isSafeMode: false, langs: [['en-US', 'English']], navbarItems: {},
+		isPakkiUi: true, isSafeMode: false, langs: [['en-US', 'English']],
 		loadSettingsSearchIndex: async () => [], loadAdminSearchIndex: async () => [], suggestReload: vi.fn(), unisonReload: vi.fn(),
 		signout: vi.fn(noopAsync), authenticate: vi.fn(async () => ({ canceled: true as const })), cropImageFile: vi.fn(async (f) => f),
 		renderQrCodeSvg: vi.fn(async () => '<svg />'), webauthn: { isSupported: () => false, startRegistration: vi.fn(async () => ({})) },
 		triggerConfetti: vi.fn(), claimAchievement: vi.fn(),
 		storagePersistence: { supported: false, getPersisted: vi.fn(async () => false), enable: vi.fn(async () => false), skip: vi.fn() },
-		downloadEmojiIndex: vi.fn(noopAsync), removeEmojiIndex: vi.fn(noopAsync), resetAllTips: vi.fn(), hideAllTips: vi.fn(), triggerTestNotification: vi.fn(),
+		downloadEmojiIndex: vi.fn(noopAsync), removeEmojiIndex: vi.fn(noopAsync), triggerTestNotification: vi.fn(),
 		accounts: { listStored: async () => [], switchAccount: noopAsync, removeAccount: noopAsync, addExisting: noopAsync, createNew: noopAsync },
 		pushNotification: { getStatus: async () => ({ supported: false, permission: 'denied', registered: false, sendReadMessage: false, endpoint: null }), subscribe: async () => false, unsubscribe: async () => false, updateSendReadMessage: async () => true },
 		drivePresets: { editWatermarkPreset: async () => null, editImageFramePreset: async () => null },
@@ -690,5 +690,64 @@ describe('Pakki Batch 5B.1 Admin Overview & Infra Pages', () => {
 		expect(text).toContain('2MB (5,000 recs)');
 		expect(text).toContain('16KB (120 recs)');
 		expect(text.indexOf('note')).toBeLessThan(text.indexOf('user'));
+	});
+
+	it('switching jobState in PakkiAdminJobQueuePage fetches jobs without clearing overview or refetching queue stats', async () => {
+		let queueStatsCalls = 0;
+		let jobsCalls = 0;
+		setPakkiApiRuntime({
+			request: async <T = unknown>(endpoint: string) => {
+				if (endpoint === 'admin/queue/queues') {
+					return [{
+						name: 'deliver',
+						counts: { active: 1, delayed: 0, waiting: 0 },
+						isPaused: false,
+						metrics: { completed: { meta: { count: 0, prevTS: 0, prevCount: 0 }, data: [], count: 0 }, failed: { meta: { count: 0, prevTS: 0, prevCount: 0 }, data: [], count: 0 } },
+					}] as T;
+				}
+				if (endpoint === 'admin/queue/queue-stats') {
+					queueStatsCalls += 1;
+					return {
+						name: 'deliver',
+						qualifiedName: 'bull:deliver',
+						counts: { active: 1, delayed: 0, waiting: 0 },
+						isPaused: false,
+						metrics: { completed: { meta: { count: 0, prevTS: 0, prevCount: 0 }, data: [], count: 0 }, failed: { meta: { count: 0, prevTS: 0, prevCount: 0 }, data: [], count: 0 } },
+						db: { version: '7.2.0', mode: 'standalone', runId: 'r1', processId: '1', port: 6379, os: 'Linux', uptime: 10, memory: { total: 100, used: 50, fragmentationRatio: 1, peak: 60 }, clients: { blocked: 0, connected: 1 } },
+					} as T;
+				}
+				if (endpoint === 'admin/queue/jobs') {
+					jobsCalls += 1;
+					return [] as T;
+				}
+				return {} as T;
+			},
+			requestGet: async () => ({}) as never,
+			connectChannel: () => ({ on: () => {}, off: () => {}, send: () => {}, dispose: () => {} }),
+			subscribeNote: () => () => {},
+		});
+
+		const { render } = renderPage(createElement(PakkiAdminJobQueuePage));
+		await render();
+		await flush();
+
+		const deliverCard = container.querySelector('[data-pakki-queue-card="deliver"]') as HTMLButtonElement;
+		await act(async () => {
+			deliverCard.click();
+		});
+		await flush();
+
+		expect(queueStatsCalls).toBe(1);
+		expect(jobsCalls).toBe(1);
+		expect(container.textContent).toContain('Overview: deliver');
+
+		const failedTab = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Failed')!;
+		await act(async () => {
+			failedTab.click();
+		});
+		await flush();
+
+		expect(jobsCalls).toBe(2);
+		expect(queueStatsCalls).toBe(1);
 	});
 });

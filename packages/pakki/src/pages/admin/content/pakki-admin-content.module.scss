@@ -79,7 +79,7 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-xs);
 	corner-shape: var(--pakki-corner);
 	color: var(--MI_THEME-fg);
 
@@ -140,7 +140,7 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-xs);
 	corner-shape: var(--pakki-corner);
 	color: var(--MI_THEME-fg);
 
@@ -208,7 +208,7 @@
 
 .swatchBox {
 	padding: 8px;
-	border-radius: 6px;
+	border-radius: var(--pakki-radius-xs);
 	corner-shape: var(--pakki-corner);
 }
 
@@ -283,7 +283,7 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-xs);
 	corner-shape: var(--pakki-corner);
 }
 
@@ -434,7 +434,7 @@
 	align-items: center;
 	cursor: pointer;
 	padding: 16px 16px 32px;
-	border-radius: 10px;
+	border-radius: var(--pakki-radius-md);
 	corner-shape: var(--pakki-corner);
 	text-align: center;
 	font-size: 0.9em;

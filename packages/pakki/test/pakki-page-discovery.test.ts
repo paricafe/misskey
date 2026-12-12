@@ -366,6 +366,16 @@ describe('Pakki Discovery Pages', () => {
 	});
 
 	describe('PakkiExplorePage', () => {
+		it.each(['desktop', 'compact', 'mobile'] as const)('centers the Notes and Poll switch in the featured %s panel', async viewport => {
+			const { bridge } = makeTestBridge({ fullPath: '/explore', viewport });
+			installApiMock(() => []);
+			const container = mount(withProviders(createElement(PakkiExplorePage), bridge));
+			await flushMicrotasks();
+
+			const tabs = container.querySelectorAll('[data-pakki-explore-panel="featured"] > [class*="tabsCentered"] button');
+			expect(Array.from(tabs, tab => tab.textContent)).toEqual(['Notes', 'Poll']);
+		});
+
 		it('renders exactly 3 tabs, sets metadata, syncs ?tab= query, and paginates featured notes & polls with offsetMode', async () => {
 			const setPageMetadata = vi.fn();
 			const { bridge, navigate } = makeTestBridge({ fullPath: '/explore' }, { setPageMetadata });

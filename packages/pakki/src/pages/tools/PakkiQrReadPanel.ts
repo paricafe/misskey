@@ -5,7 +5,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Misskey from 'misskey-js';
-import { maybeMakeRelative } from '@@/js/url.js';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge } from '../../core/host-context.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../../core/runtime.js';
@@ -15,8 +14,11 @@ import { PakkiCode } from '../../mfm/PakkiMfmLeafNodes.js';
 import { parseMfmCached, resolveMfmLocalUrl, usePakkiMfmContext } from '../../mfm/mfm-context.js';
 import { PakkiNote } from '../../note/PakkiNote.js';
 import { PakkiUrlPreview } from '../../note/PakkiUrlPreview.js';
+import { openExternalLinkMenu } from '../../overlays/PakkiExternalLink.js';
 import { PakkiModalWindow } from '../../overlays/PakkiModalWindow.js';
 import { pakkiAlert, pakkiSelectDialog, pakkiToast } from '../../overlays/PakkiOverlayHost.js';
+import { resolveExternalLink } from '../../runtime/external-link.js';
+import { sanitizeSameOriginPath } from '../../runtime/safe-url.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiFolder } from '../../ui/PakkiFolder.js';
@@ -29,7 +31,7 @@ import styles from './pakki-tools.module.scss';
 import type { PakkiApShowResponse } from './tools-helpers.js';
 import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import type { PakkiQrScannerHandle } from '../../core/settings-context.js';
-import type { ChangeEvent } from 'react';
+import type { ChangeEvent, MouseEvent as ReactMouseEvent } from 'react';
 
 const LIST_RERENDER_INTERVAL_MS = 1500;
 const MAX_TRACKED_URIS = 30;
@@ -455,27 +457,29 @@ export function PakkiQrReadPanel({ onNavigate }: PakkiQrReadPanelProps) {
 	const inspectedSafeLink = useMemo(() => {
 		if (!inspectedRaw) return null;
 		const trimmed = inspectedRaw.trim();
-		if (isSafeHttpUrl(trimmed)) return trimmed;
-		const extracted = extractUrlFromMfm(parseMfmCached(inspectedRaw));
-		return extracted.find((candidate) => isSafeHttpUrl(candidate)) ?? null;
-	}, [inspectedRaw]);
+		const candidate = !/\s/u.test(trimmed) && isSafeHttpUrl(trimmed)
+			? trimmed
+			: extractUrlFromMfm(parseMfmCached(inspectedRaw)).find(isSafeHttpUrl);
+		if (!candidate) return null;
+		const localPath = sanitizeSameOriginPath(candidate, localUrl);
+		const url = localPath ? new URL(candidate) : resolveExternalLink(candidate, localUrl);
+		return url ? { url, localPath } : null;
+	}, [inspectedRaw, localUrl]);
 
-	const handleOpenInspectedLink = useCallback(() => {
+	const handleOpenInspectedLink = useCallback((ev: ReactMouseEvent<HTMLElement>) => {
 		if (!inspectedSafeLink) return;
-		const rel = maybeMakeRelative(inspectedSafeLink, localUrl);
-		if (rel !== inspectedSafeLink && rel !== '') {
+		const { url, localPath } = inspectedSafeLink;
+		if (localPath) {
 			setInspectedRaw(null);
 			if (onNavigate) {
-				onNavigate(rel);
+				onNavigate(localPath);
 			} else {
-				bridge?.actions.navigate(rel);
+				bridge?.actions.navigate(localPath);
 			}
 			return;
 		}
-		if (typeof window !== 'undefined') {
-			window.open(inspectedSafeLink, '_blank', 'noopener,noreferrer');
-		}
-	}, [bridge, inspectedSafeLink, localUrl, onNavigate]);
+		openExternalLinkMenu(url.href, ev.currentTarget);
+	}, [bridge, inspectedSafeLink, onNavigate]);
 
 	return h('div', { className: styles.qrReadRoot, 'data-pakki-qr-read': 'true' },
 		qrScanner
@@ -572,7 +576,7 @@ export function PakkiQrReadPanel({ onNavigate }: PakkiQrReadPanelProps) {
 						onNavigate,
 					})),
 				)
-				: h(PakkiResult, { type: 'empty', text: pakkiI18n.ts.noUsers })),
+				: h(PakkiResult, { type: 'empty', emptyIcon: 'people', text: pakkiI18n.ts.noUsers })),
 
 			tab === 'notes' && (notes.length > 0
 				? h('div', { className: styles.stackMd },
@@ -580,7 +584,7 @@ export function PakkiQrReadPanel({ onNavigate }: PakkiQrReadPanelProps) {
 						h(PakkiNote, { note }),
 					)),
 				)
-				: h(PakkiResult, { type: 'empty', text: pakkiI18n.ts.noNotes })),
+				: h(PakkiResult, { type: 'empty', emptyIcon: 'notes', text: pakkiI18n.ts.noNotes })),
 
 			tab === 'all' && (rawList.length > 0
 				? h('div', { className: styles.stackSm },
@@ -620,7 +624,7 @@ export function PakkiQrReadPanel({ onNavigate }: PakkiQrReadPanelProps) {
 					rounded: true,
 					dataTestId: 'qr-raw-open-link',
 					onClick: handleOpenInspectedLink,
-				}, h('i', { className: 'ti ti-external-link', 'aria-hidden': true }), ' ', pakkiI18n.ts.openInNewTab),
+				}, h('i', { className: inspectedSafeLink.localPath ? 'ti ti-link' : 'ti ti-external-link', 'aria-hidden': true }), ' ', inspectedSafeLink.url.host),
 			),
 		),
 		),

@@ -3,6 +3,18 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+@use './pakki-glass' as glass;
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (background: color-mix(in srgb, black, transparent)) {
+	@media not (prefers-reduced-transparency: reduce) {
+		body[data-ui='pakki']:not([data-pakki-no-blur]) {
+			--pakki-popup-filter: saturate(145%) blur(22px);
+			--pakki-popup-tint: 76%;
+			--pakki-editor-tint: 83%;
+		}
+	}
+}
+
 html[data-ui='pakki'] {
 	overflow: hidden;
 	height: 100%;
@@ -18,6 +30,20 @@ html[data-pakki-suppress-select='true'] * {
 	user-select: none !important;
 	-webkit-user-select: none !important;
 	-webkit-touch-callout: none !important;
+}
+
+body[data-ui='pakki'][data-pakki-font='rcmd'] {
+	:is(h1, h2, [data-pakki-profile-part='name'], [data-pakki-user-description]),
+	._textAutoSpacing,
+	[data-pakki-chat-message] ._selectable,
+	[data-pakki-quick-composer-input],
+	[data-pakki-post-form] :is(textarea, [contenteditable]) {
+		font-family: var(--pakki-font-reading);
+	}
+
+	:is([data-pakki-profile-part='acct'], time) {
+		font-family: var(--pakki-font-body);
+	}
 }
 
 body[data-ui='pakki'] {
@@ -50,7 +76,7 @@ body[data-ui='pakki'] {
 	}
 
 	._popup {
-		background: var(--MI_THEME-popup);
+		@include glass.popup;
 		border: none;
 		border-radius: var(--pakki-radius-lg);
 		corner-shape: var(--pakki-corner);
@@ -203,10 +229,11 @@ body[data-ui='pakki'] {
 
 body[data-ui='pakki'][data-pakki-viewport='mobile'] {
 	--pakki-page-inline-gutter: 10px;
+	--MI-minBottomSpacing: var(--MI-minBottomSpacingMobile);
 
 	main:has([data-pakki-react-route] ._pageScrollableReversed) {
-		height: calc(100dvh - 74px - env(safe-area-inset-bottom, 0px));
-		min-height: calc(100dvh - 74px - env(safe-area-inset-bottom, 0px));
+		height: calc(100dvh - var(--pakki-dock-space) - 10px);
+		min-height: calc(100dvh - var(--pakki-dock-space) - 10px);
 		padding-bottom: 0;
 	}
 }
@@ -219,18 +246,6 @@ body[data-ui='pakki'][data-pakki-timeline-managed='true'] {
 	[data-pakki-timeline-page] > div > [data-sticky-container-header],
 	[data-pakki-timeline-page] > div > [data-sticky-container-footer] {
 		display: none;
-	}
-
-	[data-pakki-timeline-spacer] {
-		max-width: 100% !important;
-		padding: 0 !important;
-		--MI_SPACER-w: 100%;
-		--MI_SPACER-max: 0px;
-		--MI_SPACER-min: 0px;
-	}
-
-	&[data-pakki-viewport='mobile'] [data-pakki-timeline-spacer] {
-		padding: 0 10px !important;
 	}
 
 	[data-pakki-timeline-spacer] > div {

@@ -72,8 +72,10 @@ export function usePakkiPostFormDrafts(params: {
 		}
 	}, []);
 
+	const skipLocalDraft = instant || mock || updateMode || hasMentionOrSpecified || hasInitialContent || hasInitialNote;
+
 	const saveDraftNow = useCallback(() => {
-		if (instant || mock || updateMode) return;
+		if (skipLocalDraft) return;
 		const s = latestStateRef.current;
 		const draftsData = pakkiStorage.getJson<PakkiStoredDrafts>('drafts') ?? {};
 		draftsData[s.draftKey] = {
@@ -93,7 +95,7 @@ export function usePakkiPostFormDrafts(params: {
 			},
 		};
 		pakkiStorage.setJson('drafts', draftsData);
-	}, [instant, latestStateRef, mock, updateMode]);
+	}, [latestStateRef, skipLocalDraft]);
 
 	const flushDraftSave = useCallback(() => {
 		if (draftSaveTimerRef.current == null) return;
@@ -103,11 +105,11 @@ export function usePakkiPostFormDrafts(params: {
 
 	const deleteDraft = useCallback(() => {
 		cancelScheduledDraftSave();
-		if (updateMode) return;
+		if (skipLocalDraft) return;
 		const draftsData = pakkiStorage.getJson<PakkiStoredDrafts>('drafts') ?? {};
 		delete draftsData[latestStateRef.current.draftKey];
 		pakkiStorage.setJson('drafts', draftsData);
-	}, [cancelScheduledDraftSave, latestStateRef, updateMode]);
+	}, [cancelScheduledDraftSave, latestStateRef, skipLocalDraft]);
 
 	useEffect(() => {
 		if (!instant && !hasMentionOrSpecified && !hasInitialContent && !mock && !updateMode && !hasInitialNote) {
@@ -135,7 +137,7 @@ export function usePakkiPostFormDrafts(params: {
 	}, []);
 
 	useEffect(() => {
-		if (!canWatchDraftRef.current || instant || mock || updateMode || typeof window === 'undefined') {
+		if (!canWatchDraftRef.current || skipLocalDraft || typeof window === 'undefined') {
 			return undefined;
 		}
 		cancelScheduledDraftSave();
@@ -144,7 +146,7 @@ export function usePakkiPostFormDrafts(params: {
 			saveDraftNow();
 		}, DRAFT_SAVE_DEBOUNCE_MS);
 		return undefined;
-	}, [cancelScheduledDraftSave, instant, mock, saveDraftNow, updateMode, ...watchedDeps]);
+	}, [cancelScheduledDraftSave, saveDraftNow, skipLocalDraft, ...watchedDeps]);
 
 	useEffect(() => {
 		if (typeof window === 'undefined') return undefined;
@@ -170,7 +172,7 @@ export function usePakkiPostFormDrafts(params: {
 		setters.setLocalOnly(draft.localOnly ?? false);
 		setters.setFiles(draft.files ?? []);
 		setters.setHashtags(draft.hashtag ?? '');
-		if (draft.hashtag) setters.setWithHashtags(true);
+		setters.setWithHashtags(Boolean(draft.hashtag));
 		if (draft.poll) {
 			setters.setPoll({
 				choices: draft.poll.choices,
@@ -192,9 +194,11 @@ export function usePakkiPostFormDrafts(params: {
 		setters.setReplyTargetNote(draft.reply ?? null);
 		setters.setReactionAcceptance(draft.reactionAcceptance ?? null);
 		setters.setScheduledAt(draft.scheduledAt ?? null);
-		if (draft.channel) {
-			setters.setTargetChannel(draft.channel as unknown as NonNullable<PakkiPostFormProps['channel']>);
-		}
+		setters.setTargetChannel(
+			draft.channel
+				? (draft.channel as unknown as NonNullable<PakkiPostFormProps['channel']>)
+				: null,
+		);
 		setters.setServerDraftId(draft.id);
 	}, [setters]);
 

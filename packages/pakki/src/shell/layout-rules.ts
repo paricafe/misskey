@@ -3,7 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { PakkiBridgeActions, PakkiCommandItem, PakkiNavActionId, PakkiNavGroup, PakkiNavItem, PakkiPollDraft, PakkiViewportMode } from '../core/types.js';
+import type { PakkiBridgeActions, PakkiCommandItem, PakkiNavActionId, PakkiNavGroup, PakkiNavItem, PakkiPollDraft } from '../core/types.js';
+
+export { classifyViewport } from '../core/viewport.js';
 
 export const WIDE_ROUTE_PREFIXES = [
 	'/admin',
@@ -70,12 +72,6 @@ export function canPublishQuickNote(opts: {
 	if (opts.text.length > opts.maxLength) return false;
 	if (opts.poll != null && !isValidPollDraft(opts.poll)) return false;
 	return opts.text.trim().length > 0 || opts.filesCount > 0 || opts.poll != null;
-}
-
-export function classifyViewport(width: number, isSmartphoneDevice: boolean): PakkiViewportMode {
-	if (isSmartphoneDevice || width < 720) return 'mobile';
-	if (width < 1200) return 'compact';
-	return 'desktop';
 }
 
 export function isRouteActive(currentFullPath: string, targetPath: string, exact = false): boolean {

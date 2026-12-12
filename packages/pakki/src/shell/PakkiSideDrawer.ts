@@ -4,6 +4,7 @@
  */
 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { lang } from '@@/js/config.js';
 import { getPakkiCopy } from '../core/pakki-copy.js';
 import { i18n } from '../core/runtime.js';
 import { cx, Fragment, h } from './h.js';
@@ -189,6 +190,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 			h('div', { 'data-pakki-account-switcher': 'true' },
 				h('button', {
 					type: 'button',
+					'data-pakki-profile-self': currentUser.username,
 					className: cx(shellStyles.accountPill, mobileStyles.drawerAccountPill),
 					'aria-label': `${i18n.ts.account}: @${currentUser.username}`,
 					'aria-expanded': accountSwitcherOpen,
@@ -197,11 +199,12 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 				h('img', {
 					src: currentUser.avatarUrl,
 					alt: currentUser.name ?? currentUser.username,
+					'data-pakki-profile-part': 'avatar',
 					className: shellStyles.accountAvatar,
 				}),
 				h('div', { className: shellStyles.accountMeta },
-					h('span', { className: shellStyles.accountName }, currentUser.name && currentUser.name !== '' ? currentUser.name : currentUser.username),
-					h('span', { className: shellStyles.accountHandle }, `@${currentUser.username}`),
+					h('span', { className: shellStyles.accountName, 'data-pakki-profile-part': 'name' }, currentUser.name && currentUser.name !== '' ? currentUser.name : currentUser.username),
+					h('span', { className: shellStyles.accountHandle, 'data-pakki-profile-part': 'acct' }, `@${currentUser.username}`),
 				),
 				h('i', {
 					className: cx(
@@ -284,7 +287,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 					onClick: () => navigatePath(`/@${currentUser.username}/following`),
 				},
 				h('span', { className: mobileStyles.drawerStatNum }, String(currentUser.followingCount)),
-				h('span', { className: mobileStyles.drawerStatLabel }, i18n.ts.followingCount),
+				h('span', { className: mobileStyles.drawerStatLabel }, lang === 'zh-CN' ? i18n.ts.youFollowing : i18n.ts.following),
 				),
 				h('button', {
 					type: 'button',
@@ -292,7 +295,7 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 					onClick: () => navigatePath(`/@${currentUser.username}/followers`),
 				},
 				h('span', { className: mobileStyles.drawerStatNum }, String(currentUser.followersCount)),
-				h('span', { className: mobileStyles.drawerStatLabel }, i18n.ts.followersCount),
+				h('span', { className: mobileStyles.drawerStatLabel }, i18n.ts.followers),
 				),
 			),
 		)
@@ -347,9 +350,9 @@ export const PakkiSideDrawer = memo<PakkiSideDrawerProps>(({
 	h('button', {
 		type: 'button',
 		className: mobileStyles.popoverItem,
-		onClick: () => {
+		onClick: ev => {
 			onDismiss();
-			void actions.toggleDarkMode();
+			void actions.toggleDarkMode(ev.currentTarget);
 		},
 	},
 	h('i', { className: snapshot.darkMode ? 'ti ti-sun' : 'ti ti-moon' }),

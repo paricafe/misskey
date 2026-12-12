@@ -74,7 +74,7 @@
 .hubIcon {
 	width: 40px;
 	height: 40px;
-	border-radius: 10px;
+	border-radius: var(--pakki-radius-icon);
 	corner-shape: var(--pakki-corner);
 	display: inline-flex;
 	align-items: center;
@@ -253,8 +253,8 @@
 
 .replayProgressTrack {
 	height: 8px;
-	border-radius: 4px;
-	corner-shape: var(--pakki-corner);
+	border-radius: var(--pakki-radius-pill);
+	corner-shape: round;
 	background: rgba(128, 128, 128, 0.25);
 	overflow: hidden;
 }
@@ -314,7 +314,7 @@
 	text-decoration: none;
 	color: inherit;
 	font-size: 0.9rem;
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-md);
 	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-bg);
 	border: solid 0.5px var(--MI_THEME-divider);
@@ -393,7 +393,7 @@
 	place-items: center;
 	background: transparent;
 	border: solid 2px var(--MI_THEME-divider);
-	border-radius: 6px;
+	border-radius: var(--pakki-radius-xs);
 	corner-shape: var(--pakki-corner);
 	cursor: pointer;
 	padding: 0;
@@ -442,7 +442,7 @@
 	padding: 20px;
 	background: var(--MI_THEME-panel);
 	border: solid 1px var(--MI_THEME-divider);
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-lg);
 	corner-shape: var(--pakki-corner);
 }
 

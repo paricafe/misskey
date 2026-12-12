@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -342,6 +342,8 @@ export function PakkiPlayEditPage({ flashId }: PakkiPlayEditPageProps) {
 	const [loading, setLoading] = useState(Boolean(flashId));
 	const [error, setError] = useState<unknown>(null);
 	const [loadedFlash, setLoadedFlash] = useState<Misskey.entities.Flash | null>(null);
+	const [saving, setSaving] = useState(false);
+	const savingRef = useRef(false);
 	const [title, setTitle] = useState('New Play');
 	const [summary, setSummary] = useState('');
 	const [visibility, setVisibility] = useState<'public' | 'private'>('public');
@@ -396,22 +398,31 @@ export function PakkiPlayEditPage({ flashId }: PakkiPlayEditPageProps) {
 	};
 
 	const handleSave = async () => {
-		const payload = {
-			title,
-			summary,
-			permissions: [] as string[],
-			script,
-			visibility,
-		};
-		if (loadedFlash) {
-			await pakkiApiWithDialog('flash/update', {
-				flashId: loadedFlash.id,
-				...payload,
-			});
-		} else {
-			const created = await pakkiApiWithDialog<Misskey.entities.Flash>('flash/create', payload);
-			setLoadedFlash(created);
-			bridge?.actions.navigate(`/play/${created.id}/edit`);
+		if (savingRef.current) return;
+		savingRef.current = true;
+		setSaving(true);
+		try {
+			const flashPermissions = (loadedFlash as (Misskey.entities.Flash & { permissions?: string[] }) | null)?.permissions;
+			const payload = {
+				title,
+				summary,
+				permissions: Array.isArray(flashPermissions) ? [...flashPermissions] : ([] as string[]),
+				script,
+				visibility,
+			};
+			if (loadedFlash) {
+				await pakkiApiWithDialog('flash/update', {
+					flashId: loadedFlash.id,
+					...payload,
+				});
+			} else {
+				const created = await pakkiApiWithDialog<Misskey.entities.Flash>('flash/create', payload);
+				setLoadedFlash(created);
+				bridge?.actions.navigate(`/play/${created.id}/edit`);
+			}
+		} finally {
+			savingRef.current = false;
+			setSaving(false);
 		}
 	};
 
@@ -443,6 +454,8 @@ export function PakkiPlayEditPage({ flashId }: PakkiPlayEditPageProps) {
 			h('div', { className: styles.footerInner },
 				h(PakkiButton, {
 					primary: true,
+					disabled: saving,
+					wait: saving,
 					onClick: () => { void handleSave(); },
 				}, h('i', { className: 'ti ti-check', 'aria-hidden': true }), ' ', pakkiI18n.ts.save),
 				h(PakkiButton, {

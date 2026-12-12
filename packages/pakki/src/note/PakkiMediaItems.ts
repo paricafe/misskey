@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { pakkiI18n } from '../core/runtime.js';
 import { usePakkiMfmContext } from '../mfm/mfm-context.js';
 import { pakkiContextMenu, pakkiPopupMenu } from '../overlays/PakkiOverlayHost.js';
+import { PakkiSystemIcon } from '../overlays/PakkiSystemIcon.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiImgWithBlurhash } from './PakkiBlurhash.js';
 import {
@@ -88,13 +89,15 @@ export function PakkiMediaImage({
 }: PakkiMediaImageProps) {
 	const noteCtx = usePakkiNoteContext();
 	const mfmCtx = usePakkiMfmContext();
-	const [hide, setHideState] = useState(() => shouldHidePakkiFileByDefault(image, noteCtx));
+	const defaultHide = shouldHidePakkiFileByDefault(image, noteCtx);
+	const [hide, setHideState] = useState(defaultHide);
+	const onRevealedChangeRef = useRef(onRevealedChange);
+	onRevealedChangeRef.current = onRevealedChange;
 
-	useEffect(() => {
-		const nextHide = shouldHidePakkiFileByDefault(image, noteCtx);
-		setHideState(nextHide);
-		onRevealedChange?.(image.id, !nextHide);
-	}, [image, noteCtx, onRevealedChange]);
+	useLayoutEffect(() => {
+		setHideState(defaultHide);
+		onRevealedChangeRef.current?.(image.id, !defaultHide);
+	}, [defaultHide, image.id]);
 
 	const setHide = useCallback((value: boolean) => {
 		setHideState(value);
@@ -118,6 +121,7 @@ export function PakkiMediaImage({
 			return;
 		}
 		if (hide) {
+			ev.preventDefault();
 			ev.stopPropagation();
 			if (!(await canRevealPakkiFile(image, noteCtx))) {
 				return;
@@ -147,21 +151,23 @@ export function PakkiMediaImage({
 	}, [resolveMenu]);
 
 	let innerImage;
-	if (enableHqPlaceholder) {
+	if (enableHqPlaceholder || image.isSensitive) {
 		innerImage = h(PakkiImgWithBlurhash, {
 			hash: image.blurhash,
-			src: dataSaverMedia && hide ? null : url,
+			src: hide && (dataSaverMedia || !enableHqPlaceholder) ? null : url,
 			forceBlurhash: hide,
+			sensitive: image.isSensitive,
+			solidPlaceholder: !enableHqPlaceholder,
 			cover: hide || cover,
 			alt: image.comment || image.name,
 			title: image.comment || image.name,
 			width: image.properties.width,
 			height: image.properties.height,
-			style: hide ? { filter: 'brightness(0.7)' } : undefined,
+			style: hide && !image.isSensitive ? { filter: 'brightness(0.7)' } : undefined,
 			className: styles.imageEl,
 			marker,
 		});
-	} else if (dataSaverMedia || hide) {
+	} else if (hide) {
 		const intrinsicRatio = image.properties.width && image.properties.height
 			? `${image.properties.width} / ${image.properties.height}`
 			: undefined;
@@ -186,6 +192,7 @@ export function PakkiMediaImage({
 	}
 
 	return h('div', {
+		'data-pakki-lightbox-source': !hide && marker ? image.id : undefined,
 		className: cx(
 			hide ? styles.imageHidden : styles.imageVisible,
 			image.isSensitive && highlightSensitive && styles.sensitiveBorder,
@@ -268,9 +275,14 @@ export function PakkiMediaVideo({
 	onRevealedChange,
 }: PakkiMediaVideoProps) {
 	const noteCtx = usePakkiNoteContext();
-	const [hide, setHideState] = useState(() => shouldHidePakkiFileByDefault(video, noteCtx));
+	const defaultHide = shouldHidePakkiFileByDefault(video, noteCtx);
+	const [hide, setHideState] = useState(defaultHide);
 	const dataSaverMedia = noteCtx?.dataSaverMedia ?? false;
 	const highlightSensitive = noteCtx?.highlightSensitiveMedia ?? false;
+
+	useEffect(() => {
+		setHideState(defaultHide);
+	}, [defaultHide, video.id]);
 
 	const setHide = useCallback((value: boolean) => {
 		setHideState(value);
@@ -497,7 +509,7 @@ export function PakkiMediaBanner({ media }: PakkiMediaBannerProps) {
 				className: styles.bannerSensitive,
 				onClick: (ev: ReactMouseEvent<HTMLDivElement>) => { void reveal(ev); },
 			},
-			h('span', { style: { fontSize: '1.6em' } }, h('i', { className: 'ti ti-alert-triangle' })),
+			h('span', { style: { fontSize: '1.6em' } }, h(PakkiSystemIcon, { type: 'warn', inline: true })),
 			h('b', null, pakkiI18n.ts.sensitive),
 			h('span', null, pakkiI18n.ts.clickToShow),
 			)

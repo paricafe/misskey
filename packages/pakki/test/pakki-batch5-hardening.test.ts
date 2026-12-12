@@ -179,7 +179,6 @@ function createSettingsBridge(overrides: Partial<PakkiSettingsHostBridge> = {}):
 		isPakkiUi: true,
 		isSafeMode: false,
 		langs: [['zh-CN', '简体中文']],
-		navbarItems: {},
 		loadSettingsSearchIndex: async () => [],
 		loadAdminSearchIndex: async () => [],
 		suggestReload: vi.fn(),
@@ -203,8 +202,6 @@ function createSettingsBridge(overrides: Partial<PakkiSettingsHostBridge> = {}):
 		},
 		downloadEmojiIndex: vi.fn(async () => {}),
 		removeEmojiIndex: vi.fn(async () => {}),
-		resetAllTips: vi.fn(),
-		hideAllTips: vi.fn(),
 		triggerTestNotification: vi.fn(),
 		accounts: {
 			listStored: async () => [],

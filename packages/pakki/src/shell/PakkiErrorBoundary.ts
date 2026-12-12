@@ -5,6 +5,7 @@
 
 import { Component } from 'react';
 import { pakkiI18n } from '../core/runtime.js';
+import { PakkiSystemIcon } from '../overlays/PakkiSystemIcon.js';
 import { h } from './h.js';
 import componentStyles from './pakki-components.module.scss';
 import type { ErrorInfo, ReactNode } from 'react';
@@ -64,7 +65,7 @@ export class PakkiErrorBoundary extends Component<PakkiErrorBoundaryProps, Pakki
 			'data-pakki-error-boundary': this.props.label ?? 'route',
 		},
 		h('div', { className: componentStyles.errorIconWrap },
-			h('i', { className: 'ti ti-alert-triangle' }),
+			h(PakkiSystemIcon, { type: 'error', inline: true }),
 		),
 		h('div', { className: componentStyles.errorTitle }, pakkiI18n.ts.somethingHappened),
 		h('div', { className: componentStyles.errorDetail }, this.state.error.message || pakkiI18n.ts.error),

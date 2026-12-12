@@ -1,0 +1,11 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+@mixin popup($color: var(--MI_THEME-popup), $tint: var(--pakki-popup-tint, 100%)) {
+	background: $color;
+	background: color-mix(in srgb, #{$color} #{$tint}, transparent);
+	-webkit-backdrop-filter: var(--pakki-popup-filter, none);
+	backdrop-filter: var(--pakki-popup-filter, none);
+}

@@ -16,10 +16,13 @@ import {
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { getPakkiAppearNote } from '../../note/pakki-note-actions.js';
+import { handleExternalLinkClick } from '../../overlays/PakkiExternalLink.js';
+import { PakkiSystemIcon } from '../../overlays/PakkiSystemIcon.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
+import { usePakkiNoteMotion } from '../../ui/pakki-note-motion.js';
 import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
 import { usePakkiPageMetadata } from '../shared/route-url.js';
@@ -137,6 +140,7 @@ function PakkiNotePageInner({
 
 	const liveNote = usePakkiNote(noteId, fetchedNote ?? undefined) ?? fetchedNote;
 	const note = deleted ? null : liveNote;
+	const pageRef = usePakkiNoteMotion(noteId, note, !mock && !deleted, snapshot?.animation !== false);
 
 	const requestGenRef = useRef(0);
 	const mountedRef = useRef(true);
@@ -384,14 +388,15 @@ function PakkiNotePageInner({
 							className: styles.remoteCaution,
 							'data-pakki-remote-caution': 'true',
 						},
-						h('i', { className: 'ti ti-alert-triangle', style: { marginRight: '8px' } }),
+						h(PakkiSystemIcon, { type: 'warn', inline: true, style: { marginRight: '8px' } }),
 						pakkiI18n.ts.remoteUserCaution,
 						remoteHref && h('a', {
-							className: styles.remoteCautionLink,
+							className: cx(styles.remoteCautionLink, '_pakkiExternalLink'),
 							href: remoteHref,
-							rel: 'nofollow noopener',
+							onClick: handleExternalLinkClick,
+							rel: 'nofollow noopener noreferrer',
 							target: '_blank',
-						}, pakkiI18n.ts.showOnRemote),
+						}, pakkiI18n.ts.showOnRemote, ' ', h('i', { className: 'ti ti-external-link', 'aria-hidden': true })),
 						),
 						h(PakkiNoteDetailed, {
 							note,
@@ -469,6 +474,7 @@ function PakkiNotePageInner({
 		style,
 	},
 	h('div', {
+		ref: pageRef,
 		className: cx('_spacer', styles.spacer),
 		'data-pakki-note-page': noteId,
 	}, renderBody()),

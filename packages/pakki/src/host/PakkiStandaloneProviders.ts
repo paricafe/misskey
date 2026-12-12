@@ -17,6 +17,7 @@ import type { PakkiPostFormRuntime } from '@/composer/composer-context.js';
 import { PakkiPostFormDialog } from '@/composer/PakkiPostFormDialog.js';
 import { PakkiPostFormProvider } from '@/composer/composer-context.js';
 import { copyPakkiClipboardText } from '@/core/runtime.js';
+import { sanitizeNavigationUrl } from '@/runtime/safe-url.js';
 import { PakkiSettingsProvider } from '@/core/settings-context.js';
 import { PakkiDriveProvider, emitPakkiDriveEvent } from '@/drive/PakkiDriveProvider.js';
 import { selectUser } from '@/drive/drive-launchers.js';
@@ -53,8 +54,8 @@ import {
 	getPref,
 	getStoreVal,
 	setStoreVal,
-	subscribeAnyPref,
-	subscribeAnyStore,
+	subscribePref,
+	subscribeStoreKey,
 } from '@/runtime/preferences.js';
 import { navigateTo, subscribeRoute } from '@/runtime/router.js';
 import {
@@ -65,7 +66,6 @@ import {
 	incNotesCount,
 	subscribeSession,
 } from '@/runtime/session.js';
-import { closeTip, getTipsState, hideAllTips, subscribeTips } from '@/runtime/tips.js';
 import { createStandalonePakkiSettingsBridge } from '@/host/create-settings-bridge.js';
 import {
 	addToEmojiPalette,
@@ -87,8 +87,149 @@ import {
 
 const MAX_CW_TEXT_LENGTH = 100;
 
-export function PakkiStandaloneProviders({ children }: { children?: ReactNode }) {
+type PakkiSliceSubscriptionSpec = {
+	prefs?: readonly string[];
+	storeKeys?: readonly string[];
+	session?: boolean;
+	i18n?: boolean;
+};
+
+const EMOJI_SLICE_SPEC: PakkiSliceSubscriptionSpec = {
+	session: true,
+	prefs: [
+		'emojiPalettes',
+		'emojiPaletteForMain',
+		'emojiPaletteForReaction',
+		'emojiPalette',
+		'emojiPickerScale',
+		'emojiPickerWidth',
+		'emojiPickerHeight',
+		'emojiPickerStyle',
+		'animation',
+		'experimental.enableHapticFeedback',
+	],
+	storeKeys: ['recentlyUsedEmojis', 'additionalUnicodeEmojiIndexes'],
+};
+
+const MFM_SLICE_SPEC: PakkiSliceSubscriptionSpec = {
+	session: true,
+	prefs: [
+		'dataSaver',
+		'mutingEmojis',
+		'advancedMfm',
+		'animatedMfm',
+		'emojiStyle',
+		'disableShowingAnimatedImages',
+	],
+};
+
+const DRIVE_SLICE_SPEC: PakkiSliceSubscriptionSpec = {
+	session: true,
+	prefs: [
+		'uploadFolder',
+		'keepOriginalFilename',
+		'defaultImageCompressionLevel',
+		'defaultVideoCompressionLevel',
+		'watermarkPresets',
+		'defaultWatermarkPresetId',
+		'imageFramePresets',
+	],
+};
+
+const NOTE_SLICE_SPEC: PakkiSliceSubscriptionSpec = {
+	session: true,
+	i18n: true,
+	prefs: [
+		'dataSaver',
+		'mediaListWithOneImageAppearance',
+		'rememberNoteVisibility',
+		'defaultNoteVisibility',
+		'defaultNoteLocalOnly',
+		'nsfw',
+		'confirmWhenRevealingSensitiveMedia',
+		'highlightSensitiveMedia',
+		'autoplayEmbededPlayerOfUrlPreview',
+		'enableHighQualityImagePlaceholders',
+		'loadRawImages',
+		'disableShowingAnimatedImages',
+		'imageNewTab',
+		'showMediaListByGridInWideArea',
+		'useStickyIcons',
+		'noteClickToOpen',
+		'showDetailTimeWhenHover',
+		'disableReactionsViewer',
+		'showAvailableReactionsFirstInNote',
+		'reactionsDisplaySize',
+		'limitWidthOfReaction',
+		'confirmOnReact',
+		'showReactionsCount',
+		'enableFallbackReactButton',
+		'defaultLike',
+		'showClipButtonInNoteFooter',
+		'enableTranslateButton',
+		'showSoftWordMutedWord',
+		'collapseNotesRepliedTo',
+		'collapseEverything',
+		'alwaysCollapseRenotes',
+		'collapseRenotes',
+		'useReactionPickerForContextMenu',
+		'useNativeUiForVideoAudioPlayer',
+		'devMode',
+		'showNoteActionsOnlyHover',
+		'skipNoteRender',
+		'animation',
+	],
+	storeKeys: ['visibility', 'localOnly', 'like'],
+};
+
+const COMPOSER_SLICE_SPEC: PakkiSliceSubscriptionSpec = {
+	session: true,
+	prefs: [
+		'rememberNoteVisibility',
+		'defaultNoteVisibility',
+		'defaultNoteLocalOnly',
+		'keepCw',
+		'renderEmojiInPostForm',
+		'emojiAutoSpacing',
+		'enableUndoClearPostForm',
+		'enableQuickAddMfmFunction',
+		'devMode',
+		'keepOriginalFilename',
+		'uploadFolder',
+	],
+	storeKeys: ['visibility', 'localOnly', 'showPreview'],
+};
+
+function usePakkiSliceVersion(spec: PakkiSliceSubscriptionSpec): number {
 	const [version, setVersion] = useState(0);
+
+	useEffect(() => {
+		const bump = () => setVersion((prev) => prev + 1);
+		const unsubs: Array<() => void> = [];
+		if (spec.session) unsubs.push(subscribeSession(bump));
+		if (spec.i18n) unsubs.push(subscribeI18n(bump));
+		for (const prefKey of spec.prefs ?? []) {
+			unsubs.push(subscribePref(prefKey, bump));
+		}
+		for (const storeKey of spec.storeKeys ?? []) {
+			unsubs.push(subscribeStoreKey(storeKey, bump));
+		}
+		return () => {
+			for (const unsub of unsubs) {
+				unsub();
+			}
+		};
+	}, [spec]);
+
+	return version;
+}
+
+export function PakkiStandaloneProviders({ children }: { children?: ReactNode }) {
+	const emojiVersion = usePakkiSliceVersion(EMOJI_SLICE_SPEC);
+	const mfmVersion = usePakkiSliceVersion(MFM_SLICE_SPEC);
+	const driveVersion = usePakkiSliceVersion(DRIVE_SLICE_SPEC);
+	const noteVersion = usePakkiSliceVersion(NOTE_SLICE_SPEC);
+	const composerVersion = usePakkiSliceVersion(COMPOSER_SLICE_SPEC);
 	const suppressHostDriveEchoRef = useRef(false);
 	const settingsHandle = useMemo(() => createStandalonePakkiSettingsBridge(), []);
 
@@ -128,24 +269,8 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 		};
 	}, []);
 
-	useEffect(() => {
-		const bump = () => setVersion((prev) => prev + 1);
-		const uSession = subscribeSession(bump);
-		const uPref = subscribeAnyPref(bump);
-		const uStore = subscribeAnyStore(bump);
-		const uTips = subscribeTips(bump);
-		const uI18n = subscribeI18n(bump);
-		return () => {
-			uSession();
-			uPref();
-			uStore();
-			uTips();
-			uI18n();
-		};
-	}, []);
-
 	const emojiRuntimeValue = useMemo<PakkiEmojiPickerRuntime>(() => {
-		void version;
+		void emojiVersion;
 		const account = getAccount();
 		const palettes = getPref('emojiPalettes');
 		const mainPaletteId = getPref('emojiPaletteForMain');
@@ -183,14 +308,14 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 				: null,
 			onNavigateSettings: (path) => navigateTo(path),
 		};
-	}, [version]);
+	}, [emojiVersion]);
 
 	useEffect(() => {
 		setPakkiEmojiPickerRuntime(emojiRuntimeValue, { replace: true });
 	}, [emojiRuntimeValue]);
 
 	const mfmValue = useMemo<PakkiMfmContextValue>(() => {
-		void version;
+		void mfmVersion;
 		const account = getAccount();
 		const inst = getInstance();
 		const dataSaver = getPref('dataSaver');
@@ -239,7 +364,10 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 			fetchRemoteInstance: fetchRemoteInstanceCached,
 			onNavigate: (path: string, behavior?: PakkiMfmNavigationBehavior) => {
 				if (behavior === 'browser') {
-					window.location.href = path;
+					const safeHref = sanitizeNavigationUrl(path, typeof window !== 'undefined' ? window.location.origin : undefined);
+					if (safeHref) {
+						window.location.href = safeHref;
+					}
 					return;
 				}
 				if (behavior === 'window') {
@@ -253,10 +381,10 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 			},
 			subscribeRouteChange: subscribeRoute,
 		};
-	}, [version]);
+	}, [mfmVersion]);
 
 	const driveValue = useMemo<PakkiDriveContextValue>(() => {
-		void version;
+		void driveVersion;
 		return {
 			currentUser: getAccount(),
 			instance: getInstance(),
@@ -312,10 +440,10 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 				}
 			},
 		};
-	}, [version]);
+	}, [driveVersion]);
 
 	const noteValue = useMemo<PakkiNoteContextValue>(() => {
-		void version;
+		void noteVersion;
 		const account = getAccount();
 		const inst = getInstance();
 		const dataSaver = getPref('dataSaver');
@@ -335,7 +463,6 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 			dataSaverUrlPreviewThumbnail: dataSaver.urlPreviewThumbnail,
 			disableUrlPreview: dataSaver.disableUrlPreview,
 			enableUrlPreview: inst.enableUrlPreview,
-			expandUrlPreviewAutomatically: getPref('expandUrlPreviewAutomatically'),
 			autoplayEmbededPlayerOfUrlPreview: getPref('autoplayEmbededPlayerOfUrlPreview'),
 			enableHighQualityImagePlaceholders: getPref('enableHighQualityImagePlaceholders'),
 			loadRawImages: getPref('loadRawImages'),
@@ -480,14 +607,13 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 			},
 			subscribeRouteChange: subscribeRoute,
 		};
-	}, [version]);
+	}, [noteVersion]);
 
 	const composerValue = useMemo<Partial<PakkiPostFormRuntime>>(() => {
-		void version;
+		void composerVersion;
 		const rememberVis = getPref('rememberNoteVisibility');
 		const defaultVisibility = rememberVis ? getStoreVal('visibility') : getPref('defaultNoteVisibility');
 		const defaultLocalOnly = rememberVis ? getStoreVal('localOnly') : getPref('defaultNoteLocalOnly');
-		const tips = getTipsState();
 
 		return {
 			currentUser: getAccount(),
@@ -507,12 +633,6 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 			showPreviewDefault: getStoreVal('showPreview'),
 			keepOriginalFilename: getPref('keepOriginalFilename'),
 			uploadFolder: getPref('uploadFolder'),
-			tips: {
-				postForm: tips.postForm !== false,
-				postFormUploader: tips.postFormUploader !== false,
-			},
-			onCloseTip: (key) => closeTip(key),
-			onHideAllTips: () => hideAllTips(),
 			onSelectUser: async (opts) => await selectUser(opts),
 			onPosted: (note: Misskey.entities.Note) => {
 				incNotesCount();
@@ -522,7 +642,7 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 				emitGlobalEvent('noteUpdated', note);
 			},
 		};
-	}, [version]);
+	}, [composerVersion]);
 
 	return createElement(
 		PakkiSettingsProvider,

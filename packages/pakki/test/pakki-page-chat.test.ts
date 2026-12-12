@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { createMockDriveFile } from './drive-file-fixture.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -13,10 +14,11 @@ import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { matchPakkiReactRoute } from '../src/core/route-registry.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
 import { resetPakkiDriveLaunchersForTest } from '../src/drive/index.js';
-import { resetPakkiEmojiPickerRuntimeForTest, resetPakkiEmojiPickersForTest, setPakkiEmojiPickerRuntime } from '../src/emoji/index.js';
+import { pakkiReactionPicker, resetPakkiEmojiPickerRuntimeForTest, resetPakkiEmojiPickersForTest, setPakkiEmojiPickerRuntime } from '../src/emoji/index.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
 import { PakkiNoteProvider } from '../src/note/index.js';
 import { PakkiOverlayHost, clearPakkiOverlaysForTest } from '../src/overlays/PakkiOverlayHost.js';
+import { getPakkiPopupOrigin } from '../src/overlays/popup-anchor.js';
 import {
 	PakkiChatListPage,
 	PakkiChatMessageItem,
@@ -34,7 +36,7 @@ import {
 	writeChatDraft,
 } from '../src/pages/chat/index.js';
 import { createTestPakkiI18n } from './test-i18n.js';
-import type { PakkiAttachedFile, PakkiBridge, PakkiBridgeActions, PakkiGlobalEventMap, PakkiSnapshot } from '../src/core/types.js';
+import type { PakkiBridge, PakkiBridgeActions, PakkiGlobalEventMap, PakkiSnapshot } from '../src/core/types.js';
 import type { PakkiApiRuntime, PakkiChannelConnection } from '../src/core/api-client.js';
 import type * as Misskey from 'misskey-js';
 import type { Root } from 'react-dom/client';
@@ -160,11 +162,72 @@ function makeTestBridge(
 		dispose: vi.fn(),
 	};
 
-	const switchViewer = (id: string) => {
-		snapshot = { ...snapshot, user: { ...snapshot.user!, id } };
+	return { bridge, actions, navigate };
+}
+
+function makeStandaloneChurnBridge(
+	snapshotOverrides: Partial<PakkiSnapshot> = {},
+	actionOverrides: Partial<PakkiBridgeActions> = {},
+) {
+	let snapshot = makeSnapshot(snapshotOverrides);
+	const listeners = new Set<() => void>();
+	const globalListeners = new Map<keyof PakkiGlobalEventMap, Set<(payload: never) => void>>();
+
+	const emitSnapshotChurn = (mutate?: (current: PakkiSnapshot) => PakkiSnapshot) => {
+		const base = mutate ? mutate(snapshot) : snapshot;
+		snapshot = {
+			...base,
+			user: base.user ? { ...base.user } : null,
+		};
 		for (const listener of [...listeners]) listener();
 	};
-	return { bridge, actions, navigate, switchViewer };
+
+	const navigate = vi.fn((path: string) => {
+		emitSnapshotChurn((prev) => ({ ...prev, fullPath: path }));
+	});
+
+	const subscribeGlobalEvent = vi.fn(<K extends keyof PakkiGlobalEventMap>(
+		event: K,
+		listener: (payload: PakkiGlobalEventMap[K]) => void,
+	) => {
+		let set = globalListeners.get(event);
+		if (!set) { set = new Set(); globalListeners.set(event, set); }
+		set.add(listener as (payload: never) => void);
+		return () => { set?.delete(listener as (payload: never) => void); };
+	});
+
+	const actions = {
+		navigate,
+		goBack: vi.fn(),
+		openSignin: vi.fn(async () => {}),
+		setPageMetadata: vi.fn(() => {
+			emitSnapshotChurn();
+		}),
+		markChatMessagesReadLocally: vi.fn(() => {
+			emitSnapshotChurn((prev) => ({
+				...prev,
+				user: prev.user ? { ...prev.user, hasUnreadChatMessages: false } : null,
+			}));
+		}),
+		refreshCurrentAccount: vi.fn(async () => {}),
+		playSfx: vi.fn(),
+		subscribeGlobalEvent,
+		...actionOverrides,
+	} as unknown as PakkiBridgeActions;
+
+	const bridge: PakkiBridge = {
+		subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
+		getSnapshot: () => snapshot,
+		actions,
+		dispose: vi.fn(),
+	};
+
+	return {
+		bridge,
+		actions,
+		switchViewer: (id: string) => emitSnapshotChurn((prev) => ({ ...prev, user: { ...prev.user!, id } })),
+		emitUnrelatedSnapshotUpdate: () => emitSnapshotChurn((prev) => ({ ...prev, darkMode: !prev.darkMode })),
+	};
 }
 
 function withProviders(node: React.ReactElement, bridge?: PakkiBridge): React.ReactElement {
@@ -489,7 +552,101 @@ describe('PakkiChatListPage', () => {
 		expect(markReadBtn).not.toBeNull();
 		await act(async () => { markReadBtn?.click(); });
 		await flushMicrotasks();
-		expect(actions.markChatMessagesReadLocally).toHaveBeenCalled();
+		expect(actions.markChatMessagesReadLocally).toHaveBeenCalledTimes(1);
+		expect(el.querySelector('[data-unread="true"]')).toBeNull();
+		expect(isFederatedDmRead('me-1', directNote.userId, directNote.createdAt)).toBe(true);
+	});
+
+	it('keeps the badge and messages unread on failure and lets the viewer retry once', async () => {
+		const pending = Promise.withResolvers<void>();
+		const retry = Promise.withResolvers<void>();
+		const readAll = vi.fn().mockReturnValueOnce(pending.promise).mockReturnValueOnce(retry.promise);
+		const note = makeDirectNote();
+		makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'chat/read-all') return readAll();
+			if (endpoint === 'chat/history' && !params?.room) return [makeChatMessage()];
+			if (endpoint === 'notes/direct-messages') return [note];
+			return [];
+		});
+		const { bridge, actions } = makeStandaloneChurnBridge({ user: { ...makeSnapshot().user!, hasUnreadChatMessages: true } });
+		const el = mount(withProviders(createElement(PakkiChatListPage), bridge));
+		const button = () => el.querySelector<HTMLButtonElement>('[data-testid="chat-mark-all-read-btn"]');
+		expect(button()?.disabled).toBe(true);
+		await flushMicrotasks();
+		expect(bridge.getSnapshot().user?.hasUnreadChatMessages).toBe(true);
+		await act(async () => { button()!.click(); button()!.click(); });
+		expect(readAll).toHaveBeenCalledTimes(1);
+		expect(button()?.disabled).toBe(true);
+		expect(el.querySelectorAll('[data-unread="true"]')).toHaveLength(2);
+		await act(async () => pending.reject(new Error('API error 500')));
+		expect(el.querySelector('[role="alert"]')?.textContent).toContain('API error 500');
+		expect(window.document.body.textContent).not.toContain('Done');
+		expect(button()?.disabled).toBe(false);
+		expect(actions.markChatMessagesReadLocally).not.toHaveBeenCalled();
+		expect(actions.refreshCurrentAccount).not.toHaveBeenCalled();
+		expect(el.querySelectorAll('[data-unread="true"]')).toHaveLength(2);
+		expect(isFederatedDmRead('me-1', note.userId, note.createdAt)).toBe(false);
+		await act(async () => button()!.click());
+		expect(readAll).toHaveBeenCalledTimes(2);
+		expect(el.querySelector('[role="alert"]')).toBeNull();
+		expect(button()?.disabled).toBe(true);
+		await act(async () => retry.resolve());
+		expect(bridge.getSnapshot().user?.hasUnreadChatMessages).toBe(false);
+		expect(el.querySelector('[data-unread="true"]')).toBeNull();
+		expect(button()).toBeNull();
+		expect(window.document.body.textContent).toContain('Done');
+	});
+
+	it('only marks entries present at click time, preserving newer local and group messages plus invitations', async () => {
+		const pending = Promise.withResolvers<void>();
+		const group = makeDirectNote({ visibleUserIds: ['me-1', 'u-alice', 'u-remote'] });
+		const { channels } = makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'chat/read-all') return pending.promise;
+			if (endpoint === 'chat/history') return params?.room ? [makeChatMessage({ id: 'room-msg', toRoomId: 'room-1', toRoom: makeRoom() })] : [makeChatMessage()];
+			if (endpoint === 'notes/direct-messages') return [group];
+			if (endpoint === 'users/show') return [makeUserDetailed()];
+			return [];
+		});
+		const { bridge, actions } = makeStandaloneChurnBridge({ user: { ...makeSnapshot().user!, hasUnreadChatMessages: true } });
+		const el = mount(withProviders(createElement(PakkiChatListPage), bridge));
+		await flushMicrotasks();
+		expect(el.querySelectorAll('[data-unread="true"]')).toHaveLength(3);
+		await act(async () => el.querySelector<HTMLButtonElement>('[data-testid="chat-mark-all-read-btn"]')!.click());
+		const main = channels.find(c => c.channel === 'main')!;
+		const newer = '2026-03-15T13:00:00.000Z';
+		await act(async () => {
+			main.emit('newChatMessage', makeChatMessage({ id: 'cm-new', createdAt: newer }));
+			main.emit('mention', { ...group, id: 'note-new', createdAt: newer });
+			main.emit('chatRoomInvitationReceived', { id: 'invite', roomId: 'room-2', room: makeRoom({ id: 'room-2', name: 'Pending invitation' }) });
+		});
+		await act(async () => pending.resolve());
+		expect(actions.markChatMessagesReadLocally).not.toHaveBeenCalled();
+		expect(bridge.getSnapshot().user?.hasUnreadChatMessages).toBe(true);
+		expect(el.textContent).toContain('Pending invitation');
+		expect(el.querySelector('[data-pakki-chat-history-item="room:room-1"]')?.getAttribute('data-unread')).toBe('false');
+		expect(el.querySelectorAll('[data-unread="true"]')).toHaveLength(2);
+		expect(isFederatedDmRead('me-1', 'group:u-alice,u-remote', group.createdAt)).toBe(true);
+		expect(isFederatedDmRead('me-1', 'group:u-alice,u-remote', newer)).toBe(false);
+	});
+
+	it('ignores an old read-all response after switching accounts', async () => {
+		const pending = Promise.withResolvers<void>();
+		makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'chat/read-all') return pending.promise;
+			if (endpoint === 'chat/history' && !params?.room) return [makeChatMessage()];
+			return [];
+		});
+		const { bridge, actions, switchViewer } = makeStandaloneChurnBridge();
+		const el = mount(withProviders(createElement(PakkiChatListPage), bridge));
+		await flushMicrotasks();
+		const button = () => el.querySelector<HTMLButtonElement>('[data-testid="chat-mark-all-read-btn"]');
+		await act(async () => button()!.click());
+		await act(async () => switchViewer('me-2'));
+		await act(async () => pending.resolve());
+		expect(button()?.disabled).toBe(false);
+		expect(actions.markChatMessagesReadLocally).not.toHaveBeenCalled();
+		expect(window.document.querySelector('[role="status"]')).toBeNull();
+		expect(el.querySelector('[data-unread="true"]')).not.toBeNull();
 	});
 
 	it('handles pickUserWithOptions start DM, create room modal, invitations join, and room tabs', async () => {
@@ -601,8 +758,8 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 	it('keeps drafts and attachments separate when switching accounts in an open direct group', async () => {
 		const peers = [makeUserDetailed({ id: 'c' }), makeUserDetailed({ id: 'd' })];
 		makeApiRuntime(async (endpoint) => endpoint === 'users/show' ? peers : []);
-		const file = { id: 'file-1', name: 'private.png', type: 'image/png', url: TINY_IMG, thumbnailUrl: TINY_IMG, isSensitive: false, comment: null };
-		const { bridge, switchViewer } = makeTestBridge({}, { pickDriveFiles: async () => [file] });
+		const file = createMockDriveFile({ id: 'file-1', name: 'private.png', type: 'image/png', url: TINY_IMG, thumbnailUrl: TINY_IMG, isSensitive: false, comment: null });
+		const { bridge, switchViewer } = makeStandaloneChurnBridge({}, { pickDriveFiles: async () => [file] });
 		const el = mount(withProviders(createElement(PakkiChatRoomPage, { participants: 'd,c' }), bridge));
 		const input = () => el.querySelector<HTMLTextAreaElement>('[data-testid="chat-composer-textarea"]')!;
 		const attachment = () => el.querySelector('[data-testid="chat-attached-file"]');
@@ -624,14 +781,14 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 	it('ignores an attachment picked for the previous account while the same room is open', async () => {
 		const room = makeRoom();
 		makeApiRuntime(async (endpoint) => endpoint === 'chat/rooms/show' ? room : []);
-		const pick = Promise.withResolvers<PakkiAttachedFile[]>();
-		const { bridge, switchViewer } = makeTestBridge({}, { pickDriveFiles: () => pick.promise });
+		const pick = Promise.withResolvers<Misskey.entities.DriveFile[]>();
+		const { bridge, switchViewer } = makeStandaloneChurnBridge({}, { pickDriveFiles: () => pick.promise });
 		const el = mount(withProviders(createElement(PakkiChatRoomPage, { roomId: room.id }), bridge));
 		await flushMicrotasks();
 		await act(async () => { el.querySelector<HTMLButtonElement>('[data-testid="chat-drive-button"]')!.click(); });
 		await act(async () => { switchViewer('me-2'); });
 		await act(async () => {
-			pick.resolve([{ id: 'private', name: 'private.png', type: 'image/png', url: TINY_IMG, thumbnailUrl: TINY_IMG, isSensitive: false, comment: null }]);
+			pick.resolve([createMockDriveFile({ id: 'private', name: 'private.png', type: 'image/png', url: TINY_IMG, thumbnailUrl: TINY_IMG, isSensitive: false, comment: null })]);
 		});
 		expect(el.querySelector('[data-testid="chat-attached-file"]')).toBeNull();
 		expect(readChatDraft('me-2', `room:${room.id}`)).toBeNull();
@@ -695,9 +852,9 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 			text: `Message ${20 - i}`,
 		}));
 		const olderMsg = makeChatMessage({ id: 'cm-0', createdAt: '2026-03-13T09:00:00.000Z', text: 'Older history' });
-		const pickedDriveFile: PakkiAttachedFile = {
+		const pickedDriveFile = createMockDriveFile({
 			id: 'file-drive-1', name: 'photo.png', type: 'image/png', url: TINY_IMG, thumbnailUrl: TINY_IMG, isSensitive: false, comment: null,
-		};
+		});
 
 		const { request, channels } = makeApiRuntime(async (endpoint, params) => {
 			if (endpoint === 'users/show') return peer;
@@ -979,6 +1136,28 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 		expect(el.textContent).toContain('Found room hit');
 	});
 
+	it.each(['desktop', 'compact', 'mobile'] as const)('keeps the %s reaction picker anchored when the chat context menu closes', async viewport => {
+		const { bridge } = makeTestBridge({ viewport });
+		const el = mount(withProviders(createElement(PakkiChatMessageItem, { message: makeChatMessage() }), bridge));
+		const body = el.querySelector('[data-pakki-chat-message]')!.lastElementChild!;
+		await act(async () => {
+			body.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+		});
+		const row = Array.from(window.document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'))
+			.find(button => button.textContent === 'Reaction')!;
+		const rect = new DOMRect(120, 300, 200, 40);
+		const measure = vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(rect);
+		const picker = vi.spyOn(pakkiReactionPicker, 'show').mockImplementation(() => {});
+		try {
+			await act(async () => { row.querySelector('i')!.click(); });
+			expect(picker.mock.calls[0]?.[0]).toBe(viewport === 'mobile' ? row : body);
+			if (viewport === 'mobile') expect(getPakkiPopupOrigin(row)).toEqual(rect);
+		} finally {
+			measure.mockRestore();
+			picker.mockRestore();
+		}
+	});
+
 	it('renders PakkiChatMessageItem sender name on preference, toggles reactions, and deletes messages via menu', async () => {
 		const msg = makeChatMessage({
 			id: 'cm-item',
@@ -1026,5 +1205,201 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 		await flushMicrotasks();
 		expect(request).toHaveBeenCalledWith('chat/messages/delete', { messageId: 'cm-item' }, undefined);
 		expect(onDeleted).toHaveBeenCalledWith('cm-item');
+	});
+
+	it('does not reload PakkiChatRoomPage in a loop or reconnect when standalone bridge allocates fresh snapshot.user references', async () => {
+		const alice = makeUserDetailed({ id: 'u-alice', username: 'alice', name: 'Alice' });
+		const msg = makeChatMessage({ id: 'cm-loop-1', text: 'Stable conversation' });
+		let userShowCalls = 0;
+		let timelineCalls = 0;
+
+		const { channels } = makeApiRuntime(async (endpoint) => {
+			if (endpoint === 'users/show') {
+				userShowCalls += 1;
+				return alice;
+			}
+			if (endpoint === 'chat/messages/user-timeline') {
+				timelineCalls += 1;
+				return [msg];
+			}
+			if (endpoint === 'notes/direct-messages') return [];
+			return [];
+		});
+
+		const { bridge, actions, emitUnrelatedSnapshotUpdate } = makeStandaloneChurnBridge({
+			user: {
+				id: 'me-1',
+				username: 'viewer',
+				name: 'Viewer',
+				avatarUrl: TINY_IMG,
+				followingCount: 5,
+				followersCount: 10,
+				chatAvailable: true,
+				chatAvailability: 'available',
+				hasUnreadNotification: false,
+				unreadNotificationsCount: 0,
+				hasUnreadChatMessages: false,
+			},
+		});
+
+		const el = mount(withProviders(createElement(PakkiChatRoomPage, { userId: 'u-alice' }), bridge));
+		await flushMicrotasks(12);
+
+		expect(el.textContent).toContain('Stable conversation');
+		expect(userShowCalls).toBe(1);
+		expect(timelineCalls).toBe(1);
+		expect(actions.markChatMessagesReadLocally).toHaveBeenCalledTimes(1);
+		const channelCountAfterLoad = channels.length;
+
+		await act(async () => {
+			emitUnrelatedSnapshotUpdate();
+			await Promise.resolve();
+		});
+		await flushMicrotasks(8);
+
+		expect(userShowCalls).toBe(1);
+		expect(timelineCalls).toBe(1);
+		expect(channels.length).toBe(channelCountAfterLoad);
+	});
+
+	it('does not reload PakkiChatListPage or reconnect main channel on unrelated snapshot.user churn', async () => {
+		let directHistoryCalls = 0;
+		let roomHistoryCalls = 0;
+		const { channels } = makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'chat/history') {
+				if (params?.room === true) roomHistoryCalls += 1;
+				else directHistoryCalls += 1;
+				return [];
+			}
+			if (endpoint === 'chat/rooms/invitations/inbox') return [];
+			if (endpoint === 'notes/direct-messages') return [];
+			return [];
+		});
+
+		const { bridge, emitUnrelatedSnapshotUpdate } = makeStandaloneChurnBridge({
+			user: {
+				id: 'me-1',
+				username: 'viewer',
+				name: 'Viewer',
+				avatarUrl: TINY_IMG,
+				followingCount: 5,
+				followersCount: 10,
+				chatAvailable: true,
+				chatAvailability: 'available',
+				hasUnreadNotification: false,
+				unreadNotificationsCount: 0,
+				hasUnreadChatMessages: false,
+			},
+		});
+
+		mount(withProviders(createElement(PakkiChatListPage, {}), bridge));
+		await flushMicrotasks(10);
+
+		expect(directHistoryCalls).toBe(1);
+		expect(roomHistoryCalls).toBe(1);
+		const mainConnections = channels.filter((c) => c.channel === 'main');
+		expect(mainConnections).toHaveLength(1);
+
+		await act(async () => {
+			emitUnrelatedSnapshotUpdate();
+			await Promise.resolve();
+		});
+		await flushMicrotasks(8);
+
+		expect(directHistoryCalls).toBe(1);
+		expect(roomHistoryCalls).toBe(1);
+		expect(channels.filter((c) => c.channel === 'main')).toHaveLength(1);
+		expect(mainConnections[0]!.connection.dispose).not.toHaveBeenCalled();
+	});
+
+	it('uses independent untilId cursors and stops querying exhausted transport in hybrid 1v1 fetchMore, and handles chat/rooms/join errors', async () => {
+		const peer = makeUserDetailed({ id: 'u-alice', username: 'alice', name: 'Alice' });
+		const chatPage1 = Array.from({ length: 20 }, (_, i) => makeChatMessage({
+			id: `cm-${String(20 - i).padStart(2, '0')}`,
+			createdAt: new Date(Date.UTC(2026, 2, 10, 12, 20 - i)).toISOString(),
+			text: `Chat ${20 - i}`,
+		}));
+		const directPage1 = [{
+			id: 'dn-01',
+			createdAt: '2026-03-10T01:00:00.000Z',
+			userId: 'u-alice',
+			user: makeUserLite({ id: 'u-alice', username: 'alice', name: 'Alice' }),
+			text: '@viewer@example.com Direct old note',
+			cw: null,
+			visibility: 'specified',
+			visibleUserIds: ['me-1', 'u-alice'],
+			localOnly: false,
+			renoteCount: 0,
+			repliesCount: 0,
+			reactionCount: 0,
+			reactions: {},
+			reactionEmojis: {},
+			fileIds: [],
+			files: [],
+		} as unknown as Misskey.entities.Note];
+
+		let directCallsAfterInit = 0;
+		const { request } = makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'users/show') return peer;
+			if (endpoint === 'chat/messages/user-timeline') {
+				if (params?.untilId) {
+					return [makeChatMessage({
+						id: 'cm-00',
+						createdAt: '2026-03-10T11:00:00.000Z',
+						text: 'Older chat page',
+					})];
+				}
+				return chatPage1;
+			}
+			if (endpoint === 'notes/direct-messages') {
+				if (params?.untilId) {
+					directCallsAfterInit += 1;
+					return [];
+				}
+				return directPage1;
+			}
+			return [];
+		});
+
+		const { bridge } = makeTestBridge();
+		const el = mount(withProviders(createElement(PakkiChatRoomPage, { userId: 'u-alice' }), bridge));
+		await flushMicrotasks(12);
+
+		const loadMoreBtn = el.querySelector<HTMLButtonElement>('[data-testid="chat-load-more-btn"]')!;
+		expect(loadMoreBtn).not.toBeNull();
+		await act(async () => {
+			loadMoreBtn.click();
+		});
+		await flushMicrotasks(10);
+
+		expect(request).toHaveBeenCalledWith(
+			'chat/messages/user-timeline',
+			expect.objectContaining({ userId: 'u-alice', untilId: 'cm-01' }),
+			undefined,
+		);
+		expect(directCallsAfterInit).toBe(0);
+
+		// Room invitation accept error clears initializing spinner and shows error state
+		const { bridge: bridgeRoom } = makeTestBridge();
+		makeApiRuntime(async (endpoint) => {
+			if (endpoint === 'chat/rooms/show') {
+				return { ...makeRoom({ id: 'room-fail', name: 'InviteRoom' }), invitationExists: true };
+			}
+			if (endpoint === 'chat/rooms/join') {
+				throw Object.assign(new Error('Join forbidden'), { status: 403 });
+			}
+			if (endpoint === 'chat/messages/room-timeline') return [];
+			return [];
+		});
+		const roomEl = mount(withProviders(createElement(PakkiChatRoomPage, { roomId: 'room-fail' }), bridgeRoom));
+		await flushMicrotasks(8);
+
+		const acceptOk = window.document.body.querySelector('[data-testid="modal-dialog-ok"]') as HTMLButtonElement;
+		expect(acceptOk).not.toBeNull();
+		await act(async () => {
+			acceptOk.click();
+		});
+		await flushMicrotasks(8);
+		expect(roomEl.querySelector('[role="status"]')).toBeNull();
 	});
 });

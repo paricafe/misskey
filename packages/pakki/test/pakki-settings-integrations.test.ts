@@ -363,7 +363,6 @@ function createMockSettingsBridge(options?: {
 		isPakkiUi: true,
 		isSafeMode: false,
 		langs: [['en-US', 'English'], ['ja-JP', '日本語']],
-		navbarItems: {},
 		loadSettingsSearchIndex: async () => [],
 		suggestReload: vi.fn(),
 		unisonReload: vi.fn(),
@@ -382,8 +381,6 @@ function createMockSettingsBridge(options?: {
 		},
 		downloadEmojiIndex: async () => {},
 		removeEmojiIndex: async () => {},
-		resetAllTips: vi.fn(),
-		hideAllTips: vi.fn(),
 		triggerTestNotification: vi.fn(),
 		accounts: {
 			listStored: async () => [],
@@ -1274,5 +1271,99 @@ describe('Pakki Batch 4.4 Settings Integrations', () => {
 			token: 'tok_standalone_1',
 		});
 		expect(window.document.body.querySelector('[data-testid="generated-access-token"]')?.textContent).toBe('tok_standalone_1');
+	});
+
+	it('avoids channel reconnects on selection and uses limit=100 noPaging for +size and sinceId for -createdAt in PakkiSettingsDriveCleanerPage', async () => {
+		const channels = createChannelMockRegistry();
+		const sizeFiles = Array.from({ length: 10 }, (_, i) => makeDriveFile(`s-${i + 1}`, {
+			name: `file-${i + 1}.png`,
+			size: 1024 * (20 - i),
+		}));
+		const ascPage1 = Array.from({ length: 10 }, (_, i) => makeDriveFile(`a-${String(i + 1).padStart(2, '0')}`, {
+			name: `asc-${i + 1}.png`,
+			size: 1024,
+			createdAt: new Date(Date.UTC(2026, 0, i + 1)).toISOString(),
+		}));
+		const ascPage2 = [
+			makeDriveFile('a-11', {
+				name: 'asc-11.png',
+				size: 1024,
+				createdAt: new Date(Date.UTC(2026, 0, 11)).toISOString(),
+			}),
+		];
+
+		let connectChannelCalls = 0;
+		const requestMock = vi.fn(async (endpoint: string, params?: Record<string, unknown>) => {
+			if (endpoint === 'drive') {
+				return { capacity: 1024 * 1024 * 100, usage: 1024 * 1024 };
+			}
+			if (endpoint === 'drive/files') {
+				if (params?.sort === '+size') return sizeFiles;
+				if (params?.sinceId === 'a-10') return ascPage2;
+				return ascPage1;
+			}
+			return {};
+		});
+
+		setPakkiApiRuntime({
+			request: requestMock as PakkiApiRuntime['request'],
+			requestGet: async () => ([] as never),
+			connectChannel: (name) => {
+				connectChannelCalls += 1;
+				return channels.connectChannel(name);
+			},
+			subscribeNote: () => () => {},
+		});
+
+		const { bridge } = createHostBridge();
+		const rootEl = mount(
+			createElement(PakkiHostProvider, { bridge },
+				createElement(PakkiOverlayHost),
+				createElement(PakkiSettingsDriveCleanerPage),
+			),
+		);
+		await flushMicrotasks();
+
+		// +size requests limit: 100 and disables broken untilId pagination
+		expect(requestMock).toHaveBeenCalledWith(
+			'drive/files',
+			expect.objectContaining({ sort: '+size', limit: 100 }),
+			expect.any(AbortSignal),
+		);
+		expect(rootEl.querySelector('[data-testid="cleaner-load-more"]')).toBeNull();
+
+		// Toggling checkboxes must not reconnect main/drive channels
+		const initialConnects = connectChannelCalls;
+		const cb = rootEl.querySelector('[data-testid="cleaner-checkbox-s-1"]') as HTMLInputElement;
+		await act(async () => {
+			cb.click();
+		});
+		expect(connectChannelCalls).toBe(initialConnects);
+
+		// Switching to createdAtAsc (-createdAt) enables sinceId forward cursor load-more
+		const sortCombobox = rootEl.querySelector('[role="combobox"]') as HTMLElement;
+		await act(async () => {
+			sortCombobox.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }));
+		});
+		await flushMicrotasks();
+		const options = Array.from(window.document.body.querySelectorAll('[role="option"]')) as HTMLButtonElement[];
+		await act(async () => {
+			options[1]!.click();
+		});
+		await flushMicrotasks();
+
+		const loadMoreBtn = rootEl.querySelector('[data-testid="cleaner-load-more"]') as HTMLButtonElement;
+		expect(loadMoreBtn).not.toBeNull();
+		await act(async () => {
+			loadMoreBtn.click();
+		});
+		await flushMicrotasks();
+
+		expect(requestMock).toHaveBeenCalledWith(
+			'drive/files',
+			expect.objectContaining({ sort: '-createdAt', sinceId: 'a-10' }),
+			expect.any(AbortSignal),
+		);
+		expect(rootEl.querySelector('[data-cleaner-file-id="a-11"]')).not.toBeNull();
 	});
 });

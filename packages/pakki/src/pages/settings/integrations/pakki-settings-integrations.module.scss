@@ -83,6 +83,7 @@
 .presetPreviewWrap {
 	background: var(--pakki-surface-nested, var(--MI_THEME-panel));
 	border-radius: var(--pakki-radius-sm, 10px);
+	corner-shape: var(--pakki-corner);
 	padding: 8px;
 	overflow: hidden;
 }
@@ -183,6 +184,7 @@
 	height: 84px;
 	flex-shrink: 0;
 	border-radius: var(--pakki-radius-sm, 10px);
+	corner-shape: var(--pakki-corner);
 	overflow: hidden;
 }
 
@@ -267,6 +269,7 @@
 	padding: 12px;
 	border: 2px solid var(--MI_THEME-error);
 	border-radius: var(--pakki-radius-sm, 10px);
+	corner-shape: var(--pakki-corner);
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
@@ -293,6 +296,7 @@
 	word-break: break-all;
 	padding: 10px 12px;
 	border-radius: var(--pakki-radius-xs, 8px);
+	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface-nested, var(--MI_THEME-bg));
 	color: var(--MI_THEME-fgHighlighted, var(--MI_THEME-fg));
 }
@@ -301,7 +305,8 @@
 	display: block;
 	width: 20px;
 	height: 20px;
-	border-radius: 4px;
+	border-radius: var(--pakki-radius-icon);
+	corner-shape: var(--pakki-corner);
 	object-fit: cover;
 }
 

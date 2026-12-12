@@ -124,7 +124,6 @@ export type PakkiSettingsHostBridge = {
 	isPakkiUi: boolean;
 	isSafeMode: boolean;
 	langs: readonly (readonly [string, string])[];
-	navbarItems: Readonly<Record<string, { title: string; icon: string }>>;
 	loadSettingsSearchIndex: () => Promise<readonly PakkiSettingsSearchIndexItem[]>;
 	loadAdminSearchIndex?: () => Promise<readonly PakkiSettingsSearchIndexItem[]>;
 	suggestReload: () => void;
@@ -153,8 +152,6 @@ export type PakkiSettingsHostBridge = {
 	};
 	downloadEmojiIndex: (lang: 'en-US' | 'ja-JP' | 'ja-JP_hira') => Promise<void>;
 	removeEmojiIndex: (lang: string) => Promise<void>;
-	resetAllTips: () => void;
-	hideAllTips: () => void;
 	triggerTestNotification: () => void;
 	isDeviceDarkMode?: () => boolean;
 	previewEmojiPicker?: (anchorEl: HTMLElement | null) => void;

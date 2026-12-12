@@ -309,7 +309,7 @@ export const DEFAULT_PREFS: PakkiPrefMap = {
 	'chat.sendOnEnter': false,
 	'game.dropAndFusion': { bgmVolume: 0.5, sfxVolume: 0.5 },
 	'experimental.enableFolderPageView': false,
-	'experimental.enableHapticFeedback': false,
+	'experimental.enableHapticFeedback': true,
 	'experimental.enableWebTranslatorApi': false,
 	'experimental.stackingRouterView': false,
 	dataSaver: {

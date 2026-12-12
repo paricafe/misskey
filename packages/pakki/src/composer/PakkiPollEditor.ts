@@ -5,20 +5,17 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pakkiI18n } from '../core/runtime.js';
+import { PakkiSystemIcon } from '../overlays/PakkiSystemIcon.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
 import { PakkiInput } from '../ui/PakkiInput.js';
 import { PakkiSelect } from '../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../ui/PakkiSwitch.js';
 import styles from './pakki-poll-editor.module.scss';
+import type { PakkiPollDraft } from '../core/types.js';
 import type { DragEvent as ReactDragEvent } from 'react';
 
-export type PakkiPollEditorValue = {
-	expiresAt: number | null;
-	expiredAfter: number | null;
-	choices: string[];
-	multiple: boolean;
-};
+export type PakkiPollEditorValue = PakkiPollDraft;
 
 export type PollEditorResult = PakkiPollEditorValue;
 
@@ -87,7 +84,7 @@ function deriveInitialExpiration(val: PakkiPollEditorValue): {
 	let atDate = formatLocalDate(tomorrow);
 	let atTime = '00:00';
 	let after = 0;
-	const unit: PakkiPollDurationUnit = 'second';
+	let unit: PakkiPollDurationUnit = 'second';
 
 	if (val.expiresAt) {
 		expiration = 'at';
@@ -97,6 +94,16 @@ function deriveInitialExpiration(val: PakkiPollEditorValue): {
 	} else if (typeof val.expiredAfter === 'number') {
 		expiration = 'after';
 		after = val.expiredAfter / 1000;
+		if (after > 0 && after % 86400 === 0) {
+			unit = 'day';
+			after /= 86400;
+		} else if (after > 0 && after % 3600 === 0) {
+			unit = 'hour';
+			after /= 3600;
+		} else if (after > 0 && after % 60 === 0) {
+			unit = 'minute';
+			after /= 60;
+		}
 	}
 
 	return { expiration, atDate, atTime, after, unit };
@@ -225,7 +232,7 @@ export function PakkiPollEditor({
 
 	return h('div', { className: cx(styles.root, className), 'data-pakki-poll-editor': 'true' },
 		choices.length < 2 && h('p', { className: styles.caution },
-			h('i', { className: 'ti ti-alert-triangle' }),
+			h(PakkiSystemIcon, { type: 'warn', inline: true }),
 			pakkiI18n.ts._poll.noOnlyOneChoice,
 		),
 		h('ul', { className: styles.choices },

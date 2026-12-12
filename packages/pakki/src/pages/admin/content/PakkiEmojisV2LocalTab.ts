@@ -361,8 +361,8 @@ export function PakkiEmojisV2LocalTab() {
 			type: 'image',
 			editable: true,
 			required: true,
-			onCustomClick: async (rowIndex) => {
-				const picked = await selectFile({ anchorElement: null, multiple: false });
+			onCustomClick: async (rowIndex, _row, _col, anchorElement) => {
+				const picked = await selectFile({ anchorElement, multiple: false });
 				if (!picked) return;
 				setGridItems((prev) => prev.map((row, idx) => (
 					idx === rowIndex ? { ...row, url: picked.url, fileId: picked.id } : row

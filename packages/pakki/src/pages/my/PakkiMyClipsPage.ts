@@ -7,7 +7,6 @@ import { useCallback, useMemo, useState } from 'react';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { pakkiApiWithDialog } from '../../overlays/PakkiOverlayHost.js';
-import { PakkiTip } from '../../overlays/PakkiTip.js';
 import { h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
@@ -17,7 +16,6 @@ import {
 	PakkiClipPreview,
 	PakkiMyLoadMoreSentinel,
 	openPakkiClipFormDialog,
-	usePakkiTipDismissal,
 } from './my-helpers.js';
 import styles from './pakki-my.module.scss';
 import type { PakkiTab } from '../../ui/PakkiTabs.js';
@@ -39,7 +37,6 @@ export function PakkiMyClipsPage({
 }: PakkiMyClipsPageProps) {
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
-	const { dismissed, handleClose, handleHideAll } = usePakkiTipDismissal('clips');
 	const [tab, setTab] = useState<PakkiMyClipsTab>(initialTab);
 
 	const metadata = useMemo(() => ({
@@ -133,12 +130,6 @@ export function PakkiMyClipsPage({
 		'data-pakki-my-clips-tab': tab,
 	},
 	h('div', { className: styles.sectionStack },
-		h(PakkiTip, {
-			k: 'clips',
-			dismissed,
-			onClose: handleClose,
-			onHideAll: handleHideAll,
-		}, pakkiI18n.ts._clip.tip),
 		tab === 'my'
 			? h('div', { className: styles.sectionStack },
 				h('div', { className: styles.centeredActionRow },

@@ -26,7 +26,8 @@
 			width: calc(100% - 8px);
 			height: calc(100% - 8px);
 			border: dashed 2px var(--MI_THEME-focus);
-			border-radius: var(--MI-radius);
+			border-radius: calc(var(--pakki-radius-lg) - 4px);
+			corner-shape: var(--pakki-corner);
 			box-sizing: border-box;
 		}
 	}
@@ -56,7 +57,8 @@
 			padding: 0 4px;
 			margin-bottom: 0 !important;
 			background: var(--MI_THEME-popup);
-			border-radius: 8px;
+			border-radius: var(--pakki-radius-sm);
+			corner-shape: var(--pakki-corner);
 			box-shadow: 0px 4px 32px var(--MI_THEME-shadow);
 		}
 
@@ -105,6 +107,7 @@
 .renote {
 	position: relative;
 	display: flex;
+	container-type: inline-size;
 	align-items: center;
 	padding: 16px 32px 8px 32px;
 	line-height: 28px;
@@ -140,17 +143,18 @@
 }
 
 .renoteInfo {
+	display: flex;
+	align-items: center;
 	margin-left: auto;
 	font-size: 0.9em;
 }
 
-.renoteTime {
-	flex-shrink: 0;
-	color: inherit;
-}
-
 .renoteMenu {
+	flex-shrink: 0;
+	min-width: 24px;
+	min-height: 24px;
 	margin-right: 4px;
+	color: inherit;
 }
 
 .collapsedRenoteTarget,
@@ -296,7 +300,8 @@
 
 .translation {
 	border: solid 0.5px var(--MI_THEME-divider);
-	border-radius: var(--MI-radius);
+	border-radius: var(--pakki-radius-md);
+	corner-shape: var(--pakki-corner);
 	padding: 12px;
 	margin-top: 8px;
 }
@@ -316,7 +321,6 @@
 .quoteNote {
 	padding: 16px;
 	border: dashed 1px var(--MI_THEME-renote);
-	border-radius: 8px;
 	overflow: clip;
 }
 
@@ -499,7 +503,6 @@
 	--color: light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.15));
 	background-size: auto auto;
 	background-image: repeating-linear-gradient(135deg, transparent, transparent 10px, var(--color) 4px, var(--color) 14px);
-	border-radius: 8px;
 }
 
 :global(body[data-ui='pakki']) {
@@ -615,7 +618,7 @@
 	}
 
 	.text {
-		font-size: 15.5px;
+		font-size: calc(1rem + 0.5px);
 		line-height: 1.65;
 		margin-top: 4px;
 	}
@@ -652,6 +655,7 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
+		position: relative;
 		width: 100%;
 		max-width: none !important;
 		margin-top: 8px;
@@ -673,34 +677,21 @@
 		corner-shape: var(--pakki-corner);
 		color: var(--pakki-fg-muted);
 		-webkit-tap-highlight-color: transparent;
-		transition:
-			background-color 140ms var(--pakki-ease-out),
-			color 140ms var(--pakki-ease-out),
-			transform 120ms var(--pakki-ease-press);
+		transition: color 140ms var(--pakki-ease-out);
 
 		@media (hover: hover) and (pointer: fine) {
-			&:hover {
-				background: var(--pakki-surface-nested);
+			&:enabled:hover {
 				color: var(--MI_THEME-fg);
 			}
 		}
 
-		&:active:not(:disabled) {
-			background: var(--pakki-surface-nested);
+		&:enabled:active {
 			color: var(--MI_THEME-fg);
-			transform: scale(0.94);
 		}
 
 		&:disabled {
 			opacity: 0.36;
 			cursor: default;
-
-			@media (hover: hover) and (pointer: fine) {
-				&:hover {
-					background: transparent;
-					color: var(--pakki-fg-muted);
-				}
-			}
 		}
 	}
 
@@ -708,22 +699,35 @@
 		margin: 0 0 0 5px;
 		font-size: 0.86em;
 		font-variant-numeric: tabular-nums;
+
+		&.shortCount {
+			flex: 0 0 0;
+			min-width: 0;
+			margin: 0;
+			text-align: start;
+			text-indent: 4px;
+			white-space: nowrap;
+			pointer-events: none;
+		}
 	}
 
 	.pakkiRenoteActive {
 		color: var(--MI_THEME-success) !important;
-
-		@media (hover: hover) and (pointer: fine) {
-			&:hover {
-				color: var(--MI_THEME-success) !important;
-			}
-		}
 	}
 
 	.pakkiReactButton {
 		-webkit-touch-callout: none;
 		-webkit-user-select: none;
 		user-select: none;
+	}
+
+	.pakkiReactionFlight {
+		position: absolute;
+		translate: -50% 0;
+		display: inline-flex;
+		align-items: center;
+		pointer-events: none;
+		color: var(--pakki-fg-muted);
 	}
 
 	.pakkiHeartFilled {
@@ -749,15 +753,6 @@
 	.colorBar,
 	.channel {
 		display: none !important;
-	}
-
-	.root[data-pakki-press-holding='true'],
-	.embeddedRoot > .embeddedArticle[data-pakki-press-holding='true'] {
-		transform: scale(0.992);
-		transition: transform 160ms var(--pakki-ease-out);
-		user-select: none !important;
-		-webkit-user-select: none !important;
-		-webkit-touch-callout: none !important;
 	}
 
 	.deleted {

@@ -120,8 +120,11 @@ export function PakkiFollowButton({
 		setHasPendingFollowRequestFromYou(nextUser.hasPendingFollowRequestFromYou);
 	}, [user.id]);
 
+	const viewerId = snapshot?.user?.id ?? null;
+	const canConnect = snapshot == null || viewerId != null;
+
 	useEffect(() => {
-		if (user.isFollowing != null || !snapshot?.user) return undefined;
+		if (user.isFollowing != null || !viewerId) return undefined;
 		let cancelled = false;
 		void pakkiApi<Misskey.entities.UserDetailed>('users/show', { userId: user.id })
 			.then((res) => {
@@ -131,10 +134,10 @@ export function PakkiFollowButton({
 		return () => {
 			cancelled = true;
 		};
-	}, [applyUserFollowState, snapshot?.user, user.id, user.isFollowing]);
+	}, [applyUserFollowState, user.id, user.isFollowing, viewerId]);
 
 	useEffect(() => {
-		if (snapshot != null && snapshot.user == null) return undefined;
+		if (!canConnect) return undefined;
 		let connection: ReturnType<typeof connectPakkiChannel> | null = null;
 		const onFollowChange = (payload: unknown) => {
 			if (!payload || typeof payload !== 'object') return;
@@ -152,7 +155,7 @@ export function PakkiFollowButton({
 			connection?.off('unfollow', onFollowChange);
 			connection?.dispose();
 		};
-	}, [applyUserFollowState, snapshot]);
+	}, [applyUserFollowState, canConnect]);
 
 	const handleClick = useCallback(async (ev: ReactMouseEvent<HTMLButtonElement>) => {
 		ev.stopPropagation();
@@ -386,6 +389,7 @@ export function PakkiUserCard({
 	h('div', { className: styles.userCardTitle },
 		h('a', {
 			className: styles.userCardName,
+			'data-pakki-profile-part': 'name',
 			href: basePath,
 			onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => navigateToPath(ev, basePath),
 		}, h(PakkiUserName, { user, nowrap: false })),
@@ -467,7 +471,7 @@ export function PakkiUserCardMini({
 }: PakkiUserCardMiniProps) {
 	const bridge = useOptionalPakkiBridge();
 	const href = hrefOverride ?? userPage(user);
-	const subContent = sub ?? children ?? h('span', { className: '_monospace' }, `@${formatSharedAcct(user)}`);
+	const subContent = sub ?? children ?? h('span', { className: '_monospace', 'data-pakki-profile-part': 'acct' }, `@${formatSharedAcct(user)}`);
 	const [chartValues, setChartValues] = useState<number[] | null>(null);
 
 	useEffect(() => {
@@ -498,7 +502,7 @@ export function PakkiUserCardMini({
 			indicator: true,
 		}),
 		h('div', { key: 'body', className: styles.userMiniBody },
-			h('span', { className: styles.userMiniName }, h(PakkiUserName, { user })),
+			h('span', { className: styles.userMiniName, 'data-pakki-profile-part': 'name' }, h(PakkiUserName, { user })),
 			h('span', { className: styles.userMiniSub }, subContent),
 		),
 		withChart && chartValues && h(PakkiMiniChart, {
@@ -580,6 +584,7 @@ export function PakkiUserList<T extends { id: string; createdAt?: string } = Mis
 		if (paginator.items.length === 0) {
 			return h(PakkiResult, {
 				type: 'empty',
+				emptyIcon: 'people',
 				text: emptyText ?? pakkiI18n.ts.noUsers,
 			});
 		}
@@ -617,6 +622,7 @@ export function PakkiUserList<T extends { id: string; createdAt?: string } = Mis
 	if (list.length === 0) {
 		return h(PakkiResult, {
 			type: 'empty',
+			emptyIcon: 'people',
 			text: emptyText ?? pakkiI18n.ts.noUsers,
 		});
 	}

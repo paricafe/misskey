@@ -12,7 +12,9 @@ import { PakkiLink, PakkiTime } from '../../../mfm/PakkiMfmLeafNodes.js';
 import { usePakkiMfmContext } from '../../../mfm/mfm-context.js';
 import { formatPakkiBytes } from '../../../note/note-context.js';
 import { formatPakkiNumber } from '../../../note/pakki-note-actions.js';
+import { openExternalLinkMenu } from '../../../overlays/PakkiExternalLink.js';
 import { pakkiAlert } from '../../../overlays/PakkiOverlayHost.js';
+import { sanitizeSameOriginPath } from '../../../runtime/safe-url.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiObjectView } from '../../../ui/PakkiDisplayPrimitives.js';
@@ -176,13 +178,15 @@ export function PakkiInstanceInfoPage({
 	}), [decodedHost]);
 	usePakkiPageMetadata(metadata, [decodedHost]);
 
+	const instanceHref = `https://${decodedHost}`;
 	const headerActions = useMemo<readonly PakkiPageHeaderAction[]>(() => [{
-		text: `https://${decodedHost}`,
+		text: instanceHref,
 		icon: 'ti ti-external-link',
-		handler: () => {
-			window.open(`https://${decodedHost}`, '_blank', 'noopener');
+		handler: (ev) => {
+			if (openExternalLinkMenu(instanceHref, ev.currentTarget)) return;
+			if (sanitizeSameOriginPath(instanceHref)) window.open(instanceHref, '_blank', 'noopener,noreferrer');
 		},
-	}], [decodedHost]);
+	}], [instanceHref]);
 
 	const headerTabs = useMemo<readonly PakkiTab<PakkiInstanceInfoTab>[]>(() => [
 		{ key: 'overview', title: pakkiI18n.ts.overview, icon: 'ti ti-info-circle' },
@@ -330,7 +334,7 @@ export function PakkiInstanceInfoPage({
 					copy: decodedHost,
 					oneline: true,
 					value: h('span', { className: '_monospace' },
-						h(PakkiLink, { url: `https://${decodedHost}` }, decodedHost),
+						h(PakkiLink, { url: instanceHref }, decodedHost),
 					),
 				}),
 				h(PakkiKeyValue, {

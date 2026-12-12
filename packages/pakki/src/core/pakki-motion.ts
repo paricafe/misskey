@@ -16,8 +16,8 @@ export const PAKKI_SPRINGS = {
 	snappy: { stiffness: 360, damping: 32, mass: 1, precision: 0.001 },
 	criticalSnappy: { stiffness: 420, damping: 41, mass: 1, precision: 0.001 },
 	bottomInertia: { stiffness: 360, damping: 27, mass: 0.95, precision: 0.001 },
-	morphOpen: { stiffness: 320, damping: 36, mass: 1, precision: 0.002 },
-	morphClose: { stiffness: 360, damping: 38, mass: 1, precision: 0.002 },
+	morphOpen: { stiffness: 480, damping: 39, mass: 1, precision: 0.002 },
+	morphClose: { stiffness: 730, damping: 47, mass: 1, precision: 0.002 },
 	expand: { stiffness: 210, damping: 27, mass: 1, precision: 0.002 },
 } as const satisfies Record<string, PakkiSpringConfig>;
 
@@ -114,51 +114,30 @@ export function schedulePakkiEnterFrame(onEnter: () => void): () => void {
 	};
 }
 
-export function runPakkiSpring(opts: {
+type PakkiSpringTrack = {
 	from: number;
 	to: number;
 	velocity?: number;
 	config?: PakkiSpringConfig;
-	immediate?: boolean;
 	onUpdate: (value: number, velocity: number) => void;
-	onComplete?: () => void;
-}): PakkiMotionHandle {
+};
+
+function createSpringStep(opts: PakkiSpringTrack, immediate: boolean): ((dt: number) => boolean) | null {
 	const stiffness = opts.config?.stiffness ?? PAKKI_SPRINGS.snappy.stiffness;
 	const damping = opts.config?.damping ?? PAKKI_SPRINGS.snappy.damping;
 	const mass = Math.max(0.01, opts.config?.mass ?? 1);
 	const precision = Math.max(1e-5, opts.config?.precision ?? 0.001);
 	const velocityPrecision = precision * 25;
 
-	if (opts.immediate || !shouldAnimatePakki()) {
-		opts.onUpdate(opts.to, 0);
-		opts.onComplete?.();
-		return {
-			cancel: () => {},
-			isRunning: () => false,
-		};
-	}
-
 	let x = opts.from;
 	let v = opts.velocity ?? 0;
-	if (Math.abs(opts.to - x) <= precision && Math.abs(v) <= velocityPrecision) {
+	const atRest = () => Math.abs(opts.to - x) <= precision && Math.abs(v) <= velocityPrecision;
+	if (immediate || atRest()) {
 		opts.onUpdate(opts.to, 0);
-		opts.onComplete?.();
-		return {
-			cancel: () => {},
-			isRunning: () => false,
-		};
+		return null;
 	}
 
-	let running = true;
-	let rafId: number | null = null;
-	let lastNow: number | null = null;
-
-	const tick = (now: number) => {
-		if (!running) return;
-		rafId = null;
-		const dt = lastNow == null ? (1 / 120) : clamp((now - lastNow) / 1000, 0, SPRING_MAX_DT_SEC);
-		lastNow = now;
-
+	return (dt) => {
 		let remaining = dt;
 		while (remaining > 0) {
 			const step = Math.min(SPRING_SUBSTEP_SEC, remaining);
@@ -169,15 +148,61 @@ export function runPakkiSpring(opts: {
 			remaining -= step;
 		}
 
-		if (Math.abs(opts.to - x) <= precision && Math.abs(v) <= velocityPrecision) {
-			running = false;
-			opts.onUpdate(opts.to, 0);
-			opts.onComplete?.();
+		const done = atRest();
+		opts.onUpdate(done ? opts.to : x, done ? 0 : v);
+		return done;
+	};
+}
+
+export function runPakkiSpring(opts: PakkiSpringTrack & {
+	immediate?: boolean;
+	onComplete?: () => void;
+}): PakkiMotionHandle {
+	return runPakkiSpringGroup({ tracks: [opts], immediate: opts.immediate, onComplete: opts.onComplete });
+}
+
+export function runPakkiSpringGroup(opts: {
+	tracks: readonly PakkiSpringTrack[];
+	immediate?: boolean;
+	onFrame?: () => void;
+	onComplete?: () => void;
+}): PakkiMotionHandle {
+	const immediate = opts.immediate === true || !shouldAnimatePakki();
+	const steps = opts.tracks.map(track => createSpringStep(track, immediate));
+	let remaining = steps.filter(Boolean).length;
+	if (remaining === 0) {
+		opts.onFrame?.();
+		opts.onComplete?.();
+		return { cancel: () => {}, isRunning: () => false };
+	}
+
+	let running = true;
+	const isRunning = () => running;
+	let lastNow = window.performance.now();
+	let rafId: number;
+	const tick = (now: number) => {
+		if (!isRunning()) return;
+		if (now <= lastNow) {
+			rafId = window.requestAnimationFrame(tick);
 			return;
 		}
 
-		opts.onUpdate(x, v);
-		if (!running) return;
+		const dt = Math.min((now - lastNow) / 1000, SPRING_MAX_DT_SEC);
+		lastNow = now;
+		for (let i = 0; i < steps.length; i++) {
+			if (steps[i]?.(dt)) {
+				steps[i] = null;
+				remaining--;
+			}
+			if (!isRunning()) return;
+		}
+		opts.onFrame?.();
+		if (!isRunning()) return;
+		if (remaining === 0) {
+			running = false;
+			opts.onComplete?.();
+			return;
+		}
 		rafId = window.requestAnimationFrame(tick);
 	};
 
@@ -187,12 +212,9 @@ export function runPakkiSpring(opts: {
 		cancel: () => {
 			if (!running) return;
 			running = false;
-			if (rafId != null) {
-				window.cancelAnimationFrame(rafId);
-				rafId = null;
-			}
+			window.cancelAnimationFrame(rafId);
 		},
-		isRunning: () => running,
+		isRunning,
 	};
 }
 

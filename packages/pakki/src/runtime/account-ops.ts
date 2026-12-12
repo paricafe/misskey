@@ -12,6 +12,7 @@ import { PakkiPostFormDialog } from '@/composer/PakkiPostFormDialog.js';
 import { mountPakkiOverlay } from '@/overlays/PakkiOverlayHost.js';
 import { disposeStream, pakkiApi } from '@/runtime/api.js';
 import { idbClearKeyval, idbGet, isSigningOut, postReloadSignal } from '@/runtime/idb.js';
+import { sanitizeSameOriginPath } from '@/runtime/safe-url.js';
 import { hydrateLegacyAccountDeviceStore, reloadPreferencesFromStorage } from '@/runtime/preferences.js';
 import { getCurrentFullPath, navigateTo } from '@/runtime/router.js';
 import { beginSignoutState, getAccount, setAccount } from '@/runtime/session.js';
@@ -61,7 +62,7 @@ async function handleSwOrderMessage(data: {
 			reloadPreferencesFromStorage();
 			await hydrateLegacyAccountDeviceStore(me.id);
 			postReloadSignal(null);
-			window.location.href = typeof data.url === 'string' && data.url.length > 0 ? data.url : '/';
+			window.location.href = sanitizeSameOriginPath(data.url) ?? '/';
 		} catch {
 		}
 		return;

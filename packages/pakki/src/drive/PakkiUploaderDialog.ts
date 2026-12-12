@@ -5,7 +5,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pakkiI18n } from '../core/runtime.js';
-import { pakkiStorage } from '../core/storage.js';
 import { formatPakkiBytes } from '../note/note-context.js';
 import { PakkiModalWindow } from '../overlays/PakkiModalWindow.js';
 import {
@@ -13,7 +12,6 @@ import {
 	pakkiContextMenu,
 	pakkiPopupMenu,
 } from '../overlays/PakkiOverlayHost.js';
-import { PakkiTip } from '../overlays/PakkiTip.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
 import { useResolvedPakkiDriveContext } from './PakkiDriveProvider.js';
@@ -25,8 +23,6 @@ import type { PakkiUploadItem, PakkiUploaderFeatures } from './drive-types.js';
 import type { PakkiModalWindowHandle } from '../overlays/PakkiModalWindow.js';
 import type * as Misskey from 'misskey-js';
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
-
-const DISMISSED_TIPS_STORAGE_KEY = 'pakki:dismissedTips';
 
 export type PakkiUploaderDialogProps = {
 	files: readonly File[];
@@ -54,10 +50,6 @@ export function PakkiUploaderDialog({
 	const settledRef = useRef(false);
 
 	const [firstUploadAttempted, setFirstUploadAttempted] = useState(false);
-	const [tipDismissed, setTipDismissed] = useState(() => {
-		const map = pakkiStorage.getJson<Record<string, boolean>>(DISMISSED_TIPS_STORAGE_KEY);
-		return Boolean(map?.all || map?.uploader);
-	});
 
 	const uploader = usePakkiUploader({
 		folderId,
@@ -183,18 +175,6 @@ export function PakkiUploaderDialog({
 		void pakkiContextMenu(menu, { pageX: ev.pageX, pageY: ev.pageY });
 	}, [uploader]);
 
-	const handleDismissTip = useCallback(() => {
-		const existing = pakkiStorage.getJson<Record<string, boolean>>(DISMISSED_TIPS_STORAGE_KEY) ?? {};
-		pakkiStorage.setJson(DISMISSED_TIPS_STORAGE_KEY, { ...existing, uploader: true });
-		setTipDismissed(true);
-	}, []);
-
-	const handleHideAllTips = useCallback(() => {
-		const existing = pakkiStorage.getJson<Record<string, boolean>>(DISMISSED_TIPS_STORAGE_KEY) ?? {};
-		pakkiStorage.setJson(DISMISSED_TIPS_STORAGE_KEY, { ...existing, all: true });
-		setTipDismissed(true);
-	}, []);
-
 	const maxFileSizeLabel = ctx.currentUser?.policies?.maxFileSizeMb != null
 		? `${ctx.currentUser.policies.maxFileSizeMb}MB`
 		: ctx.instance?.maxFileSize != null
@@ -253,12 +233,6 @@ export function PakkiUploaderDialog({
 			style: { '--op-scale': Math.max(0, Math.min(1, overallProgress / 100)) } as CSSProperties,
 		}),
 		h('div', { className: '_gaps_s _spacer' },
-			h(PakkiTip, {
-				k: 'uploader',
-				dismissed: tipDismissed,
-				onClose: handleDismissTip,
-				onHideAll: handleHideAllTips,
-			}, pakkiI18n.ts._uploader.tip),
 			h(PakkiUploaderItems, {
 				items,
 				onShowMenu: handleShowPerItemMenu,

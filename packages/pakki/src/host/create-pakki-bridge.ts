@@ -9,7 +9,6 @@ import { AISCRIPT_VERSION } from '@syuilo/aiscript';
 import { host as instanceHost, instanceName as configInstanceName, version as configVersion } from '@@/js/config.js';
 import type * as Misskey from 'misskey-js';
 import type {
-	PakkiAttachedFile,
 	PakkiBridge,
 	PakkiBridgeActions,
 	PakkiGlobalEventMap,
@@ -41,7 +40,6 @@ import {
 	pakkiPopupMenu,
 	pakkiSuccess,
 } from '@/overlays/index.js';
-import { classifyViewport } from '@/shell/layout-rules.js';
 import { claimAchievement } from '@/runtime/achievements.js';
 import { pakkiApi, pakkiApiGet, pakkiUploadFile } from '@/runtime/api.js';
 import { triggerConfetti } from '@/runtime/confetti.js';
@@ -65,6 +63,7 @@ import {
 } from '@/runtime/router.js';
 import {
 	clearClientCache,
+	fetchAccountWithToken,
 	getAccount,
 	getInstance,
 	getServerContextClip,
@@ -83,7 +82,9 @@ import {
 	switchUiMode,
 } from '@/runtime/session.js';
 import { playMisskeySfx } from '@/runtime/sound.js';
-import { isSmartphoneDevice, isThemePreviewMode, subscribeThemeRuntime } from '@/runtime/theme.js';
+import { pakkiStorage } from '@/runtime/storage.js';
+import { resolveViewportMode } from '@/core/viewport.js';
+import { isThemePreviewMode, subscribeThemeRuntime, togglePakkiDarkMode } from '@/runtime/theme.js';
 import {
 	createAiScriptPlaySession,
 	createThemeHostBridge,
@@ -97,15 +98,12 @@ import {
 	triggerHapticFeedback,
 } from '@/host/media-and-emoji-helpers.js';
 import {
-	addItemToPrimaryNav,
 	buildNavItems,
 	buildTimelineTabs,
 	hasWithReplies,
 	isBasicTimeline,
-	removeItemFromPrimaryNav,
-	reorderDrawerNavIds,
-	reorderPrimaryNav,
 } from '@/host/nav-model.js';
+import { movePakkiNavItem } from '@/host/nav-sync.js';
 import {
 	buildUserMenuItems,
 	openAntennasMenu,
@@ -113,28 +111,14 @@ import {
 	openListsMenu,
 } from '@/host/note-and-user-menus.js';
 import {
-	antennasCache,
 	invalidateHostCache,
 	loadPakkiTimelineSources,
 	resolvePakkiTimelineSrc,
 	togglePakkiPinnedSource,
-	userListsCache,
 } from '@/host/timeline-sources.js';
 
 function resolveConnectedAnchor(anchorEl: HTMLElement | null): HTMLElement | null {
 	return anchorEl && anchorEl.isConnected ? anchorEl : null;
-}
-
-function mapDriveFile(file: Misskey.entities.DriveFile): PakkiAttachedFile {
-	return {
-		id: file.id,
-		name: file.name,
-		type: file.type,
-		url: file.url,
-		thumbnailUrl: file.thumbnailUrl,
-		isSensitive: file.isSensitive,
-		comment: file.comment,
-	};
 }
 
 function mapUserLite(user: Misskey.entities.UserLite): PakkiUserLite {
@@ -159,15 +143,26 @@ function isUsersSearchAvailable(): boolean {
 	return account != null ? Boolean(account.policies?.canSearchUsers) : Boolean(inst.policies?.canSearchUsers);
 }
 
+function timelineTabOrderKey(accountId?: string): `miux:${string}` {
+	return accountId ? `miux:pakki:timelineTabOrder:${accountId}` : 'miux:pakki:timelineTabOrder';
+}
+
 export function createStandalonePakkiBridge(): PakkiBridge {
 	const listeners = new Set<() => void>();
-	const currentViewport = (): PakkiViewportMode => classifyViewport(window.innerWidth, isSmartphoneDevice());
-	let viewportState: PakkiViewportMode = currentViewport();
+	let confirmingThemeChange = false;
+	let viewportState: PakkiViewportMode = resolveViewportMode();
 	let pageMetadata: PakkiPageMetadataInput | null = null;
 	let lastTrackedPath = getCurrentFullPath();
+	let tabOrderKey = timelineTabOrderKey(getAccount()?.id);
+	let tabOrder = pakkiStorage.getItemAsJson<PakkiTimelineSrc[]>(tabOrderKey);
 
 	const createSnapshot = (): PakkiSnapshot => {
 		const account = getAccount();
+		const orderKey = timelineTabOrderKey(account?.id);
+		if (tabOrderKey !== orderKey) {
+			tabOrderKey = orderKey;
+			tabOrder = pakkiStorage.getItemAsJson<PakkiTimelineSrc[]>(orderKey);
+		}
 		const inst = getInstance();
 		const fullPath = getCurrentFullPath();
 		const rawTl = getStoreVal('tl');
@@ -235,7 +230,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			gtlAvailable: inst.policies?.gtlAvailable,
 			maxNoteTextLength: inst.maxNoteTextLength,
 			timelineSrc,
-			timelineTabs: buildTimelineTabs(account),
+			timelineTabs: buildTimelineTabs(account, tabOrder),
 			pinnedListIds: account ? pinnedLists.map((list) => list.id) : [],
 			pinnedAntennaIds: account ? pinnedAntennas.map((antenna) => listOrAntennaSummaryId(antenna)) : [],
 			pinnedAntennas: account ? pinnedAntennas.map((antenna) => ({ id: antenna.id, name: antenna.name })) : [],
@@ -337,13 +332,15 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 	const unsubI18n = subscribeI18n(emitUpdate);
 
 	const handleResize = () => {
-		const nextViewport = currentViewport();
+		const nextViewport = resolveViewportMode();
 		if (nextViewport !== viewportState) {
 			viewportState = nextViewport;
 			emitUpdate();
 		}
 	};
 	window.addEventListener('resize', handleResize, { passive: true });
+	const pointer = window.matchMedia?.('(pointer: coarse)');
+	pointer?.addEventListener?.('change', handleResize);
 
 	const actions: PakkiBridgeActions = {
 		navigate: (path, navOptions) => {
@@ -395,11 +392,11 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 				await pakkiAlert({ type: 'info', text: i18n.ts.signinRequired });
 				return [];
 			}
-			const uploaded: PakkiAttachedFile[] = [];
+			const uploaded: Misskey.entities.DriveFile[] = [];
 			for (const file of files) {
 				try {
 					const created = await pakkiUploadFile(file);
-					uploaded.push(mapDriveFile(created));
+					uploaded.push(created);
 				} catch (err) {
 					await pakkiAlert({
 						type: 'error',
@@ -415,8 +412,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 				return [];
 			}
 			try {
-				const files = await chooseDriveFile({ multiple: true });
-				return files.map(mapDriveFile);
+				return await chooseDriveFile({ multiple: true });
 			} catch {
 				return [];
 			}
@@ -485,7 +481,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			if (!getAccount()) return null;
 			try {
 				const user = await selectUser({ includeSelf: false });
-				return user ? mapUserLite(user) : null;
+				return user ?? null;
 			} catch {
 				return null;
 			}
@@ -493,17 +489,21 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		switchUi: (target) => {
 			switchUiMode(target);
 		},
-		toggleDarkMode: async () => {
-			const nextValue = !getStoreVal('darkMode');
+		toggleDarkMode: async (origin) => {
 			if (getPref('syncDeviceDarkMode')) {
-				const { canceled } = await pakkiConfirm({
-					type: 'question',
-					text: i18n.tsx.switchDarkModeManuallyWhenSyncEnabledConfirm({ x: i18n.ts.syncDeviceDarkMode }),
-				});
-				if (canceled) return;
-				commitPref('syncDeviceDarkMode', false);
+				if (confirmingThemeChange) return;
+				confirmingThemeChange = true;
+				try {
+					const { canceled } = await pakkiConfirm({
+						type: 'question',
+						text: i18n.tsx.switchDarkModeManuallyWhenSyncEnabledConfirm({ x: i18n.ts.syncDeviceDarkMode }),
+					});
+					if (canceled) return;
+				} finally {
+					confirmingThemeChange = false;
+				}
 			}
-			setStoreVal('darkMode', nextValue);
+			await togglePakkiDarkMode(origin);
 		},
 		setTimelineSrc: (src: PakkiTimelineSrc) => {
 			const safeSrc = resolvePakkiTimelineSrc(src);
@@ -516,6 +516,12 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 				src: safeSrc,
 				userList: nextUserList,
 			});
+		},
+		setTimelineTabOrder: (keys) => {
+			tabOrder = buildTimelineTabs(getAccount(), keys).map(tab => tab.key);
+			pakkiStorage.setItemAsJson(tabOrderKey, tabOrder);
+			emitUpdate();
+			emitGlobalEvent('timelineLayoutEdited');
 		},
 		toggleTimelineFilter: (key: keyof PakkiTimelineFilter) => {
 			if (key === 'withReplies' && !getAccount()) return;
@@ -538,26 +544,8 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			emitGlobalEvent('reloadTimeline');
 		},
 		loadTimelineSources: () => loadPakkiTimelineSources(actions.setTimelineSrc),
-		togglePinnedList: async (listId: string) => {
-			await togglePakkiPinnedSource({
-				current: getPref('pinnedUserLists'),
-				prefix: 'list',
-				targetId: listId,
-				fetchAll: () => userListsCache.fetch(),
-				commit: (next) => commitPref('pinnedUserLists', next),
-				setTimelineSrc: actions.setTimelineSrc,
-			});
-		},
-		togglePinnedAntenna: async (antennaId: string) => {
-			await togglePakkiPinnedSource({
-				current: getPref('pinnedAntennas'),
-				prefix: 'antenna',
-				targetId: antennaId,
-				fetchAll: () => antennasCache.fetch(),
-				commit: (next) => commitPref('pinnedAntennas', next),
-				setTimelineSrc: actions.setTimelineSrc,
-			});
-		},
+		togglePinnedList: (targetId) => togglePakkiPinnedSource({ prefix: 'list', targetId, setTimelineSrc: actions.setTimelineSrc }),
+		togglePinnedAntenna: (targetId) => togglePakkiPinnedSource({ prefix: 'antenna', targetId, setTimelineSrc: actions.setTimelineSrc }),
 		openListsMenu: async (anchorEl) => {
 			await openListsMenu(resolveConnectedAnchor(anchorEl), actions.setTimelineSrc);
 		},
@@ -570,10 +558,11 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			if (currentMe && accountHost === instanceHost && id === currentMe.id) return;
 			if (needsSignin) {
 				await pakkiOpenSigninDialog({
+					autoSet: false,
 					initialUsername: username ?? '',
 					onDone: async (res) => {
-						const prevTokens = getStoreVal('accountTokens');
-						setStoreVal('accountTokens', { ...prevTokens, [`${accountHost}/${res.id}`]: res.i });
+						const me = await fetchAccountWithToken(res.i);
+						await saveStoredAccountEntry(instanceHost, me, res.i);
 						await loginWithToken(res.i);
 					},
 				});
@@ -599,41 +588,17 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		clearCache: async () => {
 			await clearClientCache();
 		},
-		reorderNavPrimary: (sourceId, targetId, position) => {
-			const account = getAccount();
-			if (!account) return;
-			const currentIds = buildNavItems(account).primary.map((item) => item.id);
-			commitPref('pakkiNavPrimaryIds', reorderPrimaryNav(currentIds, sourceId, targetId, position));
+		reorderNavPrimary: (itemId, targetId, position) => {
+			movePakkiNavItem({ kind: 'primary', itemId, targetId, position });
 		},
 		addNavPrimaryItem: (itemId, targetId = null, position = 'after') => {
-			const account = getAccount();
-			if (!account) return;
-			const currentIds = buildNavItems(account).primary.map((item) => item.id);
-			commitPref('pakkiNavPrimaryIds', addItemToPrimaryNav(currentIds, itemId, targetId, position));
+			movePakkiNavItem({ kind: 'add', itemId, targetId, position });
 		},
 		removeNavPrimaryItem: (itemId, targetId = null, position = 'after') => {
-			const account = getAccount();
-			if (!account || itemId === 'timeline') return;
-			const currentIds = buildNavItems(account).primary.map((item) => item.id);
-			commitPref('pakkiNavPrimaryIds', removeItemFromPrimaryNav(currentIds, itemId));
-			if (targetId) {
-				const built = buildNavItems(account);
-				const catalogIds = [...built.primary, ...built.secondary].map((item) => item.id);
-				commitPref(
-					'pakkiMobileDrawerIds',
-					reorderDrawerNavIds(catalogIds, getPref('pakkiMobileDrawerIds'), itemId, targetId, position),
-				);
-			}
+			movePakkiNavItem({ kind: 'remove', itemId, targetId, position });
 		},
-		reorderDrawerNav: (sourceId, targetId, position) => {
-			const account = getAccount();
-			if (!account) return;
-			const built = buildNavItems(account);
-			const catalogIds = [...built.primary, ...built.secondary].map((item) => item.id);
-			commitPref(
-				'pakkiMobileDrawerIds',
-				reorderDrawerNavIds(catalogIds, getPref('pakkiMobileDrawerIds'), sourceId, targetId, position),
-			);
+		reorderDrawerNav: (itemId, targetId, position) => {
+			movePakkiNavItem({ kind: 'drawer', itemId, targetId, position });
 		},
 		setPakkiContrast: (level) => {
 			commitPref('pakkiContrast', level);
@@ -670,7 +635,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		emitGlobalEvent: (event, payload) => {
 			switch (event) {
 				case 'reloadTimeline':
-					emitGlobalEvent('reloadTimeline');
+					emitGlobalEvent('reloadTimeline', payload === 'reconnect' ? payload : undefined);
 					return;
 				case 'notePosted':
 					if (payload !== undefined) emitGlobalEvent('notePosted', payload as PakkiGlobalEventMap['notePosted']);
@@ -740,7 +705,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		},
 		getServerContextNote: (noteId) => getServerContextNote(noteId),
 		getServerContextUser: (username, userHost) => getServerContextUser(username, userHost),
-		openUserMenu: async (anchorEl, user, onMutated) => {
+		openUserMenu: async (anchorEl, user, onMutated, headerAction) => {
 			const baseUser: Record<string, unknown> = { ...user };
 			const trackedUser = new Proxy(baseUser, {
 				set(target, prop, value) {
@@ -751,7 +716,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 					return true;
 				},
 			}) as unknown as Misskey.entities.UserDetailed;
-			const items = buildUserMenuItems(trackedUser, onMutated);
+			const items = buildUserMenuItems(trackedUser, onMutated, headerAction);
 			await pakkiPopupMenu(items, resolveConnectedAnchor(anchorEl));
 		},
 		triggerConfetti: (opts) => {
@@ -760,9 +725,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		claimAchievement: (name) => {
 			void claimAchievement(name);
 		},
-		triggerHaptic: () => {
-			triggerHapticFeedback();
-		},
+		triggerHaptic: triggerHapticFeedback,
 		invalidateCache: (name) => {
 			invalidateHostCache(name);
 		},
@@ -838,6 +801,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 			unsubTheme();
 			unsubI18n();
 			window.removeEventListener('resize', handleResize);
+			pointer?.removeEventListener?.('change', handleResize);
 			listeners.clear();
 		},
 	};

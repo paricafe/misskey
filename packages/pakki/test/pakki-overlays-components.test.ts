@@ -7,7 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { setPakkiI18n, setPakkiMotionEnabledGetter } from '../src/index.js';
+import { rememberPakkiAnchor } from '../src/overlays/popup-anchor.js';
 import { schedulePakkiEnterFrame } from '../src/core/pakki-motion.js';
+import iconStyles from '../src/overlays/pakki-system-icon.module.scss';
+import modalStyles from '../src/overlays/pakki-overlays.module.scss';
 import {
 	PakkiAnnouncementDialog,
 	PakkiContextMenu,
@@ -20,7 +23,7 @@ import {
 	PakkiOverlayHost,
 	PakkiPopupMenu,
 	PakkiStreamDisconnectToast,
-	PakkiTip,
+	PakkiSystemIcon,
 	PakkiToast,
 	PakkiTooltip,
 	PakkiTopBanners,
@@ -31,6 +34,7 @@ import {
 	pakkiConfirm,
 	pakkiInputText,
 	pakkiPopupMenu,
+	pakkiPromiseDialog,
 	pakkiSelectDialog,
 	pakkiSuccess,
 	pakkiToast,
@@ -66,6 +70,7 @@ describe('Batch 1.2 overlay React components', () => {
 
 	afterEach(() => {
 		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
 		vi.useRealTimers();
 		for (const root of roots.splice(0)) {
 			act(() => {
@@ -80,6 +85,172 @@ describe('Batch 1.2 overlay React components', () => {
 		window.document.body.innerHTML = '';
 		window.document.body.removeAttribute('inert');
 		setPakkiMotionEnabledGetter(null);
+	});
+
+	it('keeps the same icon through updates and plays a new status only on a state change', () => {
+		const host = mount(createElement(PakkiSystemIcon, { type: 'waiting', isStatic: true }));
+		const root = roots[roots.length - 1]!;
+		const waiting = host.querySelector('svg')!;
+		expect(waiting.classList.contains(iconStyles.still)).toBe(true);
+		act(() => root.render(createElement(PakkiSystemIcon, { type: 'waiting' })));
+		expect(host.querySelector('svg')).toBe(waiting);
+		expect(waiting.classList.contains(iconStyles.still)).toBe(false);
+
+		act(() => root.render(createElement(PakkiSystemIcon, { type: 'success' })));
+		const done = host.querySelector('[data-pakki-system-icon="success"]');
+		expect(done).not.toBeNull();
+		expect(done).not.toBe(waiting);
+		expect(done?.getAttribute('aria-hidden')).toBe('true');
+		act(() => root.render(createElement(PakkiSystemIcon, { type: 'success', className: 'compact' })));
+		expect(host.querySelector('svg')).toBe(done);
+	});
+
+	it.each([true, false])('returns to the last measurable origin, keeping text unscaled (measurable=%s)', (measurable) => {
+		vi.useFakeTimers();
+		setPakkiMotionEnabledGetter(() => true);
+		const origin = window.document.createElement('section');
+		const getOrigin = vi.spyOn(origin, 'getBoundingClientRect').mockReturnValue(new DOMRect(200, 60, 720, 180));
+		const modal = createRef<PakkiModalHandle>();
+		const onClosed = vi.fn();
+		mount(createElement(PakkiModal, {
+			ref: modal, preferType: 'dialog', dialogOrigin: origin, onClosed,
+		}, createElement('div', {
+			ref: (el: HTMLDivElement | null) => {
+				if (el) vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(new DOMRect(300, 40, 600, 240));
+			},
+		}, createElement('p', null, 'Draft'))));
+		const dialog = window.document.querySelector('[data-pakki-modal-type="dialog"]')!;
+		const surface = dialog.querySelector('p')!.parentElement!;
+		expect(dialog.classList.contains(modalStyles.modalMeasuring)).toBe(true);
+		expect(surface.style.getPropertyValue('--pakki-origin-transform')).toBe('translate3d(-100px, 20px, 0) scale(1.2, 0.75)');
+		expect(surface.style.getPropertyValue('--pakki-origin-offset')).toBe('-40px 20px');
+		act(() => { vi.advanceTimersByTime(300); });
+		expect(dialog.classList.contains(modalStyles.modalMeasuring)).toBe(false);
+		getOrigin.mockReturnValue(measurable ? new DOMRect(200, 44, 720, 360) : new DOMRect());
+		act(() => { modal.current?.close(); });
+		expect(dialog.classList.contains(modalStyles.modalMeasuring)).toBe(false);
+		expect(surface.style.getPropertyValue('--pakki-origin-transform')).toBe(measurable
+			? 'translate3d(-100px, 4px, 0) scale(1.2, 1.5)'
+			: 'translate3d(-100px, 20px, 0) scale(1.2, 0.75)');
+		act(() => { vi.advanceTimersByTime(220); });
+		expect(onClosed).not.toHaveBeenCalled();
+		act(() => { vi.advanceTimersByTime(20); });
+		expect(onClosed).toHaveBeenCalledOnce();
+	});
+
+	it.each([false, true])('expands from the compose button and restores it on close (sent=%s)', (sent) => {
+		vi.useFakeTimers();
+		setPakkiMotionEnabledGetter(() => true);
+		const button = window.document.createElement('button');
+		window.document.body.appendChild(button);
+		const rect = vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 444, 204, 44));
+		const modal = createRef<PakkiModalHandle>();
+		const onClosed = vi.fn();
+		mount(createElement(PakkiModal, {
+			ref: modal, preferType: 'dialog', dialogOrigin: button, returnFocusTo: button, onClosed,
+		}, createElement('div', {
+			ref: (el: HTMLDivElement | null) => {
+				if (el) vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(new DOMRect(330, 58, 620, 220));
+			},
+		}, createElement('textarea'))));
+		const dialog = window.document.querySelector('[data-pakki-modal-type="dialog"]')!;
+		const surface = dialog.querySelector('textarea')!.parentElement!;
+		expect(button.classList.contains(modalStyles.originInUse)).toBe(true);
+		expect(surface.style.getPropertyValue('--pakki-button-inset')).toBe('88px 208px');
+		expect(surface.style.getPropertyValue('--pakki-button-offset')).toBe('-522px 298px');
+		act(() => { vi.advanceTimersByTime(400); });
+		rect.mockReturnValue(new DOMRect(16, 424, 204, 44));
+		act(() => { modal.current?.close({ useSendAnimation: sent }); });
+		expect(dialog.classList.contains(modalStyles.modalSending)).toBe(sent);
+		expect(button.classList.contains(modalStyles.originInUse)).toBe(!sent);
+		if (!sent) expect(surface.style.getPropertyValue('--pakki-button-offset')).toBe('-522px 278px');
+		act(() => { vi.advanceTimersByTime(sent ? 240 : 300); });
+		expect(onClosed).toHaveBeenCalledOnce();
+		expect(button.classList.contains(modalStyles.originInUse)).toBe(false);
+		expect(window.document.activeElement).toBe(button);
+	});
+
+	it.each(['visual', 'layout', 'reduced'] as const)('docks above the mobile keyboard without counting its height twice (%s)', (mode) => {
+		vi.useFakeTimers();
+		setPakkiMotionEnabledGetter(() => mode !== 'reduced');
+		const viewport = Object.assign(new window.EventTarget(), { height: 844, offsetTop: 0 });
+		vi.stubGlobal('visualViewport', mode === 'layout' ? null : viewport);
+		vi.stubGlobal('innerHeight', 844);
+		const button = window.document.createElement('button');
+		button.dataset.pakkiMobileFab = 'true';
+		window.document.body.appendChild(button);
+		vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(324, 716, 52, 52));
+		const modal = createRef<PakkiModalHandle>();
+		mount(createElement(PakkiModal, {
+			ref: modal, preferType: 'dialog', dialogOrigin: button,
+		}, createElement('div', {
+			ref: (el: HTMLDivElement | null) => {
+				if (el) vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(new DOMRect(14, 569, 362, 199));
+			},
+		}, createElement('textarea'))));
+		const surface = window.document.querySelector('textarea')!.parentElement!;
+		const read = (name: string) => surface.style.getPropertyValue(`--pakki-${name}`);
+		expect(read('compose-rest')).toBe('768px');
+		expect(read('compose-edge')).toBe('768px');
+		act(() => { vi.advanceTimersByTime(400); });
+		const resize = (height: number, offsetTop = 0) => {
+			if (mode === 'layout') vi.stubGlobal('innerHeight', height);
+			viewport.height = height;
+			viewport.offsetTop = offsetTop;
+			viewport.dispatchEvent(new Event('resize'));
+			viewport.dispatchEvent(new Event('scroll'));
+			window.dispatchEvent(new Event('resize'));
+			act(() => { vi.advanceTimersToNextFrame(); });
+		};
+		resize(528);
+		expect(read('compose-edge')).toBe('516px');
+		expect(read('lift-time')).toBe(mode === 'reduced' ? '0ms' : '180ms');
+		resize(504, mode === 'layout' ? 0 : 16);
+		expect(read('compose-edge')).toBe(mode === 'layout' ? '492px' : '508px');
+		expect(read('compose-limit')).toBe('480px');
+		expect(read('lift-time')).toBe('0ms');
+		resize(844);
+		expect(read('compose-edge')).toBe('768px');
+		act(() => { modal.current?.close(); });
+		resize(430);
+		expect(read('compose-edge')).toBe('768px');
+	});
+
+	it('opens and closes a compose button dialog without animation delay when motion is disabled', () => {
+		vi.useFakeTimers();
+		const composeButton = window.document.createElement('button');
+		window.document.body.appendChild(composeButton);
+		const modal = createRef<PakkiModalHandle>();
+		const onOpened = vi.fn();
+		const onClosed = vi.fn();
+		mount(createElement(PakkiModal, {
+			ref: modal, preferType: 'dialog', dialogOrigin: composeButton, returnFocusTo: composeButton, onOpened, onClosed,
+		}, createElement('textarea')));
+		expect(onOpened).toHaveBeenCalledOnce();
+		expect(window.document.querySelector('textarea')).not.toBeNull();
+
+		act(() => { modal.current?.close(); });
+		act(() => { vi.advanceTimersByTime(0); });
+		expect(onClosed).toHaveBeenCalledOnce();
+		expect(window.document.querySelector('textarea')).toBeNull();
+		expect(window.document.activeElement).toBe(composeButton);
+	});
+
+	it.each([true, false])('keeps send and ordinary close mutually exclusive (animation=%s)', (animated) => {
+		vi.useFakeTimers();
+		setPakkiMotionEnabledGetter(() => animated);
+		const modal = createRef<PakkiModalHandle>();
+		const onClosed = vi.fn();
+		mount(createElement(PakkiModal, {
+			ref: modal, preferType: 'dialog', dialogOrigin: window.document.createElement('section'), onClosed,
+		}, createElement('div', null, 'Editor')));
+		const dialog = window.document.querySelector('[data-pakki-modal-type="dialog"]')!;
+		expect(dialog.classList.contains(modalStyles.modalFromOrigin)).toBe(animated);
+		act(() => { modal.current?.close({ useSendAnimation: true }); });
+		expect(dialog.classList.contains(modalStyles.modalHidden)).toBe(!animated);
+		expect(dialog.classList.contains(modalStyles.modalSending)).toBe(animated);
+		act(() => { vi.advanceTimersByTime(animated ? 240 : 0); });
+		expect(onClosed).toHaveBeenCalledOnce();
 	});
 
 	it('renders PakkiModal into body portal with ._modalBg, inert focus trap, nested Escape isolation, and drag-out guard', () => {
@@ -161,7 +332,7 @@ describe('Batch 1.2 overlay React components', () => {
 		expect(window.document.activeElement).toBe(outsideBtn);
 	});
 
-	it('renders PakkiModalWindow in desktop dialog and smartphone drawer modes', () => {
+	it('keeps desktop and unprompted mobile windows in dialogs', () => {
 		const onClose = vi.fn();
 		const onOk = vi.fn();
 		mount(createElement(PakkiModalWindow, {
@@ -181,13 +352,84 @@ describe('Batch 1.2 overlay React components', () => {
 		});
 		expect(onClose).toHaveBeenCalledTimes(1);
 
-		const drawerHost = mount(createElement(PakkiModalWindow, {
-			header: 'Mobile Drawer',
+		mount(createElement(PakkiModalWindow, {
+			header: 'Unprompted',
 			isSmartphone: true,
-		}, createElement('span', null, 'Sheet content')));
-		void drawerHost;
-		const modals = window.document.querySelectorAll('[data-pakki-modal-type]');
-		expect(modals[modals.length - 1]?.getAttribute('data-pakki-modal-type')).toBe('drawer');
+		}, createElement('span', null, 'Window body')));
+		expect(window.document.querySelectorAll('[data-pakki-modal-type="dialog"]')).toHaveLength(2);
+	});
+
+	it('places a child popup next to a removed timeline row even after asynchronous loading', () => {
+		const row = window.document.createElement('button');
+		window.document.body.append(row);
+		vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(new DOMRect(104, 210, 268, 35));
+		rememberPakkiAnchor(row);
+		row.remove();
+		vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(new DOMRect());
+		mount(createElement(PakkiPopupMenu, {
+			items: [{ text: 'Pin list', action: vi.fn() }],
+			isSmartphone: true,
+			anchorElement: row,
+		}));
+		const panel = window.document.querySelector<HTMLElement>('[data-pakki-modal-type="popup"] .' + modalStyles.modalContent);
+		expect(panel?.style.top).toBe('251px');
+	});
+
+	it('ignores the exit transform of a menu row while opening the next panel', () => {
+		const row = window.document.createElement('button');
+		row.setAttribute('role', 'menuitem');
+		window.document.body.append(row);
+		const measure = vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(new DOMRect(104, 244, 268, 35));
+		rememberPakkiAnchor(row);
+		measure.mockReturnValue(new DOMRect(104, 242.5, 268, 35));
+		mount(createElement(PakkiModal, { isSmartphone: true, anchorElement: row }, 'Pin antenna'));
+		const panel = window.document.querySelector<HTMLElement>('.' + modalStyles.modalContent);
+		expect(panel?.style.top).toBe('285px');
+		act(() => window.dispatchEvent(new Event('resize')));
+		expect(panel?.style.top).toBe('285px');
+	});
+
+	it('realigns a nested popup after the parent moves without resizing the button', async () => {
+		const outer = window.document.createElement('div');
+		outer.setAttribute('data-pakki-modal-type', 'popup');
+		const panel = window.document.createElement('div');
+		const trigger = window.document.createElement('button');
+		window.document.body.append(outer);
+		outer.append(panel);
+		panel.append(trigger);
+		const measure = vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(14, 260, 36, 34));
+		mount(createElement(PakkiModal, { isSmartphone: true, anchorElement: trigger }, 'Drive actions'));
+		const nested = window.document.querySelector<HTMLElement>('.' + modalStyles.modalContent);
+		expect(nested?.style.top).toBe('300px');
+		await act(async () => {
+			measure.mockReturnValue(new DOMRect(14, 72, 36, 34));
+			panel.style.top = '32px';
+			await new Promise(resolve => window.setTimeout(resolve, 5));
+		});
+		expect(nested?.style.top).toBe('112px');
+	});
+
+	it('opens mobile windows at a dismissed menu action, follows a viewport change and expires the origin', () => {
+		vi.useFakeTimers();
+		vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(390);
+		const height = vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(844);
+		mount(createElement(PakkiOverlayHost));
+		const row = window.document.createElement('button');
+		window.document.body.append(row);
+		vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 240, 200, 44));
+		act(() => row.click());
+		row.remove();
+		act(() => vi.advanceTimersByTime(200));
+		mount(createElement(PakkiModalWindow, { header: 'Drive', isSmartphone: true }));
+		const panel = window.document.querySelector<HTMLElement>('[data-pakki-modal-type="popup"] .' + modalStyles.modalContent);
+		expect(panel?.style.top).toBe('290px');
+		expect(panel?.style.getPropertyValue('--pakki-popup-max-width')).toBe('366px');
+		height.mockReturnValue(278);
+		act(() => window.dispatchEvent(new Event('resize')));
+		expect(panel?.style.getPropertyValue('--pakki-popup-max-height')).toBe('254px');
+		act(() => vi.advanceTimersByTime(1500));
+		mount(createElement(PakkiModalWindow, { header: 'Automatic', isSmartphone: true }));
+		expect(window.document.querySelector('[data-pakki-modal-type="dialog"]')?.textContent).toContain('Automatic');
 	});
 
 	it('validates PakkiDialog input min/max length, supports Enter submit, respects cancelableByBgClick false, and renders WaitingDialog', () => {
@@ -232,7 +474,7 @@ describe('Batch 1.2 overlay React components', () => {
 		expect(window.document.body.textContent).toContain('Working');
 	});
 
-	it('navigates PakkiMenu via keyboard arrows, toggles switches, loads async parent submenus once, and handles drawer hiding handoff', async () => {
+	it('navigates desktop menus via keyboard arrows, toggles switches and loads async parent submenus once', async () => {
 		const onClose = vi.fn();
 		const switchChange = vi.fn();
 		const childLoader = vi.fn(async () => [{ text: 'Loaded Leaf', action: vi.fn() }]);
@@ -289,34 +531,55 @@ describe('Batch 1.2 overlay React components', () => {
 		expect(ctxClosed).toHaveBeenCalledTimes(1);
 	});
 
-	it('renders PakkiTip dismiss + menu, PakkiTooltip flip, and PakkiUserPopup visibility & actions', () => {
-		const onTipClose = vi.fn();
-		const onHideAll = vi.fn();
-		const tipHost = mount(createElement(PakkiTip, {
-			k: 'drive',
-			onClose: onTipClose,
-			onHideAll,
-		}, 'Drag files here'));
+	it('keeps touch submenus in one anchored popup and ignores a late response after going back', async () => {
+		vi.useFakeTimers();
+		const anchor = window.document.body.appendChild(window.document.createElement('button'));
+		vi.spyOn(anchor, 'getBoundingClientRect').mockReturnValue(new DOMRect(240, 90, 32, 32));
+		const stale = [{ text: 'Stale option', action: vi.fn() }];
+		let resolvePending!: (items: typeof stale) => void;
+		const pending = new Promise<typeof stale>(resolve => { resolvePending = resolve; });
+		const onChange = vi.fn();
+		const onClosing = vi.fn();
+		const onClosed = vi.fn();
+		mount(createElement(PakkiPopupMenu, {
+			anchorElement: anchor,
+			isSmartphone: true,
+			items: [
+				{ type: 'parent', text: 'Slow', children: () => pending },
+				{ type: 'parent', text: 'More', children: [
+					{ type: 'radio', text: 'Order', value: 'asc', onChange, options: [{ label: 'Newest', value: 'desc' }] },
+				] },
+			],
+			onClosing,
+			onClosed,
+		}));
+		const popup = window.document.querySelector<HTMLElement>('[data-pakki-modal-type="popup"]')!;
+		const button = (name: string) => Array.from(popup.querySelectorAll('button')).find(b => b.textContent === name)!;
+		const list = () => popup.querySelector<HTMLElement>('[role="menu"] > div')!;
+		list().scrollTop = 25;
+		act(() => button('Slow').click());
+		act(() => { list().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+		expect(window.document.activeElement).toBe(button('Slow'));
+		expect(list().scrollTop).toBe(25);
+		act(() => button('More').click());
+		await act(async () => resolvePending(stale));
+		expect(popup.textContent).not.toContain('Stale option');
+		act(() => button('Order').click());
+		expect(window.document.querySelectorAll('[data-pakki-modal-type]')).toHaveLength(1);
+		expect(popup.querySelectorAll('[role="menu"]')).toHaveLength(1);
+		expect(onClosing).not.toHaveBeenCalled();
+		act(() => popup.querySelector<HTMLButtonElement>('[aria-label="Go back"]')!.click());
+		expect(window.document.activeElement).toBe(button('Order'));
+		act(() => button('Order').click());
+		act(() => button('Newest').click());
+		act(() => { vi.advanceTimersByTime(50); });
+		expect(onChange).toHaveBeenCalledWith('desc');
+		expect(onClosing).toHaveBeenCalledOnce();
+		expect(onClosed).toHaveBeenCalledOnce();
+		expect(window.document.activeElement).toBe(anchor);
+	});
 
-		const gotItBtn = Array.from(tipHost.querySelectorAll('button')).find((b) => b.textContent?.includes('Got it'))!;
-		act(() => {
-			gotItBtn.click();
-		});
-		expect(onTipClose).toHaveBeenCalledWith('drive');
-
-		const dotsBtn = Array.from(tipHost.querySelectorAll('button')).find((b) => !b.textContent?.includes('Got it'))!;
-		act(() => {
-			dotsBtn.click();
-		});
-		const hideAllItem = Array.from(window.document.querySelectorAll('[role="menuitem"]')).find((el) =>
-			el.textContent?.includes('Hide all tips'),
-		) as HTMLElement;
-		expect(hideAllItem).toBeTruthy();
-		act(() => {
-			hideAllItem.click();
-		});
-		expect(onHideAll).toHaveBeenCalledTimes(1);
-
+	it('renders PakkiTooltip flip and PakkiUserPopup visibility & actions', () => {
 		const tooltipClosed = vi.fn();
 		mount(createElement(PakkiTooltip, {
 			showing: true,
@@ -454,6 +717,7 @@ describe('Batch 1.2 overlay React components', () => {
 			onConfirmRead: async () => true,
 		}));
 		expect(window.document.body.textContent).toContain('Read carefully');
+		expect(window.document.body.querySelector('[role="dialog"] [data-pakki-system-icon="warn"]')).not.toBeNull();
 	});
 
 	it('drives imperative PakkiOverlayHost helpers for confirm, inputText, select, actions, waiting, success, toast, and popupMenu', async () => {
@@ -738,5 +1002,111 @@ describe('Batch 1.2 overlay React components', () => {
 
 		rafSpy.mockRestore();
 		cancelSpy.mockRestore();
+	});
+
+	it('releases #misskey_app inert and disposes overlay when pakkiWaiting is closed before PakkiModal commits', async () => {
+		const appRoot = window.document.createElement('div');
+		appRoot.id = 'misskey_app';
+		window.document.body.appendChild(appRoot);
+		mount(createElement(PakkiOverlayHost));
+
+		// Case 1: synchronous close within the same act tick before useEffect runs
+		act(() => {
+			const doneSync = pakkiWaiting({ text: 'Sync close' });
+			doneSync();
+		});
+		expect(appRoot.hasAttribute('inert')).toBe(false);
+		expect(window.document.querySelectorAll('[role="dialog"]')).toHaveLength(0);
+
+		// Case 2: microtask close before passive effect commits
+		vi.useFakeTimers();
+		let doneMicrotask!: () => void;
+		await act(async () => {
+			doneMicrotask = pakkiWaiting({ text: 'Microtask close' });
+			expect(appRoot.getAttribute('inert')).toBe('true');
+			await Promise.resolve().then(() => {
+				doneMicrotask();
+			});
+		});
+		act(() => {
+			vi.advanceTimersByTime(50);
+		});
+		expect(appRoot.hasAttribute('inert')).toBe(false);
+		expect(window.document.querySelectorAll('[role="dialog"]')).toHaveLength(0);
+	});
+
+	it('preserves #misskey_app inert held by pakkiWaiting and preexisting external inert across sibling PakkiModal lifecycles', () => {
+		vi.useFakeTimers();
+		const appRoot = window.document.createElement('div');
+		appRoot.id = 'misskey_app';
+		window.document.body.appendChild(appRoot);
+		mount(createElement(PakkiOverlayHost));
+
+		let doneWait!: () => void;
+		act(() => {
+			doneWait = pakkiWaiting({ text: 'Waiting' });
+		});
+		expect(appRoot.getAttribute('inert')).toBe('true');
+
+		const modalRef = createRef<PakkiModalHandle>();
+		mount(createElement(PakkiModal, {
+			ref: modalRef,
+			preferType: 'dialog',
+			zPriority: 'low',
+		}, createElement('span', null, 'Sibling dialog')));
+
+		act(() => {
+			modalRef.current?.close();
+		});
+		act(() => {
+			vi.advanceTimersByTime(10);
+		});
+		expect(appRoot.hasAttribute('inert')).toBe(true);
+
+		act(() => {
+			doneWait();
+		});
+		act(() => {
+			vi.advanceTimersByTime(10);
+		});
+		expect(appRoot.hasAttribute('inert')).toBe(false);
+
+		// Preexisting external inert must survive modal open & close
+		appRoot.setAttribute('inert', 'true');
+		const modalRef2 = createRef<PakkiModalHandle>();
+		mount(createElement(PakkiModal, {
+			ref: modalRef2,
+			preferType: 'dialog',
+			zPriority: 'low',
+		}, createElement('span', null, 'Other modal')));
+
+		act(() => {
+			modalRef2.current?.close();
+		});
+		act(() => {
+			vi.advanceTimersByTime(10);
+		});
+		expect(appRoot.hasAttribute('inert')).toBe(true);
+	});
+
+	it('disposes early-settled pakkiPromiseDialog entries cleanly without leaking dialogs', async () => {
+		mount(createElement(PakkiOverlayHost));
+		const onSuccess = vi.fn();
+		const onFailure = vi.fn();
+
+		let okP!: Promise<string>;
+		let errP!: Promise<never>;
+		await act(async () => {
+			okP = pakkiPromiseDialog(Promise.resolve('done'), 'Fast', onSuccess);
+			errP = pakkiPromiseDialog(Promise.reject(new Error('boom')), 'Fail', undefined, onFailure);
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		await expect(okP).resolves.toBe('done');
+		await expect(errP).rejects.toThrow('boom');
+		expect(onSuccess).toHaveBeenCalledWith('done');
+		expect(onFailure).toHaveBeenCalledTimes(1);
+		expect(window.document.querySelectorAll('[role="dialog"]')).toHaveLength(0);
 	});
 });

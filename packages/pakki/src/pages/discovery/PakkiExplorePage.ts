@@ -104,6 +104,7 @@ function ExploreFeaturedPanel() {
 	h(PakkiTabs<'notes' | 'polls'>, {
 		tabs: subTabs,
 		tab: subTab,
+		centered: true,
 		className: styles.exploreTabsMargin,
 		onTabChange: setSubTab,
 	}),

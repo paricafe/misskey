@@ -6,7 +6,8 @@
 import { url as configUrl } from '@@/js/config.js';
 import { FILE_TYPE_BROWSERSAFE } from '@@/js/const.js';
 import { MediaProxy } from '@@/js/media-proxy.js';
-import { haptic as iosHaptic } from 'ios-haptics';
+import { playPakkiHaptic } from '@/core/pakki-haptics.js';
+import type { PakkiHaptic } from '@/core/pakki-haptics.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiDriveContextValue, PakkiUploadItem } from '@/drive/drive-types.js';
 import type { PakkiOpenOnRemoteOptions } from '@/pages/auth/PakkiSigninForm.js';
@@ -181,12 +182,8 @@ export async function addToEmojiPalette(emoji: string): Promise<void> {
 	await pakkiSuccess();
 }
 
-export function triggerHapticFeedback(): void {
-	if (!getPref('experimental.enableHapticFeedback')) return;
-	try {
-		iosHaptic();
-	} catch {
-	}
+export function triggerHapticFeedback(kind: PakkiHaptic = 'confirm'): void {
+	playPakkiHaptic(kind, getPref('experimental.enableHapticFeedback'));
 }
 
 export async function openPleaseLogin(opts: {

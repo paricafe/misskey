@@ -280,7 +280,9 @@ describe('PakkiTabs, PakkiPageHeader & PakkiStickyContainer', () => {
 			expect(indicator.getAttribute('aria-hidden')).toBe('true');
 			expect(indicator.style.opacity).toBe('1');
 			expect(indicator.style.width).toBe('64px');
-			expect(indicator.style.transform).toBe('translate3d(4px, 0, 0)');
+			expect(indicator.style.translate).toBe('4px 0');
+			const animate = vi.fn();
+			indicator.animate = animate;
 			expect(indicator.className).toContain('tabIndicatorInstant');
 
 			act(() => {
@@ -297,7 +299,8 @@ describe('PakkiTabs, PakkiPageHeader & PakkiStickyContainer', () => {
 				root.render(createElement(PakkiTabs, { tabs, tab: 'b' }));
 			});
 			expect(indicator.style.width).toBe('88px');
-			expect(indicator.style.transform).toBe('translate3d(72px, 0, 0)');
+			expect(indicator.style.translate).toBe('72px 0');
+			expect(animate).toHaveBeenCalledWith([{ scale: `${64 / 88} 1` }, { scale: '1 1' }], expect.objectContaining({ duration: 180 }));
 		} finally {
 			leftSpy.mockRestore();
 			widthSpy.mockRestore();
@@ -541,11 +544,14 @@ describe('PakkiPullToRefresh, PakkiSwiper & PakkiPageWithHeader', () => {
 		Object.defineProperty(moveEv, 'touches', { value: [{ clientX: 70, screenX: 70, screenY: 102 }] });
 		act(() => swiperEl.dispatchEvent(moveEv));
 		expect(getPakkiHorizontalSwipeActive()).toBe(true);
+		const slide = swiperEl.firstElementChild as HTMLElement;
+		expect(slide.style.transform).toBe('translateX(-110px)');
 
 		const endEv = new window.Event('touchend', { bubbles: true });
 		Object.defineProperty(endEv, 'changedTouches', { value: [{ screenX: 70, screenY: 102 }] });
 		act(() => swiperEl.dispatchEvent(endEv));
 
+		expect(slide.style.transform).toBe('translateX(0px)');
 		expect(onTabChange).toHaveBeenCalledWith('two');
 		expect(onSwiped).toHaveBeenCalledWith('two', 'left');
 		expect(getPakkiHorizontalSwipeActive()).toBe(false);
@@ -619,6 +625,26 @@ describe('PakkiVirtualListLayout & PakkiVirtualList', () => {
 			}));
 		});
 		expect(listRoot.querySelector('[data-virtual-item="row-26"]')).not.toBeNull();
+	});
+
+	it('preserves a visible note and its animations when the virtual window moves', async () => {
+		const items = Array.from({ length: 40 }, (_, i) => ({ id: `note-${i}` }));
+		const container = mount(createElement(PakkiVirtualList, {
+			items,
+			estimatedHeight: 100,
+			overscan: 0,
+			renderItem: (item) => createElement('article', null, item.id),
+		}));
+		const list = container.querySelector<HTMLElement>('[data-virtual-list]')!;
+		const note = list.querySelector('[data-virtual-item="note-3"] article');
+		expect(note).not.toBeNull();
+		vi.spyOn(list, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -310, 390, 4000));
+		await act(async () => {
+			window.dispatchEvent(new window.Event('resize'));
+			await new Promise(resolve => window.requestAnimationFrame(resolve));
+		});
+		expect(list.querySelector('[data-virtual-item="note-0"]')).toBeNull();
+		expect(list.querySelector('[data-virtual-item="note-3"] article')).toBe(note);
 	});
 
 	it('synchronously compensates scrollTop inside ResizeObserver when an above-viewport row grows', () => {

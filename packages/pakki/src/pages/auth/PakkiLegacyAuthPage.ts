@@ -36,15 +36,18 @@ export function PakkiLegacyAuthPage({ token }: PakkiLegacyAuthPageProps) {
 	});
 
 	const handleAccepted = useCallback((resolvedSession: Misskey.entities.AuthSessionShowResponse) => {
-		setState('accepted');
 		if (resolvedSession.app.callbackUrl) {
 			const url = parseSafeCallbackUrl(resolvedSession.app.callbackUrl);
 			if (!url) {
-				throw new Error('invalid url');
+				setState('fetch-session-error');
+				return;
 			}
+			setState('accepted');
 			url.searchParams.set('token', resolvedSession.token);
 			window.location.href = url.toString();
+			return;
 		}
+		setState('accepted');
 	}, []);
 
 	const isSignedIn = Boolean(snapshot?.user);
@@ -59,6 +62,10 @@ export function PakkiLegacyAuthPage({ token }: PakkiLegacyAuthPageProps) {
 				const result = await pakkiApi<Misskey.entities.AuthSessionShowResponse>('auth/session/show', { token });
 				if (cancelled) return;
 				setSession(result);
+				if (result.app.callbackUrl && !parseSafeCallbackUrl(result.app.callbackUrl)) {
+					setState('fetch-session-error');
+					return;
+				}
 				if (result.app.isAuthorized) {
 					await pakkiApi('auth/accept', { token: result.token });
 					if (!cancelled) handleAccepted(result);
@@ -77,6 +84,10 @@ export function PakkiLegacyAuthPage({ token }: PakkiLegacyAuthPageProps) {
 
 	const handleAcceptClick = useCallback(async () => {
 		if (!session || submitting) return;
+		if (session.app.callbackUrl && !parseSafeCallbackUrl(session.app.callbackUrl)) {
+			setState('fetch-session-error');
+			return;
+		}
 		setSubmitting(true);
 		try {
 			await pakkiApi('auth/accept', { token: session.token });

@@ -5,21 +5,126 @@
 
 import type * as Misskey from 'misskey-js';
 import type { PakkiTimelineSources, PakkiTimelineSrc } from '@/runtime/types.js';
+import { pakkiToast } from '@/overlays/PakkiOverlayHost.js';
 import { AsyncCache } from '@/runtime/caches.js';
-import { pakkiApi } from '@/runtime/api.js';
+import { pakkiApi, PakkiApiError } from '@/runtime/api.js';
+import { i18n } from '@/runtime/i18n.js';
 import { getPref, commitPref, getStoreVal } from '@/runtime/preferences.js';
-import { getAccount, getInstance } from '@/runtime/session.js';
+import { getAccount, getInstance, subscribeSession } from '@/runtime/session.js';
+import { pakkiStorage } from '@/runtime/storage.js';
 
 type PinnedSourceItem = Misskey.entities.UserList | Misskey.entities.Antenna;
+type SourcePrefix = 'list' | 'antenna';
+type SetTimelineSrc = (src: PakkiTimelineSrc) => void;
 
-export const userListsCache = new AsyncCache<Misskey.entities.UserList[]>(1000 * 60, async () => {
-	if (!getAccount()) return [];
-	return await pakkiApi<Misskey.entities.UserList[]>('users/lists/list');
-});
+function hasCurrentAccount() {
+	const account = getAccount();
+	return account != null && pakkiStorage.getItemAsJson<{ id: string }>('account')?.id === account.id;
+}
 
-export const antennasCache = new AsyncCache<Misskey.entities.Antenna[]>(1000 * 60, async () => {
-	if (!getAccount()) return [];
-	return await pakkiApi<Misskey.entities.Antenna[]>('antennas/list');
+function canUseOfflineSources(error: unknown) {
+	if (error instanceof PakkiApiError) return error.status === 408 || error.status === 429 || error.status >= 500;
+	return error instanceof TypeError || (error instanceof DOMException && ['NetworkError', 'TimeoutError'].includes(error.name));
+}
+
+function createSourceCache<T extends PinnedSourceItem>(
+	prefix: SourcePrefix,
+	endpoint: string,
+	pinned: () => T[],
+	commit: (items: T[]) => void,
+) {
+	const createCache = () => new AsyncCache<T[]>(60_000, async () => {
+		const items = await pakkiApi<T[]>(endpoint);
+		if (!Array.isArray(items) || !items.every(item => typeof item?.id === 'string' && item.id && typeof item.name === 'string')
+			|| new Set(items.map(item => item.id)).size !== items.length) {
+			throw new SyntaxError(`Invalid ${endpoint} response`);
+		}
+		return items;
+	});
+	let cache = createCache();
+	let known: T[] = [];
+	const source = {
+		delete() {
+			cache = createCache();
+			known = [];
+		},
+		async fetch(refresh = false): Promise<T[]> {
+			if (!getAccount()) return [];
+			const current = cache;
+			// Expire the value without starting a second in-flight request.
+			if (refresh) current.delete();
+			const items = await current.fetch().catch(error => {
+				if (current === cache && !canUseOfflineSources(error)) known = [];
+				throw error;
+			});
+			if (current !== cache) throw new DOMException('Source cache invalidated', 'AbortError');
+			known = items;
+			return items;
+		},
+		async load(setTimelineSrc: SetTimelineSrc): Promise<T[] | null> {
+			if (!hasCurrentAccount()) return null;
+			const current = cache;
+			let items: T[];
+			try {
+				if (window.navigator.onLine === false) throw new DOMException('Offline', 'NetworkError');
+				items = await source.fetch(true);
+			} catch (error) {
+				if (current !== cache || !hasCurrentAccount()) return null;
+				if (!canUseOfflineSources(error)) {
+					console.error(`[pakki] Failed to load ${endpoint}`, error);
+					pakkiToast(`${prefix === 'list' ? i18n.ts.lists : i18n.ts.antennas} · ${i18n.ts.somethingHappened}`);
+					return null;
+				}
+				console.warn(`[pakki] Using offline sources for ${endpoint}`, error);
+				// A cached directory can predate pins synced from another device.
+				const byId = new Map(known.map(item => [item.id, item]));
+				for (const item of pinned()) byId.set(item.id, item);
+				known = [...byId.values()];
+				return known;
+			}
+			if (current !== cache || !hasCurrentAccount()) return null;
+			syncPinnedSources(pinned(), items, commit);
+			const active = getStoreVal('tl').src;
+			if (active.startsWith(`${prefix}:`) && !items.some(item => `${prefix}:${item.id}` === active)) {
+				setTimelineSrc(getFallbackTimelineSrc());
+			}
+			return items;
+		},
+		async toggle(id: string, setTimelineSrc: SetTimelineSrc): Promise<void> {
+			if (!hasCurrentAccount()) return;
+			const current = cache;
+			const target = pinned().find(item => item.id === id)
+				?? known.find(item => item.id === id)
+				?? (await source.load(setTimelineSrc))?.find(item => item.id === id);
+			if (!target || current !== cache || !hasCurrentAccount()) return;
+			const pins = pinned();
+			const key: PakkiTimelineSrc = `${prefix}:${id}`;
+			if (pins.some(item => item.id === id)) {
+				commit(pins.filter(item => item.id !== id));
+				if (getStoreVal('tl').src === key) setTimelineSrc(getFallbackTimelineSrc());
+			} else {
+				commit([...pins, target]);
+				setTimelineSrc(key);
+			}
+		},
+	};
+	return source;
+}
+
+export const userListsCache = createSourceCache<Misskey.entities.UserList>(
+	'list', 'users/lists/list', () => getPref('pinnedUserLists'), items => commitPref('pinnedUserLists', items),
+);
+export const antennasCache = createSourceCache<Misskey.entities.Antenna>(
+	'antenna', 'antennas/list', () => getPref('pinnedAntennas'), items => commitPref('pinnedAntennas', items),
+);
+
+let session = getAccount();
+subscribeSession(() => {
+	const account = getAccount();
+	if (session?.id === account?.id && session?.token === account?.token) return;
+	session = account;
+	userListsCache.delete();
+	antennasCache.delete();
 });
 
 export const clipsCache = new AsyncCache<Misskey.entities.Clip[]>(1000 * 60, async () => {
@@ -96,52 +201,24 @@ function syncPinnedSources<T extends PinnedSourceItem>(
 	}
 }
 
-export async function loadPakkiTimelineSources(
-	setTimelineSrc: (src: PakkiTimelineSrc) => void,
-): Promise<PakkiTimelineSources> {
-	if (!getAccount()) {
-		return { lists: [], antennas: [] };
-	}
-	userListsCache.delete();
-	antennasCache.delete();
+export async function loadPakkiTimelineSources(setTimelineSrc: SetTimelineSrc): Promise<PakkiTimelineSources> {
+	const owner = session;
 	const [lists, antennas] = await Promise.all([
-		userListsCache.fetch(),
-		antennasCache.fetch(),
+		userListsCache.load(setTimelineSrc),
+		antennasCache.load(setTimelineSrc),
 	]);
-	syncPinnedSources(getPref('pinnedUserLists'), lists, (next) => commitPref('pinnedUserLists', next));
-	syncPinnedSources(getPref('pinnedAntennas'), antennas, (next) => commitPref('pinnedAntennas', next));
-	const activeSrc = getStoreVal('tl').src;
-	if (activeSrc.startsWith('list:') && !lists.some((item) => item.id === activeSrc.slice('list:'.length))) {
-		setTimelineSrc(getFallbackTimelineSrc());
-	} else if (activeSrc.startsWith('antenna:') && !antennas.some((item) => item.id === activeSrc.slice('antenna:'.length))) {
-		setTimelineSrc(getFallbackTimelineSrc());
-	}
+	if (owner !== session || !hasCurrentAccount()) return { lists: [], antennas: [] };
 	return {
-		lists: lists.map((list) => ({ id: list.id, name: list.name })),
-		antennas: antennas.map((antenna) => ({ id: antenna.id, name: antenna.name })),
+		lists: lists?.map((list) => ({ id: list.id, name: list.name })) ?? [],
+		antennas: antennas?.map((antenna) => ({ id: antenna.id, name: antenna.name })) ?? [],
 	};
 }
 
-export async function togglePakkiPinnedSource<T extends PinnedSourceItem>(opts: {
-	current: readonly T[];
-	prefix: 'list' | 'antenna';
+export function togglePakkiPinnedSource(opts: {
+	prefix: SourcePrefix;
 	targetId: string;
-	fetchAll: () => Promise<T[]>;
-	commit: (next: T[]) => void;
-	setTimelineSrc: (src: PakkiTimelineSrc) => void;
+	setTimelineSrc: SetTimelineSrc;
 }): Promise<void> {
-	if (!getAccount()) return;
-	const fullKey = `${opts.prefix}:${opts.targetId}` as PakkiTimelineSrc;
-	if (opts.current.some((item) => item.id === opts.targetId)) {
-		opts.commit(opts.current.filter((item) => item.id !== opts.targetId));
-		if (getStoreVal('tl').src === fullKey) {
-			opts.setTimelineSrc(getFallbackTimelineSrc());
-		}
-		return;
-	}
-	const allItems = await opts.fetchAll();
-	const target = allItems.find((item) => item.id === opts.targetId);
-	if (!target) return;
-	opts.commit([...opts.current, target]);
-	opts.setTimelineSrc(fullKey);
+	const source = opts.prefix === 'list' ? userListsCache : antennasCache;
+	return source.toggle(opts.targetId, opts.setTimelineSrc);
 }

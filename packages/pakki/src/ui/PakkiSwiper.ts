@@ -24,6 +24,7 @@ export type PakkiSwiperProps<K extends string = string> = {
 	allowOverswipeStart?: boolean;
 	liveOverswipeStart?: boolean;
 	onTabChange?: (key: K) => void;
+	onSwipeProgress?: (deltaX: number, width: number) => void;
 	onSwiped?: (newKey: K, direction: 'left' | 'right') => void;
 	onOverswipeStart?: () => void;
 	onOverswipeMove?: (detail: { deltaX: number }) => void;
@@ -40,21 +41,20 @@ const MAX_SWIPE_DISTANCE = 120;
 const OVERSWIPE_MAX_PULL = 72;
 const SWIPE_DIRECTION_ANGLE_THRESHOLD = 50;
 
-function hasSomethingToDoWithXSwipe(target: EventTarget | null, rootEl: HTMLElement | null): boolean {
-	if (!(target instanceof HTMLElement)) return false;
-	let el: HTMLElement | null = target;
+function hasSomethingToDoWithXSwipe(target: EventTarget | null, rootEl: HTMLElement | null, continuous: boolean): boolean {
+	if (!(target instanceof Element)) return false;
+	if (target.closest('[data-no-swipe]') || window.getSelection()?.toString()) return true;
+	let el: HTMLElement | null = target instanceof HTMLElement ? target : target.parentElement;
 	while (el != null && el !== rootEl) {
 		if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable) {
 			return true;
 		}
-		if (el.scrollWidth > el.clientWidth) {
-			return true;
-		}
 		const computed = window.getComputedStyle(el);
-		if (computed.position === 'absolute' || computed.position === 'fixed' || computed.position === 'sticky') {
-			return true;
-		}
-		if (computed.overflowX === 'scroll' || computed.overflowX === 'auto') {
+		const scrollable = computed.overflowX === 'scroll' || computed.overflowX === 'auto';
+		if (continuous) {
+			if (scrollable && el.scrollWidth > el.clientWidth + 1) return true;
+		} else if (scrollable || el.scrollWidth > el.clientWidth
+			|| computed.position === 'absolute' || computed.position === 'fixed' || computed.position === 'sticky') {
 			return true;
 		}
 		if (computed.touchAction === 'pan-x') {
@@ -73,6 +73,7 @@ export function PakkiSwiper<K extends string = string>({
 	liveOverswipeStart = false,
 	onTabChange,
 	onSwiped,
+	onSwipeProgress,
 	onOverswipeStart,
 	onOverswipeMove,
 	onOverswipeEnd,
@@ -94,6 +95,7 @@ export function PakkiSwiper<K extends string = string>({
 	const startXRef = useRef(0);
 	const startYRef = useRef(0);
 	const lastScreenXRef = useRef(0);
+	const swipeWidthRef = useRef(0);
 	const lastMoveTimeRef = useRef(0);
 	const lastVelocityXRef = useRef(0);
 	const overswipeEngagedRef = useRef(false);
@@ -111,7 +113,7 @@ export function PakkiSwiper<K extends string = string>({
 		const nextIdx = tabs.findIndex((t) => t.key === tab);
 		const prevIdx = prevTabIndexRef.current;
 		prevTabIndexRef.current = nextIdx;
-		if (prevIdx === -1 || nextIdx === -1 || prevIdx === nextIdx) return;
+		if (onSwipeProgress || prevIdx === -1 || nextIdx === -1 || prevIdx === nextIdx) return;
 		const el = childrenRef.current;
 		if (!el || !shouldAnimatePakki() || typeof el.animate !== 'function') return;
 		el.animate(
@@ -124,7 +126,7 @@ export function PakkiSwiper<K extends string = string>({
 				easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
 			},
 		);
-	}, [tab, tabs]);
+	}, [onSwipeProgress, tab, tabs]);
 
 	useEffect(() => () => {
 		setPakkiHorizontalSwipeActive(false);
@@ -137,21 +139,27 @@ export function PakkiSwiper<K extends string = string>({
 		overswipeEngagedRef.current = false;
 		overswipeDeltaRef.current = 0;
 		setPullDistance(0);
+		onSwipeProgress?.(0, swipeWidthRef.current);
 		setPakkiHorizontalSwipeActive(false);
 		if (classClearTimerRef.current != null) window.clearTimeout(classClearTimerRef.current);
 		classClearTimerRef.current = window.setTimeout(() => {
 			setIsSwipingClass(false);
 		}, 400);
-	}, []);
+	}, [onSwipeProgress]);
 
 	const handleTouchStart = useCallback((ev: TouchEvent<HTMLDivElement>) => {
+		if (ev.touches.length !== 1 && trackingRef.current) {
+			if (overswipeEngagedRef.current) onOverswipeEnd?.({ deltaX: overswipeDeltaRef.current, velocityX: 0, canceled: true });
+			resetTouchState();
+			return;
+		}
 		if (!canTrackSwipe || ev.touches.length !== 1) return;
 		const touch = ev.touches[0]!;
 		if (touch.clientX <= PAKKI_LEFT_EDGE_SWIPE_PX) {
 			swipeAbortedRef.current = true;
 			return;
 		}
-		if (hasSomethingToDoWithXSwipe(ev.target, rootRef.current)) {
+		if (hasSomethingToDoWithXSwipe(ev.target, rootRef.current, Boolean(onSwipeProgress))) {
 			swipeAbortedRef.current = true;
 			return;
 		}
@@ -160,12 +168,13 @@ export function PakkiSwiper<K extends string = string>({
 		touchDirectionRef.current = null;
 		overswipeEngagedRef.current = false;
 		overswipeDeltaRef.current = 0;
+		swipeWidthRef.current = rootRef.current?.clientWidth ?? 0;
 		startXRef.current = touch.screenX;
 		startYRef.current = touch.screenY;
 		lastScreenXRef.current = touch.screenX;
 		lastMoveTimeRef.current = Date.now();
 		lastVelocityXRef.current = 0;
-	}, [canTrackSwipe]);
+	}, [canTrackSwipe, onOverswipeEnd, onSwipeProgress, resetTouchState]);
 
 	const handleTouchMove = useCallback((ev: TouchEvent<HTMLDivElement>) => {
 		if (!canTrackSwipe || !trackingRef.current || swipeAbortedRef.current || ev.touches.length !== 1) return;
@@ -173,6 +182,7 @@ export function PakkiSwiper<K extends string = string>({
 		const dx = touch.screenX - startXRef.current;
 		const dy = touch.screenY - startYRef.current;
 
+		if (onSwipeProgress && !touchDirectionRef.current && Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
 		const now = Date.now();
 		const dt = Math.max(1, now - lastMoveTimeRef.current);
 		lastVelocityXRef.current = (touch.screenX - lastScreenXRef.current) / dt;
@@ -195,8 +205,14 @@ export function PakkiSwiper<K extends string = string>({
 
 		if (touchDirectionRef.current !== 'horizontal') return;
 
+		if (overswipeEngagedRef.current && dx <= 0) {
+			overswipeEngagedRef.current = false;
+			overswipeDeltaRef.current = 0;
+			onOverswipeEnd?.({ deltaX: 0, velocityX: 0, canceled: true });
+		}
 		if (liveOverswipeStart && allowOverswipeStart && isAtStartEdge && dx > 0) {
 			if (!overswipeEngagedRef.current && dx >= 8) {
+				onSwipeProgress?.(0, swipeWidthRef.current);
 				overswipeEngagedRef.current = true;
 				setPakkiHorizontalSwipeActive(true);
 				setIsSwipingClass(true);
@@ -209,6 +225,17 @@ export function PakkiSwiper<K extends string = string>({
 			return;
 		}
 
+		if (onSwipeProgress && !canSwipeTabs) return;
+		if (onSwipeProgress && !overswipeEngagedRef.current) {
+			const blocked = dx < 0 ? isAtEndEdge : isAtStartEdge;
+			const width = swipeWidthRef.current;
+			const delta = blocked
+				? Math.sign(dx) * 42 * (1 - Math.exp(-Math.abs(dx) / 100))
+				: Math.sign(dx) * Math.min(Math.abs(dx), width);
+			setPakkiHorizontalSwipeActive(true);
+			onSwipeProgress(delta, width);
+			return;
+		}
 		if (Math.abs(dx) < MIN_SWIPE_DISTANCE) return;
 
 		if (dx > 0 && isAtStartEdge) {
@@ -233,12 +260,14 @@ export function PakkiSwiper<K extends string = string>({
 		setPullDistance((prev) => (Math.abs(prev - clamped) >= 1.5 ? clamped : prev));
 	}, [
 		allowOverswipeStart,
+		canSwipeTabs,
 		canTrackSwipe,
 		isAtEndEdge,
 		isAtStartEdge,
 		liveOverswipeStart,
 		onOverswipeEnd,
 		onOverswipeMove,
+		onSwipeProgress,
 		resetTouchState,
 	]);
 
@@ -264,7 +293,11 @@ export function PakkiSwiper<K extends string = string>({
 		const endTouch = ev.changedTouches[0];
 		const dx = endTouch ? endTouch.screenX - startXRef.current : 0;
 
-		if (!canceled && touchDirectionRef.current === 'horizontal' && Math.abs(dx) > SWIPE_DISTANCE_THRESHOLD) {
+		const velocity = Date.now() - lastMoveTimeRef.current < 90 ? lastVelocityXRef.current * Math.sign(dx) : 0;
+		const commit = onSwipeProgress && swipeWidthRef.current > 0
+			? velocity > -0.25 && (Math.abs(dx) >= swipeWidthRef.current * 0.28 || (Math.abs(dx) >= 18 && velocity >= 0.32))
+			: Math.abs(dx) > SWIPE_DISTANCE_THRESHOLD;
+		if (!canceled && touchDirectionRef.current === 'horizontal' && commit) {
 			if (dx > 0) {
 				if (canSwipeTabs && currentIdx > 0 && !tabs[currentIdx - 1]?.onClick) {
 					const targetKey = tabs[currentIdx - 1]!.key;
@@ -290,6 +323,7 @@ export function PakkiSwiper<K extends string = string>({
 		onOverswipeEnd,
 		onOverswipeStart,
 		onSwiped,
+		onSwipeProgress,
 		onTabChange,
 		resetTouchState,
 		tabs,
@@ -304,10 +338,10 @@ export function PakkiSwiper<K extends string = string>({
 		onTouchEnd: (ev: TouchEvent<HTMLDivElement>) => handleTouchFinish(ev, false),
 		onTouchCancel: (ev: TouchEvent<HTMLDivElement>) => handleTouchFinish(ev, true),
 	},
-	h('div', {
+	onSwipeProgress ? children : h('div', {
 		ref: childrenRef,
 		className: cx(styles.swiperChildren, isSwipingClass && styles.swiperSwiping),
-		style: { ['--swipe' as string]: `${pullDistance}px` },
+		style: { transform: `translateX(${pullDistance}px)` },
 	}, children),
 	);
 }

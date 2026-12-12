@@ -147,30 +147,23 @@ export function getMobileDockNavIds(currentUser: AccountWithToken | null = getAc
 	return new Set(['timeline', 'explore', 'notifications', checkUserChatAvailable(currentUser) ? 'chat' : 'search']);
 }
 
-function resolveOrderedNavList(
-	defaults: readonly PakkiNavItem[],
+function resolveOrderedNavList<T extends PakkiNavItem | PakkiTimelineTab>(
+	defaults: readonly T[],
 	customIds: readonly string[] | null | undefined,
-): PakkiNavItem[] {
-	if (!Array.isArray(customIds)) {
+): T[] {
+	if (!Array.isArray(customIds) || customIds.length === 0) {
 		return [...defaults];
 	}
-	const byId = new Map(defaults.map((item) => [item.id, item]));
-	const ordered: PakkiNavItem[] = [];
-	const seen = new Set<string>();
+	const byId = new Map(defaults.map((item) => ['key' in item ? item.key : item.id, item]));
+	const ordered: T[] = [];
 	for (const id of customIds) {
-		if (seen.has(id)) continue;
 		const item = byId.get(id);
 		if (item) {
-			seen.add(id);
 			ordered.push(item);
+			byId.delete(id);
 		}
 	}
-	for (const item of defaults) {
-		if (!seen.has(item.id)) {
-			ordered.push(item);
-		}
-	}
-	return ordered;
+	return [...ordered, ...byId.values()];
 }
 
 export function buildNavItems(
@@ -284,7 +277,10 @@ export function buildNavItems(
 	};
 }
 
-export function buildTimelineTabs(currentUser: AccountWithToken | null = getAccount()): PakkiTimelineTab[] {
+export function buildTimelineTabs(
+	currentUser: AccountWithToken | null = getAccount(),
+	customKeys?: readonly PakkiTimelineSrc[],
+): PakkiTimelineTab[] {
 	const inst = getInstance();
 	const basicTabs: PakkiTimelineTab[] = (['home', 'local', 'global'] as const)
 		.filter((tl) => {
@@ -299,7 +295,7 @@ export function buildTimelineTabs(currentUser: AccountWithToken | null = getAcco
 		}));
 
 	if (!currentUser) {
-		return basicTabs;
+		return resolveOrderedNavList(basicTabs, customKeys);
 	}
 
 	const pinnedListTabs: PakkiTimelineTab[] = getPref('pinnedUserLists').map((list) => ({
@@ -314,5 +310,5 @@ export function buildTimelineTabs(currentUser: AccountWithToken | null = getAcco
 		icon: 'ti ti-antenna',
 	}));
 
-	return [...basicTabs, ...pinnedListTabs, ...pinnedAntennaTabs];
+	return resolveOrderedNavList([...basicTabs, ...pinnedListTabs, ...pinnedAntennaTabs], customKeys);
 }

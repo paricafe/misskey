@@ -6,6 +6,7 @@
 import {
 	useCallback,
 	useEffect,
+	useId,
 	useLayoutEffect,
 	useMemo,
 	useRef,
@@ -14,6 +15,11 @@ import {
 import { createPortal } from 'react-dom';
 import { cx, h } from '../shell/h.js';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { isPakkiMobile } from '../core/viewport.js';
+import { computePakkiAnchoredPosition } from '../overlays/overlay-position.js';
+import { acquirePakkiFocusTrap, claimPakkiZIndex, isTopPakkiFocusTrap, lockPakkiBodyScroll } from '../overlays/overlay-stack.js';
+import { followPakkiPopupAnchor, getPakkiPopupViewport } from '../overlays/popup-anchor.js';
+import { useAnchoredPanel } from './use-anchored-panel.js';
 import styles from './pakki-ui-form.module.scss';
 import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react';
 
@@ -110,21 +116,20 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 	ariaLabel,
 }: PakkiSelectProps<T>) {
 	const snapshot = useOptionalPakkiSnapshot();
-	const isMobileViewport = snapshot?.viewport === 'mobile';
+	const isMobileViewport = isPakkiMobile(snapshot?.viewport);
+	const listId = useId();
 
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const inputElRef = useRef<HTMLDivElement | null>(null);
 	const prefixRef = useRef<HTMLDivElement | null>(null);
 	const suffixRef = useRef<HTMLDivElement | null>(null);
+	const backdropRef = useRef<HTMLDivElement | null>(null);
 	const menuRef = useRef<HTMLDivElement | null>(null);
 
 	const [focused, setFocused] = useState(false);
 	const [opening, setOpening] = useState(false);
-	const [popupPos, setPopupPos] = useState<{ left: number; top: number; width: number }>({
-		left: 0,
-		top: 0,
-		width: 200,
-	});
+	const [menuZIndex, setMenuZIndex] = useState<number>(() => claimPakkiZIndex('high'));
+	const visible = useAnchoredPanel(menuRef, containerRef, opening, isMobileViewport && (snapshot?.animation ?? true));
 
 	const currentText = useMemo(() => findLabel(items, value) ?? placeholder ?? '', [items, placeholder, value]);
 
@@ -154,51 +159,83 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 		return () => observer.disconnect();
 	}, [prefix]);
 
-	const closeMenu = useCallback((returnFocus = false) => {
-		setOpening(false);
-		if (returnFocus) {
-			window.requestAnimationFrame(() => {
-				containerRef.current?.focus();
-			});
-		}
-	}, []);
-
-	const updatePopupPosition = useCallback(() => {
-		const anchor = containerRef.current;
-		if (!anchor) return;
-		const rect = anchor.getBoundingClientRect();
-		const menuEl = menuRef.current;
-		const menuHeight = menuEl ? menuEl.getBoundingClientRect().height : 220;
-		const width = Math.max(200, Math.round(rect.width));
-		const margin = 12;
-		const belowTop = rect.bottom + 4;
-		const flipUp = belowTop + menuHeight > window.innerHeight - margin && rect.top - menuHeight - 4 >= margin;
-		const top = flipUp ? Math.max(margin, rect.top - menuHeight - 4) : Math.min(belowTop, window.innerHeight - menuHeight - margin);
-		const left = Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin));
-		setPopupPos({
-			left: Math.round(left),
-			top: Math.round(Math.max(margin, top)),
-			width,
-		});
-	}, []);
+	const closeMenu = useCallback(() => setOpening(false), []);
 
 	useLayoutEffect(() => {
-		if (!opening || isMobileViewport) return;
-		updatePopupPosition();
-	}, [isMobileViewport, items, opening, updatePopupPosition]);
+		const anchor = containerRef.current;
+		const menuEl = menuRef.current;
+		if (!opening || !anchor || !menuEl) return;
+		if (!isMobileViewport) {
+			const rect = anchor.getBoundingClientRect();
+			const width = Math.max(200, Math.round(rect.width));
+			menuEl.style.width = `${width}px`;
+			menuEl.style.maxHeight = '';
+			const menuHeight = menuEl.offsetHeight;
+			const margin = 12;
+			const belowTop = rect.bottom + 4;
+			const flipUp = belowTop + menuHeight > window.innerHeight - margin && rect.top - menuHeight - 4 >= margin;
+			const top = flipUp ? rect.top - menuHeight - 4 : Math.min(belowTop, window.innerHeight - menuHeight - margin);
+			const left = Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin));
+			menuEl.style.left = `${Math.round(left)}px`;
+			menuEl.style.top = `${Math.round(Math.max(margin, top))}px`;
+			return;
+		}
 
-	useEffect(() => {
-		if (!opening) return;
-		const raf = window.requestAnimationFrame(() => {
-			const activeBtn = menuRef.current?.querySelector<HTMLButtonElement>('button[data-pakki-select-active="true"]');
-			const firstBtn = menuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
-			(activeBtn ?? firstBtn)?.focus();
+		const align = () => {
+			const anchorRect = anchor.getBoundingClientRect();
+			const viewport = getPakkiPopupViewport();
+			const width = Math.min(420, Math.max(224, anchorRect.width));
+			const heightLimit = Math.min(400, Math.max(144, viewport.height * 0.44));
+			const bounds = { anchorRect, viewport, width };
+			const { maxWidth } = computePakkiAnchoredPosition({ ...bounds, height: heightLimit });
+			menuEl.style.width = `${Math.min(width, maxWidth)}px`;
+			// Measure the full list after wrapping labels at the final width, independent of its current clip.
+			const height = Math.min(menuEl.scrollHeight, heightLimit);
+			const pos = computePakkiAnchoredPosition({ ...bounds, height });
+			menuEl.style.left = `${pos.left}px`;
+			menuEl.style.top = `${pos.top}px`;
+			menuEl.style.maxHeight = `${Math.min(heightLimit, pos.maxHeight)}px`;
+			menuEl.style.transformOrigin = pos.transformOrigin;
+		};
+		align();
+		const observer = typeof window.ResizeObserver === 'function' ? new window.ResizeObserver(align) : null;
+		observer?.observe(anchor);
+		observer?.observe(menuEl);
+		const stopFollowing = followPakkiPopupAnchor(anchor, align);
+		return () => {
+			observer?.disconnect();
+			stopFollowing();
+		};
+	}, [isMobileViewport, items, opening]);
+
+	useLayoutEffect(() => {
+		if (!visible || !backdropRef.current) return;
+		const unlock = isMobileViewport ? lockPakkiBodyScroll() : null;
+		const release = acquirePakkiFocusTrap(backdropRef.current, {
+			returnFocusTo: containerRef.current,
 		});
+		return () => {
+			unlock?.();
+			release();
+		};
+	}, [visible, isMobileViewport]);
+
+	useLayoutEffect(() => {
+		if (!opening) return;
+		const menu = menuRef.current;
+		const option = menu?.querySelector<HTMLButtonElement>('[aria-selected="true"]') ?? menu?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+		if (menu && option && isTopPakkiFocusTrap(backdropRef.current)) {
+			option.focus({ preventScroll: true });
+			if (option.offsetTop + option.offsetHeight > menu.clientHeight) {
+				menu.scrollTop = option.offsetTop - (menu.clientHeight - option.offsetHeight) / 2;
+			}
+		}
 		const onKeyDown = (ev: globalThis.KeyboardEvent) => {
+			if (!isTopPakkiFocusTrap(backdropRef.current)) return;
 			if (ev.key === 'Escape') {
 				ev.preventDefault();
 				ev.stopPropagation();
-				closeMenu(true);
+				closeMenu();
 				return;
 			}
 			const buttons = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
@@ -215,22 +252,20 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 			}
 		};
 		window.addEventListener('keydown', onKeyDown, true);
-		return () => {
-			window.cancelAnimationFrame(raf);
-			window.removeEventListener('keydown', onKeyDown, true);
-		};
+		return () => window.removeEventListener('keydown', onKeyDown, true);
 	}, [closeMenu, opening]);
 
 	const openMenu = useCallback(() => {
 		if (opening || disabled || readonly) return;
-		containerRef.current?.focus();
+		containerRef.current?.focus({ preventScroll: true });
+		setMenuZIndex(claimPakkiZIndex('high'));
 		setOpening(true);
 	}, [disabled, opening, readonly]);
 
 	const handleMouseDown = useCallback((ev: MouseEvent<HTMLDivElement>) => {
 		ev.preventDefault();
 		if (opening) {
-			closeMenu(true);
+			closeMenu();
 		} else {
 			openMenu();
 		}
@@ -244,12 +279,13 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 	}, [openMenu]);
 
 	const selectOption = useCallback((opt: PakkiSelectOption<T>) => {
+		if (!opening) return;
 		const alreadySelected = opt.value === value;
-		closeMenu(true);
+		closeMenu();
 		if (!alreadySelected) {
 			onChange?.(opt.value);
 		}
-	}, [closeMenu, onChange, value]);
+	}, [closeMenu, onChange, opening, value]);
 
 	const renderOption = (opt: PakkiSelectOption<T>, key: string) => {
 		const isSelected = opt.value === value;
@@ -289,31 +325,37 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 		return nodes;
 	};
 
-	const menuPortal = opening && typeof window !== 'undefined' && window.document?.body
+	const menuPortal = visible && typeof window !== 'undefined' && window.document?.body
 		? createPortal(
 			h('div', {
-				className: cx(styles.menuBackdrop, isMobileViewport && styles.menuBackdropDrawer),
+				ref: backdropRef,
+				className: styles.menuBackdrop,
+				style: { zIndex: menuZIndex },
+				onPointerDown: (ev) => ev.stopPropagation(),
 				onMouseDown: (ev: MouseEvent<HTMLDivElement>) => {
+					ev.stopPropagation();
 					if (ev.target === ev.currentTarget) {
-						closeMenu(true);
+						ev.preventDefault();
+						if (!isMobileViewport) closeMenu();
 					}
+				},
+				onClick: (ev: MouseEvent<HTMLDivElement>) => {
+					ev.stopPropagation();
+					if (ev.target === ev.currentTarget) closeMenu();
 				},
 			},
 			h('div', {
 				ref: menuRef,
+				id: listId,
 				role: 'listbox',
+				inert: !opening,
+				'aria-label': ariaLabel,
 				className: cx(
 					'_popup',
 					'_shadow',
 					styles.menuList,
-					!isMobileViewport && styles.menuPopup,
-					isMobileViewport && styles.menuDrawerSheet,
+					isMobileViewport && styles.menuMobile,
 				),
-				style: isMobileViewport ? undefined : {
-					left: `${popupPos.left}px`,
-					top: `${popupPos.top}px`,
-					width: `${popupPos.width}px`,
-				},
 			}, renderMenuNodes()),
 			),
 			window.document.body,
@@ -330,6 +372,7 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 			tabIndex: disabled ? -1 : 0,
 			role: 'combobox',
 			'aria-expanded': opening,
+			'aria-controls': visible ? listId : undefined,
 			'aria-haspopup': 'listbox',
 			'aria-disabled': Boolean(disabled),
 			'aria-label': ariaLabel,

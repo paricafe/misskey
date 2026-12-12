@@ -137,7 +137,8 @@
 	width: 50px;
 	height: 50px;
 	margin: 0 16px 0 0;
-	border-radius: 10px;
+	border-radius: var(--pakki-radius-avatar);
+	corner-shape: var(--pakki-corner);
 	overflow: hidden;
 	flex-shrink: 0;
 }
@@ -492,7 +493,7 @@
 	background: var(--pakki-surface, var(--MI_THEME-panel));
 }
 
-.composerTextarea {
+.composerRoot .composerTextarea {
 	cursor: auto;
 	display: block;
 	width: 100%;
@@ -503,10 +504,11 @@
 	padding: 16px 16px 8px 16px;
 	resize: none;
 	font-size: 1em;
-	font-family: inherit;
+	font-family: var(--pakki-font-reading);
 	outline: none;
 	border: none;
-	border-radius: var(--pakki-radius-md, 14px) var(--pakki-radius-md, 14px) 0 0;
+	border-radius: inherit;
+	corner-shape: inherit;
 	box-shadow: none;
 	box-sizing: border-box;
 	color: var(--MI_THEME-fg);

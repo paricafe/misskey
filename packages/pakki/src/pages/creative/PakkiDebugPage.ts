@@ -6,7 +6,7 @@
 import { useMemo, useState } from 'react';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiAlert, pakkiPopupMenu } from '../../overlays/PakkiOverlayHost.js';
-import { PakkiSystemIcon } from '../../overlays/PakkiSystemIcon.js';
+import { PakkiSystemIcon, pakkiSystemIcons } from '../../overlays/PakkiSystemIcon.js';
 import { h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiFolder } from '../../ui/PakkiFolder.js';
@@ -93,28 +93,10 @@ export function PakkiDebugPage() {
 							],
 						}),
 						h(PakkiSystemIcon, { type: iconType, className: styles.debugSystemIcon }),
-						h(PakkiSelect, {
+						h(PakkiSelect<PakkiSystemIconType>, {
 							value: iconType,
-							onChange: (next) => {
-								if (
-									next === 'info'
-									|| next === 'question'
-									|| next === 'success'
-									|| next === 'warn'
-									|| next === 'error'
-									|| next === 'waiting'
-								) {
-									setIconType(next);
-								}
-							},
-							items: [
-								{ value: 'info', label: 'info' },
-								{ value: 'question', label: 'question' },
-								{ value: 'success', label: 'success' },
-								{ value: 'warn', label: 'warn' },
-								{ value: 'error', label: 'error' },
-								{ value: 'waiting', label: 'waiting' },
-							],
+							onChange: setIconType,
+							items: pakkiSystemIcons.map(value => ({ value, label: value })),
 						}),
 						h('div', { className: styles.buttonsRow },
 							h(PakkiButton, {

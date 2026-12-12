@@ -3,12 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { notePage } from '@@/js/note.js';
 import { userPage } from '@@/js/user.js';
 import { pakkiI18n, renderPakkiTsxWithSlots } from '../core/runtime.js';
 import { PakkiMfm } from '../mfm/PakkiMfm.js';
-import { PakkiTime } from '../mfm/PakkiMfmLeafNodes.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiAvatar, getPakkiUserPagePath } from '../ui/PakkiAvatar.js';
+import { PakkiNoteTimestamp } from './PakkiNoteTimestamp.js';
 import { PakkiUserName } from './PakkiUserName.js';
 import { getPakkiNoteSummary } from './pakki-note-actions.js';
 import styles from './pakki-note.module.scss';
@@ -43,6 +44,7 @@ export function PakkiNoteMutedView({
 	const userUrl = userPage(appearNote.user);
 	const userLink = h('a', {
 		href: userUrl,
+		'data-pakki-profile-part': 'name',
 		onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => onNavigatePath(userUrl, ev),
 		onMouseEnter: noteCtx?.onUserPreviewEnter
 			? (ev: ReactMouseEvent<HTMLAnchorElement>) => noteCtx.onUserPreviewEnter?.(appearNote.userId, ev.currentTarget)
@@ -86,7 +88,7 @@ export function PakkiNoteCollapsedRow({
 	const avatarClass = kind === 'inReplyTo' ? styles.collapsedInReplyToAvatar : styles.collapsedRenoteTargetAvatar;
 	const textClass = kind === 'inReplyTo' ? styles.collapsedInReplyToText : styles.collapsedRenoteTargetText;
 
-	return h('div', { className: wrapClass },
+	return h('div', { className: wrapClass, 'data-pakki-profile-source': '' },
 		h(PakkiAvatar, {
 			className: avatarClass,
 			user: targetNote.user,
@@ -129,6 +131,7 @@ export function PakkiNoteRenoteHeader({
 	onShowRenoteMenu: () => void;
 }) {
 	const renoteUserUrl = getPakkiUserPagePath(rawNote.user);
+	const renoteUrl = notePage(rawNote);
 	const noteVisibilityLabel = rawNote.visibility === 'home'
 		? pakkiI18n.ts._visibility.home
 		: rawNote.visibility === 'followers'
@@ -137,7 +140,7 @@ export function PakkiNoteRenoteHeader({
 				? pakkiI18n.ts._visibility.specified
 				: undefined;
 
-	return h('div', { className: styles.renote },
+	return h('div', { className: styles.renote, 'data-pakki-profile-source': '', 'data-pakki-profile-note': rawNote.id },
 		rawNote.channel && h('div', { className: styles.colorBar, style: { background: rawNote.channel.color } }),
 		h(PakkiAvatar, {
 			className: styles.renoteAvatar,
@@ -155,6 +158,7 @@ export function PakkiNoteRenoteHeader({
 				{
 					[NOTE_USER_MARKER]: h('a', {
 						className: styles.renoteUserName,
+						'data-pakki-profile-part': 'name',
 						href: renoteUserUrl,
 						onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => onNavigatePath(renoteUserUrl, ev),
 						onMouseEnter: noteCtx?.onUserPreviewEnter
@@ -169,15 +173,23 @@ export function PakkiNoteRenoteHeader({
 			h('button', {
 				ref: renoteTimeRef,
 				type: 'button',
-				className: cx('_button', styles.renoteTime),
-				onMouseDown: (ev: ReactMouseEvent<HTMLButtonElement>) => {
-					ev.preventDefault();
+				className: cx('_button', styles.renoteMenu),
+				'aria-label': pakkiI18n.ts.more,
+				'aria-haspopup': 'menu',
+				onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
+					ev.stopPropagation();
 					onShowRenoteMenu();
 				},
-			},
-			h('i', { className: cx('ti ti-dots', styles.renoteMenu) }),
-			h(PakkiTime, { time: rawNote.createdAt }),
-			),
+			}, h('i', { className: 'ti ti-dots' })),
+			h(PakkiNoteTimestamp, {
+				key: rawNote.id,
+				href: renoteUrl,
+				time: rawNote.createdAt,
+				colored: false,
+				mock,
+				showOnHover: noteCtx?.showDetailTimeWhenHover,
+				onNavigate: (ev) => onNavigatePath(renoteUrl, ev),
+			}),
 			rawNote.visibility !== 'public' && h('span', {
 				style: { marginLeft: '0.5em' },
 				title: noteVisibilityLabel,

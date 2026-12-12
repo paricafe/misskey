@@ -82,14 +82,19 @@ export function PakkiSettingsDriveCleanerPage() {
 	const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
 	const [deleting, setDeleting] = useState(false);
 
-	const apiSort = sortModeSelect === 'sizeDesc' ? '+size' : '-createdAt';
+	const isSizeDesc = sortModeSelect === 'sizeDesc';
+	const apiSort = isSizeDesc ? '+size' : '-createdAt';
 
 	const paginator = usePakkiPaginator<Misskey.entities.DriveFile>({
 		endpoint: 'drive/files',
-		initialLimit: 10,
+		initialLimit: isSizeDesc ? 100 : 10,
+		subsequentLimit: 10,
+		canFetchDetection: 'limit',
+		noPaging: isSizeDesc,
 		reloadKey: sortModeSelect,
 		params: () => ({ sort: apiSort }),
 	});
+	const { removeWhere, setOrder } = paginator;
 
 	const fetchDriveInfo = useCallback(() => {
 		let cancelled = false;
@@ -118,7 +123,7 @@ export function PakkiSettingsDriveCleanerPage() {
 	const removeDeletedIds = useCallback((ids: readonly string[]) => {
 		if (ids.length === 0) return;
 		const idSet = new Set(ids);
-		paginator.removeWhere((item) => idSet.has(item.id));
+		removeWhere((item) => idSet.has(item.id));
 		setSelectedIds((prev) => {
 			let changed = false;
 			const next = new Set(prev);
@@ -127,7 +132,7 @@ export function PakkiSettingsDriveCleanerPage() {
 			}
 			return changed ? next : prev;
 		});
-	}, [paginator]);
+	}, [removeWhere]);
 
 	usePakkiDriveEvent('driveFilesDeleted', (files) => {
 		removeDeletedIds(files.map((f) => f.id));
@@ -247,7 +252,10 @@ export function PakkiSettingsDriveCleanerPage() {
 					items: sortItems,
 					value: sortModeSelect,
 					label: pakkiI18n.ts.sort,
-					onChange: (next) => setSortModeSelect(next),
+					onChange: (next) => {
+						setSortModeSelect(next);
+						setOrder(next === 'createdAtAsc' ? 'oldest' : 'newest');
+					},
 				}),
 			),
 			paginator.items.length > 0 && h('div', { className: styles.cleanerSelectionActions },
@@ -345,7 +353,7 @@ export function PakkiSettingsDriveCleanerPage() {
 							),
 							);
 						}),
-						paginator.canFetchOlder && h('div', { className: styles.loadMoreWrap },
+						(!isSizeDesc && paginator.canFetchNewer) && h('div', { className: styles.loadMoreWrap },
 							paginator.moreFetching
 								? h(PakkiLoading)
 								: h(PakkiButton, {
@@ -353,7 +361,7 @@ export function PakkiSettingsDriveCleanerPage() {
 									rounded: true,
 									dataTestId: 'cleaner-load-more',
 									onClick: () => {
-										void paginator.fetchOlder();
+										void paginator.fetchNewer();
 									},
 								}, pakkiI18n.ts.loadMore),
 						),

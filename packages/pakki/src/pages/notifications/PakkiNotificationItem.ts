@@ -275,6 +275,7 @@ export function PakkiNotificationItem({
 					const targetPath = userPage(notification.user);
 					return h('a', {
 						href: targetPath,
+						'data-pakki-profile-part': 'name',
 						className: styles.headerName,
 						onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => handleLinkClick(ev, targetPath),
 						onMouseEnter: noteCtx?.onUserPreviewEnter

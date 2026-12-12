@@ -1,0 +1,147 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.icon {
+	flex: none;
+	vertical-align: middle;
+
+	&[data-pakki-system-icon='success'] { color: var(--MI_THEME-success); }
+	&[data-pakki-system-icon='warn'] { color: var(--MI_THEME-warn); }
+	&[data-pakki-system-icon='error'] { color: var(--MI_THEME-error); }
+
+	&.inline {
+		width: 1.45em;
+		height: 1.45em;
+		vertical-align: -0.34em;
+	}
+}
+
+.tint {
+	fill: currentColor;
+	fill-opacity: 0.075;
+}
+
+.highlight { opacity: 0.58; }
+
+.bell {
+	transform-origin: 40px 16px;
+	transform: rotate(-5deg);
+	animation: chime 860ms ease-in-out;
+}
+
+.clapper {
+	transform-origin: 40px 48px;
+	animation: chime 790ms 65ms ease-in-out;
+}
+
+@keyframes chime {
+	24% { transform: rotate(11deg); }
+	55% { transform: rotate(-10deg); }
+	78% { transform: rotate(-3.5deg); }
+}
+
+.glint {
+	transform-box: fill-box;
+	transform-origin: center;
+	color: var(--MI_THEME-accent);
+	animation: glint 540ms 130ms cubic-bezier(0.22, 0.8, 0.28, 1) backwards;
+}
+
+@keyframes glint {
+	from { transform: scale(0.15) rotate(-40deg); opacity: 0; }
+	65% { transform: scale(1.12) rotate(4deg); }
+}
+
+.rise, .sheet {
+	transform-origin: 40px 52px;
+	animation: reveal 460ms cubic-bezier(0.22, 0.86, 0.28, 1.18);
+}
+
+.sheet { animation-name: unfold; }
+
+@keyframes reveal {
+	from { transform: translateY(4px) scale(0.87); }
+}
+
+@keyframes unfold {
+	from { transform: translate(-5px, -3px) rotate(-12deg); }
+}
+
+.echo {
+	opacity: 0.48;
+	animation: echo 580ms ease-out;
+}
+
+@keyframes echo {
+	from { opacity: 0.06; }
+	44% { opacity: 0.78; }
+}
+
+.lens {
+	transform-origin: 64px 64px;
+	animation: look 730ms ease-in-out;
+}
+
+@keyframes look {
+	0% { transform: rotate(-8deg); }
+	52% { transform: rotate(6deg); }
+}
+
+.mark {
+	transform-origin: 40px 40px;
+	animation: resolve 360ms 70ms cubic-bezier(0.18, 0.8, 0.32, 1.2) backwards;
+}
+
+.mark + .mark { animation-delay: 135ms; }
+
+@keyframes resolve {
+	from { transform: scale(0.3); opacity: 0; }
+}
+
+.beat {
+	transform-box: fill-box;
+	transform-origin: center;
+	animation: pulse 380ms 80ms ease-in-out;
+}
+
+.beat + .beat { animation-delay: 150ms; }
+.beat + .beat + .beat { animation-delay: 220ms; }
+
+@keyframes pulse {
+	45% { transform: scale(1.35); }
+}
+
+.orbit {
+	transform-origin: center;
+	animation: orbit 900ms linear infinite;
+}
+
+@keyframes orbit {
+	to { transform: rotate(1turn); }
+}
+
+.ellipsis > span {
+	display: inline-block;
+	transform-origin: 50% 80%;
+	animation: breathe 1.35s ease-in-out infinite;
+
+	&:nth-child(2) { animation-delay: 140ms; }
+	&:nth-child(3) { animation-delay: 280ms; }
+}
+
+@keyframes breathe {
+	0%, 68%, 100% { opacity: 0.52; }
+	34% { opacity: 1; transform: scale(1.25); }
+}
+
+.still *,
+:global([data-pakki-animate='false']) .icon *,
+:global([data-pakki-animate='false']) .ellipsis * {
+	animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.icon *, .ellipsis * { animation: none !important; }
+}

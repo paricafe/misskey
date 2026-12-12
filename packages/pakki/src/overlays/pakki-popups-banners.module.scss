@@ -3,31 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+@use '../styles/pakki-glass' as glass;
+
 /* ============================================================
- * Tip & Tooltip
+ * Tooltip
  * ============================================================ */
-.tipRoot {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	padding: 12px 14px;
-	font-size: 90%;
-	background: var(--pakki-surface, var(--MI_THEME-infoBg));
-	color: var(--pakki-fg-muted, var(--MI_THEME-infoFg));
-	border: 1px solid var(--pakki-border);
-	border-radius: var(--pakki-radius-md, var(--MI-radius));
-	corner-shape: var(--pakki-corner);
-
-	&.tipWarn {
-		background: var(--MI_THEME-infoWarnBg);
-		color: var(--MI_THEME-infoWarnFg);
-	}
-}
-
-:global(body[data-ui='pakki'][data-pakki-timeline-managed='true']) .tipRoot {
-	display: none;
-}
-
 .tooltipRoot {
 	position: absolute;
 	font-size: 0.8em;
@@ -142,6 +122,7 @@
 }
 
 .userPopupBio {
+	font-family: var(--pakki-font-reading);
 	display: -webkit-box;
 	-webkit-line-clamp: 5;
 	-webkit-box-orient: vertical;
@@ -285,6 +266,7 @@
 }
 
 .notifCard {
+	@include glass.popup;
 	width: 250px;
 	flex-shrink: 0;
 	padding: 10px 12px;
@@ -292,7 +274,6 @@
 	border: 1px solid var(--pakki-border-strong);
 	border-radius: var(--pakki-radius-md);
 	corner-shape: var(--pakki-corner);
-	background: var(--MI_THEME-popup);
 	box-shadow: var(--pakki-shadow-floating);
 	font-size: 0.9em;
 	animation: pakkiNotifIn var(--pakki-dur-base) var(--pakki-ease-out);
@@ -349,16 +330,6 @@
 	margin-left: 10px;
 }
 
-.bannerIconBlink {
-	animation: pakki-banner-blink 2s infinite;
-}
-
-.bannerTitleBlink {
-	padding: 0 10px;
-	font-weight: bold;
-	animation: pakki-banner-blink 2s infinite;
-}
-
 .bannerTitleStatic {
 	padding: 0 10px;
 	font-weight: bold;
@@ -370,14 +341,6 @@
 	overflow: clip;
 	white-space: nowrap;
 	text-overflow: ellipsis;
-}
-
-@keyframes pakki-banner-blink {
-	0% { opacity: 1; }
-	10% { opacity: 1; }
-	50% { opacity: 0; }
-	90% { opacity: 1; }
-	100% { opacity: 1; }
 }
 
 .bannerSurfaceBar {
@@ -458,6 +421,7 @@
 }
 
 .announcementDialog {
+	@include glass.popup;
 	margin: auto;
 	position: relative;
 	padding: 32px 32px 0;
@@ -467,7 +431,6 @@
 	overflow-y: auto;
 	overflow-x: hidden;
 	box-sizing: border-box;
-	background: var(--MI_THEME-popup, var(--MI_THEME-panel));
 	border-radius: var(--pakki-radius-xl, var(--MI-radius));
 	corner-shape: var(--pakki-corner);
 	box-shadow: var(--pakki-shadow-floating);

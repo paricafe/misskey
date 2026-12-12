@@ -8,6 +8,7 @@ import type { PakkiNavigationMode } from '@/runtime/types.js';
 import { matchPakkiReactRoute } from '@/core/route-registry.js';
 import { isTimelinePath } from '@/shell/layout-rules.js';
 import { getAccount, getInstance } from '@/runtime/session.js';
+import { sanitizeNavigationUrl } from '@/runtime/safe-url.js';
 
 const routeListeners = new Set<() => void>();
 const scrollCache = new Map<string, number>();
@@ -130,11 +131,6 @@ function scheduleScrollRestore(el: HTMLElement, y: number): void {
 		el.scrollTop = 0;
 		return;
 	}
-	if (el.scrollHeight - el.clientHeight >= y - 2) {
-		pendingScrollTarget = null;
-		el.scrollTop = y;
-		return;
-	}
 
 	let settled = false;
 	let rafId: number | null = null;
@@ -246,9 +242,14 @@ function syncFromWindow(restoreScroll: boolean): void {
 		finalizePeerUnwind();
 		return;
 	}
-	cancelPendingRestore();
-	currentFullPath = readWindowFullPath();
+	const nextPath = readWindowFullPath();
 	const rawIdx = (window.history.state as { pakkiNavIdx?: unknown } | null)?.pakkiNavIdx;
+	// Closing an overlay's history entry leaves the mounted page at its live scroll position.
+	if (rawIdx === currentHistoryIdx && nextPath === currentFullPath) return;
+	// Capture the outgoing layout before the shell inserts the next page's header.
+	window.dispatchEvent(new window.Event('pakki:before-history-restore'));
+	cancelPendingRestore();
+	currentFullPath = nextPath;
 	currentHistoryIdx = typeof rawIdx === 'number' && Number.isFinite(rawIdx) ? rawIdx : 0;
 	const targetY = restoreScroll ? (scrollCache.get(getHistoryKey()) ?? 0) : null;
 	pendingScrollTarget = targetY;
@@ -280,7 +281,9 @@ export function initRouter(): () => void {
 
 export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = {}): void {
 	if (typeof window === 'undefined') return;
-	const url = new URL(path, window.location.origin);
+	const safeHref = sanitizeNavigationUrl(path, window.location.origin);
+	if (!safeHref) return;
+	const url = new URL(safeHref);
 	const pathname = url.pathname.replace(/\/+$/, '') || '/';
 	const normalized = `${url.pathname}${url.search}${url.hash}`;
 	if (url.origin !== window.location.origin || pathname === '/oauth/authorize') {

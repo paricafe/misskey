@@ -10,8 +10,9 @@ import type * as Misskey from 'misskey-js';
 import type { PakkiStoredAccount, UiMode } from '@/runtime/types.js';
 import { idbGet, idbSet, isSigningOut, markSigningOut, postReloadSignal } from '@/runtime/idb.js';
 import { flushLegacyDeviceSync, hasPendingLegacyDeviceSync } from '@/runtime/legacy-device-sync.js';
-import { commitPref, getPref, hydrateLegacyAccountDeviceStore, reloadPreferencesFromStorage } from '@/runtime/preferences.js';
+import { commitPref, getPref, hydrateLegacyAccountDeviceStore, reloadPreferencesFromStorage, switchLayoutAccount } from '@/runtime/preferences.js';
 import { pakkiStorage } from '@/runtime/storage.js';
+import { sanitizeSameOriginPath } from '@/runtime/safe-url.js';
 
 export type AccountWithToken = Misskey.entities.MeDetailed & { token: string };
 export type InstanceMetaWithEmojis = Misskey.entities.MetaDetailed & { emojis?: Misskey.entities.EmojiSimple[] };
@@ -85,6 +86,7 @@ function emitSessionChange(): void {
 		instance: currentInstance,
 		emojiVersion: sessionSnapshot.emojiVersion,
 	};
+	switchLayoutAccount(currentAccount?.id ?? null);
 	for (const fn of [...sessionListeners]) fn();
 }
 
@@ -128,6 +130,10 @@ export function setAccount(next: AccountWithToken | null): void {
 
 export function patchAccount(partial: Partial<AccountWithToken>): void {
 	if (isSigningOut() || !currentAccount) return;
+	const entries = Object.entries(partial) as [keyof AccountWithToken, AccountWithToken[keyof AccountWithToken]][];
+	if (!entries.some(([key, value]) => !Object.is(currentAccount![key], value))) {
+		return;
+	}
 	currentAccount = { ...currentAccount, ...partial };
 	pakkiStorage.setItemAsJson('account', currentAccount);
 	emitSessionChange();
@@ -417,20 +423,31 @@ export async function removeStoredAccount(accountHost: string, id: string): Prom
 		delete accountInfos[k];
 		await idbSet(ACCOUNT_DEVICE_STATE_KEY, { ...state, accountTokens, accountInfos });
 	}
+	if (accountHost === host) {
+		const legacyAccounts = await idbGet('accounts');
+		if (Array.isArray(legacyAccounts)) {
+			const filteredLegacy = legacyAccounts.filter(
+				(entry) => !(entry && typeof entry === 'object' && (entry as { id?: unknown }).id === id),
+			);
+			if (filteredLegacy.length !== legacyAccounts.length) {
+				await idbSet('accounts', filteredLegacy);
+			}
+		}
+	}
 	if (currentAccount && currentAccount.id === id && accountHost === host) {
+		setAccount(null);
 		const remaining = await loadAuthAccountEntries();
-		const fallback = remaining.find((entry) => entry.host === host && entry.token);
+		const fallback = remaining.find((entry) => entry.host === host && entry.id !== id && entry.token);
 		if (fallback?.token) {
 			await loginWithToken(fallback.token, '/');
 		} else {
-			setAccount(null);
 			postReloadSignal('/');
 			window.location.href = '/';
 		}
 	}
 }
 
-export async function loginWithToken(token: string, redirect?: string): Promise<void> {
+export async function fetchAccountWithToken(token: string): Promise<Misskey.entities.MeDetailed> {
 	const res = await window.fetch(`${apiUrl}/i`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
@@ -439,13 +456,17 @@ export async function loginWithToken(token: string, redirect?: string): Promise<
 	if (!res.ok) {
 		throw new Error(`HTTP ${res.status}`);
 	}
-	const me = (await res.json()) as Misskey.entities.MeDetailed;
+	return (await res.json()) as Misskey.entities.MeDetailed;
+}
+
+export async function loginWithToken(token: string, redirect?: string): Promise<void> {
+	const me = await fetchAccountWithToken(token);
 	if (isSigningOut()) return;
 	setAccount({ ...me, token });
 	await saveStoredAccountEntry(host, me, token);
 	reloadPreferencesFromStorage();
 	await hydrateLegacyAccountDeviceStore(me.id);
-	const targetUrl = redirect && redirect.startsWith('/') ? redirect : null;
+	const targetUrl = sanitizeSameOriginPath(redirect);
 	postReloadSignal(targetUrl);
 	if (targetUrl) {
 		window.location.href = targetUrl;

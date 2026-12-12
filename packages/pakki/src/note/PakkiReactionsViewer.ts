@@ -109,7 +109,7 @@ export function PakkiReactionsViewer({
 		return null;
 	}
 
-	return h('div', { className: cx(styles.viewerRoot, className) },
+	return h('div', { className: cx(styles.viewerRoot, className), 'data-pakki-reactions': '' },
 		orderedReactions.map(([reaction, count]) => h(PakkiReactionPill, {
 			key: reaction,
 			noteId,
@@ -125,6 +125,11 @@ export function PakkiReactionsViewer({
 					if (existing) {
 						onReactionToggled(emoji, newCount - existing[1]);
 					}
+				}
+				: undefined,
+			onReactionDeleted: onReactionToggled
+				? (emoji) => {
+					onReactionToggled(emoji, -1);
 				}
 				: undefined,
 		})),

@@ -6,7 +6,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { PakkiHostProvider } from '../src/core/host-context.js';
+import { dateTimeFormat } from '@@/js/intl-const.js';
+import {
+	PakkiHostProvider,
+	resetPakkiApiRuntime,
+	setPakkiApiRuntime,
+} from '../src/index.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
@@ -245,6 +250,122 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 		expect(cwUpdateSpy).toHaveBeenCalledWith(true);
 	});
 
+	it('reveals only the exact date on hover and keyboard focus, without losing the note link', () => {
+		const navigate = vi.fn();
+		const parentKey = vi.fn();
+		const note = makeNote();
+		const el = mount(createElement(PakkiHostProvider, { bridge: makeBridge(navigate) },
+			createElement('div', { onKeyDown: parentKey }, createElement(PakkiNoteHeader, { note })),
+		));
+		const link = el.querySelector<HTMLAnchorElement>('a[data-pakki-note-time]')!;
+		const visibleText = () => link.querySelector('[aria-hidden="false"]')?.textContent;
+		const relative = visibleText();
+		const exact = dateTimeFormat.format(new Date(note.createdAt));
+		expect(link.getAttribute('href')).toBe('/notes/note-1');
+		expect(link.querySelector('time')?.dateTime).toBe(note.createdAt);
+		expect(link.querySelector('[title]')).toBeNull();
+		expect(relative).not.toBe(exact);
+		const [shortText, longText] = link.querySelectorAll('time > span');
+		vi.spyOn(shortText as HTMLElement, 'offsetWidth', 'get').mockReturnValue(42);
+		vi.spyOn(longText as HTMLElement, 'offsetWidth', 'get').mockReturnValue(121);
+		act(() => {
+			link.dispatchEvent(new window.PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+		});
+		expect(visibleText()).toBe(exact);
+		expect(link.style.getPropertyValue('--time-extra-width')).toBe('79px');
+		act(() => {
+			link.dispatchEvent(new window.PointerEvent('pointerout', { bubbles: true, pointerType: 'mouse' }));
+		});
+		expect(visibleText()).toBe(relative);
+		act(() => link.focus());
+		expect(visibleText()).toBe(exact);
+		act(() => {
+			link.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
+		});
+		expect(visibleText()).toBe(relative);
+		act(() => {
+			link.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
+			link.click();
+		});
+		expect(parentKey).not.toHaveBeenCalled();
+		expect(navigate).toHaveBeenCalledExactlyOnceWith('/notes/note-1');
+	});
+
+	it('leaves modified desktop clicks to the browser', () => {
+		const navigate = vi.fn();
+		const el = mount(createElement(PakkiHostProvider, { bridge: makeBridge(navigate) },
+			createElement(PakkiNoteHeader, { note: makeNote() }),
+		));
+		const link = el.querySelector<HTMLAnchorElement>('a[data-pakki-note-time]')!;
+		const nativeClick = vi.fn();
+		el.addEventListener('click', ev => {
+			nativeClick(ev.defaultPrevented);
+			ev.preventDefault();
+		});
+		act(() => {
+			link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }));
+		});
+		expect(nativeClick).toHaveBeenCalledExactlyOnceWith(false);
+		expect(navigate).not.toHaveBeenCalled();
+	});
+
+	it('toggles a quote timestamp on touch and consumes only the outside dismissal press', () => {
+		const navigate = vi.fn();
+		const openNote = vi.fn();
+		const el = mount(createElement(PakkiHostProvider, { bridge: makeBridge(navigate) },
+			createElement('div', { onClick: openNote }, createElement(PakkiNoteSimple, { note: makeNote() })),
+		));
+		const link = el.querySelector<HTMLAnchorElement>('a[data-pakki-note-time]')!;
+		const outside = el.firstElementChild!;
+		const tap = (target: Element) => {
+			const click = new window.MouseEvent('click', { bubbles: true, cancelable: true });
+			act(() => {
+				target.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
+				target.dispatchEvent(new window.PointerEvent('pointerup', { bubbles: true, pointerType: 'touch' }));
+				target.dispatchEvent(click);
+			});
+			return click.defaultPrevented;
+		};
+		expect(tap(link)).toBe(true);
+		expect(link.dataset.pakkiNoteTime).toBe('absolute');
+		expect(tap(link)).toBe(true);
+		expect(link.dataset.pakkiNoteTime).toBe('relative');
+		tap(link);
+		expect(tap(outside)).toBe(true);
+		expect(link.dataset.pakkiNoteTime).toBe('relative');
+		expect(openNote).not.toHaveBeenCalled();
+		expect(navigate).not.toHaveBeenCalled();
+		expect(tap(outside)).toBe(false);
+		expect(openNote).toHaveBeenCalledTimes(1);
+		act(() => {
+			link.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' }));
+			link.click();
+		});
+		expect(navigate).toHaveBeenCalledExactlyOnceWith('/notes/note-1');
+	});
+
+	it('does not let a cancelled touch or an unmounted reply consume a later click', () => {
+		const navigate = vi.fn();
+		const el = mount(createElement(PakkiHostProvider, { bridge: makeBridge(navigate) },
+			createElement(PakkiNoteSub, { note: makeNote() }),
+		));
+		const link = el.querySelector<HTMLAnchorElement>('a[data-pakki-note-time]')!;
+		act(() => {
+			link.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
+			link.dispatchEvent(new window.PointerEvent('pointercancel', { bubbles: true, pointerType: 'touch' }));
+			link.click();
+		});
+		expect(navigate).toHaveBeenCalledExactlyOnceWith('/notes/note-1');
+		act(() => {
+			link.dispatchEvent(new window.PointerEvent('click', { bubbles: true, cancelable: true, pointerType: 'touch' }));
+		});
+		expect(link.dataset.pakkiNoteTime).toBe('absolute');
+		act(() => roots.pop()!.unmount());
+		const click = new window.MouseEvent('click', { bubbles: true, cancelable: true });
+		el.dispatchEvent(click);
+		expect(click.defaultPrevented).toBe(false);
+	});
+
 	it('renders Blurhash canvas and reveals sensitive thumbnail in PakkiNoteMediaGrid', async () => {
 		const note = makeNote({
 			files: [
@@ -380,6 +501,62 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 		expect(el.textContent).toContain('Voted');
 	});
 
+	it('shows the original destination and opens the external menu from compact preview cards only for external links', () => {
+		const onNavigate = vi.fn();
+		const url = 'https://music.youtube.com/watch?v=3#part';
+		const el = mount(createElement(PakkiMfmProvider, { value: { localUrl: 'https://local.test' } },
+			createElement(PakkiNoteProvider, { value: { onNavigate } },
+				createElement(PakkiUrlPreview, { url, compact: true, initialSummary: null }),
+				createElement(PakkiUrlPreview, { url: 'https://local.test/notes/123', compact: true, initialSummary: null }),
+				createElement(PakkiOverlayHost),
+			),
+		));
+		const [external, local] = el.querySelectorAll<HTMLAnchorElement>('a');
+		expect(local.querySelector('.ti-external-link')).toBeNull();
+		act(() => local.click());
+		expect(onNavigate).toHaveBeenCalledWith('/notes/123');
+		expect(external.querySelector('footer bdi')?.textContent).toBe('music.youtube.com');
+		expect(external.querySelector('footer .ti-external-link')).not.toBeNull();
+		const click = new window.MouseEvent('click', { bubbles: true, cancelable: true });
+		act(() => { external.querySelector('h1')!.dispatchEvent(click); });
+		expect(click.defaultPrevented).toBe(true);
+		expect(window.document.querySelector<HTMLAnchorElement>('[data-pakki-external="menu"] a')?.href).toBe(url);
+		expect(onNavigate).toHaveBeenCalledTimes(1);
+	});
+
+	it('loads tweet and player frames only after explicit activation, including on reused detail cards', async () => {
+		const tweet = 'https://x.com/example/status/123';
+		const video = 'https://video.example/watch';
+		const player = 'https://video.example/embed/42';
+		const ctx: PakkiNoteContextValue = {
+			expandUrlPreviewAutomatically: true,
+			fetchUrlPreview: async url => url === tweet ? null : {
+				url, title: 'Video', icon: null, thumbnail: null, sitename: 'VideoSite', description: null, sensitive: false,
+				player: { url: player, width: 16, height: 9 },
+			},
+		};
+		const preview = (url: string) => createElement(PakkiNoteProvider, { value: ctx },
+			createElement(PakkiUrlPreview, { url, detail: true }),
+		);
+		const el = window.document.createElement('div');
+		const root = createRoot(el);
+		roots.push(root);
+		act(() => root.render(preview(tweet)));
+		const frame = () => el.querySelector('iframe');
+		expect(frame()).toBeNull();
+		await act(async () => { await Promise.resolve(); });
+		expect(frame()).toBeNull();
+		act(() => el.querySelector('button')!.click());
+		expect(frame()?.src).toContain('platform.twitter.com/embed/');
+		await act(async () => root.render(preview(video)));
+		expect(frame()).toBeNull();
+		expect(el.textContent).toContain('VideoSite');
+		act(() => el.querySelector('button')!.click());
+		expect(frame()?.src.split('?')[0]).toBe(player);
+		await act(async () => root.render(preview(tweet)));
+		expect(frame()).toBeNull();
+	});
+
 	it('renders PakkiUrlPreview card, compact error state, player toggle, and AP note expansion', async () => {
 		const summary: PakkiUrlPreviewSummary = {
 			url: 'https://video.example/watch?v=1',
@@ -460,6 +637,7 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 	it('renders PakkiReactionsViewer, respects disableReactionsViewer, toggles reactions, and opens hover tooltip', async () => {
 		vi.useFakeTimers();
 		const toggleSpy = vi.fn().mockResolvedValue(undefined);
+		const onReactFeedback = vi.fn();
 		const reactor = makeUser({ id: 'u-react', username: 'reactor', name: 'Reactor User' });
 		const fetchReactionsSpy = vi.fn().mockResolvedValue([
 			{ id: 'r1', createdAt: '2026-01-01T00:00:00.000Z', type: '👍', user: reactor },
@@ -469,6 +647,7 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 			currentUser: makeUser(),
 			confirmWhenChangingReaction: false,
 			onToggleReaction: toggleSpy,
+			onReactFeedback,
 			fetchNoteReactions: fetchReactionsSpy,
 		};
 
@@ -504,12 +683,14 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 		expect(fetchReactionsSpy).toHaveBeenCalledWith('n-react', '👍', 10);
 		const tooltip = window.document.body.querySelector('[role="tooltip"]');
 		expect(tooltip?.textContent).toContain('Reactor User');
+		expect(onReactFeedback).not.toHaveBeenCalled();
 
 		await act(async () => {
-			pillButtons[1]?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+			pillButtons[1]?.dispatchEvent(new window.PointerEvent('click', { bubbles: true, pointerType: 'touch' }));
 			await Promise.resolve();
 		});
 		expect(toggleSpy).toHaveBeenCalledWith('n-react', ':blobcat@.:', '👍');
+		expect(onReactFeedback).toHaveBeenCalledOnce();
 	});
 
 	it('renders PakkiSubNoteContent, PakkiNoteSimple, and PakkiNoteSub with smooth file collapse, word mute, and depth=5 thread limit', async () => {
@@ -646,5 +827,180 @@ describe('Batch 1.4 React note sub-blocks components', () => {
 		expect(bars[1]!.style.transform).toBe('scaleX(0.7500)');
 		expect(bars[0]!.style.width).toBe('');
 		expect(bars[1]!.style.width).toBe('');
+	});
+
+	it('handles malformed URLs without crashing and sandboxes pop-out player iframes', () => {
+		expect(() => mount(createElement(PakkiNoteProvider, { value: {} },
+			createElement(PakkiUrlPreview, { url: 'https://[' }),
+			createElement(PakkiUrlPreview, { url: 'https://example.com:999999' }),
+			createElement(PakkiUrlPreview, { url: 'javascript:alert(1)' }),
+		))).not.toThrow();
+
+		const badPlayerSummary: PakkiUrlPreviewSummary = {
+			url: 'https://video.example/watch?v=bad',
+			title: 'Bad Player',
+			description: null,
+			icon: null,
+			thumbnail: null,
+			sitename: 'VideoSite',
+			sensitive: false,
+			player: {
+				url: 'https://[',
+				width: 16,
+				height: 9,
+				allow: null,
+			},
+			activityPub: null,
+		};
+
+		const goodPlayerSummary: PakkiUrlPreviewSummary = {
+			...badPlayerSummary,
+			url: 'https://video.example/watch?v=good',
+			title: 'Good Player',
+			player: {
+				url: 'https://www.youtube.com/embed/dQw4w9WgXcQ',
+				width: 16,
+				height: 9,
+				allow: ['autoplay'],
+			},
+		};
+
+		const el = mount(createElement(PakkiNoteProvider, { value: {} },
+			createElement('div', null,
+				createElement(PakkiOverlayHost),
+				createElement(PakkiUrlPreview, { url: 'https://video.example/watch?v=bad', initialSummary: badPlayerSummary }),
+				createElement(PakkiUrlPreview, { url: 'https://video.example/watch?v=good', initialSummary: goodPlayerSummary }),
+			),
+		));
+
+		const openWindowButtons = Array.from(el.querySelectorAll('button')).filter((b) => b.textContent?.includes('Open in window'));
+		expect(openWindowButtons.length).toBe(2);
+
+		act(() => {
+			openWindowButtons[0]?.click();
+		});
+		expect(window.document.body.querySelector('iframe')).toBeNull();
+
+		act(() => {
+			openWindowButtons[1]?.click();
+		});
+		const modalIframe = window.document.body.querySelector('iframe');
+		expect(modalIframe).not.toBeNull();
+		expect(modalIframe?.getAttribute('sandbox')).toContain('allow-scripts');
+		expect(modalIframe?.getAttribute('sandbox')).toContain('allow-same-origin');
+		expect(modalIframe?.getAttribute('sandbox')).not.toContain('allow-top-navigation');
+
+		const inlineOpenBtns = Array.from(el.querySelectorAll('button')).filter((b) => b.textContent?.includes('Open player'));
+		act(() => {
+			inlineOpenBtns[0]?.click();
+		});
+		expect(el.textContent).toContain('invalid url');
+	});
+
+	it('renders img in dataSaverMedia without HQ placeholder and preserves revealed state across noteCtx rebuilds', async () => {
+		const img = makeFile({ id: 'img-ds-1', isSensitive: false, blurhash: null });
+		const containerEl = window.document.createElement('div');
+		window.document.body.appendChild(containerEl);
+		const root = createRoot(containerEl);
+		roots.push(root);
+		containers.push(containerEl);
+
+		act(() => {
+			root.render(createElement(
+				PakkiNoteProvider,
+				{ value: { dataSaverMedia: true, enableHighQualityImagePlaceholders: false } },
+				createElement(PakkiMediaList, { mediaList: [img] }),
+			));
+		});
+		expect(containerEl.querySelector('img')).toBeNull();
+
+		const clickable = containerEl.querySelector<HTMLElement>('[class*="imageHidden"]') ?? containerEl.querySelector<HTMLElement>('div > div');
+		await act(async () => {
+			clickable?.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+			await Promise.resolve();
+		});
+		expect(containerEl.querySelector('img')).not.toBeNull();
+
+		act(() => {
+			root.render(createElement(
+				PakkiNoteProvider,
+				{ value: { dataSaverMedia: true, enableHighQualityImagePlaceholders: false } },
+				createElement(PakkiMediaList, { mediaList: [img] }),
+			));
+		});
+		expect(containerEl.querySelector('img')).not.toBeNull();
+	});
+
+	it('does not optimistically increment PakkiReactionPill when reaction API fails and deletes old reaction on switch error', async () => {
+		const requestMock = vi.fn(async (endpoint: string) => {
+			if (endpoint === 'notes/reactions/create') {
+				throw new Error('Reaction create failed');
+			}
+			return {};
+		});
+		setPakkiApiRuntime({
+			request: requestMock as unknown as NonNullable<Parameters<typeof setPakkiApiRuntime>[0]>['request'],
+			requestGet: async () => ([] as never),
+			connectChannel: () => ({
+				on: () => {},
+				off: () => {},
+				send: () => {},
+				dispose: () => {},
+			}),
+			subscribeNote: () => () => {},
+		});
+
+		try {
+			const onReactionToggled = vi.fn();
+			const noteCtx: PakkiNoteContextValue = {
+				currentUser: makeUser(),
+				confirmWhenChangingReaction: false,
+				confirmWhenReacting: false,
+			};
+
+			// Case 1: create fails from empty myReaction -> onReactionToggled must NOT be called
+			const el1 = mount(createElement(PakkiNoteProvider, { value: noteCtx },
+				createElement(PakkiMfmProvider, { value: { emojiStyle: 'native' } as Partial<PakkiMfmContextValue> },
+					createElement(PakkiOverlayHost),
+					createElement(PakkiReactionsViewer, {
+						noteId: 'n-fail-1',
+						reactions: { '👍': 2 },
+						reactionEmojis: {},
+						myReaction: null,
+						onReactionToggled,
+					}),
+				),
+			));
+			const pill1 = el1.querySelector('button._button') as HTMLButtonElement;
+			await act(async () => {
+				pill1.click();
+				await Promise.resolve();
+			});
+			expect(onReactionToggled).not.toHaveBeenCalled();
+
+			// Case 2: switch reaction 👍 -> 🔥 where delete succeeds and create fails
+			const el2 = mount(createElement(PakkiNoteProvider, { value: noteCtx },
+				createElement(PakkiMfmProvider, { value: { emojiStyle: 'native' } as Partial<PakkiMfmContextValue> },
+					createElement(PakkiOverlayHost),
+					createElement(PakkiReactionsViewer, {
+						noteId: 'n-fail-2',
+						reactions: { '👍': 1, '🔥': 2 },
+						reactionEmojis: {},
+						myReaction: '👍',
+						onReactionToggled,
+					}),
+				),
+			));
+			const firePill = Array.from(el2.querySelectorAll('button._button')).find((b) => b.textContent?.includes('🔥')) as HTMLButtonElement;
+			await act(async () => {
+				firePill.click();
+				await Promise.resolve();
+				await Promise.resolve();
+			});
+			expect(onReactionToggled).not.toHaveBeenCalledWith('🔥', 1);
+			expect(onReactionToggled).toHaveBeenCalledWith('👍', -1);
+		} finally {
+			resetPakkiApiRuntime();
+		}
 	});
 });

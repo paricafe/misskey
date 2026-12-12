@@ -122,6 +122,20 @@ export function checkPakkiSensitiveSoftMute(
 	return false;
 }
 
+export function normalizeReactionKey(raw: string): string {
+	return raw.replace(/^:([^:@]+):$/, ':$1@.:');
+}
+
+export function reactionComparisonKey(raw: string): string {
+	const stripped = normalizeReactionKey(raw).replace(/@\./g, '');
+	return stripped.includes('\u200d') ? stripped : stripped.replace(/\ufe0f/g, '');
+}
+
+export function sameReactionKey(a: string | null | undefined, b: string | null | undefined): boolean {
+	if (a == null || b == null) return a === b;
+	return reactionComparisonKey(a) === reactionComparisonKey(b);
+}
+
 export function isPakkiHeartReaction(reaction: string | null | undefined): boolean {
 	if (reaction == null) return false;
 	return reaction.replace(/\ufe0f/g, '') === '❤';
@@ -130,7 +144,7 @@ export function isPakkiHeartReaction(reaction: string | null | undefined): boole
 export type UsePakkiReactButtonOptions = {
 	getMyReaction: () => string | null | undefined;
 	canPickCustom?: () => boolean;
-	onQuickHeart: () => void;
+	onQuickHeart: (event: MouseEvent) => void;
 	onUndo: () => void;
 	onOpenPicker?: () => void;
 };
@@ -147,7 +161,7 @@ export function usePakkiReactButton(options: UsePakkiReactButtonOptions) {
 	const onClick = useCallback((ev: ReactMouseEvent<HTMLElement>) => {
 		ev.stopPropagation();
 		if (optionsRef.current.getMyReaction() == null) {
-			optionsRef.current.onQuickHeart();
+			optionsRef.current.onQuickHeart(ev.nativeEvent);
 		} else {
 			optionsRef.current.onUndo();
 		}

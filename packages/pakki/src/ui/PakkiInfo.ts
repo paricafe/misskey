@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { PakkiSystemIcon } from '../overlays/PakkiSystemIcon.js';
 import { cx, h } from '../shell/h.js';
 import styles from './pakki-ui-form.module.scss';
 import type { CSSProperties, ReactNode } from 'react';
@@ -28,7 +29,7 @@ export function PakkiInfo({
 		className: cx('_selectable', styles.infoRoot, warn && styles.infoWarn, className),
 		style,
 	},
-	h('i', { className: cx(warn ? 'ti ti-alert-triangle' : 'ti ti-info-circle', styles.infoIcon) }),
+	h(PakkiSystemIcon, { type: warn ? 'warn' : 'info', inline: true, className: styles.infoIcon }),
 	h('div', { className: styles.infoBody }, children),
 	closable && h('button', {
 		type: 'button',

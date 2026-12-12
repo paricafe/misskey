@@ -302,7 +302,7 @@ export function PakkiMyListPage({
 								}, pakkiI18n.ts.retry),
 							)
 							: membershipsPaginator.items.length === 0
-								? h(PakkiResult, { type: 'empty', text: pakkiI18n.ts.noUsers })
+								? h(PakkiResult, { type: 'empty', emptyIcon: 'people', text: pakkiI18n.ts.noUsers })
 								: h('div', { className: styles.tightStack },
 									membershipsPaginator.items.map((item) => h('div', {
 										key: item.id,

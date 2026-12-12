@@ -68,8 +68,8 @@ function ingestSingleUser(user: PakkiStoredUser | null | undefined): void {
 function ingestSingleNote(note: Misskey.entities.Note | null | undefined): Misskey.entities.Note | null {
 	if (!note?.id) return null;
 	if (note.user) ingestSingleUser(note.user);
-	if (note.reply) ingestSingleNote(note.reply);
-	if (note.renote) ingestSingleNote(note.renote);
+	if (note.reply && !deletedNoteIds.has(note.reply.id)) ingestSingleNote(note.reply);
+	if (note.renote && !deletedNoteIds.has(note.renote.id)) ingestSingleNote(note.renote);
 	const merged = { ...notesById.get(note.id), ...note };
 	touchMapEntry(notesById, note.id, merged);
 	deletedNoteIds.delete(note.id);
@@ -102,6 +102,14 @@ export function getPakkiUser(userId: string | null | undefined): PakkiStoredUser
 	return usersById.get(userId);
 }
 
+export function findPakkiUserByAcct(acct: string): PakkiStoredUser | undefined {
+	const [username, host] = acct.toLowerCase().split('@');
+	for (const user of usersById.values()) {
+		if (user.username.toLowerCase() === username && user.host?.toLowerCase() === host) return user;
+	}
+	return undefined;
+}
+
 export function isPakkiNoteDeleted(noteId: string): boolean {
 	return deletedNoteIds.has(noteId);
 }
@@ -110,12 +118,10 @@ export function patchPakkiNote(
 	noteId: string,
 	updater: ((prev: Misskey.entities.Note) => Misskey.entities.Note) | Partial<Misskey.entities.Note>,
 ): Misskey.entities.Note | null {
+	if (deletedNoteIds.has(noteId)) return null;
 	const prev = notesById.get(noteId);
 	if (!prev) return null;
 	const next = typeof updater === 'function' ? updater(prev) : { ...prev, ...updater };
-	if (next.user) ingestSingleUser(next.user);
-	if (next.reply) ingestSingleNote(next.reply);
-	if (next.renote) ingestSingleNote(next.renote);
 	touchMapEntry(notesById, noteId, next);
 	evictOldestUnpinned(notesById, PAKKI_MAX_CACHED_NOTES, noteListeners);
 	notifyNote(noteId);

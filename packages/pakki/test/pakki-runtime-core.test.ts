@@ -5,6 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Misskey from 'misskey-js';
+import type { AccountWithToken } from '@/runtime/session.js';
 import { createPakkiProfileFromExisting, isPakkiLockedPrefKey } from '@/core/pakki-locks.js';
 import { getPakkiTheme } from '@/core/pakki-palette.js';
 import { compileTheme } from '@/runtime/theme-compiler.js';
@@ -29,15 +30,22 @@ import {
 } from '@/runtime/api.js';
 import { subscribeGlobalEvent } from '@/runtime/global-events.js';
 import {
+	commitPref,
 	getPref,
 	getPrefMeta,
+	getStoreVal,
 	reloadPreferencesFromStorage,
+	setStoreVal,
 } from '@/runtime/preferences.js';
 import {
+	getAccount,
 	getServerContextClip,
 	getServerContextNote,
 	getServerContextUser,
 	normalizeUiMode,
+	patchAccount,
+	setAccount,
+	subscribeSession,
 } from '@/runtime/session.js';
 import { isWideAreaRoutePath } from '@/runtime/router.js';
 
@@ -225,7 +233,7 @@ describe('pakki runtime foundations', () => {
 		expect(fetchSpy).toHaveBeenCalledTimes(2);
 	});
 
-	it('bounds stream reconnect backoff with jitter, reloads timeline on reconnect, and cleans up on dispose', () => {
+	it('bounds stream reconnect backoff with jitter, requests timeline catch-up, and cleans up on dispose', () => {
 		expect(computeStreamReconnectDelayMs(0, () => 0)).toBe(250);
 		expect(computeStreamReconnectDelayMs(0, () => 0.99)).toBe(990);
 		expect(computeStreamReconnectDelayMs(1, () => 0.9)).toBe(1800);
@@ -267,10 +275,8 @@ describe('pakki runtime foundations', () => {
 		const originalWs = window.WebSocket;
 		window.WebSocket = MockWebSocket as unknown as typeof WebSocket;
 
-		let reloadCount = 0;
-		const unsubReload = subscribeGlobalEvent('reloadTimeline', () => {
-			reloadCount += 1;
-		});
+		const refresh = vi.fn();
+		const unsubReload = subscribeGlobalEvent('reloadTimeline', refresh);
 
 		try {
 			const runtime = createPakkiApiRuntime();
@@ -279,7 +285,7 @@ describe('pakki runtime foundations', () => {
 
 			sockets[0]!.readyState = 1;
 			sockets[0]!.onopen?.();
-			expect(reloadCount).toBe(0);
+			expect(refresh).not.toHaveBeenCalled();
 
 			sockets[0]!.readyState = 3;
 			sockets[0]!.onclose?.();
@@ -297,7 +303,7 @@ describe('pakki runtime foundations', () => {
 
 			sockets[2]!.readyState = 1;
 			sockets[2]!.onopen?.();
-			expect(reloadCount).toBe(1);
+			expect(refresh).toHaveBeenCalledExactlyOnceWith('reconnect');
 
 			sockets[2]!.readyState = 3;
 			sockets[2]!.onclose?.();
@@ -345,5 +351,611 @@ describe('pakki runtime foundations', () => {
 			window.localStorage.clear();
 			reloadPreferencesFromStorage();
 		}
+	});
+
+	it('patchAccount skips emitSessionChange when all patched fields match currentAccount via Object.is', () => {
+		const account = {
+			id: 'acc-patch-1',
+			username: 'patcher',
+			token: 'tok-patch-1',
+			hasUnreadChatMessages: false,
+			notesCount: 3,
+		} as unknown as AccountWithToken;
+
+		setAccount(account);
+		const onChange = vi.fn();
+		const unsubscribe = subscribeSession(onChange);
+		try {
+			patchAccount({ hasUnreadChatMessages: false, notesCount: 3 });
+			expect(onChange).not.toHaveBeenCalled();
+
+			patchAccount({ hasUnreadChatMessages: true });
+			expect(onChange).toHaveBeenCalledTimes(1);
+
+			patchAccount({ hasUnreadChatMessages: true });
+			expect(onChange).toHaveBeenCalledTimes(1);
+		} finally {
+			unsubscribe();
+			setAccount(null);
+			window.localStorage.clear();
+		}
+	});
+});
+
+describe('Pakki safe URL and redirect hardening (Unit 1)', () => {
+	it('blocks dangerous protocols and malformed URLs in navigateTo while allowing valid paths', async () => {
+		const { navigateTo } = await import('@/runtime/router.js');
+		const originalLocation = window.location;
+		const assignedUrls: string[] = [];
+		const mockLocation = {
+			origin: originalLocation.origin,
+			pathname: '/',
+			search: '',
+			hash: '',
+			assign: (url: string) => {
+				assignedUrls.push(url);
+			},
+			reload: () => {},
+			href: `${originalLocation.origin}/`,
+		};
+		Object.defineProperty(window, 'location', {
+			configurable: true,
+			writable: true,
+			value: mockLocation,
+		});
+		try {
+			navigateTo('javascript:alert(1)');
+			expect(() => navigateTo('http://[invalid')).not.toThrow();
+			expect(assignedUrls).toEqual([]);
+		} finally {
+			Object.defineProperty(window, 'location', {
+				configurable: true,
+				writable: true,
+				value: originalLocation,
+			});
+		}
+	});
+
+	it('rejects protocol-relative and external redirects in loginWithToken while preserving same-origin paths', async () => {
+		const { vi } = await import('vitest');
+		const { loginWithToken } = await import('@/runtime/session.js');
+		const originalLocation = window.location;
+		const hrefValues: string[] = [];
+		let reloadCount = 0;
+		const mockLocation = {
+			origin: 'https://example.com',
+			pathname: '/',
+			search: '',
+			hash: '',
+			assign: () => {},
+			reload: () => {
+				reloadCount += 1;
+			},
+			get href(): string {
+				return hrefValues.at(-1) ?? 'https://example.com/';
+			},
+			set href(next: string) {
+				hrefValues.push(next);
+			},
+		};
+		Object.defineProperty(window, 'location', {
+			configurable: true,
+			writable: true,
+			value: mockLocation,
+		});
+		const fetchSpy = vi.spyOn(window, 'fetch').mockImplementation(async () => ({
+			ok: true,
+			status: 200,
+			json: async () => ({
+				id: 'u-unit1',
+				username: 'unit1',
+				name: 'Unit1',
+				avatarUrl: null,
+			}),
+		} as unknown as Response));
+		try {
+			await loginWithToken('tok-1', '//evil.com');
+			expect(hrefValues).toEqual([]);
+			expect(reloadCount).toBe(1);
+
+			await loginWithToken('tok-1', '/\\evil.com');
+			expect(hrefValues).toEqual([]);
+			expect(reloadCount).toBe(2);
+
+			await loginWithToken('tok-1', 'https://evil.com/phish');
+			expect(hrefValues).toEqual([]);
+			expect(reloadCount).toBe(3);
+
+			await loginWithToken('tok-1', '/notes/123?tab=1');
+			expect(hrefValues).toEqual(['/notes/123?tab=1']);
+		} finally {
+			fetchSpy.mockRestore();
+			Object.defineProperty(window, 'location', {
+				configurable: true,
+				writable: true,
+				value: originalLocation,
+			});
+		}
+	});
+});
+
+describe('Pakki timeline selection by account', () => {
+	const initialAccount = getAccount();
+	const alice = { id: 'tl-a', token: 'token-a' } as AccountWithToken;
+	const bob = { id: 'tl-b', token: 'token-b' } as AccountWithToken;
+	const list = { id: 'list-a', name: 'Alice' } as Misskey.entities.UserList;
+	const read = () => getStoreVal('tl');
+
+	beforeEach(() => {
+		window.localStorage.clear();
+		setAccount(alice);
+		reloadPreferencesFromStorage();
+	});
+
+	afterEach(() => {
+		window.localStorage.clear();
+		setAccount(initialAccount);
+		reloadPreferencesFromStorage();
+	});
+
+	it('restores each account and guest before session listeners see a new identity', () => {
+		setStoreVal('tl', { src: 'list:list-a', userList: list, filter: { ...read().filter, withRenotes: false } });
+		const saved = read();
+		const onChange = vi.fn(read);
+		const unsubscribe = subscribeSession(onChange);
+		try {
+			setAccount(bob);
+			expect(onChange).toHaveLastReturnedWith(expect.objectContaining({
+				src: 'home', userList: null, filter: expect.objectContaining({ withRenotes: true }),
+			}));
+			setStoreVal('tl', { ...read(), src: 'antenna:b' });
+			setAccount(null);
+			expect(read().src).toBe('home');
+			setStoreVal('tl', { ...read(), src: 'global' });
+			setAccount(alice);
+			expect(onChange).toHaveLastReturnedWith(saved);
+			reloadPreferencesFromStorage();
+			expect(read()).toEqual(saved);
+			setAccount(bob);
+			expect(read().src).toBe('antenna:b');
+			setAccount(null);
+			expect(read().src).toBe('global');
+		} finally {
+			unsubscribe();
+		}
+	});
+
+	it('keeps local writes with the active session while another tab switches the stored account', () => {
+		setAccount(bob);
+		setStoreVal('tl', { ...read(), src: 'antenna:b' });
+		setAccount(alice);
+		window.localStorage.setItem('account', JSON.stringify(bob));
+		reloadPreferencesFromStorage();
+		expect(read().src).toBe('home');
+		setStoreVal('tl', { ...read(), src: 'list:list-a', userList: list });
+		setAccount(bob);
+		expect(read()).toMatchObject({ src: 'antenna:b', userList: null });
+		setAccount(alice);
+		expect(read()).toMatchObject({ src: 'list:list-a', userList: list });
+	});
+
+	it('retains legacy basic feeds and filters, recovering lists and antennas only for their owner', () => {
+		const legacy = (src: string) => {
+			window.localStorage.setItem('miux:pakki:tl', JSON.stringify({
+				src, userList: { id: list.id, name: 'Outdated' }, filter: { onlyFiles: true },
+			}));
+			reloadPreferencesFromStorage();
+		};
+		legacy('local');
+		expect(read()).toMatchObject({ src: 'local', userList: null, filter: { onlyFiles: true, withRenotes: true } });
+		commitPref('pinnedUserLists', [list]);
+		commitPref('pinnedAntennas', [{ id: 'weather' } as Misskey.entities.Antenna]);
+		legacy('list:list-a');
+		expect(read()).toMatchObject({ src: 'list:list-a', userList: list });
+		setAccount(bob);
+		expect(read()).toMatchObject({ src: 'home', userList: null, filter: { onlyFiles: true } });
+		legacy('antenna:weather');
+		expect(read().src).toBe('home');
+		setAccount(alice);
+		expect(read()).toMatchObject({ src: 'antenna:weather', userList: null });
+	});
+});
+
+describe('Pakki preferences export and account override isolation (Unit 4)', () => {
+	it('strips preferences.accounts from exported profile without removing stored runtime accounts', async () => {
+		const { commitPref, getPakkiPreferencesProfile, getPref } = await import('@/runtime/preferences.js');
+		const prevAccounts = getPref('accounts');
+		try {
+			commitPref('accounts', [['example.com', { id: 'u-priv' } as never]]);
+			const exported = getPakkiPreferencesProfile();
+			expect((exported.preferences as Record<string, unknown>).accounts).toBeUndefined();
+			expect(getPref('accounts')).toHaveLength(1);
+		} finally {
+			commitPref('accounts', prevAccounts);
+		}
+	});
+
+	it('writes and resets account-overridden preferences on the active account record without mutating global scope', async () => {
+		const {
+			commitPref,
+			getPref,
+			getPrefMeta,
+			resetAnyPref,
+			setAccountOverride,
+		} = await import('@/runtime/preferences.js');
+		const { getAccount, setAccount } = await import('@/runtime/session.js');
+		const prevAccount = getAccount();
+		const prevGlobalNsfw = getPref('nsfw');
+		const userA = { id: 'u-pref-a', username: 'alice', token: 'tok-a' } as never;
+		const userB = { id: 'u-pref-b', username: 'bob', token: 'tok-b' } as never;
+		try {
+			setAccount(null);
+			commitPref('nsfw', 'respect');
+
+			setAccount(userA);
+			setAccountOverride('nsfw', true);
+			expect(getPrefMeta('nsfw').isAccountOverrided).toBe(true);
+
+			commitPref('nsfw', 'force');
+			expect(getPref('nsfw')).toBe('force');
+
+			setAccount(userB);
+			expect(getPref('nsfw')).toBe('respect');
+
+			setAccount(userA);
+			resetAnyPref('nsfw');
+			expect(getPref('nsfw')).toBe('respect');
+
+			commitPref('nsfw', 'ignore');
+			setAccount(userB);
+			expect(getPref('nsfw')).toBe('respect');
+		} finally {
+			setAccount(userA);
+			setAccountOverride('nsfw', false);
+			setAccount(null);
+			commitPref('nsfw', prevGlobalNsfw);
+			setAccount(prevAccount);
+		}
+	});
+});
+
+describe('Pakki legacy IDB account deletion (Unit 5)', () => {
+	it('removes deleted active account from legacy IDB accounts without resurrecting via /i', async () => {
+		const { vi } = await import('vitest');
+		const { host } = await import('@@/js/config.js');
+		const { idbGet, idbSet } = await import('@/runtime/idb.js');
+		const { commitPref, getPref } = await import('@/runtime/preferences.js');
+		const { getAccount, removeStoredAccount, setAccount } = await import('@/runtime/session.js');
+
+		const prevAccount = getAccount();
+		const prevAccountsPref = getPref('accounts');
+		const prevLegacy = await idbGet('accounts');
+		const originalLocation = window.location;
+		const hrefValues: string[] = [];
+		Object.defineProperty(window, 'location', {
+			configurable: true,
+			writable: true,
+			value: {
+				origin: 'https://example.com',
+				pathname: '/settings',
+				search: '',
+				hash: '',
+				assign: () => {},
+				reload: () => {},
+				get href(): string {
+					return hrefValues.at(-1) ?? 'https://example.com/settings';
+				},
+				set href(next: string) {
+					hrefValues.push(next);
+				},
+			},
+		});
+
+		const fetchSpy = vi.spyOn(window, 'fetch').mockImplementation(async () => ({
+			ok: true,
+			status: 200,
+			json: async () => ({
+				id: 'u-legacy-active',
+				username: 'leg',
+				name: 'Legacy User',
+				avatarUrl: null,
+			}),
+		} as unknown as Response));
+
+		try {
+			commitPref('accounts', []);
+			await idbSet('accounts', [{ id: 'u-legacy-active', token: 'tok-legacy' }]);
+			setAccount({
+				id: 'u-legacy-active',
+				username: 'leg',
+				name: 'Legacy User',
+				token: 'tok-legacy',
+			} as never);
+
+			await removeStoredAccount(host, 'u-legacy-active');
+
+			const remainingLegacy = (await idbGet('accounts')) as Array<{ id?: string }> | undefined;
+			expect(remainingLegacy ?? []).toEqual([]);
+			expect(fetchSpy).not.toHaveBeenCalled();
+			expect(getAccount()).toBeNull();
+			expect(hrefValues).toEqual(['/']);
+		} finally {
+			fetchSpy.mockRestore();
+			Object.defineProperty(window, 'location', {
+				configurable: true,
+				writable: true,
+				value: originalLocation,
+			});
+			await idbSet('accounts', prevLegacy ?? []);
+			commitPref('accounts', prevAccountsPref);
+			setAccount(prevAccount);
+		}
+	});
+});
+
+describe('Pakki entity patch isolation and WebSocket CLOSING race (Unit 1)', () => {
+	it('does not clobber newer nested cached notes or resurrect deleted nested notes in patchPakkiNote', async () => {
+		const {
+			clearPakkiEntityStore,
+			getPakkiNote,
+			getPakkiUser,
+			ingestPakkiNotes,
+			isPakkiNoteDeleted,
+			markPakkiNoteDeleted,
+			patchPakkiNote,
+		} = await import('@/core/entity-store.js');
+
+		clearPakkiEntityStore();
+		const targetAuthor = { id: 'u-target', username: 'target', name: 'New Target Name' };
+		const freshTarget = {
+			id: 'n-target',
+			createdAt: '2026-01-01T00:00:00.000Z',
+			userId: targetAuthor.id,
+			user: targetAuthor,
+			text: 'Fresh target text',
+			cw: null,
+			visibility: 'public',
+			localOnly: false,
+			reactions: { '🎉': 5 },
+			reactionEmojis: {},
+			repliesCount: 2,
+			renoteCount: 1,
+		} as unknown as Misskey.entities.Note;
+		const staleEmbeddedTarget = {
+			...freshTarget,
+			user: { id: 'u-target', username: 'target', name: 'Stale Target Name' },
+			reactions: {},
+		} as unknown as Misskey.entities.Note;
+		const deletedReply = {
+			id: 'n-deleted',
+			createdAt: '2026-01-01T00:00:00.000Z',
+			userId: 'u-del',
+			user: { id: 'u-del', username: 'del', name: 'Del' },
+			text: 'Should stay deleted',
+			cw: null,
+			visibility: 'public',
+			localOnly: false,
+			reactions: {},
+			reactionEmojis: {},
+			repliesCount: 0,
+			renoteCount: 0,
+		} as unknown as Misskey.entities.Note;
+		const wrapperNote = {
+			id: 'n-wrapper',
+			createdAt: '2026-01-01T00:01:00.000Z',
+			userId: 'u-wrap',
+			user: { id: 'u-wrap', username: 'wrap', name: 'Wrapper' },
+			text: 'Wrapper reply',
+			cw: null,
+			visibility: 'public',
+			localOnly: false,
+			reactions: {},
+			reactionEmojis: {},
+			repliesCount: 0,
+			renoteCount: 0,
+			renoteId: 'n-target',
+			renote: staleEmbeddedTarget,
+			replyId: 'n-deleted',
+			reply: deletedReply,
+		} as unknown as Misskey.entities.Note;
+
+		try {
+			ingestPakkiNotes([wrapperNote]);
+			ingestPakkiNotes([freshTarget]);
+			markPakkiNoteDeleted('n-deleted');
+
+			patchPakkiNote('n-wrapper', { reactions: { '👍': 1 }, reactionCount: 1 });
+
+			expect(getPakkiNote('n-target')?.reactions).toEqual({ '🎉': 5 });
+			expect(getPakkiUser('u-target')?.name).toBe('New Target Name');
+			expect(isPakkiNoteDeleted('n-deleted')).toBe(true);
+			expect(getPakkiNote('n-deleted')).toBeUndefined();
+		} finally {
+			clearPakkiEntityStore();
+		}
+	});
+
+	it('ignores stale onclose from a CLOSING socket after ensureStreamConnected opens a replacement socket', async () => {
+		vi.useFakeTimers();
+		const {
+			connectStreamChannel,
+			createPakkiApiRuntime,
+			disposeStream,
+			ensureStreamConnected,
+		} = await import('@/runtime/api.js');
+
+		disposeStream();
+		const sockets: Array<{
+			readyState: number;
+			send: ReturnType<typeof vi.fn>;
+			close: ReturnType<typeof vi.fn>;
+			onopen: (() => void) | null;
+			onmessage: ((ev: { data: string }) => void) | null;
+			onclose: (() => void) | null;
+			onerror: (() => void) | null;
+		}> = [];
+
+		class MockRaceWebSocket {
+			public static readonly CONNECTING = 0;
+			public static readonly OPEN = 1;
+			public static readonly CLOSING = 2;
+			public static readonly CLOSED = 3;
+			public readyState = 0;
+			public send = vi.fn();
+			public close = vi.fn(() => {
+				this.readyState = 2;
+			});
+			public onopen: (() => void) | null = null;
+			public onmessage: ((ev: { data: string }) => void) | null = null;
+			public onclose: (() => void) | null = null;
+			public onerror: (() => void) | null = null;
+			constructor(_url: string) {
+				sockets.push(this);
+			}
+		}
+
+		const originalWs = window.WebSocket;
+		window.WebSocket = MockRaceWebSocket as unknown as typeof WebSocket;
+
+		try {
+			const disconnect = connectStreamChannel('main', undefined, () => {});
+			expect(sockets).toHaveLength(1);
+			const sock1 = sockets[0]!;
+			const staleOnClose = sock1.onclose;
+			sock1.readyState = 1;
+			sock1.onopen?.();
+
+			sock1.onerror?.();
+			expect(sock1.readyState).toBe(2);
+
+			ensureStreamConnected();
+			expect(sockets).toHaveLength(2);
+			const sock2 = sockets[1]!;
+			sock2.readyState = 1;
+			sock2.onopen?.();
+
+			sock1.readyState = 3;
+			staleOnClose?.();
+
+			const runtime = createPakkiApiRuntime();
+			runtime.sendStream?.('ping', { ok: true });
+			expect(sock2.send).toHaveBeenCalledWith(JSON.stringify({ type: 'ping', body: { ok: true } }));
+
+			vi.advanceTimersByTime(60_000);
+			expect(sockets).toHaveLength(2);
+			expect(sock2.send).toHaveBeenCalledWith(expect.stringContaining('"type":"h"'));
+			disconnect();
+		} finally {
+			disposeStream();
+			window.WebSocket = originalWs;
+			vi.useRealTimers();
+		}
+	});
+});
+
+describe('Pakki theme base merge, persistence, CSS var cleanup and contrast selector (Unit 2)', () => {
+	it('merges base theme props in compileTheme so partial custom themes resolve @refs against base', () => {
+		const partialDark = {
+			id: 'custom-partial-dark',
+			name: 'Partial Dark',
+			author: 'tester',
+			base: 'dark' as const,
+			props: {
+				accent: '#ff0000',
+				panelHighlight: ':lighten<10<@panel',
+			},
+		};
+		const compiled = compileTheme(partialDark);
+		expect(compiled.bg).toBe('rgb(0, 0, 0)');
+		expect(compiled.fg).toBe('rgb(218, 218, 218)');
+		expect(compiled.panelHighlight).toBeTruthy();
+		expect(compiled.panelHighlight).not.toBe('rgb(0, 0, 0)');
+		expect(compiled.panelHighlight).not.toBe('rgb(26, 26, 26)');
+	});
+
+	it('cleans up stale --MI_THEME-* CSS variables across applyThemeCssVars switches', async () => {
+		const { applyThemeCssVars } = await import('@/runtime/theme.js');
+		const htmlStyle = window.document.documentElement.style;
+		applyThemeCssVars(getPakkiTheme(false, 'high'));
+		expect(htmlStyle.getPropertyValue('--MI_THEME-panelBorder')).toBeTruthy();
+
+		applyThemeCssVars({
+			id: 'custom-no-panel-border',
+			name: 'No Border',
+			author: 'tester',
+			base: 'dark',
+			props: {
+				accent: '#3366ff',
+				panelBorder: '',
+			},
+		});
+		expect(htmlStyle.getPropertyValue('--MI_THEME-panelBorder')).toBe('');
+
+		// Simulate previous theme having a property removed when a custom compiled object omits keys
+		htmlStyle.setProperty('--MI_THEME-deckBg', 'rgb(1, 2, 3)');
+		applyThemeCssVars({
+			id: 'custom-sparse',
+			name: 'Sparse',
+			author: 'tester',
+			base: 'light',
+			props: {
+				accent: '#123456',
+			},
+		});
+		const deckValAfter = htmlStyle.getPropertyValue('--MI_THEME-deckBg');
+		expect(deckValAfter).not.toBe('rgb(1, 2, 3)');
+
+		// Explicit removal check: switch from theme with panelBorder to custom theme that clears panelBorder
+		applyThemeCssVars(getPakkiTheme(false, 'high'));
+		expect(htmlStyle.getPropertyValue('--MI_THEME-panelBorder')).toBeTruthy();
+		applyThemeCssVars({
+			id: 'custom-base-dark',
+			name: 'Base Dark',
+			author: 'tester',
+			base: 'dark',
+			props: { accent: '#4488ff', panelBorder: '' },
+		});
+		expect(htmlStyle.getPropertyValue('--MI_THEME-panelBorder')).toBe('');
+	});
+
+	it('applies persisted custom lightTheme/darkTheme in applyPakkiDocumentState and guards pakki-contrast.scss dark mode', async () => {
+		const fs = await import('node:fs');
+		const path = await import('node:path');
+		const { commitPref, setStoreVal } = await import('@/runtime/preferences.js');
+		const { applyCustomSavedTheme, applyPakkiDocumentState } = await import('@/runtime/theme.js');
+
+		const prevDark = getPref('darkTheme' as never);
+		const prevLight = getPref('lightTheme' as never);
+		const prevDarkMode = (await import('@/runtime/preferences.js')).getStoreVal('darkMode');
+		try {
+			applyCustomSavedTheme(null);
+			setStoreVal('darkMode', true);
+			commitPref('darkTheme', {
+				id: 'persisted-dark',
+				name: 'Persisted Dark',
+				author: 'tester',
+				base: 'dark',
+				props: { accent: '#ff5500' },
+			});
+			applyPakkiDocumentState({ isTimelineRoute: false });
+			expect(window.document.documentElement.style.getPropertyValue('--MI_THEME-accent')).toBe('rgb(255, 85, 0)');
+			expect(window.document.body.dataset.pakkiCustomTheme).toBe('true');
+
+			// Switching back to built-in Pakki theme restores built-in tokens and clears custom flag
+			commitPref('darkTheme', getPakkiTheme(true, 'high'));
+			applyPakkiDocumentState({ isTimelineRoute: false });
+			expect(window.document.body.dataset.pakkiCustomTheme).toBe('false');
+		} finally {
+			commitPref('darkTheme', prevDark as never);
+			commitPref('lightTheme', prevLight as never);
+			setStoreVal('darkMode', prevDarkMode);
+			applyPakkiDocumentState({ isTimelineRoute: false });
+		}
+
+		const contrastScss = fs.readFileSync(
+			path.resolve(process.cwd(), 'src/styles/pakki-contrast.scss'),
+			'utf8',
+		);
+		expect(contrastScss).not.toMatch(/^\s*body\[data-ui='pakki'\]\[data-pakki-contrast='(?:medium|low)'\]:not\(\[data-color-scheme='dark'\]\)/m);
 	});
 });

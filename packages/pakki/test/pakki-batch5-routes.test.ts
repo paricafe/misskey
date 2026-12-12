@@ -188,7 +188,6 @@ function createSettingsBridge(): PakkiSettingsHostBridge {
 		isPakkiUi: true,
 		isSafeMode: false,
 		langs: [['en-US', 'English']],
-		navbarItems: {},
 		loadSettingsSearchIndex: async () => [],
 		suggestReload: () => {},
 		unisonReload: () => {},
@@ -211,8 +210,6 @@ function createSettingsBridge(): PakkiSettingsHostBridge {
 		},
 		downloadEmojiIndex: async () => {},
 		removeEmojiIndex: async () => {},
-		resetAllTips: () => {},
-		hideAllTips: () => {},
 		triggerTestNotification: () => {},
 		accounts: {
 			listStored: async () => [],

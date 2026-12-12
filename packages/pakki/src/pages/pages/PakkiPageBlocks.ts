@@ -10,6 +10,7 @@ import { pakkiI18n, renderPakkiTsxWithSlots } from '../../core/runtime.js';
 import { PakkiMfm } from '../../mfm/PakkiMfm.js';
 import { PakkiMediaList } from '../../note/PakkiMediaList.js';
 import { PakkiNote } from '../../note/PakkiNote.js';
+import { PakkiSystemIcon } from '../../overlays/PakkiSystemIcon.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import styles from './pakki-pages.module.scss';
@@ -111,7 +112,7 @@ function PakkiPageDynamicBlock() {
 
 	return h('div', { className: styles.dynamicWarning },
 		h('div', { className: styles.dynamicWarningTitle },
-			h('i', { className: 'ti ti-alert-triangle', 'aria-hidden': true }),
+			h(PakkiSystemIcon, { type: 'warn', inline: true }),
 			pakkiI18n.ts._pages.blocks.dynamic,
 		),
 		h('div', { className: styles.dynamicWarningBody },

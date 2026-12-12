@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useId, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { getPakkiCopy } from '../core/pakki-copy.js';
 import { lerp, remapProgress } from '../core/pakki-motion.js';
@@ -111,6 +111,7 @@ export function PakkiMentionGroup({
 	);
 	const overflowCount = Math.max(0, normalizedMembers.length - MAX_VISIBLE_MENTION_AVATARS);
 	const ariaLabel = normalizedMembers.map((m) => m.canonical).join(' ');
+	const popoverId = useId();
 	const popoverAriaLabel = getPakkiCopy('mentionListLabel');
 
 	const anchorElRef = useRef<HTMLButtonElement | null>(null);
@@ -157,14 +158,9 @@ export function PakkiMentionGroup({
 		for (let i = 0; i < countRef.current; i++) {
 			const rAt = rowAtElsRef.current[i];
 			const rAv = rowAvatarElsRef.current[i];
-			if (rAt) {
-				rAt.style.transform = '';
-				rowAts.push(toRelativeSlot(rAt.getBoundingClientRect(), targetBox));
-			}
-			if (rAv) {
-				rAv.style.transform = '';
-				rowAvatars.push(toRelativeSlot(rAv.getBoundingClientRect(), targetBox));
-			}
+			if (!rAt || !rAv) return;
+			rowAts.push(toRelativeSlot(rAt.getBoundingClientRect(), targetBox));
+			rowAvatars.push(toRelativeSlot(rAv.getBoundingClientRect(), targetBox));
 		}
 		if (triggerAvatars.length === 0 || rowAts.length === 0 || rowAvatars.length === 0) return;
 
@@ -220,7 +216,7 @@ export function PakkiMentionGroup({
 		}
 
 		const p = Math.max(0, Math.min(1, progress));
-		const surfaceOp = remapProgress(p, 0.04, 0.36);
+		const surfaceOp = remapProgress(p, 0, 0.48);
 		if (pop) {
 			pop.style.opacity = '1';
 			pop.style.setProperty('--morph-surface', surfaceOp.toFixed(3));
@@ -264,65 +260,37 @@ export function PakkiMentionGroup({
 					targetBox,
 					progress: p,
 				});
-				const atOp = i === 0 ? 1 : remapProgress(p, 0.06, 0.56);
+				const atOp = i === 0 ? 1 : remapProgress(p, 0.36, 0.76);
 				rAt.style.opacity = atOp.toFixed(3);
 				rAt.style.transform = `translate3d(${atTf.tx.toFixed(2)}px, ${atTf.ty.toFixed(2)}px, 0) scale(${atTf.scale.toFixed(4)})`;
 			}
 
-			let rowTy = 0;
-			if (rAv && endAv) {
-				const isOverflow = i >= visibleCount;
-				const startAv = isOverflow
+			if (!rAv || !endAv) continue;
+			const isOverflow = i >= visibleCount;
+			const fan = computeClockwiseAvatarFanTransform({
+				index: i,
+				pivotStartSlot,
+				pivotEndSlot,
+				startSlot: isOverflow
 					? (plan.triggerMore ?? plan.triggerAvatars[visibleCount - 1])
-					: plan.triggerAvatars[i];
-
-				if (count === 1) {
-					const avTf = computeSharedSlotTransform({
-						startSlot: startAv,
-						endSlot: endAv,
-						anchorBox,
-						curBox,
-						contentBox,
-						targetBox,
-						progress: p,
-					});
-					rowTy = avTf.ty;
-					rAv.style.opacity = '1';
-					rAv.style.zIndex = '1';
-					rAv.style.transform = `translate3d(${avTf.tx.toFixed(2)}px, ${avTf.ty.toFixed(2)}px, 0) scale(${avTf.scale.toFixed(4)})`;
-				} else {
-					const fan = computeClockwiseAvatarFanTransform({
-						index: i,
-						pivotStartSlot,
-						pivotEndSlot,
-						startSlot: startAv,
-						endSlot: endAv,
-						anchorBox,
-						curBox,
-						contentBox,
-						targetBox,
-						progress: p,
-						isOverflow,
-					});
-					rowTy = fan.ty;
-					const avOp = isOverflow ? remapProgress(p, 0.12, 0.62) : 1;
-					rAv.style.opacity = avOp.toFixed(3);
-					rAv.style.zIndex = `${i + 1}`;
-					rAv.style.transform = `translate3d(${fan.tx.toFixed(2)}px, ${fan.ty.toFixed(2)}px, 0) rotate(${fan.rotateDeg.toFixed(2)}deg) scale(${fan.scale.toFixed(4)})`;
-				}
-			}
+					: plan.triggerAvatars[i],
+				endSlot: endAv,
+				anchorBox,
+				curBox,
+				contentBox,
+				targetBox,
+				progress: p,
+				isOverflow,
+			});
+			const translate = `translate3d(${fan.tx.toFixed(2)}px, ${fan.ty.toFixed(2)}px, 0)`;
+			rAv.style.opacity = isOverflow ? remapProgress(p, 0.48, 0.86).toFixed(3) : '1';
+			rAv.style.zIndex = `${i + 1}`;
+			rAv.style.transform = `${translate} rotate(${fan.rotateDeg.toFixed(2)}deg) scale(${fan.scale.toFixed(4)})`;
 
 			if (rHd) {
-				if (count === 1) {
-					const hdIn = remapProgress(p, 0.18, 0.82);
-					rHd.style.opacity = hdIn.toFixed(3);
-					rHd.style.transform = `translate3d(${lerp(-10, 0, hdIn).toFixed(2)}px, ${rowTy.toFixed(2)}px, 0)`;
-				} else {
-					const stagger = Math.min(0.14, i * 0.025);
-					const hdIn = remapProgress(p, 0.4 + stagger, Math.min(0.96, 0.86 + stagger));
-					rHd.style.opacity = hdIn.toFixed(3);
-					rHd.style.transform = `translate3d(${lerp(-8, 0, hdIn).toFixed(2)}px, ${(rowTy * (1 - hdIn) * 0.35).toFixed(2)}px, 0)`;
-				}
+				const stagger = Math.min(0.16, i * 0.04);
+				rHd.style.opacity = remapProgress(p, 0.38 + stagger, 0.8 + stagger).toFixed(3);
+				rHd.style.transform = translate;
 			}
 		}
 	}, []);
@@ -345,7 +313,6 @@ export function PakkiMentionGroup({
 		maxWidth: 360,
 		maxHeight: 320,
 		viewportPadding: 8,
-		borderRadiusPx: 24,
 		onAfterMeasure: capturePlan,
 		onBeforeCollapse: capturePlan,
 		onFrame: applyMorphFrame,
@@ -373,6 +340,7 @@ export function PakkiMentionGroup({
 
 	const popoverNode = isOpen
 		? h('div', {
+			id: popoverId,
 			ref: popoverElRef,
 			className: styles.popover,
 			'data-mention-group-popover': 'true',
@@ -419,12 +387,14 @@ export function PakkiMentionGroup({
 				src: member.avatarUrl,
 				alt: '',
 				className: styles.rowAvatar,
+				'data-pakki-profile-part': 'avatar',
 			}),
 			h('span', {
 				ref: (el: HTMLSpanElement | null) => {
 					rowHandleElsRef.current[index] = el;
 				},
 				className: styles.rowHandle,
+				'data-pakki-profile-part': 'acct',
 			}, member.handleText),
 			)),
 			),
@@ -441,6 +411,7 @@ export function PakkiMentionGroup({
 			'data-mention-group': 'true',
 			'data-mention-count': normalizedMembers.length,
 			'aria-expanded': isOpen ? 'true' : 'false',
+			'aria-controls': isOpen ? popoverId : undefined,
 			'aria-label': ariaLabel,
 			onMouseDown: (ev: ReactMouseEvent<HTMLButtonElement>) => ev.preventDefault(),
 			onPointerDown: (ev: ReactMouseEvent<HTMLButtonElement>) => ev.stopPropagation(),
@@ -465,6 +436,7 @@ export function PakkiMentionGroup({
 		overflowCount > 0 && h('span', {
 			ref: triggerMoreElRef,
 			className: styles.moreCount,
+			'data-mention-overflow': '',
 		}, `+${overflowCount}`),
 		),
 		popoverNode && typeof window !== 'undefined' && (portalHost ?? window.document?.body)

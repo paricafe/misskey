@@ -110,7 +110,8 @@
 	background-size: contain;
 	background-position: center;
 	background-repeat: no-repeat;
-	border-radius: 6px;
+	border-radius: var(--pakki-radius-xs);
+	corner-shape: var(--pakki-corner);
 	flex-shrink: 0;
 }
 

@@ -13,6 +13,7 @@ import {
 	pakkiApiWithDialog,
 	pakkiConfirm,
 } from '../../../overlays/PakkiOverlayHost.js';
+import { PakkiAnnouncementIcon } from '../../../overlays/PakkiSystemIcon.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
 import { PakkiFolder } from '../../../ui/PakkiFolder.js';
@@ -82,19 +83,6 @@ function toAutoArchiveAtMs(value: string, originalValue: string | null): number 
 		return new Date(originalValue).getTime();
 	}
 	return toEpochMsFromLocalInput(value);
-}
-
-function renderAnnouncementIconNode(icon: AnnouncementRow['icon']) {
-	switch (icon) {
-		case 'info':
-			return h('i', { className: 'ti ti-info-circle', 'aria-hidden': true });
-		case 'warning':
-			return h('i', { className: cx('ti ti-alert-triangle', styles.warnIcon), 'aria-hidden': true });
-		case 'error':
-			return h('i', { className: cx('ti ti-circle-x', styles.errorIcon), 'aria-hidden': true });
-		case 'success':
-			return h('i', { className: cx('ti ti-check', styles.successIcon), 'aria-hidden': true });
-	}
 }
 
 export function PakkiAdminAnnouncementsPage() {
@@ -336,7 +324,7 @@ export function PakkiAdminAnnouncementsPage() {
 				...announcements.map((announcement) => h(PakkiFolder, {
 					key: announcement.localKey,
 					defaultOpen: announcement.id == null,
-					icon: renderAnnouncementIconNode(announcement.icon),
+					icon: h(PakkiAnnouncementIcon, { icon: announcement.icon }),
 					label: announcement.title,
 					caption: h('span', { className: styles.announcementSummaryText }, announcement.text),
 					suffix: announcement.autoArchiveAt

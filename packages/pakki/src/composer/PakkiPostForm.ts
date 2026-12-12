@@ -10,7 +10,6 @@ import { PakkiAcct } from '../mfm/PakkiAcct.js';
 import { PakkiTime } from '../mfm/PakkiMfmLeafNodes.js';
 import { PakkiNoteSimple } from '../note/PakkiNoteSimple.js';
 import { cx, h } from '../shell/h.js';
-import { PakkiButton } from '../ui/PakkiButton.js';
 import { PakkiInfo } from '../ui/PakkiInfo.js';
 import { PakkiNotePreview } from './PakkiNotePreview.js';
 import { PakkiPollEditor } from './PakkiPollEditor.js';
@@ -68,6 +67,7 @@ export const PakkiPostForm = forwardRef<PakkiPostFormHandle, PakkiPostFormProps>
 		onDrop: state.handleDrop,
 	},
 	h(PakkiPostFormHeader, {
+		canCollapse: props.quickCompose != null,
 		fixed,
 		updateMode,
 		posting: state.posting,
@@ -123,22 +123,13 @@ export const PakkiPostForm = forwardRef<PakkiPostFormHandle, PakkiPostFormProps>
 			h('button', {
 				type: 'button',
 				className: '_buttonPrimary',
-				style: { padding: '4px', borderRadius: '8px' },
+				style: { padding: '4px', borderRadius: 'var(--pakki-radius-xs)' },
 				disabled: updateMode,
 				'aria-label': pakkiI18n.ts.add,
 				onClick: () => { void state.handleAddVisibleUser(); },
 			}, h('i', { className: 'ti ti-plus ti-fw' })),
 		),
 	),
-	!state.tipDismissed && h(PakkiInfo, {
-		className: styles.showHowToUse,
-		closable: true,
-		onClose: () => state.closeTip('postForm'),
-	}, h('button', {
-		type: 'button',
-		className: '_textButton',
-		onClick: () => state.setTourStep(0),
-	}, pakkiI18n.ts._postForm.showHowToUse)),
 	state.scheduledAt != null && h(PakkiInfo, { className: styles.scheduledAt },
 		renderPakkiTsxWithSlots(
 			pakkiI18n.tsx.scheduleToPostOnX({ x: SCHEDULE_TIME_MARKER }),
@@ -249,9 +240,6 @@ export const PakkiPostForm = forwardRef<PakkiPostFormHandle, PakkiPostFormProps>
 		onFileDeleted: (file) => state.runtime.onFileDeleted?.(file),
 		uploadItems: state.uploader.items,
 		uploader: state.uploader,
-		uploaderTipDismissed: state.uploaderTipDismissed,
-		onCloseUploaderTip: () => state.closeTip('postFormUploader'),
-		onHideAllTips: state.runtime.onHideAllTips,
 		devMode: state.runtime.devMode,
 		mock,
 	}),
@@ -294,7 +282,7 @@ export const PakkiPostForm = forwardRef<PakkiPostFormHandle, PakkiPostFormProps>
 		showTextManageButton: state.showTextManageButton,
 		isUndoAvailable: state.currentHistoryIndex >= 0,
 		onChooseFileFromPc: () => { void state.handleChooseFileFromPc(); },
-		onChooseFileFromDrive: () => { void state.handleChooseFileFromDrive(); },
+		onChooseFileFromDrive: state.handleChooseFileFromDrive,
 		onTogglePoll: () => state.setPoll((prev) => (prev ? null : { choices: ['', ''], multiple: false, expiresAt: null, expiredAfter: null })),
 		onToggleCw: () => state.setUseCw((prev) => !prev),
 		onToggleHashtags: () => {
@@ -319,39 +307,6 @@ export const PakkiPostForm = forwardRef<PakkiPostFormHandle, PakkiPostFormProps>
 	}),
 	!updateMode && h('datalist', { id: state.hashtagsListId },
 		state.recentHashtags.map((tag) => h('option', { key: tag, value: tag })),
-	),
-	state.tourStep != null && state.tourSteps[state.tourStep] && h('div', {
-		className: styles.tourOverlay,
-		role: 'dialog',
-		'aria-modal': true,
-		onClick: (ev: ReactMouseEvent<HTMLDivElement>) => {
-			if (ev.target === ev.currentTarget) state.setTourStep(null);
-		},
-	},
-	h('div', { className: cx('_panel', '_shadow', styles.tourCard) },
-		h('div', null, h('b', null, state.tourSteps[state.tourStep]!.title)),
-		h('div', null, state.tourSteps[state.tourStep]!.description),
-		h('div', { className: styles.tourActions },
-			state.tourStep > 0 && h(PakkiButton, {
-				small: true,
-				onClick: () => state.setTourStep((s) => (s != null ? Math.max(0, s - 1) : null)),
-			}, h('i', { className: 'ti ti-arrow-left' }), ' ', pakkiI18n.ts.goBack),
-			state.tourStep < state.tourSteps.length - 1
-				? h(PakkiButton, {
-					small: true,
-					primary: true,
-					onClick: () => state.setTourStep((s) => (s != null ? s + 1 : null)),
-				}, '>', ' ', pakkiI18n.ts.more)
-				: h(PakkiButton, {
-					small: true,
-					primary: true,
-					onClick: () => {
-						state.setTourStep(null);
-						state.closeTip('postForm');
-					},
-				}, pakkiI18n.ts.done, ' ', h('i', { className: 'ti ti-check' })),
-		),
-	),
 	),
 	);
 });

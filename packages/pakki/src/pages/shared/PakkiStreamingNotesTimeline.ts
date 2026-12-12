@@ -3,16 +3,17 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { connectPakkiChannel } from '../../core/api-client.js';
 import { ingestPakkiNotes } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
+import { shouldAnimatePakki } from '../../core/pakki-motion.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNoteProvider, usePakkiNoteContext } from '../../note/note-context.js';
-import { h } from '../../shell/h.js';
-import { PakkiButton } from '../../ui/PakkiButton.js';
+import { cx, h } from '../../shell/h.js';
 import { getPakkiScrollContainer, scrollPakkiToTop } from '../../ui/shared-gesture-state.js';
-import { PakkiNotesTimeline } from './PakkiNotesTimeline.js';
+import styles from '../timeline/pakki-timeline.module.scss';
+import { isPakkiTimelineItemDeleted, PakkiNotesTimeline } from './PakkiNotesTimeline.js';
 import { usePakkiPaginator } from './use-pakki-paginator.js';
 import type { PakkiNoteContextValue } from '../../note/note-context.js';
 import type * as Misskey from 'misskey-js';
@@ -133,73 +134,92 @@ export function PakkiStreamingNotesTimeline(props: PakkiStreamingNotesTimelinePr
 	const parentNoteCtx = usePakkiNoteContext();
 
 	const rootElRef = useRef<HTMLDivElement | null>(null);
-	const descriptor = useMemo(() => resolveStreamDescriptor(props), [
+	const filterKey = props.paginationFilter
+		? JSON.stringify(Object.entries(props.paginationFilter).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+		: '';
+	const lastFilterKeyRef = useRef(filterKey);
+	const stableFilterRef = useRef(props.paginationFilter);
+	if (filterKey !== lastFilterKeyRef.current) {
+		lastFilterKeyRef.current = filterKey;
+		stableFilterRef.current = props.paginationFilter;
+	}
+	const descriptor = useMemo(() => resolveStreamDescriptor({
+		src: props.src,
+		listId: props.listId,
+		antennaId: props.antennaId,
+		channelId: props.channelId,
+		roleId: props.roleId,
+		paginationFilter: stableFilterRef.current,
+	}), [
+		filterKey,
 		props.src,
 		props.listId,
 		props.antennaId,
 		props.channelId,
 		props.roleId,
-		props.paginationFilter,
 	]);
+	const descriptorRef = useRef(descriptor);
+	descriptorRef.current = descriptor;
+	const paramsKey = useMemo(() => JSON.stringify(descriptor.params), [descriptor.params]);
+	const channelKey = useMemo(
+		() => `${descriptor.channel}:${JSON.stringify(descriptor.channelParams)}`,
+		[descriptor.channel, descriptor.channelParams],
+	);
 
 	const paginator = usePakkiPaginator<Misskey.entities.Note>({
 		endpoint: descriptor.endpoint,
 		initialLimit: limit,
 		subsequentLimit: limit,
 		params: descriptor.params,
+		reloadKey: `${descriptor.endpoint}:${paramsKey}`,
 		enabled: descriptor.enabled,
 		onItemsFetched: (notes) => {
-			ingestPakkiNotes(notes);
+			const visible = notes.filter(note => !isPakkiTimelineItemDeleted(note));
+			ingestPakkiNotes(visible);
+			return visible;
 		},
 	});
 
 	const paginatorRef = useRef(paginator);
 	paginatorRef.current = paginator;
 
-	const queuedNotesRef = useRef<Misskey.entities.Note[]>([]);
-	const [queuedCount, setQueuedCount] = useState(0);
-
+	const atTop = useCallback(() => !window.document.hidden && getCurrentScrollTop(rootElRef.current) <= 0, []);
+	const releaseAtTop = useCallback(() => {
+		if (atTop()) paginatorRef.current.releaseQueue();
+	}, [atTop]);
+	const hasQueued = paginator.aheadQueueCount > 0;
 	useEffect(() => {
-		queuedNotesRef.current = [];
-		setQueuedCount(0);
-	}, [descriptor.endpoint, descriptor.channel, descriptor.params]);
-
-	const flushQueuedNotes = useCallback(() => {
-		const queued = queuedNotesRef.current;
-		if (queued.length === 0) return;
-		queuedNotesRef.current = [];
-		setQueuedCount(0);
-		for (let i = queued.length - 1; i >= 0; i--) {
-			const note = queued[i];
-			if (note) paginatorRef.current.prepend(note);
-		}
-	}, []);
+		if (!hasQueued) return;
+		const scroller = getPakkiScrollContainer(rootElRef.current) ?? window;
+		scroller.addEventListener('scroll', releaseAtTop, { passive: true });
+		window.document.addEventListener('visibilitychange', releaseAtTop);
+		return () => {
+			scroller.removeEventListener('scroll', releaseAtTop);
+			window.document.removeEventListener('visibilitychange', releaseAtTop);
+		};
+	}, [hasQueued, releaseAtTop]);
 
 	const handleShowAhead = useCallback(() => {
-		if (rootElRef.current) {
-			scrollPakkiToTop(rootElRef.current, { behavior: snapshot?.animation ? 'smooth' : 'instant' });
-		}
-		flushQueuedNotes();
-	}, [flushQueuedNotes, snapshot?.animation]);
+		const root = rootElRef.current;
+		if (!root) return;
+		scrollPakkiToTop(root, { behavior: snapshot?.animation && shouldAnimatePakki() ? 'smooth' : 'instant' });
+		releaseAtTop();
+	}, [releaseAtTop, snapshot?.animation]);
 
 	const realtimeEnabled = descriptor.enabled && (snapshot?.realtimeMode ?? true);
-	const descriptorKey = `${descriptor.channel}:${JSON.stringify(descriptor.channelParams)}`;
 
 	useEffect(() => {
 		if (!realtimeEnabled) return;
-		const connection = connectPakkiChannel(descriptor.channel, descriptor.channelParams);
+		const connection = connectPakkiChannel(descriptor.channel, descriptorRef.current.channelParams);
 		const onNote = (rawNote: unknown) => {
 			if (!rawNote || typeof rawNote !== 'object') return;
 			const note = rawNote as Misskey.entities.Note;
+			if (isPakkiTimelineItemDeleted(note)) return;
 			ingestPakkiNotes([note]);
-			if (getCurrentScrollTop(rootElRef.current) <= 8 && queuedNotesRef.current.length === 0) {
+			if (atTop() && paginatorRef.current.aheadQueueCount === 0) {
 				paginatorRef.current.prepend(note);
 			} else {
-				const alreadyQueued = queuedNotesRef.current.some((item) => item.id === note.id);
-				if (!alreadyQueued) {
-					queuedNotesRef.current = [note, ...queuedNotesRef.current];
-					setQueuedCount(queuedNotesRef.current.length);
-				}
+				paginatorRef.current.enqueue(note);
 			}
 		};
 		connection.on('note', onNote);
@@ -207,7 +227,7 @@ export function PakkiStreamingNotesTimeline(props: PakkiStreamingNotesTimelinePr
 			connection.off('note', onNote);
 			connection.dispose();
 		};
-	}, [descriptor.channel, descriptorKey, realtimeEnabled]);
+	}, [atTop, channelKey, descriptor.channel, realtimeEnabled]);
 
 	useEffect(() => {
 		if (!descriptor.enabled || realtimeEnabled) return;
@@ -223,14 +243,6 @@ export function PakkiStreamingNotesTimeline(props: PakkiStreamingNotesTimelinePr
 	useEffect(() => {
 		if (!bridge?.actions.subscribeGlobalEvent) return;
 		const unsubs = [
-			bridge.actions.subscribeGlobalEvent('noteDeleted', (noteId) => {
-				paginatorRef.current.removeItem(noteId);
-				const filtered = queuedNotesRef.current.filter((item) => item.id !== noteId);
-				if (filtered.length !== queuedNotesRef.current.length) {
-					queuedNotesRef.current = filtered;
-					setQueuedCount(filtered.length);
-				}
-			}),
 			bridge.actions.subscribeGlobalEvent('noteUpdated', (updated) => {
 				ingestPakkiNotes([updated]);
 				paginatorRef.current.updateItem(updated.id, () => updated);
@@ -238,22 +250,25 @@ export function PakkiStreamingNotesTimeline(props: PakkiStreamingNotesTimelinePr
 			bridge.actions.subscribeGlobalEvent('noteRemovedFromAntenna', ({ antennaId, noteId }) => {
 				if (src !== 'antenna' || props.antennaId !== antennaId) return;
 				paginatorRef.current.removeItem(noteId);
-				const filtered = queuedNotesRef.current.filter((item) => item.id !== noteId);
-				if (filtered.length !== queuedNotesRef.current.length) {
-					queuedNotesRef.current = filtered;
-					setQueuedCount(filtered.length);
-				}
 			}),
-			bridge.actions.subscribeGlobalEvent('reloadTimeline', () => {
-				queuedNotesRef.current = [];
-				setQueuedCount(0);
-				void paginatorRef.current.reload();
+			bridge.actions.subscribeGlobalEvent('reloadTimeline', (reason) => {
+				const cur = paginatorRef.current;
+				if (reason === 'reconnect' && !cur.error) {
+					if (!descriptorRef.current.enabled) return;
+					void cur.fetchNewer({
+						catchUp: true,
+						toQueue: () => !atTop(),
+						trim: true,
+					});
+				} else {
+					void cur.reload();
+				}
 			}),
 		];
 		return () => {
 			for (const off of unsubs) off();
 		};
-	}, [bridge, props.antennaId, src]);
+	}, [atTop, bridge, props.antennaId, src]);
 
 	const channelNoteContext = useMemo<PakkiNoteContextValue | null>(() => {
 		if (src !== 'channel' || !channelId || !parentNoteCtx) return parentNoteCtx;
@@ -268,19 +283,15 @@ export function PakkiStreamingNotesTimeline(props: PakkiStreamingNotesTimelinePr
 		className: className,
 		'data-pakki-streaming-timeline': src,
 	},
-	queuedCount > 0 && h('div', { style: { display: 'flex', justifyContent: 'center', marginBottom: '8px' } },
-		h(PakkiButton, {
-			primary: true,
-			rounded: true,
-			small: true,
-			onClick: handleShowAhead,
-		},
-		h('i', { className: 'ti ti-arrow-up', 'aria-hidden': true }),
-		`${pakkiI18n.ts.newNote} (${queuedCount})`,
+	hasQueued && h('div', { className: styles.newWrap, 'data-pakki-timeline-queue': 'true' },
+		h('button', { type: 'button', className: cx('_button', styles.newButton), onClick: handleShowAhead },
+			h('i', { className: 'ti ti-circle-arrow-up', 'aria-hidden': true }),
+			h('span', null, `${pakkiI18n.ts.newNote} (${paginator.aheadQueueCount})`),
 		),
 	),
 	h(PakkiNotesTimeline, {
 		paginator,
+		live: true,
 		withControl,
 		canSearch,
 		pullToRefresh,

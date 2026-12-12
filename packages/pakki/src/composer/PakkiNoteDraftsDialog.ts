@@ -12,6 +12,7 @@ import { PakkiTime } from '../mfm/PakkiMfmLeafNodes.js';
 import { getPakkiNoteSummary } from '../note/pakki-note-actions.js';
 import { PakkiModalWindow } from '../overlays/PakkiModalWindow.js';
 import { pakkiConfirm } from '../overlays/PakkiOverlayHost.js';
+import { PakkiSystemIcon } from '../overlays/PakkiSystemIcon.js';
 import { cx, Fragment, h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
 import { PakkiInfo } from '../ui/PakkiInfo.js';
@@ -170,7 +171,7 @@ export function PakkiNoteDraftsDialog({
 			? h(PakkiLoading)
 			: items.length === 0
 				? h('div', { className: styles.empty, 'data-pakki-drafts-empty': 'true' },
-					h('i', { className: cx('ti ti-info-circle', styles.emptyIcon) }),
+					h(PakkiSystemIcon, { type: 'notes', className: styles.emptyIcon }),
 					h('div', null, pakkiI18n.ts._drafts.noDrafts),
 				)
 				: h('div', { className: styles.list },

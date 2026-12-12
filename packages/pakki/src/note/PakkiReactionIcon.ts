@@ -88,6 +88,7 @@ export function PakkiReactionIcon({
 		};
 
 		const open = () => {
+			clearTimers();
 			close();
 			if (!isHovering) return;
 			const el = boundEl;
@@ -107,7 +108,6 @@ export function PakkiReactionIcon({
 
 			autoHidingTimer = window.setInterval(() => {
 				if (boundEl == null || !window.document.body.contains(boundEl)) {
-					if (!isHovering) return;
 					isHovering = false;
 					clearTimers();
 					close();
@@ -143,10 +143,7 @@ export function PakkiReactionIcon({
 		};
 
 		const onClick = () => {
-			if (timeoutId != null) {
-				window.clearTimeout(timeoutId);
-				timeoutId = null;
-			}
+			clearTimers();
 			isHovering = false;
 			close();
 		};

@@ -39,7 +39,7 @@ export type PakkiPostFormEmojiEditorHandle = {
 	readonly value: string;
 	readonly selectionStart: number;
 	readonly selectionEnd: number;
-	focus: () => void;
+	focus: (options?: FocusOptions) => void;
 	setSelectionRange: (start: number, end: number) => void;
 	insertText: (text: string) => void;
 	insertTextAtCaret: (text: string) => void;
@@ -401,23 +401,29 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 	}, [disabled, getCurrentSelection, performRedo, performUndo, readonly, replaceTextRange]);
 
 	useEffect(() => {
+		const focused = isEditorFocused();
+		const hasPending = pendingSelectionRef.current != null;
+		let targetSelection: { start: number; end: number } | undefined;
 		if (value !== currentTextRef.current) {
 			const prevVal = currentTextRef.current;
-			currentTextRef.current = value;
-			const targetSel = pendingSelectionRef.current ?? {
+			const targetSel = pendingSelectionRef.current ?? (focused ? getCurrentSelection() : {
 				start: lastSelectionStartRef.current,
 				end: lastSelectionEndRef.current,
-			};
+			});
 			pendingSelectionRef.current = null;
+			currentTextRef.current = value;
 			const clamped = clampSelection(targetSel.start, targetSel.end, value.length);
 			lastSelectionStartRef.current = clamped.start;
 			lastSelectionEndRef.current = clamped.end;
+			if (hasPending || focused) {
+				targetSelection = clamped;
+			}
 			if (!applyingHistoryRef.current && prevVal !== value) {
 				historyRef.current.push({ text: value, start: clamped.start, end: clamped.end });
 			}
 		}
-		reconcileDom(isEditorFocused());
-	}, [isEditorFocused, reconcileDom, value]);
+		reconcileDom(focused, targetSelection);
+	}, [getCurrentSelection, isEditorFocused, reconcileDom, value]);
 
 	useEffect(() => {
 		failedEmojiUrlsRef.current.clear();
@@ -438,9 +444,9 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		};
 	}, [captureSelection, isEditorFocused, reconcileDom]);
 
-	const focus = useCallback((): void => {
+	const focus = useCallback((options?: FocusOptions): void => {
 		if (disabled) return;
-		editorElRef.current?.focus();
+		editorElRef.current?.focus(options);
 	}, [disabled]);
 
 	const setSelectionRange = useCallback((start: number, end: number): void => {

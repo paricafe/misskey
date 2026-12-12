@@ -19,6 +19,25 @@
 	--MI_SPACER-w: 600px;
 }
 
+@keyframes profileReveal {
+	from { opacity: 0; }
+	to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.arrivalPending .profileMain > :last-child {
+		animation: profileReveal 160ms 420ms backwards;
+	}
+
+	.arrivalReady {
+		.bannerActions, .followedPill, .remoteHostLink, .addMemoBtn, .metaFlagIcon,
+		.profileCard > :is(.descriptionBox, .rolesList, .followedMessageBox),
+		.profileMain > .profileCard ~ * {
+			animation: profileReveal 220ms var(--pakki-ease-out) backwards;
+		}
+	}
+}
+
 .profileRoot {
 	container-type: inline-size;
 }
@@ -42,25 +61,47 @@
 }
 
 .profileCard {
+	--profile-padding: 12px;
 	position: relative;
 	overflow: clip;
 	background: var(--pakki-surface, var(--MI_THEME-panel));
 	border: none;
 	border-radius: var(--pakki-radius-xl, var(--MI-radius, 20px));
 	corner-shape: var(--pakki-corner);
-	padding: 12px;
+	padding: var(--profile-padding);
 	box-sizing: border-box;
+
+	&[data-pakki-profile-entering] {
+		overflow: visible;
+		z-index: 1;
+
+		.bannerContainer {
+			overflow: visible;
+		}
+
+		[data-pakki-profile-part] {
+			transform-origin: left center;
+			pointer-events: none;
+		}
+
+		.bannerTitle,
+		.mobileTitle {
+			z-index: 3;
+		}
+	}
 }
 
 .bannerContainer {
 	position: relative;
 	height: 190px;
-	border-radius: calc(var(--pakki-radius-xl, var(--MI-radius, 20px)) - 12px);
+	border-radius: calc(var(--pakki-radius-xl, var(--MI-radius, 20px)) - var(--profile-padding));
 	corner-shape: var(--pakki-corner);
 	overflow: clip;
 }
 
 .banner {
+	border-radius: inherit;
+	corner-shape: inherit;
 	width: 100%;
 	height: 100%;
 	background-size: cover;
@@ -70,6 +111,9 @@
 }
 
 .bannerFade {
+	border-bottom-left-radius: inherit;
+	border-bottom-right-radius: inherit;
+	corner-shape: inherit;
 	position: absolute;
 	bottom: 0;
 	left: 0;
@@ -161,6 +205,11 @@
 }
 
 .displayName {
+	width: fit-content;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 	margin: 0;
 	font-weight: 700;
 	font-size: 1.65rem;
@@ -169,14 +218,37 @@
 	text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
 }
 
+.bannerTitle .username {
+	text-shadow: 0 1px 5px rgb(0 0 0 / 55%);
+
+	[data-instance-host],
+	[data-pakki-profile-part='acct'] > span + span {
+		color: inherit !important;
+		opacity: 0.92;
+	}
+
+	> span {
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+}
+
 .titleMetaRow {
+	min-height: 24px;
 	display: flex;
 	align-items: center;
-	flex-wrap: wrap;
 	gap: 6px 12px;
 	margin-top: 2px;
 	font-size: 0.875rem;
 	line-height: 1.35;
+}
+
+.username > span {
+	display: inline-block;
+	max-width: 100%;
+	overflow-wrap: anywhere;
+	vertical-align: top;
 }
 
 .username {
@@ -190,12 +262,20 @@
 
 .remoteHostLink {
 	display: inline-flex;
+	min-width: 0;
+
+	> span {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
 	align-items: center;
 	gap: 4px;
 	padding: 2px 8px;
 	border-radius: var(--pakki-radius-pill, 999px);
-	background: rgba(255, 255, 255, 0.2);
-	color: #fff;
+	background: var(--MI_THEME-panel);
+	color: var(--pakki-external-link);
 	font-size: 0.8125rem;
 	font-weight: 600;
 	text-decoration: none;
@@ -203,14 +283,14 @@
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
-			background: rgba(255, 255, 255, 0.32);
+			background: var(--pakki-surface-hover, var(--MI_THEME-panelHighlight));
 		}
 	}
 }
 
 .remoteHostLinkSurface {
 	background: var(--pakki-surface-nested, var(--MI_THEME-panelHighlight));
-	color: var(--MI_THEME-fg);
+	color: var(--pakki-external-link);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
@@ -220,6 +300,7 @@
 }
 
 .addMemoBtn {
+	flex-shrink: 0;
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
@@ -264,17 +345,30 @@
 }
 
 .mobileTitle {
+	position: relative;
 	display: none;
 	text-align: center;
 	padding: 40px 8px 12px;
 }
 
 .mobileDisplayName {
-	margin: 0;
+	width: fit-content;
+	max-width: 100%;
+	overflow-wrap: anywhere;
+	margin: 0 auto;
 	font-weight: 700;
 	font-size: 1.35rem;
 	line-height: 1.3;
 	letter-spacing: -0.02em;
+}
+
+.mobileDisplayName > span {
+	display: block;
+	text-wrap: balance;
+}
+
+.mobileTitleMetaRow .username {
+	flex-basis: 100%;
 }
 
 .mobileTitleMetaRow {
@@ -641,7 +735,8 @@
 .rawStateLabel {
 	display: inline-block;
 	border: solid 1px currentColor;
-	border-radius: 6px;
+	border-radius: var(--pakki-radius-xs, 8px);
+	corner-shape: var(--pakki-corner);
 	padding: 2px 6px;
 	font-size: 0.8125rem;
 }
@@ -678,7 +773,7 @@
 
 @mixin narrowProfileLayout {
 	.profileCard {
-		padding: 10px;
+		--profile-padding: 10px;
 	}
 
 	.bannerContainer {

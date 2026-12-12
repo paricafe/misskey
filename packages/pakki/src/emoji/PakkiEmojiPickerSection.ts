@@ -67,6 +67,7 @@ export function PakkiEmojiPickerSection({
 			key: `${idx}:${emoji}`,
 			type: 'button',
 			'data-emoji': emoji,
+			'aria-label': getEmojiName(emoji),
 			className: cx('_button', styles.item),
 			disabled,
 			onPointerEnter: computeButtonTitle,
@@ -92,9 +93,14 @@ export function PakkiEmojiPickerSection({
 	};
 
 	const sectionStyle = {
-		borderRadius: '6px',
 		borderBottom: '0.5px solid var(--MI_THEME-divider)',
 		backgroundColor: depth % 2 === 0 ? 'var(--MI_THEME-panel)' : 'var(--MI_THEME-bg)',
+	};
+	const toggleProps = {
+		type: 'button' as const,
+		className: cx('_button', '_acrylic', styles.sectionHeader),
+		'aria-expanded': shown,
+		onClick: () => setShown((prev) => !prev),
 	};
 
 	if (!hasChildSection) {
@@ -102,10 +108,7 @@ export function PakkiEmojiPickerSection({
 			className: styles.section,
 			style: sectionStyle,
 		},
-		h('header', {
-			className: cx('_acrylic', styles.sectionHeader),
-			onClick: () => setShown((prev) => !prev),
-		},
+		h('button', toggleProps,
 		h('i', {
 			className: cx('toggle ti-fw', shown ? 'ti ti-chevron-down' : 'ti ti-chevron-up'),
 		}),
@@ -138,10 +141,7 @@ export function PakkiEmojiPickerSection({
 		className: styles.section,
 		style: sectionStyle,
 	},
-	h('header', {
-		className: cx('_acrylic', styles.sectionHeader),
-		onClick: () => setShown((prev) => !prev),
-	},
+	h('button', toggleProps,
 	h('i', {
 		className: cx('toggle ti-fw', shown ? 'ti ti-chevron-down' : 'ti ti-chevron-up'),
 	}),

@@ -19,9 +19,16 @@
 	word-break: break-all;
 }
 
+.urlRoot:global(._pakkiExternalLink) > :is(.urlSchema, .urlPathname, .urlQuery) {
+	color: inherit;
+}
+
 .urlIcon {
-	padding-left: 2px;
-	font-size: .9em;
+	display: inline-block;
+	margin-inline-start: .13em;
+	font-size: 1.06em;
+	line-height: 1;
+	vertical-align: -.11em;
 }
 
 .urlSelf {
@@ -46,11 +53,6 @@
 
 .urlHash {
 	font-style: italic;
-}
-
-.linkIcon {
-	padding-left: 2px;
-	font-size: .9em;
 }
 
 .mentionRoot {
@@ -154,7 +156,7 @@
 	background: var(--MI_THEME-bg);
 	padding: 1em;
 	margin: .5em 0;
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-md);
 	corner-shape: var(--pakki-corner);
 	border: 1px solid var(--MI_THEME-divider);
 }
@@ -172,7 +174,7 @@
 	cursor: pointer;
 
 	box-sizing: border-box;
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-md);
 	corner-shape: var(--pakki-corner);
 	padding: 24px;
 	margin-top: 4px;
@@ -203,7 +205,7 @@
 .codeHighlightOuter :global(.shiki) {
 	padding: 1em;
 	margin: 0;
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-md);
 	corner-shape: var(--pakki-corner);
 	border: 1px solid var(--MI_THEME-divider);
 	background-color: var(--shiki-fallback-bg);
@@ -245,7 +247,7 @@
 	height: 40px;
 	font-size: 16px;
 	border: solid 1px var(--MI_THEME-divider);
-	border-radius: 4px 0 0 4px;
+	border-radius: var(--pakki-radius-md) 0 0 var(--pakki-radius-md);
 	corner-shape: var(--pakki-corner);
 	-webkit-appearance: textfield;
 }
@@ -256,7 +258,7 @@
 	padding: 0 16px;
 	border: solid 1px var(--MI_THEME-divider);
 	border-left: none;
-	border-radius: 0 4px 4px 0;
+	border-radius: 0 var(--pakki-radius-md) var(--pakki-radius-md) 0;
 	corner-shape: var(--pakki-corner);
 
 	&:active {

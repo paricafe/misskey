@@ -19,6 +19,54 @@ type CountCopyEntry = CopyEntry & {
 type PakkiLangBucket = 'zh' | 'zhTw' | 'ja' | 'en';
 
 const COPY_TABLE = {
+	openSandbox: {
+		zh: '沙箱打开',
+		zhTw: '在沙箱中開啟',
+		ja: 'サンドボックスで開く',
+		en: 'Open in sandbox',
+	},
+	directOpen: {
+		zh: '直接打开',
+		zhTw: '直接開啟',
+		ja: '直接開く',
+		en: 'Open directly',
+	},
+	sandboxDetails: {
+		zh: '禁用脚本，网站仍可看到你的 IP',
+		zhTw: '停用指令碼，網站仍可看到你的 IP',
+		ja: 'スクリプトは無効です。IP アドレスはサイトに伝わります',
+		en: 'Scripts are off. The site can still see your IP.',
+	},
+	sandboxLabel: {
+		zh: '在 {instance} 内隔离浏览',
+		zhTw: '在 {instance} 內隔離瀏覽',
+		ja: '{instance} 内で隔離して閲覧中',
+		en: 'Isolated browsing in {instance}',
+	},
+	sandboxUnavailable: {
+		zh: '此网页无法在沙箱内显示',
+		zhTw: '此網頁無法在沙箱內顯示',
+		ja: 'このページはサンドボックスで表示できません',
+		en: 'This page can’t be shown in the sandbox.',
+	},
+	copyLinkFailed: {
+		zh: '复制失败，请手动复制链接',
+		zhTw: '複製失敗，請手動複製連結',
+		ja: 'コピーできませんでした。リンクを手動でコピーしてください。',
+		en: 'Couldn’t copy the link. Select the address to copy it.',
+	},
+	preferenceSyncToggleFailed: {
+		zh: '未能更改同步设置，请重试',
+		zhTw: '無法變更同步設定，請重試',
+		ja: '同期設定を変更できませんでした。もう一度お試しください。',
+		en: 'Could not change the sync setting. Try again.',
+	},
+	preferenceSyncSaveFailed: {
+		zh: '已保存在本机，暂未同步到其他设备',
+		zhTw: '已儲存在本機，尚未同步至其他裝置',
+		ja: 'この端末に保存しました。他の端末にはまだ同期されていません。',
+		en: 'Saved on this device. Changes haven’t synced yet.',
+	},
 	expandThread: {
 		zh: '展开线程',
 		zhTw: '展開執行緒',
@@ -73,11 +121,59 @@ const COPY_TABLE = {
 		ja: 'メンション先',
 		en: 'Mentioned users',
 	},
+	hapticFeedback: {
+		zh: '触感反馈',
+		zhTw: '觸覺回饋',
+		ja: '触覚フィードバック',
+		en: 'Haptic feedback',
+	},
+	hapticFeedbackHint: {
+		zh: '在支持的设备上，长按、拖动换位、点赞或选择表情时会轻微震动。',
+		zhTw: '在支援的裝置上，長按、拖曳換位、按讚或選擇表情符號時會輕微震動。',
+		ja: '対応端末で長押し、並べ替え、いいね、絵文字の選択時に軽く振動します。',
+		en: 'On supported devices, feel a light tap when you press and hold, reorder items, like a post or pick an emoji.',
+	},
 	pakkiFontSetting: {
 		zh: '字体设置',
 		zhTw: '字體設定',
 		ja: 'フォント設定',
 		en: 'Font',
+	},
+	pakkiFontRcmd: {
+		zh: 'Pakki RCMD 组合',
+		zhTw: 'Pakki RCMD 組合',
+		ja: 'Pakki RCMD セット',
+		en: 'Pakki RCMD',
+	},
+	pakkiFontReading: {
+		zh: '正文',
+		zhTw: '內文',
+		ja: '本文',
+		en: 'Text',
+	},
+	pakkiFontInterface: {
+		zh: '界面',
+		zhTw: '介面',
+		ja: '操作',
+		en: 'UI',
+	},
+	pakkiFontSystemStack: {
+		zh: '系统西文字体 + 系统中文字体',
+		zhTw: '系統西文字體 + 系統中文字體',
+		ja: 'システムの欧文フォント + 和文フォント',
+		en: 'System UI + system language fonts',
+	},
+	pakkiFontFallback: {
+		zh: '设备缺少指定字体时，会自动使用替代字体。',
+		zhTw: '裝置缺少指定字體時，會自動使用替代字體。',
+		ja: '指定のフォントがない場合は代替フォントを使用します。',
+		en: 'Missing fonts are replaced with available alternatives.',
+	},
+	pakkiFontSample: {
+		zh: '窗外下着小雨，唱片刚好转到 Blue in Green。',
+		zhTw: '窗外下著小雨，唱片剛好轉到 Blue in Green。',
+		ja: '窓の外は小雨。レコードからは Blue in Green が流れている。',
+		en: 'A little rain outside, and Blue in Green on the turntable.',
 	},
 	pakkiFontSerif: {
 		zh: 'Pakki Serif 组合',

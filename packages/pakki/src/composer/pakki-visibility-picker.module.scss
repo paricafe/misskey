@@ -10,13 +10,37 @@
 .root {
 	min-width: 240px;
 	padding: 8px 0;
+	box-sizing: border-box;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+
+	&.mobilePopup {
+		margin: auto;
+		width: 300px;
+		min-width: 0;
+		max-width: var(--pakki-popup-max-width, calc(100dvw - 32px));
+		max-height: var(--pakki-popup-max-height, calc(100dvh - 32px));
+
+		.label {
+			font-size: 12px;
+		}
+
+		button.item {
+			min-height: 44px;
+			font-size: 14px;
+		}
+
+		.body {
+			white-space: normal;
+			overflow-wrap: anywhere;
+		}
+	}
 
 	&.asDrawer {
 		padding: 12px 0 max(env(safe-area-inset-bottom, 0px), 12px) 0;
 		width: 100%;
-		border-radius: var(--pakki-radius-sheet, 24px);
-		border-bottom-right-radius: 0;
-		border-bottom-left-radius: 0;
+		border-radius: var(--pakki-radius-sheet) var(--pakki-radius-sheet) 0 0 !important;
+		corner-shape: var(--pakki-corner);
 
 		.label {
 			pointer-events: none;

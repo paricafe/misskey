@@ -5,47 +5,85 @@
 
 .mobileBottomBar {
 	position: absolute;
-	bottom: calc(8px + env(safe-area-inset-bottom, 0px));
-	left: 8px;
-	right: 8px;
+	bottom: var(--pakki-dock-inset);
+	left: calc(8px + var(--pakki-safe-left));
+	right: calc(8px + var(--pakki-safe-right));
 	z-index: 40;
 	display: grid;
 	grid-template-columns: repeat(4, 1fr);
-	height: 56px;
+	height: var(--pakki-dock-height);
 	padding: 4px;
 	gap: 0;
 	border: none;
 	border-radius: 999px;
 	corner-shape: round;
-	background: var(--pakki-dock-glass, var(--pakki-glass));
-	-webkit-backdrop-filter: saturate(180%) blur(22px);
-	backdrop-filter: saturate(180%) blur(22px);
-	box-shadow: var(--pakki-shadow-floating);
+	background: color-mix(in srgb, var(--pakki-dock-glass, var(--pakki-glass)) 86%, transparent);
+	-webkit-backdrop-filter: saturate(165%) blur(15px);
+	backdrop-filter: saturate(165%) blur(15px);
+	box-shadow: var(--pakki-shadow-floating), inset 0 1px 3px rgb(255 255 255 / 12%), inset 0 -1px 3px rgb(0 0 12 / 7%);
 	box-sizing: border-box;
 	touch-action: none;
 	user-select: none;
 	-webkit-user-select: none;
 	-webkit-touch-callout: none;
+
+	&::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		padding: 1px;
+		border-radius: inherit;
+		pointer-events: none;
+		background: linear-gradient(155deg, rgb(255 255 255 / 72%), rgb(255 255 255 / 9%) 32%, transparent 55%, rgb(255 255 255 / 38%) 91%, transparent);
+		-webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+		-webkit-mask-composite: xor;
+		mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+		mask-composite: exclude;
+	}
 }
 
 .mobileDockIndicator {
+	--dock-slide: 238ms cubic-bezier(.34, .045, .24, 1);
 	position: absolute;
 	top: 4px;
 	bottom: 4px;
 	left: 4px;
 	width: calc((100% - 8px) / 4);
 	z-index: 0;
-	border-radius: 999px;
-	corner-shape: round;
-	background: var(--pakki-surface-nested);
-	box-shadow: var(--pakki-shadow-segment);
 	pointer-events: none;
 	will-change: transform, opacity;
-	transition: transform 280ms var(--pakki-ease-out), opacity 160ms var(--pakki-ease-out);
+	transition: opacity 160ms var(--pakki-ease-out), transform var(--dock-slide);
+}
+
+.mobileDockSurface {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	border-radius: 999px;
+	corner-shape: round;
+	background: color-mix(in srgb, var(--pakki-surface-nested) 74%, transparent);
+	box-shadow:
+		var(--pakki-shadow-segment),
+		inset 0 1px 0 rgb(255 255 255 / 30%),
+		inset 0 -1px 1px rgb(255 255 255 / 12%);
+	transition: transform-origin var(--dock-slide);
+}
+
+.mobileDockReflection {
+	position: absolute;
+	inset: 0;
+	opacity: 0;
+	background:
+		radial-gradient(ellipse 46% 48% at 50% 0%, rgb(255 255 255 / 35%), transparent),
+		radial-gradient(ellipse 39% 36% at 50% 100%, var(--pakki-border-strong), transparent);
 }
 
 .mobileDockIndicatorDragging {
 	transition: opacity 120ms var(--pakki-ease-out);
+
+	.mobileDockSurface {
+		transition: transform 90ms var(--pakki-ease-out);
+	}
 }
 
 :global([data-pakki-stage-dragging='true']) .mobileBottomBar,
@@ -80,8 +118,8 @@
 
 .mobileFab {
 	position: absolute;
-	right: 14px;
-	bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+	right: calc(14px + var(--pakki-safe-right));
+	bottom: calc(var(--pakki-dock-space) + 12px);
 	z-index: 42;
 	width: 52px;
 	height: 52px;
@@ -298,6 +336,10 @@
 	margin-right: 4px;
 }
 
+:global([data-pakki-viewport]):has([data-pakki-profile-entering]) .sideDrawer[inert] [data-pakki-profile-self] {
+	visibility: hidden;
+}
+
 .sideDrawer {
 	position: absolute;
 	top: 0;
@@ -410,9 +452,9 @@
 	transition: none !important;
 }
 
-@media (max-width: 719.98px) {
+:global(body[data-ui='pakki'][data-pakki-viewport='mobile']) {
 	.sideDrawer {
-		padding: 12px 10px calc(20px + env(safe-area-inset-bottom, 0px));
+		padding: 12px 10px calc(20px + env(safe-area-inset-bottom, 0px)) max(10px, var(--pakki-safe-left));
 	}
 
 	.popoverSection + .popoverSection {

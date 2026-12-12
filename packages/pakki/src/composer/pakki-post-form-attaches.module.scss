@@ -22,7 +22,6 @@
 	position: relative;
 	width: 64px;
 	height: 64px;
-	border-radius: 4px;
 	overflow: hidden;
 	cursor: move;
 
@@ -61,7 +60,8 @@
 	bottom: 3px;
 	z-index: 3;
 	padding: 1px 4px;
-	border-radius: 4px;
+	border-radius: var(--pakki-radius-xxs);
+	corner-shape: var(--pakki-corner);
 	font-size: 9px;
 	font-weight: 700;
 	line-height: 1.2;

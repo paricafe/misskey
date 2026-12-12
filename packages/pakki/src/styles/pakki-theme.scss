@@ -111,7 +111,7 @@
 }
 
 html[data-ui='pakki'] {
-	--pakki-font-body:
+	--pakki-font-serif:
 		'PakkiCJKLocal',
 		'PakkiCJK',
 		'PakkiCJKFallback',
@@ -126,6 +126,39 @@ html[data-ui='pakki'] {
 		'Segoe UI Emoji',
 		'Segoe UI Symbol',
 		'Noto Color Emoji';
+	--pakki-font-sans:
+		'PakkiSansCJKLocal',
+		'PakkiSansLatin',
+		'PingFang SC',
+		'Hiragino Sans',
+		'Microsoft YaHei UI',
+		ui-sans-serif,
+		system-ui,
+		-apple-system,
+		sans-serif,
+		'Apple Color Emoji',
+		'Segoe UI Emoji',
+		'Segoe UI Symbol',
+		'Noto Color Emoji';
+	--pakki-font-system:
+		system-ui,
+		-apple-system,
+		BlinkMacSystemFont,
+		'Segoe UI',
+		Roboto,
+		'Helvetica Neue',
+		Arial,
+		'PingFang SC',
+		'Hiragino Sans',
+		'Microsoft YaHei UI',
+		'Noto Sans CJK SC',
+		sans-serif,
+		'Apple Color Emoji',
+		'Segoe UI Emoji',
+		'Segoe UI Symbol',
+		'Noto Color Emoji';
+	--pakki-font-body: var(--pakki-font-serif);
+	--pakki-font-reading: var(--pakki-font-body);
 	--pakki-font-mono:
 		'SF Mono',
 		ui-monospace,
@@ -147,13 +180,15 @@ html[data-ui='pakki'] {
 	--pakki-press-scale: 0.97;
 	--pakki-press-scale-sm: 0.94;
 	--pakki-press-scale-card: 0.985;
-	--pakki-serif-font: 'PakkiCJKLocal', 'PakkiCJK', 'PakkiCJKFallback', 'PakkiLatin', 'New York', 'Noto Serif CJK JP', 'Source Han Serif SC', Georgia, serif;
+	--pakki-serif-font: var(--pakki-font-serif);
+	--pakki-external-link: #145fc4;
 	--pakki-radius-sheet: 28px;
 	--pakki-radius-xl: 24px;
 	--pakki-radius-lg: 20px;
 	--pakki-radius-md: 14px;
 	--pakki-radius-sm: 10px;
 	--pakki-radius-xs: 8px;
+	--pakki-radius-xxs: 4px;
 	--pakki-radius-avatar: 26%;
 	--pakki-radius-icon: 26%;
 	--pakki-radius-pill: 999px;
@@ -164,41 +199,17 @@ html[data-ui='pakki'] {
 	text-rendering: optimizeLegibility;
 }
 
-html[data-ui='pakki'][data-pakki-font='sans'] {
-	--pakki-font-body:
-		'PakkiSansCJKLocal',
-		'PakkiSansLatin',
-		'PingFang SC',
-		'Hiragino Sans',
-		'Microsoft YaHei UI',
-		ui-sans-serif,
-		system-ui,
-		-apple-system,
-		sans-serif,
-		'Apple Color Emoji',
-		'Segoe UI Emoji',
-		'Segoe UI Symbol',
-		'Noto Color Emoji';
+html[data-ui='pakki'][data-pakki-font='sans'],
+html[data-ui='pakki'][data-pakki-font='rcmd'] {
+	--pakki-font-body: var(--pakki-font-sans);
 }
 
 html[data-ui='pakki'][data-pakki-font='system'] {
-	--pakki-font-body:
-		system-ui,
-		-apple-system,
-		BlinkMacSystemFont,
-		'Segoe UI',
-		Roboto,
-		'Helvetica Neue',
-		Arial,
-		'PingFang SC',
-		'Hiragino Sans',
-		'Microsoft YaHei UI',
-		'Noto Sans CJK SC',
-		sans-serif,
-		'Apple Color Emoji',
-		'Segoe UI Emoji',
-		'Segoe UI Symbol',
-		'Noto Color Emoji';
+	--pakki-font-body: var(--pakki-font-system);
+}
+
+html[data-ui='pakki'][data-pakki-font='rcmd'] {
+	--pakki-font-reading: var(--pakki-font-serif);
 }
 
 @supports (corner-shape: squircle) {
@@ -209,9 +220,17 @@ html[data-ui='pakki'][data-pakki-font='system'] {
 		--pakki-radius-md: 17px;
 		--pakki-radius-sm: 13px;
 		--pakki-radius-xs: 10px;
+		--pakki-radius-xxs: 5px;
 		--pakki-radius-avatar: 28%;
 		--pakki-radius-icon: 28%;
 		--pakki-corner: squircle;
+		// inset() uses circular arcs. Match their diagonal inset to the continuous corner.
+		--pakki-clip-radius-ratio: 0.54;
+
+		@supports (corner-shape: superellipse(1.35)) {
+			--pakki-corner: superellipse(1.35);
+			--pakki-clip-radius-ratio: 0.81;
+		}
 	}
 }
 
@@ -221,6 +240,7 @@ html[data-ui='pakki'][data-color-scheme='light'] {
 }
 
 html[data-ui='pakki'][data-color-scheme='dark'] {
+	--pakki-external-link: #79b6ff;
 	background-color: var(--MI_THEME-bg, #000000);
 	color: var(--MI_THEME-fg, #f4f4f6);
 }

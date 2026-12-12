@@ -49,7 +49,7 @@ import { i18n, initI18n, resolveActiveLang } from '@/runtime/i18n.js';
 import { bindReloadBroadcastChannel } from '@/runtime/idb.js';
 import {
 	checkRestoreBackupSuggestion,
-	getPakkiPreferencesProfile,
+	cloudBackup,
 	getPref,
 	getShouldSuggestRestoreBackup,
 	getStoreVal,
@@ -78,6 +78,9 @@ import { initializeSw } from '@/runtime/sw.js';
 import { initThemeRuntime, isThemePreviewMode, setPreviewTheme, subscribeThemeRuntime } from '@/runtime/theme.js';
 import { PakkiStandaloneProviders } from '@/host/PakkiStandaloneProviders.js';
 import { createStandalonePakkiBridge } from '@/host/create-pakki-bridge.js';
+import { startPakkiPreferenceSync } from '@/host/preference-sync.js';
+import { startPakkiNavSync } from '@/host/nav-sync.js';
+import { startPakkiTimelineSync } from '@/host/timeline-sync.js';
 import { getCachedThreadConversation } from '@/host/media-and-emoji-helpers.js';
 
 let pakkiSerifFontLoaded = false;
@@ -414,14 +417,12 @@ async function bootPakki(): Promise<void> {
 	initRouter();
 	initThemeRuntime(() => isTimelineRoutePath());
 
-	if (getPref('pakkiFont') === 'serif') {
-		ensurePakkiSerifFontLoaded();
-	}
-	const unsubFontPref = subscribeAnyPref(() => {
-		if (getPref('pakkiFont') === 'serif') {
-			ensurePakkiSerifFontLoaded();
-		}
-	});
+	const loadPresetFonts = () => {
+		const preset = getPref('pakkiFont');
+		if (preset === 'serif' || preset === 'rcmd') ensurePakkiSerifFontLoaded();
+	};
+	loadPresetFonts();
+	const unsubFontPref = subscribeAnyPref(loadPresetFonts);
 
 	const isSignedIn = () => getAccount() != null;
 	const routeDisposers = [
@@ -456,6 +457,9 @@ async function bootPakki(): Promise<void> {
 	];
 
 	const bridge = createStandalonePakkiBridge();
+	const stopTimelineSync = startPakkiTimelineSync(bridge);
+	const stopNavSync = startPakkiNavSync();
+	const stopPreferenceSync = startPakkiPreferenceSync();
 
 	let autoBackupTimer: number | null = null;
 	const clearAutoBackupTimer = () => {
@@ -466,16 +470,12 @@ async function bootPakki(): Promise<void> {
 	};
 	const scheduleAutoCloudBackup = () => {
 		clearAutoBackupTimer();
-		if (!getStoreVal('enablePreferencesAutoCloudBackup') || !getAccount()) return;
+		const account = getAccount();
+		if (!getStoreVal('enablePreferencesAutoCloudBackup') || !account) return;
 		autoBackupTimer = window.setTimeout(() => {
 			autoBackupTimer = null;
-			if (!getStoreVal('enablePreferencesAutoCloudBackup') || !getAccount()) return;
-			const profile = getPakkiPreferencesProfile();
-			void pakkiApi('i/registry/set', {
-				scope: ['client', 'preferences', 'backups'],
-				key: profile.name || 'Pakki Default',
-				value: profile,
-			}).catch((err) => {
+			if (!getStoreVal('enablePreferencesAutoCloudBackup') || getAccount()?.token !== account.token) return;
+			void cloudBackup().catch((err) => {
 				console.warn('[pakki] Auto cloud backup failed:', err);
 			});
 		}, 2500);
@@ -514,6 +514,9 @@ async function bootPakki(): Promise<void> {
 		unsubAutoBackupPref();
 		unsubAutoBackupToggle();
 		for (const disposeRoute of routeDisposers) disposeRoute();
+		stopPreferenceSync();
+		stopNavSync();
+		stopTimelineSync();
 		disposeStream();
 		bridge.dispose();
 		reactRoot.unmount();

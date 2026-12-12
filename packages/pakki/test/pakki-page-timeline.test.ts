@@ -7,15 +7,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
-import { clearPakkiEntityStore } from '../src/core/entity-store.js';
+import { clearPakkiEntityStore, markPakkiNoteDeleted } from '../src/core/entity-store.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
-import { parsePakkiRouteContext } from '../src/core/route-registry.js';
+import { matchPakkiReactRoute, parsePakkiRouteContext } from '../src/core/route-registry.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
-import { pakkiStorage } from '../src/core/storage.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
 import { PakkiNoteProvider } from '../src/note/index.js';
 import { clearPakkiOverlaysForTest, PakkiOverlayHost } from '../src/overlays/PakkiOverlayHost.js';
+import { registerPakkiBatch3Routes } from '../src/pages/core-routes.js';
+import { bindShellScrollElement, getCurrentFullPath, goBack, initRouter, navigateTo, subscribeRoute } from '../src/runtime/router.js';
 import {
 	PakkiTimelinePage,
 	isPakkiTimelineHiddenDirectMessage,
@@ -454,8 +455,6 @@ describe('PakkiTimelinePage component behavior', () => {
 		setPakkiI18n(createTestPakkiI18n());
 		setPakkiMotionEnabledGetter(() => false);
 		window.document.title = 'Initial';
-		pakkiStorage.removeItem('pakkiTimelineDismissedTips');
-		pakkiStorage.removeItem('pakkiTimelineHideAllTips');
 	});
 
 	afterEach(() => {
@@ -469,6 +468,311 @@ describe('PakkiTimelinePage component behavior', () => {
 		setPakkiMotionEnabledGetter(null);
 		vi.restoreAllMocks();
 		vi.useRealTimers();
+	});
+
+	it.each([
+		{ kind: 'header' }, { kind: 'nested' }, { kind: 'reduced' },
+		{ kind: 'rotated', newTop: 436 },
+		{ kind: 'rotated-reduced', newTop: 330 },
+		{ kind: 'rotated-visible', newTop: 100 },
+	])('restores a second-page post before the network responds on $kind back', async ({ kind, newTop }) => {
+		const motion = !kind.endsWith('reduced');
+		const rotated = newTop != null;
+		const initialScroll = rotated ? 3510 : 3000;
+		let rowTop = rotated ? 510 : 280;
+		const width = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(rotated ? 390 : 480);
+		const height = vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(rotated ? 844 : 600);
+		setPakkiMotionEnabledGetter(() => motion);
+		const channels = makeChannelRegistry();
+		const oldest = makeNote({ id: 'n15', text: 'Beyond the initial page' });
+		const waiting = Promise.withResolvers<Misskey.entities.Note[]>();
+		const request = vi.fn(async (ep: string, params: Record<string, unknown>) => {
+			if (ep === 'notes/show') return params.noteId === oldest.id ? oldest : makeNote({ id: 'other' });
+			if (ep !== 'notes/timeline') return [];
+			if (params.sinceId) return waiting.promise;
+			if (params.untilId) return [oldest];
+			return Array.from({ length: 15 }, (_, i) => makeNote({ id: 'n' + (30 - i) }));
+		});
+		setPakkiApiRuntime({
+			request: request as PakkiApiRuntime['request'], requestGet: vi.fn(),
+			connectChannel: channels.connectChannel, subscribeNote: () => () => {},
+		});
+		const host = window.document.createElement('div');
+		host.dataset.pakkiShell = 'true';
+		host.style.overflowY = 'auto';
+		window.document.body.append(host);
+		containers.push(host);
+		Object.defineProperties(host, { clientHeight: { get: () => window.innerHeight }, scrollHeight: { value: 4500 } });
+		const originalRect = window.HTMLElement.prototype.getBoundingClientRect;
+		vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+			if (this === host) return new DOMRect(0, 0, window.innerWidth, window.innerHeight);
+			if (this.dataset.pakkiTopbar) return new DOMRect(0, 0, window.innerWidth, 52);
+			if (this.dataset.pakkiMobileDock) return new DOMRect(8, window.innerHeight - 64, window.innerWidth - 16, 56);
+			if (this.hasAttribute('data-virtual-list')) return new DOMRect(0, 100 - host.scrollTop, 480, 3600);
+			if (this.hasAttribute('data-pakki-note-article')) return new DOMRect(0, 80, 480, 240);
+			if (this.dataset.pakkiProfileNote === 'n15') return new DOMRect(0, initialScroll + rowTop - host.scrollTop, 480, 200);
+			return originalRect.call(this);
+		});
+		const moves: { el: HTMLElement; frames: Keyframe[] }[] = [];
+		vi.spyOn(window.HTMLElement.prototype, 'animate').mockImplementation(function (this: HTMLElement, frames) {
+			moves.push({ el: this, frames: frames as Keyframe[] });
+			return Object.assign(new EventTarget(), { cancel: vi.fn() }) as unknown as Animation;
+		});
+		const frame = () => act(async () => { await new Promise(resolve => window.requestAnimationFrame(resolve)); });
+		const disposeRoutes = registerPakkiBatch3Routes();
+		initRouter();
+		navigateTo('/', { mode: 'replace' });
+		const entry = window.history.state;
+		const { bridge, emitSnapshot } = makeTestBridge({ animation: motion, viewport: kind === 'header' ? 'mobile' : 'desktop' }, { navigate: navigateTo, goBack });
+		const root = createRoot(host);
+		const render = () => {
+			const fullPath = getCurrentFullPath();
+			emitSnapshot({ fullPath, isTimelineRoute: fullPath === '/' });
+			const match = matchPakkiReactRoute(fullPath);
+			if (!match) throw new Error('Unexpected route ' + fullPath);
+			root.render(createElement('div', { 'data-pakki-stage': 'true' },
+				createElement('header', { 'data-pakki-topbar': 'true' }),
+				withProviders(match.entry.render(match.params, match.context) as React.ReactElement, bridge),
+				createElement('nav', { 'data-pakki-mobile-dock': 'true' }),
+			));
+		};
+		bindShellScrollElement(host);
+		const unsubscribe = subscribeRoute(render);
+		try {
+			await act(async () => render());
+			await act(async () => host.querySelector<HTMLButtonElement>('[data-pakki-infinite-sentinel] button')?.click());
+			host.scrollTop = initialScroll;
+			host.dispatchEvent(new Event('scroll'));
+			await frame();
+			const selector = '[data-virtual-item="n15"] header a[href="/notes/n15"]';
+			expect(host.querySelector(selector)).not.toBeNull();
+			await act(async () => host.querySelector<HTMLAnchorElement>(selector)?.click());
+			expect(host.querySelector('[data-pakki-note-article="n15"]')).not.toBeNull();
+			expect(host.querySelector('[data-pakki-timeline-page]')).toBeNull();
+			expect(channels.connections[0].connection.dispose).toHaveBeenCalledOnce();
+			if (rotated) {
+				rowTop = newTop;
+				width.mockReturnValue(844);
+				height.mockReturnValue(390);
+				window.dispatchEvent(new Event('resize'));
+			}
+			if (kind === 'nested') {
+				const detail = window.history.state;
+				await act(async () => navigateTo('/notes/other'));
+				expect(host.querySelector('[data-pakki-note-article="other"]')).not.toBeNull();
+				await act(async () => {
+					window.history.replaceState(detail, '', '/notes/n15');
+					window.dispatchEvent(new window.PopStateEvent('popstate', { state: detail }));
+				});
+				expect(host.querySelector('[data-pakki-note-article="n15"]')).not.toBeNull();
+			}
+			moves.length = 0;
+			const pop = () => {
+				window.history.replaceState(entry, '', '/');
+				window.dispatchEvent(new window.PopStateEvent('popstate', { state: entry }));
+			};
+			if (kind === 'header' || rotated) {
+				const back = vi.spyOn(window.history, 'back').mockImplementation(pop);
+				await act(async () => host.querySelector('.ti-arrow-left')?.closest('button')?.click());
+				expect(back).toHaveBeenCalledOnce();
+			} else {
+				await act(async () => pop());
+			}
+			await frame();
+			const landedTop = rotated && newTop >= 326 ? 88 : rowTop;
+			const restoredScroll = initialScroll + rowTop - landedTop;
+			expect(host.scrollTop).toBe(restoredScroll);
+			expect(host.querySelector(selector)).not.toBeNull();
+			expect(request.mock.calls.filter(([ep, p]) => ep === 'notes/timeline' && !p.sinceId && !p.untilId)).toHaveLength(1);
+			expect(request.mock.calls.some(([ep, p]) => ep === 'notes/timeline' && p.sinceId === 'n30')).toBe(true);
+			const returned = moves.find(m => m.el.closest('[data-virtual-item="n15"]'));
+			if (motion) expect(returned?.frames[0].translate).toBe(`0px ${80 - landedTop}px`);
+			else expect(returned).toBeUndefined();
+			window.dispatchEvent(new Event('touchstart'));
+			expect(host.querySelector('[data-pakki-note-moving]')).toBeNull();
+			await act(async () => waiting.resolve([makeNote({ id: 'n31' })]));
+			expect(host.querySelector('[data-pakki-timeline-queue]')).not.toBeNull();
+			expect(host.scrollTop).toBe(restoredScroll);
+		} finally {
+			window.dispatchEvent(new Event('pointerdown'));
+			unsubscribe();
+			bindShellScrollElement(null);
+			act(() => root.unmount());
+			waiting.resolve([]);
+			disposeRoutes();
+		}
+	});
+
+	it('warms independent tabs, restores their offsets and catches missed notes without remounting the first page', async () => {
+		const channels = makeChannelRegistry();
+		const request = vi.fn(async (ep: string, params: Record<string, unknown>) => {
+			if (params.sinceId) return ep === 'notes/timeline' ? [makeNote({ id: 'z-missed', text: 'While away' })] : [];
+			return [makeNote({ id: ep.split('/')[1], text: ep })];
+		});
+		setPakkiApiRuntime({
+			request: request as PakkiApiRuntime['request'],
+			requestGet: vi.fn(async () => []) as PakkiApiRuntime['requestGet'],
+			connectChannel: channels.connectChannel,
+			subscribeNote: vi.fn(() => () => {}),
+		});
+		const host = window.document.createElement('div');
+		host.style.overflowY = 'auto';
+		window.document.body.appendChild(host);
+		containers.push(host);
+		const { bridge, emitSnapshot, emitGlobalEvent } = makeTestBridge();
+		const el = mount(withProviders(createElement(PakkiTimelinePage), bridge), host);
+		await flushMicrotasks();
+		const initial = () => request.mock.calls.filter(([, params]) => !params.sinceId).map(([ep]) => ep);
+		expect(initial()).toEqual(['notes/timeline', 'notes/local-timeline', 'notes/global-timeline']);
+		expect(channels.connections).toHaveLength(1);
+		expect(el.querySelectorAll('article')).toHaveLength(1);
+		expect(el.querySelector('[data-pakki-timeline-pane="global"]')?.hasAttribute('inert')).toBe(true);
+		const scrollTo = (top: number) => act(() => {
+			host.scrollTop = top;
+			host.dispatchEvent(new window.Event('scroll'));
+		});
+		scrollTo(528);
+		act(() => emitSnapshot({ timelineSrc: 'local' }));
+		await flushMicrotasks();
+		expect(host.scrollTop).toBe(0);
+		expect(channels.connections[0]?.connection.dispose).toHaveBeenCalledOnce();
+		expect(el.textContent).toContain('notes/local-timeline');
+		expect(el.textContent).not.toContain('notes/timeline');
+		act(() => {
+			markPakkiNoteDeleted('global-timeline');
+			emitGlobalEvent('noteDeleted', 'global-timeline');
+		});
+		scrollTo(126);
+		act(() => emitSnapshot({ timelineSrc: 'home' }));
+		await flushMicrotasks();
+		expect(host.scrollTop).toBe(528);
+		expect(request).toHaveBeenCalledWith('notes/timeline', expect.objectContaining({ sinceId: 'timeline' }), expect.any(AbortSignal));
+		expect(el.textContent).not.toContain('While away');
+		scrollTo(0);
+		expect(el.textContent).toContain('While away');
+		act(() => emitSnapshot({ timelineSrc: 'local' }));
+		await flushMicrotasks();
+		expect(host.scrollTop).toBe(126);
+		expect(initial()).toHaveLength(3);
+		act(() => emitSnapshot({ timelineSrc: 'global' }));
+		await flushMicrotasks();
+		expect(el.querySelectorAll('article')).toHaveLength(0);
+	});
+
+	it('keeps the visible feed while a slow destination loads and ignores a late response after a newer selection', async () => {
+		const channels = makeChannelRegistry();
+		const local = Promise.withResolvers<Misskey.entities.Note[]>();
+		const request = vi.fn(async (ep: string, params: Record<string, unknown>) => {
+			if (params.sinceId) return [];
+			if (ep === 'notes/local-timeline') return local.promise;
+			return [makeNote({ id: ep.split('/')[1], text: ep })];
+		});
+		setPakkiApiRuntime({
+			request: request as PakkiApiRuntime['request'],
+			requestGet: vi.fn(async () => []) as PakkiApiRuntime['requestGet'],
+			connectChannel: channels.connectChannel,
+			subscribeNote: vi.fn(() => () => {}),
+		});
+		const { bridge, emitSnapshot } = makeTestBridge();
+		const el = mount(withProviders(createElement(PakkiTimelinePage), bridge));
+		await flushMicrotasks();
+		act(() => emitSnapshot({ timelineSrc: 'local' }));
+		expect(el.querySelector('[data-pakki-timeline-deck="home"][aria-busy="true"]')).not.toBeNull();
+		expect(el.textContent).toContain('notes/timeline');
+		expect(el.querySelector('[data-pakki-system-icon="waiting"]')).toBeNull();
+		act(() => emitSnapshot({ timelineSrc: 'global' }));
+		await flushMicrotasks();
+		local.resolve([makeNote({ id: 'late', text: 'Late local' })]);
+		await flushMicrotasks();
+		expect(el.querySelector('[data-pakki-timeline-deck="global"]')).not.toBeNull();
+		expect(el.textContent).toContain('notes/global-timeline');
+		expect(el.textContent).not.toContain('Late local');
+		act(() => emitSnapshot({ timelineSrc: 'local' }));
+		await flushMicrotasks();
+		expect(el.textContent).toContain('Late local');
+		expect(request.mock.calls.filter(([ep, params]) => ep === 'notes/local-timeline' && !params.sinceId)).toHaveLength(1);
+	});
+
+	it('slides both timelines together, cancels a reversal into the drawer and removes offscreen rows after settling', async () => {
+		vi.useFakeTimers();
+		setPakkiMotionEnabledGetter(() => true);
+		const channels = makeChannelRegistry();
+		const request = vi.fn(async (ep: string) => [makeNote({ id: ep.split('/')[1], text: ep })]);
+		setPakkiApiRuntime({
+			request: request as PakkiApiRuntime['request'],
+			requestGet: vi.fn(async () => []) as PakkiApiRuntime['requestGet'],
+			connectChannel: channels.connectChannel,
+			subscribeNote: vi.fn(() => () => {}),
+		});
+		const { bridge, setTimelineSrc } = makeTestBridge({ animation: true, viewport: 'mobile' });
+		const el = mount(withProviders(createElement(PakkiTimelinePage), bridge));
+		await flushMicrotasks();
+		const deck = el.querySelector<HTMLElement>('[data-pakki-timeline-deck]')!;
+		const swiper = deck.parentElement!;
+		Object.defineProperty(swiper, 'clientWidth', { value: 390 });
+		const drag = (type: string, x: number) => {
+			const ev = new window.Event(type, { bubbles: true });
+			const touches = [{ screenX: x, screenY: 200, clientX: x }];
+			Object.assign(ev, { touches: type === 'touchend' ? [] : touches, changedTouches: touches });
+			act(() => { swiper.dispatchEvent(ev); });
+		};
+		const drawer = vi.fn();
+		window.addEventListener('pakki:drawer-drag', drawer);
+		try {
+			drag('touchstart', 150);
+			drag('touchmove', 270);
+			drag('touchmove', 110);
+			expect(drawer.mock.calls.at(-1)?.[0].detail).toEqual({ phase: 'end', canceled: true, deltaX: 0, velocityX: 0 });
+			act(() => vi.advanceTimersByTime(160));
+			drag('touchend', 110);
+			expect(setTimelineSrc).not.toHaveBeenCalled();
+			expect(deck.style.getPropertyValue('--pan-x')).toBe('');
+			drag('touchstart', 280);
+			drag('touchmove', 105);
+			expect(deck.style.getPropertyValue('--pan-x')).toBe('-175px');
+			expect(el.querySelectorAll('article')).toHaveLength(2);
+			expect(el.querySelector('[data-pakki-timeline-pane="local"]')?.hasAttribute('inert')).toBe(true);
+			drag('touchend', 105);
+			await flushMicrotasks();
+			expect(setTimelineSrc).toHaveBeenCalledWith('local');
+			expect(deck.dataset.pakkiTimelineDeck).toBe('local');
+			act(() => vi.advanceTimersByTime(450));
+			expect(el.querySelectorAll('article')).toHaveLength(1);
+			expect(el.textContent).toContain('notes/local-timeline');
+			expect(el.textContent).not.toContain('notes/timeline');
+		} finally {
+			window.removeEventListener('pakki:drawer-drag', drawer);
+		}
+	});
+
+	it('keeps just one adjacent pane during rapid taps, reverses the pair and settles on the final selection', async () => {
+		vi.useFakeTimers();
+		setPakkiMotionEnabledGetter(() => true);
+		const channels = makeChannelRegistry();
+		setPakkiApiRuntime({
+			request: vi.fn(async (ep: string, params: Record<string, unknown>) => params.sinceId ? [] : [makeNote({ id: ep, text: ep })]) as PakkiApiRuntime['request'],
+			requestGet: vi.fn(async () => []) as PakkiApiRuntime['requestGet'],
+			connectChannel: channels.connectChannel,
+			subscribeNote: vi.fn(() => () => {}),
+		});
+		const { bridge, emitSnapshot } = makeTestBridge({ animation: true });
+		const el = mount(withProviders(createElement(PakkiTimelinePage), bridge));
+		await flushMicrotasks();
+		const visible = () => Array.from(el.querySelectorAll<HTMLElement>('[data-pakki-timeline-pane][data-visible="true"]'), pane => pane.dataset.pakkiTimelinePane);
+		const current = () => el.querySelector<HTMLElement>('[data-pakki-timeline-deck]')?.dataset.pakkiTimelineDeck;
+		act(() => emitSnapshot({ timelineSrc: 'global' }));
+		act(() => emitSnapshot({ timelineSrc: 'local' }));
+		expect(visible()).toEqual(['home', 'global']);
+		act(() => emitSnapshot({ timelineSrc: 'home' }));
+		expect(current()).toBe('home');
+		act(() => emitSnapshot({ timelineSrc: 'local' }));
+		expect(visible()).toEqual(['home', 'global']);
+		act(() => vi.advanceTimersByTime(400));
+		expect(current()).toBe('local');
+		expect(visible()).toEqual(['home', 'local']);
+		act(() => vi.advanceTimersByTime(400));
+		expect(visible()).toEqual(['local']);
+		await flushMicrotasks();
 	});
 
 	it('fetches feed, streams real-time notes, queues when scrolled down, and releases on click or scroll-to-top', async () => {
@@ -528,14 +832,17 @@ describe('PakkiTimelinePage component behavior', () => {
 		expect(queuePill?.textContent).toContain('New notes (2)');
 		expect(container.textContent).not.toContain('Queued note 1');
 
-		// Clicking pill releases queue and smoothly scrolls container to top
+		// Leave the current rows intact until the scroll actually reaches the top.
+		act(() => { queuePill?.click(); });
+		expect(container.textContent).not.toContain('Queued note 1');
 		act(() => {
-			queuePill?.click();
+			scrollHost.scrollTop = 0;
+			scrollHost.dispatchEvent(new window.Event('scroll'));
 		});
 		expect(container.querySelector('[data-pakki-timeline-queue="true"]')).toBeNull();
 		expect(container.textContent).toContain('Queued note 1');
 		expect(container.textContent).toContain('Queued note 2');
-		expect(scrollSpy).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
+		expect(scrollSpy).toHaveBeenCalledWith({ top: 0, behavior: 'instant' });
 
 		// Scroll back to top auto-releases queued notes
 		scrollHost.scrollTop = 180;
@@ -550,6 +857,281 @@ describe('PakkiTimelinePage component behavior', () => {
 		});
 		expect(container.querySelector('[data-pakki-timeline-queue="true"]')).toBeNull();
 		expect(container.textContent).toContain('Auto released note');
+	});
+
+	async function mountPostingTimeline() {
+		const channels = makeChannelRegistry();
+		setPakkiApiRuntime({
+			request: vi.fn(async () => []) as PakkiApiRuntime['request'],
+			requestGet: vi.fn(async () => []) as PakkiApiRuntime['requestGet'],
+			connectChannel: channels.connectChannel,
+			subscribeNote: vi.fn(() => () => {}),
+		});
+		const scrollHost = window.document.createElement('div');
+		scrollHost.style.overflowY = 'auto';
+		window.document.body.appendChild(scrollHost);
+		containers.push(scrollHost);
+		const hostBounds = new DOMRect(0, 0, 420, 660);
+		const rect = window.HTMLElement.prototype.getBoundingClientRect;
+		vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+			if (this === scrollHost) return hostBounds;
+			if (this.hasAttribute('data-virtual-item')) {
+				const index = Array.from(this.parentElement!.children).indexOf(this);
+				return new DOMRect(0, 140 + 130 * index, 420, 130);
+			}
+			if (this.parentElement?.hasAttribute('data-virtual-item')) {
+				const y = this.parentElement.getBoundingClientRect().top;
+				return new DOMRect(0, y + (parseFloat(this.style.translate.split(' ')[1]) || 0), 420, 118);
+			}
+			if (this.previousElementSibling?.hasAttribute('data-pakki-date-separator')) {
+				return new DOMRect(0, this.parentElement!.getBoundingClientRect().top + 42, 420, 76);
+			}
+			if (this.parentElement?.hasAttribute('data-pakki-thread-node') || this.matches('article[data-pakki-reaction-origin]')) {
+				const row = this.closest('[data-virtual-item]');
+				if (row) {
+					const index = Array.from(row.querySelectorAll('[data-pakki-thread-node]')).indexOf(this.closest('[data-pakki-thread-node]')!);
+					return new DOMRect(0, row.getBoundingClientRect().top + index * 38, 420, 38);
+				}
+			}
+			return rect.call(this);
+		});
+		setPakkiMotionEnabledGetter(() => true);
+		const { bridge, emitGlobalEvent, emitSnapshot } = makeTestBridge({ animation: true });
+		const container = mount(withProviders(createElement(PakkiTimelinePage), bridge), scrollHost);
+		await flushMicrotasks();
+		const animate = vi.spyOn(window.HTMLElement.prototype, 'animate').mockImplementation(() => ({ cancel: vi.fn() } as unknown as Animation));
+		return { channels, container, scrollHost, hostBounds, animate, emitGlobalEvent, emitSnapshot };
+	}
+
+	it('reveals a local post once and only adds a highlight when the socket wins the race', async () => {
+		const { channels, container, animate, emitGlobalEvent } = await mountPostingTimeline();
+		const first = makeNote({ id: 'first', userId: 'me-1' });
+		act(() => emitGlobalEvent('notePosted', first));
+		await flushMicrotasks();
+		const firstCard = container.querySelector('[data-virtual-item="first"]')?.firstElementChild;
+		expect(animate).toHaveBeenCalledOnce();
+		expect(animate.mock.contexts[0]).toBe(firstCard);
+		expect(animate.mock.calls[0]?.[0]).toMatchObject([
+			{ clipPath: 'inset(0 0 100% 0)', opacity: .48 }, { clipPath: 'inset(0)', opacity: 1 },
+		]);
+		expect(animate.mock.calls[0]?.[1]).toMatchObject({ duration: 240 });
+		expect(firstCard?.className).toContain('postedGlow');
+		firstCard?.dispatchEvent(new window.Event('animationend'));
+		expect(firstCard?.className).not.toContain('postedGlow');
+		act(() => {
+			channels.latest()?.emit('note', first);
+			emitGlobalEvent('notePosted', first);
+		});
+		await flushMicrotasks();
+		expect(animate).toHaveBeenCalledOnce();
+		const second = makeNote({ id: 'second', userId: 'me-1' });
+		act(() => channels.latest()?.emit('note', second));
+		await flushMicrotasks();
+		expect(animate).toHaveBeenCalledTimes(3);
+		const secondCard = container.querySelector('[data-virtual-item="second"]')?.firstElementChild;
+		expect(secondCard?.className).not.toContain('postedGlow');
+		act(() => emitGlobalEvent('notePosted', second));
+		act(() => emitGlobalEvent('notePosted', second));
+		await flushMicrotasks();
+		expect(container.querySelectorAll('[data-virtual-item="second"]')).toHaveLength(1);
+		expect(animate).toHaveBeenCalledTimes(3);
+		expect(secondCard?.className).toContain('postedGlow');
+	});
+
+	it('retires one visible card for duplicate deletion events and only moves cards below it', async () => {
+		const { channels, container, animate, scrollHost, emitGlobalEvent } = await mountPostingTimeline();
+		act(() => {
+			for (const id of ['bottom', 'middle', 'top']) channels.latest()?.emit('note', makeNote({ id }));
+		});
+		await flushMicrotasks();
+		for (const motion of animate.mock.results) motion.value.onfinish();
+		animate.mockClear();
+		act(() => {
+			markPakkiNoteDeleted('middle');
+			emitGlobalEvent('noteDeleted', 'middle');
+		});
+		await flushMicrotasks();
+		expect(container.querySelector('[data-virtual-item="middle"]')).toBeNull();
+		const exit = container.querySelector<HTMLElement>('[data-pakki-timeline-exit]')!;
+		expect(exit.getAttribute('aria-hidden')).toBe('true');
+		expect(exit.style.pointerEvents).toBe('none');
+		expect(animate).toHaveBeenCalledTimes(2);
+		expect(animate.mock.contexts[0]).toBe(exit);
+		expect(animate.mock.calls[0]?.[0]).toMatchObject([{}, { opacity: 0 }]);
+		expect(animate.mock.contexts[1]).toBe(container.querySelector('[data-virtual-item="bottom"]')?.firstElementChild);
+		expect(animate.mock.calls[1]?.[0]).toEqual([{ translate: '0 130px' }, { translate: '0 0' }]);
+		expect(animate.mock.calls[0]?.[1]).toEqual(animate.mock.calls[1]?.[1]);
+		expect(scrollHost.scrollTop).toBe(0);
+		for (const motion of animate.mock.results) motion.value.onfinish();
+		expect(exit.isConnected).toBe(false);
+	});
+
+	it('counts the disappearing date separator and clears a running exit when motion is disabled', async () => {
+		const { channels, container, animate, emitGlobalEvent, emitSnapshot } = await mountPostingTimeline();
+		act(() => {
+			channels.latest()?.emit('note', makeNote({ id: 'yesterday', createdAt: '2026-03-14T10:00:00.000Z' }));
+			channels.latest()?.emit('note', makeNote({ id: 'today' }));
+		});
+		await flushMicrotasks();
+		for (const motion of animate.mock.results) motion.value.onfinish();
+		animate.mockClear();
+		expect(container.querySelector('[data-pakki-date-separator]')).not.toBeNull();
+		act(() => emitGlobalEvent('noteDeleted', 'today'));
+		await flushMicrotasks();
+		expect(container.querySelector('[data-pakki-date-separator]')).toBeNull();
+		expect(animate.mock.calls[1]?.[0]).toMatchObject([{ translate: '0 172px' }, { translate: '0 0' }]);
+		act(() => emitSnapshot({ animation: false }));
+		expect(container.querySelector('[data-pakki-timeline-exit]')).toBeNull();
+		for (const motion of animate.mock.results) expect(motion.value.cancel).toHaveBeenCalledOnce();
+	});
+
+	it('retires a pure renote with its original and keeps the quote and its own text', async () => {
+		const { channels, container } = await mountPostingTimeline();
+		const original = makeNote({ id: 'original' });
+		const renote = makeNote({ id: 'pure', text: null, renoteId: original.id, renote: original });
+		act(() => {
+			channels.latest()?.emit('note', renote);
+			channels.latest()?.emit('note', { ...renote, id: 'quote', text: 'My comment' });
+		});
+		await flushMicrotasks();
+		act(() => markPakkiNoteDeleted(original.id));
+		await flushMicrotasks();
+		expect(container.querySelectorAll('[data-pakki-timeline-exit]')).toHaveLength(1);
+		act(() => channels.latest()?.emit('note', renote));
+		await flushMicrotasks();
+		expect(container.querySelector('[data-virtual-item="pure"]')).toBeNull();
+		expect(container.querySelector('[data-virtual-item="quote"]')?.textContent).toContain('My comment');
+	});
+
+	it.each(['reply1', 'reply2'])('retires just %s when a grouped thread stays visible', async (id) => {
+		const { channels, container, emitGlobalEvent } = await mountPostingTimeline();
+		const parent = makeNote({ id: 'parent', text: 'Shared context' });
+		act(() => {
+			for (const reply of ['reply1', 'reply2']) {
+				channels.latest()?.emit('note', makeNote({ id: reply, text: reply, replyId: parent.id, reply: parent }));
+			}
+		});
+		await flushMicrotasks();
+		expect(container.querySelectorAll('[data-virtual-item]')).toHaveLength(1);
+		act(() => emitGlobalEvent('noteDeleted', id));
+		await flushMicrotasks();
+		const exit = container.querySelector('[data-pakki-timeline-exit]');
+		expect(exit?.textContent).toContain(id);
+		expect(exit?.textContent).not.toContain('Shared context');
+		expect(container.querySelector('[data-virtual-item]')?.textContent).toContain('Shared context');
+		expect(container.querySelector('[data-virtual-item]')?.textContent).not.toContain(id);
+	});
+
+	it('returns directly to the final positions for offscreen, queued and reduced-motion deletes', async () => {
+		const { channels, container, animate, scrollHost, hostBounds, emitGlobalEvent } = await mountPostingTimeline();
+		act(() => {
+			for (const id of ['outside', 'inside']) channels.latest()?.emit('note', makeNote({ id }));
+		});
+		await flushMicrotasks();
+		for (const motion of animate.mock.results) motion.value.onfinish();
+		animate.mockClear();
+		hostBounds.height = 260;
+		scrollHost.scrollTop = 270;
+		act(() => channels.latest()?.emit('note', makeNote({ id: 'queued' })));
+		act(() => emitGlobalEvent('noteDeleted', 'queued'));
+		act(() => emitGlobalEvent('noteDeleted', 'outside'));
+		await flushMicrotasks();
+		expect(container.querySelector('[data-virtual-item="inside"]')).not.toBeNull();
+		expect(container.querySelector('[data-virtual-item="outside"]')).toBeNull();
+		setPakkiMotionEnabledGetter(() => false);
+		act(() => emitGlobalEvent('noteDeleted', 'inside'));
+		await flushMicrotasks();
+		expect(container.querySelector('[data-virtual-item]')).toBeNull();
+		expect(container.querySelector('[data-pakki-timeline-exit]')).toBeNull();
+		expect(animate).not.toHaveBeenCalled();
+		expect(scrollHost.scrollTop).toBe(270);
+	});
+
+	it('moves only visible cards by the full arrival height and continues an interrupted push', async () => {
+		const { channels, container, animate, hostBounds, scrollHost } = await mountPostingTimeline();
+		act(() => {
+			for (const id of ['offscreen', 'partial', 'visible']) channels.latest()?.emit('note', makeNote({ id }));
+		});
+		await flushMicrotasks();
+		for (const motion of animate.mock.results) motion.value.onfinish();
+		animate.mockClear();
+		hostBounds.height = 310;
+		act(() => channels.latest()?.emit('note', makeNote({ id: 'new' })));
+		await flushMicrotasks();
+		expect(container.querySelector('[data-virtual-item="offscreen"]')).not.toBeNull();
+		expect(animate).toHaveBeenCalledTimes(3);
+		const timing = animate.mock.calls[0]?.[1];
+		expect(timing).toMatchObject({ duration: 360 });
+		for (const [index, id] of ['visible', 'partial'].entries()) {
+			const row = container.querySelector(`[data-virtual-item="${id}"]`);
+			expect(animate.mock.contexts[index + 1]).toBe(row?.firstElementChild);
+			expect(animate.mock.calls[index + 1]).toEqual([
+				[{ translate: '0 -130px' }, { translate: '0 0' }], timing,
+			]);
+		}
+		expect(scrollHost.scrollTop).toBe(0);
+		const movingCard = container.querySelector<HTMLElement>('[data-virtual-item="visible"] > :first-child')!;
+		movingCard.style.translate = '0 -110px';
+		act(() => channels.latest()?.emit('note', makeNote({ id: 'next' })));
+		await flushMicrotasks();
+		for (const previous of animate.mock.results.slice(0, 3)) expect(previous.value.cancel).toHaveBeenCalledOnce();
+		expect(animate.mock.calls[5]?.[0]).toMatchObject([{ translate: '0 -240px' }, { translate: '0 0' }]);
+	});
+
+	it('reveals a queued batch together after returning to the top, including a local post', async () => {
+		const { channels, container, animate, scrollHost, emitGlobalEvent } = await mountPostingTimeline();
+		act(() => channels.latest()?.emit('note', makeNote({ id: 'initial' })));
+		await flushMicrotasks();
+		animate.mock.results[0].value.onfinish();
+		animate.mockClear();
+		scrollHost.scrollTop = 230;
+		act(() => {
+			channels.latest()?.emit('note', makeNote({ id: 'remote' }));
+			emitGlobalEvent('notePosted', makeNote({ id: 'local', userId: 'me-1' }));
+		});
+		await flushMicrotasks();
+		expect(container.querySelector('[data-pakki-timeline-queue]')?.textContent).toContain('(2)');
+		expect(animate).not.toHaveBeenCalled();
+		const spacer = container.querySelector<HTMLElement>('[data-pakki-timeline-spacer]')!;
+		spacer.getBoundingClientRect = () => new DOMRect(0, 90, 420, 420);
+		scrollHost.scrollTop = 50;
+		act(() => { scrollHost.dispatchEvent(new window.Event('scroll')); });
+		expect(container.querySelector('[data-pakki-timeline-queue]')).not.toBeNull();
+		scrollHost.scrollTop = 0;
+		act(() => { scrollHost.dispatchEvent(new window.Event('scroll')); });
+		await flushMicrotasks();
+		expect(animate.mock.calls[2]?.[0]).toMatchObject([{ translate: '0 -260px' }, { translate: '0 0' }]);
+		expect(container.querySelector('[data-pakki-timeline-queue]')).toBeNull();
+	});
+
+	it('skips arrival motion when scrolled away or motion is disabled without replaying it later', async () => {
+		const { container, scrollHost, hostBounds, animate, emitGlobalEvent, emitSnapshot } = await mountPostingTimeline();
+		const post = (id: string) => act(() => emitGlobalEvent('notePosted', makeNote({ id, userId: 'me-1' })));
+		scrollHost.scrollTop = 210;
+		post('while-reading');
+		await flushMicrotasks();
+		expect(scrollHost.scrollTop).toBe(210);
+		setPakkiMotionEnabledGetter(() => false);
+		scrollHost.scrollTop = 0;
+		act(() => { scrollHost.dispatchEvent(new Event('scroll')); });
+		await flushMicrotasks();
+		setPakkiMotionEnabledGetter(() => true);
+		hostBounds.height = 100;
+		post('below-viewport');
+		await flushMicrotasks();
+		hostBounds.height = 660;
+		setPakkiMotionEnabledGetter(() => false);
+		post('reduced');
+		await flushMicrotasks();
+		setPakkiMotionEnabledGetter(() => true);
+		act(() => emitSnapshot({ animation: false }));
+		post('disabled');
+		await flushMicrotasks();
+		act(() => emitSnapshot({ animation: true }));
+		await flushMicrotasks();
+		expect(container.querySelector('[data-virtual-item="disabled"]')).not.toBeNull();
+		expect(container.querySelector('[data-virtual-item="disabled"]')?.firstElementChild?.className).not.toContain('postedGlow');
+		expect(animate).not.toHaveBeenCalled();
 	});
 
 	it('handles feed switching, missing antenna fallback, routeContext query overrides, and global events', async () => {
@@ -652,7 +1234,7 @@ describe('PakkiTimelinePage component behavior', () => {
 		expect(channels.latest()?.channel).toBe('userList');
 	});
 
-	it('renders empty home CTAs, omits duplicate header when managed, and renders header + tip when unmanaged', async () => {
+	it('renders empty home CTAs, omits duplicate header when managed, and renders the guest header without tips when unmanaged', async () => {
 		const channels = makeChannelRegistry();
 		const requestMock = vi.fn(async () => []);
 
@@ -685,7 +1267,7 @@ describe('PakkiTimelinePage component behavior', () => {
 		});
 		expect(setTimelineSrc).toHaveBeenCalledWith('local');
 
-		// Guest unmanaged /timeline renders PakkiPageWithHeader + PakkiTip + Local/Global tabs
+		// Guest unmanaged /timeline renders PakkiPageWithHeader + Local/Global tabs
 		const { bridge: guestBridge } = makeTestBridge({
 			fullPath: '/timeline',
 			isTimelineRoute: false,
@@ -699,7 +1281,7 @@ describe('PakkiTimelinePage component behavior', () => {
 
 		expect(requestMock).toHaveBeenCalledWith('notes/local-timeline', expect.anything(), expect.any(AbortSignal));
 		expect(guestContainer.querySelector('[data-sticky-container-header]')).not.toBeNull();
-		expect(guestContainer.querySelector('[data-pakki-tip-key="tl.local"]')).not.toBeNull();
+		expect(guestContainer.querySelector('[data-pakki-tip-key]')).toBeNull();
 	});
 
 	it('polls via fetchNewer when realtimeMode is false and applies withSensitive soft-mute in PakkiNoteProvider', async () => {

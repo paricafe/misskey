@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as mfm from 'mfm-js';
 import {
+	applyPopoverDomBox,
 	computeMorphFrameGeometry,
 	computeEffectiveBottom,
 	resolveMorphPortalHost,
@@ -141,6 +142,28 @@ describe('Batch 1.3 MFM & Morph Popover pure logic', () => {
 		expect(failedFetch).toBeNull();
 	});
 
+	it('hands off rounded corners to the static surface in the same frame as removing the mask', () => {
+		const layer = () => window.document.createElement('div');
+		const popEl = layer();
+		const surfaceEl = layer();
+		const clipEl = layer();
+		const targetBox = { left: 40, top: 160, width: 230, height: 110 };
+		const frame = {
+			popEl, surfaceEl, clipEl, targetBox, curRadiusPx: 24, targetRadiusPx: 24,
+			cbOrigin: { x: 0, y: 0 }, pointerEvents: 'none' as const,
+		};
+		applyPopoverDomBox({ ...frame, curBox: { ...targetBox, width: 120, height: 26 } });
+		for (const el of [surfaceEl, clipEl]) {
+			expect(el.style.clipPath).toContain('round');
+			expect(el.style.borderRadius).toBe('0px');
+		}
+		applyPopoverDomBox({ ...frame, curBox: targetBox, clearClip: true });
+		for (const el of [surfaceEl, clipEl]) {
+			expect(el.style.clipPath).toBe('');
+			expect(el.style.borderRadius).toBe('');
+		}
+	});
+
 	it('computes shared slot, left-aligned, and clockwise fan morph transforms accurately', () => {
 		const anchorBox = { left: 100, top: 200, width: 80, height: 24 };
 		const targetBox = { left: 120, top: 180, width: 280, height: 120 };
@@ -201,7 +224,9 @@ describe('Batch 1.3 MFM & Morph Popover pure logic', () => {
 			targetBox,
 			progress: 0.5,
 		});
-		expect(fanMidSecond.rotateDeg).toBeCloseTo(14, 4);
+		expect(fanMidSecond.rotateDeg).toBeCloseTo(5, 4);
+		expect(fanMidSecond.ty - fanMidPivot.ty).toBeCloseTo(-15, 4);
+		expect(fanMidSecond.tx - fanMidPivot.tx).toBeLessThan(14);
 
 		const fanEndOverflow = computeClockwiseAvatarFanTransform({
 			index: 6,

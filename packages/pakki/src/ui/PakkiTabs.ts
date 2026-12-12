@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { schedulePakkiEnterFrame } from '../core/pakki-motion.js';
 import { cx, h } from '../shell/h.js';
+import { useTabIndicator } from './use-tab-indicator.js';
 import styles from './pakki-ui-layout.module.scss';
 import type { CSSProperties, MouseEvent, WheelEvent } from 'react';
 
@@ -44,6 +45,7 @@ export function PakkiTabs<K extends string = string>({
 	const tabButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 	const [indicatorBox, setIndicatorBox] = useState<{ x: number; w: number }>({ x: 0, w: 0 });
 	const [indicatorReady, setIndicatorReady] = useState(false);
+	const indicatorRef = useTabIndicator(indicatorBox.w, indicatorReady);
 	const hasIndicator = indicatorBox.w > 0;
 	const tabsSignature = tabs.map((item) => `${item.key}:${item.title}:${item.iconOnly ? 1 : 0}`).join('|');
 
@@ -160,13 +162,14 @@ export function PakkiTabs<K extends string = string>({
 			);
 		}),
 		tabs.length > 0 && h('div', {
+			ref: indicatorRef,
 			className: cx(styles.tabIndicator, !indicatorReady && styles.tabIndicatorInstant),
 			'aria-hidden': true,
 			'data-pakki-tab-indicator': 'true',
 			style: {
 				opacity: hasIndicator ? 1 : 0,
 				width: `${indicatorBox.w}px`,
-				transform: `translate3d(${indicatorBox.x}px, 0, 0)`,
+				translate: `${indicatorBox.x}px 0`,
 			},
 		}),
 	),

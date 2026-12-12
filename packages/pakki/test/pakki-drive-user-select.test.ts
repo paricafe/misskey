@@ -436,8 +436,8 @@ describe('Pakki Batch 2.2 Drive, Uploader, Caption & User Select', () => {
 		);
 		await flushMicrotasks();
 
-		// Renders tip, folders, files, avatar/sensitive ribbons, uploadFolder badge, and Load More
-		expect(el.textContent).toContain('Manage uploaded drive files.');
+		// Renders folders, files, avatar/sensitive ribbons, uploadFolder badge, and Load More
+		expect(el.querySelector('[data-pakki-tip-key]')).toBeNull();
 		expect(el.textContent).toContain('Illustrations');
 		expect(el.textContent).toContain('Default upload folder');
 		expect(el.textContent).toContain('photo-0.png');
@@ -1295,5 +1295,40 @@ describe('Pakki Batch 2.2 Drive, Uploader, Caption & User Select', () => {
 		});
 		await flushMicrotasks();
 		expect(window.document.body.textContent).toContain('Upload 1 files');
+	});
+
+	it('resolves null and disposes main channel when chooseFileFromUrl times out', async () => {
+		const mainChannel = makeMockChannel();
+		setPakkiApiRuntime(makeApiRuntime(async (endpoint) => {
+			if (endpoint === 'drive/files/upload-from-url') return undefined;
+			return [];
+		}, {
+			connectChannel: vi.fn(() => mainChannel.connection),
+		}));
+
+		mount(
+			createElement(PakkiMfmProvider, { value: {} },
+				createElement(PakkiOverlayHost),
+			),
+		);
+
+		let urlPromise!: ReturnType<typeof chooseFileFromUrl>;
+		act(() => {
+			urlPromise = (chooseFileFromUrl as (opts?: { folderId?: string | null; timeoutMs?: number }) => ReturnType<typeof chooseFileFromUrl>)({
+				folderId: null,
+				timeoutMs: 30,
+			});
+		});
+		await flushMicrotasks();
+
+		const urlInput = window.document.body.querySelector('input[type="url"]') as HTMLInputElement;
+		setInputValue(urlInput, 'https://example.test/timeout.png');
+		act(() => {
+			(window.document.body.querySelector('[data-testid="modal-dialog-ok"]') as HTMLButtonElement).click();
+		});
+
+		await new Promise((r) => window.setTimeout(r, 60));
+		await expect(urlPromise).resolves.toBeNull();
+		expect(mainChannel.connection.dispose).toHaveBeenCalled();
 	});
 });

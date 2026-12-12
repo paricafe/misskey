@@ -10,6 +10,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	PakkiApp,
+	PakkiHostProvider,
 	clearPakkiEntityStore,
 	clearPakkiReactRoutes,
 	pakkiApi,
@@ -395,5 +396,83 @@ describe('Pakki Batch 5 foundation primitives', () => {
 			(sliceRow as HTMLButtonElement).click();
 		});
 		expect(onSelect).toHaveBeenCalledWith({ id: 'example.org', label: 'example.org', value: 70 });
+	});
+
+	it('reloads PakkiStreamingNotesTimeline on listId change and avoids streaming reconnect on equal inline paginationFilter', async () => {
+		let connectCount = 0;
+		const requestMock = vi.fn(async () => []);
+		setPakkiApiRuntime({
+			request: requestMock as unknown as PakkiApiRuntime['request'],
+			requestGet: vi.fn(async () => ({})) as unknown as PakkiApiRuntime['requestGet'],
+			connectChannel: () => {
+				connectCount += 1;
+				return {
+					on: () => {},
+					off: () => {},
+					send: () => {},
+					dispose: () => {},
+				};
+			},
+			subscribeNote: () => () => {},
+		});
+
+		const { bridge } = createBridge(createSnapshot({ fullPath: '/my/lists/list-1' }));
+
+		await act(async () => {
+			root.render(createElement(
+				PakkiHostProvider,
+				{ bridge },
+				createElement(PakkiStreamingNotesTimeline, {
+					src: 'list',
+					listId: 'list-1',
+					paginationFilter: { withReplies: false },
+				}),
+			));
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(connectCount).toBe(1);
+		expect(requestMock).toHaveBeenCalledWith(
+			'notes/user-list-timeline',
+			expect.objectContaining({ listId: 'list-1', withReplies: false }),
+			expect.any(AbortSignal),
+		);
+		const initialRequests = requestMock.mock.calls.length;
+
+		// Equivalent inline filter object should not reconnect streaming or refetch
+		await act(async () => {
+			root.render(createElement(
+				PakkiHostProvider,
+				{ bridge },
+				createElement(PakkiStreamingNotesTimeline, {
+					src: 'list',
+					listId: 'list-1',
+					paginationFilter: { withReplies: false },
+				}),
+			));
+			await Promise.resolve();
+		});
+		expect(connectCount).toBe(1);
+		expect(requestMock.mock.calls.length).toBe(initialRequests);
+
+		// Changing listId should reload with the new listId
+		await act(async () => {
+			root.render(createElement(
+				PakkiHostProvider,
+				{ bridge },
+				createElement(PakkiStreamingNotesTimeline, {
+					src: 'list',
+					listId: 'list-2',
+					paginationFilter: { withReplies: false },
+				}),
+			));
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(requestMock).toHaveBeenCalledWith(
+			'notes/user-list-timeline',
+			expect.objectContaining({ listId: 'list-2' }),
+			expect.any(AbortSignal),
+		);
 	});
 });

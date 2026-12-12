@@ -9,13 +9,12 @@ import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/hos
 import { pakkiI18n } from '../../core/runtime.js';
 import { usePakkiAccountDetails } from '../../core/settings-context.js';
 import { pakkiApiWithDialog, pakkiConfirm, pakkiInputText } from '../../overlays/PakkiOverlayHost.js';
-import { PakkiTip } from '../../overlays/PakkiTip.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiResult, usePakkiPageMetadata } from '../shared/index.js';
-import { PakkiListMemberAvatars, navigateOnLinkClick, usePakkiTipDismissal } from './my-helpers.js';
+import { PakkiListMemberAvatars, navigateOnLinkClick } from './my-helpers.js';
 import styles from './pakki-my.module.scss';
 import type { PakkiPageHeaderAction } from '../../ui/PakkiPageHeader.js';
 import type * as Misskey from 'misskey-js';
@@ -33,7 +32,6 @@ export function PakkiMyListsPage({
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
 	const accountDetails = usePakkiAccountDetails();
-	const { dismissed, handleClose, handleHideAll } = usePakkiTipDismissal('userLists');
 
 	const [items, setItems] = useState<Misskey.entities.UserList[]>([]);
 	const [loading, setLoading] = useState(true);
@@ -107,12 +105,6 @@ export function PakkiMyListsPage({
 		'data-pakki-my-page': 'lists',
 	},
 	h('div', { className: styles.sectionStack },
-		h(PakkiTip, {
-			k: 'userLists',
-			dismissed,
-			onClose: handleClose,
-			onHideAll: handleHideAll,
-		}, pakkiI18n.ts._userLists.tip),
 		h('div', { className: styles.centeredActionRow },
 			h(PakkiButton, {
 				primary: true,

@@ -14,6 +14,8 @@ import {
 import { dateTimeFormat } from '@@/js/intl-const.js';
 import { formatRelativeTime, parseTime } from '@@/js/relative-time.js';
 import { maybeMakeRelative, parseUrlForDisplay } from '@@/js/url.js';
+import { handleExternalLinkClick } from '@/overlays/PakkiExternalLink.js';
+import { resolveExternalLink } from '@/runtime/external-link.js';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { cx, h } from '../shell/h.js';
@@ -41,7 +43,7 @@ export type PakkiTimeProps = {
 	colored?: boolean;
 };
 
-export function PakkiTime({
+export function usePakkiTime({
 	time,
 	origin = null,
 	mode = 'relative',
@@ -68,13 +70,19 @@ export function PakkiTime({
 		body = mode === 'detail' ? `${absolute} (${relative})` : relative;
 	}
 
-	return h('time', {
-		title: absolute,
+	return {
+		body,
+		absolute,
 		className: cx(
 			colored && ago > 60 * 60 * 24 * 90 && styles.timeOld1,
 			colored && ago > 60 * 60 * 24 * 180 && styles.timeOld2,
 		),
-	}, body);
+	};
+}
+
+export function PakkiTime(props: PakkiTimeProps) {
+	const { body, absolute, className } = usePakkiTime(props);
+	return h('time', { title: absolute, className }, body);
 }
 
 export type PakkiUrlProps = {
@@ -84,18 +92,37 @@ export type PakkiUrlProps = {
 	navigationBehavior?: PakkiMfmNavigationBehavior;
 };
 
+function useMfmAnchor(url: string, navigationBehavior?: PakkiMfmNavigationBehavior) {
+	const mfmCtx = usePakkiMfmContext();
+	const localUrl = resolveMfmLocalUrl(mfmCtx);
+	const navigate = usePakkiMfmNavigate(mfmCtx);
+	const relative = maybeMakeRelative(url, localUrl);
+	const self = relative !== url && relative !== '';
+	const external = !self && resolveExternalLink(url, localUrl) != null;
+	const anchor = {
+		href: self ? relative : url,
+		target: self ? undefined : '_blank',
+		className: cx(styles.urlRoot, external ? '_pakkiExternalLink' : '_link'),
+		onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => {
+			if (external) handleExternalLinkClick(ev);
+			ev.stopPropagation();
+			if (self && shouldHandleSpaNavigation(ev)) {
+				ev.preventDefault();
+				navigate(relative, navigationBehavior);
+			}
+		},
+	};
+	const icon = external && h('i', { className: cx(styles.urlIcon, 'ti ti-external-link'), 'aria-hidden': true });
+	return { mfmCtx, self, anchor, icon };
+}
+
 export function PakkiUrl({
 	url,
 	rel = 'nofollow noopener',
 	showUrlPreview = true,
 	navigationBehavior,
 }: PakkiUrlProps) {
-	const mfmCtx = usePakkiMfmContext();
-	const localUrl = resolveMfmLocalUrl(mfmCtx);
-	const navigate = usePakkiMfmNavigate(mfmCtx);
-
-	const maybeRelativeUrl = maybeMakeRelative(url, localUrl);
-	const self = maybeRelativeUrl !== url && maybeRelativeUrl !== '';
+	const { mfmCtx, self, anchor, icon } = useMfmAnchor(url, navigationBehavior);
 	const parsed = useMemo(() => {
 		try {
 			return parseUrlForDisplay(url);
@@ -104,18 +131,13 @@ export function PakkiUrl({
 		}
 	}, [url]);
 
-	const target = self ? undefined : '_blank';
-	const href = self ? maybeRelativeUrl : url;
-
 	return h('a', {
-		className: cx('_link', styles.urlRoot),
-		href,
+		...anchor,
 		rel,
-		target,
 		onContextMenu: (ev: ReactMouseEvent<HTMLAnchorElement>) => {
 			ev.stopPropagation();
 			if (self) {
-				mfmCtx?.onContextMenuLink?.(maybeRelativeUrl, ev);
+				mfmCtx?.onContextMenuLink?.(anchor.href, ev);
 			}
 		},
 		onMouseEnter: showUrlPreview && mfmCtx?.onUrlPreviewEnter
@@ -124,13 +146,6 @@ export function PakkiUrl({
 		onMouseLeave: showUrlPreview && mfmCtx?.onUrlPreviewLeave
 			? () => mfmCtx.onUrlPreviewLeave?.()
 			: undefined,
-		onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => {
-			ev.stopPropagation();
-			if (self && shouldHandleSpaNavigation(ev)) {
-				ev.preventDefault();
-				navigate(maybeRelativeUrl, navigationBehavior);
-			}
-		},
 	},
 	parsed
 		? [
@@ -143,12 +158,9 @@ export function PakkiUrl({
 			),
 			h('span', { key: 'query', className: styles.urlQuery }, parsed.query),
 			h('span', { key: 'hash', className: styles.urlHash }, parsed.hash),
-			target === '_blank' && h('i', { key: 'icon', className: cx(styles.urlIcon, 'ti ti-external-link') }),
 		]
-		: [
-			url,
-			target === '_blank' && h('i', { key: 'icon', className: cx(styles.urlIcon, 'ti ti-external-link') }),
-		],
+		: url,
+	icon,
 	);
 }
 
@@ -165,21 +177,11 @@ export function PakkiLink({
 	navigationBehavior,
 	children,
 }: PakkiLinkProps) {
-	const mfmCtx = usePakkiMfmContext();
-	const localUrl = resolveMfmLocalUrl(mfmCtx);
-	const navigate = usePakkiMfmNavigate(mfmCtx);
-
-	const maybeRelativeUrl = maybeMakeRelative(url, localUrl);
-	const self = maybeRelativeUrl !== url && maybeRelativeUrl !== '';
-	const target = self ? undefined : '_blank';
-	const href = self ? maybeRelativeUrl : url;
+	const { mfmCtx, self, anchor, icon } = useMfmAnchor(url, navigationBehavior);
 
 	return h('a', {
-		style: { wordBreak: 'break-all' },
-		className: '_link',
-		href,
+		...anchor,
 		rel: rel ?? 'nofollow noopener',
-		target,
 		title: url,
 		onMouseEnter: mfmCtx?.onUrlPreviewEnter
 			? (ev: ReactMouseEvent<HTMLAnchorElement>) => mfmCtx.onUrlPreviewEnter?.(url, ev.currentTarget)
@@ -190,19 +192,12 @@ export function PakkiLink({
 		onContextMenu: self && mfmCtx?.onContextMenuLink
 			? (ev: ReactMouseEvent<HTMLAnchorElement>) => {
 				ev.stopPropagation();
-				mfmCtx.onContextMenuLink?.(maybeRelativeUrl, ev);
+				mfmCtx.onContextMenuLink?.(anchor.href, ev);
 			}
 			: undefined,
-		onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => {
-			ev.stopPropagation();
-			if (self && shouldHandleSpaNavigation(ev)) {
-				ev.preventDefault();
-				navigate(maybeRelativeUrl, navigationBehavior);
-			}
-		},
 	},
 	children,
-	target === '_blank' && h('i', { className: cx('ti ti-external-link', styles.linkIcon) }),
+	icon,
 	);
 }
 
@@ -237,6 +232,7 @@ export function PakkiMention({
 	return h('a', {
 		href: to,
 		className: cx(styles.mentionRoot, isMe && styles.mentionIsMe),
+		'data-pakki-profile-source': '',
 		onContextMenu: mfmCtx?.onContextMenuLink
 			? (ev: ReactMouseEvent<HTMLAnchorElement>) => {
 				ev.stopPropagation();
@@ -257,8 +253,8 @@ export function PakkiMention({
 			}
 		},
 	},
-	h('img', { className: styles.mentionIcon, src: avatarUrl, alt: '' }),
-	h('span', null,
+	h('img', { className: styles.mentionIcon, 'data-pakki-profile-part': 'avatar', src: avatarUrl, alt: '' }),
+	h('span', { 'data-pakki-profile-part': 'acct' },
 		h('span', null, `@${username}`),
 		host !== localHost && h('span', { className: styles.mentionHost }, `@${unicodeHost}`),
 	),

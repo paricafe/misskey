@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { sanitizeSameOriginPath } from '@/runtime/safe-url.js';
+
 const IDB_NAME = 'keyval-store';
 const IDB_STORE = 'keyval';
 const FALLBACK_PREFIX = 'idbfallback::';
@@ -48,7 +50,7 @@ export function postReloadSignal(path: string | null): void {
 	const ch = getReloadChannel();
 	if (!ch) return;
 	try {
-		ch.postMessage(path ?? null);
+		ch.postMessage(path ? sanitizeSameOriginPath(path) : null);
 	} catch {
 	}
 }
@@ -69,8 +71,11 @@ export function bindReloadBroadcastChannel(): void {
 			if (!hasStoredAccount && (ev.data === '/' || window.location.pathname !== '/')) {
 				signingOutFlag = true;
 			}
-			if (ev.data !== null && typeof ev.data === 'string' && ev.data.length > 0) {
-				window.location.href = ev.data;
+			const safePath = ev.data !== null && typeof ev.data === 'string' && ev.data.length > 0
+				? sanitizeSameOriginPath(ev.data)
+				: null;
+			if (safePath) {
+				window.location.href = safePath;
 			} else {
 				window.location.reload();
 			}

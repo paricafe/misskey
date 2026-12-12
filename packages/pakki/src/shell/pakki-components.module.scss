@@ -3,21 +3,36 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+@use '../styles/pakki-glass' as glass;
+
 .topBar {
 	position: sticky;
 	top: 0;
 	z-index: 30;
 	padding: 10px 0 8px;
-	background: var(--pakki-glass);
-	backdrop-filter: saturate(180%) blur(20px);
-	-webkit-backdrop-filter: saturate(180%) blur(20px);
 	border-bottom: none;
 
+	// Keep the header filter out of the backdrop chain of its menus.
+	&:not([data-pakki-mobile-topbar='true'])::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		pointer-events: none;
+		background: var(--pakki-glass);
+		-webkit-backdrop-filter: saturate(180%) blur(20px);
+		backdrop-filter: saturate(180%) blur(20px);
+	}
+
+	&:has(.filterPopover, .customizePopover) {
+		z-index: 50;
+	}
+
 	&[data-pakki-mobile-topbar='true'] {
-		padding: 6px 10px 8px;
+		box-sizing: border-box;
+		height: var(--pakki-mobile-topbar-height);
+		padding: 6px var(--pakki-page-inline-gutter);
 		background: var(--MI_THEME-bg);
-		backdrop-filter: none;
-		-webkit-backdrop-filter: none;
 	}
 }
 
@@ -31,18 +46,65 @@
 }
 
 .mobileTopRow {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
-	height: 40px;
-	padding: 0 2px;
-	touch-action: none;
+	--action-size: clamp(32px, 10vw, 38px);
+	position: relative;
+	min-height: 40px;
+	gap: 6px;
+
+	.topBarActions {
+		gap: 4px;
+	}
 
 	.iconBtn {
-		width: 34px;
-		height: 34px;
+		width: var(--action-size);
+		height: var(--action-size);
 		border-radius: var(--pakki-radius-sm);
+	}
+
+	.tabBarRow {
+		position: static;
+		--tab-size: 32px;
+	}
+
+	.tabListWrap {
+		touch-action: pan-x;
+	}
+
+	.tabButton {
+		gap: 3px;
+		padding: 0 3px;
+		font-size: 13px;
+	}
+
+	.tabIcon {
+		font-size: 15px;
+	}
+
+	@media (max-width: 359px) {
+		gap: 4px;
+
+		.tabButton {
+			gap: 2px;
+			padding: 0 1px;
+		}
+
+		.tabIcon {
+			font-size: 14px;
+		}
+	}
+
+	.tabAddBtn {
+		font-size: 16px;
+	}
+
+	.customizePopover {
+		inset-inline: 0;
+		margin-inline: auto;
+		max-width: 100%;
+	}
+
+	.filterPopover {
+		top: calc(100% + 8px);
 	}
 }
 
@@ -50,8 +112,8 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 34px;
-	height: 34px;
+	width: var(--action-size);
+	height: var(--action-size);
 	padding: 0;
 	border: none;
 	border-radius: var(--pakki-radius-sm);
@@ -83,89 +145,16 @@
 	object-fit: cover;
 }
 
-.mobileBrandBtn {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	gap: 6px;
-	flex: 1 1 auto;
-	min-width: 0;
-	padding: 4px 10px;
-	border: none;
-	border-radius: var(--pakki-radius-sm);
-	corner-shape: var(--pakki-corner);
-	background: transparent;
-	color: var(--MI_THEME-fg);
-	font-family: inherit;
-	font-size: 15px;
-	font-weight: 700;
-	cursor: pointer;
-	-webkit-tap-highlight-color: transparent;
-	transition: background-color 120ms var(--pakki-ease-out);
-
-	@media (hover: hover) and (pointer: fine) {
-		&:hover {
-			background: var(--pakki-surface-control);
-		}
-	}
-
-	&:active {
-		background: var(--pakki-surface-control);
-	}
-}
-
-.mobileBrandIcon {
-	width: 18px;
-	height: 18px;
-	border-radius: var(--pakki-radius-icon);
-	corner-shape: var(--pakki-corner);
-	flex-shrink: 0;
-}
-
-.mobileBrandName {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.mobileTabRow {
-	display: flex;
-	align-items: stretch;
-	height: auto;
-	border-top: none;
-	padding-top: 6px;
-
-	.tabButton {
-		height: 32px;
-		padding: 0 10px;
-		font-size: 13px;
-	}
-
-	.tabAddBtn {
-		width: 40px;
-		height: 40px;
-		border-radius: var(--pakki-radius-md);
-		font-size: 16px;
-	}
-}
-
 .tabBarRow {
+	--tab-size: 36px;
 	position: relative;
 	display: flex;
 	align-items: center;
-	gap: 6px;
 	flex: 1;
 	min-width: 0;
-}
-
-.tabAddWrap {
-	position: relative;
-	flex-shrink: 0;
-}
-
-.tabAddBtn {
-	width: 40px;
-	height: 40px;
+	border-radius: var(--pakki-radius-md);
+	corner-shape: var(--pakki-corner);
+	background: var(--pakki-surface-control);
 }
 
 .tabListWrap {
@@ -174,6 +163,12 @@
 	min-width: 0;
 	overflow-x: auto;
 	scrollbar-width: none;
+	border-radius: inherit;
+	corner-shape: inherit;
+
+	&:not(:only-child) .tabList {
+		padding-inline-end: 2px;
+	}
 
 	&::-webkit-scrollbar {
 		display: none;
@@ -182,27 +177,43 @@
 
 .tabList {
 	position: relative;
-	display: inline-flex;
+	display: flex;
 	align-items: stretch;
 	width: max-content;
 	min-width: 100%;
+	overflow: clip;
 	padding: 4px;
 	gap: 2px;
-	border-radius: var(--pakki-radius-md);
-	corner-shape: var(--pakki-corner);
-	background: var(--pakki-surface-control);
 	box-sizing: border-box;
+}
+
+.tabIcon {
+	font-size: 17px;
+}
+
+.tabButton .tabIcon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 1em;
+
+	&::before {
+		font-size: 115%;
+	}
 }
 
 .tabButton {
 	position: relative;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
 	z-index: 1;
 	flex: 1 0 auto;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	gap: 6px;
-	height: 36px;
+	height: var(--tab-size);
 	padding: 0 14px;
 	border: none;
 	border-radius: var(--pakki-radius-sm);
@@ -216,6 +227,10 @@
 	cursor: pointer;
 	-webkit-tap-highlight-color: transparent;
 	transition: color 140ms var(--pakki-ease-out), background-color 120ms var(--pakki-ease-out);
+
+	> * {
+		pointer-events: none;
+	}
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
@@ -234,6 +249,40 @@
 	}
 }
 
+.tabList[data-sorting] {
+	.tabIndicator {
+		visibility: hidden;
+		transition: none;
+	}
+
+	.tabButton {
+		translate: var(--sort-x, 0px) 0;
+		transition: none;
+		cursor: grabbing;
+	}
+
+	.tabButtonActive {
+		background: var(--pakki-surface-nested);
+		box-shadow: var(--pakki-shadow-segment);
+	}
+
+	.tabButton[data-grabbed] {
+		z-index: 2;
+		background: var(--MI_THEME-popup);
+		color: var(--MI_THEME-fgHighlighted);
+		box-shadow: var(--pakki-shadow-floating);
+	}
+
+	&[data-sorting='move'] .tabButton {
+		transition: translate 185ms cubic-bezier(.22, .8, .24, 1);
+
+		&[data-grabbed] {
+			scale: 1.05;
+			transition: scale 145ms var(--pakki-ease-out), background-color 120ms var(--pakki-ease-out);
+		}
+	}
+}
+
 .tabIndicator {
 	position: absolute;
 	top: 4px;
@@ -245,13 +294,14 @@
 	corner-shape: var(--pakki-corner);
 	background: var(--pakki-surface-nested);
 	box-shadow: var(--pakki-shadow-segment);
+	transform-origin: left center;
 	transition:
-		transform 180ms var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
-		width 180ms var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+		translate 180ms var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
 		opacity var(--pakki-dur-fast, 140ms) var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 	pointer-events: none;
 }
 
+.tabIndicator[data-panning],
 .tabIndicatorInstant {
 	transition: none;
 }
@@ -307,20 +357,45 @@
 	}
 }
 
-.filterPopover {
+.iconBtn.tabAddBtn {
+	position: relative;
+	z-index: 1;
+	flex: none;
+	width: var(--tab-size);
+	height: var(--tab-size);
+	margin-inline-end: 4px;
+	padding: 0;
+	border-radius: var(--pakki-radius-sm);
+
+	&:not(.iconBtnActive, :active, :hover) {
+		background: transparent;
+		color: var(--pakki-fg-muted);
+	}
+}
+
+.filterPopover,
+.customizePopover {
+	@include glass.popup;
+	--popover-available: calc(100dvh - 76px - env(safe-area-inset-bottom, 0px));
+	max-height: var(--popover-available);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	touch-action: pan-y;
+	box-sizing: border-box;
 	position: absolute;
-	top: 48px;
 	right: 0;
 	transform-origin: top right;
-	width: 268px;
-	background: var(--MI_THEME-popup);
 	border: none;
 	border-radius: var(--pakki-radius-lg);
 	corner-shape: var(--pakki-corner);
 	box-shadow: var(--pakki-shadow-floating);
 	padding: 8px;
 	z-index: 60;
-	animation: pakkiPopDown 120ms var(--pakki-ease-out);
+}
+
+.filterPopover {
+	top: 48px;
+	width: min(284px, calc(100vw - 32px));
 }
 
 .filterRow {
@@ -372,22 +447,9 @@
 }
 
 .customizePopover {
-	position: absolute;
-	top: 46px;
-	right: 0;
-	transform-origin: top right;
+	top: calc(100% + 6px);
 	width: min(296px, calc(100vw - 24px));
-	max-height: min(65dvh, 420px);
-	overflow-y: auto;
-	background: var(--MI_THEME-popup);
-	border: none;
-	border-radius: var(--pakki-radius-lg);
-	corner-shape: var(--pakki-corner);
-	box-shadow: var(--pakki-shadow-floating);
-	padding: 8px;
-	z-index: 60;
-	box-sizing: border-box;
-	animation: pakkiPopDown 120ms var(--pakki-ease-out);
+	max-height: min(65dvh, 420px, var(--popover-available));
 }
 
 .customizeHeading {
@@ -520,17 +582,6 @@
 	}
 }
 
-@keyframes pakkiPopDown {
-	from {
-		opacity: 0;
-		transform: translate3d(0, -6px, 0) scale(0.985);
-	}
-	to {
-		opacity: 1;
-		transform: translate3d(0, 0, 0) scale(1);
-	}
-}
-
 .globalChromeRoot {
 	pointer-events: none;
 }
@@ -571,6 +622,7 @@
 	display: inline-flex;
 	align-items: center;
 	padding: 2px 6px;
-	border-radius: 4px;
+	border-radius: var(--pakki-radius-xxs);
+	corner-shape: var(--pakki-corner);
 	background: color(from var(--MI_THEME-panel) srgb r g b / 0.78);
 }

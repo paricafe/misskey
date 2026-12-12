@@ -37,13 +37,44 @@ export function resolvePakkiModalType(
 		hasAnchor: boolean;
 	},
 ): PakkiModalType {
+	if (env.isSmartphone && preferType !== 'dialog') return env.hasAnchor ? 'popup' : 'dialog';
 	if (preferType !== 'auto') {
 		return preferType;
 	}
-	if (env.menuStyle === 'drawer' || (env.menuStyle !== 'popup' && env.isTouchUsing && env.isSmartphone)) {
+	if (env.menuStyle === 'drawer') {
 		return 'drawer';
 	}
 	return env.hasAnchor ? 'popup' : 'dialog';
+}
+
+export function computePakkiAnchoredPosition({ anchorRect, viewport, width, height, minHeight = 4 * 44 + 16 }: {
+	minHeight?: number;
+	anchorRect: PakkiRect;
+	viewport: PakkiRect;
+	width: number;
+	height: number;
+}) {
+	const margin = 12;
+	const gap = 6;
+	const minX = viewport.left + margin;
+	const minY = viewport.top + margin;
+	const maxWidth = Math.max(0, viewport.width - margin * 2);
+	const availableHeight = Math.max(0, viewport.height - margin * 2);
+	const bottom = minY + availableHeight;
+	const centerX = anchorRect.left + anchorRect.width / 2;
+	const below = anchorRect.top + anchorRect.height + gap;
+	const above = anchorRect.top - gap;
+	const spaceBelow = bottom - below;
+	const spaceAbove = above - minY;
+	// Preserve a usable scroll area when the keyboard leaves little room on either side.
+	const maxHeight = Math.min(availableHeight, Math.max(minHeight, spaceAbove, spaceBelow));
+	const w = Math.min(width, maxWidth);
+	const h = Math.min(height, maxHeight);
+	const flip = h > spaceBelow && spaceAbove > spaceBelow;
+	const left = Math.max(minX, Math.min(centerX - w / 2, minX + maxWidth - w));
+	const top = Math.max(minY, Math.min(flip ? above - h : below, bottom - h));
+	const origin = Math.max(0, Math.min(centerX - left, w));
+	return { left, top, maxWidth, maxHeight, transformOrigin: `${origin}px ${flip ? 'bottom' : 'top'}` };
 }
 
 export function getPakkiFixedContainer(el: HTMLElement | null): HTMLElement | null {

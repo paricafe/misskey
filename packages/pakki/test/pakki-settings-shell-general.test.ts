@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
+import { buildSettingsSearchIndex } from '../src/host/search-indexes.js';
 import { getPakkiFontSize } from '../src/core/font-size.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
 import { getPakkiCopy } from '../src/core/pakki-copy.js';
@@ -15,6 +16,8 @@ import { pakkiI18n, setPakkiI18n } from '../src/core/runtime.js';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const EXPECTED_REMOVED_PATHS = [
+	'/settings/navbar',
+	'/settings/pari',
 	'/settings/sounds',
 	'/settings/statusbar',
 	'/settings/deck',
@@ -35,14 +38,12 @@ import {
 	useAdaptiveSplitNav,
 } from '../src/pages/settings/shell/index.js';
 import {
+	PakkiSettingsAppearancePage,
 	PakkiSettingsCustomCssPage,
 	PakkiSettingsEmojiPalettePage,
 	PakkiSettingsMigrationSection,
-	PakkiSettingsNavbarPage,
 	PakkiSettingsOtherPage,
-	PakkiSettingsPariPage,
 	PakkiSettingsPreferencesPage,
-	PakkiSettingsThemePage,
 } from '../src/pages/settings/general/index.js';
 import { h } from '../src/shell/h.js';
 import { createTestPakkiI18n } from './test-i18n.js';
@@ -257,7 +258,6 @@ function createMockHostBridge(options: {
 	const storeValues: Record<string, unknown> = {
 		lang: 'ja-JP',
 		darkMode: false,
-		menuDisplay: 'sideFull',
 		...(options.initialStore ?? {}),
 	};
 	const prefListeners = new Map<string, Set<() => void>>();
@@ -282,8 +282,6 @@ function createMockHostBridge(options: {
 		storeValues.additionalUnicodeEmojiIndexes = prev;
 		for (const cb of storeListeners.get('additionalUnicodeEmojiIndexes') ?? []) cb();
 	});
-	const resetAllTips = vi.fn();
-	const hideAllTips = vi.fn();
 	const previewEmojiPicker = vi.fn();
 	const storageEnable = vi.fn(async () => {
 		persisted = true;
@@ -377,13 +375,6 @@ function createMockHostBridge(options: {
 			['ja-JP', '日本語'],
 			['en-US', 'English'],
 		],
-		navbarItems: {
-			notifications: { title: 'Notifications', icon: 'ti ti-bell' },
-			clips: { title: 'Clips', icon: 'ti ti-paperclip' },
-			drive: { title: 'Drive', icon: 'ti ti-cloud' },
-			explore: { title: 'Explore', icon: 'ti ti-hash' },
-			search: { title: 'Search', icon: 'ti ti-search' },
-		},
 		loadSettingsSearchIndex: vi.fn(
 			async () =>
 				options.searchIndex ?? [
@@ -395,7 +386,7 @@ function createMockHostBridge(options: {
 					},
 					{
 						id: 'pref-pari',
-						path: '/settings/pari',
+						parentId: 'pref-theme',
 						label: 'Pari Font',
 						keywords: ['pari', 'font', 'contrast'],
 					},
@@ -427,8 +418,6 @@ function createMockHostBridge(options: {
 		},
 		downloadEmojiIndex,
 		removeEmojiIndex,
-		resetAllTips,
-		hideAllTips,
 		triggerTestNotification: vi.fn(),
 		isDeviceDarkMode: () => false,
 		previewEmojiPicker,
@@ -476,8 +465,6 @@ function createMockHostBridge(options: {
 		signout,
 		downloadEmojiIndex,
 		removeEmojiIndex,
-		resetAllTips,
-		hideAllTips,
 		previewEmojiPicker,
 		storageEnable,
 	};
@@ -599,6 +586,7 @@ describe('Pakki settings shell and general pages', () => {
 		}
 		mountedContainer?.remove();
 		mountedContainer = null;
+		vi.restoreAllMocks();
 		clearPakkiOverlaysForTest();
 		resetPakkiApiRuntime();
 		pakkiStorage.removeItem('customCss');
@@ -608,6 +596,7 @@ describe('Pakki settings shell and general pages', () => {
 	it('auto-redirects on wide desktop root and renders narrow split-nav grid / back button', async () => {
 		const { bridge, pakkiBridge } = createMockHostBridge();
 		const onNavigate = vi.fn();
+		const width = vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 920, 800));
 
 		await mountTest(
 			h(
@@ -619,7 +608,7 @@ describe('Pakki settings shell and general pages', () => {
 			pakkiBridge,
 		);
 		await flushUi();
-		expect(onNavigate).toHaveBeenCalledWith('/settings/profile');
+		expect(onNavigate).toHaveBeenCalledWith('/settings/profile', { mode: 'replace' });
 
 		await act(async () => {
 			mountedRoot!.unmount();
@@ -628,7 +617,8 @@ describe('Pakki settings shell and general pages', () => {
 		mountedContainer?.remove();
 		mountedContainer = null;
 
-		setViewportWidth(500);
+		setViewportWidth(1200);
+		width.mockReturnValue(new DOMRect(0, 0, 576, 800));
 		onNavigate.mockClear();
 		const narrowRootContainer = await mountTest(
 			h(
@@ -645,6 +635,10 @@ describe('Pakki settings shell and general pages', () => {
 			narrowRootContainer.querySelector('[data-pakki-settings-nav-grid="true"]'),
 		).not.toBeNull();
 		expect(narrowRootContainer.querySelector('[data-testid="subpage-body"]')).toBeNull();
+
+		const appearanceLinks = narrowRootContainer.querySelectorAll('a[href="/settings/theme"]');
+		expect(appearanceLinks).toHaveLength(1);
+		expect(appearanceLinks[0]?.textContent).toContain(pakkiI18n.ts.appearance);
 
 		for (const removed of EXPECTED_REMOVED_PATHS) {
 			expect(narrowRootContainer.innerHTML).not.toContain(removed);
@@ -679,7 +673,58 @@ describe('Pakki settings shell and general pages', () => {
 		expect(onNavigate).toHaveBeenCalledWith('/settings');
 	});
 
+	it('waits for a visible wide container and reuses menu measurements across resizes', async () => {
+		const { bridge, pakkiBridge } = createMockHostBridge();
+		const onNavigate = vi.fn();
+		const observed = vi.spyOn(window.ResizeObserver.prototype, 'observe');
+		const resize = vi.spyOn(window, 'ResizeObserver');
+		const container = await mountTest(h(PakkiSettingsShell, { activePath: '/settings', onNavigate }), bridge, pakkiBridge);
+		const shell = container.querySelector('[data-pakki-split-mode]');
+		const targetObserver = observed.mock.contexts[observed.mock.calls.findIndex(([target]) => target === shell)];
+		const index = resize.mock.instances.findIndex(instance => instance === targetObserver);
+		const observer = resize.mock.instances[index];
+		const notify = resize.mock.calls[index]?.[0];
+		if (!shell || !notify || !observer) throw new Error('Missing settings resize observer');
+		const measure = vi.spyOn(shell, 'appendChild');
+		const resizeTo = (inlineSize: number) => {
+			const size = [{ inlineSize, blockSize: 800 }];
+			act(() => notify([{
+				target: shell,
+				borderBoxSize: size,
+				contentBoxSize: size,
+				devicePixelContentBoxSize: size,
+				contentRect: new DOMRect(0, 0, inlineSize, 800),
+			}], observer));
+		};
+		resizeTo(599.75);
+		expect(onNavigate).not.toHaveBeenCalled();
+		expect(measure).not.toHaveBeenCalled();
+		resizeTo(900);
+		expect(onNavigate).toHaveBeenCalledWith('/settings/profile', { mode: 'replace' });
+		expect(measure).toHaveBeenCalled();
+		measure.mockClear();
+		resizeTo(940);
+		expect(measure).not.toHaveBeenCalled();
+		expect(onNavigate).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps mobile search and section titles when a landscape container would otherwise use icons', async () => {
+		const { bridge, pakkiBridge } = createMockHostBridge();
+		pakkiBridge.getSnapshot().viewport = 'mobile';
+		const onNavigate = vi.fn();
+		vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 620, 800));
+		const container = await mountTest(h(PakkiSettingsShell, {
+			activePath: '/settings',
+			onNavigate,
+			groups: [{ title: 'Account settings', items: [{ text: 'Display preferences', to: '/settings/preferences' }] }],
+		}), bridge, pakkiBridge);
+		expect(onNavigate).not.toHaveBeenCalled();
+		expect(container.querySelector('[data-pakki-split-mode="narrow"] input[type="search"]')).not.toBeNull();
+		expect(container.textContent).toContain('Account settings');
+	});
+
 	it('filters out removed paths in settings search, navigates with keyboard, and confirms dark toggle when synced', async () => {
+		vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 920, 800));
 		const { bridge, pakkiBridge, storeValues, prefValues } = createMockHostBridge({
 			initialPrefs: { syncDeviceDarkMode: true },
 			initialStore: { syncDeviceDarkMode: true, darkMode: false },
@@ -724,7 +769,7 @@ describe('Pakki settings shell and general pages', () => {
 			);
 		});
 		await flushUi();
-		expect(onNavigate).toHaveBeenCalled();
+		expect(onNavigate).toHaveBeenCalledWith('/settings/theme#pref-pari');
 
 		const darkBtn =
 			container.querySelector<HTMLButtonElement>('button[aria-pressed]') ??
@@ -757,60 +802,31 @@ describe('Pakki settings shell and general pages', () => {
 		expect(observedNarrow).toBe(true);
 	});
 
-	it('locks Pakki-locked prefs, updates unlocked prefs, opens per-pref menu, and manages emoji index on Preferences page', async () => {
-		const { bridge, pakkiBridge, prefValues, openPerPrefMenu, downloadEmojiIndex, removeEmojiIndex } =
-			createMockHostBridge({
-				initialPrefs: {
-					enableInfiniteScroll: true,
-					emojiStyle: 'twemoji',
-					useSystemFont: false,
-				},
-			});
-
-		const onNavigate = vi.fn();
-		const container = await mountTest(
-			h(PakkiSettingsPreferencesPage, { onNavigate }),
-			bridge,
-			pakkiBridge,
-		);
-		await flushUi();
-
-		const lockedMfmRow = container.querySelector('[data-pakki-pref-key="advancedMfm"]');
-		expect(lockedMfmRow?.getAttribute('data-pakki-locked')).toBe('true');
-
-		const appearanceHeader = Array.from(container.querySelectorAll('[role="button"], button, header')).find(
-			(el) => (el.textContent ?? '').includes(pakkiI18n.ts.appearance),
-		) ?? null;
-		await clickEl(appearanceHeader);
-
-		const lockedSquareRow = container.querySelector(
-			'[data-pakki-pref-key="squareAvatars"]',
-		);
-		expect(lockedSquareRow?.getAttribute('data-pakki-locked')).toBe('true');
-
-		const unlockedAnimMfmRow = container.querySelector(
-			'[data-pakki-pref-key="animatedMfm"]',
-		);
-		expect(unlockedAnimMfmRow?.getAttribute('data-pakki-locked')).toBeNull();
-		const animSwitchToggle =
-			unlockedAnimMfmRow?.querySelector('[data-testid="switch-toggle"]') ?? null;
-		await clickEl(animSwitchToggle);
-		expect(prefValues.animatedMfm).toBe(false);
-
-		const dotsBtn = unlockedAnimMfmRow?.querySelector('button[aria-label]') ?? null;
-		await clickEl(dotsBtn);
-		expect(openPerPrefMenu).toHaveBeenCalledWith(
-			'animatedMfm',
-			expect.any(HTMLElement),
-			false,
-		);
-
-		expect(container.querySelector('[data-pakki-emoji-style="twemoji"]')).not.toBeNull();
+	it('shows only actionable preference groups and keeps timeline, data saver and emoji dictionary controls', async () => {
+		const { bridge, pakkiBridge, prefValues, downloadEmojiIndex, removeEmojiIndex } = createMockHostBridge();
+		const container = await mountTest(h(PakkiSettingsPreferencesPage), bridge, pakkiBridge);
+		const headers = Array.from(container.querySelectorAll('[data-testid="folder-header"]'));
+		expect(headers).toHaveLength(3);
+		expect(headers[0]?.textContent).toContain(pakkiI18n.ts.behavior);
+		expect(headers[1]?.textContent).toContain(pakkiI18n.ts._settings.timelineAndNote);
+		expect(headers[2]?.textContent).toContain(pakkiI18n.ts.performance);
+		expect(container.querySelector('[data-pakki-pref-key="defaultNoteVisibility"]')).not.toBeNull();
+		await clickEl(headers[1]!);
+		const timelineToggle = container.querySelector('[data-pakki-pref-key="showReactionsCount"] [data-testid="switch-toggle"]');
+		await clickEl(timelineToggle);
+		expect(prefValues.showReactionsCount).toBe(true);
+		for (const key of ['advancedMfm', 'overridedDeviceKind', 'confirmOnReact', 'enableInfiniteScroll', 'showFixedPostForm', 'collapseRenotes', 'animatedMfm', 'fontSize']) {
+			expect(container.querySelector('[data-pakki-pref-key="' + key + '"]')).toBeNull();
+		}
+		expect(container.querySelector('[data-pakki-locked]')).toBeNull();
+		expect(container.textContent).not.toContain(pakkiI18n.ts.navbar);
 
 		const performanceHeader = Array.from(container.querySelectorAll('[role="button"], button, header')).find(
 			(el) => (el.textContent ?? '').includes(pakkiI18n.ts.performance),
 		) ?? null;
 		await clickEl(performanceHeader);
+		expect(container.querySelector('[data-pakki-pref-key="numberOfPageCache"]')).not.toBeNull();
+		expect(container.querySelectorAll('[data-pakki-pref-container="dataSaver"]')).toHaveLength(5);
 
 		const jaBtn = findButtonByText(container, '日本語');
 		await clickEl(jaBtn);
@@ -821,15 +837,48 @@ describe('Pakki settings shell and general pages', () => {
 		expect(removeEmojiIndex).toHaveBeenCalledWith('ja-JP');
 	});
 
-	it('renders Theme, Pari (with keepCaption preview), and Custom CSS pages properly', async () => {
-		const { bridge, pakkiBridge, prefValues, suggestReload } = createMockHostBridge({
-			initialPrefs: { syncDeviceDarkMode: false },
+	it('omits sections emptied by the host lock policy', async () => {
+		const { bridge, pakkiBridge } = createMockHostBridge();
+		bridge.prefs.isLocked = key => key === 'showClipButtonInNoteFooter' || key === 'showReactionsCount';
+		const container = await mountTest(h(PakkiSettingsPreferencesPage), bridge, pakkiBridge);
+		expect(container.querySelectorAll('[data-testid="folder-header"]')).toHaveLength(2);
+		expect(container.textContent).not.toContain(pakkiI18n.ts._settings.timelineAndNote);
+	});
+
+	it('resolves display searches to the single appearance page and omits the retired navbar', async () => {
+		const { bridge, pakkiBridge } = createMockHostBridge();
+		const container = await mountTest(h(PakkiSettingsAppearancePage), bridge, pakkiBridge);
+		const index = buildSettingsSearchIndex();
+		expect(index.some(item => item.path === '/settings/pari' || item.id === 'navbar')).toBe(false);
+		expect(index.find(item => item.id === 'theme')?.path).toBe('/settings/theme');
+		for (const term of ['font', '字号', 'contrast', 'animation', 'emojiStyle', '界面切换']) {
+			const item = index.find(entry => entry.keywords.includes(term));
+			expect(item?.parentId).toBe('theme');
+			expect(container.querySelector('[data-in-app-search-marker-id="' + item!.id + '"]')).not.toBeNull();
+		}
+	});
+
+	it('combines theme, live font preview, contrast and available display options with a Custom CSS link', async () => {
+		const { bridge, pakkiBridge, prefValues, suggestReload, openPerPrefMenu } = createMockHostBridge({
+			initialPrefs: { syncDeviceDarkMode: false, emojiStyle: 'twemoji', fontSize: 1 },
 			initialStore: { syncDeviceDarkMode: false, darkMode: false },
 		});
 
-		const container = await mountTest(h(PakkiSettingsThemePage), bridge, pakkiBridge);
+		const container = await mountTest(h(PakkiSettingsAppearancePage), bridge, pakkiBridge);
 		await flushUi();
 		expect(container.textContent).toContain('Misskey Light');
+		expect(container.textContent).toContain('Pari Plus!');
+		expect(container.querySelector('a[href="/settings/custom-css"]')).not.toBeNull();
+		for (const key of ['fontSize', 'useSystemFont', 'squareAvatars', 'animation', 'instanceTicker']) {
+			expect(container.querySelector('[data-pakki-pref-key="' + key + '"]')).toBeNull();
+		}
+
+		const mfm = container.querySelector('[data-pakki-pref-key="animatedMfm"]');
+		await clickEl(mfm!.querySelector('[data-testid="switch-toggle"]'));
+		expect(prefValues.animatedMfm).toBe(false);
+		await clickEl(mfm!.querySelector('button[aria-label]'));
+		expect(openPerPrefMenu).toHaveBeenCalledWith('animatedMfm', expect.any(HTMLElement), false);
+		expect(container.querySelector('[data-pakki-emoji-style="twemoji"]')).not.toBeNull();
 
 		const themeCard = Array.from(container.querySelectorAll('button')).find((b) =>
 			(b.textContent ?? '').includes('Misskey Light'),
@@ -837,22 +886,32 @@ describe('Pakki settings shell and general pages', () => {
 		await clickEl(themeCard);
 		expect((prefValues.lightTheme as { id?: string })?.id).toBe('l-light');
 
+		const sizeControl = container.querySelector('[role="slider"]');
+		expect(sizeControl).not.toBeNull();
 		await act(async () => {
-			mountedRoot!.render(
-				h(
-					PakkiHostProvider,
-					{ bridge: pakkiBridge },
-					h(
-						PakkiSettingsProvider,
-						{ value: bridge },
-						h('div', { 'data-pakki-settings': 'true' }, h(PakkiSettingsPariPage), h(PakkiOverlayHost, null)),
-					),
-				),
-			);
+			sizeControl!.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
 		});
-		await flushUi();
+		expect(getPakkiFontSize()).toBe(10);
+		expect(window.document.documentElement.classList.contains('f-10')).toBe(true);
+		expect(container.querySelector<HTMLElement>('[data-pakki-font-preview]')?.style.fontSize).toBe('24px');
+		await clickEl(container.querySelector('[data-pakki-font-option="system"]'));
+		expect(prefValues.pakkiFont).toBe('system');
+		expect(prefValues.useSystemFont).toBeUndefined();
 
 		expect(container.querySelector('[data-pakki-keep-caption="true"]')).not.toBeNull();
+		const fontButtons = container.querySelectorAll('[data-pakki-font-option]');
+		expect(fontButtons).toHaveLength(4);
+		const rcmd = findButtonByText(container, getPakkiCopy('pakkiFontRcmd'));
+		expect(rcmd?.textContent).toContain('New York + Noto Serif CJK');
+		expect(rcmd?.textContent).toContain('Lexend + Noto Sans CJK');
+		expect(container.querySelector('[data-pakki-font-option="serif"]')?.textContent).toContain('New York + Noto Serif CJK');
+		expect(container.querySelector('[data-pakki-font-option="sans"]')?.textContent).toContain('Lexend + Noto Sans CJK');
+		expect(container.querySelector('[data-pakki-font-option="system"]')?.textContent).toContain(getPakkiCopy('pakkiFontSystemStack'));
+		await clickEl(rcmd);
+		expect(prefValues.pakkiFont).toBe('rcmd');
+		expect(rcmd?.getAttribute('aria-pressed')).toBe('true');
+		expect(container.querySelector('[data-pakki-font-preview="rcmd"]')?.textContent).toContain(getPakkiCopy('pakkiFontSample'));
+		expect(suggestReload).not.toHaveBeenCalled();
 		const sansBtn = findButtonByText(container, getPakkiCopy('pakkiFontSans'));
 		await clickEl(sansBtn);
 		expect(prefValues.pakkiFont).toBe('sans');
@@ -892,13 +951,12 @@ describe('Pakki settings shell and general pages', () => {
 		expect(suggestReload).toHaveBeenCalledTimes(1);
 	});
 
-	it('manages emoji palettes and navbar items including PakkiDraggableList reordering and preview', async () => {
+	it('manages emoji palettes including PakkiDraggableList reordering and preview', async () => {
 		const { bridge, pakkiBridge, prefValues, previewEmojiPicker } = createMockHostBridge({
 			initialPrefs: {
 				emojiPalettes: [
 					{ id: 'p1', name: 'Main', emojis: ['👍', '🎉'] },
 				],
-				menu: ['notifications', 'drive'],
 			},
 		});
 
@@ -936,40 +994,6 @@ describe('Pakki settings shell and general pages', () => {
 			'🎉',
 			'👍',
 		]);
-
-		await act(async () => {
-			mountedRoot!.render(
-				h(
-					PakkiHostProvider,
-					{ bridge: pakkiBridge },
-					h(
-						PakkiSettingsProvider,
-						{ value: bridge },
-						h('div', { 'data-pakki-settings': 'true' }, h(PakkiSettingsNavbarPage), h(PakkiOverlayHost, null)),
-					),
-				),
-			);
-		});
-		await flushUi();
-
-		const dividerBtn = findButtonByText(container, pakkiI18n.ts.divider);
-		await clickEl(dividerBtn);
-		expect(prefValues.menu).toEqual(['notifications', 'drive', '-']);
-
-		const clipsBtn = findButtonByText(container, 'Clips');
-		await clickEl(clipsBtn);
-		expect(prefValues.menu).toEqual(['notifications', 'drive', '-', 'clips']);
-
-		const navDraggables = Array.from(container.querySelectorAll('[draggable="true"]'));
-		expect(navDraggables.length).toBeGreaterThanOrEqual(2);
-		await act(async () => {
-			navDraggables[0]!.dispatchEvent(new Event('dragstart', { bubbles: true }));
-		});
-		await act(async () => {
-			navDraggables[1]!.dispatchEvent(new Event('drop', { bubbles: true, cancelable: true }));
-		});
-		await flushUi();
-		expect(prefValues.menu).toEqual(['drive', 'notifications', '-', 'clips']);
 	});
 
 	it('handles Other page controls and Migration section i/update & i/move with confirmation', async () => {
@@ -995,8 +1019,6 @@ describe('Pakki settings shell and general pages', () => {
 			storeValues,
 			prefValues,
 			storageEnable,
-			resetAllTips,
-			hideAllTips,
 			unisonReload,
 			signout,
 		} = createMockHostBridge({ persisted: false });
@@ -1012,19 +1034,20 @@ describe('Pakki settings shell and general pages', () => {
 		await clickEl(devToggle);
 		expect(prefValues.devMode).toBe(true);
 
+		const haptics = container.querySelector('[data-in-app-search-marker-id="haptics"]');
+		expect(haptics?.textContent).toContain(getPakkiCopy('hapticFeedback'));
+		expect(haptics?.textContent).toContain(getPakkiCopy('hapticFeedbackHint'));
+		expect(haptics!.querySelector('input')?.checked).toBe(true);
+		await clickEl(haptics!.querySelector('[data-testid="switch-toggle"]'));
+		expect(prefValues['experimental.enableHapticFeedback']).toBe(false);
+		expect(haptics!.querySelector('input')?.checked).toBe(false);
+
 		const enablePersistBtn = findButtonByText(container, pakkiI18n.ts.enable);
 		await clickEl(enablePersistBtn);
 		expect(storageEnable).toHaveBeenCalledTimes(1);
 
-		const resetTipsBtn = findButtonByText(container, pakkiI18n.ts.redisplayAllTips);
-		await clickEl(resetTipsBtn);
-		await confirmDialog();
-		expect(resetAllTips).toHaveBeenCalledTimes(1);
-
-		const hideTipsBtn = findButtonByText(container, pakkiI18n.ts.hideAllTips);
-		await clickEl(hideTipsBtn);
-		await confirmDialog();
-		expect(hideAllTips).toHaveBeenCalledTimes(1);
+		expect(findButtonByText(container, pakkiI18n.ts.redisplayAllTips)).toBeNull();
+		expect(findButtonByText(container, pakkiI18n.ts.hideAllTips)).toBeNull();
 
 		const reloadBtn = findButtonByText(container, pakkiI18n.ts.reload);
 		await clickEl(reloadBtn);

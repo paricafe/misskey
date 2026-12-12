@@ -29,6 +29,7 @@ import {
 	patchAccount,
 	refreshCurrentAccount,
 	removeCustomEmojis,
+	subscribeSession,
 	updateCustomEmojis,
 } from '@/runtime/session.js';
 import { playMisskeySfx } from '@/runtime/sound.js';
@@ -248,6 +249,7 @@ type ActiveChannel = {
 	channel: string;
 	params?: Record<string, unknown>;
 	listeners: Set<ChannelListener>;
+	awaitingConnected?: boolean;
 };
 
 const STREAM_RECONNECT_BASE_DELAY_MS = 1000;
@@ -263,6 +265,8 @@ export function computeStreamReconnectDelayMs(attempt: number, random: () => num
 }
 
 let ws: WebSocket | null = null;
+let unsubscribeStreamSession: (() => void) | null = null;
+let disposeMainBindings: (() => void) | null = null;
 let reconnectTimer: number | null = null;
 let heartbeatTimer: number | null = null;
 let reconnectAttempt = 0;
@@ -309,6 +313,13 @@ function getStreamChannelKey(channel: string, params: Record<string, unknown> | 
 	return entries.length === 0 ? channel : `${channel}:${JSON.stringify(entries)}`;
 }
 
+function sendChannelConnect(socket: WebSocket, entry: ActiveChannel): void {
+	const { channel, id, params } = entry;
+	const pong = entry.key === 'main' ? true : undefined;
+	entry.awaitingConnected = pong;
+	socket.send(JSON.stringify({ type: 'connect', body: { channel, id, params, pong } }));
+}
+
 function handleSocketMessage(raw: string): void {
 	let parsed: { type?: string; body?: any } | null = null;
 	try {
@@ -344,18 +355,41 @@ export function ensureStreamConnected(): void {
 	if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
 
 	const account = getAccount();
+	const accountId = account?.id;
+	const token = account?.token;
+	unsubscribeStreamSession ??= subscribeSession(() => {
+		const current = getAccount();
+		if (current?.id !== accountId || current?.token !== token) disposeStream();
+	});
 	const wsBase = wsOrigin.replace(/^http/i, 'ws');
-	const url = account?.token
-		? `${wsBase}/streaming?i=${encodeURIComponent(account.token)}`
+	const url = token
+		? `${wsBase}/streaming?i=${encodeURIComponent(token)}`
 		: `${wsBase}/streaming`;
 
+	const prevWs = ws;
+	if (prevWs) {
+		prevWs.onopen = null;
+		prevWs.onmessage = null;
+		prevWs.onclose = null;
+		prevWs.onerror = null;
+		if (prevWs.readyState === WebSocket.OPEN || prevWs.readyState === WebSocket.CONNECTING) {
+			try {
+				prevWs.close();
+			} catch {
+			}
+		}
+	}
+
+	let socket: WebSocket;
 	try {
-		ws = new WebSocket(url);
+		socket = new WebSocket(url);
+		ws = socket;
 	} catch {
 		return;
 	}
 
-	ws.onopen = () => {
+	socket.onopen = () => {
+		if (ws !== socket) return;
 		const isReconnect = wasDisconnected;
 		wasDisconnected = false;
 		reconnectAttempt = 0;
@@ -367,21 +401,18 @@ export function ensureStreamConnected(): void {
 			reconnectTimer = null;
 		}
 		for (const ch of channelsById.values()) {
-			ws?.send(JSON.stringify({
-				type: 'connect',
-				body: { channel: ch.channel, id: ch.id, params: ch.params },
-			}));
+			sendChannelConnect(socket, ch);
 		}
 		for (const noteId of subscribedNotes.keys()) {
-			ws?.send(JSON.stringify({ type: 'subNote', body: { id: noteId } }));
+			socket.send(JSON.stringify({ type: 'subNote', body: { id: noteId } }));
 		}
 		const flushed = pendingQueue;
 		pendingQueue = [];
 		for (const msg of flushed) {
-			ws?.send(msg);
+			socket.send(msg);
 		}
 		if (isReconnect) {
-			emitGlobalEvent('reloadTimeline');
+			emitGlobalEvent('reloadTimeline', 'reconnect');
 			if (getAccount()?.token) {
 				void refreshCurrentAccount().catch((err) => {
 					console.warn('[pakki] Account refresh after stream reconnect failed:', err);
@@ -390,19 +421,21 @@ export function ensureStreamConnected(): void {
 		}
 		if (heartbeatTimer) window.clearInterval(heartbeatTimer);
 		heartbeatTimer = window.setInterval(() => {
-			if (ws && ws.readyState === WebSocket.OPEN) {
-				ws.send(JSON.stringify({ type: 'h', id: String(Date.now()) }));
+			if (ws === socket && socket.readyState === WebSocket.OPEN) {
+				socket.send(JSON.stringify({ type: 'h', id: String(Date.now()) }));
 			}
 		}, 60_000);
 	};
 
-	ws.onmessage = (ev) => {
+	socket.onmessage = (ev) => {
+		if (ws !== socket) return;
 		if (typeof ev.data === 'string') {
 			handleSocketMessage(ev.data);
 		}
 	};
 
-	ws.onclose = () => {
+	socket.onclose = () => {
+		if (ws !== socket) return;
 		ws = null;
 		if (heartbeatTimer) {
 			window.clearInterval(heartbeatTimer);
@@ -453,8 +486,9 @@ export function ensureStreamConnected(): void {
 		}
 	};
 
-	ws.onerror = () => {
-		ws?.close();
+	socket.onerror = () => {
+		if (ws !== socket) return;
+		socket.close();
 	};
 }
 
@@ -487,7 +521,7 @@ export function connectStreamChannel(
 
 	if (created) {
 		if (ws && ws.readyState === WebSocket.OPEN) {
-			ws.send(JSON.stringify({ type: 'connect', body: { channel, id: entry.id, params } }));
+			sendChannelConnect(ws, entry);
 		} else {
 			ensureStreamConnected();
 		}
@@ -551,6 +585,9 @@ export function subscribeNoteUpdates(noteId: string): () => void {
 }
 
 export function disposeStream(): void {
+	unsubscribeStreamSession?.();
+	unsubscribeStreamSession = null;
+	disposeMainBindings = null;
 	hasConnectedOnce = false;
 	wasDisconnected = false;
 	reconnectAttempt = 0;
@@ -637,22 +674,21 @@ export function createPakkiApiRuntime(): PakkiApiRuntime {
 	};
 }
 
-let unsubMainChannel: (() => void) | null = null;
-let unsubRootListener: (() => void) | null = null;
-
 export function initMainStreamBindings(): () => void {
-	unsubMainChannel?.();
-	unsubRootListener?.();
-	unsubMainChannel = null;
-	unsubRootListener = null;
+	disposeMainBindings?.();
 
 	const account = getAccount();
-	if (!account || !getStoreVal('realtimeMode')) {
+	if (!account?.token || !getStoreVal('realtimeMode')) {
 		return () => {};
 	}
 
 	const onRootEvent = (type: string, body: any) => {
-		if (type === 'emojiAdded' && body?.emoji) {
+		if (type === 'connected') {
+			const main = channelsByKey.get('main');
+			if (!main?.awaitingConnected || main.id !== body?.id) return;
+			main.awaitingConnected = false;
+			emitGlobalEvent('mainStreamConnected');
+		} else if (type === 'emojiAdded' && body?.emoji) {
 			addCustomEmoji(body.emoji);
 		} else if (type === 'emojiUpdated' && Array.isArray(body?.emojis)) {
 			updateCustomEmojis(body.emojis);
@@ -663,10 +699,14 @@ export function initMainStreamBindings(): () => void {
 		}
 	};
 	rootStreamListeners.add(onRootEvent);
-	unsubRootListener = () => rootStreamListeners.delete(onRootEvent);
 
-	unsubMainChannel = connectStreamChannel('main', undefined, (type, body) => {
-		if (type === 'meUpdated' && body) {
+	const unsubMainChannel = connectStreamChannel('main', undefined, (type, body) => {
+		if (type === 'registryUpdated') {
+			if (typeof body?.key !== 'string' || !Object.hasOwn(body, 'value')) return;
+			const { scope, key, value } = body;
+			if (scope !== undefined && (!Array.isArray(scope) || !scope.every(part => typeof part === 'string'))) return;
+			emitGlobalEvent('registryUpdated', { scope, key, value });
+		} else if (type === 'meUpdated' && body) {
 			patchAccount(body);
 		} else if (type === 'readAllNotifications') {
 			patchAccount({ hasUnreadNotification: false, unreadNotificationsCount: 0 });
@@ -712,10 +752,12 @@ export function initMainStreamBindings(): () => void {
 		}
 	});
 
-	return () => {
-		unsubMainChannel?.();
-		unsubRootListener?.();
-		unsubMainChannel = null;
-		unsubRootListener = null;
+	const dispose = () => {
+		if (disposeMainBindings !== dispose) return;
+		disposeMainBindings = null;
+		unsubMainChannel();
+		rootStreamListeners.delete(onRootEvent);
 	};
+	disposeMainBindings = dispose;
+	return dispose;
 }

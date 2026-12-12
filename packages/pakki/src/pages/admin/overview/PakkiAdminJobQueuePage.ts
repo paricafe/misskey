@@ -142,9 +142,13 @@ export function PakkiAdminJobQueuePage({
 			void fetchQueues();
 		} else {
 			void fetchCurrentQueue();
-			void fetchJobs();
 		}
-	}, [fetchCurrentQueue, fetchJobs, fetchQueues, tab]);
+	}, [fetchCurrentQueue, fetchQueues, tab]);
+
+	useEffect(() => {
+		if (tab === '-') return;
+		void fetchJobs();
+	}, [fetchJobs, tab]);
 
 	useEffect(() => {
 		const timer = window.setInterval(() => {

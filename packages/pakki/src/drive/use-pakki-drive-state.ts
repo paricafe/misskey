@@ -12,7 +12,6 @@ import {
 } from 'react';
 import { connectPakkiChannel, pakkiApi } from '../core/api-client.js';
 import { useOptionalPakkiBridge } from '../core/host-context.js';
-import { pakkiStorage } from '../core/storage.js';
 import { PakkiModalWindow } from '../overlays/PakkiModalWindow.js';
 import { mountPakkiOverlay, pakkiPopupMenu } from '../overlays/PakkiOverlayHost.js';
 import { h } from '../shell/h.js';
@@ -27,7 +26,6 @@ import {
 	useResolvedPakkiDriveContext,
 } from './PakkiDriveProvider.js';
 import {
-	DISMISSED_TIPS_STORAGE_KEY,
 	buildAddFileMenuItems,
 	buildDriveContextMenu,
 	buildDriveFilterMenuItems,
@@ -125,10 +123,6 @@ export function usePakkiDriveState(options: UsePakkiDriveStateOptions) {
 	));
 	const [isRootSelected, setIsRootSelected] = useState(false);
 	const [localUploadFolderId, setLocalUploadFolderId] = useState<string | null>(() => ctx.uploadFolder ?? null);
-	const [tipDismissed, setTipDismissed] = useState(() => {
-		const map = pakkiStorage.getJson<Record<string, boolean>>(DISMISSED_TIPS_STORAGE_KEY);
-		return Boolean(map?.all ?? map?.drive);
-	});
 
 	const isDragSourceRef = useRef(false);
 	const initSeqRef = useRef(0);
@@ -672,18 +666,6 @@ export function usePakkiDriveState(options: UsePakkiDriveStateOptions) {
 	const shouldBeGroupedByDate = sortMode === '+createdAt' || sortMode === '-createdAt';
 	const filesTimeline = useMemo(() => groupFilesByMonth(files), [files]);
 
-	const handleDismissTip = useCallback(() => {
-		const existing = pakkiStorage.getJson<Record<string, boolean>>(DISMISSED_TIPS_STORAGE_KEY) ?? {};
-		pakkiStorage.setJson(DISMISSED_TIPS_STORAGE_KEY, { ...existing, drive: true });
-		setTipDismissed(true);
-	}, []);
-
-	const handleHideAllTips = useCallback(() => {
-		const existing = pakkiStorage.getJson<Record<string, boolean>>(DISMISSED_TIPS_STORAGE_KEY) ?? {};
-		pakkiStorage.setJson(DISMISSED_TIPS_STORAGE_KEY, { ...existing, all: true });
-		setTipDismissed(true);
-	}, []);
-
 	return {
 		folder,
 		hierarchyFolders,
@@ -703,7 +685,6 @@ export function usePakkiDriveState(options: UsePakkiDriveStateOptions) {
 		selectedFolders,
 		isRootSelected,
 		localUploadFolderId,
-		tipDismissed,
 		isDragSourceRef,
 		folderRef,
 		setLocalUploadFolderId,
@@ -731,7 +712,5 @@ export function usePakkiDriveState(options: UsePakkiDriveStateOptions) {
 		getSortMenuItems,
 		getFilterMenuItems,
 		getMenu,
-		handleDismissTip,
-		handleHideAllTips,
 	};
 }

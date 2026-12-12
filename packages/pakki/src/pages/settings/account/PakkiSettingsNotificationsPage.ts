@@ -197,7 +197,7 @@ function NotifyUsersPanel({ onNavigate }: { onNavigate?: (path: string) => void 
 					}, pakkiI18n.ts.retry),
 				)
 				: paginator.items.length === 0
-					? h(PakkiResult, { type: 'empty', text: pakkiI18n.ts.noUsers })
+					? h(PakkiResult, { type: 'empty', emptyIcon: 'people', text: pakkiI18n.ts.noUsers })
 					: h('div', { className: styles.sectionGapSm },
 						paginator.items.map((item) => {
 							const user = item.followee;

@@ -213,7 +213,7 @@ function createSettingsBridge(
 	accountOverrides: Partial<PakkiAccountDetails> = {},
 	overrides: Partial<PakkiSettingsHostBridge> = {},
 ): PakkiSettingsHostBridge {
-	const storeValues = new Map<string, unknown>([['tips', {}]]);
+	const storeValues = new Map<string, unknown>();
 	const storeListeners = new Map<string, Set<() => void>>();
 
 	const account: PakkiAccountDetails = {
@@ -300,7 +300,6 @@ function createSettingsBridge(
 		isPakkiUi: true,
 		isSafeMode: false,
 		langs: [['en-US', 'English']],
-		navbarItems: {},
 		loadSettingsSearchIndex: vi.fn(async () => []),
 		suggestReload: vi.fn(),
 		unisonReload: vi.fn(),
@@ -322,8 +321,6 @@ function createSettingsBridge(
 		},
 		downloadEmojiIndex: vi.fn(async () => {}),
 		removeEmojiIndex: vi.fn(async () => {}),
-		resetAllTips: vi.fn(),
-		hideAllTips: vi.fn(),
 		triggerTestNotification: vi.fn(),
 		accounts: {
 			listStored: vi.fn(async () => []),

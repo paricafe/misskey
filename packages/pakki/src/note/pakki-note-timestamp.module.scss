@@ -1,0 +1,82 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.link {
+	position: relative;
+	display: inline-block;
+	flex: none;
+	color: inherit;
+	line-height: 1.25;
+	text-decoration: none;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	user-select: none;
+	touch-action: manipulation;
+
+	&::after {
+		content: '';
+		position: absolute;
+		inset: -.45em -.25em;
+	}
+
+	> time {
+		display: block;
+		position: relative;
+		overflow: clip;
+		padding-inline-start: 0;
+	}
+
+	&[data-pakki-note-time='absolute'] > time {
+		padding-inline-start: var(--time-extra-width, 0px);
+	}
+}
+
+.relative,
+.absolute {
+	display: block;
+	inline-size: max-content;
+	pointer-events: none;
+}
+
+.absolute {
+	position: absolute;
+	inset-block-start: 0;
+	inset-inline-end: 0;
+	text-align: end;
+}
+
+.relative[aria-hidden='true'] {
+	opacity: 0;
+	translate: 0 -.32em;
+}
+
+.absolute[aria-hidden='true'] {
+	opacity: 0;
+	translate: 0 .32em;
+}
+
+@container (max-width: 22em) {
+	.link > time {
+		block-size: 2.5em;
+	}
+
+	.absolute {
+		max-inline-size: 13ch;
+		white-space: normal;
+		overflow-wrap: normal;
+		text-wrap: balance;
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.link > time {
+		transition: padding-inline-start var(--pakki-dur-base) var(--pakki-ease-out);
+	}
+
+	.relative,
+	.absolute {
+		transition: opacity var(--pakki-dur-fast) ease, translate var(--pakki-dur-base) var(--pakki-ease-out);
+	}
+}

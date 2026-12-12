@@ -3,11 +3,15 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { versatileLang } from '@@/js/intl-const.js';
 import { maybeMakeRelative } from '@@/js/url.js';
+import { handleExternalLinkClick } from '@/overlays/PakkiExternalLink.js';
+import { resolveExternalLink } from '@/runtime/external-link.js';
+import { sanitizeNavigationUrl } from '../runtime/safe-url.js';
 import { pakkiApi } from '../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { isPakkiMobile } from '../core/viewport.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { resolveMfmLocalHost, resolveMfmLocalUrl, usePakkiMfmContext } from '../mfm/mfm-context.js';
 import { PakkiModalWindow } from '../overlays/PakkiModalWindow.js';
@@ -34,6 +38,23 @@ const ALLOWED_PLAYER_PERMISSIONS = new Set([
 	'web-share',
 ]);
 
+const PAKKI_PLAYER_IFRAME_SANDBOX = 'allow-popups allow-popups-to-escape-sandbox allow-scripts allow-storage-access-by-user-activation allow-same-origin';
+
+function resolveSafePlayerSrc(
+	playerUrl: string | null | undefined,
+	opts: { parentHost?: string; autoplay?: boolean },
+): string | null {
+	if (!playerUrl) return null;
+	const safeInput = sanitizeNavigationUrl(playerUrl);
+	if (!safeInput) return null;
+	try {
+		const transformed = transformPakkiPlayerUrl(safeInput, opts);
+		return sanitizeNavigationUrl(transformed);
+	} catch {
+		return null;
+	}
+}
+
 const urlPreviewCache = new Map<string, PakkiUrlPreviewSummary | null>();
 
 export function clearPakkiUrlPreviewCacheForTest(): void {
@@ -49,9 +70,13 @@ export type PakkiUrlPreviewProps = {
 	renderNoteSimple?: PakkiNoteSimpleRenderer;
 };
 
-export function PakkiUrlPreview({
+export function PakkiUrlPreview(props: PakkiUrlPreviewProps) {
+	// A recycled card must not carry a previous URL's playback consent.
+	return h(UrlPreviewContent, { ...props, key: props.url });
+}
+
+function UrlPreviewContent({
 	url,
-	detail = false,
 	compact = false,
 	showActions = true,
 	initialSummary,
@@ -66,48 +91,55 @@ export function PakkiUrlPreview({
 	const localHost = noteCtx?.localHost ?? resolveMfmLocalHost(mfmCtx);
 	const maybeRelativeUrl = maybeMakeRelative(url, localUrl);
 	const self = maybeRelativeUrl !== url && maybeRelativeUrl !== '';
-	const isMobile = snapshot
-		? snapshot.viewport === 'mobile'
-		: (typeof window !== 'undefined' && window.innerWidth <= 500);
+	const isMobile = isPakkiMobile(snapshot?.viewport);
 	const darkMode = snapshot?.darkMode ?? false;
 
 	const { requestUrl, tweetId } = useMemo(() => {
 		const baseHref = typeof window !== 'undefined' ? window.location.href : 'https://localhost/';
-		const parsed = new URL(url, baseHref);
-		if (!['http:', 'https:'].includes(parsed.protocol)) {
-			throw new Error('invalid url');
+		const safeInput = sanitizeNavigationUrl(url, typeof window !== 'undefined' ? window.location.origin : undefined);
+		if (!safeInput) {
+			return { requestUrl: null as URL | null, tweetId: null as string | null };
 		}
-		let foundTweetId: string | null = null;
-		if (
-			parsed.hostname === 'twitter.com'
-			|| parsed.hostname === 'mobile.twitter.com'
-			|| parsed.hostname === 'x.com'
-			|| parsed.hostname === 'mobile.x.com'
-		) {
-			const match = parsed.pathname.match(/^\/.+\/status(?:es)?\/(\d+)/);
-			if (match) foundTweetId = match[1] ?? null;
+		try {
+			const parsed = new URL(safeInput, baseHref);
+			if (!['http:', 'https:'].includes(parsed.protocol)) {
+				return { requestUrl: null as URL | null, tweetId: null as string | null };
+			}
+			let foundTweetId: string | null = null;
+			if (
+				parsed.hostname === 'twitter.com'
+				|| parsed.hostname === 'mobile.twitter.com'
+				|| parsed.hostname === 'x.com'
+				|| parsed.hostname === 'mobile.x.com'
+			) {
+				const match = parsed.pathname.match(/^\/.+\/status(?:es)?\/(\d+)/);
+				if (match) foundTweetId = match[1] ?? null;
+			}
+			if (parsed.hostname === 'music.youtube.com' && /^\/(?:watch|channel)/.test(parsed.pathname)) {
+				parsed.hostname = 'www.youtube.com';
+			}
+			parsed.hash = '';
+			return { requestUrl: parsed, tweetId: foundTweetId };
+		} catch {
+			return { requestUrl: null as URL | null, tweetId: null as string | null };
 		}
-		if (parsed.hostname === 'music.youtube.com' && /^\/(?:watch|channel)/.test(parsed.pathname)) {
-			parsed.hostname = 'www.youtube.com';
-		}
-		parsed.hash = '';
-		return { requestUrl: parsed, tweetId: foundTweetId };
 	}, [url]);
 
-	const cacheKey = `${requestUrl.href}|${noteCtx?.lang ?? versatileLang}`;
+	const requestHref = requestUrl?.href ?? null;
+	const requestHost = requestUrl?.host ?? '';
+	const cacheKey = requestHref ? `${requestHref}|${noteCtx?.lang ?? versatileLang}` : '';
 	const hasInitial = initialSummary !== undefined;
-	const cachedHit = hasInitial ? initialSummary : urlPreviewCache.get(cacheKey);
+	const cachedHit = hasInitial ? initialSummary : (cacheKey ? urlPreviewCache.get(cacheKey) : undefined);
 
-	const [fetching, setFetching] = useState(() => !hasInitial && !urlPreviewCache.has(cacheKey));
-	const [unknownUrl, setUnknownUrl] = useState(() => (
+	const [fetching, setFetching] = useState(() => Boolean(requestHref) && !hasInitial && !urlPreviewCache.has(cacheKey));
+	const [unknownUrl, setUnknownUrl] = useState(() => !requestHref || (
 		hasInitial
 			? (initialSummary == null || initialSummary.url == null)
 			: urlPreviewCache.has(cacheKey) && (cachedHit == null || cachedHit.url == null)
 	));
 	const [summary, setSummary] = useState<PakkiUrlPreviewSummary | null>(() => cachedHit ?? null);
-	const [playerEnabled, setPlayerEnabled] = useState(false);
-	const [tweetExpanded, setTweetExpanded] = useState(() => Boolean(detail && (!cachedHit || !cachedHit.sensitive)));
-	const tweetExpandedByUserRef = useRef(false);
+	const [activePlayerUrl, setActivePlayerUrl] = useState<string | null>(null);
+	const [tweetExpanded, setTweetExpanded] = useState(false);
 	const [tweetHeight, setTweetHeight] = useState(150);
 	const [apExpanded, setApExpanded] = useState(false);
 	const [apNote, setApNote] = useState<Misskey.entities.Note | null>(null);
@@ -115,6 +147,13 @@ export function PakkiUrlPreview({
 	const embedId = useId().replace(/\W+/g, '');
 
 	useEffect(() => {
+		if (!requestHref) {
+			setSummary(null);
+			setFetching(false);
+			setUnknownUrl(true);
+			return undefined;
+		}
+
 		if (initialSummary !== undefined) {
 			setSummary(initialSummary);
 			setFetching(false);
@@ -136,12 +175,12 @@ export function PakkiUrlPreview({
 
 		const loadPreview = async (): Promise<PakkiUrlPreviewSummary | null> => {
 			if (noteCtx?.fetchUrlPreview) {
-				return await noteCtx.fetchUrlPreview(requestUrl.href, noteCtx.lang ?? versatileLang);
+				return await noteCtx.fetchUrlPreview(requestHref, noteCtx.lang ?? versatileLang);
 			}
 			if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
 				return null;
 			}
-			const res = await window.fetch(`/url?url=${encodeURIComponent(requestUrl.href)}&lang=${encodeURIComponent(noteCtx?.lang ?? versatileLang)}`);
+			const res = await window.fetch(`/url?url=${encodeURIComponent(requestHref)}&lang=${encodeURIComponent(noteCtx?.lang ?? versatileLang)}`);
 			if (!res.ok) return null;
 			return (await res.json()) as PakkiUrlPreviewSummary | null;
 		};
@@ -155,26 +194,19 @@ export function PakkiUrlPreview({
 				if (!info || info.url == null) {
 					setSummary(null);
 					setUnknownUrl(true);
-					if (detail && !tweetExpandedByUserRef.current) setTweetExpanded(true);
 					return;
 				}
 				setSummary(info);
 				setUnknownUrl(false);
-				if (!info.sensitive) {
-					if (detail && !tweetExpandedByUserRef.current) setTweetExpanded(true);
-					if (showActions && noteCtx?.expandUrlPreviewAutomatically) {
-						setPlayerEnabled(true);
-					}
-				}
 			});
 
 		return () => {
 			cancelled = true;
 		};
-	}, [cacheKey, detail, initialSummary, noteCtx, requestUrl.href, showActions]);
+	}, [cacheKey, initialSummary, noteCtx, requestHref]);
 
 	useEffect(() => {
-		if (typeof window === 'undefined') return undefined;
+		if (!tweetExpanded || typeof window === 'undefined') return undefined;
 		const adjustTweetHeight = (message: MessageEvent) => {
 			if (message.origin !== 'https://platform.twitter.com') return;
 			const data = message.data as { 'twttr.embed'?: { method?: string; id?: string; params?: Array<{ height?: number }> } } | null;
@@ -186,7 +218,7 @@ export function PakkiUrlPreview({
 		};
 		window.addEventListener('message', adjustTweetHeight);
 		return () => window.removeEventListener('message', adjustTweetHeight);
-	}, [embedId]);
+	}, [embedId, tweetExpanded]);
 
 	const title = summary?.title ?? null;
 	const description = summary?.description ?? null;
@@ -198,13 +230,13 @@ export function PakkiUrlPreview({
 
 	const canExpandApNote = useMemo(() => {
 		const apUrl = summary?.activityPub;
-		if (noteCtx?.currentUser == null || apUrl == null) return false;
+		if (!requestHost || noteCtx?.currentUser == null || apUrl == null) return false;
 		try {
-			return new URL(apUrl).host === requestUrl.host;
+			return new URL(apUrl).host === requestHost;
 		} catch {
 			return false;
 		}
-	}, [noteCtx?.currentUser, requestUrl.host, summary?.activityPub]);
+	}, [noteCtx?.currentUser, requestHost, summary?.activityPub]);
 
 	const handleExpandApNote = useCallback(async () => {
 		const apUrl = summary?.activityPub;
@@ -240,12 +272,11 @@ export function PakkiUrlPreview({
 			return;
 		}
 		if (!summary.player.url) return;
-		const validPlayerUrl = summary.player.url.startsWith('http://') || summary.player.url.startsWith('https://');
-		if (!validPlayerUrl) return;
-		const playerSrc = transformPakkiPlayerUrl(summary.player.url, {
+		const playerSrc = resolveSafePlayerSrc(summary.player.url, {
 			parentHost: localHost,
 			autoplay: noteCtx?.autoplayEmbededPlayerOfUrlPreview,
 		});
+		if (!playerSrc) return;
 		const allowValue = summary.player.allow == null
 			? 'autoplay;encrypted-media;fullscreen'
 			: summary.player.allow.filter((x) => ALLOWED_PLAYER_PERMISSIONS.has(x)).join(';');
@@ -264,6 +295,7 @@ export function PakkiUrlPreview({
 		},
 		h('div', { className: styles.playerWindowBody },
 			h('iframe', {
+				sandbox: PAKKI_PLAYER_IFRAME_SANDBOX,
 				src: playerSrc,
 				allow: allowValue,
 				allowFullScreen: true,
@@ -273,32 +305,31 @@ export function PakkiUrlPreview({
 		));
 	}, [localHost, noteCtx, summary]);
 
-	const toggleTweetExpanded = useCallback((expanded: boolean) => {
-		tweetExpandedByUserRef.current = true;
-		setTweetExpanded(expanded);
-	}, []);
+	if (!requestUrl) {
+		return null;
+	}
 
-	if (player.url && playerEnabled) {
+	if (showActions && player.url && activePlayerUrl === player.url) {
 		const paddingTop = player.width
 			? `${((player.height || 0) / player.width) * 100}% 0 0`
 			: `${player.height || 0}px 0 0`;
-		const validPlayerUrl = player.url.startsWith('http://') || player.url.startsWith('https://');
+		const playerSrc = resolveSafePlayerSrc(player.url, {
+			parentHost: localHost,
+			autoplay: noteCtx?.autoplayEmbededPlayerOfUrlPreview,
+		});
 		const allowValue = player.allow == null
 			? 'autoplay;encrypted-media;fullscreen'
 			: player.allow.filter((x) => ALLOWED_PLAYER_PERMISSIONS.has(x)).join(';');
 
 		return h(Fragment, null,
 			h('div', { className: styles.player, style: { padding: paddingTop } },
-				validPlayerUrl
+				playerSrc
 					? h('iframe', {
-						sandbox: 'allow-popups allow-popups-to-escape-sandbox allow-scripts allow-storage-access-by-user-activation allow-same-origin',
+						sandbox: PAKKI_PLAYER_IFRAME_SANDBOX,
 						scrolling: 'no',
 						allow: allowValue,
 						className: styles.playerIframe,
-						src: transformPakkiPlayerUrl(player.url, {
-							parentHost: localHost,
-							autoplay: noteCtx?.autoplayEmbededPlayerOfUrlPreview,
-						}),
+						src: playerSrc,
 						style: { border: 0 },
 					})
 					: h('span', null, 'invalid url'),
@@ -309,14 +340,14 @@ export function PakkiUrlPreview({
 					inline: true,
 					onClick: (ev) => {
 						ev.stopPropagation();
-						setPlayerEnabled(false);
+						setActivePlayerUrl(null);
 					},
 				}, h('i', { className: 'ti ti-x' }), ' ', pakkiI18n.ts.disablePlayer),
 			),
 		);
 	}
 
-	if (tweetId && tweetExpanded) {
+	if (showActions && tweetId && tweetExpanded) {
 		return h(Fragment, null,
 			h('div', null,
 				h('iframe', {
@@ -333,7 +364,7 @@ export function PakkiUrlPreview({
 					inline: true,
 					onClick: (ev) => {
 						ev.stopPropagation();
-						toggleTweetExpanded(false);
+						setTweetExpanded(false);
 					},
 				}, h('i', { className: 'ti ti-x' }), ' ', pakkiI18n.ts.close),
 			),
@@ -359,6 +390,8 @@ export function PakkiUrlPreview({
 
 	const dataSaverThumbnail = noteCtx?.dataSaverUrlPreviewThumbnail ?? false;
 	const href = self ? maybeRelativeUrl : url;
+	const external = self ? null : resolveExternalLink(url, localUrl);
+	const siteLabel = external ? (sitename?.toLowerCase() === external.host ? null : sitename) : sitename ?? requestHost;
 
 	return h('div', { className: styles.root },
 		h('a', {
@@ -368,6 +401,7 @@ export function PakkiUrlPreview({
 			target: self ? undefined : '_blank',
 			title: url,
 			onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => {
+				if (external) handleExternalLinkClick(ev);
 				ev.stopPropagation();
 				if (self && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey && ev.button === 0) {
 					ev.preventDefault();
@@ -398,13 +432,15 @@ export function PakkiUrlPreview({
 					: description
 						? h('p', { className: styles.text, title: description }, description.length > 85 ? `${description.slice(0, 85)}…` : description)
 						: null,
-			h('footer', { className: styles.footer },
+			h('footer', { className: cx(styles.footer, external && styles.externalFooter) },
 				icon && h('img', { className: styles.siteIcon, src: icon, alt: '' }),
-				unknownUrl
-					? h('p', { className: styles.siteName }, requestUrl.host)
-					: fetching
-						? h('p', { className: styles.siteName }, h(PakkiEllipsis))
-						: h('p', { className: styles.siteName, title: sitename ?? requestUrl.host }, sitename ?? requestUrl.host),
+				external && h('span', { className: styles.domain, title: external.host },
+					h('bdi', { className: '_pakkiExternalLink', dir: 'ltr' }, external.host),
+					h('i', { className: 'ti ti-external-link', 'aria-hidden': true }),
+				),
+				siteLabel && h('p', { className: styles.siteName, title: siteLabel },
+					fetching ? h(PakkiEllipsis) : siteLabel,
+				),
 			),
 		),
 		),
@@ -415,18 +451,18 @@ export function PakkiUrlPreview({
 					inline: true,
 					onClick: (ev) => {
 						ev.stopPropagation();
-						toggleTweetExpanded(true);
+						setTweetExpanded(true);
 					},
 				}, h('i', { className: 'ti ti-brand-x' }), ' ', pakkiI18n.ts.expandTweet),
 			),
-			!playerEnabled && player.url
+			player.url
 				? h('div', { key: 'player', className: styles.action },
 					h(PakkiButton, {
 						small: true,
 						inline: true,
 						onClick: (ev) => {
 							ev.stopPropagation();
-							setPlayerEnabled(true);
+							setActivePlayerUrl(player.url);
 						},
 					}, h('i', { className: 'ti ti-player-play' }), ' ', pakkiI18n.ts.enablePlayer),
 					!isMobile && summary && h(PakkiButton, {

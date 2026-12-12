@@ -5,6 +5,7 @@
 
 import { pakkiI18n } from '../core/runtime.js';
 import { cx, h } from '../shell/h.js';
+import { PakkiAttachmentButton } from './PakkiAttachmentButton.js';
 import { PakkiPostFormTextCounter } from './PakkiPostFormTextCounter.js';
 import styles from './pakki-post-form.module.scss';
 import type { PakkiPostFormPluginAction } from './composer-context.js';
@@ -24,7 +25,7 @@ export type PakkiPostFormToolbarProps = {
 	showTextManageButton: boolean;
 	isUndoAvailable: boolean;
 	onChooseFileFromPc: () => void;
-	onChooseFileFromDrive: () => void;
+	onChooseFileFromDrive: () => Promise<void>;
 	onTogglePoll: () => void;
 	onToggleCw: () => void;
 	onToggleHashtags: () => void;
@@ -65,20 +66,11 @@ export function PakkiPostFormToolbar(props: PakkiPostFormToolbarProps) {
 
 	return h('footer', { ref: footerElRef, className: styles.footer },
 		h('div', { className: styles.footerLeft },
-			h('button', {
-				type: 'button',
+			h(PakkiAttachmentButton, {
 				className: cx('_button', styles.footerButton),
-				title: `${pakkiI18n.ts.attachFile} (${pakkiI18n.ts.upload})`,
-				'aria-label': `${pakkiI18n.ts.attachFile} (${pakkiI18n.ts.upload})`,
-				onClick: onChooseFileFromPc,
-			}, h('i', { className: 'ti ti-photo-plus' })),
-			h('button', {
-				type: 'button',
-				className: cx('_button', styles.footerButton),
-				title: `${pakkiI18n.ts.attachFile} (${pakkiI18n.ts.fromDrive})`,
-				'aria-label': `${pakkiI18n.ts.attachFile} (${pakkiI18n.ts.fromDrive})`,
-				onClick: onChooseFileFromDrive,
-			}, h('i', { className: 'ti ti-cloud-download' })),
+				onUpload: onChooseFileFromPc,
+				onPickDrive: onChooseFileFromDrive,
+			}),
 			h('button', {
 				type: 'button',
 				className: cx('_button', styles.footerButton, hasPoll && styles.footerButtonActive),

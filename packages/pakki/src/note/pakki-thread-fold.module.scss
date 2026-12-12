@@ -145,6 +145,7 @@
 }
 
 .morphAvatarItem {
+	corner-shape: var(--pakki-corner);
 	display: none;
 	position: absolute;
 	left: 0;
@@ -162,6 +163,7 @@
 }
 
 .morphAvatarImg {
+	corner-shape: inherit;
 	position: relative;
 	display: none;
 	width: 100%;

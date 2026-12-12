@@ -231,7 +231,7 @@
 		document.documentElement.dataset.ui = 'pakki';
 		document.documentElement.dataset.colorScheme = bootPalette.colorScheme;
 		document.documentElement.dataset.pakkiContrast = bootPalette.contrast;
-		if (cachedPakki && (cachedPakki.font === 'serif' || cachedPakki.font === 'sans' || cachedPakki.font === 'system')) {
+		if (cachedPakki && (cachedPakki.font === 'rcmd' || cachedPakki.font === 'serif' || cachedPakki.font === 'sans' || cachedPakki.font === 'system')) {
 			document.documentElement.dataset.pakkiFont = cachedPakki.font;
 		}
 		document.documentElement.style.setProperty('color-scheme', bootPalette.colorScheme);

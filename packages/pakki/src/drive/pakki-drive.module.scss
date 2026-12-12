@@ -132,10 +132,6 @@
 	}
 }
 
-.tipContainer:not(:empty) {
-	padding: 16px 32px;
-}
-
 .folders,
 .files {
 	display: grid;
@@ -145,10 +141,6 @@
 }
 
 @container (max-width: 600px) {
-	.tipContainer:not(:empty) {
-		padding: 16px;
-	}
-
 	.folders,
 	.files {
 		padding: 16px;
@@ -215,7 +207,7 @@
 			bottom: -4px;
 			left: -4px;
 			border: 2px dashed var(--MI_THEME-focus);
-			border-radius: 4px;
+			border-radius: var(--pakki-radius-sm);
 			corner-shape: var(--pakki-corner);
 		}
 	}
@@ -243,7 +235,7 @@
 		height: 18px;
 		background: #fff;
 		border: solid 2px var(--MI_THEME-divider);
-		border-radius: 4px;
+		border-radius: var(--pakki-radius-xxs);
 		corner-shape: var(--pakki-corner);
 		box-sizing: border-box;
 
@@ -287,7 +279,7 @@
 	position: relative;
 	padding: 8px 0 0 0;
 	min-height: 180px;
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-md);
 	corner-shape: var(--pakki-corner);
 	cursor: pointer;
 
@@ -395,7 +387,7 @@
 		height: 18px;
 		background: #fff;
 		border: solid 2px var(--MI_THEME-divider);
-		border-radius: 4px;
+		border-radius: var(--pakki-radius-xxs);
 		corner-shape: var(--pakki-corner);
 		box-sizing: border-box;
 

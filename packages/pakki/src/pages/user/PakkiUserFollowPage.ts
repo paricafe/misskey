@@ -203,6 +203,7 @@ function PakkiUserFollowPageInner({
 		if (cards.length === 0) {
 			return h(PakkiResult, {
 				type: 'empty',
+				emptyIcon: 'people',
 				text: pakkiI18n.ts.noUsers,
 			});
 		}

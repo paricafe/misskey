@@ -11,8 +11,8 @@ import { pakkiPlayRippleEffect } from '../emoji/emoji-picker-controller.js';
 import { pakkiActions, pakkiAlert, pakkiConfirm } from '../overlays/PakkiOverlayHost.js';
 import { recordPakkiHashtagHistory } from './autocomplete.js';
 import { extractPostFormMentions, isAnnoyingMfmText } from './composer-context.js';
-import type { PakkiUploaderController } from '../drive/drive-types.js';
-import type { PakkiNoteVisibility, PakkiReactionAcceptance } from '../core/types.js';
+import type { PakkiUploadItem, PakkiUploaderController } from '../drive/drive-types.js';
+import type { PakkiComposeDraft, PakkiNoteVisibility } from '../core/types.js';
 import type * as Misskey from 'misskey-js';
 import type {
 	ClipboardEvent as ReactClipboardEvent,
@@ -28,25 +28,7 @@ import type {
 } from './composer-context.js';
 import type { PakkiPollEditorValue } from './PakkiPollEditor.js';
 
-export type PakkiPostFormLiveState = {
-	text: string;
-	cw: string | null;
-	useCw: boolean;
-	visibility: PakkiNoteVisibility;
-	localOnly: boolean;
-	files: Misskey.entities.DriveFile[];
-	poll: PakkiPollEditorValue | null;
-	visibleUsers: Misskey.entities.UserLite[];
-	quoteId: string | null;
-	reactionAcceptance: PakkiReactionAcceptance;
-	scheduledAt: number | null;
-	hashtags: string;
-	withHashtags: boolean;
-	replyTargetNote: Misskey.entities.Note | null;
-	renoteTargetNote: Misskey.entities.Note | null;
-	targetChannel: PakkiPostFormChannel | null;
-	serverDraftId: string | null;
-	postAccount: PakkiPostFormAccount | null;
+export type PakkiPostFormLiveState = PakkiComposeDraft & {
 	canPost: boolean;
 	draftKey: string;
 };
@@ -54,6 +36,30 @@ export type PakkiPostFormLiveState = {
 export function formatPastedFileTimestamp(date: Date, num: number): string {
 	const pad = (n: number) => String(n).padStart(2, '0');
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())} [${num}]`;
+}
+
+function callPostFormApi<T>(
+	endpoint: string,
+	params: Record<string, unknown>,
+	tokenOverride?: string | null,
+): Promise<T> {
+	return tokenOverride
+		? pakkiApi<T>(endpoint, params, undefined, tokenOverride)
+		: pakkiApi<T>(endpoint, params);
+}
+
+function mergeUploadedFiles(
+	stateFiles: readonly Misskey.entities.DriveFile[],
+	liveItems: readonly PakkiUploadItem[],
+): Misskey.entities.DriveFile[] {
+	const existingIds = new Set(stateFiles.map((f) => f.id));
+	const files = [...stateFiles];
+	for (const { uploaded } of liveItems) {
+		if (uploaded == null || existingIds.has(uploaded.id)) continue;
+		existingIds.add(uploaded.id);
+		files.push(uploaded);
+	}
+	return files;
 }
 
 export async function savePostFormServerDraft(
@@ -64,7 +70,7 @@ export async function savePostFormServerDraft(
 	} = {},
 ): Promise<void> {
 	const endpoint = state.serverDraftId == null ? 'notes/drafts/create' : 'notes/drafts/update';
-	const res = await pakkiApi<Misskey.entities.NotesDraftsCreateResponse | Misskey.entities.NotesDraftsUpdateResponse>(endpoint, {
+	const res = await callPostFormApi<Misskey.entities.NotesDraftsCreateResponse | Misskey.entities.NotesDraftsUpdateResponse>(endpoint, {
 		...(state.serverDraftId == null ? {} : { draftId: state.serverDraftId }),
 		text: state.text,
 		cw: state.useCw ? state.cw || null : null,
@@ -80,7 +86,7 @@ export async function savePostFormServerDraft(
 		reactionAcceptance: state.reactionAcceptance,
 		scheduledAt: state.scheduledAt,
 		isActuallyScheduled: opts.isActuallyScheduled ?? false,
-	}, undefined, state.postAccount?.token);
+	}, state.postAccount?.token);
 	const draft = 'createdDraft' in res ? res.createdDraft : res.updatedDraft;
 	opts.onCreatedId?.(draft.id);
 }
@@ -137,9 +143,11 @@ export async function executePostFormSubmit(params: {
 		pakkiPlayRippleEffect(x, y);
 	}
 
+	const getLiveUploadItems = () => (uploader.getItems ? uploader.getItems() : uploader.items);
+
 	const uploadPendingFiles = async (): Promise<boolean> => {
 		await uploader.upload();
-		return !uploader.items.some((i) => i.uploaded == null);
+		return !getLiveUploadItems().some((i) => i.uploaded == null);
 	};
 
 	if (mock) return;
@@ -147,12 +155,9 @@ export async function executePostFormSubmit(params: {
 	if (s.scheduledAt != null) {
 		setPosting(true);
 		try {
-			if (uploader.items.some((x) => x.uploaded == null) && !await uploadPendingFiles()) return;
+			if (getLiveUploadItems().some((x) => x.uploaded == null) && !await uploadPendingFiles()) return;
 			const latestScheduled = getLatestState();
-			const files = [...latestScheduled.files];
-			for (const { uploaded } of uploader.items) {
-				if (uploaded && !files.some(file => file.id === uploaded.id)) files.push(uploaded);
-			}
+			const files = mergeUploadedFiles(latestScheduled.files, getLiveUploadItems());
 			await savePostFormServerDraft({ ...latestScheduled, files }, { isActuallyScheduled: true });
 		} catch (err) {
 			await showPostFormError(err);
@@ -190,15 +195,16 @@ export async function executePostFormSubmit(params: {
 		}
 	}
 
-	if (uploader.items.some((x) => x.uploaded == null)) {
+	if (getLiveUploadItems().some((x) => x.uploaded == null)) {
 		const ok = await uploadPendingFiles();
 		if (!ok) return;
 	}
 
 	const latestAfterUpload = getLatestState();
+	const mergedFiles = mergeUploadedFiles(latestAfterUpload.files, getLiveUploadItems());
 	let postData: Record<string, unknown> = {
 		text: latestAfterUpload.text === '' ? null : latestAfterUpload.text,
-		fileIds: latestAfterUpload.files.length > 0 ? latestAfterUpload.files.map((f) => f.id) : undefined,
+		fileIds: mergedFiles.length > 0 ? mergedFiles.map((f) => f.id) : undefined,
 		replyId: latestAfterUpload.replyTargetNote ? latestAfterUpload.replyTargetNote.id : undefined,
 		renoteId: latestAfterUpload.renoteTargetNote
 			? latestAfterUpload.renoteTargetNote.id
@@ -248,13 +254,13 @@ export async function executePostFormSubmit(params: {
 	setPosting(true);
 	try {
 		const res = updateMode
-			? await pakkiApi<{ updatedNote: Misskey.entities.Note }>('notes/update', {
+			? await callPostFormApi<{ updatedNote: Misskey.entities.Note }>('notes/update', {
 				noteId: initialNote!.id,
 				text: postData.text,
 				cw: postData.cw,
 				fileIds: (postData.fileIds as string[] | undefined) ?? [],
-			}, undefined, latestAfterUpload.postAccount?.token)
-			: await pakkiApi<{ createdNote: Misskey.entities.Note }>('notes/create', postData, undefined, latestAfterUpload.postAccount?.token);
+			}, latestAfterUpload.postAccount?.token)
+			: await callPostFormApi<{ createdNote: Misskey.entities.Note }>('notes/create', postData, latestAfterUpload.postAccount?.token);
 
 		if (freezeAfterPosted) {
 			setPosted(true);
@@ -283,7 +289,7 @@ export async function executePostFormSubmit(params: {
 		setPostAccount(null);
 
 		if (!updateMode && latestAfterUpload.serverDraftId != null) {
-			void pakkiApi('notes/drafts/delete', { draftId: latestAfterUpload.serverDraftId }, undefined, latestAfterUpload.postAccount?.token).catch(showPostFormError);
+			void callPostFormApi('notes/drafts/delete', { draftId: latestAfterUpload.serverDraftId }, latestAfterUpload.postAccount?.token).catch(showPostFormError);
 		}
 		onPosted?.(resultingNote);
 	} catch (err) {
@@ -484,17 +490,6 @@ export function resolveInitialPostFormPoll(initialNote?: PakkiPostFormProps['ini
 		expiresAt: initialNote.poll.expiresAt ? new Date(initialNote.poll.expiresAt).getTime() : null,
 		expiredAfter: null,
 	};
-}
-
-export function buildPostFormTourSteps(): { title: string; description: string }[] {
-	return [
-		{ title: pakkiI18n.ts._postForm._howToUse.content_title, description: pakkiI18n.ts._postForm._howToUse.content_description },
-		{ title: pakkiI18n.ts._postForm._howToUse.toolbar_title, description: pakkiI18n.ts._postForm._howToUse.toolbar_description },
-		{ title: pakkiI18n.ts._postForm._howToUse.account_title, description: pakkiI18n.ts._postForm._howToUse.account_description },
-		{ title: pakkiI18n.ts._postForm._howToUse.visibility_title, description: pakkiI18n.ts._postForm._howToUse.visibility_description },
-		{ title: pakkiI18n.ts._postForm._howToUse.menu_title, description: pakkiI18n.ts._postForm._howToUse.menu_description },
-		{ title: pakkiI18n.ts._postForm._howToUse.submit_title, description: pakkiI18n.ts._postForm._howToUse.submit_description },
-	];
 }
 
 export function computePostFormCanPost(params: {

@@ -7,7 +7,7 @@
 	width: 100%;
 	overflow: auto;
 	border: 1px solid var(--MI_THEME-divider);
-	border-radius: 10px;
+	border-radius: var(--pakki-radius-md);
 	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-panel);
 }
@@ -79,7 +79,7 @@
 	width: 100%;
 	min-width: 80px;
 	padding: 4px 6px;
-	border-radius: 6px;
+	border-radius: var(--pakki-radius-xs);
 	corner-shape: var(--pakki-corner);
 	border: 1px solid var(--MI_THEME-divider);
 	background: var(--MI_THEME-bg);
@@ -99,7 +99,7 @@
 	width: 100%;
 	text-align: left;
 	padding: 4px 6px;
-	border-radius: 6px;
+	border-radius: var(--pakki-radius-xs);
 	corner-shape: var(--pakki-corner);
 	border: 1px solid transparent;
 	background: transparent;

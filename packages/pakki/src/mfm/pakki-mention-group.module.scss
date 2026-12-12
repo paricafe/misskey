@@ -26,7 +26,7 @@
 	vertical-align: middle;
 	cursor: pointer;
 	user-select: none;
-	transition: background-color var(--pakki-dur-fast, 140ms) var(--pakki-ease-out, ease-out), border-color var(--pakki-dur-fast, 140ms) var(--pakki-ease-out, ease-out), transform var(--pakki-dur-press, 110ms) var(--pakki-ease-press, ease-out);
+	transition: background-color var(--pakki-dur-fast, 140ms) var(--pakki-ease-out, ease-out), border-color var(--pakki-dur-fast, 140ms) var(--pakki-ease-out, ease-out);
 
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
@@ -35,7 +35,7 @@
 	}
 
 	&:active {
-		transform: scale(var(--pakki-press-scale-sm, 0.94));
+		background: var(--mention-pill-bg-hover);
 	}
 }
 
@@ -78,14 +78,16 @@
 	--mention-popover-border: rgba(59, 130, 246, 0.24);
 	--mention-popover-at: #2b6cb0;
 	--morph-surface: 0;
+	--morph-inset: 6px;
+	--morph-inner-radius: calc(var(--pakki-radius-lg, 20px) - var(--morph-inset));
 
 	position: fixed;
 	left: 0;
 	top: 0;
 	box-sizing: border-box;
 	transform-origin: 0 0;
-	border-radius: 24px;
-	corner-shape: round;
+	border-radius: var(--pakki-radius-lg, 20px);
+	corner-shape: var(--pakki-corner, round);
 	background: transparent;
 
 	&[data-morph-state='opening'],
@@ -110,6 +112,14 @@
 		.rowHandle {
 			will-change: transform, opacity;
 		}
+	}
+
+	&[data-morph-state='opening'] .clipFrame {
+		pointer-events: auto;
+	}
+
+	&[data-morph-state='opening'] .popoverInner {
+		pointer-events: none;
 	}
 
 	&[data-morph-state='measuring'] {
@@ -155,8 +165,8 @@
 	z-index: 2;
 	box-sizing: border-box;
 	contain: layout style;
-	border-radius: 24px;
-	corner-shape: round;
+	border-radius: inherit;
+	corner-shape: inherit;
 	background: transparent;
 	border: 1px solid var(--mention-popover-border);
 	box-shadow: 0 12px 32px rgb(15 23 42 / calc(0.16 * var(--morph-surface, 0)));
@@ -184,10 +194,10 @@
 	position: relative;
 	z-index: 1;
 	width: max-content;
-	min-width: 210px;
-	max-width: min(360px, calc(100vw - 24px));
+	min-width: min(210px, calc(100vw - 16px));
+	max-width: min(360px, calc(100vw - 16px));
 	max-height: min(320px, calc(100dvh - 24px));
-	padding: 6px;
+	padding: var(--morph-inset);
 	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
@@ -205,8 +215,8 @@
 	align-items: center;
 	gap: 8px;
 	padding: 6px 12px;
-	border-radius: 18px;
-	corner-shape: round;
+	border-radius: var(--morph-inner-radius);
+	corner-shape: var(--pakki-corner, round);
 	color: var(--MI_THEME-fg);
 	text-decoration: none;
 	font-size: 13.5px;
@@ -235,6 +245,9 @@
 	position: relative;
 	width: 22px;
 	height: 22px;
+	box-sizing: border-box;
+	border: 1.5px solid var(--MI_THEME-panel);
+	background: var(--MI_THEME-panel);
 	border-radius: var(--pakki-radius-avatar, 26%);
 	corner-shape: var(--pakki-corner, round);
 	object-fit: cover;

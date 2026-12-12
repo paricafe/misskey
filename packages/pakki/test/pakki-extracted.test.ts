@@ -34,6 +34,7 @@ import {
 	shouldOpenPakkiDrawerOnRelease,
 	shouldUseWideLayout,
 } from '../src/index.js';
+import { resolveViewportMode } from '../src/core/viewport.js';
 import { createTestPakkiI18n } from './test-i18n.js';
 import type * as Misskey from 'misskey-js';
 import type { Root } from 'react-dom/client';
@@ -225,6 +226,23 @@ describe('packages/pakki standalone extraction', () => {
 		expect(bootCache.colorScheme).toBe('dark');
 		expect(bootCache.contrast).toBe('medium');
 		expect(bootCache.bg).toBe('#0c0c0e');
+	});
+
+	test('shares the shell breakpoints and keeps the mobile drawer in landscape', () => {
+		expect([719, 720, 1199, 1200].map(width => classifyViewport(width, false))).toEqual(['mobile', 'compact', 'compact', 'desktop']);
+		try {
+			vi.stubGlobal('screen', { width: 844, height: 390 });
+			vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }));
+			expect(resolveViewportMode(844)).toBe('mobile');
+			expect(resolvePakkiDrawerWidth(844)).toBe(296);
+			vi.stubGlobal('screen', { width: 1024, height: 768 });
+			expect(resolveViewportMode(1024)).toBe('compact');
+			vi.stubGlobal('matchMedia', () => ({ matches: false }));
+			vi.stubGlobal('screen', { width: 844, height: 390 });
+			expect(resolveViewportMode(844)).toBe('compact');
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 
 	test('layout-rules and pakki-copy work without Vue', () => {
@@ -545,5 +563,38 @@ describe('packages/pakki standalone extraction', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	test('buildTimelineThreadEntries preserves multi-root sibling branches and absorbed 2-hop ancestors', () => {
+		setPakkiThreadConversationLookup(null);
+
+		// Multi-root cluster sharing an unavailable rootId should keep both branches
+		const p1 = makeNote('p1', 'u1', '2026-01-01T00:01:00.000Z', { replyId: 'missing-root' });
+		const p2 = makeNote('p2', 'u2', '2026-01-01T00:02:00.000Z', { replyId: 'missing-root' });
+		const leaf1 = makeNote('l1', 'u1', '2026-01-01T00:03:00.000Z', { replyId: 'p1', reply: p1 });
+		const leaf2 = makeNote('l2', 'u2', '2026-01-01T00:04:00.000Z', { replyId: 'p2', reply: p2 });
+
+		const collectNodeIds = (node: ReturnType<typeof buildTimelineThreadEntries>[number]['threadTree']): string[] => {
+			if (!node) return [];
+			return [node.note.id, ...node.children.flatMap((c) => collectNodeIds(c))];
+		};
+
+		const multiRootEntries = buildTimelineThreadEntries([leaf2, leaf1]);
+		const multiRootIds = multiRootEntries.flatMap((e) => (e.threadTree ? collectNodeIds(e.threadTree) : [e.note.id]));
+		expect(multiRootIds).toContain('l1');
+		expect(multiRootIds).toContain('l2');
+
+		// Absorbed 2-hop ancestor must be retained in the emitted cluster tree
+		const ancRoot = makeNote('a-root', 'u0', '2026-01-01T00:00:00.000Z');
+		const ancStandalone = makeNote('a-anc', 'u1', '2026-01-01T00:01:00.000Z', { replyId: 'a-root' });
+		const ancMid = makeNote('a-mid', 'u2', '2026-01-01T00:02:00.000Z', { replyId: 'a-anc', reply: ancStandalone });
+		const deepLeaf = makeNote('a-leaf', 'u3', '2026-01-01T00:03:00.000Z', { replyId: 'a-mid', reply: ancMid });
+		setPakkiThreadConversationLookup((noteId) => (noteId === 'a-leaf' ? [ancRoot, ancStandalone, ancMid] : null));
+
+		const absorbedEntries = buildTimelineThreadEntries([deepLeaf, ancStandalone, ancRoot]);
+		const absorbedIds = absorbedEntries.flatMap((e) => (e.threadTree ? collectNodeIds(e.threadTree) : [e.note.id]));
+		expect(absorbedIds).toContain('a-anc');
+		expect(absorbedIds).toContain('a-leaf');
+		expect(absorbedIds).toContain('a-root');
 	});
 });

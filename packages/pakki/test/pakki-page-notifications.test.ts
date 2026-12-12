@@ -644,6 +644,7 @@ describe('PakkiNotificationsPage', () => {
 		});
 		expect(request).toHaveBeenCalledTimes(2);
 		expect(container.querySelector('[data-pakki-result="empty"]')).not.toBeNull();
+		expect(container.querySelector('[data-pakki-system-icon="notifications"]')).not.toBeNull();
 		expect(container.textContent).toContain('No notifications');
 	});
 

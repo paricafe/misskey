@@ -79,7 +79,7 @@
 .cardIconBadge {
 	width: 28px;
 	height: 28px;
-	border-radius: 6px;
+	border-radius: var(--pakki-radius-xs);
 	corner-shape: var(--pakki-corner);
 	display: inline-flex;
 	align-items: center;

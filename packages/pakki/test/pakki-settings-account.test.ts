@@ -429,7 +429,6 @@ function createAccountTestHarness(options: AccountTestHarnessOptions = {}) {
 		isPakkiUi: true,
 		isSafeMode: false,
 		langs: [['ja-JP', '日本語'], ['en-US', 'English']],
-		navbarItems: {},
 		loadSettingsSearchIndex: async () => [],
 		suggestReload: vi.fn(),
 		unisonReload: vi.fn(),
@@ -451,8 +450,6 @@ function createAccountTestHarness(options: AccountTestHarnessOptions = {}) {
 		},
 		downloadEmojiIndex: async () => {},
 		removeEmojiIndex: async () => {},
-		resetAllTips: vi.fn(),
-		hideAllTips: vi.fn(),
 		triggerTestNotification: vi.fn(),
 		accounts: {
 			listStored: vi.fn(async () => [...storedAccounts]),

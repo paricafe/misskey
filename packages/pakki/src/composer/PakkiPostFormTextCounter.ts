@@ -32,6 +32,8 @@ export function PakkiPostFormTextCounter({
 	const ratio = Math.min(1, Math.max(0, textLength) / maxTextLength);
 	const dashOffset = RING_CIRCUMFERENCE * (1 - ratio);
 
+	if (variant === 'compact' && remaining > 120 && percentage < 75) return null;
+
 	const isOver = textLength > maxTextLength;
 	const isWarning = !isOver && percentage > 90;
 

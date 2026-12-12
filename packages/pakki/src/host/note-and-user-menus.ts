@@ -9,8 +9,10 @@ import { host as instanceHost, url as instanceUrl } from '@@/js/config.js';
 import type * as Misskey from 'misskey-js';
 import type { PakkiMenuItemInput } from '@/overlays/pakki-menu-types.js';
 import type { PakkiNoteVisibility, PakkiTimelineSrc } from '@/runtime/types.js';
+import { markPakkiNoteDeleted } from '@/core/entity-store.js';
 import { copyPakkiClipboardText } from '@/core/runtime.js';
 import { PakkiPostFormDialog } from '@/composer/PakkiPostFormDialog.js';
+import { openExternalLinkMenu } from '@/overlays/PakkiExternalLink.js';
 import {
 	mountPakkiOverlay,
 	pakkiAlert,
@@ -20,6 +22,8 @@ import {
 	pakkiPopupMenu,
 	pakkiSelectDialog,
 	pakkiToast,
+	pakkiWaiting,
+	showPakkiApiError,
 } from '@/overlays/PakkiOverlayHost.js';
 import { pakkiOpenAbuseReportDialog, pakkiOpenEmbedCodeDialog } from '@/overlays/index.js';
 import { PakkiRippleEffect } from '@/emoji/PakkiRippleEffect.js';
@@ -29,6 +33,7 @@ import { emitGlobalEvent } from '@/runtime/global-events.js';
 import { i18n } from '@/runtime/i18n.js';
 import { getPref, getStoreVal } from '@/runtime/preferences.js';
 import { navigateTo } from '@/runtime/router.js';
+import { sanitizeSameOriginPath } from '@/runtime/safe-url.js';
 import { getAccount, getInstance, patchAccount, switchUiMode } from '@/runtime/session.js';
 import {
 	antennasCache,
@@ -64,8 +69,10 @@ export async function openListsMenu(
 	anchorEl: HTMLElement | null,
 	setTimelineSrc: (src: PakkiTimelineSrc) => void,
 ): Promise<void> {
-	if (!anchorEl || !getAccount()) return;
-	const lists = await userListsCache.fetch();
+	const account = getAccount();
+	if (!anchorEl || !account) return;
+	const lists = await userListsCache.load(setTimelineSrc);
+	if (!lists || getAccount()?.id !== account.id || getAccount()?.token !== account.token) return;
 	const pinned = getPref('pinnedUserLists');
 	const items: PakkiMenuItemInput[] = lists.length > 0
 		? lists.map((list) => ({
@@ -73,16 +80,8 @@ export async function openListsMenu(
 			text: list.name,
 			checked: pinned.some((item) => item.id === list.id),
 			onChange: () => {
-				void togglePakkiPinnedSource({
-					current: getPref('pinnedUserLists'),
-					prefix: 'list',
-					targetId: list.id,
-					fetchAll: () => userListsCache.fetch(),
-					commit: (next) => {
-						import('@/runtime/preferences.js').then((m) => m.commitPref('pinnedUserLists', next));
-					},
-					setTimelineSrc,
-				});
+				if (getAccount()?.id !== account.id || getAccount()?.token !== account.token) return;
+				void togglePakkiPinnedSource({ prefix: 'list', targetId: list.id, setTimelineSrc });
 			},
 		}))
 		: [{ type: 'label', text: i18n.ts.noLists }];
@@ -93,8 +92,10 @@ export async function openAntennasMenu(
 	anchorEl: HTMLElement | null,
 	setTimelineSrc: (src: PakkiTimelineSrc) => void,
 ): Promise<void> {
-	if (!anchorEl || !getAccount()) return;
-	const antennas = await antennasCache.fetch();
+	const account = getAccount();
+	if (!anchorEl || !account) return;
+	const antennas = await antennasCache.load(setTimelineSrc);
+	if (!antennas || getAccount()?.id !== account.id || getAccount()?.token !== account.token) return;
 	const pinned = getPref('pinnedAntennas');
 	const items: PakkiMenuItemInput[] = antennas.length > 0
 		? antennas.map((antenna) => ({
@@ -102,16 +103,8 @@ export async function openAntennasMenu(
 			text: antenna.name,
 			checked: pinned.some((item) => item.id === antenna.id),
 			onChange: () => {
-				void togglePakkiPinnedSource({
-					current: getPref('pinnedAntennas'),
-					prefix: 'antenna',
-					targetId: antenna.id,
-					fetchAll: () => antennasCache.fetch(),
-					commit: (next) => {
-						import('@/runtime/preferences.js').then((m) => m.commitPref('pinnedAntennas', next));
-					},
-					setTimelineSrc,
-				});
+				if (getAccount()?.id !== account.id || getAccount()?.token !== account.token) return;
+				void togglePakkiPinnedSource({ prefix: 'antenna', targetId: antenna.id, setTimelineSrc });
 			},
 		}))
 		: [{ type: 'label', text: i18n.ts.nothing }];
@@ -254,9 +247,16 @@ export async function getNoteClipMenuItems(
 	return items;
 }
 
+function openRemoteLink(url: string, anchor: HTMLElement): void {
+	if (openExternalLinkMenu(url, anchor)) return;
+	const path = sanitizeSameOriginPath(url);
+	if (path) navigateTo(path);
+}
+
 export function buildUserMenuItems(
 	user: Misskey.entities.UserDetailed,
 	onMutated?: (patch: Partial<Misskey.entities.UserDetailed>) => void,
+	headerAction?: 'editProfile' | 'chat',
 ): PakkiMenuItemInput[] {
 	const account = getAccount();
 	const meId = account?.id ?? null;
@@ -293,13 +293,12 @@ export function buildUserMenuItems(
 		action: () => void copyPakkiClipboardText(`${user.host ?? instanceHost}/@${user.username}.atom`),
 	});
 
-	if (user.host != null && user.url != null) {
+	const remoteHref = user.url ?? user.uri;
+	if (user.host != null && remoteHref) {
 		items.push({
 			icon: 'ti ti-external-link',
 			text: i18n.ts.showOnRemote,
-			action: () => {
-				if (user.url) window.open(user.url, '_blank', 'noopener');
-			},
+			action: (ev) => openRemoteLink(remoteHref, ev.currentTarget),
 		});
 	} else {
 		items.push({
@@ -442,7 +441,7 @@ export function buildUserMenuItems(
 			},
 		});
 
-		if (user.host == null || inst.federation !== 'none') {
+		if (headerAction !== 'chat' && (user.host == null || inst.federation !== 'none')) {
 			items.push({ type: 'divider' }, {
 				type: 'link',
 				icon: 'ti ti-messages',
@@ -540,7 +539,7 @@ export function buildUserMenuItems(
 		});
 	}
 
-	if (account && meId === user.id) {
+	if (account && meId === user.id && headerAction !== 'editProfile') {
 		items.push({ type: 'divider' }, {
 			icon: 'ti ti-pencil',
 			text: i18n.ts.editProfile,
@@ -549,6 +548,23 @@ export function buildUserMenuItems(
 	}
 
 	return items;
+}
+
+async function deleteNote(noteId: string): Promise<boolean> {
+	let closeWaiting: ReturnType<typeof pakkiWaiting> | undefined;
+	const timer = window.setTimeout(() => { closeWaiting = pakkiWaiting(); }, 300);
+	try {
+		await pakkiApi('notes/delete', { noteId });
+	} catch (err) {
+		void showPakkiApiError('notes/delete', err);
+		return false;
+	} finally {
+		window.clearTimeout(timer);
+		closeWaiting?.();
+	}
+	markPakkiNoteDeleted(noteId);
+	emitGlobalEvent('noteDeleted', noteId);
+	return true;
 }
 
 export function buildNoteMenuItems(
@@ -577,13 +593,16 @@ export function buildNoteMenuItems(
 		icon: 'ti ti-info-circle',
 		text: i18n.ts.details,
 		action: () => navigateTo(`/notes/${appearNote.id}`),
-	}, {
-		icon: 'ti ti-copy',
-		text: i18n.ts.copyContent,
-		action: () => {
-			if (appearNote.text) void copyPakkiClipboardText(appearNote.text);
-		},
-	}, {
+	});
+	const text = appearNote.text;
+	if (text) {
+		items.push({
+			icon: 'ti ti-copy',
+			text: i18n.ts.copyContent,
+			action: () => void copyPakkiClipboardText(text),
+		});
+	}
+	items.push({
 		icon: 'ti ti-link',
 		text: i18n.ts.copyLink,
 		action: () => void copyPakkiClipboardText(`${instanceUrl}/notes/${appearNote.id}`),
@@ -597,7 +616,7 @@ export function buildNoteMenuItems(
 		}, {
 			icon: 'ti ti-external-link',
 			text: i18n.ts.showOnRemote,
-			action: () => window.open(noteUrl, '_blank', 'noopener'),
+			action: (ev) => openRemoteLink(noteUrl, ev.currentTarget),
 		});
 	} else {
 		items.push({
@@ -722,8 +741,7 @@ export function buildNoteMenuItems(
 					action: async () => {
 						const { canceled } = await pakkiConfirm({ type: 'warning', text: i18n.ts.deleteAndEditConfirm });
 						if (canceled) return;
-						await pakkiApiWithDialog('notes/delete', { noteId: appearNote.id });
-						emitGlobalEvent('noteDeleted', appearNote.id);
+						if (!await deleteNote(appearNote.id)) return;
 						mountPakkiOverlay((dispose) => createElement(PakkiPostFormDialog, {
 							initialText: appearNote.text ?? '',
 							initialCw: appearNote.cw ?? undefined,
@@ -744,8 +762,7 @@ export function buildNoteMenuItems(
 				action: async () => {
 					const { canceled } = await pakkiConfirm({ type: 'warning', text: i18n.ts.noteDeleteConfirm });
 					if (canceled) return;
-					await pakkiApiWithDialog('notes/delete', { noteId: appearNote.id });
-					emitGlobalEvent('noteDeleted', appearNote.id);
+					await deleteNote(appearNote.id);
 				},
 			});
 		}
@@ -783,8 +800,7 @@ export function buildRenoteMenuItems(
 			icon: 'ti ti-repeat-off',
 			danger: true,
 			action: async () => {
-				await pakkiApiWithDialog('notes/delete', { noteId: rawNote.id });
-				emitGlobalEvent('noteDeleted', rawNote.id);
+				await deleteNote(rawNote.id);
 			},
 		});
 	}

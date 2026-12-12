@@ -23,6 +23,7 @@ import {
 	PakkiNotesTimeline,
 	PakkiPaginationControl,
 	PakkiResult,
+	PakkiStreamingNotesTimeline,
 	PakkiUserCard,
 	PakkiUserCardMini,
 	PakkiUserList,
@@ -34,6 +35,7 @@ import {
 	usePakkiPageMetadata,
 	usePakkiPaginator,
 } from '../src/pages/shared/index.js';
+import { PakkiTimelinePage } from '../src/pages/timeline/index.js';
 import { createTestPakkiI18n } from './test-i18n.js';
 import type { PakkiPaginatorConfig, PakkiPaginatorHandle } from '../src/pages/shared/index.js';
 import type { PakkiNoteContextValue } from '../src/note/index.js';
@@ -640,6 +642,69 @@ describe('usePakkiPaginator & computeDateSeparatorPair', () => {
 		expect(getHandle().aheadQueueCount).toBe(MAX_QUEUE_ITEMS);
 	});
 
+	it('catches up into an existing queue without trimming the current reading window or skipping ahead to a live ID', async () => {
+		const fetcher = vi.fn(async (_ep: string, params: Record<string, unknown>) => {
+			if (params.untilId) return makeItems(70, 30).reverse();
+			if (params.sinceId === '0115') return makeItems(116, 30);
+			if (params.sinceId === '0145') return makeItems(146, 3);
+			return makeItems(100, 15).reverse();
+		});
+		const { getHandle } = setupPaginator({ endpoint: 'notes/timeline', params: {}, fetcher });
+		await flushMicrotasks();
+		await act(() => getHandle().fetchOlder());
+		act(() => getHandle().enqueue(makeItems(115, 1)[0]!));
+		const reading = getHandle().items;
+		expect(reading).toHaveLength(45);
+		await act(async () => {
+			const pending = getHandle().fetchNewer({ catchUp: true, trim: true });
+			getHandle().enqueue(makeItems(148, 1)[0]!);
+			getHandle().enqueue(makeItems(149, 1)[0]!);
+			await pending;
+		});
+		expect(getHandle().items).toBe(reading);
+		expect(getHandle().aheadQueueItems.map(item => item.id)).toEqual(makeItems(115, 35).reverse().map(item => item.id));
+		act(() => getHandle().releaseQueue());
+		expect(getHandle().items.map(item => item.id)).toEqual(makeItems(120, MAX_ITEMS).reverse().map(item => item.id));
+	});
+
+	it('retries a failed catch-up from the last complete page despite newer live notes', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const fetcher = vi.fn(async (_ep: string, _params: Record<string, unknown>) => makeItems(103, 2))
+			.mockResolvedValueOnce(makeItems(100, 1))
+			.mockResolvedValueOnce(makeItems(101, 2))
+			.mockRejectedValueOnce(new Error('offline'))
+			.mockResolvedValueOnce(makeItems(101, 2));
+		const { getHandle } = setupPaginator({ endpoint: 'notes/timeline', params: {}, subsequentLimit: 2, fetcher });
+		await flushMicrotasks();
+		const initial = getHandle().items;
+		await act(() => getHandle().fetchNewer({ catchUp: true }));
+		expect(getHandle().items).toBe(initial);
+		expect(getHandle().error).toBe(false);
+		expect(warn).toHaveBeenCalledOnce();
+		const live = makeItems(104, 1)[0]!;
+		act(() => getHandle().prepend(live));
+		fetcher.mockResolvedValueOnce(makeItems(103, 2)).mockResolvedValueOnce([]);
+		await act(() => getHandle().fetchNewer({ catchUp: true }));
+		expect(fetcher.mock.calls.map(([, params]) => params.sinceId)).toEqual([undefined, '0100', '0102', '0100', '0102', '0104']);
+		expect(getHandle().items[0]).toBe(live);
+		expect(getHandle().items.map(item => item.id)).toEqual(['0104', '0103', '0102', '0101', '0100']);
+	});
+
+	it('bounds long catch-ups and retains a contiguous latest window for paging backwards', async () => {
+		const fetcher = vi.fn(async (_ep: string, params: Record<string, unknown>) => {
+			if (params.untilId) return makeItems(Number(params.untilId) - 30, 30).reverse();
+			if (params.sinceId) return makeItems(Number(params.sinceId) + 1, 30);
+			return makeItems(970, 30).reverse();
+		}).mockResolvedValueOnce(makeItems(100, 1));
+		const { getHandle } = setupPaginator({ endpoint: 'notes/timeline', params: {}, fetcher });
+		await flushMicrotasks();
+		await act(() => getHandle().fetchNewer({ catchUp: true, trim: true }));
+		expect(fetcher.mock.calls.slice(1).map(([, params]) => params.sinceId)).toEqual(['0100', '0130', '0160', '0190', undefined]);
+		expect(getHandle().items).toEqual(makeItems(970, 30).reverse());
+		await act(() => getHandle().fetchOlder());
+		expect(getHandle().items.at(-1)?.id).toBe('0940');
+	});
+
 	it('aborts in-flight fetch on reload and ignores obsolete generation results', async () => {
 		const pending: Array<{
 			signal: AbortSignal | undefined;
@@ -714,6 +779,50 @@ describe('usePakkiPaginator & computeDateSeparatorPair', () => {
 		await flushMicrotasks();
 		expect(onItemsFetched).toHaveBeenCalledTimes(1);
 		expect(filteredSetup.getHandle().items.map((x) => x.id)).toEqual(['keep']);
+	});
+
+	it('compares subsequent fetchOlder/fetchNewer length against subsequentLimit rather than initialLimit', async () => {
+		const olderFetcher = vi.fn(async (_ep: string, params: Record<string, unknown>) => (
+			params.untilId ? makeItems(70, 5).reverse() : makeItems(100, 20).reverse()
+		));
+		const olderSetup = setupPaginator({
+			endpoint: 'notes/timeline',
+			params: {},
+			initialLimit: 20,
+			subsequentLimit: 5,
+			canFetchDetection: 'limit',
+			fetcher: olderFetcher,
+		});
+		await flushMicrotasks();
+		expect(olderSetup.getHandle().canFetchOlder).toBe(true);
+
+		await act(async () => {
+			await olderSetup.getHandle().fetchOlder();
+		});
+		expect(olderSetup.getHandle().items).toHaveLength(25);
+		expect(olderSetup.getHandle().canFetchOlder).toBe(true);
+
+		const newerFetcher = vi.fn(async (_ep: string, params: Record<string, unknown>) => (
+			params.sinceId && params.sinceId !== '0' ? makeItems(200, 5) : makeItems(100, 20)
+		));
+		const newerSetup = setupPaginator({
+			endpoint: 'notes/timeline',
+			params: {},
+			initialDirection: 'newer',
+			order: 'oldest',
+			initialLimit: 20,
+			subsequentLimit: 5,
+			canFetchDetection: 'limit',
+			fetcher: newerFetcher,
+		});
+		await flushMicrotasks();
+		expect(newerSetup.getHandle().canFetchNewer).toBe(true);
+
+		await act(async () => {
+			await newerSetup.getHandle().fetchNewer();
+		});
+		expect(newerSetup.getHandle().items).toHaveLength(25);
+		expect(newerSetup.getHandle().canFetchNewer).toBe(true);
 	});
 
 	it('computes M/D date separator pairs across calendar day boundaries', () => {
@@ -831,11 +940,11 @@ describe('PakkiResult, PakkiDateSeparator & PakkiPaginationControl', () => {
 
 		const results = container.querySelectorAll('[data-pakki-result]');
 		expect(results).toHaveLength(3);
-		expect(results[0]?.querySelector('svg')).not.toBeNull();
+		expect(results[0]?.querySelector('[data-pakki-system-icon="empty"]')).not.toBeNull();
 		expect(results[0]?.textContent).toContain('Nothing');
-		expect(results[1]?.querySelector('svg')).not.toBeNull();
+		expect(results[1]?.querySelector('[data-pakki-system-icon="notFound"]')).not.toBeNull();
 		expect(results[1]?.textContent).toContain('Custom 404');
-		expect(results[2]?.querySelector('svg')).not.toBeNull();
+		expect(results[2]?.querySelector('[data-pakki-system-icon="error"]')).not.toBeNull();
 		expect(results[2]?.textContent).toContain('Something happened');
 		expect(results[2]?.querySelector('button')?.textContent).toBe('Retry');
 
@@ -848,7 +957,7 @@ describe('PakkiResult, PakkiDateSeparator & PakkiPaginationControl', () => {
 		const imgContainer = mount(
 			createElement(PakkiHostProvider, { bridge: customImageBridge },
 				createElement('div', null,
-					createElement(PakkiResult, { type: 'empty' }),
+					createElement(PakkiResult, { type: 'empty', emptyIcon: 'notifications' }),
 					createElement(PakkiResult, { type: 'notFound' }),
 					createElement(PakkiResult, { type: 'error' }),
 				),
@@ -860,6 +969,11 @@ describe('PakkiResult, PakkiDateSeparator & PakkiPaginationControl', () => {
 			'https://example.test/404.png',
 			'https://example.test/500.png',
 		]);
+		act(() => {
+			imgContainer.querySelector('img')?.dispatchEvent(new Event('error'));
+		});
+		expect(imgContainer.querySelector('[data-pakki-system-icon="notifications"]')).not.toBeNull();
+		expect(imgContainer.querySelectorAll('img')).toHaveLength(2);
 	});
 
 	it('renders PakkiDateSeparator with chevrons and date texts', () => {
@@ -1035,13 +1149,18 @@ describe('PakkiNotesTimeline', () => {
 		act(() => {
 			emitGlobalEvent('noteDeleted', 'older-1');
 		});
-		expect(removeItem).toHaveBeenCalledWith('older-1');
+		expect(removeWhere).toHaveBeenCalledOnce();
+		const deleted = removeWhere.mock.calls[0]![0] as (item: Misskey.entities.Note) => boolean;
+		expect(deleted(olderDayNote)).toBe(true);
+		expect(deleted({ ...pureRenote, renoteId: olderDayNote.id })).toBe(true);
+		expect(deleted({ ...pureRenote, renoteId: olderDayNote.id, text: 'Quote' })).toBe(false);
+		expect(deleted(pureRenote)).toBe(false);
 
 		act(() => {
 			emitGlobalEvent('noteUnrenoted', { noteId: 'target-x', userId: 'u-renoter' });
 		});
-		expect(removeWhere).toHaveBeenCalledTimes(1);
-		const predicate = removeWhere.mock.calls[0]![0] as (item: Misskey.entities.Note) => boolean;
+		expect(removeWhere).toHaveBeenCalledTimes(2);
+		const predicate = removeWhere.mock.calls[1]![0] as (item: Misskey.entities.Note) => boolean;
 		expect(predicate(pureRenote)).toBe(true);
 		expect(predicate(olderDayNote)).toBe(false);
 
@@ -1148,6 +1267,52 @@ describe('PakkiNotesTimeline', () => {
 		expect(init).toHaveBeenCalledOnce();
 	});
 
+	it.each(['home', 'channel'] as const)('keeps %s visible if the reader scrolls during reconnect and still honors manual reload', async (src) => {
+		const initial = makeNote({ id: '0100', text: 'Original post' });
+		const gap = Promise.withResolvers<Misskey.entities.Note[]>();
+		const request = vi.fn(async (_ep: string, params: Record<string, unknown>) => (
+			params.sinceId ? gap.promise : [makeNote({ id: '0200', text: 'Manually refreshed' })]
+		)).mockResolvedValueOnce([initial]);
+		setPakkiApiRuntime({
+			request: request as PakkiApiRuntime['request'],
+			requestGet: vi.fn(async () => []) as PakkiApiRuntime['requestGet'],
+			connectChannel: () => makeChannelStub().connection,
+			subscribeNote: () => () => {},
+		});
+		const { bridge, emitGlobalEvent } = makeTestBridge({ animation: true, timelineTabs: [{ key: 'home', label: 'Home', icon: 'ti ti-home' }] });
+		const timeline = src === 'home'
+			? createElement(PakkiTimelinePage)
+			: createElement(PakkiStreamingNotesTimeline, { src, channelId: 'ch1' });
+		const container = mount(withProviders(createElement('div', { style: { overflowY: 'auto' } }, timeline), { bridge }));
+		await flushMicrotasks();
+		const scroller = container.firstElementChild as HTMLElement;
+		const row = container.querySelector('[data-virtual-item="0100"]');
+		expect(row).not.toBeNull();
+		act(() => emitGlobalEvent('reloadTimeline', 'reconnect'));
+		expect(request.mock.calls[1]?.[1]).toMatchObject({ sinceId: '0100' });
+		expect(container.querySelector('[data-virtual-item="0100"]')).toBe(row);
+		scroller.scrollTop = 1800;
+		await act(async () => gap.resolve([makeNote({ id: '0101', text: 'Missed post' })]));
+		expect(scroller.scrollTop).toBe(1800);
+		expect(container.textContent).toContain('Original post');
+		expect(container.textContent).toContain('New notes (1)');
+		expect(container.textContent).not.toContain('Missed post');
+
+		const scroll = vi.spyOn(scroller, 'scroll').mockImplementation(() => {});
+		act(() => container.querySelector<HTMLButtonElement>('[data-pakki-timeline-queue] button')?.click());
+		expect(scroll).toHaveBeenCalledWith({ top: 0, behavior: 'instant' });
+		expect(container.textContent).not.toContain('Missed post');
+		scroller.scrollTop = 0;
+		act(() => { scroller.dispatchEvent(new window.Event('scroll')); });
+		expect(container.textContent).toContain('Missed post');
+		expect(container.textContent).not.toContain('New notes (1)');
+
+		await act(async () => emitGlobalEvent('reloadTimeline', undefined));
+		expect(request.mock.calls[2]?.[1]).not.toHaveProperty('sinceId');
+		expect(container.textContent).toContain('Manually refreshed');
+		expect(container.textContent).not.toContain('New notes (1)');
+	});
+
 	it('removes queued and active items on noteDeleted/noteUnrenoted with real paginator and supports direction="up" & noGap', async () => {
 		const displayedNote = makeNote({ id: 'n-disp', text: 'Visible' });
 		const queuedRenote = makeNote({
@@ -1197,7 +1362,7 @@ describe('PakkiNotesTimeline', () => {
 			emitGlobalEvent('noteDeleted', 'n-disp');
 		});
 		expect(latest.items).toHaveLength(0);
-		expect(container.querySelector('[data-pakki-result="empty"]')).not.toBeNull();
+		expect(container.querySelector('[data-pakki-result="empty"] [data-pakki-system-icon="notes"]')).not.toBeNull();
 	});
 });
 
@@ -1467,6 +1632,46 @@ describe('PakkiUserCard, PakkiUserCardMini, PakkiFollowButton & PakkiUserList', 
 		);
 		const emptyResult = emptyContainer.querySelector('[data-pakki-result="empty"]');
 		expect(emptyResult).not.toBeNull();
+		expect(emptyResult?.querySelector('[data-pakki-system-icon="people"]')).not.toBeNull();
 		expect(emptyResult?.textContent).toContain('No users');
+	});
+
+	it('keeps PakkiFollowButton channel subscription and users/show stable across unrelated snapshot user object churn', async () => {
+		const stub = makeChannelStub();
+		const targetUser = makeUserDetailed({
+			id: 'u-follow-stable',
+			username: 'stable',
+			name: 'Stable',
+			isFollowing: undefined as unknown as boolean,
+		});
+		const requestMock = vi.fn(async () => ({ ...targetUser, isFollowing: false }));
+		const connectChannelMock = vi.fn(() => stub.connection);
+
+		setPakkiApiRuntime({
+			request: requestMock as PakkiApiRuntime['request'],
+			requestGet: vi.fn(async () => []) as PakkiApiRuntime['requestGet'],
+			connectChannel: connectChannelMock,
+			subscribeNote: vi.fn(() => () => {}),
+		});
+
+		const baseUser = makeSnapshot({ user: { id: 'viewer-1', username: 'me', name: 'Me' } as PakkiSnapshot['user'] }).user;
+		const mutable = makeTestBridge({ user: baseUser });
+
+		mount(withProviders(createElement(PakkiFollowButton, { user: targetUser }), { bridge: mutable.bridge }));
+		await flushTimers();
+
+		expect(connectChannelMock).toHaveBeenCalledTimes(1);
+		expect(requestMock).toHaveBeenCalledTimes(1);
+
+		await act(async () => {
+			mutable.emitSnapshot({
+				pageNeedWideArea: true,
+				user: { ...baseUser! },
+			});
+		});
+		await flushTimers();
+
+		expect(connectChannelMock).toHaveBeenCalledTimes(1);
+		expect(requestMock).toHaveBeenCalledTimes(1);
 	});
 });

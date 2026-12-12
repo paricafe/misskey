@@ -793,4 +793,69 @@ describe('Pakki Batch 5.3 Auth, Welcome, OAuth/MiAuth & Share', () => {
 		expect(postMsgSpy).toHaveBeenCalledWith({ type: 'misskey:shareForm:shareCompleted', payload: undefined }, '*');
 		expect(container.querySelector('[data-testid="share-posted"]')).not.toBeNull();
 	});
+
+	it('rejects unsafe MiAuth and LegacyAuth callback URLs before issuing authorization requests', async () => {
+		const request = vi.fn(async (endpoint: string) => {
+			if (endpoint === 'users/show') {
+				return [{ id: 'u1', username: 'alice', name: 'Alice', host: null, avatarUrl: '/a.png', emojis: {} }];
+			}
+			if (endpoint === 'auth/session/show') {
+				return {
+					id: 'sess-unsafe',
+					token: 'legacy-unsafe',
+					app: {
+						id: 'app-evil',
+						name: 'EvilApp',
+						callbackUrl: 'javascript:alert(1)',
+						permission: ['read:account'],
+						isAuthorized: true,
+					},
+				};
+			}
+			if (endpoint === 'auth/accept' || endpoint === 'miauth/gen-token') return {};
+			return {};
+		});
+		setPakkiApiRuntime(makeRuntime(request as unknown as PakkiApiRuntime['request']));
+
+		const miBridge = createBridge(createSnapshot(), {
+			loadAuthAccounts: vi.fn(async () => [
+				{ id: 'u1', host: 'example.com', username: 'alice', token: 'tok-u1' },
+			]),
+		});
+		act(() => {
+			root.render(createElement(PakkiHostProvider, { bridge: miBridge },
+				createElement(PakkiMiAuthPage, {
+					session: 'mi-evil',
+					name: 'EvilClient',
+					callback: 'javascript:alert(1)',
+					permission: 'read:account',
+				}),
+			));
+		});
+		await flushMicrotasks();
+		act(() => (container.querySelector('[data-testid="auth-account-u1"]') as HTMLElement).click());
+		act(() => (container.querySelector('[data-testid="auth-choose-account"]') as HTMLButtonElement).click());
+		await act(async () => {
+			(container.querySelector('[data-testid="auth-accept"]') as HTMLButtonElement).click();
+		});
+		await flushMicrotasks();
+		const miCalls = request.mock.calls.filter(([ep]) => ep === 'miauth/gen-token');
+		expect(miCalls).toHaveLength(0);
+
+		const authBridge = createBridge(createSnapshot({
+			user: {
+				id: 'u1', username: 'alice', name: 'Alice', avatarUrl: '/a.png',
+				followingCount: 0, followersCount: 0, chatAvailable: false,
+				hasUnreadNotification: false, unreadNotificationsCount: 0, hasUnreadChatMessages: false,
+			},
+		}));
+		act(() => {
+			root.render(createElement(PakkiHostProvider, { bridge: authBridge },
+				createElement(PakkiLegacyAuthPage, { token: 'legacy-unsafe' }),
+			));
+		});
+		await flushMicrotasks();
+		const legacyCalls = request.mock.calls.filter(([ep]) => ep === 'auth/accept');
+		expect(legacyCalls).toHaveLength(0);
+	});
 });

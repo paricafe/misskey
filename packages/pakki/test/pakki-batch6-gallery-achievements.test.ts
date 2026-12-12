@@ -5,6 +5,7 @@
 
 // @vitest-environment happy-dom
 
+import { createMockDriveFile } from './drive-file-fixture.js';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -105,7 +106,7 @@ function createBridge(overrides: Partial<PakkiBridge['actions']> = {}): PakkiBri
 			openCompose: vi.fn(async () => {}),
 			publishQuickNote: vi.fn(async () => true),
 			uploadFiles: vi.fn(async () => []),
-			pickDriveFiles: vi.fn(async () => [{
+			pickDriveFiles: vi.fn(async () => [createMockDriveFile({
 				id: 'f2',
 				name: 'art.png',
 				type: 'image/png',
@@ -113,7 +114,7 @@ function createBridge(overrides: Partial<PakkiBridge['actions']> = {}): PakkiBri
 				thumbnailUrl: 'https://example.com/art-thumb.png',
 				isSensitive: false,
 				comment: null,
-			}]),
+			})]),
 			toggleFileSensitive: vi.fn(async () => true),
 			editFileCaption: vi.fn(async () => null),
 			pickEmoji: vi.fn(),

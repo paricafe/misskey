@@ -60,7 +60,7 @@ export const PakkiComposerExtras = memo<PakkiComposerExtrasProps>(({
 	if (!hasContent) return null;
 
 	return h(Fragment, null,
-		visibility === 'specified' && h('div', { className: composerStyles.composerMetaRow },
+		visibility === 'specified' && h('div', { className: composerStyles.composerMetaRow, 'data-pakki-composer-extra': true },
 			h('span', { className: composerStyles.metaLabel }, `${i18n.ts.recipient}:`),
 			visibleUsers.map((u) => h('span', { key: u.id, className: composerStyles.composerChip },
 				h('span', null, u.host ? `@${u.username}@${u.host}` : `@${u.username}`),
@@ -87,6 +87,7 @@ export const PakkiComposerExtras = memo<PakkiComposerExtrasProps>(({
 
 		(attachedFiles.length > 0 || uploadingCount > 0) && h('div', {
 			className: composerStyles.attachmentsStrip,
+			'data-pakki-composer-extra': true,
 			'data-pakki-attachments': 'true',
 		},
 		attachedFiles.map((file) => h('div', {
@@ -137,7 +138,7 @@ export const PakkiComposerExtras = memo<PakkiComposerExtrasProps>(({
 		),
 		),
 
-		poll && h('div', { className: composerStyles.pollEditor, 'data-pakki-poll-editor': 'true' },
+		poll && h('div', { className: composerStyles.pollEditor, 'data-pakki-composer-extra': true, 'data-pakki-poll-editor': 'true' },
 			h('div', { className: composerStyles.pollEditorHeader },
 				h('span', { className: composerStyles.pollEditorTitle },
 					h('i', { className: 'ti ti-chart-arrows' }),
@@ -199,15 +200,18 @@ export const PakkiComposerExtras = memo<PakkiComposerExtrasProps>(({
 					h('span', null, i18n.ts._poll.canMultipleVote),
 				),
 				h('select', {
-					value: String(poll.expiredAfter ?? 0),
+					value: poll.expiresAt ? 'at' : String(poll.expiredAfter ?? 0),
 					disabled: submitting,
 					className: composerStyles.compactSelect,
 					'aria-label': i18n.ts._poll.expiration,
 					onChange: (ev: ChangeEvent<HTMLSelectElement>) => {
 						const ms = Number(ev.target.value);
-						onChangePoll({ ...poll, expiredAfter: ms > 0 ? ms : null });
+						onChangePoll({ ...poll, expiresAt: null, expiredAfter: ms > 0 ? ms : null });
 					},
 				},
+				poll.expiresAt != null && h('option', { value: 'at' }, new Date(poll.expiresAt).toLocaleString()),
+				poll.expiredAfter != null && !POLL_EXPIRY_OPTIONS.some((opt) => Number(opt.value) === poll.expiredAfter)
+					&& h('option', { value: String(poll.expiredAfter) }, `${poll.expiredAfter / 1000} ${i18n.ts._time.second}`),
 				POLL_EXPIRY_OPTIONS.map((opt) => h('option', { key: opt.value, value: opt.value }, opt.label())),
 				),
 			),

@@ -6,96 +6,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
-import { pakkiI18n } from '../core/runtime.js';
 import { schedulePakkiEnterFrame, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { cx, h } from '../shell/h.js';
-import { PakkiButton } from '../ui/PakkiButton.js';
-import { PakkiPopupMenu } from './PakkiPopupMenu.js';
 import { computePakkiTooltipPosition } from './overlay-position.js';
 import { claimPakkiZIndex } from './overlay-stack.js';
 import styles from './pakki-popups-banners.module.scss';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
-
-export type PakkiTipKey =
-	| 'drive'
-	| 'uploader'
-	| 'postFormUploader'
-	| 'clips'
-	| 'userLists'
-	| 'postForm'
-	| 'deck'
-	| 'tl.home'
-	| 'tl.local'
-	| 'tl.social'
-	| 'tl.global'
-	| 'abuses';
-
-export type PakkiTipProps = {
-	k: PakkiTipKey;
-	warn?: boolean;
-	dismissed?: boolean;
-	onClose?: (key: PakkiTipKey) => void;
-	onHideAll?: () => void;
-	children?: ReactNode;
-};
-
-export function PakkiTip({
-	k,
-	warn = false,
-	dismissed = false,
-	onClose,
-	onHideAll,
-	children,
-}: PakkiTipProps) {
-	const [menuAnchorEl, setMenuAnchorEl] = useState<HTMLElement | null>(null);
-
-	const handleShowMenu = useCallback((ev: ReactMouseEvent<HTMLButtonElement>) => {
-		setMenuAnchorEl(ev.currentTarget);
-	}, []);
-
-	if (dismissed) {
-		return null;
-	}
-
-	return h('div', {
-		className: cx('_selectable', '_gaps_s', styles.tipRoot, warn && styles.tipWarn),
-		'data-pakki-tip-key': k,
-	},
-	h('div', { style: { fontWeight: 'bold' } },
-		h('i', { className: 'ti ti-bulb' }),
-		' ',
-		pakkiI18n.ts.tip,
-		':',
-	),
-	h('div', null, children),
-	h('div', null,
-		h(PakkiButton, {
-			inline: true,
-			primary: true,
-			rounded: true,
-			small: true,
-			onClick: () => onClose?.(k),
-		}, h('i', { className: 'ti ti-check' }), ' ', pakkiI18n.ts.gotIt),
-		h('button', {
-			type: 'button',
-			className: '_button',
-			style: { padding: '8px', marginLeft: '4px' },
-			'aria-label': pakkiI18n.ts.options,
-			onClick: handleShowMenu,
-		}, h('i', { className: 'ti ti-dots' })),
-	),
-	menuAnchorEl && h(PakkiPopupMenu, {
-		anchorElement: menuAnchorEl,
-		items: [{
-			icon: 'ti ti-bulb-off',
-			text: pakkiI18n.ts.hideAllTips,
-			danger: true,
-			action: () => onHideAll?.(),
-		}],
-		onClosed: () => setMenuAnchorEl(null),
-	}),
-	);
-}
+import type { ReactNode } from 'react';
 
 export type PakkiTooltipProps = {
 	showing: boolean;

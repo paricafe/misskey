@@ -27,7 +27,6 @@
 .draft {
 	padding: 16px;
 	gap: 16px;
-	border-radius: 10px;
 }
 
 .draftBody {
@@ -97,7 +96,8 @@
 }
 
 .emptyIcon {
-	font-size: 28px;
+	width: 60px;
+	height: 60px;
 }
 
 .loadMoreWrap {

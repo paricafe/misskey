@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Misskey from 'misskey-js';
-import { subscribePakkiNoteDeleted } from '../../core/entity-store.js';
+import { isPakkiNoteDeleted, subscribePakkiNoteDeleted } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNote } from '../../note/PakkiNote.js';
@@ -22,20 +22,30 @@ import { PakkiDateSeparator } from './PakkiDateSeparator.js';
 import { PakkiPaginationControl } from './PakkiPaginationControl.js';
 import { PakkiResult } from './PakkiResult.js';
 import { computeDateSeparatorPair } from './use-pakki-paginator.js';
+import { usePakkiTimelineMotion } from './use-pakki-timeline-motion.js';
 import styles from './pakki-pages-shared.module.scss';
 import type { PakkiPaginatorHandle } from './use-pakki-paginator.js';
 import type { PakkiTimelineEntry } from '../../timeline/timeline-thread.js';
+import type { PakkiVirtualListProps } from '../../ui/PakkiVirtualList.js';
 
 const INFINITE_SCROLL_THROTTLE_MS = 500;
 
+export function isPakkiTimelineItemDeleted(item: Misskey.entities.Note, deleted = isPakkiNoteDeleted): boolean {
+	return deleted(item.id) || (Misskey.note.isPureRenote(item) && deleted(item.renoteId));
+}
+
 export type PakkiNotesTimelineProps = {
 	paginator: PakkiPaginatorHandle<Misskey.entities.Note>;
+	listSnapshot?: PakkiVirtualListProps['snapshotRef'];
+	live?: boolean;
+	postedId?: string;
 	withControl?: boolean;
 	canSearch?: boolean;
 	pullToRefresh?: boolean;
 	direction?: 'down' | 'up';
 	noGap?: boolean;
 	forceDisableInfiniteScroll?: boolean;
+	suspended?: boolean;
 	emptyText?: string;
 	groupThreads?: boolean;
 	className?: string;
@@ -43,12 +53,16 @@ export type PakkiNotesTimelineProps = {
 
 export function PakkiNotesTimeline({
 	paginator,
+	listSnapshot,
+	live = false,
+	postedId,
 	withControl = true,
 	canSearch = false,
 	pullToRefresh = true,
 	direction = 'down',
 	noGap = false,
 	forceDisableInfiniteScroll = false,
+	suspended = false,
 	emptyText,
 	groupThreads,
 	className,
@@ -59,7 +73,7 @@ export function PakkiNotesTimeline({
 	const isPakkiUi = snapshot ? snapshot.uiMode === 'pakki' : true;
 	const shouldGroupThreads = groupThreads ?? isPakkiUi;
 	const pullToRefreshEnabled = pullToRefresh && (snapshot?.enablePullToRefresh ?? true);
-	const infiniteScrollEnabled = !forceDisableInfiniteScroll && (snapshot?.enableInfiniteScroll ?? true);
+	const infiniteScrollEnabled = !suspended && !forceDisableInfiniteScroll && (snapshot?.enableInfiniteScroll ?? true);
 
 	const [pullRefreshing, setPullRefreshing] = useState(false);
 	const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -70,15 +84,31 @@ export function PakkiNotesTimeline({
 	const paginatorRef = useRef(paginator);
 	paginatorRef.current = paginator;
 
+	const entries = useMemo<PakkiTimelineEntry<Misskey.entities.Note>[]>(() => (
+		shouldGroupThreads
+			? buildTimelineThreadEntries(paginator.items)
+			: paginator.items.map((note) => ({ id: note.id, note, threadTree: null }))
+	), [paginator.items, shouldGroupThreads]);
+
+	const { rootRef: timelineRef, captureRemoval } = usePakkiTimelineMotion(entries,
+		isPakkiUi && !!snapshot?.animation && !suspended && !paginator.fetching && !paginator.error,
+		live && paginator.order === 'newest', postedId);
+
 	useEffect(() => {
+		const removeMatching = (matches: (item: Misskey.entities.Note) => boolean) => {
+			const current = paginatorRef.current;
+			for (const item of current.items) {
+				if (matches(item)) captureRemoval(item.id, current.items);
+			}
+			current.removeWhere(matches);
+		};
 		const handleDeleted = (noteId: string) => {
 			invalidatePakkiThreadConversationNote(noteId);
-			paginatorRef.current.removeItem(noteId);
+			const deleted = (id: string) => id === noteId;
+			removeMatching(item => isPakkiTimelineItemDeleted(item, deleted));
 		};
 		const handleUnrenoted = ({ noteId, userId }: { noteId: string; userId: string }) => {
-			paginatorRef.current.removeWhere(
-				(item) => item.userId === userId && item.renoteId === noteId && Misskey.note.isPureRenote(item),
-			);
+			removeMatching(item => item.userId === userId && item.renoteId === noteId && Misskey.note.isPureRenote(item));
 		};
 
 		const unsubGlobalDeleted = bridge?.actions.subscribeGlobalEvent?.('noteDeleted', handleDeleted);
@@ -90,13 +120,7 @@ export function PakkiNotesTimeline({
 			unsubGlobalUnrenoted?.();
 			unsubStoreDeleted();
 		};
-	}, [bridge]);
-
-	const entries = useMemo<PakkiTimelineEntry<Misskey.entities.Note>[]>(() => (
-		shouldGroupThreads
-			? buildTimelineThreadEntries(paginator.items)
-			: paginator.items.map((note) => ({ id: note.id, note, threadTree: null }))
-	), [paginator.items, shouldGroupThreads]);
+	}, [bridge, captureRemoval]);
 
 	const moreVisible = direction === 'up'
 		? (paginator.order === 'oldest' ? paginator.canFetchOlder : paginator.canFetchNewer)
@@ -181,7 +205,7 @@ export function PakkiNotesTimeline({
 	}, []);
 
 	const renderMoreControl = () => {
-		if (!moreVisible) return null;
+		if (!moreVisible || suspended) return null;
 		if (paginator.moreFetching) {
 			return h('div', { className: styles.timelineMoreWrap }, h(PakkiLoading));
 		}
@@ -202,6 +226,7 @@ export function PakkiNotesTimeline({
 	};
 
 	const renderTimelineBody = () => {
+		if (suspended && (paginator.fetching || paginator.error || entries.length === 0)) return null;
 		if (paginator.fetching && !pullRefreshing) {
 			return h(PakkiLoading);
 		}
@@ -223,12 +248,15 @@ export function PakkiNotesTimeline({
 		if (entries.length === 0) {
 			return h(PakkiResult, {
 				type: 'empty',
+				emptyIcon: 'notes',
 				text: emptyText ?? pakkiI18n.ts.noNotes,
 			});
 		}
 
 		const virtualList = h(PakkiVirtualList<PakkiTimelineEntry<Misskey.entities.Note>>, {
 			items: entries,
+			snapshotRef: listSnapshot,
+			suspended,
 			reversed: direction === 'up',
 			gap: isPakkiUi && !noGap ? 12 : 0,
 			className: cx(styles.timelineRoot, noGap && styles.timelineRootNoGap),
@@ -269,6 +297,7 @@ export function PakkiNotesTimeline({
 	};
 
 	const content = h('div', {
+		ref: timelineRef,
 		className: cx(styles.timelinePagination, className),
 		'data-pakki-notes-timeline': 'true',
 	},

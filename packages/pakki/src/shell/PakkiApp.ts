@@ -10,6 +10,9 @@ import {
 	matchPakkiReactRoute,
 	subscribePakkiReactRoutes,
 } from '../core/route-registry.js';
+import { usePakkiLayoutMotion } from '../ui/use-pakki-layout-motion.js';
+import { capturePakkiProfile } from '../ui/pakki-profile-motion.js';
+import { handleExternalLinkClick } from '../overlays/PakkiExternalLink.js';
 import { PakkiOverlayHost } from '../overlays/PakkiOverlayHost.js';
 import { installPakkiClickSwallower } from '../note/pakki-note-drawer-utils.js';
 import { cx, h } from './h.js';
@@ -105,6 +108,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 	const [drawerLiveRevealed, setDrawerLiveRevealed] = useState(false);
 
 	const stageElRef = useRef<HTMLDivElement | null>(null);
+	const stageShadowRef = useRef<HTMLDivElement | null>(null);
 	const drawerDragXRef = useRef<number | null>(null);
 	const drawerWidthRef = useRef<number>(300);
 	const drawerDragRafRef = useRef<number | null>(null);
@@ -145,7 +149,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 		Boolean(snapshot.user),
 		Boolean(snapshot.user?.chatAvailable),
 	);
-	const hideRightRail = isMobile || snapshot.viewport !== 'desktop' || wideLayout;
+	const hideRightRail = snapshot.viewport !== 'desktop' || wideLayout;
 	const drawerOpen = overlay.kind === 'drawer';
 	const drawerOpenRef = useRef(drawerOpen);
 	drawerOpenRef.current = drawerOpen;
@@ -155,17 +159,22 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 		const stage = stageElRef.current;
 		if (!stage) return;
 		stage.style.transform = '';
-		stage.style.removeProperty('--pakki-stage-shadow-opacity');
+		if (stageShadowRef.current) stageShadowRef.current.style.opacity = '';
 	}, []);
 
-	const applyStageDragOffset = useCallback((rawOffsetPx: number) => {
+	const readDrawerWidth = useCallback(() => {
+		const drawer = stageElRef.current?.parentElement?.querySelector<HTMLElement>('[data-pakki-drawer]');
+		return drawer?.getBoundingClientRect().width || resolvePakkiDrawerWidth(window.innerWidth);
+	}, []);
+
+	const applyStageDragOffset = useCallback((deltaX: number, fromOpen = false) => {
 		if (drawerDragXRef.current == null) {
-			drawerWidthRef.current = resolvePakkiDrawerWidth(window.innerWidth);
+			drawerWidthRef.current = readDrawerWidth();
 			setIsDrawerDragging(true);
 			setDrawerLiveRevealed(true);
 		}
 		const width = drawerWidthRef.current;
-		const clamped = clampPakkiDrawerOffset(rawOffsetPx, width);
+		const clamped = clampPakkiDrawerOffset(fromOpen ? width + deltaX : deltaX, width);
 		drawerDragXRef.current = clamped;
 		if (drawerDragRafRef.current == null) {
 			drawerDragRafRef.current = window.requestAnimationFrame(() => {
@@ -175,10 +184,10 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 				if (!stage || offset == null) return;
 				stage.style.transform = `translate3d(${Number.isInteger(offset) ? offset : offset.toFixed(2)}px, 0, 0)`;
 				const ratio = drawerWidthRef.current > 0 ? Math.max(0, Math.min(1, offset / drawerWidthRef.current)) : 0;
-				stage.style.setProperty('--pakki-stage-shadow-opacity', ratio.toFixed(3));
+				if (stageShadowRef.current) stageShadowRef.current.style.opacity = ratio.toFixed(3);
 			});
 		}
-	}, []);
+	}, [readDrawerWidth]);
 
 	const finishStageDrag = useCallback((nextOverlay?: PakkiOverlayState) => {
 		if (drawerDragRafRef.current != null) {
@@ -236,7 +245,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			}
 			const drawerWidth = drawerDragXRef.current != null
 				? drawerWidthRef.current
-				: resolvePakkiDrawerWidth(window.innerWidth);
+				: readDrawerWidth();
 			const offsetPx = clampPakkiDrawerOffset(detail.deltaX, drawerWidth);
 			const shouldOpen = shouldOpenPakkiDrawerOnRelease({
 				offsetPx,
@@ -262,7 +271,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			window.removeEventListener('pakki:drawer-drag', handleDrawerDrag);
 			window.removeEventListener('blur', handleWindowBlur);
 		};
-	}, [applyStageDragOffset, finishStageDrag, isMobile]);
+	}, [applyStageDragOffset, finishStageDrag, isMobile, readDrawerWidth]);
 
 	useEffect(() => {
 		const handleKeydown = (ev: globalThis.KeyboardEvent) => {
@@ -299,6 +308,14 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 		window.addEventListener('keydown', handleKeydown, true);
 		return () => window.removeEventListener('keydown', handleKeydown, true);
 	}, [bridge.actions, hideRightRail, snapshot.user]);
+
+	useLayoutEffect(() => {
+		window.document.body.dataset.pakkiViewport = snapshot.viewport;
+		window.document.body.dataset.pakkiTimelineManaged = String(snapshot.isTimelineRoute);
+	}, [snapshot.viewport, snapshot.isTimelineRoute]);
+
+	usePakkiLayoutMotion(stageElRef, `${snapshot.viewport}:${wideLayout}`,
+		snapshot.animation && !matchedReactRoute?.entry.chromeless && !isDrawerDragging && !navDrag.active);
 
 	useEffect(() => {
 		window.document.body.dataset.pakkiDrawerOpen = drawerOpen ? 'true' : 'false';
@@ -346,7 +363,6 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 				if (Math.abs(dx) < 6 || Math.abs(dy) > Math.abs(dx) * 1.2) return;
 				dragging = true;
 				dismissDragSuppressClickRef.current = true;
-				drawerWidthRef.current = resolvePakkiDrawerWidth(window.innerWidth);
 				syncPointerCapture(el, ev.pointerId, true);
 			}
 			const now = Date.now();
@@ -356,7 +372,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			}
 			lastX = ev.clientX;
 			lastTime = now;
-			applyStageDragOffset(drawerWidthRef.current + dx);
+			applyStageDragOffset(dx, true);
 		};
 
 		const onPointerFinish = (ev: PointerEvent, canceled: boolean) => {
@@ -457,7 +473,6 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 					return;
 				}
 				dragging = true;
-				drawerWidthRef.current = resolvePakkiDrawerWidth(window.innerWidth);
 			}
 			if (ev.cancelable) {
 				ev.preventDefault();
@@ -571,6 +586,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			wrapWithProviders(
 				h('div', {
 					className: cx(shellStyles.viewportRoot, shellStyles.chromelessRoot),
+					onClick: handleExternalLinkClick,
 					'data-pakki-viewport': snapshot.viewport,
 					'data-pakki-chromeless': 'true',
 				},
@@ -594,6 +610,8 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 		wrapWithProviders(
 			h('div', {
 				className: shellStyles.viewportRoot,
+				onClick: handleExternalLinkClick,
+				onClickCapture: snapshot.animation ? capturePakkiProfile : undefined,
 				'data-pakki-viewport': snapshot.viewport,
 				'data-pakki-drawer-open': drawerOpen ? 'true' : 'false',
 			},
@@ -618,6 +636,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 				'data-pakki-stage': 'true',
 				'data-pakki-stage-dragging': isDrawerDragging ? 'true' : 'false',
 			},
+			isMobile && h('div', { ref: stageShadowRef, className: shellStyles.stageShadow, 'aria-hidden': true }),
 			h('div', {
 				ref: shellElRef,
 				className: cx(shellStyles.shell, drawerOpen && shellStyles.shellLocked),
@@ -646,6 +665,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			},
 			h(PakkiTopBar, {
 				snapshot,
+				showSearch: hideRightRail,
 				actions: bridge.actions,
 				overlay,
 				onSetOverlay: setOverlay,
@@ -658,6 +678,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			}, renderBanners?.()),
 
 			h(PakkiQuickComposer, {
+				key: snapshot.user?.id ?? snapshot.user?.username,
 				snapshot,
 				actions: bridge.actions,
 			}),
@@ -710,6 +731,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 
 			h(PakkiCommandPalette, {
 				isOpen: overlay.kind === 'commandPalette',
+				origin: overlay.kind === 'commandPalette' ? overlay.origin : undefined,
 				snapshot,
 				actions: bridge.actions,
 				wideOverride,

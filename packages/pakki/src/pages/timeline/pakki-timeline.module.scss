@@ -11,7 +11,7 @@
 	width: 100%;
 	max-width: 100%;
 	margin: 0 auto;
-	padding: 0;
+	padding: 0 var(--pakki-page-inline-gutter, 0px);
 	box-sizing: border-box;
 	--MI_SPACER-w: 100%;
 	--MI_SPACER-max: 0px;
@@ -20,15 +20,6 @@
 
 .spacerWithHeader {
 	padding-top: 8px;
-}
-
-:global(body[data-ui='pakki'][data-pakki-viewport='mobile']) .spacer {
-	padding-left: 10px;
-	padding-right: 10px;
-}
-
-.tip {
-	margin-bottom: var(--MI-margin, 12px);
 }
 
 .feedContainer {
@@ -42,16 +33,18 @@
 	width: 100%;
 	display: flex;
 	justify-content: center;
-	margin-bottom: 12px;
+	align-items: flex-start;
+	height: 0;
 	pointer-events: none;
 
 	&.newWrapManaged {
-		top: 72px;
+		top: calc(var(--pakki-mobile-topbar-height, 60px) + 12px);
 	}
 }
 
-:global(body[data-ui='pakki'][data-pakki-viewport='mobile']) .newWrap.newWrapManaged {
-	top: 108px;
+@keyframes newNotesIn {
+	from { opacity: 0; translate: 0 -9px; scale: .94; }
+	to { opacity: 1; translate: 0 0; scale: 1; }
 }
 
 .newButton {
@@ -75,6 +68,10 @@
 	-webkit-tap-highlight-color: transparent;
 	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
+	@media (prefers-reduced-motion: no-preference) {
+		animation: newNotesIn 220ms var(--pakki-ease-out);
+	}
+
 	@media (hover: hover) and (pointer: fine) {
 		&:hover {
 			background: var(--pakki-cta-hover);
@@ -93,4 +90,67 @@
 	justify-content: center;
 	gap: 8px;
 	padding: 0 16px 24px;
+}
+
+.deck {
+	position: relative;
+	min-width: 0;
+	overflow: clip;
+	isolation: isolate;
+
+	&[data-pakki-note-moving]:not([data-sliding='true']) {
+		overflow-y: visible;
+	}
+
+	&[data-sliding='true'] {
+		min-height: calc(100dvh - var(--pakki-mobile-topbar-height, 100px));
+	}
+
+	&[data-motion='true']:not([data-dragging]) > .pane[data-visible='true'] {
+		transition: transform var(--settle) cubic-bezier(0.22, 0.78, 0.24, 1);
+	}
+
+	&[aria-busy='true']::before {
+		content: '';
+		display: block;
+		position: sticky;
+		top: var(--MI-stickyTop, 0px);
+		z-index: 2;
+		height: 2px;
+		margin-bottom: -2px;
+		background: var(--MI_THEME-accent);
+		transform-origin: left;
+		animation: loadingProgress 1s ease-out 120ms both;
+	}
+}
+
+.pane {
+	position: relative;
+	min-width: 0;
+	width: 100%;
+	background: var(--MI_THEME-bg);
+	transform: translate3d(calc(var(--slot) * 100% + var(--pan-x, 0px)), 0, 0);
+
+	&[data-current='true'] {
+		z-index: 1;
+	}
+
+	&[data-current='false'] {
+		position: absolute;
+		left: 0;
+		top: 0;
+		pointer-events: none;
+		overflow-anchor: none;
+	}
+
+	&[data-visible='false'] {
+		visibility: hidden;
+		height: 0;
+		overflow: clip;
+	}
+}
+
+@keyframes loadingProgress {
+	from { transform: scaleX(0); }
+	to { transform: scaleX(0.9); }
 }

@@ -5,7 +5,7 @@
 
 // @vitest-environment happy-dom
 
-import { act } from 'react';
+import { StrictMode, act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
@@ -510,5 +510,89 @@ describe('Batch 6.4: Games & Reversi', () => {
 			square4.click();
 		});
 		expect(channelSpy.send).toHaveBeenCalledWith('putStone', { pos: 4, id: 'op-1' });
+	});
+
+	it('reconnects reversiGame channel on Reload after error and creates share note only once under StrictMode', async () => {
+		const channelSpy = createChannelSpy();
+		let failFirst = true;
+		let connectCalls = 0;
+		const request = vi.fn(async (ep: string) => {
+			if (ep === 'reversi/show-game') {
+				if (failFirst) {
+					failFirst = false;
+					throw new Error('Temporary reversi error');
+				}
+				return { ...SAMPLE_REVERSI_GAME };
+			}
+			return {};
+		});
+		setPakkiApiRuntime(createTestApiRuntime(request, () => {
+			connectCalls += 1;
+			return channelSpy.conn;
+		}));
+		const bridge = createBridge();
+
+		activeRoot = createRoot(container!);
+		await act(async () => {
+			activeRoot!.render(
+				h(PakkiHostProvider, { bridge },
+					h(PakkiOverlayHost),
+					h(PakkiReversiGamePage, { gameId: 'g1' }),
+				),
+			);
+		});
+		await flushMicrotasks();
+
+		const i18n = createTestPakkiI18n();
+		const reloadBtn = Array.from(container!.querySelectorAll('button')).find((b) =>
+			b.textContent === i18n.ts.reload,
+		) as HTMLButtonElement;
+		expect(reloadBtn).toBeTruthy();
+
+		await act(async () => {
+			reloadBtn.click();
+		});
+		await flushMicrotasks();
+
+		expect(connectCalls).toBeGreaterThanOrEqual(1);
+		expect(container!.querySelector('[role="status"]')).toBeNull();
+		expect(container!.textContent).toContain(i18n.ts._reversi.ready);
+
+		// StrictMode double-invokes setState updaters: shareWhenStart must emit notes/create once
+		const strictSpy = createChannelSpy();
+		const strictRequest = vi.fn(async (ep: string) => {
+			if (ep === 'reversi/show-game') return { ...SAMPLE_REVERSI_GAME, id: 'g-strict' };
+			return {};
+		});
+		setPakkiApiRuntime(createTestApiRuntime(strictRequest, () => strictSpy.conn));
+
+		await act(async () => {
+			activeRoot!.render(
+				h(StrictMode, null,
+					h(PakkiHostProvider, { bridge },
+						h(PakkiOverlayHost),
+						h(PakkiReversiGamePage, { gameId: 'g-strict' }),
+					),
+				),
+			);
+		});
+		await flushMicrotasks();
+
+		const checkboxes = container!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+		const shareSwitch = checkboxes[checkboxes.length - 1]!;
+		expect(shareSwitch).toBeTruthy();
+		await act(async () => {
+			shareSwitch.click();
+		});
+
+		await act(async () => {
+			for (const fn of strictSpy.listeners.get('started') ?? []) {
+				fn({ game: { ...SAMPLE_REVERSI_GAME, id: 'g-strict', isStarted: true } });
+			}
+		});
+		await flushMicrotasks();
+
+		const noteCreateCalls = strictRequest.mock.calls.filter(([ep]) => ep === 'notes/create');
+		expect(noteCreateCalls).toHaveLength(1);
 	});
 });

@@ -251,7 +251,8 @@ export function PakkiEmbedCodeDialog({
 					style: {
 						margin: 0,
 						padding: '12px',
-						borderRadius: '8px',
+						borderRadius: 'var(--pakki-radius-md)',
+						cornerShape: 'var(--pakki-corner)',
 						background: 'var(--MI_THEME-panel)',
 						overflowX: 'auto',
 						whiteSpace: 'pre-wrap',

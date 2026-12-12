@@ -11,6 +11,8 @@ import { PakkiDialog, PakkiWaitingDialog } from './PakkiDialog.js';
 import { PakkiMediaLightbox } from './PakkiMediaLightbox.js';
 import { PakkiContextMenu, PakkiPopupMenu } from './PakkiPopupMenu.js';
 import { PakkiToast } from './PakkiToast.js';
+import { trackPakkiPopupActions } from './popup-anchor.js';
+import { acquirePakkiInert, resetPakkiInertForTest } from './overlay-stack.js';
 import type { PakkiSelectItem, PakkiSelectOptionValue } from '../ui/PakkiSelect.js';
 import type { PakkiDialogProps, PakkiDialogResult, PakkiDialogReturnType } from './PakkiDialog.js';
 import type { PakkiLightboxContent, PakkiMediaLightboxProps } from './PakkiMediaLightbox.js';
@@ -24,32 +26,17 @@ type OverlayEntry = {
 
 let overlaySeq = 0;
 let activeOverlays: OverlayEntry[] = [];
-let waitingInertCount = 0;
-let waitingInertTarget: HTMLElement | null = null;
 const listeners = new Set<(items: OverlayEntry[]) => void>();
 
 function acquirePakkiWaitingInert(): () => void {
 	if (typeof window === 'undefined' || !window.document) {
 		return () => {};
 	}
-	if (waitingInertCount === 0) {
-		const target = window.document.getElementById('misskey_app') ?? window.document.body;
-		if (target) {
-			waitingInertTarget = target;
-			target.setAttribute('inert', 'true');
-		}
+	const target = window.document.getElementById('misskey_app') ?? window.document.body;
+	if (!target) {
+		return () => {};
 	}
-	waitingInertCount += 1;
-	let released = false;
-	return () => {
-		if (released) return;
-		released = true;
-		waitingInertCount = Math.max(0, waitingInertCount - 1);
-		if (waitingInertCount === 0 && waitingInertTarget) {
-			waitingInertTarget.removeAttribute('inert');
-			waitingInertTarget = null;
-		}
-	};
+	return acquirePakkiInert(target);
 }
 
 function notify() {
@@ -88,9 +75,7 @@ export function mountPakkiOverlay(render: (dispose: () => void) => ReactNode): {
 
 export function clearPakkiOverlaysForTest(): void {
 	activeOverlays = [];
-	waitingInertCount = 0;
-	waitingInertTarget?.removeAttribute('inert');
-	waitingInertTarget = null;
+	resetPakkiInertForTest();
 	if (typeof window !== 'undefined' && window.document) {
 		window.document.body?.removeAttribute('inert');
 		window.document.getElementById('misskey_app')?.removeAttribute('inert');
@@ -100,6 +85,8 @@ export function clearPakkiOverlaysForTest(): void {
 
 export function PakkiOverlayHost() {
 	const [entries, setEntries] = useState<OverlayEntry[]>(() => activeOverlays.slice());
+
+	useEffect(trackPakkiPopupActions, []);
 
 	useEffect(() => {
 		const listener = (next: OverlayEntry[]) => setEntries(next);
@@ -224,38 +211,54 @@ export function pakkiWaiting(options?: { text?: string }): (doneOptions?: { succ
 	let isSuccess = false;
 	let showing = true;
 	let closed = false;
+	let shownCommitted = false;
+	let disposed = false;
 	let successTimer: number | null = null;
+	let handleRef: { dispose: () => void; update: (nextRender: (dispose: () => void) => ReactNode) => void } | null = null;
 
-	const renderWaiting = (dispose: () => void) => h(PakkiWaitingDialog, {
+	const cleanup = () => {
+		if (disposed) return;
+		disposed = true;
+		if (successTimer != null) {
+			window.clearTimeout(successTimer);
+			successTimer = null;
+		}
+		releaseInert();
+		handleRef?.dispose();
+	};
+
+	const renderWaiting = (_dispose: () => void) => h(PakkiWaitingDialog, {
 		success: isSuccess,
 		showing,
 		text: options?.text ?? null,
-		onClosed: () => {
-			if (successTimer != null) {
-				window.clearTimeout(successTimer);
-				successTimer = null;
-			}
-			releaseInert();
-			dispose();
+		onOpening: () => {
+			shownCommitted = true;
 		},
+		onClosed: cleanup,
 	});
 
-	const handle = mountPakkiOverlay(renderWaiting);
+	handleRef = mountPakkiOverlay(renderWaiting);
 
 	return (doneOptions?: { success?: boolean }) => {
 		if (closed) return;
 		closed = true;
 		if (doneOptions?.success) {
 			isSuccess = true;
-			handle.update(renderWaiting);
+			handleRef?.update(renderWaiting);
 			successTimer = window.setTimeout(() => {
 				successTimer = null;
-				showing = false;
-				handle.update(renderWaiting);
+				if (shownCommitted) {
+					showing = false;
+					handleRef?.update(renderWaiting);
+				} else {
+					cleanup();
+				}
 			}, 1000);
-		} else {
+		} else if (shownCommitted) {
 			showing = false;
-			handle.update(renderWaiting);
+			handleRef?.update(renderWaiting);
+		} else {
+			cleanup();
 		}
 	};
 }
@@ -263,16 +266,32 @@ export function pakkiWaiting(options?: { text?: string }): (doneOptions?: { succ
 export function pakkiSuccess(): Promise<void> {
 	return new Promise((resolve) => {
 		let showing = true;
-		const renderSuccess = (dispose: () => void) => h(PakkiWaitingDialog, {
+		let shownCommitted = false;
+		let disposed = false;
+		let handleRef: { dispose: () => void; update: (nextRender: (dispose: () => void) => ReactNode) => void } | null = null;
+		const cleanup = () => {
+			if (disposed) return;
+			disposed = true;
+			handleRef?.dispose();
+			resolve();
+		};
+		const renderSuccess = (_dispose: () => void) => h(PakkiWaitingDialog, {
 			success: true,
 			showing,
+			onOpening: () => {
+				shownCommitted = true;
+			},
 			onDone: () => resolve(),
-			onClosed: dispose,
+			onClosed: cleanup,
 		});
-		const handle = mountPakkiOverlay(renderSuccess);
+		handleRef = mountPakkiOverlay(renderSuccess);
 		window.setTimeout(() => {
-			showing = false;
-			handle.update(renderSuccess);
+			if (shownCommitted) {
+				showing = false;
+				handleRef?.update(renderSuccess);
+			} else {
+				cleanup();
+			}
 		}, 1000);
 	});
 }
@@ -391,35 +410,54 @@ export function pakkiPromiseDialog<T>(
 ): Promise<T> {
 	let showing = true;
 	let isSuccess = false;
+	let shownCommitted = false;
+	let disposed = false;
+	let handleRef: { dispose: () => void; update: (nextRender: (dispose: () => void) => ReactNode) => void } | null = null;
 	const renderDialog = (dispose: () => void) => h(PakkiWaitingDialog, {
 		success: isSuccess,
 		showing,
 		text: text ?? null,
-		onClosed: dispose,
+		onOpening: () => {
+			shownCommitted = true;
+		},
+		onClosed: () => {
+			if (!disposed) {
+				disposed = true;
+				dispose();
+			}
+		},
 	});
 	const handle = mountPakkiOverlay(renderDialog);
+	handleRef = handle;
+
+	const closeDialog = () => {
+		if (disposed) return;
+		if (shownCommitted) {
+			showing = false;
+			handleRef?.update(renderDialog);
+		} else {
+			disposed = true;
+			handleRef?.dispose();
+		}
+	};
 
 	promise.then((res) => {
 		if (onSuccess) {
-			showing = false;
-			handle.update(renderDialog);
+			closeDialog();
 			onSuccess(res);
 		} else {
 			isSuccess = true;
 			handle.update(renderDialog);
 			if (typeof window !== 'undefined') {
 				window.setTimeout(() => {
-					showing = false;
-					handle.update(renderDialog);
+					closeDialog();
 				}, 1000);
 			} else {
-				showing = false;
-				handle.update(renderDialog);
+				closeDialog();
 			}
 		}
 	}).catch((err) => {
-		showing = false;
-		handle.update(renderDialog);
+		closeDialog();
 		if (onFailure) {
 			onFailure(err);
 		} else {
@@ -439,62 +477,59 @@ export function pakkiApiWithDialog<T = unknown>(
 	customErrors?: PakkiApiDialogCustomErrors,
 ): Promise<T> {
 	const promise = pakkiApi<T>(endpoint, params);
-	void pakkiPromiseDialog(
-		promise,
-		undefined,
-		undefined,
-		async (rawErr) => {
-			const err = (rawErr && typeof rawErr === 'object' ? rawErr : {}) as PakkiApiErrorLike;
-			const message = typeof err.message === 'string' ? err.message : pakkiI18n.ts.somethingHappened;
-			const id = typeof err.id === 'string' ? err.id : '';
-			const code = typeof err.code === 'string' ? err.code : '';
-			let title: string | undefined;
-			let text = id ? `${message}\n${id}` : message;
-
-			if (code === 'INTERNAL_ERROR') {
-				title = pakkiI18n.ts.internalServerError;
-				text = pakkiI18n.ts.internalServerErrorDescription;
-				const date = new Date().toISOString();
-				const { result } = await pakkiActions({
-					type: 'error',
-					title,
-					text,
-					actions: [
-						{ value: 'ok', text: pakkiI18n.ts.gotIt, primary: true },
-						{ value: 'copy', text: pakkiI18n.ts.copyErrorInfo },
-					],
-				});
-				if (result === 'copy') {
-					copyPakkiClipboardText(`Endpoint: ${endpoint}\nInfo: ${JSON.stringify(err.info)}\nDate: ${date}`);
-				}
-				return;
-			}
-			if (code === 'RATE_LIMIT_EXCEEDED') {
-				title = pakkiI18n.ts.cannotPerformTemporary;
-				text = pakkiI18n.ts.cannotPerformTemporaryDescription;
-			} else if (code === 'INVALID_PARAM') {
-				title = pakkiI18n.ts.invalidParamError;
-				text = pakkiI18n.ts.invalidParamErrorDescription;
-			} else if (code === 'ROLE_PERMISSION_DENIED') {
-				title = pakkiI18n.ts.permissionDeniedError;
-				text = pakkiI18n.ts.permissionDeniedErrorDescription;
-			} else if (code.startsWith('TOO_MANY')) {
-				title = pakkiI18n.ts.youCannotCreateAnymore;
-				text = `${pakkiI18n.ts.error}: ${id}`;
-			} else if (message.startsWith('Unexpected token')) {
-				title = pakkiI18n.ts.gotInvalidResponseError;
-				text = pakkiI18n.ts.gotInvalidResponseErrorDescription;
-			} else if (customErrors && id && customErrors[id] != null) {
-				title = customErrors[id].title;
-				text = customErrors[id].text;
-			}
-
-			void pakkiAlert({
-				type: 'error',
-				title,
-				text,
-			});
-		},
-	);
+	void pakkiPromiseDialog(promise, undefined, undefined, err => showPakkiApiError(endpoint, err, customErrors));
 	return promise;
+}
+
+export async function showPakkiApiError(endpoint: string, rawErr: unknown, customErrors?: PakkiApiDialogCustomErrors): Promise<void> {
+	const err = (rawErr && typeof rawErr === 'object' ? rawErr : {}) as PakkiApiErrorLike;
+	const message = typeof err.message === 'string' ? err.message : pakkiI18n.ts.somethingHappened;
+	const id = typeof err.id === 'string' ? err.id : '';
+	const code = typeof err.code === 'string' ? err.code : '';
+	let title: string | undefined;
+	let text = id ? `${message}\n${id}` : message;
+
+	if (code === 'INTERNAL_ERROR') {
+		title = pakkiI18n.ts.internalServerError;
+		text = pakkiI18n.ts.internalServerErrorDescription;
+		const date = new Date().toISOString();
+		const { result } = await pakkiActions({
+			type: 'error',
+			title,
+			text,
+			actions: [
+				{ value: 'ok', text: pakkiI18n.ts.gotIt, primary: true },
+				{ value: 'copy', text: pakkiI18n.ts.copyErrorInfo },
+			],
+		});
+		if (result === 'copy') {
+			copyPakkiClipboardText(`Endpoint: ${endpoint}\nInfo: ${JSON.stringify(err.info)}\nDate: ${date}`);
+		}
+		return;
+	}
+	if (code === 'RATE_LIMIT_EXCEEDED') {
+		title = pakkiI18n.ts.cannotPerformTemporary;
+		text = pakkiI18n.ts.cannotPerformTemporaryDescription;
+	} else if (code === 'INVALID_PARAM') {
+		title = pakkiI18n.ts.invalidParamError;
+		text = pakkiI18n.ts.invalidParamErrorDescription;
+	} else if (code === 'ROLE_PERMISSION_DENIED') {
+		title = pakkiI18n.ts.permissionDeniedError;
+		text = pakkiI18n.ts.permissionDeniedErrorDescription;
+	} else if (code.startsWith('TOO_MANY')) {
+		title = pakkiI18n.ts.youCannotCreateAnymore;
+		text = `${pakkiI18n.ts.error}: ${id}`;
+	} else if (message.startsWith('Unexpected token')) {
+		title = pakkiI18n.ts.gotInvalidResponseError;
+		text = pakkiI18n.ts.gotInvalidResponseErrorDescription;
+	} else if (customErrors && id && customErrors[id] != null) {
+		title = customErrors[id].title;
+		text = customErrors[id].text;
+	}
+
+	void pakkiAlert({
+		type: 'error',
+		title,
+		text,
+	});
 }

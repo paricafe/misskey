@@ -50,7 +50,6 @@
 	display: block;
 	font-size: 14px;
 	box-shadow: 0 0 0 1px var(--MI_THEME-divider);
-	border-radius: 8px;
 	overflow: clip;
 	text-align: left;
 
@@ -132,6 +131,44 @@
 	font-size: 0.8em;
 	line-height: 16px;
 	vertical-align: top;
+}
+
+.externalFooter {
+	display: flex;
+	align-items: center;
+
+	.siteIcon {
+		flex: none;
+	}
+
+	.siteName {
+		margin-inline-start: .55em;
+		max-width: 40%;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+}
+
+.domain {
+	display: inline-flex;
+	align-items: center;
+	min-width: 0;
+	gap: .2em;
+	color: var(--pakki-external-link);
+	font-size: max(.9em, 12px);
+	line-height: 16px;
+
+	> bdi {
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	> i {
+		flex: none;
+		font-size: 1.14em;
+	}
 }
 
 .action {

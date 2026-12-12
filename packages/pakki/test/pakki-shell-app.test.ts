@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { createMockDriveFile } from './drive-file-fixture.js';
 import './setup-runtime-i18n.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,6 +13,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { compile, themeProps, validateTheme } from '@@/js/theme.js';
 import { i18n } from '../src/runtime/i18n.js';
 import { PAKKI_DARK_THEME, PAKKI_LIGHT_THEME, getPakkiBootThemeCache, getPakkiTheme } from '../src/core/pakki-palette.js';
+import { getPakkiPopupOrigin } from '../src/overlays/popup-anchor.js';
 import {
 	clampPakkiDrawerOffset,
 	resolvePakkiDrawerWidth,
@@ -138,6 +140,8 @@ function createMockBridge(initial: PakkiSnapshot): {
 		toggleDarkMode: vi.fn().mockResolvedValue(undefined),
 		setPakkiContrast: vi.fn(),
 		setTimelineSrc: vi.fn(),
+		setTimelineTabOrder: vi.fn(),
+		triggerHaptic: vi.fn(),
 		toggleTimelineFilter: vi.fn(),
 		reloadTimeline: vi.fn(),
 		loadTimelineSources: vi.fn().mockResolvedValue({
@@ -310,10 +314,23 @@ describe('PakkiApp React 19 shell', () => {
 		expect(container.querySelector('[role="tablist"]')).toBeNull();
 	});
 
+	test('keeps search in the timeline bar whenever the right rail is hidden', async () => {
+		const { container, updateSnapshot } = await mountPakkiApp(makeSnapshot());
+		const hasTopSearch = () => Boolean(container.querySelector('[data-pakki-topbar] .ti-search'));
+		expect(hasTopSearch()).toBe(false);
+		await act(async () => updateSnapshot({ pageNeedWideArea: true }));
+		expect(hasTopSearch()).toBe(true);
+		await act(async () => updateSnapshot({ pageNeedWideArea: false, viewport: 'compact' }));
+		expect(hasTopSearch()).toBe(true);
+		await act(async () => updateSnapshot({ viewport: 'desktop' }));
+		expect(hasTopSearch()).toBe(false);
+	});
+
 	test('remounts PakkiTopBar cleanly across timeline route toggles and switches desktop/mobile viewport with 4-tab dock', async () => {
 		const { container, updateSnapshot } = await mountPakkiApp(makeSnapshot());
 		const shellEl = container.querySelector('[data-pakki-viewport]');
 		expect(shellEl?.getAttribute('data-pakki-viewport')).toBe('desktop');
+		expect(window.document.body.dataset.pakkiViewport).toBe('desktop');
 		expect(container.querySelector('[role="tablist"]')).not.toBeNull();
 
 		await act(async () => {
@@ -338,11 +355,43 @@ describe('PakkiApp React 19 shell', () => {
 			});
 		});
 		expect(shellEl?.getAttribute('data-pakki-viewport')).toBe('mobile');
+		expect(window.document.body.dataset.pakkiViewport).toBe('mobile');
+		expect(window.document.body.dataset.pakkiTimelineManaged).toBe('true');
 		expect(container.querySelector('textarea[data-pakki-quick-composer-input="true"]')).toBeNull();
 		expect(container.querySelector('button[data-testid="open-post-form"]')).not.toBeNull();
 		expect(container.querySelectorAll('[data-pakki-mobile-dock="true"] button')).toHaveLength(4);
 		expect(container.querySelector('[data-pakki-mobile-dock="true"] .ti-menu-2')).toBeNull();
 		expect(container.querySelector('[data-pakki-mobile-topbar="true"] button[data-pakki-drawer-trigger="true"]')).not.toBeNull();
+	});
+
+	test.each(['desktop', 'compact', 'mobile'] as const)('opens the full editor from the clicked %s compose button', async (viewport) => {
+		const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport }));
+		const button = container.querySelector<HTMLButtonElement>('button[data-testid="open-post-form"]')!;
+		expect(button).toBeInstanceOf(HTMLButtonElement);
+		await act(async () => {
+			(button.firstElementChild ?? button).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		});
+
+		expect(actions.openCompose).toHaveBeenCalledOnce();
+		const options = vi.mocked(actions.openCompose).mock.calls[0]![0];
+		expect(options?.composeButton).toBe(button);
+		expect(options?.quickCompose).toBeUndefined();
+	});
+
+	test.each(['desktop', 'compact', 'mobile'] as const)('keeps the right %s anchor when closing the filter to open a source menu', async viewport => {
+		const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport, animation: false }));
+		const trigger = container.querySelector<HTMLButtonElement>('[data-pakki-timeline-filter-trigger]')!;
+		for (const [label, open] of [[i18n.ts.lists, actions.openListsMenu], [i18n.ts.antennas, actions.openAntennasMenu]] as const) {
+			await act(async () => { trigger.click(); });
+			const row = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-pakki-timeline-filter-menu] [role="menuitem"]'))
+				.find(button => button.textContent === label)!;
+			const rect = new DOMRect(90, 248, 260, 44);
+			vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(rect);
+			await act(async () => { row.querySelector('i')!.click(); });
+			expect(vi.mocked(open).mock.calls[0]?.[0]).toBe(viewport === 'mobile' ? row : trigger);
+			expect(row.isConnected).toBe(false);
+			if (viewport === 'mobile') expect(getPakkiPopupOrigin(row)).toEqual(rect);
+		}
 	});
 
 	test('dispatches navigation, timeline tabs, unified filter menu, and progressive composer submission without widgets or more menu', async () => {
@@ -425,20 +474,53 @@ describe('PakkiApp React 19 shell', () => {
 			textarea?.click();
 		});
 		expect(composerSection?.getAttribute('data-pakki-composer-expanded')).toBe('true');
-		const moreBtn = container.querySelector<HTMLButtonElement>('button[data-pakki-composer-more="true"]');
-		await act(async () => {
-			moreBtn?.click();
-		});
 		const expandBtn = container.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.ts._pakki.openFullComposer}"]`);
-		await act(async () => {
-			expandBtn?.click();
-		});
+		expect(expandBtn).not.toBeNull();
+		await act(async () => { expandBtn?.click(); });
 		expect(actions.openCompose).toHaveBeenCalledWith({
-			initialText: undefined,
-			initialCw: undefined,
-			initialVisibility: 'public',
-			initialLocalOnly: false,
+			quickCompose: expect.objectContaining({
+				anchor: composerSection,
+				draft: expect.objectContaining({ text: '', cw: null, visibility: 'public', localOnly: false }),
+				selection: { start: 0, end: 0 },
+			}),
 		});
+	});
+
+	test('keeps edits and selection on return, protects scheduled notes and only clears after a confirmed post', async () => {
+		const { container, actions } = await mountPakkiApp(makeSnapshot());
+		const input = container.querySelector<HTMLTextAreaElement>('textarea[data-pakki-quick-composer-input]')!;
+		const expand = () => container.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.ts._pakki.openFullComposer}"]`)!;
+		const submit = () => container.querySelector<HTMLButtonElement>('button[data-pakki-quick-submit]');
+		await act(async () => {
+			input.focus();
+			Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'draft');
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+		});
+		input.setSelectionRange(2, 4);
+		vi.mocked(actions.publishQuickNote).mockResolvedValueOnce(false);
+		await act(async () => { submit()?.click(); });
+		expect(input.value).toBe('draft');
+		const closed = Promise.withResolvers<void>();
+		vi.mocked(actions.openCompose).mockReturnValueOnce(closed.promise);
+		await act(async () => { expand().click(); });
+		const handoff = vi.mocked(actions.openCompose).mock.calls[0]![0]!.quickCompose!;
+		expect(handoff.selection).toEqual({ start: 2, end: 4 });
+		expect(handoff.draft.text).toBe('draft');
+		const scheduledAt = Date.now() + 60000;
+		await act(async () => {
+			handoff.onReturn({ ...handoff.draft, text: 'edited draft', scheduledAt }, { start: 4, end: 6 });
+			closed.resolve();
+		});
+		expect(input.value).toBe('edited draft');
+		expect([input.selectionStart, input.selectionEnd]).toEqual([4, 6]);
+		expect(submit()).toBeNull();
+		vi.mocked(actions.openCompose).mockImplementationOnce(async (opts) => {
+			expect(opts?.quickCompose?.draft.scheduledAt).toBe(scheduledAt);
+			opts?.quickCompose?.onPosted();
+		});
+		await act(async () => { expand().click(); });
+		expect(input.value).toBe('');
+		expect(actions.publishQuickNote).toHaveBeenCalledTimes(1);
 	});
 
 	test('supports push-right avatar drawer on desktop and mobile, UI switching, command palette, and visitor state', async () => {
@@ -514,8 +596,10 @@ describe('PakkiApp React 19 shell', () => {
 			mobileAvatarBtn?.click();
 		});
 		expect(rootEl?.getAttribute('data-pakki-drawer-open')).toBe('true');
-		expect(drawerEl?.textContent).toContain('88');
+		expect(drawerEl?.textContent).toContain('88' + i18n.ts.followers);
 		expect(drawerEl?.textContent).toContain('15');
+		expect(drawerEl?.textContent).not.toContain(i18n.ts.followingCount);
+		expect(drawerEl?.textContent).not.toContain(i18n.ts.followersCount);
 		const notifMobileBtn = container.querySelector<HTMLButtonElement>(`[data-pakki-mobile-dock="true"] button[aria-label="${i18n.ts.notifications}"]`);
 		expect(notifMobileBtn?.textContent).toBe('');
 		expect(notifMobileBtn?.querySelectorAll('span')).toHaveLength(2);
@@ -587,9 +671,9 @@ describe('PakkiApp React 19 shell', () => {
 		expect(shouldHideMobileFab('/admin/users')).toBe(true);
 
 		expect(isValidPollDraft(null)).toBe(false);
-		expect(isValidPollDraft({ choices: ['A', ''], multiple: false, expiredAfter: null })).toBe(false);
-		expect(isValidPollDraft({ choices: ['A', 'A'], multiple: false, expiredAfter: null })).toBe(false);
-		expect(isValidPollDraft({ choices: ['One', 'Two'], multiple: true, expiredAfter: 3600000 })).toBe(true);
+		expect(isValidPollDraft({ choices: ['A', ''], multiple: false, expiredAfter: null, expiresAt: null })).toBe(false);
+		expect(isValidPollDraft({ choices: ['A', 'A'], multiple: false, expiredAfter: null, expiresAt: null })).toBe(false);
+		expect(isValidPollDraft({ choices: ['One', 'Two'], multiple: true, expiredAfter: 3600000, expiresAt: null })).toBe(true);
 
 		expect(canPublishQuickNote({
 			text: '',
@@ -611,14 +695,14 @@ describe('PakkiApp React 19 shell', () => {
 			text: '',
 			maxLength: 3000,
 			filesCount: 0,
-			poll: { choices: ['Yes', 'No'], multiple: false, expiredAfter: null },
+			poll: { choices: ['Yes', 'No'], multiple: false, expiredAfter: null, expiresAt: null },
 			submitting: false,
 			uploading: true,
 		})).toBe(false);
 	});
 
 	test('supports full inline composer attachments, NSFW/ALT, polls, emoji, and reaction acceptance without mention or channel controls', async () => {
-		const mockFile = {
+		const mockFile = createMockDriveFile({
 			id: 'file-1',
 			name: 'photo.png',
 			type: 'image/png',
@@ -626,7 +710,7 @@ describe('PakkiApp React 19 shell', () => {
 			thumbnailUrl: 'https://example.com/photo.png',
 			isSensitive: false,
 			comment: null,
-		};
+		});
 		const { container, actions } = await mountPakkiApp(makeSnapshot());
 		const textarea = container.querySelector<HTMLTextAreaElement>('textarea[data-pakki-quick-composer-input="true"]');
 		await act(async () => {
@@ -640,10 +724,21 @@ describe('PakkiApp React 19 shell', () => {
 		expect(container.querySelector(`select[aria-label="${i18n.ts.channel}"]`)).toBeNull();
 		vi.mocked(actions.pickDriveFiles).mockResolvedValueOnce([mockFile]);
 
-		const driveBtn = container.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.ts.attachFile} (${i18n.ts.fromDrive})"]`);
-		await act(async () => {
-			driveBtn?.click();
-		});
+		const attachBtns = container.querySelectorAll<HTMLButtonElement>(`button[aria-label="${i18n.ts.attachFile}"]`);
+		expect(attachBtns).toHaveLength(1);
+		expect(container.querySelector(`button[aria-label="${i18n.ts.attachFile} (${i18n.ts.fromDrive})"]`)).toBeNull();
+		vi.useFakeTimers();
+		try {
+			await act(async () => { attachBtns[0]!.click(); });
+			const choices = Array.from(window.document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'));
+			expect(choices.map(choice => choice.textContent)).toEqual([i18n.ts.upload, i18n.ts.fromDrive]);
+			expect(attachBtns[0]!.isConnected).toBe(true);
+			await act(async () => { choices[1]!.click(); });
+			await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+		} finally {
+			vi.useRealTimers();
+		}
+		expect(actions.pickDriveFiles).toHaveBeenCalledTimes(1);
 		expect(container.querySelector('[data-pakki-attachments="true"]')).not.toBeNull();
 
 		const nsfwBtn = container.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.ts.markAsSensitive}"]`);
@@ -686,6 +781,19 @@ describe('PakkiApp React 19 shell', () => {
 			});
 		}
 
+		await act(async () => { moreBtn?.click(); });
+		expect(moreBtn?.getAttribute('aria-expanded')).toBe('false');
+		expect(container.querySelector(`select[aria-label="${i18n.ts.reactionAcceptance}"]`)).toBeNull();
+		await act(async () => {
+			container.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.ts._pakki.openFullComposer}"]`)?.click();
+		});
+		expect(vi.mocked(actions.openCompose).mock.calls[0]?.[0]?.quickCompose?.draft).toMatchObject({
+			text: ':blobcat:',
+			files: [{ id: mockFile.id, isSensitive: true, comment: 'updated alt', size: mockFile.size }],
+			poll: { choices: ['Coffee', 'Tea'], multiple: false },
+			reactionAcceptance: 'likeOnly',
+		});
+
 		const submitBtn = container.querySelector<HTMLButtonElement>('button[data-pakki-quick-submit="true"]');
 		expect(submitBtn?.disabled).toBe(false);
 		await act(async () => {
@@ -706,7 +814,97 @@ describe('PakkiApp React 19 shell', () => {
 		});
 	});
 
-	test('renders two-tier mobile header and hides mobile FAB on chat and settings routes', async () => {
+	test('keeps the add button beside the scrollable tabs and search and filter outside their group at every width', async () => {
+		const { container, updateSnapshot, actions } = await mountPakkiApp(makeSnapshot({
+			viewport: 'mobile',
+			instanceIconUrl: '/instance-icon.png',
+		}));
+		const header = container.querySelector<HTMLElement>('[data-pakki-mobile-topbar]')!;
+		expect(header.childElementCount).toBe(1);
+		expect(header.querySelector('button[aria-label="Misskey"]')).toBeNull();
+		expect(header.querySelectorAll('img')).toHaveLength(1);
+		const tabs = header.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+		const add = header.querySelector<HTMLButtonElement>('[data-pakki-timeline-add]')!;
+		expect(Array.from(header.querySelectorAll('button'))).toEqual([
+			header.querySelector('[data-pakki-drawer-trigger]'),
+			tabs[0], tabs[1], tabs[2], add,
+			header.querySelector(`[aria-label="${i18n.ts._pakki.quickJump}"]`),
+			header.querySelector('[data-pakki-timeline-filter-trigger]'),
+		]);
+		expect(header.querySelector('[role="tablist"]')?.contains(add)).toBe(false);
+		for (const [index, tab] of makeSnapshot().timelineTabs.entries()) {
+			expect(tabs[index]?.querySelector('i[aria-hidden="true"]')?.classList.contains(tab.icon.split(' ')[1]!)).toBe(true);
+			expect(tabs[index]?.textContent).toBe(tab.label);
+		}
+		const shell = container.querySelector<HTMLElement>('[data-pakki-shell]')!;
+		const scroll = vi.spyOn(shell, 'scrollTo');
+		tabs[0]!.click();
+		expect(scroll).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
+		await act(async () => { add.click(); });
+		expect(actions.setTimelineSrc).not.toHaveBeenCalled();
+		const menu = header.querySelector('[data-pakki-timeline-customizer="true"]');
+		expect(menu).not.toBeNull();
+		expect(header.querySelector('[role="tablist"]')?.parentElement?.contains(menu)).toBe(false);
+		await act(async () => { add.click(); });
+		for (const viewport of ['mobile', 'compact', 'desktop'] as const) {
+			await act(async () => { updateSnapshot({ viewport }); });
+			const bar = container.querySelector<HTMLElement>('[data-pakki-topbar]')!;
+			const wrap = bar.querySelector('[role="tablist"]')!.parentElement!;
+			const group = wrap.parentElement!;
+			const filter = bar.querySelector('[data-pakki-timeline-filter-trigger]')!;
+			const search = bar.querySelector(`[aria-label="${i18n.ts._pakki.quickJump}"]`);
+			expect(wrap.nextElementSibling).toBe(bar.querySelector('[data-pakki-timeline-add]'));
+			expect(group.nextElementSibling).toBe(filter.parentElement);
+			if (viewport !== 'desktop') expect(search?.parentElement).toBe(filter.parentElement);
+		}
+		const desktopBrand = container.querySelector<HTMLButtonElement>('aside button[aria-label="Misskey"]')!;
+		expect(desktopBrand.textContent).toBe('Misskey');
+		expect(desktopBrand.querySelector('img')?.getAttribute('src')).toBe('/instance-icon.png');
+		expect(container.querySelector('[role="tablist"] [data-pakki-timeline-add]')).toBeNull();
+	});
+
+	test('keeps the selected tab visible when only the space beside the add button shrinks', async () => {
+		const listeners = new Map<Element, () => void>();
+		vi.stubGlobal('ResizeObserver', class {
+			constructor(private readonly notify: () => void) {}
+			observe(el: Element) { listeners.set(el, this.notify); }
+			unobserve(el: Element) { listeners.delete(el); }
+			disconnect() { for (const [el, fn] of listeners) if (fn === this.notify) listeners.delete(el); }
+		});
+		try {
+			const { container } = await mountPakkiApp(makeSnapshot({ viewport: 'compact', timelineSrc: 'global' }));
+			const active = container.querySelector<HTMLElement>('[data-pakki-timeline-tab="global"]')!;
+			const wrap = active.parentElement!.parentElement!;
+			Object.defineProperties(active, { offsetLeft: { value: 240 }, offsetWidth: { value: 90 } });
+			Object.defineProperty(wrap, 'clientWidth', { value: 280 });
+			act(() => listeners.get(wrap)?.());
+			expect(wrap.scrollLeft + wrap.clientWidth).toBeGreaterThanOrEqual(active.offsetLeft + active.offsetWidth);
+			expect(wrap.parentElement?.scrollLeft).toBe(0);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	test('tracks the adjacent timeline and keeps the add control at the end without a global feed', async () => {
+		const { container, updateSnapshot } = await mountPakkiApp(makeSnapshot({
+			viewport: 'mobile',
+			timelineSrc: 'local',
+		}));
+		const list = container.querySelector<HTMLElement>('[data-pakki-mobile-topbar] [role="tablist"]')!;
+		const tabs = list.querySelectorAll<HTMLElement>('[role="tab"]');
+		const indicator = list.querySelector<HTMLElement>('div[aria-hidden="true"]')!;
+		Object.defineProperty(tabs[1], 'offsetLeft', { value: 60 });
+		Object.defineProperty(tabs[2], 'offsetLeft', { value: 160 });
+		const pan = (detail: number) => list.dispatchEvent(new CustomEvent('pakki:timeline-pan', { bubbles: true, detail }));
+		pan(0.5);
+		expect(indicator.style.getPropertyValue('--pan-left')).toBe('110px');
+		pan(0);
+		expect(indicator.hasAttribute('data-panning')).toBe(false);
+		await act(async () => { updateSnapshot({ timelineTabs: makeSnapshot().timelineTabs.slice(0, 2) }); });
+		expect(list.parentElement?.nextElementSibling?.hasAttribute('data-pakki-timeline-add')).toBe(true);
+	});
+
+	test('renders the single-row mobile header and hides mobile FAB on chat and settings routes', async () => {
 		const { container, updateSnapshot } = await mountPakkiApp(makeSnapshot({
 			viewport: 'mobile',
 			fullPath: '/',
@@ -765,6 +963,14 @@ describe('PakkiApp React 19 shell', () => {
 			localOnly: false,
 			visibleUserIds: ['u-bob'],
 		});
+	});
+
+	test('opens the full editor without a button origin on "n" when the quick composer is absent', async () => {
+		const { actions } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
+		await act(async () => {
+			window.document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true, cancelable: true }));
+		});
+		expect(actions.openCompose).toHaveBeenCalledExactlyOnceWith();
 	});
 
 	test('focuses quick composer on capture-phase "n" hotkey and stops propagation before document listeners', async () => {
@@ -902,7 +1108,7 @@ describe('PakkiApp React 19 shell', () => {
 function dispatchPointerEvent(
 	target: EventTarget,
 	type: string,
-	init: { pointerId?: number; pointerType?: string; button?: number; clientX?: number; clientY?: number } = {},
+	init: { pointerId?: number; pointerType?: string; isPrimary?: boolean; button?: number; clientX?: number; clientY?: number } = {},
 ): void {
 	const Ctor = (window.PointerEvent ?? window.MouseEvent) as typeof MouseEvent;
 	const ev = new Ctor(type, {
@@ -912,6 +1118,7 @@ function dispatchPointerEvent(
 		clientX: init.clientX ?? 0,
 		clientY: init.clientY ?? 0,
 	}) as MouseEvent & { pointerId: number; pointerType: string };
+	Object.defineProperty(ev, 'isPrimary', { value: init.isPrimary ?? true, configurable: true });
 	Object.defineProperty(ev, 'pointerId', { value: init.pointerId ?? 1, configurable: true });
 	Object.defineProperty(ev, 'pointerType', { value: init.pointerType ?? 'mouse', configurable: true });
 	target.dispatchEvent(ev);
@@ -932,6 +1139,134 @@ function mockRect(el: Element, top: number, bottom: number, left = 0, right = 20
 }
 
 describe('pakki nav customization', () => {
+	test.each(['touch', 'mouse'])('reorders timeline tabs only on release after a %s hold and swallows the release click', async pointerType => {
+		vi.useFakeTimers();
+		try {
+			const { container, actions } = await mountPakkiApp(makeSnapshot({
+				viewport: pointerType === 'touch' ? 'mobile' : 'desktop',
+				animation: false,
+			}));
+			const tabs = container.querySelectorAll<HTMLButtonElement>('[data-pakki-timeline-tab]');
+			const [home, local, global] = [tabs[0]!, tabs[1]!, tabs[2]!];
+			const list = home.parentElement!;
+			mockRect(home, 10, 42, 52, 112);
+			mockRect(local, 10, 42, 114, 184);
+			mockRect(global, 10, 42, 186, 246);
+			const scroll = vi.spyOn(container.querySelector<HTMLElement>('[data-pakki-shell]')!, 'scrollTo');
+			dispatchPointerEvent(home, 'pointerdown', { pointerType, clientX: 82, clientY: 26 });
+			expect(actions.triggerHaptic).not.toHaveBeenCalled();
+			act(() => vi.advanceTimersByTime(390));
+			expect(home.hasAttribute('data-grabbed')).toBe(true);
+			dispatchPointerEvent(window, 'pointermove', { pointerType, clientX: 213, clientY: 26 });
+			dispatchPointerEvent(window, 'pointermove', { pointerType, clientX: 216, clientY: 26 });
+			expect(global.style.getPropertyValue('--sort-x')).toBe('-62px');
+			expect(actions.setTimelineTabOrder).not.toHaveBeenCalled();
+			dispatchPointerEvent(window, 'pointerup', { pointerType, clientX: 213, clientY: 26 });
+			home.click();
+			expect(actions.setTimelineTabOrder).toHaveBeenCalledExactlyOnceWith(['local', 'global', 'home']);
+			expect(vi.mocked(actions.triggerHaptic!).mock.calls).toEqual(pointerType === 'touch' ? [['hold'], ['step']] : []);
+			expect(actions.setTimelineSrc).not.toHaveBeenCalled();
+			expect(scroll).not.toHaveBeenCalled();
+			expect(list.hasAttribute('data-sorting')).toBe(false);
+			expect(global.style.getPropertyValue('--sort-x')).toBe('');
+			local.click();
+			expect(actions.setTimelineSrc).toHaveBeenCalledWith('local');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	test.each(['escape', 'second touch'])('prevents the release click after canceling a held tab with %s', async method => {
+		vi.useFakeTimers();
+		try {
+			const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
+			const tabs = container.querySelectorAll<HTMLButtonElement>('[data-pakki-timeline-tab]');
+			tabs.forEach((tab, i) => mockRect(tab, 10, 42, i * 62, i * 62 + 60));
+			const local = tabs[1]!;
+			dispatchPointerEvent(local, 'pointerdown', { pointerType: 'touch', clientX: 92 });
+			act(() => vi.advanceTimersByTime(400));
+			dispatchPointerEvent(window, 'pointermove', { pointerType: 'touch', clientX: 20 });
+			if (method === 'escape') {
+				local.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
+			} else {
+				dispatchPointerEvent(tabs[2]!, 'pointerdown', { pointerType: 'touch', pointerId: 2, isPrimary: false });
+			}
+			expect(local.hasAttribute('data-grabbed')).toBe(false);
+			dispatchPointerEvent(local, 'pointerup', { pointerType: 'touch', clientX: 20 });
+			local.click();
+			expect(actions.setTimelineTabOrder).not.toHaveBeenCalled();
+			expect(actions.setTimelineSrc).not.toHaveBeenCalled();
+			local.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
+			local.click();
+			expect(actions.setTimelineSrc).toHaveBeenCalledExactlyOnceWith('local');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	test('continues scrolling at the edge when the first animation frame predates the pointer move', async () => {
+		vi.useFakeTimers();
+		try {
+			const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
+			const tabs = container.querySelectorAll<HTMLButtonElement>('[data-pakki-timeline-tab]');
+			tabs.forEach((tab, i) => mockRect(tab, 10, 42, i * 62, i * 62 + 60));
+			const wrap = tabs[0]!.parentElement!.parentElement!;
+			mockRect(wrap, 6, 46, 0, 124);
+			let scrollLeft = 0;
+			Object.defineProperties(wrap, {
+				clientWidth: { value: 124 },
+				scrollWidth: { value: 186 },
+				scrollLeft: {
+					get: () => scrollLeft,
+					set: (x: number) => { scrollLeft = Math.min(62, Math.max(0, x)); },
+				},
+			});
+			dispatchPointerEvent(tabs[1]!, 'pointerdown', { pointerType: 'touch', clientX: 92 });
+			act(() => vi.advanceTimersByTime(400));
+			const frames: FrameRequestCallback[] = [];
+			const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => frames.push(callback));
+			dispatchPointerEvent(window, 'pointermove', { pointerType: 'touch', clientX: 124 });
+			const first = performance.now() - 2;
+			for (let i = 0; i < 6; i++) frames.shift()?.(first + i * 16);
+			raf.mockRestore();
+			dispatchPointerEvent(window, 'pointerup', { pointerType: 'touch', clientX: 124 });
+			expect(wrap.scrollLeft).toBeGreaterThan(20);
+			expect(actions.setTimelineTabOrder).toHaveBeenCalledExactlyOnceWith(['home', 'global', 'local']);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	test('leaves normal scrolling alone and cancels a pending or interrupted sort', async () => {
+		vi.useFakeTimers();
+		try {
+			const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
+			const tabs = container.querySelectorAll<HTMLButtonElement>('[data-pakki-timeline-tab]');
+			tabs.forEach((tab, i) => mockRect(tab, 10, 42, i * 62, i * 62 + 60));
+			const local = tabs[1]!;
+			const down = () => dispatchPointerEvent(local, 'pointerdown', { pointerType: 'touch', clientX: 92 });
+			down();
+			dispatchPointerEvent(window, 'pointermove', { pointerType: 'touch', clientX: 128 });
+			act(() => vi.advanceTimersByTime(400));
+			expect(local.hasAttribute('data-grabbed')).toBe(false);
+			down();
+			act(() => vi.advanceTimersByTime(400));
+			dispatchPointerEvent(window, 'pointermove', { pointerType: 'touch', clientX: 20 });
+			expect(local.hasAttribute('data-grabbed')).toBe(true);
+			dispatchPointerEvent(window, 'pointercancel', { pointerType: 'touch' });
+			expect(local.hasAttribute('data-grabbed')).toBe(false);
+			expect(actions.setTimelineTabOrder).not.toHaveBeenCalled();
+			down();
+			dispatchPointerEvent(window, 'pointerup', { pointerType: 'touch', clientX: 92 });
+			local.click();
+			expect(actions.setTimelineSrc).toHaveBeenCalledExactlyOnceWith('local');
+			local.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowLeft', altKey: true, shiftKey: true }));
+			expect(actions.setTimelineTabOrder).toHaveBeenCalledExactlyOnceWith(['local', 'home', 'global']);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	test('renders no +/-/grip icons and supports pointer drag across primary rail and desktop drawer', async () => {
 		vi.useFakeTimers();
 		try {
@@ -1116,6 +1451,51 @@ describe('pakki nav customization', () => {
 		expect(container.querySelector('[data-pakki-drawer-open="false"]')).not.toBeNull();
 	});
 
+	test('stretches only the dock surface between visible tabs and resumes a rapid reversal from the current shape', async () => {
+		const initialMotion = vi.spyOn(window.HTMLElement.prototype, 'animate');
+		const { container, updateSnapshot } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
+		const indicator = container.querySelector<HTMLElement>('[data-pakki-dock-indicator]')!;
+		const surface = indicator.querySelector('span')!;
+		expect(initialMotion.mock.contexts).not.toContain(surface);
+		initialMotion.mockRestore();
+		expect(surface.style.transformOrigin).toBe('0% 50%');
+		const finish = vi.fn();
+		const animate = vi.spyOn(surface, 'animate').mockReturnValue({ finish, playState: 'running' } as unknown as Animation);
+		const light = vi.spyOn(surface.firstElementChild!, 'animate');
+		await act(async () => { updateSnapshot({ fullPath: '/chat' }); });
+		expect(surface.style.transformOrigin).toBe('100% 50%');
+		expect(animate).toHaveBeenCalledOnce();
+		const frames = animate.mock.calls[0]![0] as Keyframe[];
+		const scales = frames.slice(1, -1).map(frame => String(frame.transform).slice(6, -1).split(',').map(Number));
+		const [travel, impact, settle] = scales;
+		expect(travel[0]).toBeGreaterThan(1.2);
+		expect(travel[0] * travel[1]).toBeCloseTo(1);
+		expect(impact[0]).toBeLessThan(1);
+		expect(impact[1]).toBeGreaterThan(1.05);
+		expect(impact[1] * 48).toBeLessThan(56);
+		expect(settle[0]).toBeGreaterThan(1);
+		expect(settle[0]).toBeLessThan(travel[0]);
+		expect(settle[1]).toBeLessThan(1);
+		expect(light.mock.calls[0]![0]).toMatchObject([{ opacity: 0 }, { transform: 'translateX(34%)' }, { opacity: 0 }]);
+		expect(frames.at(-1)!.transform).toBe('scale(1)');
+		expect(indicator.querySelector('i')).toBeNull();
+
+		const current = 'matrix(1.1, 0, 0, 0.96, 0, 0)';
+		surface.style.transform = current;
+		await act(async () => { updateSnapshot({ fullPath: '/' }); });
+		expect(finish).toHaveBeenCalledOnce();
+		expect(light.mock.calls[1]![0]).toMatchObject([{ opacity: 0 }, { transform: 'translateX(-34%)' }, { opacity: 0 }]);
+		expect((animate.mock.calls[1]![0] as Keyframe[])[0]!.transform).toBe(current);
+		expect(surface.style.transformOrigin).toBe('0% 50%');
+
+		await act(async () => { updateSnapshot({ fullPath: '/notes/n1' }); });
+		await act(async () => { updateSnapshot({ fullPath: '/explore' }); });
+		await act(async () => { updateSnapshot({ fullPath: '/chat', animation: false }); });
+		expect(animate).toHaveBeenCalledTimes(2);
+		expect(indicator.style.transform).toBe('translate3d(300%, 0, 0)');
+		expect(indicator.style.transitionProperty).toBe('none');
+	});
+
 	test('slides and drags mobile bottom dock indicator smoothly across routes', async () => {
 		const { container, actions, updateSnapshot } = await mountPakkiApp(makeSnapshot({
 			viewport: 'mobile',
@@ -1126,24 +1506,59 @@ describe('pakki nav customization', () => {
 		const indicator = container.querySelector<HTMLElement>('[data-pakki-dock-indicator="true"]');
 		expect(dock).not.toBeNull();
 		expect(indicator?.style.transform).toBe('translate3d(0%, 0, 0)');
+		const surface = indicator!.querySelector('span')!;
+		const animate = vi.spyOn(surface, 'animate');
 
 		await act(async () => {
 			updateSnapshot({ fullPath: '/explore' });
 		});
 		expect(indicator?.style.transform).toBe('translate3d(100%, 0, 0)');
+		expect(actions.triggerHaptic).not.toHaveBeenCalled();
 
 		mockRect(dock!, 700, 756, 8, 382);
 		await act(async () => {
-			dispatchPointerEvent(dock!, 'pointerdown', { clientX: 145, clientY: 728 });
-			dispatchPointerEvent(dock!, 'pointermove', { clientX: 330, clientY: 728 });
+			dispatchPointerEvent(dock!, 'pointerdown', { pointerType: 'touch', clientX: 145, clientY: 728 });
+			dispatchPointerEvent(dock!, 'pointermove', { pointerType: 'touch', clientX: 330, clientY: 728 });
+			dispatchPointerEvent(dock!, 'pointermove', { pointerType: 'touch', clientX: 332, clientY: 728 });
+			await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()));
 		});
 		expect(indicator?.getAttribute('data-pakki-dock-dragging')).toBe('true');
+		expect(surface.style.transformOrigin).toBe('100% 50%');
+		expect(surface.style.transform).not.toBe('scale(1)');
 
 		await act(async () => {
-			dispatchPointerEvent(dock!, 'pointerup', { clientX: 330, clientY: 728 });
+			dispatchPointerEvent(dock!, 'pointerup', { pointerType: 'touch', clientX: 332, clientY: 728 });
+			updateSnapshot({ fullPath: '/chat' });
 		});
+		const release = animate.mock.lastCall![0] as Keyframe[];
+		expect(release).toHaveLength(4);
+		expect(release[1]!.transform).toMatch(/^scale\(0\.\d+, 1\.\d+\)$/);
+		expect(surface.style.transform).toBe('scale(1)');
+		expect(actions.triggerHaptic).toHaveBeenCalledExactlyOnceWith('step');
 		expect(indicator?.getAttribute('data-pakki-dock-dragging')).toBe('false');
 		expect(actions.navigate).toHaveBeenCalledWith('/chat', { mode: 'peer' });
+	});
+
+	test('keeps direct tracking but skips dock deformation and animated settling with reduced motion', async () => {
+		const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile', animation: false }));
+		const dock = container.querySelector<HTMLElement>('[data-pakki-mobile-dock]')!;
+		const indicator = dock.querySelector<HTMLElement>('[data-pakki-dock-indicator]')!;
+		const surface = indicator.querySelector('span')!;
+		const animate = vi.spyOn(surface, 'animate');
+		mockRect(dock, 700, 756, 0, 408);
+		await act(async () => {
+			dispatchPointerEvent(dock, 'pointerdown', { pointerType: 'touch', clientX: 54 });
+			dispatchPointerEvent(dock, 'pointermove', { pointerType: 'touch', clientX: 204 });
+			await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()));
+		});
+		expect(indicator.style.transform).toBe('translate3d(150.00%, 0, 0)');
+		expect(surface.style.transformOrigin).toBe('50% 50%');
+		expect(surface.style.transform).toBe('scale(1)');
+		await act(async () => { dispatchPointerEvent(dock, 'pointercancel', { pointerType: 'touch' }); });
+		expect(indicator.style.transform).toBe('translate3d(0%, 0, 0)');
+		expect(indicator.style.transitionProperty).toBe('none');
+		expect(actions.navigate).not.toHaveBeenCalled();
+		expect(animate).not.toHaveBeenCalled();
 	});
 
 	test('tracks finger drag offset 1:1 on stage and resolves release snap', async () => {
@@ -1168,6 +1583,7 @@ describe('pakki nav customization', () => {
 				await new Promise((resolve) => window.requestAnimationFrame(() => resolve(undefined)));
 			});
 			expect(stage?.style.transform).toBe('translate3d(110px, 0, 0)');
+			expect((stage?.firstElementChild as HTMLElement).style.opacity).toBe('0.372');
 			expect(stage?.getAttribute('data-pakki-stage-dragging')).toBe('true');
 			expect(container.querySelector('[data-pakki-drawer="true"]')?.hasAttribute('aria-hidden')).toBe(false);
 
@@ -1179,6 +1595,7 @@ describe('pakki nav customization', () => {
 			expect(container.querySelector('[data-pakki-drawer-open="true"]')).not.toBeNull();
 			expect(window.document.body.dataset.pakkiDrawerOpen).toBe('true');
 			expect(stage?.style.transform).toBe('');
+			expect((stage?.firstElementChild as HTMLElement).style.opacity).toBe('');
 
 			await act(async () => {
 				window.dispatchEvent(new CustomEvent('pakki:toggle-drawer'));
@@ -1217,10 +1634,13 @@ describe('pakki nav customization', () => {
 				vi.advanceTimersByTime(PAKKI_NAV_LONG_PRESS_MS + 20);
 			});
 			expect(container.querySelector('[data-pakki-nav-ghost="settings"]')).not.toBeNull();
+			expect(actions.triggerHaptic).toHaveBeenCalledExactlyOnceWith('hold');
 
 			await act(async () => {
 				dispatchPointerEvent(window, 'pointermove', { pointerType: 'touch', clientX: 80, clientY: 226 });
+				dispatchPointerEvent(window, 'pointermove', { pointerType: 'touch', clientX: 80, clientY: 228 });
 			});
+			expect(vi.mocked(actions.triggerHaptic!).mock.calls).toEqual([['hold'], ['step']]);
 			expect(container.querySelectorAll('[data-pakki-drop-line]').length).toBe(0);
 			expect(announcementsBtn.getAttribute('data-pakki-nav-shift-y')).toBe('38');
 			await act(async () => {
@@ -1404,6 +1824,27 @@ describe('pakki nav customization', () => {
 		}
 	});
 
+	test('keeps the live scroll position when closing a lightbox on the same route', () => {
+		initRouter();
+		navigateTo('/feed-gallery', { mode: 'replace' });
+		const shell = window.document.createElement('div');
+		bindShellScrollElement(shell);
+		const beforeRestore = vi.fn();
+		window.addEventListener('pakki:before-history-restore', beforeRestore);
+		try {
+			shell.scrollTop = 493;
+			window.history.pushState(null, '', '#pswp');
+			window.history.back();
+			window.dispatchEvent(new window.PopStateEvent('popstate', { state: window.history.state }));
+			expect(shell.scrollTop).toBe(493);
+			expect(beforeRestore).not.toHaveBeenCalled();
+		} finally {
+			window.removeEventListener('pakki:before-history-restore', beforeRestore);
+			bindShellScrollElement(null);
+			navigateTo('/', { mode: 'replace' });
+		}
+	});
+
 	test('binds [data-pakki-shell] from main, avoids mobile scroll-to-0 on back nav, restores once on content growth, and aborts on user input', async () => {
 		initRouter();
 		navigateTo('/feed-a', { mode: 'replace' });
@@ -1490,6 +1931,81 @@ describe('pakki nav customization', () => {
 				cb([], {} as ResizeObserver);
 			}
 			expect(scrollWrites).toEqual([]);
+		} finally {
+			window.ResizeObserver = OrigRO;
+			bindShellScrollElement(null);
+			navigateTo('/', { mode: 'replace' });
+		}
+	});
+
+	test('waits past pre-commit outgoing route height on back navigation until target route commits and grows', async () => {
+		initRouter();
+		navigateTo('/feed-pre', { mode: 'replace' });
+
+		const { container, getScrollContainer, updateSnapshot } = await mountPakkiApp(makeSnapshot({
+			viewport: 'mobile',
+			fullPath: '/feed-pre',
+		}));
+		const mainEl = getScrollContainer()!;
+		const shellEl = container.querySelector<HTMLElement>('[data-pakki-shell="true"]')!;
+		bindShellScrollElement(mainEl);
+
+		let currentScrollTop = 920;
+		let currentScrollHeight = 2400;
+		const scrollWrites: number[] = [];
+		Object.defineProperty(shellEl, 'clientHeight', { get: () => 800, configurable: true });
+		Object.defineProperty(shellEl, 'scrollHeight', { get: () => currentScrollHeight, configurable: true });
+		Object.defineProperty(shellEl, 'scrollTop', {
+			get: () => currentScrollTop,
+			set: (val: number) => {
+				currentScrollTop = val;
+				scrollWrites.push(val);
+			},
+			configurable: true,
+		});
+
+		const roCallbacks: ResizeObserverCallback[] = [];
+		const OrigRO = window.ResizeObserver;
+		window.ResizeObserver = class MockDelayedRO {
+			private cb: ResizeObserverCallback;
+			public constructor(cb: ResizeObserverCallback) {
+				this.cb = cb;
+				roCallbacks.push(cb);
+			}
+			public observe(): void {}
+			public unobserve(): void {}
+			public disconnect(): void {
+				const idx = roCallbacks.indexOf(this.cb);
+				if (idx >= 0) roCallbacks.splice(idx, 1);
+			}
+		} as unknown as typeof ResizeObserver;
+
+		try {
+			await act(async () => {
+				navigateTo('/feed-other', { mode: 'push' });
+				updateSnapshot({ fullPath: '/feed-other', isTimelineRoute: false });
+			});
+			scrollWrites.length = 0;
+
+			// Outgoing page (/feed-other) still has scrollHeight=2400 at synchronous popstate time;
+			// then target route (/feed-pre) commits a 400px skeleton before loading to 2400px.
+			currentScrollHeight = 2400;
+			await act(async () => {
+				window.history.back();
+				window.dispatchEvent(new window.PopStateEvent('popstate', { state: window.history.state }));
+				currentScrollHeight = 400;
+				currentScrollTop = 0;
+				updateSnapshot({ fullPath: '/feed-pre', isTimelineRoute: true });
+			});
+
+			currentScrollTop = 0;
+			scrollWrites.length = 0;
+
+			currentScrollHeight = 2400;
+			for (const cb of [...roCallbacks]) {
+				cb([], {} as ResizeObserver);
+			}
+			expect(currentScrollTop).toBe(920);
 		} finally {
 			window.ResizeObserver = OrigRO;
 			bindShellScrollElement(null);

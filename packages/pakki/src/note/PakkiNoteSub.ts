@@ -166,7 +166,7 @@ export function PakkiNoteSub({
 		'data-pakki-thread-parent': dataPakkiThreadParent,
 		'data-pakki-thread-middle-note': dataPakkiThreadMiddleNote,
 	},
-	h('div', { className: styles.subMain },
+	h('div', { className: styles.subMain, 'data-pakki-profile-source': '', 'data-pakki-profile-note': note.id },
 		note.channel && h('div', {
 			className: styles.colorBar,
 			style: { background: note.channel.color },

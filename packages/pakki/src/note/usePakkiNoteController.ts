@@ -9,6 +9,7 @@ import { notePage } from '@@/js/note.js';
 import { pakkiApi, subscribePakkiNote } from '../core/api-client.js';
 import { markPakkiNoteDeleted, patchPakkiNote } from '../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { isPakkiTouchClick } from '../core/pakki-haptics.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { parseMfmCached } from '../mfm/mfm-context.js';
 import { pakkiAlert, pakkiConfirm, pakkiPopupMenu, pakkiToast } from '../overlays/PakkiOverlayHost.js';
@@ -37,6 +38,9 @@ import {
 	focusPrevPakkiNote,
 	getPakkiAppearNote,
 	getPakkiMyRenoteId,
+	normalizeReactionKey,
+	reactionComparisonKey,
+	sameReactionKey,
 	setPakkiMyRenoteId,
 	setPakkiMyRenoted,
 	smallerPakkiRenoteVisibility,
@@ -61,9 +65,17 @@ export type UsePakkiNoteControllerParams = {
 
 const NO_CAPTURED_REACTION = Symbol('noCapturedReaction');
 
-function normalizeCapturedReactionName(raw: string): string {
-	const withHost = raw.replace(/^:(\w+):$/, ':$1@.:');
-	return withHost.includes('\u200d') ? withHost : withHost.replace(/\ufe0f/g, '');
+function findExistingReactionKey(map: Readonly<Record<string, number>>, raw: string): string {
+	if (raw in map) return raw;
+	const norm = normalizeReactionKey(raw);
+	if (norm in map) return norm;
+	const cmp = reactionComparisonKey(raw);
+	for (const key of Object.keys(map)) {
+		if (reactionComparisonKey(key) === cmp) {
+			return key;
+		}
+	}
+	return norm;
 }
 
 type CapturedNotePatch = Partial<
@@ -172,15 +184,38 @@ export function usePakkiNoteController({
 		scale: 0,
 	});
 
+	const baseAppearNoteRef = useRef(baseAppearNote);
+	baseAppearNoteRef.current = baseAppearNote;
+	const computeSoftMuteRef = useRef(computeSoftMute);
+	computeSoftMuteRef.current = computeSoftMute;
+	const reactionUserMapRef = useRef<Map<string, string | typeof NO_CAPTURED_REACTION>>(new Map());
+
 	useEffect(() => {
 		setIsDeleted(false);
 		setShowContent(false);
 		setTranslation(null);
 		setTranslating(false);
 		setCapturedPatch(null);
-		setPollChoices(baseAppearNote.poll?.choices ?? []);
 		setStandaloneRootLine({ connected: false, scale: 0 });
-		setMuted(computeSoftMute());
+		reactionUserMapRef.current.clear();
+	}, [baseAppearNote.id]);
+
+	useEffect(() => {
+		setMuted(computeSoftMuteRef.current(baseAppearNoteRef.current));
+	}, [
+		baseAppearNote.id,
+		baseAppearNote.text,
+		baseAppearNote.cw,
+		baseAppearNote.userId,
+		baseAppearNote.files,
+		me?.id,
+		noteCtx?.inTimeline,
+		noteCtx?.mutedWords,
+		noteCtx?.timelineWithSensitive,
+	]);
+
+	useEffect(() => {
+		setPollChoices(baseAppearNote.poll?.choices ?? []);
 		setMyReaction(baseAppearNote.myReaction);
 		setReactions({ ...(baseAppearNote.reactions ?? {}) });
 		setReactionEmojis({ ...(baseAppearNote.reactionEmojis ?? {}) });
@@ -200,10 +235,6 @@ export function usePakkiNoteController({
 		baseAppearNote.reactions,
 		baseAppearNote.renoteCount,
 		baseAppearNote.repliesCount,
-		baseAppearNote.text,
-		baseAppearNote.cw,
-		baseAppearNote.updatedAt,
-		computeSoftMute,
 	]);
 
 	const onChildrenChangedRef = useRef(onChildrenChanged);
@@ -218,7 +249,7 @@ export function usePakkiNoteController({
 			return undefined;
 		}
 		const targetNoteId = baseAppearNote.id;
-		const reactionUserMap = new Map<string, string | typeof NO_CAPTURED_REACTION>();
+		const reactionUserMap = reactionUserMapRef.current;
 		let latestPollVotedKey: string | null = null;
 		const subscribedIds = new Set<string>([targetNoteId]);
 		if (isRenote && rawNote.id !== targetNoteId) {
@@ -233,30 +264,51 @@ export function usePakkiNoteController({
 					const userId = typeof payload.userId === 'string' ? payload.userId : '';
 					const rawReaction = typeof payload.reaction === 'string' ? payload.reaction : '';
 					if (!rawReaction) return;
-					const normalized = normalizeCapturedReactionName(rawReaction);
-					if (userId && reactionUserMap.get(userId) === normalized) return;
+					const normalized = normalizeReactionKey(rawReaction);
+					const cmp = reactionComparisonKey(rawReaction);
+					const prevUserReaction = userId ? reactionUserMap.get(userId) : undefined;
+					if (typeof prevUserReaction === 'string' && reactionComparisonKey(prevUserReaction) === cmp) return;
 					if (userId) reactionUserMap.set(userId, normalized);
+					const replacedReaction = typeof prevUserReaction === 'string' ? prevUserReaction : null;
 					const emojiMeta = payload.emoji as { name?: string; url?: string } | null | undefined;
 					if (emojiMeta?.name && emojiMeta.url) {
 						setReactionEmojis((prev) => (prev[emojiMeta.name!] === emojiMeta.url
 							? prev
 							: { ...prev, [emojiMeta.name!]: emojiMeta.url! }));
 					}
-					setReactions((prev) => ({
-						...prev,
-						[normalized]: (prev[normalized] ?? 0) + 1,
-					}));
-					setReactionCount((c) => c + 1);
+					setReactions((prev) => {
+						const next = { ...prev };
+						if (replacedReaction != null) {
+							const oldKey = findExistingReactionKey(next, replacedReaction);
+							const oldCount = next[oldKey] ?? 0;
+							if (oldCount <= 1) delete next[oldKey];
+							else next[oldKey] = oldCount - 1;
+						}
+						const targetKey = findExistingReactionKey(next, normalized);
+						next[targetKey] = (next[targetKey] ?? 0) + 1;
+						return next;
+					});
+					if (replacedReaction == null) {
+						setReactionCount((c) => c + 1);
+					}
 					if (me?.id && userId === me.id) {
 						setMyReaction(normalized);
 					}
 					patchPakkiNote(targetNoteId, (prev) => {
-						const nextReactions = { ...prev.reactions, [normalized]: (prev.reactions[normalized] ?? 0) + 1 };
+						const nextReactions = { ...prev.reactions };
+						if (replacedReaction != null) {
+							const oldKey = findExistingReactionKey(nextReactions, replacedReaction);
+							const oldCount = nextReactions[oldKey] ?? 0;
+							if (oldCount <= 1) delete nextReactions[oldKey];
+							else nextReactions[oldKey] = oldCount - 1;
+						}
+						const targetKey = findExistingReactionKey(nextReactions, normalized);
+						nextReactions[targetKey] = (nextReactions[targetKey] ?? 0) + 1;
 						return {
 							...prev,
 							reactions: nextReactions,
-							reactionCount: (prev.reactionCount ?? 0) + 1,
-							myReaction: me?.id && userId === me.id ? normalized : prev.myReaction,
+							reactionCount: replacedReaction == null ? (prev.reactionCount ?? 0) + 1 : prev.reactionCount,
+							myReaction: me?.id && userId === me.id ? targetKey : prev.myReaction,
 							reactionEmojis: emojiMeta?.name && emojiMeta.url
 								? { ...prev.reactionEmojis, [emojiMeta.name]: emojiMeta.url }
 								: prev.reactionEmojis,
@@ -268,16 +320,17 @@ export function usePakkiNoteController({
 					const userId = typeof payload.userId === 'string' ? payload.userId : '';
 					const rawReaction = typeof payload.reaction === 'string' ? payload.reaction : '';
 					if (!rawReaction) return;
-					const normalized = normalizeCapturedReactionName(rawReaction);
+					const normalized = normalizeReactionKey(rawReaction);
 					if (userId && reactionUserMap.get(userId) === NO_CAPTURED_REACTION) return;
 					if (userId) reactionUserMap.set(userId, NO_CAPTURED_REACTION);
 					setReactions((prev) => {
-						const currentCount = prev[normalized] ?? 0;
+						const key = findExistingReactionKey(prev, normalized);
+						const currentCount = prev[key] ?? 0;
 						const next = { ...prev };
 						if (currentCount <= 1) {
-							delete next[normalized];
+							delete next[key];
 						} else {
-							next[normalized] = currentCount - 1;
+							next[key] = currentCount - 1;
 						}
 						return next;
 					});
@@ -286,12 +339,13 @@ export function usePakkiNoteController({
 						setMyReaction(null);
 					}
 					patchPakkiNote(targetNoteId, (prev) => {
-						const currentCount = prev.reactions[normalized] ?? 0;
+						const key = findExistingReactionKey(prev.reactions, normalized);
+						const currentCount = prev.reactions[key] ?? 0;
 						const nextReactions = { ...prev.reactions };
 						if (currentCount <= 1) {
-							delete nextReactions[normalized];
+							delete nextReactions[key];
 						} else {
-							nextReactions[normalized] = currentCount - 1;
+							nextReactions[key] = currentCount - 1;
 						}
 						return {
 							...prev,
@@ -441,13 +495,21 @@ export function usePakkiNoteController({
 	}, [bridge, noteCtx]);
 
 	const applyLocalReactionSet = useCallback((reaction: string) => {
+		const normNext = normalizeReactionKey(reaction);
+		if (me?.id) {
+			reactionUserMapRef.current.set(me.id, normNext);
+		}
 		setReactions((prev) => {
 			const next = { ...prev };
-			if (myReaction != null && next[myReaction] != null) {
-				next[myReaction] = Math.max(0, next[myReaction] - 1);
-				if (next[myReaction] === 0) delete next[myReaction];
+			if (myReaction != null) {
+				const oldKey = findExistingReactionKey(next, myReaction);
+				if (next[oldKey] != null) {
+					next[oldKey] = Math.max(0, next[oldKey] - 1);
+					if (next[oldKey] === 0) delete next[oldKey];
+				}
 			}
-			next[reaction] = (next[reaction] ?? 0) + 1;
+			const targetKey = findExistingReactionKey(next, reaction);
+			next[targetKey] = (next[targetKey] ?? 0) + 1;
 			return next;
 		});
 		if (myReaction != null) {
@@ -455,43 +517,103 @@ export function usePakkiNoteController({
 		} else {
 			setReactionCount((c) => c + 1);
 		}
+		if (!mock) {
+			patchPakkiNote(appearNote.id, (prev) => {
+				const nextReactions = { ...prev.reactions };
+				if (myReaction != null) {
+					const oldKey = findExistingReactionKey(nextReactions, myReaction);
+					if (nextReactions[oldKey] != null) {
+						if (nextReactions[oldKey] <= 1) delete nextReactions[oldKey];
+						else nextReactions[oldKey] = nextReactions[oldKey] - 1;
+					}
+				}
+				const targetKey = findExistingReactionKey(nextReactions, reaction);
+				nextReactions[targetKey] = (nextReactions[targetKey] ?? 0) + 1;
+				return {
+					...prev,
+					reactions: nextReactions,
+					reactionCount: myReaction == null ? (prev.reactionCount ?? 0) + 1 : prev.reactionCount,
+					myReaction: targetKey,
+				};
+			});
+		}
 		onReaction?.(reaction);
-		setMyReaction(reaction);
-	}, [myReaction, onReaction, onRemoveReaction]);
+		setMyReaction(normNext);
+	}, [appearNote.id, me?.id, mock, myReaction, onReaction, onRemoveReaction]);
 
 	const applyLocalReactionUndo = useCallback(() => {
 		if (myReaction == null) return;
 		const old = myReaction;
+		if (me?.id) {
+			reactionUserMapRef.current.set(me.id, NO_CAPTURED_REACTION);
+		}
 		setReactions((prev) => {
 			const next = { ...prev };
-			if (next[old] != null) {
-				next[old] = Math.max(0, next[old] - 1);
-				if (next[old] === 0) delete next[old];
+			const oldKey = findExistingReactionKey(next, old);
+			if (next[oldKey] != null) {
+				next[oldKey] = Math.max(0, next[oldKey] - 1);
+				if (next[oldKey] === 0) delete next[oldKey];
 			}
 			return next;
 		});
 		setReactionCount((c) => Math.max(0, c - 1));
 		setMyReaction(null);
+		if (!mock) {
+			patchPakkiNote(appearNote.id, (prev) => {
+				const nextReactions = { ...prev.reactions };
+				const oldKey = findExistingReactionKey(nextReactions, old);
+				if (nextReactions[oldKey] != null) {
+					if (nextReactions[oldKey] <= 1) delete nextReactions[oldKey];
+					else nextReactions[oldKey] = nextReactions[oldKey] - 1;
+				}
+				return {
+					...prev,
+					reactions: nextReactions,
+					reactionCount: Math.max(0, (prev.reactionCount ?? 0) - 1),
+					myReaction: null,
+				};
+			});
+		}
 		onRemoveReaction?.(old);
-	}, [myReaction, onRemoveReaction]);
+	}, [appearNote.id, me?.id, mock, myReaction, onRemoveReaction]);
 
 	const handleViewerReactionToggled = useCallback((emoji: string, delta: number) => {
 		if (delta < 0) {
+			if (me?.id && (myReaction == null || sameReactionKey(myReaction, emoji))) {
+				reactionUserMapRef.current.set(me.id, NO_CAPTURED_REACTION);
+			}
 			setReactions((prev) => {
 				const next = { ...prev };
-				if (next[emoji] != null) {
-					next[emoji] = Math.max(0, next[emoji] + delta);
-					if (next[emoji] === 0) delete next[emoji];
+				const key = findExistingReactionKey(next, emoji);
+				if (next[key] != null) {
+					next[key] = Math.max(0, next[key] + delta);
+					if (next[key] === 0) delete next[key];
 				}
 				return next;
 			});
 			setReactionCount((c) => Math.max(0, c + delta));
-			if (myReaction === emoji) setMyReaction(null);
+			if (sameReactionKey(myReaction, emoji)) setMyReaction(null);
+			if (!mock) {
+				patchPakkiNote(appearNote.id, (prev) => {
+					const nextReactions = { ...prev.reactions };
+					const key = findExistingReactionKey(nextReactions, emoji);
+					if (nextReactions[key] != null) {
+						nextReactions[key] = Math.max(0, nextReactions[key] + delta);
+						if (nextReactions[key] === 0) delete nextReactions[key];
+					}
+					return {
+						...prev,
+						reactions: nextReactions,
+						reactionCount: Math.max(0, (prev.reactionCount ?? 0) + delta),
+						myReaction: sameReactionKey(myReaction, emoji) ? null : prev.myReaction,
+					};
+				});
+			}
 			onRemoveReaction?.(emoji);
 		} else if (delta > 0) {
 			applyLocalReactionSet(emoji);
 		}
-	}, [applyLocalReactionSet, myReaction, onRemoveReaction]);
+	}, [appearNote.id, applyLocalReactionSet, me?.id, mock, myReaction, onRemoveReaction]);
 
 	const pakkiRenote = usePakkiRenote({
 		noteId: appearNote.id,
@@ -586,7 +708,7 @@ export function usePakkiNoteController({
 		},
 	});
 
-	const submitReaction = useCallback(async (emoji: string) => {
+	const submitReaction = useCallback(async (emoji: string, touch = false) => {
 		if (!mock && noteCtx?.onRequireLogin && !(await noteCtx.onRequireLogin(appearNote.id))) {
 			return;
 		}
@@ -597,25 +719,47 @@ export function usePakkiNoteController({
 			});
 			if (canceled) return;
 		}
-		noteCtx?.onReactFeedback?.(true);
+		// The picker confirms its own tap before its closing animation.
+		if (touch && !mock) noteCtx?.onReactFeedback?.(true);
 		const targetBtn = likeButtonRef.current ?? reactButtonRef.current;
-		if (targetBtn) noteCtx?.onPlayRipple?.(targetBtn);
+		if (targetBtn && (!isPakkiUi || appearNote.reactionAcceptance === 'likeOnly' || disableReactionsViewer)) {
+			noteCtx?.onPlayRipple?.(targetBtn);
+		}
 
 		if (mock) {
 			applyLocalReactionSet(emoji);
 			return;
 		}
 		if (noteCtx?.onToggleReaction) {
-			await noteCtx.onToggleReaction(appearNote.id, emoji, myReaction);
-			applyLocalReactionSet(emoji);
+			try {
+				await noteCtx.onToggleReaction(appearNote.id, emoji, myReaction);
+				applyLocalReactionSet(emoji);
+			} catch (err) {
+				void pakkiAlert({
+					type: 'error',
+					text: err instanceof Error ? err.message : pakkiI18n.ts.somethingHappened,
+				});
+			}
 			return;
 		}
-		if (myReaction != null && myReaction !== emoji) {
-			await pakkiApi('notes/reactions/delete', { noteId: appearNote.id });
+		let deletedOld = false;
+		try {
+			if (myReaction != null && !sameReactionKey(myReaction, emoji)) {
+				await pakkiApi('notes/reactions/delete', { noteId: appearNote.id });
+				deletedOld = true;
+			}
+			await pakkiApi('notes/reactions/create', { noteId: appearNote.id, reaction: emoji });
+			applyLocalReactionSet(emoji);
+		} catch (err) {
+			if (deletedOld) {
+				applyLocalReactionUndo();
+			}
+			void pakkiAlert({
+				type: 'error',
+				text: err instanceof Error ? err.message : pakkiI18n.ts.somethingHappened,
+			});
 		}
-		await pakkiApi('notes/reactions/create', { noteId: appearNote.id, reaction: emoji });
-		applyLocalReactionSet(emoji);
-	}, [appearNote.id, applyLocalReactionSet, mock, myReaction, noteCtx]);
+	}, [appearNote.id, appearNote.reactionAcceptance, applyLocalReactionSet, applyLocalReactionUndo, disableReactionsViewer, isPakkiUi, mock, myReaction, noteCtx]);
 
 	const undoReaction = useCallback(async () => {
 		if (myReaction == null) return;
@@ -624,12 +768,26 @@ export function usePakkiNoteController({
 			return;
 		}
 		if (noteCtx?.onToggleReaction) {
-			await noteCtx.onToggleReaction(appearNote.id, myReaction, myReaction);
-			applyLocalReactionUndo();
+			try {
+				await noteCtx.onToggleReaction(appearNote.id, myReaction, myReaction);
+				applyLocalReactionUndo();
+			} catch (err) {
+				void pakkiAlert({
+					type: 'error',
+					text: err instanceof Error ? err.message : pakkiI18n.ts.somethingHappened,
+				});
+			}
 			return;
 		}
-		await pakkiApi('notes/reactions/delete', { noteId: appearNote.id });
-		applyLocalReactionUndo();
+		try {
+			await pakkiApi('notes/reactions/delete', { noteId: appearNote.id });
+			applyLocalReactionUndo();
+		} catch (err) {
+			void pakkiAlert({
+				type: 'error',
+				text: err instanceof Error ? err.message : pakkiI18n.ts.somethingHappened,
+			});
+		}
 	}, [appearNote.id, applyLocalReactionUndo, mock, myReaction, noteCtx]);
 
 	const openReactionPicker = useCallback((anchorOverrideEl?: HTMLElement | null) => {
@@ -655,7 +813,7 @@ export function usePakkiNoteController({
 	const reactBtnHandlers = usePakkiReactButton({
 		getMyReaction: () => myReaction,
 		canPickCustom: () => appearNote.reactionAcceptance !== 'likeOnly' && !disableReactionsViewer,
-		onQuickHeart: () => { void submitReaction(PAKKI_DEFAULT_REACTION); },
+		onQuickHeart: (event) => { void submitReaction(PAKKI_DEFAULT_REACTION, isPakkiTouchClick(event)); },
 		onUndo: () => { void undoReaction(); },
 		onOpenPicker: openReactionPicker,
 	});
@@ -845,6 +1003,7 @@ export function usePakkiNoteController({
 		let startY = 0;
 		let blockTouchContextMenu = false;
 		let releaseSelectSuppress: (() => void) | null = null;
+		let releaseResidualEvents: (() => void) | null = null;
 
 		const releaseSuppression = () => {
 			releaseSelectSuppress?.();
@@ -875,6 +1034,9 @@ export function usePakkiNoteController({
 		const clearContextBlocker = () => {
 			blockTouchContextMenu = false;
 			window.removeEventListener('contextmenu', onWindowTouchContextBlock, true);
+			window.removeEventListener('pointerdown', clearContextBlocker, true);
+			releaseResidualEvents?.();
+			releaseResidualEvents = null;
 			if (contextBlockTimer != null) {
 				window.clearTimeout(contextBlockTimer);
 				contextBlockTimer = null;
@@ -891,7 +1053,7 @@ export function usePakkiNoteController({
 
 		const onPointerDown = (ev: PointerEvent) => {
 			if (ev.pointerType === 'mouse' || ev.isPrimary === false) return;
-			if (!canTriggerPakkiNoteLongPress(ev.target, ev.clientX, ev.clientY)) return;
+			if (!canTriggerPakkiNoteLongPress(ev.target, ev.clientX, ev.clientY, targetEl)) return;
 			clearTimers();
 			beginPendingSuppression();
 			activePointerId = ev.pointerId;
@@ -900,7 +1062,7 @@ export function usePakkiNoteController({
 			hintTimer = window.setTimeout(() => {
 				hintTimer = null;
 				if (activePointerId === ev.pointerId) {
-					targetEl.dataset.pakkiPressHolding = 'true';
+					targetEl.dataset.pakkiPressHolding = 'menu';
 				}
 			}, PAKKI_NOTE_MENU_PRESS_HINT_MS);
 			triggerTimer = window.setTimeout(() => {
@@ -909,23 +1071,20 @@ export function usePakkiNoteController({
 				activePointerId = null;
 				releaseSuppression();
 				clearPakkiWindowSelection();
-				const prevTransition = targetEl.style.transition;
-				targetEl.style.transition = 'none';
 				delete targetEl.dataset.pakkiPressHolding;
-				void targetEl.offsetWidth;
 				clearContextBlocker();
 				blockTouchContextMenu = true;
 				window.addEventListener('contextmenu', onWindowTouchContextBlock, true);
+				window.addEventListener('pointerdown', clearContextBlocker, { capture: true, once: true, passive: true });
 				contextBlockTimer = window.setTimeout(clearContextBlocker, 650);
-				installPakkiClickSwallower({
+				// The existing iOS fallback emits a click, so invoke it before suppressing the release.
+				if (ev.pointerType === 'touch') bridge?.actions.triggerHaptic?.('hold');
+				releaseResidualEvents = installPakkiClickSwallower({
 					durationMs: 500,
 					ignoreSelector: '[data-pakki-drawer-panel="true"]',
 					events: ['pointerup', 'mouseup', 'touchend', 'selectstart', 'click', 'contextmenu'],
 				});
-				openPakkiNoteDrawer(targetEl);
-				window.requestAnimationFrame(() => {
-					targetEl.style.transition = prevTransition;
-				});
+				openPakkiNoteDrawer(targetEl, startX);
 			}, PAKKI_NOTE_MENU_LONG_PRESS_MS);
 		};
 
@@ -933,7 +1092,7 @@ export function usePakkiNoteController({
 			if (activePointerId != null || ev.touches.length !== 1) return;
 			const touch = ev.touches[0];
 			if (!touch) return;
-			if (canTriggerPakkiNoteLongPress(ev.target, touch.clientX, touch.clientY)) {
+			if (canTriggerPakkiNoteLongPress(ev.target, touch.clientX, touch.clientY, targetEl)) {
 				releaseSuppression();
 				releaseSelectSuppress = acquirePakkiSelectionSuppression();
 			}
@@ -974,6 +1133,8 @@ export function usePakkiNoteController({
 
 		targetEl.addEventListener('pointerdown', onPointerDown, { passive: true });
 		targetEl.addEventListener('touchstart', onTouchStart, { passive: true });
+		targetEl.addEventListener('touchend', releaseSuppression, { passive: true });
+		targetEl.addEventListener('touchcancel', releaseSuppression, { passive: true });
 		targetEl.addEventListener('pointermove', onPointerMove, { passive: true });
 		targetEl.addEventListener('pointerup', onPointerEnd, { passive: true });
 		targetEl.addEventListener('pointercancel', onPointerEnd, { passive: true });
@@ -985,13 +1146,15 @@ export function usePakkiNoteController({
 			clearContextBlocker();
 			targetEl.removeEventListener('pointerdown', onPointerDown);
 			targetEl.removeEventListener('touchstart', onTouchStart);
+			targetEl.removeEventListener('touchend', releaseSuppression);
+			targetEl.removeEventListener('touchcancel', releaseSuppression);
 			targetEl.removeEventListener('pointermove', onPointerMove);
 			targetEl.removeEventListener('pointerup', onPointerEnd);
 			targetEl.removeEventListener('pointercancel', onPointerEnd);
 			targetEl.removeEventListener('contextmenu', onContextMenuTarget);
 			window.removeEventListener('scroll', onScrollCancel, true);
 		};
-	}, [embeddedInThread, isFloatingDrawerCard, isPakkiUi, mock, openPakkiNoteDrawer]);
+	}, [bridge, embeddedInThread, isFloatingDrawerCard, isPakkiUi, mock, openPakkiNoteDrawer]);
 
 	const handleNoteClickToOpen = useCallback((ev: ReactMouseEvent<HTMLDivElement>) => {
 		if (mock || !noteCtx?.noteClickToOpen) return;

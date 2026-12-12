@@ -22,7 +22,6 @@ import type { PakkiDriveContextValue, PakkiDriveFileFilter } from './drive-types
 
 export const DRIVE_FIRST_FETCH_LIMIT = 15;
 export const DRIVE_FETCH_LIMIT = 30;
-export const DISMISSED_TIPS_STORAGE_KEY = 'pakki:dismissedTips';
 
 export type PakkiDriveSortMode = NonNullable<Misskey.entities.DriveFilesRequest['sort']>;
 

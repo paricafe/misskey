@@ -188,7 +188,7 @@ function createMockSettingsBridge(account: PakkiAccountDetails | null = makeAcco
 			name: 'Misskey', hostname: 'example.com', port: '', enableEmail: false,
 			enableUrlPreview: true, federation: 'all', swPublickey: null,
 		},
-		isPakkiUi: true, isSafeMode: false, langs: [['en-US', 'English']], navbarItems: {},
+		isPakkiUi: true, isSafeMode: false, langs: [['en-US', 'English']],
 		loadSettingsSearchIndex: async () => [], suggestReload: vi.fn(), unisonReload: vi.fn(),
 		signout: vi.fn(async () => {}), authenticate: vi.fn(async () => ({ canceled: true as const })),
 		cropImageFile: vi.fn(async (f) => f), renderQrCodeSvg: vi.fn(async () => '<svg/>'),
@@ -196,7 +196,7 @@ function createMockSettingsBridge(account: PakkiAccountDetails | null = makeAcco
 		triggerConfetti: vi.fn(), claimAchievement: vi.fn(),
 		storagePersistence: { supported: false, getPersisted: async () => false, enable: async () => false, skip: vi.fn() },
 		downloadEmojiIndex: vi.fn(async () => {}), removeEmojiIndex: vi.fn(async () => {}),
-		resetAllTips: vi.fn(), hideAllTips: vi.fn(), triggerTestNotification: vi.fn(),
+		triggerTestNotification: vi.fn(),
 		accounts: {
 			listStored: async () => [], switchAccount: vi.fn(async () => {}), removeAccount: vi.fn(async () => {}),
 			addExisting: vi.fn(async () => {}), createNew: vi.fn(async () => {}),

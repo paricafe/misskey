@@ -272,17 +272,14 @@ export function PakkiAdminShell({
 
 	const {
 		layout: splitLayout,
-		narrow: rawNarrow,
+		narrow,
 		iconOnly,
 	} = useAdaptiveSplitNav(rootElRef, menuGroups, {
 		gapWidth: 20,
-		extraChromePx: 0,
-		iconNavWidth: 56,
-		minMainWidth: 450,
-		fallbackNarrowWidth: 720,
+		forceNarrow: snapshot?.viewport === 'mobile',
+		animation: snapshot?.animation,
+		font: snapshot?.pakkiFont,
 	});
-
-	const narrow = rawNarrow || snapshot?.viewport === 'mobile';
 
 	useEffect(() => {
 		if (!narrow && isAdminRoot) {
@@ -320,6 +317,10 @@ export function PakkiAdminShell({
 
 	useEffect(() => {
 		if (!iconSearchOpen) return undefined;
+		if (!iconOnly) {
+			setIconSearchOpen(false);
+			return undefined;
+		}
 		const onDocPointer = (ev: MouseEvent) => {
 			const target = ev.target as Node | null;
 			if (!target) return;
@@ -328,7 +329,7 @@ export function PakkiAdminShell({
 		};
 		window.document.addEventListener('pointerdown', onDocPointer);
 		return () => window.document.removeEventListener('pointerdown', onDocPointer);
-	}, [iconSearchOpen]);
+	}, [iconOnly, iconSearchOpen]);
 
 	const selectSearchResult = useCallback((entry: SearchResultEntry) => {
 		setSearchQuery('');
@@ -480,7 +481,14 @@ export function PakkiAdminShell({
 			h('img', {
 				src: instanceIcon,
 				alt: '',
-				style: { width: iconOnly ? 32 : 42, height: iconOnly ? 32 : 42, borderRadius: 8, margin: 'auto', display: 'block' },
+				style: {
+					width: iconOnly ? 32 : 42,
+					height: iconOnly ? 32 : 42,
+					borderRadius: 'var(--pakki-radius-icon)',
+					cornerShape: 'var(--pakki-corner)',
+					margin: 'auto',
+					display: 'block',
+				},
 			}),
 		),
 		h('div', { className: shellStyles.navStack },
@@ -526,7 +534,7 @@ export function PakkiAdminShell({
 				),
 		),
 		),
-		showMain && h('main', { className: shellStyles.mainCol },
+		showMain && h('main', { className: shellStyles.mainCol, 'data-pakki-split-content': 'true' },
 			narrow && pathname === '/admin/overview' && h('div', { className: shellStyles.settingsHeader },
 				h('a', {
 					href: '/admin',

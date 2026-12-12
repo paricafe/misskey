@@ -8,73 +8,106 @@
  * ============================================================ */
 
 .root {
-	padding: 8px 16px;
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: center;
+	gap: 12px 16px;
+	margin: 0 var(--editor-inset, 16px) 16px;
+	padding-block: 14px 4px;
+	border-top: 1px solid var(--pakki-border);
+	font-size: 0.94em;
+}
+
+.caution,
+.choices,
+.expirationSection {
+	grid-column: 1 / -1;
 }
 
 .caution {
-	margin: 0 0 8px 0;
-	font-size: 0.8em;
+	margin: 0;
 	color: var(--MI_THEME-error, #f00);
 
-	> i {
+	> svg {
 		margin-right: 4px;
 	}
 }
 
 .choices {
-	display: block;
+	display: grid;
+	gap: 8px;
 	margin: 0;
 	padding: 0;
 	list-style: none;
 }
 
 .choiceItem {
-	display: flex;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) repeat(3, 34px);
 	align-items: center;
 	gap: 4px;
-	margin: 8px 0;
 	padding: 0;
-	width: 100%;
 }
 
 .choiceInput {
-	flex: 1;
+	min-width: 0;
 }
 
 .actionBtn {
-	width: 30px;
-	padding: 4px 0;
-	flex-shrink: 0;
+	height: 34px;
+	border-radius: var(--pakki-radius-xs);
+	corner-shape: var(--pakki-corner);
+	color: var(--pakki-fg-muted);
+	transition: background-color var(--pakki-dur-fast) var(--pakki-ease-out);
+
+	&:hover {
+		background: var(--pakki-surface);
+		color: var(--MI_THEME-fg);
+	}
+
+	&[data-pakki-poll-action='move-down'] {
+		grid-column: 3;
+	}
+
+	&[data-pakki-poll-action='remove'] {
+		grid-column: 4;
+	}
 }
 
-.add {
-	margin: 8px 0;
-	z-index: 1;
-}
-
-.expirationSection {
-	margin: 16px 0 0 0;
+.root > .add {
+	min-width: 80px;
 }
 
 .expirationRow {
-	margin: 0 8px;
 	display: flex;
-	flex-direction: row;
 	flex-wrap: wrap;
 	gap: 12px;
 
 	> div {
-		flex-grow: 1;
+		flex: 1 1 140px;
+		min-width: 0;
 	}
 }
 
 .expirationDetail {
-	flex-grow: 9999;
+	flex: 2 1 270px;
 	align-items: end;
 	display: flex;
-	gap: 4px;
+	flex-wrap: wrap;
+	gap: 8px;
+
+	> * {
+		flex: 1 1 96px;
+		min-width: 0;
+	}
 
 	> .detailInput {
-		flex: 1 1 auto;
+		flex: 2 1 120px;
+	}
+}
+
+@container (max-width: 500px) {
+	.root {
+		margin-inline: 16px;
 	}
 }

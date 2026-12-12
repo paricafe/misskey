@@ -101,6 +101,7 @@ export function PakkiFavoritesPage({
 		if (paginator.items.length === 0) {
 			return h(PakkiResult, {
 				type: 'empty',
+				emptyIcon: 'saved',
 				text: pakkiI18n.ts.noNotes,
 			});
 		}

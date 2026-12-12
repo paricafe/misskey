@@ -55,7 +55,7 @@
 	margin-right: 12px;
 	background: var(--MI_THEME-accentedBg);
 	color: var(--MI_THEME-accent);
-	border-radius: 10px;
+	border-radius: var(--pakki-radius-icon);
 	corner-shape: var(--pakki-corner);
 	font-size: 1.1rem;
 }

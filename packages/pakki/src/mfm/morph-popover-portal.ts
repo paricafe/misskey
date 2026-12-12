@@ -285,34 +285,6 @@ export function computeLiveTargetBox(opts: {
 	return { left, top, width: base.width, height: base.height };
 }
 
-export function computeResizedMorphBox(opts: {
-	curAnchor: MorphRectBox;
-	innerEl: HTMLElement;
-	curBase: MorphRectBox;
-	safe: PopoverSafeArea;
-	viewportWidth: number;
-	padding: number;
-	maxWidth: number;
-	maxHeight: number;
-}): { box: MorphRectBox; maxHeight: number } {
-	const { curAnchor, innerEl, curBase, safe, viewportWidth, padding, maxWidth, maxHeight } = opts;
-	const effMaxW = Math.max(180, Math.min(maxWidth, viewportWidth - padding * 2));
-	innerEl.style.width = 'max-content';
-	innerEl.style.maxHeight = '';
-	const naturalW = Math.ceil(Math.max(innerEl.offsetWidth, innerEl.scrollWidth)) + 4;
-	const naturalH = Math.ceil(innerEl.scrollHeight) + 2;
-	const width = Math.min(effMaxW, Math.max(curBase.width, naturalW));
-	const left = clamp(curBase.left, padding, Math.max(padding, viewportWidth - width - padding));
-	const effBottom = computeEffectiveBottom(safe, left, width);
-	const effMaxH = Math.max(44, Math.min(maxHeight, Math.max(96, effBottom - safe.top)));
-	const height = Math.min(effMaxH, Math.max(curBase.height, naturalH));
-	innerEl.style.width = `${width}px`;
-	innerEl.style.maxHeight = `${effMaxH}px`;
-	const rawTop = curAnchor.top + height <= effBottom ? curAnchor.top : curAnchor.top + curAnchor.height - height;
-	const top = clamp(rawTop, safe.top, Math.max(safe.top, effBottom - height));
-	return { box: { left, top, width, height }, maxHeight: effMaxH };
-}
-
 export function computeMorphFrameGeometry(
 	curBox: MorphRectBox,
 	targetBox: MorphRectBox,
@@ -374,11 +346,10 @@ export function resetPopoverDom(
 		innerEl.style.width = '';
 		innerEl.style.maxHeight = '';
 	}
-	if (surfaceEl) {
-		surfaceEl.style.clipPath = '';
-	}
-	if (clipEl) {
-		clipEl.style.clipPath = '';
+	for (const layer of [surfaceEl, clipEl]) {
+		if (!layer) continue;
+		layer.style.clipPath = '';
+		layer.style.borderRadius = '';
 	}
 	if (borderEl) {
 		borderEl.style.width = '';
@@ -430,21 +401,21 @@ export function applyPopoverDomBox(opts: {
 
 	const clipCss = clearClip
 		? ''
-		: `inset(${geom.inT.toFixed(2)}px ${geom.inR.toFixed(2)}px ${geom.inB.toFixed(2)}px ${geom.inL.toFixed(2)}px round ${curRadiusPx.toFixed(2)}px)`;
-	if (surfaceEl && surfaceEl.style.clipPath !== clipCss) {
-		surfaceEl.style.clipPath = clipCss;
-	}
-	if (clipEl && clipEl.style.clipPath !== clipCss) {
-		clipEl.style.clipPath = clipCss;
+		: `inset(${geom.inT.toFixed(2)}px ${geom.inR.toFixed(2)}px ${geom.inB.toFixed(2)}px ${geom.inL.toFixed(2)}px round calc(${curRadiusPx.toFixed(2)}px * var(--pakki-clip-radius-ratio, 1)))`;
+	// Switch the mask and static corners together, even before React commits the new phase.
+	for (const layer of [surfaceEl, clipEl]) {
+		if (!layer) continue;
+		layer.style.borderRadius = clearClip ? '' : '0px';
+		layer.style.clipPath = clipCss;
 	}
 	if (borderEl) {
-		const borderWidthPx = `${curBox.width.toFixed(2)}px`;
-		const borderHeightPx = `${curBox.height.toFixed(2)}px`;
-		const borderRadiusStr = `${curRadiusPx.toFixed(2)}px`;
-		if (borderEl.style.width !== borderWidthPx) borderEl.style.width = borderWidthPx;
-		if (borderEl.style.height !== borderHeightPx) borderEl.style.height = borderHeightPx;
-		borderEl.style.transform = `translate3d(${geom.inL.toFixed(2)}px, ${geom.inT.toFixed(2)}px, 0px)`;
-		if (borderEl.style.borderRadius !== borderRadiusStr) borderEl.style.borderRadius = borderRadiusStr;
+		// Scale only the outline. Compensate each axis to preserve the corner proportions.
+		const sx = curBox.width / targetBox.width;
+		const sy = curBox.height / targetBox.height;
+		borderEl.style.width = widthPx;
+		borderEl.style.height = heightPx;
+		borderEl.style.transform = `translate3d(${geom.inL.toFixed(2)}px, ${geom.inT.toFixed(2)}px, 0) scale(${sx}, ${sy})`;
+		borderEl.style.borderRadius = `${curRadiusPx / sx}px / ${curRadiusPx / sy}px`;
 	}
 
 	return geom.contentBox;
@@ -587,24 +558,11 @@ export function computeClockwiseAvatarFanTransform(opts: {
 	const edx = eCx - pEndCx;
 	const edy = eCy - pEndCy;
 
-	const rStart = Math.hypot(sdx, sdy);
-	const rEnd = Math.hypot(edx, edy);
-	const thetaStart = Math.atan2(sdy, sdx);
-	const thetaEnd = Math.atan2(edy, edx);
-	let deltaTheta = thetaEnd - thetaStart;
-	if (deltaTheta < 0) deltaTheta += Math.PI * 2;
-	if (deltaTheta > Math.PI * 1.25) deltaTheta -= Math.PI * 2;
-
-	const theta = thetaStart + deltaTheta * p;
-	const r = lerp(rStart, rEnd, p);
-	const rawCx = pivotCx + r * Math.cos(theta);
-	const rawCy = pivotCy + r * Math.sin(theta);
-
-	const marginRight = lerp(startSlot.width * 0.45, endSlot.width * 0.55, p);
-	const maxCx = Math.max(pivotCx, curBox.left + curBox.width - marginRight + 2);
-	const cx = Math.min(rawCx, maxCx);
-	const cy = rawCy;
-	const rotateDeg = Math.sin(p * Math.PI) * 14;
+	// Unfold along the row spacing. A circular sweep would carry the last faces across the names.
+	const spread = (1 - p) * (1 + 0.5 * p);
+	const cx = pivotCx + lerp(edx, sdx, spread);
+	const cy = pivotCy + lerp(sdy, edy, p);
+	const rotateDeg = Math.sin(p * Math.PI) * 5;
 
 	return { tx: cx - natCx, ty: cy - natCy, scale, rotateDeg };
 }

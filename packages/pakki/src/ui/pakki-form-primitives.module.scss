@@ -260,6 +260,7 @@
 	outline: 2px dashed var(--MI_THEME-accent);
 	outline-offset: 2px;
 	border-radius: var(--pakki-radius-sm, 8px);
+	corner-shape: var(--pakki-corner);
 }
 
 .prefContainerRoot {
@@ -272,7 +273,8 @@
 			content: '';
 			position: absolute;
 			inset: -8px;
-			border-radius: var(--pakki-radius-sm, 8px);
+			border-radius: var(--pakki-radius-lg);
+			corner-shape: var(--pakki-corner);
 			background: light-dark(rgba(0, 0, 0, 0.02), rgba(255, 255, 255, 0.02));
 			pointer-events: none;
 		}

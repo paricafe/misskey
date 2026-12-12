@@ -8,7 +8,9 @@ import {
 	acquirePakkiSelectionSuppression,
 	clamp,
 	clearPakkiWindowSelection,
+	easeOutCubic,
 	lerp,
+	remapProgress,
 } from '../core/pakki-motion.js';
 import type { PakkiAnchorRect, PakkiSpringConfig } from '../core/pakki-motion.js';
 
@@ -17,6 +19,7 @@ export { acquirePakkiSelectionSuppression, clearPakkiWindowSelection };
 export const PAKKI_NOTE_MENU_PRESS_HINT_MS = 110;
 export const PAKKI_NOTE_MENU_LONG_PRESS_MS = 380;
 export const PAKKI_NOTE_MENU_CANCEL_MOVE_PX = 8;
+const NOTE_MENU_EDGE_PX = 24;
 
 const DRAWER_OVERLAY_ANCESTOR_SELECTOR = '._modalBg, ._popup, [role="dialog"], [data-pakki-layer-z], [data-pakki-note-action-drawer-root]';
 const FLOATING_CARD_CSS_VARS = [
@@ -51,9 +54,9 @@ export function resolvePakkiDrawerZIndex(
 }
 
 export const PAKKI_NOTE_DRAWER_SPRINGS = {
-	cardLift: PAKKI_SPRINGS.criticalSnappy,
-	drawerOpen: PAKKI_SPRINGS.bottomInertia,
-	drawerClose: PAKKI_SPRINGS.criticalSnappy,
+	cardLift: { stiffness: 576, damping: 48, precision: 0.002 },
+	drawerOpen: { stiffness: 420, damping: 35, precision: 0.002 },
+	drawerClose: { stiffness: 1024, damping: 64, precision: 0.002 },
 	drawerPull: PAKKI_SPRINGS.bottomInertia,
 } as const satisfies Record<string, PakkiSpringConfig>;
 
@@ -68,6 +71,8 @@ export type PakkiNoteDrawerLayoutInput = {
 	originRect: PakkiAnchorRect;
 	viewportWidth: number;
 	viewportHeight: number;
+	viewportTop?: number;
+	fillPanel?: boolean;
 	measuredDrawerHeight?: number;
 	pendingAsyncCount?: number;
 	anchorX?: number;
@@ -84,6 +89,8 @@ export type PakkiNoteDrawerLayout = {
 	cardDeltaX: number;
 	cardDeltaY: number;
 	cardWidth: number;
+	stageWidth: number;
+	cardInset: number;
 	liftedHeight: number;
 	cardDisplayHeight: number;
 	cardClipped: boolean;
@@ -95,6 +102,7 @@ export type PakkiNoteDrawerLayout = {
 	drawerRelLeft: number;
 	drawerTop: number;
 	drawerWidth: number;
+	drawerOriginX: number;
 	maxDrawerHeight: number;
 	effectiveDrawerHeight: number;
 	drawerGap: number;
@@ -138,6 +146,10 @@ export type PakkiNoteDrawerFrame = {
 	backdropOpacity: number;
 	shadowOpacity: number;
 	drawerSlideY: number;
+	drawerReveal: number;
+	drawerSpread: number;
+	drawerClipLeft: number;
+	drawerClipRight: number;
 	drawerStretchPx: number;
 	drawerStretchScaleY: number;
 	drawerOpacity: number;
@@ -199,12 +211,16 @@ export function isPointOnSelectableText(
 	if (!el || typeof el.getBoundingClientRect !== 'function') return false;
 	if (!window.document?.createTreeWalker || !window.document?.createRange) return false;
 
+	// Long presses allow some space around text. A preview click must land on a word.
+	const spans = pad === 0 ? /\S+/g : /\S[^\n]*?\S|\S/g;
+	const excluded = pad === 0 ? '[aria-hidden="true"], [inert], button, [role="button"], svg' : '[aria-hidden="true"]';
 	const walker = window.document.createTreeWalker(el, window.NodeFilter.SHOW_TEXT);
+	const range = window.document.createRange();
 	let current = walker.nextNode();
 	while (current) {
 		const raw = current.textContent ?? '';
 		const parentEl = (current as Text).parentElement;
-		if (parentEl && !parentEl.closest('[aria-hidden="true"]')) {
+		if (parentEl && !parentEl.closest(excluded)) {
 			let selectable = true;
 			try {
 				const computed = window.getComputedStyle?.(parentEl) as (CSSStyleDeclaration & { webkitUserSelect?: string }) | undefined;
@@ -216,11 +232,9 @@ export function isPointOnSelectableText(
 				// Ignore environments without computed styles
 			}
 			if (selectable) {
-				const lineMatches = raw.matchAll(/\S[^\n]*?\S|\S/g);
-				for (const match of lineMatches) {
+				for (const match of raw.matchAll(spans)) {
 					const startOffset = match.index ?? 0;
 					const endOffset = startOffset + match[0].length;
-					const range = window.document.createRange();
 					try {
 						range.setStart(current, startOffset);
 						range.setEnd(current, endOffset);
@@ -270,28 +284,31 @@ export function measurePakkiNoteCardCollar(originEl: HTMLElement): PakkiNoteCard
 	return { top: 0, right: 0, bottom: 0, left: 0 };
 }
 
+export function measurePakkiNoteCardRadii(originEl: HTMLElement): { originRadius: number; liftedRadius: number } {
+	const style = window.getComputedStyle(originEl);
+	const originRadius = Number.parseFloat(style.borderTopLeftRadius) || 0;
+	const liftedRadius = originRadius >= 12 ? originRadius : Number.parseFloat(style.getPropertyValue('--pakki-radius-lg')) || 20;
+	return { originRadius, liftedRadius };
+}
+
 export function measurePakkiOriginRadiusPx(originEl: HTMLElement): number {
-	try {
-		const radius = Number.parseFloat(window.getComputedStyle(originEl).borderTopLeftRadius);
-		if (Number.isFinite(radius) && radius >= 0) {
-			return radius;
-		}
-	} catch {
-		// Ignore environments without computed styles
-	}
-	return 18;
+	return measurePakkiNoteCardRadii(originEl).originRadius;
 }
 
 export function canTriggerPakkiNoteLongPress(
 	target: EventTarget | null,
 	clientX: number,
 	clientY: number,
+	origin?: HTMLElement,
 ): boolean {
-	const selectionText = window.getSelection?.()?.toString().trim() ?? '';
-	if (selectionText.length > 0) return false;
-	if (isPakkiNoteInteractiveTarget(target)) return false;
-	if (isPointOnSelectableText(target, clientX, clientY)) return false;
-	return resolveTargetElement(target) != null;
+	const el = resolveTargetElement(target);
+	if (!el || window.getSelection?.()?.toString().trim()) return false;
+	if (origin && origin.contains(el) && !el.closest('._selectable, [data-no-note-menu="true"], input, textarea, select, label, audio, video, [contenteditable]')) {
+		const rect = origin.getBoundingClientRect();
+		const edge = Math.min(clientX - rect.left, rect.right - clientX, clientY - rect.top, rect.bottom - clientY);
+		if (rect.width > 0 && rect.height > 0 && edge >= 0 && edge <= NOTE_MENU_EDGE_PX) return true;
+	}
+	return !isPakkiNoteInteractiveTarget(el) && !isPointOnSelectableText(el, clientX, clientY);
 }
 
 export function canTriggerPakkiNoteContextMenu(target: EventTarget | null): boolean {
@@ -301,17 +318,43 @@ export function canTriggerPakkiNoteContextMenu(target: EventTarget | null): bool
 	return resolveTargetElement(target) != null;
 }
 
+export function makePakkiNotePreviewReadOnly(host: HTMLElement): () => void {
+	const controls = 'button, input, textarea, select, summary, iframe, video, audio, [contenteditable]';
+	const selector = `a[href], [tabindex], ${controls}`;
+	const disable = (element: Element) => {
+		// An inert link would omit its label from a text selection spanning the mention.
+		if (element.matches('a[href]')) element.removeAttribute('href');
+		if (element.hasAttribute('tabindex')) element.removeAttribute('tabindex');
+		if (element.matches(controls)) element.setAttribute('inert', '');
+	};
+	host.querySelectorAll(selector).forEach(disable);
+	const observer = new window.MutationObserver(records => {
+		for (const record of records) {
+			if (record.type === 'attributes' && record.target instanceof Element) disable(record.target);
+			for (const node of record.addedNodes) {
+				if (!(node instanceof Element)) continue;
+				if (node.matches(selector)) disable(node);
+				node.querySelectorAll(selector).forEach(disable);
+			}
+		}
+	});
+	observer.observe(host, { childList: true, subtree: true, attributeFilter: ['href', 'tabindex'] });
+	return () => observer.disconnect();
+}
+
 export function computePakkiNoteDrawerLayout({
 	originRect,
 	viewportWidth,
 	viewportHeight,
+	viewportTop = 0,
+	fillPanel = false,
 	measuredDrawerHeight,
 	pendingAsyncCount,
 	anchorX,
 	cardCollar,
 }: PakkiNoteDrawerLayoutInput): PakkiNoteDrawerLayout {
 	const safeViewportW = Math.max(320, viewportWidth);
-	const safeViewportH = Math.max(360, viewportHeight);
+	const safeViewportH = Math.max(fillPanel ? 200 : 360, viewportHeight);
 	const safePadX = safeViewportW <= 480 ? 10 : 16;
 	const safePadTop = safeViewportW <= 480 ? 12 : 16;
 	const safePadBottom = safeViewportW <= 480 ? 14 : 18;
@@ -320,7 +363,7 @@ export function computePakkiNoteDrawerLayout({
 
 	const maxDrawerHeight = Math.max(140, Math.min(340, Math.round(safeViewportH * 0.44)));
 	const hasPendingAsync = pendingAsyncCount != null && pendingAsyncCount > 0;
-	const effectiveDrawerHeight = hasPendingAsync
+	const effectiveDrawerHeight = fillPanel ? maxDrawerHeight : hasPendingAsync
 		? Math.min(maxDrawerHeight, Math.max(measuredDrawerHeight ?? 0, 220 + pendingAsyncCount * 44))
 		: (measuredDrawerHeight != null && measuredDrawerHeight > 0
 			? Math.min(measuredDrawerHeight, maxDrawerHeight)
@@ -333,29 +376,30 @@ export function computePakkiNoteDrawerLayout({
 
 	const maxCardWidth = Math.max(220, safeViewportW - safePadX * 2);
 	const cardWidth = Math.min(originWidth + collar.left + collar.right, maxCardWidth);
+	const stageWidth = Math.max(cardWidth, originWidth);
+	const cardInset = (stageWidth - cardWidth) / 2;
 	const cardLeft = clamp(
 		originLeft - collar.left,
 		safePadX,
 		Math.max(safePadX, safeViewportW - cardWidth - safePadX),
 	);
-	const collarLeft = Math.min(collar.left, Math.max(0, cardWidth - originWidth));
+	const collarLeft = clamp(originLeft - cardLeft, 0, Math.max(0, cardWidth - originWidth));
 	const collarTop = collar.top;
 	const collarRight = Math.max(0, cardWidth - originWidth - collarLeft);
 	const collarBottom = collar.bottom;
 
 	const liftedHeight = originHeight + collar.top + collar.bottom;
-	const maxCardHeight = Math.max(110, safeViewportH - safePadTop - safePadBottom - effectiveDrawerHeight);
+	const maxCardHeight = Math.max(fillPanel ? 24 : 110, safeViewportH - safePadTop - safePadBottom - effectiveDrawerHeight);
 	const cardDisplayHeight = Math.min(liftedHeight, maxCardHeight);
 	const cardClipped = liftedHeight > maxCardHeight + 1;
 
-	const liftOffset = Math.min(18, Math.max(8, Math.round(safeViewportH * 0.018)));
 	const maxCardTop = Math.max(
 		safePadTop,
 		safeViewportH - safePadBottom - effectiveDrawerHeight - cardDisplayHeight,
 	);
-	const cardTargetTop = clamp(originTop - collar.top - liftOffset, safePadTop, maxCardTop);
-	const cardDeltaX = cardLeft - originLeft;
-	const cardDeltaY = cardTargetTop - originTop;
+	const cardTargetTop = viewportTop + clamp(originTop - collarTop - viewportTop, safePadTop, maxCardTop);
+	const cardDeltaX = cardLeft - cardInset - (originLeft - collarLeft);
+	const cardDeltaY = cardTargetTop - (originTop - collarTop);
 
 	const edgeInset = cardWidth >= 280 ? 14 : 0;
 	let drawerWidth: number;
@@ -383,7 +427,10 @@ export function computePakkiNoteDrawerLayout({
 			? clamp(rawLeft, minLeft, maxLeft)
 			: clamp(rawLeft, safePadX, Math.max(safePadX, safeViewportW - drawerWidth - safePadX));
 	}
-	const drawerRelLeft = drawerLeft - cardLeft;
+	const drawerRelLeft = drawerLeft - cardLeft + cardInset;
+	const drawerOriginX = anchorX != null && Number.isFinite(anchorX)
+		? clamp(anchorX - drawerLeft, 28, drawerWidth - 28)
+		: drawerWidth / 2;
 	const drawerTop = cardTargetTop + cardDisplayHeight;
 
 	return {
@@ -396,6 +443,8 @@ export function computePakkiNoteDrawerLayout({
 		cardDeltaX,
 		cardDeltaY,
 		cardWidth,
+		stageWidth,
+		cardInset,
 		liftedHeight,
 		cardDisplayHeight,
 		cardClipped,
@@ -407,6 +456,7 @@ export function computePakkiNoteDrawerLayout({
 		drawerRelLeft,
 		drawerTop,
 		drawerWidth,
+		drawerOriginX,
 		maxDrawerHeight,
 		effectiveDrawerHeight,
 		drawerGap,
@@ -422,24 +472,26 @@ export function computePakkiNoteDrawerFrame({
 	panelHeight,
 }: PakkiNoteDrawerFrameInput): PakkiNoteDrawerFrame {
 	const u = clamp(cardProgress, 0, 1);
-	const stageX = lerp(layout.originLeft - layout.collarLeft, layout.cardLeft, u);
-	const stageY = lerp(layout.originTop - layout.collarTop, layout.cardTargetTop, u);
+	const stageX = layout.originLeft - layout.collarLeft + layout.cardDeltaX * u;
+	const stageY = layout.originTop - layout.collarTop + layout.cardDeltaY * u;
 	const finalBottomClip = Math.max(0, layout.liftedHeight - layout.cardDisplayHeight);
 	const clipTop = lerp(layout.collarTop, 0, u);
-	const clipRight = lerp(layout.collarRight, 0, u);
+	const clipRight = lerp(layout.collarRight, layout.cardInset, u);
 	const clipBottom = lerp(layout.collarBottom, finalBottomClip, u);
-	const clipLeft = lerp(layout.collarLeft, 0, u);
+	const clipLeft = lerp(layout.collarLeft, layout.cardInset, u);
 	const clipRadius = lerp(originRadius, liftedRadius, u);
 	const curVisualCardBottomRel = layout.liftedHeight - clipBottom;
 
 	const effectiveH = Math.max(48, panelHeight > 0 ? panelHeight : layout.effectiveDrawerHeight);
-	const slideTravel = effectiveH + 12;
-	const slideP = clamp(drawerProgress, 0, 1);
-	const drawerSlideY = (slideP - 1) * slideTravel;
+	const drawerReveal = remapProgress(drawerProgress, 0.04, 1);
+	const drawerSpread = lerp(0.28, 1, easeOutCubic(drawerReveal / 0.58));
+	const drawerClipLeft = (1 - drawerSpread) * layout.drawerOriginX;
+	const drawerClipRight = (1 - drawerSpread) * (layout.drawerWidth - layout.drawerOriginX);
+	const drawerSlideY = (drawerReveal - 1) * 7;
 	const overshoot = Math.max(0, drawerProgress - 1);
-	const drawerStretchPx = clamp(overshoot * Math.max(120, effectiveH) * 0.72, 0, 18);
+	const drawerStretchPx = Math.min(3, overshoot * effectiveH * 0.55);
 	const drawerStretchScaleY = 1 + drawerStretchPx / Math.max(1, effectiveH);
-	const drawerOpacity = clamp(drawerProgress * 1.35, 0, 1);
+	const drawerOpacity = easeOutCubic(drawerReveal / 0.54);
 
 	return {
 		stageX,
@@ -454,6 +506,10 @@ export function computePakkiNoteDrawerFrame({
 		backdropOpacity: u,
 		shadowOpacity: u,
 		drawerSlideY,
+		drawerReveal,
+		drawerSpread,
+		drawerClipLeft,
+		drawerClipRight,
 		drawerStretchPx,
 		drawerStretchScaleY,
 		drawerOpacity,
@@ -677,6 +733,7 @@ export type PakkiNoteDrawerDomRefs = {
 	drawerAnchorEl: HTMLElement | null;
 	drawerSlideEl: HTMLElement | null;
 	drawerSurfaceEl: HTMLElement | null;
+	drawerPanelEl: HTMLElement | null;
 	drawerHandleEl: HTMLElement | null;
 	stickyCompensations?: readonly PakkiStickyCompensation[];
 };
@@ -696,7 +753,7 @@ export function applyPakkiNoteDrawerFrameDom(
 		refs.cardShadowEl.style.opacity = frame.shadowOpacity.toFixed(3);
 	}
 	if (refs.cardClipEl) {
-		refs.cardClipEl.style.clipPath = `inset(${frame.clipTop.toFixed(2)}px ${frame.clipRight.toFixed(2)}px ${frame.clipBottom.toFixed(2)}px ${frame.clipLeft.toFixed(2)}px round ${frame.clipRadius.toFixed(2)}px)`;
+		refs.cardClipEl.style.clipPath = `inset(${frame.clipTop.toFixed(2)}px ${frame.clipRight.toFixed(2)}px ${frame.clipBottom.toFixed(2)}px ${frame.clipLeft.toFixed(2)}px round calc(${frame.clipRadius.toFixed(2)}px * var(--pakki-clip-radius-ratio, 1)))`;
 	}
 	if (refs.cardFadeEl) {
 		refs.cardFadeEl.style.opacity = frame.cardFadeOpacity.toFixed(3);
@@ -706,10 +763,16 @@ export function applyPakkiNoteDrawerFrameDom(
 	}
 	if (refs.drawerSlideEl) {
 		refs.drawerSlideEl.style.transform = `translate3d(0, ${frame.drawerSlideY.toFixed(2)}px, 0)`;
-		refs.drawerSlideEl.style.opacity = frame.drawerOpacity.toFixed(3);
+		refs.drawerSlideEl.style.setProperty('--pakki-drawer-opacity', frame.drawerOpacity.toFixed(3));
 	}
 	if (refs.drawerSurfaceEl) {
-		refs.drawerSurfaceEl.style.transform = `scaleY(${frame.drawerStretchScaleY.toFixed(4)})`;
+		refs.drawerSurfaceEl.style.transform = `scale(${frame.drawerSpread.toFixed(4)}, ${(frame.drawerReveal * frame.drawerStretchScaleY).toFixed(4)})`;
+	}
+	if (refs.drawerPanelEl) {
+		const radius = 'calc(var(--pakki-radius-lg, 20px) * var(--pakki-clip-radius-ratio, 1))';
+		refs.drawerPanelEl.style.clipPath = frame.drawerReveal === 1
+			? 'none'
+			: `inset(0 ${frame.drawerClipRight.toFixed(2)}px ${((1 - frame.drawerReveal) * 100).toFixed(3)}% ${frame.drawerClipLeft.toFixed(2)}px round 0 0 ${radius} ${radius})`;
 	}
 	if (refs.drawerHandleEl) {
 		const handleOffset = frame.drawerStretchPx * 0.85;
@@ -724,33 +787,6 @@ export function applyPakkiNoteDrawerFrameDom(
 
 export function clonePakkiNoteCardSnapshot(originEl: HTMLElement): HTMLElement {
 	return preparePakkiNoteCardSnapshot(originEl).clone;
-}
-
-export function triggerPakkiLightHaptic(durationMs = 10): void {
-	try {
-		const coarse = window.matchMedia?.('(pointer: coarse)')?.matches ?? false;
-		if (typeof window.navigator?.vibrate === 'function' && (coarse || 'ontouchstart' in window)) {
-			window.navigator.vibrate(durationMs);
-			return;
-		}
-		if (!coarse || !window.document?.head || !window.document?.createElement) return;
-		const label = window.document.createElement('label');
-		label.ariaHidden = 'true';
-		label.style.position = 'fixed';
-		label.style.opacity = '0';
-		label.style.pointerEvents = 'none';
-		label.style.width = '0';
-		label.style.height = '0';
-		const input = window.document.createElement('input');
-		input.type = 'checkbox';
-		input.setAttribute('switch', '');
-		label.appendChild(input);
-		window.document.head.appendChild(label);
-		label.click();
-		window.document.head.removeChild(label);
-	} catch {
-		// Ignore haptic failures on restricted runtimes
-	}
 }
 
 const SWALLOW_EVENTS = [

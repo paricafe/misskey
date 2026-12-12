@@ -3,11 +3,16 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { isPakkiMobile } from '../core/viewport.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
+import { PAKKI_LAYER_BANDS } from '../core/pakki-layers.js';
+import { isSystemPrefersReducedMotion } from '../core/pakki-locks.js';
+import { PakkiBlurhashCanvas } from '../note/PakkiBlurhashCanvas.js';
+import { PakkiImageRetry, usePakkiImageReveal } from '../note/use-pakki-image-reveal.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiLoading } from '../ui/PakkiLoading.js';
 import { PakkiPopupMenu } from './PakkiPopupMenu.js';
@@ -64,18 +69,103 @@ function resolveSlidePadding(type: PakkiLightboxContent['type'], isSmartphone: b
 function calcRenderingSize(
 	content: PakkiLightboxContent,
 	padding: { top: number; right: number; bottom: number; left: number },
+	viewport?: { width: number; height: number },
 ) {
-	if (!content.width || !content.height || typeof window === 'undefined') return null;
-	const maxW = Math.max(1, window.innerWidth - padding.left - padding.right);
-	const maxH = Math.max(1, window.innerHeight - padding.top - padding.bottom);
-	const ratio = Math.min(maxW / content.width, maxH / content.height);
-	return { width: content.width * ratio, height: content.height * ratio };
+	if (typeof window === 'undefined') return null;
+	const source = content.sourceElement instanceof HTMLImageElement ? content.sourceElement : null;
+	const { width, height } = content.width && content.height
+		? content
+		: { width: source?.naturalWidth, height: source?.naturalHeight };
+	if (!width || !height) return null;
+	const maxW = Math.max(1, (viewport?.width ?? window.innerWidth) - padding.left - padding.right);
+	const maxH = Math.max(1, (viewport?.height ?? window.innerHeight) - padding.top - padding.bottom);
+	const ratio = Math.min(maxW / width, maxH / height);
+	return { width: width * ratio, height: height * ratio };
+}
+
+const OPEN_MS = 260;
+const CLOSE_MS = 220;
+const SETTLE_MS = 160;
+const FULL_CLIP = 'inset(0px 0px 0px 0px round 0px)';
+
+function getReturnOffset(stage: HTMLElement, rect: DOMRect) {
+	const dock = stage.querySelector('[data-pakki-mobile-dock]')?.getBoundingClientRect();
+	const header = stage.querySelector('[data-pakki-topbar]')?.getBoundingClientRect();
+	const overlaps = (bar: DOMRect) => bar.height > 0 && rect.right > bar.left && rect.left < bar.right;
+	if (dock && overlaps(dock) && rect.top < dock.top && rect.bottom > dock.top) return dock.top - rect.bottom;
+	if (header && overlaps(header) && rect.bottom > header.bottom && rect.top < header.bottom) return header.bottom - rect.top;
+	return 0;
+}
+
+function getSourceFrame(content: PakkiLightboxContent, main: HTMLElement, padding: ReturnType<typeof resolveSlidePadding>, closing: boolean) {
+	const source = content.sourceElement;
+	if (content.type !== 'image' || !source?.isConnected) return null;
+	const rect = source.getBoundingClientRect();
+	if (rect.width <= 0 || rect.height <= 0 || rect.left >= window.innerWidth || rect.top >= window.innerHeight || rect.right <= 0 || rect.bottom <= 0) return null;
+	const tile = source.closest<HTMLElement>('[data-pakki-lightbox-source]');
+	if (tile && tile.dataset.pakkiLightboxSource !== content.id) return null;
+	const viewport = main.getBoundingClientRect();
+	if (viewport.width <= 0 || viewport.height <= 0) return null;
+	const size = calcRenderingSize(content, padding, viewport);
+	if (!size) return null;
+	const radius = Number.parseFloat(window.getComputedStyle(tile ?? source).borderTopLeftRadius) || 0;
+	const fit = window.getComputedStyle(source).objectFit;
+	const settle = closing && source instanceof HTMLImageElement ? prepareThumbnail(source, rect, fit, radius) : null;
+	// The slide track can still be moving horizontally when Escape is pressed.
+	const left = rect.left;
+	const top = rect.top - viewport.top + (settle?.offset ?? 0);
+	const right = viewport.width - left - rect.width;
+	const bottom = viewport.height - top - rect.height;
+	const { x, y, scale } = computePakkiLightboxSourceTransform({
+		fit,
+		contentRenderingRect: {
+			...size,
+			left: (viewport.width - size.width + padding.left - padding.right) / 2,
+			top: (viewport.height - size.height + padding.top - padding.bottom) / 2,
+		},
+		sourceRect: { left, top, width: rect.width, height: rect.height },
+	});
+	return {
+		settle,
+		transform: `translate(${x}px, ${y}px) scale(${scale})`,
+		clipPath: `inset(${top}px ${right}px ${bottom}px ${left}px round ${radius}px)`,
+	};
+}
+
+// The thumbnail's note clips its children. Finish the slide inside the stage, under both bars.
+function prepareThumbnail(source: HTMLImageElement, rect: DOMRect, fit: string, radius: number) {
+	const stage = source.closest<HTMLElement>('[data-pakki-stage]');
+	if (!stage) return null;
+	const offset = getReturnOffset(stage, rect);
+	if (!offset) return null;
+	const fab = stage.querySelector<HTMLElement>('[data-pakki-mobile-fab]');
+	const button = fab?.getBoundingClientRect();
+	const covered = button && button.left < rect.right && button.right > rect.left
+		&& button.top < rect.bottom + offset && button.bottom > rect.top + offset;
+	const origin = stage.getBoundingClientRect();
+	const image = window.document.createElement('img');
+	image.alt = '';
+	image.src = source.currentSrc || source.src;
+	Object.assign(image.style, {
+		position: 'absolute',
+		pointerEvents: 'none',
+		zIndex: PAKKI_LAYER_BANDS.inPagePopover,
+		left: `${rect.left - origin.left}px`,
+		top: `${rect.top - origin.top}px`,
+		width: `${rect.width}px`,
+		height: `${rect.height}px`,
+		borderRadius: `${radius}px`,
+		objectFit: fit,
+	});
+	return { stage, source, image, offset, fab: covered ? fab : null };
 }
 
 type SlideProps = {
 	content: PakkiLightboxContent;
 	activated: boolean;
 	active: boolean;
+	phase: 'enter' | 'exit' | 'idle';
+	animated: boolean;
 	initiallyRevealed: boolean;
 	pixelatedZoom: boolean;
 	onTogglePixelatedZoom: () => void;
@@ -87,6 +177,7 @@ type SlideProps = {
 	isTouchUsing: boolean;
 	onSwipeOffsetX: (dx: number | null, vx: number) => void;
 	onCloseRequest: () => void;
+	onExitEnd: () => void;
 	onConfirmSensitiveReveal?: (content: PakkiLightboxContent) => Promise<boolean>;
 	buildExtraMenuItems?: (content: PakkiLightboxContent) => PakkiMenuItemInput[];
 	onOpenMenu: (items: PakkiMenuItemInput[], anchorEl: HTMLElement | null) => void;
@@ -96,6 +187,8 @@ function PakkiLightboxSlide({
 	content,
 	activated,
 	active,
+	phase,
+	animated,
 	initiallyRevealed,
 	pixelatedZoom,
 	onTogglePixelatedZoom,
@@ -107,18 +200,28 @@ function PakkiLightboxSlide({
 	isTouchUsing,
 	onSwipeOffsetX,
 	onCloseRequest,
+	onExitEnd,
 	onConfirmSensitiveReveal,
 	buildExtraMenuItems,
 	onOpenMenu,
 }: SlideProps) {
 	const shouldHideByDefault = !initiallyRevealed && (forceHideNsfw || (Boolean(content.isSensitive) && !ignoreNsfw));
 	const [hidden, setHidden] = useState(shouldHideByDefault);
-	const [thumbLoaded, setThumbLoaded] = useState(!content.thumbnailUrl);
+	const sourceImage = content.type === 'image' && !shouldHideByDefault && content.sourceElement instanceof HTMLImageElement ? content.sourceElement : null;
+	const previewUrl = sourceImage?.currentSrc.length ? sourceImage.currentSrc : sourceImage?.getAttribute('src') ?? content.thumbnailUrl;
+	const [thumbLoaded, setThumbLoaded] = useState(Boolean(sourceImage?.complete && sourceImage.naturalWidth));
 	const [origLoaded, setOrigLoaded] = useState(false);
+	const sensitiveImage = content.type === 'image' && Boolean(content.isSensitive);
+	const coverThumbnail = sensitiveImage ? null : content.thumbnailUrl;
+	const [imageFailed, setImageFailed] = useState(false);
+	const { coverRef, holding } = usePakkiImageReveal(sensitiveImage && hidden, thumbLoaded || origLoaded, animated);
 	const [isPlaying, setIsPlaying] = useState(false);
 	const [volume, setVolume] = useState(0.25);
 
 	const mainElRef = useRef<HTMLDivElement | null>(null);
+	const transformerRef = useRef<HTMLDivElement | null>(null);
+	const motionRef = useRef<Animation[]>([]);
+	const enteredRef = useRef(false);
 	const videoElRef = useRef<HTMLVideoElement | null>(null);
 	const audioElRef = useRef<HTMLAudioElement | null>(null);
 	const mediaEl = content.type === 'video' ? videoElRef.current : content.type === 'audio' ? audioElRef.current : null;
@@ -129,44 +232,89 @@ function PakkiLightboxSlide({
 	);
 	const renderingSize = useMemo(() => calcRenderingSize(content, padding), [content, padding]);
 
-	const [transform, setTransform] = useState<{ x: number; y: number; scale: number }>(() => {
-		if (content.sourceElement && renderingSize && typeof window !== 'undefined') {
-			const sourceRect = content.sourceElement.getBoundingClientRect();
-			if (sourceRect.width > 0 && sourceRect.height > 0) {
-				const contentRect = {
-					left: (window.innerWidth - renderingSize.width + padding.left - padding.right) / 2,
-					top: (window.innerHeight - renderingSize.height + padding.top - padding.bottom) / 2,
-					width: renderingSize.width,
-					height: renderingSize.height,
-				};
-				return computePakkiLightboxSourceTransform({
-					fit: window.getComputedStyle(content.sourceElement).objectFit || 'contain',
-					contentRenderingRect: contentRect,
-					sourceRect: {
-						left: sourceRect.left,
-						top: sourceRect.top,
-						width: sourceRect.width,
-						height: sourceRect.height,
-					},
-				});
-			}
-		}
-		return { x: 0, y: 0, scale: 1 };
-	});
-
-	const [transitionOn, setTransitionOn] = useState(Boolean(content.sourceElement && renderingSize));
-	const [fallbackHidden, setFallbackHidden] = useState(Boolean(!content.sourceElement || !renderingSize));
+	const [transform, setTransform] = useState({ x: 0, y: 0, scale: 1 });
+	const [transitionOn, setTransitionOn] = useState(false);
 	const [isZooming, setIsZooming] = useState(false);
 
-	useEffect(() => {
-		if (!activated) return;
-		const rafId = window.requestAnimationFrame(() => {
-			setTransitionOn(true);
-			setTransform({ x: 0, y: 0, scale: 1 });
-			setFallbackHidden(false);
-		});
-		return () => window.cancelAnimationFrame(rafId);
-	}, [activated]);
+	const cancelMotion = useCallback(() => {
+		for (const animation of motionRef.current) {
+			animation.onfinish = null;
+			animation.cancel();
+		}
+		motionRef.current = [];
+	}, []);
+	useLayoutEffect(() => () => {
+		enteredRef.current = false;
+		cancelMotion();
+	}, [cancelMotion]);
+
+	useLayoutEffect(() => {
+		const main = mainElRef.current;
+		const transformer = transformerRef.current;
+		if (!animated || phase === 'idle' || (phase === 'enter' && enteredRef.current) || !main || !transformer || typeof main.animate !== 'function') {
+			cancelMotion();
+			return;
+		}
+		enteredRef.current = true;
+		const closing = phase === 'exit';
+		if (closing) {
+			const track = main.closest<HTMLElement>('.' + styles.lightboxItemsTransition);
+			for (const animation of track?.getAnimations() ?? []) animation.playbackRate = 2;
+		}
+		const source = hidden || shouldHideByDefault ? null : getSourceFrame(content, main, padding, closing);
+		const timing: KeyframeAnimationOptions = {
+			duration: closing ? CLOSE_MS : OPEN_MS,
+			easing: closing ? 'cubic-bezier(.34, 0, .26, 1)' : 'cubic-bezier(.18, .76, .18, 1)',
+			fill: closing ? 'both' : 'backwards',
+		};
+		if (source) {
+			// Read both animated values before interrupting an entrance or closing a zoomed image.
+			const current = closing ? window.getComputedStyle(transformer).transform : '';
+			const clip = closing ? window.getComputedStyle(main).clipPath : '';
+			const full = current && current !== 'none' ? current : 'translate(0px, 0px) scale(1)';
+			const fullClip = clip && clip !== 'none' ? clip : FULL_CLIP;
+			cancelMotion();
+			motionRef.current = [
+				transformer.animate({ transform: closing ? [full, source.transform] : [source.transform, full] }, timing),
+				main.animate({ clipPath: closing ? [fullClip, source.clipPath] : [source.clipPath, fullClip] }, timing),
+			];
+		} else {
+			const opacity = closing ? window.getComputedStyle(main).opacity || '1' : '0';
+			for (const animation of motionRef.current) {
+				if (animation.playState === 'running') animation.pause();
+			}
+			motionRef.current.unshift(main.animate({ opacity: [opacity, closing ? '0' : '1'] }, timing));
+		}
+		if (!closing) return;
+		const settle = source?.settle;
+		if (!settle) {
+			motionRef.current[0].onfinish = onExitEnd;
+			return;
+		}
+		if (settle.fab) {
+			motionRef.current.push(settle.fab.animate({ opacity: [0, 1] }, {
+				delay: CLOSE_MS, duration: SETTLE_MS, easing: 'ease-out', fill: 'backwards',
+			}));
+		}
+		motionRef.current[0].onfinish = () => {
+			if (!settle.source.isConnected || !settle.stage.contains(settle.source)) {
+				onExitEnd();
+				return;
+			}
+			const { image, stage, offset } = settle;
+			stage.appendChild(image);
+			const animation = image.animate({ transform: [`translateY(${offset}px)`, 'translateY(0px)'] }, {
+				duration: SETTLE_MS, easing: 'cubic-bezier(.22, .66, .24, 1)', fill: 'both',
+			});
+			main.style.visibility = 'hidden';
+			motionRef.current.push(animation);
+			animation.onfinish = () => {
+				image.remove();
+				onExitEnd();
+			};
+		};
+		return () => settle.image.remove();
+	}, [animated, cancelMotion, content, hidden, onExitEnd, padding, phase, shouldHideByDefault]);
 
 	useEffect(() => {
 		if (active) return;
@@ -400,12 +548,19 @@ function PakkiLightboxSlide({
 			{
 				text: pakkiI18n.ts.hide,
 				icon: 'ti ti-eye-off',
-				action: () => setHidden(true),
+				action: () => {
+					if (sensitiveImage) {
+						setThumbLoaded(false);
+						setOrigLoaded(false);
+						setImageFailed(false);
+					}
+					setHidden(true);
+				},
 			},
 			...(buildExtraMenuItems ? buildExtraMenuItems(content) : []),
 		];
 		onOpenMenu(menu, anchorEl);
-	}, [buildExtraMenuItems, content, onOpenMenu, onTogglePixelatedZoom, pixelatedZoom]);
+	}, [buildExtraMenuItems, content, onOpenMenu, onTogglePixelatedZoom, pixelatedZoom, sensitiveImage]);
 
 	const videoRatio = content.width && content.height ? content.width / content.height : null;
 	const hiddenLabel = content.isSensitive
@@ -434,7 +589,8 @@ function PakkiLightboxSlide({
 			onClick: handleMainClick,
 		},
 		h('div', {
-			className: cx(styles.slideTransformer, transitionOn && styles.slideTransition),
+			ref: transformerRef,
+			className: cx(styles.slideTransformer, animated && transitionOn && styles.slideTransition),
 			style: {
 				padding: `${padding.top}px ${padding.right}px ${padding.bottom}px ${padding.left}px`,
 				transform: `translate(${transform.x}px, ${transform.y}px) scale(${transform.scale})`,
@@ -444,54 +600,59 @@ function PakkiLightboxSlide({
 			},
 		},
 		h('div', {
-			className: cx(styles.slideContentWrapper, fallbackHidden && styles.slideHideFallback),
+			className: styles.slideContentWrapper,
 		},
-		hidden
-			? h('div', {
-				'data-gallery-click-action': 'hidden',
+		(hidden || holding) && h('div', {
+				ref: coverRef,
+				'data-gallery-click-action': hidden ? 'hidden' : undefined,
+				'aria-hidden': !hidden || undefined,
 				className: cx(
 					styles.slideHiddenCover,
+					!hidden && styles.slideRevealing,
 					content.isSensitive && highlightSensitiveMedia && styles.slideHiddenSensitive,
 				),
 				style: renderingSize
 					? { width: `${renderingSize.width}px`, height: `${renderingSize.height}px` }
 					: { width: '100%', height: '100%' },
-				onClick: (ev: ReactMouseEvent<HTMLDivElement>) => void handleRevealClick(ev),
+				onClick: hidden ? (ev: ReactMouseEvent<HTMLDivElement>) => void handleRevealClick(ev) : undefined,
 			},
 			h('div', { className: styles.slideHiddenWrapper },
-				content.thumbnailUrl
+				coverThumbnail
 					? h('img', {
-						src: content.thumbnailUrl,
+						src: coverThumbnail,
 						alt: '',
 						className: styles.slideHiddenThumbnail,
 					})
-					: h('div', { className: styles.slideHiddenPlaceholder }),
+					: sensitiveImage && activated && content.blurhash
+						? h(PakkiBlurhashCanvas, { blurhash: content.blurhash, className: styles.slideHiddenThumbnail })
+						: h('div', { className: styles.slideHiddenPlaceholder }),
 				h('div', {
-					className: cx(styles.slideHiddenText, content.thumbnailUrl && styles.slideHiddenWithBlur),
+					className: cx(styles.slideHiddenText, coverThumbnail && styles.slideHiddenWithBlur),
 				},
-				h('div', null,
+				hidden && h('div', null,
 					h('b', { style: { display: 'block' } }, h('i', { className: cx('ti', hiddenIcon) }), ' ', hiddenLabel),
 					h('span', { style: { display: 'block' } }, pakkiI18n.ts.clickToShow),
 				),
 				),
 			),
-			)
-			: [
-				(!origLoaded || !thumbLoaded) && content.thumbnailUrl && h('img', {
+			),
+			!hidden && [
+				!origLoaded && previewUrl && h('img', {
 					key: 'thumb',
-					src: content.thumbnailUrl,
+					src: previewUrl,
 					alt: '',
 					draggable: false,
 					className: styles.slideContent,
 					onLoad: () => setThumbLoaded(true),
 				}),
-				activated && content.type === 'image' && h('img', {
+				activated && content.type === 'image' && !imageFailed && h('img', {
 					key: 'img',
 					src: content.url,
 					alt: content.comment ?? undefined,
 					draggable: false,
-					className: cx(styles.slideContent, pixelatedZoom && styles.slidePixelatedZoom),
+					className: cx(styles.slideContent, !origLoaded && styles.slideImagePending, pixelatedZoom && styles.slidePixelatedZoom),
 					onLoad: () => setOrigLoaded(true),
+					onError: sensitiveImage ? () => setImageFailed(true) : undefined,
 				}),
 				activated && content.type === 'video' && [
 					h('video', {
@@ -524,7 +685,9 @@ function PakkiLightboxSlide({
 						onPause: () => setIsPlaying(false),
 					}),
 				),
-				activated && !origLoaded && h('div', { key: 'loading', className: styles.slideLoading }, h(PakkiLoading)),
+				activated && !origLoaded && !thumbLoaded && (imageFailed
+					? h(PakkiImageRetry, { key: 'retry', onRetry: () => setImageFailed(false) })
+					: h('div', { key: 'loading', className: styles.slideLoading }, h(PakkiLoading))),
 			],
 		),
 		),
@@ -579,13 +742,13 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 	onClosed,
 }, ref) => {
 	const snapshot = useOptionalPakkiSnapshot();
-	const animated = snapshot ? snapshot.animation : shouldAnimatePakki();
-	const isSmartphone = snapshot ? snapshot.viewport === 'mobile' : (typeof window !== 'undefined' && window.innerWidth < 600);
+	const animated = (snapshot ? snapshot.animation : shouldAnimatePakki()) && !isSystemPrefersReducedMotion();
+	const isSmartphone = isPakkiMobile(snapshot?.viewport);
 	const isTouchUsing = isSmartphone;
 
 	const [zIndex] = useState(() => claimPakkiZIndex('high'));
 	const [currentIndex, setCurrentIndex] = useState(() => Math.min(Math.max(defaultIndex, 0), Math.max(0, contents.length - 1)));
-	const [activatedIndexes, setActivatedIndexes] = useState<Set<number>>(() => new Set([defaultIndex]));
+	const [activatedIndexes, setActivatedIndexes] = useState<Set<number>>(() => new Set([currentIndex]));
 	const [pixelatedZoom, setPixelatedZoom] = useState(false);
 	const [showing, setShowing] = useState(true);
 	const [screenWidth, setScreenWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1280));
@@ -594,10 +757,15 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 	const [activeMenu, setActiveMenu] = useState<{ items: PakkiMenuItemInput[]; anchorEl: HTMLElement | null } | null>(null);
 
 	const rootElRef = useRef<HTMLDivElement | null>(null);
+	const closingRef = useRef(false);
+	const closedRef = useRef(false);
+	const restoreSourceRef = useRef<(() => void) | null>(null);
 	const onClosedRef = useRef(onClosed);
 	onClosedRef.current = onClosed;
 
 	const close = useCallback(() => {
+		if (closingRef.current) return;
+		closingRef.current = true;
 		setShowing(false);
 		if (syncHistory && typeof window !== 'undefined' && window.location.hash === '#pswp') {
 			window.history.back();
@@ -607,8 +775,9 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 	useImperativeHandle(ref, () => ({ close }), [close]);
 
 	const goTo = useCallback((nextIdx: number) => {
+		if (closingRef.current) return;
 		const clamped = Math.min(Math.max(nextIdx, 0), contents.length - 1);
-		setSliding(true);
+		setSliding(animated);
 		setDragOffset(0);
 		setCurrentIndex(clamped);
 		setActivatedIndexes((prev) => {
@@ -617,7 +786,7 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 			next.add(clamped);
 			return next;
 		});
-	}, [contents.length]);
+	}, [animated, contents.length]);
 
 	const handlePrev = useCallback(() => {
 		if (currentIndex > 0) goTo(currentIndex - 1);
@@ -627,32 +796,34 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 		if (currentIndex < contents.length - 1) goTo(currentIndex + 1);
 	}, [contents.length, currentIndex, goTo]);
 
-	useEffect(() => {
-		if (!showing) {
-			const timer = window.setTimeout(() => {
-				for (const item of contents) {
-					if (item.sourceElement) {
-						item.sourceElement.style.visibility = '';
-					}
-				}
-				onClosedRef.current?.();
-			}, animated ? 200 : 0);
-			return () => window.clearTimeout(timer);
-		}
-		return undefined;
-	}, [animated, contents, showing]);
+	const finishClose = useCallback(() => {
+		if (closedRef.current) return;
+		closedRef.current = true;
+		restoreSourceRef.current?.();
+		onClosedRef.current?.();
+	}, []);
 
 	useEffect(() => {
-		contents.forEach((item, idx) => {
-			if (!item.sourceElement) return;
-			item.sourceElement.style.visibility = showing && idx === currentIndex ? 'hidden' : '';
-		});
-		return () => {
-			for (const item of contents) {
-				if (item.sourceElement) item.sourceElement.style.visibility = '';
-			}
+		if (showing) return;
+		const timer = window.setTimeout(finishClose, animated ? CLOSE_MS + SETTLE_MS + 60 : 0);
+		return () => window.clearTimeout(timer);
+	}, [animated, finishClose, showing]);
+
+	const current = contents.at(currentIndex);
+	useLayoutEffect(() => {
+		if (!current?.sourceElement?.isConnected) return;
+		const source = current.sourceElement;
+		const tile = source.closest<HTMLElement>('[data-pakki-lightbox-source]') ?? source;
+		if (tile.dataset.pakkiLightboxSource && tile.dataset.pakkiLightboxSource !== current.id) return;
+		const previous = tile.style.visibility;
+		tile.style.visibility = 'hidden';
+		const restore = () => {
+			tile.style.visibility = previous;
+			restoreSourceRef.current = null;
 		};
-	}, [contents, currentIndex, showing]);
+		restoreSourceRef.current = restore;
+		return () => restoreSourceRef.current?.();
+	}, [current]);
 
 	useEffect(() => {
 		if (typeof window === 'undefined') return undefined;
@@ -664,7 +835,10 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 			window.history.pushState(null, '', '#pswp');
 		}
 		const onResize = () => setScreenWidth(window.innerWidth);
-		const onPopState = () => setShowing(false);
+		const onPopState = () => {
+			closingRef.current = true;
+			setShowing(false);
+		};
 
 		window.addEventListener('resize', onResize);
 		window.addEventListener('popstate', onPopState);
@@ -709,7 +883,7 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 			} else if ((dx < -150 || vx < -0.5) && currentIndex < contents.length - 1) {
 				goTo(currentIndex + 1);
 			} else {
-				setSliding(true);
+				setSliding(animated);
 				setDragOffset(0);
 			}
 			return;
@@ -718,7 +892,7 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 		const atStart = currentIndex === 0 && dx > 0;
 		const atEnd = currentIndex === contents.length - 1 && dx < 0;
 		setDragOffset(atStart || atEnd ? dx / 3 : dx);
-	}, [contents.length, currentIndex, goTo]);
+	}, [animated, contents.length, currentIndex, goTo]);
 
 	const offsetPx = currentIndex * -screenWidth + dragOffset;
 
@@ -727,7 +901,7 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 		tabIndex: -1,
 		role: 'dialog',
 		'aria-modal': true,
-		className: cx(styles.lightboxRoot, !showing && styles.lightboxHidden),
+		className: cx(styles.lightboxRoot, animated && styles.lightboxAnimated, !showing && styles.lightboxHidden),
 		style: { zIndex },
 	},
 	h('div', { className: cx('_modalBg', styles.lightboxBg), style: { zIndex } }),
@@ -738,13 +912,17 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 				width: `${screenWidth * contents.length}px`,
 				translate: `${offsetPx}px 0`,
 			},
-			onTransitionEnd: () => setSliding(false),
+			onTransitionEnd: (ev) => {
+				if (ev.target === ev.currentTarget) setSliding(false);
+			},
 		},
-		contents.map((item, idx) => h('div', { key: item.id, className: styles.lightboxItem },
+		contents.map((item, idx) => h('div', { key: item.id, className: styles.lightboxItem, inert: idx !== currentIndex },
 			h(PakkiLightboxSlide, {
 				content: item,
 				activated: activatedIndexes.has(idx),
 				active: idx === currentIndex,
+				phase: idx !== currentIndex ? 'idle' : !showing ? 'exit' : activatedIndexes.size === 1 ? 'enter' : 'idle',
+				animated,
 				initiallyRevealed: initiallyRevealedContentIds.includes(item.id),
 				pixelatedZoom,
 				onTogglePixelatedZoom: () => setPixelatedZoom((prev) => !prev),
@@ -756,6 +934,7 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 				isTouchUsing,
 				onSwipeOffsetX: handleSwipeOffsetX,
 				onCloseRequest: close,
+				onExitEnd: finishClose,
 				onConfirmSensitiveReveal,
 				buildExtraMenuItems,
 				onOpenMenu: (items, anchorEl) => setActiveMenu({ items, anchorEl }),

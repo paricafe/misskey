@@ -9,6 +9,7 @@ import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/hos
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiMfm, PakkiTime } from '../../mfm/index.js';
 import { pakkiConfirm } from '../../overlays/PakkiOverlayHost.js';
+import { PakkiAnnouncementIcon } from '../../overlays/PakkiSystemIcon.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiInfo } from '../../ui/PakkiInfo.js';
@@ -31,21 +32,6 @@ export type PakkiAnnouncementsPageProps = {
 	announcementId?: string;
 	initialTab?: PakkiAnnouncementsTab;
 };
-
-function renderAnnouncementIcon(icon: Misskey.entities.Announcement['icon']) {
-	switch (icon) {
-		case 'info':
-			return h('i', { className: 'ti ti-info-circle' });
-		case 'warning':
-			return h('i', { className: 'ti ti-alert-triangle', style: { color: 'var(--MI_THEME-warn)' } });
-		case 'error':
-			return h('i', { className: 'ti ti-circle-x', style: { color: 'var(--MI_THEME-error)' } });
-		case 'success':
-			return h('i', { className: 'ti ti-check', style: { color: 'var(--MI_THEME-success)' } });
-		default:
-			return null;
-	}
-}
 
 export function PakkiAnnouncementsPage({
 	announcementId,
@@ -200,7 +186,7 @@ export function PakkiAnnouncementsPage({
 		),
 		h('div', { className: cx(styles.announcementHeader, isDetail && styles.announcementHeaderDetail) },
 			isUnread && h('span', { 'data-pakki-announcement-unread': 'true' }, '🆕'),
-			renderAnnouncementIcon(announcement.icon),
+			h(PakkiAnnouncementIcon, { icon: announcement.icon }),
 			titleNode,
 		),
 		h('div', { className: styles.announcementContent },

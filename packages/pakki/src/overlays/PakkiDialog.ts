@@ -225,6 +225,7 @@ export type PakkiWaitingDialogProps = {
 	success: boolean;
 	showing: boolean;
 	text?: string | null;
+	onOpening?: () => void;
 	onDone?: () => void;
 	onClosed?: () => void;
 };
@@ -233,6 +234,7 @@ export function PakkiWaitingDialog({
 	success,
 	showing,
 	text = null,
+	onOpening,
 	onDone,
 	onClosed,
 }: PakkiWaitingDialogProps) {
@@ -262,6 +264,7 @@ export function PakkiWaitingDialog({
 		manualShowing: showing,
 		preferType: 'dialog',
 		zPriority: 'high',
+		onOpening,
 		onClick: () => {
 			if (success) done();
 		},
@@ -273,7 +276,7 @@ export function PakkiWaitingDialog({
 		className: cx(styles.waitingRoot, iconOnly && styles.waitingIconOnly),
 	},
 	success
-		? h('i', { className: cx('ti ti-check', styles.waitingIcon, styles.waitingSuccess) })
+		? h(PakkiSystemIcon, { type: 'success', className: styles.waitingIcon })
 		: h(PakkiLoading, { em: true, className: cx(styles.waitingIcon, styles.waitingPending) }),
 	text && !success && h('div', { className: styles.waitingText },
 		text,

@@ -53,6 +53,14 @@ export function PakkiMiAuthPage({
 	);
 
 	const handleAccept = useCallback(async (selectedToken: string) => {
+		let cbUrl: URL | null = null;
+		if (callback && callback !== '') {
+			cbUrl = parseSafeCallbackUrl(callback);
+			if (!cbUrl) {
+				authConfirmRef.current?.showUI('failed');
+				return;
+			}
+		}
 		try {
 			await pakkiApi('miauth/gen-token', {
 				session,
@@ -61,12 +69,7 @@ export function PakkiMiAuthPage({
 				permission: permissions,
 			}, undefined, selectedToken);
 
-			if (callback && callback !== '') {
-				const cbUrl = parseSafeCallbackUrl(callback);
-				if (!cbUrl) {
-					authConfirmRef.current?.showUI('failed');
-					return;
-				}
+			if (cbUrl) {
 				cbUrl.searchParams.set('session', session);
 				window.location.href = cbUrl.toString();
 			} else {

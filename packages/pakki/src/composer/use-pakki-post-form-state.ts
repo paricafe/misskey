@@ -44,7 +44,6 @@ import {
 } from './post-form-menus.js';
 import {
 	addMissingPostFormMentions,
-	buildPostFormTourSteps,
 	checkHasNotSpecifiedMentions,
 	computePostFormCanPost,
 	executePostFormSubmit,
@@ -81,10 +80,11 @@ export function usePakkiPostFormState(
 	props: PakkiPostFormProps,
 	ref: ForwardedRef<PakkiPostFormHandle>,
 ) {
+	const quickDraft = props.quickCompose?.draft;
 	const {
-		reply: replyProp = null,
-		renote: renoteProp = null,
-		channel: channelProp = null,
+		reply: replyProp = quickDraft?.replyTargetNote ?? null,
+		renote: renoteProp = quickDraft?.renoteTargetNote ?? null,
+		channel: channelProp = quickDraft?.targetChannel ?? null,
 		mention,
 		specified,
 		initialText,
@@ -124,16 +124,17 @@ export function usePakkiPostFormState(
 	const [replyTargetNote, setReplyTargetNote] = useState<Misskey.entities.Note | null>(replyProp);
 	const [renoteTargetNote, setRenoteTargetNote] = useState<Misskey.entities.Note | null>(renoteProp);
 	const [targetChannel, setTargetChannel] = useState(channelProp);
-	const [postAccount, setPostAccount] = useState<PakkiPostFormAccount | null>(null);
+	const [postAccount, setPostAccount] = useState<PakkiPostFormAccount | null>(quickDraft?.postAccount ?? null);
 
 	const initialTextComputed = useMemo(
-		() => initialNote?.text ?? computeInitialReplyText({ mention, initialText, reply: replyProp }, currentUser, localHost),
+		() => quickDraft?.text ?? initialNote?.text ?? computeInitialReplyText({ mention, initialText, reply: replyProp }, currentUser, localHost),
 		[],
 	);
 
 	const [text, setText] = useState<string>(initialTextComputed);
-	const [cw, setCw] = useState<string | null>(initialNote?.cw ?? initialCw ?? null);
+	const [cw, setCw] = useState<string | null>(quickDraft?.cw ?? initialNote?.cw ?? initialCw ?? null);
 	const [useCw, setUseCw] = useState<boolean>(() => {
+		if (quickDraft) return quickDraft.useCw;
 		if (initialNote) return initialNote.cw != null;
 		if (initialCw) return true;
 		if (runtime.keepCw && replyProp?.cw) return true;
@@ -141,13 +142,13 @@ export function usePakkiPostFormState(
 	});
 
 	useEffect(() => {
-		if (!initialNote && !initialCw && runtime.keepCw && replyProp?.cw) {
+		if (!quickDraft && !initialNote && !initialCw && runtime.keepCw && replyProp?.cw) {
 			setUseCw(true);
 			setCw((prev) => prev ?? replyProp.cw ?? null);
 		}
-	}, [initialCw, initialNote, replyProp, runtime.keepCw]);
+	}, [initialCw, initialNote, quickDraft, replyProp, runtime.keepCw]);
 
-	const [visibility, setVisibility] = useState<PakkiNoteVisibility>(() => resolveInitialPostFormVisibility({
+	const [visibility, setVisibility] = useState<PakkiNoteVisibility>(() => quickDraft?.visibility ?? resolveInitialPostFormVisibility({
 		initialNote,
 		channelProp,
 		specified,
@@ -159,6 +160,7 @@ export function usePakkiPostFormState(
 	}));
 
 	const [localOnly, setLocalOnly] = useState<boolean>(() => {
+		if (quickDraft) return quickDraft.localOnly;
 		if (initialNote) return initialNote.localOnly ?? false;
 		if (channelProp) return true;
 		return initialLocalOnly
@@ -167,10 +169,19 @@ export function usePakkiPostFormState(
 			?? false;
 	});
 
-	const [files, setFiles] = useState<Misskey.entities.DriveFile[]>(() => initialNote?.files ?? initialFiles ?? []);
-	const [poll, setPoll] = useState<PakkiPollEditorValue | null>(() => resolveInitialPostFormPoll(initialNote));
+	const [files, setFilesState] = useState<Misskey.entities.DriveFile[]>(() => quickDraft?.files ?? initialNote?.files ?? initialFiles ?? []);
+	const filesRef = useRef<Misskey.entities.DriveFile[]>(files);
+	filesRef.current = files;
+	const setFiles = useCallback((
+		nextOrUpdater: Misskey.entities.DriveFile[] | ((prev: Misskey.entities.DriveFile[]) => Misskey.entities.DriveFile[]),
+	) => {
+		const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(filesRef.current) : nextOrUpdater;
+		filesRef.current = next;
+		setFilesState(next);
+	}, []);
+	const [poll, setPoll] = useState<PakkiPollEditorValue | null>(() => quickDraft?.poll ?? resolveInitialPostFormPoll(initialNote));
 
-	const [visibleUsers, setVisibleUsers] = useState<Misskey.entities.UserLite[]>(() => resolveInitialPostFormVisibleUsers({
+	const [visibleUsers, setVisibleUsers] = useState<Misskey.entities.UserLite[]>(() => quickDraft?.visibleUsers ?? resolveInitialPostFormVisibleUsers({
 		initialVisibleUsers,
 		specified,
 		replyProp,
@@ -178,19 +189,19 @@ export function usePakkiPostFormState(
 	}));
 
 	const [reactionAcceptance, setReactionAcceptance] = useState<PakkiReactionAcceptance>(
-		initialNote?.reactionAcceptance ?? runtime.reactionAcceptance ?? null,
+		quickDraft ? quickDraft.reactionAcceptance : initialNote?.reactionAcceptance ?? runtime.reactionAcceptance ?? null,
 	);
-	const [scheduledAt, setScheduledAt] = useState<number | null>(null);
-	const [quoteId, setQuoteId] = useState<string | null>(initialNote && renoteProp ? renoteProp.id : null);
-	const [serverDraftId, setServerDraftId] = useState<string | null>(null);
+	const [scheduledAt, setScheduledAt] = useState<number | null>(quickDraft?.scheduledAt ?? null);
+	const [quoteId, setQuoteId] = useState<string | null>(quickDraft?.quoteId ?? (initialNote && renoteProp ? renoteProp.id : null));
+	const [serverDraftId, setServerDraftId] = useState<string | null>(quickDraft?.serverDraftId ?? null);
 	const [showPreview, setShowPreview] = useState<boolean>(() => (
 		runtime.showPreviewDefault ?? pakkiStorage.getJson<boolean>('postForm:showPreview') ?? false
 	));
 	const [withHashtags, setWithHashtags] = useState<boolean>(() => (
-		updateMode ? false : (pakkiStorage.getJson<boolean>('postFormWithHashtags') ?? false)
+		updateMode ? false : quickDraft?.withHashtags ?? pakkiStorage.getJson<boolean>('postFormWithHashtags') ?? false
 	));
 	const [hashtags, setHashtags] = useState<string>(() => (
-		updateMode ? '' : (pakkiStorage.getJson<string>('postFormHashtags') ?? '')
+		updateMode ? '' : quickDraft?.hashtags ?? pakkiStorage.getJson<string>('postFormHashtags') ?? ''
 	));
 	const [recentHashtags, setRecentHashtags] = useState<string[]>(() => (
 		pakkiStorage.getJson<string[]>('hashtags') ?? []
@@ -201,14 +212,6 @@ export function usePakkiPostFormState(
 	const [dragHover, setDragHover] = useState(false);
 	const [imeTextLength, setImeTextLength] = useState(0);
 	const [textAreaReadOnly, setTextAreaReadOnly] = useState(false);
-	const [tipDismissed, setTipDismissed] = useState(() => (
-		Boolean(runtime.tips?.postForm ?? pakkiStorage.getJson<boolean>('pakki:tip:postForm'))
-	));
-	const [uploaderTipDismissed, setUploaderTipDismissed] = useState(() => (
-		Boolean(runtime.tips?.postFormUploader ?? pakkiStorage.getJson<boolean>('pakki:tip:postFormUploader'))
-	));
-	const [tourStep, setTourStep] = useState<number | null>(null);
-
 	const justEndedCompositionRef = useRef(false);
 	const emojiPickerRequestIdRef = useRef(0);
 	const submittingRef = useRef(false);
@@ -358,7 +361,7 @@ export function usePakkiPostFormState(
 		setHashtags,
 		setWithHashtags,
 		setServerDraftId,
-	}), [pushVisibleUser]);
+	}), [pushVisibleUser, setFiles]);
 
 	const { deleteDraft, saveServerDraft, restoreServerDraft } = usePakkiPostFormDrafts({
 		instant,
@@ -366,7 +369,7 @@ export function usePakkiPostFormState(
 		updateMode,
 		hasMentionOrSpecified: Boolean(mention || specified),
 		hasInitialNote: Boolean(initialNote),
-		hasInitialContent: Boolean(initialText != null || initialCw != null || (initialFiles?.length ?? 0) > 0),
+		hasInitialContent: Boolean(quickDraft || initialText != null || initialCw != null || (initialFiles?.length ?? 0) > 0),
 		draftKey,
 		latestStateRef,
 		watchedDeps: [
@@ -380,6 +383,7 @@ export function usePakkiPostFormState(
 			text,
 			useCw,
 			visibility,
+			visibleUsers,
 		],
 		setters: draftSetters,
 	});
@@ -409,6 +413,7 @@ export function usePakkiPostFormState(
 		updateMode,
 		withHashtags,
 		autofocus,
+		initialSelection: props.quickCompose?.selection,
 		renderEmojiInPostForm,
 		emojiAutoSpacing,
 		recentUsers: runtime.recentUsers,
@@ -441,6 +446,7 @@ export function usePakkiPostFormState(
 	}, [uploader]);
 
 	const canClose = useCallback(async (): Promise<boolean> => {
+		if (quickDraft && (submittingRef.current || posted)) return false;
 		if (!uploader.allUploaded && uploader.items.length > 0) {
 			const { canceled } = await pakkiConfirm({
 				type: 'question',
@@ -451,20 +457,25 @@ export function usePakkiPostFormState(
 			if (canceled) return false;
 		}
 		return true;
-	}, [uploader]);
+	}, [posted, quickDraft, uploader]);
 
 	useImperativeHandle(ref, () => ({
 		clear,
+		returnToQuickComposer: () => {
+			if (!props.quickCompose) return;
+			const { canPost, draftKey, ...draft } = latestStateRef.current;
+			props.quickCompose.onReturn(draft, getTextSelection());
+		},
 		abortUploader: () => uploader.abortAll(),
 		canClose,
 		focus: () => focusTextEditor(text.length, text.length),
-	}), [canClose, clear, focusTextEditor, text.length, uploader]);
+	}), [canClose, clear, focusTextEditor, getTextSelection, props.quickCompose, text.length, uploader]);
 
 	const post = useCallback(async (ev?: ReactMouseEvent<HTMLButtonElement>) => {
 		if (submittingRef.current) return;
 		submittingRef.current = true;
 		try {
-			await executePostFormSubmit({
+			return await executePostFormSubmit({
 				ev,
 				useAnimation,
 				mock,
@@ -473,7 +484,7 @@ export function usePakkiPostFormState(
 				initialNote,
 				runtime,
 				uploader,
-				getLatestState: () => latestStateRef.current,
+				getLatestState: () => ({ ...latestStateRef.current, files: filesRef.current }),
 				setVisibility,
 				setServerDraftId,
 				setPosting,
@@ -536,7 +547,6 @@ export function usePakkiPostFormState(
 			reactionAcceptance,
 			canSaveAsServerDraft,
 			scheduledNoteLimit: currentUser?.policies?.scheduledNoteLimit,
-			showPreview,
 			onToggleReactionAcceptance: () => { void promptReactionAcceptance(reactionAcceptance, setReactionAcceptance); },
 			onSaveServerDraft: async () => {
 				if (submittingRef.current) return;
@@ -552,7 +562,6 @@ export function usePakkiPostFormState(
 				}
 			},
 			onSchedulePost: () => { void promptSchedulePost(setScheduledAt); },
-			onTogglePreview: setShowPreview,
 			onReset: clear,
 		});
 	}, [
@@ -563,7 +572,6 @@ export function usePakkiPostFormState(
 		mock,
 		reactionAcceptance,
 		saveServerDraft,
-		showPreview,
 		textLength,
 		updateMode,
 	]);
@@ -606,10 +614,9 @@ export function usePakkiPostFormState(
 		() => choosePostFormFilesFromDrive({
 			mock,
 			bridge,
-			currentUserId: currentUser?.id,
 			onAppendFiles: (picked) => setFiles((prev) => [...prev, ...picked]),
 		}),
-		[bridge, currentUser?.id, mock],
+		[bridge, mock, setFiles],
 	);
 
 	const handleInsertMention = useCallback(async () => {
@@ -717,15 +724,6 @@ export function usePakkiPostFormState(
 		});
 	}, [uploader]);
 
-	const closeTip = useCallback((key: 'postForm' | 'postFormUploader') => {
-		if (key === 'postForm') setTipDismissed(true);
-		if (key === 'postFormUploader') setUploaderTipDismissed(true);
-		pakkiStorage.setJson(`pakki:tip:${key}`, true);
-		runtime.onCloseTip?.(key);
-	}, [runtime]);
-
-	const tourSteps = useMemo(() => buildPostFormTourSteps(), []);
-
 	const activeUser = postAccount ?? currentUser;
 	const showTextManageButton = enableUndoClearPostForm && (text !== '' || currentHistoryIndex >= 0);
 
@@ -772,10 +770,6 @@ export function usePakkiPostFormState(
 		setDragHover,
 		setImeTextLength,
 		textAreaReadOnly,
-		tipDismissed,
-		uploaderTipDismissed,
-		tourStep,
-		setTourStep,
 		currentHistoryIndex,
 		textareaElRef,
 		emojiEditorRef,
@@ -813,8 +807,6 @@ export function usePakkiPostFormState(
 		handlePaste,
 		handleDragOver,
 		handleDrop,
-		closeTip,
-		tourSteps,
 		activeUser,
 		showTextManageButton,
 		handleTextManageClick,

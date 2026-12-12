@@ -21,13 +21,11 @@ import {
 	PakkiSettingsSecurityPage,
 } from './account/index.js';
 import {
+	PakkiSettingsAppearancePage,
 	PakkiSettingsCustomCssPage,
 	PakkiSettingsEmojiPalettePage,
-	PakkiSettingsNavbarPage,
 	PakkiSettingsOtherPage,
-	PakkiSettingsPariPage,
 	PakkiSettingsPreferencesPage,
-	PakkiSettingsThemePage,
 } from './general/index.js';
 import {
 	PakkiSettingsAccountDataPage,
@@ -39,6 +37,7 @@ import {
 	PakkiSettingsWebhookPage,
 } from './integrations/index.js';
 import { PakkiSettingsShell } from './shell/index.js';
+import type { PakkiBridgeActions } from '../../core/types.js';
 import type {
 	PakkiSettingsConnectPageProps,
 	PakkiSettingsDrivePageProps,
@@ -51,6 +50,7 @@ export * from './account/index.js';
 export * from './integrations/index.js';
 
 const REDIRECT_TO_PREFERENCES = new Set([
+	'navbar',
 	'sounds',
 	'statusbar',
 	'deck',
@@ -66,13 +66,14 @@ const REDIRECT_TO_THEME = new Set([
 export function resolvePakkiSettingsRedirect(subpath: string): string | null {
 	const normalized = subpath.replace(/^\/+|\/+$/g, '');
 	if (REDIRECT_TO_PREFERENCES.has(normalized)) return '/settings/preferences';
+	if (normalized === 'pari') return '/settings/theme#pari';
 	if (REDIRECT_TO_THEME.has(normalized)) return '/settings/theme';
 	return null;
 }
 
 export type PakkiSettingsRouteHostProps = {
 	subpath: string;
-	onNavigate?: (path: string) => void;
+	onNavigate?: PakkiBridgeActions['navigate'];
 };
 
 const NOOP_NAVIGATE = () => {};
@@ -106,17 +107,13 @@ function renderSettingsSubpage(effectiveSubpath: string, onNavigate: (path: stri
 		case 'mute-block':
 			return h(PakkiSettingsMuteBlockPage, { onNavigate });
 		case 'preferences':
-			return h(PakkiSettingsPreferencesPage, { onNavigate });
+			return h(PakkiSettingsPreferencesPage);
 		case 'theme':
-			return h(PakkiSettingsThemePage);
-		case 'pari':
-			return h(PakkiSettingsPariPage);
+			return h(PakkiSettingsAppearancePage);
 		case 'custom-css':
 			return h(PakkiSettingsCustomCssPage);
 		case 'emoji-palette':
 			return h(PakkiSettingsEmojiPalettePage);
-		case 'navbar':
-			return h(PakkiSettingsNavbarPage);
 		case 'other':
 		case 'migration':
 			return h(PakkiSettingsOtherPage);
@@ -165,24 +162,22 @@ export function PakkiSettingsRouteHost({
 	const effectiveOnNavigate = onNavigate ?? NOOP_NAVIGATE;
 	const normalizedSubpath = subpath.replace(/^\/+|\/+$/g, '');
 	const redirectTarget = resolvePakkiSettingsRedirect(normalizedSubpath);
-	const effectiveSubpath = redirectTarget === '/settings/preferences'
-		? 'preferences'
-		: redirectTarget === '/settings/theme'
-			? 'theme'
-			: normalizedSubpath;
+	const effectiveSubpath = redirectTarget
+		? redirectTarget.slice('/settings/'.length).split('#')[0]
+		: normalizedSubpath;
 
 	useEffect(() => {
 		if (redirectTarget) {
-			effectiveOnNavigate(redirectTarget);
+			effectiveOnNavigate(redirectTarget, { mode: 'replace' });
 		}
 	}, [effectiveOnNavigate, redirectTarget]);
 
 	const rawFullPath = snapshot?.fullPath;
 	const suffixIdx = rawFullPath ? rawFullPath.search(/[?#]/) : -1;
-	const suffix = !redirectTarget && suffixIdx >= 0 && rawFullPath?.startsWith('/settings')
+	const suffix = suffixIdx >= 0 && rawFullPath?.startsWith('/settings')
 		? rawFullPath.slice(suffixIdx)
 		: '';
-	const activePath = `${effectiveSubpath ? `/settings/${effectiveSubpath}` : '/settings'}${suffix}`;
+	const activePath = redirectTarget ?? `${effectiveSubpath ? `/settings/${effectiveSubpath}` : '/settings'}${suffix}`;
 
 	return h(
 		PakkiSettingsShell,

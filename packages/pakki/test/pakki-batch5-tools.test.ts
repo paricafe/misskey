@@ -230,7 +230,6 @@ function createSettingsBridge(overrides: Partial<PakkiSettingsHostBridge> = {}):
 		isPakkiUi: true,
 		isSafeMode: false,
 		langs: [['en-US', 'English']],
-		navbarItems: {},
 		loadSettingsSearchIndex: vi.fn(async () => []),
 		suggestReload: vi.fn(),
 		unisonReload: vi.fn(),
@@ -252,8 +251,6 @@ function createSettingsBridge(overrides: Partial<PakkiSettingsHostBridge> = {}):
 		},
 		downloadEmojiIndex: vi.fn(async () => {}),
 		removeEmojiIndex: vi.fn(async () => {}),
-		resetAllTips: vi.fn(),
-		hideAllTips: vi.fn(),
 		triggerTestNotification: vi.fn(),
 		accounts: {
 			listStored: vi.fn(async () => []),
@@ -656,7 +653,13 @@ describe('Pakki Batch 5 tools pages', () => {
 		expect(modal).not.toBeNull();
 		expect(modal?.textContent).toContain('https://plain.example/raw-qr');
 		expect(window.document.querySelector('[data-testid="qr-raw-copy"]')).not.toBeNull();
-		expect(window.document.querySelector('[data-testid="qr-raw-open-link"]')).not.toBeNull();
+		const openLink = modal!.querySelector<HTMLButtonElement>('[data-testid="qr-raw-open-link"]');
+		expect(openLink?.textContent).toContain('plain.example');
+		act(() => { openLink!.click(); });
+		expect(window.document.querySelector('[data-pakki-external="menu"] a')?.getAttribute('href')).toBe('https://plain.example/raw-qr');
+		act(() => { window.document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+		expect(window.document.querySelector('[data-pakki-external]')).toBeNull();
+		expect(modal!.isConnected).toBe(true);
 
 		const closeModalBtn = window.document.querySelector('[data-testid="modal-window-close"]') as HTMLButtonElement;
 		act(() => {

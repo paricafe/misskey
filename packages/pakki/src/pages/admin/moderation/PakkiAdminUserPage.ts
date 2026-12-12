@@ -18,6 +18,7 @@ import {
 	pakkiSelectDialog,
 	pakkiSuccess,
 } from '../../../overlays/PakkiOverlayHost.js';
+import { PakkiAnnouncementIcon } from '../../../overlays/PakkiSystemIcon.js';
 import { cx, h } from '../../../shell/h.js';
 import { PakkiAvatar } from '../../../ui/PakkiAvatar.js';
 import { PakkiButton } from '../../../ui/PakkiButton.js';
@@ -71,19 +72,6 @@ function normalizeUserTab(raw: string | undefined, isSystem: boolean): PakkiAdmi
 		return raw;
 	}
 	return 'overview';
-}
-
-function getAnnouncementIconNode(icon: string) {
-	switch (icon) {
-		case 'warning':
-			return h('i', { className: 'ti ti-alert-triangle', style: { color: 'var(--MI_THEME-warn)' }, 'aria-hidden': true });
-		case 'error':
-			return h('i', { className: 'ti ti-circle-x', style: { color: 'var(--MI_THEME-error)' }, 'aria-hidden': true });
-		case 'success':
-			return h('i', { className: 'ti ti-check', style: { color: 'var(--MI_THEME-success)' }, 'aria-hidden': true });
-		default:
-			return h('i', { className: 'ti ti-info-circle', 'aria-hidden': true });
-	}
 }
 
 export function PakkiAdminUserPage({
@@ -504,7 +492,7 @@ export function PakkiAdminUserPage({
 								void handleEditAnnouncement(announcement);
 							},
 						},
-						'icon' in announcement && getAnnouncementIconNode(announcement.icon),
+						'icon' in announcement && h(PakkiAnnouncementIcon, { icon: announcement.icon }),
 						h('span', null, announcement.title),
 						announcement.reads > 0 && h('span', { className: styles.announcementReadTag }, pakkiI18n.ts.messageRead),
 						)),

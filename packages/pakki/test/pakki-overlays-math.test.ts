@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
 	claimPakkiZIndex,
 	clampPakkiLightboxPan,
+	computePakkiAnchoredPosition,
 	computePakkiLightboxSourceTransform,
 	computePakkiModalPopupPosition,
 	computePakkiPredictionConePolygon,
@@ -34,12 +35,54 @@ describe('Batch 1.2 overlay math & policy helpers', () => {
 		expect(claimPakkiZIndex('veryLow')).toBe(500_100);
 	});
 
-	it('resolves modal type across desktop, smartphone drawer, and explicit overrides', () => {
+	it('resolves modal type across desktop, mobile popups, and explicit dialogs', () => {
 		expect(resolvePakkiModalType('auto', { menuStyle: 'auto', isTouchUsing: false, isSmartphone: false, hasAnchor: true })).toBe('popup');
 		expect(resolvePakkiModalType('auto', { menuStyle: 'auto', isTouchUsing: false, isSmartphone: false, hasAnchor: false })).toBe('dialog');
-		expect(resolvePakkiModalType('auto', { menuStyle: 'auto', isTouchUsing: true, isSmartphone: true, hasAnchor: true })).toBe('drawer');
+		expect(resolvePakkiModalType('auto', { menuStyle: 'auto', isTouchUsing: true, isSmartphone: true, hasAnchor: true })).toBe('popup');
+		expect(resolvePakkiModalType('drawer', { menuStyle: 'drawer', isTouchUsing: true, isSmartphone: true, hasAnchor: true })).toBe('popup');
+		expect(resolvePakkiModalType('auto', { isTouchUsing: true, isSmartphone: true, hasAnchor: false })).toBe('dialog');
+		expect(resolvePakkiModalType('dialog', { isTouchUsing: true, isSmartphone: true, hasAnchor: true })).toBe('dialog');
 		expect(resolvePakkiModalType('auto', { menuStyle: 'drawer', isTouchUsing: false, isSmartphone: false, hasAnchor: true })).toBe('drawer');
 		expect(resolvePakkiModalType('popup', { menuStyle: 'drawer', isTouchUsing: true, isSmartphone: true, hasAnchor: true })).toBe('popup');
+	});
+
+	it('aligns mobile popups below the row or above a low button, with margins on both sides', () => {
+		const viewport = { top: 0, left: 0, width: 390, height: 844 };
+		const place = (left: number, top: number) => computePakkiAnchoredPosition({
+			viewport, width: 220, height: 200, anchorRect: { left, top, width: 40, height: 40 },
+		});
+		expect(place(6, 12)).toMatchObject({ left: 12, top: 58, transformOrigin: '14px top' });
+		expect(place(344, 750)).toMatchObject({ left: 158, top: 544, transformOrigin: '206px bottom' });
+		expect(place(175, 385)).toMatchObject({ left: 85, top: 431 });
+	});
+
+	it('keeps the trigger visible on short landscape screens', () => {
+		const viewport = { left: 0, top: 0, width: 844, height: 390 };
+		const below = computePakkiAnchoredPosition({ viewport, width: 300, height: 307, anchorRect: { left: 467, top: 120, width: 68, height: 34 } });
+		expect(below).toMatchObject({ top: 160, maxHeight: 218 });
+		const above = computePakkiAnchoredPosition({ viewport, width: 286, height: 466, anchorRect: { left: 334, top: 266, width: 42, height: 40 } });
+		expect(above).toMatchObject({ top: 12, maxHeight: 248 });
+	});
+
+	it.each([
+		[0, 0, 320, 568],
+		[0, 0, 390, 844],
+		[44, 0, 756, 369],
+		[0, 116, 390, 298],
+		[40, 72, 250, 192],
+	])('fits all four edges of the visible viewport (%i, %i) %i × %i even for oversized panels', (left, top, width, height) => {
+		const viewport = { left, top, width, height };
+		for (const x of [-32, 0, width / 2, width - 24, width + 80]) {
+			for (const y of [-80, 12, height / 2, height - 40, height + 240]) {
+				const anchorRect = { left: left + x, top: top + y, width: 44, height: 44 };
+				const pos = computePakkiAnchoredPosition({ viewport, anchorRect, width: 800, height: 900 });
+				expect(pos.left).toBeGreaterThanOrEqual(left + 12);
+				expect(pos.top).toBeGreaterThanOrEqual(top + 12);
+				expect(pos.left + pos.maxWidth).toBeLessThanOrEqual(left + width - 12);
+				expect(pos.top + pos.maxHeight).toBeLessThanOrEqual(top + height - 12);
+				expect(pos.maxHeight).toBeGreaterThanOrEqual(Math.min(height - 24, 192));
+			}
+		}
 	});
 
 	it('positions modal popups below, flips above when underSpace < upperSpace / 3, and clamps right edge', () => {

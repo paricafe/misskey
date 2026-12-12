@@ -3,14 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useState } from 'react';
 import { notePage } from '@@/js/note.js';
 import { useOptionalPakkiBridge } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { PakkiAcct } from '../mfm/PakkiAcct.js';
-import { PakkiTime } from '../mfm/PakkiMfmLeafNodes.js';
 import { cx, h } from '../shell/h.js';
 import { getPakkiUserPagePath } from '../ui/PakkiAvatar.js';
+import { PakkiNoteTimestamp } from './PakkiNoteTimestamp.js';
 import { PakkiUserName } from './PakkiUserName.js';
 import { usePakkiNoteContext } from './note-context.js';
 import styles from './pakki-note-header.module.scss';
@@ -31,7 +30,6 @@ export function PakkiNoteHeader({
 }: PakkiNoteHeaderProps) {
 	const bridge = useOptionalPakkiBridge();
 	const noteCtx = usePakkiNoteContext();
-	const [isDetail, setIsDetail] = useState(false);
 
 	const userPath = getPakkiUserPagePath(note.user);
 	const noteUrl = notePage(note);
@@ -64,6 +62,7 @@ export function PakkiNoteHeader({
 					? h('div', { className: styles.name }, h(PakkiUserName, { user: note.user }))
 					: h('a', {
 						className: styles.name,
+						'data-pakki-profile-part': 'name',
 						href: userPath,
 						onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => navigateInternal(ev, userPath),
 						onMouseEnter: noteCtx?.onUserPreviewEnter
@@ -97,19 +96,14 @@ export function PakkiNoteHeader({
 					style: { marginRight: '0.5em' },
 					title: pakkiI18n.ts.edited,
 				}, h('i', { className: 'ti ti-pencil' })),
-				mock
-					? h('div', null, h(PakkiTime, { time: note.createdAt, colored: true }))
-					: h('a', {
-						href: noteUrl,
-						style: { textDecoration: 'none', userSelect: 'none' },
-						onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => navigateInternal(ev, noteUrl),
-						onMouseEnter: () => setIsDetail(true),
-						onMouseLeave: () => setIsDetail(false),
-					}, h(PakkiTime, {
-						time: note.createdAt,
-						mode: noteCtx?.showDetailTimeWhenHover && isDetail ? 'detail' : undefined,
-						colored: true,
-					})),
+				h(PakkiNoteTimestamp, {
+					key: note.id,
+					time: note.createdAt,
+					href: noteUrl,
+					mock,
+					showOnHover: noteCtx?.showDetailTimeWhenHover,
+					onNavigate: (ev) => navigateInternal(ev, noteUrl),
+				}),
 				visibility !== 'public' && h('span', {
 					style: { marginLeft: '0.5em' },
 					title: visibilityLabel,

@@ -148,7 +148,7 @@
 /* Code diff viewer */
 .codeDiffWrap {
 	overflow: auto;
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-sm);
 	corner-shape: var(--pakki-corner);
 	border: 1px solid var(--MI_THEME-divider);
 	background: var(--MI_THEME-panel);
@@ -196,7 +196,7 @@
 	justify-content: space-between;
 	gap: 10px;
 	padding: 10px 14px;
-	border-radius: 10px;
+	border-radius: var(--pakki-radius-md);
 	corner-shape: var(--pakki-corner);
 	background: var(--MI_THEME-panel);
 	border: 1px solid var(--MI_THEME-divider);
@@ -236,7 +236,7 @@
 	min-width: 34px;
 	height: 34px;
 	padding: 0 10px;
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-xs);
 	corner-shape: var(--pakki-corner);
 	border: 1px solid var(--MI_THEME-divider);
 	background: var(--MI_THEME-panel);
@@ -324,7 +324,7 @@
 	gap: 10px;
 	width: 100%;
 	padding: 8px 10px;
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-sm);
 	corner-shape: var(--pakki-corner);
 	border: 1px solid var(--MI_THEME-divider);
 	background: var(--MI_THEME-panel);

@@ -167,7 +167,7 @@ export function PakkiSettingsAccountsPage(_props: PakkiSettingsAccountsPageProps
 					}, pakkiI18n.ts.retry),
 				)
 				: accounts.length === 0
-					? h(PakkiResult, { type: 'empty', text: pakkiI18n.ts.noUsers })
+					? h(PakkiResult, { type: 'empty', emptyIcon: 'people', text: pakkiI18n.ts.noUsers })
 					: h('div', { className: styles.sectionGapSm },
 						accounts.map((entry) => {
 							const rowKey = `${entry.host}:${entry.id}`;

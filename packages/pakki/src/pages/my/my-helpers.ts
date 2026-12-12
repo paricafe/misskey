@@ -8,8 +8,7 @@ import { pakkiApi } from '../../core/api-client.js';
 import { ingestPakkiUsers } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
-import { useOptionalPakkiSettingsBridge, usePakkiAccountDetails } from '../../core/settings-context.js';
-import { pakkiStorage } from '../../core/storage.js';
+import { usePakkiAccountDetails } from '../../core/settings-context.js';
 import { PakkiMfm } from '../../mfm/PakkiMfm.js';
 import { PakkiTime } from '../../mfm/PakkiMfmLeafNodes.js';
 import { PakkiUserName } from '../../note/PakkiUserName.js';
@@ -25,13 +24,10 @@ import { PakkiSwitch } from '../../ui/PakkiSwitch.js';
 import { PakkiTextarea } from '../../ui/PakkiTextarea.js';
 import { getPakkiScrollContainer } from '../../ui/shared-gesture-state.js';
 import styles from './pakki-my.module.scss';
-import type { PakkiTipKey } from '../../overlays/PakkiTip.js';
 import type { PakkiModalWindowHandle } from '../../overlays/PakkiModalWindow.js';
 import type { PakkiBridge } from '../../core/types.js';
 import type * as Misskey from 'misskey-js';
 import type { MouseEvent as ReactMouseEvent } from 'react';
-
-const DISMISSED_TIPS_STORAGE_KEY = 'pakki:dismissedTips';
 
 export function isPrimaryLeftClick(ev: ReactMouseEvent<HTMLElement>): boolean {
 	return !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey && ev.button === 0;
@@ -65,57 +61,6 @@ export function formatApiError(err: unknown): string {
 		}
 	}
 	return pakkiI18n.ts.somethingHappened;
-}
-
-export function usePakkiTipDismissal(tipKey: PakkiTipKey): {
-	dismissed: boolean;
-	handleClose: () => void;
-	handleHideAll: () => void;
-} {
-	const settingsBridge = useOptionalPakkiSettingsBridge();
-
-	const readTipDismissed = useCallback((): boolean => {
-		if (settingsBridge) {
-			const storeTips = settingsBridge.store.get<Record<string, boolean> | undefined>('tips');
-			if (storeTips && (storeTips.all || storeTips[tipKey])) {
-				return true;
-			}
-		}
-		const localTips = pakkiStorage.getJson<Record<string, boolean>>(DISMISSED_TIPS_STORAGE_KEY);
-		return Boolean(localTips?.all ?? localTips?.[tipKey]);
-	}, [settingsBridge, tipKey]);
-
-	const [dismissed, setDismissed] = useState<boolean>(readTipDismissed);
-
-	useEffect(() => {
-		setDismissed(readTipDismissed());
-	}, [readTipDismissed]);
-
-	useEffect(() => {
-		if (!settingsBridge) return undefined;
-		return settingsBridge.store.subscribe('tips', () => {
-			setDismissed(readTipDismissed());
-		});
-	}, [readTipDismissed, settingsBridge]);
-
-	const handleClose = useCallback(() => {
-		const existing = pakkiStorage.getJson<Record<string, boolean>>(DISMISSED_TIPS_STORAGE_KEY) ?? {};
-		pakkiStorage.setJson(DISMISSED_TIPS_STORAGE_KEY, { ...existing, [tipKey]: true });
-		if (settingsBridge) {
-			const storeTips = settingsBridge.store.get<Record<string, boolean> | undefined>('tips') ?? {};
-			void settingsBridge.store.set('tips', { ...storeTips, [tipKey]: true });
-		}
-		setDismissed(true);
-	}, [settingsBridge, tipKey]);
-
-	const handleHideAll = useCallback(() => {
-		const existing = pakkiStorage.getJson<Record<string, boolean>>(DISMISSED_TIPS_STORAGE_KEY) ?? {};
-		pakkiStorage.setJson(DISMISSED_TIPS_STORAGE_KEY, { ...existing, all: true });
-		settingsBridge?.hideAllTips();
-		setDismissed(true);
-	}, [settingsBridge]);
-
-	return { dismissed, handleClose, handleHideAll };
 }
 
 export type PakkiMyLoadMoreSentinelProps = {

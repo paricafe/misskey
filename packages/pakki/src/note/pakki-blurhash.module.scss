@@ -29,3 +29,33 @@
 	height: 100%;
 	object-fit: contain;
 }
+
+.sensitiveCover {
+	width: 100%;
+	height: 100%;
+	background: #888;
+	pointer-events: none;
+
+	> .canvas {
+		object-fit: cover;
+		filter: brightness(0.7);
+	}
+
+	&.revealing {
+		position: absolute;
+		inset: 0;
+	}
+}
+
+button.retry {
+	position: absolute;
+	inset: 0;
+	margin: auto;
+	z-index: 2;
+	width: fit-content;
+	height: fit-content;
+	padding: 10px 14px;
+	border-radius: var(--pakki-radius-md);
+	background: rgb(0 0 0 / 65%);
+	color: white;
+}

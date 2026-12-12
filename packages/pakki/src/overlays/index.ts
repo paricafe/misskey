@@ -12,7 +12,7 @@ export * from './PakkiDialog.js';
 export * from './pakki-menu-types.js';
 export * from './PakkiMenu.js';
 export * from './PakkiPopupMenu.js';
-export * from './PakkiTip.js';
+export * from './PakkiTooltip.js';
 export * from './PakkiUserPopup.js';
 export * from './PakkiLightboxControls.js';
 export * from './PakkiMediaLightbox.js';

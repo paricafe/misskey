@@ -5,9 +5,10 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pakkiI18n } from '../core/runtime.js';
-import { cx, h } from '../shell/h.js';
+import { h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
 import { PakkiModal } from './PakkiModal.js';
+import { PakkiAnnouncementIcon } from './PakkiSystemIcon.js';
 import styles from './pakki-popups-banners.module.scss';
 import type { PakkiModalHandle } from './PakkiModal.js';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
@@ -32,8 +33,8 @@ export function PakkiReloadSuggestionBanner({
 }) {
 	if (!showing) return null;
 	return h('div', { className: styles.bannerBarAccent },
-		h('span', { className: cx(styles.bannerIcon, styles.bannerIconBlink) }, h('i', { className: 'ti ti-info-circle' })),
-		h('span', { className: styles.bannerTitleBlink }, pakkiI18n.ts.reloadRequiredToApplySettings),
+		h('span', { className: styles.bannerIcon }, h(PakkiAnnouncementIcon, {})),
+		h('span', { className: styles.bannerTitleStatic }, pakkiI18n.ts.reloadRequiredToApplySettings),
 		h('span', { className: styles.bannerBody },
 			h('button', { type: 'button', className: '_textButton', style: { color: 'var(--MI_THEME-fgOnAccent)' }, onClick: onReload }, pakkiI18n.ts.reload),
 			' | ',
@@ -53,7 +54,7 @@ export function PakkiPreferenceRestoreBanner({
 }) {
 	if (!showing) return null;
 	return h('div', { className: styles.bannerSurfaceBar },
-		h('span', { className: styles.bannerIcon }, h('i', { className: 'ti ti-info-circle' })),
+		h('span', { className: styles.bannerIcon }, h(PakkiAnnouncementIcon, {})),
 		h('span', { className: styles.bannerTitle }, pakkiI18n.ts._preferencesBackup.backupFound),
 		h('span', { className: styles.bannerBody },
 			h('button', { type: 'button', className: '_textButton', onClick: onRestore }, pakkiI18n.ts.restore),
@@ -74,7 +75,7 @@ export function PakkiThemePreviewBanner({
 }) {
 	if (!showing) return null;
 	return h('div', { className: styles.bannerBarAccent },
-		h('span', { className: cx(styles.bannerIcon, styles.bannerIconBlink) }, h('i', { className: 'ti ti-info-circle' })),
+		h('span', { className: styles.bannerIcon }, h(PakkiAnnouncementIcon, {})),
 		h('span', { className: styles.bannerTitleStatic }, pakkiI18n.ts.previewingTheme),
 		h('span', { className: styles.bannerBody },
 			h('button', { type: 'button', className: '_textButton', style: { color: 'var(--MI_THEME-fgOnAccent)' }, onClick: onRestore }, pakkiI18n.ts.previewingThemeRestore),
@@ -114,13 +115,7 @@ export function PakkiAnnouncementBanner({
 			},
 		},
 		h('span', { className: styles.bannerIcon },
-			item.icon === 'warning'
-				? h('i', { className: 'ti ti-alert-triangle', style: { color: 'var(--MI_THEME-warn)' } })
-				: item.icon === 'error'
-					? h('i', { className: 'ti ti-circle-x', style: { color: 'var(--MI_THEME-error)' } })
-					: item.icon === 'success'
-						? h('i', { className: 'ti ti-check', style: { color: 'var(--MI_THEME-success)' } })
-						: h('i', { className: 'ti ti-info-circle' }),
+			h(PakkiAnnouncementIcon, { icon: item.icon }),
 		),
 		h('span', { className: styles.announcementTitle }, item.title),
 		h('span', { className: styles.bannerBody }, item.text),
@@ -231,13 +226,7 @@ export function PakkiAnnouncementDialog({
 	h('div', { ref: rootElRef, className: styles.announcementDialog, role: 'dialog', 'aria-modal': true },
 		h('div', { className: styles.announcementDialogHeader },
 			h('span', { className: styles.announcementDialogIcon },
-				announcement.icon === 'warning'
-					? h('i', { className: 'ti ti-alert-triangle', style: { color: 'var(--MI_THEME-warn)' } })
-					: announcement.icon === 'error'
-						? h('i', { className: 'ti ti-circle-x', style: { color: 'var(--MI_THEME-error)' } })
-						: announcement.icon === 'success'
-							? h('i', { className: 'ti ti-check', style: { color: 'var(--MI_THEME-success)' } })
-							: h('i', { className: 'ti ti-info-circle' }),
+				h(PakkiAnnouncementIcon, { icon: announcement.icon }),
 			),
 			h('span', { className: styles.announcementDialogTitle }, announcement.title),
 		),

@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { resolveViewportMode } from '../core/viewport.js';
+
 export type PakkiDrawerDragEventDetail =
 	| {
 		phase: 'move';
@@ -24,7 +26,7 @@ export type PakkiDrawerReleaseInput = {
 };
 
 export function resolvePakkiDrawerWidth(viewportWidth: number): number {
-	if (viewportWidth < 720) {
+	if (resolveViewportMode(viewportWidth) === 'mobile') {
 		return Math.min(296, Math.round(viewportWidth * 0.8));
 	}
 	return 300;

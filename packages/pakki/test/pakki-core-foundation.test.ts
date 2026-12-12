@@ -377,6 +377,33 @@ describe('pakki-locks', () => {
 });
 
 describe('pakki-motion', () => {
+	it('advances a spring by elapsed frame time across refresh rates and skips stale timestamps', () => {
+		setPakkiMotionEnabledGetter(() => true);
+		vi.spyOn(window.performance, 'now').mockReturnValue(100);
+		const raf = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+		vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+		const sample = (times: number[]) => {
+			const values: number[] = [];
+			const spring = runPakkiSpring({ from: 0, to: 1, onUpdate: (x) => values.push(x) });
+			for (const elapsed of times) raf.mock.calls.at(-1)?.[0](100 + elapsed);
+			spring.cancel();
+			return values;
+		};
+
+		const frameMs = 1000 / 240;
+		const fast = sample([frameMs, frameMs * 2, frameMs * 3, frameMs * 4]);
+		const normal = sample([1000 / 60]);
+		const high = sample([-1, 0, 1000 / 120, 1000 / 120, 1000 / 60]);
+		expect(fast).toHaveLength(4);
+		expect(high).toHaveLength(2);
+		expect(fast[0]).toBeGreaterThan(0);
+		expect(fast[0]).toBeLessThan(high[0]);
+		expect(fast[1]).toBeCloseTo(high[0], 8);
+		expect(fast[3]).toBeCloseTo(normal[0], 8);
+		expect(high[1]).toBeCloseTo(normal[0], 8);
+		expect(sample([500])[0]).toBeCloseTo(sample([50])[0], 8);
+	});
+
 	it('respects injectable motion getter and settles immediately when disabled', () => {
 		expect(PAKKI_SPRINGS).toBeDefined();
 		expect(easeOutCubic(0)).toBe(0);

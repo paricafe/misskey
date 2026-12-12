@@ -3,13 +3,15 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { i18n } from '../core/runtime.js';
 import { syncPointerCapture } from './drawer-gesture.js';
 import { cx, Fragment, h } from './h.js';
 import { isRouteActive, shouldHideMobileFab } from './layout-rules.js';
 import shellStyles from './pakki-shell.module.scss';
 import styles from './pakki-mobile.module.scss';
+import { usePakkiNavIndicator } from './use-pakki-nav-indicator.js';
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import type { PakkiBridgeActions, PakkiSnapshot } from '../core/types.js';
 
@@ -39,10 +41,49 @@ type DockDragState = {
 	anchorAtFinger: boolean;
 	dragging: boolean;
 	slotPos: number;
+	lastTime: number;
+	speed: number;
 };
 
 function clampSlot(slot: number, maxSlot: number): number {
 	return Math.max(0, Math.min(maxSlot, slot));
+}
+
+function dockPivot(slot: number, maxSlot: number): string {
+	// Stretch towards the inside of the dock at either end.
+	return `${slot / maxSlot * 100}% 50%`;
+}
+
+function dragShape(speed: number) {
+	return `scale(${1.065 + .16 * speed}, ${.95 - .12 * speed})`;
+}
+
+function flowDock(surface: HTMLElement, start: string, distance: number, released: boolean) {
+	const travel = Math.min(1, Math.abs(distance) / 3);
+	const reach = .19 + .15 * travel;
+	const squeeze = released ? .088 : .09 + .026 * travel;
+	const impact = released ? .36 : .49;
+	const duration = released ? 320 : 440;
+	const ease = 'cubic-bezier(.35,0,.35,1)';
+	const shape = surface.animate([
+		{ transform: start, easing: 'cubic-bezier(.24,.06,.26,1)' },
+		...(released ? [] : [{
+			transform: `scale(${1 + reach}, ${1 / (1 + reach)})`,
+			offset: .175, easing: 'cubic-bezier(.41,0,.53,1)',
+		}]),
+		{ transform: `scale(${1 - squeeze}, ${1 + squeeze * .88})`, offset: impact, easing: ease },
+		{ transform: 'scale(1.032, .973)', offset: released ? .67 : .73, easing: ease },
+		{ transform: 'scale(1)' },
+	], { duration });
+
+	const light = surface.firstElementChild;
+	const direction = Math.sign(distance);
+	const reflection = light?.animate([
+		{ transform: `translateX(${direction * -32}%)`, opacity: 0 },
+		{ transform: `translateX(${direction * 34}%)`, opacity: released ? .45 : .9, offset: impact, easing: ease },
+		{ transform: `translateX(${direction * 10}%)`, opacity: 0 },
+	], { duration: duration * .86 });
+	return { shape, reflection };
 }
 
 export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
@@ -53,7 +94,8 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 }) => {
 	const dockRef = useRef<HTMLElement | null>(null);
 	const fabRef = useRef<HTMLButtonElement | null>(null);
-	const indicatorRef = useRef<HTMLDivElement | null>(null);
+	const surfaceRef = useRef<HTMLSpanElement | null>(null);
+	const flowRef = useRef<ReturnType<typeof flowDock> | null>(null);
 	const indicatorRafRef = useRef<number | null>(null);
 	const dragRef = useRef<DockDragState | null>(null);
 	const suppressClickRef = useRef(false);
@@ -103,13 +145,39 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	];
 
 	const activeIndex = tabs.findIndex((tab) => isRouteActive(snapshot.fullPath, tab.route, tab.exact));
+	const layoutKey = `${thirdRoute}:${fourthRoute}`;
+	const previous = useRef({ activeIndex, isDockDragging, layoutKey });
 	const highlightedIndex = dragHighlightIndex != null ? dragHighlightIndex : activeIndex;
+	const indicatorRef = usePakkiNavIndicator({
+		transform: activeIndex < 0 ? null : `translate3d(${activeIndex * 100}%, 0, 0)`,
+		animated: snapshot.animation,
+		layoutKey,
+		dragging: isDockDragging,
+	});
+
+	useLayoutEffect(() => {
+		const surface = surfaceRef.current;
+		if (!surface) return;
+		const from = previous.current;
+		previous.current = { activeIndex, isDockDragging, layoutKey };
+		if (!isDockDragging && activeIndex >= 0) surface.style.transformOrigin = dockPivot(activeIndex, tabs.length - 1);
+
+		const flow = flowRef.current;
+		const start = flow?.shape.playState === 'running' || from.isDockDragging
+			? window.getComputedStyle(surface).transform : 'scale(1)';
+		if (flow?.shape.playState === 'running') flow.shape.finish();
+		if (flow?.reflection?.playState === 'running') flow.reflection.finish();
+		flowRef.current = null;
+		surface.style.transform = isDockDragging && snapshot.animation ? dragShape(dragRef.current?.speed ?? 0) : 'scale(1)';
+		if (!snapshot.animation || !surface.animate || isDockDragging || from.layoutKey !== layoutKey || activeIndex < 0) return;
+		if (!from.isDockDragging && (from.activeIndex < 0 || from.activeIndex === activeIndex)) return;
+		flowRef.current = flowDock(surface, start, activeIndex - from.activeIndex, from.isDockDragging);
+	}, [activeIndex, isDockDragging, layoutKey, snapshot.animation, tabs.length]);
 
 	const cancelDockDrag = useCallback(() => {
 		const drag = dragRef.current;
-		if (drag) {
-			syncPointerCapture(dockRef.current, drag.pointerId, false);
-		}
+		if (!drag) return;
+		syncPointerCapture(dockRef.current, drag.pointerId, false);
 		if (indicatorRafRef.current != null) {
 			window.cancelAnimationFrame(indicatorRafRef.current);
 			indicatorRafRef.current = null;
@@ -119,20 +187,16 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		setDragHighlightIndex(null);
 	}, []);
 
-	useEffect(() => {
-		if (!inert) return;
+	useLayoutEffect(() => {
 		cancelDockDrag();
-	}, [cancelDockDrag, inert]);
+	}, [cancelDockDrag, inert, snapshot.fullPath, snapshot.viewport, thirdRoute, fourthRoute]);
 
 	useEffect(() => {
-		cancelDockDrag();
-	}, [cancelDockDrag, snapshot.fullPath, snapshot.viewport]);
-
-	useEffect(() => {
-		const onBlur = () => cancelDockDrag();
-		window.addEventListener('blur', onBlur);
+		window.addEventListener('blur', cancelDockDrag);
+		window.addEventListener('resize', cancelDockDrag);
 		return () => {
-			window.removeEventListener('blur', onBlur);
+			window.removeEventListener('blur', cancelDockDrag);
+			window.removeEventListener('resize', cancelDockDrag);
 			cancelDockDrag();
 		};
 	}, [cancelDockDrag]);
@@ -172,6 +236,8 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			anchorAtFinger: activeIndex < 0 || pressedIndex !== activeIndex,
 			dragging: false,
 			slotPos: startSlot,
+			lastTime: ev.timeStamp,
+			speed: 0,
 		};
 	}, [activeIndex, tabs.length]);
 
@@ -192,35 +258,34 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		const nextSlot = drag.anchorAtFinger
 			? clampSlot((ev.clientX - drag.trackLeft) / drag.slotWidth - 0.5, maxSlot)
 			: clampSlot(drag.startSlot + dx / drag.slotWidth, maxSlot);
+		const rounded = Math.round(nextSlot);
+		if (ev.pointerType === 'touch' && rounded !== Math.round(drag.slotPos)) actions.triggerHaptic?.('step');
+		const elapsed = Math.max(8, ev.timeStamp - drag.lastTime);
+		drag.speed = .4 * drag.speed + .6 * Math.min(1, Math.abs(nextSlot - drag.slotPos) * 105 / elapsed);
+		drag.lastTime = ev.timeStamp;
 		drag.slotPos = nextSlot;
 		if (indicatorRafRef.current == null) {
 			indicatorRafRef.current = window.requestAnimationFrame(() => {
 				indicatorRafRef.current = null;
 				if (!dragRef.current || !indicatorRef.current) return;
 				indicatorRef.current.style.transform = `translate3d(${(dragRef.current.slotPos * 100).toFixed(2)}%, 0, 0)`;
+				const surface = surfaceRef.current;
+				if (surface) {
+					surface.style.transformOrigin = dockPivot(dragRef.current.slotPos, maxSlot);
+					if (snapshot.animation) surface.style.transform = dragShape(dragRef.current.speed);
+				}
 			});
 		}
-		const rounded = Math.round(nextSlot);
 		setDragHighlightIndex((prev) => (prev === rounded ? prev : rounded));
-	}, [tabs.length]);
+	}, [actions, indicatorRef, snapshot.animation, tabs.length]);
 
 	const finishDockDrag = useCallback((ev: ReactPointerEvent<HTMLElement>, canceled: boolean) => {
 		const drag = dragRef.current;
 		if (!drag || drag.pointerId !== ev.pointerId) return;
-		dragRef.current = null;
-		syncPointerCapture(dockRef.current, ev.pointerId, false);
-		if (indicatorRafRef.current != null) {
-			window.cancelAnimationFrame(indicatorRafRef.current);
-			indicatorRafRef.current = null;
-		}
-		setIsDockDragging(false);
-		setDragHighlightIndex(null);
+		cancelDockDrag();
 
 		if (drag.dragging) {
 			const targetIndex = Math.max(0, Math.min(tabs.length - 1, Math.round(drag.slotPos)));
-			if (indicatorRef.current) {
-				indicatorRef.current.style.transform = `translate3d(${targetIndex * 100}%, 0, 0)`;
-			}
 			if (!canceled && targetIndex !== activeIndex) {
 				const targetTab = tabs[targetIndex];
 				if (targetTab) {
@@ -232,10 +297,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			}, 0);
 			return;
 		}
-	}, [actions, activeIndex, tabs]);
-
-	const indicatorSlot = activeIndex >= 0 ? activeIndex : 0;
-	const indicatorVisible = isDockDragging || activeIndex >= 0;
+	}, [actions, activeIndex, cancelDockDrag, tabs]);
 
 	useEffect(() => {
 		const guardTouchMove = (ev: globalThis.TouchEvent) => {
@@ -260,7 +322,11 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			'data-pakki-mobile-fab': 'true',
 			'data-testid': 'open-post-form',
 			inert: inert ? true : undefined,
-			onClick: () => void actions.openCompose(),
+			onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
+				const composeButton = ev.currentTarget;
+				// WebKit needs the editor to focus inside the original tap.
+				flushSync(() => { void actions.openCompose({ composeButton }); });
+			},
 			onContextMenu: (ev: ReactMouseEvent<HTMLElement>) => {
 				ev.preventDefault();
 				ev.stopPropagation();
@@ -292,19 +358,18 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			'data-pakki-dock-indicator': 'true',
 			'data-pakki-dock-dragging': isDockDragging ? 'true' : 'false',
 			'aria-hidden': true,
-			style: {
-				opacity: indicatorVisible ? 1 : 0,
-				transform: `translate3d(${indicatorSlot * 100}%, 0, 0)`,
-			},
-		}),
+		}, h('span', { ref: surfaceRef, className: styles.mobileDockSurface },
+			h('span', { className: styles.mobileDockReflection }),
+		)),
 		tabs.map((tab, index) => {
 			const isActive = highlightedIndex === index;
+			const icon = h('i', { className: cx(tab.icon, shellStyles.navGlyph, isActive && shellStyles.navGlyphActive) });
 			return h('button', {
 				key: tab.id,
 				type: 'button',
 				className: cx(styles.mobileBottomBtn, isActive && styles.mobileBottomBtnActive),
 				'aria-label': tab.label,
-				'aria-current': isRouteActive(snapshot.fullPath, tab.route, tab.exact) ? 'page' : undefined,
+				'aria-current': activeIndex === index ? 'page' : undefined,
 				onClick: () => {
 					if (suppressClickRef.current) return;
 					activateTab(tab);
@@ -312,10 +377,10 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			},
 			tab.dot
 				? h('span', { className: shellStyles.navIconWrap },
-					h('i', { className: tab.icon }),
+					icon,
 					h('span', { className: shellStyles.navDot }),
 				)
-				: h('i', { className: tab.icon }),
+				: icon,
 			);
 		}),
 		),

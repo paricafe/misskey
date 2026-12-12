@@ -136,6 +136,7 @@ export function PakkiFollowRequestsPage({
 		if (paginator.items.length === 0) {
 			return h(PakkiResult, {
 				type: 'empty',
+				emptyIcon: 'people',
 				text: pakkiI18n.ts.noFollowRequests,
 			});
 		}

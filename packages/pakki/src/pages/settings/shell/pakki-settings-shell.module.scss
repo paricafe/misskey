@@ -12,10 +12,12 @@
 }
 
 .shellRoot {
+	position: relative;
 	min-width: 0;
 }
 
 .shellBody {
+	overflow-x: clip;
 	display: block;
 
 	.shellRootWide & {
@@ -257,7 +259,7 @@
 		width: 60px;
 		height: 60px;
 		margin-right: 0;
-		border-radius: var(--pakki-radius-md, 14px);
+		border-radius: var(--pakki-radius-icon);
 		corner-shape: var(--pakki-corner);
 		background: var(--pakki-surface, var(--MI_THEME-panel));
 		font-size: 1.45em;
@@ -414,7 +416,8 @@
 		left: -8px;
 		width: calc(100% + 16px);
 		height: calc(100% + 16px);
-		border-radius: 8px;
+		border-radius: var(--pakki-radius-lg);
+		corner-shape: var(--pakki-corner);
 		animation: pakkiSearchBlink 1s 3.5;
 		pointer-events: none;
 	}

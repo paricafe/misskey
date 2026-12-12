@@ -22,10 +22,13 @@ import type {
 	ReactNode,
 } from 'react';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
+import { shouldAnimatePakki } from '../core/pakki-motion.js';
 import { pakkiI18n } from '../core/runtime.js';
+import { isPakkiMobile } from '../core/viewport.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiAvatar } from '../ui/PakkiAvatar.js';
 import { PakkiSwitchButton } from '../ui/PakkiSwitch.js';
+import { usePakkiInModal } from './PakkiModal.js';
 import { PakkiEllipsis } from './PakkiSystemIcon.js';
 import {
 	computePakkiPredictionConePolygonWithY,
@@ -79,8 +82,7 @@ export type PakkiMenuProps = {
 	debugDisablePredictionCone?: boolean;
 	debugShowPredictionCone?: boolean;
 	onClose?: (actioned?: boolean) => void;
-	onHide?: () => void;
-	onOpenDrawerSubmenu?: (items: readonly PakkiMenuItemInput[], anchorEl: HTMLElement | null) => void;
+	parentMenu?: { title: string; back: () => void };
 	onNavigate?: (path: string) => void;
 };
 
@@ -184,25 +186,28 @@ const PakkiSubmenu = forwardRef<HTMLDivElement, PakkiSubmenuProps>(({
 	);
 });
 
-export function PakkiMenu({
-	items,
-	asDrawer = false,
-	align,
-	width,
-	maxHeight,
-	isTouchUsing: isTouchProp,
-	debugDisablePredictionCone = false,
-	debugShowPredictionCone = false,
-	onClose,
-	onHide,
-	onOpenDrawerSubmenu,
-	onNavigate,
-}: PakkiMenuProps): ReactNode {
+export function PakkiMenu(props: PakkiMenuProps): ReactNode {
+	const {
+		items,
+		asDrawer = false,
+		align,
+		width,
+		maxHeight,
+		isTouchUsing: isTouchProp,
+		debugDisablePredictionCone = false,
+		debugShowPredictionCone = false,
+		onClose,
+		parentMenu,
+		onNavigate,
+	} = props;
 	const isNesting = useContext(NestingMenuContext);
+	const inModal = usePakkiInModal();
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
-	const isTouchUsing = isTouchProp ?? (snapshot?.viewport === 'mobile');
+	const isTouchUsing = isTouchProp ?? isPakkiMobile(snapshot?.viewport);
 	const preferClick = isTouchUsing || asDrawer;
+	const isSubmenu = parentMenu != null;
+	const animated = snapshot?.animation !== false && shouldAnimatePakki();
 
 	const [resolvedItems, setResolvedItems] = useState<PakkiMenuItem[]>(() =>
 		items
@@ -243,12 +248,14 @@ export function PakkiMenu({
 	const childShowingItemRef = useRef<PakkiMenuItem | null>(null);
 	const childAnchorElRef = useRef<HTMLElement | null>(null);
 	const childCloseTimerRef = useRef<number | null>(null);
+	const returnPosition = useRef<{ top: number; index: number } | null>(null);
 
 	const [activeSubmenu, setActiveSubmenu] = useState<{
-		item: PakkiMenuItem;
+		item: PakkiMenuParentItem | PakkiMenuRadioItem;
 		anchorEl: HTMLElement;
 		items: readonly PakkiMenuItemInput[];
 	} | null>(null);
+	const replacing = preferClick && activeSubmenu != null;
 
 	const [guardState, setGuardState] = useState<{
 		enabled: boolean;
@@ -285,18 +292,15 @@ export function PakkiMenu({
 		childItems: readonly PakkiMenuItemInput[],
 		anchorEl: HTMLElement,
 	) => {
-		if (preferClick) {
-			if (onOpenDrawerSubmenu) {
-				onHide?.();
-				onOpenDrawerSubmenu(childItems, anchorEl);
-				return;
-			}
+		const list = itemsElRef.current;
+		if (preferClick && list) {
+			returnPosition.current = { top: list.scrollTop, index: Array.from(list.children).indexOf(anchorEl) };
 		}
 		clearChildCloseTimer();
 		childShowingItemRef.current = item;
 		childAnchorElRef.current = anchorEl;
 		setActiveSubmenu({ item, anchorEl, items: childItems });
-	}, [clearChildCloseTimer, onHide, onOpenDrawerSubmenu, preferClick]);
+	}, [clearChildCloseTimer, preferClick]);
 
 	const handleParentActivate = useCallback((item: PakkiMenuParentItem, anchorEl: HTMLElement) => {
 		clearChildCloseTimer();
@@ -317,9 +321,15 @@ export function PakkiMenu({
 			return;
 		}
 		openSubmenuForItem(item, [{ type: 'pending' } as PakkiMenuPendingItem], anchorEl);
+		const update = (children: readonly PakkiMenuItemInput[]) => {
+			if (childAnchorElRef.current === anchorEl) openSubmenuForItem(item, children, anchorEl);
+		};
 		void result.then((loaded) => {
 			parentChildrenCache.set(item, loaded);
-			openSubmenuForItem(item, loaded, anchorEl);
+			update(loaded);
+		}, (error: unknown) => {
+			console.warn('[pakki] Failed to load submenu', error);
+			update([{ type: 'label', text: pakkiI18n.ts.somethingHappened }]);
 		});
 	}, [clearChildCloseTimer, openSubmenuForItem, preferClick]);
 
@@ -355,6 +365,11 @@ export function PakkiMenu({
 
 	const handleKeyDown = useCallback((ev: ReactKeyboardEvent<HTMLDivElement>) => {
 		ev.stopPropagation();
+		if (parentMenu && (ev.key === 'Escape' || ev.key === 'ArrowLeft')) {
+			ev.preventDefault();
+			parentMenu.back();
+			return;
+		}
 		if (ev.key === 'Escape') {
 			ev.preventDefault();
 			close(false);
@@ -369,11 +384,20 @@ export function PakkiMenu({
 			ev.preventDefault();
 			focusRelative(1);
 		}
-	}, [close, focusRelative]);
+	}, [close, focusRelative, parentMenu]);
 
-	useEffect(() => {
-		if (isNesting || typeof window === 'undefined') return;
-		itemsElRef.current?.focus({ preventScroll: true });
+	useLayoutEffect(() => {
+		if (isNesting || replacing || typeof window === 'undefined') return;
+		const list = itemsElRef.current;
+		const position = returnPosition.current;
+		returnPosition.current = null;
+		if (list && position) list.scrollTop = position.top;
+		const trigger = position && list?.children.item(position.index);
+		(trigger instanceof HTMLElement ? trigger : list)?.focus({ preventScroll: true });
+		const motion = animated && (position || isSubmenu) ? list?.animate?.([
+			{ opacity: 0.65, translate: position ? '-8px 0' : '8px 0' },
+			{ opacity: 1, translate: '0 0' },
+		], { duration: 160, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }) : undefined;
 
 		const onDocumentFocusIn = (ev: FocusEvent) => {
 			if (childElRef.current) return;
@@ -392,13 +416,14 @@ export function PakkiMenu({
 			closeChild();
 		};
 
-		window.document.addEventListener('focusin', onDocumentFocusIn);
+		if (!inModal) window.document.addEventListener('focusin', onDocumentFocusIn);
 		window.document.addEventListener('mousedown', onDocumentMouseDown);
 		return () => {
+			motion?.cancel();
 			window.document.removeEventListener('focusin', onDocumentFocusIn);
 			window.document.removeEventListener('mousedown', onDocumentMouseDown);
 		};
-	}, [closeChild, focusRelative, isNesting]);
+	}, [animated, closeChild, focusRelative, inModal, isNesting, isSubmenu, replacing]);
 
 	useEffect(() => () => clearChildCloseTimer(), [clearChildCloseTimer]);
 
@@ -461,6 +486,14 @@ export function PakkiMenu({
 		maxHeight: maxHeight != null ? `min(${maxHeight}px, calc(100dvh - 32px))` : 'calc(100dvh - 32px)',
 	}), [asDrawer, maxHeight, width]);
 
+	if (replacing) {
+		return h(PakkiMenu, {
+			...props,
+			items: activeSubmenu.items,
+			parentMenu: { title: activeSubmenu.item.text, back: closeChild },
+		});
+	}
+
 	return h(NestingMenuContext.Provider, { value: true },
 		h('div', {
 			ref: rootElRef,
@@ -482,6 +515,16 @@ export function PakkiMenu({
 			className: cx('_popup', '_shadow', styles.menuItems),
 			style: listStyle,
 		},
+		parentMenu && h('button', {
+			type: 'button',
+			role: 'menuitem',
+			className: cx('_button', styles.menuItem, styles.menuBack),
+			'aria-label': pakkiI18n.ts.goBack,
+			onClick: parentMenu.back,
+		},
+		h('i', { className: cx('ti ti-chevron-left ti-fw', styles.menuItemIcon), 'aria-hidden': true }),
+		h('span', { className: styles.menuItemTitle }, parentMenu.title),
+		),
 		guardState.enabled && activeSubmenu && h('div', {
 			className: cx(styles.menuGuard, debugShowPredictionCone && styles.menuGuardShow),
 			style: {
@@ -591,6 +634,7 @@ export function PakkiMenu({
 				const toggle = () => {
 					if (item.disabled) return;
 					item.onChange(!item.checked);
+					if (item.closeOnChange) close(true);
 				};
 				return h('button', {
 					key: `sw-${idx}`,

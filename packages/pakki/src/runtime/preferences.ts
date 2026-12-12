@@ -17,6 +17,7 @@ import {
 	isPakkiLockedPrefKey,
 	
 } from '@/core/pakki-locks.js';
+import { emitGlobalEvent } from '@/runtime/global-events.js';
 import { idbGet, idbSet, isSigningOut } from '@/runtime/idb.js';
 import {
 	bindLegacyDeviceBroadcastChannel,
@@ -65,6 +66,8 @@ function readProfile(): PakkiPreferencesProfile {
 	}
 	const baseRaw = pakkiStorage.getItemAsJson<PakkiPreferencesProfile>('preferences') ?? null;
 	const created = createPakkiProfileFromExisting(baseRaw);
+	// The default UI persists false even for untouched haptics. Only seed a new Pakki profile without it.
+	delete created.preferences['experimental.enableHapticFeedback'];
 	if (!isSigningOut()) {
 		pakkiStorage.setItemAsJson('preferences:pakki', created);
 	}
@@ -78,14 +81,14 @@ function resolveRecordValue<T>(
 ): T {
 	if (!Array.isArray(records) || records.length === 0) return fallback;
 	const exact = accountId
-		? records.find(([s]) => s?.server === host && s?.account === accountId)
+		? records.find(([s]) => s?.server === host && s?.account === accountId && s?.device == null)
 		: undefined;
 	if (exact) return exact[1] as T;
-	const byServer = records.find(([s]) => s?.server === host && s?.account == null);
+	const byServer = records.find(([s]) => s?.server === host && s?.account == null && s?.device == null);
 	if (byServer) return byServer[1] as T;
 	const globalRec = records.find(([s]) => s?.server == null && s?.account == null && s?.device == null);
 	if (globalRec) return globalRec[1] as T;
-	return (records[0]?.[1] as T) ?? fallback;
+	return fallback;
 }
 
 let cachedProfile: PakkiPreferencesProfile = readProfile();
@@ -104,12 +107,14 @@ function notifyPrefMetaListeners(key: string): void {
 	}
 }
 
-function notifyPrefListeners(key: string): void {
-	const set = prefListeners.get(key);
-	if (set) {
-		for (const fn of [...set]) fn();
+function notifyPrefListeners(...keys: string[]): void {
+	for (const key of keys) {
+		const set = prefListeners.get(key);
+		if (set) {
+			for (const fn of [...set]) fn();
+		}
+		notifyPrefMetaListeners(key);
 	}
-	notifyPrefMetaListeners(key);
 	for (const fn of [...anyPrefListeners]) fn();
 }
 
@@ -119,6 +124,40 @@ function visibilityStorageKey(accountId: string | null): `miux:${string}` {
 
 function localOnlyStorageKey(accountId: string | null): `miux:${string}` {
 	return accountId ? `miux:pakki:localOnly:${accountId}` : 'miux:pakki:localOnly';
+}
+
+let layoutAccountId = getCurrentAccountId();
+
+function timelineStorageKey(): `miux:${string}` {
+	return layoutAccountId ? `miux:pakki:tl:${layoutAccountId}` : 'miux:pakki:guestTl';
+}
+
+function readTimelineState(): PakkiTimelineState {
+	const saved = pakkiStorage.getItemAsJson<Partial<PakkiTimelineState>>(timelineStorageKey());
+	const stored = saved ?? pakkiStorage.getItemAsJson<Partial<PakkiTimelineState>>('miux:pakki:tl');
+	let src = typeof stored?.src === 'string' ? stored.src : 'home';
+	let userList = saved?.userList ?? null;
+	// The legacy record has no owner. Recover private sources only from this account's pins.
+	if (!saved && src !== 'home' && src !== 'local' && src !== 'global') {
+		if (!layoutAccountId || layoutAccountId !== getCurrentAccountId()) {
+			src = 'home';
+		} else if (src.startsWith('list:')) {
+			userList = getPref('pinnedUserLists').find(list => `list:${list.id}` === src) ?? null;
+			if (!userList) src = 'home';
+		} else if (!getPref('pinnedAntennas').some(antenna => `antenna:${antenna.id}` === src)) {
+			src = 'home';
+		}
+	}
+	return {
+		src,
+		userList,
+		filter: {
+			withReplies: stored?.filter?.withReplies ?? true,
+			withRenotes: stored?.filter?.withRenotes ?? true,
+			withSensitive: stored?.filter?.withSensitive ?? true,
+			onlyFiles: stored?.filter?.onlyFiles ?? false,
+		},
+	};
 }
 
 const VALID_VISIBILITIES: readonly PakkiNoteVisibility[] = ['public', 'home', 'followers', 'specified'];
@@ -134,7 +173,6 @@ function readDeviceStoreInitial(): PakkiDeviceStoreState {
 		accountId,
 		DEFAULT_PREFS.syncDeviceDarkMode,
 	);
-	const storedTl = pakkiStorage.getItemAsJson<Partial<PakkiTimelineState>>('miux:pakki:tl');
 	const storedEmojis = pakkiStorage.getItemAsJson<string[]>('miux:pakki:recentEmojis');
 	const rawVis = pakkiStorage.getItem(visibilityStorageKey(accountId)) ?? pakkiStorage.getItem('miux:pakki:visibility');
 	const defaultVis = resolveRecordValue(
@@ -161,16 +199,7 @@ function readDeviceStoreInitial(): PakkiDeviceStoreState {
 		additionalUnicodeEmojiIndexes: {},
 		accountTokens: {},
 		accountInfos: {},
-		tl: {
-			src: storedTl?.src ?? 'home',
-			userList: storedTl?.userList ?? null,
-			filter: {
-				withReplies: storedTl?.filter?.withReplies ?? true,
-				withRenotes: storedTl?.filter?.withRenotes ?? true,
-				withSensitive: storedTl?.filter?.withSensitive ?? true,
-				onlyFiles: storedTl?.filter?.onlyFiles ?? false,
-			},
-		},
+		tl: readTimelineState(),
 		visibility: isValidVisibility(rawVis) ? rawVis : defaultVis,
 		localOnly: rawLocal != null ? rawLocal === 'true' : Boolean(defaultLocal),
 		reactionAcceptance: 'nonSensitiveOnly',
@@ -238,9 +267,43 @@ function persistProfileUpdate(): void {
 	}
 }
 
+const navKeys = ['pakkiNavPrimaryIds', 'pakkiMobileDrawerIds'] as const;
+
+export type PakkiNavLayout = { primary: string[] | null; drawer: string[] | null };
+
+function isNavPreference(key: string) {
+	return key === 'pakkiNavPrimaryIds' || key === 'pakkiMobileDrawerIds';
+}
+
+// Older versions shared these two preferences. Claim the device layout once, never for a guest.
+function migrateLegacyNavPreferences(): void {
+	if (isSigningOut() || !layoutAccountId || layoutAccountId !== getCurrentAccountId()) return;
+	const updated = { ...cachedProfile.preferences };
+	let changed = false;
+	for (const key of navKeys) {
+		const records = updated[key];
+		if (!Array.isArray(records)) continue;
+		const legacy = records.filter(([s]) => s?.account == null && s?.device == null && (s?.server == null || s.server === host));
+		if (!legacy.length) continue;
+		const entry = legacy.find(([s]) => s?.server === host) ?? legacy[0];
+		const scoped = records.filter(record => !legacy.includes(record));
+		if (Array.isArray(entry[1]) && !scoped.some(([s]) => s?.server === host && s.account === layoutAccountId)) {
+			scoped.push([{ server: host, account: layoutAccountId }, entry[1], entry[2] ?? {}]);
+		}
+		updated[key] = scoped;
+		changed = true;
+	}
+	if (!changed) return;
+	cachedProfile = { ...cachedProfile, version, modifiedAt: Date.now(), preferences: updated };
+	persistProfileUpdate();
+}
+
+migrateLegacyNavPreferences();
+
 export function reloadPreferencesFromStorage(): void {
 	remoteSyncedDeviceFields.clear();
 	cachedProfile = readProfile();
+	migrateLegacyNavPreferences();
 	deviceStore = readDeviceStoreInitial();
 	for (const set of prefListeners.values()) {
 		for (const fn of [...set]) fn();
@@ -272,11 +335,14 @@ export function getAnyPref<T = unknown>(key: string): T {
 		const raw = pakkiStorage.getItem('useSystemFont');
 		if (raw != null) return (raw === 'true') as unknown as T;
 	}
-	return resolveRecordValue(
-		cachedProfile.preferences[key],
-		getCurrentAccountId(),
-		getDefaultAnyPref<T>(key),
-	);
+	const records = cachedProfile.preferences[key];
+	const accountId = layoutAccountId;
+	if (key === 'pinnedUserLists' || key === 'pinnedAntennas' || isNavPreference(key)) {
+		// Never use another account's first record as the seed for layout sync.
+		const own = layoutAccountId && Array.isArray(records) && records.find(([scope]) => scope?.server === host && scope?.account === layoutAccountId);
+		return own && Array.isArray(own[1]) ? own[1] as T : getDefaultAnyPref<T>(key);
+	}
+	return resolveRecordValue(records, accountId, getDefaultAnyPref<T>(key));
 }
 
 export function getPref<K extends keyof PakkiPrefMap>(key: K): PakkiPrefMap[K] {
@@ -300,12 +366,19 @@ function applyLegacyMirroredPref(key: string, value: unknown): void {
 	}
 }
 
-export function commitAnyPref(key: string, value: unknown): void {
-	if (isSigningOut() || isPakkiLockedPrefKey(key)) return;
+function updatePrefRecords(key: string, value: unknown, accountId: string | null) {
 	const existing = cachedProfile.preferences[key] ?? [];
-	const accountId = getCurrentAccountId();
-	const isAccountDep = key === 'pinnedUserLists' || key === 'pinnedAntennas' || key === 'uploadFolder';
-	const targetScope = isAccountDep && accountId ? { server: host, account: accountId } : {};
+	const isAccountDep = key === 'pinnedUserLists' || key === 'pinnedAntennas' || isNavPreference(key)
+		|| key === 'uploadFolder' || key === 'watermarkPresets' || key === 'defaultWatermarkPresetId' || key === 'imageFramePresets';
+	const hasAccountOverride = Boolean(
+		accountId && existing.some(([s]) => s?.server === host && s?.account === accountId && (s?.device ?? null) === null),
+	);
+	const hasServerScope = !hasAccountOverride && existing.some(
+		([s]) => s?.server === host && s?.account == null && (s?.device ?? null) === null,
+	);
+	const targetScope: { server?: string; account?: string } = (isAccountDep || hasAccountOverride) && accountId
+		? { server: host, account: accountId }
+		: (hasServerScope ? { server: host } : {});
 	const nextRecords = [...existing];
 	const idx = nextRecords.findIndex(([s]) => (
 		(s?.server ?? null) === (targetScope.server ?? null)
@@ -316,6 +389,47 @@ export function commitAnyPref(key: string, value: unknown): void {
 		nextRecords[idx] = [nextRecords[idx][0], value, nextRecords[idx][2] ?? {}];
 	} else {
 		nextRecords.push([targetScope, value, {}]);
+	}
+	return nextRecords;
+}
+
+// BroadcastChannel can lag a write from another tab, including one in the same millisecond.
+export function refreshPreferencesBeforeWrite(): void {
+	const latest = pakkiStorage.getItemAsJson<PakkiPreferencesProfile>('preferences:pakki');
+	if (latest?.preferences && latest.modifiedAt >= cachedProfile.modifiedAt) cachedProfile = latest;
+}
+
+export function commitPakkiNavLayout({ primary, drawer }: PakkiNavLayout): boolean {
+	if (isSigningOut() || !layoutAccountId || layoutAccountId !== getCurrentAccountId()) return false;
+	refreshPreferencesBeforeWrite();
+	cachedProfile = {
+		...cachedProfile,
+		version,
+		modifiedAt: Date.now(),
+		preferences: {
+			...cachedProfile.preferences,
+			pakkiNavPrimaryIds: updatePrefRecords('pakkiNavPrimaryIds', primary, layoutAccountId),
+			pakkiMobileDrawerIds: updatePrefRecords('pakkiMobileDrawerIds', drawer, layoutAccountId),
+		},
+	};
+	persistProfileUpdate();
+	notifyPrefListeners(...navKeys);
+	return true;
+}
+
+export function commitAnyPref(key: string, value: unknown): void {
+	if (isSigningOut() || isPakkiLockedPrefKey(key)) return;
+	const accountId = getCurrentAccountId();
+	const isTimelinePin = key === 'pinnedUserLists' || key === 'pinnedAntennas';
+	if (accountId !== layoutAccountId || (!accountId && (isTimelinePin || isNavPreference(key)))) return;
+	refreshPreferencesBeforeWrite();
+	const nextRecords = updatePrefRecords(key, value, accountId);
+	const synced = getSyncedPreference(key);
+	if (synced) {
+		const idx = nextRecords.findIndex(([scope]) => scope === synced[0]);
+		const meta = synced[2];
+		const syncPendingAt = Math.max(Date.now(), (meta.syncPendingAt ?? meta.syncUpdatedAt ?? 0) + 1);
+		nextRecords[idx] = [synced[0], value, { ...meta, syncPendingAt }];
 	}
 	cachedProfile = {
 		...cachedProfile,
@@ -329,6 +443,8 @@ export function commitAnyPref(key: string, value: unknown): void {
 	applyLegacyMirroredPref(key, value);
 	persistProfileUpdate();
 	notifyPrefListeners(key);
+	if (synced) emitGlobalEvent('preferenceSyncEdited');
+	if (isTimelinePin) emitGlobalEvent('timelineLayoutEdited');
 }
 
 export function commitPref<K extends keyof PakkiPrefMap>(key: K, value: PakkiPrefMap[K]): void {
@@ -339,24 +455,58 @@ export function resetAnyPref(key: string): void {
 	commitAnyPref(key, getDefaultAnyPref(key));
 }
 
+function accountRecord(key: string, accountId: string | null): PakkiPrefRecord | undefined {
+	const records = cachedProfile.preferences[key];
+	if (!accountId || !Array.isArray(records)) return undefined;
+	return records.find(([s]) => s?.server === host && s.account === accountId && s.device == null);
+}
+
+export function getSyncedPreference(key: string): PakkiPrefRecord | undefined {
+	const record = accountRecord(key, layoutAccountId);
+	return record?.[2]?.sync && record[2].syncUpdatedAt != null ? record : undefined;
+}
+
 export function getPrefMeta(key: string): { isAccountOverrided: boolean; isSyncEnabled: boolean } {
 	if (isPakkiLockedPrefKey(key)) {
 		return { isAccountOverrided: false, isSyncEnabled: false };
 	}
-	const accountId = getCurrentAccountId();
-	const records = cachedProfile.preferences[key] ?? [];
-	const isAccountOverrided = accountId != null
-		&& records.some(([s]) => s?.server === host && s?.account === accountId);
-	const syncIdx = records.find(([, , meta]) => meta && typeof (meta as { sync?: unknown }).sync === 'boolean');
-	const isSyncEnabled = Boolean((syncIdx?.[2] as { sync?: boolean } | undefined)?.sync);
-	return { isAccountOverrided, isSyncEnabled };
+	return {
+		isAccountOverrided: Boolean(accountRecord(key, layoutAccountId)),
+		isSyncEnabled: Boolean(getSyncedPreference(key)),
+	};
+}
+
+// A synced value belongs to this account. Never write it into another account's fallback.
+export function applySyncedPreference(key: string, accountId: string, value: unknown, updatedAt: number | null, pendingAt?: number): void {
+	if (isSigningOut() || accountId !== layoutAccountId || accountId !== getCurrentAccountId() || isPakkiLockedPrefKey(key)) return;
+	refreshPreferencesBeforeWrite();
+	const records = [...(cachedProfile.preferences[key] ?? [])];
+	const previous = accountRecord(key, accountId);
+	if (updatedAt != null && (previous?.[2]?.syncPendingAt ?? 0) > updatedAt) {
+		emitGlobalEvent('preferenceSyncEdited');
+		return;
+	}
+	if (updatedAt === null && previous) value = previous[1];
+	const meta = updatedAt == null ? {} : { sync: true, syncUpdatedAt: updatedAt, syncPendingAt: pendingAt };
+	const next: PakkiPrefRecord = [{ server: host, account: accountId }, value, meta];
+	if (previous) records[records.indexOf(previous)] = next;
+	else records.push(next);
+	cachedProfile = {
+		...cachedProfile,
+		modifiedAt: Date.now(),
+		preferences: { ...cachedProfile.preferences, [key]: records },
+	};
+	persistProfileUpdate();
+	notifyPrefListeners(key);
 }
 
 export function setAccountOverride(key: string, enabled: boolean): void {
 	const accountId = getCurrentAccountId();
-	if (!accountId || isSigningOut() || isPakkiLockedPrefKey(key)) return;
+	if (!accountId || accountId !== layoutAccountId || isSigningOut() || isPakkiLockedPrefKey(key)) return;
+	refreshPreferencesBeforeWrite();
+	if (getSyncedPreference(key)) return;
 	const records = [...(cachedProfile.preferences[key] ?? [])];
-	const idx = records.findIndex(([s]) => s?.server === host && s?.account === accountId);
+	const idx = records.findIndex(([s]) => s?.server === host && s?.account === accountId && s.device == null);
 	if (enabled) {
 		if (idx < 0) {
 			records.unshift([{ server: host, account: accountId }, getAnyPref(key), {}]);
@@ -374,8 +524,8 @@ export function setAccountOverride(key: string, enabled: boolean): void {
 }
 
 async function callAccountRegistry(endpoint: string, body: Record<string, unknown>): Promise<unknown> {
-	const acc = pakkiStorage.getItemAsJson<{ token?: string }>('account');
-	if (!acc?.token) throw new Error('Not signed in');
+	const acc = pakkiStorage.getItemAsJson<{ id: string; token?: string }>('account');
+	if (!acc?.token || acc.id !== layoutAccountId || isSigningOut()) throw new Error('Not signed in');
 	const res = await window.fetch(`${apiUrl}/${endpoint}`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
@@ -385,47 +535,6 @@ async function callAccountRegistry(endpoint: string, body: Record<string, unknow
 	const json = await res.json().catch(() => null);
 	if (!res.ok) throw new Error(json?.error?.message ?? `HTTP ${res.status}`);
 	return json;
-}
-
-export async function setSyncEnabled(key: string, enabled: boolean): Promise<boolean> {
-	const accountId = getCurrentAccountId();
-	if (!accountId || isSigningOut() || isPakkiLockedPrefKey(key)) return false;
-	const syncKey = `pakki:${key}`;
-	const records = [...(cachedProfile.preferences[key] ?? [])];
-	let idx = records.findIndex(([s]) => s?.server == null && s?.account == null && s?.device == null);
-	if (idx < 0) {
-		records.push([{}, getAnyPref(key), {}]);
-		idx = records.length - 1;
-	}
-	const prevMeta = (records[idx][2] ?? {}) as Record<string, unknown>;
-	records[idx] = [records[idx][0], records[idx][1], { ...prevMeta, sync: enabled }];
-	cachedProfile = {
-		...cachedProfile,
-		modifiedAt: Date.now(),
-		preferences: { ...cachedProfile.preferences, [key]: records },
-	};
-	persistProfileUpdate();
-	notifyPrefMetaListeners(key);
-
-	try {
-		if (enabled) {
-			await callAccountRegistry('i/registry/set', {
-				scope: ['client', 'preferences', 'sync'],
-				key: syncKey,
-				value: { value: getAnyPref(key), updatedAt: Date.now() },
-			});
-		} else {
-			await callAccountRegistry('i/registry/remove', {
-				scope: ['client', 'preferences', 'sync'],
-				key: syncKey,
-			}).catch((err) => {
-				console.warn('[pakki] Failed to remove preference sync key:', err);
-			});
-		}
-	} catch (err) {
-		console.warn('[pakki] Failed to update preference sync state:', err);
-	}
-	return enabled;
 }
 
 export function subscribePref(key: string, listener: () => void): () => void {
@@ -479,6 +588,19 @@ export function getStoreVal<K extends keyof PakkiDeviceStoreState>(key: K): Pakk
 	return deviceStore[key];
 }
 
+export function switchLayoutAccount(accountId: string | null): void {
+	if (accountId === layoutAccountId) return;
+	layoutAccountId = accountId;
+	migrateLegacyNavPreferences();
+	deviceStore = { ...deviceStore, tl: readTimelineState() };
+	for (const key of new Set([...prefListeners.keys(), ...prefMetaListeners.keys()])) {
+		for (const fn of [...(prefListeners.get(key) ?? [])]) fn();
+		notifyPrefMetaListeners(key);
+	}
+	for (const fn of [...(storeListeners.get('tl') ?? [])]) fn();
+	for (const fn of [...anyStoreListeners]) fn();
+}
+
 export function setAnyStoreVal(key: string, value: unknown): void {
 	if (isSigningOut() || key === 'realtimeMode') return;
 	deviceStore = {
@@ -486,7 +608,7 @@ export function setAnyStoreVal(key: string, value: unknown): void {
 		[key]: value,
 	};
 	if (key === 'tl') {
-		pakkiStorage.setItemAsJson('miux:pakki:tl', value);
+		pakkiStorage.setItemAsJson(timelineStorageKey(), value);
 	} else if (key === 'visibility') {
 		const accountId = getCurrentAccountId();
 		pakkiStorage.setItem(visibilityStorageKey(accountId), String(value));
@@ -656,6 +778,17 @@ export async function hydrateLegacyAccountDeviceStore(accountIdOverride?: string
 	}
 }
 
+function stripLocalSyncState(profile: PakkiPreferencesProfile): void {
+	for (const records of Object.values(profile.preferences)) {
+		if (!Array.isArray(records)) continue;
+		for (const record of records) {
+			if (!record?.[2]) continue;
+			delete record[2].syncPendingAt;
+			delete record[2].syncUpdatedAt;
+		}
+	}
+}
+
 export function getPakkiPreferencesProfile(): PakkiPreferencesProfile {
 	let cloned: PakkiPreferencesProfile;
 	try {
@@ -663,19 +796,30 @@ export function getPakkiPreferencesProfile(): PakkiPreferencesProfile {
 	} catch {
 		cloned = JSON.parse(JSON.stringify(cachedProfile)) as PakkiPreferencesProfile;
 	}
+	if (cloned.preferences && typeof cloned.preferences === 'object') {
+		delete (cloned.preferences as Record<string, unknown>).accounts;
+		stripLocalSyncState(cloned);
+	}
 	delete (cloned as unknown as Record<string, unknown>).accounts;
 	return cloned;
 }
 
-export function importPakkiPreferencesProfile(incoming: PakkiPreferencesProfile): PakkiPreferencesProfile {
+export function importPakkiPreferencesProfile(incoming: PakkiPreferencesProfile, preserveOtherAccounts = false): PakkiPreferencesProfile {
 	const normalized: PakkiPreferencesProfile = applyPakkiLocksToProfile({
 		id: typeof incoming.id === 'string' && incoming.id ? incoming.id : cachedProfile.id,
 		version: typeof incoming.version === 'string' && incoming.version ? incoming.version : version,
 		type: 'main',
 		modifiedAt: Date.now(),
 		name: typeof incoming.name === 'string' ? incoming.name : cachedProfile.name,
-		preferences: incoming.preferences && typeof incoming.preferences === 'object' ? { ...incoming.preferences } : {},
+		preferences: incoming.preferences && typeof incoming.preferences === 'object' ? structuredClone(incoming.preferences) : {},
 	});
+	stripLocalSyncState(normalized);
+	if (preserveOtherAccounts) {
+		for (const [key, records] of Object.entries(cachedProfile.preferences)) {
+			const others = records.filter(record => !belongsToBackup(record));
+			if (others.length) normalized.preferences[key] = [...(normalized.preferences[key] ?? []), ...others];
+		}
+	}
 	cachedProfile = normalized;
 	persistProfileUpdate();
 	reloadPreferencesFromStorage();
@@ -691,7 +835,8 @@ export function resetPakkiPreferencesProfile(): PakkiPreferencesProfile {
 }
 
 export function renamePakkiPreferencesProfile(name: string): void {
-	if (isSigningOut()) return;
+	if (isSigningOut() || layoutAccountId !== getCurrentAccountId()) return;
+	refreshPreferencesBeforeWrite();
 	cachedProfile = {
 		...cachedProfile,
 		name,
@@ -701,11 +846,26 @@ export function renamePakkiPreferencesProfile(name: string): void {
 	for (const fn of [...anyPrefListeners]) fn();
 }
 
+function belongsToBackup([scope]: PakkiPrefRecord): boolean {
+	return (scope?.server == null || scope.server === host) && (scope?.account == null || scope.account === layoutAccountId);
+}
+
+function filterCloudProfile(profile: PakkiPreferencesProfile): void {
+	for (const [key, records] of Object.entries(profile.preferences)) {
+		const selected = Array.isArray(records) && records.filter(belongsToBackup);
+		if (selected && selected.length > 0) profile.preferences[key] = selected;
+		else delete profile.preferences[key];
+	}
+}
+
 export async function cloudBackup(): Promise<void> {
+	refreshPreferencesBeforeWrite();
+	const profile = getPakkiPreferencesProfile();
+	filterCloudProfile(profile);
 	await callAccountRegistry('i/registry/set', {
 		scope: ['client', 'preferences', 'backups'],
-		key: cachedProfile.name,
-		value: getPakkiPreferencesProfile(),
+		key: profile.name || 'Pakki Default',
+		value: profile,
 	});
 }
 
@@ -724,11 +884,15 @@ export async function deleteCloudBackup(name: string): Promise<void> {
 }
 
 export async function restoreCloudBackup(name: string): Promise<void> {
+	const accountId = layoutAccountId;
 	const fetched = (await callAccountRegistry('i/registry/get', {
 		scope: ['client', 'preferences', 'backups'],
 		key: name,
 	})) as PakkiPreferencesProfile;
-	importPakkiPreferencesProfile(fetched);
+	if (!accountId || accountId !== layoutAccountId || accountId !== getCurrentAccountId()) throw new Error('Account changed');
+	filterCloudProfile(fetched);
+	refreshPreferencesBeforeWrite();
+	importPakkiPreferencesProfile(fetched, true);
 	pakkiStorage.setItem('hidePreferencesRestoreSuggestion', 'true');
 	setStoreVal('enablePreferencesAutoCloudBackup', true);
 	setShouldSuggestRestoreBackup(false);

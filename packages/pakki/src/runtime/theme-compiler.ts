@@ -4,6 +4,8 @@
  */
 
 import tinycolor from 'tinycolor2';
+import darkBaseTheme from '@@/themes/_dark.json5';
+import lightBaseTheme from '@@/themes/_light.json5';
 import type { PakkiCompiledTheme, PakkiThemeData } from '@/runtime/types.js';
 
 export const THEME_PROP_KEYS = [
@@ -103,11 +105,20 @@ function getColor(theme: PakkiThemeData, val: string, stack: string[] = [], dept
 }
 
 export function compileTheme(theme: PakkiThemeData): PakkiCompiledTheme {
+	const baseTheme = theme.base === 'dark' ? darkBaseTheme : lightBaseTheme;
+	const baseProps = (baseTheme as { props?: Record<string, string> }).props ?? {};
+	const mergedTheme: PakkiThemeData = {
+		...theme,
+		props: {
+			...baseProps,
+			...theme.props,
+		},
+	};
 	const compiled: PakkiCompiledTheme = {};
 	for (const key of THEME_PROP_KEYS) {
-		const raw = theme.props[key];
-		if (typeof raw !== 'string') continue;
-		compiled[key] = raw.startsWith('"') ? raw.replace(/^"\s*/, '') : getColor(theme, raw).toRgbString();
+		const raw = mergedTheme.props[key];
+		if (typeof raw !== 'string' || raw.trim() === '') continue;
+		compiled[key] = raw.startsWith('"') ? raw.replace(/^"\s*/, '') : getColor(mergedTheme, raw).toRgbString();
 	}
 	return compiled;
 }

@@ -269,10 +269,6 @@ function createMockSettingsBridge(): PakkiSettingsHostBridge {
 		isPakkiUi: true,
 		isSafeMode: false,
 		langs: [['ja-JP', '日本語'], ['en-US', 'English']],
-		navbarItems: {
-			home: { title: 'Home', icon: 'ti ti-home' },
-			notifications: { title: 'Notifications', icon: 'ti ti-bell' },
-		},
 		loadSettingsSearchIndex: async () => [],
 		suggestReload: () => {},
 		unisonReload: () => {},
@@ -294,8 +290,6 @@ function createMockSettingsBridge(): PakkiSettingsHostBridge {
 		},
 		downloadEmojiIndex: async () => {},
 		removeEmojiIndex: async () => {},
-		resetAllTips: () => {},
-		hideAllTips: () => {},
 		triggerTestNotification: () => {},
 		accounts: {
 			listStored: async () => [],
@@ -505,7 +499,7 @@ describe('Pakki Batch 4 Route Registration', () => {
 		const routeChecks = [
 			'/@alice/following',
 			'/settings/profile',
-			'/settings/pari',
+			'/settings/theme',
 			'/settings/drive',
 			'/settings/webhook/edit/wh1',
 		];
@@ -520,19 +514,35 @@ describe('Pakki Batch 4 Route Registration', () => {
 			expect(reactSlot!.children.length).toBeGreaterThan(0);
 		}
 
-		// Redirects for Pakki-removed settings routes
+		act(() => {
+			setPath('/settings/pari');
+		});
+		await vi.waitFor(() => {
+			expect(onNavigate).toHaveBeenCalledWith('/settings/theme#pari', { mode: 'replace' });
+		});
+		expect(container!.querySelector('[data-in-app-search-marker-id="pari"][data-pakki-search-highlighted]')).not.toBeNull();
+
+		act(() => {
+			setPath('/settings/navbar');
+		});
+		await vi.waitFor(() => {
+			expect(onNavigate).toHaveBeenCalledWith('/settings/preferences', { mode: 'replace' });
+		});
+		expect(container!.querySelector('[data-pakki-page="preferences"]')).not.toBeNull();
+		onNavigate.mockClear();
+
 		act(() => {
 			setPath('/settings/sounds');
 		});
 		await vi.waitFor(() => {
-			expect(onNavigate).toHaveBeenCalledWith('/settings/preferences');
+			expect(onNavigate).toHaveBeenCalledWith('/settings/preferences', { mode: 'replace' });
 		});
 
 		act(() => {
 			setPath('/settings/theme/install');
 		});
 		await vi.waitFor(() => {
-			expect(onNavigate).toHaveBeenCalledWith('/settings/theme');
+			expect(onNavigate).toHaveBeenCalledWith('/settings/theme', { mode: 'replace' });
 		});
 	});
 });

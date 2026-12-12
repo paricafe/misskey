@@ -247,7 +247,7 @@ export function PakkiAdminRoleDetailPage({
 								}, pakkiI18n.ts.retry),
 							)
 							: usersPaginator.items.length === 0
-								? h(PakkiResult, { type: 'empty', text: pakkiI18n.ts.noUsers })
+								? h(PakkiResult, { type: 'empty', emptyIcon: 'people', text: pakkiI18n.ts.noUsers })
 								: h('div', { className: '_gaps_s' },
 									usersPaginator.items.map((item) => {
 										const isExpanded = expandedIds.includes(item.id);

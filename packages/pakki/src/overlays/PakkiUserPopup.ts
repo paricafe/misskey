@@ -195,7 +195,7 @@ export function PakkiUserPopup({
 			onRetry && h(PakkiButton, { inline: true, primary: true, rounded: true, small: true, onClick: onRetry }, pakkiI18n.ts.retry),
 		)
 		: user != null && !loading
-			? h('div', null,
+			? h('div', { 'data-pakki-profile-source': '' },
 				h('div', {
 					className: styles.userPopupBanner,
 					style: bannerBg ? { backgroundImage: `url(${bannerBg})` } : undefined,
@@ -221,12 +221,13 @@ export function PakkiUserPopup({
 					h('a', {
 						href: userPath,
 						className: styles.userPopupName,
+						'data-pakki-profile-part': 'name',
 						onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => {
 							ev.preventDefault();
 							navigatePath(userPath);
 						},
 					}, user.name || user.username),
-					h('div', { className: styles.userPopupUsername }, formatPakkiAcct(user)),
+					h('div', { className: styles.userPopupUsername, 'data-pakki-profile-part': 'acct' }, formatPakkiAcct(user)),
 				),
 				h('div', { className: styles.userPopupDescription },
 					user.description

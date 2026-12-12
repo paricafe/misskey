@@ -28,7 +28,9 @@ import {
 	buildUnifiedHistory,
 	fetchChatListHomeData,
 	formatCanonicalMention,
+	getDirectMessageOtherIds,
 	makeDirectConversationPath,
+	markFederatedDmRead,
 	resolveDirectNotePeers,
 	resolvePakkiChatAvailability,
 	resolvePickedChatUser,
@@ -370,10 +372,28 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 	const snapshot = useOptionalPakkiSnapshot();
 
 	const viewer = snapshot?.user ?? null;
-	const viewerEntity = useMemo(() => (viewer ? viewerToUserLite(viewer) : null), [viewer]);
+	const viewerId = viewer?.id ?? null;
+	const viewerName = viewer?.name ?? null;
+	const viewerUsername = viewer?.username ?? '';
+	const viewerAvatarUrl = viewer?.avatarUrl ?? '';
+	const viewerEntity = useMemo(() => (
+		viewerId != null
+			? viewerToUserLite({
+				id: viewerId,
+				name: viewerName,
+				username: viewerUsername,
+				avatarUrl: viewerAvatarUrl,
+			})
+			: null
+	), [viewerAvatarUrl, viewerId, viewerName, viewerUsername]);
 	const chatAvailability = resolvePakkiChatAvailability(viewer);
 	const canLocalChat = chatAvailability !== 'unavailable';
 	const canCreateRoom = chatAvailability === 'available';
+	const viewerEntityRef = useRef(viewerEntity);
+	viewerEntityRef.current = viewerEntity;
+	const readRequest = useRef<{ hasIncoming: boolean } | null>(null);
+	const [markingRead, setMarkingRead] = useState(false);
+	const [readError, setReadError] = useState<string | null>(null);
 
 	const [tab, setTab] = useState<PakkiChatListTab>(initialTab);
 	const [invitations, setInvitations] = useState<Misskey.entities.ChatRoomInvitation[]>([]);
@@ -399,7 +419,7 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 	}, [bridge, onNavigateProp]);
 
 	useEffect(() => {
-		if (!viewer) {
+		if (!viewerId) {
 			if (!signinPromptedRef.current) {
 				signinPromptedRef.current = true;
 				void bridge?.actions.openSignin();
@@ -407,36 +427,38 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 			return;
 		}
 		signinPromptedRef.current = false;
-	}, [bridge, viewer]);
+	}, [bridge, viewerId]);
 
 	usePakkiPageMetadata({ title: pakkiI18n.ts.directMessage, icon: 'ti ti-messages' }, []);
 
-	const loadHomeData = useCallback(async () => {
-		if (!viewer || !viewerEntity) {
+	useEffect(() => {
+		setMarkingRead(false);
+		setReadError(null);
+		const currentViewerEntity = viewerEntityRef.current;
+		if (!viewerId || !currentViewerEntity) {
 			setHistoryLoading(false);
-			return;
+			return undefined;
 		}
+		let cancelled = false;
 		setHistoryLoading(true);
 		setInvitationsLoading(canLocalChat);
-		try {
-			const res = await fetchChatListHomeData({ canLocalChat, me: viewerEntity });
+		void fetchChatListHomeData({ canLocalChat, me: currentViewerEntity }).then((res) => {
+			if (cancelled) return;
 			setInvitations(res.invitations);
 			setHistory(res.history);
-			if (res.invitations.length === 0 && viewer.hasUnreadChatMessages) {
-				bridge?.actions.markChatMessagesReadLocally?.();
-			}
-		} finally {
+		}).finally(() => {
+			if (cancelled) return;
 			setHistoryLoading(false);
 			setInvitationsLoading(false);
-		}
-	}, [bridge, canLocalChat, viewer, viewerEntity]);
+		});
+		return () => {
+			cancelled = true;
+			readRequest.current = null;
+		};
+	}, [canLocalChat, viewerId]);
 
 	useEffect(() => {
-		void loadHomeData();
-	}, [loadHomeData]);
-
-	useEffect(() => {
-		if (!viewer || !canLocalChat) return undefined;
+		if (!viewerId || !canLocalChat) return undefined;
 		let cancelled = false;
 		if (tab === 'joiningRooms') {
 			setJoiningLoading(true);
@@ -458,41 +480,53 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 				.finally(() => { if (!cancelled) setInvitationsLoading(false); });
 		}
 		return () => { cancelled = true; };
-	}, [canLocalChat, tab, viewer]);
+	}, [canLocalChat, tab, viewerId]);
 
 	useEffect(() => {
-		if (!viewer || !viewerEntity || snapshot?.realtimeMode === false) return undefined;
+		if (!viewerId || !viewerEntityRef.current || snapshot?.realtimeMode === false) return undefined;
 		let conn: ReturnType<typeof connectPakkiChannel> | null = null;
+		const incoming = () => {
+			if (readRequest.current) readRequest.current.hasIncoming = true;
+		};
 		const upsertChatMessage = (raw: unknown) => {
-			if (!raw || typeof raw !== 'object') return;
-			const entry = toChatHistoryEntryFromStreamMessage(raw as Misskey.entities.ChatMessage, viewerEntity);
+			const currentViewerEntity = viewerEntityRef.current;
+			if (!raw || typeof raw !== 'object' || !currentViewerEntity) return;
+			const entry = toChatHistoryEntryFromStreamMessage(raw as Misskey.entities.ChatMessage, currentViewerEntity);
 			if (!entry) return;
+			if (!entry.isRead) incoming();
 			setHistory((prev) => sortHistoryEntries([entry, ...prev.filter((item) => item.key !== entry.key)]));
 		};
 		const onInvitationReceived = (raw: unknown) => {
 			if (!raw || typeof raw !== 'object') return;
 			const inv = raw as Misskey.entities.ChatRoomInvitation;
+			incoming();
 			setInvitations((prev) => (prev.some((x) => x.id === inv.id) ? prev : [inv, ...prev]));
 		};
 		const onMention = (raw: unknown) => {
-			if (!raw || typeof raw !== 'object') return;
+			const currentViewerEntity = viewerEntityRef.current;
+			if (!raw || typeof raw !== 'object' || !currentViewerEntity) return;
 			const note = raw as Misskey.entities.Note;
-			if (note.visibility !== 'specified') return;
-			void resolveDirectNotePeers([note], viewerEntity.id).then((peerMap) => {
-				const built = buildUnifiedHistory([], [], [note], viewerEntity, peerMap);
+			if (getDirectMessageOtherIds(note, currentViewerEntity.id).length === 0) return;
+			if (note.userId !== currentViewerEntity.id) incoming();
+			void resolveDirectNotePeers([note], currentViewerEntity.id).then((peerMap) => {
+				if (viewerEntityRef.current?.id !== currentViewerEntity.id) return;
+				const built = buildUnifiedHistory([], [], [note], currentViewerEntity, peerMap);
 				if (built.length === 0) return;
 				const nextEntry = built[0]!;
 				setHistory((prev) => sortHistoryEntries([nextEntry, ...prev.filter((item) => item.key !== nextEntry.key)]));
 			});
 		};
 		const onMeUpdated = (raw: unknown) => {
-			if (raw && typeof raw === 'object' && (raw as { hasUnreadChatMessages?: boolean }).hasUnreadChatMessages === false) {
-				setHistory((prev) => prev.map((entry) => (entry.isRead ? entry : { ...entry, isRead: true })));
+			if (!raw || typeof raw !== 'object' || !('hasUnreadChatMessages' in raw)) return;
+			if (raw.hasUnreadChatMessages === true) incoming();
+			if (raw.hasUnreadChatMessages === false && !readRequest.current) {
+				setHistory((prev) => prev.map((entry) => (entry.isRead || entry.message.transport === 'federated' ? entry : { ...entry, isRead: true })));
 			}
 		};
 		try {
 			conn = connectPakkiChannel('main');
 			conn.on('newChatMessage', upsertChatMessage);
+			conn.on('unreadChatMessages', incoming);
 			conn.on('chatRoomInvitationReceived', onInvitationReceived);
 			conn.on('mention', onMention);
 			conn.on('meUpdated', onMeUpdated);
@@ -500,12 +534,13 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 		}
 		return () => {
 			conn?.off('newChatMessage', upsertChatMessage);
+			conn?.off('unreadChatMessages', incoming);
 			conn?.off('chatRoomInvitationReceived', onInvitationReceived);
 			conn?.off('mention', onMention);
 			conn?.off('meUpdated', onMeUpdated);
 			conn?.dispose();
 		};
-	}, [snapshot?.realtimeMode, viewer, viewerEntity]);
+	}, [snapshot?.realtimeMode, viewerId]);
 
 	const acceptInvitation = useCallback(async (invitation: Misskey.entities.ChatRoomInvitation) => {
 		await pakkiApi('chat/rooms/join', { roomId: invitation.roomId });
@@ -528,14 +563,34 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 		navigate(makeDirectConversationPath([picked.id]));
 	}, [bridge, navigate, snapshot?.federation, viewer]);
 
-	const markAllRead = useCallback(async () => {
-		if (!canLocalChat) return;
-		await pakkiApi('chat/read-all', {}).catch(() => {});
-		bridge?.actions.markChatMessagesReadLocally?.();
-		setHistory((prev) => prev.map((entry) => ({ ...entry, isRead: true })));
-		void bridge?.actions.refreshCurrentAccount?.();
-		pakkiToast(pakkiI18n.ts.done);
-	}, [bridge, canLocalChat]);
+	const markAllRead = async () => {
+		if (!viewerId || !canLocalChat || historyLoading || readRequest.current) return;
+		const request = { hasIncoming: false };
+		readRequest.current = request;
+		setReadError(null);
+		setMarkingRead(true);
+		const unread = new Set(history.filter(entry => !entry.isRead && !entry.isMe));
+		try {
+			await pakkiApi('chat/read-all', {});
+			if (readRequest.current !== request || bridge?.getSnapshot().user?.id !== viewerId) return;
+			for (const entry of unread) {
+				if (entry.message.transport === 'federated') {
+					markFederatedDmRead(viewerId, entry.key.replace(/^user:/, ''), entry.message.createdAt);
+				}
+			}
+			// Live messages replace their history entry, even when the conversation key is unchanged.
+			setHistory(prev => prev.map(entry => unread.has(entry) ? { ...entry, isRead: true } : entry));
+			if (!request.hasIncoming) bridge.actions.markChatMessagesReadLocally?.();
+			pakkiToast(pakkiI18n.ts.done);
+		} catch (err) {
+			if (readRequest.current === request) setReadError(toChatErrorMessage(err, pakkiI18n.ts.somethingHappened));
+		} finally {
+			if (readRequest.current === request) {
+				readRequest.current = null;
+				setMarkingRead(false);
+			}
+		}
+	};
 
 	const runSearch = useCallback(async () => {
 		if (!viewerEntity || !searchQuery.trim()) return;
@@ -608,9 +663,12 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 						onClick: () => setCreateRoomOpen(true),
 					}, h('i', { className: 'ti ti-messages' }), ' ', pakkiI18n.ts.createNew),
 					canLocalChat && hasUnreadInList && h(PakkiButton, {
-						rounded: true, dataTestId: 'chat-mark-all-read-btn',
+						rounded: true, disabled: historyLoading, wait: markingRead, dataTestId: 'chat-mark-all-read-btn',
 						onClick: () => { void markAllRead(); },
 					}, h('i', { className: 'ti ti-checks' }), ' ', pakkiI18n.ts.markAllAsRead),
+				),
+				readError && hasUnreadInList && h(PakkiInfo, { warn: true },
+					h('span', { role: 'alert' }, pakkiI18n.ts.markAllAsRead, ' · ', readError),
 				),
 				chatAvailability !== 'available' && h(PakkiInfo, { warn: true },
 					chatAvailability === 'readonly'
@@ -661,7 +719,7 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 					historyLoading
 						? h(PakkiLoading)
 						: history.length === 0
-							? h(PakkiResult, { type: 'empty', text: pakkiI18n.ts._chat.noHistory })
+							? h(PakkiResult, { type: 'empty', emptyIcon: 'messages', text: pakkiI18n.ts._chat.noHistory })
 							: h('div', { className: styles.historyList },
 								history.map((item) => h(ChatHistoryRow, { key: item.key, item, onNavigate: navigate })),
 							),
@@ -671,7 +729,7 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 				invitationsLoading
 					? h(PakkiLoading)
 					: invitations.length === 0
-						? h(PakkiResult, { type: 'empty', text: pakkiI18n.ts._chat.noInvitations })
+						? h(PakkiResult, { type: 'empty', emptyIcon: 'messages', text: pakkiI18n.ts._chat.noInvitations })
 						: h('div', { className: '_gaps_s' },
 							invitations.map((inv) => h(PakkiFolder, {
 								key: inv.id,
@@ -699,7 +757,7 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 				joiningLoading
 					? h(PakkiLoading)
 					: joiningMemberships.length === 0
-						? h(PakkiResult, { type: 'empty', text: pakkiI18n.ts._chat.noRooms })
+						? h(PakkiResult, { type: 'empty', emptyIcon: 'messages', text: pakkiI18n.ts._chat.noRooms })
 						: h('div', { className: '_gaps_s' },
 							joiningMemberships
 								.filter((m): m is Misskey.entities.ChatRoomMembership & { room: Misskey.entities.ChatRoom } => m.room != null)
@@ -716,7 +774,7 @@ export function PakkiChatListPage({ initialTab = 'home', onNavigate: onNavigateP
 				ownedLoading
 					? h(PakkiLoading)
 					: ownedRooms.length === 0
-						? h(PakkiResult, { type: 'empty', text: pakkiI18n.ts._chat.noRooms })
+						? h(PakkiResult, { type: 'empty', emptyIcon: 'messages', text: pakkiI18n.ts._chat.noRooms })
 						: h('div', { className: '_gaps_s' },
 							ownedRooms.map((rm) => h(ChatRoomCard, { key: rm.id, room: rm, onNavigate: navigate })),
 						),

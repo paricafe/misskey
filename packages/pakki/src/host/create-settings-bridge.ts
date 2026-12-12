@@ -7,7 +7,8 @@ import JSON5 from 'json5';
 import tinycolor from 'tinycolor2';
 import { qrcode } from 'etiket/qr';
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from '@simplewebauthn/browser';
-import { hostname, instanceName as configInstanceName, isSafeMode, langs, port, url as configUrl } from '@@/js/config.js';
+import { host as instanceHost, hostname, instanceName as configInstanceName, isSafeMode, langs, port, url as configUrl } from '@@/js/config.js';
+import { sanitizeSameOriginPath } from '@/runtime/safe-url.js';
 import type { CornerOptions, QRCodeOptions, QRCodeSVGOptions } from 'etiket/qr';
 import type * as Misskey from 'misskey-js';
 import type { PakkiPreferencesProfile } from '@/core/pakki-locks.js';
@@ -38,6 +39,7 @@ import {
 	renderWatermarkToCanvas,
 	
 } from '@/overlays/index.js';
+import { setPreferenceSyncEnabled } from '@/host/preference-sync.js';
 import { isPakkiLockedPrefKey } from '@/core/pakki-locks.js';
 import {
 	pakkiAlert,
@@ -75,13 +77,13 @@ import {
 	setAccountOverride,
 	setAnyStoreVal,
 	setStoreVal,
-	setSyncEnabled,
 	subscribePref,
 	subscribePrefMeta,
 	subscribeStoreKey,
 } from '@/runtime/preferences.js';
 import { suggestReload } from '@/runtime/reload-suggest.js';
 import {
+	fetchAccountWithToken,
 	getAccount,
 	getInstance,
 	loadAuthAccountEntries,
@@ -94,7 +96,6 @@ import {
 	switchStoredAccount,
 } from '@/runtime/session.js';
 import { pakkiStorage } from '@/runtime/storage.js';
-import { hideAllTips, resetAllTips } from '@/runtime/tips.js';
 import { buildAdminSearchIndex, buildSettingsSearchIndex } from '@/host/search-indexes.js';
 
 const QR_CORNER_OPTIONS: CornerOptions = {
@@ -176,27 +177,6 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 
 	const unsubSession = subscribeSession(notifyAccountListeners);
 
-	const getNavbarItemsMap = (): Readonly<Record<string, { title: string; icon: string }>> => ({
-		notifications: { title: i18n.ts.notifications, icon: 'ti ti-bell' },
-		chat: { title: i18n.ts.directMessage_short, icon: 'ti ti-messages' },
-		drive: { title: i18n.ts.drive, icon: 'ti ti-cloud' },
-		followRequests: { title: i18n.ts.followRequests, icon: 'ti ti-user-plus' },
-		explore: { title: i18n.ts.explore, icon: 'ti ti-hash' },
-		announcements: { title: i18n.ts.announcements, icon: 'ti ti-speakerphone' },
-		search: { title: i18n.ts.search, icon: 'ti ti-search' },
-		lookup: { title: i18n.ts.lookup, icon: 'ti ti-world-search' },
-		lists: { title: i18n.ts.lists, icon: 'ti ti-list' },
-		antennas: { title: i18n.ts.antennas, icon: 'ti ti-antenna' },
-		clips: { title: i18n.ts.clip, icon: 'ti ti-paperclip' },
-		favorites: { title: i18n.ts.favorites, icon: 'ti ti-star' },
-		gallery: { title: i18n.ts.gallery, icon: 'ti ti-photo' },
-		pages: { title: i18n.ts.pages, icon: 'ti ti-news' },
-		play: { title: 'AiScript Play', icon: 'ti ti-player-play' },
-		channels: { title: i18n.ts.channel, icon: 'ti ti-device-tv' },
-		bubbleGame: { title: i18n.ts.bubbleGame, icon: 'ti ti-circle' },
-		reversi: { title: i18n.ts._reversi.reversi, icon: 'ti ti-chess' },
-	});
-
 	const bridge: PakkiSettingsHostBridge = {
 		prefs: {
 			get: <T = unknown>(key: string): T => getAnyPref<T>(key),
@@ -214,7 +194,7 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 			setAccountOverride: (key: string, enabled: boolean) => {
 				setAccountOverride(key, enabled);
 			},
-			setSyncEnabled: async (key: string, enabled: boolean) => await setSyncEnabled(key, enabled),
+			setSyncEnabled: setPreferenceSyncEnabled,
 			openPerPrefMenu: (key: string, anchor: PakkiSettingsAnchor, isContextMenu = false) => {
 				const meta = getPrefMeta(key);
 				const hasAccount = getAccount() != null;
@@ -224,19 +204,22 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 						text: i18n.ts.default,
 						action: () => resetAnyPref(key),
 					},
-					...(hasAccount ? [{
+					...(hasAccount && !meta.isSyncEnabled ? [{
 						type: 'switch' as const,
+						closeOnChange: true,
 						icon: 'ti ti-user',
 						text: i18n.ts.overrideByAccount,
 						checked: meta.isAccountOverrided,
 						onChange: (next: boolean) => setAccountOverride(key, next),
-					}, {
+					}] : []),
+					...(hasAccount ? [{
 						type: 'switch' as const,
+						closeOnChange: true,
 						icon: 'ti ti-cloud-upload',
 						text: i18n.ts.syncBetweenDevices,
 						checked: meta.isSyncEnabled,
 						onChange: (next: boolean) => {
-							void setSyncEnabled(key, next);
+							void setPreferenceSyncEnabled(key, next);
 						},
 					}] : []),
 				];
@@ -390,16 +373,14 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 		isPakkiUi: true,
 		isSafeMode,
 		langs: langs.map(([code, name]) => [code ?? '', name ?? ''] as const),
-		get navbarItems() {
-			return getNavbarItemsMap();
-		},
 		loadSettingsSearchIndex: async () => buildSettingsSearchIndex(),
 		loadAdminSearchIndex: async () => buildAdminSearchIndex(),
 		suggestReload: () => {
 			suggestReload();
 		},
 		unisonReload: (path?: string) => {
-			if (path) window.location.href = path;
+			const safePath = path ? sanitizeSameOriginPath(path) : null;
+			if (safePath) window.location.href = safePath;
 			else window.location.reload();
 		},
 		signout: async () => {
@@ -521,14 +502,6 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 			delete next[lang];
 			setStoreVal('additionalUnicodeEmojiIndexes', next);
 		},
-		resetAllTips: () => {
-			resetAllTips();
-			void pakkiSuccess();
-		},
-		hideAllTips: () => {
-			hideAllTips();
-			void pakkiSuccess();
-		},
 		triggerTestNotification: () => {
 			emitGlobalEvent('clientNotification', {
 				id: `test-${Date.now()}`,
@@ -562,9 +535,11 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 			switchAccount: async (accountHost, id, needsSignin = false, username) => {
 				if (needsSignin) {
 					await pakkiOpenSigninDialog({
+						autoSet: false,
 						initialUsername: username ?? '',
 						onDone: async (res) => {
-							await saveStoredAccountEntry(accountHost, res as unknown as Misskey.entities.MeDetailed, res.i);
+							const me = await fetchAccountWithToken(res.i);
+							await saveStoredAccountEntry(instanceHost, me, res.i);
 							await loginWithToken(res.i);
 						},
 					});
@@ -580,8 +555,9 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 				await pakkiOpenSigninDialog({
 					autoSet: false,
 					onDone: async (res) => {
+						const me = await fetchAccountWithToken(res.i);
+						await saveStoredAccountEntry(instanceHost, me, res.i);
 						done = true;
-						await saveStoredAccountEntry(hostname, res as unknown as Misskey.entities.MeDetailed, res.i);
 					},
 				});
 				if (done) await pakkiSuccess();
@@ -668,9 +644,19 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 				const swr = await navigator.serviceWorker.ready;
 				const subscription = await swr.pushManager.getSubscription();
 				if (!subscription) return true;
-				await pakkiApi('sw/unregister', { endpoint: subscription.endpoint }).catch(() => {});
-				await subscription.unsubscribe().catch(() => {});
-				return true;
+				try {
+					const authKey = subscription.getKey('auth');
+					const p256dhKey = subscription.getKey('p256dh');
+					await pakkiApi('sw/unregister', {
+						endpoint: subscription.endpoint,
+						auth: authKey ? encodePushKey(authKey) : '',
+						publickey: p256dhKey ? encodePushKey(p256dhKey) : '',
+					});
+					const ok = await subscription.unsubscribe();
+					return Boolean(ok);
+				} catch {
+					return false;
+				}
 			},
 			updateSendReadMessage: async (next: boolean) => {
 				if (navigator.serviceWorker == null) return false;

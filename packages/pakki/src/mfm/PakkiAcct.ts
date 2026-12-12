@@ -27,7 +27,7 @@ export function PakkiAcct({
 	const unicodeHost = user.host ? toUnicodeHost(user.host) : '';
 	const hostStyle = user.host ? getInstanceDomainStyle(user.instance?.themeColor) : null;
 
-	return h('span', null,
+	return h('span', { 'data-pakki-profile-part': 'acct' },
 		h('span', null, `@${user.username}`),
 		interactiveHost && user.host
 			? h(PakkiInstanceMorphPopover, {

@@ -9,6 +9,7 @@ import { PakkiMfm } from '../mfm/PakkiMfm.js';
 import { cx, Fragment, h } from '../shell/h.js';
 import { PakkiAvatar } from '../ui/PakkiAvatar.js';
 import { PakkiLoading } from '../ui/PakkiLoading.js';
+import { capturePakkiNote } from '../ui/pakki-note-motion.js';
 import { PakkiCwButton } from './PakkiCwButton.js';
 import { PakkiMediaList } from './PakkiMediaList.js';
 import { PakkiNoteActionDrawer } from './PakkiNoteActionDrawer.js';
@@ -108,6 +109,10 @@ export function PakkiNoteBody({
 
 	const renderArticleNode = (floating: boolean) => h('article', {
 		ref: floating ? undefined : ctrl.articleElRef,
+		'data-pakki-reaction-origin': !floating && embeddedInThread ? 'true' : undefined,
+		'data-pakki-profile-note': ctrl.rawNote.id,
+		onClickCapture: floating || mock || !ctrl.isPakkiUi ? undefined : (ev: ReactMouseEvent<HTMLElement>) =>
+			capturePakkiNote(ev, ctrl.appearNote.id, Boolean(ctrl.noteCtx?.noteClickToOpen)),
 		'data-pakki-drawer-live-root': floating && embeddedInThread ? 'true' : undefined,
 		className: cx(
 			styles.article,
@@ -151,6 +156,7 @@ export function PakkiNoteBody({
 		h(PakkiNoteHeader, { note: ctrl.appearNote, mini: true, mock }),
 		h('div', {
 			className: cx(!mock && ctrl.noteCtx?.noteClickToOpen && styles.noteClickToOpen),
+			'data-pakki-note-body': '',
 			onClick: ctrl.handleNoteClickToOpen,
 		},
 		h('div', { style: { containerType: 'inline-size' } },
@@ -356,6 +362,7 @@ export function PakkiNoteBody({
 
 		return h('div', {
 			ref: floating ? undefined : ctrl.rootElRef,
+			'data-pakki-reaction-origin': !floating && !embeddedInThread ? 'true' : undefined,
 			tabIndex: floating ? undefined : 0,
 			'data-pakki-drawer-live-root': floating ? 'true' : undefined,
 			className: cx(

@@ -327,7 +327,16 @@ export function applyAutocompleteCompletion(
 
 	if (completion.type === 'user') {
 		const user = completion.value as Misskey.entities.User;
-		const atIndex = before.lastIndexOf('@');
+		const tokenStart = before.search(/[a-zA-Z0-9_@.-]+$/);
+		const mentionIndex = before.lastIndexOf('@');
+		const mentionIndexAlt = mentionIndex > 0 ? before.lastIndexOf('@', mentionIndex - 1) : -1;
+		const atIndex = (
+			tokenStart !== -1
+			&& mentionIndexAlt >= tokenStart
+			&& mentionIndexAlt !== mentionIndex - 1
+		)
+			? mentionIndexAlt
+			: mentionIndex;
 		const trimmedBefore = atIndex >= 0 ? before.substring(0, atIndex) : before;
 		const acct = user.host == null ? user.username : `${user.username}@${toAsciiHost(user.host)}`;
 		const nextText = `${trimmedBefore}@${acct} ${after}`;

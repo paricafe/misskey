@@ -161,7 +161,6 @@ function createSettingsBridge(): PakkiSettingsHostBridge {
 		isPakkiUi: true,
 		isSafeMode: false,
 		langs: [['en-US', 'English']],
-		navbarItems: {},
 		loadSettingsSearchIndex: async () => [],
 		loadAdminSearchIndex: async () => [
 			{ id: 'adminRuleItem', path: '/admin/moderation', label: 'Server rules', keywords: ['rules'], parentId: undefined },
@@ -178,8 +177,6 @@ function createSettingsBridge(): PakkiSettingsHostBridge {
 		storagePersistence: { supported: false, getPersisted: vi.fn(async () => false), enable: vi.fn(async () => false), skip: vi.fn() },
 		downloadEmojiIndex: vi.fn(async () => {}),
 		removeEmojiIndex: vi.fn(async () => {}),
-		resetAllTips: vi.fn(),
-		hideAllTips: vi.fn(),
 		triggerTestNotification: vi.fn(),
 		accounts: { listStored: async () => [], switchAccount: async () => {}, removeAccount: async () => {}, addExisting: async () => {}, createNew: async () => {} },
 		pushNotification: { getStatus: async () => ({ supported: false, permission: 'denied', registered: false, sendReadMessage: false, endpoint: null }), subscribe: async () => false, unsubscribe: async () => false, updateSendReadMessage: async () => true },
@@ -206,6 +203,7 @@ afterEach(async () => {
 	});
 	clearPakkiOverlaysForTest();
 	resetPakkiApiRuntime();
+	vi.restoreAllMocks();
 	container.remove();
 });
 
@@ -217,7 +215,12 @@ async function flush(): Promise<void> {
 }
 
 describe('Pakki Batch 5B.0 Admin Foundation', () => {
-	it('renders PakkiAdminShell, warnings, redirects /admin -> /admin/overview on desktop, and opens lookup menu', async () => {
+	it.each([
+		{ viewport: 'desktop', width: 960, split: 'wide-full' },
+		{ viewport: 'desktop', width: 576, split: 'narrow' },
+		{ viewport: 'mobile', width: 620, split: 'narrow' },
+	] as const)('keeps admin warnings and lookup accessible and only redirects in wide mode ($viewport, $width px)', async ({ viewport, width, split }) => {
+		vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, width, 800));
 		const request = vi.fn(async (endpoint: string) => {
 			if (endpoint === 'meta') {
 				return {
@@ -242,7 +245,7 @@ describe('Pakki Batch 5B.0 Admin Foundation', () => {
 		});
 
 		const navigate = vi.fn();
-		const bridge = createBridge(createSnapshot({ fullPath: '/admin' }), { navigate });
+		const bridge = createBridge(createSnapshot({ fullPath: '/admin', viewport }), { navigate });
 		const settings = createSettingsBridge();
 
 		await act(async () => {
@@ -259,8 +262,9 @@ describe('Pakki Batch 5B.0 Admin Foundation', () => {
 		});
 		await flush();
 
-		expect(navigate).toHaveBeenCalledWith('/admin/overview');
-		expect(container.querySelector('[data-pakki-admin-shell="true"]')).not.toBeNull();
+		expect(container.querySelector('[data-pakki-admin-shell="true"]')?.getAttribute('data-pakki-split-mode')).toBe(split);
+		if (split === 'narrow') expect(navigate).not.toHaveBeenCalled();
+		else expect(navigate).toHaveBeenCalledWith('/admin/overview');
 		expect(container.textContent).toContain(pakkiI18n.ts.thereIsUnresolvedAbuseReportWarning);
 		expect(container.textContent).toContain(pakkiI18n.ts.pendingUserApprovals);
 		expect(container.querySelector('a[href="/admin/ads"]')).toBeNull();

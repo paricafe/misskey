@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { createMockDriveFile } from './drive-file-fixture.js';
 import { act, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +15,7 @@ import { h } from '../src/shell/h.js';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
 import { pakkiStorage } from '../src/core/storage.js';
+import { defaultPakkiDriveLaunchers } from '../src/drive/drive-launchers.js';
 import {
 	resetPakkiEmojiPickerRuntimeForTest,
 	resetPakkiEmojiPickersForTest,
@@ -116,28 +118,6 @@ function createMockUser(overrides: Partial<Misskey.entities.UserDetailed> = {}):
 		withReplies: false,
 		...overrides,
 	} as Misskey.entities.UserDetailed;
-}
-
-function createMockDriveFile(overrides: Partial<Misskey.entities.DriveFile> = {}): Misskey.entities.DriveFile {
-	return {
-		id: 'file-1',
-		createdAt: '2025-01-01T00:00:00.000Z',
-		name: 'image.png',
-		type: 'image/png',
-		md5: 'deadbeef',
-		size: 1234,
-		isSensitive: false,
-		blurhash: null,
-		properties: { width: 100, height: 100 },
-		url: 'https://example.com/image.png',
-		thumbnailUrl: 'https://example.com/image-thumb.png',
-		comment: null,
-		folderId: null,
-		folder: null,
-		userId: 'user-self',
-		user: null,
-		...overrides,
-	};
 }
 
 function createMockNote(overrides: Partial<Misskey.entities.Note> = {}): Misskey.entities.Note {
@@ -527,6 +507,34 @@ describe('Pakki Composer suite', () => {
 	});
 
 	describe('PakkiVisibilityPicker', () => {
+		it('limits the anchored visibility picker to a short mobile viewport and selects the last option', async () => {
+			vi.useFakeTimers();
+			const width = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(640);
+			const height = vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(240);
+			const anchor = hostContainer.appendChild(window.document.createElement('button'));
+			const onChangeVisibility = vi.fn();
+			try {
+				act(() => root.render(h(PakkiVisibilityPicker, {
+					anchorElement: anchor,
+					currentVisibility: 'public',
+					showLocalOnly: true,
+					onChangeVisibility,
+				})));
+				const options = window.document.querySelector('[data-pakki-modal-type="popup"] [role="radiogroup"]')!;
+				const maxHeight = parseFloat(options.parentElement!.style.maxHeight);
+				expect(maxHeight).toBeGreaterThan(0);
+				expect(maxHeight).toBeLessThanOrEqual(window.innerHeight);
+				act(() => options.querySelector<HTMLButtonElement>('[data-visibility="specified"]')!.click());
+				expect(onChangeVisibility).toHaveBeenCalledWith('specified');
+				await flushTimers();
+				await flushTimers();
+				expect(options.isConnected).toBe(false);
+			} finally {
+				width.mockRestore();
+				height.mockRestore();
+			}
+		});
+
 		it('switches visibility options, respects disabled restrictions, and confirms localOnly federation warning', async () => {
 			vi.useFakeTimers();
 			const onChangeVisibility = vi.fn();
@@ -740,6 +748,24 @@ describe('Pakki Composer suite', () => {
 				value: 'speed=2s',
 			});
 			expect(completedParam.text).toBe('$[spin.speed=2s');
+
+			const completedRemoteWithHostQuery = applyAutocompleteCompletion('hi @alice@exam', 14, {
+				type: 'user',
+				value: createMockUser({ username: 'alice', host: 'example.com' }) as unknown as Misskey.entities.User,
+			});
+			expect(completedRemoteWithHostQuery).toEqual({
+				text: 'hi @alice@example.com ',
+				caret: 22,
+			});
+
+			const completedRemoteAfterMention = applyAutocompleteCompletion('@bob hi @alice@exam', 19, {
+				type: 'user',
+				value: createMockUser({ username: 'alice', host: 'example.com' }) as unknown as Misskey.entities.User,
+			});
+			expect(completedRemoteAfterMention).toEqual({
+				text: '@bob hi @alice@example.com ',
+				caret: 27,
+			});
 		});
 
 		it('navigates items with keyboard, ignores IME composition, and replaces selection on textarea & EmojiEditor', async () => {
@@ -922,6 +948,41 @@ describe('Pakki Composer suite', () => {
 			});
 			expect(onImeTextLengthChange).toHaveBeenLastCalledWith(0);
 			expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining(':blobcat:'));
+		});
+
+		it('preserves pending caret position on focused value update during reconciliation', async () => {
+			const editorRef = createRef<PakkiPostFormEmojiEditorHandle>();
+			const onChange = vi.fn();
+
+			await act(async () => {
+				root.render(h(PakkiPostFormEmojiEditor, {
+					ref: editorRef,
+					value: 'hi @alice@exam',
+					dataTestId: 'emoji-editor-caret',
+					onChange,
+				}));
+			});
+
+			const el = hostContainer.querySelector('[data-testid="emoji-editor-caret"]') as HTMLDivElement;
+			el.focus();
+			expect(window.document.activeElement).toBe(el);
+
+			act(() => {
+				editorRef.current?.setSelectionRange(22, 22);
+			});
+
+			await act(async () => {
+				root.render(h(PakkiPostFormEmojiEditor, {
+					ref: editorRef,
+					value: 'hi @alice@example.com ',
+					dataTestId: 'emoji-editor-caret',
+					onChange,
+				}));
+			});
+
+			expect(editorRef.current?.value).toBe('hi @alice@example.com ');
+			expect(editorRef.current?.selectionStart).toBe(22);
+			expect(editorRef.current?.selectionEnd).toBe(22);
 		});
 	});
 
@@ -1191,6 +1252,20 @@ describe('Pakki Composer suite', () => {
 			expect(onPosted).toHaveBeenCalledTimes(1);
 		});
 
+		it('attaches each uploaded file only once when scheduling a post', async () => {
+			await act(async () => { form.setScheduledAt(Date.now() + 86400000); });
+			const uploaded = createMockDriveFile({ id: 'same-file' });
+			vi.spyOn(form.uploader, 'getItems').mockReturnValue([
+				createMockUploadItem({ id: 'first', uploading: false, uploaded }),
+				createMockUploadItem({ id: 'second', uploading: false, uploaded }),
+			]);
+			await act(async () => { await form.post(); });
+			expect(apiMock).toHaveBeenCalledWith('notes/drafts/create', expect.objectContaining({
+				isActuallyScheduled: true,
+				fileIds: ['same-file'],
+			}), undefined);
+		});
+
 		it('detaches a restored schedule before the next post', async () => {
 			await act(async () => { await form.openAccountMenu(); });
 			await act(async () => { restore({ id: 'D', visibility: 'public', text: 'scheduled content' } as Misskey.entities.NoteDraft); });
@@ -1206,6 +1281,66 @@ describe('Pakki Composer suite', () => {
 	});
 
 	describe('PakkiPostForm, PakkiPostFormDialog & pakkiPost', () => {
+		it('shares one attachment menu and keeps preview on the toolbar without changing draft visibility', async () => {
+			vi.useFakeTimers();
+			await act(async () => {
+				root.render(h(PakkiPostForm, { initialText: 'Private draft', initialVisibility: 'followers' }));
+			});
+			const attachButtons = hostContainer.querySelectorAll<HTMLButtonElement>('button[aria-label="Attach file"]');
+			expect(attachButtons).toHaveLength(1);
+			await act(async () => { clickElement(attachButtons[0]!); });
+			await flushTimers();
+			expect(findButtonByText(window.document.body, 'From Drive')).not.toBeNull();
+			const openFilePicker = vi.spyOn(defaultPakkiDriveLaunchers, 'chooseFileFromPc').mockResolvedValue([]);
+			try {
+				act(() => { clickElement(findButtonByText(window.document.body, 'Upload')!); });
+				expect(openFilePicker).toHaveBeenCalledWith({ multiple: true });
+			} finally {
+				openFilePicker.mockRestore();
+			}
+			await flushTimers();
+			const preview = hostContainer.querySelector<HTMLButtonElement>('[data-testid="post-form-preview-toggle"]')!;
+			await act(async () => { clickElement(preview); });
+			expect(preview.getAttribute('aria-pressed')).toBe('true');
+			expect(pakkiStorage.getJson('postForm:showPreview')).toBe(true);
+			expect(hostContainer.querySelector('[data-pakki-note-preview]')?.textContent).toContain('Private draft');
+			await act(async () => { clickElement(hostContainer.querySelector('[data-testid="post-form-more"]')!); });
+			await flushTimers();
+			expect(findButtonByText(window.document.body, /^Preview$/)).toBeNull();
+			await act(async () => { clickElement(findButtonByText(window.document.body, 'Save to drafts')!); });
+			await flushTimers();
+			expect(apiMock).toHaveBeenCalledWith('notes/drafts/create', expect.objectContaining({
+				text: 'Private draft', visibility: 'followers',
+			}), undefined);
+		});
+
+		it('round-trips the inline draft and selection, keeping recipients, poll, CW and file metadata', async () => {
+			const form = createRef<PakkiPostFormHandle>();
+			const onReturn = vi.fn();
+			const draft = {
+				text: 'Coffee or tea?', cw: 'Drinks', useCw: true,
+				visibility: 'specified' as const, localOnly: false,
+				files: [createMockDriveFile()], visibleUsers: [createMockUser({ id: 'reader' })],
+				poll: { choices: ['Coffee', 'Tea'], multiple: true, expiredAfter: 3600000, expiresAt: null },
+				reactionAcceptance: 'likeOnly' as const, quoteId: null, scheduledAt: null, postAccount: null,
+				replyTargetNote: null, renoteTargetNote: null, targetChannel: null, serverDraftId: null,
+				withHashtags: false, hashtags: '',
+			};
+			await act(async () => {
+				root.render(h(PakkiPostFormProvider, { value: {} }, h(PakkiPostForm, {
+					ref: form,
+					quickCompose: { anchor: hostContainer, draft, selection: { start: 2, end: 6 }, onReturn, onPosted: vi.fn() },
+				})));
+			});
+			const editor = hostContainer.querySelector<HTMLTextAreaElement>('[data-testid="post-form-text"]')!;
+			expect([editor.selectionStart, editor.selectionEnd]).toEqual([2, 6]);
+			expect(hostContainer.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe('1');
+			await act(async () => { setNativeInputValue(editor, 'Tea or coffee?'); });
+			editor.setSelectionRange(0, 3);
+			form.current!.returnToQuickComposer();
+			expect(onReturn).toHaveBeenCalledWith({ ...draft, text: 'Tea or coffee?' }, { start: 0, end: 3 });
+		});
+
 		it('submits notes via click and Ctrl+Enter, supports CW toggle and poll inclusion', async () => {
 			vi.useFakeTimers();
 			const onPosted = vi.fn();
@@ -1432,6 +1567,253 @@ describe('Pakki Composer suite', () => {
 				undefined,
 			);
 			expect(handle).not.toBeNull();
+		});
+
+		it('uploads pending items via live getItems() and attaches fileIds on the very first submit', async () => {
+			vi.useFakeTimers();
+			const uploadedFile = createMockDriveFile({ id: 'uploaded-first-click' });
+			const liveItems: PakkiUploadItem[] = [createMockUploadItem({ uploading: false, uploaded: null })];
+			const uploadSpy = vi.fn(async () => {
+				liveItems[0] = { ...liveItems[0]!, uploading: false, uploaded: uploadedFile };
+			});
+			const uploader: PakkiUploaderController = {
+				...createMockUploader(liveItems),
+				getItems: () => liveItems,
+				upload: uploadSpy,
+			};
+
+			await act(async () => {
+				root.render(h(PakkiPostFormProvider, { value: { createUploader: () => uploader } },
+					h(PakkiPostForm),
+				));
+			});
+			await flushTimers();
+
+			await act(async () => {
+				clickElement(hostContainer.querySelector('[data-testid="post-form-submit"]')!);
+			});
+			await flushTimers();
+
+			expect(uploadSpy).toHaveBeenCalledTimes(1);
+			expect(apiMock).toHaveBeenCalledWith(
+				'notes/create',
+				expect.objectContaining({ fileIds: ['uploaded-first-click'] }),
+				undefined,
+			);
+		});
+
+		it('forwards selected postAccount.token to notes/create', async () => {
+			vi.useFakeTimers();
+			const tokenCalls: Array<{ endpoint: string; tokenOverride?: string | null }> = [];
+			setPakkiApiRuntime({
+				request: (async (endpoint, params, signal, tokenOverride) => {
+					tokenCalls.push({ endpoint, tokenOverride });
+					return await apiMock(endpoint, params, signal);
+				}) as PakkiApiRuntime['request'],
+				requestGet: ((endpoint, params, signal) => apiMock(endpoint, params, signal)) as PakkiApiRuntime['requestGet'],
+				connectChannel: () => ({ on: () => {}, off: () => {}, send: () => {}, dispose: () => {} }),
+				subscribeNote: () => () => {},
+			});
+
+			const mainUser = createMockUser({ id: 'u-main', username: 'alice', name: 'Alice' });
+			const altAccount = {
+				...createMockUser({ id: 'u-alt', username: 'altacct', name: 'Alt Account' }),
+				token: 'alt-secret-tok',
+			} as unknown as Misskey.entities.UserDetailed & { token?: string };
+
+			await act(async () => {
+				root.render(h('div', null,
+					h(PakkiOverlayHost),
+					h(PakkiPostFormProvider, {
+						value: {
+							currentUser: mainUser,
+							accounts: [mainUser as unknown as Misskey.entities.UserDetailed, altAccount],
+						},
+					}, h(PakkiPostForm)),
+				));
+			});
+			await flushTimers();
+
+			const accountBtn = hostContainer.querySelector('header button img')?.closest('button');
+			expect(accountBtn).not.toBeNull();
+			await act(async () => {
+				clickElement(accountBtn!);
+			});
+			await flushTimers();
+
+			const altItem = findButtonByText(window.document.body, 'Alt Account')
+				?? findButtonByText(window.document.body, 'altacct');
+			expect(altItem).not.toBeNull();
+			await act(async () => {
+				clickElement(altItem!);
+			});
+			await flushTimers();
+
+			await act(async () => {
+				setNativeInputValue(
+					hostContainer.querySelector('[data-testid="post-form-text"]') as HTMLTextAreaElement,
+					'Posting from alt account',
+				);
+			});
+			await act(async () => {
+				clickElement(hostContainer.querySelector('[data-testid="post-form-submit"]')!);
+			});
+			await flushTimers();
+
+			const createCall = tokenCalls.find((c) => c.endpoint === 'notes/create');
+			expect(createCall).toEqual({ endpoint: 'notes/create', tokenOverride: 'alt-secret-tok' });
+		});
+
+		it('locks post submission against rapid double clicks before state re-renders', async () => {
+			vi.useFakeTimers();
+			let resolveCreate!: (val: unknown) => void;
+			const baseImpl = apiMock.getMockImplementation()!;
+			apiMock.mockImplementation(async (endpoint, params, signal) => {
+				if (endpoint === 'notes/create') {
+					return await new Promise((resolve) => {
+						resolveCreate = resolve;
+					});
+				}
+				return await baseImpl(endpoint, params, signal);
+			});
+
+			await act(async () => {
+				root.render(h(PakkiPostFormProvider, { value: {} },
+					h(PakkiPostForm, { initialText: 'Double submit lock test' }),
+				));
+			});
+			await flushTimers();
+
+			const submitBtn = hostContainer.querySelector('[data-testid="post-form-submit"]') as HTMLButtonElement;
+			await act(async () => {
+				clickElement(submitBtn);
+				clickElement(submitBtn);
+			});
+
+			const createCalls = apiMock.mock.calls.filter(([ep]) => ep === 'notes/create');
+			expect(createCalls).toHaveLength(1);
+
+			resolveCreate({ createdNote: createMockNote({ id: 'created-lock' }) });
+			await flushTimers();
+		});
+
+		it('preserves saved local draft on contextual open and resets hashtag/channel on restoreServerDraft', async () => {
+			vi.useFakeTimers();
+			pakkiStorage.setJson('drafts', {
+				note: {
+					updatedAt: '2026-01-01T00:00:00.000Z',
+					data: {
+						text: 'Precious saved draft',
+						useCw: false,
+						cw: null,
+						visibility: 'public',
+						localOnly: false,
+						files: [],
+						poll: null,
+						quoteId: null,
+						reactionAcceptance: null,
+						scheduledAt: null,
+					},
+				},
+			});
+
+			await act(async () => {
+				root.render(h(PakkiPostFormProvider, { value: {} },
+					h(PakkiPostForm, { mention: createMockUser({ id: 'u-m', username: 'bob' }) }),
+				));
+			});
+			await flushTimers(450);
+			await act(async () => {
+				root.render(null);
+			});
+
+			const preserved = pakkiStorage.getJson<Record<string, { data: { text: string } }>>('drafts');
+			expect(preserved?.note?.data.text).toBe('Precious saved draft');
+
+			pakkiStorage.setJson('postFormWithHashtags', true);
+			pakkiStorage.setJson('postFormHashtags', 'oldtag');
+			const baseImpl = apiMock.getMockImplementation()!;
+			apiMock.mockImplementation(async (endpoint, params, signal) => {
+				if (endpoint === 'notes/drafts/list') {
+					return [{
+						id: 'srv-draft-1',
+						text: 'Restored plain draft',
+						cw: null,
+						visibility: 'public',
+						localOnly: false,
+						hashtag: '',
+						files: [],
+						poll: null,
+						visibleUserIds: [],
+						renoteId: null,
+						renote: null,
+						replyId: null,
+						reply: null,
+						reactionAcceptance: null,
+						scheduledAt: null,
+						channelId: null,
+						channel: null,
+						userId: 'u1',
+						createdAt: '2026-01-01T00:00:00.000Z',
+					}];
+				}
+				return await baseImpl(endpoint, params, signal);
+			});
+
+			await act(async () => {
+				root.render(h('div', null,
+					h(PakkiOverlayHost),
+					h(PakkiPostFormProvider, {
+						value: {
+							currentUser: createMockUser({ id: 'u1', username: 'alice' }),
+						},
+					}, h(PakkiPostForm, {
+						channel: {
+							id: 'ch-1',
+							name: 'General',
+							color: '#86b300',
+							isSensitive: false,
+							allowRenoteToExternal: true,
+							userId: 'u1',
+						},
+					})),
+				));
+			});
+			await flushTimers();
+
+			expect(hostContainer.querySelector('[data-testid="post-form-hashtags"]')).not.toBeNull();
+			const accountBtn = hostContainer.querySelector('header button img')?.closest('button');
+			expect(accountBtn).not.toBeNull();
+			await act(async () => {
+				clickElement(accountBtn!);
+			});
+			await flushTimers();
+
+			const draftsMenuItem = findButtonByText(window.document.body, 'Drafts');
+			expect(draftsMenuItem).not.toBeNull();
+			await act(async () => {
+				clickElement(draftsMenuItem!);
+			});
+			await flushTimers();
+
+			const restoreBtn = findButtonByText(window.document.body, 'Restore');
+			expect(restoreBtn).not.toBeNull();
+			await act(async () => {
+				clickElement(restoreBtn!);
+			});
+			await flushTimers();
+
+			expect(hostContainer.querySelector('[data-testid="post-form-hashtags"]')).toBeNull();
+			await act(async () => {
+				clickElement(hostContainer.querySelector('[data-testid="post-form-submit"]')!);
+			});
+			await flushTimers();
+
+			const createCall = apiMock.mock.calls.find(([ep]) => ep === 'notes/create');
+			expect(createCall?.[1]).toEqual(expect.objectContaining({
+				text: 'Restored plain draft',
+				channelId: undefined,
+			}));
 		});
 	});
 });

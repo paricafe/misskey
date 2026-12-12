@@ -186,7 +186,6 @@ function createSettingsBridge(): PakkiSettingsHostBridge {
 		isPakkiUi: true,
 		isSafeMode: false,
 		langs: [['en-US', 'English']],
-		navbarItems: {},
 		loadSettingsSearchIndex: async () => [],
 		loadAdminSearchIndex: async () => [],
 		suggestReload: vi.fn(),
@@ -201,8 +200,6 @@ function createSettingsBridge(): PakkiSettingsHostBridge {
 		storagePersistence: { supported: false, getPersisted: vi.fn(async () => false), enable: vi.fn(async () => false), skip: vi.fn() },
 		downloadEmojiIndex: vi.fn(async () => {}),
 		removeEmojiIndex: vi.fn(async () => {}),
-		resetAllTips: vi.fn(),
-		hideAllTips: vi.fn(),
 		triggerTestNotification: vi.fn(),
 		accounts: { listStored: async () => [], switchAccount: async () => {}, removeAccount: async () => {}, addExisting: async () => {}, createNew: async () => {} },
 		pushNotification: { getStatus: async () => ({ supported: false, permission: 'denied', registered: false, sendReadMessage: false, endpoint: null }), subscribe: async () => false, unsubscribe: async () => false, updateSendReadMessage: async () => true },
@@ -749,6 +746,16 @@ describe('Pakki Batch 5B.3 Admin Content Pages', () => {
 
 		expect(localListCount).toBe(1);
 		expect(container.textContent).toContain('v2_smile');
+
+		const thumbnail = container.querySelector<HTMLImageElement>('[data-pakki-data-grid] td button img')!;
+		const measureButton = vi.spyOn(thumbnail.closest('button')!, 'getBoundingClientRect');
+		await act(async () => { thumbnail.click(); });
+		expect(measureButton).toHaveBeenCalled();
+		measureButton.mockRestore();
+		const fileMenu = window.document.querySelector('[data-pakki-modal-type="popup"]')!;
+		expect(fileMenu.textContent).toContain(pakkiI18n.ts.fromDrive);
+		await act(async () => { fileMenu.querySelector<HTMLElement>('[data-testid="bg"]')!.click(); });
+		await flush();
 
 		// 1. Open Search dialog and set sensitive='false' + localOnly='false' -> must send boolean false, NOT true!
 		await act(async () => {

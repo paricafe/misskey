@@ -3,11 +3,12 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { lerp, remapProgress } from '../core/pakki-motion.js';
+import { handleExternalLinkClick } from '../overlays/PakkiExternalLink.js';
 import { cx, Fragment, h } from '../shell/h.js';
 import {
 	fetchRemoteInstanceCached,
@@ -237,8 +238,7 @@ export function PakkiInstanceMorphPopover({
 		}
 
 		const p = Math.max(0, Math.min(1, progress));
-		const surfaceOp = remapProgress(p, 0.03, 0.36);
-		const handoffIn = 1;
+		const surfaceOp = remapProgress(p, 0, 0.48);
 		if (pop) {
 			pop.style.opacity = '1';
 			pop.style.setProperty('--morph-surface', surfaceOp.toFixed(3));
@@ -260,9 +260,9 @@ export function PakkiInstanceMorphPopover({
 			const atCy = lerp(atStartCy, heroEndCy, p) - contentBox.top;
 
 			if (atGhost) {
-				const atFadeOut = 1 - remapProgress(p, 0.14, 0.54);
+				const atFadeOut = 1 - remapProgress(p, 0.04, 0.38);
 				const atGrow = lerp(1, Math.min(2.3, (plan.heroLink.height * 0.44) / Math.max(1, plan.triggerAt.height)), p);
-				atGhost.style.opacity = (baseTriggerOpacity * handoffIn * atFadeOut).toFixed(3);
+				atGhost.style.opacity = (baseTriggerOpacity * atFadeOut).toFixed(3);
 				atGhost.style.transform = `translate3d(${(atCx - plan.triggerAt.width / 2).toFixed(2)}px, ${(atCy - plan.triggerAt.height / 2).toFixed(2)}px, 0) scale(${atGrow.toFixed(4)})`;
 			}
 
@@ -277,7 +277,7 @@ export function PakkiInstanceMorphPopover({
 					progress: p,
 				});
 				const heroScale = Math.max(0.2, heroTf.scale);
-				hero.style.opacity = remapProgress(p, 0.12, 0.68).toFixed(3);
+				hero.style.opacity = remapProgress(p, 0.2, 0.64).toFixed(3);
 				hero.style.transform = `translate3d(${heroTf.tx.toFixed(2)}px, ${heroTf.ty.toFixed(2)}px, 0) scale(${heroScale.toFixed(4)})`;
 			}
 
@@ -287,12 +287,11 @@ export function PakkiInstanceMorphPopover({
 			const nameEndCy = targetBox.top + plan.nameText.y + plan.nameText.height / 2;
 
 			if (hostGhost) {
-				const hostFadeOut = 1 - remapProgress(p, 0.14, 0.56);
-				const hostScale = lerp(1, plan.nameText.height / Math.max(1, plan.triggerHost.height), p);
+				const hostFadeOut = 1 - remapProgress(p, 0.08, 0.44);
 				const hx = lerp(hostStartLeft, nameEndLeft, p) - contentBox.left;
 				const hy = lerp(hostStartCy, nameEndCy, p) - contentBox.top - plan.triggerHost.height / 2;
-				hostGhost.style.opacity = (baseTriggerOpacity * handoffIn * hostFadeOut).toFixed(3);
-				hostGhost.style.transform = `translate3d(${hx.toFixed(2)}px, ${hy.toFixed(2)}px, 0) scale(${hostScale.toFixed(4)})`;
+				hostGhost.style.opacity = (baseTriggerOpacity * hostFadeOut).toFixed(3);
+				hostGhost.style.transform = `translate3d(${hx.toFixed(2)}px, ${hy.toFixed(2)}px, 0)`;
 			}
 
 			if (nameNode) {
@@ -305,25 +304,21 @@ export function PakkiInstanceMorphPopover({
 					targetBox,
 					progress: p,
 				});
-				nameNode.style.opacity = remapProgress(p, 0.18, 0.72).toFixed(3);
+				nameNode.style.opacity = remapProgress(p, 0.4, 0.77).toFixed(3);
 				nameNode.style.transform = `translate3d(${nameTf.tx.toFixed(2)}px, ${nameTf.ty.toFixed(2)}px, 0) scale(${nameTf.scale.toFixed(4)})`;
 			}
 		}
 
-		const secondaryIn = remapProgress(p, 0.28, 0.9);
-		const secShiftY = lerp(6, 0, secondaryIn);
-		if (extNode) {
-			extNode.style.opacity = secondaryIn.toFixed(3);
-			extNode.style.transform = `translate3d(${lerp(-4, 0, secondaryIn).toFixed(2)}px, 0, 0)`;
-		}
+		const secondaryIn = remapProgress(p, 0.5, 0.88);
+		if (extNode) extNode.style.opacity = secondaryIn.toFixed(3);
 		if (softNode) {
 			softNode.style.opacity = secondaryIn.toFixed(3);
-			softNode.style.transform = `translate3d(0, ${secShiftY.toFixed(2)}px, 0)`;
+			softNode.style.transform = `translate3d(${lerp(-6, 0, secondaryIn).toFixed(2)}px, 0, 0)`;
 		}
 		if (infoNode) {
-			const infoIn = remapProgress(p, 0.36, 0.94);
+			const infoIn = remapProgress(p, 0.62, 0.96);
 			infoNode.style.opacity = infoIn.toFixed(3);
-			infoNode.style.transform = `translate3d(0, ${lerp(8, 0, infoIn).toFixed(2)}px, 0)`;
+			infoNode.style.transform = `translate3d(${lerp(-6, 0, infoIn).toFixed(2)}px, 0, 0)`;
 		}
 	}, []);
 
@@ -334,7 +329,6 @@ export function PakkiInstanceMorphPopover({
 		portalHost,
 		open,
 		closeImmediate,
-		recomputeSize,
 	} = useMorphPopover({
 		anchorEl: anchorElRef,
 		popoverEl: popoverElRef,
@@ -342,25 +336,17 @@ export function PakkiInstanceMorphPopover({
 		clipEl: clipElRef,
 		borderEl: borderElRef,
 		innerEl: innerElRef,
-		minWidth: 264,
-		maxWidth: 356,
+		// Reserve the remote card before the first response, including on a cache miss.
+		minWidth: isLocal ? 264 : 332,
+		maxWidth: isLocal ? 356 : 332,
 		maxHeight: 220,
 		viewportPadding: 8,
-		startRadiusPx: 10,
-		borderRadiusPx: 24,
-		getTriggerBaseOpacity: () => (mutedRef.current ? 0.5 : 1),
+		startRadiusPx: 0,
 		onBeforeMeasure: syncLogoSize,
 		onAfterMeasure: capturePlan,
 		onBeforeCollapse: capturePlan,
 		onFrame: applyMorphFrame,
 	});
-
-	useLayoutEffect(() => {
-		if (!isOpen || !loadedInstance) return;
-		if (phase === 'open' || phase === 'opening') {
-			recomputeSize();
-		}
-	}, [isOpen, loadedInstance, phase, recomputeSize]);
 
 	const activeHostRef = useRef(host);
 	activeHostRef.current = host;
@@ -378,10 +364,9 @@ export function PakkiInstanceMorphPopover({
 			setLoading(false);
 			if (hostSnapshot === activeHostRef.current && res) {
 				setLoadedInstance(res);
-				recomputeSize();
 			}
 		}
-	}, [fetchRemoteInstance, host, isLocal, isOpen, loadedInstance, mfmCtx?.fetchRemoteInstance, open, phase, recomputeSize]);
+	}, [fetchRemoteInstance, host, isLocal, isOpen, loadedInstance, mfmCtx?.fetchRemoteInstance, open, phase]);
 
 	const handleInternalNav = useCallback((ev: ReactMouseEvent<HTMLAnchorElement>, path: string) => {
 		ev.stopPropagation();
@@ -397,6 +382,11 @@ export function PakkiInstanceMorphPopover({
 		}
 		closeImmediate();
 	}, [closeImmediate, navigate, onNavigate]);
+
+	const handleRemoteNav = useCallback((ev: ReactMouseEvent<HTMLAnchorElement>) => {
+		handleExternalLinkClick(ev);
+		closeImmediate();
+	}, [closeImmediate]);
 
 	const popoverInlineStyle = { zIndex } as CSSProperties;
 
@@ -423,7 +413,7 @@ export function PakkiInstanceMorphPopover({
 	);
 
 	const nameChildren = [
-		h('span', { key: 'name', ref: nameTextElRef, className: styles.nameText, style: instanceNameStyle ?? undefined }, summary.name),
+		h('span', { key: 'name', title: summary.name, ref: nameTextElRef, className: styles.nameText, style: instanceNameStyle ?? undefined }, summary.name),
 		h('span', { key: 'ext', ref: externalIconElRef, className: styles.externalIconWrap },
 			h('i', { className: cx('ti ti-arrow-up-right', styles.externalIcon) }),
 		),
@@ -461,7 +451,7 @@ export function PakkiInstanceMorphPopover({
 						rel: 'noopener noreferrer',
 						className: styles.heroLink,
 						'data-instance-morph-logo-link': 'true',
-						onClick: () => closeImmediate(),
+						onClick: handleRemoteNav,
 					}, heroInner),
 				h('div', { ref: bodyRowsElRef, className: styles.bodyRows, 'data-instance-morph-rows': 'true' },
 					isLocal
@@ -477,7 +467,7 @@ export function PakkiInstanceMorphPopover({
 							rel: 'noopener noreferrer',
 							className: styles.nameLink,
 							'data-instance-morph-name': 'true',
-							onClick: () => closeImmediate(),
+							onClick: handleRemoteNav,
 						}, nameChildren),
 					h('div', { ref: softwareRowElRef, className: styles.softwareRow, 'data-instance-morph-software': 'true' },
 						softwareLineText,

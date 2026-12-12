@@ -9,6 +9,7 @@ import { pakkiApi } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { pakkiAlert } from '../../overlays/PakkiOverlayHost.js';
+import { PakkiSystemIcon } from '../../overlays/PakkiSystemIcon.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiFolder } from '../../ui/PakkiFolder.js';
@@ -452,20 +453,20 @@ export function PakkiSignupFlow({
 		if (usernameState === 'wait') {
 			statusNode = h('span', { className: styles.statusWait }, h(PakkiLoading, { inline: true, em: true }), ' ', pakkiI18n.ts.checking);
 		} else if (usernameState === 'ok') {
-			statusNode = h('span', { className: styles.statusSuccess }, h('i', { className: 'ti ti-check ti-fw', 'aria-hidden': true }), ' ', pakkiI18n.ts.available);
+			statusNode = h('span', { className: styles.statusSuccess }, h(PakkiSystemIcon, { type: 'success', inline: true }), ' ', pakkiI18n.ts.available);
 		} else if (usernameState === 'unavailable') {
-			statusNode = h('span', { className: styles.statusError }, h('i', { className: 'ti ti-alert-triangle ti-fw', 'aria-hidden': true }), ' ', pakkiI18n.ts.unavailable);
+			statusNode = h('span', { className: styles.statusError }, h(PakkiSystemIcon, { type: 'error', inline: true }), ' ', pakkiI18n.ts.unavailable);
 		} else if (usernameState === 'error') {
-			statusNode = h('span', { className: styles.statusError }, h('i', { className: 'ti ti-alert-triangle ti-fw', 'aria-hidden': true }), ' ', pakkiI18n.ts.error);
+			statusNode = h('span', { className: styles.statusError }, h(PakkiSystemIcon, { type: 'error', inline: true }), ' ', pakkiI18n.ts.error);
 		} else if (usernameState === 'invalid-format') {
-			statusNode = h('span', { className: styles.statusError }, h('i', { className: 'ti ti-alert-triangle ti-fw', 'aria-hidden': true }), ' ', pakkiI18n.ts.usernameInvalidFormat);
+			statusNode = h('span', { className: styles.statusError }, h(PakkiSystemIcon, { type: 'error', inline: true }), ' ', pakkiI18n.ts.usernameInvalidFormat);
 		} else if (usernameState === 'min-range') {
-			statusNode = h('span', { className: styles.statusError }, h('i', { className: 'ti ti-alert-triangle ti-fw', 'aria-hidden': true }), ' ', pakkiI18n.ts.tooShort);
+			statusNode = h('span', { className: styles.statusError }, h(PakkiSystemIcon, { type: 'error', inline: true }), ' ', pakkiI18n.ts.tooShort);
 		} else if (usernameState === 'max-range') {
-			statusNode = h('span', { className: styles.statusError }, h('i', { className: 'ti ti-alert-triangle ti-fw', 'aria-hidden': true }), ' ', pakkiI18n.ts.tooLong);
+			statusNode = h('span', { className: styles.statusError }, h(PakkiSystemIcon, { type: 'error', inline: true }), ' ', pakkiI18n.ts.tooLong);
 		}
 		return h('div', null,
-			h('div', null, h('i', { className: 'ti ti-alert-triangle ti-fw', 'aria-hidden': true }), ' ', pakkiI18n.ts.cannotBeChangedLater),
+			h('div', null, h(PakkiSystemIcon, { type: 'warn', inline: true }), ' ', pakkiI18n.ts.cannotBeChangedLater),
 			statusNode,
 		);
 	};
@@ -475,17 +476,17 @@ export function PakkiSignupFlow({
 			return h('span', { className: styles.statusWait }, h(PakkiLoading, { inline: true, em: true }), ' ', pakkiI18n.ts.checking);
 		}
 		if (emailState === 'ok') {
-			return h('span', { className: styles.statusSuccess }, h('i', { className: 'ti ti-check ti-fw', 'aria-hidden': true }), ' ', pakkiI18n.ts.available);
+			return h('span', { className: styles.statusSuccess }, h(PakkiSystemIcon, { type: 'success', inline: true }), ' ', pakkiI18n.ts.available);
 		}
 		if (emailState?.startsWith('unavailable:')) {
 			const reasonKey = emailState.slice('unavailable:'.length) as keyof typeof pakkiI18n.ts._emailUnavailable;
-			return h('span', { className: styles.statusError }, h('i', { className: 'ti ti-alert-triangle ti-fw', 'aria-hidden': true }), ' ', pakkiI18n.ts._emailUnavailable[reasonKey]);
+			return h('span', { className: styles.statusError }, h(PakkiSystemIcon, { type: 'error', inline: true }), ' ', pakkiI18n.ts._emailUnavailable[reasonKey]);
 		}
 		if (emailState === 'unavailable') {
-			return h('span', { className: styles.statusError }, h('i', { className: 'ti ti-alert-triangle ti-fw', 'aria-hidden': true }), ' ', pakkiI18n.ts.unavailable);
+			return h('span', { className: styles.statusError }, h(PakkiSystemIcon, { type: 'error', inline: true }), ' ', pakkiI18n.ts.unavailable);
 		}
 		if (emailState === 'error') {
-			return h('span', { className: styles.statusError }, h('i', { className: 'ti ti-alert-triangle ti-fw', 'aria-hidden': true }), ' ', pakkiI18n.ts.error);
+			return h('span', { className: styles.statusError }, h(PakkiSystemIcon, { type: 'error', inline: true }), ' ', pakkiI18n.ts.error);
 		}
 		return undefined;
 	};
@@ -557,13 +558,13 @@ export function PakkiSignupFlow({
 				prefix: h('i', { className: 'ti ti-lock', 'aria-hidden': true }),
 				caption: passwordStrength === 'low'
 					? h('div', null,
-						h('div', { className: styles.statusError }, h('i', { className: 'ti ti-alert-triangle ti-fw', 'aria-hidden': true }), ' ', pakkiI18n.ts.weakPassword),
+						h('div', { className: styles.statusError }, h(PakkiSystemIcon, { type: 'error', inline: true }), ' ', pakkiI18n.ts.weakPassword),
 						h('div', { className: styles.mutedText }, pakkiI18n.ts._signup.passwordGuidance),
 					)
 					: passwordStrength === 'medium'
-						? h('span', { className: styles.statusWarn }, h('i', { className: 'ti ti-check ti-fw', 'aria-hidden': true }), ' ', pakkiI18n.ts.normalPassword)
+						? h('span', { className: styles.statusWarn }, h(PakkiSystemIcon, { type: 'warn', inline: true }), ' ', pakkiI18n.ts.normalPassword)
 						: passwordStrength === 'high'
-							? h('span', { className: styles.statusSuccess }, h('i', { className: 'ti ti-check ti-fw', 'aria-hidden': true }), ' ', pakkiI18n.ts.strongPassword)
+							? h('span', { className: styles.statusSuccess }, h(PakkiSystemIcon, { type: 'success', inline: true }), ' ', pakkiI18n.ts.strongPassword)
 							: undefined,
 				name: 'password',
 				ariaLabel: pakkiI18n.ts.password,
@@ -578,9 +579,9 @@ export function PakkiSignupFlow({
 				label: `${pakkiI18n.ts.password} (${pakkiI18n.ts.retype})`,
 				prefix: h('i', { className: 'ti ti-lock', 'aria-hidden': true }),
 				caption: passwordRetypeState === 'match'
-					? h('span', { className: styles.statusSuccess }, h('i', { className: 'ti ti-check ti-fw', 'aria-hidden': true }), ' ', pakkiI18n.ts.passwordMatched)
+					? h('span', { className: styles.statusSuccess }, h(PakkiSystemIcon, { type: 'success', inline: true }), ' ', pakkiI18n.ts.passwordMatched)
 					: passwordRetypeState === 'not-match'
-						? h('span', { className: styles.statusError }, h('i', { className: 'ti ti-alert-triangle ti-fw', 'aria-hidden': true }), ' ', pakkiI18n.ts.passwordNotMatched)
+						? h('span', { className: styles.statusError }, h(PakkiSystemIcon, { type: 'error', inline: true }), ' ', pakkiI18n.ts.passwordNotMatched)
 						: undefined,
 				name: 'retypedPassword',
 				ariaLabel: `${pakkiI18n.ts.password} (${pakkiI18n.ts.retype})`,
@@ -608,7 +609,7 @@ export function PakkiSignupFlow({
 				onChange: setCaptchaTokens,
 			}),
 			submitDisabled && !submitting && submitBlockReason && h('div', { className: styles.blockHint },
-				h('i', { className: 'ti ti-info-circle ti-fw', 'aria-hidden': true }),
+				h(PakkiSystemIcon, { type: 'info', inline: true }),
 				' ',
 				submitBlockReason,
 			),

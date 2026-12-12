@@ -42,14 +42,16 @@
 	--inst-hover-bg-strong: rgba(17, 17, 19, 0.11);
 	--inst-specular: rgba(255, 255, 255, 0.55);
 	--morph-surface: 0;
+	--morph-inset: 10px;
+	--morph-inner-radius: calc(var(--pakki-radius-lg, 20px) - var(--morph-inset));
 
 	position: fixed;
 	left: 0;
 	top: 0;
 	box-sizing: border-box;
 	transform-origin: 0 0;
-	border-radius: 24px;
-	corner-shape: round;
+	border-radius: var(--pakki-radius-lg, 20px);
+	corner-shape: var(--pakki-corner, round);
 	background: transparent;
 
 	&[data-morph-state='opening'],
@@ -68,6 +70,10 @@
 			will-change: transform, opacity;
 		}
 
+		.infoLink {
+			transition: none;
+		}
+
 		.morphAtGlyph,
 		.morphHostGhost,
 		.heroLink,
@@ -77,6 +83,14 @@
 		.infoLink {
 			will-change: transform, opacity;
 		}
+	}
+
+	&[data-morph-state='opening'] .clipFrame {
+		pointer-events: auto;
+	}
+
+	&[data-morph-state='opening'] .popoverInner {
+		pointer-events: none;
 	}
 
 	&[data-morph-state='measuring'] {
@@ -123,8 +137,8 @@
 	z-index: 2;
 	box-sizing: border-box;
 	contain: layout style;
-	border-radius: 24px;
-	corner-shape: round;
+	border-radius: inherit;
+	corner-shape: inherit;
 	background: transparent;
 	border: 1px solid var(--inst-border);
 	box-shadow: inset 0 0.5px 0 var(--inst-specular), 0 14px 36px rgb(15 23 42 / calc(0.16 * var(--morph-surface, 0)));
@@ -159,9 +173,9 @@
 	position: relative;
 	z-index: 1;
 	width: max-content;
-	min-width: 264px;
-	max-width: min(356px, calc(100vw - 24px));
-	padding: 10px;
+	min-width: min(264px, calc(100vw - 16px));
+	max-width: min(356px, calc(100vw - 16px));
+	padding: var(--morph-inset);
 	box-sizing: border-box;
 	display: flex;
 	flex-direction: row;
@@ -175,8 +189,9 @@
 	flex: 0 0 auto;
 	align-self: stretch;
 	width: var(--inst-logo-size, 76px);
-	border-radius: 14px;
-	corner-shape: round;
+	height: var(--inst-logo-size, 76px);
+	border-radius: var(--morph-inner-radius);
+	corner-shape: var(--pakki-corner, round);
 	background: var(--inst-hero-bg);
 	overflow: hidden;
 	text-decoration: none;
@@ -240,9 +255,9 @@
 	justify-content: space-between;
 	gap: 8px;
 	padding: 2px 6px;
-	margin: 0 -6px;
-	border-radius: 12px;
-	corner-shape: round;
+	margin: 0 0 0 -6px;
+	border-radius: var(--morph-inner-radius);
+	corner-shape: var(--pakki-corner, round);
 	color: var(--MI_THEME-fgHighlighted, var(--MI_THEME-fg));
 	font-size: 14px;
 	font-weight: 700;
@@ -292,14 +307,14 @@
 }
 
 .infoLink {
-	margin: 2px -6px 0;
+	margin: 2px 0 0 -6px;
 	padding: 5px 8px;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
-	border-radius: 14px;
-	corner-shape: round;
+	border-radius: var(--morph-inner-radius);
+	corner-shape: var(--pakki-corner, round);
 	background: var(--inst-hover-bg);
 	color: var(--MI_THEME-fg);
 	font-size: 12.5px;

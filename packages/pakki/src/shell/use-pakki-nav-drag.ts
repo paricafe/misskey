@@ -477,6 +477,7 @@ export function usePakkiNavDrag({
 		);
 		dropTargetRef.current = initialTarget;
 		setDropTarget(initialTarget);
+		if (currentPending.pointerType === 'touch') latestRef.current.actions.triggerHaptic?.('hold');
 	}, []);
 
 	const startPress = useCallback((source: 'primary' | 'drawer', item: PakkiNavItem, ev: ReactPointerEvent<HTMLElement>) => {
@@ -552,6 +553,7 @@ export function usePakkiNavDrag({
 			if (!isSameDropTarget(dropTargetRef.current, nextTarget)) {
 				dropTargetRef.current = nextTarget;
 				setDropTarget(nextTarget);
+				if (nextTarget && pending.pointerType === 'touch') latestRef.current.actions.triggerHaptic?.('step');
 			}
 		};
 

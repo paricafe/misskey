@@ -673,21 +673,22 @@ export function PakkiReversiGamePage({ gameId }: PakkiReversiGamePageProps) {
 	const [error, setError] = useState<unknown>(null);
 	const [connection, setConnection] = useState<PakkiChannelConnection | null>(null);
 	const [shareWhenStart, setShareWhenStart] = useState(false);
+	const [retrySeq, setRetrySeq] = useState(0);
 
 	const shareWhenStartRef = useRef(shareWhenStart);
 	shareWhenStartRef.current = shareWhenStart;
+	const startedRef = useRef(false);
 
 	const startGame = useCallback((nextGame: Misskey.entities.ReversiGameDetailed) => {
-		setGame((prev) => {
-			if (prev?.isStarted) return prev;
-			if (shareWhenStartRef.current) {
-				void pakkiApi('notes/create', {
-					text: `${pakkiI18n.ts._reversi.iStartedAGame}\n${instanceUrl}/reversi/g/${gameId}`,
-					visibility: 'home',
-				});
-			}
-			return nextGame;
-		});
+		if (startedRef.current) return;
+		startedRef.current = true;
+		setGame((prev) => (prev?.isStarted ? prev : nextGame));
+		if (shareWhenStartRef.current) {
+			void pakkiApi('notes/create', {
+				text: `${pakkiI18n.ts._reversi.iStartedAGame}\n${instanceUrl}/reversi/g/${gameId}`,
+				visibility: 'home',
+			});
+		}
 	}, [gameId]);
 
 	const fetchGame = useCallback(async () => {
@@ -703,11 +704,15 @@ export function PakkiReversiGamePage({ gameId }: PakkiReversiGamePageProps) {
 	}, [gameId]);
 
 	useEffect(() => {
+		void retrySeq;
+		startedRef.current = false;
 		let cancelled = false;
 		let activeConn: PakkiChannelConnection | null = null;
 
 		void fetchGame().then((loaded) => {
-			if (cancelled || !loaded || loaded.isEnded) return;
+			if (cancelled || !loaded) return;
+			startedRef.current = Boolean(loaded.isStarted);
+			if (loaded.isEnded) return;
 			const conn = connectPakkiChannel('reversiGame', { gameId: loaded.id });
 			activeConn = conn;
 			conn.on('started', (payload) => {
@@ -735,7 +740,7 @@ export function PakkiReversiGamePage({ gameId }: PakkiReversiGamePageProps) {
 			activeConn?.dispose();
 			setConnection(null);
 		};
-	}, [bridge, fetchGame, gameId, myId, startGame]);
+	}, [bridge, fetchGame, gameId, myId, retrySeq, startGame]);
 
 	const handleGamePatch = useCallback((patch: Partial<Misskey.entities.ReversiGameDetailed>) => {
 		setGame((prev) => (prev ? { ...prev, ...patch } : prev));
@@ -751,7 +756,7 @@ export function PakkiReversiGamePage({ gameId }: PakkiReversiGamePageProps) {
 		h('div', { className: styles.narrowSpacer, 'data-pakki-page': 'reversi-game' },
 			error != null && !game
 				? h(PakkiResult, { type: 'error' },
-					h(PakkiButton, { onClick: () => { void fetchGame(); } }, pakkiI18n.ts.reload),
+					h(PakkiButton, { onClick: () => { setRetrySeq((n) => n + 1); } }, pakkiI18n.ts.reload),
 				)
 				: !game || (!game.isEnded && connection == null)
 					? h(PakkiLoading)

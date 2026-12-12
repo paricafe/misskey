@@ -6,7 +6,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { PakkiHostProvider } from '../src/core/host-context.js';
+import {
+	PakkiHostProvider,
+	getPakkiNote,
+	ingestPakkiNotes,
+	resetPakkiApiRuntime,
+	setPakkiApiRuntime,
+} from '../src/index.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
@@ -313,6 +319,38 @@ describe('Batch 1.5 pure logic & helpers', () => {
 });
 
 describe('PakkiNote & PakkiNoteBody UI and interactions', () => {
+	it('starts both renote arrows and the stroke together only on motion-enabled hover', () => {
+		const el = mount(withProviders(createElement(PakkiNote, { note: makeNote(), mock: true }), {
+			noteCtx: { currentUser: makeUser({ id: 'me' }) },
+		}));
+		const button = el.querySelector<HTMLButtonElement>('[data-pakki-renote-button]')!;
+		const parts = [...button.querySelectorAll<SVGAnimationElement>('svg [begin="indefinite"]')];
+		expect(parts.map(part => part.tagName.toLowerCase())).toEqual(['animate', 'animatemotion', 'animatemotion']);
+		const starts = parts.map(part => (part.beginElement = vi.fn()));
+		const enter = (pointerType: string) => {
+			act(() => { button.dispatchEvent(new window.PointerEvent('pointerover', { bubbles: true, pointerType })); });
+		};
+		const media = window.matchMedia('(hover: hover) and (pointer: fine)');
+		const matches = vi.spyOn(media, 'matches', 'get').mockReturnValue(true);
+		const matchMedia = vi.spyOn(window, 'matchMedia').mockReturnValue(media);
+		try {
+			enter('mouse');
+			setPakkiMotionEnabledGetter(() => true);
+			enter('touch');
+			matches.mockReturnValue(false);
+			enter('mouse');
+			for (const start of starts) expect(start).not.toHaveBeenCalled();
+			matches.mockReturnValue(true);
+			enter('mouse');
+			for (const start of starts) expect(start).toHaveBeenCalledOnce();
+			expect(button.getAttribute('aria-pressed')).toBe('false');
+		} finally {
+			matchMedia.mockRestore();
+			matches.mockRestore();
+			setPakkiMotionEnabledGetter(() => false);
+		}
+	});
+
 	it('renders loading gate until pluginsReady and toggles CW, renote, quick-heart, and long-press picker', async () => {
 		const me = makeUser({ id: 'me', username: 'meuser' });
 		const note = makeNote({
@@ -378,11 +416,22 @@ describe('PakkiNote & PakkiNoteBody UI and interactions', () => {
 
 		// Quick heart click + undo
 		const reactBtn = el1.querySelector<HTMLButtonElement>('[data-pakki-react-button="true"]')!;
+		const expectOneBeat = () => {
+			const pulse = reactBtn.querySelector('svg animate[attributeName="d"]')!;
+			const outline = pulse.parentElement!.getAttribute('d');
+			const frames = pulse.getAttribute('values')?.split(';');
+			expect(frames).toEqual([outline, expect.stringMatching(/^M/), outline]);
+			expect(frames?.[1]).not.toBe(outline);
+		};
 		expect(reactBtn.getAttribute('data-pakki-react-state')).toBe('idle');
+		expectOneBeat();
 		act(() => {
 			reactBtn.click();
 		});
 		expect(reactBtn.getAttribute('data-pakki-react-state')).toBe('heart');
+		expect(el1.querySelector('footer [data-pakki-reaction-picker-button]')).toBeNull();
+		expect(el1.querySelectorAll('footer > button')).toHaveLength(4);
+		expectOneBeat();
 		expect(onReaction).toHaveBeenCalledWith('❤️');
 
 		act(() => {
@@ -407,13 +456,160 @@ describe('PakkiNote & PakkiNoteBody UI and interactions', () => {
 
 		const pickerBtn = el1.querySelector<HTMLButtonElement>('[data-pakki-reaction-picker-button="true"]')!;
 		expect(pickerBtn).not.toBeNull();
+		expect(el1.querySelectorAll('footer > button')).toHaveLength(5);
 		act(() => {
+			pickerBtn.focus();
 			pickerBtn.click();
 		});
 		expect(pickerSpy).toHaveBeenCalledTimes(1);
 		expect(pickerSpy.mock.calls[0]?.[0]).toBe(pickerBtn);
 		expect(reactBtn.getAttribute('data-pakki-react-state')).toBe('custom');
+		expect(reactBtn.getAttribute('aria-pressed')).toBe('true');
+		expect(window.document.activeElement).toBe(reactBtn);
+		expect(el1.querySelectorAll('footer > button')).toHaveLength(4);
+		expect(el1.querySelector('footer > [aria-hidden]')).toBeNull();
 		expect(onReaction).toHaveBeenCalledWith('🎉');
+		act(() => reactBtn.click());
+		expect(onRemoveReaction).toHaveBeenCalledWith('🎉');
+		expect(el1.querySelectorAll('footer > button')).toHaveLength(5);
+	});
+
+	it('meets at the midpoint, reflows the clip button and removes temporary glyphs on fast undo', () => {
+		const bridge = makeBridge();
+		const snap = makeSnapshot({ animation: true });
+		bridge.getSnapshot = () => snap;
+		const effect = vi.fn();
+		const el = mount(withProviders(createElement(PakkiNote, { note: makeNote(), mock: true }), {
+			bridge,
+			noteCtx: {
+				currentUser: makeUser({ id: 'me' }),
+				showClipButtonInNoteFooter: true,
+				onOpenReactionPicker: (_anchor, _note, onPick) => onPick('🎉'),
+				onPlayReactionEffect: effect,
+			},
+		}));
+		const bar = el.querySelector('footer')!;
+		const pick = bar.querySelector<HTMLButtonElement>('[data-pakki-reaction-picker-button]')!;
+		const react = bar.querySelector<HTMLButtonElement>('[data-pakki-react-button]')!;
+		const clip = bar.lastElementChild!;
+		const calls: { target: HTMLElement; frames: Keyframe[]; onfinish: (() => void) | null; cancel: () => void }[] = [];
+		const spy = vi.spyOn(window.HTMLElement.prototype, 'animate').mockImplementation(function (this: HTMLElement, frames) {
+			const result = { target: this, frames: frames as Keyframe[], onfinish: null, cancel: vi.fn() };
+			calls.push(result);
+			return result as unknown as Animation;
+		});
+		setPakkiMotionEnabledGetter(() => true);
+		try {
+			Object.defineProperty(bar, 'offsetWidth', { value: 300 });
+			for (const b of bar.querySelectorAll('button')) {
+				b.getBoundingClientRect = () => {
+					const buttons = [...bar.querySelectorAll('button')];
+					const width = 300 / buttons.length;
+					return new DOMRect(width * buttons.indexOf(b), 0, width, 34);
+				};
+			}
+			expect(react.nextElementSibling).toBe(pick);
+			act(() => pick.click());
+			expect(effect).not.toHaveBeenCalled();
+			expect(bar.querySelectorAll('button')).toHaveLength(5);
+			const ghosts = bar.querySelectorAll<HTMLElement>(':scope > [aria-hidden="true"]');
+			expect(ghosts).toHaveLength(2);
+			expect(calls.find(c => c.target === ghosts[0])?.frames.at(-1)?.transform).toContain('translateX(25px)');
+			expect(calls.find(c => c.target === ghosts[1])?.frames.at(-1)?.transform).toContain('translateX(-25px)');
+			expect(calls.find(c => c.target === react)?.frames[0].transform).toContain('translateX(-10px)');
+			expect(calls.find(c => c.target === clip)?.frames[0].transform).toContain('translateX(5px)');
+			const initial = calls.splice(0);
+			act(() => react.click());
+			expect(bar.querySelectorAll('button')).toHaveLength(6);
+			expect(initial.every(c => c.onfinish == null)).toBe(true);
+			expect(ghosts[0].isConnected).toBe(false);
+			expect(bar.querySelectorAll(':scope > [aria-hidden]')).toHaveLength(1);
+			calls.find(c => c.onfinish)?.onfinish?.();
+			expect(bar.querySelector(':scope > [aria-hidden]')).toBeNull();
+		} finally {
+			spy.mockRestore();
+			setPakkiMotionEnabledGetter(() => false);
+		}
+	});
+
+	it('confirms a touch heart once and leaves a picker selection to its own feedback', async () => {
+		const onReactFeedback = vi.fn();
+		const onToggleReaction = vi.fn();
+		const el = mount(withProviders(createElement(PakkiNote, { note: makeNote({ id: 'touch-heart' }) }), {
+			noteCtx: {
+				currentUser: makeUser({ id: 'me' }), onToggleReaction, onReactFeedback,
+				onOpenReactionPicker: (_anchor, _note, pick) => pick('🎉'),
+			},
+		}));
+		const tap = async (selector: string, pointerType = 'touch') => {
+			await act(async () => {
+				el.querySelector(selector)!.dispatchEvent(new window.PointerEvent('click', { bubbles: true, pointerType }));
+			});
+		};
+		await tap('[data-pakki-react-button]');
+		expect(onReactFeedback).toHaveBeenCalledOnce();
+		await tap('[data-pakki-react-button]');
+		await tap('[data-pakki-react-button]', 'mouse');
+		await tap('[data-pakki-react-button]', 'mouse');
+		await tap('[data-pakki-reaction-picker-button]');
+		expect(onToggleReaction).toHaveBeenCalledTimes(5);
+		expect(onReactFeedback).toHaveBeenCalledOnce();
+	});
+
+	it('signals a touch menu only on completing the hold, never on scroll, hint or desktop context menu', () => {
+		vi.useFakeTimers();
+		const bridge = makeBridge();
+		bridge.actions.triggerHaptic = vi.fn();
+		const onOpenNoteDrawer = vi.fn();
+		const el = mount(withProviders(createElement(PakkiNote, { note: makeNote({ id: 'hold-menu' }) }), {
+			bridge, noteCtx: { onOpenNoteDrawer },
+		}));
+		const article = el.querySelector('article')!;
+		article.parentElement!.getBoundingClientRect = () => new DOMRect(20, 120, 390, 150);
+		const touch = () => article.dispatchEvent(new window.PointerEvent('pointerdown', {
+			pointerType: 'touch', bubbles: true, pointerId: 1, isPrimary: true, clientX: 42, clientY: 130,
+		}));
+		act(() => {
+			article.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+			touch();
+			window.dispatchEvent(new Event('scroll'));
+			vi.advanceTimersByTime(400);
+			touch();
+			vi.advanceTimersByTime(379);
+		});
+		expect(onOpenNoteDrawer).toHaveBeenCalledOnce();
+		expect(bridge.actions.triggerHaptic).not.toHaveBeenCalled();
+		act(() => { vi.advanceTimersByTime(1); });
+		expect(onOpenNoteDrawer).toHaveBeenCalledTimes(2);
+		expect(bridge.actions.triggerHaptic).toHaveBeenCalledExactlyOnceWith('hold');
+	});
+
+	it('leaves the footer unchanged on picker dismissal or a failed reaction request', async () => {
+		const onToggleReaction = vi.fn().mockRejectedValue(new Error('Reaction not accepted'));
+		const onOpenReactionPicker = vi.fn<NonNullable<PakkiNoteContextValue['onOpenReactionPicker']>>();
+		const el = mount(withProviders(createElement(PakkiNote, { note: makeNote({ id: 'failed-pick' }) }), {
+			noteCtx: { currentUser: makeUser({ id: 'me' }), onToggleReaction, onOpenReactionPicker },
+		}));
+		const picker = el.querySelector<HTMLButtonElement>('[data-pakki-reaction-picker-button]')!;
+		act(() => picker.click());
+		expect(onToggleReaction).not.toHaveBeenCalled();
+		onOpenReactionPicker.mockImplementationOnce((_anchor, _note, pick) => pick('😄'));
+		await act(async () => { picker.click(); });
+		expect(onToggleReaction).toHaveBeenCalledOnce();
+		expect(picker.isConnected).toBe(true);
+		expect(el.querySelectorAll('footer > button')).toHaveLength(5);
+		expect(el.querySelector('[data-pakki-react-state="idle"]')).not.toBeNull();
+	});
+
+	it('keeps one reaction action for like-only notes and never animates an existing selection on mount', () => {
+		for (const note of [makeNote({ reactionAcceptance: 'likeOnly' }), makeNote({ myReaction: '👍', reactions: { '👍': 1 } })]) {
+			const el = mount(withProviders(createElement(PakkiNote, { note, mock: true })));
+			const bar = el.querySelector('footer')!;
+			expect(bar.querySelector('[data-pakki-reaction-picker-button]')).toBeNull();
+			expect(bar.querySelector(':scope > [aria-hidden]')).toBeNull();
+			act(() => bar.querySelector<HTMLButtonElement>('[data-pakki-react-button]')!.click());
+			expect(bar.querySelectorAll('button')).toHaveLength(note.myReaction ? 5 : 4);
+		}
 	});
 
 	it('handles pure renotes, deleted targets, pinned tips, soft/hard mutes, and standalone thread mode', () => {
@@ -819,5 +1015,139 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 		expect(morphAvEls[0]!.style.left).toBe('');
 		expect(morphAvEls[0]!.style.transform).toContain('translate3d(');
 		expect(morphAvEls[0]!.style.transform).toContain('scale(0.8500)');
+	});
+
+	it('preserves expanded CW when the same note receives reaction or count updates', () => {
+		const container = window.document.createElement('div');
+		window.document.body.appendChild(container);
+		const root = createRoot(container);
+		roots.push(root);
+		containers.push(container);
+
+		const note = makeNote({
+			id: 'cw-keep-1',
+			cw: 'Warning header',
+			text: 'Revealed CW body text',
+			reactions: { '👍': 1 },
+			reactionCount: 1,
+		});
+
+		act(() => {
+			root.render(withProviders(createElement(PakkiNote, { note, mock: true })));
+		});
+		expect(container.textContent).not.toContain('Revealed CW body text');
+
+		const cwBtn = container.querySelector<HTMLButtonElement>('button')!;
+		act(() => {
+			cwBtn.click();
+		});
+		expect(container.textContent).toContain('Revealed CW body text');
+
+		act(() => {
+			root.render(withProviders(createElement(PakkiNote, {
+				note: {
+					...note,
+					reactions: { '👍': 2 },
+					reactionCount: 2,
+				},
+				mock: true,
+			})));
+		});
+		expect(container.textContent).toContain('Revealed CW body text');
+	});
+
+	it('deduplicates custom reaction echo, switches captured user reaction, and syncs entity store without double-counting', async () => {
+		const me = makeUser({ id: 'me', username: 'me' });
+		const capturedListeners = new Map<string, (type: string, body: unknown) => void>();
+		const requestMock = vi.fn(async () => ({}));
+		setPakkiApiRuntime({
+			request: requestMock as unknown as NonNullable<Parameters<typeof setPakkiApiRuntime>[0]>['request'],
+			requestGet: async () => ([] as never),
+			connectChannel: () => ({
+				on: () => {},
+				off: () => {},
+				send: () => {},
+				dispose: () => {},
+			}),
+			subscribeNote: (noteId, cb) => {
+				capturedListeners.set(noteId, cb);
+				return () => {
+					capturedListeners.delete(noteId);
+				};
+			},
+		});
+
+		try {
+			const note = makeNote({
+				id: 'react-sync-1',
+				createdAt: new Date().toISOString(),
+				reactions: { ':blobcat@.:': 2 },
+				reactionEmojis: { blobcat: TINY_IMG_DATA },
+				reactionCount: 2,
+				myReaction: null,
+			});
+			ingestPakkiNotes([note]);
+
+			const el = mount(withProviders(
+				createElement(PakkiNote, { note }),
+				{
+					bridge: makeBridge(),
+					mfmCtx: {
+						currentUser: me,
+						hasLocalEmoji: () => true,
+						getLocalCustomEmojiUrl: () => TINY_IMG_DATA,
+					},
+					noteCtx: {
+						currentUser: me,
+						confirmOnReact: false,
+						enableUrlPreview: false,
+						isLocalEmojiAvailable: () => true,
+						onOpenReactionPicker: (_anchor, _n, onPick) => {
+							onPick(':blobcat:');
+						},
+					},
+				},
+			));
+
+			const pickerBtn = el.querySelector<HTMLButtonElement>('[data-pakki-reaction-picker-button="true"]')!;
+			await act(async () => {
+				pickerBtn.click();
+				await Promise.resolve();
+			});
+
+			// Same emoji :blobcat: matches existing :blobcat@.: pill and updates entity store without duplicate pill
+			const pillSelector = '[class*="viewerRoot"] button._button';
+			expect(el.querySelectorAll(pillSelector)).toHaveLength(1);
+			expect(el.querySelector(pillSelector)?.textContent).toContain('3');
+			expect(getPakkiNote('react-sync-1')?.reactions).toEqual({ ':blobcat@.:': 3 });
+
+			// Server echoes own reaction over streaming subNote: must not double-count to 4
+			const notify = capturedListeners.get('react-sync-1');
+			expect(notify).toBeDefined();
+			await act(async () => {
+				notify!('reacted', { userId: 'me', reaction: ':blobcat:' });
+			});
+			expect(el.querySelectorAll(pillSelector)).toHaveLength(1);
+			expect(el.querySelector(pillSelector)?.textContent).toContain('3');
+
+			// Another user reacts 👍 then switches directly to 🔥 without unreacted
+			await act(async () => {
+				notify!('reacted', { userId: 'u-bob', reaction: '👍' });
+			});
+			expect(el.querySelectorAll(pillSelector)).toHaveLength(2);
+			expect(getPakkiNote('react-sync-1')?.reactionCount).toBe(4);
+
+			await act(async () => {
+				notify!('reacted', { userId: 'u-bob', reaction: '🔥' });
+			});
+			const pills = Array.from(el.querySelectorAll(pillSelector));
+			expect(pills.some((b) => b.textContent?.includes('👍') || b.querySelector('img[alt="👍"]'))).toBe(false);
+			expect(pills.some((b) => (b.textContent?.includes('🔥') || Boolean(b.querySelector('img[alt="🔥"]'))) && b.textContent?.includes('1'))).toBe(true);
+			expect(getPakkiNote('react-sync-1')?.reactions['👍']).toBeUndefined();
+			expect(getPakkiNote('react-sync-1')?.reactions['🔥']).toBe(1);
+			expect(getPakkiNote('react-sync-1')?.reactionCount).toBe(4);
+		} finally {
+			resetPakkiApiRuntime();
+		}
 	});
 });

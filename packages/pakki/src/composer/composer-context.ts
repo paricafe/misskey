@@ -22,7 +22,7 @@ import {
 } from '../core/api-client.js';
 import { useOptionalPakkiSnapshot } from '../core/host-context.js';
 import { toAsciiHost } from './autocomplete.js';
-import type { PakkiNoteVisibility, PakkiReactionAcceptance } from '../core/types.js';
+import type { PakkiNoteVisibility, PakkiPostFormAccount, PakkiPostFormOptions, PakkiReactionAcceptance } from '../core/types.js';
 import type {
 	PakkiDriveContextValue,
 	PakkiUploadItem,
@@ -34,14 +34,7 @@ import type * as Misskey from 'misskey-js';
 import type { ReactNode } from 'react';
 import type { PakkiPollEditorValue } from './PakkiPollEditor.js';
 
-export type PakkiPostFormChannel = {
-	id: string;
-	name: string;
-	color: string;
-	isSensitive: boolean;
-	allowRenoteToExternal: boolean;
-	userId: string | null;
-};
+export type { PakkiPostFormAccount, PakkiPostFormChannel } from '../core/types.js';
 
 export type PakkiPostFormUser = Misskey.entities.UserLite & {
 	isSilenced?: boolean;
@@ -52,10 +45,6 @@ export type PakkiPostFormUser = Misskey.entities.UserLite & {
 		maxFileSizeMb?: number;
 		driveCapacityMb?: number;
 	};
-};
-
-export type PakkiPostFormAccount = Misskey.entities.UserDetailed & {
-	token?: string;
 };
 
 export type PakkiPostFormPluginAction = {
@@ -70,21 +59,7 @@ export type PakkiNotePostInterruptor = {
 	handler: (note: Record<string, unknown>) => Promise<Record<string, unknown>> | Record<string, unknown>;
 };
 
-export type PakkiPostFormProps = {
-	reply?: Misskey.entities.Note | null;
-	renote?: Misskey.entities.Note | null;
-	channel?: PakkiPostFormChannel | null;
-	mention?: Misskey.entities.User;
-	specified?: Misskey.entities.UserLite;
-	initialText?: string;
-	initialCw?: string;
-	initialVisibility?: PakkiNoteVisibility;
-	initialFiles?: Misskey.entities.DriveFile[];
-	initialLocalOnly?: boolean;
-	initialVisibleUsers?: Misskey.entities.UserLite[];
-	initialNote?: Misskey.entities.Note;
-	instant?: boolean;
-	updateMode?: boolean;
+export type PakkiPostFormProps = PakkiPostFormOptions & {
 	fixed?: boolean;
 	autofocus?: boolean;
 	freezeAfterPosted?: boolean;
@@ -97,6 +72,7 @@ export type PakkiPostFormProps = {
 };
 
 export type PakkiPostFormHandle = {
+	returnToQuickComposer: () => void;
 	clear: () => void;
 	abortUploader: () => void;
 	canClose: () => Promise<boolean>;
@@ -132,12 +108,6 @@ export type PakkiPostFormRuntime = {
 	pinnedUsers?: readonly Misskey.entities.User[];
 	driveContext?: PakkiDriveContextValue | null;
 	createUploader?: (opts?: { folderId?: string | null; multiple?: boolean }) => PakkiUploaderController;
-	tips?: {
-		postForm?: boolean;
-		postFormUploader?: boolean;
-	};
-	onCloseTip?: (key: string) => void;
-	onHideAllTips?: () => void;
 	onSelectUser?: (opts?: { localOnly?: boolean; includeSelf?: boolean }) => Promise<Misskey.entities.UserLite | null>;
 	onPosted?: (note: Misskey.entities.Note) => void;
 	onUpdated?: (note: Misskey.entities.Note) => void;
@@ -382,11 +352,9 @@ export function usePakkiComposerUploader(options: {
 	keepFilenameRef.current = options.keepOriginalFilename;
 
 	const patchItem = useCallback((id: string, updater: (item: PakkiUploadItem) => PakkiUploadItem) => {
-		setItems((prev) => {
-			const next = prev.map((item) => (item.id === id ? updater(item) : item));
-			itemsRef.current = next;
-			return next;
-		});
+		const next = itemsRef.current.map((item) => (item.id === id ? updater(item) : item));
+		itemsRef.current = next;
+		setItems(next);
 	}, []);
 
 	const addFiles = useCallback((newFiles: readonly File[]) => {
@@ -417,11 +385,9 @@ export function usePakkiComposerUploader(options: {
 				imageFrameParams: null,
 			};
 		});
-		setItems((prev) => {
-			const next = [...prev, ...created];
-			itemsRef.current = next;
-			return next;
-		});
+		const next = [...itemsRef.current, ...created];
+		itemsRef.current = next;
+		setItems(next);
 	}, []);
 
 	const removeItem = useCallback((target: PakkiUploadItem) => {
@@ -429,11 +395,9 @@ export function usePakkiComposerUploader(options: {
 		target.abort?.();
 		safeRevokeObjectUrl(target.thumbnail);
 		safeRevokeObjectUrl(target.objectUrl);
-		setItems((prev) => {
-			const next = prev.filter((item) => item.id !== target.id);
-			itemsRef.current = next;
-			return next;
-		});
+		const next = itemsRef.current.filter((item) => item.id !== target.id);
+		itemsRef.current = next;
+		setItems(next);
 	}, []);
 
 	const renameItem = useCallback((target: PakkiUploadItem, name: string) => {
@@ -543,15 +507,13 @@ export function usePakkiComposerUploader(options: {
 			item.abortPreprocess?.();
 			item.abort?.();
 		}
-		setItems((prev) => {
-			const next = prev.map((item) => (
-				item.uploaded != null
-					? item
-					: { ...item, aborted: true, uploading: false, uploadFailed: true, abort: null }
-			));
-			itemsRef.current = next;
-			return next;
-		});
+		const next = itemsRef.current.map((item) => (
+			item.uploaded != null
+				? item
+				: { ...item, aborted: true, uploading: false, uploadFailed: true, abort: null }
+		));
+		itemsRef.current = next;
+		setItems(next);
 	}, []);
 
 	const reset = useCallback(() => {
@@ -578,6 +540,8 @@ export function usePakkiComposerUploader(options: {
 		}
 	}, []);
 
+	const getItems = useCallback(() => itemsRef.current, []);
+
 	return useMemo(() => ({
 		items,
 		hasUnuploadedFiles: items.some((i) => i.uploaded == null),
@@ -597,10 +561,12 @@ export function usePakkiComposerUploader(options: {
 		abortAll,
 		dispose,
 		reset,
+		getItems,
 	}), [
 		abortAll,
 		addFiles,
 		dispose,
+		getItems,
 		items,
 		removeItem,
 		renameItem,

@@ -78,7 +78,9 @@ export function canAccessPakkiDirectMessages(
 	return resolvePakkiChatAvailability(user) !== 'unavailable' || federation !== 'none';
 }
 
-export function viewerToUserLite(user: PakkiUserSummary): Misskey.entities.UserLite {
+export function viewerToUserLite(
+	user: Pick<PakkiUserSummary, 'id' | 'name' | 'username' | 'avatarUrl'>,
+): Misskey.entities.UserLite {
 	return {
 		id: user.id ?? '', name: user.name, username: user.username, host: null, avatarUrl: user.avatarUrl,
 		avatarBlurhash: null, avatarDecorations: [], emojis: {}, onlineStatus: 'online', isCat: false, isBot: false, badgeRoles: [],
@@ -576,7 +578,18 @@ export async function resolvePickedChatUser(
 export type PakkiChatConversationLoadResult =
 	| { kind: 'error'; errorType: 'notFound' | 'error' }
 	| { kind: 'invitationPrompt'; room: Misskey.entities.ChatRoomsShowResponse }
-	| { kind: 'loaded'; user: Misskey.entities.UserDetailed | null; directPeers: Misskey.entities.UserLite[]; room: Misskey.entities.ChatRoom | null; messages: PakkiUnifiedChatMessage[]; directNotesToSubscribe: PakkiUnifiedChatMessage[]; canFetchMore: boolean; highlightedMessageId: string | null };
+	| {
+		kind: 'loaded';
+		user: Misskey.entities.UserDetailed | null;
+		directPeers: Misskey.entities.UserLite[];
+		room: Misskey.entities.ChatRoom | null;
+		messages: PakkiUnifiedChatMessage[];
+		directNotesToSubscribe: PakkiUnifiedChatMessage[];
+		canFetchMore: boolean;
+		canFetchMoreChat?: boolean;
+		canFetchMoreDirect?: boolean;
+		highlightedMessageId: string | null;
+	};
 
 async function safeFetchChat<T>(promise: Promise<T>): Promise<{ ok: true; value: T } | { ok: false; errorType: 'notFound' | 'error' }> {
 	try { return { ok: true, value: await promise }; } catch (err: unknown) { return { ok: false, errorType: toChatFetchErrorType(err) }; }
@@ -638,9 +651,21 @@ export async function loadChatRoomConversation(opts: {
 			markFederatedDmRead(viewerEntity.id, targetUser.id, latestDirect.createdAt);
 		}
 		const mergedBase = anchorChatMessage ? [...chatList, ...directList, normalizeChatMessage(anchorChatMessage, viewerEntity, targetUser)] : [...chatList, ...directList];
-		const canMore = (chatRes.status === 'fulfilled' && Array.isArray(chatRes.value) && chatRes.value.length === limit)
-			|| (directRes.status === 'fulfilled' && Array.isArray(directRes.value) && directRes.value.length === limit);
-		return { kind: 'loaded', user: targetUser, directPeers: [], room: null, messages: mergeChatMessagesAscending(mergedBase), directNotesToSubscribe: directList, canFetchMore: canMore, highlightedMessageId };
+		const canMoreChat = chatRes.status === 'fulfilled' && Array.isArray(chatRes.value) && chatRes.value.length === limit;
+		const canMoreDirect = directRes.status === 'fulfilled' && Array.isArray(directRes.value) && directRes.value.length === limit;
+		const canMore = canMoreChat || canMoreDirect;
+		return {
+			kind: 'loaded',
+			user: targetUser,
+			directPeers: [],
+			room: null,
+			messages: mergeChatMessagesAscending(mergedBase),
+			directNotesToSubscribe: directList,
+			canFetchMore: canMore,
+			canFetchMoreChat: canMoreChat,
+			canFetchMoreDirect: canMoreDirect,
+			highlightedMessageId,
+		};
 	}
 
 	if (targetRoomId) {
@@ -665,7 +690,8 @@ export async function fetchOlderChatMessagesPage(opts: {
 	viewerEntity: Misskey.entities.UserLite; canLocalChat: boolean; isDirectGroup: boolean; isFederated: boolean;
 	directPeerIds: readonly string[]; directPeersMap: ReadonlyMap<string, Misskey.entities.UserLite>;
 	user: Misskey.entities.UserDetailed | null; room: Misskey.entities.ChatRoom | null; untilId: string; limit: number;
-}): Promise<{ older: PakkiUnifiedChatMessage[]; directNotesToSubscribe: PakkiUnifiedChatMessage[]; canFetchMore: boolean }> {
+	chatUntilId?: string; directUntilId?: string; canFetchMoreChat?: boolean; canFetchMoreDirect?: boolean;
+}): Promise<{ older: PakkiUnifiedChatMessage[]; directNotesToSubscribe: PakkiUnifiedChatMessage[]; canFetchMore: boolean; canFetchMoreChat?: boolean; canFetchMoreDirect?: boolean }> {
 	const { viewerEntity, canLocalChat, isDirectGroup, isFederated, directPeerIds, directPeersMap, user, room, untilId, limit } = opts;
 	if (isDirectGroup || (isFederated && user)) {
 		const params = isDirectGroup ? { participantIds: [...directPeerIds], limit, untilId } : { userId: user!.id, limit, untilId };
@@ -674,13 +700,25 @@ export async function fetchOlderChatMessagesPage(opts: {
 		return { older, directNotesToSubscribe: older, canFetchMore: notes.length === limit };
 	}
 	if (user) {
+		const resolvedChatUntilId = opts.chatUntilId ?? untilId;
+		const resolvedDirectUntilId = opts.directUntilId ?? untilId;
+		const shouldFetchChat = canLocalChat && (opts.canFetchMoreChat ?? true) && Boolean(resolvedChatUntilId);
+		const shouldFetchDirect = (opts.canFetchMoreDirect ?? true) && Boolean(resolvedDirectUntilId);
 		const [chatRes, directRes] = await Promise.all([
-			canLocalChat ? pakkiApi<Misskey.entities.ChatMessageLite[]>('chat/messages/user-timeline', { userId: user.id, limit, untilId }) : Promise.resolve([] as Misskey.entities.ChatMessageLite[]),
-			pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', { userId: user.id, limit, untilId }),
+			shouldFetchChat ? pakkiApi<Misskey.entities.ChatMessageLite[]>('chat/messages/user-timeline', { userId: user.id, limit, untilId: resolvedChatUntilId }) : Promise.resolve(null),
+			shouldFetchDirect ? pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', { userId: user.id, limit, untilId: resolvedDirectUntilId }) : Promise.resolve(null),
 		]);
-		const olderChat = chatRes.map((x) => normalizeChatMessage(x, viewerEntity, user));
-		const olderDirect = directRes.map((n) => noteToUnifiedMessage(n, viewerEntity, user));
-		return { older: [...olderChat, ...olderDirect], directNotesToSubscribe: olderDirect, canFetchMore: chatRes.length === limit || directRes.length === limit };
+		const olderChat = (chatRes ?? []).map((x) => normalizeChatMessage(x, viewerEntity, user));
+		const olderDirect = (directRes ?? []).map((n) => noteToUnifiedMessage(n, viewerEntity, user));
+		const nextChatMore = chatRes != null && chatRes.length === limit;
+		const nextDirectMore = directRes != null && directRes.length === limit;
+		return {
+			older: [...olderChat, ...olderDirect],
+			directNotesToSubscribe: olderDirect,
+			canFetchMore: nextChatMore || nextDirectMore,
+			canFetchMoreChat: nextChatMore,
+			canFetchMoreDirect: nextDirectMore,
+		};
 	}
 	if (room) {
 		const older = await pakkiApi<Misskey.entities.ChatMessageLite[]>('chat/messages/room-timeline', { roomId: room.id, limit, untilId });

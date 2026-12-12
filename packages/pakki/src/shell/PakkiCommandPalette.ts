@@ -5,6 +5,7 @@
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { i18n } from '../core/runtime.js';
+import { useAnchoredPanel } from '../ui/use-anchored-panel.js';
 import { cx, h } from './h.js';
 import { filterCommandItems, resolveSearchTarget } from './layout-rules.js';
 import componentStyles from './pakki-components.module.scss';
@@ -13,6 +14,7 @@ import type { PakkiBridgeActions, PakkiCommandItem, PakkiSnapshot } from '../cor
 
 type PakkiCommandPaletteProps = {
 	isOpen: boolean;
+	origin?: HTMLElement;
 	snapshot: PakkiSnapshot;
 	actions: PakkiBridgeActions;
 	wideOverride: boolean;
@@ -22,12 +24,15 @@ type PakkiCommandPaletteProps = {
 
 export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 	isOpen,
+	origin,
 	snapshot,
 	actions,
 	wideOverride,
 	onToggleWide,
 	onDismiss,
 }) => {
+	const panel = useRef<HTMLDivElement>(null);
+	const visible = useAnchoredPanel(panel, origin ?? null, isOpen, snapshot.animation);
 	const [query, setQuery] = useState('');
 	const [activeIndex, setActiveIndex] = useState(0);
 	const inputRef = useRef<HTMLInputElement | null>(null);
@@ -35,12 +40,14 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 
 	useEffect(() => {
 		if (!isOpen) {
-			setQuery('');
-			setActiveIndex(0);
+			if (!visible) {
+				setQuery('');
+				setActiveIndex(0);
+			}
 			const prev = previousFocusRef.current;
 			previousFocusRef.current = null;
 			if (prev && prev.isConnected) {
-				prev.focus();
+				prev.focus({ preventScroll: true });
 			}
 			return;
 		}
@@ -49,7 +56,7 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 		}
 		const timerId = window.setTimeout(() => inputRef.current?.focus(), 0);
 		return () => window.clearTimeout(timerId);
-	}, [isOpen]);
+	}, [isOpen, visible]);
 
 	const baseItems = useMemo<PakkiCommandItem[]>(() => {
 		const navItems = [...snapshot.navPrimary, ...snapshot.navSecondary]
@@ -143,7 +150,7 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 		setActiveIndex(0);
 	}, [results.length]);
 
-	if (!isOpen) return null;
+	if (!visible) return null;
 
 	const runItem = (item: PakkiCommandItem) => {
 		onDismiss();
@@ -152,12 +159,14 @@ export const PakkiCommandPalette = memo<PakkiCommandPaletteProps>(({
 
 	return h('div', {
 		className: styles.paletteBackdrop,
+		inert: !isOpen,
 		role: 'presentation',
 		onClick: (ev) => {
 			if (ev.target === ev.currentTarget) onDismiss();
 		},
 	},
 	h('div', {
+		ref: panel,
 		className: styles.palettePanel,
 		role: 'dialog',
 		'aria-modal': true,

@@ -20,6 +20,8 @@ import type { PakkiSettingsSearchIndexItem } from '../../../core/settings-contex
 import type { CSSProperties, ReactNode } from 'react';
 
 const EXTRA_REMOVED_SETTINGS_PATHS = new Set([
+	'/settings/navbar',
+	'/settings/pari',
 	'/settings/sounds',
 	'/settings/statusbar',
 	'/settings/deck',
@@ -32,8 +34,7 @@ const EXTRA_REMOVED_SETTINGS_PATHS = new Set([
 const SUBROUTE_ACTIVE_PARENT: Record<string, string> = {
 	'/settings/accounts': '/settings/profile',
 	'/settings/avatar-decoration': '/settings/profile',
-	'/settings/navbar': '/settings/preferences',
-	'/settings/custom-css': '/settings/preferences',
+	'/settings/custom-css': '/settings/theme',
 	'/settings/apps': '/settings/connect',
 	'/settings/webhook/new': '/settings/connect',
 	'/settings/drive/cleaner': '/settings/drive',
@@ -107,13 +108,9 @@ export function resolveRouteFallbackTitle(pathname: string): { title: string; ic
 		case '/settings/preferences':
 			return { title: pakkiI18n.ts.preferences, icon: 'ti ti-adjustments' };
 		case '/settings/theme':
-			return { title: pakkiI18n.ts.theme, icon: 'ti ti-palette' };
-		case '/settings/pari':
-			return { title: 'Pari Plus!', icon: 'ti ti-plus' };
+			return { title: pakkiI18n.ts.appearance, icon: 'ti ti-palette' };
 		case '/settings/emoji-palette':
 			return { title: pakkiI18n.ts.emojiPalette, icon: 'ti ti-mood-happy' };
-		case '/settings/navbar':
-			return { title: pakkiI18n.ts.navbar, icon: 'ti ti-list' };
 		case '/settings/custom-css':
 			return { title: pakkiI18n.ts.customCss, icon: 'ti ti-code' };
 		case '/settings/drive':

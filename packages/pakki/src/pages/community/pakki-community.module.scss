@@ -8,7 +8,7 @@
  * ============================================================ */
 .aboutBanner {
 	text-align: center;
-	border-radius: 10px;
+	border-radius: var(--pakki-radius-lg);
 	corner-shape: var(--pakki-corner);
 	overflow: clip;
 	background-color: var(--MI_THEME-panel);
@@ -20,7 +20,7 @@
 	display: block;
 	margin: 16px auto 0 auto;
 	height: 64px;
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-icon);
 	corner-shape: var(--pakki-corner);
 }
 
@@ -88,7 +88,7 @@
 	padding: 12px;
 	text-align: left;
 	background: var(--MI_THEME-panel);
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-md);
 	corner-shape: var(--pakki-corner);
 	content-visibility: auto;
 	contain-intrinsic-size: auto 66px;
@@ -199,7 +199,7 @@
 	align-items: center;
 	padding: 16px;
 	background: var(--MI_THEME-panel);
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-md);
 	corner-shape: var(--pakki-corner);
 }
 
@@ -232,7 +232,7 @@
 	width: 34px;
 	height: 34px;
 	object-fit: cover;
-	border-radius: 4px;
+	border-radius: var(--pakki-radius-icon);
 	corner-shape: var(--pakki-corner);
 	margin-right: 10px;
 	flex-shrink: 0;
@@ -340,7 +340,7 @@
 	width: 80px;
 	height: 80px;
 	margin: 0 auto;
-	border-radius: 16px;
+	border-radius: var(--pakki-radius-icon);
 	corner-shape: var(--pakki-corner);
 	position: relative;
 	z-index: 2;
@@ -403,7 +403,7 @@
 	align-items: center;
 	padding: 12px;
 	background: var(--MI_THEME-buttonBg);
-	border-radius: 6px;
+	border-radius: var(--pakki-radius-md);
 	corner-shape: var(--pakki-corner);
 	text-decoration: none;
 	color: inherit;
@@ -447,7 +447,7 @@
 	align-items: center;
 	padding: 12px;
 	background: var(--MI_THEME-buttonBg);
-	border-radius: 6px;
+	border-radius: var(--pakki-radius-md);
 	corner-shape: var(--pakki-corner);
 }
 
@@ -477,7 +477,7 @@
 .instanceFavicon {
 	display: block;
 	height: 64px;
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-icon);
 	corner-shape: var(--pakki-corner);
 }
 
@@ -535,7 +535,7 @@
 	display: block;
 	object-fit: contain;
 	margin: auto;
-	border-radius: 5px;
+	border-radius: var(--pakki-radius-sm);
 	corner-shape: var(--pakki-corner);
 	max-width: min(600px, 100%);
 	max-height: 300px;
@@ -559,7 +559,7 @@
 	max-width: 400px;
 	background: var(--MI_THEME-panel);
 	border: solid 1px var(--MI_THEME-divider);
-	border-radius: 8px;
+	border-radius: var(--pakki-radius-xs);
 	corner-shape: var(--pakki-corner);
 }
 

@@ -11,6 +11,7 @@ import { schedulePakkiEnterFrame, shouldAnimatePakki } from '../core/pakki-motio
 import { cx, h } from '../shell/h.js';
 import { PakkiButton } from '../ui/PakkiButton.js';
 import { claimPakkiZIndex } from './overlay-stack.js';
+import { PakkiSystemIcon } from './PakkiSystemIcon.js';
 import styles from './pakki-popups-banners.module.scss';
 import type { ReactNode } from 'react';
 
@@ -144,7 +145,7 @@ export function PakkiStreamDisconnectToast({
 		style: { zIndex },
 		onClick: onDismiss,
 	},
-	h('div', null, h('i', { className: 'ti ti-alert-triangle' }), ' ', pakkiI18n.ts.disconnectedFromServer),
+	h('div', null, h(PakkiSystemIcon, { type: 'warn', inline: true }), ' ', pakkiI18n.ts.disconnectedFromServer),
 	h('div', { className: styles.streamDisconnectActions },
 		h(PakkiButton, {
 			primary: true,

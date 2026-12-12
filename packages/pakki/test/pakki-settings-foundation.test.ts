@@ -288,7 +288,6 @@ function createMockSettingsBridge() {
 		isPakkiUi: true,
 		isSafeMode: false,
 		langs: [['ja-JP', '日本語']],
-		navbarItems: {},
 		loadSettingsSearchIndex: async () => [],
 		suggestReload: vi.fn(),
 		unisonReload: vi.fn(),
@@ -307,8 +306,6 @@ function createMockSettingsBridge() {
 		},
 		downloadEmojiIndex: async () => {},
 		removeEmojiIndex: async () => {},
-		resetAllTips: vi.fn(),
-		hideAllTips: vi.fn(),
 		triggerTestNotification: vi.fn(),
 		accounts: {
 			listStored: async () => [],

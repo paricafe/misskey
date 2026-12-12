@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+@use '../styles/pakki-glass' as glass;
+
 /* ============================================================
  * Modal (1:1 MkModal + Pakki overrides)
  * ============================================================ */
@@ -65,6 +67,21 @@
 	}
 }
 
+.mobilePopup > .modalContent {
+	--pakki-popup-max-width: calc(100vw - 24px);
+	--pakki-popup-max-height: calc(100dvh - 24px);
+	width: max-content;
+	max-width: var(--pakki-popup-max-width);
+	max-height: var(--pakki-popup-max-height);
+	overscroll-behavior: contain;
+
+	> * {
+		box-sizing: border-box;
+		max-width: var(--pakki-popup-max-width);
+		max-height: var(--pakki-popup-max-height);
+	}
+}
+
 .modalBg {
 	opacity: 1;
 	transition: opacity 200ms var(--pakki-ease-out, ease);
@@ -74,12 +91,10 @@
 	transition-duration: 120ms;
 }
 
-.modalDrawer > .modalBg {
-	transition-duration: var(--pakki-dur-panel, 240ms);
-}
-
+.modalDrawer > .modalBg,
+.modalFromOrigin > .modalBg,
 .modalSending > .modalBg {
-	transition-duration: var(--pakki-dur-drawer, 280ms);
+	transition-duration: var(--pakki-dur-panel, 240ms);
 }
 
 .modalBgTransparent {
@@ -105,12 +120,17 @@
 		transform 120ms var(--pakki-ease-out, ease-out);
 }
 
-.modalHidden {
+.modalHidden,
+.modalSending {
 	pointer-events: none !important;
 
 	> .modalBg {
 		opacity: 0;
 	}
+}
+
+.modalHidden {
+	--dialog-opacity: 0;
 
 	&.modalDialog > .modalContent {
 		opacity: 0;
@@ -127,24 +147,243 @@
 	}
 }
 
-.modalSending > .modalContent {
-	transition:
-		opacity var(--pakki-dur-drawer, 280ms) ease-in,
-		transform var(--pakki-dur-drawer, 280ms) cubic-bezier(0.5, -0.5, 1, 0.5) !important;
-	opacity: 0;
-	transform: translate3d(0, -300px, 0);
+.modalDialog:not(.modalFromButton, .modalFromOrigin, .modalSending) > .modalContent:has(> :is(:global(._popup), .dialogRoot, .waitingRoot, .modalWindowRoot, [data-pakki-external]):only-child) {
+	opacity: 1;
+	transition-property: transform;
+
+	> :only-child {
+		opacity: var(--dialog-opacity, 1);
+		transition: opacity 200ms var(--pakki-ease-out);
+	}
 }
 
-@media (max-width: 719.98px) {
-	:global(body[data-ui='pakki']) .modalBg:not(.modalBgTransparent) {
-		backdrop-filter: none;
+.modalAnchored > .modalBg {
+	@starting-style {
+		opacity: 0;
 	}
+}
+
+.modalRoot.modalAnchored > .modalContent {
+	opacity: 1;
+	transform: none;
+	transition: none;
+}
+
+.modalFromButton:not(.modalSending) > .modalContent,
+.modalFromOrigin:not(.modalSending) > .modalContent {
+	opacity: 1;
+	transform: none;
+	transition: none;
+}
+
+.originInUse {
+	opacity: 0;
+	pointer-events: none;
+}
+
+.modalRoot.modalDocked > .modalContent {
+	padding: 0 14px;
+	overflow: clip;
+	align-items: flex-start;
+
+	> :first-child {
+		margin: 0 auto;
+		translate: 0 calc(var(--pakki-compose-edge, var(--pakki-compose-rest, 100dvh)) - 100%);
+		transition: translate var(--pakki-lift-time, 0ms) var(--pakki-ease-out);
+	}
+
+	[data-pakki-post-form] {
+		max-height: var(--pakki-compose-limit, calc(100dvh - 24px));
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+}
+
+.modalFromButton:not(.modalSending) {
+	--button-motion: var(--pakki-button-duration) cubic-bezier(.24, .78, .22, 1);
+	--face-inset: 0px 0px;
+	--face-radius: var(--pakki-radius-lg);
+
+	> .modalBg {
+		transition-duration: var(--pakki-button-duration);
+	}
+
+	> .modalContent {
+		overflow-x: hidden;
+	}
+
+	> .modalContent > :first-child::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+		box-shadow: var(--pakki-shadow-floating);
+		border-radius: var(--pakki-radius-lg);
+		corner-shape: var(--pakki-corner);
+		transition: translate var(--button-motion), scale var(--button-motion), opacity 160ms ease-out;
+	}
+
+	[data-pakki-button-face], [data-pakki-button-face] + * {
+		clip-path: inset(var(--face-inset) round calc(var(--face-radius) * var(--pakki-clip-radius-ratio, 1)));
+		transition: translate var(--button-motion), clip-path var(--button-motion), opacity 160ms ease-out 100ms;
+	}
+
+	[data-pakki-button-face] {
+		@include glass.popup($tint: var(--pakki-editor-tint, 100%));
+		position: absolute;
+		inset: 0;
+		display: block;
+		pointer-events: none;
+
+		&::before, > span {
+			position: absolute;
+			inset: 0;
+			opacity: 0;
+		}
+
+		&::before {
+			content: '';
+			background: var(--pakki-button-color);
+			transition: opacity 135ms cubic-bezier(.15, .75, .25, 1);
+
+			@starting-style {
+				opacity: 1;
+			}
+		}
+
+		> span {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			gap: 8px;
+			white-space: nowrap;
+			font-size: var(--pakki-button-font);
+			font-weight: 700;
+			color: var(--pakki-cta-fg);
+			transition: opacity 120ms ease-out;
+		}
+	}
+
+	&.modalHidden {
+		--button-motion: var(--pakki-button-duration) cubic-bezier(.36, .03, .18, 1);
+
+		&.modalDocked > .modalContent > :first-child {
+			translate: 0 calc(var(--pakki-compose-rest, 100dvh) - 100%);
+		}
+
+		&.modalDocked:not(.modalMeasuring) > .modalContent > :first-child {
+			transition: translate var(--button-motion);
+		}
+
+		> .modalContent > :first-child::before {
+			translate: var(--pakki-button-offset);
+			scale: var(--pakki-button-scale);
+			opacity: 0;
+		}
+
+		[data-pakki-button-face], [data-pakki-button-face] + * {
+			--face-inset: var(--pakki-button-inset);
+			--face-radius: var(--pakki-button-radius);
+			translate: var(--pakki-button-offset);
+		}
+
+		&:not(.modalMeasuring) [data-pakki-button-face]::before {
+			opacity: 1;
+			transition: opacity 125ms ease-in 155ms;
+		}
+
+		[data-pakki-button-face] > span {
+			opacity: 1;
+			transition-delay: 155ms;
+		}
+
+		[data-pakki-button-face] + * {
+			opacity: 0;
+			transition: translate var(--button-motion), clip-path var(--button-motion), opacity 110ms ease-out;
+		}
+	}
+
+	&.modalMeasuring {
+		> .modalContent > :first-child,
+		> .modalContent > :first-child::before,
+		[data-pakki-button-face], [data-pakki-button-face] + * {
+			transition: none;
+		}
+	}
+}
+
+// In a morph the moving face is the only glass layer, including under the editor.
+.modalFromButton:not(.modalSending) [data-pakki-button-face] + *,
+.modalFromOrigin:not(.modalSending) [data-pakki-post-form] {
+	background: transparent;
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+	box-shadow: none !important;
+}
+
+.modalFromOrigin:not(.modalSending) > .modalContent {
+	> :first-child {
+		position: relative;
+	}
+
+	> :first-child::before {
+		@include glass.popup($tint: var(--pakki-editor-tint, 100%));
+		content: '';
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+		border-radius: var(--pakki-radius-lg);
+		corner-shape: var(--pakki-corner);
+		transform-origin: left top;
+		transition:
+			transform var(--pakki-dur-panel) var(--pakki-ease-spring),
+			background-color var(--pakki-dur-panel) var(--pakki-ease-out);
+	}
+
+	> :first-child > * {
+		transition: opacity 160ms var(--pakki-ease-out) 50ms, translate var(--pakki-dur-panel) var(--pakki-ease-spring);
+	}
+}
+
+.modalFromOrigin.modalHidden > .modalContent {
+	> :first-child::before {
+		background: var(--pakki-surface);
+		transform: var(--pakki-origin-transform, none);
+	}
+
+	> :first-child > * {
+		opacity: 0;
+		translate: var(--pakki-origin-offset, none);
+		transition: opacity 100ms ease-out, translate var(--pakki-dur-panel) var(--pakki-ease-spring);
+	}
+}
+
+.modalFromOrigin.modalMeasuring > .modalContent > :first-child {
+	&::before,
+	> * {
+		transition: none;
+	}
+}
+
+.modalSending {
+	> .modalContent {
+		opacity: 0;
+		transform: translate3d(0, -48px, 0);
+		transition:
+			opacity 180ms ease-in 60ms,
+			transform var(--pakki-dur-panel, 240ms) cubic-bezier(0.3, 0, 0.7, 0.6);
+	}
+}
+
+:global(body[data-ui='pakki'][data-pakki-viewport='mobile']) .modalBg:not(.modalBgTransparent) {
+	backdrop-filter: none;
 }
 
 /* ============================================================
  * ModalWindow (1:1 MkModalWindow + Pakki overrides)
  * ============================================================ */
 .modalWindowRoot {
+	@include glass.popup(var(--MI_THEME-bg), var(--pakki-editor-tint, 100%));
 	margin: auto;
 	overflow: hidden;
 	display: flex;
@@ -163,29 +402,17 @@
 		--root-margin: 16px;
 	}
 
-	&.modalWindowAsDrawer {
-		height: calc(100dvh - 30px);
-		max-width: none;
-		max-height: none;
-		width: 100%;
-		border-radius: var(--pakki-radius-sheet) var(--pakki-radius-sheet) 0 0;
-		corner-shape: var(--pakki-corner);
-
-		> .modalWindowBody {
-			padding-bottom: env(safe-area-inset-bottom, 0px);
-		}
-
-		> .modalWindowFooter {
-			padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
-		}
+	&.modalWindowAnchored {
+		max-width: min(600px, var(--pakki-popup-max-width));
+		max-height: var(--pakki-popup-max-height);
+		box-shadow: var(--pakki-shadow-floating);
 	}
 }
 
 .modalWindowHeader {
 	display: flex;
 	flex-shrink: 0;
-	background: var(--MI_THEME-windowHeader);
-	backdrop-filter: var(--MI-blur, blur(15px));
+	background: color-mix(in srgb, var(--MI_THEME-windowHeader) 40%, transparent);
 }
 
 .modalWindowHeaderButton {
@@ -230,14 +457,12 @@
 .modalWindowBody {
 	flex: 1;
 	overflow: auto;
-	background: var(--MI_THEME-bg);
 	container-type: size;
 }
 
 .modalWindowFooter {
 	padding: 12px 16px;
 	overflow: auto;
-	background: var(--MI_THEME-bg);
 	border-top: 1px solid var(--MI_THEME-divider);
 }
 
@@ -245,6 +470,7 @@
  * Dialog & WaitingDialog & SystemIcon
  * ============================================================ */
 .dialogRoot {
+	@include glass.popup;
 	position: relative;
 	margin: auto;
 	padding: 32px;
@@ -252,7 +478,6 @@
 	max-width: 480px;
 	box-sizing: border-box;
 	text-align: center;
-	background: var(--MI_THEME-popup);
 	border: none;
 	border-radius: var(--pakki-radius-xl, 16px);
 	corner-shape: var(--pakki-corner);
@@ -302,12 +527,12 @@
 }
 
 .waitingRoot {
+	@include glass.popup;
 	margin: auto;
 	position: relative;
 	padding: 32px;
 	box-sizing: border-box;
 	text-align: center;
-	background: var(--MI_THEME-popup);
 	border-radius: var(--MI-radius, var(--pakki-radius-lg));
 	corner-shape: var(--pakki-corner);
 	box-shadow: var(--pakki-shadow-floating);
@@ -324,11 +549,10 @@
 }
 
 .waitingIcon {
-	font-size: 32px;
-
-	&.waitingSuccess {
-		color: var(--MI_THEME-accent);
-	}
+	margin: 0 auto;
+	width: 40px;
+	height: 40px;
+	font-size: 40px;
 
 	&.waitingPending {
 		opacity: 0.7;
@@ -337,85 +561,6 @@
 
 .waitingText {
 	margin-top: 16px;
-}
-
-.sysIcon {
-	stroke-linecap: round;
-	stroke-linejoin: round;
-
-	&.sysIconInfo { color: var(--MI_THEME-accent); }
-	&.sysIconQuestion { color: var(--MI_THEME-fg); }
-	&.sysIconSuccess { color: var(--MI_THEME-success); }
-	&.sysIconWarn { color: var(--MI_THEME-warn); }
-	&.sysIconError { color: var(--MI_THEME-error); }
-	&.sysIconWaiting { color: var(--MI_THEME-accent); }
-}
-
-.sysIconLine {
-	fill: none;
-	stroke: currentColor;
-	stroke-width: 8px;
-	shape-rendering: geometricPrecision;
-}
-
-.sysIconAnimLine,
-.sysIconAnimCircle {
-	stroke-dasharray: 1;
-	stroke-dashoffset: 1;
-	animation: sys-icon-line var(--duration, 0.5s) cubic-bezier(0, 0, 0.25, 1) 1 forwards;
-	animation-delay: var(--delay, 0s);
-}
-
-.sysIconAnimCircle {
-	transform-origin: center;
-	transform: rotate(-90deg);
-}
-
-.sysIconAnimWaiting {
-	stroke-dasharray: 1;
-	stroke-dashoffset: calc(1 / 1.5);
-	animation: sys-icon-waiting 0.75s linear infinite;
-	transform-origin: center;
-}
-
-.sysIconAnimFade {
-	opacity: 0;
-	animation: sys-icon-fade var(--duration, 0.5s) cubic-bezier(0, 0, 0.25, 1) 1 forwards;
-	animation-delay: var(--delay, 0s);
-}
-
-@keyframes sys-icon-line {
-	0% { stroke-dashoffset: 1; opacity: 0; }
-	100% { stroke-dashoffset: 0; opacity: 1; }
-}
-
-@keyframes sys-icon-waiting {
-	0% { transform: rotate(0deg); }
-	100% { transform: rotate(360deg); }
-}
-
-@keyframes sys-icon-fade {
-	0% { opacity: 0; }
-	100% { opacity: 1; }
-}
-
-.ellipsisRoot {
-	&.ellipsisStatic > .ellipsisDot {
-		animation-play-state: paused;
-	}
-}
-
-.ellipsisDot {
-	animation: pakki-ellipsis 1.4s infinite ease-in-out both;
-
-	&:nth-child(1) { animation-delay: 0s; }
-	&:nth-child(2) { animation-delay: 0.16s; }
-	&:nth-child(3) { animation-delay: 0.32s; }
-}
-
-@keyframes pakki-ellipsis {
-	0%, 80%, 100% { opacity: 1; }
-	40% { opacity: 0; }
 }
 
 /* ============================================================
@@ -470,12 +615,16 @@
 	}
 
 	&.menuBig:not(.menuAsDrawer) > .menuItems {
-		min-width: 230px;
+		width: 280px;
+		min-width: 0;
+		max-width: var(--pakki-popup-max-width, calc(100dvw - 32px));
 
 		> .menuItem {
 			font-size: 0.95em;
-			padding: 6px 20px;
+			padding: 10px 16px;
 			line-height: 24px;
+			white-space: normal;
+			overflow-wrap: anywhere;
 
 			> .menuItemIcon {
 				margin-right: 10px;
@@ -483,6 +632,15 @@
 			}
 		}
 	}
+}
+
+.menuRoot.menuBig {
+	margin: auto;
+}
+
+.menuBack {
+	font-weight: 600;
+	--menuFg: var(--pakki-fg-muted);
 }
 
 .menuItems {
@@ -680,28 +838,19 @@
 }
 
 .menuRadioIcon {
-	position: relative;
 	width: 14px;
 	height: 14px;
 	margin-right: 10px;
 	flex-shrink: 0;
-	border: solid 1.5px var(--pakki-border-strong, var(--MI_THEME-fg));
+	border: solid 1.5px color-mix(in srgb, currentColor 50%, transparent);
 	border-radius: 100%;
 	box-sizing: border-box;
 
 	&.menuRadioChecked {
-		border-color: var(--MI_THEME-fg);
-
-		&::after {
-			content: '';
-			position: absolute;
-			inset: 0;
-			margin: auto;
-			width: 6px;
-			height: 6px;
-			border-radius: 100%;
-			background-color: var(--MI_THEME-fg);
-		}
+		border-color: currentColor;
+		padding: 2.5px;
+		background-color: currentColor;
+		background-clip: content-box;
 	}
 }
 
@@ -731,12 +880,16 @@
 .contextMenuRoot {
 	position: absolute;
 	transform-origin: left top;
-	opacity: 1;
 	transform: scale(1);
-	transition: opacity 120ms var(--pakki-ease-out), transform 120ms var(--pakki-ease-out);
+	transition: transform 120ms var(--pakki-ease-out);
+
+	> .menuRoot > .menuItems {
+		opacity: var(--menu-opacity, 1);
+		transition: opacity 120ms var(--pakki-ease-out);
+	}
 
 	&.contextMenuHidden {
-		opacity: 0;
+		--menu-opacity: 0;
 		transform: scale(0.95);
 		pointer-events: none;
 	}

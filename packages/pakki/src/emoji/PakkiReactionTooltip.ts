@@ -4,7 +4,7 @@
  */
 
 import { PakkiReactionIcon } from '../note/PakkiReactionIcon.js';
-import { PakkiTooltip } from '../overlays/PakkiTip.js';
+import { PakkiTooltip } from '../overlays/PakkiTooltip.js';
 import { h } from '../shell/h.js';
 import styles from './pakki-effects.module.scss';
 

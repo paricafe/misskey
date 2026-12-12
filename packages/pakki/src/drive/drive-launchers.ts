@@ -199,7 +199,7 @@ export async function chooseFileFromPcAndUpload(
 }
 
 export async function chooseFileFromUrl(
-	options: { folderId?: string | null } = {},
+	options: { folderId?: string | null; timeoutMs?: number } = {},
 ): Promise<Misskey.entities.DriveFile | null> {
 	const { canceled, result: url } = await pakkiInputText({
 		title: pakkiI18n.ts.uploadFromUrl,
@@ -210,9 +210,11 @@ export async function chooseFileFromUrl(
 
 	const marker = genPakkiDriveId();
 	const connection = connectPakkiChannel('main');
+	const timeoutMs = options.timeoutMs ?? 120_000;
 
 	return await new Promise<Misskey.entities.DriveFile | null>((resolve) => {
 		let settled = false;
+		let timeoutTimer: number | null = null;
 
 		const onFinished = (payload: unknown) => {
 			if (!payload || typeof payload !== 'object') return;
@@ -230,10 +232,20 @@ export async function chooseFileFromUrl(
 		const finish = (file: Misskey.entities.DriveFile | null) => {
 			if (settled) return;
 			settled = true;
+			if (timeoutTimer != null && typeof window !== 'undefined') {
+				window.clearTimeout(timeoutTimer);
+				timeoutTimer = null;
+			}
 			connection.off('urlUploadFinished', onFinished);
 			connection.dispose();
 			resolve(file);
 		};
+
+		if (typeof window !== 'undefined') {
+			timeoutTimer = window.setTimeout(() => {
+				finish(null);
+			}, timeoutMs);
+		}
 
 		connection.on('urlUploadFinished', onFinished);
 
