@@ -30142,6 +30142,8 @@ export interface operations {
                     participantIds?: string[];
                     /** @default false */
                     history?: boolean;
+                    /** @default false */
+                    receivedOnly?: boolean;
                     query?: string;
                     /** @default 20 */
                     limit?: number;

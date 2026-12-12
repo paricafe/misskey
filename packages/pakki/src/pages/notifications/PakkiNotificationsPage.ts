@@ -455,9 +455,10 @@ export function PakkiStreamingNotificationsTimeline({
 	return content;
 }
 
-function PakkiNotificationsNotesTab({ params }: { params: Record<string, unknown> }) {
+function PakkiNotificationsNotesTab({ direct }: { direct: boolean }) {
+	const params = useMemo(() => direct ? { receivedOnly: true } : {}, [direct]);
 	const paginator = usePakkiPaginator<Misskey.entities.Note>({
-		endpoint: 'notes/mentions',
+		endpoint: direct ? 'notes/direct-messages' : 'notes/mentions',
 		initialLimit: 10,
 		params,
 	});
@@ -579,9 +580,6 @@ export function PakkiNotificationsPage({
 		];
 	}, [handleMarkAllAsRead, handleOpenFilterMenu, includeTypes, isSignedIn, tab]);
 
-	const directNotesParams = useMemo(() => ({ visibility: 'specified' }), []);
-	const mentionsParams = useMemo(() => ({}), []);
-
 	return h(PakkiPageWithHeader, {
 		metadata,
 		tabs: headerTabs,
@@ -619,11 +617,11 @@ export function PakkiNotificationsPage({
 			}),
 			tab === 'mentions' && h(PakkiNotificationsNotesTab, {
 				key: 'mentions',
-				params: mentionsParams,
+				direct: false,
 			}),
 			tab === 'directNotes' && h(PakkiNotificationsNotesTab, {
 				key: 'directNotes',
-				params: directNotesParams,
+				direct: true,
 			}),
 		),
 	),

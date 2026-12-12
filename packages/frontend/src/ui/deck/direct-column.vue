@@ -24,10 +24,10 @@ defineProps<{
 	isStacked: boolean;
 }>();
 
-const paginator = markRaw(new Paginator('notes/mentions', {
+const paginator = markRaw(new Paginator('notes/direct-messages', {
 	limit: 10,
 	params: {
-		visibility: 'specified',
+		receivedOnly: true,
 	},
 }));
 

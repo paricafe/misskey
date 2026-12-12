@@ -24,6 +24,7 @@ export const notesDmEndpoints = {
 		userId: p.id(),
 		participantIds: p.arr(p.id(), { uniqueItems: true, minItems: 1, maxItems: 50 }),
 		history: p.bool({ default: false }),
+		receivedOnly: p.bool({ default: false }),
 		query: p.str({ minLength: 1, maxLength: 256 }),
 	}, [], 20), (ctx, errors) => {
 		function applyNoteJoins(query: ReturnType<NotesRepository['createQueryBuilder']>, selectAll: boolean) {
@@ -187,6 +188,7 @@ export const notesDmEndpoints = {
 		}
 
 		async function fetchDirectMessageNotes(ps: {
+			receivedOnly: boolean;
 			query?: string;
 			limit: number;
 			sinceId?: string;
@@ -203,6 +205,7 @@ export const notesDmEndpoints = {
 			);
 			applyNoteJoins(query, true);
 			applyDirectMessageFilter(query, me);
+			if (ps.receivedOnly) query.andWhere('note.userId != :meId');
 
 			ctx.queryService.generateVisibilityQuery(query, me);
 			ctx.queryService.generateBaseNoteFilteringQuery(query, me);

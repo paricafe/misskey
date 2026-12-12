@@ -359,6 +359,7 @@ describe('PakkiNotificationsPage', () => {
 		};
 		const { request } = makeApiRuntime(async (endpoint) => {
 			if (endpoint === 'i/notifications-grouped') return [followNotification];
+			if (endpoint === 'notes/direct-messages') return [makeNote({ id: 'dm-1', visibility: 'specified', text: 'private message' })];
 			if (endpoint === 'notes/mentions') return [makeNote({ id: 'm-1', text: '@viewer hi' })];
 			if (endpoint === 'notifications/mark-all-as-read') return undefined;
 			return [];
@@ -453,7 +454,7 @@ describe('PakkiNotificationsPage', () => {
 		expect(container.querySelector('img[src="/avatar/@viewer@example.com"]')).not.toBeNull();
 		expect(container.textContent).toContain('hi');
 
-		// Switch to Direct notes tab -> notes/mentions with visibility: 'specified'
+		// Direct notes use the received-only inbox.
 		const directTabBtn = Array.from(container.querySelectorAll('button')).find(
 			(b) => b.textContent?.trim() === 'Direct notes',
 		) as HTMLButtonElement;
@@ -463,8 +464,8 @@ describe('PakkiNotificationsPage', () => {
 		await flushMicrotasks();
 
 		expect(request).toHaveBeenCalledWith(
-			'notes/mentions',
-			{ visibility: 'specified', limit: 10 },
+			'notes/direct-messages',
+			{ receivedOnly: true, limit: 10 },
 			expect.anything(),
 		);
 	});

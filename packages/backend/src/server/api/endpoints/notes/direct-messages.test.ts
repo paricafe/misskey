@@ -132,7 +132,8 @@ describe('notes/direct-messages', () => {
 		expect(result).toEqual(packedRows);
 	});
 
-	test('searches across all local, federated, and group direct messages when userId is omitted', async () => {
+	test.each([true, false])('filters the inbox before pagination without marking read (receivedOnly=%s)', async receivedOnly => {
+		const readDirectMessage = vi.fn();
 		const query = new DataSource({ type: 'postgres' }).createQueryBuilder().select('note.*').from('note', 'note');
 		vi.spyOn(query, 'innerJoinAndSelect').mockReturnValue(query);
 		vi.spyOn(query, 'leftJoinAndSelect').mockReturnValue(query);
@@ -143,15 +144,17 @@ describe('notes/direct-messages', () => {
 			noteEntityService: { packMany: vi.fn().mockResolvedValue([]) },
 			queryService: createQueryServiceMock(query),
 			getterService: { getUser: vi.fn() },
-			chatService: { readDirectMessage: vi.fn() },
+			chatService: { readDirectMessage },
 		} as never);
 
-		await endpoint.exec({ query: 'hello', limit: 10 }, { id: 'me-1' } as never, null);
+		await endpoint.exec({ query: 'hello', limit: 10, receivedOnly }, { id: 'me-1' } as never, null);
 		const [sql, params] = query.getQueryAndParameters();
 
 		expect(sql).toContain("note.visibility = 'specified'");
 		expect(sql).toContain('cardinality(array_remove(note.visibleUserIds, note.userId)) >= 1');
 		expect(sql).toContain('note.text ILIKE');
 		expect(params).toContain('%hello%');
+		expect(sql.includes('note.userId !=')).toBe(receivedOnly);
+		expect(readDirectMessage).not.toHaveBeenCalled();
 	});
 });

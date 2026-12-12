@@ -178,9 +178,9 @@ if (props.cacheEntry != null) {
 		useShallowRef: true,
 	}));
 } else if (props.src === 'directs') {
-	paginator = markRaw(new Paginator('notes/mentions', {
+	paginator = markRaw(new Paginator('notes/direct-messages', {
 		params: {
-			visibility: 'specified',
+			receivedOnly: true,
 		},
 		useShallowRef: true,
 	}));
@@ -571,13 +571,13 @@ if (hasCacheEntry) {
 				withFiles: props.onlyFiles ? true : undefined,
 			});
 			connections.globalTimeline.on('note', prepend);
-		} else if (props.src === 'mentions') {
-			connections.main = stream.useChannel('main');
-			connections.main.on('mention', prepend);
-		} else if (props.src === 'directs') {
+		} else if (props.src === 'mentions' || props.src === 'directs') {
 			connections.main = stream.useChannel('main');
 			connections.main.on('mention', note => {
-				if (note.visibility === 'specified') {
+				const isDirect = note.visibility === 'specified' && note.visibleUserIds?.some(id => id !== note.userId);
+				if (props.src === 'mentions') {
+					if (!isDirect) prepend(note);
+				} else if (isDirect && $i && note.userId !== $i.id && note.visibleUserIds?.includes($i.id)) {
 					prepend(note);
 				}
 			});

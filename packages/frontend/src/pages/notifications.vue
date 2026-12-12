@@ -38,10 +38,10 @@ const mentionsPaginator = markRaw(new Paginator('notes/mentions', {
 	limit: 10,
 }));
 
-const directNotesPaginator = markRaw(new Paginator('notes/mentions', {
+const directNotesPaginator = markRaw(new Paginator('notes/direct-messages', {
 	limit: 10,
 	params: {
-		visibility: 'specified',
+		receivedOnly: true,
 	},
 }));
 
