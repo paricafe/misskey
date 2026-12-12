@@ -1042,3 +1042,49 @@ test('pre-upgrade write:accounts write:statuses tokens without native read:accou
 	assert.equal(statusesOnlyPost.json().sensitive, true);
 	assert.equal(statusesOnlyPost.json().language, 'ja');
 });
+
+test('timeline, status, follow_requests, favourited_by, and reblogged_by backfill UserDetailed over UserLite', async t => {
+	const liteBob = { id: 'bob', username: 'bob', name: 'Bob', host: null };
+	const detailedBob = { ...liteBob, createdAt: '2024-05-06T07:08:09.000Z', isLocked: true, followersCount: 12, followingCount: 7, notesCount: 34, description: 'Detailed bio', pinnedNotes: [] };
+	const f = await fixture(t, { handler: async (endpoint, body) => {
+		if (endpoint === 'users/show') {
+			const resolveUser = (id: string) => id === 'bob' ? detailedBob : user(id, { pinnedNotes: [] });
+			return response(Array.isArray(body.userIds) ? body.userIds.map(resolveUser) : resolveUser(body.userId ?? body.username));
+		}
+		if (endpoint === 'following/requests/list') return response([{ id: 'req-1', follower: liteBob, followee: user('alice') }]);
+		if (endpoint === 'notes/reactions') return response([{ id: 'rx-1', type: '❤', user: liteBob }]);
+		if (endpoint === 'notes/renotes') return response([{ id: 'rn-1', userId: 'bob', user: liteBob, renoteId: '100', text: null, files: [] }]);
+		return undefined;
+	} });
+	f.notes.push(note('100', { userId: 'bob', user: liteBob }));
+
+	const assertDetailed = (account: Json) => {
+		assert.equal(account.id, 'bob');
+		assert.equal(account.created_at, '2024-05-06T07:08:09.000Z');
+		assert.equal(account.locked, true);
+		assert.equal(account.followers_count, 12);
+		assert.equal(account.following_count, 7);
+		assert.equal(account.statuses_count, 34);
+		assert.match(account.note, /Detailed bio/u);
+	};
+
+	const timeline = await f.request('GET', '/api/v1/timelines/home');
+	assert.equal(timeline.statusCode, 200, timeline.body);
+	assertDetailed(timeline.json()[0].account);
+
+	const single = await f.request('GET', '/api/v1/statuses/100');
+	assert.equal(single.statusCode, 200, single.body);
+	assertDetailed(single.json().account);
+
+	const requests = await f.request('GET', '/api/v1/follow_requests');
+	assert.equal(requests.statusCode, 200, requests.body);
+	assertDetailed(requests.json()[0]);
+
+	const favedBy = await f.request('GET', '/api/v1/statuses/100/favourited_by');
+	assert.equal(favedBy.statusCode, 200, favedBy.body);
+	assertDetailed(favedBy.json()[0]);
+
+	const boostedBy = await f.request('GET', '/api/v1/statuses/100/reblogged_by');
+	assert.equal(boostedBy.statusCode, 200, boostedBy.body);
+	assertDetailed(boostedBy.json()[0]);
+});

@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { resolveAccountLanguage } from './media-search.js';
 import { decorateStatus } from './metadata.js';
 import { NativeError } from './native-client.js';
-import type { EntityConverter } from './entities.js';
+import { mergeUser, type EntityConverter } from './entities.js';
 import { array, boolean, HttpError, integer, string, strings } from './parameters.js';
 import type { Routes, RequestContext } from './routes.js';
 import type { CompatStore } from './store.js';
@@ -235,19 +235,31 @@ export async function conversationFromNote(store: CompatStore, userId: string, n
 		return state;
 	});
 	if (state.hidden) return null;
-	const participantIds = new Set<string>([latest.userId ?? latest.user?.id, ...strings(latest.visibleUserIds)].filter(value => typeof value === 'string' && value && value !== userId));
-	const accounts = (await Promise.all([...participantIds].map(async participantId => {
-		if (participantId === latest.user?.id) return entities.account(latest.user);
+	const participantIds = [...new Set<string>([latest.userId ?? latest.user?.id, ...strings(latest.visibleUserIds)].filter(value => typeof value === 'string' && value && value !== userId))];
+	const detailedUsers = new Map<string, Json>();
+	for (let offset = 0; offset < participantIds.length; offset += 100) {
+		const chunk = participantIds.slice(offset, offset + 100);
 		try {
-			return entities.account(await call('users/show', { userId: participantId }));
+			const fetched = await call<Json[]>('users/show', { userIds: chunk });
+			if (Array.isArray(fetched)) {
+				for (const item of fetched) if (item && typeof item.id === 'string') detailedUsers.set(item.id, item);
+			}
 		} catch (error) {
-			if (error instanceof NativeError && (error.status === 404 || error.code === 'NO_SUCH_USER')) return null;
-			throw error;
+			if (!(error instanceof NativeError && (error.status === 404 || error.code === 'NO_SUCH_USER'))) throw error;
 		}
-	}))).filter((item): item is Json => item !== null);
-	const finalStatus = options.status && options.status.id === lastStatus.id
+	}
+	const accounts = participantIds.map(participantId => {
+		const found = detailedUsers.get(participantId);
+		if (found) return entities.account(participantId === latest.user?.id ? mergeUser(latest.user, found) : found);
+		if (participantId === latest.user?.id && object(latest.user)) return entities.account(latest.user);
+		return null;
+	}).filter((item): item is Json => item !== null);
+	let finalStatus = options.status && options.status.id === lastStatus.id
 		? options.status
 		: await applyFilters(store, userId, await decorateStatus(store, lastStatus, userId), 'home');
+	if (!options.status && finalStatus.account?.id && detailedUsers.has(finalStatus.account.id)) {
+		finalStatus = { ...finalStatus, account: entities.account(mergeUser(latest.user, detailedUsers.get(finalStatus.account.id))) };
+	}
 	return { id, accounts, unread: state.unread, last_status: finalStatus };
 }
 

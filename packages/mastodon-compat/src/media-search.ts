@@ -301,10 +301,12 @@ async function resolveOrEmpty(call: () => Promise<Json>): Promise<Json | undefin
 async function history(routes: Routes, c: RequestContext): Promise<Json[]> {
 	const note = await c.call<Json>('notes/show', { noteId: String(c.params.id), withHistory: true });
 	await routes.status(note, c);
+	const authorId = typeof note.user?.id === 'string' ? note.user.id : typeof note.userId === 'string' ? note.userId : '';
+	const users = authorId ? await routes.prefetchUsers(c, [authorId]) : undefined;
 	const revisions = [...array(note.history), { ...note, createdAt: note.updatedAt ?? note.createdAt }];
 	return revisions.map(revision => {
 		const version = { ...note, ...revision, text: revision.text ?? null, cw: revision.cw ?? null, history: undefined, renote: undefined, renoteId: null, files: array(revision.files), poll: revision.poll ?? null, emojis: revision.emojiUrls ?? revision.emojis };
-		const status = routes.deps.entities.status(version, { viewerId: c.userId || null });
+		const status = routes.deps.entities.status(version, { viewerId: c.userId || null, users, mentionUsers: users });
 		if (!status) throw new HttpError(404, 'Record not found');
 		return { content: status.content, spoiler_text: string(revision.cw), sensitive: revision.sensitive ?? status.sensitive, created_at: status.created_at, account: status.account, poll: status.poll ? { options: status.poll.options.map((option: Json) => ({ title: option.title })) } : null, media_attachments: status.media_attachments, emojis: status.emojis };
 	}).sort((a, b) => a.created_at.localeCompare(b.created_at));

@@ -49,6 +49,24 @@ export function isFavouriteReaction(reaction: unknown): boolean {
 	return typeof reaction === 'string' && reaction.replace(/\ufe0f/gu, '') === '\u2764';
 }
 
+export function mergeUser(lite: Json, detailed?: Json): Json {
+	if (!detailed) return lite;
+	return {
+		...lite,
+		...detailed,
+		...(lite.host != null && detailed.host == null ? { host: lite.host } : {}),
+		...(lite.url != null && detailed.url == null ? { url: lite.url } : {}),
+	};
+}
+
+export function notificationNote(notification: Json): Json | null {
+	if (!object(notification.note)) return null;
+	if ((notification.type === 'renote' || notification.type === 'renote:grouped') && object(notification.note.renote)) {
+		return notification.note.renote;
+	}
+	return notification.note;
+}
+
 export class EntityConverter {
 	readonly publicUrl: string;
 	private readonly host: string;
@@ -139,12 +157,14 @@ export class EntityConverter {
 			reaction: 'favourite', follow: 'follow', followRequestAccepted: 'follow', receiveFollowRequest: 'follow_request', pollEnded: 'poll',
 		};
 		const type = types[text(notification.type)];
-		const actor = object(notification.user)
+		const rawActor = object(notification.user)
 			? notification.user
 			: (type === 'poll' && object(notification.note) && object(notification.note.user) ? notification.note.user : null);
-		if (type == null || actor == null) return null;
+		if (type == null || rawActor == null) return null;
 		if (notification.type === 'reaction' && !isFavouriteReaction(notification.reaction)) return null;
-		const status = object(notification.note) ? this.status(notification.note, options) : null;
+		const actor = mergeUser(rawActor, typeof rawActor.id === 'string' ? options.users?.get(rawActor.id) : undefined);
+		const targetNote = notificationNote(notification);
+		const status = targetNote != null ? this.status(targetNote, options) : null;
 		if (['mention', 'quote', 'status', 'reblog', 'favourite', 'poll'].includes(type) && status == null) return null;
 		return {
 			id: id(notification.id),
@@ -344,6 +364,7 @@ export class EntityConverter {
 		const url = this.safeUrl(note.url) ?? this.safeUrl(note.uri) ?? fallback;
 		const files = Array.isArray(note.files) ? note.files.filter(object) : [];
 		const voterCount = typeof options.votersCount === 'number' ? (depth === 0 ? options.votersCount : undefined) : options.votersCount?.get(noteId);
+		const author = mergeUser(note.user, typeof note.user.id === 'string' ? options.users?.get(note.user.id) : undefined);
 		return {
 			id: noteId,
 			created_at: date(note.createdAt, epoch),
@@ -360,11 +381,11 @@ export class EntityConverter {
 			reblogs_count: count(note.renoteCount),
 			favourites_count: object(note.reactions) ? Object.entries(note.reactions).reduce((total, [reaction, value]) => total + (isFavouriteReaction(reaction) ? count(value) : 0), 0) : 0,
 			quotes_count: count(note.quoteCount),
-			content: this.render(text(note.text), this.validHost(note.user.host)),
+			content: this.render(text(note.text), this.validHost(author.host)),
 			reblog: pure ? renote : null,
 			quote: !pure && renote != null ? { state: 'accepted', quoted_status: renote } : null,
 			application: null,
-			account: this.account(note.user),
+			account: this.account(author),
 			media_attachments: files.map(file => this.attachment(file)),
 			mentions: this.mentions(note, options),
 			tags: Array.isArray(note.tags) ? note.tags.filter((tag: unknown): tag is string => typeof tag === 'string').map((tag: string) => ({ name: tag, url: new URL(`/tags/${encodeURIComponent(tag)}`, this.publicUrl).toString() })) : [],
@@ -394,6 +415,9 @@ export class EntityConverter {
 		const users = new Map<string, Json>();
 		if (options.mentionUsers) {
 			for (const [userId, user] of options.mentionUsers) if (object(user)) users.set(userId, user);
+		}
+		if (options.users) {
+			for (const [userId, user] of options.users) if (object(user) && !users.has(userId)) users.set(userId, user);
 		}
 		if (object(note.user) && typeof note.user.id === 'string' && !users.has(note.user.id)) users.set(note.user.id, note.user);
 		if (object(note.reply) && note.reply.isHidden !== true && object(note.reply.user) && typeof note.reply.user.id === 'string' && !users.has(note.reply.user.id)) {

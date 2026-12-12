@@ -767,3 +767,34 @@ test('native note subscriptions never exceed Misskey 1536 cap when tracking boos
 	assert.ok(active.has('outer-799') && active.has('inner-799'));
 	assert.equal(active.has('outer-0'), false);
 });
+
+test('streaming updates and renote notifications backfill UserDetailed accounts and unwrap reblogged status', async t => {
+	const f = await fixture();
+	t.after(() => f.close());
+	const liteBob = { id: 'bob', username: 'bob', name: 'Bob', host: null };
+	const detailedBob = { ...bob, createdAt: '2024-03-04T05:06:07.000Z', isLocked: true, followersCount: 88, followingCount: 12, notesCount: 44, pinnedNoteIds: [] };
+	f.users.set('bob', detailedBob);
+	const c = await f.connect({ stream: 'user' });
+	const home = await channel(c.native, 'homeTimeline');
+	const main = await channel(c.native, 'main');
+	const original = note('orig-1', { userId: alice.id, user: { id: 'alice', username: 'alice' }, text: 'Original post' });
+	const renoteWrapper = note('renote-1', { userId: bob.id, user: liteBob, text: null, renoteId: original.id, renote: original });
+	f.notes.set(original.id, original);
+	f.notes.set(renoteWrapper.id, renoteWrapper);
+	f.notes.set('lite-post', note('lite-post', { user: liteBob }));
+
+	emit(c.native, home, 'note', { id: 'lite-post' });
+	const updateFrame = await c.messages.take(message => message.event === 'update');
+	const updatePayload = JSON.parse(updateFrame.payload);
+	assert.equal(updatePayload.account.created_at, '2024-03-04T05:06:07.000Z');
+	assert.equal(updatePayload.account.locked, true);
+	assert.equal(updatePayload.account.followers_count, 88);
+
+	emit(c.native, main, 'notification', { id: 'notif-rn-1', type: 'renote', user: liteBob, note: { id: renoteWrapper.id }, createdAt: '2026-09-11T00:00:00.000Z' });
+	const notifFrame = await c.messages.take(message => message.event === 'notification');
+	const notifPayload = JSON.parse(notifFrame.payload);
+	assert.equal(notifPayload.type, 'reblog');
+	assert.equal(notifPayload.account.followers_count, 88);
+	assert.equal(notifPayload.status.id, 'orig-1');
+	assert.equal(notifPayload.status.content, '<p>Original post</p>');
+});

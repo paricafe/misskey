@@ -392,3 +392,36 @@ test('write:accounts grants read native account for source-only updates and fall
 	assert.equal(afterWebChange.statusCode, 200, afterWebChange.body);
 	assert.equal(afterWebChange.json().source.language, 'en');
 });
+
+test('status edit history backfills UserDetailed on revision accounts', async t => {
+	const liteAlice = { id: 'alice', username: 'alice', name: 'Alice' };
+	const detailedAlice = { id: 'alice', username: 'alice', name: 'Alice', createdAt: '2024-08-09T10:11:12.000Z', isLocked: true, followersCount: 15, pinnedNoteIds: [], pinnedNotes: [] };
+	const app = Fastify();
+	app.addHook('preValidation', async request => { request.query = parameters(request.query); request.body = parameters(request.body); });
+	const store = new CompatStore(':memory:');
+	const { client } = await store.createClient({ name: 'History', scopes: ['read'], redirectUris: ['client://cb'] });
+	const { token } = await store.createGrant({ clientId: client.id, scopes: ['read'], kind: 'user', userId: 'alice', nativeToken: 'native-alice' });
+	const native = new NativeClient({ baseUrl: 'http://native.example', publicUrl: 'https://social.example', transport: async request => {
+		const endpoint = new URL(request.url).pathname.slice(5);
+		if (endpoint === 'ping') return { status: 200, body: '{"pong":0}' };
+		if (endpoint === 'notes/state') return { status: 200, body: '{"isFavorited":false,"isMutedThread":false}' };
+		if (endpoint === 'notes/show') return { status: 200, body: JSON.stringify({ id: 'h1', userId: 'alice', user: liteAlice, text: 'New', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-02T00:00:00Z', visibility: 'public', files: [], history: [{ createdAt: '2026-01-01T00:00:00Z', text: 'Old' }] }) };
+		if (endpoint === 'users/show') {
+			const body = JSON.parse(String(request.body));
+			return { status: 200, body: JSON.stringify(Array.isArray(body.userIds) ? [detailedAlice] : detailedAlice) };
+		}
+		return { status: 404, body: '{}' };
+	} });
+	registerMediaSearch(new Routes(app, { native, entities: new EntityConverter('https://social.example'), store, publicUrl: 'https://social.example' }));
+	t.after(async () => { await app.close(); await store.close(); });
+
+	const res = await app.inject({ method: 'GET', url: '/api/v1/statuses/h1/history', headers: { authorization: `Bearer ${token}` } });
+	assert.equal(res.statusCode, 200, res.body);
+	const items = res.json();
+	assert.equal(items.length, 2);
+	for (const rev of items) {
+		assert.equal(rev.account.created_at, '2024-08-09T10:11:12.000Z');
+		assert.equal(rev.account.locked, true);
+		assert.equal(rev.account.followers_count, 15);
+	}
+});

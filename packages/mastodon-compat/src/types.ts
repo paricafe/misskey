@@ -40,4 +40,5 @@ export type StatusOptions = {
 	votersCount?: number | ReadonlyMap<string, number>;
 	maxDepth?: number;
 	mentionUsers?: ReadonlyMap<string, Json>;
+	users?: ReadonlyMap<string, Json>;
 };

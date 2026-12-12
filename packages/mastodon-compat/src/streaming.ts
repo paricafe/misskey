@@ -8,7 +8,7 @@ import { createConnection } from 'node:net';
 import type { Duplex } from 'node:stream';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import WebSocket, { WebSocketServer } from 'ws';
-import type { EntityConverter } from './entities.js';
+import { notificationNote, type EntityConverter } from './entities.js';
 import { applyFilters, conversationFromNote, conversationState, isDirectMessageNote, latestConversationNote } from './features.js';
 import { collectNoteUserIds, decorateStatus, hydrateStatus, preloadedStatusStore, statusStoreKeys, type StatusStore } from './metadata.js';
 import { NativeError } from './native-client.js';
@@ -508,17 +508,29 @@ class StreamingSession {
 		return true;
 	}
 
-	private async convertStatus(note: Json): Promise<Json | null> {
-		const { mentions } = collectNoteUserIds([note]);
-		let mentionUsers: Map<string, Json> | undefined;
-		if (mentions.length) {
-			mentionUsers = new Map();
-			for (let offset = 0; offset < mentions.length; offset += 100) {
-				const users = await this.native<Json[]>('users/show', { userIds: mentions.slice(offset, offset + 100) });
-				for (const user of users) mentionUsers.set(String(user.id), user);
+	private async fetchUsers(ids: string[]): Promise<Map<string, Json>> {
+		const usersMap = new Map<string, Json>();
+		const unique = [...new Set(ids.filter(id => typeof id === 'string' && id !== ''))];
+		for (let offset = 0; offset < unique.length; offset += 100) {
+			try {
+				const users = await this.native<Json[]>('users/show', { userIds: unique.slice(offset, offset + 100) });
+				if (Array.isArray(users)) for (const user of users) if (user && typeof user.id === 'string') usersMap.set(user.id, user);
+			} catch (error) {
+				if (!(error instanceof NativeError && (error.status === 404 || error.code === 'NO_SUCH_USER'))) throw error;
 			}
 		}
-		return this.deps.entities.status(note, { viewerId: this.grant.userId, mentionUsers });
+		return usersMap;
+	}
+
+	private async convertStatus(note: Json, prefetchedUsers?: Map<string, Json>): Promise<Json | null> {
+		const { authors, mentions } = collectNoteUserIds([note]);
+		const ids = [...new Set([...authors, ...mentions])];
+		const missing = prefetchedUsers ? ids.filter(id => !prefetchedUsers.has(id)) : ids;
+		const users = prefetchedUsers ? new Map(prefetchedUsers) : new Map<string, Json>();
+		if (missing.length) {
+			for (const [uid, user] of await this.fetchUsers(missing)) users.set(uid, user);
+		}
+		return this.deps.entities.status(note, { viewerId: this.grant.userId, mentionUsers: users, users });
 	}
 
 	private async deliverNote(note: Json, keys: string[], event: 'update' | 'status.update'): Promise<void> {
@@ -565,10 +577,19 @@ class StreamingSession {
 			note = await this.visibleNote(source.note.id);
 			if (!note) return;
 		}
-		const converted = this.deps.entities.notification({ ...source, ...(note ? { note } : {}) });
+		const targetNote = note ? notificationNote({ ...source, note }) : null;
+		if (targetNote && targetNote !== note && this.deps.entities.status(targetNote, { viewerId: this.grant.userId }) == null) return;
+		const ids = new Set<string>();
+		if (object(source.user) && typeof source.user.id === 'string' && source.user.id) ids.add(source.user.id);
+		if (targetNote) {
+			const noteUsers = collectNoteUserIds([targetNote]);
+			for (const uid of [...noteUsers.authors, ...noteUsers.mentions]) ids.add(uid);
+		}
+		const users = await this.fetchUsers([...ids]);
+		const converted = this.deps.entities.notification({ ...source, ...(note ? { note } : {}) }, { viewerId: this.grant.userId, users, mentionUsers: users });
 		if (!converted) return;
-		if (note) {
-			const status = await this.convertStatus(note);
+		if (targetNote) {
+			const status = await this.convertStatus(targetNote, users);
 			if (!status) return;
 			const store = await this.statusStore(status);
 			converted.status = await applyFilters(store, this.grant.userId, await this.hydratedStatus(status, store), 'notifications');

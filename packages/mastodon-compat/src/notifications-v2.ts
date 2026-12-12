@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { mergeUser, notificationNote } from './entities.js';
+import { collectNoteUserIds } from './metadata.js';
 import { boolean, compareIds, HttpError, integer, string, strings } from './parameters.js';
 import type { RequestContext, Routes } from './routes.js';
 import type { Json } from './types.js';
@@ -25,8 +27,21 @@ async function isDismissed(routes: Routes, c: RequestContext, id: string): Promi
 async function convert(routes: Routes, c: RequestContext, row: Json, hydrate = true): Promise<Json | null> {
 	const result = routes.deps.entities.notification(row, { viewerId: c.userId || null, allowLocalOnly: true });
 	if (!result) return null;
-	if (result.status && hydrate) {
-		try { result.status = await routes.status(row.note, c); } catch (error) {
+	const rawActor = row.user && typeof row.user === 'object' ? row.user : row.note?.user;
+	const targetNote = notificationNote(row);
+	if (!hydrate) return result;
+	const ids = new Set<string>();
+	if (typeof result.account?.id === 'string' && result.account.id) ids.add(result.account.id);
+	if (targetNote) {
+		const noteUsers = collectNoteUserIds([targetNote]);
+		for (const uid of [...noteUsers.authors, ...noteUsers.mentions]) ids.add(uid);
+	}
+	const users = await routes.prefetchUsers(c, [...ids]);
+	if (rawActor && typeof result.account?.id === 'string') {
+		result.account = routes.deps.entities.account(mergeUser(rawActor, users.get(result.account.id)));
+	}
+	if (result.status && targetNote) {
+		try { result.status = await routes.status(targetNote, c); } catch (error) {
 			if (error instanceof HttpError && error.statusCode === 404) return null;
 			throw error;
 		}
@@ -112,21 +127,30 @@ async function readPage(routes: Routes, c: RequestContext, limit: number, query 
 				for (const item of matched) notifications.push(item.preview);
 			} else if (matched.length) {
 				const uniqueNotes = new Map<string, Json>();
+				const actorIds = new Set<string>();
 				for (const item of matched) {
-					if (item.preview.status && item.row.note && typeof item.row.note.id === 'string') {
-						uniqueNotes.set(item.row.note.id, item.row.note);
+					if (typeof item.preview.account?.id === 'string' && item.preview.account.id) actorIds.add(item.preview.account.id);
+					const targetNote = notificationNote(item.row);
+					if (item.preview.status && targetNote && typeof targetNote.id === 'string') {
+						uniqueNotes.set(targetNote.id, targetNote);
 					}
 				}
-				const hydratedList = uniqueNotes.size ? await routes.statuses([...uniqueNotes.values()], c) : [];
+				const noteList = [...uniqueNotes.values()];
+				const noteUsers = collectNoteUserIds(noteList);
+				const prefetched = await routes.prefetchUsers(c, [...new Set([...actorIds, ...noteUsers.authors, ...noteUsers.mentions])]);
+				const hydratedList = noteList.length ? await routes.statuses(noteList, c) : [];
 				const hydratedById = new Map(hydratedList.map(status => [string(status.id), status]));
 				for (const item of matched) {
+					const actorId = string(item.preview.account.id);
+					const rawActor = item.row.user && typeof item.row.user === 'object' ? item.row.user : notificationNote(item.row)?.user;
+					const account = rawActor ? routes.deps.entities.account(mergeUser(rawActor, prefetched.get(actorId))) : item.preview.account;
 					if (!item.preview.status) {
-						notifications.push(item.preview);
+						notifications.push({ ...item.preview, account });
 						continue;
 					}
 					const hydratedStatus = hydratedById.get(string(item.preview.status.id));
 					if (!hydratedStatus) continue;
-					notifications.push({ ...item.preview, status: hydratedStatus });
+					notifications.push({ ...item.preview, account, status: hydratedStatus });
 				}
 			}
 		}

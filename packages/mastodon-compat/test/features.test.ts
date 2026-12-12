@@ -33,7 +33,7 @@ async function fixture(t: TestContext) {
 		if (revoked) return response({ error: { code: 'AUTHENTICATION_FAILED', message: 'Revoked' } }, 401);
 		if (endpoint === 'ping') return response({ pong: 1 });
 		if (endpoint === 'i') return response({ ...nativeUser('alice'), alwaysMarkNsfw: true, lang: 'ja' });
-		if (endpoint === 'users/show') return response(nativeUser(body.userId));
+		if (endpoint === 'users/show') return response(Array.isArray(body.userIds) ? body.userIds.map(nativeUser) : nativeUser(body.userId));
 		if (endpoint === 'notes/show') {
 			const note = notes.find(item => item.id === body.noteId);
 			return note ? response(note) : response({ error: { code: 'NO_SUCH_NOTE', message: 'Missing' } }, 404);

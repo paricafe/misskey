@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import * as mfm from 'mfm-js';
 import type { FastifyInstance, FastifyReply, FastifyRequest, HTTPMethods } from 'fastify';
-import { EntityConverter, isFavouriteReaction } from './entities.js';
+import { EntityConverter, isFavouriteReaction, mergeUser } from './entities.js';
 import { NativeClient, NativeError } from './native-client.js';
 import { getAuthorization } from './oauth.js';
 import { allowsScope, assertScope, toNativePermissions } from './scopes.js';
@@ -54,9 +54,9 @@ export class Routes {
 		} });
 	}
 	async status(note: Json, context: RequestContext): Promise<Json> {
-		const { mentions } = collectNoteUserIds([note]);
-		const mentionUsers = mentions.length ? await this.prefetchUsers(context, mentions) : undefined;
-		const status = this.deps.entities.status(note, { viewerId: context.userId || null, allowLocalOnly: true, mentionUsers });
+		const { authors, mentions } = collectNoteUserIds([note]);
+		const users = await this.prefetchUsers(context, [...new Set([...authors, ...mentions])]);
+		const status = this.deps.entities.status(note, { viewerId: context.userId || null, allowLocalOnly: true, mentionUsers: users, users });
 		if (!status) throw new HttpError(404, 'Record not found');
 		return this.completeStatus(status, context, this.deps.store);
 	}
@@ -70,17 +70,16 @@ export class Routes {
 	}
 	async statuses(notes: Json[], context: RequestContext): Promise<Json[]> {
 		const { authors: rawAuthors, mentions } = collectNoteUserIds(notes);
-		const mentionUsers = mentions.length ? await this.prefetchUsers(context, [...new Set([...rawAuthors, ...mentions])]) : undefined;
+		const users = await this.prefetchUsers(context, [...new Set([...rawAuthors, ...mentions])]);
 		const statuses = notes.flatMap(note => {
-			const status = this.deps.entities.status(note, { viewerId: context.userId || null, allowLocalOnly: true, mentionUsers });
+			const status = this.deps.entities.status(note, { viewerId: context.userId || null, allowLocalOnly: true, mentionUsers: users, users });
 			return status ? [status] : [];
 		});
 		if (statuses.length === 0) return [];
-		const { keys, authors } = statusStoreKeys(statuses, context.userId || undefined);
+		const { keys } = statusStoreKeys(statuses, context.userId || undefined);
 		const [entries, filters] = await Promise.all([
 			this.deps.store.getMany(keys),
 			context.userId ? this.deps.store.list('filter', context.userId) : [],
-			mentionUsers ? Promise.resolve() : this.prefetchUsers(context, authors),
 		]);
 		const store = preloadedStatusStore(this.deps.store, entries, filters);
 		const result: Array<Json | null> = Array(statuses.length).fill(null);
@@ -98,7 +97,13 @@ export class Routes {
 		}));
 		return result.filter((status): status is Json => status !== null);
 	}
-	private async prefetchUsers(context: RequestContext, ids: string[]): Promise<Map<string, Json>> {
+	async accounts(users: Json[], context: RequestContext): Promise<Json[]> {
+		if (!users.length) return [];
+		const ids = users.map(item => (typeof item?.id === 'string' ? item.id : '')).filter(Boolean);
+		const detailed = await this.prefetchUsers(context, ids);
+		return users.map(item => this.deps.entities.account(mergeUser(item, typeof item?.id === 'string' ? detailed.get(item.id) : undefined)));
+	}
+	async prefetchUsers(context: RequestContext, ids: string[]): Promise<Map<string, Json>> {
 		const resolved = new Map<string, Json>();
 		if (!ids.length) return resolved;
 		let cache = this.readCache.get(context);
@@ -106,6 +111,7 @@ export class Routes {
 		const missing: string[] = [];
 		const cachedPromises: Array<[string, Promise<Json>]> = [];
 		for (const id of new Set(ids)) {
+			if (!id) continue;
 			const existing = cache.get(`users/show:${JSON.stringify({ userId: id })}`);
 			if (existing) cachedPromises.push([id, existing]);
 			else missing.push(id);
@@ -115,14 +121,29 @@ export class Routes {
 				try { resolved.set(id, await promise); } catch {}
 			}));
 		}
-		for (let offset = 0; offset < missing.length; offset += 100) {
-			const chunk = missing.slice(offset, offset + 100);
-			const users = await context.call<Json[]>('users/show', { userIds: chunk });
-			for (const user of users) {
-				const uid = String(user.id);
-				resolved.set(uid, user);
-				cache.set(`users/show:${JSON.stringify({ userId: uid })}`, Promise.resolve(user));
-			}
+		if (missing.length) {
+			const chunks: string[][] = [];
+			for (let offset = 0; offset < missing.length; offset += 100) chunks.push(missing.slice(offset, offset + 100));
+			let nextChunk = 0;
+			let failed = false;
+			await Promise.all(Array.from({ length: Math.min(4, chunks.length) }, async () => {
+				for (let index = nextChunk++; !failed && index < chunks.length; index = nextChunk++) {
+					const chunk = chunks[index];
+					let users: Json[];
+					try {
+						const raw = await context.call<Json[]>('users/show', { userIds: chunk });
+						users = Array.isArray(raw) ? raw : [];
+					} catch (error) {
+						if (error instanceof NativeError && (error.status === 404 || error.code === 'NO_SUCH_USER')) users = [];
+						else { failed = true; throw error; }
+					}
+					for (const user of users) {
+						if (!user || typeof user.id !== 'string' || !user.id) continue;
+						resolved.set(user.id, user);
+						cache.set(`users/show:${JSON.stringify({ userId: user.id })}`, Promise.resolve(user));
+					}
+				}
+			}));
 		}
 		return resolved;
 	}
@@ -334,7 +355,7 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 		return routes.relationship(c);
 	});
 	add('GET', '/api/v1/follow_requests', 'read:follows', async c => {
-		const rows = await routes.readPage(c, 'following/requests/list'); return routes.page(c, rows, rows.map(item => account(item.follower)));
+		const rows = await routes.readPage(c, 'following/requests/list'); return routes.page(c, rows, await routes.accounts(rows.map(item => item.follower), c));
 	});
 	for (const [action, endpoint] of [['authorize', 'accept'], ['reject', 'reject']]) add('POST', `/api/v1/follow_requests/:id/${action}`, 'write:follows', async c => { await c.call(`following/requests/${endpoint}`, { userId: c.params.id }); return routes.relationship(c); });
 	for (const [path, endpoint, scope, field] of [['blocks', 'blocking/list', 'blocks', 'blockee'], ['mutes', 'mute/list', 'mutes', 'mutee']]) add('GET', `/api/v1/${path}`, `read:${scope}`, async c => { const rows = await routes.readPage(c, endpoint); return routes.page(c, rows, rows.map(row => account(row[field]))); });
@@ -462,7 +483,7 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 		if (suffix === 'favourited_by') {
 			const rows = await routes.readPage(c, endpoint, { noteId: c.params.id, type: '❤' });
 			const filtered = rows.filter(item => isFavouriteReaction(item.type));
-			return routes.page(c, rows, filtered.map(item => account(item.user)));
+			return routes.page(c, rows, await routes.accounts(filtered.map(item => item.user), c));
 		}
 		const targetLimit = integer(c.query.limit, 20, 1, 80);
 		const forwardOnly = Boolean(c.query.min_id);
@@ -492,7 +513,7 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDependencies): R
 			cursorQuery = forwardOnly ? { ...cursorQuery, min_id: boundary } : { ...cursorQuery, max_id: boundary };
 		}
 		matched.sort((a, b) => compareIds(string(b.id), string(a.id)));
-		return routes.page(c, scanned, matched.map(item => account(item.user)));
+		return routes.page(c, scanned, await routes.accounts(matched.map(item => item.user), c));
 	}, true);
 	add('GET', '/api/v1/bookmarks', 'read:bookmarks', async c => { const rows = await routes.readPage(c, 'i/favorites'); return routes.page(c, rows, (await routes.statuses(rows.map(item => item.note), c)).map(status => ({ ...status, bookmarked: true }))); });
 	add('GET', '/api/v1/favourites', 'read:favourites', async c => { const rows = await routes.readPage(c, 'users/reactions', { userId: c.userId, type: '❤' }); return routes.page(c, rows, await routes.statuses(rows.filter(row => ['❤', '❤️'].includes(row.type)).map(row => row.note), c)); });

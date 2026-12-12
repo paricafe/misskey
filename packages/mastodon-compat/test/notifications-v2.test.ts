@@ -105,7 +105,7 @@ test('individual groups and account lists remain accessible beyond the latest hu
 	assert.deepEqual(ids(response), ['notification-0002']);
 	assert.equal(response.json().notification_groups[0].page_min_id, undefined);
 	assert.equal(response.headers.link, undefined);
-	assert.equal(f.calls.length, 2);
+	assert.equal(f.calls.filter(call => call.endpoint === 'i/notifications').length, 2);
 	const accounts = await f.app.inject({ url: '/api/v2/notifications/ungrouped-notification-0002/accounts', headers: { authorization: f.authorization } });
 	assert.equal(accounts.statusCode, 200, accounts.body);
 	assert.equal(accounts.json()[0].id, 'bob');
@@ -187,7 +187,7 @@ test('v1 finds an older notification across native pages and shares dismissal wi
 	assert.equal(response.json().type, 'follow');
 	assert.equal(response.json().account.id, 'bob');
 	assert.equal(response.headers.link, undefined);
-	assert.equal(f.calls.length, 2);
+	assert.equal(f.calls.filter(call => call.endpoint === 'i/notifications').length, 2);
 	const page = await f.app.inject({ url: '/api/v1/notifications?limit=2&min_id=notification-0001', headers: { authorization: f.authorization } });
 	assert.equal(page.statusCode, 200, page.body);
 	assert.deepEqual(page.json().map((item: Json) => item.id), ['notification-0003', 'notification-0002']);
@@ -291,11 +291,11 @@ test('v1 and v2 detail lookup finds historical MEIDG notifications with hex carr
 	assert.deepEqual(listedIds, [multiF, trailingF]);
 
 	for (const targetId of listedIds) {
-		const beforeCalls = calls.length;
+		const beforeCalls = calls.filter(call => call.endpoint === 'i/notifications').length;
 		const v1 = await app.inject({ url: `/api/v1/notifications/${targetId}`, headers: { authorization } });
 		assert.equal(v1.statusCode, 200, v1.body);
 		assert.equal(v1.json().id, targetId);
-		assert.equal(calls.length - beforeCalls, 1, 'MEIDG probe must locate target in a single bounded call');
+	assert.equal(calls.filter(call => call.endpoint === 'i/notifications').length - beforeCalls, 1, 'MEIDG probe must locate target in a single bounded call');
 
 		const v2 = await app.inject({ url: `/api/v2/notifications/ungrouped-${targetId}`, headers: { authorization } });
 		assert.equal(v2.statusCode, 200, v2.body);
@@ -335,4 +335,55 @@ test('batches status hydration across multiple distinct notes in a single notifi
 	const userShowCalls = f.calls.filter(call => call.endpoint === 'users/show');
 	assert.equal(userShowCalls.length, 1);
 	assert.deepEqual([...userShowCalls[0].body.userIds].sort(), ['bob', 'carol', 'dave']);
+});
+
+test('notifications backfill UserDetailed accounts and unwrap renote notifications to the target status', async t => {
+	const liteBob = { id: 'bob', username: 'bob', name: 'Bob', host: null };
+	const detailedBob = { ...liteBob, createdAt: '2024-07-08T09:10:11.000Z', isLocked: true, followersCount: 21, followingCount: 9, notesCount: 55, pinnedNoteIds: [] };
+	const detailedAlice = { ...alice, createdAt: '2023-01-01T00:00:00.000Z', followersCount: 3, pinnedNoteIds: [] };
+	const app = Fastify();
+	app.addHook('preValidation', async request => { request.query = parameters(request.query); request.body = parameters(request.body); });
+	app.setErrorHandler((error, _request, reply) => reply.code(error instanceof NativeError ? error.status : (error as { statusCode?: number }).statusCode ?? 500).send({ error: (error as Error).message }));
+	const store = new CompatStore(':memory:');
+	const { client } = await store.createClient({ name: 'Notifications', scopes: ['read', 'write'], redirectUris: ['client://callback'] });
+	const token = (await store.createGrant({ clientId: client.id, kind: 'user', userId: 'alice', scopes: ['read', 'write'], nativeToken: 'native-alice' })).token;
+	const original = { ...status, id: 'original-note', text: 'Original target', userId: 'alice', user: { id: 'alice', username: 'alice' } };
+	const wrapper = { id: 'renote-wrapper', userId: 'bob', user: liteBob, visibility: 'public', text: null, renoteId: original.id, renote: original, createdAt: '2026-01-02T00:00:00Z', files: [] };
+	const rows = [
+		{ id: 'notif-2', type: 'follow', user: liteBob, createdAt: '2026-01-03T00:00:00Z' },
+		{ id: 'notif-1', type: 'renote', user: liteBob, note: wrapper, createdAt: '2026-01-02T00:00:00Z' },
+	];
+	const native = new NativeClient({ baseUrl: 'http://native.example', publicUrl: 'https://social.example', transport: async request => {
+		const endpoint = new URL(request.url).pathname.slice(5);
+		if (endpoint === 'ping') return { status: 200, body: '{"pong":0}' };
+		const body = JSON.parse(String(request.body));
+		if (endpoint === 'notes/state') return { status: 200, body: '{"isFavorited":false,"isMutedThread":false}' };
+		if (endpoint === 'users/show') {
+			const mapUser = (id: string) => id === 'bob' ? detailedBob : detailedAlice;
+			return { status: 200, body: JSON.stringify(Array.isArray(body.userIds) ? body.userIds.map(mapUser) : mapUser(body.userId)) };
+		}
+		if (endpoint === 'i/notifications') return { status: 200, body: JSON.stringify(rows) };
+		return { status: 404, body: '{}' };
+	} });
+	registerNotifications(new Routes(app, { store, native, entities: new EntityConverter('https://social.example'), publicUrl: 'https://social.example' }));
+	t.after(async () => { await app.close(); await store.close(); });
+
+	const v1 = await app.inject({ url: '/api/v1/notifications', headers: { authorization: `Bearer ${token}` } });
+	assert.equal(v1.statusCode, 200, v1.body);
+	const items = v1.json();
+	assert.equal(items.length, 2);
+	assert.equal(items[0].account.created_at, '2024-07-08T09:10:11.000Z');
+	assert.equal(items[0].account.locked, true);
+	assert.equal(items[0].account.followers_count, 21);
+	assert.equal(items[1].type, 'reblog');
+	assert.equal(items[1].account.id, 'bob');
+	assert.equal(items[1].status.id, 'original-note');
+	assert.equal(items[1].status.account.followers_count, 3);
+
+	const v2 = await app.inject({ url: '/api/v2/notifications', headers: { authorization: `Bearer ${token}` } });
+	assert.equal(v2.statusCode, 200, v2.body);
+	const grouped = v2.json();
+	assert.equal(grouped.notification_groups.find((item: Json) => item.type === 'reblog').status_id, 'original-note');
+	assert.equal(grouped.statuses[0].id, 'original-note');
+	assert.equal(grouped.accounts.find((item: Json) => item.id === 'bob').followers_count, 21);
 });

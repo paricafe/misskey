@@ -256,3 +256,34 @@ test('maps verifiedLinks to field verified_at and pendingReceivedFollowRequestsC
 	assert.equal(account.fields[1].verified_at, null);
 	assert.equal(account.source.follow_requests_count, 7);
 });
+
+test('backfills embedded UserLite accounts from options.users and unwraps renote notifications to the target note', () => {
+	const liteUser = { id: 'bob', username: 'bob', name: 'Bob', host: null };
+	const detailedUser = { ...liteUser, createdAt: '2024-02-03T04:05:06.000Z', isLocked: true, followersCount: 42, followingCount: 11, notesCount: 99, description: 'Bio' };
+	const original = { id: 'orig-note', userId: 'alice', user, visibility: 'public', text: 'Original target', createdAt: '2026-09-10T00:00:00Z' };
+	const renoteWrapper = { id: 'renote-note', userId: 'bob', user: liteUser, visibility: 'public', text: null, renoteId: original.id, renote: original, createdAt: '2026-09-11T00:00:00Z' };
+	const users = new Map<string, Json>([['bob', detailedUser], [user.id, { ...user, createdAt: '2023-01-01T00:00:00Z', followersCount: 5 }]]);
+
+	const status = entities.status({ ...baseNote, userId: 'bob', user: liteUser }, { users })!;
+	assert.equal(status.account.created_at, '2024-02-03T04:05:06.000Z');
+	assert.equal(status.account.locked, true);
+	assert.equal(status.account.followers_count, 42);
+	assert.equal(status.account.following_count, 11);
+	assert.equal(status.account.statuses_count, 99);
+
+	const reblogNotif = entities.notification({ id: 'rn-1', type: 'renote', user: liteUser, note: renoteWrapper, createdAt: '2026-09-11T00:00:00Z' }, { users })!;
+	assert.equal(reblogNotif.type, 'reblog');
+	assert.equal(reblogNotif.account.id, 'bob');
+	assert.equal(reblogNotif.account.created_at, '2024-02-03T04:05:06.000Z');
+	assert.equal(reblogNotif.status.id, 'orig-note');
+	assert.equal(reblogNotif.status.content, '<p>Original target</p>');
+	assert.equal(reblogNotif.status.account.followers_count, 5);
+
+	assert.equal(entities.notification({
+		id: 'rn-hidden',
+		type: 'renote',
+		user: liteUser,
+		note: { ...renoteWrapper, renote: { ...original, isHidden: true } },
+		createdAt: '2026-09-11T00:00:00Z',
+	}), null);
+});
