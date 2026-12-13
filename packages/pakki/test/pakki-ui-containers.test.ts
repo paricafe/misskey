@@ -34,6 +34,7 @@ import type {
 	PakkiPageWithHeaderHandle,
 	PakkiSnapshot,
 	PakkiTab,
+	PakkiVirtualListSnapshot,
 } from '../src/index.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -645,6 +646,84 @@ describe('PakkiVirtualListLayout & PakkiVirtualList', () => {
 		});
 		expect(list.querySelector('[data-virtual-item="note-0"]')).toBeNull();
 		expect(list.querySelector('[data-virtual-item="note-3"] article')).toBe(note);
+	});
+
+	it('records exact scroll positions without rendering or re-observing unchanged rows', async () => {
+		const observe = vi.spyOn(window.ResizeObserver.prototype, 'observe');
+		const unobserve = vi.spyOn(window.ResizeObserver.prototype, 'unobserve');
+		const snapshotRef = createRef<PakkiVirtualListSnapshot>();
+		const items = Array.from({ length: 20 }, (_, index) => ({ id: String(index), text: 'Before' }));
+		const renderItem = vi.fn((item: typeof items[number]) => createElement('article', null, item.text));
+		const view = (rows: typeof items) => createElement('div', { style: { overflowY: 'auto' } },
+			createElement(PakkiVirtualList<typeof items[number]>, {
+				items: rows, estimatedHeight: 100, overscan: 0, snapshotRef, renderItem,
+			}),
+		);
+		const scroller = mount(view(items)).firstElementChild as HTMLElement;
+		const list = scroller.querySelector<HTMLElement>('[data-virtual-list]')!;
+		Object.defineProperty(scroller, 'clientHeight', { value: 240 });
+		vi.spyOn(list, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, -scroller.scrollTop, 390, 2000));
+		const scroll = async (top: number) => act(async () => {
+			scroller.scrollTop = top;
+			scroller.dispatchEvent(new window.Event('scroll'));
+			await new Promise(resolve => window.requestAnimationFrame(resolve));
+		});
+		await scroll(10);
+		expect(list.querySelectorAll('[data-virtual-item]')).toHaveLength(3);
+		renderItem.mockClear();
+		observe.mockClear();
+		unobserve.mockClear();
+		await scroll(14);
+		await scroll(31);
+		expect(snapshotRef.current?.viewport).toEqual({ top: 31, height: 240 });
+		expect(renderItem).not.toHaveBeenCalled();
+		expect(observe).not.toHaveBeenCalled();
+		expect(unobserve).not.toHaveBeenCalled();
+
+		await scroll(75);
+		expect(list.querySelectorAll('[data-virtual-item]')).toHaveLength(4);
+		expect(observe).toHaveBeenCalledExactlyOnceWith(list.querySelector('[data-virtual-item="3"]'));
+		expect(unobserve).not.toHaveBeenCalled();
+		act(() => roots.at(-1)!.render(view([{ ...items[0]!, text: 'Edited' }, ...items.slice(1)])));
+		expect(list.querySelector('article')?.textContent).toBe('Edited');
+		expect(observe).toHaveBeenCalledTimes(1);
+		expect(unobserve).not.toHaveBeenCalled();
+	});
+
+	it('does not undo a newer scroll while committing a virtual window change', async () => {
+		const scroller = mount(createElement('div', { style: { overflowY: 'auto' } },
+			createElement(PakkiVirtualList, {
+				items: Array.from({ length: 20 }, (_, index) => ({ id: String(index) })),
+				estimatedHeight: 100, overscan: 0, renderItem: item => item.id,
+			}),
+		)).firstElementChild as HTMLElement;
+		Object.defineProperty(scroller, 'clientHeight', { value: 280 });
+		const list = scroller.querySelector<HTMLElement>('[data-virtual-list]')!;
+		const first = list.querySelector<HTMLElement>('[data-virtual-item="0"]')!;
+		vi.spyOn(list, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, -scroller.scrollTop, 390, 2000));
+		vi.spyOn(first, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, -scroller.scrollTop, 390, 100));
+		await act(async () => {
+			scroller.scrollTop = 10;
+			scroller.dispatchEvent(new window.Event('scroll'));
+			scroller.scrollTop = 35;
+			await new Promise(resolve => window.requestAnimationFrame(resolve));
+		});
+		expect(scroller.scrollTop).toBe(35);
+	});
+
+	it('keeps a reversed list pinned at the bottom or anchored to the older row being read', () => {
+		const view = (length: number) => createElement('div', { style: { overflowY: 'auto' } },
+			createElement(PakkiVirtualList, {
+				items: Array.from({ length }, (_, index) => ({ id: String(index) })),
+				reversed: true, estimatedHeight: 100, renderItem: item => item.id,
+			}),
+		);
+		const scroller = mount(view(20)).firstElementChild as HTMLElement;
+		act(() => roots.at(-1)!.render(view(21)));
+		expect(scroller.scrollTop).toBe(0);
+		scroller.scrollTop = -350;
+		act(() => roots.at(-1)!.render(view(22)));
+		expect(scroller.scrollTop).toBe(-450);
 	});
 
 	it('synchronously compensates scrollTop inside ResizeObserver when an above-viewport row grows', () => {

@@ -22,12 +22,12 @@ import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiSwitch } from '../../ui/PakkiSwitch.js';
 import {
+	PakkiLoadMoreSentinel,
 	PakkiResult,
 	PakkiUserCardMini,
 	usePakkiPageMetadata,
 	usePakkiPaginator,
 } from '../shared/index.js';
-import { PakkiMyLoadMoreSentinel } from './my-helpers.js';
 import styles from './pakki-my.module.scss';
 import type { PakkiPageHeaderAction } from '../../ui/PakkiPageHeader.js';
 import type * as Misskey from 'misskey-js';
@@ -331,14 +331,7 @@ export function PakkiMyListPage({
 										}, h('i', { className: 'ti ti-x', 'aria-hidden': true })),
 									),
 									)),
-									h(PakkiMyLoadMoreSentinel, {
-										canFetchMore: membershipsPaginator.canFetchOlder,
-										fetching: membershipsPaginator.fetching,
-										moreFetching: membershipsPaginator.moreFetching,
-										onLoadMore: () => {
-											void membershipsPaginator.fetchOlder();
-										},
-									}),
+									h(PakkiLoadMoreSentinel, { paginator: membershipsPaginator, className: styles.loadMoreWrap }),
 								),
 				),
 				),

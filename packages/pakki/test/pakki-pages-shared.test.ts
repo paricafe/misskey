@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
-import { clearPakkiEntityStore, getPakkiNote } from '../src/core/entity-store.js';
+import { clearPakkiEntityStore, getPakkiNote, markPakkiNoteDeleted } from '../src/core/entity-store.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
@@ -487,6 +487,25 @@ describe('usePakkiPaginator & computeDateSeparatorPair', () => {
 		};
 	}
 
+	it('filters deleted posts from restored favorites and queued replies while keeping the reply itself', async () => {
+		const removed = makeNote({ id: 'removed' });
+		const reply = makeNote({ id: 'reply', replyId: removed.id, reply: removed });
+		markPakkiNoteDeleted(removed.id);
+		const { getHandle } = setupPaginator({
+			endpoint: 'i/favorites',
+			params: {},
+			resume: {
+				items: [{ id: '1', note: removed }, { id: '2', note: makeNote({ id: 'visible' }) }],
+				aheadQueueItems: [{ id: '3', note: reply }],
+				canFetchNewer: false, canFetchOlder: true,
+			},
+		});
+		await flushMicrotasks();
+		expect(getHandle().items.map(item => item.id)).toEqual(['2']);
+		expect(getHandle().aheadQueueItems[0]?.note).toMatchObject({ id: 'reply', replyId: removed.id, reply: null });
+		expect(reply.reply).toBe(removed);
+	});
+
 	it('fetches limit=15 initially and limit=30 with untilId on fetchOlder', async () => {
 		const initialPage = makeItems(100, 15).reverse();
 		const olderPage = makeItems(70, 30).reverse();
@@ -523,6 +542,25 @@ describe('usePakkiPaginator & computeDateSeparatorPair', () => {
 		expect(getHandle().items).toHaveLength(45);
 		expect(getHandle().init).toBe(stableInit);
 		expect(getHandle().fetchOlder).toBe(stableFetchOlder);
+	});
+
+	it('only pauses the affected direction and resets on a query change', async () => {
+		const cfg = {
+			endpoint: 'users/notes',
+			params: {},
+			fetcher: vi.fn(async () => makeItems(10, 1)),
+		};
+		const { getHandle } = setupPaginator(cfg);
+		await flushMicrotasks();
+		await act(() => getHandle().fetchOlder());
+		expect(getHandle().autoFetchOlderPaused).toBe(true);
+		expect(getHandle().autoFetchNewerPaused).toBe(false);
+		await act(() => getHandle().fetchNewer({ catchUp: true }));
+		expect(getHandle().autoFetchOlderPaused).toBe(true);
+		await act(async () => getHandle().setSearchQuery('new'));
+		expect(getHandle().autoFetchOlderPaused).toBe(false);
+		expect(getHandle().autoFetchNewerPaused).toBe(false);
+		expect(getHandle().canFetchOlder).toBe(true);
 	});
 
 	it('supports offsetMode pagination', async () => {
@@ -1064,6 +1102,7 @@ describe('PakkiNotesTimeline', () => {
 		resetPakkiApiRuntime();
 		setPakkiMotionEnabledGetter(null);
 		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
 		vi.useRealTimers();
 	});
 
@@ -1176,6 +1215,71 @@ describe('PakkiNotesTimeline', () => {
 		);
 		expect(flatContainer.querySelector('[data-pakki-thread-card="true"]')).toBeNull();
 		expect(flatContainer.textContent).toContain('Reply message');
+	});
+
+	it.each([
+		{ problem: 'network error', newer: false, offset: false },
+		{ problem: 'unchanged sinceId', newer: true, offset: false },
+		{ problem: 'unchanged offset', newer: false, offset: true },
+		{ problem: 'filtered page', newer: false, offset: false },
+	])('pauses visible auto-pagination on $problem until manual progress', async ({ problem, newer, offset }) => {
+		vi.useFakeTimers();
+		let intersect: (() => void) | undefined;
+		vi.stubGlobal('IntersectionObserver', class {
+			constructor(private callback: IntersectionObserverCallback) {}
+			observe(el: Element) {
+				if (!el.hasAttribute('data-pakki-infinite-sentinel')) return;
+				intersect = () => this.callback([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+			}
+			disconnect() {
+				intersect = undefined;
+			}
+		});
+		const first = makeNote({ id: '0020' });
+		const next = makeNote({ id: newer ? '0030' : '0010' });
+		const pending = Promise.withResolvers<Misskey.entities.Note[]>();
+		const fetcher = vi.fn(async (_ep: string, _params: Record<string, unknown>) => [] as Misskey.entities.Note[])
+			.mockResolvedValueOnce([first])
+			.mockReturnValueOnce(pending.promise)
+			.mockResolvedValueOnce([next]);
+
+		function Harness() {
+			const paginator = usePakkiPaginator<Misskey.entities.Note>({
+				endpoint: 'users/notes',
+				params: {},
+				offsetMode: offset,
+				initialDirection: newer ? 'newer' : 'older',
+				order: newer ? 'oldest' : 'newest',
+				fetcher,
+				onItemsFetched: notes => notes.filter(note => note.id !== '0001'),
+			});
+			return createElement(PakkiNotesTimeline, { paginator });
+		}
+
+		const { bridge } = makeTestBridge({ enableInfiniteScroll: true });
+		const host = mount(withProviders(createElement(Harness), { bridge }));
+		await flushMicrotasks();
+		expect(intersect).toBeDefined();
+		act(() => intersect?.());
+		expect(fetcher).toHaveBeenCalledTimes(2);
+		await act(async () => {
+			if (problem === 'network error') pending.reject(new Error('503'));
+			else pending.resolve([problem === 'filtered page' ? makeNote({ id: '0001' }) : first]);
+		});
+		await act(async () => {
+			intersect?.();
+			vi.advanceTimersByTime(1500);
+		});
+		expect(fetcher).toHaveBeenCalledTimes(2);
+		const button = host.querySelector<HTMLButtonElement>('[data-pakki-infinite-sentinel] button');
+		expect(button?.textContent).toContain('Retry');
+		await act(async () => button!.click());
+		expect(fetcher.mock.calls[2]?.[1]).toEqual(fetcher.mock.calls[1]?.[1]);
+		expect(intersect).toBeDefined();
+		await act(async () => intersect?.());
+		expect(fetcher).toHaveBeenCalledTimes(4);
+		expect(fetcher.mock.calls[3]?.[1]).toMatchObject(offset ? { offset: 2 } : newer ? { sinceId: '0030' } : { untilId: '0010' });
+		expect(host.querySelector('[data-pakki-infinite-sentinel]')).toBeNull();
 	});
 
 	it('throttles IntersectionObserver infinite scroll to 500ms and supports error/empty states', async () => {
@@ -1292,7 +1396,12 @@ describe('PakkiNotesTimeline', () => {
 		expect(request.mock.calls[1]?.[1]).toMatchObject({ sinceId: '0100' });
 		expect(container.querySelector('[data-virtual-item="0100"]')).toBe(row);
 		scroller.scrollTop = 1800;
-		await act(async () => gap.resolve([makeNote({ id: '0101', text: 'Missed post' })]));
+		act(() => markPakkiNoteDeleted('0102'));
+		await act(async () => gap.resolve([
+			makeNote({ id: '0101', text: 'Missed post' }),
+			makeNote({ id: '0102', text: 'Deleted while reconnecting' }),
+		]));
+		expect(getPakkiNote('0102')).toBeUndefined();
 		expect(scroller.scrollTop).toBe(1800);
 		expect(container.textContent).toContain('Original post');
 		expect(container.textContent).toContain('New notes (1)');
@@ -1305,6 +1414,7 @@ describe('PakkiNotesTimeline', () => {
 		scroller.scrollTop = 0;
 		act(() => { scroller.dispatchEvent(new window.Event('scroll')); });
 		expect(container.textContent).toContain('Missed post');
+		expect(container.textContent).not.toContain('Deleted while reconnecting');
 		expect(container.textContent).not.toContain('New notes (1)');
 
 		await act(async () => emitGlobalEvent('reloadTimeline', undefined));

@@ -13,8 +13,7 @@ import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiPullToRefresh } from '../../ui/PakkiPullToRefresh.js';
-import { PakkiResult, usePakkiPageMetadata, usePakkiPaginator } from '../shared/index.js';
-import { PakkiMyLoadMoreSentinel } from './my-helpers.js';
+import { PakkiLoadMoreSentinel, PakkiResult, usePakkiPageMetadata, usePakkiPaginator } from '../shared/index.js';
 import styles from './pakki-my.module.scss';
 import type * as Misskey from 'misskey-js';
 import type { CSSProperties } from 'react';
@@ -113,14 +112,7 @@ export function PakkiFavoritesPage({
 				withHardMute: true,
 				className: styles.favoriteNoteCard,
 			})),
-			h(PakkiMyLoadMoreSentinel, {
-				canFetchMore: paginator.canFetchOlder,
-				fetching: paginator.fetching,
-				moreFetching: paginator.moreFetching,
-				onLoadMore: () => {
-					void paginator.fetchOlder();
-				},
-			}),
+			h(PakkiLoadMoreSentinel, { paginator, className: styles.loadMoreWrap }),
 		);
 	};
 

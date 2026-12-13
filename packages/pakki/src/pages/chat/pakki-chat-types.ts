@@ -381,10 +381,12 @@ export function writeChatDraft(viewerId: string, draftKey: string, text: string,
 	pakkiStorage.setJson(chatDraftsStorageKey(viewerId), drafts);
 }
 
-export function deleteChatDraft(viewerId: string, draftKey: string): void {
+export function deleteChatDraft(viewerId: string, draftKey: string, sent?: { text: string; fileId?: string }): void {
 	if (!viewerId || !draftKey) return;
 	const drafts = pakkiStorage.getJson<Record<string, PakkiChatDraftEntry>>(chatDraftsStorageKey(viewerId));
 	if (drafts && draftKey in drafts) {
+		const draft = drafts[draftKey]?.data;
+		if (sent && (draft?.text !== sent.text || draft.file?.id !== sent.fileId)) return;
 		delete drafts[draftKey];
 		pakkiStorage.setJson(chatDraftsStorageKey(viewerId), drafts);
 	}
@@ -691,11 +693,11 @@ export async function fetchOlderChatMessagesPage(opts: {
 	directPeerIds: readonly string[]; directPeersMap: ReadonlyMap<string, Misskey.entities.UserLite>;
 	user: Misskey.entities.UserDetailed | null; room: Misskey.entities.ChatRoom | null; untilId: string; limit: number;
 	chatUntilId?: string; directUntilId?: string; canFetchMoreChat?: boolean; canFetchMoreDirect?: boolean;
-}): Promise<{ older: PakkiUnifiedChatMessage[]; directNotesToSubscribe: PakkiUnifiedChatMessage[]; canFetchMore: boolean; canFetchMoreChat?: boolean; canFetchMoreDirect?: boolean }> {
+}, signal?: AbortSignal): Promise<{ older: PakkiUnifiedChatMessage[]; directNotesToSubscribe: PakkiUnifiedChatMessage[]; canFetchMore: boolean; canFetchMoreChat?: boolean; canFetchMoreDirect?: boolean }> {
 	const { viewerEntity, canLocalChat, isDirectGroup, isFederated, directPeerIds, directPeersMap, user, room, untilId, limit } = opts;
 	if (isDirectGroup || (isFederated && user)) {
 		const params = isDirectGroup ? { participantIds: [...directPeerIds], limit, untilId } : { userId: user!.id, limit, untilId };
-		const notes = await pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', params);
+		const notes = await pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', params, signal);
 		const older = notes.map((n) => noteToUnifiedMessage(n, viewerEntity, isDirectGroup ? directPeersMap : user!)).reverse();
 		return { older, directNotesToSubscribe: older, canFetchMore: notes.length === limit };
 	}
@@ -705,8 +707,8 @@ export async function fetchOlderChatMessagesPage(opts: {
 		const shouldFetchChat = canLocalChat && (opts.canFetchMoreChat ?? true) && Boolean(resolvedChatUntilId);
 		const shouldFetchDirect = (opts.canFetchMoreDirect ?? true) && Boolean(resolvedDirectUntilId);
 		const [chatRes, directRes] = await Promise.all([
-			shouldFetchChat ? pakkiApi<Misskey.entities.ChatMessageLite[]>('chat/messages/user-timeline', { userId: user.id, limit, untilId: resolvedChatUntilId }) : Promise.resolve(null),
-			shouldFetchDirect ? pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', { userId: user.id, limit, untilId: resolvedDirectUntilId }) : Promise.resolve(null),
+			shouldFetchChat ? pakkiApi<Misskey.entities.ChatMessageLite[]>('chat/messages/user-timeline', { userId: user.id, limit, untilId: resolvedChatUntilId }, signal) : Promise.resolve(null),
+			shouldFetchDirect ? pakkiApi<Misskey.entities.Note[]>('notes/direct-messages', { userId: user.id, limit, untilId: resolvedDirectUntilId }, signal) : Promise.resolve(null),
 		]);
 		const olderChat = (chatRes ?? []).map((x) => normalizeChatMessage(x, viewerEntity, user));
 		const olderDirect = (directRes ?? []).map((n) => noteToUnifiedMessage(n, viewerEntity, user));
@@ -721,7 +723,7 @@ export async function fetchOlderChatMessagesPage(opts: {
 		};
 	}
 	if (room) {
-		const older = await pakkiApi<Misskey.entities.ChatMessageLite[]>('chat/messages/room-timeline', { roomId: room.id, limit, untilId });
+		const older = await pakkiApi<Misskey.entities.ChatMessageLite[]>('chat/messages/room-timeline', { roomId: room.id, limit, untilId }, signal);
 		return { older: older.map((x) => normalizeChatMessage(x, viewerEntity, null)).reverse(), directNotesToSubscribe: [], canFetchMore: older.length === limit };
 	}
 	return { older: [], directNotesToSubscribe: [], canFetchMore: false };

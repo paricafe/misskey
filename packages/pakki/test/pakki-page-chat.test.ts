@@ -420,6 +420,7 @@ function makeApiRuntime(
 		uploadFile,
 		connectChannel,
 		channels,
+		noteSubs,
 		emitNoteEvent: (noteId: string, type: string, body: unknown) => noteSubs.get(noteId)?.(type, body),
 	};
 }
@@ -792,6 +793,72 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 		});
 		expect(el.querySelector('[data-testid="chat-attached-file"]')).toBeNull();
 		expect(readChatDraft('me-2', `room:${room.id}`)).toBeNull();
+	});
+
+	it('does not resubscribe to direct notes when older messages arrive after leaving the conversation', async () => {
+		const peer = makeUserDetailed({ id: 'u-remote', host: 'remote.example' });
+		const older = Promise.withResolvers<Misskey.entities.Note[]>();
+		const { noteSubs, request } = makeApiRuntime(async (endpoint, params) => {
+			if (endpoint === 'users/show') return peer;
+			if (endpoint !== 'notes/direct-messages') return [];
+			if (params?.untilId) return older.promise;
+			return Array.from({ length: 20 }, (_, i) => makeDirectNote({ id: `current-${i}` }));
+		});
+		const el = mount(withProviders(createElement(PakkiChatRoomPage, { userId: peer.id })));
+		await flushMicrotasks();
+		expect(noteSubs.size).toBe(20);
+		act(() => el.querySelector<HTMLButtonElement>('[data-testid="chat-load-more-btn"]')!.click());
+		const signal = request.mock.calls.find(([endpoint, params]) => endpoint === 'notes/direct-messages' && params?.untilId)?.[2];
+		expect(signal?.aborted).toBe(false);
+		act(() => roots.pop()!.unmount());
+		expect(signal.aborted).toBe(true);
+		expect(noteSubs.size).toBe(0);
+		await act(async () => {
+			older.resolve(Array.from({ length: 30 }, (_, i) => makeDirectNote({ id: `older-${i}` })));
+		});
+		expect(noteSubs.size).toBe(0);
+	});
+
+	async function startPendingDirectSend() {
+		const peer = makeUserDetailed({ id: 'u-remote', host: 'remote.example' });
+		const key = `user:${peer.id}`;
+		const sent = Promise.withResolvers<{ createdNote: Misskey.entities.Note }>();
+		const { noteSubs, request } = makeApiRuntime(async endpoint => {
+			if (endpoint === 'users/show') return peer;
+			if (endpoint === 'notes/create') return sent.promise;
+			return [];
+		});
+		writeChatDraft('me-1', key, 'sending', null);
+		const { bridge, switchViewer } = makeStandaloneChurnBridge();
+		const el = mount(withProviders(createElement(PakkiChatRoomPage, { userId: peer.id }), bridge));
+		await flushMicrotasks();
+		act(() => el.querySelector<HTMLButtonElement>('[data-testid="chat-send-button"]')!.click());
+		expect(request).toHaveBeenCalledWith('notes/create', expect.objectContaining({ visibleUserIds: [peer.id] }), undefined);
+		return { el, key, noteSubs, sent, switchViewer };
+	}
+
+	it.each([null, 'next message'])('keeps the new account and any newer draft intact after a late send (new draft %s)', async (nextDraft) => {
+		const { el, key, noteSubs, sent, switchViewer } = await startPendingDirectSend();
+		writeChatDraft('me-2', key, 'other account', null);
+		await act(async () => { switchViewer('me-2'); });
+		if (nextDraft) writeChatDraft('me-1', key, nextDraft, null);
+		await act(async () => { sent.resolve({ createdNote: makeDirectNote({ id: 'sent' }) }); });
+		expect(readChatDraft('me-1', key)?.text ?? null).toBe(nextDraft);
+		expect(el.querySelector<HTMLTextAreaElement>('[data-testid="chat-composer-textarea"]')!.value).toBe('other account');
+		expect(noteSubs.size).toBe(0);
+	});
+
+	it('preserves the next message typed while a direct send is pending', async () => {
+		const { el, key, noteSubs, sent } = await startPendingDirectSend();
+		const textarea = el.querySelector<HTMLTextAreaElement>('[data-testid="chat-composer-textarea"]')!;
+		act(() => {
+			Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set?.call(textarea, 'second message');
+			textarea.dispatchEvent(new window.Event('input', { bubbles: true }));
+		});
+		await act(async () => { sent.resolve({ createdNote: makeDirectNote({ id: 'sent' }) }); });
+		expect(textarea.value).toBe('second message');
+		expect(readChatDraft('me-1', key)?.text).toBe('second message');
+		expect(noteSubs.has('sent')).toBe(true);
 	});
 
 	it('leaves unowned legacy drafts and read marks untouched and does not restore them', async () => {
@@ -1375,7 +1442,7 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 		expect(request).toHaveBeenCalledWith(
 			'chat/messages/user-timeline',
 			expect.objectContaining({ userId: 'u-alice', untilId: 'cm-01' }),
-			undefined,
+			expect.objectContaining({ aborted: false }),
 		);
 		expect(directCallsAfterInit).toBe(0);
 

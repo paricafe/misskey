@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as Misskey from 'misskey-js';
 import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
-import { getPakkiNote, ingestPakkiNotes } from '../../core/entity-store.js';
+import { getPakkiNote, ingestPakkiNotes, visiblePakkiNote } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { shouldAnimatePakki } from '../../core/pakki-motion.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -17,7 +17,7 @@ import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { historyKey } from '../../ui/pakki-profile-origin.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
-import { isPakkiTimelineItemDeleted, PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
+import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
 import { decodePathSegment, usePakkiPageMetadata } from '../shared/route-url.js';
 import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
 import { PakkiTabDeck } from '../../ui/PakkiTabDeck.js';
@@ -596,7 +596,7 @@ function TimelinePane({
 
 	const filterFetchedItems = useCallback((items: Misskey.entities.Note[]): Misskey.entities.Note[] => {
 		const { feed: activeFeed, currentUserId: myId, signedIn: isSignedIn } = liveRef.current;
-		const visible = items.filter((note) => !isPakkiTimelineItemDeleted(note) && !isPakkiTimelineHiddenDirectMessage(note, activeFeed.kind, myId, isSignedIn));
+		const visible = items.filter((note) => !isPakkiTimelineHiddenDirectMessage(note, activeFeed.kind, myId, isSignedIn));
 		if (visible.length > 0) ingestPakkiNotes(visible);
 		return visible;
 	}, []);
@@ -606,7 +606,6 @@ function TimelinePane({
 	const listSnapshot = useRef(saved?.list ?? null);
 	const returning = useRef(Boolean(saved));
 	const restoreNotes = (notes: Misskey.entities.Note[]) => notes
-		.filter(item => !isPakkiTimelineItemDeleted(item))
 		.map(item => getPakkiNote(item.id) ?? item);
 	const paginator = usePakkiPaginator<Misskey.entities.Note>({
 		endpoint: feed.endpoint,
@@ -724,8 +723,8 @@ function TimelinePane({
 		const connection = connectPakkiChannel(feed.channel, JSON.parse(channelParamsKey) as Record<string, unknown>);
 		const onStreamNote = (payload: unknown) => {
 			if (!payload || typeof payload !== 'object') return;
-			const note = payload as Misskey.entities.Note;
-			if (typeof note.id !== 'string' || isPakkiTimelineItemDeleted(note)) return;
+			const note = visiblePakkiNote(payload as Misskey.entities.Note);
+			if (!note || typeof note.id !== 'string') return;
 			const { feed: activeFeed, currentUserId: myId, bridge: activeBridge, signedIn: isSignedIn } = liveRef.current;
 			if (isPakkiTimelineHiddenDirectMessage(note, activeFeed.kind, myId, isSignedIn)) return;
 			if (!passesPakkiTimelineStreamFilter(note, activeFeed.kind, myId, activeFeed.filter)) return;
@@ -752,8 +751,9 @@ function TimelinePane({
 	useEffect(() => {
 		if (!subscribeGlobalEvent) return undefined;
 		const unsubs = [
-			subscribeGlobalEvent('notePosted', (note) => {
-				if (!note || typeof note.id !== 'string') return;
+			subscribeGlobalEvent('notePosted', (payload) => {
+				const note = visiblePakkiNote(payload);
+				if (!note) return;
 				const { feed: activeFeed, currentUserId: myId, signedIn: isSignedIn } = liveRef.current;
 				if (!matchesPakkiNotePostedForFeed(note, activeFeed, myId, isSignedIn)) return;
 				const cur = paginatorRef.current;
@@ -768,8 +768,9 @@ function TimelinePane({
 				if (showNow) cur.prepend(note);
 				else cur.enqueue(note);
 			}),
-			subscribeGlobalEvent('noteUpdated', (note) => {
-				if (!note || typeof note.id !== 'string') return;
+			subscribeGlobalEvent('noteUpdated', (payload) => {
+				const note = visiblePakkiNote(payload);
+				if (!note) return;
 				ingestPakkiNotes([note]);
 				paginatorRef.current.updateItem(note.id, () => note);
 			}),

@@ -17,12 +17,9 @@ import { PakkiModalWindow } from '../../overlays/PakkiModalWindow.js';
 import { mountPakkiOverlay } from '../../overlays/PakkiOverlayHost.js';
 import { cx, h } from '../../shell/h.js';
 import { PakkiAvatar } from '../../ui/PakkiAvatar.js';
-import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiInput } from '../../ui/PakkiInput.js';
-import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiSwitch } from '../../ui/PakkiSwitch.js';
 import { PakkiTextarea } from '../../ui/PakkiTextarea.js';
-import { getPakkiScrollContainer } from '../../ui/shared-gesture-state.js';
 import styles from './pakki-my.module.scss';
 import type { PakkiModalWindowHandle } from '../../overlays/PakkiModalWindow.js';
 import type { PakkiBridge } from '../../core/types.js';
@@ -61,63 +58,6 @@ export function formatApiError(err: unknown): string {
 		}
 	}
 	return pakkiI18n.ts.somethingHappened;
-}
-
-export type PakkiMyLoadMoreSentinelProps = {
-	canFetchMore: boolean;
-	fetching: boolean;
-	moreFetching: boolean;
-	onLoadMore: () => void;
-};
-
-export function PakkiMyLoadMoreSentinel({
-	canFetchMore,
-	fetching,
-	moreFetching,
-	onLoadMore,
-}: PakkiMyLoadMoreSentinelProps) {
-	const sentinelRef = useRef<HTMLDivElement | null>(null);
-	const busyRef = useRef(fetching || moreFetching);
-	busyRef.current = fetching || moreFetching;
-	const onLoadMoreRef = useRef(onLoadMore);
-	onLoadMoreRef.current = onLoadMore;
-
-	useEffect(() => {
-		const el = sentinelRef.current;
-		if (!el || !canFetchMore || fetching || moreFetching) return undefined;
-		if (typeof window === 'undefined' || typeof window.IntersectionObserver !== 'function') {
-			return undefined;
-		}
-		const observer = new window.IntersectionObserver((entries) => {
-			if (entries.some((entry) => entry.isIntersecting) && !busyRef.current) {
-				onLoadMoreRef.current();
-			}
-		}, {
-			root: getPakkiScrollContainer(el),
-		});
-		observer.observe(el);
-		return () => {
-			observer.disconnect();
-		};
-	}, [canFetchMore, fetching, moreFetching]);
-
-	if (!canFetchMore) return null;
-
-	if (moreFetching) {
-		return h('div', { className: styles.loadMoreWrap }, h(PakkiLoading));
-	}
-
-	return h('div', {
-		ref: sentinelRef,
-		className: styles.loadMoreWrap,
-		'data-pakki-infinite-sentinel': 'true',
-	},
-	h(PakkiButton, {
-		primary: true,
-		rounded: true,
-		onClick: onLoadMore,
-	}, pakkiI18n.ts.loadMore),
-	);
 }
 
 export type PakkiListMemberAvatarsProps = {

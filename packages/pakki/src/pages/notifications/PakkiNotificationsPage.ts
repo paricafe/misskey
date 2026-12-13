@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Misskey from 'misskey-js';
 import { connectPakkiChannel, pakkiApi, sendPakkiStream } from '../../core/api-client.js';
-import { ingestPakkiNotes } from '../../core/entity-store.js';
+import { ingestPakkiNotes, visiblePageItems } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNote } from '../../note/PakkiNote.js';
@@ -20,6 +20,7 @@ import { PakkiVirtualList } from '../../ui/PakkiVirtualList.js';
 import { getPakkiScrollContainer, scrollPakkiToTop } from '../../ui/shared-gesture-state.js';
 import {
 	PakkiDateSeparator,
+	PakkiLoadMoreSentinel,
 	PakkiNotesTimeline,
 	PakkiResult,
 	computeDateSeparatorPair,
@@ -53,7 +54,6 @@ type NotificationType = (typeof Misskey.notificationTypes)[number];
 
 const NOTIFICATION_PAGE_LIMIT = 20;
 const MIN_POLLING_INTERVAL = 1000 * 10;
-const INFINITE_SCROLL_THROTTLE_MS = 500;
 
 const VALID_TABS = new Set<PakkiNotificationsTab>(['all', 'mentions', 'directNotes']);
 const VALID_NOTIFICATION_TYPES = new Set<string>(Misskey.notificationTypes);
@@ -127,11 +127,7 @@ export function PakkiStreamingNotificationsTimeline({
 
 	const rootElRef = useRef<HTMLDivElement | null>(null);
 	const scrollContainerRef = useRef<HTMLElement | null>(null);
-	const sentinelRef = useRef<HTMLDivElement | null>(null);
 	const isPausingUpdateRef = useRef(false);
-	const lastInfiniteTriggerAtRef = useRef<number | null>(null);
-	const throttleTimerRef = useRef<number | null>(null);
-	const isIntersectingRef = useRef(false);
 
 	const excludeTypesRef = useRef(excludeTypes);
 	excludeTypesRef.current = excludeTypes;
@@ -249,10 +245,12 @@ export function PakkiStreamingNotificationsTimeline({
 				}
 			}
 			if (!isMuted) {
+				const [visible] = visiblePageItems([notification]);
+				if (!visible) return;
 				if (isTop() && !isPausingUpdateRef.current) {
-					paginatorRef.current.prepend(notification);
+					paginatorRef.current.prepend(visible);
 				} else {
-					paginatorRef.current.enqueue(notification);
+					paginatorRef.current.enqueue(visible);
 				}
 			}
 		};
@@ -276,69 +274,6 @@ export function PakkiStreamingNotificationsTimeline({
 		};
 	}, [isTop, realtimeMode, snapshot?.pollingInterval]);
 
-	const triggerThrottledLoadMore = useCallback(() => {
-		const current = paginatorRef.current;
-		if (!infiniteScrollEnabled || !current.canFetchOlder || current.fetching || current.moreFetching) {
-			return;
-		}
-		const now = Date.now();
-		const last = lastInfiniteTriggerAtRef.current;
-		const elapsed = last == null ? INFINITE_SCROLL_THROTTLE_MS : now - last;
-		if (elapsed >= INFINITE_SCROLL_THROTTLE_MS) {
-			lastInfiniteTriggerAtRef.current = now;
-			void current.fetchOlder();
-			return;
-		}
-		if (throttleTimerRef.current == null && typeof window !== 'undefined') {
-			throttleTimerRef.current = window.setTimeout(() => {
-				throttleTimerRef.current = null;
-				if (!isIntersectingRef.current) return;
-				const latest = paginatorRef.current;
-				if (!infiniteScrollEnabled || !latest.canFetchOlder || latest.fetching || latest.moreFetching) return;
-				lastInfiniteTriggerAtRef.current = Date.now();
-				void latest.fetchOlder();
-			}, INFINITE_SCROLL_THROTTLE_MS - elapsed);
-		}
-	}, [infiniteScrollEnabled]);
-
-	useEffect(() => {
-		const sentinelEl = sentinelRef.current;
-		if (!sentinelEl || !infiniteScrollEnabled || !paginator.canFetchOlder || paginator.fetching || paginator.moreFetching) {
-			isIntersectingRef.current = false;
-			if (throttleTimerRef.current != null && typeof window !== 'undefined') {
-				window.clearTimeout(throttleTimerRef.current);
-				throttleTimerRef.current = null;
-			}
-			return undefined;
-		}
-		if (typeof window === 'undefined' || typeof window.IntersectionObserver !== 'function') {
-			return undefined;
-		}
-
-		const observer = new window.IntersectionObserver((observed) => {
-			const intersecting = observed.some((entry) => entry.isIntersecting);
-			isIntersectingRef.current = intersecting;
-			if (intersecting) {
-				triggerThrottledLoadMore();
-			} else if (throttleTimerRef.current != null) {
-				window.clearTimeout(throttleTimerRef.current);
-				throttleTimerRef.current = null;
-			}
-		}, {
-			root: getPakkiScrollContainer(sentinelEl),
-		});
-
-		observer.observe(sentinelEl);
-		return () => {
-			isIntersectingRef.current = false;
-			observer.disconnect();
-			if (throttleTimerRef.current != null) {
-				window.clearTimeout(throttleTimerRef.current);
-				throttleTimerRef.current = null;
-			}
-		};
-	}, [infiniteScrollEnabled, paginator.canFetchOlder, paginator.fetching, paginator.items.length, paginator.moreFetching, triggerThrottledLoadMore]);
-
 	const handlePullRefresh = useCallback(async () => {
 		setPullRefreshing(true);
 		try {
@@ -347,27 +282,6 @@ export function PakkiStreamingNotificationsTimeline({
 			setPullRefreshing(false);
 		}
 	}, []);
-
-	const renderMoreControl = () => {
-		if (!paginator.canFetchOlder) return null;
-		if (paginator.moreFetching) {
-			return h('div', { className: styles.moreLoading }, h(PakkiLoading, { mini: true }));
-		}
-		return h('div', {
-			ref: sentinelRef,
-			className: styles.moreWrap,
-			'data-pakki-infinite-sentinel': 'true',
-		},
-		h(PakkiButton, {
-			primary: true,
-			rounded: true,
-			className: styles.moreButton,
-			onClick: () => {
-				void paginatorRef.current.fetchOlder();
-			},
-		}, pakkiI18n.ts.loadMore),
-		);
-	};
 
 	const renderBody = () => {
 		if (paginator.fetching && !pullRefreshing) {
@@ -445,7 +359,15 @@ export function PakkiStreamingNotificationsTimeline({
 				);
 			},
 		}),
-		renderMoreControl(),
+		h(PakkiLoadMoreSentinel, {
+			paginator,
+			automatic: infiniteScrollEnabled,
+			throttled: true,
+			className: styles.moreWrap,
+			buttonClassName: styles.moreButton,
+			loadingClassName: styles.moreLoading,
+			mini: true,
+		}),
 		);
 	};
 

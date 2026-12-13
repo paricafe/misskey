@@ -9,6 +9,7 @@ export * from './use-pakki-instance-meta.js';
 export * from './PakkiResult.js';
 export * from './PakkiDateSeparator.js';
 export * from './PakkiPaginationControl.js';
+export * from './PakkiLoadMoreSentinel.js';
 export * from './PakkiNotesTimeline.js';
 export * from './PakkiStreamingNotesTimeline.js';
 export * from './PakkiUserCard.js';

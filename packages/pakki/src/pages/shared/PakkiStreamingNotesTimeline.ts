@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { connectPakkiChannel } from '../../core/api-client.js';
-import { ingestPakkiNotes } from '../../core/entity-store.js';
+import { ingestPakkiNotes, visiblePakkiNote } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { shouldAnimatePakki } from '../../core/pakki-motion.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -13,7 +13,7 @@ import { PakkiNoteProvider, usePakkiNoteContext } from '../../note/note-context.
 import { cx, h } from '../../shell/h.js';
 import { getPakkiScrollContainer, scrollPakkiToTop } from '../../ui/shared-gesture-state.js';
 import styles from '../timeline/pakki-timeline.module.scss';
-import { isPakkiTimelineItemDeleted, PakkiNotesTimeline } from './PakkiNotesTimeline.js';
+import { PakkiNotesTimeline } from './PakkiNotesTimeline.js';
 import { usePakkiPaginator } from './use-pakki-paginator.js';
 import type { PakkiNoteContextValue } from '../../note/note-context.js';
 import type * as Misskey from 'misskey-js';
@@ -173,11 +173,6 @@ export function PakkiStreamingNotesTimeline(props: PakkiStreamingNotesTimelinePr
 		params: descriptor.params,
 		reloadKey: `${descriptor.endpoint}:${paramsKey}`,
 		enabled: descriptor.enabled,
-		onItemsFetched: (notes) => {
-			const visible = notes.filter(note => !isPakkiTimelineItemDeleted(note));
-			ingestPakkiNotes(visible);
-			return visible;
-		},
 	});
 
 	const paginatorRef = useRef(paginator);
@@ -213,8 +208,8 @@ export function PakkiStreamingNotesTimeline(props: PakkiStreamingNotesTimelinePr
 		const connection = connectPakkiChannel(descriptor.channel, descriptorRef.current.channelParams);
 		const onNote = (rawNote: unknown) => {
 			if (!rawNote || typeof rawNote !== 'object') return;
-			const note = rawNote as Misskey.entities.Note;
-			if (isPakkiTimelineItemDeleted(note)) return;
+			const note = visiblePakkiNote(rawNote as Misskey.entities.Note);
+			if (!note) return;
 			ingestPakkiNotes([note]);
 			if (atTop() && paginatorRef.current.aheadQueueCount === 0) {
 				paginatorRef.current.prepend(note);
@@ -243,7 +238,9 @@ export function PakkiStreamingNotesTimeline(props: PakkiStreamingNotesTimelinePr
 	useEffect(() => {
 		if (!bridge?.actions.subscribeGlobalEvent) return;
 		const unsubs = [
-			bridge.actions.subscribeGlobalEvent('noteUpdated', (updated) => {
+			bridge.actions.subscribeGlobalEvent('noteUpdated', (payload) => {
+				const updated = visiblePakkiNote(payload);
+				if (!updated) return;
 				ingestPakkiNotes([updated]);
 				paginatorRef.current.updateItem(updated.id, () => updated);
 			}),

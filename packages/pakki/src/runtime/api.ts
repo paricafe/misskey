@@ -16,6 +16,7 @@ import {
 	applyNoteUpdatedEvent,
 	ingestPakkiNotes,
 	ingestPakkiUsers,
+	isMisskeyNoteEntity,
 	markPakkiNoteDeleted,
 	subscribeNoteEvents,
 } from '@/core/entity-store.js';
@@ -51,19 +52,7 @@ export class PakkiApiError extends Error {
 
 const NESTED_NOTE_KEYS = ['createdNote', 'note', 'relatedNote'] as const;
 
-export function isMisskeyNoteEntity(value: unknown): value is Misskey.entities.Note {
-	if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-	const obj = value as Record<string, unknown>;
-	return typeof obj.id === 'string'
-		&& typeof obj.userId === 'string'
-		&& typeof obj.createdAt === 'string'
-		&& typeof obj.visibility === 'string'
-		&& obj.reactions != null
-		&& typeof obj.reactions === 'object'
-		&& !Array.isArray(obj.reactions)
-		&& typeof obj.repliesCount === 'number'
-		&& typeof obj.renoteCount === 'number';
-}
+export { isMisskeyNoteEntity } from '@/core/entity-store.js';
 
 export function isMisskeyUserEntity(value: unknown): value is PakkiStoredUser {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) return false;

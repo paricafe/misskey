@@ -13,6 +13,7 @@ import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
+import { PakkiLoadMoreSentinel } from '../shared/PakkiLoadMoreSentinel.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
 import {
 	PakkiUserCard,
@@ -22,10 +23,7 @@ import {
 import { usePakkiPageMetadata } from '../shared/route-url.js';
 import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
 import { usePakkiUserLoader } from './PakkiUserPage.js';
-import {
-	PakkiLoadMoreSentinel,
-	resolvePakkiUserViewer,
-} from './PakkiUserTabs.js';
+import { resolvePakkiUserViewer } from './PakkiUserTabs.js';
 import styles from './pakki-user.module.scss';
 import type { PakkiPageMetadata } from '../../ui/PakkiPageHeader.js';
 import type * as Misskey from 'misskey-js';
@@ -216,12 +214,7 @@ function PakkiUserFollowPageInner({
 					onUpdateUser: (updated) => handleUpdateFollowUser(itemId, updated),
 				})),
 			),
-			h(PakkiLoadMoreSentinel, {
-				canFetchMore: paginator.canFetchOlder,
-				fetching: paginator.fetching,
-				moreFetching: paginator.moreFetching,
-				onLoadMore: () => { void paginator.fetchOlder(); },
-			}),
+			h(PakkiLoadMoreSentinel, { paginator, className: styles.moreSentinelWrap }),
 		);
 	};
 

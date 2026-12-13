@@ -254,8 +254,7 @@ function ChatRoom({
 	canFetchMoreRef.current = canFetchMore;
 	const canFetchMoreChatRef = useRef(false);
 	const canFetchMoreDirectRef = useRef(false);
-	const moreFetchingRef = useRef(moreFetching);
-	moreFetchingRef.current = moreFetching;
+	const olderRequestRef = useRef<AbortController | null>(null);
 
 	const isFederated = user != null && getDirectMessageTransport(user) === 'federated';
 	const directPeerIds = useMemo(() => directPeers.map((u) => u.id).sort(), [directPeers]);
@@ -295,7 +294,10 @@ function ChatRoom({
 		signinPromptedRef.current = false;
 	}, [bridge, viewerId]);
 
-	const clearNoteSubscriptions = useCallback(() => {
+	const releaseConversation = useCallback(() => {
+		reqGenRef.current += 1;
+		olderRequestRef.current?.abort();
+		olderRequestRef.current = null;
 		for (const unsub of noteUnsubMapRef.current.values()) unsub();
 		noteUnsubMapRef.current.clear();
 	}, []);
@@ -347,8 +349,9 @@ function ChatRoom({
 	const loadConversation = useCallback(async () => {
 		const currentViewerEntity = viewerEntityRef.current;
 		if (!viewerId || !currentViewerEntity || isRoutePolicyGated) { setInitializing(false); return; }
-		const gen = ++reqGenRef.current;
-		clearNoteSubscriptions();
+		releaseConversation();
+		const gen = reqGenRef.current;
+		setMoreFetching(false); setSending(false);
 		setUser(null); setDirectPeers([]); setRoom(null); setMessages([]);
 		canFetchMoreChatRef.current = false;
 		canFetchMoreDirectRef.current = false;
@@ -394,14 +397,14 @@ function ChatRoom({
 		bridge?.actions.markChatMessagesReadLocally?.();
 		if (viewerHasUnreadChatMessagesRef.current) void bridge?.actions.refreshCurrentAccount?.();
 	}, [
-		bridge, canLocalChat, captureDirectNotes, clearNoteSubscriptions, isRoutePolicyGated, navigate,
+		bridge, canLocalChat, captureDirectNotes, releaseConversation, isRoutePolicyGated, navigate,
 		parsedParticipantIds, rawMessageId, rawRoomId, resolvedSingleUserId, viewerId,
 	]);
 
 	useEffect(() => {
 		void loadConversation();
-		return () => { reqGenRef.current += 1; clearNoteSubscriptions(); };
-	}, [clearNoteSubscriptions, loadConversation]);
+		return releaseConversation;
+	}, [releaseConversation, loadConversation]);
 
 	useEffect(() => {
 		if (viewerId && draftKey) writeChatDraft(viewerId, draftKey, text, file);
@@ -445,25 +448,31 @@ function ChatRoom({
 
 	const fetchMore = useCallback(async () => {
 		const oldest = messagesRef.current[0];
-		if (!viewerEntity || !oldest || !canFetchMoreRef.current || moreFetchingRef.current) return;
+		if (!viewerEntity || !oldest || !canFetchMoreRef.current || olderRequestRef.current) return;
 		const oldestChat = messagesRef.current.find((m) => m.transport === 'chat');
 		const oldestDirect = messagesRef.current.find((m) => m.transport === 'federated');
-		moreFetchingRef.current = true;
+		const controller = new AbortController();
+		olderRequestRef.current = controller;
 		setMoreFetching(true);
 		try {
 			const page = await fetchOlderChatMessagesPage({
 				viewerEntity, canLocalChat, isDirectGroup, isFederated, directPeerIds, directPeersMap, user, room, untilId: oldest.id, limit: MORE_LIMIT,
 				chatUntilId: oldestChat?.id, directUntilId: oldestDirect?.id,
 				canFetchMoreChat: canFetchMoreChatRef.current, canFetchMoreDirect: canFetchMoreDirectRef.current,
-			});
+			}, controller.signal);
+			if (controller.signal.aborted) return;
 			captureDirectNotes(page.directNotesToSubscribe);
 			if (page.older.length > 0) setMessages((prev) => mergeChatMessagesAscending([...page.older, ...prev]));
 			canFetchMoreChatRef.current = page.canFetchMoreChat ?? page.canFetchMore;
 			canFetchMoreDirectRef.current = page.canFetchMoreDirect ?? page.canFetchMore;
 			setCanFetchMore(page.canFetchMore);
+		} catch (err) {
+			if (!controller.signal.aborted) void pakkiAlert({ type: 'error', text: toChatErrorMessage(err, pakkiI18n.ts.somethingHappened) });
 		} finally {
-			moreFetchingRef.current = false;
-			setMoreFetching(false);
+			if (olderRequestRef.current === controller) {
+				olderRequestRef.current = null;
+				setMoreFetching(false);
+			}
 		}
 	}, [canLocalChat, captureDirectNotes, directPeerIds, directPeersMap, isDirectGroup, isFederated, room, user, viewerEntity]);
 
@@ -473,7 +482,7 @@ function ChatRoom({
 		if (!scrollContainer) return undefined;
 		const onScroll = () => {
 			if (-scrollContainer.scrollTop < SCROLL_HEAD_THRESHOLD) setShowIndicator(false);
-			if (snapshot?.enableInfiniteScroll !== false && canFetchMoreRef.current && !moreFetchingRef.current && scrollContainer.scrollHeight + scrollContainer.scrollTop - scrollContainer.clientHeight < 200) {
+			if (snapshot?.enableInfiniteScroll !== false && canFetchMoreRef.current && !olderRequestRef.current && scrollContainer.scrollHeight + scrollContainer.scrollTop - scrollContainer.clientHeight < 200) {
 				void fetchMore();
 			}
 		};
@@ -569,21 +578,27 @@ function ChatRoom({
 
 	const sendMessage = useCallback(async () => {
 		if (!viewerEntity || !canSend) return;
+		const gen = reqGenRef.current;
 		setSending(true);
 		try {
 			const sent = await sendChatRoomMessage({
 				viewerEntity, chatAvailability, isDirectGroup, isFederated, directPeers, directPeersMap,
 				user, room, latestDirectNoteId, text, fileId: file?.id,
 			});
-			if (sent) {
-				if (sent.shouldSubscribeNote) captureDirectNotes([sent.message]);
-				appendLiveMessage(sent.message, false);
+			if (!sent) return;
+			if (reqGenRef.current !== gen) {
+				deleteChatDraft(viewerEntity.id, draftKey, { text, fileId: file?.id });
+				return;
 			}
-			setText(''); setFile(null); deleteChatDraft(viewerEntity.id, draftKey); setEmojiPopoverOpen(false);
+			if (sent.shouldSubscribeNote) captureDirectNotes([sent.message]);
+			appendLiveMessage(sent.message, false);
+			setText(current => current === text ? '' : current);
+			setFile(current => current?.id === file?.id ? null : current);
+			setEmojiPopoverOpen(false);
 		} catch (err: unknown) {
-			void pakkiAlert({ type: 'error', text: toChatErrorMessage(err, pakkiI18n.ts.somethingHappened) });
+			if (reqGenRef.current === gen) void pakkiAlert({ type: 'error', text: toChatErrorMessage(err, pakkiI18n.ts.somethingHappened) });
 		} finally {
-			setSending(false);
+			if (reqGenRef.current === gen) setSending(false);
 		}
 	}, [
 		appendLiveMessage, canSend, captureDirectNotes, chatAvailability, directPeers, directPeersMap,

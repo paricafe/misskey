@@ -13,13 +13,13 @@ import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import {
+	PakkiLoadMoreSentinel,
 	PakkiResult,
 	PakkiUserCardMini,
 	acct,
 	usePakkiPageMetadata,
 	usePakkiPaginator,
 } from '../shared/index.js';
-import { PakkiMyLoadMoreSentinel } from './my-helpers.js';
 import styles from './pakki-my.module.scss';
 import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import type * as Misskey from 'misskey-js';
@@ -187,14 +187,7 @@ export function PakkiFollowRequestsPage({
 				),
 				);
 			}),
-			h(PakkiMyLoadMoreSentinel, {
-				canFetchMore: paginator.canFetchOlder,
-				fetching: paginator.fetching,
-				moreFetching: paginator.moreFetching,
-				onLoadMore: () => {
-					void paginator.fetchOlder();
-				},
-			}),
+			h(PakkiLoadMoreSentinel, { paginator, className: styles.loadMoreWrap }),
 		);
 	};
 

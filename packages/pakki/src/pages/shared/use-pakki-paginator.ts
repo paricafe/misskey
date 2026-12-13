@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pakkiApi } from '../../core/api-client.js';
-import { ingestPakkiNotes } from '../../core/entity-store.js';
+import { ingestPakkiNotes, isMisskeyNoteEntity, visiblePageItems } from '../../core/entity-store.js';
 import type * as Misskey from 'misskey-js';
 
 export const FIRST_FETCH_LIMIT = 15;
@@ -57,6 +57,8 @@ export type PakkiPaginatorHandle<T extends { id: string; createdAt?: string } = 
 	aheadQueueCount: number;
 	fetching: boolean;
 	moreFetching: boolean;
+	autoFetchOlderPaused?: boolean;
+	autoFetchNewerPaused?: boolean;
 	error: boolean;
 	order: 'newest' | 'oldest';
 	initialDate: number | null;
@@ -92,16 +94,6 @@ function newestFirst(a: { id: string }, b: { id: string }): number {
 	return a.id > b.id ? -1 : a.id < b.id ? 1 : 0;
 }
 
-function isLikelyNoteEntity(item: unknown): item is Misskey.entities.Note {
-	if (!item || typeof item !== 'object') return false;
-	const candidate = item as Record<string, unknown>;
-	return typeof candidate.id === 'string'
-		&& typeof candidate.createdAt === 'string'
-		&& typeof candidate.userId === 'string'
-		&& candidate.user != null
-		&& typeof candidate.user === 'object';
-}
-
 export function computeDateSeparatorPair(
 	prevIso: string | null | undefined,
 	nextIso: string | null | undefined,
@@ -132,11 +124,13 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 
 	const resume = enabled ? config.resume : undefined;
 	const resumed = useRef(Boolean(resume));
-	const [items, setItems] = useState<T[]>(resume?.items ?? []);
-	const [aheadQueueItems, setAheadQueueItems] = useState<T[]>(resume?.aheadQueueItems ?? []);
+	const [items, setItems] = useState<T[]>(() => visiblePageItems(resume?.items ?? []));
+	const [aheadQueueItems, setAheadQueueItems] = useState<T[]>(() => visiblePageItems(resume?.aheadQueueItems ?? []));
 	const [fetching, setFetching] = useState<boolean>(enabled && !resume);
 	const [fetchingOlder, setFetchingOlder] = useState(false);
 	const [fetchingNewer, setFetchingNewer] = useState(false);
+	const [autoFetchOlderPaused, setAutoFetchOlderPaused] = useState(false);
+	const [autoFetchNewerPaused, setAutoFetchNewerPaused] = useState(false);
 	const [error, setError] = useState(false);
 	const [canFetchOlder, setCanFetchOlder] = useState(resume?.canFetchOlder ?? false);
 	const [canFetchNewer, setCanFetchNewer] = useState(resume?.canFetchNewer ?? false);
@@ -221,18 +215,10 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		const cb = configRef.current.onItemsFetched;
 		if (cb) {
 			const res = cb(rawItems);
-			return Array.isArray(res) ? res : rawItems;
+			return visiblePageItems(Array.isArray(res) ? res : rawItems);
 		}
-		const noteItems: Misskey.entities.Note[] = [];
-		for (const item of rawItems) {
-			if (isLikelyNoteEntity(item)) {
-				noteItems.push(item);
-			}
-		}
-		if (noteItems.length > 0) {
-			ingestPakkiNotes(noteItems);
-		}
-		return rawItems;
+		ingestPakkiNotes(rawItems.filter((item): item is T & Misskey.entities.Note => isMisskeyNoteEntity(item)));
+		return visiblePageItems(rawItems);
 	}, []);
 
 	const buildBaseParams = useCallback((): Record<string, unknown> => {
@@ -319,6 +305,8 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		retryCursor.current = null;
 		setFetchingOlderSync(false);
 		setFetchingNewerSync(false);
+		setAutoFetchOlderPaused(false);
+		setAutoFetchNewerPaused(false);
 		setCanFetchOlderSync(false);
 		setCanFetchNewerSync(false);
 		setError(false);
@@ -407,19 +395,22 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 
 		const cfg = configRef.current;
 		const limit = cfg.subsequentLimit ?? SECOND_FETCH_LIMIT;
+		const untilId = cfg.offsetMode ? undefined : getOldestId();
+		const offset = itemsRef.current.length;
 		const requestParams: Record<string, unknown> = {
 			...buildBaseParams(),
 			limit,
-			...(cfg.offsetMode
-				? { offset: itemsRef.current.length }
-				: { untilId: getOldestId() }),
+			...(cfg.offsetMode ? { offset } : { untilId }),
 		};
 
 		const apiRes = await runFetch(requestParams, controller.signal);
 		if (generation !== requestGenerationRef.current) return;
 
 		setFetchingOlderSync(false);
-		if (apiRes == null) return;
+		if (apiRes == null) {
+			setAutoFetchOlderPaused(true);
+			return;
+		}
 
 		const processed = processFetchedItems(apiRes);
 		if (orderRef.current === 'oldest') {
@@ -428,6 +419,9 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			pushItems(processed);
 		}
 
+		// The endpoint can return a full page without advancing the next visible cursor.
+		const advanced = untilId == null ? itemsRef.current.length > offset : processed.some(item => item.id < untilId);
+		setAutoFetchOlderPaused(apiRes.length > 0 && !advanced);
 		const canMore = cfg.noPaging
 			? false
 			: cfg.canFetchDetection === 'limit'
@@ -459,6 +453,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		const catchUp = Boolean(options.catchUp && limit > 0 && !cfg.offsetMode && orderRef.current === 'newest');
 		const params = buildBaseParams();
 		const start = catchUp && retryCursor.current ? retryCursor.current.sinceId : getNewestId();
+		const offset = itemsRef.current.length;
 
 		const fetchPages = async () => {
 			const apiRes: T[] = [];
@@ -467,11 +462,12 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				const batch = await runFetch({
 					...params,
 					limit: page > 1 && sinceId == null ? Math.max(limit, MAX_ITEMS) : limit,
-					...(cfg.offsetMode ? { offset: itemsRef.current.length } : { sinceId }),
+					...(cfg.offsetMode ? { offset } : { sinceId }),
 				}, controller.signal, catchUp);
 				if (generation !== requestGenerationRef.current) return;
 				if (batch == null) {
 					if (catchUp) retryCursor.current = { sinceId: start };
+					else setAutoFetchNewerPaused(true);
 					return;
 				}
 				apiRes.push(...batch);
@@ -484,6 +480,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			}
 			if (catchUp) retryCursor.current = null;
 			if (apiRes.length === 0) {
+				setAutoFetchNewerPaused(false);
 				setCanFetchNewerSync(false);
 				return;
 			}
@@ -500,6 +497,8 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				unshiftItems([...processed].reverse(), options.trim ?? false, catchUp);
 			}
 
+			const advanced = cfg.offsetMode || start == null ? itemsRef.current.length > offset : processed.some(item => item.id > start);
+			setAutoFetchNewerPaused(!advanced);
 			if (cfg.canFetchDetection === 'limit') {
 				setCanFetchNewerSync(apiRes.length >= limit);
 			} else if (!cfg.noPaging) {
@@ -612,6 +611,8 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		aheadQueueItems,
 		fetching,
 		moreFetching: fetchingOlder || fetchingNewer,
+		autoFetchOlderPaused,
+		autoFetchNewerPaused,
 		error,
 		canFetchOlder,
 		canFetchNewer,

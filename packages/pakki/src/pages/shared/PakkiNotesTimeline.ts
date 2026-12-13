@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Misskey from 'misskey-js';
-import { isPakkiNoteDeleted, subscribePakkiNoteDeleted } from '../../core/entity-store.js';
+import { isPakkiTimelineItemDeleted, subscribePakkiNoteDeleted } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNote } from '../../note/PakkiNote.js';
@@ -17,8 +17,8 @@ import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPullToRefresh } from '../../ui/PakkiPullToRefresh.js';
 import { PakkiVirtualList } from '../../ui/PakkiVirtualList.js';
-import { getPakkiScrollContainer } from '../../ui/shared-gesture-state.js';
 import { PakkiDateSeparator } from './PakkiDateSeparator.js';
+import { PakkiLoadMoreSentinel } from './PakkiLoadMoreSentinel.js';
 import { PakkiPaginationControl } from './PakkiPaginationControl.js';
 import { PakkiResult } from './PakkiResult.js';
 import { computeDateSeparatorPair } from './use-pakki-paginator.js';
@@ -27,12 +27,6 @@ import styles from './pakki-pages-shared.module.scss';
 import type { PakkiPaginatorHandle } from './use-pakki-paginator.js';
 import type { PakkiTimelineEntry } from '../../timeline/timeline-thread.js';
 import type { PakkiVirtualListProps } from '../../ui/PakkiVirtualList.js';
-
-const INFINITE_SCROLL_THROTTLE_MS = 500;
-
-export function isPakkiTimelineItemDeleted(item: Misskey.entities.Note, deleted = isPakkiNoteDeleted): boolean {
-	return deleted(item.id) || (Misskey.note.isPureRenote(item) && deleted(item.renoteId));
-}
 
 export type PakkiNotesTimelineProps = {
 	paginator: PakkiPaginatorHandle<Misskey.entities.Note>;
@@ -76,10 +70,6 @@ export function PakkiNotesTimeline({
 	const infiniteScrollEnabled = !suspended && !forceDisableInfiniteScroll && (snapshot?.enableInfiniteScroll ?? true);
 
 	const [pullRefreshing, setPullRefreshing] = useState(false);
-	const sentinelRef = useRef<HTMLDivElement | null>(null);
-	const lastInfiniteTriggerAtRef = useRef<number | null>(null);
-	const throttleTimerRef = useRef<number | null>(null);
-	const isIntersectingRef = useRef(false);
 
 	const paginatorRef = useRef(paginator);
 	paginatorRef.current = paginator;
@@ -122,79 +112,6 @@ export function PakkiNotesTimeline({
 		};
 	}, [bridge, captureRemoval]);
 
-	const moreVisible = direction === 'up'
-		? (paginator.order === 'oldest' ? paginator.canFetchOlder : paginator.canFetchNewer)
-		: (paginator.order === 'oldest' ? paginator.canFetchNewer : paginator.canFetchOlder);
-
-	const loadMore = useCallback(() => {
-		const current = paginatorRef.current;
-		if (direction === 'up') {
-			return current.order === 'oldest' ? current.fetchOlder() : current.fetchNewer();
-		}
-		return current.order === 'oldest' ? current.fetchNewer() : current.fetchOlder();
-	}, [direction]);
-
-	const triggerThrottledLoadMore = useCallback(() => {
-		if (!infiniteScrollEnabled || !moreVisible || paginatorRef.current.fetching || paginatorRef.current.moreFetching) {
-			return;
-		}
-		const now = Date.now();
-		const last = lastInfiniteTriggerAtRef.current;
-		const elapsed = last == null ? INFINITE_SCROLL_THROTTLE_MS : now - last;
-		if (elapsed >= INFINITE_SCROLL_THROTTLE_MS) {
-			lastInfiniteTriggerAtRef.current = now;
-			void loadMore();
-			return;
-		}
-		if (throttleTimerRef.current == null && typeof window !== 'undefined') {
-			throttleTimerRef.current = window.setTimeout(() => {
-				throttleTimerRef.current = null;
-				if (!isIntersectingRef.current) return;
-				if (!infiniteScrollEnabled || paginatorRef.current.fetching || paginatorRef.current.moreFetching) return;
-				lastInfiniteTriggerAtRef.current = Date.now();
-				void loadMore();
-			}, INFINITE_SCROLL_THROTTLE_MS - elapsed);
-		}
-	}, [infiniteScrollEnabled, loadMore, moreVisible]);
-
-	useEffect(() => {
-		const sentinelEl = sentinelRef.current;
-		if (!sentinelEl || !infiniteScrollEnabled || !moreVisible || paginator.fetching || paginator.moreFetching) {
-			isIntersectingRef.current = false;
-			if (throttleTimerRef.current != null && typeof window !== 'undefined') {
-				window.clearTimeout(throttleTimerRef.current);
-				throttleTimerRef.current = null;
-			}
-			return undefined;
-		}
-		if (typeof window === 'undefined' || typeof window.IntersectionObserver !== 'function') {
-			return undefined;
-		}
-
-		const observer = new window.IntersectionObserver((observed) => {
-			const intersecting = observed.some((entry) => entry.isIntersecting);
-			isIntersectingRef.current = intersecting;
-			if (intersecting) {
-				triggerThrottledLoadMore();
-			} else if (throttleTimerRef.current != null) {
-				window.clearTimeout(throttleTimerRef.current);
-				throttleTimerRef.current = null;
-			}
-		}, {
-			root: getPakkiScrollContainer(sentinelEl),
-		});
-
-		observer.observe(sentinelEl);
-		return () => {
-			isIntersectingRef.current = false;
-			observer.disconnect();
-			if (throttleTimerRef.current != null) {
-				window.clearTimeout(throttleTimerRef.current);
-				throttleTimerRef.current = null;
-			}
-		};
-	}, [entries.length, infiniteScrollEnabled, moreVisible, paginator.fetching, paginator.moreFetching, triggerThrottledLoadMore]);
-
 	const handlePullRefresh = useCallback(async () => {
 		setPullRefreshing(true);
 		try {
@@ -203,27 +120,6 @@ export function PakkiNotesTimeline({
 			setPullRefreshing(false);
 		}
 	}, []);
-
-	const renderMoreControl = () => {
-		if (!moreVisible || suspended) return null;
-		if (paginator.moreFetching) {
-			return h('div', { className: styles.timelineMoreWrap }, h(PakkiLoading));
-		}
-		return h('div', {
-			ref: sentinelRef,
-			className: styles.timelineMoreWrap,
-			'data-pakki-infinite-sentinel': 'true',
-		},
-		h(PakkiButton, {
-			primary: true,
-			rounded: true,
-			className: styles.timelineMoreButton,
-			onClick: () => {
-				void loadMore();
-			},
-		}, pakkiI18n.ts.loadMore),
-		);
-	};
 
 	const renderTimelineBody = () => {
 		if (suspended && (paginator.fetching || paginator.error || entries.length === 0)) return null;
@@ -289,10 +185,19 @@ export function PakkiNotesTimeline({
 			},
 		});
 
+		const moreControl = !suspended && h(PakkiLoadMoreSentinel, {
+			paginator,
+			newer: direction === 'up' ? paginator.order === 'newest' : paginator.order === 'oldest',
+			automatic: infiniteScrollEnabled,
+			throttled: true,
+			className: styles.timelineMoreWrap,
+			buttonClassName: styles.timelineMoreButton,
+		});
+
 		return h(Fragment, null,
-			direction === 'up' && renderMoreControl(),
+			direction === 'up' && moreControl,
 			virtualList,
-			direction === 'down' && renderMoreControl(),
+			direction === 'down' && moreControl,
 		);
 	};
 

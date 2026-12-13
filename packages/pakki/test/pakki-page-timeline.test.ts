@@ -7,7 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
-import { clearPakkiEntityStore, markPakkiNoteDeleted } from '../src/core/entity-store.js';
+import {
+	clearPakkiEntityStore, getPakkiNote, isPakkiNoteDeleted, markPakkiNoteDeleted,
+	subscribePakkiNote, subscribePakkiUser,
+} from '../src/core/entity-store.js';
+import { createPakkiApiRuntime } from '../src/runtime/api.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { matchPakkiReactRoute, parsePakkiRouteContext } from '../src/core/route-registry.js';
@@ -603,6 +607,50 @@ describe('PakkiTimelinePage component behavior', () => {
 		}
 	});
 
+	it('keeps deleted notes and pure renotes out of a late HTTP page without discarding quote text', async () => {
+		const stale = makeNote({ id: 'gone', text: 'Deleted before arrival' });
+		const quote = makeNote({ id: 'quote', text: 'Keep the comment', renoteId: stale.id, renote: stale });
+		const ordinary = makeNote({ id: 'regular', userId: 'u-regular', user: makeUserLite({ id: 'u-regular' }) });
+		const response = Promise.withResolvers<Response>();
+		vi.spyOn(window, 'fetch').mockImplementation(async input => String(input).endsWith('/notes/timeline')
+			? response.promise
+			: new Response('[]'));
+		setPakkiApiRuntime({
+			...createPakkiApiRuntime(),
+			connectChannel: makeChannelRegistry().connectChannel,
+			subscribeNote: () => () => {},
+		});
+		const onNote = vi.fn();
+		const onQuote = vi.fn();
+		const onUser = vi.fn();
+		const offNote = subscribePakkiNote(ordinary.id, onNote);
+		const offQuote = subscribePakkiNote(quote.id, onQuote);
+		const offUser = subscribePakkiUser(ordinary.userId, onUser);
+		try {
+			const { bridge } = makeTestBridge();
+			const el = mount(withProviders(createElement(PakkiTimelinePage), bridge));
+			await flushMicrotasks();
+			markPakkiNoteDeleted(stale.id);
+			response.resolve(new Response(JSON.stringify([
+				stale, { ...quote, id: 'pure', text: null }, quote, ordinary,
+			])));
+			await flushMicrotasks();
+			expect(isPakkiNoteDeleted(stale.id)).toBe(true);
+			expect(getPakkiNote(stale.id)).toBeUndefined();
+			expect(getPakkiNote(quote.id)?.renote).toBeNull();
+			expect(el.querySelector('[data-virtual-item="pure"]')).toBeNull();
+			expect(el.textContent).not.toContain(stale.text);
+			expect(el.textContent).toContain(quote.text);
+			expect(onNote).toHaveBeenCalledTimes(1);
+			expect(onQuote).toHaveBeenCalledTimes(1);
+			expect(onUser).toHaveBeenCalledTimes(1);
+		} finally {
+			offNote();
+			offQuote();
+			offUser();
+		}
+	});
+
 	it('warms independent tabs, restores their offsets and catches missed notes without remounting the first page', async () => {
 		const channels = makeChannelRegistry();
 		const request = vi.fn(async (ep: string, params: Record<string, unknown>) => {
@@ -902,6 +950,19 @@ describe('PakkiTimelinePage component behavior', () => {
 		const animate = vi.spyOn(window.HTMLElement.prototype, 'animate').mockImplementation(() => ({ cancel: vi.fn() } as unknown as Animation));
 		return { channels, container, scrollHost, hostBounds, animate, emitGlobalEvent, emitSnapshot };
 	}
+
+	it('ignores late stream and composer events after deletion without starting another entrance', async () => {
+		const { channels, container, animate, emitGlobalEvent } = await mountPostingTimeline();
+		const stale = makeNote({ id: 'gone', userId: 'me-1' });
+		act(() => {
+			markPakkiNoteDeleted(stale.id);
+			channels.latest()?.emit('note', stale);
+			emitGlobalEvent('notePosted', stale);
+		});
+		await flushMicrotasks();
+		expect(container.querySelector('[data-virtual-item="gone"]')).toBeNull();
+		expect(animate).not.toHaveBeenCalled();
+	});
 
 	it('reveals a local post once and only adds a highlight when the socket wins the race', async () => {
 		const { channels, container, animate, emitGlobalEvent } = await mountPostingTimeline();

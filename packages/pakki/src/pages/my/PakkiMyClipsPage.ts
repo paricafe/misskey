@@ -11,10 +11,9 @@ import { h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
-import { PakkiPaginationControl, PakkiResult, usePakkiPageMetadata, usePakkiPaginator } from '../shared/index.js';
+import { PakkiLoadMoreSentinel, PakkiPaginationControl, PakkiResult, usePakkiPageMetadata, usePakkiPaginator } from '../shared/index.js';
 import {
 	PakkiClipPreview,
-	PakkiMyLoadMoreSentinel,
 	openPakkiClipFormDialog,
 } from './my-helpers.js';
 import styles from './pakki-my.module.scss';
@@ -102,14 +101,7 @@ export function PakkiMyClipsPage({
 							clip,
 							noUserInfo: true,
 						})),
-						h(PakkiMyLoadMoreSentinel, {
-							canFetchMore: paginator.canFetchOlder,
-							fetching: paginator.fetching,
-							moreFetching: paginator.moreFetching,
-							onLoadMore: () => {
-								void paginator.fetchOlder();
-							},
-						}),
+						h(PakkiLoadMoreSentinel, { paginator, className: styles.loadMoreWrap }),
 					),
 	);
 

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { pakkiApi } from '../../core/api-client.js';
 import { ingestPakkiNotes, ingestPakkiUsers } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
@@ -23,7 +23,7 @@ import { PakkiFormSection, PakkiKeyValue } from '../../ui/PakkiFormPrimitives.js
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiTabDeck } from '../../ui/PakkiTabDeck.js';
 import { PakkiTabs } from '../../ui/PakkiTabs.js';
-import { getPakkiScrollContainer } from '../../ui/shared-gesture-state.js';
+import { PakkiLoadMoreSentinel } from '../shared/PakkiLoadMoreSentinel.js';
 import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
 import { acct as formatAcct } from '../shared/route-url.js';
@@ -139,63 +139,6 @@ function getApiErrorCode(err: unknown): { id: string | null; code: string | null
 export function isPakkiUserDeleted(user: Misskey.entities.UserDetailed | null | undefined): boolean {
 	if (!user) return false;
 	return 'isDeleted' in user && Boolean((user as { isDeleted?: boolean }).isDeleted);
-}
-
-export type PakkiLoadMoreSentinelProps = {
-	canFetchMore: boolean;
-	fetching: boolean;
-	moreFetching: boolean;
-	onLoadMore: () => void;
-};
-
-export function PakkiLoadMoreSentinel({
-	canFetchMore,
-	fetching,
-	moreFetching,
-	onLoadMore,
-}: PakkiLoadMoreSentinelProps) {
-	const sentinelRef = useRef<HTMLDivElement | null>(null);
-	const busyRef = useRef(fetching || moreFetching);
-	busyRef.current = fetching || moreFetching;
-	const onLoadMoreRef = useRef(onLoadMore);
-	onLoadMoreRef.current = onLoadMore;
-
-	useEffect(() => {
-		const el = sentinelRef.current;
-		if (!el || !canFetchMore || fetching || moreFetching) return undefined;
-		if (typeof window === 'undefined' || typeof window.IntersectionObserver !== 'function') {
-			return undefined;
-		}
-		const observer = new window.IntersectionObserver((entries) => {
-			if (entries.some((entry) => entry.isIntersecting) && !busyRef.current) {
-				onLoadMoreRef.current();
-			}
-		}, {
-			root: getPakkiScrollContainer(el),
-		});
-		observer.observe(el);
-		return () => {
-			observer.disconnect();
-		};
-	}, [canFetchMore, fetching, moreFetching]);
-
-	if (!canFetchMore) return null;
-
-	if (moreFetching) {
-		return h('div', { className: styles.moreSentinelWrap }, h(PakkiLoading));
-	}
-
-	return h('div', {
-		ref: sentinelRef,
-		className: styles.moreSentinelWrap,
-		'data-pakki-infinite-sentinel': 'true',
-	},
-	h(PakkiButton, {
-		primary: true,
-		rounded: true,
-		onClick: onLoadMore,
-	}, pakkiI18n.ts.loadMore),
-	);
 }
 
 export type PakkiUserNotesSubTab = 'featured' | 'notes' | 'all' | 'files';
@@ -380,12 +323,7 @@ function PakkiUserReactionsTab({ user }: { user: Misskey.entities.UserDetailed }
 					),
 					h(PakkiNote, { note: item.note }),
 					)),
-					h(PakkiLoadMoreSentinel, {
-						canFetchMore: pane?.active !== false && paginator.canFetchOlder,
-						fetching: paginator.fetching,
-						moreFetching: paginator.moreFetching,
-						onLoadMore: () => { void paginator.fetchOlder(); },
-					}),
+					pane?.active !== false && h(PakkiLoadMoreSentinel, { paginator, className: styles.moreSentinelWrap }),
 				),
 	);
 }
@@ -448,12 +386,7 @@ function PakkiUserClipsTab({ user }: { user: Misskey.entities.UserDetailed }) {
 						),
 						);
 					}),
-					h(PakkiLoadMoreSentinel, {
-						canFetchMore: pane?.active !== false && paginator.canFetchOlder,
-						fetching: paginator.fetching,
-						moreFetching: paginator.moreFetching,
-						onLoadMore: () => { void paginator.fetchOlder(); },
-					}),
+					pane?.active !== false && h(PakkiLoadMoreSentinel, { paginator, className: styles.moreSentinelWrap }),
 				),
 	);
 }

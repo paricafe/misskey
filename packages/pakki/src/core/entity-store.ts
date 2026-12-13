@@ -4,7 +4,7 @@
  */
 
 import { useSyncExternalStore } from 'react';
-import type * as Misskey from 'misskey-js';
+import * as Misskey from 'misskey-js';
 
 export const PAKKI_MAX_CACHED_NOTES = 2000;
 export const PAKKI_MAX_CACHED_USERS = 2000;
@@ -21,6 +21,7 @@ export type PakkiNoteUpdatedEvent =
 const notesById = new Map<string, Misskey.entities.Note>();
 const usersById = new Map<string, PakkiStoredUser>();
 const deletedNoteIds = new Set<string>();
+let ingestedNotes = new WeakSet<Misskey.entities.Note>();
 
 const noteListeners = new Map<string, Set<() => void>>();
 const userListeners = new Map<string, Set<() => void>>();
@@ -65,17 +66,63 @@ function ingestSingleUser(user: PakkiStoredUser | null | undefined): void {
 	notifyUser(user.id);
 }
 
-function ingestSingleNote(note: Misskey.entities.Note | null | undefined): Misskey.entities.Note | null {
-	if (!note?.id) return null;
+export function isMisskeyNoteEntity(value: unknown): value is Misskey.entities.Note {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+	const obj = value as Record<string, unknown>;
+	return typeof obj.id === 'string'
+		&& typeof obj.userId === 'string'
+		&& typeof obj.createdAt === 'string'
+		&& typeof obj.visibility === 'string'
+		&& obj.reactions != null
+		&& typeof obj.reactions === 'object'
+		&& !Array.isArray(obj.reactions)
+		&& typeof obj.repliesCount === 'number'
+		&& typeof obj.renoteCount === 'number';
+}
+
+export function isPakkiTimelineItemDeleted(item: Misskey.entities.Note, deleted = isPakkiNoteDeleted): boolean {
+	return deleted(item.id) || (Misskey.note.isPureRenote(item) && deleted(item.renoteId));
+}
+
+export function visiblePakkiNote(note: Misskey.entities.Note): Misskey.entities.Note | null {
+	if (!note?.id || typeof note.id !== 'string') return null;
+	if (deletedNoteIds.size === 0) return note;
+	if (isPakkiTimelineItemDeleted(note)) return null;
+	const reply = note.reply && visiblePakkiNote(note.reply);
+	const renote = note.renote && visiblePakkiNote(note.renote);
+	return reply === note.reply && renote === note.renote ? note : { ...note, reply, renote };
+}
+
+export function visiblePageItems<T extends { id: string }>(items: T[]): T[] {
+	if (deletedNoteIds.size === 0) return items;
+	const result: T[] = [];
+	for (const item of items) {
+		if (isMisskeyNoteEntity(item)) {
+			const note = visiblePakkiNote(item);
+			if (note) result.push(note === item ? item : { ...item, ...note });
+		} else if (item && typeof item === 'object' && 'note' in item && isMisskeyNoteEntity(item.note)) {
+			const note = visiblePakkiNote(item.note);
+			if (note) result.push(note === item.note ? item : { ...item, note });
+		} else {
+			result.push(item);
+		}
+	}
+	return result;
+}
+
+function ingestSingleNote(note: Misskey.entities.Note, visible = visiblePakkiNote(note)): void {
+	if (!visible) return;
+	// The HTTP runtime and a page fetcher may deliver the same immutable payload.
+	if (ingestedNotes.has(note) && notesById.has(note.id)) return;
+	ingestedNotes.add(note);
+	if (visible !== note) ingestedNotes.add(visible);
 	if (note.user) ingestSingleUser(note.user);
-	if (note.reply && !deletedNoteIds.has(note.reply.id)) ingestSingleNote(note.reply);
-	if (note.renote && !deletedNoteIds.has(note.renote.id)) ingestSingleNote(note.renote);
-	const merged = { ...notesById.get(note.id), ...note };
+	if (note.reply && visible.reply) ingestSingleNote(note.reply, visible.reply);
+	if (note.renote && visible.renote) ingestSingleNote(note.renote, visible.renote);
+	const merged = { ...notesById.get(note.id), ...visible };
 	touchMapEntry(notesById, note.id, merged);
-	deletedNoteIds.delete(note.id);
 	evictOldestUnpinned(notesById, PAKKI_MAX_CACHED_NOTES, noteListeners);
 	notifyNote(note.id);
-	return merged;
 }
 
 export function ingestPakkiUsers(users: readonly (PakkiStoredUser | null | undefined)[] | null | undefined): void {
@@ -88,7 +135,7 @@ export function ingestPakkiUsers(users: readonly (PakkiStoredUser | null | undef
 export function ingestPakkiNotes(notes: readonly (Misskey.entities.Note | null | undefined)[] | null | undefined): void {
 	if (!Array.isArray(notes)) return;
 	for (const note of notes) {
-		ingestSingleNote(note);
+		if (note?.id) ingestSingleNote(note);
 	}
 }
 
@@ -290,6 +337,7 @@ export function applyNoteUpdatedEvent(event: PakkiNoteUpdatedEvent, myUserId?: s
 
 export function clearPakkiEntityStore(): void {
 	notesById.clear();
+	ingestedNotes = new WeakSet();
 	usersById.clear();
 	deletedNoteIds.clear();
 }
