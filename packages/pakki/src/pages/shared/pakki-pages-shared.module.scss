@@ -122,7 +122,7 @@
 
 .timelinePagination {
 	position: relative;
-	overflow-anchor: auto;
+	overflow-anchor: none;
 }
 
 .timelineRoot {
@@ -157,10 +157,22 @@
 	}
 }
 
+// Retain the footer space when an empty final page removes the sentinel.
+.timelineTail {
+	display: grid;
+	min-height: 62px;
+	overflow-anchor: none;
+}
+
 .timelineMoreWrap {
 	display: flex;
 	justify-content: center;
-	padding: 12px 0;
+	align-items: center;
+	padding-block: 8px;
+
+	> [role='status'] {
+		padding: 0;
+	}
 }
 
 .timelineMoreButton {

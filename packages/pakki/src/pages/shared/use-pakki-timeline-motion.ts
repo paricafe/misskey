@@ -69,6 +69,7 @@ function reveal(root: HTMLElement, count: number, posted: boolean, running: Map<
 export function usePakkiTimelineMotion(entries: readonly { id: string }[], enabled: boolean, live: boolean, postedId?: string) {
 	const rootRef = useRef<HTMLDivElement>(null);
 	const previousHead = useRef<string | null | undefined>(undefined);
+	const previousPage = useRef(entries);
 	const lastAcknowledgement = useRef(postedId);
 	const running = useRef(new Map<Element, Animation>());
 	const removal = useRef<TimelineRemoval | null>(null);
@@ -78,6 +79,38 @@ export function usePakkiTimelineMotion(entries: readonly { id: string }[], enabl
 		if (!enabled || !root || window.document.hidden || !shouldAnimatePakki()) return;
 		removal.current = captureTimelineRemoval(root, id, removal.current, items);
 	}, [enabled]);
+
+	useLayoutEffect(() => {
+		const prev = previousPage.current;
+		previousPage.current = entries;
+		if (!enabled || !prev.length || entries.length <= prev.length || prev[0].id !== head ||
+			prev.at(-1)?.id !== entries[prev.length - 1].id || window.document.hidden || !shouldAnimatePakki()) return;
+
+		// Wait for the virtual window to commit, then reveal only the incoming cards near the fold.
+		let cancelled = false;
+		queueMicrotask(() => {
+			const root = rootRef.current;
+			if (!root || cancelled) return;
+			const ids = new Set(entries.slice(prev.length, prev.length + 3).map(entry => entry.id));
+			const edge = getPakkiScrollContainer(root)?.getBoundingClientRect().bottom ?? window.innerHeight;
+			let delay = 0;
+			for (const row of root.querySelectorAll<HTMLElement>('[data-virtual-list] > [data-virtual-item]')) {
+				if (!ids.has(row.dataset.virtualItem!) || row.getBoundingClientRect().top > edge + 260) continue;
+				const card = row.firstElementChild;
+				if (!card?.animate) continue;
+				const animation = card.animate([
+					{ opacity: .18, translate: '0 12px' },
+					{ opacity: 1, translate: '0 0' },
+				], { duration: 300, delay, easing, fill: 'backwards' });
+				delay += 36;
+				running.current.set(card, animation);
+				animation.onfinish = animation.oncancel = () => {
+					if (running.current.get(card) === animation) running.current.delete(card);
+				};
+			}
+		});
+		return () => { cancelled = true; };
+	}, [enabled, entries, head]);
 
 	useLayoutEffect(() => {
 		const motions = running.current;

@@ -689,6 +689,16 @@ describe('PakkiVirtualListLayout & PakkiVirtualList', () => {
 		});
 		expect(list.querySelector('[data-virtual-item="note-0"]')).toBeNull();
 		expect(list.querySelector('[data-virtual-item="note-3"] article')).toBe(note);
+		const spacer = list.firstElementChild;
+		expect(spacer?.getAttribute('aria-hidden')).toBe('true');
+		vi.spyOn(list, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -610, 390, 4000));
+		await act(async () => {
+			window.dispatchEvent(new window.Event('resize'));
+			await new Promise(resolve => window.requestAnimationFrame(resolve));
+		});
+		expect(list.firstElementChild).toBe(spacer);
+		expect(list.style.minHeight).toBe('4000px');
+		expect((spacer as HTMLElement).style.height).toBe('600px');
 	});
 
 	it('records exact scroll positions without rendering or re-observing unchanged rows', async () => {

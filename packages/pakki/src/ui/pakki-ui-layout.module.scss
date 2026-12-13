@@ -711,7 +711,7 @@
  * PakkiVirtualList (1:1 MkVirtualList)
  * ============================================================ */
 .virtualListRoot {
-	overflow-anchor: auto;
+	overflow-anchor: none;
 }
 
 .virtualListSpacer {
@@ -719,6 +719,7 @@
 }
 
 .virtualListItem {
+	overflow-anchor: none;
 	display: flow-root;
 	box-sizing: border-box;
 }

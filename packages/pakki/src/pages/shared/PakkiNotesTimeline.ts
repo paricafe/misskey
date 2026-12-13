@@ -184,10 +184,12 @@ export function PakkiNotesTimeline({
 		});
 
 		const moreControl = !suspended && h(PakkiLoadMoreSentinel, {
-			paginator,
+			paginator: direction === 'down' && paginator.order === 'newest' && paginator.fetchingOlder != null
+				? { ...paginator, moreFetching: paginator.fetchingOlder } : paginator,
 			newer: direction === 'up' ? paginator.order === 'newest' : paginator.order === 'oldest',
 			automatic: infiniteScrollEnabled,
 			throttled: true,
+			lead: 260,
 			className: styles.timelineMoreWrap,
 			buttonClassName: styles.timelineMoreButton,
 		});
@@ -195,7 +197,7 @@ export function PakkiNotesTimeline({
 		return h(Fragment, null,
 			direction === 'up' && moreControl,
 			virtualList,
-			direction === 'down' && moreControl,
+			direction === 'down' && !suspended && h('div', { className: styles.timelineTail }, moreControl),
 		);
 	};
 

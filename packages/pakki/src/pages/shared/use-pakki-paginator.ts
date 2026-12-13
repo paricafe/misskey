@@ -57,6 +57,7 @@ export type PakkiPaginatorHandle<T extends { id: string; createdAt?: string } = 
 	aheadQueueCount: number;
 	fetching: boolean;
 	moreFetching: boolean;
+	fetchingOlder?: boolean;
 	autoFetchOlderPaused?: boolean;
 	autoFetchNewerPaused?: boolean;
 	error: boolean;
@@ -251,14 +252,19 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	}, []);
 
 	const getNewestId = useCallback((): string | undefined => {
-		if (aheadQueueRef.current.length > 0) {
-			return aheadQueueRef.current.map((x) => x.id).sort().at(-1);
+		let newest: string | undefined;
+		for (const { id } of aheadQueueRef.current.length ? aheadQueueRef.current : itemsRef.current) {
+			if (newest == null || id > newest) newest = id;
 		}
-		return itemsRef.current.map((x) => x.id).sort().at(-1);
+		return newest;
 	}, []);
 
 	const getOldestId = useCallback((): string | undefined => {
-		return itemsRef.current.map((x) => x.id).sort().at(0);
+		let oldest: string | undefined;
+		for (const { id } of itemsRef.current) {
+			if (oldest == null || id < oldest) oldest = id;
+		}
+		return oldest;
 	}, []);
 
 	const trimItems = useCallback((nextItems: T[]): T[] => {
@@ -611,6 +617,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		aheadQueueItems,
 		fetching,
 		moreFetching: fetchingOlder || fetchingNewer,
+		fetchingOlder,
 		autoFetchOlderPaused,
 		autoFetchNewerPaused,
 		error,

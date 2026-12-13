@@ -21,10 +21,11 @@ type Props = {
 	buttonClassName?: string;
 	loadingClassName?: string;
 	mini?: boolean;
+	lead?: number;
 };
 
 export function PakkiLoadMoreSentinel({
-	paginator, newer = false, automatic = true, throttled = false, className, buttonClassName, loadingClassName, mini,
+	paginator, newer = false, automatic = true, throttled = false, className, buttonClassName, loadingClassName, mini, lead = 0,
 }: Props) {
 	const sentinel = useRef<HTMLDivElement>(null);
 	const lastTrigger = useRef<number | null>(null);
@@ -54,14 +55,14 @@ export function PakkiLoadMoreSentinel({
 			const delay = throttled && lastTrigger.current != null ? lastTrigger.current + 500 - Date.now() : 0;
 			if (delay > 0) timer = window.setTimeout(trigger, delay);
 			else trigger();
-		}, { root: getPakkiScrollContainer(el) });
+		}, { root: getPakkiScrollContainer(el), rootMargin: `${lead}px 0px` });
 		observer.observe(el);
 		return () => {
 			disposed = true;
 			window.clearTimeout(timer);
 			observer.disconnect();
 		};
-	}, [observe, loadMore, throttled, paginator.items.length]);
+	}, [observe, loadMore, throttled, paginator.items.length, lead]);
 
 	if (!canFetch) return null;
 	if (paginator.moreFetching) {
