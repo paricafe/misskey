@@ -45,19 +45,27 @@ const INITIAL_LIMIT = 20;
 const MORE_LIMIT = 30;
 const SCROLL_HEAD_THRESHOLD = 200;
 
+const ChatMessageRow = memo(({ previousCreatedAt, ...props }: PakkiChatMessageItemProps & { previousCreatedAt?: string }) => {
+	const sep = computeDateSeparatorPair(previousCreatedAt, props.message.createdAt);
+	return h('div', { className: styles.messageWrap },
+		sep && h(PakkiDateSeparator, { prevText: sep.prevText, nextText: sep.nextText }),
+		h(PakkiChatMessageItem, props),
+	);
+});
+
 const ChatMessageRows = memo(({
 	messages, highlightedMessageId, ...events
 }: Pick<PakkiChatMessageItemProps, 'onDeleted' | 'onReacted' | 'onUnreacted' | 'onNavigate'> & {
 	messages: PakkiUnifiedChatMessage[];
 	highlightedMessageId: string | null;
 }) => {
-	return messages.map((message, i) => {
-		const sep = i > 0 ? computeDateSeparatorPair(messages[i - 1]!.createdAt, message.createdAt) : null;
-		return h('div', { key: message.id, className: styles.messageWrap },
-			sep && h(PakkiDateSeparator, { prevText: sep.prevText, nextText: sep.nextText }),
-			h(PakkiChatMessageItem, { message, highlighted: highlightedMessageId === message.id, ...events }),
-		);
-	});
+	return messages.map((message, i) => h(ChatMessageRow, {
+		key: message.id,
+		previousCreatedAt: messages[i - 1]?.createdAt,
+		message,
+		highlighted: highlightedMessageId === message.id,
+		...events,
+	}));
 });
 
 function ChatSearchTab(props: {

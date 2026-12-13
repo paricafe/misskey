@@ -17,6 +17,8 @@ import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { matchPakkiReactRoute, parsePakkiRouteContext } from '../src/core/route-registry.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
+import * as notes from '../src/note/PakkiNoteBody.js';
+import * as threads from '../src/note/PakkiThreadCard.js';
 import { PakkiNoteProvider } from '../src/note/index.js';
 import { clearPakkiOverlaysForTest, PakkiOverlayHost } from '../src/overlays/PakkiOverlayHost.js';
 import { registerPakkiBatch3Routes } from '../src/pages/core-routes.js';
@@ -950,6 +952,40 @@ describe('PakkiTimelinePage component behavior', () => {
 		const animate = vi.spyOn(window.HTMLElement.prototype, 'animate').mockImplementation(() => ({ cancel: vi.fn() } as unknown as Animation));
 		return { channels, container, scrollHost, hostBounds, animate, emitGlobalEvent, emitSnapshot };
 	}
+
+	it('skips unchanged cards while queuing posts and still renders edits and date boundaries', async () => {
+		const renderNote = vi.spyOn(notes, 'PakkiNoteBody');
+		const renderThread = vi.spyOn(threads, 'PakkiThreadCard');
+		const { channels, container, scrollHost, emitGlobalEvent } = await mountPostingTimeline();
+		const original = makeNote({ id: 'original', text: 'Original text' });
+		const reply = makeNote({ id: 'reply', replyId: 'root', reply: makeNote({ id: 'root' }) });
+		const latest = makeNote({ id: 'latest', createdAt: '2026-03-17T10:00:00.000Z' });
+		act(() => {
+			for (const note of [reply, original, latest]) channels.latest()?.emit('note', note);
+		});
+		await flushMicrotasks();
+		expect(renderNote).toHaveBeenCalled();
+		expect(renderThread).toHaveBeenCalled();
+		renderNote.mockClear();
+		renderThread.mockClear();
+
+		scrollHost.scrollTop = 230;
+		act(() => channels.latest()?.emit('note', makeNote({ id: 'queued' })));
+		expect(container.querySelector('[data-pakki-timeline-queue]')?.textContent).toContain('(1)');
+		expect(renderNote).not.toHaveBeenCalled();
+		expect(renderThread).not.toHaveBeenCalled();
+
+		act(() => emitGlobalEvent('noteUpdated', { ...original, text: 'Edited text' }));
+		expect(container.textContent).toContain('Edited text');
+		expect(renderNote.mock.calls.map(([props]) => props.note.id)).toEqual(['original']);
+		expect(scrollHost.scrollTop).toBe(230);
+		const separator = () => container.querySelector('[data-pakki-date-separator]')?.closest('[data-virtual-item]')?.getAttribute('data-virtual-item');
+		expect(separator()).toBe('original');
+		act(() => emitGlobalEvent('noteDeleted', 'original'));
+		expect(separator()).toBe('reply');
+		act(() => emitGlobalEvent('noteUpdated', { ...reply, text: 'Edited reply' }));
+		expect(container.textContent).toContain('Edited reply');
+	});
 
 	it('ignores late stream and composer events after deletion without starting another entrance', async () => {
 		const { channels, container, animate, emitGlobalEvent } = await mountPostingTimeline();

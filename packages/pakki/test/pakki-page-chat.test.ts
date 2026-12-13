@@ -793,8 +793,36 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 		expect([calls(read), calls(write)]).toEqual([1, 1]);
 		expect(readChatDraft('me-1', `user:${peer.id}`)?.text).toBe('hello');
 		act(() => channels.find(c => c.channel === 'chatUser')?.emit('message', makeChatMessage({ id: 'new', text: 'Live update' })));
+		expect(renderRow.mock.calls.map(([props]) => props.message.id)).toEqual(['new']);
 		expect(el.textContent).toContain('Live update');
 		expect(input.value).toBe('hello');
+	});
+
+	it('updates only the reacted direct message and keeps the date boundary correct after deletion', async () => {
+		const peer = makeUserDetailed({ id: 'u-remote', host: 'remote.example' });
+		const messages = Array.from({ length: 20 }, (_, i) => makeDirectNote({
+			id: `dm-${i}`,
+			createdAt: new Date(Date.UTC(2026, 2, i === 19 ? 14 : 15, 10, 20 - i)).toISOString(),
+		}));
+		const { noteSubs } = makeApiRuntime(async endpoint => {
+			if (endpoint === 'users/show') return peer;
+			if (endpoint === 'notes/direct-messages') return messages;
+			return [];
+		});
+		const renderRow = vi.spyOn(messageItems, 'PakkiChatMessageItem');
+		const el = mount(withProviders(createElement(PakkiChatRoomPage, { userId: peer.id })));
+		await flushMicrotasks();
+		const row = el.querySelector('[data-pakki-chat-message="dm-10"]')!;
+		expect(el.querySelectorAll('[data-pakki-date-separator]')).toHaveLength(1);
+		for (const type of ['reacted', 'unreacted']) {
+			renderRow.mockClear();
+			act(() => noteSubs.get('dm-10')!(type, { userId: peer.id, reaction: '👍' }));
+			expect(renderRow.mock.calls.map(([props]) => props.message.id)).toEqual(['dm-10']);
+			expect(el.querySelector('[data-pakki-chat-message="dm-10"]')).toBe(row);
+			expect(row.querySelectorAll('[data-pakki-chat-reaction="👍"]')).toHaveLength(type === 'reacted' ? 1 : 0);
+		}
+		act(() => noteSubs.get('dm-19')!('deleted', {}));
+		expect(el.querySelectorAll('[data-pakki-date-separator]')).toHaveLength(0);
 	});
 
 	it('keeps composing Enter local and flushes unsent changes on pagehide or unmount', async () => {

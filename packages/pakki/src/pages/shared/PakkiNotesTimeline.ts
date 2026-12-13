@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Misskey from 'misskey-js';
 import { isPakkiTimelineItemDeleted, subscribePakkiNoteDeleted } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
@@ -44,6 +44,25 @@ export type PakkiNotesTimelineProps = {
 	groupThreads?: boolean;
 	className?: string;
 };
+
+const TimelineRow = memo(({ note, threadTree, previousCreatedAt, noGap }: Pick<PakkiTimelineEntry, 'note' | 'threadTree'> & {
+	previousCreatedAt?: string;
+	noGap: boolean;
+}) => {
+	const card = threadTree
+		? h(PakkiThreadCard, { tree: threadTree })
+		: h(PakkiNote, { note, withHardMute: true, className: styles.timelineNote });
+	const sep = computeDateSeparatorPair(previousCreatedAt, note.createdAt);
+	if (!sep) return card;
+
+	return h('div', {
+		className: noGap ? styles.timelineSepGroupNoGap : styles.timelineSepGroup,
+		'data-scroll-anchor': note.id,
+	},
+	h(PakkiDateSeparator, { prevText: sep.prevText, nextText: sep.nextText }),
+	card,
+	);
+});
 
 export function PakkiNotesTimeline({
 	paginator,
@@ -156,33 +175,12 @@ export function PakkiNotesTimeline({
 			reversed: direction === 'up',
 			gap: isPakkiUi && !noGap ? 12 : 0,
 			className: cx(styles.timelineRoot, noGap && styles.timelineRootNoGap),
-			renderItem: (entry, index) => {
-				const prevEntry = index > 0 ? entries[index - 1] : null;
-				const sep = prevEntry
-					? computeDateSeparatorPair(prevEntry.note.createdAt, entry.note.createdAt)
-					: null;
-
-				const card = entry.threadTree
-					? h(PakkiThreadCard, { tree: entry.threadTree })
-					: h(PakkiNote, {
-						note: entry.note,
-						withHardMute: true,
-						className: styles.timelineNote,
-					});
-
-				if (!sep) return card;
-
-				return h('div', {
-					className: cx(!noGap ? styles.timelineSepGroup : styles.timelineSepGroupNoGap),
-					'data-scroll-anchor': entry.id,
-				},
-				h(PakkiDateSeparator, {
-					prevText: sep.prevText,
-					nextText: sep.nextText,
-				}),
-				card,
-				);
-			},
+			renderItem: (entry, index) => h(TimelineRow, {
+				note: entry.note,
+				threadTree: entry.threadTree,
+				previousCreatedAt: entries[index - 1]?.note.createdAt,
+				noGap,
+			}),
 		});
 
 		const moreControl = !suspended && h(PakkiLoadMoreSentinel, {
