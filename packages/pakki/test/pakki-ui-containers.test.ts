@@ -546,30 +546,6 @@ describe('PakkiPullToRefresh, PakkiSwiper & PakkiPageWithHeader', () => {
 		expect(getPakkiHorizontalSwipeActive()).toBe(false);
 	});
 
-	it('allows swiping from a note hold control but leaves regular inputs alone', () => {
-		const onTabChange = vi.fn();
-		const container = mount(createElement(PakkiSwiper, {
-			tabs: [{ key: 'a', title: 'A' }, { key: 'b', title: 'B' }],
-			tab: 'a', onTabChange, onSwipeProgress: vi.fn(),
-		}, createElement('input', { type: 'checkbox' })));
-		const swiper = container.firstElementChild as HTMLElement;
-		Object.defineProperty(swiper, 'clientWidth', { value: 390 });
-		const input = swiper.querySelector('input')!;
-		const swipe = () => {
-			for (const [type, x] of [['touchstart', 270], ['touchmove', 180], ['touchend', 80]] as const) {
-				const ev = new window.Event(type, { bubbles: true });
-				const touches = [{ clientX: x, screenX: x, screenY: 200 }];
-				Object.assign(ev, { touches: type === 'touchend' ? [] : touches, changedTouches: touches });
-				act(() => { input.dispatchEvent(ev); });
-			}
-		};
-		swipe();
-		expect(onTabChange).not.toHaveBeenCalled();
-		input.setAttribute('data-pakki-hold-control', '');
-		swipe();
-		expect(onTabChange).toHaveBeenCalledExactlyOnceWith('b');
-	});
-
 	it('switches tabs on horizontal swipe while ignoring left-edge drags and scrolling PageWithHeader', () => {
 		installContainerI18n();
 		setPakkiMotionEnabledGetter(() => false);

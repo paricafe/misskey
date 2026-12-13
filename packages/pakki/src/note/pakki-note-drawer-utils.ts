@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { isPakkiHoldControl } from '../core/pakki-haptics.js';
 import {
 	PAKKI_SPRINGS,
 	acquirePakkiSelectionSuppression,
@@ -304,7 +303,6 @@ export function canTriggerPakkiNoteLongPress(
 ): boolean {
 	const el = resolveTargetElement(target);
 	if (!el || window.getSelection?.()?.toString().trim()) return false;
-	if (isPakkiHoldControl(el)) return true;
 	if (origin && origin.contains(el) && !el.closest('._selectable, [data-no-note-menu="true"], input, textarea, select, label, audio, video, [contenteditable]')) {
 		const rect = origin.getBoundingClientRect();
 		const edge = Math.min(clientX - rect.left, rect.right - clientX, clientY - rect.top, rect.bottom - clientY);
@@ -316,7 +314,7 @@ export function canTriggerPakkiNoteLongPress(
 export function canTriggerPakkiNoteContextMenu(target: EventTarget | null): boolean {
 	const selectionText = window.getSelection?.()?.toString() ?? '';
 	if (selectionText.length > 0) return false;
-	if (isPakkiNoteInteractiveTarget(target) && !isPakkiHoldControl(target)) return false;
+	if (isPakkiNoteInteractiveTarget(target)) return false;
 	return resolveTargetElement(target) != null;
 }
 
@@ -805,6 +803,7 @@ const SWALLOW_EVENTS = [
 
 export type PakkiClickSwallowerOptions = {
 	durationMs?: number;
+	releasePointerId?: number;
 	ignoreSelector?: string;
 	events?: readonly string[];
 };
@@ -819,7 +818,6 @@ export function installPakkiClickSwallower(
 	const ignoreSelector = optsInput.ignoreSelector;
 	const eventNames = optsInput.events ?? SWALLOW_EVENTS;
 
-	let cleaned = false;
 	const onSwallow = (ev: Event) => {
 		if (ignoreSelector) {
 			const targetEl = resolveTargetElement(ev.target);
@@ -832,23 +830,31 @@ export function installPakkiClickSwallower(
 		ev.stopImmediatePropagation?.();
 	};
 
-	const opts: AddEventListenerOptions = { capture: true, passive: false };
-	for (const type of eventNames) {
-		window.addEventListener(type, onSwallow, opts);
-	}
-
-	const timerId = window.setTimeout(() => {
-		cleanup();
-	}, Math.max(0, durationMs));
-
+	const controller = new AbortController();
+	const opts = { capture: true, passive: false, signal: controller.signal };
+	let timerId: number | undefined;
 	const cleanup = () => {
-		if (cleaned) return;
-		cleaned = true;
+		controller.abort();
 		window.clearTimeout(timerId);
-		for (const type of eventNames) {
-			window.removeEventListener(type, onSwallow, true);
-		}
 	};
+	const startTimer = () => {
+		if (timerId == null) timerId = window.setTimeout(cleanup, Math.max(0, durationMs));
+	};
+	const pointerId = optsInput.releasePointerId;
+	if (pointerId == null) {
+		startTimer();
+	} else {
+		// A long hold can outlast the entire click guard. Time it from release.
+		window.addEventListener('pointerup', ev => {
+			if (ev.pointerId === pointerId) startTimer();
+		}, opts);
+		window.addEventListener('pointercancel', ev => {
+			if (ev.pointerId === pointerId) cleanup();
+		}, opts);
+		window.addEventListener('pointerdown', cleanup, opts);
+		window.addEventListener('blur', cleanup, { signal: controller.signal });
+	}
+	for (const type of eventNames) window.addEventListener(type, onSwallow, opts);
 
 	return cleanup;
 }

@@ -140,10 +140,10 @@ const COPY_TABLE = {
 		en: 'Haptic feedback',
 	},
 	hapticFeedbackHint: {
-		zh: '在支持的设备上，切换底栏、长按、拖动换位、点赞或选择表情时会轻微震动。iPhone 的触感取决于系统和浏览器，部分操作可能没有震动。',
-		zhTw: '在支援的裝置上，切換底欄、長按、拖曳換位、按讚或選擇表情符號時會輕微震動。iPhone 的觸感取決於系統和瀏覽器，部分操作可能沒有震動。',
-		ja: '対応端末で下部タブの切り替え、長押し、並べ替え、いいね、絵文字の選択時に軽く振動します。iPhone では、システムやブラウザによっては一部の操作で振動しないことがあります。',
-		en: 'Feel a light tap when switching bottom tabs, pressing and holding, reordering, liking a post or picking an emoji. On iPhone, system settings and browser support determine which actions provide feedback.',
+		zh: '在支持的设备上，切换底栏、长按、拖动换位、点赞或选择表情时会轻微震动。iPhone 上轻点底栏切换页面可获得反馈，长按帖文时不震动。',
+		zhTw: '在支援的裝置上，切換底欄、長按、拖曳換位、按讚或選擇表情符號時會輕微震動。iPhone 上輕點底欄切換頁面可獲得回饋，長按貼文時不震動。',
+		ja: '対応端末で下部タブの切り替え、長押し、並べ替え、いいね、絵文字の選択時に軽く振動します。iPhone では下部タブをタップして切り替えると振動します。ノートの長押しでは振動しません。',
+		en: 'Feel a light tap when switching bottom tabs, pressing and holding, reordering, liking a post or picking an emoji. On iPhone, tapping a different bottom tab can give feedback. Holding a post opens the menu without vibration.',
 	},
 	pakkiFontSetting: {
 		zh: '字体设置',

@@ -568,100 +568,39 @@ describe('PakkiNote & PakkiNoteBody UI and interactions', () => {
 		expect(onReactFeedback).toHaveBeenCalledOnce();
 	});
 
-	it('signals a touch menu only on completing the hold, never on scroll, hint or desktop context menu', () => {
+	it.each([true, false])('opens the note menu on a completed hold with Vibration API support = %s', canVibrate => {
 		vi.useFakeTimers();
-		const bridge = makeBridge();
-		bridge.actions.triggerHaptic = vi.fn();
-		const onOpenNoteDrawer = vi.fn();
-		const el = mount(withProviders(createElement(PakkiNote, { note: makeNote({ id: 'hold-menu' }) }), {
-			bridge, noteCtx: { onOpenNoteDrawer },
-		}));
-		const article = el.querySelector('article')!;
-		article.parentElement!.getBoundingClientRect = () => new DOMRect(20, 120, 390, 150);
-		const touch = () => article.dispatchEvent(new window.PointerEvent('pointerdown', {
-			pointerType: 'touch', bubbles: true, pointerId: 1, isPrimary: true, clientX: 42, clientY: 130,
-		}));
-		act(() => {
-			article.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-			touch();
-			window.dispatchEvent(new Event('scroll'));
-			vi.advanceTimersByTime(400);
-			touch();
-			vi.advanceTimersByTime(379);
-		});
-		expect(onOpenNoteDrawer).toHaveBeenCalledOnce();
-		expect(bridge.actions.triggerHaptic).not.toHaveBeenCalled();
-		act(() => { vi.advanceTimersByTime(1); });
-		expect(onOpenNoteDrawer).toHaveBeenCalledTimes(2);
-		expect(bridge.actions.triggerHaptic).toHaveBeenCalledExactlyOnceWith('hold');
-	});
-
-	it.each(['click', 'pointercancel', 'touchcancel', 'no click', 'next touch', 'disabled'] as const)('isolates a confirmed native switch hold until %s', finish => {
-		vi.useFakeTimers();
-		const proto = window.HTMLInputElement.prototype;
-		const originalSwitch = Object.getOwnPropertyDescriptor(proto, 'switch');
-		const media = vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true } as MediaQueryList);
-		Object.defineProperty(proto, 'switch', { configurable: true, value: false });
-		vi.stubGlobal('navigator', { ...navigator, vibrate: undefined });
+		vi.stubGlobal('navigator', { vibrate: canVibrate ? vi.fn() : undefined });
 		try {
 			const bridge = makeBridge();
 			bridge.actions.triggerHaptic = vi.fn();
 			const onOpenNoteDrawer = vi.fn();
-			const el = mount(withProviders(createElement(PakkiNote, { note: makeNote({ id: 'native-hold' }) }), {
-				bridge, noteCtx: { onOpenNoteDrawer, enableHapticFeedback: finish !== 'disabled' },
+			const el = mount(withProviders(createElement(PakkiNote, { note: makeNote({ id: 'hold-menu' }) }), {
+				bridge, noteCtx: { onOpenNoteDrawer },
 			}));
 			const article = el.querySelector('article')!;
-			const input = article.querySelector<HTMLInputElement>('[data-pakki-hold-control]')!;
-			if (finish === 'disabled') {
-				expect(input).toBeNull();
-				return;
-			}
-			expect(input.tabIndex).toBe(-1);
-			expect(input.hasAttribute('switch')).toBe(false);
-			const pointer = (type: string, id = 7) => new window.PointerEvent(type, {
-				pointerType: 'touch', pointerId: id, isPrimary: true, bubbles: true, cancelable: true, clientX: 42, clientY: 130,
-			});
 			article.parentElement!.getBoundingClientRect = () => new DOMRect(20, 120, 390, 150);
+			expect(article.querySelector('input[type="checkbox"]')).toBeNull();
+			const touch = () => article.dispatchEvent(new window.PointerEvent('pointerdown', {
+				pointerType: 'touch', bubbles: true, pointerId: 1, isPrimary: true, clientX: 42, clientY: 130,
+			}));
 			act(() => {
-				input.dispatchEvent(pointer('pointerdown'));
-				vi.advanceTimersByTime(70);
-				input.dispatchEvent(pointer('pointerup'));
-				input.click();
-				input.dispatchEvent(pointer('pointerdown'));
+				article.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+				touch();
+				window.dispatchEvent(new Event('scroll'));
+				vi.advanceTimersByTime(400);
+				touch();
 				vi.advanceTimersByTime(379);
 			});
-			expect(input.checked).toBe(false);
-			expect(input.hasAttribute('switch')).toBe(false);
-			act(() => { vi.advanceTimersByTime(1); });
-			expect(article.querySelector('[switch]')).toBe(input);
 			expect(onOpenNoteDrawer).toHaveBeenCalledOnce();
-			expect(input.checked).toBe(false);
-			const changed = vi.fn();
-			input.addEventListener('change', changed);
-			if (finish === 'pointercancel' || finish === 'touchcancel') {
-				input.dispatchEvent(pointer(finish));
-			} else {
-				if (finish === 'no click') act(() => { vi.advanceTimersByTime(920); });
-				expect(input.dispatchEvent(pointer('pointerup'))).toBe(true);
-				expect(input.dispatchEvent(new Event('touchend', { bubbles: true, cancelable: true }))).toBe(true);
-				expect(changed).not.toHaveBeenCalled();
-				if (finish === 'click') {
-					input.click();
-					const residual = new window.MouseEvent('click', { bubbles: true, detail: 1, cancelable: true });
-					expect(article.dispatchEvent(residual)).toBe(false);
-				}
-				if (finish === 'no click') act(() => { vi.advanceTimersByTime(410); });
-				if (finish === 'next touch') window.dispatchEvent(pointer('pointerdown', 9));
-			}
-			expect(changed).toHaveBeenCalledTimes(finish === 'click' ? 1 : 0);
-			expect(input.hasAttribute('switch')).toBe(false);
-			expect(input.checked).toBe(false);
 			expect(bridge.actions.triggerHaptic).not.toHaveBeenCalled();
+			act(() => { vi.advanceTimersByTime(1); });
+			expect(onOpenNoteDrawer).toHaveBeenCalledTimes(2);
+			expect(article.querySelector('input[type="checkbox"]')).toBeNull();
+			if (canVibrate) expect(bridge.actions.triggerHaptic).toHaveBeenCalledExactlyOnceWith('hold');
+			else expect(bridge.actions.triggerHaptic).not.toHaveBeenCalled();
 		} finally {
-			if (originalSwitch) Object.defineProperty(proto, 'switch', originalSwitch);
-			else Reflect.deleteProperty(proto, 'switch');
 			vi.unstubAllGlobals();
-			media.mockRestore();
 		}
 	});
 
@@ -695,7 +634,14 @@ describe('PakkiNote & PakkiNoteBody UI and interactions', () => {
 				article.dispatchEvent(end);
 				article.dispatchEvent(pointer('pointerup'));
 			});
-			if (endType === 'pointerup' && !delay) expect(end.defaultPrevented).toBe(true);
+			if (endType === 'pointerup') {
+				expect(end.defaultPrevented).toBe(true);
+				const click = () => article.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+				expect(click()).toBe(false);
+				if (delay) window.dispatchEvent(pointer('pointerdown', 3));
+				else act(() => { vi.advanceTimersByTime(500); });
+				expect(click()).toBe(true);
+			}
 			expect(vi.mocked(bridge.actions.triggerHaptic).mock.calls).toEqual(endType === 'pointerup' ? [['hold']] : []);
 		} finally {
 			vi.unstubAllGlobals();

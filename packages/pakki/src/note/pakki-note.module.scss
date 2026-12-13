@@ -206,21 +206,6 @@
 	padding: 28px 32px;
 }
 
-.hasHoldControl {
-	isolation: isolate;
-}
-
-.holdControl {
-	position: absolute;
-	inset: 0;
-	z-index: -1;
-	width: 100%;
-	height: 100%;
-	margin: 0;
-	opacity: 0;
-	-webkit-touch-callout: none;
-}
-
 .colorBar {
 	position: absolute;
 	top: 8px;

@@ -22,62 +22,11 @@ export function supportsPakkiSwitchHaptics(): boolean {
 		&& window.matchMedia('(pointer: coarse)').matches;
 }
 
-export function isPakkiHoldControl(target: EventTarget | null): target is HTMLInputElement {
-	return target instanceof HTMLInputElement && target.hasAttribute('data-pakki-hold-control');
-}
-
-// iOS routes touchend to the original touch target. Enable the switch only
-// after the hold succeeds, so taps and cancelled scrolls never toggle it.
-function armHoldSwitch({ target, pointerId }: PointerEvent): (() => void) | null {
-	if (!isPakkiHoldControl(target) || !target.isConnected) return null;
-	const controller = new AbortController();
-	const options = { capture: true, signal: controller.signal };
-	let timer = 0;
-	const disarm = () => {
-		target.removeAttribute('switch');
-		target.checked = false;
-	};
-	const stop = () => {
-		controller.abort();
-		window.clearTimeout(timer);
-		disarm();
-	};
-	const release = (ev: Event) => {
-		if (ev instanceof PointerEvent ? ev.pointerId !== pointerId : ev.target !== target) return;
-		// Keep the menu's residual click blocker from cancelling the switch.
-		ev.stopImmediatePropagation();
-		if (!timer) timer = window.setTimeout(stop, 400);
-	};
-	const isolateClick = (ev: MouseEvent) => {
-		if (!timer) return;
-		if (ev.type !== 'click' || ev.target !== target) {
-			if (ev.detail === 0) return;
-			ev.preventDefault();
-		}
-		ev.stopImmediatePropagation();
-	};
-	target.setAttribute('switch', '');
-	window.addEventListener('pointerup', release, options);
-	window.addEventListener('pointercancel', ev => {
-		if (ev.pointerId === pointerId) stop();
-	}, options);
-	window.addEventListener('pointerdown', stop, options);
-	window.addEventListener('blur', stop, { signal: controller.signal });
-	// WebKit handles touchcancel through the same switch path as touchend.
-	window.addEventListener('touchcancel', stop, options);
-	window.addEventListener('touchend', release, options);
-	window.addEventListener('mousedown', isolateClick, options);
-	window.addEventListener('click', isolateClick, options);
-	target.addEventListener('change', disarm, { signal: controller.signal });
-	return stop;
-}
-
 // A first touch activates the Vibration API on release. Listen before the
 // context menu swallows the pointerup, independently of its click timeout.
-export function triggerPakkiHold(event: PointerEvent, trigger?: (kind: PakkiHaptic) => void, enabled = true): (() => void) | null {
-	if (event.pointerType !== 'touch' || !trigger || !enabled || window.document.hidden) return null;
-	if (supportsPakkiSwitchHaptics()) return armHoldSwitch(event);
-	if (typeof navigator.vibrate !== 'function' || navigator.userActivation?.hasBeenActive !== false) {
+export function triggerPakkiHold(event: PointerEvent, trigger?: (kind: PakkiHaptic) => void): (() => void) | null {
+	if (event.pointerType !== 'touch' || !trigger || window.document.hidden || typeof navigator.vibrate !== 'function') return null;
+	if (navigator.userActivation?.hasBeenActive !== false) {
 		trigger('hold');
 		return null;
 	}

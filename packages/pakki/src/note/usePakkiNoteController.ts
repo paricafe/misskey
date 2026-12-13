@@ -9,7 +9,7 @@ import { notePage } from '@@/js/note.js';
 import { pakkiApi, subscribePakkiNote } from '../core/api-client.js';
 import { markPakkiNoteDeleted, patchPakkiNote } from '../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
-import { isPakkiTouchClick, supportsPakkiSwitchHaptics, triggerPakkiHold } from '../core/pakki-haptics.js';
+import { isPakkiTouchClick, triggerPakkiHold } from '../core/pakki-haptics.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { parseMfmCached } from '../mfm/mfm-context.js';
 import { pakkiAlert, pakkiConfirm, pakkiPopupMenu, pakkiToast } from '../overlays/PakkiOverlayHost.js';
@@ -99,9 +99,6 @@ export function usePakkiNoteController({
 	const noteCtx = usePakkiNoteContext();
 
 	const isPakkiUi = snapshot ? snapshot.uiMode === 'pakki' : true;
-	const hapticsEnabled = noteCtx?.enableHapticFeedback ?? true;
-	const nativeHold = useMemo(() => isPakkiUi && !mock && !isFloatingDrawerCard && hapticsEnabled && supportsPakkiSwitchHaptics(),
-		[isPakkiUi, mock, isFloatingDrawerCard, hapticsEnabled]);
 	const me = noteCtx?.currentUser ?? null;
 
 	const rawNote = note;
@@ -1005,7 +1002,6 @@ export function usePakkiNoteController({
 
 		let hintTimer: number | null = null;
 		let triggerTimer: number | null = null;
-		let contextBlockTimer: number | null = null;
 		let activePointerId: number | null = null;
 		let startX = 0;
 		let startY = 0;
@@ -1043,13 +1039,8 @@ export function usePakkiNoteController({
 		const clearContextBlocker = () => {
 			blockTouchContextMenu = false;
 			window.removeEventListener('contextmenu', onWindowTouchContextBlock, true);
-			window.removeEventListener('pointerdown', clearContextBlocker, true);
 			releaseResidualEvents?.();
 			releaseResidualEvents = null;
-			if (contextBlockTimer != null) {
-				window.clearTimeout(contextBlockTimer);
-				contextBlockTimer = null;
-			}
 		};
 
 		const beginPendingSuppression = () => {
@@ -1082,13 +1073,10 @@ export function usePakkiNoteController({
 				clearPakkiWindowSelection();
 				delete targetEl.dataset.pakkiPressHolding;
 				clearContextBlocker();
-				blockTouchContextMenu = true;
-				window.addEventListener('contextmenu', onWindowTouchContextBlock, true);
-				window.addEventListener('pointerdown', clearContextBlocker, { capture: true, once: true, passive: true });
-				contextBlockTimer = window.setTimeout(clearContextBlocker, 650);
 				releaseHoldFeedback?.();
-				releaseHoldFeedback = triggerPakkiHold(ev, bridge?.actions.triggerHaptic, hapticsEnabled);
+				releaseHoldFeedback = triggerPakkiHold(ev, bridge?.actions.triggerHaptic);
 				releaseResidualEvents = installPakkiClickSwallower({
+					releasePointerId: ev.pointerId,
 					durationMs: 500,
 					ignoreSelector: '[data-pakki-drawer-panel="true"]',
 					events: ['pointerup', 'mouseup', 'touchend', 'selectstart', 'click', 'contextmenu'],
@@ -1164,7 +1152,7 @@ export function usePakkiNoteController({
 			targetEl.removeEventListener('contextmenu', onContextMenuTarget);
 			window.removeEventListener('scroll', onScrollCancel, true);
 		};
-	}, [bridge, embeddedInThread, isFloatingDrawerCard, isPakkiUi, mock, openPakkiNoteDrawer, hapticsEnabled]);
+	}, [bridge, embeddedInThread, isFloatingDrawerCard, isPakkiUi, mock, openPakkiNoteDrawer]);
 
 	const handleNoteClickToOpen = useCallback((ev: ReactMouseEvent<HTMLDivElement>) => {
 		if (mock || !noteCtx?.noteClickToOpen) return;
@@ -1241,7 +1229,6 @@ export function usePakkiNoteController({
 	return {
 		noteCtx,
 		isPakkiUi,
-		nativeHold,
 		rawNote,
 		isRenote,
 		appearNote,
