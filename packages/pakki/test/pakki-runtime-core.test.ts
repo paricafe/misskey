@@ -79,6 +79,46 @@ describe('pakki runtime foundations', () => {
 		expect(profile.preferences.collapseRenotes[0][1]).toBe(true);
 	});
 
+	it('starts with independent palettes and migrates copied themes only once without losing Pakki choices', () => {
+		const storage = window.localStorage;
+		const original = storage.getItem('preferences');
+		const pakki = storage.getItem('preferences:pakki');
+		const light = { id: 'original-light', name: 'Light', author: 'test', base: 'light' as const, props: { bg: '#eee' } };
+		const dark = { id: 'original-dark', name: 'Dark', author: 'test', base: 'dark' as const, props: { bg: '#222' } };
+		const custom = { ...dark, props: { bg: '#111' } };
+		const preferences = {
+			lightTheme: [[{}, light, {}]],
+			darkTheme: [[{}, dark, {}]],
+			themes: [[{}, [light, dark], {}]],
+		};
+		const base = JSON.stringify({ id: 'original', preferences });
+		try {
+			storage.setItem('preferences', base);
+			storage.removeItem('preferences:pakki');
+			reloadPreferencesFromStorage();
+			expect(getPref('lightTheme')).toBeNull();
+			expect(getPref('darkTheme')).toBeNull();
+			expect(getPref('themes')).toEqual([light, dark]);
+
+			storage.setItem('preferences:pakki', JSON.stringify({
+				id: 'existing', preferences: { ...preferences, darkTheme: [[{}, custom, {}]] },
+			}));
+			reloadPreferencesFromStorage();
+			expect(getPref('lightTheme')).toBeNull();
+			expect(getPref('darkTheme')).toEqual(custom);
+			commitPref('lightTheme', light);
+			reloadPreferencesFromStorage();
+			expect(getPref('lightTheme')).toEqual(light);
+			expect(storage.getItem('preferences')).toBe(base);
+		} finally {
+			if (original == null) storage.removeItem('preferences');
+			else storage.setItem('preferences', original);
+			if (pakki == null) storage.removeItem('preferences:pakki');
+			else storage.setItem('preferences:pakki', pakki);
+			reloadPreferencesFromStorage();
+		}
+	});
+
 	it('updates normalized notes without touching unrelated note listeners', () => {
 		const noteA = {
 			id: 'n1',
@@ -922,7 +962,7 @@ describe('Pakki theme base merge, persistence, CSS var cleanup and contrast sele
 		const fs = await import('node:fs');
 		const path = await import('node:path');
 		const { commitPref, setStoreVal } = await import('@/runtime/preferences.js');
-		const { applyCustomSavedTheme, applyPakkiDocumentState } = await import('@/runtime/theme.js');
+		const { applyCustomSavedTheme, applyPakkiDocumentState, setPreviewTheme } = await import('@/runtime/theme.js');
 
 		const prevDark = getPref('darkTheme' as never);
 		const prevLight = getPref('lightTheme' as never);
@@ -940,12 +980,19 @@ describe('Pakki theme base merge, persistence, CSS var cleanup and contrast sele
 			applyPakkiDocumentState({ isTimelineRoute: false });
 			expect(window.document.documentElement.style.getPropertyValue('--MI_THEME-accent')).toBe('rgb(255, 85, 0)');
 			expect(window.document.body.dataset.pakkiCustomTheme).toBe('true');
+			const boot = window.localStorage.getItem('pakkiBootTheme');
+			expect(JSON.parse(boot!)).toMatchObject({ accent: '#ff5500', colorScheme: 'dark' });
+			setPreviewTheme(getPakkiTheme(false, 'low'));
+			expect(window.localStorage.getItem('pakkiBootTheme')).toBe(boot);
+			setPreviewTheme(null);
 
 			// Switching back to built-in Pakki theme restores built-in tokens and clears custom flag
 			commitPref('darkTheme', getPakkiTheme(true, 'high'));
 			applyPakkiDocumentState({ isTimelineRoute: false });
 			expect(window.document.body.dataset.pakkiCustomTheme).toBe('false');
+			expect(JSON.parse(window.localStorage.getItem('pakkiBootTheme')!).accent).toBe(getPakkiTheme(true, getPref('pakkiContrast')).props.accent);
 		} finally {
+			setPreviewTheme(null);
 			commitPref('darkTheme', prevDark as never);
 			commitPref('lightTheme', prevLight as never);
 			setStoreVal('darkMode', prevDarkMode);

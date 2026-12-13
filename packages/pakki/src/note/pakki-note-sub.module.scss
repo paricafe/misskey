@@ -3,8 +3,15 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+.simpleRoot,
+.subMain {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: center;
+	row-gap: 6px;
+}
+
 .simpleRoot {
-	display: flex;
 	margin: 0;
 	padding: 0;
 	font-size: 0.95em;
@@ -18,20 +25,12 @@
 	height: 34px;
 	border-radius: var(--pakki-radius-avatar);
 	corner-shape: var(--pakki-corner);
-
-	&.useSticky {
-		position: sticky !important;
-		top: calc(16px + var(--MI-stickyTop, 0px));
-	}
 }
 
-.simpleMain {
-	flex: 1;
+.simpleMain,
+.subBody {
+	grid-column: 1 / -1;
 	min-width: 0;
-}
-
-.simpleHeader {
-	margin-bottom: 2px;
 }
 
 .simpleCw {
@@ -110,10 +109,6 @@
 	}
 }
 
-.subMain {
-	display: flex;
-}
-
 .colorBar {
 	position: absolute;
 	top: 8px;
@@ -136,15 +131,6 @@
 	height: 38px;
 	border-radius: var(--pakki-radius-avatar);
 	corner-shape: var(--pakki-corner);
-}
-
-.subBody {
-	flex: 1;
-	min-width: 0;
-}
-
-.subHeader {
-	margin-bottom: 2px;
 }
 
 .subCw {
@@ -224,7 +210,6 @@
 	.subText {
 		font-size: calc(1rem + 0.5px);
 		line-height: 1.65;
-		margin-top: 4px;
 	}
 
 	.avatarCol {
@@ -257,8 +242,16 @@
 		opacity: 0;
 	}
 
-	.bodyWithThread {
-		padding-bottom: 14px;
+	.connected {
+		> .avatarCol {
+			grid-row: 1 / 3;
+			align-self: stretch;
+		}
+
+		> .subBody {
+			grid-column: 2;
+			padding-bottom: 14px;
+		}
 	}
 
 	.repliesWrap {

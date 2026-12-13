@@ -424,6 +424,7 @@ describe('Pakki Batch 4 Route Registration', () => {
 		container = null;
 		resetPakkiApiRuntime();
 		setPakkiI18n(savedI18n);
+		vi.restoreAllMocks();
 	});
 
 	it('matches Batch 4 user and settings routes accurately, skips 3-segment Vue pages, and cleans up on dispose', () => {
@@ -470,6 +471,79 @@ describe('Pakki Batch 4 Route Registration', () => {
 		expect(isPakkiReactRoute('/@alice')).toBe(false);
 		expect(isPakkiReactRoute('/@alice/following')).toBe(false);
 		expect(isPakkiReactRoute('/settings/profile')).toBe(false);
+	});
+
+	it('keeps the settings rail, header and search index mounted across desktop subpages', async () => {
+		vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 920, 800));
+		const { bridge, setPath } = createBridge(createSnapshot({ fullPath: '/settings', isTimelineRoute: false }));
+		disposeRoutes = registerPakkiBatch4Routes({ onNavigate: bridge.actions.navigate });
+		const settings = createMockSettingsBridge();
+		const loadIndex = vi.spyOn(settings, 'loadSettingsSearchIndex').mockResolvedValue([
+			{ id: 'pari', path: '/settings/theme', label: 'Appearance', keywords: [] },
+		]);
+		root = createRoot(container!);
+		await act(async () => {
+			root!.render(createElement(PakkiSettingsProvider, { value: settings }, createElement(PakkiApp, { bridge })));
+		});
+		await flushUi();
+		const shell = container!.querySelector('[data-pakki-settings]')!;
+		const menu = shell.querySelector('nav');
+		const search = shell.querySelector<HTMLInputElement>('input[type="search"]')!;
+		const header = shell.querySelector('[data-pakki-settings-header]');
+		expect(search).not.toBeNull();
+		expect(menu?.querySelector('a[aria-current="page"]')?.getAttribute('href')).toBe('/settings/profile');
+		const measure = vi.spyOn(shell, 'appendChild');
+		act(() => setPath('/settings/theme'));
+		const appearance = shell.querySelector('[data-pakki-page="appearance"]');
+		expect(appearance).not.toBeNull();
+		act(() => setPath('/settings/theme#pari'));
+		expect(shell.querySelector('[data-pakki-page="appearance"]')).toBe(appearance);
+		act(() => setPath('/settings/preferences'));
+		expect(shell.querySelector('[data-pakki-page="preferences"]')).not.toBeNull();
+		expect(shell.querySelector('nav')).toBe(menu);
+		expect(shell.querySelector('input[type="search"]')).toBe(search);
+		expect(shell.querySelector('[data-pakki-settings-header]')).toBe(header);
+		expect(menu?.querySelector('a[aria-current="page"]')?.getAttribute('href')).toBe('/settings/preferences');
+		act(() => {
+			Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'Appearance');
+			search.dispatchEvent(new Event('input', { bubbles: true }));
+		});
+		act(() => shell.querySelector<HTMLAnchorElement>('a[role="option"]')!.click());
+		const highlighted = '[data-in-app-search-marker-id="pari"][data-pakki-search-highlighted]';
+		expect(shell.querySelector(highlighted)).not.toBeNull();
+		act(() => setPath('/settings/preferences'));
+		act(() => setPath('/settings/theme'));
+		expect(shell.querySelector(highlighted)).toBeNull();
+		expect(loadIndex).toHaveBeenCalledTimes(1);
+		expect(measure).not.toHaveBeenCalled();
+	});
+
+	it.each([true, false])('keeps mobile settings mounted on entry and return with animation=%s', async (animation) => {
+		const { bridge } = createBridge(createSnapshot({ fullPath: '/settings', isTimelineRoute: false, viewport: 'mobile', animation }));
+		disposeRoutes = registerPakkiBatch4Routes({ onNavigate: bridge.actions.navigate });
+		const settings = createMockSettingsBridge();
+		const loadIndex = vi.spyOn(settings, 'loadSettingsSearchIndex');
+		root = createRoot(container!);
+		await act(async () => {
+			root!.render(createElement(PakkiSettingsProvider, { value: settings }, createElement(PakkiApp, { bridge })));
+		});
+		await flushUi();
+		const shell = container!.querySelector('[data-pakki-settings]')!;
+		const cancel = vi.fn();
+		const animate = vi.fn((_frames: Keyframe[]) => ({ cancel }));
+		Object.assign(shell, { animate });
+		act(() => shell.querySelector<HTMLAnchorElement>('a[href="/settings/preferences"]')!.click());
+		expect(shell.querySelector('[data-pakki-page="preferences"]')).not.toBeNull();
+		act(() => shell.querySelector<HTMLAnchorElement>('[data-pakki-settings-back]')!.click());
+		expect(shell.querySelector('[data-pakki-settings-nav-grid]')).not.toBeNull();
+		expect(loadIndex).toHaveBeenCalledTimes(1);
+		expect(animate).toHaveBeenCalledTimes(animation ? 2 : 0);
+		expect(cancel).toHaveBeenCalledTimes(animation ? 1 : 0);
+		if (animation) {
+			const offsets = animate.mock.calls.map(([frames]) => parseFloat(String(frames[0].translate)));
+			expect(offsets[0]).toBeGreaterThan(0);
+			expect(offsets[1]).toBe(-offsets[0]);
+		}
 	});
 
 	it('mounts Batch 4 routes in PakkiApp and redirects Pakki-removed settings subpaths', async () => {

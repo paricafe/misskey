@@ -166,7 +166,7 @@ export function PakkiNoteSub({
 		'data-pakki-thread-parent': dataPakkiThreadParent,
 		'data-pakki-thread-middle-note': dataPakkiThreadMiddleNote,
 	},
-	h('div', { className: styles.subMain, 'data-pakki-profile-source': '', 'data-pakki-profile-note': note.id },
+	h('div', { className: cx(styles.subMain, showThreadLine && styles.connected), 'data-pakki-profile-source': '', 'data-pakki-profile-note': note.id },
 		note.channel && h('div', {
 			className: styles.colorBar,
 			style: { background: note.channel.color },
@@ -188,8 +188,8 @@ export function PakkiNoteSub({
 				style: threadLineStyle,
 			}),
 		),
-		h('div', { className: cx(styles.subBody, showThreadLine && styles.bodyWithThread) },
-			h(PakkiNoteHeader, { className: styles.subHeader, note, mini: true, mock }),
+		h(PakkiNoteHeader, { note, mini: true, mock }),
+		h('div', { className: styles.subBody },
 			h('div', null,
 				note.cw != null && h('p', { className: styles.subCw },
 					note.cw !== '' && h(PakkiMfm, {

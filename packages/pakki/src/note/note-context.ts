@@ -82,7 +82,6 @@ export type PakkiNoteContextValue = {
 	mediaListLayout?: 'default' | '16_9' | '1_1' | '2_3';
 	showMediaListByGridInWideArea?: boolean;
 	collapseFiles?: boolean;
-	useStickyIcons?: boolean;
 	noteClickToOpen?: boolean;
 	showDetailTimeWhenHover?: boolean;
 	showReactions?: boolean;

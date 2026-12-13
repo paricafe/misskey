@@ -61,11 +61,24 @@ function getCurrentAccountId(): string | null {
 
 function readProfile(): PakkiPreferencesProfile {
 	const pakkiRaw = pakkiStorage.getItemAsJson<PakkiPreferencesProfile>('preferences:pakki');
-	if (pakkiRaw && pakkiRaw.preferences) {
+	if (pakkiRaw?.preferences && pakkiRaw.independentThemes) return pakkiRaw;
+	const baseRaw = pakkiStorage.getItemAsJson<PakkiPreferencesProfile>('preferences');
+	if (pakkiRaw?.preferences) {
+		// Legacy profiles copied the active themes along with the theme library.
+		for (const key of ['lightTheme', 'darkTheme']) {
+			const original = baseRaw?.preferences?.[key];
+			const saved = pakkiRaw.preferences[key];
+			if (!Array.isArray(original) || !Array.isArray(saved)) continue;
+			const inherited = new Set(original.map(record => JSON.stringify(record)));
+			for (const record of saved) {
+				if (Array.isArray(record) && inherited.has(JSON.stringify(record))) record[1] = null;
+			}
+		}
+		pakkiRaw.independentThemes = true;
+		if (!isSigningOut()) pakkiStorage.setItemAsJson('preferences:pakki', pakkiRaw);
 		return pakkiRaw;
 	}
-	const baseRaw = pakkiStorage.getItemAsJson<PakkiPreferencesProfile>('preferences') ?? null;
-	const created = createPakkiProfileFromExisting(baseRaw);
+	const created = createPakkiProfileFromExisting(baseRaw ?? null);
 	// The default UI persists false even for untouched haptics. Only seed a new Pakki profile without it.
 	delete created.preferences['experimental.enableHapticFeedback'];
 	if (!isSigningOut()) {
@@ -811,6 +824,7 @@ export function importPakkiPreferencesProfile(incoming: PakkiPreferencesProfile,
 		type: 'main',
 		modifiedAt: Date.now(),
 		name: typeof incoming.name === 'string' ? incoming.name : cachedProfile.name,
+		independentThemes: true,
 		preferences: incoming.preferences && typeof incoming.preferences === 'object' ? structuredClone(incoming.preferences) : {},
 	});
 	stripLocalSyncState(normalized);

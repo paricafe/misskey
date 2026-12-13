@@ -41,7 +41,6 @@ function liftProfilePart(el: HTMLElement, rect: DOMRect) {
 	const style = getComputedStyle(el);
 	copy.inert = true;
 	copy.setAttribute('aria-hidden', 'true');
-	// Sticky post avatars set position with !important.
 	copy.style.setProperty('position', 'fixed', 'important');
 	Object.assign(copy.style, {
 		inset: 'auto', margin: '0', pointerEvents: 'none',

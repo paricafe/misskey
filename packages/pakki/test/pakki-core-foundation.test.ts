@@ -370,6 +370,7 @@ describe('pakki-locks', () => {
 			{ id: 'statusbar', keywords: ['completely', 'unrelated'] },
 			{ id: 'pref-root', path: '/settings/preferences', keywords: ['preferences'] },
 			{ id: 'pref-square', parentId: 'pref-root', prefKey: 'squareAvatars', keywords: ['changed', 'keywords'] },
+			{ id: 'pref-sticky', parentId: 'pref-root', prefKey: 'useStickyIcons', keywords: ['sticky'] },
 			{ id: 'general', path: '/settings/general', keywords: ['general'] },
 		]);
 		expect(filtered.map((item) => item.id)).toEqual(['pref-root', 'general']);

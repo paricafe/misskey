@@ -6,6 +6,7 @@
 import {
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -13,6 +14,7 @@ import {
 import { createPortal } from 'react-dom';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../../core/host-context.js';
 import { filterSettingsSearchIndexForPakki } from '../../../core/pakki-locks.js';
+import { shouldAnimatePakki } from '../../../core/pakki-motion.js';
 import { pakkiI18n } from '../../../core/runtime.js';
 import {
 	useOptionalPakkiSettingsBridge,
@@ -89,19 +91,20 @@ export function PakkiSettingsShell({
 		true,
 	);
 
-	const [storagePersisted, setStoragePersisted] = useState(false);
+	const [storagePersisted, setStoragePersisted] = useState<boolean | null>(null);
 	const [searchIndex, setSearchIndex] = useState<readonly PakkiSettingsSearchIndexItem[]>([]);
 	const [searchQuery, setSearchQuery] = useState('');
 	const [searchSelectedIndex, setSearchSelectedIndex] = useState<number | null>(null);
 	const [iconSearchOpen, setIconSearchOpen] = useState(false);
 	const [popoverPos, setPopoverPos] = useState({ left: 72, top: 16 });
-	const [manualMarker, setManualMarker] = useState<{ pathname: string; id: string } | null>(null);
 
 	const rootElRef = useRef<HTMLDivElement | null>(null);
+	const contentRef = useRef<HTMLDivElement | null>(null);
 	const iconSearchBtnRef = useRef<HTMLButtonElement | null>(null);
 	const iconSearchPopoverRef = useRef<HTMLDivElement | null>(null);
 
 	const { pathname, hashId } = useMemo(() => parseActivePath(activePath), [activePath]);
+	const previousPath = useRef(pathname);
 	const isSettingsRoot = pathname === '/settings' || pathname === '';
 
 	useEffect(() => {
@@ -150,29 +153,29 @@ export function PakkiSettingsShell({
 		{
 			id: 'personal',
 			items: [
-				{ id: 'profile', icon: 'ti ti-user', text: pakkiI18n.ts.profile, to: '/settings/profile', active: isNavItemActive('/settings/profile', pathname) },
-				{ id: 'privacy', icon: 'ti ti-lock-open', text: pakkiI18n.ts.privacy, to: '/settings/privacy', active: isNavItemActive('/settings/privacy', pathname) },
-				{ id: 'notifications', icon: 'ti ti-bell', text: pakkiI18n.ts.notifications, to: '/settings/notifications', active: isNavItemActive('/settings/notifications', pathname) },
-				{ id: 'email', icon: 'ti ti-mail', text: pakkiI18n.ts.email, to: '/settings/email', active: isNavItemActive('/settings/email', pathname) },
-				{ id: 'security', icon: 'ti ti-lock', text: pakkiI18n.ts.security, to: '/settings/security', active: isNavItemActive('/settings/security', pathname) },
+				{ id: 'profile', icon: 'ti ti-user', text: pakkiI18n.ts.profile, to: '/settings/profile' },
+				{ id: 'privacy', icon: 'ti ti-lock-open', text: pakkiI18n.ts.privacy, to: '/settings/privacy' },
+				{ id: 'notifications', icon: 'ti ti-bell', text: pakkiI18n.ts.notifications, to: '/settings/notifications' },
+				{ id: 'email', icon: 'ti ti-mail', text: pakkiI18n.ts.email, to: '/settings/email' },
+				{ id: 'security', icon: 'ti ti-lock', text: pakkiI18n.ts.security, to: '/settings/security' },
 			],
 		},
 		{
 			id: 'client',
 			items: [
-				{ id: 'preferences', icon: 'ti ti-adjustments', text: pakkiI18n.ts.preferences, to: '/settings/preferences', active: isNavItemActive('/settings/preferences', pathname) },
-				{ id: 'theme', icon: 'ti ti-palette', text: pakkiI18n.ts.appearance, to: '/settings/theme', active: isNavItemActive('/settings/theme', pathname) },
-				{ id: 'emoji-palette', icon: 'ti ti-mood-happy', text: pakkiI18n.ts.emojiPalette, to: '/settings/emoji-palette', active: isNavItemActive('/settings/emoji-palette', pathname) },
+				{ id: 'preferences', icon: 'ti ti-adjustments', text: pakkiI18n.ts.preferences, to: '/settings/preferences' },
+				{ id: 'theme', icon: 'ti ti-palette', text: pakkiI18n.ts.appearance, to: '/settings/theme' },
+				{ id: 'emoji-palette', icon: 'ti ti-mood-happy', text: pakkiI18n.ts.emojiPalette, to: '/settings/emoji-palette' },
 			],
 		},
 		{
 			id: 'data',
 			items: [
-				{ id: 'drive', icon: 'ti ti-cloud', text: pakkiI18n.ts.drive, to: '/settings/drive', active: isNavItemActive('/settings/drive', pathname) },
-				{ id: 'mute-block', icon: 'ti ti-ban', text: pakkiI18n.ts.muteAndBlock, to: '/settings/mute-block', active: isNavItemActive('/settings/mute-block', pathname) },
-				{ id: 'connect', icon: 'ti ti-link', text: pakkiI18n.ts._settings.serviceConnection, to: '/settings/connect', active: isNavItemActive('/settings/connect', pathname) },
-				{ id: 'account-data', icon: 'ti ti-package', text: pakkiI18n.ts._settings.accountData, to: '/settings/account-data', active: isNavItemActive('/settings/account-data', pathname) },
-				{ id: 'other', icon: 'ti ti-dots', text: pakkiI18n.ts.other, to: '/settings/other', active: isNavItemActive('/settings/other', pathname) },
+				{ id: 'drive', icon: 'ti ti-cloud', text: pakkiI18n.ts.drive, to: '/settings/drive' },
+				{ id: 'mute-block', icon: 'ti ti-ban', text: pakkiI18n.ts.muteAndBlock, to: '/settings/mute-block' },
+				{ id: 'connect', icon: 'ti ti-link', text: pakkiI18n.ts._settings.serviceConnection, to: '/settings/connect' },
+				{ id: 'account-data', icon: 'ti ti-package', text: pakkiI18n.ts._settings.accountData, to: '/settings/account-data' },
+				{ id: 'other', icon: 'ti ti-dots', text: pakkiI18n.ts.other, to: '/settings/other' },
 			],
 		},
 		{
@@ -214,7 +217,7 @@ export function PakkiSettingsShell({
 				},
 			],
 		},
-	], [hostBridge, pathname, settingsBridge]);
+	], [hostBridge, settingsBridge]);
 
 	const menuGroups = useMemo<readonly PakkiSettingsShellNavGroup[]>(() => {
 		const source = groups ?? defaultMenuGroups;
@@ -241,11 +244,24 @@ export function PakkiSettingsShell({
 		narrowThreshold,
 	});
 
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (!narrow && isSettingsRoot) {
 			onNavigate('/settings/profile', { mode: 'replace' });
 		}
 	}, [isSettingsRoot, narrow, onNavigate]);
+
+	useLayoutEffect(() => {
+		const previous = previousPath.current;
+		previousPath.current = pathname;
+		if (previous === pathname || snapshot?.animation === false || !shouldAnimatePakki()) return;
+		const pane = narrow ? rootElRef.current : contentRef.current;
+		const translate = narrow ? (isSettingsRoot ? '-14px 0' : '14px 0') : '0 5px';
+		const entry = pane?.animate?.([
+			{ translate, opacity: .82 },
+			{ translate: '0 0', opacity: 1 },
+		], { duration: narrow ? 230 : 180, easing: 'cubic-bezier(.2,.78,.2,1)' });
+		return () => entry?.cancel();
+	}, [pathname, isSettingsRoot, narrow, snapshot?.animation]);
 
 	const searchIndexById = useMemo(
 		() => new Map(searchIndex.map((item) => [item.id, item])),
@@ -359,8 +375,6 @@ export function PakkiSettingsShell({
 	}, [closeIconSearch, iconSearchOpen, updateIconPopoverPosition]);
 
 	const navigateToSearchResult = useCallback((entry: SearchResultEntry) => {
-		const { pathname: targetPathname } = parseActivePath(entry.path);
-		setManualMarker({ pathname: targetPathname, id: entry.id });
 		if (iconSearchOpen) {
 			closeIconSearch();
 		}
@@ -436,8 +450,6 @@ export function PakkiSettingsShell({
 		}
 		await revealPakkiTheme(origin, () => setDarkMode(!darkMode));
 	}, [darkMode, hostBridge, isSyncDeviceDarkMode, prefSyncDeviceDarkMode, setDarkMode, settingsBridge, storeSyncDeviceDarkMode]);
-
-	const activeTargetId = hashId ?? (manualMarker?.pathname === pathname ? manualMarker.id : null);
 
 	const fallbackRouteInfo = useMemo(() => resolveRouteFallbackTitle(pathname), [pathname]);
 	const resolvedTitle = title ?? fallbackRouteInfo.title;
@@ -591,7 +603,7 @@ export function PakkiSettingsShell({
 					),
 				),
 			),
-			!iconOnly && settingsBridge?.storagePersistence.supported && !storagePersisted && showStoragePersistenceSuggestion && h(PakkiInfo, null,
+			!iconOnly && settingsBridge?.storagePersistence.supported && storagePersisted === false && showStoragePersistenceSuggestion && h(PakkiInfo, null,
 				h('div', { className: styles.bannerText },
 					h('div', null, pakkiI18n.ts._settings.settingsPersistence_description1),
 					h('div', null, pakkiI18n.ts._settings.settingsPersistence_description2),
@@ -743,9 +755,9 @@ export function PakkiSettingsShell({
 				),
 				renderDarkModeToggleBtn(),
 				),
-				h('div', { className: styles.mainContent },
+				h('div', { key: pathname, ref: contentRef, className: styles.mainContent },
 					h(PakkiSearchMarkerProvider, {
-						targetId: activeTargetId,
+						targetId: hashId,
 						searchIndex,
 					}, children),
 				),

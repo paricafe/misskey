@@ -24,6 +24,7 @@ export type PakkiPreferencesProfile = {
 	type: 'main';
 	modifiedAt: number;
 	name: string;
+	independentThemes?: boolean;
 	preferences: Record<string, PakkiPrefRecord[]>;
 };
 
@@ -173,6 +174,9 @@ export function createPakkiProfileFromExisting(
 	cloned.type = 'main';
 	cloned.modifiedAt = Date.now();
 	cloned.name = formatPakkiProfileName(existing?.name);
+	delete cloned.preferences.lightTheme;
+	delete cloned.preferences.darkTheme;
+	cloned.independentThemes = true;
 	return applyPakkiLocksToProfile(cloned);
 }
 
@@ -205,7 +209,7 @@ function resolveItemPath<T extends PakkiSettingsSearchItem>(item: T, byId: Map<s
 export function filterSettingsSearchIndexForPakki<T extends PakkiSettingsSearchItem>(items: readonly T[]): T[] {
 	const byId = new Map(items.map((item) => [item.id, item]));
 	return items.filter((item) => {
-		if (item.prefKey != null && isPakkiLockedPrefKey(item.prefKey)) {
+		if (item.prefKey === 'useStickyIcons' || (item.prefKey != null && isPakkiLockedPrefKey(item.prefKey))) {
 			return false;
 		}
 		if (REMOVED_SETTINGS_IDS.has(item.id)) {

@@ -170,7 +170,7 @@ export function PakkiSettingsRouteHost({
 		if (redirectTarget) {
 			effectiveOnNavigate(redirectTarget, { mode: 'replace' });
 		}
-	}, [effectiveOnNavigate, redirectTarget]);
+	}, [effectiveOnNavigate, normalizedSubpath, redirectTarget]);
 
 	const rawFullPath = snapshot?.fullPath;
 	const suffixIdx = rawFullPath ? rawFullPath.search(/[?#]/) : -1;

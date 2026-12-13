@@ -858,6 +858,16 @@ describe('Pakki settings shell and general pages', () => {
 		}
 	});
 
+	it('selects the Pakki palette even if the first saved theme belongs to the original UI', async () => {
+		const { bridge, pakkiBridge } = createMockHostBridge({
+			initialPrefs: { themes: [{ id: 'saved', name: 'Saved Light', base: 'light', props: { bg: '#fff' } }] },
+			initialStore: { darkMode: false },
+		});
+		const container = await mountTest(h(PakkiSettingsAppearancePage), bridge, pakkiBridge);
+		expect(container.querySelector('button[aria-pressed="true"]')?.textContent).toContain('Pakki Light');
+		expect(container.textContent).toContain('Saved Light');
+	});
+
 	it('combines theme, live font preview, contrast and available display options with a Custom CSS link', async () => {
 		const { bridge, pakkiBridge, prefValues, suggestReload, openPerPrefMenu } = createMockHostBridge({
 			initialPrefs: { syncDeviceDarkMode: false, emojiStyle: 'twemoji', fontSize: 1 },
@@ -869,7 +879,7 @@ describe('Pakki settings shell and general pages', () => {
 		expect(container.textContent).toContain('Misskey Light');
 		expect(container.textContent).toContain('Pari Plus!');
 		expect(container.querySelector('a[href="/settings/custom-css"]')).not.toBeNull();
-		for (const key of ['fontSize', 'useSystemFont', 'squareAvatars', 'animation', 'instanceTicker']) {
+		for (const key of ['fontSize', 'useSystemFont', 'squareAvatars', 'useStickyIcons', 'animation', 'instanceTicker']) {
 			expect(container.querySelector('[data-pakki-pref-key="' + key + '"]')).toBeNull();
 		}
 

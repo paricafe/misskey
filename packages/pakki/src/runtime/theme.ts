@@ -5,7 +5,7 @@
 
 import { isSafeMode } from '@@/js/config.js';
 import type { PakkiContrastLevel, PakkiFontPreset, PakkiThemeData, PakkiViewportMode } from '@/runtime/types.js';
-import { getPakkiBootThemeCache, getPakkiTheme } from '@/core/pakki-palette.js';
+import { getPakkiBootThemeCache, getPakkiTheme, isPakkiBuiltinTheme } from '@/core/pakki-palette.js';
 import { commitPref, getPref, getStoreVal, notifyLockedPrefChange, setStoreVal, subscribeAnyPref, subscribeStoreKey } from '@/runtime/preferences.js';
 import { pakkiStorage } from '@/runtime/storage.js';
 import { resolveViewportMode } from '@/core/viewport.js';
@@ -14,20 +14,11 @@ import { revealPakkiTheme } from '@/ui/pakki-theme-motion.js';
 
 let previewTheme: PakkiThemeData | null = null;
 let overrideTheme: PakkiThemeData | null = null;
-let lastAppliedThemeKey: string | null = null;
+let lastAppliedThemeKey: string | PakkiThemeData | null = null;
 let lastAppliedBootKey: string | null = null;
 let stopListeners: (() => void) | null = null;
 const appliedThemeCssVars = new Set<string>();
 const themeListeners = new Set<() => void>();
-
-function isPakkiBuiltinTheme(theme: PakkiThemeData | null | undefined): boolean {
-	if (!theme || !theme.props || typeof theme.props !== 'object') return true;
-	const id = typeof theme.id === 'string' ? theme.id : '';
-	return id === 'pakki-light'
-		|| id === 'pakki-dark'
-		|| id.startsWith('pakki-light-')
-		|| id.startsWith('pakki-dark-');
-}
 
 export function applyThemeCssVars(theme: PakkiThemeData): void {
 	if (typeof window === 'undefined') return;
@@ -129,26 +120,27 @@ export function applyPakkiDocumentState(opts: {
 	html.classList.toggle('useSystemFont', Boolean(getPref('useSystemFont')));
 	applyCustomCssStyle(getPref('customCss'));
 
-	if (activeCustomTheme) {
-		lastAppliedThemeKey = null;
+	const themeKey = activeCustomTheme ?? `${darkMode}:${contrast}`;
+	if (lastAppliedThemeKey !== themeKey) {
+		applyThemeCssVars(activeCustomTheme ?? getPakkiTheme(darkMode, contrast));
+		lastAppliedThemeKey = themeKey;
 		lastAppliedBootKey = null;
-		applyThemeCssVars(activeCustomTheme);
-		return;
 	}
+	if (isPreview) return;
 
-	const paletteTheme = getPakkiTheme(darkMode, contrast) as PakkiThemeData;
-	const themeKey = `${darkMode}:${contrast}`;
-	const bootKey = `${themeKey}:${font}`;
+	const bootKey = `${darkMode}:${contrast}:${font}`;
 	if (lastAppliedBootKey !== bootKey) {
 		lastAppliedBootKey = bootKey;
 		const baseBoot = getPakkiBootThemeCache(darkMode, contrast);
+		if (activeCustomTheme) {
+			for (const key of ['bg', 'fg', 'accent', 'htmlThemeColor'] as const) {
+				const color = html.style.getPropertyValue(`--MI_THEME-${key}`);
+				if (color) baseBoot[key] = toHexColorString(color);
+			}
+		}
 		pakkiStorage.setItemAsJson('pakkiBootTheme', { ...baseBoot, font });
 		pakkiStorage.setItem('colorScheme', baseBoot.colorScheme);
 		pakkiStorage.setItem('darkMode', darkMode ? 'true' : 'false');
-	}
-	if (lastAppliedThemeKey !== themeKey) {
-		lastAppliedThemeKey = themeKey;
-		applyThemeCssVars(paletteTheme);
 	}
 }
 

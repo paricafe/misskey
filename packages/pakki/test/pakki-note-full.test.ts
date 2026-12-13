@@ -319,6 +319,17 @@ describe('Batch 1.5 pure logic & helpers', () => {
 });
 
 describe('PakkiNote & PakkiNoteBody UI and interactions', () => {
+	it('keeps the avatar and byline in a separate row above the full-width body', () => {
+		const el = mount(withProviders(createElement(PakkiNote, { note: makeNote() })));
+		const article = el.querySelector('article[data-pakki-profile-note]')!;
+		const avatar = article.querySelector('[data-pakki-profile-part="avatar"]')!;
+		const header = article.querySelector('header')!;
+		const body = article.querySelector('[data-pakki-note-body]')!;
+		expect(avatar.nextElementSibling).toBe(header);
+		expect(header.nextElementSibling).toBe(body.parentElement);
+		expect(body.parentElement?.parentElement).toBe(article);
+	});
+
 	it('starts both renote arrows and the stroke together only on motion-enabled hover', () => {
 		const el = mount(withProviders(createElement(PakkiNote, { note: makeNote(), mock: true }), {
 			noteCtx: { currentUser: makeUser({ id: 'me' }) },

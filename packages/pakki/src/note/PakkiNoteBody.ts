@@ -117,6 +117,7 @@ export function PakkiNoteBody({
 		className: cx(
 			styles.article,
 			embeddedInThread && styles.embeddedArticle,
+			embeddedInThread && threadContinue && styles.connected,
 			ctrl.isPakkiThreadMode && styles.articleInThread,
 		),
 		onContextMenu: floating ? undefined : ctrl.handleContextMenu,
@@ -128,7 +129,7 @@ export function PakkiNoteBody({
 	embeddedInThread
 		? h('div', { className: styles.embeddedAvatarCol },
 			h(PakkiAvatar, {
-				className: cx(styles.avatar, styles.embeddedAvatar, ctrl.noteCtx?.useStickyIcons && styles.useSticky),
+				className: cx(styles.avatar, styles.embeddedAvatar),
 				dataPakkiThreadAvatar: ctrl.isPakkiUi ? 'true' : undefined,
 				user: ctrl.appearNote.user,
 				link: !mock,
@@ -144,7 +145,7 @@ export function PakkiNoteBody({
 			}),
 		)
 		: h(PakkiAvatar, {
-			className: cx(styles.avatar, ctrl.noteCtx?.useStickyIcons && styles.useSticky),
+			className: styles.avatar,
 			user: ctrl.appearNote.user,
 			link: !mock,
 			preview: !mock,
@@ -152,8 +153,8 @@ export function PakkiNoteBody({
 			onPreviewEnter: ctrl.noteCtx?.onUserPreviewEnter,
 			onPreviewLeave: ctrl.noteCtx?.onUserPreviewLeave,
 		}),
+	h(PakkiNoteHeader, { note: ctrl.appearNote, mini: true, mock }),
 	h('div', { className: styles.main },
-		h(PakkiNoteHeader, { note: ctrl.appearNote, mini: true, mock }),
 		h('div', {
 			className: cx(!mock && ctrl.noteCtx?.noteClickToOpen && styles.noteClickToOpen),
 			'data-pakki-note-body': '',

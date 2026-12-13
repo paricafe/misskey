@@ -269,7 +269,6 @@ export function registerPakkiBatch4Routes(options: PakkiBatch4RouteOptions = {})
 				return { subpath };
 			},
 			render: (params) => h(PakkiSettingsRouteHost, {
-				key: params.subpath,
 				subpath: params.subpath,
 				onNavigate,
 			}),

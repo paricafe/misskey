@@ -35,15 +35,15 @@ export function PakkiNoteSimple({
 
 	return h('div', { className: cx(styles.simpleRoot, className) },
 		h(PakkiAvatar, {
-			className: cx(styles.simpleAvatar, noteCtx?.useStickyIcons && styles.useSticky),
+			className: styles.simpleAvatar,
 			user: note.user,
 			link: !mock,
 			preview: !mock,
 			onPreviewEnter: noteCtx?.onUserPreviewEnter,
 			onPreviewLeave: noteCtx?.onUserPreviewLeave,
 		}),
+		h(PakkiNoteHeader, { note, mini: true, mock }),
 		h('div', { className: styles.simpleMain },
-			h(PakkiNoteHeader, { className: styles.simpleHeader, note, mini: true, mock }),
 			h('div', null,
 				note.cw != null && h('p', { className: styles.simpleCw },
 					note.cw !== '' && h(PakkiMfm, {

@@ -16,7 +16,7 @@ import {
 	subscribePakkiFontSize,
 } from '../../../core/font-size.js';
 import { getPakkiCopy } from '../../../core/pakki-copy.js';
-import { PAKKI_DARK_THEME, PAKKI_LIGHT_THEME } from '../../../core/pakki-palette.js';
+import { getPakkiTheme, isPakkiBuiltinTheme } from '../../../core/pakki-palette.js';
 import { copyPakkiClipboardText, pakkiI18n } from '../../../core/runtime.js';
 import {
 	useOptionalPakkiSettingsBridge,
@@ -47,7 +47,6 @@ import type { PakkiContrastLevel, PakkiFontPreset } from '../../../core/types.js
 import type { Theme } from '@@/js/theme.js';
 
 const BUILTIN_LIGHT_THEMES: readonly Theme[] = [
-	PAKKI_LIGHT_THEME,
 	{
 		id: 'l-light',
 		name: 'Misskey Light',
@@ -64,7 +63,6 @@ const BUILTIN_LIGHT_THEMES: readonly Theme[] = [
 ];
 
 const BUILTIN_DARK_THEMES: readonly Theme[] = [
-	PAKKI_DARK_THEME,
 	{
 		id: 'd-dark',
 		name: 'Misskey Dark',
@@ -158,6 +156,7 @@ function ThemeOptions() {
 	const [darkMode, setDarkMode] = usePakkiStoreValue<boolean>('darkMode', false);
 	const [lightTheme, setLightTheme] = usePakkiPref<Theme | null>('lightTheme', null);
 	const [darkTheme, setDarkTheme] = usePakkiPref<Theme | null>('darkTheme', null);
+	const [contrast] = usePakkiPref<PakkiContrastLevel>('pakkiContrast', 'medium');
 	const [savedThemes, setSavedThemes] = usePakkiPref<Theme[]>('themes', []);
 
 	const syncDeviceDarkMode =
@@ -182,36 +181,21 @@ function ThemeOptions() {
 		[savedThemes],
 	);
 
-	const lightThemes = useMemo(
-		() =>
-			dedupeThemes([
-				...customList.filter((t) => t.base === 'light'),
-				...BUILTIN_LIGHT_THEMES,
-				...(lightTheme && isValidThemeRecord(lightTheme) && lightTheme.base === 'light'
-					? [lightTheme]
-					: []),
-			]),
-		[customList, lightTheme],
-	);
+	useEffect(() => {
+		setViewMode(darkMode ? 'dark' : 'light');
+	}, [darkMode]);
 
-	const darkThemes = useMemo(
-		() =>
-			dedupeThemes([
-				...customList.filter((t) => t.base === 'dark'),
-				...BUILTIN_DARK_THEMES,
-				...(darkTheme && isValidThemeRecord(darkTheme) && darkTheme.base === 'dark'
-					? [darkTheme]
-					: []),
-			]),
-		[customList, darkTheme],
-	);
-
-	const activeTheme =
-		viewMode === 'light'
-			? (lightTheme ?? lightThemes[0] ?? PAKKI_LIGHT_THEME)
-			: (darkTheme ?? darkThemes[0] ?? PAKKI_DARK_THEME);
-
-	const availableThemes = viewMode === 'light' ? lightThemes : darkThemes;
+	const palette = getPakkiTheme(viewMode === 'dark', contrast);
+	const selected = viewMode === 'light' ? lightTheme : darkTheme;
+	const activeTheme = isValidThemeRecord(selected) && selected.base === viewMode && !isPakkiBuiltinTheme(selected)
+		? selected
+		: palette;
+	const availableThemes = dedupeThemes([
+		palette,
+		...customList.filter(t => t.base === viewMode && !isPakkiBuiltinTheme(t)),
+		...(viewMode === 'light' ? BUILTIN_LIGHT_THEMES : BUILTIN_DARK_THEMES),
+		activeTheme,
+	]);
 
 	const selectTheme = useCallback(
 		(theme: Theme) => {

@@ -377,6 +377,15 @@ export function getPakkiBootThemeCache(
 	};
 }
 
+export function isPakkiBuiltinTheme(theme: { id?: string; props?: unknown } | null | undefined): boolean {
+	if (!theme || !theme.props || typeof theme.props !== 'object') return true;
+	const id = typeof theme.id === 'string' ? theme.id : '';
+	return id === 'pakki-light'
+		|| id === 'pakki-dark'
+		|| id.startsWith('pakki-light-')
+		|| id.startsWith('pakki-dark-');
+}
+
 export function getPakkiTheme(darkMode: boolean, contrast: PakkiContrastLevel = 'medium'): Theme {
 	const base = darkMode ? PAKKI_DARK_THEME : PAKKI_LIGHT_THEME;
 	if (contrast === 'high') {
