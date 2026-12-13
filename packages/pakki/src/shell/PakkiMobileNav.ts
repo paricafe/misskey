@@ -55,35 +55,19 @@ function dockPivot(slot: number, maxSlot: number): string {
 }
 
 function dragShape(speed: number) {
-	return `scale(${1.065 + .16 * speed}, ${.95 - .12 * speed})`;
+	return `scale(${1.01 + .03 * speed}, ${.995 - .015 * speed})`;
 }
 
 function flowDock(surface: HTMLElement, start: string, distance: number, released: boolean) {
-	const travel = Math.min(1, Math.abs(distance) / 3);
-	const reach = .19 + .15 * travel;
-	const squeeze = released ? .088 : .09 + .026 * travel;
-	const impact = released ? .36 : .49;
-	const duration = released ? 320 : 440;
-	const ease = 'cubic-bezier(.35,0,.35,1)';
-	const shape = surface.animate([
-		{ transform: start, easing: 'cubic-bezier(.24,.06,.26,1)' },
+	const reach = .025 + .01 * Math.abs(distance);
+	return surface.animate([
+		{ transform: start, easing: released ? 'cubic-bezier(.2,0,.2,1)' : 'ease-out' },
 		...(released ? [] : [{
-			transform: `scale(${1 + reach}, ${1 / (1 + reach)})`,
-			offset: .175, easing: 'cubic-bezier(.41,0,.53,1)',
+			transform: `scale(${1 + reach}, ${1 - reach * .5})`,
+			offset: .35, easing: 'ease-in-out',
 		}]),
-		{ transform: `scale(${1 - squeeze}, ${1 + squeeze * .88})`, offset: impact, easing: ease },
-		{ transform: 'scale(1.032, .973)', offset: released ? .67 : .73, easing: ease },
 		{ transform: 'scale(1)' },
-	], { duration });
-
-	const light = surface.firstElementChild;
-	const direction = Math.sign(distance);
-	const reflection = light?.animate([
-		{ transform: `translateX(${direction * -32}%)`, opacity: 0 },
-		{ transform: `translateX(${direction * 34}%)`, opacity: released ? .45 : .9, offset: impact, easing: ease },
-		{ transform: `translateX(${direction * 10}%)`, opacity: 0 },
-	], { duration: duration * .86 });
-	return { shape, reflection };
+	], { duration: released ? 160 : 238 });
 }
 
 export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
@@ -95,7 +79,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	const dockRef = useRef<HTMLElement | null>(null);
 	const fabRef = useRef<HTMLButtonElement | null>(null);
 	const surfaceRef = useRef<HTMLSpanElement | null>(null);
-	const flowRef = useRef<ReturnType<typeof flowDock> | null>(null);
+	const flowRef = useRef<Animation | null>(null);
 	const indicatorRafRef = useRef<number | null>(null);
 	const dragRef = useRef<DockDragState | null>(null);
 	const suppressClickRef = useRef(false);
@@ -163,10 +147,9 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		if (!isDockDragging && activeIndex >= 0) surface.style.transformOrigin = dockPivot(activeIndex, tabs.length - 1);
 
 		const flow = flowRef.current;
-		const start = flow?.shape.playState === 'running' || from.isDockDragging
+		const start = flow?.playState === 'running' || from.isDockDragging
 			? window.getComputedStyle(surface).transform : 'scale(1)';
-		if (flow?.shape.playState === 'running') flow.shape.finish();
-		if (flow?.reflection?.playState === 'running') flow.reflection.finish();
+		if (flow?.playState === 'running') flow.finish();
 		flowRef.current = null;
 		surface.style.transform = isDockDragging && snapshot.animation ? dragShape(dragRef.current?.speed ?? 0) : 'scale(1)';
 		if (!snapshot.animation || !surface.animate || isDockDragging || from.layoutKey !== layoutKey || activeIndex < 0) return;
@@ -358,9 +341,7 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			'data-pakki-dock-indicator': 'true',
 			'data-pakki-dock-dragging': isDockDragging ? 'true' : 'false',
 			'aria-hidden': true,
-		}, h('span', { ref: surfaceRef, className: styles.mobileDockSurface },
-			h('span', { className: styles.mobileDockReflection }),
-		)),
+		}, h('span', { ref: surfaceRef, className: styles.mobileDockSurface })),
 		tabs.map((tab, index) => {
 			const isActive = highlightedIndex === index;
 			const icon = h('i', { className: cx(tab.icon, shellStyles.navGlyph, isActive && shellStyles.navGlyphActive) });

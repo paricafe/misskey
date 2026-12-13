@@ -1451,7 +1451,7 @@ describe('pakki nav customization', () => {
 		expect(container.querySelector('[data-pakki-drawer-open="false"]')).not.toBeNull();
 	});
 
-	test('stretches only the dock surface between visible tabs and resumes a rapid reversal from the current shape', async () => {
+	test('gently stretches the dock surface once between visible tabs and resumes a rapid reversal from the current shape', async () => {
 		const initialMotion = vi.spyOn(window.HTMLElement.prototype, 'animate');
 		const { container, updateSnapshot } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
 		const indicator = container.querySelector<HTMLElement>('[data-pakki-dock-indicator]')!;
@@ -1461,30 +1461,25 @@ describe('pakki nav customization', () => {
 		expect(surface.style.transformOrigin).toBe('0% 50%');
 		const finish = vi.fn();
 		const animate = vi.spyOn(surface, 'animate').mockReturnValue({ finish, playState: 'running' } as unknown as Animation);
-		const light = vi.spyOn(surface.firstElementChild!, 'animate');
+		expect(surface.childElementCount).toBe(0);
 		await act(async () => { updateSnapshot({ fullPath: '/chat' }); });
 		expect(surface.style.transformOrigin).toBe('100% 50%');
 		expect(animate).toHaveBeenCalledOnce();
 		const frames = animate.mock.calls[0]![0] as Keyframe[];
-		const scales = frames.slice(1, -1).map(frame => String(frame.transform).slice(6, -1).split(',').map(Number));
-		const [travel, impact, settle] = scales;
-		expect(travel[0]).toBeGreaterThan(1.2);
-		expect(travel[0] * travel[1]).toBeCloseTo(1);
-		expect(impact[0]).toBeLessThan(1);
-		expect(impact[1]).toBeGreaterThan(1.05);
-		expect(impact[1] * 48).toBeLessThan(56);
-		expect(settle[0]).toBeGreaterThan(1);
-		expect(settle[0]).toBeLessThan(travel[0]);
-		expect(settle[1]).toBeLessThan(1);
-		expect(light.mock.calls[0]![0]).toMatchObject([{ opacity: 0 }, { transform: 'translateX(34%)' }, { opacity: 0 }]);
+		expect(frames).toHaveLength(3);
+		const [width, height] = String(frames[1]!.transform).slice(6, -1).split(',').map(Number);
+		expect(width).toBeGreaterThan(1);
+		expect(width).toBeLessThanOrEqual(1.06);
+		expect(height).toBeGreaterThanOrEqual(.97);
+		expect(height).toBeLessThan(1);
+		expect(animate.mock.calls[0]![1]).toMatchObject({ duration: 238 });
 		expect(frames.at(-1)!.transform).toBe('scale(1)');
 		expect(indicator.querySelector('i')).toBeNull();
 
-		const current = 'matrix(1.1, 0, 0, 0.96, 0, 0)';
+		const current = 'matrix(1.03, 0, 0, 0.985, 0, 0)';
 		surface.style.transform = current;
 		await act(async () => { updateSnapshot({ fullPath: '/' }); });
 		expect(finish).toHaveBeenCalledOnce();
-		expect(light.mock.calls[1]![0]).toMatchObject([{ opacity: 0 }, { transform: 'translateX(-34%)' }, { opacity: 0 }]);
 		expect((animate.mock.calls[1]![0] as Keyframe[])[0]!.transform).toBe(current);
 		expect(surface.style.transformOrigin).toBe('0% 50%');
 
@@ -1524,15 +1519,16 @@ describe('pakki nav customization', () => {
 		});
 		expect(indicator?.getAttribute('data-pakki-dock-dragging')).toBe('true');
 		expect(surface.style.transformOrigin).toBe('100% 50%');
-		expect(surface.style.transform).not.toBe('scale(1)');
+		const dragged = surface.style.transform;
+		expect(dragged).not.toBe('scale(1)');
+		expect(Number.parseFloat(dragged.slice(6))).toBeLessThanOrEqual(1.04);
 
 		await act(async () => {
 			dispatchPointerEvent(dock!, 'pointerup', { pointerType: 'touch', clientX: 332, clientY: 728 });
 			updateSnapshot({ fullPath: '/chat' });
 		});
 		const release = animate.mock.lastCall![0] as Keyframe[];
-		expect(release).toHaveLength(4);
-		expect(release[1]!.transform).toMatch(/^scale\(0\.\d+, 1\.\d+\)$/);
+		expect(release).toMatchObject([{ transform: dragged }, { transform: 'scale(1)' }]);
 		expect(surface.style.transform).toBe('scale(1)');
 		expect(actions.triggerHaptic).toHaveBeenCalledExactlyOnceWith('step');
 		expect(indicator?.getAttribute('data-pakki-dock-dragging')).toBe('false');

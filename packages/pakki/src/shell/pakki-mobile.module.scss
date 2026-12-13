@@ -58,7 +58,6 @@
 .mobileDockSurface {
 	position: absolute;
 	inset: 0;
-	overflow: hidden;
 	border-radius: 999px;
 	corner-shape: round;
 	background: color-mix(in srgb, var(--pakki-surface-nested) 74%, transparent);
@@ -67,15 +66,6 @@
 		inset 0 1px 0 rgb(255 255 255 / 30%),
 		inset 0 -1px 1px rgb(255 255 255 / 12%);
 	transition: transform-origin var(--dock-slide);
-}
-
-.mobileDockReflection {
-	position: absolute;
-	inset: 0;
-	opacity: 0;
-	background:
-		radial-gradient(ellipse 46% 48% at 50% 0%, rgb(255 255 255 / 35%), transparent),
-		radial-gradient(ellipse 39% 36% at 50% 100%, var(--pakki-border-strong), transparent);
 }
 
 .mobileDockIndicatorDragging {
