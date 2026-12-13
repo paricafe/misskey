@@ -19,6 +19,18 @@ type CountCopyEntry = CopyEntry & {
 type PakkiLangBucket = 'zh' | 'zhTw' | 'ja' | 'en';
 
 const COPY_TABLE = {
+	fullscreenEditor: {
+		zh: '全屏编辑',
+		zhTw: '全螢幕編輯',
+		ja: '全画面で編集',
+		en: 'Edit in full screen',
+	},
+	exitFullscreenEditor: {
+		zh: '退出全屏',
+		zhTw: '離開全螢幕',
+		ja: '全画面を終了',
+		en: 'Exit full screen',
+	},
 	openSandbox: {
 		zh: '沙箱打开',
 		zhTw: '在沙箱中開啟',

@@ -13,6 +13,17 @@ export type EditorMfm = {
 	end: number;
 };
 
+// mfm-js requires an ASCII separator. Limit corrections to the keyboard commit
+// so a later edit cannot change a pasted example or an existing draft.
+export function normalizeTypedMfmSpaces(text: string, caret: number, input: string | null): string {
+	if (!input || !/[ \u00a0\u3000]/u.test(input) || !/[\u00a0\u3000]/u.test(text)) return text;
+	return text.replace(/\$\[([a-z0-9_]+)(?:\.[a-z0-9_.,=-]+)?[\u00a0\u3000]/giu, (raw, tag: string, start: number) => {
+		const separator = start + raw.length - 1;
+		if (separator < caret - input.length || separator >= caret || !MFM_TAGS.includes(tag)) return raw;
+		return raw.slice(0, -1) + ' ';
+	});
+}
+
 // mfm-js normalizes equivalent spellings and drops duplicate arguments. Walk the
 // parsed children against the original delimiters, never serialize over a draft.
 function sourceEnd(text: string, start: number, node: mfm.MfmNode): number {

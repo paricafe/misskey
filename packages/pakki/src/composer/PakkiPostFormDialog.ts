@@ -7,11 +7,12 @@ import { useCallback, useRef } from 'react';
 import { PakkiModal } from '../overlays/PakkiModal.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiPostForm } from './PakkiPostForm.js';
+import { usePostFormFullscreen } from './use-post-form-fullscreen.js';
 import styles from './pakki-post-form.module.scss';
 import type { PakkiPostFormHandle, PakkiPostFormProps } from './composer-context.js';
 import type { PakkiModalHandle } from '../overlays/PakkiModal.js';
 
-export type PakkiPostFormDialogProps = Omit<PakkiPostFormProps, 'freezeAfterPosted'> & {
+export type PakkiPostFormDialogProps = Omit<PakkiPostFormProps, 'freezeAfterPosted' | 'fullscreen' | 'onToggleFullscreen'> & {
 	onClosed?: () => void;
 };
 
@@ -24,6 +25,7 @@ export function PakkiPostFormDialog({
 	className,
 	...formProps
 }: PakkiPostFormDialogProps) {
+	const { surfaceRef, fullscreen, toggleFullscreen } = usePostFormFullscreen();
 	const modalRef = useRef<PakkiModalHandle | null>(null);
 	const formRef = useRef<PakkiPostFormHandle | null>(null);
 	const closingInFlightRef = useRef(false);
@@ -39,6 +41,10 @@ export function PakkiPostFormDialog({
 
 	const attemptClose = useCallback(async (reason: 'cancel' | 'esc' | 'bg') => {
 		if (closingInFlightRef.current) return;
+		if (fullscreen) {
+			toggleFullscreen();
+			return;
+		}
 		closingInFlightRef.current = true;
 		let closing = false;
 		try {
@@ -53,14 +59,16 @@ export function PakkiPostFormDialog({
 		} finally {
 			if (!closing) closingInFlightRef.current = false;
 		}
-	}, [onCancel, onEsc]);
+	}, [fullscreen, onCancel, onEsc, toggleFullscreen]);
 
 	const form = h(PakkiPostForm, {
 		...formProps,
 		ref: formRef,
 		autofocus: formProps.autofocus ?? true,
 		freezeAfterPosted: true,
-		className: cx('_popup', !origin && styles.dialogForm, className),
+		className: cx('_popup', className),
+		fullscreen,
+		onToggleFullscreen: toggleFullscreen,
 		onPosted: handlePosted,
 		onCancel: () => { void attemptClose('cancel'); },
 		onEsc: () => { void attemptClose('esc'); },
@@ -74,10 +82,10 @@ export function PakkiPostFormDialog({
 		onClick: () => { void attemptClose('bg'); },
 		onEsc: () => { void attemptClose('esc'); },
 		onClosed,
-	}, origin ? h('div', { className: styles.dialogForm },
+	}, h('div', { ref: surfaceRef, className: styles.dialogForm, 'data-pakki-compose-dialog': true },
 		composeButton && h('span', { 'data-pakki-button-face': true, 'aria-hidden': true, hidden: true },
 			h('span', null, h('i', { className: 'ti ti-feather' }), composeButton.textContent),
 		),
 		form,
-	) : form);
+	));
 }

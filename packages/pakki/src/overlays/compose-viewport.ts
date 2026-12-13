@@ -8,6 +8,8 @@ const EDGE_GAP = 12;
 export function followComposeViewport(surface: HTMLElement, button: HTMLElement | null, animated: boolean): () => void {
 	const viewport = window.visualViewport;
 	const root = surface.closest('[data-pakki-modal-type]');
+	const app = window.document.getElementById('misskey_app');
+	const backdrop = app && !app.contains(surface) ? app : null;
 	let width = window.innerWidth;
 	let height = window.innerHeight;
 	let rest = button?.getBoundingClientRect().bottom ?? 0;
@@ -25,7 +27,21 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement 
 		const shift = root && window.scrollY > 0 ? -root.getBoundingClientRect().top : 0;
 		const top = Math.max(0, viewport?.offsetTop ?? 0, shift);
 		const visibleHeight = Math.min(layoutHeight, viewport?.height ?? layoutHeight);
+		const reset = window.innerWidth !== width || layoutHeight > height;
+		if (reset) {
+			width = window.innerWidth;
+			height = layoutHeight;
+		}
+		// WebKit can pan the whole document to expose a refocused editable. Offset only the inert app.
+		if (backdrop) {
+			const y = viewport?.scale && viewport.scale !== 1 ? 0 : Math.max(top, viewport?.pageTop ?? 0, window.scrollY);
+			backdrop.style.setProperty('--pakki-backdrop-offset', `0 ${y}px`);
+			backdrop.style.setProperty('--pakki-backdrop-height', `${height}px`);
+		}
+		surface.style.setProperty('--pakki-compose-top', `${top}px`);
+		surface.style.setProperty('--pakki-compose-height', `${visibleHeight}px`);
 		if (!button) {
+			if (surface.hasAttribute('data-pakki-compose-dialog')) return;
 			// Replies start near the top. Keep the original margin as the viewport pans.
 			const available = Math.max(0, Math.floor(visibleHeight - surface.offsetTop - EDGE_GAP));
 			surface.style.translate = top ? `0 ${top}px` : '';
@@ -33,9 +49,7 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement 
 			surface.style.overflowY = 'auto';
 			return;
 		}
-		if (window.innerWidth !== width || layoutHeight > height) {
-			width = window.innerWidth;
-			height = layoutHeight;
+		if (reset) {
 			rest = button.getBoundingClientRect().bottom;
 			surface.style.setProperty('--pakki-compose-rest', `${rest}px`);
 		}
@@ -47,7 +61,7 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement 
 			surface.style.setProperty('--pakki-compose-limit', `${limit}px`);
 		}
 		// Offset corrections must land on the same frame as the pan.
-		const smooth = animated && edge != null && pan === top && Math.abs(nextEdge - edge) > 64;
+		const smooth = animated && !surface.hasAttribute('data-pakki-fullscreen') && edge != null && pan === top && Math.abs(nextEdge - edge) > 64;
 		pan = top;
 		if (nextEdge === edge) return;
 		edge = nextEdge;
@@ -82,6 +96,10 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement 
 		surface.removeEventListener('pointerdown', onEdit, true);
 		window.clearTimeout(settleTimer);
 		if (frame != null) window.cancelAnimationFrame(frame);
+		backdrop?.style.removeProperty('--pakki-backdrop-offset');
+		backdrop?.style.removeProperty('--pakki-backdrop-height');
+		surface.style.removeProperty('--pakki-compose-top');
+		surface.style.removeProperty('--pakki-compose-height');
 		if (!button) {
 			surface.style.translate = '';
 			surface.style.maxHeight = '';

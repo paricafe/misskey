@@ -28,7 +28,6 @@ import {
 	usePakkiComposerUploader,
 	usePakkiPostFormRuntime,
 } from './composer-context.js';
-import { confirmEnableLocalOnly } from './PakkiVisibilityPicker.js';
 import {
 	choosePostFormFilesFromDrive,
 	choosePostFormFilesFromPc,
@@ -516,24 +515,6 @@ export function usePakkiPostFormState(
 		});
 	}, [currentUser?.isSilenced, localOnly, rememberNoteVisibility, replyTargetNote?.visibility, targetChannel, updateMode, visibility]);
 
-	const toggleLocalOnly = useCallback(async () => {
-		if (updateMode) return;
-		if (targetChannel) {
-			setVisibility('public');
-			setLocalOnly(true);
-			return;
-		}
-		if (!localOnly) {
-			const confirmed = await confirmEnableLocalOnly();
-			if (!confirmed) return;
-		}
-		const next = !localOnly;
-		setLocalOnly(next);
-		if (rememberNoteVisibility) {
-			pakkiStorage.setJson('postForm:localOnly', next);
-		}
-	}, [localOnly, rememberNoteVisibility, targetChannel, updateMode]);
-
 	const showOtherSettings = useCallback(() => {
 		openPostFormOtherSettingsMenu({
 			anchorElement: otherSettingsButtonRef.current,
@@ -785,7 +766,6 @@ export function usePakkiPostFormState(
 		addMissingMention,
 		post,
 		openVisibilityMenu,
-		toggleLocalOnly,
 		showOtherSettings,
 		openAccountMenu,
 		handleAddVisibleUser,

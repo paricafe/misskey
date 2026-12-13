@@ -4,6 +4,7 @@
  */
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { attachEditorAutocomplete } from '../composer/autocomplete-controller.js';
 import { PakkiPostFormEmojiEditor } from '../composer/PakkiPostFormEmojiEditor.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
 import { i18n } from '../core/runtime.js';
@@ -75,6 +76,14 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 		input.focus({ preventScroll: true });
 		input.setSelectionRange(start, end);
 	}, [fullEditorOpen, onTimeline]);
+
+	const updateText = useCallback((next: string) => setDraft(prev => ({ ...prev, text: next })), []);
+
+	useEffect(() => {
+		if (!onTimeline || fullEditorOpen) return;
+		const autocomplete = attachEditorAutocomplete(editorRef.current, updateText, { onlyType: ['mfmTag', 'mfmParam'] });
+		return () => autocomplete?.detach();
+	}, [editorKey, fullEditorOpen, onTimeline, updateText]);
 
 	const extrasOffsets = useRef(new Map<HTMLElement, number>());
 	const measureComposer = useCallback(() => {
@@ -346,7 +355,7 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 				placeholder: i18n.ts._postForm._placeholders.a,
 				ariaLabel: i18n.ts.note,
 				onFocus: () => setExpanded(true),
-				onChange: (next) => setDraft(prev => ({ ...prev, text: next })),
+				onChange: updateText,
 				onPaste: (ev) => {
 					const pastedFiles = ev.clipboardData?.files ? Array.from(ev.clipboardData.files) : [];
 					if (pastedFiles.length > 0) {
@@ -397,7 +406,6 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 				onToggleCw: () => setDraft({ ...draft, useCw: !cwOpen }),
 				onToggleAdvancedTools: () => setMoreToolsOpen((prev) => !prev),
 				onPickVisibility: handlePickVisibility,
-				onToggleLocalOnly: () => setDraft({ ...draft, localOnly: !localOnly }),
 				onChangeReactionAcceptance: (value) => setDraft({ ...draft, reactionAcceptance: value }),
 				onOpenFullEditor: openFullEditor,
 				onSubmit: () => void submitNote(),

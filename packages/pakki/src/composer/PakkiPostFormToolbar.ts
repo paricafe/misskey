@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { getPakkiCopy } from '../core/pakki-copy.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiAttachmentButton } from './PakkiAttachmentButton.js';
@@ -12,6 +13,8 @@ import type { PakkiPostFormPluginAction } from './composer-context.js';
 import type { MouseEvent as ReactMouseEvent, RefObject } from 'react';
 
 export type PakkiPostFormToolbarProps = {
+	fullscreen?: boolean;
+	onToggleFullscreen?: () => void;
 	footerElRef: RefObject<HTMLElement | null>;
 	updateMode: boolean;
 	hasPoll: boolean;
@@ -37,6 +40,8 @@ export type PakkiPostFormToolbarProps = {
 
 export function PakkiPostFormToolbar(props: PakkiPostFormToolbarProps) {
 	const {
+		fullscreen,
+		onToggleFullscreen,
 		footerElRef,
 		updateMode,
 		hasPoll,
@@ -59,6 +64,8 @@ export function PakkiPostFormToolbar(props: PakkiPostFormToolbarProps) {
 		onShowActions,
 		onTextManageClick,
 	} = props;
+
+	const fullscreenLabel = getPakkiCopy(fullscreen ? 'exitFullscreenEditor' : 'fullscreenEditor');
 
 	return h('footer', { ref: footerElRef, className: styles.footer },
 		h('div', { className: styles.footerLeft },
@@ -131,6 +138,16 @@ export function PakkiPostFormToolbar(props: PakkiPostFormToolbarProps) {
 				maxLength: maxTextLength,
 				variant: 'compact',
 			}),
+			onToggleFullscreen && h('button', {
+				type: 'button',
+				className: cx('_button', styles.footerButton),
+				title: fullscreenLabel,
+				'aria-label': fullscreenLabel,
+				'aria-pressed': Boolean(fullscreen),
+				'data-testid': 'post-form-fullscreen-toggle',
+				onMouseDown: (ev) => ev.preventDefault(),
+				onClick: onToggleFullscreen,
+			}, h('i', { className: fullscreen ? 'ti ti-minimize' : 'ti ti-maximize', 'aria-hidden': true })),
 			showTextManageButton && h('button', {
 				type: 'button',
 				className: cx('_button', styles.footerButton),

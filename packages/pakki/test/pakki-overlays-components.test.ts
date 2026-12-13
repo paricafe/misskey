@@ -176,6 +176,9 @@ describe('Batch 1.2 overlay React components', () => {
 		const viewport = Object.assign(new window.EventTarget(), { height: 844, offsetTop: 0 });
 		vi.stubGlobal('visualViewport', mode === 'layout' ? null : viewport);
 		vi.stubGlobal('innerHeight', 844);
+		const app = window.document.createElement('div');
+		app.id = 'misskey_app';
+		window.document.body.appendChild(app);
 		const button = window.document.createElement('button');
 		button.dataset.pakkiMobileFab = 'true';
 		window.document.body.appendChild(button);
@@ -224,6 +227,8 @@ describe('Batch 1.2 overlay React components', () => {
 			act(() => { vi.advanceTimersToNextFrame(); });
 			expect(read('compose-edge')).toBe('702px');
 			expect(read('lift-time')).toBe('0ms');
+			expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('0 331px');
+			expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('844px');
 			resize(383, 331);
 			expect(read('compose-edge')).toBe('702px');
 			expect(read('compose-limit')).toBe('359px');
@@ -232,6 +237,8 @@ describe('Batch 1.2 overlay React components', () => {
 		}
 		resize(844);
 		act(() => { modal.current?.close(); });
+		expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('');
+		expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('');
 		resize(430);
 		expect(read('compose-edge')).toBe('768px');
 	});

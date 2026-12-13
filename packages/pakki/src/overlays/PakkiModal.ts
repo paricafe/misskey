@@ -231,7 +231,7 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 		const surface = contentElRef.current?.firstElementChild;
 		if (!(surface instanceof HTMLElement)) return;
 		if (docked) return followComposeViewport(surface, dialogOrigin, animated);
-		if ((resolvedIsSmartphone || resolvedIsTouch) && surface.hasAttribute('data-pakki-post-form')) {
+		if ((resolvedIsSmartphone || resolvedIsTouch) && surface.matches('[data-pakki-compose-dialog], [data-pakki-post-form]')) {
 			return followComposeViewport(surface, null, animated);
 		}
 		return undefined;

@@ -31,7 +31,6 @@ export type PakkiPostFormHeaderProps = {
 	onCancel?: () => void;
 	onOpenAccountMenu: () => void;
 	onOpenVisibilityMenu: () => void;
-	onToggleLocalOnly: () => void;
 	onShowOtherSettings: () => void;
 	onSubmit: (ev: ReactMouseEvent<HTMLButtonElement>) => void;
 };
@@ -57,10 +56,12 @@ export function PakkiPostFormHeader(props: PakkiPostFormHeaderProps) {
 		onCancel,
 		onOpenAccountMenu,
 		onOpenVisibilityMenu,
-		onToggleLocalOnly,
 		onShowOtherSettings,
 		onSubmit,
 	} = props;
+
+	const local = localOnly && visibility !== 'specified';
+	const visibilityLabel = local ? `${pakkiI18n.ts.visibility} · ${pakkiI18n.ts._visibility.disableFederation}` : pakkiI18n.ts.visibility;
 
 	return h('header', { className: styles.header },
 		h('div', { className: styles.headerLeft },
@@ -91,9 +92,9 @@ export function PakkiPostFormHeader(props: PakkiPostFormHeaderProps) {
 					? h('button', {
 						ref: visibilityButtonRef,
 						type: 'button',
-						className: cx('_button', styles.headerRightItem, styles.visibility),
-						title: pakkiI18n.ts.visibility,
-						'aria-label': pakkiI18n.ts.visibility,
+						className: cx('_button', styles.headerRightItem, styles.visibility, local && styles.local),
+						title: visibilityLabel,
+						'aria-label': visibilityLabel,
 						disabled: updateMode,
 						'data-testid': 'post-form-visibility',
 						onClick: onOpenVisibilityMenu,
@@ -108,6 +109,7 @@ export function PakkiPostFormHeader(props: PakkiPostFormHeaderProps) {
 									: 'ti ti-mail',
 					})),
 					h('span', { className: styles.headerRightButtonText }, pakkiI18n.ts._visibility[visibility]),
+					local && h('span', { className: styles.localLabel }, pakkiI18n.ts._visibility.disableFederation),
 					)
 					: h('button', {
 						type: 'button',
@@ -118,16 +120,6 @@ export function PakkiPostFormHeader(props: PakkiPostFormHeaderProps) {
 					h('span', { className: styles.headerRightButtonText }, targetChannel.name),
 					)
 			),
-			visibility !== 'specified' && h('button', {
-				type: 'button',
-				className: cx('_button', styles.headerRightItem, localOnly && styles.danger),
-				title: pakkiI18n.ts._visibility.disableFederation,
-				'aria-label': pakkiI18n.ts._visibility.disableFederation,
-				'aria-pressed': localOnly,
-				disabled: updateMode || targetChannel != null,
-				'data-testid': 'post-form-local-only',
-				onClick: onToggleLocalOnly,
-			}, h('span', null, h('i', { className: localOnly ? 'ti ti-rocket-off' : 'ti ti-rocket' }))),
 			h('button', {
 				ref: otherSettingsButtonRef,
 				type: 'button',

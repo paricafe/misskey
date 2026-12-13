@@ -49,7 +49,6 @@ type PakkiComposerToolbarProps = {
 	onToggleCw: () => void;
 	onToggleAdvancedTools: () => void;
 	onPickVisibility: (anchorEl: HTMLElement | null) => void;
-	onToggleLocalOnly: () => void;
 	onChangeReactionAcceptance: (value: PakkiReactionAcceptance) => void;
 	onOpenFullEditor: () => void;
 	onSubmit: () => void;
@@ -76,7 +75,6 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 	onToggleCw,
 	onToggleAdvancedTools,
 	onPickVisibility,
-	onToggleLocalOnly,
 	onChangeReactionAcceptance,
 	onOpenFullEditor,
 	onSubmit,
@@ -121,7 +119,7 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 				},
 				h('i', { className: visInfo.icon }),
 				h('span', null, visInfo.label),
-				localOnly && h('i', { className: 'ti ti-rocket-off', title: i18n.ts._visibility.disableFederation }),
+				localOnly && h('span', null, i18n.ts._visibility.disableFederation),
 				),
 				h('button', {
 					type: 'button',
@@ -166,15 +164,6 @@ export const PakkiComposerToolbar = memo<PakkiComposerToolbarProps>(({
 				'aria-label': i18n.ts.useCw,
 				onClick: onToggleCw,
 			}, h('i', { className: 'ti ti-eye-off' })),
-			visibility !== 'specified' && h('button', {
-				type: 'button',
-				disabled: submitting,
-				className: cx(composerStyles.pillToggle, localOnly && composerStyles.pillToggleActive),
-				'aria-pressed': localOnly,
-				title: i18n.ts._visibility.disableFederation,
-				'aria-label': i18n.ts._visibility.disableFederation,
-				onClick: onToggleLocalOnly,
-			}, h('i', { className: localOnly ? 'ti ti-rocket-off' : 'ti ti-rocket' })),
 			h('select', {
 				value: reactionAcceptance ?? '',
 				disabled: submitting,

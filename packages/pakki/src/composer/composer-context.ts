@@ -60,6 +60,8 @@ export type PakkiNotePostInterruptor = {
 };
 
 export type PakkiPostFormProps = PakkiPostFormOptions & {
+	fullscreen?: boolean;
+	onToggleFullscreen?: () => void;
 	fixed?: boolean;
 	autofocus?: boolean;
 	freezeAfterPosted?: boolean;

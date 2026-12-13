@@ -535,6 +535,21 @@ describe('PakkiApp React 19 shell', () => {
 		expect(actions.publishQuickNote).toHaveBeenCalledTimes(1);
 	});
 
+	test('opens MFM suggestions on the first dollar sign in the timeline composer', async () => {
+		const { container } = await mountPakkiApp(makeSnapshot());
+		const input = quickInputOf(container);
+		await act(async () => { input.focus(); });
+		await act(async () => { enterQuickText(input, '$'); });
+		const options = () => Array.from(window.document.querySelectorAll<HTMLElement>('[data-pakki-autocomplete="mfmTag"] [role="option"]'));
+		expect(options().some(option => option.textContent === 'spin')).toBe(true);
+		await act(async () => { enterQuickText(input, '$sh'); });
+		expect(options().map(option => option.textContent)).toEqual(['shake']);
+		await act(async () => { options()[0]!.click(); });
+		expect(serializeEditorDom(input)).toBe('$[shake ]');
+		expect(window.getSelection()?.focusOffset).toBe('$[shake '.length);
+		expect(container.querySelector('.ti-rocket, .ti-rocket-off')).toBeNull();
+	});
+
 	test('pastes MFM as source and uploads files from the same clipboard in the quick composer', async () => {
 		const { container, actions } = await mountPakkiApp(makeSnapshot());
 		const input = quickInputOf(container);

@@ -11,6 +11,7 @@ import {
 	useRef,
 	useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { acct } from '@@/js/user.js';
 import { pakkiApi } from '../core/api-client.js';
 import { schedulePakkiEnterFrame } from '../core/pakki-motion.js';
@@ -21,6 +22,7 @@ import { recordPakkiRecentlyUsedEmoji, usePakkiEmojiPickerRuntime } from '../emo
 import { PakkiCustomEmoji, PakkiEmoji } from '../mfm/PakkiMfmEmojiNodes.js';
 import { PakkiUserName } from '../note/PakkiUserName.js';
 import { claimPakkiZIndex } from '../overlays/overlay-stack.js';
+import { getPakkiPopupViewport } from '../overlays/popup-anchor.js';
 import { cx, h } from '../shell/h.js';
 import {
 	getAutocompleteMfmParams,
@@ -281,18 +283,21 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 	useLayoutEffect(() => {
 		const root = rootElRef.current;
 		if (!root || typeof window === 'undefined') return;
-		const left = x + root.offsetWidth > window.innerWidth
-			? Math.max(0, window.innerWidth - root.offsetWidth)
-			: x;
-		let top: number;
-		if (y + root.offsetHeight + 24 > window.innerHeight) {
-			top = Math.max(0, y - root.offsetHeight);
-			root.style.marginTop = '0';
-		} else {
-			top = y;
-			root.style.marginTop = 'calc(1em + 8px)';
-		}
-		root.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
+		const align = () => {
+			const viewport = getPakkiPopupViewport();
+			const bottom = viewport.top + viewport.height;
+			const space = Math.max(y - viewport.top, bottom - y - 24);
+			root.style.setProperty('--pakki-autocomplete-height', `${Math.min(viewport.height, space)}px`);
+			const left = Math.max(viewport.left, Math.min(x, viewport.left + viewport.width - root.offsetWidth));
+			const height = root.offsetHeight;
+			const above = y + height + 24 > bottom;
+			const top = Math.max(viewport.top, above ? Math.min(y, bottom) - height : y);
+			root.style.marginTop = above ? '0' : 'calc(1em + 8px)';
+			root.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
+		};
+		align();
+		window.visualViewport?.addEventListener('resize', align);
+		window.visualViewport?.addEventListener('scroll', align);
 		if (!hasPositionedRef.current) {
 			hasPositionedRef.current = true;
 			enterCancelRef.current?.();
@@ -302,6 +307,10 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 				}
 			});
 		}
+		return () => {
+			window.visualViewport?.removeEventListener('resize', align);
+			window.visualViewport?.removeEventListener('scroll', align);
+		};
 	});
 
 	const itemsCount = useMemo(() => {
@@ -578,11 +587,17 @@ export function PakkiAutocomplete<T extends PakkiAutocompleteMode = PakkiAutocom
 	const listNode = renderList();
 	if (!listNode) return null;
 
-	return h('div', {
+	const popup = h('div', {
 		ref: rootElRef,
 		className: cx('_popup', '_shadow', styles.root),
 		style: { zIndex },
 		'data-pakki-autocomplete': type,
+		onMouseDown: (ev) => {
+			if ((ev.target as Element).closest('[role="option"]')) ev.preventDefault();
+		},
 		onContextMenu: (ev) => ev.preventDefault(),
 	}, listNode);
+	// The overlay host is inert while a modal owns focus.
+	const modal = textarea.closest('[data-pakki-modal-type]');
+	return modal ? createPortal(popup, modal) : popup;
 }

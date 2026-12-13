@@ -60,7 +60,8 @@ body[data-ui='pakki'] {
 	}
 
 	#misskey_app {
-		height: 100%;
+		height: var(--pakki-backdrop-height, 100%);
+		translate: var(--pakki-backdrop-offset, none);
 		overflow: hidden;
 	}
 

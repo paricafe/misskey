@@ -13,7 +13,7 @@ import * as menus from '../src/composer/post-form-menus.js';
 import { usePakkiPostFormState } from '../src/composer/use-pakki-post-form-state.js';
 import { h } from '../src/shell/h.js';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
-import { setPakkiI18n } from '../src/core/runtime.js';
+import { pakkiI18n, setPakkiI18n } from '../src/core/runtime.js';
 import { pakkiStorage } from '../src/core/storage.js';
 import { defaultPakkiDriveLaunchers } from '../src/drive/drive-launchers.js';
 import {
@@ -891,6 +891,42 @@ describe('Pakki Composer suite', () => {
 	});
 
 	describe('PakkiPostFormEmojiEditor', () => {
+		it('keeps suggestions interactive inside a compose dialog and inserts MFM at the live caret', async () => {
+			await act(async () => {
+				root.render(h(PakkiPostFormProvider, { value: { renderEmojiInPostForm: true } }, h(PakkiPostFormDialog)));
+			});
+			const el = window.document.querySelector<HTMLElement>('[data-testid="post-form-text"]')!;
+			const input = async (text: string, caret: number) => {
+				await act(async () => {
+					el.textContent = text;
+					window.getSelection()!.collapse(el.firstChild, caret);
+					el.dispatchEvent(new window.InputEvent('input', { bubbles: true }));
+				});
+			};
+			await input('前$后', 2);
+			const option = Array.from(window.document.querySelectorAll<HTMLElement>('[data-pakki-autocomplete="mfmTag"] [role="option"]'))
+				.find(item => item.textContent === 'spin')!;
+			expect(option.closest('[inert]')).toBeNull();
+			expect(option.closest('[data-pakki-modal-type]')).toBe(el.closest('[data-pakki-modal-type]'));
+			const down = new window.MouseEvent('mousedown', { bubbles: true, cancelable: true });
+			await act(async () => {
+				option.dispatchEvent(down);
+				clickElement(option);
+			});
+			expect(down.defaultPrevented).toBe(true);
+			expect(window.document.activeElement).toBe(el);
+			expect(serializeEditorDom(el)).toBe('前$[spin ]后');
+			expect(window.getSelection()?.focusOffset).toBe('前$[spin '.length);
+			await input('前$[spin 星]后', '前$[spin 星'.length);
+			expect(el.querySelector('[data-pakki-editor-mfm]')).toBeNull();
+			await act(async () => {
+				window.getSelection()!.collapse(el.firstChild, '前$[spin 星]'.length);
+				window.document.dispatchEvent(new window.Event('selectionchange'));
+			});
+			expect(el.querySelector('[data-pakki-editor-mfm]')?.textContent).toBe('星');
+			expect(serializeEditorDom(el)).toBe('前$[spin 星]后');
+		});
+
 		it('maps complete MFM to exact UTF-16 source ranges without normalizing aliases or code', () => {
 			const formats = [
 				'$[fg.color=ff0000 $[spin 星🌟]]', '$[spin.speed=1s,speed=2s 转]', '<b>粗体</b>', '***Hello***',
@@ -904,6 +940,46 @@ describe('Pakki Composer suite', () => {
 			for (const token of tokens) {
 				expect(text.slice(token.start, token.end)).toBe(token.type === 'text' ? token.value : token.raw);
 			}
+		});
+
+		it('normalizes only newly typed MFM separators and waits for IME commit before rendering', async () => {
+			const ref = createRef<PakkiPostFormEmojiEditorHandle>();
+			const prefix = '🌸\u3000旧稿 $[spin\u00a0原文]\n';
+			await act(async () => {
+				root.render(h(PakkiPostFormEmojiEditor, { ref, value: prefix }));
+			});
+			const editor = ref.current!;
+			const el = editor.element!;
+			const typed = '$[spin.speed=2s\u00a0星\u00a0星]';
+			const committed = '$[x2\u3000中文]';
+			await act(async () => {
+				editor.focus();
+				el.append(typed);
+				window.getSelection()!.collapse(el.lastChild, typed.length);
+				el.dispatchEvent(new window.InputEvent('input', { bubbles: true, inputType: 'insertText', data: typed }));
+			});
+			const first = prefix + '$[spin.speed=2s 星\u00a0星]';
+			expect(editor.value).toBe(first);
+			expect(el.querySelector('[data-pakki-editor-mfm]')?.textContent).toBe('星\u00a0星');
+			await act(async () => {
+				el.dispatchEvent(new window.CompositionEvent('compositionstart', { bubbles: true }));
+				el.append(committed);
+				window.getSelection()!.collapse(el.lastChild, committed.length);
+				el.dispatchEvent(new window.InputEvent('input', { bubbles: true, isComposing: true }));
+			});
+			expect(editor.value).toBe(first);
+			await act(async () => {
+				const end = new window.CompositionEvent('compositionend', { bubbles: true });
+				Object.defineProperty(end, 'data', { value: committed });
+				el.dispatchEvent(end);
+			});
+			expect(editor.value).toBe(first + '$[x2 中文]');
+			expect(Array.from(el.querySelectorAll('[data-pakki-editor-mfm]'), node => node.textContent)).toEqual(['星\u00a0星', '中文']);
+			expect(editor.selectionStart).toBe(editor.value.length);
+			const paste = new window.Event('paste', { bubbles: true, cancelable: true });
+			Object.defineProperty(paste, 'clipboardData', { value: { getData: () => typed } });
+			await act(async () => { el.dispatchEvent(paste); });
+			expect(serializeEditorDom(el)).toBe(first + '$[x2 中文]' + typed);
 		});
 
 		it('reveals only the tapped source, keeps adjacent animations mounted and preserves undo and copy offsets', async () => {
@@ -1344,6 +1420,40 @@ describe('Pakki Composer suite', () => {
 	});
 
 	describe('PakkiPostForm, PakkiPostFormDialog & pakkiPost', () => {
+		it('keeps the same draft, selection and audience when entering and leaving full screen', async () => {
+			const closed = vi.fn();
+			await act(async () => {
+				root.render(h(PakkiPostFormDialog, {
+					initialText: 'An unfinished draft',
+					initialVisibility: 'home',
+					initialLocalOnly: true,
+					onClosed: closed,
+				}));
+			});
+			const dialog = window.document.querySelector<HTMLElement>('[data-pakki-compose-dialog]')!;
+			const text = dialog.querySelector<HTMLTextAreaElement>('[data-testid="post-form-text"]')!;
+			const toggle = dialog.querySelector<HTMLButtonElement>('[data-testid="post-form-fullscreen-toggle"]')!;
+			const visibility = dialog.querySelector<HTMLButtonElement>('[data-testid="post-form-visibility"]')!;
+			expect(dialog.querySelector('.ti-rocket, .ti-rocket-off, [data-testid="post-form-local-only"]')).toBeNull();
+			expect(visibility.textContent).toContain(pakkiI18n.ts._visibility.disableFederation);
+			text.setSelectionRange(3, 8);
+			await act(async () => { clickElement(toggle); });
+			expect(dialog.hasAttribute('data-pakki-fullscreen')).toBe(true);
+			expect(toggle.getAttribute('aria-pressed')).toBe('true');
+			await act(async () => {
+				text.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+			});
+			expect(dialog.hasAttribute('data-pakki-fullscreen')).toBe(false);
+			expect(toggle.getAttribute('aria-pressed')).toBe('false');
+			expect(dialog.querySelector('[data-testid="post-form-text"]')).toBe(text);
+			expect([text.value, text.selectionStart, text.selectionEnd]).toEqual(['An unfinished draft', 3, 8]);
+			expect(visibility.textContent).toContain(pakkiI18n.ts._visibility.disableFederation);
+			await act(async () => { clickElement(toggle); });
+			await act(async () => { clickElement(dialog.querySelector('.ti-arrow-left')!.closest('button')!); });
+			expect(dialog.hasAttribute('data-pakki-fullscreen')).toBe(false);
+			expect(closed).not.toHaveBeenCalled();
+		});
+
 		it('shares one attachment menu without a separate preview and preserves draft visibility', async () => {
 			vi.useFakeTimers();
 			await act(async () => {

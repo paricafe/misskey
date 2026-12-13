@@ -27,7 +27,7 @@ import {
 	syncEditorDom,
 	tokenizePostFormText,
 } from './post-form-emoji-editor.js';
-import { getMfmEditOffset } from './post-form-mfm.js';
+import { getMfmEditOffset, normalizeTypedMfmSpaces } from './post-form-mfm.js';
 import styles from './pakki-post-form-emoji-editor.module.scss';
 import type { EditorSelectionRange, EditorToken } from './post-form-emoji-editor.js';
 import type {
@@ -353,13 +353,14 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		dispatchSyntheticInput();
 	}, [commitLocalText, dispatchSyntheticInput, reconcileDom]);
 
-	const syncFromDomInput = useCallback((coalesceHistory: boolean): void => {
+	const syncFromDomInput = useCallback((coalesceHistory: boolean, input: string | null): void => {
 		const el = editorElRef.current;
 		if (!el || isComposingRef.current || typeof window === 'undefined') return;
 
-		const nextText = serializeEditorDom(el);
+		const raw = serializeEditorDom(el);
 		const sel = getDomSelectionOffsets(el, window.getSelection())
-			?? clampSelection(lastSelectionStartRef.current, lastSelectionEndRef.current, nextText.length);
+			?? clampSelection(lastSelectionStartRef.current, lastSelectionEndRef.current, raw.length);
+		const nextText = normalizeTypedMfmSpaces(raw, sel.end, input);
 		lastSelectionStartRef.current = sel.start;
 		lastSelectionEndRef.current = sel.end;
 
@@ -451,6 +452,15 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		}
 		reconcileDom(focused, targetSelection);
 	}, [getCurrentSelection, isEditorFocused, reconcileDom, value]);
+
+	useLayoutEffect(() => {
+		if (!formats.length || isComposingRef.current || !isEditorFocused()) return;
+		const selection = window.getSelection();
+		// WebKit can still target the start of an empty placeholder after its portal fills.
+		if (selection?.isCollapsed && selection.anchorNode === editorElRef.current) {
+			selection.collapse(selection.anchorNode, selection.anchorOffset);
+		}
+	}, [formats, isEditorFocused]);
 
 	useEffect(() => {
 		failedEmojiUrlsRef.current.clear();
@@ -566,21 +576,22 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		getCaretClientRect,
 	}), [focus, getCaretClientRect, getCurrentSelection, insertText, setSelectionRange]);
 
-	const handleInput = useCallback((): void => {
+	const handleInput = useCallback((ev: Event): void => {
 		if (dispatchingSyntheticInputRef.current) return;
 		if (disabled || readonly) return;
 		if (isComposingRef.current) return;
 		const coalesce = canCoalesceNextInputRef.current;
 		canCoalesceNextInputRef.current = true;
-		syncFromDomInput(coalesce);
+		syncFromDomInput(coalesce, ev instanceof InputEvent && ev.inputType === 'insertText' ? ev.data : null);
 	}, [disabled, readonly, syncFromDomInput]);
 
 	useLayoutEffect(() => {
 		const el = editorElRef.current;
 		if (!el) return undefined;
-		el.addEventListener('input', handleInput);
+		// Autocomplete reads the updated source during bubbling, even after this handler is rebound.
+		el.addEventListener('input', handleInput, true);
 		return () => {
-			el.removeEventListener('input', handleInput);
+			el.removeEventListener('input', handleInput, true);
 		};
 	}, [handleInput]);
 
@@ -693,7 +704,7 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		setIsComposing(false);
 		onImeTextLengthChange?.(0);
 		onCompositionEnd?.(ev);
-		syncFromDomInput(false);
+		syncFromDomInput(false, ev.data);
 		dispatchSyntheticInput();
 	}, [dispatchSyntheticInput, onCompositionEnd, onImeTextLengthChange, syncFromDomInput]);
 

@@ -24,7 +24,7 @@
 	display: block;
 	margin: 0;
 	padding: 4px 0;
-	max-height: 190px;
+	max-height: min(190px, var(--pakki-autocomplete-height) - 8px);
 	max-width: 500px;
 	overflow: auto;
 	list-style: none;

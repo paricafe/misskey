@@ -4,11 +4,10 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { PakkiAutocompleteController } from './autocomplete-controller.js';
+import { attachEditorAutocomplete, PakkiAutocompleteController } from './autocomplete-controller.js';
 import { insertTextAtCaret } from './post-form-emoji-editor.js';
 import type { MutableRefObject, RefObject } from 'react';
 import type * as Misskey from 'misskey-js';
-import type { PakkiEditableAutocompleteTarget } from './autocomplete.js';
 import type { PakkiPostFormEmojiEditorHandle } from './PakkiPostFormEmojiEditor.js';
 import type { PakkiPostFormLiveState } from './post-form-submit.js';
 
@@ -125,28 +124,7 @@ export function usePakkiPostFormEditorBindings(params: {
 		textAutocompleteRef.current = null;
 
 		if (renderEmojiInPostForm) {
-			const editor = emojiEditorRef.current;
-			const element = editor?.element;
-			if (editor && element) {
-				const adapter: PakkiEditableAutocompleteTarget = {
-					element,
-					get value() {
-						return editor.value;
-					},
-					get selectionStart() {
-						return editor.selectionStart;
-					},
-					focus: () => editor.focus(),
-					setSelectionRange: (s, e) => editor.setSelectionRange(s, e),
-					getCaretClientRect: () => editor.getCaretClientRect(),
-				};
-				textAutocompleteRef.current = new PakkiAutocompleteController(
-					adapter,
-					() => latestStateRef.current.text,
-					(next) => setText(next),
-					{ runtimeHooks: autocompleteHooks },
-				);
-			}
+			textAutocompleteRef.current = attachEditorAutocomplete(emojiEditorRef.current, setText, { runtimeHooks: autocompleteHooks });
 		} else if (textareaElRef.current) {
 			textAutocompleteRef.current = new PakkiAutocompleteController(
 				textareaElRef.current,

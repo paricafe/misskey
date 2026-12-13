@@ -8,11 +8,94 @@
  * ============================================================ */
 
 .dialogForm {
+	--top-gap: clamp(0px, 8dvh - 32px, 72px);
 	position: relative;
 	width: 100%;
 	max-width: 620px;
 	min-width: 0;
-	margin: clamp(0px, 8dvh - 32px, 72px) auto auto;
+	margin: var(--top-gap) auto auto;
+	translate: 0 var(--pakki-compose-top, 0px);
+
+	> .root {
+		display: flex;
+		flex-direction: column;
+		max-height: var(--pakki-compose-limit, calc(var(--pakki-compose-height, 100dvh) - var(--top-gap) - var(--pakki-dialog-padding, 32px) * 2));
+	}
+
+	.header, .footer {
+		flex: none;
+	}
+
+	.editorBody {
+		min-height: 0;
+		overflow: auto;
+		overscroll-behavior: contain;
+		scroll-padding-block: 12px;
+	}
+
+	.text {
+		max-height: none;
+		resize: none;
+	}
+}
+
+.dialogForm[data-pakki-fullscreen] {
+	position: fixed;
+	inset: var(--pakki-compose-top, 0px) 0 auto;
+	max-width: none;
+	height: var(--pakki-compose-height, 100dvh);
+	margin: 0;
+	translate: none;
+	transition: none;
+	background: var(--pakki-surface);
+	overflow: clip;
+
+	&::before {
+		display: none;
+	}
+
+	// Keep the original face mounted so @starting-style only runs on first open.
+	[data-pakki-button-face] {
+		visibility: hidden;
+	}
+
+	> .root:global(._popup) {
+		height: 100%;
+		max-height: none;
+		box-sizing: border-box;
+		padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+		background: var(--pakki-surface);
+		border-radius: 0;
+		box-shadow: none !important;
+		clip-path: none;
+		transition: none;
+	}
+
+	.header, .editorBody, .footer {
+		box-sizing: border-box;
+		width: min(100%, 760px);
+		margin-inline: auto;
+	}
+
+	.editorBody {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+
+		> * {
+			flex-shrink: 0;
+		}
+	}
+
+	.footer {
+		position: relative;
+		background: var(--pakki-surface);
+	}
+
+	.textOuter {
+		flex: 1 0 auto;
+		display: flex;
+	}
 }
 
 .root {
@@ -142,10 +225,6 @@
 	&:disabled {
 		background: none;
 	}
-
-	&.danger {
-		color: #ff2a2a;
-	}
 }
 
 .cancel,
@@ -173,6 +252,19 @@
 	&:enabled > .headerRightButtonText {
 		opacity: 0.8;
 	}
+}
+
+.visibility.local {
+	display: inline-flex;
+	align-items: center;
+	background: var(--MI_THEME-accentedBg);
+	color: var(--MI_THEME-accent);
+}
+
+.localLabel {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	padding-inline-start: 6px;
 }
 
 .targetNote {
@@ -472,7 +564,6 @@
 		corner-shape: var(--pakki-corner);
 	}
 
-	.headerRightItem.danger,
 	.cwTextCount.cwTextOver,
 	.textCount.textOver {
 		color: var(--MI_THEME-error);

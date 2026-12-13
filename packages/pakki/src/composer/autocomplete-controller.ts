@@ -13,6 +13,7 @@ import {
 	parseAutocompleteTrigger,
 } from './autocomplete.js';
 import type { ReactNode } from 'react';
+import type { PakkiPostFormEmojiEditorHandle } from './PakkiPostFormEmojiEditor.js';
 import type {
 	PakkiAutocompleteCompletionResult,
 	PakkiAutocompleteMatch,
@@ -20,6 +21,31 @@ import type {
 	PakkiAutocompleteTarget,
 	PakkiSuggestionType,
 } from './autocomplete.js';
+
+type AutocompleteOptions = {
+	onlyType?: readonly PakkiSuggestionType[];
+	runtimeHooks?: PakkiAutocompleteRuntimeHooks;
+};
+
+export function attachEditorAutocomplete(
+	editor: PakkiPostFormEmojiEditorHandle | null,
+	setText: (text: string) => void,
+	options: AutocompleteOptions,
+): PakkiAutocompleteController | null {
+	if (!editor?.element) return null;
+	return new PakkiAutocompleteController({
+		element: editor.element,
+		get value() {
+			return editor.value;
+		},
+		get selectionStart() {
+			return editor.selectionStart;
+		},
+		focus: editor.focus,
+		setSelectionRange: editor.setSelectionRange,
+		getCaretClientRect: editor.getCaretClientRect,
+	}, () => editor.value, setText, options);
+}
 
 export class PakkiAutocompleteController {
 	private target: PakkiAutocompleteTarget;
@@ -41,10 +67,7 @@ export class PakkiAutocompleteController {
 		target: PakkiAutocompleteTarget,
 		getText: () => string,
 		setText: (nextText: string) => void,
-		options?: {
-			onlyType?: readonly PakkiSuggestionType[];
-			runtimeHooks?: PakkiAutocompleteRuntimeHooks;
-		},
+		options?: AutocompleteOptions,
 	) {
 		this.target = target;
 		this.hostElement = isNativeAutocompleteInput(target) ? target : target.element;
