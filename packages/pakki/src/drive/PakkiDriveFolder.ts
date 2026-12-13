@@ -17,14 +17,13 @@ import {
 	checkPakkiDragDataType,
 	copyPakkiDriveToClipboard,
 	emitPakkiDriveEvent,
-	getPakkiDragData,
 	isFileDragEvent,
-	isPakkiCircularReferenceError,
 	isPakkiFolderNotEmptyError,
 	resolveDropEffectForDrag,
 	setPakkiDragData,
 	useResolvedPakkiDriveContext,
 } from './PakkiDriveProvider.js';
+import { moveDroppedDriveItems, performMoveFolder } from './drive-state-actions.js';
 import { getDefaultPakkiDriveLaunchers } from './drive-types.js';
 import styles from './pakki-drive.module.scss';
 import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
@@ -115,60 +114,7 @@ export function PakkiDriveFolder({
 			return;
 		}
 
-		const droppedFiles = getPakkiDragData(ev, 'driveFiles');
-		if (droppedFiles != null && droppedFiles.length > 0) {
-			void pakkiApi('drive/files/move-bulk', {
-				fileIds: droppedFiles.map((f) => f.id),
-				folderId: folder.id,
-			}).then(() => {
-				const updated = droppedFiles.map((x) => ({
-					...x,
-					folderId: folder.id,
-					folder,
-				}));
-				emitPakkiDriveEvent('driveFilesUpdated', updated);
-				for (const f of updated) {
-					ctx.onFileUpdated?.(f);
-				}
-			}).catch((err: unknown) => {
-				void pakkiAlert({
-					type: 'error',
-					text: err instanceof Error ? err.message : pakkiI18n.ts.somethingHappened,
-				});
-			});
-		}
-
-		const droppedFolders = getPakkiDragData(ev, 'driveFolders');
-		if (droppedFolders != null && droppedFolders.length > 0) {
-			const droppedFolder = droppedFolders[0];
-			if (!droppedFolder || droppedFolder.id === folder.id) return;
-
-			void pakkiApi<Misskey.entities.DriveFolder>('drive/folders/update', {
-				folderId: droppedFolder.id,
-				parentId: folder.id,
-			}).then((res) => {
-				const updated: Misskey.entities.DriveFolder = res ?? {
-					...droppedFolder,
-					parentId: folder.id,
-					parent: folder,
-				};
-				emitPakkiDriveEvent('driveFoldersUpdated', [updated]);
-				ctx.onFolderUpdated?.(updated);
-			}).catch((err: unknown) => {
-				if (isPakkiCircularReferenceError(err)) {
-					void pakkiAlert({
-						type: 'error',
-						title: pakkiI18n.ts.unableToProcess,
-						text: pakkiI18n.ts.circularReferenceFolder,
-					});
-				} else {
-					void pakkiAlert({
-						type: 'error',
-						text: pakkiI18n.ts.somethingHappened,
-					});
-				}
-			});
-		}
+		moveDroppedDriveItems(ev, folder, ctx);
 	}, [ctx, folder, onUpload]);
 
 	const handleDragStart = useCallback((ev: ReactDragEvent<HTMLDivElement>) => {
@@ -212,35 +158,7 @@ export function PakkiDriveFolder({
 		if (!launchers) return;
 		const res = await launchers.selectDriveFolder(null);
 		if (res.canceled) return;
-		const target = res.folders[0] ?? null;
-		if (target && target.id === folder.id) return;
-
-		try {
-			const updatedRes = await pakkiApi<Misskey.entities.DriveFolder>('drive/folders/update', {
-				folderId: folder.id,
-				parentId: target ? target.id : null,
-			});
-			const updated: Misskey.entities.DriveFolder = updatedRes ?? {
-				...folder,
-				parentId: target ? target.id : null,
-				parent: target,
-			};
-			emitPakkiDriveEvent('driveFoldersUpdated', [updated]);
-			ctx.onFolderUpdated?.(updated);
-		} catch (err: unknown) {
-			if (isPakkiCircularReferenceError(err)) {
-				void pakkiAlert({
-					type: 'error',
-					title: pakkiI18n.ts.unableToProcess,
-					text: pakkiI18n.ts.circularReferenceFolder,
-				});
-			} else {
-				void pakkiAlert({
-					type: 'error',
-					text: pakkiI18n.ts.somethingHappened,
-				});
-			}
-		}
+		await performMoveFolder(folder, res.folders[0] ?? null, ctx);
 	}, [ctx, folder]);
 
 	const setAsUploadFolder = useCallback(() => {

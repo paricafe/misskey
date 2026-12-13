@@ -31,11 +31,13 @@ import {
 	editFileCaption,
 	getDefaultPakkiDriveLaunchers,
 	launchUploader,
+	resetPakkiDriveEventsForTest,
 	resetPakkiDriveLaunchersForTest,
 	selectDriveFolder,
 	selectFile,
 	selectUser,
 	setPakkiDriveRuntime,
+	subscribePakkiDriveEvent,
 	useOptionalPakkiDriveContext,
 	usePakkiDriveContext,
 	usePakkiUploader,
@@ -336,6 +338,7 @@ describe('Pakki Batch 2.2 Drive, Uploader, Caption & User Select', () => {
 		clearPakkiOverlaysForTest();
 		resetPakkiZIndexesForTest();
 		resetPakkiApiRuntime();
+		resetPakkiDriveEventsForTest();
 		resetPakkiDriveLaunchersForTest();
 		for (const container of containers.splice(0)) {
 			container.remove();
@@ -364,6 +367,113 @@ describe('Pakki Batch 2.2 Drive, Uploader, Caption & User Select', () => {
 			),
 		);
 		expect(inside.querySelector('[data-testid="probe"]')?.textContent).toBe('u-drive');
+	});
+
+	describe('drive moves', () => {
+		const parent = makeDriveFolder({ id: 'parent' });
+		const current = makeDriveFolder({ id: 'current', parentId: parent.id, parent });
+		const source = makeDriveFolder({ id: 'source', parentId: current.id });
+		const target = makeDriveFolder({ id: 'target', parentId: current.id });
+		const files = ['one', 'two'].map(id => makeDriveFile({ id, folderId: current.id }));
+
+		async function openDrive() {
+			const request = vi.fn(async (_endpoint: string, _params?: Record<string, unknown>): Promise<unknown> => undefined);
+			setPakkiApiRuntime(makeApiRuntime((endpoint, params) => {
+				if (endpoint === 'drive/folders/show') return current;
+				if (endpoint === 'drive/folders') return [source, target];
+				if (endpoint === 'drive/files') return files;
+				return request(endpoint, params);
+			}));
+			const onFileUpdated = vi.fn();
+			const onFolderUpdated = vi.fn();
+			const fileEvent = vi.fn();
+			const folderEvent = vi.fn();
+			subscribePakkiDriveEvent('driveFilesUpdated', fileEvent);
+			subscribePakkiDriveEvent('driveFoldersUpdated', folderEvent);
+			const el = mount(createElement(PakkiDriveProvider, { value: { onFileUpdated, onFolderUpdated } },
+				createElement(PakkiOverlayHost),
+				createElement(PakkiDrive, { initialFolder: current, select: 'file', multiple: true }),
+			));
+			await flushMicrotasks();
+			const drop = async (selector: string, items: { files: Misskey.entities.DriveFile[] } | { folder: Misskey.entities.DriveFolder }) => {
+				const dataTransfer = makeDataTransfer('files' in items
+					? { 'misskey/drivefiles': JSON.stringify(items.files) }
+					: { 'misskey/drivefolders': JSON.stringify([items.folder]) });
+				const event = Object.assign(new window.Event('drop', { bubbles: true, cancelable: true }), { dataTransfer });
+				act(() => { el.querySelector(selector)!.dispatchEvent(event); });
+				expect(event.defaultPrevented).toBe(true);
+				await flushMicrotasks();
+			};
+			return { el, drop, request, onFileUpdated, onFolderUpdated, fileEvent, folderEvent };
+		}
+
+		const main = '[data-testid="drive-main"]';
+		const card = '[data-drive-folder-id="target"]';
+		const root = '[data-drive-nav-folder-id="root"]';
+		const breadcrumb = '[data-drive-nav-folder-id="parent"]';
+
+		it.each([
+			[card, target], [breadcrumb, parent], [root, null], [main, current],
+		] as const)('moves a file batch with one request and one event at %s', async (selector, destination) => {
+			const { drop, request, fileEvent, onFileUpdated, el } = await openDrive();
+			const incoming = selector === main ? files.map(f => ({ ...f, id: 'new-' + f.id, folderId: null })) : files;
+			await drop(selector, { files: incoming });
+			const folderId = destination?.id ?? null;
+			expect(request).toHaveBeenCalledExactlyOnceWith('drive/files/move-bulk', { fileIds: incoming.map(f => f.id), folderId });
+			const updated = incoming.map(f => ({ ...f, folderId, folder: destination }));
+			expect(fileEvent).toHaveBeenCalledExactlyOnceWith(updated);
+			expect(onFileUpdated.mock.calls).toEqual(updated.map(f => [f]));
+			expect(el.querySelectorAll('[data-drive-file-id]')).toHaveLength(selector === main ? 4 : 0);
+		});
+
+		it.each([
+			[card, target], [breadcrumb, parent], [root, null], [main, current],
+		] as const)('moves a folder once at %s and reconciles the current directory', async (selector, destination) => {
+			const { drop, request, folderEvent, onFolderUpdated, el } = await openDrive();
+			const folder = selector === main ? makeDriveFolder({ id: 'outside' }) : source;
+			const parentId = destination?.id ?? null;
+			const updated = { ...folder, parentId, parent: destination };
+			const response = selector === card ? { ...updated, name: 'Server name' } : null;
+			request.mockResolvedValueOnce(response);
+			await drop(selector, { folder });
+			expect(request).toHaveBeenCalledExactlyOnceWith('drive/folders/update', { folderId: folder.id, parentId });
+			expect(folderEvent).toHaveBeenCalledExactlyOnceWith([response ?? updated]);
+			expect(onFolderUpdated).toHaveBeenCalledExactlyOnceWith(response ?? updated);
+			expect(el.querySelectorAll('[data-drive-folder-id]')).toHaveLength(selector === main ? 3 : 1);
+		});
+
+		it('ignores self drops and same-directory moves, including stale folder data and mixed file batches', async () => {
+			const { drop, request, folderEvent, fileEvent } = await openDrive();
+			await drop(card, { folder: target });
+			await drop(main, { folder: { ...source, parentId: null } });
+			await drop(main, { folder: makeDriveFolder({ id: 'not-yet-loaded', parentId: current.id }) });
+			await drop(main, { files });
+			expect(request).not.toHaveBeenCalled();
+			expect(folderEvent).not.toHaveBeenCalled();
+			expect(fileEvent).not.toHaveBeenCalled();
+			await drop(main, { files: [...files, makeDriveFile({ id: 'other' })] });
+			expect(request).toHaveBeenCalledExactlyOnceWith('drive/files/move-bulk', { fileIds: ['other'], folderId: current.id });
+			expect(fileEvent).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ id: 'other' })]);
+		});
+
+		it('keeps the source and selection intact on failed moves, including recursive nesting', async () => {
+			const { el, drop, request, fileEvent, folderEvent, onFileUpdated, onFolderUpdated } = await openDrive();
+			const file = el.querySelector<HTMLElement>('[data-drive-file-id="one"]')!;
+			act(() => file.click());
+			expect(file.getAttribute('aria-selected')).toBe('true');
+			request.mockRejectedValueOnce(new Error('Move failed')).mockRejectedValueOnce({ code: 'RECURSIVE_NESTING' });
+			await drop(root, { files });
+			expect(window.document.body.textContent).toContain('Move failed');
+			expect(file.isConnected).toBe(true);
+			expect(file.getAttribute('aria-selected')).toBe('true');
+			act(() => window.document.querySelector<HTMLButtonElement>('[data-testid="modal-dialog-ok"]')!.click());
+			await flushMicrotasks();
+			await drop(card, { folder: parent });
+			expect(window.document.body.textContent).toContain('Cannot move folder into its own subfolder.');
+			expect(el.querySelectorAll('[data-drive-folder-id]')).toHaveLength(2);
+			expect(request).toHaveBeenCalledTimes(2);
+			for (const listener of [fileEvent, folderEvent, onFileUpdated, onFolderUpdated]) expect(listener).not.toHaveBeenCalled();
+		});
 	});
 
 	it('renders folders/files, breadcrumbs, search/filter/sort, multi-select, loadMore, and circular-reference error', async () => {

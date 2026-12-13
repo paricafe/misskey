@@ -12,11 +12,13 @@ import {
 } from '../overlays/PakkiOverlayHost.js';
 import {
 	emitPakkiDriveEvent,
+	getPakkiDragData,
 	isPakkiCircularReferenceError,
 	isPakkiFolderNotEmptyError,
 } from './PakkiDriveProvider.js';
 import { getDefaultPakkiDriveLaunchers } from './drive-types.js';
 import type * as Misskey from 'misskey-js';
+import type { DragEvent as ReactDragEvent } from 'react';
 import type { PakkiMenuItemInput } from '../overlays/PakkiMenu.js';
 import type { PakkiDriveContextValue, PakkiDriveFileFilter } from './drive-types.js';
 
@@ -506,11 +508,13 @@ export async function performDeleteFolder(params: {
 }
 
 export async function performMoveFilesBulk(
-	filesToMove: readonly Misskey.entities.DriveFile[],
+	files: readonly Misskey.entities.DriveFile[],
 	targetFolder: Misskey.entities.DriveFolder | null,
 	ctx: PakkiDriveContextValue,
 ): Promise<void> {
-	const targetFolderId = targetFolder ? targetFolder.id : null;
+	const targetFolderId = targetFolder?.id ?? null;
+	const filesToMove = files.filter(file => file.folderId !== targetFolderId);
+	if (filesToMove.length === 0) return;
 	try {
 		await pakkiApi('drive/files/move-bulk', {
 			fileIds: filesToMove.map((f) => f.id),
@@ -549,27 +553,20 @@ export async function promptMoveSelectedFilesBulk(
 	await performMoveFilesBulk(selectedFiles, targetFolder, ctx);
 }
 
-export async function performMoveFolderDrop(
-	droppedFolder: Misskey.entities.DriveFolder,
+export async function performMoveFolder(
+	folder: Misskey.entities.DriveFolder,
 	targetFolder: Misskey.entities.DriveFolder | null,
-	existingFoldersInView: readonly Misskey.entities.DriveFolder[],
 	ctx: PakkiDriveContextValue,
 ): Promise<void> {
-	if (targetFolder && droppedFolder.id === targetFolder.id) return;
-	if (existingFoldersInView.some((f) => f.id === droppedFolder.id)) return;
+	const parentId = targetFolder?.id ?? null;
+	if (folder.id === parentId || folder.parentId === parentId) return;
 
-	const targetParentId = targetFolder ? targetFolder.id : null;
 	try {
-		const res = await pakkiApi<Misskey.entities.DriveFolder>('drive/folders/update', {
-			folderId: droppedFolder.id,
-			parentId: targetParentId,
+		const res = await pakkiApi<Misskey.entities.DriveFolder | null>('drive/folders/update', {
+			folderId: folder.id,
+			parentId,
 		});
-		const updated: Misskey.entities.DriveFolder =
-			(res as Misskey.entities.DriveFolder | null | undefined) ?? {
-				...droppedFolder,
-				parentId: targetParentId,
-				parent: targetFolder,
-			};
+		const updated = res ?? { ...folder, parentId, parent: targetFolder };
 		emitPakkiDriveEvent('driveFoldersUpdated', [updated]);
 		ctx.onFolderUpdated?.(updated);
 	} catch (err: unknown) {
@@ -586,6 +583,24 @@ export async function performMoveFolderDrop(
 			});
 		}
 	}
+}
+
+export function moveDroppedDriveItems(
+	ev: ReactDragEvent<HTMLElement>,
+	targetFolder: Misskey.entities.DriveFolder | null,
+	ctx: PakkiDriveContextValue,
+	foldersInTarget?: readonly Misskey.entities.DriveFolder[],
+): void {
+	const files = getPakkiDragData(ev, 'driveFiles');
+	if (Array.isArray(files) && files.length > 0) {
+		if (files.some(file => !file?.id)) return;
+		void performMoveFilesBulk(files, targetFolder, ctx);
+		return;
+	}
+
+	const folder = getPakkiDragData(ev, 'driveFolders')?.[0];
+	if (!folder?.id || foldersInTarget?.some(item => item.id === folder.id)) return;
+	void performMoveFolder(folder, targetFolder, ctx);
 }
 
 export function buildAddFileMenuItems(

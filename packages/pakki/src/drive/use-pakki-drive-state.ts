@@ -18,7 +18,6 @@ import { h } from '../shell/h.js';
 import { buildPakkiDriveFileMenu } from './PakkiDriveFile.js';
 import {
 	checkPakkiDragDataType,
-	getPakkiDragData,
 	isFileDragEvent,
 	resolveDropEffectForDrag,
 	setPakkiDragData,
@@ -41,9 +40,8 @@ import {
 	groupFilesByMonth,
 	mergeUpdatedFilesInView,
 	mergeUpdatedFoldersInView,
+	moveDroppedDriveItems,
 	performDeleteFolder,
-	performMoveFilesBulk,
-	performMoveFolderDrop,
 	promptCreateFolder,
 	promptMoveSelectedFilesBulk,
 	promptRenameFolder,
@@ -579,27 +577,14 @@ export function usePakkiDriveState(options: UsePakkiDriveStateOptions) {
 		ev.stopPropagation();
 		setDraghover(false);
 
+		if (!ev.dataTransfer) return;
 		if (ev.dataTransfer.files.length > 0) {
-			const launchers = getDefaultPakkiDriveLaunchers();
-			void launchers?.launchUploader(Array.from(ev.dataTransfer.files), {
-				multiple: true,
-				folderId: folderRef.current?.id ?? null,
-			});
+			handleUploadRequested(Array.from(ev.dataTransfer.files), folderRef.current);
 			return;
 		}
 
-		const droppedFiles = getPakkiDragData(ev, 'driveFiles');
-		if (droppedFiles != null && droppedFiles.length > 0) {
-			void performMoveFilesBulk(droppedFiles, folderRef.current, ctx);
-		}
-
-		const droppedFolders = getPakkiDragData(ev, 'driveFolders');
-		if (droppedFolders != null && droppedFolders.length > 0) {
-			const droppedFolder = droppedFolders[0];
-			if (!droppedFolder) return;
-			void performMoveFolderDrop(droppedFolder, folderRef.current, folders, ctx);
-		}
-	}, [ctx, folders]);
+		moveDroppedDriveItems(ev, folderRef.current, ctx, folders);
+	}, [ctx, folders, handleUploadRequested]);
 
 	const handleSortChange = useCallback((nextSort: PakkiDriveSortMode) => {
 		setSortMode(nextSort);
