@@ -4,6 +4,7 @@
  */
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { PakkiPostFormEmojiEditor } from '../composer/PakkiPostFormEmojiEditor.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
 import { i18n } from '../core/runtime.js';
 import { cx, h } from './h.js';
@@ -11,6 +12,7 @@ import { canPublishQuickNote, isValidPollDraft } from './layout-rules.js';
 import { PakkiComposerExtras } from './PakkiComposerExtras.js';
 import { PakkiComposerToolbar } from './PakkiComposerToolbar.js';
 import composerStyles from './pakki-composer.module.scss';
+import type { PakkiPostFormEmojiEditorHandle } from '../composer/PakkiPostFormEmojiEditor.js';
 import type {
 	PakkiBridgeActions,
 	PakkiComposeDraft,
@@ -49,7 +51,8 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 
 	const returnedSelection = useRef<PakkiTextSelection | null>(null);
 	const sectionRef = useRef<HTMLElement | null>(null);
-	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+	const editorRef = useRef<PakkiPostFormEmojiEditorHandle | null>(null);
+	const [editorKey, setEditorKey] = useState(0);
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 	const holdingOpenRef = useRef(false);
 
@@ -65,17 +68,13 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 	}, [snapshot.defaultVisibility, snapshot.defaultLocalOnly]);
 
 	useLayoutEffect(() => {
-		const el = textareaRef.current;
-		if (!el) return;
-		el.style.height = 'auto';
-		el.style.height = `${Math.min(el.scrollHeight, 280)}px`;
-		if (!fullEditorOpen && returnedSelection.current) {
-			const { start, end } = returnedSelection.current;
-			returnedSelection.current = null;
-			el.focus({ preventScroll: true });
-			el.setSelectionRange(start, end);
-		}
-	}, [text, fullEditorOpen, onTimeline]);
+		const input = editorRef.current;
+		if (!input || fullEditorOpen || !returnedSelection.current) return;
+		const { start, end } = returnedSelection.current;
+		returnedSelection.current = null;
+		input.focus({ preventScroll: true });
+		input.setSelectionRange(start, end);
+	}, [fullEditorOpen, onTimeline]);
 
 	const extrasOffsets = useRef(new Map<HTMLElement, number>());
 	const measureComposer = useCallback(() => {
@@ -116,22 +115,6 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 	useLayoutEffect(() => {
 		if (sectionRef.current?.style.height) measureComposer();
 	}, [attachedFiles.length, cwOpen, isExpanded, measureComposer, moreToolsOpen, uploadingCount, visibility]);
-
-	const insertAtCursor = useCallback((snippet: string) => {
-		const el = textareaRef.current;
-		if (!el) {
-			setDraft((prev) => ({ ...prev, text: prev.text + snippet }));
-			return;
-		}
-		const start = el.selectionStart;
-		const end = el.selectionEnd;
-		setDraft((prev) => ({ ...prev, text: prev.text.slice(0, start) + snippet + prev.text.slice(end) }));
-		window.requestAnimationFrame(() => {
-			el.focus();
-			const caret = start + snippet.length;
-			el.setSelectionRange(caret, caret);
-		});
-	}, []);
 
 	const appendFiles = useCallback((files: PakkiComposeDraft['files']) => {
 		if (!files.length) return;
@@ -184,25 +167,27 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 		holdingOpenRef.current = true;
 		actions.pickEmoji(anchorEl, (emoji) => {
 			holdingOpenRef.current = false;
-			insertAtCursor(emoji);
+			editorRef.current?.insertText(emoji);
 		});
 		window.setTimeout(() => {
 			holdingOpenRef.current = false;
 		}, 350);
-	}, [actions, insertAtCursor]);
+	}, [actions]);
 
 	const effectiveLocalOnly = visibility === 'specified' ? false : localOnly;
 
 	const finishPost = useCallback(() => {
 		returnedSelection.current = null;
 		setDraft(emptyDraft(snapshot));
+		// Do not carry undo history across published notes.
+		setEditorKey(key => key + 1);
 		setMoreToolsOpen(false);
 		setExpanded(false);
 	}, [snapshot]);
 
 	const openFullEditor = useCallback(async () => {
 		const anchor = sectionRef.current;
-		const el = textareaRef.current;
+		const el = editorRef.current;
 		if (!anchor || !el || uploadingCount || submitting || fullEditorOpen) return;
 		holdingOpenRef.current = true;
 		setEditor('full');
@@ -351,18 +336,17 @@ export const PakkiQuickComposer = memo<PakkiQuickComposerProps>(({ snapshot, act
 			className: composerStyles.composerAvatar,
 		}),
 		h('div', { className: composerStyles.composerBody },
-			h('textarea', {
-				ref: textareaRef,
+			h(PakkiPostFormEmojiEditor, {
+				key: editorKey,
+				ref: editorRef,
+				quickCompose: true,
 				value: text,
 				disabled: submitting,
-				rows: 1,
-				className: composerStyles.composerTextarea,
+				className: composerStyles.composerEditor,
 				placeholder: i18n.ts._postForm._placeholders.a,
-				'aria-label': i18n.ts.note,
-				'data-pakki-quick-composer-input': 'true',
+				ariaLabel: i18n.ts.note,
 				onFocus: () => setExpanded(true),
-				onClick: () => setExpanded(true),
-				onChange: (ev) => setDraft({ ...draft, text: ev.target.value }),
+				onChange: (next) => setDraft(prev => ({ ...prev, text: next })),
 				onPaste: (ev) => {
 					const pastedFiles = ev.clipboardData?.files ? Array.from(ev.clipboardData.files) : [];
 					if (pastedFiles.length > 0) {

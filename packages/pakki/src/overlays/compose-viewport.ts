@@ -5,18 +5,34 @@
 
 const EDGE_GAP = 12;
 
-export function followComposeViewport(surface: HTMLElement, button: HTMLElement, animated: boolean): () => void {
+export function followComposeViewport(surface: HTMLElement, button: HTMLElement | null, animated: boolean): () => void {
 	const viewport = window.visualViewport;
+	const root = surface.closest('[data-pakki-modal-type]');
 	let width = window.innerWidth;
 	let height = window.innerHeight;
-	let rest = button.getBoundingClientRect().bottom;
+	let rest = button?.getBoundingClientRect().bottom ?? 0;
 	let edge: number | undefined;
+	let pan = 0;
 	let limit = -1;
 	let frame: number | undefined;
+	let settleTimer: number | undefined;
 
 	const measure = () => {
 		frame = undefined;
 		const layoutHeight = window.innerHeight;
+		// On refocus WebKit may move the fixed root before offsetTop updates,
+		// while both innerHeight and visualViewport.height already exclude the keyboard.
+		const shift = root && window.scrollY > 0 ? -root.getBoundingClientRect().top : 0;
+		const top = Math.max(0, viewport?.offsetTop ?? 0, shift);
+		const visibleHeight = Math.min(layoutHeight, viewport?.height ?? layoutHeight);
+		if (!button) {
+			// Replies start near the top. Keep the original margin as the viewport pans.
+			const available = Math.max(0, Math.floor(visibleHeight - surface.offsetTop - EDGE_GAP));
+			surface.style.translate = top ? `0 ${top}px` : '';
+			surface.style.maxHeight = `${available}px`;
+			surface.style.overflowY = 'auto';
+			return;
+		}
 		if (window.innerWidth !== width || layoutHeight > height) {
 			width = window.innerWidth;
 			height = layoutHeight;
@@ -24,18 +40,16 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement,
 			surface.style.setProperty('--pakki-compose-rest', `${rest}px`);
 		}
 
-		// The keyboard can shrink either viewport. Both edges are in layout coordinates.
-		const top = Math.max(0, viewport?.offsetTop ?? 0);
-		const bottom = Math.min(layoutHeight, top + (viewport?.height ?? layoutHeight));
-		const nextEdge = Math.round(Math.min(rest, bottom - EDGE_GAP));
+		const nextEdge = Math.round(top + Math.min(rest, visibleHeight - EDGE_GAP));
 		const nextLimit = Math.max(0, Math.floor(nextEdge - top - EDGE_GAP));
 		if (nextLimit !== limit) {
 			limit = nextLimit;
 			surface.style.setProperty('--pakki-compose-limit', `${limit}px`);
 		}
+		// Offset corrections must land on the same frame as the pan.
+		const smooth = animated && edge != null && pan === top && Math.abs(nextEdge - edge) > 64;
+		pan = top;
 		if (nextEdge === edge) return;
-		// A single delayed resize needs easing. Continuous updates already follow the keyboard.
-		const smooth = animated && edge != null && Math.abs(nextEdge - edge) > 64;
 		edge = nextEdge;
 		surface.style.setProperty('--pakki-lift-time', smooth ? '180ms' : '0ms');
 		surface.style.setProperty('--pakki-compose-edge', `${edge}px`);
@@ -43,16 +57,35 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement,
 	const schedule = () => {
 		if (frame == null) frame = window.requestAnimationFrame(measure);
 	};
+	const onEdit = () => {
+		schedule();
+		window.clearTimeout(settleTimer);
+		settleTimer = window.setTimeout(schedule, 350);
+	};
 
-	surface.style.setProperty('--pakki-compose-rest', `${rest}px`);
+	if (button) surface.style.setProperty('--pakki-compose-rest', `${rest}px`);
 	measure();
 	viewport?.addEventListener('resize', schedule);
 	viewport?.addEventListener('scroll', schedule);
 	window.addEventListener('resize', schedule);
+	window.addEventListener('scroll', schedule);
+	surface.addEventListener('focusin', onEdit);
+	surface.addEventListener('focusout', onEdit);
+	surface.addEventListener('pointerdown', onEdit, true);
 	return () => {
 		viewport?.removeEventListener('resize', schedule);
 		viewport?.removeEventListener('scroll', schedule);
 		window.removeEventListener('resize', schedule);
+		window.removeEventListener('scroll', schedule);
+		surface.removeEventListener('focusin', onEdit);
+		surface.removeEventListener('focusout', onEdit);
+		surface.removeEventListener('pointerdown', onEdit, true);
+		window.clearTimeout(settleTimer);
 		if (frame != null) window.cancelAnimationFrame(frame);
+		if (!button) {
+			surface.style.translate = '';
+			surface.style.maxHeight = '';
+			surface.style.overflowY = '';
+		}
 	};
 }

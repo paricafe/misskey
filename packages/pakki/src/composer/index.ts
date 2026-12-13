@@ -11,7 +11,6 @@ export * from './PakkiPostFormEmojiEditor.js';
 export * from './PakkiPostFormTextCounter.js';
 export * from './PakkiVisibilityPicker.js';
 export * from './PakkiPollEditor.js';
-export * from './PakkiNotePreview.js';
 export * from './PakkiPostFormAttaches.js';
 export * from './PakkiNoteDraftsDialog.js';
 export * from './composer-context.js';

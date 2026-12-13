@@ -17,7 +17,6 @@ export type PakkiPostFormToolbarProps = {
 	hasPoll: boolean;
 	useCw: boolean;
 	withHashtags: boolean;
-	showPreview: boolean;
 	showAddMfmFunction: boolean;
 	postFormActions: readonly PakkiPostFormPluginAction[];
 	textLength: number;
@@ -33,7 +32,6 @@ export type PakkiPostFormToolbarProps = {
 	onInsertEmoji: (ev: ReactMouseEvent<HTMLButtonElement>) => void;
 	onInsertMfmFunction: (ev: ReactMouseEvent<HTMLButtonElement>) => void;
 	onShowActions: (ev: ReactMouseEvent<HTMLButtonElement>) => void;
-	onTogglePreview: () => void;
 	onTextManageClick: () => void;
 };
 
@@ -44,7 +42,6 @@ export function PakkiPostFormToolbar(props: PakkiPostFormToolbarProps) {
 		hasPoll,
 		useCw,
 		withHashtags,
-		showPreview,
 		showAddMfmFunction,
 		postFormActions,
 		textLength,
@@ -60,7 +57,6 @@ export function PakkiPostFormToolbar(props: PakkiPostFormToolbarProps) {
 		onInsertEmoji,
 		onInsertMfmFunction,
 		onShowActions,
-		onTogglePreview,
 		onTextManageClick,
 	} = props;
 
@@ -135,15 +131,6 @@ export function PakkiPostFormToolbar(props: PakkiPostFormToolbarProps) {
 				maxLength: maxTextLength,
 				variant: 'compact',
 			}),
-			h('button', {
-				type: 'button',
-				className: cx('_button', styles.footerButton, showPreview && styles.previewButtonActive),
-				title: pakkiI18n.ts.previewNoteText,
-				'aria-label': pakkiI18n.ts.previewNoteText,
-				'aria-pressed': showPreview,
-				'data-testid': 'post-form-preview-toggle',
-				onClick: onTogglePreview,
-			}, h('i', { className: 'ti ti-eye' })),
 			showTextManageButton && h('button', {
 				type: 'button',
 				className: cx('_button', styles.footerButton),

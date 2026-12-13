@@ -3,10 +3,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-/* ============================================================
- * PostForm Emoji Editor (1:1 MkPostFormEmojiEditor)
- * ============================================================ */
-
 .editor {
 	position: relative;
 	white-space: pre-wrap;
@@ -33,7 +29,17 @@
 		pointer-events: none;
 	}
 
-	img[data-emoji] {
+	> [data-pakki-editor-mfm] {
+		cursor: text;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+
+		> span {
+			pointer-events: none;
+		}
+	}
+
+	> img[data-emoji] {
 		display: inline-block;
 		height: 1.25em;
 		max-height: 1.25em;

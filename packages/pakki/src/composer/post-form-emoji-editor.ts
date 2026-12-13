@@ -3,7 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { getEditorMfm } from './post-form-mfm.js';
+import type { EditorMfm } from './post-form-mfm.js';
+
 export type EditorToken =
+	| EditorMfm
 	| {
 		type: 'text';
 		value: string;
@@ -104,6 +108,8 @@ function findExcludedEnd(text: string, index: number): number {
 
 export function tokenizePostFormText(text: string, hasEmoji: (name: string) => boolean): EditorToken[] {
 	const tokens: EditorToken[] = [];
+	const formats = getEditorMfm(text);
+	let formatIndex = 0;
 	let textStart = 0;
 	let i = 0;
 
@@ -120,7 +126,16 @@ export function tokenizePostFormText(text: string, hasEmoji: (name: string) => b
 	};
 
 	while (i < text.length) {
-		const excludedEnd = findExcludedEnd(text, i);
+		const format = formats[formatIndex];
+		if (format?.start === i) {
+			pushText(i);
+			tokens.push(format);
+			i = textStart = format.end;
+			formatIndex++;
+			continue;
+		}
+
+		const excludedEnd = Math.min(findExcludedEnd(text, i), format?.start ?? text.length);
 		if (excludedEnd > i) {
 			i = excludedEnd;
 			continue;
@@ -162,11 +177,13 @@ export function tokenizePostFormText(text: string, hasEmoji: (name: string) => b
 type ExpectedDomNode =
 	| { kind: 'text'; value: string }
 	| { kind: 'br'; sentinel: boolean }
+	| { kind: 'mfm'; raw: string }
 	| { kind: 'img'; raw: string; src: string };
 
 function buildExpectedDomNodes(
 	tokens: EditorToken[],
 	resolveEmojiUrl: (name: string) => string | null,
+	selection: EditorSelectionRange | null,
 ): ExpectedDomNode[] {
 	const expected: ExpectedDomNode[] = [];
 
@@ -181,6 +198,13 @@ function buildExpectedDomNodes(
 	};
 
 	for (const token of tokens) {
+		if (token.type === 'mfm') {
+			const inside = (offset: number) => token.start < offset && offset < token.end;
+			if (!selection || (!inside(selection.start) && !inside(selection.end))) {
+				expected.push({ kind: 'mfm', raw: token.raw });
+				continue;
+			}
+		}
 		if (token.type === 'emoji') {
 			const url = resolveEmojiUrl(token.name);
 			if (url) {
@@ -189,7 +213,7 @@ function buildExpectedDomNodes(
 				pushTextChunk(token.raw);
 			}
 		} else {
-			const lines = token.value.replace(/\r\n?/g, '\n').split('\n');
+			const lines = (token.type === 'mfm' ? token.raw : token.value).replace(/\r\n?/g, '\n').split('\n');
 			for (let idx = 0; idx < lines.length; idx++) {
 				if (idx > 0) {
 					expected.push({ kind: 'br', sentinel: false });
@@ -207,47 +231,43 @@ function buildExpectedDomNodes(
 	return expected;
 }
 
-export function domMatchesTokens(
-	root: HTMLElement,
-	tokens: EditorToken[],
-	resolveEmojiUrl: (name: string) => string | null,
-): boolean {
-	const expected = buildExpectedDomNodes(tokens, resolveEmojiUrl);
-	const actual = root.childNodes;
-	if (actual.length !== expected.length) return false;
-
-	for (let i = 0; i < expected.length; i++) {
-		const exp = expected[i];
-		const node = actual[i];
-		if (exp.kind === 'text') {
-			if (node.nodeType !== Node.TEXT_NODE || (node as Text).data !== exp.value) return false;
-		} else if (exp.kind === 'br') {
-			if (node.nodeType !== Node.ELEMENT_NODE) return false;
-			const el = node as HTMLElement;
-			if (el.tagName !== 'BR') return false;
-			if ((el.dataset.sentinel === 'true') !== exp.sentinel) return false;
-		} else {
-			if (node.nodeType !== Node.ELEMENT_NODE) return false;
-			const el = node as HTMLElement;
-			if (el.tagName !== 'IMG') return false;
-			if (el.dataset.emoji !== exp.raw) return false;
-			if (el.getAttribute('src') !== exp.src) return false;
-		}
+function matchesNode(node: Node, expected: ExpectedDomNode): boolean {
+	if (expected.kind === 'text') return node.nodeType === Node.TEXT_NODE && node.nodeValue === expected.value;
+	if (node.nodeType !== Node.ELEMENT_NODE) return false;
+	const el = node as HTMLElement;
+	switch (expected.kind) {
+		case 'br':
+			return el.tagName === 'BR' && (el.dataset.sentinel === 'true') === expected.sentinel;
+		case 'img':
+			return el.tagName === 'IMG' && el.dataset.emoji === expected.raw && el.getAttribute('src') === expected.src;
+		case 'mfm':
+			return el.dataset.pakkiEditorMfm === expected.raw;
 	}
-
-	return true;
 }
 
-export function buildEditorFragment(
-	doc: Document,
+export function syncEditorDom(
+	root: HTMLElement,
 	tokens: EditorToken[],
+	selection: EditorSelectionRange | null,
 	resolveEmojiUrl: (name: string) => string | null,
-	onImageError?: (name: string, url: string) => void,
-): DocumentFragment {
-	const fragment = doc.createDocumentFragment();
-	const expected = buildExpectedDomNodes(tokens, resolveEmojiUrl);
+	onImageError: (name: string, url: string) => void,
+): boolean {
+	const expected = buildExpectedDomNodes(tokens, resolveEmojiUrl, selection);
+	const actual = root.childNodes;
+	// Preserve animated MFM and emoji nodes on either side of an edit.
+	let first = 0;
+	let last = actual.length;
+	let end = expected.length;
+	while (first < last && first < end && matchesNode(actual[first], expected[first])) first++;
+	if (first === last && first === end) return false;
+	while (last > first && end > first && matchesNode(actual[last - 1], expected[end - 1])) {
+		last--;
+		end--;
+	}
 
-	for (const item of expected) {
+	const doc = root.ownerDocument;
+	const fragment = doc.createDocumentFragment();
+	for (const item of expected.slice(first, end)) {
 		if (item.kind === 'text') {
 			fragment.appendChild(doc.createTextNode(item.value));
 		} else if (item.kind === 'br') {
@@ -256,6 +276,12 @@ export function buildEditorFragment(
 				br.dataset.sentinel = 'true';
 			}
 			fragment.appendChild(br);
+		} else if (item.kind === 'mfm') {
+			const host = doc.createElement('span');
+			host.contentEditable = 'false';
+			host.dataset.pakkiEditorMfm = item.raw;
+			host.setAttribute('aria-label', item.raw);
+			fragment.appendChild(host);
 		} else {
 			const img = doc.createElement('img');
 			img.src = item.src;
@@ -264,16 +290,14 @@ export function buildEditorFragment(
 			img.dataset.emoji = item.raw;
 			img.decoding = 'async';
 			img.draggable = false;
-			if (onImageError) {
-				const emojiName = item.raw.slice(1, -1);
-				const imageUrl = item.src;
-				img.addEventListener('error', () => onImageError(emojiName, imageUrl), { once: true });
-			}
+			img.addEventListener('error', () => onImageError(item.raw.slice(1, -1), item.src), { once: true });
 			fragment.appendChild(img);
 		}
 	}
 
-	return fragment;
+	while (last-- > first) root.removeChild(actual[first]);
+	root.insertBefore(fragment, actual[first] ?? null);
+	return true;
 }
 
 function isBlockElement(tagName: string): boolean {
@@ -328,15 +352,13 @@ function walkEditorDom(
 			} else if (child.nodeType === Node.ELEMENT_NODE) {
 				const el = child as HTMLElement;
 				const tag = el.tagName;
-				if (tag === 'IMG') {
-					const emoji = el.dataset.emoji;
-					if (emoji) {
-						if (targetNode === el && foundOffset === null) {
-							foundOffset = (targetOffset ?? 0) > 0 ? length + emoji.length : length;
-						}
-						chunks.push(emoji);
-						length += emoji.length;
+				const raw = el.dataset.pakkiEditorMfm ?? (tag === 'IMG' ? el.dataset.emoji : undefined);
+				if (raw) {
+					if (targetNode && el.contains(targetNode) && foundOffset === null) {
+						foundOffset = (targetOffset ?? 0) > 0 ? length + raw.length : length;
 					}
+					chunks.push(raw);
+					length += raw.length;
 				} else if (tag === 'BR') {
 					if (el.dataset.sentinel === 'true') {
 						if (targetNode === el && foundOffset === null) {
@@ -385,6 +407,10 @@ function walkEditorDom(
 	};
 }
 
+export function getEditorNodeOffset(root: HTMLElement, node: Node): number | null {
+	return walkEditorDom(root, node, 0).offset;
+}
+
 export function serializeEditorDom(root: HTMLElement): string {
 	return walkEditorDom(root).text;
 }
@@ -420,8 +446,9 @@ export function resolveDomPositionFromOffset(root: HTMLElement, targetOffset: nu
 			pos += len;
 		} else if (child.nodeType === Node.ELEMENT_NODE) {
 			const el = child as HTMLElement;
-			if (el.tagName === 'IMG' && el.dataset.emoji) {
-				const len = el.dataset.emoji.length;
+			const raw = el.dataset.pakkiEditorMfm ?? (el.tagName === 'IMG' ? el.dataset.emoji : undefined);
+			if (raw) {
+				const len = raw.length;
 				if (clamped <= pos) {
 					return { node: root, offset: i };
 				}

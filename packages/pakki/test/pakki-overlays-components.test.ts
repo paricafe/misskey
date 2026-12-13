@@ -211,9 +211,111 @@ describe('Batch 1.2 overlay React components', () => {
 		expect(read('lift-time')).toBe('0ms');
 		resize(844);
 		expect(read('compose-edge')).toBe('768px');
+		resize(460);
+		expect(read('compose-edge')).toBe('448px');
+		if (mode !== 'layout') {
+			// WebKit moves the fixed root before visualViewport reports the pan.
+			vi.stubGlobal('innerHeight', 383);
+			vi.stubGlobal('scrollY', 331);
+			const root = surface.closest('[data-pakki-modal-type]')!;
+			vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -331, 390, 714));
+			viewport.height = 383;
+			window.dispatchEvent(new Event('scroll'));
+			act(() => { vi.advanceTimersToNextFrame(); });
+			expect(read('compose-edge')).toBe('702px');
+			expect(read('lift-time')).toBe('0ms');
+			resize(383, 331);
+			expect(read('compose-edge')).toBe('702px');
+			expect(read('compose-limit')).toBe('359px');
+			vi.stubGlobal('scrollY', 0);
+			vi.stubGlobal('innerHeight', 844);
+		}
+		resize(844);
 		act(() => { modal.current?.close(); });
 		resize(430);
 		expect(read('compose-edge')).toBe('768px');
+	});
+
+	it('resamples a reopened keyboard after the last viewport event and cancels the follow-up on close', () => {
+		vi.useFakeTimers();
+		const viewport = Object.assign(new window.EventTarget(), { height: 844, offsetTop: 0 });
+		vi.stubGlobal('visualViewport', viewport);
+		vi.stubGlobal('innerHeight', 844);
+		const button = window.document.createElement('button');
+		button.dataset.pakkiMobileFab = 'true';
+		window.document.body.appendChild(button);
+		vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(324, 716, 52, 52));
+		const modal = createRef<PakkiModalHandle>();
+		mount(createElement(PakkiModal, {
+			ref: modal, preferType: 'dialog', dialogOrigin: button,
+		}, createElement('div', null, createElement('div', { contentEditable: true, tabIndex: 0 }))));
+		const editor = window.document.querySelector<HTMLElement>('[contenteditable]')!;
+		const readEdge = () => editor.parentElement!.style.getPropertyValue('--pakki-compose-edge');
+		const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+		editor.focus();
+		viewport.height = 490;
+		viewport.dispatchEvent(new Event('resize'));
+		wait(650);
+		expect(readEdge()).toBe('478px');
+		viewport.height = 844;
+		viewport.dispatchEvent(new Event('resize'));
+		wait(650);
+		expect(readEdge()).toBe('768px');
+
+		// Tapping an already-focused editor may not fire focusin again.
+		editor.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+		wait(160);
+		viewport.height = 485;
+		viewport.offsetTop = 13;
+		wait(500);
+		expect(readEdge()).toBe('486px');
+
+		editor.blur();
+		viewport.height = 844;
+		viewport.offsetTop = 0;
+		wait(650);
+		expect(readEdge()).toBe('768px');
+		editor.focus();
+		viewport.dispatchEvent(new Event('resize'));
+		wait(60);
+		viewport.height = 458;
+		wait(530);
+		expect(readEdge()).toBe('446px');
+		editor.blur();
+		act(() => modal.current?.close());
+		viewport.height = 844;
+		wait(650);
+		expect(readEdge()).toBe('446px');
+	});
+
+	it.each([false, true])('keeps an unanchored reply visible when the keyboard pans the page (mobile=%s)', mobile => {
+		vi.useFakeTimers();
+		const viewport = Object.assign(new window.EventTarget(), { height: 714, offsetTop: 0 });
+		vi.stubGlobal('visualViewport', viewport);
+		vi.stubGlobal('innerHeight', 714);
+		mount(createElement(PakkiModal, {
+			preferType: 'dialog', isSmartphone: mobile, isTouchUsing: mobile,
+		}, createElement('div', {
+			'data-pakki-post-form': true,
+			ref: (el: HTMLDivElement | null) => {
+				if (el) vi.spyOn(el, 'offsetTop', 'get').mockReturnValue(41);
+			},
+		}, createElement('textarea'))));
+		const form = window.document.querySelector<HTMLElement>('[data-pakki-post-form]')!;
+		vi.stubGlobal('innerHeight', 670);
+		viewport.height = 383;
+		viewport.offsetTop = 44;
+		viewport.dispatchEvent(new Event('scroll'));
+		act(() => { vi.advanceTimersToNextFrame(); });
+		expect(form.style.translate).toBe(mobile ? '0 44px' : '');
+		expect(form.style.maxHeight).toBe(mobile ? '330px' : '');
+		expect(form.style.overflowY).toBe(mobile ? 'auto' : '');
+		vi.stubGlobal('innerHeight', 714);
+		viewport.height = 714;
+		viewport.offsetTop = 0;
+		viewport.dispatchEvent(new Event('resize'));
+		act(() => { vi.advanceTimersToNextFrame(); });
+		expect(form.style.translate).toBe('');
 	});
 
 	it('opens and closes a compose button dialog without animation delay when motion is disabled', () => {

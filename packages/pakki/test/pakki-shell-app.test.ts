@@ -11,6 +11,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { compile, themeProps, validateTheme } from '@@/js/theme.js';
+import { getDomSelectionOffsets, serializeEditorDom } from '../src/composer/post-form-emoji-editor.js';
 import { i18n } from '../src/runtime/i18n.js';
 import { PAKKI_DARK_THEME, PAKKI_LIGHT_THEME, getPakkiBootThemeCache, getPakkiTheme } from '../src/core/pakki-palette.js';
 import { getPakkiPopupOrigin } from '../src/overlays/popup-anchor.js';
@@ -225,6 +226,22 @@ afterEach(async () => {
 	vi.restoreAllMocks();
 });
 
+function quickInputOf(container: HTMLElement): HTMLDivElement {
+	return container.querySelector<HTMLDivElement>('[data-pakki-quick-composer-input="true"]')!;
+}
+
+function enterQuickText(input: HTMLElement, text: string, start = text.length, end = start) {
+	input.focus();
+	input.textContent = text;
+	const range = window.document.createRange();
+	range.setStart(input.firstChild!, start);
+	range.setEnd(input.firstChild!, end);
+	const selection = window.getSelection()!;
+	selection.removeAllRanges();
+	selection.addRange(range);
+	input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 async function mountPakkiApp(snapshot: PakkiSnapshot) {
 	const mock = createMockBridge(snapshot);
 	let latestScrollContainer: HTMLElement | null = null;
@@ -357,7 +374,7 @@ describe('PakkiApp React 19 shell', () => {
 		expect(shellEl?.getAttribute('data-pakki-viewport')).toBe('mobile');
 		expect(window.document.body.dataset.pakkiViewport).toBe('mobile');
 		expect(window.document.body.dataset.pakkiTimelineManaged).toBe('true');
-		expect(container.querySelector('textarea[data-pakki-quick-composer-input="true"]')).toBeNull();
+		expect(container.querySelector('[data-pakki-quick-composer-input="true"]')).toBeNull();
 		expect(container.querySelector('button[data-testid="open-post-form"]')).not.toBeNull();
 		expect(container.querySelectorAll('[data-pakki-mobile-dock="true"] button')).toHaveLength(4);
 		expect(container.querySelector('[data-pakki-mobile-dock="true"] .ti-menu-2')).toBeNull();
@@ -441,21 +458,16 @@ describe('PakkiApp React 19 shell', () => {
 		expect(composerSection?.querySelectorAll('select').length).toBe(0);
 		expect(composerSection?.querySelectorAll('button').length).toBe(0);
 
-		const textarea = container.querySelector<HTMLTextAreaElement>('textarea[data-pakki-quick-composer-input="true"]');
-		expect(textarea).not.toBeNull();
-		await act(async () => {
-			textarea?.focus();
-		});
+		const input = quickInputOf(container);
+		expect(input.getAttribute('role')).toBe('textbox');
+		expect(input.getAttribute('aria-label')).toBe(i18n.ts.note);
+		await act(async () => { input.focus(); });
 		expect(composerSection?.getAttribute('data-pakki-composer-expanded')).toBe('true');
 
 		const submitBtn = container.querySelector<HTMLButtonElement>('button[data-pakki-quick-submit="true"]');
 		expect(submitBtn?.disabled).toBe(true);
 
-		const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
-		await act(async () => {
-			setter?.call(textarea, 'Hello from Pakki');
-			textarea?.dispatchEvent(new Event('input', { bubbles: true }));
-		});
+		await act(async () => { enterQuickText(input, 'Hello from Pakki'); });
 
 		expect(submitBtn?.disabled).toBe(false);
 		await act(async () => {
@@ -467,12 +479,15 @@ describe('PakkiApp React 19 shell', () => {
 			visibility: 'public',
 			localOnly: false,
 		});
-		expect(textarea?.value).toBe('');
+		const nextInput = quickInputOf(container);
+		expect(nextInput.textContent).toBe('');
 		expect(composerSection?.getAttribute('data-pakki-composer-expanded')).toBe('false');
 
 		await act(async () => {
-			textarea?.click();
+			nextInput.focus();
+			nextInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
 		});
+		expect(nextInput.textContent).toBe('');
 		expect(composerSection?.getAttribute('data-pakki-composer-expanded')).toBe('true');
 		const expandBtn = container.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.ts._pakki.openFullComposer}"]`);
 		expect(expandBtn).not.toBeNull();
@@ -488,18 +503,13 @@ describe('PakkiApp React 19 shell', () => {
 
 	test('keeps edits and selection on return, protects scheduled notes and only clears after a confirmed post', async () => {
 		const { container, actions } = await mountPakkiApp(makeSnapshot());
-		const input = container.querySelector<HTMLTextAreaElement>('textarea[data-pakki-quick-composer-input]')!;
+		const input = quickInputOf(container);
 		const expand = () => container.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.ts._pakki.openFullComposer}"]`)!;
 		const submit = () => container.querySelector<HTMLButtonElement>('button[data-pakki-quick-submit]');
-		await act(async () => {
-			input.focus();
-			Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, 'draft');
-			input.dispatchEvent(new Event('input', { bubbles: true }));
-		});
-		input.setSelectionRange(2, 4);
+		await act(async () => { enterQuickText(input, 'draft', 2, 4); });
 		vi.mocked(actions.publishQuickNote).mockResolvedValueOnce(false);
 		await act(async () => { submit()?.click(); });
-		expect(input.value).toBe('draft');
+		expect(input.textContent).toBe('draft');
 		const closed = Promise.withResolvers<void>();
 		vi.mocked(actions.openCompose).mockReturnValueOnce(closed.promise);
 		await act(async () => { expand().click(); });
@@ -511,16 +521,70 @@ describe('PakkiApp React 19 shell', () => {
 			handoff.onReturn({ ...handoff.draft, text: 'edited draft', scheduledAt }, { start: 4, end: 6 });
 			closed.resolve();
 		});
-		expect(input.value).toBe('edited draft');
-		expect([input.selectionStart, input.selectionEnd]).toEqual([4, 6]);
+		expect(input.textContent).toBe('edited draft');
+		expect(getDomSelectionOffsets(input, window.getSelection())).toEqual({ start: 4, end: 6 });
 		expect(submit()).toBeNull();
 		vi.mocked(actions.openCompose).mockImplementationOnce(async (opts) => {
 			expect(opts?.quickCompose?.draft.scheduledAt).toBe(scheduledAt);
 			opts?.quickCompose?.onPosted();
 		});
 		await act(async () => { expand().click(); });
-		expect(input.value).toBe('');
+		expect(quickInputOf(container).textContent).toBe('');
 		expect(actions.publishQuickNote).toHaveBeenCalledTimes(1);
+	});
+
+	test('pastes MFM as source and uploads files from the same clipboard in the quick composer', async () => {
+		const { container, actions } = await mountPakkiApp(makeSnapshot());
+		const input = quickInputOf(container);
+		const file = new File(['photo'], 'photo.png', { type: 'image/png' });
+		vi.mocked(actions.uploadFiles).mockResolvedValueOnce([createMockDriveFile({ id: 'pasted-file' })]);
+		const paste = new Event('paste', { bubbles: true, cancelable: true });
+		Object.defineProperty(paste, 'clipboardData', {
+			value: { files: [file], getData: (type: string) => type === 'text/plain' ? '$[spin 猫]' : '' },
+		});
+		await act(async () => { enterQuickText(input, 'A B', 2); });
+		await act(async () => { input.dispatchEvent(paste); });
+		expect(actions.uploadFiles).toHaveBeenCalledWith([file]);
+		expect(input.textContent).toBe('A 猫B');
+		await act(async () => {
+			input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+		});
+		expect(actions.publishQuickNote).toHaveBeenCalledWith(expect.objectContaining({
+			text: 'A $[spin 猫]B', fileIds: ['pasted-file'],
+		}));
+	});
+
+	test('hands off original MFM and caret offsets and submits the edited source from the compact composer', async () => {
+		const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'compact' }));
+		const input = quickInputOf(container);
+		const text = '✨ $[spin 猫] end';
+		await act(async () => { enterQuickText(input, text); });
+		expect(input.textContent).toBe('✨ 猫 end');
+		expect(serializeEditorDom(input)).toBe(text);
+		const closed = Promise.withResolvers<void>();
+		vi.mocked(actions.openCompose).mockReturnValueOnce(closed.promise);
+		await act(async () => {
+			container.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.ts._pakki.openFullComposer}"]`)!.click();
+		});
+		const handoff = vi.mocked(actions.openCompose).mock.calls[0]![0]!.quickCompose!;
+		expect(handoff.selection).toEqual({ start: text.length, end: text.length });
+		expect(handoff.draft.text).toBe(text);
+		const next = 'updated 🐈 $[spin 小猫]';
+		const caret = next.indexOf(']');
+		await act(async () => {
+			handoff.onReturn({ ...handoff.draft, text: next }, { start: caret, end: caret });
+			closed.resolve();
+		});
+		expect(input.textContent).toBe(next);
+		expect(getDomSelectionOffsets(input, window.getSelection())).toEqual({ start: caret, end: caret });
+		await act(async () => {
+			input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, isComposing: true }));
+		});
+		expect(actions.publishQuickNote).not.toHaveBeenCalled();
+		await act(async () => {
+			input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }));
+		});
+		expect(actions.publishQuickNote).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: next }));
 	});
 
 	test('supports push-right avatar drawer on desktop and mobile, UI switching, command palette, and visitor state', async () => {
@@ -576,7 +640,7 @@ describe('PakkiApp React 19 shell', () => {
 		await act(async () => {
 			updateSnapshot({ user: null, isTimelineRoute: false });
 		});
-		expect(container.querySelector('textarea[data-pakki-quick-composer-input="true"]')).toBeNull();
+		expect(container.querySelector('[data-pakki-quick-composer-input="true"]')).toBeNull();
 		const loginBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('aside nav ~ * button, aside button'))
 			.find((btn) => btn.textContent === i18n.ts.login);
 		await act(async () => {
@@ -712,10 +776,7 @@ describe('PakkiApp React 19 shell', () => {
 			comment: null,
 		});
 		const { container, actions } = await mountPakkiApp(makeSnapshot());
-		const textarea = container.querySelector<HTMLTextAreaElement>('textarea[data-pakki-quick-composer-input="true"]');
-		await act(async () => {
-			textarea?.focus();
-		});
+		await act(async () => { quickInputOf(container).focus(); });
 		const moreBtn = container.querySelector<HTMLButtonElement>('button[data-pakki-composer-more="true"]');
 		await act(async () => {
 			moreBtn?.click();
@@ -931,10 +992,8 @@ describe('PakkiApp React 19 shell', () => {
 			defaultLocalOnly: true,
 		}));
 
-		const initialTextarea = container.querySelector<HTMLTextAreaElement>('textarea[data-pakki-quick-composer-input="true"]');
-		await act(async () => {
-			initialTextarea?.focus();
-		});
+		const input = quickInputOf(container);
+		await act(async () => { input.focus(); });
 
 		const addRecipientBtn = container.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.ts.recipient}: ${i18n.ts.add}"]`);
 		expect(addRecipientBtn).not.toBeNull();
@@ -945,12 +1004,7 @@ describe('PakkiApp React 19 shell', () => {
 		expect(container.textContent).toContain('@bob');
 		expect(container.querySelector(`button[aria-label="${i18n.ts._visibility.disableFederation}"]`)).toBeNull();
 
-		const textarea = container.querySelector<HTMLTextAreaElement>('textarea[data-pakki-quick-composer-input="true"]');
-		const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
-		await act(async () => {
-			setter?.call(textarea, 'Direct note');
-			textarea?.dispatchEvent(new Event('input', { bubbles: true }));
-		});
+		await act(async () => { enterQuickText(input, 'Direct note'); });
 		const submitBtn = container.querySelector<HTMLButtonElement>('button[data-pakki-quick-submit="true"]');
 		await act(async () => {
 			submitBtn?.click();
@@ -982,7 +1036,7 @@ describe('PakkiApp React 19 shell', () => {
 			await act(async () => {
 				window.document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true, cancelable: true }));
 			});
-			const quickInput = container.querySelector<HTMLTextAreaElement>('textarea[data-pakki-quick-composer-input="true"]');
+			const quickInput = quickInputOf(container);
 			expect(window.document.activeElement).toBe(quickInput);
 			expect(container.querySelector('[data-pakki-composer-expanded]')?.getAttribute('data-pakki-composer-expanded')).toBe('true');
 			expect(actions.openCompose).not.toHaveBeenCalled();

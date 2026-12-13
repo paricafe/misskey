@@ -207,7 +207,6 @@ function readDeviceStoreInitial(): PakkiDeviceStoreState {
 		customCss: pakkiStorage.getItem('customCss') ?? resolveRecordValue(cachedProfile.preferences.customCss, accountId, ''),
 		safeMode: isSafeMode,
 		like: null,
-		showPreview: false,
 		mutedAds: [],
 		additionalUnicodeEmojiIndexes: {},
 		accountTokens: {},

@@ -11,7 +11,6 @@ import { PakkiTime } from '../mfm/PakkiMfmLeafNodes.js';
 import { PakkiNoteSimple } from '../note/PakkiNoteSimple.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiInfo } from '../ui/PakkiInfo.js';
-import { PakkiNotePreview } from './PakkiNotePreview.js';
 import { PakkiPollEditor } from './PakkiPollEditor.js';
 import { PakkiPostFormAttaches } from './PakkiPostFormAttaches.js';
 import { PakkiPostFormEmojiEditor } from './PakkiPostFormEmojiEditor.js';
@@ -248,15 +247,6 @@ export const PakkiPostForm = forwardRef<PakkiPostFormHandle, PakkiPostFormProps>
 		onChange: state.setPoll,
 		onDestroyed: () => state.setPoll(null),
 	}),
-	state.showPreview && state.activeUser && h(PakkiNotePreview, {
-		className: styles.preview,
-		text: state.text,
-		files: state.files,
-		poll: state.poll,
-		useCw: state.useCw,
-		cw: state.cw,
-		user: state.activeUser,
-	}),
 	h('input', {
 		ref: state.fileInputRef,
 		type: 'file',
@@ -274,7 +264,6 @@ export const PakkiPostForm = forwardRef<PakkiPostFormHandle, PakkiPostFormProps>
 		hasPoll: Boolean(state.poll),
 		useCw: state.useCw,
 		withHashtags: state.withHashtags,
-		showPreview: state.showPreview,
 		showAddMfmFunction: state.showAddMfmFunction,
 		postFormActions: state.postFormActions,
 		textLength: state.textLength,
@@ -296,13 +285,6 @@ export const PakkiPostForm = forwardRef<PakkiPostFormHandle, PakkiPostFormProps>
 		onInsertEmoji: state.handleInsertEmoji,
 		onInsertMfmFunction: state.handleInsertMfmFunction,
 		onShowActions: state.handleShowActions,
-		onTogglePreview: () => {
-			state.setShowPreview((prev) => {
-				const next = !prev;
-				pakkiStorage.setJson('postForm:showPreview', next);
-				return next;
-			});
-		},
 		onTextManageClick: state.handleTextManageClick,
 	}),
 	!updateMode && h('datalist', { id: state.hashtagsListId },

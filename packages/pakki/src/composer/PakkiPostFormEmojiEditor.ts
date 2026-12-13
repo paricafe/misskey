@@ -9,26 +9,32 @@ import {
 	useEffect,
 	useImperativeHandle,
 	useLayoutEffect,
-	useMemo,
 	useRef,
 	useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { isCustomEmojiImagePath } from '@@/js/emoji-name.js';
 import { buildPakkiCustomEmojiCatalog, usePakkiEmojiPickerRuntime } from '../emoji/emoji-catalog.js';
+import { PakkiMfm } from '../mfm/PakkiMfm.js';
 import { usePakkiMfmContext } from '../mfm/mfm-context.js';
 import { cx, h } from '../shell/h.js';
 import {
 	EditorHistory,
-	buildEditorFragment,
-	domMatchesTokens,
 	getDomSelectionOffsets,
+	getEditorNodeOffset,
 	resolveDomPositionFromOffset,
 	serializeEditorDom,
+	syncEditorDom,
 	tokenizePostFormText,
 } from './post-form-emoji-editor.js';
+import { getMfmEditOffset } from './post-form-mfm.js';
 import styles from './pakki-post-form-emoji-editor.module.scss';
+import type { EditorSelectionRange, EditorToken } from './post-form-emoji-editor.js';
 import type {
 	CSSProperties,
+	FocusEventHandler,
+	MouseEvent as ReactMouseEvent,
+	ReactPortal,
 	ClipboardEvent as ReactClipboardEvent,
 	CompositionEvent as ReactCompositionEvent,
 	KeyboardEvent as ReactKeyboardEvent,
@@ -55,6 +61,9 @@ export type PakkiPostFormEmojiEditorProps = {
 	className?: string;
 	style?: CSSProperties;
 	dataTestId?: string;
+	ariaLabel?: string;
+	quickCompose?: boolean;
+	onFocus?: FocusEventHandler<HTMLDivElement>;
 	onKeyDown?: (ev: ReactKeyboardEvent<HTMLDivElement>) => void;
 	onKeyUp?: (ev: ReactKeyboardEvent<HTMLDivElement>) => void;
 	onPaste?: (ev: ReactClipboardEvent<HTMLDivElement>) => void;
@@ -100,6 +109,9 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 	className,
 	style,
 	dataTestId,
+	ariaLabel,
+	quickCompose,
+	onFocus,
 	onKeyDown,
 	onKeyUp,
 	onPaste,
@@ -111,11 +123,10 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 	const emojiRuntime = usePakkiEmojiPickerRuntime();
 	const mfmCtx = usePakkiMfmContext();
 
-	const customEmojiCatalog = useMemo(
-		() => buildPakkiCustomEmojiCatalog(emojiRuntime.customEmojis),
-		[emojiRuntime.customEmojis],
-	);
-
+	const tokensRef = useRef<{ text: string; hasEmoji: (name: string) => boolean; tokens: EditorToken[] } | null>(null);
+	const portals = useRef(new Map<HTMLElement, ReactPortal>());
+	const [formats, setFormats] = useState<ReactPortal[]>([]);
+	const portalId = useRef(0);
 	const editorElRef = useRef<HTMLDivElement | null>(null);
 	const [isComposing, setIsComposing] = useState(false);
 	const isComposingRef = useRef(false);
@@ -132,7 +143,7 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 	const disableAnimatedImages = Boolean(mfmCtx?.disableShowingAnimatedImages);
 
 	const resolveEmojiUrl = useCallback((name: string): string | null => {
-		const rawUrl = customEmojiCatalog.customEmojisMap.get(name)?.url ?? mfmCtx?.getLocalCustomEmojiUrl?.(name) ?? null;
+		const rawUrl = buildPakkiCustomEmojiCatalog(emojiRuntime.customEmojis).customEmojisMap.get(name)?.url ?? mfmCtx?.getLocalCustomEmojiUrl?.(name) ?? null;
 		if (!rawUrl) return null;
 		const proxied = isCustomEmojiImagePath(rawUrl)
 			? rawUrl
@@ -144,7 +155,7 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 			: proxied;
 		if (failedEmojiUrlsRef.current.has(resolved)) return null;
 		return resolved;
-	}, [customEmojiCatalog.customEmojisMap, disableAnimatedImages, mfmCtx]);
+	}, [emojiRuntime.customEmojis, disableAnimatedImages, mfmCtx]);
 
 	const hasRenderableEmoji = useCallback((name: string): boolean => {
 		return resolveEmojiUrl(name) != null;
@@ -157,6 +168,8 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		return active === el || (active != null && el.contains(active));
 	}, []);
 
+	const reconcileDomRef = useRef<(restoreSelection: boolean, overrideSelection?: EditorSelectionRange) => void>(() => {});
+
 	const captureSelection = useCallback((): void => {
 		const el = editorElRef.current;
 		if (!el || typeof window === 'undefined') return;
@@ -164,6 +177,9 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		if (offsets) {
 			lastSelectionStartRef.current = offsets.start;
 			lastSelectionEndRef.current = offsets.end;
+			if (tokensRef.current?.tokens.some(token => token.type === 'mfm')) {
+				reconcileDomRef.current(true);
+			}
 		}
 	}, []);
 
@@ -219,11 +235,10 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		selection.addRange(range);
 	}, []);
 
-	const reconcileDomRef = useRef<(restoreSelection: boolean, overrideSelection?: { start: number; end: number }) => void>(() => {});
-
 	const handleEmojiImageError = useCallback((_name: string, url: string): void => {
 		if (failedEmojiUrlsRef.current.has(url)) return;
 		failedEmojiUrlsRef.current.add(url);
+		tokensRef.current = null;
 		if (!isComposingRef.current) {
 			reconcileDomRef.current(isEditorFocused());
 		}
@@ -236,26 +251,28 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		const el = editorElRef.current;
 		if (!el || isComposingRef.current) return;
 
-		const tokens = tokenizePostFormText(currentTextRef.current, hasRenderableEmoji);
-		if (domMatchesTokens(el, tokens, resolveEmojiUrl)) {
-			if (overrideSelection && restoreSelection) {
-				applyDomSelection(overrideSelection.start, overrideSelection.end);
+		const text = currentTextRef.current;
+		if (tokensRef.current?.text !== text || tokensRef.current.hasEmoji !== hasRenderableEmoji) {
+			tokensRef.current = { text, hasEmoji: hasRenderableEmoji, tokens: tokenizePostFormText(text, hasRenderableEmoji) };
+		}
+		const selection = restoreSelection ? overrideSelection ?? getCurrentSelection() : null;
+		const changed = syncEditorDom(el, tokensRef.current.tokens, selection, resolveEmojiUrl, handleEmojiImageError);
+		const previous = portals.current;
+		if (changed || Array.from(previous.keys()).some(host => host.parentNode !== el)) {
+			const hosts = Array.from(el.querySelectorAll<HTMLElement>(':scope > [data-pakki-editor-mfm]'));
+			if (hosts.length !== previous.size || hosts.some(host => !previous.has(host))) {
+				const next = new Map<HTMLElement, ReactPortal>();
+				for (const host of hosts) {
+					next.set(host, previous.get(host) ?? createPortal(
+						h('span', { inert: true }, h(PakkiMfm, { text: host.dataset.pakkiEditorMfm! })),
+						host, String(++portalId.current),
+					));
+				}
+				portals.current = next;
+				setFormats(Array.from(next.values()));
 			}
-			return;
 		}
-
-		const savedSelection = overrideSelection ?? (restoreSelection ? getCurrentSelection() : null);
-		const fragment = buildEditorFragment(
-			el.ownerDocument,
-			tokens,
-			resolveEmojiUrl,
-			handleEmojiImageError,
-		);
-		el.replaceChildren(fragment);
-
-		if (savedSelection && restoreSelection) {
-			applyDomSelection(savedSelection.start, savedSelection.end);
-		}
+		if (selection && (changed || overrideSelection)) applyDomSelection(selection.start, selection.end);
 	}, [applyDomSelection, getCurrentSelection, handleEmojiImageError, hasRenderableEmoji, resolveEmojiUrl]);
 
 	reconcileDomRef.current = reconcileDom;
@@ -388,9 +405,19 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 			}
 
 			const sel = getCurrentSelection();
-			const isSingleStepType = ev.inputType === 'insertText'
-				|| ev.inputType === 'deleteContentBackward'
-				|| ev.inputType === 'deleteContentForward';
+			const backward = ev.inputType === 'deleteContentBackward';
+			const deleting = backward || ev.inputType === 'deleteContentForward';
+			if (deleting && ev.cancelable && sel.start === sel.end) {
+				// Browsers delete a non-editable span as one unit. Open the source first.
+				const token = tokensRef.current?.tokens.find(t => t.type === 'mfm' && (backward ? t.end : t.start) === sel.start);
+				if (token?.type === 'mfm') {
+					ev.preventDefault();
+					const pos = token.start + (backward ? getMfmEditOffset(token.raw) : 1);
+					reconcileDomRef.current(true, { start: pos, end: pos });
+					return;
+				}
+			}
+			const isSingleStepType = ev.inputType === 'insertText' || deleting;
 			canCoalesceNextInputRef.current = isSingleStepType && sel.start === sel.end;
 		};
 
@@ -400,7 +427,7 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		};
 	}, [disabled, getCurrentSelection, performRedo, performUndo, readonly, replaceTextRange]);
 
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const focused = isEditorFocused();
 		const hasPending = pendingSelectionRef.current != null;
 		let targetSelection: { start: number; end: number } | undefined;
@@ -427,11 +454,11 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 
 	useEffect(() => {
 		failedEmojiUrlsRef.current.clear();
+		tokensRef.current = null;
 		reconcileDom(isEditorFocused());
-	}, [customEmojiCatalog, disableAnimatedImages, isEditorFocused, reconcileDom]);
+	}, [emojiRuntime.customEmojis, disableAnimatedImages, isEditorFocused, reconcileDom]);
 
 	useEffect(() => {
-		reconcileDom(false);
 		if (typeof window === 'undefined') return undefined;
 		const onSelectionChange = () => {
 			if (isEditorFocused()) {
@@ -442,7 +469,7 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		return () => {
 			window.document.removeEventListener('selectionchange', onSelectionChange);
 		};
-	}, [captureSelection, isEditorFocused, reconcileDom]);
+	}, [captureSelection, isEditorFocused]);
 
 	const focus = useCallback((options?: FocusOptions): void => {
 		if (disabled) return;
@@ -459,9 +486,9 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		lastSelectionEndRef.current = clamped.end;
 		historyRef.current.push({ text: currentTextRef.current, start: clamped.start, end: clamped.end });
 		if (editorElRef.current && isEditorFocused()) {
-			applyDomSelection(clamped.start, clamped.end);
+			reconcileDom(true, clamped);
 		}
-	}, [applyDomSelection, ensureDomSynced, isEditorFocused]);
+	}, [ensureDomSynced, isEditorFocused, reconcileDom]);
 
 	const insertText = useCallback((inserted: string): void => {
 		if (disabled || readonly) return;
@@ -472,9 +499,9 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		replaceTextRange(sel.start, sel.end, normalized, { dispatchInput: true });
 		editorElRef.current?.focus();
 		if (editorElRef.current && isEditorFocused()) {
-			applyDomSelection(nextCaret, nextCaret);
+			reconcileDom(true, { start: nextCaret, end: nextCaret });
 		}
-	}, [applyDomSelection, disabled, ensureDomSynced, getCurrentSelection, isEditorFocused, readonly, replaceTextRange]);
+	}, [disabled, ensureDomSynced, getCurrentSelection, isEditorFocused, readonly, reconcileDom, replaceTextRange]);
 
 	const getCaretClientRect = useCallback((): { x: number; y: number } | null => {
 		const el = editorElRef.current;
@@ -557,10 +584,34 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		};
 	}, [handleInput]);
 
+	const editFormat = (ev: ReactMouseEvent<HTMLDivElement>) => {
+		if (disabled || readonly || isComposingRef.current) return;
+		const host = (ev.target as Element).closest<HTMLElement>('[data-pakki-editor-mfm]');
+		if (!host || host.parentElement !== ev.currentTarget) return;
+		ev.preventDefault();
+		ev.stopPropagation();
+		const offset = getEditorNodeOffset(ev.currentTarget, host);
+		if (offset == null) return;
+		const caret = offset + getMfmEditOffset(host.dataset.pakkiEditorMfm!);
+		focus({ preventScroll: true });
+		setSelectionRange(caret, caret);
+	};
+
 	const handleKeyDown = useCallback((ev: ReactKeyboardEvent<HTMLDivElement>): void => {
 		if (disabled) return;
 		if (!readonly && !ev.nativeEvent.isComposing && !isComposingRef.current) {
 			const mod = ev.ctrlKey || ev.metaKey;
+			if (!mod && !ev.altKey && !ev.shiftKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) {
+				const sel = getCurrentSelection();
+				const left = ev.key === 'ArrowLeft';
+				if (sel.start === sel.end && tokensRef.current?.tokens.some(token =>
+					token.type === 'mfm' && (left ? token.end : token.start) === sel.start)) {
+					ev.preventDefault();
+					const pos = sel.start + (left ? -1 : 1);
+					setSelectionRange(pos, pos);
+					return;
+				}
+			}
 			if (mod && !ev.altKey) {
 				const key = ev.key.toLowerCase();
 				if (key === 'z') {
@@ -580,7 +631,7 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 			}
 		}
 		onKeyDown?.(ev);
-	}, [disabled, onKeyDown, performRedo, performUndo, readonly]);
+	}, [disabled, getCurrentSelection, onKeyDown, performRedo, performUndo, readonly, setSelectionRange]);
 
 	const handleKeyUp = useCallback((ev: ReactKeyboardEvent<HTMLDivElement>): void => {
 		if (disabled) return;
@@ -652,7 +703,8 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		ref: editorElRef,
 		role: 'textbox',
 		'aria-multiline': true,
-		'aria-label': placeholder || undefined,
+		'aria-label': ariaLabel ?? (placeholder || undefined),
+		'data-pakki-quick-composer-input': quickCompose ? 'true' : undefined,
 		'aria-placeholder': placeholder || undefined,
 		'aria-disabled': disabled ? 'true' : undefined,
 		'aria-readonly': readonly ? 'true' : undefined,
@@ -668,13 +720,23 @@ export const PakkiPostFormEmojiEditor = forwardRef<PakkiPostFormEmojiEditorHandl
 		onKeyDown: handleKeyDown,
 		onKeyUp: handleKeyUp,
 		onMouseUp: captureSelection,
-		onFocus: captureSelection,
-		onBlur: captureSelection,
+		onFocus: (ev) => {
+			captureSelection();
+			onFocus?.(ev);
+		},
+		onBlur: () => {
+			getCurrentSelection();
+			reconcileDom(false);
+		},
+		onMouseDown: (ev) => {
+			if ((ev.target as Element).closest('[data-pakki-editor-mfm]')) ev.preventDefault();
+		},
+		onClickCapture: editFormat,
 		onCopy: handleCopy,
 		onCut: handleCut,
 		onPaste: handlePaste,
 		onCompositionStart: handleCompositionStart,
 		onCompositionUpdate: handleCompositionUpdate,
 		onCompositionEnd: handleCompositionEnd,
-	});
+	}, ...formats);
 });

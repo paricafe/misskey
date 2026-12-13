@@ -296,7 +296,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			if (ev.key.toLowerCase() === 'n' && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !isEditableElement(ev.target) && snapshot.user) {
 				ev.preventDefault();
 				ev.stopPropagation();
-				const quickInput = window.document.querySelector<HTMLTextAreaElement>('[data-pakki-quick-composer-input="true"]');
+				const quickInput = window.document.querySelector<HTMLElement>('[data-pakki-quick-composer-input="true"]');
 				if (quickInput) {
 					quickInput.focus();
 				} else {

@@ -193,7 +193,6 @@ export type PakkiDeviceStoreState = {
 	customCss: string;
 	safeMode: boolean;
 	like: string | null;
-	showPreview: boolean;
 	mutedAds: string[];
 	additionalUnicodeEmojiIndexes: Record<string, Record<string, string[]>>;
 	accountTokens: Record<string, string>;

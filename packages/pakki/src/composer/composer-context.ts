@@ -98,7 +98,6 @@ export type PakkiPostFormRuntime = {
 	enableUndoClearPostForm?: boolean;
 	enableQuickAddMfmFunction?: boolean;
 	devMode?: boolean;
-	showPreviewDefault?: boolean;
 	keepOriginalFilename?: boolean;
 	uploadFolder?: string | null;
 	mfmFunctions?: readonly string[];

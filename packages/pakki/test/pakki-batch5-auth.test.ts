@@ -20,6 +20,7 @@ import {
 	setPakkiApiRuntime,
 	setPakkiI18n,
 } from '../src/index.js';
+import { serializeEditorDom } from '../src/composer/post-form-emoji-editor.js';
 import { resetPakkiInstanceMetaCache } from '../src/pages/shared/use-pakki-instance-meta.js';
 import {
 	PakkiCaptcha,
@@ -776,20 +777,22 @@ describe('Pakki Batch 5.3 Auth, Welcome, OAuth/MiAuth & Share', () => {
 		act(() => {
 			root.render(createElement(PakkiHostProvider, { bridge: authedBridge },
 				createElement(PakkiSharePage, {
-					query: new URLSearchParams('title=Page&text=Snippet&url=https://example.org/p&visibility=home&localOnly=1'),
+					query: new URLSearchParams('title=Page&text=**Snippet**&url=https://example.org/p&visibility=home&localOnly=1'),
 				}),
 			));
 		});
 		await flushMicrotasks();
-		const textarea = container.querySelector('[data-pakki-post-form="true"] textarea') as HTMLTextAreaElement;
-		expect(textarea.value).toContain('[ Page ]');
-		expect(textarea.value).toContain('Snippet');
-		expect(textarea.value).toContain('https://example.org/p');
+		const editor = container.querySelector<HTMLElement>('[data-testid="post-form-text"]')!;
+		expect(editor.querySelector('[data-pakki-editor-mfm]')?.textContent).toBe('Snippet');
+		const text = serializeEditorDom(editor);
+		expect(text).toContain('[ Page ]');
+		expect(text).toContain('**Snippet**');
+		expect(text).toContain('https://example.org/p');
 
 		const submitBtn = container.querySelector('[data-pakki-post-form="true"] [data-testid="post-form-submit"]') as HTMLButtonElement;
 		await act(async () => submitBtn.click());
 		await flushMicrotasks();
-		expect(request).toHaveBeenCalledWith('notes/create', expect.objectContaining({ visibility: 'home', localOnly: true }), undefined);
+		expect(request).toHaveBeenCalledWith('notes/create', expect.objectContaining({ text, visibility: 'home', localOnly: true }), undefined);
 		expect(postMsgSpy).toHaveBeenCalledWith({ type: 'misskey:shareForm:shareCompleted', payload: undefined }, '*');
 		expect(container.querySelector('[data-testid="share-posted"]')).not.toBeNull();
 	});

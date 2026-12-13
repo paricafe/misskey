@@ -26,7 +26,6 @@ import {
 	PakkiAutocomplete,
 	PakkiAutocompleteController,
 	PakkiNoteDraftsDialog,
-	PakkiNotePreview,
 	PakkiPollEditor,
 	PakkiPostForm,
 	PakkiPostFormAttaches,
@@ -40,6 +39,7 @@ import {
 	parseAutocompleteTrigger,
 	resetPakkiPostFormRuntimeForTest,
 	resetPakkiPostFormsForTest,
+	serializeEditorDom,
 	setPakkiPostFormRuntime,
 	tokenizePostFormText,
 } from '../src/composer/index.js';
@@ -306,6 +306,7 @@ describe('Pakki Composer suite', () => {
 		});
 
 		setPakkiPostFormRuntime({
+			renderEmojiInPostForm: false,
 			currentUser: createMockUser(),
 			accounts: [createMockUser()],
 			maxNoteTextLength: 3000,
@@ -890,6 +891,95 @@ describe('Pakki Composer suite', () => {
 	});
 
 	describe('PakkiPostFormEmojiEditor', () => {
+		it('maps complete MFM to exact UTF-16 source ranges without normalizing aliases or code', () => {
+			const formats = [
+				'$[fg.color=ff0000 $[spin 星🌟]]', '$[spin.speed=1s,speed=2s 转]', '<b>粗体</b>', '***Hello***',
+				'<plain>$[spin :blobcat:]</plain>', '`$[spin 字]`', '[网站](https://example.org/)', '?[备用](<https://example.org/>)',
+				'> 引用\n> 第二行', '```js\n$[spin x]\n```', '$[spin 末尾]',
+			];
+			const text = '🌸 :blobcat: @alice https://example.org/\n' + formats.join('\n') + '\n$[unknown 值] $[spin 未完成';
+			const tokens = tokenizePostFormText(text, name => name === 'blobcat');
+			expect(tokens.filter(t => t.type === 'emoji')).toHaveLength(1);
+			expect(tokens.filter(t => t.type === 'mfm').map(t => t.raw)).toEqual(formats);
+			for (const token of tokens) {
+				expect(text.slice(token.start, token.end)).toBe(token.type === 'text' ? token.value : token.raw);
+			}
+		});
+
+		it('reveals only the tapped source, keeps adjacent animations mounted and preserves undo and copy offsets', async () => {
+			const ref = createRef<PakkiPostFormEmojiEditorHandle>();
+			const prefix = '🌸 :blobcat: ';
+			const raw = '$[spin 你]';
+			const value = prefix + raw + raw;
+			await act(async () => {
+				root.render(h(PakkiPostFormEmojiEditor, { ref, value }));
+			});
+			const editor = ref.current!;
+			const el = editor.element!;
+			const formats = () => el.querySelectorAll<HTMLElement>('[data-pakki-editor-mfm]');
+			const first = formats()[0]!;
+			expect(formats()).toHaveLength(2);
+			expect(first.textContent).toBe('你');
+			await act(async () => { clickElement(formats()[1]!); });
+			expect(formats()).toHaveLength(1);
+			expect(formats()[0]).toBe(first);
+			expect(el.textContent).toContain(raw);
+			expect(editor.selectionStart).toBe(value.length - 1);
+			await act(async () => { editor.insertText('们'); });
+			expect(serializeEditorDom(el)).toBe(prefix + raw + '$[spin 你们]');
+			await act(async () => {
+				el.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, key: 'z', ctrlKey: true }));
+			});
+			expect(serializeEditorDom(el)).toBe(value);
+			await act(async () => { editor.setSelectionRange(prefix.length, value.length); });
+			expect(formats()).toHaveLength(2);
+			const setData = vi.fn();
+			const copy = new window.Event('copy', { bubbles: true, cancelable: true });
+			Object.defineProperty(copy, 'clipboardData', { value: { setData } });
+			el.dispatchEvent(copy);
+			expect(setData).toHaveBeenCalledWith('text/plain', raw + raw);
+			await act(async () => { editor.setSelectionRange(value.length, value.length); });
+			const backspace = new window.InputEvent('beforeinput', {
+				bubbles: true, cancelable: true, inputType: 'deleteContentBackward',
+			});
+			await act(async () => { el.dispatchEvent(backspace); });
+			expect(backspace.defaultPrevented).toBe(true);
+			expect(editor.selectionStart).toBe(value.length - 1);
+			expect(formats()).toHaveLength(1);
+			await act(async () => { el.blur(); });
+			expect(formats()).toHaveLength(2);
+			expect(formats()[0]).toBe(first);
+			expect(serializeEditorDom(el)).toBe(value);
+		});
+
+		it('keeps the raw source stable throughout composition until the caret exits the formatting', async () => {
+			const ref = createRef<PakkiPostFormEmojiEditorHandle>();
+			const onChange = vi.fn();
+			await act(async () => {
+				root.render(h(PakkiPostFormEmojiEditor, { ref, value: '**中文**', onChange }));
+			});
+			const editor = ref.current!;
+			const el = editor.element!;
+			await act(async () => { clickElement(el.querySelector('[data-pakki-editor-mfm]')!); });
+			expect(editor.selectionStart).toBe(4);
+			await act(async () => {
+				el.dispatchEvent(new window.CompositionEvent('compositionstart', { bubbles: true }));
+				el.firstChild!.textContent = '**中文输入**';
+				window.getSelection()!.collapse(el.firstChild, 6);
+				el.dispatchEvent(new window.InputEvent('input', { bubbles: true, isComposing: true }));
+			});
+			expect(onChange).not.toHaveBeenCalled();
+			expect(el.textContent).toBe('**中文输入**');
+			await act(async () => {
+				el.dispatchEvent(new window.CompositionEvent('compositionend', { bubbles: true, data: '输入' }));
+			});
+			expect(onChange).toHaveBeenLastCalledWith('**中文输入**');
+			expect(el.textContent).toBe('**中文输入**');
+			await act(async () => { editor.setSelectionRange(8, 8); });
+			expect(el.textContent).toBe('中文输入');
+			expect(serializeEditorDom(el)).toBe('**中文输入**');
+		});
+
 		it('round-trips :emoji: tokens into DOM pills, supports insertTextAtCaret, and enforces IME composition guard', async () => {
 			expect(tokenizePostFormText('Hi :blobcat: there', (name) => name === 'blobcat')).toEqual([
 				{ type: 'text', value: 'Hi ', start: 0, end: 3 },
@@ -1150,47 +1240,20 @@ describe('Pakki Composer suite', () => {
 		});
 	});
 
-	describe('PakkiNotePreview & PakkiPostFormAttaches', () => {
-		it('renders note preview with CW, MFM text, attachments, and read-only poll, and supports file attach actions', async () => {
+	describe('PakkiPostFormAttaches', () => {
+		it('supports file attachment actions', async () => {
 			vi.useFakeTimers();
 			const file = createMockDriveFile({ id: 'file-attach-1', name: 'cat.png' });
 			const onChangeSensitive = vi.fn();
 			const onDetach = vi.fn();
 
 			await act(async () => {
-				root.render(h('div', null, [
-					h(PakkiNotePreview, {
-						key: 'preview',
-						user: createMockUser(),
-						text: 'Preview body #misskey',
-						cw: 'Spoiler',
-						useCw: true,
-						files: [file],
-						poll: {
-							choices: ['Yes', 'No'],
-							multiple: false,
-							expiresAt: null,
-							expiredAfter: null,
-						},
-					}),
-					h(PakkiPostFormAttaches, {
-						key: 'attaches',
-						files: [file],
-						onChangeSensitive,
-						onDetach,
-					}),
-				]));
+				root.render(h(PakkiPostFormAttaches, {
+					files: [file],
+					onChangeSensitive,
+					onDetach,
+				}));
 			});
-
-			const preview = hostContainer.querySelector('[data-pakki-note-preview="true"]');
-			expect(preview).not.toBeNull();
-			expect(preview?.textContent).toContain('Spoiler');
-			const cwShowMore = findButtonByText(preview!, 'Show more');
-			expect(cwShowMore).not.toBeNull();
-			await act(async () => {
-				clickElement(cwShowMore!);
-			});
-			expect(preview?.textContent).toContain('Yes');
 
 			const fileCard = hostContainer.querySelector('[data-file-id="file-attach-1"]') as HTMLElement;
 			expect(fileCard).not.toBeNull();
@@ -1281,7 +1344,7 @@ describe('Pakki Composer suite', () => {
 	});
 
 	describe('PakkiPostForm, PakkiPostFormDialog & pakkiPost', () => {
-		it('shares one attachment menu and keeps preview on the toolbar without changing draft visibility', async () => {
+		it('shares one attachment menu without a separate preview and preserves draft visibility', async () => {
 			vi.useFakeTimers();
 			await act(async () => {
 				root.render(h(PakkiPostForm, { initialText: 'Private draft', initialVisibility: 'followers' }));
@@ -1299,11 +1362,7 @@ describe('Pakki Composer suite', () => {
 				openFilePicker.mockRestore();
 			}
 			await flushTimers();
-			const preview = hostContainer.querySelector<HTMLButtonElement>('[data-testid="post-form-preview-toggle"]')!;
-			await act(async () => { clickElement(preview); });
-			expect(preview.getAttribute('aria-pressed')).toBe('true');
-			expect(pakkiStorage.getJson('postForm:showPreview')).toBe(true);
-			expect(hostContainer.querySelector('[data-pakki-note-preview]')?.textContent).toContain('Private draft');
+			expect(hostContainer.querySelector('[data-testid="post-form-preview-toggle"], [data-pakki-note-preview]')).toBeNull();
 			await act(async () => { clickElement(hostContainer.querySelector('[data-testid="post-form-more"]')!); });
 			await flushTimers();
 			expect(findButtonByText(window.document.body, /^Preview$/)).toBeNull();
@@ -1339,6 +1398,21 @@ describe('Pakki Composer suite', () => {
 			editor.setSelectionRange(0, 3);
 			form.current!.returnToQuickComposer();
 			expect(onReturn).toHaveBeenCalledWith({ ...draft, text: 'Tea or coffee?' }, { start: 0, end: 3 });
+		});
+
+		it('submits the original syntax and ignores the legacy preview preference', async () => {
+			vi.useFakeTimers();
+			const initialText = '🌸 :blobcat: <b>中文</b> $[spin.speed=1s,speed=2s 你好]';
+			pakkiStorage.setJson('postForm:showPreview', true);
+			await act(async () => {
+				root.render(h(PakkiPostFormProvider, { value: { renderEmojiInPostForm: true } },
+					h(PakkiPostForm, { initialText })));
+			});
+			expect(hostContainer.querySelectorAll('[data-pakki-editor-mfm]')).toHaveLength(2);
+			expect(hostContainer.querySelector('[data-testid="post-form-preview-toggle"], [data-pakki-note-preview]')).toBeNull();
+			await act(async () => { clickElement(hostContainer.querySelector('[data-testid="post-form-submit"]')!); });
+			await flushTimers();
+			expect(apiMock).toHaveBeenCalledWith('notes/create', expect.objectContaining({ text: initialText }), undefined);
 		});
 
 		it('submits notes via click and Ctrl+Enter, supports CW toggle and poll inclusion', async () => {

@@ -227,11 +227,15 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 	}, [dialogOrigin, fromButton, rendered, sending]);
 
 	useLayoutEffect(() => {
-		if (!docked || !rendered || !isShown) return;
+		if (modalType !== 'dialog' || !rendered || !isShown) return;
 		const surface = contentElRef.current?.firstElementChild;
 		if (!(surface instanceof HTMLElement)) return;
-		return followComposeViewport(surface, dialogOrigin, animated);
-	}, [animated, dialogOrigin, docked, isShown, rendered]);
+		if (docked) return followComposeViewport(surface, dialogOrigin, animated);
+		if ((resolvedIsSmartphone || resolvedIsTouch) && surface.hasAttribute('data-pakki-post-form')) {
+			return followComposeViewport(surface, null, animated);
+		}
+		return undefined;
+	}, [animated, dialogOrigin, docked, isShown, modalType, rendered, resolvedIsSmartphone, resolvedIsTouch]);
 
 	useLayoutEffect(() => {
 		if (!fromOrigin || !rendered || sending) return;

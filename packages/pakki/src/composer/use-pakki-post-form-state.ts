@@ -114,7 +114,7 @@ export function usePakkiPostFormState(
 	const maxTextLength = runtime.maxNoteTextLength ?? 1000;
 	const maxCwTextLength = runtime.maxCwTextLength ?? 100;
 	const rememberNoteVisibility = runtime.rememberNoteVisibility ?? false;
-	const renderEmojiInPostForm = runtime.renderEmojiInPostForm ?? false;
+	const renderEmojiInPostForm = runtime.renderEmojiInPostForm ?? true;
 	const emojiAutoSpacing = runtime.emojiAutoSpacing ?? true;
 	const enableUndoClearPostForm = runtime.enableUndoClearPostForm ?? true;
 	const showAddMfmFunction = runtime.enableQuickAddMfmFunction ?? true;
@@ -194,9 +194,6 @@ export function usePakkiPostFormState(
 	const [scheduledAt, setScheduledAt] = useState<number | null>(quickDraft?.scheduledAt ?? null);
 	const [quoteId, setQuoteId] = useState<string | null>(quickDraft?.quoteId ?? (initialNote && renoteProp ? renoteProp.id : null));
 	const [serverDraftId, setServerDraftId] = useState<string | null>(quickDraft?.serverDraftId ?? null);
-	const [showPreview, setShowPreview] = useState<boolean>(() => (
-		runtime.showPreviewDefault ?? pakkiStorage.getJson<boolean>('postForm:showPreview') ?? false
-	));
 	const [withHashtags, setWithHashtags] = useState<boolean>(() => (
 		updateMode ? false : quickDraft?.withHashtags ?? pakkiStorage.getJson<boolean>('postFormWithHashtags') ?? false
 	));
@@ -757,8 +754,6 @@ export function usePakkiPostFormState(
 		setScheduledAt,
 		quoteId,
 		setQuoteId,
-		showPreview,
-		setShowPreview,
 		withHashtags,
 		setWithHashtags,
 		hashtags,

@@ -196,7 +196,7 @@ const COMPOSER_SLICE_SPEC: PakkiSliceSubscriptionSpec = {
 		'keepOriginalFilename',
 		'uploadFolder',
 	],
-	storeKeys: ['visibility', 'localOnly', 'showPreview'],
+	storeKeys: ['visibility', 'localOnly'],
 };
 
 function usePakkiSliceVersion(spec: PakkiSliceSubscriptionSpec): number {
@@ -628,7 +628,6 @@ export function PakkiStandaloneProviders({ children }: { children?: ReactNode })
 			enableUndoClearPostForm: getPref('enableUndoClearPostForm'),
 			enableQuickAddMfmFunction: getPref('enableQuickAddMfmFunction'),
 			devMode: getPref('devMode'),
-			showPreviewDefault: getStoreVal('showPreview'),
 			keepOriginalFilename: getPref('keepOriginalFilename'),
 			uploadFolder: getPref('uploadFolder'),
 			onSelectUser: async (opts) => await selectUser(opts),
