@@ -246,6 +246,7 @@ describe('Paginator softReload and dispose', () => {
 		const paginator = new Paginator('notes/timeline', { useShallowRef: true });
 		await initialize(paginator, notes(100, 3).toReversed());
 
+		paginator.fetchOlderFailed.value = true;
 		const refreshLoad = paginator.softReload();
 		expect(paginator.refreshing.value).toBe(true);
 		expect(paginator.fetching.value).toBe(false);
@@ -255,6 +256,7 @@ describe('Paginator softReload and dispose', () => {
 		await refreshLoad;
 		expect(paginator.refreshing.value).toBe(false);
 		expect(paginator.error.value).toBe(false);
+		expect(paginator.fetchOlderFailed.value).toBe(false);
 		expect(paginator.items.value.map(item => item.id)).toEqual(['0201', '0200']);
 	});
 
@@ -262,12 +264,14 @@ describe('Paginator softReload and dispose', () => {
 		const paginator = new Paginator('notes/timeline', { useShallowRef: true });
 		await initialize(paginator, notes(100, 2).toReversed());
 
+		paginator.fetchOlderFailed.value = true;
 		const refreshLoad = paginator.softReload();
 		requests.at(-1)!.reject(new Error('Network timeout'));
 		await refreshLoad;
 
 		expect(paginator.refreshing.value).toBe(false);
 		expect(paginator.error.value).toBe(false);
+		expect(paginator.fetchOlderFailed.value).toBe(true);
 		expect(paginator.items.value.map(item => item.id)).toEqual(['0101', '0100']);
 	});
 

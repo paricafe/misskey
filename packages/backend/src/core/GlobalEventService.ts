@@ -76,7 +76,15 @@ export interface NoteEventTypes {
 }
 
 type NoteStreamEventTypes = {
-	[key in keyof NoteEventTypes]: { id: MiNote['id']; userId: MiNote['userId']; visibility: MiNote['visibility']; visibleUserIds: MiNote['visibleUserIds']; body: NoteEventTypes[key] };
+	[key in keyof NoteEventTypes]: {
+		id: MiNote['id'];
+		userId: MiNote['userId'];
+		visibility: MiNote['visibility'];
+		visibleUserIds: MiNote['visibleUserIds'];
+		mentions: MiNote['mentions'];
+		replyUserId: MiNote['replyUserId'];
+		body: NoteEventTypes[key];
+	};
 };
 
 export interface UserListEventTypes {
@@ -170,7 +178,18 @@ export class GlobalEventService {
 	@bindThis public publishBroadcastStream<K extends keyof BroadcastTypes>(type: K, value?: BroadcastTypes[K]): void { void this.publish('broadcast', type, value); }
 	@bindThis public publishMainStream<K extends keyof MainEventTypes>(userId: MiUser['id'], type: K, value?: MainEventTypes[K]): Promise<number> { return this.publish(`mainStream:${userId}`, type, value); }
 	@bindThis public publishDriveStream<K extends keyof DriveEventTypes>(userId: MiUser['id'], type: K, value?: DriveEventTypes[K]): void { void this.publish(`driveStream:${userId}`, type, value); }
-	@bindThis public publishNoteStream<K extends keyof NoteEventTypes>(note: MiNote, type: K, value?: NoteEventTypes[K]): void { void this.publish(`noteStream:${note.id}`, type, { id: note.id, userId: note.userId, visibility: note.visibility, visibleUserIds: note.visibleUserIds, body: value }); }
+	@bindThis
+	public publishNoteStream<K extends keyof NoteEventTypes>(note: MiNote, type: K, value?: NoteEventTypes[K]): void {
+		void this.publish(`noteStream:${note.id}`, type, {
+			id: note.id,
+			userId: note.userId,
+			visibility: note.visibility,
+			visibleUserIds: note.visibleUserIds,
+			mentions: note.mentions,
+			replyUserId: note.replyUserId,
+			body: value,
+		});
+	}
 	@bindThis public publishUserListStream<K extends keyof UserListEventTypes>(listId: MiUserList['id'], type: K, value?: UserListEventTypes[K]): Promise<number> { return this.publish(`userListStream:${listId}`, type, value); }
 	@bindThis public publishClipStream<K extends keyof ClipEventTypes>(clipId: MiClip['id'], type: K, value?: ClipEventTypes[K]): void { void this.publish(`clipStream:${clipId}`, type, value); }
 	@bindThis public publishAntennaStream<K extends keyof AntennaEventTypes>(antennaId: MiAntenna['id'], type: K, value?: AntennaEventTypes[K]): void { void this.publish(`antennaStream:${antennaId}`, type, value); }

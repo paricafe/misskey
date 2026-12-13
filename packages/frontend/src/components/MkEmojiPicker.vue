@@ -85,14 +85,15 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</div>
 			</section>
 		</div>
-		<div v-once class="group">
+		<div class="group">
 			<header class="_acrylic">{{ i18n.ts.customEmojis }}</header>
 			<XSection
 				v-for="child in customEmojiFolderRoot.children"
 				:key="`custom:${child.value}`"
+				v-memo="[child, i18n.ts.other]"
 				:initialShown="false"
 				:emojis="getCategoryEmojiNames(child.value)"
-				:disabledEmojis="getDisabledCustomEmojis()"
+				:canReact="canReactToEmoji"
 				:hasChildSection="child.children.length !== 0"
 				:customEmojiTree="child.children"
 				@chosen="chosen"
@@ -190,25 +191,9 @@ const searchResultUnicode = shallowRef<UnicodeEmojiDef[]>([]);
 const tab = ref<'index' | 'custom' | 'unicode' | 'tags'>('index');
 
 const EMPTY_EMOJI_LIST: string[] = [];
-const EMPTY_DISABLED_SET: ReadonlySet<string> = new Set();
-
-const disabledCustomEmojis = computed<ReadonlySet<string>>(() => {
-	if (!props.targetNote) return EMPTY_DISABLED_SET;
-	const disabled = new Set<string>();
-	for (const emoji of customEmojis.value) {
-		if (!canReact(emoji)) {
-			disabled.add(`:${emoji.name}:`);
-		}
-	}
-	return disabled;
-});
 
 function getCategoryEmojiNames(category: string) {
 	return computed(() => customEmojiNamesByCategory.value.get(category) ?? EMPTY_EMOJI_LIST);
-}
-
-function getDisabledCustomEmojis() {
-	return disabledCustomEmojis;
 }
 
 function mergeSearchBuckets<T>(buckets: T[][], max: number): T[] {
@@ -442,6 +427,10 @@ onUnmounted(() => {
 
 function canReact(emoji: Misskey.entities.EmojiSimple | UnicodeEmojiDef | string): boolean {
 	return !props.targetNote || checkReactionPermissions($i!, props.targetNote, emoji);
+}
+
+function canReactToEmoji(emoji: string): boolean {
+	return !props.targetNote || canReact(getDef(emoji));
 }
 
 function focus() {

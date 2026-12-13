@@ -24,8 +24,8 @@ export type UriParseResult =
 
 @Injectable()
 export class ApDbResolverService implements OnApplicationShutdown {
-	private publicKeyCache = new MemoryKVCache<MiUserPublickey | null>(1000 * 60 * 60 * 12);
-	private publicKeyByUserIdCache = new MemoryKVCache<MiUserPublickey | null>(1000 * 60 * 60 * 12);
+	private publicKeyCache = new MemoryKVCache<MiUserPublickey>(1000 * 60 * 60 * 12);
+	private publicKeyByUserIdCache = new MemoryKVCache<MiUserPublickey>(1000 * 60 * 60 * 12);
 
 	constructor(
 		@Inject(DI.config) private config: Config,
@@ -74,7 +74,10 @@ export class ApDbResolverService implements OnApplicationShutdown {
 
 	@bindThis
 	public async getAuthUserFromKeyId(keyId: string): Promise<{ user: MiRemoteUser; key: MiUserPublickey } | null> {
-		const key = await this.publicKeyCache.fetch(keyId, () => this.userPublickeysRepository.findOneBy({ keyId }), k => k != null);
+		const key = await this.publicKeyCache.fetchMaybe(
+			keyId,
+			async () => (await this.userPublickeysRepository.findOneBy({ keyId })) ?? undefined,
+		);
 		if (key == null) return null;
 		const user = await this.cacheService.findUserById(key.userId).catch(() => null) as MiRemoteUser | null;
 		if (user == null || user.isDeleted) return null;
@@ -85,12 +88,11 @@ export class ApDbResolverService implements OnApplicationShutdown {
 	public async getAuthUserFromApId(uri: string): Promise<{ user: MiRemoteUser; key: MiUserPublickey | null } | null> {
 		const user = await this.apPersonService.resolvePerson(uri) as MiRemoteUser;
 		if (user.isDeleted) return null;
-		const key = await this.publicKeyByUserIdCache.fetch(
+		const key = await this.publicKeyByUserIdCache.fetchMaybe(
 			user.id,
-			() => this.userPublickeysRepository.findOneBy({ userId: user.id }),
-			v => v != null,
+			async () => (await this.userPublickeysRepository.findOneBy({ userId: user.id })) ?? undefined,
 		);
-		return { user, key };
+		return { user, key: key ?? null };
 	}
 
 	@bindThis

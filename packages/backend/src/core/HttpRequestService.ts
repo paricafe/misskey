@@ -27,6 +27,11 @@ export type HttpRequestSendOptions = {
 	validators?: ((res: Response) => void)[];
 };
 
+export function discardResponseBody(res: Response): void {
+	// node-fetch already listens for body errors. Destroying the body tears down its pipeline.
+	if (res.body instanceof stream.Readable) res.body.destroy();
+}
+
 function attachSsrfGuard<T extends http.Agent>(agent: T, config: Config): T {
 	const superCreate = agent.createConnection.bind(agent) as (opts: http.ClientRequestArgs, cb?: (err: Error | null, s: stream.Duplex) => void) => stream.Duplex;
 	agent.createConnection = (options: http.ClientRequestArgs, callback?: (err: Error | null, stream: stream.Duplex) => void): stream.Duplex => {
@@ -126,21 +131,49 @@ export class HttpRequestService {
 		args: { method?: string; body?: BodyInit; headers?: Record<string, string>; timeout?: number; size?: number; isLocalAddressAllowed?: boolean } = {},
 		extra: HttpRequestSendOptions = { throwErrorWhenResponseNotOk: true, validators: [] },
 	): Promise<Response> {
+		const timeout = args.timeout ?? 5000;
+
 		const controller = new AbortController();
-		setTimeout(() => controller.abort(), args.timeout ?? 5000);
-		const isLocalAddressAllowed = args.isLocalAddressAllowed ?? false;
+		const timer = setTimeout(() => controller.abort(), timeout);
+		let res: Response | undefined;
+		try {
+			const isLocalAddressAllowed = args.isLocalAddressAllowed ?? false;
 
-		const res = await fetch(url, {
-			method: args.method ?? 'GET',
-			headers: { 'User-Agent': this.config.userAgent, ...(args.headers ?? {}) },
-			body: args.body,
-			size: args.size ?? 10 * 1024 * 1024,
-			agent: reqUrl => this.getAgentByUrl(reqUrl, false, isLocalAddressAllowed),
-			signal: controller.signal,
-		});
+			res = await fetch(url, {
+				method: args.method ?? 'GET',
+				headers: {
+					'User-Agent': this.config.userAgent,
+					...(args.headers ?? {}),
+				},
+				body: args.body,
+				size: args.size ?? 10 * 1024 * 1024,
+				agent: (url) => this.getAgentByUrl(url, false, isLocalAddressAllowed),
+				signal: controller.signal,
+			});
 
-		if (!res.ok && extra.throwErrorWhenResponseNotOk) throw new StatusError(`${res.status} ${res.statusText}`, res.status, res.statusText);
-		if (res.ok) for (const validator of (extra.validators ?? [])) validator(res);
-		return res;
+			if (!res.ok && extra.throwErrorWhenResponseNotOk) {
+				throw new StatusError(`${res.status} ${res.statusText}`, res.status, res.statusText);
+			}
+
+			if (res.ok) {
+				for (const validator of (extra.validators ?? [])) {
+					validator(res);
+				}
+			}
+
+			// Keep the deadline active while the caller reads the body.
+			const body = res.body;
+			if (body instanceof stream.Readable && !body.closed) {
+				body.once('close', () => clearTimeout(timer));
+			} else {
+				clearTimeout(timer);
+			}
+
+			return res;
+		} catch (error) {
+			clearTimeout(timer);
+			if (res) discardResponseBody(res);
+			throw error;
+		}
 	}
 }

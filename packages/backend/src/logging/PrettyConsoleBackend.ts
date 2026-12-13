@@ -21,6 +21,17 @@ function toPrettyLogValue(value: LogAttributeValue): LogAttributeValue {
 	return value;
 }
 
+function escapeControlCharacters(message: string): string {
+	// eslint-disable-next-line no-control-regex
+	return message.replace(/[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]/g, char => {
+		switch (char) {
+			case '\n': return '\\n';
+			case '\r': return '\\r';
+			default: return `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`;
+		}
+	});
+}
+
 export class PrettyConsoleBackend implements LogBackend {
 	private readonly dependencies: PrettyConsoleBackendDependencies;
 	constructor(dependencies: Partial<PrettyConsoleBackendDependencies> = {}) {
@@ -41,10 +52,11 @@ export class PrettyConsoleBackend implements LogBackend {
 			lvl === 'success' ? (important ? chalk.bgGreen.white('DONE') : chalk.green('DONE')) :
 			lvl === 'debug' ? chalk.gray('VERB') : lvl === 'info' ? chalk.blue('INFO') : null;
 		const contexts = record.context.map(c => (c.color ? chalk.rgb(...convertColor.keyword.rgb(c.color))(c.name) : chalk.white(c.name)));
+		const escapedMessage = escapeControlCharacters(record.message);
 		const message =
-			lvl === 'error' ? chalk.red(record.message) : lvl === 'warn' ? chalk.yellow(record.message) :
-			lvl === 'success' ? chalk.green(record.message) : lvl === 'debug' ? chalk.gray(record.message) :
-			lvl === 'info' ? record.message : null;
+			lvl === 'error' ? chalk.red(escapedMessage) : lvl === 'warn' ? chalk.yellow(escapedMessage) :
+			lvl === 'success' ? chalk.green(escapedMessage) : lvl === 'debug' ? chalk.gray(escapedMessage) :
+			lvl === 'info' ? escapedMessage : null;
 		const log = this.formatLine(record.timestamp, record.isPrimary ? '*' : record.workerId, label, contexts.join(' '), message);
 		const args: unknown[] = [important ? chalk.bold(log) : log];
 		if (record.compatibility?.data != null) args.push(record.compatibility.data);

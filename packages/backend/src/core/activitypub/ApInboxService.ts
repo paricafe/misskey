@@ -52,6 +52,7 @@ import type {
 @Injectable()
 export class ApInboxService {
 	private logger: Logger;
+	private readonly staleActorRefreshes = new Set<string>();
 
 	constructor(
 		@Inject(DI.config) private config: Config,
@@ -129,11 +130,23 @@ export class ApInboxService {
 			result = await this.performOneActivity(actor, activity, resolver);
 		}
 
-		if (actor.uri && (actor.lastFetchedAt == null || Date.now() - actor.lastFetchedAt.getTime() > 1000 * 60 * 60 * 24)) {
-			setImmediate(() => {
-				void this.apPersonService.updatePerson(actor.uri).catch(err => {
-					this.logger.warn(`Failed to refresh remote actor ${actor.uri}: ${err}`);
-				});
+		const actorUri = actor.uri;
+		if (actorUri && !this.staleActorRefreshes.has(actorUri)
+			&& (actor.lastFetchedAt == null || Date.now() - actor.lastFetchedAt.getTime() > 1000 * 60 * 60 * 24)) {
+			this.staleActorRefreshes.add(actorUri);
+			setImmediate(async () => {
+				try {
+					// 同一ユーザーの情報を再度処理するので、使用済みのresolverを再利用してはいけない
+					await this.apPersonService.updatePerson(actorUri);
+				} catch (err) {
+					if (err instanceof StatusError && !err.isRetryable) {
+						this.logger.warn(`Failed to refresh remote actor ${actorUri}: ${err}`);
+					} else {
+						this.logger.error(err instanceof Error || typeof err === 'string' ? err : new Error('Stale actor refresh failed', { cause: err }));
+					}
+				} finally {
+					this.staleActorRefreshes.delete(actorUri);
+				}
 			});
 		}
 		return result;

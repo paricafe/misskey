@@ -164,7 +164,12 @@ export default class Connection {
 	private async onNoteStreamMessage(data: GlobalEvents['note']['payload']) {
 		if (data.body.userId !== this.user?.id) {
 			if (data.body.visibility === 'specified' && (this.user == null || !data.body.visibleUserIds.includes(this.user.id))) return;
-			if (data.body.visibility === 'followers' && !Object.hasOwn(this.following, data.body.userId)) return;
+			if (data.body.visibility === 'followers') {
+				if (this.user == null) return;
+				if (!Object.hasOwn(this.following, data.body.userId)
+					&& data.body.replyUserId !== this.user.id
+					&& !data.body.mentions?.includes(this.user.id)) return;
+			}
 		}
 		if (this.user == null && this.meta.ugcVisibilityForVisitor === 'none') return;
 		this.sendMessageToWs('noteUpdated', { id: data.body.id, type: data.type, body: data.body.body });

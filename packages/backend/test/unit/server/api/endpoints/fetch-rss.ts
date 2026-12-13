@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { Readable } from 'node:stream';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
 import { endpointRegistry } from '@/server/api/endpoint-list.js';
@@ -127,9 +128,11 @@ describe('fetch-rss endpoint', () => {
 	});
 
 	test('rejects a non-HTTP final URL without exposing it', async () => {
-		httpRequestService.send.mockResolvedValue(response('file:///secret/feed.xml'));
+		const body = Readable.from([RSS]);
+		httpRequestService.send.mockResolvedValue(Object.assign(response('file:///secret/feed.xml'), { body }));
 
 		await expectApiError(exec('https://example.com/feed.xml'), 'FETCH_RSS_FAILED', 422);
+		expect(body.destroyed).toBe(true);
 	});
 
 	test('shares an in-flight request for the same normalized URL', async () => {

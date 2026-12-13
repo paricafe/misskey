@@ -20,7 +20,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:key="emoji"
 			:data-emoji="emoji"
 			class="_button item"
-			:disabled="isDisabled(emoji)"
+			:disabled="canReact != null && !canReact(emoji)"
 			@pointerenter="computeButtonTitle"
 			@click="emit('chosen', emoji, $event)"
 		>
@@ -39,7 +39,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:key="`custom:${child.value}`"
 			:initialShown="initialShown"
 			:emojis="getCategoryEmojiNames(child.category)"
-			:disabledEmojis="disabledEmojis"
+			:canReact="canReact"
 			:hasChildSection="child.children.length !== 0"
 			:customEmojiTree="child.children"
 			@chosen="nestedChosen"
@@ -53,7 +53,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			:key="emoji"
 			:data-emoji="emoji"
 			class="_button item"
-			:disabled="isDisabled(emoji)"
+			:disabled="canReact != null && !canReact(emoji)"
 			@pointerenter="computeButtonTitle"
 			@click="emit('chosen', emoji, $event)"
 		>
@@ -78,7 +78,7 @@ const EMOJI_CHUNK_SIZE = 120;
 
 const props = defineProps<{
 	emojis: string[] | Ref<string[]>;
-	disabledEmojis?: Ref<ReadonlySet<string>>;
+	canReact?: (emoji: string) => boolean;
 	initialShown?: boolean;
 	hasChildSection?: boolean;
 	customEmojiTree?: CustomEmojiFolderTree[];
@@ -144,10 +144,6 @@ const visibleEmojis = computed(() => {
 
 function getCategoryEmojiNames(category: string) {
 	return computed(() => customEmojiNamesByCategory.value.get(category) ?? EMPTY_EMOJI_LIST);
-}
-
-function isDisabled(emoji: string): boolean {
-	return props.disabledEmojis?.value.has(emoji) ?? false;
 }
 
 function computeButtonTitle(ev: PointerEvent): void {

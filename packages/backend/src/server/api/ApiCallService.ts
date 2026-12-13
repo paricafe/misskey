@@ -28,6 +28,9 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import type { MultipartFile } from '@fastify/multipart';
 import type { IEndpointMeta, IEndpoint } from './endpoints.js';
 
+const MAX_USER_IP_HISTORIES = 20_000;
+const MAX_IPS_PER_USER = 32;
+
 const accessDenied = { message: 'Access denied.', code: 'ACCESS_DENIED', id: '56f35758-7dd5-468b-8439-5d6fb8ec9b8e' };
 
 const MULTIPART_LIMIT_ERROR_CODES = new Set(['FST_PARTS_LIMIT', 'FST_FIELDS_LIMIT', 'FST_FILES_LIMIT']);
@@ -69,7 +72,7 @@ export class ApiCallService implements OnApplicationShutdown {
 		private telemetryService: TelemetryService,
 	) {
 		this.logger = this.apiLoggerService.logger;
-		this.userIpHistoriesClearIntervalId = setInterval(() => { this.userIpHistories.clear(); }, 1000 * 60 * 60);
+		this.userIpHistoriesClearIntervalId = setInterval(() => { this.userIpHistories.clear(); }, 1000 * 60 * 60).unref();
 	}
 
 	#sendApiError(reply: FastifyReply, err: ApiError): void {
@@ -277,10 +280,20 @@ export class ApiCallService implements OnApplicationShutdown {
 	private logIp(request: FastifyRequest, user: MiLocalUser) {
 		if (!this.meta.enableIpLogging) return;
 		const ip = request.ip;
-		const ips = this.userIpHistories.get(user.id);
+		let ips = this.userIpHistories.get(user.id);
 		if (ips == null || !ips.has(ip)) {
-			if (ips == null) this.userIpHistories.set(user.id, new Set([ip]));
-			else ips.add(ip);
+			if (ips == null) {
+				if (this.userIpHistories.size >= MAX_USER_IP_HISTORIES) {
+					const oldest = this.userIpHistories.keys().next();
+					if (!oldest.done) this.userIpHistories.delete(oldest.value);
+				}
+				ips = new Set();
+				this.userIpHistories.set(user.id, ips);
+			} else if (ips.size >= MAX_IPS_PER_USER) {
+				const oldest = ips.values().next();
+				if (!oldest.done) ips.delete(oldest.value);
+			}
+			ips.add(ip);
 			try {
 				this.userIpsRepository.createQueryBuilder().insert().values({ createdAt: new Date(), userId: user.id, ip }).orIgnore(true).execute();
 			} catch {}

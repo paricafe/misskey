@@ -21,6 +21,7 @@
 
 	--MI-margin: var(--MI-marginFull);
 	--MI-textAutospace: no-autospace;
+	--MI-indicator-blink-iterations: infinite;
 
 	--MI-minBottomSpacingMobile: calc(72px + max(12px, env(safe-area-inset-bottom, 0px)));
 	--MI-minBottomSpacing: var(--MI-minBottomSpacingMobile);
@@ -626,8 +627,8 @@ html[data-color-scheme=dark] ._woodenFrame {
 	transform: scale(0.9);
 }
 
-._blink {
-	animation: blink 1s infinite;
+._blinkingIndicator {
+	animation: blink 1s var(--MI-indicator-blink-iterations);
 }
 
 @keyframes blink {

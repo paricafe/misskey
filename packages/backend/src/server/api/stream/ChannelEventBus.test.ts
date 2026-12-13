@@ -24,8 +24,11 @@ describe('stream channel routing', () => {
 		expect(onAlice).toHaveBeenCalledExactlyOnceWith({ type: 'notification' });
 		expect(onBob).not.toHaveBeenCalled();
 		expect(bobEmit).not.toHaveBeenCalled();
-		bus.emit('broadcast', { type: 'emojiAdded' });
+		const broadcast = { type: 'emojiAdded' };
+		bus.emit('broadcast', broadcast);
 		expect(onBroadcast).toHaveBeenCalledTimes(2);
+		expect(onBroadcast.mock.calls[0][0]).toBe(broadcast);
+		expect(onBroadcast.mock.calls[1][0]).toBe(broadcast);
 	});
 
 	test('keeps a channel until its last listener leaves and supports resubscription', () => {
@@ -67,6 +70,24 @@ describe('stream channel routing', () => {
 		bus.emit('mainStream:alice', {});
 		bus.emit('once', {});
 		expect(emit).not.toHaveBeenCalled();
+	});
+
+	test('skips listeners removed during dispatch and defers newly added listeners', () => {
+		const bus = new ChannelEventBus();
+		const first = bus.createSubscriber();
+		const second = bus.createSubscriber();
+		const removed = vi.fn();
+		const added = vi.fn();
+		first.once('notesStream', () => {
+			second.off('notesStream', removed);
+			first.on('notesStream', added);
+		});
+		second.on('notesStream', removed);
+		bus.emit('notesStream', {});
+		expect(removed).not.toHaveBeenCalled();
+		expect(added).not.toHaveBeenCalled();
+		bus.emit('notesStream', {});
+		expect(added).toHaveBeenCalledOnce();
 	});
 
 	test('does not deliver an in-progress message to newly subscribed connections', () => {

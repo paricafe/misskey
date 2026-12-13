@@ -5,11 +5,11 @@
 
 import { URL, domainToASCII } from 'node:url';
 import { Inject, Injectable } from '@nestjs/common';
-import RE2 from 're2';
 import semver from 'semver';
 import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
 import { bindThis } from '@/decorators.js';
+import { testRe2 } from '@/misc/re2-cache.js';
 import { MiMeta, SoftwareSuspension } from '@/models/Meta.js';
 import { MiInstance } from '@/models/system-models.js';
 
@@ -136,7 +136,7 @@ export class UtilityService {
 				return words.every(keyword => text.includes(keyword));
 			}
 			try {
-				return new RE2(regexp[1], regexp[2]).test(text);
+				return testRe2(regexp[1], regexp[2], text);
 			} catch (_) {
 				return false;
 			}

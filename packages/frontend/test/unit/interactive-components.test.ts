@@ -31,7 +31,24 @@ test('shares pending and resolved component loads with preloading, then opens pi
 	expect(emojiPickerSingleton.show(anchor)).toBeUndefined();
 	expect(popup).toHaveBeenCalledTimes(1);
 	expect(popup).toHaveBeenLastCalledWith(emoji.default, expect.objectContaining({ asReactionPicker: false }), expect.any(Object));
-	expect(reactionPicker.show(anchor, null)).toBeUndefined();
+	const previousClosed = vi.fn();
+	expect(reactionPicker.show(anchor, null, undefined, previousClosed)).toBeUndefined();
 	expect(popup).toHaveBeenCalledTimes(2);
 	expect(popup).toHaveBeenLastCalledWith(emoji.default, expect.objectContaining({ asReactionPicker: true }), expect.any(Object));
+
+	const events = vi.mocked(popup<typeof emoji.default>).mock.lastCall?.[2];
+	if (!events?.close || !events.closed || !events.done) throw new Error('Missing reaction picker handlers');
+	events.close();
+	const chosen = vi.fn();
+	const closed = vi.fn();
+	expect(reactionPicker.show(document.createElement('button'), null, chosen, closed)).toBeUndefined();
+	expect(popup).toHaveBeenCalledTimes(2);
+	expect(previousClosed).toHaveBeenCalledOnce();
+	events.closed();
+	expect(closed).not.toHaveBeenCalled();
+	events.done(':smile:');
+	expect(chosen).toHaveBeenCalledWith(':smile:');
+	events.close();
+	events.closed();
+	expect(closed).toHaveBeenCalledOnce();
 });

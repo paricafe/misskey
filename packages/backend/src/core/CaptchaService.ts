@@ -4,7 +4,7 @@
  */
 
 import { Injectable } from '@nestjs/common';
-import { HttpRequestService } from '@/core/HttpRequestService.js';
+import { discardResponseBody, HttpRequestService } from '@/core/HttpRequestService.js';
 import { bindThis } from '@/decorators.js';
 import { MetaService } from '@/core/MetaService.js';
 import { MiMeta } from '@/models/Meta.js';
@@ -79,7 +79,10 @@ export class CaptchaService {
 			body: new URLSearchParams({ secret, response }).toString(),
 			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
 		}, { throwErrorWhenResponseNotOk: false }).then(async res => {
-			if (!res.ok) throw new Error(`${res.status}`);
+			if (!res.ok) {
+				discardResponseBody(res);
+				throw new Error(`${res.status}`);
+			}
 			return await res.json() as CaptchaResponse;
 		}).catch(err => {
 			throw new CaptchaError(captchaErrorCodes.requestFailed, `${provider}-request-failed: ${err}`);
@@ -112,6 +115,7 @@ export class CaptchaService {
 			headers: { 'Content-Type': 'application/json' },
 		}, { throwErrorWhenResponseNotOk: false });
 		if (result.status !== 200) {
+			discardResponseBody(result);
 			throw new CaptchaError(captchaErrorCodes.requestFailed, 'mcaptcha-failed: mcaptcha didn\'t return 200 OK');
 		}
 		const resp = (await result.json()) as { valid: boolean };

@@ -74,6 +74,7 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 	canFetchNewer: Ref<boolean>;
 	canSearch: boolean;
 	error: Ref<boolean>;
+	fetchOlderFailed: Ref<boolean>;
 	computedParams: ComputedRef<Misskey.Endpoints[PaginatorCompatibleEndpointPaths]['req'] | null | undefined> | null;
 	initialId: MisskeyEntity['id'] | null;
 	initialDate: number | null;
@@ -116,6 +117,7 @@ export class Paginator<
 	public canFetchNewer = ref(false);
 	public canSearch = false;
 	public error = ref(false);
+	public fetchOlderFailed = ref(false);
 	private endpoint: Endpoint;
 	private limit: number;
 	private params: E['req'] | (() => E['req']);
@@ -264,6 +266,7 @@ export class Paginator<
 		this.queuedAheadItemsCount.value = 0;
 		this.fetchNewerPromise = null;
 		this.fetchingOlder.value = false;
+		this.fetchOlderFailed.value = false;
 		this.fetchingNewer.value = false;
 		this.refreshing.value = false;
 		this.canFetchOlder.value = false;
@@ -349,6 +352,7 @@ export class Paginator<
 		this.updateInitialCanFetch(apiRes.length);
 
 		this.error.value = false;
+		this.fetchOlderFailed.value = false;
 		this.refreshing.value = false;
 	}
 
@@ -378,8 +382,11 @@ export class Paginator<
 		this.fetchingOlder.value = false;
 
 		if (apiRes == null) {
+			this.fetchOlderFailed.value = true;
 			return;
 		}
+
+		this.fetchOlderFailed.value = false;
 
 		for (let i = 0; i < apiRes.length; i++) {
 			const item = apiRes[i];

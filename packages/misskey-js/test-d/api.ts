@@ -1,5 +1,4 @@
-import { describe, test } from 'vitest';
-import { expectType } from 'tsd';
+import { describe, expectTypeOf, test } from 'vitest';
 import * as Misskey from '../src/index.js';
 
 describe('API', () => {
@@ -9,7 +8,7 @@ describe('API', () => {
 			credential: 'TOKEN'
 		});
 		const res = await cli.request('meta', { detail: true });
-		expectType<Misskey.entities.MetaResponse>(res);
+		expectTypeOf(res).toEqualTypeOf<Misskey.entities.MetaResponse>();
 	});
 
 	test('conditional response type (meta)', async () => {
@@ -19,16 +18,16 @@ describe('API', () => {
 		});
 
 		const res = await cli.request('meta', { detail: true });
-		expectType<Misskey.entities.MetaResponse>(res);
+		expectTypeOf(res).toEqualTypeOf<Misskey.entities.MetaResponse>();
 
 		const res2 = await cli.request('meta', { detail: false });
-		expectType<Misskey.entities.MetaResponse>(res2);
+		expectTypeOf(res2).toEqualTypeOf<Misskey.entities.MetaResponse>();
 
 		const res3 = await cli.request('meta', { });
-		expectType<Misskey.entities.MetaResponse>(res3);
+		expectTypeOf(res3).toEqualTypeOf<Misskey.entities.MetaResponse>();
 
 		const res4 = await cli.request('meta', { detail: true as boolean });
-		expectType<Misskey.entities.MetaResponse>(res4);
+		expectTypeOf(res4).toEqualTypeOf<Misskey.entities.MetaResponse>();
 	});
 
 	test('conditional response type (users/show)', async () => {
@@ -38,10 +37,10 @@ describe('API', () => {
 		});
 
 		const res = await cli.request('users/show', { userId: 'xxxxxxxx' });
-		expectType<Misskey.entities.UserDetailed>(res);
+		expectTypeOf(res).toEqualTypeOf<Misskey.entities.UserDetailed>();
 
 		const res2 = await cli.request('users/show', { userIds: ['xxxxxxxx'] });
-		expectType<Misskey.entities.UserDetailed[]>(res2);
+		expectTypeOf(res2).toEqualTypeOf<Misskey.entities.UserDetailed[]>();
 	});
 
 	test('signup approval types', async () => {
@@ -50,17 +49,17 @@ describe('API', () => {
 			password: 'password',
 			reason: 'I would like to join.',
 		};
-		expectType<string | undefined>(request.reason);
+		expectTypeOf(request.reason).toEqualTypeOf<string | undefined>();
 
 		const cli = new Misskey.api.APIClient({
 			origin: 'https://misskey.test',
 		});
 		const response = await cli.request('signup-pending', { code: 'code' });
 		if (response.pendingApproval) {
-			expectType<true>(response.pendingApproval);
+			expectTypeOf(response.pendingApproval).toEqualTypeOf<true>();
 		} else {
-			expectType<true>(response.finished);
-			expectType<string>(response.i);
+			expectTypeOf(response.finished).toEqualTypeOf<true>();
+			expectTypeOf(response.i).toEqualTypeOf<string>();
 		}
 	});
 });

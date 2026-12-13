@@ -9,7 +9,7 @@ import type { ObjectLiteral, Repository } from 'typeorm';
 import type { Config } from '@/config.js';
 import type Logger from '@/logger.js';
 import type { SystemWebhooksRepository, WebhooksRepository } from '@/models/_.js';
-import { HttpRequestService } from '@/core/HttpRequestService.js';
+import { discardResponseBody, HttpRequestService } from '@/core/HttpRequestService.js';
 import { DI } from '@/di-symbols.js';
 import { bindThis } from '@/decorators.js';
 import { StatusError } from '@/misc/status-error.js';
@@ -51,6 +51,7 @@ async function deliverWebhook(
 				body: jobData.content,
 			}),
 		});
+		discardResponseBody(res);
 		void updateStatus(res.status);
 		return 'Success';
 	} catch (res) {

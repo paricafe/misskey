@@ -16,6 +16,21 @@ import { deepClone } from '@/misc/clone.js';
 import { bindThis } from '@/decorators.js';
 import { SystemAccountService } from '@/core/SystemAccountService.js';
 
+function normalizeInboxUrl(url: string): string {
+	try {
+		return new URL(url).href;
+	} catch {
+		return url;
+	}
+}
+
+function isSameInboxUrl(a: string | null, b: string): boolean {
+	if (a == null) return false;
+	// 完全一致しているなら正規化の必要なし
+	if (a === b) return true;
+	return normalizeInboxUrl(a) === normalizeInboxUrl(b);
+}
+
 @Injectable()
 export class RelayService {
 	private relaysCache = new MemorySingleCache<MiRelay[]>(1000 * 60 * 10);
@@ -68,7 +83,7 @@ export class RelayService {
 	@bindThis
 	private async updateRequestingRelayStatus(id: string, actor: { inbox: string | null; sharedInbox: string | null }, status: 'accepted' | 'rejected') {
 		const relay = await this.relaysRepository.findOneBy({ id });
-		if (relay == null || (actor.inbox !== relay.inbox && actor.sharedInbox !== relay.inbox)) return { affected: 0 };
+		if (relay == null || (!isSameInboxUrl(actor.inbox, relay.inbox) && !isSameInboxUrl(actor.sharedInbox, relay.inbox))) return { affected: 0 };
 		const result = await this.relaysRepository.update({ id, status: 'requesting' }, { status });
 		return { affected: result.affected ?? 0 };
 	}
@@ -81,7 +96,7 @@ export class RelayService {
 	@bindThis
 	public async isRelayActor(actor: { inbox: string | null; sharedInbox: string | null }): Promise<boolean> {
 		return (await this.getAcceptedRelays()).some(relay =>
-			(actor.inbox != null && relay.inbox === actor.inbox) || (actor.sharedInbox != null && relay.inbox === actor.sharedInbox),
+			isSameInboxUrl(actor.inbox, relay.inbox) || isSameInboxUrl(actor.sharedInbox, relay.inbox),
 		);
 	}
 

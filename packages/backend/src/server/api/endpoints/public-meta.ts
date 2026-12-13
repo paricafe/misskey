@@ -10,6 +10,7 @@ import Parser from 'rss-parser';
 import { Brackets, EntityNotFoundError, IsNull, MoreThan } from 'typeorm';
 import { USER_ONLINE_THRESHOLD } from '@/const.js';
 import { fetchEmojisHostTypes, fetchEmojisSortKeys } from '@/core/CustomEmojiService.js';
+import { discardResponseBody } from '@/core/HttpRequestService.js';
 import * as Acct from '@/misc/acct.js';
 import { err, p, s } from '@/misc/schema-dsl.js';
 import { defineEndpoint, defineEndpointWith } from '@/server/api/endpoint-base.js';
@@ -125,7 +126,10 @@ export const publicMetaEndpoints = {
 		const fetchRss = async (url: string) => {
 			const res = await ctx.httpRequestService.send(url, { method: 'GET', headers: { Accept: 'application/rss+xml, */*' }, timeout: 5000, size: MAX_RESPONSE_SIZE });
 			const finalUrl = new URL(res.url);
-			if (finalUrl.protocol !== 'http:' && finalUrl.protocol !== 'https:') throw new Error('Invalid final URL protocol');
+			if (finalUrl.protocol !== 'http:' && finalUrl.protocol !== 'https:') {
+			discardResponseBody(res);
+			throw new Error('Invalid final URL protocol');
+		}
 			return await new Parser({ xml2js: { async: true } }).parseString(await res.text());
 		};
 		return {

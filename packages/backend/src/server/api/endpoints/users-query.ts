@@ -83,6 +83,9 @@ export const usersQueryEndpoints = {
 			.andWhere('following.followerId = :userId', { userId: me.id })
 			.innerJoin(ctx.userProfilesRepository.metadata.targetName, 'followeeProfile', 'followeeProfile.userId = following.followeeId');
 
+		query.select('following.followeeId', 'user_id');
+		query.addSelect('get_birthday_date(followeeProfile.birthday)', 'birthday_date');
+
 		if (Object.hasOwn(ps.birthday, 'begin') && Object.hasOwn(ps.birthday, 'end')) {
 			const range = ps.birthday as { begin: { month: number; day: number }; end: { month: number; day: number }; };
 
@@ -91,20 +94,22 @@ export const usersQueryEndpoints = {
 
 			if (begin <= end) {
 				query.andWhere('get_birthday_date(followeeProfile.birthday) BETWEEN :begin AND :end', { begin, end });
+				query.orderBy('birthday_date', 'ASC');
 			} else {
 				query.andWhere(new Brackets(qb => {
 					qb.where('get_birthday_date(followeeProfile.birthday) BETWEEN :begin AND 1231', { begin });
 					qb.orWhere('get_birthday_date(followeeProfile.birthday) BETWEEN 101 AND :end', { end });
 				}));
+
+				query.addSelect('CASE WHEN get_birthday_date(followeeProfile.birthday) >= :begin THEN 0 ELSE 1 END', 'birthday_year_offset');
+				query.orderBy('birthday_year_offset', 'ASC');
+				query.addOrderBy('birthday_date', 'ASC');
 			}
 		} else {
 			const { month, day } = ps.birthday as { month: number; day: number };
 			query.andWhere('get_birthday_date(followeeProfile.birthday) BETWEEN :birthday AND :birthday', { birthday: month * 100 + day });
+			query.orderBy('birthday_date', 'ASC');
 		}
-
-		query.select('following.followeeId', 'user_id');
-		query.addSelect('get_birthday_date(followeeProfile.birthday)', 'birthday_date');
-		query.orderBy('birthday_date', 'ASC');
 
 		const birthdayUsers = await query
 			.offset(ps.offset).limit(ps.limit)

@@ -80,8 +80,8 @@ export class ImageFrameRenderer {
 		const ExposureTime = this.exif == null ? '1/234' : this.exif.ExposureTime?.description;
 		const FNumber = this.exif == null ? '1.23' : this.exif.FNumber?.description;
 		const ISOSpeedRatings = this.exif == null ? '123' : this.exif.ISOSpeedRatings?.description;
-		const GPSLatitude = this.exif == null ? '123.000000000000123' : this.exif.GPSLatitude?.description;
-		const GPSLongitude = this.exif == null ? '456.000000000000123' : this.exif.GPSLongitude?.description;
+		const GPSLatitude = this.exif == null ? '123.000000000000123' : this.exif.GPSLatitude?.description.toString();
+		const GPSLongitude = this.exif == null ? '456.000000000000123' : this.exif.GPSLongitude?.description.toString();
 		return text.replaceAll(/\{(\w+)\}/g, (_: string, key: string) => {
 			let meta_date = DateTimeOriginal ?? '????:??:?? ??:??:??';
 			if (meta_date.includes('T') || meta_date.includes('Z')) {
@@ -233,6 +233,7 @@ export class ImageFrameRenderer {
 				paddingRight: paddingRight / renderWidth,
 				paddingTop: paddingTop / renderHeight,
 				paddingBottom: paddingBottom / renderHeight,
+				borderRadius: params.borderRadius,
 				bg: params.bgColor,
 			},
 		}]);

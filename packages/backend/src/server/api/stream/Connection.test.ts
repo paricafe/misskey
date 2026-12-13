@@ -38,6 +38,28 @@ describe('streaming connection authorization', () => {
 		}
 	});
 
+	test.each([
+		{ authenticated: true, following: true, mentions: [], replyUserId: null, expected: true },
+		{ authenticated: true, following: false, mentions: ['alice'], replyUserId: null, expected: true },
+		{ authenticated: true, following: false, mentions: [], replyUserId: 'alice', expected: true },
+		{ authenticated: true, following: false, mentions: ['bob'], replyUserId: 'bob', expected: false },
+		{ authenticated: false, following: false, mentions: ['alice'], replyUserId: null, expected: false },
+	])('filters followers-only note updates for %o', async ({ authenticated, following, mentions, replyUserId, expected }) => {
+		const { connection, socket } = await setup(null, authenticated);
+		try {
+			if (following) connection.following.author = { withReplies: true };
+			socket.emit('message', Buffer.from(JSON.stringify({ type: 'subNote', body: { id: 'note' } })));
+			await setImmediate();
+			connection.subscriber.emit('noteStream:note', {
+				type: 'repliesCountChanged',
+				body: { id: 'note', userId: 'author', visibility: 'followers', visibleUserIds: [], mentions, replyUserId, body: { delta: 1 } },
+			});
+			expect(socket.send).toHaveBeenCalledTimes(expected ? 1 : 0);
+		} finally {
+			connection.dispose();
+		}
+	});
+
 	test('handles notification storage failure without an unhandled rejection', async () => {
 		const { connection, socket, readAllNotification } = await setup(null);
 		try {

@@ -4,7 +4,7 @@
  */
 
 import { AhoCorasick } from 'slacc';
-import RE2 from 're2';
+import { testRe2 } from '@/misc/re2-cache.js';
 import type { MiNote } from '@/models/Note.js';
 import type { MiUser } from '@/models/User.js';
 
@@ -32,7 +32,7 @@ export async function checkWordMute(note: NoteLike, me: { id: MiUser['id'] } | n
 		const m = filter.match(/^\/(.+)\/(.*)$/);
 		if (!m) return false;
 		try {
-			return new RE2(m[1], m[2]).test(text);
+			return testRe2(m[1], m[2], text);
 		} catch {
 			return false;
 		}

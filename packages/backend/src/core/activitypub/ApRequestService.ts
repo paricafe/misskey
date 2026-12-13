@@ -13,7 +13,7 @@ import type { Config } from '@/config.js';
 import type { MiUser } from '@/models/User.js';
 import { UserKeypairService } from '@/core/UserKeypairService.js';
 import { UtilityService } from '@/core/UtilityService.js';
-import { HttpRequestService } from '@/core/HttpRequestService.js';
+import { discardResponseBody, HttpRequestService } from '@/core/HttpRequestService.js';
 import { LoggerService } from '@/core/LoggerService.js';
 import { bindThis } from '@/decorators.js';
 import type Logger from '@/logger.js';
@@ -114,7 +114,8 @@ export class ApRequestService {
 	public async signedPost(user: { id: MiUser['id'] }, url: string, object: unknown, digest?: string): Promise<void> {
 		const body = typeof object === 'string' ? object : JSON.stringify(object);
 		const req = await ApRequestCreator.createSignedPost({ key: await this.getKey(user), url, body, digest, additionalHeaders: {} });
-		await this.httpRequestService.send(url, { method: req.request.method, headers: req.request.headers, body });
+		const res = await this.httpRequestService.send(url, { method: req.request.method, headers: req.request.headers, body });
+		discardResponseBody(res);
 	}
 
 	@bindThis
@@ -133,7 +134,12 @@ export class ApRequestService {
 			} catch {}
 		}
 
-		validateContentTypeSetAsActivityPub(res);
+		try {
+			validateContentTypeSetAsActivityPub(res);
+		} catch (error) {
+			discardResponseBody(res);
+			throw error;
+		}
 		const activity = await res.json() as IObject;
 		assertActivityMatchesUrl(url, activity, res.url, allowSoftfail);
 		return activity;

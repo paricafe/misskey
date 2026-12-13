@@ -17,7 +17,7 @@ describe(ApInboxService, () => {
 		const updatePerson = vi.fn().mockReturnValue(refresh.promise);
 		const warn = vi.fn();
 		const service = Object.create(ApInboxService.prototype) as ApInboxService;
-		Object.assign(service, { apPersonService: { updatePerson }, logger: { warn } });
+		Object.assign(service, { staleActorRefreshes: new Set<string>(), apPersonService: { updatePerson }, logger: { warn } });
 		Object.defineProperty(service, 'performOneActivity', { value: vi.fn().mockResolvedValue('ok') });
 		const actor = { uri: 'https://remote.example/users/alice', lastFetchedAt: null } as MiRemoteUser;
 
@@ -276,7 +276,7 @@ describe('remote account deletion recovery', () => {
 		const { remove, createDeleteAccountJob, actor, deleted } = createDeletionService();
 		const resolver = Object.create(ApDbResolverService.prototype) as ApDbResolverService;
 		Object.assign(resolver, {
-			publicKeyCache: { fetch: vi.fn().mockResolvedValue({ userId: actor.id, keyPem: 'public-key' }) },
+			publicKeyCache: { fetchMaybe: vi.fn().mockResolvedValue({ userId: actor.id, keyPem: 'public-key' }) },
 			cacheService: { findUserById: vi.fn(async () => ({ ...actor, isDeleted: deleted() })) },
 		});
 		createDeleteAccountJob.mockRejectedValueOnce(new Error('Redis unavailable'));

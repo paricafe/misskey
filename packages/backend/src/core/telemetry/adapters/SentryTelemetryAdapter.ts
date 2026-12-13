@@ -81,7 +81,7 @@ export class SentryTelemetryAdapter implements TelemetryAdapter {
 
 	public static async create(config: SentryBackendConfig, warn?: (message: string) => void): Promise<SentryTelemetryAdapter> {
 		const Sentry = await import('@sentry/node');
-		const { nodeProfilingIntegration } = await import('@sentry/profiling-node');
+		const nodeProfilingIntegration = config.enableNodeProfiling ? (await import('@sentry/profiling-node')).nodeProfilingIntegration : undefined;
 		Sentry.init(buildSentryNodeOptions(config, nodeProfilingIntegration, warn));
 		return new SentryTelemetryAdapter(Sentry);
 	}

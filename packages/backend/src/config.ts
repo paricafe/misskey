@@ -84,6 +84,7 @@ export const path = process.env.MISSKEY_CONFIG_YML ? resolve(configDir, process.
 
 const convertRedis = (o: RedisSource, host: string): RedisResolved => ({
 	...o, password: o.pass, prefix: o.prefix ?? host, family: o.family ?? 0, keyPrefix: `${o.prefix ?? host}:`, db: o.db ?? 0,
+	protocol: o.protocol ?? 2,
 });
 
 function validateJobConcurrency(key: string, value: number | undefined) {
