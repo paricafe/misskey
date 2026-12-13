@@ -311,15 +311,21 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		const guardTouchMove = (ev: globalThis.TouchEvent) => {
 			if (ev.cancelable) ev.preventDefault();
 		};
+		const guardSwitchRelease = (ev: globalThis.TouchEvent) => {
+			// A completed drag already navigated. Don't let the original switch also activate.
+			if (suppressClickRef.current && ev.cancelable) ev.preventDefault();
+		};
 		const dockEl = dockRef.current;
 		const fabEl = fabRef.current;
 		dockEl?.addEventListener('touchmove', guardTouchMove, { passive: false });
+		if (nativeSwitch) dockEl?.addEventListener('touchend', guardSwitchRelease, { passive: false });
 		fabEl?.addEventListener('touchmove', guardTouchMove, { passive: false });
 		return () => {
 			dockEl?.removeEventListener('touchmove', guardTouchMove);
+			dockEl?.removeEventListener('touchend', guardSwitchRelease);
 			fabEl?.removeEventListener('touchmove', guardTouchMove);
 		};
-	}, [showFab]);
+	}, [nativeSwitch, showFab]);
 
 	return h(Fragment, null,
 		showFab && h('button', {
@@ -379,27 +385,32 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 				)
 				: icon;
 			if (nativeSwitch) {
-				// WebKit requires a real tap on a switch or its label. Let the label activate
-				// the selected route natively, without forwarding a synthetic click.
+				// The switch receives the touch directly. Its label covers any area
+				// left over when WebKit enforces the native control's intrinsic size.
 				return h('label', {
 					key: tab.id,
 					className,
 					onClick: (ev) => {
-						if (ev.target instanceof HTMLInputElement) return;
-						if (!suppressClickRef.current && !current && isPakkiTouchClick(ev.nativeEvent)) return;
+						if (suppressClickRef.current) {
+							ev.preventDefault();
+							return;
+						}
+						if (ev.target instanceof HTMLInputElement || (!current && isPakkiTouchClick(ev.nativeEvent))) return;
 						ev.preventDefault();
-						if (!suppressClickRef.current) activateTab(tab);
+						activateTab(tab);
 					},
 				}, h('input', {
 					type: 'checkbox',
-					switch: '',
+					switch: !current && !isDockDragging ? '' : undefined,
 					role: 'button',
 					className: styles.mobileDockControl,
 					'aria-label': tab.label,
 					'aria-current': current ? 'page' : undefined,
 					'aria-pressed': current,
 					checked: current,
-					onChange: () => activateTab(tab),
+					onChange: () => {
+						if (!suppressClickRef.current) activateTab(tab);
+					},
 					onKeyDown: (ev) => {
 						if (ev.key !== 'Enter' && ev.key !== ' ') return;
 						ev.preventDefault();

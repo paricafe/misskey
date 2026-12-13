@@ -1569,15 +1569,18 @@ describe('pakki nav customization', () => {
 		const labels = dock.querySelectorAll('label');
 		expect(labels).toHaveLength(4);
 		const control = labels[1]!.control!;
+		expect(labels[0]!.control!.hasAttribute('switch')).toBe(false);
 		expect(control.matches('input[switch][role="button"][aria-pressed="false"]')).toBe(true);
 		const change = vi.fn();
 		control.addEventListener('change', change);
-		await act(async () => { dispatchPointerEvent(labels[1]!, 'click', { pointerType: 'touch' }); });
+		await act(async () => { dispatchPointerEvent(control, 'click', { pointerType: 'touch' }); });
 		expect(change).toHaveBeenCalledOnce();
 		expect(actions.navigate).toHaveBeenCalledExactlyOnceWith('/explore', { mode: 'peer' });
 		expect(actions.triggerHaptic).not.toHaveBeenCalled();
 		await act(async () => { updateSnapshot({ fullPath: '/explore' }); });
 		expect(control.getAttribute('aria-pressed')).toBe('true');
+		expect(control.hasAttribute('switch')).toBe(false);
+		expect(labels[0]!.control!.hasAttribute('switch')).toBe(true);
 		await act(async () => {
 			labels[0]!.control!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
 		});
@@ -1588,6 +1591,28 @@ describe('pakki nav customization', () => {
 		await act(async () => { dispatchPointerEvent(dock.querySelectorAll('button')[1]!, 'click', { pointerType: 'touch' }); });
 		expect(actions.navigate).toHaveBeenLastCalledWith('/explore', { mode: 'peer' });
 		expect(actions.triggerHaptic).not.toHaveBeenCalled();
+	});
+
+	test('does not activate the pressed switch again when releasing a dock drag', async () => {
+		vi.spyOn(haptics, 'supportsPakkiSwitchHaptics').mockReturnValue(true);
+		const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
+		const dock = container.querySelector<HTMLElement>('[data-pakki-mobile-dock]')!;
+		mockRect(dock, 700, 756, 0, 408);
+		const control = dock.querySelectorAll('input')[2]!;
+		const point = (type: string, clientX: number) => dispatchPointerEvent(control, type, { pointerType: 'touch', clientX, clientY: 728 });
+		expect(control.hasAttribute('switch')).toBe(true);
+		act(() => {
+			point('pointerdown', 254);
+			point('pointermove', 154);
+		});
+		expect(control.hasAttribute('switch')).toBe(false);
+		act(() => {
+			point('pointerup', 154);
+			const release = new window.Event('touchend', { bubbles: true, cancelable: true });
+			expect(control.dispatchEvent(release)).toBe(false);
+			point('click', 154);
+		});
+		expect(actions.navigate).toHaveBeenCalledExactlyOnceWith('/explore', { mode: 'peer' });
 	});
 
 	test('accepts a short flick from the current dock slot and respects a drag back to its origin', async () => {
