@@ -13,6 +13,7 @@ import { PakkiAvatar } from './PakkiAvatar.js';
 import { PakkiTabs } from './PakkiTabs.js';
 import { scrollPakkiToTop } from './shared-gesture-state.js';
 import styles from './pakki-ui-layout.module.scss';
+import type { PakkiTabDeckKind } from './PakkiTabDeck.js';
 import type { PakkiTab } from './PakkiTabs.js';
 import type { PakkiAvatarUser } from './PakkiAvatar.js';
 import type { CSSProperties, MouseEvent, ReactNode, TouchEvent } from 'react';
@@ -38,6 +39,7 @@ export type PakkiPageHeaderProps<K extends string = string> = {
 	metadata?: PakkiPageMetadata | null;
 	tabs?: readonly PakkiTab<K>[];
 	tab?: K;
+	tabDeck?: PakkiTabDeckKind;
 	onTabChange?: (key: K) => void;
 	actions?: readonly PakkiPageHeaderAction[] | null;
 	thin?: boolean;
@@ -56,6 +58,7 @@ export function PakkiPageHeader<K extends string = string>({
 	metadata,
 	tabs = [],
 	tab,
+	tabDeck,
 	onTabChange,
 	actions,
 	thin = false,
@@ -225,6 +228,7 @@ export function PakkiPageHeader<K extends string = string>({
 	showUpperTabs && h(PakkiTabs<K>, {
 		tabs,
 		tab,
+		tabDeck,
 		variant: 'header',
 		centered: true,
 		className: styles.pageHeaderTabs,
@@ -262,6 +266,7 @@ export function PakkiPageHeader<K extends string = string>({
 	h(PakkiTabs<K>, {
 		tabs,
 		tab,
+		tabDeck,
 		variant: 'header',
 		centered: true,
 		className: styles.pageHeaderTabs,

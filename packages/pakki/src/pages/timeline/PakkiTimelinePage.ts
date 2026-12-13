@@ -20,10 +20,10 @@ import { PakkiResult } from '../shared/PakkiResult.js';
 import { isPakkiTimelineItemDeleted, PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
 import { decodePathSegment, usePakkiPageMetadata } from '../shared/route-url.js';
 import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
-import { PakkiTimelineDeck } from './PakkiTimelineDeck.js';
+import { PakkiTabDeck } from '../../ui/PakkiTabDeck.js';
 import { getPakkiScrollContainer, scrollPakkiToTop } from '../../ui/shared-gesture-state.js';
 import styles from './pakki-timeline.module.scss';
-import type { TimelinePaneState } from './PakkiTimelineDeck.js';
+import type { PakkiTabPaneState } from '../../ui/PakkiTabDeck.js';
 import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import type { PakkiPageHeaderAction } from '../../ui/PakkiPageHeader.js';
 import type { PakkiMenuItemInput } from '../../overlays/pakki-menu-types.js';
@@ -505,7 +505,8 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 		onOverswipeEnd: handleOverswipeEnd,
 	};
 
-	const panels = h(PakkiTimelineDeck, {
+	const panels = h(PakkiTabDeck<PakkiTimelineSrc>, {
+		kind: 'timeline',
 		...swipeProps,
 		key: JSON.stringify([currentUserId, rawFilter]),
 		selected: feed.key,
@@ -535,7 +536,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 				metadata: { title: pageTitle, icon: feed.icon },
 				onTabChange: (next) => handleSelectTimelineSrc(next as PakkiTimelineSrc),
 				actions: headerActions,
-				swipable: false,
+				tabDeck: 'timeline',
 				displayMyAvatar: true,
 				canOmitTitle: true,
 			}, panels),
@@ -554,7 +555,7 @@ export function PakkiTimelinePage(props: PakkiTimelinePageProps): ReactNode {
 	}, content);
 }
 
-type TimelinePaneProps = TimelinePaneState & {
+type TimelinePaneProps = PakkiTabPaneState & {
 	feed: PakkiTimelineFeedResolution;
 	returnRef?: RefObject<TimelineReturn | null>;
 	setFailedSourceKeys: Dispatch<SetStateAction<ReadonlySet<string>>>;

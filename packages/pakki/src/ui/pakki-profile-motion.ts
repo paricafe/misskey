@@ -208,7 +208,8 @@ export function usePakkiProfileArrival(acct: string, enabled: boolean, loadedId?
 	const pageRef = useRef<HTMLDivElement>(null);
 	const [source] = useState(() => enabled ? profileSource(acct) : null);
 	const start = useRef<number | null>(null);
-	const arrival = enabled && source?.acct === acct.toLowerCase() && (!loadedId || !source.user || source.user.id === loadedId) ? source : null;
+	const hasOrigin = source?.acct === acct.toLowerCase() && (!loadedId || !source.user || source.user.id === loadedId);
+	const arrival = enabled && hasOrigin ? source : null;
 
 	useLayoutEffect(() => {
 		if (!arrival) return;
@@ -282,5 +283,5 @@ export function usePakkiProfileArrival(acct: string, enabled: boolean, loadedId?
 		};
 	}, [arrival, source, loadedId]);
 
-	return { pageRef, arrival };
+	return { pageRef, arrival, hasOrigin };
 }

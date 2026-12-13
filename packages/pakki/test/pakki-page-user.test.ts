@@ -722,6 +722,243 @@ describe('PakkiUserHomeTab profile header, memo, moderation, bio, birthday, stat
 	});
 });
 
+describe('PakkiUserPage tab gestures', () => {
+	function touchForDeck(deck: HTMLElement) {
+		const swiper = deck.parentElement!;
+		Object.defineProperty(swiper, 'clientWidth', { value: 390 });
+		return (type: string, x: number, target: Element = swiper) => {
+			const ev = new window.Event(type, { bubbles: true });
+			const touches = [{ screenX: x, screenY: 200, clientX: x }];
+			Object.assign(ev, { touches: type === 'touchend' ? [] : touches, changedTouches: touches });
+			act(() => { target.dispatchEvent(ev); });
+		};
+	}
+
+	async function openTabs(motion: boolean, enableHorizontalSwipe = true) {
+		vi.useFakeTimers();
+		setPakkiMotionEnabledGetter(() => motion);
+		const { bridge, navigate } = makeTestBridge({ viewport: 'mobile', animation: true, enableHorizontalSwipe });
+		const { apiCalls } = installRuntimeMock(endpoint => {
+			if (endpoint === 'users/show') return makeUserDetailed();
+			if (endpoint === 'users/notes') return [makeNote()];
+			return [];
+		});
+		const host = mount(withProviders(createElement(PakkiUserPage, { acct: 'alice' }), { bridge }));
+		host.style.overflowY = 'auto';
+		await flushAsync();
+		const deck = host.querySelector<HTMLElement>('[data-pakki-user-deck="overview"]');
+		expect(deck).not.toBeNull();
+		const touch = touchForDeck(deck!);
+		const visible = () => Array.from(host.querySelectorAll<HTMLElement>('[data-pakki-user-pane][data-visible="true"]'), pane => pane.dataset.pakkiUserPane);
+		const scrollTo = (top: number) => act(() => {
+			host.scrollTop = top;
+			host.dispatchEvent(new window.Event('scroll'));
+		});
+		return { host, deck: deck!, touch, visible, navigate, scrollTo, apiCalls };
+	}
+
+	it('prepares the adjacent feed from the same first page and tracks the header until cancellation', async () => {
+		const { host, deck, touch, navigate, apiCalls } = await openTabs(true);
+		expect(deck.querySelector('[data-pakki-user-pane="notes"]')).not.toBeNull();
+		expect(apiCalls.filter(call => call.endpoint === 'users/notes' && call.params.withRenotes === true)).toHaveLength(1);
+		expect(apiCalls.some(call => call.endpoint === 'users/clips' || call.endpoint === 'users/lists/list')).toBe(false);
+		const indicator = host.querySelector<HTMLElement>('[data-pakki-tab-indicator]')!;
+		const buttons = indicator.parentElement!.querySelectorAll('button');
+		Object.defineProperties(buttons[0], { offsetLeft: { value: 4 }, offsetWidth: { value: 70 } });
+		Object.defineProperties(buttons[1], { offsetLeft: { value: 78 }, offsetWidth: { value: 80 } });
+		touch('touchstart', 294);
+		touch('touchmove', 99);
+		expect(indicator.style.getPropertyValue('--pan-left')).toBe('41px');
+		expect(indicator.style.getPropertyValue('--pan-width')).toBe('75px');
+		touch('touchcancel', 99);
+		expect(indicator.hasAttribute('data-panning')).toBe(false);
+		expect(navigate).not.toHaveBeenCalled();
+	});
+
+	it('slides only the nested filter under the finger and leaves profile navigation on the profile card', async () => {
+		const { deck, touch, visible, navigate } = await openTabs(true);
+		const overview = deck.querySelector<HTMLElement>('[data-pakki-user-pane="overview"] [data-pakki-user-notes-feed]')!;
+		const notes = deck.querySelector<HTMLElement>('[data-pakki-user-pane="notes"] [data-pakki-user-notes-feed]')!;
+		const inner = overview.querySelector<HTMLElement>('[data-pakki-user-notes-deck="all"]')!;
+		const slide = touchForDeck(inner);
+		const origin = inner.querySelector('[data-pakki-user-notes-pane="all"]')!;
+		slide('touchstart', 280, origin);
+		slide('touchmove', 105, origin);
+		expect(inner.style.getPropertyValue('--pan-x')).toBe('-175px');
+		expect(inner.querySelector('[data-pakki-user-notes-pane="files"][data-visible="true"]')).not.toBeNull();
+		expect(overview.querySelector('[data-pakki-tab-indicator][data-panning]')).not.toBeNull();
+		expect(notes.querySelector('[data-pakki-tab-indicator][data-panning]')).toBeNull();
+		expect(visible()).toEqual(['overview']);
+		expect(deck.style.getPropertyValue('--pan-x')).toBe('');
+		slide('touchend', 105, origin);
+		await flushAsync();
+		act(() => vi.advanceTimersByTime(450));
+		expect(overview.dataset.pakkiUserNotesFeed).toBe('files');
+		expect(inner.dataset.pakkiUserNotesDeck).toBe('files');
+		expect(navigate).not.toHaveBeenCalled();
+
+		const card = deck.querySelector('[data-pakki-user-profile-card]')!;
+		touch('touchstart', 280, card);
+		touch('touchmove', 105, card);
+		touch('touchend', 105, card);
+		await flushAsync();
+		act(() => vi.advanceTimersByTime(450));
+		expect(visible()).toEqual(['notes']);
+		expect(notes.dataset.pakkiUserNotesFeed).toBe('all');
+		const filters = notes.querySelector<HTMLElement>('[data-pakki-user-notes-deck]')!;
+		const swipe = touchForDeck(filters);
+		for (const next of ['notes', 'featured']) {
+			const current = filters.querySelector('[data-current="true"]')!;
+			swipe('touchstart', 105, current);
+			swipe('touchmove', 280, current);
+			expect(filters.style.getPropertyValue('--pan-x')).toBe('175px');
+			expect(visible()).toEqual(['notes']);
+			swipe('touchend', 280, current);
+			await flushAsync();
+			act(() => vi.advanceTimersByTime(450));
+			expect(filters.dataset.pakkiUserNotesDeck).toBe(next);
+		}
+		expect(navigate).toHaveBeenCalledExactlyOnceWith('/@alice/notes', { mode: 'replace' });
+	});
+
+	it.each([
+		{ filter: 'featured', button: 0, from: 105, to: 280, next: 'overview', path: '/@alice' },
+		{ filter: 'files', button: 3, from: 280, to: 105, next: 'reactions', path: '/@alice/reactions' },
+	])('hands an outward swipe from $filter to $next and preserves the filter on cancellation', async ({ filter, button, from, to, next, path }) => {
+		const { host, deck, visible, navigate, scrollTo } = await openTabs(true);
+		const settle = async () => {
+			await flushAsync();
+			act(() => vi.advanceTimersByTime(450));
+		};
+		act(() => clickEl(host.querySelector('button .ti-pencil')));
+		await settle();
+		const feed = deck.querySelector<HTMLElement>('[data-pakki-user-pane="notes"] [data-pakki-user-notes-feed]')!;
+		const tabs = feed.querySelector('[data-pakki-tab-indicator]')!.parentElement!;
+		act(() => clickEl(tabs.querySelectorAll('button')[button]));
+		await settle();
+		const inner = feed.querySelector<HTMLElement>('[data-pakki-user-notes-deck]')!;
+		expect(inner.dataset.pakkiUserNotesDeck).toBe(filter);
+		const swipe = touchForDeck(inner);
+		const origin = inner.querySelector('[data-current="true"]')!;
+		navigate.mockClear();
+		scrollTo(135);
+		const drag = async (finish: string) => {
+			swipe('touchstart', from, origin);
+			swipe('touchmove', to, origin);
+			expect(deck.style.getPropertyValue('--pan-x')).toBe(`${to - from}px`);
+			expect(inner.style.getPropertyValue('--pan-x')).toBe('');
+			expect(visible()).toContain(next);
+			expect(navigate).not.toHaveBeenCalled();
+			swipe(finish, to, origin);
+			await settle();
+		};
+		await drag('touchcancel');
+		expect(visible()).toEqual(['notes']);
+		expect(inner.dataset.pakkiUserNotesDeck).toBe(filter);
+		expect(host.scrollTop).toBe(135);
+		await drag('touchend');
+		expect(visible()).toEqual([next]);
+		expect(navigate).toHaveBeenCalledExactlyOnceWith(path, { mode: 'replace' });
+	});
+
+	it('keeps the profile still before the filters stick and restores each feed below that point', async () => {
+		const { host, deck, scrollTo } = await openTabs(false);
+		const inner = deck.querySelector<HTMLElement>('[data-pakki-user-pane="overview"] [data-pakki-user-notes-deck]')!;
+		const swiper = inner.parentElement!;
+		const stickyBody = swiper.closest<HTMLElement>('[data-sticky-container-header-height]')!;
+		stickyBody.dataset.stickyContainerHeaderHeight = '100';
+		swiper.getBoundingClientRect = () => new window.DOMRect(0, 600 - host.scrollTop, 390, 900);
+		const slide = touchForDeck(inner);
+		const change = (from: number, to: number) => {
+			slide('touchstart', from);
+			slide('touchmove', to);
+			slide('touchend', to);
+		};
+
+		scrollTo(240);
+		change(280, 105);
+		expect(inner.dataset.pakkiUserNotesDeck).toBe('files');
+		expect(host.scrollTop).toBe(240);
+		scrollTo(810);
+		change(105, 280);
+		expect(inner.dataset.pakkiUserNotesDeck).toBe('all');
+		expect(host.scrollTop).toBe(500);
+		scrollTo(630);
+		change(280, 105);
+		expect(host.scrollTop).toBe(810);
+		change(105, 280);
+		expect(host.scrollTop).toBe(630);
+	});
+
+	it('honors disabled swipe gestures without blocking a direct tab selection', async () => {
+		const { host, deck, touch, navigate } = await openTabs(true, false);
+		touch('touchstart', 280);
+		touch('touchmove', 105);
+		touch('touchend', 105);
+		expect(navigate).not.toHaveBeenCalled();
+		const feed = deck.querySelector<HTMLElement>('[data-pakki-user-pane="overview"] [data-pakki-user-notes-feed]')!;
+		const inner = feed.querySelector<HTMLElement>('[data-pakki-user-notes-deck]')!;
+		const slide = touchForDeck(inner);
+		slide('touchstart', 280);
+		slide('touchmove', 105);
+		expect(inner.style.getPropertyValue('--pan-x')).toBe('');
+		slide('touchend', 105);
+		expect(feed.dataset.pakkiUserNotesFeed).toBe('all');
+		await act(async () => clickEl(feed.querySelector('button[title="Featured"]')));
+		expect(feed.dataset.pakkiUserNotesFeed).toBe('featured');
+		act(() => clickEl(host.querySelector('button .ti-pencil')));
+		expect(deck.dataset.pakkiUserDeck).toBe('notes');
+	});
+
+	it('tracks both profile panes during a drag, springs back on a short pull and restores scroll on tab clicks', async () => {
+		const { host, deck, touch, visible, navigate, scrollTo } = await openTabs(true);
+		scrollTo(360);
+		touch('touchstart', 280);
+		touch('touchmove', 230);
+		expect(visible()).toEqual(['overview', 'notes']);
+		expect(deck.style.getPropertyValue('--pan-x')).toBe('-50px');
+		expect(deck.querySelector('[data-pakki-user-pane="notes"]')?.hasAttribute('inert')).toBe(true);
+		act(() => vi.advanceTimersByTime(160));
+		touch('touchend', 230);
+		expect(navigate).not.toHaveBeenCalled();
+		expect(deck.style.getPropertyValue('--pan-x')).toBe('');
+		act(() => vi.advanceTimersByTime(450));
+		expect(visible()).toEqual(['overview']);
+		expect(host.scrollTop).toBe(360);
+
+		touch('touchstart', 280);
+		touch('touchmove', 105);
+		touch('touchend', 105);
+		await flushAsync();
+		expect(navigate).toHaveBeenCalledExactlyOnceWith('/@alice/notes', { mode: 'replace' });
+		expect(deck.dataset.pakkiUserDeck).toBe('notes');
+		expect(host.scrollTop).toBe(0);
+		act(() => vi.advanceTimersByTime(450));
+		expect(visible()).toEqual(['notes']);
+		scrollTo(120);
+		act(() => clickEl(host.querySelector('button .ti-home')));
+		expect(navigate).toHaveBeenLastCalledWith('/@alice', { mode: 'replace' });
+		expect(visible()).toEqual(['overview', 'notes']);
+		expect(host.scrollTop).toBe(360);
+		act(() => vi.advanceTimersByTime(450));
+		act(() => clickEl(host.querySelector('button .ti-pencil')));
+		expect(host.scrollTop).toBe(120);
+	});
+
+	it('switches the profile immediately on release without sliding when motion is reduced', async () => {
+		const { deck, touch, visible, navigate } = await openTabs(false);
+		touch('touchstart', 280);
+		touch('touchmove', 105);
+		expect(deck.style.getPropertyValue('--pan-x')).toBe('');
+		expect(visible()).toEqual(['overview']);
+		touch('touchend', 105);
+		await flushAsync();
+		expect(navigate).toHaveBeenCalledExactlyOnceWith('/@alice/notes', { mode: 'replace' });
+		expect(visible()).toEqual(['notes']);
+		expect(deck.querySelector('[data-pakki-user-pane="notes"]')?.hasAttribute('inert')).toBe(false);
+	});
+});
+
 describe('PakkiUserTabs & excluded tab resolution', () => {
 	it('resolves excluded, removed, and unknown tabs cleanly to overview and exposes raw when devMode or explicit', () => {
 		expect(resolvePakkiUserTab(undefined)).toBe('overview');
@@ -743,8 +980,9 @@ describe('PakkiUserTabs & excluded tab resolution', () => {
 		const memberUser = makeUserLite({ id: 'u-mem', username: 'member', name: 'Member' });
 		const reactedNote = makeNote({ id: 'note-react', text: 'Reacted target note' });
 
-		const { apiCalls } = installRuntimeMock((endpoint) => {
+		const { apiCalls } = installRuntimeMock((endpoint, params) => {
 			if (endpoint === 'users/show') return targetUser;
+			if (endpoint === 'users/notes' && params.withFiles) return [makeNote({ id: 'n-files-1', text: 'File note' })];
 			if (endpoint === 'users/notes') return [makeNote({ id: 'n-user-1', text: 'User tab note' })];
 			if (endpoint === 'users/featured-notes') return [makeNote({ id: 'n-feat-1', text: 'Featured user note' })];
 			if (endpoint === 'users/reactions') {
@@ -811,16 +1049,18 @@ describe('PakkiUserTabs & excluded tab resolution', () => {
 
 		const elNotes = mount(withProviders(createElement(PakkiUserTabs, { user: targetUser, tab: 'notes' })));
 		await flushAsync();
-		expect(elNotes.textContent).toContain('User tab note');
-		const featuredSubTab = Array.from(elNotes.querySelectorAll('button')).find((b) => b.textContent?.includes('Featured'));
+		const currentNotes = () => elNotes.querySelector('[data-pakki-user-notes-pane][data-current="true"]')?.textContent;
+		expect(currentNotes()).toContain('User tab note');
+		const featuredSubTab = elNotes.querySelector('button[title="Featured"]');
 		await act(async () => { clickEl(featuredSubTab); });
 		await flushAsync();
-		expect(elNotes.textContent).toContain('Featured user note');
+		expect(currentNotes()).toContain('Featured user note');
 
 		const filesSubTab = Array.from(elNotes.querySelectorAll('button')).find((b) => b.textContent?.includes('Files') || b.textContent?.includes('withFiles'));
 		await act(async () => { clickEl(filesSubTab); });
 		await flushAsync();
-		expect(apiCalls.filter((c) => c.endpoint === 'users/notes').at(-1)?.params).toMatchObject({
+		expect(currentNotes()).toContain('File note');
+		expect(apiCalls.find((c) => c.endpoint === 'users/notes' && c.params.withFiles)?.params).toMatchObject({
 			userId: 'u-tabs',
 			withFiles: true,
 		});

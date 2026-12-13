@@ -40,6 +40,7 @@ import {
 	isPakkiUserDeleted,
 	isViewerMatchingPakkiUser,
 	resolvePakkiUserViewer,
+	usePakkiUserPane,
 } from './PakkiUserTabs.js';
 import styles from './pakki-user.module.scss';
 import type { PakkiMenuItemInput } from '../../overlays/PakkiMenu.js';
@@ -204,14 +205,15 @@ export function PakkiUserHomeTab({
 	const isSystemAccount = user.host == null && user.username.includes('.');
 	const localHost = snapshot?.localHost ?? mfmCtx?.localHost ?? noteCtx?.localHost ?? configHost;
 
+	const pane = usePakkiUserPane(disableNotes);
 	const confettiTriggeredUserIdRef = useRef<string | null>(null);
 	useEffect(() => {
-		if (confettiTriggeredUserIdRef.current === user.id) return;
+		if (pane?.active === false || pane?.visible === false || confettiTriggeredUserIdRef.current === user.id) return;
 		if (isPakkiUserBirthday(user.birthday)) {
 			confettiTriggeredUserIdRef.current = user.id;
 			bridge?.actions.triggerConfetti?.({ duration: 1000 * 4 });
 		}
-	}, [bridge, user.birthday, user.id]);
+	}, [bridge, pane?.active, pane?.visible, user.birthday, user.id]);
 
 	const [movedToUser, setMovedToUser] = useState<Misskey.entities.UserLite | null>(null);
 	useEffect(() => {

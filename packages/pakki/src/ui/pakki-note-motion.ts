@@ -83,7 +83,7 @@ function moveNote(article: HTMLElement, from: Geometry | null) {
 	const to = measure(article);
 	if (!surface?.animate || !to || !shouldAnimatePakki()) return;
 	const row = article.closest<HTMLElement>('[data-virtual-item]');
-	const deck = row?.closest<HTMLElement>('[data-pakki-timeline-deck]');
+	const deck = row?.closest<HTMLElement>('[data-pakki-timeline-deck], [data-pakki-user-deck]');
 	const dx = from ? from.rect.left - to.rect.left : 0;
 	const dy = from ? from.rect.top - to.rect.top : 0;
 	const timing = { duration: from ? 360 : 180, easing: 'cubic-bezier(.22,.78,.22,1)' };

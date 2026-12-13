@@ -21,6 +21,7 @@ export type PakkiSwiperProps<K extends string = string> = {
 	tabs: readonly PakkiTab<K>[];
 	tab?: K;
 	enableHorizontalSwipe?: boolean;
+	handoffAtEdges?: boolean;
 	allowOverswipeStart?: boolean;
 	liveOverswipeStart?: boolean;
 	onTabChange?: (key: K) => void;
@@ -69,6 +70,7 @@ export function PakkiSwiper<K extends string = string>({
 	tabs,
 	tab,
 	enableHorizontalSwipe = true,
+	handoffAtEdges = false,
 	allowOverswipeStart = false,
 	liveOverswipeStart = false,
 	onTabChange,
@@ -92,6 +94,7 @@ export function PakkiSwiper<K extends string = string>({
 	const trackingRef = useRef(false);
 	const swipeAbortedRef = useRef(false);
 	const touchDirectionRef = useRef<'horizontal' | 'vertical' | null>(null);
+	const allowedSignRef = useRef(0);
 	const startXRef = useRef(0);
 	const startYRef = useRef(0);
 	const lastScreenXRef = useRef(0);
@@ -159,10 +162,18 @@ export function PakkiSwiper<K extends string = string>({
 			swipeAbortedRef.current = true;
 			return;
 		}
-		if (hasSomethingToDoWithXSwipe(ev.target, rootRef.current, Boolean(onSwipeProgress))) {
+		const source = ev.target instanceof Element ? ev.target.closest<HTMLElement>('[data-pakki-swiper]') : null;
+		if (!source) return;
+		const nested = source !== ev.currentTarget;
+		const edge = source.dataset.pakkiSwipeEdge;
+		if (nested && (!edge || source.parentElement?.closest('[data-pakki-swiper]') !== ev.currentTarget)) return;
+		if (hasSomethingToDoWithXSwipe(ev.target, source, Boolean(onSwipeProgress))) {
 			swipeAbortedRef.current = true;
 			return;
 		}
+		// At a shared edge, the first horizontal movement selects one owner until release.
+		const outward = edge === 'start' ? 1 : edge === 'end' ? -1 : 0;
+		allowedSignRef.current = nested ? outward : -outward;
 		swipeAbortedRef.current = false;
 		trackingRef.current = true;
 		touchDirectionRef.current = null;
@@ -183,6 +194,11 @@ export function PakkiSwiper<K extends string = string>({
 		const dy = touch.screenY - startYRef.current;
 
 		if (onSwipeProgress && !touchDirectionRef.current && Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+		if (allowedSignRef.current * dx < 0) {
+			if (touchDirectionRef.current == null) trackingRef.current = false;
+			else onSwipeProgress?.(0, swipeWidthRef.current);
+			return;
+		}
 		const now = Date.now();
 		const dt = Math.max(1, now - lastMoveTimeRef.current);
 		lastVelocityXRef.current = (touch.screenX - lastScreenXRef.current) / dt;
@@ -272,7 +288,8 @@ export function PakkiSwiper<K extends string = string>({
 	]);
 
 	const handleTouchFinish = useCallback((ev: TouchEvent<HTMLDivElement>, canceled: boolean) => {
-		if (!canTrackSwipe || !trackingRef.current || swipeAbortedRef.current) {
+		if (!trackingRef.current) return;
+		if (!canTrackSwipe || swipeAbortedRef.current) {
 			swipeAbortedRef.current = false;
 			resetTouchState();
 			return;
@@ -297,7 +314,7 @@ export function PakkiSwiper<K extends string = string>({
 		const commit = onSwipeProgress && swipeWidthRef.current > 0
 			? velocity > -0.25 && (Math.abs(dx) >= swipeWidthRef.current * 0.28 || (Math.abs(dx) >= 18 && velocity >= 0.32))
 			: Math.abs(dx) > SWIPE_DISTANCE_THRESHOLD;
-		if (!canceled && touchDirectionRef.current === 'horizontal' && commit) {
+		if (!canceled && touchDirectionRef.current === 'horizontal' && allowedSignRef.current * dx >= 0 && commit) {
 			if (dx > 0) {
 				if (canSwipeTabs && currentIdx > 0 && !tabs[currentIdx - 1]?.onClick) {
 					const targetKey = tabs[currentIdx - 1]!.key;
@@ -331,6 +348,8 @@ export function PakkiSwiper<K extends string = string>({
 
 	return h('div', {
 		ref: rootRef,
+		'data-pakki-swiper': canTrackSwipe || undefined,
+		'data-pakki-swipe-edge': handoffAtEdges && canSwipeTabs ? (isAtStartEdge ? 'start' : isAtEndEdge ? 'end' : undefined) : undefined,
 		className: cx(styles.swiperRoot, className),
 		style,
 		onTouchStart: handleTouchStart,

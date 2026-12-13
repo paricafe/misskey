@@ -295,6 +295,7 @@
 	pointer-events: none;
 }
 
+.tabIndicator[data-panning],
 .tabIndicatorInstant {
 	transition: none;
 }
@@ -681,7 +682,8 @@
 		overflow: visible;
 	}
 
-	&:has(> [data-pakki-timeline-deck][data-pakki-note-moving]) {
+	&:has(> [data-pakki-note-moving]),
+	[data-pakki-note-moving] &:has(> [data-pakki-user-notes-deck]) {
 		overflow-y: visible;
 	}
 }
@@ -702,7 +704,8 @@
  * PakkiPageWithHeader (1:1 PageWithHeader)
  * ============================================================ */
 .pageWithHeaderBody {
-	min-height: calc(100cqh - (var(--MI-stickyTop, 0px) + var(--MI-stickyBottom, 0px)));
+	--pakki-page-body-height: calc(100cqh - (var(--MI-stickyTop, 0px) + var(--MI-stickyBottom, 0px)));
+	min-height: var(--pakki-page-body-height);
 }
 
 .pageWithHeaderFooterTabs {

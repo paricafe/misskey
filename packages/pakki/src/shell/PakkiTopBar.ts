@@ -8,7 +8,7 @@ import { schedulePakkiEnterFrame } from '../core/pakki-motion.js';
 import { i18n } from '../core/runtime.js';
 import { rememberPakkiAnchor } from '../overlays/popup-anchor.js';
 import { useAnchoredPanel } from '../ui/use-anchored-panel.js';
-import { useTabIndicator } from '../ui/use-tab-indicator.js';
+import { trackTabPan, useTabIndicator } from '../ui/use-tab-indicator.js';
 import { cx, h } from './h.js';
 import { PakkiTimelineCustomizer } from './PakkiTimelineCustomizer.js';
 import styles from './pakki-components.module.scss';
@@ -73,28 +73,7 @@ export const PakkiTopBar = memo<PakkiTopBarProps>(({
 		const main = tabListRef.current?.closest('main');
 		const indicator = indicatorRef.current;
 		if (!main || !indicator) return;
-		const reset = () => {
-			indicator.removeAttribute('data-panning');
-			indicator.style.removeProperty('--pan-left');
-			indicator.style.removeProperty('--pan-width');
-		};
-		const index = snapshot.timelineTabs.findIndex(tab => tab.key === snapshot.timelineSrc);
-		const follow = (ev: Event) => {
-			const progress = (ev as CustomEvent<number>).detail;
-			const current = tabElsRef.current[snapshot.timelineSrc];
-			const next = snapshot.timelineTabs[index + Math.sign(progress)];
-			const adjacent = next && tabElsRef.current[next.key];
-			if (!progress || !current || !adjacent) return reset();
-			const t = Math.min(1, Math.abs(progress));
-			indicator.setAttribute('data-panning', '');
-			indicator.style.setProperty('--pan-left', (current.offsetLeft + (adjacent.offsetLeft - current.offsetLeft) * t) + 'px');
-			indicator.style.setProperty('--pan-width', (current.offsetWidth + (adjacent.offsetWidth - current.offsetWidth) * t) + 'px');
-		};
-		main.addEventListener('pakki:timeline-pan', follow);
-		return () => {
-			main.removeEventListener('pakki:timeline-pan', follow);
-			reset();
-		};
+		return trackTabPan(main, indicator, 'timeline', snapshot.timelineTabs, snapshot.timelineSrc, tabElsRef.current);
 	}, [indicatorRef, isMobile, snapshot.isTimelineRoute, snapshot.timelineSrc, snapshot.timelineTabs]);
 
 	useLayoutEffect(() => {

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { pakkiApi } from '../../core/api-client.js';
 import { ingestPakkiNotes, ingestPakkiUsers } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
@@ -21,6 +21,7 @@ import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiObjectView } from '../../ui/PakkiDisplayPrimitives.js';
 import { PakkiFormSection, PakkiKeyValue } from '../../ui/PakkiFormPrimitives.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
+import { PakkiTabDeck } from '../../ui/PakkiTabDeck.js';
 import { PakkiTabs } from '../../ui/PakkiTabs.js';
 import { getPakkiScrollContainer } from '../../ui/shared-gesture-state.js';
 import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
@@ -28,6 +29,8 @@ import { PakkiResult } from '../shared/PakkiResult.js';
 import { acct as formatAcct } from '../shared/route-url.js';
 import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
 import styles from './pakki-user.module.scss';
+import type { PakkiPaginatorSnapshot } from '../shared/use-pakki-paginator.js';
+import type { PakkiTabPaneState } from '../../ui/PakkiTabDeck.js';
 import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import type { PakkiNoteContextValue } from '../../note/note-context.js';
 import type { PakkiSnapshot } from '../../core/types.js';
@@ -35,6 +38,23 @@ import type * as Misskey from 'misskey-js';
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 
 export type PakkiUserTabKey = 'overview' | 'notes' | 'reactions' | 'clips' | 'lists' | 'raw';
+
+export const PakkiUserPaneContext = createContext<(PakkiTabPaneState & {
+	tab: PakkiUserTabKey;
+	initialNotes: Map<PakkiUserNotesSubTab, PakkiPaginatorSnapshot<Misskey.entities.Note>>;
+}) | null>(null);
+
+export function usePakkiUserPane(ready: boolean) {
+	const pane = useContext(PakkiUserPaneContext);
+	const { tab, onReady } = pane ?? {};
+	useLayoutEffect(() => {
+		if (tab && ready) onReady?.(tab, true);
+	}, [tab, onReady, ready]);
+	useLayoutEffect(() => () => {
+		if (tab) onReady?.(tab, false);
+	}, [tab, onReady]);
+	return pane;
+}
 
 export type PakkiUserPageViewer = {
 	id?: string;
@@ -187,14 +207,11 @@ export type PakkiUserNotesTimelineProps = {
 	noGap?: boolean;
 };
 
-export function PakkiUserNotesTimeline({
-	user,
-	withControl = true,
-	pullToRefresh = true,
-	noGap = false,
-}: PakkiUserNotesTimelineProps) {
+export function PakkiUserNotesTimeline(props: PakkiUserNotesTimelineProps) {
+	const snapshot = useOptionalPakkiSnapshot();
 	const [subTab, setSubTab] = useState<PakkiUserNotesSubTab>('all');
-
+	const [loaded, setLoaded] = useState(false);
+	const pane = usePakkiUserPane(loaded);
 	const subTabs = useMemo<readonly PakkiTab<PakkiUserNotesSubTab>[]>(() => [
 		{ key: 'featured', title: pakkiI18n.ts.featured },
 		{ key: 'notes', title: pakkiI18n.ts.notes },
@@ -202,46 +219,77 @@ export function PakkiUserNotesTimeline({
 		{ key: 'files', title: pakkiI18n.ts.withFiles },
 	], []);
 
-	const featuredPaginator = usePakkiPaginator<Misskey.entities.Note>({
-		endpoint: 'users/featured-notes',
-		initialLimit: 10,
-		enabled: subTab === 'featured',
-		reloadKey: `${user.id}:featured`,
-		params: () => ({
-			userId: user.id,
+	return h('div', { 'data-pakki-user-notes-feed': subTab },
+		h(PakkiTabDeck<PakkiUserNotesSubTab>, {
+			kind: 'user-notes',
+			className: styles.notesSwiper,
+			active: pane?.active,
+			handoffAtEdges: pane?.tab === 'notes',
+			tabs: subTabs,
+			selected: subTab,
+			tab: subTab,
+			onTabChange: setSubTab,
+			animation: snapshot?.animation ?? true,
+			enableHorizontalSwipe: snapshot?.enableHorizontalSwipe ?? true,
+			header: h(PakkiTabs<PakkiUserNotesSubTab>, {
+				tabs: subTabs,
+				tab: subTab,
+				tabDeck: 'user-notes',
+				centered: true,
+				className: styles.notesSubTabs,
+				onTabChange: setSubTab,
+			}),
+			renderPane: (key, state) => h(PakkiUserNotesPane, {
+				...props, ...state, filter: key as PakkiUserNotesSubTab, setLoaded,
+			}),
 		}),
+	);
+}
+
+function PakkiUserNotesPane({
+	user, filter, active, visible, onReady, setLoaded,
+	withControl = true, pullToRefresh = true, noGap = false,
+}: PakkiUserNotesTimelineProps & PakkiTabPaneState & {
+	filter: PakkiUserNotesSubTab;
+	setLoaded: (loaded: boolean) => void;
+}) {
+	const pane = useContext(PakkiUserPaneContext);
+	const initialNotes = pane?.initialNotes;
+	const paginator = usePakkiPaginator<Misskey.entities.Note>({
+		endpoint: filter === 'featured' ? 'users/featured-notes' : 'users/notes',
+		resume: initialNotes?.get(filter),
+		initialLimit: 10,
+		reloadKey: `${user.id}:${filter}`,
+		params: () => filter === 'featured' ? { userId: user.id } : {
+			userId: user.id,
+			withRenotes: filter === 'all',
+			withReplies: filter === 'all',
+			withChannelNotes: filter === 'all',
+			withFiles: filter === 'files',
+		},
 	});
 
-	const notesPaginator = usePakkiPaginator<Misskey.entities.Note>({
-		endpoint: 'users/notes',
-		initialLimit: 10,
-		enabled: subTab !== 'featured',
-		reloadKey: `${user.id}:${subTab}`,
-		params: () => ({
-			userId: user.id,
-			withRenotes: subTab === 'all',
-			withReplies: subTab === 'all',
-			withChannelNotes: subTab === 'all',
-			withFiles: subTab === 'files',
-		}),
-	});
+	// Overview and Notes share the first response per filter, then paginate independently.
+	useLayoutEffect(() => {
+		if (!initialNotes || initialNotes.has(filter) || paginator.fetching || paginator.error) return;
+		const { items, aheadQueueItems, canFetchOlder, canFetchNewer } = paginator;
+		initialNotes.set(filter, { items, aheadQueueItems, canFetchOlder, canFetchNewer });
+	}, [initialNotes, filter, paginator]);
+	useLayoutEffect(() => {
+		if (paginator.fetching) return;
+		onReady(filter, true);
+		if (active) setLoaded(true);
+	}, [filter, onReady, active, setLoaded, paginator.fetching]);
+	useLayoutEffect(() => () => onReady(filter, false), [filter, onReady]);
 
-	return h('div', {
-		'data-pakki-user-notes-feed': subTab,
-	},
-	h(PakkiTabs<PakkiUserNotesSubTab>, {
-		tabs: subTabs,
-		tab: subTab,
-		className: styles.notesSubTabs,
-		onTabChange: setSubTab,
-	}),
-	h(PakkiNotesTimeline, {
-		paginator: subTab === 'featured' ? featuredPaginator : notesPaginator,
+	return h(PakkiNotesTimeline, {
+		paginator,
+		suspended: !visible || pane?.visible === false,
+		forceDisableInfiniteScroll: !active || pane?.active === false,
 		withControl,
 		pullToRefresh,
 		noGap,
-	}),
-	);
+	});
 }
 
 function PakkiUserReactionsTab({ user }: { user: Misskey.entities.UserDetailed }) {
@@ -287,6 +335,7 @@ function PakkiUserReactionsTab({ user }: { user: Misskey.entities.UserDetailed }
 		},
 	});
 
+	const pane = usePakkiUserPane(!paginator.fetching || !canViewReactions || forbidden);
 	if (!canViewReactions || forbidden) {
 		return h('div', {
 			className: cx('_spacer', styles.tabsSpacer),
@@ -332,7 +381,7 @@ function PakkiUserReactionsTab({ user }: { user: Misskey.entities.UserDetailed }
 					h(PakkiNote, { note: item.note }),
 					)),
 					h(PakkiLoadMoreSentinel, {
-						canFetchMore: paginator.canFetchOlder,
+						canFetchMore: pane?.active !== false && paginator.canFetchOlder,
 						fetching: paginator.fetching,
 						moreFetching: paginator.moreFetching,
 						onLoadMore: () => { void paginator.fetchOlder(); },
@@ -354,6 +403,7 @@ function PakkiUserClipsTab({ user }: { user: Misskey.entities.UserDetailed }) {
 		}),
 	});
 
+	const pane = usePakkiUserPane(!paginator.fetching);
 	const handleNavigate = useCallback((ev: ReactMouseEvent<HTMLAnchorElement>, path: string) => {
 		if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
 		ev.preventDefault();
@@ -399,7 +449,7 @@ function PakkiUserClipsTab({ user }: { user: Misskey.entities.UserDetailed }) {
 						);
 					}),
 					h(PakkiLoadMoreSentinel, {
-						canFetchMore: paginator.canFetchOlder,
+						canFetchMore: pane?.active !== false && paginator.canFetchOlder,
 						fetching: paginator.fetching,
 						moreFetching: paginator.moreFetching,
 						onLoadMore: () => { void paginator.fetchOlder(); },
@@ -500,6 +550,7 @@ function PakkiUserListsTab({ user }: { user: Misskey.entities.UserDetailed }) {
 		bridge?.actions.navigate(path);
 	}, [bridge]);
 
+	usePakkiUserPane(!loading);
 	if (user.host != null || remoteRestricted) {
 		return h('div', {
 			className: cx('_spacer', styles.tabsSpacer),
@@ -550,6 +601,7 @@ function PakkiUserListsTab({ user }: { user: Misskey.entities.UserDetailed }) {
 }
 
 function PakkiUserRawTab({ user }: { user: Misskey.entities.UserDetailed }) {
+	usePakkiUserPane(true);
 	const isModerator = Boolean('isModerator' in user && (user as { isModerator?: boolean }).isModerator);
 	const isSilenced = Boolean(user.isSilenced);
 	const isSuspended = Boolean(user.isSuspended);

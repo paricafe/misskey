@@ -577,8 +577,17 @@
 	overflow: clip;
 }
 
-.notesSubTabs {
+.notesSwiper {
+	grid-template-rows: auto 1fr;
+	min-height: var(--pakki-page-body-height);
+}
+
+.notesSwiper > .notesSubTabs {
+	position: sticky;
+	top: var(--MI-stickyTop, 0px);
+	z-index: 1;
 	margin-bottom: 12px;
+	background: var(--MI_THEME-bg);
 }
 
 .reactionsList {

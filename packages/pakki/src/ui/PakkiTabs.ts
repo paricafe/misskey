@@ -6,8 +6,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { schedulePakkiEnterFrame } from '../core/pakki-motion.js';
 import { cx, h } from '../shell/h.js';
-import { useTabIndicator } from './use-tab-indicator.js';
+import { trackTabPan, useTabIndicator } from './use-tab-indicator.js';
 import styles from './pakki-ui-layout.module.scss';
+import type { PakkiTabDeckKind } from './PakkiTabDeck.js';
 import type { CSSProperties, MouseEvent, WheelEvent } from 'react';
 
 export type PakkiTab<K extends string = string> = {
@@ -21,6 +22,7 @@ export type PakkiTab<K extends string = string> = {
 export type PakkiTabsProps<K extends string = string> = {
 	tabs?: readonly PakkiTab<K>[];
 	tab?: K;
+	tabDeck?: PakkiTabDeckKind;
 	onTabChange?: (key: K) => void;
 	onTabClick?: (key: K) => void;
 	variant?: 'standalone' | 'header';
@@ -33,6 +35,7 @@ export type PakkiTabsProps<K extends string = string> = {
 export function PakkiTabs<K extends string = string>({
 	tabs = [],
 	tab,
+	tabDeck,
 	onTabChange,
 	onTabClick,
 	variant = 'standalone',
@@ -48,6 +51,14 @@ export function PakkiTabs<K extends string = string>({
 	const indicatorRef = useTabIndicator(indicatorBox.w, indicatorReady);
 	const hasIndicator = indicatorBox.w > 0;
 	const tabsSignature = tabs.map((item) => `${item.key}:${item.title}:${item.iconOnly ? 1 : 0}`).join('|');
+
+	useLayoutEffect(() => {
+		if (!tabDeck || !tab) return;
+		const page = rootRef.current?.closest<HTMLElement>('[data-pakki-swiper], ._pageScrollable, ._pageScrollableReversed');
+		const indicator = indicatorRef.current;
+		if (!page || !indicator) return;
+		return trackTabPan(page, indicator, tabDeck, tabs, tab, tabButtonRefs.current);
+	}, [indicatorRef, tabDeck, tab, tabs]);
 
 	const measureIndicator = useCallback(() => {
 		const activeEl = tab != null ? tabButtonRefs.current[tab] : null;
@@ -139,13 +150,13 @@ export function PakkiTabs<K extends string = string>({
 				},
 				className: cx('_button', styles.tabBtn, isActive && styles.tabBtnActive),
 				title: item.title,
-				onMouseDown: () => {
+				onMouseDown: tabDeck ? undefined : () => {
 					if (item.key) {
 						onTabChange?.(item.key);
 					}
 				},
 				onClick: (ev: MouseEvent<HTMLButtonElement>) => {
-					onTabClick?.(item.key);
+					if (!tabDeck || isActive) onTabClick?.(item.key);
 					if (item.onClick) {
 						ev.preventDefault();
 						ev.stopPropagation();
@@ -168,8 +179,8 @@ export function PakkiTabs<K extends string = string>({
 			'data-pakki-tab-indicator': 'true',
 			style: {
 				opacity: hasIndicator ? 1 : 0,
-				width: `${indicatorBox.w}px`,
-				translate: `${indicatorBox.x}px 0`,
+				width: tabDeck ? `var(--pan-width, ${indicatorBox.w}px)` : `${indicatorBox.w}px`,
+				translate: tabDeck ? `var(--pan-left, ${indicatorBox.x}px) 0` : `${indicatorBox.x}px 0`,
 			},
 		}),
 	),

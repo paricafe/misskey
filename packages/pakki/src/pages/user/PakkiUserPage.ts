@@ -16,18 +16,21 @@ import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiInfo } from '../../ui/PakkiInfo.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { usePakkiProfileArrival } from '../../ui/pakki-profile-motion.js';
+import { PakkiTabDeck } from '../../ui/PakkiTabDeck.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
 import { acct as formatAcct, decodePathSegment, stripQueryAndHash, usePakkiPageMetadata } from '../shared/route-url.js';
 import { PakkiProfileHeading, PakkiUserHomeTab } from './PakkiUserHomeTab.js';
 import {
+	PakkiUserPaneContext,
 	PakkiUserTabs,
 	isPakkiUserDeleted,
 	isPakkiUserReactionsVisibleForMe,
 	resolvePakkiUserViewer,
 } from './PakkiUserTabs.js';
 import styles from './pakki-user.module.scss';
-import type { PakkiUserPageViewer, PakkiUserTabKey } from './PakkiUserTabs.js';
+import type { PakkiPaginatorSnapshot } from '../shared/use-pakki-paginator.js';
+import type { PakkiUserNotesSubTab, PakkiUserPageViewer, PakkiUserTabKey } from './PakkiUserTabs.js';
 import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import type { PakkiPageMetadata } from '../../ui/PakkiPageHeader.js';
 import type { CSSProperties } from 'react';
@@ -338,6 +341,7 @@ function PakkiUserPageInner({
 		refresh,
 	} = usePakkiUserLoader(acct);
 
+	const initialNotes = useMemo(() => new Map<PakkiUserNotesSubTab, PakkiPaginatorSnapshot<Misskey.entities.Note>>(), [user?.id]);
 	const [activeTab, setActiveTab] = useState<PakkiUserTabKey>(() => resolvePakkiUserTab(page));
 	const lastSelfNavigatedPathRef = useRef<string | null>(null);
 	const prevSnapshotPathRef = useRef<string | undefined>(snapshot?.fullPath);
@@ -383,7 +387,7 @@ function PakkiUserPageInner({
 		}
 	}, [snapshot?.fullPath]);
 
-	const { pageRef, arrival } = usePakkiProfileArrival(canonicalAcct, activeTab === 'overview' && !errorKind && snapshot?.animation !== false, user?.id);
+	const { pageRef, arrival, hasOrigin } = usePakkiProfileArrival(canonicalAcct, activeTab === 'overview' && !errorKind && snapshot?.animation !== false, user?.id);
 
 	const preview = useMemo(() => loading && arrival
 		? arrival.user ?? { ...parsedAcct, name: arrival.name, avatarUrl: arrival.avatarUrl }
@@ -457,36 +461,53 @@ function PakkiUserPageInner({
 				: { title: pageTitle, icon: 'ti ti-user' }
 	), [canonicalAcct, pageSubtitle, pageTitle, preview, user]);
 
+	const renderTab = (user: Misskey.entities.UserDetailed, tab: PakkiUserTabKey) => {
+		if (tab === 'overview') {
+			return h(PakkiUserHomeTab, {
+				user,
+				disableNotes,
+				onRefresh: refresh,
+				onUpdateUser: setUser,
+				onUserMutated: patchUser,
+				onNavigate: handleHomeNavigate,
+			});
+		}
+
+		const isDeleted = isPakkiUserDeleted(user);
+		const showTabNotices = isDeleted || user.isSuspended;
+
+		return h('div', { className: styles.profileMain },
+			showTabNotices && h('div', { className: cx('_spacer', styles.pageSpacer, styles.noticeStack) },
+				isDeleted && h(PakkiInfo, { warn: true },
+					h('span', { 'data-pakki-user-deleted-notice': 'true' }, pakkiI18n.ts.accountDeleted),
+				),
+				user.isSuspended && h(PakkiInfo, { warn: true },
+					h('span', { 'data-pakki-user-suspended-notice': 'true' }, pakkiI18n.ts.userSuspended),
+				),
+			),
+			h(PakkiUserTabs, {
+				user,
+				tab,
+			}),
+		);
+	};
+
 	const renderBody = () => {
 		if (user) {
-			if (activeTab === 'overview') {
-				return h(PakkiUserHomeTab, {
-					user,
-					disableNotes,
-					onRefresh: refresh,
-					onUpdateUser: setUser,
-					onUserMutated: patchUser,
-					onNavigate: handleHomeNavigate,
-				});
-			}
-
-			const isDeleted = isPakkiUserDeleted(user);
-			const showTabNotices = isDeleted || user.isSuspended;
-
-			return h('div', { className: styles.profileMain },
-				showTabNotices && h('div', { className: cx('_spacer', styles.pageSpacer, styles.noticeStack) },
-					isDeleted && h(PakkiInfo, { warn: true },
-						h('span', { 'data-pakki-user-deleted-notice': 'true' }, pakkiI18n.ts.accountDeleted),
-					),
-					user.isSuspended && h(PakkiInfo, { warn: true },
-						h('span', { 'data-pakki-user-suspended-notice': 'true' }, pakkiI18n.ts.userSuspended),
-					),
-				),
-				h(PakkiUserTabs, {
-					user,
-					tab: activeTab,
-				}),
-			);
+			return h(PakkiTabDeck<PakkiUserTabKey>, {
+				key: user.id,
+				kind: 'user',
+				selected: activeTab,
+				tabs: headerTabs,
+				tab: activeTab,
+				onTabChange: handleTabChange,
+				animation: snapshot?.animation ?? true,
+				enableHorizontalSwipe: snapshot?.enableHorizontalSwipe ?? true,
+				renderPane: (key, state) => {
+					const tab = resolvePakkiUserTab(key);
+					return h(PakkiUserPaneContext.Provider, { value: { ...state, tab, initialNotes } }, renderTab(user, tab));
+				},
+			});
 		}
 
 		if (errorKind === 'notFound') {
@@ -529,7 +550,7 @@ function PakkiUserPageInner({
 		tabs: headerTabs,
 		tab: activeTab,
 		actions: [],
-		swipable: true,
+		tabDeck: 'user',
 		hideTitleOnDesktop: true,
 		className,
 		style,
@@ -537,7 +558,7 @@ function PakkiUserPageInner({
 	},
 	h('div', {
 		ref: pageRef,
-		className: arrival ? (preview ? styles.arrivalPending : styles.arrivalReady) : undefined,
+		className: hasOrigin ? (preview ? styles.arrivalPending : styles.arrivalReady) : undefined,
 		'data-pakki-user-page': canonicalAcct,
 	}, renderBody()),
 	);

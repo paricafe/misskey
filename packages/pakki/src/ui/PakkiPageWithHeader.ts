@@ -12,6 +12,7 @@ import { PakkiTabs } from './PakkiTabs.js';
 import { PakkiSwiper } from './PakkiSwiper.js';
 import { scrollPakkiInContainer } from './shared-gesture-state.js';
 import styles from './pakki-ui-layout.module.scss';
+import type { PakkiTabDeckKind } from './PakkiTabDeck.js';
 import type { PakkiSwiperOverswipeEndDetail } from './PakkiSwiper.js';
 import type { PakkiTab } from './PakkiTabs.js';
 import type { PakkiPageHeaderAction, PakkiPageMetadata } from './PakkiPageHeader.js';
@@ -25,6 +26,7 @@ export type PakkiPageWithHeaderProps<K extends string = string> = {
 	metadata?: PakkiPageMetadata | null;
 	tabs?: readonly PakkiTab<K>[];
 	tab?: K;
+	tabDeck?: PakkiTabDeckKind;
 	onTabChange?: (key: K) => void;
 	actions?: readonly PakkiPageHeaderAction[] | null;
 	thin?: boolean;
@@ -55,6 +57,7 @@ export const PakkiPageWithHeader = forwardRef<PakkiPageWithHeaderHandle, PakkiPa
 		metadata,
 		tabs = [],
 		tab,
+		tabDeck,
 		onTabChange,
 		actions,
 		thin,
@@ -97,12 +100,13 @@ export const PakkiPageWithHeader = forwardRef<PakkiPageWithHeaderHandle, PakkiPa
 	}), [scrollToTop]);
 
 	const shouldUseBottomTabs = showPageTabBarBottom && tabs.length > 0;
-	const shouldUseSwiper = swipable && ((enableHorizontalSwipe && tabs.length > 1) || allowOverswipeStart);
+	const shouldUseSwiper = !tabDeck && swipable && ((enableHorizontalSwipe && tabs.length > 1) || allowOverswipeStart);
 
 	const headerEl = h(PakkiPageHeader, {
 		metadata,
 		tabs: shouldUseBottomTabs ? undefined : tabs,
 		tab,
+		tabDeck,
 		onTabChange,
 		actions,
 		thin,
@@ -123,6 +127,7 @@ export const PakkiPageWithHeader = forwardRef<PakkiPageWithHeaderHandle, PakkiPa
 			}, h(PakkiTabs, {
 				tabs,
 				tab,
+				tabDeck,
 				centered: true,
 				tabHighlightUpper: true,
 				onTabChange,
