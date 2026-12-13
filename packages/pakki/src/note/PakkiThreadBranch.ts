@@ -3,24 +3,27 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { notePage } from '@@/js/note.js';
 import { useOptionalPakkiBridge } from '../core/host-context.js';
 import { formatPakkiCopy } from '../core/pakki-copy.js';
-import { easeOutQuart, lerp, runPakkiTween } from '../core/pakki-motion.js';
+import { easeOutCubic, remapProgress } from '../core/pakki-motion.js';
 import { cx, Fragment, h } from '../shell/h.js';
+import { capturePakkiThreadDiscussion } from '../ui/pakki-note-motion.js';
 import { PakkiNote } from './PakkiNote.js';
 import { PakkiNoteSub } from './PakkiNoteSub.js';
 import { PakkiThreadFold } from './PakkiThreadFold.js';
-import { usePakkiNoteContext, usePakkiShouldAnimate } from './note-context.js';
+import { usePakkiNoteContext } from './note-context.js';
 import { applyPakkiThreadLineDomStyle } from './pakki-note-actions.js';
+import { evaluatePakkiThreadRevealHeight } from './pakki-thread-morph.js';
+import { usePakkiThreadReveal } from './use-pakki-thread-reveal.js';
+import actionStyles from './pakki-thread-action.module.scss';
 import styles from './pakki-thread-branch.module.scss';
 import type { PakkiThreadDisplayNode } from '../timeline/pakki-thread-budget.js';
-import type { PakkiMotionHandle } from '../core/pakki-motion.js';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
-const SIBLINGS_EXPAND_MS = 340;
-const SIBLINGS_COLLAPSE_MS = 280;
+const ThreadNote = memo(PakkiNote);
+const ChildBranch = memo(PakkiThreadBranch);
 
 function hasNodeFoldAbove(target: PakkiThreadDisplayNode): boolean {
 	return target.inlineCollapsedAbove.length > 0 || (target.hasCollapsedGapAbove && Boolean(target.gapFetchNoteId));
@@ -41,33 +44,14 @@ export function PakkiThreadBranch({
 }: PakkiThreadBranchProps): ReactNode {
 	const bridge = useOptionalPakkiBridge();
 	const noteCtx = usePakkiNoteContext();
-	const useAnimation = usePakkiShouldAnimate();
 
 	const branchRootRef = useRef<HTMLDivElement | null>(null);
 	const parentSubLineRef = useRef<HTMLDivElement | null>(null);
-	const collapsedWrapRef = useRef<HTMLDivElement | null>(null);
-	const collapsedInnerRef = useRef<HTMLDivElement | null>(null);
 
 	const [leadingChildLine, setLeadingChildLine] = useState<{ connected: boolean; scale: number }>({
 		connected: false,
 		scale: 0,
 	});
-	const [siblingsExpanded, setSiblingsExpanded] = useState(false);
-	const [siblingsMounted, setSiblingsMounted] = useState(false);
-	const [siblingsAnimating, setSiblingsAnimating] = useState(false);
-
-	const siblingsMotionRef = useRef<PakkiMotionHandle | null>(null);
-	const siblingsTokenRef = useRef(0);
-	const currentSiblingsHeightRef = useRef(0);
-	const lastMeasuredSiblingsHeightRef = useRef(0);
-	const pendingMountExpandRef = useRef(false);
-
-	const siblingsExpandedRef = useRef(siblingsExpanded);
-	siblingsExpandedRef.current = siblingsExpanded;
-	const siblingsMountedRef = useRef(siblingsMounted);
-	siblingsMountedRef.current = siblingsMounted;
-	const siblingsAnimatingRef = useRef(siblingsAnimating);
-	siblingsAnimatingRef.current = siblingsAnimating;
 
 	const hasSelfFoldAbove = hasNodeFoldAbove(node);
 	const excludeForSelfFold = useMemo(() => {
@@ -79,11 +63,6 @@ export function PakkiThreadBranch({
 	const showParallelBlock = node.children.length > 1 || node.collapsedSiblings.length > 0;
 	const singleChild = !showParallelBlock && node.children.length === 1 ? node.children[0] : null;
 	const singleChildHasFold = Boolean(singleChild && hasNodeFoldAbove(singleChild));
-
-	const collapsedSiblingsKey = useMemo(
-		() => node.collapsedSiblings.map((s) => s.note.id).join(','),
-		[node.collapsedSiblings],
-	);
 
 	const showLineBelow = useMemo(() => {
 		if (showParallelBlock) return true;
@@ -105,179 +84,17 @@ export function PakkiThreadBranch({
 		const lineEl = resolveOwnThreadLineEl();
 		if (lineEl) {
 			applyPakkiThreadLineDomStyle(lineEl, payload.scale);
-			if (payload.scale <= 0.001 || payload.scale >= 0.999) {
-				setLeadingChildLine(payload);
-			}
-			return;
+			if (payload.scale > 0.001 && payload.scale < 0.999) return;
 		}
-		setLeadingChildLine(payload);
+		setLeadingChildLine(prev => prev.scale === payload.scale && prev.connected === payload.connected ? prev : payload);
 	}, [resolveOwnThreadLineEl]);
 
-	const onSelfGapLine = useCallback((payload: { connected: boolean; scale: number }) => {
-		onLeadingGapLine?.(payload);
-	}, [onLeadingGapLine]);
-
-	const cancelSiblingsMotion = useCallback(() => {
-		if (siblingsMotionRef.current) {
-			siblingsMotionRef.current.cancel();
-			siblingsMotionRef.current = null;
-		}
-	}, []);
-
-	const clearSiblingsInlineStyle = useCallback(() => {
-		const el = collapsedWrapRef.current;
-		if (!el) return;
-		el.style.height = '';
-		el.style.opacity = '';
-	}, []);
-
-	const settleSiblingsImmediate = useCallback((nextExpanded: boolean) => {
-		siblingsTokenRef.current += 1;
-		cancelSiblingsMotion();
-		pendingMountExpandRef.current = false;
-		siblingsAnimatingRef.current = false;
-		siblingsExpandedRef.current = nextExpanded;
-		siblingsMountedRef.current = nextExpanded;
-		setSiblingsAnimating(false);
-		setSiblingsExpanded(nextExpanded);
-		setSiblingsMounted(nextExpanded);
-		currentSiblingsHeightRef.current = nextExpanded && collapsedInnerRef.current
-			? collapsedInnerRef.current.scrollHeight
-			: 0;
-		clearSiblingsInlineStyle();
-	}, [cancelSiblingsMotion, clearSiblingsInlineStyle]);
-
-	const runSiblingsTransition = useCallback((expanding: boolean) => {
-		const wrapEl = collapsedWrapRef.current;
-		const innerEl = collapsedInnerRef.current;
-		if (!wrapEl || !innerEl || !useAnimation) {
-			settleSiblingsImmediate(expanding);
-			return;
-		}
-
-		const measuredHeight = Math.max(lastMeasuredSiblingsHeightRef.current, innerEl.scrollHeight);
-		if (measuredHeight <= 0) {
-			settleSiblingsImmediate(expanding);
-			return;
-		}
-		lastMeasuredSiblingsHeightRef.current = measuredHeight;
-
-		const token = ++siblingsTokenRef.current;
-		cancelSiblingsMotion();
-
-		const isCurrentlyAnimating = siblingsAnimatingRef.current;
-		const fromH = isCurrentlyAnimating
-			? currentSiblingsHeightRef.current
-			: (expanding ? 0 : (wrapEl.getBoundingClientRect().height || measuredHeight));
-		const toH = expanding ? measuredHeight : 0;
-		const fromOpacity = Number.parseFloat(wrapEl.style.opacity || (expanding ? '0' : '1'));
-		const startOpacity = Number.isFinite(fromOpacity) ? fromOpacity : (expanding ? 0 : 1);
-		const targetOpacity = expanding ? 1 : 0;
-
-		siblingsAnimatingRef.current = true;
-		siblingsExpandedRef.current = expanding;
-		siblingsMountedRef.current = true;
-		setSiblingsAnimating(true);
-		setSiblingsExpanded(expanding);
-		setSiblingsMounted(true);
-
-		wrapEl.style.height = `${fromH.toFixed(1)}px`;
-		wrapEl.style.opacity = startOpacity.toFixed(3);
-
-		siblingsMotionRef.current = runPakkiTween({
-			durationMs: expanding ? SIBLINGS_EXPAND_MS : SIBLINGS_COLLAPSE_MS,
-			from: 0,
-			to: 1,
-			easing: easeOutQuart,
-			onUpdate: (eased) => {
-				if (token !== siblingsTokenRef.current || !collapsedWrapRef.current?.isConnected) {
-					cancelSiblingsMotion();
-					return;
-				}
-				const nextH = lerp(fromH, toH, eased);
-				const nextOpacity = lerp(startOpacity, targetOpacity, eased);
-				currentSiblingsHeightRef.current = nextH;
-				collapsedWrapRef.current.style.height = `${nextH.toFixed(1)}px`;
-				collapsedWrapRef.current.style.opacity = nextOpacity.toFixed(3);
-			},
-			onComplete: () => {
-				if (token === siblingsTokenRef.current) {
-					settleSiblingsImmediate(expanding);
-				}
-			},
-		});
-	}, [cancelSiblingsMotion, settleSiblingsImmediate, useAnimation]);
-
-	const toggleCollapsedSiblings = useCallback(() => {
-		if (node.collapsedSiblings.length === 0) return;
-
-		if (siblingsExpandedRef.current) {
-			if (!siblingsAnimatingRef.current && collapsedInnerRef.current) {
-				lastMeasuredSiblingsHeightRef.current = Math.max(0, collapsedInnerRef.current.scrollHeight);
-			}
-			runSiblingsTransition(false);
-			return;
-		}
-
-		if (siblingsAnimatingRef.current && siblingsMountedRef.current) {
-			runSiblingsTransition(true);
-			return;
-		}
-
-		if (!useAnimation) {
-			settleSiblingsImmediate(true);
-			return;
-		}
-
-		pendingMountExpandRef.current = true;
-		siblingsMountedRef.current = true;
-		setSiblingsMounted(true);
-	}, [node.collapsedSiblings.length, runSiblingsTransition, settleSiblingsImmediate, useAnimation]);
-
-	useLayoutEffect(() => {
-		if (!siblingsMounted || !pendingMountExpandRef.current) return;
-		pendingMountExpandRef.current = false;
-		if (!useAnimation) {
-			settleSiblingsImmediate(true);
-			return;
-		}
-		if (collapsedInnerRef.current) {
-			lastMeasuredSiblingsHeightRef.current = Math.max(0, collapsedInnerRef.current.scrollHeight);
-		}
-		runSiblingsTransition(true);
-	}, [runSiblingsTransition, settleSiblingsImmediate, siblingsMounted, useAnimation]);
-
-	const lastSiblingsKeyRef = useRef(collapsedSiblingsKey);
-	useEffect(() => {
-		if (lastSiblingsKeyRef.current !== collapsedSiblingsKey) {
-			lastSiblingsKeyRef.current = collapsedSiblingsKey;
-			lastMeasuredSiblingsHeightRef.current = 0;
-			settleSiblingsImmediate(false);
-		}
-	}, [collapsedSiblingsKey, settleSiblingsImmediate]);
-
-	useEffect(() => {
-		const unsub = noteCtx?.subscribeRouteChange?.(() => {
-			if (siblingsAnimatingRef.current) {
-				settleSiblingsImmediate(siblingsExpandedRef.current);
-			}
-		});
-		return () => {
-			unsub?.();
-			cancelSiblingsMotion();
-		};
-	}, [cancelSiblingsMotion, noteCtx, settleSiblingsImmediate]);
-
-	const siblingsToggleLabel = formatPakkiCopy(
-		siblingsExpanded ? 'collapseMoreBranches' : 'expandMoreBranches',
-		node.collapsedSiblings.length,
-	);
-	const fullDiscussionLabel = formatPakkiCopy('viewFullDiscussion', node.fullThreadNoteCount);
 	const noteUrl = notePage(node.note);
 
 	const navigatePath = (path: string, ev: ReactMouseEvent<HTMLAnchorElement>) => {
 		ev.stopPropagation();
 		if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey && ev.button === 0) {
+			if (!mock) capturePakkiThreadDiscussion(ev.currentTarget, node.note, ev.detail === 0);
 			ev.preventDefault();
 			if (noteCtx?.onNavigate) {
 				noteCtx.onNavigate(path);
@@ -299,10 +116,10 @@ export function PakkiThreadBranch({
 		inlineNotes: node.inlineCollapsedAbove,
 		excludeIds: excludeForSelfFold,
 		mock,
-		onLineProgress: onSelfGapLine,
+		onLineProgress: onLeadingGapLine,
 	}),
 	node.isPageReply
-		? h(PakkiNote, {
+		? h(ThreadNote, {
 			note: node.note,
 			embeddedInThread: true,
 			threadContinue: showLineBelow || singleChildHasFold,
@@ -322,7 +139,7 @@ export function PakkiThreadBranch({
 			dataPakkiThreadRoot: isRoot ? 'true' : undefined,
 		}),
 	singleChild
-		? h(PakkiThreadBranch, {
+		? h(ChildBranch, {
 			node: singleChild,
 			isRoot: false,
 			mock,
@@ -339,57 +156,13 @@ export function PakkiThreadBranch({
 				'data-pakki-thread-branch-item': 'true',
 				'data-pakki-has-fold': hasNodeFoldAbove(child) ? 'true' : undefined,
 			},
-			h(PakkiThreadBranch, {
+			h(ChildBranch, {
 				node: child,
 				isRoot: false,
 				mock,
 			}),
 			)),
-			node.collapsedSiblings.length > 0 && h(Fragment, null,
-				h('div', {
-					className: styles.parallelBranchToggle,
-					'data-pakki-thread-siblings-toggle-row': 'true',
-				},
-				h('button', {
-					type: 'button',
-					className: cx(styles.branchActionBtn, styles.branchCountBtn, siblingsExpanded && styles.branchCountBtnExpanded),
-					'data-pakki-thread-siblings-toggle': 'true',
-					'aria-expanded': siblingsExpanded,
-					'aria-label': siblingsToggleLabel,
-					title: siblingsToggleLabel,
-					onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
-						ev.stopPropagation();
-						toggleCollapsedSiblings();
-					},
-				},
-				h('i', { className: cx('ti ti-git-branch', styles.branchActionIcon), 'aria-hidden': true }),
-				h('span', { className: styles.branchActionCount }, node.collapsedSiblings.length),
-				),
-				),
-				siblingsMounted && h('div', {
-					ref: collapsedWrapRef,
-					className: cx(styles.parallelCollapsedWrap, siblingsAnimating && styles.parallelCollapsedAnimating),
-					'data-pakki-thread-collapsed-siblings': 'true',
-					'data-expanded': siblingsExpanded ? 'true' : 'false',
-					inert: !siblingsExpanded && !siblingsAnimating ? true : undefined,
-				},
-				h('div', { ref: collapsedInnerRef, className: styles.parallelCollapsedInner },
-					node.collapsedSiblings.map((sibling) => h('div', {
-						key: sibling.note.id,
-						className: styles.parallelBranchItem,
-						'data-pakki-thread-branch-item': 'true',
-						'data-pakki-thread-collapsed-sibling-item': 'true',
-						'data-pakki-has-fold': hasNodeFoldAbove(sibling) ? 'true' : undefined,
-					},
-					h(PakkiThreadBranch, {
-						node: sibling,
-						isRoot: false,
-						mock,
-					}),
-					)),
-				),
-				),
-			),
+			node.collapsedSiblings.length > 0 && h(PakkiThreadSiblings, { siblings: node.collapsedSiblings, mock }),
 			)
 			: node.truncatedDescendantCount > 0
 				? h('div', {
@@ -403,14 +176,96 @@ export function PakkiThreadBranch({
 				),
 				h('a', {
 					href: noteUrl,
-					className: styles.branchActionBtn,
+					className: actionStyles.action,
 					'data-pakki-thread-full-discussion': 'true',
 					onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => navigatePath(noteUrl, ev),
 				},
-				h('span', null, fullDiscussionLabel),
+				h('span', null, formatPakkiCopy('viewBranchReplies', node.truncatedDescendantCount)),
 				h('i', { className: 'ti ti-chevron-right', 'aria-hidden': true }),
 				),
 				)
 				: null,
+	);
+}
+
+function PakkiThreadSiblings({ siblings, mock }: { siblings: PakkiThreadDisplayNode[]; mock: boolean }) {
+	const identity = siblings.map(sibling => sibling.note.id).join(',');
+	const getNotes = () => siblings.slice(0, 4).map(child => child.note);
+	const { expanded, animating, mounted, toggle, rowRef, wrapRef, innerRef, pressProps } = usePakkiThreadReveal(identity, getNotes, inner => {
+		const rail = rowRef.current;
+		const rows = Array.from(inner.children, row => ({
+			content: row.firstElementChild as HTMLElement,
+			avatar: row.querySelector<HTMLElement>('[data-pakki-thread-avatar]'),
+		}));
+		return {
+			frame(progress) {
+				rail?.style.setProperty('--line-progress', String(0.5 + 0.5 * easeOutCubic(progress * 6)));
+				for (const [idx, { content, avatar }] of rows.entries()) {
+					const delay = Math.min(idx, 5) * 0.08;
+					const begin = easeOutCubic(remapProgress(progress, delay, delay + 0.52));
+					const text = easeOutCubic(remapProgress(progress, delay + 0.08, delay + 0.60));
+					content.style.opacity = begin.toFixed(3);
+					content.style.translate = `0 ${((text - 1) * 9).toFixed(2)}px`;
+					if (avatar) {
+						avatar.style.scale = String(0.6 + 0.4 * begin);
+						avatar.style.translate = `${((begin - 1) * 12).toFixed(2)}px 0`;
+					}
+				}
+				return evaluatePakkiThreadRevealHeight(progress);
+			},
+			clear() {
+				rail?.style.removeProperty('--line-progress');
+				for (const { content, avatar } of rows) {
+					content.style.opacity = '';
+					content.style.translate = '';
+					if (avatar) {
+						avatar.style.scale = '';
+						avatar.style.translate = '';
+					}
+				}
+			},
+		};
+	});
+	const label = formatPakkiCopy(expanded ? 'collapseMoreBranches' : 'expandMoreBranches', siblings.length);
+
+	return h(Fragment, null,
+		h('div', {
+			ref: rowRef,
+			className: styles.parallelBranchToggle,
+			'data-expanded': expanded,
+			'data-pakki-thread-siblings-toggle-row': 'true',
+		},
+		h('button', {
+			type: 'button',
+			...pressProps,
+			className: actionStyles.action,
+			'data-pakki-thread-siblings-toggle': 'true',
+			'aria-expanded': expanded,
+			onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
+				ev.stopPropagation();
+				toggle();
+			},
+		},
+		h('i', { className: 'ti ti-git-branch', 'aria-hidden': true }),
+		h('span', null, label),
+		)),
+		mounted && h('div', {
+			ref: wrapRef,
+			className: cx(styles.parallelCollapsedWrap, animating && styles.parallelCollapsedAnimating),
+			'data-pakki-thread-collapsed-siblings': 'true',
+			'data-expanded': expanded,
+			inert: animating || undefined,
+		},
+		h('div', { ref: innerRef, className: styles.parallelCollapsedInner },
+			siblings.map(sibling => h('div', {
+				key: sibling.note.id,
+				className: styles.parallelBranchItem,
+				'data-pakki-thread-branch-item': 'true',
+				'data-pakki-thread-collapsed-sibling-item': 'true',
+				'data-pakki-has-fold': hasNodeFoldAbove(sibling) ? 'true' : undefined,
+			},
+			h(ChildBranch, { node: sibling, isRoot: false, mock }),
+			)),
+		)),
 	);
 }

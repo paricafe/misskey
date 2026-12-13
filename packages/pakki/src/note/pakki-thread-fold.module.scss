@@ -25,9 +25,7 @@
 	position: relative;
 	display: flex;
 	align-items: center;
-	justify-content: center;
-	min-height: 24px;
-	padding: 2px var(--pakki-thread-edge-px, 22px) 2px var(--pakki-thread-px, 22px);
+	padding-inline: calc(var(--pakki-thread-px, 22px) + var(--pakki-thread-avatar-col, 40px) + var(--pakki-thread-avatar-gap, 14px)) var(--pakki-thread-edge-px, 22px);
 }
 
 .threadDots {
@@ -56,8 +54,8 @@
 
 .threadFoldSpine {
 	position: absolute;
-	top: -2px;
-	bottom: -6px;
+	top: 0;
+	bottom: 0;
 	left: calc(var(--pakki-thread-px, 22px) + var(--pakki-thread-avatar-col, 40px) / 2 - 1px);
 	width: 2px;
 	border-radius: 999px;
@@ -73,66 +71,15 @@
 	opacity: 1;
 }
 
-.threadExpandBtn {
-	position: relative;
-	z-index: 2;
-	appearance: none;
-	-webkit-appearance: none;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	gap: 5px;
-	min-height: 28px;
-	margin: 0;
-	padding: 4px 12px;
-	border-radius: 999px;
-	corner-shape: round;
-	border: 1px solid color-mix(in srgb, var(--pakki-fg-muted) 16%, transparent);
-	background: var(--pakki-surface-control);
-	color: var(--MI_THEME-accent);
-	font: inherit;
-	font-size: 0.86em;
-	font-weight: 700;
-	line-height: 1;
-	cursor: pointer;
-	user-select: none;
-	-webkit-user-select: none;
-	-webkit-touch-callout: none;
-	-webkit-tap-highlight-color: transparent;
-	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
-
-	@media (hover: hover) and (pointer: fine) {
-		&:hover {
-			background: var(--pakki-surface-hover);
-		}
-	}
-
-	&:active:not(:disabled) {
-		background: var(--pakki-surface-hover);
-		transform: scale(0.97);
-	}
+@keyframes threadWaiting {
+	0%, 100% { opacity: 0.32; }
+	45% { opacity: 1; }
 }
 
-.threadExpandIcon {
-	font-size: 17px;
-	line-height: 1;
-}
-
-.threadExpandCount {
-	font-variant-numeric: tabular-nums;
-	line-height: 1;
-}
-
-.threadLoadingWrap {
-	position: relative;
-	z-index: 2;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	min-height: 28px;
-	padding: 0;
-	border: none;
-	background: transparent;
+.foldRow[data-pakki-thread-loading] .threadDots > span {
+	animation: threadWaiting 780ms ease-in-out infinite;
+	&:nth-child(2) { animation-delay: 100ms; }
+	&:nth-child(3) { animation-delay: 200ms; }
 }
 
 .morphLayer {
@@ -184,12 +131,14 @@
 .threadMiddleWrap {
 	display: block;
 	height: 0;
+	overflow-anchor: none;
 	overflow: clip;
 	opacity: 0;
 	pointer-events: none;
 }
 
 .threadMiddleAnimating {
+	mask-image: linear-gradient(to bottom, #000 calc(100% - var(--reveal-fade, 0px)), transparent);
 	opacity: 1;
 	pointer-events: none;
 	overflow: clip;

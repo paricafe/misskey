@@ -22,7 +22,7 @@ import { cx, h } from '../../shell/h.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
-import { usePakkiNoteMotion } from '../../ui/pakki-note-motion.js';
+import { getPakkiDiscussionPreview, usePakkiNoteMotion } from '../../ui/pakki-note-motion.js';
 import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
 import { PakkiResult } from '../shared/PakkiResult.js';
 import { usePakkiPageMetadata } from '../shared/route-url.js';
@@ -138,9 +138,10 @@ function PakkiNotePageInner({
 	const [errorKind, setErrorKind] = useState<NoteLoadErrorKind>(null);
 	const [deleted, setDeleted] = useState(() => isPakkiNoteDeleted(noteId));
 
-	const liveNote = usePakkiNote(noteId, fetchedNote ?? undefined) ?? fetchedNote;
+	const [preview] = useState(() => mock ? null : getPakkiDiscussionPreview(noteId));
+	const liveNote = usePakkiNote(noteId, fetchedNote ?? preview?.note) ?? fetchedNote;
 	const note = deleted ? null : liveNote;
-	const pageRef = usePakkiNoteMotion(noteId, note, !mock && !deleted, snapshot?.animation !== false);
+	const pageRef = usePakkiNoteMotion(noteId, note, !mock && !deleted, snapshot?.animation !== false, conversation !== undefined);
 
 	const requestGenRef = useRef(0);
 	const mountedRef = useRef(true);
@@ -403,7 +404,7 @@ function PakkiNotePageInner({
 							initialTab,
 							clips,
 							clipsLoading: !mock && clips === undefined,
-							conversation,
+							conversation: conversation ?? preview?.ancestors,
 							skipAutoConversation: !mock && conversation === undefined,
 							mock,
 							className: styles.pageNote,

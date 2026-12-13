@@ -11,7 +11,7 @@ export const PAKKI_THREAD_MORPH_MAX_AVATARS = 3;
 export const PAKKI_THREAD_MORPH_SLOTS = [0, 1, 2] as const;
 export const PAKKI_THREAD_EXPAND_MS = 380;
 export const PAKKI_THREAD_COLLAPSE_MS = 300;
-export const PAKKI_THREAD_IMPACT_T = 0.24;
+export const PAKKI_THREAD_IMPACT_T = 0.13;
 
 export type PakkiMorphAvatarItem = {
 	kind: 'avatar';
@@ -164,23 +164,26 @@ export function buildPakkiMorphFrame(plan: PakkiMeasuredDotsPlan, breakTInput: n
 	const breakT = clamp(breakTInput, 0, 1);
 	const avatarCount = plan.targets.length;
 	const maxBottom = Math.max(plan.foldRowHeight, plan.foldRowHeight + curH);
-	const lineCenterX = plan.targets[plan.targets.length - 1]?.x ?? plan.dotCenters[0]?.x ?? 42;
+	const last = plan.targets.at(-1);
+	const reach = last ? Math.max(1, last.centerY + last.size / 2 - plan.foldRowHeight) : 1;
+	const flight = Math.min(easeOutCubic(breakT / 0.68), curH / reach);
+	const lineCenterX = last?.x ?? plan.dotCenters[0]?.x ?? 42;
 
 	for (let i = 0; i < 3; i++) {
 		const dot = plan.dotCenters[i] ?? { x: lineCenterX, y: 12 };
 		if (i < avatarCount) {
 			const tgt = plan.targets[i];
 			const delay = i * 0.06;
-			const localRaw = clamp((breakT - delay) / (1 - delay), 0, 1);
-			const localP = 1 - Math.pow(1 - localRaw, 3.4);
+			const localRaw = remapProgress(breakT, delay, 0.56 + delay);
+			const localP = Math.min(easeOutCubic(localRaw), flight);
 			const baseDotScale = 3.5 / Math.max(1, tgt.size);
 			const impactPulse = localRaw > 0 && localRaw < 0.28
 				? 1 + 0.28 * Math.sin((localRaw / 0.28) * Math.PI)
 				: 1;
 			const dotScale = baseDotScale * impactPulse;
 			const curScale = lerp(dotScale, 1, localP);
-			const curY = lerp(dot.y, tgt.centerY, localP);
-			const dotFadeOut = clamp(1 - localRaw / 0.42, 0, 1);
+			const curY = lerp(dot.y, tgt.centerY, flight);
+			const dotFadeOut = clamp(1 - localP / 0.52, 0, 1);
 			const dotContactGain = lerp(0.72, 1, clamp(localRaw / 0.08, 0, 1));
 			const dotOpacity = localRaw <= 0 ? 0.72 : dotContactGain * dotFadeOut;
 			const imgOpacity = clamp((localP - 0.14) / 0.62, 0, 1);
@@ -201,7 +204,7 @@ export function buildPakkiMorphFrame(plan: PakkiMeasuredDotsPlan, breakTInput: n
 			const lineTgt = plan.lineTargets[lineIdx] ?? { top: dot.y, height: 18 };
 			const lineDelay = i * 0.06;
 			const localRaw = clamp((breakT - lineDelay) / (0.85 - lineDelay), 0, 1);
-			const localP = 1 - Math.pow(1 - localRaw, 3.0);
+			const localP = evaluatePakkiThreadRevealHeight(localRaw);
 			const rawTop = lerp(dot.y - 1.75, lineTgt.top, localP);
 			const clampedTop = Math.min(rawTop, Math.max(0, maxBottom - 3.5));
 			const rawHeight = lerp(3.5, lineTgt.height, localP);
@@ -213,7 +216,7 @@ export function buildPakkiMorphFrame(plan: PakkiMeasuredDotsPlan, breakTInput: n
 				top: clampedTop,
 				width: lerp(3.5, 2, localP),
 				height: clampedHeight,
-				opacity: lerp(0.72, 1, localP),
+				opacity: lerp(0.72, 1, localP) * (1 - remapProgress(localRaw, 0.6, 1)),
 			});
 		}
 	}
@@ -221,8 +224,14 @@ export function buildPakkiMorphFrame(plan: PakkiMeasuredDotsPlan, breakTInput: n
 	return items;
 }
 
+export function evaluatePakkiThreadRevealHeight(progress: number): number {
+	const t = clamp(progress, 0, 1);
+	const ramp = t * (2 - t);
+	return ramp * ramp;
+}
+
 export function evaluatePakkiThreadFoldRowOffset(breakT: number, idx: number): { opacity: number; translateY: number } {
-	const raw = clamp((breakT - idx * 0.045) / 0.72, 0, 1);
+	const raw = remapProgress(breakT - Math.min(5, idx) * 0.08, 0.18, 0.60);
 	const eased = easeOutCubic(raw);
 	return {
 		opacity: eased,
@@ -253,7 +262,7 @@ export function evaluatePakkiThreadFoldTimeline(
 	}
 
 	const breakT = clamp((timelineT - PAKKI_THREAD_IMPACT_T) / (1 - PAKKI_THREAD_IMPACT_T), 0, 1);
-	const heightEased = 1 - Math.pow(1 - breakT, 4);
+	const heightEased = evaluatePakkiThreadRevealHeight(breakT);
 	const curH = lerp(0, plan.totalHeight, heightEased);
 	const foldSpineScale = 0.30 + 0.70 * remapProgress(breakT, 0, 0.42);
 	return {
@@ -286,8 +295,8 @@ export function writePakkiMorphSlotsToDom(params: {
 	for (const i of PAKKI_THREAD_MORPH_SLOTS) {
 		const av = morphAvEls[i];
 		const ln = morphLnEls[i];
-		if (av) av.style.display = 'none';
-		if (ln) ln.style.display = 'none';
+		if (av) av.style.display = frames.some(item => item.index === i && item.kind === 'avatar') ? 'block' : 'none';
+		if (ln) ln.style.display = frames.some(item => item.index === i && item.kind === 'line') ? 'block' : 'none';
 	}
 	for (const item of frames) {
 		if (item.kind === 'avatar') {
@@ -295,7 +304,6 @@ export function writePakkiMorphSlotsToDom(params: {
 			const dot = morphDotEls[item.index];
 			const img = morphImgEls[item.index];
 			if (!av) continue;
-			av.style.display = 'block';
 			av.style.width = `${item.targetSize}px`;
 			av.style.height = `${item.targetSize}px`;
 			if (av.style.left) av.style.left = '';
@@ -316,7 +324,6 @@ export function writePakkiMorphSlotsToDom(params: {
 		} else {
 			const ln = morphLnEls[item.index];
 			if (!ln) continue;
-			ln.style.display = 'block';
 			ln.style.left = `${item.centerX - 1.75}px`;
 			ln.style.width = `${item.width.toFixed(2)}px`;
 			ln.style.height = `${item.height.toFixed(2)}px`;

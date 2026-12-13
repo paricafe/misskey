@@ -13,6 +13,7 @@ import {
 	resetPakkiApiRuntime,
 	setPakkiApiRuntime,
 } from '../src/index.js';
+import { formatPakkiCopy, getPakkiCopy } from '../src/core/pakki-copy.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
@@ -853,14 +854,13 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 		const middleWrap = el.querySelector('[data-pakki-thread-middle="true"]')!;
 		const foldBtn = el.querySelector<HTMLButtonElement>('[data-pakki-thread-toggle="true"]')!;
 		expect(foldBtn.querySelector('.ti-chevrons-down')).not.toBeNull();
-		expect(foldBtn.textContent?.trim()).toBe('2');
-		expect(foldBtn.getAttribute('aria-label')).toContain('2');
+		expect(foldBtn.textContent?.trim()).toBe(formatPakkiCopy('expandCollapsedNotes', 2));
 		expect(middleWrap.getAttribute('data-expanded')).toBe('false');
 		expect(middleWrap.hasAttribute('inert')).toBe(true);
 		act(() => {
 			foldBtn.click();
 		});
-		expect(foldBtn.querySelector('.ti-chevrons-up')).not.toBeNull();
+		expect(foldBtn.textContent?.trim()).toBe(formatPakkiCopy('collapseCollapsedNotes', 2));
 		expect(middleWrap.getAttribute('data-expanded')).toBe('true');
 		expect(middleWrap.hasAttribute('inert')).toBe(false);
 		expect(el.textContent).toContain('Step 2');
@@ -869,13 +869,13 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 		// Parallel collapsed sibling branch toggle
 		const sibBtn = el.querySelector<HTMLButtonElement>('[data-pakki-thread-siblings-toggle="true"]')!;
 		expect(sibBtn.querySelector('.ti-git-branch')).not.toBeNull();
-		expect(sibBtn.textContent?.trim()).toBe('1');
-		expect(sibBtn.getAttribute('aria-label')).toBeTruthy();
+		expect(sibBtn.textContent?.trim()).toBe(formatPakkiCopy('expandMoreBranches', 1));
 		expect(sibBtn.getAttribute('aria-expanded')).toBe('false');
 		act(() => {
 			sibBtn.click();
 		});
 		expect(sibBtn.getAttribute('aria-expanded')).toBe('true');
+		expect(sibBtn.textContent?.trim()).toBe(formatPakkiCopy('collapseMoreBranches', 1));
 		expect(el.querySelector('[data-pakki-thread-collapsed-siblings="true"]')?.getAttribute('data-expanded')).toBe('true');
 
 		const plan: PakkiMeasuredDotsPlan = {
@@ -899,8 +899,7 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 		expect(scatterPhase.breakT).toBeGreaterThan(0);
 		expect(scatterPhase.curH).toBeGreaterThan(0);
 
-		// Depth cap shows View full discussion link
-		expect(el.querySelector('[data-pakki-thread-full-discussion="true"]')).not.toBeNull();
+		expect(el.querySelector('[data-pakki-thread-full-discussion]')?.textContent).toBe(formatPakkiCopy('viewBranchReplies', 2));
 	});
 
 	it('fetches and slices remote conversation gap notes in PakkiThreadFold', async () => {
@@ -923,6 +922,7 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 		));
 
 		const toggleBtn = el.querySelector<HTMLButtonElement>('[data-pakki-thread-toggle="true"]')!;
+		expect(toggleBtn.textContent).toBe(getPakkiCopy('expandThread'));
 		await act(async () => {
 			toggleBtn.click();
 		});
@@ -933,6 +933,188 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 		expect(middleNotes).toHaveLength(2);
 		expect(el.textContent).toContain('Middle A');
 		expect(el.textContent).toContain('Middle B');
+	});
+
+	it('prepares only eligible text on press without expanding, fetching a conversation or moving focus', () => {
+		const doc = window.document;
+		const saved = Object.getOwnPropertyDescriptor(doc, 'fonts');
+		const load = vi.fn().mockResolvedValue([]);
+		const check = vi.fn().mockReturnValue(false);
+		const fetchThreadConversation = vi.fn();
+		const inlineNotes = [
+			makeNote({ id: 'first', text: '初次展开' }),
+			makeNote({ id: 'hidden', text: '私密', isHidden: true }),
+			makeNote({ id: 'cw', text: '剧透', cw: '注意' }),
+		];
+		const renderFold = (opts: PakkiNoteContextValue, remote = false) => mount(withProviders(
+			createElement(PakkiThreadFold, {
+				lowerBoundId: 'end',
+				inlineNotes: remote ? undefined : inlineNotes,
+				fetchNoteId: remote ? 'end' : undefined,
+			}),
+			{ noteCtx: { fetchThreadConversation, ...opts } },
+		));
+		const press = (el: HTMLElement) => {
+			const button = el.querySelector<HTMLButtonElement>('[data-pakki-thread-toggle]')!;
+			act(() => {
+				button.dispatchEvent(new window.PointerEvent('pointerdown', { isPrimary: true, button: 0, pointerType: 'touch', bubbles: true }));
+			});
+			expect(button.getAttribute('aria-expanded')).toBe('false');
+			expect(el.querySelector('[data-pakki-thread-middle-note]')).toBeNull();
+		};
+		Object.defineProperty(doc, 'fonts', { value: { check, load }, configurable: true });
+		try {
+			press(renderFold({ dataSaverMedia: true }));
+			press(renderFold({ mutedWords: ['初次'] }));
+			press(renderFold({}, true));
+			expect(fetchThreadConversation).not.toHaveBeenCalled();
+			expect(load).not.toHaveBeenCalled();
+			const el = renderFold({});
+			const active = doc.activeElement;
+			press(el);
+			expect(doc.activeElement).toBe(active);
+			expect(load).toHaveBeenCalledExactlyOnceWith('16px PakkiCJK', 'Alice初次展开');
+			check.mockReturnValue(true);
+			press(el);
+			expect(load).toHaveBeenCalledTimes(1);
+		} finally {
+			if (saved) Object.defineProperty(doc, 'fonts', saved);
+			else Reflect.deleteProperty(doc, 'fonts');
+		}
+	});
+
+	it('shares one in-flight desktop font batch with a visible fold and leaves other rows for explicit presses', () => {
+		const doc = window.document;
+		const saved = Object.getOwnPropertyDescriptor(doc, 'fonts');
+		const fonts = { check: vi.fn(() => false), load: vi.fn().mockResolvedValue([]), status: 'loading', ready: Promise.resolve() };
+		const media = window.matchMedia('(hover: hover) and (pointer: fine)');
+		const matches = vi.spyOn(media, 'matches', 'get').mockReturnValue(true);
+		const matchMedia = vi.spyOn(window, 'matchMedia').mockReturnValue(media);
+		const hover = vi.spyOn(doc.documentElement, 'matches').mockReturnValue(true);
+		const original = window.IntersectionObserver;
+		const samples = new Map<Element, (visible: boolean) => void>();
+		window.IntersectionObserver = class {
+			private row?: Element;
+			constructor(private callback: IntersectionObserverCallback) {}
+			observe(row: Element) {
+				this.row = row;
+				samples.set(row, isIntersecting => this.callback([{ isIntersecting } as IntersectionObserverEntry], this as unknown as IntersectionObserver));
+			}
+			disconnect() {
+				if (this.row) samples.delete(this.row);
+			}
+		} as unknown as typeof IntersectionObserver;
+		Object.defineProperty(doc, 'fonts', { value: fonts, configurable: true });
+		const fold = (text: string, visible = true, noteCtx: PakkiNoteContextValue = {}) => {
+			const el = mount(withProviders(createElement(PakkiThreadFold, {
+				lowerBoundId: 'end',
+				inlineNotes: [makeNote({ text })],
+			}), { noteCtx }));
+			const row = el.querySelector<HTMLElement>('[data-pakki-thread-fold]')!;
+			samples.get(row)?.(visible);
+			expect(samples.has(row)).toBe(false);
+			expect(el.querySelector('[data-pakki-thread-middle-note]')).toBeNull();
+			return row.querySelector('button')!;
+		};
+		try {
+			matches.mockReturnValue(false);
+			fold('触屏');
+			matches.mockReturnValue(true);
+			hover.mockReturnValue(false);
+			fold('指针在页面外');
+			hover.mockReturnValue(true);
+			fold('屏外', false);
+			fold('节流', true, { dataSaverAvatar: true });
+			fold('静音', true, { hardMutedWords: ['静音'] });
+			fonts.status = 'loaded';
+			fold('字体已到齐');
+			expect(fonts.load).not.toHaveBeenCalled();
+
+			fonts.status = 'loading';
+			fold('首条');
+			const second = fold('次条');
+			expect(fonts.load).toHaveBeenCalledExactlyOnceWith('16px PakkiCJK', 'Alice首条');
+			act(() => {
+				second.dispatchEvent(new window.PointerEvent('pointerdown', { isPrimary: true, button: 0, pointerType: 'mouse', bubbles: true }));
+			});
+			expect(fonts.load).toHaveBeenLastCalledWith('16px PakkiCJK', 'Alice次条');
+			expect(second.getAttribute('aria-expanded')).toBe('false');
+
+			fonts.ready = Promise.resolve();
+			fold('新一批');
+			expect(fonts.load).toHaveBeenLastCalledWith('16px PakkiCJK', 'Alice新一批');
+		} finally {
+			if (saved) Object.defineProperty(doc, 'fonts', saved);
+			else Reflect.deleteProperty(doc, 'fonts');
+			window.IntersectionObserver = original;
+			hover.mockRestore();
+			matchMedia.mockRestore();
+			matches.mockRestore();
+		}
+	});
+
+	it('ignores a cancelled load and reuses the conversation only after a new request to expand', async () => {
+		const pending = Promise.withResolvers<Misskey.entities.Note[]>();
+		const fetchThreadConversation = vi.fn(() => pending.promise);
+		const el = mount(withProviders(
+			createElement(PakkiThreadFold, { fetchNoteId: 'late', lowerBoundId: 'late' }),
+			{ noteCtx: { fetchThreadConversation } },
+		));
+		const button = el.querySelector<HTMLButtonElement>('[data-pakki-thread-toggle]')!;
+		act(() => button.click());
+		expect(button.getAttribute('aria-busy')).toBe('true');
+		act(() => button.click());
+		await act(async () => {
+			pending.resolve([makeNote({ id: 'earlier', text: 'Earlier post' })]);
+			await pending.promise;
+		});
+		expect(button.getAttribute('aria-expanded')).toBe('false');
+		expect(el.querySelector('[data-pakki-thread-middle-note]')).toBeNull();
+		await act(async () => button.click());
+		expect(fetchThreadConversation).toHaveBeenCalledTimes(1);
+		expect(el.textContent).toContain('Earlier post');
+	});
+
+	it('restores only open replies in the same timeline when a virtual row is remounted', () => {
+		const expandedThreads = new Set<string>();
+		const show = (id: string) => mount(withProviders(
+			createElement(PakkiThreadFold, { lowerBoundId: id, inlineNotes: [makeNote({ id: 'middle' })] }),
+			{ noteCtx: { expandedThreads } },
+		)).querySelector<HTMLButtonElement>('[data-pakki-thread-toggle]')!;
+		const button = show('first');
+		act(() => button.click());
+		expect(show('second').getAttribute('aria-expanded')).toBe('false');
+		const restored = show('first');
+		expect(restored.getAttribute('aria-expanded')).toBe('true');
+		act(() => restored.click());
+		expect(show('first').getAttribute('aria-expanded')).toBe('false');
+	});
+
+	it('keeps the entrance clear of the footer and respects a later manual scroll without motion', () => {
+		const el = mount(withProviders(createElement(PakkiThreadFold, {
+			lowerBoundId: 'last',
+			inlineNotes: [makeNote({ id: 'middle' })],
+		})));
+		el.style.overflowY = 'auto';
+		el.dataset.stickyContainerFooterHeight = '70';
+		const button = el.querySelector<HTMLButtonElement>('[data-pakki-thread-toggle]')!;
+		const rect = vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+			if (this === el) return new DOMRect(0, 0, 360, 500);
+			if (this.hasAttribute('data-pakki-thread-fold')) return new DOMRect(20, 360 - el.scrollTop, 320, 44);
+			return new DOMRect(20, 404 - el.scrollTop, 320, 96);
+		});
+		try {
+			act(() => button.click());
+			expect(el.scrollTop).toBe(70);
+			act(() => button.click());
+			expect(el.scrollTop).toBe(0);
+			act(() => button.click());
+			el.scrollTop += 40;
+			act(() => button.click());
+			expect(el.scrollTop).toBe(110);
+		} finally {
+			rect.mockRestore();
+		}
 	});
 
 	it('writes compositor transforms for thread morph avatars and real pill geometry for morph lines', () => {

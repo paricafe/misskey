@@ -1,0 +1,78 @@
+/*
+ * SPDX-FileCopyrightText: syuilo and misskey-project
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+.action {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	box-sizing: border-box;
+	min-height: 44px;
+	min-width: 0;
+	margin: 0;
+	padding: 8px 12px;
+	appearance: none;
+	border: none;
+	border-radius: var(--pakki-radius-md);
+	background: transparent;
+	color: var(--MI_THEME-accent);
+	font: inherit;
+	font-size: 0.86em;
+	font-weight: 600;
+	line-height: 1.35;
+	font-variant-numeric: tabular-nums;
+	text-decoration: none;
+	text-align: start;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+	-webkit-tap-highlight-color: transparent;
+	isolation: isolate;
+
+	&::before {
+		content: '';
+		position: absolute;
+		inset: 6px 0;
+		z-index: -1;
+		background: var(--pakki-surface-control);
+		border-radius: var(--pakki-radius-md);
+		corner-shape: var(--pakki-corner, round);
+		transition: background-color 160ms var(--pakki-ease-out), transform 130ms var(--pakki-ease-press);
+	}
+
+	> i {
+		font-size: 16px;
+		line-height: 1;
+	}
+
+	&[aria-expanded='true']::before {
+		background: color-mix(in srgb, currentColor 6%, var(--pakki-surface-control));
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			text-decoration: none;
+		}
+
+		&:hover::before {
+			background: var(--pakki-surface-hover);
+		}
+	}
+
+	&:active::before {
+		transform: scale(0.96);
+	}
+}
+
+.chevron {
+	transition: transform 250ms var(--pakki-ease-out);
+}
+
+.action[aria-expanded='true'] .chevron {
+	transform: rotate(180deg);
+}

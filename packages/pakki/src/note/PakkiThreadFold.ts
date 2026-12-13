@@ -3,18 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { formatPakkiCopy, getPakkiCopy } from '../core/pakki-copy.js';
-import { lerp } from '../core/pakki-motion.js';
-import { runPakkiTween } from '../core/pakki-motion.js';
 import { cx, h } from '../shell/h.js';
-import { PakkiLoading } from '../ui/PakkiLoading.js';
 import { PakkiNoteSub } from './PakkiNoteSub.js';
-import { usePakkiNoteContext, usePakkiShouldAnimate } from './note-context.js';
+import { usePakkiNoteContext } from './note-context.js';
 import { fetchPakkiThreadConversation, getPakkiThreadConversation } from './pakki-note-actions.js';
 import {
-	PAKKI_THREAD_COLLAPSE_MS,
-	PAKKI_THREAD_EXPAND_MS,
 	PAKKI_THREAD_MORPH_MAX_AVATARS,
 	PAKKI_THREAD_MORPH_SLOTS,
 	evaluatePakkiThreadFoldRowOffset,
@@ -23,13 +18,13 @@ import {
 	resolvePakkiMorphAvatarUrl,
 	writePakkiMorphSlotsToDom,
 } from './pakki-thread-morph.js';
+import { usePakkiThreadReveal } from './use-pakki-thread-reveal.js';
+import actionStyles from './pakki-thread-action.module.scss';
 import styles from './pakki-thread-fold.module.scss';
-import type { PakkiMeasuredDotsPlan } from './pakki-thread-morph.js';
-import type { PakkiMotionHandle } from '../core/pakki-motion.js';
 import type * as Misskey from 'misskey-js';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 
-const LINEAR_EASING = (t: number): number => t;
+const MiddleNote = memo(PakkiNoteSub);
 
 function sliceFoldDisplayNotes(params: {
 	hasInlineNotes: boolean;
@@ -87,29 +82,17 @@ export function PakkiThreadFold({
 	onLineProgress,
 }: PakkiThreadFoldProps) {
 	const noteCtx = usePakkiNoteContext();
-	const useAnimation = usePakkiShouldAnimate();
 
 	const stageWrapRef = useRef<HTMLDivElement | null>(null);
-	const foldRowRef = useRef<HTMLDivElement | null>(null);
 	const spineRef = useRef<HTMLDivElement | null>(null);
 	const dotsRef = useRef<HTMLDivElement | null>(null);
 	const morphLayerRef = useRef<HTMLDivElement | null>(null);
-	const middleWrapRef = useRef<HTMLDivElement | null>(null);
-	const middleInnerRef = useRef<HTMLDivElement | null>(null);
 
 	const morphAvRefs = useRef<Array<HTMLDivElement | null>>([null, null, null]);
 	const morphDotRefs = useRef<Array<HTMLSpanElement | null>>([null, null, null]);
 	const morphImgRefs = useRef<Array<HTMLImageElement | null>>([null, null, null]);
 	const morphLnRefs = useRef<Array<HTMLDivElement | null>>([null, null, null]);
 	const rowWrapRefs = useRef<Array<HTMLDivElement | null>>([]);
-
-	const activeMotionRef = useRef<PakkiMotionHandle | null>(null);
-	const runTokenRef = useRef(0);
-	const currentProgressRef = useRef(0);
-	const lastPlanRef = useRef<PakkiMeasuredDotsPlan | null>(null);
-	const pendingMountExpandRef = useRef(false);
-	const onLineProgressRef = useRef(onLineProgress);
-	onLineProgressRef.current = onLineProgress;
 
 	const hasInlineNotes = (inlineNotes?.length ?? 0) > 0;
 	const inlineKey = (inlineNotes ?? []).map((n) => n.id).join(',');
@@ -118,17 +101,22 @@ export function PakkiThreadFold({
 	const [loadedConversation, setLoadedConversation] = useState<Misskey.entities.Note[] | null>(() => (
 		fetchNoteId ? getPakkiThreadConversation(fetchNoteId) : null
 	));
-	const [expanded, setExpanded] = useState(false);
-	const [loading, setLoading] = useState(false);
-	const [animating, setAnimating] = useState(false);
-	const [notesMounted, setNotesMounted] = useState(false);
 
-	const animatingRef = useRef(animating);
-	animatingRef.current = animating;
-	const expandedRef = useRef(expanded);
-	expandedRef.current = expanded;
-	const notesMountedRef = useRef(notesMounted);
-	notesMountedRef.current = notesMounted;
+	const [loading, setLoading] = useState(false);
+	const [failed, setFailed] = useState(false);
+	const request = useRef(0);
+
+	useLayoutEffect(() => {
+		setLoading(false);
+		setFailed(false);
+		setLoadedConversation(fetchNoteId ? getPakkiThreadConversation(fetchNoteId) : null);
+		return () => { request.current++; };
+	}, [fetchNoteId, foldIdentityKey]);
+
+	useLayoutEffect(() => noteCtx?.subscribeRouteChange?.(() => {
+		request.current++;
+		setLoading(false);
+	}), [noteCtx?.subscribeRouteChange]);
 
 	const displayNotes = useMemo<Misskey.entities.Note[]>(() => sliceFoldDisplayNotes({
 		hasInlineNotes,
@@ -146,284 +134,106 @@ export function PakkiThreadFold({
 		})
 	), [displayNotes, noteCtx]);
 
-	const cancelMotion = useCallback(() => {
-		if (activeMotionRef.current) {
-			activeMotionRef.current.cancel();
-			activeMotionRef.current = null;
-		}
-	}, []);
-
-	const hideAllMorphSlots = useCallback(() => {
-		if (morphLayerRef.current) {
-			morphLayerRef.current.style.display = 'none';
-		}
-		for (const i of PAKKI_THREAD_MORPH_SLOTS) {
-			const av = morphAvRefs.current[i];
-			const ln = morphLnRefs.current[i];
-			if (av) av.style.display = 'none';
-			if (ln) ln.style.display = 'none';
-		}
-	}, []);
-
-	const clearRowInlineStyles = useCallback(() => {
-		for (let i = 0; i < rowWrapRefs.current.length; i++) {
-			const row = rowWrapRefs.current[i];
-			if (!row) continue;
-			row.style.opacity = '';
-			row.style.transform = '';
-		}
-	}, []);
-
-	const clearInlineHeight = useCallback(() => {
-		if (middleWrapRef.current) {
-			middleWrapRef.current.style.height = '';
-			middleWrapRef.current.style.opacity = '';
-		}
-	}, []);
-
-	const settleImmediate = useCallback((nextExpanded: boolean) => {
-		runTokenRef.current += 1;
-		cancelMotion();
-		pendingMountExpandRef.current = false;
-		if (stageWrapRef.current) {
-			delete stageWrapRef.current.dataset.pakkiMorphActive;
-		}
-		hideAllMorphSlots();
-		clearRowInlineStyles();
-		if (spineRef.current) {
-			spineRef.current.style.transform = nextExpanded ? 'scaleY(1)' : '';
-			spineRef.current.style.opacity = nextExpanded ? '1' : '';
-		}
-		setAnimating(false);
-		animatingRef.current = false;
-		setExpanded(nextExpanded);
-		expandedRef.current = nextExpanded;
-		setNotesMounted(nextExpanded);
-		notesMountedRef.current = nextExpanded;
-		currentProgressRef.current = nextExpanded ? 1 : 0;
-		if (middleWrapRef.current) {
-			middleWrapRef.current.style.opacity = '';
-		}
-		if (!nextExpanded) {
-			rowWrapRefs.current.length = 0;
-		}
-		clearInlineHeight();
-		onLineProgressRef.current?.({
-			connected: nextExpanded,
-			scale: nextExpanded ? 1 : 0,
-		});
-	}, [cancelMotion, clearInlineHeight, clearRowInlineStyles, hideAllMorphSlots]);
-
-	const measurePlan = useCallback((): PakkiMeasuredDotsPlan | null => measurePakkiFoldPlan({
-		stageEl: stageWrapRef.current,
-		foldRowEl: foldRowRef.current,
-		spineEl: spineRef.current,
-		dotsEl: dotsRef.current,
-		innerEl: middleInnerRef.current,
-		displayNotes,
-		noteCtx,
-	}), [displayNotes, noteCtx]);
-
-	const runTransition = useCallback((expanding: boolean) => {
-		const wrapEl = middleWrapRef.current;
-		const innerEl = middleInnerRef.current;
-		if (!wrapEl || !innerEl || !useAnimation) {
-			settleImmediate(expanding);
-			return;
-		}
-
-		const plan = lastPlanRef.current ?? measurePlan();
-		if (!plan || plan.totalHeight <= 0) {
-			settleImmediate(expanding);
-			return;
-		}
-		lastPlanRef.current = plan;
-
-		const token = ++runTokenRef.current;
-		cancelMotion();
-
-		const isCurrentlyAnimating = animatingRef.current;
-		const fromP = isCurrentlyAnimating ? currentProgressRef.current : (expanding ? 0 : 1);
-		const toP = expanding ? 1 : 0;
-		const baseDuration = expanding ? PAKKI_THREAD_EXPAND_MS : PAKKI_THREAD_COLLAPSE_MS;
-		const duration = Math.max(120, Math.round(baseDuration * Math.abs(toP - fromP)));
-		const rowCount = displayNotes.length;
-
-		const applyFrame = (timelineT: number) => {
-			const state = evaluatePakkiThreadFoldTimeline(timelineT, plan);
-			if (middleWrapRef.current) {
-				middleWrapRef.current.style.height = `${state.curH.toFixed(1)}px`;
-				middleWrapRef.current.style.opacity = state.breakT > 0 ? '1' : '0';
-			}
-
-			if (spineRef.current) {
-				spineRef.current.style.transform = `scaleY(${state.foldSpineScale.toFixed(4)})`;
-				spineRef.current.style.opacity = state.foldSpineOpacity.toFixed(3);
-			}
-			onLineProgressRef.current?.({
-				connected: state.rootLineScale > 0.001,
-				scale: state.rootLineScale,
+	const { expanded, animating, mounted: notesMounted, rowRef, wrapRef, innerRef, pressProps, rememberPosition, toggle } = usePakkiThreadReveal(
+		foldIdentityKey,
+		() => displayNotes,
+		(innerEl) => {
+			const plan = measurePakkiFoldPlan({
+				stageEl: stageWrapRef.current,
+				foldRowEl: rowRef.current,
+				spineEl: spineRef.current,
+				dotsEl: dotsRef.current,
+				innerEl,
+				displayNotes,
+				noteCtx,
 			});
+			if (!plan) return null;
+			const rows = rowWrapRefs.current.slice(0, displayNotes.length);
+			let previousScale = -1;
+			return {
+				frame(timelineT, height) {
+					plan.totalHeight = height;
+					const state = evaluatePakkiThreadFoldTimeline(timelineT, plan);
+					if (spineRef.current) {
+						spineRef.current.style.transform = `scaleY(${state.foldSpineScale.toFixed(4)})`;
+						spineRef.current.style.opacity = state.foldSpineOpacity.toFixed(3);
+					}
+					if (state.rootLineScale !== previousScale) {
+						previousScale = state.rootLineScale;
+						onLineProgress?.({
+							connected: state.rootLineScale > 0.001,
+							scale: state.rootLineScale,
+						});
+					}
 
-			for (let idx = 0; idx < rowCount; idx++) {
-				const row = rowWrapRefs.current[idx];
-				if (!row) continue;
-				const rowState = evaluatePakkiThreadFoldRowOffset(state.breakT, idx);
-				row.style.opacity = rowState.opacity.toFixed(3);
-				row.style.transform = `translate3d(0, ${rowState.translateY.toFixed(2)}px, 0)`;
-			}
+					for (let idx = 0; idx < rows.length; idx++) {
+						const row = rows[idx];
+						if (!row) continue;
+						const rowState = evaluatePakkiThreadFoldRowOffset(state.breakT, idx);
+						row.style.opacity = rowState.opacity.toFixed(3);
+						row.style.transform = `translate3d(0, ${rowState.translateY.toFixed(2)}px, 0)`;
+					}
 
-			writePakkiMorphSlotsToDom({
-				morphLayerEl: morphLayerRef.current,
-				morphAvEls: morphAvRefs.current,
-				morphDotEls: morphDotRefs.current,
-				morphImgEls: morphImgRefs.current,
-				morphLnEls: morphLnRefs.current,
-				plan,
-				curP: state.breakT,
-				curH: state.curH,
-				precomputedItems: state.items,
-			});
-		};
-
-		currentProgressRef.current = fromP;
-		applyFrame(fromP);
-		if (stageWrapRef.current) {
-			stageWrapRef.current.dataset.pakkiMorphActive = 'true';
-		}
-		animatingRef.current = true;
-		expandedRef.current = expanding;
-		notesMountedRef.current = true;
-		setAnimating(true);
-		setExpanded(expanding);
-		setNotesMounted(true);
-
-		activeMotionRef.current = runPakkiTween({
-			durationMs: duration,
-			from: 0,
-			to: 1,
-			easing: LINEAR_EASING,
-			onUpdate: (linearT) => {
-				if (token !== runTokenRef.current || !stageWrapRef.current?.isConnected) {
-					cancelMotion();
-					return;
-				}
-				const curP = lerp(fromP, toP, linearT);
-				currentProgressRef.current = curP;
-				applyFrame(curP);
-			},
-			onComplete: () => {
-				if (token === runTokenRef.current) {
-					settleImmediate(expanding);
-				}
-			},
-		});
-	}, [cancelMotion, displayNotes.length, measurePlan, settleImmediate, useAnimation]);
-
-	const toggle = useCallback(async () => {
-		if (loading) return;
-
-		if (expandedRef.current) {
-			if (!animatingRef.current) {
-				lastPlanRef.current = measurePlan() ?? lastPlanRef.current;
-			}
-			runTransition(false);
-			return;
-		}
-
-		if (animatingRef.current && notesMountedRef.current) {
-			lastPlanRef.current = lastPlanRef.current ?? measurePlan();
-			runTransition(true);
-			return;
-		}
-
-		const startIdentity = foldIdentityKey;
-		let nextNotes = displayNotes;
-		if (!hasInlineNotes) {
-			const targetId = fetchNoteId;
-			if (!targetId) return;
-			if (loadedConversation == null && !mock) {
-				setLoading(true);
-				try {
-					const res = await fetchPakkiThreadConversation(targetId, noteCtx?.fetchThreadConversation);
-					if (foldIdentityKeyRef.current !== startIdentity) return;
-					setLoadedConversation(res);
-					setLoading(false);
-					nextNotes = sliceFoldDisplayNotes({
-						hasInlineNotes: false,
-						loadedConversation: res,
-						upperBoundId,
-						lowerBoundId,
-						excludeIds,
+					writePakkiMorphSlotsToDom({
+						morphLayerEl: morphLayerRef.current,
+						morphAvEls: morphAvRefs.current,
+						morphDotEls: morphDotRefs.current,
+						morphImgEls: morphImgRefs.current,
+						morphLnEls: morphLnRefs.current,
+						plan,
+						curP: state.breakT,
+						curH: state.curH,
+						precomputedItems: state.items,
 					});
-				} catch {
-					setLoading(false);
-					return;
-				}
-			}
-		}
+					return height ? state.curH / height : 0;
+				},
+				clear() {
+					for (const row of rows) {
+						if (!row) continue;
+						row.style.opacity = '';
+						row.style.transform = '';
+					}
+					if (morphLayerRef.current) morphLayerRef.current.style.display = '';
+					if (spineRef.current) {
+						spineRef.current.style.transform = '';
+						spineRef.current.style.opacity = '';
+					}
+				},
+			};
+		},
+		open => onLineProgress?.({ connected: open, scale: open ? 1 : 0 }),
+	);
 
-		if (nextNotes.length === 0) {
-			settleImmediate(true);
-			return;
-		}
-
-		if (!useAnimation) {
-			settleImmediate(true);
-			return;
-		}
-
-		pendingMountExpandRef.current = true;
-		notesMountedRef.current = true;
-		setNotesMounted(true);
-	}, [displayNotes, fetchNoteId, foldIdentityKey, hasInlineNotes, loadedConversation, loading, measurePlan, mock, noteCtx?.fetchThreadConversation, runTransition, settleImmediate, useAnimation]);
-
-	const foldIdentityKeyRef = useRef(foldIdentityKey);
-	foldIdentityKeyRef.current = foldIdentityKey;
-
-	useLayoutEffect(() => {
-		if (!notesMounted || !pendingMountExpandRef.current) return;
-		pendingMountExpandRef.current = false;
-		if (!useAnimation) {
-			settleImmediate(true);
-			return;
-		}
-		lastPlanRef.current = measurePlan();
-		runTransition(true);
-	}, [measurePlan, notesMounted, runTransition, settleImmediate, useAnimation]);
-
-	const lastIdentityRef = useRef(foldIdentityKey);
-	useEffect(() => {
-		if (lastIdentityRef.current !== foldIdentityKey) {
-			lastIdentityRef.current = foldIdentityKey;
+	const handleToggle = async () => {
+		if (loading) {
+			request.current++;
 			setLoading(false);
-			setLoadedConversation(fetchNoteId ? getPakkiThreadConversation(fetchNoteId) : null);
-			lastPlanRef.current = null;
-			settleImmediate(false);
+			return;
 		}
-	}, [fetchNoteId, foldIdentityKey, settleImmediate]);
-
-	useEffect(() => {
-		const unsub = noteCtx?.subscribeRouteChange?.(() => {
-			if (animatingRef.current) {
-				settleImmediate(expandedRef.current);
+		if (!expanded && !hasInlineNotes && fetchNoteId && !loadedConversation && !mock) {
+			rememberPosition();
+			const token = ++request.current;
+			setLoading(true);
+			setFailed(false);
+			try {
+				const notes = await fetchPakkiThreadConversation(fetchNoteId, noteCtx?.fetchThreadConversation);
+				if (token !== request.current) return;
+				setLoadedConversation(notes);
+			} catch {
+				if (token === request.current) setFailed(true);
+				return;
+			} finally {
+				if (token === request.current) setLoading(false);
 			}
-		});
-		return () => {
-			unsub?.();
-			cancelMotion();
-		};
-	}, [cancelMotion, noteCtx, settleImmediate]);
-
-	const replyCount = hasInlineNotes ? (displayNotes.length || (inlineNotes?.length ?? 0)) : displayNotes.length;
-	const toggleLabel = useMemo(() => {
-		if (hasInlineNotes) {
-			return expanded
-				? formatPakkiCopy('collapseCollapsedNotes', replyCount)
-				: formatPakkiCopy('expandCollapsedNotes', replyCount);
 		}
-		return expanded ? getPakkiCopy('collapseThread') : getPakkiCopy('expandThread');
-	}, [expanded, hasInlineNotes, replyCount]);
+		toggle();
+	};
+
+	const replyCount = displayNotes.length;
+	const toggleLabel = loading ? getPakkiCopy('cancelThreadLoad')
+		: failed ? getPakkiCopy('retryThreadLoad')
+		: replyCount ? formatPakkiCopy(expanded ? 'collapseCollapsedNotes' : 'expandCollapsedNotes', replyCount)
+		: getPakkiCopy(expanded ? 'collapseThread' : 'expandThread');
 
 	const showIdleDots = !expanded && !animating;
 
@@ -431,11 +241,13 @@ export function PakkiThreadFold({
 		ref: stageWrapRef,
 		className: styles.stageWrap,
 		'data-pakki-thread-fold-stage': 'true',
+		'data-pakki-morph-active': animating || undefined,
 	},
 	h('div', {
-		ref: foldRowRef,
+		ref: rowRef,
 		className: styles.foldRow,
 		'data-pakki-thread-fold': 'true',
+		'data-pakki-thread-loading': loading || undefined,
 	},
 	h('div', {
 		ref: dotsRef,
@@ -453,28 +265,21 @@ export function PakkiThreadFold({
 		'data-pakki-thread-fold-spine': 'true',
 		'aria-hidden': true,
 	}),
-	loading
-		? h('div', { className: styles.threadLoadingWrap, 'data-pakki-thread-loading': 'true' },
-			h(PakkiLoading, { inline: true }),
-		)
-		: h('button', {
-			type: 'button',
-			className: styles.threadExpandBtn,
-			'data-pakki-thread-toggle': 'true',
-			'aria-expanded': expanded,
-			'aria-label': toggleLabel,
-			title: toggleLabel,
-			onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
-				ev.stopPropagation();
-				void toggle();
-			},
+	h('button', {
+		type: 'button',
+		...pressProps,
+		className: actionStyles.action,
+		'data-pakki-thread-toggle': 'true',
+		'aria-expanded': expanded,
+		'aria-busy': loading,
+		onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
+			ev.stopPropagation();
+			void handleToggle();
 		},
-		h('i', {
-			className: cx('ti', expanded ? 'ti-chevrons-up' : 'ti-chevrons-down', styles.threadExpandIcon),
-			'aria-hidden': true,
-		}),
-		replyCount > 0 && h('span', { className: styles.threadExpandCount }, String(replyCount)),
-		),
+	},
+	h('i', { className: cx('ti ti-chevrons-down', actionStyles.chevron), 'aria-hidden': true }),
+	h('span', null, toggleLabel),
+	),
 	),
 	h('div', {
 		ref: morphLayerRef,
@@ -496,6 +301,7 @@ export function PakkiThreadFold({
 		ref: (el: HTMLImageElement | null) => { morphImgRefs.current[slotIdx] = el; },
 		src: morphAvatarUrls[slotIdx]!,
 		alt: '',
+		decoding: 'async',
 		className: styles.morphAvatarImg,
 	}),
 	)),
@@ -507,10 +313,10 @@ export function PakkiThreadFold({
 	})),
 	),
 	h('div', {
-		ref: middleWrapRef,
+		ref: wrapRef,
 		'data-pakki-thread-middle': 'true',
 		'data-expanded': expanded ? 'true' : 'false',
-		inert: !expanded && !animating ? true : undefined,
+		inert: !expanded || animating || undefined,
 		className: cx(
 			styles.threadMiddleWrap,
 			notesMounted && animating && styles.threadMiddleAnimating,
@@ -518,7 +324,7 @@ export function PakkiThreadFold({
 		),
 	},
 	notesMounted && h('div', {
-		ref: middleInnerRef,
+		ref: innerRef,
 		className: styles.threadMiddleInner,
 	},
 	displayNotes.map((mid, idx) => h('div', {
@@ -526,7 +332,7 @@ export function PakkiThreadFold({
 		ref: (el: HTMLDivElement | null) => { rowWrapRefs.current[idx] = el; },
 		'data-pakki-morph-mask': idx < PAKKI_THREAD_MORPH_MAX_AVATARS ? 'true' : undefined,
 	},
-	h(PakkiNoteSub, {
+	h(MiddleNote, {
 		note: mid,
 		className: cx(styles.replyTo, styles.replyToNested),
 		threadContinue: true,

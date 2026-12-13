@@ -83,7 +83,7 @@ export function PakkiNoteSub({
 			return undefined;
 		}
 		if (!detail || !note) {
-			setReplies([]);
+			setReplies(current => current.length ? [] : current);
 			return undefined;
 		}
 		let cancelled = false;
@@ -189,7 +189,7 @@ export function PakkiNoteSub({
 			}),
 		),
 		h(PakkiNoteHeader, { note, mini: true, mock }),
-		h('div', { className: styles.subBody },
+		h('div', { className: styles.subBody, 'data-pakki-thread-body': '' },
 			h('div', null,
 				note.cw != null && h('p', { className: styles.subCw },
 					note.cw !== '' && h(PakkiMfm, {

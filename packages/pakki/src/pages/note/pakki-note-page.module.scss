@@ -415,6 +415,8 @@
 	}
 
 	.threadStack {
+		--pakki-thread-avatar-col: 44px;
+		--pakki-thread-avatar-gap: 12px;
 		position: relative;
 		display: block;
 		border-radius: var(--pakki-radius-lg);
@@ -438,8 +440,6 @@
 		border-radius: 0;
 		background: transparent;
 		padding: 22px 22px 0 22px;
-		--pakki-thread-avatar-col: 44px;
-		--pakki-thread-avatar-gap: 12px;
 	}
 
 	.threadStack .replyToMore + .replyToMore,
@@ -455,21 +455,29 @@
 		font-size: 1.06rem;
 	}
 
+	.noteContent,
+	.noteFooter {
+		margin-inline-start: var(--pakki-note-inset);
+	}
+
 	.noteWithParentThread {
+		--pakki-note-inset: calc(var(--pakki-thread-avatar-col) + var(--pakki-thread-avatar-gap));
 		padding-top: 4px;
 	}
 
 	.noteHeaderAvatar {
-		width: 44px;
-		height: 44px;
+		width: var(--pakki-thread-avatar-col);
+		height: var(--pakki-thread-avatar-col);
 	}
 
 	@container (max-width: 450px) {
 		.threadStack .replyToMore,
 		.threadStack .replyTo {
 			padding: 18px 18px 0 18px;
+		}
+
+		.threadStack {
 			--pakki-thread-avatar-col: 40px;
-			--pakki-thread-avatar-gap: 12px;
 		}
 
 		.threadStack .replyToMore + .replyToMore,
@@ -483,11 +491,6 @@
 
 		.noteWithParentThread {
 			padding-top: 4px;
-		}
-
-		.noteHeaderAvatar {
-			width: 40px;
-			height: 40px;
 		}
 	}
 

@@ -196,7 +196,7 @@ export function usePakkiNoteController({
 		setTranslation(null);
 		setTranslating(false);
 		setCapturedPatch(null);
-		setStandaloneRootLine({ connected: false, scale: 0 });
+		setStandaloneRootLine(prev => prev.connected ? { connected: false, scale: 0 } : prev);
 		reactionUserMapRef.current.clear();
 	}, [baseAppearNote.id]);
 
@@ -214,7 +214,12 @@ export function usePakkiNoteController({
 		noteCtx?.timelineWithSensitive,
 	]);
 
+	const initializedCounts = useRef(false);
 	useEffect(() => {
+		if (!initializedCounts.current) {
+			initializedCounts.current = true;
+			return;
+		}
 		setPollChoices(baseAppearNote.poll?.choices ?? []);
 		setMyReaction(baseAppearNote.myReaction);
 		setReactions({ ...(baseAppearNote.reactions ?? {}) });
@@ -1213,12 +1218,9 @@ export function usePakkiNoteController({
 		const lineEl = standaloneRootLineRef.current;
 		if (lineEl) {
 			applyPakkiThreadLineDomStyle(lineEl, payload.scale);
-			if (payload.scale <= 0.001 || payload.scale >= 0.999) {
-				setStandaloneRootLine(payload);
-			}
-			return;
+			if (payload.scale > 0.001 && payload.scale < 0.999) return;
 		}
-		setStandaloneRootLine(payload);
+		setStandaloneRootLine(prev => prev.scale === payload.scale && prev.connected === payload.connected ? prev : payload);
 	}, []);
 
 	const isPakkiThreadMode = (

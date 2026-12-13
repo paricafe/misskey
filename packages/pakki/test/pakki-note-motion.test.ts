@@ -11,10 +11,11 @@ import { clearPakkiEntityStore, ingestPakkiNotes } from '../src/core/entity-stor
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
-import { PakkiNote, PakkiNoteProvider } from '../src/note/index.js';
+import { PakkiNote, PakkiNoteProvider, PakkiThreadCard } from '../src/note/index.js';
 import { PakkiNotePage } from '../src/pages/note/PakkiNotePage.js';
 import { createTestPakkiI18n } from './test-i18n.js';
 import type { PakkiApiRuntime } from '../src/core/api-client.js';
+import type { PakkiThreadNode } from '../src/timeline/timeline-thread.js';
 import type { entities } from 'misskey-js';
 import type { ReactElement } from 'react';
 import type { Root } from 'react-dom/client';
@@ -56,7 +57,7 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-function setup(cached = true, post = note, conversation: entities.Note[] = []) {
+function setup(cached = true, post = note, conversation: entities.Note[] = [], tree?: PakkiThreadNode) {
 	const response = Promise.withResolvers<entities.Note>();
 	setPakkiApiRuntime({
 		request: vi.fn(async (endpoint: string) => {
@@ -77,13 +78,14 @@ function setup(cached = true, post = note, conversation: entities.Note[] = []) {
 	let feedTop = 350;
 	const rect = window.HTMLElement.prototype.getBoundingClientRect;
 	vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-		const article = this.closest('article');
+		const article = this.closest('article, [data-pakki-profile-note]');
 		if (!article) return rect.call(this);
-		const detail = article.hasAttribute('data-pakki-note-article');
+		const detail = Boolean(article.closest('[data-pakki-thread-stack]'));
 		const top = detail ? 100 - shell.scrollTop : feedTop;
 		if (this === article) return new DOMRect(0, top, 360, 160);
 		if (this.dataset.pakkiProfilePart === 'avatar') return new DOMRect(20, top + 20, detail ? 44 : 40, 40);
-		if (this.hasAttribute('data-pakki-note-body')) return new DOMRect(detail ? 20 : 76, top + (detail ? 80 : 60), 230, 40);
+		if (this.hasAttribute('data-pakki-thread-line')) return new DOMRect(detail ? 42 : 72, top + 64, 2, detail ? 32 : 40);
+		if (this.matches('[data-pakki-note-body], [data-pakki-thread-body]')) return new DOMRect(detail ? 20 : 76, top + (detail ? 80 : 60), 230, 40);
 		return new DOMRect(detail ? 78 : 76, top + 20, 180, 36);
 	});
 	const render = (page: ReactElement) => root.render(h(PakkiMfmProvider, {
@@ -95,7 +97,7 @@ function setup(cached = true, post = note, conversation: entities.Note[] = []) {
 		shell.scrollTop = 0;
 		render(h(PakkiNotePage, { noteId: note.id }));
 	});
-	const feed = (row: string) => h('div', { 'data-virtual-item': row }, h(PakkiNote, { note: post }));
+	const feed = (row: string) => h('div', { 'data-virtual-item': row }, tree ? h(PakkiThreadCard, { tree }) : h(PakkiNote, { note: post }));
 	shell.scrollTop = 240;
 	act(() => render(feed('original')));
 	const open = async (selector = '[data-pakki-note-body]', ctrlKey = false) => {
@@ -116,7 +118,68 @@ function setup(cached = true, post = note, conversation: entities.Note[] = []) {
 	return { moves, response, open, back, tick, navigate };
 }
 
+function setupDiscussion() {
+	const first = { ...note, id: 'first', text: 'Earlier ancestor' };
+	const parent = { ...note, id: 'parent', text: 'Direct parent', replyId: first.id };
+	const reply = { ...note, replyId: parent.id, reply: parent, threadRoot: first };
+	const branch = (post: entities.Note, children: PakkiThreadNode[] = []): PakkiThreadNode => ({
+		note: post, children, isPageReply: children.length === 0,
+		hasCollapsedGapAbove: false, gapFetchNoteId: null, gapUpperBoundId: null,
+	});
+	const sibling = (id: string) => branch({ ...note, id });
+	const deep = branch(reply, [sibling('child-1'), sibling('child-2')]);
+	const tree = branch(first, [branch(parent, [deep, sibling('sibling')]), sibling('other')]);
+	return { ...setup(false, reply, [parent, first], tree), reply };
+}
+
 describe('timeline note handoff', () => {
+	it('keeps the visible discussion path through hydration and moves the same branch and lines both ways', async () => {
+		const { open, moves, back, tick, response, reply } = setupDiscussion();
+		await open('[data-pakki-thread-full-discussion]');
+		expect(shell.textContent).toContain('Earlier ancestor');
+		expect(shell.querySelector('[data-pakki-note-article="main"]')).not.toBeNull();
+		expect(moves.find(m => m.el.hasAttribute('data-pakki-note-body'))?.frames[0].translate).toBe('56px -20px');
+		const lines = () => moves.filter(m => m.el.hasAttribute('data-pakki-thread-line'));
+		expect(lines()).toHaveLength(2);
+		expect(lines()[0].frames[0]).toMatchObject({ translate: '30px 0px', scale: '1 1.25' });
+		const initialCount = moves.length;
+		await act(async () => { response.resolve(reply); });
+		expect(moves).toHaveLength(initialCount);
+		expect(moves[0].animation.cancel).not.toHaveBeenCalled();
+		await back();
+		shell.scrollTop = 240;
+		tick();
+		expect(lines()[0].frames[0]).toMatchObject({ translate: '-30px 0px', scale: '1 0.8' });
+		expect(moves.find(m => m.el.hasAttribute('data-pakki-thread-body'))?.frames[0].translate).toBe('-56px 20px');
+		const link = shell.querySelector('[data-virtual-item="original"] [data-pakki-thread-full-discussion]');
+		expect(window.document.activeElement).toBe(link);
+		expect(shell.scrollTop).toBe(240);
+	});
+
+	it('keeps keyboard focus and scroll on discussion return with motion disabled', async () => {
+		setPakkiMotionEnabledGetter(() => false);
+		const { open, moves, back, tick } = setupDiscussion();
+		await open('[data-pakki-thread-full-discussion]');
+		expect(shell.querySelector('[data-pakki-note-article]')).not.toBeNull();
+		expect(moves).toHaveLength(0);
+		await back();
+		shell.scrollTop = 240;
+		tick();
+		expect(moves).toHaveLength(0);
+		expect(shell.scrollTop).toBe(240);
+		expect(window.document.activeElement?.hasAttribute('data-pakki-thread-full-discussion')).toBe(true);
+	});
+
+	it.each([false, true])('compensates for late ancestors until the user interacts (interrupted = %s)', async interrupted => {
+		const { open, response, reply } = setupDiscussion();
+		await open('[data-pakki-thread-full-discussion]');
+		const article = shell.querySelector<HTMLElement>('[data-pakki-note-article]')!;
+		if (interrupted) window.dispatchEvent(new Event('wheel'));
+		Object.defineProperty(article, 'offsetTop', { value: article.offsetTop + 94, configurable: true });
+		await act(async () => { response.resolve(reply); });
+		expect(shell.scrollTop).toBe(interrupted ? 0 : 94);
+	});
+
 	it('moves the real card and its contents once, and lands back at the remeasured row after scroll restoration', async () => {
 		const { open, back, tick, moves, response, navigate } = setup();
 		await open();

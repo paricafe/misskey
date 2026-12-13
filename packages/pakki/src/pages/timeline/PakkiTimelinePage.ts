@@ -42,6 +42,7 @@ export type TimelineReturn = {
 	reloadKey: string;
 	page: PakkiPaginatorSnapshot<Misskey.entities.Note>;
 	list: PakkiVirtualListSnapshot | null;
+	expandedThreads: Set<string>;
 };
 
 export type PakkiTimelinePageProps = {
@@ -604,6 +605,7 @@ function TimelinePane({
 	const saved = active && returnRef?.current?.reloadKey === reloadKey && returnRef.current.history === historyKey()
 		? returnRef.current : null;
 	const listSnapshot = useRef(saved?.list ?? null);
+	const expandedThreads = useMemo(() => saved?.expandedThreads ?? new Set<string>(), [reloadKey]);
 	const returning = useRef(Boolean(saved));
 	const restoreNotes = (notes: Misskey.entities.Note[]) => notes
 		.map(item => getPakkiNote(item.id) ?? item);
@@ -637,11 +639,11 @@ function TimelinePane({
 			const { items, aheadQueueItems, canFetchOlder, canFetchNewer, fetching, error } = paginatorRef.current;
 			if (fetching || error || !items.length || history === historyKey()) return;
 			returnRef.current = {
-				history, reloadKey, list: listSnapshot.current,
+				history, reloadKey, list: listSnapshot.current, expandedThreads,
 				page: { items, aheadQueueItems, canFetchOlder, canFetchNewer },
 			};
 		};
-	}, [active, reloadKey, returnRef]);
+	}, [active, expandedThreads, reloadKey, returnRef]);
 
 	useEffect(() => {
 		if (paginator.fetching) return;
@@ -805,9 +807,10 @@ function TimelinePane({
 	const timelineNoteCtx = useMemo<PakkiNoteContextValue>(() => ({
 		...parentNoteCtx,
 		inTimeline: true,
+		expandedThreads,
 		timelineWithSensitive: feed.filter.withSensitive,
 		inChannelId: feed.kind === 'channel' ? (feed.channelId ?? null) : null,
-	}), [feed.channelId, feed.filter.withSensitive, feed.kind, parentNoteCtx]);
+	}), [expandedThreads, feed.channelId, feed.filter.withSensitive, feed.kind, parentNoteCtx]);
 
 	const showHomeEmptyActions = Boolean(signedIn && feed.kind === 'home' && !paginator.fetching && !paginator.error && paginator.items.length === 0);
 

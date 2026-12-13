@@ -148,6 +148,7 @@ export type PakkiNoteContextValue = {
 	defaultNoteLocalOnly?: boolean;
 	resolveStaticImageUrl?: (url: string) => string;
 	fetchNoteRenotes?: (noteId: string, limit?: number) => Promise<Misskey.entities.Note[]>;
+	expandedThreads?: Set<string>;
 	fetchThreadConversation?: (noteId: string) => Promise<Misskey.entities.Note[]>;
 	checkMyRenoteState?: (noteId: string) => Promise<boolean>;
 	onCreateRenote?: (note: Misskey.entities.Note) => Promise<boolean>;

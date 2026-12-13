@@ -4,15 +4,20 @@
  */
 
 import { useLayoutEffect, useRef, useState } from 'react';
+import { getPakkiNote, isPakkiNoteDeleted } from '../core/entity-store.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
 import { measurePopoverSafeArea } from '../mfm/morph-popover-portal.js';
 import { historyKey } from './pakki-profile-origin.js';
 import type { entities } from 'misskey-js';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 
-const parts = ['avatar', 'author', 'body'] as const;
+const parts = ['avatar', 'author', 'body', 'line'] as const;
+const interruptEvents = ['pointerdown', 'touchstart', 'wheel', 'keydown', 'resize', 'pakki:before-history-restore'];
+const conversationLimit = 10; // notes/conversation default
 type Part = typeof parts[number];
-type Geometry = { rect: DOMRect; parts: Partial<Record<Part, DOMRect>> };
+type Boxes = Partial<Record<Part, DOMRect>>;
+type Geometry = { rect: DOMRect; parts: Boxes; ancestors?: Map<string, Boxes> };
+type DiscussionPreview = { note: entities.Note; ancestors: entities.Note[] };
 type Origin = {
 	noteId: string;
 	selector: string;
@@ -24,24 +29,43 @@ type Origin = {
 	time: number;
 	from: Geometry | null;
 	focusLink: boolean;
+	discussion?: string[];
 };
-let pending: Origin | null = null;
+let pending: { origin: Origin; preview?: DiscussionPreview } | null = null;
 let timelineDetail: { history: string; origin: Origin } | null = null;
 
 function partElement(article: HTMLElement, part: Part) {
 	if (part === 'avatar') return article.querySelector<HTMLElement>('[data-pakki-profile-part="avatar"]');
 	if (part === 'author') return article.querySelector<HTMLElement>('[data-pakki-note-byline]') ?? article.querySelector('header');
-	return article.querySelector<HTMLElement>('[data-pakki-note-body]');
+	if (part === 'line') return article.querySelector<HTMLElement>('[data-pakki-thread-line]');
+	return article.querySelector<HTMLElement>('[data-pakki-note-body], [data-pakki-thread-body]');
 }
 
-function measure(article: HTMLElement): Geometry | null {
-	const rect = article.getBoundingClientRect();
-	if (!rect.width || !rect.height || rect.bottom <= 0 || rect.top >= window.innerHeight) return null;
-	const geometry: Geometry = { rect, parts: {} };
+function measureParts(article: HTMLElement) {
+	const boxes: Boxes = {};
 	for (const part of parts) {
 		const el = partElement(article, part);
 		const box = el?.getBoundingClientRect();
-		if (box?.width && box.height) geometry.parts[part] = box;
+		if (box?.width && box.height) boxes[part] = box;
+	}
+	return boxes;
+}
+
+function threadNote(scope: Element, id: string) {
+	return scope.querySelector<HTMLElement>(`[data-pakki-profile-note="${CSS.escape(id)}"]`);
+}
+
+function measure(article: HTMLElement, discussion?: string[]): Geometry | null {
+	const rect = article.getBoundingClientRect();
+	if (!rect.width || !rect.height || rect.bottom <= 0 || rect.top >= window.innerHeight) return null;
+	const geometry: Geometry = { rect, parts: measureParts(article) };
+	const scope = discussion && article.closest('[data-pakki-thread-card], [data-pakki-thread-stack]');
+	if (scope && discussion) {
+		geometry.ancestors = new Map();
+		for (const id of discussion) {
+			const ancestor = threadNote(scope, id);
+			if (ancestor) geometry.ancestors.set(id, measureParts(ancestor));
+		}
 	}
 	return geometry;
 }
@@ -56,15 +80,42 @@ export function capturePakkiNote(ev: ReactMouseEvent<HTMLElement>, noteId: strin
 		if (!link.closest('header') || link.getAttribute('href') !== `/notes/${noteId}`) return;
 	} else if (!openByClick || !target.closest('[data-pakki-note-body]')
 		|| target.closest('button, [role="button"], input, textarea, summary, label') || window.getSelection()?.toString()) return;
+	rememberNote(article, noteId, link != null && ev.detail === 0);
+}
+
+export function capturePakkiThreadDiscussion(link: HTMLAnchorElement, note: entities.Note, keyboard: boolean) {
+	const branch = link.closest('[data-pakki-thread-node]');
+	const article = branch && threadNote(branch, note.id);
+	if (!article || isPakkiNoteDeleted(note.id)) return;
+	// The timeline already knows the visible path. Render it before notes/conversation resolves.
+	const ancestors: entities.Note[] = [];
+	const seen = new Set([note.id]);
+	let child = note;
+	while (child.replyId && ancestors.length < conversationLimit && !seen.has(child.replyId) && !isPakkiNoteDeleted(child.replyId)) {
+		const parent = getPakkiNote(child.replyId) ?? child.reply ?? (note.threadRoot?.id === child.replyId ? note.threadRoot : null);
+		if (!parent || parent.id !== child.replyId) break;
+		ancestors.push(parent);
+		seen.add(parent.id);
+		child = parent;
+	}
+	rememberNote(article, note.id, keyboard, { note, ancestors: ancestors.reverse() });
+}
+
+export function getPakkiDiscussionPreview(noteId: string) {
+	return pending?.origin.noteId === noteId ? pending.preview : undefined;
+}
+
+function rememberNote(article: HTMLElement, noteId: string, focusLink: boolean, preview?: DiscussionPreview) {
 	const row = article.closest<HTMLElement>('[data-virtual-item]');
 	const rawId = article.dataset.pakkiProfileNote;
 	if (!row?.dataset.virtualItem || !rawId) return;
 	const pane = row.closest<HTMLElement>('[data-pakki-timeline-pane]')?.dataset.pakkiTimelinePane;
-	const from = typeof article.animate === 'function' && shouldAnimatePakki() ? measure(article) : null;
-	if (!pane && !from) return;
+	const discussion = preview?.ancestors.slice(-2).map(item => item.id);
+	const from = typeof article.animate === 'function' && shouldAnimatePakki() ? measure(article, discussion) : null;
+	if (!pane && !from && !preview) return;
 	const origin = {
 		noteId,
-		selector: `[data-virtual-item="${CSS.escape(row.dataset.virtualItem)}"] article[data-pakki-profile-note="${CSS.escape(rawId)}"]`,
+		selector: `[data-virtual-item="${CSS.escape(row.dataset.virtualItem)}"] ${article.localName}[data-pakki-profile-note="${CSS.escape(rawId)}"]`,
 		pane,
 		history: historyKey(),
 		scrollTop: row.closest('[data-pakki-shell]')?.scrollTop ?? 0,
@@ -72,19 +123,22 @@ export function capturePakkiNote(ev: ReactMouseEvent<HTMLElement>, noteId: strin
 		height: window.innerHeight,
 		time: performance.now(),
 		from,
-		focusLink: link != null && ev.detail === 0,
+		focusLink,
+		discussion,
 	};
-	pending = origin;
-	window.requestAnimationFrame(() => { if (pending === origin) pending = null; });
+	pending = { origin, preview };
+	window.requestAnimationFrame(() => { if (pending?.origin === origin) pending = null; });
 }
 
 function moveNote(article: HTMLElement, from: Geometry | null) {
-	const surface = article.parentElement;
-	const to = measure(article);
-	if (!surface?.animate || !to || !shouldAnimatePakki()) return;
+	const thread = from?.ancestors && article.closest<HTMLElement>('[data-pakki-thread-card], [data-pakki-thread-stack]');
+	const surface = thread ?? article.parentElement;
+	if (!surface?.animate || !shouldAnimatePakki()) return;
+	const to = measure(article, from?.ancestors && [...from.ancestors.keys()]);
+	if (!to) return;
 	const row = article.closest<HTMLElement>('[data-virtual-item]');
 	const deck = row?.closest<HTMLElement>('[data-pakki-timeline-deck], [data-pakki-user-deck]');
-	const dx = from ? from.rect.left - to.rect.left : 0;
+	const dx = from && !thread ? from.rect.left - to.rect.left : 0;
 	const dy = from ? from.rect.top - to.rect.top : 0;
 	const timing = { duration: from ? 360 : 180, easing: 'cubic-bezier(.22,.78,.22,1)' };
 	const clipping = article.closest<HTMLElement>('[data-pakki-note-detailed], [data-pakki-thread-card]');
@@ -95,18 +149,29 @@ function moveNote(article: HTMLElement, from: Geometry | null) {
 		{ translate: `${dx}px ${dy}px`, opacity: !from ? 0.3 : row ? 1 : 0.78, zIndex: 2 },
 		{ translate: '0 0', opacity: 1, zIndex: 2 },
 	], timing)];
-	for (const part of parts) {
-		const start = from?.parts[part];
-		const end = to.parts[part];
-		const el = partElement(article, part);
-		if (!start || !end || !el) continue;
-		const x = start.left - end.left - dx;
-		const y = start.top - end.top - dy;
-		const scale = part === 'avatar' ? start.width / end.width : 1;
-		animations.push(el.animate([
-			{ translate: `${x}px ${y}px`, scale, transformOrigin: 'left top', opacity: part === 'body' ? 0.68 : 1 },
-			{ translate: '0 0', scale: 1, transformOrigin: 'left top', opacity: 1 },
-		], timing));
+	const moveParts = (node: HTMLElement, before: Boxes, after: Boxes) => {
+		for (const part of parts) {
+			const start = before[part];
+			const end = after[part];
+			if (!start || !end) continue;
+			const el = partElement(node, part);
+			if (!el) continue;
+			const x = start.left - end.left - dx;
+			const y = start.top - end.top - dy;
+			const scale = part === 'avatar' ? start.width / end.width : part === 'line' ? `1 ${start.height / end.height}` : 1;
+			animations.push(el.animate([
+				{ translate: `${x}px ${y}px`, scale, transformOrigin: 'left top', opacity: part === 'body' ? 0.68 : 1 },
+				{ translate: '0 0', scale: 1, transformOrigin: 'left top', opacity: 1 },
+			], timing));
+		}
+	};
+	if (from) moveParts(article, from.parts, to.parts);
+	if (thread && from?.ancestors) {
+		for (const [id, before] of from.ancestors) {
+			const ancestor = threadNote(thread, id);
+			const after = to.ancestors?.get(id);
+			if (ancestor && after) moveParts(ancestor, before, after);
+		}
 	}
 	if (deck && row?.parentElement) {
 		for (const sibling of row.parentElement.children) {
@@ -126,7 +191,7 @@ function moveNote(article: HTMLElement, from: Geometry | null) {
 	};
 	animations[0].addEventListener('finish', finish, { once: true });
 	animations[0].addEventListener('cancel', finish, { once: true });
-	for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown', 'resize', 'pakki:before-history-restore']) {
+	for (const type of interruptEvents) {
 		window.addEventListener(type, finish, { capture: true, passive: true, signal: abort.signal });
 	}
 	return finish;
@@ -135,8 +200,8 @@ function moveNote(article: HTMLElement, from: Geometry | null) {
 function returnToNote(article: HTMLElement, origin: Origin, animation: boolean) {
 	const resized = origin.pane && (origin.width !== window.innerWidth || origin.height !== window.innerHeight);
 	const animate = animation && origin.from != null && shouldAnimatePakki();
-	if (historyKey() !== origin.history || (!animate && !resized)) return;
-	const from = animate ? measure(article) : null;
+	if (historyKey() !== origin.history || (!animate && !resized && !origin.focusLink)) return;
+	const from = animate ? measure(article, origin.discussion) : null;
 	const deadline = performance.now() + 420;
 	const abort = new AbortController();
 	let frame = 0;
@@ -169,7 +234,10 @@ function returnToNote(article: HTMLElement, origin: Origin, animation: boolean) 
 			}
 		}
 		if (origin.focusLink && window.document.activeElement === window.document.body) {
-			target.querySelector<HTMLElement>(`header a[href="/notes/${CSS.escape(origin.noteId)}"]`)?.focus({ preventScroll: true });
+			const link = origin.discussion
+				? target.closest(`[data-pakki-thread-node="${CSS.escape(origin.noteId)}"]`)?.querySelector<HTMLElement>('[data-pakki-thread-full-discussion]')
+				: target.querySelector<HTMLElement>(`header a[href="/notes/${CSS.escape(origin.noteId)}"]`);
+			link?.focus({ preventScroll: true });
 		}
 		if (animate) moveNote(target, from);
 	};
@@ -177,26 +245,59 @@ function returnToNote(article: HTMLElement, origin: Origin, animation: boolean) 
 	const observer = new MutationObserver(() => queueMicrotask(land));
 	const shell = article.closest('[data-pakki-shell]');
 	if (shell) observer.observe(shell, { childList: true, subtree: true });
-	for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown', 'resize', 'pakki:before-history-restore']) {
+	for (const type of interruptEvents) {
 		window.addEventListener(type, stop, { capture: true, passive: true, signal: abort.signal });
 	}
 	frame = window.requestAnimationFrame(land);
 }
 
-export function usePakkiNoteMotion(noteId: string, note: entities.Note | null, enabled: boolean, animation: boolean) {
+export function usePakkiNoteMotion(noteId: string, note: entities.Note | null, enabled: boolean, animation: boolean, conversationReady: boolean) {
 	const page = useRef<HTMLDivElement>(null);
 	const [origin] = useState(() => {
 		if (!enabled) return null;
-		if (pending?.noteId === noteId) return pending;
+		if (pending?.origin.noteId === noteId) return pending.origin;
 		// A reply can open another detail, then return to this history entry before the feed.
 		return timelineDetail?.history === historyKey() && timelineDetail.origin.noteId === noteId ? timelineDetail.origin : null;
 	});
-	const entering = useRef(origin != null && origin === pending);
+	const entering = useRef(origin != null && origin === pending?.origin);
 	const ready = note != null;
-	// A conversation fetch can still insert older ancestors above a nested reply.
-	const nested = Boolean(note?.reply?.replyId);
+	const anchor = useRef<{ offset: number; scrollTop: number } | null>(null);
+	const discussion = enabled && ready && origin?.discussion;
 	useLayoutEffect(() => {
-		if (origin && pending === origin) {
+		if (!discussion) return;
+		const article = page.current?.querySelector<HTMLElement>('[data-pakki-note-article]');
+		const shell = article?.closest<HTMLElement>('[data-pakki-shell]');
+		if (!article || !shell) return;
+		if (conversationReady) {
+			// offsetTop ignores the card's animated translation while the server fills a missing ancestor.
+			const previous = anchor.current;
+			anchor.current = null;
+			if (previous && shell.scrollTop === previous.scrollTop && article.offsetTop !== previous.offset) {
+				shell.scrollTop += article.offsetTop - previous.offset;
+			}
+			return;
+		}
+		if (!entering.current) return;
+		const rect = article.getBoundingClientRect();
+		const area = measurePopoverSafeArea(article);
+		if (rect.bottom > area.bottom && rect.top > area.top) {
+			shell.scrollTop += Math.min(rect.top - area.top, rect.bottom - area.bottom);
+		}
+		anchor.current = { offset: article.offsetTop, scrollTop: shell.scrollTop };
+		const abort = new AbortController();
+		const stop = () => {
+			anchor.current = null;
+			abort.abort();
+		};
+		for (const type of interruptEvents) {
+			window.addEventListener(type, stop, { capture: true, passive: true, signal: abort.signal });
+		}
+		return () => abort.abort();
+	}, [conversationReady, discussion]);
+	// A conversation fetch can still insert older ancestors above a nested reply.
+	const nested = Boolean(note?.reply?.replyId && !origin?.discussion);
+	useLayoutEffect(() => {
+		if (origin && pending?.origin === origin) {
 			pending = null;
 			if (origin.pane) timelineDetail = { history: historyKey(), origin };
 		}
