@@ -1,0 +1,408 @@
+packages/pakki/src/ui/Modal.tsx
+  da744f8f8636117f 6,8-9,13,38,60,63-67,114,137-138,144,154-155,162-163,170,178,182
+packages/pakki/src/ui/index.ts
+  da744f8f8636117f 9
+packages/pakki/src/App.tsx
+  10610c721e78af99 81,83-95,97
+  da744f8f8636117f 6,8,11-12,16,35-50,52-55,58,67-80,101-131,135,140-147,150,152-156
+packages/pakki/src/note/note-card.module.scss
+  da744f8f8636117f 354-357,359-367,374-378
+packages/pakki/src/motion/gestures.tsx
+  da744f8f8636117f 109,203
+packages/pakki/src/ui/ui.module.scss
+  da744f8f8636117f 67-70,128-131,139-142,149-152,160-163
+packages/pakki/src/ui/Select.tsx
+  da744f8f8636117f 8,65-70,72-73,110,115,192-202
+packages/pakki/src/note/NoteMediaGrid.tsx
+  da744f8f8636117f 158-159,171
+packages/pakki/src/shell/PakkiCommandPalette.tsx
+  da744f8f8636117f 10,15,36,38-42,49-55,147-153,161,163,167,172-174,190,221,242-246
+packages/pakki/src/shell/pakki-shell.module.scss
+  da744f8f8636117f 89,160,335
+packages/pakki/src/motion/presence.tsx
+  da744f8f8636117f 6,15,17-19,23,41,47,53,56,58
+packages/pakki/src/views/PageWithHeader.tsx
+  da744f8f8636117f 6,8,12,65-74,133,147
+packages/pakki/src/core/palette.ts
+  da744f8f8636117f 193,195,236,239-240,242,289,330,334,336
+packages/pakki/src/styles/pakki-surfaces.scss
+  da744f8f8636117f 112-113
+packages/pakki/test/pakki-qa-regressions.test.tsx
+  10610c721e78af99 17,19,27,180,442-477
+  da744f8f8636117f 1-16,18,20-26,28-179,181-441,478-480
+packages/pakki/src/modals/OverlayPortals.tsx
+  da744f8f8636117f 237-239,250,275
+  10610c721e78af99 116,122,137-140,187,230,236,371
+packages/pakki/src/core/router.ts
+  da744f8f8636117f 274,307-309,342,346-347,352,354,383,388,400-407,412
+  10610c721e78af99 302-306,348-351,353,355-357
+packages/pakki/src/views/page-header.module.scss
+  da744f8f8636117f 82-85,110-111,219-222
+packages/pakki/src/shell/pakki-discovery.module.scss
+  da744f8f8636117f 178-181,184-185,194,199-206
+packages/pakki/src/shell/pakki-components.module.scss
+  da744f8f8636117f 38,42-43,52-53,64-67,86,121,127-128,201-204,219,221,226-229,256-259
+packages/pakki/src/ui/focus-trap.ts
+  da744f8f8636117f 1-8,10-28,30,39-41,47-66,68-104
+  10610c721e78af99 29,31-38,42-46,67
+packages/pakki/src/shell/PakkiTimelineCustomizer.tsx
+  da744f8f8636117f 70,76,79
+packages/pakki/src/mfm/mention-group.module.scss
+  da744f8f8636117f 10,31-34,75
+packages/pakki/src/note/ThreadFold.tsx
+  da744f8f8636117f 353,357,362,374
+  10610c721e78af99 87,90,361,365-367
+packages/pakki/src/core/overlay.ts
+  da744f8f8636117f 229-230,232-236,245-262
+packages/pakki/src/shell/pakki-mobile.module.scss
+  da744f8f8636117f 11-12,110-113
+packages/pakki/src/shell/PakkiApp.tsx
+  10610c721e78af99 8,170,173-175
+  da744f8f8636117f 6-7,40,47-48,96-98,120-122,164,168-169,171-172,176-177,210,245-254
+packages/pakki/src/modals/modals.module.scss
+  da744f8f8636117f 257-258,277-279,290-296,301,314-320,325-326,329-332
+packages/pakki/src/views/NoteDetailView.tsx
+  da744f8f8636117f 177-183,311-317
+packages/pakki/src/shell/PakkiQuickComposer.tsx
+  da744f8f8636117f 140-147,251
+packages/pakki/src/modals/DrivePickerModal.tsx
+  10610c721e78af99 32,38,45,49,53-55,62
+  da744f8f8636117f 46-47
+packages/pakki/src/views/SettingsView.tsx
+  da744f8f8636117f 119
+packages/pakki/src/shell/PakkiTopBar.tsx
+  da744f8f8636117f 82,88,91,285-286
+packages/pakki/src/shell/PakkiSideDrawer.tsx
+  10610c721e78af99 66
+  da744f8f8636117f 13,63-65,67-68,179
+packages/pakki/src/motion/route-transition.tsx
+  da744f8f8636117f 40-50,55,69,83,97,103
+packages/pakki/src/modals/MediaLightbox.tsx
+  da744f8f8636117f 9,17,23,28,35-36,38-41,58-68,121,126-127,211-229,233,237-238,248,290,296-305,412
+  10610c721e78af99 79,95,99,207,241-245
+packages/pakki/src/styles/pakki-contrast.scss
+  da744f8f8636117f 38,40,59,100,103-104,106,128,170,190,232,236,238,259
+packages/pakki/src/views/ChatRoomView.tsx
+  da744f8f8636117f 172-177,180,183-198,201-209,216,276-282
+packages/pakki/src/views/settings/settings.module.scss
+  da744f8f8636117f 40
+packages/pakki/src/note/NoteActions.tsx
+  da744f8f8636117f 17,325-326,332-335,353-354,389-394,420-422,481-482,494-501
+packages/pakki/src/shell/PakkiNavRail.tsx
+  da744f8f8636117f 182-183
+packages/pakki/src/modals/ReactionPickerPopover.tsx
+  10610c721e78af99 26,31,55-58,223,245,291
+  da744f8f8636117f 63-66,130-131,155-156,246-248,260
+packages/pakki/src/modals/PostFormModal.tsx
+  da744f8f8636117f 46-47,51-59,80,84,155-169,330-332,334-344,346-348,496-497,499-500,502-509,511-518
+  10610c721e78af99 275,280,317,333,498,501,510
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "f5fab4144cd6992256e81c69c59300f7d0415844",
+  "prompts": {
+    "10610c721e78af99": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24150-d8d7-7fa1-9944-969812206854",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 138,
+      "total_deletions": 35,
+      "accepted_lines": 138,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/pakki/src/modals/OverlayPortals.tsx": {
+          "additions": 10,
+          "deletions": 3,
+          "accepted_lines": 10
+        },
+        "packages/pakki/src/modals/ReactionPickerPopover.tsx": {
+          "additions": 9,
+          "deletions": 3,
+          "accepted_lines": 9
+        },
+        "packages/pakki/src/shell/PakkiApp.tsx": {
+          "additions": 5,
+          "deletions": 2,
+          "accepted_lines": 5
+        },
+        "packages/pakki/src/modals/PostFormModal.tsx": {
+          "additions": 7,
+          "deletions": 8,
+          "accepted_lines": 7
+        },
+        "packages/pakki/src/shell/PakkiSideDrawer.tsx": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/note/ThreadFold.tsx": {
+          "additions": 6,
+          "deletions": 2,
+          "accepted_lines": 6
+        },
+        "packages/pakki/src/modals/MediaLightbox.tsx": {
+          "additions": 9,
+          "deletions": 4,
+          "accepted_lines": 9
+        },
+        "packages/pakki/src/App.tsx": {
+          "additions": 15,
+          "deletions": 1,
+          "accepted_lines": 15
+        },
+        "packages/pakki/src/core/router.ts": {
+          "additions": 13,
+          "deletions": 7,
+          "accepted_lines": 13
+        },
+        "packages/pakki/src/ui/focus-trap.ts": {
+          "additions": 15,
+          "deletions": 4,
+          "accepted_lines": 15
+        },
+        "packages/pakki/src/modals/DrivePickerModal.tsx": {
+          "additions": 8,
+          "deletions": 1,
+          "accepted_lines": 8
+        },
+        "packages/pakki/test/pakki-qa-regressions.test.tsx": {
+          "additions": 40,
+          "accepted_lines": 40
+        }
+      }
+    },
+    "da744f8f8636117f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2414c-f03a-7083-962c-43d3e0b0fce7",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1255,
+      "total_deletions": 337,
+      "accepted_lines": 1235,
+      "overriden_lines": 1,
+      "per_file_stats": {
+        "packages/pakki/src/styles/pakki-contrast.scss": {
+          "additions": 14,
+          "deletions": 14,
+          "accepted_lines": 14
+        },
+        "packages/pakki/src/core/overlay.ts": {
+          "additions": 25,
+          "deletions": 5,
+          "accepted_lines": 25
+        },
+        "packages/pakki/src/ui/Modal.tsx": {
+          "additions": 23,
+          "deletions": 77,
+          "accepted_lines": 23
+        },
+        "packages/pakki/src/shell/PakkiNavRail.tsx": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/motion/presence.tsx": {
+          "additions": 11,
+          "deletions": 8,
+          "accepted_lines": 11
+        },
+        "packages/pakki/test/pakki-qa-regressions.test.tsx": {
+          "additions": 440,
+          "accepted_lines": 440
+        },
+        "packages/pakki/src/core/palette.ts": {
+          "additions": 10,
+          "deletions": 10,
+          "accepted_lines": 10
+        },
+        "packages/pakki/src/views/ChatRoomView.tsx": {
+          "additions": 40,
+          "deletions": 15,
+          "accepted_lines": 40
+        },
+        "packages/pakki/src/shell/PakkiSideDrawer.tsx": {
+          "additions": 7,
+          "deletions": 1,
+          "accepted_lines": 7
+        },
+        "packages/pakki/src/shell/pakki-shell.module.scss": {
+          "additions": 3,
+          "deletions": 1,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/shell/PakkiTopBar.tsx": {
+          "additions": 5,
+          "deletions": 4,
+          "accepted_lines": 5
+        },
+        "packages/pakki/src/mfm/mention-group.module.scss": {
+          "additions": 6,
+          "deletions": 4,
+          "accepted_lines": 6
+        },
+        "packages/pakki/src/views/settings/settings.module.scss": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/motion/route-transition.tsx": {
+          "additions": 16,
+          "deletions": 1,
+          "accepted_lines": 16
+        },
+        "packages/pakki/src/motion/motion.module.scss": {
+          "deletions": 1
+        },
+        "packages/pakki/src/views/page-header.module.scss": {
+          "additions": 10,
+          "deletions": 6,
+          "accepted_lines": 10
+        },
+        "packages/pakki/src/views/NoteDetailView.tsx": {
+          "additions": 14,
+          "deletions": 2,
+          "accepted_lines": 14
+        },
+        "packages/pakki/src/App.tsx": {
+          "additions": 88,
+          "deletions": 27,
+          "accepted_lines": 87
+        },
+        "packages/pakki/src/shell/pakki-components.module.scss": {
+          "additions": 27,
+          "deletions": 18,
+          "accepted_lines": 27
+        },
+        "packages/pakki/src/modals/OverlayPortals.tsx": {
+          "additions": 5,
+          "deletions": 3,
+          "accepted_lines": 5
+        },
+        "packages/pakki/src/modals/MediaLightbox.tsx": {
+          "additions": 60,
+          "deletions": 20,
+          "accepted_lines": 59
+        },
+        "packages/pakki/src/shell/PakkiApp.tsx": {
+          "additions": 31,
+          "deletions": 16,
+          "accepted_lines": 29
+        },
+        "packages/pakki/src/views/SettingsView.tsx": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/note/note-card.module.scss": {
+          "additions": 18,
+          "deletions": 6,
+          "accepted_lines": 18
+        },
+        "packages/pakki/src/shell/PakkiCommandPalette.tsx": {
+          "additions": 36,
+          "deletions": 23,
+          "accepted_lines": 36
+        },
+        "packages/pakki/src/ui/Select.tsx": {
+          "additions": 23,
+          "deletions": 7,
+          "accepted_lines": 23
+        },
+        "packages/pakki/src/ui/focus-trap.ts": {
+          "additions": 93,
+          "accepted_lines": 88,
+          "overriden_lines": 1
+        },
+        "packages/pakki/src/shell/PakkiQuickComposer.tsx": {
+          "additions": 9,
+          "deletions": 3,
+          "accepted_lines": 9
+        },
+        "packages/pakki/src/modals/ReactionPickerPopover.tsx": {
+          "additions": 12,
+          "deletions": 2,
+          "accepted_lines": 12
+        },
+        "packages/pakki/src/modals/modals.module.scss": {
+          "additions": 26,
+          "deletions": 6,
+          "accepted_lines": 26
+        },
+        "packages/pakki/src/modals/DrivePickerModal.tsx": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/note/NoteActions.tsx": {
+          "additions": 28,
+          "deletions": 4,
+          "accepted_lines": 28
+        },
+        "packages/pakki/src/shell/PakkiTimelineCustomizer.tsx": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/modals/PostFormModal.tsx": {
+          "additions": 71,
+          "deletions": 17,
+          "accepted_lines": 65
+        },
+        "packages/pakki/src/motion/gestures.tsx": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/ui/ui.module.scss": {
+          "additions": 20,
+          "deletions": 10,
+          "accepted_lines": 20
+        },
+        "packages/pakki/src/views/PageWithHeader.tsx": {
+          "additions": 15,
+          "deletions": 2,
+          "accepted_lines": 15
+        },
+        "packages/pakki/src/ui/index.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/note/ThreadFold.tsx": {
+          "additions": 4,
+          "deletions": 2,
+          "accepted_lines": 4
+        },
+        "packages/pakki/src/note/NoteMediaGrid.tsx": {
+          "additions": 3,
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/styles/pakki-surfaces.scss": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/core/router.ts": {
+          "additions": 25,
+          "deletions": 8,
+          "accepted_lines": 20
+        },
+        "packages/pakki/src/shell/pakki-discovery.module.scss": {
+          "additions": 17,
+          "deletions": 3,
+          "accepted_lines": 17
+        },
+        "packages/pakki/src/shell/pakki-mobile.module.scss": {
+          "additions": 6,
+          "deletions": 2,
+          "accepted_lines": 6
+        }
+      }
+    }
+  }
+}
