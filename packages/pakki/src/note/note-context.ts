@@ -520,8 +520,10 @@ export function usePakkiHeightCollapse({
 		}
 
 		const scroller = getScrollContainer(el);
-		const scrollOffset = scroller && startTop < 16 ? fromHeight - targetHeight : 0;
-		let prevH = fromHeight;
+		const startScroll = scroller?.scrollTop ?? 0;
+		const header = scroller?.querySelector('[data-pakki-topbar]')?.getBoundingClientRect().bottom ?? 0;
+		const scrollOffset = Math.min(fromHeight - targetHeight, Math.max(0, header + 28 - startTop));
+		let expectedScroll: number | null = startScroll;
 
 		activeMotionRef.current = runPakkiTween({
 			durationMs: collapseDurationMs,
@@ -534,13 +536,15 @@ export function usePakkiHeightCollapse({
 					cancelImmediately();
 					return;
 				}
-				if (scrollOffset > 0 && scroller) {
-					const dH = prevH - nextH;
-					if (dH > 0) {
-						scroller.scrollTop = Math.max(0, scroller.scrollTop - dH);
+				if (scrollOffset > 0 && scroller && expectedScroll !== null) {
+					if (Math.abs(scroller.scrollTop - expectedScroll) > 1) {
+						expectedScroll = null;
+					} else {
+						const progress = (fromHeight - nextH) / (fromHeight - targetHeight);
+						expectedScroll = Math.max(0, startScroll - scrollOffset * progress);
+						scroller.scrollTop = expectedScroll;
 					}
 				}
-				prevH = nextH;
 				currentVisualHeightRef.current = nextH;
 				node.style.height = `${nextH.toFixed(1)}px`;
 			},
@@ -550,7 +554,7 @@ export function usePakkiHeightCollapse({
 				}
 			},
 		});
-	}, [cancelImmediately, collapseDurationMs, elRef, expandDurationMs, measureCollapsedHeight, useAnimation]);
+	}, [cancelImmediately, collapsed, collapseDurationMs, elRef, expandDurationMs, measureCollapsedHeight, useAnimation]);
 
 	const lastResetKeyRef = useRef(resetKey);
 	const initialCollapsedRef = useRef(initialCollapsed);

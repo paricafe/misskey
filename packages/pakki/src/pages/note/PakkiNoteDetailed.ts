@@ -20,6 +20,7 @@ import { PakkiAcct } from '../../mfm/PakkiAcct.js';
 import { PakkiMfm } from '../../mfm/PakkiMfm.js';
 import { PakkiTime } from '../../mfm/PakkiMfmLeafNodes.js';
 import { PakkiCwButton } from '../../note/PakkiCwButton.js';
+import { renderPakkiCwBody } from '../../note/PakkiNoteDisclosure.js';
 import { PakkiMediaList } from '../../note/PakkiMediaList.js';
 import { PakkiNoteActionDrawer } from '../../note/PakkiNoteActionDrawer.js';
 import { PakkiNoteFooter } from '../../note/PakkiNoteFooter.js';
@@ -606,7 +607,7 @@ function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread, isFloatingDrawerC
 				text: ctrl.appearNote.text, renote: ctrl.appearNote.renote, files: ctrl.appearNote.files, poll: ctrl.appearNote.poll,
 			}),
 		),
-		(ctrl.appearNote.cw == null || ctrl.showContent) && h('div', null,
+		renderPakkiCwBody(ctrl.appearNote.cw, ctrl.showContent, () => h('div', null,
 			ctrl.appearNote.isHidden && h('span', { style: { opacity: 0.5 } }, `(${pakkiI18n.ts.private})`),
 			ctrl.appearNote.replyId && !(ctrl.isPakkiUi && !ctrl.isRenote) && h('a', {
 				className: styles.noteReplyTarget, href: `/notes/${ctrl.appearNote.replyId}`,
@@ -652,7 +653,7 @@ function PakkiNoteDetailArticle({ ctrl, mock, hasParentThread, isFloatingDrawerC
 			ctrl.appearNote.renoteId && h('div', { className: styles.quote },
 				h(PakkiNoteSimple, { note: ctrl.appearNote.renote ?? null, mock, className: styles.quoteNote }),
 			),
-		),
+		)),
 		ctrl.appearNote.channel && !ctrl.noteCtx?.inChannelId && !ctrl.isPakkiUi && h('a', {
 			className: styles.channel, href: `/channels/${ctrl.appearNote.channel.id}`,
 			onClick: (ev: ReactMouseEvent<HTMLAnchorElement>) => ctrl.navigatePath(`/channels/${ctrl.appearNote.channel!.id}`, ev),

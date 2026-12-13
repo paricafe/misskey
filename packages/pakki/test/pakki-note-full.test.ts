@@ -753,6 +753,28 @@ describe('PakkiNote & PakkiNoteBody UI and interactions', () => {
 		expect(hardMutedEl.textContent).toBe('');
 	});
 
+	it('restores the compact renote and unmounts its CW body after folding', () => {
+		const inner = makeNote({ id: 'inner', text: 'Private body', cw: 'Read warning' });
+		const note = makeNote({ id: 'outer', text: null, files: [], renoteId: inner.id, renote: inner });
+		const el = mount(withProviders(createElement(PakkiNote, { note, mock: true }), {
+			noteCtx: { alwaysCollapseRenotes: true },
+		}));
+		const toggle = el.querySelector<HTMLButtonElement>('[data-pakki-renote-toggle]')!;
+		expect(toggle.getAttribute('aria-expanded')).toBe('false');
+		expect(el.querySelector('article')).toBeNull();
+		act(() => toggle.click());
+		expect(toggle.getAttribute('aria-expanded')).toBe('true');
+		expect(el.textContent).not.toContain('Private body');
+		const cw = el.querySelector<HTMLButtonElement>('[data-pakki-note-body] p button')!;
+		act(() => cw.click());
+		expect(el.textContent).toContain('Private body');
+		act(() => cw.click());
+		expect(el.textContent).not.toContain('Private body');
+		act(() => toggle.click());
+		expect(el.querySelector('article')).toBeNull();
+		expect(toggle.getAttribute('aria-expanded')).toBe('false');
+	});
+
 	it('triggers keyboard hotkeys for reply, quote, and long collapse toggle', () => {
 		const onReply = vi.fn();
 		const onQuote = vi.fn();

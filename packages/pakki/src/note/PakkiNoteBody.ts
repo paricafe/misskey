@@ -11,6 +11,7 @@ import { PakkiAvatar } from '../ui/PakkiAvatar.js';
 import { PakkiLoading } from '../ui/PakkiLoading.js';
 import { capturePakkiNote } from '../ui/pakki-note-motion.js';
 import { PakkiCwButton } from './PakkiCwButton.js';
+import { PakkiNoteDisclosure, renderPakkiCwBody } from './PakkiNoteDisclosure.js';
 import { PakkiMediaList } from './PakkiMediaList.js';
 import { PakkiNoteActionDrawer } from './PakkiNoteActionDrawer.js';
 import { PakkiNoteFooter } from './PakkiNoteFooter.js';
@@ -181,7 +182,7 @@ export function PakkiNoteBody({
 					style: { margin: '4px 0' },
 				}),
 			),
-			(ctrl.appearNote.cw == null || ctrl.showContent) && h('div', {
+			renderPakkiCwBody(ctrl.appearNote.cw, ctrl.showContent, () => h('div', {
 				ref: floating ? undefined : ctrl.longContentRef,
 				'data-pakki-long-note-wrap': 'true',
 				className: cx(ctrl.isLong && (ctrl.collapsed || ctrl.longCollapseAnimating) && styles.contentCollapsed),
@@ -288,7 +289,7 @@ export function PakkiNoteBody({
 					ctrl.setCollapsed(true);
 				},
 			}, h('span', { className: styles.showLessLabel }, pakkiI18n.ts.showLess)),
-			),
+			)),
 			ctrl.appearNote.channel && !ctrl.noteCtx?.inChannelId && !ctrl.isPakkiUi && h('a', {
 				className: styles.channel,
 				href: `/channels/${ctrl.appearNote.channel.id}`,
@@ -432,20 +433,29 @@ export function PakkiNoteBody({
 			renoteTimeRef: floating ? floatingFooterRefs.renoteTime : ctrl.renoteTimeRef,
 			onNavigatePath: ctrl.navigatePath,
 			onShowRenoteMenu: ctrl.handleShowRenoteMenu,
+			expanded: ctrl.canFoldRenote ? !ctrl.renoteCollapsed : undefined,
+			onToggle: () => {
+				ctrl.setRenoteCollapsed(!ctrl.renoteCollapsed);
+				ctrl.setInReplyToCollapsed(false);
+			},
 		}),
 		ctrl.isRenote && ctrl.rawNote.renote == null
 			? h('div', { className: styles.deleted }, pakkiI18n.ts.deletedNote)
-			: ctrl.renoteCollapsed
-				? h(PakkiNoteCollapsedRow, {
-					targetNote: ctrl.appearNote,
-					kind: 'renoteTarget',
-					mock,
-					noteCtx: ctrl.noteCtx,
-					onNavigatePath: ctrl.navigatePath,
-					onExpand: () => {
-						ctrl.setRenoteCollapsed(false);
-						ctrl.setInReplyToCollapsed(false);
-					},
+			: ctrl.canFoldRenote
+				? h(PakkiNoteDisclosure, {
+					open: !ctrl.renoteCollapsed,
+					body: () => renderArticleNode(floating),
+					summary: () => h(PakkiNoteCollapsedRow, {
+						targetNote: ctrl.appearNote,
+						kind: 'renoteTarget',
+						mock,
+						noteCtx: ctrl.noteCtx,
+						onNavigatePath: ctrl.navigatePath,
+						onExpand: () => {
+							ctrl.setRenoteCollapsed(false);
+							ctrl.setInReplyToCollapsed(false);
+						},
+					}),
 				})
 				: renderArticleNode(floating),
 		!floating && ctrl.drawerOpen && ctrl.drawerOriginEl && ctrl.drawerItems && h(PakkiNoteActionDrawer, {

@@ -121,6 +121,8 @@ export function PakkiNoteRenoteHeader({
 	renoteTimeRef,
 	onNavigatePath,
 	onShowRenoteMenu,
+	expanded,
+	onToggle,
 }: {
 	rawNote: Misskey.entities.Note;
 	isPakkiUi: boolean;
@@ -129,6 +131,8 @@ export function PakkiNoteRenoteHeader({
 	renoteTimeRef: RefObject<HTMLButtonElement | null>;
 	onNavigatePath: (path: string, ev?: ReactMouseEvent<HTMLElement>) => void;
 	onShowRenoteMenu: () => void;
+	expanded?: boolean;
+	onToggle?: () => void;
 }) {
 	const renoteUserUrl = getPakkiUserPagePath(rawNote.user);
 	const renoteUrl = notePage(rawNote);
@@ -170,6 +174,17 @@ export function PakkiNoteRenoteHeader({
 			),
 		),
 		h('div', { className: styles.renoteInfo },
+			expanded != null && h('button', {
+				type: 'button',
+				'data-pakki-renote-toggle': '',
+				'aria-label': expanded ? pakkiI18n.ts.showLess : pakkiI18n.ts.showMore,
+				'aria-expanded': expanded,
+				className: cx('_button', styles.renoteMenu, styles.foldToggle),
+				onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => {
+					ev.stopPropagation();
+					onToggle?.();
+				},
+			}, h('i', { className: 'ti ti-chevron-down', 'aria-hidden': true })),
 			h('button', {
 				ref: renoteTimeRef,
 				type: 'button',

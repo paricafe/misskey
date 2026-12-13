@@ -9,6 +9,7 @@ import { PakkiMfm } from '../mfm/PakkiMfm.js';
 import { cx, h } from '../shell/h.js';
 import { PakkiAvatar } from '../ui/PakkiAvatar.js';
 import { PakkiCwButton } from './PakkiCwButton.js';
+import { renderPakkiCwBody } from './PakkiNoteDisclosure.js';
 import { PakkiNoteHeader } from './PakkiNoteHeader.js';
 import { PakkiSubNoteContent } from './PakkiSubNoteContent.js';
 import { registerPakkiNoteSimpleRenderer, usePakkiNoteContext } from './note-context.js';
@@ -63,9 +64,9 @@ export function PakkiNoteSimple({
 						poll: note.poll,
 					}),
 				),
-				(note.cw == null || showContent) && h('div', null,
+				renderPakkiCwBody(note.cw, showContent, () => h('div', null,
 					h(PakkiSubNoteContent, { className: styles.simpleText, note }),
-				),
+				)),
 			),
 		),
 	);

@@ -146,7 +146,7 @@ export function usePakkiNoteController({
 	const [translating, setTranslating] = useState(false);
 	const [translation, setTranslation] = useState<Misskey.entities.NotesTranslateResponse | null>(null);
 	const [inReplyToCollapsed, setInReplyToCollapsed] = useState(() => Boolean(noteCtx?.collapseNotesRepliedTo));
-	const [renoteCollapsed, setRenoteCollapsed] = useState(() => Boolean(
+	const [canFoldRenote] = useState(() => Boolean(
 		noteCtx?.collapseEverything
 		|| (noteCtx?.alwaysCollapseRenotes && isRenote)
 		|| (noteCtx?.collapseRenotes && isRenote && (
@@ -154,6 +154,8 @@ export function usePakkiNoteController({
 			|| appearNote.myReaction != null
 		)),
 	));
+
+	const [renoteCollapsed, setRenoteCollapsed] = useState(canFoldRenote);
 
 	const computeSoftMute = useCallback((target: Misskey.entities.Note = baseAppearNote) => {
 		if (!me) return false as const;
@@ -1189,12 +1191,16 @@ export function usePakkiNoteController({
 		} else if (key === 'o') {
 			if (!renoteCollapsed) openGalleryRef.current?.();
 		} else if (key === 'v' || ev.key === 'Enter') {
+			if (ev.key === 'Enter' && target?.closest('button, a')) return;
 			if (renoteCollapsed) {
 				setRenoteCollapsed(false);
+				setInReplyToCollapsed(false);
 			} else if (appearNote.cw != null) {
 				setShowContent((v) => !v);
 			} else if (isLong) {
 				setCollapsed(!collapsed);
+			} else if (canFoldRenote) {
+				setRenoteCollapsed(true);
 			}
 		} else if (ev.key === 'Escape') {
 			rootElRef.current?.blur();
@@ -1205,7 +1211,7 @@ export function usePakkiNoteController({
 			ev.preventDefault();
 			focusNextPakkiNote(rootElRef.current);
 		}
-	}, [appearNote.cw, canPakkiRenote, collapsed, handleClip, handleQuote, handleReply, handleShowMenu, isLong, noteCtx?.showClipButtonInNoteFooter, openReactionPicker, renoteCollapsed, setCollapsed]);
+	}, [appearNote.cw, canFoldRenote, canPakkiRenote, collapsed, handleClip, handleQuote, handleReply, handleShowMenu, isLong, noteCtx?.showClipButtonInNoteFooter, openReactionPicker, renoteCollapsed, setCollapsed]);
 
 	const onStandaloneFoldLine = useCallback((payload: { connected: boolean; scale: number }) => {
 		const lineEl = standaloneRootLineRef.current;
@@ -1258,6 +1264,7 @@ export function usePakkiNoteController({
 		setTranslation,
 		inReplyToCollapsed,
 		setInReplyToCollapsed,
+		canFoldRenote,
 		renoteCollapsed,
 		setRenoteCollapsed,
 		hardMuted,

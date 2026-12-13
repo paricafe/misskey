@@ -114,7 +114,8 @@
 	white-space: pre;
 	color: var(--MI_THEME-renote);
 
-	& + .article {
+	& + .article,
+	& + [data-pakki-disclosure] > div > .article {
 		padding-top: 8px;
 	}
 
@@ -155,6 +156,20 @@
 	min-height: 24px;
 	margin-right: 4px;
 	color: inherit;
+}
+
+.foldToggle {
+	min-height: 32px;
+	min-width: 32px;
+
+	> i {
+		display: inline-block;
+		transition: rotate 260ms var(--pakki-ease-out);
+	}
+
+	&[aria-expanded='true'] > i {
+		rotate: 180deg;
+	}
 }
 
 .collapsedRenoteTarget,
