@@ -57,23 +57,64 @@
 	background: var(--pakki-cta-bg);
 	color: var(--pakki-cta-fg);
 	box-shadow: var(--pakki-shadow-floating);
-	padding: 8px 18px;
+	padding: 0 15px;
+	height: 36px;
+	box-sizing: border-box;
+	overflow: clip;
 	font: inherit;
 	font-size: 0.9em;
 	font-weight: 700;
 	cursor: pointer;
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
+	white-space: nowrap;
 	-webkit-tap-highlight-color: transparent;
 	transition: background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
 
+	&[aria-busy='true'] {
+		cursor: wait;
+		padding: 0 8px;
+		opacity: 1;
+	}
+
+	.newIcon {
+		display: grid;
+		place-items: center;
+		flex: 0 0 20px;
+		font-size: 16px;
+
+		> svg {
+			color: inherit;
+		}
+	}
+
+	.newLabel {
+		display: grid;
+		grid-template-columns: 1fr;
+
+		> span {
+			overflow: clip;
+			min-width: 0;
+			text-indent: 5px;
+		}
+	}
+
+	&[aria-busy='true'] .newLabel {
+		grid-template-columns: 0fr;
+		opacity: 0;
+	}
+
 	@media (prefers-reduced-motion: no-preference) {
 		animation: newNotesIn 220ms var(--pakki-ease-out);
+		transition: padding 320ms var(--pakki-ease-out), background-color 140ms var(--pakki-ease-out), transform 110ms var(--pakki-ease-press);
+
+		.newLabel {
+			transition: grid-template-columns 320ms var(--pakki-ease-out), opacity 180ms ease-out 80ms;
+		}
 	}
 
 	@media (hover: hover) and (pointer: fine) {
-		&:hover {
+		&:hover:not(:disabled) {
 			background: var(--pakki-cta-hover);
 		}
 	}

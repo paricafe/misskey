@@ -8,7 +8,6 @@ import * as Misskey from 'misskey-js';
 import { connectPakkiChannel, pakkiApi } from '../../core/api-client.js';
 import { getPakkiNote, ingestPakkiNotes, visiblePakkiNote } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
-import { shouldAnimatePakki } from '../../core/pakki-motion.js';
 import { pakkiI18n } from '../../core/runtime.js';
 import { PakkiNoteProvider, usePakkiNoteContext } from '../../note/note-context.js';
 import { PakkiPopupMenu } from '../../overlays/PakkiPopupMenu.js';
@@ -21,7 +20,7 @@ import { PakkiNotesTimeline } from '../shared/PakkiNotesTimeline.js';
 import { decodePathSegment, usePakkiPageMetadata } from '../shared/route-url.js';
 import { usePakkiPaginator } from '../shared/use-pakki-paginator.js';
 import { PakkiTabDeck } from '../../ui/PakkiTabDeck.js';
-import { getPakkiScrollContainer, scrollPakkiToTop } from '../../ui/shared-gesture-state.js';
+import { PakkiTimelineQueue, usePakkiTimelineRecovery } from '../shared/PakkiTimelineQueue.js';
 import styles from './pakki-timeline.module.scss';
 import type { PakkiTabPaneState } from '../../ui/PakkiTabDeck.js';
 import type { PakkiTab } from '../../ui/PakkiTabs.js';
@@ -342,11 +341,6 @@ function isMissingSourceError(err: unknown): boolean {
 	return false;
 }
 
-function isTimelineAtTop(scroller: HTMLElement | null): boolean {
-	// Releasing as soon as the feed becomes visible can trigger native scroll anchoring mid-scroll.
-	return (scroller?.scrollTop ?? window.scrollY) <= 0;
-}
-
 function resolvePollingIntervalMs(level: number | undefined): number {
 	if (level === 1) return Math.round(MIN_POLLING_INTERVAL_MS * 1.5 * 1.5);
 	if (level === 2) return Math.round(MIN_POLLING_INTERVAL_MS * 1.5);
@@ -652,44 +646,10 @@ function TimelinePane({
 	}, [feed.key, onReady, paginator.fetching]);
 
 	const timelineContainerRef = useRef<HTMLDivElement | null>(null);
-	const scrollContainerRef = useRef<HTMLElement | null>(null);
-	const isPausedRef = useRef<boolean>(typeof window !== 'undefined' && window.document?.visibilityState === 'hidden');
 	const [postedId, setPostedId] = useState<string>();
-
-	const resolveActiveScrollContainer = useCallback((): HTMLElement | null => {
-		const el = timelineContainerRef.current;
-		if (!el) return scrollContainerRef.current;
-		const found = getPakkiScrollContainer(el);
-		scrollContainerRef.current = found;
-		return found;
-	}, []);
-
-	useEffect(() => {
-		if (!active) return;
-		isPausedRef.current = window.document.visibilityState === 'hidden';
-		const scrollTarget = resolveActiveScrollContainer() ?? (typeof window !== 'undefined' ? window : null);
-		const maybeRelease = () => {
-			if (!isPausedRef.current && paginatorRef.current.aheadQueueCount > 0 && isTimelineAtTop(resolveActiveScrollContainer())) {
-				paginatorRef.current.releaseQueue();
-			}
-		};
-		const onVisibilityChange = () => {
-			const hidden = window.document.visibilityState === 'hidden';
-			isPausedRef.current = hidden;
-			if (!hidden) maybeRelease();
-		};
-		if (!isPausedRef.current && !returning.current) maybeRelease();
-		scrollTarget?.addEventListener('scroll', maybeRelease, { passive: true });
-		if (typeof window !== 'undefined' && window.document) {
-			window.document.addEventListener('visibilitychange', onVisibilityChange);
-		}
-		return () => {
-			scrollTarget?.removeEventListener('scroll', maybeRelease);
-			if (typeof window !== 'undefined' && window.document) {
-				window.document.removeEventListener('visibilitychange', onVisibilityChange);
-			}
-		};
-	}, [active, resolveActiveScrollContainer]);
+	const { paused, atTop, recover, syncing, show } = usePakkiTimelineRecovery(
+		timelineContainerRef, paginatorRef, active && feed.enabled, realtimeMode, reloadKey, !!snapshot?.animation,
+	);
 
 	const catchUp = useCallback((keepPosition = false) => {
 		const cur = paginatorRef.current;
@@ -698,11 +658,11 @@ function TimelinePane({
 		} else if (!cur.fetching) {
 			void cur.fetchNewer({
 				catchUp: true,
-				toQueue: () => keepPosition || !liveRef.current.active || !isTimelineAtTop(resolveActiveScrollContainer()) || isPausedRef.current,
+				toQueue: () => keepPosition || !liveRef.current.active || !atTop() || paused(),
 				trim: true,
 			});
 		}
-	}, [resolveActiveScrollContainer]);
+	}, [atTop, paused]);
 
 	useEffect(() => {
 		if (!active || !feed.enabled) return;
@@ -715,7 +675,7 @@ function TimelinePane({
 		if (!realtimeMode) {
 			const timerId = window.setInterval(() => {
 				void paginatorRef.current.fetchNewer({
-					toQueue: () => !liveRef.current.active || !isTimelineAtTop(resolveActiveScrollContainer()) || isPausedRef.current,
+					toQueue: () => !liveRef.current.active || !atTop() || paused(),
 					trim: true,
 				});
 			}, resolvePollingIntervalMs(snapshot?.pollingInterval));
@@ -734,7 +694,7 @@ function TimelinePane({
 			const cur = paginatorRef.current;
 			if (cur.items.some((x) => x.id === note.id) || cur.aheadQueueItems.some((x) => x.id === note.id)) return;
 			ingestPakkiNotes([note]);
-			if (isTimelineAtTop(resolveActiveScrollContainer()) && !isPausedRef.current && !cur.aheadQueueCount) {
+			if (atTop() && !paused() && !cur.aheadQueueCount) {
 				cur.prepend(note);
 			} else {
 				cur.enqueue(note);
@@ -747,7 +707,7 @@ function TimelinePane({
 			connection.off('note', onStreamNote);
 			connection.dispose();
 		};
-	}, [active, channelParamsKey, feed.channel, feed.enabled, realtimeMode, resolveActiveScrollContainer, snapshot?.pollingInterval]);
+	}, [active, channelParamsKey, feed.channel, feed.enabled, realtimeMode, atTop, paused, snapshot?.pollingInterval]);
 
 	const subscribeGlobalEvent = bridge?.actions.subscribeGlobalEvent;
 	useEffect(() => {
@@ -761,7 +721,7 @@ function TimelinePane({
 				const cur = paginatorRef.current;
 				if (cur.aheadQueueItems.some((x) => x.id === note.id)) return;
 				const alreadyVisible = cur.items.some((x) => x.id === note.id);
-				const showNow = liveRef.current.active && !isPausedRef.current && !cur.aheadQueueCount && isTimelineAtTop(resolveActiveScrollContainer());
+				const showNow = liveRef.current.active && !paused() && !cur.aheadQueueCount && atTop();
 				if (showNow && note.userId === myId && (!alreadyVisible || cur.items[0]?.id === note.id)) {
 					setPostedId(note.id);
 				}
@@ -779,7 +739,7 @@ function TimelinePane({
 			subscribeGlobalEvent('reloadTimeline', (reason) => {
 				if (!liveRef.current.active) return;
 				if (reason === 'reconnect') {
-					if (liveRef.current.feed.enabled) catchUp();
+					if (liveRef.current.feed.enabled) recover();
 					return;
 				}
 				setFailedSourceKeys((prev) => (prev.size > 0 ? new Set() : prev));
@@ -795,14 +755,7 @@ function TimelinePane({
 		return () => {
 			for (const unsub of unsubs) unsub();
 		};
-	}, [catchUp, resolveActiveScrollContainer, setFailedSourceKeys, subscribeGlobalEvent]);
-
-	const handleReleaseQueue = useCallback(() => {
-		const root = timelineContainerRef.current;
-		if (!root) return;
-		scrollPakkiToTop(root, { behavior: snapshot?.animation && shouldAnimatePakki() ? 'smooth' : 'instant' });
-		if (isTimelineAtTop(resolveActiveScrollContainer())) paginatorRef.current.releaseQueue();
-	}, [resolveActiveScrollContainer, snapshot?.animation]);
+	}, [recover, atTop, paused, setFailedSourceKeys, subscribeGlobalEvent]);
 
 	const timelineNoteCtx = useMemo<PakkiNoteContextValue>(() => ({
 		...parentNoteCtx,
@@ -822,14 +775,9 @@ function TimelinePane({
 	!feed.enabled
 		? h(PakkiResult, { type: 'empty', emptyIcon: 'notes', text: pakkiI18n.ts.noNotes })
 		: h('div', { className: styles.feedContainer },
-			visible && !paginator.fetching && !paginator.error && paginator.aheadQueueCount > 0 && h('div', {
-				className: cx(styles.newWrap, isManagedTimeline && styles.newWrapManaged),
-				'data-pakki-timeline-queue': 'true',
-			},
-			h('button', { type: 'button', className: cx('_button', styles.newButton), onClick: handleReleaseQueue },
-				h('i', { className: 'ti ti-circle-arrow-up', 'aria-hidden': true }),
-				h('span', null, `${pakkiI18n.ts.newNote} (${paginator.aheadQueueCount})`),
-			)),
+			visible && !paginator.fetching && !paginator.error && h(PakkiTimelineQueue, {
+				count: paginator.aheadQueueCount, syncing, show, managed: isManagedTimeline,
+			}),
 			h(PakkiNoteProvider, { value: timelineNoteCtx },
 				h(PakkiNotesTimeline, {
 					key: `${feed.key}|${feed.filter.withSensitive ? 1 : 0}`,

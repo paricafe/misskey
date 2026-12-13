@@ -147,6 +147,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 	const fetchingRef = useRef<boolean>(fetching);
 	const fetchingOlderRef = useRef<boolean>(fetchingOlder);
 	const fetchingNewerRef = useRef<boolean>(fetchingNewer);
+	const queueDuringRecovery = useRef(false);
 	const canFetchOlderRef = useRef<boolean>(canFetchOlder);
 	const canFetchNewerRef = useRef<boolean>(canFetchNewer);
 	const orderRef = useRef<'newest' | 'oldest'>(order);
@@ -308,6 +309,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setItemsSync([]);
 		setQueueSync([]);
 		fetchNewerPromiseRef.current = null;
+		queueDuringRecovery.current = false;
 		retryCursor.current = null;
 		setFetchingOlderSync(false);
 		setFetchingNewerSync(false);
@@ -447,6 +449,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 
 	const fetchNewer = useCallback((options: PakkiPaginatorFetchNewerOptions = {}): Promise<void> => {
 		if (fetchingRef.current) return Promise.resolve();
+		if (options.catchUp && options.toQueue === true) queueDuringRecovery.current = true;
 		if (fetchNewerPromiseRef.current != null) return fetchNewerPromiseRef.current;
 
 		const generation = requestGenerationRef.current;
@@ -495,7 +498,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 				? getNewItems(apiRes, [...itemsRef.current, ...aheadQueueRef.current])
 				: apiRes);
 			const toQueue = typeof options.toQueue === 'function' ? options.toQueue() : options.toQueue;
-			if (toQueue || (catchUp && aheadQueueRef.current.length > 0)) {
+			if (queueDuringRecovery.current || toQueue || (catchUp && aheadQueueRef.current.length > 0)) {
 				enqueueItems([...processed].reverse(), catchUp);
 			} else if (orderRef.current === 'oldest') {
 				pushItems(processed);
@@ -514,6 +517,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		const task = fetchPages().finally(() => {
 			if (generation !== requestGenerationRef.current) return;
 			fetchNewerPromiseRef.current = null;
+			queueDuringRecovery.current = false;
 			setFetchingNewerSync(false);
 		});
 

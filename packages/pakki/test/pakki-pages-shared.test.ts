@@ -1371,6 +1371,43 @@ describe('PakkiNotesTimeline', () => {
 		expect(init).toHaveBeenCalledOnce();
 	});
 
+	it.each(['home', 'channel'] as const)('holds the %s head across foreground catch-up, socket races and incidental scrolls', async (src) => {
+		const channel = makeChannelStub();
+		const gap = Promise.withResolvers<Misskey.entities.Note[]>();
+		const request = vi.fn(async (_ep: string, params: Record<string, unknown>) => (
+			params.sinceId ? gap.promise : [makeNote({ id: '0100' })]
+		));
+		setPakkiApiRuntime({
+			request: request as PakkiApiRuntime['request'],
+			requestGet: vi.fn(async () => []) as PakkiApiRuntime['requestGet'],
+			connectChannel: () => channel.connection,
+			subscribeNote: () => () => {},
+		});
+		const { bridge, emitGlobalEvent } = makeTestBridge({ timelineTabs: [{ key: 'home', label: 'Home', icon: 'ti ti-home' }] });
+		const timeline = src === 'home' ? createElement(PakkiTimelinePage)
+			: createElement(PakkiStreamingNotesTimeline, { src, channelId: 'ch1' });
+		const container = mount(withProviders(createElement('div', { style: { overflowY: 'auto' } }, timeline), { bridge }));
+		await flushMicrotasks();
+		const original = container.querySelector('[data-virtual-item="0100"]');
+		act(() => {
+			window.document.dispatchEvent(new Event('visibilitychange'));
+			emitGlobalEvent('reloadTimeline', 'reconnect');
+		});
+		const pill = container.querySelector<HTMLButtonElement>('[data-pakki-timeline-queue] button')!;
+		expect(pill.getAttribute('aria-busy')).toBe('true');
+		const live = makeNote({ id: '0102', text: 'Concurrent post' });
+		act(() => channel.emit('note', live));
+		await act(async () => gap.resolve([makeNote({ id: '0101' }), live]));
+		act(() => { container.firstElementChild!.dispatchEvent(new Event('scroll')); });
+		expect(request).toHaveBeenCalledTimes(2);
+		expect(container.querySelector('[data-virtual-item]')).toBe(original);
+		expect(container.textContent).not.toContain('Concurrent post');
+		expect(pill.textContent).toContain('New notes (2)');
+		act(() => pill.click());
+		expect(container.querySelector('[data-virtual-item]')?.getAttribute('data-virtual-item')).toBe('0102');
+		expect(container.querySelector('[data-pakki-timeline-queue]')).toBeNull();
+	});
+
 	it.each(['home', 'channel'] as const)('keeps %s visible if the reader scrolls during reconnect and still honors manual reload', async (src) => {
 		const initial = makeNote({ id: '0100', text: 'Original post' });
 		const gap = Promise.withResolvers<Misskey.entities.Note[]>();

@@ -275,8 +275,23 @@ const streamStatusListeners = new Set<() => void>();
 function clearOnlineListener(): void {
 	if (onlineListener && typeof window !== 'undefined') {
 		window.removeEventListener('online', onlineListener);
+		window.document.removeEventListener('visibilitychange', retryOnResume);
 	}
 	onlineListener = null;
+}
+
+function retryOnResume(): void {
+	if (!window.document.hidden && window.navigator.onLine) onlineListener?.();
+}
+
+export function isStreamReconnecting(): boolean {
+	return wasDisconnected;
+}
+
+function setReconnecting(next: boolean): void {
+	if (wasDisconnected === next) return;
+	wasDisconnected = next;
+	for (const fn of [...streamStatusListeners]) fn();
 }
 
 function setStreamDisconnected(next: boolean): void {
@@ -380,7 +395,7 @@ export function ensureStreamConnected(): void {
 	socket.onopen = () => {
 		if (ws !== socket) return;
 		const isReconnect = wasDisconnected;
-		wasDisconnected = false;
+		setReconnecting(false);
 		reconnectAttempt = 0;
 		hasConnectedOnce = true;
 		setStreamDisconnected(false);
@@ -452,7 +467,7 @@ export function ensureStreamConnected(): void {
 		}
 		if (channelsById.size > 0 || subscribedNotes.size > 0) {
 			if (hasConnectedOnce) {
-				wasDisconnected = true;
+				setReconnecting(true);
 			}
 			if (reconnectTimer == null) {
 				const delayMs = computeStreamReconnectDelayMs(reconnectAttempt);
@@ -471,6 +486,7 @@ export function ensureStreamConnected(): void {
 					ensureStreamConnected();
 				};
 				window.addEventListener('online', onlineListener);
+				window.document.addEventListener('visibilitychange', retryOnResume);
 			}
 		}
 	};
@@ -578,7 +594,7 @@ export function disposeStream(): void {
 	unsubscribeStreamSession = null;
 	disposeMainBindings = null;
 	hasConnectedOnce = false;
-	wasDisconnected = false;
+	setReconnecting(false);
 	reconnectAttempt = 0;
 	clearOnlineListener();
 	setStreamDisconnected(false);
