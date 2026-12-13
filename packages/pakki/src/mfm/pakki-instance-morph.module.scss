@@ -40,7 +40,6 @@
 	--inst-hero-bg: rgba(17, 17, 19, 0.05);
 	--inst-hover-bg: rgba(17, 17, 19, 0.06);
 	--inst-hover-bg-strong: rgba(17, 17, 19, 0.11);
-	--inst-specular: rgba(255, 255, 255, 0.55);
 	--morph-surface: 0;
 	--morph-inset: 10px;
 	--morph-inner-radius: calc(var(--pakki-radius-lg, 20px) - var(--morph-inset));
@@ -141,7 +140,7 @@
 	corner-shape: inherit;
 	background: transparent;
 	border: 1px solid var(--inst-border);
-	box-shadow: inset 0 0.5px 0 var(--inst-specular), 0 14px 36px rgb(15 23 42 / calc(0.16 * var(--morph-surface, 0)));
+	box-shadow: 0 14px 36px rgb(15 23 42 / calc(0.16 * var(--morph-surface, 0)));
 	pointer-events: none;
 	transform-origin: 0 0;
 }
@@ -352,10 +351,9 @@
 		--inst-hero-bg: rgba(255, 255, 255, 0.07);
 		--inst-hover-bg: rgba(255, 255, 255, 0.08);
 		--inst-hover-bg-strong: rgba(255, 255, 255, 0.14);
-		--inst-specular: rgba(255, 255, 255, 0.12);
 	}
 
 	.surfaceBorder {
-		box-shadow: inset 0 0.5px 0 var(--inst-specular), 0 16px 40px rgb(0 0 0 / calc(0.42 * var(--morph-surface, 0)));
+		box-shadow: 0 16px 40px rgb(0 0 0 / calc(0.42 * var(--morph-surface, 0)));
 	}
 }

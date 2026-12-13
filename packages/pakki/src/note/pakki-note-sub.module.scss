@@ -84,6 +84,16 @@
 		font-size: 0.94em;
 	}
 
+	.simpleMain,
+	.subMain:not(.connected) > .subBody {
+		margin-inline-start: var(--pakki-note-inset);
+	}
+
+	:global([data-pakki-thread-card]) .subMain:not(.connected) > .subBody {
+		grid-column: 2;
+		margin-inline-start: 0;
+	}
+
 	.simpleAvatar {
 		width: 36px;
 		height: 36px;

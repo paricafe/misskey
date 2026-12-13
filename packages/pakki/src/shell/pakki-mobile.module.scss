@@ -20,26 +20,12 @@
 	background: color-mix(in srgb, var(--pakki-dock-glass, var(--pakki-glass)) 86%, transparent);
 	-webkit-backdrop-filter: saturate(165%) blur(15px);
 	backdrop-filter: saturate(165%) blur(15px);
-	box-shadow: var(--pakki-shadow-floating), inset 0 1px 3px rgb(255 255 255 / 12%), inset 0 -1px 3px rgb(0 0 12 / 7%);
+	box-shadow: var(--pakki-shadow-floating-outer, var(--pakki-shadow-floating));
 	box-sizing: border-box;
 	touch-action: none;
 	user-select: none;
 	-webkit-user-select: none;
 	-webkit-touch-callout: none;
-
-	&::before {
-		content: '';
-		position: absolute;
-		inset: 0;
-		padding: 1px;
-		border-radius: inherit;
-		pointer-events: none;
-		background: linear-gradient(155deg, rgb(255 255 255 / 72%), rgb(255 255 255 / 9%) 32%, transparent 55%, rgb(255 255 255 / 38%) 91%, transparent);
-		-webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-		-webkit-mask-composite: xor;
-		mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-		mask-composite: exclude;
-	}
 }
 
 .mobileDockIndicator {
@@ -61,10 +47,7 @@
 	border-radius: 999px;
 	corner-shape: round;
 	background: color-mix(in srgb, var(--pakki-surface-nested) 74%, transparent);
-	box-shadow:
-		var(--pakki-shadow-segment),
-		inset 0 1px 0 rgb(255 255 255 / 30%),
-		inset 0 -1px 1px rgb(255 255 255 / 12%);
+	box-shadow: var(--pakki-shadow-segment-outer, var(--pakki-shadow-segment));
 	transition: transform-origin var(--dock-slide);
 }
 

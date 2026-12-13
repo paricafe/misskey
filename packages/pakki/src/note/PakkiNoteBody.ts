@@ -117,7 +117,7 @@ export function PakkiNoteBody({
 		className: cx(
 			styles.article,
 			embeddedInThread && styles.embeddedArticle,
-			embeddedInThread && threadContinue && styles.connected,
+			(embeddedInThread || ctrl.isPakkiThreadMode) && styles.connected,
 			ctrl.isPakkiThreadMode && styles.articleInThread,
 		),
 		onContextMenu: floating ? undefined : ctrl.handleContextMenu,

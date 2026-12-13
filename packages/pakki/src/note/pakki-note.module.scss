@@ -570,6 +570,10 @@
 		padding: 22px 22px 19px;
 	}
 
+	.article:not(.connected) > .main {
+		margin-inline-start: var(--pakki-note-inset);
+	}
+
 	.embeddedArticle {
 		padding: 4px var(--pakki-thread-edge-px, 22px) 19px var(--pakki-thread-px, 22px);
 	}
