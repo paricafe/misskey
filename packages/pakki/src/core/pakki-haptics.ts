@@ -22,66 +22,53 @@ export function supportsPakkiSwitchHaptics(): boolean {
 		&& window.matchMedia('(pointer: coarse)').matches;
 }
 
-// A lifted note becomes inert. Capture only an already-confirmed hold outside
-// that subtree and let the browser activate the switch with the release click.
-function armHoldSwitch({ pointerId }: PointerEvent): (() => void) | null {
-	const input = window.document.createElement('input');
-	if (!input.setPointerCapture) return null;
-	input.type = 'checkbox';
-	input.setAttribute('switch', '');
-	input.tabIndex = -1;
-	input.setAttribute('aria-hidden', 'true');
-	input.style.cssText = 'position:fixed;z-index:2147483647;opacity:0;pointer-events:none;width:32px;height:32px;margin:0;transform:translate(-50%,-50%)';
-	window.document.body.append(input);
-	try {
-		input.setPointerCapture(pointerId);
-	} catch (error) {
-		input.remove();
-		if (!(error instanceof DOMException && error.name === 'NotFoundError')) console.warn('[Pakki] Cannot capture hold', error);
-		return null;
-	}
+export function isPakkiHoldControl(target: EventTarget | null): target is HTMLInputElement {
+	return target instanceof HTMLInputElement && target.hasAttribute('data-pakki-hold-control');
+}
 
+// iOS routes touchend to the original touch target. Enable the switch only
+// after the hold succeeds, so taps and cancelled scrolls never toggle it.
+function armHoldSwitch({ target, pointerId }: PointerEvent): (() => void) | null {
+	if (!isPakkiHoldControl(target) || !target.isConnected) return null;
 	const controller = new AbortController();
 	const options = { capture: true, signal: controller.signal };
-	let released = false;
-	let frame = 0;
-	let timeout = 0;
+	let timer = 0;
+	const disarm = () => {
+		target.removeAttribute('switch');
+		target.checked = false;
+	};
 	const stop = () => {
 		controller.abort();
-		window.cancelAnimationFrame(frame);
-		window.clearTimeout(timeout);
-		input.remove();
+		window.clearTimeout(timer);
+		disarm();
 	};
-	const end = (ev: PointerEvent) => {
-		if (ev.pointerId !== pointerId) return;
-		if (ev.type === 'pointercancel') return stop();
-		released = true;
-		// Touch browsers can hit-test the compatibility click again after capture ends.
-		input.style.left = ev.clientX + 'px';
-		input.style.top = ev.clientY + 'px';
-		input.style.pointerEvents = 'auto';
-		frame = window.requestAnimationFrame(() => { input.style.pointerEvents = 'none'; });
-		timeout = window.setTimeout(stop, 400);
+	const release = (ev: Event) => {
+		if (ev instanceof PointerEvent ? ev.pointerId !== pointerId : ev.target !== target) return;
+		// Keep the menu's residual click blocker from cancelling the switch.
 		ev.stopImmediatePropagation();
+		if (!timer) timer = window.setTimeout(stop, 400);
 	};
-	const isolateRelease = (ev: Event) => {
-		if (!released && ev.type !== 'touchend') return;
-		// Keep the note's residual click blocker from cancelling native activation.
-		if (ev.type === 'click' && ev.target !== input) {
-			if (ev instanceof MouseEvent && ev.detail === 0) return;
+	const isolateClick = (ev: MouseEvent) => {
+		if (!timer) return;
+		if (ev.type !== 'click' || ev.target !== target) {
+			if (ev.detail === 0) return;
 			ev.preventDefault();
 		}
 		ev.stopImmediatePropagation();
 	};
-	window.addEventListener('pointerup', end, options);
-	window.addEventListener('pointercancel', end, options);
+	target.setAttribute('switch', '');
+	window.addEventListener('pointerup', release, options);
+	window.addEventListener('pointercancel', ev => {
+		if (ev.pointerId === pointerId) stop();
+	}, options);
 	window.addEventListener('pointerdown', stop, options);
 	window.addEventListener('blur', stop, { signal: controller.signal });
-	window.addEventListener('touchend', isolateRelease, options);
-	window.addEventListener('mouseup', isolateRelease, options);
-	window.addEventListener('click', isolateRelease, options);
-	input.addEventListener('mousedown', ev => ev.preventDefault());
-	input.addEventListener('change', stop, { once: true });
+	// WebKit handles touchcancel through the same switch path as touchend.
+	window.addEventListener('touchcancel', stop, options);
+	window.addEventListener('touchend', release, options);
+	window.addEventListener('mousedown', isolateClick, options);
+	window.addEventListener('click', isolateClick, options);
+	target.addEventListener('change', disarm, { signal: controller.signal });
 	return stop;
 }
 

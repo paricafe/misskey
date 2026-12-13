@@ -116,12 +116,23 @@ export function PakkiNoteBody({
 		'data-pakki-drawer-live-root': floating && embeddedInThread ? 'true' : undefined,
 		className: cx(
 			styles.article,
+			!floating && ctrl.nativeHold && styles.hasHoldControl,
 			embeddedInThread && styles.embeddedArticle,
 			(embeddedInThread || ctrl.isPakkiThreadMode) && styles.connected,
 			ctrl.isPakkiThreadMode && styles.articleInThread,
 		),
 		onContextMenu: floating ? undefined : ctrl.handleContextMenu,
 	},
+	!floating && ctrl.nativeHold && h('input', {
+		type: 'checkbox',
+		'data-pakki-hold-control': '',
+		'aria-hidden': true,
+		tabIndex: -1,
+		autoComplete: 'off',
+		className: styles.holdControl,
+		onMouseDown: ev => ev.preventDefault(),
+		onClick: ev => ev.preventDefault(),
+	}),
 	ctrl.appearNote.channel && h('div', {
 		className: styles.colorBar,
 		style: { background: ctrl.appearNote.channel.color },

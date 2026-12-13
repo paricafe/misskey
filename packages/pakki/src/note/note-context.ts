@@ -83,6 +83,7 @@ export type PakkiNoteContextValue = {
 	showMediaListByGridInWideArea?: boolean;
 	collapseFiles?: boolean;
 	noteClickToOpen?: boolean;
+	enableHapticFeedback?: boolean;
 	showDetailTimeWhenHover?: boolean;
 	showReactions?: boolean;
 	disableReactionsViewer?: boolean;

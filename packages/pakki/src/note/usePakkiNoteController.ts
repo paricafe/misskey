@@ -9,9 +9,8 @@ import { notePage } from '@@/js/note.js';
 import { pakkiApi, subscribePakkiNote } from '../core/api-client.js';
 import { markPakkiNoteDeleted, patchPakkiNote } from '../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
-import { isPakkiTouchClick, triggerPakkiHold } from '../core/pakki-haptics.js';
+import { isPakkiTouchClick, supportsPakkiSwitchHaptics, triggerPakkiHold } from '../core/pakki-haptics.js';
 import { pakkiI18n } from '../core/runtime.js';
-import { useOptionalPakkiSettingsBridge } from '../core/settings-context.js';
 import { parseMfmCached } from '../mfm/mfm-context.js';
 import { pakkiAlert, pakkiConfirm, pakkiPopupMenu, pakkiToast } from '../overlays/PakkiOverlayHost.js';
 import {
@@ -96,11 +95,13 @@ export function usePakkiNoteController({
 	onRemoveReaction,
 }: UsePakkiNoteControllerParams) {
 	const bridge = useOptionalPakkiBridge();
-	const settings = useOptionalPakkiSettingsBridge();
 	const snapshot = useOptionalPakkiSnapshot();
 	const noteCtx = usePakkiNoteContext();
 
 	const isPakkiUi = snapshot ? snapshot.uiMode === 'pakki' : true;
+	const hapticsEnabled = noteCtx?.enableHapticFeedback ?? true;
+	const nativeHold = useMemo(() => isPakkiUi && !mock && !isFloatingDrawerCard && hapticsEnabled && supportsPakkiSwitchHaptics(),
+		[isPakkiUi, mock, isFloatingDrawerCard, hapticsEnabled]);
 	const me = noteCtx?.currentUser ?? null;
 
 	const rawNote = note;
@@ -1086,7 +1087,6 @@ export function usePakkiNoteController({
 				window.addEventListener('pointerdown', clearContextBlocker, { capture: true, once: true, passive: true });
 				contextBlockTimer = window.setTimeout(clearContextBlocker, 650);
 				releaseHoldFeedback?.();
-				const hapticsEnabled = settings?.prefs.get<boolean>('experimental.enableHapticFeedback') ?? true;
 				releaseHoldFeedback = triggerPakkiHold(ev, bridge?.actions.triggerHaptic, hapticsEnabled);
 				releaseResidualEvents = installPakkiClickSwallower({
 					durationMs: 500,
@@ -1164,7 +1164,7 @@ export function usePakkiNoteController({
 			targetEl.removeEventListener('contextmenu', onContextMenuTarget);
 			window.removeEventListener('scroll', onScrollCancel, true);
 		};
-	}, [bridge, embeddedInThread, isFloatingDrawerCard, isPakkiUi, mock, openPakkiNoteDrawer, settings]);
+	}, [bridge, embeddedInThread, isFloatingDrawerCard, isPakkiUi, mock, openPakkiNoteDrawer, hapticsEnabled]);
 
 	const handleNoteClickToOpen = useCallback((ev: ReactMouseEvent<HTMLDivElement>) => {
 		if (mock || !noteCtx?.noteClickToOpen) return;
@@ -1241,6 +1241,7 @@ export function usePakkiNoteController({
 	return {
 		noteCtx,
 		isPakkiUi,
+		nativeHold,
 		rawNote,
 		isRenote,
 		appearNote,

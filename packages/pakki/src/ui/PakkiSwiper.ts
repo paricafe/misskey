@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { cx, h } from '../shell/h.js';
+import { isPakkiHoldControl } from '../core/pakki-haptics.js';
 import { shouldAnimatePakki } from '../core/pakki-motion.js';
 import { isHorizontalFlick, isHorizontalSwipe, setPakkiHorizontalSwipeActive } from './shared-gesture-state.js';
 import styles from './pakki-ui-layout.module.scss';
@@ -65,7 +66,7 @@ function releaseSpeed(samples: SwipeSample[], dx: number, time: number): number 
 function hasSomethingToDoWithXSwipe(target: EventTarget | null, rootEl: HTMLElement | null, continuous: boolean): boolean {
 	if (!(target instanceof Element)) return false;
 	if (target.closest('[data-no-swipe]') || window.getSelection()?.toString()) return true;
-	let el: HTMLElement | null = target instanceof HTMLElement ? target : target.parentElement;
+	let el: HTMLElement | null = target instanceof HTMLElement && !isPakkiHoldControl(target) ? target : target.parentElement;
 	while (el != null && el !== rootEl) {
 		if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable) {
 			return true;

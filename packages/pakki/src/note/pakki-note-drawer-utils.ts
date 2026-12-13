@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { isPakkiHoldControl } from '../core/pakki-haptics.js';
 import {
 	PAKKI_SPRINGS,
 	acquirePakkiSelectionSuppression,
@@ -303,6 +304,7 @@ export function canTriggerPakkiNoteLongPress(
 ): boolean {
 	const el = resolveTargetElement(target);
 	if (!el || window.getSelection?.()?.toString().trim()) return false;
+	if (isPakkiHoldControl(el)) return true;
 	if (origin && origin.contains(el) && !el.closest('._selectable, [data-no-note-menu="true"], input, textarea, select, label, audio, video, [contenteditable]')) {
 		const rect = origin.getBoundingClientRect();
 		const edge = Math.min(clientX - rect.left, rect.right - clientX, clientY - rect.top, rect.bottom - clientY);
@@ -314,7 +316,7 @@ export function canTriggerPakkiNoteLongPress(
 export function canTriggerPakkiNoteContextMenu(target: EventTarget | null): boolean {
 	const selectionText = window.getSelection?.()?.toString() ?? '';
 	if (selectionText.length > 0) return false;
-	if (isPakkiNoteInteractiveTarget(target)) return false;
+	if (isPakkiNoteInteractiveTarget(target) && !isPakkiHoldControl(target)) return false;
 	return resolveTargetElement(target) != null;
 }
 
