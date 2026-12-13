@@ -1117,8 +1117,11 @@ describe('Pakki Batch 4.3 Settings Account Pages', () => {
 		});
 
 		// TOTP 3-step setup flow
+		vi.mocked(harness.bridge.renderQrCodeSvg).mockRejectedValueOnce(new Error('Module unavailable'));
 		await clickElement(container.querySelector('[data-testid="2fa-register-totp"]')!);
-		expect(harness.bridge.renderQrCodeSvg).toHaveBeenCalled();
+		await clickElement(window.document.body.querySelector('[data-testid="2fa-retry-qr"]')!);
+		expect(harness.bridge.renderQrCodeSvg).toHaveBeenCalledTimes(2);
+		expect(harness.apiCalls.filter(call => call.endpoint === 'i/2fa/register')).toHaveLength(1);
 		expect(window.document.body.querySelector('[data-pakki-2fa-qr="true"] svg')).not.toBeNull();
 
 		await clickElement(window.document.body.querySelector('[data-testid="2fa-wizard-next-0"]')!);

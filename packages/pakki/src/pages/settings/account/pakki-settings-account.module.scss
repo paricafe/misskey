@@ -445,10 +445,15 @@
 	margin: 0 auto;
 	padding: 14px;
 	width: 196px;
+	aspect-ratio: 1;
 	max-width: 100%;
 	background: #ffffff;
 	border-radius: var(--pakki-radius-md, 14px);
 	corner-shape: var(--pakki-corner);
+
+	> div {
+		width: 100%;
+	}
 
 	& svg {
 		width: 100%;

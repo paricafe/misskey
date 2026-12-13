@@ -164,6 +164,53 @@ describe('pakki zero-Vue host and bridge', () => {
 		}
 	});
 
+	it('renders QR codes with the on-demand encoder for setup and profile sharing', async () => {
+		const handle = createStandalonePakkiSettingsBridge();
+		try {
+			const render = handle.bridge.renderQrCodeSvg;
+			expect(await render('otpauth://totp/test')).toContain('<svg');
+			expect(await render('https://example.com/users/u1', { size: 600, themeColor: '#86b300' })).toContain('<svg');
+		} finally {
+			handle.dispose();
+		}
+	});
+
+	it('runs current and legacy Play scripts and ignores aborted or superseded starts', async () => {
+		const bridge = createStandalonePakkiBridge();
+		const onError = vi.fn();
+		const session = bridge.actions.createAiScriptPlaySession!({ onError });
+		const launch = (script: string) => session.start(script, { flashId: 'test', flashUrl: 'https://example.com/play/test' });
+		try {
+			const cancelled = launch('invalid {');
+			session.abort();
+			await cancelled;
+			expect(session.getSnapshot().root).toBeNull();
+			const superseded = launch('invalid {');
+			await launch('/// @ 1.0.0\nUi:render([Ui:C:text({ text: "current" })])');
+			await superseded;
+			expect(session.getSnapshot().root?.children).toMatchObject([{ text: 'current' }]);
+			await launch('/// @ 0.19.0\nUi:render([Ui:C:text({ text: "legacy" })])');
+			expect(session.getSnapshot().root?.children).toMatchObject([{ text: 'legacy' }]);
+			expect(onError).not.toHaveBeenCalled();
+		} finally {
+			session.abort();
+			bridge.dispose();
+		}
+	});
+
+	it('keeps scratchpad output live when the interpreter is loaded asynchronously', async () => {
+		const bridge = createStandalonePakkiBridge();
+		const session = bridge.actions.runScratchpadSession!('<: "ready"');
+		try {
+			await vi.waitFor(() => expect(session.getSnapshot().logs).toContainEqual(
+				expect.objectContaining({ type: 'print', text: 'ready' }),
+			));
+		} finally {
+			session.abort();
+			bridge.dispose();
+		}
+	});
+
 	it('createStandalonePakkiSettingsBridge enforces Pakki locked prefs and search index filtering', () => {
 		const handle = createStandalonePakkiSettingsBridge();
 		try {

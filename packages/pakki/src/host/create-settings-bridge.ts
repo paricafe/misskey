@@ -5,7 +5,6 @@
 
 import JSON5 from 'json5';
 import tinycolor from 'tinycolor2';
-import { qrcode } from 'etiket/qr';
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { host as instanceHost, hostname, instanceName as configInstanceName, isSafeMode, langs, port, url as configUrl } from '@@/js/config.js';
 import { sanitizeSameOriginPath } from '@/runtime/safe-url.js';
@@ -397,6 +396,7 @@ export function createStandalonePakkiSettingsBridge(): StandaloneSettingsBridgeH
 			loadCropper: async () => (await import('cropperjs').then((m) => m.default ?? m)) as unknown as PakkiCropperCtor,
 		}),
 		renderQrCodeSvg: async (text: string, options?: PakkiQrCodeOptions) => {
+			const { qrcode } = await import('etiket/qr');
 			const inst = getInstance();
 			if (!options) {
 				return qrcode(text, { ...QR_BASE_OPTIONS, color: '#000', background: 'transparent' });

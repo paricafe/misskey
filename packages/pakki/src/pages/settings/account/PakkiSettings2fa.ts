@@ -35,7 +35,7 @@ type TotpWizardState = {
 	data: Misskey.entities.I2faRegisterResponse;
 	page: 0 | 1 | 2;
 	token: string;
-	qrSvg: string;
+	qrSvg: string | null;
 	backupCodes: string[];
 	submitting: boolean;
 };
@@ -76,14 +76,15 @@ export function PakkiSettings2fa({ first = false }: PakkiSettings2faProps) {
 	const [totpWizard, setTotpWizard] = useState<TotpWizardState | null>(null);
 	const qrHostRef = useRef<HTMLDivElement | null>(null);
 
-	const wizardUrl = totpWizard?.data.url ?? null;
+	const wizardUrl = totpWizard?.qrSvg === '' ? totpWizard.data.url : null;
 	useEffect(() => {
 		if (!wizardUrl) return;
 		let cancelled = false;
-		void bridge.renderQrCodeSvg(wizardUrl).then((svg) => {
+		const finish = (qrSvg: string | null) => {
 			if (cancelled) return;
-			setTotpWizard((prev) => (prev && prev.data.url === wizardUrl ? { ...prev, qrSvg: svg } : prev));
-		}).catch(() => {});
+			setTotpWizard((prev) => (prev && prev.data.url === wizardUrl ? { ...prev, qrSvg } : prev));
+		};
+		void bridge.renderQrCodeSvg(wizardUrl).then(finish, () => finish(null));
 		return () => {
 			cancelled = true;
 		};
@@ -91,7 +92,7 @@ export function PakkiSettings2fa({ first = false }: PakkiSettings2faProps) {
 
 	useLayoutEffect(() => {
 		if (!qrHostRef.current || !totpWizard || totpWizard.page !== 0) return;
-		sanitizeSvgIntoHost(qrHostRef.current, totpWizard.qrSvg);
+		sanitizeSvgIntoHost(qrHostRef.current, totpWizard.qrSvg ?? '');
 	}, [totpWizard]);
 
 	const startTotpRegistration = useCallback(async () => {
@@ -465,11 +466,16 @@ export function PakkiSettings2fa({ first = false }: PakkiSettings2faProps) {
 		),
 		renderStep1Text(),
 		h('div', null, pakkiI18n.ts._2fa.step2),
-		h('a', {
-			href: totpWizard.data.url,
-			className: styles.qrBox,
-			'data-pakki-2fa-qr': 'true',
-		}, h('div', { ref: qrHostRef })),
+		totpWizard.qrSvg === null
+			? h(PakkiButton, {
+				dataTestId: '2fa-retry-qr',
+				onClick: () => setTotpWizard((prev) => prev && { ...prev, qrSvg: '' }),
+			}, pakkiI18n.ts.retry)
+			: h('a', {
+				href: totpWizard.data.url,
+				className: styles.qrBox,
+				'data-pakki-2fa-qr': 'true',
+			}, h('div', { ref: qrHostRef })),
 		h('div', { className: styles.buttonRowCenter },
 			h(PakkiButton, {
 				type: 'a',

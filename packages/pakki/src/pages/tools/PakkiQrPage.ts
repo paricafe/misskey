@@ -55,7 +55,8 @@ function PakkiQrShowPanel() {
 	const themeColor = meta?.themeColor ?? mfmCtx?.localInstance?.themeColor ?? undefined;
 
 	const qrHostRef = useRef<HTMLDivElement | null>(null);
-	const [qrSvg, setQrSvg] = useState<string>('');
+	const [qrSvg, setQrSvg] = useState<string | null>('');
+	const [qrAttempt, setQrAttempt] = useState(0);
 	const [orientationFlip, setOrientationFlip] = useState(false);
 	const [manualFlip, setManualFlip] = useState(false);
 	const [motionPermissionGranted, setMotionPermissionGranted] = useState(
@@ -95,17 +96,17 @@ function PakkiQrShowPanel() {
 			}
 		}).catch(() => {
 			if (!cancelled) {
-				setQrSvg('');
+				setQrSvg(null);
 			}
 		});
 		return () => {
 			cancelled = true;
 		};
-	}, [qrTargetUrl, renderQrCodeSvg, themeColor]);
+	}, [qrTargetUrl, renderQrCodeSvg, themeColor, qrAttempt]);
 
 	useLayoutEffect(() => {
 		if (!qrHostRef.current) return;
-		sanitizeQrSvgIntoHost(qrHostRef.current, qrSvg);
+		sanitizeQrSvgIntoHost(qrHostRef.current, qrSvg ?? '');
 	}, [qrSvg]);
 
 	useEffect(() => {
@@ -190,6 +191,14 @@ function PakkiQrShowPanel() {
 				h('span', { className: cx('_monospace', styles.qrFallbackUrl) }, qrTargetUrl),
 			),
 		),
+
+		qrSvg === null && h(PakkiButton, {
+			rounded: true,
+			onClick: () => {
+				setQrSvg('');
+				setQrAttempt((n) => n + 1);
+			},
+		}, pakkiI18n.ts.retry),
 
 		h('div', { className: cx(styles.qrUserCard, flipClass) },
 			h(PakkiAvatar, {

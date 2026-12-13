@@ -6,7 +6,6 @@
 import { compareVersions } from 'compare-versions';
 import JSON5 from 'json5';
 import tinycolor from 'tinycolor2';
-import { utils as aiscriptUtils } from '@syuilo/aiscript';
 import { apiUrl, isSafeMode, url as serverUrl } from '@@/js/config.js';
 import darkTheme from '@@/themes/_dark.json5';
 import lightTheme from '@@/themes/_light.json5';
@@ -30,7 +29,6 @@ import { pakkiAlert, pakkiInputText } from '@/overlays/PakkiOverlayHost.js';
 import { claimAchievement } from '@/runtime/achievements.js';
 import { commitPref, getPref, getStoreVal } from '@/runtime/preferences.js';
 import { applyCustomSavedTheme, setPreviewTheme } from '@/runtime/theme.js';
-import { createMkEnv, createUiBindings } from '@/host/AiScriptRuntime.js';
 
 function genClientId(): string {
 	if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -92,9 +90,22 @@ export async function runPageViewInterruptors(
 	return page;
 }
 
+function loadAiScriptRuntime() {
+	return Promise.all([import('@syuilo/aiscript'), import('@/host/AiScriptRuntime.js')]);
+}
+
+async function loadPlayRuntime(script: string) {
+	const [current, bindings] = await loadAiScriptRuntime();
+	const mod = getIsLegacyAiScript(current.utils.getLangVersion(script))
+		? await import('@syuilo/aiscript-0-19-0') as unknown as typeof current
+		: current;
+	return { mod, bindings };
+}
+
 export function createAiScriptPlaySession(opts?: {
 	onError?: (title: string, text: string) => void;
 }): PakkiAiScriptPlaySession {
+	let runId = 0;
 	let activeInterpreter: Interpreter | null = null;
 	let currentRoot: AsUiRoot | null = null;
 	let ver = 0;
@@ -121,6 +132,7 @@ export function createAiScriptPlaySession(opts?: {
 
 	return {
 		start: async (script, playOpts) => {
+			const id = ++runId;
 			if (activeInterpreter) {
 				activeInterpreter.abort();
 				activeInterpreter = null;
@@ -128,17 +140,18 @@ export function createAiScriptPlaySession(opts?: {
 			currentRoot = null;
 			emit();
 
-			const langVersion = aiscriptUtils.getLangVersion(script);
-			const isLegacy = getIsLegacyAiScript(langVersion);
-			const mod = (isLegacy
-				? await import('@syuilo/aiscript-0-19-0')
-				: await import('@syuilo/aiscript')) as unknown as typeof import('@syuilo/aiscript');
-
+			const runtime = await loadPlayRuntime(script).catch((err) => {
+				if (id === runId) reportError('AiScript Error', err);
+				return null;
+			});
+			if (!runtime || id !== runId) return;
+			const { mod, bindings: { createMkEnv, createUiBindings } } = runtime;
 			const parser = new mod.Parser();
 			// Play runs without user token so untrusted scripts cannot call authenticated APIs as the viewer.
 			const interpreter = new mod.Interpreter({
 				...createMkEnv(`flash:${playOpts.flashId}`, false),
 				...createUiBindings((nextRoot) => {
+					if (id !== runId) return;
 					currentRoot = nextRoot;
 					emit();
 				}),
@@ -150,7 +163,7 @@ export function createAiScriptPlaySession(opts?: {
 					return res.canceled ? '' : (res.result ?? '');
 				},
 				out: () => {},
-				err: (err) => reportError('AiScript Error', err),
+				err: (err) => { if (id === runId) reportError('AiScript Error', err); },
 				log: () => {},
 			}) as unknown as Interpreter;
 
@@ -167,10 +180,11 @@ export function createAiScriptPlaySession(opts?: {
 			try {
 				await interpreter.exec(ast);
 			} catch (err) {
-				reportError('AiScript Internal Error', err);
+				if (id === runId) reportError('AiScript Internal Error', err);
 			}
 		},
 		abort: () => {
+			runId++;
 			if (activeInterpreter) {
 				activeInterpreter.abort();
 				activeInterpreter = null;
@@ -264,13 +278,14 @@ export function runScratchpadSession(
 	};
 
 	const processError = (title: string, err: unknown) => {
+		if (aborted) return;
 		const text = err instanceof Error ? err.message : String(err);
 		pushLog('error', text);
 		void pakkiAlert({ type: 'error', title, text });
 	};
 
 	void (async () => {
-		const { Interpreter: AiInterpreter, Parser, utils } = await import('@syuilo/aiscript');
+		const [{ Interpreter: AiInterpreter, Parser, utils }, { createMkEnv, createUiBindings }] = await loadAiScriptRuntime();
 		if (aborted) return;
 		const parser = new Parser();
 		const interpreter = new AiInterpreter({
@@ -312,7 +327,7 @@ export function runScratchpadSession(
 		} catch (err) {
 			processError('AiScript Internal Error', err);
 		}
-	})();
+	})().catch((err) => processError('AiScript Internal Error', err));
 
 	return {
 		abort: () => {

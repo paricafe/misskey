@@ -5,7 +5,7 @@
 
 import { createElement } from 'react';
 import { toUnicode } from 'punycode.js';
-import { AISCRIPT_VERSION } from '@syuilo/aiscript';
+import { AISCRIPT_VERSION } from '@syuilo/aiscript/constants.js';
 import { host as instanceHost, instanceName as configInstanceName, version as configVersion } from '@@/js/config.js';
 import type * as Misskey from 'misskey-js';
 import type {
