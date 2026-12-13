@@ -5,6 +5,7 @@
 
 .deck {
 	--pan-x: 0px;
+	--pan-motion: initial;
 	position: relative;
 	min-width: 0;
 	overflow: clip;
@@ -28,7 +29,7 @@
 	}
 
 	&[data-motion='true']:not([data-dragging]) > .pane[data-visible='true'] {
-		transition: transform var(--settle) cubic-bezier(0.22, 0.78, 0.24, 1);
+		transition: transform var(--pan-motion, var(--settle) cubic-bezier(.24, .43, .25, 1));
 	}
 
 	&[aria-busy='true']::before {

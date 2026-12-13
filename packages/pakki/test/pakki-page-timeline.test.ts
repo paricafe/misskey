@@ -795,6 +795,56 @@ describe('PakkiTimelinePage component behavior', () => {
 		}
 	});
 
+	it('takes over a moving timeline without skipping the second flick or losing the trailing pane on reversal', async () => {
+		vi.useFakeTimers();
+		setPakkiMotionEnabledGetter(() => true);
+		const channels = makeChannelRegistry();
+		setPakkiApiRuntime({
+			request: vi.fn(async (ep: string, params: Record<string, unknown>) => params.sinceId ? [] : [makeNote({ id: ep, text: ep })]) as PakkiApiRuntime['request'],
+			requestGet: vi.fn(async () => []) as PakkiApiRuntime['requestGet'],
+			connectChannel: channels.connectChannel,
+			subscribeNote: vi.fn(() => () => {}),
+		});
+		const { bridge, setTimelineSrc } = makeTestBridge({ animation: true, viewport: 'mobile' });
+		const el = mount(withProviders(createElement(PakkiTimelinePage), bridge));
+		await flushMicrotasks();
+		const deck = el.querySelector<HTMLElement>('[data-pakki-timeline-deck]')!;
+		const swiper = deck.parentElement!;
+		Object.defineProperty(swiper, 'clientWidth', { value: 390 });
+		const visible = () => Array.from(deck.querySelectorAll<HTMLElement>('[data-visible="true"][data-pakki-timeline-pane]'), pane => pane.dataset.pakkiTimelinePane);
+		const drag = (type: string, x: number) => {
+			const ev = new window.Event(type, { bubbles: true });
+			const touches = [{ screenX: x, screenY: 200, clientX: x }];
+			Object.assign(ev, { touches: type === 'touchend' ? [] : touches, changedTouches: touches });
+			act(() => { swiper.dispatchEvent(ev); });
+		};
+		const start = (offset: number, x: number) => {
+			const pane = deck.querySelector<HTMLElement>('[data-current="true"]')!;
+			pane.getBoundingClientRect = () => new window.DOMRect(offset, 0, 390, 800);
+			drag('touchstart', 230);
+			drag('touchmove', x);
+			expect(deck.style.getPropertyValue('--pan-x')).toBe(`${offset + x - 230}px`);
+		};
+		start(0, 192);
+		drag('touchend', 192);
+		await flushMicrotasks();
+		expect(deck.dataset.pakkiTimelineDeck).toBe('local');
+		start(96, 192);
+		expect(visible()).toEqual(['home', 'local', 'global']);
+		drag('touchend', 192);
+		await flushMicrotasks();
+		expect(deck.dataset.pakkiTimelineDeck).toBe('global');
+		expect(deck.querySelector<HTMLElement>('[data-pakki-timeline-pane="home"]')?.style.getPropertyValue('--slot')).toBe('-2');
+		start(412, 264);
+		expect(visible()).toEqual(['home', 'local', 'global']);
+		drag('touchend', 264);
+		await flushMicrotasks();
+		expect(setTimelineSrc.mock.calls.map(args => args[0])).toEqual(['local', 'global', 'local']);
+		act(() => vi.advanceTimersByTime(450));
+		expect(visible()).toEqual(['local']);
+		expect(deck.style.getPropertyValue('--pan-motion')).toBe('');
+	});
+
 	it('keeps just one adjacent pane during rapid taps, reverses the pair and settles on the final selection', async () => {
 		vi.useFakeTimers();
 		setPakkiMotionEnabledGetter(() => true);

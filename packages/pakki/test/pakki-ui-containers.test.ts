@@ -503,6 +503,49 @@ describe('PakkiPullToRefresh, PakkiSwiper & PakkiPageWithHeader', () => {
 		expect(hasScrolledNestedContainer(nestedScroller, scrollHost)).toBe(false);
 	});
 
+	it('recognizes short horizontal flicks through a slow last sample, but rejects hesitant, vertical and canceled touches', () => {
+		const onTabChange = vi.fn();
+		const container = mount(createElement(PakkiSwiper, {
+			tabs: [{ key: 'a', title: 'A' }, { key: 'b', title: 'B' }],
+			tab: 'a', onTabChange, onSwipeProgress: vi.fn(),
+		}));
+		const swiper = container.firstElementChild as HTMLElement;
+		Object.defineProperty(swiper, 'clientWidth', { value: 390 });
+		const send = (type: string, time: number, x: number, y = 200) => {
+			const ev = new window.Event(type, { bubbles: true });
+			const touches = [{ clientX: x, screenX: x, screenY: y }];
+			Object.defineProperty(ev, 'timeStamp', { value: time });
+			Object.assign(ev, { touches: type === 'touchend' ? [] : touches, changedTouches: touches });
+			act(() => { swiper.dispatchEvent(ev); });
+		};
+		send('touchstart', 0, 240);
+		send('touchmove', 34, 222);
+		send('touchmove', 68, 205);
+		send('touchmove', 94, 206);
+		send('touchend', 103, 202);
+		expect(onTabChange).toHaveBeenCalledExactlyOnceWith('b');
+		send('touchstart', 140, 240);
+		send('touchend', 188, 216);
+		expect(onTabChange).toHaveBeenCalledTimes(2);
+		send('touchstart', 250, 240);
+		send('touchmove', 300, 204);
+		send('touchend', 460, 204);
+		send('touchstart', 510, 240);
+		send('touchend', 550, 215, 260);
+		send('touchstart', 600, 240);
+		send('touchmove', 650, 206);
+		send('touchcancel', 670, 190);
+		send('touchstart', 700, 240);
+		send('touchmove', 720, 210);
+		send('touchmove', 740, 224);
+		send('touchend', 760, 224);
+		send('touchstart', 820, 240);
+		send('touchmove', 870, 105);
+		send('touchend', 910, 130);
+		expect(onTabChange).toHaveBeenCalledTimes(2);
+		expect(getPakkiHorizontalSwipeActive()).toBe(false);
+	});
+
 	it('switches tabs on horizontal swipe while ignoring left-edge drags and scrolling PageWithHeader', () => {
 		installContainerI18n();
 		setPakkiMotionEnabledGetter(() => false);

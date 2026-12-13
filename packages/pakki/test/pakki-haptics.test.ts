@@ -71,10 +71,13 @@ describe('Pakki touch feedback', () => {
 			pulse('confirm');
 			expect(vibrate.mock.calls).toEqual([[14], [6], [10]]);
 			expect(haptic).not.toHaveBeenCalled();
+			time += 10;
+			pulse('confirm');
+			expect(vibrate).toHaveBeenCalledTimes(4);
 			time += 100;
 			vi.spyOn(window.document, 'hidden', 'get').mockReturnValueOnce(true);
 			pulse('confirm');
-			expect(vibrate).toHaveBeenCalledTimes(3);
+			expect(vibrate).toHaveBeenCalledTimes(4);
 			vi.stubGlobal('navigator', {});
 			pulse('confirm');
 			expect(haptic).toHaveBeenCalledOnce();
@@ -90,6 +93,7 @@ describe('Pakki touch feedback', () => {
 	it('distinguishes finger taps from keyboard, mouse and pen input on hybrid devices', () => {
 		const media = vi.spyOn(window, 'matchMedia').mockImplementation(query => ({ matches: query === '(pointer: coarse)' }) as MediaQueryList);
 		expect(isPakkiTouchClick(new MouseEvent('click', { detail: 1 }))).toBe(true);
+		expect(isPakkiTouchClick(new PointerEvent('click', { pointerType: '', detail: 1 }))).toBe(true);
 		expect(isPakkiTouchClick(new MouseEvent('click', { detail: 0 }))).toBe(false);
 		media.mockReturnValue({ matches: true } as MediaQueryList);
 		expect(isPakkiTouchClick(new MouseEvent('click', { detail: 1 }))).toBe(false);

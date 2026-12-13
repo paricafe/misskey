@@ -5,7 +5,10 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { isPakkiTouchClick, supportsPakkiSwitchHaptics } from '../core/pakki-haptics.js';
 import { i18n } from '../core/runtime.js';
+import { usePakkiPref } from '../core/settings-context.js';
+import { isHorizontalFlick } from '../ui/shared-gesture-state.js';
 import { syncPointerCapture } from './drawer-gesture.js';
 import { cx, Fragment, h } from './h.js';
 import { isRouteActive, shouldHideMobileFab } from './layout-rules.js';
@@ -35,6 +38,9 @@ type MobileDockTab = {
 type DockDragState = {
 	pointerId: number;
 	startX: number;
+	startY: number;
+	startTime: number;
+	crossedSlot: boolean;
 	startSlot: number;
 	trackLeft: number;
 	slotWidth: number;
@@ -47,6 +53,13 @@ type DockDragState = {
 
 function clampSlot(slot: number, maxSlot: number): number {
 	return Math.max(0, Math.min(maxSlot, slot));
+}
+
+function slotAt(drag: DockDragState, x: number, maxSlot: number): number {
+	const slot = drag.anchorAtFinger
+		? (x - drag.trackLeft) / drag.slotWidth - 0.5
+		: drag.startSlot + (x - drag.startX) / drag.slotWidth;
+	return clampSlot(slot, maxSlot);
 }
 
 function dockPivot(slot: number, maxSlot: number): string {
@@ -85,6 +98,8 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 	const suppressClickRef = useRef(false);
 	const [isDockDragging, setIsDockDragging] = useState(false);
 	const [dragHighlightIndex, setDragHighlightIndex] = useState<number | null>(null);
+	const [haptics] = usePakkiPref('experimental.enableHapticFeedback', true);
+	const nativeSwitch = haptics && supportsPakkiSwitchHaptics();
 
 	const thirdRoute = snapshot.user ? '/my/notifications' : '/announcements';
 	const thirdIcon = snapshot.user ? 'ti ti-bell' : 'ti ti-speakerphone';
@@ -213,6 +228,9 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		dragRef.current = {
 			pointerId: ev.pointerId,
 			startX: ev.clientX,
+			startY: ev.clientY,
+			startTime: ev.timeStamp,
+			crossedSlot: false,
 			startSlot,
 			trackLeft,
 			slotWidth,
@@ -238,11 +256,12 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			setIsDockDragging(true);
 		}
 
-		const nextSlot = drag.anchorAtFinger
-			? clampSlot((ev.clientX - drag.trackLeft) / drag.slotWidth - 0.5, maxSlot)
-			: clampSlot(drag.startSlot + dx / drag.slotWidth, maxSlot);
+		const nextSlot = slotAt(drag, ev.clientX, maxSlot);
 		const rounded = Math.round(nextSlot);
-		if (ev.pointerType === 'touch' && rounded !== Math.round(drag.slotPos)) actions.triggerHaptic?.('step');
+		if (rounded !== Math.round(drag.slotPos)) {
+			drag.crossedSlot = true;
+			if (haptics && ev.pointerType === 'touch') actions.triggerHaptic?.('step');
+		}
 		const elapsed = Math.max(8, ev.timeStamp - drag.lastTime);
 		drag.speed = .4 * drag.speed + .6 * Math.min(1, Math.abs(nextSlot - drag.slotPos) * 105 / elapsed);
 		drag.lastTime = ev.timeStamp;
@@ -260,27 +279,33 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 			});
 		}
 		setDragHighlightIndex((prev) => (prev === rounded ? prev : rounded));
-	}, [actions, indicatorRef, snapshot.animation, tabs.length]);
+	}, [actions, haptics, indicatorRef, snapshot.animation, tabs.length]);
 
 	const finishDockDrag = useCallback((ev: ReactPointerEvent<HTMLElement>, canceled: boolean) => {
 		const drag = dragRef.current;
 		if (!drag || drag.pointerId !== ev.pointerId) return;
 		cancelDockDrag();
 
-		if (drag.dragging) {
-			const targetIndex = Math.max(0, Math.min(tabs.length - 1, Math.round(drag.slotPos)));
+		const dx = ev.clientX - drag.startX;
+		const speed = Math.abs(dx) / Math.max(16, ev.timeStamp - drag.startTime);
+		const flick = ev.pointerType === 'touch' && !drag.anchorAtFinger && !drag.crossedSlot
+			&& isHorizontalFlick(dx, ev.clientY - drag.startY, speed);
+		if (drag.dragging || flick) {
+			suppressClickRef.current = true;
+			let targetIndex = Math.round(slotAt(drag, ev.clientX, tabs.length - 1));
+			if (flick && targetIndex === activeIndex) {
+				targetIndex = clampSlot(activeIndex + Math.sign(dx), tabs.length - 1);
+			}
 			if (!canceled && targetIndex !== activeIndex) {
-				const targetTab = tabs[targetIndex];
-				if (targetTab) {
-					actions.navigate(targetTab.route, { mode: 'peer' });
-				}
+				if (haptics && ev.pointerType === 'touch' && targetIndex !== Math.round(drag.slotPos)) actions.triggerHaptic?.('step');
+				actions.navigate(tabs[targetIndex]!.route, { mode: 'peer' });
 			}
 			window.setTimeout(() => {
 				suppressClickRef.current = false;
 			}, 0);
 			return;
 		}
-	}, [actions, activeIndex, cancelDockDrag, tabs]);
+	}, [actions, activeIndex, cancelDockDrag, haptics, tabs]);
 
 	useEffect(() => {
 		const guardTouchMove = (ev: globalThis.TouchEvent) => {
@@ -344,25 +369,56 @@ export const PakkiMobileNav = memo<PakkiMobileNavProps>(({
 		}, h('span', { ref: surfaceRef, className: styles.mobileDockSurface })),
 		tabs.map((tab, index) => {
 			const isActive = highlightedIndex === index;
+			const current = activeIndex === index;
+			const className = cx(styles.mobileBottomBtn, isActive && styles.mobileBottomBtnActive);
 			const icon = h('i', { className: cx(tab.icon, shellStyles.navGlyph, isActive && shellStyles.navGlyphActive) });
-			return h('button', {
-				key: tab.id,
-				type: 'button',
-				className: cx(styles.mobileBottomBtn, isActive && styles.mobileBottomBtnActive),
-				'aria-label': tab.label,
-				'aria-current': activeIndex === index ? 'page' : undefined,
-				onClick: () => {
-					if (suppressClickRef.current) return;
-					activateTab(tab);
-				},
-			},
-			tab.dot
+			const content = tab.dot
 				? h('span', { className: shellStyles.navIconWrap },
 					icon,
 					h('span', { className: shellStyles.navDot }),
 				)
-				: icon,
-			);
+				: icon;
+			if (nativeSwitch) {
+				// WebKit requires a real tap on a switch or its label. Let the label activate
+				// the selected route natively, without forwarding a synthetic click.
+				return h('label', {
+					key: tab.id,
+					className,
+					onClick: (ev) => {
+						if (ev.target instanceof HTMLInputElement) return;
+						if (!suppressClickRef.current && !current && isPakkiTouchClick(ev.nativeEvent)) return;
+						ev.preventDefault();
+						if (!suppressClickRef.current) activateTab(tab);
+					},
+				}, h('input', {
+					type: 'checkbox',
+					switch: '',
+					role: 'button',
+					className: styles.mobileDockControl,
+					'aria-label': tab.label,
+					'aria-current': current ? 'page' : undefined,
+					'aria-pressed': current,
+					checked: current,
+					onChange: () => activateTab(tab),
+					onKeyDown: (ev) => {
+						if (ev.key !== 'Enter' && ev.key !== ' ') return;
+						ev.preventDefault();
+						if (!ev.repeat) activateTab(tab);
+					},
+				}), content);
+			}
+			return h('button', {
+				key: tab.id,
+				type: 'button',
+				className,
+				'aria-label': tab.label,
+				'aria-current': current ? 'page' : undefined,
+				onClick: (ev) => {
+					if (suppressClickRef.current) return;
+					if (haptics && !current && isPakkiTouchClick(ev.nativeEvent)) actions.triggerHaptic?.('confirm');
+					activateTab(tab);
+				},
+			}, content);
 		}),
 		),
 	);

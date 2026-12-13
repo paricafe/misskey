@@ -9,7 +9,7 @@ import { notePage } from '@@/js/note.js';
 import { pakkiApi, subscribePakkiNote } from '../core/api-client.js';
 import { markPakkiNoteDeleted, patchPakkiNote } from '../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../core/host-context.js';
-import { isPakkiTouchClick } from '../core/pakki-haptics.js';
+import { isPakkiTouchClick, triggerPakkiHold } from '../core/pakki-haptics.js';
 import { pakkiI18n } from '../core/runtime.js';
 import { parseMfmCached } from '../mfm/mfm-context.js';
 import { pakkiAlert, pakkiConfirm, pakkiPopupMenu, pakkiToast } from '../overlays/PakkiOverlayHost.js';
@@ -1009,6 +1009,7 @@ export function usePakkiNoteController({
 		let blockTouchContextMenu = false;
 		let releaseSelectSuppress: (() => void) | null = null;
 		let releaseResidualEvents: (() => void) | null = null;
+		let releaseHoldFeedback: (() => void) | null = null;
 
 		const releaseSuppression = () => {
 			releaseSelectSuppress?.();
@@ -1082,8 +1083,8 @@ export function usePakkiNoteController({
 				window.addEventListener('contextmenu', onWindowTouchContextBlock, true);
 				window.addEventListener('pointerdown', clearContextBlocker, { capture: true, once: true, passive: true });
 				contextBlockTimer = window.setTimeout(clearContextBlocker, 650);
-				// The existing iOS fallback emits a click, so invoke it before suppressing the release.
-				if (ev.pointerType === 'touch') bridge?.actions.triggerHaptic?.('hold');
+				releaseHoldFeedback?.();
+				releaseHoldFeedback = triggerPakkiHold(ev, bridge?.actions.triggerHaptic);
 				releaseResidualEvents = installPakkiClickSwallower({
 					durationMs: 500,
 					ignoreSelector: '[data-pakki-drawer-panel="true"]',
@@ -1149,6 +1150,7 @@ export function usePakkiNoteController({
 		return () => {
 			clearTimers();
 			clearContextBlocker();
+			releaseHoldFeedback?.();
 			targetEl.removeEventListener('pointerdown', onPointerDown);
 			targetEl.removeEventListener('touchstart', onTouchStart);
 			targetEl.removeEventListener('touchend', releaseSuppression);

@@ -140,10 +140,10 @@ const COPY_TABLE = {
 		en: 'Haptic feedback',
 	},
 	hapticFeedbackHint: {
-		zh: '在支持的设备上，长按、拖动换位、点赞或选择表情时会轻微震动。',
-		zhTw: '在支援的裝置上，長按、拖曳換位、按讚或選擇表情符號時會輕微震動。',
-		ja: '対応端末で長押し、並べ替え、いいね、絵文字の選択時に軽く振動します。',
-		en: 'On supported devices, feel a light tap when you press and hold, reorder items, like a post or pick an emoji.',
+		zh: '在支持的设备上，切换底栏、长按、拖动换位、点赞或选择表情时会轻微震动。部分 iPhone 浏览器仅支持点按底栏。',
+		zhTw: '在支援的裝置上，切換底欄、長按、拖曳換位、按讚或選擇表情符號時會輕微震動。部分 iPhone 瀏覽器僅支援點按底欄。',
+		ja: '対応端末で下部タブの切り替え、長押し、並べ替え、いいね、絵文字の選択時に軽く振動します。iPhone の一部のブラウザでは下部タブのタップ時のみ対応します。',
+		en: 'Feel a light tap when switching bottom tabs, pressing and holding, reordering, liking a post or picking an emoji. Some iPhone browsers only support taps on the bottom tabs.',
 	},
 	pakkiFontSetting: {
 		zh: '字体设置',

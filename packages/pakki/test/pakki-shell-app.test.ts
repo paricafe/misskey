@@ -13,6 +13,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { compile, themeProps, validateTheme } from '@@/js/theme.js';
 import { getDomSelectionOffsets, serializeEditorDom } from '../src/composer/post-form-emoji-editor.js';
 import { i18n } from '../src/runtime/i18n.js';
+import * as haptics from '../src/core/pakki-haptics.js';
+import * as settings from '../src/core/settings-context.js';
 import { PAKKI_DARK_THEME, PAKKI_LIGHT_THEME, getPakkiBootThemeCache, getPakkiTheme } from '../src/core/pakki-palette.js';
 import { getPakkiPopupOrigin } from '../src/overlays/popup-anchor.js';
 import {
@@ -1543,6 +1545,76 @@ describe('pakki nav customization', () => {
 		expect(animate).toHaveBeenCalledTimes(2);
 		expect(indicator.style.transform).toBe('translate3d(300%, 0, 0)');
 		expect(indicator.style.transitionProperty).toBe('none');
+	});
+
+	test('confirms a dock tap once when it changes the route, excluding current, keyboard and mouse clicks', async () => {
+		const { container, actions } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
+		const buttons = container.querySelectorAll<HTMLButtonElement>('[data-pakki-mobile-dock] button');
+		await act(async () => {
+			dispatchPointerEvent(buttons[0]!, 'click', { pointerType: 'touch' });
+			buttons[1]!.click();
+			dispatchPointerEvent(buttons[1]!, 'click', { pointerType: 'mouse' });
+		});
+		expect(actions.triggerHaptic).not.toHaveBeenCalled();
+		await act(async () => { dispatchPointerEvent(buttons[1]!, 'click', { pointerType: 'touch' }); });
+		expect(actions.triggerHaptic).toHaveBeenCalledExactlyOnceWith('confirm');
+		expect(actions.navigate).toHaveBeenLastCalledWith('/explore', { mode: 'peer' });
+	});
+
+	test('uses an accessible native switch on WebKit without double feedback and stops when disabled', async () => {
+		vi.spyOn(haptics, 'supportsPakkiSwitchHaptics').mockReturnValue(true);
+		const pref = vi.spyOn(settings, 'usePakkiPref').mockReturnValue([true, vi.fn()]);
+		const { container, actions, updateSnapshot } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
+		const dock = container.querySelector('[data-pakki-mobile-dock]')!;
+		const labels = dock.querySelectorAll('label');
+		expect(labels).toHaveLength(4);
+		const control = labels[1]!.control!;
+		expect(control.matches('input[switch][role="button"][aria-pressed="false"]')).toBe(true);
+		const change = vi.fn();
+		control.addEventListener('change', change);
+		await act(async () => { dispatchPointerEvent(labels[1]!, 'click', { pointerType: 'touch' }); });
+		expect(change).toHaveBeenCalledOnce();
+		expect(actions.navigate).toHaveBeenCalledExactlyOnceWith('/explore', { mode: 'peer' });
+		expect(actions.triggerHaptic).not.toHaveBeenCalled();
+		await act(async () => { updateSnapshot({ fullPath: '/explore' }); });
+		expect(control.getAttribute('aria-pressed')).toBe('true');
+		await act(async () => {
+			labels[0]!.control!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+		});
+		expect(actions.navigate).toHaveBeenLastCalledWith('/', { mode: 'peer' });
+		pref.mockReturnValue([false, vi.fn()]);
+		await act(async () => { updateSnapshot({ fullPath: '/' }); });
+		expect(dock.querySelector('[switch]')).toBeNull();
+		await act(async () => { dispatchPointerEvent(dock.querySelectorAll('button')[1]!, 'click', { pointerType: 'touch' }); });
+		expect(actions.navigate).toHaveBeenLastCalledWith('/explore', { mode: 'peer' });
+		expect(actions.triggerHaptic).not.toHaveBeenCalled();
+	});
+
+	test('accepts a short flick from the current dock slot and respects a drag back to its origin', async () => {
+		const { container, actions, updateSnapshot } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
+		const dock = container.querySelector<HTMLElement>('[data-pakki-mobile-dock]')!;
+		mockRect(dock, 700, 756, 0, 408);
+		const point = (type: string, clientX: number) => dispatchPointerEvent(dock, type, { pointerType: 'touch', clientX, clientY: 728 });
+		await act(async () => {
+			point('pointerdown', 54);
+			point('pointermove', 67);
+			point('pointerup', 84);
+		});
+		expect(actions.navigate).toHaveBeenCalledExactlyOnceWith('/explore', { mode: 'peer' });
+		expect(actions.triggerHaptic).toHaveBeenCalledExactlyOnceWith('step');
+		await act(async () => { updateSnapshot({ fullPath: '/explore' }); });
+		await act(async () => {
+			point('pointerdown', 154);
+			point('pointermove', 240);
+			point('pointerup', 180);
+		});
+		expect(actions.navigate).toHaveBeenCalledOnce();
+		await act(async () => {
+			point('pointerdown', 154);
+			point('pointermove', 123);
+			point('pointerup', 94);
+		});
+		expect(actions.navigate).toHaveBeenLastCalledWith('/', { mode: 'peer' });
 	});
 
 	test('slides and drags mobile bottom dock indicator smoothly across routes', async () => {

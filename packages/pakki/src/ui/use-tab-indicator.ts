@@ -48,10 +48,15 @@ export function trackTabPan(
 		indicator.style.removeProperty('--pan-left');
 		indicator.style.removeProperty('--pan-width');
 	};
+	const clearMotion = () => indicator.style.removeProperty('--pan-motion');
 	const follow = (ev: Event) => {
 		const progress = (ev as CustomEvent<number>).detail;
-		const current = buttons[selected];
-		const next = tabs[index + Math.sign(progress)];
+		if (!progress && ev.target instanceof HTMLElement) {
+			indicator.style.setProperty('--pan-motion', ev.target.style.getPropertyValue('--pan-motion'));
+		}
+		const steps = Math.sign(progress) * Math.max(0, Math.ceil(Math.abs(progress)) - 1);
+		const current = buttons[tabs[index + steps]?.key];
+		const next = tabs[index + steps + Math.sign(progress)];
 		const adjacent = next && buttons[next.key];
 		if (!progress || !current || !adjacent) return reset();
 		if (segment?.target !== next.key) {
@@ -60,15 +65,17 @@ export function trackTabPan(
 			segment = { target: next.key, left, width, dx: adjacent.offsetLeft - left, dw: adjacent.offsetWidth - width };
 			indicator.setAttribute('data-panning', '');
 		}
-		const t = Math.min(1, Math.abs(progress));
+		const t = Math.abs(progress - steps);
 		const left = segment.left + segment.dx * t;
 		const size = segment.width + segment.dw * t;
 		indicator.style.setProperty('--pan-left', left + 'px');
 		indicator.style.setProperty('--pan-width', size + 'px');
 	};
 	root.addEventListener(event, follow);
+	indicator.addEventListener('transitionend', clearMotion);
 	return () => {
 		root.removeEventListener(event, follow);
+		indicator.removeEventListener('transitionend', clearMotion);
 		reset();
 	};
 }

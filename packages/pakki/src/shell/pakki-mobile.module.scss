@@ -29,7 +29,7 @@
 }
 
 .mobileDockIndicator {
-	--dock-slide: 238ms cubic-bezier(.34, .045, .24, 1);
+	--dock-slide: 280ms cubic-bezier(.27, .25, .24, 1);
 	position: absolute;
 	top: 4px;
 	bottom: 4px;
@@ -87,6 +87,16 @@
 	&.mobileBottomBtnActive {
 		color: var(--MI_THEME-fgHighlighted);
 	}
+
+	&:has(.mobileDockControl:focus-visible) {
+		outline: 2px solid var(--MI_THEME-accent);
+	}
+}
+
+.mobileDockControl {
+	position: absolute;
+	clip-path: inset(50%);
+	pointer-events: none;
 }
 
 .mobileFab {

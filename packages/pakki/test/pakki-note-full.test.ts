@@ -596,6 +596,43 @@ describe('PakkiNote & PakkiNoteBody UI and interactions', () => {
 		expect(bridge.actions.triggerHaptic).toHaveBeenCalledExactlyOnceWith('hold');
 	});
 
+	it.each([['pointerup', 0], ['pointercancel', 0], ['pointerup', 900]] as const)('finishes the first hold on %s even after %i ms', (endType, delay) => {
+		vi.useFakeTimers();
+		const activation = { hasBeenActive: false };
+		vi.stubGlobal('navigator', { vibrate: vi.fn(), userActivation: activation });
+		try {
+			const bridge = makeBridge();
+			bridge.actions.triggerHaptic = vi.fn();
+			const onOpenNoteDrawer = vi.fn();
+			const el = mount(withProviders(createElement(PakkiNote, { note: makeNote({ id: 'first-hold' }) }), {
+				bridge, noteCtx: { onOpenNoteDrawer },
+			}));
+			const article = el.querySelector('article')!;
+			article.parentElement!.getBoundingClientRect = () => new DOMRect(20, 120, 390, 150);
+			const pointer = (type: string, pointerId = 1) => new window.PointerEvent(type, {
+				pointerType: 'touch', bubbles: true, cancelable: true, pointerId, isPrimary: true, clientX: 42, clientY: 130,
+			});
+			act(() => {
+				article.dispatchEvent(pointer('pointerdown'));
+				vi.advanceTimersByTime(380);
+				article.dispatchEvent(pointer('pointerup', 2));
+			});
+			expect(onOpenNoteDrawer).toHaveBeenCalledOnce();
+			expect(bridge.actions.triggerHaptic).not.toHaveBeenCalled();
+			act(() => { vi.advanceTimersByTime(delay); });
+			activation.hasBeenActive = true;
+			const end = pointer(endType);
+			act(() => {
+				article.dispatchEvent(end);
+				article.dispatchEvent(pointer('pointerup'));
+			});
+			if (endType === 'pointerup' && !delay) expect(end.defaultPrevented).toBe(true);
+			expect(vi.mocked(bridge.actions.triggerHaptic).mock.calls).toEqual(endType === 'pointerup' ? [['hold']] : []);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it('leaves the footer unchanged on picker dismissal or a failed reaction request', async () => {
 		const onToggleReaction = vi.fn().mockRejectedValue(new Error('Reaction not accepted'));
 		const onOpenReactionPicker = vi.fn<NonNullable<PakkiNoteContextValue['onOpenReactionPicker']>>();

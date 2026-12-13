@@ -9,6 +9,16 @@ import { claimPakkiZIndex } from '../overlays/overlay-stack.js';
 import { h } from '../shell/h.js';
 import type { RefObject } from 'react';
 
+const HORIZONTAL_SLOPE = Math.tan(40 * Math.PI / 180);
+
+export function isHorizontalSwipe(dx: number, dy: number): boolean {
+	return Math.abs(dy) <= Math.abs(dx) * HORIZONTAL_SLOPE;
+}
+
+export function isHorizontalFlick(dx: number, dy: number, speed: number): boolean {
+	return Math.abs(dx) >= 18 && speed >= 0.24 && isHorizontalSwipe(dx, dy);
+}
+
 let horizontalSwipeActive = false;
 
 export function getPakkiHorizontalSwipeActive(): boolean {

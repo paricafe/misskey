@@ -296,7 +296,7 @@
 	box-shadow: var(--pakki-shadow-segment);
 	transform-origin: left center;
 	transition:
-		translate 180ms var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+		translate var(--pan-motion, 180ms var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1))),
 		opacity var(--pakki-dur-fast, 140ms) var(--pakki-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 	pointer-events: none;
 }
