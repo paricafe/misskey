@@ -1,0 +1,156 @@
+packages/pakki/src/note/ThreadFold.tsx
+  0ea5e3598ba37a63 18,162-164,167,171-172,180-182,224-233,264-279,283-286,312,391,416,425,452-456
+packages/pakki/src/mfm/instance-morph-popover.module.scss
+  0ea5e3598ba37a63 26-27,40,43-44,50-59,69-99,102-107,109-110,134-135,218-219,222-226,243,262,286
+packages/pakki/src/styles/pakki-theme.scss
+  0ea5e3598ba37a63 8-9
+packages/pakki/src/note/thread-branch.module.scss
+  0ea5e3598ba37a63 115
+packages/pakki/src/note/ThreadBranch.tsx
+  0ea5e3598ba37a63 100-101
+packages/pakki/src/mfm/morph-popover-geometry.ts
+  0ea5e3598ba37a63 7,17-23,29,38,40,47-53,73,99-235
+packages/pakki/src/note/note-sub.module.scss
+  0ea5e3598ba37a63 32-35,139-140
+packages/pakki/src/timeline/VirtualizedFeed.tsx
+  0ea5e3598ba37a63 66-67,91,104,106,112-113,123,127,135,137,139-141,167
+packages/pakki/src/mfm/MentionGroupPopover.tsx
+  0ea5e3598ba37a63 9,16-22,41-48,53-55,57,59-64,102-119,122,126,128-277,279-290,292,308-310,321,334,339,346,359,362-365,370,384-393
+packages/pakki/src/note/thread-fold.module.scss
+  0ea5e3598ba37a63 8-11,45-46,51,57-58,99,108,125,132
+packages/pakki/src/mfm/use-morph-popover.ts
+  0ea5e3598ba37a63 6,22,35,37-39,50,56-57,63,71,96-100,108-116,118,121-123,126,132,180,209-222,253,258,261-263,272,360-362,370,375,382,408-411,414-415,424,427,444,459-460,463
+packages/pakki/src/mfm/mention-group.module.scss
+  0ea5e3598ba37a63 74,77-78,84-102,106-123,128-129,169-170,174,181-182,190,206
+packages/pakki/src/note/thread-fold-morph.ts
+  0ea5e3598ba37a63 63,78,81,146,172-225
+packages/pakki/src/styles/pakki-fonts.scss
+  0ea5e3598ba37a63 1-12,14-23,25-160
+packages/pakki/test/pakki-morph-polish.test.ts
+  0ea5e3598ba37a63 1-198
+packages/pakki/src/boot.tsx
+  0ea5e3598ba37a63 10
+packages/pakki/src/note/note-card.module.scss
+  0ea5e3598ba37a63 15,17-21,451-457
+packages/pakki/src/note/thread-card.module.scss
+  0ea5e3598ba37a63 18
+packages/pakki/src/mfm/InstanceMorphPopover.tsx
+  0ea5e3598ba37a63 19-25,38-44,53-54,56,58-60,62-66,103-109,112-128,130-132,134-135,139-199,201-286,302-303,305-306,315,347,355-356,372-375,378,392,420-423,426,431
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "c1475493a8cf70531213eee474b6d96e8969a293",
+  "prompts": {
+    "0ea5e3598ba37a63": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a240b8-ce88-7981-9c3c-3f87e42f76d6",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 1388,
+      "total_deletions": 385,
+      "accepted_lines": 1327,
+      "overriden_lines": 24,
+      "per_file_stats": {
+        "packages/pakki/src/mfm/instance-morph-popover.module.scss": {
+          "additions": 70,
+          "deletions": 32,
+          "accepted_lines": 70
+        },
+        "packages/pakki/src/styles/pakki-theme.scss": {
+          "additions": 2,
+          "deletions": 108,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/note/ThreadFold.tsx": {
+          "additions": 50,
+          "deletions": 73,
+          "accepted_lines": 50
+        },
+        "packages/pakki/src/note/note-sub.module.scss": {
+          "additions": 8,
+          "accepted_lines": 8
+        },
+        "packages/pakki/src/note/ThreadBranch.tsx": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/note/thread-card.module.scss": {
+          "additions": 1,
+          "deletions": 5,
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/mfm/mention-group.module.scss": {
+          "additions": 49,
+          "deletions": 8,
+          "accepted_lines": 49
+        },
+        "packages/pakki/src/note/thread-fold-morph.ts": {
+          "additions": 59,
+          "deletions": 2,
+          "accepted_lines": 59
+        },
+        "packages/pakki/src/styles/pakki-fonts.scss": {
+          "additions": 166,
+          "accepted_lines": 158,
+          "overriden_lines": 2
+        },
+        "packages/pakki/src/mfm/InstanceMorphPopover.tsx": {
+          "additions": 222,
+          "deletions": 29,
+          "accepted_lines": 222
+        },
+        "packages/pakki/src/mfm/morph-popover-geometry.ts": {
+          "additions": 159,
+          "deletions": 4,
+          "accepted_lines": 159
+        },
+        "packages/pakki/src/note/thread-branch.module.scss": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/pakki-morph-polish.test.ts": {
+          "additions": 198,
+          "accepted_lines": 198
+        },
+        "packages/pakki/src/note/thread-fold.module.scss": {
+          "additions": 15,
+          "deletions": 3,
+          "accepted_lines": 15
+        },
+        "packages/pakki/src/note/note-card.module.scss": {
+          "additions": 13,
+          "deletions": 7,
+          "accepted_lines": 13
+        },
+        "packages/pakki/src/timeline/VirtualizedFeed.tsx": {
+          "additions": 20,
+          "deletions": 5,
+          "accepted_lines": 15,
+          "overriden_lines": 6
+        },
+        "packages/pakki/src/mfm/use-morph-popover.ts": {
+          "additions": 119,
+          "deletions": 93,
+          "accepted_lines": 71,
+          "overriden_lines": 14
+        },
+        "packages/pakki/src/mfm/MentionGroupPopover.tsx": {
+          "additions": 233,
+          "deletions": 13,
+          "accepted_lines": 233,
+          "overriden_lines": 2
+        },
+        "packages/pakki/src/boot.tsx": {
+          "additions": 1,
+          "accepted_lines": 1
+        }
+      }
+    }
+  }
+}
