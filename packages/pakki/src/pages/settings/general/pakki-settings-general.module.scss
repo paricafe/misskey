@@ -294,6 +294,8 @@
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: 10px;
+	contain: layout paint;
+	overflow-clip-margin: 5px;
 }
 
 @container pari (max-width: 31rem) {
@@ -306,6 +308,9 @@
 	position: relative;
 	min-width: 0;
 	gap: 6px;
+	appearance: none;
+	-webkit-appearance: none;
+	touch-action: manipulation;
 
 	.pariOptionTitle {
 		padding-inline-end: 1.5em;
@@ -354,16 +359,23 @@
 	font-size: 1.15em;
 	color: var(--MI_THEME-accent);
 	opacity: 0;
-	transform: scale(.75);
 
 	[aria-pressed="true"] > & {
 		opacity: 1;
-		transform: scale(1);
 	}
 
 	@media (prefers-reduced-motion: no-preference) {
-		transition: opacity var(--pakki-dur-fast), transform var(--pakki-dur-base) var(--pakki-ease-overshoot);
+		transition: opacity var(--pakki-dur-fast);
+
+		[aria-pressed="true"] > & {
+			animation: fontCheckIn var(--pakki-dur-base) var(--pakki-ease-overshoot);
+		}
 	}
+}
+
+@keyframes fontCheckIn {
+	from { transform: scale(.75); }
+	to { transform: none; }
 }
 
 .pariOptionGrid {
@@ -398,8 +410,10 @@
 		border-color 150ms ease,
 		background-color 150ms ease;
 
-	&:hover {
-		border-color: var(--MI_THEME-accent);
+	@media (hover: hover) and (pointer: fine) {
+		&:hover {
+			border-color: var(--MI_THEME-accent);
+		}
 	}
 
 	&:focus-visible {
