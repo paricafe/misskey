@@ -18,7 +18,7 @@ import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiRange } from '../../ui/PakkiRange.js';
 import { PakkiSelect } from '../../ui/PakkiSelect.js';
 import { PakkiSwitch } from '../../ui/PakkiSwitch.js';
-import { pakkiPlayPlusOneEffect, usePakkiPageMetadata } from '../shared/index.js';
+import { PakkiResult, pakkiPlayPlusOneEffect, usePakkiPageMetadata } from '../shared/index.js';
 import styles from './pakki-games.module.scss';
 import type {
 	PakkiBubbleGameController,
@@ -49,39 +49,52 @@ function PakkiBubbleGameStage({
 	const controllerRef = useRef<PakkiBubbleGameController | null>(null);
 	const [state, setState] = useState<PakkiBubbleGameState | null>(null);
 	const [showConfig, setShowConfig] = useState(false);
+	const [loadFailed, setLoadFailed] = useState(false);
+	const loadFactory = bridge?.actions.games?.loadBubbleGameFactory;
 
 	useEffect(() => {
-		const factory = bridge?.actions.games?.createBubbleGameController;
 		const canvas = canvasRef.current;
 		const stage = stageRef.current;
-		if (!factory || !canvas || !stage) return;
+		if (!loadFactory || !canvas || !stage || loadFailed) return;
 
 		let disposed = false;
-		const controller = factory({
-			gameMode,
-			mute,
-			onFusionEffect: ({ domX, domY, value }) => {
-				pakkiPlayPlusOneEffect(domX, domY, value);
-			},
+		let unsubscribe: (() => void) | undefined;
+		const start = async () => {
+			const create = await loadFactory();
+			if (disposed) return;
+			const controller = create({
+				gameMode,
+				mute,
+				onFusionEffect: ({ domX, domY, value }) => pakkiPlayPlusOneEffect(domX, domY, value),
+			});
+			controllerRef.current = controller;
+			setState(controller.getState());
+			unsubscribe = controller.subscribe(() => setState(controller.getState()));
+			await controller.mount(canvas, stage);
+		};
+		void start().catch((error) => {
+			if (disposed) return;
+			console.error('[pakki] Failed to start bubble game', error);
+			setState(null);
+			setLoadFailed(true);
 		});
-		controllerRef.current = controller;
-		setState(controller.getState());
-		const unsub = controller.subscribe(() => {
-			if (!disposed) {
-				setState(controller.getState());
-			}
-		});
-		void controller.mount(canvas, stage);
 
 		return () => {
 			disposed = true;
-			unsub();
-			controller.dispose();
-			if (controllerRef.current === controller) {
-				controllerRef.current = null;
-			}
+			unsubscribe?.();
+			controllerRef.current?.dispose();
+			controllerRef.current = null;
 		};
-	}, [bridge, gameMode, mute]);
+	}, [gameMode, mute, loadFactory, loadFailed]);
+
+	if (loadFailed || !loadFactory) {
+		return h(PakkiResult, { type: 'error' },
+			h('div', { className: styles.buttonsCenter },
+				loadFactory && h(PakkiButton, { primary: true, rounded: true, onClick: () => setLoadFailed(false) }, pakkiI18n.ts.retry),
+				h(PakkiButton, { rounded: true, onClick: onBackToTitle }, pakkiI18n.ts.backToTitle),
+			),
+		);
+	}
 
 	const handlePointerMove = (ev: ReactMouseEvent<HTMLDivElement>) => {
 		const stage = stageRef.current;
@@ -189,7 +202,7 @@ function PakkiBubbleGameStage({
 				height: state?.gameHeight ?? 640,
 				className: styles.canvasEl,
 			}),
-			state && !state.loaded && h(PakkiLoading),
+			!state?.loaded && h(PakkiLoading, { style: { position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' } }),
 			state?.replaying && h('div', { className: styles.replayBadge },
 				h('i', { className: 'ti ti-player-play', 'aria-hidden': true }), ' ', pakkiI18n.ts.replaying,
 			),

@@ -165,25 +165,27 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 		const anchor = containerRef.current;
 		const menuEl = menuRef.current;
 		if (!opening || !anchor || !menuEl) return;
-		if (!isMobileViewport) {
-			const rect = anchor.getBoundingClientRect();
-			const width = Math.max(200, Math.round(rect.width));
-			menuEl.style.width = `${width}px`;
-			menuEl.style.maxHeight = '';
-			const menuHeight = menuEl.offsetHeight;
-			const margin = 12;
-			const belowTop = rect.bottom + 4;
-			const flipUp = belowTop + menuHeight > window.innerHeight - margin && rect.top - menuHeight - 4 >= margin;
-			const top = flipUp ? rect.top - menuHeight - 4 : Math.min(belowTop, window.innerHeight - menuHeight - margin);
-			const left = Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin));
-			menuEl.style.left = `${Math.round(left)}px`;
-			menuEl.style.top = `${Math.round(Math.max(margin, top))}px`;
-			return;
-		}
-
 		const align = () => {
 			const anchorRect = anchor.getBoundingClientRect();
 			const viewport = getPakkiPopupViewport();
+			if (!isMobileViewport) {
+				const margin = 12;
+				const width = Math.min(Math.max(200, Math.round(anchorRect.width)), Math.max(0, viewport.width - 2 * margin));
+				menuEl.style.width = `${width}px`;
+				menuEl.style.maxHeight = viewport.height < window.innerHeight ? `${Math.max(0, viewport.height - 32)}px` : '';
+				menuEl.style.transformOrigin = '';
+				const menuHeight = menuEl.offsetHeight;
+				const belowTop = anchorRect.bottom + 4;
+				const aboveTop = anchorRect.top - menuHeight - 4;
+				const minTop = viewport.top + margin;
+				const maxTop = viewport.top + viewport.height - menuHeight - margin;
+				const top = belowTop > maxTop && aboveTop >= minTop ? aboveTop : Math.min(belowTop, maxTop);
+				const left = Math.max(viewport.left + margin, Math.min(anchorRect.left, viewport.left + viewport.width - width - margin));
+				menuEl.style.left = `${Math.round(left)}px`;
+				menuEl.style.top = `${Math.round(Math.max(minTop, top))}px`;
+				return;
+			}
+
 			const width = Math.min(420, Math.max(224, anchorRect.width));
 			const heightLimit = Math.min(400, Math.max(144, viewport.height * 0.44));
 			const bounds = { anchorRect, viewport, width };
@@ -197,12 +199,35 @@ export function PakkiSelect<T extends PakkiSelectOptionValue = PakkiSelectOption
 			menuEl.style.maxHeight = `${Math.min(heightLimit, pos.maxHeight)}px`;
 			menuEl.style.transformOrigin = pos.transformOrigin;
 		};
-		align();
-		const observer = typeof window.ResizeObserver === 'function' ? new window.ResizeObserver(align) : null;
+		// Layout animations translate the column after a resize without resizing the field again.
+		const layout: HTMLElement[] = [];
+		for (let el = anchor.parentElement; el; el = el.parentElement) {
+			if (el.matches('main, [data-pakki-stage], [data-pakki-react-route], [data-pakki-split-content]')) layout.push(el);
+		}
+		let frame: number | undefined;
+		const followLayout = () => {
+			align();
+			if (frame != null || !layout.some(el => el.getAnimations?.().some(motion =>
+				motion.playState === 'running' && motion.playbackRate !== 0 && motion.effect?.getTiming().iterations !== Infinity,
+			))) return;
+			frame = window.requestAnimationFrame(() => {
+				frame = undefined;
+				followLayout();
+			});
+		};
+		followLayout();
+		const observer = typeof window.ResizeObserver === 'function' ? new window.ResizeObserver(followLayout) : null;
+		for (const el of layout) {
+			observer?.observe(el);
+			if (!el.matches('main, [data-pakki-split-content]')) continue;
+			if (el.previousElementSibling) observer?.observe(el.previousElementSibling);
+			if (el.nextElementSibling) observer?.observe(el.nextElementSibling);
+		}
 		observer?.observe(anchor);
 		observer?.observe(menuEl);
 		const stopFollowing = followPakkiPopupAnchor(anchor, align);
 		return () => {
+			if (frame != null) window.cancelAnimationFrame(frame);
 			observer?.disconnect();
 			stopFollowing();
 		};

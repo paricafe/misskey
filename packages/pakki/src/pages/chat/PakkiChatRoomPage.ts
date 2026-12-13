@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PakkiAutocompleteController } from '../../composer/autocomplete-controller.js';
 import { pakkiApi, pakkiUploadFile, subscribePakkiNote } from '../../core/api-client.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
@@ -20,11 +20,13 @@ import { PakkiChatMessageItem } from './PakkiChatMessageItem.js';
 import {
 	applyChatReactionUpdate, attachedFileToDriveFile, deleteChatDraft, fetchOlderChatMessagesPage,
 	formatPastedChatFilename, getDirectMessageTransport, loadChatRoomConversation, mergeChatMessagesAscending,
-	parseDirectParticipantsParam, parsePakkiChatRoute, readChatDraft, resolvePakkiChatAvailability,
+	parseDirectParticipantsParam, parsePakkiChatRoute, resolvePakkiChatAvailability,
 	resolvePickedChatUser, searchUnifiedChatMessages, sendChatRoomMessage, serializeDirectParticipantsParam,
-	subscribeChatRoomRealtime, toChatErrorMessage, toChatFetchErrorType, viewerToUserLite, writeChatDraft,
+	subscribeChatRoomRealtime, toChatErrorMessage, toChatFetchErrorType, viewerToUserLite,
 } from './pakki-chat-types.js';
+import { useChatDraft } from './use-chat-draft.js';
 import styles from './pakki-chat.module.scss';
+import type { PakkiChatMessageItemProps } from './PakkiChatMessageItem.js';
 import type { PakkiChatRoomTab, PakkiUnifiedChatMessage } from './pakki-chat-types.js';
 import type { PakkiPageHeaderAction, PakkiPageMetadata, PakkiTab } from '../../ui/index.js';
 import type { PakkiMenuItemInput } from '../../overlays/index.js';
@@ -42,6 +44,21 @@ export type PakkiChatRoomPageProps = {
 const INITIAL_LIMIT = 20;
 const MORE_LIMIT = 30;
 const SCROLL_HEAD_THRESHOLD = 200;
+
+const ChatMessageRows = memo(({
+	messages, highlightedMessageId, ...events
+}: Pick<PakkiChatMessageItemProps, 'onDeleted' | 'onReacted' | 'onUnreacted' | 'onNavigate'> & {
+	messages: PakkiUnifiedChatMessage[];
+	highlightedMessageId: string | null;
+}) => {
+	return messages.map((message, i) => {
+		const sep = i > 0 ? computeDateSeparatorPair(messages[i - 1]!.createdAt, message.createdAt) : null;
+		return h('div', { key: message.id, className: styles.messageWrap },
+			sep && h(PakkiDateSeparator, { prevText: sep.prevText, nextText: sep.nextText }),
+			h(PakkiChatMessageItem, { message, highlighted: highlightedMessageId === message.id, ...events }),
+		);
+	});
+});
 
 function ChatSearchTab(props: {
 	me: Misskey.entities.UserLite; canLocalChat: boolean; userId?: string; roomId?: string;
@@ -235,9 +252,7 @@ function ChatRoom({
 	const [room, setRoom] = useState<Misskey.entities.ChatRoom | null>(null);
 	const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
 	const [showIndicator, setShowIndicator] = useState(false);
-	const [draftKey, setDraftKey] = useState('');
-	const [text, setText] = useState('');
-	const [file, setFile] = useState<Misskey.entities.DriveFile | null>(null);
+	const { draftKey, text, file, setText, setFile, restoreDraft, clearSentDraft } = useChatDraft(viewerId);
 	const [sending, setSending] = useState(false);
 	const [emojiPopoverOpen, setEmojiPopoverOpen] = useState(false);
 
@@ -384,10 +399,7 @@ function ChatRoom({
 		}
 		const key = res.directPeers.length > 0 ? `direct:${serializeDirectParticipantsParam(res.directPeers.map(peer => peer.id))}`
 			: res.user ? `user:${res.user.id}` : res.room ? `room:${res.room.id}` : '';
-		const draft = readChatDraft(viewerId, key);
-		setDraftKey(key);
-		setText(draft?.text ?? '');
-		setFile(draft?.file ?? null);
+		restoreDraft(key);
 		setUser(res.user); setDirectPeers(res.directPeers); setRoom(res.room); setMessages(res.messages);
 		canFetchMoreChatRef.current = res.canFetchMoreChat ?? res.canFetchMore;
 		canFetchMoreDirectRef.current = res.canFetchMoreDirect ?? res.canFetchMore;
@@ -398,7 +410,7 @@ function ChatRoom({
 		if (viewerHasUnreadChatMessagesRef.current) void bridge?.actions.refreshCurrentAccount?.();
 	}, [
 		bridge, canLocalChat, captureDirectNotes, releaseConversation, isRoutePolicyGated, navigate,
-		parsedParticipantIds, rawMessageId, rawRoomId, resolvedSingleUserId, viewerId,
+		parsedParticipantIds, rawMessageId, rawRoomId, resolvedSingleUserId, restoreDraft, viewerId,
 	]);
 
 	useEffect(() => {
@@ -407,15 +419,11 @@ function ChatRoom({
 	}, [releaseConversation, loadConversation]);
 
 	useEffect(() => {
-		if (viewerId && draftKey) writeChatDraft(viewerId, draftKey, text, file);
-	}, [draftKey, file, text, viewerId]);
-
-	useEffect(() => {
 		const textarea = textareaElRef.current;
 		if (!textarea) return undefined;
 		const ctrl = new PakkiAutocompleteController(textarea, () => textarea.value, (next) => setText(next));
 		return () => ctrl.detach();
-	}, [initialized, tab]);
+	}, [initialized, setText, tab]);
 
 	useEffect(() => {
 		if (!emojiPopoverOpen || typeof window === 'undefined') return undefined;
@@ -514,7 +522,7 @@ function ChatRoom({
 		}
 		const picked = await chooseDriveFile({ multiple: false });
 		if (picked[0]) setFile(picked[0]);
-	}, [bridge, viewerEntity]);
+	}, [bridge, setFile, viewerEntity]);
 
 	const openAttachMenu = useCallback((ev: ReactMouseEvent<HTMLButtonElement>) => {
 		void pakkiPopupMenu([
@@ -522,12 +530,12 @@ function ChatRoom({
 			{ text: pakkiI18n.ts.fromDrive, icon: 'ti ti-cloud', action: () => { void pickFromDrive(); } },
 			{ text: pakkiI18n.ts.fromUrl, icon: 'ti ti-link', action: () => { void chooseFileFromUrl().then((f) => { if (f) setFile(f); }); } },
 		], ev.currentTarget);
-	}, [pickFromDrive]);
+	}, [pickFromDrive, setFile]);
 
 	const attachUploadedFile = useCallback(async (rawFile: File) => {
 		const uploaded = await uploadSingleFile(rawFile);
 		if (uploaded) setFile(uploaded);
-	}, [uploadSingleFile]);
+	}, [setFile, uploadSingleFile]);
 
 	const handleFileInputChange = useCallback(async (ev: ReactChangeEvent<HTMLInputElement>) => {
 		const picked = ev.target.files ? Array.from(ev.target.files) : [];
@@ -560,7 +568,7 @@ function ChatRoom({
 		if (ev.dataTransfer.files.length > 1) { ev.preventDefault(); ev.stopPropagation(); void pakkiAlert({ type: 'error', text: pakkiI18n.ts.onlyOneFileCanBeAttached }); return; }
 		const dropped = getPakkiDragData(ev, 'driveFiles');
 		if (dropped?.[0]) { ev.preventDefault(); ev.stopPropagation(); setFile(dropped[0]); }
-	}, [attachUploadedFile]);
+	}, [attachUploadedFile, setFile]);
 
 	const insertEmojiAtCursor = useCallback((emoji: string) => {
 		const el = textareaElRef.current;
@@ -569,7 +577,7 @@ function ChatRoom({
 		const end = el.selectionEnd ?? start;
 		setText((prev) => `${prev.slice(0, start)}${emoji}${prev.slice(end)}`);
 		window.requestAnimationFrame(() => { el.focus(); el.setSelectionRange(start + emoji.length, start + emoji.length); });
-	}, [text.length]);
+	}, [setText, text.length]);
 
 	const togglePakkiEmojiPickerPopover = useCallback(() => setEmojiPopoverOpen((prev) => !prev), []);
 
@@ -592,8 +600,7 @@ function ChatRoom({
 			}
 			if (sent.shouldSubscribeNote) captureDirectNotes([sent.message]);
 			appendLiveMessage(sent.message, false);
-			setText(current => current === text ? '' : current);
-			setFile(current => current?.id === file?.id ? null : current);
+			clearSentDraft(text, file?.id);
 			setEmojiPopoverOpen(false);
 		} catch (err: unknown) {
 			if (reqGenRef.current === gen) void pakkiAlert({ type: 'error', text: toChatErrorMessage(err, pakkiI18n.ts.somethingHappened) });
@@ -601,7 +608,7 @@ function ChatRoom({
 			if (reqGenRef.current === gen) setSending(false);
 		}
 	}, [
-		appendLiveMessage, canSend, captureDirectNotes, chatAvailability, directPeers, directPeersMap,
+		appendLiveMessage, canSend, captureDirectNotes, chatAvailability, clearSentDraft, directPeers, directPeersMap,
 		draftKey, file?.id, isDirectGroup, isFederated, latestDirectNoteId, room, text, user, viewerEntity,
 	]);
 
@@ -651,9 +658,12 @@ function ChatRoom({
 		noteUnsubMapRef.current.delete(id);
 	}, []);
 
-	const onMessageReaction = useCallback((added: boolean) => ({ messageId, reaction }: { messageId: string; reaction: string }) => {
-		if (!viewerEntity) return;
-		setMessages((prev) => prev.map((m) => (m.id === messageId ? applyChatReactionUpdate(m, viewerEntity, reaction, added) : m)));
+	const reactions = useMemo(() => {
+		const update = (added: boolean) => ({ messageId, reaction }: { messageId: string; reaction: string }) => {
+			if (!viewerEntity) return;
+			setMessages((prev) => prev.map((m) => (m.id === messageId ? applyChatReactionUpdate(m, viewerEntity, reaction, added) : m)));
+		};
+		return { onReacted: update(true), onUnreacted: update(false) };
 	}, [viewerEntity]);
 
 	const pageMetadata = useMemo<PakkiPageMetadata>(() => {
@@ -757,16 +767,7 @@ function ChatRoom({
 								canFetchMore && h('div', { className: styles.moreWrap },
 									h(PakkiButton, { primary: true, rounded: true, wait: moreFetching, className: styles.moreButton, dataTestId: 'chat-load-more-btn', onClick: () => { void fetchMore(); } }, pakkiI18n.ts.loadMore),
 								),
-								messages.map((message, i) => {
-									const sep = i > 0 ? computeDateSeparatorPair(messages[i - 1]!.createdAt, message.createdAt) : null;
-									return h('div', { key: message.id, className: styles.messageWrap },
-										sep && h(PakkiDateSeparator, { prevText: sep.prevText, nextText: sep.nextText }),
-										h(PakkiChatMessageItem, {
-											message, highlighted: highlightedMessageId === message.id,
-											onDeleted: onMessageDeleted, onReacted: onMessageReaction(true), onUnreacted: onMessageReaction(false), onNavigate: navigate,
-										}),
-									);
-								}),
+								h(ChatMessageRows, { messages, highlightedMessageId, onDeleted: onMessageDeleted, ...reactions, onNavigate: navigate }),
 							),
 				hasFederatedParticipant && snapshot?.federation === 'none' && h(PakkiInfo, { warn: true }, pakkiI18n.ts._chat.chatNotAvailableInOtherAccount),
 				room && chatAvailability !== 'available' && h(PakkiInfo, { warn: true },

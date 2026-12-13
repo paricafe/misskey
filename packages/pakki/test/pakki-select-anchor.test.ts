@@ -24,11 +24,14 @@ function open() {
 	window.document.body.appendChild(el);
 	root = createRoot(el);
 	act(() => root.render(createElement('div', { onClick: outerClick },
-		createElement(PakkiSelect<string>, {
-			items: ['a', 'b', 'c'].map(value => ({ label: value, value })),
-			value: 'b',
-			onChange: change,
-		}),
+		createElement('nav'),
+		createElement('main', null,
+			createElement(PakkiSelect<string>, {
+				items: ['a', 'b', 'c'].map(value => ({ label: value, value })),
+				value: 'b',
+				onChange: change,
+			}),
+		),
 	)));
 	const trigger = el.querySelector<HTMLElement>('[role="combobox"]')!;
 	act(() => { trigger.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true })); });
@@ -36,7 +39,7 @@ function open() {
 	return { trigger, list, backdrop: list.parentElement! };
 }
 
-describe('mobile PakkiSelect', () => {
+describe('PakkiSelect positioning', () => {
 	beforeEach(() => {
 		setPakkiMotionEnabledGetter(() => false);
 		origin = new DOMRect(70, 120, 244, 44);
@@ -59,6 +62,77 @@ describe('mobile PakkiSelect', () => {
 		vi.clearAllMocks();
 		vi.restoreAllMocks();
 		vi.unstubAllGlobals();
+	});
+
+	it('keeps the desktop edge aligned after resizing, scrolling and zooming without moving focus or the list scroll', () => {
+		const width = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1280);
+		viewport.width = 1280;
+		origin = new DOMRect(230, 115, 260, 40);
+		vi.spyOn(window.HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(148);
+		const { list, trigger } = open();
+		expect(list.style.left).toBe('230px');
+		expect(list.style.top).toBe('159px');
+		list.scrollTop = 20;
+		width.mockReturnValue(1650);
+		viewport.width = 1650;
+		origin = new DOMRect(413.5, 115, 260, 40);
+		window.dispatchEvent(new window.Event('resize'));
+		expect(Math.abs(parseFloat(list.style.left) - origin.left)).toBeLessThanOrEqual(1);
+		expect(list.style.width).toBe('260px');
+		origin = new DOMRect(413.5, 750, 132, 40);
+		trigger.parentElement!.dispatchEvent(new window.Event('scroll'));
+		expect(list.style.top).toBe('598px');
+		expect(list.style.width).toBe('200px');
+		Object.assign(viewport, { offsetLeft: 200, width: 400 });
+		viewport.dispatchEvent(new window.Event('resize'));
+		expect(list.style.left).toBe('388px');
+		expect(list.scrollTop).toBe(20);
+		expect(window.document.activeElement).toBe(list.querySelector('[aria-selected="true"]'));
+		act(() => { window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' })); });
+		expect(window.document.activeElement).toBe(trigger);
+		origin = new DOMRect(220, 110, 252, 40);
+		window.dispatchEvent(new window.Event('resize'));
+		viewport.dispatchEvent(new window.Event('scroll'));
+		expect(list.style.left).toBe('388px');
+	});
+
+	it('follows a desktop rail layout animation only until it ends or the menu closes', () => {
+		vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1280);
+		viewport.width = 1280;
+		const resize = new Map<Element, () => void>();
+		vi.stubGlobal('ResizeObserver', class {
+			constructor(private update: () => void) {}
+			observe(target: Element) { resize.set(target, this.update); }
+			disconnect() {
+				for (const [target, update] of resize) if (update === this.update) resize.delete(target);
+			}
+		});
+		const { list, trigger } = open();
+		const column = trigger.closest('main')!;
+		const rail = column.previousElementSibling!;
+		const frames: FrameRequestCallback[] = [];
+		vi.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => frames.push(cb));
+		const cancel = vi.spyOn(window, 'cancelAnimationFrame');
+		const animations = vi.fn(() => [{ playState: 'running' }]);
+		Object.defineProperty(column, 'getAnimations', { value: animations });
+		origin = new DOMRect(190, 120, 244, 44);
+		resize.get(rail)?.();
+		expect(list.style.left).toBe('190px');
+		origin = new DOMRect(217, 120, 244, 44);
+		frames.shift()!(16);
+		expect(list.style.left).toBe('217px');
+		animations.mockReturnValueOnce([]);
+		origin = new DOMRect(230, 120, 244, 44);
+		frames.shift()!(32);
+		expect(list.style.left).toBe('230px');
+		expect(frames).toHaveLength(0);
+		resize.get(column)?.();
+		act(() => { window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' })); });
+		expect(cancel).toHaveBeenCalled();
+		expect(resize.has(column)).toBe(false);
+		expect(resize.has(rail)).toBe(false);
+		expect(resize.has(trigger)).toBe(false);
+		expect(resize.has(list)).toBe(false);
 	});
 
 	it('tracks the field, flips up when needed, and constrains long lists to the visible viewport', () => {

@@ -37,14 +37,16 @@ import {
 	resolveRouteFallbackTitle,
 } from './PakkiSearchMarker.js';
 import { useAdaptiveSplitNav } from './use-adaptive-split-nav.js';
+import { MAX_SEARCH_RESULTS, useShellSearchSelection } from './use-shell-search-selection.js';
 import styles from './pakki-settings-shell.module.scss';
 import type {
 	PakkiSettingsShellNavGroup,
 	PakkiSettingsShellNavItem,
 } from './use-adaptive-split-nav.js';
+import type { SearchResultEntry } from './use-shell-search-selection.js';
 import type { PakkiSettingsSearchIndexItem } from '../../../core/settings-context.js';
 import type { PakkiBridgeActions } from '../../../core/types.js';
-import type { KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 export type PakkiSettingsShellProps = {
 	activePath: string;
@@ -55,17 +57,6 @@ export type PakkiSettingsShellProps = {
 	groups?: readonly PakkiSettingsShellNavGroup[];
 	narrowThreshold?: number;
 };
-
-type SearchResultEntry = {
-	id: string;
-	path: string;
-	label: string;
-	icon?: string;
-	isRoot: boolean;
-	parentLabels: string[];
-};
-
-const MAX_SEARCH_RESULTS = 20;
 
 export function PakkiSettingsShell({
 	activePath,
@@ -94,7 +85,6 @@ export function PakkiSettingsShell({
 	const [storagePersisted, setStoragePersisted] = useState<boolean | null>(null);
 	const [searchIndex, setSearchIndex] = useState<readonly PakkiSettingsSearchIndexItem[]>([]);
 	const [searchQuery, setSearchQuery] = useState('');
-	const [searchSelectedIndex, setSearchSelectedIndex] = useState<number | null>(null);
 	const [iconSearchOpen, setIconSearchOpen] = useState(false);
 	const [popoverPos, setPopoverPos] = useState({ left: 72, top: 16 });
 
@@ -332,7 +322,6 @@ export function PakkiSettingsShell({
 	const closeIconSearch = useCallback(() => {
 		setIconSearchOpen(false);
 		setSearchQuery('');
-		setSearchSelectedIndex(null);
 	}, []);
 
 	const toggleIconSearch = useCallback(() => {
@@ -381,50 +370,9 @@ export function PakkiSettingsShell({
 		onNavigate(`${entry.path}#${entry.id}`);
 	}, [closeIconSearch, iconSearchOpen, onNavigate]);
 
-	const handleSearchChange = useCallback((next: string) => {
-		setSearchQuery(next);
-		setSearchSelectedIndex(null);
-	}, []);
-
-	const handleSearchKeyDown = useCallback((ev: KeyboardEvent<HTMLInputElement>) => {
-		if (ev.nativeEvent?.isComposing || ev.key === 'Process') return;
-
-		if (ev.key === 'Escape') {
-			ev.preventDefault();
-			if (iconSearchOpen) {
-				closeIconSearch();
-			} else if (searchQuery !== '') {
-				setSearchQuery('');
-				setSearchSelectedIndex(null);
-			}
-			return;
-		}
-
-		if (ev.key === 'ArrowDown') {
-			if (searchResults.length === 0) return;
-			ev.preventDefault();
-			setSearchSelectedIndex((prev) => (prev == null || prev + 1 >= searchResults.length ? 0 : prev + 1));
-			return;
-		}
-
-		if (ev.key === 'ArrowUp') {
-			if (searchResults.length === 0) return;
-			ev.preventDefault();
-			setSearchSelectedIndex((prev) => (prev == null || prev - 1 < 0 ? searchResults.length - 1 : prev - 1));
-			return;
-		}
-
-		if (ev.key === 'Enter' && searchResults.length > 0) {
-			ev.preventDefault();
-			const idx = searchSelectedIndex != null && searchSelectedIndex < searchResults.length
-				? searchSelectedIndex
-				: 0;
-			const chosen = searchResults[idx];
-			if (chosen) {
-				navigateToSearchResult(chosen);
-			}
-		}
-	}, [closeIconSearch, iconSearchOpen, navigateToSearchResult, searchQuery, searchResults, searchSelectedIndex]);
+	const { searchSelectedIndex, handleSearchKeyDown } = useShellSearchSelection(
+		searchResults, navigateToSearchResult, closeIconSearch,
+	);
 
 	const isSyncDeviceDarkMode = storeSyncDeviceDarkMode !== undefined
 		? Boolean(storeSyncDeviceDarkMode)
@@ -666,7 +614,7 @@ export function PakkiSettingsShell({
 						placeholder: pakkiI18n.ts.search,
 						ariaLabel: pakkiI18n.ts.search,
 						prefix: h('i', { className: 'ti ti-search', 'aria-hidden': true }),
-						onChange: (next) => handleSearchChange(String(next ?? '')),
+						onChange: (next) => setSearchQuery(String(next ?? '')),
 						onKeyDown: handleSearchKeyDown,
 					}),
 				)),
@@ -711,7 +659,7 @@ export function PakkiSettingsShell({
 				ariaLabel: pakkiI18n.ts.search,
 				autofocus: true,
 				prefix: h('i', { className: 'ti ti-search', 'aria-hidden': true }),
-				onChange: (next) => handleSearchChange(String(next ?? '')),
+				onChange: (next) => setSearchQuery(String(next ?? '')),
 				onKeyDown: handleSearchKeyDown,
 			}),
 			searchQuery.trim() !== '' && renderSearchResults(searchResults),

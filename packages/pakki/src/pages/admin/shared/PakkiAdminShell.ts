@@ -26,6 +26,7 @@ import {
 	PakkiSearchMarkerProvider,
 } from '../../settings/shell/PakkiSearchMarker.js';
 import { useAdaptiveSplitNav } from '../../settings/shell/use-adaptive-split-nav.js';
+import { MAX_SEARCH_RESULTS, useShellSearchSelection } from '../../settings/shell/use-shell-search-selection.js';
 import shellStyles from '../../settings/shell/pakki-settings-shell.module.scss';
 import {
 	pakkiLookupApObject,
@@ -37,20 +38,10 @@ import type {
 	PakkiSettingsShellNavGroup,
 	PakkiSettingsShellNavItem,
 } from '../../settings/shell/use-adaptive-split-nav.js';
+import type { SearchResultEntry } from '../../settings/shell/use-shell-search-selection.js';
 import type { PakkiSettingsSearchIndexItem } from '../../../core/settings-context.js';
 import type * as Misskey from 'misskey-js';
-import type { KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
-
-type SearchResultEntry = {
-	id: string;
-	path: string;
-	label: string;
-	icon?: string;
-	isRoot: boolean;
-	parentLabels: string[];
-};
-
-const MAX_SEARCH_RESULTS = 20;
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 export type PakkiAdminShellProps = {
 	activePath: string;
@@ -94,7 +85,6 @@ export function PakkiAdminShell({
 	const [hasPendingApprovals, setHasPendingApprovals] = useState(false);
 	const [searchIndex, setSearchIndex] = useState<readonly PakkiSettingsSearchIndexItem[]>([]);
 	const [searchQuery, setSearchQuery] = useState('');
-	const [searchSelectedIndex, setSearchSelectedIndex] = useState<number | null>(null);
 	const [iconSearchOpen, setIconSearchOpen] = useState(false);
 	const [popoverPos, setPopoverPos] = useState({ left: 72, top: 16 });
 	const [manualMarker, setManualMarker] = useState<{ pathname: string; id: string } | null>(null);
@@ -331,38 +321,21 @@ export function PakkiAdminShell({
 		return () => window.document.removeEventListener('pointerdown', onDocPointer);
 	}, [iconOnly, iconSearchOpen]);
 
-	const selectSearchResult = useCallback((entry: SearchResultEntry) => {
+	const closeSearch = useCallback(() => {
 		setSearchQuery('');
-		setSearchSelectedIndex(null);
 		setIconSearchOpen(false);
+	}, []);
+
+	const selectSearchResult = useCallback((entry: SearchResultEntry) => {
+		closeSearch();
 		const targetPath = entry.isRoot ? entry.path : `${entry.path}#${entry.id}`;
 		setManualMarker(entry.isRoot ? null : { pathname: entry.path, id: entry.id });
 		onNavigate(targetPath);
-	}, [onNavigate]);
+	}, [closeSearch, onNavigate]);
 
-	const handleSearchKeyDown = useCallback((ev: KeyboardEvent<HTMLElement>) => {
-		if (searchResults.length === 0) {
-			if (ev.key === 'Escape') {
-				setSearchQuery('');
-				setIconSearchOpen(false);
-			}
-			return;
-		}
-		if (ev.key === 'ArrowDown' || ev.key === 'Tab') {
-			ev.preventDefault();
-			setSearchSelectedIndex((prev) => (prev == null ? 0 : (prev + 1) % searchResults.length));
-		} else if (ev.key === 'ArrowUp') {
-			ev.preventDefault();
-			setSearchSelectedIndex((prev) => (prev == null ? searchResults.length - 1 : (prev - 1 + searchResults.length) % searchResults.length));
-		} else if (ev.key === 'Enter') {
-			ev.preventDefault();
-			selectSearchResult(searchResults[searchSelectedIndex ?? 0]!);
-		} else if (ev.key === 'Escape') {
-			setSearchQuery('');
-			setSearchSelectedIndex(null);
-			setIconSearchOpen(false);
-		}
-	}, [searchResults, searchSelectedIndex, selectSearchResult]);
+	const { searchSelectedIndex, handleSearchKeyDown } = useShellSearchSelection(
+		searchResults, selectSearchResult, closeSearch, { tabToAdvance: true },
+	);
 
 	const noMaintainer = !(meta?.maintainerName || snapshot) || !meta?.maintainerName || !meta?.maintainerEmail;
 	const noInquiryUrl = !meta?.inquiryUrl;
@@ -437,7 +410,7 @@ export function PakkiAdminShell({
 		searchResults.map((entry, idx) => h('button', {
 			key: entry.id,
 			type: 'button',
-			className: cx(shellStyles.searchResultItem, searchSelectedIndex === idx && shellStyles.searchResultItemSelected),
+			className: cx(shellStyles.searchResultItem, searchSelectedIndex === idx && shellStyles.searchResultSelected),
 			onClick: () => selectSearchResult(entry),
 		},
 		entry.icon && h('i', { className: cx(shellStyles.searchResultIcon, entry.icon), 'aria-hidden': true }),

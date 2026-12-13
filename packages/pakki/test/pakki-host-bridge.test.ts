@@ -15,7 +15,8 @@ import {
 } from '@/pages/index.js';
 import { PakkiApp } from '@/shell/PakkiApp.js';
 import { pakkiStorage } from '@/runtime/storage.js';
-import { switchUiMode } from '@/runtime/session.js';
+import { getAccount, setAccount, switchUiMode } from '@/runtime/session.js';
+import type { AccountWithToken } from '@/runtime/session.js';
 import { PakkiStandaloneProviders } from '@/host/PakkiStandaloneProviders.js';
 import { createStandalonePakkiBridge } from '@/host/create-pakki-bridge.js';
 import { buildAdminSearchIndex, buildSettingsSearchIndex } from '@/host/search-indexes.js';
@@ -102,6 +103,47 @@ describe('pakki zero-Vue host and bridge', () => {
 				configurable: true,
 				value: originalLocation,
 			});
+		}
+	});
+
+	it('updates titles without broadcasting unchanged layout and still publishes width, route and account changes', () => {
+		const bridge = createStandalonePakkiBridge();
+		const previous = getAccount();
+		try {
+			bridge.actions.navigate('/explore', { mode: 'replace' });
+			bridge.actions.setPageMetadata?.(null);
+			const initial = bridge.getSnapshot();
+			const initialTitle = window.document.title;
+			const listener = vi.fn();
+			bridge.subscribe(listener);
+			bridge.actions.setPageMetadata?.({ title: 'Search' });
+			expect(window.document.title).toContain('Search');
+			bridge.actions.setPageMetadata?.({ title: 'Results', subtitle: '12' });
+			expect(window.document.title).toContain('Results');
+			bridge.actions.setPageMetadata?.(null);
+			expect(window.document.title).toBe(initialTitle);
+			expect(listener).not.toHaveBeenCalled();
+			expect(bridge.getSnapshot()).toBe(initial);
+
+			bridge.actions.setPageMetadata?.({ title: 'Wide', needWideArea: true });
+			const wide = bridge.getSnapshot();
+			expect(wide.pageNeedWideArea).toBe(true);
+			bridge.actions.setPageMetadata?.({ title: 'Wider', needWideArea: true });
+			expect(window.document.title).toContain('Wider');
+			expect(bridge.getSnapshot()).toBe(wide);
+			expect(listener).toHaveBeenCalledTimes(1);
+			bridge.actions.setPageMetadata?.(null);
+			expect(bridge.getSnapshot().pageNeedWideArea).toBe(false);
+			expect(listener).toHaveBeenCalledTimes(2);
+
+			bridge.actions.setPageMetadata?.({ title: 'Wide', needWideArea: true });
+			bridge.actions.navigate('/settings', { mode: 'replace' });
+			expect(bridge.getSnapshot()).toMatchObject({ fullPath: '/settings', pageNeedWideArea: false });
+			setAccount({ id: 'current', username: 'current', token: 'test', policies: {} } as AccountWithToken);
+			expect(bridge.getSnapshot().user?.id).toBe('current');
+		} finally {
+			bridge.dispose();
+			setAccount(previous);
 		}
 	});
 

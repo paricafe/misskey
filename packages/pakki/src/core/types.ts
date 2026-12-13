@@ -576,6 +576,12 @@ export type PakkiBubbleGameState = {
 	playAreaMargin: number;
 };
 
+export type PakkiBubbleGameFactory = (opts: {
+	gameMode: PakkiBubbleGameMode;
+	mute: boolean;
+	onFusionEffect?: (fx: { domX: number; domY: number; value: string }) => void;
+}) => PakkiBubbleGameController;
+
 export type PakkiBubbleGameController = {
 	mount: (canvas: HTMLCanvasElement, container: HTMLElement) => Promise<void>;
 	dispose: () => void;
@@ -627,11 +633,7 @@ export type PakkiReversiEngineHandle = {
 
 export type PakkiGamesHostBridge = {
 	playAudioUrl: (url: string, opts?: { volume?: number; pan?: number; playbackRate?: number }) => Promise<void>;
-	createBubbleGameController: (opts: {
-		gameMode: PakkiBubbleGameMode;
-		mute: boolean;
-		onFusionEffect?: (fx: { domX: number; domY: number; value: string }) => void;
-	}) => PakkiBubbleGameController;
+	loadBubbleGameFactory: () => Promise<PakkiBubbleGameFactory>;
 	getReversiPresets: () => Promise<{
 		maps: Record<string, PakkiReversiMapPreset>;
 		maxWidth: number;

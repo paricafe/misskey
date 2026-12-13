@@ -24,6 +24,7 @@ import { createTestPakkiI18n } from './test-i18n.js';
 import type {
 	PakkiBridge,
 	PakkiBubbleGameController,
+	PakkiBubbleGameFactory,
 	PakkiBubbleGameState,
 	PakkiGamesHostBridge,
 	PakkiReversiEngineHandle,
@@ -160,7 +161,7 @@ function createMockGamesBridge(overrides: Partial<PakkiGamesHostBridge> = {}): P
 	};
 	return {
 		playAudioUrl: vi.fn(async () => {}),
-		createBubbleGameController: vi.fn(() => bubbleController),
+		loadBubbleGameFactory: vi.fn(async () => () => bubbleController),
 		getReversiPresets: vi.fn(async () => ({
 			maps: { standard: { name: 'Standard', data: ['    ', '    ', '    ', '    '] } },
 			maxWidth: 16,
@@ -378,54 +379,66 @@ describe('Batch 6.4: Games & Reversi', () => {
 		expect(claimAchievement).toHaveBeenCalledWith('cookieClicked');
 	});
 
-	it('transitions PakkiBubbleGamePage from title to stage and disposes controller on unmount', async () => {
-		const dispose = vi.fn();
-		const hold = vi.fn();
-		const mount = vi.fn(async () => {});
-		const games = createMockGamesBridge({
-			createBubbleGameController: vi.fn(() => ({
-				...createMockGamesBridge().createBubbleGameController({ gameMode: 'normal', mute: false }),
-				mount,
-				hold,
-				dispose,
-			})),
-		});
-		const request = vi.fn(async (endpoint: string) => {
-			if (endpoint === 'bubble-game/ranking') return [];
-			return {};
-		});
-		setPakkiApiRuntime(createTestApiRuntime(request));
-		const bridge = createBridge({ games });
-
+	async function openBubbleGame(games: PakkiGamesHostBridge) {
+		setPakkiApiRuntime(createTestApiRuntime(async () => []));
 		activeRoot = createRoot(container!);
 		await act(async () => {
-			activeRoot!.render(h(PakkiHostProvider, { bridge }, h(PakkiBubbleGamePage)));
+			activeRoot!.render(h(PakkiHostProvider, { bridge: createBridge({ games }) }, h(PakkiBubbleGamePage)));
 		});
-		await flushMicrotasks();
+		expect(games.loadBubbleGameFactory).not.toHaveBeenCalled();
+		await clickGameButton(createTestPakkiI18n().ts.start);
+	}
 
-		const i18n = createTestPakkiI18n();
-		const startBtn = Array.from(container!.querySelectorAll('button')).find((b) =>
-			b.textContent === i18n.ts.start,
-		)!;
-		await act(async () => {
-			startBtn.click();
-		});
-		await flushMicrotasks();
+	async function clickGameButton(text: string) {
+		const button = Array.from(container!.querySelectorAll('button')).find(b => b.textContent === text);
+		expect(button).toBeDefined();
+		await act(async () => button!.click());
+	}
 
-		expect(mount).toHaveBeenCalledTimes(1);
-		const holdBtn = Array.from(container!.querySelectorAll('button')).find((b) =>
-			b.textContent === i18n.ts._bubbleGame.hold,
-		)!;
-		await act(async () => {
-			holdBtn.click();
-		});
-		expect(hold).toHaveBeenCalledTimes(1);
-
+	it('loads the bubble engine on start and disposes the mounted controller on exit', async () => {
+		const games = createMockGamesBridge();
+		const create = await games.loadBubbleGameFactory();
+		const controller = create({ gameMode: 'normal', mute: false });
+		await openBubbleGame(createMockGamesBridge({ loadBubbleGameFactory: vi.fn(async () => create) }));
+		expect(controller.mount).toHaveBeenCalledTimes(1);
+		await clickGameButton(createTestPakkiI18n().ts._bubbleGame.hold);
+		expect(controller.hold).toHaveBeenCalledTimes(1);
 		act(() => {
 			activeRoot!.unmount();
 			activeRoot = null;
 		});
-		expect(dispose).toHaveBeenCalledTimes(1);
+		expect(controller.dispose).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not create an engine if the user left while its module was loading', async () => {
+		const pending = Promise.withResolvers<PakkiBubbleGameFactory>();
+		const create = vi.fn<PakkiBubbleGameFactory>();
+		const load = vi.fn(() => pending.promise);
+		await openBubbleGame(createMockGamesBridge({ loadBubbleGameFactory: load }));
+		expect(load).toHaveBeenCalledTimes(1);
+		act(() => {
+			activeRoot!.unmount();
+			activeRoot = null;
+		});
+		await act(async () => pending.resolve(create));
+		expect(create).not.toHaveBeenCalled();
+	});
+
+	it('retries a failed download or mount without keeping the previous controller', async () => {
+		const factory = await createMockGamesBridge().loadBubbleGameFactory();
+		const controller = factory({ gameMode: 'normal', mute: false });
+		const failed = { ...controller, dispose: vi.fn(), mount: vi.fn().mockRejectedValue(new Error('mount failed')) };
+		const create = vi.fn<PakkiBubbleGameFactory>().mockReturnValueOnce(failed).mockReturnValue(controller);
+		const load = vi.fn(async () => create).mockRejectedValueOnce(new Error('offline'));
+		await openBubbleGame(createMockGamesBridge({ loadBubbleGameFactory: load }));
+		expect(create).not.toHaveBeenCalled();
+		await clickGameButton(createTestPakkiI18n().ts.retry);
+		expect(failed.dispose).toHaveBeenCalledTimes(1);
+		await clickGameButton(createTestPakkiI18n().ts.retry);
+		expect(load).toHaveBeenCalledTimes(3);
+		expect(controller.mount).toHaveBeenCalledTimes(1);
+		expect(controller.dispose).not.toHaveBeenCalled();
+		expect(container!.querySelector('canvas')).not.toBeNull();
 	});
 
 	it('gates reversi/invitations and reversi channel strictly on signed-in user in PakkiReversiIndexPage', async () => {

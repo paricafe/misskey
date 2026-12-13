@@ -13,12 +13,14 @@ import { PakkiHostProvider } from '../src/core/host-context.js';
 import { setPakkiMotionEnabledGetter } from '../src/core/pakki-motion.js';
 import { matchPakkiReactRoute } from '../src/core/route-registry.js';
 import { setPakkiI18n } from '../src/core/runtime.js';
+import { pakkiStorage } from '../src/core/storage.js';
 import { resetPakkiDriveLaunchersForTest } from '../src/drive/index.js';
 import { pakkiReactionPicker, resetPakkiEmojiPickerRuntimeForTest, resetPakkiEmojiPickersForTest, setPakkiEmojiPickerRuntime } from '../src/emoji/index.js';
 import { PakkiMfmProvider } from '../src/mfm/index.js';
 import { PakkiNoteProvider } from '../src/note/index.js';
 import { PakkiOverlayHost, clearPakkiOverlaysForTest } from '../src/overlays/PakkiOverlayHost.js';
 import { getPakkiPopupOrigin } from '../src/overlays/popup-anchor.js';
+import * as messageItems from '../src/pages/chat/PakkiChatMessageItem.js';
 import {
 	PakkiChatListPage,
 	PakkiChatMessageItem,
@@ -754,6 +756,91 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 		resetPakkiEmojiPickerRuntimeForTest();
 		resetPakkiEmojiPickersForTest();
 		setPakkiMotionEnabledGetter(null);
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+	});
+
+	function typeText(textarea: HTMLTextAreaElement, next: string) {
+		act(() => {
+			Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set?.call(textarea, next);
+			textarea.dispatchEvent(new window.Event('input', { bubbles: true }));
+		});
+	}
+
+	it('skips rendering the existing message rows during input and coalesces draft writes', async () => {
+		const peer = makeUserDetailed();
+		const messages = Array.from({ length: 20 }, (_, i) => makeChatMessage({ id: `m-${i}` }));
+		const { channels } = makeApiRuntime(async endpoint => {
+			if (endpoint === 'users/show') return peer;
+			if (endpoint === 'chat/messages/user-timeline') return messages;
+			return [];
+		});
+		const renderRow = vi.spyOn(messageItems, 'PakkiChatMessageItem');
+		const el = mount(withProviders(createElement(PakkiChatRoomPage, { userId: peer.id })));
+		await flushMicrotasks();
+		expect(renderRow.mock.calls.length).toBeGreaterThanOrEqual(20);
+		renderRow.mockClear();
+		const read = vi.spyOn(pakkiStorage, 'getJson');
+		const write = vi.spyOn(pakkiStorage, 'setJson');
+		const calls = (spy: typeof read | typeof write) => spy.mock.calls.filter(([key]) => key === 'chatMessageDrafts:me-1').length;
+		const input = el.querySelector<HTMLTextAreaElement>('[data-testid="chat-composer-textarea"]')!;
+		vi.useFakeTimers();
+		for (const letter of 'hello') typeText(input, input.value + letter);
+		expect(input.value).toBe('hello');
+		expect(renderRow).not.toHaveBeenCalled();
+		expect([calls(read), calls(write)]).toEqual([0, 0]);
+		act(() => { vi.advanceTimersByTime(350); });
+		expect([calls(read), calls(write)]).toEqual([1, 1]);
+		expect(readChatDraft('me-1', `user:${peer.id}`)?.text).toBe('hello');
+		act(() => channels.find(c => c.channel === 'chatUser')?.emit('message', makeChatMessage({ id: 'new', text: 'Live update' })));
+		expect(el.textContent).toContain('Live update');
+		expect(input.value).toBe('hello');
+	});
+
+	it('keeps composing Enter local and flushes unsent changes on pagehide or unmount', async () => {
+		const peer = makeUserDetailed();
+		const { request } = makeApiRuntime(async endpoint => endpoint === 'users/show' ? peer : []);
+		const { bridge } = makeTestBridge({ chatSendOnEnter: true });
+		const el = mount(withProviders(createElement(PakkiChatRoomPage, { userId: peer.id }), bridge));
+		await flushMicrotasks();
+		const input = el.querySelector<HTMLTextAreaElement>('[data-testid="chat-composer-textarea"]')!;
+		typeText(input, '输入');
+		act(() => { input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true })); });
+		expect(request.mock.calls.some(([endpoint]) => endpoint === 'chat/messages/create-to-user')).toBe(false);
+		window.dispatchEvent(new window.Event('pagehide'));
+		expect(readChatDraft('me-1', `user:${peer.id}`)?.text).toBe('输入');
+		typeText(input, '输入完成');
+		act(() => roots.pop()!.unmount());
+		expect(readChatDraft('me-1', `user:${peer.id}`)?.text).toBe('输入完成');
+	});
+
+	it('retains a failed send and cancels the pending draft write on a successful retry', async () => {
+		const peer = makeUserDetailed();
+		let attempts = 0;
+		makeApiRuntime(async endpoint => {
+			if (endpoint === 'users/show') return peer;
+			if (endpoint === 'chat/messages/create-to-user') {
+				if (++attempts === 1) throw new Error('offline');
+				return makeChatMessage({ id: 'sent' });
+			}
+			return [];
+		});
+		const el = mount(withProviders(createElement(PakkiChatRoomPage, { userId: peer.id })));
+		await flushMicrotasks();
+		const input = el.querySelector<HTMLTextAreaElement>('[data-testid="chat-composer-textarea"]')!;
+		const send = el.querySelector<HTMLButtonElement>('[data-testid="chat-send-button"]')!;
+		vi.useFakeTimers();
+		typeText(input, 'first');
+		await act(async () => { send.click(); });
+		act(() => { vi.advanceTimersByTime(350); });
+		expect(input.value).toBe('first');
+		expect(readChatDraft('me-1', `user:${peer.id}`)?.text).toBe('first');
+		typeText(input, 'retry');
+		await act(async () => { send.click(); });
+		expect(input.value).toBe('');
+		expect(readChatDraft('me-1', `user:${peer.id}`)).toBeNull();
+		act(() => { vi.advanceTimersByTime(350); });
+		expect(readChatDraft('me-1', `user:${peer.id}`)).toBeNull();
 	});
 
 	it('keeps drafts and attachments separate when switching accounts in an open direct group', async () => {
@@ -819,7 +906,7 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 		expect(noteSubs.size).toBe(0);
 	});
 
-	async function startPendingDirectSend() {
+	async function startPendingDirectSend(actions: Partial<PakkiBridgeActions> = {}) {
 		const peer = makeUserDetailed({ id: 'u-remote', host: 'remote.example' });
 		const key = `user:${peer.id}`;
 		const sent = Promise.withResolvers<{ createdNote: Misskey.entities.Note }>();
@@ -829,7 +916,7 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 			return [];
 		});
 		writeChatDraft('me-1', key, 'sending', null);
-		const { bridge, switchViewer } = makeStandaloneChurnBridge();
+		const { bridge, switchViewer } = makeStandaloneChurnBridge({}, actions);
 		const el = mount(withProviders(createElement(PakkiChatRoomPage, { userId: peer.id }), bridge));
 		await flushMicrotasks();
 		act(() => el.querySelector<HTMLButtonElement>('[data-testid="chat-send-button"]')!.click());
@@ -851,14 +938,22 @@ describe('PakkiChatRoomPage & PakkiChatMessageItem', () => {
 	it('preserves the next message typed while a direct send is pending', async () => {
 		const { el, key, noteSubs, sent } = await startPendingDirectSend();
 		const textarea = el.querySelector<HTMLTextAreaElement>('[data-testid="chat-composer-textarea"]')!;
-		act(() => {
-			Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set?.call(textarea, 'second message');
-			textarea.dispatchEvent(new window.Event('input', { bubbles: true }));
-		});
+		typeText(textarea, 'second message');
 		await act(async () => { sent.resolve({ createdNote: makeDirectNote({ id: 'sent' }) }); });
 		expect(textarea.value).toBe('second message');
 		expect(readChatDraft('me-1', key)?.text).toBe('second message');
 		expect(noteSubs.has('sent')).toBe(true);
+	});
+
+	it('preserves the next attachment if the picker and send finish together', async () => {
+		const file = createMockDriveFile({ id: 'next', name: 'next.png', type: 'image/png', url: TINY_IMG, thumbnailUrl: TINY_IMG, isSensitive: false, comment: null });
+		const { el, key, sent } = await startPendingDirectSend({ pickDriveFiles: async () => [file] });
+		await act(async () => {
+			el.querySelector<HTMLButtonElement>('[data-testid="chat-drive-button"]')!.click();
+			sent.resolve({ createdNote: makeDirectNote({ id: 'sent' }) });
+		});
+		expect(el.querySelector('[data-testid="chat-attached-file"]')?.textContent).toContain(file.name);
+		expect(readChatDraft('me-1', key)).toMatchObject({ text: '', file: { id: file.id } });
 	});
 
 	it('leaves unowned legacy drafts and read marks untouched and does not restore them', async () => {

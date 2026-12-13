@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { resetPakkiApiRuntime, setPakkiApiRuntime } from '../src/core/api-client.js';
-import { buildSettingsSearchIndex } from '../src/host/search-indexes.js';
+import { buildAdminSearchIndex, buildSettingsSearchIndex } from '../src/host/search-indexes.js';
 import { getPakkiFontSize } from '../src/core/font-size.js';
 import { PakkiHostProvider } from '../src/core/host-context.js';
 import { getPakkiCopy } from '../src/core/pakki-copy.js';
@@ -32,6 +32,7 @@ import {
 	clearPakkiOverlaysForTest,
 	PakkiOverlayHost,
 } from '../src/overlays/PakkiOverlayHost.js';
+import { PakkiAdminShell } from '../src/pages/admin/shared/PakkiAdminShell.js';
 import {
 	PakkiSearchMarker,
 	PakkiSettingsShell,
@@ -503,6 +504,11 @@ async function mountTest(
 	mountedContainer = window.document.createElement('div');
 	window.document.body.appendChild(mountedContainer);
 	mountedRoot = createRoot(mountedContainer);
+	await renderTest(element, hostBridge, pakkiBridge);
+	return mountedContainer;
+}
+
+async function renderTest(element: ReactNode, hostBridge: PakkiSettingsHostBridge, pakkiBridge: PakkiBridge) {
 	await act(async () => {
 		mountedRoot!.render(
 			h(
@@ -521,7 +527,6 @@ async function mountTest(
 			),
 		);
 	});
-	return mountedContainer;
 }
 
 async function flushUi() {
@@ -548,6 +553,28 @@ function setInputValue(input: HTMLInputElement | HTMLTextAreaElement, next: stri
 	setter?.call(input, next);
 	input.dispatchEvent(new Event('input', { bubbles: true }));
 	input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function pressSearchKey(input: HTMLInputElement, key: string, isComposing = false) {
+	const event = new KeyboardEvent('keydown', { key, isComposing, bubbles: true, cancelable: true });
+	act(() => { input.dispatchEvent(event); });
+	return event.defaultPrevented;
+}
+
+async function mountAdminSearch(width: number) {
+	vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, width, 800));
+	setPakkiApiRuntime({
+		request: async () => [] as never,
+		requestGet: async () => ({}) as never,
+		connectChannel: vi.fn(),
+		subscribeNote: vi.fn(),
+	});
+	const { bridge, pakkiBridge } = createMockHostBridge({ account: { isAdmin: true } });
+	bridge.loadAdminSearchIndex = async () => buildAdminSearchIndex();
+	const onNavigate = vi.fn();
+	const shell = h(PakkiAdminShell, { activePath: '/admin/overview', onNavigate });
+	const container = await mountTest(shell, bridge, pakkiBridge);
+	return { container, onNavigate, shell, bridge, pakkiBridge };
 }
 
 function findButtonByText(root: ParentNode, substring: string): HTMLButtonElement | null {
@@ -721,6 +748,74 @@ describe('Pakki settings shell and general pages', () => {
 		expect(onNavigate).not.toHaveBeenCalled();
 		expect(container.querySelector('[data-pakki-split-mode="narrow"] input[type="search"]')).not.toBeNull();
 		expect(container.textContent).toContain('Account settings');
+	});
+
+	it.each([['wide-full', 1050], ['wide-icons', 604]] as const)('resets admin search selection after narrowing a query in %s', async (mode, width) => {
+		const { container, onNavigate } = await mountAdminSearch(width);
+		expect(container.querySelector('[data-pakki-admin-shell]')?.getAttribute('data-pakki-split-mode')).toBe(mode);
+		if (mode === 'wide-icons') await clickEl(container.querySelector(`button[aria-label="${pakkiI18n.ts.search}"]`));
+		const input = window.document.querySelector<HTMLInputElement>('input[type="search"]')!;
+		act(() => setInputValue(input, 'moderation'));
+		pressSearchKey(input, 'ArrowDown');
+		pressSearchKey(input, 'ArrowDown');
+		act(() => setInputValue(input, 'suspend'));
+		expect(pressSearchKey(input, 'Enter', true)).toBe(false);
+		expect(onNavigate).not.toHaveBeenCalled();
+		pressSearchKey(input, 'Enter');
+		expect(onNavigate).toHaveBeenCalledExactlyOnceWith('/admin/users');
+		if (mode === 'wide-icons') expect(input.isConnected).toBe(false);
+		else expect(input.value).toBe('');
+	});
+
+	it('keeps admin Tab navigation, ignores empty results and resets selection when the index is replaced', async () => {
+		const { container, onNavigate, shell, bridge, pakkiBridge } = await mountAdminSearch(1050);
+		const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+		act(() => setInputValue(input, 'moderation'));
+		expect(pressSearchKey(input, 'Tab')).toBe(true);
+		pressSearchKey(input, 'Tab');
+		pressSearchKey(input, 'Enter');
+		expect(onNavigate).toHaveBeenCalledExactlyOnceWith('/admin/modlog');
+
+		act(() => setInputValue(input, 'no-matching-result'));
+		expect(pressSearchKey(input, 'Enter')).toBe(false);
+		expect(pressSearchKey(input, 'Tab')).toBe(false);
+		pressSearchKey(input, 'Escape');
+		expect(input.value).toBe('');
+		expect(onNavigate).toHaveBeenCalledOnce();
+
+		act(() => setInputValue(input, 'moderation'));
+		pressSearchKey(input, 'ArrowUp');
+		await renderTest(shell, {
+			...bridge,
+			loadAdminSearchIndex: async () => [
+				{ id: 'users', path: '/admin/users', label: '用户', keywords: [] },
+				{ id: 'rule', parentId: 'users', label: '审核', keywords: ['moderation'] },
+			],
+		}, pakkiBridge);
+		expect(input.isConnected).toBe(true);
+		expect(container.textContent).toContain('审核');
+		pressSearchKey(input, 'Enter');
+		expect(onNavigate).toHaveBeenLastCalledWith('/admin/users#rule');
+	});
+
+	it('keeps normal Tab focus and arrow wrapping in settings after changing the query', async () => {
+		vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1050, 800));
+		const { bridge, pakkiBridge } = createMockHostBridge();
+		const onNavigate = vi.fn();
+		const container = await mountTest(h(PakkiSettingsShell, { activePath: '/settings/theme', onNavigate }), bridge, pakkiBridge);
+		const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+		act(() => setInputValue(input, 'i'));
+		expect(pressSearchKey(input, 'Tab')).toBe(false);
+		pressSearchKey(input, 'ArrowUp');
+		expect(container.querySelector('[aria-selected="true"]')?.getAttribute('href')).toBe('/settings/theme#pref-theme');
+		pressSearchKey(input, 'ArrowDown');
+		expect(container.querySelector('[aria-selected="true"]')?.getAttribute('href')).toBe('/settings/theme#pref-pari');
+		act(() => setInputValue(input, 'font'));
+		expect(container.querySelector('[aria-selected="true"]')).toBeNull();
+		pressSearchKey(input, 'Enter');
+		expect(onNavigate).toHaveBeenCalledExactlyOnceWith('/settings/theme#pref-pari');
+		pressSearchKey(input, 'Escape');
+		expect(input.value).toBe('');
 	});
 
 	it('filters out removed paths in settings search, navigates with keyboard, and confirms dark toggle when synced', async () => {

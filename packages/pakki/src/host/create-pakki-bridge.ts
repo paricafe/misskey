@@ -13,7 +13,6 @@ import type {
 	PakkiBridgeActions,
 	PakkiGlobalEventMap,
 	PakkiNoteVisibility,
-	PakkiPageMetadataInput,
 	PakkiPostFormOptions,
 	PakkiSnapshot,
 	PakkiTimelineFilter,
@@ -151,7 +150,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 	const listeners = new Set<() => void>();
 	let confirmingThemeChange = false;
 	let viewportState: PakkiViewportMode = resolveViewportMode();
-	let pageMetadata: PakkiPageMetadataInput | null = null;
+	let pageNeedWideArea = false;
 	let lastTrackedPath = getCurrentFullPath();
 	let tabOrderKey = timelineTabOrderKey(getAccount()?.id);
 	let tabOrder = pakkiStorage.getItemAsJson<PakkiTimelineSrc[]>(tabOrderKey);
@@ -183,7 +182,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		return {
 			fullPath,
 			isTimelineRoute,
-			pageNeedWideArea: Boolean(pageMetadata?.needWideArea),
+			pageNeedWideArea,
 			darkMode: getStoreVal('darkMode'),
 			animation: getPref('animation'),
 			viewport: viewportState,
@@ -319,7 +318,7 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		const nextPath = getCurrentFullPath();
 		if (nextPath !== lastTrackedPath) {
 			lastTrackedPath = nextPath;
-			pageMetadata = null;
+			pageNeedWideArea = false;
 		}
 		emitUpdate();
 	};
@@ -612,21 +611,11 @@ export function createStandalonePakkiBridge(): PakkiBridge {
 		loadTrends: async () => {
 			return await pakkiApiGet<PakkiTrendItem[]>('hashtags/trend');
 		},
-		setPageMetadata: (metadata: PakkiPageMetadataInput | null) => {
-			if (!metadata) {
-				pageMetadata = null;
-				updateDocumentTitle(null);
-				emitUpdate();
-				return;
-			}
-			const resolvedInstanceName = getInstance().name ?? configInstanceName;
-			pageMetadata = {
-				title: metadata.title ?? resolvedInstanceName,
-				subtitle: metadata.subtitle,
-				icon: metadata.icon,
-				needWideArea: metadata.needWideArea,
-			};
-			updateDocumentTitle(metadata.title);
+		setPageMetadata: (metadata) => {
+			updateDocumentTitle(metadata?.title);
+			const wide = Boolean(metadata?.needWideArea);
+			if (pageNeedWideArea === wide) return;
+			pageNeedWideArea = wide;
 			emitUpdate();
 		},
 		subscribeGlobalEvent: (event, listener) => {
