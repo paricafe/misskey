@@ -663,7 +663,7 @@
 
 .ptrIcon {
 	font-size: 1.15em;
-	transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+	transition: transform 200ms var(--pakki-ease-spring), opacity 160ms ease;
 
 	&.ptrIconRefresh {
 		color: var(--MI_THEME-accent);
@@ -699,6 +699,10 @@
 .pageWithHeaderBody {
 	--pakki-page-body-height: calc(100cqh - (var(--MI-stickyTop, 0px) + var(--MI-stickyBottom, 0px)));
 	min-height: var(--pakki-page-body-height);
+
+	> .swiperRoot {
+		min-height: inherit;
+	}
 }
 
 .pageWithHeaderFooterTabs {

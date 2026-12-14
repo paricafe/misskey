@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { cx, h } from '../shell/h.js';
-import { isPakkiDrawerOpen, shouldAnimatePakki } from '../core/pakki-motion.js';
+import { PAKKI_EASING, isPakkiDrawerOpen, shouldAnimatePakki } from '../core/pakki-motion.js';
 import { isHorizontalFlick, isHorizontalSwipe, setPakkiHorizontalSwipeActive } from './shared-gesture-state.js';
 import styles from './pakki-ui-layout.module.scss';
 import type { PakkiTab } from './PakkiTabs.js';
@@ -68,7 +68,7 @@ function releaseSpeed(samples: SwipeSample[], dx: number, time: number): number 
 	return (dx - first.x) * sign / duration;
 }
 
-function hasSomethingToDoWithXSwipe(target: EventTarget | null, rootEl: HTMLElement | null, continuous: boolean): boolean {
+function hasSomethingToDoWithXSwipe(target: EventTarget | null, rootEl: HTMLElement | null): boolean {
 	if (!(target instanceof Element)) return false;
 	if (target.closest('[data-no-swipe]') || window.getSelection()?.toString()) return true;
 	let el: HTMLElement | null = target instanceof HTMLElement ? target : target.parentElement;
@@ -78,12 +78,8 @@ function hasSomethingToDoWithXSwipe(target: EventTarget | null, rootEl: HTMLElem
 		}
 		const computed = window.getComputedStyle(el);
 		const scrollable = computed.overflowX === 'scroll' || computed.overflowX === 'auto';
-		if (continuous) {
-			if (scrollable && el.scrollWidth > el.clientWidth + 1) return true;
-		} else if (scrollable || el.scrollWidth > el.clientWidth
-			|| computed.position === 'absolute' || computed.position === 'fixed' || computed.position === 'sticky') {
-			return true;
-		}
+		// Clipped text, sticky filters and absolutely positioned cards do not consume horizontal drags.
+		if (scrollable && el.scrollWidth > el.clientWidth + 1) return true;
 		if (computed.touchAction === 'pan-x') {
 			return true;
 		}
@@ -152,7 +148,7 @@ export function PakkiSwiper<K extends string = string>({
 		settleAnimation.current = el.animate([
 			{ transform: `translateX(${from}px)`, opacity: changed ? 0.65 : 1 },
 			{ transform: 'translateX(0px)', opacity: 1 },
-		], { duration: changed ? 300 : 240, easing: 'cubic-bezier(.24, .48, .25, 1)' });
+		], { duration: changed ? 280 : 220, easing: PAKKI_EASING.move });
 	}, [currentIdx, pullDistance]);
 
 	useEffect(() => () => {
@@ -185,7 +181,7 @@ export function PakkiSwiper<K extends string = string>({
 		const nested = source !== ev.currentTarget;
 		const edge = source.dataset.pakkiSwipeEdge;
 		if (nested && (!edge || source.parentElement?.closest('[data-pakki-swiper]') !== ev.currentTarget)) return;
-		if (hasSomethingToDoWithXSwipe(ev.target, source, Boolean(onSwipeProgress))) return;
+		if (hasSomethingToDoWithXSwipe(ev.target, source)) return;
 		// At a shared edge, the first horizontal movement selects one owner until release.
 		const outward = edge === 'start' ? 1 : edge === 'end' ? -1 : 0;
 		allowedSignRef.current = nested ? outward : -outward;
@@ -197,7 +193,7 @@ export function PakkiSwiper<K extends string = string>({
 		samplesRef.current = [{ x: 0, time: ev.timeStamp }];
 		lastMoveTimeRef.current = Date.now();
 		lastVelocityXRef.current = 0;
-	}, [canTrackSwipe, cancelGesture, onSwipeProgress]);
+	}, [canTrackSwipe, cancelGesture]);
 
 	const handleMove = useCallback((source: 'pointer' | 'touch', screenX: number, screenY: number, time: number) => {
 		const gesture = gestureRef.current;

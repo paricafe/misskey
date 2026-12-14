@@ -13,6 +13,7 @@ import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiFolder } from '../../ui/PakkiFolder.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
+import { PakkiSwiper } from '../../ui/PakkiSwiper.js';
 import { PakkiTabs } from '../../ui/PakkiTabs.js';
 import {
 	PakkiNotesTimeline,
@@ -71,8 +72,11 @@ function writePersistedFolderOpen(persistKey: string, opened: boolean): void {
 	pakkiStorage.setItem(`${FOLDER_STORAGE_PREFIX}${persistKey}`, opened ? 't' : 'f');
 }
 
-function ExploreFeaturedPanel() {
-	const [subTab, setSubTab] = useState<'notes' | 'polls'>('notes');
+type FeaturedTab = 'notes' | 'polls';
+type UserOrigin = 'local' | 'remote';
+
+function ExploreFeaturedPanel({ subTab, setSubTab }: { subTab: FeaturedTab; setSubTab: (tab: FeaturedTab) => void }) {
+	const snapshot = useOptionalPakkiSnapshot();
 
 	const notesPaginator = usePakkiPaginator<Misskey.entities.Note>({
 		endpoint: 'notes/featured',
@@ -91,7 +95,7 @@ function ExploreFeaturedPanel() {
 		},
 	});
 
-	const subTabs = useMemo<readonly PakkiTab<'notes' | 'polls'>[]>(() => [
+	const subTabs = useMemo<readonly PakkiTab<FeaturedTab>[]>(() => [
 		{ key: 'notes', title: pakkiI18n.ts.notes },
 		{ key: 'polls', title: pakkiI18n.ts.poll },
 	], []);
@@ -100,17 +104,23 @@ function ExploreFeaturedPanel() {
 		className: '_spacer',
 		style: { ['--MI_SPACER-w' as string]: '800px' },
 		'data-pakki-explore-panel': 'featured',
+		'data-pakki-tab-stack': '',
 	},
-	h(PakkiTabs<'notes' | 'polls'>, {
+	h(PakkiTabs<FeaturedTab>, {
 		tabs: subTabs,
 		tab: subTab,
 		centered: true,
 		className: styles.exploreTabsMargin,
 		onTabChange: setSubTab,
 	}),
-	subTab === 'notes'
-		? h(PakkiNotesTimeline, { paginator: notesPaginator })
-		: h(PakkiNotesTimeline, { paginator: pollsPaginator }),
+	h(PakkiSwiper<FeaturedTab>, {
+		tabs: subTabs,
+		tab: subTab,
+		onTabChange: setSubTab,
+		handoffAtEdges: true,
+		enableHorizontalSwipe: snapshot?.enableHorizontalSwipe ?? true,
+		className: styles.exploreSwiper,
+	}, h(PakkiNotesTimeline, { paginator: subTab === 'notes' ? notesPaginator : pollsPaginator })),
 	);
 }
 
@@ -337,18 +347,11 @@ function ExploreUsersRemote({ tag }: { tag?: string }) {
 	);
 }
 
-function ExploreUsersPanel({ tag }: { tag?: string }) {
+function ExploreUsersPanel({ tag, origin, setOrigin }: { tag?: string; origin: UserOrigin; setOrigin: (tab: UserOrigin) => void }) {
 	const snapshot = useOptionalPakkiSnapshot();
 	const federationEnabled = snapshot?.federation !== 'none';
-	const [origin, setOrigin] = useState<'local' | 'remote'>('local');
 
-	useEffect(() => {
-		if (!federationEnabled && origin !== 'local') {
-			setOrigin('local');
-		}
-	}, [federationEnabled, origin]);
-
-	const originTabs = useMemo<readonly PakkiTab<'local' | 'remote'>[]>(() => [
+	const originTabs = useMemo<readonly PakkiTab<UserOrigin>[]>(() => [
 		{ key: 'local', title: pakkiI18n.ts.local },
 		{ key: 'remote', title: pakkiI18n.ts.remote },
 	], []);
@@ -357,16 +360,23 @@ function ExploreUsersPanel({ tag }: { tag?: string }) {
 		className: '_spacer',
 		style: { ['--MI_SPACER-w' as string]: '1200px' },
 		'data-pakki-explore-panel': 'users',
+		'data-pakki-tab-stack': federationEnabled ? '' : undefined,
 	},
-	federationEnabled && h(PakkiTabs<'local' | 'remote'>, {
+	federationEnabled && h(PakkiTabs<UserOrigin>, {
 		tabs: originTabs,
 		tab: origin,
+		centered: true,
 		className: styles.exploreTabsMargin,
 		onTabChange: setOrigin,
 	}),
-	origin === 'local'
-		? h(ExploreUsersLocal, { tag })
-		: h(ExploreUsersRemote, { tag }),
+	h(PakkiSwiper<UserOrigin>, {
+		tabs: originTabs,
+		tab: origin,
+		onTabChange: setOrigin,
+		handoffAtEdges: true,
+		enableHorizontalSwipe: federationEnabled && (snapshot?.enableHorizontalSwipe ?? true),
+		className: styles.exploreSwiper,
+	}, origin === 'local' ? h(ExploreUsersLocal, { tag }) : h(ExploreUsersRemote, { tag })),
 	);
 }
 
@@ -534,6 +544,8 @@ export function PakkiExplorePage({
 	const snapshot = useOptionalPakkiSnapshot();
 
 	const urlTab = readExploreQueryTab(snapshot?.fullPath);
+	const [subTab, setSubTab] = useState<FeaturedTab>('notes');
+	const [origin, setOrigin] = useState<UserOrigin>('local');
 	const [internalTab, setInternalTab] = useState<PakkiExploreTab>(() => (
 		controlledTab ?? urlTab ?? normalizeExploreTab(initialTab)
 	));
@@ -591,12 +603,13 @@ export function PakkiExplorePage({
 		tab: activeTab,
 		actions: [],
 		swipable: true,
+		enableHorizontalSwipe: snapshot?.enableHorizontalSwipe ?? true,
 		onTabChange: handleTabChange,
 	},
 	activeTab === 'featured'
-		? h(ExploreFeaturedPanel)
+		? h(ExploreFeaturedPanel, { subTab, setSubTab })
 		: activeTab === 'users'
-			? h(ExploreUsersPanel, { tag })
+			? h(ExploreUsersPanel, { tag, origin: snapshot?.federation === 'none' ? 'local' : origin, setOrigin })
 			: h(ExploreRolesPanel),
 	);
 }

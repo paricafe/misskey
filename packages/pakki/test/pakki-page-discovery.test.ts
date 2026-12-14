@@ -366,6 +366,39 @@ describe('Pakki Discovery Pages', () => {
 	});
 
 	describe('PakkiExplorePage', () => {
+		it('swipes between filters and across their edges without losing the selected filter', async () => {
+			const { bridge } = makeTestBridge({ fullPath: '/explore', viewport: 'mobile', federation: 'all' });
+			installApiMock(() => []);
+			const container = mount(withProviders(createElement(PakkiExplorePage), bridge));
+			await flushMicrotasks();
+			const selected = () => container.querySelector('[data-pakki-explore-panel] [class*="tabBtnActive"]')?.textContent;
+			const slide = async (direction: number, overflowX = 'clip') => {
+				const swiper = container.querySelector('[data-pakki-explore-panel] [data-pakki-swiper]')!;
+				const target = swiper.appendChild(window.document.createElement('div'));
+				target.style.overflowX = overflowX;
+				Object.defineProperty(target, 'scrollWidth', { value: 320 });
+				Object.defineProperty(target, 'clientWidth', { value: 300 });
+				for (const [type, x] of [['touchstart', 180], ['touchmove', 180 + 90 * direction], ['touchend', 180 + 130 * direction]] as const) {
+					const points = [{ clientX: x, screenX: x, screenY: 270 }];
+					const event = new window.Event(type, { bubbles: true });
+					Object.assign(event, { touches: type === 'touchend' ? [] : points, changedTouches: points });
+					act(() => { target.dispatchEvent(event); });
+				}
+				target.remove();
+				await flushMicrotasks();
+			};
+			await slide(-1, 'auto');
+			expect(selected()).toBe('Notes');
+			await slide(-1);
+			expect(selected()).toBe('Poll');
+			await slide(-1);
+			expect(selected()).toBe('Local');
+			await slide(1);
+			expect(selected()).toBe('Poll');
+			await slide(1);
+			expect(selected()).toBe('Notes');
+		});
+
 		it.each(['desktop', 'compact', 'mobile'] as const)('centers the Notes and Poll switch in the featured %s panel', async viewport => {
 			const { bridge } = makeTestBridge({ fullPath: '/explore', viewport });
 			installApiMock(() => []);

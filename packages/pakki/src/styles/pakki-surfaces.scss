@@ -219,6 +219,11 @@ body[data-ui='pakki'] {
 body[data-ui='pakki'] {
 	--pakki-page-inline-gutter: 0px;
 
+	._spacer[data-pakki-tab-stack] {
+		padding-top: 0;
+		min-height: var(--pakki-page-body-height);
+	}
+
 	[data-pakki-react-route] ._spacer:not(._spacer ._spacer):not([role='group'] ._spacer):not(._panel ._spacer):not([data-pakki-split-layout='true'] ._spacer) {
 		max-width: 100% !important;
 		width: 100%;

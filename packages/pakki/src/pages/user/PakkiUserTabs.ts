@@ -168,7 +168,7 @@ export function PakkiUserNotesTimeline(props: PakkiUserNotesTimelineProps) {
 			kind: 'user-notes',
 			className: styles.notesSwiper,
 			active: pane?.active,
-			handoffAtEdges: pane?.tab === 'notes',
+			handoffAtEdges: pane?.active,
 			tabs: subTabs,
 			selected: subTab,
 			tab: subTab,
@@ -566,6 +566,7 @@ export function PakkiUserTabs({
 			className: cx('_spacer', styles.pageSpacer, className),
 			style,
 			'data-pakki-user-tab-panel': 'notes',
+			'data-pakki-tab-stack': '',
 		}, h(PakkiUserNotesTimeline, { user, withControl: true, pullToRefresh: true }));
 	}
 	if (tab === 'reactions') {

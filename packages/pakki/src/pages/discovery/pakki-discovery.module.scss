@@ -7,7 +7,11 @@
  * Explore Page
  * ============================================================ */
 .exploreTabsMargin {
-	margin-bottom: var(--MI-margin, 16px);
+	margin-bottom: 8px;
+}
+
+.exploreSwiper {
+	min-height: calc(var(--pakki-page-body-height) - 56px);
 }
 
 .exploreSection {
