@@ -1,0 +1,54 @@
+packages/pakki/src/boot.tsx
+  f673080d5fd013ca 69,525
+packages/pakki/test/pakki-host-bridge.test.ts
+  f673080d5fd013ca 18,76-86
+packages/pakki/src/runtime/sound.ts
+  f673080d5fd013ca 7,18
+packages/pakki/src/runtime/page-exit.ts
+  f673080d5fd013ca 1-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "3abbc3aae171cdc97f009b2a2d8e82e491f0ff06",
+  "prompts": {
+    "f673080d5fd013ca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2692b-2e43-7d83-a202-6cafb6aabc8b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 33,
+      "total_deletions": 3,
+      "accepted_lines": 33,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "package.json": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/pakki-host-bridge.test.ts": {
+          "additions": 14,
+          "accepted_lines": 14
+        },
+        "packages/pakki/src/boot.tsx": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/runtime/sound.ts": {
+          "additions": 2,
+          "deletions": 1,
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/runtime/page-exit.ts": {
+          "additions": 14,
+          "accepted_lines": 14
+        }
+      }
+    }
+  }
+}
