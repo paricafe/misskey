@@ -1,0 +1,227 @@
+packages/backend/src/models/json-schema/user.ts
+  b4eae00f65444d78 570-573
+packages/backend/src/server/api/endpoints.ts
+  b4eae00f65444d78 57-58
+packages/backend/src/server/api/endpoints/i/revoke-token.ts
+  b4eae00f65444d78 17-18
+packages/backend/src/core/entities/UserEntityService.ts
+  b4eae00f65444d78 371-372,375-379,507,652-653
+packages/backend/src/server/api/ApiCallService.ts
+  b4eae00f65444d78 407
+packages/frontend/src/pages/miauth.vue
+  b4eae00f65444d78 73-83
+packages/mastodon-compat/src/entities.ts
+  b4eae00f65444d78 73-74,103
+packages/mastodon-compat/src/index.ts
+  b4eae00f65444d78 107
+packages/mastodon-compat/src/media-search.ts
+  b4eae00f65444d78 94-95,99-100,109-119,151,163,184,191,200,203-211,217-218
+  f36da61e97a22bf3 164,202
+packages/mastodon-compat/src/oauth.ts
+  b4eae00f65444d78 264
+packages/mastodon-compat/test/entities.test.ts
+  b4eae00f65444d78 242-258
+packages/mastodon-compat/test/routes.test.ts
+  f36da61e97a22bf3 1020-1044
+  b4eae00f65444d78 43,898-1018
+packages/backend/src/server/api/ApiServerService.ts
+  b4eae00f65444d78 174-177,181-187,189-192
+packages/mastodon-compat/src/features.ts
+  b4eae00f65444d78 7,431-432
+packages/mastodon-compat/test/oauth.test.ts
+  b4eae00f65444d78 308-332
+packages/backend/src/server/api/ApiServerService.test.ts
+  b4eae00f65444d78 1-61
+packages/misskey-js/src/autogen/types.ts
+  b4eae00f65444d78 4214
+packages/mastodon-compat/src/routes.ts
+  b4eae00f65444d78 9,17,149-154,181-187,202-204,324-327,436,438-446,453,456-489,557-565,683-684,686-688,697-698
+  f36da61e97a22bf3 409-416,685,689-696
+packages/mastodon-compat/src/scopes.ts
+  b4eae00f65444d78 20
+packages/backend/src/core/entities/UserEntityService.test.ts
+  b4eae00f65444d78 19,280-354
+packages/mastodon-compat/test/media-search.test.ts
+  b4eae00f65444d78 347-393
+packages/backend/src/server/api/ApiCallService.test.ts
+  b4eae00f65444d78 85-107
+packages/mastodon-compat/test/features.test.ts
+  b4eae00f65444d78 252-266
+packages/mastodon-compat/src/streaming.ts
+  b4eae00f65444d78 42,551-552,554,567,569-580
+packages/mastodon-compat/test/gateway-lifecycle.test.ts
+  b4eae00f65444d78 224-282
+packages/mastodon-compat/test/streaming.test.ts
+  b4eae00f65444d78 650-701
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "b2b1bd47081fc1be1faf07c2740d81b8de22543f",
+  "prompts": {
+    "b4eae00f65444d78": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a226ff-947b-7862-8700-8e7c292e90c0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 702,
+      "total_deletions": 55,
+      "accepted_lines": 688,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/mastodon-compat/test/streaming.test.ts": {
+          "additions": 52,
+          "accepted_lines": 52
+        },
+        "packages/mastodon-compat/test/oauth.test.ts": {
+          "additions": 25,
+          "accepted_lines": 25
+        },
+        "packages/mastodon-compat/test/routes.test.ts": {
+          "additions": 123,
+          "accepted_lines": 123
+        },
+        "packages/mastodon-compat/test/gateway-lifecycle.test.ts": {
+          "additions": 59,
+          "accepted_lines": 59
+        },
+        "packages/backend/src/server/api/endpoints.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/mastodon-compat/src/scopes.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/backend/src/core/entities/UserEntityService.test.ts": {
+          "additions": 77,
+          "accepted_lines": 77
+        },
+        "packages/backend/src/server/api/ApiServerService.ts": {
+          "additions": 15,
+          "deletions": 10,
+          "accepted_lines": 15
+        },
+        "packages/mastodon-compat/src/features.ts": {
+          "additions": 3,
+          "deletions": 2,
+          "accepted_lines": 3
+        },
+        "packages/backend/src/models/json-schema/user.ts": {
+          "additions": 4,
+          "accepted_lines": 4
+        },
+        "packages/mastodon-compat/src/oauth.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/mastodon-compat/src/routes.ts": {
+          "additions": 90,
+          "deletions": 17,
+          "accepted_lines": 85
+        },
+        "packages/backend/src/core/entities/UserEntityService.ts": {
+          "additions": 10,
+          "deletions": 3,
+          "accepted_lines": 10
+        },
+        "packages/backend/src/server/api/endpoints/i/revoke-token.ts": {
+          "additions": 2,
+          "accepted_lines": 2
+        },
+        "packages/mastodon-compat/src/index.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/mastodon-compat/test/entities.test.ts": {
+          "additions": 17,
+          "accepted_lines": 17
+        },
+        "packages/backend/src/server/api/ApiCallService.test.ts": {
+          "additions": 23,
+          "accepted_lines": 23
+        },
+        "packages/backend/src/server/api/ApiCallService.ts": {
+          "additions": 1,
+          "deletions": 1,
+          "accepted_lines": 1
+        },
+        "packages/mastodon-compat/src/media-search.ts": {
+          "additions": 38,
+          "deletions": 8,
+          "accepted_lines": 31
+        },
+        "packages/backend/src/server/api/ApiServerService.test.ts": {
+          "additions": 61,
+          "accepted_lines": 61
+        },
+        "packages/mastodon-compat/src/streaming.ts": {
+          "additions": 17,
+          "deletions": 9,
+          "accepted_lines": 17
+        },
+        "packages/mastodon-compat/test/media-search.test.ts": {
+          "additions": 50,
+          "deletions": 2,
+          "accepted_lines": 48
+        },
+        "packages/misskey-js/src/autogen/types.ts": {
+          "additions": 1,
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/pages/miauth.vue": {
+          "additions": 11,
+          "accepted_lines": 11
+        },
+        "packages/mastodon-compat/src/entities.ts": {
+          "additions": 3,
+          "deletions": 1,
+          "accepted_lines": 3
+        },
+        "packages/mastodon-compat/test/features.test.ts": {
+          "additions": 15,
+          "accepted_lines": 15
+        }
+      }
+    },
+    "f36da61e97a22bf3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22702-84ee-7863-8ed4-744d41b8ab8b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 48,
+      "total_deletions": 18,
+      "accepted_lines": 48,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/mastodon-compat/test/media-search.test.ts": {
+          "additions": 2,
+          "deletions": 2,
+          "accepted_lines": 2
+        },
+        "packages/mastodon-compat/src/routes.ts": {
+          "additions": 17,
+          "deletions": 9,
+          "accepted_lines": 17
+        },
+        "packages/mastodon-compat/src/media-search.ts": {
+          "additions": 4,
+          "deletions": 7,
+          "accepted_lines": 4
+        },
+        "packages/mastodon-compat/test/routes.test.ts": {
+          "additions": 25,
+          "accepted_lines": 25
+        }
+      }
+    }
+  }
+}
