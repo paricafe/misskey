@@ -11,6 +11,7 @@ import { pakkiI18n, renderPakkiTsxWithSlots } from '../core/runtime.js';
 import { PakkiMfm } from '../mfm/PakkiMfm.js';
 import { cx, h } from '../shell/h.js';
 import { getPakkiUserPagePath, PakkiAvatar } from '../ui/PakkiAvatar.js';
+import { capturePakkiNote } from '../ui/pakki-note-motion.js';
 import { PakkiCwButton } from './PakkiCwButton.js';
 import { renderPakkiCwBody } from './PakkiNoteDisclosure.js';
 import { PakkiNoteHeader } from './PakkiNoteHeader.js';
@@ -167,7 +168,13 @@ export function PakkiNoteSub({
 		'data-pakki-thread-parent': dataPakkiThreadParent,
 		'data-pakki-thread-middle-note': dataPakkiThreadMiddleNote,
 	},
-	h('div', { className: cx(styles.subMain, showThreadLine && styles.connected), 'data-pakki-profile-source': '', 'data-pakki-profile-note': note.id },
+	h('div', {
+		className: cx(styles.subMain, showThreadLine && styles.connected),
+		'data-pakki-profile-source': '',
+		'data-pakki-profile-note': note.id,
+		onClickCapture: mock || !isPakkiUi ? undefined : (ev: ReactMouseEvent<HTMLElement>) =>
+			capturePakkiNote(ev, note, Boolean(noteCtx?.noteClickToOpen)),
+	},
 		note.channel && h('div', {
 			className: styles.colorBar,
 			style: { background: note.channel.color },

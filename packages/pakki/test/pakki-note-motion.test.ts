@@ -221,6 +221,21 @@ describe('timeline note handoff', () => {
 		for (const move of moves) expect(move.animation.cancel).toHaveBeenCalledOnce();
 	});
 
+	it('opens the parent from its own preview before loading and returns to the same row', async () => {
+		const reply = { ...note, id: 'child', replyId: note.id, reply: note };
+		const { moves, open, back, tick, response } = setup(false, reply);
+		await open('[data-pakki-thread-body] ._textAutoSpacing');
+		expect(shell.querySelector('[data-pakki-note-article="main"]')).not.toBeNull();
+		expect(moves.some(m => m.el.hasAttribute('data-pakki-note-body'))).toBe(true);
+		await act(async () => { response.resolve(note); });
+		await back();
+		shell.scrollTop = 240;
+		tick();
+		const body = moves.find(m => m.el.hasAttribute('data-pakki-thread-body'));
+		expect(body?.el.closest('[data-virtual-item]')?.getAttribute('data-virtual-item')).toBe('original');
+		expect(body?.el.closest('[data-pakki-profile-note]')?.getAttribute('data-pakki-profile-note')).toBe(note.id);
+	});
+
 	it('accepts the timestamp link and ignores a different history entry', async () => {
 		const { open, back, tick, moves } = setup();
 		await open('header a[href="/notes/main"]');

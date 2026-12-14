@@ -27,7 +27,7 @@ type Origin = {
 	height: number;
 	time: number;
 	from: Geometry | null;
-	focusLink: boolean;
+	focusLink: 'time' | 'discussion' | null;
 	discussion?: string[];
 };
 let pending: { origin: Origin; preview?: DiscussionPreview } | null = null;
@@ -69,24 +69,31 @@ function measure(article: HTMLElement, discussion?: string[]): Geometry | null {
 	return geometry;
 }
 
-export function capturePakkiNote(ev: ReactMouseEvent<HTMLElement>, noteId: string, openByClick: boolean) {
+export function capturePakkiNote(ev: ReactMouseEvent<HTMLElement>, source: string | entities.Note, openByClick: boolean) {
 	if (ev.button !== 0 || ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
+	const subNote = typeof source === 'string' ? null : source;
+	const noteId = typeof source === 'string' ? source : source.id;
 	const article = ev.currentTarget;
 	const target = ev.target;
-	if (!(target instanceof Element) || target.closest('article') !== article) return;
+	if (!(target instanceof Element) || target.closest(subNote ? '[data-pakki-profile-note]' : 'article') !== article) return;
 	const link = target.closest('a');
 	if (link) {
 		if (!link.closest('header') || link.getAttribute('href') !== `/notes/${noteId}`) return;
-	} else if (!openByClick || !target.closest('[data-pakki-note-body]')
+	} else if (!openByClick || !target.closest(subNote ? '[data-pakki-thread-body]' : '[data-pakki-note-body]')
 		|| target.closest('button, [role="button"], input, textarea, summary, label') || window.getSelection()?.toString()) return;
-	rememberNote(article, noteId, link != null && ev.detail === 0);
+	const keyboard = link != null && ev.detail === 0;
+	rememberNote(article, noteId, keyboard ? 'time' : null, subNote ? discussionPreview(subNote) : undefined);
 }
 
-export function capturePakkiThreadDiscussion(link: HTMLAnchorElement, note: entities.Note, keyboard: boolean) {
-	const branch = link.closest('[data-pakki-thread-node]');
+export function capturePakkiThreadDiscussion(source: HTMLAnchorElement, note: entities.Note, keyboard: boolean) {
+	const branch = source.closest('[data-pakki-thread-node]');
 	const article = branch && threadNote(branch, note.id);
 	if (!article || isPakkiNoteDeleted(note.id)) return;
-	// The timeline already knows the visible path. Render it before notes/conversation resolves.
+	rememberNote(article, note.id, keyboard ? 'discussion' : null, discussionPreview(note));
+}
+
+function discussionPreview(note: entities.Note): DiscussionPreview {
+	// The thread already knows the visible path. Render it before notes/conversation resolves.
 	const ancestors: entities.Note[] = [];
 	const seen = new Set([note.id]);
 	let child = note;
@@ -97,27 +104,29 @@ export function capturePakkiThreadDiscussion(link: HTMLAnchorElement, note: enti
 		seen.add(parent.id);
 		child = parent;
 	}
-	rememberNote(article, note.id, keyboard, { note, ancestors: ancestors.reverse() });
+	return { note, ancestors: ancestors.reverse() };
 }
 
 export function getPakkiDiscussionPreview(noteId: string) {
 	return pending?.origin.noteId === noteId ? pending.preview : undefined;
 }
 
-function rememberNote(article: HTMLElement, noteId: string, focusLink: boolean, preview?: DiscussionPreview) {
-	const row = article.closest<HTMLElement>('[data-virtual-item]');
+function rememberNote(article: HTMLElement, noteId: string, focusLink: Origin['focusLink'], preview?: DiscussionPreview) {
+	const row = article.closest<HTMLElement>('[data-virtual-item], [data-pakki-note-detailed]');
 	const rawId = article.dataset.pakkiProfileNote;
-	if (!row?.dataset.virtualItem || !rawId) return;
-	const pane = row.closest<HTMLElement>('[data-pakki-timeline-pane]')?.dataset.pakkiTimelinePane;
+	const attribute = row?.hasAttribute('data-virtual-item') ? 'data-virtual-item' : 'data-pakki-note-detailed';
+	const scopeId = row?.getAttribute(attribute);
+	if (!scopeId || !rawId) return;
+	const pane = row?.closest<HTMLElement>('[data-pakki-timeline-pane]')?.dataset.pakkiTimelinePane;
 	const discussion = preview?.ancestors.slice(-2).map(item => item.id);
 	const from = typeof article.animate === 'function' && shouldAnimatePakki() ? measure(article, discussion) : null;
 	if (!pane && !from && !preview) return;
 	const origin = {
 		noteId,
-		selector: `[data-virtual-item="${CSS.escape(row.dataset.virtualItem)}"] ${article.localName}[data-pakki-profile-note="${CSS.escape(rawId)}"]`,
+		selector: `[${attribute}="${CSS.escape(scopeId)}"] ${article.localName}[data-pakki-profile-note="${CSS.escape(rawId)}"]`,
 		pane,
 		history: historyKey(),
-		scrollTop: row.closest('[data-pakki-shell]')?.scrollTop ?? 0,
+		scrollTop: article.closest('[data-pakki-shell]')?.scrollTop ?? 0,
 		width: window.innerWidth,
 		height: window.innerHeight,
 		time: performance.now(),
@@ -231,7 +240,7 @@ function returnToNote(article: HTMLElement, origin: Origin, animation: boolean) 
 			}
 		}
 		if (origin.focusLink && window.document.activeElement === window.document.body) {
-			const link = origin.discussion
+			const link = origin.focusLink === 'discussion'
 				? target.closest(`[data-pakki-thread-node="${CSS.escape(origin.noteId)}"]`)?.querySelector<HTMLElement>('[data-pakki-thread-full-discussion]')
 				: target.querySelector<HTMLElement>(`header a[href="/notes/${CSS.escape(origin.noteId)}"]`);
 			link?.focus({ preventScroll: true });
