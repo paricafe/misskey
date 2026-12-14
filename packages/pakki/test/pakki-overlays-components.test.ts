@@ -195,6 +195,8 @@ describe('Batch 1.2 overlay React components', () => {
 		const read = (name: string) => surface.style.getPropertyValue(`--pakki-${name}`);
 		expect(read('compose-rest')).toBe('768px');
 		expect(read('compose-edge')).toBe('768px');
+		expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('');
+		expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('');
 		act(() => { vi.advanceTimersByTime(400); });
 		const resize = (height: number, offsetTop = 0) => {
 			if (mode === 'layout') vi.stubGlobal('innerHeight', height);
@@ -236,11 +238,42 @@ describe('Batch 1.2 overlay React components', () => {
 			vi.stubGlobal('innerHeight', 844);
 		}
 		resize(844);
+		expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('');
+		expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('');
 		act(() => { modal.current?.close(); });
 		expect(app.style.getPropertyValue('--pakki-backdrop-offset')).toBe('');
 		expect(app.style.getPropertyValue('--pakki-backdrop-height')).toBe('');
 		resize(430);
 		expect(read('compose-edge')).toBe('768px');
+	});
+
+	it('keeps the app locked as a covered dialog passes focus to a second overlay and back', () => {
+		const app = window.document.body.appendChild(window.document.createElement('div'));
+		app.id = 'misskey_app';
+		const trigger = app.appendChild(window.document.createElement('button'));
+		trigger.focus();
+		const outer = createRef<PakkiModalHandle>();
+		const inner = createRef<PakkiModalHandle>();
+		mount(createElement(PakkiModal, {
+			ref: outer, preferType: 'dialog', returnFocusTo: trigger,
+		}, createElement('div', { role: 'dialog', 'aria-modal': true },
+			createElement('button', { autoFocus: true }, 'Outer'))));
+		const target = window.document.querySelector<HTMLButtonElement>('[role="dialog"] button')!;
+		expect(window.document.activeElement).toBe(target);
+		expect(app.getAttribute('aria-hidden')).toBe('true');
+		mount(createElement(PakkiModal, {
+			ref: inner, preferType: 'dialog', zPriority: 'high', returnFocusTo: target,
+		}, createElement('button', null, 'Inner')));
+		expect(app.inert).toBe(true);
+		act(() => inner.current?.close());
+		expect(window.document.activeElement).toBe(target);
+		expect(app.inert).toBe(true);
+		act(() => outer.current?.close());
+		expect(app.inert).toBe(false);
+		expect(app.hasAttribute('aria-hidden')).toBe(false);
+		expect(window.document.activeElement).toBe(trigger);
+		window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab' }));
+		expect(app.inert).toBe(false);
 	});
 
 	it('resamples a reopened keyboard after the last viewport event and cancels the follow-up on close', () => {

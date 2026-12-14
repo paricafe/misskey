@@ -753,6 +753,35 @@ describe('Batch 2.1 Pakki emoji & reaction picker suite', () => {
 		expect(panel.isConnected).toBe(false);
 	});
 
+	it.each(['touch', 'tab', 'focus'])('protects the covered timeline and restores the trigger after %s', (action) => {
+		mountPickerHost('mobile');
+		const app = window.document.body.appendChild(window.document.createElement('div'));
+		app.id = 'misskey_app';
+		const { origin, trigger } = makeReactionOrigin();
+		app.appendChild(origin);
+		const background = app.appendChild(window.document.createElement('button'));
+		const activate = vi.fn();
+		background.addEventListener('click', activate);
+		trigger.focus();
+		act(() => pakkiReactionPicker.show(trigger, makeNote(), vi.fn()));
+		const panel = window.document.querySelector<HTMLElement>('[data-pakki-drawer-panel]')!;
+		expect(window.document.activeElement).toBe(panel);
+		expect(app.getAttribute('aria-hidden')).toBe('true');
+		expect(app.inert).toBe(false);
+		background.click();
+		expect(activate).not.toHaveBeenCalled();
+		if (action === 'tab') panel.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+		if (action === 'focus') background.focus();
+		expect(app.inert).toBe(action !== 'touch');
+		expect(window.document.activeElement).toBe(panel);
+		act(() => { window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' })); });
+		expect(app.hasAttribute('aria-hidden')).toBe(false);
+		expect(app.inert).toBe(false);
+		expect(window.document.activeElement).toBe(trigger);
+		background.click();
+		expect(activate).toHaveBeenCalledOnce();
+	});
+
 	it('keeps a pending reaction when another picker supersedes an exiting drawer', () => {
 		vi.useFakeTimers();
 		mountPickerHost('mobile', true);

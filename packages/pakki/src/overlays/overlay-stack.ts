@@ -47,6 +47,7 @@ export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
 
 type TrapEntry = {
 	rootEl: HTMLElement;
+	coveredBy?: HTMLElement;
 	inertReleases: Array<() => void>;
 	returnFocusTo: HTMLElement | null;
 };
@@ -121,6 +122,35 @@ function collectTrapSiblings(rootEl: HTMLElement): HTMLElement[] {
 	return siblings;
 }
 
+// A full-screen backdrop already intercepts touches. Keep the covered app out of
+// accessibility navigation, and take the native inert lock before keyboard traversal.
+function coverApp(app: HTMLElement, panel: HTMLElement): () => void {
+	app.setAttribute('aria-hidden', 'true');
+	let release: (() => void) | undefined;
+	const ensureInert = () => { release ??= acquirePakkiInert(app); };
+	const keydown = (ev: KeyboardEvent) => {
+		if (ev.key === 'Tab') ensureInert();
+	};
+	const prevent = (ev: Event) => {
+		ev.preventDefault();
+		ev.stopImmediatePropagation();
+		if (ev.type === 'focus') {
+			ensureInert();
+			panel.focus({ preventScroll: true });
+		}
+	};
+	window.addEventListener('keydown', keydown, true);
+	app.addEventListener('focus', prevent, true);
+	app.addEventListener('click', prevent, true);
+	return () => {
+		window.removeEventListener('keydown', keydown, true);
+		app.removeEventListener('focus', prevent, true);
+		app.removeEventListener('click', prevent, true);
+		app.removeAttribute('aria-hidden');
+		release?.();
+	};
+}
+
 function applyInertToTopTrap(): void {
 	if (typeof window === 'undefined') return;
 	const prevReleases: Array<() => void> = [];
@@ -137,7 +167,11 @@ function applyInertToTopTrap(): void {
 		);
 		const top = sorted[0];
 		if (top) {
-			top.inertReleases = collectTrapSiblings(top.rootEl).map((el) => acquirePakkiInert(el));
+			const panel = top.coveredBy;
+			top.inertReleases = collectTrapSiblings(top.rootEl).map(el =>
+				panel && el.id === 'misskey_app' && !el.inert && !el.hasAttribute('aria-hidden') && panel.contains(window.document.activeElement)
+					? coverApp(el, panel)
+					: acquirePakkiInert(el));
 		}
 	}
 
@@ -160,6 +194,7 @@ export function acquirePakkiFocusTrap(
 	rootEl: HTMLElement,
 	options?: {
 		returnFocusTo?: HTMLElement | null;
+		coveredBy?: HTMLElement;
 		hasInteractionWithOtherFocusTrappedEls?: boolean;
 	},
 ): () => void {
@@ -169,6 +204,7 @@ export function acquirePakkiFocusTrap(
 
 	const entry: TrapEntry = {
 		rootEl,
+		coveredBy: options?.coveredBy,
 		inertReleases: [],
 		returnFocusTo: options?.returnFocusTo ?? (window.document.activeElement instanceof HTMLElement ? window.document.activeElement : null),
 	};

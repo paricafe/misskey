@@ -35,8 +35,11 @@ export function followComposeViewport(surface: HTMLElement, button: HTMLElement 
 		// WebKit can pan the whole document to expose a refocused editable. Offset only the inert app.
 		if (backdrop) {
 			const y = viewport?.scale && viewport.scale !== 1 ? 0 : Math.max(top, viewport?.pageTop ?? 0, window.scrollY);
-			backdrop.style.setProperty('--pakki-backdrop-offset', `0 ${y}px`);
-			backdrop.style.setProperty('--pakki-backdrop-height', `${height}px`);
+			// Leave inherited variables unset until the keyboard actually moves the page.
+			if (y > 0) backdrop.style.setProperty('--pakki-backdrop-offset', `0 ${y}px`);
+			else backdrop.style.removeProperty('--pakki-backdrop-offset');
+			if (y > 0 || layoutHeight < height) backdrop.style.setProperty('--pakki-backdrop-height', `${height}px`);
+			else backdrop.style.removeProperty('--pakki-backdrop-height');
 		}
 		surface.style.setProperty('--pakki-compose-top', `${top}px`);
 		surface.style.setProperty('--pakki-compose-height', `${visibleHeight}px`);

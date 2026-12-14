@@ -416,6 +416,8 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 			releaseTrapRef.current = acquirePakkiFocusTrap(rootElRef.current, {
 				returnFocusTo: returnFocusTo ?? anchorElement,
 				hasInteractionWithOtherFocusTrappedEls,
+				coveredBy: portal && (docked || (modalType === 'dialog' && rootElRef.current.querySelector('[aria-modal="true"]')))
+					? rootElRef.current : undefined,
 			});
 			const activeEl = window.document.activeElement;
 			if (!activeEl || !rootElRef.current.contains(activeEl)) {
@@ -434,7 +436,7 @@ export const PakkiModal = forwardRef<PakkiModalHandle, PakkiModalProps>(({
 			releaseScrollRef.current?.();
 			releaseScrollRef.current = null;
 		};
-	}, [anchorElement, hasInteractionWithOtherFocusTrappedEls, isShown, lockScroll, mobilePopup, modalType, rendered, returnFocusTo]);
+	}, [anchorElement, docked, hasInteractionWithOtherFocusTrappedEls, isShown, lockScroll, mobilePopup, modalType, portal, rendered, returnFocusTo]);
 
 	useEffect(() => {
 		if (!isShown || typeof window === 'undefined') return;

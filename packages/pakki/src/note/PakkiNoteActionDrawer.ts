@@ -339,7 +339,9 @@ export function PakkiNoteActionDrawer({
 		const panelHeight = panelTrigger ? undefined : drawerPanelRef.current?.offsetHeight || drawerPanelRef.current?.scrollHeight || undefined;
 		const drawerRoot = stageRef.current?.parentElement;
 		if (panelTrigger && drawerRoot) {
-			const releaseTrap = acquirePakkiFocusTrap(drawerRoot, { returnFocusTo: panelTrigger });
+			const panel = drawerPanelRef.current;
+			panel?.focus({ preventScroll: true });
+			const releaseTrap = acquirePakkiFocusTrap(drawerRoot, { returnFocusTo: panelTrigger, coveredBy: panel ?? undefined });
 			const releaseScroll = lockPakkiBodyScroll();
 			releasePanelRef.current = () => {
 				releaseScroll();
@@ -367,12 +369,12 @@ export function PakkiNoteActionDrawer({
 		setLayout(finalLayout);
 
 		originEl.style.opacity = '0';
-		originEl.style.pointerEvents = 'none';
+		if (!panelTrigger) originEl.style.pointerEvents = 'none';
 		applyFrame();
 		if (!panelTrigger && isLiveCard && drawerRoot && !originEl.contains(drawerRoot)) {
 			releasePanelRef.current = acquirePakkiInert(originEl);
 		}
-		drawerPanelRef.current?.focus({ preventScroll: true });
+		if (!panelTrigger) drawerPanelRef.current?.focus({ preventScroll: true });
 
 		let cardResizeRaf: number | null = null;
 		const cardResizeObserver = isLiveCard && snapshotHost && typeof window.ResizeObserver === 'function'

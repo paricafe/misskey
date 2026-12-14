@@ -116,17 +116,13 @@ html {
 	}
 }
 
-html._themeChanging_ {
-	view-transition-name: theme-changing;
-}
-
-html::view-transition-old(theme-changing),
-html::view-transition-new(theme-changing) {
+html._themeChanging_::view-transition-old(root),
+html._themeChanging_::view-transition-new(root) {
 	animation: none;
 	mix-blend-mode: normal;
 }
 
-html::view-transition-new(theme-changing) {
+html._themeChanging_::view-transition-new(root) {
 	animation: pakkiThemeReveal 440ms cubic-bezier(0.26, 0.68, 0.2, 1) both;
 }
 
@@ -135,7 +131,7 @@ html::view-transition-new(theme-changing) {
 	to { clip-path: circle(var(--pakki-theme-radius) at var(--pakki-theme-point)); }
 }
 
-html[data-pakki-theme-sweep]::view-transition-new(theme-changing) {
+html[data-pakki-theme-sweep]::view-transition-new(root) {
 	animation: pakkiThemeFade 240ms ease-in-out both;
 
 	@supports (mask-image: linear-gradient(black, transparent)) {
@@ -146,7 +142,7 @@ html[data-pakki-theme-sweep]::view-transition-new(theme-changing) {
 	}
 }
 
-html[data-pakki-theme-sweep][data-color-scheme='light']::view-transition-new(theme-changing) {
+html[data-pakki-theme-sweep][data-color-scheme='light']::view-transition-new(root) {
 	@supports (mask-image: linear-gradient(black, transparent)) {
 		mask-image: linear-gradient(to top, black 34%, transparent 66%);
 		animation-direction: reverse;
