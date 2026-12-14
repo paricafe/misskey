@@ -25,6 +25,7 @@ export type StorageKey =
 	| 'themeId'
 	| 'themeCachedVersion'
 	| 'pakkiBootTheme'
+	| 'pakkiBetaNoticeSeen'
 	| 'customCss'
 	| 'chatMessageDrafts'
 	| 'federatedDmLastRead'

@@ -30,6 +30,7 @@ export type Keys = (
 	'themeId' |
 	'themeCachedVersion' |
 	'pakkiBootTheme' |
+	'pakkiBetaNoticeSeen' |
 	'customCss' |
 	'chatMessageDrafts' |
 	'scratchpad' |

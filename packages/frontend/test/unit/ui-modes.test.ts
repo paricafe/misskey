@@ -52,6 +52,7 @@ describe('ui-modes', () => {
 		expect(standaloneItems.map((item) => 'active' in item ? item.active : false)).toEqual([false, false, true]);
 
 		switchUiMode('pakki');
+		expect(uiModeSpies.removeItem).toHaveBeenCalledWith('pakkiBetaNoticeSeen');
 		expect(uiModeSpies.setItem).toHaveBeenCalledWith('ui', 'pakki');
 		expect(uiModeSpies.unisonReload).toHaveBeenCalledOnce();
 

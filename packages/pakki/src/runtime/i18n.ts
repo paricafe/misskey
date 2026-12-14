@@ -57,7 +57,7 @@ export async function initI18n(): Promise<Locale> {
 			});
 			if (!res.ok) return null;
 			const locale = await res.json() as Locale;
-			if (typeof locale?._ago?.minutesAgo !== 'string' || typeof locale._pakki?.moveDownItem !== 'string') return null;
+			if (typeof locale?._ago?.minutesAgo !== 'string' || typeof locale._pakki?.moveDownItem !== 'string' || typeof locale._pakki.betaNotice !== 'string') return null;
 			return locale;
 		} catch {
 			return null;

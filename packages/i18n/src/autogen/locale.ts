@@ -14147,6 +14147,10 @@ export interface Locale extends ILocale {
     };
     "_pakki": {
         /**
+         * Pakki UI は現在ベータ版です。
+         */
+        "betaNotice": string;
+        /**
          * ページ・操作を検索...
          */
         "commandPalettePlaceholder": string;

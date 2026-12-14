@@ -107,6 +107,7 @@ export function createTestPakkiI18n(overrides?: Partial<PakkiI18nTs>): PakkiI18n
 				pip: 'Picture-in-picture',
 			},
 			_pakki: {
+				betaNotice: 'Pakki UI is currently in beta.',
 				activeUsersHeatmap: 'Active users heatmap',
 				adsByHost: 'Ads by {host}',
 				apiConsole: 'API console',

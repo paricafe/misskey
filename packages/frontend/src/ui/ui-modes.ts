@@ -15,7 +15,9 @@ export { UI_MODES, getCurrentUiMode };
 
 export function switchUiMode(target: UiMode): void {
 	miLocalStorage.setItem('ui', target);
-	if (target === 'default' || target === 'deck') {
+	if (target === 'pakki') {
+		miLocalStorage.removeItem('pakkiBetaNoticeSeen');
+	} else {
 		miLocalStorage.removeItem('pakkiBootTheme');
 	}
 	if (typeof window !== 'undefined') {

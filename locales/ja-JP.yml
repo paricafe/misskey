@@ -3782,6 +3782,7 @@ _qr:
   mfm: "MFM"
 
 _pakki:
+  betaNotice: "Pakki UI は現在ベータ版です。"
   commandPalettePlaceholder: "ページ・操作を検索..."
   openFullComposer: "詳細エディターで開く"
   quickJump: "クイック移動"

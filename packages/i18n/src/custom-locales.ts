@@ -186,6 +186,7 @@ const customLocales: Record<string, ILocale> = {
 		},
 		pakki: 'Pakki',
 		_pakki: {
+			betaNotice: 'Pakki UI is currently in beta.',
 			commandPalettePlaceholder: 'Search pages or actions...',
 			openFullComposer: 'Open full editor',
 			quickJump: 'Quick jump',
@@ -584,6 +585,7 @@ const customLocales: Record<string, ILocale> = {
 		},
 		pakki: 'Pakki',
 		_pakki: {
+			betaNotice: 'Pakki UI 当前处于 Beta 阶段。',
 			commandPalettePlaceholder: '搜索页面或操作...',
 			openFullComposer: '在完整编辑器中打开',
 			quickJump: '快速跳转',
@@ -981,6 +983,7 @@ const customLocales: Record<string, ILocale> = {
 		},
 		pakki: 'Pakki',
 		_pakki: {
+			betaNotice: 'Pakki UI 目前處於 Beta 階段。',
 			commandPalettePlaceholder: '搜尋頁面或操作...',
 			openFullComposer: '在完整編輯器中開啟',
 			quickJump: '快速跳轉',

@@ -23,7 +23,7 @@ import { PakkiMfm } from '@/mfm/PakkiMfm.js';
 import {
 	PakkiAnnouncementDialog,
 	PakkiTopBanners,
-	
+	pakkiAlert,
 	pakkiConfirm,
 	pakkiSelectDialog,
 	pakkiSuccess,
@@ -70,6 +70,7 @@ import { onPageExit } from '@/runtime/page-exit.js';
 import { bindShellScrollElement, initRouter, isTimelineRoutePath, navigateTo } from '@/runtime/router.js';
 import {
 	PAKKI_VERSION,
+	consumePakkiBetaNotice,
 	fetchCustomEmojisIfNeeded,
 	getAccount,
 	recordClientVersion,
@@ -390,6 +391,9 @@ function PakkiStandaloneRoot({ bridge }: { bridge: PakkiBridge }) {
 	const fontSize = usePref('fontSize');
 
 	useEffect(() => {
+		if (consumePakkiBetaNotice()) {
+			void pakkiAlert({ type: 'info', text: i18n.ts._pakki.betaNotice });
+		}
 		if (recordClientVersion(PAKKI_VERSION) && getAccount()) {
 			pakkiToast(i18n.ts.misskeyUpdated, 3000);
 		}
