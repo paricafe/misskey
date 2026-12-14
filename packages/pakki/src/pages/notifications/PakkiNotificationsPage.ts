@@ -28,6 +28,7 @@ import {
 	usePakkiPageMetadata,
 	usePakkiPaginator,
 } from '../shared/index.js';
+import { usePakkiTimelineMotion } from '../shared/use-pakki-timeline-motion.js';
 import { PakkiNotificationItem } from './PakkiNotificationItem.js';
 import styles from './pakki-notifications.module.scss';
 import type { PakkiTab } from '../../ui/PakkiTabs.js';
@@ -123,9 +124,6 @@ export function PakkiStreamingNotificationsTimeline({
 	const pullToRefreshEnabled = snapshot?.enablePullToRefresh ?? true;
 	const infiniteScrollEnabled = snapshot?.enableInfiniteScroll ?? true;
 
-	const [pullRefreshing, setPullRefreshing] = useState(false);
-
-	const rootElRef = useRef<HTMLDivElement | null>(null);
 	const scrollContainerRef = useRef<HTMLElement | null>(null);
 	const isPausingUpdateRef = useRef(false);
 
@@ -158,6 +156,8 @@ export function PakkiStreamingNotificationsTimeline({
 		},
 	});
 
+	const { rootRef: rootElRef } = usePakkiTimelineMotion(paginator.items,
+		isPakkiUi && !!snapshot?.animation && !paginator.fetching && !paginator.error, true);
 	const paginatorRef = useRef(paginator);
 	paginatorRef.current = paginator;
 
@@ -275,20 +275,14 @@ export function PakkiStreamingNotificationsTimeline({
 	}, [isTop, realtimeMode, snapshot?.pollingInterval]);
 
 	const handlePullRefresh = useCallback(async () => {
-		setPullRefreshing(true);
-		try {
-			await paginatorRef.current.reload();
-		} finally {
-			setPullRefreshing(false);
-		}
-	}, []);
+		const page = paginatorRef.current;
+		await page.reload({ keepItems: true });
+		if (isTop()) page.releaseQueue(false);
+	}, [isTop]);
 
 	const renderBody = () => {
-		if (paginator.fetching && !pullRefreshing) {
-			return h(PakkiLoading);
-		}
 		if (paginator.fetching) {
-			return h('div', { 'data-pakki-pull-refreshing': 'true' });
+			return h(PakkiLoading);
 		}
 		if (paginator.error) {
 			return h(PakkiResult, { type: 'error' },

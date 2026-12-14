@@ -181,6 +181,7 @@ export function PakkiUserHomeTab({
 	onUserMutated,
 	onNavigate,
 }: PakkiUserHomeTabProps) {
+	const refreshNotes = useRef<(() => Promise<void>) | null>(null);
 	const bridge = useOptionalPakkiBridge();
 	const snapshot = useOptionalPakkiSnapshot();
 	const mfmCtx = usePakkiMfmContext();
@@ -759,6 +760,7 @@ export function PakkiUserHomeTab({
 					user,
 					withControl: false,
 					pullToRefresh: false,
+					refreshNotes,
 				}),
 			),
 		),
@@ -766,7 +768,9 @@ export function PakkiUserHomeTab({
 	);
 
 	if (snapshot?.enablePullToRefresh && onRefresh) {
-		return h(PakkiPullToRefresh, { refresher: onRefresh }, body);
+		return h(PakkiPullToRefresh, {
+			refresher: async () => { await Promise.all([onRefresh(), refreshNotes.current?.()]); },
+		}, body);
 	}
 	return body;
 }

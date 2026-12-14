@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import * as Misskey from 'misskey-js';
 import { isPakkiTimelineItemDeleted, subscribePakkiNoteDeleted } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
@@ -16,6 +16,7 @@ import { buildTimelineThreadEntries } from '../../timeline/timeline-thread.js';
 import { PakkiButton } from '../../ui/PakkiButton.js';
 import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPullToRefresh } from '../../ui/PakkiPullToRefresh.js';
+import { getPakkiScrollContainer } from '../../ui/shared-gesture-state.js';
 import { PakkiVirtualList } from '../../ui/PakkiVirtualList.js';
 import { PakkiDateSeparator } from './PakkiDateSeparator.js';
 import { PakkiLoadMoreSentinel } from './PakkiLoadMoreSentinel.js';
@@ -88,8 +89,6 @@ export function PakkiNotesTimeline({
 	const pullToRefreshEnabled = pullToRefresh && (snapshot?.enablePullToRefresh ?? true);
 	const infiniteScrollEnabled = !suspended && !forceDisableInfiniteScroll && (snapshot?.enableInfiniteScroll ?? true);
 
-	const [pullRefreshing, setPullRefreshing] = useState(false);
-
 	const paginatorRef = useRef(paginator);
 	paginatorRef.current = paginator;
 
@@ -101,7 +100,7 @@ export function PakkiNotesTimeline({
 
 	const { rootRef: timelineRef, captureRemoval } = usePakkiTimelineMotion(entries,
 		isPakkiUi && !!snapshot?.animation && !suspended && !paginator.fetching && !paginator.error,
-		live && paginator.order === 'newest', postedId);
+		paginator.order === 'newest', postedId);
 
 	useEffect(() => {
 		const removeMatching = (matches: (item: Misskey.entities.Note) => boolean) => {
@@ -132,21 +131,21 @@ export function PakkiNotesTimeline({
 	}, [bridge, captureRemoval]);
 
 	const handlePullRefresh = useCallback(async () => {
-		setPullRefreshing(true);
-		try {
-			await paginatorRef.current.reload();
-		} finally {
-			setPullRefreshing(false);
+		const page = paginatorRef.current;
+		if (!live || page.error || page.order !== 'newest' || page.initialDate != null || !page.items.length) {
+			return page.reload({ keepItems: true });
 		}
-	}, []);
+		const root = timelineRef.current;
+		const scroller = getPakkiScrollContainer(root);
+		const reading = () => !root?.isConnected || root.closest('[inert]') != null || (scroller?.scrollTop ?? window.scrollY) > 0;
+		await page.fetchNewer({ catchUp: true, fromVisible: true, toQueue: reading });
+		if (!reading()) page.releaseQueue(false);
+	}, [live]);
 
 	const renderTimelineBody = () => {
 		if (suspended && (paginator.fetching || paginator.error || entries.length === 0)) return null;
-		if (paginator.fetching && !pullRefreshing) {
-			return h(PakkiLoading);
-		}
 		if (paginator.fetching) {
-			return h('div', { 'data-pakki-pull-refreshing': 'true' });
+			return h(PakkiLoading);
 		}
 		if (paginator.error) {
 			return h(PakkiResult, { type: 'error' },

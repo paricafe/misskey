@@ -36,7 +36,7 @@ import type { PakkiTab } from '../../ui/PakkiTabs.js';
 import type { PakkiNoteContextValue } from '../../note/note-context.js';
 import type { PakkiSnapshot } from '../../core/types.js';
 import type * as Misskey from 'misskey-js';
-import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, RefObject } from 'react';
 
 export type PakkiUserTabKey = 'overview' | 'notes' | 'reactions' | 'clips' | 'lists' | 'raw';
 
@@ -148,6 +148,7 @@ export type PakkiUserNotesTimelineProps = {
 	user: Misskey.entities.UserDetailed;
 	withControl?: boolean;
 	pullToRefresh?: boolean;
+	refreshNotes?: RefObject<(() => Promise<void>) | null>;
 	noGap?: boolean;
 };
 
@@ -191,7 +192,7 @@ export function PakkiUserNotesTimeline(props: PakkiUserNotesTimelineProps) {
 }
 
 function PakkiUserNotesPane({
-	user, filter, active, visible, onReady, setLoaded,
+	user, filter, active, visible, onReady, setLoaded, refreshNotes,
 	withControl = true, pullToRefresh = true, noGap = false,
 }: PakkiUserNotesTimelineProps & PakkiTabPaneState & {
 	filter: PakkiUserNotesSubTab;
@@ -219,6 +220,11 @@ function PakkiUserNotesPane({
 		const { items, aheadQueueItems, canFetchOlder, canFetchNewer } = paginator;
 		initialNotes.set(filter, { items, aheadQueueItems, canFetchOlder, canFetchNewer });
 	}, [initialNotes, filter, paginator]);
+	useLayoutEffect(() => {
+		if (!active || !refreshNotes) return;
+		refreshNotes.current = () => paginator.reload({ keepItems: true });
+		return () => { refreshNotes.current = null; };
+	}, [active, refreshNotes, paginator.reload]);
 	useLayoutEffect(() => {
 		if (paginator.fetching) return;
 		onReady(filter, true);

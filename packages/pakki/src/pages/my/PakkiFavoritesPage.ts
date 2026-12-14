@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ingestPakkiNotes, subscribePakkiNoteDeleted } from '../../core/entity-store.js';
 import { useOptionalPakkiBridge, useOptionalPakkiSnapshot } from '../../core/host-context.js';
 import { pakkiI18n } from '../../core/runtime.js';
@@ -14,6 +14,7 @@ import { PakkiLoading } from '../../ui/PakkiLoading.js';
 import { PakkiPageWithHeader } from '../../ui/PakkiPageWithHeader.js';
 import { PakkiPullToRefresh } from '../../ui/PakkiPullToRefresh.js';
 import { PakkiLoadMoreSentinel, PakkiResult, usePakkiPageMetadata, usePakkiPaginator } from '../shared/index.js';
+import { usePakkiTimelineMotion } from '../shared/use-pakki-timeline-motion.js';
 import styles from './pakki-my.module.scss';
 import type * as Misskey from 'misskey-js';
 import type { CSSProperties } from 'react';
@@ -47,6 +48,8 @@ export function PakkiFavoritesPage({
 		},
 	});
 
+	const { rootRef } = usePakkiTimelineMotion(paginator.items,
+		!!snapshot?.animation && !paginator.fetching && !paginator.error, true);
 	const paginatorRef = useRef(paginator);
 	paginatorRef.current = paginator;
 
@@ -66,24 +69,15 @@ export function PakkiFavoritesPage({
 		};
 	}, [bridge]);
 
-	const [pullRefreshing, setPullRefreshing] = useState(false);
-	const handlePullRefresh = useCallback(async () => {
-		setPullRefreshing(true);
-		try {
-			await paginatorRef.current.reload();
-		} finally {
-			setPullRefreshing(false);
-		}
+	const handlePullRefresh = useCallback(() => {
+		return paginatorRef.current.reload({ keepItems: true });
 	}, []);
 
 	const pullToRefreshEnabled = snapshot?.enablePullToRefresh ?? true;
 
 	const renderBody = () => {
-		if (paginator.fetching && !pullRefreshing) {
-			return h(PakkiLoading);
-		}
 		if (paginator.fetching) {
-			return h('div', { 'data-pakki-pull-refreshing': 'true' });
+			return h(PakkiLoading);
 		}
 		if (paginator.error) {
 			return h(PakkiResult, { type: 'error' },
@@ -105,13 +99,12 @@ export function PakkiFavoritesPage({
 			});
 		}
 
-		return h('div', { className: styles.noteStack },
-			paginator.items.map((item) => h(PakkiNote, {
-				key: item.id,
+		return h('div', { ref: rootRef, className: styles.noteStack },
+			paginator.items.map((item) => h('div', { key: item.id, 'data-pakki-timeline-item': item.id }, h(PakkiNote, {
 				note: item.note,
 				withHardMute: true,
 				className: styles.favoriteNoteCard,
-			})),
+			}))),
 			h(PakkiLoadMoreSentinel, { paginator, className: styles.loadMoreWrap }),
 		);
 	};

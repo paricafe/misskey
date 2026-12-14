@@ -743,6 +743,46 @@ describe('usePakkiPaginator & computeDateSeparatorPair', () => {
 		expect(getHandle().items.at(-1)?.id).toBe('0940');
 	});
 
+	it('merges a refreshed first page without changing ranked rows, paging offsets or newer requests', async () => {
+		const oldPage = [{ id: '05' }, { id: '09' }, { id: '03' }];
+		const refresh = Promise.withResolvers<{ id: string }[]>();
+		const fetcher = vi.fn().mockReturnValueOnce(refresh.promise).mockResolvedValueOnce([{ id: '02' }]);
+		const { getHandle } = setupPaginator({
+			endpoint: 'notes/featured', params: {}, offsetMode: true, fetcher,
+			resume: { items: oldPage, aheadQueueItems: [], canFetchOlder: true, canFetchNewer: false },
+		});
+		let pending!: Promise<void>;
+		act(() => { pending = getHandle().reload({ keepItems: true }); });
+		expect(getHandle().fetching).toBe(false);
+		expect(getHandle().items).toEqual(oldPage);
+		await act(async () => {
+			refresh.resolve([{ id: '08' }, { id: '05' }, { id: '08' }]);
+			await pending;
+		});
+		expect(getHandle().items.map(item => item.id)).toEqual(['08', '05', '09', '03']);
+		expect(getHandle().items[1]).toBe(oldPage[0]);
+		await act(() => getHandle().fetchOlder());
+		expect(fetcher).toHaveBeenLastCalledWith('notes/featured', expect.objectContaining({ offset: 4 }), expect.any(AbortSignal));
+	});
+
+	it('merges a pull with queued socket deliveries from the visible head without trimming older pages', async () => {
+		const items = Array.from({ length: 40 }, (_, i) => ({ id: String(140 - i) }));
+		const fetcher = vi.fn(async () => [{ id: '141' }, { id: '142' }, { id: '143' }]);
+		const { getHandle } = setupPaginator({
+			endpoint: 'notes/timeline', params: {}, fetcher,
+			resume: { items, aheadQueueItems: [{ id: '142' }], canFetchOlder: true, canFetchNewer: false },
+		});
+		await act(async () => {
+			const refresh = getHandle().fetchNewer({ catchUp: true, fromVisible: true });
+			getHandle().enqueue({ id: '143' });
+			await refresh;
+			getHandle().releaseQueue(false);
+		});
+		expect(fetcher).toHaveBeenCalledWith('notes/timeline', expect.objectContaining({ sinceId: '140' }), expect.any(AbortSignal));
+		expect(getHandle().items.map(item => item.id)).toEqual(['143', '142', '141', ...items.map(item => item.id)]);
+		expect(getHandle().aheadQueueCount).toBe(0);
+	});
+
 	it('aborts in-flight fetch on reload and ignores obsolete generation results', async () => {
 		const pending: Array<{
 			signal: AbortSignal | undefined;
@@ -1369,6 +1409,37 @@ describe('PakkiNotesTimeline', () => {
 		const retryBtn = Array.from(errContainer.querySelectorAll('button')).find((b) => b.textContent?.includes('Retry'));
 		act(() => retryBtn?.click());
 		expect(init).toHaveBeenCalledOnce();
+	});
+
+	it.each([false, true])('keeps cards mounted during a pull and queues results only after scrolling away (scrolled=%s)', async scrolled => {
+		const gap = Promise.withResolvers<Misskey.entities.Note[]>();
+		const request = vi.fn(async (_ep: string, params: Record<string, unknown>) => (
+			params.sinceId ? gap.promise : [makeNote({ id: '0100' })]
+		));
+		setPakkiApiRuntime({
+			request: request as PakkiApiRuntime['request'],
+			requestGet: vi.fn(async () => []) as PakkiApiRuntime['requestGet'],
+			connectChannel: () => makeChannelStub().connection,
+			subscribeNote: () => () => {},
+		});
+		const { bridge } = makeTestBridge({ timelineTabs: [{ key: 'home', label: 'Home', icon: 'ti ti-home' }] });
+		const container = mount(withProviders(createElement('div', { style: { overflowY: 'auto' } }, createElement(PakkiTimelinePage)), { bridge }));
+		await flushMicrotasks();
+		const original = container.querySelector('[data-virtual-item="0100"]')!;
+		expect(original).not.toBeNull();
+		for (const [type, screenY] of [['touchstart', 100], ['touchmove', 390], ['touchend', 390]] as const) {
+			const ev = new window.Event(type, { bubbles: true, cancelable: true });
+			const points = [{ screenX: 140, screenY, identifier: 1 }];
+			Object.assign(ev, { touches: type === 'touchend' ? [] : points, changedTouches: points });
+			act(() => { original.dispatchEvent(ev); });
+		}
+		expect(request).toHaveBeenLastCalledWith('notes/timeline', expect.objectContaining({ sinceId: '0100' }), expect.any(AbortSignal));
+		expect(original.isConnected).toBe(true);
+		if (scrolled) container.firstElementChild!.scrollTop = 170;
+		await act(async () => gap.resolve([makeNote({ id: '0101' }), makeNote({ id: '0101' })]));
+		expect(container.querySelector('[data-virtual-item="0100"]')).toBe(original);
+		expect(container.querySelectorAll('[data-virtual-item="0101"]')).toHaveLength(scrolled ? 0 : 1);
+		if (scrolled) expect(container.querySelector('[data-pakki-timeline-queue]')?.textContent).toContain('New notes (1)');
 	});
 
 	it.each(['home', 'channel'] as const)('holds the %s head across foreground catch-up, socket races and incidental scrolls', async (src) => {

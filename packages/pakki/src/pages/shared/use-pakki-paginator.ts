@@ -23,6 +23,7 @@ export type PakkiPaginatorFetchNewerOptions = {
 	toQueue?: boolean | (() => boolean);
 	trim?: boolean;
 	catchUp?: boolean;
+	fromVisible?: boolean;
 };
 
 export type PakkiPaginatorSnapshot<T> = {
@@ -65,12 +66,12 @@ export type PakkiPaginatorHandle<T extends { id: string; createdAt?: string } = 
 	initialDate: number | null;
 	searchQuery: string | null;
 	init: () => Promise<void>;
-	reload: () => Promise<void>;
+	reload: (options?: { keepItems?: boolean }) => Promise<void>;
 	fetchOlder: () => Promise<void>;
 	fetchNewer: (options?: PakkiPaginatorFetchNewerOptions) => Promise<void>;
 	prepend: (item: T) => void;
 	enqueue: (item: T) => void;
-	releaseQueue: () => void;
+	releaseQueue: (trim?: boolean) => void;
 	removeItem: (id: string) => void;
 	removeWhere: (predicate: (item: T) => boolean) => void;
 	updateItem: (id: string, updater: (item: T) => T) => void;
@@ -252,9 +253,9 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		}
 	}, []);
 
-	const getNewestId = useCallback((): string | undefined => {
+	const getNewestId = useCallback((fromVisible = false): string | undefined => {
 		let newest: string | undefined;
-		for (const { id } of aheadQueueRef.current.length ? aheadQueueRef.current : itemsRef.current) {
+		for (const { id } of !fromVisible && aheadQueueRef.current.length ? aheadQueueRef.current : itemsRef.current) {
 			if (newest == null || id > newest) newest = id;
 		}
 		return newest;
@@ -300,26 +301,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setQueueSync(combined.slice(0, MAX_QUEUE_ITEMS));
 	}, [setQueueSync]);
 
-	const init = useCallback(async () => {
-		const generation = ++requestGenerationRef.current;
-		requestControllerRef.current?.abort();
-		const controller = new AbortController();
-		requestControllerRef.current = controller;
-
-		setItemsSync([]);
-		setQueueSync([]);
-		fetchNewerPromiseRef.current = null;
-		queueDuringRecovery.current = false;
-		retryCursor.current = null;
-		setFetchingOlderSync(false);
-		setFetchingNewerSync(false);
-		setAutoFetchOlderPaused(false);
-		setAutoFetchNewerPaused(false);
-		setCanFetchOlderSync(false);
-		setCanFetchNewerSync(false);
-		setError(false);
-		setFetchingSync(true);
-
+	const firstPage = useCallback(async (signal: AbortSignal) => {
 		const cfg = configRef.current;
 		const limit = cfg.initialLimit ?? FIRST_FETCH_LIMIT;
 		const direction = initialDirectionRef.current;
@@ -347,26 +329,53 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 			...directionParams,
 		};
 
-		const apiRes = await runFetch(requestParams, controller.signal);
+		const apiRes = await runFetch(requestParams, signal);
+		if (apiRes == null) return null;
+		const ordered = (initialId != null || date != null) && direction === 'newer'
+			? [...apiRes].reverse()
+			: apiRes;
+		return { ordered, direction, limit };
+	}, [buildBaseParams, runFetch]);
+
+	const init = useCallback(async () => {
+		const generation = ++requestGenerationRef.current;
+		requestControllerRef.current?.abort();
+		const controller = new AbortController();
+		requestControllerRef.current = controller;
+
+		setItemsSync([]);
+		setQueueSync([]);
+		fetchNewerPromiseRef.current = null;
+		queueDuringRecovery.current = false;
+		retryCursor.current = null;
+		setFetchingOlderSync(false);
+		setFetchingNewerSync(false);
+		setAutoFetchOlderPaused(false);
+		setAutoFetchNewerPaused(false);
+		setCanFetchOlderSync(false);
+		setCanFetchNewerSync(false);
+		setError(false);
+		setFetchingSync(true);
+
+		const page = await firstPage(controller.signal);
 		if (generation !== requestGenerationRef.current) return;
 
-		if (apiRes == null) {
+		if (!page) {
 			setError(true);
 			setFetchingSync(false);
 			return;
 		}
 
-		const ordered = (initialId != null || date != null) && direction === 'newer'
-			? [...apiRes].reverse()
-			: [...apiRes];
+		const { ordered, direction, limit } = page;
+		const cfg = configRef.current;
 		const processed = processFetchedItems(ordered);
 		pushItems(processed);
 
 		const canMore = cfg.noPaging
 			? false
 			: cfg.canFetchDetection === 'limit'
-				? apiRes.length >= limit
-				: apiRes.length > 0;
+				? ordered.length >= limit
+				: ordered.length > 0;
 
 		if (direction === 'older') {
 			setCanFetchOlderSync(canMore);
@@ -377,10 +386,9 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setError(false);
 		setFetchingSync(false);
 	}, [
-		buildBaseParams,
+		firstPage,
 		processFetchedItems,
 		pushItems,
-		runFetch,
 		setCanFetchNewerSync,
 		setCanFetchOlderSync,
 		setFetchingNewerSync,
@@ -390,7 +398,23 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		setQueueSync,
 	]);
 
-	const reload = useCallback(() => init(), [init]);
+	const reload = useCallback(async (options?: { keepItems?: boolean }) => {
+		if (!options?.keepItems || error) return init();
+		if (fetchingRef.current) return;
+		// Ranked and offset feeds have no reliable sinceId. Merge their current first page by ID.
+		const generation = requestGenerationRef.current;
+		const controller = requestControllerRef.current ??= new AbortController();
+		const page = await firstPage(controller.signal);
+		if (!page || generation !== requestGenerationRef.current) return;
+		const fresh = getNewItems(page.ordered, [...itemsRef.current, ...aheadQueueRef.current]);
+		if (!fresh.length) return;
+		const processed = processFetchedItems(fresh);
+		if (!itemsRef.current.length && !configRef.current.noPaging) {
+			if (page.direction === 'older') setCanFetchOlderSync(true);
+			else setCanFetchNewerSync(true);
+		}
+		unshiftItems(processed, false);
+	}, [error, firstPage, init, processFetchedItems, setCanFetchNewerSync, setCanFetchOlderSync, unshiftItems]);
 
 	const fetchOlder = useCallback(async () => {
 		if (!canFetchOlderRef.current || fetchingRef.current || fetchingOlderRef.current || itemsRef.current.length === 0) {
@@ -461,7 +485,7 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		const limit = cfg.subsequentLimit ?? SECOND_FETCH_LIMIT;
 		const catchUp = Boolean(options.catchUp && limit > 0 && !cfg.offsetMode && orderRef.current === 'newest');
 		const params = buildBaseParams();
-		const start = catchUp && retryCursor.current ? retryCursor.current.sinceId : getNewestId();
+		const start = catchUp && retryCursor.current ? retryCursor.current.sinceId : getNewestId(options.fromVisible);
 		const offset = itemsRef.current.length;
 
 		const fetchPages = async () => {
@@ -544,12 +568,12 @@ export function usePakkiPaginator<T extends { id: string; createdAt?: string }>(
 		enqueueItems([item]);
 	}, [enqueueItems]);
 
-	const releaseQueue = useCallback(() => {
+	const releaseQueue = useCallback((trim = true) => {
 		if (aheadQueueRef.current.length === 0) return;
 		const queued = aheadQueueRef.current;
 		const sortById = sortQueueOnRelease.current;
 		setQueueSync([]);
-		unshiftItems(queued, true, sortById);
+		unshiftItems(queued, trim, sortById);
 	}, [setQueueSync, unshiftItems]);
 
 	const removeWhere = useCallback((predicate: (item: T) => boolean) => {

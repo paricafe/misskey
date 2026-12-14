@@ -12,9 +12,10 @@ import type { TimelineRemoval } from './pakki-timeline-removal.js';
 
 const easing = PAKKI_EASING.move;
 
-function reveal(root: HTMLElement, count: number, posted: boolean, running: Map<Element, Animation>) {
-	const rows = root.querySelectorAll<HTMLElement>('[data-virtual-list] > [data-virtual-item]');
+function reveal(root: HTMLElement, head: string, count: number, posted: boolean, running: Map<Element, Animation>) {
+	const rows = root.querySelectorAll<HTMLElement>('[data-virtual-list] > [data-virtual-item], :scope > [data-pakki-timeline-item]');
 	const first = rows[0];
+	if ((first?.dataset.virtualItem ?? first?.dataset.pakkiTimelineItem) !== head) return;
 	const scroller = getPakkiScrollContainer(root);
 	const viewport = scroller?.getBoundingClientRect();
 	const top = Math.max(0, viewport?.top ?? 0);
@@ -147,8 +148,8 @@ export function usePakkiTimelineMotion(entries: readonly { id: string }[], enabl
 			if (!root) return;
 			if (pending) {
 				playTimelineRemoval(root, pending, running.current);
-			} else if (count > 0 && root.querySelector<HTMLElement>('[data-virtual-item]')?.dataset.virtualItem === head) {
-				reveal(root, count, postedId === head, running.current);
+			} else if (count > 0 && head) {
+				reveal(root, head, count, postedId === head, running.current);
 			}
 		});
 		return () => { cancelled = true; };

@@ -382,6 +382,15 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 	if (suspended) return null;
 
 	const visibleRows: VisibleRow<T>[] = [];
+	// The measured window still belongs to the old IDs until the layout effect. Keep a short
+	// list mounted when a prepend shifts its last card past the previous end for one render.
+	const previous = lastIdsRef.current;
+	const added = items.length - previous.length;
+	const prepending = added > 0 && range.start === 0 && range.end === previous.length &&
+		previous.length > 0 && items[added].id === previous[0];
+	const end = prepending
+		? Math.min(items.length, range.end + Math.ceil((viewportRef.current.height + overscan) / Math.max(1, estimatedHeight + gap)))
+		: range.end;
 	const focusedIdx = focusedId ? items.findIndex((item) => item.id === focusedId) : -1;
 
 	if (focusedIdx !== -1 && focusedIdx < range.start) {
@@ -396,7 +405,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		? layout.offset(focusedIdx + 1)
 		: 0;
 
-	for (let i = range.start; i < range.end; i++) {
+	for (let i = range.start; i < end; i++) {
 		const item = items[i];
 		if (!item) continue;
 		visibleRows.push({
@@ -406,8 +415,8 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		});
 	}
 
-	if (focusedIdx !== -1 && focusedIdx >= range.end) {
-		const afterEndOffset = layout.offset(range.end);
+	if (focusedIdx !== -1 && focusedIdx >= end) {
+		const afterEndOffset = layout.offset(end);
 		const focusedOffset = layout.offset(focusedIdx);
 		visibleRows.push({
 			item: items[focusedIdx]!,
@@ -416,7 +425,7 @@ export function PakkiVirtualList<T extends PakkiVirtualListItem = PakkiVirtualLi
 		});
 	}
 
-	const lastRenderedIdx = Math.max(range.end, focusedIdx >= range.end ? focusedIdx + 1 : 0);
+	const lastRenderedIdx = Math.max(end, focusedIdx + 1);
 	const bottomSpacerHeight = Math.max(0, layout.totalHeight - layout.offset(lastRenderedIdx));
 
 	return h('div', {
