@@ -1,0 +1,96 @@
+packages/pakki/test/pakki-note-full.test.ts
+  f673080d5fd013ca 295-327
+packages/pakki/src/note/use-pakki-thread-reveal.ts
+  f673080d5fd013ca 16,213
+packages/pakki/src/note/PakkiThreadFold.ts
+  f673080d5fd013ca 13,155
+packages/pakki/src/note/pakki-thread-morph.ts
+  f673080d5fd013ca 14-18,166,178-182,188-189,191,211,213,220,222,250-253,255-260,262,267,269-270,326-329
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.2.8-ntes.10",
+  "base_commit_sha": "23d9c8952bf796987a251b7e674fb7089879748b",
+  "prompts": {
+    "f673080d5fd013ca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2692b-2e43-7d83-a202-6cafb6aabc8b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Natsuki-Kaede",
+      "messages": [],
+      "total_additions": 3,
+      "total_deletions": 3,
+      "accepted_lines": 158,
+      "overriden_lines": 0,
+      "per_file_stats": {
+        "packages/frontend/src/ui/ui-modes.ts": {
+          "accepted_lines": 3
+        },
+        "packages/i18n/src/custom-locales.ts": {
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/runtime/session.ts": {
+          "accepted_lines": 6
+        },
+        "packages/pakki/test/pakki-settings-shell-general.test.ts": {
+          "accepted_lines": 3
+        },
+        "packages/pakki/src/note/PakkiThreadFold.ts": {
+          "accepted_lines": 2
+        },
+        "packages/frontend/test/unit/ui-modes.test.ts": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/runtime/storage.ts": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/pakki-runtime-core.test.ts": {
+          "accepted_lines": 15
+        },
+        "packages/pakki/test/test-i18n.ts": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/test/pakki-mfm-components.test.ts": {
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/emoji/emoji-styles.ts": {
+          "accepted_lines": 1
+        },
+        "packages/frontend/src/local-storage.ts": {
+          "accepted_lines": 1
+        },
+        "packages/i18n/src/autogen/locale.ts": {
+          "accepted_lines": 4
+        },
+        "locales/ja-JP.yml": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/note/usePakkiNoteController.ts": {
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/runtime/i18n.ts": {
+          "accepted_lines": 1
+        },
+        "package.json": {
+          "accepted_lines": 1
+        },
+        "packages/pakki/src/note/use-pakki-thread-reveal.ts": {
+          "accepted_lines": 2
+        },
+        "packages/pakki/src/note/pakki-thread-morph.ts": {
+          "accepted_lines": 37
+        },
+        "packages/pakki/src/boot.tsx": {
+          "accepted_lines": 5
+        },
+        "packages/pakki/test/pakki-note-full.test.ts": {
+          "additions": 3,
+          "deletions": 3,
+          "accepted_lines": 66
+        }
+      }
+    }
+  }
+}
