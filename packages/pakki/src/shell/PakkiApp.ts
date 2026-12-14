@@ -487,6 +487,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 		let velocityX = 0;
 		let dragging = false;
 		let aborted = false;
+		const guardHomeEdges = snapshot.isTimelineRoute && window.CSS?.supports?.('-webkit-touch-callout', 'none');
 
 		const resetEdgeDrag = () => {
 			touchId = null;
@@ -498,13 +499,18 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 		const onTouchStart = (ev: TouchEvent) => {
 			if (ev.touches.length !== 1 || drawerDragXRef.current != null) return;
 			const touch = ev.touches[0];
-			if (!touch || touch.clientX > LEFT_EDGE_SWIPE_THRESHOLD_PX) return;
+			if (!touch) return;
+			const edge = Math.min(touch.clientX, window.innerWidth - touch.clientX);
+			if (touch.clientX > LEFT_EDGE_SWIPE_THRESHOLD_PX && !(guardHomeEdges && edge <= 12)) return;
 			if (isEditableElement(ev.target)) return;
 			if (ev.target instanceof Element && ev.target.closest('[role="dialog"], [role="menu"], [aria-modal="true"], ._popup, ._modalBg, [data-pakki-mobile-dock="true"]')) {
 				return;
 			}
 			if (hasActiveModalOverlay()) return;
 
+			// WebKit decides on history navigation before touchmove reaches the drawer.
+			if (guardHomeEdges && edge <= 12 && ev.cancelable) ev.preventDefault();
+			if (touch.clientX > LEFT_EDGE_SWIPE_THRESHOLD_PX) return;
 			touchId = touch.identifier;
 			startX = touch.clientX;
 			startY = touch.clientY;
@@ -565,7 +571,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 		const onTouchEnd = (ev: TouchEvent) => onTouchFinish(ev, false);
 		const onTouchCancel = (ev: TouchEvent) => onTouchFinish(ev, true);
 
-		stage.addEventListener('touchstart', onTouchStart, { passive: true });
+		stage.addEventListener('touchstart', onTouchStart, { passive: !guardHomeEdges });
 		stage.addEventListener('touchmove', onTouchMove, { passive: false });
 		stage.addEventListener('touchend', onTouchEnd, { passive: true });
 		stage.addEventListener('touchcancel', onTouchCancel, { passive: true });
@@ -579,7 +585,7 @@ export const PakkiApp = memo<PakkiAppProps>(({ bridge, onScrollContainerReady, r
 			}
 			resetEdgeDrag();
 		};
-	}, [applyStageDragOffset, drawerOpen, finishStageDrag, isMobile, isPeerRoute, overlay.kind]);
+	}, [applyStageDragOffset, drawerOpen, finishStageDrag, isMobile, isPeerRoute, overlay.kind, snapshot.isTimelineRoute]);
 
 	useEffect(() => {
 		if (!isMobile) {

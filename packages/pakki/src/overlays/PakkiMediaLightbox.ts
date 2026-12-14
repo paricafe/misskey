@@ -812,7 +812,8 @@ export const PakkiMediaLightbox = forwardRef<PakkiMediaLightboxHandle, PakkiMedi
 		rootElRef.current?.focus({ preventScroll: true });
 
 		if (syncHistory) {
-			window.history.pushState(null, '', '#pswp');
+			const depth = (window.history.state as { pakkiNavIdx?: number } | null)?.pakkiNavIdx ?? 0;
+			window.history.pushState({ pakkiKey: `#pswp:${Date.now()}`, pakkiNavIdx: depth + 1 }, '', '#pswp');
 		}
 		const onResize = () => setScreenWidth(window.innerWidth);
 		const onPopState = () => {

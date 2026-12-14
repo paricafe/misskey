@@ -31,6 +31,7 @@ let currentHistoryIdx = typeof window !== 'undefined'
 		: 0)
 	: 0;
 let pendingPeerUnwind: { target: string; queuedPushes: string[]; timer: number } | null = null;
+let discardForward = currentHistoryIdx === 0 && isTimelinePath(currentFullPath);
 
 function readWindowFullPath(): string {
 	if (typeof window === 'undefined') return '/';
@@ -124,6 +125,7 @@ function finalizePeerUnwind(): void {
 		window.history.pushState({ pakkiKey: `${nextPath}#${now + i + 1}`, pakkiNavIdx: i + 1 }, '', nextPath);
 	}
 	currentHistoryIdx = queuedPushes.length;
+	if (currentHistoryIdx) discardForward = false;
 }
 
 function scheduleScrollRestore(el: HTMLElement, y: number): void {
@@ -246,15 +248,29 @@ function syncFromWindow(restoreScroll: boolean): void {
 		return;
 	}
 	const nextPath = readWindowFullPath();
-	const rawIdx = (window.history.state as { pakkiNavIdx?: unknown } | null)?.pakkiNavIdx;
+	const state = window.history.state as { pakkiNavIdx?: unknown; pakkiKey?: string } | null;
+	const rawIdx = state?.pakkiNavIdx;
 	// Closing an overlay's history entry leaves the mounted page at its live scroll position.
 	if (rawIdx === currentHistoryIdx && nextPath === currentFullPath) return;
+	// replaceState cannot erase forward entries. Ignore abandoned Pakki pages until the next push prunes them.
+	if (discardForward && currentHistoryIdx === 0 && state?.pakkiKey && typeof rawIdx === 'number' && Number.isInteger(rawIdx) && rawIdx > 0) {
+		window.history.go(-rawIdx);
+		return;
+	}
 	// Capture the outgoing layout before the shell inserts the next page's header.
 	window.dispatchEvent(new window.Event('pakki:before-history-restore'));
 	cancelPendingRestore();
 	currentFullPath = nextPath;
 	currentHistoryIdx = typeof rawIdx === 'number' && Number.isFinite(rawIdx) ? rawIdx : 0;
 	const targetY = restoreScroll ? (scrollCache.get(getHistoryKey()) ?? 0) : null;
+	discardForward = currentHistoryIdx === 0 && isTimelinePath(nextPath);
+	if (isTimelinePath(nextPath)) {
+		scrollCache.clear();
+		if (currentHistoryIdx > 0) {
+			navigateTo(nextPath, { mode: 'peer' });
+			return;
+		}
+	}
 	pendingScrollTarget = targetY;
 	updateDocumentTitle();
 	notifyRouteListeners();
@@ -276,6 +292,7 @@ export function initRouter(): () => void {
 			);
 			currentHistoryIdx = 0;
 		}
+		discardForward = currentHistoryIdx === 0 && isTimelinePath(currentFullPath);
 		window.addEventListener('popstate', () => syncFromWindow(true));
 	}
 	updateDocumentTitle();
@@ -293,8 +310,13 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 		window.location.assign(url.origin === window.location.origin ? `${pathname}${url.search}${url.hash}` : url.href);
 		return;
 	}
-	const mode = opts.mode ?? 'push';
+	const home = isTimelinePath(normalized);
+	const mode = home && (currentHistoryIdx > 0 || opts.mode !== 'replace') ? 'peer' : opts.mode ?? 'push';
 	if (mode === 'push' || mode === 'peer') saveCurrentScroll();
+	if (home) {
+		scrollCache.clear();
+		discardForward = true;
+	}
 	cancelPendingRestore();
 
 	if (pendingPeerUnwind) {
@@ -332,6 +354,7 @@ export function navigateTo(path: string, opts: { mode?: PakkiNavigationMode } = 
 		const nextIdx = mode === 'replace' ? currentHistoryIdx : currentHistoryIdx + 1;
 		currentHistoryIdx = nextIdx;
 		pendingScrollTarget = mode === 'replace' ? null : 0;
+		if (nextIdx > 0) discardForward = false;
 		const state = { pakkiKey: `${normalized}#${Date.now()}`, pakkiNavIdx: nextIdx };
 		if (mode === 'replace') {
 			window.history.replaceState(state, '', normalized);

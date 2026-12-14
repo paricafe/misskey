@@ -26,7 +26,7 @@ import { h } from '../src/shell/h.js';
 import { PAKKI_NAV_LONG_PRESS_MS, PAKKI_NAV_SLOT_HYSTERESIS_PX, resolveGapFreeSlotTarget } from '../src/shell/use-pakki-nav-drag.js';
 import { PakkiApp } from '../src/shell/PakkiApp.js';
 import { registerPakkiReactRoute } from '../src/core/route-registry.js';
-import { bindShellScrollElement, initRouter, navigateTo } from '../src/runtime/router.js';
+import { bindShellScrollElement, getCurrentFullPath, initRouter, navigateTo } from '../src/runtime/router.js';
 import {
 	canPublishQuickNote,
 	classifyViewport,
@@ -328,6 +328,22 @@ describe('PakkiApp React 19 shell', () => {
 		expect(actions.navigate).not.toHaveBeenCalled();
 		press();
 		expect(actions.navigate).toHaveBeenCalledExactlyOnceWith('/settings', { mode: 'push' });
+	});
+
+	test('reserves only the outer WebKit edges on home for Pakki gestures', async () => {
+		vi.spyOn(window.CSS, 'supports').mockReturnValue(true);
+		const { container, updateSnapshot } = await mountPakkiApp(makeSnapshot({ viewport: 'mobile' }));
+		const start = (clientX: number) => {
+			const ev = new window.Event('touchstart', { bubbles: true, cancelable: true });
+			Object.assign(ev, { touches: [{ clientX, clientY: 200, identifier: 1 }] });
+			container.querySelector('[data-pakki-stage]')!.dispatchEvent(ev);
+			return ev.defaultPrevented;
+		};
+		expect(start(4)).toBe(true);
+		expect(start(window.innerWidth - 4)).toBe(true);
+		expect(start(145)).toBe(false);
+		await act(async () => updateSnapshot({ isTimelineRoute: false, fullPath: '/explore' }));
+		expect(start(4)).toBe(false);
 	});
 
 	test('keeps the outgoing page inert while loading and ignores a late route after a second navigation', async () => {
@@ -2031,6 +2047,38 @@ describe('pakki nav customization', () => {
 				const cp = Number.parseInt(hex, 16);
 				expect(cp).toBeGreaterThanOrEqual(0x2E80);
 			}
+		}
+	});
+
+	test('unwinds a nested home link and rejects abandoned forward routes without rendering them', () => {
+		initRouter();
+		navigateTo('/', { mode: 'replace' });
+		const start = window.history.state;
+		navigateTo('/@alice');
+		navigateTo('/notes/a');
+		const old = window.history.state;
+		const go = vi.spyOn(window.history, 'go').mockImplementation(() => {});
+		const visit = (state: unknown, path: string) => {
+			window.history.replaceState(state, '', path);
+			window.dispatchEvent(new window.PopStateEvent('popstate', { state }));
+		};
+		try {
+			navigateTo('/timeline');
+			expect(go).toHaveBeenCalledWith(-2);
+			visit(start, '/');
+			const home = window.history.state;
+			expect(home.pakkiNavIdx).toBe(0);
+			visit(old, '/notes/a');
+			expect(go).toHaveBeenCalledTimes(2);
+			expect(getCurrentFullPath()).toBe('/timeline');
+			visit(home, '/timeline');
+			navigateTo('/notes/new');
+			expect(window.history.state.pakkiNavIdx).toBe(1);
+			visit(home, '/timeline');
+			expect(getCurrentFullPath()).toBe('/timeline');
+		} finally {
+			go.mockRestore();
+			navigateTo('/', { mode: 'replace' });
 		}
 	});
 
