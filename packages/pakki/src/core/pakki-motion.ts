@@ -480,11 +480,13 @@ export function hasScrolledNestedContainer(target: EventTarget | null, boundary:
 	return false;
 }
 
+export function isPakkiDrawerOpen(): boolean {
+	return typeof window !== 'undefined' && !!window.document.querySelector('[data-pakki-note-action-drawer-root], [data-pakki-drawer-open="true"]');
+}
+
 export function isPtrBlockedByOverlay(target: EventTarget | null): boolean {
 	if (typeof window === 'undefined') return false;
-	if (window.document.querySelector('[data-pakki-note-action-drawer-root], [data-pakki-drawer-open="true"]')) {
-		return true;
-	}
+	if (isPakkiDrawerOpen()) return true;
 	if (target instanceof Element && target.closest('._modalBg, ._popup, [role="dialog"], [data-pakki-layer-z]')) {
 		return true;
 	}

@@ -503,6 +503,66 @@ describe('PakkiPullToRefresh, PakkiSwiper & PakkiPageWithHeader', () => {
 		expect(hasScrolledNestedContainer(nestedScroller, scrollHost)).toBe(false);
 	});
 
+	it('pans only beyond the direction lock, samples one move stream and releases from the full gesture', () => {
+		const onSwipeProgress = vi.fn();
+		const onTabChange = vi.fn();
+		const container = mount(createElement(PakkiSwiper, {
+			tabs: [{ key: 'a', title: 'A' }, { key: 'b', title: 'B' }, { key: 'c', title: 'C' }],
+			tab: 'b', onSwipeProgress, onTabChange,
+		}));
+		const swiper = container.firstElementChild as HTMLElement;
+		Object.defineProperty(swiper, 'clientWidth', { value: 390 });
+		const send = (type: string, dx: number, time: number, dy = 0) => {
+			const ev = new window.Event(type, { bubbles: true });
+			const point = { clientX: 200 + dx, screenX: 200 + dx, screenY: 300 + dy };
+			Object.defineProperty(ev, 'timeStamp', { value: time });
+			Object.assign(ev, point, { isPrimary: true, pointerType: 'touch', touches: [point], changedTouches: [point] });
+			act(() => { swiper.dispatchEvent(ev); });
+		};
+		send('touchstart', 0, 0);
+		send('pointermove', -8, 16);
+		expect(onSwipeProgress).not.toHaveBeenCalled();
+		send('pointermove', -9, 32);
+		send('pointermove', -10, 48);
+		send('pointermove', -17, 64);
+		send('touchmove', -16, 65);
+		send('pointermove', -9, 80);
+		expect(onSwipeProgress.mock.calls.map(([x]) => x)).toEqual([-1, -2, -9, -1]);
+		send('touchcancel', -9, 90);
+		expect(getPakkiHorizontalSwipeActive()).toBe(false);
+
+		onSwipeProgress.mockClear();
+		send('touchstart', 0, 100);
+		send('touchmove', 9, 120);
+		send('touchmove', 10, 140);
+		send('touchmove', 110, 700);
+		expect(onSwipeProgress.mock.calls.map(([x]) => x)).toEqual([1, 2, 102]);
+		send('touchend', 110, 910);
+		expect(onTabChange).toHaveBeenCalledExactlyOnceWith('a');
+
+		onSwipeProgress.mockClear();
+		send('touchstart', 0, 1000);
+		send('pointermove', 10, 1020, 1);
+		send('pointercancel', 11, 1030, 24);
+		send('touchmove', 120, 1040, 210);
+		send('touchend', 120, 1050, 210);
+		expect(onSwipeProgress.mock.calls.map(([x]) => x)).toEqual([2, null]);
+		expect(onTabChange).toHaveBeenCalledTimes(1);
+
+		onSwipeProgress.mockClear();
+		send('touchstart', 0, 1100);
+		send('pointermove', -6, 1400);
+		const drawer = window.document.createElement('div');
+		drawer.setAttribute('data-pakki-note-action-drawer-root', 'true');
+		container.appendChild(drawer);
+		send('pointermove', -130, 1510);
+		send('touchend', -130, 1520);
+		expect(getPakkiHorizontalSwipeActive()).toBe(false);
+		expect(onSwipeProgress.mock.calls.every(([x]) => x === null)).toBe(true);
+		expect(onTabChange).toHaveBeenCalledTimes(1);
+		drawer.remove();
+	});
+
 	it('recognizes short horizontal flicks through a slow last sample, but rejects hesitant, vertical and canceled touches', () => {
 		const onTabChange = vi.fn();
 		const container = mount(createElement(PakkiSwiper, {
@@ -584,12 +644,18 @@ describe('PakkiPullToRefresh, PakkiSwiper & PakkiPageWithHeader', () => {
 		Object.defineProperty(startEv, 'touches', { value: [{ clientX: 180, screenX: 180, screenY: 100 }] });
 		act(() => swiperEl.dispatchEvent(startEv));
 
+		const slide = swiperEl.firstElementChild as HTMLElement;
+		for (const distance of [8, 9, 10, 20, 9, 8]) {
+			const ev = new window.Event('touchmove', { bubbles: true });
+			Object.assign(ev, { touches: [{ screenX: 180 - distance, screenY: 101 }] });
+			act(() => swiperEl.dispatchEvent(ev));
+			expect(slide.style.transform).toBe(`translateX(${8 - distance}px)`);
+		}
 		const moveEv = new window.Event('touchmove', { bubbles: true });
 		Object.defineProperty(moveEv, 'touches', { value: [{ clientX: 70, screenX: 70, screenY: 102 }] });
 		act(() => swiperEl.dispatchEvent(moveEv));
 		expect(getPakkiHorizontalSwipeActive()).toBe(true);
-		const slide = swiperEl.firstElementChild as HTMLElement;
-		expect(slide.style.transform).toBe('translateX(-110px)');
+		expect(slide.style.transform).toBe('translateX(-102px)');
 
 		const endEv = new window.Event('touchend', { bubbles: true });
 		Object.defineProperty(endEv, 'changedTouches', { value: [{ screenX: 70, screenY: 102 }] });

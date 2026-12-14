@@ -76,20 +76,21 @@ export function PakkiTabDeck<K extends string>({ kind, selected, animation, head
 	}, []);
 
 	const drag = useRef<{ origin: number; exposed: string[]; target: string | null; x: number; direction: number } | null>(null);
-	const onSwipeProgress = useCallback((dx: number, width: number, speed?: number) => {
+	const onSwipeProgress = useCallback((dx: number | null, width: number, speed?: number) => {
 		const el = root.current;
 		if (!el) return;
-		if (!dx || !animate || pending || queued) {
+		if (dx == null || !animate || pending || queued) {
 			if (!drag.current) return;
 			el.style.setProperty('--pan-motion', releaseMotion(width, drag.current.x, drag.current.direction, speed));
-			el.dispatchEvent(new window.CustomEvent(panEvent, { bubbles: true, detail: 0 }));
 			el.removeAttribute('data-dragging');
+			el.dispatchEvent(new window.CustomEvent(panEvent, { bubbles: true, detail: 0 }));
 			el.style.removeProperty('--pan-x');
 			drag.current = null;
 			setDragging(false);
 			return;
 		}
 		if (!drag.current) {
+			if (!dx) return;
 			const current = neighbor && el.querySelector<HTMLElement>(':scope > [data-current="true"]');
 			const origin = current ? current.getBoundingClientRect().left - el.getBoundingClientRect().left : 0;
 			// Several quick flicks may leave more than one pane between the
@@ -102,7 +103,7 @@ export function PakkiTabDeck<K extends string>({ kind, selected, animation, head
 			el.setAttribute('data-dragging', '');
 		}
 		const pan = drag.current;
-		pan.direction = Math.sign(dx);
+		pan.direction = Math.sign(dx) || pan.direction;
 		const target = swipe.tabs[index - pan.direction]?.key ?? '';
 		const limit = Math.max(1, pan.exposed.length) * width;
 		pan.x = clamp(pan.origin + dx, -limit, limit);

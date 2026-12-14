@@ -69,6 +69,11 @@ export function trackTabPan(
 	const follow = (ev: Event) => {
 		const progress = (ev as CustomEvent<number>).detail;
 		if (!progress && ev.target instanceof HTMLElement) {
+			if (ev.target.hasAttribute('data-dragging') && segment) {
+				indicator.style.setProperty('--pan-left', segment.left + 'px');
+				indicator.style.setProperty('--pan-width', segment.width + 'px');
+				return;
+			}
 			indicator.style.setProperty('--pan-motion', ev.target.style.getPropertyValue('--pan-motion'));
 		}
 		const steps = Math.sign(progress) * Math.max(0, Math.ceil(Math.abs(progress)) - 1);

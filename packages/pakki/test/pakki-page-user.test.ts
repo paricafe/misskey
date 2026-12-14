@@ -766,11 +766,19 @@ describe('PakkiUserPage tab gestures', () => {
 		const buttons = indicator.parentElement!.querySelectorAll('button');
 		Object.defineProperties(buttons[0], { offsetLeft: { value: 4 }, offsetWidth: { value: 70 } });
 		Object.defineProperties(buttons[1], { offsetLeft: { value: 78 }, offsetWidth: { value: 80 } });
-		touch('touchstart', 294);
+		touch('touchstart', 302);
 		touch('touchmove', 99);
 		expect(indicator.style.getPropertyValue('--pan-left')).toBe('41px');
 		expect(indicator.style.getPropertyValue('--pan-width')).toBe('75px');
-		touch('touchcancel', 99);
+		touch('touchmove', 294);
+		expect(deck.style.getPropertyValue('--pan-x')).toBe('0px');
+		expect(deck.hasAttribute('data-dragging')).toBe(true);
+		expect(indicator.style.getPropertyValue('--pan-left')).toBe('4px');
+		expect(indicator.style.getPropertyValue('--pan-width')).toBe('70px');
+		touch('touchmove', 293);
+		expect(deck.style.getPropertyValue('--pan-x')).toBe('-1px');
+		touch('touchcancel', 293);
+		expect(deck.hasAttribute('data-dragging')).toBe(false);
 		expect(indicator.hasAttribute('data-panning')).toBe(false);
 		expect(navigate).not.toHaveBeenCalled();
 	});
@@ -784,7 +792,7 @@ describe('PakkiUserPage tab gestures', () => {
 		const origin = inner.querySelector('[data-pakki-user-notes-pane="all"]')!;
 		slide('touchstart', 280, origin);
 		slide('touchmove', 105, origin);
-		expect(inner.style.getPropertyValue('--pan-x')).toBe('-175px');
+		expect(inner.style.getPropertyValue('--pan-x')).toBe('-167px');
 		expect(inner.querySelector('[data-pakki-user-notes-pane="files"][data-visible="true"]')).not.toBeNull();
 		expect(overview.querySelector('[data-pakki-tab-indicator][data-panning]')).not.toBeNull();
 		expect(notes.querySelector('[data-pakki-tab-indicator][data-panning]')).toBeNull();
@@ -811,7 +819,7 @@ describe('PakkiUserPage tab gestures', () => {
 			const current = filters.querySelector('[data-current="true"]')!;
 			swipe('touchstart', 105, current);
 			swipe('touchmove', 280, current);
-			expect(filters.style.getPropertyValue('--pan-x')).toBe('175px');
+			expect(filters.style.getPropertyValue('--pan-x')).toBe('167px');
 			expect(visible()).toEqual(['notes']);
 			swipe('touchend', 280, current);
 			await flushAsync();
@@ -845,7 +853,7 @@ describe('PakkiUserPage tab gestures', () => {
 		const drag = async (finish: string) => {
 			swipe('touchstart', from, origin);
 			swipe('touchmove', to, origin);
-			expect(deck.style.getPropertyValue('--pan-x')).toBe(`${to - from}px`);
+			expect(deck.style.getPropertyValue('--pan-x')).toBe(to > from ? '167px' : '-167px');
 			expect(inner.style.getPropertyValue('--pan-x')).toBe('');
 			expect(visible()).toContain(next);
 			expect(navigate).not.toHaveBeenCalled();
@@ -916,7 +924,7 @@ describe('PakkiUserPage tab gestures', () => {
 		touch('touchstart', 280);
 		touch('touchmove', 230);
 		expect(visible()).toEqual(['overview', 'notes']);
-		expect(deck.style.getPropertyValue('--pan-x')).toBe('-50px');
+		expect(deck.style.getPropertyValue('--pan-x')).toBe('-42px');
 		expect(deck.querySelector('[data-pakki-user-pane="notes"]')?.hasAttribute('inert')).toBe(true);
 		act(() => vi.advanceTimersByTime(160));
 		touch('touchend', 230);

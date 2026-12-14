@@ -779,7 +779,7 @@ describe('PakkiTimelinePage component behavior', () => {
 			expect(deck.style.getPropertyValue('--pan-x')).toBe('');
 			drag('touchstart', 280);
 			drag('touchmove', 105);
-			expect(deck.style.getPropertyValue('--pan-x')).toBe('-175px');
+			expect(deck.style.getPropertyValue('--pan-x')).toBe('-167px');
 			expect(el.querySelectorAll('article')).toHaveLength(2);
 			expect(el.querySelector('[data-pakki-timeline-pane="local"]')?.hasAttribute('inert')).toBe(true);
 			drag('touchend', 105);
@@ -818,24 +818,24 @@ describe('PakkiTimelinePage component behavior', () => {
 			Object.assign(ev, { touches: type === 'touchend' ? [] : touches, changedTouches: touches });
 			act(() => { swiper.dispatchEvent(ev); });
 		};
-		const start = (offset: number, x: number) => {
+		const start = (offset: number, x: number, travel: number) => {
 			const pane = deck.querySelector<HTMLElement>('[data-current="true"]')!;
 			pane.getBoundingClientRect = () => new window.DOMRect(offset, 0, 390, 800);
 			drag('touchstart', 230);
 			drag('touchmove', x);
-			expect(deck.style.getPropertyValue('--pan-x')).toBe(`${offset + x - 230}px`);
+			expect(deck.style.getPropertyValue('--pan-x')).toBe(`${offset + travel}px`);
 		};
-		start(0, 192);
+		start(0, 192, -30);
 		drag('touchend', 192);
 		await flushMicrotasks();
 		expect(deck.dataset.pakkiTimelineDeck).toBe('local');
-		start(96, 192);
+		start(96, 192, -30);
 		expect(visible()).toEqual(['home', 'local', 'global']);
 		drag('touchend', 192);
 		await flushMicrotasks();
 		expect(deck.dataset.pakkiTimelineDeck).toBe('global');
 		expect(deck.querySelector<HTMLElement>('[data-pakki-timeline-pane="home"]')?.style.getPropertyValue('--slot')).toBe('-2');
-		start(412, 264);
+		start(412, 264, 26);
 		expect(visible()).toEqual(['home', 'local', 'global']);
 		drag('touchend', 264);
 		await flushMicrotasks();
