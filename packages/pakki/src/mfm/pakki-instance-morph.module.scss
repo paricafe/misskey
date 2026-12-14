@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+@use '../styles/pakki-glass' as glass;
+
 .trigger {
 	appearance: none;
 	-webkit-appearance: none;
@@ -35,8 +37,7 @@
 }
 
 .popover {
-	--inst-bg: rgba(255, 255, 255, 0.56);
-	--inst-border: rgba(17, 17, 19, 0.10);
+	--inst-bg: rgb(255 255 255);
 	--inst-hero-bg: rgba(17, 17, 19, 0.05);
 	--inst-hover-bg: rgba(17, 17, 19, 0.06);
 	--inst-hover-bg-strong: rgba(17, 17, 19, 0.11);
@@ -111,9 +112,7 @@
 	z-index: 0;
 	border-radius: inherit;
 	corner-shape: inherit;
-	background: var(--inst-bg);
-	-webkit-backdrop-filter: saturate(140%) blur(24px);
-	backdrop-filter: saturate(140%) blur(24px);
+	@include glass.popup(var(--inst-bg), max(94%, var(--pakki-popup-tint, 100%)));
 	box-sizing: border-box;
 	pointer-events: none;
 }
@@ -139,7 +138,6 @@
 	border-radius: inherit;
 	corner-shape: inherit;
 	background: transparent;
-	border: 1px solid var(--inst-border);
 	box-shadow: 0 14px 36px rgb(15 23 42 / calc(0.16 * var(--morph-surface, 0)));
 	pointer-events: none;
 	transform-origin: 0 0;
@@ -346,8 +344,7 @@
 
 :global(html[data-color-scheme='dark']) {
 	.popover {
-		--inst-bg: rgba(24, 24, 28, 0.56);
-		--inst-border: rgba(255, 255, 255, 0.14);
+		--inst-bg: rgb(24 24 28);
 		--inst-hero-bg: rgba(255, 255, 255, 0.07);
 		--inst-hover-bg: rgba(255, 255, 255, 0.08);
 		--inst-hover-bg-strong: rgba(255, 255, 255, 0.14);
