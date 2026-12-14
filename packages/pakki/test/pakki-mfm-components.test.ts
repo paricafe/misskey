@@ -637,8 +637,8 @@ describe('Batch 1.3 React MFM & Morph Popover components', () => {
 		}),
 		));
 
-		const emojiImg = emojiHost.querySelector<HTMLElement>('[role="img"][aria-label="😄"]');
-		expect((emojiImg?.firstElementChild as HTMLElement).style.backgroundImage).toContain('.webp');
+		const emojiImg = emojiHost.querySelector<HTMLImageElement>('img[alt="😄"]');
+		expect(emojiImg?.getAttribute('src')).toBe('/twemoji/1f604.svg');
 		act(() => {
 			emojiImg!.click();
 		});

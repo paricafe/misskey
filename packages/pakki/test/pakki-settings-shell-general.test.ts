@@ -953,11 +953,11 @@ describe('Pakki settings shell and general pages', () => {
 		}
 	});
 
-	it('shows Blobmoji in the selector and preview without writing a preference', async () => {
+	it('shows Twemoji in the selector and preview without writing a preference', async () => {
 		const { bridge, pakkiBridge, prefValues } = createMockHostBridge();
 		const container = await mountTest(h(PakkiSettingsAppearancePage), bridge, pakkiBridge);
-		expect(container.querySelector('[data-pakki-pref-key="emojiStyle"] [role="combobox"]')?.textContent).toContain('Blobmoji');
-		expect(container.querySelectorAll('[data-pakki-emoji-style="blobmoji"] [role="img"]')).toHaveLength(5);
+		expect(container.querySelector('[data-pakki-pref-key="emojiStyle"] [role="combobox"]')?.textContent).toContain('Twemoji');
+		expect(container.querySelectorAll('[data-pakki-emoji-style="twemoji"] img')).toHaveLength(5);
 		expect(prefValues.emojiStyle).toBeUndefined();
 	});
 

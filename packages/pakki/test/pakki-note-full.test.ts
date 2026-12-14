@@ -1434,15 +1434,15 @@ describe('PakkiThreadCard, PakkiThreadBranch & PakkiThreadFold', () => {
 				notify!('reacted', { userId: 'u-bob', reaction: '👍' });
 			});
 			expect(el.querySelectorAll(pillSelector)).toHaveLength(2);
-			expect(el.querySelector(`${pillSelector} [aria-label="👍"]`)).not.toBeNull();
+			expect(el.querySelector(`${pillSelector} img[alt="👍"]`)).not.toBeNull();
 			expect(getPakkiNote('react-sync-1')?.reactionCount).toBe(4);
 
 			await act(async () => {
 				notify!('reacted', { userId: 'u-bob', reaction: '🔥' });
 			});
 			const pills = Array.from(el.querySelectorAll(pillSelector));
-			expect(pills.some((b) => b.querySelector('[aria-label="👍"]'))).toBe(false);
-			expect(pills.find((b) => b.querySelector('[aria-label="🔥"]'))?.textContent).toContain('1');
+			expect(pills.some((b) => b.querySelector('img[alt="👍"]'))).toBe(false);
+			expect(pills.find((b) => b.querySelector('img[alt="🔥"]'))?.textContent).toContain('1');
 			expect(getPakkiNote('react-sync-1')?.reactions['👍']).toBeUndefined();
 			expect(getPakkiNote('react-sync-1')?.reactions['🔥']).toBe(1);
 			expect(getPakkiNote('react-sync-1')?.reactionCount).toBe(4);

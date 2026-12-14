@@ -13,7 +13,7 @@ export const pakkiEmojiStyles = {
 
 export type PakkiEmojiStyle = keyof typeof pakkiEmojiStyles | 'fluentEmoji';
 
-export const DEFAULT_PAKKI_EMOJI_STYLE: PakkiEmojiStyle = 'blobmoji';
+export const DEFAULT_PAKKI_EMOJI_STYLE: PakkiEmojiStyle = 'twemoji';
 
 export function isPakkiEmojiStyle(value: unknown): value is PakkiEmojiStyle {
 	return typeof value === 'string' && (value === 'fluentEmoji' || Object.hasOwn(pakkiEmojiStyles, value));
